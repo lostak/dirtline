@@ -27,4 +27,4 @@ jobs:
           git add data/
           git diff --cached --quiet && echo "no change" && exit 0
           git commit -m "Refresh place index"
-          for i in 1 2 3; do git pull --rebase origin ${GITHUB_REF_NAME} && git push origin HEAD:${GITHUB_REF_NAME} && break; sleep 10; done
+          for i in 1 2 3; do git pull --rebase -X theirs origin ${GITHUB_REF_NAME} && git push origin HEAD:${GITHUB_REF_NAME} && break; sleep 10; done
