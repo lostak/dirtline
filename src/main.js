@@ -32,7 +32,7 @@ const autoQuality = () => {
   if (isTouch) return (navigator.deviceMemory || 4) >= 6 && Math.min(screen.width, screen.height) >= 600 ? 'medium' : 'low';
   return (navigator.hardwareConcurrency || 4) >= 8 ? 'high' : 'medium';
 };
-const settings = Object.assign({ frame: 'orange', jersey: 'blue', quality: autoQuality(), assist: '1', autoLevel: '1', units: /US|LR|MM/.test(navigator.language || '') ? 'imperial' : 'metric', imagery: 'esri', sound: '1', tutDone: '', online: '1', rider: '' },
+const settings = Object.assign({ frame: 'orange', jersey: 'blue', quality: autoQuality(), assist: '1', autoLevel: '1', units: /US|LR|MM/.test(navigator.language || '') ? 'imperial' : 'metric', imagery: 'esri', sound: '1', tutDone: '', online: '1', rider: '', light: 'day' },
   JSON.parse(localStorage.getItem('dirtline:settings') || '{}'));
 if (!settings.rider || !NAME_RE.test(settings.rider)) settings.rider = riderName();
 const board = new Board({ enabled: () => settings.online === '1', name: () => settings.rider });
@@ -42,6 +42,7 @@ applyTuning();
 
 // ---------- renderer ----------
 const S = createScene($('c'), { antialias: !isTouch });
+S.setLight(settings.light);
 let Q = QUALITY[settings.quality] || QUALITY.medium;
 const scaler = new ResScaler({ min: 0.55 });
 const resize = () => S.resize(Q.dpr * scaler.scale);
@@ -397,6 +398,7 @@ function renderSettings() {
 document.querySelectorAll('[data-set]').forEach((seg) => seg.addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   const k = seg.dataset.set; settings[k] = b.dataset.v; saveSettings(); renderSettings(); applyTuning();
+  if (k === 'light') S.setLight(settings.light);
   if (k === 'quality') { Q = QUALITY[settings.quality]; scaler.reset(); resize(); S.setShadows(Q.shadows); toast('Graphics change applies to the next place you ride.'); }
   if (k === 'imagery') toast('Imagery change applies to the next place you ride.');
   if (k === 'sound') sound.wake(settings.sound === '1');
