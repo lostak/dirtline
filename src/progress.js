@@ -1,0 +1,192 @@
+// Rider progress: lifetime stats, achievements, levels and the gear they unlock. Pure module (no DOM):
+// main.js feeds it what happens on the bike and shows what it returns. Saved in localStorage now;
+// shaped as one JSON blob so it can sync to an account later.
+
+// Gear. `free` items are always there; the rest unlock with an achievement or a rider level.
+export const GEAR = {
+  frame: [
+    { id: 'orange', name: 'Orange', color: '#ff6a1a', free: true }, { id: 'teal', name: 'Teal', color: '#18b8a6', free: true },
+    { id: 'lime', name: 'Lime', color: '#a6e22e', free: true }, { id: 'red', name: 'Red', color: '#e53935', free: true },
+    { id: 'black', name: 'Black', color: '#2a2d33', free: true }, { id: 'white', name: 'White', color: '#e8e8e8', free: true },
+    { id: 'mint', name: 'Mint', color: '#64e3b4', unlock: 'runs1' }, { id: 'purple', name: 'Purple', color: '#7c4dff', unlock: 'trails2' },
+    { id: 'pink', name: 'Hot pink', color: '#ff4fa3', unlock: 'flip1' }, { id: 'raw', name: 'Raw alloy', color: '#a7adb5', metal: true, level: 5 },
+    { id: 'gold', name: 'Gold', color: '#d4a537', metal: true, unlock: 'vert3' }, { id: 'chrome', name: 'Chrome', color: '#dfe6ee', metal: true, level: 15 },
+  ],
+  jersey: [
+    { id: 'blue', name: 'Blue', color: '#1f6feb', free: true }, { id: 'black', name: 'Black', color: '#22262d', free: true },
+    { id: 'red', name: 'Red', color: '#c62828', free: true }, { id: 'yellow', name: 'Yellow', color: '#f2c230', free: true },
+    { id: 'green', name: 'Green', color: '#2e7d4f', free: true }, { id: 'white', name: 'White', color: '#eeeeee', free: true },
+    { id: 'moss', name: 'Moss', color: '#5b6b2f', unlock: 'trails1' }, { id: 'orange', name: 'Blaze', color: '#ff7a2f', unlock: 'air1' },
+    { id: 'teal', name: 'Glacier', color: '#139c8f', unlock: 'places1' }, { id: 'purple', name: 'Royal', color: '#6a3fd1', unlock: 'crew1' },
+    { id: 'pink', name: 'Flamingo', color: '#e8559a', unlock: 'group1' }, { id: 'gold', name: 'Champion', color: '#caa13a', unlock: 'groupwin' },
+  ],
+  helmet: [
+    { id: 'white', name: 'White', color: '#f2f2f0', free: true }, { id: 'black', name: 'Black', color: '#1d2026', free: true },
+    { id: 'red', name: 'Red', color: '#d83a2e', unlock: 'speed1' }, { id: 'blue', name: 'Blue', color: '#2f6fe0', unlock: 'dist1' },
+    { id: 'neon', name: 'Neon', color: '#c6ff3d', unlock: 'spin1' }, { id: 'gold', name: 'Gold', color: '#d4a537', metal: true, unlock: 'expert' },
+    { id: 'chrome', name: 'Chrome', color: '#dfe6ee', metal: true, level: 10 },
+  ],
+  rims: [
+    { id: 'alloy', name: 'Alloy', color: '#9aa3ad', free: true }, { id: 'black', name: 'Black', color: '#25282d', unlock: 'lifts1' },
+    { id: 'red', name: 'Red', color: '#d83a2e', unlock: 'clean5' }, { id: 'gold', name: 'Gold', color: '#d4a537', unlock: 'bests10' },
+  ],
+};
+export const GEAR_KINDS = { frame: 'Frame', jersey: 'Jersey', helmet: 'Helmet', rims: 'Rims' };
+export const gearItem = (kind, id) => (GEAR[kind] || []).find((g) => g.id === id) || (GEAR[kind] || [])[0];
+
+// Achievements. `stat` is compared against `goal`; `fmt` says how to show progress.
+const A = (id, group, name, desc, stat, goal, xp, fmt = 'n') => ({ id, group, name, desc, stat, goal, xp, fmt });
+export const ACH = [
+  A('runs1', 'Runs', 'First drop', 'Finish a timed trail run', 'runs', 1, 100),
+  A('runs2', 'Runs', 'Lap dog', 'Finish 25 timed runs', 'runs', 25, 250),
+  A('runs3', 'Runs', 'Season pass', 'Finish 100 timed runs', 'runs', 100, 600),
+  A('trails1', 'Trails', 'Trail collector', 'Ride 10 different trails', 'trails', 10, 150),
+  A('trails2', 'Trails', 'Trail hunter', 'Ride 50 different trails', 'trails', 50, 400),
+  A('trails3', 'Trails', 'Trail encyclopedia', 'Ride 200 different trails', 'trails', 200, 1000),
+  A('clear', 'Trails', 'Cleaned out', 'Ride every named bike trail at one place (5 or more)', 'cleared', 1, 500),
+  A('vert1', 'Vertical', 'Gravity fed', 'Descend 1,000 m', 'vert', 1000, 100, 'm'),
+  A('vert2', 'Vertical', 'Everest', 'Descend 8,849 m', 'vert', 8849, 400, 'm'),
+  A('vert3', 'Vertical', 'Gravity addict', 'Descend 50,000 m', 'vert', 50000, 1200, 'm'),
+  A('dist1', 'Distance', 'Saddle time', 'Ride 25 km', 'dist', 25000, 150, 'km'),
+  A('dist2', 'Distance', 'Century', 'Ride 100 km', 'dist', 100000, 500, 'km'),
+  A('speed1', 'Speed', 'Hauling', 'Hit 50 km/h', 'topSpeed', 50 / 3.6, 100, 'kmh'),
+  A('speed2', 'Speed', 'Terminal velocity', 'Hit 70 km/h', 'topSpeed', 70 / 3.6, 300, 'kmh'),
+  A('air1', 'Air', 'Hang time', 'Spend 60 s in the air', 'air', 60, 150, 's'),
+  A('air2', 'Air', 'Frequent flyer', 'Spend 10 minutes in the air', 'air', 600, 500, 's'),
+  A('bigair', 'Air', 'Big send', 'Stay airborne 2.5 s in one jump', 'bigAir', 2.5, 300, 's'),
+  A('perfect10', 'Air', 'Smooth operator', 'Land 10 perfect landings', 'perfects', 10, 200),
+  A('flip1', 'Tricks', 'Upside down', 'Land a flip', 'flips', 1, 200),
+  A('flip2', 'Tricks', 'Double trouble', 'Land a double flip', 'doubleFlips', 1, 500),
+  A('spin1', 'Tricks', 'Three-sixty', 'Land a 360', 'spins', 1, 200),
+  A('whip10', 'Tricks', 'Whip it', 'Land 10 whips', 'whips', 10, 200),
+  A('lifts1', 'Lifts', 'Lift rat', 'Ride 10 lifts up', 'lifts', 10, 150),
+  A('places1', 'Places', 'Road trip', 'Ride at 3 different places', 'places', 3, 150),
+  A('places2', 'Places', 'Globetrotter', 'Ride at 10 different places', 'places', 10, 500),
+  A('expert', 'Skill', 'Double black', 'Finish an expert trail', 'expert', 1, 300),
+  A('clean5', 'Skill', 'Clean sheet', 'Finish 5 runs without crashing', 'cleanRuns', 5, 200),
+  A('bests10', 'Skill', 'Personal best', 'Beat your own best time 10 times', 'bests', 10, 300),
+  A('crew1', 'Together', 'Riding buddies', 'Ride with another rider nearby for a minute', 'rodeWith', 60, 200, 's'),
+  A('group1', 'Together', 'Gate drop', 'Finish a group run', 'groupRuns', 1, 200),
+  A('groupwin', 'Together', 'Podium top step', 'Win a group run against at least one rider', 'groupWins', 1, 400),
+];
+
+// XP needed to reach level L: 0, 300, 900, 1800, 3000 ... (grows gently)
+export const levelXp = (L) => 150 * L * (L - 1);
+export function levelOf(xp) {
+  let L = 1;
+  while (xp >= levelXp(L + 1)) L++;
+  return { level: L, into: xp - levelXp(L), need: levelXp(L + 1) - levelXp(L) };
+}
+
+const STATS = { dist: 0, vert: 0, air: 0, bigAir: 0, topSpeed: 0, runs: 0, perfects: 0, flips: 0, doubleFlips: 0, spins: 0, whips: 0, lifts: 0, expert: 0, cleanRuns: 0, bests: 0, rodeWith: 0, groupRuns: 0, groupWins: 0, cleared: 0 };
+
+export class Progress {
+  constructor(store = globalThis.localStorage, key = 'dirtline:progress') {
+    this.store = store; this.key = key; this.dirty = false;
+    let d = null;
+    try { d = JSON.parse(store.getItem(key)); } catch { /* fresh */ }
+    d = d && typeof d === 'object' ? d : {};
+    this.stats = { ...STATS, ...(d.stats || {}) };
+    this.trails = new Set(Array.isArray(d.trails) ? d.trails : []);
+    this.places = new Set(Array.isArray(d.places) ? d.places : []);
+    this.clearedAt = new Set(Array.isArray(d.clearedAt) ? d.clearedAt : []);
+    this.unlocked = d.unlocked && typeof d.unlocked === 'object' ? d.unlocked : {};
+    this.updated = d.updated || 0;
+  }
+  toJSON() {
+    return { v: 1, stats: this.stats, trails: [...this.trails].slice(-3000), places: [...this.places].slice(-500), clearedAt: [...this.clearedAt], unlocked: this.unlocked, updated: this.updated };
+  }
+  save(force = false) {
+    if (!this.dirty && !force) return;
+    this.updated = Date.now();
+    try { this.store.setItem(this.key, JSON.stringify(this.toJSON())); this.dirty = false; } catch { /* storage full */ }
+  }
+  // Merge another copy (from an account) into this one: the larger of every count, the union of sets.
+  merge(o) {
+    if (!o || typeof o !== 'object') return [];
+    for (const k of Object.keys(STATS)) if (Number.isFinite(o.stats && o.stats[k])) this.stats[k] = Math.max(this.stats[k], o.stats[k]);
+    for (const t of o.trails || []) this.trails.add(t);
+    for (const p of o.places || []) this.places.add(p);
+    for (const c of o.clearedAt || []) this.clearedAt.add(c);
+    for (const [id, at] of Object.entries(o.unlocked || {})) if (!this.unlocked[id]) this.unlocked[id] = at;
+    this.stats.trails = this.trails.size; this.stats.places = this.places.size;
+    this.dirty = true;
+    return this.check();
+  }
+
+  get xp() {
+    const s = this.stats;
+    let xp = s.dist / 100 + s.vert / 10 + s.air * 2 + s.runs * 40 + this.trails.size * 30 + this.places.size * 60 + s.perfects * 5 + (s.flips + s.spins) * 20 + s.whips * 5 + s.lifts * 10;
+    for (const a of ACH) if (this.unlocked[a.id]) xp += a.xp;
+    return Math.floor(xp);
+  }
+  get level() { return levelOf(this.xp); }
+  value(stat) { return stat === 'trails' ? this.trails.size : stat === 'places' ? this.places.size : this.stats[stat] || 0; }
+
+  // Returns newly unlocked achievements (and any level-ups as { level }).
+  check() {
+    const before = this._lvl || this.level.level, out = [];
+    for (const a of ACH) if (!this.unlocked[a.id] && this.value(a.stat) >= a.goal) { this.unlocked[a.id] = Date.now(); this.dirty = true; out.push(a); }
+    const L = this.level.level;
+    if (this._lvl && L > before) for (let l = before + 1; l <= L; l++) out.push({ level: l });
+    this._lvl = L;
+    return out;
+  }
+
+  // ---- what happened on the bike ----
+  ride(dt, { speed, dy, onLift, air }) {
+    const s = this.stats;
+    if (onLift) return;
+    if (speed > 0.3 && speed < 40) s.dist += speed * dt;
+    if (dy < 0 && dy > -6) s.vert -= dy;           // big jumps in y are teleports, not riding
+    if (air) s.air += dt;
+    if (speed < 40) s.topSpeed = Math.max(s.topSpeed, speed);
+    this.dirty = true;
+  }
+  landed(ev) {
+    const s = this.stats;
+    s.bigAir = Math.max(s.bigAir, ev.airtime || 0);
+    if (ev.quality === 'perfect') s.perfects++;
+    if (ev.flips) { s.flips += ev.flips; if (ev.flips >= 2) s.doubleFlips++; }
+    if (ev.spins) s.spins += ev.spins;
+    if (ev.whip) s.whips++;
+    this.dirty = true;
+    return this.check();
+  }
+  lift() { this.stats.lifts++; this.dirty = true; return this.check(); }
+  place(key) { if (!this.places.has(key)) { this.places.add(key); this.dirty = true; } return this.check(); }
+  // a finished timed run. trailKey identifies the trail across visits; placeTrails = every named
+  // bike trail key at this place (for "cleaned out").
+  finished({ trailKey, diff, clean, best, placeKey, placeTrails = [] }) {
+    const s = this.stats;
+    s.runs++;
+    if (trailKey) this.trails.add(trailKey);
+    if (diff >= 3) s.expert++;
+    if (clean) s.cleanRuns++;
+    if (best) s.bests++;
+    if (placeKey && placeTrails.length >= 5 && !this.clearedAt.has(placeKey) && placeTrails.every((k) => this.trails.has(k))) { this.clearedAt.add(placeKey); s.cleared++; }
+    this.dirty = true;
+    return this.check();
+  }
+  together(dt) { this.stats.rodeWith += dt; this.dirty = true; }
+  group(won) { this.stats.groupRuns++; if (won) this.stats.groupWins++; this.dirty = true; return this.check(); }
+
+  // ---- gear ----
+  has(kind, id) {
+    const g = (GEAR[kind] || []).find((x) => x.id === id);
+    if (!g) return false;
+    if (g.free) return true;
+    if (g.unlock) return !!this.unlocked[g.unlock];
+    if (g.level) return this.level.level >= g.level;
+    return false;
+  }
+  // what unlocks this item, in words
+  how(kind, id) {
+    const g = (GEAR[kind] || []).find((x) => x.id === id);
+    if (!g || g.free) return '';
+    if (g.unlock) { const a = ACH.find((x) => x.id === g.unlock); return a ? `${a.name}: ${a.desc}` : ''; }
+    return `Reach rider level ${g.level}`;
+  }
+  gearFor(a) { const out = []; for (const [kind, list] of Object.entries(GEAR)) for (const g of list) if (g.unlock === a.id) out.push({ kind, ...g }); return out; }
+  gearForLevel(L) { const out = []; for (const [kind, list] of Object.entries(GEAR)) for (const g of list) if (g.level === L) out.push({ kind, ...g }); return out; }
+}

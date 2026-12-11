@@ -22,6 +22,13 @@ named trail for a timed run against your own ghost.
 Landing angle matters: match the slope you land on. Trail assist (on by default) helps hold the line on trails;
 auto-level in the air can be turned off for full control. Trees are solid.
 
+## Progress and gear
+
+Lifetime stats (distance, vertical, airtime, top speed, trails, places, tricks), 31 achievements across runs,
+trails, vertical, air, tricks, lifts, places, skill and riding together, and rider levels from XP. Achievements and
+levels unlock gear in the **Garage** (B): frames (incl. raw alloy, gold, chrome), jerseys, helmets and rims.
+Saved in this browser; shaped to sync to an account once sign-in lands.
+
 ## Riding together
 
 Everyone riding near the same mountain shares a public room (a ~10 km map cell), so you see other riders live,
@@ -48,6 +55,7 @@ Static site, no build step (ES modules). GitHub Pages serves the repo root.
 - `src/terrain.js` streamed height field · `src/world.js` terrain meshes, imagery, trees, trail ribbons, jumps, lifts, backdrop
 - `src/trails.js` OSM parsing, difficulty, nearest-trail index, jump planning · `src/runs.js` routes, timed runs, ghosts, records
 - `src/bike.js` bike physics (pure, tested) · `src/model.js` bike + rider · `src/scene.js` renderer and sky
+- `src/progress.js` stats, achievements, levels, gear (pure, tested) · `src/profile.js` Rider panel and unlock toasts
 - `src/crew.js` rooms, crews, rider state, group runs (pure, tested) · `src/together.js` other riders in the game · `src/net/` realtime transport + shared Supabase client
 - `src/globe.js` MapLibre globe picker · `src/spots.js` featured parks · `src/main.js` UI, input, camera, loop
 

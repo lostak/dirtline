@@ -28,7 +28,7 @@ export class Together {
     const s = this.h.settings;
     let id = deviceId();
     if (this.localOnly) { id = sessionStorage.getItem('dirtline:tab') || crypto.randomUUID(); sessionStorage.setItem('dirtline:tab', id); }
-    return { id, name: s.rider, frame: s.frame, jersey: s.jersey };
+    return { id, name: s.rider, frame: s.frame, jersey: s.jersey, helmet: s.helmet, rims: s.rims };
   }
   transport() { return () => (this.client && !this.localOnly ? new SupabaseTransport(this.client) : new LocalTransport()); }
 
@@ -55,7 +55,7 @@ export class Together {
     $('groupBanner').classList.add('hide');
   }
   setOnline() { const r = this.h.getRide(); if (this.on && r) this.start(r.place); else this.stop(); this.renderButton(); }
-  rename() { if (this.crew) this.crew.rename(this.h.settings.rider, { frame: this.h.settings.frame, jersey: this.h.settings.jersey }); }
+  rename() { const s = this.h.settings; if (this.crew) this.crew.rename(s.rider, { frame: s.frame, jersey: s.jersey, helmet: s.helmet, rims: s.rims }); }
 
   changed(k, d) {
     if (k === 'peers' || k === 'room') { this.renderButton(); if (this.h.isOpen('crew')) this.renderPanel(); }
@@ -81,10 +81,10 @@ export class Together {
       if (r.d > DRAW_M || i >= 24) return;
       seen.add(r.id);
       let m = this.models.get(r.id);
-      const look = `${r.frame}|${r.jersey}`;
+      const look = `${r.frame}|${r.jersey}|${r.helmet}|${r.rims}`;
       if (!m || m.userData.look !== look) {
         if (m) this.h.scene.remove(m);
-        m = buildRider({ frameColor: this.h.colors.frame[r.frame] || '#ff6a1a', jersey: this.h.colors.jersey[r.jersey] || '#1f6feb' });
+        m = buildRider(this.h.look(r));
         m.userData.look = look; m.userData.spin = { wheel: 0, crank: 0 };
         this.h.scene.add(m); this.models.set(r.id, m);
       }

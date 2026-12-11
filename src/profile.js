@@ -1,0 +1,81 @@
+// The Rider panel (level, achievements, garage, stats) and the unlock toasts. Drawing only:
+// progress.js keeps the numbers.
+import { ACH, GEAR, GEAR_KINDS } from './progress.js';
+
+const $ = (id) => document.getElementById(id);
+const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+export class Profile {
+  // h: { progress, settings, equip(kind, id), imperial() }
+  constructor(h) {
+    this.h = h; this.tab = 'ach'; this.queue = []; this.showing = false;
+    document.querySelectorAll('#profTabs button').forEach((b) => b.addEventListener('click', () => { this.tab = b.dataset.k; this.render(); }));
+    $('profBody').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-gear]'); if (!b) return;
+      const [kind, id] = b.dataset.gear.split(':');
+      if (!this.h.progress.has(kind, id)) { this.toastLocked(this.h.progress.how(kind, id)); return; }
+      this.h.equip(kind, id); this.render();
+    });
+  }
+  fmt(v, f) {
+    const imp = this.h.imperial();
+    if (f === 'm') return imp ? `${Math.round(v * 3.281).toLocaleString()} ft` : `${Math.round(v).toLocaleString()} m`;
+    if (f === 'km') return imp ? `${(v / 1609.34).toFixed(v > 16093 ? 0 : 1)} mi` : `${(v / 1000).toFixed(v > 10000 ? 0 : 1)} km`;
+    if (f === 'kmh') return imp ? `${Math.round(v * 2.237)} mph` : `${Math.round(v * 3.6)} km/h`;
+    if (f === 's') return v >= 120 ? `${Math.floor(v / 60)} min` : `${v.toFixed(v < 10 ? 1 : 0)} s`;
+    return Math.floor(v).toLocaleString();
+  }
+  badge() {
+    const p = this.h.progress, L = p.level;
+    $('profLvl').textContent = L.level;
+    $('bProf').classList.toggle('new', !!this.unseen);
+  }
+  render() {
+    const p = this.h.progress, L = p.level;
+    this.unseen = false; this.badge();
+    $('profLevel').innerHTML = `<div class="lvl"><b>${L.level}</b><span>Level</span></div><div class="xp"><div class="xpbar"><i style="width:${(100 * L.into / L.need).toFixed(1)}%"></i></div><small>${L.into.toLocaleString()} / ${L.need.toLocaleString()} XP to level ${L.level + 1} · ${Object.keys(p.unlocked).length} of ${ACH.length} achievements</small></div>`;
+    document.querySelectorAll('#profTabs button').forEach((b) => b.classList.toggle('on', b.dataset.k === this.tab));
+    const el = $('profBody');
+    if (this.tab === 'ach') {
+      let group = '';
+      el.innerHTML = ACH.map((a) => {
+        const done = !!p.unlocked[a.id], v = Math.min(a.goal, p.value(a.stat)), gear = p.gearFor(a);
+        const head = a.group !== group ? `<div class="sec">${esc((group = a.group))}</div>` : '';
+        return `${head}<div class="ach${done ? ' done' : ''}"><span class="medal">${done ? '★' : ''}</span><span class="nm">${esc(a.name)}<br><small>${esc(a.desc)}</small>${done ? '' : `<span class="abar"><i style="width:${(100 * v / a.goal).toFixed(1)}%"></i></span><small class="muted">${this.fmt(v, a.fmt)} / ${this.fmt(a.goal, a.fmt)}</small>`}</span>${gear.length ? `<span class="rw" title="Unlocks ${esc(GEAR_KINDS[gear[0].kind])}: ${esc(gear[0].name)}"><i style="background:${gear[0].color}"></i>${esc(gear[0].name)}</span>` : `<span class="rw xpv">+${a.xp}</span>`}</div>`;
+      }).join('');
+    } else if (this.tab === 'gear') {
+      el.innerHTML = Object.entries(GEAR).map(([kind, list]) => `<div class="sec">${GEAR_KINDS[kind]}</div><div class="swatches">${list.map((g) => {
+        const has = p.has(kind, g.id), on = this.h.settings[kind] === g.id;
+        return `<button class="sw${on ? ' on' : ''}${has ? '' : ' locked'}" data-gear="${kind}:${g.id}" title="${esc(has ? g.name : `${g.name}: ${p.how(kind, g.id)}`)}"><i style="background:${g.color}${g.metal ? ';background-image:linear-gradient(135deg,rgba(255,255,255,.55),rgba(255,255,255,0) 55%)' : ''}"></i><span>${esc(g.name)}</span>${has ? '' : '<em>🔒</em>'}</button>`;
+      }).join('')}</div>`).join('') + '<p class="muted hint">Locked gear unlocks with achievements and rider levels. Tap a locked one to see how.</p>';
+    } else {
+      const s = p.stats;
+      const tiles = [['Distance', this.fmt(s.dist, 'km')], ['Descended', this.fmt(s.vert, 'm')], ['Airtime', this.fmt(s.air, 's')], ['Top speed', this.fmt(s.topSpeed, 'kmh')],
+        ['Timed runs', s.runs], ['Trails ridden', p.trails.size], ['Places', p.places.size], ['Lifts', s.lifts],
+        ['Flips', s.flips], ['360s', s.spins], ['Whips', s.whips], ['Perfect landings', s.perfects],
+        ['Personal bests', s.bests], ['Group runs', `${s.groupRuns}${s.groupWins ? ` · ${s.groupWins} won` : ''}`], ['Biggest air', this.fmt(s.bigAir, 's')], ['Places cleaned out', s.cleared]];
+      el.innerHTML = `<div class="tiles">${tiles.map(([k, v]) => `<div class="tile"><small>${k}</small><b>${typeof v === 'number' ? v.toLocaleString() : v}</b></div>`).join('')}</div>`;
+    }
+  }
+  // unlock toasts, one at a time
+  announce(list) {
+    if (!list || !list.length) return;
+    const p = this.h.progress;
+    for (const a of list) {
+      if (a.level) { const g = p.gearForLevel(a.level); this.queue.push({ kind: 'Level up', title: `Rider level ${a.level}`, sub: g.length ? `Unlocked ${GEAR_KINDS[g[0].kind].toLowerCase()}: ${g[0].name}` : 'Keep riding for more gear', color: g[0] && g[0].color }); }
+      else { const g = p.gearFor(a); this.queue.push({ kind: 'Achievement', title: a.name, sub: g.length ? `${a.desc} · Unlocked ${GEAR_KINDS[g[0].kind].toLowerCase()}: ${g[0].name}` : `${a.desc} · +${a.xp} XP`, color: g[0] && g[0].color }); }
+    }
+    this.unseen = true; this.badge();
+    if (!this.showing) this.next();
+  }
+  next() {
+    const it = this.queue.shift(), el = $('achToast');
+    if (!it) { this.showing = false; el.classList.remove('on'); return; }
+    this.showing = true;
+    el.innerHTML = `<span class="medal">★</span><span><small>${esc(it.kind)}</small><b>${esc(it.title)}</b><em>${esc(it.sub)}</em></span>${it.color ? `<i style="background:${it.color}"></i>` : ''}`;
+    el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
+    if (this.onShow) this.onShow(it);
+    setTimeout(() => this.next(), 3400);
+  }
+  toastLocked(how) { const el = $('profHint'); el.textContent = `🔒 ${how}`; el.classList.add('on'); clearTimeout(this.ht); this.ht = setTimeout(() => el.classList.remove('on'), 2600); }
+}
