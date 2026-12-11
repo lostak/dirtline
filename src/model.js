@@ -39,15 +39,16 @@ function ik(root, end, l1, l2, pole) {
   return root.clone().addScaledVector(dir, a).addScaledVector(side, h);
 }
 
-export function buildRider({ frameColor = '#ff6a1a', jersey = '#1f6feb', ghost = false } = {}) {
+export function buildRider({ frameColor = '#ff6a1a', jersey = '#1f6feb', helmet: helmetColor = '#f2f2f0', rims = '#9aa3ad', frameMetal = false, helmetMetal = false, ghost = false } = {}) {
   const g = new THREE.Group();
   const op = ghost ? { transparent: true, opacity: 0.38, depthWrite: false } : {};
   const M = (c, extra = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.55, metalness: 0.1, ...op, ...extra });
-  const frameM = M(frameColor, { metalness: 0.35, roughness: 0.35 });
+  const frameM = M(frameColor, frameMetal ? { metalness: 0.85, roughness: 0.22 } : { metalness: 0.35, roughness: 0.35 });
   const blackM = M('#16181d', { roughness: 0.7 });
   const alloyM = M('#9aa3ad', { metalness: 0.8, roughness: 0.3 });
   const tyreM = M('#1b1b1d', { roughness: 0.95 });
-  const jerseyM = M(jersey), pantsM = M('#2a2f38'), skinM = M('#d9a37e'), helmetM = M('#f2f2f0', { roughness: 0.35 }), shoeM = M('#20242b');
+  const rimM = M(rims, { metalness: 0.7, roughness: 0.3 });
+  const jerseyM = M(jersey), pantsM = M('#2a2f38'), skinM = M('#d9a37e'), helmetM = M(helmetColor, helmetMetal ? { metalness: 0.85, roughness: 0.2 } : { roughness: 0.35 }), shoeM = M('#20242b');
 
   const bike = new THREE.Group(); g.add(bike);
   // wheels
@@ -55,9 +56,9 @@ export function buildRider({ frameColor = '#ff6a1a', jersey = '#1f6feb', ghost =
   for (const z of [0.59, -0.59]) {
     const w = new THREE.Group(); w.position.set(0, 0.37, z);
     const tyre = new THREE.Mesh(new THREE.TorusGeometry(0.335, 0.045, 10, 36), tyreM); tyre.rotation.y = Math.PI / 2; tyre.castShadow = true;
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.012, 6, 32), alloyM); rim.rotation.y = Math.PI / 2;
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.012, 6, 32), rimM); rim.rotation.y = Math.PI / 2;
     const spokes = new THREE.Group();
-    for (let i = 0; i < 8; i++) { const s = tube(alloyM, 0.004); place(s, V(0, 0, 0), V(0, Math.cos(i * Math.PI / 4) * 0.3, Math.sin(i * Math.PI / 4) * 0.3)); spokes.add(s); }
+    for (let i = 0; i < 8; i++) { const s = tube(rimM, 0.004); place(s, V(0, 0, 0), V(0, Math.cos(i * Math.PI / 4) * 0.3, Math.sin(i * Math.PI / 4) * 0.3)); spokes.add(s); }
     const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.12, 10), alloyM); hub.rotation.z = Math.PI / 2;
     w.add(tyre, rim, spokes, hub);
     bike.add(w); wheels.push(w);

@@ -121,8 +121,9 @@ export class Crew {
     for (const p of list) {
       if (!p || !p.id) continue;
       const cur = this.peers.get(p.id);
-      if (!cur) { this.peers.set(p.id, { id: p.id, name: String(p.name || 'Rider').slice(0, 16), frame: p.frame, jersey: p.jersey, interp: new Interp() }); joined.push(p.name); }
-      else Object.assign(cur, { name: String(p.name || cur.name).slice(0, 16), frame: p.frame, jersey: p.jersey });
+      const look = { frame: String(p.frame || ''), jersey: String(p.jersey || ''), helmet: String(p.helmet || ''), rims: String(p.rims || '') };
+      if (!cur) { this.peers.set(p.id, { id: p.id, name: String(p.name || 'Rider').slice(0, 16), ...look, interp: new Interp() }); joined.push(p.name); }
+      else Object.assign(cur, { name: String(p.name || cur.name).slice(0, 16), ...look });
     }
     for (const n of joined) this.addFeed({ name: n, text: 'joined', kind: 'join' });
     for (const n of left) this.addFeed({ name: n, text: 'left', kind: 'leave' });
@@ -196,7 +197,7 @@ export class Crew {
       if (now - (p.recv || 0) > 12000) continue;   // gone quiet: don't draw a frozen rider
       if (p.offset === undefined || Math.abs(last.t + p.offset - now) > 1500) p.offset = now - last.t;
       const st = p.interp.sample(now - p.offset);
-      if (st) out.push({ id: p.id, name: p.name, frame: p.frame, jersey: p.jersey, s: st });
+      if (st) out.push({ id: p.id, name: p.name, frame: p.frame, jersey: p.jersey, helmet: p.helmet, rims: p.rims, s: st });
     }
     return out;
   }

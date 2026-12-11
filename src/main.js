@@ -18,6 +18,9 @@ import { Tutorial } from './tutorial.js';
 import { ResScaler } from './perf.js';
 import { Dust } from './fx.js';
 import { Together } from './together.js';
+import { Progress, GEAR, gearItem } from './progress.js';
+import { Profile } from './profile.js';
+import { cellOf } from './crew.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -33,7 +36,7 @@ const autoQuality = () => {
   if (isTouch) return (navigator.deviceMemory || 4) >= 6 && Math.min(screen.width, screen.height) >= 600 ? 'medium' : 'low';
   return (navigator.hardwareConcurrency || 4) >= 8 ? 'high' : 'medium';
 };
-const settings = Object.assign({ frame: 'orange', jersey: 'blue', quality: autoQuality(), assist: '1', autoLevel: '1', units: /US|LR|MM/.test(navigator.language || '') ? 'imperial' : 'metric', imagery: 'esri', sound: '1', tutDone: '', online: '1', rider: '', light: 'day' },
+const settings = Object.assign({ frame: 'orange', jersey: 'blue', quality: autoQuality(), assist: '1', autoLevel: '1', units: /US|LR|MM/.test(navigator.language || '') ? 'imperial' : 'metric', imagery: 'esri', sound: '1', tutDone: '', online: '1', rider: '', light: 'day', helmet: 'white', rims: 'alloy' },
   JSON.parse(localStorage.getItem('dirtline:settings') || '{}'));
 if (!settings.rider || !NAME_RE.test(settings.rider)) settings.rider = riderName();
 const board = new Board({ enabled: () => settings.online === '1', name: () => settings.rider });
@@ -56,7 +59,11 @@ const records = new Records();
 // records follow a trail's name, so they survive switching between map sources (ids differ)
 const routeKey = (r) => (r.name ? `${r.kind}:${r.name.toLowerCase()}` : r.id);
 const dust = new Dust(S.scene);
-const COLORS = { frame: { orange: '#ff6a1a', teal: '#18b8a6', lime: '#a6e22e', red: '#e53935', white: '#e8e8e8', black: '#2a2d33' }, jersey: { blue: '#1f6feb', black: '#22262d', red: '#c62828', yellow: '#f2c230', green: '#2e7d4f', white: '#eeeeee' } };
+const COLORS = Object.fromEntries(Object.entries(GEAR).map(([k, list]) => [k, Object.fromEntries(list.map((g) => [g.id, g.color]))]));
+// rider progress: achievements, levels, gear. Gear you haven't unlocked (old settings) falls back to the default.
+const progress = new Progress();
+for (const kind of Object.keys(GEAR)) if (!progress.has(kind, settings[kind])) settings[kind] = GEAR[kind][0].id;
+const lookOf = (o) => ({ frameColor: gearItem('frame', o.frame).color, frameMetal: !!gearItem('frame', o.frame).metal, jersey: gearItem('jersey', o.jersey).color, helmet: gearItem('helmet', o.helmet).color, helmetMetal: !!gearItem('helmet', o.helmet).metal, rims: gearItem('rims', o.rims).color });
 
 // ---------- input ----------
 const keys = new Set();
@@ -71,6 +78,7 @@ addEventListener('keydown', (e) => {
   if (e.repeat) return;
   if (e.code === 'KeyM') toggleMap();
   if (e.code === 'KeyT') togglePanel('trails');
+  if (e.code === 'KeyB') { togglePanel('prof'); if (openPanel === 'prof') profile.render(); }
   if (e.code === 'KeyP' && together.on) { togglePanel('crew'); if (openPanel === 'crew') together.renderPanel(); }
   if (e.code === 'KeyC') cycleCam();
   if (e.code === 'KeyE') rideLift();
@@ -126,7 +134,7 @@ function readInput() {
 let mode = 'pick', globe = null;
 function showPicker() {
   mode = 'pick';
-  for (const id of ['hud', 'touch', 'loading', 'trails', 'settings', 'crew']) $(id).classList.add('hide');
+  for (const id of ['hud', 'touch', 'loading', 'trails', 'settings', 'crew', 'prof']) $(id).classList.add('hide');
   if (openPanel) openPanel = null;
   $('map').classList.remove('hide'); $('rail').classList.remove('hide'); $('pickHint').classList.remove('hide');
   $('c').classList.add('hide');
@@ -285,7 +293,7 @@ async function startRide(p) {
   else osmP.then(() => { if (osm) applyOsm(); else { toast('Trail map servers are busy. Retrying in the background, ride on.', 5000); retry(0); } });
   // the rider
   if (!bike) bike = newBike(0, 0, 0);
-  if (!rider) { rider = buildRider({ frameColor: COLORS.frame[settings.frame], jersey: COLORS.jersey[settings.jersey] }); S.scene.add(rider); }
+  if (!rider) { rider = buildRider(lookOf(settings)); S.scene.add(rider); }
   if (!ghostModel) { ghostModel = buildRider({ ghost: true, frameColor: '#9fd0ff', jersey: '#9fd0ff' }); ghostModel.visible = false; S.scene.add(ghostModel); }
   rider.visible = true;
   const start = pickStart(p);
@@ -301,6 +309,8 @@ async function startRide(p) {
   if (start.route) prepareRun(start.route, !!p.challenge);
   if (!settings.tutDone) startTutorial();
   together.start(p);
+  ride.prevY = null;
+  award(progress.place(cellOf(p.lat, p.lon)));
 }
 const crewCode = (p) => (together.crew && together.crew.crew) || (/^[A-Z0-9]{6}$/.test(p.crew || '') ? p.crew : '');
 
@@ -427,11 +437,6 @@ document.querySelectorAll('[data-set]').forEach((seg) => seg.addEventListener('c
   if (k === 'imagery') toast('Imagery change applies to the next place you ride.');
   if (k === 'sound') sound.wake(settings.sound === '1');
   if (k === 'online') together.setOnline();
-  if (k === 'frame' || k === 'jersey') together.rename();
-  if ((k === 'frame' || k === 'jersey') && rider) {
-    const vis = rider.visible; S.scene.remove(rider);
-    rider = buildRider({ frameColor: COLORS.frame[settings.frame], jersey: COLORS.jersey[settings.jersey] }); rider.visible = vis; S.scene.add(rider);
-  }
 }));
 $('replayTut').onclick = () => { togglePanel('settings'); startTutorial(); };
 
@@ -488,6 +493,9 @@ function finishRun(res) {
     $('result').classList.remove('hide');
     ride.lastRun = { route: run.route, time: run.t, ghost: run.ghost.slice() };
     const grp = together.finish(run.route, run.t);
+    const named = ride.listed.filter((x) => x.kind === 'mtb' && x.name);
+    award(progress.finished({ trailKey: trailId(run.route), diff: run.route.diff, clean: !run.crashed, best: r.best && r.prev > 0, placeKey: cellOf(ride.place.lat, ride.place.lon), placeTrails: [...new Set(named.map(trailId))] }));
+    if (grp) { award(progress.group(false)); checkGroupWin(); }
     $('resGroup').innerHTML = grp ? together.standingsHtml() : '';
     ride.lastGroup = grp ? routeKey(run.route) : null;
     showBoard(run);
@@ -598,7 +606,8 @@ function liftStep(dt) {
     const x = top.x + (dx / Ld) * 12, z = top.z + (dz / Ld) * 12;
     const n = world.normal(x, z);
     placeBike(world, bike, x, z, Math.hypot(n.x, n.z) > 0.05 ? Math.atan2(n.x, n.z) + Math.PI : Math.atan2(-dx, -dz));
-    ride.lift = null; camInit = true;
+    ride.lift = null; camInit = true; ride.prevY = null;
+    award(progress.lift());
     toast('Top of the lift. Press T for the trails from here.', 3500);
     return;
   }
@@ -805,6 +814,7 @@ function frame() {
   ride.crank = (ride.crank || 0) + crankRate * dt;
   poseRider(rider, { wheel: bike.wheel, crank: ride.crank, crouch: Math.max(bike.charge, bike.grounded ? 0 : 0.25), steer: bike.steer, susp: bike.susp, crashed: bike.crashed > 0, spin: bike.crashSpin, fwdLean: inp.lean });
   together.update(dt, now);
+  trackProgress(dt, now);
   // ghost
   if (ride.run && ride.run.state === 'running' && (ride.run.rival || ride.run.ghostData)) {
     const g = ride.run.rival ? ghostAt(ride.run.rival.ghost, ride.run.t, 0.2) : ghostAt(ride.run.ghostData, ride.run.t);
@@ -842,6 +852,7 @@ function onEvent(ev) {
   tutEvent(ev);
   if (ev.type === 'land') {
     sound.thud(ev.impact);
+    award(progress.landed(ev));
     if (ev.impact > 3) dust.emit(bike.p.x, bike.p.y, bike.p.z, Math.min(18, Math.round(ev.impact * 2)), 1.6, 0.8);
     const tricks = describeLanding(ev);
     if (tricks.length || ev.airtime > 0.7) {
@@ -849,6 +860,7 @@ function onEvent(ev) {
       pop(tricks.length ? tricks.join(' + ') : q, `${ev.airtime.toFixed(1)} s air · ${ev.height.toFixed(1)} m · ${q}`, ev.quality === 'sketchy' ? 'bad' : '');
     }
   } else if (ev.type === 'crash') {
+    if (ride && ride.run) ride.run.crashed = true;
     sound.thud(6);
     dust.emit(bike.p.x, bike.p.y, bike.p.z, 24, 2.2, 1.2);
     pop('Crash', esc(ev.why), 'bad');
@@ -865,6 +877,33 @@ $('bShare').onclick = async () => {
   } catch { /* cancelled */ }
 };
 
+// ---------- rider progress ----------
+function equip(kind, id) {
+  if (!progress.has(kind, id)) return;
+  settings[kind] = id; saveSettings();
+  if (rider) { const vis = rider.visible; S.scene.remove(rider); rider = buildRider(lookOf(settings)); rider.visible = vis; S.scene.add(rider); }
+  together.rename();
+}
+const profile = new Profile({ progress, settings, equip, imperial: () => settings.units === 'imperial' });
+profile.onShow = () => sound.chime(true);
+$('bProf').onclick = () => { togglePanel('prof'); if (openPanel === 'prof') profile.render(); };
+$('openGarage').onclick = () => { profile.tab = 'gear'; togglePanel('prof'); profile.render(); };
+profile.badge();
+const award = (list) => { if (list && list.length) { profile.announce(list); progress.save(); } };
+// the "cleaned out" check needs every named bike trail at this place, keyed the same way as ridden trails
+const trailId = (r) => { const g = ride.frame.toGeo(r.pts[0].x, r.pts[0].z); return `${cellOf(g.lat, g.lon)}:${routeKey(r)}`; };
+let progT = 0, saveT = 0;
+function trackProgress(dt, now) {
+  if (!ride || !bike) return;
+  const y = bike.p.y, dy = ride.prevY == null ? 0 : y - ride.prevY; ride.prevY = y;
+  if (ride.hold || bike.crashed) return;
+  progress.ride(dt, { speed: bike.speed, dy, onLift: !!ride.lift, air: !bike.grounded });
+  if (together.local.some((r) => r.d < 80)) progress.together(dt);
+  if (now - progT > 1000) { progT = now; award(progress.check()); }
+  if (now - saveT > 5000) { saveT = now; progress.save(); }
+}
+addEventListener('pagehide', () => progress.save(true));
+
 // ---------- riding together ----------
 function currentRoute() {
   if (!ride) return null;
@@ -874,7 +913,7 @@ function currentRoute() {
   return best || (ride.lastRun && ride.lastRun.route) || null;
 }
 const together = new Together({
-  scene: S.scene, camera: S.camera, colors: COLORS, settings,
+  scene: S.scene, camera: S.camera, colors: COLORS, look: lookOf, settings,
   getRide: () => ride, getBike: () => bike, getWorld: () => world,
   toast, fmtLen, fmtTime, routeKey,
   routeForKey: (key) => (ride ? ride.listed.find((r) => routeKey(r) === key) : null),
@@ -883,7 +922,12 @@ const together = new Together({
   teleport: (x, z, yaw) => { placeBike(world, bike, x, z, yaw || 0); camInit = true; waitForGround(() => { placeBike(world, bike, x, z, yaw || 0); ride.hold = false; hideToast(); }); },
   isOpen: (id) => openPanel === id, togglePanel,
 });
-together.onGroup = () => { if (ride && ride.lastGroup && !$('result').classList.contains('hide')) $('resGroup').innerHTML = together.standingsHtml(); };
+function checkGroupWin() {
+  const g = together.crew && together.crew.group, rows = together.crew ? together.crew.standings() : [];
+  if (g && !g.winCredited && rows.length >= 2 && rows[0].you) { g.winCredited = true; progress.stats.groupWins++; progress.dirty = true; award(progress.check()); }
+}
+together.onGroup = () => {
+  checkGroupWin(); if (ride && ride.lastGroup && !$('result').classList.contains('hide')) $('resGroup').innerHTML = together.standingsHtml(); };
 
 // ---------- boot ----------
 document.addEventListener('visibilitychange', () => { if (document.hidden) keys.clear(); });
@@ -897,4 +941,4 @@ if (qs.get('at')) {
   const challenge = g && g.length ? { ghost: g, time: Number(qs.get('gt')) || 0 } : null;
   if (Number.isFinite(lat) && Number.isFinite(lon)) startRide({ ...(f || {}), name: qs.get('n') || (f && f.name) || 'Trails', lat, lon, trail: qs.get('t') || undefined, challenge, crew: (qs.get('crew') || '').toUpperCase() || undefined });
 } else showPicker();
-window.__dirtline = { renderer: S.renderer, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together };
+window.__dirtline = { renderer: S.renderer, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile };

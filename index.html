@@ -167,7 +167,49 @@ kbd{font:600 12px Inter;padding:1px 6px;border-radius:6px;border:1px solid var(-
 .tprog{display:flex;align-items:center;gap:10px;padding:0 12px 8px;font-size:12.5px;color:var(--dim)}
 .tprog .tpbar{flex:0 0 90px;height:6px;border-radius:3px;background:rgba(255,255,255,.1);overflow:hidden}
 .tprog .tpbar i{display:block;height:100%;background:#9be38c;border-radius:3px}
-#bCrew{position:relative}
+#bCrew,#bProf{position:relative}
+.lvlb{position:absolute;bottom:-5px;right:-5px;min-width:19px;height:19px;border-radius:10px;background:#ffb347;color:#1a1208;font:800 11px/19px Inter,sans-serif;text-align:center;padding:0 4px}
+#bProf.new::after{content:"";position:absolute;top:-3px;left:-3px;width:11px;height:11px;border-radius:50%;background:#ff5a36;border:2px solid #0c1411}
+.proflevel{display:flex;align-items:center;gap:14px;padding:0 16px 12px}
+.proflevel .lvl{display:grid;place-items:center;width:62px;height:62px;border-radius:16px;background:linear-gradient(135deg,#ffb347,#ff7a2f);color:#1a1208;flex:0 0 auto}
+.proflevel .lvl b{font:800 28px/1 "Barlow Condensed"}
+.proflevel .lvl span{font:700 10px Inter;letter-spacing:.08em;text-transform:uppercase;margin-top:-10px}
+.proflevel .xp{flex:1;display:grid;gap:6px}
+.proflevel small{font-size:12px;color:var(--dim)}
+.xpbar,.abar{display:block;height:7px;border-radius:4px;background:rgba(255,255,255,.1);overflow:hidden}
+.xpbar i,.abar i{display:block;height:100%;border-radius:4px;background:linear-gradient(90deg,#ffb347,#ff7a2f)}
+.abar{height:5px;margin:5px 0 2px;max-width:220px}
+#profBody .sec{font:700 11px Inter;letter-spacing:.1em;text-transform:uppercase;color:var(--dim);padding:12px 6px 6px}
+.ach{display:flex;align-items:center;gap:12px;padding:8px 6px;border-radius:12px}
+.ach .medal{width:34px;height:34px;border-radius:50%;flex:0 0 auto;display:grid;place-items:center;border:2px dashed rgba(255,255,255,.18);color:#1a1208;font-size:17px}
+.ach.done .medal{border:0;background:radial-gradient(circle at 35% 30%,#ffe29a,#d4a537 60%,#9c7420)}
+.ach .nm{flex:1;font:700 16px "Barlow Condensed";min-width:0}
+.ach .nm small{font:500 12px Inter,sans-serif}
+.ach:not(.done) .nm{color:var(--dim)}
+.ach .rw{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--dim);white-space:nowrap}
+.ach .rw i{width:14px;height:14px;border-radius:50%;border:2px solid rgba(255,255,255,.7)}
+.ach .xpv{font-weight:700}
+.swatches{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:8px;padding:0 4px}
+.sw{position:relative;display:grid;justify-items:center;gap:6px;padding:10px 4px 8px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.04);font-size:12px}
+.sw i{width:34px;height:34px;border-radius:50%;border:2px solid rgba(255,255,255,.65);box-shadow:inset 0 -6px 10px rgba(0,0,0,.25)}
+.sw.on{border-color:#ffb347;background:rgba(255,179,71,.12)}
+.sw.locked{opacity:.5}
+.sw.locked i{filter:grayscale(.6)}
+.sw em{position:absolute;top:6px;right:8px;font-style:normal;font-size:12px}
+.hint{font-size:12px;padding:12px 6px}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:4px}
+.tile{padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.05);display:grid;gap:2px}
+.tile small{font-size:11.5px;color:var(--dim)}
+.tile b{font:700 22px "Barlow Condensed"}
+#profHint{position:absolute;left:12px;right:12px;bottom:12px;padding:10px 12px;font-size:13px;opacity:0;transform:translateY(8px);transition:.2s;pointer-events:none}
+#profHint.on{opacity:1;transform:none}
+#achToast{position:absolute;left:calc(14px + var(--sal));top:calc(84px + var(--sat));transform:translateX(-14px);display:flex;align-items:center;gap:12px;padding:10px 16px 10px 10px;opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;max-width:calc(100vw - 24px);z-index:7}
+#achToast.on{opacity:1;transform:none}
+#achToast .medal{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:radial-gradient(circle at 35% 30%,#ffe29a,#d4a537 60%,#9c7420);color:#1a1208;font-size:20px;flex:0 0 auto}
+#achToast small{display:block;font:700 10.5px Inter;letter-spacing:.1em;text-transform:uppercase;color:#ffb347}
+#achToast b{display:block;font:700 20px/1.1 "Barlow Condensed"}
+#achToast em{display:block;font-style:normal;font-size:12.5px;color:var(--dim)}
+#achToast > i{width:26px;height:26px;border-radius:50%;border:2px solid #fff;flex:0 0 auto}
 #bCrew.crew{border-color:rgba(155,227,140,.7)}
 .badge{position:absolute;top:-5px;right:-5px;min-width:19px;height:19px;border-radius:10px;background:#9be38c;color:#0c1411;font:800 11.5px/19px Inter,sans-serif;text-align:center;padding:0 5px}
 .crewroom{padding:0 16px 10px;font-size:13px;line-height:1.45}
@@ -301,6 +343,7 @@ body.touch #prompt{bottom:calc(190px + var(--sab))}
   <div id="hudTL" class="glass"><div id="placeName"></div><div id="trailName"><span class="dif dn"></span><span>Freeride</span></div></div>
   <div id="hudTR">
     <button class="icon-btn" id="bTrails" title="Trails and lifts (T)" aria-label="Trails and lifts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 20l6-14 4 8 3-5 5 11z"/></svg></button>
+    <button class="icon-btn" id="bProf" title="Rider: level, achievements, garage (B)" aria-label="Rider progress"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="M8 6H5v1a3 3 0 0 0 3 3M16 6h3v1a3 3 0 0 1-3 3M12 13v4M8.5 20h7M10 17h4"/></svg><span id="profLvl" class="lvlb">1</span></button>
     <button class="icon-btn hide" id="bCrew" title="Riders here (P)" aria-label="Riders here"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14.2c2.9.2 5 2.6 5 5.8"/></svg><span id="crewN" class="badge hide"></span></button>
     <button class="icon-btn" id="bCam" title="Camera (C)" aria-label="Change camera"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="7" width="13" height="11" rx="2"/><path d="M16 11l5-3v9l-5-3"/></svg></button>
     <button class="icon-btn" id="bShare" title="Share this spot" aria-label="Share"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg></button>
@@ -321,6 +364,7 @@ body.touch #prompt{bottom:calc(190px + var(--sab))}
     <div class="row"><button class="btn go" id="resChallenge">Challenge a friend</button><button class="btn" id="resAgain">Ride it again <kbd>R</kbd></button><button class="btn" id="resClose">Close</button></div></div>
   <div id="count" class="hide"></div>
   <div id="tags"></div>
+  <div id="achToast" class="glass"></div>
   <div id="groupBanner" class="glass hide"><span id="gbText"></span><button class="btn go sm" id="gbJoin">Join</button><button class="btn sm" id="gbClose" aria-label="Dismiss">✕</button></div>
   <div id="tut" class="glass hide"><div class="n" id="tutN">1/6</div><div class="t" id="tutT"></div><button class="btn sm" id="tutSkip">Skip</button></div>
 </div>
@@ -356,6 +400,13 @@ body.touch #prompt{bottom:calc(190px + var(--sab))}
   <div id="crewReact" class="reacts"></div>
   <div class="body"><div id="crewList"></div><div id="crewFeed" class="feed muted"></div></div>
 </aside>
+<aside id="prof" class="panel glass hide">
+  <header><h2>Rider</h2><button class="icon-btn" data-close aria-label="Close">✕</button></header>
+  <div id="profLevel" class="proflevel"></div>
+  <div class="tabs" id="profTabs"><button class="on" data-k="ach">Achievements</button><button data-k="gear">Garage</button><button data-k="stats">Stats</button></div>
+  <div class="body" id="profBody"></div>
+  <div id="profHint" class="glass"></div>
+</aside>
 <aside id="settings" class="panel glass hide">
   <header><h2>Settings</h2><button class="icon-btn" data-close aria-label="Close">✕</button></header>
   <div class="body">
@@ -364,8 +415,7 @@ body.touch #prompt{bottom:calc(190px + var(--sab))}
     <div class="set"><label>Auto-level in the air<small>Off = you set the landing angle</small></label><div class="seg" data-set="autoLevel"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
     <div class="set"><label>Units</label><div class="seg" data-set="units"><button data-v="metric">km/h</button><button data-v="imperial">mph</button></div></div>
     <div class="set"><label>Imagery<small>Sharp aerial or open Sentinel-2</small></label><div class="seg" data-set="imagery"><button data-v="esri">Aerial</button><button data-v="s2">Sentinel-2</button></div></div>
-    <div class="set"><label>Bike</label><div class="seg" data-set="frame"><button data-v="orange">Orange</button><button data-v="teal">Teal</button><button data-v="lime">Lime</button><button data-v="red">Red</button><button data-v="black">Black</button></div></div>
-    <div class="set"><label>Jersey</label><div class="seg" data-set="jersey"><button data-v="blue">Blue</button><button data-v="black">Black</button><button data-v="red">Red</button><button data-v="yellow">Yellow</button><button data-v="green">Green</button></div></div>
+    <div class="set"><label>Bike and kit<small>Frames, jerseys, helmets and rims you've unlocked</small></label><button class="btn sm" id="openGarage">Garage</button></div>
     <div class="set"><label>Light</label><div class="seg" data-set="light"><button data-v="day">Day</button><button data-v="golden">Golden</button><button data-v="overcast">Overcast</button><button data-v="dusk">Dusk</button></div></div>
     <div class="set"><label>Sound</label><div class="seg" data-set="sound"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
     <div class="sec lbset">Online</div>
@@ -381,7 +431,7 @@ body.touch #prompt{bottom:calc(190px + var(--sab))}
       <kbd>J</kbd><span>Whip (let go before you land)</span>
       <kbd>Shift</kbd><span>Sprint · <kbd>Ctrl</kbd> tuck</span>
       <kbd>E</kbd><span>Ride the lift</span>
-      <kbd>T</kbd><span>Trails and lifts · <kbd>M</kbd> trail map · <kbd>P</kbd> riders · <kbd>R</kbd> restart run</span>
+      <kbd>T</kbd><span>Trails and lifts · <kbd>M</kbd> trail map · <kbd>P</kbd> riders · <kbd>B</kbd> rider progress · <kbd>R</kbd> restart run</span>
       <kbd>C</kbd><span>Camera · <kbd>Esc</kbd> map</span>
     </div>
     <div class="sec">Data</div>
