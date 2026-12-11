@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeFrame } from '../src/geo.js';
-import { difficulty, parseArea, TrailIndex, planFeatures, featureProfile, FeatureIndex, areaQuery, isGravity } from '../src/trails.js';
+import { difficulty, parseArea, TrailIndex, planFeatures, featureProfile, featureHeight, FeatureIndex, areaQuery, isGravity } from '../src/trails.js';
 import { mergeRoutes, listRoutes, routeStats, Run, ghostAt, fmtTime, Records } from '../src/runs.js';
 import { resample } from '../src/world.js';
 
@@ -148,4 +148,29 @@ test('bike park trails (bicycle=customers, one-way) count as gravity bike trails
   assert.equal(trails[0].kind, 'mtb');
   assert.ok(trails[0].gravity);
   assert.ok(trails[0].oneway);
+});
+
+test('gravity trails get berms in tight corners, banked toward the inside', () => {
+  // straight 60 m east, a 90° right-hand corner of radius 10 m, then 60 m south
+  const pts = [];
+  for (let x = 0; x <= 60; x += 5) pts.push({ x, z: 0 });
+  for (let k = 1; k <= 8; k++) { const a = -Math.PI / 2 + (k / 8) * (Math.PI / 2); pts.push({ x: 60 + 10 * Math.cos(a), z: 10 + 10 * Math.sin(a) }); }
+  for (let z = 15; z <= 70; z += 5) pts.push({ x: 70, z });
+  const len = pts.reduce((s, p, i) => (i ? s + Math.hypot(p.x - pts[i - 1].x, p.z - pts[i - 1].z) : 0), 0);
+  const trail = { id: 'way/77', kind: 'mtb', gravity: true, diff: 2, pts, len };
+  const berms = planFeatures([trail]).filter((f) => f.kind === 'berm');
+  assert.equal(berms.length, 1, 'one berm');
+  const b = berms[0];
+  assert.ok(Math.abs(b.R - 10) < 3, `radius ${b.R}`);
+  assert.ok(Math.hypot(b.cx - 60, b.cz - 10) < 3, 'centre near the corner centre');
+  // apex direction from the centre: outside is higher than inside, far away is flat
+  const ax = Math.cos(b.a0), az = Math.sin(b.a0);
+  const out = featureHeight(b, b.cx + ax * (b.R + 1), b.cz + az * (b.R + 1)), inn = featureHeight(b, b.cx + ax * (b.R - 1), b.cz + az * (b.R - 1));
+  assert.ok(out > inn + 0.3, `outside ${out} vs inside ${inn}`);
+  assert.equal(featureHeight(b, 0, 0), 0);
+  assert.equal(featureHeight(b, b.cx, b.cz), 0);
+  const idx = new FeatureIndex([b]);
+  assert.ok(idx.height(b.cx + ax * (b.R + 1), b.cz + az * (b.R + 1)) > 0.3);
+  // non-gravity trail: no berms
+  assert.equal(planFeatures([{ ...trail, gravity: false, diff: 0 }]).filter((f) => f.kind === 'berm').length, 0);
 });
