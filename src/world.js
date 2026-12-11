@@ -10,9 +10,9 @@ import { TrailIndex, FeatureIndex, planFeatures, featureHeight, DIFF, UNRATED, p
 const Z = 14, BZ = 11;
 
 export const QUALITY = {
-  low: { radius: 2, seg: [128, 32, 16], img: [2, 1, 0], treeRings: 1, treeMax: 1400, treeSpacing: 9, shadows: false, dpr: 1.0, aniso: 4, backdrop: 1 },
-  medium: { radius: 2, seg: [128, 64, 24], img: [2, 1, 0], treeRings: 1, treeMax: 2600, treeSpacing: 7.5, shadows: false, dpr: 1.5, aniso: 8, backdrop: 1 },
-  high: { radius: 3, seg: [256, 64, 32], img: [2, 1, 0], treeRings: 1, treeMax: 4500, treeSpacing: 6.5, shadows: true, dpr: 2, aniso: 8, backdrop: 1 },
+  low: { radius: 2, seg: [128, 128, 32, 16], img: [2, 1, 0, 0], treeRings: 1, treeMax: 1400, treeSpacing: 9, shadows: false, dpr: 1.0, aniso: 4, backdrop: 1 },
+  medium: { radius: 2, seg: [128, 128, 48, 24], img: [2, 2, 1, 0], treeRings: 1, treeMax: 2600, treeSpacing: 7.5, shadows: false, dpr: 1.5, aniso: 8, backdrop: 1 },
+  high: { radius: 3, seg: [256, 256, 64, 32], img: [3, 2, 1, 0], treeRings: 1, treeMax: 4500, treeSpacing: 6.5, shadows: true, dpr: 2, aniso: 8, backdrop: 1 },
 };
 
 // ---------- shared materials ----------
@@ -98,10 +98,10 @@ function colored(g, hex) {
 let treeGeo = null;
 function conifer() {
   if (treeGeo) return treeGeo;
-  const parts = [colored(new THREE.CylinderGeometry(0.12, 0.2, 2.2, 6, 1, true).translate(0, 1.1, 0), '#4a3626')];
-  const layers = [[2.3, 1.9, 4.2], [1.75, 4.4, 3.6], [1.2, 6.3, 3.2], [0.7, 8.0, 2.6]];
+  const parts = [colored(new THREE.CylinderGeometry(0.12, 0.2, 2.2, 4, 1, true).translate(0, 1.1, 0), '#4a3626')];
+  const layers = [[2.2, 1.9, 4.4], [1.6, 4.6, 3.8], [1.0, 6.9, 3.2]];
   const greens = ['#1f3a24', '#24432a', '#284a2d', '#2d5232'];
-  layers.forEach(([r, y, h], i) => parts.push(colored(new THREE.ConeGeometry(r, h, 7, 1, true).translate(0, y + h / 2 - 0.4, 0), greens[i])));
+  layers.forEach(([r, y, h], i) => parts.push(colored(new THREE.ConeGeometry(r, h, 6, 1, true).translate(0, y + h / 2 - 0.4, 0), greens[i])));
   treeGeo = mergeGeoms(parts);
   treeGeo.computeBoundingSphere();
   return treeGeo;
@@ -165,7 +165,7 @@ export class World {
 
   // ---- streaming ----
   ringParams(ring) {
-    const q = this.q, i = ring <= 1 ? 0 : ring === 2 ? 1 : 2;
+    const q = this.q, i = Math.min(ring, 3);
     return { seg: q.seg[i], k: q.img[i] };
   }
   update(x, z) {

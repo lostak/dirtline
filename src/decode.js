@@ -55,11 +55,14 @@ export function findTrees(rgba, w, h, spacingPx, max, seed = 1) {
         const k = ((py + dy) * w + px + dx) * 4; r += rgba[k]; g += rgba[k + 1]; b += rgba[k + 2];
       }
       const c = canopy(r / 9, g / 9, b / 9);
-      if (c > 0.35 && rnd() < c) {
-        out.push(px / w, py / h, 0.75 + rnd() * 0.6);
-        if (out.length / 3 >= max) return new Float32Array(out);
-      }
+      if (c > 0.35 && rnd() < c) out.push(px / w, py / h, 0.75 + rnd() * 0.6);
     }
   }
-  return new Float32Array(out);
+  // too many: thin out evenly across the whole tile (not just the first rows)
+  const n = out.length / 3;
+  if (n <= max) return new Float32Array(out);
+  const keep = new Float32Array(max * 3), p = max / n;
+  let k = 0;
+  for (let i = 0; i < n && k < max; i++) if (rnd() < p) { keep[k * 3] = out[i * 3]; keep[k * 3 + 1] = out[i * 3 + 1]; keep[k * 3 + 2] = out[i * 3 + 2]; k++; }
+  return keep.slice(0, k * 3);
 }
