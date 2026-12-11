@@ -95,6 +95,27 @@ function colored(g, hex) {
   g.setAttribute('color', new THREE.BufferAttribute(a, 3));
   return g;
 }
+// Many small static parts (lift towers, stations, sign posts) baked into one vertex-coloured mesh:
+// one draw call instead of hundreds. parts: [geometry, hex colour, x, y, z, rotY]
+const _m4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _up = new THREE.Vector3(0, 1, 0), _one = new THREE.Vector3(1, 1, 1);
+function bake(parts) {
+  const list = [];
+  for (const [geo, hex, x, y, z, ry = 0] of parts) {
+    const g = (geo.index ? geo.toNonIndexed() : geo.clone());
+    g.applyMatrix4(_m4.compose(new THREE.Vector3(x, y, z), _q.setFromAxisAngle(_up, ry), _one));
+    const c = new THREE.Color(hex), n = g.attributes.position.count, a = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; }
+    g.setAttribute('color', new THREE.BufferAttribute(a, 3));
+    list.push(g);
+  }
+  const out = mergeGeoms(list);
+  for (const g of list) g.dispose();
+  out.computeBoundingSphere();
+  return out;
+}
+let bakedMat = null;
+const bakedMaterial = () => bakedMat || (bakedMat = new THREE.MeshLambertMaterial({ vertexColors: true }));
+
 let treeGeo = null;
 function conifer() {
   if (treeGeo) return treeGeo;
@@ -204,6 +225,11 @@ export class World {
         if (t.state !== 'ready' || !t.mesh || t.imgPending || !t.imgRetryAt || now < t.imgRetryAt) continue;
         if (t.k < t.wantK || t.imgPartial) { t.imgRetryAt = 0; this.requestImagery(t); }
       }
+    }
+    // trailhead signs are only readable up close: hide far ones (each is two draw calls)
+    if (!this.lastSignCull || now - this.lastSignCull > 500) {
+      this.lastSignCull = now;
+      for (const sg of this.signs || []) if (sg.mesh) sg.mesh.visible = (sg.x - x) ** 2 + (sg.z - z) ** 2 < 450 * 450;
     }
     // build a little each frame: never more than ~5 ms of mesh work
     const t0 = performance.now();
@@ -468,11 +494,10 @@ export class World {
       g.fillText(sg.r.kind === 'run' ? 'SKI RUN' : (['EASY', 'INTERMEDIATE', 'DIFFICULT', 'EXPERT', 'PRO LINE'][d] || 'TRAIL') + (sg.r.diffEst ? ' · BY SLOPE' : ''), 160, 130);
       const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
       const grp = new THREE.Group();
-      const wood = new THREE.MeshLambertMaterial({ color: '#3d2a1b' });
-      for (const px of [-0.75, 0.75]) { const post = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.0, 0.1), wood); post.position.set(px, 1.0, 0); grp.add(post); }
-      // printed face on the front only; the back is a plain plank (no mirrored text)
-      const back = new THREE.Mesh(new THREE.BoxGeometry(1.96, 0.76, 0.05), wood);
-      back.position.set(0, 1.7, 0.03); grp.add(back);
+      // posts and the plain back plank in one mesh; printed face on the front only (no mirrored text)
+      const postG = new THREE.BoxGeometry(0.1, 2.0, 0.1), backG = new THREE.BoxGeometry(1.96, 0.76, 0.05);
+      grp.add(new THREE.Mesh(bake([[postG, '#3d2a1b', -0.75, 1.0, 0], [postG, '#3d2a1b', 0.75, 1.0, 0], [backG, '#3d2a1b', 0, 1.7, 0.03]]), bakedMaterial()));
+      postG.dispose(); backG.dispose();
       const board = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 0.71), new THREE.MeshLambertMaterial({ map: tex }));
       board.position.set(0, 1.7, 0.06); grp.add(board);
       grp.position.set(sg.x, this.terrain.ground(sg.x, sg.z) - 0.05, sg.z);
@@ -565,26 +590,24 @@ export class World {
       if (this.liftBuilt.has(l.id)) continue;
       if (!l.pts.every((p) => this.terrain.has(p.x, p.z))) continue;
       this.liftBuilt.add(l.id);
-      const g = new THREE.Group();
-      const steel = new THREE.MeshLambertMaterial({ color: '#8b9099' }), house = new THREE.MeshLambertMaterial({ color: '#c9c3b6' }), roof = new THREE.MeshLambertMaterial({ color: '#4b4f57' });
+      const g = new THREE.Group(), parts = [];
+      const STEEL = '#8b9099', HOUSE = '#c9c3b6', ROOF = '#4b4f57';
+      const stationG = new THREE.BoxGeometry(9, 5, 12), roofG = new THREE.BoxGeometry(10, 0.6, 13), towerG = new THREE.CylinderGeometry(0.35, 0.5, l.type === 'gondola' || l.type === 'cable_car' ? 11 : 8.5, 8), armG = new THREE.BoxGeometry(5, 0.35, 0.35);
       const path = resample(l.pts, Math.max(40, Math.min(90, l.len / 8)));
       const H = l.type === 'gondola' || l.type === 'cable_car' ? 11 : 8.5;
       const top = path.map((p) => new THREE.Vector3(p.x, this.terrain.ground(p.x, p.z) + H, p.z));
       path.forEach((p, i) => {
         const y = this.terrain.ground(p.x, p.z);
         if (i === 0 || i === path.length - 1) {
-          const st = new THREE.Mesh(new THREE.BoxGeometry(9, 5, 12), house); st.position.set(p.x, y + 2.5, p.z);
-          const rf = new THREE.Mesh(new THREE.BoxGeometry(10, 0.6, 13), roof); rf.position.set(p.x, y + 5.3, p.z);
-          const a = path[Math.max(0, i - 1)], b = path[Math.min(path.length - 1, i + 1)];
-          st.rotation.y = rf.rotation.y = Math.atan2(b.x - a.x, b.z - a.z);
-          g.add(st, rf);
+          const a = path[Math.max(0, i - 1)], b = path[Math.min(path.length - 1, i + 1)], ry = Math.atan2(b.x - a.x, b.z - a.z);
+          parts.push([stationG, HOUSE, p.x, y + 2.5, p.z, ry], [roofG, ROOF, p.x, y + 5.3, p.z, ry]);
         } else {
-          const tw = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.5, H, 8), steel); tw.position.set(p.x, y + H / 2, p.z);
-          const arm = new THREE.Mesh(new THREE.BoxGeometry(5, 0.35, 0.35), steel); arm.position.set(p.x, y + H, p.z);
-          const a = path[i - 1], b = path[i + 1]; arm.rotation.y = Math.atan2(b.x - a.x, b.z - a.z) + Math.PI / 2;
-          g.add(tw, arm);
+          const a = path[i - 1], b = path[i + 1];
+          parts.push([towerG, STEEL, p.x, y + H / 2, p.z], [armG, STEEL, p.x, y + H, p.z, Math.atan2(b.x - a.x, b.z - a.z) + Math.PI / 2]);
         }
       });
+      const baked = new THREE.Mesh(bake(parts), bakedMaterial()); g.add(baked);
+      for (const x of [stationG, roofG, towerG, armG]) x.dispose();
       // cables (up and down sides)
       const lineMat = new THREE.LineBasicMaterial({ color: '#2a2c30' });
       const sides = [];
