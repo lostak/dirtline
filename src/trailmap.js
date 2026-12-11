@@ -47,8 +47,8 @@ export class TrailMap {
     addEventListener('resize', () => { if (this.isOpen) this.draw(); });
   }
   get isOpen() { return !this.root.classList.contains('hide'); }
-  open({ routes, lifts, trails, bike, run, frame, imagery, ridden = null }) {
-    Object.assign(this, { routes, lifts, trails, bike, run, frame, imagery, ridden });
+  open({ routes, lifts, trails, bike, run, frame, imagery, ridden = null, others = [] }) {
+    Object.assign(this, { routes, lifts, trails, bike, run, frame, imagery, ridden, others });
     this.cx = bike.p.x; this.cz = bike.p.z; this.sel = null;
     this.root.classList.remove('hide');
     this.draw();
@@ -135,6 +135,14 @@ export class TrailMap {
         g.lineWidth = 3; g.strokeStyle = 'rgba(8,14,12,.85)'; g.strokeText(label, sx, sy - 10);
         g.fillStyle = done ? '#9be38c' : '#f2efe8'; g.fillText(label, sx, sy - 10);
       }
+    }
+    // other riders
+    g.font = '600 11px Inter, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle';
+    for (const o of this.others || []) {
+      const [ox, oy] = this.toScreen(o.x, o.z);
+      if (ox < -20 || oy < -20 || ox > r.width + 20 || oy > r.height + 20) continue;
+      g.fillStyle = o.color; g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.arc(ox, oy, 6, 0, 7); g.fill(); g.stroke();
+      g.lineWidth = 3; g.strokeStyle = 'rgba(8,14,12,.85)'; g.strokeText(o.name, ox + 10, oy); g.fillStyle = '#fff'; g.fillText(o.name, ox + 10, oy);
     }
     // you
     const b = this.bike, [bx, by] = this.toScreen(b.p.x, b.p.z);

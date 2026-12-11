@@ -17,10 +17,19 @@ named trail for a timed run against your own ghost.
 | Hop | hold Space to load, release to pop | hold HOP, release |
 | In the air | W/S nose down/up, A/D spin, J whip | pad + WHIP |
 | Lift | E at the bottom station | tap the prompt |
-| Trails, camera, map | T, C, Esc | buttons top right |
+| Trails, map, riders, camera | T, M, P, C (Esc: back to the globe) | buttons top right |
 
 Landing angle matters: match the slope you land on. Trail assist (on by default) helps hold the line on trails;
 auto-level in the air can be turned off for full control. Trees are solid.
+
+## Riding together
+
+Everyone riding near the same mountain shares a public room (a ~10 km map cell), so you see other riders live,
+with name tags, on the minimap and on the trail map. Start a private crew for an invite link and a 6-letter code;
+crews stay together wherever each rider starts. Anyone can call a **group run** on a trail: the gate drops for
+everyone at the same moment and the result card shows the finish order. Reactions (🔥 🤙 👏) pop over your rider.
+Uses Supabase Realtime (presence + broadcast) on Dirtline's own free project; positions go out 6 times a second,
+only while someone else is in the room.
 
 ## Data (same open sources GeoPeaks credits for ski mountains)
 
@@ -39,6 +48,7 @@ Static site, no build step (ES modules). GitHub Pages serves the repo root.
 - `src/terrain.js` streamed height field · `src/world.js` terrain meshes, imagery, trees, trail ribbons, jumps, lifts, backdrop
 - `src/trails.js` OSM parsing, difficulty, nearest-trail index, jump planning · `src/runs.js` routes, timed runs, ghosts, records
 - `src/bike.js` bike physics (pure, tested) · `src/model.js` bike + rider · `src/scene.js` renderer and sky
+- `src/crew.js` rooms, crews, rider state, group runs (pure, tested) · `src/together.js` other riders in the game · `src/net/` realtime transport + shared Supabase client
 - `src/globe.js` MapLibre globe picker · `src/spots.js` featured parks · `src/main.js` UI, input, camera, loop
 
 ```
