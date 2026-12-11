@@ -192,11 +192,15 @@ async function startRide(p) {
   let osm = null, osmErr = null, osmSrc = '';
   const spot = p.id ? findFeatured(p.id) : FEATURED.find((f) => Math.abs(f.lat - p.lat) < 0.01 && Math.abs(f.lon - p.lon) < 0.015);
   const fromSpot = spot ? fetchJson(`data/spots/${spot.id}.json`, 10000).catch(() => null) : Promise.resolve(null);
-  let overP = null, tilesP = null;
+  const askOverpass = () => overpass(areaQuery(p.lat, p.lon, RADIUS), { ms: 25000 });
   const osmP = fromSpot.then((j) => {
-    if (j && j.elements) { osm = j; osmSrc = 'baked'; return; }
-    overP = overpass(areaQuery(p.lat, p.lon, RADIUS), { ms: 25000 });
-    tilesP = loadAreaFromTiles(p.lat, p.lon, TILE_RADIUS);
+    if (j && j.elements) {
+      osm = j; osmSrc = 'baked';
+      // a spot baked from vector tiles (Overpass was down at bake time) still upgrades to full Overpass data
+      if (j.source === 'openfreemap') { osmSrc = 'tiles'; askOverpass().then((x) => upgradeOsm(x, 'overpass'), () => {}); }
+      return;
+    }
+    const overP = askOverpass(), tilesP = loadAreaFromTiles(p.lat, p.lon, TILE_RADIUS);
     overP.then((x) => { if (!osm || osmSrc === 'tiles') upgradeOsm(x, 'overpass'); }, () => {});
     // tiles count once Overpass has had a fair head start (or failed)
     const late = new Promise((r) => setTimeout(r, 6000));
@@ -204,7 +208,7 @@ async function startRide(p) {
     return Promise.any([overP.then((x) => ['overpass', x]), tilesWhenFair.then((x) => ['tiles', x])])
       .then(([src, x]) => { if (!osm) { osm = x; osmSrc = src; } });
   }).catch((e) => { osmErr = e; });
-  let upgradeOsm = (x, src) => { if (!osm) { osm = x; osmSrc = src; } };
+  let upgradeOsm = (x, src) => { if (!osm || (osmSrc === 'tiles' && src === 'overpass')) { osm = x; osmSrc = src; } };
   const t0 = performance.now();
   await new Promise((resolve) => {
     const tick = () => {
