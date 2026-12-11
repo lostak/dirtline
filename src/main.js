@@ -22,6 +22,7 @@ import { Progress, GEAR, gearItem } from './progress.js';
 import { Profile } from './profile.js';
 import { Account } from './account.js';
 import { cellOf } from './crew.js';
+import { dayKey, dailySpot, dailyRoute, dailyBoard, msToNextDay } from './daily.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -138,6 +139,7 @@ function showPicker() {
   for (const id of ['hud', 'touch', 'loading', 'trails', 'settings', 'crew', 'prof']) $(id).classList.add('hide');
   if (openPanel) openPanel = null;
   $('map').classList.remove('hide'); $('rail').classList.remove('hide'); $('pickHint').classList.remove('hide');
+  renderList();
   $('c').classList.add('hide');
   if (!globe) {
     globe = new Globe($('map'), { onRide: (p) => startRide(p), onStatus: toastPick, onList: (l) => { inView = l; if (tab === 'nearby') renderList(); } });
@@ -151,11 +153,17 @@ function card(p, i) {
   return `<button class="card" data-i="${i}"><b>${esc(p.name)}</b><div class="meta">${pill}${dist}<span>${esc(p.place || '')}</span>${stats ? `<span>${esc(stats)}</span>` : ''}</div>${p.blurb ? `<p>${esc(p.blurb)}</p>` : ''}</button>`;
 }
 function currentList() { return tab === 'featured' ? FEATURED.map((f) => ({ ...f, featured: true })) : tab === 'nearby' ? inView || [] : results; }
+function dailyCard() {
+  const day = dayKey(), spot = dailySpot(day, FEATURED); if (!spot) return '';
+  const h = Math.floor(msToNextDay() / 3600000), done = progress.dailyDone === day;
+  return `<div class="daily"><small>Daily trail · new in ${h ? h + ' h' : 'under an hour'}</small><b>${esc(spot.name)}</b><span class="muted">One trail, one leaderboard, the same for every rider today.${done ? ' You have a time in.' : ''}</span><button class="btn go sm" id="dailyGo">${done ? 'Ride it again' : "Ride today's trail"}</button></div>`;
+}
 function renderList() {
   const l = currentList();
-  $('list').innerHTML = l.length ? l.slice(0, 120).map(card).join('') : `<p class="muted" style="padding:12px">${tab === 'nearby' ? 'Zoom in on a mountain range to list the ski areas in view.' : 'Nothing found.'}</p>`;
+  $('list').innerHTML = (tab === 'featured' ? dailyCard() : '') + (l.length ? l.slice(0, 120).map(card).join('') : `<p class="muted" style="padding:12px">${tab === 'nearby' ? 'Zoom in on a mountain range to list the ski areas in view.' : 'Nothing found.'}</p>`);
 }
 $('list').addEventListener('click', (e) => {
+  if (e.target.closest('#dailyGo')) { const day = dayKey(), spot = dailySpot(day, FEATURED); if (spot) startRide({ ...spot, featured: true, daily: day }); return; }
   const b = e.target.closest('.card'); if (!b) return;
   const p = currentList()[Number(b.dataset.i)];
   if (p && globe) globe.show(p);
@@ -209,7 +217,7 @@ async function startRide(p) {
   $('loadTip').textContent = TIPS[Math.floor(Math.random() * TIPS.length)];
   const stage = (t, f) => { $('loadStage').textContent = t; if (f != null) $('loadBar').style.width = `${Math.round(f * 100)}%`; };
   stage('Laying out the mountain', 0.05);
-  history.replaceState(null, '', `?at=${p.lat.toFixed(5)},${p.lon.toFixed(5)}&n=${encodeURIComponent(p.name)}${p.id ? `&s=${p.id}` : ''}${p.trail ? `&t=${encodeURIComponent(p.trail)}` : ''}${crewCode(p) ? `&crew=${crewCode(p)}` : ''}`);
+  history.replaceState(null, '', `?at=${p.lat.toFixed(5)},${p.lon.toFixed(5)}&n=${encodeURIComponent(p.name)}${p.id ? `&s=${p.id}` : ''}${p.trail ? `&t=${encodeURIComponent(p.trail)}` : ''}${crewCode(p) ? `&crew=${crewCode(p)}` : ''}${p.daily ? `&d=${p.daily}` : ''}`);
 
   if (world) { world.dispose(); world = null; }
   const frame = makeFrame(p.lat, p.lon);
@@ -319,7 +327,9 @@ const crewCode = (p) => (together.crew && together.crew.crew) || (/^[A-Z0-9]{6}$
 function pickStart(p) {
   const near = (r) => Math.hypot(r.pts[0].x, r.pts[0].z) < 2600;
   let route = null;
-  if (p.trail) route = ride.listed.find((r) => r.id === p.trail || r.name === p.trail) || null;
+  if (p.daily && (dailySpot(p.daily, FEATURED) || {}).id !== p.id) p.daily = undefined;   // only the day's own park
+  if (p.daily) { ride.dailyRoute = dailyRoute(p.daily, ride.listed); route = ride.dailyRoute; if (!route) toast("Today's trail isn't on the map here. Ride anything!"); }
+  if (!route && p.trail) route = ride.listed.find((r) => r.id === p.trail || r.name === p.trail) || null;
   if (!route) {
     const bikeT = ride.listed.filter((r) => r.kind === 'mtb' && near(r) && r.drop > 20);
     bikeT.sort((a, b) => score(b) - score(a));
@@ -409,7 +419,7 @@ function renderTrails() {
   if (!ride.listed.length && !ride.routes.length) { el.innerHTML = '<p class="muted" style="padding:10px">Loading trails from OpenStreetMap…</p>'; return; }
   el.innerHTML = list.length ? list.slice(0, 200).map((r, i) => {
     const best = bestOf(r);
-    return `<button class="trow${best ? ' done' : ''}" data-r="${ride.listed.indexOf(r)}">${difIcon(r.diff, r.diffEst)}<span class="nm">${best ? '<span class="ck" title="Ridden">✓</span>' : ''}${esc(r.name)}${r.gravity ? '<span class="pk">PARK</span>' : ''}<br><small class="muted">${fmtAway(away(r))}</small></span><span class="mt">${fmtLen(r.len)} · ↓${fmtAlt(r.drop || 0)}${best ? `<br>best ${fmtTime(best.time)}` : ''}</span></button>`;
+    return `<button class="trow${best ? ' done' : ''}" data-r="${ride.listed.indexOf(r)}">${difIcon(r.diff, r.diffEst)}<span class="nm">${best ? '<span class="ck" title="Ridden">✓</span>' : ''}${esc(r.name)}${r.gravity ? '<span class="pk">PARK</span>' : ''}${ride.dailyRoute && routeKey(r) === routeKey(ride.dailyRoute) ? '<span class="pk dly">DAILY</span>' : ''}<br><small class="muted">${fmtAway(away(r))}</small></span><span class="mt">${fmtLen(r.len)} · ↓${fmtAlt(r.drop || 0)}${best ? `<br>best ${fmtTime(best.time)}` : ''}</span></button>`;
   }).join('') : trailQ ? `<p class="muted" style="padding:10px">No trail here matches “${esc(trailQ)}”.</p>` : `<p class="muted" style="padding:10px">No ${trailTab === 'mtb' ? 'named bike trails' : trailTab === 'run' ? 'ski runs' : 'long paths'} mapped within 5 km. ${trailTab === 'mtb' ? 'Try ski runs or free-ride the mountain.' : ''}</p>`;
 }
 $('trailList').addEventListener('click', (e) => {
@@ -468,6 +478,7 @@ function waitForGround(done) {
 }
 function prepareRun(r, countdown) {
   const run = new Run(r);
+  run.daily = ride.dailyRoute && routeKey(ride.dailyRoute) === routeKey(r) ? ride.place.daily : null;
   const mine = bestOf(r);
   run.best = (mine || {}).time || 0;
   run.ghostData = (mine || {}).ghost || null;
@@ -477,10 +488,10 @@ function prepareRun(r, countdown) {
   $('result').classList.add('hide');
   $('runBox').classList.remove('hide');
   $('runTime').textContent = '0:00.00';
-  const info = (rec) => `${difIcon(r.diff, r.diffEst)} ${esc(r.name)} · ${fmtLen(r.len)}${run.rival ? ` · beat ${run.rival.name ? esc(run.rival.name) + ' ' : ''}${fmtTime(run.rival.time)}` : run.best ? ` · best ${fmtTime(run.best)}` : ''}${rec && !run.rival ? ` · record ${fmtTime(rec.secs)}` : ''}`;
+  const info = (rec) => `${run.daily ? '<b class="dly">DAILY</b> ' : ''}${difIcon(r.diff, r.diffEst)} ${esc(r.name)} · ${fmtLen(r.len)}${run.rival ? ` · beat ${run.rival.name ? esc(run.rival.name) + ' ' : ''}${fmtTime(run.rival.time)}` : run.best ? ` · best ${fmtTime(run.best)}` : ''}${rec && !run.rival ? ` · record ${fmtTime(rec.secs)}` : ''}`;
   $('runInfo').innerHTML = info(null);
   // the trail record, when the leaderboard answers
-  board.top(placeOf(r), routeKey(r), 1).then((rows) => { if (ride && ride.run === run && rows[0]) $('runInfo').innerHTML = info(rows[0]); }).catch(() => {});
+  board.top(run.daily ? dailyBoard(run.daily) : placeOf(r), routeKey(r), 1).then((rows) => { if (ride && ride.run === run && rows[0]) $('runInfo').innerHTML = info(rows[0]); }).catch(() => {});
   if (countdown) {
     ride.count = 3.2;
     if (ride.groupAt && ride.groupAt.key === routeKey(r)) { ride.gateAt = Math.max(Date.now() + 600, ride.groupAt.at); ride.count = (ride.gateAt - Date.now()) / 1000; ride.groupAt = null; } else ride.gateAt = 0;
@@ -496,14 +507,15 @@ function finishRun(res) {
     const r = records.submit(pk, rk, run.t, run.ghost);
     const beat = run.rival ? run.t < run.rival.time : null;
     const first = r.best && !r.prev, log = first ? trailLog(run.route.kind) : null;
-    $('resKind').textContent = beat === true ? 'Challenge won' : beat === false ? 'Challenge lost' : first ? 'New trail ridden' : r.best ? 'New best' : 'Finished';
+    $('resKind').textContent = beat === true ? 'Challenge won' : beat === false ? 'Challenge lost' : run.daily ? (r.best ? 'Daily trail · new best' : 'Daily trail') : first ? 'New trail ridden' : r.best ? 'New best' : 'Finished';
     $('resTime').textContent = fmtTime(run.t);
     $('resSub').innerHTML = `${difIcon(run.route.diff, run.route.diffEst)} ${esc(run.route.name)}${run.rival ? ` · their time ${fmtTime(run.rival.time)}` : r.prev ? ` · best ${fmtTime(Math.min(r.prev, run.t))}` : ''}${log && log.total ? `<br>${log.done} of ${log.total} ${run.route.kind === 'run' ? 'ski runs' : 'trails'} ridden here` : ''}`;
     $('result').classList.remove('hide');
     ride.lastRun = { route: run.route, time: run.t, ghost: run.ghost.slice() };
     const grp = together.finish(run.route, run.t);
     const named = ride.listed.filter((x) => x.kind === 'mtb' && x.name);
-    award(progress.finished({ trailKey: trailId(run.route), diff: run.route.diff, clean: !run.crashed, best: r.best && r.prev > 0, placeKey: cellOf(ride.place.lat, ride.place.lon), placeTrails: [...new Set(named.map(trailId))] }));
+    if (run.daily) { progress.dailyDone = run.daily; }
+    award(progress.finished({ daily: !!run.daily, trailKey: trailId(run.route), diff: run.route.diff, clean: !run.crashed, best: r.best && r.prev > 0, placeKey: cellOf(ride.place.lat, ride.place.lon), placeTrails: [...new Set(named.map(trailId))] }));
     if (grp) { award(progress.group(false)); checkGroupWin(); }
     $('resGroup').innerHTML = grp ? together.standingsHtml() : '';
     ride.lastGroup = grp ? routeKey(run.route) : null;
@@ -514,7 +526,7 @@ function finishRun(res) {
 }
 // Global leaderboard for the trail just finished: submit, then list the top riders with a Race button each.
 async function showBoard(run) {
-  const el = $('resBoard'), r = run.route, place = placeOf(r), key = routeKey(r), token = ride.token;
+  const el = $('resBoard'), r = run.route, place = run.daily ? dailyBoard(run.daily) : placeOf(r), key = routeKey(r), token = ride.token;
   if (!board.enabled()) { el.innerHTML = ''; return; }
   el.innerHTML = '<p class="muted">Checking the leaderboard…</p>';
   let mine = null;
@@ -523,7 +535,7 @@ async function showBoard(run) {
   try { rows = await board.top(place, key, 5); } catch { /* offline */ }
   if (!ride || ride.token !== token) return;
   if (!rows.length && mine && mine.error) { el.innerHTML = `<p class="muted">Leaderboard unavailable right now${/slow|busy|implausible/.test(mine.error) ? ` (${esc(mine.error)})` : ''}.</p>`; return; }
-  const head = mine && mine.rank ? `<p class="lbh">${mine.improved ? 'Your best' : 'Your best stays'} ${fmtTime(mine.best)} · <b>#${mine.rank}</b> on this trail</p>` : '';
+  const head = mine && mine.rank ? `<p class="lbh">${mine.improved ? 'Your best' : 'Your best stays'} ${fmtTime(mine.best)} · <b>#${mine.rank}</b> ${run.daily ? "on today's daily trail" : 'on this trail'}</p>` : '';
   el.innerHTML = head + `<ol class="lb">${rows.map((x, i) => `<li${x.rider === settings.rider ? ' class="me"' : ''}><span class="n">${i + 1}</span><span class="who">${esc(x.rider)}</span><span class="t">${fmtTime(x.secs)}</span>${x.rider === settings.rider ? '' : `<button class="btn sm" data-race="${x.id}">Race</button>`}</li>`).join('')}</ol>`;
   el.querySelectorAll('[data-race]').forEach((b) => b.onclick = async () => {
     const row = rows.find((x) => String(x.id) === b.dataset.race);
@@ -964,6 +976,6 @@ if (qs.get('at')) {
   showPicker();
   const g = qs.get('g') ? decodeGhost(qs.get('g')) : null;
   const challenge = g && g.length ? { ghost: g, time: Number(qs.get('gt')) || 0 } : null;
-  if (Number.isFinite(lat) && Number.isFinite(lon)) startRide({ ...(f || {}), name: qs.get('n') || (f && f.name) || 'Trails', lat, lon, trail: qs.get('t') || undefined, challenge, crew: (qs.get('crew') || '').toUpperCase() || undefined });
+  if (Number.isFinite(lat) && Number.isFinite(lon)) startRide({ ...(f || {}), name: qs.get('n') || (f && f.name) || 'Trails', lat, lon, trail: qs.get('t') || undefined, challenge, crew: (qs.get('crew') || '').toUpperCase() || undefined, daily: /^\d{4}-\d\d-\d\d$/.test(qs.get('d') || '') ? qs.get('d') : undefined });
 } else showPicker();
 window.__dirtline = { renderer: S.renderer, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account };

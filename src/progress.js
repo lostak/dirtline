@@ -10,7 +10,7 @@ export const GEAR = {
     { id: 'black', name: 'Black', color: '#2a2d33', free: true }, { id: 'white', name: 'White', color: '#e8e8e8', free: true },
     { id: 'mint', name: 'Mint', color: '#64e3b4', unlock: 'runs1' }, { id: 'purple', name: 'Purple', color: '#7c4dff', unlock: 'trails2' },
     { id: 'pink', name: 'Hot pink', color: '#ff4fa3', unlock: 'flip1' }, { id: 'raw', name: 'Raw alloy', color: '#a7adb5', metal: true, level: 5 },
-    { id: 'gold', name: 'Gold', color: '#d4a537', metal: true, unlock: 'vert3' }, { id: 'chrome', name: 'Chrome', color: '#dfe6ee', metal: true, level: 15 },
+    { id: 'gold', name: 'Gold', color: '#d4a537', metal: true, unlock: 'vert3' }, { id: 'dawn', name: 'Dawn', color: '#ff8f70', unlock: 'daily2' }, { id: 'chrome', name: 'Chrome', color: '#dfe6ee', metal: true, level: 15 },
   ],
   jersey: [
     { id: 'blue', name: 'Blue', color: '#1f6feb', free: true }, { id: 'black', name: 'Black', color: '#22262d', free: true },
@@ -24,7 +24,7 @@ export const GEAR = {
     { id: 'white', name: 'White', color: '#f2f2f0', free: true }, { id: 'black', name: 'Black', color: '#1d2026', free: true },
     { id: 'red', name: 'Red', color: '#d83a2e', unlock: 'speed1' }, { id: 'blue', name: 'Blue', color: '#2f6fe0', unlock: 'dist1' },
     { id: 'neon', name: 'Neon', color: '#c6ff3d', unlock: 'spin1' }, { id: 'gold', name: 'Gold', color: '#d4a537', metal: true, unlock: 'expert' },
-    { id: 'chrome', name: 'Chrome', color: '#dfe6ee', metal: true, level: 10 },
+    { id: 'chrome', name: 'Chrome', color: '#dfe6ee', metal: true, level: 10 }, { id: 'sunrise', name: 'Sunrise', color: '#ff9f43', unlock: 'daily1' },
   ],
   rims: [
     { id: 'alloy', name: 'Alloy', color: '#9aa3ad', free: true }, { id: 'black', name: 'Black', color: '#25282d', unlock: 'lifts1' },
@@ -65,6 +65,8 @@ export const ACH = [
   A('expert', 'Skill', 'Double black', 'Finish an expert trail', 'expert', 1, 300),
   A('clean5', 'Skill', 'Clean sheet', 'Finish 5 runs without crashing', 'cleanRuns', 5, 200),
   A('bests10', 'Skill', 'Personal best', 'Beat your own best time 10 times', 'bests', 10, 300),
+  A('daily1', 'Daily', 'Daily rider', 'Finish 3 daily trails', 'daily', 3, 200),
+  A('daily2', 'Daily', 'Habit forming', 'Finish 10 daily trails', 'daily', 10, 500),
   A('crew1', 'Together', 'Riding buddies', 'Ride with another rider nearby for a minute', 'rodeWith', 60, 200, 's'),
   A('group1', 'Together', 'Gate drop', 'Finish a group run', 'groupRuns', 1, 200),
   A('groupwin', 'Together', 'Podium top step', 'Win a group run against at least one rider', 'groupWins', 1, 400),
@@ -78,7 +80,7 @@ export function levelOf(xp) {
   return { level: L, into: xp - levelXp(L), need: levelXp(L + 1) - levelXp(L) };
 }
 
-const STATS = { dist: 0, vert: 0, air: 0, bigAir: 0, topSpeed: 0, runs: 0, perfects: 0, flips: 0, doubleFlips: 0, spins: 0, whips: 0, lifts: 0, expert: 0, cleanRuns: 0, bests: 0, rodeWith: 0, groupRuns: 0, groupWins: 0, cleared: 0 };
+const STATS = { dist: 0, vert: 0, air: 0, bigAir: 0, topSpeed: 0, runs: 0, perfects: 0, flips: 0, doubleFlips: 0, spins: 0, whips: 0, lifts: 0, expert: 0, cleanRuns: 0, bests: 0, rodeWith: 0, groupRuns: 0, groupWins: 0, cleared: 0, daily: 0 };
 
 export class Progress {
   constructor(store = globalThis.localStorage, key = 'dirtline:progress') {
@@ -92,9 +94,10 @@ export class Progress {
     this.clearedAt = new Set(Array.isArray(d.clearedAt) ? d.clearedAt : []);
     this.unlocked = d.unlocked && typeof d.unlocked === 'object' ? d.unlocked : {};
     this.updated = d.updated || 0;
+    this.dailyDone = d.dailyDone || null;
   }
   toJSON() {
-    return { v: 1, stats: this.stats, trails: [...this.trails].slice(-3000), places: [...this.places].slice(-500), clearedAt: [...this.clearedAt], unlocked: this.unlocked, updated: this.updated };
+    return { v: 1, dailyDone: this.dailyDone || null, stats: this.stats, trails: [...this.trails].slice(-3000), places: [...this.places].slice(-500), clearedAt: [...this.clearedAt], unlocked: this.unlocked, updated: this.updated };
   }
   save(force = false) {
     if (!this.dirty && !force) return;
@@ -157,9 +160,10 @@ export class Progress {
   place(key) { if (!this.places.has(key)) { this.places.add(key); this.dirty = true; } return this.check(); }
   // a finished timed run. trailKey identifies the trail across visits; placeTrails = every named
   // bike trail key at this place (for "cleaned out").
-  finished({ trailKey, diff, clean, best, placeKey, placeTrails = [] }) {
+  finished({ trailKey, diff, clean, best, placeKey, placeTrails = [], daily = false }) {
     const s = this.stats;
     s.runs++;
+    if (daily) s.daily++;
     if (trailKey) this.trails.add(trailKey);
     if (diff >= 3) s.expert++;
     if (clean) s.cleanRuns++;
