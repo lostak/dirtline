@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Dirtline</title>
+<meta name="description" content="Dirtline: mountain bike real ski resorts and trail networks in 3D, in your browser. Real terrain, real trails and lifts from open map data.">
+<meta name="theme-color" content="#0c1411">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230c1411'/%3E%3Cpath d='M8 46 L24 22 L33 34 L40 26 L56 46 Z' fill='%23ff7a2f'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a mountain bike edit at golden hour: dusty, fast, confident, few words.
+   PICTURE: the real mountain fills the screen; the UI is dark glass, like a trail map in a ziplock.
+   COLOUR: forest-night ground, one dusty-orange accent (trail dirt at sunset). Trail difficulty uses the
+   real-world signage colours (green circle, blue square, black diamond) and nothing else.
+   TYPE: Barlow Condensed for display and numbers, Inter for text. */
+:root{color-scheme:dark;--ink:#f2efe8;--dim:#a9b0a6;--glass:rgba(12,20,17,.74);--line:rgba(255,255,255,.12);--acc:#ff7a2f;--acc2:#ffb347;--bg:#0c1411;--good:#36c46a;
+  --sat:env(safe-area-inset-top,0px);--sab:env(safe-area-inset-bottom,0px);--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+h1,h2,h3,.num,.disp{font-family:"Barlow Condensed",Inter,sans-serif;margin:0;line-height:1.02;letter-spacing:.01em}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
+.hide{display:none!important}
+.glass{background:var(--glass);backdrop-filter:blur(16px) saturate(1.2);-webkit-backdrop-filter:blur(16px) saturate(1.2);border:1px solid var(--line);border-radius:18px}
+.btn{min-height:44px;padding:0 18px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.06);font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.btn:hover{background:rgba(255,255,255,.12)}
+.btn.go{background:var(--acc);color:#1a0d04;border-color:transparent;font-weight:700}
+.btn.go:hover{filter:brightness(1.07)}
+.btn.sm{min-height:34px;padding:0 12px;font-size:13px;border-radius:10px}
+.icon-btn{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;border:1px solid var(--line);background:var(--glass);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+.icon-btn svg{width:22px;height:22px}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+kbd{font:600 12px Inter;padding:1px 6px;border-radius:6px;border:1px solid var(--line);background:rgba(255,255,255,.08)}
+.muted{color:var(--dim)}
+
+/* difficulty signs */
+.dif{display:inline-block;width:14px;height:14px;flex:none;vertical-align:-2px}
+.dif.d0{border-radius:50%;background:#36c46a}
+.dif.d1{background:#3b8cff;border-radius:2px}
+.dif.d2,.dif.d3,.dif.d4{background:#0d0f12;transform:rotate(45deg) scale(.82);border:1.5px solid #fff;border-radius:2px}
+.dif.d3{box-shadow:9px -9px 0 -1.5px #0d0f12, 9px -9px 0 0 #fff;margin-right:9px}
+.dif.d4{background:var(--acc);border-color:#fff}
+.dif.dn{background:#c9a27a;border-radius:3px;height:6px;vertical-align:2px}
+.dif.lift{background:none;width:16px;height:14px;border-top:2px solid #cfd6dd;position:relative}
+.dif.lift::after{content:"";position:absolute;left:5px;top:2px;width:6px;height:8px;border:2px solid #cfd6dd;border-top:0}
+
+/* ---------- picker ---------- */
+#map{position:fixed;inset:0}
+#map .maplibregl-canvas{outline:none}
+#rail{position:fixed;top:calc(16px + var(--sat));left:calc(16px + var(--sal));bottom:calc(16px + var(--sab));width:380px;display:flex;flex-direction:column;overflow:hidden;z-index:3}
+#rail header{padding:20px 20px 12px}
+.logo{display:flex;align-items:center;gap:10px}
+.logo svg{width:34px;height:34px}
+.logo h1{font-size:34px;font-weight:800;letter-spacing:.04em;text-transform:uppercase}
+.tag{margin:6px 0 0;color:var(--dim);font-size:14px}
+#search{display:flex;gap:8px;margin-top:14px}
+#search input{flex:1;height:44px;border-radius:12px;border:1px solid var(--line);background:rgba(0,0,0,.25);color:var(--ink);padding:0 14px;font:inherit}
+.tabs{display:flex;gap:6px;padding:0 20px 10px}
+.tabs button{padding:7px 12px;border-radius:999px;font-size:13px;font-weight:600;color:var(--dim);border:1px solid transparent}
+.tabs button.on{color:var(--ink);background:rgba(255,255,255,.08);border-color:var(--line)}
+#list{flex:1;overflow:auto;padding:0 12px 12px;scrollbar-width:thin}
+.card{display:block;width:100%;text-align:left;padding:12px 12px;border-radius:14px;border:1px solid transparent}
+.card:hover{background:rgba(255,255,255,.06);border-color:var(--line)}
+.card b{font:700 20px "Barlow Condensed";letter-spacing:.01em;display:block}
+.card .meta{font-size:12.5px;color:var(--dim);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.card p{margin:4px 0 0;font-size:13px;color:#cfd3cc}
+.pill{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:2px 7px;border-radius:999px;background:rgba(255,122,47,.16);color:var(--acc2)}
+.pill.t{background:rgba(54,196,106,.15);color:#7fe0a2}
+#credit{padding:10px 20px 14px;font-size:11.5px;color:var(--dim);border-top:1px solid var(--line)}
+#credit a{color:var(--dim)}
+#pickHint{position:fixed;right:calc(16px + var(--sar));bottom:calc(30px + var(--sab));padding:10px 14px;font-size:13px;z-index:2;max-width:320px}
+.maplibregl-popup-content{background:#111c18;color:var(--ink);border-radius:14px;padding:14px 16px;font:14px Inter,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.45);border:1px solid var(--line)}
+.maplibregl-popup-content b{font:700 21px "Barlow Condensed";display:block}
+.maplibregl-popup-content p{margin:4px 0 10px;color:var(--dim);font-size:13px}
+.maplibregl-popup-tip{border-top-color:#111c18!important;border-bottom-color:#111c18!important}
+.maplibregl-popup-close-button{color:var(--ink);font-size:20px;width:32px;height:32px}
+.fpin{border:0;background:none;padding:0;transform-origin:bottom center;cursor:pointer}
+.fpin span{display:block;padding:4px 9px 4px 22px;border-radius:999px;background:#111c18;border:1.5px solid var(--acc);font:700 13px "Barlow Condensed";letter-spacing:.03em;white-space:nowrap;position:relative;box-shadow:0 4px 12px rgba(0,0,0,.4)}
+.fpin span::before{content:"";position:absolute;left:7px;top:50%;width:9px;height:9px;margin-top:-4.5px;border-radius:50%;background:var(--acc)}
+.fpin.t span{border-color:var(--good)}.fpin.t span::before{background:var(--good)}
+.fpin.small span{font-size:0;padding:0;width:14px;height:14px}
+.fpin.small span::before{left:1px;margin-top:-4.5px;width:9px;height:9px}
+
+/* ---------- loading ---------- */
+#loading{position:fixed;inset:0;display:grid;place-items:center;z-index:20;background:radial-gradient(1200px 600px at 50% 110%,rgba(255,122,47,.25),transparent 60%),linear-gradient(#0c1411,#0a0f0d)}
+#loading .box{width:min(440px,90vw);padding:28px}
+#loading h2{font-size:40px;text-transform:uppercase}
+#loading .sub{color:var(--dim);margin:4px 0 20px}
+.bar{height:6px;border-radius:6px;background:rgba(255,255,255,.08);overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--acc),var(--acc2));transition:width .3s}
+#loadStage{margin:10px 0 18px;font-size:13px;color:var(--dim);min-height:20px}
+#loading .row{display:flex;gap:10px;flex-wrap:wrap}
+.tip{margin-top:20px;font-size:13px;color:#cfd3cc;border-left:2px solid var(--acc);padding-left:10px}
+
+/* ---------- HUD ---------- */
+#hud{position:fixed;inset:0;pointer-events:none;z-index:5}
+#hud > *{pointer-events:auto}
+#hudTL{position:absolute;top:calc(14px + var(--sat));left:calc(14px + var(--sal));padding:10px 14px;max-width:min(52vw,420px)}
+#placeName{font:700 15px Inter;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#trailName{font:700 24px "Barlow Condensed";display:flex;align-items:center;gap:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#hudTR{position:absolute;top:calc(14px + var(--sat));right:calc(14px + var(--sar));display:flex;gap:8px}
+#speedo{position:absolute;left:calc(18px + var(--sal));bottom:calc(18px + var(--sab));padding:12px 18px 10px;display:flex;align-items:flex-end;gap:16px}
+#speed{font:800 64px "Barlow Condensed";line-height:.85;min-width:2ch;font-variant-numeric:tabular-nums}
+#speedUnit{font:700 13px Inter;color:var(--dim);letter-spacing:.08em}
+.stat{font:600 12px Inter;color:var(--dim);text-transform:uppercase;letter-spacing:.06em}
+.stat b{display:block;font:700 22px "Barlow Condensed";color:var(--ink);letter-spacing:0;font-variant-numeric:tabular-nums}
+#runBox{position:absolute;top:calc(14px + var(--sat));left:50%;transform:translateX(-50%);padding:8px 18px;text-align:center;min-width:180px}
+#runTime{font:800 40px "Barlow Condensed";font-variant-numeric:tabular-nums;line-height:1}
+#runInfo{font-size:12px;color:var(--dim)}
+#runBar{height:4px;margin-top:6px;border-radius:4px;background:rgba(255,255,255,.1);overflow:hidden}
+#runBar i{display:block;height:100%;width:0;background:var(--acc)}
+#pop{position:absolute;top:30%;left:50%;transform:translate(-50%,-50%);text-align:center;pointer-events:none;transition:opacity .4s,transform .4s;opacity:0}
+#pop.on{opacity:1;transform:translate(-50%,-60%)}
+#pop h3{font:800 46px "Barlow Condensed";text-transform:uppercase;text-shadow:0 3px 18px rgba(0,0,0,.6)}
+#pop div{font:600 15px Inter;text-shadow:0 2px 10px rgba(0,0,0,.7)}
+#pop.bad h3{color:#ff6b5b}
+#pop.best h3{color:var(--acc2)}
+#prompt{position:absolute;left:50%;bottom:calc(120px + var(--sab));transform:translateX(-50%);display:flex;gap:10px;align-items:center;padding:8px 8px 8px 16px}
+#mini{position:absolute;right:calc(18px + var(--sar));bottom:calc(18px + var(--sab));width:170px;height:170px;border-radius:50%;overflow:hidden;padding:0}
+#mini canvas{width:100%;height:100%;display:block}
+#toast{position:absolute;left:50%;top:calc(80px + var(--sat));transform:translateX(-50%);padding:8px 14px;font-size:14px;transition:opacity .3s}
+#count{position:absolute;inset:0;display:grid;place-items:center;font:800 140px "Barlow Condensed";text-shadow:0 6px 30px rgba(0,0,0,.6);pointer-events:none}
+
+/* side panels */
+.panel{position:fixed;top:calc(12px + var(--sat));right:calc(12px + var(--sar));bottom:calc(12px + var(--sab));width:400px;max-width:calc(100vw - 24px);z-index:8;display:flex;flex-direction:column;overflow:hidden}
+.panel header{display:flex;align-items:center;justify-content:space-between;padding:16px 16px 8px}
+.panel h2{font-size:30px;text-transform:uppercase}
+.panel .body{flex:1;overflow:auto;padding:0 10px 14px}
+.trow{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:10px 10px;border-radius:12px}
+.trow:hover{background:rgba(255,255,255,.06)}
+.trow .nm{font:700 18px "Barlow Condensed";flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.trow .mt{font-size:12px;color:var(--dim);white-space:nowrap;text-align:right}
+.sec{font:700 12px Inter;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);padding:12px 10px 4px}
+.set{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 10px;border-bottom:1px solid var(--line)}
+.set label{font-weight:600}
+.set small{display:block;color:var(--dim);font-weight:400;font-size:12px}
+.seg{display:flex;background:rgba(255,255,255,.06);border-radius:10px;padding:3px}
+.seg button{padding:6px 10px;border-radius:8px;font-size:13px;font-weight:600;color:var(--dim)}
+.seg button.on{background:var(--acc);color:#1a0d04}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;padding:10px;font-size:13px}
+
+/* touch */
+#touch{position:fixed;inset:0;pointer-events:none;z-index:6}
+#touch > *{pointer-events:auto}
+#stick{position:absolute;left:calc(20px + var(--sal));bottom:calc(20px + var(--sab));width:150px;height:150px;border-radius:50%;background:rgba(10,16,13,.35);border:1.5px solid rgba(255,255,255,.18);touch-action:none}
+#knob{position:absolute;left:50%;top:50%;width:62px;height:62px;margin:-31px;border-radius:50%;background:rgba(255,255,255,.18);border:1.5px solid rgba(255,255,255,.4)}
+#stick .lbl{position:absolute;font:700 11px Inter;color:rgba(255,255,255,.6);letter-spacing:.06em}
+.tbtn{position:absolute;border-radius:50%;display:grid;place-items:center;font:800 17px "Barlow Condensed";letter-spacing:.05em;background:rgba(10,16,13,.4);border:1.5px solid rgba(255,255,255,.25);touch-action:none}
+.tbtn.on{background:rgba(255,122,47,.55)}
+#bHop{right:calc(24px + var(--sar));bottom:calc(30px + var(--sab));width:92px;height:92px;border-color:var(--acc)}
+#bTrick{right:calc(128px + var(--sar));bottom:calc(26px + var(--sab));width:66px;height:66px}
+#bBrake{right:calc(40px + var(--sar));bottom:calc(136px + var(--sab));width:62px;height:62px}
+body.touch #speedo{left:50%;transform:translateX(-50%);bottom:calc(14px + var(--sab));padding:6px 14px;gap:10px}
+body.touch #speed{font-size:40px}
+body.touch #speedo .stat{display:none}
+body.touch #mini{width:110px;height:110px;top:calc(70px + var(--sat));bottom:auto}
+body.touch #prompt{bottom:calc(190px + var(--sab))}
+.tut-hi{box-shadow:0 0 0 3px var(--acc),0 0 24px var(--acc)!important}
+#tut{position:absolute;left:50%;top:calc(120px + var(--sat));transform:translateX(-50%);width:min(460px,92vw);padding:12px 16px;display:flex;gap:12px;align-items:center}
+#tut .n{font:800 28px "Barlow Condensed";color:var(--acc)}
+#tut .t{flex:1;font-size:14px}
+
+@media (max-width:760px){
+  #rail{left:8px;right:8px;width:auto;top:auto;bottom:calc(8px + var(--sab));max-height:52vh}
+  #rail header{padding:14px 16px 8px}
+  .logo h1{font-size:28px}
+  .tag{display:none}
+  #pickHint{display:none}
+  .panel{width:auto;left:8px;right:8px;top:auto;max-height:70vh}
+  #hudTL{max-width:60vw;padding:8px 12px}
+  #trailName{font-size:19px}
+}
+@media (orientation:portrait) and (max-width:760px){
+  #hudTL{max-width:calc(100vw - 74px)}
+  #hudTR{flex-direction:column}
+  #hudTR .icon-btn{width:40px;height:40px}
+  body.touch #speedo{left:calc(12px + var(--sal));transform:none;top:calc(78px + var(--sat));bottom:auto;padding:4px 12px}
+  body.touch #speed{font-size:32px}
+  body.touch #mini{left:calc(12px + var(--sal));right:auto;top:calc(140px + var(--sat));width:96px;height:96px}
+  #tut{top:auto;bottom:calc(200px + var(--sab));width:calc(100vw - 24px)}
+  #runBox{top:calc(78px + var(--sat));bottom:auto;left:auto;right:calc(62px + var(--sar));transform:none;min-width:0;padding:6px 12px}
+  #runTime{font-size:28px}
+  #runInfo{display:none}
+  #toast{top:auto;bottom:calc(260px + var(--sab));max-width:calc(100vw - 24px)}
+}
+@media (orientation:landscape) and (max-height:500px){
+  #hudTR .icon-btn{width:38px;height:38px}
+  #hudTL{padding:6px 10px}
+  #trailName{font-size:18px}
+  body.touch #mini{width:96px;height:96px;top:calc(60px + var(--sat))}
+  #runBox{padding:4px 14px}
+  #runTime{font-size:28px}
+  #tut{top:calc(60px + var(--sat));width:min(420px,50vw)}
+  #stick{width:130px;height:130px}
+  #bHop{width:80px;height:80px}
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="map"></div>
+<aside id="rail" class="glass">
+  <header>
+    <div class="logo">
+      <svg viewBox="0 0 64 64"><path d="M4 50 L22 20 L32 34 L40 24 L60 50 Z" fill="#ff7a2f"/><path d="M14 50 C24 44 30 48 38 42 S52 40 58 36" stroke="#f2efe8" stroke-width="3" fill="none" stroke-linecap="round"/></svg>
+      <h1>Dirtline</h1>
+    </div>
+    <p class="tag">Ride real mountains. Bike parks at ski resorts and trail networks worldwide, built from open map data.</p>
+    <form id="search"><input id="q" placeholder="Search a resort, town or trail area" autocomplete="off" enterkeyhint="search"><button class="btn" type="submit" aria-label="Search">Go</button></form>
+  </header>
+  <div class="tabs" role="tablist">
+    <button class="on" data-tab="featured">Featured</button>
+    <button data-tab="nearby">In view</button>
+    <button data-tab="results" class="hide">Results</button>
+  </div>
+  <div id="list"></div>
+  <div id="credit">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors · Ski areas via <a href="https://openskimap.org" target="_blank" rel="noopener">OpenSkiMap</a> · Terrain: Mapzen / AWS Open Data, USGS 3DEP · Imagery: Esri, Sentinel-2 cloudless (EOX). Not for navigation.</div>
+</aside>
+<div id="pickHint" class="glass">Pick a featured park, any ski area pin, or zoom in anywhere and click to ride the trails there.</div>
+
+<div id="loading" class="hide">
+  <div class="box">
+    <h2 id="loadName">Loading</h2>
+    <div class="sub" id="loadSub"></div>
+    <div class="bar"><i id="loadBar"></i></div>
+    <div id="loadStage">Starting</div>
+    <div class="row"><button class="btn go hide" id="rideNow">Ride now</button><button class="btn" id="loadBack">Back to map</button></div>
+    <div class="tip" id="loadTip"></div>
+  </div>
+</div>
+
+<div id="hud" class="hide">
+  <div id="hudTL" class="glass"><div id="placeName"></div><div id="trailName"><span class="dif dn"></span><span>Freeride</span></div></div>
+  <div id="hudTR">
+    <button class="icon-btn" id="bTrails" title="Trails and lifts (T)" aria-label="Trails and lifts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 20l6-14 4 8 3-5 5 11z"/></svg></button>
+    <button class="icon-btn" id="bCam" title="Camera (C)" aria-label="Change camera"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="7" width="13" height="11" rx="2"/><path d="M16 11l5-3v9l-5-3"/></svg></button>
+    <button class="icon-btn" id="bShare" title="Share this spot" aria-label="Share"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg></button>
+    <button class="icon-btn" id="bSettings" title="Settings and controls" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h0a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v0a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+    <button class="icon-btn" id="bExit" title="Back to the map (Esc)" aria-label="Back to the map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></svg></button>
+  </div>
+  <div id="runBox" class="glass hide"><div id="runTime">0:00.00</div><div id="runInfo"></div><div id="runBar"><i></i></div></div>
+  <div id="pop"><h3></h3><div></div></div>
+  <div id="prompt" class="glass hide"><span id="promptText"></span><button class="btn go sm" id="promptGo">Ride lift <kbd>E</kbd></button></div>
+  <div id="speedo" class="glass">
+    <div><div id="speed" class="num">0</div><div id="speedUnit">KM/H</div></div>
+    <div class="stat">Alt<b id="alt">0</b></div>
+    <div class="stat">Drop<b id="drop">0</b></div>
+  </div>
+  <div id="mini" class="glass"><canvas id="miniC" width="340" height="340"></canvas></div>
+  <div id="toast" class="glass hide"></div>
+  <div id="count" class="hide"></div>
+  <div id="tut" class="glass hide"><div class="n" id="tutN">1/6</div><div class="t" id="tutT"></div><button class="btn sm" id="tutSkip">Skip</button></div>
+</div>
+
+<div id="touch" class="hide">
+  <div id="stick"><div id="knob"></div><span class="lbl" style="top:8px;left:50%;transform:translateX(-50%)">PEDAL</span><span class="lbl" style="bottom:8px;left:50%;transform:translateX(-50%)">BRAKE</span></div>
+  <button class="tbtn" id="bHop">HOP</button>
+  <button class="tbtn" id="bTrick">WHIP</button>
+  <button class="tbtn" id="bBrake">BRAKE</button>
+</div>
+
+<aside id="trails" class="panel glass hide">
+  <header><h2>Trails &amp; lifts</h2><button class="icon-btn" data-close aria-label="Close">✕</button></header>
+  <div class="tabs" id="trailTabs"><button class="on" data-k="mtb">Bike trails</button><button data-k="run">Ski runs</button><button data-k="path">Paths</button><button data-k="lift">Lifts</button></div>
+  <div class="body" id="trailList"></div>
+</aside>
+
+<aside id="settings" class="panel glass hide">
+  <header><h2>Settings</h2><button class="icon-btn" data-close aria-label="Close">✕</button></header>
+  <div class="body">
+    <div class="set"><label>Graphics<small>Auto picks for your device</small></label><div class="seg" data-set="quality"><button data-v="low">Low</button><button data-v="medium">Med</button><button data-v="high">High</button></div></div>
+    <div class="set"><label>Trail assist<small>Helps hold the line on trails</small></label><div class="seg" data-set="assist"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
+    <div class="set"><label>Auto-level in the air<small>Off = you set the landing angle</small></label><div class="seg" data-set="autoLevel"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
+    <div class="set"><label>Units</label><div class="seg" data-set="units"><button data-v="metric">km/h</button><button data-v="imperial">mph</button></div></div>
+    <div class="set"><label>Imagery<small>Sharp aerial or open Sentinel-2</small></label><div class="seg" data-set="imagery"><button data-v="esri">Aerial</button><button data-v="s2">Sentinel-2</button></div></div>
+    <div class="set"><label>Sound</label><div class="seg" data-set="sound"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
+    <div class="sec">Controls</div>
+    <div class="keys">
+      <kbd>W / ↑</kbd><span>Pedal · in the air: nose down</span>
+      <kbd>S / ↓</kbd><span>Brake · in the air: nose up</span>
+      <kbd>A D / ← →</kbd><span>Steer · in the air: spin</span>
+      <kbd>Space</kbd><span>Hold to load, release to hop (time it on jump lips)</span>
+      <kbd>J</kbd><span>Whip (let go before you land)</span>
+      <kbd>Shift</kbd><span>Sprint · <kbd>Ctrl</kbd> tuck</span>
+      <kbd>E</kbd><span>Ride the lift</span>
+      <kbd>T</kbd><span>Trails and lifts · <kbd>R</kbd> restart run</span>
+      <kbd>C</kbd><span>Camera · <kbd>Esc</kbd> map</span>
+    </div>
+    <div class="sec">Data</div>
+    <p class="muted" style="padding:0 10px;font-size:12.5px">Trails, ski runs and lifts © OpenStreetMap contributors (ODbL). Terrain: Terrarium tiles (Mapzen, AWS Open Data; includes USGS 3DEP, Copernicus and national lidar). Imagery: Esri World Imagery, Sentinel-2 cloudless by EOX (Copernicus data). Jumps and rollers on bike trails are generated, not surveyed. Not for navigation.</p>
+    <div style="padding:10px"><button class="btn sm" id="replayTut">Replay the tutorial</button></div>
+  </div>
+</aside>
+
+<script src="vendor/maplibre-gl.js"></script>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
