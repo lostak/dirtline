@@ -46,6 +46,8 @@ export class Globe {
         pixelRatio: Math.min(devicePixelRatio || 1, 2), fadeDuration: 0,
       });
       this.map.addControl(new ml.NavigationControl({ visualizePitch: true }), 'top-right');
+      this.pad();
+      addEventListener('resize', () => this.pad());
       this.ok = true;
     } catch (e) { this.onStatus('The globe needs WebGL and network access.'); return; }
     this.popup = new ml.Popup({ closeButton: true, maxWidth: '300px', offset: 12 });
@@ -119,5 +121,13 @@ export class Globe {
     for (const r of this.resorts) if (r[0].toLowerCase().includes(ql)) { local.push({ name: r[0], place: r[3], lat: r[1], lon: r[2], runs: r[4], lifts: r[5], vert: r[6], bike: r[7] & 2, kind: 'resort' }); if (local.length > 25) break; }
     return local.concat(hits.map((h) => ({ name: h.name.split(',')[0], place: h.name.split(',').slice(1, 3).join(',').trim(), lat: h.lat, lon: h.lon, kind: 'here' })));
   }
-  resize() { this.map && this.map.resize(); }
+  // keep the globe's centre clear of the side rail (bottom sheet on phones)
+  pad() {
+    if (!this.map) return;
+    const rail = document.getElementById('rail');
+    const phone = innerWidth <= 760;
+    const h = rail ? rail.getBoundingClientRect().height : 0;
+    this.map.setPadding(phone ? { top: 0, bottom: Math.min(h, innerHeight * 0.5), left: 0, right: 0 } : { left: 400, top: 0, bottom: 0, right: 0 });
+  }
+  resize() { if (this.map) { this.map.resize(); this.pad(); } }
 }

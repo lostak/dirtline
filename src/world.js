@@ -418,6 +418,53 @@ export class World {
     }
   }
 
+  // ---- trailhead signs (difficulty symbol + name), placed at the top of each listed trail ----
+  setSigns(routes) {
+    for (const g of this.signMeshes || []) { this.root.remove(g); }
+    this.signMeshes = [];
+    this.signs = routes.filter((r) => r.kind === 'mtb' || r.kind === 'run').slice(0, 80).map((r) => {
+      const a = r.pts[0], b = r.pts[Math.min(r.pts.length - 1, 2)];
+      const dx = b.x - a.x, dz = b.z - a.z, L = Math.hypot(dx, dz) || 1;
+      // stand it just beside the trail, facing riders coming in
+      return { r, x: a.x - (dz / L) * 2.2, z: a.z + (dx / L) * 2.2, yaw: Math.atan2(dx, dz), built: false };
+    });
+    for (const t of this.tiles.values()) if (t.mesh) this.buildSigns();
+  }
+  buildSigns() {
+    for (const sg of this.signs || []) {
+      if (sg.built || !this.terrain.has(sg.x, sg.z)) continue;
+      sg.built = true;
+      const cv = document.createElement('canvas'); cv.width = 512; cv.height = 192;
+      const g = cv.getContext('2d');
+      g.fillStyle = '#2b1d12'; g.fillRect(0, 0, 512, 192);
+      g.fillStyle = '#4a3322'; g.fillRect(8, 8, 496, 176);
+      const d = sg.r.diff, cx = 86, cy = 96;
+      g.save(); g.translate(cx, cy);
+      if (d === 0) { g.fillStyle = '#36c46a'; g.beginPath(); g.arc(0, 0, 48, 0, 7); g.fill(); }
+      else if (d === 1) { g.fillStyle = '#3b8cff'; g.fillRect(-44, -44, 88, 88); }
+      else if (d >= 2) {
+        const n = d === 3 ? 2 : 1;
+        for (let i = 0; i < n; i++) { g.save(); g.translate((i - (n - 1) / 2) * 50, 0); g.rotate(Math.PI / 4); g.fillStyle = d === 4 ? '#ff7a2f' : '#0d0f12'; g.strokeStyle = '#fff'; g.lineWidth = 5; g.fillRect(-30, -30, 60, 60); g.strokeRect(-30, -30, 60, 60); g.restore(); }
+      } else { g.fillStyle = '#c9a27a'; g.fillRect(-44, -10, 88, 20); }
+      g.restore();
+      g.fillStyle = '#f2efe8'; g.font = '700 46px "Barlow Condensed", Arial Narrow, sans-serif'; g.textBaseline = 'middle';
+      let name = sg.r.name; while (g.measureText(name).width > 330 && name.length > 4) name = name.slice(0, -2);
+      if (name !== sg.r.name) name += '…';
+      g.fillText(name, 160, 80);
+      g.font = '600 26px Inter, Arial, sans-serif'; g.fillStyle = '#d9c7b0';
+      g.fillText(sg.r.kind === 'run' ? 'SKI RUN' : ['EASY', 'INTERMEDIATE', 'DIFFICULT', 'EXPERT', 'PRO LINE'][d] || 'TRAIL', 160, 130);
+      const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+      const grp = new THREE.Group();
+      const wood = new THREE.MeshLambertMaterial({ color: '#3d2a1b' });
+      for (const px of [-0.75, 0.75]) { const post = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.0, 0.1), wood); post.position.set(px, 1.0, 0); grp.add(post); }
+      const board = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 0.71), new THREE.MeshLambertMaterial({ map: tex, side: THREE.DoubleSide }));
+      board.position.set(0, 1.7, 0.06); grp.add(board);
+      grp.position.set(sg.x, this.terrain.ground(sg.x, sg.z) - 0.05, sg.z);
+      grp.rotation.y = sg.yaw + Math.PI;
+      this.root.add(grp); this.signMeshes.push(grp);
+    }
+  }
+
   // ---- trail ribbons and jumps on a tile ----
   dressTile(t) {
     for (const m of [t.ribbon, t.feat]) if (m) { this.root.remove(m); m.geometry.dispose(); }
@@ -474,8 +521,9 @@ export class World {
       t.feat.castShadow = this.q.shadows; t.feat.receiveShadow = this.q.shadows;
       this.root.add(t.feat);
     }
-    // lifts that touch this tile can go up now
+    // lifts and signs that touch this tile can go up now
     this.buildLifts();
+    this.buildSigns();
   }
   ribbon(pts, tr, pos, col, idx, color) {
     const half = tr.width / 2, base = pos.length / 3;

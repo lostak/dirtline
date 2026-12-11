@@ -207,6 +207,7 @@ async function startRide(p) {
     ride.routes = mergeRoutes(area.trails);
     ride.lifts = area.lifts;
     ride.listed = listRoutes(ride.routes, (x, z) => world.ground(x, z));
+    world.setSigns(ride.listed);
     renderTrails();
   };
   if (osm) applyOsm(); else osmP.then(() => { applyOsm(); if (osmErr && ride?.token === token) toast('Could not reach the map server for trails. Free-ride the terrain, or try again later.', 6000); });
