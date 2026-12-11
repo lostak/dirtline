@@ -353,5 +353,6 @@ body.touch #prompt{bottom:calc(190px + var(--sab))}
 
 <script src="vendor/maplibre-gl.js"></script>
 <script type="module" src="src/main.js"></script>
+<script>if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {}));</script>
 </body>
 </html>
