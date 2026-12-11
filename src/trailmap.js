@@ -1,7 +1,7 @@
 // Full-screen trail map: every mapped trail coloured by difficulty, lifts, and you.
 // Drag to pan, wheel or pinch to zoom, tap a trail or lift to pick it.
 import { DIFF } from './trails.js';
-import { closestOnSeg } from './geo.js';
+import { closestOnSeg, tileRect, lonToPx, latToPx } from './geo.js';
 
 export const trailColor = (t) => (t.kind === 'mtb'
   ? (t.diff >= 0 ? (t.diff >= 2 ? (t.diff === 4 ? '#ff7a2f' : '#f2efe8') : DIFF[t.diff].color) : '#d9b38c')
@@ -26,7 +26,7 @@ export function pickAt(routes, lifts, x, z, maxD) {
 export class TrailMap {
   constructor(root, canvas, { onPick } = {}) {
     this.root = root; this.cv = canvas; this.g = canvas.getContext('2d'); this.onPick = onPick;
-    this.cx = 0; this.cz = 0; this.scale = 0.25; this.ptrs = new Map(); this.sel = null;
+    this.cx = 0; this.cz = 0; this.scale = 0.25; this.ptrs = new Map(); this.sel = null; this.imgs = new Map();
     canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.pointerId); this.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY }); });
     canvas.addEventListener('pointermove', (e) => {
       const p = this.ptrs.get(e.pointerId); if (!p) return;
@@ -47,8 +47,8 @@ export class TrailMap {
     addEventListener('resize', () => { if (this.isOpen) this.draw(); });
   }
   get isOpen() { return !this.root.classList.contains('hide'); }
-  open({ routes, lifts, trails, bike, run }) {
-    Object.assign(this, { routes, lifts, trails, bike, run });
+  open({ routes, lifts, trails, bike, run, frame, imagery }) {
+    Object.assign(this, { routes, lifts, trails, bike, run, frame, imagery });
     this.cx = bike.p.x; this.cz = bike.p.z; this.sel = null;
     this.root.classList.remove('hide');
     this.draw();
@@ -68,6 +68,27 @@ export class TrailMap {
     this.draw();
     if (this.onPick) this.onPick(this.sel);
   }
+  underlay(g, view) {
+    const f = this.frame, lat = f.lat0;
+    const z = Math.max(10, Math.min(this.imagery.max || 17, Math.floor(Math.log2((40075016 * Math.cos(lat * Math.PI / 180) * this.scale) / 300))));
+    const nw = f.toGeo(view.x0, view.z0), se = f.toGeo(view.x1, view.z1);
+    const tx0 = Math.floor(lonToPx(nw.lon, z) / 256), tx1 = Math.floor(lonToPx(se.lon, z) / 256);
+    const ty0 = Math.floor(latToPx(nw.lat, z) / 256), ty1 = Math.floor(latToPx(se.lat, z) / 256);
+    if ((tx1 - tx0 + 1) * (ty1 - ty0 + 1) > 80) return;
+    for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) {
+      const url = this.imagery.url.replace('{z}', z).replace('{x}', tx).replace('{y}', ty);
+      let im = this.imgs.get(url);
+      if (!im) {
+        if (this.imgs.size > 400) this.imgs.clear();
+        im = new Image(); im.crossOrigin = 'anonymous'; im.src = url; this.imgs.set(url, im);
+        im.onload = () => { if (this.isOpen && !this.redraw) this.redraw = requestAnimationFrame(() => { this.redraw = 0; this.draw(); }); };
+      }
+      if (!im.complete || !im.naturalWidth) continue;
+      const r = tileRect(f, z, tx, ty);
+      g.drawImage(im, r.x0, r.z0, r.x1 - r.x0, r.z1 - r.z0);
+    }
+    g.fillStyle = 'rgba(10,18,15,.55)'; g.fillRect(view.x0, view.z0, view.x1 - view.x0, view.z1 - view.z0);
+  }
   draw() {
     const cv = this.cv, g = this.g, dpr = Math.min(2, devicePixelRatio || 1), r = cv.getBoundingClientRect();
     if (cv.width !== Math.round(r.width * dpr) || cv.height !== Math.round(r.height * dpr)) { cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr); }
@@ -76,6 +97,8 @@ export class TrailMap {
     g.save();
     g.translate(r.width / 2, r.height / 2); g.scale(this.scale, this.scale); g.translate(-this.cx, -this.cz);
     const px = 1 / this.scale, view = { x0: this.cx - r.width / 2 * px, x1: this.cx + r.width / 2 * px, z0: this.cz - r.height / 2 * px, z1: this.cz + r.height / 2 * px };
+    // satellite underlay, dimmed so the trails read
+    if (this.frame && this.imagery) this.underlay(g, view);
     // 1 km grid
     g.strokeStyle = 'rgba(255,255,255,.05)'; g.lineWidth = px;
     for (let x = Math.floor(view.x0 / 1000) * 1000; x < view.x1; x += 1000) { g.beginPath(); g.moveTo(x, view.z0); g.lineTo(x, view.z1); g.stroke(); }
@@ -84,12 +107,15 @@ export class TrailMap {
     const order = { run: 0, track: 1, path: 2, mtb: 3 };
     const ts = (this.trails || []).slice().sort((a, b) => order[a.kind] - order[b.kind]);
     g.lineCap = 'round'; g.lineJoin = 'round';
-    for (const t of ts) {
+    const stroke = (t) => {
       g.strokeStyle = trailColor(t);
       g.lineWidth = (t.kind === 'mtb' ? 3 : t.kind === 'run' ? 7 : 1.6) * px;
       g.setLineDash(t.kind === 'mtb' && t.diff >= 2 && t.diff < 4 ? [8 * px, 5 * px] : []);
       line(t.pts);
-    }
+    };
+    for (const t of ts) stroke(t);
+    // named bike routes on top, in their (possibly slope-estimated) rating colours
+    for (const rt of this.routes || []) if (rt.kind === 'mtb') stroke(rt);
     g.setLineDash([]);
     g.strokeStyle = '#cfd6dd'; g.lineWidth = 1.6 * px;
     for (const l of this.lifts || []) { line(l.pts); for (const p of [l.pts[0], l.pts[l.pts.length - 1]]) { g.fillStyle = '#cfd6dd'; g.fillRect(p.x - 3 * px, p.z - 3 * px, 6 * px, 6 * px); } }
