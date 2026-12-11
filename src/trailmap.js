@@ -47,8 +47,8 @@ export class TrailMap {
     addEventListener('resize', () => { if (this.isOpen) this.draw(); });
   }
   get isOpen() { return !this.root.classList.contains('hide'); }
-  open({ routes, lifts, trails, bike, run, frame, imagery }) {
-    Object.assign(this, { routes, lifts, trails, bike, run, frame, imagery });
+  open({ routes, lifts, trails, bike, run, frame, imagery, ridden = null }) {
+    Object.assign(this, { routes, lifts, trails, bike, run, frame, imagery, ridden });
     this.cx = bike.p.x; this.cz = bike.p.z; this.sel = null;
     this.root.classList.remove('hide');
     this.draw();
@@ -131,8 +131,9 @@ export class TrailMap {
         const m = rt.pts[Math.floor(rt.pts.length / 2)], [sx, sy] = this.toScreen(m.x, m.z);
         if (sx < 0 || sy < 0 || sx > r.width || sy > r.height || placed.some(([a, b]) => Math.abs(a - sx) < 90 && Math.abs(b - sy) < 18)) continue;
         placed.push([sx, sy]);
-        g.lineWidth = 3; g.strokeStyle = 'rgba(8,14,12,.85)'; g.strokeText(rt.name, sx, sy - 10);
-        g.fillStyle = '#f2efe8'; g.fillText(rt.name, sx, sy - 10);
+        const done = this.ridden && this.ridden(rt), label = done ? `✓ ${rt.name}` : rt.name;
+        g.lineWidth = 3; g.strokeStyle = 'rgba(8,14,12,.85)'; g.strokeText(label, sx, sy - 10);
+        g.fillStyle = done ? '#9be38c' : '#f2efe8'; g.fillText(label, sx, sy - 10);
       }
     }
     // you
