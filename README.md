@@ -1,0 +1,50 @@
+# Dirtline
+
+Mountain bike real mountains in your browser: lift-served bike parks at ski resorts and trail networks worldwide,
+rebuilt in 3D from open map data. **Play:** https://lostak.github.io/dirtline/
+
+Spin the globe, pick a featured bike park, any ski area pin or any spot you zoom in on, and ride. The ground is real
+terrain with aerial imagery draped on it, the trails, ski runs and lifts are where OpenStreetMap has them, and the forest
+is planted where the imagery shows trees. Free-ride up to 6.5 km from where you drop in, take the chairlift up, or pick a
+named trail for a timed run against your own ghost.
+
+## Riding
+
+| | Keyboard | Touch |
+|---|---|---|
+| Pedal / brake | W / S (or ↑ ↓) | left pad up / down, BRAKE |
+| Steer | A / D | left pad left / right |
+| Hop | hold Space to load, release to pop | hold HOP, release |
+| In the air | W/S nose down/up, A/D spin, J whip | pad + WHIP |
+| Lift | E at the bottom station | tap the prompt |
+| Trails, camera, map | T, C, Esc | buttons top right |
+
+Landing angle matters: match the slope you land on. Trail assist (on by default) helps hold the line on trails;
+auto-level in the air can be turned off for full control. Trees are solid.
+
+## Data (same open sources GeoPeaks credits for ski mountains)
+
+- Trails, MTB routes, ski runs, lifts: © OpenStreetMap contributors (ODbL), via the Overpass API, cached in the browser
+- Ski area index: [OpenSkiMap](https://openskimap.org) (OSM-derived), rebuilt monthly by `.github/workflows/index.yml`
+- Terrain: Terrarium tiles from AWS Open Data (Mapzen/Tilezen: SRTM, USGS 3DEP, Copernicus and national lidar)
+- Imagery: Esri World Imagery (free for non-commercial use), or Sentinel-2 cloudless by EOX (settings)
+- Jumps and rollers on bike trails are generated from the trail line (seeded, so a trail always has the same features).
+  Not for navigation.
+
+## Code
+
+Static site, no build step (ES modules). GitHub Pages serves the repo root.
+
+- `src/geo.js` mercator + local frame · `src/loader.js` tile queue, Overpass, search · `src/tiles.worker.js` + `src/decode.js` off-thread tile decoding and tree detection
+- `src/terrain.js` streamed height field · `src/world.js` terrain meshes, imagery, trees, trail ribbons, jumps, lifts, backdrop
+- `src/trails.js` OSM parsing, difficulty, nearest-trail index, jump planning · `src/runs.js` routes, timed runs, ghosts, records
+- `src/bike.js` bike physics (pure, tested) · `src/model.js` bike + rider · `src/scene.js` renderer and sky
+- `src/globe.js` MapLibre globe picker · `src/spots.js` featured parks · `src/main.js` UI, input, camera, loop
+
+```
+npm test          # node:test, no browser or network needed
+npm run serve     # http://localhost:8080
+```
+
+Mobile performance: tiles decode in a worker, meshes build within a 5 ms per-frame budget, one texture upload per
+frame, every network call has a timeout, and the ride starts as soon as the ground under you is ready.
