@@ -2,7 +2,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { createScene } from './scene.js';
 import { makeFrame, clamp, wrapAngle } from './geo.js';
-import { Loader, overpass } from './loader.js';
+import { Loader, overpass, IMAGERY } from './loader.js';
 import { loadAreaFromTiles } from './osmtiles.js';
 import { Board, riderName, NAME_RE, LEADERBOARDS_LIVE } from './online.js';
 import { TrailMap } from './trailmap.js';
@@ -533,7 +533,7 @@ function toggleMap() {
   if (openPanel) togglePanel(openPanel);
   $('tmPick').classList.add('hide');
   if (!ride.hold) { ride.hold = true; ride.mapHeld = true; }
-  tmap.open({ routes: ride.listed, lifts: ride.lifts || [], trails: world.trails, bike, run: ride.run });
+  tmap.open({ routes: ride.listed, lifts: ride.lifts || [], trails: world.trails, bike, run: ride.run, frame: ride.frame, imagery: IMAGERY[settings.imagery] || IMAGERY.esri });
 }
 $('mini').onclick = toggleMap;
 $('tmClose').onclick = toggleMap;
