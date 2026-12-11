@@ -1,0 +1,31 @@
+name: Bake featured spots
+on:
+  workflow_dispatch:
+    inputs:
+      spots: { description: 'Comma-separated spot ids (blank = all)', required: false, default: '' }
+  schedule:
+    - cron: '41 5 * * 1'     # weekly
+  push:
+    branches: [main]
+    paths: ['src/spots.js', 'scripts/bake-spots.mjs', '.github/workflows/spots.yml']
+permissions:
+  contents: write
+concurrency: { group: spots, cancel-in-progress: false }
+jobs:
+  bake:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node scripts/bake-spots.mjs
+        env: { SPOTS: '${{ github.event.inputs.spots }}' }
+      - name: Commit
+        run: |
+          git config user.name "dirtline-bot"
+          git config user.email "dirtline-bot@users.noreply.github.com"
+          git add data/spots
+          git diff --cached --quiet && echo "no change" && exit 0
+          git commit -m "Bake featured spot data"
+          for i in 1 2 3; do git pull --rebase origin ${GITHUB_REF_NAME} && git push origin HEAD:${GITHUB_REF_NAME} && break; sleep 10; done
