@@ -4,6 +4,7 @@ import { createScene } from './scene.js';
 import { makeFrame, clamp, wrapAngle } from './geo.js';
 import { Loader, overpass } from './loader.js';
 import { loadAreaFromTiles } from './osmtiles.js';
+import { Board, riderName, NAME_RE, LEADERBOARDS_LIVE } from './online.js';
 import { World, QUALITY } from './world.js';
 import { areaQuery, parseArea, DIFF } from './trails.js';
 import { newBike, step, placeBike, forwardOf, TUNING } from './bike.js';
@@ -30,8 +31,10 @@ const autoQuality = () => {
   if (isTouch) return (navigator.deviceMemory || 4) >= 6 && Math.min(screen.width, screen.height) >= 600 ? 'medium' : 'low';
   return (navigator.hardwareConcurrency || 4) >= 8 ? 'high' : 'medium';
 };
-const settings = Object.assign({ frame: 'orange', jersey: 'blue', quality: autoQuality(), assist: '1', autoLevel: '1', units: /US|LR|MM/.test(navigator.language || '') ? 'imperial' : 'metric', imagery: 'esri', sound: '1', tutDone: '' },
+const settings = Object.assign({ frame: 'orange', jersey: 'blue', quality: autoQuality(), assist: '1', autoLevel: '1', units: /US|LR|MM/.test(navigator.language || '') ? 'imperial' : 'metric', imagery: 'esri', sound: '1', tutDone: '', online: '1', rider: '' },
   JSON.parse(localStorage.getItem('dirtline:settings') || '{}'));
+if (!settings.rider || !NAME_RE.test(settings.rider)) settings.rider = riderName();
+const board = new Board({ enabled: () => settings.online === '1', name: () => settings.rider });
 const saveSettings = () => localStorage.setItem('dirtline:settings', JSON.stringify(settings));
 const applyTuning = () => { TUNING.assist = settings.assist === '1' ? 1 : 0; TUNING.autoLevel = settings.autoLevel === '1' ? 1 : 0; };
 applyTuning();
@@ -367,7 +370,14 @@ $('trailList').addEventListener('click', (e) => {
 });
 
 // ---------- settings panel ----------
+$('riderName').addEventListener('input', (e) => {
+  const v = e.target.value.trim(), ok = NAME_RE.test(v);
+  e.target.classList.toggle('bad', !ok);
+  if (ok) { settings.rider = v; saveSettings(); }
+});
+document.querySelectorAll('.lbset').forEach((e) => e.classList.toggle('hide', !LEADERBOARDS_LIVE));
 function renderSettings() {
+  $('riderName').value = settings.rider; $('riderName').classList.remove('bad');
   document.querySelectorAll('[data-set]').forEach((seg) => {
     const k = seg.dataset.set;
     seg.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === String(settings[k])));
@@ -411,11 +421,15 @@ function prepareRun(r, countdown) {
   run.best = (records.get(ride.placeKey, routeKey(r)) || {}).time || 0;
   run.ghostData = (records.get(ride.placeKey, routeKey(r)) || {}).ghost || null;
   if (ride.place.challenge && (ride.place.trail === r.id || ride.place.trail === r.name)) { run.rival = ride.place.challenge; }
+  if (ride.nextRival && ride.nextRival.route === r) { run.rival = ride.nextRival; ride.nextRival = null; }
   ride.run = run;
   $('result').classList.add('hide');
   $('runBox').classList.remove('hide');
   $('runTime').textContent = '0:00.00';
-  $('runInfo').innerHTML = `${difIcon(r.diff, r.diffEst)} ${esc(r.name)} · ${fmtLen(r.len)}${run.rival ? ` · beat ${fmtTime(run.rival.time)}` : run.best ? ` · best ${fmtTime(run.best)}` : ''}`;
+  const info = (rec) => `${difIcon(r.diff, r.diffEst)} ${esc(r.name)} · ${fmtLen(r.len)}${run.rival ? ` · beat ${run.rival.name ? esc(run.rival.name) + ' ' : ''}${fmtTime(run.rival.time)}` : run.best ? ` · best ${fmtTime(run.best)}` : ''}${rec && !run.rival ? ` · record ${fmtTime(rec.secs)}` : ''}`;
+  $('runInfo').innerHTML = info(null);
+  // the trail record, when the leaderboard answers
+  board.top(ride.placeKey, routeKey(r), 1).then((rows) => { if (ride && ride.run === run && rows[0]) $('runInfo').innerHTML = info(rows[0]); }).catch(() => {});
   if (countdown) {
     ride.count = 3.2;
   } else run.start();
@@ -432,9 +446,34 @@ function finishRun(res) {
     $('resSub').innerHTML = `${difIcon(run.route.diff, run.route.diffEst)} ${esc(run.route.name)}${run.rival ? ` · their time ${fmtTime(run.rival.time)}` : r.prev ? ` · best ${fmtTime(Math.min(r.prev, run.t))}` : ''}`;
     $('result').classList.remove('hide');
     ride.lastRun = { route: run.route, time: run.t, ghost: run.ghost.slice() };
+    showBoard(run);
     sound.chime(beat !== false);
   } else { pop('Off course', 'The run timer stopped. Press R to try again.', 'bad'); sound.chime(false); }
   setTimeout(() => { if (ride && ride.run === run) { ride.run = null; $('runBox').classList.add('hide'); ghostModel.visible = false; } }, 3500);
+}
+// Global leaderboard for the trail just finished: submit, then list the top riders with a Race button each.
+async function showBoard(run) {
+  const el = $('resBoard'), r = run.route, place = ride.placeKey, key = routeKey(r), token = ride.token;
+  if (!board.enabled()) { el.innerHTML = ''; return; }
+  el.innerHTML = '<p class="muted">Checking the leaderboard…</p>';
+  let mine = null;
+  try { mine = await board.submit({ place, route: key, routeName: r.name || 'Trail', time: run.t, len: r.len, frame: ride.frame, ghost: run.ghost }); } catch (e) { mine = { error: e.message }; }
+  let rows = [];
+  try { rows = await board.top(place, key, 5); } catch { /* offline */ }
+  if (!ride || ride.token !== token) return;
+  if (!rows.length && mine && mine.error) { el.innerHTML = `<p class="muted">Leaderboard unavailable right now${/slow|busy|implausible/.test(mine.error) ? ` (${esc(mine.error)})` : ''}.</p>`; return; }
+  const head = mine && mine.rank ? `<p class="lbh">${mine.improved ? 'Your best' : 'Your best stays'} ${fmtTime(mine.best)} · <b>#${mine.rank}</b> on this trail</p>` : '';
+  el.innerHTML = head + `<ol class="lb">${rows.map((x, i) => `<li${x.rider === settings.rider ? ' class="me"' : ''}><span class="n">${i + 1}</span><span class="who">${esc(x.rider)}</span><span class="t">${fmtTime(x.secs)}</span>${x.rider === settings.rider ? '' : `<button class="btn sm" data-race="${x.id}">Race</button>`}</li>`).join('')}</ol>`;
+  el.querySelectorAll('[data-race]').forEach((b) => b.onclick = async () => {
+    const row = rows.find((x) => String(x.id) === b.dataset.race);
+    b.disabled = true; b.textContent = '…';
+    try {
+      const g = await board.ghost(row.id, ride.frame);
+      if (!g || !g.length) throw new Error('no ghost');
+      ride.nextRival = { route: r, ghost: g, time: row.secs, name: row.rider };
+      $('result').classList.add('hide'); teleportToRoute(r);
+    } catch { b.textContent = 'No ghost'; }
+  });
 }
 function challengeLink(lr) {
   const p = ride.place;
