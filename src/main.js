@@ -210,7 +210,7 @@ async function startRide(p) {
   const fromSpot = spot ? fetchJson(`data/spots/${spot.id}.json`, 10000).catch(() => null) : Promise.resolve(null);
   const askOverpass = () => overpass(areaQuery(p.lat, p.lon, RADIUS), { ms: 25000 });
   const osmP = fromSpot.then((j) => {
-    if (j && j.elements) {
+    if (j && j.elements && j.elements.length) {
       osm = j; osmSrc = 'baked';
       // a spot baked from vector tiles (Overpass was down at bake time) still upgrades to full Overpass data
       if (j.source === 'openfreemap') { osmSrc = 'tiles'; askOverpass().then((x) => upgradeOsm(x, 'overpass'), () => {}); }
