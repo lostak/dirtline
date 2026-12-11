@@ -1,0 +1,123 @@
+// Full-screen trail map: every mapped trail coloured by difficulty, lifts, and you.
+// Drag to pan, wheel or pinch to zoom, tap a trail or lift to pick it.
+import { DIFF } from './trails.js';
+import { closestOnSeg } from './geo.js';
+
+export const trailColor = (t) => (t.kind === 'mtb'
+  ? (t.diff >= 0 ? (t.diff >= 2 ? (t.diff === 4 ? '#ff7a2f' : '#f2efe8') : DIFF[t.diff].color) : '#d9b38c')
+  : t.kind === 'run' ? 'rgba(255,255,255,.28)' : t.kind === 'track' ? 'rgba(200,200,200,.45)' : 'rgba(214,190,160,.6)');
+
+// Nearest route or lift to a point (metres), within maxD.
+export function pickAt(routes, lifts, x, z, maxD) {
+  let best = null, bd = maxD * maxD;
+  const test = (item, pts, kind) => {
+    for (let i = 1; i < pts.length; i++) {
+      const c = closestOnSeg(x, z, pts[i - 1].x, pts[i - 1].z, pts[i].x, pts[i].z);
+      // bike trails win ties against paths and runs
+      const d2 = c.d2 * (kind === 'mtb' ? 0.6 : 1);
+      if (d2 < bd) { bd = d2; best = { item, kind }; }
+    }
+  };
+  for (const r of routes) test(r, r.pts, r.kind === 'lift' ? 'lift' : r.kind);
+  for (const l of lifts) if (l.rideable) test(l, l.pts, 'lift');
+  return best;
+}
+
+export class TrailMap {
+  constructor(root, canvas, { onPick } = {}) {
+    this.root = root; this.cv = canvas; this.g = canvas.getContext('2d'); this.onPick = onPick;
+    this.cx = 0; this.cz = 0; this.scale = 0.25; this.ptrs = new Map(); this.sel = null;
+    canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.pointerId); this.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY }); });
+    canvas.addEventListener('pointermove', (e) => {
+      const p = this.ptrs.get(e.pointerId); if (!p) return;
+      if (this.ptrs.size === 1) { this.cx -= (e.clientX - p.x) / this.scale; this.cz -= (e.clientY - p.y) / this.scale; }
+      else if (this.ptrs.size === 2) {
+        const [a, b] = [...this.ptrs.values()], other = a === p ? b : a;
+        const d0 = Math.hypot(p.x - other.x, p.y - other.y), d1 = Math.hypot(e.clientX - other.x, e.clientY - other.y);
+        if (d0 > 10) this.zoomAt((e.clientX + other.x) / 2, (e.clientY + other.y) / 2, d1 / d0);
+      }
+      p.x = e.clientX; p.y = e.clientY; this.draw();
+    });
+    const up = (e) => {
+      const p = this.ptrs.get(e.pointerId); this.ptrs.delete(e.pointerId);
+      if (p && this.ptrs.size === 0 && Math.hypot(e.clientX - p.x0, e.clientY - p.y0) < 8) this.tap(e.clientX, e.clientY);
+    };
+    canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', (e) => this.ptrs.delete(e.pointerId));
+    canvas.addEventListener('wheel', (e) => { e.preventDefault(); this.zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015)); this.draw(); }, { passive: false });
+    addEventListener('resize', () => { if (this.isOpen) this.draw(); });
+  }
+  get isOpen() { return !this.root.classList.contains('hide'); }
+  open({ routes, lifts, trails, bike, run }) {
+    Object.assign(this, { routes, lifts, trails, bike, run });
+    this.cx = bike.p.x; this.cz = bike.p.z; this.sel = null;
+    this.root.classList.remove('hide');
+    this.draw();
+  }
+  close() { this.root.classList.add('hide'); this.sel = null; }
+  toScreen(x, z) { const r = this.cv.getBoundingClientRect(); return [r.width / 2 + (x - this.cx) * this.scale, r.height / 2 + (z - this.cz) * this.scale]; }
+  toWorld(sx, sy) { const r = this.cv.getBoundingClientRect(); return [this.cx + (sx - r.left - r.width / 2) / this.scale, this.cz + (sy - r.top - r.height / 2) / this.scale]; }
+  zoomAt(sx, sy, k) {
+    const [wx, wz] = this.toWorld(sx, sy);
+    this.scale = Math.min(4, Math.max(0.04, this.scale * k));
+    const [wx2, wz2] = this.toWorld(sx, sy);
+    this.cx += wx - wx2; this.cz += wz - wz2;
+  }
+  tap(sx, sy) {
+    const [x, z] = this.toWorld(sx, sy);
+    this.sel = pickAt(this.routes, this.lifts, x, z, 16 / this.scale);
+    this.draw();
+    if (this.onPick) this.onPick(this.sel);
+  }
+  draw() {
+    const cv = this.cv, g = this.g, dpr = Math.min(2, devicePixelRatio || 1), r = cv.getBoundingClientRect();
+    if (cv.width !== Math.round(r.width * dpr) || cv.height !== Math.round(r.height * dpr)) { cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr); }
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.fillStyle = '#0d1713'; g.fillRect(0, 0, r.width, r.height);
+    g.save();
+    g.translate(r.width / 2, r.height / 2); g.scale(this.scale, this.scale); g.translate(-this.cx, -this.cz);
+    const px = 1 / this.scale, view = { x0: this.cx - r.width / 2 * px, x1: this.cx + r.width / 2 * px, z0: this.cz - r.height / 2 * px, z1: this.cz + r.height / 2 * px };
+    // 1 km grid
+    g.strokeStyle = 'rgba(255,255,255,.05)'; g.lineWidth = px;
+    for (let x = Math.floor(view.x0 / 1000) * 1000; x < view.x1; x += 1000) { g.beginPath(); g.moveTo(x, view.z0); g.lineTo(x, view.z1); g.stroke(); }
+    for (let z = Math.floor(view.z0 / 1000) * 1000; z < view.z1; z += 1000) { g.beginPath(); g.moveTo(view.x0, z); g.lineTo(view.x1, z); g.stroke(); }
+    const line = (pts) => { g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(p.x, p.z) : g.moveTo(p.x, p.z))); g.stroke(); };
+    const order = { run: 0, track: 1, path: 2, mtb: 3 };
+    const ts = (this.trails || []).slice().sort((a, b) => order[a.kind] - order[b.kind]);
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    for (const t of ts) {
+      g.strokeStyle = trailColor(t);
+      g.lineWidth = (t.kind === 'mtb' ? 3 : t.kind === 'run' ? 7 : 1.6) * px;
+      g.setLineDash(t.kind === 'mtb' && t.diff >= 2 && t.diff < 4 ? [8 * px, 5 * px] : []);
+      line(t.pts);
+    }
+    g.setLineDash([]);
+    g.strokeStyle = '#cfd6dd'; g.lineWidth = 1.6 * px;
+    for (const l of this.lifts || []) { line(l.pts); for (const p of [l.pts[0], l.pts[l.pts.length - 1]]) { g.fillStyle = '#cfd6dd'; g.fillRect(p.x - 3 * px, p.z - 3 * px, 6 * px, 6 * px); } }
+    if (this.run) { g.strokeStyle = 'rgba(255,179,71,.8)'; g.lineWidth = 6 * px; line(this.run.route.pts); }
+    if (this.sel) { g.strokeStyle = '#ff7a2f'; g.lineWidth = 7 * px; line(this.sel.item.pts); g.fillStyle = '#ff7a2f'; const s = this.sel.item.pts[0]; g.beginPath(); g.arc(s.x, s.z, 6 * px, 0, 7); g.fill(); }
+    g.restore();
+    // labels for bike trails when zoomed in enough to read them
+    if (this.scale > 0.18) {
+      g.font = '600 12px Inter, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      const placed = [];
+      for (const rt of this.routes || []) {
+        if (rt.kind !== 'mtb' || !rt.name) continue;
+        const m = rt.pts[Math.floor(rt.pts.length / 2)], [sx, sy] = this.toScreen(m.x, m.z);
+        if (sx < 0 || sy < 0 || sx > r.width || sy > r.height || placed.some(([a, b]) => Math.abs(a - sx) < 90 && Math.abs(b - sy) < 18)) continue;
+        placed.push([sx, sy]);
+        g.lineWidth = 3; g.strokeStyle = 'rgba(8,14,12,.85)'; g.strokeText(rt.name, sx, sy - 10);
+        g.fillStyle = '#f2efe8'; g.fillText(rt.name, sx, sy - 10);
+      }
+    }
+    // you
+    const b = this.bike, [bx, by] = this.toScreen(b.p.x, b.p.z);
+    g.save(); g.translate(bx, by); g.rotate(-b.yaw + Math.PI);
+    g.fillStyle = '#ff7a2f'; g.strokeStyle = '#0c1411'; g.lineWidth = 3;
+    g.beginPath(); g.moveTo(0, -13); g.lineTo(9, 10); g.lineTo(0, 5); g.lineTo(-9, 10); g.closePath(); g.stroke(); g.fill();
+    g.restore();
+    // scale bar
+    const m = [50, 100, 200, 500, 1000, 2000].find((v) => v * this.scale > 70) || 2000;
+    g.fillStyle = '#f2efe8'; g.fillRect(16, r.height - 22, m * this.scale, 3);
+    g.font = '600 11px Inter, sans-serif'; g.textAlign = 'left'; g.fillText(m >= 1000 ? `${m / 1000} km` : `${m} m`, 16, r.height - 30);
+  }
+}

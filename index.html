@@ -124,6 +124,20 @@ kbd{font:600 12px Inter;padding:1px 6px;border-radius:6px;border:1px solid var(-
 #pop.best h3{color:var(--acc2)}
 #prompt{position:absolute;left:50%;bottom:calc(120px + var(--sab));transform:translateX(-50%);display:flex;gap:10px;align-items:center;padding:8px 8px 8px 16px}
 #mini{position:absolute;right:calc(18px + var(--sar));bottom:calc(18px + var(--sab));width:170px;height:170px;border-radius:50%;overflow:hidden;padding:0}
+#tmap{position:fixed;inset:0;z-index:9;background:#0d1713}
+#tmap canvas{width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+#tmap .tmhead{position:absolute;top:calc(12px + var(--sat));left:calc(12px + var(--sal));right:calc(12px + var(--sar));display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px 10px 16px}
+#tmap .tmhead b{font:800 26px "Barlow Condensed";text-transform:uppercase;margin-right:12px}
+#tmap .tmhead .muted{font-size:13px}
+#tmap .tmkey{position:absolute;left:calc(12px + var(--sal));bottom:calc(46px + var(--sab));display:flex;flex-wrap:wrap;gap:6px 12px;padding:8px 12px;font-size:12px;max-width:calc(100vw - 24px)}
+#tmap .tmkey span{display:inline-flex;align-items:center;gap:6px}
+#tmap .tmkey .dif{width:11px;height:11px}
+#tmap .tmkey .lk{display:inline-block;width:14px;height:2px;background:#cfd6dd}
+#tmPick{position:absolute;right:calc(12px + var(--sar));bottom:calc(12px + var(--sab));width:min(320px,calc(100vw - 24px));padding:14px 16px;display:grid;gap:6px}
+#tmPick .tmn{display:flex;align-items:center;gap:8px;font:700 22px "Barlow Condensed"}
+#tmPick .btn{margin-top:4px}
+#mini{cursor:pointer}
+@media (max-width:640px){#tmap .tmhead .muted{display:none}#tmap .tmkey{bottom:auto;top:calc(76px + var(--sat))}}
 #mini canvas{width:100%;height:100%;display:block}
 #toast{position:absolute;left:50%;top:calc(80px + var(--sat));transform:translateX(-50%);padding:8px 14px;font-size:14px;transition:opacity .3s}
 #result{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);padding:22px 26px;text-align:center;width:min(440px,92vw)}
@@ -290,6 +304,13 @@ body.touch #prompt{bottom:calc(190px + var(--sab))}
   <button class="tbtn" id="bBrake">BRAKE</button>
 </div>
 
+<div id="tmap" class="hide">
+  <canvas id="tmapC"></canvas>
+  <div class="tmhead glass"><div><b>Trail map</b><span class="muted">Drag to move, scroll or pinch to zoom, tap a trail or lift</span></div><button class="icon-btn" id="tmClose" aria-label="Close map">✕</button></div>
+  <div class="tmkey glass"><span><i class="dif d0"></i>Easy</span><span><i class="dif d1"></i>Intermediate</span><span><i class="dif d2"></i>Difficult</span><span><i class="dif d3"></i>Expert</span><span><i class="dif dn"></i>Unrated</span><span><i class="lk"></i>Lift</span></div>
+  <div id="tmPick" class="glass hide"><div class="tmn"><span id="tmIcon"></span><b id="tmName"></b></div><div id="tmMeta" class="muted"></div><button class="btn go" id="tmRide">Ride it</button></div>
+</div>
+
 <aside id="trails" class="panel glass hide">
   <header><h2>Trails &amp; lifts</h2><button class="icon-btn" data-close aria-label="Close">✕</button></header>
   <div class="tabs" id="trailTabs"><button class="on" data-k="mtb">Bike trails</button><button data-k="run">Ski runs</button><button data-k="path">Paths</button><button data-k="lift">Lifts</button></div>
@@ -321,7 +342,7 @@ body.touch #prompt{bottom:calc(190px + var(--sab))}
       <kbd>J</kbd><span>Whip (let go before you land)</span>
       <kbd>Shift</kbd><span>Sprint · <kbd>Ctrl</kbd> tuck</span>
       <kbd>E</kbd><span>Ride the lift</span>
-      <kbd>T</kbd><span>Trails and lifts · <kbd>R</kbd> restart run</span>
+      <kbd>T</kbd><span>Trails and lifts · <kbd>M</kbd> trail map · <kbd>R</kbd> restart run</span>
       <kbd>C</kbd><span>Camera · <kbd>Esc</kbd> map</span>
     </div>
     <div class="sec">Data</div>

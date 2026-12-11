@@ -5,6 +5,7 @@ import { makeFrame, clamp, wrapAngle } from './geo.js';
 import { Loader, overpass } from './loader.js';
 import { loadAreaFromTiles } from './osmtiles.js';
 import { Board, riderName, NAME_RE, LEADERBOARDS_LIVE } from './online.js';
+import { TrailMap } from './trailmap.js';
 import { World, QUALITY } from './world.js';
 import { areaQuery, parseArea, DIFF } from './trails.js';
 import { newBike, step, placeBike, forwardOf, TUNING } from './bike.js';
@@ -66,11 +67,12 @@ addEventListener('keydown', (e) => {
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   sound.wake(settings.sound === '1');
   if (e.repeat) return;
+  if (e.code === 'KeyM') toggleMap();
   if (e.code === 'KeyT') togglePanel('trails');
   if (e.code === 'KeyC') cycleCam();
   if (e.code === 'KeyE') rideLift();
   if (e.code === 'KeyR') restartRun();
-  if (e.code === 'Escape') { if (openPanel) togglePanel(openPanel); else exitRide(); }
+  if (e.code === 'Escape') { if (tmap.isOpen) toggleMap(); else if (openPanel) togglePanel(openPanel); else exitRide(); }
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
@@ -514,6 +516,28 @@ function nearLiftBottom() {
   }
   return best;
 }
+// ---------- full-screen trail map ----------
+const tmap = new TrailMap($('tmap'), $('tmapC'), { onPick: (sel) => {
+  if (!sel) { $('tmPick').classList.add('hide'); return; }
+  const it = sel.item, lift = sel.kind === 'lift';
+  $('tmIcon').innerHTML = lift ? '<span class="dif lift"></span>' : difIcon(it.diff, it.diffEst);
+  $('tmName').textContent = it.name || (lift ? 'Lift' : 'Trail');
+  $('tmMeta').textContent = lift ? `${fmtLen(it.len)} lift · ride it up` : `${fmtLen(it.len)} · ↓${fmtAlt(it.drop || 0)} · ${fmtAway(Math.hypot(it.pts[0].x - bike.p.x, it.pts[0].z - bike.p.z))}${it.diffEst ? ' · rated by slope' : ''}`;
+  $('tmRide').textContent = lift ? 'Take this lift' : 'Ride it';
+  $('tmRide').onclick = () => { toggleMap(); if (lift) goToLift(it); else teleportToRoute(it); };
+  $('tmPick').classList.remove('hide');
+} });
+function toggleMap() {
+  if (!ride || mode !== 'ride') return;
+  if (tmap.isOpen) { tmap.close(); ride.hold = ride.mapHeld ? false : ride.hold; ride.mapHeld = false; return; }
+  if (openPanel) togglePanel(openPanel);
+  $('tmPick').classList.add('hide');
+  if (!ride.hold) { ride.hold = true; ride.mapHeld = true; }
+  tmap.open({ routes: ride.listed, lifts: ride.lifts || [], trails: world.trails, bike, run: ride.run });
+}
+$('mini').onclick = toggleMap;
+$('tmClose').onclick = toggleMap;
+
 function goToLift(l) {
   const e = liftEnds(l);
   placeBike(world, bike, e.bottom.x + 4, e.bottom.z + 4, 0);
