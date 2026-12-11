@@ -140,3 +140,12 @@ test('unrated bike trails get a difficulty from their steepest sustained grade',
   const rated = mk(1); routeStats(rated, (x) => -x * 0.4); assert.equal(rated.diff, 1); assert.ok(!rated.diffEst);
   const far = mk(-1); assert.equal(routeStats(far, () => 0, (x) => x < 200), false); assert.equal(far.diff, -1);
 });
+
+test('bike park trails (bicycle=customers, one-way) count as gravity bike trails', () => {
+  const frame = makeFrame(50, -123);
+  const g = [{ lat: 50, lon: -123 }, { lat: 50.001, lon: -123 }];
+  const { trails } = parseArea([{ type: 'way', id: 1, tags: { highway: 'path', bicycle: 'customers', oneway: 'yes', name: 'A-Line' }, geometry: g }], frame);
+  assert.equal(trails[0].kind, 'mtb');
+  assert.ok(trails[0].gravity);
+  assert.ok(trails[0].oneway);
+});

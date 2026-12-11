@@ -28,6 +28,8 @@ export function difficulty(tags = {}) {
 export function isGravity(tags = {}, name = '') {
   if (tags['mtb:scale:dh'] != null) return true;
   if (/^(downhill|freeride|gravity|dirt_jump|enduro)$/.test(tags['mtb:type'] || '')) return true;
+  // lift-served bike park trails: open to paying riders, usually one-way downhill
+  if (tags.bicycle === 'customers' && (tags.oneway === 'yes' || tags['mtb:oneway'] === 'yes')) return true;
   return /\b(bike ?park|flow|jump|dh|downhill|freeride|berm)/i.test(name);
 }
 
@@ -66,7 +68,7 @@ export function parseArea(elements, frame) {
       return;
     }
     const run = tags['piste:type'] === 'downhill' && !tags.highway;
-    const mtbTagged = !!(route || tags['mtb:scale'] || tags['mtb:scale:imba'] || tags['mtb:scale:dh'] || /^(yes|designated)$/.test(tags.mtb || '') || /^(designated)$/.test(tags.bicycle || '') || tags['mtb:type']);
+    const mtbTagged = !!(route || tags['mtb:scale'] || tags['mtb:scale:imba'] || tags['mtb:scale:dh'] || /^(yes|designated)$/.test(tags.mtb || '') || /^(designated|customers)$/.test(tags.bicycle || '') || tags['mtb:type']);
     if (!run && /^(no|dismount)$/.test(tags.bicycle || '') && !mtbTagged) return;
     const kind = run ? 'run' : mtbTagged ? 'mtb' : tags.highway === 'track' ? 'track' : 'path';
     const name = tags.name || tags['piste:name'] || (route && route.name) || tags.ref || '';
