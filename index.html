@@ -147,9 +147,14 @@ kbd{font:600 12px Inter;padding:1px 6px;border-radius:6px;border:1px solid var(-
 .panel header{display:flex;align-items:center;justify-content:space-between;padding:16px 16px 8px}
 .panel h2{font-size:30px;text-transform:uppercase}
 .panel .body{flex:1;overflow:auto;padding:0 10px 14px}
+.tfilter{display:flex;gap:8px;align-items:center;padding:0 12px 8px}
+.tfilter input{flex:1;min-width:0;height:36px;border-radius:10px;border:1px solid var(--line);background:rgba(0,0,0,.25);color:var(--ink);padding:0 10px;font:inherit;user-select:text;-webkit-user-select:text}
+.tfilter .seg button{padding:0 9px;font-size:12.5px}
+.trow .pk{font:700 10px Inter;letter-spacing:.06em;color:var(--acc2);border:1px solid rgba(255,179,71,.45);border-radius:6px;padding:1px 5px;margin-left:6px;vertical-align:1px}
 .trow{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:10px 10px;border-radius:12px}
 .trow:hover{background:rgba(255,255,255,.06)}
 .trow .nm{font:700 18px "Barlow Condensed";flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.trow .nm small{font:500 12px Inter,sans-serif;letter-spacing:0}
 .trow .mt{font-size:12px;color:var(--dim);white-space:nowrap;text-align:right}
 .sec{font:700 12px Inter;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);padding:12px 10px 4px}
 .set{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 10px;border-bottom:1px solid var(--line)}
@@ -288,6 +293,7 @@ body.touch #prompt{bottom:calc(190px + var(--sab))}
 <aside id="trails" class="panel glass hide">
   <header><h2>Trails &amp; lifts</h2><button class="icon-btn" data-close aria-label="Close">✕</button></header>
   <div class="tabs" id="trailTabs"><button class="on" data-k="mtb">Bike trails</button><button data-k="run">Ski runs</button><button data-k="path">Paths</button><button data-k="lift">Lifts</button></div>
+  <div class="tfilter"><input id="trailQ" placeholder="Filter by name" autocomplete="off" spellcheck="false" enterkeyhint="search"><div class="seg" id="trailSort"><button data-v="near" class="on">Near</button><button data-v="drop">Drop</button><button data-v="diff">Easy first</button></div></div>
   <div class="body" id="trailList"></div>
 </aside>
 
