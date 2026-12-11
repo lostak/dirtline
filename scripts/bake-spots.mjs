@@ -4,6 +4,8 @@
 import { writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { FEATURED } from '../src/spots.js';
 import { areaQuery } from '../src/trails.js';
+import { loadAreaFromTiles } from '../src/osmtiles.js';
+import { readFileSync } from 'node:fs';
 
 const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
 const KEEP = /^(name|name:en|ref|highway|bicycle|mtb|mtb:.*|piste:.*|aerialway|route|oneway|tracktype|access)$/;
@@ -24,15 +26,15 @@ export function slim(json) {
 }
 
 async function query(q) {
-  for (let round = 0; round < 3; round++) {
+  for (let round = 0; round < 2; round++) {
     for (const url of OVERPASS) {
       try {
-        const r = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'dirtline-spots (github.com/lostak/dirtline)' }, signal: AbortSignal.timeout(180000) });
+        const r = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'dirtline-spots (github.com/lostak/dirtline)' }, signal: AbortSignal.timeout(90000) });
         if (r.ok) return await r.json();
         console.log(' ', url, r.status);
       } catch (e) { console.log(' ', url, e.message); }
     }
-    await new Promise((s) => setTimeout(s, 20000 * (round + 1)));
+    if (round < 1) await new Promise((s) => setTimeout(s, 15000));
   }
   return null;
 }
@@ -43,12 +45,18 @@ async function main() {
   let ok = 0, fail = 0;
   for (const f of FEATURED) {
     if (only && !only.includes(f.id)) continue;
-    const j = await query(areaQuery(f.lat, f.lon, 5000));
+    const file = `data/spots/${f.id}.json`;
+    const prev = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null;
+    let j = await query(areaQuery(f.lat, f.lon, 5000)), source = 'overpass';
+    // Overpass busy: OpenFreeMap vector tiles (paths, tracks, lifts; no ski runs), unless an Overpass bake exists
+    if (!(j && j.elements) && !(prev && prev.source !== 'openfreemap')) {
+      try { j = await loadAreaFromTiles(f.lat, f.lon, 5000); source = 'openfreemap'; } catch (e) { console.log('  tiles', e.message); j = null; }
+    }
     if (j && j.elements) {
       const s = slim(j);
-      writeFileSync(`data/spots/${f.id}.json`, JSON.stringify({ v: 1, id: f.id, lat: f.lat, lon: f.lon, radius: 5000, built: new Date().toISOString().slice(0, 10), attribution: '© OpenStreetMap contributors, ODbL', ...s }));
-      console.log(f.id, s.elements.length, 'elements'); ok++;
-    } else { console.log(f.id, 'FAILED', existsSync(`data/spots/${f.id}.json`) ? '(kept old file)' : ''); fail++; }
+      writeFileSync(file, JSON.stringify({ v: 1, id: f.id, lat: f.lat, lon: f.lon, radius: 5000, source, built: new Date().toISOString().slice(0, 10), attribution: '© OpenStreetMap contributors, ODbL' + (source === 'openfreemap' ? '; tiles by OpenFreeMap / OpenMapTiles' : ''), ...s }));
+      console.log(f.id, s.elements.length, 'elements from', source); ok++;
+    } else { console.log(f.id, 'FAILED', prev ? '(kept old file)' : ''); fail++; }
     await new Promise((s) => setTimeout(s, 4000));
   }
   console.log(`baked ${ok}, failed ${fail}`);
