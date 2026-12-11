@@ -1,6 +1,7 @@
 // The place picker: a 3D satellite globe (MapLibre) with every ski area, MTB trail networks and featured bike parks.
 import { TERRAIN_URL, IMAGERY, searchPlace } from './loader.js';
 import { FEATURED } from './spots.js';
+import { haversine } from './geo.js';
 
 const EMPTY = { type: 'FeatureCollection', features: [] };
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -101,6 +102,17 @@ export class Globe {
     for (const r of this.resorts) if (b.contains([r[2], r[1]])) { out.push({ name: r[0], place: r[3], lat: r[1], lon: r[2], runs: r[4], lifts: r[5], vert: r[6], bike: r[7] & 2, kind: 'resort' }); if (out.length > 150) break; }
     for (const f of FEATURED) if (b.contains([f.lon, f.lat])) out.unshift({ ...f, featured: true });
     return out.sort((a, b2) => (b2.featured ? 1 : 0) - (a.featured ? 1 : 0) || (b2.bike ? 1 : 0) - (a.bike ? 1 : 0) || (b2.vert || 0) - (a.vert || 0));
+  }
+  // Everything rideable near a point, nearest first: featured parks, ski areas (bike parks first when
+  // equally close) and MTB networks. Each item gets dist (metres).
+  nearest(lat, lon, n = 40) {
+    const out = [];
+    const add = (p) => { p.dist = haversine(lat, lon, p.lat, p.lon); if (p.dist < 400000) out.push(p); };
+    for (const f of FEATURED) add({ ...f, featured: true });
+    for (const r of this.resorts) add({ name: r[0], place: r[3], lat: r[1], lon: r[2], runs: r[4], lifts: r[5], vert: r[6], bike: r[7] & 2, kind: 'resort' });
+    for (const r of this.networks) add({ name: r[0], lat: r[1], lon: r[2], kind: 'trails', blurb: 'Mapped mountain bike route network.' });
+    const rank = (p) => p.dist * (p.featured ? 0.6 : p.bike ? 0.75 : 1);
+    return out.sort((a, b) => rank(a) - rank(b)).slice(0, n);
   }
   fly(lat, lon, zoom = 12.5) { this.map.flyTo({ center: [lon, lat], zoom, pitch: zoom > 10 ? 55 : 0, duration: 2200, essential: true }); }
   show(p) {

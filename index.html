@@ -58,6 +58,7 @@ kbd{font:600 12px Inter;padding:1px 6px;border-radius:6px;border:1px solid var(-
 .logo h1{font-size:34px;font-weight:800;letter-spacing:.04em;text-transform:uppercase}
 .tag{margin:6px 0 0;color:var(--dim);font-size:14px}
 #search{display:flex;gap:8px;margin-top:14px}
+#nearMe{padding:0 12px}
 #search input{flex:1;height:44px;border-radius:12px;border:1px solid var(--line);background:rgba(0,0,0,.25);color:var(--ink);padding:0 14px;font:inherit}
 .tabs{display:flex;gap:6px;padding:0 20px 10px}
 .tabs button{padding:7px 12px;border-radius:999px;font-size:13px;font-weight:600;color:var(--dim);border:1px solid transparent}
@@ -217,7 +218,7 @@ body.touch #prompt{bottom:calc(190px + var(--sab))}
       <h1>Dirtline</h1>
     </div>
     <p class="tag">Ride real mountains. Bike parks at ski resorts and trail networks worldwide, built from open map data.</p>
-    <form id="search"><input id="q" placeholder="Search a resort, town or trail area" autocomplete="off" enterkeyhint="search"><button class="btn" type="submit" aria-label="Search">Go</button></form>
+    <form id="search"><input id="q" placeholder="Search a resort, town or trail area" autocomplete="off" enterkeyhint="search"><button class="btn" type="submit" aria-label="Search">Go</button><button class="btn" type="button" id="nearMe" title="Rides near me" aria-label="Rides near me"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3"/></svg></button></form>
   </header>
   <div class="tabs" role="tablist">
     <button class="on" data-tab="featured">Featured</button>
