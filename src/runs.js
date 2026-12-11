@@ -38,15 +38,53 @@ export function mergeRoutes(trails, tol = 4) {
 }
 
 // The routes worth listing: bike trails first, then ski runs, then long paths.
-export function listRoutes(routes, heightAt) {
+// hasAt (optional) says whether terrain is loaded at a point; routes measured before their terrain
+// arrived keep statsOk = false and can be measured again later with routeStats.
+export function listRoutes(routes, heightAt, hasAt) {
   const out = routes.filter((r) => (r.kind === 'mtb' && r.len > 120) || (r.kind === 'run' && r.len > 250) || (r.kind === 'path' && r.len > 500));
   for (const r of out) {
+    if (heightAt && routeStats(r, heightAt, hasAt)) continue;
     const a = r.pts[0], b = r.pts[r.pts.length - 1];
     const ha = heightAt ? heightAt(a.x, a.z) : 0, hb = heightAt ? heightAt(b.x, b.z) : 0;
     if (hb > ha + 2) { r.pts = r.pts.slice().reverse(); r.drop = hb - ha; } else r.drop = ha - hb;
   }
   const rank = { mtb: 0, run: 1, path: 2 };
   return out.sort((x, y) => rank[x.kind] - rank[y.kind] || (y.drop || 0) - (x.drop || 0));
+}
+
+// Measure a route on the terrain: orient it downhill, its drop, steepest sustained grade (over ~50 m),
+// and, for bike trails nobody rated, an estimated difficulty from that grade. False if terrain is missing.
+export const GRADE_STEPS = [0.10, 0.17, 0.26];   // easy < 10 % < intermediate < 17 % < difficult < 26 % < expert
+export function routeStats(r, heightAt, hasAt) {
+  const S = sampleAlong(r.pts, 25);
+  if (hasAt && S.some((p) => !hasAt(p.x, p.z))) return false;
+  let h = S.map((p) => heightAt(p.x, p.z));
+  if (h[h.length - 1] > h[0] + 2) { r.pts = r.pts.slice().reverse(); h = h.reverse(); }
+  r.drop = Math.max(0, h[0] - h[h.length - 1]);
+  let steep = 0;
+  for (let i = 2; i < h.length; i++) steep = Math.max(steep, (h[i - 2] - h[i]) / 50);
+  if (h.length < 3 && r.len > 0) steep = r.drop / r.len;
+  r.steep = steep;
+  if (r.kind === 'mtb' && (r.diff < 0 || r.diffEst)) {
+    r.diff = steep < GRADE_STEPS[0] ? 0 : steep < GRADE_STEPS[1] ? 1 : steep < GRADE_STEPS[2] ? 2 : 3;
+    r.diffEst = true;
+  }
+  r.statsOk = true;
+  return true;
+}
+
+// Points every `step` metres along a polyline (always includes both ends).
+function sampleAlong(pts, step) {
+  const out = [pts[0]]; let carry = 0;
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const a = pts[i], b = pts[i + 1], L = Math.hypot(b.x - a.x, b.z - a.z);
+    let d = step - carry;
+    while (d <= L) { const t = d / L; out.push({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t }); d += step; }
+    carry = L - (d - step);
+  }
+  const e = pts[pts.length - 1], l = out[out.length - 1];
+  if (Math.hypot(e.x - l.x, e.z - l.z) > 1) out.push(e);
+  return out;
 }
 
 // A timed run down one route.

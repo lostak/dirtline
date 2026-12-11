@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeFrame } from '../src/geo.js';
 import { difficulty, parseArea, TrailIndex, planFeatures, featureProfile, FeatureIndex, areaQuery, isGravity } from '../src/trails.js';
-import { mergeRoutes, listRoutes, Run, ghostAt, fmtTime, Records } from '../src/runs.js';
+import { mergeRoutes, listRoutes, routeStats, Run, ghostAt, fmtTime, Records } from '../src/runs.js';
 import { resample } from '../src/world.js';
 
 const frame = makeFrame(50, -123);
@@ -126,4 +126,17 @@ test('challenge ghosts survive the URL round trip', async () => {
   const p = ghostAt(d, 10, 0.2), q = ghostAt(g, 10);
   assert.ok(Math.abs(p.x - q.x) < 0.3 && Math.abs(p.y - q.y) < 0.3 && Math.abs(p.z - q.z) < 0.3, JSON.stringify([p, q]));
   assert.equal(decodeGhost('!!!'), null);
+});
+
+test('unrated bike trails get a difficulty from their steepest sustained grade', () => {
+  const mk = (diff) => ({ id: 'r', name: 'X', kind: 'mtb', diff, pts: [{ x: 0, z: 0 }, { x: 400, z: 0 }], len: 400 });
+  const flat = mk(-1); assert.ok(routeStats(flat, (x) => -x * 0.05)); assert.equal(flat.diff, 0); assert.ok(flat.diffEst);
+  const mid = mk(-1); routeStats(mid, (x) => -x * 0.14); assert.equal(mid.diff, 1);
+  // a short 30 % pitch inside an otherwise gentle trail makes it difficult
+  const pitch = mk(-1); routeStats(pitch, (x) => -(x < 200 ? x * 0.05 : x < 300 ? 10 + (x - 200) * 0.22 : 32 + (x - 300) * 0.05)); assert.equal(pitch.diff, 2);
+  const steep = mk(-1); routeStats(steep, (x) => -x * 0.4); assert.equal(steep.diff, 3);
+  assert.ok(Math.abs(steep.drop - 160) < 1e-6);
+  // mapped ratings win; missing terrain means "not yet"
+  const rated = mk(1); routeStats(rated, (x) => -x * 0.4); assert.equal(rated.diff, 1); assert.ok(!rated.diffEst);
+  const far = mk(-1); assert.equal(routeStats(far, () => 0, (x) => x < 200), false); assert.equal(far.diff, -1);
 });
