@@ -1,0 +1,658 @@
+// Dirtline: UI, input, camera and the game loop.
+import * as THREE from '../vendor/three.module.min.js';
+import { createScene } from './scene.js';
+import { makeFrame, clamp, wrapAngle } from './geo.js';
+import { Loader, overpass } from './loader.js';
+import { World, QUALITY } from './world.js';
+import { areaQuery, parseArea, DIFF } from './trails.js';
+import { newBike, step, placeBike, forwardOf, TUNING } from './bike.js';
+import { buildRider, poseRider } from './model.js';
+import { mergeRoutes, listRoutes, Run, Records, fmtTime, ghostAt } from './runs.js';
+import { Globe } from './globe.js';
+import { FEATURED, findFeatured } from './spots.js';
+import { Sound } from './sound.js';
+import { Tutorial } from './tutorial.js';
+import { ResScaler } from './perf.js';
+
+const $ = (id) => document.getElementById(id);
+const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const RADIUS = 5000;       // trails loaded around the start
+const FREE_R = 6500;       // free-ride limit
+const isTouch = matchMedia('(pointer:coarse)').matches || 'ontouchstart' in window;
+document.body.classList.toggle('touch', isTouch);
+
+// ---------- settings ----------
+const autoQuality = () => {
+  if (isTouch) return (navigator.deviceMemory || 4) >= 6 && Math.min(screen.width, screen.height) >= 600 ? 'medium' : 'low';
+  return (navigator.hardwareConcurrency || 4) >= 8 ? 'high' : 'medium';
+};
+const settings = Object.assign({ quality: autoQuality(), assist: '1', autoLevel: '1', units: /US|LR|MM/.test(navigator.language || '') ? 'imperial' : 'metric', imagery: 'esri', sound: '1', tutDone: '' },
+  JSON.parse(localStorage.getItem('dirtline:settings') || '{}'));
+const saveSettings = () => localStorage.setItem('dirtline:settings', JSON.stringify(settings));
+const applyTuning = () => { TUNING.assist = settings.assist === '1' ? 1 : 0; TUNING.autoLevel = settings.autoLevel === '1' ? 1 : 0; };
+applyTuning();
+
+// ---------- renderer ----------
+const S = createScene($('c'), { antialias: !isTouch });
+let Q = QUALITY[settings.quality] || QUALITY.medium;
+const scaler = new ResScaler({ min: 0.55 });
+const resize = () => S.resize(Q.dpr * scaler.scale);
+addEventListener('resize', () => { resize(); globe && globe.resize(); });
+resize();
+S.setShadows(Q.shadows);
+const loader = new Loader({ parallel: isTouch ? 4 : 6 });
+const sound = new Sound();
+const records = new Records();
+
+// ---------- input ----------
+const keys = new Set();
+const inp = { pedal: 0, brake: 0, steer: 0, lean: 0, hop: false, trick: false, tuck: false, sprint: false };
+const touch = { x: 0, y: 0, hop: false, trick: false, brake: false };
+addEventListener('keydown', (e) => {
+  if (e.target && e.target.tagName === 'INPUT') return;
+  keys.add(e.code);
+  if (mode !== 'ride') return;
+  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+  sound.wake(settings.sound === '1');
+  if (e.repeat) return;
+  if (e.code === 'KeyT') togglePanel('trails');
+  if (e.code === 'KeyC') cycleCam();
+  if (e.code === 'KeyE') rideLift();
+  if (e.code === 'KeyR') restartRun();
+  if (e.code === 'Escape') { if (openPanel) togglePanel(openPanel); else exitRide(); }
+});
+addEventListener('keyup', (e) => keys.delete(e.code));
+addEventListener('blur', () => keys.clear());
+function readInput() {
+  const k = (c) => keys.has(c);
+  const up = k('KeyW') || k('ArrowUp'), down = k('KeyS') || k('ArrowDown');
+  const left = k('KeyA') || k('ArrowLeft'), right = k('KeyD') || k('ArrowRight');
+  let steer = (right ? 1 : 0) - (left ? 1 : 0), fwd = (up ? 1 : 0) - (down ? 1 : 0);
+  if (isTouch && (touch.x || touch.y)) { steer = touch.x; fwd = -touch.y; }
+  const air = bike && !bike.grounded;
+  inp.steer = clamp(steer, -1, 1);
+  inp.pedal = air ? 0 : Math.max(0, fwd);
+  inp.brake = air ? 0 : Math.max(0, -fwd, touch.brake ? 1 : 0);
+  inp.lean = air ? clamp(fwd, -1, 1) : 0;
+  inp.hop = k('Space') || touch.hop;
+  inp.trick = k('KeyJ') || touch.trick;
+  inp.sprint = k('ShiftLeft') || k('ShiftRight');
+  inp.tuck = k('ControlLeft') || k('ControlRight');
+  return inp;
+}
+// touch: left stick, right buttons
+(function touchControls() {
+  const stick = $('stick'), knob = $('knob');
+  let id = null;
+  const move = (e) => {
+    const r = stick.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    let dx = (e.clientX - cx) / (r.width / 2), dy = (e.clientY - cy) / (r.height / 2);
+    const L = Math.hypot(dx, dy); if (L > 1) { dx /= L; dy /= L; }
+    knob.style.transform = `translate(${dx * 44}px, ${dy * 44}px)`;
+    // a little dead zone, then a curve for fine steering
+    const curve = (v) => { const a = Math.max(0, Math.abs(v) - 0.12) / 0.88; return Math.sign(v) * a * a * 0.6 + Math.sign(v) * a * 0.4; };
+    touch.x = curve(dx); touch.y = curve(dy);
+  };
+  stick.addEventListener('pointerdown', (e) => { id = e.pointerId; stick.setPointerCapture(id); move(e); sound.wake(settings.sound === '1'); });
+  stick.addEventListener('pointermove', (e) => { if (e.pointerId === id) move(e); });
+  const end = (e) => { if (e.pointerId !== id) return; id = null; knob.style.transform = ''; touch.x = touch.y = 0; };
+  stick.addEventListener('pointerup', end); stick.addEventListener('pointercancel', end);
+  const hold = (el, key) => {
+    const on = (e) => { e.preventDefault(); touch[key] = true; el.classList.add('on'); sound.wake(settings.sound === '1'); };
+    const off = () => { touch[key] = false; el.classList.remove('on'); };
+    el.addEventListener('pointerdown', on); el.addEventListener('pointerup', off); el.addEventListener('pointercancel', off); el.addEventListener('pointerleave', off);
+  };
+  hold($('bHop'), 'hop'); hold($('bTrick'), 'trick'); hold($('bBrake'), 'brake');
+  document.addEventListener('contextmenu', (e) => { if (mode === 'ride') e.preventDefault(); });
+})();
+
+// ---------- picker ----------
+let mode = 'pick', globe = null;
+function showPicker() {
+  mode = 'pick';
+  for (const id of ['hud', 'touch', 'loading', 'trails', 'settings']) $(id).classList.add('hide');
+  $('map').classList.remove('hide'); $('rail').classList.remove('hide'); $('pickHint').classList.remove('hide');
+  $('c').classList.add('hide');
+  if (!globe) {
+    globe = new Globe($('map'), { onRide: (p) => startRide(p), onStatus: toastPick, onList: (l) => { inView = l; if (tab === 'nearby') renderList(); } });
+  } else globe.resize();
+}
+let tab = 'featured', inView = null, results = [];
+function card(p, i) {
+  const stats = p.kind === 'resort' ? [p.runs ? `${p.runs} runs` : '', p.lifts ? `${p.lifts} lifts` : '', p.vert ? `${Math.round(p.vert)} m` : ''].filter(Boolean).join(' · ') : '';
+  const pill = p.featured ? `<span class="pill ${p.kind === 'trails' ? 't' : ''}">${p.kind === 'trails' ? 'Trail network' : 'Bike park'}</span>` : p.bike ? '<span class="pill">Bike trails</span>' : '';
+  return `<button class="card" data-i="${i}"><b>${esc(p.name)}</b><div class="meta">${pill}<span>${esc(p.place || '')}</span>${stats ? `<span>${esc(stats)}</span>` : ''}</div>${p.blurb ? `<p>${esc(p.blurb)}</p>` : ''}</button>`;
+}
+function currentList() { return tab === 'featured' ? FEATURED.map((f) => ({ ...f, featured: true })) : tab === 'nearby' ? inView || [] : results; }
+function renderList() {
+  const l = currentList();
+  $('list').innerHTML = l.length ? l.slice(0, 120).map(card).join('') : `<p class="muted" style="padding:12px">${tab === 'nearby' ? 'Zoom in on a mountain range to list the ski areas in view.' : 'Nothing found.'}</p>`;
+}
+$('list').addEventListener('click', (e) => {
+  const b = e.target.closest('.card'); if (!b) return;
+  const p = currentList()[Number(b.dataset.i)];
+  if (p && globe) globe.show(p);
+});
+document.querySelectorAll('#rail .tabs button').forEach((b) => b.addEventListener('click', () => {
+  tab = b.dataset.tab;
+  document.querySelectorAll('#rail .tabs button').forEach((x) => x.classList.toggle('on', x === b));
+  renderList();
+}));
+$('search').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const q = $('q').value.trim(); if (!q || !globe) return;
+  $('list').innerHTML = '<p class="muted" style="padding:12px">Searching…</p>';
+  try { results = await globe.search(q); } catch { results = []; }
+  const rt = document.querySelector('[data-tab="results"]'); rt.classList.remove('hide'); rt.click();
+  if (results[0]) globe.fly(results[0].lat, results[0].lon, 11.5);
+});
+let pickToastT = 0;
+function toastPick(t) { const h = $('pickHint'); h.textContent = t; h.classList.remove('hide'); clearTimeout(pickToastT); pickToastT = setTimeout(() => { h.textContent = 'Pick a featured park, any ski area pin, or zoom in anywhere and click to ride the trails there.'; }, 4000); }
+renderList();
+
+// ---------- a ride ----------
+let ride = null, bike = null, rider = null, ghostModel = null, world = null;
+const TIPS = [
+  'Pump the suspension: hold Space as you roll up a jump lip and let go at the top for extra pop.',
+  'Match the landing: in the air, W tips the nose down and S lifts it.',
+  'Bike trails carry more speed than grass. Stay on the dirt.',
+  'Ride a lift with E when you are at the bottom station.',
+  'Whip with J in the air, but straighten out before you touch down.',
+  'Trees hurt. Shortcuts through the forest end in the dirt.',
+];
+
+async function startRide(p) {
+  mode = 'loading';
+  sound.wake(settings.sound === '1');
+  $('rail').classList.add('hide'); $('pickHint').classList.add('hide');
+  $('loading').classList.remove('hide'); $('rideNow').classList.add('hide');
+  $('loadName').textContent = p.name; $('loadSub').textContent = p.place || '';
+  $('loadTip').textContent = TIPS[Math.floor(Math.random() * TIPS.length)];
+  const stage = (t, f) => { $('loadStage').textContent = t; if (f != null) $('loadBar').style.width = `${Math.round(f * 100)}%`; };
+  stage('Laying out the mountain', 0.05);
+  history.replaceState(null, '', `?at=${p.lat.toFixed(5)},${p.lon.toFixed(5)}&n=${encodeURIComponent(p.name)}${p.id ? `&s=${p.id}` : ''}${p.trail ? `&t=${encodeURIComponent(p.trail)}` : ''}`);
+
+  if (world) { world.dispose(); world = null; }
+  const frame = makeFrame(p.lat, p.lon);
+  world = new World(S.scene, frame, loader, { quality: Q, imagery: settings.imagery, maxAniso: S.renderer.capabilities.getMaxAnisotropy() });
+  const token = {}; ride = { token, place: p, frame, routes: [], listed: [], run: null, lift: null, cam: 0, startAlt: 0, placeKey: `${p.lat.toFixed(3)},${p.lon.toFixed(3)}` };
+  world.update(0, 0);
+
+  // map data in parallel with the terrain; never block on it for long
+  let osm = null, osmErr = null;
+  const osmP = overpass(areaQuery(p.lat, p.lon, RADIUS), { ms: 25000 }).then((j) => { osm = j; }).catch((e) => { osmErr = e; });
+  const t0 = performance.now();
+  await new Promise((resolve) => {
+    const tick = () => {
+      if (ride?.token !== token) return resolve();
+      world.update(0, 0);
+      const tf = world.progress();
+      const osmDone = osm || osmErr;
+      stage(tf < 1 ? `Terrain ${Math.round(tf * 100)}%` : osmDone ? 'Ready' : 'Finding trails and lifts in OpenStreetMap', 0.1 + tf * 0.6 + (osmDone ? 0.3 : 0));
+      const waited = performance.now() - t0;
+      if (tf >= 1 && (osmDone || waited > 9000)) return resolve();
+      if (tf >= 1 && waited > 4000) $('rideNow').classList.remove('hide');
+      if (waited > 30000 && world.terrain.tiles.size === 0) { stage('The terrain server is not answering. Check your connection and try again.', 0); return; }
+      requestAnimationFrame(tick);
+    };
+    $('rideNow').onclick = () => resolve();
+    tick();
+  });
+  if (ride?.token !== token) return;
+  // build the world from map data (now, or when it arrives)
+  const applyOsm = () => {
+    if (!osm || ride?.token !== token) return;
+    const area = parseArea(osm.elements || [], frame);
+    world.setArea(area);
+    ride.routes = mergeRoutes(area.trails);
+    ride.lifts = area.lifts;
+    ride.listed = listRoutes(ride.routes, (x, z) => world.ground(x, z));
+    world.setSigns(ride.listed);
+    renderTrails();
+  };
+  if (osm) applyOsm(); else osmP.then(() => { applyOsm(); if (osmErr && ride?.token === token) toast('Could not reach the map server for trails. Free-ride the terrain, or try again later.', 6000); });
+  if (osmErr) toast('Could not reach the map server for trails. Free-ride the terrain, or try again later.', 6000);
+
+  // the rider
+  if (!bike) bike = newBike(0, 0, 0);
+  if (!rider) { rider = buildRider(); S.scene.add(rider); }
+  if (!ghostModel) { ghostModel = buildRider({ ghost: true, frameColor: '#9fd0ff', jersey: '#9fd0ff' }); ghostModel.visible = false; S.scene.add(ghostModel); }
+  rider.visible = true;
+  const start = pickStart(p);
+  placeBike(world, bike, start.x, start.z, start.yaw);
+  ride.startAlt = bike.p.y;
+  $('placeName').textContent = p.name;
+  mode = 'ride';
+  $('loading').classList.add('hide'); $('map').classList.add('hide'); $('c').classList.remove('hide');
+  $('hud').classList.remove('hide'); $('touch').classList.toggle('hide', !isTouch);
+  camInit = true;
+  // compile everything once now, so the first seconds of riding don't hitch
+  try { S.renderer.compile(S.scene, S.camera); } catch { /* fine */ }
+  if (start.route) prepareRun(start.route, false);
+  if (!settings.tutDone) startTutorial();
+}
+
+// Where to start: a named trail from the link, else the best bike trail near the pin, else the pin.
+function pickStart(p) {
+  const near = (r) => Math.hypot(r.pts[0].x, r.pts[0].z) < 2600;
+  let route = null;
+  if (p.trail) route = ride.listed.find((r) => r.id === p.trail || r.name === p.trail) || null;
+  if (!route) {
+    const bikeT = ride.listed.filter((r) => r.kind === 'mtb' && near(r) && r.drop > 20);
+    bikeT.sort((a, b) => score(b) - score(a));
+    route = bikeT[0] || null;
+  }
+  if (route) {
+    const a = route.pts[0], b = route.pts[Math.min(route.pts.length - 1, 3)];
+    return { x: a.x, z: a.z, yaw: Math.atan2(-(b.x - a.x), -(b.z - a.z)), route };
+  }
+  // no trails: face downhill
+  const n = world.normal(0, 0);
+  return { x: 0, z: 0, yaw: Math.atan2(-n.x, -n.z) };
+}
+const score = (r) => (r.diff === 1 ? 300 : r.diff === 0 ? 200 : r.diff === 2 ? 150 : 50) + Math.min(400, r.drop) + (r.gravity ? 150 : 0);
+
+function exitRide() {
+  if (ride) ride.token = null;
+  ride = null;
+  if (world) { world.dispose(); world = null; }
+  if (rider) rider.visible = false;
+  if (ghostModel) ghostModel.visible = false;
+  $('runBox').classList.add('hide'); $('prompt').classList.add('hide'); $('tut').classList.add('hide');
+  history.replaceState(null, '', location.pathname);
+  showPicker();
+}
+$('bExit').onclick = exitRide;
+$('loadBack').onclick = exitRide;
+
+// ---------- trails panel ----------
+let openPanel = null, trailTab = 'mtb';
+function togglePanel(id) {
+  if (openPanel && openPanel !== id) $(openPanel).classList.add('hide');
+  openPanel = openPanel === id ? null : id;
+  $(id).classList.toggle('hide', openPanel !== id);
+  if (openPanel === 'trails') { renderTrails(); tutEvent({ type: 'trails' }); }
+}
+document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => togglePanel(b.closest('.panel').id)));
+$('bTrails').onclick = () => togglePanel('trails');
+$('bSettings').onclick = () => { renderSettings(); togglePanel('settings'); };
+document.querySelectorAll('#trailTabs button').forEach((b) => b.addEventListener('click', () => {
+  trailTab = b.dataset.k; document.querySelectorAll('#trailTabs button').forEach((x) => x.classList.toggle('on', x === b)); renderTrails();
+}));
+const difIcon = (d) => `<span class="dif ${d >= 0 ? 'd' + d : 'dn'}"></span>`;
+const fmtLen = (m) => settings.units === 'imperial' ? `${(m / 1609.34).toFixed(m > 1609 ? 1 : 2)} mi` : m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`;
+const fmtAlt = (m) => settings.units === 'imperial' ? `${Math.round(m * 3.281).toLocaleString()} ft` : `${Math.round(m).toLocaleString()} m`;
+function renderTrails() {
+  if (!ride || openPanel !== 'trails') return;
+  const el = $('trailList');
+  if (trailTab === 'lift') {
+    const lifts = (ride.lifts || []).filter((l) => l.rideable);
+    el.innerHTML = lifts.length ? lifts.map((l, i) => `<button class="trow" data-lift="${i}"><span class="dif lift"></span><span class="nm">${esc(l.name)}</span><span class="mt">${fmtLen(l.len)}</span></button>`).join('') : '<p class="muted" style="padding:10px">No bike-friendly lifts mapped here.</p>';
+    return;
+  }
+  const list = ride.listed.filter((r) => r.kind === trailTab);
+  if (!ride.listed.length && !ride.routes.length) { el.innerHTML = '<p class="muted" style="padding:10px">Loading trails from OpenStreetMap…</p>'; return; }
+  el.innerHTML = list.length ? list.slice(0, 200).map((r, i) => {
+    const best = records.get(ride.placeKey, r.id);
+    return `<button class="trow" data-r="${ride.listed.indexOf(r)}">${difIcon(r.diff)}<span class="nm">${esc(r.name)}</span><span class="mt">${fmtLen(r.len)} · ↓${fmtAlt(r.drop || 0)}${best ? `<br>best ${fmtTime(best.time)}` : ''}</span></button>`;
+  }).join('') : `<p class="muted" style="padding:10px">No ${trailTab === 'mtb' ? 'named bike trails' : trailTab === 'run' ? 'ski runs' : 'long paths'} mapped within 5 km. ${trailTab === 'mtb' ? 'Try ski runs or free-ride the mountain.' : ''}</p>`;
+}
+$('trailList').addEventListener('click', (e) => {
+  const b = e.target.closest('.trow'); if (!b || !ride) return;
+  if (b.dataset.lift != null) { const l = ride.lifts.filter((x) => x.rideable)[Number(b.dataset.lift)]; togglePanel('trails'); goToLift(l); return; }
+  const r = ride.listed[Number(b.dataset.r)];
+  togglePanel('trails');
+  if (r) teleportToRoute(r);
+});
+
+// ---------- settings panel ----------
+function renderSettings() {
+  document.querySelectorAll('[data-set]').forEach((seg) => {
+    const k = seg.dataset.set;
+    seg.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === String(settings[k])));
+  });
+}
+document.querySelectorAll('[data-set]').forEach((seg) => seg.addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  const k = seg.dataset.set; settings[k] = b.dataset.v; saveSettings(); renderSettings(); applyTuning();
+  if (k === 'quality') { Q = QUALITY[settings.quality]; scaler.reset(); resize(); S.setShadows(Q.shadows); toast('Graphics change applies to the next place you ride.'); }
+  if (k === 'imagery') toast('Imagery change applies to the next place you ride.');
+  if (k === 'sound') sound.wake(settings.sound === '1');
+}));
+$('replayTut').onclick = () => { togglePanel('settings'); startTutorial(); };
+
+// ---------- runs ----------
+function teleportToRoute(r) {
+  const a = r.pts[0], b = r.pts[Math.min(r.pts.length - 1, 3)];
+  placeBike(world, bike, a.x, a.z, Math.atan2(-(b.x - a.x), -(b.z - a.z)));
+  camInit = true;
+  waitForGround(() => { placeBike(world, bike, a.x, a.z, Math.atan2(-(b.x - a.x), -(b.z - a.z))); prepareRun(r, true); });
+}
+// after a teleport, hold the bike until the ground under it has streamed in
+function waitForGround(done) {
+  ride.hold = true;
+  toast('Loading the trail…', 20000);
+  const t0 = performance.now();
+  const check = () => {
+    if (!ride) return;
+    world.update(bike.p.x, bike.p.z);
+    if (world.readyAround(bike.p.x, bike.p.z, 0) || performance.now() - t0 > 15000) { ride.hold = false; hideToast(); done(); return; }
+    setTimeout(check, 100);
+  };
+  check();
+}
+function prepareRun(r, countdown) {
+  const run = new Run(r);
+  run.best = (records.get(ride.placeKey, r.id) || {}).time || 0;
+  run.ghostData = (records.get(ride.placeKey, r.id) || {}).ghost || null;
+  ride.run = run;
+  $('runBox').classList.remove('hide');
+  $('runTime').textContent = '0:00.00';
+  $('runInfo').innerHTML = `${difIcon(r.diff)} ${esc(r.name)} · ${fmtLen(r.len)}${run.best ? ` · best ${fmtTime(run.best)}` : ''}`;
+  if (countdown) {
+    ride.count = 3.2;
+  } else run.start();
+  updateTrailChip();
+}
+function restartRun() { if (ride && ride.run) teleportToRoute(ride.run.route); }
+function finishRun(res) {
+  const run = ride.run;
+  if (res === 'finished') {
+    const r = records.submit(ride.placeKey, run.route.id, run.t, run.ghost);
+    pop(r.best ? 'New best!' : 'Finished', `${esc(run.route.name)} · ${fmtTime(run.t)}${r.prev ? ` (best ${fmtTime(Math.min(r.prev, run.t))})` : ''}`, r.best ? 'best' : '');
+    sound.chime(true);
+  } else { pop('Off course', 'The run timer stopped. Press R to try again.', 'bad'); sound.chime(false); }
+  setTimeout(() => { if (ride && ride.run === run) { ride.run = null; $('runBox').classList.add('hide'); ghostModel.visible = false; } }, 3500);
+}
+
+// ---------- lifts ----------
+function liftEnds(l) {
+  const a = l.pts[0], b = l.pts[l.pts.length - 1];
+  const ha = world.ground(a.x, a.z), hb = world.ground(b.x, b.z);
+  return ha <= hb ? { bottom: a, top: b, rev: false } : { bottom: b, top: a, rev: true };
+}
+function nearLiftBottom() {
+  if (!ride || !ride.lifts) return null;
+  let best = null, bd = 30;
+  for (const l of ride.lifts) {
+    if (!l.rideable) continue;
+    const e = liftEnds(l), d = Math.hypot(bike.p.x - e.bottom.x, bike.p.z - e.bottom.z);
+    if (d < bd) { bd = d; best = l; }
+  }
+  return best;
+}
+function goToLift(l) {
+  const e = liftEnds(l);
+  placeBike(world, bike, e.bottom.x + 4, e.bottom.z + 4, 0);
+  camInit = true;
+  waitForGround(() => { placeBike(world, bike, e.bottom.x + 4, e.bottom.z + 4, 0); rideLift(l); });
+}
+function rideLift(l = nearLiftBottom()) {
+  if (!l || !ride || ride.lift || bike.crashed) return;
+  const e = liftEnds(l);
+  const pts = (e.rev ? l.pts.slice().reverse() : l.pts).map((p) => ({ x: p.x, z: p.z }));
+  ride.lift = { l, pts, d: 0, len: l.len, speed: Math.max(6, l.len / 22) };
+  if (ride.run) { ride.run = null; $('runBox').classList.add('hide'); }
+  $('prompt').classList.add('hide');
+  toast(`${l.name}: riding up. Press E or tap to skip.`, 3000);
+}
+function liftStep(dt) {
+  const L = ride.lift;
+  L.d += dt * L.speed;
+  let d = L.d, i = 1;
+  for (; i < L.pts.length; i++) { const s = Math.hypot(L.pts[i].x - L.pts[i - 1].x, L.pts[i].z - L.pts[i - 1].z); if (d <= s) break; d -= s; }
+  if (i >= L.pts.length || L.d >= L.len || L.skip) {
+    // off at the top, facing downhill
+    const top = L.pts[L.pts.length - 1], prev = L.pts[L.pts.length - 2];
+    const dx = top.x - prev.x, dz = top.z - prev.z, Ld = Math.hypot(dx, dz) || 1;
+    const x = top.x + (dx / Ld) * 12, z = top.z + (dz / Ld) * 12;
+    const n = world.normal(x, z);
+    placeBike(world, bike, x, z, Math.hypot(n.x, n.z) > 0.05 ? Math.atan2(n.x, n.z) + Math.PI : Math.atan2(-dx, -dz));
+    ride.lift = null; camInit = true;
+    toast('Top of the lift. Press T for the trails from here.', 3500);
+    return;
+  }
+  const a = L.pts[i - 1], b = L.pts[i], s = Math.hypot(b.x - a.x, b.z - a.z) || 1, t = d / s;
+  const x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t;
+  bike.p = { x, y: world.ground(x, z) + 7.2, z };
+  bike.yaw = Math.atan2(-(b.x - a.x), -(b.z - a.z));
+  bike.v = { x: 0, y: 0, z: 0 }; bike.pitch = 0; bike.lean = 0;
+}
+$('promptGo').onclick = () => rideLift();
+
+// ---------- HUD ----------
+let toastT = 0;
+function toast(t, ms = 2500) { const el = $('toast'); el.textContent = t; el.classList.remove('hide'); el.style.opacity = 1; clearTimeout(toastT); toastT = setTimeout(hideToast, ms); }
+function hideToast() { $('toast').style.opacity = 0; setTimeout(() => $('toast').style.opacity === '0' && $('toast').classList.add('hide'), 300); }
+let popT = 0;
+function pop(title, sub, cls = '') {
+  const el = $('pop'); el.className = `on ${cls}`; el.querySelector('h3').textContent = title; el.querySelector('div').innerHTML = sub || '';
+  clearTimeout(popT); popT = setTimeout(() => { el.className = cls; }, 1800);
+}
+let chipKey = '';
+function updateTrailChip() {
+  let name = 'Freeride', d = -2;
+  if (ride && ride.lift) { name = ride.lift.l.name; d = -3; }
+  else if (ride && ride.run) { name = ride.run.route.name; d = ride.run.route.diff; }
+  else if (world) {
+    const s = world.surface(bike.p.x, bike.p.z);
+    if (s.onTrail && s.trail) { name = s.trail.name || ({ mtb: 'Bike trail', path: 'Path', track: 'Fire road' })[s.trail.kind] || 'Trail'; d = s.trail.diff; }
+  }
+  const key = name + d; if (key === chipKey) return; chipKey = key;
+  $('trailName').innerHTML = `${d === -3 ? '<span class="dif lift"></span>' : d === -2 ? '' : difIcon(d)}<span>${esc(name)}</span>`;
+}
+function describeLanding(ev) {
+  const parts = [];
+  if (ev.flips) parts.push(`${ev.flips > 1 ? ev.flips + 'x ' : ''}${ev.flipDir > 0 ? 'Frontflip' : 'Backflip'}`);
+  if (ev.spins) parts.push(`${ev.spins * 360}`);
+  if (ev.whip) parts.push('Whip');
+  return parts;
+}
+
+// ---------- minimap ----------
+const mini = $('miniC'), mg = mini.getContext('2d');
+let miniT = 0;
+function drawMini() {
+  const W = mini.width, R = W / 2, scale = 0.55;   // px per metre (in canvas px)
+  mg.clearRect(0, 0, W, W);
+  mg.save();
+  mg.beginPath(); mg.arc(R, R, R, 0, Math.PI * 2); mg.clip();
+  mg.fillStyle = 'rgba(8,14,12,.55)'; mg.fillRect(0, 0, W, W);
+  mg.translate(R, R); mg.rotate(bike.yaw); mg.scale(scale, scale); mg.translate(-bike.p.x, -bike.p.z);
+  const range = R / scale + 30;
+  const cols = { mtb: null, path: 'rgba(214,190,160,.55)', track: 'rgba(200,200,200,.4)', run: 'rgba(255,255,255,.22)' };
+  for (const t of world.trails) {
+    const p0 = t.pts[0];
+    if (Math.abs(p0.x - bike.p.x) > range + t.len && Math.abs(p0.z - bike.p.z) > range + t.len) continue;
+    mg.strokeStyle = t.kind === 'mtb' ? (t.diff >= 0 ? (t.diff >= 2 ? (t.diff === 4 ? '#ff7a2f' : '#f2efe8') : DIFF[t.diff].color) : '#d9b38c') : cols[t.kind];
+    mg.lineWidth = (t.kind === 'mtb' ? 3.2 : t.kind === 'run' ? 6 : 2) / scale;
+    if (t.kind === 'mtb' && t.diff >= 2 && t.diff < 4) mg.setLineDash([7 / scale, 4 / scale]); else mg.setLineDash([]);
+    mg.beginPath(); t.pts.forEach((p, i) => (i ? mg.lineTo(p.x, p.z) : mg.moveTo(p.x, p.z))); mg.stroke();
+  }
+  mg.setLineDash([]);
+  mg.strokeStyle = '#cfd6dd'; mg.lineWidth = 1.6 / scale;
+  for (const l of world.lifts) { mg.beginPath(); l.pts.forEach((p, i) => (i ? mg.lineTo(p.x, p.z) : mg.moveTo(p.x, p.z))); mg.stroke(); }
+  if (ride.run) { mg.strokeStyle = '#ffb347'; mg.lineWidth = 5 / scale; mg.globalAlpha = 0.7; mg.beginPath(); ride.run.route.pts.forEach((p, i) => (i ? mg.lineTo(p.x, p.z) : mg.moveTo(p.x, p.z))); mg.stroke(); mg.globalAlpha = 1; }
+  mg.restore();
+  // rider arrow (always pointing up)
+  mg.fillStyle = '#ff7a2f'; mg.strokeStyle = '#0c1411'; mg.lineWidth = 3;
+  mg.beginPath(); mg.moveTo(R, R - 14); mg.lineTo(R + 10, R + 11); mg.lineTo(R, R + 5); mg.lineTo(R - 10, R + 11); mg.closePath(); mg.stroke(); mg.fill();
+}
+
+// ---------- tutorial ----------
+let tut = null;
+function startTutorial() { tut = new Tutorial(isTouch); showTut(); }
+function showTut() {
+  document.querySelectorAll('.tut-hi').forEach((b) => b.classList.remove('tut-hi'));
+  if (!tut || tut.done) { $('tut').classList.add('hide'); if (tut && tut.done) { settings.tutDone = '1'; saveSettings(); } return; }
+  $('tut').classList.remove('hide');
+  $('tutN').textContent = `${tut.progress.at + 1}/${tut.progress.of}`;
+  $('tutT').innerHTML = tut.text;
+  if (isTouch) for (const k of tut.step.pads) ({ stick: $('stick'), hop: $('bHop'), brake: $('bBrake') })[k]?.classList.add('tut-hi');
+}
+function tutEvent(ev) { if (tut && tut.event(ev)) { sound.chime(true); showTut(); } }
+$('tutSkip').onclick = () => { tut = null; settings.tutDone = '1'; saveSettings(); showTut(); };
+
+// ---------- camera ----------
+let camInit = true, camMode = 0;
+const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
+function cycleCam() { camMode = (camMode + 1) % 3; camInit = true; toast(['Chase camera', 'Helmet camera', 'Trailside camera'][camMode], 1200); }
+$('bCam').onclick = cycleCam;
+let trailside = null;
+function updateCamera(dt) {
+  const b = bike, f = forwardOf(b.yaw);
+  const target = new THREE.Vector3(b.p.x, b.p.y + 1.0, b.p.z);
+  if (camMode === 1) {
+    // helmet cam
+    const head = new THREE.Vector3();
+    rider.userData.head.getWorldPosition(head);
+    S.camera.position.copy(head).add(new THREE.Vector3(f.x * 0.12, 0.05, f.z * 0.12));
+    S.camera.rotation.set(b.pitch * 0.8 - 0.12, b.yaw, -b.lean * 0.5);
+    return;
+  }
+  if (camMode === 2) {
+    // trailside: a fixed spot ahead, re-placed when the rider passes it
+    if (!trailside || camInit || Math.hypot(trailside.x - b.p.x, trailside.z - b.p.z) > 45) {
+      const sv = Math.hypot(b.v.x, b.v.z) > 2 ? { x: b.v.x / Math.hypot(b.v.x, b.v.z), z: b.v.z / Math.hypot(b.v.x, b.v.z) } : f;
+      const x = b.p.x + sv.x * 22 + sv.z * 6, z = b.p.z + sv.z * 22 - sv.x * 6;
+      trailside = { x, z, y: world.height(x, z) + 1.6 };
+      camInit = false;
+    }
+    S.camera.position.set(trailside.x, trailside.y, trailside.z);
+    S.camera.lookAt(target);
+    return;
+  }
+  // chase cam: behind the direction of travel, a little above
+  const hs = Math.hypot(b.v.x, b.v.z);
+  let dir = f;
+  if (hs > 3 && !b.crashed) { const vx = b.v.x / hs, vz = b.v.z / hs; dir = { x: f.x * 0.4 + vx * 0.6, z: f.z * 0.4 + vz * 0.6 }; const L = Math.hypot(dir.x, dir.z); dir = { x: dir.x / L, z: dir.z / L }; }
+  const back = 4.4 + Math.min(2.5, hs * 0.08), up = 1.9 + Math.min(1.2, hs * 0.03);
+  const want = new THREE.Vector3(b.p.x - dir.x * back, b.p.y + up, b.p.z - dir.z * back);
+  const g = world.height(want.x, want.z) + 0.8; if (want.y < g) want.y = g;
+  const look = new THREE.Vector3(b.p.x + dir.x * 5, b.p.y + 0.7, b.p.z + dir.z * 5);
+  if (camInit) { camPos.copy(want); camLook.copy(look); camInit = false; }
+  const k = 1 - Math.exp(-dt * 7), kl = 1 - Math.exp(-dt * 12);
+  camPos.lerp(want, k); camLook.lerp(look, kl);
+  const g2 = world.height(camPos.x, camPos.z) + 0.6; if (camPos.y < g2) camPos.y = g2;
+  S.camera.position.copy(camPos);
+  S.camera.lookAt(camLook);
+}
+
+// ---------- loop ----------
+let acc = 0, hudT = 0, lastFrame = performance.now();
+const DT = 1 / 120;
+function frame() {
+  requestAnimationFrame(frame);
+  const now = performance.now(), ms = now - lastFrame; lastFrame = now;
+  const dt = Math.min(0.05, ms / 1000);
+  if (mode !== 'ride' || !world || !bike) return;
+  const s = scaler.sample(ms); if (s) resize();
+  readInput();
+  if (ride.lift) {
+    if (keys.has('KeyE') && ride.lift.d > 3) ride.lift.skip = true;
+    liftStep(dt);
+  } else if (!ride.hold) {
+    if (ride.count > 0) {
+      ride.count -= dt;
+      const c = Math.ceil(ride.count);
+      $('count').classList.toggle('hide', ride.count <= 0);
+      $('count').textContent = c > 0 ? c : 'GO';
+      if (ride.count <= 0) { ride.run && ride.run.start(); $('count').classList.add('hide'); }
+      else { inp.pedal = 0; inp.brake = 1; }
+    }
+    acc += dt;
+    while (acc >= DT) {
+      acc -= DT;
+      const evs = step(world, bike, inp, DT);
+      for (const ev of evs) onEvent(ev);
+    }
+    // free-ride limit
+    const r = Math.hypot(bike.p.x, bike.p.z);
+    if (r > FREE_R) { bike.v.x -= (bike.p.x / r) * 6 * dt; bike.v.z -= (bike.p.z / r) * 6 * dt; if (!ride.edgeWarned) { toast('Edge of the riding area. Turn back.'); ride.edgeWarned = true; } } else ride.edgeWarned = false;
+    if (ride.run && ride.run.state === 'running') {
+      const res = ride.run.tick(dt, bike);
+      if (res) finishRun(res);
+    }
+    if (tut && tut.tick(bike, inp)) { sound.chime(true); showTut(); }
+  }
+  world.update(bike.p.x, bike.p.z);
+  world.animate(dt);
+  sound.update(dt, bike, inp.pedal > 0);
+
+  // pose the rider
+  rider.position.set(bike.p.x, bike.p.y, bike.p.z);
+  rider.rotation.order = 'YXZ';
+  if (bike.crashed) rider.rotation.set(bike.pitch, bike.yaw, -1.3 * Math.min(1, bike.crashSpin));
+  else rider.rotation.set(bike.pitch, bike.yaw, -bike.lean);
+  const crankRate = inp.pedal > 0 ? Math.max(4, bike.speed * 2.2) : 0;
+  ride.crank = (ride.crank || 0) + crankRate * dt;
+  poseRider(rider, { wheel: bike.wheel, crank: ride.crank, crouch: Math.max(bike.charge, bike.grounded ? 0 : 0.25), steer: bike.steer, susp: bike.susp, crashed: bike.crashed > 0, spin: bike.crashSpin, fwdLean: inp.lean });
+  // ghost
+  if (ride.run && ride.run.state === 'running' && ride.run.ghostData) {
+    const g = ghostAt(ride.run.ghostData, ride.run.t);
+    ghostModel.visible = !!g && !g.done;
+    if (g) { ghostModel.position.set(g.x, g.y, g.z); ghostModel.rotation.set(0, g.yaw, 0); poseRider(ghostModel, { wheel: ride.run.t * 20, crank: 0 }); }
+  } else ghostModel.visible = false;
+
+  rider.userData.head.visible = camMode !== 1 || !!bike.crashed;
+  updateCamera(dt);
+  S.follow(bike.p);
+  S.renderer.render(S.scene, S.camera);
+
+  // HUD at ~15 Hz
+  hudT += dt;
+  if (hudT > 0.066) {
+    hudT = 0;
+    const v = bike.speed * (settings.units === 'imperial' ? 2.23694 : 3.6);
+    $('speed').textContent = Math.round(v);
+    $('speedUnit').textContent = settings.units === 'imperial' ? 'MPH' : 'KM/H';
+    $('alt').textContent = fmtAlt(bike.p.y);
+    $('drop').textContent = fmtAlt(Math.max(0, ride.startAlt - bike.p.y));
+    if (ride.run && ride.run.state === 'running') {
+      $('runTime').textContent = fmtTime(ride.run.t);
+      $('runBar').firstElementChild.style.width = `${ride.run.progress * 100}%`;
+    }
+    updateTrailChip();
+    const lift = !ride.lift && bike.speed < 4 ? nearLiftBottom() : null;
+    $('prompt').classList.toggle('hide', !lift);
+    if (lift) $('promptText').textContent = lift.name;
+    miniT++;
+    if (miniT % 2 === 0) drawMini();
+  }
+}
+function onEvent(ev) {
+  tutEvent(ev);
+  if (ev.type === 'land') {
+    sound.thud(ev.impact);
+    const tricks = describeLanding(ev);
+    if (tricks.length || ev.airtime > 0.7) {
+      const q = ev.quality === 'perfect' ? 'Perfect' : ev.quality === 'clean' ? 'Clean' : 'Sketchy';
+      pop(tricks.length ? tricks.join(' + ') : q, `${ev.airtime.toFixed(1)} s air · ${ev.height.toFixed(1)} m · ${q}`, ev.quality === 'sketchy' ? 'bad' : '');
+    }
+  } else if (ev.type === 'crash') {
+    sound.thud(6);
+    pop('Crash', esc(ev.why), 'bad');
+  } else if (ev.type === 'respawn') camInit = true;
+}
+
+$('bShare').onclick = async () => {
+  if (!ride) return;
+  const url = location.href;
+  const text = ride.run ? `Ride ${ride.run.route.name} at ${ride.place.name} on Dirtline` : `Ride ${ride.place.name} on Dirtline`;
+  try {
+    if (navigator.share) await navigator.share({ title: 'Dirtline', text, url });
+    else { await navigator.clipboard.writeText(url); toast('Link copied'); }
+  } catch { /* cancelled */ }
+};
+
+// ---------- boot ----------
+document.addEventListener('visibilitychange', () => { if (document.hidden) keys.clear(); });
+requestAnimationFrame(frame);
+const qs = new URLSearchParams(location.search);
+if (qs.get('at')) {
+  const [lat, lon] = qs.get('at').split(',').map(Number);
+  const f = findFeatured(qs.get('s') || '');
+  showPicker();
+  if (Number.isFinite(lat) && Number.isFinite(lon)) startRide({ ...(f || {}), name: qs.get('n') || (f && f.name) || 'Trails', lat, lon, trail: qs.get('t') || undefined });
+} else showPicker();
+window.__dirtline = { renderer: S.renderer, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings };

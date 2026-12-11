@@ -1,0 +1,115 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { makeFrame } from '../src/geo.js';
+import { difficulty, parseArea, TrailIndex, planFeatures, featureProfile, FeatureIndex, areaQuery, isGravity } from '../src/trails.js';
+import { mergeRoutes, listRoutes, Run, ghostAt, fmtTime, Records } from '../src/runs.js';
+import { resample } from '../src/world.js';
+
+const frame = makeFrame(50, -123);
+const geo = (pts) => pts.map(([x, z]) => frame.toGeo(x, z)).map((g) => ({ lat: g.lat, lon: g.lon }));
+
+test('difficulty from MTB, IMBA and piste tags', () => {
+  assert.equal(difficulty({ 'mtb:scale': '0' }), 0);
+  assert.equal(difficulty({ 'mtb:scale': '2+' }), 2);
+  assert.equal(difficulty({ 'mtb:scale:imba': '2' }), 1);
+  assert.equal(difficulty({ 'mtb:scale:dh': '4' }), 4);
+  assert.equal(difficulty({ 'piste:difficulty': 'advanced' }), 2);
+  assert.equal(difficulty({}), -1);
+  assert.ok(isGravity({ 'mtb:type': 'downhill' }));
+  assert.ok(isGravity({}, 'Lower Whistler Bike Park Flow'));
+  assert.ok(!isGravity({}, 'Lakeside Loop'));
+});
+
+test('area query asks for trails, routes, runs and lifts', () => {
+  const q = areaQuery(50, -123, 5000);
+  for (const k of ['mtb:scale', 'route"="mtb', 'piste:type', 'aerialway']) assert.ok(q.includes(k), k);
+});
+
+test('parses ways, relation members, lifts; skips no-bike paths and run areas', () => {
+  const els = [
+    { type: 'way', id: 1, tags: { highway: 'path', name: 'Flow', 'mtb:scale': '1' }, geometry: geo([[0, 0], [100, 0]]) },
+    { type: 'way', id: 2, tags: { highway: 'path', bicycle: 'no' }, geometry: geo([[0, 10], [100, 10]]) },
+    { type: 'way', id: 3, tags: { 'piste:type': 'downhill', name: 'Bowl' }, geometry: geo([[0, 0], [50, 0], [50, 50], [0, 0]]) },
+    { type: 'way', id: 4, tags: { aerialway: 'chair_lift', name: 'Express' }, geometry: geo([[0, 0], [0, -900]]) },
+    { type: 'way', id: 5, tags: { aerialway: 't-bar' }, geometry: geo([[10, 0], [10, -300]]) },
+    { type: 'relation', id: 9, tags: { route: 'mtb', name: 'Big Loop', 'mtb:scale': '2' }, members: [{ type: 'way', ref: 6, geometry: geo([[0, 200], [300, 200]]) }] },
+  ];
+  const { trails, lifts } = parseArea(els, frame);
+  assert.deepEqual(trails.map((t) => t.id).sort(), ['way/1', 'way/6']);
+  const loop = trails.find((t) => t.id === 'way/6');
+  assert.equal(loop.name, 'Big Loop'); assert.equal(loop.kind, 'mtb'); assert.equal(loop.diff, 2);
+  assert.equal(lifts.length, 2);
+  assert.ok(lifts.find((l) => l.name === 'Express').rideable);
+  assert.ok(!lifts.find((l) => l.type === 't-bar' || l.type === 't_bar')?.rideable);
+  assert.ok(Math.abs(trails.find((t) => t.id === 'way/1').len - 100) < 1);
+});
+
+test('nearest trail prefers bike trails and reports direction', () => {
+  const trails = [
+    { id: 'a', kind: 'path', pts: [{ x: 0, z: 0 }, { x: 100, z: 0 }] },
+    { id: 'b', kind: 'mtb', pts: [{ x: 0, z: 3 }, { x: 100, z: 3 }] },
+  ];
+  const idx = new TrailIndex(trails);
+  const n = idx.nearest(50, 1.5, 10);
+  assert.equal(n.trail.id, 'b');
+  assert.ok(Math.abs(n.dir.x - 1) < 1e-6);
+  assert.equal(idx.nearest(50, 80, 10), null);
+});
+
+test('features: tabletop profile and placement on bike trails only', () => {
+  const f = { kind: 'table', h: 1.5, ramp: 4, len: 12, halfW: 1.4, x: 0, z: 0, dx: 1, dz: 0 };
+  assert.equal(featureProfile(f, -7), 0);
+  assert.ok(featureProfile(f, -3) > 0 && featureProfile(f, -3) < 1.5);
+  assert.equal(featureProfile(f, 0), 1.5);
+  const idx = new FeatureIndex([f]);
+  assert.equal(idx.height(0, 0), 1.5);
+  assert.ok(idx.height(0, 2.2) > 0 && idx.height(0, 2.2) < 1.5);
+  assert.equal(idx.height(0, 5), 0);
+  const line = (id, kind) => ({ id, kind, diff: 2, gravity: true, pts: [{ x: 0, z: 0 }, { x: 800, z: 0 }], len: 800 });
+  const feats = planFeatures([line('x', 'mtb'), line('y', 'path')]);
+  assert.ok(feats.length >= 4, `features ${feats.length}`);
+  assert.ok(feats.every((q) => q.trail === 'x'));
+  assert.deepEqual(planFeatures([line('x', 'mtb')]), feats, 'seeded: same trail, same features');
+});
+
+test('routes: same-name ways join end to end and list top-down', () => {
+  const t = (id, pts) => ({ id, name: 'Dusty', kind: 'mtb', diff: 1, pts: pts.map(([x, z]) => ({ x, z })), width: 1.3 });
+  const routes = mergeRoutes([t('w1', [[0, 0], [100, 0]]), t('w3', [[300, 0], [200, 0]]), t('w2', [[100, 0], [200, 0]])]);
+  assert.equal(routes.length, 1);
+  assert.equal(routes[0].parts, 3);
+  assert.ok(Math.abs(routes[0].len - 300) < 1);
+  // height rises with x: listing reverses so the route starts at the top
+  const listed = listRoutes(routes, (x) => x * 0.2);
+  assert.equal(listed[0].pts[0].x, 300);
+  assert.ok(Math.abs(listed[0].drop - 60) < 1e-6);
+});
+
+test('a run finishes at the bottom and ghosts replay', () => {
+  const route = { id: 'r', name: 'R', pts: [{ x: 0, z: 0 }, { x: 0, z: -200 }], len: 200 };
+  const run = new Run(route); run.start();
+  let res = null;
+  for (let i = 0; i <= 200 && !res; i++) res = run.tick(0.1, { p: { x: 0, y: 0, z: -i }, yaw: 0 });
+  assert.equal(res, 'finished');
+  const g = ghostAt(run.ghost, 1.05);
+  assert.ok(g && g.z < -9 && g.z > -12, JSON.stringify(g));
+  assert.equal(fmtTime(65.432), '1:05.43');
+  const mem = new Map(); const store = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) };
+  const rec = new Records(store);
+  assert.equal(rec.submit('p', 'r', 50, run.ghost).best, true);
+  assert.equal(rec.submit('p', 'r', 60, run.ghost).best, false);
+  assert.equal(rec.get('p', 'r').time, 50);
+});
+
+test('a run going off course stops', () => {
+  const route = { id: 'r', name: 'R', pts: [{ x: 0, z: 0 }, { x: 0, z: -200 }], len: 200 };
+  const run = new Run(route); run.start();
+  let res = null;
+  for (let i = 0; i < 100 && !res; i++) res = run.tick(0.1, { p: { x: 100, y: 0, z: -50 }, yaw: 0 });
+  assert.equal(res, 'off');
+});
+
+test('resample spaces points evenly', () => {
+  const r = resample([{ x: 0, z: 0 }, { x: 10, z: 0 }], 1.5);
+  assert.equal(r[0].x, 0); assert.equal(r[r.length - 1].x, 10);
+  assert.ok(Math.abs(r[1].x - 1.5) < 1e-9);
+});

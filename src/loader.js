@@ -1,0 +1,126 @@
+// Tile loading: a small priority queue in front of a worker (or the main thread when workers can't draw).
+import { decodeHeights, findTrees } from './decode.js';
+
+export const TERRAIN_URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
+export const IMAGERY = {
+  esri: { url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', max: 18, label: 'Esri World Imagery', attribution: 'Imagery © Esri, Maxar, Earthstar Geographics' },
+  s2: { url: 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2020_3857/default/g/{z}/{y}/{x}.jpg', max: 14, label: 'Sentinel-2 cloudless (EOX)', attribution: 'Sentinel-2 cloudless by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2020)' },
+};
+export const tileUrl = (tpl, z, x, y) => tpl.replace('{z}', z).replace('{x}', x).replace('{y}', y);
+
+function workerUsable() {
+  try { return typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined' && !!new OffscreenCanvas(1, 1).getContext('2d'); } catch { return false; }
+}
+
+export class Loader {
+  constructor({ parallel = 6 } = {}) {
+    this.parallel = parallel; this.active = 0; this.queue = []; this.pending = new Map(); this.seq = 0;
+    this.worker = null;
+    if (workerUsable()) {
+      try {
+        this.worker = new Worker(new URL('./tiles.worker.js', import.meta.url), { type: 'module' });
+        this.worker.onmessage = (e) => { const p = this.pending.get(e.data.id); if (p) { this.pending.delete(e.data.id); p(e.data); } };
+        this.worker.onerror = () => { this.worker = null; };
+      } catch { this.worker = null; }
+    }
+  }
+  // job: { kind, priority (lower first), stillWanted() -> bool, ...payload }. Resolves to the worker's reply.
+  request(job) {
+    return new Promise((resolve) => {
+      this.queue.push({ job, resolve });
+      this.pump();
+    });
+  }
+  pump() {
+    while (this.active < this.parallel && this.queue.length) {
+      this.queue.sort((a, b) => a.job.priority - b.job.priority);
+      const { job, resolve } = this.queue.shift();
+      if (job.stillWanted && !job.stillWanted()) { resolve({ ok: false, cancelled: true }); continue; }
+      this.active++;
+      this.run(job).then((r) => { this.active--; resolve(r); this.pump(); });
+    }
+  }
+  reprioritize(fn) { for (const q of this.queue) q.job.priority = fn(q.job); }
+  run(job) {
+    if (this.worker) {
+      const id = ++this.seq;
+      return new Promise((res) => {
+        const t = setTimeout(() => { this.pending.delete(id); res({ ok: false, error: 'timeout' }); }, 30000);
+        this.pending.set(id, (d) => { clearTimeout(t); res(d); });
+        const { stillWanted, priority, prio, ...msg } = job;
+        this.worker.postMessage({ ...msg, id });
+      });
+    }
+    return mainThread(job).catch((e) => ({ ok: false, error: String(e) }));
+  }
+}
+
+function loadImage(url, ms = 12000) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    const t = setTimeout(() => { img.src = ''; reject(new Error('timeout')); }, ms);
+    img.onload = () => { clearTimeout(t); resolve(img); };
+    img.onerror = () => { clearTimeout(t); reject(new Error('image')); };
+    img.src = url;
+  });
+}
+
+async function mainThread(job) {
+  if (job.kind === 'height') {
+    const img = await loadImage(job.url);
+    const cv = document.createElement('canvas'); cv.width = cv.height = 256;
+    const g = cv.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0);
+    return { ok: true, heights: decodeHeights(g.getImageData(0, 0, 256, 256).data) };
+  }
+  const N = job.size, cv = document.createElement('canvas'); cv.width = cv.height = N;
+  const g = cv.getContext('2d', { willReadFrequently: true });
+  g.fillStyle = '#56603f'; g.fillRect(0, 0, N, N);
+  const step = N / job.n; let ok = 0;
+  await Promise.all(job.urls.map(([url, dx, dy]) => loadImage(url).then((i) => { g.drawImage(i, dx * step, dy * step, step, step); ok++; }).catch(() => {})));
+  if (!ok) return { ok: false };
+  const trees = job.trees ? findTrees(g.getImageData(0, 0, N, N).data, N, N, job.trees.spacing, job.trees.max, job.trees.seed) : new Float32Array(0);
+  return { ok: true, bitmap: cv, trees };
+}
+
+// fetch with a hard timeout (and an outer abort signal), so nothing can hang a loading screen
+export async function fetchTimeout(url, opts = {}, ms = 15000) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), ms);
+  const outer = opts.signal;
+  if (outer) outer.addEventListener('abort', () => ctrl.abort(), { once: true });
+  try { return await fetch(url, { ...opts, signal: ctrl.signal }); } finally { clearTimeout(t); }
+}
+
+const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
+const CACHE = 'dirtline-osm-v1';
+let bestMirror = 0;
+// Overpass with mirrors, an overall budget and a persistent cache (a place you've ridden loads instantly).
+export async function overpass(query, { signal, ms = 20000 } = {}) {
+  const key = `https://cache.dirtline.local/q/${query.length}/${encodeURIComponent(query).slice(0, 1500)}`;
+  try { if (self.caches) { const hit = await (await caches.open(CACHE)).match(key); if (hit) return await hit.json(); } } catch { /* no cache */ }
+  let err; const start = Date.now();
+  for (let k = 0; k < OVERPASS.length; k++) {
+    if (k && Date.now() - start > ms * 1.5) break;
+    const i = (bestMirror + k) % OVERPASS.length;
+    try {
+      const res = await fetchTimeout(OVERPASS[i], { method: 'POST', body: 'data=' + encodeURIComponent(query), headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal }, ms);
+      if (!res.ok) throw new Error('Overpass ' + res.status);
+      const json = await res.json();
+      bestMirror = i;
+      try { if (self.caches) await (await caches.open(CACHE)).put(key, new Response(JSON.stringify(json), { headers: { 'Content-Type': 'application/json' } })); } catch { /* full */ }
+      return json;
+    } catch (e) { if (signal && signal.aborted) throw e; err = e; }
+  }
+  throw err || new Error('Map server unavailable');
+}
+
+let lastSearch = 0;
+export async function searchPlace(q, signal) {
+  const wait = 1100 - (Date.now() - lastSearch);
+  if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+  lastSearch = Date.now();
+  const res = await fetchTimeout(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&q=${encodeURIComponent(q)}`, { signal, headers: { 'Accept-Language': 'en' } }, 10000);
+  if (!res.ok) throw new Error('Search failed');
+  return (await res.json()).map((r) => ({ name: r.display_name, lat: Number(r.lat), lon: Number(r.lon) }));
+}

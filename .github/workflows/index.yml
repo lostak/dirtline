@@ -1,0 +1,29 @@
+name: Build place index
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 4 3 * *'     # monthly
+  push:
+    branches: [main]
+    paths: ['scripts/build-index.mjs', '.github/workflows/index.yml']
+permissions:
+  contents: write
+concurrency: { group: index, cancel-in-progress: false }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node scripts/build-index.mjs
+      - name: Commit
+        run: |
+          git config user.name "dirtline-bot"
+          git config user.email "dirtline-bot@users.noreply.github.com"
+          git add data/
+          git diff --cached --quiet && echo "no change" && exit 0
+          git commit -m "Refresh place index"
+          git pull --rebase origin ${GITHUB_REF_NAME}
+          git push origin HEAD:${GITHUB_REF_NAME}
