@@ -371,7 +371,11 @@ const fmtLen = (m) => settings.units === 'imperial' ? `${(m / 1609.34).toFixed(m
 const fmtAway = (m) => (m < 30 ? 'You are here' : m < 300 ? `${settings.units === 'imperial' ? Math.round(m * 3.281 / 10) * 10 + ' ft' : Math.round(m / 10) * 10 + ' m'} away` : `${fmtLen(m)} away`);
 const fmtAlt = (m) => settings.units === 'imperial' ? `${Math.round(m * 3.281).toLocaleString()} ft` : `${Math.round(m).toLocaleString()} m`;
 // Trail log: a trail counts as ridden once it has a finished time at this place.
-const ridden = (r) => !!records.get(ride.placeKey, routeKey(r));
+// Records and leaderboards key on the map cell of the trail's start, so every rider at a mountain shares one
+// board per trail whichever pin they came in from. Older records (keyed by the start pin) still count.
+const placeOf = (r) => { if (!r._place) { const g = ride.frame.toGeo(r.pts[0].x, r.pts[0].z); r._place = cellOf(g.lat, g.lon); } return r._place; };
+const bestOf = (r) => records.get(placeOf(r), routeKey(r)) || records.get(ride.placeKey, routeKey(r));
+const ridden = (r) => !!bestOf(r);
 function trailLog(kind = 'mtb') {
   const seen = new Set(), all = [];
   for (const r of ride.listed) { if (r.kind !== kind) continue; const k = routeKey(r); if (!seen.has(k)) { seen.add(k); all.push(r); } }
@@ -403,7 +407,7 @@ function renderTrails() {
   else list.sort((a, b) => (a.diff < 0 ? 9 : a.diff) - (b.diff < 0 ? 9 : b.diff) || (b.drop || 0) - (a.drop || 0));
   if (!ride.listed.length && !ride.routes.length) { el.innerHTML = '<p class="muted" style="padding:10px">Loading trails from OpenStreetMap…</p>'; return; }
   el.innerHTML = list.length ? list.slice(0, 200).map((r, i) => {
-    const best = records.get(ride.placeKey, routeKey(r));
+    const best = bestOf(r);
     return `<button class="trow${best ? ' done' : ''}" data-r="${ride.listed.indexOf(r)}">${difIcon(r.diff, r.diffEst)}<span class="nm">${best ? '<span class="ck" title="Ridden">✓</span>' : ''}${esc(r.name)}${r.gravity ? '<span class="pk">PARK</span>' : ''}<br><small class="muted">${fmtAway(away(r))}</small></span><span class="mt">${fmtLen(r.len)} · ↓${fmtAlt(r.drop || 0)}${best ? `<br>best ${fmtTime(best.time)}` : ''}</span></button>`;
   }).join('') : trailQ ? `<p class="muted" style="padding:10px">No trail here matches “${esc(trailQ)}”.</p>` : `<p class="muted" style="padding:10px">No ${trailTab === 'mtb' ? 'named bike trails' : trailTab === 'run' ? 'ski runs' : 'long paths'} mapped within 5 km. ${trailTab === 'mtb' ? 'Try ski runs or free-ride the mountain.' : ''}</p>`;
 }
@@ -462,8 +466,9 @@ function waitForGround(done) {
 }
 function prepareRun(r, countdown) {
   const run = new Run(r);
-  run.best = (records.get(ride.placeKey, routeKey(r)) || {}).time || 0;
-  run.ghostData = (records.get(ride.placeKey, routeKey(r)) || {}).ghost || null;
+  const mine = bestOf(r);
+  run.best = (mine || {}).time || 0;
+  run.ghostData = (mine || {}).ghost || null;
   if (ride.place.challenge && (ride.place.trail === r.id || ride.place.trail === r.name)) { run.rival = ride.place.challenge; }
   if (ride.nextRival && ride.nextRival.route === r) { run.rival = ride.nextRival; ride.nextRival = null; }
   ride.run = run;
@@ -473,7 +478,7 @@ function prepareRun(r, countdown) {
   const info = (rec) => `${difIcon(r.diff, r.diffEst)} ${esc(r.name)} · ${fmtLen(r.len)}${run.rival ? ` · beat ${run.rival.name ? esc(run.rival.name) + ' ' : ''}${fmtTime(run.rival.time)}` : run.best ? ` · best ${fmtTime(run.best)}` : ''}${rec && !run.rival ? ` · record ${fmtTime(rec.secs)}` : ''}`;
   $('runInfo').innerHTML = info(null);
   // the trail record, when the leaderboard answers
-  board.top(ride.placeKey, routeKey(r), 1).then((rows) => { if (ride && ride.run === run && rows[0]) $('runInfo').innerHTML = info(rows[0]); }).catch(() => {});
+  board.top(placeOf(r), routeKey(r), 1).then((rows) => { if (ride && ride.run === run && rows[0]) $('runInfo').innerHTML = info(rows[0]); }).catch(() => {});
   if (countdown) {
     ride.count = 3.2;
     if (ride.groupAt && ride.groupAt.key === routeKey(r)) { ride.gateAt = Math.max(Date.now() + 600, ride.groupAt.at); ride.count = (ride.gateAt - Date.now()) / 1000; ride.groupAt = null; } else ride.gateAt = 0;
@@ -484,7 +489,9 @@ function restartRun() { const r = ride && (ride.run ? ride.run.route : ride.last
 function finishRun(res) {
   const run = ride.run;
   if (res === 'finished') {
-    const r = records.submit(ride.placeKey, routeKey(run.route), run.t, run.ghost);
+    const pk = placeOf(run.route), rk = routeKey(run.route);
+    if (!records.get(pk, rk)) { const leg = records.get(ride.placeKey, rk); if (leg) records.submit(pk, rk, leg.time, leg.ghost || []); }   // carry an old pin-keyed best over
+    const r = records.submit(pk, rk, run.t, run.ghost);
     const beat = run.rival ? run.t < run.rival.time : null;
     const first = r.best && !r.prev, log = first ? trailLog(run.route.kind) : null;
     $('resKind').textContent = beat === true ? 'Challenge won' : beat === false ? 'Challenge lost' : first ? 'New trail ridden' : r.best ? 'New best' : 'Finished';
@@ -505,7 +512,7 @@ function finishRun(res) {
 }
 // Global leaderboard for the trail just finished: submit, then list the top riders with a Race button each.
 async function showBoard(run) {
-  const el = $('resBoard'), r = run.route, place = ride.placeKey, key = routeKey(r), token = ride.token;
+  const el = $('resBoard'), r = run.route, place = placeOf(r), key = routeKey(r), token = ride.token;
   if (!board.enabled()) { el.innerHTML = ''; return; }
   el.innerHTML = '<p class="muted">Checking the leaderboard…</p>';
   let mine = null;
@@ -891,7 +898,7 @@ $('openGarage').onclick = () => { profile.tab = 'gear'; togglePanel('prof'); pro
 profile.badge();
 const award = (list) => { if (list && list.length) { profile.announce(list); progress.save(); } };
 // the "cleaned out" check needs every named bike trail at this place, keyed the same way as ridden trails
-const trailId = (r) => { const g = ride.frame.toGeo(r.pts[0].x, r.pts[0].z); return `${cellOf(g.lat, g.lon)}:${routeKey(r)}`; };
+const trailId = (r) => `${placeOf(r)}:${routeKey(r)}`;
 let progT = 0, saveT = 0;
 function trackProgress(dt, now) {
   if (!ride || !bike) return;
