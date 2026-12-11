@@ -3,6 +3,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { tileAt, tilesAround, pxToLat, pxToLon, tileKey, hashStr } from './geo.js';
 import { Terrain } from './terrain.js';
+import { buildGrid } from './grid.js';
 import { TERRAIN_URL, IMAGERY, tileUrl } from './loader.js';
 import { TrailIndex, FeatureIndex, planFeatures, featureHeight, DIFF, UNRATED, pointAt } from './trails.js';
 
@@ -60,57 +61,17 @@ function groundMaterial(hole) {
 }
 
 // ---------- geometry ----------
-// A terrain tile grid with analytic normals and a skirt that hides cracks between detail levels.
-function tileGeometry(frame, store, z, tx, ty, seg, drop = 0) {
-  const n = seg + 1, vCount = n * n + 4 * n;
-  const pos = new Float32Array(vCount * 3), nor = new Float32Array(vCount * 3), uv = new Float32Array(vCount * 2);
-  const xs = new Float32Array(n), zs = new Float32Array(n), pxs = new Float32Array(n), pys = new Float32Array(n);
-  for (let i = 0; i < n; i++) {
-    pxs[i] = tx * 256 + (i * 256) / seg; pys[i] = ty * 256 + (i * 256) / seg;
-    xs[i] = (pxToLon(pxs[i], z) - frame.lon0) * frame.kx;
-    zs[i] = -(pxToLat(pys[i], z) - frame.lat0) * frame.kz;
-  }
-  const mpp = (xs[n - 1] - xs[0]) / 256;   // metres per source pixel
-  const H = (px, py) => { const h = store.atPx(px, py); return h == null ? store.fallback : h; };
-  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-    const k = j * n + i, px = pxs[i], py = pys[j];
-    const h = H(px, py);
-    pos[k * 3] = xs[i]; pos[k * 3 + 1] = h - drop; pos[k * 3 + 2] = zs[j];
-    const hx = H(px + 1, py) - H(px - 1, py), hz = H(px, py + 1) - H(px, py - 1);
-    let nx = -hx, ny = 4 * mpp, nz = -hz; const L = Math.hypot(nx, ny, nz);
-    nor[k * 3] = nx / L; nor[k * 3 + 1] = ny / L; nor[k * 3 + 2] = nz / L;
-    uv[k * 2] = i / seg; uv[k * 2 + 1] = j / seg;
-  }
-  const idx = [];
-  for (let j = 0; j < seg; j++) for (let i = 0; i < seg; i++) {
-    const a = j * n + i, b = a + 1, c = a + n, d = c + 1;
-    idx.push(a, c, b, b, c, d);
-  }
-  // skirt: duplicate the border 25 m lower
-  const border = [];
-  for (let i = 0; i < n; i++) border.push(i);                       // north edge, west->east
-  for (let j = 0; j < n; j++) border.push(j * n + n - 1);           // east edge
-  for (let i = n - 1; i >= 0; i--) border.push((n - 1) * n + i);    // south edge
-  for (let j = n - 1; j >= 0; j--) border.push(j * n);              // west edge
-  let v = n * n;
-  for (let e = 0; e < 4; e++) {
-    for (let q = 0; q < n; q++) {
-      const src = border[e * n + q], k = v + q;
-      pos[k * 3] = pos[src * 3]; pos[k * 3 + 1] = pos[src * 3 + 1] - 25; pos[k * 3 + 2] = pos[src * 3 + 2];
-      nor[k * 3] = nor[src * 3]; nor[k * 3 + 1] = nor[src * 3 + 1]; nor[k * 3 + 2] = nor[src * 3 + 2];
-      uv[k * 2] = uv[src * 2]; uv[k * 2 + 1] = uv[src * 2 + 1];
-      if (q) { const a = border[e * n + q - 1], b = src, c = k - 1, d = k; idx.push(a, b, c, b, d, c); }
-    }
-    v += n;
-  }
+// Grid arrays come from buildGrid (pure; runs in the tile worker when it can). This wraps them for three.js.
+function gridGeometry(arr) {
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
-  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-  g.setIndex(idx);
+  g.setAttribute('position', new THREE.BufferAttribute(arr.pos, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(arr.nor, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(arr.uv, 2));
+  g.setIndex(new THREE.BufferAttribute(arr.idx, 1));
   g.computeBoundingSphere();
   return g;
 }
+export function tileGeometry(frame, store, z, tx, ty, seg, drop = 0) { return gridGeometry(buildGrid(frame, store, z, tx, ty, seg, drop)); }
 
 function mergeGeoms(list) {
   // list of non-indexed geometries with position/normal/color
@@ -236,12 +197,12 @@ export class World {
     const t0 = performance.now();
     this.buildQueue.sort((a, b) => a.ring - b.ring);
     while (this.buildQueue.length && performance.now() - t0 < 5) this.buildTile(this.buildQueue.shift());
-    if (this.uploadQueue.length) this.uploadQueue.shift()();
+    for (let i = 0; i < 2 && this.uploadQueue.length && performance.now() - t0 < 8; i++) this.uploadQueue.shift()();
     this.updateHole();
   }
   requestHeights(t) {
     t.state = 'loading';
-    this.loader.request({ kind: 'height', url: tileUrl(TERRAIN_URL, Z, t.tx, t.ty), priority: t.ring * 10, prio: () => t.ring * 10, stillWanted: () => this.tiles.get(t.key) === t })
+    this.loader.request({ kind: 'height', keep: true, z: Z, tx: t.tx, ty: t.ty, url: tileUrl(TERRAIN_URL, Z, t.tx, t.ty), priority: t.ring * 10, prio: () => t.ring * 10, stillWanted: () => this.tiles.get(t.key) === t })
       .then((r) => {
         if (this.disposed || this.tiles.get(t.key) !== t) return;
         if (!r.ok) { t.state = 'new'; t.fails = (t.fails || 0) + 1; if (t.fails < 4) setTimeout(() => this.tiles.get(t.key) === t && this.requestHeights(t), 1500 * t.fails); return; }
@@ -256,7 +217,24 @@ export class World {
   queueBuild(t) { if (!this.buildQueue.includes(t)) this.buildQueue.push(t); }
   buildTile(t) {
     if (this.tiles.get(t.key) !== t || t.state !== 'ready') return;
-    const geo = tileGeometry(this.frame, this.terrain, Z, t.tx, t.ty, t.wantSeg);
+    const seg = t.wantSeg;
+    if (this.loader.worker) {
+      // off the main thread: the worker holds its own copy of the heights
+      if (t.building) { t.rebuild = true; return; }
+      t.building = true;
+      const f = this.frame;
+      this.loader.request({ kind: 'mesh', z: Z, tx: t.tx, ty: t.ty, seg, drop: 0, frame: { lat0: f.lat0, lon0: f.lon0, kx: f.kx, kz: f.kz }, priority: -1 }).then((r) => {
+        t.building = false;
+        if (this.disposed || this.tiles.get(t.key) !== t || !r.ok) return;
+        this.uploadQueue.unshift(() => this.applyGeometry(t, gridGeometry(r), seg));
+        if (t.rebuild) { t.rebuild = false; this.queueBuild(t); }
+      });
+      return;
+    }
+    this.applyGeometry(t, tileGeometry(this.frame, this.terrain, Z, t.tx, t.ty, seg), seg);
+  }
+  applyGeometry(t, geo, seg) {
+    if (this.tiles.get(t.key) !== t) { geo.dispose(); return; }
     if (!t.mesh) {
       t.mesh = new THREE.Mesh(geo, groundMaterial());
       t.mesh.receiveShadow = this.q.shadows;
@@ -266,7 +244,7 @@ export class World {
       this.dressTile(t);
       this.stats.tiles++;
     } else { t.mesh.geometry.dispose(); t.mesh.geometry = geo; }
-    t.seg = t.wantSeg;
+    t.seg = seg;
   }
   requestImagery(t, forTrees = false) {
     const k = Math.max(t.wantK, forTrees ? 1 : 0), n = 2 ** k, zi = Z + k;
@@ -347,6 +325,7 @@ export class World {
   }
   dropTile(t) {
     this.tiles.delete(t.key);
+    this.loader.forget(Z, t.tx, t.ty);
     this.terrain.dropTile(t.tx, t.ty);
     if (t.mesh) { this.root.remove(t.mesh); t.mesh.geometry.dispose(); if (t.mesh.material.map !== placeholder) t.mesh.material.map.dispose(); t.mesh.material.dispose(); }
     if (t.trees) { this.root.remove(t.trees); t.trees.dispose(); this.unindexTrees(t); }

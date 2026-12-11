@@ -16,7 +16,8 @@ import { ResScaler } from './perf.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const RADIUS = 5000;       // trails loaded around the start
+const RADIUS = 5000;
+async function fetchJson(url, ms) { const c = new AbortController(); const t = setTimeout(() => c.abort(), ms); try { const r = await fetch(url, { signal: c.signal }); if (!r.ok) throw new Error(r.status); return await r.json(); } finally { clearTimeout(t); } }       // trails loaded around the start
 const FREE_R = 6500;       // free-ride limit
 const isTouch = matchMedia('(pointer:coarse)').matches || 'ontouchstart' in window;
 document.body.classList.toggle('touch', isTouch);
@@ -178,9 +179,13 @@ async function startRide(p) {
   const token = {}; ride = { token, place: p, frame, routes: [], listed: [], run: null, lift: null, cam: 0, startAlt: 0, placeKey: `${p.lat.toFixed(3)},${p.lon.toFixed(3)}` };
   world.update(0, 0);
 
-  // map data in parallel with the terrain; never block on it for long
+  // map data in parallel with the terrain; never block on it for long.
+  // Featured spots ship pre-baked data with the site; anywhere else asks Overpass (with retries in the background).
   let osm = null, osmErr = null;
-  const osmP = overpass(areaQuery(p.lat, p.lon, RADIUS), { ms: 25000 }).then((j) => { osm = j; }).catch((e) => { osmErr = e; });
+  const spot = p.id ? findFeatured(p.id) : FEATURED.find((f) => Math.abs(f.lat - p.lat) < 0.01 && Math.abs(f.lon - p.lon) < 0.015);
+  const fromSpot = spot ? fetchJson(`data/spots/${spot.id}.json`, 10000).catch(() => null) : Promise.resolve(null);
+  const osmP = fromSpot.then((j) => j && j.elements ? j : overpass(areaQuery(p.lat, p.lon, RADIUS), { ms: 25000 }))
+    .then((j) => { osm = j; }).catch((e) => { osmErr = e; });
   const t0 = performance.now();
   await new Promise((resolve) => {
     const tick = () => {
@@ -210,9 +215,16 @@ async function startRide(p) {
     world.setSigns(ride.listed);
     renderTrails();
   };
-  if (osm) applyOsm(); else osmP.then(() => { applyOsm(); if (osmErr && ride?.token === token) toast('Could not reach the map server for trails. Free-ride the terrain, or try again later.', 6000); });
-  if (osmErr) toast('Could not reach the map server for trails. Free-ride the terrain, or try again later.', 6000);
-
+  const retry = (n) => {
+    if (ride?.token !== token || osm) return;
+    if (n > 6) { toast('The trail map server is still busy. Free-ride the mountain, or come back in a bit.', 6000); return; }
+    setTimeout(() => {
+      if (ride?.token !== token) return;
+      overpass(areaQuery(p.lat, p.lon, RADIUS), { ms: 30000 }).then((j) => { osm = j; applyOsm(); toast('Trails loaded.', 2500); }).catch(() => retry(n + 1));
+    }, 6000 + n * 8000);
+  };
+  if (osm) applyOsm();
+  else osmP.then(() => { if (osm) applyOsm(); else { toast('Trail map server is busy. Retrying in the background, ride on.', 5000); retry(0); } });
   // the rider
   if (!bike) bike = newBike(0, 0, 0);
   if (!rider) { rider = buildRider(); S.scene.add(rider); }

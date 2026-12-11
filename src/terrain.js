@@ -4,15 +4,16 @@ import { lonToPx, latToPx, tileKey } from './geo.js';
 
 export class Terrain {
   constructor(frame, z = 14) {
-    this.frame = frame; this.z = z; this.tiles = new Map(); this.fallback = 0; this.features = null;
+    this.frame = frame; this.z = z; this.tiles = new Map(); this.fast = new Map(); this.lastK = -1; this.lastT = null; this.fallback = 0; this.features = null;
     // local x/z -> global pixel at zoom z: x is linear in lon; y needs the mercator formula (cheap enough)
     this.pxPerM = 256 * 2 ** z / 360 / frame.kx;
   }
   setTile(tx, ty, heights) {
     this.tiles.set(tileKey(this.z, tx, ty), heights);
+    this.fast.set(tx * 65536 + ty, heights); this.lastK = -1;
     if (this.tiles.size === 1) this.fallback = heights[128 * 256 + 128];
   }
-  dropTile(tx, ty) { this.tiles.delete(tileKey(this.z, tx, ty)); }
+  dropTile(tx, ty) { this.tiles.delete(tileKey(this.z, tx, ty)); this.fast.delete(tx * 65536 + ty); this.lastK = -1; }
   hasTile(tx, ty) { return this.tiles.has(tileKey(this.z, tx, ty)); }
   toPx(x, z) {
     const f = this.frame;
@@ -20,8 +21,9 @@ export class Terrain {
   }
   // height of global pixel centre (ix, iy); null when its tile isn't loaded
   pix(ix, iy) {
-    const tx = ix >> 8, ty = iy >> 8;
-    const t = this.tiles.get(tileKey(this.z, tx, ty));
+    const k = (ix >> 8) * 65536 + (iy >> 8);
+    let t;
+    if (k === this.lastK) t = this.lastT; else { t = this.fast.get(k) || null; this.lastK = k; this.lastT = t; }
     return t ? t[(iy & 255) * 256 + (ix & 255)] : null;
   }
   // bilinear height at global pixel coords (px, py)

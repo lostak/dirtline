@@ -1,5 +1,15 @@
 // Loads and decodes map tiles off the main thread so the game never stutters while the world streams in.
 import { decodeHeights, findTrees } from './decode.js';
+import { Terrain } from './terrain.js';
+import { buildGrid } from './grid.js';
+
+// the worker's own copy of the heights, per zoom, for building meshes here
+const stores = new Map();
+const storeFor = (z, frame) => {
+  let s = stores.get(z);
+  if (!s) { s = new Terrain(frame || { lat0: 0, lon0: 0, kx: 1, kz: 1 }, z); stores.set(z, s); }
+  return s;
+};
 
 async function fetchBitmap(url, ms) {
   const ctrl = new AbortController();
@@ -19,7 +29,14 @@ self.onmessage = async (e) => {
       const cv = new OffscreenCanvas(256, 256), g = cv.getContext('2d', { willReadFrequently: true });
       g.drawImage(bmp, 0, 0); bmp.close && bmp.close();
       const h = decodeHeights(g.getImageData(0, 0, 256, 256).data, 256);
-      self.postMessage({ id: m.id, ok: true, heights: h }, [h.buffer]);
+      if (m.keep) { storeFor(m.z).setTile(m.tx, m.ty, h); const copy = h.slice(); self.postMessage({ id: m.id, ok: true, heights: copy }, [copy.buffer]); }
+      else self.postMessage({ id: m.id, ok: true, heights: h }, [h.buffer]);
+    } else if (m.kind === 'mesh') {
+      const st = storeFor(m.z);
+      const g = buildGrid(m.frame, st, m.z, m.tx, m.ty, m.seg, m.drop || 0);
+      self.postMessage({ id: m.id, ok: true, ...g }, [g.pos.buffer, g.nor.buffer, g.uv.buffer, g.idx.buffer]);
+    } else if (m.kind === 'forget') {
+      const st = stores.get(m.z); if (st) st.dropTile(m.tx, m.ty);
     } else if (m.kind === 'image') {
       const N = m.size, cv = new OffscreenCanvas(N, N), g = cv.getContext('2d', { willReadFrequently: true });
       g.fillStyle = '#56603f'; g.fillRect(0, 0, N, N);

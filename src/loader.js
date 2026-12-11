@@ -40,6 +40,7 @@ export class Loader {
       this.run(job).then((r) => { this.active--; resolve(r); this.pump(); });
     }
   }
+  forget(z, tx, ty) { if (this.worker) this.worker.postMessage({ kind: 'forget', z, tx, ty }); }
   reprioritize(fn) { for (const q of this.queue) q.job.priority = fn(q.job); }
   run(job) {
     if (this.worker) {
@@ -92,7 +93,7 @@ export async function fetchTimeout(url, opts = {}, ms = 15000) {
   try { return await fetch(url, { ...opts, signal: ctrl.signal }); } finally { clearTimeout(t); }
 }
 
-const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
+const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
 const CACHE = 'dirtline-osm-v1';
 let bestMirror = 0;
 // Overpass with mirrors, an overall budget and a persistent cache (a place you've ridden loads instantly).
@@ -107,6 +108,8 @@ export async function overpass(query, { signal, ms = 20000 } = {}) {
       const res = await fetchTimeout(OVERPASS[i], { method: 'POST', body: 'data=' + encodeURIComponent(query), headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal }, ms);
       if (!res.ok) throw new Error('Overpass ' + res.status);
       const json = await res.json();
+      if (!json || !Array.isArray(json.elements)) throw new Error('Overpass: bad reply');
+      if (json.remark && /runtime error|timed out|out of memory/i.test(json.remark) && !json.elements.length) throw new Error('Overpass: ' + json.remark);
       bestMirror = i;
       try { if (self.caches) await (await caches.open(CACHE)).put(key, new Response(JSON.stringify(json), { headers: { 'Content-Type': 'application/json' } })); } catch { /* full */ }
       return json;
