@@ -20,6 +20,7 @@ import { Dust } from './fx.js';
 import { Together } from './together.js';
 import { Progress, GEAR, gearItem } from './progress.js';
 import { Profile } from './profile.js';
+import { Account } from './account.js';
 import { cellOf } from './crew.js';
 
 const $ = (id) => document.getElementById(id);
@@ -420,10 +421,11 @@ $('trailList').addEventListener('click', (e) => {
 });
 
 // ---------- settings panel ----------
+let nameSyncT = 0;
 $('riderName').addEventListener('input', (e) => {
   const v = e.target.value.trim(), ok = NAME_RE.test(v);
   e.target.classList.toggle('bad', !ok);
-  if (ok) { settings.rider = v; saveSettings(); together.rename(); }
+  if (ok) { settings.rider = v; saveSettings(); together.rename(); clearTimeout(nameSyncT); nameSyncT = setTimeout(() => account.sync(false), 1500); }
 });
 document.querySelectorAll('.lbset').forEach((e) => e.classList.toggle('hide', !LEADERBOARDS_LIVE));
 function renderSettings() {
@@ -890,12 +892,28 @@ function equip(kind, id) {
   settings[kind] = id; saveSettings();
   if (rider) { const vis = rider.visible; S.scene.remove(rider); rider = buildRider(lookOf(settings)); rider.visible = vis; S.scene.add(rider); }
   together.rename();
+  account.sync(false);
 }
 const profile = new Profile({ progress, settings, equip, imperial: () => settings.units === 'imperial' });
 profile.onShow = () => sound.chime(true);
 $('bProf').onclick = () => { togglePanel('prof'); if (openPanel === 'prof') profile.render(); };
 $('openGarage').onclick = () => { profile.tab = 'gear'; togglePanel('prof'); profile.render(); };
 profile.badge();
+// accounts (Continue with Google): progress, gear and name follow you to every device
+const account = new Account({ progress, settings, saveSettings, onChange: renderAccount, award: (l) => award(l), onSynced: () => { if (rider) { const vis = rider.visible; S.scene.remove(rider); rider = buildRider(lookOf(settings)); rider.visible = vis; S.scene.add(rider); } together.rename(); profile.badge(); } });
+function renderAccount() {
+  const el = $('profAcct'), on = account.google || account.user;
+  el.classList.toggle('hide', !on);
+  if (!on) return;
+  el.innerHTML = account.user
+    ? `<span>Signed in as <b>${esc(account.name)}</b>. Progress, gear and times sync to your account.</span><button class="btn sm" id="acctOut">Sign out</button>`
+    : `<span>Keep your progress, gear and times on every device.</span><button class="btn go sm gbtn" id="acctIn"><svg viewBox="0 0 24 24" width="16" height="16"><path fill="#4285F4" d="M22.6 12.3c0-.8-.1-1.6-.2-2.3H12v4.4h6a5.1 5.1 0 0 1-2.2 3.4v2.8h3.6c2-1.9 3.2-4.7 3.2-8.3z"/><path fill="#34A853" d="M12 23c3 0 5.5-1 7.3-2.7l-3.6-2.8c-1 .7-2.2 1.1-3.7 1.1-2.9 0-5.3-1.9-6.2-4.5H2.1v2.9A11 11 0 0 0 12 23z"/><path fill="#FBBC05" d="M5.8 14.1a6.6 6.6 0 0 1 0-4.2V7H2.1a11 11 0 0 0 0 10z"/><path fill="#EA4335" d="M12 5.4c1.6 0 3.1.6 4.2 1.7l3.2-3.2A11 11 0 0 0 2.1 7l3.7 2.9C6.7 7.3 9.1 5.4 12 5.4z"/></svg>Continue with Google</button>`;
+  const i = $('acctIn'), o = $('acctOut');
+  if (i) i.onclick = () => { progress.save(true); account.signIn().catch(() => toast('Google sign-in is not available right now.')); };
+  if (o) o.onclick = () => account.signOut();
+  if (account.user && openPanel === 'prof') profile.render();
+}
+account.init();
 const award = (list) => { if (list && list.length) { profile.announce(list); progress.save(); } };
 // the "cleaned out" check needs every named bike trail at this place, keyed the same way as ridden trails
 const trailId = (r) => `${placeOf(r)}:${routeKey(r)}`;
@@ -907,7 +925,7 @@ function trackProgress(dt, now) {
   progress.ride(dt, { speed: bike.speed, dy, onLift: !!ride.lift, air: !bike.grounded });
   if (together.local.some((r) => r.d < 80)) progress.together(dt);
   if (now - progT > 1000) { progT = now; award(progress.check()); }
-  if (now - saveT > 5000) { saveT = now; progress.save(); }
+  if (now - saveT > 5000) { saveT = now; progress.save(); account.tick(); }
 }
 addEventListener('pagehide', () => progress.save(true));
 
@@ -948,4 +966,4 @@ if (qs.get('at')) {
   const challenge = g && g.length ? { ghost: g, time: Number(qs.get('gt')) || 0 } : null;
   if (Number.isFinite(lat) && Number.isFinite(lon)) startRide({ ...(f || {}), name: qs.get('n') || (f && f.name) || 'Trails', lat, lon, trail: qs.get('t') || undefined, challenge, crew: (qs.get('crew') || '').toUpperCase() || undefined });
 } else showPicker();
-window.__dirtline = { renderer: S.renderer, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile };
+window.__dirtline = { renderer: S.renderer, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account };

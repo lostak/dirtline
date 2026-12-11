@@ -170,6 +170,10 @@ kbd{font:600 12px Inter;padding:1px 6px;border-radius:6px;border:1px solid var(-
 #bCrew,#bProf{position:relative}
 .lvlb{position:absolute;bottom:-5px;right:-5px;min-width:19px;height:19px;border-radius:10px;background:#ffb347;color:#1a1208;font:800 11px/19px Inter,sans-serif;text-align:center;padding:0 4px}
 #bProf.new::after{content:"";position:absolute;top:-3px;left:-3px;width:11px;height:11px;border-radius:50%;background:#ff5a36;border:2px solid #0c1411}
+.acct{display:flex;align-items:center;gap:10px;margin:0 12px 12px;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.05);font-size:12.5px;color:var(--dim)}
+.acct span{flex:1}
+.acct b{color:var(--ink)}
+.gbtn{display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
 .proflevel{display:flex;align-items:center;gap:14px;padding:0 16px 12px}
 .proflevel .lvl{display:grid;place-items:center;width:62px;height:62px;border-radius:16px;background:linear-gradient(135deg,#ffb347,#ff7a2f);color:#1a1208;flex:0 0 auto}
 .proflevel .lvl b{font:800 28px/1 "Barlow Condensed"}
@@ -403,6 +407,7 @@ body.touch #prompt{bottom:calc(190px + var(--sab))}
 <aside id="prof" class="panel glass hide">
   <header><h2>Rider</h2><button class="icon-btn" data-close aria-label="Close">✕</button></header>
   <div id="profLevel" class="proflevel"></div>
+  <div id="profAcct" class="acct hide"></div>
   <div class="tabs" id="profTabs"><button class="on" data-k="ach">Achievements</button><button data-k="gear">Garage</button><button data-k="stats">Stats</button></div>
   <div class="body" id="profBody"></div>
   <div id="profHint" class="glass"></div>
