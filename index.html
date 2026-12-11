@@ -59,6 +59,8 @@ kbd{font:600 12px Inter;padding:1px 6px;border-radius:6px;border:1px solid var(-
 .tag{margin:6px 0 0;color:var(--dim);font-size:14px}
 #search{display:flex;gap:8px;margin-top:14px}
 #nearMe{padding:0 12px}
+#riderName{width:150px;height:36px;border-radius:10px;border:1px solid var(--line);background:rgba(0,0,0,.25);color:var(--ink);padding:0 10px;font:inherit;user-select:text;-webkit-user-select:text}
+#riderName.bad{border-color:#ff5a36}
 #search input{flex:1;height:44px;border-radius:12px;border:1px solid var(--line);background:rgba(0,0,0,.25);color:var(--ink);padding:0 14px;font:inherit}
 .tabs{display:flex;gap:6px;padding:0 20px 10px}
 .tabs button{padding:7px 12px;border-radius:999px;font-size:13px;font-weight:600;color:var(--dim);border:1px solid transparent}
@@ -127,6 +129,16 @@ kbd{font:600 12px Inter;padding:1px 6px;border-radius:6px;border:1px solid var(-
 #result{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);padding:22px 26px;text-align:center;width:min(440px,92vw)}
 #result .rk{font:700 13px Inter;letter-spacing:.1em;text-transform:uppercase;color:var(--acc2)}
 #result h3{font:800 64px "Barlow Condensed";line-height:1;margin:4px 0}
+#resBoard{margin-top:12px;text-align:left}
+#result:not(.hide) ~ #tut{display:none}
+#resBoard .lbh{font-size:13.5px;margin:0 0 6px;text-align:center}
+#resBoard .lb{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+#resBoard .lb li{display:flex;align-items:center;gap:10px;padding:5px 10px;border-radius:10px;background:rgba(255,255,255,.05);min-height:36px}
+#resBoard .lb li.me{background:rgba(255,122,47,.16)}
+#resBoard .lb .n{width:18px;color:var(--dim);font-weight:700}
+#resBoard .lb .who{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#resBoard .lb .t{font:700 17px "Barlow Condensed";letter-spacing:.02em}
+#resBoard .lb .btn.sm{min-height:30px;padding:0 10px}
 #result .row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:14px}
 #count{position:absolute;inset:0;display:grid;place-items:center;font:800 140px "Barlow Condensed";text-shadow:0 6px 30px rgba(0,0,0,.6);pointer-events:none}
 
@@ -260,7 +272,7 @@ body.touch #prompt{bottom:calc(190px + var(--sab))}
   </div>
   <div id="mini" class="glass"><canvas id="miniC" width="340" height="340"></canvas></div>
   <div id="toast" class="glass hide"></div>
-  <div id="result" class="glass hide"><div class="rk" id="resKind">Finished</div><h3 id="resTime">0:00.00</h3><div id="resSub" class="muted"></div>
+  <div id="result" class="glass hide"><div class="rk" id="resKind">Finished</div><h3 id="resTime">0:00.00</h3><div id="resSub" class="muted"></div><div id="resBoard"></div>
     <div class="row"><button class="btn go" id="resChallenge">Challenge a friend</button><button class="btn" id="resAgain">Ride it again <kbd>R</kbd></button><button class="btn" id="resClose">Close</button></div></div>
   <div id="count" class="hide"></div>
   <div id="tut" class="glass hide"><div class="n" id="tutN">1/6</div><div class="t" id="tutT"></div><button class="btn sm" id="tutSkip">Skip</button></div>
@@ -290,6 +302,10 @@ body.touch #prompt{bottom:calc(190px + var(--sab))}
     <div class="set"><label>Bike</label><div class="seg" data-set="frame"><button data-v="orange">Orange</button><button data-v="teal">Teal</button><button data-v="lime">Lime</button><button data-v="red">Red</button><button data-v="black">Black</button></div></div>
     <div class="set"><label>Jersey</label><div class="seg" data-set="jersey"><button data-v="blue">Blue</button><button data-v="black">Black</button><button data-v="red">Red</button><button data-v="yellow">Yellow</button><button data-v="green">Green</button></div></div>
     <div class="set"><label>Sound</label><div class="seg" data-set="sound"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
+    <div class="sec lbset">Leaderboards</div>
+    <div class="set lbset"><label>Online times</label><div class="seg" data-set="online"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
+    <div class="set lbset"><label for="riderName">Rider name</label><input id="riderName" maxlength="16" autocomplete="off" spellcheck="false"></div>
+    <p class="muted lbset" style="padding:0 10px;font-size:12.5px">Finished runs post your time, name and ghost to a public leaderboard per trail. No account or personal data: just a random id stored in this browser.</p>
     <div class="sec">Controls</div>
     <div class="keys">
       <kbd>W / ↑</kbd><span>Pedal · in the air: nose down</span>
