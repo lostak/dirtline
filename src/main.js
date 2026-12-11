@@ -330,7 +330,7 @@ $('bExit').onclick = exitRide;
 $('loadBack').onclick = exitRide;
 
 // ---------- trails panel ----------
-let openPanel = null, trailTab = 'mtb';
+let openPanel = null, trailTab = 'mtb', trailSort = 'near', trailQ = '';
 function togglePanel(id) {
   if (openPanel && openPanel !== id) $(openPanel).classList.add('hide');
   openPanel = openPanel === id ? null : id;
@@ -340,11 +340,16 @@ function togglePanel(id) {
 document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => togglePanel(b.closest('.panel').id)));
 $('bTrails').onclick = () => togglePanel('trails');
 $('bSettings').onclick = () => { renderSettings(); togglePanel('settings'); };
+$('trailQ').addEventListener('input', (e) => { trailQ = e.target.value.trim().toLowerCase(); renderTrails(); });
+document.querySelectorAll('#trailSort button').forEach((b) => b.addEventListener('click', () => {
+  trailSort = b.dataset.v; document.querySelectorAll('#trailSort button').forEach((x) => x.classList.toggle('on', x === b)); renderTrails();
+}));
 document.querySelectorAll('#trailTabs button').forEach((b) => b.addEventListener('click', () => {
   trailTab = b.dataset.k; document.querySelectorAll('#trailTabs button').forEach((x) => x.classList.toggle('on', x === b)); renderTrails();
 }));
 const difIcon = (d, est) => `<span class="dif ${d >= 0 ? 'd' + d : 'dn'}${est ? ' est' : ''}"${est ? ' title="Not rated on the map: estimated from the slope"' : ''}></span>`;
 const fmtLen = (m) => settings.units === 'imperial' ? `${(m / 1609.34).toFixed(m > 1609 ? 1 : 2)} mi` : m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`;
+const fmtAway = (m) => (m < 30 ? 'You are here' : m < 300 ? `${settings.units === 'imperial' ? Math.round(m * 3.281 / 10) * 10 + ' ft' : Math.round(m / 10) * 10 + ' m'} away` : `${fmtLen(m)} away`);
 const fmtAlt = (m) => settings.units === 'imperial' ? `${Math.round(m * 3.281).toLocaleString()} ft` : `${Math.round(m).toLocaleString()} m`;
 function renderTrails() {
   if (!ride || openPanel !== 'trails') return;
@@ -354,12 +359,16 @@ function renderTrails() {
     el.innerHTML = lifts.length ? lifts.map((l, i) => `<button class="trow" data-lift="${i}"><span class="dif lift"></span><span class="nm">${esc(l.name)}</span><span class="mt">${fmtLen(l.len)}</span></button>`).join('') : '<p class="muted" style="padding:10px">No bike-friendly lifts mapped here.</p>';
     return;
   }
-  const list = ride.listed.filter((r) => r.kind === trailTab);
+  const away = (r) => (bike ? Math.hypot(r.pts[0].x - bike.p.x, r.pts[0].z - bike.p.z) : 0);
+  const list = ride.listed.filter((r) => r.kind === trailTab && (!trailQ || (r.name || '').toLowerCase().includes(trailQ)));
+  if (trailSort === 'near') list.sort((a, b) => away(a) - away(b));
+  else if (trailSort === 'drop') list.sort((a, b) => (b.drop || 0) - (a.drop || 0));
+  else list.sort((a, b) => (a.diff < 0 ? 9 : a.diff) - (b.diff < 0 ? 9 : b.diff) || (b.drop || 0) - (a.drop || 0));
   if (!ride.listed.length && !ride.routes.length) { el.innerHTML = '<p class="muted" style="padding:10px">Loading trails from OpenStreetMap…</p>'; return; }
   el.innerHTML = list.length ? list.slice(0, 200).map((r, i) => {
     const best = records.get(ride.placeKey, routeKey(r));
-    return `<button class="trow" data-r="${ride.listed.indexOf(r)}">${difIcon(r.diff, r.diffEst)}<span class="nm">${esc(r.name)}</span><span class="mt">${fmtLen(r.len)} · ↓${fmtAlt(r.drop || 0)}${best ? `<br>best ${fmtTime(best.time)}` : ''}</span></button>`;
-  }).join('') : `<p class="muted" style="padding:10px">No ${trailTab === 'mtb' ? 'named bike trails' : trailTab === 'run' ? 'ski runs' : 'long paths'} mapped within 5 km. ${trailTab === 'mtb' ? 'Try ski runs or free-ride the mountain.' : ''}</p>`;
+    return `<button class="trow" data-r="${ride.listed.indexOf(r)}">${difIcon(r.diff, r.diffEst)}<span class="nm">${esc(r.name)}${r.gravity ? '<span class="pk">PARK</span>' : ''}<br><small class="muted">${fmtAway(away(r))}</small></span><span class="mt">${fmtLen(r.len)} · ↓${fmtAlt(r.drop || 0)}${best ? `<br>best ${fmtTime(best.time)}` : ''}</span></button>`;
+  }).join('') : trailQ ? `<p class="muted" style="padding:10px">No trail here matches “${esc(trailQ)}”.</p>` : `<p class="muted" style="padding:10px">No ${trailTab === 'mtb' ? 'named bike trails' : trailTab === 'run' ? 'ski runs' : 'long paths'} mapped within 5 km. ${trailTab === 'mtb' ? 'Try ski runs or free-ride the mountain.' : ''}</p>`;
 }
 $('trailList').addEventListener('click', (e) => {
   const b = e.target.closest('.trow'); if (!b || !ride) return;
