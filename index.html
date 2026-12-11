@@ -122,6 +122,10 @@ kbd{font:600 12px Inter;padding:1px 6px;border-radius:6px;border:1px solid var(-
 #mini{position:absolute;right:calc(18px + var(--sar));bottom:calc(18px + var(--sab));width:170px;height:170px;border-radius:50%;overflow:hidden;padding:0}
 #mini canvas{width:100%;height:100%;display:block}
 #toast{position:absolute;left:50%;top:calc(80px + var(--sat));transform:translateX(-50%);padding:8px 14px;font-size:14px;transition:opacity .3s}
+#result{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);padding:22px 26px;text-align:center;width:min(440px,92vw)}
+#result .rk{font:700 13px Inter;letter-spacing:.1em;text-transform:uppercase;color:var(--acc2)}
+#result h3{font:800 64px "Barlow Condensed";line-height:1;margin:4px 0}
+#result .row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:14px}
 #count{position:absolute;inset:0;display:grid;place-items:center;font:800 140px "Barlow Condensed";text-shadow:0 6px 30px rgba(0,0,0,.6);pointer-events:none}
 
 /* side panels */
@@ -253,6 +257,8 @@ body.touch #prompt{bottom:calc(190px + var(--sab))}
   </div>
   <div id="mini" class="glass"><canvas id="miniC" width="340" height="340"></canvas></div>
   <div id="toast" class="glass hide"></div>
+  <div id="result" class="glass hide"><div class="rk" id="resKind">Finished</div><h3 id="resTime">0:00.00</h3><div id="resSub" class="muted"></div>
+    <div class="row"><button class="btn go" id="resChallenge">Challenge a friend</button><button class="btn" id="resAgain">Ride it again <kbd>R</kbd></button><button class="btn" id="resClose">Close</button></div></div>
   <div id="count" class="hide"></div>
   <div id="tut" class="glass hide"><div class="n" id="tutN">1/6</div><div class="t" id="tutT"></div><button class="btn sm" id="tutSkip">Skip</button></div>
 </div>

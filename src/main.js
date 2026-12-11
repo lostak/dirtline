@@ -7,7 +7,7 @@ import { World, QUALITY } from './world.js';
 import { areaQuery, parseArea, DIFF } from './trails.js';
 import { newBike, step, placeBike, forwardOf, TUNING } from './bike.js';
 import { buildRider, poseRider } from './model.js';
-import { mergeRoutes, listRoutes, Run, Records, fmtTime, ghostAt } from './runs.js';
+import { mergeRoutes, listRoutes, Run, Records, fmtTime, ghostAt, encodeGhost, decodeGhost } from './runs.js';
 import { Globe } from './globe.js';
 import { FEATURED, findFeatured } from './spots.js';
 import { Sound } from './sound.js';
@@ -240,7 +240,7 @@ async function startRide(p) {
   camInit = true;
   // compile everything once now, so the first seconds of riding don't hitch
   try { S.renderer.compile(S.scene, S.camera); } catch { /* fine */ }
-  if (start.route) prepareRun(start.route, false);
+  if (start.route) prepareRun(start.route, !!p.challenge);
   if (!settings.tutDone) startTutorial();
 }
 
@@ -357,25 +357,45 @@ function prepareRun(r, countdown) {
   const run = new Run(r);
   run.best = (records.get(ride.placeKey, r.id) || {}).time || 0;
   run.ghostData = (records.get(ride.placeKey, r.id) || {}).ghost || null;
+  if (ride.place.challenge && (ride.place.trail === r.id || ride.place.trail === r.name)) { run.rival = ride.place.challenge; }
   ride.run = run;
+  $('result').classList.add('hide');
   $('runBox').classList.remove('hide');
   $('runTime').textContent = '0:00.00';
-  $('runInfo').innerHTML = `${difIcon(r.diff)} ${esc(r.name)} · ${fmtLen(r.len)}${run.best ? ` · best ${fmtTime(run.best)}` : ''}`;
+  $('runInfo').innerHTML = `${difIcon(r.diff)} ${esc(r.name)} · ${fmtLen(r.len)}${run.rival ? ` · beat ${fmtTime(run.rival.time)}` : run.best ? ` · best ${fmtTime(run.best)}` : ''}`;
   if (countdown) {
     ride.count = 3.2;
   } else run.start();
   updateTrailChip();
 }
-function restartRun() { if (ride && ride.run) teleportToRoute(ride.run.route); }
+function restartRun() { const r = ride && (ride.run ? ride.run.route : ride.lastRun && ride.lastRun.route); if (r) teleportToRoute(r); }
 function finishRun(res) {
   const run = ride.run;
   if (res === 'finished') {
     const r = records.submit(ride.placeKey, run.route.id, run.t, run.ghost);
-    pop(r.best ? 'New best!' : 'Finished', `${esc(run.route.name)} · ${fmtTime(run.t)}${r.prev ? ` (best ${fmtTime(Math.min(r.prev, run.t))})` : ''}`, r.best ? 'best' : '');
-    sound.chime(true);
+    const beat = run.rival ? run.t < run.rival.time : null;
+    $('resKind').textContent = beat === true ? 'Challenge won' : beat === false ? 'Challenge lost' : r.best ? 'New best' : 'Finished';
+    $('resTime').textContent = fmtTime(run.t);
+    $('resSub').innerHTML = `${difIcon(run.route.diff)} ${esc(run.route.name)}${run.rival ? ` · their time ${fmtTime(run.rival.time)}` : r.prev ? ` · best ${fmtTime(Math.min(r.prev, run.t))}` : ''}`;
+    $('result').classList.remove('hide');
+    ride.lastRun = { route: run.route, time: run.t, ghost: run.ghost.slice() };
+    sound.chime(beat !== false);
   } else { pop('Off course', 'The run timer stopped. Press R to try again.', 'bad'); sound.chime(false); }
   setTimeout(() => { if (ride && ride.run === run) { ride.run = null; $('runBox').classList.add('hide'); ghostModel.visible = false; } }, 3500);
 }
+function challengeLink(lr) {
+  const p = ride.place;
+  const q = new URLSearchParams({ at: `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`, n: p.name, t: lr.route.id, gt: lr.time.toFixed(2), g: encodeGhost(lr.ghost) });
+  if (p.id) q.set('s', p.id);
+  return `${location.origin}${location.pathname}?${q}`;
+}
+$('resChallenge').onclick = async () => {
+  if (!ride || !ride.lastRun) return;
+  const url = challengeLink(ride.lastRun), text = `Beat my ${fmtTime(ride.lastRun.time)} on ${ride.lastRun.route.name} at ${ride.place.name} in Dirtline`;
+  try { if (navigator.share) await navigator.share({ title: 'Dirtline challenge', text, url }); else { await navigator.clipboard.writeText(`${text}: ${url}`); toast('Challenge link copied'); } } catch { /* cancelled */ }
+};
+$('resAgain').onclick = () => { $('result').classList.add('hide'); if (ride && ride.lastRun) teleportToRoute(ride.lastRun.route); };
+$('resClose').onclick = () => $('result').classList.add('hide');
 
 // ---------- lifts ----------
 function liftEnds(l) {
@@ -600,8 +620,8 @@ function frame() {
   ride.crank = (ride.crank || 0) + crankRate * dt;
   poseRider(rider, { wheel: bike.wheel, crank: ride.crank, crouch: Math.max(bike.charge, bike.grounded ? 0 : 0.25), steer: bike.steer, susp: bike.susp, crashed: bike.crashed > 0, spin: bike.crashSpin, fwdLean: inp.lean });
   // ghost
-  if (ride.run && ride.run.state === 'running' && ride.run.ghostData) {
-    const g = ghostAt(ride.run.ghostData, ride.run.t);
+  if (ride.run && ride.run.state === 'running' && (ride.run.rival || ride.run.ghostData)) {
+    const g = ride.run.rival ? ghostAt(ride.run.rival.ghost, ride.run.t, 0.2) : ghostAt(ride.run.ghostData, ride.run.t);
     ghostModel.visible = !!g && !g.done;
     if (g) { ghostModel.position.set(g.x, g.y, g.z); ghostModel.rotation.set(0, g.yaw, 0); poseRider(ghostModel, { wheel: ride.run.t * 20, crank: 0 }); }
   } else ghostModel.visible = false;
@@ -665,6 +685,8 @@ if (qs.get('at')) {
   const [lat, lon] = qs.get('at').split(',').map(Number);
   const f = findFeatured(qs.get('s') || '');
   showPicker();
-  if (Number.isFinite(lat) && Number.isFinite(lon)) startRide({ ...(f || {}), name: qs.get('n') || (f && f.name) || 'Trails', lat, lon, trail: qs.get('t') || undefined });
+  const g = qs.get('g') ? decodeGhost(qs.get('g')) : null;
+  const challenge = g && g.length ? { ghost: g, time: Number(qs.get('gt')) || 0 } : null;
+  if (Number.isFinite(lat) && Number.isFinite(lon)) startRide({ ...(f || {}), name: qs.get('n') || (f && f.name) || 'Trails', lat, lon, trail: qs.get('t') || undefined, challenge });
 } else showPicker();
 window.__dirtline = { renderer: S.renderer, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings };
