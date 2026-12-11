@@ -120,7 +120,7 @@ function groundStep(world, b, inp, dt, ev) {
   b.yaw = wrap(b.yaw - yawRate * dt);
 
   // lateral velocity: side slopes push, tyres resist
-  w += -G * r.y * 0.35 * dt;
+  w += -G * r.y * (s.onTrail ? 0.08 : 0.35) * dt;   // benched trails cancel most of the side slope
   w *= Math.exp(-(sliding ? 2.5 : 9) * grip * dt);
   if (!sliding) b.skid = Math.max(0, b.skid - dt * 2);
 

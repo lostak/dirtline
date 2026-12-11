@@ -76,9 +76,9 @@ export function fmtTime(s) {
 }
 
 // Ghost playback: position at time t from samples every 0.1 s.
-export function ghostAt(g, t) {
+export function ghostAt(g, t, step = 0.1) {
   const n = g.length / 4; if (!n) return null;
-  const f = Math.min(n - 1, t / 0.1), i = Math.floor(f), k = f - i, j = Math.min(n - 1, i + 1);
+  const f = Math.min(n - 1, t / step), i = Math.floor(f), k = f - i, j = Math.min(n - 1, i + 1);
   const L = (o) => g[i * 4 + o] + (g[j * 4 + o] - g[i * 4 + o]) * k;
   let dy = g[j * 4 + 3] - g[i * 4 + 3]; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
   return { x: L(0), y: L(1), z: L(2), yaw: g[i * 4 + 3] + dy * k, done: f >= n - 1 };
@@ -95,4 +95,42 @@ export class Records {
     try { this.s.setItem(this.key(place, route), JSON.stringify({ time, ghost: ghost.slice(0, 4 * 6000), at: Date.now() })); } catch { /* full */ }
     return { best: true, prev: cur ? cur.time : 0 };
   }
+}
+
+// Challenge links: a ghost packed into the URL. Every 2nd sample (0.2 s). Header: start in whole metres;
+// then each point as a 16-bit delta in decimetres from the previous one.
+const clamp16 = (v) => Math.max(-32768, Math.min(32767, v));
+export function encodeGhost(g) {
+  const n = Math.floor(g.length / 8);
+  if (!n) return '';
+  const out = new Int16Array(3 + n * 3);
+  const hx = Math.round(g[0]), hy = Math.round(g[1]), hz = Math.round(g[2]);
+  out[0] = hx; out[1] = hy; out[2] = hz;
+  let px = hx * 10, py = hy * 10, pz = hz * 10;
+  for (let i = 0; i < n; i++) {
+    const k = 3 + i * 3;
+    out[k] = clamp16(Math.round(g[i * 8] * 10) - px); out[k + 1] = clamp16(Math.round(g[i * 8 + 1] * 10) - py); out[k + 2] = clamp16(Math.round(g[i * 8 + 2] * 10) - pz);
+    px += out[k]; py += out[k + 1]; pz += out[k + 2];
+  }
+  const bytes = new Uint8Array(out.buffer);
+  let bin = ''; for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+// back to the 4-per-sample format ghostAt reads (use step 0.2)
+export function decodeGhost(str) {
+  try {
+    const b = atob(str.replace(/-/g, '+').replace(/_/g, '/'));
+    const bytes = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) bytes[i] = b.charCodeAt(i);
+    const d = new Int16Array(bytes.buffer, 0, Math.floor(bytes.length / 2));
+    if (d.length < 6) return null;
+    let x = d[0] * 10, y = d[1] * 10, z = d[2] * 10;
+    const n = Math.floor((d.length - 3) / 3), g = [];
+    for (let i = 0; i < n; i++) { const k = 3 + i * 3; x += d[k]; y += d[k + 1]; z += d[k + 2]; g.push(x / 10, y / 10, z / 10, 0); }
+    for (let i = 0; i < n; i++) {
+      const a = Math.max(0, i - 1), c = Math.min(n - 1, i + 1);
+      const dx = g[c * 4] - g[a * 4], dz = g[c * 4 + 2] - g[a * 4 + 2];
+      g[i * 4 + 3] = dx || dz ? Math.atan2(-dx, -dz) : (i ? g[(i - 1) * 4 + 3] : 0);
+    }
+    return g;
+  } catch { return null; }
 }

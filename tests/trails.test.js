@@ -113,3 +113,17 @@ test('resample spaces points evenly', () => {
   assert.equal(r[0].x, 0); assert.equal(r[r.length - 1].x, 10);
   assert.ok(Math.abs(r[1].x - 1.5) < 1e-9);
 });
+
+test('challenge ghosts survive the URL round trip', async () => {
+  const { encodeGhost, decodeGhost, ghostAt } = await import('../src/runs.js');
+  const g = [];
+  for (let i = 0; i < 600; i++) g.push(-3200 + i * 1.3, 1800 - i * 0.4, 2500 - i * 0.9, 0);
+  const s = encodeGhost(g);
+  assert.ok(/^[A-Za-z0-9_-]+$/.test(s));
+  assert.ok(s.length < 2500, `length ${s.length}`);
+  const d = decodeGhost(s);
+  assert.equal(d.length / 4, 300);
+  const p = ghostAt(d, 10, 0.2), q = ghostAt(g, 10);
+  assert.ok(Math.abs(p.x - q.x) < 0.3 && Math.abs(p.y - q.y) < 0.3 && Math.abs(p.z - q.z) < 0.3, JSON.stringify([p, q]));
+  assert.equal(decodeGhost('!!!'), null);
+});
