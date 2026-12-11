@@ -42,17 +42,19 @@ async function query(q) {
 async function main() {
   mkdirSync('data/spots', { recursive: true });
   const only = process.env.SPOTS ? process.env.SPOTS.split(',') : null;
-  let ok = 0, fail = 0;
+  let ok = 0, fail = 0, overpassDown = 0;
   for (const f of FEATURED) {
     if (only && !only.includes(f.id)) continue;
     const file = `data/spots/${f.id}.json`;
     const prev = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null;
-    let j = await query(areaQuery(f.lat, f.lon, 5000)), source = 'overpass';
+    // Overpass down for several spots in a row: stop waiting on it and bake the rest from tiles
+    let j = overpassDown >= 3 && overpassDown % 8 ? null : await query(areaQuery(f.lat, f.lon, 5000)), source = 'overpass';
+    overpassDown = j && j.elements ? 0 : overpassDown + 1;
     // Overpass busy: OpenFreeMap vector tiles (paths, tracks, lifts; no ski runs), unless an Overpass bake exists
     if (!(j && j.elements) && !(prev && prev.source !== 'openfreemap')) {
       try { j = await loadAreaFromTiles(f.lat, f.lon, 5000); source = 'openfreemap'; } catch (e) { console.log('  tiles', e.message); j = null; }
     }
-    if (j && j.elements) {
+    if (j && j.elements && j.elements.length) {
       const s = slim(j);
       writeFileSync(file, JSON.stringify({ v: 1, id: f.id, lat: f.lat, lon: f.lon, radius: 5000, source, built: new Date().toISOString().slice(0, 10), attribution: '© OpenStreetMap contributors, ODbL' + (source === 'openfreemap' ? '; tiles by OpenFreeMap / OpenMapTiles' : ''), ...s }));
       console.log(f.id, s.elements.length, 'elements from', source); ok++;
