@@ -52,9 +52,11 @@ export function listRoutes(routes, heightAt, hasAt) {
   return out.sort((x, y) => rank[x.kind] - rank[y.kind] || (y.drop || 0) - (x.drop || 0));
 }
 
-// Measure a route on the terrain: orient it downhill, its drop, steepest sustained grade (over ~50 m),
-// and, for bike trails nobody rated, an estimated difficulty from that grade. False if terrain is missing.
-export const GRADE_STEPS = [0.10, 0.17, 0.26];   // easy < 10 % < intermediate < 17 % < difficult < 26 % < expert
+// Measure a route on the terrain: orient it downhill, its drop, average grade and steepest sustained
+// grade (over ~50 m), and, for bike trails nobody rated, an estimated difficulty. False if terrain is missing.
+// The estimate blends average and steepest grade (calibrated on Whistler's rated trails: EZ Does It
+// green, B-Line / Crank It Up blue, Million Dollar black, Ride Don't Slide double black).
+export const GRADE_STEPS = [13.5, 25, 34];   // score = avg % + 0.3 x steepest %
 export function routeStats(r, heightAt, hasAt) {
   const S = sampleAlong(r.pts, 25);
   if (hasAt && S.some((p) => !hasAt(p.x, p.z))) return false;
@@ -65,8 +67,10 @@ export function routeStats(r, heightAt, hasAt) {
   for (let i = 2; i < h.length; i++) steep = Math.max(steep, (h[i - 2] - h[i]) / 50);
   if (h.length < 3 && r.len > 0) steep = r.drop / r.len;
   r.steep = steep;
+  r.grade = r.len > 0 ? r.drop / r.len : 0;
   if (r.kind === 'mtb' && (r.diff < 0 || r.diffEst)) {
-    r.diff = steep < GRADE_STEPS[0] ? 0 : steep < GRADE_STEPS[1] ? 1 : steep < GRADE_STEPS[2] ? 2 : 3;
+    const score = r.grade * 100 + 0.3 * steep * 100;
+    r.diff = score < GRADE_STEPS[0] ? 0 : score < GRADE_STEPS[1] ? 1 : score < GRADE_STEPS[2] ? 2 : 3;
     r.diffEst = true;
   }
   r.statsOk = true;
