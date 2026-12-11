@@ -128,12 +128,12 @@ test('challenge ghosts survive the URL round trip', async () => {
   assert.equal(decodeGhost('!!!'), null);
 });
 
-test('unrated bike trails get a difficulty from their steepest sustained grade', () => {
+test('unrated bike trails get a difficulty from their average and steepest grade', () => {
   const mk = (diff) => ({ id: 'r', name: 'X', kind: 'mtb', diff, pts: [{ x: 0, z: 0 }, { x: 400, z: 0 }], len: 400 });
   const flat = mk(-1); assert.ok(routeStats(flat, (x) => -x * 0.05)); assert.equal(flat.diff, 0); assert.ok(flat.diffEst);
   const mid = mk(-1); routeStats(mid, (x) => -x * 0.14); assert.equal(mid.diff, 1);
-  // a short 30 % pitch inside an otherwise gentle trail makes it difficult
-  const pitch = mk(-1); routeStats(pitch, (x) => -(x < 200 ? x * 0.05 : x < 300 ? 10 + (x - 200) * 0.22 : 32 + (x - 300) * 0.05)); assert.equal(pitch.diff, 2);
+  // a 100 m, 40 % pitch inside an otherwise gentle trail makes it difficult
+  const pitch = mk(-1); routeStats(pitch, (x) => -(x < 200 ? x * 0.05 : x < 300 ? 10 + (x - 200) * 0.4 : 50 + (x - 300) * 0.05)); assert.equal(pitch.diff, 2);
   const steep = mk(-1); routeStats(steep, (x) => -x * 0.4); assert.equal(steep.diff, 3);
   assert.ok(Math.abs(steep.drop - 160) < 1e-6);
   // mapped ratings win; missing terrain means "not yet"
