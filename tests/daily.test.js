@@ -19,3 +19,11 @@ test('one spot and one trail per UTC day, the same for everyone', () => {
   assert.equal(dailyBoard('2026-12-11'), 'day:2026-12-11');
   assert.equal(msToNextDay(Date.parse('2026-12-11T23:00:00Z')), 3600000);
 });
+
+test('a newly added spot never changes the daily trail for days before it existed', async () => {
+  const { dailySpot } = await import('../src/daily.js');
+  const { FEATURED } = await import('../src/spots.js');
+  const before = FEATURED.filter((s) => !s.added);
+  for (const day of ['2026-12-11', '2026-12-12', '2026-06-01']) assert.equal(dailySpot(day, FEATURED).id, dailySpot(day, before).id);
+  assert.ok(FEATURED.some((s) => s.added && dailySpot(s.added, FEATURED)), 'new parks join the rotation from their day on');
+});

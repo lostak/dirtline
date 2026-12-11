@@ -149,8 +149,9 @@ let tab = 'featured', inView = null, results = [];
 function card(p, i) {
   const stats = p.kind === 'resort' ? [p.runs ? `${p.runs} runs` : '', p.lifts ? `${p.lifts} lifts` : '', p.vert ? `${Math.round(p.vert)} m` : ''].filter(Boolean).join(' · ') : '';
   const pill = p.featured ? `<span class="pill ${p.kind === 'trails' ? 't' : ''}">${p.kind === 'trails' ? 'Trail network' : 'Bike park'}</span>` : p.bike ? '<span class="pill">Bike trails</span>' : '';
+  const fresh = p.featured && p.added && Date.now() - Date.parse(p.added) < 21 * 864e5 ? '<span class="pill new">New</span>' : '';
   const dist = p.dist != null ? `<span>${settings.units === 'imperial' ? Math.round(p.dist / 1609.34) + ' mi' : Math.round(p.dist / 1000) + ' km'} away</span>` : '';
-  return `<button class="card" data-i="${i}"><b>${esc(p.name)}</b><div class="meta">${pill}${dist}<span>${esc(p.place || '')}</span>${stats ? `<span>${esc(stats)}</span>` : ''}</div>${p.blurb ? `<p>${esc(p.blurb)}</p>` : ''}</button>`;
+  return `<button class="card" data-i="${i}"><b>${esc(p.name)}</b><div class="meta">${fresh}${pill}${dist}<span>${esc(p.place || '')}</span>${stats ? `<span>${esc(stats)}</span>` : ''}</div>${p.blurb ? `<p>${esc(p.blurb)}</p>` : ''}</button>`;
 }
 function currentList() { return tab === 'featured' ? FEATURED.map((f) => ({ ...f, featured: true })) : tab === 'nearby' ? inView || [] : results; }
 function dailyCard() {
