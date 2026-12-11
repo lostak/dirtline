@@ -72,11 +72,11 @@ export function networkRows(elements) {
   return out;
 }
 
-async function overpass(q) {
+async function overpass(q, { attempts = 2, ms = 400 * 1000 } = {}) {
   for (const url of OVERPASS) {
-    for (let attempt = 0; attempt < 2; attempt++) {
+    for (let attempt = 0; attempt < attempts; attempt++) {
       try {
-        const r = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'dirtline-index (github.com/lostak/dirtline)' }, signal: AbortSignal.timeout(400 * 1000) });
+        const r = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'dirtline-index (github.com/lostak/dirtline)' }, signal: AbortSignal.timeout(ms) });
         if (r.ok) return await r.json();
         console.log(url, r.status);
       } catch (e) { console.log(url, e.message); }
@@ -97,22 +97,25 @@ async function main() {
   } catch (e) { console.log('OpenSkiMap failed', e.message); }
   if (!rows && existsSync('data/resorts.json')) rows = JSON.parse(readFileSync('data/resorts.json', 'utf8')).items;
   // 2. gravity trails -> bike park flags
-  const dh = await overpass('[out:json][timeout:900];(way["mtb:scale:dh"];way["mtb:type"~"^(downhill|freeride|gravity)$"];);out center qt;');
+  const dh = await overpass('[out:json][timeout:900];(way["mtb:scale:dh"];way["mtb:type"~"^(downhill|freeride|gravity)$"];);out center qt;', { attempts: 1 });
   if (rows && dh) { markBikeParks(rows, dh.elements.filter((e) => e.center).map((e) => [e.center.lat, e.center.lon])); console.log('bike parks', rows.filter((r) => r[7] & 2).length); }
   if (rows) writeFileSync('data/resorts.json', JSON.stringify({ v: 1, built, source: 'OpenSkiMap (© OpenStreetMap contributors, ODbL)', cols: ['name', 'lat', 'lon', 'place', 'runs', 'lifts', 'vertical', 'flags'], items: rows }));
-  // 3. MTB networks, queried in 30x60 degree boxes so no single request is too big for Overpass
-  const els = []; let boxes = 0, okBoxes = 0;
+  // 3. MTB networks, queried in 30x60 degree boxes so no single request is too big for Overpass.
+  // A box that fails keeps last run's rows, and the file is rewritten after every box, so a slow
+  // Overpass day (or a job timeout) never loses what already worked.
+  const prev = existsSync('data/networks.json') ? JSON.parse(readFileSync('data/networks.json', 'utf8')).items || [] : [];
+  const inBox = (r, s, w) => r[1] >= s && r[1] < s + 30 && r[2] >= w && r[2] < w + 60;
+  const byBox = new Map(); let boxes = 0, okBoxes = 0;
   for (let s = -60; s < 75; s += 30) for (let w = -180; w < 180; w += 60) {
     boxes++;
-    const j = await overpass(`[out:json][timeout:300];relation["route"="mtb"]["name"](${s},${w},${s + 30},${w + 60});out center tags qt;`);
-    if (j) { okBoxes++; els.push(...j.elements); }
+    const j = await overpass(`[out:json][timeout:180];relation["route"="mtb"]["name"](${s},${w},${s + 30},${w + 60});out center tags qt;`, { attempts: 1, ms: 200 * 1000 });
+    byBox.set(`${s},${w}`, j ? networkRows(j.elements) : prev.filter((r) => inBox(r, s, w)));
+    if (j) okBoxes++;
+    console.log('box', s, w, j ? 'ok' : 'kept old', byBox.get(`${s},${w}`).length);
+    const items = [...byBox.values()].flat().concat(prev.filter((r) => ![...byBox.keys()].some((k) => { const [bs, bw] = k.split(',').map(Number); return inBox(r, bs, bw); })));
+    if (items.length) writeFileSync('data/networks.json', JSON.stringify({ v: 1, built, source: '© OpenStreetMap contributors, ODbL', cols: ['name', 'lat', 'lon'], items }));
     await new Promise((r) => setTimeout(r, 5000));
   }
   console.log('network boxes', okBoxes, '/', boxes);
-  if (okBoxes >= boxes * 0.75) {
-    const n = networkRows(els);
-    console.log('networks', n.length);
-    writeFileSync('data/networks.json', JSON.stringify({ v: 1, built, source: '© OpenStreetMap contributors, ODbL', cols: ['name', 'lat', 'lon'], items: n }));
-  }
 }
 if (import.meta.url === `file://${process.argv[1]}`) await main();
