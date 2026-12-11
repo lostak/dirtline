@@ -193,6 +193,15 @@ export class World {
       this.loader.reprioritize((job) => job.prio ? job.prio() : job.priority);
       if (this.q.backdrop) this.updateBackdrop(x, z);
     }
+    // retry imagery that failed (once a second is plenty)
+    const now = performance.now();
+    if (!this.lastImgCheck || now - this.lastImgCheck > 1000) {
+      this.lastImgCheck = now;
+      for (const t of this.tiles.values()) {
+        if (t.state !== 'ready' || !t.mesh || t.imgPending || !t.imgRetryAt || now < t.imgRetryAt) continue;
+        if (t.k < t.wantK || t.imgPartial) { t.imgRetryAt = 0; this.requestImagery(t); }
+      }
+    }
     // build a little each frame: never more than ~5 ms of mesh work
     const t0 = performance.now();
     this.buildQueue.sort((a, b) => a.ring - b.ring);
@@ -259,7 +268,14 @@ export class World {
       trees: wantTrees ? { spacing: Math.max(2, this.q.treeSpacing / mpp), max: this.q.treeMax, seed: hashStr(t.key) } : null,
     }).then((r) => {
       t.imgPending = false;
-      if (this.disposed || this.tiles.get(t.key) !== t || !r.ok) return;
+      if (this.disposed || this.tiles.get(t.key) !== t) return;
+      // failed or patchy imagery: try again later (backing off), instead of leaving the tile bare
+      if (!r.ok || r.partial) {
+        t.imgFails = (t.imgFails || 0) + 1;
+        t.imgRetryAt = performance.now() + Math.min(30000, 1500 * 2 ** t.imgFails);
+        t.imgPartial = !!(r.ok && r.partial && t.imgFails < 4);
+        if (!r.ok) return;
+      } else { t.imgFails = 0; t.imgPartial = false; }
       this.uploadQueue.push(() => {
         if (this.tiles.get(t.key) !== t || !t.mesh) { r.bitmap && r.bitmap.close && r.bitmap.close(); return; }
         const tex = r.bitmap instanceof HTMLCanvasElement ? new THREE.CanvasTexture(r.bitmap) : new THREE.Texture(r.bitmap);
@@ -436,7 +452,10 @@ export class World {
       const grp = new THREE.Group();
       const wood = new THREE.MeshLambertMaterial({ color: '#3d2a1b' });
       for (const px of [-0.75, 0.75]) { const post = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.0, 0.1), wood); post.position.set(px, 1.0, 0); grp.add(post); }
-      const board = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 0.71), new THREE.MeshLambertMaterial({ map: tex, side: THREE.DoubleSide }));
+      // printed face on the front only; the back is a plain plank (no mirrored text)
+      const back = new THREE.Mesh(new THREE.BoxGeometry(1.96, 0.76, 0.05), wood);
+      back.position.set(0, 1.7, 0.03); grp.add(back);
+      const board = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 0.71), new THREE.MeshLambertMaterial({ map: tex }));
       board.position.set(0, 1.7, 0.06); grp.add(board);
       grp.position.set(sg.x, this.terrain.ground(sg.x, sg.z) - 0.05, sg.z);
       grp.rotation.y = sg.yaw + Math.PI;
