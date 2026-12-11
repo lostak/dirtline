@@ -86,3 +86,25 @@ test('level-ups are reported, and merging an account copy keeps the best of both
   const bad = mem(); bad.setItem('dirtline:progress', '{oops');
   assert.equal(new Progress(bad).stats.runs, 0);
 });
+
+test('trail medals: best per trail, counted for achievements, merged from accounts, worth XP', async () => {
+  const { Progress } = await import('../src/progress.js');
+  const mem = new Map(), store = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) };
+  const p = new Progress(store);
+  const xp0 = p.xp;
+  const got = p.finished({ trailKey: 'a', diff: 1, clean: true, medal: 1 }).map((a) => a.id);
+  assert.ok(got.includes('medal1'));
+  p.finished({ trailKey: 'a', diff: 1, clean: true, medal: 3 });
+  p.finished({ trailKey: 'a', diff: 1, clean: true, medal: 2 });   // a slower run never takes gold away
+  assert.equal(p.medalOf('a'), 3);
+  assert.ok(p.unlocked.gold1 && p.has('rims', 'bronze') && p.has('helmet', 'podium'));
+  assert.ok(p.xp > xp0);
+  p.save(true);
+  const q = new Progress(store);
+  assert.equal(q.medalOf('a'), 3);
+  q.merge({ medals: Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`t${i}`, 3])) });
+  assert.equal(q.value('golds'), 11);
+  assert.ok(q.unlocked.gold10 && q.has('frame', 'trophy'));
+  q.merge({ medals: { a: 1, bad: 9 } });
+  assert.equal(q.medalOf('a'), 3); assert.equal(q.medalOf('bad'), 0);
+});

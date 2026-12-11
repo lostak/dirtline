@@ -403,14 +403,20 @@ export class World {
           this.root.add(b.mesh);
           const zi = Math.min(BZ + 2, this.imagery.max), n = 2 ** (zi - BZ), urls = [];
           for (let dy = 0; dy < n; dy++) for (let dx = 0; dx < n; dx++) urls.push([tileUrl(this.imagery.url, zi, w.tx * n + dx, w.ty * n + dy), dx, dy]);
-          this.loader.request({ kind: 'image', urls, n, size: Math.min(1024, 256 * n), priority: 40 }).then((ri) => {
-            if (this.disposed || !ri.ok) return;
+          // the far mountains stay flat green without imagery: retry a failed or patchy load, backing off
+          const getImg = (tries = 0) => this.loader.request({ kind: 'image', urls, n, size: Math.min(1024, 256 * n), priority: 40 }).then((ri) => {
+            if (this.disposed || this.backdrop.get(key) !== b) return;
+            if ((!ri.ok || ri.partial) && tries < 5) setTimeout(() => getImg(tries + 1), 2000 * 2 ** tries);
+            if (!ri.ok) return;
             this.uploadQueue.push(() => {
               const tex = ri.bitmap instanceof HTMLCanvasElement ? new THREE.CanvasTexture(ri.bitmap) : new THREE.Texture(ri.bitmap);
               tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.needsUpdate = true;
-              b.mesh.material.map = tex;
+              const old = b.mesh.material.map;
+              b.mesh.material.map = tex; b.mesh.material.needsUpdate = !old || old === placeholder;
+              if (old && old !== placeholder) old.dispose();
             });
           });
+          getImg();
         });
       });
     }

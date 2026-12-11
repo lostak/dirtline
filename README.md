@@ -66,3 +66,8 @@ npm run serve     # http://localhost:8080
 
 Mobile performance: tiles decode in a worker, meshes build within a 5 ms per-frame budget, one texture upload per
 frame, every network call has a timeout, and the ride starts as soon as the ground under you is ready.
+
+
+### Trail medals
+
+Every trail has bronze, silver and gold target times, shown under the timer (they grey out as the clock passes them) and on the result card. The targets come from the trail's own shape (`refTime` in `src/runs.js`): a rider with the bike's power and drag, slowed where the corners are tight, capped at 50 km/h. A bot riding Whistler on the real physics lands on silver when it rides clean, so gold takes tucking, clean lines and no crashes. Your best medal per trail is saved with your progress, shows in the trails list, and counts toward four Medals achievements that unlock new gear.
