@@ -13,6 +13,7 @@ import { FEATURED, findFeatured } from './spots.js';
 import { Sound } from './sound.js';
 import { Tutorial } from './tutorial.js';
 import { ResScaler } from './perf.js';
+import { Dust } from './fx.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -27,7 +28,7 @@ const autoQuality = () => {
   if (isTouch) return (navigator.deviceMemory || 4) >= 6 && Math.min(screen.width, screen.height) >= 600 ? 'medium' : 'low';
   return (navigator.hardwareConcurrency || 4) >= 8 ? 'high' : 'medium';
 };
-const settings = Object.assign({ quality: autoQuality(), assist: '1', autoLevel: '1', units: /US|LR|MM/.test(navigator.language || '') ? 'imperial' : 'metric', imagery: 'esri', sound: '1', tutDone: '' },
+const settings = Object.assign({ frame: 'orange', jersey: 'blue', quality: autoQuality(), assist: '1', autoLevel: '1', units: /US|LR|MM/.test(navigator.language || '') ? 'imperial' : 'metric', imagery: 'esri', sound: '1', tutDone: '' },
   JSON.parse(localStorage.getItem('dirtline:settings') || '{}'));
 const saveSettings = () => localStorage.setItem('dirtline:settings', JSON.stringify(settings));
 const applyTuning = () => { TUNING.assist = settings.assist === '1' ? 1 : 0; TUNING.autoLevel = settings.autoLevel === '1' ? 1 : 0; };
@@ -44,6 +45,8 @@ S.setShadows(Q.shadows);
 const loader = new Loader({ parallel: isTouch ? 4 : 6 });
 const sound = new Sound();
 const records = new Records();
+const dust = new Dust(S.scene);
+const COLORS = { frame: { orange: '#ff6a1a', teal: '#18b8a6', lime: '#a6e22e', red: '#e53935', white: '#e8e8e8', black: '#2a2d33' }, jersey: { blue: '#1f6feb', black: '#22262d', red: '#c62828', yellow: '#f2c230', green: '#2e7d4f', white: '#eeeeee' } };
 
 // ---------- input ----------
 const keys = new Set();
@@ -227,7 +230,7 @@ async function startRide(p) {
   else osmP.then(() => { if (osm) applyOsm(); else { toast('Trail map server is busy. Retrying in the background, ride on.', 5000); retry(0); } });
   // the rider
   if (!bike) bike = newBike(0, 0, 0);
-  if (!rider) { rider = buildRider(); S.scene.add(rider); }
+  if (!rider) { rider = buildRider({ frameColor: COLORS.frame[settings.frame], jersey: COLORS.jersey[settings.jersey] }); S.scene.add(rider); }
   if (!ghostModel) { ghostModel = buildRider({ ghost: true, frameColor: '#9fd0ff', jersey: '#9fd0ff' }); ghostModel.visible = false; S.scene.add(ghostModel); }
   rider.visible = true;
   const start = pickStart(p);
@@ -330,6 +333,10 @@ document.querySelectorAll('[data-set]').forEach((seg) => seg.addEventListener('c
   if (k === 'quality') { Q = QUALITY[settings.quality]; scaler.reset(); resize(); S.setShadows(Q.shadows); toast('Graphics change applies to the next place you ride.'); }
   if (k === 'imagery') toast('Imagery change applies to the next place you ride.');
   if (k === 'sound') sound.wake(settings.sound === '1');
+  if ((k === 'frame' || k === 'jersey') && rider) {
+    const vis = rider.visible; S.scene.remove(rider);
+    rider = buildRider({ frameColor: COLORS.frame[settings.frame], jersey: COLORS.jersey[settings.jersey] }); rider.visible = vis; S.scene.add(rider);
+  }
 }));
 $('replayTut').onclick = () => { togglePanel('settings'); startTutorial(); };
 
@@ -567,7 +574,12 @@ function updateCamera(dt) {
   camPos.lerp(want, k); camLook.lerp(look, kl);
   const g2 = world.height(camPos.x, camPos.z) + 0.6; if (camPos.y < g2) camPos.y = g2;
   S.camera.position.copy(camPos);
+  // rough ground off the trail shakes the camera a little
+  if (b.grounded && !b.crashed && !b.onTrail && hs > 4) { const a = Math.min(0.06, hs * 0.004); S.camera.position.x += (Math.random() - 0.5) * a; S.camera.position.y += (Math.random() - 0.5) * a; }
   S.camera.lookAt(camLook);
+  // a wider view as speed builds
+  const base = innerWidth < innerHeight ? 72 : 64, fov = base + Math.min(12, Math.max(0, hs - 6) * 0.7);
+  if (Math.abs(S.camera.fov - fov) > 0.1) { S.camera.fov += (fov - S.camera.fov) * Math.min(1, dt * 3); S.camera.updateProjectionMatrix(); }
 }
 
 // ---------- loop ----------
@@ -610,6 +622,10 @@ function frame() {
   world.update(bike.p.x, bike.p.z);
   world.animate(dt);
   sound.update(dt, bike, inp.pedal > 0);
+  if (bike.grounded && !bike.crashed && (bike.skid > 0.3 || (!bike.onTrail && bike.speed > 9 && Math.random() < 0.15)) && bike.speed > 3) {
+    const f = forwardOf(bike.yaw); dust.emit(bike.p.x - f.x * 0.6, bike.p.y, bike.p.z - f.z * 0.6, bike.skid > 0.3 ? 2 : 1, 0.8);
+  }
+  dust.update(dt);
 
   // pose the rider
   rider.position.set(bike.p.x, bike.p.y, bike.p.z);
@@ -656,6 +672,7 @@ function onEvent(ev) {
   tutEvent(ev);
   if (ev.type === 'land') {
     sound.thud(ev.impact);
+    if (ev.impact > 3) dust.emit(bike.p.x, bike.p.y, bike.p.z, Math.min(18, Math.round(ev.impact * 2)), 1.6, 0.8);
     const tricks = describeLanding(ev);
     if (tricks.length || ev.airtime > 0.7) {
       const q = ev.quality === 'perfect' ? 'Perfect' : ev.quality === 'clean' ? 'Clean' : 'Sketchy';
@@ -663,6 +680,7 @@ function onEvent(ev) {
     }
   } else if (ev.type === 'crash') {
     sound.thud(6);
+    dust.emit(bike.p.x, bike.p.y, bike.p.z, 24, 2.2, 1.2);
     pop('Crash', esc(ev.why), 'bad');
   } else if (ev.type === 'respawn') camInit = true;
 }

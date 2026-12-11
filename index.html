@@ -142,6 +142,7 @@ kbd{font:600 12px Inter;padding:1px 6px;border-radius:6px;border:1px solid var(-
 .set label{font-weight:600}
 .set small{display:block;color:var(--dim);font-weight:400;font-size:12px}
 .seg{display:flex;background:rgba(255,255,255,.06);border-radius:10px;padding:3px}
+.seg{flex-wrap:wrap;justify-content:flex-end}
 .seg button{padding:6px 10px;border-radius:8px;font-size:13px;font-weight:600;color:var(--dim)}
 .seg button.on{background:var(--acc);color:#1a0d04}
 .keys{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;padding:10px;font-size:13px}
@@ -284,6 +285,8 @@ body.touch #prompt{bottom:calc(190px + var(--sab))}
     <div class="set"><label>Auto-level in the air<small>Off = you set the landing angle</small></label><div class="seg" data-set="autoLevel"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
     <div class="set"><label>Units</label><div class="seg" data-set="units"><button data-v="metric">km/h</button><button data-v="imperial">mph</button></div></div>
     <div class="set"><label>Imagery<small>Sharp aerial or open Sentinel-2</small></label><div class="seg" data-set="imagery"><button data-v="esri">Aerial</button><button data-v="s2">Sentinel-2</button></div></div>
+    <div class="set"><label>Bike</label><div class="seg" data-set="frame"><button data-v="orange">Orange</button><button data-v="teal">Teal</button><button data-v="lime">Lime</button><button data-v="red">Red</button><button data-v="black">Black</button></div></div>
+    <div class="set"><label>Jersey</label><div class="seg" data-set="jersey"><button data-v="blue">Blue</button><button data-v="black">Black</button><button data-v="red">Red</button><button data-v="yellow">Yellow</button><button data-v="green">Green</button></div></div>
     <div class="set"><label>Sound</label><div class="seg" data-set="sound"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
     <div class="sec">Controls</div>
     <div class="keys">
