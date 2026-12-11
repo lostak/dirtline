@@ -34,6 +34,15 @@ export const FEATURED = [
   { id: 'bpw', name: 'Bike Park Wales', place: 'Merthyr Tydfil, Wales', lat: 51.7120, lon: -3.3680, kind: 'park', blurb: 'Uplifted flow and jump trails in the valleys.' },
   { id: 'queenstown', name: 'Queenstown Bike Park', place: 'New Zealand', lat: -45.0320, lon: 168.6470, kind: 'park', blurb: 'Gondola laps above Lake Wakatipu.' },
   { id: 'rotorua', name: 'Rotorua (Whakarewarewa)', place: 'New Zealand', lat: -38.1600, lon: 176.2700, kind: 'trails', blurb: 'Redwood forest flow, loamy and fast.' },
+  // added Dec 2026 (`added` keeps the daily-trail rotation stable for days before a spot existed)
+  { id: 'keystone', name: 'Keystone Bike Park', place: 'Colorado', lat: 39.6050, lon: -105.9440, kind: 'park', added: '2026-12-13', blurb: 'Big-mountain gravity off Dercum: rock gardens, jump lines and long Colorado descents.' },
+  { id: 'steamboat', name: 'Steamboat Bike Park', place: 'Steamboat Springs, Colorado', lat: 40.4572, lon: -106.8045, kind: 'park', added: '2026-12-13', blurb: 'Gondola laps through aspen groves with flowy berms and tech.' },
+  { id: 'angelfire', name: 'Angel Fire Bike Park', place: 'New Mexico', lat: 36.3934, lon: -105.2858, kind: 'park', added: '2026-12-13', blurb: 'The Southwest\'s biggest bike park, with a deep jump-line menu.' },
+  { id: 'sunpeaks', name: 'Sun Peaks Bike Park', place: 'British Columbia', lat: 50.8833, lon: -119.8860, kind: 'park', added: '2026-12-13', blurb: 'Interior BC dust, long chairlift laps and old-school DH.' },
+  { id: 'silverstar', name: 'Silver Star Bike Park', place: 'Vernon, British Columbia', lat: 50.3594, lon: -119.0613, kind: 'park', added: '2026-12-13', blurb: 'Fast, rooty Okanagan descents from a colourful village.' },
+  { id: 'kickinghorse', name: 'Kicking Horse', place: 'Golden, British Columbia', lat: 51.2977, lon: -117.0473, kind: 'park', added: '2026-12-13', blurb: 'Gondola-served big vertical in the Rockies.' },
+  { id: 'chatel', name: 'Châtel Bike Park', place: 'Portes du Soleil, France', lat: 46.2700, lon: 6.8330, kind: 'park', added: '2026-12-13', blurb: 'Super-Châtel slopestyle and the famous Portes du Soleil freeride.' },
+  { id: 'derby', name: 'Blue Derby', place: 'Tasmania, Australia', lat: -41.1450, lon: 147.8000, kind: 'trails', added: '2026-12-13', blurb: 'Rainforest flow and rock-slab descents, an Enduro World Series favourite.' },
   { id: 'thredbo', name: 'Thredbo', place: 'New South Wales, Australia', lat: -36.5040, lon: 148.3050, kind: 'park', blurb: "Australia's highest lift-served trails." },
 ];
 

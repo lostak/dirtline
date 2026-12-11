@@ -4,7 +4,7 @@ import { hashStr } from './geo.js';
 
 export const dayKey = (d = new Date()) => d.toISOString().slice(0, 10);   // UTC day: a new trail at 00:00 UTC
 export function dailySpot(day, spots) {
-  const parks = spots.filter((s) => s.kind === 'park').sort((a, b) => (a.id < b.id ? -1 : 1));
+  const parks = spots.filter((s) => s.kind === 'park' && (!s.added || s.added <= day)).sort((a, b) => (a.id < b.id ? -1 : 1));
   return parks.length ? parks[hashStr('spot:' + day) % parks.length] : null;
 }
 // a proper descent with a name, chosen the same way on every device
