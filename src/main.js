@@ -17,6 +17,7 @@ import { Sound } from './sound.js';
 import { Tutorial } from './tutorial.js';
 import { ResScaler } from './perf.js';
 import { Dust } from './fx.js';
+import { Together } from './together.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -70,6 +71,7 @@ addEventListener('keydown', (e) => {
   if (e.repeat) return;
   if (e.code === 'KeyM') toggleMap();
   if (e.code === 'KeyT') togglePanel('trails');
+  if (e.code === 'KeyP' && together.on) { togglePanel('crew'); if (openPanel === 'crew') together.renderPanel(); }
   if (e.code === 'KeyC') cycleCam();
   if (e.code === 'KeyE') rideLift();
   if (e.code === 'KeyR') restartRun();
@@ -124,7 +126,8 @@ function readInput() {
 let mode = 'pick', globe = null;
 function showPicker() {
   mode = 'pick';
-  for (const id of ['hud', 'touch', 'loading', 'trails', 'settings']) $(id).classList.add('hide');
+  for (const id of ['hud', 'touch', 'loading', 'trails', 'settings', 'crew']) $(id).classList.add('hide');
+  if (openPanel) openPanel = null;
   $('map').classList.remove('hide'); $('rail').classList.remove('hide'); $('pickHint').classList.remove('hide');
   $('c').classList.add('hide');
   if (!globe) {
@@ -197,7 +200,7 @@ async function startRide(p) {
   $('loadTip').textContent = TIPS[Math.floor(Math.random() * TIPS.length)];
   const stage = (t, f) => { $('loadStage').textContent = t; if (f != null) $('loadBar').style.width = `${Math.round(f * 100)}%`; };
   stage('Laying out the mountain', 0.05);
-  history.replaceState(null, '', `?at=${p.lat.toFixed(5)},${p.lon.toFixed(5)}&n=${encodeURIComponent(p.name)}${p.id ? `&s=${p.id}` : ''}${p.trail ? `&t=${encodeURIComponent(p.trail)}` : ''}`);
+  history.replaceState(null, '', `?at=${p.lat.toFixed(5)},${p.lon.toFixed(5)}&n=${encodeURIComponent(p.name)}${p.id ? `&s=${p.id}` : ''}${p.trail ? `&t=${encodeURIComponent(p.trail)}` : ''}${crewCode(p) ? `&crew=${crewCode(p)}` : ''}`);
 
   if (world) { world.dispose(); world = null; }
   const frame = makeFrame(p.lat, p.lon);
@@ -297,7 +300,9 @@ async function startRide(p) {
   try { S.renderer.compile(S.scene, S.camera); } catch { /* fine */ }
   if (start.route) prepareRun(start.route, !!p.challenge);
   if (!settings.tutDone) startTutorial();
+  together.start(p);
 }
+const crewCode = (p) => (together.crew && together.crew.crew) || (/^[A-Z0-9]{6}$/.test(p.crew || '') ? p.crew : '');
 
 // Where to start: a named trail from the link, else the best bike trail near the pin, else the pin.
 function pickStart(p) {
@@ -321,6 +326,7 @@ const score = (r) => (r.diff === 1 ? 300 : r.diff === 0 ? 200 : r.diff === 2 ? 1
 
 function exitRide() {
   if (ride) ride.token = null;
+  together.stop();
   ride = null;
   if (world) { world.dispose(); world = null; }
   if (rider) rider.visible = false;
@@ -403,7 +409,7 @@ $('trailList').addEventListener('click', (e) => {
 $('riderName').addEventListener('input', (e) => {
   const v = e.target.value.trim(), ok = NAME_RE.test(v);
   e.target.classList.toggle('bad', !ok);
-  if (ok) { settings.rider = v; saveSettings(); }
+  if (ok) { settings.rider = v; saveSettings(); together.rename(); }
 });
 document.querySelectorAll('.lbset').forEach((e) => e.classList.toggle('hide', !LEADERBOARDS_LIVE));
 function renderSettings() {
@@ -420,6 +426,8 @@ document.querySelectorAll('[data-set]').forEach((seg) => seg.addEventListener('c
   if (k === 'quality') { Q = QUALITY[settings.quality]; scaler.reset(); resize(); S.setShadows(Q.shadows); toast('Graphics change applies to the next place you ride.'); }
   if (k === 'imagery') toast('Imagery change applies to the next place you ride.');
   if (k === 'sound') sound.wake(settings.sound === '1');
+  if (k === 'online') together.setOnline();
+  if (k === 'frame' || k === 'jersey') together.rename();
   if ((k === 'frame' || k === 'jersey') && rider) {
     const vis = rider.visible; S.scene.remove(rider);
     rider = buildRider({ frameColor: COLORS.frame[settings.frame], jersey: COLORS.jersey[settings.jersey] }); rider.visible = vis; S.scene.add(rider);
@@ -463,6 +471,7 @@ function prepareRun(r, countdown) {
   board.top(ride.placeKey, routeKey(r), 1).then((rows) => { if (ride && ride.run === run && rows[0]) $('runInfo').innerHTML = info(rows[0]); }).catch(() => {});
   if (countdown) {
     ride.count = 3.2;
+    if (ride.groupAt && ride.groupAt.key === routeKey(r)) { ride.gateAt = Math.max(Date.now() + 600, ride.groupAt.at); ride.count = (ride.gateAt - Date.now()) / 1000; ride.groupAt = null; } else ride.gateAt = 0;
   } else run.start();
   updateTrailChip();
 }
@@ -478,6 +487,9 @@ function finishRun(res) {
     $('resSub').innerHTML = `${difIcon(run.route.diff, run.route.diffEst)} ${esc(run.route.name)}${run.rival ? ` · their time ${fmtTime(run.rival.time)}` : r.prev ? ` · best ${fmtTime(Math.min(r.prev, run.t))}` : ''}${log && log.total ? `<br>${log.done} of ${log.total} ${run.route.kind === 'run' ? 'ski runs' : 'trails'} ridden here` : ''}`;
     $('result').classList.remove('hide');
     ride.lastRun = { route: run.route, time: run.t, ghost: run.ghost.slice() };
+    const grp = together.finish(run.route, run.t);
+    $('resGroup').innerHTML = grp ? together.standingsHtml() : '';
+    ride.lastGroup = grp ? routeKey(run.route) : null;
     showBoard(run);
     sound.chime(beat !== false);
   } else { pop('Off course', 'The run timer stopped. Press R to try again.', 'bad'); sound.chime(false); }
@@ -554,7 +566,7 @@ function toggleMap() {
   if (openPanel) togglePanel(openPanel);
   $('tmPick').classList.add('hide');
   if (!ride.hold) { ride.hold = true; ride.mapHeld = true; }
-  tmap.open({ ridden, routes: ride.listed, lifts: ride.lifts || [], trails: world.trails, bike, run: ride.run, frame: ride.frame, imagery: IMAGERY[settings.imagery] || IMAGERY.esri });
+  tmap.open({ ridden, others: together.dots(), routes: ride.listed, lifts: ride.lifts || [], trails: world.trails, bike, run: ride.run, frame: ride.frame, imagery: IMAGERY[settings.imagery] || IMAGERY.esri });
 }
 $('mini').onclick = toggleMap;
 $('tmClose').onclick = toggleMap;
@@ -651,6 +663,7 @@ function drawMini() {
   mg.strokeStyle = '#cfd6dd'; mg.lineWidth = 1.6 / scale;
   for (const l of world.lifts) { mg.beginPath(); l.pts.forEach((p, i) => (i ? mg.lineTo(p.x, p.z) : mg.moveTo(p.x, p.z))); mg.stroke(); }
   if (ride.run) { mg.strokeStyle = '#ffb347'; mg.lineWidth = 5 / scale; mg.globalAlpha = 0.7; mg.beginPath(); ride.run.route.pts.forEach((p, i) => (i ? mg.lineTo(p.x, p.z) : mg.moveTo(p.x, p.z))); mg.stroke(); mg.globalAlpha = 1; }
+  for (const d of together.dots()) { mg.fillStyle = d.color; mg.strokeStyle = '#fff'; mg.lineWidth = 2 / scale; mg.beginPath(); mg.arc(d.x, d.z, 6 / scale, 0, 7); mg.fill(); mg.stroke(); }
   mg.restore();
   // rider arrow (always pointing up)
   mg.fillStyle = '#ff7a2f'; mg.strokeStyle = '#0c1411'; mg.lineWidth = 3;
@@ -751,11 +764,12 @@ function frame() {
     liftStep(dt);
   } else if (!ride.hold) {
     if (ride.count > 0) {
-      ride.count -= dt;
+      // a group run's gate drops on the wall clock, the same moment for everyone
+      if (ride.gateAt) ride.count = (ride.gateAt - Date.now()) / 1000; else ride.count -= dt;
       const c = Math.ceil(ride.count);
       $('count').classList.toggle('hide', ride.count <= 0);
       $('count').textContent = c > 0 ? c : 'GO';
-      if (ride.count <= 0) { ride.run && ride.run.start(); $('count').classList.add('hide'); }
+      if (ride.count <= 0) { ride.gateAt = 0; ride.run && ride.run.start(); $('count').classList.add('hide'); }
       else { inp.pedal = 0; inp.brake = 1; }
     }
     acc += dt;
@@ -790,6 +804,7 @@ function frame() {
   const crankRate = inp.pedal > 0 ? Math.max(4, bike.speed * 2.2) : 0;
   ride.crank = (ride.crank || 0) + crankRate * dt;
   poseRider(rider, { wheel: bike.wheel, crank: ride.crank, crouch: Math.max(bike.charge, bike.grounded ? 0 : 0.25), steer: bike.steer, susp: bike.susp, crashed: bike.crashed > 0, spin: bike.crashSpin, fwdLean: inp.lean });
+  together.update(dt, now);
   // ghost
   if (ride.run && ride.run.state === 'running' && (ride.run.rival || ride.run.ghostData)) {
     const g = ride.run.rival ? ghostAt(ride.run.rival.ghost, ride.run.t, 0.2) : ghostAt(ride.run.ghostData, ride.run.t);
@@ -850,6 +865,26 @@ $('bShare').onclick = async () => {
   } catch { /* cancelled */ }
 };
 
+// ---------- riding together ----------
+function currentRoute() {
+  if (!ride) return null;
+  if (ride.run) return ride.run.route;
+  let best = null, bd = 250;
+  for (const r of ride.listed) { if (r.kind !== 'mtb' && r.kind !== 'run') continue; const d = Math.hypot(r.pts[0].x - bike.p.x, r.pts[0].z - bike.p.z); if (d < bd) { bd = d; best = r; } }
+  return best || (ride.lastRun && ride.lastRun.route) || null;
+}
+const together = new Together({
+  scene: S.scene, camera: S.camera, colors: COLORS, settings,
+  getRide: () => ride, getBike: () => bike, getWorld: () => world,
+  toast, fmtLen, fmtTime, routeKey,
+  routeForKey: (key) => (ride ? ride.listed.find((r) => routeKey(r) === key) : null),
+  currentRoute,
+  rideRoute: (route, at) => { if (!ride) return; ride.groupAt = { key: routeKey(route), at }; if (ride.run) { ride.run = null; } teleportToRoute(route); },
+  teleport: (x, z, yaw) => { placeBike(world, bike, x, z, yaw || 0); camInit = true; waitForGround(() => { placeBike(world, bike, x, z, yaw || 0); ride.hold = false; hideToast(); }); },
+  isOpen: (id) => openPanel === id, togglePanel,
+});
+together.onGroup = () => { if (ride && ride.lastGroup && !$('result').classList.contains('hide')) $('resGroup').innerHTML = together.standingsHtml(); };
+
 // ---------- boot ----------
 document.addEventListener('visibilitychange', () => { if (document.hidden) keys.clear(); });
 requestAnimationFrame(frame);
@@ -860,6 +895,6 @@ if (qs.get('at')) {
   showPicker();
   const g = qs.get('g') ? decodeGhost(qs.get('g')) : null;
   const challenge = g && g.length ? { ghost: g, time: Number(qs.get('gt')) || 0 } : null;
-  if (Number.isFinite(lat) && Number.isFinite(lon)) startRide({ ...(f || {}), name: qs.get('n') || (f && f.name) || 'Trails', lat, lon, trail: qs.get('t') || undefined, challenge });
+  if (Number.isFinite(lat) && Number.isFinite(lon)) startRide({ ...(f || {}), name: qs.get('n') || (f && f.name) || 'Trails', lat, lon, trail: qs.get('t') || undefined, challenge, crew: (qs.get('crew') || '').toUpperCase() || undefined });
 } else showPicker();
-window.__dirtline = { renderer: S.renderer, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings };
+window.__dirtline = { renderer: S.renderer, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together };

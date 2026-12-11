@@ -1,0 +1,246 @@
+// Riding together, in the game: other riders' bikes and name tags, the Riders panel (public room,
+// private crews, invite links, reactions, group runs) and the group-run banner. The networking
+// itself is crew.js; this file only draws and wires buttons. main.js hands in what it owns.
+import * as THREE from '../vendor/three.module.min.js';
+import { Crew, REACTIONS, makeInvite, cleanInvite, validInvite } from './crew.js';
+import { LocalTransport, SupabaseTransport } from './net/transport.js';
+import { supabaseClient } from './net/client.js';
+import { SUPABASE_URL, deviceId } from './online.js';
+import { buildRider, poseRider } from './model.js';
+
+const $ = (id) => document.getElementById(id);
+const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const DRAW_M = 1800;      // riders further than this are listed, not drawn
+const TAG_M = 450;        // name tags out to here
+
+export class Together {
+  // h: { scene, camera, colors, settings, getRide, getBike, getWorld, toast, pop, fmtLen, fmtTime, routeKey,
+  //      routeForKey, currentRoute, rideRoute(route, at), teleport(x, z, yaw), isOpen(id), togglePanel(id) }
+  constructor(h) {
+    this.h = h; this.models = new Map(); this.tags = new Map(); this.crew = null; this.ready = false;
+    this.v = new THREE.Vector3(); this.placeT = 0; this.listT = 0; this.local = [];
+    this.wire();
+  }
+  get on() { return this.h.settings.online === '1' && !!SUPABASE_URL; }
+  // Tests (and two tabs on one machine) can ride over BroadcastChannel: localStorage dirtline:rt = local.
+  get localOnly() { try { return localStorage.getItem('dirtline:rt') === 'local'; } catch { return false; } }
+  me() {
+    const s = this.h.settings;
+    let id = deviceId();
+    if (this.localOnly) { id = sessionStorage.getItem('dirtline:tab') || crypto.randomUUID(); sessionStorage.setItem('dirtline:tab', id); }
+    return { id, name: s.rider, frame: s.frame, jersey: s.jersey };
+  }
+  transport() { return () => (this.client && !this.localOnly ? new SupabaseTransport(this.client) : new LocalTransport()); }
+
+  async start(place) {
+    if (!this.on) { this.stop(); this.renderButton(); return; }
+    if (!this.crew) {
+      try { this.client = await supabaseClient(); } catch { this.client = null; }
+      this.crew = new Crew(this.transport(), this.me(), { onChange: (k, d) => this.changed(k, d) });
+    }
+    const code = cleanInvite(place.crew || new URLSearchParams(location.search).get('crew') || this.crew.crew || '');
+    try {
+      if (validInvite(code)) await this.crew.setCrew(code, place.lat, place.lon);
+      else await this.crew.place(place.lat, place.lon);
+    } catch { this.h.toast('Riding solo: could not reach the other riders.'); }
+    this.renderButton(); this.renderPanel();
+  }
+  stop() {
+    if (this.crew) this.crew.leave();
+    for (const m of this.models.values()) this.h.scene.remove(m);
+    this.models.clear();
+    for (const t of this.tags.values()) t.remove();
+    this.tags.clear();
+    this.local = [];
+    $('groupBanner').classList.add('hide');
+  }
+  setOnline() { const r = this.h.getRide(); if (this.on && r) this.start(r.place); else this.stop(); this.renderButton(); }
+  rename() { if (this.crew) this.crew.rename(this.h.settings.rider, { frame: this.h.settings.frame, jersey: this.h.settings.jersey }); }
+
+  changed(k, d) {
+    if (k === 'peers' || k === 'room') { this.renderButton(); if (this.h.isOpen('crew')) this.renderPanel(); }
+    if (k === 'feed' && d && (d.kind === 'join') && !this.quietUntil) this.h.toast(`${d.name} is riding here`, 2200);
+    if (k === 'feed' && this.h.isOpen('crew')) this.renderFeed();
+    if (k === 'react') this.bubble(d.id, d.e);
+    if (k === 'group') { this.renderBanner(); if (this.h.isOpen('crew')) this.renderPanel(); if (this.onGroup) this.onGroup(); }
+  }
+
+  // ---------- per frame ----------
+  update(dt, now) {
+    const ride = this.h.getRide(), bike = this.h.getBike(), crew = this.crew;
+    if (!crew || !ride || !bike) return;
+    const fr = ride.frame, g = fr.toGeo(bike.p.x, bike.p.z);
+    if (now - this.placeT > 2000) { this.placeT = now; crew.place(g.lat, g.lon).catch(() => {}); }
+    crew.tick({ lat: g.lat, lon: g.lon, y: bike.p.y, yaw: bike.yaw, speed: bike.speed, pitch: bike.pitch, lean: bike.lean, crashed: bike.crashed > 0, air: !bike.grounded, lift: !!ride.lift, run: !!(ride.run && ride.run.state === 'running'), crouch: bike.charge || 0 });
+    // remote riders, nearest first
+    const rs = crew.riders(now).map((r) => { const l = fr.toLocal(r.s.lat, r.s.lon); return { ...r, x: l.x, z: l.z, d: Math.hypot(l.x - bike.p.x, l.z - bike.p.z) }; }).sort((a, b) => a.d - b.d);
+    this.local = rs;
+    const seen = new Set();
+    const cam = this.h.camera, W = innerWidth, H = innerHeight;
+    rs.forEach((r, i) => {
+      if (r.d > DRAW_M || i >= 24) return;
+      seen.add(r.id);
+      let m = this.models.get(r.id);
+      const look = `${r.frame}|${r.jersey}`;
+      if (!m || m.userData.look !== look) {
+        if (m) this.h.scene.remove(m);
+        m = buildRider({ frameColor: this.h.colors.frame[r.frame] || '#ff6a1a', jersey: this.h.colors.jersey[r.jersey] || '#1f6feb' });
+        m.userData.look = look; m.userData.spin = { wheel: 0, crank: 0 };
+        this.h.scene.add(m); this.models.set(r.id, m);
+      }
+      const s = r.s;
+      m.visible = true;
+      m.position.set(r.x, s.y, r.z);
+      m.rotation.order = 'YXZ';
+      m.rotation.set(s.pitch, s.yaw, s.crashed ? -1.2 : -s.lean);
+      const sp = m.userData.spin;
+      sp.wheel += (s.speed / 0.36) * dt;
+      if (!s.air && !s.lift && s.speed > 1) sp.crank += Math.max(3, s.speed * 1.6) * dt;
+      poseRider(m, { wheel: sp.wheel, crank: sp.crank, crouch: s.air ? 0.25 : s.crouch, crashed: s.crashed });
+      // name tag
+      let tag = this.tags.get(r.id);
+      if (!tag) { tag = document.createElement('div'); tag.className = 'rtag'; $('tags').appendChild(tag); this.tags.set(r.id, tag); }
+      if (tag.dataset.name !== r.name) { tag.dataset.name = r.name; tag.innerHTML = `<b>${esc(r.name)}</b><i></i>`; }
+      this.v.set(r.x, s.y + 2.3, r.z).project(cam);
+      const vis = r.d < TAG_M && this.v.z < 1 && Math.abs(this.v.x) < 1.1 && Math.abs(this.v.y) < 1.1;
+      tag.style.display = vis ? '' : 'none';
+      if (vis) { tag.style.transform = `translate(${(this.v.x * 0.5 + 0.5) * W}px, ${(-this.v.y * 0.5 + 0.5) * H}px) translate(-50%, -100%)`; tag.style.opacity = r.d < 150 ? 1 : 0.75; }
+    });
+    for (const [id, m] of this.models) if (!seen.has(id)) { if (!crew.peers.has(id)) { this.h.scene.remove(m); this.models.delete(id); } else m.visible = false; }
+    for (const [id, t] of this.tags) if (!seen.has(id)) { if (!crew.peers.has(id)) { t.remove(); this.tags.delete(id); } else t.style.display = 'none'; }
+    // group run countdown banner
+    if (crew.group && now - this.listT > 250) { this.listT = now; this.renderBanner(); }
+  }
+  // riders in this frame's coordinates, for the minimap and trail map
+  dots() { return this.local.map((r) => ({ x: r.x, z: r.z, name: r.name, color: this.h.colors.jersey[r.jersey] || '#1f6feb' })); }
+
+  bubble(id, e) {
+    const t = this.tags.get(id); if (!t) return;
+    const i = t.querySelector('i'); i.textContent = e; t.classList.add('react');
+    clearTimeout(t._rt); t._rt = setTimeout(() => t.classList.remove('react'), 2600);
+  }
+
+  // ---------- UI ----------
+  wire() {
+    $('bCrew').onclick = () => { this.h.togglePanel('crew'); if (this.h.isOpen('crew')) this.renderPanel(); };
+    $('crewNew').onclick = async () => {
+      const r = this.h.getRide(); if (!r || !this.crew) return;
+      const code = makeInvite(); this.quietUntil = true;
+      try { await this.crew.setCrew(code, r.place.lat, r.place.lon); } catch { this.h.toast('Could not start a crew right now.'); }
+      this.quietUntil = false; this.syncUrl(); this.renderPanel(); this.copyInvite();
+    };
+    $('crewInvite').onclick = () => this.copyInvite();
+    $('crewLeave').onclick = async () => {
+      const r = this.h.getRide(); if (!r || !this.crew) return;
+      const g = r.frame.toGeo(this.h.getBike().p.x, this.h.getBike().p.z);
+      try { await this.crew.setCrew(null, g.lat, g.lon); } catch { /* retried on the next move */ }
+      this.syncUrl(); this.renderPanel();
+    };
+    $('crewJoin').onclick = () => this.joinCode($('crewCode').value);
+    $('crewCode').addEventListener('keydown', (e) => { if (e.key === 'Enter') this.joinCode(e.target.value); });
+    $('crewReact').innerHTML = REACTIONS.map((e) => `<button class="rx" data-e="${e}" aria-label="React ${e}">${e}</button>`).join('');
+    $('crewReact').onclick = (e) => { const b = e.target.closest('.rx'); if (b && this.crew) { this.crew.react(b.dataset.e); this.h.toast(`You: ${b.dataset.e}`, 1200); } };
+    $('crewList').onclick = (e) => {
+      const b = e.target.closest('[data-to]'); if (!b) return;
+      const r = this.local.find((x) => x.id === b.dataset.to); if (!r) return;
+      this.h.togglePanel('crew');
+      // drop in a few metres behind them, facing the way they're riding, so they're right in front of you
+      const fx = -Math.sin(r.s.yaw), fz = -Math.cos(r.s.yaw);
+      this.h.teleport(r.x - fx * 9, r.z - fz * 9, r.s.yaw);
+    };
+    $('crewGroupGo').onclick = () => this.callGroup();
+    $('gbJoin').onclick = () => this.joinGroup();
+    $('gbClose').onclick = () => { if (this.crew && this.crew.group) this.crew.group.dismissed = true; $('groupBanner').classList.add('hide'); };
+  }
+  async joinCode(v) {
+    const code = cleanInvite(v), r = this.h.getRide();
+    if (!validInvite(code)) { $('crewCode').classList.add('bad'); return; }
+    $('crewCode').classList.remove('bad');
+    if (!r || !this.crew) return;
+    try { await this.crew.setCrew(code, r.place.lat, r.place.lon); this.h.toast(`Joined crew ${code}`); } catch { this.h.toast('Could not join that crew right now.'); }
+    this.syncUrl(); this.renderPanel();
+  }
+  syncUrl() {
+    const u = new URL(location.href);
+    if (this.crew && this.crew.crew) u.searchParams.set('crew', this.crew.crew); else u.searchParams.delete('crew');
+    history.replaceState(null, '', u.pathname + u.search);
+  }
+  inviteUrl() {
+    const r = this.h.getRide(), b = this.h.getBike(); if (!r || !b || !this.crew || !this.crew.crew) return '';
+    const g = r.frame.toGeo(b.p.x, b.p.z), u = new URL(location.href);
+    u.search = '';
+    u.searchParams.set('at', `${g.lat.toFixed(5)},${g.lon.toFixed(5)}`);
+    u.searchParams.set('n', r.place.name || 'Trails');
+    u.searchParams.set('crew', this.crew.crew);
+    return u.toString();
+  }
+  async copyInvite() {
+    const url = this.inviteUrl(); if (!url) return;
+    try {
+      if (navigator.share && matchMedia('(pointer:coarse)').matches) await navigator.share({ title: 'Ride with me on Dirtline', text: `Join my crew ${this.crew.crew} on Dirtline`, url });
+      else { await navigator.clipboard.writeText(url); this.h.toast(`Invite link copied. Crew code ${this.crew.crew}`, 3500); }
+    } catch { this.h.toast(`Crew code ${this.crew.crew}`, 4000); }
+  }
+  renderButton() {
+    const n = this.crew && this.crew.joined ? this.crew.peers.size : 0;
+    $('bCrew').classList.toggle('hide', !this.on);
+    $('crewN').textContent = n ? String(n) : '';
+    $('crewN').classList.toggle('hide', !n);
+    $('bCrew').classList.toggle('crew', !!(this.crew && this.crew.crew));
+  }
+  renderPanel() {
+    if (!this.crew) { $('crewRoom').textContent = this.on ? 'Connecting…' : 'Online is off in Settings.'; return; }
+    const c = this.crew, r = this.h.getRide();
+    $('crewRoom').innerHTML = !c.joined ? 'Not connected. Riding solo.'
+      : c.crew ? `Private crew <b class="code">${c.crew}</b>: only riders with the code or link see you.`
+        : `Public: everyone riding near <b>${esc(r ? r.place.name : 'here')}</b> sees you, and you see them.`;
+    $('crewNew').classList.toggle('hide', !!c.crew);
+    $('crewInvite').classList.toggle('hide', !c.crew);
+    $('crewLeave').classList.toggle('hide', !c.crew);
+    const route = this.h.currentRoute();
+    $('crewGroupGo').disabled = !route || !c.joined;
+    $('crewGroupGo').textContent = route ? `Group run: ${route.name}` : 'Group run (ride near a trail first)';
+    const list = this.local.slice();
+    for (const p of c.peers.values()) if (!list.some((x) => x.id === p.id)) list.push({ id: p.id, name: p.name, d: Infinity });
+    $('crewList').innerHTML = list.length ? list.map((x) => `<div class="trow crow"><span class="dot" style="background:${this.h.colors.jersey[x.jersey] || '#8aa'}"></span><span class="nm">${esc(x.name)}<br><small class="muted">${x.d === Infinity ? 'Somewhere else' : x.d < 30 ? 'Right here' : `${this.h.fmtLen(x.d)} away`}</small></span>${x.d !== Infinity && x.d > 30 ? `<button class="btn sm" data-to="${esc(x.id)}">Ride to</button>` : ''}</div>`).join('')
+      : `<p class="muted" style="padding:6px 12px">${c.crew ? 'Nobody else in your crew yet. Send them the invite link.' : 'Nobody else riding here right now. Start a crew and invite friends.'}</p>`;
+    this.renderFeed();
+  }
+  renderFeed() {
+    const f = this.crew ? this.crew.feed.slice(0, 8) : [];
+    $('crewFeed').innerHTML = f.map((x) => `<div><b>${esc(x.self ? 'You' : x.name)}</b> ${esc(x.text)}</div>`).join('');
+  }
+
+  // ---------- group runs ----------
+  callGroup() {
+    const route = this.h.currentRoute(); if (!route || !this.crew) return;
+    const g = this.crew.callGroup(this.h.routeKey(route), route.name || 'Trail');
+    this.h.togglePanel('crew');
+    this.h.rideRoute(route, g.at);
+  }
+  joinGroup() {
+    const g = this.crew && this.crew.group; if (!g) return;
+    const route = this.h.routeForKey(g.key);
+    if (!route) { this.h.toast(`${g.name} isn't on your map here.`); return; }
+    g.joined = true; $('groupBanner').classList.add('hide');
+    this.h.rideRoute(route, g.at);
+  }
+  renderBanner() {
+    const g = this.crew && this.crew.group, el = $('groupBanner');
+    if (!g || g.mine || g.joined || g.dismissed || Date.now() > g.at + 20000) { el.classList.add('hide'); return; }
+    const left = Math.ceil((g.at - Date.now()) / 1000);
+    $('gbText').innerHTML = `<b>${esc(g.by)}</b> called a group run on <b>${esc(g.name)}</b> · ${left > 0 ? `gate drops in ${left} s` : 'riding now'}`;
+    el.classList.remove('hide');
+  }
+  // after a finished run: the group standings, or null if this run wasn't part of one
+  finish(route, time) {
+    const g = this.crew && this.crew.group;
+    if (!g || !g.joined || g.key !== this.h.routeKey(route)) return null;
+    return this.crew.finish(g.key, time);
+  }
+  standingsHtml() {
+    const rows = this.crew ? this.crew.standings() : [];
+    if (!rows.length) return '';
+    return `<p class="lbh">Group run</p><ol class="lb">${rows.map((r, i) => `<li class="${r.you ? 'me' : ''}"><span class="n">${i + 1}</span><span class="who">${esc(r.you ? 'You' : r.name)}</span><span class="t">${this.h.fmtTime(r.time)}</span></li>`).join('')}</ol>`;
+  }
+}

@@ -1,0 +1,123 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Crew, encodeState, decodeState, cellOf, cellFor, roomFor, makeInvite, validInvite, cleanInvite, Interp, DELAY, REACTIONS } from '../src/crew.js';
+
+// In-memory hub standing in for Supabase Realtime: rooms with presence and broadcast.
+function hub() {
+  const rooms = new Map();
+  const emit = (room) => { const r = rooms.get(room); if (r) for (const t of r) t.peerFns.forEach((f) => f([...r].filter((o) => o !== t).map((o) => o.me))); };
+  return () => {
+    const t = { fns: [], peerFns: [], sent: 0,
+      async join(room, me) { this.room = room; this.me = me; if (!rooms.has(room)) rooms.set(room, new Set()); rooms.get(room).add(this); emit(room); },
+      send(m) { this.sent++; for (const o of rooms.get(this.room) || []) if (o !== this) o.fns.forEach((f) => f({ ...m, from: this.me.id }, this.me.id)); },
+      update(me) { this.me = me; emit(this.room); },
+      onMessage(f) { this.fns.push(f); }, onPeers(f) { this.peerFns.push(f); },
+      leave() { const r = rooms.get(this.room); if (r) { r.delete(this); emit(this.room); } } };
+    return t;
+  };
+}
+const me = (id, name) => ({ id, name, frame: 'orange', jersey: 'blue' });
+
+test('state survives the wire, garbage does not', () => {
+  const s = { lat: 50.1005123, lon: -122.9555456, y: 1234.567, yaw: 1.2345, speed: 12.34, pitch: 0.1, lean: -0.2, crashed: false, air: true, crouch: 0.3 };
+  const d = decodeState(JSON.parse(JSON.stringify(encodeState(s, 1234.5))));
+  assert.ok(Math.abs(d.lat - s.lat) < 1e-6 && Math.abs(d.lon - s.lon) < 1e-6);
+  assert.equal(d.air, true); assert.equal(d.crashed, false); assert.equal(d.t, 1235);
+  assert.ok(JSON.stringify(encodeState(s, 1)).length < 100);
+  assert.equal(decodeState([1, 2]), null);
+  assert.equal(decodeState([1, 95, 0, 0, 0, 0, 0, 0, 0]), null);
+  assert.equal(decodeState('x'), null);
+});
+
+test('public rooms are map cells with hysteresis; crews are invite codes', () => {
+  assert.equal(cellOf(50.1005, -122.9555), '501_-1230');
+  const c = cellOf(50.1005, -122.9555);
+  // just over the edge: stays; well over: switches
+  assert.equal(cellFor(c, 50.105, -122.9555), c);
+  assert.equal(cellFor(c, 50.25, -122.9555), '502_-1230');
+  assert.equal(roomFor({ cell: c }), 'pub-501_-1230');
+  assert.equal(roomFor({ cell: c, crew: 'ABC234' }), 'crew-ABC234');
+  const code = makeInvite(); assert.ok(validInvite(code), code);
+  assert.equal(validInvite('ABCDE1'), false);   // 1 is not in the alphabet (looks like I)
+  assert.equal(cleanInvite(' abc-234 '), 'ABC234');
+});
+
+test('interpolation blends between snapshots and holds the last pose', () => {
+  const it = new Interp();
+  it.push({ t: 0, lat: 0, lon: 0, y: 0, yaw: 0, pitch: 0, lean: 0 });
+  it.push({ t: 100, lat: 1, lon: 2, y: 10, yaw: 0.5, pitch: 0, lean: 0 });
+  const m = it.sample(50 + DELAY);
+  assert.ok(Math.abs(m.lat - 0.5) < 1e-9 && Math.abs(m.y - 5) < 1e-9);
+  assert.equal(it.sample(5000).lat, 1);
+  it.push({ t: 50, lat: 9 });   // late packet ignored
+  assert.equal(it.buf.length, 2);
+});
+
+test('two riders see each other, and only send when someone is watching', async () => {
+  const mk = hub(); let clock = 0;
+  const a = new Crew(mk, me('a', 'LoamyFox42'), { clock: () => clock });
+  const b = new Crew(mk, me('b', 'DustyElk11'), { clock: () => clock });
+  await a.place(50.1005, -122.9555);
+  const pose = { lat: 50.1005, lon: -122.9555, y: 1200, yaw: 0, speed: 8 };
+  a.tick(pose); assert.equal(a.t.sent, 0, 'alone: nothing sent');
+  await b.place(50.1012, -122.9561);   // another pin, same mountain
+  assert.equal(a.room, b.room);
+  assert.equal(a.count, 2); assert.equal(b.peers.get('a').name, 'LoamyFox42');
+  for (let i = 0; i < 10; i++) { clock += 170; a.tick({ ...pose, lat: pose.lat + i * 1e-5 }); }
+  assert.ok(a.t.sent >= 9, `${a.t.sent} sent`);
+  const rs = b.riders(clock + DELAY);
+  assert.equal(rs.length, 1); assert.equal(rs[0].name, 'LoamyFox42');
+  assert.ok(Math.abs(rs[0].s.lat - (pose.lat + 9e-5)) < 2e-5);
+  // standing still drops to 1 Hz
+  for (let i = 0; i < 30; i++) { clock += 100; a.tick({ ...pose, speed: 0 }); }
+  const before = a.t.sent; for (let i = 0; i < 30; i++) { clock += 100; a.tick({ ...pose, speed: 0 }); }
+  assert.ok(a.t.sent - before <= 4, `${a.t.sent - before} sends while idle`);
+  // a rider that goes quiet stops being drawn
+  assert.equal(b.riders(clock + 20000).length, 0);
+  // renaming reaches the other rider
+  a.rename('RootyLynx77'); assert.equal(b.peers.get('a').name, 'RootyLynx77');
+  // leaving
+  a.leave(); assert.equal(b.peers.size, 0);
+  assert.ok(b.feed.some((f) => f.kind === 'leave'));
+});
+
+test('crews are private: same code, same room, wherever you are', async () => {
+  const mk = hub();
+  const a = new Crew(mk, me('a', 'A1x')), b = new Crew(mk, me('b', 'B1x')), c = new Crew(mk, me('c', 'C1x'));
+  await a.place(50.1, -122.9); await b.place(50.1, -122.9); await c.place(50.1, -122.9);
+  assert.equal(a.count, 3);
+  const code = makeInvite();
+  await a.setCrew(code, 50.1, -122.9); await b.setCrew(code, 39.88, -105.76);
+  assert.equal(a.count, 2); assert.equal(c.count, 1);
+  assert.equal(a.room, `crew-${code}`);
+  // moving does not drop you out of a crew
+  await a.place(39.0, -100.0); assert.equal(a.room, `crew-${code}`);
+  await a.setCrew(null, 50.1, -122.9); assert.equal(a.room, c.room);
+});
+
+test('group runs: shared start time, finish order, guards', async () => {
+  const mk = hub(); let now = 1e12;
+  const opts = { now: () => now };
+  const a = new Crew(mk, me('a', 'Alpha'), opts), b = new Crew(mk, me('b', 'Bravo'), opts), c = new Crew(mk, me('c', 'Charlie'), opts);
+  for (const x of [a, b, c]) await x.place(50.1, -122.9);
+  const g = a.callGroup('mtb:a-line', 'A-Line');
+  assert.equal(b.group.at, g.at); assert.equal(b.group.by, 'Alpha'); assert.equal(b.group.joined, false);
+  b.group.joined = true; c.group.joined = true;
+  now = g.at + 70000;
+  b.finish('mtb:a-line', 64.2); a.finish('mtb:a-line', 61.5); c.finish('mtb:other', 50);
+  assert.deepEqual(a.standings().map((r) => r.name), ['Alpha', 'Bravo']);
+  assert.deepEqual(c.standings().map((r) => r.name), ['Alpha', 'Bravo']);   // c finished a different trail
+  assert.ok(a.standings()[0].you);
+  // a stale or far-future call is ignored; so is a bad finish time
+  const before = c.group;
+  c.receive({ type: 'group', key: 'mtb:x', name: 'X', at: now + 3600e3 }, 'b'); assert.equal(c.group, before);
+  c.receive({ type: 'fin', key: 'mtb:a-line', time: -1 }, 'a'); assert.equal(c.standings().length, 2);
+});
+
+test('reactions only from the fixed set', async () => {
+  const mk = hub(); const a = new Crew(mk, me('a', 'Alpha')), b = new Crew(mk, me('b', 'Bravo'));
+  await a.place(1, 1); await b.place(1, 1);
+  const seen = []; b.onChange = (k, d) => { if (k === 'react') seen.push(d.e); };
+  a.react(REACTIONS[0]); a.react('<script>');
+  assert.deepEqual(seen, [REACTIONS[0]]);
+});
