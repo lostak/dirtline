@@ -1,5 +1,6 @@
 // Tile loading: a small priority queue in front of a worker (or the main thread when workers can't draw).
 import { decodeHeights, findTrees } from './decode.js';
+import { decodePng } from './png.js';
 
 export const TERRAIN_URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
 export const IMAGERY = {
@@ -69,6 +70,11 @@ function loadImage(url, ms = 12000) {
 
 async function mainThread(job) {
   if (job.kind === 'height') {
+    // exact bytes first (see png.js); the canvas only if the decoder can't read the file
+    try {
+      const res = await fetchTimeout(job.url, { mode: 'cors' }, 12000);
+      if (res.ok) { const png = await decodePng(await res.arrayBuffer()); if (png.width === 256 && png.height === 256) return { ok: true, heights: decodeHeights(png.rgba) }; }
+    } catch { /* canvas below */ }
     const img = await loadImage(job.url);
     const cv = document.createElement('canvas'); cv.width = cv.height = 256;
     const g = cv.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0);

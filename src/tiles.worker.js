@@ -2,6 +2,7 @@
 import { decodeHeights, findTrees } from './decode.js';
 import { Terrain } from './terrain.js';
 import { buildGrid } from './grid.js';
+import { decodePng } from './png.js';
 
 // the worker's own copy of the heights, per zoom, for building meshes here
 const stores = new Map();
@@ -21,14 +22,32 @@ async function fetchBitmap(url, ms) {
   } finally { clearTimeout(t); }
 }
 
+// Elevation pixels must be exact: decode the PNG bytes ourselves (canvas reads can be noised by privacy
+// features). The canvas path is only a fallback for a format the decoder doesn't know.
+async function fetchHeights(url, ms) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), ms);
+  let buf;
+  try {
+    const res = await fetch(url, { signal: ctrl.signal, mode: 'cors' });
+    if (!res.ok) throw new Error(`${res.status}`);
+    buf = await res.arrayBuffer();
+  } finally { clearTimeout(t); }
+  try {
+    const png = await decodePng(buf);
+    if (png.width === 256 && png.height === 256) return decodeHeights(png.rgba, 256);
+  } catch { /* fall through to the canvas */ }
+  const bmp = await createImageBitmap(new Blob([buf]));
+  const cv = new OffscreenCanvas(256, 256), g = cv.getContext('2d', { willReadFrequently: true });
+  g.drawImage(bmp, 0, 0); bmp.close && bmp.close();
+  return decodeHeights(g.getImageData(0, 0, 256, 256).data, 256);
+}
+
 self.onmessage = async (e) => {
   const m = e.data;
   try {
     if (m.kind === 'height') {
-      const bmp = await fetchBitmap(m.url, 12000);
-      const cv = new OffscreenCanvas(256, 256), g = cv.getContext('2d', { willReadFrequently: true });
-      g.drawImage(bmp, 0, 0); bmp.close && bmp.close();
-      const h = decodeHeights(g.getImageData(0, 0, 256, 256).data, 256);
+      const h = await fetchHeights(m.url, 12000);
       if (m.keep) { storeFor(m.z).setTile(m.tx, m.ty, h); const copy = h.slice(); self.postMessage({ id: m.id, ok: true, heights: copy }, [copy.buffer]); }
       else self.postMessage({ id: m.id, ok: true, heights: h }, [h.buffer]);
     } else if (m.kind === 'mesh') {

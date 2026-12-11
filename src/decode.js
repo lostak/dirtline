@@ -14,6 +14,7 @@ export function decodeHeights(rgba, size = 256) {
     const med = good.length ? good[good.length >> 1] : 0;
     for (let i = 0; i < n; i++) if (!Number.isFinite(h[i])) h[i] = med;
   }
+  despike(h, size);
   const out = new Float32Array(n);
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
     let s = 0, c = 0;
@@ -28,6 +29,24 @@ export function decodeHeights(rgba, size = 256) {
     out[y * size + x] = s / c;
   }
   return out;
+}
+
+// A pixel far above or below all of its neighbours is not terrain: it's a corrupted read (a flipped bit in
+// the red channel is 256 m). Real ground can't stand 60 m off the middle of its four neighbours in one ~7 m pixel.
+// The median shrugs off a second bad neighbour; a second pass catches what's left.
+export function despike(h, size = 256, limit = 60) {
+  let fixed = 0;
+  for (let pass = 0; pass < 2; pass++) {
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      const i = y * size + x, v = h[i], nb = [];
+      if (x > 0) nb.push(h[i - 1]); if (x < size - 1) nb.push(h[i + 1]);
+      if (y > 0) nb.push(h[i - size]); if (y < size - 1) nb.push(h[i + size]);
+      nb.sort((a, b) => a - b);
+      const med = nb.length & 1 ? nb[nb.length >> 1] : (nb[nb.length / 2 - 1] + nb[nb.length / 2]) / 2;
+      if (Math.abs(v - med) > limit) { h[i] = med; fixed++; }
+    }
+  }
+  return fixed;
 }
 
 // Is this pixel tree canopy? Dark, green-leaning pixels in summer imagery.

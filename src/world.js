@@ -186,9 +186,12 @@ export class World {
         if (t.state === 'new') this.requestHeights(t);
         else if (t.state === 'ready') { if (t.seg < t.wantSeg) this.queueBuild(t); if (t.k < t.wantK && !t.imgPending) this.requestImagery(t); if (t.ring <= this.q.treeRings && !t.trees && t.k >= 1 && !t.imgPending) this.requestImagery(t, true); }
       }
-      for (const [key, t] of this.tiles) if (!keep.has(key) && t.ring > this.q.radius) {
-        const dx = Math.abs(t.tx - c.tx), dy = Math.abs(t.ty - c.ty);
-        if (Math.max(dx, dy) > this.q.radius + 1) this.dropTile(t);
+      // tiles we've moved away from: keep one spare ring (cheap to come back), drop the rest. Their ring is
+      // measured fresh, so a teleport across the mountain frees everything it left behind.
+      for (const [key, t] of this.tiles) if (!keep.has(key)) {
+        const d = Math.max(Math.abs(t.tx - c.tx), Math.abs(t.ty - c.ty));
+        t.ring = d;
+        if (d > this.q.radius + 1) this.dropTile(t);
       }
       this.loader.reprioritize((job) => job.prio ? job.prio() : job.priority);
       if (this.q.backdrop) this.updateBackdrop(x, z);
