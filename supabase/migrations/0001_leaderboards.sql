@@ -1,7 +1,7 @@
--- Dirtline (lostak.github.io/dirtline), the mountain bike sibling of Kickline, shares this free project.
+-- Dirtline online: trail leaderboards (its own free Supabase project; same patterns as Kickline's).
 -- Trail leaderboards: one personal best per rider per trail, with the run's ghost so others can race it.
--- Riders don't need an account: a random device id stands in (a Kickline sign-in on the same site is used
--- when there is one). Everything goes in through dirtline_submit, which checks the time is plausible.
+-- Riders don't need an account: a random device id stands in (a Dirtline sign-in is used
+-- when a Dirtline account exists). Everything goes in through dirtline_submit, which checks the time is plausible.
 
 create table public.dirtline_times (
   id bigint generated always as identity primary key,

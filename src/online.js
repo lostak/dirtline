@@ -1,15 +1,14 @@
-// Online trail leaderboards (shared free Supabase project with Kickline; schema in
-// lostak/kickline supabase/migrations/0002_dirtline.sql). Plain fetch to the PostgREST RPC endpoints:
+// Online trail leaderboards: Dirtline's own free Supabase project (schema in supabase/migrations). Plain fetch to the PostgREST RPC endpoints:
 // no client library. The anon key is public by design; the database functions check every write.
 // No account needed: a random device id stands in for the rider. If the rider is signed in to
-// Kickline on this site, that session is used instead.
+// Dirtline (supabase-js session in localStorage), that session is used instead.
 import { encodeGhost, decodeGhost } from './runs.js';
 
-export const SUPABASE_URL = 'https://whgqvirfdxwnpljnfqnk.supabase.co';
-export const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6IndoZ3F2aXJmZHh3bnBsam5mcW5rIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY5OTA2MTMsImV4cCI6MjExMjU2NjYxM30.5aGGmHV4B7Rf48n2eXBR26jPmK-NVl40SsehaXU1_qc';
+export const SUPABASE_URL = '';   // filled in once the project exists
+export const SUPABASE_ANON_KEY = '';   // public by design; never the service_role key
 export const NAME_RE = /^[A-Za-z0-9_ -]{3,16}$/;
 // Off until the leaderboard tables exist in the database (supabase/leaderboards.sql).
-export const LEADERBOARDS_LIVE = false;
+export const LEADERBOARDS_LIVE = false;   // flip with the URL and key above
 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => { const r = (Math.random() * 16) | 0; return (c === 'x' ? r : (r & 3) | 8).toString(16); }));
 export function deviceId(store = globalThis.localStorage) {
@@ -20,10 +19,10 @@ export function riderName(rng = Math.random) {
   return a[Math.floor(rng() * a.length)] + b[Math.floor(rng() * b.length)] + Math.floor(rng() * 90 + 10);
 }
 
-// A Kickline sign-in on the same origin, if it's still valid.
+// A Dirtline sign-in, if there is one and it's still valid.
 function userToken() {
   try {
-    const s = JSON.parse(localStorage.getItem('sb-whgqvirfdxwnpljnfqnk-auth-token') || 'null');
+    const s = JSON.parse(localStorage.getItem(`sb-${(SUPABASE_URL.match(/\/\/([^.]+)\./) || [])[1]}-auth-token`) || 'null');
     return s && s.access_token && s.expires_at * 1000 > Date.now() + 60000 ? s.access_token : null;
   } catch { return null; }
 }
@@ -61,7 +60,7 @@ export function unpackGhost(frame, s) {
 }
 
 export class Board {
-  constructor({ enabled = () => true, name = () => 'Rider' } = {}) { this.enabled = () => LEADERBOARDS_LIVE && enabled(); this.name = name; this.cache = new Map(); }
+  constructor({ enabled = () => true, name = () => 'Rider' } = {}) { this.enabled = () => LEADERBOARDS_LIVE && !!SUPABASE_URL && enabled(); this.name = name; this.cache = new Map(); }
   key(place, route) { return `${place}|${route}`; }
   // -> { rank, best, improved } or throws
   async submit({ place, route, routeName, time, len, frame, ghost }) {
