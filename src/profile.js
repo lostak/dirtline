@@ -53,7 +53,7 @@ export class Profile {
       const tiles = [['Distance', this.fmt(s.dist, 'km')], ['Descended', this.fmt(s.vert, 'm')], ['Airtime', this.fmt(s.air, 's')], ['Top speed', this.fmt(s.topSpeed, 'kmh')],
         ['Timed runs', s.runs], ['Trails ridden', p.trails.size], ['Places', p.places.size], ['Lifts', s.lifts],
         ['Flips', s.flips], ['360s', s.spins], ['Whips', s.whips], ['Perfect landings', s.perfects],
-        ['Personal bests', s.bests], ['Group runs', `${s.groupRuns}${s.groupWins ? ` · ${s.groupWins} won` : ''}`], ['Biggest air', this.fmt(s.bigAir, 's')], ['Places cleaned out', s.cleared]];
+        ['Personal bests', s.bests], ['Daily trails', s.daily], ['Group runs', `${s.groupRuns}${s.groupWins ? ` · ${s.groupWins} won` : ''}`], ['Biggest air', this.fmt(s.bigAir, 's')], ['Places cleaned out', s.cleared]];
       el.innerHTML = `<div class="tiles">${tiles.map(([k, v]) => `<div class="tile"><small>${k}</small><b>${typeof v === 'number' ? v.toLocaleString() : v}</b></div>`).join('')}</div>`;
     }
   }
