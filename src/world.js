@@ -425,6 +425,15 @@ export class World {
     });
     for (const t of this.tiles.values()) if (t.mesh) this.buildSigns();
   }
+  // a route's rating changed (estimated once its terrain loaded): repaint its sign
+  refreshSigns(routes) {
+    const set = new Set(routes);
+    for (const sg of this.signs || []) if (set.has(sg.r) && sg.built) {
+      this.root.remove(sg.mesh); sg.mesh.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material && o.material.map) o.material.map.dispose(); });
+      this.signMeshes = this.signMeshes.filter((m) => m !== sg.mesh); sg.mesh = null; sg.built = false;
+    }
+    this.buildSigns();
+  }
   buildSigns() {
     for (const sg of this.signs || []) {
       if (sg.built || !this.terrain.has(sg.x, sg.z)) continue;
@@ -447,7 +456,7 @@ export class World {
       if (name !== sg.r.name) name += '…';
       g.fillText(name, 160, 80);
       g.font = '600 26px Inter, Arial, sans-serif'; g.fillStyle = '#d9c7b0';
-      g.fillText(sg.r.kind === 'run' ? 'SKI RUN' : ['EASY', 'INTERMEDIATE', 'DIFFICULT', 'EXPERT', 'PRO LINE'][d] || 'TRAIL', 160, 130);
+      g.fillText(sg.r.kind === 'run' ? 'SKI RUN' : (['EASY', 'INTERMEDIATE', 'DIFFICULT', 'EXPERT', 'PRO LINE'][d] || 'TRAIL') + (sg.r.diffEst ? ' · BY SLOPE' : ''), 160, 130);
       const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
       const grp = new THREE.Group();
       const wood = new THREE.MeshLambertMaterial({ color: '#3d2a1b' });
@@ -459,7 +468,7 @@ export class World {
       board.position.set(0, 1.7, 0.06); grp.add(board);
       grp.position.set(sg.x, this.terrain.ground(sg.x, sg.z) - 0.05, sg.z);
       grp.rotation.y = sg.yaw + Math.PI;
-      this.root.add(grp); this.signMeshes.push(grp);
+      this.root.add(grp); this.signMeshes.push(grp); sg.mesh = grp;
     }
   }
 

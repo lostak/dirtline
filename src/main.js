@@ -8,7 +8,7 @@ import { World, QUALITY } from './world.js';
 import { areaQuery, parseArea, DIFF } from './trails.js';
 import { newBike, step, placeBike, forwardOf, TUNING } from './bike.js';
 import { buildRider, poseRider } from './model.js';
-import { mergeRoutes, listRoutes, Run, Records, fmtTime, ghostAt, encodeGhost, decodeGhost } from './runs.js';
+import { mergeRoutes, listRoutes, routeStats, Run, Records, fmtTime, ghostAt, encodeGhost, decodeGhost } from './runs.js';
 import { Globe } from './globe.js';
 import { FEATURED, findFeatured } from './spots.js';
 import { Sound } from './sound.js';
@@ -234,7 +234,7 @@ async function startRide(p) {
     world.setArea(area);
     ride.routes = mergeRoutes(area.trails);
     ride.lifts = area.lifts;
-    ride.listed = listRoutes(ride.routes, (x, z) => world.ground(x, z));
+    ride.listed = listRoutes(ride.routes, (x, z) => world.ground(x, z), (x, z) => world.terrain.has(x, z));
     world.setSigns(ride.listed);
     renderTrails();
   };
@@ -327,7 +327,7 @@ $('bSettings').onclick = () => { renderSettings(); togglePanel('settings'); };
 document.querySelectorAll('#trailTabs button').forEach((b) => b.addEventListener('click', () => {
   trailTab = b.dataset.k; document.querySelectorAll('#trailTabs button').forEach((x) => x.classList.toggle('on', x === b)); renderTrails();
 }));
-const difIcon = (d) => `<span class="dif ${d >= 0 ? 'd' + d : 'dn'}"></span>`;
+const difIcon = (d, est) => `<span class="dif ${d >= 0 ? 'd' + d : 'dn'}${est ? ' est' : ''}"${est ? ' title="Not rated on the map: estimated from the slope"' : ''}></span>`;
 const fmtLen = (m) => settings.units === 'imperial' ? `${(m / 1609.34).toFixed(m > 1609 ? 1 : 2)} mi` : m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`;
 const fmtAlt = (m) => settings.units === 'imperial' ? `${Math.round(m * 3.281).toLocaleString()} ft` : `${Math.round(m).toLocaleString()} m`;
 function renderTrails() {
@@ -342,7 +342,7 @@ function renderTrails() {
   if (!ride.listed.length && !ride.routes.length) { el.innerHTML = '<p class="muted" style="padding:10px">Loading trails from OpenStreetMap…</p>'; return; }
   el.innerHTML = list.length ? list.slice(0, 200).map((r, i) => {
     const best = records.get(ride.placeKey, routeKey(r));
-    return `<button class="trow" data-r="${ride.listed.indexOf(r)}">${difIcon(r.diff)}<span class="nm">${esc(r.name)}</span><span class="mt">${fmtLen(r.len)} · ↓${fmtAlt(r.drop || 0)}${best ? `<br>best ${fmtTime(best.time)}` : ''}</span></button>`;
+    return `<button class="trow" data-r="${ride.listed.indexOf(r)}">${difIcon(r.diff, r.diffEst)}<span class="nm">${esc(r.name)}</span><span class="mt">${fmtLen(r.len)} · ↓${fmtAlt(r.drop || 0)}${best ? `<br>best ${fmtTime(best.time)}` : ''}</span></button>`;
   }).join('') : `<p class="muted" style="padding:10px">No ${trailTab === 'mtb' ? 'named bike trails' : trailTab === 'run' ? 'ski runs' : 'long paths'} mapped within 5 km. ${trailTab === 'mtb' ? 'Try ski runs or free-ride the mountain.' : ''}</p>`;
 }
 $('trailList').addEventListener('click', (e) => {
@@ -402,7 +402,7 @@ function prepareRun(r, countdown) {
   $('result').classList.add('hide');
   $('runBox').classList.remove('hide');
   $('runTime').textContent = '0:00.00';
-  $('runInfo').innerHTML = `${difIcon(r.diff)} ${esc(r.name)} · ${fmtLen(r.len)}${run.rival ? ` · beat ${fmtTime(run.rival.time)}` : run.best ? ` · best ${fmtTime(run.best)}` : ''}`;
+  $('runInfo').innerHTML = `${difIcon(r.diff, r.diffEst)} ${esc(r.name)} · ${fmtLen(r.len)}${run.rival ? ` · beat ${fmtTime(run.rival.time)}` : run.best ? ` · best ${fmtTime(run.best)}` : ''}`;
   if (countdown) {
     ride.count = 3.2;
   } else run.start();
@@ -416,7 +416,7 @@ function finishRun(res) {
     const beat = run.rival ? run.t < run.rival.time : null;
     $('resKind').textContent = beat === true ? 'Challenge won' : beat === false ? 'Challenge lost' : r.best ? 'New best' : 'Finished';
     $('resTime').textContent = fmtTime(run.t);
-    $('resSub').innerHTML = `${difIcon(run.route.diff)} ${esc(run.route.name)}${run.rival ? ` · their time ${fmtTime(run.rival.time)}` : r.prev ? ` · best ${fmtTime(Math.min(r.prev, run.t))}` : ''}`;
+    $('resSub').innerHTML = `${difIcon(run.route.diff, run.route.diffEst)} ${esc(run.route.name)}${run.rival ? ` · their time ${fmtTime(run.rival.time)}` : r.prev ? ` · best ${fmtTime(Math.min(r.prev, run.t))}` : ''}`;
     $('result').classList.remove('hide');
     ride.lastRun = { route: run.route, time: run.t, ghost: run.ghost.slice() };
     sound.chime(beat !== false);
@@ -618,6 +618,21 @@ function updateCamera(dt) {
 // ---------- loop ----------
 let acc = 0, hudT = 0, lastFrame = performance.now();
 const DT = 1 / 120;
+// Routes listed before their terrain arrived get measured (drop, slope rating) once it has.
+let lastMeasure = 0;
+function measureRoutes() {
+  const now = performance.now();
+  if (now - lastMeasure < 2000 || !ride || !ride.listed) return;
+  lastMeasure = now;
+  const changed = [], active = ride.run && ride.run.route;
+  for (const r of ride.listed) {
+    if (r.statsOk || r === active) continue;
+    const before = r.diff;
+    if (routeStats(r, (x, z) => world.ground(x, z), (x, z) => world.terrain.has(x, z)) && r.diff !== before) changed.push(r);
+  }
+  if (changed.length) { world.refreshSigns(changed); renderTrails(); }
+}
+
 function frame() {
   requestAnimationFrame(frame);
   const now = performance.now(), ms = now - lastFrame; lastFrame = now;
@@ -653,6 +668,7 @@ function frame() {
     if (tut && tut.tick(bike, inp)) { sound.chime(true); showTut(); }
   }
   world.update(bike.p.x, bike.p.z);
+  measureRoutes();
   world.animate(dt);
   sound.update(dt, bike, inp.pedal > 0);
   if (bike.grounded && !bike.crashed && (bike.skid > 0.3 || (!bike.onTrail && bike.speed > 9 && Math.random() < 0.15)) && bike.speed > 3) {
