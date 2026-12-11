@@ -76,7 +76,7 @@ async function overpass(q) {
   for (const url of OVERPASS) {
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        const r = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'dirtline-index (github.com/lostak/dirtline)' }, signal: AbortSignal.timeout(1000 * 1000) });
+        const r = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'dirtline-index (github.com/lostak/dirtline)' }, signal: AbortSignal.timeout(400 * 1000) });
         if (r.ok) return await r.json();
         console.log(url, r.status);
       } catch (e) { console.log(url, e.message); }
@@ -100,10 +100,17 @@ async function main() {
   const dh = await overpass('[out:json][timeout:900];(way["mtb:scale:dh"];way["mtb:type"~"^(downhill|freeride|gravity)$"];);out center qt;');
   if (rows && dh) { markBikeParks(rows, dh.elements.filter((e) => e.center).map((e) => [e.center.lat, e.center.lon])); console.log('bike parks', rows.filter((r) => r[7] & 2).length); }
   if (rows) writeFileSync('data/resorts.json', JSON.stringify({ v: 1, built, source: 'OpenSkiMap (© OpenStreetMap contributors, ODbL)', cols: ['name', 'lat', 'lon', 'place', 'runs', 'lifts', 'vertical', 'flags'], items: rows }));
-  // 3. MTB networks
-  const nets = await overpass('[out:json][timeout:900];relation["route"="mtb"]["name"];out center tags qt;');
-  if (nets) {
-    const n = networkRows(nets.elements);
+  // 3. MTB networks, queried in 30x60 degree boxes so no single request is too big for Overpass
+  const els = []; let boxes = 0, okBoxes = 0;
+  for (let s = -60; s < 75; s += 30) for (let w = -180; w < 180; w += 60) {
+    boxes++;
+    const j = await overpass(`[out:json][timeout:300];relation["route"="mtb"]["name"](${s},${w},${s + 30},${w + 60});out center tags qt;`);
+    if (j) { okBoxes++; els.push(...j.elements); }
+    await new Promise((r) => setTimeout(r, 5000));
+  }
+  console.log('network boxes', okBoxes, '/', boxes);
+  if (okBoxes >= boxes * 0.75) {
+    const n = networkRows(els);
     console.log('networks', n.length);
     writeFileSync('data/networks.json', JSON.stringify({ v: 1, built, source: '© OpenStreetMap contributors, ODbL', cols: ['name', 'lat', 'lon'], items: n }));
   }
