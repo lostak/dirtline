@@ -10,7 +10,7 @@ import { World, QUALITY } from './world.js';
 import { areaQuery, parseArea, DIFF } from './trails.js';
 import { newBike, step, placeBike, forwardOf, TUNING } from './bike.js';
 import { buildRider, poseRider } from './model.js';
-import { mergeRoutes, listRoutes, routeStats, Run, Records, fmtTime, ghostAt, encodeGhost, decodeGhost } from './runs.js';
+import { mergeRoutes, listRoutes, routeStats, Run, Records, fmtTime, ghostAt, encodeGhost, decodeGhost, medalTimes, medalFor, MEDALS } from './runs.js';
 import { Globe } from './globe.js';
 import { FEATURED, findFeatured } from './spots.js';
 import { Sound } from './sound.js';
@@ -387,6 +387,18 @@ const fmtAlt = (m) => settings.units === 'imperial' ? `${Math.round(m * 3.281).t
 const placeOf = (r) => { if (!r._place) { const g = ride.frame.toGeo(r.pts[0].x, r.pts[0].z); r._place = cellOf(g.lat, g.lon); } return r._place; };
 const bestOf = (r) => records.get(placeOf(r), routeKey(r)) || records.get(ride.placeKey, routeKey(r));
 const ridden = (r) => !!bestOf(r);
+// medal target times, once the trail's terrain has been measured
+const medalsOf = (r) => (r && r.statsOk && world ? medalTimes(r, (x, z) => world.ground(x, z)) : null);
+const MEDAL_NAME = ['', 'Bronze', 'Silver', 'Gold'];
+const medalDot = (m, title = '') => (m ? `<span class="md m${m}"${title ? ` title="${title}"` : ''}></span>` : '');
+function renderRunMedals(run) {
+  const el = $('runMedals'), md = medalsOf(run.route);
+  if (!md) { el.innerHTML = ''; return; }
+  const have = progress.medalOf(trailId(run.route));
+  el.innerHTML = [3, 2, 1].map((k) => `<span class="mt m${k}${have >= k ? ' got' : ''}" data-k="${k}">${medalDot(k)}${fmtTime(md[MEDALS[k]])}</span>`).join('');
+  run.medalEls = [...el.querySelectorAll('.mt')];
+  run.md = md;
+}
 function trailLog(kind = 'mtb') {
   const seen = new Set(), all = [];
   for (const r of ride.listed) { if (r.kind !== kind) continue; const k = routeKey(r); if (!seen.has(k)) { seen.add(k); all.push(r); } }
@@ -418,8 +430,8 @@ function renderTrails() {
   else list.sort((a, b) => (a.diff < 0 ? 9 : a.diff) - (b.diff < 0 ? 9 : b.diff) || (b.drop || 0) - (a.drop || 0));
   if (!ride.listed.length && !ride.routes.length) { el.innerHTML = '<p class="muted" style="padding:10px">Loading trails from OpenStreetMap…</p>'; return; }
   el.innerHTML = list.length ? list.slice(0, 200).map((r, i) => {
-    const best = bestOf(r);
-    return `<button class="trow${best ? ' done' : ''}" data-r="${ride.listed.indexOf(r)}">${difIcon(r.diff, r.diffEst)}<span class="nm">${best ? '<span class="ck" title="Ridden">✓</span>' : ''}${esc(r.name)}${r.gravity ? '<span class="pk">PARK</span>' : ''}${ride.dailyRoute && routeKey(r) === routeKey(ride.dailyRoute) ? '<span class="pk dly">DAILY</span>' : ''}<br><small class="muted">${fmtAway(away(r))}</small></span><span class="mt">${fmtLen(r.len)} · ↓${fmtAlt(r.drop || 0)}${best ? `<br>best ${fmtTime(best.time)}` : ''}</span></button>`;
+    const best = bestOf(r), mdl = best ? progress.medalOf(trailId(r)) : 0;
+    return `<button class="trow${best ? ' done' : ''}" data-r="${ride.listed.indexOf(r)}">${difIcon(r.diff, r.diffEst)}<span class="nm">${mdl ? medalDot(mdl, MEDAL_NAME[mdl] + ' medal') : best ? '<span class="ck" title="Ridden">✓</span>' : ''}${esc(r.name)}${r.gravity ? '<span class="pk">PARK</span>' : ''}${ride.dailyRoute && routeKey(r) === routeKey(ride.dailyRoute) ? '<span class="pk dly">DAILY</span>' : ''}<br><small class="muted">${fmtAway(away(r))}</small></span><span class="mt">${fmtLen(r.len)} · ↓${fmtAlt(r.drop || 0)}${best ? `<br>best ${fmtTime(best.time)}` : ''}</span></button>`;
   }).join('') : trailQ ? `<p class="muted" style="padding:10px">No trail here matches “${esc(trailQ)}”.</p>` : `<p class="muted" style="padding:10px">No ${trailTab === 'mtb' ? 'named bike trails' : trailTab === 'run' ? 'ski runs' : 'long paths'} mapped within 5 km. ${trailTab === 'mtb' ? 'Try ski runs or free-ride the mountain.' : ''}</p>`;
 }
 $('trailList').addEventListener('click', (e) => {
@@ -490,6 +502,7 @@ function prepareRun(r, countdown) {
   $('runTime').textContent = '0:00.00';
   const info = (rec) => `${run.daily ? '<b class="dly">DAILY</b> ' : ''}${difIcon(r.diff, r.diffEst)} ${esc(r.name)} · ${fmtLen(r.len)}${run.rival ? ` · beat ${run.rival.name ? esc(run.rival.name) + ' ' : ''}${fmtTime(run.rival.time)}` : run.best ? ` · best ${fmtTime(run.best)}` : ''}${rec && !run.rival ? ` · record ${fmtTime(rec.secs)}` : ''}`;
   $('runInfo').innerHTML = info(null);
+  renderRunMedals(run);
   // the trail record, when the leaderboard answers
   board.top(run.daily ? dailyBoard(run.daily) : placeOf(r), routeKey(r), 1).then((rows) => { if (ride && ride.run === run && rows[0]) $('runInfo').innerHTML = info(rows[0]); }).catch(() => {});
   if (countdown) {
@@ -514,8 +527,13 @@ function finishRun(res) {
     ride.lastRun = { route: run.route, time: run.t, ghost: run.ghost.slice() };
     const grp = together.finish(run.route, run.t);
     const named = ride.listed.filter((x) => x.kind === 'mtb' && x.name);
+    if (!run.route.statsOk) routeStats(run.route, (x, z) => world.ground(x, z), (x, z) => world.terrain.has(x, z));
+    const md = medalsOf(run.route), medal = medalFor(run.t, md), had = progress.medalOf(trailId(run.route));
+    $('resMedal').innerHTML = !md ? '' : medal
+      ? `<div class="medal m${medal}">${medalDot(medal)}<b>${MEDAL_NAME[medal]}${medal > had ? (had ? ' · upgraded' : ' · new medal') : ''}</b>${medal < 3 ? `<small>${MEDAL_NAME[medal + 1]} is ${fmtTime(md[MEDALS[medal + 1]])} · ${(run.t - md[MEDALS[medal + 1]]).toFixed(1)} s to find</small>` : '<small>Top medal on this trail</small>'}</div>`
+      : `<div class="medal m0"><b>No medal yet</b><small>Bronze is ${fmtTime(md.bronze)} · ${(run.t - md.bronze).toFixed(1)} s to find</small></div>`;
     if (run.daily) { progress.dailyDone = run.daily; }
-    award(progress.finished({ daily: !!run.daily, trailKey: trailId(run.route), diff: run.route.diff, clean: !run.crashed, best: r.best && r.prev > 0, placeKey: cellOf(ride.place.lat, ride.place.lon), placeTrails: [...new Set(named.map(trailId))] }));
+    award(progress.finished({ daily: !!run.daily, trailKey: trailId(run.route), diff: run.route.diff, clean: !run.crashed, best: r.best && r.prev > 0, placeKey: cellOf(ride.place.lat, ride.place.lon), placeTrails: [...new Set(named.map(trailId))], medal }));
     if (grp) { award(progress.group(false)); checkGroupWin(); }
     $('resGroup').innerHTML = grp ? together.standingsHtml() : '';
     ride.lastGroup = grp ? routeKey(run.route) : null;
@@ -777,7 +795,9 @@ function measureRoutes() {
   for (const r of ride.listed) {
     if (r.statsOk || r === active) continue;
     const before = r.diff;
-    if (routeStats(r, (x, z) => world.ground(x, z), (x, z) => world.terrain.has(x, z)) && r.diff !== before) changed.push(r);
+    if (!routeStats(r, (x, z) => world.ground(x, z), (x, z) => world.terrain.has(x, z))) continue;
+    r.medals = null;
+    if (r.diff !== before) changed.push(r);
   }
   if (changed.length) { world.refreshSigns(changed); renderTrails(); }
 }
@@ -813,6 +833,8 @@ function frame() {
     if (r > FREE_R) { bike.v.x -= (bike.p.x / r) * 6 * dt; bike.v.z -= (bike.p.z / r) * 6 * dt; if (!ride.edgeWarned) { toast('Edge of the riding area. Turn back.'); ride.edgeWarned = true; } } else ride.edgeWarned = false;
     if (ride.run && ride.run.state === 'running') {
       const res = ride.run.tick(dt, bike);
+      const R = ride.run;
+      if (R.md && R.medalEls) for (const e of R.medalEls) { const gone = R.t > R.md[MEDALS[+e.dataset.k]]; if (gone !== e.classList.contains('gone')) e.classList.toggle('gone', gone); }
       if (res) finishRun(res);
     }
     if (tut && tut.tick(bike, inp)) { sound.chime(true); showTut(); }

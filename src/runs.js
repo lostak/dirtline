@@ -176,3 +176,50 @@ export function decodeGhost(str) {
     return g;
   } catch { return null; }
 }
+
+// ---------- medals: bronze / silver / gold target times for every trail ----------
+// A reference time from the trail's own shape: a point-mass rider with the bike's power, drag and
+// rolling resistance (see bike.js), held back where corners are too tight to carry speed (at 60% of the
+// tyres' grip: nobody rides the perfect line) and to 50 km/h on the straights, braking at 0.78 g.
+// Calibrated with a bot riding Whistler on the real physics: a clean, unhurried bot lands at ~1.17x the
+// reference (silver); gold needs tucking, clean lines and no crashes.
+export const MEDAL_PACE = { gold: 1.1, silver: 1.3, bronze: 1.65 };
+export const MEDALS = ['', 'bronze', 'silver', 'gold'];
+export function refTime(pts, heightAt, { step = 5, grip = 1.05, roll = 0.014, CdA = 0.36, mass = 95, power = 330, vmax = 14, corner = 0.6 } = {}) {
+  const S = sampleAlong(pts, step);
+  if (S.length < 3) return 0;
+  const n = S.length, ds = [], h = S.map((p) => heightAt(p.x, p.z)), cap = new Array(n).fill(Infinity);
+  for (let i = 0; i + 1 < n; i++) ds.push(Math.max(0.5, Math.hypot(S[i + 1].x - S[i].x, S[i + 1].z - S[i].z)));
+  // corner speed limit from the turn over ~3 samples either side (smooths out map wiggle)
+  const latA = grip * 9.81 * 0.95 * 1.12 * corner;
+  for (let i = 3; i + 3 < n; i++) {
+    const a = S[i - 3], b = S[i], c = S[i + 3];
+    const t1 = Math.atan2(b.z - a.z, b.x - a.x), t2 = Math.atan2(c.z - b.z, c.x - b.x);
+    const turn = Math.abs(Math.atan2(Math.sin(t2 - t1), Math.cos(t2 - t1)));
+    const arc = Math.hypot(b.x - a.x, b.z - a.z) + Math.hypot(c.x - b.x, c.z - b.z);
+    if (turn > 0.05) cap[i] = Math.sqrt(latA * Math.max(4, arc / turn));
+  }
+  const v = new Array(n).fill(0);
+  v[0] = 2;
+  for (let i = 0; i + 1 < n; i++) {
+    const sin = (h[i] - h[i + 1]) / Math.hypot(ds[i], h[i + 1] - h[i]);
+    let a = 9.81 * sin - roll * 9.81 - (0.5 * 1.2 * CdA * v[i] * v[i]) / mass;
+    if (v[i] < 17) a += (Math.min(power / Math.max(v[i], 1.8), 230) / mass) * Math.min(1, (17 - v[i]) / 4);
+    v[i + 1] = Math.min(vmax, cap[i + 1], Math.sqrt(Math.max(1, v[i] * v[i] + 2 * a * ds[i])));
+  }
+  for (let i = n - 2; i >= 0; i--) v[i] = Math.min(v[i], Math.sqrt(v[i + 1] * v[i + 1] + 2 * 0.78 * 9.81 * grip * ds[i]));
+  let t = 0;
+  for (let i = 0; i + 1 < n; i++) t += ds[i] / Math.max(1, (v[i] + v[i + 1]) / 2);
+  return t;
+}
+// Target times for a route (cached on it once its terrain was measured). Rounded to tenths so they read well.
+export function medalTimes(route, heightAt) {
+  if (route.medals && route.medals.ok) return route.medals;
+  const ref = refTime(route.pts, heightAt);
+  const r1 = (x) => Math.round(x * 10) / 10;
+  const m = { ref, gold: r1(ref * MEDAL_PACE.gold), silver: r1(ref * MEDAL_PACE.silver), bronze: r1(ref * MEDAL_PACE.bronze), ok: !!route.statsOk };
+  route.medals = m;
+  return m;
+}
+// 3 gold, 2 silver, 1 bronze, 0 none
+export const medalFor = (time, m) => (!m || !(time > 0) ? 0 : time <= m.gold ? 3 : time <= m.silver ? 2 : time <= m.bronze ? 1 : 0);

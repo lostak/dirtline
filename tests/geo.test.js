@@ -51,3 +51,17 @@ test('terrain samples across tile edges and adds features', () => {
   T.features = { height: () => 2 };
   assert.ok(Math.abs(T.height(0, 0) - a - 2) < 1e-6);
 });
+
+test('medal times: steeper is faster, corners slow you down, medals in order', async () => {
+  const { refTime, medalTimes, medalFor } = await import('../src/runs.js');
+  const line = Array.from({ length: 201 }, (_, i) => ({ x: 0, z: -i * 5 }));
+  const zig = Array.from({ length: 201 }, (_, i) => ({ x: 14 * Math.sin(i / 3), z: -i * 5 }));
+  const flat = refTime(line, () => 0), down = refTime(line, (x, z) => z * 0.12), twisty = refTime(zig, (x, z) => z * 0.12);
+  assert.ok(down < flat, `${down} < ${flat}`);
+  assert.ok(twisty > down * 1.1, `${twisty} vs ${down}`);
+  assert.ok(down > 1000 / 14.5, 'never faster than the 50 km/h reference cap');
+  const r = { pts: line, statsOk: true }, m = medalTimes(r, (x, z) => z * 0.12);
+  assert.ok(m.gold < m.silver && m.silver < m.bronze);
+  assert.equal(medalFor(m.gold - 0.1, m), 3); assert.equal(medalFor(m.silver, m), 2); assert.equal(medalFor(m.bronze + 0.1, m), 0); assert.equal(medalFor(0, m), 0);
+  assert.equal(medalTimes(r, () => 0), m, 'cached once measured');
+});
