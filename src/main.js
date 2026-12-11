@@ -354,9 +354,26 @@ const difIcon = (d, est) => `<span class="dif ${d >= 0 ? 'd' + d : 'dn'}${est ? 
 const fmtLen = (m) => settings.units === 'imperial' ? `${(m / 1609.34).toFixed(m > 1609 ? 1 : 2)} mi` : m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`;
 const fmtAway = (m) => (m < 30 ? 'You are here' : m < 300 ? `${settings.units === 'imperial' ? Math.round(m * 3.281 / 10) * 10 + ' ft' : Math.round(m / 10) * 10 + ' m'} away` : `${fmtLen(m)} away`);
 const fmtAlt = (m) => settings.units === 'imperial' ? `${Math.round(m * 3.281).toLocaleString()} ft` : `${Math.round(m).toLocaleString()} m`;
+// Trail log: a trail counts as ridden once it has a finished time at this place.
+const ridden = (r) => !!records.get(ride.placeKey, routeKey(r));
+function trailLog(kind = 'mtb') {
+  const seen = new Set(), all = [];
+  for (const r of ride.listed) { if (r.kind !== kind) continue; const k = routeKey(r); if (!seen.has(k)) { seen.add(k); all.push(r); } }
+  return { total: all.length, done: all.filter(ridden).length };
+}
+function renderProgress() {
+  const el = $('trailProg');
+  if (!ride || trailTab === 'lift' || trailTab === 'path') { el.classList.add('hide'); return; }
+  const { total, done } = trailLog(trailTab);
+  el.classList.toggle('hide', !total);
+  if (!total) return;
+  const noun = trailTab === 'run' ? 'ski runs' : 'bike trails';
+  el.innerHTML = `<div class="tpbar"><i style="width:${(100 * done / total).toFixed(1)}%"></i></div><span>${done === total ? `All ${total} ${noun} ridden here` : `${done} of ${total} ${noun} ridden here`}</span>`;
+}
 function renderTrails() {
   if (!ride || openPanel !== 'trails') return;
   const el = $('trailList');
+  renderProgress();
   if (trailTab === 'lift') {
     const lifts = (ride.lifts || []).filter((l) => l.rideable);
     el.innerHTML = lifts.length ? lifts.map((l, i) => `<button class="trow" data-lift="${i}"><span class="dif lift"></span><span class="nm">${esc(l.name)}</span><span class="mt">${fmtLen(l.len)}</span></button>`).join('') : '<p class="muted" style="padding:10px">No bike-friendly lifts mapped here.</p>';
@@ -366,11 +383,12 @@ function renderTrails() {
   const list = ride.listed.filter((r) => r.kind === trailTab && (!trailQ || (r.name || '').toLowerCase().includes(trailQ)));
   if (trailSort === 'near') list.sort((a, b) => away(a) - away(b));
   else if (trailSort === 'drop') list.sort((a, b) => (b.drop || 0) - (a.drop || 0));
+  else if (trailSort === 'new') { const seen = new Map(list.map((r) => [r, ridden(r)])); list.sort((a, b) => seen.get(a) - seen.get(b) || away(a) - away(b)); }
   else list.sort((a, b) => (a.diff < 0 ? 9 : a.diff) - (b.diff < 0 ? 9 : b.diff) || (b.drop || 0) - (a.drop || 0));
   if (!ride.listed.length && !ride.routes.length) { el.innerHTML = '<p class="muted" style="padding:10px">Loading trails from OpenStreetMap…</p>'; return; }
   el.innerHTML = list.length ? list.slice(0, 200).map((r, i) => {
     const best = records.get(ride.placeKey, routeKey(r));
-    return `<button class="trow" data-r="${ride.listed.indexOf(r)}">${difIcon(r.diff, r.diffEst)}<span class="nm">${esc(r.name)}${r.gravity ? '<span class="pk">PARK</span>' : ''}<br><small class="muted">${fmtAway(away(r))}</small></span><span class="mt">${fmtLen(r.len)} · ↓${fmtAlt(r.drop || 0)}${best ? `<br>best ${fmtTime(best.time)}` : ''}</span></button>`;
+    return `<button class="trow${best ? ' done' : ''}" data-r="${ride.listed.indexOf(r)}">${difIcon(r.diff, r.diffEst)}<span class="nm">${best ? '<span class="ck" title="Ridden">✓</span>' : ''}${esc(r.name)}${r.gravity ? '<span class="pk">PARK</span>' : ''}<br><small class="muted">${fmtAway(away(r))}</small></span><span class="mt">${fmtLen(r.len)} · ↓${fmtAlt(r.drop || 0)}${best ? `<br>best ${fmtTime(best.time)}` : ''}</span></button>`;
   }).join('') : trailQ ? `<p class="muted" style="padding:10px">No trail here matches “${esc(trailQ)}”.</p>` : `<p class="muted" style="padding:10px">No ${trailTab === 'mtb' ? 'named bike trails' : trailTab === 'run' ? 'ski runs' : 'long paths'} mapped within 5 km. ${trailTab === 'mtb' ? 'Try ski runs or free-ride the mountain.' : ''}</p>`;
 }
 $('trailList').addEventListener('click', (e) => {
@@ -454,9 +472,10 @@ function finishRun(res) {
   if (res === 'finished') {
     const r = records.submit(ride.placeKey, routeKey(run.route), run.t, run.ghost);
     const beat = run.rival ? run.t < run.rival.time : null;
-    $('resKind').textContent = beat === true ? 'Challenge won' : beat === false ? 'Challenge lost' : r.best ? 'New best' : 'Finished';
+    const first = r.best && !r.prev, log = first ? trailLog(run.route.kind) : null;
+    $('resKind').textContent = beat === true ? 'Challenge won' : beat === false ? 'Challenge lost' : first ? 'New trail ridden' : r.best ? 'New best' : 'Finished';
     $('resTime').textContent = fmtTime(run.t);
-    $('resSub').innerHTML = `${difIcon(run.route.diff, run.route.diffEst)} ${esc(run.route.name)}${run.rival ? ` · their time ${fmtTime(run.rival.time)}` : r.prev ? ` · best ${fmtTime(Math.min(r.prev, run.t))}` : ''}`;
+    $('resSub').innerHTML = `${difIcon(run.route.diff, run.route.diffEst)} ${esc(run.route.name)}${run.rival ? ` · their time ${fmtTime(run.rival.time)}` : r.prev ? ` · best ${fmtTime(Math.min(r.prev, run.t))}` : ''}${log && log.total ? `<br>${log.done} of ${log.total} ${run.route.kind === 'run' ? 'ski runs' : 'trails'} ridden here` : ''}`;
     $('result').classList.remove('hide');
     ride.lastRun = { route: run.route, time: run.t, ghost: run.ghost.slice() };
     showBoard(run);
@@ -535,7 +554,7 @@ function toggleMap() {
   if (openPanel) togglePanel(openPanel);
   $('tmPick').classList.add('hide');
   if (!ride.hold) { ride.hold = true; ride.mapHeld = true; }
-  tmap.open({ routes: ride.listed, lifts: ride.lifts || [], trails: world.trails, bike, run: ride.run, frame: ride.frame, imagery: IMAGERY[settings.imagery] || IMAGERY.esri });
+  tmap.open({ ridden, routes: ride.listed, lifts: ride.lifts || [], trails: world.trails, bike, run: ride.run, frame: ride.frame, imagery: IMAGERY[settings.imagery] || IMAGERY.esri });
 }
 $('mini').onclick = toggleMap;
 $('tmClose').onclick = toggleMap;

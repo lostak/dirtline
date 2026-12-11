@@ -4,11 +4,11 @@
 // Dirtline (supabase-js session in localStorage), that session is used instead.
 import { encodeGhost, decodeGhost } from './runs.js';
 
-export const SUPABASE_URL = '';   // filled in once the project exists
-export const SUPABASE_ANON_KEY = '';   // public by design; never the service_role key
+export const SUPABASE_URL = 'https://ybraimhrfirdwvvqgnan.supabase.co';
+export const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InlicmFpbWhyZmlyZHd2dnFnbmFuIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcwMDE1MjUsImV4cCI6MjExMjU3NzUyNX0.edM8hhbMR5z-B0Zz8N9aac02-iEiupBTchJkAaJlXHQ';   // public by design; never the service_role key
 export const NAME_RE = /^[A-Za-z0-9_ -]{3,16}$/;
-// Off until the leaderboard tables exist in the database (supabase/leaderboards.sql).
-export const LEADERBOARDS_LIVE = false;   // flip with the URL and key above
+// Live since Dec 11 2026 (migration 0001 pushed to project ybraimhrfirdwvvqgnan).
+export const LEADERBOARDS_LIVE = true;
 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => { const r = (Math.random() * 16) | 0; return (c === 'x' ? r : (r & 3) | 8).toString(16); }));
 export function deviceId(store = globalThis.localStorage) {

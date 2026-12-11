@@ -161,9 +161,13 @@ kbd{font:600 12px Inter;padding:1px 6px;border-radius:6px;border:1px solid var(-
 .panel header{display:flex;align-items:center;justify-content:space-between;padding:16px 16px 8px}
 .panel h2{font-size:30px;text-transform:uppercase}
 .panel .body{flex:1;overflow:auto;padding:0 10px 14px}
-.tfilter{display:flex;gap:8px;align-items:center;padding:0 12px 8px}
-.tfilter input{flex:1;min-width:0;height:36px;border-radius:10px;border:1px solid var(--line);background:rgba(0,0,0,.25);color:var(--ink);padding:0 10px;font:inherit;user-select:text;-webkit-user-select:text}
+.tfilter{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:0 12px 8px}
+.tfilter input{flex:1 1 150px;min-width:0;height:36px;border-radius:10px;border:1px solid var(--line);background:rgba(0,0,0,.25);color:var(--ink);padding:0 10px;font:inherit;user-select:text;-webkit-user-select:text}
 .tfilter .seg button{padding:0 9px;font-size:12.5px}
+.tprog{display:flex;align-items:center;gap:10px;padding:0 12px 8px;font-size:12.5px;color:var(--dim)}
+.tprog .tpbar{flex:0 0 90px;height:6px;border-radius:3px;background:rgba(255,255,255,.1);overflow:hidden}
+.tprog .tpbar i{display:block;height:100%;background:#9be38c;border-radius:3px}
+.trow .ck{color:#9be38c;font-weight:700;margin-right:5px}
 .trow .pk{font:700 10px Inter;letter-spacing:.06em;color:var(--acc2);border:1px solid rgba(255,179,71,.45);border-radius:6px;padding:1px 5px;margin-left:6px;vertical-align:1px}
 .trow{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:10px 10px;border-radius:12px}
 .trow:hover{background:rgba(255,255,255,.06)}
@@ -307,14 +311,15 @@ body.touch #prompt{bottom:calc(190px + var(--sab))}
 <div id="tmap" class="hide">
   <canvas id="tmapC"></canvas>
   <div class="tmhead glass"><div><b>Trail map</b><span class="muted">Drag to move, scroll or pinch to zoom, tap a trail or lift</span></div><button class="icon-btn" id="tmClose" aria-label="Close map">✕</button></div>
-  <div class="tmkey glass"><span><i class="dif d0"></i>Easy</span><span><i class="dif d1"></i>Intermediate</span><span><i class="dif d2"></i>Difficult</span><span><i class="dif d3"></i>Expert</span><span><i class="dif dn"></i>Unrated</span><span><i class="lk"></i>Lift</span></div>
+  <div class="tmkey glass"><span><i class="dif d0"></i>Easy</span><span><i class="dif d1"></i>Intermediate</span><span><i class="dif d2"></i>Difficult</span><span><i class="dif d3"></i>Expert</span><span><i class="dif dn"></i>Unrated</span><span><i class="lk"></i>Lift</span><span style="color:#9be38c">✓ Ridden</span></div>
   <div id="tmPick" class="glass hide"><div class="tmn"><span id="tmIcon"></span><b id="tmName"></b></div><div id="tmMeta" class="muted"></div><button class="btn go" id="tmRide">Ride it</button></div>
 </div>
 
 <aside id="trails" class="panel glass hide">
   <header><h2>Trails &amp; lifts</h2><button class="icon-btn" data-close aria-label="Close">✕</button></header>
   <div class="tabs" id="trailTabs"><button class="on" data-k="mtb">Bike trails</button><button data-k="run">Ski runs</button><button data-k="path">Paths</button><button data-k="lift">Lifts</button></div>
-  <div class="tfilter"><input id="trailQ" placeholder="Filter by name" autocomplete="off" spellcheck="false" enterkeyhint="search"><div class="seg" id="trailSort"><button data-v="near" class="on">Near</button><button data-v="drop">Drop</button><button data-v="diff">Easy first</button></div></div>
+  <div class="tfilter"><input id="trailQ" placeholder="Filter by name" autocomplete="off" spellcheck="false" enterkeyhint="search"><div class="seg" id="trailSort"><button data-v="near" class="on">Near</button><button data-v="drop">Drop</button><button data-v="diff">Easy first</button><button data-v="new" title="Trails you have not ridden yet, nearest first">To ride</button></div></div>
+  <div id="trailProg" class="tprog hide"></div>
   <div class="body" id="trailList"></div>
 </aside>
 
