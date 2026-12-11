@@ -129,7 +129,8 @@ let tab = 'featured', inView = null, results = [];
 function card(p, i) {
   const stats = p.kind === 'resort' ? [p.runs ? `${p.runs} runs` : '', p.lifts ? `${p.lifts} lifts` : '', p.vert ? `${Math.round(p.vert)} m` : ''].filter(Boolean).join(' · ') : '';
   const pill = p.featured ? `<span class="pill ${p.kind === 'trails' ? 't' : ''}">${p.kind === 'trails' ? 'Trail network' : 'Bike park'}</span>` : p.bike ? '<span class="pill">Bike trails</span>' : '';
-  return `<button class="card" data-i="${i}"><b>${esc(p.name)}</b><div class="meta">${pill}<span>${esc(p.place || '')}</span>${stats ? `<span>${esc(stats)}</span>` : ''}</div>${p.blurb ? `<p>${esc(p.blurb)}</p>` : ''}</button>`;
+  const dist = p.dist != null ? `<span>${settings.units === 'imperial' ? Math.round(p.dist / 1609.34) + ' mi' : Math.round(p.dist / 1000) + ' km'} away</span>` : '';
+  return `<button class="card" data-i="${i}"><b>${esc(p.name)}</b><div class="meta">${pill}${dist}<span>${esc(p.place || '')}</span>${stats ? `<span>${esc(stats)}</span>` : ''}</div>${p.blurb ? `<p>${esc(p.blurb)}</p>` : ''}</button>`;
 }
 function currentList() { return tab === 'featured' ? FEATURED.map((f) => ({ ...f, featured: true })) : tab === 'nearby' ? inView || [] : results; }
 function renderList() {
@@ -151,8 +152,20 @@ $('search').addEventListener('submit', async (e) => {
   const q = $('q').value.trim(); if (!q || !globe) return;
   $('list').innerHTML = '<p class="muted" style="padding:12px">Searching…</p>';
   try { results = await globe.search(q); } catch { results = []; }
-  const rt = document.querySelector('[data-tab="results"]'); rt.classList.remove('hide'); rt.click();
+  const rt = document.querySelector('[data-tab="results"]'); rt.textContent = 'Results'; rt.classList.remove('hide'); rt.click();
   if (results[0]) globe.fly(results[0].lat, results[0].lon, 11.5);
+});
+// Rides near me: the browser asks for location once; nothing leaves the page.
+$('nearMe').addEventListener('click', () => {
+  if (!globe || !navigator.geolocation) { toastPick('Location is not available in this browser.'); return; }
+  $('list').innerHTML = '<p class="muted" style="padding:12px">Finding you…</p>';
+  navigator.geolocation.getCurrentPosition((pos) => {
+    const { latitude: lat, longitude: lon } = pos.coords;
+    results = globe.nearest(lat, lon);
+    const rt = document.querySelector('[data-tab="results"]'); rt.textContent = 'Near you'; rt.classList.remove('hide'); rt.click();
+    if (!results.length) $('list').innerHTML = '<p class="muted" style="padding:12px">No mapped bike parks within 400 km. Zoom in anywhere near you and click the map to ride the trails there.</p>';
+    globe.fly(lat, lon, results.length ? 8 : 11);
+  }, () => { toastPick('Could not get your location. Search for a town instead.'); renderList(); }, { timeout: 12000, maximumAge: 600000 });
 });
 let pickToastT = 0;
 function toastPick(t) { const h = $('pickHint'); h.textContent = t; h.classList.remove('hide'); clearTimeout(pickToastT); pickToastT = setTimeout(() => { h.textContent = 'Pick a featured park, any ski area pin, or zoom in anywhere and click to ride the trails there.'; }, 4000); }
