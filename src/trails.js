@@ -182,7 +182,33 @@ export function featureProfile(f, a) {
   const t = (f.len - u) / ramp; return f.h * t * t;
 }
 
+// Berm: a banked wall on the outside of a corner, following the corner's circle (centre cx,cz, radius R).
+// Height rises across the trail toward the outside, tops out just past the trail edge, then falls away.
+export function bermHeight(f, x, z) {
+  const ox = x - f.cx, oz = z - f.cz, d = Math.hypot(ox, oz);
+  const b = d - f.R;                                  // + = outside of the turn
+  if (b < -f.w || b > f.w + 1.5) return 0;
+  let ang = Math.atan2(oz, ox) - f.a0;
+  ang = ((ang + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+  const t = Math.abs(ang * f.R) / (f.len / 2);
+  if (t >= 1) return 0;
+  const along = Math.cos(t * Math.PI / 2) ** 2;
+  const across = b <= f.w ? ((b + f.w) / (2 * f.w)) ** 2 : (1 - (b - f.w) / 1.5) ** 2;
+  return f.h * along * across;
+}
+
+// Centre of the circle through three points (null when they're nearly in a line).
+export function circleThrough(a, b, c) {
+  const d = 2 * (a.x * (b.z - c.z) + b.x * (c.z - a.z) + c.x * (a.z - b.z));
+  if (Math.abs(d) < 1e-6) return null;
+  const a2 = a.x * a.x + a.z * a.z, b2 = b.x * b.x + b.z * b.z, c2 = c.x * c.x + c.z * c.z;
+  const x = (a2 * (b.z - c.z) + b2 * (c.z - a.z) + c2 * (a.z - b.z)) / d;
+  const z = (a2 * (c.x - b.x) + b2 * (a.x - c.x) + c2 * (b.x - a.x)) / d;
+  return { x, z, R: Math.hypot(a.x - x, a.z - z) };
+}
+
 export function featureHeight(f, x, z) {
+  if (f.kind === 'berm') return bermHeight(f, x, z);
   const rx = x - f.x, rz = z - f.z;
   const a = rx * f.dx + rz * f.dz, b = Math.abs(-rx * f.dz + rz * f.dx);
   if (b > f.halfW + 1.6) return 0;
@@ -215,6 +241,22 @@ export function planFeatures(trails) {
         out.push(f);
         s += f.len + (gravity ? 35 + r() * 50 : 60 + r() * 90);
       } else s += 8;
+    }
+    // berms in the tighter corners of gravity trails
+    if (!gravity) continue;
+    for (let s2 = 14; s2 < t.len - 14;) {
+      const turnAt = (q) => { const a = pointAt(t.pts, q - 6), b = pointAt(t.pts, q + 6); return Math.abs(Math.atan2(a.dx * b.dz - a.dz * b.dx, a.dx * b.dx + a.dz * b.dz)); };
+      if (turnAt(s2) < 0.6) { s2 += 4; continue; }
+      let best = s2, bt = turnAt(s2);   // the apex: sharpest point of this corner
+      for (let q = s2 + 2; q < Math.min(t.len - 14, s2 + 14); q += 2) { const v = turnAt(q); if (v > bt) { bt = v; best = q; } }
+      const p0 = pointAt(t.pts, best - 6), p = pointAt(t.pts, best), p1 = pointAt(t.pts, best + 6);
+      const c = circleThrough(p0, p, p1);
+      if (c && c.R > 4 && c.R < 26 && !out.some((f) => Math.hypot(f.x - p.x, f.z - p.z) < 14)) {
+        const len = Math.min(16, 6 + c.R * bt);
+        out.push({ kind: 'berm', h: 0.9 + r() * 0.5, w: 1.3, R: c.R, cx: c.x, cz: c.z, a0: Math.atan2(p.z - c.z, p.x - c.x),
+          x: p.x, z: p.z, dx: p.dx, dz: p.dz, len, halfW: 1.3 + 2.5, trail: t.id });
+      }
+      s2 = best + 16;
     }
   }
   return out;
