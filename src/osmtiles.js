@@ -60,7 +60,7 @@ export function omtTags(t) {
   }
   if (cls !== 'path' || !PATHS.has(sub)) return null;
   // footways only when somebody marked them for bikes (same rule as the Overpass query)
-  if (sub === 'footway' && t.mtb_scale == null && !/^(yes|designated|permissive)$/.test(t.bicycle || '')) return null;
+  if (sub === 'footway' && t.mtb_scale == null && !/^(yes|designated|permissive|customers)$/.test(t.bicycle || '')) return null;
   if (t.indoor === 1 || t.brunnel === 'tunnel') return null;
   return clean({ highway: sub, 'mtb:scale': t.mtb_scale, bicycle: t.bicycle, oneway: t.oneway === 1 ? 'yes' : null });
 }

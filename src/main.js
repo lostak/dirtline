@@ -298,7 +298,7 @@ function pickStart(p) {
   const n = world.normal(0, 0);
   return { x: 0, z: 0, yaw: Math.atan2(-n.x, -n.z) };
 }
-const score = (r) => (r.diff === 1 ? 300 : r.diff === 0 ? 200 : r.diff === 2 ? 150 : 50) + Math.min(400, r.drop) + (r.gravity ? 150 : 0);
+const score = (r) => (r.diff === 1 ? 300 : r.diff === 0 ? 200 : r.diff === 2 ? 150 : 50) + Math.min(400, r.drop) + Math.min(200, r.len / 8) + (r.gravity ? 150 : 0);
 
 function exitRide() {
   if (ride) ride.token = null;
