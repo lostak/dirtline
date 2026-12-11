@@ -30,7 +30,13 @@ async function query(q) {
     for (const url of OVERPASS) {
       try {
         const r = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'dirtline-spots (github.com/lostak/dirtline)' }, signal: AbortSignal.timeout(90000) });
-        if (r.ok) return await r.json();
+        if (r.ok) {
+          const j = await r.json();
+          // a timed-out query still answers 200, with a remark and no elements
+          if (j && j.elements && j.elements.length) return j;
+          console.log(' ', url, 'empty', j && j.remark ? String(j.remark).slice(0, 80) : '');
+          continue;
+        }
         console.log(' ', url, r.status);
       } catch (e) { console.log(' ', url, e.message); }
     }
@@ -46,7 +52,8 @@ async function main() {
   for (const f of FEATURED) {
     if (only && !only.includes(f.id)) continue;
     const file = `data/spots/${f.id}.json`;
-    const prev = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null;
+    let prev = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null;
+    if (prev && !(prev.elements && prev.elements.length)) prev = null;   // an empty bake is no bake
     // Overpass down for several spots in a row: stop waiting on it and bake the rest from tiles
     let j = overpassDown >= 3 && overpassDown % 8 ? null : await query(areaQuery(f.lat, f.lon, 5000)), source = 'overpass';
     overpassDown = j && j.elements ? 0 : overpassDown + 1;
