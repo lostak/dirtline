@@ -1,8 +1,8 @@
-# Leaderboard database
+# Dirtline online
 
-Dirtline's online trail leaderboards are meant to live in the same free Supabase project as Kickline
-(`whgqvirfdxwnpljnfqnk`). `leaderboards.sql` is the migration to add there (as Kickline's
-`supabase/migrations/0002_dirtline.sql`), and `leaderboards_check.sql` runs against a plain Postgres
-with Kickline's `supabase/tests/00_local_auth_shim.sql` (plus `create role anon nologin;`).
+Dirtline's own free Supabase project (separate from Kickline's, same patterns).
 
-Until it's applied, `LEADERBOARDS_LIVE` in `src/online.js` stays `false` and the game hides all leaderboard UI.
+- `migrations/` is applied with `supabase db push` from the linked desktop clone.
+- `tests/` runs on a plain Postgres: `00_local_auth_shim.sql`, then the migrations, then `leaderboards_check.sql`.
+- The browser only has the public anon key (`src/online.js`). There are no table policies: reads and writes go
+  through the `dirtline_*` functions, which check every time submitted.
