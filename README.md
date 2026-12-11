@@ -24,7 +24,7 @@ auto-level in the air can be turned off for full control. Trees are solid.
 
 ## Data (same open sources GeoPeaks credits for ski mountains)
 
-- Trails, MTB routes, ski runs, lifts: © OpenStreetMap contributors (ODbL), via the Overpass API, cached in the browser
+- Trails, MTB routes, ski runs, lifts: © OpenStreetMap contributors (ODbL), via the Overpass API, cached in the browser. When the public Overpass servers are busy, paths, tracks and lifts come from [OpenFreeMap](https://openfreemap.org) vector tiles (OpenMapTiles schema) instead, and a late Overpass answer upgrades them between runs
 - Ski area index: [OpenSkiMap](https://openskimap.org) (OSM-derived), rebuilt monthly by `.github/workflows/index.yml`
 - Terrain: Terrarium tiles from AWS Open Data (Mapzen/Tilezen: SRTM, USGS 3DEP, Copernicus and national lidar)
 - Imagery: Esri World Imagery (free for non-commercial use), or Sentinel-2 cloudless by EOX (settings)
@@ -35,7 +35,7 @@ auto-level in the air can be turned off for full control. Trees are solid.
 
 Static site, no build step (ES modules). GitHub Pages serves the repo root.
 
-- `src/geo.js` mercator + local frame · `src/loader.js` tile queue, Overpass, search · `src/tiles.worker.js` + `src/decode.js` off-thread tile decoding and tree detection
+- `src/geo.js` mercator + local frame · `src/loader.js` tile queue, Overpass, search · `src/mvt.js` + `src/osmtiles.js` vector-tile trail fallback · `src/tiles.worker.js` + `src/decode.js` off-thread tile decoding and tree detection
 - `src/terrain.js` streamed height field · `src/world.js` terrain meshes, imagery, trees, trail ribbons, jumps, lifts, backdrop
 - `src/trails.js` OSM parsing, difficulty, nearest-trail index, jump planning · `src/runs.js` routes, timed runs, ghosts, records
 - `src/bike.js` bike physics (pure, tested) · `src/model.js` bike + rider · `src/scene.js` renderer and sky

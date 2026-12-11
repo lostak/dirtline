@@ -3,6 +3,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { createScene } from './scene.js';
 import { makeFrame, clamp, wrapAngle } from './geo.js';
 import { Loader, overpass } from './loader.js';
+import { loadAreaFromTiles } from './osmtiles.js';
 import { World, QUALITY } from './world.js';
 import { areaQuery, parseArea, DIFF } from './trails.js';
 import { newBike, step, placeBike, forwardOf, TUNING } from './bike.js';
@@ -18,6 +19,7 @@ import { Dust } from './fx.js';
 const $ = (id) => document.getElementById(id);
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const RADIUS = 5000;
+const TILE_RADIUS = 4500;   // vector-tile fallback: ~40 z14 tiles
 async function fetchJson(url, ms) { const c = new AbortController(); const t = setTimeout(() => c.abort(), ms); try { const r = await fetch(url, { signal: c.signal }); if (!r.ok) throw new Error(r.status); return await r.json(); } finally { clearTimeout(t); } }       // trails loaded around the start
 const FREE_R = 6500;       // free-ride limit
 const isTouch = matchMedia('(pointer:coarse)').matches || 'ontouchstart' in window;
@@ -45,6 +47,8 @@ S.setShadows(Q.shadows);
 const loader = new Loader({ parallel: isTouch ? 4 : 6 });
 const sound = new Sound();
 const records = new Records();
+// records follow a trail's name, so they survive switching between map sources (ids differ)
+const routeKey = (r) => (r.name ? `${r.kind}:${r.name.toLowerCase()}` : r.id);
 const dust = new Dust(S.scene);
 const COLORS = { frame: { orange: '#ff6a1a', teal: '#18b8a6', lime: '#a6e22e', red: '#e53935', white: '#e8e8e8', black: '#2a2d33' }, jersey: { blue: '#1f6feb', black: '#22262d', red: '#c62828', yellow: '#f2c230', green: '#2e7d4f', white: '#eeeeee' } };
 
@@ -183,12 +187,24 @@ async function startRide(p) {
   world.update(0, 0);
 
   // map data in parallel with the terrain; never block on it for long.
-  // Featured spots ship pre-baked data with the site; anywhere else asks Overpass (with retries in the background).
-  let osm = null, osmErr = null;
+  // Featured spots ship pre-baked data with the site. Anywhere else races Overpass (full detail) against
+  // OpenFreeMap vector tiles (always up, paths + lifts only); a late Overpass answer upgrades the tiles.
+  let osm = null, osmErr = null, osmSrc = '';
   const spot = p.id ? findFeatured(p.id) : FEATURED.find((f) => Math.abs(f.lat - p.lat) < 0.01 && Math.abs(f.lon - p.lon) < 0.015);
   const fromSpot = spot ? fetchJson(`data/spots/${spot.id}.json`, 10000).catch(() => null) : Promise.resolve(null);
-  const osmP = fromSpot.then((j) => j && j.elements ? j : overpass(areaQuery(p.lat, p.lon, RADIUS), { ms: 25000 }))
-    .then((j) => { osm = j; }).catch((e) => { osmErr = e; });
+  let overP = null, tilesP = null;
+  const osmP = fromSpot.then((j) => {
+    if (j && j.elements) { osm = j; osmSrc = 'baked'; return; }
+    overP = overpass(areaQuery(p.lat, p.lon, RADIUS), { ms: 25000 });
+    tilesP = loadAreaFromTiles(p.lat, p.lon, TILE_RADIUS);
+    overP.then((x) => { if (!osm || osmSrc === 'tiles') upgradeOsm(x, 'overpass'); }, () => {});
+    // tiles count once Overpass has had a fair head start (or failed)
+    const late = new Promise((r) => setTimeout(r, 6000));
+    const tilesWhenFair = Promise.all([tilesP, Promise.race([late, overP.catch(() => {})])]).then(([x]) => x);
+    return Promise.any([overP.then((x) => ['overpass', x]), tilesWhenFair.then((x) => ['tiles', x])])
+      .then(([src, x]) => { if (!osm) { osm = x; osmSrc = src; } });
+  }).catch((e) => { osmErr = e; });
+  let upgradeOsm = (x, src) => { if (!osm) { osm = x; osmSrc = src; } };
   const t0 = performance.now();
   await new Promise((resolve) => {
     const tick = () => {
@@ -218,16 +234,29 @@ async function startRide(p) {
     world.setSigns(ride.listed);
     renderTrails();
   };
+  upgradeOsm = (x, src) => {
+    if (ride?.token !== token) return;
+    if (!osm) { osm = x; osmSrc = src; applyOsm(); return; }
+    if (osmSrc !== 'tiles' || src !== 'overpass') return;
+    // swap in the richer data only between runs, so a timed run's trail doesn't change under you
+    const swap = () => {
+      if (ride?.token !== token) return;
+      if ((ride.run && ride.run.state === 'running') || ride.count > 0 || ride.lift) { setTimeout(swap, 3000); return; }
+      osm = x; osmSrc = src; applyOsm(); toast('Full trail map loaded.', 2500);
+    };
+    swap();
+  };
   const retry = (n) => {
     if (ride?.token !== token || osm) return;
-    if (n > 6) { toast('The trail map server is still busy. Free-ride the mountain, or come back in a bit.', 6000); return; }
+    if (n > 6) { toast('The trail map servers are still busy. Free-ride the mountain, or come back in a bit.', 6000); return; }
     setTimeout(() => {
-      if (ride?.token !== token) return;
-      overpass(areaQuery(p.lat, p.lon, RADIUS), { ms: 30000 }).then((j) => { osm = j; applyOsm(); toast('Trails loaded.', 2500); }).catch(() => retry(n + 1));
+      if (ride?.token !== token || osm) return;
+      const again = n % 2 ? loadAreaFromTiles(p.lat, p.lon, TILE_RADIUS) : overpass(areaQuery(p.lat, p.lon, RADIUS), { ms: 30000 });
+      again.then((j) => { if (!osm) { osm = j; osmSrc = n % 2 ? 'tiles' : 'overpass'; applyOsm(); toast('Trails loaded.', 2500); } }).catch(() => retry(n + 1));
     }, 6000 + n * 8000);
   };
   if (osm) applyOsm();
-  else osmP.then(() => { if (osm) applyOsm(); else { toast('Trail map server is busy. Retrying in the background, ride on.', 5000); retry(0); } });
+  else osmP.then(() => { if (osm) applyOsm(); else { toast('Trail map servers are busy. Retrying in the background, ride on.', 5000); retry(0); } });
   // the rider
   if (!bike) bike = newBike(0, 0, 0);
   if (!rider) { rider = buildRider({ frameColor: COLORS.frame[settings.frame], jersey: COLORS.jersey[settings.jersey] }); S.scene.add(rider); }
@@ -308,7 +337,7 @@ function renderTrails() {
   const list = ride.listed.filter((r) => r.kind === trailTab);
   if (!ride.listed.length && !ride.routes.length) { el.innerHTML = '<p class="muted" style="padding:10px">Loading trails from OpenStreetMap…</p>'; return; }
   el.innerHTML = list.length ? list.slice(0, 200).map((r, i) => {
-    const best = records.get(ride.placeKey, r.id);
+    const best = records.get(ride.placeKey, routeKey(r));
     return `<button class="trow" data-r="${ride.listed.indexOf(r)}">${difIcon(r.diff)}<span class="nm">${esc(r.name)}</span><span class="mt">${fmtLen(r.len)} · ↓${fmtAlt(r.drop || 0)}${best ? `<br>best ${fmtTime(best.time)}` : ''}</span></button>`;
   }).join('') : `<p class="muted" style="padding:10px">No ${trailTab === 'mtb' ? 'named bike trails' : trailTab === 'run' ? 'ski runs' : 'long paths'} mapped within 5 km. ${trailTab === 'mtb' ? 'Try ski runs or free-ride the mountain.' : ''}</p>`;
 }
@@ -362,8 +391,8 @@ function waitForGround(done) {
 }
 function prepareRun(r, countdown) {
   const run = new Run(r);
-  run.best = (records.get(ride.placeKey, r.id) || {}).time || 0;
-  run.ghostData = (records.get(ride.placeKey, r.id) || {}).ghost || null;
+  run.best = (records.get(ride.placeKey, routeKey(r)) || {}).time || 0;
+  run.ghostData = (records.get(ride.placeKey, routeKey(r)) || {}).ghost || null;
   if (ride.place.challenge && (ride.place.trail === r.id || ride.place.trail === r.name)) { run.rival = ride.place.challenge; }
   ride.run = run;
   $('result').classList.add('hide');
@@ -379,7 +408,7 @@ function restartRun() { const r = ride && (ride.run ? ride.run.route : ride.last
 function finishRun(res) {
   const run = ride.run;
   if (res === 'finished') {
-    const r = records.submit(ride.placeKey, run.route.id, run.t, run.ghost);
+    const r = records.submit(ride.placeKey, routeKey(run.route), run.t, run.ghost);
     const beat = run.rival ? run.t < run.rival.time : null;
     $('resKind').textContent = beat === true ? 'Challenge won' : beat === false ? 'Challenge lost' : r.best ? 'New best' : 'Finished';
     $('resTime').textContent = fmtTime(run.t);
@@ -392,7 +421,7 @@ function finishRun(res) {
 }
 function challengeLink(lr) {
   const p = ride.place;
-  const q = new URLSearchParams({ at: `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`, n: p.name, t: lr.route.id, gt: lr.time.toFixed(2), g: encodeGhost(lr.ghost) });
+  const q = new URLSearchParams({ at: `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`, n: p.name, t: lr.route.name || lr.route.id, gt: lr.time.toFixed(2), g: encodeGhost(lr.ghost) });
   if (p.id) q.set('s', p.id);
   return `${location.origin}${location.pathname}?${q}`;
 }
