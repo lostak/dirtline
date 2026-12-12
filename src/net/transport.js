@@ -56,5 +56,5 @@ export class SupabaseTransport {
   update(me) { this.me = me; if (this.ch) this.ch.track(me); }
   onMessage(fn) { this.handlers.push(fn); }
   onPeers(fn) { this.peerHandlers.push(fn); }
-  leave() { if (this.ch) { const ch = this.ch; this.ch = null; ch.untrack(); this.client.removeChannel(ch); } }
+  leave() { if (this.ch) { const ch = this.ch; this.ch = null; Promise.resolve().then(() => ch.untrack()).catch(() => {}); Promise.resolve(this.client.removeChannel(ch)).catch(() => {}); } }
 }

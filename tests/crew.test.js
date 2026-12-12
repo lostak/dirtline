@@ -121,3 +121,15 @@ test('reactions only from the fixed set', async () => {
   a.react(REACTIONS[0]); a.react('<script>');
   assert.deepEqual(seen, [REACTIONS[0]]);
 });
+
+test('a failed join closes its channel and a retry of the same room joins', async () => {
+  let n = 0; const left = [];
+  const mk = () => { const id = ++n; return { onMessage() {}, onPeers() {}, send() {}, update() {}, leave() { left.push(id); },
+    async join() { if (id === 1) throw new Error('TIMED_OUT'); } }; };
+  const a = new Crew(mk, me('a', 'Alpha'));
+  await assert.rejects(a.place(50.1, -122.9));
+  assert.deepEqual(left, [1]);
+  assert.equal(a.room, null);
+  await a.place(50.1, -122.9);
+  assert.ok(a.room && a.t);
+});
