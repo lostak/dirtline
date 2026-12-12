@@ -37,10 +37,10 @@ export function createScene(canvas, { antialias = true } = {}) {
   const horizon = new THREE.Color('#c9d7e0'), zenith = new THREE.Color('#3f74b8');
   const sky = new THREE.Mesh(new THREE.SphereGeometry(50000, 32, 16), new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { zenith: { value: zenith }, horizon: { value: horizon }, sun: { value: sunDir }, cloud: { value: 0.55 }, time: { value: 0 } },
+    uniforms: { zenith: { value: zenith }, horizon: { value: horizon }, sun: { value: sunDir }, cloud: { value: 0.55 }, time: { value: 0 }, post: { value: 0 } },
     vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); vec4 p = modelViewMatrix * vec4(position,1.0); gl_Position = projectionMatrix * p; gl_Position.z = gl_Position.w; }',
     // gradient sky, sun disc + soft glow, and a thin drifting cloud layer (fbm noise projected onto a dome)
-    fragmentShader: `uniform vec3 zenith; uniform vec3 horizon; uniform vec3 sun; uniform float cloud; uniform float time; varying vec3 vDir;
+    fragmentShader: `uniform vec3 zenith; uniform vec3 horizon; uniform vec3 sun; uniform float cloud; uniform float time; uniform float post; varying vec3 vDir;
       float h1(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h1(i), h1(i + vec2(1.0, 0.0)), f.x), mix(h1(i + vec2(0.0, 1.0)), h1(i + vec2(1.0, 1.0)), f.x), f.y); }
       float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int i = 0; i < 5; i++) { s += a * n2(p); p = p * 2.03 + 17.0; a *= 0.5; } return s; }
@@ -53,6 +53,9 @@ export function createScene(canvas, { antialias = true } = {}) {
           c = mix(c, mix(lit, lit * 0.74, smoothstep(0.66, 1.0, n)), k * 0.8);
         }
         if (d.y < 0.0) c = mix(horizon, horizon * 0.8, min(1.0, -d.y * 4.0));
+        // the post pass tone-maps and sRGB-encodes everything; the sky was tuned as display colour, so hand it over
+        // in the same linear space as the rest of the frame (the 1.18 offsets the tone curve's dimming)
+        if (post > 0.5) c = pow(max(c, 0.0), vec3(2.2)) * 1.18;
         gl_FragColor = vec4(c, 1.0); }`,
   }));
   sky.frustumCulled = false; sky.renderOrder = -1;

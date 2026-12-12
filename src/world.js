@@ -11,8 +11,8 @@ const Z = 14, BZ = 11;
 
 export const QUALITY = {
   low: { radius: 2, seg: [128, 128, 32, 16], img: [2, 1, 0, 0], treeRings: 1, treeMax: 1400, treeSpacing: 9, shadows: false, dpr: 1.0, aniso: 4, backdrop: 1 },
-  medium: { radius: 2, seg: [128, 128, 48, 24], img: [2, 2, 1, 0], treeRings: 1, treeMax: 2600, treeSpacing: 7.5, shadows: false, dpr: 1.5, aniso: 8, backdrop: 1 },
-  high: { radius: 3, seg: [256, 256, 64, 32], img: [3, 2, 1, 0], treeRings: 1, treeMax: 4500, treeSpacing: 6.5, shadows: true, dpr: 2, aniso: 8, backdrop: 1 },
+  medium: { radius: 2, seg: [128, 128, 48, 24], img: [2, 2, 1, 0], treeRings: 1, treeMax: 2600, treeSpacing: 7.5, shadows: false, dpr: 1.5, aniso: 8, backdrop: 1, post: true },
+  high: { radius: 3, seg: [256, 256, 64, 32], img: [3, 2, 1, 0], treeRings: 1, treeMax: 4500, treeSpacing: 6.5, shadows: true, dpr: 2, aniso: 8, backdrop: 1, post: true },
 };
 
 // ---------- shared materials ----------

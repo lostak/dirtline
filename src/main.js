@@ -16,6 +16,8 @@ import { FEATURED, findFeatured } from './spots.js';
 import { Sound } from './sound.js';
 import { Tutorial } from './tutorial.js';
 import { ResScaler } from './perf.js';
+import { Post } from './post.js';
+let post = null;
 import { Dust, Tracks } from './fx.js';
 import { Grass } from './grass.js';
 import { Together } from './together.js';
@@ -931,7 +933,9 @@ function frame() {
   rider.userData.head.visible = camMode !== 1 || !!bike.crashed;
   updateCamera(dt);
   S.follow(bike.p);
-  S.renderer.render(S.scene, S.camera);
+  S.sky.material.uniforms.post.value = Q.post ? 1 : 0;
+  if (Q.post) { if (!post) post = new Post(S.renderer); post.render(S.scene, S.camera, S.sunDir); }
+  else S.renderer.render(S.scene, S.camera);
 
   // HUD at ~15 Hz
   hudT += dt;
