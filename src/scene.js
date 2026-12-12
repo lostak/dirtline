@@ -1,6 +1,19 @@
 // Renderer, sky, light and fog.
 import * as THREE from '../vendor/three.module.min.js';
 
+// Aerial perspective: haze builds linearly with distance (exp, not exp2), so ridges a few km away already
+// turn pale and blue while the trail stays crisp, and the edge of the backdrop terrain melts into the horizon.
+export const HAZE_EDGE = 14000;
+THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
+  #ifdef FOG_EXP2
+    float fogFactor = 1.0 - exp(-fogDensity * 1.9 * vFogDepth);
+    fogFactor = max(fogFactor * 0.92, smoothstep(${Math.round(HAZE_EDGE * 0.62)}.0, ${HAZE_EDGE}.0, vFogDepth));
+  #else
+    float fogFactor = smoothstep(fogNear, fogFar, vFogDepth);
+  #endif
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, fogFactor);
+#endif`;
+
 export function createScene(canvas, { antialias = true } = {}) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias, powerPreference: 'high-performance', stencil: false });
   renderer.outputColorSpace = THREE.SRGBColorSpace;

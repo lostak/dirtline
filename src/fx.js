@@ -41,3 +41,49 @@ export class Dust {
     this.points.geometry.attributes.alpha.needsUpdate = true;
   }
 }
+
+// Tyre tracks: a faint line behind the rear wheel wherever you ride, dark streaks where you skid.
+// One ring buffer of flat quads in a single draw call; marks fade out over `fade` seconds.
+export class Tracks {
+  constructor(scene, n = 600, fade = 30) {
+    this.n = n; this.i = 0; this.fade = fade; this.last = null; this.t = 0;
+    this.pos = new Float32Array(n * 4 * 3); this.col = new Float32Array(n * 4 * 4);
+    this.born = new Float32Array(n).fill(-1e9); this.strength = new Float32Array(n);
+    const idx = new Uint32Array(n * 6);
+    for (let k = 0; k < n; k++) idx.set([k * 4, k * 4 + 2, k * 4 + 1, k * 4 + 1, k * 4 + 2, k * 4 + 3], k * 6);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
+    g.setAttribute('color', new THREE.BufferAttribute(this.col, 4));
+    g.setIndex(new THREE.BufferAttribute(idx, 1));
+    this.mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }));
+    this.mesh.frustumCulled = false; this.mesh.renderOrder = 2;
+    scene.add(this.mesh);
+  }
+  reset() { this.born.fill(-1e9); this.col.fill(0); this.last = null; this.mesh.geometry.attributes.color.needsUpdate = true; }
+  // x,z: rear contact patch; h(x,z): ground height there; s: 0..1 mark strength (skid = 1)
+  lay(x, z, h, s, width = 0.09) {
+    const L = this.last;
+    if (!L || Math.hypot(x - L.x, z - L.z) > 3) { this.last = { x, z }; return; }   // first point or a teleport/jump
+    const d = Math.hypot(x - L.x, z - L.z);
+    if (d < 0.35) return;
+    const nx = -(z - L.z) / d, nz = (x - L.x) / d, w = width * (1 + s * 0.6);
+    const k = this.i; this.i = (this.i + 1) % this.n;
+    const P = [[L.x + nx * w, L.z + nz * w], [L.x - nx * w, L.z - nz * w], [x + nx * w, z + nz * w], [x - nx * w, z - nz * w]];
+    P.forEach(([px, pz], j) => this.pos.set([px, h(px, pz) + 0.13, pz], (k * 4 + j) * 3));
+    this.born[k] = this.t; this.strength[k] = s;
+    this.last = { x, z };
+    this.mesh.geometry.attributes.position.needsUpdate = true;
+  }
+  lift() { this.last = null; }
+  update(dt) {
+    this.t += dt;
+    if ((this.tick = (this.tick || 0) + dt) < 0.25 && this.lastI === this.i) return;   // fades are slow: refresh 4x a second
+    this.tick = 0; this.lastI = this.i;
+    for (let k = 0; k < this.n; k++) {
+      const age = this.t - this.born[k];
+      const a = age > this.fade ? 0 : (0.16 + this.strength[k] * 0.42) * (1 - age / this.fade);
+      for (let j = 0; j < 4; j++) this.col.set([0.17, 0.12, 0.08, a], (k * 4 + j) * 4);
+    }
+    this.mesh.geometry.attributes.color.needsUpdate = true;
+  }
+}
