@@ -189,6 +189,49 @@ function treeMaterial() {
   return m;
 }
 
+// trail surface: a worn riding line, pebbles, braking bumps and a ragged edge, all in the shader.
+// Each ribbon vertex carries trl = (metres from the centre line, metres along the trail, half width).
+export function trailMaterial() {
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 trl;\nvarying vec3 vTrl;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTrl = trl;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+        varying vec3 vTrl;
+        float th(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float tn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(th(i), th(i + vec2(1, 0)), f.x), mix(th(i + vec2(0, 1)), th(i + vec2(1, 1)), f.x), f.y); }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        {
+          float lat = vTrl.x, al = vTrl.y, hw = max(vTrl.z, 0.3);
+          vec2 q = vec2(lat, al);
+          float fw = fwidth(al) + fwidth(lat);
+          float near = 1.0 - smoothstep(0.08, 0.5, fw);
+          // ragged edge: noise eats into the fade so the trail never ends in a ruler line
+          float edge = abs(lat) / hw + (tn(q * vec2(1.7, 0.9)) - 0.5) * 0.45 + (tn(q * 6.0) - 0.5) * 0.18 * near;
+          diffuseColor.a *= 1.0 - smoothstep(0.82, 1.18, edge);
+          // the riding line: darker, packed dirt that wanders a little
+          float wob = (tn(vec2(al * 0.11, 3.7)) - 0.5) * hw * 0.5;
+          float wide = step(1.2, hw);
+          float d1 = abs(lat - wob - wide * hw * 0.45), d2 = abs(lat - wob + wide * hw * 0.45);
+          float line = 1.0 - smoothstep(0.08, 0.28 + 0.1 * wide, min(d1, mix(9.0, d2, wide)));
+          float shade = 1.0 - line * 0.16;
+          // braking bumps on the line, loose lighter dirt off it
+          shade *= 1.0 + line * 0.06 * sin(al * 2.6 + tn(vec2(al * 0.5, 1.0)) * 3.0) * near;
+          shade *= 1.0 + (1.0 - line) * 0.07;
+          // blotchy soil and scattered pebbles up close
+          shade *= 0.88 + 0.24 * tn(q * 0.8) * 0.6 + 0.24 * tn(q * 3.1) * 0.4;
+          vec2 pq = mat2(0.8, -0.6, 0.6, 0.8) * q * 6.0;
+          vec2 cell = floor(pq); float pk = th(cell), sz = 0.08 + 0.1 * th(cell + 11.0);
+          float peb = step(0.9, pk) * (1.0 - smoothstep(sz * 0.6, sz, length(fract(pq) - 0.5 - (vec2(th(cell + 7.0), th(cell + 3.0)) - 0.5) * 0.6)));
+          vec3 stone = diffuseColor.rgb * (1.25 + 0.35 * th(cell + 5.0));
+          diffuseColor.rgb = mix(diffuseColor.rgb * shade, stone, peb * near * (1.0 - line * 0.7));
+        }`);
+  };
+  m.customProgramCacheKey = () => 'dirtline-trail';
+  return m;
+}
+
 // ---------- the world ----------
 export class World {
   constructor(scene, frame, loader, { quality = QUALITY.medium, imagery = 'esri', maxAniso = 8 } = {}) {
@@ -203,7 +246,7 @@ export class World {
     this.backdrop = new Map(); this.bstore = new Terrain(frame, BZ); this.bcenter = null;
     this.center = null; this.disposed = false;
     this.treeMat = treeMaterial();
-    this.ribbonMat = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+    this.ribbonMat = trailMaterial();
     this.dirtMat = new THREE.MeshLambertMaterial({ color: '#8a6a4a' });
     this.liftGroup = new THREE.Group(); this.root.add(this.liftGroup);
     this.liftBuilt = new Set(); this.chairs = [];
@@ -217,7 +260,7 @@ export class World {
     this.featureList = planFeatures(trails);
     this.features = new FeatureIndex(this.featureList);
     this.terrain.features = this.features;
-    for (const t of trails) t.samples = resample(t.pts, 1.5);
+    for (const t of trails) { t.samples = resample(t.pts, 1.5); let d = 0; t.samples.forEach((p, i) => { if (i) d += Math.hypot(p.x - t.samples[i - 1].x, p.z - t.samples[i - 1].z); p.s = d; }); }
     // re-dress tiles that are already up
     for (const t of this.tiles.values()) if (t.mesh) { this.dressTile(t); }
     this.liftBuilt.clear(); this.liftGroup.clear(); this.chairs = [];
@@ -607,14 +650,14 @@ export class World {
     const x0 = (pxToLon(t.tx * 256, Z) - this.frame.lon0) * this.frame.kx, x1 = (pxToLon((t.tx + 1) * 256, Z) - this.frame.lon0) * this.frame.kx;
     const z0 = -(pxToLat(t.ty * 256, Z) - this.frame.lat0) * this.frame.kz, z1 = -(pxToLat((t.ty + 1) * 256, Z) - this.frame.lat0) * this.frame.kz;
     const inside = (p) => p.x >= x0 && p.x < x1 && p.z >= z0 && p.z < z1;
-    const pos = [], col = [], idx = [];
+    const pos = [], col = [], idx = [], trl = [];
     const dirt = new THREE.Color('#7a5a3c'), dirtDark = new THREE.Color('#5b412a'), track = new THREE.Color('#8d7b66');
     for (const tr of this.trails) {
       if (tr.kind === 'run' || !tr.samples) continue;
       const S = tr.samples;
       let run = [];
       const flush = () => {
-        if (run.length >= 2) this.ribbon(run, tr, pos, col, idx, tr.kind === 'track' ? track : tr.kind === 'mtb' ? dirtDark : dirt);
+        if (run.length >= 2) this.ribbon(run, tr, pos, col, idx, trl, tr.kind === 'track' ? track : tr.kind === 'mtb' ? dirtDark : dirt);
         run = [];
       };
       for (let i = 0; i < S.length; i++) {
@@ -627,6 +670,7 @@ export class World {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
       g.setAttribute('color', new THREE.Float32BufferAttribute(col, 4));
+      g.setAttribute('trl', new THREE.Float32BufferAttribute(trl, 3));
       g.setIndex(idx); g.computeVertexNormals(); g.computeBoundingSphere();
       t.ribbon = new THREE.Mesh(g, this.ribbonMat); t.ribbon.renderOrder = 1; t.ribbon.receiveShadow = this.q.shadows;
       this.root.add(t.ribbon);
@@ -660,7 +704,7 @@ export class World {
     this.buildLifts();
     this.buildSigns();
   }
-  ribbon(pts, tr, pos, col, idx, color) {
+  ribbon(pts, tr, pos, col, idx, trl, color) {
     const half = tr.width / 2, base = pos.length / 3;
     for (let i = 0; i < pts.length; i++) {
       const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
@@ -670,9 +714,8 @@ export class World {
         const w = Math.abs(s) > 1.2 ? half + 0.35 : half;
         const x = p.x - dz * w * Math.sign(s), z = p.z + dx * w * Math.sign(s);
         pos.push(x, this.terrain.height(x, z) + 0.1, z);
-        const alpha = Math.abs(s) > 1.2 ? 0 : 0.92;
-        const v = 0.9 + 0.1 * Math.sin(i * 1.7 + s);
-        col.push(color.r * v, color.g * v, color.b * v, alpha);
+        col.push(color.r, color.g, color.b, 0.92);
+        trl.push(w * Math.sign(s), p.s || 0, half);
       }
       if (i) { for (let q = 0; q < 3; q++) { const a0 = base + (i - 1) * 4 + q, a1 = a0 + 1, b0 = a0 + 4, b1 = b0 + 1; idx.push(a0, a1, b0, a1, b1, b0); } }
     }
