@@ -52,3 +52,11 @@ test('camera tree check: crowns block, trunks-only height and open ground do not
   assert.equal(w.treeBlock(10, 112, 10), false);          // above it
   assert.equal(w.treeBlock(7.6, 103, 20), true);          // a crown reaching into the neighbouring 8 m cell
 });
+
+test('field of view: narrower than before and capped on wide screens', async () => {
+  const { baseFov } = await import('../src/scene.js');
+  assert.equal(baseFov(16 / 9), 56);
+  assert.equal(baseFov(9 / 16), 68);
+  const h = (v, a) => (2 * Math.atan(Math.tan((v * Math.PI) / 360) * a) * 180) / Math.PI;
+  for (const a of [16 / 9, 21 / 9, 32 / 9]) assert.ok(h(baseFov(a), a) <= 92.01, `horizontal view at ${a.toFixed(2)}`);
+});

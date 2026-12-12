@@ -5,7 +5,10 @@ import * as THREE from '../vendor/three.module.min.js';
 import { grassy } from './decode.js';
 import { wind } from './world.js';
 
-const QUALITY = { low: null, medium: { R: 16, S: 0.6 }, high: { R: 22, S: 0.5 } };
+// R: radius around the camera, S: grid spacing. Built in 16 m chunks that are cached, so moving only builds
+// the new chunks at the leading edge (a few per frame, on a time budget); the fade-out happens on the GPU.
+const QUALITY = { low: { R: 13, S: 0.8 }, medium: { R: 24, S: 0.55 }, high: { R: 32, S: 0.46 } };
+const C = 16;
 
 function tuftGeometry() {
   // seven thin blades leaning out from a common base; colour ramps from the root to a sunlit tip.
@@ -26,17 +29,20 @@ function tuftGeometry() {
   return g;
 }
 
-function grassMaterial() {
+function grassMaterial(radius) {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true });
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.uWind = wind;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWind;')
+    sh.uniforms.uWind = wind; sh.uniforms.uR = radius;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWind;\nuniform float uR;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         #ifdef USE_INSTANCING
           float ph = instanceMatrix[3].x * 0.7 + instanceMatrix[3].z * 0.53;
           float k = transformed.y * transformed.y * 0.9;
           transformed.x += sin(uWind * 2.2 + ph) * k;
           transformed.z += cos(uWind * 1.7 + ph * 1.3) * k * 0.6;
+          // shrink into the distance so the ring never shows an edge
+          float gd = distance(instanceMatrix[3].xz, cameraPosition.xz);
+          transformed *= clamp((uR - gd) / 6.0, 0.0, 1.0);
         #endif`);
   };
   m.customProgramCacheKey = () => 'dirtline-grass';
@@ -47,57 +53,88 @@ const hash = (i, j) => { let h = (i * 374761393 + j * 668265263) | 0; h = Math.i
 
 export class Grass {
   constructor(scene) {
-    this.scene = scene; this.mesh = null; this.q = null; this.cx = Infinity; this.cz = Infinity; this.geo = tuftGeometry(); this.mat = grassMaterial();
+    this.scene = scene; this.mesh = null; this.q = null; this.geo = tuftGeometry(); this.radius = { value: 20 }; this.mat = grassMaterial(this.radius);
+    this.chunks = new Map(); this.cx = Infinity; this.cz = Infinity; this.dirty = false;
   }
   setQuality(name) {
     const q = QUALITY[name] || null;
     if (q === this.q) return;
     this.q = q; this.clear();
     if (!q) return;
-    const max = Math.ceil(Math.PI * (q.R / q.S) ** 2 * 1.1);
+    this.radius.value = q.R;
+    const max = Math.ceil(Math.PI * ((q.R + C) / q.S) ** 2 * 0.72);
     this.mesh = new THREE.InstancedMesh(this.geo, this.mat, max);
     this.mesh.count = 0; this.mesh.frustumCulled = false; this.mesh.castShadow = false; this.mesh.receiveShadow = false;
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.setColorAt(0, new THREE.Color(1, 1, 1));
+    this.mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
     this.scene.add(this.mesh);
   }
-  clear() { if (this.mesh) { this.scene.remove(this.mesh); this.mesh.dispose(); this.mesh = null; } this.cx = this.cz = Infinity; }
-  reset() { this.cx = this.cz = Infinity; if (this.mesh) this.mesh.count = 0; }
-  // world: needs ground, normal, tintAt, index, features. (x, z): where the camera looks from.
-  update(world, x, z) {
-    if (!this.mesh || !world) return;
-    const now = performance.now();
-    // rebuild every ~3 m, and again shortly after if some ground's imagery hadn't loaded yet
-    if ((x - this.cx) ** 2 + (z - this.cz) ** 2 < 9 && !(this.missing && now - this.at > 1200)) return;
-    this.cx = x; this.cz = z; this.at = now; this.missing = false;
-    const { R, S } = this.q, im = this.mesh, m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
-    const p = new THREE.Vector3(), s = new THREE.Vector3(), c = new THREE.Color(), tints = new Map();
-    const i0 = Math.floor((x - R) / S), i1 = Math.ceil((x + R) / S), j0 = Math.floor((z - R) / S), j1 = Math.ceil((z + R) / S);
-    let n = 0;
-    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+  clear() { if (this.mesh) { this.scene.remove(this.mesh); this.mesh.dispose(); this.mesh = null; } this.reset(); }
+  reset() { this.chunks.clear(); this.cx = this.cz = Infinity; if (this.mesh) this.mesh.count = 0; }
+  // one 16 m chunk: the tufts' matrices and colours, independent of where the camera is
+  buildChunk(world, ci, cj) {
+    const { S } = this.q, m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+    const p = new THREE.Vector3(), s = new THREE.Vector3(), c = new THREE.Color();
+    const i0 = Math.ceil((ci * C) / S), i1 = Math.ceil(((ci + 1) * C) / S), j0 = Math.ceil((cj * C) / S), j1 = Math.ceil(((cj + 1) * C) / S);
+    const mat = [], col = [];
+    let incomplete = false, tint = world.tintAt(ci * C + C / 2, cj * C + C / 2);
+    if (tint === undefined) { incomplete = true; tint = null; }
+    if (!grassy(tint)) return { mat: new Float32Array(0), col: new Float32Array(0), n: 0, incomplete, at: performance.now() };
+    for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) {
       const h1 = hash(i, j), h2 = hash(j + 7, i - 3);
       if (h1 > 0.78 || hash(Math.floor(i / 9), Math.floor(j / 9)) > 0.8) continue;   // patchy, with bare clearings
-      const gx = (i + h2) * S, gz = (j + hash(i - 11, j + 5)) * S, d2 = (gx - x) ** 2 + (gz - z) ** 2;
-      if (d2 > R * R) continue;
-      const tk = `${Math.floor(gx / 400)},${Math.floor(gz / 400)}`;    // tint lookups are per tile; cache coarse cells
-      let tint = tints.get(tk);
-      if (tint === undefined) { tint = world.tintAt(gx, gz); if (tint === undefined) this.missing = true; tint = grassy(tint) ? tint : null; tints.set(tk, tint); }
-      if (!tint) continue;
+      const gx = (i + h2) * S, gz = (j + hash(i - 11, j + 5)) * S;
+      if (!world.terrain.has(gx, gz)) { incomplete = true; continue; }
       const nr = world.normal(gx, gz); if (nr.y < 0.78) continue;     // steep ground is rock and scree
       const tr = world.index.nearest(gx, gz, 3.5, (t) => t.kind !== 'run');
       if (tr && tr.dist < tr.trail.width / 2 + 0.35) continue;         // the trail itself stays bare
       if (world.features && world.features.height(gx, gz) > 0.02) continue;
-      const fade = Math.min(1, (R - Math.sqrt(d2)) / 5);               // shrink into the distance: no hard edge
-      const sc = (0.75 + h1 * 0.6) * fade;
+      const sc = 0.75 + h1 * 0.6;
       q.setFromAxisAngle(up, h2 * 6.283);
       s.set(sc, sc * (0.8 + h2 * 0.6), sc); p.set(gx, world.ground(gx, gz) - 0.03, gz);
-      m.compose(p, q, s); im.setMatrixAt(n, m);
+      m.compose(p, q, s); mat.push(...m.elements);
       const v = 0.85 + h2 * 0.3;
       c.setRGB(tint[0] / 255, tint[1] / 255, tint[2] / 255, THREE.SRGBColorSpace).multiplyScalar(v * 0.95);
-      im.setColorAt(n, c);
-      if (++n >= im.instanceMatrix.count) break;
+      col.push(c.r, c.g, c.b);
+    }
+    return { mat: new Float32Array(mat), col: new Float32Array(col), n: col.length / 3, incomplete, at: performance.now() };
+  }
+  // world: needs ground, normal, tintAt, terrain.has, index, features. (x, z): where the camera is.
+  update(world, x, z, budgetMs = 2.5) {
+    if (!this.mesh || !world) return;
+    const t0 = performance.now(), { R } = this.q, reach = R + C * 0.75;
+    const ci0 = Math.floor((x - reach) / C), ci1 = Math.floor((x + reach) / C), cj0 = Math.floor((z - reach) / C), cj1 = Math.floor((z + reach) / C);
+    const want = [];
+    for (let cj = cj0; cj <= cj1; cj++) for (let ci = ci0; ci <= ci1; ci++) {
+      const d = Math.hypot(ci * C + C / 2 - x, cj * C + C / 2 - z);
+      if (d < reach) want.push([d, ci, cj]);
+    }
+    want.sort((a, b) => a[0] - b[0]);
+    for (const [, ci, cj] of want) {
+      const key = ci * 100003 + cj;
+      const ch = this.chunks.get(key);
+      if (ch && !(ch.incomplete && t0 - ch.at > 1500)) continue;
+      if (performance.now() - t0 > budgetMs) break;                     // the rest next frame
+      this.chunks.set(key, this.buildChunk(world, ci, cj)); this.dirty = true;
+    }
+    if (!this.dirty && (x - this.cx) ** 2 + (z - this.cz) ** 2 < 4) return;
+    this.cx = x; this.cz = z; this.dirty = false;
+    const im = this.mesh, M = im.instanceMatrix.array, K = im.instanceColor.array, max = im.instanceMatrix.count;
+    let n = 0;
+    for (const [, ci, cj] of want) {
+      const ch = this.chunks.get(ci * 100003 + cj);
+      if (!ch || !ch.n) continue;
+      const take = Math.min(ch.n, max - n); if (take <= 0) break;
+      M.set(take === ch.n ? ch.mat : ch.mat.subarray(0, take * 16), n * 16); K.set(take === ch.n ? ch.col : ch.col.subarray(0, take * 3), n * 3);
+      n += take;
     }
     im.count = n;
-    im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true;
+    im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true;
+    // forget chunks well behind us
+    if (this.chunks.size > want.length * 3) for (const [key] of this.chunks) {
+      const ci = Math.round(key / 100003), cj = key - ci * 100003;
+      if (Math.hypot(ci * C - x, cj * C - z) > reach * 2) this.chunks.delete(key);
+    }
   }
 }

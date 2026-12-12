@@ -14,6 +14,14 @@ THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
   gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, fogFactor);
 #endif`;
 
+// Vertical field of view: narrower than before (wide angles stretch everything near the screen edges),
+// and capped so the horizontal view never passes ~92 degrees on wide or ultra-wide screens.
+export function baseFov(aspect) {
+  const v = aspect < 1 ? 68 : 56;
+  const capV = (2 * Math.atan(Math.tan((92 * Math.PI) / 360) / Math.max(0.3, aspect)) * 180) / Math.PI;
+  return Math.min(v, capV);
+}
+
 export function createScene(canvas, { antialias = true } = {}) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias, powerPreference: 'high-performance', stencil: false });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -87,7 +95,7 @@ export function createScene(canvas, { antialias = true } = {}) {
       const w = innerWidth, h = innerHeight;
       renderer.setPixelRatio(Math.min(devicePixelRatio || 1, dprCap));
       renderer.setSize(w, h, false);
-      camera.aspect = w / h; camera.fov = w < h ? 72 : 64; camera.updateProjectionMatrix();
+      camera.aspect = w / h; camera.fov = baseFov(w / h); camera.updateProjectionMatrix();
     },
   };
 }

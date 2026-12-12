@@ -102,5 +102,5 @@ export function groundTint(rgba, w, h, step = 4) {
 export function grassy(t) {
   if (!t) return false;
   const [r, g, b] = t, lum = 0.299 * r + 0.587 * g + 0.114 * b;
-  return lum > 25 && lum < 175 && g >= r * 0.93 && g >= b * 1.08;
+  return lum > 25 && lum < 185 && g >= r * 0.86 && g >= b * 1.08;   // green meadows and dry, yellow-brown grass
 }

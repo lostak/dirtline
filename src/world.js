@@ -51,9 +51,24 @@ function groundMaterial(hole) {
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;\nuniform sampler2D detailMap;\nuniform vec4 hole;')
       .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (vWorldP.x > hole.x && vWorldP.x < hole.z && vWorldP.z > hole.y && vWorldP.z < hole.w) discard;')
       .replace('#include <map_fragment>', `#include <map_fragment>
-        float dn = texture2D(detailMap, vWorldP.xz * 0.23).r * 0.55 + texture2D(detailMap, vWorldP.xz * 0.041).r * 0.45;
-        float dfade = 1.0 - smoothstep(30.0, 320.0, distance(vWorldP, cameraPosition));
-        diffuseColor.rgb *= mix(1.0, 0.7 + dn * 0.6, dfade);
+        // detail is projected along the slope (triplanar), so it never smears down a steep face the way a
+        // top-down projection does; very steep ground turns to rock, where the satellite photo stretches most
+        vec3 wn = normalize((vec4(vNormal, 0.0) * viewMatrix).xyz);
+        vec3 bw = pow(abs(wn), vec3(4.0)); bw /= (bw.x + bw.y + bw.z);
+        #define TRI(s) (texture2D(detailMap, vWorldP.zy * (s)).r * bw.x + texture2D(detailMap, vWorldP.xz * (s)).r * bw.y + texture2D(detailMap, vWorldP.xy * (s)).r * bw.z)
+        float camD = distance(vWorldP, cameraPosition);
+        float dn = TRI(0.23) * 0.55 + TRI(0.041) * 0.45;
+        float dfade = 1.0 - smoothstep(30.0, 320.0, camD);
+        float fine = TRI(1.3);
+        float ffade = 1.0 - smoothstep(4.0, 45.0, camD);
+        diffuseColor.rgb *= mix(1.0, 0.7 + dn * 0.6, dfade) * mix(1.0, 0.82 + fine * 0.36, ffade);
+        float steep = smoothstep(0.8, 0.6, wn.y);
+        if (steep > 0.0) {
+          float strata = 0.85 + 0.3 * smoothstep(0.35, 0.65, fract(vWorldP.y * 0.31 + TRI(0.05) * 1.7));
+          float lum = dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15));
+          vec3 rock = vec3(0.5, 0.47, 0.43) * (0.55 + lum * 0.9) * strata * (0.8 + dn * 0.4);
+          diffuseColor.rgb = mix(diffuseColor.rgb, rock, steep * 0.7);
+        }
         diffuseColor.rgb = pow(diffuseColor.rgb, vec3(0.97)) * 1.04;`);
   };
   m.customProgramCacheKey = () => 'dirtline-ground';

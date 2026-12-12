@@ -1,6 +1,6 @@
 // Dirtline: UI, input, camera and the game loop.
 import * as THREE from '../vendor/three.module.min.js';
-import { createScene } from './scene.js';
+import { baseFov, createScene } from './scene.js';
 import { makeFrame, clamp, wrapAngle } from './geo.js';
 import { Loader, overpass, IMAGERY } from './loader.js';
 import { loadAreaFromTiles } from './osmtiles.js';
@@ -39,7 +39,7 @@ const autoQuality = () => {
   if (isTouch) return (navigator.deviceMemory || 4) >= 6 && Math.min(screen.width, screen.height) >= 600 ? 'medium' : 'low';
   return (navigator.hardwareConcurrency || 4) >= 8 ? 'high' : 'medium';
 };
-const settings = Object.assign({ frame: 'orange', jersey: 'blue', quality: autoQuality(), assist: '1', autoLevel: '1', units: /US|LR|MM/.test(navigator.language || '') ? 'imperial' : 'metric', imagery: 'esri', sound: '1', tutDone: '', online: '1', rider: '', light: 'day', helmet: 'white', rims: 'alloy' },
+const settings = Object.assign({ frame: 'orange', jersey: 'blue', quality: autoQuality(), assist: '1', autoLevel: '1', units: /US|LR|MM/.test(navigator.language || '') ? 'imperial' : 'metric', imagery: 'esri', sound: '1', tutDone: '', online: '1', rider: '', light: 'day', cam: 'mid', helmet: 'white', rims: 'alloy' },
   JSON.parse(localStorage.getItem('dirtline:settings') || '{}'));
 if (!settings.rider || !NAME_RE.test(settings.rider)) settings.rider = riderName();
 const board = new Board({ enabled: () => settings.online === '1', name: () => settings.rider });
@@ -763,9 +763,22 @@ const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
 function cycleCam() { camMode = (camMode + 1) % 3; camInit = true; toast(['Chase camera', 'Helmet camera', 'Trailside camera'][camMode], 1200); }
 $('bCam').onclick = cycleCam;
 let trailside = null;
+const CAM_HEIGHT = { low: { up: 1.9, back: 4.4, ahead: 5, lookY: 0.7 }, mid: { up: 2.7, back: 5.0, ahead: 8, lookY: 0.4 }, high: { up: 3.7, back: 5.6, ahead: 10, lookY: 0.1 } };
 // keep a clear line of sight: if a ridge, a jump or a tree sits between the rider and the camera,
 // pull the camera in front of it (and a touch higher) instead of looking through it
+const blocked = (eye, pt) => {
+  for (let i = 1; i <= 10; i++) {
+    const t = i / 10, x = eye.x + (pt.x - eye.x) * t, y = eye.y + (pt.y - eye.y) * t, z = eye.z + (pt.z - eye.z) * t;
+    if (world.height(x, z) > y - 0.25 || world.treeBlock(x, y, z)) return true;
+  }
+  return false;
+};
 function clearSight(eye, pt) {
+  if (!blocked(eye, pt)) return false;
+  // a hump of ground behind you: rising over it keeps the usual view; only pull in if that's not enough
+  const y0 = pt.y;
+  for (const lift of [0.8, 1.6, 2.6]) { pt.y = y0 + lift; if (!blocked(eye, pt)) return true; }
+  pt.y = y0;
   for (let i = 1; i <= 10; i++) {
     const t = i / 10, x = eye.x + (pt.x - eye.x) * t, y = eye.y + (pt.y - eye.y) * t, z = eye.z + (pt.z - eye.z) * t;
     if (world.height(x, z) > y - 0.25 || world.treeBlock(x, y, z)) {
@@ -806,10 +819,12 @@ function updateCamera(dt) {
   const hs = Math.hypot(b.v.x, b.v.z);
   let dir = f;
   if (hs > 3 && !b.crashed) { const vx = b.v.x / hs, vz = b.v.z / hs; dir = { x: f.x * 0.4 + vx * 0.6, z: f.z * 0.4 + vz * 0.6 }; const L = Math.hypot(dir.x, dir.z); dir = { x: dir.x / L, z: dir.z / L }; }
-  const back = 4.4 + Math.min(2.5, hs * 0.08), up = 1.9 + Math.min(1.2, hs * 0.03);
+  // up and back far enough to read the trail ahead; the look point sits down the trail, so the view tilts down
+  const H = CAM_HEIGHT[settings.cam] || CAM_HEIGHT.mid;
+  const back = H.back + Math.min(2.5, hs * 0.08), up = H.up + Math.min(1.2, hs * 0.035);
   const want = new THREE.Vector3(b.p.x - dir.x * back, b.p.y + up, b.p.z - dir.z * back);
   const g = world.height(want.x, want.z) + 0.8; if (want.y < g) want.y = g;
-  const look = new THREE.Vector3(b.p.x + dir.x * 5, b.p.y + 0.7, b.p.z + dir.z * 5);
+  const look = new THREE.Vector3(b.p.x + dir.x * H.ahead, b.p.y + H.lookY, b.p.z + dir.z * H.ahead);
   if (!b.crashed) clearSight(target, want);
   if (camInit) { camPos.copy(want); camLook.copy(look); camInit = false; }
   const k = 1 - Math.exp(-dt * 7), kl = 1 - Math.exp(-dt * 12);
@@ -821,7 +836,7 @@ function updateCamera(dt) {
   if (b.grounded && !b.crashed && !b.onTrail && hs > 4) { const a = Math.min(0.06, hs * 0.004); S.camera.position.x += (Math.random() - 0.5) * a; S.camera.position.y += (Math.random() - 0.5) * a; }
   S.camera.lookAt(camLook);
   // a wider view as speed builds
-  const base = innerWidth < innerHeight ? 72 : 64, fov = base + Math.min(12, Math.max(0, hs - 6) * 0.7);
+  const fov = baseFov(innerWidth / innerHeight) + Math.min(8, Math.max(0, hs - 6) * 0.5);
   if (Math.abs(S.camera.fov - fov) > 0.1) { S.camera.fov += (fov - S.camera.fov) * Math.min(1, dt * 3); S.camera.updateProjectionMatrix(); }
 }
 
