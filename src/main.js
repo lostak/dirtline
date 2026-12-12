@@ -16,7 +16,7 @@ import { FEATURED, findFeatured } from './spots.js';
 import { Sound } from './sound.js';
 import { Tutorial } from './tutorial.js';
 import { ResScaler } from './perf.js';
-import { Dust } from './fx.js';
+import { Dust, Tracks } from './fx.js';
 import { Grass } from './grass.js';
 import { Together } from './together.js';
 import { Progress, GEAR, gearItem } from './progress.js';
@@ -62,6 +62,7 @@ const records = new Records();
 // records follow a trail's name, so they survive switching between map sources (ids differ)
 const routeKey = (r) => (r.name ? `${r.kind}:${r.name.toLowerCase()}` : r.id);
 const dust = new Dust(S.scene);
+const tracks = new Tracks(S.scene);
 const grass = new Grass(S.scene);
 const COLORS = Object.fromEntries(Object.entries(GEAR).map(([k, list]) => [k, Object.fromEntries(list.map((g) => [g.id, g.color]))]));
 // rider progress: achievements, levels, gear. Gear you haven't unlocked (old settings) falls back to the default.
@@ -225,7 +226,7 @@ async function startRide(p) {
   if (world) { world.dispose(); world = null; }
   const frame = makeFrame(p.lat, p.lon);
   world = new World(S.scene, frame, loader, { quality: Q, imagery: settings.imagery, maxAniso: S.renderer.capabilities.getMaxAnisotropy() });
-  grass.setQuality(settings.quality); grass.reset();
+  grass.setQuality(settings.quality); grass.reset(); tracks.reset();
   const token = {}; ride = { token, place: p, frame, routes: [], listed: [], run: null, lift: null, cam: 0, startAlt: 0, placeKey: `${p.lat.toFixed(3)},${p.lon.toFixed(3)}` };
   world.update(0, 0);
 
@@ -354,7 +355,7 @@ function exitRide() {
   together.stop();
   ride = null;
   if (world) { world.dispose(); world = null; }
-  grass.reset();
+  grass.reset(); tracks.reset();
   if (rider) rider.visible = false;
   if (ghostModel) ghostModel.visible = false;
   $('runBox').classList.add('hide'); $('prompt').classList.add('hide'); $('tut').classList.add('hide');
@@ -853,6 +854,10 @@ function frame() {
     const f = forwardOf(bike.yaw); dust.emit(bike.p.x - f.x * 0.6, bike.p.y, bike.p.z - f.z * 0.6, bike.skid > 0.3 ? 2 : 1, 0.8);
   }
   dust.update(dt);
+  if (bike.grounded && !bike.crashed && bike.speed > 1.5 && (bike.onTrail || bike.skid > 0.3)) {
+    const f = forwardOf(bike.yaw); tracks.lay(bike.p.x - f.x * 0.6, bike.p.z - f.z * 0.6, (x, z) => world.height(x, z), bike.skid);
+  } else tracks.lift();
+  tracks.update(dt);
 
   // pose the rider
   rider.position.set(bike.p.x, bike.p.y, bike.p.z);
@@ -1006,4 +1011,4 @@ if (qs.get('at')) {
   const challenge = g && g.length ? { ghost: g, time: Number(qs.get('gt')) || 0 } : null;
   if (Number.isFinite(lat) && Number.isFinite(lon)) startRide({ ...(f || {}), name: qs.get('n') || (f && f.name) || 'Trails', lat, lon, trail: qs.get('t') || undefined, challenge, crew: (qs.get('crew') || '').toUpperCase() || undefined, daily: /^\d{4}-\d\d-\d\d$/.test(qs.get('d') || '') ? qs.get('d') : undefined });
 } else showPicker();
-window.__dirtline = { renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account };
+window.__dirtline = { tracks, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account };
