@@ -85,3 +85,22 @@ export function findTrees(rgba, w, h, spacingPx, max, seed = 1) {
   for (let i = 0; i < n && k < max; i++) if (rnd() < p) { keep[k * 3] = out[i * 3]; keep[k * 3 + 1] = out[i * 3 + 1]; keep[k * 3 + 2] = out[i * 3 + 2]; k++; }
   return keep.slice(0, k * 3);
 }
+
+// The tile's typical open-ground colour (canopy pixels left out), sRGB 0..255, for tinting grass.
+// null when too little open ground shows.
+export function groundTint(rgba, w, h, step = 4) {
+  let r = 0, g = 0, b = 0, n = 0, all = 0;
+  for (let y = 0; y < h; y += step) for (let x = 0; x < w; x += step) {
+    const k = (y * w + x) * 4, R = rgba[k], G = rgba[k + 1], B = rgba[k + 2];
+    all++;
+    if (canopy(R, G, B) > 0.35) continue;
+    r += R; g += G; b += B; n++;
+  }
+  return n > all * 0.08 ? [Math.round(r / n), Math.round(g / n), Math.round(b / n)] : null;
+}
+// grass belongs on green-ish open ground: not desert, rock, snow or water
+export function grassy(t) {
+  if (!t) return false;
+  const [r, g, b] = t, lum = 0.299 * r + 0.587 * g + 0.114 * b;
+  return lum > 25 && lum < 175 && g >= r * 0.93 && g >= b * 1.08;
+}

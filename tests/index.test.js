@@ -25,3 +25,18 @@ test('network rows dedupe nearby names', () => {
   ]);
   assert.equal(n.length, 1);
 });
+
+test('grass tint: open-ground colour ignores canopy, and grass only grows on green ground', async () => {
+  const { groundTint, grassy } = await import('../src/decode.js');
+  const N = 64, px = new Uint8Array(N * N * 4);
+  for (let i = 0; i < N * N; i++) { const tree = i % 3 === 0; px.set(tree ? [30, 52, 30, 255] : [120, 132, 88, 255], i * 4); }
+  const t = groundTint(px, N, N, 1);
+  assert.deepEqual(t, [120, 132, 88]);
+  assert.ok(grassy(t));
+  assert.ok(!grassy([196, 160, 120]), 'desert');
+  assert.ok(!grassy([228, 232, 236]), 'snow');
+  assert.ok(!grassy([128, 128, 126]), 'rock');
+  assert.ok(!grassy(null));
+  const forest = new Uint8Array(N * N * 4); for (let i = 0; i < N * N; i++) forest.set([30, 52, 30, 255], i * 4);
+  assert.equal(groundTint(forest, N, N, 1), null, 'all canopy: no open ground');
+});

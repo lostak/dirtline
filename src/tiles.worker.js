@@ -1,5 +1,5 @@
 // Loads and decodes map tiles off the main thread so the game never stutters while the world streams in.
-import { decodeHeights, findTrees } from './decode.js';
+import { decodeHeights, findTrees, groundTint } from './decode.js';
 import { Terrain } from './terrain.js';
 import { buildGrid } from './grid.js';
 import { decodePng } from './png.js';
@@ -65,10 +65,12 @@ self.onmessage = async (e) => {
         .then((b) => { g.drawImage(b, dx * step, dy * step, step, step); b.close && b.close(); ok++; })
         .catch(() => {})));
       if (!ok) { self.postMessage({ id: m.id, ok: false, error: 'no imagery' }); return; }
-      let trees = new Float32Array(0);
-      if (m.trees) trees = findTrees(g.getImageData(0, 0, N, N).data, N, N, m.trees.spacing, m.trees.max, m.trees.seed);
+      let trees = new Float32Array(0), tint = null;
+      const px = g.getImageData(0, 0, N, N).data;
+      if (m.trees) trees = findTrees(px, N, N, m.trees.spacing, m.trees.max, m.trees.seed);
+      tint = groundTint(px, N, N, Math.max(2, N >> 7));
       const bitmap = cv.transferToImageBitmap();
-      self.postMessage({ id: m.id, ok: true, bitmap, trees, partial: ok < m.urls.length }, [bitmap, trees.buffer]);
+      self.postMessage({ id: m.id, ok: true, bitmap, trees, tint, partial: ok < m.urls.length }, [bitmap, trees.buffer]);
     }
   } catch (err) {
     self.postMessage({ id: m.id, ok: false, error: String(err && err.message || err) });
