@@ -40,3 +40,15 @@ test('grass tint: open-ground colour ignores canopy, and grass only grows on gre
   const forest = new Uint8Array(N * N * 4); for (let i = 0; i < N * N; i++) forest.set([30, 52, 30, 255], i * 4);
   assert.equal(groundTint(forest, N, N, 1), null, 'all canopy: no open ground');
 });
+
+test('camera tree check: crowns block, trunks-only height and open ground do not', async () => {
+  const { World } = await import('../src/world.js');
+  const w = Object.create(World.prototype);
+  w.treeGrid = new Map();
+  w.indexTrees({ treePts: [10, 10, 100, 1, 8.4, 20, 100, 1] });   // trees at (10, 10) and (8.4, 20), ground 100 m, scale 1
+  assert.equal(w.treeBlock(10.5, 104, 10), true);         // in the crown
+  assert.equal(w.treeBlock(10.5, 100.5, 10), false);      // under the crown, by the trunk
+  assert.equal(w.treeBlock(14, 104, 10), false);          // beside it
+  assert.equal(w.treeBlock(10, 112, 10), false);          // above it
+  assert.equal(w.treeBlock(7.6, 103, 20), true);          // a crown reaching into the neighbouring 8 m cell
+});
