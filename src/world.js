@@ -116,16 +116,77 @@ function bake(parts) {
 let bakedMat = null;
 const bakedMaterial = () => bakedMat || (bakedMat = new THREE.MeshLambertMaterial({ vertexColors: true }));
 
-let treeGeo = null;
-function conifer() {
-  if (treeGeo) return treeGeo;
-  const parts = [colored(new THREE.CylinderGeometry(0.12, 0.2, 2.2, 4, 1, true).translate(0, 1.1, 0), '#4a3626')];
-  const layers = [[2.2, 1.9, 4.4], [1.6, 4.6, 3.8], [1.0, 6.9, 3.2]];
-  const greens = ['#1f3a24', '#24432a', '#284a2d', '#2d5232'];
-  layers.forEach(([r, y, h], i) => parts.push(colored(new THREE.ConeGeometry(r, h, 6, 1, true).translate(0, y + h / 2 - 0.4, 0), greens[i])));
-  treeGeo = mergeGeoms(parts);
-  treeGeo.computeBoundingSphere();
-  return treeGeo;
+// ---------- trees: a conifer and a broadleaf, shaded per vertex (dark inside, sunlit tips) ----------
+// Each cone tier is a ragged skirt: alternate rim vertices pushed out and down so the silhouette reads
+// as branches, not a smooth cone. Colours are baked in; instances add a little brightness variation.
+function shade(g, fn) {
+  g = g.index ? g.toNonIndexed() : g; g.computeVertexNormals();
+  const P = g.attributes.position, n = P.count, a = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { const c = fn(P.getX(i), P.getY(i), P.getZ(i)); a[i * 3] = c[0]; a[i * 3 + 1] = c[1]; a[i * 3 + 2] = c[2]; }
+  g.setAttribute('color', new THREE.BufferAttribute(a, 3));
+  return g;
+}
+const lin = (hex) => { const c = new THREE.Color(hex); return [c.r, c.g, c.b]; };
+const mixc = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+function tier(r, y, h, sides, seed) {
+  const g = new THREE.ConeGeometry(r, h, sides, 1, true);
+  const P = g.attributes.position;
+  for (let i = 0; i < P.count; i++) {
+    const py = P.getY(i);
+    if (py < -h / 2 + 1e-3) {                       // rim: ragged, drooping branch tips
+      const ang = Math.atan2(P.getZ(i), P.getX(i)), k = Math.round(((ang + Math.PI) / (2 * Math.PI)) * sides) + seed;
+      const out = k % 2 ? 1.18 : 0.86;
+      P.setX(i, P.getX(i) * out); P.setZ(i, P.getZ(i) * out); P.setY(i, py - (k % 2 ? 0.35 : 0));
+    }
+  }
+  return g.translate(0, y + h / 2, 0);
+}
+let treeGeos = null;
+function treeGeometries() {
+  if (treeGeos) return treeGeos;
+  const bark = lin('#4a3626'), barkDark = lin('#2e2118');
+  const trunk = (r0, r1, h) => shade(new THREE.CylinderGeometry(r0, r1, h, 4, 1, true).translate(0, h / 2, 0), (x, y) => mixc(barkDark, bark, Math.min(1, y / h)));
+  // conifer: five tiers, darkest at the base and inside, lighter at the tips and toward the top
+  const dark = lin('#132817'), mid = lin('#24462b'), tip = lin('#4f7a43');
+  const cparts = [trunk(0.11, 0.2, 2.4)];
+  const tiers = [[2.3, 1.6, 3.6], [1.8, 3.4, 3.2], [1.3, 5.1, 2.8], [0.8, 6.6, 2.5]];
+  tiers.forEach(([r, y, h], i) => cparts.push(shade(tier(r, y, h, 7, i), (x, py, z) => {
+    const rad = Math.hypot(x, z) / r, up = (py - y) / h;                   // 0 inside .. 1 at the branch tips
+    const c = mixc(dark, mid, Math.min(1, 0.35 + up * 0.5 + i * 0.08));
+    return mixc(c, tip, Math.max(0, rad - 0.55) * 0.9 * (0.6 + i * 0.1));
+  })));
+  const conifer = mergeGeoms(cparts); conifer.computeBoundingSphere();
+  // broadleaf: a trunk and a lumpy crown of three blobs, lit from above
+  const leafDark = lin('#2d4a1f'), leaf = lin('#4f7a2e'), leafTip = lin('#86a54a');
+  const blob = (r, x, y, z, k) => {
+    const g = new THREE.IcosahedronGeometry(r, 0); const P = g.attributes.position;
+    for (let i = 0; i < P.count; i++) { const j = 1 + 0.1 * Math.sin(P.getX(i) * 3.1 + k) * Math.cos(P.getZ(i) * 2.7 - k); P.setXYZ(i, P.getX(i) * j, P.getY(i) * j * 0.86, P.getZ(i) * j); }
+    return shade(g.translate(x, y, z), (px, py, pz) => { const up = (py - y) / r, side = Math.hypot(px - x, pz - z) / r; return mixc(mixc(leafDark, leaf, 0.5 + up * 0.5), leafTip, Math.max(0, up) * 0.45 + side * 0.12); });
+  };
+  const broad = mergeGeoms([trunk(0.12, 0.22, 3.6), blob(2.1, 0, 4.7, 0, 0), blob(1.7, 1.0, 5.8, 0.5, 1.7), blob(1.6, -0.9, 6.0, -0.6, 3.1)]); broad.computeBoundingSphere();
+  // far versions (a third of the triangles): same silhouette and colours, fewer facets
+  const coniferLo = mergeGeoms([[2.3, 1.6, 4.4], [1.6, 3.9, 3.6], [0.95, 6.0, 3.1]].map(([r, y, h], i) => shade(tier(r, y, h, 5, i), (x, py, z) => mixc(mixc(dark, mid, 0.45 + i * 0.12 + (py - y) / h * 0.3), tip, Math.max(0, Math.hypot(x, z) / r - 0.6) * 0.6))));
+  coniferLo.computeBoundingSphere();
+  const broadLo = mergeGeoms([blob(2.3, 0, 5.2, 0, 0.8)]); broadLo.computeBoundingSphere();
+  return (treeGeos = { conifer, broad, coniferLo, broadLo });
+}
+// wind: the top of every tree sways a little, each on its own phase (cheap: a few lines in the vertex shader)
+export const wind = { value: 0 };
+function treeMaterial() {
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true });
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uWind = wind;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWind;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        #ifdef USE_INSTANCING
+          float ph = instanceMatrix[3].x * 0.21 + instanceMatrix[3].z * 0.17;
+          float bend = max(0.0, transformed.y - 1.2) * 0.012;
+          transformed.x += sin(uWind * 1.3 + ph) * bend * (1.0 + 0.4 * sin(uWind * 3.1 + ph * 2.0));
+          transformed.z += cos(uWind * 1.1 + ph * 1.3) * bend * 0.7;
+        #endif`);
+  };
+  m.customProgramCacheKey = () => 'dirtline-tree';
+  return m;
 }
 
 // ---------- the world ----------
@@ -141,7 +202,7 @@ export class World {
     this.hole = { value: new THREE.Vector4(1, 1, -1, -1) };
     this.backdrop = new Map(); this.bstore = new Terrain(frame, BZ); this.bcenter = null;
     this.center = null; this.disposed = false;
-    this.treeMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    this.treeMat = treeMaterial();
     this.ribbonMat = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
     this.dirtMat = new THREE.MeshLambertMaterial({ color: '#8a6a4a' });
     this.liftGroup = new THREE.Group(); this.root.add(this.liftGroup);
@@ -163,6 +224,8 @@ export class World {
     this.buildLifts();
   }
 
+  // open-ground colour of the imagery under (x, z): undefined before its imagery loaded, null if no open ground
+  tintAt(x, z) { const c = tileAt(this.frame, Z, x, z), t = this.tiles.get(tileKey(Z, c.tx, c.ty)); return !t || t.k < 0 ? undefined : t.tint || null; }
   height(x, z) { return this.terrain.height(x, z); }
   ground(x, z) { return this.terrain.ground(x, z); }
   normal(x, z) { return this.terrain.normal(x, z); }
@@ -230,6 +293,14 @@ export class World {
     if (!this.lastSignCull || now - this.lastSignCull > 500) {
       this.lastSignCull = now;
       for (const sg of this.signs || []) if (sg.mesh) sg.mesh.visible = (sg.x - x) ** 2 + (sg.z - z) ** 2 < 450 * 450;
+      // trees: full detail within ~400 m of the rider, the light version beyond
+      const G = treeGeometries();
+      for (const t of this.tiles.values()) {
+        if (!t.trees) continue;
+        const b = t.bounds || (t.bounds = this.tileBounds(t));
+        const dx = Math.max(b[0] - x, 0, x - b[1]), dz = Math.max(b[2] - z, 0, z - b[3]), near = dx * dx + dz * dz < 400 * 400;
+        for (const im of t.trees.children) { const g = im.userData.kind ? (near ? G.broad : G.broadLo) : (near ? G.conifer : G.coniferLo); if (im.geometry !== g) im.geometry = g; }
+      }
     }
     // build a little each frame: never more than ~5 ms of mesh work
     const t0 = performance.now();
@@ -314,16 +385,18 @@ export class World {
         t.mesh.material.map = tex;
         if (old && old !== placeholder) old.dispose();
         t.k = k;
+        if (r.tint) t.tint = r.tint;
         if (r.trees && r.trees.length) this.plantTrees(t, r.trees);
       });
     });
   }
   plantTrees(t, arr) {
-    if (t.trees) { this.root.remove(t.trees); t.trees.dispose(); this.unindexTrees(t); }
-    const count = arr.length / 3, m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
-    const im = new THREE.InstancedMesh(conifer(), this.treeMat, count);
-    const col = new THREE.Color();
-    let n = 0; t.treePts = [];
+    if (t.trees) { this.root.remove(t.trees); for (const c of t.trees.children) c.dispose(); this.unindexTrees(t); }
+    const count = arr.length / 3, m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+    const G = treeGeometries();
+    // two species: broadleaf trees mix in lower down (valleys), conifers own the high slopes
+    const sp = new Uint8Array(count), keep = new Float32Array(count * 4);
+    let n = 0, nb = 0; t.treePts = [];
     for (let i = 0; i < count; i++) {
       const px = t.tx * 256 + arr[i * 3] * 256, py = t.ty * 256 + arr[i * 3 + 1] * 256, sc = arr[i * 3 + 2];
       const x = (pxToLon(px, Z) - this.frame.lon0) * this.frame.kx, z = -(pxToLat(py, Z) - this.frame.lat0) * this.frame.kz;
@@ -332,18 +405,34 @@ export class World {
       if (near && near.dist < near.trail.width / 2 + 1.8) continue;
       if (this.nearLift(x, z, 7)) continue;
       const y = this.terrain.ground(x, z);
-      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), (i * 2.399) % 6.283);
-      s.set(sc, sc * (0.9 + ((i * 7) % 5) * 0.06), sc); p.set(x, y - 0.3, z);
-      m.compose(p, q, s); im.setMatrixAt(n, m);
-      const v = 0.82 + ((i * 13) % 7) * 0.05; col.setRGB(v, v * (0.95 + ((i * 3) % 4) * 0.03), v);
-      im.setColorAt(n, col);
+      const h = ((i * 2654435761) >>> 0) / 4294967296, broadP = Math.max(0, Math.min(0.5, (1450 - y) / 900));
+      sp[n] = h < broadP ? 1 : 0; if (sp[n]) nb++;
+      keep[n * 4] = x; keep[n * 4 + 1] = y; keep[n * 4 + 2] = z; keep[n * 4 + 3] = sc;
       t.treePts.push(x, z, y, sc);
       n++;
     }
-    im.count = n; im.castShadow = false; im.receiveShadow = false;
-    im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true;
-    im.computeBoundingSphere();
-    this.root.add(im); t.trees = im;
+    const grp = new THREE.Group(), col = new THREE.Color();
+    for (const [kind, geo, total] of [[0, G.conifer, n - nb], [1, G.broad, nb]]) {
+      if (!total) continue;
+      const im = new THREE.InstancedMesh(geo, this.treeMat, total);
+      im.userData.kind = kind;
+      let k = 0;
+      for (let i = 0; i < n; i++) {
+        if (sp[i] !== kind) continue;
+        const sc = keep[i * 4 + 3], tall = 0.88 + ((i * 7) % 6) * 0.05;
+        q.setFromAxisAngle(up, (i * 2.399) % 6.283);
+        s.set(sc, sc * tall, sc); p.set(keep[i * 4], keep[i * 4 + 1] - 0.3, keep[i * 4 + 2]);
+        m.compose(p, q, s); im.setMatrixAt(k, m);
+        const v = 0.84 + ((i * 13) % 7) * 0.045, w = kind ? 0.96 + ((i * 5) % 5) * 0.03 : 1;
+        col.setRGB(v * w, v * (0.96 + ((i * 3) % 4) * 0.025), v * (kind ? 0.9 : 1)); im.setColorAt(k, col);
+        k++;
+      }
+      im.castShadow = false; im.receiveShadow = false;
+      im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true;
+      im.computeBoundingSphere();
+      grp.add(im);
+    }
+    this.root.add(grp); t.trees = grp;
     this.indexTrees(t);
     this.stats.trees += n;
   }
@@ -373,7 +462,7 @@ export class World {
     this.loader.forget(Z, t.tx, t.ty);
     this.terrain.dropTile(t.tx, t.ty);
     if (t.mesh) { this.root.remove(t.mesh); t.mesh.geometry.dispose(); if (t.mesh.material.map !== placeholder) t.mesh.material.map.dispose(); t.mesh.material.dispose(); }
-    if (t.trees) { this.root.remove(t.trees); t.trees.dispose(); this.unindexTrees(t); }
+    if (t.trees) { this.root.remove(t.trees); for (const c of t.trees.children) c.dispose(); this.unindexTrees(t); }
     for (const m of [t.ribbon, t.feat]) if (m) { this.root.remove(m); m.geometry.dispose(); }
     this.stats.tiles--;
   }
@@ -394,6 +483,11 @@ export class World {
     const x0 = (pxToLon((c.tx - r) * 256, Z) - this.frame.lon0) * this.frame.kx, x1 = (pxToLon((c.tx + r + 1) * 256, Z) - this.frame.lon0) * this.frame.kx;
     const z0 = -(pxToLat((c.ty - r) * 256, Z) - this.frame.lat0) * this.frame.kz, z1 = -(pxToLat((c.ty + r + 1) * 256, Z) - this.frame.lat0) * this.frame.kz;
     this.hole.value.set(x0 + 20, z0 + 20, x1 - 20, z1 - 20);
+  }
+  tileBounds(t) {
+    const x0 = (pxToLon(t.tx * 256, Z) - this.frame.lon0) * this.frame.kx, x1 = (pxToLon((t.tx + 1) * 256, Z) - this.frame.lon0) * this.frame.kx;
+    const z0 = -(pxToLat(t.ty * 256, Z) - this.frame.lat0) * this.frame.kz, z1 = -(pxToLat((t.ty + 1) * 256, Z) - this.frame.lat0) * this.frame.kz;
+    return [Math.min(x0, x1), Math.max(x0, x1), Math.min(z0, z1), Math.max(z0, z1)];
   }
   readyAround(x, z, rings = 1) {
     const c = tileAt(this.frame, Z, x, z);
@@ -627,6 +721,7 @@ export class World {
     }
   }
   animate(dt) {
+    wind.value += dt;
     const m = new THREE.Matrix4(), p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3(1, 1, 1);
     for (const c of this.chairs) {
       c.t += dt * 4.5;
