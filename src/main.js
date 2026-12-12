@@ -234,6 +234,7 @@ async function startRide(p) {
   // Featured spots ship pre-baked data with the site. Anywhere else races Overpass (full detail) against
   // OpenFreeMap vector tiles (always up, paths + lifts only); a late Overpass answer upgrades the tiles.
   let osm = null, osmErr = null, osmSrc = '';
+  let terrainInDone; const terrainIn = new Promise((r) => { terrainInDone = r; });
   const spot = p.id ? findFeatured(p.id) : FEATURED.find((f) => Math.abs(f.lat - p.lat) < 0.01 && Math.abs(f.lon - p.lon) < 0.015);
   const fromSpot = spot ? fetchJson(`data/spots/${spot.id}.json`, 10000).catch(() => null) : Promise.resolve(null);
   const askOverpass = () => overpass(areaQuery(p.lat, p.lon, RADIUS), { ms: 25000 });
@@ -246,9 +247,11 @@ async function startRide(p) {
     }
     const overP = askOverpass(), tilesP = loadAreaFromTiles(p.lat, p.lon, TILE_RADIUS);
     overP.then((x) => { if (!osm || osmSrc === 'tiles') upgradeOsm(x, 'overpass'); }, () => {});
-    // tiles count once Overpass has had a fair head start (or failed)
+    // tiles count once Overpass has had a fair head start (or failed), or as soon as the ground is in:
+    // nobody should wait on a busy Overpass, its richer data swaps in between runs
     const late = new Promise((r) => setTimeout(r, 6000));
-    const tilesWhenFair = Promise.all([tilesP, Promise.race([late, overP.catch(() => {})])]).then(([x]) => x);
+    const groundIn = terrainIn.then(() => new Promise((r) => setTimeout(r, 1200)));
+    const tilesWhenFair = Promise.all([tilesP, Promise.race([late, groundIn, overP.catch(() => {})])]).then(([x]) => x);
     return Promise.any([overP.then((x) => ['overpass', x]), tilesWhenFair.then((x) => ['tiles', x])])
       .then(([src, x]) => { if (!osm) { osm = x; osmSrc = src; } });
   }).catch((e) => { osmErr = e; });
@@ -258,9 +261,12 @@ async function startRide(p) {
     const tick = () => {
       if (ride?.token !== token) return resolve();
       world.update(0, 0);
-      const tf = world.progress();
+      // heights are enough here: the ground's meshes finish while the trails load, and only the
+      // ground around the start has to be built before you ride (the rest streams in)
+      const tf = world.heightsProgress();
+      if (tf >= 1) terrainInDone();
       const osmDone = osm || osmErr;
-      stage(tf < 1 ? `Terrain ${Math.round(tf * 100)}%` : osmDone ? 'Ready' : 'Finding trails and lifts in OpenStreetMap', 0.1 + tf * 0.6 + (osmDone ? 0.3 : 0));
+      stage(tf < 1 ? `Terrain ${Math.round(tf * 100)}%` : osmDone ? 'Ready' : 'Finding trails and lifts in OpenStreetMap', 0.1 + tf * 0.5 + (osmDone ? 0.3 : 0));
       const waited = performance.now() - t0;
       if (tf >= 1 && (osmDone || waited > 9000)) return resolve();
       if (tf >= 1 && waited > 4000) $('rideNow').classList.remove('hide');
@@ -311,6 +317,19 @@ async function startRide(p) {
   if (!ghostModel) { ghostModel = buildRider({ ghost: true, frameColor: '#9fd0ff', jersey: '#9fd0ff' }); ghostModel.visible = false; S.scene.add(ghostModel); }
   rider.visible = true;
   const start = pickStart(p);
+  // build the ground around the start first; everything else streams in while you ride
+  stage('Building the trail', 0.92);
+  await new Promise((resolve) => {
+    const t1 = performance.now();
+    const tick = () => {
+      if (ride?.token !== token) return resolve();
+      world.update(start.x, start.z);
+      if (world.nearReady(start.x, start.z) || performance.now() - t1 > 8000) return resolve();
+      requestAnimationFrame(tick);
+    };
+    tick();
+  });
+  if (ride?.token !== token) return;
   placeBike(world, bike, start.x, start.z, start.yaw);
   ride.startAlt = bike.p.y;
   $('placeName').textContent = p.name;
@@ -744,6 +763,20 @@ const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
 function cycleCam() { camMode = (camMode + 1) % 3; camInit = true; toast(['Chase camera', 'Helmet camera', 'Trailside camera'][camMode], 1200); }
 $('bCam').onclick = cycleCam;
 let trailside = null;
+// keep a clear line of sight: if a ridge, a jump or a tree sits between the rider and the camera,
+// pull the camera in front of it (and a touch higher) instead of looking through it
+function clearSight(eye, pt) {
+  for (let i = 1; i <= 10; i++) {
+    const t = i / 10, x = eye.x + (pt.x - eye.x) * t, y = eye.y + (pt.y - eye.y) * t, z = eye.z + (pt.z - eye.z) * t;
+    if (world.height(x, z) > y - 0.25 || world.treeBlock(x, y, z)) {
+      const k = Math.max(0.18, t - 0.12);
+      pt.x = eye.x + (pt.x - eye.x) * k; pt.z = eye.z + (pt.z - eye.z) * k;
+      pt.y = Math.max(eye.y + (pt.y - eye.y) * k, world.height(pt.x, pt.z) + 0.5) + 0.35;
+      return true;
+    }
+  }
+  return false;
+}
 function updateCamera(dt) {
   const b = bike, f = forwardOf(b.yaw);
   const target = new THREE.Vector3(b.p.x, b.p.y + 1.0, b.p.z);
@@ -763,7 +796,9 @@ function updateCamera(dt) {
       trailside = { x, z, y: world.height(x, z) + 1.6 };
       camInit = false;
     }
-    S.camera.position.set(trailside.x, trailside.y, trailside.z);
+    const at = new THREE.Vector3(trailside.x, trailside.y, trailside.z);
+    clearSight(target, at);
+    S.camera.position.copy(at);
     S.camera.lookAt(target);
     return;
   }
@@ -775,9 +810,11 @@ function updateCamera(dt) {
   const want = new THREE.Vector3(b.p.x - dir.x * back, b.p.y + up, b.p.z - dir.z * back);
   const g = world.height(want.x, want.z) + 0.8; if (want.y < g) want.y = g;
   const look = new THREE.Vector3(b.p.x + dir.x * 5, b.p.y + 0.7, b.p.z + dir.z * 5);
+  if (!b.crashed) clearSight(target, want);
   if (camInit) { camPos.copy(want); camLook.copy(look); camInit = false; }
   const k = 1 - Math.exp(-dt * 7), kl = 1 - Math.exp(-dt * 12);
   camPos.lerp(want, k); camLook.lerp(look, kl);
+  clearSight(target, camPos);   // never ease through a tree or a ridge on the way
   const g2 = world.height(camPos.x, camPos.z) + 0.6; if (camPos.y < g2) camPos.y = g2;
   S.camera.position.copy(camPos);
   // rough ground off the trail shakes the camera a little
@@ -1011,4 +1048,4 @@ if (qs.get('at')) {
   const challenge = g && g.length ? { ghost: g, time: Number(qs.get('gt')) || 0 } : null;
   if (Number.isFinite(lat) && Number.isFinite(lon)) startRide({ ...(f || {}), name: qs.get('n') || (f && f.name) || 'Trails', lat, lon, trail: qs.get('t') || undefined, challenge, crew: (qs.get('crew') || '').toUpperCase() || undefined, daily: /^\d{4}-\d\d-\d\d$/.test(qs.get('d') || '') ? qs.get('d') : undefined });
 } else showPicker();
-window.__dirtline = { tracks, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account };
+window.__dirtline = { tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account };

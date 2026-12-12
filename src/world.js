@@ -280,6 +280,21 @@ export class World {
     }
     return { onTrail: false, grip: 0.86, roll: 0.045, dir: null, dist: 99 };
   }
+  // is (x, y, z) inside a tree's crown? (for the camera: checks the neighbouring cells too, crowns are wide)
+  treeBlock(x, y, z) {
+    const cx = Math.floor(x / 8), cz = Math.floor(z / 8);
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+      const a = this.treeGrid.get((cx + dx) * 73856093 ^ (cz + dz) * 19349663);
+      if (!a) continue;
+      for (let i = 0; i < a.length; i += 4) {
+        const s = a[i + 3], ex = x - a[i], ez = z - a[i + 1], h = y - a[i + 2];
+        if (h < 1.2 * s || h > 9 * s) continue;
+        const r = 1.6 * s * (1 - (h - 1.2 * s) / (8.5 * s));   // crowns narrow toward the top
+        if (ex * ex + ez * ez < r * r) return true;
+      }
+    }
+    return false;
+  }
   treeHit(x, y, z) {
     const a = this.treeGrid.get(Math.floor(x / 8) * 73856093 ^ Math.floor(z / 8) * 19349663);
     if (!a) return false;
@@ -536,6 +551,21 @@ export class World {
     const c = tileAt(this.frame, Z, x, z);
     for (let dy = -rings; dy <= rings; dy++) for (let dx = -rings; dx <= rings; dx++) {
       const t = this.tiles.get(tileKey(Z, c.tx + dx, c.ty + dy));
+      if (!t || !t.mesh) return false;
+    }
+    return true;
+  }
+  // heights (not meshes) for the inner rings: enough to measure trails and pick a start
+  heightsProgress() {
+    let n = 0, done = 0;
+    for (const t of this.tiles.values()) { if (t.ring > 1) continue; n++; if (t.state === 'ready') done++; }
+    return n ? done / n : 0;
+  }
+  // every tile within r metres of (x, z) has its ground built: the rider can start here
+  nearReady(x, z, r = 250) {
+    const a = tileAt(this.frame, Z, x - r, z - r), b = tileAt(this.frame, Z, x + r, z + r);
+    for (let ty = Math.min(a.ty, b.ty); ty <= Math.max(a.ty, b.ty); ty++) for (let tx = Math.min(a.tx, b.tx); tx <= Math.max(a.tx, b.tx); tx++) {
+      const t = this.tiles.get(tileKey(Z, tx, ty));
       if (!t || !t.mesh) return false;
     }
     return true;
