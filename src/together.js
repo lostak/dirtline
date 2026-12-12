@@ -39,10 +39,19 @@ export class Together {
       this.crew = new Crew(this.transport(), this.me(), { onChange: (k, d) => this.changed(k, d) });
     }
     const code = cleanInvite(place.crew || new URLSearchParams(location.search).get('crew') || this.crew.crew || '');
-    try {
-      if (validInvite(code)) await this.crew.setCrew(code, place.lat, place.lon);
-      else await this.crew.place(place.lat, place.lon);
-    } catch { this.h.toast('Riding solo: could not reach the other riders.'); }
+    // a page loaded in a background tab or on flaky wifi often fails the first handshake: try again before giving up
+    const token = (this.attempt = (this.attempt || 0) + 1);
+    for (const wait of [0, 3000, 10000]) {
+      if (wait) await new Promise((r) => setTimeout(r, wait));
+      if (token !== this.attempt || !this.on || !this.crew) return;
+      try {
+        if (validInvite(code)) await this.crew.setCrew(code, place.lat, place.lon);
+        else await this.crew.place(place.lat, place.lon);
+        this.renderButton(); this.renderPanel();
+        return;
+      } catch { /* retry */ }
+    }
+    this.h.toast('Riding solo: could not reach the other riders.');
     this.renderButton(); this.renderPanel();
   }
   stop() {

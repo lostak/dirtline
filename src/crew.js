@@ -109,7 +109,11 @@ export class Crew {
     t.onPeers((list) => { if (this.t === t) this.syncPeers(list); });
     this.t = t;
     this.onChange('room');
-    try { await t.join(room, this.me); } catch (e) { if (this.t === t) { this.t = null; this.room = null; } this.onChange('error', e); throw e; }
+    try { await t.join(room, this.me); } catch (e) {
+      try { t.leave(); } catch { /* never joined */ }   // don't leave a half-open channel retrying in the background
+      if (this.t === t) { this.t = null; this.room = null; }
+      this.onChange('error', e); throw e;
+    }
   }
   leaveRoom() { if (this.t) { try { this.t.leave(); } catch { /* gone */ } } this.t = null; this.room = null; if (this.peers.size) { this.peers.clear(); this.onChange('peers'); } }
   leave() { this.leaveRoom(); this.cell = null; this.group = null; }
