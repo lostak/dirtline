@@ -59,7 +59,7 @@ addEventListener('resize', () => { resize(); globe && globe.resize(); });
 resize();
 S.setShadows(Q.shadows);
 const loader = new Loader({ parallel: isTouch ? 4 : 6 });
-const sound = new Sound();
+const sound = new Sound().bindPage();
 const records = new Records();
 // records follow a trail's name, so they survive switching between map sources (ids differ)
 const routeKey = (r) => (r.name ? `${r.kind}:${r.name.toLowerCase()}` : r.id);
