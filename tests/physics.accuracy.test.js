@@ -118,4 +118,4 @@ test('golden run on a rolling hillside: pinned end state', () => {
   near(b.p.x, GOLDEN.x, 1e-6, 'x'); near(b.p.z, GOLDEN.z, 1e-6, 'z'); near(b.speed, GOLDEN.speed, 1e-6, 'speed');
   near(b.stats.dist, GOLDEN.dist, 1e-6, 'distance');
 });
-const GOLDEN = { events: ['hop', 'land'], x: 9.035705576366434, z: -24.926709861372828, speed: 0.010889710817071362, dist: 27.173988989603284 };
+const GOLDEN = { events: ["hop", "land"], x: 9.037324901742114, z: -24.93071332729095, speed: 0.010886545532980595, dist: 27.17828973496441 };

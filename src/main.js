@@ -9,7 +9,7 @@ import { route, submitFor, allowMenu } from './keys.js';
 import { TrailMap } from './trailmap.js';
 import { World, QUALITY } from './world.js';
 import { areaQuery, parseArea, DIFF } from './trails.js';
-import { newBike, step, placeBike, forwardOf, TUNING } from './bike.js';
+import { newBike, step, placeBike, forwardOf, TUNING, SUSP } from './bike.js';
 import { buildRider, poseRider } from './model.js';
 import { mergeRoutes, listRoutes, routeStats, Run, Records, fmtTime, ghostAt, encodeGhost, decodeGhost, medalTimes, medalFor, MEDALS } from './runs.js';
 import { Globe } from './globe.js';
@@ -251,6 +251,7 @@ const TIPS = [
   'Bike trails carry more speed than grass. Stay on the dirt.',
   'Ride a lift with E when you are at the bottom station.',
   'Whip with J in the air, but straighten out before you touch down.',
+  'Pump for free speed: hold J (PUMP) as you drop into a dip or a berm, let go as the ground rises. Berms hold far more speed than flat turns.',
   'Trees hurt. Shortcuts through the forest end in the dirt.',
 ];
 
@@ -808,8 +809,8 @@ function tutEvent(ev) { if (tut && tut.event(ev)) { sound.chime(true); showTut()
 $('tutSkip').onclick = () => { tut = null; settings.tutDone = '1'; saveSettings(); showTut(); };
 
 // ---------- camera ----------
-let camInit = true, camMode = 0;
-const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
+let camInit = true, camMode = 0, camDip = 0, camDipV = 0, camRoll = 0;
+const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), _want = new THREE.Vector3(), _look = new THREE.Vector3(), _lk = new THREE.Vector3();
 function cycleCam() { camMode = (camMode + 1) % 3; camInit = true; toast(['Chase camera', 'Helmet camera', 'Trailside camera'][camMode], 1200); }
 $('bCam').onclick = cycleCam;
 let trailside = null;
@@ -848,7 +849,8 @@ function updateCamera(dt) {
     const head = new THREE.Vector3();
     rider.userData.head.getWorldPosition(head);
     S.camera.position.copy(head).add(new THREE.Vector3(f.x * 0.12, 0.05, f.z * 0.12));
-    S.camera.rotation.set(b.pitch * 0.8 - 0.12, b.yaw, -b.lean * 0.5);
+    S.camera.rotation.order = 'YXZ';
+    S.camera.rotation.set(b.pitch * 0.8 - 0.12 - (pose.suspF + pose.suspR) * 0.6, b.yaw - pose.look * 0.8, -b.lean * 0.5);
     return;
   }
   if (camMode === 2) {
@@ -872,19 +874,33 @@ function updateCamera(dt) {
   // up and back far enough to read the trail ahead; the look point sits down the trail, so the view tilts down
   const H = CAM_HEIGHT[settings.cam] || CAM_HEIGHT.mid;
   const back = H.back + Math.min(2.5, hs * 0.08), up = H.up + Math.min(1.2, hs * 0.035);
-  const want = new THREE.Vector3(b.p.x - dir.x * back, b.p.y + up, b.p.z - dir.z * back);
+  const airK = b.grounded ? 0 : Math.min(1, (b.air ? b.air.t : 0) * 2);   // in the air: pull back to frame the jump
+  const want = _want.set(b.p.x - dir.x * (back + airK * 1.2), b.p.y + up + airK * 0.4, b.p.z - dir.z * (back + airK * 1.2));
   const g = world.height(want.x, want.z) + 0.8; if (want.y < g) want.y = g;
-  const look = new THREE.Vector3(b.p.x + dir.x * H.ahead, b.p.y + H.lookY, b.p.z + dir.z * H.ahead);
+  // look a little into the turn, toward where the trail is going
+  const side = clamp((b.grounded ? b.yawRate || 0 : 0) * 0.9, -2.5, 2.5);
+  const look = _look.set(b.p.x + dir.x * H.ahead - dir.z * side, b.p.y + H.lookY, b.p.z + dir.z * H.ahead + dir.x * side);
   if (!b.crashed) clearSight(target, want);
-  if (camInit) { camPos.copy(want); camLook.copy(look); camInit = false; }
-  const k = 1 - Math.exp(-dt * 7), kl = 1 - Math.exp(-dt * 12);
-  camPos.lerp(want, k); camLook.lerp(look, kl);
+  if (camInit) { camPos.copy(want); camLook.copy(look); camInit = false; camDip = camDipV = 0; camRoll = 0; }
+  // the rig follows on a soft mount: quick across the ground, slower up and down so bumps and lips don't
+  // bounce the view, and the look point leads
+  const k = 1 - Math.exp(-dt * 7), ky = 1 - Math.exp(-dt * (b.grounded ? 5 : 3.5)), kl = 1 - Math.exp(-dt * 12);
+  camPos.x += (want.x - camPos.x) * k; camPos.z += (want.z - camPos.z) * k; camPos.y += (want.y - camPos.y) * ky;
+  camLook.lerp(look, kl);
   clearSight(target, camPos);   // never ease through a tree or a ridge on the way
   const g2 = world.height(camPos.x, camPos.z) + 0.6; if (camPos.y < g2) camPos.y = g2;
-  S.camera.position.copy(camPos);
-  // rough ground off the trail shakes the camera a little
-  if (b.grounded && !b.crashed && !b.onTrail && hs > 4) { const a = Math.min(0.06, hs * 0.004); S.camera.position.x += (Math.random() - 0.5) * a; S.camera.position.y += (Math.random() - 0.5) * a; }
-  S.camera.lookAt(camLook);
+  // landing dip: a damped spring kicked by the impact (≈ 1.4 Hz, settles in half a second)
+  camDipV += (-camDip * 80 - camDipV * 9) * dt; camDip += camDipV * dt;
+  // trail chatter: smooth shake from the suspension (frame-rate independent, no random jitter)
+  const now = performance.now() / 1000;
+  const shake = b.grounded && !b.crashed ? Math.min(0.05, hs * 0.0035) * (0.25 + (b.rough || 0)) : 0;
+  const sx = shake * (Math.sin(now * 23.1) * 0.6 + Math.sin(now * 37.7 + 1.3) * 0.4), sy = shake * (Math.sin(now * 29.3 + 0.7) * 0.6 + Math.sin(now * 41.9) * 0.4) + Math.abs(b.suspVF || 0) * 0.004;
+  S.camera.position.set(camPos.x + sx, camPos.y + camDip + sy, camPos.z);
+  _lk.copy(camLook); _lk.y += camDip * 0.5;
+  S.camera.lookAt(_lk);
+  // bank a touch into the turn with the rider
+  camRoll += ((b.crashed ? 0 : -b.lean * 0.14) - camRoll) * Math.min(1, dt * 4);
+  if (camRoll) S.camera.rotateZ(camRoll);
   // a wider view as speed builds
   const fov = baseFov(innerWidth / innerHeight) + Math.min(8, Math.max(0, hs - 6) * 0.5);
   if (Math.abs(S.camera.fov - fov) > 0.1) { S.camera.fov += (fov - S.camera.fov) * Math.min(1, dt * 3); S.camera.updateProjectionMatrix(); }
@@ -903,6 +919,7 @@ function recState() {
   rec.x = b.p.x; rec.y = b.p.y; rec.z = b.p.z; rec.yaw = b.yaw; rec.pitch = b.pitch; rec.lean = b.lean; rec.steer = b.steer; rec.susp = b.susp;
   rec.crouch = Math.max(b.charge, b.grounded ? 0 : 0.25); rec.wheel = b.wheel; rec.crank = ride.crank || 0; rec.crash = b.crashed > 0 ? 1 : 0; rec.spin = b.crashSpin;
   rec.speed = b.speed; rec.fwd = inp.lean;
+  rec.sf = pose.suspF; rec.sr = pose.suspR; rec.da = pose.steerAngle; rec.stance = pose.stance; rec.look = pose.look; rec.stand = pose.stand;
   return rec;
 }
 function openReplay(ofRun) {
@@ -977,7 +994,7 @@ function replayFrame(dt, now) {
   rider.position.set(f.x, f.y, f.z);
   rider.rotation.order = 'YXZ';
   rider.rotation.set(f.pitch, f.yaw, f.crash ? -1.3 * Math.min(1, f.spin) : -f.lean);
-  poseRider(rider, { wheel: f.wheel, crank: f.crank, crouch: f.crouch, steer: f.steer, susp: f.susp, crashed: f.crash > 0, spin: f.spin, fwdLean: f.fwd });
+  poseRider(rider, { wheel: f.wheel, crank: f.crank, crouch: f.crouch, steer: f.steer, susp: f.susp, suspF: f.sf, suspR: f.sr, steerAngle: f.da, stance: f.stance, look: f.look, stand: f.stand, lean: f.lean, crashed: f.crash > 0, spin: f.spin, fwdLean: f.fwd });
   rider.userData.head.visible = true;
   ghostModel.visible = false;
   together.update(dt, now);
@@ -1220,9 +1237,10 @@ function riderFrame(dt, now) {
   rider.rotation.order = 'YXZ';
   if (bike.crashed) rider.rotation.set(bike.pitch, bike.yaw, -1.3 * Math.min(1, bike.crashSpin));
   else rider.rotation.set(bike.pitch, bike.yaw, -bike.lean);
-  const crankRate = inp.pedal > 0 ? Math.max(4, bike.speed * 2.2) : 0;
+  const crankRate = inp.pedal > 0 ? Math.max(4, bike.speed * (inp.sprint ? 1.6 : 2.2)) : 0;
   ride.crank = (ride.crank || 0) + crankRate * dt;
-  poseRider(rider, { wheel: bike.wheel, crank: ride.crank, crouch: Math.max(bike.charge, bike.grounded ? 0 : 0.25), steer: bike.steer, susp: bike.susp, crashed: bike.crashed > 0, spin: bike.crashSpin, fwdLean: inp.lean });
+  riderPose(bike, dt);
+  poseRider(rider, { wheel: bike.wheel, crank: ride.crank, crouch: Math.max(bike.charge, bike.grounded ? 0 : 0.25), steer: bike.steer, ...pose, lean: bike.lean, crashed: bike.crashed > 0, spin: bike.crashSpin, fwdLean: inp.lean });
   together.update(dt, now);
   trackProgress(dt, now);
   // ghost
@@ -1235,9 +1253,21 @@ function riderFrame(dt, now) {
   rider.userData.head.visible = camMode !== 1 || !!bike.crashed;
   updateCamera(dt);
 }
+// the rider's pose beyond the bike's attitude: suspension travel, the front wheel's real steering angle,
+// pumping, standing to sprint and looking into the turn (also recorded for replays)
+const pose = { suspF: 0, suspR: 0, steerAngle: 0, stance: 0.4, look: 0, stand: 0 };
+function riderPose(b, dt) {
+  pose.suspF = b.suspF - SUSP.travelF * SUSP.sag; pose.suspR = b.suspR - SUSP.travelR * SUSP.sag;
+  const hs = Math.hypot(b.v.x, b.v.z);
+  pose.steerAngle = b.grounded && !b.crashed ? b.steer * (0.6 - 0.48 * clamp(hs / 15, 0, 1)) : b.steer * 0.12;
+  pose.stance = b.stance;
+  pose.look += (clamp((b.grounded ? b.yawRate || 0 : 0) * 0.3, -0.5, 0.5) - pose.look) * Math.min(1, dt * 5);
+  pose.stand += ((inp.sprint && inp.pedal > 0 && b.grounded ? 1 : 0) - pose.stand) * Math.min(1, dt * 6);
+}
 function onEvent(ev) {
   tutEvent(ev);
   if (ev.type === 'land') {
+    camDipV -= Math.min(3, ev.impact * 0.28);
     sound.thud(ev.impact);
     award(progress.landed(ev));
     if (ev.impact > 3) dust.emit(bike.p.x, bike.p.y, bike.p.z, Math.min(18, Math.round(ev.impact * 2)), 1.6, 0.8);

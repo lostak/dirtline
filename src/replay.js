@@ -5,7 +5,8 @@
 
 // One frame of the recording. `cut` = 1 on the first frame after a jump in the recording (a respawn, a
 // teleport to a trail, the top of a lift): playback never slides the rider between the two sides of a cut.
-export const FIELDS = ['x', 'y', 'z', 'yaw', 'pitch', 'lean', 'steer', 'susp', 'crouch', 'wheel', 'crank', 'crash', 'spin', 'speed', 'fwd', 'cut'];
+// sf/sr: fork/shock travel vs sag, da: front wheel steering angle, stance: pumping body, look: head turn, stand: out of the saddle
+export const FIELDS = ['x', 'y', 'z', 'yaw', 'pitch', 'lean', 'steer', 'susp', 'crouch', 'wheel', 'crank', 'crash', 'spin', 'speed', 'fwd', 'sf', 'sr', 'da', 'stance', 'look', 'stand', 'cut'];
 const N = FIELDS.length;
 const I = Object.fromEntries(FIELDS.map((f, i) => [f, i]));
 const ANGLES = new Set([I.yaw, I.pitch, I.lean]);   // wrap the short way round
