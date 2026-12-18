@@ -22,14 +22,14 @@ export class LocalTransport {
     if (m.type === 'hello' || m.type === 'bye') {
       const had = this.peers.has(m.from);
       if (m.type === 'bye') this.peers.delete(m.from);
-      else { this.peers.set(m.from, { ...m.me, seen: Date.now() }); if (!had && !m.quiet) this.post({ type: 'hello', me: this.me, to: m.from }); }
+      else { this.peers.set(m.from, { ...m.me, seen: performance.now() }); if (!had && !m.quiet) this.post({ type: 'hello', me: this.me, to: m.from }); }
       this.emitPeers();
       return;
     }
-    const p = this.peers.get(m.from); if (p) p.seen = Date.now();
+    const p = this.peers.get(m.from); if (p) p.seen = performance.now();
     for (const h of this.handlers) h(m, m.from);
   }
-  reap() { let ch = false; for (const [id, p] of this.peers) if (Date.now() - p.seen > 5000) { this.peers.delete(id); ch = true; } if (ch) this.emitPeers(); }
+  reap() { let ch = false; for (const [id, p] of this.peers) if (performance.now() - p.seen > 5000) { this.peers.delete(id); ch = true; } if (ch) this.emitPeers(); }
   emitPeers() { const list = [...this.peers.values()]; for (const h of this.peerHandlers) h(list); }
   onMessage(fn) { this.handlers.push(fn); }
   onPeers(fn) { this.peerHandlers.push(fn); }
