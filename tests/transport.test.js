@@ -3,7 +3,7 @@
 // Realtime channel so its presence/broadcast handling is pinned without a network.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LocalTransport, SupabaseTransport } from '../src/net/transport.js';
+import { LocalTransport, SupabaseTransport, TRACK_CHECK_MS } from '../src/net/transport.js';
 import { Crew } from '../src/crew.js';
 
 const tick = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -181,4 +181,35 @@ test('SupabaseTransport: leaving never throws, even when the socket is already g
     t.send({ type: 's' });
     assert.equal(ch.sent.length, 0);
   } finally { process.off('unhandledRejection', onUnhandled); }
+});
+
+// Seen live: one rider's presence never reached the others (their states did). The transport now checks
+// that its own entry is in the room's presence list after tracking, and tracks again if not.
+test('SupabaseTransport: a track that did not take is retried, backing off, and stops once listed', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { client, ch } = fakeRealtime(null);
+  let subscribed; ch.subscribe = (cb) => { subscribed = cb; return ch; };
+  ch.track = (me) => { ch.tracked.push(me); return Promise.resolve('ok'); };
+  const tr = new SupabaseTransport(client);
+  const p = tr.join('r', { id: 'me', name: 'Me' });
+  subscribed('SUBSCRIBED'); await p;
+  assert.equal(ch.tracked.length, 1);
+  t.mock.timers.tick(TRACK_CHECK_MS);              // not in the list: track again
+  assert.equal(ch.tracked.length, 2);
+  t.mock.timers.tick(TRACK_CHECK_MS);              // backing off: next check is 2x later
+  assert.equal(ch.tracked.length, 2);
+  t.mock.timers.tick(TRACK_CHECK_MS);
+  assert.equal(ch.tracked.length, 3);
+  ch.state = { me: [{ id: 'me', name: 'Me' }] };    // the server has us now
+  t.mock.timers.tick(60000);
+  assert.equal(ch.tracked.length, 3, 'listed: no more tracks');
+  assert.equal(tr.listed(), true);
+  // a listening (ear) channel never tracks or checks
+  ch.state = {}; tr.listen(true); t.mock.timers.tick(120000);
+  assert.equal(ch.tracked.length, 3);
+  // back to our own room: tracked at once, and checked again
+  tr.listen(false); assert.equal(ch.tracked.length, 4);
+  t.mock.timers.tick(TRACK_CHECK_MS); assert.equal(ch.tracked.length, 5);
+  tr.leave(); t.mock.timers.tick(120000);
+  assert.equal(ch.tracked.length, 5, 'nothing after leaving');
 });

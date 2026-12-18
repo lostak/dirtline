@@ -29,7 +29,8 @@ const state = (P) => P.page.evaluate(() => {
   const g = d.ride.frame.toGeo(d.bike.p.x, d.bike.p.z), cell = `pub-${Math.floor(g.lat * 10 + 1e-9)}_${Math.floor(g.lon * 10 + 1e-9)}`;
   // who each channel lists (main / ear) and who we only know from their states: tells a lost presence apart
   const lists = [...c.lists].map(([t, l]) => `${t === c.t ? 'main' : 'ear'}:${l.map((p) => p.name).join('+')}`);
-  return { status: c.status, room: c.room, cell, lat: +g.lat.toFixed(5), ears: [...c.ears.keys()], peers: [...c.peers.values()].map((p) => p.name).sort(), unlisted: [...c.peers.values()].filter((p) => p.unlisted).map((p) => p.name), lists, drawn: d.together.local.length };
+  const self = c.t && c.t.listed ? { listed: c.t.listed(), tracks: c.t.tracks, res: c.t.trackRes } : null;   // is our own presence on the server?
+  return { status: c.status, room: c.room, cell, lat: +g.lat.toFixed(5), ears: [...c.ears.keys()], peers: [...c.peers.values()].map((p) => p.name).sort(), unlisted: [...c.peers.values()].filter((p) => p.unlisted).map((p) => p.name), lists, self, drawn: d.together.local.length };
 });
 const named = (s) => s.every((x) => x && x.status === 'live' && x.peers.length === 2 && !x.peers.includes('Rider'));
 async function until(ok, what, ms = 60000) {
@@ -49,6 +50,9 @@ try {
   const s1 = await until(named, 'not all connected and named');
   console.log('PASS connected, named:', JSON.stringify(s1));
   for (const x of s1) assert.equal(x.room, x.cell, 'each rider is in the room of where they stand');
+  // presence itself (not just the who/me fallback): within 20 s every rider should be in the others' lists
+  try { const sp = await until((s) => s.every((x) => !x.unlisted.length && x.self && x.self.listed), 'presence', 20000); console.log('PASS everyone listed by presence:', JSON.stringify(sp.map((x) => x.self))); }
+  catch (e) { console.log('WARN presence still missing someone (who/me covers it):', e.message); }
   assert.deepEqual(s1[0].peers, ['LiveBravo', 'LiveCharlie']); assert.deepEqual(s1[2].peers, ['LiveAlpha', 'LiveBravo']);
   // C rides north across the cell line, far enough past the border margin to change rooms
   await C.page.evaluate(() => { const d = window.__dirtline, g = d.ride.frame.toGeo(d.bike.p.x, d.bike.p.z), p = d.ride.frame.toLocal(50.1115, g.lon); d.together.h.teleport(p.x, p.z, 0); });
