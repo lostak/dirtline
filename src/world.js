@@ -7,6 +7,7 @@ import { Terrain } from './terrain.js';
 import { buildGrid, buildAdaptive } from './grid.js';
 import { TERRAIN_URL, IMAGERY, tileUrl, fetchTimeout } from './loader.js';
 import { Water, waterFromTile, tilesAround as waterTiles } from './water.js';
+import { Buildings, buildingsFromTile } from './buildings.js';
 import { tileTemplate } from './osmtiles.js';
 import { decodeTile } from './mvt.js';
 import { photoGlsl } from './phototrue.js';
@@ -299,7 +300,7 @@ export class World {
     this.liftBuilt = new Set(); this.chairs = [];
     this.stats = { tiles: 0, trees: 0 };
     this.detail = null;
-    this.water = new Water(this.root); this.waterEpoch = -1;
+    this.water = new Water(this.root); this.buildings = new Buildings(this.root); this.waterEpoch = -1;
     this.rocks = quality.rocksR ? new TrailDetailView(this.root, quality.rocksR) : null;
     // the forest ring around the rider, at the stand density the imagery shows (src/forest.js)
     this.forest = quality.forest ? new Forest(this.root, {
@@ -309,12 +310,12 @@ export class World {
       clear: (x, z) => {
         const n = this.index.nearest(x, z, 5, (tr) => tr.kind !== 'run');
         if (n && n.dist < n.trail.width / 2 + 1.7) return false;
-        return !this.nearLift(x, z, 7) && !(this.features && this.features.height(x, z) > 0.01) && !this.water.wet(x, z);
+        return !this.nearLift(x, z, 7) && !(this.features && this.features.height(x, z) > 0.01) && !this.wet(x, z);
       },
     }, quality.forest, { ...treeGeometries(), log: logGeometry(), boulder: rockGeometry() }, treeMaterial) : null;
   }
   // on a lake, pond or river (OSM water)
-  wet(x, z) { return this.water.wet(x, z); }
+  wet(x, z) { return this.water.wet(x, z) || this.buildings.inside(x, z); }
   // share of tree canopy the imagery shows at (x, z), 0..1; undefined until that tile's imagery is in
   canopyAt(x, z) {
     const [px, py] = this.terrain.toPx(x, z), tx = Math.floor(px / 256), ty = Math.floor(py / 256);
@@ -392,20 +393,21 @@ export class World {
     const q = this.q, i = Math.min(ring, 3);
     return { seg: q.seg[i], k: q.img[i] };
   }
-  // Lakes, rivers and creeks around (lat, lon) from OpenFreeMap's vector tiles; quietly nothing if they fail.
+  // Lakes, rivers, creeks and buildings around (lat, lon) from OpenFreeMap's vector tiles; quietly nothing if
+  // they fail.
   async loadWater(lat, lon, radius = 3000) {
     try {
-      const tpl = await tileTemplate(), polys = [], lines = [], want = new Set(['water', 'waterway']);
+      const tpl = await tileTemplate(), polys = [], lines = [], houses = [], want = new Set(['water', 'waterway', 'building']);
       await Promise.all(waterTiles(lat, lon, radius).map(async (t) => {
         try {
           const r = await fetchTimeout(tpl.replace('{z}', t.z).replace('{x}', t.x).replace('{y}', t.y), {}, 15000);
           if (!r.ok || this.disposed) return;
-          const w = waterFromTile(decodeTile(new Uint8Array(await r.arrayBuffer()), want), t.z, t.x, t.y, this.frame);
-          polys.push(...w.polys); lines.push(...w.lines);
+          const layers = decodeTile(new Uint8Array(await r.arrayBuffer()), want), w = waterFromTile(layers, t.z, t.x, t.y, this.frame);
+          polys.push(...w.polys); lines.push(...w.lines); houses.push(...buildingsFromTile(layers, t.z, t.x, t.y, this.frame));
         } catch { /* one tile missing: the rest still shows */ }
       }));
       if (this.disposed) return;
-      this.water.set({ polys, lines }); this.waterEpoch = -1;
+      this.water.set({ polys, lines }); this.buildings.set(houses); this.waterEpoch = -1;
       // what was planted before the water was known comes out of the lakes
       for (const t of this.tiles.values()) if (t.trees && t.treeRaw) this.plantTrees(t, t.treeRaw);
       if (this.forest) this.forest.reset();
@@ -416,9 +418,10 @@ export class World {
     if (this.disposed) return;
     // water: (re)built when its data arrives and whenever terrain tiles change while some of it still waits
     this.water.update(this.scene.fog && this.scene.fog.color);
-    if (this.water.dirty && this.terrain.epoch !== this.waterEpoch) {
+    if ((this.water.dirty || this.buildings.dirty) && this.terrain.epoch !== this.waterEpoch) {
       this.waterEpoch = this.terrain.epoch;
-      this.water.build((wx, wz) => (this.terrain.has(wx, wz) ? this.terrain.ground(wx, wz) : null));
+      const g = (wx, wz) => (this.terrain.has(wx, wz) ? this.terrain.ground(wx, wz) : null);
+      this.water.build(g); this.buildings.build(g);
     }
     (this.focus ||= { x: 0, z: 0 }).x = x; this.focus.z = z;
     const c = tileAt(this.frame, Z, x, z);
@@ -609,7 +612,7 @@ export class World {
       const near = this.index.nearest(x, z, 4.5, (tr) => tr.kind !== 'run');
       if (near && near.dist < near.trail.width / 2 + 1.8) continue;
       if (this.nearLift(x, z, 7)) continue;
-      if (this.water.wet(x, z)) continue;                                // dark lakes read as canopy in the photo
+      if (this.wet(x, z)) continue;          // dark lakes read as canopy in the photo; no trees through roofs
       const y = this.terrain.ground(x, z);
       const h = ((i * 2654435761) >>> 0) / 4294967296, broadP = Math.max(0, Math.min(0.5, (1450 - y) / 900));
       sp[n] = h < broadP ? 1 : 0; if (sp[n]) nb++;
@@ -1025,7 +1028,7 @@ export class World {
 
   dispose() {
     this.disposed = true;
-    this.water.dispose();
+    this.water.dispose(); this.buildings.dispose();
     if (this.forest) this.forest.dispose();
     if (this.rocks) this.rocks.dispose();
     for (const t of [...this.tiles.values()]) this.dropTile(t);
