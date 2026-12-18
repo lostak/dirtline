@@ -108,7 +108,8 @@ test('remote bikes sit on the local ground, easing in, but keep their own height
 
 test('send rate follows who can see you: near 6 Hz, far 2 Hz, still 1 Hz; newcomers hear at once', async () => {
   const rooms = new Set(); let clock = 0;
-  const mk = () => { const t = { fns: [], pf: [], sent: 0, async join(r, me) { this.me = me; rooms.add(this); for (const o of rooms) o.pf.forEach((f) => f([...rooms].filter((x) => x !== o).map((x) => x.me))); },
+  // one shared room (rate test): ears for neighbouring cells just stay out of it
+  const mk = () => { const t = { fns: [], pf: [], sent: 0, async join(r, me, o = {}) { this.me = me; if (o.listen) return; rooms.add(this); for (const o of rooms) o.pf.forEach((f) => f([...rooms].filter((x) => x !== o).map((x) => x.me))); },
     send(m) { this.sent++; for (const o of rooms) if (o !== this) o.fns.forEach((f) => f({ ...m, from: this.me.id }, this.me.id)); },
     update() {}, onMessage(f) { this.fns.push(f); }, onPeers(f) { this.pf.push(f); }, leave() { rooms.delete(this); } }; return t; };
   const a = new Crew(mk, { id: 'a', name: 'A' }, { clock: () => clock }), b = new Crew(mk, { id: 'b', name: 'B' }, { clock: () => clock });
