@@ -75,6 +75,7 @@ export class Together {
 
   changed(k, d) {
     if (k === 'peers' || k === 'room' || k === 'status') { this.renderButton(); if (this.h.isOpen('crew')) this.renderPanel(); }
+    if (k === 'links' && this.h.isOpen('crew')) this.renderPanel();
     if (k === 'feed' && d && (d.kind === 'join') && !this.quietUntil) this.h.toast(`${d.name} is riding here`, 2200);
     if (k === 'feed' && this.h.isOpen('crew')) this.renderFeed();
     if (k === 'react') this.bubble(d.id, d.e);
@@ -333,7 +334,10 @@ export class Together {
         if (el) el.replaceWith(fresh); el = fresh;
       }
       old.delete(x.id);
-      const sm = el.querySelector('small'); if (sm.textContent !== sub) sm.textContent = sub;
+      // how they're reached: Direct (peer to peer) or Relay, with the round trip once it's measured
+      const lk = c.link(x.id), line = `${sub} · ${lk.label}`;
+      const sm = el.querySelector('small'); if (sm.textContent !== line) sm.textContent = line;
+      if (sm.dataset.tone !== lk.tone) sm.dataset.tone = lk.tone;
       if (prev ? prev.nextSibling !== el : box.firstChild !== el) box.insertBefore(el, prev ? prev.nextSibling : box.firstChild);
       prev = el;
     }

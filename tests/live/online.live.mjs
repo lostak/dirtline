@@ -54,6 +54,13 @@ try {
   try { const sp = await until((s) => s.every((x) => !x.unlisted.length && x.self && x.self.listed), 'presence', 20000); console.log('PASS everyone listed by presence:', JSON.stringify(sp.map((x) => x.self))); }
   catch (e) { console.log('WARN presence still missing someone (who/me covers it):', e.message); }
   assert.deepEqual(s1[0].peers, ['LiveBravo', 'LiveCharlie']); assert.deepEqual(s1[2].peers, ['LiveAlpha', 'LiveBravo']);
+  // direct peer links (WebRTC) between riders near each other; the room is only the signalling path
+  const links = (P) => P.page.evaluate(() => { const c = window.__dirtline.together.crew; return [...c.peers.values()].map((p) => `${p.name}: ${c.link(p.id).label}`); });
+  try {
+    await A.page.waitForFunction(() => { const c = window.__dirtline.together.crew; return c.peers.size >= 2 && [...c.peers.keys()].every((id) => c.link(id).route === 'direct'); }, null, { timeout: 40000 });
+    await new Promise((r) => setTimeout(r, 3000));   // a few pings for the round trip
+    console.log('PASS direct links:', JSON.stringify(await Promise.all([A, B, C].map(links))));
+  } catch { console.log('WARN not all direct:', JSON.stringify(await Promise.all([A, B, C].map(links)))); }
   // C rides north across the cell line, far enough past the border margin to change rooms
   await C.page.evaluate(() => { const d = window.__dirtline, g = d.ride.frame.toGeo(d.bike.p.x, d.bike.p.z), p = d.ride.frame.toLocal(50.1115, g.lon); d.together.h.teleport(p.x, p.z, 0); });
   const s2 = await until((s) => s[2].room === 'pub-501_-1230' && named(s), 'C did not change rooms and stay seen', 90000);
