@@ -60,6 +60,9 @@ try {
   await page.addInitScript(() => {
     // software GL is slow: low quality, tutorial done, sound and online play off
     localStorage.setItem('dirtline:settings', JSON.stringify({ quality: 'low', tutDone: '1', sound: '0', online: '0' }));
+    // draw one frame in 4: hosted CI's software GL takes seconds a frame, and a frame's time step is capped,
+    // so the pedalling check below would cover a few centimetres a second there (frames still draw)
+    localStorage.setItem('dirtline:renderEvery', '4');
     // fixed date (Date only: rAF / performance.now keep real time so frames still run) and seeded Math.random
     const T = Date.UTC(2026, 11, 18, 12), RealDate = Date;
     globalThis.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [T])); } static now() { return T; } };
@@ -76,7 +79,7 @@ try {
   // pedal (W) for a while: the bike moves and stays on the ground or lands, no crash loop
   const p0 = await page.evaluate(() => ({ ...window.__dirtline.bike.p }));
   await page.keyboard.down('KeyW');
-  await page.waitForFunction((p) => { const b = window.__dirtline.bike; return Math.hypot(b.p.x - p.x, b.p.z - p.z) > 3; }, p0, { timeout: 30000 });
+  await page.waitForFunction((p) => { const b = window.__dirtline.bike; return Math.hypot(b.p.x - p.x, b.p.z - p.z) > 3; }, p0, { timeout: 60000 });
   await page.keyboard.up('KeyW');
   const end = await page.evaluate(() => { const b = window.__dirtline.bike; return { finite: [b.p.x, b.p.y, b.p.z, b.v.x, b.v.y, b.v.z].every(Number.isFinite), dist: b.stats.dist }; });
   assert.ok(end.finite);
