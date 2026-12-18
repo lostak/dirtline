@@ -60,6 +60,7 @@ test('LocalTransport: addressed messages reach only their rider; own echoes are 
 });
 
 test('LocalTransport: bye removes a rider; silence for more than 5 s reaps one', async () => {
+  // seen is on the monotonic clock (performance.now), so a wall-clock change or a frozen Date can't reap or keep riders
   const x = rig(3);
   try {
     await x.join();
@@ -67,10 +68,10 @@ test('LocalTransport: bye removes a rider; silence for more than 5 s reaps one',
     await until(() => x.peers[0].length === 1 && x.peers[1].length === 1);
     assert.deepEqual(x.peers, [['p1:P1'], ['p0:P0'], ['p0:P0', 'p1:P1']], 'the leaver\'s own list is not re-emitted');
     assert.equal(x.ts[2].peers.size, 0);
-    x.ts[0].peers.get('p1').seen = Date.now() - 4900;
+    x.ts[0].peers.get('p1').seen = performance.now() - 4900;
     x.ts[0].reap();
     assert.deepEqual(x.peers[0], ['p1:P1']);
-    x.ts[0].peers.get('p1').seen = Date.now() - 5001;
+    x.ts[0].peers.get('p1').seen = performance.now() - 5001;
     x.ts[0].reap();
     assert.deepEqual(x.peers[0], []);
   } finally { x.leave(); }

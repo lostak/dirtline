@@ -1,0 +1,129 @@
+// Accuracy of how other riders are drawn: a rider carving a circle at a steady 12 m/s, sent at 6 Hz
+// over a jittery, lossy link from a device whose clock is nowhere near ours. Checks the drawn rider
+// is where they really were, moves every frame at the right speed (no freezes or lurches), copes
+// with gaps and teleports, and fits remote bikes to the local ground.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Interp, Crew, EXTRAP, MAX_DELAY, SEND_HZ, FAR_HZ, IDLE_HZ, groundFit, geoDist } from '../src/crew.js';
+
+const LAT0 = 50.1, LON0 = -122.95, KX = 111320 * Math.cos(LAT0 * Math.PI / 180);
+const R = 30, V = 12, W = V / R;                       // circle radius m, speed m/s, rad/s
+function truth(ms) {                                     // sender time ms → metres east/north + pose
+  const a = W * ms / 1000;
+  return { x: R * Math.sin(a), z: R * (1 - Math.cos(a)), yaw: -a };
+}
+const toGeo = (p) => ({ lat: LAT0 + p.z / 111320, lon: LON0 + p.x / KX });
+const toM = (g) => ({ x: (g.lon - LON0) * KX, z: (g.lat - LAT0) * 111320 });
+function rng(seed) { let x = seed; return () => { x = (x * 1664525 + 1013904223) % 4294967296; return x / 4294967296; }; }
+
+// run a link and render at 60 fps; returns per-frame records
+function simulate({ jitter = 120, base = 60, loss = 0.1, skew = 5e8, seed = 7, ms = 20000, gaps = [] } = {}) {
+  const it = new Interp(), r = rng(seed), inbox = [];
+  for (let ts = 0; ts < ms; ts += 1000 / SEND_HZ) {
+    if (r() < loss || gaps.some(([a, b]) => ts >= a && ts < b)) continue;
+    const p = truth(ts), g = toGeo(p);
+    inbox.push({ arrive: ts + base + r() * jitter, s: { t: Math.round(ts + skew), ...g, y: 1000, yaw: p.yaw, pitch: 0, lean: 0 } });
+  }
+  inbox.sort((a, b) => a.arrive - b.arrive);
+  const frames = []; let k = 0;
+  for (let now = 0; now < ms; now += 1000 / 60) {
+    while (k < inbox.length && inbox[k].arrive <= now) { it.push(inbox[k].s, inbox[k].arrive); k++; }
+    const o = it.sample(now); if (!o) continue;
+    const m = toM(o), tr = truth(it.rt - skew);
+    frames.push({ now, m, err: Math.hypot(m.x - tr.x, m.z - tr.z), behind: now - (it.rt - skew), delay: it.delay });
+  }
+  return frames;
+}
+const steps = (fr) => fr.slice(1).map((f, i) => Math.hypot(f.m.x - fr[i].m.x, f.m.z - fr[i].m.z));
+
+test('a jittery, lossy link draws the rider where they really were', () => {
+  const fr = simulate().filter((f) => f.now > 2000);
+  const errs = fr.map((f) => f.err), mean = errs.reduce((a, b) => a + b) / errs.length;
+  assert.ok(mean < 0.25, `mean error ${mean.toFixed(3)} m`);
+  assert.ok(Math.max(...errs) < 1.2, `worst error ${Math.max(...errs).toFixed(3)} m`);
+});
+
+test('the rider moves every frame at their real speed: no freezes, no lurches', () => {
+  const fr = simulate().filter((f) => f.now > 2000), st = steps(fr), want = V / 60;
+  const lo = Math.min(...st) / want, hi = Math.max(...st) / want;
+  assert.ok(lo > 0.6, `slowest frame ${(lo * 100).toFixed(0)}% of real speed`);
+  assert.ok(hi < 1.4, `fastest frame ${(hi * 100).toFixed(0)}% of real speed`);
+});
+
+test('the delay adapts: short on a clean link, longer on a bad one, never unbounded', () => {
+  const clean = simulate({ jitter: 5, loss: 0 }).filter((f) => f.now > 5000);
+  const bad = simulate({ jitter: 250, loss: 0.2 }).filter((f) => f.now > 5000);
+  const avg = (a) => a.reduce((s, f) => s + f.behind, 0) / a.length;
+  // clean: about one snapshot gap plus a little, on top of the 60 ms trip (old fixed delay: 260 + trip)
+  assert.ok(avg(clean) < 300, `clean link draws ${avg(clean).toFixed(0)} ms behind`);
+  assert.ok(avg(bad) > avg(clean) + 80, 'a jittery link buys itself more slack');
+  assert.ok(bad.every((f) => f.delay <= MAX_DELAY));
+  // and still no freezes on the bad link
+  const st = steps(bad); assert.ok(Math.min(...st) > 0, 'never stands still');
+});
+
+test('a dropout: the rider coasts on, then the catch-up is eased, not snapped', () => {
+  const fr = simulate({ loss: 0, jitter: 20, gaps: [[8000, 8500]] });
+  const around = fr.filter((f) => f.now > 8000 && f.now < 9800);
+  const st = steps(around), want = V / 60;
+  assert.ok(Math.min(...st) > 0, 'keeps moving through a half-second gap');
+  assert.ok(Math.max(...st) < want * 3, `largest single-frame jump ${(Math.max(...st)).toFixed(2)} m`);
+  const late = fr.filter((f) => f.now > 10500);
+  assert.ok(Math.max(...late.map((f) => f.err)) < 0.6, 'back on the true path after the gap');
+});
+
+test('coasting stops after EXTRAP ms and a crashed rider never coasts', () => {
+  const it = new Interp(), g = (t, z, crashed = false) => ({ t, lat: LAT0 + z / 111320, lon: LON0, y: 1000, yaw: 0, crashed });
+  it.push(g(0, 0), 0); it.push(g(100, 1), 100);
+  assert.ok(Math.abs(it.raw(100 + EXTRAP).z - (1 + EXTRAP / 100)) < 1e-6);
+  assert.equal(it.raw(100 + EXTRAP + 3000).z, it.raw(100 + EXTRAP).z);
+  it.push(g(200, 2, true), 200);
+  assert.equal(it.raw(900).z, it.raw(200).z);
+});
+
+test('a teleport jumps straight there instead of sliding across the mountain', () => {
+  const it = new Interp(), g = (t, x) => ({ t, lat: LAT0, lon: LON0 + x / KX, y: 1000, yaw: 0 });
+  let now = 0;
+  for (let t = 0; t <= 2000; t += 167) { it.push(g(t, t / 1000 * 10), t + 50); now = t + 60; it.sample(now); }
+  it.push(g(2170, 2000), 2220);                 // "Ride to": 2 km away
+  for (let t = 2337; t < 3500; t += 167) it.push(g(t, 2000 + (t - 2170) / 100), t + 50);
+  // a moment later it is drawn at the new spot, and no frame in between is part way across
+  const xs = []; for (let n = 2230; n < 3500; n += 16) xs.push(toM(it.sample(n)).x);
+  assert.ok(xs.every((x) => x < 40 || x > 1990), `drawn between: ${xs.filter((x) => x >= 40 && x <= 1990).map((x) => x.toFixed(0))}`);
+  assert.ok(xs[xs.length - 1] > 1995);
+});
+
+test('remote bikes sit on the local ground, easing in, but keep their own height when ours is off', () => {
+  const st = {};
+  assert.equal(groundFit(st, 1000, 1002, 0.016), 1002, 'first frame: straight onto the ground');
+  // ground under them now 3 m lower (they rode onto ground our copy has lower): eases over a few frames
+  let y = 0; for (let i = 0; i < 3; i++) y = groundFit(st, 1000, 999, 0.016);
+  assert.ok(y > 999 && y < 1002, `easing, at ${y}`);
+  for (let i = 0; i < 60; i++) y = groundFit(st, 1000, 999, 0.016);
+  assert.ok(Math.abs(y - 999) < 0.01);
+  // our ground there is not loaded (NaN) or wildly different: use what they sent
+  const s2 = {}; assert.equal(groundFit(s2, 1000, NaN, 0.016), 1000);
+  const s3 = {}; assert.equal(groundFit(s3, 1000, 1040, 0.016), 1000);
+});
+
+test('send rate follows who can see you: near 6 Hz, far 2 Hz, still 1 Hz; newcomers hear at once', async () => {
+  const rooms = new Set(); let clock = 0;
+  const mk = () => { const t = { fns: [], pf: [], sent: 0, async join(r, me) { this.me = me; rooms.add(this); for (const o of rooms) o.pf.forEach((f) => f([...rooms].filter((x) => x !== o).map((x) => x.me))); },
+    send(m) { this.sent++; for (const o of rooms) if (o !== this) o.fns.forEach((f) => f({ ...m, from: this.me.id }, this.me.id)); },
+    update() {}, onMessage(f) { this.fns.push(f); }, onPeers(f) { this.pf.push(f); }, leave() { rooms.delete(this); } }; return t; };
+  const a = new Crew(mk, { id: 'a', name: 'A' }, { clock: () => clock }), b = new Crew(mk, { id: 'b', name: 'B' }, { clock: () => clock });
+  await a.place(LAT0, LON0); await b.place(LAT0, LON0);
+  const run = (lat, n = 60) => { const s0 = a.t.sent; for (let i = 0; i < n; i++) { clock += 50; a.tick({ lat, lon: LON0, y: 1000, yaw: 0, speed: 10 }); } return (a.t.sent - s0) / (n * 0.05); };
+  b.tick({ lat: LAT0, lon: LON0, y: 1000, yaw: 0, speed: 10 });            // b says where it is
+  assert.ok(Math.abs(run(LAT0 + 0.001) - SEND_HZ) <= 1, 'b is 110 m away: full rate');
+  assert.ok(Math.abs(run(LAT0 + 0.05) - FAR_HZ) <= 0.5, 'b is 5.5 km away: map-dot rate');
+  for (let i = 0; i < 50; i++) { clock += 50; a.tick({ lat: LAT0, lon: LON0, y: 1000, yaw: 0, speed: 0 }); }
+  const s0 = a.t.sent; for (let i = 0; i < 100; i++) { clock += 50; a.tick({ lat: LAT0, lon: LON0, y: 1000, yaw: 0, speed: 0 }); }
+  assert.ok(a.t.sent - s0 <= 5 * IDLE_HZ + 1, 'standing still: 1 Hz');
+  // a third rider joins: a's next tick goes out at once even though it sent a moment ago
+  const c = new Crew(mk, { id: 'c', name: 'C' }, { clock: () => clock });
+  const before = a.t.sent; await c.place(LAT0, LON0); clock += 1; a.tick({ lat: LAT0, lon: LON0, y: 1000, yaw: 0, speed: 0 });
+  assert.equal(a.t.sent, before + 1);
+  assert.equal(c.peers.get('a').interp.buf.length, 1, 'the newcomer can draw a straight away');
+  assert.ok(Math.abs(geoDist(50, -122, 50.001, -122) - 111.32) < 0.01);
+});

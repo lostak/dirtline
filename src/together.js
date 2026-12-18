@@ -2,7 +2,7 @@
 // private crews, invite links, reactions, group runs) and the group-run banner. The networking
 // itself is crew.js; this file only draws and wires buttons. main.js hands in what it owns.
 import * as THREE from '../vendor/three.module.min.js';
-import { Crew, REACTIONS, makeInvite, cleanInvite, validInvite } from './crew.js';
+import { Crew, REACTIONS, DRAW_M, MAX_SHOWN, makeInvite, cleanInvite, validInvite, groundFit } from './crew.js';
 import { LocalTransport, SupabaseTransport } from './net/transport.js';
 import { supabaseClient } from './net/client.js';
 import { SUPABASE_URL, deviceId } from './online.js';
@@ -10,7 +10,6 @@ import { buildRider, poseRider } from './model.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const DRAW_M = 1800;      // riders further than this are listed, not drawn
 const TAG_M = 450;        // name tags out to here
 
 export class Together {
@@ -20,6 +19,11 @@ export class Together {
     this.h = h; this.models = new Map(); this.tags = new Map(); this.crew = null; this.ready = false;
     this.v = new THREE.Vector3(); this.placeT = 0; this.listT = 0; this.local = [];
     this.wire();
+    // closing the tab: say goodbye now, so the others see you leave at once rather than after a timeout
+    addEventListener('pagehide', () => { if (this.crew) this.crew.leaveRoom(); });
+    addEventListener('pageshow', (e) => { if (e.persisted) this.setOnline(); });   // back from the back/forward cache
+    // switched apps / tabs: stay parked on the mountain for the others instead of vanishing
+    document.addEventListener('visibilitychange', () => { if (this.crew) this.crew.setAway(document.hidden); });
   }
   get on() { return this.h.settings.online === '1' && !!SUPABASE_URL; }
   // Tests (and two tabs on one machine) can ride over BroadcastChannel: localStorage dirtline:rt = local.
@@ -67,7 +71,7 @@ export class Together {
   rename() { const s = this.h.settings; if (this.crew) this.crew.rename(s.rider, { frame: s.frame, jersey: s.jersey, helmet: s.helmet, rims: s.rims }); }
 
   changed(k, d) {
-    if (k === 'peers' || k === 'room') { this.renderButton(); if (this.h.isOpen('crew')) this.renderPanel(); }
+    if (k === 'peers' || k === 'room' || k === 'status') { this.renderButton(); if (this.h.isOpen('crew')) this.renderPanel(); }
     if (k === 'feed' && d && (d.kind === 'join') && !this.quietUntil) this.h.toast(`${d.name} is riding here`, 2200);
     if (k === 'feed' && this.h.isOpen('crew')) this.renderFeed();
     if (k === 'react') this.bubble(d.id, d.e);
@@ -77,7 +81,8 @@ export class Together {
   // ---------- per frame ----------
   update(dt, now) {
     const ride = this.h.getRide(), bike = this.h.getBike(), crew = this.crew;
-    if (!crew || !ride || !bike) return;
+    if (!crew || !ride || !bike || document.hidden) return;   // hidden: you're parked as away (setAway)
+    crew.heal();
     const fr = ride.frame, g = fr.toGeo(bike.p.x, bike.p.z);
     if (now - this.placeT > 2000) { this.placeT = now; crew.place(g.lat, g.lon).catch(() => {}); }
     crew.tick({ lat: g.lat, lon: g.lon, y: bike.p.y, yaw: bike.yaw, speed: bike.speed, pitch: bike.pitch, lean: bike.lean, crashed: bike.crashed > 0, air: !bike.grounded, lift: !!ride.lift, run: !!(ride.run && ride.run.state === 'running'), crouch: bike.charge || 0 });
@@ -87,7 +92,7 @@ export class Together {
     const seen = new Set();
     const cam = this.h.camera, W = innerWidth, H = innerHeight;
     rs.forEach((r, i) => {
-      if (r.d > DRAW_M || i >= 24) return;
+      if (r.d > DRAW_M || i >= MAX_SHOWN) return;
       seen.add(r.id);
       let m = this.models.get(r.id);
       const look = `${r.frame}|${r.jersey}|${r.helmet}|${r.rims}`;
@@ -97,8 +102,11 @@ export class Together {
         m.userData.look = look; m.userData.spin = { wheel: 0, crank: 0 };
         this.h.scene.add(m); this.models.set(r.id, m);
       }
-      const s = r.s;
+      const s = r.s, world = this.h.getWorld();
       m.visible = true;
+      // their height came from their copy of the ground; sit the wheels on ours so nobody floats or sinks
+      const gy = s.air || s.lift || !world ? NaN : world.height(r.x, r.z);
+      s.y = groundFit(m.userData, s.y, gy, dt);
       m.position.set(r.x, s.y, r.z);
       m.rotation.order = 'YXZ';
       m.rotation.set(s.pitch, s.yaw, s.crashed ? -1.2 : -s.lean);
@@ -110,6 +118,7 @@ export class Together {
       let tag = this.tags.get(r.id);
       if (!tag) { tag = document.createElement('div'); tag.className = 'rtag'; $('tags').appendChild(tag); this.tags.set(r.id, tag); }
       if (tag.dataset.name !== r.name) { tag.dataset.name = r.name; tag.innerHTML = `<b>${esc(r.name)}</b><i></i>`; }
+      tag.classList.toggle('away', !!s.away);
       this.v.set(r.x, s.y + 2.3, r.z).project(cam);
       const vis = r.d < TAG_M && this.v.z < 1 && Math.abs(this.v.x) < 1.1 && Math.abs(this.v.y) < 1.1;
       tag.style.display = vis ? '' : 'none';
@@ -196,11 +205,15 @@ export class Together {
     $('crewN').textContent = n ? String(n) : '';
     $('crewN').classList.toggle('hide', !n);
     $('bCrew').classList.toggle('crew', !!(this.crew && this.crew.crew));
+    const recon = !!(this.crew && this.crew.status === 'reconnecting');
+    $('bCrew').classList.toggle('recon', recon);
+    $('bCrew').title = recon ? 'Riders here (P): reconnecting…' : 'Riders here (P)';
   }
   renderPanel() {
     if (!this.crew) { $('crewRoom').textContent = this.on ? 'Connecting…' : 'Online is off in Settings.'; return; }
     const c = this.crew, r = this.h.getRide();
-    $('crewRoom').innerHTML = !c.joined ? 'Not connected. Riding solo.'
+    $('crewRoom').innerHTML = c.status === 'reconnecting' ? 'Connection dropped. Reconnecting by itself; keep riding.'
+      : !c.joined ? 'Not connected. Riding solo.'
       : c.crew ? `Private crew <b class="code">${c.crew}</b>: only riders with the code or link see you.`
         : `Public: everyone riding near <b>${esc(r ? r.place.name : 'here')}</b> sees you, and you see them.`;
     $('crewNew').classList.toggle('hide', !!c.crew);
@@ -211,7 +224,7 @@ export class Together {
     $('crewGroupGo').textContent = route ? `Group run: ${route.name}` : 'Group run (ride near a trail first)';
     const list = this.local.slice();
     for (const p of c.peers.values()) if (!list.some((x) => x.id === p.id)) list.push({ id: p.id, name: p.name, d: Infinity });
-    $('crewList').innerHTML = list.length ? list.map((x) => `<div class="trow crow"><span class="dot" style="background:${this.h.colors.jersey[x.jersey] || '#8aa'}"></span><span class="nm">${esc(x.name)}<br><small class="muted">${x.d === Infinity ? 'Somewhere else' : x.d < 30 ? 'Right here' : `${this.h.fmtLen(x.d)} away`}</small></span>${x.d !== Infinity && x.d > 30 ? `<button class="btn sm" data-to="${esc(x.id)}">Ride to</button>` : ''}</div>`).join('')
+    $('crewList').innerHTML = list.length ? list.map((x) => `<div class="trow crow"><span class="dot" style="background:${this.h.colors.jersey[x.jersey] || '#8aa'}"></span><span class="nm">${esc(x.name)}<br><small class="muted">${x.d === Infinity ? 'Somewhere else' : x.d < 30 ? 'Right here' : `${this.h.fmtLen(x.d)} away`}${x.s && x.s.away ? ' · stepped away' : ''}</small></span>${x.d !== Infinity && x.d > 30 ? `<button class="btn sm" data-to="${esc(x.id)}">Ride to</button>` : ''}</div>`).join('')
       : `<p class="muted" style="padding:6px 12px">${c.crew ? 'Nobody else in your crew yet. Send them the invite link.' : 'Nobody else riding here right now. Start a crew and invite friends.'}</p>`;
     this.renderFeed();
   }
