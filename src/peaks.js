@@ -110,6 +110,17 @@ export function declutter(boxes, max, pad = 4) {
   return kept;
 }
 
+// Summits for the trail map: those on screen, highest first, none on top of another. toScreen(x, z) -> [sx, sy].
+export function mapPeaks(peaks, toScreen, W, H, max = 24) {
+  const boxes = [], who = [];
+  for (const p of peaks) {
+    const [sx, sy] = toScreen(p.x, p.z);
+    if (sx < 0 || sy < 0 || sx > W || sy > H - 34) continue;   // its name and height hang below the mark
+    boxes.push({ x: sx, y: sy + 8, w: 16 + p.name.length * 6.6, h: 30, score: (p.ele || 0) - p.rank * 40 }); who.push({ p, sx, sy });
+  }
+  return declutter(boxes, max, 2).map((i) => who[i]);
+}
+
 export async function loadPeaks(lat, lon, frame, { template, fetch: get, decode, radius = PEAKS.RADIUS }) {
   const tpl = await template(), all = [];
   await Promise.all(peakTiles(lat, lon, radius).map(async (t) => {

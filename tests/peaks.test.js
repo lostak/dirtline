@@ -169,3 +169,15 @@ test('the labels give out with the haze: full up close, fading from FADE, gone p
   assert.ok(peakFade(10000) < 1 && peakFade(10000) > 0.45);
   for (let d = 0; d < PEAKS.FAR; d += 500) assert.ok(peakFade(d + 500) <= peakFade(d), 'never brighter farther out');
 });
+
+test('mapPeaks: the trail map shows summits on screen only, highest first when two would overlap', async () => {
+  const { mapPeaks } = await import('../src/peaks.js');
+  const P = [
+    { name: 'Low', ele: 1500, x: 0, z: 0, rank: 1 }, { name: 'High', ele: 2400, x: 10, z: 2, rank: 1 },
+    { name: 'Apart', ele: 1200, x: 600, z: 0, rank: 1 }, { name: 'Offscreen', ele: 3000, x: 5000, z: 0, rank: 1 },
+  ];
+  const got = mapPeaks(P, (x, z) => [400 + x * 0.5, 300 + z * 0.5], 800, 600).map((m) => m.p.name);
+  assert.deepEqual(got.sort(), ['Apart', 'High']);
+  const m = mapPeaks(P, (x, z) => [400 + x * 0.5, 300 + z * 0.5], 800, 600).find((q) => q.p.name === 'Apart');
+  assert.deepEqual([m.sx, m.sy], [700, 300]);
+});
