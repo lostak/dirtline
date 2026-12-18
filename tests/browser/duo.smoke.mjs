@@ -1,7 +1,7 @@
 // Two riders, two tabs, the real game (headless Chromium, offline, Whistler on the synthetic
 // mountainside; riding together over BroadcastChannel, the same messages Supabase carries online).
 // Checks that:
-// - each tab sees the other rider join, in the same public room;
+// - each tab sees the other rider join, in the same public room, also listening to the next cell over;
 // - while rider A rolls down the hill, tab B draws A's bike every frame, moving at A's real speed
 //   (no freezes, no lurches), close behind where A really is, with wheels on B's ground;
 // - when A teleports ("Ride to" / a new trail) B's copy jumps there instead of sliding across;
@@ -25,7 +25,12 @@ try {
   for (const P of [A, B]) await P.page.waitForFunction(() => { const c = window.__dirtline.together.crew; return c && c.joined && c.peers.size === 1; }, null, { timeout: 20000 });
   const rooms = await Promise.all([A, B].map((P) => P.page.evaluate(() => window.__dirtline.together.crew.room)));
   assert.equal(rooms[0], rooms[1]); assert.match(rooms[0], /^pub-/);
-  console.log('both riders in', rooms[0]);
+  // the Whistler pin is 55 m from the 50.1° N cell line: both also listen to the cell south of it, and
+  // still count each other once
+  const ears = await Promise.all([A, B].map((P) => P.page.evaluate(() => [...window.__dirtline.together.crew.ears.keys()])));
+  assert.deepEqual(ears, [['pub-500_-1230'], ['pub-500_-1230']]);
+  for (const P of [A, B]) assert.equal(await P.page.evaluate(() => window.__dirtline.together.crew.peers.size), 1);
+  console.log('both riders in', rooms[0], 'listening to', ears[0][0]);
 
   // A rides a steady 10 m/s curve (the bike driven directly, physics held, so the truth is exact and
   // software GL's slow frames don't matter); log A's true position and B's drawing of A, per frame

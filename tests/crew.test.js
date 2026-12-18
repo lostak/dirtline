@@ -5,10 +5,12 @@ import { Crew, encodeState, decodeState, cellOf, cellFor, roomFor, makeInvite, v
 // In-memory hub standing in for Supabase Realtime: rooms with presence and broadcast.
 function hub() {
   const rooms = new Map();
-  const emit = (room) => { const r = rooms.get(room); if (r) for (const t of r) t.peerFns.forEach((f) => f([...r].filter((o) => o !== t).map((o) => o.me))); };
+  // listen-only members (neighbouring-cell ears) hear everything but aren't in the presence list
+  const emit = (room) => { const r = rooms.get(room); if (r) for (const t of r) t.peerFns.forEach((f) => f([...r].filter((o) => o !== t && !o.listening).map((o) => o.me))); };
   return () => {
     const t = { fns: [], peerFns: [], sent: 0,
-      async join(room, me) { this.room = room; this.me = me; if (!rooms.has(room)) rooms.set(room, new Set()); rooms.get(room).add(this); emit(room); },
+      async join(room, me, o = {}) { this.room = room; this.me = me; this.listening = !!o.listen; if (!rooms.has(room)) rooms.set(room, new Set()); rooms.get(room).add(this); emit(room); },
+      listen(on) { this.listening = on; emit(this.room); },
       send(m) { this.sent++; for (const o of rooms.get(this.room) || []) if (o !== this) o.fns.forEach((f) => f({ ...m, from: this.me.id }, this.me.id)); },
       update(me) { this.me = me; emit(this.room); },
       onMessage(f) { this.fns.push(f); }, onPeers(f) { this.peerFns.push(f); },
