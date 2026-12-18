@@ -24,6 +24,8 @@ import { Grass } from './grass.js';
 import { Together } from './together.js';
 import { Progress, GEAR, gearItem } from './progress.js';
 import { Profile } from './profile.js';
+import { Garage } from './garage.js';
+import { cardFrom, profileModel, profileHTML, localBests, parseRiderParam, riderLink } from './riderpage.js';
 import { Account } from './account.js';
 import { cellOf } from './crew.js';
 import { dayKey, dailySpot, dailyRoute, dailyBoard, msToNextDay } from './daily.js';
@@ -1135,6 +1137,7 @@ function frame() {
   requestAnimationFrame(frame);
   const now = performance.now(), ms = now - lastFrame; lastFrame = now;
   const dt = Math.min(0.05, ms / 1000);
+  if (garage.isOpen()) return;                  // the 3D garage is up: the ride waits
   if (mode !== 'ride' || !world || !bike) return;
   const s = scaler.sample(ms); if (s) resize();
   readInput();
@@ -1281,7 +1284,45 @@ function equip(kind, id) {
 const profile = new Profile({ progress, settings, equip, imperial: () => settings.units === 'imperial' });
 profile.onShow = () => sound.chime(true);
 $('bProf').onclick = () => { togglePanel('prof'); if (openPanel === 'prof') profile.render(); };
-$('openGarage').onclick = () => { profile.tab = 'gear'; togglePanel('prof'); profile.render(); };
+// ---------- the 3D garage (src/garage.js) and the rider profile page (src/riderpage.js) ----------
+const kitIds = () => ({ frame: gearItem('frame', settings.frame).id, jersey: gearItem('jersey', settings.jersey).id, helmet: gearItem('helmet', settings.helmet).id, rims: gearItem('rims', settings.rims).id });
+const garage = new Garage($('garage'), { progress, coarse: isTouch, look: kitIds, lookOf: (ids) => lookOf(ids), equip: (k, id) => equip(k, id) });
+function openGarage(station) { if (openPanel) togglePanel(openPanel); closeRiderPage(); garage.open(typeof station === 'string' ? station : 'bike'); }
+$('openGarage').onclick = openGarage;
+$('profGarage').onclick = () => openGarage();
+$('profPage').onclick = () => openRiderPage();
+$('rpGarage').onclick = () => openGarage();
+$('rpDone').onclick = () => closeRiderPage();
+$('gProf').onclick = () => { garage.close(); openRiderPage(); };
+addEventListener('keydown', (e) => { if (e.code === 'Escape' && !$('riderPage').classList.contains('hide')) { closeRiderPage(); e.stopImmediatePropagation(); } }, true);
+function closeRiderPage() { $('riderPage').classList.add('hide'); }
+// your own page, or (name) someone's public page from a ?rider=NAME link
+async function openRiderPage(name) {
+  if (openPanel) togglePanel(openPanel);
+  const mine = !name || name === settings.rider;
+  $('rpShare').classList.toggle('hide', !mine); $('rpGarage').classList.toggle('hide', !mine);
+  const imp = settings.units === 'imperial';
+  $('riderPage').classList.remove('hide');
+  const body = $('rpBody'); body.parentElement.scrollTop = 0;
+  if (mine) {
+    const card = { ...cardFrom(progress), gear: kitIds(), pbs: localBests() };
+    body.innerHTML = profileHTML(profileModel(card, { name: settings.rider, guest: !account.user }, imp), { portrait: garage.portrait(kitIds()) });
+    return;
+  }
+  body.innerHTML = '<p class="muted">Loading…</p>';
+  let row = null;
+  try { const { supabaseClient } = await import('./net/client.js'); const c = await supabaseClient(); const { data, error } = await c.rpc('dirtline_rider_card', { p_rider: name }); if (error) throw error; row = data; } catch (e) { console.warn('rider card', e); }
+  if (!row) { body.innerHTML = `<h2>${esc(name)}</h2><p class="muted">No signed-in rider by that name yet, or you're offline.</p>`; return; }
+  const card = cardFrom({ ...(row.progress || {}), gear: row.gear, pbs: row.pbs });
+  const m = profileModel(card, { name: row.rider, since: row.since ? String(row.since).slice(0, 7) : null }, imp);
+  body.innerHTML = profileHTML(m, { portrait: garage.portrait(card.gear) });
+}
+$('rpShare').onclick = async () => {
+  if (!account.user) { toast('Sign in with Google (Rider panel) to get a public profile link'); return; }
+  const url = riderLink(location.href, settings.rider);
+  try { if (navigator.share && isTouch) await navigator.share({ title: 'Dirtline rider', url }); else { await navigator.clipboard.writeText(url); toast('Profile link copied'); } } catch { /* cancelled */ }
+};
+{ const rq = parseRiderParam(location.search); if (rq) setTimeout(() => openRiderPage(rq), 600); }
 profile.badge();
 // accounts (Continue with Google): progress, gear and name follow you to every device
 const account = new Account({ progress, settings, saveSettings, onChange: renderAccount, award: (l) => award(l), onSynced: () => { if (rider) { const vis = rider.visible; S.scene.remove(rider); rider = buildRider(lookOf(settings)); rider.visible = vis; S.scene.add(rider); } together.rename(); profile.badge(); } });
@@ -1330,6 +1371,7 @@ const together = new Together({
   rideRoute: (route, at) => { if (!ride) return; closeReplay(); ride.groupAt = { key: routeKey(route), at }; if (ride.run) { ride.run = null; } teleportToRoute(route); },
   teleport: (x, z, yaw) => { closeReplay(); placeBike(world, bike, x, z, yaw || 0); recorder.cut(true); camInit = true; waitForGround(() => { placeBike(world, bike, x, z, yaw || 0); ride.hold = false; hideToast(); }); },
   isOpen: (id) => openPanel === id, togglePanel,
+  dust: (x, y, z, n, size, life) => dust.emit(x, y, z, n, size, life), fwdLean: () => inp.lean,
 });
 function checkGroupWin() {
   const g = together.crew && together.crew.group, rows = together.crew ? together.crew.standings() : [];

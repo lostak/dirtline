@@ -2,7 +2,7 @@
 // private crews, invite links, reactions, group runs) and the group-run banner. The networking
 // itself is crew.js; this file only draws and wires buttons. main.js hands in what it owns.
 import * as THREE from '../vendor/three.module.min.js';
-import { Crew, REACTIONS, DRAW_M, MAX_SHOWN, makeInvite, cleanInvite, validInvite, groundFit } from './crew.js';
+import { Crew, REACTIONS, DRAW_M, MAX_SHOWN, makeInvite, cleanInvite, validInvite, groundFit, raceTag, raceLog } from './crew.js';
 import { LocalTransport, SupabaseTransport } from './net/transport.js';
 import { supabaseClient } from './net/client.js';
 import { SUPABASE_URL, deviceId } from './online.js';
@@ -85,7 +85,9 @@ export class Together {
     crew.heal();
     const fr = ride.frame, g = fr.toGeo(bike.p.x, bike.p.z);
     if (now - this.placeT > 2000) { this.placeT = now; crew.place(g.lat, g.lon).catch(() => {}); }
-    crew.tick({ lat: g.lat, lon: g.lon, y: bike.p.y, yaw: bike.yaw, speed: bike.speed, pitch: bike.pitch, lean: bike.lean, crashed: bike.crashed > 0, air: !bike.grounded, lift: !!ride.lift, run: !!(ride.run && ride.run.state === 'running'), crouch: bike.charge || 0 });
+    const run = ride.run && ride.run.state === 'running' ? ride.run : null, race = run ? this.raceMe(run) : null;
+    crew.tick({ lat: g.lat, lon: g.lon, y: bike.p.y, yaw: bike.yaw, speed: bike.speed, pitch: bike.pitch, lean: bike.lean, crashed: bike.crashed > 0, air: !bike.grounded, lift: !!ride.lift, run: !!run, race, crouch: Math.max(bike.charge || 0, bike.grounded ? 0 : 0.25),
+      steer: bike.steer, susp: bike.susp, spin: bike.crashSpin, fwd: this.h.fwdLean ? this.h.fwdLean() : 0, skid: bike.skid });
     // remote riders, nearest first
     const rs = crew.riders(now).map((r) => { const l = fr.toLocal(r.s.lat, r.s.lon); return { ...r, x: l.x, z: l.z, d: Math.hypot(l.x - bike.p.x, l.z - bike.p.z) }; }).sort((a, b) => a.d - b.d);
     this.local = rs;
@@ -109,11 +111,13 @@ export class Together {
       s.y = groundFit(m.userData, s.y, gy, dt);
       m.position.set(r.x, s.y, r.z);
       m.rotation.order = 'YXZ';
-      m.rotation.set(s.pitch, s.yaw, s.crashed ? -1.2 : -s.lean);
+      // the same pose the local rider gets: crash tumble, steering, suspension, body fore/aft
+      m.rotation.set(s.pitch, s.yaw, s.crashed ? -1.3 * Math.min(1, s.spin || 1) : -s.lean);
       const sp = m.userData.spin;
       sp.wheel += (s.speed / 0.36) * dt;
       if (!s.air && !s.lift && s.speed > 1) sp.crank += Math.max(3, s.speed * 1.6) * dt;
-      poseRider(m, { wheel: sp.wheel, crank: sp.crank, crouch: s.air ? 0.25 : s.crouch, crashed: s.crashed });
+      poseRider(m, { wheel: sp.wheel, crank: sp.crank, crouch: s.crouch, steer: s.steer, susp: s.susp, crashed: s.crashed, spin: s.spin, fwdLean: s.fwd });
+      this.dirt(m, r, s, dt);
       // name tag
       let tag = this.tags.get(r.id);
       if (!tag) { tag = document.createElement('div'); tag.className = 'rtag'; $('tags').appendChild(tag); this.tags.set(r.id, tag); }
@@ -126,8 +130,39 @@ export class Together {
     });
     for (const [id, m] of this.models) if (!seen.has(id)) { if (!crew.peers.has(id)) { this.h.scene.remove(m); this.models.delete(id); } else m.visible = false; }
     for (const [id, t] of this.tags) if (!seen.has(id)) { if (!crew.peers.has(id)) { t.remove(); this.tags.delete(id); } else t.style.display = 'none'; }
-    // group run countdown banner
-    if (crew.group && now - this.listT > 250) { this.listT = now; this.renderBanner(); }
+    // group run countdown banner and the live race order
+    if (crew.group && now - this.listT > 250) { this.listT = now; this.renderBanner(); this.renderRace(run, now); }
+    else if (!crew.group && this.raceShown) this.renderRace(null, now);
+  }
+  // this rider's own timed run: its tag, progress and clock, logged so others' gaps can be measured
+  raceMe(run) {
+    if (this.myRun !== run) { this.myRun = run; this.myRace = {}; this.myTag = raceTag(this.h.routeKey(run.route)); }
+    const race = { tag: this.myTag, at: run.at, t: run.t };
+    raceLog(this.myRace, race);
+    return race;
+  }
+  // During a group run you're riding: where everyone is, nearest the finish first, with time gaps.
+  renderRace(run, now) {
+    const el = $('runRace'), g = this.crew && this.crew.group;
+    const mine = this.myRace && this.myRace.race, on = !!(run && g && g.joined && g.key === this.h.routeKey(run.route) && mine);
+    if (!on) { if (this.raceShown) { el.classList.add('hide'); el.innerHTML = ''; this.raceShown = false; } return; }
+    const rows = this.crew.race({ at: run.at, t: run.t, hist: mine.hist }, now);
+    if (rows.length < 2) { el.classList.add('hide'); this.raceShown = false; return; }
+    // you and the riders either side of you; the leader always
+    const i = rows.findIndex((r) => r.you), keep = rows.filter((r, k) => k === 0 || Math.abs(k - i) <= 1 || (i === 0 && k <= 2));
+    el.innerHTML = keep.map((r) => `<div class="rr${r.you ? ' me' : ''}"><b>${r.place}</b><span>${esc(r.you ? 'You' : r.name)}</span><em>${r.done ? this.h.fmtTime(r.time) : r.you ? `${r.place}/${rows.length}` : r.gap == null ? '' : `${r.gap < 0 ? '−' : '+'}${Math.abs(r.gap).toFixed(1)} s`}</em></div>`).join('');
+    el.classList.remove('hide'); this.raceShown = true;
+  }
+  // Dust from other riders, like your own: skids and fast off-trail riding, a puff on landing, a burst
+  // on a crash. Only close by (< 150 m), where you'd see it.
+  dirt(m, r, s, dt) {
+    const u = m.userData, emit = this.h.dust;
+    if (!emit || r.d > 150) { u.wasAir = s.air; u.wasCrash = s.crashed; return; }
+    const fx = -Math.sin(s.yaw), fz = -Math.cos(s.yaw), ground = !s.air && !s.lift;
+    if (ground && !s.crashed && s.speed > 3 && (s.skid > 0.3 || (s.speed > 9 && Math.random() < 0.15 * dt * 60))) emit(r.x - fx * 0.6, s.y, r.z - fz * 0.6, s.skid > 0.3 ? 2 : 1, 0.8);
+    if (u.wasAir && ground && s.speed > 4) emit(r.x, s.y, r.z, 8, 1.6, 0.8);
+    if (s.crashed && !u.wasCrash) emit(r.x, s.y, r.z, 24, 2.2, 1.2);
+    u.wasAir = s.air; u.wasCrash = s.crashed;
   }
   // riders in this frame's coordinates, for the minimap and trail map
   dots() { return this.local.map((r) => ({ x: r.x, z: r.z, name: r.name, color: this.h.colors.jersey[r.jersey] || '#1f6feb' })); }
@@ -237,7 +272,7 @@ export class Together {
   callGroup() {
     const route = this.h.currentRoute(); if (!route || !this.crew) return;
     const g = this.crew.callGroup(this.h.routeKey(route), route.name || 'Trail');
-    this.h.togglePanel('crew');
+    if (this.h.isOpen('crew')) this.h.togglePanel('crew');   // out of the way of the countdown (never opens it)
     this.h.rideRoute(route, g.at);
   }
   joinGroup() {
