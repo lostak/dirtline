@@ -7,7 +7,7 @@
 // - the camera's position: how far it moves in one frame.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newBike, step, placeBike, drawYaw, drawPitch, LAND_W } from '../src/bike.js';
+import { newBike, step, placeBike, respawn, drawYaw, drawPitch, LAND_W } from '../src/bike.js';
 import { ChaseRig, RIG, lineOfSight } from '../src/camrig.js';
 import { TestTerrain } from '../src/terrain.js';
 import { FeatureIndex } from '../src/trails.js';
@@ -164,4 +164,68 @@ test('a scrub: laid over off the lip and stood back up on landing without a flic
     const c = camStats(s);
     assert.ok(c.rate <= LIMIT.camRate && c.acc <= LIMIT.camAcc, `camera ${c.rate.toFixed(2)} rad/s, ${c.acc.toFixed(1)} rad/s²`);
   }
+});
+
+// Any frame rate (idea from Kickline's smooth harness, Dec 18): a 30 Hz phone, 60 Hz and a 144 Hz monitor. Physics
+// stays 120 Hz on an accumulator and what's drawn is blended between the last two physics states, as main.js
+// does (blendPose), so at 144 Hz some frames step no physics at all. Limits as rates: the 60 Hz frame limits
+// above, per second.
+function rideAt(fps, world, b, secs, input) {
+  const FR = 1 / fps, env = { height: (x, z) => world.height(x, z), blocked: () => false, clearSight: () => false };
+  const rig = new ChaseRig(), out = [], snap = () => ({ x: b.p.x, y: b.p.y, z: b.p.z, yaw: drawYaw(b), pitch: drawPitch(b), lean: b.lean });
+  let acc = 0, t = 0, prev = snap(), cur = prev;
+  for (let f = 0; f < secs * fps; f++) {
+    acc += FR;
+    while (acc >= DT) {
+      acc -= DT; t += DT; prev = cur;
+      const e = step(world, b, { ...NONE, ...input(b, t) }, DT);
+      for (const ev of e) if (ev.type === 'land') rig.kick(Math.min(3, ev.impact * 0.28));
+      cur = snap();
+    }
+    const k = acc / DT, d = {};
+    for (const key of ['x', 'y', 'z', 'yaw', 'pitch', 'lean']) d[key] = prev[key] + (key === 'yaw' || key === 'pitch' ? wrap(cur[key] - prev[key]) : cur[key] - prev[key]) * k;
+    const v = rig.update(FR, { p: { x: d.x, y: d.y, z: d.z }, v: b.v, yaw: d.yaw, grounded: b.grounded, airT: b.air ? b.air.t : 0, crashed: b.crashed > 0, yawRate: b.yawRate, lean: d.lean, H }, env);
+    const dx = v.look.x - v.eye.x, dy = v.look.y - v.eye.y, dz = v.look.z - v.eye.z, L = Math.hypot(dx, dy, dz);
+    out.push({ ...d, grounded: b.grounded, eye: { ...v.eye }, dir: [dx / L, dy / L, dz / L] });
+  }
+  // worst rates over the ride (rad/s, rad/s², m/s)
+  const r = { yaw: 0, pitch: 0, lean: 0, cam: 0, camAcc: 0, eye: 0 };
+  for (let i = 2; i < out.length; i++) {
+    const a = out[i], z = out[i - 1], y = out[i - 2];
+    if (a.grounded && z.grounded) { r.yaw = Math.max(r.yaw, Math.abs(wrap(a.yaw - z.yaw)) / FR); r.pitch = Math.max(r.pitch, Math.abs(wrap(a.pitch - z.pitch)) / FR); }
+    r.lean = Math.max(r.lean, Math.abs(a.lean - z.lean) / FR);
+    const w1 = angle(z.dir, a.dir) / FR, w0 = angle(y.dir, z.dir) / FR;
+    r.cam = Math.max(r.cam, w1); if (i > fps * 0.5) r.camAcc = Math.max(r.camAcc, Math.abs(w1 - w0) / FR);
+    r.eye = Math.max(r.eye, Math.hypot(a.eye.x - z.eye.x, a.eye.y - z.eye.y, a.eye.z - z.eye.z) / FR);
+  }
+  return r;
+}
+
+test('smooth at 30, 60 and 144 fps: S-turns on the bumpy sidehill and a jump, every rate inside its limit', () => {
+  const RATE = { yaw: LIMIT.yawFrame * 60, pitch: LIMIT.pitchFrame * 60, lean: LIMIT.leanFrame * 60, cam: LIMIT.camRate, camAcc: LIMIT.camAcc, eye: LIMIT.camMove * 60 };
+  const rows = {};
+  for (const fps of [30, 60, 144]) {
+    const hill = new TestTerrain((x, z) => -0.35 * x + 0.04 * z + 0.25 * Math.sin(z * 0.9) * Math.cos(x * 0.7)); hill.surface = surf;
+    const turns = rideAt(fps, hill, bikeAt(hill, 9), 10, (bb, t) => ({ pedal: bb.speed < 12 ? 1 : 0, steer: Math.sin(t * 1.6) > 0.2 ? 1 : Math.sin(t * 1.6) < -0.2 ? -1 : 0 }));
+    const kw = kickerWorld();
+    const jump = rideAt(fps, kw, bikeAt(kw, 11), 4, () => ({ pedal: 0.3 }));
+    for (const [name, r] of [['turns', turns], ['jump', jump]]) {
+      rows[`${fps} ${name}`] = Object.fromEntries(Object.entries(r).map(([k, v]) => [k, +v.toFixed(2)]));
+      for (const k of Object.keys(RATE)) assert.ok(r[k] <= RATE[k] * 1.02 + 1e-6, `${fps} fps ${name}: ${k} ${r[k].toFixed(2)} (limit ${RATE[k].toFixed(2)})`);
+    }
+    assert.ok(turns.cam > 0.3, `${fps} fps: the camera did follow the turns`);
+  }
+  if (process.env.SMOOTH_ROWS) console.table(rows);
+});
+
+test('placed or respawned on a slope, the bike already stands at the slope\'s pitch (no tip on the first step)', () => {
+  const w = new TestTerrain((x, z) => 0.3 * z); w.surface = surf;   // 30% downhill to -z
+  const b = newBike(0, 0, 0, 0); placeBike(w, b, 0, 0, 0);
+  const want = Math.atan2(-0.3, 1);
+  assert.ok(Math.abs(b.pitch - want) < 1e-9, `placed: ${b.pitch.toFixed(3)} vs ${want.toFixed(3)}`);
+  const before = drawPitch(b);
+  step(w, b, NONE, DT);
+  assert.ok(Math.abs(drawPitch(b) - before) < 0.01, `first step tips ${(drawPitch(b) - before).toFixed(3)} rad`);
+  b.yaw = Math.PI; b.safe = [{ x: 3, z: 4, yaw: Math.PI }]; respawn(w, b);   // facing uphill
+  assert.ok(Math.abs(b.pitch + want) < 1e-9, `respawned uphill: ${b.pitch.toFixed(3)}`);
 });

@@ -1,0 +1,119 @@
+// Load-time budget on a phone (Dec 18 2026, "the builds are much faster but you can make them even faster").
+// A Pixel in portrait with its CPU slowed 4x and one shared 12 Mbps / 70 ms network pipe: every file pays
+// its round trip and its bytes (text gzipped like GitHub Pages; terrain tiles counted at a real Terrarium
+// tile's ~100 KB, imagery at ~22 KB). Boots a featured park from a ride link and reads the game's own
+// timeline (performance marks dl:*, src/main.js). Checks:
+//   - riding (the first pedal) within the budget;
+//   - a ride link never downloads MapLibre or the globe's indexes (only the picker draws the globe);
+//   - the start ground's heights are all asked for before any imagery;
+//   - the trail at the start is dressed when riding starts (nothing pops in under the rider);
+//   - a second visit takes the game's files and its terrain tiles from the service worker's caches, not the
+//     network, and rides sooner.
+// Run: node tests/browser/load.smoke.mjs   (prints the timeline; LOAD_BUDGET_MS overrides the budget)
+import assert from 'node:assert/strict';
+import zlib from 'node:zlib';
+import { serve, chromium, setup, VIEWS, terrariumTile, imageryTile, WHISTLER } from './harness.mjs';
+
+// Local: ~3.4 s (8.0 s before this work). Hosted CI machines are slower and noisier.
+const BUDGET = Number(process.env.LOAD_BUDGET_MS) || (process.env.CI ? 9000 : 5000);
+const NET = { mbps: 12, rtt: 70 }, CPU = 4, TERRAIN_KB = 100, IMAGERY_KB = 22;
+
+const { srv, origin } = await serve();
+const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+const errors = [];
+
+async function visit(ctx, log) {
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => errors.push(e.stack || e.message));
+  const cdp = await ctx.newCDPSession(page);
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: CPU });
+  log.t0 = Date.now();
+  await page.goto(`${origin}/${WHISTLER}`, { waitUntil: 'commit' });
+  await page.waitForFunction(() => performance.getEntriesByName('dl:riding').length, null, { timeout: 90000 });
+  const m = await page.evaluate(() => {
+    const d = window.__dirtline, marks = {};
+    for (const e of performance.getEntriesByType('mark')) if (e.name.startsWith('dl:')) marks[e.name.slice(3)] = Math.round(e.startTime);
+    return { marks, dressed: d.world.dressedNear(d.bike.p.x, d.bike.p.z, 150), maplibre: !!window.maplibregl };
+  });
+  return { page, cdp, ...m };
+}
+
+// one pipe shared by every request of a context: a request finishes at max(now + rtt, pipe free) + bytes / bandwidth
+function throttle(ctx, log) {
+  const BW = (NET.mbps * 1e6) / 8 / 1000;
+  let free = 0;
+  const send = async (rt, body, contentType, wire) => {
+    const now = Date.now();
+    free = Math.max(free, now + NET.rtt) + wire / BW;
+    log.reqs.push({ t: now - log.t0, url: rt.request().url() });
+    await new Promise((r) => setTimeout(r, free - now));
+    return rt.fulfill({ status: 200, contentType, body, headers: { 'access-control-allow-origin': '*' } });
+  };
+  return Promise.all([
+    ctx.route(/terrarium\/(\d+)\/(\d+)\/(\d+)\.png/, (rt) => {
+      const [, , , y] = /terrarium\/(\d+)\/(\d+)\/(\d+)\.png/.exec(rt.request().url());
+      return send(rt, terrariumTile(Number(y)), 'image/png', TERRAIN_KB * 1024);
+    }),
+    ctx.route(/World_Imagery\/MapServer\/tile\/(\d+)\/(\d+)\/(\d+)/, (rt) => {
+      const [, z, y, x] = /tile\/(\d+)\/(\d+)\/(\d+)/.exec(rt.request().url());
+      return send(rt, imageryTile(+z, +x, +y), 'image/png', IMAGERY_KB * 1024);
+    }),
+    ctx.route((u) => u.href.startsWith(origin), async (rt) => {
+      const r = await rt.fetch(), b = await r.body(), ct = r.headers()['content-type'] || '';
+      return send(rt, b, ct, /text|json|javascript/.test(ct) ? zlib.gzipSync(b).length : b.length);
+    }),
+  ]);
+}
+
+try {
+  const ctx = await browser.newContext({ ...VIEWS.portrait.ctx, serviceWorkers: 'allow' });
+  await setup(ctx, origin, { quality: 'low', imagery: true });
+  await ctx.addInitScript(() => localStorage.setItem('dirtline.sw', '1'));   // test browsers run without it unless asked
+  const log = { reqs: [], t0: 0 };
+  await throttle(ctx, log);
+
+  // ---- first visit: nothing cached ----
+  const first = await visit(ctx, log);
+  const M = first.marks, reqs = log.reqs.slice();
+  console.log('first visit', JSON.stringify(M), `${reqs.length} requests`);
+  for (const k of ['main', 'ride', 'osm', 'heights', 'gate', 'trails', 'near', 'riding']) assert.ok(Number.isFinite(M[k]), `mark ${k}`);
+  assert.ok(M.main <= M.ride && M.ride <= M.heights && M.heights <= M.gate && M.gate <= M.near && M.near <= M.riding, 'timeline in order');
+  assert.ok(M.riding < BUDGET, `riding after ${M.riding} ms (budget ${BUDGET} ms)`);
+  assert.ok(!reqs.some((r) => /maplibre-gl\.js|resorts\.json|networks\.json/.test(r.url)), 'a ride link loads no globe');
+  assert.equal(first.maplibre, false);
+  // imagery can still be queued when riding starts (it goes after the start ground): give it time to be asked for
+  for (let i = 0; i < 100 && !log.reqs.some((r) => r.url.includes('World_Imagery')); i++) await first.page.waitForTimeout(200);
+  const terr = log.reqs.filter((r) => r.url.includes('/terrarium/14/')), img = log.reqs.filter((r) => r.url.includes('World_Imagery'));
+  assert.ok(terr.length >= 9 && img.length > 0, `${terr.length} terrain, ${img.length} imagery`);
+  assert.ok(terr[8].t <= img[0].t, `the start's 9 height tiles asked for (by ${terr[8].t} ms) before the first imagery (${img[0].t} ms)`);
+  assert.ok(first.dressed, 'the trail at the start is dressed when riding starts');
+  // the dressing keeps filling in while riding: every chunk near the rider gets its full version
+  await first.page.waitForFunction(() => { const w = window.__dirtline.world; return !w.dressWant; }, null, { timeout: 60000 });
+
+  // ---- second visit: the service worker has the game and the terrain ----
+  // the game asks for its update check a few seconds into the ride; ask now and wait for the answer
+  await first.page.evaluate(() => new Promise((ok) => {
+    navigator.serviceWorker.addEventListener('message', (e) => { if (e.data.type === 'checked') ok(); });
+    const urls = [location.href.split('#')[0], ...performance.getEntriesByType('resource').map((e) => e.name).filter((u) => u.startsWith(location.origin))];
+    navigator.serviceWorker.ready.then((r) => r.active.postMessage({ type: 'check', urls, force: true }));
+  }));
+  const cached = await first.page.evaluate(async () => (await (await caches.open('dirtline-tiles-v1')).keys()).map((r) => r.url).filter((u) => u.includes('/terrarium/')));
+  assert.ok(cached.length >= 9, `${cached.length} terrain tiles kept`);
+  await first.page.close();
+  log.reqs = [];
+  const second = await visit(ctx, log);
+  const terr2 = log.reqs.filter((r) => r.url.includes('/terrarium/14/'));
+  const again = terr2.filter((r) => cached.includes(r.url));
+  const own = log.reqs.filter((r) => r.url.startsWith(origin) && !/\/sw\.js$|\/src\/swcore\.js$/.test(r.url));
+  assert.deepEqual(own.map((r) => r.url.replace(origin, '')), [], 'every game file from the snapshot');
+  console.log('second visit', JSON.stringify(second.marks), `${log.reqs.length} requests, ${terr2.length} terrain from the network (${cached.length} cached)`);
+  assert.equal(again.length, 0, 'no cached terrain tile is downloaded again');
+  assert.ok(second.marks.heights < M.heights, `start ground in sooner (${second.marks.heights} vs ${M.heights} ms)`);
+  assert.ok(second.marks.riding < M.riding, `riding sooner (${second.marks.riding} vs ${M.riding} ms)`);
+  await ctx.close();
+  assert.deepEqual(errors, [], 'no page errors');
+  console.log('load ok');
+} finally {
+  await browser.close();
+  srv.close();
+}

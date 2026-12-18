@@ -58,6 +58,7 @@
 <link rel="modulepreload" href="src/riderpage.js">
 <link rel="modulepreload" href="src/account.js">
 <link rel="modulepreload" href="src/dailyview.js">
+<link rel="modulepreload" href="src/swclient.js">
 <link rel="modulepreload" href="src/replay.js">
 <link rel="modulepreload" href="src/main.js">
 <link rel="stylesheet" href="vendor/maplibre-gl.css">
@@ -769,8 +770,8 @@ body.touch #gStick{display:block}body.touch #gHint{display:none}
   <div id="rpBody"></div>
   <div class="row"><button class="btn" id="rpGarage" type="button">Open the garage</button><button class="btn hide" id="rpFollow" type="button">Follow</button><button class="btn" id="rpShare" type="button">Copy profile link</button><button class="btn go" id="rpDone" type="button">Done</button></div>
 </div></div>
-<script src="vendor/maplibre-gl.js"></script>
+<!-- MapLibre draws only the picker's globe: fetched up front for the picker, never for a ride link (src/main.js mapLibre) -->
+<script>if (!/[?&]at=/.test(location.search)) { const s = document.createElement('script'); s.id = 'mlScript'; s.src = 'vendor/maplibre-gl.js'; document.head.appendChild(s); }</script>
 <script type="module" src="src/main.js"></script>
-<script>if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {}));</script>
 </body>
 </html>

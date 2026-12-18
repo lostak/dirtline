@@ -73,6 +73,26 @@ test('Loader: reprioritize reorders what is still waiting', async () => {
   await finish('near');
 });
 
+test('Loader: urgent jobs (the heights the loading screen waits on) and worker meshes skip the queue', async () => {
+  const { L, started, finish } = queue(1);
+  L.request({ name: 'img1', kind: 'image', priority: 5 });
+  L.request({ name: 'img2', kind: 'image', priority: 5 });
+  const h = L.request({ name: 'h', kind: 'height', priority: 10, urgent: true });
+  assert.deepEqual(started, ['img1', 'h'], 'urgent starts at once although the only slot is busy');
+  assert.equal(L.active, 1, 'and takes no slot');
+  L.worker = {};                                   // a mesh is CPU work in the worker: no download slot either
+  L.request({ name: 'mesh', kind: 'mesh', priority: -1 });
+  assert.deepEqual(started, ['img1', 'h', 'mesh']);
+  L.worker = null;
+  L.request({ name: 'mesh2', kind: 'mesh', priority: -1 });   // no worker: meshes queue like anything else
+  assert.deepEqual(started, ['img1', 'h', 'mesh']);
+  await finish('h'); assert.equal((await h).name, 'h');
+  await finish('img1');
+  assert.deepEqual(started, ['img1', 'h', 'mesh', 'mesh2'], 'then the queue by priority');
+  await finish('mesh2'); await finish('img2');
+  assert.deepEqual(started, ['img1', 'h', 'mesh', 'mesh2', 'img2']);
+});
+
 test('Loader main thread: a Terrarium tile decodes to heights (ramp kept exact inside the tile)', async () => {
   // 500 m + 0.5 m per pixel east + 0.25 m per pixel south
   const png = encodeRGB(256, 256, (x, y) => terrariumRGB(500 + 0.5 * x + 0.25 * y));
