@@ -228,7 +228,7 @@ export class Crew {
     this.cell = null; this.crew = null; this.room = null; this.t = null;
     this.lastSend = 0; this.lastMoved = 0; this.joining = null;
     this.status = 'off';             // off | joining | live | reconnecting
-    this.downSince = 0; this.away = false; this.lastState = null; this.known = new Set(); this.knownUntil = 0; this.asked = new Map();
+    this.downSince = 0; this.away = false; this.lastState = null; this.known = new Set(); this.knownUntil = 0; this.asked = new Map(); this.linkKept = new Set();
     this.later = opts.later || ((fn, ms) => setTimeout(fn, ms));
     this.ears = new Map();           // room → listen-only transport for a neighbouring public cell
     this.lists = new Map();          // transport → its latest presence list (main + ears, merged in syncPeers)
@@ -245,7 +245,8 @@ export class Crew {
         onMessage(fn) { relay.handlers.push(fn); }, onPeers(fn) { relay.peerHandlers.push(fn); }, onStatus(fn) { relay.statusHandlers.push(fn); } };
       this.mesh = new MeshTransport(relay, { RTC, clock: this.clock, auto: opts.meshAuto !== false, timers: opts.timers, rng: opts.rng, want: (id) => this.wantLink(id) });
       this.mesh.onMessage((m, from) => this.receive(m, from));
-      this.mesh.onLinks(() => this.onChange('links'));
+      // a rider kept only because their direct link was alive goes as soon as that link does
+      this.mesh.onLinks(() => { if (this.linkKept.size && [...this.linkKept].some((id) => !this.directTo(id))) this.syncPeers(); this.onChange('links'); });
     }
   }
   // the relay brought a message: through the mesh (drops copies, handles link set-up), or straight in
@@ -397,10 +398,12 @@ export class Crew {
     list = [...merged.values()];
     const ids = new Set(list.map((p) => p.id)), joined = [], left = [];
     const now = this.clock();
+    this.linkKept.clear();
     for (const [id, p] of this.peers) {
       if (ids.has(id)) continue;
+      if (!p.unlisted && this.directTo(id) && heard(p, now)) { this.linkKept.add(id); continue; }
       // heard but never listed (their presence hasn't reached us): keep them while they keep sending
-      if ((p.unlisted || this.directTo(id)) && heard(p, now)) continue;
+      if (p.unlisted && heard(p, now)) continue;
       this.peers.delete(id); if (p.main) left.push(p.name);
     }
     const fresh = [];
