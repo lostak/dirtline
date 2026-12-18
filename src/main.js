@@ -1356,6 +1356,7 @@ function frameBody(now, ms, dt) {
   if (replay) replayFrame(dt, now);
   else riderFrame(dt, now);
   S.follow(at);
+  S.drift(dt, !!Q.post);
   const shooting = replay && replay.shoot;
   if (shooting) { S.renderer.setPixelRatio(photoScale(innerWidth, innerHeight, devicePixelRatio)); S.renderer.setSize(innerWidth, innerHeight, false); }
   S.sky.material.uniforms.post.value = Q.post ? 1 : 0;

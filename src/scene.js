@@ -1,5 +1,6 @@
 // Renderer, sky, light and fog.
 import * as THREE from '../vendor/three.module.min.js';
+import { setClouds, driftClouds } from './cloudshade.js';
 
 // Aerial perspective: haze builds linearly with distance (exp, not exp2), so ridges a few km away already
 // turn pale and blue while the trail stays crisp, and the edge of the backdrop terrain melts into the horizon.
@@ -79,6 +80,7 @@ export function createScene(canvas, { antialias = true } = {}) {
     overcast: { dir: [-0.3, 0.85, 0.42], sun: '#e8eef2', si: 0.55, zen: '#8d9aa6', hor: '#c4ccd2', fog: 0.00011, hs: '#e6ecf0', hg: '#5d5a52', hi: 1.75, exp: 1.0, cloud: 1.0 },
     dusk: { dir: [0.7, 0.07, 0.7], sun: '#ff8a5c', si: 1.1, zen: '#1f2f5a', hor: '#e58f6e', fog: 0.00008, hs: '#9fb0d6', hg: '#2c2622', hi: 0.8, exp: 1.25, cloud: 0.35 },
   };
+  let cloudSky = 0.55, cloudsOn = true;
   function setLight(name) {
     const L = LIGHTS[name] || LIGHTS.day;
     sunDir.set(...L.dir).normalize();
@@ -88,11 +90,14 @@ export function createScene(canvas, { antialias = true } = {}) {
     hemi.color.set(L.hs); hemi.groundColor.set(L.hg); hemi.intensity = L.hi;
     renderer.toneMappingExposure = L.exp;
     sky.material.uniforms.cloud.value = L.cloud ?? 0.5;
+    cloudSky = L.cloud ?? 0.5; setClouds(cloudSky, cloudsOn);
   }
 
   return {
     renderer, scene, camera, sky, sun, sunDir, setLight, LIGHTS,
     setShadows(on) { renderer.shadowMap.enabled = on; sun.castShadow = on; },
+    // cloud shadows drift with the wind; on: the quality has them (not on Low)
+    drift(dt, on) { if (on !== cloudsOn) { cloudsOn = on; setClouds(cloudSky, on); } driftClouds(dt); },
     follow(p) { sky.material.uniforms.time.value = performance.now() / 1000; sky.position.set(p.x, 0, p.z); sun.target.position.set(p.x, p.y, p.z); sun.position.set(p.x + sunDir.x * 80, p.y + sunDir.y * 80, p.z + sunDir.z * 80); },
     resize(dprCap) {
       const w = innerWidth, h = innerHeight;
