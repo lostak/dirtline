@@ -91,6 +91,43 @@ export function profileModel(card, who = {}, imperial = false) {
   };
 }
 
+// You vs them, stat by stat (on someone else's page): higher wins every row. Plus head to head on
+// trails you have both timed (lower time wins). Returns rows, trail rows and a tally.
+const xpOf = (c) => xpFrom({ stats: c.stats || {}, trails: c.trails, places: c.places, medals: c.medals, unlocked: c.unlocked });
+export const COMPARE = [
+  ['Level', (c) => levelOf(xpOf(c)).level, (v) => n0(v)],
+  ['XP', (c) => xpOf(c), (v) => n0(v)],
+  ['Top speed', (c) => c.stats.topSpeed, (v, i) => fmtSpeed(v, i)],
+  ['Biggest air', (c) => c.stats.bigAir, (v) => `${(v || 0).toFixed(1)} s`],
+  ['Gold medals', (c) => c.medals.gold, (v) => n0(v)],
+  ['Trail medals', (c) => c.medals.gold + c.medals.silver + c.medals.bronze, (v) => n0(v)],
+  ['Distance', (c) => c.stats.dist, (v, i) => fmtDist(v, i)],
+  ['Descended', (c) => c.stats.vert, (v, i) => fmtVert(v, i)],
+  ['Airtime', (c) => c.stats.air, (v) => fmtDur(v)],
+  ['Trails ridden', (c) => c.trails, (v) => n0(v)],
+  ['Places', (c) => c.places, (v) => n0(v)],
+  ['Trophies', (c) => c.unlocked.filter((id) => ACH.some((a) => a.id === id)).length, (v) => n0(v)],
+  ['Flips', (c) => c.stats.flips, (v) => n0(v)],
+  ['Whips', (c) => c.stats.whips, (v) => n0(v)],
+  ['Daily trails', (c) => c.stats.daily, (v) => n0(v)],
+];
+export function compareCards(me, them, imperial = false) {
+  const rows = COMPARE.map(([label, get, fmt]) => {
+    const a = +get(me) || 0, b = +get(them) || 0, max = Math.max(a, b);
+    return { label, a, b, fa: fmt(a, imperial), fb: fmt(b, imperial), win: a > b ? 'me' : b > a ? 'them' : 'tie', pa: max ? Math.round(100 * a / max) : 0, pb: max ? Math.round(100 * b / max) : 0 };
+  });
+  const mine = new Map(); for (const r of me.pbs || []) { const k = String(r.name).toLowerCase(); if (r.secs > 0 && (!mine.has(k) || r.secs < mine.get(k).secs)) mine.set(k, r); }
+  const trails = [];
+  for (const r of them.pbs || []) {
+    const m = mine.get(String(r.name).toLowerCase());
+    if (!m || !(r.secs > 0) || r.name === 'Unnamed trail' || trails.some((t) => t.name.toLowerCase() === String(r.name).toLowerCase())) continue;
+    const d = m.secs - r.secs;
+    trails.push({ name: r.name, a: m.secs, b: r.secs, fa: fmtRun(m.secs), fb: fmtRun(r.secs), gap: `${d < 0 ? '−' : d > 0 ? '+' : '±'}${Math.abs(d).toFixed(2)} s`, win: Math.abs(d) < 0.005 ? 'tie' : d < 0 ? 'me' : 'them' });
+  }
+  const all = [...rows, ...trails];
+  return { rows, trails, me: all.filter((r) => r.win === 'me').length, them: all.filter((r) => r.win === 'them').length, ties: all.filter((r) => r.win === 'tie').length };
+}
+
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export function profileHTML(m, opts = {}) {
   return `<div class="pf-hero">${opts.portrait ? `<img src="${esc(opts.portrait)}" alt="${esc(m.name)}'s bike">` : '<div class="pf-ph"></div>'}
@@ -101,7 +138,19 @@ export function profileHTML(m, opts = {}) {
     <div class="sec">Trail bests</div>${m.pbs.length ? `<ol class="pf-list">${m.pbs.map((r, i) => `<li><b>${i + 1}</b><span>${esc(r.name)}<small>${esc(r.when)}</small></span><b>${esc(r.time)}</b></li>`).join('')}</ol>` : '<p class="muted">Finish a timed trail and your best time shows up here.</p>'}
     <div class="sec">Career</div><div class="tiles">${m.stats.map(([k, v]) => `<div class="tile"><small>${esc(k)}</small><b>${esc(v)}</b></div>`).join('')}</div>
     <div class="sec">Trophies · ${m.achDone} of ${m.achTotal}</div><div class="pf-ach">${m.achievements.map((a) => `<i class="${a.done ? 'done' : ''}" data-n="${esc(a.name)}" title="${esc(a.name)}: ${esc(a.desc)}${a.done ? ' (earned)' : ''}"></i>`).join('')}</div>
+    ${opts.compare ? compareHTML(opts.compare, m.name) : ''}
+    ${opts.following ? followingHTML(opts.following) : ''}
     <div class="sec">The bike</div><div class="pf-fit">${Object.entries(GEAR_KINDS).map(([k, n]) => `<span><i style="background:${esc(m.gear[k].color)}"></i>${esc(n)}: ${esc(m.gear[k].name)}</span>`).join('')}</div>`;
+}
+
+export function compareHTML(c, name) {
+  const verdict = c.me > c.them ? `You lead ${c.me}–${c.them}` : c.them > c.me ? `${esc(name)} leads ${c.them}–${c.me}` : `Dead even ${c.me}–${c.them}`;
+  const head = `<div class="hd"><b>You</b><span></span><small></small><span></span><b>${esc(name)}</b></div>`;
+  return `<div class="sec">You vs ${esc(name)} · ${verdict}</div><div class="pf-vs">${head}${c.rows.map((r) => `<div class="${r.win}"><b>${esc(r.fa)}</b><span><i style="width:${r.pa}%"></i></span><small>${esc(r.label)}</small><span><i style="width:${r.pb}%"></i></span><b>${esc(r.fb)}</b></div>`).join('')}</div>`
+    + (c.trails.length ? `<div class="sec">Head to head · trails you've both timed</div><ol class="pf-list pf-h2h">${c.trails.map((t) => `<li class="${t.win}"><b>${esc(t.fa)}</b><span>${esc(t.name)}<small>${t.win === 'me' ? `You're ${esc(t.gap.slice(1))} faster` : t.win === 'them' ? `${esc(name)} is ${esc(t.gap.slice(1))} faster` : 'Dead heat'}</small></span><b>${esc(t.fb)}</b></li>`).join('')}</ol>` : '');
+}
+export function followingHTML(names) {
+  return `<div class="sec">Following · ${names.length}</div>${names.length ? `<div class="pf-follow">${names.map((n) => `<button type="button" data-rider="${esc(n)}">${esc(n)}</button>`).join('')}</div>` : '<p class="muted">Follow riders from their page to keep them one tap away.</p>'}`;
 }
 
 // profile links: ?rider=NAME (rider names: 3 to 16 of letters, digits, space, _ and -)

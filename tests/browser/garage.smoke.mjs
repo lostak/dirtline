@@ -1,0 +1,108 @@
+// The 3D garage (src/garage.js) in a real browser, desktop and Pixel 10 portrait: the bike and rider are
+// drawn on the turntable (finite pose, in view), a saved setup goes back on in one tap, and photo mode
+// poses the bike (manual keeps the back wheel down), lights it, stays in the room and saves a 2560 px shot.
+// Run: npm run test:browser
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { extname, join, normalize } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { LIGHTS } from '../../src/photo.js';
+
+const ROOT = fileURLToPath(new URL('../../', import.meta.url));
+const require = createRequire(import.meta.url);
+let chromium;
+try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require(process.env.PLAYWRIGHT_PATH || '/opt/node-tools/node_modules/playwright')); }
+
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
+const srv = createServer(async (q, r) => {
+  let p = normalize(join(ROOT, decodeURIComponent(q.url.split('?')[0])));
+  if (!p.startsWith(ROOT)) { r.writeHead(403); return r.end(); }
+  if (p.endsWith('/')) p += 'index.html';
+  try { const b = await readFile(p); r.writeHead(200, { 'content-type': TYPES[extname(p)] || 'application/octet-stream' }); r.end(b); }
+  catch { r.writeHead(404); r.end(); }
+});
+await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
+const origin = `http://127.0.0.1:${srv.address().port}`;
+
+const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+const VIEWS = [['desktop', { viewport: { width: 1280, height: 800 } }], ['phone', { viewport: { width: 412, height: 923 }, isMobile: true, hasTouch: true }]];
+try {
+  for (const [name, opts] of VIEWS) {
+    const ctx = await browser.newContext({ ...opts, serviceWorkers: 'block' });
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.stack || e.message));
+    await ctx.route('**/*', (rt) => (rt.request().url().startsWith(origin) ? rt.continue() : rt.abort()));
+    await page.addInitScript(() => localStorage.setItem('dirtline:settings', JSON.stringify({ quality: 'low', tutDone: '1', sound: '0', online: '0' })));
+    await page.goto(`${origin}/`);
+    await page.waitForFunction(() => window.__dirtline && window.__dirtline.garage, null, { timeout: 30000 });
+    await page.evaluate(() => document.getElementById('openGarage').click());
+    await page.waitForTimeout(1500);
+    const g = await page.evaluate(() => {
+      const G = window.__dirtline.garage, R = G.rider;
+      R.updateMatrixWorld(true);
+      let meshes = 0, bad = 0, top = -1e9;
+      R.traverse((o) => { if (o.isMesh) { meshes++; const e = o.matrixWorld.elements; if (![12, 13, 14].every((i) => Number.isFinite(e[i]))) bad++; else top = Math.max(top, e[13]); } });
+      const v = R.getWorldPosition(R.position.clone()); v.y += 0.9; v.project(G.camera);
+      const W = G.canvas.clientWidth, H = G.canvas.clientHeight, fr = G.freeRect();
+      return { open: G.isOpen(), running: G.running, meshes, bad, top, sx: (v.x + 1) / 2 * W, sy: (1 - v.y) / 2 * H, fr };
+    });
+    assert.ok(g.open && g.running, `${name}: the garage opens and draws`);
+    assert.ok(g.meshes > 20 && g.bad === 0, `${name}: bike and rider have real positions (${g.meshes} parts, ${g.bad} NaN)`);
+    assert.ok(g.top > 1.4 && g.top < 2.4, `${name}: the rider sits on the bike on the plinth (top ${g.top.toFixed(2)} m)`);
+    assert.ok(g.sx > g.fr.x && g.sx < g.fr.x + g.fr.w && g.sy > g.fr.y && g.sy < g.fr.y + g.fr.h, `${name}: the bike is in view`);
+    // saved setups: save, change the frame, put setup 1 back on
+    const fit = await page.evaluate(() => {
+      const G = window.__dirtline.garage, p = G.h.progress, $ = (q) => document.querySelector(q);
+      $('#gPanel [data-psave="0"]').click();
+      const saved = p.preset(0) && p.preset(0).ids.frame;
+      const other = (window.__dirtline.settings && ['orange', 'teal', 'lime', 'red', 'black', 'white'].find((id) => id !== saved && p.has('frame', id)));
+      if (other) G.h.equip('frame', other);
+      const before = G.h.look().frame;
+      G.renderPanel(); $('#gPanel [data-wear="0"]').click();
+      return { saved, other, before, after: G.h.look().frame, on: p.matchPreset(G.h.look()), cells: document.querySelectorAll('#gPanel .gpre').length, stored: (JSON.parse(localStorage.getItem('dirtline:progress') || '{}').presets || []).length };
+    });
+    assert.equal(fit.cells, 4, `${name}: four setup slots`);
+    assert.ok(fit.saved && fit.other && fit.before === fit.other, `${name}: the frame changed after saving (${JSON.stringify(fit)})`);
+    assert.equal(fit.after, fit.saved, `${name}: setup 1 puts its frame back on`);
+    assert.equal(fit.on, 0); assert.equal(fit.stored, 1, `${name}: the setup is saved to progress`);
+    // photo mode
+    const ph = await page.evaluate(async () => {
+      const G = window.__dirtline.garage, $ = (q) => document.querySelector(q);
+      $('#gPhoto').click();
+      await new Promise((r) => setTimeout(r, 300));
+      const bar = $('#gPhotoBar').getBoundingClientRect(), panel = $('#gPanel').getBoundingClientRect();
+      // each wheel's axle height in world space (a tyre's bottom is always its axle minus its radius;
+      // a rotated bounding box would overstate how low it goes)
+      const lows = () => { const R = G.rider; R.updateMatrixWorld(true); return R.userData.wheels.map((w) => w.getWorldPosition(w.position.clone()).y); };
+      const base = Math.min(...lows());                // axle height standing on the plinth in the Ride pose
+      $('#gPhotoBar [data-pose="manual"]').click(); $('#gPhotoBar [data-light="dusk"]').click();
+      await new Promise((r) => setTimeout(r, 600));
+      const ws = lows();
+      const cam = G.camera.position, inRoom = Math.abs(cam.x) < 7 && Math.abs(cam.z) < 5 && cam.y > 0 && cam.y < 4.4;
+      const url = G.snap();
+      const img = await new Promise((ok) => { const i = new Image(); i.onload = () => ok([i.naturalWidth, i.naturalHeight]); i.onerror = () => ok(null); i.src = url; });
+      return { photo: G.photo, barH: bar.height, barBottom: bar.bottom, H: innerHeight, panelHidden: panel.width === 0, ws, inRoom, exp: G.renderer.toneMappingExposure, img, base, shot: !$('#gShot').classList.contains('hide'), save: $('#gsSave').getAttribute('download') };
+    });
+    assert.ok(ph.photo && ph.barH > 60 && ph.panelHidden && ph.barBottom <= ph.H, `${name}: the photo bar replaces the panel, on screen`);
+    const [rear, front] = ph.ws;   // buildRider adds the rear wheel first (z +0.59), then the front
+    assert.ok(Math.abs(rear - ph.base) < 0.03, `${name}: manual keeps the back axle (so the tyre) where it was (${rear.toFixed(3)} vs ${ph.base.toFixed(3)})`);
+    assert.ok(front - ph.base > 0.3, `${name}: the front wheel is up (${front.toFixed(2)})`);
+    assert.ok(ph.inRoom, `${name}: the photo camera is inside the garage`);
+    assert.equal(ph.exp, LIGHTS.find((l) => l.id === 'dusk').exp, `${name}: the Dusk rig is on`);
+    assert.ok(ph.img && Math.max(...ph.img) === 2560, `${name}: a 2560 px shot (${ph.img})`);
+    assert.ok(ph.shot && /^dirtline-\d{8}-\d{6}\.jpg$/.test(ph.save), `${name}: the shot shows with a dated file name`);
+    await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
+    const back = await page.evaluate(() => { const G = window.__dirtline.garage; return { open: G.isOpen(), photo: !!G.photo, exp: G.renderer.toneMappingExposure, rx: G.rider.rotation.x, y: G.rider.position.y }; });
+    assert.deepEqual({ ...back, rx: Math.round(back.rx * 100), y: Math.round(back.y * 100) }, { open: true, photo: false, exp: LIGHTS[0].exp, rx: 0, y: 0 }, `${name}: Escape steps back to the garage with the day light`);
+    assert.deepEqual(errors, [], `${name}: no page errors`);
+    console.log(`garage ${name} ok`, JSON.stringify({ parts: g.meshes, top: +g.top.toFixed(2), wheels: ph.ws.map((v) => +v.toFixed(2)), shot: ph.img }));
+    await ctx.close();
+  }
+  console.log('garage smoke ok');
+} finally {
+  await browser.close();
+  srv.close();
+}
