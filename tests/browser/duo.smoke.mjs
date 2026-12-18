@@ -36,6 +36,12 @@ try {
   assert.deepEqual(ears, [['pub-500_-1230'], ['pub-500_-1230']]);
   for (const P of [A, B]) assert.equal(await P.page.evaluate(() => window.__dirtline.together.crew.peers.size), 1);
   console.log('both riders in', rooms[0], 'listening to', ears[0][0]);
+  // the two tabs link peer to peer (real WebRTC between the tabs; the room is only the signalling path)
+  // once each knows where the other is; the Riders list says so
+  const linkOf = (P) => P.page.evaluate(() => { const c = window.__dirtline.together.crew, id = [...c.peers.keys()][0]; return id ? c.link(id) : null; });
+  await A.page.waitForFunction(() => { const c = window.__dirtline.together.crew, id = [...c.peers.keys()][0]; return id && c.link(id).route === 'direct'; }, null, { timeout: 30000 });
+  await B.page.waitForFunction(() => { const c = window.__dirtline.together.crew, id = [...c.peers.keys()][0]; return id && c.link(id).route === 'direct'; }, null, { timeout: 10000 });
+  console.log('direct link:', JSON.stringify(await linkOf(A)), JSON.stringify(await linkOf(B)));
 
   // A rides a steady 10 m/s curve (the bike driven directly, physics held, so the truth is exact and
   // software GL's slow frames don't matter); log A's true position and B's drawing of A, per frame
@@ -44,14 +50,24 @@ try {
   const logA = A.page.evaluate(() => new Promise((ok) => {
     const d = window.__dirtline, out = [], t0 = performance.now(), b = d.bike, x0 = b.p.x, z0 = b.p.z;
     d.ride.hold = true;
-    let last = t0, s = 0;
+    // A's true position is a function of the clock, read wherever the game reads it (so the states A sends
+    // are exactly where A was at the moment they're stamped, whatever order this page's frames run in)
+    const at = (now) => { const a = (10 * (now - t0) / 1000) / 120; return { x: x0 + 120 * Math.sin(a), z: z0 - 120 * (1 - Math.cos(a)), yaw: -a }; };
+    Object.defineProperty(b.p, 'x', { get: () => at(performance.now()).x, set() {}, configurable: true });
+    Object.defineProperty(b.p, 'z', { get: () => at(performance.now()).z, set() {}, configurable: true });
+    Object.defineProperty(b.p, 'y', { get: () => { const q = at(performance.now()); return d.world.height(q.x, q.z); }, set() {}, configurable: true });
+    Object.defineProperty(b, 'yaw', { get: () => at(performance.now()).yaw, set() {}, configurable: true });
     const f = () => {
-      const now = performance.now(), dt = (now - last) / 1000; last = now; s += 10 * dt;
-      const a = s / 120;                                  // 120 m radius
-      b.p.x = x0 + 120 * Math.sin(a); b.p.z = z0 - 120 * (1 - Math.cos(a)); b.p.y = d.world.height(b.p.x, b.p.z);
-      b.yaw = -a; b.speed = 10; b.grounded = true; b.steer = 0.3; b.susp = 0.05;
-      out.push({ t: performance.timeOrigin + now, x: b.p.x, z: b.p.z, v: 10 });
-      if (now - t0 < 9000) requestAnimationFrame(f); else ok(out);
+      const now = performance.now(), q = at(now);
+      b.speed = 10; b.grounded = true; b.steer = 0.3; b.susp = 0.05;
+      out.push({ t: performance.timeOrigin + now, x: q.x, z: q.z, v: 10 });
+      if (now - t0 < 9000) requestAnimationFrame(f);
+      else {
+        const e = at(now);
+        for (const k of ['x', 'y', 'z']) Object.defineProperty(b.p, k, { value: k === 'y' ? d.world.height(e.x, e.z) : e[k], writable: true, configurable: true, enumerable: true });
+        Object.defineProperty(b, 'yaw', { value: e.yaw, writable: true, configurable: true, enumerable: true });
+        ok(out);
+      }
     };
     requestAnimationFrame(f);
   }));
