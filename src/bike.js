@@ -26,6 +26,7 @@ export const TUNING = { assist: 1, autoLevel: 1 };
 // suspension: travel and sag (m), spring (1/s², ≈ 2 Hz) and damping (1/s)
 export const SUSP = { travelF: 0.16, travelR: 0.15, sag: 0.3, k: 150, c: 10, cog: 1.1 };
 // pumping: how far the rider's body moves between absorbed and extended (m), and how fast (m/s)
+export const DRIFT_RATE = 1.1;   // rad/s of extra pivot in a full brake slide
 export const PUMP = { stroke: 0.45, rate: 1.6, absorb: 0.6 };
 
 const dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
@@ -183,6 +184,14 @@ function groundStep(world, b, inp, dt, ev) {
   }
   b.yaw = wrap(b.yaw - yawRate * dt);
   b.yawRate = yawRate;
+  // brake slide: hard on the brakes with the bars turned locks the rear and swings it out, so the bike pivots
+  // faster than it travels (up to 1.1 rad/s) and slides sideways, scrubbing speed
+  const drift = inp.brake > 0.5 && Math.abs(inp.steer) > 0.4 && spd > 5 ? clamp((inp.brake - 0.5) * 2, 0, 1) * Math.min(1, (Math.abs(inp.steer) - 0.4) / 0.4) : 0;
+  if (drift > 0) {
+    const dpsi = Math.sign(inp.steer) * drift * DRIFT_RATE * dt;
+    b.yaw = wrap(b.yaw - dpsi); w -= u * dpsi; b.yawRate += dpsi / dt;
+    sliding = true; b.skid = Math.min(1, b.skid + dt * 4);
+  }
 
   // lateral velocity: side slopes push, tyres resist (not while carving into a bank: the turn uses it)
   const carve = Math.sign(aLat) === Math.sign(gLat) && Math.abs(aLat) > 1 ? clamp(Math.abs(aLat) / Math.max(1e-6, Math.abs(gLat)), 0, 1) : 0;

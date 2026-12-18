@@ -123,3 +123,19 @@ test('trail chatter: rougher ground shakes the suspension harder; chatter() slop
   assert.equal(on.rough, 0.15); assert.equal(off.rough, 0.6);
   assert.ok(off.rms > on.rms * 2.5, `off-trail shakes harder: ${off.rms} vs ${on.rms}`);
 });
+
+test('brake slide: full brake + full lock pivots the bike 1.1 rad/s faster than its path turns, and it slides sideways', () => {
+  const go = (brake) => {
+    const w = world(() => 0), b = bikeAt(w, 10);
+    let yaw = 0; runN(w, b, 48, { steer: 1, brake }, (bb) => { yaw = bb.yaw; });
+    const vh = Math.atan2(-b.v.x, -b.v.z);                    // heading of travel
+    return { turned: -yaw, slip: Math.abs(Math.atan2(Math.sin(b.yaw - vh), Math.cos(b.yaw - vh))), speed: b.speed, skid: b.skid };
+  };
+  const steer = go(0), slide = go(1);
+  assert.ok(slide.turned - steer.turned > 0.25, `pivots further: ${slide.turned} vs ${steer.turned}`);
+  assert.ok(slide.slip > 0.15, `bike points across its path: ${slide.slip}`);
+  assert.ok(slide.speed < steer.speed - 2, 'scrubs speed');
+  assert.equal(slide.skid, 1);
+  // a light brake (≤ 0.5) never slides
+  const light = go(0.5); assert.ok(light.slip < 0.12, `light brake: ${light.slip}`);
+});

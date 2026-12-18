@@ -277,6 +277,7 @@ const TIPS = [
   'Bike trails carry more speed than grass. Stay on the dirt.',
   'Ride a lift with E when you are at the bottom station.',
   'Whip with J in the air, but straighten out before you touch down.',
+  'Brake hard with the bars turned to slide the rear round a tight corner.',
   'Pump for free speed: hold J (PUMP) as you drop into a dip or a berm, let go as the ground rises. Berms hold far more speed than flat turns.',
   'Trees hurt. Shortcuts through the forest end in the dirt.',
 ];
