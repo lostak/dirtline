@@ -12,7 +12,7 @@ const BUDGET = {
   riderMeshes: 46,        // the rider + bike: 76 meshes before merging rigid parts
   stepUs: 120,            // one 1/120 s physics step on the real world (height, normals, surface, trees)
   calls: { low: 220, high: 420 },
-  tris: { low: 1.6e6, high: 3.2e6 },   // Whistler with synthetic forests: 1.17M / 2.53M on Dec 18
+  tris: { low: 1.0e6, high: 1.6e6 },   // Whistler, synthetic forests: 1.17M / 2.53M before chunked dressing + RTIN terrain, ~0.5M / ~0.85M after
 };
 const { srv, origin } = await serve();
 const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });

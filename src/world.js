@@ -4,7 +4,7 @@ import { thinRun, DRESS, rectDist, chunkRects, featureGrid, featureCells } from 
 import * as THREE from '../vendor/three.module.min.js';
 import { tileAt, tilesAround, pxToLat, pxToLon, tileKey, hashStr } from './geo.js';
 import { Terrain } from './terrain.js';
-import { buildGrid } from './grid.js';
+import { buildGrid, buildAdaptive } from './grid.js';
 import { TERRAIN_URL, IMAGERY, tileUrl } from './loader.js';
 import { photoGlsl } from './photo.js';
 import { TrailIndex, FeatureIndex, TreadIndex, TREAD, planFeatures, featureHeight, featureProfile, DIFF, UNRATED, pointAt } from './trails.js';
@@ -12,9 +12,11 @@ import { TrailIndex, FeatureIndex, TreadIndex, TREAD, planFeatures, featureHeigh
 const Z = 14, BZ = 11;
 
 export const QUALITY = {
-  low: { radius: 2, seg: [128, 128, 32, 16], img: [2, 1, 0, 0], treeRings: 1, treeMax: 1400, treeSpacing: 9, shadows: false, dpr: 1.0, aniso: 4, backdrop: 1 },
-  medium: { radius: 2, seg: [128, 128, 48, 24], img: [2, 2, 1, 0], treeRings: 1, treeMax: 2600, treeSpacing: 7.5, shadows: false, dpr: 1.5, aniso: 8, backdrop: 1, post: true },
-  high: { radius: 3, seg: [256, 256, 64, 32], img: [3, 2, 1, 0], treeRings: 1, treeMax: 4500, treeSpacing: 6.5, shadows: true, dpr: 2, aniso: 8, backdrop: 1, post: true },
+  // seg: grid per ring (2^k; the mesh itself is adaptive, src/rtin.js). tol: metres off the true ground allowed
+  // near the rider, and per metre of distance beyond (0.0012 ≈ 1 px at 1080p and a 56° view)
+  low: { radius: 2, seg: [256, 128, 32, 16], tol: [0.05, 0.0028], img: [2, 1, 0, 0], treeRings: 1, treeMax: 1400, treeSpacing: 9, shadows: false, dpr: 1.0, aniso: 4, backdrop: 1 },
+  medium: { radius: 2, seg: [256, 256, 64, 32], tol: [0.045, 0.0018], img: [2, 2, 1, 0], treeRings: 1, treeMax: 2600, treeSpacing: 7.5, shadows: false, dpr: 1.5, aniso: 8, backdrop: 1, post: true },
+  high: { radius: 3, seg: [256, 256, 64, 32], tol: [0.04, 0.0012], img: [3, 2, 1, 0], treeRings: 1, treeMax: 4500, treeSpacing: 6.5, shadows: true, dpr: 2, aniso: 8, backdrop: 1, post: true },
 };
 
 // ---------- shared materials ----------
@@ -284,8 +286,9 @@ export class World {
     this.terrain.features = this.features;
     this.terrain.tread = new TreadIndex(trails);
     for (const t of trails) { t.samples = resample(t.pts, 1.5); let d = 0; t.samples.forEach((p, i) => { if (i) d += Math.hypot(p.x - t.samples[i - 1].x, p.z - t.samples[i - 1].z); p.s = d; }); }
-    // re-dress tiles that are already up
-    for (const t of this.tiles.values()) if (t.mesh) { this.dressTile(t); }
+    // re-dress tiles that are already up, and re-mesh them around the new trails
+    this.trailsVer = (this.trailsVer || 0) + 1;
+    for (const t of this.tiles.values()) if (t.mesh) { this.dressTile(t); this.queueBuild(t); }
     this.liftBuilt.clear(); this.liftGroup.clear(); this.chairs = [];
     this.buildLifts();
   }
@@ -376,6 +379,13 @@ export class World {
       this.lastSignCull = now;
       for (const sg of this.signs || []) if (sg.mesh) sg.mesh.visible = (sg.x - x) ** 2 + (sg.z - z) ** 2 < 450 * 450;
       this.lodDress(x, z);
+      // adaptive terrain follows the rider: re-mesh a tile once the rider has moved a quarter of the way closer
+      // to it (40 m at least), nearest first
+      for (const t of this.tiles.values()) {
+        if (t.state !== 'ready' || !t.mesh || !t.meshAt || t.building) continue;
+        const b = t.bounds || (t.bounds = this.tileBounds(t));
+        if (Math.hypot(x - t.meshAt.x, z - t.meshAt.z) > Math.max(40, 0.25 * rectDist(b, x, z))) this.queueBuild(t);
+      }
       // trees: full detail within ~400 m of the rider, the light version beyond
       const G = treeGeometries();
       for (const t of this.tiles.values()) {
@@ -415,7 +425,8 @@ export class World {
       if (t.building) { t.rebuild = true; return; }
       t.building = true;
       const f = this.frame;
-      this.loader.request({ kind: 'mesh', z: Z, tx: t.tx, ty: t.ty, seg, drop: 0, frame: { lat0: f.lat0, lon0: f.lon0, kx: f.kx, kz: f.kz }, priority: -1 }).then((r) => {
+      const lod = this.meshLod(t, seg);
+      this.loader.request({ kind: 'mesh', z: Z, tx: t.tx, ty: t.ty, seg, drop: 0, lod, frame: { lat0: f.lat0, lon0: f.lon0, kx: f.kx, kz: f.kz }, priority: -1 }).then((r) => {
         t.building = false;
         if (this.disposed || this.tiles.get(t.key) !== t || !r.ok) return;
         this.uploadQueue.unshift(() => this.applyGeometry(t, gridGeometry(r), seg));
@@ -423,7 +434,31 @@ export class World {
       });
       return;
     }
-    this.applyGeometry(t, tileGeometry(this.frame, this.terrain, Z, t.tx, t.ty, seg), seg);
+    const lod = this.meshLod(t, seg); lod.cache = t.gridCache || (t.gridCache = {});
+    this.applyGeometry(t, gridGeometry(buildAdaptive(this.frame, this.terrain, Z, t.tx, t.ty, seg, 0, lod)), seg);
+  }
+  // what the adaptive mesh needs: the rider in grid units, the tolerance, and the trails crossing the tile (their
+  // cells keep finer triangles so ribbons sit on the ground). Remembers where the rider was, for rebuilds.
+  meshLod(t, seg) {
+    const b = t.bounds || (t.bounds = this.tileBounds(t)), F = this.focus || { x: (b[0] + b[1]) / 2, z: (b[2] + b[3]) / 2 };
+    const gx = (x) => ((x - b[0]) / (b[1] - b[0])) * seg, gz = (z) => ((z - b[2]) / (b[3] - b[2])) * seg;
+    t.meshAt = { x: F.x, z: F.z };
+    if (t.trailGrid?.ver !== this.trailsVer || t.trailGrid?.seg !== seg) {
+      const pts = [], m = 30, unit = (b[1] - b[0]) / seg;
+      let wide = 0;
+      for (const tr of this.trails) {
+        if (tr.kind === 'run' || !tr.samples) continue;
+        let on = false;
+        for (const p of tr.samples) {
+          if (p.x > b[0] - m && p.x < b[1] + m && p.z > b[2] - m && p.z < b[3] + m) { pts.push(gx(p.x), gz(p.z)); on = true; wide = Math.max(wide, tr.width / 2 + TREAD.SH); }
+          else if (on) { pts.push(NaN, NaN); on = false; }
+        }
+        if (on) pts.push(NaN, NaN);
+      }
+      t.trailGrid = { ver: this.trailsVer, seg, pts: new Float32Array(pts), reach: Math.ceil(wide / unit) + 1 };
+    }
+    const [floor, perM] = this.q.tol || [0.04, 0.0012];
+    return { fx: gx(F.x), fy: gz(F.z), floor, perM, trails: t.trailGrid.pts, trailsKey: this.trailsVer, trailReach: t.trailGrid.reach };
   }
   applyGeometry(t, geo, seg) {
     if (this.tiles.get(t.key) !== t) { geo.dispose(); return; }

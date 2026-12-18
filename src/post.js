@@ -9,6 +9,9 @@ export class Post {
   constructor(renderer) {
     this.r = renderer; this.size = new THREE.Vector2();
     this.rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, depthBuffer: true });
+    // nothing reads the depth or stencil after the scene: skip resolving them out of MSAA (about 2 ms a frame of
+    // GPU time on a desktop, with not one pixel changed; measured in Kickline, same target)
+    this.rt.resolveDepthBuffer = false; this.rt.resolveStencilBuffer = false;
     this.mat = new THREE.ShaderMaterial({
       toneMapped: true, depthTest: false, depthWrite: false,
       uniforms: { tScene: { value: this.rt.texture }, blur: { value: 0 }, sun: { value: new THREE.Vector3(0, 0, -1) }, aspect: { value: 1 }, glare: { value: new THREE.Color(1, 0.9, 0.75) } },

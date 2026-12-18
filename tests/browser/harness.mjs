@@ -111,7 +111,7 @@ export async function boot(browser, origin, view, url, errors, settings = {}, sh
   await page.evaluate(helpers, V.insets);
   return { page, ctx, ins: V.insets };
 }
-async function setup(ctx, origin, { imagery = false, ...settings }) {
+export async function setup(ctx, origin, { imagery = false, ...settings }) {
   await ctx.routeWebSocket(/./, (ws) => ws.close());
   await ctx.route('**/*', (rt) => {
     const u = rt.request().url();
