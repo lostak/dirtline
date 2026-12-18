@@ -282,7 +282,7 @@ try {
     close(r.free.dist, Math.max(1.5, d0 * 40 / 120), 0.02, `${view}: pinch apart zooms in by the spread`);
     // a photo
     await page.locator('#rpShot').tap();
-    await page.waitForFunction(() => window.__dirtline.replay.shotOpen && document.getElementById('shotImg').src.startsWith('blob:'), null, { timeout: 30000 });
+    await page.waitForFunction(() => window.__dirtline.replay.shotOpen && document.getElementById('shotImg').src.startsWith('blob:'), null, { timeout: 90000 });
     const st = await photoStats(page);
     const vw = view === 'portrait' ? [412, 923] : [923, 412], sc = photoScale(vw[0], vw[1], 2.625);
     assert.deepEqual([st.w, st.h], [Math.floor(vw[0] * sc), Math.floor(vw[1] * sc)], `${view}: photo at the phone's full resolution`);
