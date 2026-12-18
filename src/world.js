@@ -9,6 +9,7 @@ import { TERRAIN_URL, IMAGERY, tileUrl, fetchTimeout } from './loader.js';
 import { Water, waterFromTile, tilesAround as waterTiles } from './water.js';
 import { Buildings, buildingsFromTile } from './buildings.js';
 import { Bridges, planBridges, BRIDGE } from './bridges.js';
+import { Roads, roadsFromTile } from './roads.js';
 import { tileTemplate } from './osmtiles.js';
 import { decodeTile } from './mvt.js';
 import { photoGlsl } from './phototrue.js';
@@ -17,6 +18,8 @@ import { planDetail, DetailIndex } from './detail.js';
 import { TrailDetailView, rockGeometry } from './rocks.js';
 import { TrailIndex, FeatureIndex, TreadIndex, TREAD, planFeatures, featureHeight, featureProfile, DIFF, UNRATED, pointAt } from './trails.js';
 
+// riding on a road: asphalt grips and rolls best and is smooth; gravel roads in between trail and asphalt
+export const roadSurface = (r, n) => ({ onTrail: false, road: r.cls, grip: r.paved ? 1.12 : 0.98, roll: r.paved ? 0.008 : 0.016, rough: r.paved ? 0.02 : 0.3, dir: n ? n.dir : null, dist: n ? n.dist : 99, cx: n && n.x, cz: n && n.z, trail: n && n.trail });
 const Z = 14, BZ = 11, BUILD_MS = 3;   // BUILD_MS: building chunks built per frame, at most this long
 // trail ribbons ride this far above the surface the tyres touch (was 0.1 m: the wheels looked sunk into the dirt)
 export const RIBBON_LIFT = 0.025;
@@ -328,7 +331,7 @@ export class World {
     this.liftBuilt = new Set(); this.chairs = [];
     this.stats = { tiles: 0, trees: 0 };
     this.detail = null;
-    this.water = new Water(this.root); this.buildings = new Buildings(this.root); this.bridges = new Bridges(this.root); this.waterEpoch = -1;
+    this.water = new Water(this.root); this.buildings = new Buildings(this.root); this.bridges = new Bridges(this.root); this.roads = new Roads(this.root); this.waterEpoch = -1;
     this.terrain.bridges = this.bridges;
     this.rocks = quality.rocksR ? new TrailDetailView(this.root, quality.rocksR) : null;
     // the forest ring around the rider, at the stand density the imagery shows (src/forest.js)
@@ -344,7 +347,7 @@ export class World {
     }, quality.forest, { ...treeGeometries(), log: logGeometry(), boulder: rockGeometry() }, treeMaterial) : null;
   }
   // on a lake, pond or river (OSM water)
-  wet(x, z) { return this.water.wet(x, z) || this.buildings.inside(x, z); }
+  wet(x, z) { return this.water.wet(x, z) || this.buildings.inside(x, z) || this.roads.on(x, z, 0.5); }
   // share of tree canopy the imagery shows at (x, z), 0..1; undefined until that tile's imagery is in
   canopyAt(x, z) {
     const [px, py] = this.terrain.toPx(x, z), tx = Math.floor(px / 256), ty = Math.floor(py / 256);
@@ -406,12 +409,15 @@ export class World {
   normal(x, z) { return this.terrain.normal(x, z); }
   surface(x, z) {
     const n = this.index.nearest(x, z, 6, (t) => t.kind !== 'run');
+    const road = this.roads.at(x, z);
     if (n) {
       const on = n.dist < n.trail.width / 2 + 0.5;
+      if (!on && road) return roadSurface(road, n);
       // rough: 0 (groomed) .. 1 (rock garden), for the bike's chatter; off the trail it's rough ground
       const rough = on ? Math.min(1, 0.06 + (n.trail.tech || 0) * 0.55 + (this.detail && this.detail.height(x, z) > 0 ? 0.35 : 0)) : 0.6;
       return { onTrail: on, grip: on ? 1.05 : 0.88, roll: on ? 0.014 : 0.04, rough, dir: n.dir, dist: n.dist, cx: n.x, cz: n.z, trail: n.trail };
     }
+    if (road) return roadSurface(road, null);
     return { onTrail: false, grip: 0.86, roll: 0.045, rough: 0.6, dir: null, dist: 99 };
   }
   // is (x, y, z) inside a tree's crown? (for the camera: checks the neighbouring cells too, crowns are wide)
@@ -454,17 +460,17 @@ export class World {
   // they fail.
   async loadWater(lat, lon, radius = 3000) {
     try {
-      const tpl = await tileTemplate(), polys = [], lines = [], houses = [], want = new Set(['water', 'waterway', 'building']);
+      const tpl = await tileTemplate(), polys = [], lines = [], houses = [], roads = [], want = new Set(['water', 'waterway', 'building', 'transportation']);
       await Promise.all(waterTiles(lat, lon, radius).map(async (t) => {
         try {
           const r = await fetchTimeout(tpl.replace('{z}', t.z).replace('{x}', t.x).replace('{y}', t.y), {}, 15000);
           if (!r.ok || this.disposed) return;
           const layers = decodeTile(new Uint8Array(await r.arrayBuffer()), want), w = waterFromTile(layers, t.z, t.x, t.y, this.frame);
-          polys.push(...w.polys); lines.push(...w.lines); houses.push(...buildingsFromTile(layers, t.z, t.x, t.y, this.frame));
+          polys.push(...w.polys); lines.push(...w.lines); houses.push(...buildingsFromTile(layers, t.z, t.x, t.y, this.frame)); roads.push(...roadsFromTile(layers, t.z, t.x, t.y, this.frame));
         } catch { /* one tile missing: the rest still shows */ }
       }));
       if (this.disposed) return;
-      this.water.set({ polys, lines }); this.buildings.set(houses); this.waterEpoch = -1;
+      this.water.set({ polys, lines }); this.buildings.set(houses); this.roads.set(roads); this.waterEpoch = -1;
       this.planCrossings(true);
       // what was planted before the water was known comes out of the lakes
       for (const t of this.tiles.values()) if (t.trees && t.treeRaw) this.plantTrees(t, t.treeRaw);
@@ -477,14 +483,17 @@ export class World {
     // water: (re)built when its data arrives and whenever terrain tiles change while some of it still waits
     this.water.update(this.scene.fog && this.scene.fog.color);
     const g = this.groundOrNull ||= (wx, wz) => (this.terrain.has(wx, wz) ? this.terrain.ground(wx, wz) : null);
-    if ((this.water.dirty || this.buildings.dirty || this.bridges.pending > 0) && this.terrain.epoch !== this.waterEpoch) {
+    if ((this.water.dirty || this.buildings.dirty || this.bridges.pending > 0 || this.roads.pending > 0) && this.terrain.epoch !== this.waterEpoch) {
       this.waterEpoch = this.terrain.epoch;
       if (this.water.dirty) this.water.build(g);
-      this.bridges.touch();
+      this.bridges.touch(); this.roads.touch();
       this.buildings.touch();
     }
+    // one of buildings / bridges / roads builds a few ms a frame: big villages never stall
     if (this.buildings.queue.length) this.buildings.build(g, BUILD_MS);
-    if (this.bridges.dirty) this.bridges.build(this.baseOrNull ||= (wx, wz) => (this.terrain.has(wx, wz) ? this.terrain.base(wx, wz) : null), g, BUILD_MS);   // a few ms a frame: big villages never stall
+    else if (this.bridges.dirty) this.bridges.build(this.baseOrNull ||= (wx, wz) => (this.terrain.has(wx, wz) ? this.terrain.base(wx, wz) : null), g, BUILD_MS);
+    else if (this.roads.dirty) this.roads.build(g, BUILD_MS);
+    this.roads.update(x, z);
     (this.focus ||= { x: 0, z: 0 }).x = x; this.focus.z = z;
     let ranDress = false;
     const c = tileAt(this.frame, Z, x, z);
@@ -1132,7 +1141,7 @@ export class World {
 
   dispose() {
     this.disposed = true;
-    this.water.dispose(); this.buildings.dispose(); this.bridges.dispose();
+    this.water.dispose(); this.buildings.dispose(); this.bridges.dispose(); this.roads.dispose();
     if (this.forest) this.forest.dispose();
     if (this.rocks) this.rocks.dispose();
     for (const t of [...this.tiles.values()]) this.dropTile(t);
