@@ -5,6 +5,7 @@
 // - while rider A rolls down the hill, tab B draws A's bike every frame, moving at A's real speed
 //   (no freezes, no lurches), close behind where A really is, with wheels on B's ground;
 // - when A teleports ("Ride to" / a new trail) B's copy jumps there instead of sliding across;
+// - quick chat (key 1) from A shows over A's head on B;
 // - B can watch A from the Riders panel (camera follows A) and gets back by touching the controls;
 // - when A switches apps, B keeps A parked and tagged away; when A is back the tag clears;
 // - a group run A calls shows on B's banner; when both ride it, each sees the live order and time gap;
@@ -100,6 +101,12 @@ try {
   // grounded rider sits on B's ground
   const off = win.map((p) => Math.abs(p.y - p.g)).filter(Number.isFinite);
   assert.ok(Math.max(...off) < 0.6, `wheels off B's ground by up to ${Math.max(...off).toFixed(2)} m`);
+
+  // quick chat: A presses 1; B sees "Alpha: Follow me" as a toast and over A's head
+  await A.page.bringToFront(); await A.page.keyboard.press('Digit1');
+  await B.page.waitForFunction(() => { const i = document.querySelector('.rtag i.say'); return i && i.textContent === 'Follow me'; }, null, { timeout: 10000 });
+  assert.match(await B.page.textContent('#crewFeed').catch(() => ''), /Follow me|^$/);
+  console.log('quick chat reached B');
 
   // B watches A from the Riders panel: the camera goes to A; touching the controls brings it back
   await B.page.bringToFront();

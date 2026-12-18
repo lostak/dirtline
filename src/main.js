@@ -128,6 +128,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyM') toggleMap();
   if (e.code === 'KeyT') togglePanel('trails');
   if (e.code === 'KeyB') { togglePanel('prof'); if (openPanel === 'prof') profile.render(); }
+  if (/^Digit[1-6]$/.test(e.code) && together.on) together.say(Number(e.code.slice(5)) - 1);   // quick chat
   if (e.code === 'KeyP' && together.on) { togglePanel('crew'); if (openPanel === 'crew') together.renderPanel(); }
   if (e.code === 'KeyC') cycleCam();
   if (e.code === 'KeyE') rideLift();
