@@ -1365,6 +1365,7 @@ const together = new Together({
   rideRoute: (route, at) => { if (!ride) return; closeReplay(); ride.groupAt = { key: routeKey(route), at }; if (ride.run) { ride.run = null; } teleportToRoute(route); },
   teleport: (x, z, yaw) => { closeReplay(); placeBike(world, bike, x, z, yaw || 0); recorder.cut(true); camInit = true; waitForGround(() => { placeBike(world, bike, x, z, yaw || 0); ride.hold = false; hideToast(); }); },
   isOpen: (id) => openPanel === id, togglePanel,
+  dust: (x, y, z, n, size, life) => dust.emit(x, y, z, n, size, life), fwdLean: () => inp.lean,
 });
 function checkGroupWin() {
   const g = together.crew && together.crew.group, rows = together.crew ? together.crew.standings() : [];

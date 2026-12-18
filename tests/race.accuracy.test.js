@@ -27,7 +27,7 @@ test('race fields ride along only during a timed run', () => {
   assert.deepEqual(decodeState(wire).race, { tag, at: 312.3, t: 31.23 });
   assert.ok(JSON.stringify(wire).length < 120, `${JSON.stringify(wire).length} bytes`);
   assert.equal(decodeState(encodeState({ ...s, run: false }, 1000)).race, null, 'free riding: no race fields');
-  assert.equal(decodeState([...wire.slice(0, 10), tag, -5, 3]).race, null, 'bogus progress dropped');
+  assert.equal(decodeState([...wire.slice(0, 11), tag, -5, 3]).race, null, 'bogus progress dropped');
 });
 
 test('timeAt reads when a rider first reached a spot', () => {
