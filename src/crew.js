@@ -164,7 +164,12 @@ export class Interp {
       // follow the target delay by running this rider's clock up to 8% fast or slow: no time jumps
       const el = Math.max(0, now - this.lastNow), next = this.rt + el, d = target - next;
       this.rt = next + Math.max(-0.08 * el, Math.min(0.08 * el, d));
-      const f = Math.exp(-el / EASE), e = this.err; e.x *= f; e.y *= f; e.z *= f; e.yaw *= f;
+      // ease the correction out, but never faster than about half the rider's speed (plus 2 m/s): a
+      // big catch-up after a stall glides in over a few frames instead of lurching (a jump > 25 m snaps)
+      const e = this.err, f = Math.exp(-el / EASE), L = this.buf[this.buf.length - 1];
+      const mag = Math.hypot(e.x, e.y, e.z), cut = mag * (1 - f), cap = (2 + 0.5 * Math.abs(L.speed || 0)) * el / 1000;
+      const k = mag > 25 ? f : mag > 0 ? 1 - Math.min(cut, cap) / mag : 1;
+      e.x *= k; e.y *= k; e.z *= k; e.yaw *= f;
     }
     this.lastNow = now;
     const r = this.raw(this.rt), e = this.err, o = this.o;

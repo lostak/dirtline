@@ -22,7 +22,7 @@ function simulate({ jitter = 120, base = 60, loss = 0.1, skew = 5e8, seed = 7, m
   for (let ts = 0; ts < ms; ts += 1000 / SEND_HZ) {
     if (r() < loss || gaps.some(([a, b]) => ts >= a && ts < b)) continue;
     const p = truth(ts), g = toGeo(p);
-    inbox.push({ arrive: ts + base + r() * jitter, s: { t: Math.round(ts + skew), ...g, y: 1000, yaw: p.yaw, pitch: 0, lean: 0 } });
+    inbox.push({ arrive: ts + base + r() * jitter, s: { t: Math.round(ts + skew), ...g, y: 1000, yaw: p.yaw, speed: V, pitch: 0, lean: 0 } });
   }
   inbox.sort((a, b) => a.arrive - b.arrive);
   const frames = []; let k = 0;
@@ -144,4 +144,11 @@ test('the full pose crosses the wire: steering, suspension, crash spin, body lea
   it.push(g(0, 0, 0), 0); it.push(g(100, 0.4, 0.2), 100);
   const m = it.raw(50);
   assert.ok(Math.abs(m.steer - 0.2) < 1e-9 && Math.abs(m.susp - 0.1) < 1e-9);
+});
+
+test('a sender that stalls for a second (tab hitch): the catch-up glides, never faster than 1.8x real speed (was 4.5x)', () => {
+  const fr = simulate({ loss: 0, jitter: 20, gaps: [[8000, 9000]] });
+  const st = steps(fr.filter((f) => f.now > 8000 && f.now < 11000)), want = V / 60;
+  assert.ok(Math.max(...st) <= want * 1.8, `largest frame ${(Math.max(...st) / want).toFixed(2)}x real speed`);
+  assert.ok(Math.max(...fr.filter((f) => f.now > 12000).map((f) => f.err)) < 0.6, 'back on the true path two seconds later');
 });

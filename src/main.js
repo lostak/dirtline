@@ -903,9 +903,10 @@ function clearSight(eye, pt) {
   return false;
 }
 function updateCamera(dt) {
-  const b = bike, f = forwardOf(b.yaw);
+  // watching another rider (Riders panel → Watch): the same cameras follow them instead of you
+  const w = together.watchTarget(), b = w || bike, f = forwardOf(b.yaw);
   const target = new THREE.Vector3(b.p.x, b.p.y + 1.0, b.p.z);
-  if (camMode === 1) {
+  if (camMode === 1 && !w) {
     // helmet cam
     const head = new THREE.Vector3();
     rider.userData.head.getWorldPosition(head);
@@ -1426,6 +1427,7 @@ const together = new Together({
   teleport: (x, z, yaw) => { closeReplay(); placeBike(world, bike, x, z, yaw || 0); recorder.cut(true); camInit = true; waitForGround(() => { placeBike(world, bike, x, z, yaw || 0); ride.hold = false; hideToast(); }); },
   isOpen: (id) => openPanel === id, togglePanel,
   dust: (x, y, z, n, size, life) => dust.emit(x, y, z, n, size, life), fwdLean: () => inp.lean,
+  input: () => inp, camReset: () => { camInit = true; },
 });
 function checkGroupWin() {
   const g = together.crew && together.crew.group, rows = together.crew ? together.crew.standings() : [];
