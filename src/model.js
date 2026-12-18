@@ -197,8 +197,12 @@ export function buildRider({ frameColor = '#ff6a1a', jersey = '#1f6feb', helmet:
 // steerAngle: the front wheel's real steering angle (rad, right +). stance: pumping body, 0 absorbed .. 1
 // extended (0.4 neutral). look: head turn into the corner (rad, right +). stand: 0..1 out of the saddle.
 const Q1 = new THREE.Quaternion(), _v = new THREE.Vector3(), _w = new THREE.Vector3();
-export function poseRider(model, { wheel = 0, crank = 0, crouch = 0, steer = 0, fwdLean = 0, whip = 0, susp = 0, suspF, suspR, steerAngle, stance = 0.4, look = 0, stand = 0, lean = 0, crashed = false, spin = 0 }) {
+// thrown: in a crash, the rider's hips {x, y, z} in the model's own frame and the tumble angle a: the rider is
+// thrown clear and tumbles while the bike goes down on its side (crashed without thrown: the old slump).
+const QT = new THREE.Quaternion(), ET = new THREE.Euler();
+export function poseRider(model, { wheel = 0, crank = 0, crouch = 0, steer = 0, fwdLean = 0, whip = 0, susp = 0, suspF, suspR, steerAngle, stance = 0.4, look = 0, stand = 0, lean = 0, crashed = false, spin = 0, thrown = null }) {
   const u = model.userData;
+  if (crashed && thrown) return poseThrown(u, wheel, spin, thrown);
   const dF = suspF ?? susp, dR = suspR ?? susp;
   const delta = steerAngle ?? steer * 0.35;
   // front end turns about the steering axis, the lowers slide up the fork, the rear swings on its pivot
@@ -210,7 +214,7 @@ export function poseRider(model, { wheel = 0, crank = 0, crouch = 0, steer = 0, 
   for (const ss of u.seatstays) place(ss.t, V(ss.x, 0.62, 0.3), V(ss.x, hub.y, hub.z));
   // the frame (and the rider on it) sinks by the mean travel and pitches by the difference
   const drop = -(dF + dR) / 2, fp = (dR - dF) / 1.18;
-  u.bike.position.y = drop; u.bike.rotation.x = fp;
+  u.bike.position.set(0, drop, 0); u.bike.rotation.set(fp, 0, 0);
   for (const w of u.wheels) w.rotation.x = -wheel;
   u.crank.rotation.x = -crank;
   const pedals = [];
@@ -268,4 +272,34 @@ export function poseRider(model, { wheel = 0, crank = 0, crouch = 0, steer = 0, 
   // the body rides the frame
   u.body.rotation.set(fp, 0, 0);
   if (crashed) { u.body.rotation.set(spin * 0.7, 0, spin * 0.4); u.body.position.set(0, 0.2, -0.4); } else u.body.position.set(0, drop, 0);
+}
+
+// a crash: the bike lies down on its side, the rider tumbles clear of it, arms out, knees in
+function poseThrown(u, wheel, spin, t) {
+  u.front.quaternion.setFromAxisAngle(u.STEER_AXIS, 0.5);
+  u.lowers.position.set(0, 0, 0); u.rear.rotation.x = 0;
+  for (const w of u.wheels) w.rotation.x = -wheel;
+  u.bike.position.set(0, 0, 0); u.bike.rotation.set(0, 0, -1.45 * Math.min(1, spin * 1.5));
+  u.body.visible = true; u.body.position.set(0, 0, 0); u.body.rotation.set(0, 0, 0);
+  QT.setFromEuler(ET.set(t.a, 0, t.a * 0.35));
+  const R = (x, y, z) => V(x, y, z).applyQuaternion(QT);
+  const hip = V(t.x, t.y, t.z), chest = hip.clone().add(R(0, 0.34, -0.22)), neck = chest.clone().add(R(0, 0.14, -0.06));
+  u.pelvis.position.copy(hip);
+  placeLimb(u.torso, hip.clone().add(R(0, 0.06, -0.02)), chest);
+  if (u.pack) { u.pack.position.copy(hip).lerp(chest, 0.5).add(R(0, 0.05, 0.15)); u.pack.quaternion.copy(u.torso.quaternion); }
+  u.head.position.copy(neck).add(R(0, 0.12, -0.05));
+  u.head.quaternion.copy(QT).multiply(new THREE.Quaternion().setFromEuler(ET.set(-0.2, 0, 0)));
+  u.legs.forEach((l, i) => {
+    const s = i ? -1 : 1, h = hip.clone().add(R(0.1 * s, -0.04, 0)), foot = hip.clone().add(R(0.2 * s, -0.55, -0.4));
+    const knee = ik(h, foot, 0.44, 0.44, R(0.25 * s, 0.3, -1).normalize());
+    placeLimb(l.thigh, h, knee); placeLimb(l.shin, knee, foot);
+    if (l.pad) { const sd = foot.clone().sub(knee).normalize(); l.pad.position.copy(knee).addScaledVector(sd, 0.09); l.pad.quaternion.setFromUnitVectors(V(0, 1, 0), sd); }
+    l.foot.position.copy(foot);
+  });
+  u.armsR.forEach((a, i) => {
+    const s = i ? -1 : 1, sh = chest.clone().add(R(0.19 * s, 0.02, 0)), grip = chest.clone().add(R(0.42 * s, -0.1, -0.36));
+    const elbow = ik(sh, grip, 0.31, 0.31, R(0.75 * s, -0.45, 0.35).normalize());
+    placeLimb(a.up, sh, elbow); placeLimb(a.lo, elbow, grip);
+    a.hand.position.copy(grip);
+  });
 }

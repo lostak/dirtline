@@ -943,8 +943,10 @@ const rec = {};
 function recState() {
   const b = bike;
   rec.x = b.p.x; rec.y = b.p.y; rec.z = b.p.z; rec.yaw = b.yaw; rec.pitch = b.pitch; rec.lean = b.lean; rec.steer = b.steer; rec.susp = b.susp;
-  rec.crouch = Math.max(b.charge, b.grounded ? 0 : 0.25); rec.wheel = b.wheel; rec.crank = ride.crank || 0; rec.crash = b.crashed > 0 ? 1 : 0; rec.spin = b.crashSpin;
+  rec.crouch = Math.max(b.charge, b.grounded ? pose.absorb : 0.25); rec.wheel = b.wheel; rec.crank = ride.crank || 0; rec.crash = b.crashed > 0 ? 1 : 0; rec.spin = b.crashSpin;
   rec.speed = b.speed; rec.fwd = inp.lean;
+  const th = b.crashed && tumble ? tumble.local : null;
+  rec.tx = th ? th.x : 0; rec.ty = th ? th.y : 0; rec.tz = th ? th.z : 0; rec.ta = th ? th.a : 0;
   rec.sf = pose.suspF; rec.sr = pose.suspR; rec.da = pose.steerAngle; rec.stance = pose.stance; rec.look = pose.look; rec.stand = pose.stand;
   return rec;
 }
@@ -1019,8 +1021,9 @@ function replayFrame(dt, now) {
   dust.update(dt); tracks.update(dt);
   rider.position.set(f.x, f.y, f.z);
   rider.rotation.order = 'YXZ';
-  rider.rotation.set(f.pitch, f.yaw, f.crash ? -1.3 * Math.min(1, f.spin) : -f.lean);
-  poseRider(rider, { wheel: f.wheel, crank: f.crank, crouch: f.crouch, steer: f.steer, susp: f.susp, suspF: f.sf, suspR: f.sr, steerAngle: f.da, stance: f.stance, look: f.look, stand: f.stand, lean: f.lean, crashed: f.crash > 0, spin: f.spin, fwdLean: f.fwd });
+  const thrown = f.crash && (f.ty || f.tx || f.tz) ? { x: f.tx, y: f.ty, z: f.tz, a: f.ta } : null;
+  rider.rotation.set(thrown ? 0 : f.pitch, f.yaw, thrown ? 0 : f.crash ? -1.3 * Math.min(1, f.spin) : -f.lean);
+  poseRider(rider, { wheel: f.wheel, crank: f.crank, crouch: f.crouch, steer: f.steer, susp: f.susp, suspF: f.sf, suspR: f.sr, steerAngle: f.da, stance: f.stance, look: f.look, stand: f.stand, lean: f.lean, crashed: f.crash > 0, spin: f.spin, fwdLean: f.fwd, thrown });
   rider.userData.head.visible = true;
   ghostModel.visible = false;
   together.update(dt, now);
@@ -1280,12 +1283,12 @@ function riderFrame(dt, now) {
   // pose the rider
   rider.position.set(bike.p.x, bike.p.y, bike.p.z);
   rider.rotation.order = 'YXZ';
-  if (bike.crashed) rider.rotation.set(bike.pitch, bike.yaw, -1.3 * Math.min(1, bike.crashSpin));
-  else rider.rotation.set(bike.pitch, bike.yaw, -bike.lean);
+  if (bike.crashed) { stepTumble(dt); rider.rotation.set(0, bike.yaw, 0); }
+  else { tumble = null; rider.rotation.set(bike.pitch, bike.yaw, -bike.lean); }
   const crankRate = inp.pedal > 0 ? Math.max(4, bike.speed * (inp.sprint ? 1.6 : 2.2)) : 0;
   ride.crank = (ride.crank || 0) + crankRate * dt;
   riderPose(bike, dt);
-  poseRider(rider, { wheel: bike.wheel, crank: ride.crank, crouch: Math.max(bike.charge, bike.grounded ? 0 : 0.25), steer: bike.steer, ...pose, lean: bike.lean, crashed: bike.crashed > 0, spin: bike.crashSpin, fwdLean: inp.lean });
+  poseRider(rider, { wheel: bike.wheel, crank: ride.crank, crouch: Math.max(bike.charge, bike.grounded ? pose.absorb : 0.25), steer: bike.steer, ...pose, lean: bike.lean, crashed: bike.crashed > 0, spin: bike.crashSpin, fwdLean: inp.lean, thrown: tumble && tumble.local });
   together.update(dt, now);
   trackProgress(dt, now);
   // ghost
@@ -1298,9 +1301,31 @@ function riderFrame(dt, now) {
   rider.userData.head.visible = camMode !== 1 || !!bike.crashed;
   updateCamera(dt);
 }
+// a crash throws the rider clear: the hips fly on from the bike's speed with a little lift, bounce and slide
+// to a stop on the ground, tumbling all the way, while the bike goes down and slides on its own
+let tumble = null;
+function startTumble(b) {
+  const hs = Math.hypot(b.v.x, b.v.z);
+  tumble = { p: { x: b.p.x, y: b.p.y + 0.98, z: b.p.z }, v: { x: b.v.x * 0.9, y: Math.max(b.v.y, 0) * 0.6 + 1.2 + hs * 0.06, z: b.v.z * 0.9 }, a: 0, av: 3 + hs * 0.45, local: { x: 0, y: 0.98, z: 0.2, a: 0 } };
+}
+function stepTumble(dt) {
+  if (!tumble) startTumble(bike);
+  const T = tumble, g = world.height(T.p.x, T.p.z) + 0.22;
+  T.v.y -= 9.81 * dt;
+  T.p.x += T.v.x * dt; T.p.y += T.v.y * dt; T.p.z += T.v.z * dt;
+  if (T.p.y < g) {
+    T.p.y = g;
+    if (T.v.y < -1.5) { T.v.y = -T.v.y * 0.3; T.av *= 0.7; } else T.v.y = 0;
+    const k = Math.exp(-2.6 * dt); T.v.x *= k; T.v.z *= k; T.av *= Math.exp(-2 * dt);
+  }
+  T.a += T.av * dt;
+  // into the bike's frame (rider group: at the bike, turned by its yaw only)
+  const dx = T.p.x - bike.p.x, dz = T.p.z - bike.p.z, c = Math.cos(bike.yaw), s = Math.sin(bike.yaw);
+  T.local = { x: dx * c - dz * s, y: T.p.y - bike.p.y, z: dx * s + dz * c, a: T.a };
+}
 // the rider's pose beyond the bike's attitude: suspension travel, the front wheel's real steering angle,
 // pumping, standing to sprint and looking into the turn (also recorded for replays)
-const pose = { suspF: 0, suspR: 0, steerAngle: 0, stance: 0.4, look: 0, stand: 0 };
+const pose = { suspF: 0, suspR: 0, steerAngle: 0, stance: 0.4, look: 0, stand: 0, absorb: 0, absorbV: 0 };
 function riderPose(b, dt) {
   pose.suspF = b.suspF - SUSP.travelF * SUSP.sag; pose.suspR = b.suspR - SUSP.travelR * SUSP.sag;
   const hs = Math.hypot(b.v.x, b.v.z);
@@ -1308,11 +1333,14 @@ function riderPose(b, dt) {
   pose.stance = b.stance;
   pose.look += (clamp((b.grounded ? b.yawRate || 0 : 0) * 0.3, -0.5, 0.5) - pose.look) * Math.min(1, dt * 5);
   pose.stand += ((inp.sprint && inp.pedal > 0 && b.grounded ? 1 : 0) - pose.stand) * Math.min(1, dt * 6);
+  // legs soak up a landing: a quick knee bend that springs back (kicked in onEvent)
+  pose.absorbV += (-pose.absorb * 90 - pose.absorbV * 13) * dt; pose.absorb = clamp(pose.absorb + pose.absorbV * dt, 0, 1);
 }
 function onEvent(ev) {
   tutEvent(ev);
   if (ev.type === 'land') {
     camDipV -= Math.min(3, ev.impact * 0.28);
+    pose.absorbV += Math.min(6, ev.impact * 0.7);
     sound.thud(ev.impact);
     award(progress.landed(ev));
     if (ev.impact > 3) dust.emit(bike.p.x, bike.p.y, bike.p.z, Math.min(18, Math.round(ev.impact * 2)), 1.6, 0.8);
