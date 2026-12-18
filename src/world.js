@@ -14,7 +14,7 @@ const Z = 14, BZ = 11;
 export const QUALITY = {
   // seg: grid per ring (2^k; the mesh itself is adaptive, src/rtin.js). tol: metres off the true ground allowed
   // near the rider, and per metre of distance beyond (0.0012 ≈ 1 px at 1080p and a 56° view)
-  low: { radius: 2, seg: [256, 128, 32, 16], tol: [0.05, 0.0028], img: [2, 1, 0, 0], treeRings: 1, treeMax: 1400, treeSpacing: 9, shadows: false, dpr: 1.0, aniso: 4, backdrop: 1 },
+  low: { radius: 2, seg: [256, 128, 32, 16], tol: [0.05, 0.0028], treeChunks: 1, img: [2, 1, 0, 0], treeRings: 1, treeMax: 1400, treeSpacing: 9, shadows: false, dpr: 1.0, aniso: 4, backdrop: 1 },
   medium: { radius: 2, seg: [256, 256, 64, 32], tol: [0.045, 0.0018], img: [2, 2, 1, 0], treeRings: 1, treeMax: 2600, treeSpacing: 7.5, shadows: false, dpr: 1.5, aniso: 8, backdrop: 1, post: true },
   high: { radius: 3, seg: [256, 256, 64, 32], tol: [0.04, 0.0012], img: [3, 2, 1, 0], treeRings: 1, treeMax: 4500, treeSpacing: 6.5, shadows: true, dpr: 2, aniso: 8, backdrop: 1, post: true },
 };
@@ -541,10 +541,10 @@ export class World {
     // one instanced mesh per species per chunk of the tile: each chunk picks its own detail and is culled
     // on its own when it's off screen
     const grp = new THREE.Group(), col = new THREE.Color();
-    const b = t.bounds || (t.bounds = this.tileBounds(t)), rects = chunkRects(b, TREE_LOD.chunks), ch = new Uint8Array(n);
+    const b = t.bounds || (t.bounds = this.tileBounds(t)), NC = this.q.treeChunks || TREE_LOD.chunks, rects = chunkRects(b, NC), ch = new Uint8Array(n);
     for (let i = 0; i < n; i++) {
       const fx = (keep[i * 4] - b[0]) / (b[1] - b[0]), fz = (keep[i * 4 + 2] - b[2]) / (b[3] - b[2]);
-      ch[i] = Math.min(TREE_LOD.chunks - 1, Math.max(0, Math.floor(fz * TREE_LOD.chunks))) * TREE_LOD.chunks + Math.min(TREE_LOD.chunks - 1, Math.max(0, Math.floor(fx * TREE_LOD.chunks)));
+      ch[i] = Math.min(NC - 1, Math.max(0, Math.floor(fz * NC))) * NC + Math.min(NC - 1, Math.max(0, Math.floor(fx * NC)));
     }
     const F = this.focus;
     for (let c = 0; c < rects.length; c++) for (const kind of [0, 1]) {
