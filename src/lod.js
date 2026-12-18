@@ -52,3 +52,77 @@ export function thinProfile(n, a, h, { tol = 0.015, maxStep = 1.2 } = {}) {
   out.push(n - 1);
   return out;
 }
+
+// ---- dressing (trail ribbons, jumps and berms) in chunks with a near and a far version ----
+// Each terrain tile (~1.6 km) is split DRESS.chunks x DRESS.chunks ways; a chunk shows its full mesh within
+// DRESS.near metres of the rider and a light one beyond. Far ribbons are 3 vertices across instead of 5 and
+// thin to 14 m steps; far features have fewer rows and columns. Both stay within a few cm of the true shape.
+export const DRESS = {
+  chunks: 2,
+  near: 350,
+  ribbonNear: { maxStep: 4.5, maxTurn: 0.06, maxRise: 0.05 },
+  ribbonFar: { maxStep: 14, maxTurn: 0.2, maxRise: 0.15 },
+};
+// metres from (x, z) to the rectangle b = [x0, x1, z0, z1] (0 inside)
+export function rectDist(b, x, z) {
+  const dx = Math.max(b[0] - x, 0, x - b[1]), dz = Math.max(b[2] - z, 0, z - b[3]);
+  return Math.hypot(dx, dz);
+}
+// the chunk rectangles of a tile's rectangle, row by row
+export function chunkRects(b, n = DRESS.chunks) {
+  const out = [], [x0, x1, z0, z1] = b;
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++)
+    out.push([x0 + ((x1 - x0) * i) / n, x0 + ((x1 - x0) * (i + 1)) / n, z0 + ((z1 - z0) * j) / n, z0 + ((z1 - z0) * (j + 1)) / n]);
+  return out;
+}
+// A feature's mesh grid: na x nb vertices (row-major, rows = j), plan positions and heights above the ground.
+// Jumps and rollers: a straight grid along the feature, columns kept only where the profile bends.
+// Berms: a polar grid that follows the corner's arc, so every vertex sits on the banked wall itself.
+// profile(f, a) and height(f, x, z) are trails.js's featureProfile and featureHeight.
+export function featureGrid(f, far, profile, height) {
+  const xs = [], zs = [], hs = [];
+  // rows across, always through the shape's kinks (the wall's crest, the deck's edges), denser where it curves
+  const span = (a, b, n) => Array.from({ length: n }, (_, i) => a + ((b - a) * i) / n);
+  let na, rows;
+  if (f.kind === 'berm') {
+    const arc = f.len / 2 / f.R, n0 = Math.max(4, Math.ceil(f.len / (far ? 2 : 0.8)));
+    rows = [...span(-f.w, f.w, far ? 2 : 6), ...span(f.w, f.w + 1.5, far ? 2 : 4), f.w + 1.5];
+    na = n0 + 1;
+    for (const b of rows) {
+      const r = f.R + b;
+      for (let i = 0; i < na; i++) {
+        const th = f.a0 - arc + (2 * arc * i) / n0;
+        const x = f.cx + Math.cos(th) * r, z = f.cz + Math.sin(th) * r;
+        xs.push(x); zs.push(z); hs.push(height(f, x, z));
+      }
+    }
+    return { na, nb: rows.length, xs, zs, hs };
+  }
+  // jumps and rollers: flat across the top, a smoothstep shoulder 1.6 m wide either side
+  const A = f.len / 2 + 0.5, B = f.halfW + 1.6, sh = far ? 3 : 8, half = f.len / 2;
+  rows = [...span(-B, -f.halfW, sh), ...(far ? [-f.halfW] : span(-f.halfW, f.halfW, 2)), ...span(f.halfW, B, sh), B];
+  if (far) rows.splice(sh + 1, 0, 0);
+  // columns every ≤ 0.4 m and on every break in the profile (a tabletop's lip and deck ends), then thinned
+  const brk = [-A, -half, ...(f.kind === 'table' ? [-half + f.ramp, half - f.ramp] : []), half, A], pa = [];
+  for (let k = 0; k < brk.length - 1; k++) { const n = Math.max(1, Math.ceil((brk[k + 1] - brk[k]) / 0.4 - 1e-9)); pa.push(...span(brk[k], brk[k + 1], n)); }
+  pa.push(A);
+  const at = (i) => pa[i];
+  const cols = thinProfile(pa.length, at, (i) => profile(f, at(i)) || 0, far ? { tol: 0.08, maxStep: 3 } : { tol: 0.015, maxStep: 1.2 });
+  na = cols.length;
+  for (const bb of rows) for (const ci of cols) {
+    const a = at(ci);
+    const x = f.x + f.dx * a - f.dz * bb, z = f.z + f.dz * a + f.dx * bb;
+    xs.push(x); zs.push(z); hs.push(height(f, x, z));
+  }
+  return { na, nb: rows.length, xs, zs, hs };
+}
+// triangle indices for a featureGrid, offset by base; cells flat at all four corners stay under the ground
+export function featureCells(g, base, out = []) {
+  const { na, nb, hs } = g;
+  for (let j = 0; j < nb - 1; j++) for (let i = 0; i < na - 1; i++) {
+    const o = j * na + i;
+    if (hs[o] < 0.02 && hs[o + 1] < 0.02 && hs[o + na] < 0.02 && hs[o + na + 1] < 0.02) continue;
+    const a = base + o, b = a + 1, c = a + na, d = c + 1; out.push(a, c, b, b, c, d);
+  }
+  return out;
+}

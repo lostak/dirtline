@@ -75,3 +75,70 @@ test('thinRun side check: ground that bends beside a straight trail (its shoulde
     }
   }
 });
+
+// ---- chunked dressing: near/far feature meshes ----
+import { featureGrid, featureCells, chunkRects, rectDist, DRESS } from '../src/lod.js';
+import { featureHeight } from '../src/trails.js';
+
+const BERM = { kind: 'berm', h: 1.3, w: 1.3, R: 9, cx: 0, cz: 0, a0: 0.4, x: 9 * Math.cos(0.4), z: 9 * Math.sin(0.4), dx: -Math.sin(0.4), dz: Math.cos(0.4), len: 14, halfW: 3.8 };
+const TABLE = { kind: 'table', h: 1.6, ramp: 4, len: 12, halfW: 1.4, x: 5, z: -3, dx: 0.6, dz: -0.8 };
+// height of the mesh inside cell (i, j) at fractions (u, v), split the way featureCells splits it (a c b / b c d)
+const meshAt = (g, i, j, u, v) => {
+  const H = (ii, jj) => g.hs[jj * g.na + ii];
+  const a = H(i, j), b = H(i + 1, j), c = H(i, j + 1), d = H(i + 1, j + 1);
+  return u + v <= 1 ? a + (b - a) * u + (c - a) * v : d + (c - d) * (1 - u) + (b - d) * (1 - v);
+};
+const posAt = (g, i, j, u, v) => {
+  const P = (k, ii, jj) => g[k][jj * g.na + ii];
+  const lerp = (k) => (u + v <= 1 ? P(k, i, j) + (P(k, i + 1, j) - P(k, i, j)) * u + (P(k, i, j + 1) - P(k, i, j)) * v
+    : P(k, i + 1, j + 1) + (P(k, i, j + 1) - P(k, i + 1, j + 1)) * (1 - u) + (P(k, i + 1, j) - P(k, i + 1, j + 1)) * (1 - v));
+  return [lerp('xs'), lerp('zs')];
+};
+const worst = (f, g) => {
+  let e = 0;
+  for (let j = 0; j < g.nb - 1; j++) for (let i = 0; i < g.na - 1; i++) for (const [u, v] of [[0.5, 0.25], [0.25, 0.5], [0.33, 0.33], [0.7, 0.2], [0.2, 0.7], [0.6, 0.35]]) {
+    const [x, z] = posAt(g, i, j, u, v);
+    e = Math.max(e, Math.abs(meshAt(g, i, j, u, v) - featureHeight(f, x, z)));
+  }
+  return e;
+};
+const tris = (g) => featureCells(g, 0).length / 3;
+
+test('berm mesh follows the arc: full version within 3 cm of the wall, far version within 15 cm (under a pixel at the switch distance), edges meet the ground', () => {
+  const near = featureGrid(BERM, false, featureProfile, featureHeight), far = featureGrid(BERM, true, featureProfile, featureHeight);
+  assert.ok(worst(BERM, near) < 0.03, `near error ${worst(BERM, near).toFixed(3)} m`);
+  assert.ok(worst(BERM, far) < 0.15, `far error ${worst(BERM, far).toFixed(3)} m`);
+  for (const g of [near, far]) {
+    for (let i = 0; i < g.na; i++) { assert.ok(g.hs[i] < 0.02, 'inner edge at ground'); assert.ok(g.hs[(g.nb - 1) * g.na + i] < 0.02, 'outer edge at ground'); }
+    for (let j = 0; j < g.nb; j++) { assert.ok(g.hs[j * g.na] < 0.02, 'entry at ground'); assert.ok(g.hs[j * g.na + g.na - 1] < 0.02, 'exit at ground'); }
+  }
+  // the top of the wall is in the mesh: some vertex reaches 90% of the berm height
+  assert.ok(Math.max(...near.hs) > BERM.h * 0.9, `peak ${Math.max(...near.hs).toFixed(2)}`);
+  // cheaper than the old straight box grid (0.4 m columns x 8 rows across len + 1 m)
+  const old = Math.ceil((BERM.len + 1) / 0.4) * 8 * 2;
+  assert.ok(tris(near) < old * 0.6, `near ${tris(near)} vs old ${old}`);
+  assert.ok(tris(far) <= tris(near) * 0.25, `far ${tris(far)} vs near ${tris(near)}`);
+});
+
+test('tabletop mesh: full version within 2 cm of the true shape (the lip is exact), far within 15 cm, far has under 40% of the triangles', () => {
+  const near = featureGrid(TABLE, false, featureProfile, featureHeight), far = featureGrid(TABLE, true, featureProfile, featureHeight);
+  assert.ok(worst(TABLE, near) < 0.02, `near error ${worst(TABLE, near).toFixed(3)} m`);
+  assert.ok(worst(TABLE, far) < 0.15, `far error ${worst(TABLE, far).toFixed(3)} m`);
+  assert.ok(tris(far) < tris(near) * 0.4, `far ${tris(far)} vs near ${tris(near)}`);
+  // the deck is in both: a vertex at full height
+  for (const g of [near, far]) assert.ok(Math.max(...g.hs) > TABLE.h - 1e-6);
+});
+
+test('a tile splits into DRESS.chunks² chunks that tile it exactly; rectDist is 0 inside and straight-line outside', () => {
+  const b = [-800, 800, -790, 790], cs = chunkRects(b);
+  assert.equal(cs.length, DRESS.chunks ** 2);
+  const area = cs.reduce((s, c) => s + (c[1] - c[0]) * (c[3] - c[2]), 0);
+  assert.ok(Math.abs(area - 1600 * 1580) < 1e-6);
+  // every point of the tile is in exactly one chunk (half-open, as dressing uses)
+  for (const [x, z] of [[-800, -790], [0, 0], [799, 789], [-1, 3], [400, -395]]) {
+    assert.equal(cs.filter((c) => x >= c[0] && x < c[1] && z >= c[2] && z < c[3]).length, 1, `${x},${z}`);
+  }
+  assert.equal(rectDist([0, 10, 0, 10], 5, 5), 0);
+  assert.equal(rectDist([0, 10, 0, 10], 13, 14), 5);
+  assert.equal(rectDist([0, 10, 0, 10], -6, 5), 6);
+});

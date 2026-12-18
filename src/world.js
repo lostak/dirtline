@@ -1,6 +1,6 @@
 // The streamed world: terrain tiles (heights, imagery, trees, trail ribbons, jumps) around the rider,
 // a low-detail backdrop of the surrounding mountains, and lifts. Physics queries go through here too.
-import { thinRun, thinProfile } from './lod.js';
+import { thinRun, DRESS, rectDist, chunkRects, featureGrid, featureCells } from './lod.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { tileAt, tilesAround, pxToLat, pxToLon, tileKey, hashStr } from './geo.js';
 import { Terrain } from './terrain.js';
@@ -268,6 +268,7 @@ export class World {
     this.center = null; this.disposed = false;
     this.treeMat = treeMaterial();
     this.ribbonMat = trailMaterial();
+    this.featMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
     this.dirtMat = new THREE.MeshLambertMaterial({ color: '#8a6a4a' });
     this.liftGroup = new THREE.Group(); this.root.add(this.liftGroup);
     this.liftBuilt = new Set(); this.chairs = [];
@@ -334,6 +335,7 @@ export class World {
   }
   update(x, z) {
     if (this.disposed) return;
+    (this.focus ||= { x: 0, z: 0 }).x = x; this.focus.z = z;
     const c = tileAt(this.frame, Z, x, z);
     const moved = !this.center || c.tx !== this.center.tx || c.ty !== this.center.ty;
     if (moved) {
@@ -373,6 +375,7 @@ export class World {
     if (!this.lastSignCull || now - this.lastSignCull > 500) {
       this.lastSignCull = now;
       for (const sg of this.signs || []) if (sg.mesh) sg.mesh.visible = (sg.x - x) ** 2 + (sg.z - z) ** 2 < 450 * 450;
+      this.lodDress(x, z);
       // trees: full detail within ~400 m of the rider, the light version beyond
       const G = treeGeometries();
       for (const t of this.tiles.values()) {
@@ -543,7 +546,7 @@ export class World {
     this.terrain.dropTile(t.tx, t.ty);
     if (t.mesh) { this.root.remove(t.mesh); t.mesh.geometry.dispose(); if (t.mesh.material.map !== placeholder) t.mesh.material.map.dispose(); t.mesh.material.dispose(); }
     if (t.trees) { this.root.remove(t.trees); for (const c of t.trees.children) c.dispose(); this.unindexTrees(t); }
-    for (const m of [t.ribbon, t.feat]) if (m) { this.root.remove(m); m.geometry.dispose(); }
+    this.undressTile(t);
     this.stats.tiles--;
   }
   // which square of tiles around the centre is fully built: the backdrop is cut away there
@@ -696,21 +699,72 @@ export class World {
   }
 
   // ---- trail ribbons and jumps on a tile ----
+  // Trail ribbons and jumps/berms, per chunk of the tile (src/lod.js DRESS): the far version is built with the
+  // tile; the full one when the rider comes within DRESS.near of the chunk (lodDress), and the two swap there.
   dressTile(t) {
-    for (const m of [t.ribbon, t.feat]) if (m) { this.root.remove(m); m.geometry.dispose(); }
-    t.ribbon = t.feat = null;
+    this.undressTile(t);
     const x0 = (pxToLon(t.tx * 256, Z) - this.frame.lon0) * this.frame.kx, x1 = (pxToLon((t.tx + 1) * 256, Z) - this.frame.lon0) * this.frame.kx;
     const z0 = -(pxToLat(t.ty * 256, Z) - this.frame.lat0) * this.frame.kz, z1 = -(pxToLat((t.ty + 1) * 256, Z) - this.frame.lat0) * this.frame.kz;
-    const inside = (p) => p.x >= x0 && p.x < x1 && p.z >= z0 && p.z < z1;
+    t.dress = chunkRects([x0, x1, z0, z1]).map((b) => ({ b, geo: [null, null], built: [false, false], lod: -1, rib: null, feat: null }));
+    for (const ch of t.dress) {
+      const near = this.focus ? rectDist(ch.b, this.focus.x, this.focus.z) < DRESS.near : false;
+      this.setDressLod(ch, near ? 0 : 1);
+    }
+    // lifts and signs that touch this tile can go up now
+    this.buildLifts();
+    this.buildSigns();
+  }
+  undressTile(t) {
+    for (const ch of t.dress || []) {
+      for (const m of [ch.rib, ch.feat]) if (m) this.root.remove(m);
+      for (const g of ch.geo) if (g) { if (g.rib) g.rib.dispose(); if (g.feat) g.feat.dispose(); }
+    }
+    t.dress = null;
+  }
+  // show chunk ch at lod 0 (full) or 1 (far), building that version the first time
+  setDressLod(ch, lod) {
+    if (ch.lod === lod) return;
+    if (!ch.built[lod]) { ch.geo[lod] = this.buildDress(ch.b, lod === 1); ch.built[lod] = true; }
+    ch.lod = lod;
+    const g = ch.geo[lod];
+    for (const [k, mat, order] of [['rib', this.ribbonMat, 1], ['feat', this.featMat, 0]]) {
+      if (g[k]) {
+        if (!ch[k]) {
+          ch[k] = new THREE.Mesh(g[k], mat); ch[k].renderOrder = order; ch[k].matrixAutoUpdate = false;
+          ch[k].receiveShadow = this.q.shadows; if (k === 'feat') ch[k].castShadow = this.q.shadows;
+          this.root.add(ch[k]);
+        } else ch[k].geometry = g[k];
+        ch[k].visible = true;
+      } else if (ch[k]) ch[k].visible = false;
+    }
+  }
+  // the 500 ms LOD pass: chunks near the rider get their full dressing, at most two new builds a pass
+  lodDress(x, z) {
+    let builds = 0;
+    const want = [];
+    for (const t of this.tiles.values()) for (const ch of t.dress || []) {
+      const lod = rectDist(ch.b, x, z) < DRESS.near ? 0 : 1;
+      if (lod !== ch.lod) want.push([rectDist(ch.b, x, z), ch, lod]);
+    }
+    want.sort((a, b) => a[0] - b[0]);
+    for (const [, ch, lod] of want) {
+      if (!ch.built[lod] && builds >= 2) continue;
+      if (!ch.built[lod]) builds++;
+      this.setDressLod(ch, lod);
+    }
+  }
+  buildDress(b, far) {
+    const inside = (p) => p.x >= b[0] && p.x < b[1] && p.z >= b[2] && p.z < b[3];
     const pos = [], col = [], idx = [], trl = [];
     const dirt = new THREE.Color('#7a5a3c'), dirtDark = new THREE.Color('#5b412a'), track = new THREE.Color('#8d7b66');
     const ground = (x, z) => this.terrain.height(x, z);   // ribbons keep a vertex where the line bends or the ground does (src/lod.js)
+    const opt = far ? DRESS.ribbonFar : DRESS.ribbonNear;
     for (const tr of this.trails) {
       if (tr.kind === 'run' || !tr.samples) continue;
       const S = tr.samples;
       let run = [];
       const flush = () => {
-        if (run.length >= 2) this.ribbon(thinRun(run, ground, { side: tr.width / 2 + TREAD.SH }), tr, pos, col, idx, trl, tr.kind === 'track' ? track : tr.kind === 'mtb' ? dirtDark : dirt);
+        if (run.length >= 2) this.ribbon(thinRun(run, ground, { ...opt, side: tr.width / 2 + TREAD.SH }), tr, pos, col, idx, trl, tr.kind === 'track' ? track : tr.kind === 'mtb' ? dirtDark : dirt, far);
         run = [];
       };
       for (let i = 0; i < S.length; i++) {
@@ -719,58 +773,44 @@ export class World {
       }
       flush();
     }
+    const out = { rib: null, feat: null };
     if (idx.length) {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
       g.setAttribute('color', new THREE.Float32BufferAttribute(col, 4));
       g.setAttribute('trl', new THREE.Float32BufferAttribute(trl, 3));
       g.setIndex(idx); g.computeVertexNormals(); g.computeBoundingSphere();
-      t.ribbon = new THREE.Mesh(g, this.ribbonMat); t.ribbon.renderOrder = 1; t.ribbon.receiveShadow = this.q.shadows;
-      this.root.add(t.ribbon);
+      out.rib = g;
     }
-    // jumps and rollers whose centre is on this tile
+    // jumps, rollers and berms whose centre is in this chunk (src/lod.js featureGrid: polar grids for berms)
     const fl = (this.featureList || []).filter((f) => inside(f));
     if (fl.length) {
       const fp = [], fi = [], fc = [];
       for (const f of fl) {
-        const A = f.len / 2 + 0.5, B = f.halfW + 1.6, n0 = Math.ceil((2 * A) / 0.4), nb = 8;
-        // LOD: along a jump or roller keep a cross-section only where its shape bends (flat decks and run-outs
-        // thin to ≤ 1.2 m, within 1.5 cm of the full mesh); berms curve in plan, so they keep every 0.4 m
-        const at = (i) => -A + (2 * A * i) / n0;
-        const cols = f.kind === 'berm' ? Array.from({ length: n0 + 1 }, (_, i) => i) : thinProfile(n0 + 1, at, (i) => featureProfile(f, at(i)) || 0);
-        const na = cols.length - 1, base = fp.length / 3, hs = [];
-        for (let j = 0; j <= nb; j++) for (const ci of cols) {
-          const a = at(ci), bb = -B + (2 * B * j) / nb;
-          const x = f.x + f.dx * a - f.dz * bb, z = f.z + f.dz * a + f.dx * bb;
-          const hgt = featureHeight(f, x, z);
-          hs.push(hgt);
+        const gr = featureGrid(f, far, featureProfile, featureHeight);
+        featureCells(gr, fp.length / 3, fi);
+        for (let k = 0; k < gr.hs.length; k++) {
+          const x = gr.xs[k], z = gr.zs[k], hgt = gr.hs[k];
           fp.push(x, this.terrain.base(x, z) + hgt + 0.04 - (hgt < 0.02 ? 0.06 : 0), z);
           const shade = 0.82 + Math.min(0.25, hgt * 0.12);
           fc.push(0.52 * shade, 0.38 * shade, 0.25 * shade);
         }
-        // cells that are flat at all four corners sit under the ground: don't draw them
-        for (let j = 0; j < nb; j++) for (let i = 0; i < na; i++) {
-          const o = j * (na + 1) + i;
-          if (hs[o] < 0.02 && hs[o + 1] < 0.02 && hs[o + na + 1] < 0.02 && hs[o + na + 2] < 0.02) continue;
-          const a = base + o, b = a + 1, c = a + na + 1, d = c + 1; fi.push(a, c, b, b, c, d);
-        }
       }
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(fp, 3));
-      g.setAttribute('color', new THREE.Float32BufferAttribute(fc, 3));
-      g.setIndex(fi); g.computeVertexNormals(); g.computeBoundingSphere();
-      t.feat = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
-      t.feat.castShadow = this.q.shadows; t.feat.receiveShadow = this.q.shadows;
-      this.root.add(t.feat);
+      if (fi.length) {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(fp, 3));
+        g.setAttribute('color', new THREE.Float32BufferAttribute(fc, 3));
+        g.setIndex(fi); g.computeVertexNormals(); g.computeBoundingSphere();
+        out.feat = g;
+      }
     }
-    // lifts and signs that touch this tile can go up now
-    this.buildLifts();
-    this.buildSigns();
+    return out;
   }
-  ribbon(pts, tr, pos, col, idx, trl, color) {
+  ribbon(pts, tr, pos, col, idx, trl, color, far = false) {
     // five across: shoulder, tread edge, centre (the rut), tread edge, shoulder. The shoulders reach the
     // natural ground (TREAD.SH past the edge), so the benched tread and its fill read as one surface.
-    const half = tr.width / 2, base = pos.length / 3, W = [-(half + TREAD.SH), -half, 0, half, half + TREAD.SH];
+    // Far away three do (shoulder, centre, shoulder): the shader draws the edges from trl either way.
+    const half = tr.width / 2, base = pos.length / 3, W = far ? [-(half + TREAD.SH), 0, half + TREAD.SH] : [-(half + TREAD.SH), -half, 0, half, half + TREAD.SH], nw = W.length;
     for (let i = 0; i < pts.length; i++) {
       const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
       let dx = b.x - a.x, dz = b.z - a.z; const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
@@ -781,7 +821,7 @@ export class World {
         col.push(color.r, color.g, color.b, 0.92);
         trl.push(w, p.s || 0, half);
       }
-      if (i) { for (let q = 0; q < 4; q++) { const a0 = base + (i - 1) * 5 + q, a1 = a0 + 1, b0 = a0 + 5, b1 = b0 + 1; idx.push(a0, a1, b0, a1, b1, b0); } }
+      if (i) { for (let q = 0; q < nw - 1; q++) { const a0 = base + (i - 1) * nw + q, a1 = a0 + 1, b0 = a0 + nw, b1 = b0 + 1; idx.push(a0, a1, b0, a1, b1, b0); } }
     }
   }
 
