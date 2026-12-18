@@ -124,3 +124,14 @@ test('the relay drops: riding together carries on over the link; a dropped link 
   assert.equal(a.link('r1').route, 'direct');
   assert.ok(LINK_QUIET < 12000);
 });
+
+test('a rider kept only for their direct link is dropped as soon as that link goes (not 12 s later)', async () => {
+  const w = await world(2);
+  const [a, b] = w.cs;
+  // r0 leaves the room (presence says gone) but the link is still up for a moment: kept
+  w.h.all.find((t) => t.me.id === 'r0' && t === a.t).leave();
+  assert.ok(b.peers.has('r0'), 'kept while the link is alive');
+  // then the link closes (the tab went): gone at once
+  w.net.cut('r0', 'r1');
+  assert.equal(b.peers.has('r0'), false);
+});
