@@ -39,6 +39,46 @@ function ik(root, end, l1, l2, pole) {
   return root.clone().addScaledVector(dir, a).addScaledVector(side, h);
 }
 
+// Fewer draw calls: merge a group's rigid meshes that share a material into one mesh (the rider used to be
+// ~80 draw calls, twice that with shadows). Meshes in `skip` (posed every frame) are left alone.
+export function mergeGeometries(gs) {
+  let nv = 0, ni = 0;
+  for (const g of gs) { nv += g.attributes.position.count; ni += g.index ? g.index.count : g.attributes.position.count; }
+  const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), uv = new Float32Array(nv * 2);
+  const idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
+  let v = 0, i = 0;
+  for (const g of gs) {
+    const P = g.attributes.position, N = g.attributes.normal, U = g.attributes.uv, n = P.count;
+    pos.set(P.array.subarray(0, n * 3), v * 3);
+    if (N) nor.set(N.array.subarray(0, n * 3), v * 3);
+    if (U) uv.set(U.array.subarray(0, n * 2), v * 2);
+    if (g.index) { const a = g.index.array; for (let k = 0; k < g.index.count; k++) idx[i++] = a[k] + v; }
+    else for (let k = 0; k < n; k++) idx[i++] = v + k;
+    v += n;
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  out.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  out.setIndex(new THREE.BufferAttribute(idx, 1));
+  out.computeBoundingSphere();
+  return out;
+}
+export function bake(group, skip = new Set()) {
+  const byMat = new Map();
+  for (const c of group.children) if (c.isMesh && !skip.has(c)) { if (!byMat.has(c.material)) byMat.set(c.material, []); byMat.get(c.material).push(c); }
+  for (const [mat, ms] of byMat) {
+    if (ms.length < 2) continue;
+    const gs = ms.map((m) => { m.updateMatrix(); const g = m.geometry.clone(); g.applyMatrix4(m.matrix); return g; });
+    for (const m of ms) group.remove(m);
+    const merged = new THREE.Mesh(mergeGeometries(gs), mat);
+    merged.castShadow = ms.some((m) => m.castShadow);
+    for (const g of gs) g.dispose();
+    group.add(merged);
+  }
+  return group;
+}
+
 // tyre with a row of knobs: a torus whose outer tread is pushed out on every other segment
 let tyreGeo = null;
 function knobbyTyre() {
@@ -83,10 +123,10 @@ export function buildRider({ frameColor = '#ff6a1a', jersey = '#1f6feb', helmet:
     const rotor = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.095, 0.006, 24, 1, true), alloyM); rotor.rotation.z = Math.PI / 2; rotor.position.x = -0.055;
     const rotorHub = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.008, 10), blackM); rotorHub.rotation.z = Math.PI / 2; rotorHub.position.x = -0.055;
     const rim = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.012, 6, 32), rimM); rim.rotation.y = Math.PI / 2;
-    const spokes = new THREE.Group();
-    for (let i = 0; i < 8; i++) { const s = tube(rimM, 0.004); place(s, V(0, 0, 0), V(0, Math.cos(i * Math.PI / 4) * 0.3, Math.sin(i * Math.PI / 4) * 0.3)); spokes.add(s); }
+    const spokes = [];
+    for (let i = 0; i < 8; i++) { const s = tube(rimM, 0.004); place(s, V(0, 0, 0), V(0, Math.cos(i * Math.PI / 4) * 0.3, Math.sin(i * Math.PI / 4) * 0.3)); spokes.push(s); }
     const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.12, 10), alloyM); hub.rotation.z = Math.PI / 2;
-    w.add(tyre, rim, spokes, hub, rotor, rotorHub);
+    w.add(tyre, rim, ...spokes, hub, rotor, rotorHub);
     if (z > 0) { const cassette = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.03, 0.04, 14), alloyM); cassette.rotation.z = Math.PI / 2; cassette.position.x = 0.06; w.add(cassette); }
     // brake caliper sits on the frame/fork, not the spinning wheel
     const cal = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.05, 0.07), blackM); cal.position.set(-0.07, 0.37 + 0.07, z + (z > 0 ? 0.05 : 0.05));
@@ -145,6 +185,9 @@ export function buildRider({ frameColor = '#ff6a1a', jersey = '#1f6feb', helmet:
   pack.add(packBody, packFlap, strap); body.add(pack);
   for (const a of armsR) body.add(a.up, a.lo, a.hand);
 
+  // merge everything rigid: wheels, fork lowers and crown, rear end, frame, helmet, pack
+  for (const w of wheels) bake(w);
+  bake(lowers); bake(front); bake(rear); bake(bike, new Set(seatstays.map((x) => x.t))); bake(head); bake(pack);
   g.userData = { bike, wheels, crank, arms, body, torso, pelvis, head, legs, armsR, pack, P, front, lowers, rear, seatstays, HB0, STEER_AXIS, FORK_AXIS, PIVOT };
   return g;
 }

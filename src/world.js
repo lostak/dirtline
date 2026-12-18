@@ -1,11 +1,12 @@
 // The streamed world: terrain tiles (heights, imagery, trees, trail ribbons, jumps) around the rider,
 // a low-detail backdrop of the surrounding mountains, and lifts. Physics queries go through here too.
+import { thinRun, thinProfile } from './lod.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { tileAt, tilesAround, pxToLat, pxToLon, tileKey, hashStr } from './geo.js';
 import { Terrain } from './terrain.js';
 import { buildGrid } from './grid.js';
 import { TERRAIN_URL, IMAGERY, tileUrl } from './loader.js';
-import { TrailIndex, FeatureIndex, planFeatures, featureHeight, DIFF, UNRATED, pointAt } from './trails.js';
+import { TrailIndex, FeatureIndex, planFeatures, featureHeight, featureProfile, DIFF, UNRATED, pointAt } from './trails.js';
 
 const Z = 14, BZ = 11;
 
@@ -697,12 +698,13 @@ export class World {
     const inside = (p) => p.x >= x0 && p.x < x1 && p.z >= z0 && p.z < z1;
     const pos = [], col = [], idx = [], trl = [];
     const dirt = new THREE.Color('#7a5a3c'), dirtDark = new THREE.Color('#5b412a'), track = new THREE.Color('#8d7b66');
+    const ground = (x, z) => this.terrain.height(x, z);   // ribbons keep a vertex where the line bends or the ground does (src/lod.js)
     for (const tr of this.trails) {
       if (tr.kind === 'run' || !tr.samples) continue;
       const S = tr.samples;
       let run = [];
       const flush = () => {
-        if (run.length >= 2) this.ribbon(run, tr, pos, col, idx, trl, tr.kind === 'track' ? track : tr.kind === 'mtb' ? dirtDark : dirt);
+        if (run.length >= 2) this.ribbon(thinRun(run, ground), tr, pos, col, idx, trl, tr.kind === 'track' ? track : tr.kind === 'mtb' ? dirtDark : dirt);
         run = [];
       };
       for (let i = 0; i < S.length; i++) {
@@ -725,17 +727,27 @@ export class World {
     if (fl.length) {
       const fp = [], fi = [], fc = [];
       for (const f of fl) {
-        const A = f.len / 2 + 0.5, B = f.halfW + 1.6, na = Math.ceil((2 * A) / 0.4), nb = 8;
-        const base = fp.length / 3;
-        for (let j = 0; j <= nb; j++) for (let i = 0; i <= na; i++) {
-          const a = -A + (2 * A * i) / na, bb = -B + (2 * B * j) / nb;
+        const A = f.len / 2 + 0.5, B = f.halfW + 1.6, n0 = Math.ceil((2 * A) / 0.4), nb = 8;
+        // LOD: along a jump or roller keep a cross-section only where its shape bends (flat decks and run-outs
+        // thin to ≤ 1.2 m, within 1.5 cm of the full mesh); berms curve in plan, so they keep every 0.4 m
+        const at = (i) => -A + (2 * A * i) / n0;
+        const cols = f.kind === 'berm' ? Array.from({ length: n0 + 1 }, (_, i) => i) : thinProfile(n0 + 1, at, (i) => featureProfile(f, at(i)) || 0);
+        const na = cols.length - 1, base = fp.length / 3, hs = [];
+        for (let j = 0; j <= nb; j++) for (const ci of cols) {
+          const a = at(ci), bb = -B + (2 * B * j) / nb;
           const x = f.x + f.dx * a - f.dz * bb, z = f.z + f.dz * a + f.dx * bb;
           const hgt = featureHeight(f, x, z);
+          hs.push(hgt);
           fp.push(x, this.terrain.ground(x, z) + hgt + 0.04 - (hgt < 0.02 ? 0.06 : 0), z);
           const shade = 0.82 + Math.min(0.25, hgt * 0.12);
           fc.push(0.52 * shade, 0.38 * shade, 0.25 * shade);
         }
-        for (let j = 0; j < nb; j++) for (let i = 0; i < na; i++) { const a = base + j * (na + 1) + i, b = a + 1, c = a + na + 1, d = c + 1; fi.push(a, c, b, b, c, d); }
+        // cells that are flat at all four corners sit under the ground: don't draw them
+        for (let j = 0; j < nb; j++) for (let i = 0; i < na; i++) {
+          const o = j * (na + 1) + i;
+          if (hs[o] < 0.02 && hs[o + 1] < 0.02 && hs[o + na + 1] < 0.02 && hs[o + na + 2] < 0.02) continue;
+          const a = base + o, b = a + 1, c = a + na + 1, d = c + 1; fi.push(a, c, b, b, c, d);
+        }
       }
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(fp, 3));

@@ -104,6 +104,7 @@ kbd{font:600 12px Inter;padding:1px 6px;border-radius:6px;border:1px solid var(-
 /* ---------- HUD ---------- */
 #hud{position:fixed;inset:0;pointer-events:none;z-index:5}
 #hud > *{pointer-events:auto}
+#perfLine{font:600 12px ui-monospace,Menlo,Consolas,monospace;opacity:.85;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #hudTL{position:absolute;top:calc(14px + var(--sat));left:calc(14px + var(--sal));padding:10px 14px;max-width:min(52vw,420px)}
 #placeName{font:700 15px Inter;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #trailName{font:700 24px "Barlow Condensed";display:flex;align-items:center;gap:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -421,7 +422,7 @@ body.touch #prompt{bottom:calc(190px + var(--sab))}
 </div>
 
 <div id="hud" class="hide">
-  <div id="hudTL" class="glass"><div id="placeName"></div><div id="trailName"><span class="dif dn"></span><span>Freeride</span></div></div>
+  <div id="hudTL" class="glass"><div id="placeName"></div><div id="trailName"><span class="dif dn"></span><span>Freeride</span></div><div id="perfLine" class="hide" aria-live="off"></div></div>
   <div id="hudTR">
     <button class="icon-btn" id="bTrails" title="Trails and lifts (T)" aria-label="Trails and lifts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 20l6-14 4 8 3-5 5 11z"/></svg></button>
     <button class="icon-btn" id="bProf" title="Rider: level, achievements, garage (B)" aria-label="Rider progress"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="M8 6H5v1a3 3 0 0 0 3 3M16 6h3v1a3 3 0 0 1-3 3M12 13v4M8.5 20h7M10 17h4"/></svg><span id="profLvl" class="lvlb">1</span></button>
@@ -515,6 +516,7 @@ body.touch #prompt{bottom:calc(190px + var(--sab))}
     <div class="set"><label>Bike and kit<small>Frames, jerseys, helmets and rims you've unlocked</small></label><button class="btn sm" id="openGarage">Garage</button></div>
     <div class="set"><label>Camera height</label><div class="seg" data-set="cam"><button data-v="low">Low</button><button data-v="mid">Medium</button><button data-v="high">High</button></div></div>
     <div class="set"><label>Light</label><div class="seg" data-set="light"><button data-v="day">Day</button><button data-v="golden">Golden</button><button data-v="overcast">Overcast</button><button data-v="dusk">Dusk</button></div></div>
+    <div class="set"><label>Frame rate<small>FPS, 1% low, CPU time and draw calls (F3)</small></label><div class="seg" data-set="fps"><button data-v="0">Hide</button><button data-v="1">Show</button></div></div>
     <div class="set"><label>Sound</label><div class="seg" data-set="sound"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
     <div class="set"><label>Rumble<small>Controller rumble, phone buzz on hard landings</small></label><div class="seg" data-set="rumble"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
     <div class="sec lbset">Online</div>
@@ -531,7 +533,7 @@ body.touch #prompt{bottom:calc(190px + var(--sab))}
       <kbd>Shift</kbd><span>Sprint · <kbd>Ctrl</kbd> tuck</span>
       <kbd>E</kbd><span>Ride the lift</span>
       <kbd>T</kbd><span>Trails and lifts · <kbd>M</kbd> trail map · <kbd>P</kbd> riders · <kbd>B</kbd> rider progress · <kbd>R</kbd> restart run</span>
-      <kbd>C</kbd><span>Camera · <kbd>Esc</kbd> map</span>
+      <kbd>C</kbd><span>Camera · <kbd>Esc</kbd> map · <kbd>F3</kbd> frame rate</span>
       <kbd>V</kbd><span>Replay the last 30 s (or your run, from its result) · in a replay: <kbd>Space</kbd> pause, <kbd>← →</kbd> skip, <kbd>C</kbd> camera, <kbd>F</kbd> photo</span>
       <kbd>Controller</kbd><span>Left stick steer (in the air: spin, nose up/down) · <kbd>RT</kbd> pedal · <kbd>LT</kbd> or <kbd>B</kbd> brake · <kbd>A</kbd> hop · <kbd>X</kbd> whip · <kbd>RB</kbd> sprint · <kbd>LB</kbd> tuck · <kbd>Y</kbd> camera · <kbd>View</kbd> replay</span>
       <kbd class="tonly">Touch</kbd><span class="tonly">Push the left pad all the way up to sprint · hold TUCK to tuck · tap the view to skip a lift · restart a run from Trails</span>

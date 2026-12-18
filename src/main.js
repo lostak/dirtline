@@ -17,7 +17,7 @@ import { FEATURED, findFeatured } from './spots.js';
 import { Sound } from './sound.js';
 import { Pad, merge as mergeInput, rumbleFor, phoneBuzz } from './pad.js';
 import { Tutorial } from './tutorial.js';
-import { ResScaler } from './perf.js';
+import { ResScaler, FrameStats } from './perf.js';
 import { Post } from './post.js';
 let post = null;
 import { Dust, Tracks } from './fx.js';
@@ -44,7 +44,7 @@ const autoQuality = () => {
   if (isTouch) return (navigator.deviceMemory || 4) >= 6 && Math.min(screen.width, screen.height) >= 600 ? 'medium' : 'low';
   return (navigator.hardwareConcurrency || 4) >= 8 ? 'high' : 'medium';
 };
-const settings = Object.assign({ frame: 'orange', jersey: 'blue', quality: autoQuality(), assist: '1', autoLevel: '1', units: /US|LR|MM/.test(navigator.language || '') ? 'imperial' : 'metric', imagery: 'esri', sound: '1', rumble: '1', tutDone: '', online: '1', rider: '', light: 'day', cam: 'mid', helmet: 'white', rims: 'alloy' },
+const settings = Object.assign({ frame: 'orange', jersey: 'blue', quality: autoQuality(), assist: '1', autoLevel: '1', units: /US|LR|MM/.test(navigator.language || '') ? 'imperial' : 'metric', imagery: 'esri', sound: '1', rumble: '1', fps: '0', tutDone: '', online: '1', rider: '', light: 'day', cam: 'mid', helmet: 'white', rims: 'alloy' },
   JSON.parse(localStorage.getItem('dirtline:settings') || '{}'));
 if (!settings.rider || !NAME_RE.test(settings.rider)) settings.rider = riderName();
 const board = new Board({ enabled: () => settings.online === '1', name: () => settings.rider });
@@ -138,6 +138,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyB') { togglePanel('prof'); if (openPanel === 'prof') profile.render(); }
   if (e.code === 'KeyP' && together.on) { togglePanel('crew'); if (openPanel === 'crew') together.renderPanel(); }
   if (e.code === 'KeyC') cycleCam();
+  if (e.code === 'F3') { e.preventDefault(); settings.fps = settings.fps === '1' ? '0' : '1'; saveSettings(); renderSettings(); }
   if (e.code === 'KeyE') rideLift();
   if (e.code === 'KeyR') restartRun();
   if (e.code === 'Escape') { if (tmap.isOpen) toggleMap(); else if (openPanel) togglePanel(openPanel); else exitRide(); }
@@ -1169,11 +1170,30 @@ function measureRoutes() {
   if (changed.length) { world.refreshSigns(changed); renderTrails(); }
 }
 
+// frame statistics: FPS, 1% low and the game's own CPU time per frame (update + render submit); the
+// overlay (F3 / Settings > Frame rate) and the perf tests read them
+const stats = new FrameStats(240);
+let statsT = 0;
+function showStats(dt) {
+  statsT += dt;
+  const el = $('perfLine'), on = settings.fps === '1';
+  if (el.classList.contains('hide') === on) el.classList.toggle('hide', !on);
+  if (!on || statsT < 0.5) return;
+  statsT = 0;
+  const info = S.renderer.info.render;
+  el.textContent = `${Math.round(stats.fps())} FPS · 1% ${Math.round(stats.low())} · CPU ${stats.cpuMs().toFixed(1)} ms · ${info.calls} calls · ${(info.triangles / 1000).toFixed(0)}k tris · ${Math.round(scaler.scale * 100)}%`;
+}
 function frame() {
   requestAnimationFrame(frame);
   const now = performance.now(), ms = now - lastFrame; lastFrame = now;
   const dt = Math.min(0.05, ms / 1000);
   if (mode !== 'ride' || !world || !bike) return;
+  // count every pass of the frame (the post pass would otherwise reset the counters to its own one call)
+  S.renderer.info.autoReset = false; S.renderer.info.reset();
+  try { frameBody(now, ms, dt); } finally { stats.push(ms, performance.now() - now); }
+  showStats(dt);
+}
+function frameBody(now, ms, dt) {
   const s = scaler.sample(ms); if (s) resize();
   readInput();
   if (replay) stepReplay(dt);
@@ -1399,4 +1419,4 @@ if (qs.get('at')) {
   const challenge = g && g.length ? { ghost: g, time: Number(qs.get('gt')) || 0 } : null;
   if (Number.isFinite(lat) && Number.isFinite(lon)) startRide({ ...(f || {}), name: qs.get('n') || (f && f.name) || 'Trails', lat, lon, trail: qs.get('t') || undefined, challenge, crew: (qs.get('crew') || '').toUpperCase() || undefined, daily: /^\d{4}-\d\d-\d\d$/.test(qs.get('d') || '') ? qs.get('d') : undefined });
 } else showPicker();
-window.__dirtline = { input: inp, sound, feel, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; Q = QUALITY[q]; resize(); }, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account };
+window.__dirtline = { input: inp, sound, feel, stats, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; Q = QUALITY[q]; resize(); }, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account };
