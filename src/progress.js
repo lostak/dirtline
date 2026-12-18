@@ -2,6 +2,7 @@
 // main.js feeds it what happens on the bike and shows what it returns. Saved in localStorage now;
 // shaped as one JSON blob so it can sync to an account later.
 
+import { logDaily, cleanDailyLog, mergeDailyLog } from './daily.js';
 // Gear. `free` items are always there; the rest unlock with an achievement or a rider level.
 export const GEAR = {
   frame: [
@@ -116,12 +117,14 @@ export class Progress {
     // every day you finished the daily trail (UTC day keys), for the streak in the Garage
     this.dailyDays = new Set(Array.isArray(d.dailyDays) ? d.dailyDays : []);
     if (this.dailyDone) this.dailyDays.add(this.dailyDone);
+    // your time, tries and medal on every daily (src/daily.js logDaily), for the Daily calendar
+    this.dailyLog = cleanDailyLog(d.dailyLog);
     // best medal per trail: 1 bronze, 2 silver, 3 gold
     this.medals = {};
     if (d.medals && typeof d.medals === 'object') for (const [k, v] of Object.entries(d.medals)) if (v >= 1 && v <= 3) this.medals[k] = v | 0;
   }
   toJSON() {
-    return { v: 1, dailyDone: this.dailyDone || null, dailyDays: [...this.dailyDays].sort().slice(-400), stats: this.stats, trails: [...this.trails].slice(-3000), places: [...this.places].slice(-500), clearedAt: [...this.clearedAt], medals: this.medals, unlocked: this.unlocked, updated: this.updated };
+    return { v: 1, dailyDone: this.dailyDone || null, dailyDays: [...this.dailyDays].sort().slice(-400), dailyLog: cleanDailyLog(this.dailyLog), stats: this.stats, trails: [...this.trails].slice(-3000), places: [...this.places].slice(-500), clearedAt: [...this.clearedAt], medals: this.medals, unlocked: this.unlocked, updated: this.updated };
   }
   save(force = false) {
     if (!this.dirty && !force) return;
@@ -136,6 +139,7 @@ export class Progress {
     for (const p of o.places || []) this.places.add(p);
     for (const c of o.clearedAt || []) this.clearedAt.add(c);
     for (const d of o.dailyDays || []) this.dailyDays.add(d);
+    if (o.dailyLog) this.dailyLog = mergeDailyLog(this.dailyLog, o.dailyLog);
     if (o.dailyDone) { this.dailyDays.add(o.dailyDone); if (!this.dailyDone || o.dailyDone > this.dailyDone) this.dailyDone = o.dailyDone; }
     for (const [k, v] of Object.entries(o.medals || {})) if (v >= 1 && v <= 3 && v > (this.medals[k] || 0)) this.medals[k] = v | 0;
     for (const [id, at] of Object.entries(o.unlocked || {})) if (!this.unlocked[id]) this.unlocked[id] = at;
@@ -156,6 +160,13 @@ export class Progress {
   // how many trails you hold each medal on (your best per trail)
   medalCounts() { const c = { gold: 0, silver: 0, bronze: 0 }; for (const m of Object.values(this.medals)) c[['', 'bronze', 'silver', 'gold'][m]]++; return c; }
   dailyFinished(day) { if (!day) return; this.dailyDone = day; this.dailyDays.add(day); this.dirty = true; }
+  // a finished daily run: logged under its day; only a run on the day itself counts for the streak
+  dailyRun(r) {
+    const out = logDaily(this.dailyLog, r);
+    if (out && !out.late) this.dailyFinished(r.day);
+    if (out) this.dirty = true;
+    return out;
+  }
 
   // Returns newly unlocked achievements (and any level-ups as { level }).
   check() {

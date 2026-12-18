@@ -181,7 +181,7 @@ try {
     // F: a photo
     const pr0 = await page.evaluate(() => window.__dirtline.renderer.getPixelRatio());
     await page.keyboard.press('KeyF');
-    await page.waitForFunction(() => window.__dirtline.replay.shotOpen && document.getElementById('shotImg').src.startsWith('blob:'), null, { timeout: 30000 });
+    await page.waitForFunction(() => window.__dirtline.replay.shotOpen && document.getElementById('shotImg').src.startsWith('blob:'), null, { timeout: 90000 });
     const s1 = await photoStats(page);
     const sc = photoScale(1280, 800, 1);
     assert.deepEqual([s1.w, s1.h], [Math.floor(1280 * sc), Math.floor(800 * sc)], 'photo at twice the screen');

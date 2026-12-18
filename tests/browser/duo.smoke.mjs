@@ -5,6 +5,7 @@
 // - while rider A rolls down the hill, tab B draws A's bike every frame, moving at A's real speed
 //   (no freezes, no lurches), close behind where A really is, with wheels on B's ground;
 // - when A teleports ("Ride to" / a new trail) B's copy jumps there instead of sliding across;
+// - B can watch A from the Riders panel (camera follows A) and gets back by touching the controls;
 // - when A switches apps, B keeps A parked and tagged away; when A is back the tag clears;
 // - a group run A calls shows on B's banner; when both ride it, each sees the live order and time gap;
 // - when A leaves, B stops drawing them.
@@ -99,6 +100,26 @@ try {
   // grounded rider sits on B's ground
   const off = win.map((p) => Math.abs(p.y - p.g)).filter(Number.isFinite);
   assert.ok(Math.max(...off) < 0.6, `wheels off B's ground by up to ${Math.max(...off).toFixed(2)} m`);
+
+  // B watches A from the Riders panel: the camera goes to A; touching the controls brings it back
+  await B.page.bringToFront();
+  await B.page.evaluate(() => { const d = window.__dirtline; d.together.h.togglePanel('crew'); d.together.renderPanel(); });
+  await B.page.click('#crewList [data-watch]');
+  const cam = (P) => P.page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => {
+    const d = window.__dirtline, c = d.camera.position, m = [...d.together.models.values()][0], b = d.bike.p;
+    ok({ toA: m ? Math.hypot(c.x - m.position.x, c.z - m.position.z) : null, toMe: Math.hypot(c.x - b.x, c.z - b.z), bar: !document.getElementById('watchBar').classList.contains('hide'), text: document.getElementById('wbText').textContent, probe: window.__probe('#wbRide') });
+  }))));
+  await B.page.waitForTimeout(800);
+  const w1 = await cam(B);
+  console.log('watching:', JSON.stringify(w1));
+  assert.ok(w1.bar && /Watching Alpha/.test(w1.text), 'watch bar names A');
+  assert.ok(w1.toA < 15, `camera ${w1.toA.toFixed(1)} m from A`);
+  assert.deepEqual(w1.probe, [], 'Back to riding is on screen and uncovered');
+  await B.page.keyboard.down('KeyW'); await B.page.waitForTimeout(400); await B.page.keyboard.up('KeyW');
+  await B.page.waitForTimeout(800);
+  const w2 = await cam(B);
+  assert.ok(!w2.bar && w2.toMe < 15, `back on B's own bike (camera ${w2.toMe.toFixed(1)} m away)`);
+  await A.page.bringToFront();
 
   // teleport: A jumps 600 m across; B's copy goes straight there
   const to = await A.page.evaluate(() => { const d = window.__dirtline, b = d.bike; b.p.x += 600; b.p.y = d.world.height(b.p.x, b.p.z); return { x: b.p.x, z: b.p.z }; });
