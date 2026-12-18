@@ -267,9 +267,7 @@ function groundStep(world, b, inp, dt, ev) {
   b.vyPrev = { x: b.v.x, y: b.v.y, z: b.v.z };
   // pitch from where the two tyres actually sit: the front wheel climbs a lip (or drops off a crest) a
   // wheelbase before the rear does, so you leave a kicker already nose-up
-  const half = WHEELBASE / 2;
-  const hF = world.height(b.p.x + flat2.x * half, b.p.z + flat2.z * half), hR = world.height(b.p.x - flat2.x * half, b.p.z - flat2.z * half);
-  b.pitch = Math.atan2(hF - hR, WHEELBASE);
+  b.pitch = sitPitch(world, b.p, flat2);
   // lean into the turn on a critically damped spring (no flick when a laid-over scrub lands or the bars flip)
   { const LW = 12, want = clamp(Math.atan2(u * yawRate, G), -0.85, 0.85);
     b.leanV = (b.leanV || 0) + (LW * LW * (want - b.lean) - 2 * LW * (b.leanV || 0)) * dt; b.lean += b.leanV * dt; }
@@ -369,12 +367,19 @@ export function crash(b, ev, why, impact = 0) {
   ev.push({ type: 'crash', why, impact });
 }
 
+// the pitch of a bike standing at p facing flat: the slope between where its two tyres touch
+function sitPitch(world, p, flat) {
+  const half = WHEELBASE / 2;
+  return Math.atan2(world.height(p.x + flat.x * half, p.z + flat.z * half) - world.height(p.x - flat.x * half, p.z - flat.z * half), WHEELBASE);
+}
+
 export function respawn(world, b) {
   // a safe spot from a moment before the crash
   const s = b.safe.length > 3 ? b.safe[b.safe.length - 4] : b.safe[0];
   if (s) { b.p = { x: s.x, y: world.height(s.x, s.z), z: s.z }; b.yaw = s.yaw; }
   b.safe = s ? [s] : [];
-  b.v = { x: 0, y: 0, z: 0 }; b.crashed = 0; b.pitch = 0; b.lean = 0; b.grounded = true; b.air = null; b.skid = 0;
+  // stood on the slope as it is, so the first step doesn't tip the bike (a snap on screen at 144 Hz, Dec 18)
+  b.v = { x: 0, y: 0, z: 0 }; b.crashed = 0; b.pitch = sitPitch(world, b.p, forwardOf(b.yaw)); b.lean = 0; b.grounded = true; b.air = null; b.skid = 0;
   settle(b);
 }
 function settle(b) {
@@ -385,7 +390,7 @@ function settle(b) {
 // Place the bike at (x, z) facing yaw, at rest.
 export function placeBike(world, b, x, z, yaw) {
   b.p = { x, y: world.height(x, z), z }; b.v = { x: 0, y: 0, z: 0 }; b.yaw = yaw;
-  b.grounded = true; b.air = null; b.crashed = 0; b.pitch = 0; b.lean = 0; b.safe = [{ x, y: b.p.y, z, yaw }]; b.charge = 0; b.hopHeld = false;
+  b.grounded = true; b.air = null; b.crashed = 0; b.pitch = sitPitch(world, b.p, forwardOf(yaw)); b.lean = 0; b.safe = [{ x, y: b.p.y, z, yaw }]; b.charge = 0; b.hopHeld = false;
   settle(b);
 }
 
