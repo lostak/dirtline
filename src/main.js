@@ -9,7 +9,7 @@ import { route, submitFor, allowMenu } from './keys.js';
 import { TrailMap } from './trailmap.js';
 import { World, QUALITY } from './world.js';
 import { areaQuery, parseArea, DIFF } from './trails.js';
-import { newBike, step, placeBike, forwardOf, TUNING, SUSP } from './bike.js';
+import { newBike, step, placeBike, forwardOf, TUNING, SUSP, blendPose } from './bike.js';
 import { buildRider, poseRider } from './model.js';
 import { mergeRoutes, listRoutes, routeStats, Run, Records, fmtTime, ghostAt, encodeGhost, decodeGhost, medalTimes, medalFor, MEDALS } from './runs.js';
 import { Globe } from './globe.js';
@@ -1194,8 +1194,23 @@ function frame() {
   if (mode !== 'ride' || !world || !bike) return;
   // count every pass of the frame (the post pass would otherwise reset the counters to its own one call)
   S.renderer.info.autoReset = false; S.renderer.info.reset();
-  try { frameBody(now, ms, dt); } finally { stats.push(ms, performance.now() - now); }
+  try { frameBody(now, ms, dt); } finally { blendOut(); stats.push(ms, performance.now() - now); }
   showStats(dt);
+}
+// render interpolation: the physics state is put back right after the frame is drawn
+const prevS = { x: NaN }, realS = {}, drawS = {};
+let blended = false;
+function snap(o) { o.x = bike.p.x; o.y = bike.p.y; o.z = bike.p.z; o.yaw = bike.yaw; o.pitch = bike.pitch; o.lean = bike.lean; o.wheel = bike.wheel; }
+function blendIn(k) {
+  snap(realS);
+  if (!blendPose(prevS, realS, k, drawS)) return;                 // also refuses across a respawn or teleport
+  bike.p.x = drawS.x; bike.p.y = drawS.y; bike.p.z = drawS.z; bike.yaw = drawS.yaw; bike.pitch = drawS.pitch; bike.lean = drawS.lean; bike.wheel = drawS.wheel;
+  blended = true;
+}
+function blendOut() {
+  if (!blended) return;
+  blended = false;
+  bike.p.x = realS.x; bike.p.y = realS.y; bike.p.z = realS.z; bike.yaw = realS.yaw; bike.pitch = realS.pitch; bike.lean = realS.lean; bike.wheel = realS.wheel;
 }
 function frameBody(now, ms, dt) {
   const s = scaler.sample(ms); if (s) resize();
@@ -1217,6 +1232,7 @@ function frameBody(now, ms, dt) {
     acc += dt;
     while (acc >= DT) {
       acc -= DT;
+      snap(prevS);
       const evs = step(world, bike, inp, DT);
       for (const ev of evs) { onEvent(ev); feel(ev); }
     }
@@ -1232,6 +1248,8 @@ function frameBody(now, ms, dt) {
     }
     if (tut && tut.tick(bike, inp)) { sound.chime(true); showTut(); }
   }
+  // draw the bike between its last two physics steps (120 Hz), so 75/90/144 Hz screens get even motion
+  if (!replay && !ride.lift && !ride.hold) blendIn(acc / DT);
   const at = replay ? replay.f : bike.p;
   world.update(at.x, at.z);
   measureRoutes();

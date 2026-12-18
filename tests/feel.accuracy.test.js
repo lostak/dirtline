@@ -139,3 +139,15 @@ test('brake slide: full brake + full lock pivots the bike 1.1 rad/s faster than 
   // a light brake (≤ 0.5) never slides
   const light = go(0.5); assert.ok(light.slip < 0.12, `light brake: ${light.slip}`);
 });
+
+import { blendPose } from '../src/bike.js';
+test('render interpolation: halfway between steps, angles the short way round, never across a teleport', () => {
+  const prev = { x: 0, y: 10, z: 0, yaw: 3.1, pitch: 0.1, lean: 0.2, wheel: 4 }, cur = { x: 0.1, y: 9.9, z: -0.2, yaw: -3.1, pitch: 0.2, lean: 0.4, wheel: 4.5 };
+  const out = {};
+  assert.equal(blendPose(prev, cur, 0.5, out), true);
+  near(out.x, 0.05, 1e-12); near(out.y, 9.95, 1e-12); near(out.z, -0.1, 1e-12);
+  near(Math.abs(Math.atan2(Math.sin(out.yaw), Math.cos(out.yaw))), Math.PI, 1e-9, 'yaw through ±π, not through 0');
+  near(out.lean, 0.3, 1e-12); near(out.wheel, 4.25, 1e-12); near(out.pitch, 0.15, 1e-12);
+  assert.equal(blendPose(prev, { ...cur, x: 50 }, 0.5, {}), false, 'teleport');
+  assert.equal(blendPose(prev, cur, 0, {}), false); assert.equal(blendPose({ x: NaN }, cur, 0.5, {}), false);
+});

@@ -385,3 +385,16 @@ function suspend(world, b, inp, dt, ev) {
   }
   b.susp = (b.suspF + b.suspR) / 2 - (sagF + sagR) / 2;
 }
+
+// Render interpolation: the pose to draw a fraction k (0..1) of the way from the previous physics step to the
+// current one (positions and wheel spin linearly, angles the short way round). Returns false and leaves out
+// alone when the two are more than `jump` metres apart (a respawn or a teleport: draw the new spot as is).
+export const POSE_KEYS = ['x', 'y', 'z', 'yaw', 'pitch', 'lean', 'wheel'];
+export function blendPose(prev, cur, k, out, jump = 3) {
+  if (!(k > 0 && k < 1) || Number.isNaN(prev.x) || Math.hypot(cur.x - prev.x, cur.y - prev.y, cur.z - prev.z) > jump) return false;
+  for (const key of POSE_KEYS) {
+    const d = cur[key] - prev[key];
+    out[key] = prev[key] + (key === 'yaw' || key === 'pitch' ? wrap(d) : d) * k;
+  }
+  return true;
+}
