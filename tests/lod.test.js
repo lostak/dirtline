@@ -142,3 +142,19 @@ test('a tile splits into DRESS.chunks² chunks that tile it exactly; rectDist is
   assert.equal(rectDist([0, 10, 0, 10], 13, 14), 5);
   assert.equal(rectDist([0, 10, 0, 10], -6, 5), 6);
 });
+
+// ---- trees: three levels of detail by distance to the tree's chunk ----
+import { TREE_LOD, treeGeo, treeGeometries } from '../src/world.js';
+test('trees: full within 400 m, light to 1 km, a spire beyond; each step at most half the triangles of the last', () => {
+  const G = treeGeometries(), tri = (g) => g.attributes.position.count / 3;
+  for (const kind of [0, 1]) {
+    const [n, m, f] = [10, TREE_LOD.near + 1, TREE_LOD.far + 1].map((d) => treeGeo(G, kind, d));
+    assert.ok(n !== m && m !== f, 'three distinct versions');
+    assert.ok(tri(m) <= tri(n) / 2 && tri(f) <= tri(m) / 2, `kind ${kind}: ${tri(n)} / ${tri(m)} / ${tri(f)}`);
+    // the far one keeps the silhouette: about as tall and as wide as the full tree
+    for (const g of [n, f]) g.computeBoundingBox();
+    const hn = n.boundingBox.max.y, hf = f.boundingBox.max.y, wn = n.boundingBox.max.x - n.boundingBox.min.x, wf = f.boundingBox.max.x - f.boundingBox.min.x;
+    assert.ok(Math.abs(hf / hn - 1) < 0.25, `height ${hf.toFixed(1)} vs ${hn.toFixed(1)}`);
+    assert.ok(Math.abs(wf / wn - 1) < 0.35, `width ${wf.toFixed(1)} vs ${wn.toFixed(1)}`);
+  }
+});

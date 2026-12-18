@@ -161,8 +161,11 @@ function tier(r, y, h, sides, seed) {
   }
   return g.translate(0, y + h / 2, 0);
 }
+// tree detail by distance from the rider to the tree's chunk (metres)
+export const TREE_LOD = { chunks: 2, near: 400, far: 1000 };
+export const treeGeo = (G, kind, d) => (kind ? (d < TREE_LOD.near ? G.broad : d < TREE_LOD.far ? G.broadLo : G.broadFar) : (d < TREE_LOD.near ? G.conifer : d < TREE_LOD.far ? G.coniferLo : G.coniferFar));
 let treeGeos = null;
-function treeGeometries() {
+export function treeGeometries() {
   if (treeGeos) return treeGeos;
   const bark = lin('#4a3626'), barkDark = lin('#2e2118');
   const trunk = (r0, r1, h) => shade(new THREE.CylinderGeometry(r0, r1, h, 4, 1, true).translate(0, h / 2, 0), (x, y) => mixc(barkDark, bark, Math.min(1, y / h)));
@@ -188,7 +191,12 @@ function treeGeometries() {
   const coniferLo = mergeGeoms([[2.3, 1.6, 4.4], [1.6, 3.9, 3.6], [0.95, 6.0, 3.1]].map(([r, y, h], i) => shade(tier(r, y, h, 5, i), (x, py, z) => mixc(mixc(dark, mid, 0.45 + i * 0.12 + (py - y) / h * 0.3), tip, Math.max(0, Math.hypot(x, z) / r - 0.6) * 0.6))));
   coniferLo.computeBoundingSphere();
   const broadLo = mergeGeoms([blob(2.3, 0, 5.2, 0, 0.8)]); broadLo.computeBoundingSphere();
-  return (treeGeos = { conifer, broad, coniferLo, broadLo });
+  // distant versions (past TREE_LOD.far): a four-sided spire and an eight-faced crown, a few pixels tall there
+  const coniferFar = mergeGeoms([shade(tier(2.0, 1.2, 7.6, 4, 0), (x, py, z) => mixc(mixc(dark, mid, 0.5 + (py - 1.2) / 7.6 * 0.35), tip, Math.max(0, Math.hypot(x, z) / 2 - 0.6) * 0.5))]);
+  coniferFar.computeBoundingSphere();
+  const oct = new THREE.OctahedronGeometry(2.3, 0); oct.scale(1, 0.86, 1); oct.translate(0, 5.2, 0);
+  const broadFar = mergeGeoms([shade(oct, (px, py) => mixc(leafDark, leaf, 0.5 + (py - 5.2) / 2 * 0.5))]); broadFar.computeBoundingSphere();
+  return (treeGeos = { conifer, broad, coniferLo, broadLo, coniferFar, broadFar });
 }
 // wind: the top of every tree sways a little, each on its own phase (cheap: a few lines in the vertex shader)
 export const wind = { value: 0 };
@@ -386,13 +394,14 @@ export class World {
         const b = t.bounds || (t.bounds = this.tileBounds(t));
         if (Math.hypot(x - t.meshAt.x, z - t.meshAt.z) > Math.max(40, 0.25 * rectDist(b, x, z))) this.queueBuild(t);
       }
-      // trees: full detail within ~400 m of the rider, the light version beyond
+      // trees, per chunk of a tile: full detail near the rider, a light version further out, a spire far away
       const G = treeGeometries();
       for (const t of this.tiles.values()) {
         if (!t.trees) continue;
-        const b = t.bounds || (t.bounds = this.tileBounds(t));
-        const dx = Math.max(b[0] - x, 0, x - b[1]), dz = Math.max(b[2] - z, 0, z - b[3]), near = dx * dx + dz * dz < 400 * 400;
-        for (const im of t.trees.children) { const g = im.userData.kind ? (near ? G.broad : G.broadLo) : (near ? G.conifer : G.coniferLo); if (im.geometry !== g) im.geometry = g; }
+        for (const im of t.trees.children) {
+          const g = treeGeo(G, im.userData.kind, rectDist(im.userData.b, x, z));
+          if (im.geometry !== g) im.geometry = g;
+        }
       }
     }
     // build a little each frame: never more than ~5 ms of mesh work
@@ -529,14 +538,23 @@ export class World {
       t.treePts.push(x, z, y, sc);
       n++;
     }
+    // one instanced mesh per species per chunk of the tile: each chunk picks its own detail and is culled
+    // on its own when it's off screen
     const grp = new THREE.Group(), col = new THREE.Color();
-    for (const [kind, geo, total] of [[0, G.conifer, n - nb], [1, G.broad, nb]]) {
+    const b = t.bounds || (t.bounds = this.tileBounds(t)), rects = chunkRects(b, TREE_LOD.chunks), ch = new Uint8Array(n);
+    for (let i = 0; i < n; i++) {
+      const fx = (keep[i * 4] - b[0]) / (b[1] - b[0]), fz = (keep[i * 4 + 2] - b[2]) / (b[3] - b[2]);
+      ch[i] = Math.min(TREE_LOD.chunks - 1, Math.max(0, Math.floor(fz * TREE_LOD.chunks))) * TREE_LOD.chunks + Math.min(TREE_LOD.chunks - 1, Math.max(0, Math.floor(fx * TREE_LOD.chunks)));
+    }
+    const F = this.focus;
+    for (let c = 0; c < rects.length; c++) for (const kind of [0, 1]) {
+      let total = 0; for (let i = 0; i < n; i++) if (sp[i] === kind && ch[i] === c) total++;
       if (!total) continue;
-      const im = new THREE.InstancedMesh(geo, this.treeMat, total);
-      im.userData.kind = kind;
+      const im = new THREE.InstancedMesh(treeGeo(G, kind, F ? rectDist(rects[c], F.x, F.z) : 0), this.treeMat, total);
+      im.userData.kind = kind; im.userData.b = rects[c];
       let k = 0;
       for (let i = 0; i < n; i++) {
-        if (sp[i] !== kind) continue;
+        if (sp[i] !== kind || ch[i] !== c) continue;
         const sc = keep[i * 4 + 3], tall = 0.88 + ((i * 7) % 6) * 0.05;
         q.setFromAxisAngle(up, (i * 2.399) % 6.283);
         s.set(sc, sc * tall, sc); p.set(keep[i * 4], keep[i * 4 + 1] - 0.3, keep[i * 4 + 2]);
