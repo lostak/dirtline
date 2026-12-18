@@ -270,7 +270,9 @@ function groundStep(world, b, inp, dt, ev) {
   const half = WHEELBASE / 2;
   const hF = world.height(b.p.x + flat2.x * half, b.p.z + flat2.z * half), hR = world.height(b.p.x - flat2.x * half, b.p.z - flat2.z * half);
   b.pitch = Math.atan2(hF - hR, WHEELBASE);
-  b.lean += (clamp(Math.atan2(u * yawRate, G), -0.85, 0.85) - b.lean) * Math.min(1, dt * 10);
+  // lean into the turn on a critically damped spring (no flick when a laid-over scrub lands or the bars flip)
+  { const LW = 12, want = clamp(Math.atan2(u * yawRate, G), -0.85, 0.85);
+    b.leanV = (b.leanV || 0) + (LW * LW * (want - b.lean) - 2 * LW * (b.leanV || 0)) * dt; b.lean += b.leanV * dt; }
   b.wheel += (u * dt) / WHEEL_R;
 }
 
@@ -316,7 +318,7 @@ function airStep(world, b, inp, dt, ev) {
   A.whip += (wt - A.whip) * Math.min(1, dt * (inp.trick ? 5 : 7));
   A.whipMax = Math.max(A.whipMax, A.whip);
   const lay = A.scrub ? A.scrub * 1.05 * Math.max(0, 1 - A.t / (SCRUB_T * 2)) : 0;   // scrub: bike laid over, then back up
-  b.lean += (A.whip + lay - b.lean) * Math.min(1, dt * 8);
+  { const LW = 13; b.leanV = (b.leanV || 0) + (LW * LW * (A.whip + lay - b.lean) - 2 * LW * (b.leanV || 0)) * dt; b.lean += b.leanV * dt; }
   b.wheel += (hs * dt) / WHEEL_R;
 
   const h = world.height(b.p.x, b.p.z);
@@ -377,7 +379,7 @@ export function respawn(world, b) {
 }
 function settle(b) {
   b.suspF = SUSP.travelF * SUSP.sag; b.suspR = SUSP.travelR * SUSP.sag; b.suspVF = b.suspVR = 0; b.gF = b.gR = null; b.vgF = b.vgR = 0;
-  b.load = 1; b.vyPrev = null; b.stance = 0.4; b.pumpT = 0; b.pumping = false; b.brakeOn = 0; b.yawRate = 0; b.yawOff = b.yawOffV = 0; b.pitchOff = b.pitchOffV = 0;
+  b.load = 1; b.vyPrev = null; b.stance = 0.4; b.pumpT = 0; b.pumping = false; b.brakeOn = 0; b.yawRate = 0; b.yawOff = b.yawOffV = 0; b.pitchOff = b.pitchOffV = 0; b.leanV = 0;
 }
 
 // Place the bike at (x, z) facing yaw, at rest.

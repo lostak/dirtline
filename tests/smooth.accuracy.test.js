@@ -30,7 +30,7 @@ function ride(world, b, secs, input, trees = []) {
     }
     const v = rig.update(FRAME, { p: b.p, v: b.v, yaw: drawYaw(b), grounded: b.grounded, airT: b.air ? b.air.t : 0, crashed: b.crashed > 0, yawRate: b.yawRate, lean: b.lean, H }, env);
     const dx = v.look.x - v.eye.x, dy = v.look.y - v.eye.y, dz = v.look.z - v.eye.z, L = Math.hypot(dx, dy, dz);
-    out.push({ f, yaw: drawYaw(b), rawYaw: b.yaw, pitch: drawPitch(b), grounded: b.grounded, crashed: b.crashed > 0, eye: { ...v.eye }, dir: [dx / L, dy / L, dz / L], vel: Math.atan2(-b.v.x, -b.v.z), hs: Math.hypot(b.v.x, b.v.z) });
+    out.push({ f, yaw: drawYaw(b), rawYaw: b.yaw, pitch: drawPitch(b), lean: b.lean, grounded: b.grounded, crashed: b.crashed > 0, eye: { ...v.eye }, dir: [dx / L, dy / L, dz / L], vel: Math.atan2(-b.v.x, -b.v.z), hs: Math.hypot(b.v.x, b.v.z) });
   }
   return { s: out, evs };
 }
@@ -48,7 +48,8 @@ function camStats(s, from = 1) {
 const maxStep = (s, key, filter = () => true) => { let m = 0; for (let i = 1; i < s.length; i++) if (filter(s[i], s[i - 1])) m = Math.max(m, Math.abs(wrap(s[i][key] - s[i - 1][key]))); return m; };
 
 // the limits on screen, per 60 Hz frame
-const LIMIT = { yawFrame: 0.12, pitchFrame: 0.12, camRate: RIG.maxTurn + 1e-6, camAcc: 40, camMove: 0.75 };
+// (lean: a full-lock flick from one turn to the other peaks just under 6° a frame)
+const LIMIT = { yawFrame: 0.12, pitchFrame: 0.12, leanFrame: 0.1, camRate: RIG.maxTurn + 1e-6, camAcc: 40, camMove: 0.75 };
 
 function kickerWorld(base = () => 0) {
   const w = new TestTerrain(base); w.surface = surf;
@@ -98,6 +99,8 @@ test('S-turns at speed over bumps and a steep sidehill: rider heading and camera
   const { s } = ride(w, b, 12, (bb, t) => ({ pedal: bb.speed < 12 ? 1 : 0, steer: Math.sin(t * 1.6) > 0.2 ? 1 : Math.sin(t * 1.6) < -0.2 ? -1 : 0 }));
   const y = maxStep(s, 'yaw', (a, z) => a.grounded && z.grounded);
   assert.ok(y <= LIMIT.yawFrame, `rider heading turns ${y.toFixed(3)} rad in a frame`);
+  const l = maxStep(s, 'lean');
+  assert.ok(l <= LIMIT.leanFrame, `rider lean changes ${l.toFixed(3)} rad in a frame`);
   const c = camStats(s);
   assert.ok(c.rate <= LIMIT.camRate, `camera turns ${c.rate.toFixed(2)} rad/s`);
   assert.ok(c.acc <= LIMIT.camAcc, `camera angular acceleration ${c.acc.toFixed(1)} rad/s²`);
@@ -148,4 +151,17 @@ test('the view-turn and turn-acceleration caps hold whatever the inputs do (the 
   assert.ok(worst <= RIG.maxTurn + 1e-6, `${worst.toFixed(2)} rad/s`);
   assert.ok(acc <= RIG.maxAcc * 1.05 + 1e-6, `angular acceleration ${acc.toFixed(1)} rad/s²`);
   assert.ok(worst > 1, `it did swing round (${worst.toFixed(2)} rad/s)`);
+});
+
+test('a scrub: laid over off the lip and stood back up on landing without a flick (lean ≤ 0.1 rad a frame)', () => {
+  for (const dir of [1, -1]) {
+    const w = kickerWorld(), b = bikeAt(w, 11);
+    const { s, evs } = ride(w, b, 4, (bb) => ({ pedal: 0.3, steer: (bb.grounded && bb.p.z < -27.2) || (!bb.grounded && bb.air.t < 0.3) ? dir : 0 }));
+    assert.ok(evs.some((e) => e.type === 'land' && e.scrub), 'scrubbed and landed');
+    assert.ok(Math.max(...s.map((q) => Math.abs(q.lean))) > 0.6, 'laid right over');
+    const l = maxStep(s, 'lean');
+    assert.ok(l <= LIMIT.leanFrame, `lean changes ${l.toFixed(3)} rad in a frame`);
+    const c = camStats(s);
+    assert.ok(c.rate <= LIMIT.camRate && c.acc <= LIMIT.camAcc, `camera ${c.rate.toFixed(2)} rad/s, ${c.acc.toFixed(1)} rad/s²`);
+  }
 });
