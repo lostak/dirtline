@@ -1127,6 +1127,10 @@ function measureRoutes() {
   if (changed.length) { world.refreshSigns(changed); renderTrails(); }
 }
 
+// Tests that only check the page (controls, panels, insets) on slow software GL can ask for every Nth frame
+// to be drawn (localStorage dirtline:renderEvery): hosted CI draws a frame in seconds, which stalls input.
+const renderEvery = (() => { try { return Math.max(1, Number(localStorage.getItem('dirtline:renderEvery')) || 1); } catch { return 1; } })();
+let frameNo = 0;
 function frame() {
   requestAnimationFrame(frame);
   const now = performance.now(), ms = now - lastFrame; lastFrame = now;
@@ -1178,8 +1182,10 @@ function frame() {
   const shooting = replay && replay.shoot;
   if (shooting) { S.renderer.setPixelRatio(photoScale(innerWidth, innerHeight, devicePixelRatio)); S.renderer.setSize(innerWidth, innerHeight, false); }
   S.sky.material.uniforms.post.value = Q.post ? 1 : 0;
-  if (Q.post) { if (!post) post = new Post(S.renderer); post.render(S.scene, S.camera, S.sunDir); }
-  else S.renderer.render(S.scene, S.camera);
+  if (shooting || ++frameNo % renderEvery === 0) {
+    if (Q.post) { if (!post) post = new Post(S.renderer); post.render(S.scene, S.camera, S.sunDir); }
+    else S.renderer.render(S.scene, S.camera);
+  }
   if (shooting) { capturePhoto(); resize(); }
   if (replay) return;
 

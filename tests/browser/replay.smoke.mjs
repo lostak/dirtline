@@ -51,7 +51,7 @@ try {
   // ---------------- desktop ----------------
   let deskControls;
   {
-    const { page } = await boot(browser, origin, 'desktop', WHISTLER, errors);
+    const { page } = await boot(browser, origin, 'desktop', WHISTLER, errors, {}, 6);
     // every time the recorder keeps a frame, log where the bike really is (this rAF runs right after the game's)
     await page.evaluate(() => {
       window.__log = [];
@@ -241,7 +241,7 @@ try {
 
   // ---------------- Pixel 10 ----------------
   for (const view of ['portrait', 'landscape']) {
-    const { page, ctx, ins } = await boot(browser, origin, view, WHISTLER, errors);
+    const { page, ctx, ins } = await boot(browser, origin, view, WHISTLER, errors, {}, 6);
     await page.waitForFunction(() => window.__dirtline.recorder.t > 1.2, null, { timeout: 120000 });
     const b0 = await page.evaluate(() => window.__probe('#bReplay'));
     assert.deepEqual(b0, [], `${view}: replay button reachable`);

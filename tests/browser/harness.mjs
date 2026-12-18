@@ -82,7 +82,9 @@ function helpers(ins) {
   window.__overlap = (a, b) => { const r = a.getBoundingClientRect(), s = b.getBoundingClientRect(); return r.left < s.right - 0.5 && s.left < r.right - 0.5 && r.top < s.bottom - 0.5 && s.top < r.bottom - 0.5; };
 }
 
-export async function boot(browser, origin, view, url, errors, settings = {}) {
+// renderEvery: draw one frame in N (src/main.js) where only the page is checked, not the picture: hosted CI's
+// software GL takes seconds a frame, which holds clicks and taps past their timeouts
+export async function boot(browser, origin, view, url, errors, settings = {}, renderEvery = 0) {
   const V = VIEWS[view];
   const ctx = await browser.newContext({ ...V.ctx, serviceWorkers: 'block', acceptDownloads: true });
   await ctx.routeWebSocket(/./, (ws) => ws.close());
@@ -95,13 +97,14 @@ export async function boot(browser, origin, view, url, errors, settings = {}) {
     if (m) return rt.fulfill({ status: 200, contentType: 'image/png', body: terrariumTile(Number(m[3])), headers: { 'access-control-allow-origin': '*' } });
     return rt.abort();
   });
-  await page.addInitScript((s) => {
+  await page.addInitScript(([s, every]) => {
     localStorage.setItem('dirtline:settings', JSON.stringify({ quality: 'low', tutDone: '1', sound: '0', online: '0', ...s }));
+    if (every) localStorage.setItem('dirtline:renderEvery', String(every));
     const T = Date.UTC(2026, 11, 18, 12), RealDate = Date;
     globalThis.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [T])); } static now() { return T; } };
     let a = 12345;
     Math.random = () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-  }, settings);
+  }, [settings, renderEvery]);
   await page.goto(`${origin}/${url}`);
   await page.waitForFunction(() => window.__dirtline && window.__dirtline.bike && !document.getElementById('hud').classList.contains('hide'), null, { timeout: 60000 });
   await page.evaluate(helpers, V.insets);

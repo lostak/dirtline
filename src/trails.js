@@ -282,3 +282,89 @@ export class FeatureIndex {
     return h;
   }
 }
+
+// ---------- the tread: trails are built into the hillside, not painted on it ----------
+// A trail on a side slope is benched: the tread is levelled across to a slight outslope (so water runs off
+// and the bike doesn't slide down the fall line), raised on its downhill side with fill where the slope is
+// steep, worn into a shallow rut by tyres, and blended back to the natural ground by a short shoulder.
+// The raise never cuts below the natural ground across the tread, so the terrain mesh (a 5 m grid that can't
+// show a 1.3 m bench) never pokes through the trail surface drawn on top.
+export const TREAD = {
+  OUT: 0.04,     // outslope kept across the tread (4%)
+  LMAX: 0.3,     // most fill on the downhill edge (m); steeper sidehills keep a little more cross-slope
+  SH: 1.1,       // shoulder from the tread edge back to natural ground (m)
+  RUT: { mtb: 0.07, path: 0.05, track: 0 },
+};
+export const treadKinds = (t) => t.kind !== 'run';
+const smooth = (t) => t * t * (3 - 2 * t);
+
+// One trail segment a-b (half width `half`, rut depth `rut`) acting on (x, z): writes into `out` the built
+// surface without the rut (out.h: the natural ground outside its reach) and the rut depth there (out.r).
+// Both are continuous: the lateral offset is measured square to the segment, and past either end the
+// shaping fades back to the ground over one shoulder width, so a polyline's segments overlap seamlessly.
+// ground(x, z) gives the natural height. Returns false when (x, z) is out of reach.
+export function treadAt(ground, a, b, half, rut, x, z, out) {
+  const dx = b.x - a.x, dz = b.z - a.z, L = Math.hypot(dx, dz) || 1, ux = dx / L, uz = dz / L, nx = -uz, nz = ux;
+  const px = x - a.x, pz = z - a.z, along = px * ux + pz * uz, bl = px * nx + pz * nz;
+  const R = half + TREAD.SH, over = along < 0 ? -along : along > L ? along - L : 0;
+  const ad = bl < 0 ? -bl : bl;
+  if (ad >= R || over >= TREAD.SH) return false;
+  const cx = a.x + ux * (along < 0 ? 0 : along > L ? L : along), cz = a.z + uz * (along < 0 ? 0 : along > L ? L : along);
+  const g0 = ground(cx, cz), g = (ground(cx + nx, cz + nz) - ground(cx - nx, cz - nz)) / 2;
+  const ag = g < 0 ? -g : g;
+  const aOut = Math.min(ag, Math.max(TREAD.OUT, ag - TREAD.LMAX / half));
+  const gOut = g < 0 ? -aOut : aOut, lift = (ag - aOut) * half;
+  const nat = ground(x, z);
+  let h, r = 0;
+  if (ad <= half) { const u = bl / half; h = g0 + gOut * bl + lift; r = rut * (1 - u * u); }
+  else { const t = smooth((ad - half) / TREAD.SH); h = (g0 + gOut * (bl < 0 ? -half : half) + lift) * (1 - t) + nat * t; }
+  if (over > 0) { const t = smooth(over / TREAD.SH); h = h * (1 - t) + nat * t; r *= 1 - t; }
+  out.h = h; out.r = r;
+  return true;
+}
+// Shaped height by one segment alone (tests and tools): natural ground outside its reach.
+export function treadHeight(ground, a, b, half, rut, x, z) {
+  const o = {};
+  if (!treadAt(ground, a, b, half, rut, x, z, o)) return ground(x, z);
+  return Math.max(o.h, ground(x, z)) - o.r;
+}
+
+// Grid of trail segments (cell 8 m, each registered where its tread or shoulder reaches) for treadHeight.
+export class TreadIndex {
+  constructor(trails, cell = 8) {
+    this.cell = cell; this.map = new Map(); this.segs = []; this.o = { h: 0, r: 0 };
+    for (const t of trails) {
+      if (!treadKinds(t) || !t.pts || t.pts.length < 2) continue;
+      const half = t.width / 2, rut = TREAD.RUT[t.kind] ?? 0, R = half + TREAD.SH;
+      for (let i = 1; i < t.pts.length; i++) {
+        const a = t.pts[i - 1], b = t.pts[i], si = this.segs.length;
+        this.segs.push({ a, b, half, rut });
+        const x0 = Math.floor((Math.min(a.x, b.x) - R) / cell), x1 = Math.floor((Math.max(a.x, b.x) + R) / cell);
+        const z0 = Math.floor((Math.min(a.z, b.z) - R) / cell), z1 = Math.floor((Math.max(a.z, b.z) + R) / cell);
+        for (let cx = x0; cx <= x1; cx++) for (let cz = z0; cz <= z1; cz++) {
+          // skip cells the segment's reach doesn't touch (long diagonal segments)
+          const mx = (cx + 0.5) * cell, mz = (cz + 0.5) * cell, h = closestOnSeg(mx, mz, a.x, a.z, b.x, b.z);
+          if (h.d2 > (R + TREAD.SH + cell * 0.7072) ** 2) continue;
+          const k = cx * 73856093 ^ cz * 19349663;
+          let arr = this.map.get(k); if (!arr) this.map.set(k, (arr = [])); arr.push(si);
+        }
+      }
+    }
+  }
+  // shaped height: the highest built surface reaching (x, z) (never below the natural ground, so the terrain
+  // mesh can't show through), less the deepest rut there. Highest and deepest keep it continuous where
+  // trails cross or a corner's two segments overlap.
+  height(ground, x, z) {
+    const arr = this.map.get(Math.floor(x / this.cell) * 73856093 ^ Math.floor(z / this.cell) * 19349663);
+    if (!arr) return ground(x, z);
+    const o = this.o;
+    let h = -Infinity, r = 0;
+    for (const si of arr) {
+      const s = this.segs[si];
+      if (treadAt(ground, s.a, s.b, s.half, s.rut, x, z, o)) { if (o.h > h) h = o.h; if (o.r > r) r = o.r; }
+    }
+    if (h === -Infinity) return ground(x, z);
+    const nat = ground(x, z);
+    return (h > nat ? h : nat) - r;
+  }
+}

@@ -6,7 +6,7 @@
   "description": "Dirtline: mountain bike real ski resorts and trails in 3D, in your browser.",
   "scripts": {
     "test": "node --test tests/*.test.js",
-    "test:browser": "node tests/browser/boot.smoke.mjs && node tests/browser/rows.smoke.mjs && node tests/browser/phone.smoke.mjs && node tests/browser/replay.smoke.mjs",
+    "test:browser": "node tests/browser/boot.smoke.mjs && node tests/browser/rows.smoke.mjs && node tests/browser/phone.smoke.mjs && node tests/browser/replay.smoke.mjs && node tests/browser/photo.smoke.mjs",
     "serve": "python3 -m http.server 8080"
   }
 }
