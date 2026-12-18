@@ -81,7 +81,9 @@ try {
   assert.ok(M.riding < BUDGET, `riding after ${M.riding} ms (budget ${BUDGET} ms)`);
   assert.ok(!reqs.some((r) => /maplibre-gl\.js|resorts\.json|networks\.json/.test(r.url)), 'a ride link loads no globe');
   assert.equal(first.maplibre, false);
-  const terr = reqs.filter((r) => r.url.includes('/terrarium/14/')), img = reqs.filter((r) => r.url.includes('World_Imagery'));
+  // imagery can still be queued when riding starts (it goes after the start ground): give it time to be asked for
+  for (let i = 0; i < 100 && !log.reqs.some((r) => r.url.includes('World_Imagery')); i++) await first.page.waitForTimeout(200);
+  const terr = log.reqs.filter((r) => r.url.includes('/terrarium/14/')), img = log.reqs.filter((r) => r.url.includes('World_Imagery'));
   assert.ok(terr.length >= 9 && img.length > 0, `${terr.length} terrain, ${img.length} imagery`);
   assert.ok(terr[8].t <= img[0].t, `the start's 9 height tiles asked for (by ${terr[8].t} ms) before the first imagery (${img[0].t} ms)`);
   assert.ok(first.dressed, 'the trail at the start is dressed when riding starts');
