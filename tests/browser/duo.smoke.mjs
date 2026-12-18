@@ -15,7 +15,8 @@ import { chromium, serve, boot, WHISTLER } from './harness.mjs';
 const { srv, origin } = await serve();
 const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
 const errors = [];
-const settings = { online: '1', rider: 'Alpha', rt: 'local' };
+// renderEvery: draw 1 frame in 8 (the riders' frames still run every rAF): hosted CI's software GL takes seconds a frame
+const settings = { online: '1', rider: 'Alpha', rt: 'local', renderEvery: 8 };
 try {
   const A = await boot(browser, origin, 'desktop', WHISTLER, errors, settings);
   const B = await boot(browser, origin, 'desktop', WHISTLER, errors, settings, A.ctx);
@@ -50,10 +51,12 @@ try {
     requestAnimationFrame(f);
   }));
   const logB = B.page.evaluate(() => new Promise((ok) => {
-    const d = window.__dirtline, out = [], t0 = performance.now();
+    const d = window.__dirtline, out = [], t0 = performance.now(), info = d.renderer.info.render;
+    let drawn = -1;
     const f = () => {
       const m = [...d.together.models.values()][0];
-      if (m && m.visible) out.push({ t: performance.timeOrigin + performance.now(), x: m.position.x, y: m.position.y, z: m.position.z, g: d.world.height(m.position.x, m.position.z) });
+      // only frames B actually drew count (renderEvery skips the rest): those are what a player sees
+      if (m && m.visible && info.frame !== drawn) { drawn = info.frame; out.push({ t: performance.timeOrigin + performance.now(), x: m.position.x, y: m.position.y, z: m.position.z, g: d.world.height(m.position.x, m.position.z) }); }
       if (performance.now() - t0 < 6000) requestAnimationFrame(f); else ok(out);
     };
     requestAnimationFrame(f);
