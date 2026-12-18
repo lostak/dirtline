@@ -55,16 +55,21 @@ const M_LAT = 111320;                 // metres per degree of latitude
 const r1 = (v) => Math.round(v * 10) / 10, r2 = (v) => Math.round(v * 100) / 100, r3 = (v) => Math.round(v * 1000) / 1000;
 const r7 = (v) => Math.round(v * 1e7) / 1e7;
 // One rider's state, ~80 bytes of JSON: [t, lat, lon, alt, yaw, speed, pitch, lean, flags, crouch]
+// plus, during a timed run, [run route tag, metres along the route, run clock s] for live race standings.
 export const F_CRASH = 1, F_AIR = 2, F_LIFT = 4, F_RUN = 8, F_AWAY = 16;
 export function encodeState(s, t) {
   return [Math.round(t), r7(s.lat), r7(s.lon), r2(s.y), r3(s.yaw), r1(s.speed || 0), r2(s.pitch || 0), r2(s.lean || 0),
-    (s.crashed ? F_CRASH : 0) | (s.air ? F_AIR : 0) | (s.lift ? F_LIFT : 0) | (s.run ? F_RUN : 0) | (s.away ? F_AWAY : 0), r2(s.crouch || 0)];
+    (s.crashed ? F_CRASH : 0) | (s.air ? F_AIR : 0) | (s.lift ? F_LIFT : 0) | (s.run ? F_RUN : 0) | (s.away ? F_AWAY : 0), r2(s.crouch || 0)]
+    .concat(s.run && s.race ? [s.race.tag, r1(s.race.at), r2(s.race.t)] : []);
 }
+// a short tag for a route key, so race states don't carry the whole key
+export function raceTag(key) { let h = 2166136261; for (let i = 0; i < key.length; i++) { h ^= key.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0) % 1e6; }
 export function decodeState(a) {
   if (!Array.isArray(a) || a.length < 9 || !a.slice(0, 8).every(Number.isFinite)) return null;
-  const [t, lat, lon, y, yaw, speed, pitch, lean, fl, crouch] = a;
+  const [t, lat, lon, y, yaw, speed, pitch, lean, fl, crouch, tag, at, rt] = a;
   if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
-  return { t, lat, lon, y, yaw, speed, pitch, lean, crashed: !!(fl & F_CRASH), air: !!(fl & F_AIR), lift: !!(fl & F_LIFT), run: !!(fl & F_RUN), away: !!(fl & F_AWAY), crouch: crouch || 0 };
+  const race = (fl & F_RUN) && [tag, at, rt].every(Number.isFinite) && at >= 0 && rt >= 0 && rt < 3600 ? { tag, at, t: rt } : null;
+  return { t, lat, lon, y, yaw, speed, pitch, lean, crashed: !!(fl & F_CRASH), air: !!(fl & F_AIR), lift: !!(fl & F_LIFT), run: !!(fl & F_RUN), away: !!(fl & F_AWAY), crouch: crouch || 0, race };
 }
 
 const lerp = (a, b, k) => a + (b - a) * k;
@@ -345,7 +350,8 @@ export class Crew {
     if (m.type === 's') {
       const s = decodeState(m.d); if (!s) return;
       let q = p; if (!q) { q = { id: from, name: 'Rider', interp: new Interp() }; this.peers.set(from, q); }
-      q.interp.push(s, this.clock()); q.recv = this.clock();
+      if (q.interp.push(s, this.clock()) && s.race) raceLog(q, s.race);
+      q.recv = this.clock();
     } else if (m.type === 'group') {
       const at = groupStart(m, this.now()); if (at == null || typeof m.key !== 'string') return;
       const key = m.key.slice(0, 120);
@@ -424,6 +430,25 @@ export class Crew {
     this.onChange('group');
     return this.standings();
   }
+  // Live order during a group run you're riding: everyone on the same trail, nearest the finish first
+  // (finished riders by time ahead of all), each with the time gap to you. me = { at, t, hist }.
+  race(me, now = this.clock()) {
+    const g = this.group; if (!g || !g.joined) return [];
+    const tag = raceTag(g.key), rows = [{ id: this.me.id, name: this.me.name, you: true, at: me.at, t: me.t, gap: 0 }];
+    for (const p of this.peers.values()) {
+      const fin = g.results.get(p.id), r = p.race;
+      if (fin) { rows.push({ id: p.id, name: p.name, done: true, time: fin.time, gap: null }); continue; }
+      if (!r || r.tag !== tag || now - p.recv > 5000) continue;
+      const last = r.now;
+      // ahead: how much earlier they passed the spot you're at now; behind: how much later they'll reach yours
+      const gap = last[0] >= me.at ? -(me.t - timeAt(r.hist, me.at)) : timeAt(me.hist, last[0]) == null ? null : last[1] - timeAt(me.hist, last[0]);
+      rows.push({ id: p.id, name: p.name, at: last[0], t: last[1], gap: gap == null ? null : Math.round(gap * 10) / 10 });
+    }
+    const mine = g.results.get(this.me.id);
+    if (mine) Object.assign(rows[0], { done: true, time: mine.time });
+    rows.sort((a, b) => (a.done && b.done ? a.time - b.time : a.done ? -1 : b.done ? 1 : b.at - a.at));
+    return rows.map((r, i) => ({ ...r, place: i + 1 }));
+  }
   standings() {
     const g = this.group; if (!g) return [];
     return [...g.results.entries()].map(([id, r]) => ({ id, ...r, you: id === this.me.id })).sort((a, b) => a.time - b.time);
@@ -442,6 +467,26 @@ export class Crew {
     return out;
   }
 }
+// A rider's run so far as [metres along, run clock] pairs, a point every 2 m; a new run starts over.
+export function raceLog(p, race) {
+  let r = p.race;
+  if (!r || r.tag !== race.tag || race.t < r.hist[r.hist.length - 1][1] - 0.5) r = p.race = { tag: race.tag, hist: [] };
+  const h = r.hist, last = h[h.length - 1];
+  if (!last || race.at >= last[0] + 2) h.push([race.at, race.t]);
+  if (h.length > 4000) h.splice(0, h.length - 4000);
+  r.now = [Math.max(race.at, r.now ? r.now[0] : 0), race.t];   // where they are now (the log lags up to 2 m)
+  return r;
+}
+// Run clock when the rider first reached `at` metres (null if they haven't yet)
+export function timeAt(hist, at) {
+  if (!hist || !hist.length || at > hist[hist.length - 1][0]) return null;
+  if (at <= hist[0][0]) return hist[0][1] * (hist[0][0] ? at / hist[0][0] : 0);
+  let lo = 0, hi = hist.length - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (hist[m][0] < at) lo = m; else hi = m; }
+  const a = hist[lo], b = hist[hi];
+  return a[1] + (b[1] - a[1]) * ((at - a[0]) / ((b[0] - a[0]) || 1));
+}
+
 // When a group run's gate drops, on our clock. The call carries the start on the caller's wall clock
 // (at) and how long until then (in). Phone and PC clocks are usually within a fraction of a second, so
 // at is used when it agrees with in; a device whose clock is off would otherwise start the race early or

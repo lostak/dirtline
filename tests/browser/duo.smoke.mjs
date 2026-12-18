@@ -6,7 +6,7 @@
 //   (no freezes, no lurches), close behind where A really is, with wheels on B's ground;
 // - when A teleports ("Ride to" / a new trail) B's copy jumps there instead of sliding across;
 // - when A switches apps, B keeps A parked and tagged away; when A is back the tag clears;
-// - a group run A calls shows on B's banner;
+// - a group run A calls shows on B's banner; when both ride it, each sees the live order and time gap;
 // - when A leaves, B stops drawing them.
 // Run: npm run test:browser
 import assert from 'node:assert/strict';
@@ -115,6 +115,44 @@ try {
   const banner = await B.page.textContent('#gbText');
   assert.ok(banner.includes('Alpha') && banner.includes(called), banner);
   console.log('group run banner on B:', banner.trim());
+
+  // B joins; the gate drops (the harness freezes Date, so move both clocks past it); A rides the trail at
+  // 10 m/s and B at 7 m/s. Each sees the live order with A first, and the gap between them.
+  await B.page.evaluate(() => window.__dirtline.together.joinGroup());
+  const gateAt = await A.page.evaluate(() => window.__dirtline.together.crew.group.at);
+  for (const P of [A, B]) await P.page.waitForFunction(() => { const r = window.__dirtline.ride; return r.run && r.run.state === 'ready' && r.gateAt > 0 && !r.hold; }, null, { timeout: 30000 });
+  for (const P of [A, B]) await P.page.evaluate((at) => { Date.now = () => at + 200; }, gateAt);
+  const ride = (P, v) => P.page.evaluate((v) => new Promise((ok) => {
+    const d = window.__dirtline, b = d.bike, pts = d.ride.run.route.pts, cum = [0];
+    for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z));
+    const t0 = performance.now();
+    const f = () => {
+      const run = d.ride.run;
+      if (run && run.state === 'running') {
+        const s = Math.min(v * run.t, cum[cum.length - 1] - 30);
+        let i = 1; while (i < cum.length - 1 && cum[i] < s) i++;
+        const k = (s - cum[i - 1]) / ((cum[i] - cum[i - 1]) || 1), x = pts[i - 1].x + (pts[i].x - pts[i - 1].x) * k, z = pts[i - 1].z + (pts[i].z - pts[i - 1].z) * k;
+        b.p.x = x; b.p.z = z; b.p.y = d.world.height(x, z); b.v.x = b.v.y = b.v.z = 0; b.speed = v; b.grounded = true;
+        b.yaw = Math.atan2(-(pts[i].x - pts[i - 1].x), -(pts[i].z - pts[i - 1].z));
+      }
+      if (performance.now() - t0 < 9000) requestAnimationFrame(f); else ok({ state: run && run.state, t: run && run.t, at: run && run.at });
+    };
+    requestAnimationFrame(f);
+  }), v);
+  const [endA, endB] = await Promise.all([ride(A, 10), ride(B, 7)]);
+  console.log('runs:', JSON.stringify(endA), JSON.stringify(endB));
+  assert.equal(endA.state, 'running'); assert.equal(endB.state, 'running');
+  const board = (P) => P.page.evaluate(() => [...document.querySelectorAll('#runRace .rr')].map((r) => r.textContent));
+  const [ba, bb] = await Promise.all([board(A), board(B)]);
+  console.log('race on A:', ba, 'on B:', bb);
+  assert.equal(ba.length, 2); assert.equal(bb.length, 2);
+  assert.match(ba[0], /^1You/); assert.match(ba[1], /^2Bravo\+\d+\.\d s$/);
+  assert.match(bb[0], /^1Alpha−\d+\.\d s$/); assert.match(bb[1], /^2You2\/2$/);
+  // 10 vs 7 m/s from the same gate: at B's position (7t) A was there at 0.7t, so A leads B by 0.3t seconds
+  const gapB = Number(/−(\d+\.\d)/.exec(bb[0])[1]), want = 0.3 * endB.t;
+  assert.ok(Math.abs(gapB - want) < 1.0, `B sees A ${gapB} s ahead, expected about ${want.toFixed(1)}`);
+  const probe = await A.page.evaluate(() => window.__probe('#runRace'));
+  assert.deepEqual(probe, [], 'race box on screen and uncovered');
 
   // A leaves: B stops drawing them
   await A.page.close();

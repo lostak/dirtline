@@ -115,6 +115,12 @@ kbd{font:600 12px Inter;padding:1px 6px;border-radius:6px;border:1px solid var(-
 .stat b{display:block;font:700 22px "Barlow Condensed";color:var(--ink);letter-spacing:0;font-variant-numeric:tabular-nums}
 #runBox{position:absolute;top:calc(14px + var(--sat));left:50%;transform:translateX(-50%);padding:8px 18px;text-align:center;min-width:180px}
 #runTime{font:800 40px "Barlow Condensed";font-variant-numeric:tabular-nums;line-height:1}
+#runRace{margin-top:6px;display:grid;gap:2px;text-align:left;font-size:12.5px;font-variant-numeric:tabular-nums}
+#runRace .rr{display:grid;grid-template-columns:18px 1fr auto;gap:6px;align-items:center;padding:1px 6px;border-radius:6px}
+#runRace .rr b{font-weight:800;color:var(--dim)}
+#runRace .rr span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:110px}
+#runRace .rr em{font-style:normal;font-weight:700}
+#runRace .rr.me{background:rgba(155,227,140,.18)}
 #runInfo{font-size:12px;color:var(--dim)}
 #runMedals{display:flex;gap:10px;justify-content:center;font-size:11.5px;font-variant-numeric:tabular-nums;margin-top:3px;color:var(--dim)}
 #runMedals:empty{display:none}
@@ -436,7 +442,7 @@ body.touch #prompt{bottom:calc(190px + var(--sab))}
     <button class="icon-btn" id="bSettings" title="Settings and controls" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h0a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v0a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
     <button class="icon-btn" id="bExit" title="Back to the map (Esc)" aria-label="Back to the map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></svg></button>
   </div>
-  <div id="runBox" class="glass hide"><div id="runTime">0:00.00</div><div id="runInfo"></div><div id="runMedals"></div><div id="runBar"><i></i></div></div>
+  <div id="runBox" class="glass hide"><div id="runTime">0:00.00</div><div id="runInfo"></div><div id="runMedals"></div><div id="runBar"><i></i></div><div id="runRace" class="hide" aria-live="off"></div></div>
   <div id="pop"><h3></h3><div></div></div>
   <div id="prompt" class="glass hide"><span id="promptText"></span><button class="btn go sm" id="promptGo">Ride lift <kbd>E</kbd></button></div>
   <div id="speedo" class="glass">
