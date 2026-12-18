@@ -15,6 +15,7 @@ import { decodeTile } from './mvt.js';
 import { loadPeaks } from './peaks.js';
 import { photoGlsl } from './phototrue.js';
 import { Forest, FOREST } from './forest.js';
+import { Crags, CRAGS } from './crags.js';
 import { planDetail, DetailIndex } from './detail.js';
 import { TrailDetailView, rockGeometry } from './rocks.js';
 import { TrailIndex, FeatureIndex, TreadIndex, TREAD, planFeatures, featureHeight, featureProfile, DIFF, UNRATED, pointAt } from './trails.js';
@@ -28,9 +29,9 @@ export const RIBBON_LIFT = 0.025;
 export const QUALITY = {
   // seg: grid per ring (2^k; the mesh itself is adaptive, src/rtin.js). tol: metres off the true ground allowed
   // near the rider, and per metre of distance beyond (0.0012 ≈ 1 px at 1080p and a 56° view)
-  low: { radius: 2, seg: [256, 128, 32, 16], tol: [0.05, 0.0028], treeChunks: 1, img: [2, 1, 0, 0], treeRings: 1, treeMax: 1400, treeSpacing: 9, shadows: false, dpr: 1.0, aniso: 4, backdrop: 1, forest: FOREST.low, rocksR: 30 },
-  medium: { radius: 2, seg: [256, 256, 64, 32], tol: [0.045, 0.0018], img: [2, 2, 1, 0], treeRings: 1, treeMax: 2600, treeSpacing: 7.5, shadows: false, dpr: 1.5, aniso: 8, backdrop: 1, post: true, forest: FOREST.medium, rocksR: 45 },
-  high: { radius: 3, seg: [256, 256, 64, 32], tol: [0.04, 0.0012], img: [3, 2, 1, 0], treeRings: 1, treeMax: 4500, treeSpacing: 6.5, shadows: true, dpr: 2, aniso: 8, backdrop: 1, post: true, forest: FOREST.high, rocksR: 65 },
+  low: { radius: 2, seg: [256, 128, 32, 16], tol: [0.05, 0.0028], treeChunks: 1, img: [2, 1, 0, 0], treeRings: 1, treeMax: 1400, treeSpacing: 9, shadows: false, dpr: 1.0, aniso: 4, backdrop: 1, forest: FOREST.low, crags: CRAGS.low, rocksR: 30 },
+  medium: { radius: 2, seg: [256, 256, 64, 32], tol: [0.045, 0.0018], img: [2, 2, 1, 0], treeRings: 1, treeMax: 2600, treeSpacing: 7.5, shadows: false, dpr: 1.5, aniso: 8, backdrop: 1, post: true, forest: FOREST.medium, crags: CRAGS.medium, rocksR: 45 },
+  high: { radius: 3, seg: [256, 256, 64, 32], tol: [0.04, 0.0012], img: [3, 2, 1, 0], treeRings: 1, treeMax: 4500, treeSpacing: 6.5, shadows: true, dpr: 2, aniso: 8, backdrop: 1, post: true, forest: FOREST.high, crags: CRAGS.high, rocksR: 65 },
 };
 
 // ---------- shared materials ----------
@@ -380,6 +381,18 @@ export class World {
         return !this.nearLift(x, z, 7) && !(this.features && this.features.height(x, z) > 0.01) && !this.wet(x, z);
       },
     }, quality.forest, { ...treeGeometries(), log: logGeometry(), boulder: rockGeometry() }, treeMaterial) : null;
+    // rock breaking out of the steep faces around the rider (src/crags.js); none in forest (where the imagery
+    // shows canopy), on water, roads or buildings, or within a few metres of a trail, lift or jump
+    this.crags = quality.crags ? new Crags(this.root, {
+      has: (x, z) => this.terrain.has(x, z),
+      ground: (x, z) => this.terrain.ground(x, z),
+      clear: (x, z) => {
+        const n = this.index.nearest(x, z, 12, (tr) => tr.kind !== 'run');
+        if (n && n.dist < n.trail.width / 2 + 6) return false;
+        return !this.nearLift(x, z, 10) && !(this.features && this.features.height(x, z) > 0.01) && !this.wet(x, z);
+      },
+      open: (x, z) => { const c = this.canopyAt(x, z); return c === undefined || c < 0.45; },
+    }, quality.crags) : null;
   }
   // on a lake, pond or river (OSM water)
   wet(x, z) { return this.water.wet(x, z) || this.buildings.inside(x, z) || this.roads.on(x, z, 0.5); }
@@ -435,6 +448,7 @@ export class World {
     this.liftBuilt.clear(); this.liftGroup.clear(); this.chairs = [];
     this.buildLifts();
     if (this.forest) this.forest.reset();
+    if (this.crags) this.crags.reset();
   }
 
   // open-ground colour of the imagery under (x, z): undefined before its imagery loaded, null if no open ground
@@ -517,6 +531,7 @@ export class World {
       // what was planted before the water was known comes out of the lakes
       for (const t of this.tiles.values()) if (t.trees && t.treeRaw) this.plantTrees(t, t.treeRaw);
       if (this.forest) this.forest.reset();
+      if (this.crags) this.crags.reset();
       this.onWater && this.onWater();
     } catch { /* no tiles service: no water */ }
   }
@@ -620,6 +635,7 @@ export class World {
     const nUp = this.dressBudget > 3 ? 8 : 2;
     for (let i = 0; i < nUp && this.uploadQueue.length && performance.now() - t0 < this.dressBudget + 5; i++) this.nextUpload()();
     if (this.forest) this.forest.update(x, z, performance.now() - t0 < 6 ? 2 : 0.5);
+    if (this.crags) this.crags.update(x, z, performance.now() - t0 < 6 ? 1 : 0.3);
     if (this.rocks) this.rocks.update(x, z, (px, pz) => this.terrain.base(px, pz) + this.features.height(px, pz), (px, pz) => this.tintAt(px, pz) || null);
     this.updateHole();
   }
@@ -1206,6 +1222,7 @@ export class World {
     this.disposed = true;
     this.water.dispose(); this.buildings.dispose(); this.bridges.dispose(); this.roads.dispose();
     if (this.forest) this.forest.dispose();
+    if (this.crags) this.crags.dispose();
     if (this.rocks) this.rocks.dispose();
     for (const t of [...this.tiles.values()]) this.dropTile(t);
     for (const b of this.backdrop.values()) this.loader.forget(BZ, b.tx, b.ty);

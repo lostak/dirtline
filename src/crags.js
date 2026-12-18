@@ -1,0 +1,135 @@
+// Crags: the rock that breaks out of steep mountainsides. The DEM's slopes are smooth ramps painted with rock
+// texture; real faces past ~40° are broken, blocky outcrops and rock bands. Here every steep, open site on a
+// jittered grid around the rider (out to several hundred metres, where these faces fill the view) gets a big,
+// half-buried, slope-tilted rock, more of them the steeper it gets: two instanced draws (full and light rocks),
+// built a chunk at a time within a frame budget. plantCrags is pure (tested); Crags wires it to three.js.
+import * as THREE from '../vendor/three.module.min.js';
+
+export const CRAGS = {
+  CHUNK: 96,          // m
+  S: 9,               // m between sites
+  STEEP: 0.8,         // slope (rise/run) where crags start (~39°)...
+  FULL: 1.5,          // ...and where they're at their densest (~56°)
+  ODDS: 0.42,         // share of sites with a crag at FULL
+  MIN: 2.2, MAX: 8,   // m: rock radius range (steeper faces carry the bigger blocks)
+  NEAR: 220,          // m: full rocks inside this, light ones beyond
+  low: { R: 260 }, medium: { R: 450 }, high: { R: 650 },
+};
+
+const hash = (i, j, k = 0) => { let h = (i * 374761393 + j * 668265263 + k * 2246822519) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
+// how likely a site carries a crag, by slope
+export const cragOdds = (slope) => CRAGS.ODDS * smooth((slope - CRAGS.STEEP) / (CRAGS.FULL - CRAGS.STEEP));
+
+// Crags for chunk (ci, cj): [x, y, z, radius, yaw, nx, nz, tone, ...] (n: the slope's downhill normal's
+// horizontal part, to tilt the rock into the face) and whether any site lacked ground yet.
+// w: { has(x, z), ground(x, z), clear(x, z) -> no trail / lift / jump there, open(x, z) -> not forest, not water }
+export function plantCrags(w, ci, cj, C = CRAGS.CHUNK, S = CRAGS.S) {
+  const out = [];
+  let incomplete = false;
+  const i0 = Math.ceil((ci * C) / S), i1 = Math.ceil(((ci + 1) * C) / S), j0 = Math.ceil((cj * C) / S), j1 = Math.ceil(((cj + 1) * C) / S);
+  for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) {
+    const x = (i + 0.15 + hash(i, j, 21) * 0.7) * S, z = (j + 0.15 + hash(i, j, 22) * 0.7) * S;
+    if (!w.has(x, z)) { incomplete = true; continue; }
+    const gx = (w.ground(x + 2, z) - w.ground(x - 2, z)) / 4, gz = (w.ground(x, z + 2) - w.ground(x, z - 2)) / 4, slope = Math.hypot(gx, gz);
+    if (hash(i, j, 23) >= cragOdds(slope)) continue;
+    if (!w.clear(x, z) || !w.open(x, z)) continue;
+    const t = smooth((slope - CRAGS.STEEP) / (CRAGS.FULL - CRAGS.STEEP)), h = hash(i, j, 24);
+    const r = CRAGS.MIN + (CRAGS.MAX - CRAGS.MIN) * Math.min(1, h * h * (0.45 + 0.55 * t) + 0.1 * t);
+    out.push(x, w.ground(x, z), z, r, hash(i, j, 25) * 6.283, -gx / slope, -gz / slope, hash(i, j, 26));
+  }
+  return { rocks: new Float32Array(out), incomplete };
+}
+
+// a blocky, faceted rock: an icosahedron pushed into flat-topped, layered shapes (detail 1 near, 0 far)
+export function cragGeometry(detail = 1) {
+  const g = new THREE.IcosahedronGeometry(1, detail), P = g.attributes.position, seen = new Map();
+  for (let i = 0; i < P.count; i++) {
+    const x = P.getX(i), y = P.getY(i), z = P.getZ(i), key = `${x.toFixed(3)},${y.toFixed(3)},${z.toFixed(3)}`;
+    let k = seen.get(key);
+    if (k === undefined) { const a = Math.sin(x * 17.31 + y * 41.7 + z * 9.13) * 43758.5453; k = 0.8 + (a - Math.floor(a)) * 0.35; seen.set(key, k); }
+    // terraced: heights snap toward bands (bedding planes), the top flattens, the base spreads
+    const yb = Math.round(y * 2.2) / 2.2, yy = y * 0.45 + yb * 0.55;
+    P.setXYZ(i, x * k * (y < 0 ? 1.15 : 1), Math.min(0.62, yy) * k, z * k * (y < 0 ? 1.15 : 1));
+  }
+  g.computeVertexNormals();
+  const col = new Float32Array(P.count * 3);
+  for (let i = 0; i < P.count; i++) { const v = 0.7 + 0.3 * Math.max(0, Math.min(1, (P.getY(i) + 0.4) / 1.0)); col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = v; }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return g;
+}
+
+export class Crags {
+  constructor(root, w, quality) {
+    this.root = root; this.w = w; this.q = quality; this.chunks = new Map(); this.dirty = false; this.cx = Infinity; this.cz = Infinity;
+    const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    const sites = Math.ceil((Math.PI * (quality.R + CRAGS.CHUNK) ** 2) / (CRAGS.S * CRAGS.S));
+    // steep faces are a minority of any view: room for a fifth of all sites at full odds
+    const cap = Math.ceil(sites * CRAGS.ODDS * 0.2) + 32;
+    this.meshes = [cragGeometry(1), cragGeometry(0)].map((g, k) => {
+      const im = new THREE.InstancedMesh(g, mat, k ? cap : Math.ceil(cap * Math.min(1, (CRAGS.NEAR / quality.R) ** 2) * 1.5) + 16);
+      im.count = 0; im.frustumCulled = false; im.castShadow = false; im.receiveShadow = false;
+      im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      im.setColorAt(0, new THREE.Color(1, 1, 1)); im.instanceColor.setUsage(THREE.DynamicDrawUsage);
+      root.add(im);
+      return im;
+    });
+    this.count = 0;
+  }
+  update(x, z, budgetMs = 1) {
+    const t0 = performance.now(), C = CRAGS.CHUNK, reach = this.q.R + C * 0.75;
+    const ci0 = Math.floor((x - reach) / C), ci1 = Math.floor((x + reach) / C), cj0 = Math.floor((z - reach) / C), cj1 = Math.floor((z + reach) / C);
+    const want = [];
+    for (let cj = cj0; cj <= cj1; cj++) for (let ci = ci0; ci <= ci1; ci++) {
+      const d = Math.hypot(ci * C + C / 2 - x, cj * C + C / 2 - z);
+      if (d < reach) want.push([d, ci, cj]);
+    }
+    want.sort((a, b) => a[0] - b[0]);
+    for (const [, ci, cj] of want) {
+      const key = ci * 100003 + cj, ch = this.chunks.get(key);
+      if (ch && !(ch.incomplete && t0 - ch.at > 2000)) continue;
+      if (performance.now() - t0 > budgetMs) break;
+      this.chunks.set(key, { ...plantCrags(this.w, ci, cj), at: performance.now() }); this.dirty = true;
+    }
+    if (!this.dirty && (x - this.cx) ** 2 + (z - this.cz) ** 2 < 900) return;
+    this.cx = x; this.cz = z; this.dirty = false;
+    this.rebuild(want);
+    if (this.chunks.size > want.length * 3) for (const [key] of this.chunks) {
+      const ci = Math.round(key / 100003), cj = key - ci * 100003;
+      if (Math.hypot(ci * C - x, cj * C - z) > reach * 2) this.chunks.delete(key);
+    }
+  }
+  rebuild(want) {
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), q2 = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(), col = new THREE.Color();
+    const up = new THREE.Vector3(0, 1, 0), axis = new THREE.Vector3(), n = [0, 0], R2 = this.q.R * this.q.R, N2 = CRAGS.NEAR * CRAGS.NEAR;
+    for (const [, ci, cj] of want) {
+      const ch = this.chunks.get(ci * 100003 + cj); if (!ch) continue;
+      const a = ch.rocks;
+      for (let k = 0; k < a.length; k += 8) {
+        const x = a[k], y = a[k + 1], z = a[k + 2], r = a[k + 3], d2 = (x - this.cx) ** 2 + (z - this.cz) ** 2;
+        if (d2 > R2) continue;
+        const lod = d2 > N2 ? 1 : 0, im = this.meshes[lod];
+        if (n[lod] >= im.instanceMatrix.count) continue;
+        // lean into the face: tip the rock's up axis halfway toward the slope (about the contour line)
+        q.setFromAxisAngle(up, a[k + 4]);
+        axis.set(a[k + 6], 0, -a[k + 5]); q2.setFromAxisAngle(axis, 0.45);
+        q.premultiply(q2);
+        const t = a[k + 7];
+        s.set(r * (1.1 + t * 0.5), r * (0.55 + t * 0.3), r * (0.8 + (1 - t) * 0.4)); p.set(x, y - r * 0.3, z);
+        m.compose(p, q, s); im.setMatrixAt(n[lod], m);
+        // mountain stone: cool to warm greys, a few rusty or pale bands
+        const v = 0.36 + t * 0.2, warm = ((x * 0.013 + z * 0.007) % 1 + 1) % 1;
+        col.setRGB(v * (0.97 + warm * 0.08), v * (0.96 + warm * 0.02), v * (0.95 - warm * 0.06), THREE.SRGBColorSpace);
+        im.setColorAt(n[lod], col); n[lod]++;
+      }
+    }
+    this.meshes.forEach((im, k) => { im.count = n[k]; im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true; });
+    this.count = n[0] + n[1];
+  }
+  reset() { this.chunks.clear(); this.cx = this.cz = Infinity; for (const im of this.meshes) im.count = 0; this.count = 0; }
+  dispose() {
+    for (const im of this.meshes) { this.root.remove(im); im.geometry.dispose(); im.dispose(); }
+    this.meshes[0].material.dispose();
+    this.reset();
+  }
+}

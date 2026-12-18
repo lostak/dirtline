@@ -149,14 +149,18 @@ export class PeakLabels {
   update(cam, ground, W, H, fmt, phone, block = null, avoid = []) {
     if (!this.on || !this.peaks.length) { this.hideAll(); return; }
     const ex = cam.position.x, ey = cam.position.y, ez = cam.position.z;
-    // a few sight lines per frame, round robin
-    for (let k = 0; k < Math.min(PEAKS.CHECKS, this.peaks.length); k++) {
+    // a few sight lines per frame, round robin over the peaks that could show (in range, not behind the camera):
+    // the rest are ruled out for free, so a summit in view is re-checked every few frames, not every few dozen
+    cam.getWorldDirection(this.v);
+    const fx = this.v.x, fz = this.v.z, fl = Math.hypot(fx, fz) || 1;
+    for (let k = 0, tried = 0; k < PEAKS.CHECKS && tried < this.peaks.length; tried++) {
       const p = this.peaks[this.i++ % this.peaks.length];
+      const dx = p.x - ex, dz = p.z - ez, d = Math.hypot(dx, dz);
+      if (d <= PEAKS.NEAR || d >= PEAKS.FAR || (dx * fx + dz * fz) / (fl * d) < -0.2) { p.seen = false; continue; }
       const g = ground(p.x, p.z);
       if (g == null) { p.seen = false; continue; }
-      p.y = g;
-      const d = Math.hypot(p.x - ex, p.z - ez);
-      p.seen = d > PEAKS.NEAR && d < PEAKS.FAR && inSight(ground, ex, ey, ez, p.x, g + 2, p.z) && nearClear(block, ex, ey, ez, p.x, g + PEAKS.LIFT, p.z);
+      p.y = g; k++;
+      p.seen = inSight(ground, ex, ey, ez, p.x, g + 2, p.z) && nearClear(block, ex, ey, ez, p.x, g + PEAKS.LIFT, p.z);
       p.checked = true;
     }
     const boxes = [], who = [];
