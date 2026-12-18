@@ -139,7 +139,9 @@ export class Globe {
     const rail = document.getElementById('rail');
     const phone = innerWidth <= 760;
     const h = rail ? rail.getBoundingClientRect().height : 0;
-    this.map.setPadding(phone ? { top: 0, bottom: Math.min(h, innerHeight * 0.5), left: 0, right: 0 } : { left: 400, top: 0, bottom: 0, right: 0 });
+    // phones: keep a place's popup below the status bar / camera cutout and above the bottom sheet
+    const sat = phone ? parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--sat')) || 0 : 0;
+    this.map.setPadding(phone ? { top: sat ? sat + 60 : 0, bottom: Math.min(h, innerHeight * 0.5), left: 0, right: 0 } : { left: 400, top: 0, bottom: 0, right: 0 });
   }
   resize() { if (this.map) { this.map.resize(); this.pad(); } }
 }
