@@ -64,3 +64,14 @@ test('planFeatures: a 40 km gravity trail plans in well under a second (the scan
   assert.ok(f.some((x) => x.kind === 'berm'), 'berms in the corners');
   assert.ok(ms < 400, `${ms.toFixed(0)} ms`);
 });
+
+test('GPU uploads: ground meshes nearest the rider first, then imagery, then the backdrop; ties in arrival order', async () => {
+  const { World } = await import('../src/world.js');
+  const w = { uploadQueue: [] }, done = [];
+  const up = (name, pri) => World.prototype.upload.call(w, pri, Object.assign(() => done.push(name)));
+  const tile = { ring: 2 };
+  up('backdrop', 30); up('img r0', 10); up('mesh r2', () => tile.ring); up('mesh r0 a', 0); up('img r1', 11); up('mesh r0 b', 0);
+  tile.ring = 0;   // the rider moved: that tile is now under them, and its mesh goes with the nearest
+  while (w.uploadQueue.length) World.prototype.nextUpload.call(w)();
+  assert.deepEqual(done, ['mesh r2', 'mesh r0 a', 'mesh r0 b', 'img r0', 'img r1', 'backdrop']);
+});

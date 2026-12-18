@@ -515,7 +515,10 @@ export class World {
     const t0 = performance.now();
     this.buildQueue.sort((a, b) => a.ring - b.ring);
     while (this.buildQueue.length && performance.now() - t0 < 5) this.buildTile(this.buildQueue.shift());
-    for (let i = 0; i < 2 && this.uploadQueue.length && performance.now() - t0 < 8; i++) this.uploadQueue.shift()();
+    // uploads to the GPU, most wanted first (ground meshes nearest the rider, then imagery, then the backdrop):
+    // two a frame while riding, more behind the loading screen
+    const nUp = this.dressBudget > 3 ? 8 : 2;
+    for (let i = 0; i < nUp && this.uploadQueue.length && performance.now() - t0 < this.dressBudget + 5; i++) this.nextUpload()();
     if (this.forest) this.forest.update(x, z, performance.now() - t0 < 6 ? 2 : 0.5);
     if (this.rocks) this.rocks.update(x, z, (px, pz) => this.terrain.base(px, pz) + this.features.height(px, pz), (px, pz) => this.tintAt(px, pz) || null);
     this.updateHole();
@@ -534,6 +537,15 @@ export class World {
         if (this.onTile) this.onTile(t);
       });
   }
+  // GPU uploads wait here, each with a priority (lower first; ties in arrival order)
+  // (pri may be a function: a tile's ring changes as the rider moves)
+  upload(pri, fn) { fn.pri = pri; this.uploadQueue.push(fn); }
+  nextUpload() {
+    const Q = this.uploadQueue, p = (f) => (typeof f.pri === 'function' ? f.pri() : f.pri);
+    let best = 0, bp = p(Q[0]);
+    for (let i = 1; i < Q.length; i++) { const v = p(Q[i]); if (v < bp) { bp = v; best = i; } }
+    return Q.splice(best, 1)[0];
+  }
   queueBuild(t) { if (!this.buildQueue.includes(t)) this.buildQueue.push(t); }
   buildTile(t) {
     if (this.tiles.get(t.key) !== t || t.state !== 'ready') return;
@@ -547,7 +559,7 @@ export class World {
       this.loader.request({ kind: 'mesh', z: Z, tx: t.tx, ty: t.ty, seg, drop: 0, lod, frame: { lat0: f.lat0, lon0: f.lon0, kx: f.kx, kz: f.kz }, priority: -1 }).then((r) => {
         t.building = false;
         if (this.disposed || this.tiles.get(t.key) !== t || !r.ok) return;
-        this.uploadQueue.unshift(() => this.applyGeometry(t, gridGeometry(r), seg));
+        this.upload(() => t.ring, () => this.applyGeometry(t, gridGeometry(r), seg));
         if (t.rebuild) { t.rebuild = false; this.queueBuild(t); }
       });
       return;
@@ -613,7 +625,7 @@ export class World {
         t.imgPartial = !!(r.ok && r.partial && t.imgFails < 4);
         if (!r.ok) return;
       } else { t.imgFails = 0; t.imgPartial = false; }
-      this.uploadQueue.push(() => {
+      this.upload(() => 10 + t.ring, () => {
         if (this.tiles.get(t.key) !== t || !t.mesh) { r.bitmap && r.bitmap.close && r.bitmap.close(); return; }
         const tex = r.bitmap instanceof HTMLCanvasElement ? new THREE.CanvasTexture(r.bitmap) : new THREE.Texture(r.bitmap);
         tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = Math.min(this.maxAniso, this.q.aniso);
@@ -780,7 +792,7 @@ export class World {
       this.loader.request({ kind: 'height', url: tileUrl(TERRAIN_URL, BZ, w.tx, w.ty), priority: 25 + w.ring * 5 }).then((r) => {
         if (this.disposed || !r.ok) return;
         this.bstore.setTile(w.tx, w.ty, r.heights);
-        this.uploadQueue.push(() => {
+        this.upload(30, () => {
           const geo = tileGeometry(this.frame, this.bstore, BZ, w.tx, w.ty, 64, 4);
           b.mesh = new THREE.Mesh(geo, groundMaterial(this.hole));
           b.mesh.matrixAutoUpdate = false;
@@ -792,7 +804,7 @@ export class World {
             if (this.disposed || this.backdrop.get(key) !== b) return;
             if ((!ri.ok || ri.partial) && tries < 5) setTimeout(() => getImg(tries + 1), 2000 * 2 ** tries);
             if (!ri.ok) return;
-            this.uploadQueue.push(() => {
+            this.upload(40, () => {
               const tex = ri.bitmap instanceof HTMLCanvasElement ? new THREE.CanvasTexture(ri.bitmap) : new THREE.Texture(ri.bitmap);
               tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.needsUpdate = true;
               const old = b.mesh.material.map;
