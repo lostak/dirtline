@@ -182,7 +182,7 @@ function joinPieces(ways, frame) {
 }
 
 let tplP = null;
-async function tileTemplate() {
+export async function tileTemplate() {
   if (!tplP) {
     tplP = fetchTimeout(OFM_TILEJSON, {}, 10000).then((r) => { if (!r.ok) throw new Error('tilejson ' + r.status); return r.json(); })
       .then((j) => { const t = j.tiles && j.tiles[0]; if (!t) throw new Error('no tiles'); return t; })
