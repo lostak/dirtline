@@ -1,6 +1,16 @@
 // The Rider panel (level, achievements, garage, stats) and the unlock toasts. Drawing only:
 // progress.js keeps the numbers.
 import { ACH, GEAR, GEAR_KINDS } from './progress.js';
+import { dailyStreak, dayKey } from './daily.js';
+
+// The record strip at the top of the Garage: daily trail streak and medals held (Dec 18 2026).
+export function garageRecord(p, today = dayKey()) {
+  const st = dailyStreak(p.dailyDays, today), m = p.medalCounts(), total = m.gold + m.silver + m.bronze;
+  const days = (n) => `${n} day${n === 1 ? '' : 's'}`;
+  const streak = st.current ? days(st.current) : 'None yet';
+  const sub = [st.current && !st.doneToday ? 'Ride today to keep it' : '', !st.current ? "Finish today's daily trail to start one" : '', st.best ? `best ${days(st.best)}` : ''].filter(Boolean).join(' · ');
+  return { streak, sub: sub.charAt(0).toUpperCase() + sub.slice(1), current: st.current, best: st.best, medals: m, medalText: `${m.gold} gold · ${m.silver} silver · ${m.bronze} bronze`, medalSub: total ? `On ${total} trail${total === 1 ? '' : 's'}` : 'Beat a trail time to earn one' };
+}
 
 const $ = (id) => document.getElementById(id);
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -44,7 +54,8 @@ export class Profile {
         return `${head}<div class="ach${done ? ' done' : ''}"><span class="medal">${done ? '★' : ''}</span><span class="nm">${esc(a.name)}<br><small>${esc(a.desc)}</small>${done ? '' : `<span class="abar"><i style="width:${(100 * v / a.goal).toFixed(1)}%"></i></span><small class="muted">${this.fmt(v, a.fmt)} / ${this.fmt(a.goal, a.fmt)}</small>`}</span>${gear.length ? `<span class="rw" title="Unlocks ${esc(GEAR_KINDS[gear[0].kind])}: ${esc(gear[0].name)}"><i style="background:${gear[0].color}"></i>${esc(gear[0].name)}</span>` : `<span class="rw xpv">+${a.xp}</span>`}</div>`;
       }).join('');
     } else if (this.tab === 'gear') {
-      el.innerHTML = Object.entries(GEAR).map(([kind, list]) => `<div class="sec">${GEAR_KINDS[kind]}</div><div class="swatches">${list.map((g) => {
+      const r = garageRecord(p);
+      el.innerHTML = `<div class="record"><div><small>Daily streak</small><b>${r.current ? '🔥 ' : ''}${esc(r.streak)}</b><small>${esc(r.sub)}</small></div><div aria-label="Medals: ${esc(r.medalText)}"><small>Medals</small><b class="mc"><span class="m3">${r.medals.gold}</span><span class="m2">${r.medals.silver}</span><span class="m1">${r.medals.bronze}</span></b><small>${esc(r.medalSub)}</small></div></div>` + Object.entries(GEAR).map(([kind, list]) => `<div class="sec">${GEAR_KINDS[kind]}</div><div class="swatches">${list.map((g) => {
         const has = p.has(kind, g.id), on = this.h.settings[kind] === g.id;
         return `<button class="sw${on ? ' on' : ''}${has ? '' : ' locked'}" data-gear="${kind}:${g.id}" title="${esc(has ? g.name : `${g.name}: ${p.how(kind, g.id)}`)}"><i style="background:${g.color}${g.metal ? ';background-image:linear-gradient(135deg,rgba(255,255,255,.55),rgba(255,255,255,0) 55%)' : ''}"></i><span>${esc(g.name)}</span>${has ? '' : '<em>🔒</em>'}</button>`;
       }).join('')}</div>`).join('') + '<p class="muted hint">Locked gear unlocks with achievements and rider levels. Tap a locked one to see how.</p>';

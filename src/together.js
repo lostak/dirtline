@@ -146,7 +146,7 @@ export class Together {
       this.syncUrl(); this.renderPanel();
     };
     $('crewJoin').onclick = () => this.joinCode($('crewCode').value);
-    $('crewCode').addEventListener('keydown', (e) => { if (e.key === 'Enter') this.joinCode(e.target.value); });
+    // Enter in the code box presses Join crew (keys.js submitFor), so no separate Enter handler here
     $('crewReact').innerHTML = REACTIONS.map((e) => `<button class="rx" data-e="${e}" aria-label="React ${e}">${e}</button>`).join('');
     $('crewReact').onclick = (e) => { const b = e.target.closest('.rx'); if (b && this.crew) { this.crew.react(b.dataset.e); this.h.toast(`You: ${b.dataset.e}`, 1200); } };
     $('crewList').onclick = (e) => {

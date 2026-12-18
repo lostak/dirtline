@@ -5,6 +5,7 @@ import { makeFrame, clamp, wrapAngle } from './geo.js';
 import { Loader, overpass, IMAGERY } from './loader.js';
 import { loadAreaFromTiles } from './osmtiles.js';
 import { Board, riderName, NAME_RE, LEADERBOARDS_LIVE } from './online.js';
+import { route, submitFor, allowMenu } from './keys.js';
 import { TrailMap } from './trailmap.js';
 import { World, QUALITY } from './world.js';
 import { areaQuery, parseArea, DIFF } from './trails.js';
@@ -76,9 +77,31 @@ const lookOf = (o) => ({ frameColor: gearItem('frame', o.frame).color, frameMeta
 const keys = new Set();
 const inp = { pedal: 0, brake: 0, steer: 0, lean: 0, hop: false, trick: false, tuck: false, sprint: false };
 const touch = { x: 0, y: 0, hop: false, trick: false, brake: false };
+function refreshData() {
+  // F5 / Ctrl+R: refresh what is on screen in place, never a full reload that drops your run
+  if (mode === 'ride') {
+    if (openPanel === 'trails') renderTrails();
+    else if (openPanel === 'prof') profile.render();
+    else if (openPanel === 'crew' && together.on) together.renderPanel();
+    toast('Refreshed');
+  } else { renderList(); toastPick('Refreshed'); }
+}
+function focusSearch() {
+  if (mode === 'ride') {
+    if (openPanel !== 'trails') togglePanel('trails');
+    $('trailQ').focus(); $('trailQ').select();
+  } else if (mode === 'pick') { $('q').focus(); $('q').select(); }
+}
 addEventListener('keydown', (e) => {
-  if (e.target && e.target.tagName === 'INPUT') return;
+  const r = route(e);
+  if (r.prevent) e.preventDefault();
+  if (r.act === 'refresh') { if (!e.repeat) refreshData(); return; }
+  if (r.act === 'search') { focusSearch(); return; }
+  if (r.act === 'submit') { submitFor(e.target); return; }
+  if (r.act === 'close' && r.field) { e.target.blur(); if (tmap.isOpen) toggleMap(); else if (openPanel) togglePanel(openPanel); return; }
+  if (r.act === 'text') return;
   keys.add(e.code);
+  if (r.act === 'held') return;
   if (mode !== 'ride') return;
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   sound.wake(settings.sound === '1');
@@ -134,7 +157,7 @@ function readInput() {
     el.addEventListener('pointerdown', on); el.addEventListener('pointerup', off); el.addEventListener('pointercancel', off); el.addEventListener('pointerleave', off);
   };
   hold($('bHop'), 'hop'); hold($('bTrick'), 'trick'); hold($('bBrake'), 'brake');
-  document.addEventListener('contextmenu', (e) => { if (mode === 'ride') e.preventDefault(); });
+  document.addEventListener('contextmenu', (e) => { const sel = getSelection(); if (!allowMenu(e.target, sel && !sel.isCollapsed && e.target.contains(sel.anchorNode) ? String(sel) : '', mode === 'ride')) e.preventDefault(); });
 })();
 
 // ---------- picker ----------
@@ -559,7 +582,7 @@ function finishRun(res) {
     $('resMedal').innerHTML = !md ? '' : medal
       ? `<div class="medal m${medal}">${medalDot(medal)}<b>${MEDAL_NAME[medal]}${medal > had ? (had ? ' · upgraded' : ' · new medal') : ''}</b>${medal < 3 ? `<small>${MEDAL_NAME[medal + 1]} is ${fmtTime(md[MEDALS[medal + 1]])} · ${(run.t - md[MEDALS[medal + 1]]).toFixed(1)} s to find</small>` : '<small>Top medal on this trail</small>'}</div>`
       : `<div class="medal m0"><b>No medal yet</b><small>Bronze is ${fmtTime(md.bronze)} · ${(run.t - md.bronze).toFixed(1)} s to find</small></div>`;
-    if (run.daily) { progress.dailyDone = run.daily; }
+    if (run.daily) progress.dailyFinished(run.daily);
     award(progress.finished({ daily: !!run.daily, trailKey: trailId(run.route), diff: run.route.diff, clean: !run.crashed, best: r.best && r.prev > 0, placeKey: cellOf(ride.place.lat, ride.place.lon), placeTrails: [...new Set(named.map(trailId))], medal }));
     if (grp) { award(progress.group(false)); checkGroupWin(); }
     $('resGroup').innerHTML = grp ? together.standingsHtml() : '';
@@ -1067,4 +1090,4 @@ if (qs.get('at')) {
   const challenge = g && g.length ? { ghost: g, time: Number(qs.get('gt')) || 0 } : null;
   if (Number.isFinite(lat) && Number.isFinite(lon)) startRide({ ...(f || {}), name: qs.get('n') || (f && f.name) || 'Trails', lat, lon, trail: qs.get('t') || undefined, challenge, crew: (qs.get('crew') || '').toUpperCase() || undefined, daily: /^\d{4}-\d\d-\d\d$/.test(qs.get('d') || '') ? qs.get('d') : undefined });
 } else showPicker();
-window.__dirtline = { tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account };
+window.__dirtline = { get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account };

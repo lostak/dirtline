@@ -18,3 +18,21 @@ export function dailyRoute(day, routes) {
 }
 export const dailyBoard = (day) => `day:${day}`;
 export function msToNextDay(now = Date.now()) { const d = new Date(now); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1) - now; }
+
+// Daily trail streak from the set of UTC day keys you finished the daily on (Dec 18 2026).
+// current = consecutive days up to today, or up to yesterday while today's is still open;
+// best = longest run ever.
+export function dailyStreak(days, today = dayKey()) {
+  const set = new Set([...(days || [])].filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)));
+  const prev = (d) => new Date(Date.parse(d + 'T00:00:00Z') - 864e5).toISOString().slice(0, 10);
+  let best = 0;
+  for (const d of set) {
+    if (set.has(prev(d))) continue; // count each run once, from its first day
+    let n = 0, x = d;
+    while (set.has(x)) { n++; x = new Date(Date.parse(x + 'T00:00:00Z') + 864e5).toISOString().slice(0, 10); }
+    best = Math.max(best, n);
+  }
+  let current = 0, x = set.has(today) ? today : prev(today);
+  while (set.has(x)) { current++; x = prev(x); }
+  return { current, best, doneToday: set.has(today) };
+}

@@ -332,6 +332,18 @@ body.touch #prompt{bottom:calc(190px + var(--sab))}
   #stick{width:130px;height:130px}
   #bHop{width:80px;height:80px}
 }
+/* one row height per list (Bradley, Dec 18 2026: "consistent height between rows - across everything"): long text truncates inside the row */
+#list .card{height:96px;box-sizing:border-box;overflow:hidden}#list .card b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#list .card .meta{flex-wrap:nowrap;overflow:hidden;white-space:nowrap}#list .card .meta>span{flex:none}#list .card .meta>span:last-child{flex:0 1 auto;overflow:hidden;text-overflow:ellipsis}
+#list .card p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;line-height:17px;max-height:34px}
+.trow{height:62px;box-sizing:border-box;overflow:hidden}.trow .mt{flex:none}
+.lb li{height:36px;min-height:0!important;box-sizing:border-box;overflow:hidden}
+#profBody .ach{height:82px;box-sizing:border-box;overflow:hidden}#profBody .ach .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#profBody .ach .nm small{display:inline}
+/* Garage record strip: daily streak + medals */
+#profBody .record{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:4px 0 6px}#profBody .record>div{padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.05);border:1px solid var(--line);display:grid;gap:2px;min-width:0}
+#profBody .record small{font-size:11.5px;color:var(--dim)}#profBody .record b{font:700 18px "Barlow Condensed";white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#profBody .record .mc{display:flex;gap:10px}#profBody .record .mc span::before{content:"";display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:4px;vertical-align:-1px}
+#profBody .record .m3::before{background:#d4a537}#profBody .record .m2::before{background:#c9ced6}#profBody .record .m1::before{background:#b9773f}
 </style>
 </head>
 <body>

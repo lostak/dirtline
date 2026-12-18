@@ -81,6 +81,43 @@ try {
   const end = await page.evaluate(() => { const b = window.__dirtline.bike; return { finite: [b.p.x, b.p.y, b.p.z, b.v.x, b.v.y, b.v.z].every(Number.isFinite), dist: b.stats.dist }; });
   assert.ok(end.finite);
   assert.ok(end.dist > 3, `rode ${end.dist} m`);
+  // standard shortcuts (Dec 18 2026): Ctrl+C copies instead of cycling the camera, C still cycles it,
+  // F5 / Ctrl+R refresh in place (the ride survives), Ctrl+F opens the trail filter, typing there fires
+  // no game key, Esc from the field closes the panel, right-click works on text fields only while riding
+  await page.evaluate(() => { window.__noReload = 1; });
+  const D = () => page.evaluate(() => { const d = window.__dirtline; return { mode: d.mode, cam: d.camMode, panel: d.openPanel, q: document.getElementById('trailQ').value, keep: window.__noReload }; });
+  const cam0 = (await D()).cam;
+  await page.keyboard.press('Control+KeyC');
+  assert.equal((await D()).cam, cam0, 'Ctrl+C leaves the camera alone');
+  await page.keyboard.press('KeyC');
+  assert.equal((await D()).cam, (cam0 + 1) % 3, 'C cycles the camera');
+  await page.keyboard.press('F5'); await page.keyboard.press('Control+KeyR'); await page.waitForTimeout(300);
+  assert.deepEqual([(await D()).mode, (await D()).keep], ['ride', 1], 'F5 / Ctrl+R keep the ride');
+  await page.keyboard.press('Control+KeyF');
+  assert.deepEqual(await page.evaluate(() => [window.__dirtline.openPanel, document.activeElement.id]), ['trails', 'trailQ'], 'Ctrl+F opens the trail filter');
+  await page.keyboard.type('rmc');
+  const typed = await D();
+  assert.deepEqual([typed.q, typed.mode, typed.cam], ['rmc', 'ride', (cam0 + 1) % 3], 'typing reaches the filter, not the game');
+  await page.keyboard.press('Control+KeyA'); await page.keyboard.press('Control+KeyX');
+  assert.equal((await D()).q, '', 'Ctrl+A, Ctrl+X cut the text');
+  await page.keyboard.press('Control+KeyZ');
+  assert.equal((await D()).q, 'rmc', 'Ctrl+Z undoes it');
+  const menu = await page.evaluate(() => {
+    const fire = (el) => { const e = new MouseEvent('contextmenu', { bubbles: true, cancelable: true }); el.dispatchEvent(e); return !e.defaultPrevented; };
+    return { field: fire(document.getElementById('trailQ')), view: fire(document.getElementById('c')) };
+  });
+  assert.deepEqual(menu, { field: true, view: false }, 'right-click menu on the field, not on the 3D view');
+  await page.keyboard.press('Escape');
+  assert.deepEqual([(await D()).panel, (await D()).mode], [null, 'ride'], 'Esc in the field closes the panel, keeps riding');
+  // Garage record strip: daily streak and medals from the rider's progress
+  const rec = await page.evaluate(() => {
+    const d = window.__dirtline, p = d.progress;
+    p.dailyFinished('2026-12-17'); p.dailyFinished('2026-12-18'); p.medals = { a: 3, b: 2, c: 1, e: 1 };
+    d.profile.tab = 'gear'; d.profile.render();
+    const r = document.querySelector('#profBody .record');
+    return r && [...r.querySelectorAll('small, b')].map((e) => e.textContent.trim()).join(' | ');
+  });
+  assert.equal(rec, 'Daily streak | 🔥 2 days | Best 2 days | Medals | 112 | On 4 trails');
   assert.deepEqual(errors, [], 'no page errors');
   console.log('browser smoke ok', JSON.stringify({ ...st, ...end }));
 } finally {
