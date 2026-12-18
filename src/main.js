@@ -1243,7 +1243,13 @@ function frameBody(now, ms, dt) {
   const shooting = replay && replay.shoot;
   if (shooting) { S.renderer.setPixelRatio(photoScale(innerWidth, innerHeight, devicePixelRatio)); S.renderer.setSize(innerWidth, innerHeight, false); }
   S.sky.material.uniforms.post.value = Q.post ? 1 : 0;
-  if (Q.post) { if (!post) post = new Post(S.renderer); post.render(S.scene, S.camera, S.sunDir); }
+  if (Q.post) {
+    if (!post) post = new Post(S.renderer);
+    // speed blur from ~40 km/h, full by ~85 km/h; none in replays' slow motion or photos
+    const want = replay || !bike || bike.crashed ? 0 : clamp((bike.speed - 11) / 13, 0, 1) * 0.7;
+    post.blur += (want - post.blur) * Math.min(1, dt * 4);
+    post.render(S.scene, S.camera, S.sunDir);
+  }
   else S.renderer.render(S.scene, S.camera);
   if (shooting) { capturePhoto(); resize(); }
   if (replay) return;

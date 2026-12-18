@@ -1,6 +1,7 @@
 // One cheap full-screen pass after the scene: colour grading (gentle contrast, a touch more saturation,
 // warm highlights and cool shadows), a soft vignette, and sun glare that only shows when the sun's
-// spot on screen is actually open sky (sampled from the frame, so a ridge or a tree blocks it).
+// spot on screen is actually open sky (sampled from the frame, so a ridge or a tree blocks it), and a speed
+// blur at the edges of the view when you're flying (post.blur, 0..1, set by the game from your speed).
 // The scene renders into a half-float target with MSAA; tone mapping and sRGB happen here.
 import * as THREE from '../vendor/three.module.min.js';
 
@@ -10,11 +11,21 @@ export class Post {
     this.rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, depthBuffer: true });
     this.mat = new THREE.ShaderMaterial({
       toneMapped: true, depthTest: false, depthWrite: false,
-      uniforms: { tScene: { value: this.rt.texture }, sun: { value: new THREE.Vector3(0, 0, -1) }, aspect: { value: 1 }, glare: { value: new THREE.Color(1, 0.9, 0.75) } },
+      uniforms: { tScene: { value: this.rt.texture }, blur: { value: 0 }, sun: { value: new THREE.Vector3(0, 0, -1) }, aspect: { value: 1 }, glare: { value: new THREE.Color(1, 0.9, 0.75) } },
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-      fragmentShader: `uniform sampler2D tScene; uniform vec3 sun; uniform float aspect; uniform vec3 glare; varying vec2 vUv;
+      fragmentShader: `uniform sampler2D tScene; uniform float blur; uniform vec3 sun; uniform float aspect; uniform vec3 glare; varying vec2 vUv;
         void main() {
           vec3 c = texture2D(tScene, vUv).rgb;
+          // speed blur: at pace the edges of the view streak toward the centre; the middle stays sharp
+          if (blur > 0.001) {
+            vec2 toC = (vec2(0.5) - vUv);
+            float edge = smoothstep(0.12, 0.62, length(toC * vec2(aspect, 1.0) / max(aspect, 1.0))) * blur;
+            if (edge > 0.002) {
+              vec3 acc = c;
+              for (int i = 1; i <= 4; i++) acc += texture2D(tScene, vUv + toC * edge * 0.014 * float(i)).rgb;
+              c = acc / 5.0;
+            }
+          }
           float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
           c = mix(vec3(l), c, 1.12);                                        // a little more colour
           c *= mix(vec3(0.96, 0.99, 1.05), vec3(1.04, 1.01, 0.95), smoothstep(0.05, 0.6, l));   // cool shadows, warm light
@@ -40,6 +51,8 @@ export class Post {
     this.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     this.v = new THREE.Vector3();
   }
+  set blur(v) { this.mat.uniforms.blur.value = v; }
+  get blur() { return this.mat.uniforms.blur.value; }
   render(scene, camera, sunDir) {
     const r = this.r;
     r.getDrawingBufferSize(this.size);
