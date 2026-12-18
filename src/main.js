@@ -27,6 +27,7 @@ import { Profile } from './profile.js';
 import { Account } from './account.js';
 import { cellOf } from './crew.js';
 import { dayKey, dailySpot, dailyRoute, dailyBoard, msToNextDay } from './daily.js';
+import { Recorder, Player, camAt, CAMS, CAM_NAME, photoScale, photoName, photoCaption, fmtClock } from './replay.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -98,14 +99,28 @@ addEventListener('keydown', (e) => {
   if (r.act === 'refresh') { if (!e.repeat) refreshData(); return; }
   if (r.act === 'search') { focusSearch(); return; }
   if (r.act === 'submit') { submitFor(e.target); return; }
-  if (r.act === 'close' && r.field) { e.target.blur(); if (tmap.isOpen) toggleMap(); else if (openPanel) togglePanel(openPanel); return; }
+  if (r.act === 'close' && r.field) { e.target.blur(); if (replay) replayBack(); else if (tmap.isOpen) toggleMap(); else if (openPanel) togglePanel(openPanel); return; }
   if (r.act === 'text') return;
   keys.add(e.code);
   if (r.act === 'held') return;
   if (mode !== 'ride') return;
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   sound.wake(settings.sound === '1');
+  if (replay) {
+    // in a replay: Space pause, arrows skip 2 s (Shift: one frame), C camera, F photo, V / Esc back to riding
+    if (e.code === 'ArrowLeft') replaySeek(replay.player.t - (e.shiftKey ? 1 / 30 : 2));
+    if (e.code === 'ArrowRight') replaySeek(replay.player.t + (e.shiftKey ? 1 / 30 : 2));
+    if (e.repeat) return;
+    if (e.code === 'Escape') replayBack();
+    if (replay && replay.shotOpen) return;
+    if (e.code === 'Space') replayToggle();
+    if (e.code === 'KeyC') setReplayCam(CAMS[(CAMS.indexOf(replay.cam) + 1) % CAMS.length]);
+    if (e.code === 'KeyF') takePhoto();
+    if (e.code === 'KeyV') closeReplay();
+    return;
+  }
   if (e.repeat) return;
+  if (e.code === 'KeyV') openReplay(!$('result').classList.contains('hide'));
   if (e.code === 'KeyM') toggleMap();
   if (e.code === 'KeyT') togglePanel('trails');
   if (e.code === 'KeyB') { togglePanel('prof'); if (openPanel === 'prof') profile.render(); }
@@ -166,7 +181,7 @@ function readInput() {
 let mode = 'pick', globe = null;
 function showPicker() {
   mode = 'pick';
-  for (const id of ['hud', 'touch', 'loading', 'trails', 'settings', 'crew', 'prof']) $(id).classList.add('hide');
+  for (const id of ['hud', 'touch', 'loading', 'trails', 'settings', 'crew', 'prof', 'replay']) $(id).classList.add('hide');
   if (openPanel) openPanel = null;
   $('map').classList.remove('hide'); $('rail').classList.remove('hide'); $('pickHint').classList.remove('hide');
   renderList();
@@ -253,7 +268,7 @@ async function startRide(p) {
   if (world) { world.dispose(); world = null; }
   const frame = makeFrame(p.lat, p.lon);
   world = new World(S.scene, frame, loader, { quality: Q, imagery: settings.imagery, maxAniso: S.renderer.capabilities.getMaxAnisotropy() });
-  grass.setQuality(settings.quality); grass.reset(); tracks.reset();
+  grass.setQuality(settings.quality); grass.reset(); tracks.reset(); recorder.reset();
   const token = {}; ride = { token, place: p, frame, routes: [], listed: [], run: null, lift: null, cam: 0, startAlt: 0, placeKey: `${p.lat.toFixed(3)},${p.lon.toFixed(3)}` };
   world.update(0, 0);
 
@@ -397,6 +412,7 @@ function pickStart(p) {
 const score = (r) => (r.diff === 1 ? 300 : r.diff === 0 ? 200 : r.diff === 2 ? 150 : 50) + Math.min(400, r.drop) + Math.min(200, r.len / 8) + (r.gravity ? 150 : 0);
 
 function exitRide() {
+  closeReplay();
   if (ride) ride.token = null;
   together.stop();
   ride = null;
@@ -522,8 +538,10 @@ $('replayTut').onclick = () => { togglePanel('settings'); startTutorial(); };
 
 // ---------- runs ----------
 function teleportToRoute(r) {
+  closeReplay();
   const a = r.pts[0], b = r.pts[Math.min(r.pts.length - 1, 3)];
   placeBike(world, bike, a.x, a.z, Math.atan2(-(b.x - a.x), -(b.z - a.z)));
+  recorder.cut(true);
   camInit = true;
   waitForGround(() => { placeBike(world, bike, a.x, a.z, Math.atan2(-(b.x - a.x), -(b.z - a.z))); prepareRun(r, true); });
 }
@@ -560,9 +578,11 @@ function prepareRun(r, countdown) {
   if (countdown) {
     ride.count = 3.2;
     if (ride.groupAt && ride.groupAt.key === routeKey(r)) { ride.gateAt = Math.max(Date.now() + 600, ride.groupAt.at); ride.count = (ride.gateAt - Date.now()) / 1000; ride.groupAt = null; } else ride.gateAt = 0;
-  } else run.start();
+  } else startRun(run);
   updateTrailChip();
 }
+// a timed run starts: the recording marks the gate, so the run's replay is exactly as long as its time
+function startRun(run) { run.start(); recorder.mark(recState()); run.recFrom = recorder.t; }
 function restartRun() { const r = ride && (ride.run ? ride.run.route : ride.lastRun && ride.lastRun.route); if (r) teleportToRoute(r); }
 function finishRun(res) {
   const run = ride.run;
@@ -576,7 +596,8 @@ function finishRun(res) {
     $('resTime').textContent = fmtTime(run.t);
     $('resSub').innerHTML = `${difIcon(run.route.diff, run.route.diffEst)} ${esc(run.route.name)}${run.rival ? ` · their time ${fmtTime(run.rival.time)}` : r.prev ? ` · best ${fmtTime(Math.min(r.prev, run.t))}` : ''}${log && log.total ? `<br>${log.done} of ${log.total} ${run.route.kind === 'run' ? 'ski runs' : 'trails'} ridden here` : ''}`;
     $('result').classList.remove('hide');
-    ride.lastRun = { route: run.route, time: run.t, ghost: run.ghost.slice() };
+    recorder.mark(recState());
+    ride.lastRun = { route: run.route, time: run.t, ghost: run.ghost.slice(), clip: recorder.clip(run.recFrom, recorder.t) };
     const grp = together.finish(run.route, run.t);
     const named = ride.listed.filter((x) => x.kind === 'mtb' && x.name);
     if (!run.route.statsOk) routeStats(run.route, (x, z) => world.ground(x, z), (x, z) => world.terrain.has(x, z));
@@ -671,8 +692,10 @@ $('mini').onclick = toggleMap;
 $('tmClose').onclick = toggleMap;
 
 function goToLift(l) {
+  closeReplay();
   const e = liftEnds(l);
   placeBike(world, bike, e.bottom.x + 4, e.bottom.z + 4, 0);
+  recorder.cut(true);
   camInit = true;
   waitForGround(() => { placeBike(world, bike, e.bottom.x + 4, e.bottom.z + 4, 0); rideLift(l); });
 }
@@ -697,7 +720,7 @@ function liftStep(dt) {
     const x = top.x + (dx / Ld) * 12, z = top.z + (dz / Ld) * 12;
     const n = world.normal(x, z);
     placeBike(world, bike, x, z, Math.hypot(n.x, n.z) > 0.05 ? Math.atan2(n.x, n.z) + Math.PI : Math.atan2(-dx, -dz));
-    ride.lift = null; camInit = true; ride.prevY = null;
+    ride.lift = null; camInit = true; ride.prevY = null; recorder.cut(true);
     award(progress.lift());
     toast('Top of the lift. Press T for the trails from here.', 3500);
     return;
@@ -867,6 +890,223 @@ function updateCamera(dt) {
   if (Math.abs(S.camera.fov - fov) > 0.1) { S.camera.fov += (fov - S.camera.fov) * Math.min(1, dt * 3); S.camera.updateProjectionMatrix(); }
 }
 
+// ---------- replay and photo mode ----------
+// The game records your riding (src/replay.js): V (or the replay button) plays back the last 30 seconds,
+// or your whole run from its result card, with slow motion, cinematic cameras, a free camera you drag
+// around, and photos of any moment with an optional caption.
+const recorder = new Recorder({ hz: 30, keep: 600 });
+const QUIET = { speed: 0, grounded: true, crashed: 0, skid: 0, onTrail: true };
+let replay = null;
+const rec = {};
+function recState() {
+  const b = bike;
+  rec.x = b.p.x; rec.y = b.p.y; rec.z = b.p.z; rec.yaw = b.yaw; rec.pitch = b.pitch; rec.lean = b.lean; rec.steer = b.steer; rec.susp = b.susp;
+  rec.crouch = Math.max(b.charge, b.grounded ? 0 : 0.25); rec.wheel = b.wheel; rec.crank = ride.crank || 0; rec.crash = b.crashed > 0 ? 1 : 0; rec.spin = b.crashSpin;
+  rec.speed = b.speed; rec.fwd = inp.lean;
+  return rec;
+}
+function openReplay(ofRun) {
+  if (!ride || mode !== 'ride' || replay || !bike) return;
+  if (ride.lift) { toast('Replays open once you are off the lift.'); return; }
+  if (ride.hold && !tmap.isOpen) { toast('Wait for the trail to load.'); return; }
+  const lr = ride.lastRun, run = ofRun && lr && lr.clip && lr.clip.length > 1 ? lr : null;
+  const clip = run ? run.clip : recorder.recent(30);
+  if (clip.length < 2) { toast('Ride a little first: the replay keeps your last 30 seconds.'); return; }
+  if (tmap.isOpen) toggleMap();
+  if (openPanel) togglePanel(openPanel);
+  replay = { clip, run, player: new Player(clip), cam: 'auto', free: { yaw: 0, pitch: 0.35, dist: 6 }, f: clip.sample(0), resOpen: !$('result').classList.contains('hide'), shoot: false, shotOpen: false, uiT: 1 };
+  keys.clear(); for (const k of Object.keys(touch)) touch[k] = typeof touch[k] === 'number' ? 0 : false;
+  document.querySelectorAll('#touch .on').forEach((b) => b.classList.remove('on')); $('knob').style.transform = '';
+  for (const id of ['result', 'hud', 'touch', 'tut', 'count']) $(id).classList.add('hide');
+  ghostModel.visible = false; tracks.lift();
+  $('rpKind').textContent = run ? 'Run replay' : 'Instant replay';
+  $('rpLabel').textContent = run ? `${run.route.name || 'Trail'} · ${fmtTime(run.time)}` : `${ride.place.name} · last ${Math.max(1, Math.round(clip.duration))} s`;
+  $('rpSeek').max = clip.duration; $('rpSeek').step = 'any';
+  $('rpUnit').textContent = settings.units === 'imperial' ? 'MPH' : 'KM/H';
+  $('replay').classList.remove('hide', 'shooting');
+  renderReplay();
+}
+function closeReplay() {
+  if (!replay) return;
+  const r = replay;
+  closeShot();
+  replay = null;
+  $('replay').classList.add('hide');
+  $('hud').classList.remove('hide'); $('touch').classList.toggle('hide', !isTouch);
+  if (r.resOpen) $('result').classList.remove('hide');
+  if (tut && !tut.done) $('tut').classList.remove('hide');
+  if (ride && ride.count > 0) $('count').classList.remove('hide');
+  keys.clear(); camInit = true; chipKey = '';
+  S.camera.fov = baseFov(innerWidth / innerHeight); S.camera.updateProjectionMatrix();
+}
+// Esc: the photo first, then the replay
+function replayBack() { if (replay && replay.shotOpen) closeShot(); else closeReplay(); }
+function replayToggle() { if (replay) { replay.player.toggle(); renderReplay(); } }
+function replaySeek(t) { if (!replay) return; replay.player.seek(t); replay.f = replay.clip.sample(replay.player.t); renderReplay(); }
+function setReplayCam(c) {
+  if (!replay || !CAMS.includes(c)) return;
+  if (c === 'free' && replay.cam !== 'free') {
+    // the free camera starts where the camera is now, orbiting the rider
+    const p = S.camera.position, f = replay.f, dx = p.x - f.x, dy = p.y - (f.y + 1), dz = p.z - f.z, d = Math.hypot(dx, dy, dz) || 6;
+    replay.free = { yaw: Math.atan2(dx, dz), pitch: Math.asin(Math.max(-1, Math.min(1, dy / d))), dist: Math.max(2, Math.min(30, d)) };
+  }
+  replay.cam = c;
+  if (c !== 'free') toast(`${CAM_NAME[c]} camera`, 1000);
+  renderReplay();
+}
+function stepReplay(dt) {
+  const r = replay;
+  if (!r.scrub) r.player.tick(dt);
+  r.f = r.clip.sample(r.player.t);
+}
+function renderReplay() {
+  const r = replay; if (!r) return;
+  const P = r.player, b = $('rpPlay');
+  b.classList.toggle('playing', P.playing); b.setAttribute('aria-label', P.playing ? 'Pause' : 'Play');
+  if (!r.scrub) $('rpSeek').value = P.t;
+  $('rpTime').textContent = `${fmtClock(P.t)} / ${fmtClock(P.duration)}`;
+  $('rpSpeed').textContent = Math.round((r.f ? r.f.speed : 0) * (settings.units === 'imperial' ? 2.23694 : 3.6));
+  document.querySelectorAll('#rpRate button').forEach((x) => x.classList.toggle('on', +x.dataset.v === P.speed));
+  document.querySelectorAll('#rpCam button').forEach((x) => x.classList.toggle('on', x.dataset.v === r.cam));
+  $('rpHint').classList.toggle('hide', r.cam !== 'free' || r.shotOpen);
+}
+const rpEye = new THREE.Vector3(), rpLook = new THREE.Vector3();
+function replayFrame(dt, now) {
+  const r = replay, f = r.f;
+  dust.update(dt); tracks.update(dt);
+  rider.position.set(f.x, f.y, f.z);
+  rider.rotation.order = 'YXZ';
+  rider.rotation.set(f.pitch, f.yaw, f.crash ? -1.3 * Math.min(1, f.spin) : -f.lean);
+  poseRider(rider, { wheel: f.wheel, crank: f.crank, crouch: f.crouch, steer: f.steer, susp: f.susp, crashed: f.crash > 0, spin: f.spin, fwdLean: f.fwd });
+  rider.userData.head.visible = true;
+  ghostModel.visible = false;
+  together.update(dt, now);
+  const k = camAt(r.cam, r.clip, r.player.t, (x, z) => world.height(x, z), r.free);
+  rpEye.set(k.eye.x, k.eye.y, k.eye.z); rpLook.set(k.look.x, k.look.y, k.look.z);
+  if (k.kind !== 'free' && !f.crash) clearSight(rpLook, rpEye);
+  S.camera.position.copy(rpEye); S.camera.lookAt(rpLook);
+  const fov = baseFov(innerWidth / innerHeight) + (k.kind === 'drone' ? -6 : k.kind === 'trailside' ? -10 : 0);
+  if (Math.abs(S.camera.fov - fov) > 0.05) { S.camera.fov = fov; S.camera.updateProjectionMatrix(); }
+  r.uiT += dt;
+  if (r.uiT > 0.066) { r.uiT = 0; renderReplay(); }
+}
+// photos: the next frame renders at photo size and is copied out right after it is drawn
+function takePhoto() {
+  if (!replay || replay.shotOpen) return;
+  replay.wasPlaying = replay.player.playing; replay.player.playing = false;
+  replay.shoot = true;
+}
+function capturePhoto() {
+  const r = replay; r.shoot = false;
+  const src = S.renderer.domElement, raw = document.createElement('canvas');
+  raw.width = src.width; raw.height = src.height;
+  raw.getContext('2d').drawImage(src, 0, 0);
+  const run = r.run, f = r.f;
+  r.photo = {
+    raw, cap: settings.photoCap !== '0', name: photoName(ride.place.name, run ? run.route.name : '', new Date()),
+    caption: photoCaption({ trail: run ? run.route.name : '', place: ride.place.name, speed: f.speed, imperial: settings.units === 'imperial', clock: run ? fmtTime(Math.min(run.time, r.player.t)) : '' }),
+  };
+  r.shotOpen = true;
+  $('replay').classList.add('shooting');
+  $('shot').classList.remove('hide');
+  $('shotShare').classList.toggle('hide', !navigator.canShare);
+  renderReplay();
+  composePhoto();
+}
+function composePhoto() {
+  const r = replay; if (!r || !r.photo) return;
+  const ph = r.photo, out = document.createElement('canvas'), W = ph.raw.width, H = ph.raw.height;
+  out.width = W; out.height = H;
+  const g = out.getContext('2d');
+  g.drawImage(ph.raw, 0, 0);
+  if (ph.cap) {
+    const u = Math.min(W, H) / 400, pad = 18 * u;
+    const grad = g.createLinearGradient(0, H * 0.62, 0, H);
+    grad.addColorStop(0, 'rgba(8,14,12,0)'); grad.addColorStop(1, 'rgba(8,14,12,.62)');
+    g.fillStyle = grad; g.fillRect(0, H * 0.62, W, H * 0.38);
+    g.textBaseline = 'alphabetic';
+    g.fillStyle = '#ff7a2f'; g.font = `800 ${10 * u}px "Barlow Condensed", Inter, sans-serif`;
+    if ('letterSpacing' in g) g.letterSpacing = `${2 * u}px`;
+    g.fillText('DIRTLINE', pad, H - pad - 36 * u);
+    if ('letterSpacing' in g) g.letterSpacing = '0px';
+    g.fillStyle = '#f2efe8'; g.font = `700 ${24 * u}px "Barlow Condensed", Inter, sans-serif`;
+    g.fillText(ph.caption.title, pad, H - pad - 14 * u, W - pad * 2);
+    g.fillStyle = 'rgba(242,239,232,.82)'; g.font = `500 ${9 * u}px Inter, sans-serif`;
+    g.fillText(ph.caption.line, pad, H - pad, W - pad * 2);
+  }
+  const b = $('shotCap'); b.textContent = ph.cap ? 'Caption on' : 'Caption off'; b.setAttribute('aria-pressed', String(ph.cap));
+  ph.ready = new Promise((ok) => out.toBlob((blob) => {
+    if (!replay || replay.photo !== ph) return ok(null);
+    if (ph.url) URL.revokeObjectURL(ph.url);
+    ph.blob = blob; ph.url = URL.createObjectURL(blob);
+    $('shotImg').src = ph.url; $('shotSave').href = ph.url; $('shotSave').download = ph.name;
+    ok(blob);
+  }, 'image/png'));
+}
+function closeShot() {
+  const r = replay; if (!r || !r.shotOpen) return;
+  r.shotOpen = false;
+  if (r.photo && r.photo.url) URL.revokeObjectURL(r.photo.url);
+  r.photo = null;
+  $('shot').classList.add('hide'); $('replay').classList.remove('shooting');
+  $('shotImg').removeAttribute('src'); $('shotSave').href = '#';
+  renderReplay();
+}
+$('bReplay').onclick = () => openReplay(!$('result').classList.contains('hide'));
+$('resReplay').onclick = () => openReplay(true);
+$('rpClose').onclick = closeReplay;
+$('rpPlay').onclick = replayToggle;
+$('rpShot').onclick = takePhoto;
+$('rpSeek').addEventListener('pointerdown', () => { if (replay) replay.scrub = true; });
+$('rpSeek').addEventListener('input', (e) => { if (replay) { replay.player.seek(+e.target.value); replay.f = replay.clip.sample(replay.player.t); renderReplay(); } });
+const endScrub = (e) => { if (replay) replay.scrub = false; e.target.blur(); };
+$('rpSeek').addEventListener('change', endScrub); $('rpSeek').addEventListener('pointerup', endScrub); $('rpSeek').addEventListener('pointercancel', endScrub);
+$('rpRate').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && replay) { replay.player.setSpeed(+b.dataset.v); renderReplay(); } });
+$('rpCam').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setReplayCam(b.dataset.v); });
+$('shotClose').onclick = closeShot;
+$('shotCap').onclick = () => { if (replay && replay.photo) { replay.photo.cap = !replay.photo.cap; settings.photoCap = replay.photo.cap ? '1' : '0'; saveSettings(); composePhoto(); } };
+$('shotSave').addEventListener('click', (e) => { if (!replay || !replay.photo || !replay.photo.url) e.preventDefault(); else toast('Photo saved', 1500); });
+$('shotShare').onclick = async () => {
+  const ph = replay && replay.photo; if (!ph) return;
+  const blob = await ph.ready; if (!blob) return;
+  const file = new File([blob], ph.name, { type: 'image/png' });
+  try {
+    if (navigator.canShare && navigator.canShare({ files: [file] })) await navigator.share({ files: [file], title: 'Dirtline', text: `${ph.caption.title} · ${ph.caption.line}` });
+    else $('shotSave').click();
+  } catch { /* cancelled */ }
+};
+// the free camera: drag to orbit the rider, pinch or scroll to zoom (dragging from another camera switches to it)
+const rpPtrs = new Map();
+$('c').addEventListener('pointerdown', (e) => {
+  if (!replay || replay.shotOpen) return;
+  rpPtrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  try { $('c').setPointerCapture(e.pointerId); } catch { /* fine */ }
+  if (replay.cam !== 'free') setReplayCam('free');
+});
+$('c').addEventListener('pointermove', (e) => {
+  if (!replay || !rpPtrs.has(e.pointerId)) return;
+  const prev = rpPtrs.get(e.pointerId), fr = replay.free;
+  if (rpPtrs.size === 1) {
+    fr.yaw -= (e.clientX - prev.x) * 0.008;
+    fr.pitch = Math.max(-0.15, Math.min(1.45, fr.pitch + (e.clientY - prev.y) * 0.006));
+  } else {
+    const [a, b] = [...rpPtrs.values()], d0 = Math.hypot(a.x - b.x, a.y - b.y);
+    rpPtrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const [c, d] = [...rpPtrs.values()], d1 = Math.hypot(c.x - d.x, c.y - d.y);
+    if (d0 > 10 && d1 > 10) fr.dist = Math.max(1.5, Math.min(40, fr.dist * d0 / d1));
+    return;
+  }
+  rpPtrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+});
+const rpUp = (e) => rpPtrs.delete(e.pointerId);
+$('c').addEventListener('pointerup', rpUp); $('c').addEventListener('pointercancel', rpUp);
+$('c').addEventListener('wheel', (e) => {
+  if (!replay || replay.shotOpen) return;
+  e.preventDefault();
+  if (replay.cam !== 'free') setReplayCam('free');
+  replay.free.dist = Math.max(1.5, Math.min(40, replay.free.dist * Math.exp(e.deltaY * 0.0015)));
+}, { passive: false });
+
 // ---------- loop ----------
 let acc = 0, hudT = 0, lastFrame = performance.now();
 const DT = 1 / 120;
@@ -894,7 +1134,8 @@ function frame() {
   if (mode !== 'ride' || !world || !bike) return;
   const s = scaler.sample(ms); if (s) resize();
   readInput();
-  if (ride.lift) {
+  if (replay) stepReplay(dt);
+  else if (ride.lift) {
     if (keys.has('KeyE') && ride.lift.d > 3) ride.lift.skip = true;
     liftStep(dt);
   } else if (!ride.hold) {
@@ -904,7 +1145,7 @@ function frame() {
       const c = Math.ceil(ride.count);
       $('count').classList.toggle('hide', ride.count <= 0);
       $('count').textContent = c > 0 ? c : 'GO';
-      if (ride.count <= 0) { ride.gateAt = 0; ride.run && ride.run.start(); $('count').classList.add('hide'); }
+      if (ride.count <= 0) { ride.gateAt = 0; ride.run && startRun(ride.run); $('count').classList.add('hide'); }
       else { inp.pedal = 0; inp.brake = 1; }
     }
     acc += dt;
@@ -913,6 +1154,7 @@ function frame() {
       const evs = step(world, bike, inp, DT);
       for (const ev of evs) onEvent(ev);
     }
+    if (!(ride.count > 0)) recorder.tick(dt, recState());
     // free-ride limit
     const r = Math.hypot(bike.p.x, bike.p.z);
     if (r > FREE_R) { bike.v.x -= (bike.p.x / r) * 6 * dt; bike.v.z -= (bike.p.z / r) * 6 * dt; if (!ride.edgeWarned) { toast('Edge of the riding area. Turn back.'); ride.edgeWarned = true; } } else ride.edgeWarned = false;
@@ -924,11 +1166,46 @@ function frame() {
     }
     if (tut && tut.tick(bike, inp)) { sound.chime(true); showTut(); }
   }
-  world.update(bike.p.x, bike.p.z);
+  const at = replay ? replay.f : bike.p;
+  world.update(at.x, at.z);
   measureRoutes();
   world.animate(dt);
   grass.update(world, S.camera.position.x, S.camera.position.z);
-  sound.update(dt, bike, inp.pedal > 0);
+  sound.update(dt, replay ? QUIET : bike, !replay && inp.pedal > 0);
+  if (replay) replayFrame(dt, now);
+  else riderFrame(dt, now);
+  S.follow(at);
+  const shooting = replay && replay.shoot;
+  if (shooting) { S.renderer.setPixelRatio(photoScale(innerWidth, innerHeight, devicePixelRatio)); S.renderer.setSize(innerWidth, innerHeight, false); }
+  S.sky.material.uniforms.post.value = Q.post ? 1 : 0;
+  if (Q.post) { if (!post) post = new Post(S.renderer); post.render(S.scene, S.camera, S.sunDir); }
+  else S.renderer.render(S.scene, S.camera);
+  if (shooting) { capturePhoto(); resize(); }
+  if (replay) return;
+
+  // HUD at ~15 Hz
+  hudT += dt;
+  if (hudT > 0.066) {
+    hudT = 0;
+    const v = bike.speed * (settings.units === 'imperial' ? 2.23694 : 3.6);
+    $('speed').textContent = Math.round(v);
+    $('speedUnit').textContent = settings.units === 'imperial' ? 'MPH' : 'KM/H';
+    $('alt').textContent = fmtAlt(bike.p.y);
+    $('drop').textContent = fmtAlt(Math.max(0, ride.startAlt - bike.p.y));
+    if (ride.run && ride.run.state === 'running') {
+      $('runTime').textContent = fmtTime(ride.run.t);
+      $('runBar').firstElementChild.style.width = `${ride.run.progress * 100}%`;
+    }
+    updateTrailChip();
+    const lift = !ride.lift && bike.speed < 4 ? nearLiftBottom() : null;
+    $('prompt').classList.toggle('hide', !lift);
+    if (lift) $('promptText').textContent = lift.name;
+    miniT++;
+    if (miniT % 2 === 0) drawMini();
+  }
+}
+// riding: dust, tyre tracks, the rider's pose, the ghost and the camera follow the live bike
+function riderFrame(dt, now) {
   if (bike.grounded && !bike.crashed && (bike.skid > 0.3 || (!bike.onTrail && bike.speed > 9 && Math.random() < 0.15)) && bike.speed > 3) {
     const f = forwardOf(bike.yaw); dust.emit(bike.p.x - f.x * 0.6, bike.p.y, bike.p.z - f.z * 0.6, bike.skid > 0.3 ? 2 : 1, 0.8);
   }
@@ -957,31 +1234,6 @@ function frame() {
 
   rider.userData.head.visible = camMode !== 1 || !!bike.crashed;
   updateCamera(dt);
-  S.follow(bike.p);
-  S.sky.material.uniforms.post.value = Q.post ? 1 : 0;
-  if (Q.post) { if (!post) post = new Post(S.renderer); post.render(S.scene, S.camera, S.sunDir); }
-  else S.renderer.render(S.scene, S.camera);
-
-  // HUD at ~15 Hz
-  hudT += dt;
-  if (hudT > 0.066) {
-    hudT = 0;
-    const v = bike.speed * (settings.units === 'imperial' ? 2.23694 : 3.6);
-    $('speed').textContent = Math.round(v);
-    $('speedUnit').textContent = settings.units === 'imperial' ? 'MPH' : 'KM/H';
-    $('alt').textContent = fmtAlt(bike.p.y);
-    $('drop').textContent = fmtAlt(Math.max(0, ride.startAlt - bike.p.y));
-    if (ride.run && ride.run.state === 'running') {
-      $('runTime').textContent = fmtTime(ride.run.t);
-      $('runBar').firstElementChild.style.width = `${ride.run.progress * 100}%`;
-    }
-    updateTrailChip();
-    const lift = !ride.lift && bike.speed < 4 ? nearLiftBottom() : null;
-    $('prompt').classList.toggle('hide', !lift);
-    if (lift) $('promptText').textContent = lift.name;
-    miniT++;
-    if (miniT % 2 === 0) drawMini();
-  }
 }
 function onEvent(ev) {
   tutEvent(ev);
@@ -999,7 +1251,7 @@ function onEvent(ev) {
     sound.thud(6);
     dust.emit(bike.p.x, bike.p.y, bike.p.z, 24, 2.2, 1.2);
     pop('Crash', esc(ev.why), 'bad');
-  } else if (ev.type === 'respawn') camInit = true;
+  } else if (ev.type === 'respawn') { camInit = true; recorder.cut(); }
 }
 
 $('bShare').onclick = async () => {
@@ -1069,8 +1321,8 @@ const together = new Together({
   toast, fmtLen, fmtTime, routeKey,
   routeForKey: (key) => (ride ? ride.listed.find((r) => routeKey(r) === key) : null),
   currentRoute,
-  rideRoute: (route, at) => { if (!ride) return; ride.groupAt = { key: routeKey(route), at }; if (ride.run) { ride.run = null; } teleportToRoute(route); },
-  teleport: (x, z, yaw) => { placeBike(world, bike, x, z, yaw || 0); camInit = true; waitForGround(() => { placeBike(world, bike, x, z, yaw || 0); ride.hold = false; hideToast(); }); },
+  rideRoute: (route, at) => { if (!ride) return; closeReplay(); ride.groupAt = { key: routeKey(route), at }; if (ride.run) { ride.run = null; } teleportToRoute(route); },
+  teleport: (x, z, yaw) => { closeReplay(); placeBike(world, bike, x, z, yaw || 0); recorder.cut(true); camInit = true; waitForGround(() => { placeBike(world, bike, x, z, yaw || 0); ride.hold = false; hideToast(); }); },
   isOpen: (id) => openPanel === id, togglePanel,
 });
 function checkGroupWin() {
@@ -1092,4 +1344,4 @@ if (qs.get('at')) {
   const challenge = g && g.length ? { ghost: g, time: Number(qs.get('gt')) || 0 } : null;
   if (Number.isFinite(lat) && Number.isFinite(lon)) startRide({ ...(f || {}), name: qs.get('n') || (f && f.name) || 'Trails', lat, lon, trail: qs.get('t') || undefined, challenge, crew: (qs.get('crew') || '').toUpperCase() || undefined, daily: /^\d{4}-\d\d-\d\d$/.test(qs.get('d') || '') ? qs.get('d') : undefined });
 } else showPicker();
-window.__dirtline = { input: inp, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account };
+window.__dirtline = { input: inp, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; Q = QUALITY[q]; resize(); }, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account };

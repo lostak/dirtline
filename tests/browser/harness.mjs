@@ -1,0 +1,109 @@
+// Shared by the replay smoke test: a static server for the repo, the synthetic Terrarium mountainside
+// (as in boot.smoke.mjs and phone.smoke.mjs), and a booted page on a desktop or a Pixel 10 with its
+// system-bar insets. Every request that leaves the machine is refused; online play's socket is closed.
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { extname, join, normalize } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+import zlib from 'node:zlib';
+
+export const ROOT = fileURLToPath(new URL('../../', import.meta.url));
+const require = createRequire(import.meta.url);
+export let chromium;
+try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require(process.env.PLAYWRIGHT_PATH || '/opt/node-tools/node_modules/playwright')); }
+
+function crc32(buf) { let c, crc = 0xffffffff; for (let n = 0; n < buf.length; n++) { c = (crc ^ buf[n]) & 0xff; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; crc = (crc >>> 8) ^ c; } return (crc ^ 0xffffffff) >>> 0; }
+function chunk(type, data) { const b = Buffer.alloc(12 + data.length); b.writeUInt32BE(data.length, 0); b.write(type, 4, 'ascii'); data.copy(b, 8); b.writeUInt32BE(crc32(b.subarray(4, 8 + data.length)), 8 + data.length); return b; }
+// height falls 0.25 m per global pixel southward, so tiles join seamlessly
+export function terrariumTile(ty) {
+  const raw = Buffer.alloc(256 * (256 * 3 + 1));
+  for (let y = 0; y < 256; y++) {
+    const m = 2000 - ((ty * 256 + y) % 4096) * 0.25, v = m + 32768;
+    for (let x = 0; x < 256; x++) {
+      const o = y * (256 * 3 + 1) + 1 + x * 3;
+      raw[o] = Math.floor(v / 256); raw[o + 1] = Math.floor(v) % 256; raw[o + 2] = Math.floor((v % 1) * 256);
+    }
+  }
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(256, 0); ihdr.writeUInt32BE(256, 4); ihdr[8] = 8; ihdr[9] = 2;
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
+export async function serve() {
+  const srv = createServer(async (q, r) => {
+    let p = normalize(join(ROOT, decodeURIComponent(q.url.split('?')[0])));
+    if (!p.startsWith(ROOT)) { r.writeHead(403); return r.end(); }
+    if (p.endsWith('/')) p += 'index.html';
+    try { const b = await readFile(p); r.writeHead(200, { 'content-type': TYPES[extname(p)] || 'application/octet-stream' }); r.end(b); }
+    catch { r.writeHead(404); r.end(); }
+  });
+  await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
+  return { srv, origin: `http://127.0.0.1:${srv.address().port}` };
+}
+
+const PHONE = {
+  isMobile: true, hasTouch: true, deviceScaleFactor: 2.625,
+  userAgent: 'Mozilla/5.0 (Linux; Android 16; Pixel 10) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36',
+};
+// Pixel 10 system bars: status bar + camera cutout on top (sides in landscape), gesture bar at the bottom
+export const VIEWS = {
+  desktop: { ctx: { viewport: { width: 1280, height: 800 } }, insets: { sat: 0, sab: 0, sal: 0, sar: 0 } },
+  portrait: { ctx: { ...PHONE, viewport: { width: 412, height: 923 } }, insets: { sat: 48, sab: 24, sal: 0, sar: 0 } },
+  landscape: { ctx: { ...PHONE, viewport: { width: 923, height: 412 } }, insets: { sat: 0, sab: 24, sal: 48, sar: 48 } },
+};
+export const WHISTLER = '?at=50.10050,-122.95550&n=Whistler&s=whistler';
+
+// in-page: insets, and __probe(el) -> [] when el is shown, inside the viewport and the safe area, and on top
+function helpers(ins) {
+  for (const k of Object.keys(ins)) document.documentElement.style.setProperty('--' + k, ins[k] + 'px');
+  dispatchEvent(new Event('resize'));
+  const shown = (el) => {
+    if (!el || !el.isConnected) return false;
+    const r = el.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) return false;
+    for (let e = el; e && e.nodeType === 1; e = e.parentElement) { const cs = getComputedStyle(e); if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) < 0.05) return false; }
+    return true;
+  };
+  const name = (el) => el.id ? '#' + el.id : `${el.tagName.toLowerCase()} "${(el.textContent || el.getAttribute('aria-label') || '').trim().slice(0, 30)}"`;
+  window.__shown = shown; window.__name = name;
+  window.__probe = (el) => {
+    if (typeof el === 'string') el = document.querySelector(el);
+    if (!el) return ['missing'];
+    if (!shown(el)) return ['not shown'];
+    const r = el.getBoundingClientRect(), W = innerWidth, H = innerHeight, bad = [];
+    const box = `${Math.round(r.left)},${Math.round(r.top)} ${Math.round(r.width)}x${Math.round(r.height)} in ${W}x${H}`;
+    if (r.left < -0.5 || r.top < -0.5 || r.right > W + 0.5 || r.bottom > H + 0.5) bad.push(`off screen (${box})`);
+    else if (r.left < ins.sal - 0.5 || r.top < ins.sat - 0.5 || r.right > W - ins.sar + 0.5 || r.bottom > H - ins.sab + 0.5) bad.push(`under a system bar (${box})`);
+    const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    if (top && !el.contains(top)) bad.push(`covered by ${name(top)}`);
+    return bad;
+  };
+  window.__overlap = (a, b) => { const r = a.getBoundingClientRect(), s = b.getBoundingClientRect(); return r.left < s.right - 0.5 && s.left < r.right - 0.5 && r.top < s.bottom - 0.5 && s.top < r.bottom - 0.5; };
+}
+
+export async function boot(browser, origin, view, url, errors, settings = {}) {
+  const V = VIEWS[view];
+  const ctx = await browser.newContext({ ...V.ctx, serviceWorkers: 'block', acceptDownloads: true });
+  await ctx.routeWebSocket(/./, (ws) => ws.close());
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => errors.push(`${view}: ${e.stack || e.message}`));
+  await ctx.route('**/*', (rt) => {
+    const u = rt.request().url();
+    if (u.startsWith(origin) || u.startsWith('blob:') || u.startsWith('data:')) return rt.continue();
+    const m = /\/terrarium\/(\d+)\/(\d+)\/(\d+)\.png/.exec(u);
+    if (m) return rt.fulfill({ status: 200, contentType: 'image/png', body: terrariumTile(Number(m[3])), headers: { 'access-control-allow-origin': '*' } });
+    return rt.abort();
+  });
+  await page.addInitScript((s) => {
+    localStorage.setItem('dirtline:settings', JSON.stringify({ quality: 'low', tutDone: '1', sound: '0', online: '0', ...s }));
+    const T = Date.UTC(2026, 11, 18, 12), RealDate = Date;
+    globalThis.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [T])); } static now() { return T; } };
+    let a = 12345;
+    Math.random = () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  }, settings);
+  await page.goto(`${origin}/${url}`);
+  await page.waitForFunction(() => window.__dirtline && window.__dirtline.bike && !document.getElementById('hud').classList.contains('hide'), null, { timeout: 60000 });
+  await page.evaluate(helpers, V.insets);
+  return { page, ctx, ins: V.insets };
+}
