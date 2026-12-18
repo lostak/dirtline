@@ -23,6 +23,7 @@ import { Post } from './post.js';
 let post = null;
 import { Dust, Tracks } from './fx.js';
 import { Grass } from './grass.js';
+import { PeakLabels } from './peaks.js';
 import { Together } from './together.js';
 import { Progress, GEAR, gearItem } from './progress.js';
 import { Profile } from './profile.js';
@@ -52,7 +53,7 @@ const autoQuality = () => {
   if (isTouch) return (navigator.deviceMemory || 4) >= 6 && Math.min(screen.width, screen.height) >= 600 ? 'medium' : 'low';
   return (navigator.hardwareConcurrency || 4) >= 8 ? 'high' : 'medium';
 };
-const settings = Object.assign({ frame: 'orange', jersey: 'blue', quality: autoQuality(), assist: '1', autoLevel: '1', units: /US|LR|MM/.test(navigator.language || '') ? 'imperial' : 'metric', imagery: 'esri', sound: '1', rumble: '1', fps: '0', tutDone: '', online: '1', rider: '', light: 'day', cam: 'mid', helmet: 'white', rims: 'alloy' },
+const settings = Object.assign({ frame: 'orange', jersey: 'blue', quality: autoQuality(), assist: '1', autoLevel: '1', units: /US|LR|MM/.test(navigator.language || '') ? 'imperial' : 'metric', imagery: 'esri', sound: '1', rumble: '1', fps: '0', tutDone: '', online: '1', rider: '', light: 'day', cam: 'mid', peaks: '1', helmet: 'white', rims: 'alloy' },
   JSON.parse(localStorage.getItem('dirtline:settings') || '{}'));
 if (!settings.rider || !NAME_RE.test(settings.rider)) settings.rider = riderName();
 const board = new Board({ enabled: () => settings.online === '1', name: () => settings.rider });
@@ -88,6 +89,7 @@ const routeKey = (r) => (r.name ? `${r.kind}:${r.name.toLowerCase()}` : r.id);
 const dust = new Dust(S.scene);
 const tracks = new Tracks(S.scene);
 const grass = new Grass(S.scene);
+const peakLabels = new PeakLabels($('peaks'));   // named summits on the skyline
 const COLORS = Object.fromEntries(Object.entries(GEAR).map(([k, list]) => [k, Object.fromEntries(list.map((g) => [g.id, g.color]))]));
 // rider progress: achievements, levels, gear. Gear you haven't unlocked (old settings) falls back to the default.
 const progress = new Progress();
@@ -338,6 +340,8 @@ async function startRide(p) {
   world.update(0, 0);   // the start's ground is asked for now
   world.onWater = () => grass.reset();          // tufts planted before the lakes were known come out of them
   world.loadWater(p.lat, p.lon);
+  peakLabels.set([]);
+  world.loadPeaks(p.lat, p.lon).then((pk) => { if (ride && ride.token === token) peakLabels.set(pk); });
   warmGround();
 
   // map data in parallel with the terrain; never block on it for long.
@@ -511,6 +515,7 @@ function exitRide() {
   closeReplay();
   if (ride) ride.token = null;
   together.stop();
+  peakLabels.set([]);
   ride = null;
   if (world) { world.dispose(); world = null; }
   grass.reset(); tracks.reset();
@@ -837,7 +842,7 @@ function toggleMap() {
   if (openPanel) togglePanel(openPanel);
   $('tmPick').classList.add('hide');
   if (!ride.hold) { ride.hold = true; ride.mapHeld = true; }
-  tmap.open({ ridden, others: together.dots(), routes: ride.listed, lifts: ride.lifts || [], trails: world.trails, bike, run: ride.run, frame: ride.frame, imagery: IMAGERY[settings.imagery] || IMAGERY.esri });
+  tmap.open({ ridden, others: together.dots(), routes: ride.listed, lifts: ride.lifts || [], trails: world.trails, bike, run: ride.run, frame: ride.frame, imagery: IMAGERY[settings.imagery] || IMAGERY.esri, peaks: peakLabels.peaks, fmtAlt });
 }
 $('mini').onclick = toggleMap;
 $('tmClose').onclick = toggleMap;
@@ -1357,6 +1362,7 @@ function frameBody(now, ms, dt) {
   else riderFrame(dt, now);
   S.follow(at);
   S.drift(dt, !!Q.post);
+  peakFrame();
   const shooting = replay && replay.shoot;
   if (shooting) { S.renderer.setPixelRatio(photoScale(innerWidth, innerHeight, devicePixelRatio)); S.renderer.setSize(innerWidth, innerHeight, false); }
   S.sky.material.uniforms.post.value = Q.post ? 1 : 0;
@@ -1393,6 +1399,21 @@ function frameBody(now, ms, dt) {
     miniT++;
     if (miniT % 2 === 0) drawMini();
   }
+}
+// named summits on the skyline (Settings > Peak names)
+const peakLine = (ele, d) => (ele != null ? `${fmtAlt(ele)} · ${fmtLen(d)}` : fmtLen(d));
+const PEAK_AVOID = ['hudTL', 'hudTR', 'runBox', 'speedo', 'mini', 'toast', 'prompt', 'result', 'watchBar', 'groupBanner'];
+let peakAvoid = [], peakAvoidT = 0;
+function peakFrame() {
+  peakLabels.on = settings.peaks !== '0' && !!world && !(replay && replay.shoot);
+  if (!peakLabels.on) { peakLabels.hideAll(); return; }
+  // the HUD panels' boxes, a couple of times a second: labels stay off them
+  const now = performance.now();
+  if (now - peakAvoidT > 400) {
+    peakAvoidT = now;
+    peakAvoid = PEAK_AVOID.map((id) => $(id)).filter((e) => e && e.offsetParent !== null && !e.classList.contains('hide')).map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
+  }
+  peakLabels.update(S.camera, (x, z) => world.drawnGround(x, z), innerWidth, innerHeight, peakLine, isTouch || innerWidth < 700, (x, y, z) => world.treeBlock(x, y, z, true), peakAvoid);
 }
 // riding: dust, tyre tracks, the rider's pose, the ghost and the camera follow the live bike
 function riderFrame(dt, now) {
@@ -1645,4 +1666,4 @@ if (qs.get('at')) {
   if (Number.isFinite(lat) && Number.isFinite(lon)) startRide({ ...(f || {}), name: qs.get('n') || (f && f.name) || 'Trails', lat, lon, trail: qs.get('t') || undefined, challenge, crew: (qs.get('crew') || '').toUpperCase() || undefined, daily: /^\d{4}-\d\d-\d\d$/.test(qs.get('d') || '') ? qs.get('d') : undefined });
   else showPicker();
 } else showPicker();
-window.__dirtline = { get frameNow() { return lastFrame; }, screenRatio: () => Math.min(devicePixelRatio || 1, Q.dpr * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; Q = QUALITY[q]; resize(); }, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage };
+window.__dirtline = { get frameNow() { return lastFrame; }, screenRatio: () => Math.min(devicePixelRatio || 1, Q.dpr * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; Q = QUALITY[q]; resize(); }, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage, peakLabels };

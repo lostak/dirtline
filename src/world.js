@@ -12,6 +12,7 @@ import { Bridges, planBridges, BRIDGE } from './bridges.js';
 import { Roads, roadsFromTile } from './roads.js';
 import { tileTemplate } from './osmtiles.js';
 import { decodeTile } from './mvt.js';
+import { loadPeaks } from './peaks.js';
 import { photoGlsl } from './phototrue.js';
 import { Forest, FOREST } from './forest.js';
 import { planDetail, DetailIndex } from './detail.js';
@@ -20,7 +21,7 @@ import { TrailIndex, FeatureIndex, TreadIndex, TREAD, planFeatures, featureHeigh
 
 // riding on a road: asphalt grips and rolls best and is smooth; gravel roads in between trail and asphalt
 export const roadSurface = (r, n) => ({ onTrail: false, road: r.cls, grip: r.paved ? 1.12 : 0.98, roll: r.paved ? 0.008 : 0.016, rough: r.paved ? 0.02 : 0.3, dir: n ? n.dir : null, dist: n ? n.dist : 99, cx: n && n.x, cz: n && n.z, trail: n && n.trail });
-const Z = 14, BZ = 11, BUILD_MS = 3;   // BUILD_MS: building chunks built per frame, at most this long
+const Z = 14, BZ = 11, BUILD_MS = 3, BACK_SEG = 64, BACK_DROP = 4;   // backdrop: grid segments per tile, sunk this far under the riding tiles   // BUILD_MS: building chunks built per frame, at most this long
 // trail ribbons ride this far above the surface the tyres touch (was 0.1 m: the wheels looked sunk into the dirt)
 export const RIBBON_LIFT = 0.025;
 
@@ -421,7 +422,9 @@ export class World {
     return { onTrail: false, grip: 0.86, roll: 0.045, rough: 0.6, dir: null, dist: 99 };
   }
   // is (x, y, z) inside a tree's crown? (for the camera: checks the neighbouring cells too, crowns are wide)
-  treeBlock(x, y, z) {
+  // full: the whole drawn crown (conifer tiers 2.75 s wide at the base with their ragged tips, broadleaf blob y 2.6-7.5 s, r ~2.3 s), for
+  // whatever must not show through the branches (the camera's own check stays narrower so it doesn't jump in)
+  treeBlock(x, y, z, full = false) {
     if (this.buildings && this.buildings.block(x, y, z)) return true;
     const cx = Math.floor(x / 8), cz = Math.floor(z / 8);
     for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) for (let src = 0; src < 2; src++) {
@@ -429,6 +432,11 @@ export class World {
       if (!a) continue;
       for (let i = 0; i < a.length; i += 4) {
         const s = a[i + 3], ex = x - a[i], ez = z - a[i + 1], h = y - a[i + 2];
+        if (full) {
+          const hs = h / s, e2 = ex * ex + ez * ez, bh = h - 5.2 * s, r = (2.75 - 0.33 * (hs - 1.6)) * s;   // conifer tiers' outline, ragged tips included
+          if ((hs > 1.4 && hs < 9.2 && e2 < r * r) || e2 + bh * bh * 1.2 < 5.3 * s * s) return true;
+          continue;
+        }
         if (h < 1.2 * s || h > 9 * s) continue;
         const r = 1.6 * s * (1 - (h - 1.2 * s) / (8.5 * s));   // crowns narrow toward the top
         if (ex * ex + ez * ez < r * r) return true;
@@ -477,6 +485,23 @@ export class World {
       if (this.forest) this.forest.reset();
       this.onWater && this.onWater();
     } catch { /* no tiles service: no water */ }
+  }
+  // named summits around the park (for the skyline labels); [] when the tiles service is down
+  async loadPeaks(lat, lon) {
+    try { const p = await loadPeaks(lat, lon, this.frame, { template: tileTemplate, fetch: (u) => fetchTimeout(u, {}, 15000), decode: decodeTile }); return this.disposed ? [] : p; }
+    catch { return []; }
+  }
+  // the ground as it is DRAWN anywhere in sight (labels sit on it, sight lines graze it): the riding tiles inside
+  // the built square, else the backdrop mesh, whose 64-segment grid shaves sharp summits by up to a few hundred m;
+  // null where neither is in yet
+  drawnGround(x, z) {
+    const h = this.hole.value;
+    if (h.x < h.z && x > h.x && x < h.z && z > h.y && z < h.w && this.terrain.has(x, z)) return this.terrain.ground(x, z);
+    const B = this.bstore;
+    if (!B.has(x, z)) return this.terrain.has(x, z) ? this.terrain.ground(x, z) : null;
+    const [px, py] = B.toPx(x, z), S = 256 / BACK_SEG, gx = Math.floor(px / S) * S, gy = Math.floor(py / S) * S, fx = (px - gx) / S, fy = (py - gy) / S;
+    const H = (u, v) => { const y = B.atPx(u, v); return y == null ? B.fallback : y; };
+    return (H(gx, gy) * (1 - fx) + H(gx + S, gy) * fx) * (1 - fy) + (H(gx, gy + S) * (1 - fx) + H(gx + S, gy + S) * fx) * fy - BACK_DROP;
   }
   update(x, z) {
     if (this.disposed) return;
@@ -838,7 +863,7 @@ export class World {
         if (this.disposed || !r.ok) return;
         this.bstore.setTile(w.tx, w.ty, r.heights);
         this.upload(30, () => {
-          const geo = tileGeometry(this.frame, this.bstore, BZ, w.tx, w.ty, 64, 4);
+          const geo = tileGeometry(this.frame, this.bstore, BZ, w.tx, w.ty, BACK_SEG, BACK_DROP);
           b.mesh = new THREE.Mesh(geo, groundMaterial(this.hole));
           b.mesh.matrixAutoUpdate = false;
           this.root.add(b.mesh);

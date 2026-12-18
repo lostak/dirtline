@@ -51,6 +51,15 @@ test('camera tree check: crowns block, trunks-only height and open ground do not
   assert.equal(w.treeBlock(14, 104, 10), false);          // beside it
   assert.equal(w.treeBlock(10, 112, 10), false);          // above it
   assert.equal(w.treeBlock(7.6, 103, 20), true);          // a crown reaching into the neighbouring 8 m cell
+  // full crowns (peak labels): a broadleaf blob is 2.1-2.6 m wide at 4.7-6 m up, wider than the cone the camera uses
+  assert.equal(w.treeBlock(11.9, 105.5, 10), false, 'camera: past the cone at 5.5 m up');
+  assert.equal(w.treeBlock(11.9, 105.5, 10, true), true, 'full: inside the broadleaf blob');
+  assert.equal(w.treeBlock(13.2, 105.2, 10, true), false, 'full: 3.2 m out is past every blob');
+  assert.equal(w.treeBlock(10, 101, 10, true), false, 'full: under the crown, by the trunk');
+  assert.equal(w.treeBlock(10, 108, 10, true), true, 'full: the top blob (6 m + 1.6 m)');
+  assert.equal(w.treeBlock(10, 110, 10, true), false, 'full: above it');
+  assert.equal(w.treeBlock(12.2, 102, 10), false, 'camera: past its narrow cone near the base');
+  assert.equal(w.treeBlock(12.2, 102, 10, true), true, 'full: inside the bottom tier (2.3 m wide)');
 });
 
 test('field of view: narrower than before and capped on wide screens', async () => {

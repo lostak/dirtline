@@ -1,6 +1,7 @@
 // Full-screen trail map: every mapped trail coloured by difficulty, lifts, and you.
 // Drag to pan, wheel or pinch to zoom, tap a trail or lift to pick it.
 import { DIFF } from './trails.js';
+import { mapPeaks } from './peaks.js';
 import { closestOnSeg, tileRect, lonToPx, latToPx } from './geo.js';
 
 export const trailColor = (t) => (t.kind === 'mtb'
@@ -47,8 +48,8 @@ export class TrailMap {
     addEventListener('resize', () => { if (this.isOpen) this.draw(); });
   }
   get isOpen() { return !this.root.classList.contains('hide'); }
-  open({ routes, lifts, trails, bike, run, frame, imagery, ridden = null, others = [] }) {
-    Object.assign(this, { routes, lifts, trails, bike, run, frame, imagery, ridden, others });
+  open({ routes, lifts, trails, bike, run, frame, imagery, ridden = null, others = [], peaks = [], fmtAlt = (m) => `${Math.round(m)} m` }) {
+    Object.assign(this, { routes, lifts, trails, bike, run, frame, imagery, ridden, others, peaks, fmtAlt });
     this.cx = bike.p.x; this.cz = bike.p.z; this.sel = null;
     this.root.classList.remove('hide');
     this.draw();
@@ -122,10 +123,19 @@ export class TrailMap {
     if (this.run) { g.strokeStyle = 'rgba(255,179,71,.8)'; g.lineWidth = 6 * px; line(this.run.route.pts); }
     if (this.sel) { g.strokeStyle = '#ff7a2f'; g.lineWidth = 7 * px; line(this.sel.item.pts); g.fillStyle = '#ff7a2f'; const s = this.sel.item.pts[0]; g.beginPath(); g.arc(s.x, s.z, 6 * px, 0, 7); g.fill(); }
     g.restore();
+    // named summits: a small peak mark, the name and its height
+    const placed = [];
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    for (const { p, sx, sy } of mapPeaks(this.peaks || [], (x, z) => this.toScreen(x, z), r.width, r.height)) {
+      placed.push([sx, sy - 6], [sx, sy + 14]);
+      g.fillStyle = '#f2efe8'; g.strokeStyle = 'rgba(8,14,12,.85)'; g.lineWidth = 2;
+      g.beginPath(); g.moveTo(sx, sy - 6); g.lineTo(sx + 6, sy + 4); g.lineTo(sx - 6, sy + 4); g.closePath(); g.stroke(); g.fill();
+      g.font = '650 11.5px Inter, sans-serif'; g.lineWidth = 3; g.strokeText(p.name, sx, sy + 15); g.fillText(p.name, sx, sy + 15);
+      if (p.ele != null) { const e = this.fmtAlt(p.ele); g.font = '500 10px Inter, sans-serif'; g.fillStyle = 'rgba(242,239,232,.75)'; g.strokeText(e, sx, sy + 28); g.fillText(e, sx, sy + 28); }
+    }
     // labels for bike trails when zoomed in enough to read them
     if (this.scale > 0.18) {
       g.font = '600 12px Inter, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-      const placed = [];
       for (const rt of this.routes || []) {
         if (rt.kind !== 'mtb' || !rt.name) continue;
         const m = rt.pts[Math.floor(rt.pts.length / 2)], [sx, sy] = this.toScreen(m.x, m.z);
