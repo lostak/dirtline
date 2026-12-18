@@ -171,6 +171,32 @@ function tier(r, y, h, sides, seed) {
   return g.translate(0, y + h / 2, 0);
 }
 // tree detail by distance from the rider to the tree's chunk (metres)
+export const SIGN_BUILD = 700;
+
+// The part of World.setArea that needs no ground: lookups, planned berms and jumps, tread, resampled trails.
+// startRide works it out while the ground is still downloading (~0.6 s of a slowed phone's main thread).
+export function prepareArea(area) { for (const step of areaSteps(area)) step(); return area.prepared; }
+// the same work as separate steps, so a caller can run one per frame and let tile replies in between
+export function areaSteps(area) {
+  const { trails } = area, P = {};
+  return [
+    () => {
+      for (const t of trails) {
+        t.samples = resample(t.pts, 1.5);
+        // box around the samples: a dressing chunk skips every trail whose box misses it
+        let d = 0, x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+        t.samples.forEach((p, i) => { if (i) d += Math.hypot(p.x - t.samples[i - 1].x, p.z - t.samples[i - 1].z); p.s = d; x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z); });
+        t.box = [x0, x1, z0, z1];
+      }
+    },
+    () => { P.index = new TrailIndex(trails); },
+    () => { P.featureList = planFeatures(trails); P.features = new FeatureIndex(P.featureList); },
+    () => { P.detail = new DetailIndex(planDetail(trails, (x, z) => P.features.height(x, z) > 0.02)); },
+    () => { P.tread = new TreadIndex(trails); area.prepared = P; },
+  ];
+}
+// the ground's detail texture is painted once (~0.1 s on a slowed phone): do it while waiting on the network
+export const warmGround = () => { detailTexture(); };
 export const TREE_LOD = { chunks: 2, near: 400, far: 1000 };
 export const treeGeo = (G, kind, d) => (kind ? (d < TREE_LOD.near ? G.broad : d < TREE_LOD.far ? G.broadLo : G.broadFar) : (d < TREE_LOD.near ? G.conifer : d < TREE_LOD.far ? G.coniferLo : G.coniferFar));
 let treeGeos = null;
@@ -284,6 +310,7 @@ export class World {
   constructor(scene, frame, loader, { quality = QUALITY.medium, imagery = 'esri', maxAniso = 8 } = {}) {
     this.scene = scene; this.frame = frame; this.loader = loader; this.q = quality; this.imagery = IMAGERY[imagery] || IMAGERY.esri;
     this.maxAniso = maxAniso;
+    this.dressBudget = 3;   // ms a frame for new trail dressing (startRide raises it while the loading screen is up)
     this.terrain = new Terrain(frame, Z);
     this.tiles = new Map(); this.buildQueue = []; this.uploadQueue = [];
     this.root = new THREE.Group(); scene.add(this.root);
@@ -325,18 +352,20 @@ export class World {
   }
 
   // ---- data ----
-  setArea({ trails, lifts }) {
+  // area: parseArea's { trails, lifts }, prepared (prepareArea) or not
+  setArea(area) {
+    const P = area.prepared || prepareArea(area);
+    const { trails, lifts } = area;
     this.trails = trails; this.lifts = lifts;
-    this.index = new TrailIndex(trails);
-    this.featureList = planFeatures(trails);
-    this.features = new FeatureIndex(this.featureList);
+    this.index = P.index;
+    this.featureList = P.featureList;
+    this.features = P.features;
     this.terrain.features = this.features;
-    this.terrain.tread = new TreadIndex(trails);
+    this.terrain.tread = P.tread;
     // rocks and roots on technical trails (planned per trail from its tags, kept off jumps and berms)
-    this.detail = new DetailIndex(planDetail(trails, (x, z) => this.features.height(x, z) > 0.02));
+    this.detail = P.detail;
     this.terrain.detail = this.detail;
     if (this.rocks) this.rocks.setIndex(this.detail);
-    for (const t of trails) { t.samples = resample(t.pts, 1.5); let d = 0; t.samples.forEach((p, i) => { if (i) d += Math.hypot(p.x - t.samples[i - 1].x, p.z - t.samples[i - 1].z); p.s = d; }); }
     // re-dress tiles that are already up, and re-mesh them around the new trails
     this.trailsVer = (this.trailsVer || 0) + 1;
     for (const t of this.tiles.values()) if (t.mesh) { this.dressTile(t); this.queueBuild(t); }
@@ -429,6 +458,7 @@ export class World {
     }
     if (this.buildings.queue.length) this.buildings.build(g, BUILD_MS);   // a few ms a frame: big villages never stall
     (this.focus ||= { x: 0, z: 0 }).x = x; this.focus.z = z;
+    let ranDress = false;
     const c = tileAt(this.frame, Z, x, z);
     const moved = !this.center || c.tx !== this.center.tx || c.ty !== this.center.ty;
     if (moved) {
@@ -467,8 +497,10 @@ export class World {
     // trailhead signs are only readable up close: hide far ones (each is two draw calls)
     if (!this.lastSignCull || now - this.lastSignCull > 500) {
       this.lastSignCull = now;
+      this.buildSigns();
       for (const sg of this.signs || []) if (sg.mesh) sg.mesh.visible = (sg.x - x) ** 2 + (sg.z - z) ** 2 < 450 * 450;
       this.lodDress(x, z);
+      ranDress = true;
       // adaptive terrain follows the rider: re-mesh a tile once the rider has moved a quarter of the way closer
       // to it (40 m at least), nearest first
       for (const t of this.tiles.values()) {
@@ -486,18 +518,22 @@ export class World {
         }
       }
     }
+    if (this.dressWant && !ranDress) this.lodDress(x, z);
     // build a little each frame: never more than ~5 ms of mesh work
     const t0 = performance.now();
     this.buildQueue.sort((a, b) => a.ring - b.ring);
     while (this.buildQueue.length && performance.now() - t0 < 5) this.buildTile(this.buildQueue.shift());
-    for (let i = 0; i < 2 && this.uploadQueue.length && performance.now() - t0 < 8; i++) this.uploadQueue.shift()();
+    // uploads to the GPU, most wanted first (ground meshes nearest the rider, then imagery, then the backdrop):
+    // two a frame while riding, more behind the loading screen
+    const nUp = this.dressBudget > 3 ? 8 : 2;
+    for (let i = 0; i < nUp && this.uploadQueue.length && performance.now() - t0 < this.dressBudget + 5; i++) this.nextUpload()();
     if (this.forest) this.forest.update(x, z, performance.now() - t0 < 6 ? 2 : 0.5);
     if (this.rocks) this.rocks.update(x, z, (px, pz) => this.terrain.base(px, pz) + this.features.height(px, pz), (px, pz) => this.tintAt(px, pz) || null);
     this.updateHole();
   }
   requestHeights(t) {
     t.state = 'loading';
-    this.loader.request({ kind: 'height', keep: true, z: Z, tx: t.tx, ty: t.ty, url: tileUrl(TERRAIN_URL, Z, t.tx, t.ty), priority: t.ring * 10, prio: () => t.ring * 10, stillWanted: () => this.tiles.get(t.key) === t })
+    this.loader.request({ kind: 'height', keep: true, z: Z, tx: t.tx, ty: t.ty, url: tileUrl(TERRAIN_URL, Z, t.tx, t.ty), priority: t.ring * 10, urgent: t.ring <= 1, prio: () => t.ring * 10, stillWanted: () => this.tiles.get(t.key) === t })
       .then((r) => {
         if (this.disposed || this.tiles.get(t.key) !== t) return;
         if (!r.ok) { t.state = 'new'; t.fails = (t.fails || 0) + 1; if (t.fails < 4) setTimeout(() => this.tiles.get(t.key) === t && this.requestHeights(t), 1500 * t.fails); return; }
@@ -508,6 +544,15 @@ export class World {
         for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const n = this.tiles.get(tileKey(Z, t.tx + dx, t.ty + dy)); if (n && n.mesh) { n.seg = 0; this.queueBuild(n); } }
         if (this.onTile) this.onTile(t);
       });
+  }
+  // GPU uploads wait here, each with a priority (lower first; ties in arrival order)
+  // (pri may be a function: a tile's ring changes as the rider moves)
+  upload(pri, fn) { fn.pri = pri; this.uploadQueue.push(fn); }
+  nextUpload() {
+    const Q = this.uploadQueue, p = (f) => (typeof f.pri === 'function' ? f.pri() : f.pri);
+    let best = 0, bp = p(Q[0]);
+    for (let i = 1; i < Q.length; i++) { const v = p(Q[i]); if (v < bp) { bp = v; best = i; } }
+    return Q.splice(best, 1)[0];
   }
   queueBuild(t) { if (!this.buildQueue.includes(t)) this.buildQueue.push(t); }
   buildTile(t) {
@@ -522,7 +567,7 @@ export class World {
       this.loader.request({ kind: 'mesh', z: Z, tx: t.tx, ty: t.ty, seg, drop: 0, lod, frame: { lat0: f.lat0, lon0: f.lon0, kx: f.kx, kz: f.kz }, priority: -1 }).then((r) => {
         t.building = false;
         if (this.disposed || this.tiles.get(t.key) !== t || !r.ok) return;
-        this.uploadQueue.unshift(() => this.applyGeometry(t, gridGeometry(r), seg));
+        this.upload(() => t.ring, () => this.applyGeometry(t, gridGeometry(r), seg));
         if (t.rebuild) { t.rebuild = false; this.queueBuild(t); }
       });
       return;
@@ -541,6 +586,7 @@ export class World {
       let wide = 0;
       for (const tr of this.trails) {
         if (tr.kind === 'run' || !tr.samples) continue;
+        if (tr.box && (tr.box[1] < b[0] - m || tr.box[0] > b[1] + m || tr.box[3] < b[2] - m || tr.box[2] > b[3] + m)) continue;
         let on = false;
         for (const p of tr.samples) {
           if (p.x > b[0] - m && p.x < b[1] + m && p.z > b[2] - m && p.z < b[3] + m) { pts.push(gx(p.x), gz(p.z)); on = true; wide = Math.max(wide, tr.width / 2 + TREAD.SH); }
@@ -575,7 +621,7 @@ export class World {
     const mpp = (2 * Math.PI * 6378137 * Math.cos(this.frame.lat0 * Math.PI / 180)) / (256 * 2 ** zi);
     t.imgPending = true;
     this.loader.request({
-      kind: 'image', urls, n, size: 256 * n, priority: 5 + t.ring * 10, prio: () => 5 + t.ring * 10, stillWanted: () => this.tiles.get(t.key) === t,
+      kind: 'image', urls, n, size: 256 * n, priority: 15 + t.ring * 10, prio: () => 15 + t.ring * 10, stillWanted: () => this.tiles.get(t.key) === t,
       trees: wantTrees ? { spacing: Math.max(2, this.q.treeSpacing / mpp), max: this.q.treeMax, seed: hashStr(t.key) } : null,
     }).then((r) => {
       t.imgPending = false;
@@ -587,7 +633,7 @@ export class World {
         t.imgPartial = !!(r.ok && r.partial && t.imgFails < 4);
         if (!r.ok) return;
       } else { t.imgFails = 0; t.imgPartial = false; }
-      this.uploadQueue.push(() => {
+      this.upload(() => 10 + t.ring, () => {
         if (this.tiles.get(t.key) !== t || !t.mesh) { r.bitmap && r.bitmap.close && r.bitmap.close(); return; }
         const tex = r.bitmap instanceof HTMLCanvasElement ? new THREE.CanvasTexture(r.bitmap) : new THREE.Texture(r.bitmap);
         tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = Math.min(this.maxAniso, this.q.aniso);
@@ -733,7 +779,7 @@ export class World {
       const t = this.tiles.get(tileKey(Z, tx, ty));
       if (!t || !t.mesh) return false;
     }
-    return true;
+    return this.dressedNear(x, z, Math.min(r, 150));
   }
   progress() {
     let n = 0, done = 0;
@@ -754,7 +800,7 @@ export class World {
       this.loader.request({ kind: 'height', url: tileUrl(TERRAIN_URL, BZ, w.tx, w.ty), priority: 25 + w.ring * 5 }).then((r) => {
         if (this.disposed || !r.ok) return;
         this.bstore.setTile(w.tx, w.ty, r.heights);
-        this.uploadQueue.push(() => {
+        this.upload(30, () => {
           const geo = tileGeometry(this.frame, this.bstore, BZ, w.tx, w.ty, 64, 4);
           b.mesh = new THREE.Mesh(geo, groundMaterial(this.hole));
           b.mesh.matrixAutoUpdate = false;
@@ -766,7 +812,7 @@ export class World {
             if (this.disposed || this.backdrop.get(key) !== b) return;
             if ((!ri.ok || ri.partial) && tries < 5) setTimeout(() => getImg(tries + 1), 2000 * 2 ** tries);
             if (!ri.ok) return;
-            this.uploadQueue.push(() => {
+            this.upload(40, () => {
               const tex = ri.bitmap instanceof HTMLCanvasElement ? new THREE.CanvasTexture(ri.bitmap) : new THREE.Texture(ri.bitmap);
               tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.needsUpdate = true;
               const old = b.mesh.material.map;
@@ -790,7 +836,7 @@ export class World {
       // stand it just beside the trail, facing riders coming in
       return { r, x: a.x - (dz / L) * 2.2, z: a.z + (dx / L) * 2.2, yaw: Math.atan2(dx, dz), built: false };
     });
-    for (const t of this.tiles.values()) if (t.mesh) this.buildSigns();
+    this.buildSigns();
   }
   // a route's rating changed (estimated once its terrain loaded): repaint its sign
   refreshSigns(routes) {
@@ -801,9 +847,13 @@ export class World {
     }
     this.buildSigns();
   }
+  // signs are painted (a canvas each) only within SIGN_BUILD of the rider; the 500 ms pass paints the rest
+  // as the rider gets near (all 80 at once cost ~0.1 s of a phone's load). They show inside 450 m.
   buildSigns() {
+    const f = this.focus;
     for (const sg of this.signs || []) {
       if (sg.built || !this.terrain.has(sg.x, sg.z)) continue;
+      if (f && (sg.x - f.x) ** 2 + (sg.z - f.z) ** 2 > SIGN_BUILD * SIGN_BUILD) continue;
       sg.built = true;
       const cv = document.createElement('canvas'); cv.width = 512; cv.height = 192;
       const g = cv.getContext('2d');
@@ -845,11 +895,10 @@ export class World {
     this.undressTile(t);
     const x0 = (pxToLon(t.tx * 256, Z) - this.frame.lon0) * this.frame.kx, x1 = (pxToLon((t.tx + 1) * 256, Z) - this.frame.lon0) * this.frame.kx;
     const z0 = -(pxToLat(t.ty * 256, Z) - this.frame.lat0) * this.frame.kz, z1 = -(pxToLat((t.ty + 1) * 256, Z) - this.frame.lat0) * this.frame.kz;
+    // chunks are built by lodDress, nearest first, a few milliseconds a frame (a tile's 4 chunks built at
+    // once cost ~0.8 s of main thread on a throttled phone when the trails came in, Dec 18)
     t.dress = chunkRects([x0, x1, z0, z1]).map((b) => ({ b, geo: [null, null], built: [false, false], lod: -1, rib: null, feat: null }));
-    for (const ch of t.dress) {
-      const near = this.focus ? rectDist(ch.b, this.focus.x, this.focus.z) < DRESS.near : false;
-      this.setDressLod(ch, near ? 0 : 1);
-    }
+    this.dressWant = true;
     // lifts and signs that touch this tile can go up now
     this.buildLifts();
     this.buildSigns();
@@ -878,20 +927,35 @@ export class World {
       } else if (ch[k]) ch[k].visible = false;
     }
   }
-  // the 500 ms LOD pass: chunks near the rider get their full dressing, at most two new builds a pass
-  lodDress(x, z) {
-    let builds = 0;
-    const want = [];
+  // chunks near the rider get their full dressing, the rest the far version: versions already built swap
+  // at once, new ones are built nearest first within budgetMs (at least one a call). Runs every frame while
+  // anything is missing (dressWant) and in the 500 ms pass.
+  lodDress(x, z, budgetMs = this.dressBudget) {
+    const t0 = performance.now(), want = [];
     for (const t of this.tiles.values()) for (const ch of t.dress || []) {
-      const lod = rectDist(ch.b, x, z) < DRESS.near ? 0 : 1;
-      if (lod !== ch.lod) want.push([rectDist(ch.b, x, z), ch, lod]);
+      const d = rectDist(ch.b, x, z), lod = d < DRESS.near ? 0 : 1;
+      if (lod !== ch.lod) want.push([d, ch, lod]);
     }
     want.sort((a, b) => a[0] - b[0]);
+    let builds = 0, left = false;
     for (const [, ch, lod] of want) {
-      if (!ch.built[lod] && builds >= 2) continue;
-      if (!ch.built[lod]) builds++;
+      if (!ch.built[lod]) {
+        if (builds && performance.now() - t0 > budgetMs) { left = true; continue; }
+        // while riding, the far versions trickle in (one per 50 ms): a backlog of them right after the start
+        // must not cost a build every frame; the full versions near the rider never wait
+        if (lod === 1 && budgetMs <= 3 && t0 - (this.lastFarBuild || -1e9) < 50) { left = true; continue; }
+        if (lod === 1) this.lastFarBuild = t0;
+        builds++;
+      }
       this.setDressLod(ch, lod);
     }
+    this.dressWant = left;
+    return builds;
+  }
+  // every dressing chunk within r of (x, z) shows a version (the start must not pop its trail in)
+  dressedNear(x, z, r) {
+    for (const t of this.tiles.values()) for (const ch of t.dress || []) if (ch.lod < 0 && rectDist(ch.b, x, z) < r) return false;
+    return true;
   }
   buildDress(b, far) {
     const inside = (p) => p.x >= b[0] && p.x < b[1] && p.z >= b[2] && p.z < b[3];
@@ -901,6 +965,7 @@ export class World {
     const opt = far ? DRESS.ribbonFar : DRESS.ribbonNear;
     for (const tr of this.trails) {
       if (tr.kind === 'run' || !tr.samples) continue;
+      if (tr.box && (tr.box[1] < b[0] || tr.box[0] >= b[1] || tr.box[3] < b[2] || tr.box[2] >= b[3])) continue;
       const S = tr.samples;
       let run = [];
       const flush = () => {

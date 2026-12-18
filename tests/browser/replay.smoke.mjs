@@ -179,15 +179,18 @@ try {
     assert.equal((await R(page)).cam, 'auto', 'C cycles on from free to auto');
 
     // F: a photo
-    // dynamic resolution holds still meanwhile: slow CI frames would move it while the photo renders
-    const pr0 = await page.evaluate(() => { const d = window.__dirtline; d.scaler.sample = () => false; return d.renderer.getPixelRatio(); });
+    const pr0 = await page.evaluate(() => window.__dirtline.renderer.getPixelRatio());
     await page.keyboard.press('KeyF');
     await page.waitForFunction(() => window.__dirtline.replay.shotOpen && document.getElementById('shotImg').src.startsWith('blob:'), null, { timeout: 90000 });
     const s1 = await photoStats(page);
     const sc = photoScale(1280, 800, 1);
     assert.deepEqual([s1.w, s1.h], [Math.floor(1280 * sc), Math.floor(800 * sc)], 'photo at twice the screen');
     assert.ok(s1.sd > 8, `the photo has a picture in it (luminance sd ${s1.sd})`);
-    close(await page.evaluate(() => window.__dirtline.renderer.getPixelRatio()), pr0, 1e-9, 'screen resolution restored');
+    // back to the screen's resolution (which the dynamic-resolution scaler may have moved on slow software GL
+    // while the photo rendered: compare with what it asks for now, not with before)
+    const [prNow, prWant] = await page.evaluate(() => [window.__dirtline.renderer.getPixelRatio(), window.__dirtline.screenRatio()]);
+    close(prNow, prWant, 1e-9, 'screen resolution restored');
+    assert.ok(prNow < pr0 * 2, 'not left at photo resolution');
     assert.equal((await R(page)).playing, false, 'taking a photo pauses');
     assert.deepEqual(await page.evaluate(() => [document.getElementById('rpBar').getBoundingClientRect().height, window.__probe('#shotSave'), window.__probe('#shotCap'), window.__probe('#shotClose')]), [0, [], [], []], 'photo view: controls up, replay bar away');
     const name = photoName('Whistler', '', new Date(Date.UTC(2026, 11, 18, 12)));
