@@ -367,14 +367,19 @@ export class Together {
     el.classList.remove('hide');
   }
   // after a finished run: the group standings, or null if this run wasn't part of one
-  finish(route, time) {
+  finish(route, time, ghost) {
     const g = this.crew && this.crew.group;
     if (!g || !g.joined || g.key !== this.h.routeKey(route)) return null;
-    return this.crew.finish(g.key, time);
+    return this.crew.finish(g.key, time, ghost);
+  }
+  // a crew mate's finished line from the last group run: { key, name, time, ghost (packed) } or null
+  ghostOf(id) {
+    const g = this.crew && this.crew.group, r = g && g.results.get(id);
+    return r && r.ghost && id !== this.crew.me.id ? { key: g.key, name: r.name, time: r.time, ghost: r.ghost } : null;
   }
   standingsHtml() {
     const rows = this.crew ? this.crew.standings() : [];
     if (!rows.length) return '';
-    return `<p class="lbh">Group run</p><ol class="lb">${rows.map((r, i) => `<li class="${r.you ? 'me' : ''}"><span class="n">${i + 1}</span><span class="who">${esc(r.you ? 'You' : r.name)}</span><span class="t">${this.h.fmtTime(r.time)}</span></li>`).join('')}</ol>`;
+    return `<p class="lbh">Group run</p><ol class="lb">${rows.map((r, i) => `<li class="${r.you ? 'me' : ''}"><span class="n">${i + 1}</span><span class="who">${esc(r.you ? 'You' : r.name)}</span><span class="t">${this.h.fmtTime(r.time)}</span>${!r.you && r.ghost ? `<button class="btn sm" data-gr="${esc(r.id)}" title="Ride this trail against ${esc(r.name)}'s line">Race</button>` : ''}</li>`).join('')}</ol>`;
   }
 }
