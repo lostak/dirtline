@@ -1,6 +1,6 @@
 // Photo mode for the garage: pose your rider and bike, pick the light, orbit the camera, save a shot.
 // Pure parts here (poses, light rigs, orbit limits, output size, the stamp), tested for accuracy in
-// tests/photo.accuracy.test.js; garage.js does the drawing.
+// tests/photomode.accuracy.test.js; garage.js does the drawing.
 import { ROOM, PLINTH } from './room.js';
 
 // The bike model: wheels 0.37 m in radius, rear axle at z +0.59, front at -0.59 (forward is -z).

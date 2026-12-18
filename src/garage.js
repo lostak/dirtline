@@ -9,7 +9,7 @@
 // The layout, camera framing and walking rules are pure (tested in node); the Garage class draws.
 import * as THREE from '../vendor/three.module.min.js';
 import { buildRider, poseRider } from './model.js';
-import { POSES, HEADING, OPEN_YAW, poseById, poseXform, LIGHTS, lightById, targetFor, fitDist, orbitPos, clampOrbit, snapSize, shotFov, photoFree, stampLayout, stampLines, photoName } from './photo.js';
+import { POSES, HEADING, OPEN_YAW, poseById, poseXform, LIGHTS, lightById, targetFor, fitDist, orbitPos, clampOrbit, snapSize, shotFov, photoFree, stampLayout, stampLines, photoName } from './photomode.js';
 import { GEAR, GEAR_KINDS, ACH, gearItem, PRESET_N } from './progress.js';
 
 // ---------------- room + layout (pure) ----------------
