@@ -101,6 +101,53 @@ export function xpFrom({ stats = {}, trails = 0, places = 0, medals = {}, unlock
   return Math.floor(xp);
 }
 
+// ---- saved bike setups and followed riders: both live in progress, so they sync with your account,
+// and never show on your public card (tests/fits.accuracy.test.js) ----
+
+const KINDS = () => Object.keys(GEAR_KINDS);
+export const PRESET_N = 4;
+// keep only real gear ids, each in its own kind
+export function cleanFit(ids) {
+  if (!ids || typeof ids !== 'object') return null;
+  const out = {};
+  for (const k of KINDS()) if ((GEAR[k] || []).some((g) => g.id === ids[k])) out[k] = ids[k];
+  return Object.keys(out).length ? out : null;
+}
+// slot by slot: the setup saved (or cleared, { ids: null, t }) last wins; no trailing empties
+export function mergePresets(a, b) {
+  const out = [];
+  for (let i = 0; i < PRESET_N; i++) {
+    const x = (a || [])[i], y = (b || [])[i];
+    const w = !x ? y : !y ? x : (y.t || 0) > (x.t || 0) ? y : x;
+    out.push(w && typeof w === 'object' ? { ids: cleanFit(w.ids), t: w.t || 0 } : null);
+  }
+  while (out.length && !out[out.length - 1]) out.pop();
+  return out;
+}
+
+// riders you follow: newest entry per name (case-insensitive) wins; an unfollow is a dated marker
+export const FOLLOW_MAX = 100;
+const NAME = /^[A-Za-z0-9_ -]{3,16}$/;
+export function mergeFollows(...lists) {
+  const by = new Map();
+  for (const L of lists) for (const f of L || []) {
+    if (!f || !NAME.test(f.n || '')) continue;
+    const k = f.n.toLowerCase(), cur = by.get(k);
+    if (!cur || (f.t || 0) > (cur.t || 0)) by.set(k, { n: f.n, t: f.t || 0, ...(f.off ? { off: 1 } : {}) });
+  }
+  const all = [...by.values()].sort((x, y) => y.t - x.t);
+  return [...all.filter((f) => !f.off).slice(0, FOLLOW_MAX), ...all.filter((f) => f.off).slice(0, FOLLOW_MAX)];
+}
+export const following = (follows) => (follows || []).filter((f) => !f.off).map((f) => f.n);
+export const isFollowing = (follows, name) => { const k = String(name || '').toLowerCase(); return (follows || []).some((f) => !f.off && f.n.toLowerCase() === k); };
+// returns the new list, or null if nothing changes (bad name, already so, or the list is full)
+export function setFollow(follows, name, on, now) {
+  if (!NAME.test(name || '') || on === isFollowing(follows, name)) return null;
+  if (on && following(follows).length >= FOLLOW_MAX) return null;
+  const t = Math.max(now, ...(follows || []).map((f) => (f.t || 0) + 1));
+  return mergeFollows(follows, [{ n: name, t, ...(on ? {} : { off: 1 }) }]);
+}
+
 export class Progress {
   constructor(store = globalThis.localStorage, key = 'dirtline:progress') {
     this.store = store; this.key = key; this.dirty = false;
@@ -120,11 +167,14 @@ export class Progress {
     // your time, tries and medal on every daily (src/daily.js logDaily), for the Daily calendar
     this.dailyLog = cleanDailyLog(d.dailyLog);
     // best medal per trail: 1 bronze, 2 silver, 3 gold
+    // saved bike setups and followed riders (src/fits.js merges them; stored raw here)
+    this.presets = mergePresets(d.presets, null);
+    this.follows = mergeFollows(d.follows);
     this.medals = {};
     if (d.medals && typeof d.medals === 'object') for (const [k, v] of Object.entries(d.medals)) if (v >= 1 && v <= 3) this.medals[k] = v | 0;
   }
   toJSON() {
-    return { v: 1, dailyDone: this.dailyDone || null, dailyDays: [...this.dailyDays].sort().slice(-400), dailyLog: cleanDailyLog(this.dailyLog), stats: this.stats, trails: [...this.trails].slice(-3000), places: [...this.places].slice(-500), clearedAt: [...this.clearedAt], medals: this.medals, unlocked: this.unlocked, updated: this.updated };
+    return { v: 1, dailyDone: this.dailyDone || null, dailyDays: [...this.dailyDays].sort().slice(-400), dailyLog: cleanDailyLog(this.dailyLog), stats: this.stats, trails: [...this.trails].slice(-3000), places: [...this.places].slice(-500), clearedAt: [...this.clearedAt], medals: this.medals, unlocked: this.unlocked, presets: this.presets, follows: this.follows, updated: this.updated };
   }
   save(force = false) {
     if (!this.dirty && !force) return;
@@ -143,6 +193,8 @@ export class Progress {
     if (o.dailyDone) { this.dailyDays.add(o.dailyDone); if (!this.dailyDone || o.dailyDone > this.dailyDone) this.dailyDone = o.dailyDone; }
     for (const [k, v] of Object.entries(o.medals || {})) if (v >= 1 && v <= 3 && v > (this.medals[k] || 0)) this.medals[k] = v | 0;
     for (const [id, at] of Object.entries(o.unlocked || {})) if (!this.unlocked[id]) this.unlocked[id] = at;
+    this.presets = mergePresets(this.presets, o.presets);
+    this.follows = mergeFollows(this.follows, o.follows);
     this.stats.trails = this.trails.size; this.stats.places = this.places.size;
     this.dirty = true;
     return this.check();
@@ -234,6 +286,30 @@ export class Progress {
     if (g.unlock) { const a = ACH.find((x) => x.id === g.unlock); return a ? `${a.name}: ${a.desc}` : ''; }
     return `Reach rider level ${g.level}`;
   }
+  // saved setups: { ids: {frame, jersey, helmet, rims}, t } in PRESET_N slots
+  preset(i) { const p = this.presets[i]; return p && p.ids ? p : null; }
+  savePreset(i, ids, now = Date.now()) {
+    if (!(i >= 0 && i < PRESET_N)) return false;
+    const fit = cleanFit(ids); if (!fit) return false;
+    while (this.presets.length <= i) this.presets.push(null);
+    this.presets[i] = { ids: fit, t: now }; this.dirty = true; return true;
+  }
+  clearPreset(i, now = Date.now()) { if (!this.preset(i)) return false; this.presets[i] = { ids: null, t: now }; this.dirty = true; return true; }
+  // what wearing a setup does: the pieces you own go on, the rest are listed as locked
+  presetPlan(i) {
+    const p = this.preset(i), out = { put: [], locked: [] };
+    if (!p) return out;
+    for (const [k, id] of Object.entries(p.ids)) (this.has(k, id) ? out.put : out.locked).push([k, id]);
+    return out;
+  }
+  matchPreset(ids) {
+    for (let i = 0; i < PRESET_N; i++) { const p = this.preset(i); if (p && Object.entries(p.ids).every(([k, id]) => ids[k] === id)) return i; }
+    return -1;
+  }
+  // follows
+  following() { return following(this.follows); }
+  isFollowing(name) { return isFollowing(this.follows, name); }
+  follow(name, on = true, now = Date.now()) { const n = setFollow(this.follows, name, on, now); if (!n) return false; this.follows = n; this.dirty = true; return true; }
   gearFor(a) { const out = []; for (const [kind, list] of Object.entries(GEAR)) for (const g of list) if (g.unlock === a.id) out.push({ kind, ...g }); return out; }
   gearForLevel(L) { const out = []; for (const [kind, list] of Object.entries(GEAR)) for (const g of list) if (g.level === L) out.push({ kind, ...g }); return out; }
 }

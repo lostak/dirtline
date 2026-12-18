@@ -25,7 +25,7 @@ import { Together } from './together.js';
 import { Progress, GEAR, gearItem } from './progress.js';
 import { Profile } from './profile.js';
 import { Garage } from './garage.js';
-import { cardFrom, profileModel, profileHTML, localBests, parseRiderParam, riderLink } from './riderpage.js';
+import { cardFrom, profileModel, profileHTML, localBests, parseRiderParam, riderLink, compareCards, titleFor } from './riderpage.js';
 import { Account } from './account.js';
 import { cellOf } from './crew.js';
 import { dayKey, dailySpot, dailyRoute, dailyBoard, msToNextDay, dailyCondition, dailyOpen, dailyNumber, dailyShareText, dailyStreak, monthOf, fmtDay } from './daily.js';
@@ -1341,7 +1341,11 @@ profile.onShow = () => sound.chime(true);
 $('bProf').onclick = () => { togglePanel('prof'); if (openPanel === 'prof') profile.render(); };
 // ---------- the 3D garage (src/garage.js) and the rider profile page (src/riderpage.js) ----------
 const kitIds = () => ({ frame: gearItem('frame', settings.frame).id, jersey: gearItem('jersey', settings.jersey).id, helmet: gearItem('helmet', settings.helmet).id, rims: gearItem('rims', settings.rims).id });
-const garage = new Garage($('garage'), { progress, coarse: isTouch, look: kitIds, lookOf: (ids) => lookOf(ids), equip: (k, id) => equip(k, id) });
+const garage = new Garage($('garage'), {
+  progress, coarse: isTouch, look: kitIds, lookOf: (ids) => lookOf(ids), equip: (k, id) => equip(k, id),
+  onChange: () => { progress.save(true); account.sync(false); },
+  who: () => { const L = progress.level; return { name: settings.rider, level: L.level, title: titleFor(L.level) }; },
+});
 function openGarage(station) { if (openPanel) togglePanel(openPanel); closeRiderPage(); garage.open(typeof station === 'string' ? station : 'bike'); }
 $('openGarage').onclick = openGarage;
 $('profGarage').onclick = () => openGarage();
@@ -1356,12 +1360,13 @@ async function openRiderPage(name) {
   if (openPanel) togglePanel(openPanel);
   const mine = !name || name === settings.rider;
   $('rpShare').classList.toggle('hide', !mine); $('rpGarage').classList.toggle('hide', !mine);
+  $('rpFollow').classList.add('hide'); riderShown = mine ? null : name;
   const imp = settings.units === 'imperial';
   $('riderPage').classList.remove('hide');
   const body = $('rpBody'); body.parentElement.scrollTop = 0;
   if (mine) {
     const card = { ...cardFrom(progress), gear: kitIds(), pbs: localBests() };
-    body.innerHTML = profileHTML(profileModel(card, { name: settings.rider, guest: !account.user }, imp), { portrait: garage.portrait(kitIds()) });
+    body.innerHTML = profileHTML(profileModel(card, { name: settings.rider, guest: !account.user }, imp), { portrait: garage.portrait(kitIds()), following: progress.following() });
     return;
   }
   body.innerHTML = '<p class="muted">Loading…</p>';
@@ -1370,8 +1375,25 @@ async function openRiderPage(name) {
   if (!row) { body.innerHTML = `<h2>${esc(name)}</h2><p class="muted">No signed-in rider by that name yet, or you're offline.</p>`; return; }
   const card = cardFrom({ ...(row.progress || {}), gear: row.gear, pbs: row.pbs });
   const m = profileModel(card, { name: row.rider, since: row.since ? String(row.since).slice(0, 7) : null }, imp);
-  body.innerHTML = profileHTML(m, { portrait: garage.portrait(card.gear) });
+  const me = { ...cardFrom(progress), pbs: localBests(localStorage, 200) };
+  body.innerHTML = profileHTML(m, { portrait: garage.portrait(card.gear), compare: compareCards(me, card, imp) });
+  renderFollow();
 }
+let riderShown = null;
+function renderFollow() {
+  const n = riderShown, el = $('rpFollow');
+  el.classList.toggle('hide', !n); if (!n) return;
+  const on = progress.isFollowing(n);
+  el.textContent = on ? 'Following ✓' : 'Follow'; el.classList.toggle('go', !on); el.setAttribute('aria-pressed', on);
+}
+$('rpFollow').onclick = () => {
+  const n = riderShown; if (!n) return;
+  const on = !progress.isFollowing(n);
+  if (progress.follow(n, on)) { progress.save(true); account.sync(false); toast(on ? `Following ${n}` : `Unfollowed ${n}`); }
+  else if (on) toast('You follow as many riders as you can (100)');
+  renderFollow();
+};
+$('rpBody').addEventListener('click', (e) => { const b = e.target.closest('[data-rider]'); if (b) openRiderPage(b.dataset.rider); });
 $('rpShare').onclick = async () => {
   if (!account.user) { toast('Sign in with Google (Rider panel) to get a public profile link'); return; }
   const url = riderLink(location.href, settings.rider);
@@ -1448,4 +1470,4 @@ if (qs.get('at')) {
   const challenge = g && g.length ? { ghost: g, time: Number(qs.get('gt')) || 0 } : null;
   if (Number.isFinite(lat) && Number.isFinite(lon)) startRide({ ...(f || {}), name: qs.get('n') || (f && f.name) || 'Trails', lat, lon, trail: qs.get('t') || undefined, challenge, crew: (qs.get('crew') || '').toUpperCase() || undefined, daily: /^\d{4}-\d\d-\d\d$/.test(qs.get('d') || '') ? qs.get('d') : undefined });
 } else showPicker();
-window.__dirtline = { input: inp, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; Q = QUALITY[q]; resize(); }, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account };
+window.__dirtline = { input: inp, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; Q = QUALITY[q]; resize(); }, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage };

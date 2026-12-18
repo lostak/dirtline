@@ -484,6 +484,26 @@ body.touch #gStick{display:block}body.touch #gHint{display:none}
   #gPanel{top:58px;bottom:6px;width:270px;padding:10px}.gitems{grid-template-columns:repeat(3,1fr)}.gitems button{min-height:62px}
   #gStick{bottom:12px;width:96px;height:96px}#gStick i{left:23px;top:23px}
 }
+/* saved setups */
+.gsec{font:800 11px Inter;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);margin:14px 0 6px}
+.gpres{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.gpre{display:grid;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.05);overflow:hidden}.gpre.on{border-color:var(--acc);background:rgba(255,122,47,.1)}.gpre.empty{border-style:dashed}
+.gpre>button{display:grid;gap:3px;justify-items:start;padding:8px 10px;background:none;border:0;color:var(--ink);font:600 12px Inter;cursor:pointer;text-align:left;min-height:56px;min-width:0}
+.gpre>button b{font:700 13px Inter}.gpre>button small{font-size:10px;color:var(--dim);max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gsw{display:flex;gap:3px}.gsw i{width:14px;height:14px;border-radius:50%;border:1px solid rgba(255,255,255,.3)}
+.gpre>span{display:flex;border-top:1px solid var(--line)}.gpre>span button{flex:1;min-height:32px;background:none;border:0;color:var(--dim);font:700 11px Inter;cursor:pointer}.gpre>span button+button{border-left:1px solid var(--line);flex:0 0 36px}
+/* photo mode */
+#gPhotoBar{display:none}
+#garage.photo #gStations,#garage.photo #gPanel,#garage.photo #gHint,#garage.photo #gTop,#garage.photo #gStick{display:none!important}
+#garage.photo #gPhotoBar{display:grid;gap:6px;position:absolute;left:50%;transform:translateX(-50%);bottom:10px;width:min(760px,calc(100% - 16px));padding:8px;border-radius:16px;background:rgba(12,14,30,.78);border:1px solid var(--line);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-sizing:border-box}
+.gp-row{display:flex;gap:5px;overflow-x:auto;scrollbar-width:none;padding-bottom:1px}.gp-row::-webkit-scrollbar{display:none}
+.gp-row button{flex:none;min-height:36px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:rgba(255,255,255,.06);color:var(--ink);font:700 12px Inter;cursor:pointer}.gp-row button.on{background:var(--acc);color:#1a0d04;border-color:var(--acc)}
+.gp-act{display:flex;align-items:center;gap:8px}.gp-act span{flex:1;text-align:center;font:600 11px Inter;color:var(--dim)}.gp-act .btn{min-height:42px}
+@media (max-height:500px) and (orientation:landscape){#garage.photo #gPhotoBar{left:auto;right:8px;top:8px;bottom:8px;transform:none;width:250px;overflow:auto;align-content:start}#garage.photo .gp-row{flex-wrap:wrap}#garage.photo .gp-act{flex-wrap:wrap}#garage.photo .gp-act span{order:3;flex-basis:100%}}
+#gShot{position:absolute;inset:0;display:grid;place-items:center;align-content:center;gap:12px;padding:16px;background:rgba(5,8,6,.82);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+#gShot.hide{display:none}
+#gShot img{max-width:100%;max-height:calc(100vh - 120px);max-height:calc(100dvh - 120px);border-radius:12px;box-shadow:0 20px 60px rgba(0,0,0,.6);border:1px solid var(--line)}
+#gShot>div{display:flex;gap:8px}#gShot .btn{min-height:44px;text-decoration:none;display:inline-flex;align-items:center;color:var(--ink)}#gShot .btn.go{color:#1a0d04}
 /* ---- Rider profile page (src/riderpage.js) ---- */
 #riderPage{position:fixed;inset:0;z-index:29;display:grid;place-items:center;background:rgba(5,10,8,.6);padding:calc(16px + var(--sat)) calc(16px + var(--sar)) calc(16px + var(--sab)) calc(16px + var(--sal))}
 #riderPage>.glass{width:min(860px,100%);max-height:100%;overflow:auto;padding:20px;border-radius:18px}
@@ -499,6 +519,14 @@ body.touch #gStick{display:block}body.touch #gHint{display:none}
 .pf-ach{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:6px;padding:4px}.pf-ach i{display:block;aspect-ratio:1;border-radius:12px;background:rgba(255,255,255,.05);border:1px solid var(--line);position:relative}
 .pf-ach i.done{background:linear-gradient(135deg,rgba(255,242,168,.25),rgba(255,207,58,.18));border-color:rgba(255,207,58,.6)}.pf-ach i::after{content:attr(data-n);position:absolute;inset:auto 4px 4px;font:700 9px Inter;color:var(--dim);text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pf-ach i::before{content:"";position:absolute;left:50%;top:22%;width:40%;height:44%;transform:translateX(-50%);background:#3a3f55;clip-path:polygon(20% 0,80% 0,75% 45%,58% 60%,58% 78%,75% 78%,75% 100%,25% 100%,25% 78%,42% 78%,42% 60%,25% 45%)}.pf-ach i.done::before{background:linear-gradient(135deg,#fff2a8,#ffcf3a 45%,#b8860b)}.pf-ach i.done::after{color:#ffe9a0}
+.pf-vs{display:grid;gap:4px;padding:0 4px}.pf-vs div{display:grid;grid-template-columns:minmax(64px,auto) 1fr 112px 1fr minmax(64px,auto);gap:8px;align-items:center;font-size:13px}
+.pf-vs b{font:700 17px "Barlow Condensed";white-space:nowrap}.pf-vs div>b:last-child{text-align:right}.pf-vs small{text-align:center;color:var(--dim);font-size:11px}
+.pf-vs span{height:6px;border-radius:6px;background:rgba(255,255,255,.08);overflow:hidden;display:flex}.pf-vs span:first-of-type{justify-content:flex-end}.pf-vs span i{display:block;height:100%;background:rgba(255,255,255,.35)}
+.pf-vs .hd b{font:800 11px Inter;letter-spacing:.1em;text-transform:uppercase;color:var(--dim);overflow:hidden;text-overflow:ellipsis}.pf-vs .hd span{background:none}
+.pf-vs .me>b:first-child{color:var(--acc)}.pf-vs .me span:first-of-type i{background:var(--acc)}.pf-vs .them>b:last-child{color:#5ec8ff}.pf-vs .them span:last-of-type i{background:#5ec8ff}
+.pf-h2h li{grid-template-columns:auto 1fr auto}.pf-h2h li>b:first-child{font:700 18px "Barlow Condensed";color:var(--ink)}.pf-h2h li>b:last-child{color:var(--ink)}.pf-h2h li.me>b:first-child{color:var(--acc)}.pf-h2h li.them>b:last-child{color:#5ec8ff}.pf-h2h li span{text-align:center}
+.pf-follow{display:flex;flex-wrap:wrap;gap:6px;padding:4px}.pf-follow button{min-height:38px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:rgba(255,255,255,.06);color:var(--ink);font:700 13px Inter;cursor:pointer}
+@media (max-width:520px){.pf-vs div{grid-template-columns:minmax(52px,auto) 1fr 84px 1fr minmax(52px,auto);gap:5px}}
 .pf-fit{display:flex;flex-wrap:wrap;gap:6px;padding:4px}.pf-fit span{display:flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;background:rgba(255,255,255,.06);font-size:12px}.pf-fit i{width:12px;height:12px;border-radius:50%}
 #prof header .hbtns{display:flex;gap:6px;align-items:center}
 @media (max-width:520px){.pf-hero{grid-template-columns:96px 1fr}.pf-hero img,.pf-hero .pf-ph{width:96px;height:122px}.pf-hero h2{font-size:30px}}
@@ -666,15 +694,17 @@ body.touch #gStick{display:block}body.touch #gHint{display:none}
 <div id="garage" class="hide">
   <canvas id="gCanvas" aria-label="The garage: your kit on the walls, your bike in the middle"></canvas>
   <div class="glass" id="gHud">
-    <div id="gTop"><h2>The Garage</h2><span id="gLv"></span><button class="btn" id="gProf" type="button">Profile</button><button class="btn go" id="gDone" type="button">Done</button></div>
+    <div id="gTop"><h2>The Garage</h2><span id="gLv"></span><button class="btn" id="gPhoto" type="button" title="Photo mode: pose, light and save a shot">Photo</button><button class="btn" id="gProf" type="button">Profile</button><button class="btn go" id="gDone" type="button">Done</button></div>
     <div id="gStations" role="toolbar" aria-label="Walk to"></div>
     <div id="gPanel"></div>
     <p id="gHint"></p>
+    <div id="gPhotoBar"></div>
+    <div id="gShot" class="hide"><img alt="Your photo"><div><button class="btn" id="gsClose" type="button">Back</button><a class="btn" id="gsSave" download="dirtline.jpg" href="#">Save</a><button class="btn go" id="gsShare" type="button">Share</button></div></div>
   </div>
 </div>
 <div id="riderPage" class="hide"><div class="glass">
   <div id="rpBody"></div>
-  <div class="row"><button class="btn" id="rpGarage" type="button">Open the garage</button><button class="btn" id="rpShare" type="button">Copy profile link</button><button class="btn go" id="rpDone" type="button">Done</button></div>
+  <div class="row"><button class="btn" id="rpGarage" type="button">Open the garage</button><button class="btn hide" id="rpFollow" type="button">Follow</button><button class="btn" id="rpShare" type="button">Copy profile link</button><button class="btn go" id="rpDone" type="button">Done</button></div>
 </div></div>
 <script src="vendor/maplibre-gl.js"></script>
 <script type="module" src="src/main.js"></script>
