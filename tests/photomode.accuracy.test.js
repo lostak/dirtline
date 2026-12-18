@@ -2,7 +2,7 @@
 // camera stays in the garage, shots are sharp with the same framing, the stamp fits.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { POSES, HEADING, OPEN_YAW, poseById, poseXform, WHEEL, LIGHTS, lightById, ORBIT, targetFor, orbitPos, clampOrbit, roomReach, fitDist, snapSize, shotFov, photoFree, stampLayout, stampLines, photoName } from '../src/photo.js';
+import { POSES, HEADING, OPEN_YAW, poseById, poseXform, WHEEL, LIGHTS, lightById, ORBIT, targetFor, orbitPos, clampOrbit, roomReach, fitDist, snapSize, shotFov, photoFree, stampLayout, stampLines, photoName } from '../src/photomode.js';
 import { ROOM, PLINTH } from '../src/room.js';
 
 const hex = /^#[0-9a-f]{6}$/i;
