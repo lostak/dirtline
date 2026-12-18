@@ -225,7 +225,7 @@ function groundStep(world, b, inp, dt, ev) {
   const vn = dot(b.v, n2);
   // the ground falls away faster than gravity can pull us onto it: airborne
   if (vn > G * n2.y * dt * 2.2 && b.p.y > h + 0.005 && Math.abs(u) > 3) {
-    takeoff(b, ev, false);
+    takeoff(b, ev, false, inp);
     return;
   }
   if (n2.y < 0.42 && spd > 4) { crash(b, ev, 'Too steep', 0.1); return; }
@@ -257,9 +257,14 @@ function groundStep(world, b, inp, dt, ev) {
   b.wheel += (u * dt) / WHEEL_R;
 }
 
-function takeoff(b, ev, hop) {
+// Scrub: steering hard as you leave a lip lays the bike over and keeps it low: 30% less pop, more speed down
+// the trail. The first SCRUB_T seconds of that steer lay the bike down instead of spinning it.
+export const SCRUB_T = 0.35;
+function takeoff(b, ev, hop, inp = null) {
   b.grounded = false;
-  b.air = { t: 0, spin: 0, flip: 0, whip: 0, whipMax: 0, y0: b.p.y, maxY: b.p.y, hop, pitchV: 0, spinV: 0, lock: !!b.pumping };
+  const scrub = !hop && inp && Math.abs(inp.steer) > 0.6 && Math.hypot(b.v.x, b.v.z) > 6 && b.v.y > 0 ? Math.sign(inp.steer) : 0;
+  if (scrub) b.v.y *= 0.7;
+  b.air = { t: 0, spin: 0, flip: 0, whip: 0, whipMax: 0, y0: b.p.y, maxY: b.p.y, hop, pitchV: 0, spinV: 0, lock: !!b.pumping, scrub };
   b.vyPrev = null; b.load = 1; b.pumping = false; b.brakeOn = 0;
   ev.push({ type: hop ? 'hop' : 'launch', speed: Math.hypot(b.v.x, b.v.z) });
 }
@@ -277,7 +282,8 @@ function airStep(world, b, inp, dt, ev) {
 
   // spin (A/D), pitch (W/S, + = nose down), whip (trick)
   // the body winds a spin up and down (≈ 0.12 s) rather than snapping to full rate
-  A.spinV = (A.spinV || 0) + (inp.steer * 4.6 - (A.spinV || 0)) * Math.min(1, dt * 8);
+  const scrubbing = A.scrub && A.t < SCRUB_T && Math.sign(inp.steer) === A.scrub;
+  A.spinV = (A.spinV || 0) + ((scrubbing ? 0 : inp.steer * 4.6) - (A.spinV || 0)) * Math.min(1, dt * 8);
   const spinRate = A.spinV;
   b.yaw = wrap(b.yaw - spinRate * dt);
   A.spin += spinRate * dt;
@@ -292,7 +298,8 @@ function airStep(world, b, inp, dt, ev) {
   const wt = inp.trick && !A.lock ? 1.15 : 0;
   A.whip += (wt - A.whip) * Math.min(1, dt * (inp.trick ? 5 : 7));
   A.whipMax = Math.max(A.whipMax, A.whip);
-  b.lean += (A.whip - b.lean) * Math.min(1, dt * 8);
+  const lay = A.scrub ? A.scrub * 1.05 * Math.max(0, 1 - A.t / (SCRUB_T * 2)) : 0;   // scrub: bike laid over, then back up
+  b.lean += (A.whip + lay - b.lean) * Math.min(1, dt * 8);
   b.wheel += (hs * dt) / WHEEL_R;
 
   const h = world.height(b.p.x, b.p.z);
@@ -313,7 +320,7 @@ function land(world, b, h, ev) {
   const impact = -dot(b.v, n);
   const spins = Math.round(Math.abs(A.spin) / (2 * Math.PI));
   const flips = Math.round(Math.abs(A.flip) / (2 * Math.PI));
-  const trick = { airtime: A.t, height: A.maxY - Math.min(A.y0, h), spins, flips, flipDir: Math.sign(A.flip), whip: A.whipMax > 0.8, hop: A.hop };
+  const trick = { airtime: A.t, height: A.maxY - Math.min(A.y0, h), spins, flips, flipDir: Math.sign(A.flip), whip: A.whipMax > 0.8, hop: A.hop, scrub: !!A.scrub };
   b.p.y = h;
   b.grounded = true;
   b.air = null;

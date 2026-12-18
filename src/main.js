@@ -787,6 +787,7 @@ function describeLanding(ev) {
   if (ev.flips) parts.push(`${ev.flips > 1 ? ev.flips + 'x ' : ''}${ev.flipDir > 0 ? 'Frontflip' : 'Backflip'}`);
   if (ev.spins) parts.push(`${ev.spins * 360}`);
   if (ev.whip) parts.push('Whip');
+  if (ev.scrub) parts.push('Scrub');
   return parts;
 }
 
@@ -902,11 +903,14 @@ function updateCamera(dt) {
   const H = CAM_HEIGHT[settings.cam] || CAM_HEIGHT.mid;
   const back = H.back + Math.min(2.5, hs * 0.08), up = H.up + Math.min(1.2, hs * 0.035);
   const airK = b.grounded ? 0 : Math.min(1, (b.air ? b.air.t : 0) * 2);   // in the air: pull back to frame the jump
-  const want = _want.set(b.p.x - dir.x * (back + airK * 1.2), b.p.y + up + airK * 0.4, b.p.z - dir.z * (back + airK * 1.2));
+  // in a crash, frame the rider tumbling away as well as the bike
+  const P = b.crashed && tumble ? { x: (b.p.x + tumble.p.x) / 2, y: (b.p.y + tumble.p.y - 0.98) / 2, z: (b.p.z + tumble.p.z) / 2 } : b.p;
+  const spread = b.crashed && tumble ? Math.min(6, Math.hypot(tumble.p.x - b.p.x, tumble.p.z - b.p.z) * 0.5) : 0;
+  const want = _want.set(P.x - dir.x * (back + airK * 1.2 + spread), P.y + up + airK * 0.4 + spread * 0.3, P.z - dir.z * (back + airK * 1.2 + spread));
   const g = world.height(want.x, want.z) + 0.8; if (want.y < g) want.y = g;
   // look a little into the turn, toward where the trail is going
   const side = clamp((b.grounded ? b.yawRate || 0 : 0) * 0.9, -2.5, 2.5);
-  const look = _look.set(b.p.x + dir.x * H.ahead - dir.z * side, b.p.y + H.lookY, b.p.z + dir.z * H.ahead + dir.x * side);
+  const look = b.crashed && tumble ? _look.set(P.x, P.y + 0.6, P.z) : _look.set(b.p.x + dir.x * H.ahead - dir.z * side, b.p.y + H.lookY, b.p.z + dir.z * H.ahead + dir.x * side);
   if (!b.crashed) clearSight(target, want);
   if (camInit) { camPos.copy(want); camLook.copy(look); camInit = false; camDip = camDipV = 0; camRoll = 0; }
   // the rig follows on a soft mount: quick across the ground, slower up and down so bumps and lips don't

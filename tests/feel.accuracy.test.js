@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { newBike, step, placeBike, chatter, SUSP, PUMP, G } from '../src/bike.js';
 import { TestTerrain } from '../src/terrain.js';
+import { FeatureIndex } from '../src/trails.js';
 
 const NONE = { pedal: 0, brake: 0, steer: 0, lean: 0, hop: false, trick: false, tuck: false, sprint: false };
 const DT = 1 / 120;
@@ -150,4 +151,24 @@ test('render interpolation: halfway between steps, angles the short way round, n
   near(out.lean, 0.3, 1e-12); near(out.wheel, 4.25, 1e-12); near(out.pitch, 0.15, 1e-12);
   assert.equal(blendPose(prev, { ...cur, x: 50 }, 0.5, {}), false, 'teleport');
   assert.equal(blendPose(prev, cur, 0, {}), false); assert.equal(blendPose({ x: NaN }, cur, 0.5, {}), false);
+});
+
+test('scrub: steering hard off a kicker keeps the bike 30% lower and lays it over without spinning it', () => {
+  const jump = (steer) => {
+    const feats = new FeatureIndex([{ kind: 'table', h: 1.6, ramp: 4, len: 13, halfW: 1.4, x: 0, z: -30, dx: 0, dz: -1 }]);
+    const w = world(() => 0); w.features = feats;
+    const b = bikeAt(w, 11);
+    let launchVy = null, maxLean = 0;
+    const evs = runN(w, b, 480, (bb) => ({ pedal: 0.3, steer: (bb.grounded && bb.p.z < -27.2) || (!bb.grounded && bb.air.t < 0.3) ? steer : 0 }), (bb) => {
+      if (!bb.grounded && launchVy == null) launchVy = bb.v.y;
+      if (!bb.grounded && bb.air.t < 0.4) maxLean = Math.max(maxLean, Math.abs(bb.lean));
+    });
+    return { launchVy, maxLean, land: evs.find((e) => e.type === 'land'), crash: evs.find((e) => e.type === 'crash') };
+  };
+  const straight = jump(0), scrub = jump(1);
+  assert.ok(straight.land && !straight.land.scrub, 'plain jump');
+  assert.ok(scrub.land && scrub.land.scrub, 'scrub reported on landing');
+  near(scrub.launchVy / straight.launchVy, 0.7, 0.08, 'pop');
+  assert.ok(scrub.land.height < straight.land.height * 0.75, `lower: ${scrub.land.height} vs ${straight.land.height}`);
+  assert.ok(scrub.maxLean > 0.6, `laid over: ${scrub.maxLean}`);
 });
