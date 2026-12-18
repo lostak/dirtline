@@ -1,0 +1,693 @@
+// The Garage: a walk-around 3D bike shop where your kit hangs on the walls (Bradley, Dec 18 2026:
+// "be able to customize in an actual like garage ... triple a game on a website").
+// Frames on the back wall, jerseys and helmets on the left, rims on the right, the trophy case by the
+// open roller door (the mountains are right outside) and your bike and rider on a turntable in the
+// middle. On a computer you walk it (WASD, drag to look, click anything). On a phone it's a showcase:
+// the camera frames one wall at a time, a flick goes to the next wall, dragging spins your bike, and a
+// tap tries anything on. Unlocked kit is equipped at once; locked kit is previewed on your rider and
+// says how to earn it. Same kit, same actions on both.
+// The layout, camera framing and walking rules are pure (tested in node); the Garage class draws.
+import * as THREE from '../vendor/three.module.min.js';
+import { buildRider, poseRider } from './model.js';
+import { GEAR, GEAR_KINDS, ACH, gearItem } from './progress.js';
+
+// ---------------- room + layout (pure) ----------------
+export const ROOM = { x: 7, z: 5, h: 4.4 };            // half sizes in x/z, ceiling height
+export const PLINTH = { x: 0, z: 0.3, r: 1.35, h: 0.25 };
+export const EYE = 1.65;
+const WALLS = {
+  back: { n: [0, 0, 1], at: (u, y) => [u, y, -ROOM.z + 0.06] },
+  right: { n: [-1, 0, 0], at: (u, y) => [ROOM.x - 0.06, y, u] },
+  left: { n: [1, 0, 0], at: (u, y) => [-ROOM.x + 0.06, y, -u] },
+  front: { n: [0, 0, -1], at: (u, y) => [-u, y, ROOM.z - 0.06] },
+};
+export const KINDS = Object.keys(GEAR_KINDS);          // frame, jersey, helmet, rims
+export const STATIONS = [
+  { id: 'bike', name: 'Bike' },
+  { id: 'frame', name: 'Frames', wall: 'back', u: 0, y: 2.2, cols: 4, rows: 0, du: 0.82, dy: 0.66, size: [0.74, 0.46] },
+  { id: 'jersey', name: 'Jerseys', wall: 'left', u: -2.3, y: 1.7, cols: 7, rows: 0, du: 0.74, dy: 1.05, size: [0.72, 0.8] },
+  { id: 'helmet', name: 'Helmets', wall: 'left', u: 2.6, y: 1.6, cols: 5, rows: 0, du: 0.46, dy: 0.6, size: [0.34, 0.26] },
+  { id: 'rims', name: 'Rims', wall: 'right', u: -2.2, y: 1.85, cols: 3, rows: 0, du: 0.6, dy: 0.64, size: [0.48, 0.48] },
+  { id: 'trophy', name: 'Trophies', wall: 'front', u: -3.2, y: 1.6, cols: 10, rows: 0, du: 0.34, dy: 0.55, size: [0.2, 0.32] },
+];
+export const stationById = (id) => STATIONS.find((s) => s.id === id);
+export const keyOf = (kind, id) => `${kind}:${id}`;
+
+// every piece of kit and every achievement trophy gets a spot on its wall.
+// returns [{ kind: 'gear'|'trophy', id ('kind:id' for gear), station, pos: [x,y,z], n: [nx,0,nz] }]
+export function layout(gear = GEAR, achs = ACH) {
+  const out = [];
+  for (const st of STATIONS) {
+    if (!st.wall) continue;
+    const items = st.id === 'trophy' ? achs.map((a) => ({ kind: 'trophy', id: a.id })) : (gear[st.id] || []).map((g) => ({ kind: 'gear', id: keyOf(st.id, g.id) }));
+    const n = items.length; if (!n) continue;
+    const cols = st.cols || Math.ceil(n / (st.rows || 1));
+    const rows = Math.ceil(n / cols);
+    const W = WALLS[st.wall];
+    items.forEach((it, i) => {
+      const c = i % cols, r = Math.floor(i / cols);
+      const inRow = r === rows - 1 ? n - r * cols : cols;
+      const u = st.u + (c - (inRow - 1) / 2) * st.du;
+      const y = st.y + ((rows - 1) / 2 - r) * st.dy;
+      out.push({ ...it, station: st.id, pos: W.at(u, y), n: W.n });
+    });
+  }
+  return out;
+}
+// the box a station's items cover (item size included), for framing the camera
+export function stationBox(stId, lay) {
+  const st = stationById(stId);
+  const its = lay.filter((l) => l.station === stId);
+  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  const [w, h] = st.size;
+  for (const it of its) {
+    const side = it.n[0] !== 0 ? [0, 0, 1] : [1, 0, 0];   // along the wall
+    for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+      const p = [it.pos[0] + side[0] * sx * w / 2, it.pos[1] + sy * h / 2, it.pos[2] + side[2] * sx * w / 2];
+      for (let k = 0; k < 3; k++) { min[k] = Math.min(min[k], p[k]); max[k] = Math.max(max[k], p[k]); }
+    }
+  }
+  return { min, max, n: its.length ? its[0].n : [0, 0, 1] };
+}
+
+// Where the camera stands to show a whole station in the part of the screen the HUD leaves free.
+// view = { aspect: free width / free height, vfov: the camera's vertical fov (deg), frac: free height /
+// screen height }. The view is centred on the free area (Garage.resize). Returns { pos, look }.
+export function fitView(box, view, margin = 1.12) {
+  const c = [0, 1, 2].map((k) => (box.min[k] + box.max[k]) / 2);
+  const along = box.n[0] !== 0 ? (box.max[2] - box.min[2]) : (box.max[0] - box.min[0]);
+  const halfW = along / 2, halfH = (box.max[1] - box.min[1]) / 2;
+  const t = Math.tan((view.vfov * Math.PI / 180) / 2) * (view.frac || 1);
+  let d = Math.max(halfH / t, halfW / (t * view.aspect)) * margin + 0.08;
+  d = Math.max(1.4, d);
+  const pos = [c[0] + box.n[0] * d, c[1], c[2] + box.n[2] * d];
+  const cl = clampWalk(pos[0], pos[2], 0.25);
+  return { pos: [cl.x, Math.min(3.2, Math.max(0.9, pos[1])), cl.z], look: c, dist: d };
+}
+export const BIKE_VIEW = (view) => {
+  // the bike, rider and turntable (2.8 m wide, 2 m tall) from the front-right three-quarter, a little
+  // above: the diagonal leaves room to step back far enough even on a tall phone screen
+  const t = Math.tan((view.vfov * Math.PI / 180) / 2) * (view.frac || 1);
+  const dir = [0.5, 0.866];
+  const room = Math.min((ROOM.z - 0.35 - PLINTH.z) / dir[1], (ROOM.x - 0.35 - PLINTH.x) / dir[0]);
+  const d = Math.min(room, Math.max(3.4, 1.15 / t, 1.6 / (t * view.aspect)));
+  return { pos: [PLINTH.x + dir[0] * d, 1.55, PLINTH.z + dir[1] * d], look: [PLINTH.x, 0.95, PLINTH.z], dist: d };
+};
+
+// is the bike in the way between the camera and what it looks at? (then it fades out)
+export function bikeBlocks(cam, look) {
+  const ax = look[0] - cam[0], az = look[2] - cam[2], L2 = ax * ax + az * az;
+  if (L2 < 1e-6) return false;
+  const u = ((PLINTH.x - cam[0]) * ax + (PLINTH.z - cam[2]) * az) / L2;
+  if (u <= 0 || u >= 1) return false;
+  const px = cam[0] + ax * u - PLINTH.x, pz = cam[2] + az * u - PLINTH.z;
+  return Math.hypot(px, pz) < 1.0;
+}
+
+// walking: inside the walls and never through the turntable
+export function clampWalk(x, z, pad = 0.4) {
+  x = Math.max(-ROOM.x + pad, Math.min(ROOM.x - pad, x));
+  z = Math.max(-ROOM.z + pad, Math.min(ROOM.z - pad, z));
+  const dx = x - PLINTH.x, dz = z - PLINTH.z, d = Math.hypot(dx, dz), R = PLINTH.r + 0.35;
+  if (d < R) { const k = d > 1e-6 ? R / d : 0; if (k) { x = PLINTH.x + dx * k; z = PLINTH.z + dz * k; } else z = PLINTH.z + R; }
+  return { x, z };
+}
+
+// what locked kit needs, with live numbers (p = Progress from progress.js)
+export function lockInfo(kind, g, p) {
+  if (!g) return null;
+  if (p.has(kind, g.id)) return { locked: false, text: 'Unlocked' };
+  if (g.level) { const L = p.level.level; return { locked: true, text: `Reach rider level ${g.level}`, sub: `You are level ${L}`, pct: Math.min(1, L / g.level) }; }
+  const a = ACH.find((x) => x.id === g.unlock);
+  if (!a) return { locked: true, text: 'Locked' };
+  const v = Math.min(a.goal, p.value(a.stat));
+  return { locked: true, text: `Achievement: ${a.name}`, sub: `${a.desc}. ${fmtA(v, a.fmt)} / ${fmtA(a.goal, a.fmt)}`, pct: v / a.goal };
+}
+export function fmtA(v, f) {
+  if (f === 'm') return `${Math.round(v).toLocaleString('en-US')} m`;
+  if (f === 'km') return `${(v / 1000).toFixed(v >= 10000 ? 0 : 1)} km`;
+  if (f === 'kmh') return `${Math.round(v * 3.6)} km/h`;
+  if (f === 's') return v >= 120 ? `${Math.floor(v / 60)} min` : `${(Math.floor(v * 10) / 10).toString()} s`;
+  return Math.floor(v).toLocaleString('en-US');
+}
+
+// ---------------- textures (browser only) ----------------
+function tex(w, h, draw, repeat) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  if (repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat[0], repeat[1]); }
+  return t;
+}
+function noiseFill(g, w, h, base, n, a) {
+  g.fillStyle = base; g.fillRect(0, 0, w, h);
+  let seed = 7; const r = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < n; i++) { const v = r() < 0.5 ? 0 : 255; g.fillStyle = `rgba(${v},${v},${v},${a * r()})`; const s = 1 + r() * 3; g.fillRect(r() * w, r() * h, s, s); }
+}
+const floorTex = () => tex(512, 512, (g, w, h) => {
+  noiseFill(g, w, h, '#77767a', 9000, 0.09);
+  // trowel swirls + saw-cut joints every 2.5 m (the texture repeats every 2.5 m)
+  g.strokeStyle = 'rgba(255,255,255,0.035)'; g.lineWidth = 18;
+  for (let i = 0; i < 14; i++) { g.beginPath(); g.arc((i * 97) % w, (i * 173) % h, 60 + (i * 31) % 90, 0, Math.PI * 1.3); g.stroke(); }
+  g.fillStyle = 'rgba(20,20,24,0.55)'; g.fillRect(0, 0, w, 3); g.fillRect(0, 0, 3, h);
+}, [5.6, 4]);
+const pegTex = () => tex(256, 256, (g, w, h) => {
+  noiseFill(g, w, h, '#b48f62', 2000, 0.06);
+  g.fillStyle = 'rgba(40,24,10,0.8)';
+  for (let y = 16; y < h; y += 32) for (let x = 16; x < w; x += 32) { g.beginPath(); g.arc(x, y, 4, 0, 7); g.fill(); }
+}, [2, 2]);
+// neon sign: original lettering, drawn once
+function neonTex(text, sub, color, color2) {
+  return tex(1024, 256, (g, w, h) => {
+    g.clearRect(0, 0, w, h);
+    g.font = '800 132px "Chakra Petch", Impact, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.shadowColor = color; g.shadowBlur = 34; g.strokeStyle = color; g.lineWidth = 9; g.strokeText(text, w / 2, h * 0.42);
+    g.shadowBlur = 12; g.lineWidth = 3; g.strokeStyle = '#ffffff'; g.strokeText(text, w / 2, h * 0.42);
+    g.font = '700 46px Manrope, sans-serif'; g.shadowColor = color2; g.shadowBlur = 20; g.fillStyle = color2; g.fillText(sub, w / 2, h * 0.84);
+  });
+}
+function star(g, x, y, r, col) { g.fillStyle = col; g.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * 0.45 : r; g.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); } g.fill(); }
+function padlock(g, x, y, s) {
+  g.save(); g.translate(x, y); g.scale(s, s);
+  g.strokeStyle = '#d9dbe6'; g.lineWidth = 6; g.beginPath(); g.arc(0, -10, 13, Math.PI, 0); g.stroke();
+  g.fillStyle = '#d9dbe6'; g.fillRect(-19, -10, 38, 30); g.fillStyle = '#20222e'; g.fillRect(-3, -2, 6, 12); g.restore();
+}
+function shade(hex, k) { const c = new THREE.Color(hex); const hsl = {}; c.getHSL(hsl); c.setHSL(hsl.h, hsl.s, Math.max(0, Math.min(1, hsl.l * (1 + k)))); return '#' + c.getHexString(); }
+function luma(hex) { const c = new THREE.Color(hex); return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b; }
+
+
+// ---------------- geometry ----------------
+function merge(parts) {
+  // parts: [geometry] -> one BufferGeometry (positions, normals, uvs)
+  const geos = parts.map((g) => (g.index ? g.toNonIndexed() : g));
+  const n = geos.reduce((s, g) => s + g.attributes.position.count, 0);
+  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), uv = new Float32Array(n * 2);
+  let o = 0;
+  for (const g of geos) {
+    pos.set(g.attributes.position.array, o * 3); nor.set(g.attributes.normal.array, o * 3);
+    if (g.attributes.uv) uv.set(g.attributes.uv.array, o * 2);
+    o += g.attributes.position.count;
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(pos, 3)); out.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); out.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  out.computeBoundingSphere();
+  return out;
+}
+const plankTex = () => tex(512, 512, (g, w, h) => {
+  let seed = 11; const r = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let x = 0; x < w; x += 64) {
+    const l = 26 + r() * 10; g.fillStyle = `hsl(${24 + r() * 8},${30 + r() * 12}%,${l}%)`; g.fillRect(x, 0, 64, h);
+    g.strokeStyle = 'rgba(0,0,0,0.18)'; g.lineWidth = 1;
+    for (let i = 0; i < 9; i++) { g.beginPath(); const ox = x + 6 + r() * 52; g.moveTo(ox, 0); g.bezierCurveTo(ox + 6, h * 0.3, ox - 6, h * 0.6, ox + 3, h); g.stroke(); }
+    g.fillStyle = 'rgba(0,0,0,0.45)'; g.fillRect(x, 0, 3, h);
+  }
+  g.fillStyle = 'rgba(8,14,12,0.25)'; g.fillRect(0, 0, w, h);
+}, [7, 2.2]);
+// the view out of the roller door: original painted ridgelines, sky and a bike trail
+const vistaTex = () => tex(2048, 768, (g, w, h) => {
+  const sky = g.createLinearGradient(0, 0, 0, h * 0.7); sky.addColorStop(0, '#6fa8dc'); sky.addColorStop(0.6, '#bcd9ec'); sky.addColorStop(1, '#f4e3c6');
+  g.fillStyle = sky; g.fillRect(0, 0, w, h);
+  let seed = 4; const r = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  g.fillStyle = 'rgba(255,255,255,0.75)'; for (let i = 0; i < 8; i++) { const x = r() * w, y = 40 + r() * 160; for (let k = 0; k < 6; k++) { g.beginPath(); g.ellipse(x + k * 40, y + Math.sin(k) * 8, 70, 20, 0, 0, 7); g.fill(); } }
+  const ridge = (base, amp, col, snow) => {
+    g.fillStyle = col; g.beginPath(); g.moveTo(0, h);
+    const pts = []; for (let x = 0; x <= w; x += 16) { const y = base - amp * (0.55 * Math.abs(Math.sin(x * 0.0021 + base)) + 0.3 * Math.abs(Math.sin(x * 0.0057 + amp)) + 0.15 * Math.sin(x * 0.019)); pts.push([x, y]); g.lineTo(x, y); }
+    g.lineTo(w, h); g.fill();
+    if (snow) { g.fillStyle = 'rgba(255,255,255,0.85)'; for (const [x, y] of pts) if (y < base - amp * 0.62) g.fillRect(x, y, 16, (base - amp * 0.62 - y) * 0.7); }
+  };
+  ridge(h * 0.5, 260, '#7f93a8', true); ridge(h * 0.62, 180, '#55705e', false); ridge(h * 0.76, 120, '#3c5a3f', false);
+  g.fillStyle = '#2d4a30'; for (let i = 0; i < 260; i++) { const x = r() * w, y = h * 0.7 + r() * h * 0.3, s = 10 + r() * 26; g.beginPath(); g.moveTo(x, y - s * 2); g.lineTo(x - s * 0.6, y); g.lineTo(x + s * 0.6, y); g.fill(); }
+  g.strokeStyle = '#b98d5a'; g.lineWidth = 9; g.beginPath(); g.moveTo(w * 0.1, h); g.bezierCurveTo(w * 0.35, h * 0.86, w * 0.3, h * 0.8, w * 0.55, h * 0.74); g.stroke();
+});
+
+const V = (x, y, z = 0) => new THREE.Vector3(x, y, z);
+const UP = V(0, 1, 0);
+function tubeGeo(a, b, r) {
+  const d = b.clone().sub(a), L = d.length();
+  const g = new THREE.CylinderGeometry(r, r, L, 8, 1);
+  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(UP, d.normalize()));
+  const m = a.clone().add(b).multiplyScalar(0.5); g.translate(m.x, m.y, m.z);
+  return g;
+}
+// a hung frame: a trail bike's front triangle + rear end, drawn flat on the wall (bike scale x0.62)
+function frameGeo() {
+  const s = 0.62, P = (x, y) => V(x * s, y * s, 0);
+  const R = P(-0.59, -0.04), BB = P(-0.1, -0.08), ST = P(-0.24, 0.44), HT = P(0.43, 0.55), HB = P(0.47, 0.39);
+  return merge([tubeGeo(ST, HT, 0.024), tubeGeo(BB, HB, 0.03), tubeGeo(BB, ST, 0.024), tubeGeo(HB, HT, 0.034), tubeGeo(BB, R, 0.016), tubeGeo(P(-0.3, 0.25), R, 0.014),
+    tubeGeo(P(-0.27, 0.32), P(-0.27, 0.6), 0.017)]);
+}
+function frameDarkGeo() {
+  const s = 0.62, P = (x, y) => V(x * s, y * s, 0);
+  return merge([tubeGeo(P(-0.15, 0.05), P(-0.36, 0.27), 0.03), tubeGeo(P(0.45, 0.55), P(0.45, 0.66), 0.018)]);
+}
+// a riding jersey on a hanger: the shirt's outline, extruded and bevelled so it reads as cloth
+const jerseyGeo = () => {
+  const sh = new THREE.Shape();
+  sh.moveTo(-0.075, 0.37); sh.quadraticCurveTo(0, 0.31, 0.075, 0.37);           // collar
+  sh.lineTo(0.2, 0.34); sh.lineTo(0.34, 0.17); sh.lineTo(0.27, 0.1); sh.lineTo(0.2, 0.18);   // right sleeve
+  sh.lineTo(0.21, -0.36); sh.quadraticCurveTo(0, -0.39, -0.21, -0.36);           // hem
+  sh.lineTo(-0.2, 0.18); sh.lineTo(-0.27, 0.1); sh.lineTo(-0.34, 0.17); sh.lineTo(-0.2, 0.34); sh.lineTo(-0.075, 0.37);
+  const g = new THREE.ExtrudeGeometry(sh, { depth: 0.04, bevelEnabled: true, bevelThickness: 0.025, bevelSize: 0.018, bevelSegments: 3, curveSegments: 8 });
+  g.translate(0, 0, -0.02);
+  return g.index ? g.toNonIndexed() : g;
+};
+const helmetGeo = () => {
+  const shell = new THREE.SphereGeometry(0.15, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.6);
+  const visor = new THREE.BoxGeometry(0.22, 0.02, 0.1); visor.rotateX(-0.3); visor.translate(0, 0.04, 0.15);
+  const vent = []; for (const x of [-0.05, 0, 0.05]) { const v = new THREE.BoxGeometry(0.022, 0.012, 0.16); v.translate(x, 0.15, 0); vent.push(v); }
+  return merge([shell, visor, ...vent]);
+};
+const rimGeo = () => {
+  const rim = new THREE.TorusGeometry(0.21, 0.012, 6, 36);
+  const sp = []; for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; sp.push(tubeGeo(V(0, 0, 0), V(Math.cos(a) * 0.21, Math.sin(a) * 0.21, 0), 0.0035)); }
+  const hub = new THREE.CylinderGeometry(0.03, 0.03, 0.09, 12); hub.rotateX(Math.PI / 2);
+  return merge([rim, ...sp, hub]);
+};
+const tyreGeo = () => new THREE.TorusGeometry(0.235, 0.032, 8, 40);
+const trophyGeo = () => {
+  const base = new THREE.BoxGeometry(0.12, 0.05, 0.12); base.translate(0, 0.025, 0);
+  const stem = new THREE.CylinderGeometry(0.012, 0.02, 0.08, 8); stem.translate(0, 0.09, 0);
+  const pts = []; for (let i = 0; i <= 8; i++) { const t = i / 8; pts.push(new THREE.Vector2(0.02 + 0.055 * Math.sin(t * Math.PI * 0.55), t * 0.12)); }
+  const cup = new THREE.LatheGeometry(pts, 14); cup.translate(0, 0.13, 0);
+  const handle = (s) => { const h = new THREE.TorusGeometry(0.03, 0.006, 5, 10, Math.PI); h.rotateZ(-s * Math.PI / 2); h.translate(s * 0.07, 0.2, 0); return h; };
+  return merge([base, stem, cup, handle(1), handle(-1)]);
+};
+
+// ---------------- the Garage ----------------
+export class Garage {
+  // root: the #garage element (holds #gCanvas + the HUD).
+  // h: { progress, look() -> { frame, jersey, helmet, rims } ids, lookOf(ids) -> buildRider options,
+  //      equip(kind, id), coarse, onClose() }
+  constructor(root, h) {
+    this.root = root; this.h = h;
+    this.canvas = root.querySelector('#gCanvas');
+    this.station = 'bike';
+    this.sel = null; this.preview = null;
+    this.keys = new Set();
+    this.cam = { pos: new THREE.Vector3(0, EYE, 4.2), yaw: 0, pitch: -0.08 };
+    this.glide = null; this.built = false; this.running = false;
+    root.querySelector('#gDone').addEventListener('click', () => this.close());
+  }
+  open(station = 'bike') {
+    if (!this.built) this.build();
+    this.lay = this.lay || layout();
+    this.preview = null; this.sel = null;
+    this.refreshItems();
+    this.root.classList.remove('hide');
+    this.station = station;
+    const hint = this.root.querySelector('#gHint');
+    if (hint) hint.textContent = this.h.coarse ? 'Flick for the next wall · drag to spin your bike · tap kit to try it on' : 'WASD walk · drag to look · click kit to fit it · PgUp/PgDn next wall';
+    this.renderStations(); this.renderPanel();
+    this.resize();
+    this.go(station, true);
+    if (!this.running) { this.running = true; this.last = performance.now(); requestAnimationFrame(this.frame); }
+  }
+  close() { this.root.classList.add('hide'); this.preview = null; if (this.h.onClose) this.h.onClose(); }
+  isOpen() { return !this.root.classList.contains('hide'); }
+  // a 3/4 portrait of a rider in this kit, for the profile page (JPEG data URL; null if WebGL is off)
+  portrait(ids, w = 300, h = 380) {
+    try {
+      if (!this.built) this.build();
+      if (this.isOpen()) return null;
+      this.setRider(ids);
+      this.items.visible = false;
+      const r = this.renderer; r.setPixelRatio(1); r.setSize(w * 2, h * 2, false);
+      const cam = new THREE.PerspectiveCamera(32, w / h, 0.1, 60);
+      cam.position.set(PLINTH.x + 2.4, 1.5, PLINTH.z + 3.0); cam.lookAt(PLINTH.x, 0.95, PLINTH.z);
+      this.rider.rotation.y = -0.5;
+      r.render(this.scene, cam);
+      const url = this.canvas.toDataURL('image/jpeg', 0.86);
+      this.items.visible = true; r.setPixelRatio(this.pr);
+      this.setRider(this.h.look());
+      return url;
+    } catch (e) { return null; }
+  }
+
+  build() {
+    this.built = true;
+    const coarse = this.h.coarse;
+    const r = this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, powerPreference: 'high-performance' });
+    r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.05;
+    r.shadowMap.enabled = true; r.shadowMap.type = coarse ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+    this.pr = Math.min(window.devicePixelRatio || 1, coarse ? 1.6 : 2); r.setPixelRatio(this.pr);
+    const S = this.scene = new THREE.Scene();
+    S.background = new THREE.Color('#9cc3e0');
+    this.camera = new THREE.PerspectiveCamera(55, 1, 0.05, 120); this.camera.rotation.order = 'YXZ';
+    const std = (o) => new THREE.MeshStandardMaterial(o);
+
+    // light: afternoon sun pours in through the open door, cool sky fill, shop lights over the stations
+    S.add(new THREE.HemisphereLight('#cfe2ff', '#3a2a1a', 0.55));
+    const sun = new THREE.DirectionalLight('#ffe2b8', 2.2);
+    sun.position.set(-3.5, 6.5, 11); sun.target.position.set(0, 0, 0); S.add(sun, sun.target);
+    sun.castShadow = true; sun.shadow.mapSize.set(coarse ? 1024 : 2048, coarse ? 1024 : 2048);
+    Object.assign(sun.shadow.camera, { left: -8, right: 8, top: 7, bottom: -7, near: 1, far: 26 }); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
+    for (const [x, z, tx, tz] of [[0, -2.4, 0, -ROOM.z], [ROOM.x - 2.4, 0, ROOM.x, 0], [-ROOM.x + 2.4, 0, -ROOM.x, 0], [3.2, ROOM.z - 2.4, 3.2, ROOM.z]]) {
+      const w = new THREE.SpotLight('#fff1dc', 20, 11, 0.95, 0.75, 1.3); w.position.set(x, ROOM.h - 0.15, z); w.target.position.set(tx, 1.5, tz); S.add(w, w.target);
+    }
+    const spot = new THREE.SpotLight('#fff3e0', 26, 10, 0.5, 0.55, 1.5); spot.position.set(PLINTH.x, ROOM.h - 0.1, PLINTH.z + 0.6); spot.target.position.set(PLINTH.x, 0.7, PLINTH.z); S.add(spot, spot.target);
+
+    // shell: polished concrete, timber walls, the front wall open on the left (roller door up)
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(ROOM.x * 2, ROOM.z * 2).rotateX(-Math.PI / 2), std({ map: floorTex(), roughness: 0.5, metalness: 0.05 }));
+    floor.receiveShadow = true; S.add(floor);
+    const ceil = new THREE.Mesh(new THREE.PlaneGeometry(ROOM.x * 2, ROOM.z * 2).rotateX(Math.PI / 2), std({ color: '#2a2622', roughness: 0.9 })); ceil.position.y = ROOM.h; S.add(ceil);
+    const wood = std({ map: plankTex(), roughness: 0.85 });
+    const wall = (w, h, x, y, z, ry) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), wood); m.position.set(x, y, z); m.rotation.y = ry; m.receiveShadow = true; S.add(m); };
+    wall(ROOM.x * 2, ROOM.h, 0, ROOM.h / 2, -ROOM.z, 0);
+    wall(ROOM.z * 2, ROOM.h, -ROOM.x, ROOM.h / 2, 0, Math.PI / 2);
+    wall(ROOM.z * 2, ROOM.h, ROOM.x, ROOM.h / 2, 0, -Math.PI / 2);
+    const D0 = -6.2, D1 = -0.6, DH = 3.1;                                       // the door opening, x and height
+    wall(ROOM.x + D0, ROOM.h, (-ROOM.x + D0) / 2, ROOM.h / 2, ROOM.z, Math.PI);
+    wall(ROOM.x - D1, ROOM.h, (D1 + ROOM.x) / 2, ROOM.h / 2, ROOM.z, Math.PI);
+    wall(D1 - D0, ROOM.h - DH, (D0 + D1) / 2, (DH + ROOM.h) / 2, ROOM.z, Math.PI);
+    const steel = std({ color: '#3a3f47', roughness: 0.4, metalness: 0.7 });
+    const box = (w, h, d, mat, x, y, z, cast = false) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); m.castShadow = cast; m.receiveShadow = true; S.add(m); return m; };
+    box(D1 - D0 + 0.2, 0.35, 0.35, steel, (D0 + D1) / 2, DH + 0.17, ROOM.z - 0.1);   // rolled-up door drum
+    // outside: a gravel apron, then the mountains
+    const out = new THREE.Mesh(new THREE.PlaneGeometry(40, 30).rotateX(-Math.PI / 2), std({ color: '#8a7a5e', roughness: 1 })); out.position.set(-3, -0.01, ROOM.z + 15); out.receiveShadow = true; S.add(out);
+    const vista = new THREE.Mesh(new THREE.PlaneGeometry(60, 22.5), new THREE.MeshBasicMaterial({ map: vistaTex(), toneMapped: false, fog: false })); vista.position.set(-3.4, 8, ROOM.z + 26); vista.rotation.y = Math.PI; S.add(vista);
+    // sign over the door
+    const neon = new THREE.Mesh(new THREE.PlaneGeometry(3.0, 0.75), new THREE.MeshBasicMaterial({ map: neonTex('DIRTLINE', 'THE GARAGE', '#ff7a2f', '#ffd27a'), transparent: true, toneMapped: false }));
+    neon.position.set((D0 + D1) / 2, 3.85, ROOM.z - 0.05); neon.rotation.y = Math.PI; S.add(neon);
+
+    // turntable with a rubber mat
+    const pl = new THREE.Mesh(new THREE.CylinderGeometry(PLINTH.r, PLINTH.r + 0.05, PLINTH.h, 56), std({ color: '#2c2f36', roughness: 0.45, metalness: 0.4 }));
+    pl.position.set(PLINTH.x, PLINTH.h / 2, PLINTH.z); pl.receiveShadow = true; S.add(pl);
+    const mat = new THREE.Mesh(new THREE.CircleGeometry(PLINTH.r - 0.04, 64).rotateX(-Math.PI / 2), std({ roughness: 0.85, map: tex(512, 512, (g, w, h) => {
+      g.fillStyle = '#23262c'; g.fillRect(0, 0, w, h);
+      g.strokeStyle = 'rgba(255,255,255,0.05)'; g.lineWidth = 3; for (let i = -h; i < h * 2; i += 18) { g.beginPath(); g.moveTo(0, i); g.lineTo(w, i - w * 0.4); g.stroke(); }
+      g.font = '800 58px "Chakra Petch", Impact, sans-serif'; g.textAlign = 'center'; g.fillStyle = 'rgba(255,122,47,0.22)'; g.fillText('DIRTLINE', w / 2, h * 0.86);
+    }) }));
+    mat.position.set(PLINTH.x, PLINTH.h + 0.002, PLINTH.z); mat.receiveShadow = true; S.add(mat);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(PLINTH.r + 0.01, 0.015, 6, 64).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ff7a2f', toneMapped: false }));
+    ring.position.set(PLINTH.x, PLINTH.h, PLINTH.z); S.add(ring); this.ringMat = ring.material;
+
+    // fixtures behind each station
+    const pine = std({ color: '#a7804f', roughness: 0.75 });
+    box(3.4, 2.9, 0.05, std({ map: pegTex(), roughness: 0.8 }), 0, 2.2, -ROOM.z + 0.03);                    // frame wall pegboard
+    for (const y of [2.6, 1.55]) { const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 5.3, 8).rotateX(Math.PI / 2), steel); rail.position.set(-ROOM.x + 0.25, y, 2.3); S.add(rail); }
+    for (const y of [1.124, 1.724]) box(0.38, 0.03, 2.4, pine, -ROOM.x + 0.19, y - 0.015, -2.6);              // helmet shelves
+    box(0.04, 2.0, 2.2, std({ map: pegTex(), roughness: 0.8 }), ROOM.x - 0.03, 1.85, -2.2);                 // rim pegboard
+    box(0.7, 0.92, 2.6, pine, ROOM.x - 0.36, 0.46, 2.0, true);                                              // workbench
+    box(0.5, 0.04, 2.4, steel, ROOM.x - 0.3, 0.94, 2.0);
+    for (let i = 0; i < 5; i++) box(0.04, 0.3, 0.05, steel, ROOM.x - 0.06, 1.7, 1.2 + i * 0.4);             // tools on the wall
+    box(3.6, 2.5, 0.04, std({ color: '#2b2521', roughness: 0.7 }), 3.2, 1.6, ROOM.z - 0.03);                // trophy case back
+    const shelf = std({ color: '#efe6d8', emissive: '#efe6d8', emissiveIntensity: 0.25 });
+    for (let i = 0; i < 4; i++) box(3.5, 0.02, 0.26, shelf, 3.2, 0.61 + i * 0.55, ROOM.z - 0.16);
+    // a work stand and a spare wheel by the bench, for the shop feel
+    const stand = new THREE.Mesh(tubeGeo(V(0, 0, 0), V(0, 1.2, 0), 0.02), steel); stand.position.set(5.2, 0, 4.0); S.add(stand);
+
+    try {
+      const pm = new THREE.PMREMGenerator(r);
+      const env = new THREE.Scene(); env.background = new THREE.Color('#3b3a38');
+      const sky = new THREE.Mesh(new THREE.PlaneGeometry(6, 3), new THREE.MeshBasicMaterial({ color: '#cfe4ff', side: THREE.DoubleSide })); sky.position.set(-3.4, 1.6, ROOM.z); env.add(sky);
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(8, 0.1, 0.5), new THREE.MeshBasicMaterial({ color: '#fff1dc' })); lamp.position.set(0, ROOM.h, 0); env.add(lamp);
+      S.environment = pm.fromScene(env, 0.02, 0.1, 30).texture; S.environmentIntensity = 0.6;
+      pm.dispose();
+    } catch (e) { /* plain lighting */ }
+
+    this.riderRoot = new THREE.Group(); this.riderRoot.position.set(PLINTH.x, PLINTH.h, PLINTH.z); S.add(this.riderRoot);
+    this.spin = 0; this.spinUser = 0; this.hop = null; this.t = 0;
+    this.setRider(this.h.look());
+
+    this.geo = { frame: frameGeo(), frameDark: frameDarkGeo(), jersey: jerseyGeo(), helmet: helmetGeo(), rim: rimGeo(), tyre: tyreGeo(), trophy: trophyGeo(), stripe: (() => { const b = new THREE.BoxGeometry(0.43, 0.06, 0.012); b.translate(0, 0.02, 0.048); const c = new THREE.BoxGeometry(0.1, 0.03, 0.012); c.translate(0.0, 0.3, 0.046); return merge([b, c]); })(), hanger: (() => { const t = new THREE.TorusGeometry(0.018, 0.004, 5, 10, Math.PI * 1.4); t.translate(0, 0.43, 0); const bar = new THREE.CylinderGeometry(0.004, 0.004, 0.44, 5).rotateZ(Math.PI / 2); bar.translate(0, 0.38, 0); return merge([t, bar]); })() };
+    this.mats = new Map();
+    this.items = new THREE.Group(); S.add(this.items);
+    this.pick = []; this.ray = new THREE.Raycaster();
+    this.bind();
+  }
+  // (re)build the rider + bike in a kit (ids per kind)
+  setRider(ids) {
+    if (this.rider) { this.riderRoot.remove(this.rider); this.rider.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) m.dispose(); }); }
+    this.rider = buildRider(this.h.lookOf(ids));
+    this.rider.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+    this.riderRoot.add(this.rider); this.fadeMats = null; this.fade = 1;
+    poseRider(this.rider, { crouch: 0.1 });
+  }
+  mat(color, opts = {}) {
+    const k = `${color}|${opts.metal ? 1 : 0}|${opts.dim ? 1 : 0}`;
+    if (!this.mats.has(k)) {
+      const c = new THREE.Color(color || '#888');
+      if (opts.dim) { const hsl = {}; c.getHSL(hsl); c.setHSL(hsl.h, hsl.s * 0.35, hsl.l * 0.55); }
+      this.mats.set(k, new THREE.MeshStandardMaterial({ color: c, roughness: opts.metal ? 0.22 : 0.55, metalness: opts.metal ? 0.85 : 0.25 }));
+    }
+    return this.mats.get(k);
+  }
+  refreshItems() {
+    const p = this.h.progress, look = this.h.look();
+    for (const o of [...this.items.children]) { this.items.remove(o); o.traverse((m) => { if (m.isMesh && m.userData.own) { m.material.dispose(); m.geometry.dispose(); } }); }
+    this.pick = []; this.byId = new Map();
+    const rotFor = (n) => Math.atan2(n[0], n[2]);
+    for (const it of this.lay) {
+      const grp = new THREE.Group(); grp.position.set(...it.pos); grp.rotation.y = rotFor(it.n);
+      let mesh, info;
+      if (it.kind === 'trophy') {
+        const a = ACH.find((x) => x.id === it.id), done = !!p.unlocked[it.id];
+        mesh = new THREE.Mesh(this.geo.trophy, done ? this.mat('#ffcf3a', { metal: true }) : this.ghostMat || (this.ghostMat = new THREE.MeshStandardMaterial({ color: '#6a7190', roughness: 0.35, metalness: 0.5, transparent: true, opacity: 0.6 })));
+        mesh.position.set(0, -0.155, 0.1);
+        info = { kind: 'trophy', id: it.id, a, done };
+      } else {
+        const [kind, id] = it.id.split(':'), g = GEAR[kind].find((x) => x.id === id), ok = p.has(kind, id), dim = !ok;
+        const m = this.mat(g.color, { metal: g.metal, dim });
+        if (kind === 'frame') {
+          mesh = new THREE.Mesh(this.geo.frame, m); mesh.position.set(0, -0.12, 0.08);
+          const dk = new THREE.Mesh(this.geo.frameDark, this.mat('#16181d')); mesh.add(dk);
+          const hook = new THREE.Mesh(this.geo.hanger, this.mat('#9aa3ad', { metal: true })); hook.position.set(0.02, -0.1, 0.06); hook.scale.setScalar(0.5); grp.add(hook);
+        } else if (kind === 'jersey') {
+          mesh = new THREE.Mesh(this.geo.jersey, m); mesh.position.set(0, -0.02, 0.19);
+          const stripe = new THREE.Mesh(this.geo.stripe, this.mat(shade(g.color, g.color === '#22262d' ? 1.4 : -0.35))); mesh.add(stripe);
+          const hg = new THREE.Mesh(this.geo.hanger, this.mat('#cfd5de', { metal: true })); hg.position.set(0, -0.02, 0.19); grp.add(hg);
+        } else if (kind === 'helmet') {
+          mesh = new THREE.Mesh(this.geo.helmet, m); mesh.position.set(0, -0.13, 0.17); mesh.rotation.y = -0.5;
+        } else {
+          mesh = new THREE.Mesh(this.geo.rim, m); mesh.position.set(0, 0, 0.07);
+          const ty = new THREE.Mesh(this.geo.tyre, this.mat('#1b1b1d')); mesh.add(ty);
+        }
+        mesh.castShadow = true;
+        info = { kind: 'gear', id: it.id, gk: kind, g, ok, on: look[kind] === id };
+        if (!ok) { const tag = new THREE.Mesh(new THREE.PlaneGeometry(0.07, 0.07), new THREE.MeshBasicMaterial({ map: lockTagTex(), transparent: true })); tag.userData.own = true; tag.position.set(0.12, 0.08, 0.3); grp.add(tag); }
+      }
+      mesh.userData.info = info; grp.add(mesh);
+      if (info.on) {
+        const st = stationById(it.station);
+        const bar = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.02), new THREE.MeshBasicMaterial({ color: '#ff7a2f', toneMapped: false })); bar.userData.own = true;
+        bar.position.set(0, -st.size[1] / 2 - 0.06, 0.05); grp.add(bar);
+      }
+      this.items.add(grp); this.pick.push(mesh); this.byId.set(it.id, mesh);
+    }
+    this.setRider(this.preview ? { ...look, [this.preview.kind]: this.preview.id } : look);
+  }
+
+  // ---- camera ----
+  freeRect() {
+    const W = this.canvas.clientWidth || innerWidth, H = this.canvas.clientHeight || innerHeight;
+    const cb = this.root.querySelector('#gStations')?.getBoundingClientRect();
+    const top = cb && cb.height ? Math.min(H * 0.4, cb.bottom + 6) : 0;
+    const pn = this.root.querySelector('#gPanel'), b = pn && pn.getBoundingClientRect();
+    if (!b || !b.width) return { x: 0, y: top, w: W, h: H - top, W, H };
+    if (b.width > W * 0.8) return { x: 0, y: top, w: W, h: Math.max(120, b.top - 6 - top), W, H };
+    return { x: 0, y: top, w: Math.max(160, b.left - 6), h: H - top, W, H };
+  }
+  viewFor(id) {
+    const fr = this.freeRect(), v = { aspect: fr.w / fr.h, vfov: this.camera.fov, frac: fr.h / fr.H };
+    return id === 'bike' ? BIKE_VIEW(v) : fitView(stationBox(id, this.lay), v);
+  }
+  go(id, snap = false) {
+    this.station = id;
+    const v = this.viewFor(id);
+    const dir = new THREE.Vector3(v.look[0] - v.pos[0], v.look[1] - v.pos[1], v.look[2] - v.pos[2]).normalize();
+    const to = { pos: new THREE.Vector3(...v.pos), yaw: Math.atan2(-dir.x, -dir.z), pitch: Math.asin(dir.y) };
+    if (snap) { this.cam.pos.copy(to.pos); this.cam.yaw = to.yaw; this.cam.pitch = to.pitch; this.glide = null; }
+    else this.glide = { from: { pos: this.cam.pos.clone(), yaw: this.cam.yaw, pitch: this.cam.pitch }, to, t: 0 };
+    this.renderStations();
+  }
+  resize() {
+    const W = this.canvas.clientWidth || innerWidth, H = this.canvas.clientHeight || innerHeight;
+    this.renderer.setPixelRatio(this.pr);
+    this.renderer.setSize(W, H, false);
+    this.camera.fov = H > W ? 62 : 55; this.camera.aspect = W / H;
+    const fr = this.freeRect(), dx = W / 2 - (fr.x + fr.w / 2), dy = H / 2 - (fr.y + fr.h / 2);
+    if (dx || dy) this.camera.setViewOffset(W, H, dx, dy, W, H); else this.camera.clearViewOffset();
+    this.camera.updateProjectionMatrix();
+  }
+  step(k) {
+    const i = STATIONS.findIndex((s) => s.id === this.station), n = STATIONS.length;
+    this.sel = null; this.go(STATIONS[(i + k + n) % n].id); this.renderPanel();
+  }
+
+  // ---- input ----
+  bind() {
+    const c = this.canvas;
+    let drag = null;
+    c.addEventListener('pointerdown', (e) => { c.setPointerCapture(e.pointerId); drag = { id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: performance.now(), moved: 0, touch: e.pointerType !== 'mouse' }; });
+    c.addEventListener('pointermove', (e) => {
+      if (drag && e.pointerId === drag.id) {
+        const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY;
+        drag.moved += Math.abs(dx) + Math.abs(dy);
+        if (drag.moved <= 6) return;
+        if (drag.touch) { if (this.station === 'bike') this.spinUser += dx * 0.012; }
+        else { this.glide = null; this.cam.yaw -= dx * 0.0045; this.cam.pitch = Math.max(-1.1, Math.min(0.9, this.cam.pitch - dy * 0.0045)); }
+      } else if (e.pointerType === 'mouse') this.hoverAt(e.clientX, e.clientY);
+    });
+    c.addEventListener('pointerup', (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy, quick = performance.now() - drag.t < 450;
+      if (drag.moved <= 6) this.tapAt(e.clientX, e.clientY);
+      else if (drag.touch && this.station !== 'bike' && quick && Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.4) this.step(dx < 0 ? 1 : -1);
+      else if (drag.touch && this.station === 'bike' && quick && Math.abs(dy) > 70 && Math.abs(dy) > Math.abs(dx) * 1.4) this.step(dy < 0 ? 1 : -1);
+      drag = null;
+    });
+    c.addEventListener('pointercancel', () => { drag = null; });
+    addEventListener('keydown', (e) => {
+      if (!this.isOpen() || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName || '')) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.code === 'Tab') return;
+      e.stopImmediatePropagation();              // the game's own keys wait while you're in the garage
+      if (e.code === 'Escape') { this.close(); return; }
+      if (e.code === 'PageDown' || e.code === 'PageUp') { e.preventDefault(); this.step(e.code === 'PageDown' ? 1 : -1); return; }
+      if (WALK_KEYS.has(e.code)) { this.keys.add(e.code); this.glide = null; e.preventDefault(); }
+    }, true);
+    addEventListener('keyup', (e) => this.keys.delete(e.code));
+    addEventListener('blur', () => this.keys.clear());
+    addEventListener('resize', () => { if (this.isOpen()) this.resize(); });
+    this.root.querySelector('#gStations').addEventListener('click', (e) => { const b = e.target.closest('[data-st]'); if (b) { this.sel = null; this.go(b.dataset.st); this.renderPanel(); } });
+    this.root.querySelector('#gPanel').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-pick]'); if (b) { this.select(b.dataset.pick); return; }
+      const s = e.target.closest('[data-go]'); if (s) { this.go(s.dataset.go); this.renderPanel(); }
+    });
+  }
+  hit(cx, cy) {
+    const b = this.canvas.getBoundingClientRect();
+    this.ray.setFromCamera(new THREE.Vector2(((cx - b.left) / b.width) * 2 - 1, -((cy - b.top) / b.height) * 2 + 1), this.camera);
+    const h = this.ray.intersectObjects([...this.pick, this.riderRoot], true)[0];
+    if (!h) return null;
+    let o = h.object; while (o && !o.userData.info && o !== this.riderRoot) o = o.parent;
+    if (o === this.riderRoot) return { kind: 'bike' };
+    return o ? o.userData.info : null;
+  }
+  hoverAt(x, y) {
+    const t = performance.now(); if (t - (this.hoverT || 0) < 60) return; this.hoverT = t;
+    const info = this.hit(x, y);
+    this.canvas.style.cursor = info ? 'pointer' : 'grab';
+    this.hover = info && info.id ? this.byId.get(info.id) : null;
+  }
+  tapAt(x, y) {
+    const info = this.hit(x, y);
+    if (!info) return;
+    if (info.kind === 'bike') { this.go('bike'); this.renderPanel(); this.bunnyhop(); return; }
+    this.select(info.id);
+  }
+  select(key) {
+    const p = this.h.progress;
+    if (key.includes(':')) {
+      const [kind, id] = key.split(':');
+      if (!GEAR[kind] || !GEAR[kind].some((g) => g.id === id)) return;
+      if (this.station !== kind) this.go(kind);
+      if (p.has(kind, id)) {
+        this.preview = null;
+        if (this.h.look()[kind] !== id) { this.h.equip(kind, id); this.refreshItems(); this.bunnyhop(); }
+      } else {
+        this.preview = { kind, id };
+        this.setRider({ ...this.h.look(), [kind]: id }); this.bunnyhop();
+      }
+      this.sel = key;
+    } else if (ACH.some((a) => a.id === key)) { if (this.station !== 'trophy') this.go('trophy'); this.sel = key; }
+    this.renderPanel();
+  }
+  bunnyhop() { if (!this.hop) this.hop = { t: 0 }; }
+
+  // ---- HUD ----
+  renderStations() {
+    const el = this.root.querySelector('#gStations'); if (!el) return;
+    el.innerHTML = STATIONS.map((s) => `<button data-st="${s.id}" class="${s.id === this.station ? 'on' : ''}">${s.name}</button>`).join('');
+  }
+  renderPanel() {
+    const p = this.h.progress, look = this.h.look(), el = this.root.querySelector('#gPanel'), L = p.level;
+    const lv = this.root.querySelector('#gLv'); if (lv) lv.innerHTML = `<b>Lv ${L.level}</b><i><u style="width:${(100 * L.into / L.need).toFixed(1)}%"></u></i>`;
+    const total = KINDS.reduce((n, k) => n + GEAR[k].length, 0), owned = KINDS.reduce((n, k) => n + GEAR[k].filter((g) => p.has(k, g.id)).length, 0);
+    let html = '';
+    if (this.station === 'bike') {
+      html = `<h3>Your bike</h3><p>${owned} of ${total} kit unlocked · tap a wall to shop it</p><div class="gfit">${KINDS.map((k) => { const g = gearItem(k, look[k]); return `<button data-go="${k}"><i style="${sw(g)}"></i><span>${GEAR_KINDS[k]}</span><b>${esc(g.name)}</b></button>`; }).join('')}</div>`;
+    } else if (this.station === 'trophy') {
+      const a = this.sel && ACH.find((x) => x.id === this.sel), done = Object.keys(p.unlocked).filter((k) => ACH.some((x) => x.id === k)).length;
+      html = `<h3>Trophies · ${done} of ${ACH.length}</h3>` + (a ? infoAch(a, p) : '<p>Every achievement puts a trophy in the case.</p>')
+        + `<div class="gitems">${ACH.map((x) => { const d = !!p.unlocked[x.id], v = Math.min(x.goal, p.value(x.stat)); return `<button data-pick="${x.id}" class="${d ? 'on' : 'locked'}${this.sel === x.id ? ' sel' : ''}" title="${esc(x.desc)}"><i class="tr${d ? ' gold' : ''}"></i><span>${esc(x.name)}</span><small>${d ? 'Earned' : `${Math.round(100 * v / x.goal)}%`}</small></button>`; }).join('')}</div>`;
+    } else {
+      const k = this.station, list = GEAR[k];
+      const selG = this.sel && this.sel.startsWith(k + ':') ? gearItem(k, this.sel.split(':')[1]) : gearItem(k, look[k]);
+      html = `<h3>${stationById(k).name}</h3>${infoGear(k, selG, p, look)}<div class="gitems">${list.map((g) => { const ok = p.has(k, g.id), on = look[k] === g.id; return `<button data-pick="${k}:${g.id}" class="${on ? 'on' : ''}${ok ? '' : ' locked'}${this.sel === keyOf(k, g.id) ? ' sel' : ''}" title="${esc(g.name)}"><i style="${sw(g)}"></i><span>${esc(g.name)}</span><small>${on ? 'On' : ok ? '' : '🔒'}</small></button>`; }).join('')}</div>`;
+    }
+    el.innerHTML = html;
+  }
+
+  // ---- loop ----
+  frame = (now) => {
+    if (!this.isOpen()) { this.running = false; this.keys.clear(); return; }
+    requestAnimationFrame(this.frame);
+    if (document.hidden) return;
+    const dt = Math.min(0.05, (now - this.last) / 1000); this.last = now;
+    this.update(dt);
+    this.renderer.render(this.scene, this.camera);
+  };
+  update(dt) {
+    const C = this.cam, k = this.keys;
+    const f = (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0);
+    const sx = (k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0);
+    const turn = (k.has('ArrowRight') ? 1 : 0) - (k.has('ArrowLeft') ? 1 : 0) + (k.has('KeyE') ? 1 : 0) - (k.has('KeyQ') ? 1 : 0);
+    if (turn) C.yaw -= turn * dt * 1.8;
+    if (f || sx) {
+      const sp = 2.8 * (k.has('ShiftLeft') ? 1.6 : 1), a = Math.atan2(sx, f), dir = C.yaw - a, m = Math.min(1, Math.hypot(f, sx));
+      C.pos.x += -Math.sin(dir) * m * sp * dt; C.pos.z += -Math.cos(dir) * m * sp * dt;
+      C.pos.y += (EYE - C.pos.y) * Math.min(1, dt * 4);
+      const cl = clampWalk(C.pos.x, C.pos.z, 0.3); C.pos.x = cl.x; C.pos.z = cl.z;
+    }
+    if (this.glide) {
+      const G = this.glide; G.t = Math.min(1, G.t + dt / 0.75);
+      const e = G.t < 0.5 ? 4 * G.t ** 3 : 1 - (-2 * G.t + 2) ** 3 / 2;
+      C.pos.lerpVectors(G.from.pos, G.to.pos, e);
+      let dy = G.to.yaw - G.from.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+      C.yaw = G.from.yaw + dy * e; C.pitch = G.from.pitch + (G.to.pitch - G.from.pitch) * e;
+      if (G.t >= 1) this.glide = null;
+    }
+    this.camera.position.copy(C.pos); this.camera.rotation.set(C.pitch, C.yaw, 0);
+    // turntable: the bike turns slowly, the rider breathes, a bunny hop when you change kit
+    this.t += dt; this.spin += dt * 0.32;
+    const R = this.rider;
+    R.rotation.y = -Math.PI / 2 + 0.5 + Math.sin(this.spin) * 0.8 + this.spinUser;
+    let crouch = 0.1 + 0.04 * Math.sin(this.t * 1.7), y = 0, pitch = 0;
+    if (this.hop) {
+      const H = this.hop; H.t += dt;
+      if (H.t < 0.18) crouch = 0.1 + 0.6 * (H.t / 0.18);
+      else if (H.t < 0.78) { const u = (H.t - 0.18) / 0.6; y = Math.sin(u * Math.PI) * 0.45; pitch = Math.sin(u * Math.PI * 1.3) * 0.25; crouch = 0.3; }
+      else { crouch = 0.45 * Math.max(0, 1 - (H.t - 0.78) / 0.3); if (H.t > 1.1) this.hop = null; }
+    }
+    R.position.y = y; R.rotation.x = pitch;
+    poseRider(R, { crouch, wheel: this.t * 0.6, crank: this.t * 0.6 });
+    // x-ray: fade the bike out when it stands between you and the wall you look at
+    if (!this.fadeMats) { this.fadeMats = []; R.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (!this.fadeMats.includes(m)) this.fadeMats.push(m); }); }
+    const fw = new THREE.Vector3(0, 0, -1).applyEuler(this.camera.rotation);
+    const want = this.station !== 'bike' && bikeBlocks([C.pos.x, 0, C.pos.z], [C.pos.x + fw.x * 9, 0, C.pos.z + fw.z * 9]) ? 0.14 : 1;
+    if (Math.abs(this.fade - want) > 0.001) {
+      this.fade += (want - this.fade) * Math.min(1, dt * 8); if (Math.abs(this.fade - want) < 0.01) this.fade = want;
+      const tr = this.fade < 0.999;
+      for (const m of this.fadeMats) { if (m.transparent !== tr) { m.transparent = tr; m.depthWrite = !tr; m.needsUpdate = true; } m.opacity = this.fade; }
+    }
+    for (const m of this.pick) { const w = m === this.hover || (m.userData.info && m.userData.info.id === this.sel) ? 1.08 : 1; m.scale.setScalar(m.scale.x + (w - m.scale.x) * Math.min(1, dt * 12)); }
+    this.ringMat.color.setHSL(0.06, 1, 0.5 + 0.1 * Math.sin(this.t * 2.2));
+  }
+}
+const WALK_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft']);
+const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const sw = (g) => `background:${esc(g.color)}${g.metal ? ';background-image:linear-gradient(135deg,rgba(255,255,255,.55),rgba(255,255,255,0) 55%)' : ''}`;
+function infoGear(kind, g, p, look) {
+  const li = lockInfo(kind, g, p), on = look[kind] === g.id;
+  return `<div class="ginfo${li.locked ? ' locked' : ''}"><i style="${sw(g)}"></i><div><b>${esc(g.name)}</b><span>${on ? 'On your bike' : li.locked ? esc(li.text) : 'Tap to fit it'}</span>${li.locked ? `<small>${esc(li.sub || '')}</small><em><u style="width:${Math.round(100 * (li.pct || 0))}%"></u></em><small>Previewing on your rider</small>` : ''}</div></div>`;
+}
+function infoAch(a, p) {
+  const done = !!p.unlocked[a.id], v = Math.min(a.goal, p.value(a.stat));
+  return `<div class="ginfo${done ? '' : ' locked'}"><i class="tr${done ? ' gold' : ''}"></i><div><b>${esc(a.name)}</b><span>${esc(a.desc)}</span><small>${done ? 'Earned' : `${fmtA(v, a.fmt)} / ${fmtA(a.goal, a.fmt)}`} · ${a.xp} XP</small>${done ? '' : `<em><u style="width:${Math.round(100 * v / a.goal)}%"></u></em>`}</div></div>`;
+}
+let _lockTag = null;
+function lockTagTex() {
+  if (_lockTag) return _lockTag;
+  _lockTag = tex(64, 64, (g) => { g.fillStyle = 'rgba(10,12,22,0.85)'; g.beginPath(); g.arc(32, 32, 30, 0, 7); g.fill(); padlock(g, 32, 34, 0.8); });
+  return _lockTag;
+}
