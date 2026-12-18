@@ -66,6 +66,7 @@ try {
     requestAnimationFrame(f);
   }));
   const [ta, tb] = await Promise.all([logA, logB]);
+  for (const P of [A, B]) await P.page.evaluate(() => { window.__dirtline.renderEvery = 8; });
   // A's start and B's start are the same pin, so both games share one local frame: compare directly
   const moving = ta.filter((p) => p.v > 3);
   assert.ok(moving.length > 15, `A got moving (${moving.length} frames over 3 m/s)`);
