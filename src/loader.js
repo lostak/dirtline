@@ -1,5 +1,5 @@
 // Tile loading: a small priority queue in front of a worker (or the main thread when workers can't draw).
-import { decodeHeights, findTrees, groundTint } from './decode.js';
+import { decodeHeights, findTrees, groundTint, canopyGrid } from './decode.js';
 import { decodePng } from './png.js';
 
 export const TERRAIN_URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
@@ -93,7 +93,7 @@ async function mainThread(job) {
   if (!ok) return { ok: false };
   const px = g.getImageData(0, 0, N, N).data;
   const trees = job.trees ? findTrees(px, N, N, job.trees.spacing, job.trees.max, job.trees.seed) : new Float32Array(0);
-  return { ok: true, bitmap: cv, trees, tint: groundTint(px, N, N, Math.max(2, N >> 7)) };
+  return { ok: true, bitmap: cv, trees, tint: groundTint(px, N, N, Math.max(2, N >> 7)), canopy: job.trees ? canopyGrid(px, N, N, 256) : null };
 }
 
 // fetch with a hard timeout (and an outer abort signal), so nothing can hang a loading screen

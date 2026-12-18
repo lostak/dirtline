@@ -1,0 +1,132 @@
+// Trail texture: rock gardens and root sections on technical trails, read from OpenStreetMap's tags
+// (mtb:scale, difficulty, surface). Real singletrack isn't a smooth ribbon: a black trail crosses roots and
+// rocks every few metres, a green one runs smooth. Items are planned once per trail (seeded, so a trail is
+// always the same), kept in a spatial index that physics reads as small bumps (Terrain.height), drawn
+// instanced only near the rider (src/world.js), and their roughness is what world.surface() reports
+// as s.rough for the bike's trail chatter. Pure (no three.js).
+import { hashStr, rng } from './geo.js';
+import { pointAt } from './trails.js';
+
+const num = (v) => { const m = /^\s*(\d)/.exec(v || ''); return m ? Number(m[1]) : null; };
+
+// How technical a trail is, 0 (smooth gravel) .. 1 (rock and roots the whole way).
+export function trailTech(t) {
+  const tags = t.tags || {};
+  const sc = num(tags['mtb:scale:dh'] ?? tags['mtb:scale']);
+  let k;
+  if (sc != null) k = [0.05, 0.25, 0.5, 0.72, 0.9, 0.95, 0.95][Math.min(6, sc)];
+  else if (t.diff >= 0) k = [0.12, 0.28, 0.5, 0.7, 0.85][Math.min(4, t.diff)];
+  else k = t.kind === 'track' ? 0.04 : t.kind === 'path' ? 0.3 : 0.25;
+  const surf = tags.surface || '';
+  if (/^(rock|stone|bare_rock)$/.test(surf)) k += 0.3;
+  else if (/^roots?$/.test(surf)) k += 0.2;
+  else if (/^(gravel|fine_gravel|compacted|asphalt|paved|concrete|paving_stones)$/.test(surf)) k *= 0.35;
+  // machine-built flow and jump lines are groomed smooth
+  if (/\b(flow|jump)/i.test(t.name || '') || /^(dirt_jump)$/.test(tags['mtb:type'] || '')) k *= 0.5;
+  if (t.kind === 'track') k = Math.min(k, 0.2);
+  return Math.max(0, Math.min(1, k));
+}
+
+// smooth 1-D value noise in 0..1
+const h1 = (n, s) => { const x = Math.sin(n * 127.1 + s * 311.7) * 43758.5453; return x - Math.floor(x); };
+const vnoise = (x, s) => { const i = Math.floor(x), f = x - i, u = f * f * (3 - 2 * f); return h1(i, s) * (1 - u) + h1(i + 1, s) * u; };
+
+// Items along one trail: rocks { kind: 'rock', x, z, r, h, yaw, tone } and roots { kind: 'root', x, z,
+// dx, dz (axis), len, th }. Sections: stretches ~20-40 m long where the noise along the trail passes a
+// threshold that drops as the trail gets more technical; each section is rocky or rooty.
+// avoid(x, z) -> true where nothing goes (jumps, berms).
+export function planTrail(t, avoid = () => false) {
+  const out = [];
+  if (t.kind === 'run' || !t.pts || t.pts.length < 2 || !(t.len > 8)) return out;
+  const tech = t.tech ?? trailTech(t);
+  if (tech < 0.08) return out;
+  const r = rng(hashStr('detail:' + t.id)), seed = (hashStr(t.id) % 997) / 7;
+  const half = t.width / 2, surf = (t.tags && t.tags.surface) || '';
+  const thr = 1 - tech * 0.85;                 // tech 0.5: ~45% of the trail in sections; tech 0.9: ~75%
+  const rootBias = /^roots?$/.test(surf) ? 0.85 : /^(rock|stone|bare_rock)$/.test(surf) ? 0.1 : 0.45;
+  let nextRoot = 0;
+  for (let s = 2; s < t.len - 2; s += 0.5) {
+    const sec = vnoise(s / 28 + seed, seed);
+    if (sec < thr) continue;
+    const p = pointAt(t.pts, s), nx = -p.dz, nz = p.dx;
+    const rooty = vnoise(s / 60 + seed * 3, seed + 5) < rootBias;
+    const strength = Math.min(1, (sec - thr) / (1 - thr + 1e-6) * 1.6);   // denser toward a section's heart
+    if (rooty) {
+      if (s < nextRoot) continue;
+      nextRoot = s + 0.7 + r() * 1.6 / (0.4 + strength);
+      const ang = (r() - 0.5) * 1.2, ca = Math.cos(ang), sa = Math.sin(ang);
+      const ax = nx * ca + p.dx * sa, az = nz * ca + p.dz * sa;     // across the trail, angled
+      const off = (r() - 0.5) * half * 0.6;
+      const x = p.x + nx * off, z = p.z + nz * off;
+      if (avoid(x, z)) continue;
+      out.push({ kind: 'root', x, z, dx: ax, dz: az, len: t.width + 0.8 + r() * 1.2, th: 0.045 + r() * 0.05 * (0.5 + tech) });
+    } else {
+      // rocks per half metre of trail: ~1.1 per metre at tech 1 in a section's heart
+      if (r() > tech * 0.55 * strength + 0.04) continue;
+      // big rocks sit toward the edges on easier trails, anywhere on hard ones
+      let lat = (r() * 2 - 1);
+      if (tech < 0.6) lat = Math.sign(lat || 1) * (0.55 + 0.45 * Math.abs(lat));
+      const big = r();
+      const rad = 0.09 + 0.36 * big * big * (0.45 + tech * 0.7);
+      const off = lat * (half + 0.15);
+      const x = p.x + nx * off, z = p.z + nz * off;
+      if (avoid(x, z)) continue;
+      out.push({ kind: 'rock', x, z, r: rad, h: rad * (0.35 + r() * 0.3), yaw: r() * 6.283, tone: r() });
+    }
+  }
+  return out;
+}
+
+// Bump height of one item at (x, z): rocks are low domes, roots rounded ridges across the trail.
+export function itemHeight(it, x, z) {
+  const ex = x - it.x, ez = z - it.z;
+  if (it.kind === 'rock') {
+    const q = (ex * ex + ez * ez) / (it.r * it.r);
+    if (q >= 1) return 0;
+    const k = 1 - q; return it.h * k * Math.sqrt(k);
+  }
+  const along = ex * it.dx + ez * it.dz;
+  if (along < -it.len / 2 || along > it.len / 2) return 0;
+  const w = it.th * 1.3, u = -ex * it.dz + ez * it.dx;
+  if (u <= -w || u >= w) return 0;
+  const k = 1 - (u * u) / (w * w);
+  const taper = Math.min(1, (it.len / 2 - Math.abs(along)) / 0.4);     // roots dive into the soil at the ends
+  return it.th * k * k * taper;
+}
+
+export class DetailIndex {
+  constructor(items, cell = 8) {
+    this.cell = cell; this.map = new Map(); this.items = items;
+    for (const it of items) {
+      const R = it.kind === 'rock' ? it.r : it.len / 2 + 0.2;
+      for (let cx = Math.floor((it.x - R) / cell); cx <= Math.floor((it.x + R) / cell); cx++)
+        for (let cz = Math.floor((it.z - R) / cell); cz <= Math.floor((it.z + R) / cell); cz++) {
+          const k = cx * 73856093 ^ cz * 19349663;
+          let a = this.map.get(k); if (!a) this.map.set(k, (a = [])); a.push(it);
+        }
+    }
+  }
+  height(x, z) {
+    const a = this.map.get(Math.floor(x / this.cell) * 73856093 ^ Math.floor(z / this.cell) * 19349663);
+    if (!a) return 0;
+    let h = 0;
+    for (const it of a) { const v = itemHeight(it, x, z); if (v > h) h = v; }
+    return h;
+  }
+  // items whose centre is within R of (x, z)
+  near(x, z, R, out = []) {
+    const c = this.cell, r = Math.ceil(R / c), cx0 = Math.floor(x / c), cz0 = Math.floor(z / c), R2 = R * R, seen = new Set();
+    for (let cx = cx0 - r; cx <= cx0 + r; cx++) for (let cz = cz0 - r; cz <= cz0 + r; cz++) {
+      const a = this.map.get(cx * 73856093 ^ cz * 19349663); if (!a) continue;
+      for (const it of a) if (!seen.has(it) && (it.x - x) ** 2 + (it.z - z) ** 2 < R2) { seen.add(it); out.push(it); }
+    }
+    return out;
+  }
+}
+
+// Plan every trail; avoid(x, z) keeps items off jumps and berms.
+export function planDetail(trails, avoid) {
+  const all = [];
+  for (const t of trails) { if (t.kind === 'run') continue; t.tech = trailTech(t); for (const it of planTrail(t, avoid)) all.push(it); }
+  return all;
+}
