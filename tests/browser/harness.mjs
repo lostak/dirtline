@@ -82,6 +82,22 @@ function helpers(ins) {
   window.__overlap = (a, b) => { const r = a.getBoundingClientRect(), s = b.getBoundingClientRect(); return r.left < s.right - 0.5 && s.left < r.right - 0.5 && r.top < s.bottom - 0.5 && s.top < r.bottom - 0.5; };
 }
 
+// Synthetic satellite imagery for the Esri route: dark forest patches in meadow, laid out in global
+// zoom-14 tile units so neighbouring tiles join. Trees grow from forest-coloured imagery pixels, so a
+// page booted with { imagery: true } plants real forests (perf.smoke.mjs measures the world with trees).
+export function imageryTile(z, tx, ty) {
+  const raw = Buffer.alloc(256 * (256 * 3 + 1)), k = 2 ** (14 - z);
+  for (let y = 0; y < 256; y++) {
+    for (let x = 0; x < 256; x++) {
+      const gx = (tx + x / 256) * k, gy = (ty + y / 256) * k;
+      const f = Math.sin(gx * 9.1) * Math.cos(gy * 7.3) + 0.5 * Math.sin((gx + gy) * 23.7) > 0.2;
+      const o = y * (256 * 3 + 1) + 1 + x * 3;
+      raw[o] = f ? 28 : 118; raw[o + 1] = f ? 58 : 132; raw[o + 2] = f ? 26 : 74;
+    }
+  }
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(256, 0); ihdr.writeUInt32BE(256, 4); ihdr[8] = 8; ihdr[9] = 2;
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
 // shared: pass the ctx of an earlier boot to open a second page in the same browser profile (riders in
 // two tabs see each other over BroadcastChannel when localStorage dirtline:rt = local)
 export async function boot(browser, origin, view, url, errors, settings = {}, shared = null) {
@@ -95,13 +111,15 @@ export async function boot(browser, origin, view, url, errors, settings = {}, sh
   await page.evaluate(helpers, V.insets);
   return { page, ctx, ins: V.insets };
 }
-async function setup(ctx, origin, settings) {
+async function setup(ctx, origin, { imagery = false, ...settings }) {
   await ctx.routeWebSocket(/./, (ws) => ws.close());
   await ctx.route('**/*', (rt) => {
     const u = rt.request().url();
     if (u.startsWith(origin) || u.startsWith('blob:') || u.startsWith('data:')) return rt.continue();
     const m = /\/terrarium\/(\d+)\/(\d+)\/(\d+)\.png/.exec(u);
     if (m) return rt.fulfill({ status: 200, contentType: 'image/png', body: terrariumTile(Number(m[3])), headers: { 'access-control-allow-origin': '*' } });
+    const im = imagery && /World_Imagery\/MapServer\/tile\/(\d+)\/(\d+)\/(\d+)/.exec(u);
+    if (im) return rt.fulfill({ status: 200, contentType: 'image/png', body: imageryTile(Number(im[1]), Number(im[3]), Number(im[2])), headers: { 'access-control-allow-origin': '*' } });
     return rt.abort();
   });
   await ctx.addInitScript(({ rt, renderEvery, ...s }) => {

@@ -12,6 +12,7 @@ const BUDGET = {
   riderMeshes: 46,        // the rider + bike: 76 meshes before merging rigid parts
   stepUs: 120,            // one 1/120 s physics step on the real world (height, normals, surface, trees)
   calls: { low: 220, high: 420 },
+  tris: { low: 1.6e6, high: 3.2e6 },   // Whistler with synthetic forests: 1.17M / 2.53M on Dec 18
 };
 const { srv, origin } = await serve();
 const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
@@ -19,7 +20,8 @@ const errors = [], out = {};
 try {
   for (const quality of ['low', 'high']) {
     const t0 = Date.now();
-    const { page, ctx } = await boot(browser, origin, 'desktop', WHISTLER, errors, { quality });
+    const { page, ctx } = await boot(browser, origin, 'desktop', WHISTLER, errors, { quality, imagery: true });
+    await page.waitForFunction(() => window.__dirtline.world.stats.trees > 0, null, { timeout: 60000 }).catch(() => {});
     const loadMs = Date.now() - t0;
     await page.keyboard.down('KeyW');
     await page.waitForTimeout(4000);
@@ -33,10 +35,12 @@ try {
       const inp = { pedal: 1, brake: 0, steer: 0.2, lean: 0, hop: false, trick: false, tuck: false, sprint: false };
       const t = performance.now(); for (let i = 0; i < 2400; i++) step(d.world, b, inp, 1 / 120);
       const stepUs = ((performance.now() - t) / 2400) * 1000;
-      return { calls: info.calls, tris: info.triangles, meshes, stepUs, cpuMs: d.stats.cpuMs(), fps: d.stats.fps(), frames: d.stats.count };
+      return { trees: d.world.stats.trees, calls: info.calls, tris: info.triangles, meshes, stepUs, cpuMs: d.stats.cpuMs(), fps: d.stats.fps(), frames: d.stats.count };
     });
     out[quality] = { loadMs, ...m };
     assert.ok(loadMs < BUDGET.loadMs, `${quality}: load ${loadMs} ms`);
+    assert.ok(m.trees > 1000, `${quality}: forests planted from the imagery (${m.trees} trees)`);
+    assert.ok(m.tris < BUDGET.tris[quality], `${quality}: ${m.tris} triangles`);
     assert.ok(m.meshes <= BUDGET.riderMeshes, `${quality}: rider meshes ${m.meshes}`);
     assert.ok(m.stepUs < BUDGET.stepUs, `${quality}: physics step ${m.stepUs.toFixed(1)} µs`);
     assert.ok(m.calls > 10 && m.calls < BUDGET.calls[quality], `${quality}: ${m.calls} draw calls`);
