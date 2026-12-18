@@ -9,6 +9,7 @@ export const IDLE_HZ = 1;            // standing still: just enough to stay visi
 export const DRAW_M = 1800;          // riders further than this are listed, not drawn
 export const MAX_SHOWN = 24;         // nearest riders drawn; the rest only counted
 export const CELL = 0.1;             // degrees per public room cell
+export const EAR_M = 2000;           // also listen to neighbouring cells this close, so a cell line never splits riders
 export const GROUP_LEAD = 15000;     // ms between calling a group run and the gate dropping
 export const HEAL_MS = 20000;        // a room that has been reconnecting this long is rebuilt from scratch
 export const AWAY_KEEP = 10 * 60000; // a rider who switched apps stays parked on the mountain this long
@@ -36,7 +37,21 @@ export function cellFor(cur, lat, lon, margin = 0.01) {
   return cellOf(lat, lon);
 }
 export const roomFor = ({ cell, crew }) => (crew ? `crew-${crew}` : `pub-${cell}`);
+// Metres from a point to the nearest edge of a cell (0 inside it).
+export function cellDist(cell, lat, lon) {
+  const [a, b] = cell.split('_').map(Number), c = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  return geoDist(lat, lon, c(lat, a / PER, (a + 1) / PER), c(lon, b / PER, (b + 1) / PER));
+}
+// Every cell within m metres of a point: 1 in the middle of a cell, 2 near an edge, up to 4 near a corner.
+// Each rider SENDS only to their own cell and LISTENS to all of these, so two riders closer than m always
+// hear each other (the other's own cell is within m of you), and no message is ever sent twice.
+export function cellsNear(lat, lon, m = EAR_M) {
+  const dLat = m / M_LAT, dLon = m / (M_LAT * Math.max(0.05, Math.cos(lat * Math.PI / 180))), out = new Set();
+  for (const a of [lat - dLat, lat, lat + dLat]) for (const b of [lon - dLon, lon, lon + dLon]) out.add(cellOf(a, b));
+  return [...out].filter((c) => cellDist(c, lat, lon) <= m);
+}
 
+const M_LAT = 111320;                 // metres per degree of latitude
 const r1 = (v) => Math.round(v * 10) / 10, r2 = (v) => Math.round(v * 100) / 100, r3 = (v) => Math.round(v * 1000) / 1000;
 const r7 = (v) => Math.round(v * 1e7) / 1e7;
 // One rider's state, ~80 bytes of JSON: [t, lat, lon, alt, yaw, speed, pitch, lean, flags, crouch]
@@ -54,7 +69,6 @@ export function decodeState(a) {
 
 const lerp = (a, b, k) => a + (b - a) * k;
 const wrap = (d) => { while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; };
-const M_LAT = 111320;                 // metres per degree of latitude
 // Hermite blend of value p1 → p2 with slopes m1, m2 (units per ms) over dt ms, at fraction k.
 function herm(p1, p2, m1, m2, dt, k) {
   const k2 = k * k, k3 = k2 * k;
@@ -185,6 +199,10 @@ export class Crew {
     this.status = 'off';             // off | joining | live | reconnecting
     this.downSince = 0; this.away = false; this.lastState = null; this.known = new Set(); this.knownUntil = 0;
     this.later = opts.later || ((fn, ms) => setTimeout(fn, ms));
+    this.ears = new Map();           // room → listen-only transport for a neighbouring public cell
+    this.lists = new Map();          // transport → its latest presence list (main + ears, merged in syncPeers)
+    this.mainIds = new Set();        // riders in our own room (not just a neighbouring one)
+    this.earRetry = new Map();       // room → clock time before which a failed ear isn't retried
   }
   get count() { return this.peers.size + 1; }
   get joined() { return !!this.t; }
@@ -193,8 +211,53 @@ export class Crew {
   async place(lat, lon) {
     if (!this.crew) this.cell = cellFor(this.cell, lat, lon);
     const room = roomFor({ cell: this.cell, crew: this.crew });
-    if (room === this.room) return;
-    await this.switchTo(room);
+    if (room !== this.room) {
+      const ear = this.ears.get(room);
+      if (ear && this.t && !this.crew) this.promote(room, ear);   // rode into a cell we already hear: swap roles, no gap
+      else await this.switchTo(room);
+    }
+    this.updateEars(lat, lon);
+  }
+  // Our own room becomes a neighbour we listen to, and the neighbour we rode into becomes our own room.
+  promote(room, ear) {
+    const old = this.t, oldRoom = this.room;
+    this.ears.delete(room);
+    this.t = ear; this.room = room;
+    if (ear.listen) ear.listen(false);
+    if (old) { if (old.listen) old.listen(true); this.ears.set(oldRoom, old); }
+    this.lastSend = -Infinity;
+    this.onChange('room');
+  }
+  // Keep listening to every neighbouring public cell within EAR_M (and let go a little further out, so
+  // riding along a cell line doesn't open and close channels).
+  updateEars(lat, lon) {
+    if (this.crew || !this.t) { this.dropEars(); return; }
+    const want = new Set(cellsNear(lat, lon, EAR_M).map((c) => roomFor({ cell: c })));
+    want.delete(this.room);
+    for (const [r, t] of this.ears) if (!want.has(r) && cellDist(r.slice(4), lat, lon) > EAR_M + 400) this.dropEar(r, t);
+    const now = this.clock();
+    for (const r of want) if (!this.ears.has(r) && !(this.earRetry.get(r) > now)) this.openEar(r);
+  }
+  openEar(room) {
+    const t = this.makeTransport();
+    this.wireLink(t);
+    this.ears.set(room, t);
+    Promise.resolve(t.join(room, this.me, { listen: true })).catch(() => {
+      if (this.ears.get(room) === t) this.dropEar(room, t);
+      this.earRetry.set(room, this.clock() + 10000);
+    });
+  }
+  dropEar(room, t) {
+    this.ears.delete(room);
+    try { t.leave(); } catch { /* gone */ }
+    if (this.lists.delete(t)) this.syncPeers();
+  }
+  dropEars() { for (const [r, t] of [...this.ears]) this.dropEar(r, t); }
+  owns(t) { if (this.t === t) return true; for (const e of this.ears.values()) if (e === t) return true; return false; }
+  wireLink(t) {
+    t.onMessage((m, from) => { if (this.owns(t)) this.receive(m, from); });
+    t.onPeers((list) => { if (this.owns(t)) this.syncPeers(list, t); });
+    if (t.onStatus) t.onStatus((st) => { if (this.t === t) this.setStatus(st); });
   }
   async setCrew(code, lat, lon) {
     this.crew = code && validInvite(code) ? code : null;
@@ -206,9 +269,7 @@ export class Crew {
     this.leaveRoom();
     this.room = room;
     const t = this.makeTransport();
-    t.onMessage((m, from) => { if (this.t === t) this.receive(m, from); });
-    t.onPeers((list) => { if (this.t === t) this.syncPeers(list); });
-    if (t.onStatus) t.onStatus((st) => { if (this.t === t) this.setStatus(st); });
+    this.wireLink(t);
     this.t = t;
     this.setStatus('joining');
     this.onChange('room');
@@ -236,15 +297,27 @@ export class Crew {
   }
   leaveRoom() {
     if (this.t) { try { this.t.leave(); } catch { /* gone */ } }
+    for (const t of this.ears.values()) { try { t.leave(); } catch { /* gone */ } }
+    this.ears.clear(); this.lists.clear(); this.mainIds.clear();
     this.t = null; this.room = null; this.status = 'off';
     if (this.peers.size) { this.known = new Set(this.peers.keys()); this.knownUntil = this.clock() + 15000; this.peers.clear(); this.onChange('peers'); }
   }
   leave() { this.leaveRoom(); this.cell = null; this.group = null; }
   rename(name, colors = {}) { Object.assign(this.me, { name }, colors); if (this.t) this.t.update(this.me); }
 
-  syncPeers(list) {
+  // Who's here: the union of our room's presence and every neighbouring room we listen to. src is the
+  // transport the list came from (none: just recompute after a neighbour was dropped).
+  syncPeers(list, src = this.t) {
+    if (list && src) this.lists.set(src, list);
+    const merged = new Map();
+    this.mainIds = new Set();
+    for (const [t, l] of this.lists) for (const p of l) {
+      if (!p || !p.id || p.id === this.me.id) continue;
+      if (t === this.t) { this.mainIds.add(p.id); merged.set(p.id, p); } else if (!merged.has(p.id)) merged.set(p.id, p);
+    }
+    list = [...merged.values()];
     const ids = new Set(list.map((p) => p.id)), joined = [], left = [];
-    for (const [id, p] of this.peers) if (!ids.has(id)) { this.peers.delete(id); left.push(p.name); }
+    for (const [id, p] of this.peers) if (!ids.has(id)) { this.peers.delete(id); if (p.main) left.push(p.name); }
     const fresh = [];
     for (const p of list) {
       if (!p || !p.id) continue;
@@ -253,9 +326,11 @@ export class Crew {
       if (!cur) {
         this.peers.set(p.id, { id: p.id, name: String(p.name || 'Rider').slice(0, 16), ...look, interp: new Interp() });
         fresh.push(p.id);
-        if (!(this.known.has(p.id) && this.clock() < this.knownUntil)) joined.push(p.name);   // back after our own reconnect: not news
+        // not news: back after our own reconnect, or only heard in a neighbouring cell (they're near, not here)
+        if (!(this.known.has(p.id) && this.clock() < this.knownUntil) && this.mainIds.has(p.id)) joined.push(p.name);
       }
       else Object.assign(cur, { name: String(p.name || cur.name).slice(0, 16), ...look });
+      this.peers.get(p.id).main = this.mainIds.has(p.id);
     }
     const g = this.group;   // a call or a time that arrived before we knew who sent it: name it now
     if (g) { const p = this.peers.get(g.byId); if (p) g.by = p.name; for (const [id, r] of g.results) { const q = this.peers.get(id); if (q) r.name = q.name; } }
