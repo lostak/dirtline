@@ -23,7 +23,9 @@ export function msToNextDay(now = Date.now()) { const d = new Date(now); return 
 // current = consecutive days up to today, or up to yesterday while today's is still open;
 // best = longest run ever.
 export function dailyStreak(days, today = dayKey()) {
-  const set = new Set([...(days || [])].filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)));
+  // real calendar days only: '2026-13-45' used to throw (Invalid time value) and '2026-02-30' counted as a day
+  const real = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && new Date(Date.parse(d + 'T00:00:00Z') || 0).toISOString().slice(0, 10) === d;
+  const set = new Set([...(days || [])].filter(real));
   const prev = (d) => new Date(Date.parse(d + 'T00:00:00Z') - 864e5).toISOString().slice(0, 10);
   let best = 0;
   for (const d of set) {
