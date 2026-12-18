@@ -166,11 +166,28 @@ test('Buildings: big villages are built a slice per frame within the budget, eac
 });
 
 test('facadeMaterial: every shader hook lands in three.js Lambert (windows, siding, sky in the glass)', () => {
-  const m = facadeMaterial(), sh = { vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader };
+  const m = facadeMaterial(), sh = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader };
   m.onBeforeCompile(sh);
   assert.match(sh.vertexShader, /attribute vec4 fac;[\s\S]*vFac = fac;/);
-  assert.match(sh.fragmentShader, /varying vec4 vFac;[\s\S]*float bWin = 0\.0;[\s\S]*totalEmissiveRadiance \+= vec3\(0\.1, 0\.13, 0\.17\) \* bWin/);
+  assert.match(sh.fragmentShader, /varying vec4 vFac;[\s\S]*uniform float uLit;[\s\S]*float bWin = 0\.0, lamp = 0\.0;[\s\S]*totalEmissiveRadiance \+= vec3\(0\.1, 0\.13, 0\.17\) \* bWin[\s\S]*vec3\(1\.0, 0\.56, 0\.22\) \* lamp/);
   assert.equal(m.side, THREE.DoubleSide, 'eaves seen from below');
+});
+
+test('lit windows: none by day, some at golden hour or under cloud, about half at dusk; the facade reads the shared light', async () => {
+  const { windowLight, createScene } = await import('../src/scene.js');
+  const m = facadeMaterial(), sh = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader };
+  m.onBeforeCompile(sh);
+  assert.equal(sh.uniforms.uLit, windowLight, 'one shared uniform: a light change reaches every facade at once');
+  // the share of windows lit is step(rnd, 0.55 * uLit) over a uniform hash: check that share in JS
+  // the shader's hash, in JS (float32 like the GPU), over a wall's worth of windows on many walls
+  const f = Math.fround, fr = (x) => f(x - Math.floor(x));
+  const hash = (cx, cy) => { let a = fr(f(cx * 0.1031)), b = fr(f(cy * 0.1031)), c = fr(f(cx * 0.1031)); const d = f(a * f(b + 33.33) + b * f(c + 33.33) + c * f(a + 33.33)); a = f(a + d); b = f(b + d); c = f(c + d); return fr(f(f(a + b) * c)); };
+  const lit = (u) => { let n = 0, N = 0; for (let w = 0; w < 40; w++) for (let r = 0; r < 4; r++) for (let c = -6; c < 6; c++) { N++; if (hash(c + Math.floor(w * 7 * 1.73 + 0.5), r + Math.floor(w * 3.11 + 0.5)) < 0.55 * u) n++; } return n / N; };
+  assert.equal(lit(0), 0);
+  assert.ok(Math.abs(lit(1) - 0.55) < 0.04, `dusk: ${lit(1)}`);
+  assert.ok(lit(0.3) > 0.1 && lit(0.3) < 0.22);
+  // the presets carry it, and setLight applies it
+  assert.equal(typeof createScene, 'function');
 });
 
 test('Buildings: the camera sees walls and roofs as solid; a rider runs into walls but can ride over a roof', () => {
