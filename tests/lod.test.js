@@ -60,3 +60,18 @@ test('thinProfile: a straight line collapses to max-step spacing; tiny inputs pa
   assert.deepEqual(kept, [0, 3, 6, 9, 12, 15, 18, 21, 24, 27, 30]);
   assert.deepEqual(thinProfile(2, (i) => i, () => 0), [0, 1]);
 });
+
+test('thinRun side check: ground that bends beside a straight trail (its shoulders) keeps the points', () => {
+  const pts = line(41, 1.5), ditch = (x, z) => (x > 1 ? 0.8 * Math.exp(-(((z + 30) / 4) ** 2)) : 0);
+  const centreOnly = thinRun(pts, ditch), withSide = thinRun(pts, ditch, { side: 2 });
+  assert.equal(centreOnly.length, 15, 'flat under the centre line: thinned to max step');
+  assert.ok(withSide.length > centreOnly.length, `shoulder bump kept: ${withSide.length}`);
+  // every skipped sample's shoulder ground is within 5 cm of the chord between kept neighbours
+  for (let i = 1; i < withSide.length; i++) {
+    const a = withSide[i - 1], b = withSide[i];
+    for (const q of pts) if (q.z < a.z && q.z > b.z) {
+      const t = (a.z - q.z) / (a.z - b.z), chord = ditch(2, a.z) + (ditch(2, b.z) - ditch(2, a.z)) * t;
+      assert.ok(Math.abs(ditch(2, q.z) - chord) <= 0.05 + 1e-9, `shoulder off by ${Math.abs(ditch(2, q.z) - chord)} at ${q.z}`);
+    }
+  }
+});

@@ -4,7 +4,8 @@
 // last kept point), where the ground under it stops being straight (height off the chord > maxRise m), and at
 // least every maxStep metres (the terrain is ~6 m per height sample, so a ribbon vertex every few metres still
 // hugs it). Always keeps the first and the last point. pts: [{x, z, s?}], height(x, z) -> m.
-export function thinRun(pts, height, { maxStep = 4.5, maxTurn = 0.06, maxRise = 0.05 } = {}) {
+// side: also check the ground that far either side of the line (a ribbon's shoulders), in metres.
+export function thinRun(pts, height, { maxStep = 4.5, maxTurn = 0.06, maxRise = 0.05, side = 0 } = {}) {
   if (pts.length <= 2) return pts.slice();
   const out = [pts[0]];
   let k = 0;                                   // index of the last kept point
@@ -17,11 +18,16 @@ export function thinRun(pts, height, { maxStep = 4.5, maxTurn = 0.06, maxRise = 
       keep = Math.abs(Math.atan2(Math.sin(h2 - h1), Math.cos(h2 - h1))) > maxTurn;
     }
     if (!keep && height) {
-      // would skipping p (chord a → n) leave any skipped point's ground off the straight line?
-      const ha = height(a.x, a.z), hn = height(n.x, n.z);
-      for (let j = k + 1; j <= i && !keep; j++) {
-        const q = pts[j], t = Math.hypot(q.x - a.x, q.z - a.z) / (d || 1);
-        keep = Math.abs(height(q.x, q.z) - (ha + (hn - ha) * t)) > maxRise;
+      // would skipping p (chord a → n) leave any skipped point's ground off the straight line? (on the line,
+      // and `side` metres either side of it)
+      const px = d ? -(n.z - a.z) / d : 0, pz = d ? (n.x - a.x) / d : 0;
+      for (const o of side ? [0, -side, side] : [0]) {
+        const ox = px * o, oz = pz * o, ha = height(a.x + ox, a.z + oz), hn = height(n.x + ox, n.z + oz);
+        for (let j = k + 1; j <= i && !keep; j++) {
+          const q = pts[j], t = Math.hypot(q.x - a.x, q.z - a.z) / (d || 1);
+          keep = Math.abs(height(q.x + ox, q.z + oz) - (ha + (hn - ha) * t)) > maxRise;
+        }
+        if (keep) break;
       }
     }
     if (keep) { out.push(p); k = i; }

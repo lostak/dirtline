@@ -6,7 +6,8 @@ import { tileAt, tilesAround, pxToLat, pxToLon, tileKey, hashStr } from './geo.j
 import { Terrain } from './terrain.js';
 import { buildGrid } from './grid.js';
 import { TERRAIN_URL, IMAGERY, tileUrl } from './loader.js';
-import { TrailIndex, FeatureIndex, planFeatures, featureHeight, featureProfile, DIFF, UNRATED, pointAt } from './trails.js';
+import { photoGlsl } from './photo.js';
+import { TrailIndex, FeatureIndex, TreadIndex, TREAD, planFeatures, featureHeight, featureProfile, DIFF, UNRATED, pointAt } from './trails.js';
 
 const Z = 14, BZ = 11;
 
@@ -41,7 +42,7 @@ function detailTexture() {
 
 const placeholder = (() => { const t = new THREE.DataTexture(new Uint8Array([92, 104, 70, 255]), 1, 1); t.needsUpdate = true; t.colorSpace = THREE.SRGBColorSpace; return t; })();
 
-function groundMaterial(hole) {
+export function groundMaterial(hole) {
   const m = new THREE.MeshLambertMaterial({ map: placeholder });
   m.userData.hole = hole || null;
   m.onBeforeCompile = (sh) => {
@@ -49,7 +50,7 @@ function groundMaterial(hole) {
     sh.uniforms.hole = hole || { value: new THREE.Vector4(1, 1, -1, -1) };
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWorldP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;\nuniform sampler2D detailMap;\nuniform vec4 hole;')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;\nuniform sampler2D detailMap;\nuniform vec4 hole;\n' + photoGlsl())
       .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (vWorldP.x > hole.x && vWorldP.x < hole.z && vWorldP.z > hole.y && vWorldP.z < hole.w) discard;')
       .replace('#include <map_fragment>', `#include <map_fragment>
         // detail is projected along the slope (triplanar), so it never smears down a steep face the way a
@@ -70,7 +71,8 @@ function groundMaterial(hole) {
           vec3 rock = vec3(0.5, 0.47, 0.43) * (0.55 + lum * 0.9) * strata * (0.8 + dn * 0.4);
           diffuseColor.rgb = mix(diffuseColor.rgb, rock, steep * 0.7);
         }
-        diffuseColor.rgb = pow(diffuseColor.rgb, vec3(0.97)) * 1.04;`);
+        // everything above works on the photo's own colours; turn them into the albedo that renders as the photo
+        diffuseColor.rgb = photoTrue(diffuseColor.rgb);`);
   };
   m.customProgramCacheKey = () => 'dirtline-ground';
   return m;
@@ -225,7 +227,10 @@ export function trailMaterial() {
           float near = 1.0 - smoothstep(0.08, 0.5, fw);
           // ragged edge: noise eats into the fade so the trail never ends in a ruler line
           float edge = abs(lat) / hw + (tn(q * vec2(1.7, 0.9)) - 0.5) * 0.45 + (tn(q * 6.0) - 0.5) * 0.18 * near;
-          diffuseColor.a *= 1.0 - smoothstep(0.82, 1.18, edge);
+          // solid across the tread; the shoulder (built-up fill / cut bank) fades out toward natural ground
+          float sh = max(abs(lat) - hw, 0.0) / ${TREAD.SH.toFixed(2)};
+          diffuseColor.a *= 1.0 - smoothstep(0.82, 1.18, edge) * (0.55 + 0.45 * smoothstep(0.1, 0.85, sh + (tn(q * 2.3) - 0.5) * 0.3));
+          diffuseColor.rgb *= 1.0 - 0.12 * smoothstep(0.0, 0.6, sh);
           // the riding line: darker, packed dirt that wanders a little
           float wob = (tn(vec2(al * 0.11, 3.7)) - 0.5) * hw * 0.5;
           float wide = step(1.2, hw);
@@ -276,6 +281,7 @@ export class World {
     this.featureList = planFeatures(trails);
     this.features = new FeatureIndex(this.featureList);
     this.terrain.features = this.features;
+    this.terrain.tread = new TreadIndex(trails);
     for (const t of trails) { t.samples = resample(t.pts, 1.5); let d = 0; t.samples.forEach((p, i) => { if (i) d += Math.hypot(p.x - t.samples[i - 1].x, p.z - t.samples[i - 1].z); p.s = d; }); }
     // re-dress tiles that are already up
     for (const t of this.tiles.values()) if (t.mesh) { this.dressTile(t); }
@@ -704,7 +710,7 @@ export class World {
       const S = tr.samples;
       let run = [];
       const flush = () => {
-        if (run.length >= 2) this.ribbon(thinRun(run, ground), tr, pos, col, idx, trl, tr.kind === 'track' ? track : tr.kind === 'mtb' ? dirtDark : dirt);
+        if (run.length >= 2) this.ribbon(thinRun(run, ground, { side: tr.width / 2 + TREAD.SH }), tr, pos, col, idx, trl, tr.kind === 'track' ? track : tr.kind === 'mtb' ? dirtDark : dirt);
         run = [];
       };
       for (let i = 0; i < S.length; i++) {
@@ -738,7 +744,7 @@ export class World {
           const x = f.x + f.dx * a - f.dz * bb, z = f.z + f.dz * a + f.dx * bb;
           const hgt = featureHeight(f, x, z);
           hs.push(hgt);
-          fp.push(x, this.terrain.ground(x, z) + hgt + 0.04 - (hgt < 0.02 ? 0.06 : 0), z);
+          fp.push(x, this.terrain.base(x, z) + hgt + 0.04 - (hgt < 0.02 ? 0.06 : 0), z);
           const shade = 0.82 + Math.min(0.25, hgt * 0.12);
           fc.push(0.52 * shade, 0.38 * shade, 0.25 * shade);
         }
@@ -762,19 +768,20 @@ export class World {
     this.buildSigns();
   }
   ribbon(pts, tr, pos, col, idx, trl, color) {
-    const half = tr.width / 2, base = pos.length / 3;
+    // five across: shoulder, tread edge, centre (the rut), tread edge, shoulder. The shoulders reach the
+    // natural ground (TREAD.SH past the edge), so the benched tread and its fill read as one surface.
+    const half = tr.width / 2, base = pos.length / 3, W = [-(half + TREAD.SH), -half, 0, half, half + TREAD.SH];
     for (let i = 0; i < pts.length; i++) {
       const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
       let dx = b.x - a.x, dz = b.z - a.z; const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
       const p = pts[i];
-      for (const s of [-1.6, -1, 1, 1.6]) {
-        const w = Math.abs(s) > 1.2 ? half + 0.35 : half;
-        const x = p.x - dz * w * Math.sign(s), z = p.z + dx * w * Math.sign(s);
-        pos.push(x, this.terrain.height(x, z) + 0.1, z);
+      for (const w of W) {
+        const x = p.x - dz * w, z = p.z + dx * w;
+        pos.push(x, this.terrain.height(x, z) + 0.1 - (Math.abs(w) > half ? 0.04 : 0), z);
         col.push(color.r, color.g, color.b, 0.92);
-        trl.push(w * Math.sign(s), p.s || 0, half);
+        trl.push(w, p.s || 0, half);
       }
-      if (i) { for (let q = 0; q < 3; q++) { const a0 = base + (i - 1) * 4 + q, a1 = a0 + 1, b0 = a0 + 4, b1 = b0 + 1; idx.push(a0, a1, b0, a1, b1, b0); } }
+      if (i) { for (let q = 0; q < 4; q++) { const a0 = base + (i - 1) * 5 + q, a1 = a0 + 1, b0 = a0 + 5, b1 = b0 + 1; idx.push(a0, a1, b0, a1, b1, b0); } }
     }
   }
 

@@ -104,9 +104,12 @@ async function setup(ctx, origin, settings) {
     if (m) return rt.fulfill({ status: 200, contentType: 'image/png', body: terrariumTile(Number(m[3])), headers: { 'access-control-allow-origin': '*' } });
     return rt.abort();
   });
-  await ctx.addInitScript(({ rt, ...s }) => {
+  await ctx.addInitScript(({ rt, renderEvery, ...s }) => {
     localStorage.setItem('dirtline:settings', JSON.stringify({ quality: 'low', tutDone: '1', sound: '0', online: '0', ...s }));
     if (rt) localStorage.setItem('dirtline:rt', rt);   // rt: 'local' = ride together between tabs, no network
+    // renderEvery: draw one frame in N (src/main.js) where only the page is checked, not the picture:
+    // hosted CI's software GL takes seconds a frame, which holds clicks and taps past their timeouts
+    if (renderEvery) localStorage.setItem('dirtline:renderEvery', String(renderEvery));
     const T = Date.UTC(2026, 11, 18, 12), RealDate = Date;
     globalThis.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [T])); } static now() { return T; } };
     let a = 12345;
