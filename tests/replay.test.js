@@ -119,6 +119,9 @@ test('player: 1x, slow motion and 2x run at their rate; it stops at the end; pla
   p.seek(-4); assert.equal(p.t, 0); p.seek(1e9); assert.equal(p.t, D);
   p.seek(D - 0.1); p.toggle(); p.tick(1);
   assert.equal(p.t, D); assert.equal(p.playing, false, 'stops at the end');
+  // frame steps that sum to a hair under the end (float error, within 1e-9) still stop exactly at the end
+  p.setSpeed(1); p.seek(D - 2e-9); if (!p.playing) p.toggle(); p.tick(1.5e-9);
+  assert.equal(p.playing, false); assert.equal(p.t, D, 'stopped exactly at the end, not 5e-10 s short');
   p.toggle(); assert.equal(p.t, 0, 'play from the end starts over'); assert.ok(p.playing);
   p.nudge(2); close(p.t, 2); p.nudge(-5); assert.equal(p.t, 0);
 });

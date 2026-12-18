@@ -135,7 +135,7 @@ export class Player {
   tick(dt) {
     if (!this.playing) return this.t;
     this.t = Math.min(this.duration, this.t + dt * this.speed);
-    if (this.ended) this.playing = false;
+    if (this.ended) { this.t = this.duration; this.playing = false; }   // exactly the end, not 1e-15 short
     return this.t;
   }
   seek(t) { this.t = Math.max(0, Math.min(this.duration, Number(t) || 0)); return this.t; }
