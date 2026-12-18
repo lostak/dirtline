@@ -100,7 +100,7 @@ export class Run {
     if (this.state !== 'running') return null;
     this.t += dt;
     this.gt += dt;
-    if (this.gt >= 0.1) { this.gt = 0; this.ghost.push(Math.round(b.p.x * 10) / 10, Math.round(b.p.y * 10) / 10, Math.round(b.p.z * 10) / 10, Math.round(b.yaw * 100) / 100); }
+    if (this.gt >= 0.1) { this.gt -= 0.1; this.ghost.push(Math.round(b.p.x * 10) / 10, Math.round(b.p.y * 10) / 10, Math.round(b.p.z * 10) / 10, Math.round(b.yaw * 100) / 100); }
     const p = progressAlong(this.route, b.p.x, b.p.z);
     this.at = Math.max(this.at, p.at);
     this.off = p.dist > 45 ? this.off + dt : 0;
@@ -113,7 +113,8 @@ export class Run {
 
 export function fmtTime(s) {
   if (!Number.isFinite(s) || s <= 0) return '--:--';
-  const m = Math.floor(s / 60), r = s - m * 60;
+  // round to hundredths first, so 59.996 s reads 1:00.00 (not 0:60.00)
+  const cs = Math.round(s * 100), m = Math.floor(cs / 6000), r = (cs - m * 6000) / 100;
   return `${m}:${r < 10 ? '0' : ''}${r.toFixed(2)}`;
 }
 
