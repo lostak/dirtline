@@ -152,17 +152,30 @@ export function progressAlong(trail, x, z) {
   return { at, dist: Math.sqrt(best) };
 }
 
-// Point and direction at arc length s along a polyline.
+// Point and direction at arc length s along a polyline. The running lengths are kept per polyline (checked
+// against its length and last point), so a walk along a trail is a binary search a step, not a scan from
+// the start: planFeatures was quadratic and cost ~0.3 s of a phone's load (Dec 18). Same numbers as a scan.
+const CUM = new WeakMap();
+function cumOf(pts) {
+  const n = pts.length, last = pts[n - 1];
+  let c = CUM.get(pts);
+  if (c && c.n === n && c.lx === last.x && c.lz === last.z) return c;
+  const a = new Float64Array(n);
+  for (let i = 1; i < n; i++) a[i] = a[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z);
+  c = { a, n, lx: last.x, lz: last.z };
+  CUM.set(pts, c);
+  return c;
+}
 export function pointAt(pts, s) {
-  let acc = 0;
-  for (let i = 1; i < pts.length; i++) {
-    const a = pts[i - 1], b = pts[i];
+  if (pts.length >= 2) {
+    const c = cumOf(pts).a, n = pts.length;
+    // first i in 1..n-1 whose running length reaches s, else the last segment
+    let lo = 1, hi = n - 1;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (c[m] >= s) hi = m; else lo = m + 1; }
+    const i = lo, a = pts[i - 1], b = pts[i], acc = c[i - 1];
     const L = Math.hypot(b.x - a.x, b.z - a.z);
-    if (acc + L >= s || i === pts.length - 1) {
-      const t = L > 0 ? Math.min(1, Math.max(0, (s - acc) / L)) : 0;
-      return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, dx: L ? (b.x - a.x) / L : 1, dz: L ? (b.z - a.z) / L : 0, seg: i };
-    }
-    acc += L;
+    const t = L > 0 ? Math.min(1, Math.max(0, (s - acc) / L)) : 0;
+    return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, dx: L ? (b.x - a.x) / L : 1, dz: L ? (b.z - a.z) / L : 0, seg: i };
   }
   const p = pts[pts.length - 1] || { x: 0, z: 0 };
   return { x: p.x, z: p.z, dx: 1, dz: 0, seg: 1 };

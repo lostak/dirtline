@@ -7,7 +7,7 @@ import { loadAreaFromTiles } from './osmtiles.js';
 import { Board, riderName, NAME_RE, LEADERBOARDS_LIVE, packGhost, unpackGhost } from './online.js';
 import { route, submitFor, allowMenu } from './keys.js';
 import { TrailMap } from './trailmap.js';
-import { World, QUALITY } from './world.js';
+import { World, QUALITY, areaSteps, warmGround } from './world.js';
 import { areaQuery, parseArea, DIFF } from './trails.js';
 import { newBike, step, placeBike, forwardOf, TUNING, SUSP, blendPose, drawYaw, drawPitch } from './bike.js';
 import { buildRider, poseRider, crashEase } from './model.js';
@@ -32,9 +32,13 @@ import { Account } from './account.js';
 import { cellOf } from './crew.js';
 import { dayKey, dailySpot, dailyRoute, dailyBoard, msToNextDay, dailyCondition, dailyOpen, dailyNumber, dailyShareText, dailyStreak, monthOf, fmtDay } from './daily.js';
 import { dailyPanelHtml, dailyResultHtml } from './dailyview.js';
+import { startSW } from './swclient.js';
 import { Recorder, Player, camAt, CAMS, CAM_NAME, photoScale, photoName, photoCaption, fmtClock } from './replay.js';
 
 const $ = (id) => document.getElementById(id);
+// load timeline: performance marks dl:* (tests/browser/load.smoke.mjs reads them; F3 shows the last ride's)
+const mark = (n) => { try { performance.mark('dl:' + n); } catch { /* old browsers */ } };
+mark('main');
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const RADIUS = 5000;
 const TILE_RADIUS = 4500;   // vector-tile fallback: ~40 z14 tiles
@@ -211,6 +215,8 @@ function padActions(gp) {
 
 // ---------- picker ----------
 let mode = 'pick', globe = null;
+// the service worker: repeat visits start from cached files and tiles; an update is moved into on the globe
+const sw = startSW({ canReload: () => mode === 'pick' && !openPanel && document.activeElement?.id !== 'q' });
 function showPicker() {
   mode = 'pick';
   for (const id of ['hud', 'touch', 'loading', 'trails', 'settings', 'crew', 'prof', 'replay', 'dailyp']) $(id).classList.add('hide');
@@ -219,9 +225,24 @@ function showPicker() {
   $('map').classList.remove('hide'); $('rail').classList.remove('hide'); $('pickHint').classList.remove('hide');
   renderList();
   $('c').classList.add('hide');
+  sw.check(); sw.atGlobe();
   if (!globe) {
-    globe = new Globe($('map'), { onRide: (p) => startRide(p), onStatus: toastPick, onList: (l) => { inView = l; if (tab === 'nearby') renderList(); } });
+    // MapLibre (~280 KB gzipped) is only for this globe: a ride link never loads it (index.html starts it
+    // early for the picker)
+    globeP ||= mapLibre().then(() => {
+      if (!globe) globe = new Globe($('map'), { onRide: (p) => startRide(p), onStatus: toastPick, onList: (l) => { inView = l; if (tab === 'nearby') renderList(); } });
+    });
   } else globe.resize();
+}
+let globeP = null;
+function mapLibre() {
+  if (window.maplibregl) return Promise.resolve();
+  return new Promise((ok) => {
+    let s = document.getElementById('mlScript');
+    if (!s) { s = document.createElement('script'); s.id = 'mlScript'; s.src = 'vendor/maplibre-gl.js'; document.head.appendChild(s); }
+    s.addEventListener('load', ok); s.addEventListener('error', ok);   // no MapLibre: the Globe says so
+    if (window.maplibregl) ok();
+  });
 }
 let tab = 'featured', inView = null, results = [];
 function card(p, i) {
@@ -292,6 +313,8 @@ const TIPS = [
 ];
 
 async function startRide(p) {
+  for (const n of ['ride', 'heights', 'osm', 'trails', 'gate', 'near', 'riding']) try { performance.clearMarks('dl:' + n); } catch { /* fine */ }
+  mark('ride');
   // a daily rides only at the day's own park, from the first daily up to today; it brings the day's light
   if (p.daily && !(dailyOpen(p.daily, dayKey()) && (dailySpot(p.daily, FEATURED) || {}).id === p.id)) p.daily = undefined;
   S.setLight(p.daily ? dailyCondition(p.daily).light : settings.light);
@@ -309,9 +332,11 @@ async function startRide(p) {
   if (world) { world.dispose(); world = null; }
   const frame = makeFrame(p.lat, p.lon);
   world = new World(S.scene, frame, loader, { quality: Q, imagery: settings.imagery, maxAniso: S.renderer.capabilities.getMaxAnisotropy() });
+  world.dressBudget = 12;   // nothing to keep smooth behind the loading screen
   grass.setQuality(settings.quality); grass.reset(); tracks.reset(); recorder.reset();
   const token = {}; ride = { token, place: p, frame, routes: [], listed: [], run: null, lift: null, cam: 0, startAlt: 0, placeKey: `${p.lat.toFixed(3)},${p.lon.toFixed(3)}` };
-  world.update(0, 0);
+  world.update(0, 0);   // the start's ground is asked for now
+  warmGround();
 
   // map data in parallel with the terrain; never block on it for long.
   // Featured spots ship pre-baked data with the site. Anywhere else races Overpass (full detail) against
@@ -339,6 +364,26 @@ async function startRide(p) {
       .then(([src, x]) => { if (!osm) { osm = x; osmSrc = src; } });
   }).catch((e) => { osmErr = e; });
   let upgradeOsm = (x, src) => { if (!osm || (osmSrc === 'tiles' && src === 'overpass')) { osm = x; osmSrc = src; } };
+  // the trails into the world. Not before the start's ground is in (measured Dec 18 on a throttled phone:
+  // trails in early make every height lookup, mesh and tree on the way dearer, and the load 1-2 s slower).
+  // What needs no ground (parsing, berms and jumps, lookups) is worked out while the ground downloads.
+  // one step a frame, so the ground's tiles keep coming in between steps
+  const prepare = () => {
+    if (!osm || ride.areaOf === osm) return;
+    if (ride.parsed?.osm !== osm) { const area = parseArea(osm.elements || [], frame); ride.parsed = { osm, area, steps: areaSteps(area) }; return; }
+    if (ride.parsed.steps.length) ride.parsed.steps.shift()();
+  };
+  const applyArea = () => {
+    if (!osm || ride?.token !== token || ride.areaOf === osm) return;
+    ride.areaOf = osm;
+    if (!ride.trailsMarked) { ride.trailsMarked = 1; mark('trails'); }
+    let area;
+    if (ride.parsed?.osm === osm) { for (const step of ride.parsed.steps.splice(0)) step(); area = ride.parsed.area; }   // the rest of the steps
+    else area = parseArea(osm.elements || [], frame);
+    world.setArea(area);
+    ride.routes = mergeRoutes(area.trails);
+    ride.lifts = area.lifts;
+  };
   const t0 = performance.now();
   await new Promise((resolve) => {
     const tick = () => {
@@ -347,8 +392,10 @@ async function startRide(p) {
       // heights are enough here: the ground's meshes finish while the trails load, and only the
       // ground around the start has to be built before you ride (the rest streams in)
       const tf = world.heightsProgress();
-      if (tf >= 1) terrainInDone();
+      if (tf >= 1) { if (!terrainIn.marked) { terrainIn.marked = 1; mark('heights'); } terrainInDone(); }
       const osmDone = osm || osmErr;
+      if (osm && !ride.osmMarked) { ride.osmMarked = 1; mark('osm'); }
+      if (osm && tf < 1) prepare();
       stage(tf < 1 ? `Terrain ${Math.round(tf * 100)}%` : osmDone ? 'Ready' : 'Finding trails and lifts in OpenStreetMap', 0.1 + tf * 0.5 + (osmDone ? 0.3 : 0));
       const waited = performance.now() - t0;
       if (tf >= 1 && (osmDone || waited > 9000)) return resolve();
@@ -360,13 +407,11 @@ async function startRide(p) {
     tick();
   });
   if (ride?.token !== token) return;
+  mark('gate');
   // build the world from map data (now, or when it arrives)
   const applyOsm = () => {
     if (!osm || ride?.token !== token) return;
-    const area = parseArea(osm.elements || [], frame);
-    world.setArea(area);
-    ride.routes = mergeRoutes(area.trails);
-    ride.lifts = area.lifts;
+    applyArea();
     ride.listed = listRoutes(ride.routes, (x, z) => world.ground(x, z), (x, z) => world.terrain.has(x, z));
     world.setSigns(ride.listed);
     renderTrails();
@@ -413,6 +458,7 @@ async function startRide(p) {
     tick();
   });
   if (ride?.token !== token) return;
+  mark('near');
   placeBike(world, bike, start.x, start.z, start.yaw);
   ride.startAlt = bike.p.y;
   $('placeName').textContent = p.name;
@@ -422,6 +468,9 @@ async function startRide(p) {
   camInit = true;
   // compile everything once now, so the first seconds of riding don't hitch
   try { S.renderer.compile(S.scene, S.camera); } catch { /* fine */ }
+  world.dressBudget = 3;
+  mark('riding');
+  sw.check(4000);   // once the ride has settled: are the game's files still current?
   if (start.route) prepareRun(start.route, !!p.challenge);
   if (!settings.tutDone) startTutorial();
   together.start(p);
@@ -1586,9 +1635,9 @@ const qs = new URLSearchParams(location.search);
 if (qs.get('at')) {
   const [lat, lon] = qs.get('at').split(',').map(Number);
   const f = findFeatured(qs.get('s') || '');
-  showPicker();
   const g = qs.get('g') ? decodeGhost(qs.get('g')) : null;
   const challenge = g && g.length ? { ghost: g, time: Number(qs.get('gt')) || 0 } : null;
   if (Number.isFinite(lat) && Number.isFinite(lon)) startRide({ ...(f || {}), name: qs.get('n') || (f && f.name) || 'Trails', lat, lon, trail: qs.get('t') || undefined, challenge, crew: (qs.get('crew') || '').toUpperCase() || undefined, daily: /^\d{4}-\d\d-\d\d$/.test(qs.get('d') || '') ? qs.get('d') : undefined });
+  else showPicker();
 } else showPicker();
 window.__dirtline = { get frameNow() { return lastFrame; }, get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; Q = QUALITY[q]; resize(); }, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage };

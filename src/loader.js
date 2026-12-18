@@ -26,7 +26,12 @@ export class Loader {
     }
   }
   // job: { kind, priority (lower first), stillWanted() -> bool, ...payload }. Resolves to the worker's reply.
+  // Downloads share `parallel` slots; meshing needs no network and goes straight to the worker, so a ground
+  // mesh never waits behind slow imagery downloads (on a phone that held the start tile ~3 s, Dec 18).
   request(job) {
+    // urgent: the heights the loading screen waits on go out at once, all of them, so their downloads don't
+    // wait for the main thread to come back between requests
+    if ((job.kind === 'mesh' && this.worker) || job.urgent) return this.run(job);
     return new Promise((resolve) => {
       this.queue.push({ job, resolve });
       this.pump();
@@ -49,7 +54,7 @@ export class Loader {
       return new Promise((res) => {
         const t = setTimeout(() => { this.pending.delete(id); res({ ok: false, error: 'timeout' }); }, 30000);
         this.pending.set(id, (d) => { clearTimeout(t); res(d); });
-        const { stillWanted, priority, prio, ...msg } = job;
+        const { stillWanted, priority, prio, urgent, ...msg } = job;
         this.worker.postMessage({ ...msg, id });
       });
     }
