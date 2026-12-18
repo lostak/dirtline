@@ -96,7 +96,7 @@ export async function fetchTimeout(url, opts = {}, ms = 15000) {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), ms);
   const outer = opts.signal;
-  if (outer) outer.addEventListener('abort', () => ctrl.abort(), { once: true });
+  if (outer) { if (outer.aborted) ctrl.abort(); else outer.addEventListener('abort', () => ctrl.abort(), { once: true }); }
   try { return await fetch(url, { ...opts, signal: ctrl.signal }); } finally { clearTimeout(t); }
 }
 
