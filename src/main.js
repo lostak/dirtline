@@ -582,7 +582,7 @@ function finishRun(res) {
     $('resMedal').innerHTML = !md ? '' : medal
       ? `<div class="medal m${medal}">${medalDot(medal)}<b>${MEDAL_NAME[medal]}${medal > had ? (had ? ' · upgraded' : ' · new medal') : ''}</b>${medal < 3 ? `<small>${MEDAL_NAME[medal + 1]} is ${fmtTime(md[MEDALS[medal + 1]])} · ${(run.t - md[MEDALS[medal + 1]]).toFixed(1)} s to find</small>` : '<small>Top medal on this trail</small>'}</div>`
       : `<div class="medal m0"><b>No medal yet</b><small>Bronze is ${fmtTime(md.bronze)} · ${(run.t - md.bronze).toFixed(1)} s to find</small></div>`;
-    if (run.daily) { progress.dailyDone = run.daily; }
+    if (run.daily) progress.dailyFinished(run.daily);
     award(progress.finished({ daily: !!run.daily, trailKey: trailId(run.route), diff: run.route.diff, clean: !run.crashed, best: r.best && r.prev > 0, placeKey: cellOf(ride.place.lat, ride.place.lon), placeTrails: [...new Set(named.map(trailId))], medal }));
     if (grp) { award(progress.group(false)); checkGroupWin(); }
     $('resGroup').innerHTML = grp ? together.standingsHtml() : '';

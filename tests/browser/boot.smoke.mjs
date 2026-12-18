@@ -109,6 +109,15 @@ try {
   assert.deepEqual(menu, { field: true, view: false }, 'right-click menu on the field, not on the 3D view');
   await page.keyboard.press('Escape');
   assert.deepEqual([(await D()).panel, (await D()).mode], [null, 'ride'], 'Esc in the field closes the panel, keeps riding');
+  // Garage record strip: daily streak and medals from the rider's progress
+  const rec = await page.evaluate(() => {
+    const d = window.__dirtline, p = d.progress;
+    p.dailyFinished('2026-12-17'); p.dailyFinished('2026-12-18'); p.medals = { a: 3, b: 2, c: 1, e: 1 };
+    d.profile.tab = 'gear'; d.profile.render();
+    const r = document.querySelector('#profBody .record');
+    return r && [...r.querySelectorAll('small, b')].map((e) => e.textContent.trim()).join(' | ');
+  });
+  assert.equal(rec, 'Daily streak | 🔥 2 days | Best 2 days | Medals | 112 | On 4 trails');
   assert.deepEqual(errors, [], 'no page errors');
   console.log('browser smoke ok', JSON.stringify({ ...st, ...end }));
 } finally {

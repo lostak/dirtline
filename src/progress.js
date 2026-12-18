@@ -103,12 +103,15 @@ export class Progress {
     this.unlocked = d.unlocked && typeof d.unlocked === 'object' ? d.unlocked : {};
     this.updated = d.updated || 0;
     this.dailyDone = d.dailyDone || null;
+    // every day you finished the daily trail (UTC day keys), for the streak in the Garage
+    this.dailyDays = new Set(Array.isArray(d.dailyDays) ? d.dailyDays : []);
+    if (this.dailyDone) this.dailyDays.add(this.dailyDone);
     // best medal per trail: 1 bronze, 2 silver, 3 gold
     this.medals = {};
     if (d.medals && typeof d.medals === 'object') for (const [k, v] of Object.entries(d.medals)) if (v >= 1 && v <= 3) this.medals[k] = v | 0;
   }
   toJSON() {
-    return { v: 1, dailyDone: this.dailyDone || null, stats: this.stats, trails: [...this.trails].slice(-3000), places: [...this.places].slice(-500), clearedAt: [...this.clearedAt], medals: this.medals, unlocked: this.unlocked, updated: this.updated };
+    return { v: 1, dailyDone: this.dailyDone || null, dailyDays: [...this.dailyDays].sort().slice(-400), stats: this.stats, trails: [...this.trails].slice(-3000), places: [...this.places].slice(-500), clearedAt: [...this.clearedAt], medals: this.medals, unlocked: this.unlocked, updated: this.updated };
   }
   save(force = false) {
     if (!this.dirty && !force) return;
@@ -122,6 +125,8 @@ export class Progress {
     for (const t of o.trails || []) this.trails.add(t);
     for (const p of o.places || []) this.places.add(p);
     for (const c of o.clearedAt || []) this.clearedAt.add(c);
+    for (const d of o.dailyDays || []) this.dailyDays.add(d);
+    if (o.dailyDone) { this.dailyDays.add(o.dailyDone); if (!this.dailyDone || o.dailyDone > this.dailyDone) this.dailyDone = o.dailyDone; }
     for (const [k, v] of Object.entries(o.medals || {})) if (v >= 1 && v <= 3 && v > (this.medals[k] || 0)) this.medals[k] = v | 0;
     for (const [id, at] of Object.entries(o.unlocked || {})) if (!this.unlocked[id]) this.unlocked[id] = at;
     this.stats.trails = this.trails.size; this.stats.places = this.places.size;
@@ -144,6 +149,9 @@ export class Progress {
     return this.stats[stat] || 0;
   }
   medalOf(trailKey) { return this.medals[trailKey] || 0; }
+  // how many trails you hold each medal on (your best per trail)
+  medalCounts() { const c = { gold: 0, silver: 0, bronze: 0 }; for (const m of Object.values(this.medals)) c[['', 'bronze', 'silver', 'gold'][m]]++; return c; }
+  dailyFinished(day) { if (!day) return; this.dailyDone = day; this.dailyDays.add(day); this.dirty = true; }
 
   // Returns newly unlocked achievements (and any level-ups as { level }).
   check() {
