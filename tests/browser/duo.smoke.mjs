@@ -5,6 +5,8 @@
 // - while rider A rolls down the hill, tab B draws A's bike every frame, moving at A's real speed
 //   (no freezes, no lurches), close behind where A really is, with wheels on B's ground;
 // - when A teleports ("Ride to" / a new trail) B's copy jumps there instead of sliding across;
+// - when A switches apps, B keeps A parked and tagged away; when A is back the tag clears;
+// - a group run A calls shows on B's banner;
 // - when A leaves, B stops drawing them.
 // Run: npm run test:browser
 import assert from 'node:assert/strict';
@@ -89,6 +91,25 @@ try {
   const startX = jumps[0], mid = jumps.filter((x) => Math.abs(x - startX) > 30 && Math.abs(x - to.x) > 30);
   assert.ok(Math.abs(jumps[jumps.length - 1] - to.x) < 30, `B shows A at the new spot (${jumps[jumps.length - 1].toFixed(0)} vs ${to.x.toFixed(0)})`);
   assert.equal(mid.length, 0, `${mid.length} frames drawn part way across`);
+
+  // A switches apps: B keeps A parked, tagged away, in the Riders list too; back again: tag clears
+  const hide = (P, on) => P.page.evaluate((on) => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => on }); document.dispatchEvent(new Event('visibilitychange')); }, on);
+  await hide(A, true);
+  await B.page.waitForFunction(() => { const t = document.querySelector('.rtag'); return t && t.classList.contains('away'); }, null, { timeout: 10000 });
+  await B.page.evaluate(() => { const d = window.__dirtline; d.together.h.togglePanel('crew'); d.together.renderPanel(); });
+  assert.match(await B.page.textContent('#crewList'), /stepped away/);
+  await B.page.evaluate(() => window.__dirtline.together.h.togglePanel('crew'));
+  await hide(A, false);
+  await B.page.waitForFunction(() => { const t = document.querySelector('.rtag'); return t && !t.classList.contains('away'); }, null, { timeout: 10000 });
+  console.log('away: parked and tagged on B, cleared on return');
+
+  // A calls a group run: B's banner names A and the trail; joining takes B to it
+  const called = await A.page.evaluate(() => { const d = window.__dirtline, r = d.together.h.currentRoute(); if (!r) return null; d.together.callGroup(); return r.name; });
+  assert.ok(called, 'A is near a trail to call a group run on');
+  await B.page.waitForFunction(() => !document.getElementById('groupBanner').classList.contains('hide'), null, { timeout: 10000 });
+  const banner = await B.page.textContent('#gbText');
+  assert.ok(banner.includes('Alpha') && banner.includes(called), banner);
+  console.log('group run banner on B:', banner.trim());
 
   // A leaves: B stops drawing them
   await A.page.close();
