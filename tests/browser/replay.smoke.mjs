@@ -179,7 +179,8 @@ try {
     assert.equal((await R(page)).cam, 'auto', 'C cycles on from free to auto');
 
     // F: a photo
-    const pr0 = await page.evaluate(() => window.__dirtline.renderer.getPixelRatio());
+    // dynamic resolution holds still meanwhile: slow CI frames would move it while the photo renders
+    const pr0 = await page.evaluate(() => { const d = window.__dirtline; d.scaler.sample = () => false; return d.renderer.getPixelRatio(); });
     await page.keyboard.press('KeyF');
     await page.waitForFunction(() => window.__dirtline.replay.shotOpen && document.getElementById('shotImg').src.startsWith('blob:'), null, { timeout: 90000 });
     const s1 = await photoStats(page);
