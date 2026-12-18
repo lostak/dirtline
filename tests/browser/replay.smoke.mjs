@@ -51,7 +51,7 @@ try {
   // ---------------- desktop ----------------
   let deskControls;
   {
-    const { page } = await boot(browser, origin, 'desktop', WHISTLER, errors);
+    const { page } = await boot(browser, origin, 'desktop', WHISTLER, errors, { renderEvery: 6 });
     // every time the recorder keeps a frame, log where the bike really is (this rAF runs right after the game's)
     await page.evaluate(() => {
       window.__log = [];
@@ -139,6 +139,8 @@ try {
     await page.evaluate(() => { const e = document.getElementById('rpSeek'); e.value = 0; e.dispatchEvent(new Event('input')); });
     close(await rate(10), 2, 0.3, '2x plays at twice the frame time');
     await page.evaluate(() => { const e = document.getElementById('rpSeek'); e.value = +e.max - 0.1; e.dispatchEvent(new Event('input')); });
+    // the 2x check above may already have played to the end (and stopped): play on from just before the end
+    if (!(await R(page)).playing) await page.keyboard.press('Space');
     await page.waitForFunction(() => !window.__dirtline.replay.player.playing, null, { timeout: 20000 });
     r = await R(page);
     assert.equal(r.t, r.dur, 'stops at the end');
@@ -179,7 +181,7 @@ try {
     // F: a photo
     const pr0 = await page.evaluate(() => window.__dirtline.renderer.getPixelRatio());
     await page.keyboard.press('KeyF');
-    await page.waitForFunction(() => window.__dirtline.replay.shotOpen && document.getElementById('shotImg').src.startsWith('blob:'), null, { timeout: 30000 });
+    await page.waitForFunction(() => window.__dirtline.replay.shotOpen && document.getElementById('shotImg').src.startsWith('blob:'), null, { timeout: 90000 });
     const s1 = await photoStats(page);
     const sc = photoScale(1280, 800, 1);
     assert.deepEqual([s1.w, s1.h], [Math.floor(1280 * sc), Math.floor(800 * sc)], 'photo at twice the screen');
@@ -241,7 +243,7 @@ try {
 
   // ---------------- Pixel 10 ----------------
   for (const view of ['portrait', 'landscape']) {
-    const { page, ctx, ins } = await boot(browser, origin, view, WHISTLER, errors);
+    const { page, ctx, ins } = await boot(browser, origin, view, WHISTLER, errors, { renderEvery: 6 });
     await page.waitForFunction(() => window.__dirtline.recorder.t > 1.2, null, { timeout: 120000 });
     const b0 = await page.evaluate(() => window.__probe('#bReplay'));
     assert.deepEqual(b0, [], `${view}: replay button reachable`);
@@ -280,7 +282,7 @@ try {
     close(r.free.dist, Math.max(1.5, d0 * 40 / 120), 0.02, `${view}: pinch apart zooms in by the spread`);
     // a photo
     await page.locator('#rpShot').tap();
-    await page.waitForFunction(() => window.__dirtline.replay.shotOpen && document.getElementById('shotImg').src.startsWith('blob:'), null, { timeout: 30000 });
+    await page.waitForFunction(() => window.__dirtline.replay.shotOpen && document.getElementById('shotImg').src.startsWith('blob:'), null, { timeout: 90000 });
     const st = await photoStats(page);
     const vw = view === 'portrait' ? [412, 923] : [923, 412], sc = photoScale(vw[0], vw[1], 2.625);
     assert.deepEqual([st.w, st.h], [Math.floor(vw[0] * sc), Math.floor(vw[1] * sc)], `${view}: photo at the phone's full resolution`);

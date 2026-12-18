@@ -161,6 +161,9 @@ async function boot(browser, view, url, errors) {
   });
   await page.addInitScript(() => {
     localStorage.setItem('dirtline:settings', JSON.stringify({ quality: 'low', tutDone: '1', sound: '0', online: '1' }));
+    // this test checks the page, not the picture: draw one frame in 12, or hosted CI's software GL (a frame
+    // takes seconds there) holds every click and tap past its timeout
+    localStorage.setItem('dirtline:renderEvery', '12');
     const T = Date.UTC(2026, 11, 18, 12), RealDate = Date;
     globalThis.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [T])); } static now() { return T; } };
     let a = 12345;

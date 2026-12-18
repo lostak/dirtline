@@ -49,7 +49,7 @@ const reachAll = (page, root) => page.evaluate((root) => {
 try {
   // ---------------- desktop ----------------
   {
-    const { page } = await bootPicker(browser, origin, 'desktop', '', errors, {}, SEED);
+    const { page } = await bootPicker(browser, origin, 'desktop', '', errors, { renderEvery: 6 }, SEED);   // 1 frame in 6 drawn: hosted CI's software GL
     await page.waitForSelector('#dailyGo');
     const card = await page.textContent('#list .daily');
     assert.match(card, /Daily #8/); assert.match(card, /Golden hour/); assert.match(card, /🔥 2/, 'streak of two (16th, 17th) on the map card');
@@ -145,7 +145,7 @@ try {
 
   // ---------------- Pixel 10 ----------------
   for (const view of ['portrait', 'landscape']) {
-    const { page, ins } = await bootPicker(browser, origin, view, '', errors, {}, SEED);
+    const { page, ins } = await bootPicker(browser, origin, view, '', errors, { renderEvery: 6 }, SEED);
     await page.waitForSelector('#dailyGo');
     for (const sel of ['#dailyGo', '#dailyCal']) assert.deepEqual(await page.evaluate((s) => { document.querySelector(s).scrollIntoView({ block: 'center' }); return window.__probe(s); }, sel), [], `${view} ${sel}`);
     await page.locator('#dailyCal').tap();

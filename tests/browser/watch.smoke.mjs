@@ -11,7 +11,7 @@ const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable
 const errors = [];
 try {
   for (const view of ['portrait', 'landscape', 'desktop']) {
-    const { page, ctx } = await boot(browser, origin, view, WHISTLER, errors);
+    const { page, ctx } = await boot(browser, origin, view, WHISTLER, errors, { renderEvery: 6 });   // 1 frame in 6 drawn: hosted CI's software GL
     const res = await page.evaluate(() => {
       const bar = document.getElementById('watchBar');
       document.getElementById('wbText').innerHTML = 'Watching <b>LoamyFox42Long</b> · 34 km/h';
