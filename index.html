@@ -332,6 +332,13 @@ body.touch #prompt{bottom:calc(190px + var(--sab))}
   #stick{width:130px;height:130px}
   #bHop{width:80px;height:80px}
 }
+/* one row height per list (Bradley, Dec 18 2026: "consistent height between rows - across everything"): long text truncates inside the row */
+#list .card{height:96px;box-sizing:border-box;overflow:hidden}#list .card b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#list .card .meta{flex-wrap:nowrap;overflow:hidden;white-space:nowrap}#list .card .meta>span{flex:none}#list .card .meta>span:last-child{flex:0 1 auto;overflow:hidden;text-overflow:ellipsis}
+#list .card p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;line-height:17px;max-height:34px}
+.trow{height:62px;box-sizing:border-box;overflow:hidden}.trow .mt{flex:none}
+.lb li{height:36px;min-height:0!important;box-sizing:border-box;overflow:hidden}
+#profBody .ach{height:82px;box-sizing:border-box;overflow:hidden}#profBody .ach .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#profBody .ach .nm small{display:inline}
 </style>
 </head>
 <body>
