@@ -160,6 +160,19 @@ function shade(g, fn) {
   g.setAttribute('color', new THREE.BufferAttribute(a, 3));
   return g;
 }
+// Foliage reads as a soft mass, not as flat facets: each normal leans (by k) toward the crown's own smooth surface
+// normal, fn(x, y, z) -> [nx, ny, nz]. Silhouettes stay ragged; only the lighting across them goes round.
+export function softNormals(g, fn, k = 0.7) {
+  const P = g.attributes.position, N = g.attributes.normal;
+  for (let i = 0; i < P.count; i++) {
+    const s = fn(P.getX(i), P.getY(i), P.getZ(i)), sl = Math.hypot(s[0], s[1], s[2]) || 1;
+    const x = N.getX(i) * (1 - k) + (s[0] / sl) * k, y = N.getY(i) * (1 - k) + (s[1] / sl) * k, z = N.getZ(i) * (1 - k) + (s[2] / sl) * k, l = Math.hypot(x, y, z) || 1;
+    N.setXYZ(i, x / l, y / l, z / l);
+  }
+  return g;
+}
+// a cone's smooth normal (radius r at its base, height h): outward and up by the cone's slope
+const coneNormal = (r, h) => (x, y, z) => { const d = Math.hypot(x, z); return d < 1e-4 ? [0, 1, 0] : [(x / d) * h, r, (z / d) * h]; };
 const lin = (hex) => { const c = new THREE.Color(hex); return [c.r, c.g, c.b]; };
 const mixc = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 function tier(r, y, h, sides, seed) {
@@ -212,33 +225,36 @@ export function treeGeometries() {
   if (treeGeos) return treeGeos;
   const bark = lin('#4a3626'), barkDark = lin('#2e2118');
   const trunk = (r0, r1, h) => shade(new THREE.CylinderGeometry(r0, r1, h, 4, 1, true).translate(0, h / 2, 0), (x, y) => mixc(barkDark, bark, Math.min(1, y / h)));
-  // conifer: five tiers, darkest at the base and inside, lighter at the tips and toward the top
+  // conifer: six overlapping whorls of drooping branches (a spruce's layered skirt, not a stack of cones),
+  // darkest at the base and inside, lighter at the tips and toward the top
   const dark = lin('#132817'), mid = lin('#24462b'), tip = lin('#4f7a43');
   const cparts = [trunk(0.11, 0.2, 2.4)];
-  const tiers = [[2.3, 1.6, 3.6], [1.8, 3.4, 3.2], [1.3, 5.1, 2.8], [0.8, 6.6, 2.5]];
-  tiers.forEach(([r, y, h], i) => cparts.push(shade(tier(r, y, h, 7, i), (x, py, z) => {
+  const tiers = [[2.4, 1.5, 2.8], [2.05, 2.7, 2.6], [1.7, 3.9, 2.4], [1.35, 5.0, 2.25], [1.0, 6.1, 2.1], [0.62, 7.2, 2.0]];
+  tiers.forEach(([r, y, h], i) => cparts.push(softNormals(shade(tier(r, y, h, 7, i), (x, py, z) => {
     const rad = Math.hypot(x, z) / r, up = (py - y) / h;                   // 0 inside .. 1 at the branch tips
-    const c = mixc(dark, mid, Math.min(1, 0.35 + up * 0.5 + i * 0.08));
-    return mixc(c, tip, Math.max(0, rad - 0.55) * 0.9 * (0.6 + i * 0.1));
-  })));
+    const c = mixc(dark, mid, Math.min(1, 0.35 + up * 0.5 + i * 0.055));
+    return mixc(c, tip, Math.max(0, rad - 0.55) * 0.9 * (0.6 + i * 0.07));
+  }), coneNormal(r, h))));
   const conifer = mergeGeoms(cparts); conifer.computeBoundingSphere();
   // broadleaf: a trunk and a lumpy crown of three blobs, lit from above
   const leafDark = lin('#2d4a1f'), leaf = lin('#4f7a2e'), leafTip = lin('#86a54a');
-  const blob = (r, x, y, z, k) => {
-    const g = new THREE.IcosahedronGeometry(r, 0); const P = g.attributes.position;
+  const blob = (r, x, y, z, k, detail = 0) => {
+    const g = new THREE.IcosahedronGeometry(r, detail); const P = g.attributes.position;
     for (let i = 0; i < P.count; i++) { const j = 1 + 0.1 * Math.sin(P.getX(i) * 3.1 + k) * Math.cos(P.getZ(i) * 2.7 - k); P.setXYZ(i, P.getX(i) * j, P.getY(i) * j * 0.86, P.getZ(i) * j); }
-    return shade(g.translate(x, y, z), (px, py, pz) => { const up = (py - y) / r, side = Math.hypot(px - x, pz - z) / r; return mixc(mixc(leafDark, leaf, 0.5 + up * 0.5), leafTip, Math.max(0, up) * 0.45 + side * 0.12); });
+    return softNormals(shade(g.translate(x, y, z), (px, py, pz) => { const up = (py - y) / r, side = Math.hypot(px - x, pz - z) / r; return mixc(mixc(leafDark, leaf, 0.5 + up * 0.5), leafTip, Math.max(0, up) * 0.45 + side * 0.12); }),
+      (px, py, pz) => [px - x, (py - y) / 0.74, pz - z]);
   };
-  const broad = mergeGeoms([trunk(0.12, 0.22, 3.6), blob(2.1, 0, 4.7, 0, 0), blob(1.7, 1.0, 5.8, 0.5, 1.7), blob(1.6, -0.9, 6.0, -0.6, 3.1)]); broad.computeBoundingSphere();
+  // near: rounder, lumpier crowns (one subdivision; the lumps come from the noise below at 4x the facets)
+  const broad = mergeGeoms([trunk(0.12, 0.22, 3.6), blob(2.1, 0, 4.7, 0, 0, 1), blob(1.7, 1.0, 5.8, 0.5, 1.7, 1), blob(1.6, -0.9, 6.0, -0.6, 3.1, 1)]); broad.computeBoundingSphere();
   // far versions (a third of the triangles): same silhouette and colours, fewer facets
-  const coniferLo = mergeGeoms([[2.3, 1.6, 4.4], [1.6, 3.9, 3.6], [0.95, 6.0, 3.1]].map(([r, y, h], i) => shade(tier(r, y, h, 5, i), (x, py, z) => mixc(mixc(dark, mid, 0.45 + i * 0.12 + (py - y) / h * 0.3), tip, Math.max(0, Math.hypot(x, z) / r - 0.6) * 0.6))));
+  const coniferLo = mergeGeoms([[2.3, 1.6, 4.4], [1.6, 3.9, 3.6], [0.95, 6.0, 3.1]].map(([r, y, h], i) => softNormals(shade(tier(r, y, h, 5, i), (x, py, z) => mixc(mixc(dark, mid, 0.45 + i * 0.12 + (py - y) / h * 0.3), tip, Math.max(0, Math.hypot(x, z) / r - 0.6) * 0.6)), coneNormal(r, h))));
   coniferLo.computeBoundingSphere();
   const broadLo = mergeGeoms([blob(2.3, 0, 5.2, 0, 0.8)]); broadLo.computeBoundingSphere();
   // distant versions (past TREE_LOD.far): a four-sided spire and an eight-faced crown, a few pixels tall there
-  const coniferFar = mergeGeoms([shade(tier(2.0, 1.2, 7.6, 4, 0), (x, py, z) => mixc(mixc(dark, mid, 0.5 + (py - 1.2) / 7.6 * 0.35), tip, Math.max(0, Math.hypot(x, z) / 2 - 0.6) * 0.5))]);
+  const coniferFar = mergeGeoms([softNormals(shade(tier(2.0, 1.2, 7.6, 4, 0), (x, py, z) => mixc(mixc(dark, mid, 0.5 + (py - 1.2) / 7.6 * 0.35), tip, Math.max(0, Math.hypot(x, z) / 2 - 0.6) * 0.5)), coneNormal(2.0, 7.6))]);
   coniferFar.computeBoundingSphere();
   const oct = new THREE.OctahedronGeometry(2.3, 0); oct.scale(1, 0.86, 1); oct.translate(0, 5.2, 0);
-  const broadFar = mergeGeoms([shade(oct, (px, py) => mixc(leafDark, leaf, 0.5 + (py - 5.2) / 2 * 0.5))]); broadFar.computeBoundingSphere();
+  const broadFar = mergeGeoms([softNormals(shade(oct, (px, py) => mixc(leafDark, leaf, 0.5 + (py - 5.2) / 2 * 0.5)), (px, py, pz) => [px, (py - 5.2) / 0.74, pz])]); broadFar.computeBoundingSphere();
   return (treeGeos = { conifer, broad, coniferLo, broadLo, coniferFar, broadFar });
 }
 // wind: the top of every tree sways a little, each on its own phase (cheap: a few lines in the vertex shader)
@@ -250,8 +266,9 @@ export function treeMaterial(edge = null) {
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uWind = wind;
     if (edge) { sh.uniforms.uEdge = edge; sh.uniforms.uCenter = edge.center; }
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWind;' + (edge ? '\nuniform vec2 uEdge;\nuniform vec2 uCenter;' : ''))
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWind;\nvarying vec3 vTreeP;' + (edge ? '\nuniform vec2 uEdge;\nuniform vec2 uCenter;' : ''))
       .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vTreeP = position;
         #ifdef USE_INSTANCING
           float ph = instanceMatrix[3].x * 0.21 + instanceMatrix[3].z * 0.17;
           float bend = max(0.0, transformed.y - 1.2) * 0.012;
@@ -259,8 +276,25 @@ export function treeMaterial(edge = null) {
           transformed.z += cos(uWind * 1.1 + ph * 1.3) * bend * 0.7;
           ${edge ? 'transformed *= clamp((uEdge.x - distance(instanceMatrix[3].xz, uCenter)) / uEdge.y, 0.0, 1.0);' : ''}
         #endif`);
+    // foliage up close: clumps of light and shadow across every crown (needle sprays, leaf bunches), so a crown
+    // reads as foliage rather than painted plastic; faded out where it would shimmer
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+        varying vec3 vTreeP;
+        float fh(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+        float fn3(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(mix(fh(i), fh(i + vec3(1, 0, 0)), f.x), mix(fh(i + vec3(0, 1, 0)), fh(i + vec3(1, 1, 0)), f.x), f.y),
+                     mix(mix(fh(i + vec3(0, 0, 1)), fh(i + vec3(1, 0, 1)), f.x), mix(fh(i + vec3(0, 1, 1)), fh(i + vec3(1, 1, 1)), f.x), f.y), f.z); }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        {
+          float leafy = step(diffuseColor.r * 1.12, diffuseColor.g);
+          vec3 q = vTreeP * 2.2;
+          float far = smoothstep(0.35, 1.1, length(fwidth(q)));
+          float fine = 1.0 - smoothstep(0.12, 0.4, length(fwidth(q * 3.3)));
+          float n = fn3(q) * 0.55 + fn3(q * 3.3 + 7.1) * (0.3 + 0.15 * fine) + (fn3(q * 9.0 + 3.3) - 0.5) * 0.3 * fine;
+          diffuseColor.rgb *= mix(1.0, 0.68 + n * 0.62, leafy * (1.0 - far));
+        }`);
   };
-  m.customProgramCacheKey = () => (edge ? 'dirtline-tree-edge' : 'dirtline-tree');
+  m.customProgramCacheKey = () => (edge ? 'dirtline-tree2-edge' : 'dirtline-tree2');
   return m;
 }
 
