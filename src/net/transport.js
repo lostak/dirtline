@@ -37,23 +37,32 @@ export class LocalTransport {
 }
 
 export class SupabaseTransport {
-  constructor(client) { this.kind = 'online'; this.client = client; this.handlers = []; this.peerHandlers = []; }
+  constructor(client) { this.kind = 'online'; this.client = client; this.handlers = []; this.peerHandlers = []; this.statusHandlers = []; }
   async join(room, me) {
     this.me = me;
-    this.ch = this.client.channel('dirtline:' + room, { config: { presence: { key: me.id }, broadcast: { self: false } } });
-    this.ch.on('broadcast', { event: 'm' }, ({ payload }) => { if (payload && (!payload.to || payload.to === me.id)) for (const h of this.handlers) h(payload, payload.from); });
-    this.ch.on('presence', { event: 'sync' }, () => {
-      const st = this.ch.presenceState();
+    const ch = this.ch = this.client.channel('dirtline:' + room, { config: { presence: { key: me.id }, broadcast: { self: false } } });
+    ch.on('broadcast', { event: 'm' }, ({ payload }) => { if (payload && (!payload.to || payload.to === me.id)) for (const h of this.handlers) h(payload, payload.from); });
+    ch.on('presence', { event: 'sync' }, () => {
+      const st = ch.presenceState();
       const list = Object.values(st).map((v) => v[v.length - 1]).filter((p) => p && p.id !== me.id);
       for (const h of this.peerHandlers) h(list);
     });
+    // The library rejoins by itself after a drop and calls back SUBSCRIBED again: track again then
+    // (presence is per connection) and report live; an error or close after joining means reconnecting.
+    let joined = false;
     await new Promise((res, rej) => {
       const t = setTimeout(() => rej(new Error('TIMED_OUT')), 12000);
-      this.ch.subscribe((s) => { if (s === 'SUBSCRIBED') { clearTimeout(t); this.ch.track(this.me); res(); } else if (s === 'CHANNEL_ERROR' || s === 'TIMED_OUT') { clearTimeout(t); rej(new Error(s)); } });
+      ch.subscribe((s) => {
+        if (this.ch !== ch) return;                          // left already
+        if (s === 'SUBSCRIBED') { clearTimeout(t); joined = true; Promise.resolve(ch.track(this.me)).catch(() => {}); this.status('live'); res(); }
+        else if (s === 'CHANNEL_ERROR' || s === 'TIMED_OUT' || s === 'CLOSED') { if (joined) this.status('reconnecting'); else { clearTimeout(t); rej(new Error(s)); } }
+      });
     });
   }
+  status(s) { if (s !== this.st) { this.st = s; for (const h of this.statusHandlers) h(s); } }
+  onStatus(fn) { this.statusHandlers.push(fn); }
   send(msg) { if (this.ch) this.ch.send({ type: 'broadcast', event: 'm', payload: { ...msg, from: this.me.id } }); }
-  update(me) { this.me = me; if (this.ch) this.ch.track(me); }
+  update(me) { this.me = me; if (this.ch) Promise.resolve(this.ch.track(me)).catch(() => {}); }
   onMessage(fn) { this.handlers.push(fn); }
   onPeers(fn) { this.peerHandlers.push(fn); }
   leave() { if (this.ch) { const ch = this.ch; this.ch = null; Promise.resolve().then(() => ch.untrack()).catch(() => {}); Promise.resolve(this.client.removeChannel(ch)).catch(() => {}); } }

@@ -10,6 +10,10 @@ export const DRAW_M = 1800;          // riders further than this are listed, not
 export const MAX_SHOWN = 24;         // nearest riders drawn; the rest only counted
 export const CELL = 0.1;             // degrees per public room cell
 export const GROUP_LEAD = 15000;     // ms between calling a group run and the gate dropping
+export const HEAL_MS = 20000;        // a room that has been reconnecting this long is rebuilt from scratch
+export const AWAY_KEEP = 10 * 60000; // a rider who switched apps stays parked on the mountain this long
+export const QUIET_MS = 12000;       // a rider who stops sending (and didn't say they were away) is hidden after this
+export const CLOCK_TRUST = 2000;     // a group-run start time from a clock this close to ours is used as is
 export const REACTIONS = ['🔥', '🤙', '👏', '😮', '💀', '🙌'];
 const INVITE_ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
@@ -36,16 +40,16 @@ export const roomFor = ({ cell, crew }) => (crew ? `crew-${crew}` : `pub-${cell}
 const r1 = (v) => Math.round(v * 10) / 10, r2 = (v) => Math.round(v * 100) / 100, r3 = (v) => Math.round(v * 1000) / 1000;
 const r7 = (v) => Math.round(v * 1e7) / 1e7;
 // One rider's state, ~80 bytes of JSON: [t, lat, lon, alt, yaw, speed, pitch, lean, flags, crouch]
-export const F_CRASH = 1, F_AIR = 2, F_LIFT = 4, F_RUN = 8;
+export const F_CRASH = 1, F_AIR = 2, F_LIFT = 4, F_RUN = 8, F_AWAY = 16;
 export function encodeState(s, t) {
   return [Math.round(t), r7(s.lat), r7(s.lon), r2(s.y), r3(s.yaw), r1(s.speed || 0), r2(s.pitch || 0), r2(s.lean || 0),
-    (s.crashed ? F_CRASH : 0) | (s.air ? F_AIR : 0) | (s.lift ? F_LIFT : 0) | (s.run ? F_RUN : 0), r2(s.crouch || 0)];
+    (s.crashed ? F_CRASH : 0) | (s.air ? F_AIR : 0) | (s.lift ? F_LIFT : 0) | (s.run ? F_RUN : 0) | (s.away ? F_AWAY : 0), r2(s.crouch || 0)];
 }
 export function decodeState(a) {
   if (!Array.isArray(a) || a.length < 9 || !a.slice(0, 8).every(Number.isFinite)) return null;
   const [t, lat, lon, y, yaw, speed, pitch, lean, fl, crouch] = a;
   if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
-  return { t, lat, lon, y, yaw, speed, pitch, lean, crashed: !!(fl & F_CRASH), air: !!(fl & F_AIR), lift: !!(fl & F_LIFT), run: !!(fl & F_RUN), crouch: crouch || 0 };
+  return { t, lat, lon, y, yaw, speed, pitch, lean, crashed: !!(fl & F_CRASH), air: !!(fl & F_AIR), lift: !!(fl & F_LIFT), run: !!(fl & F_RUN), away: !!(fl & F_AWAY), crouch: crouch || 0 };
 }
 
 const lerp = (a, b, k) => a + (b - a) * k;
@@ -111,7 +115,7 @@ export class Interp {
     const L = b[n - 1];
     if (t >= L.t) {
       // coasting: carry on at the last velocity for a moment, then hold
-      if (n < 2 || L.crashed) return L;
+      if (n < 2 || L.crashed || L.away) return L;
       const P = b[n - 2], dt = L.t - P.t || 1, e = Math.min(t - L.t, EXTRAP);
       const dy = wrap(L.yaw - P.yaw);
       return { ...L, x: L.x + (L.x - P.x) / dt * e, z: L.z + (L.z - P.z) / dt * e, y: L.y + (L.y - P.y) / dt * e, yaw: L.yaw + Math.max(-0.6, Math.min(0.6, dy / dt * e)) };
@@ -178,6 +182,9 @@ export class Crew {
     this.group = null;               // { key, name, at, by, byId, results: Map id → { name, time } , joined }
     this.cell = null; this.crew = null; this.room = null; this.t = null;
     this.lastSend = 0; this.lastMoved = 0; this.joining = null;
+    this.status = 'off';             // off | joining | live | reconnecting
+    this.downSince = 0; this.away = false; this.lastState = null; this.known = new Set(); this.knownUntil = 0;
+    this.later = opts.later || ((fn, ms) => setTimeout(fn, ms));
   }
   get count() { return this.peers.size + 1; }
   get joined() { return !!this.t; }
@@ -201,29 +208,59 @@ export class Crew {
     const t = this.makeTransport();
     t.onMessage((m, from) => { if (this.t === t) this.receive(m, from); });
     t.onPeers((list) => { if (this.t === t) this.syncPeers(list); });
+    if (t.onStatus) t.onStatus((st) => { if (this.t === t) this.setStatus(st); });
     this.t = t;
+    this.setStatus('joining');
     this.onChange('room');
     try { await t.join(room, this.me); } catch (e) {
       try { t.leave(); } catch { /* never joined */ }   // don't leave a half-open channel retrying in the background
-      if (this.t === t) { this.t = null; this.room = null; }
+      if (this.t === t) { this.t = null; this.room = null; this.setStatus('off'); }
       this.onChange('error', e); throw e;
     }
+    if (this.t === t) this.setStatus('live');
   }
-  leaveRoom() { if (this.t) { try { this.t.leave(); } catch { /* gone */ } } this.t = null; this.room = null; if (this.peers.size) { this.peers.clear(); this.onChange('peers'); } }
+  setStatus(st) {
+    if (st === this.status) return;
+    const was = this.status;
+    this.status = st;
+    if (st === 'reconnecting') this.downSince = this.clock();
+    if (st === 'live' && was === 'reconnecting') { this.lastSend = -Infinity; this.reannounce(); }   // back: catch everyone up
+    this.onChange('status', st);
+  }
+  // Called every frame: a room stuck reconnecting (the library's own retries gave up, or the socket died
+  // while the tab slept) is rebuilt, quietly: riders still there don't show up as "joined" again.
+  heal() {
+    if (this.status !== 'reconnecting' || !this.room || this.healing || this.clock() - this.downSince < HEAL_MS) return null;
+    this.healing = true;
+    return this.switchTo(this.room).catch(() => { this.downSince = this.clock(); }).finally(() => { this.healing = false; });
+  }
+  leaveRoom() {
+    if (this.t) { try { this.t.leave(); } catch { /* gone */ } }
+    this.t = null; this.room = null; this.status = 'off';
+    if (this.peers.size) { this.known = new Set(this.peers.keys()); this.knownUntil = this.clock() + 15000; this.peers.clear(); this.onChange('peers'); }
+  }
   leave() { this.leaveRoom(); this.cell = null; this.group = null; }
   rename(name, colors = {}) { Object.assign(this.me, { name }, colors); if (this.t) this.t.update(this.me); }
 
   syncPeers(list) {
     const ids = new Set(list.map((p) => p.id)), joined = [], left = [];
     for (const [id, p] of this.peers) if (!ids.has(id)) { this.peers.delete(id); left.push(p.name); }
+    const fresh = [];
     for (const p of list) {
       if (!p || !p.id) continue;
       const cur = this.peers.get(p.id);
       const look = { frame: String(p.frame || ''), jersey: String(p.jersey || ''), helmet: String(p.helmet || ''), rims: String(p.rims || '') };
-      if (!cur) { this.peers.set(p.id, { id: p.id, name: String(p.name || 'Rider').slice(0, 16), ...look, interp: new Interp() }); joined.push(p.name); }
+      if (!cur) {
+        this.peers.set(p.id, { id: p.id, name: String(p.name || 'Rider').slice(0, 16), ...look, interp: new Interp() });
+        fresh.push(p.id);
+        if (!(this.known.has(p.id) && this.clock() < this.knownUntil)) joined.push(p.name);   // back after our own reconnect: not news
+      }
       else Object.assign(cur, { name: String(p.name || cur.name).slice(0, 16), ...look });
     }
-    if (joined.length) this.lastSend = -Infinity;   // say where you are straight away, don't make them wait
+    const g = this.group;   // a call or a time that arrived before we knew who sent it: name it now
+    if (g) { const p = this.peers.get(g.byId); if (p) g.by = p.name; for (const [id, r] of g.results) { const q = this.peers.get(id); if (q) r.name = q.name; } }
+    if (fresh.length) this.lastSend = -Infinity;   // say where you are straight away, don't make them wait
+    for (const id of fresh) this.reannounce(id);
     for (const n of joined) this.addFeed({ name: n, text: 'joined', kind: 'join' });
     for (const n of left) this.addFeed({ name: n, text: 'left', kind: 'leave' });
     this.onChange('peers');
@@ -235,14 +272,19 @@ export class Crew {
       let q = p; if (!q) { q = { id: from, name: 'Rider', interp: new Interp() }; this.peers.set(from, q); }
       q.interp.push(s, this.clock()); q.recv = this.clock();
     } else if (m.type === 'group') {
-      const at = Number(m.at), now = this.now();
-      if (!(at > now - 2000 && at < now + 60000) || typeof m.key !== 'string') return;
-      if (this.group && !this.groupOver() && this.group.key !== m.key) return;   // one at a time
-      this.group = { key: m.key.slice(0, 120), name: String(m.name || 'Trail').slice(0, 60), at, by: name, byId: from, results: new Map(), joined: false };
+      const at = groupStart(m, this.now()); if (at == null || typeof m.key !== 'string') return;
+      const key = m.key.slice(0, 120);
+      if (this.group && !this.groupOver()) {
+        if (this.group.key !== key) return;                    // one at a time
+        if (this.group.byId === from && !this.group.joined) this.group.at = at;   // a repeat from the caller: same run
+        return;
+      }
+      this.group = { key, name: String(m.name || 'Trail').slice(0, 60), at, by: name, byId: from, results: new Map(), joined: false };
       this.onChange('group');
     } else if (m.type === 'fin') {
       const g = this.group, time = Number(m.time);
       if (!g || m.key !== g.key || !(time > 0 && time < 3600)) return;
+      if (g.results.has(from) && g.results.get(from).time === time) return;   // a repeat
       g.results.set(from, { name, time });
       this.addFeed({ name, text: `finished ${g.name} in ${fmt(time)}`, kind: 'fin' });
       this.onChange('group');
@@ -254,6 +296,8 @@ export class Crew {
 
   // Every frame with the local rider (geo + pose). Sends only when someone is there to see it.
   tick(s) {
+    this.lastState = s;
+    if (this.away) this.setAway(false);
     if (!this.t || !this.peers.size) return;
     const now = this.clock();
     if (s.speed > 0.5 || s.air || s.lift) this.lastMoved = now;
@@ -261,6 +305,23 @@ export class Crew {
     if (now - this.lastSend < 1000 / hz) return;
     this.lastSend = now;
     this.t.send({ type: 's', d: encodeState(s, now) });
+  }
+  // The tab went to the background (phone: switched apps) or came back. Frames stop while hidden, so
+  // say so now: the others keep you parked where you are instead of dropping you as gone quiet.
+  setAway(on) {
+    on = !!on; if (on === this.away) return;
+    this.away = on;
+    if (this.t && this.peers.size && this.lastState) { this.lastSend = this.clock(); this.t.send({ type: 's', d: encodeState({ ...this.lastState, speed: 0, away: on }, this.clock()) }); }
+  }
+  send(msg, to) { if (this.t) this.t.send(to ? { ...msg, to } : msg); }
+  // Catch a newcomer (or everyone, after a reconnect) up on the group run: the caller repeats the call
+  // while the gate is still to drop, and everyone repeats their own finish time.
+  reannounce(to) {
+    const g = this.group; if (!g || this.groupOver()) return;
+    const now = this.now();
+    if (g.byId === this.me.id && now < g.at + 20000) this.send({ type: 'group', key: g.key, name: g.name, at: g.at, in: g.at - now }, to);
+    const mine = g.results.get(this.me.id);
+    if (mine) this.send({ type: 'fin', key: g.key, time: mine.time }, to);
   }
   // metres to the closest other rider (0 when one hasn't said where they are yet: assume close)
   nearest(lat, lon) {
@@ -274,7 +335,7 @@ export class Crew {
   callGroup(key, name, lead = GROUP_LEAD) {
     const at = this.now() + lead;
     this.group = { key, name, at, by: this.me.name, byId: this.me.id, results: new Map(), joined: true, mine: true };
-    if (this.t) this.t.send({ type: 'group', key, name, at });
+    this.send({ type: 'group', key, name, at, in: lead });
     this.onChange('group');
     return this.group;
   }
@@ -283,7 +344,8 @@ export class Crew {
     const g = this.group;
     if (!g || g.key !== key || !g.joined) return null;
     g.results.set(this.me.id, { name: this.me.name, time, you: true });
-    if (this.t) this.t.send({ type: 'fin', key, time });
+    this.send({ type: 'fin', key, time });
+    this.later(() => { if (this.group === g) this.send({ type: 'fin', key, time }); }, 2000);   // broadcasts can drop: say it twice
     this.onChange('group');
     return this.standings();
   }
@@ -296,12 +358,24 @@ export class Crew {
   riders(now = this.clock()) {
     const out = [];
     for (const p of this.peers.values()) {
-      if (!p.interp.buf.length) continue;
-      if (now - (p.recv || 0) > 12000) continue;   // gone quiet: don't draw a frozen rider
+      const last = p.interp.latest; if (!last) continue;
+      if (now - (p.recv || 0) > (last.away ? AWAY_KEEP : QUIET_MS)) continue;   // gone quiet: don't draw a frozen rider
       const st = p.interp.sample(now);
+      if (st) st.away = last.away;
       if (st) out.push({ id: p.id, name: p.name, frame: p.frame, jersey: p.jersey, helmet: p.helmet, rims: p.rims, s: st });
     }
     return out;
   }
+}
+// When a group run's gate drops, on our clock. The call carries the start on the caller's wall clock
+// (at) and how long until then (in). Phone and PC clocks are usually within a fraction of a second, so
+// at is used when it agrees with in; a device whose clock is off would otherwise start the race early or
+// never, so then in (counted from when the call arrived) wins. Returns null for a stale or bogus call.
+export function groupStart(m, now) {
+  const at = Number(m.at), inMs = Number(m.in);
+  let t = Number.isFinite(inMs) && inMs > -20000 && inMs < 60000 ? now + inMs : null;
+  if (Number.isFinite(at) && (t == null ? at > now - 2000 && at < now + 60000 : Math.abs(at - t) <= CLOCK_TRUST)) t = at;
+  if (t == null || t < now - 20000 || t > now + 60000) return null;
+  return t;
 }
 function fmt(t) { const m = Math.floor(t / 60), s = t - m * 60; return `${m}:${s < 10 ? '0' : ''}${s.toFixed(2)}`; }
