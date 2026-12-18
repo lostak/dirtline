@@ -933,6 +933,10 @@ export class World {
     for (const [, ch, lod] of want) {
       if (!ch.built[lod]) {
         if (builds && performance.now() - t0 > budgetMs) { left = true; continue; }
+        // while riding, the far versions trickle in (one per 50 ms): a backlog of them right after the start
+        // must not cost a build every frame; the full versions near the rider never wait
+        if (lod === 1 && budgetMs <= 3 && t0 - (this.lastFarBuild || -1e9) < 50) { left = true; continue; }
+        if (lod === 1) this.lastFarBuild = t0;
         builds++;
       }
       this.setDressLod(ch, lod);
