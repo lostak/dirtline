@@ -113,6 +113,20 @@ export class DetailIndex {
     for (const it of a) { const v = itemHeight(it, x, z); if (v > h) h = v; }
     return h;
   }
+  // take items out (e.g. where a bridge deck now carries the trail); cheap: only their own cells are touched
+  drop(items) {
+    if (!items.length) return;
+    const gone = new Set(items), c = this.cell;
+    this.items = this.items.filter((it) => !gone.has(it));
+    for (const it of gone) {
+      const R = it.kind === 'rock' ? it.r : it.len / 2 + 0.2;
+      for (let cx = Math.floor((it.x - R) / c); cx <= Math.floor((it.x + R) / c); cx++)
+        for (let cz = Math.floor((it.z - R) / c); cz <= Math.floor((it.z + R) / c); cz++) {
+          const k = cx * 73856093 ^ cz * 19349663, a = this.map.get(k);
+          if (a) { const b = a.filter((x) => !gone.has(x)); if (b.length) this.map.set(k, b); else this.map.delete(k); }
+        }
+    }
+  }
   // items whose centre is within R of (x, z)
   near(x, z, R, out = []) {
     const c = this.cell, r = Math.ceil(R / c), cx0 = Math.floor(x / c), cz0 = Math.floor(z / c), R2 = R * R, seen = new Set();

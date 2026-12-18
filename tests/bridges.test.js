@@ -1,0 +1,143 @@
+// Trail bridges (src/bridges.js): where trails cross mapped streams and rivers, a plank deck along the trail,
+// long enough for the creek (longer when crossing at an angle), high enough to clear it (arching if the banks
+// are too low), ridden by the bike through terrain.height, ramps at both ends.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from '../vendor/three.module.min.js';
+import { planBridges, resolveBridge, deckY, Bridges, BRIDGE, box, bridgeMesh, pieces, TOP_EDGES } from '../src/bridges.js';
+import { TestTerrain } from '../src/terrain.js';
+
+const trail = (pts, kind = 'mtb', width = 1.3, name = 'Creek Run') => ({ name, kind, width, pts: pts.map(([x, z]) => ({ x, z })) });
+const creek = (pts, w = 2.2, cls = 'stream') => ({ cls, w, pts });
+
+test('planBridges: one bridge per crossing, sized to the creek and the crossing angle', () => {
+  // trail runs north-south through x = 0; stream runs east-west along z = 10
+  const b = planBridges([trail([[0, -20], [0, 40]])], [creek([[-30, 10], [30, 10]])]);
+  assert.equal(b.length, 1);
+  const [B] = b;
+  assert.ok(Math.abs(B.cx) < 1e-9 && Math.abs(B.cz - 10) < 1e-9, 'centred on the crossing');
+  assert.ok(Math.abs(B.L - Math.max(BRIDGE.MIN_LEN, 2.2 + 2 * BRIDGE.END)) < 1e-9, `length ${B.L}`);
+  assert.ok(Math.abs(B.x0) < 1e-9 && Math.abs(B.x1) < 1e-9 && Math.abs(Math.abs(B.z1 - B.z0) - B.L) < 1e-9, 'along the trail');
+  assert.ok(Math.abs(B.hw - (1.3 / 2 + 0.35)) < 1e-9); assert.equal(B.river, false);
+  // a river at 45°: span = width / sin 45° + both ends
+  const [R] = planBridges([trail([[0, -50], [0, 50]])], [creek([[-30, -30], [30, 30]], 7, 'river')]);
+  assert.ok(Math.abs(R.L - (7 / Math.SQRT1_2 + 2 * BRIDGE.END)) < 1e-9, `river span ${R.L}`); assert.equal(R.river, true);
+  // ditches go through a culvert; parallel lines never cross; lifts and ski runs don't get bridges
+  assert.equal(planBridges([trail([[0, -20], [0, 40]])], [creek([[-30, 10], [30, 10]], 1, 'ditch')]).length, 0);
+  assert.equal(planBridges([trail([[0, -20], [0, 40]])], [creek([[5, -30], [5, 30]])]).length, 0);
+  assert.equal(planBridges([trail([[0, -20], [0, 40]], 'aerialway'), trail([[0, -20], [0, 40]], 'run')], [creek([[-30, 10], [30, 10]])]).length, 0);
+  // two trails sharing a line over the creek, and a creek wiggling across a trail twice within MERGE: one bridge
+  assert.equal(planBridges([trail([[0, -20], [0, 40]]), trail([[0.5, -20], [0.5, 40]], 'path')], [creek([[-30, 10], [30, 10]])]).length, 1);
+  assert.equal(planBridges([trail([[0, -20], [0, 40]])], [creek([[-30, 10], [2, 10], [2, 13], [-30, 13]])]).length, 1);
+  // a long trail crossing two creeks far apart: two bridges
+  assert.equal(planBridges([trail([[0, -100], [0, 100]])], [creek([[-30, -50], [30, -50]]), creek([[-30, 50], [30, 50]])]).length, 2);
+});
+
+test('resolveBridge: deck sits DECK above the trail at its ends, arches when the creek needs more clearance', () => {
+  const B = planBridges([trail([[0, -20], [0, 40]])], [creek([[-30, 10], [30, 10]])])[0];
+  assert.equal(resolveBridge(B, () => null, () => 100), false, 'waits for the ground');
+  // banks at 100 m, creek bed 1.5 m lower: plenty of room, straight deck
+  assert.equal(resolveBridge(B, () => 100, (x, z) => (Math.abs(z - 10) < 2 ? 98.5 : 100)), true);
+  assert.equal(B.arch, 0); assert.ok(Math.abs(deckY(B, 0) - (100 + BRIDGE.DECK)) < 1e-9 && Math.abs(deckY(B, 0.5) - (100 + BRIDGE.DECK)) < 1e-9);
+  // a river with low banks: the middle rises to bed + CLEAR_RIVER + DECK
+  const R = planBridges([trail([[0, -50], [0, 50]])], [creek([[-30, 0], [30, 0]], 7, 'river')])[0];
+  resolveBridge(R, () => 100, () => 99.6);
+  assert.ok(Math.abs(deckY(R, 0.5) - (99.6 + BRIDGE.CLEAR_RIVER + BRIDGE.DECK)) < 1e-9, `arch top ${deckY(R, 0.5)}`);
+  assert.ok(Math.abs(deckY(R, 0) - (100 + BRIDGE.DECK)) < 1e-9 && Math.abs(deckY(R, 1) - (100 + BRIDGE.DECK)) < 1e-9);
+});
+
+test('Bridges.at: the deck under the wheels, smooth ramps at the ends, nothing beside it', () => {
+  const br = new Bridges(new THREE.Group()), list = planBridges([trail([[0, -20], [0, 40]])], [creek([[-30, 10], [30, 10]])]);
+  br.set(list);
+  const B = list[0], z0 = Math.min(B.z0, B.z1), z1 = Math.max(B.z0, B.z1);
+  assert.equal(br.at(0, 10, 99), null, 'not resolved yet: plain ground');
+  br.build(() => 100, (x, z) => (Math.abs(z - 10) < 1.1 ? 99 : 100));
+  assert.equal(br.dirty, false); assert.ok(br.mesh, 'built');
+  assert.ok(Math.abs(br.at(0, 10, 99) - (100 + BRIDGE.DECK)) < 1e-9, 'deck over the creek');
+  assert.ok(Math.abs(br.at(0.3, z0 + 0.1, 100) - (100 + BRIDGE.DECK)) < 1e-9, 'deck at its end');
+  const mid = br.at(0, z1 + BRIDGE.RAMP / 2, 100);
+  assert.ok(mid > 100 && mid < 100 + BRIDGE.DECK, `half way down the ramp ${mid}`);
+  assert.ok(Math.abs(br.at(0, z1 + BRIDGE.RAMP - 1e-6, 100) - 100) < 1e-6, 'ramp meets the trail');
+  assert.equal(br.at(0, z1 + BRIDGE.RAMP + 0.5, 100), null, 'past the ramp');
+  assert.equal(br.at(B.hw + 0.2, 10, 99), null, 'beside the deck: into the creek');
+  assert.equal(br.on(0, 10), true); assert.equal(br.on(0, z1 + BRIDGE.RAMP, 0), false);
+  // the deck is never below the ground it crosses
+  assert.ok(br.at(0, 10, 104) >= 104);
+});
+
+test('terrain.height rides the deck, and a rider crossing stays on it, above the creek', async () => {
+  const { newBike, step, placeBike } = await import('../src/bike.js');
+  const bed = (x, z) => (Math.abs(z - 10) < 1.6 ? 98.8 : 100);                   // a 1.2 m deep stream channel
+  const w = new TestTerrain(bed);
+  w.surface = () => ({ grip: 1, roll: 0.012, onTrail: true, dir: null, dist: 0 });
+  const br = new Bridges(new THREE.Group()); br.set(planBridges([trail([[0, -40], [0, 40]])], [creek([[-30, 10], [30, 10]])]));
+  br.build((x, z) => bed(x, z), bed); w.bridges = br;
+  assert.ok(Math.abs(w.height(0, 10) - (100 + BRIDGE.DECK)) < 1e-9, 'height = deck');
+  assert.equal(w.height(3, 10), 98.8, 'off the side: the creek bed');
+  const b = newBike(0, 0, 30, 0); placeBike(w, b, 0, 30, 0); b.v = { x: 0, y: 0, z: -6 };    // heading north (-z) over z = 10
+  const NONE = { pedal: 0.4, brake: 0, steer: 0, lean: 0, hop: false, trick: false, tuck: false, sprint: false };
+  let minOver = Infinity, crashed = false;
+  for (let t = 0; t < 6 && b.p.z > -10; t += 1 / 120) {
+    for (const e of step(w, b, NONE, 1 / 120)) if (e.type === 'crash') crashed = true;
+    if (Math.abs(b.p.z - 10) < 1) minOver = Math.min(minOver, b.p.y);
+  }
+  assert.equal(crashed, false, 'rolled across');
+  assert.ok(b.p.z < 5, `made it over (${b.p.z})`);
+  assert.ok(minOver > 100 + BRIDGE.DECK - 0.05, `stayed on the deck over the water: lowest ${minOver}`);
+});
+
+test('Bridges.build: a slice per call within the budget, waits for ground, joins into one mesh', () => {
+  const root = new THREE.Group(), br = new Bridges(root), T = [];
+  for (let i = 0; i < 6; i++) T.push(trail([[i * 40, -20], [i * 40, 40]], 'mtb', 1.3, 'T' + i));
+  br.set(planBridges(T, [creek([[-30, 10], [400, 10]])]));
+  assert.equal(br.list.length, 6);
+  const ground = (x) => (x < 100 ? 100 : null);                                 // only the first three have ground
+  br.build(ground, ground, 0);                                                    // zero budget: one bridge
+  assert.equal(root.children.length, 0, 'joined once the slice is done'); assert.equal(br.list.filter((b) => b.geo).length, 1); assert.ok(br.dirty);
+  while (br.dirty) br.build(ground, ground, 0);
+  assert.equal(br.list.filter((b) => b.geo).length, 3); assert.equal(br.pending, 3); assert.equal(root.children.length, 1);
+  // normals: each triangle's own, unit length, and matching three's computeVertexNormals for flat triangles
+  const g = br.mesh.geometry, mine = g.attributes.normal.array.slice(); g.computeVertexNormals();
+  for (let i = 0; i < mine.length; i++) assert.ok(Math.abs(mine[i] - g.attributes.normal.array[i]) < 1e-5);
+  const n3 = br.mesh.geometry.attributes.position.count;
+  br.build(() => 100, () => 100); assert.equal(br.mesh.geometry.attributes.position.count, n3, 'nothing new until touch()');
+  br.touch(); br.build(() => 100, () => 100);
+  assert.equal(br.pending, 0); assert.ok(!br.dirty); assert.equal(root.children.length, 1);
+  assert.equal(br.mesh.geometry.attributes.position.count, n3 * 2, 'six identical bridges, one mesh');
+  br.set([]); assert.equal(root.children.length, 0);
+});
+
+test('bridge meshes: boxes face out; planks, ramps, abutments; rails on long bridges, guards on short ones', () => {
+  for (const [ux, uz] of [[1, 0], [0, 1], [-0.6, 0.8]]) {
+    const pos = [], col = []; box(pos, col, new THREE.Color(1, 1, 1), 5, 2, 3, ux, uz, 1, 0.5, 0.25);
+    assert.equal(pos.length, 36 * 3); assert.equal(col.length, pos.length);
+    for (let k = 0; k < pos.length; k += 9) {
+      const a = new THREE.Vector3(pos[k], pos[k + 1], pos[k + 2]), b = new THREE.Vector3(pos[k + 3], pos[k + 4], pos[k + 5]), c = new THREE.Vector3(pos[k + 6], pos[k + 7], pos[k + 8]);
+      const n = b.clone().sub(a).cross(c.clone().sub(a)), m = a.clone().add(b).add(c).divideScalar(3).sub(new THREE.Vector3(5, 2, 3));
+      assert.ok(n.dot(m) > 0, 'face points out');
+    }
+  }
+  const tris = (B) => { const pos = [], col = []; resolveBridge(B, () => 100, () => 99); bridgeMesh(B, () => 99, pos, col, () => 100); assert.equal(pos.length, col.length); return pos; };
+  const S = planBridges([trail([[0, -20], [0, 40]])], [creek([[-30, 10], [30, 10]])])[0];
+  const R = planBridges([trail([[0, -20], [0, 40]])], [creek([[-30, 10], [30, 10]], 7, 'river')])[0];
+  const A = planBridges([trail([[0, -20], [0, 40]])], [creek([[-30, 10], [30, 10]], 7, 'river')])[0];
+  const pa = []; resolveBridge(A, () => 100, () => 99.8); bridgeMesh(A, () => 99.8, pa, [], () => 100);
+  const ps = tris(S), pr = tris(R);
+  const planks = (B) => Math.floor(B.L / (BRIDGE.PLANK + BRIDGE.GAP)), ramps = 2 * Math.max(2, Math.round(BRIDGE.RAMP / (BRIDGE.PLANK + BRIDGE.GAP)));
+  const T = 6 * 3 * 3, BOX = 12 * 3 * 3;                                        // floats per plank (top + 2 edges), per box
+  assert.equal(pieces(S), 1, 'straight deck: beams in one piece'); assert.ok(pieces(A) > 2, 'arched: beams follow it');
+  // short stream bridge: planks + ramps (3 faces) + 2 stringers + 2 abutments + 2 wheel guards
+  assert.equal(ps.length, (planks(S) + ramps) * T + (2 * pieces(S) + 2 + 2 * pieces(S)) * BOX);
+  // river bridge: planks + ramps + stringers + abutments + posts (both sides) + top and mid rails (both sides)
+  const posts = Math.max(2, Math.round(R.L / 1.5)) + 1;
+  assert.equal(pr.length, (planks(R) + ramps) * T + (2 * pieces(R) + 2 + 2 * posts + 4 * pieces(R)) * BOX);
+  assert.equal(pa.length, (planks(A) + ramps) * T + (2 * pieces(A) + 2 + 2 * posts + 4 * pieces(A)) * BOX);
+  assert.ok(ps.length / 9 < 350, `a stream bridge is cheap: ${ps.length / 9} triangles`);
+  // a plank's three faces all face out too
+  const pp = []; box(pp, [], new THREE.Color(), 0, 0, 0, 1, 0, 1, 1, 1, 1, TOP_EDGES);
+  assert.equal(pp.length, T);
+  // everything stays within the bridge's footprint (plus ramps) and above the creek bed - abutment footing
+  for (let k = 0; k < pr.length; k += 3) {
+    assert.ok(Math.abs(pr[k]) <= R.hw + 0.13 && pr[k + 1] >= 99 - 0.41 - 1e-9 && pr[k + 1] <= deckY(R, 0.5) + 1.01);
+  }
+});
