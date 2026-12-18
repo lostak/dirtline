@@ -22,6 +22,8 @@ export const broadShare = (y) => Math.max(0, Math.min(0.5, (1450 - y) / 900));
 export const DEBRIS = { LOG: 0.05, LOG_MIN_CANOPY: 0.4, BOULDER: 0.012, BOULDER_STEEP: 0.2, STEEP: 0.5 };
 // ground slope (rise per metre) at (x, z)
 const slopeAt = (w, x, z) => Math.hypot(w.ground(x + 1, z) - w.ground(x - 1, z), w.ground(x, z + 1) - w.ground(x, z - 1)) / 2;
+// forest-floor moss on boulders (linear)
+const MOSS = new THREE.Color().setRGB(0.3, 0.36, 0.19, THREE.SRGBColorSpace);
 export const boulderOdds = (slope) => DEBRIS.BOULDER + DEBRIS.BOULDER_STEEP * Math.max(0, Math.min(1, (slope - DEBRIS.STEEP) / 0.5));
 
 // Trees for chunk (ci, cj): [x, y, z, scale, kind, ...] (kind 0 conifer, 1 broadleaf), and whether any site
@@ -158,11 +160,13 @@ export class Forest {
         if (kind === 0) {
           e.set(0, a[k + 5], a[k + 6]); q.setFromEuler(e);
           s.set(a[k + 7], size, size); p.set(x, y - size * 0.35, z);
-          col.setRGB(0.24 + t * 0.08, 0.17 + t * 0.05, 0.11 + t * 0.03);
+          col.setRGB(0.3 + t * 0.08, 0.22 + t * 0.05, 0.15 + t * 0.03, THREE.SRGBColorSpace);   // weathered bark
         } else {
           e.set(0, a[k + 5], 0); q.setFromEuler(e);
           s.set(size, size * (0.6 + t * 0.35), size * (0.8 + t * 0.4)); p.set(x, y - size * 0.4, z);
-          const v = 0.42 + t * 0.22; col.setRGB(v, v * 0.98, v * 0.94);
+          // weathered stone like the trail rocks (sRGB), some of it mossy on the forest floor
+          const v = 0.34 + t * 0.2; col.setRGB(v, v * 0.97, v * 0.93, THREE.SRGBColorSpace);
+          const moss = ((x * 7.13 + z * 3.31) % 1 + 1) % 1; if (moss < 0.4) col.lerp(MOSS, 0.45 * (1 - moss / 0.4));
         }
         m.compose(p, q, s); im.setMatrixAt(nd[kind], m); im.setColorAt(nd[kind], col); nd[kind]++;
       }
