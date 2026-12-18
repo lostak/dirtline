@@ -15,7 +15,9 @@ import { chromium, serve, boot, WHISTLER } from './harness.mjs';
 const { srv, origin } = await serve();
 const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
 const errors = [];
-// renderEvery: draw 1 frame in 8 (the riders' frames still run every rAF): hosted CI's software GL takes seconds a frame
+// renderEvery: draw 1 frame in N (the riders' frames still run every rAF): hosted CI's software GL takes seconds a
+// frame. Booting draws 1 in 8; for the riding check A (whose picture nobody checks) draws 1 in 30 and B, the
+// viewer, 1 in 2, so the shared CPU goes to B's drawing.
 const settings = { online: '1', rider: 'Alpha', rt: 'local', renderEvery: 8 };
 try {
   const A = await boot(browser, origin, 'desktop', WHISTLER, errors, settings);
@@ -36,6 +38,8 @@ try {
   // A rides a steady 10 m/s curve (the bike driven directly, physics held, so the truth is exact and
   // software GL's slow frames don't matter); log A's true position and B's drawing of A, per frame
   await A.page.bringToFront();
+  await A.page.evaluate(() => { window.__dirtline.renderEvery = 30; });
+  await B.page.evaluate(() => { window.__dirtline.renderEvery = 2; });
   const logA = A.page.evaluate(() => new Promise((ok) => {
     const d = window.__dirtline, out = [], t0 = performance.now(), b = d.bike, x0 = b.p.x, z0 = b.p.z;
     d.ride.hold = true;
@@ -46,7 +50,7 @@ try {
       b.p.x = x0 + 120 * Math.sin(a); b.p.z = z0 - 120 * (1 - Math.cos(a)); b.p.y = d.world.height(b.p.x, b.p.z);
       b.yaw = -a; b.speed = 10; b.grounded = true;
       out.push({ t: performance.timeOrigin + now, x: b.p.x, z: b.p.z, v: 10 });
-      if (now - t0 < 6000) requestAnimationFrame(f); else ok(out);
+      if (now - t0 < 9000) requestAnimationFrame(f); else ok(out);
     };
     requestAnimationFrame(f);
   }));
@@ -57,7 +61,7 @@ try {
       const m = [...d.together.models.values()][0];
       // only frames B actually drew count (renderEvery skips the rest): those are what a player sees
       if (m && m.visible && info.frame !== drawn) { drawn = info.frame; out.push({ t: performance.timeOrigin + performance.now(), x: m.position.x, y: m.position.y, z: m.position.z, g: d.world.height(m.position.x, m.position.z) }); }
-      if (performance.now() - t0 < 6000) requestAnimationFrame(f); else ok(out);
+      if (performance.now() - t0 < 9000) requestAnimationFrame(f); else ok(out);
     };
     requestAnimationFrame(f);
   }));
