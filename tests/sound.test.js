@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { FakeCtx, fakePage, installGlobals } from './fakeaudio.js';
 installGlobals();
-const { Sound, LEASE } = await import('../src/sound.js');
+const { Sound, LEASE, hubRate, brakeGain, squealGain, crunchGain, windGain, slapRate, POE, WHEEL_R, BUZZ_HZ } = await import('../src/sound.js');
 
 const bike = (speed = 12, extra = {}) => ({ speed, grounded: true, crashed: false, onTrail: true, skid: 0, ...extra });
 function riding() {
@@ -72,4 +72,122 @@ test('turning sound off suspends the context and silences the loops', () => {
   s.wake(false); assert.equal(c.state, 'suspended');
   assert.ok(s.tyre.g.gain.at(c.currentTime + 1) < 0.01);
   s.wake(true); assert.equal(c.state, 'running');
+});
+
+// ---- riding sounds: accuracy of the numbers behind them ----
+const clicks = (c) => c.calls.filter((x) => x === 'osc').length;
+const coast = (s, c, secs, b) => { for (let i = 0; i < Math.round(secs * 120); i++) { c.currentTime += 1 / 120; s.update(1 / 120, b, false); } };
+
+test('freewheel rate = wheel turns per second × 54 engagement points', () => {
+  assert.equal(POE, 54); assert.equal(WHEEL_R, 0.37);
+  assert.equal(hubRate(0), 0);
+  // 2π·0.37 = 2.3248 m per turn: 1 m/s = 0.43015 turns/s = 23.228 clicks/s
+  assert.ok(Math.abs(hubRate(1) - 23.2276) < 1e-3, String(hubRate(1)));
+  assert.ok(Math.abs(hubRate(10) - 232.276) < 1e-2);
+  assert.equal(hubRate(-3), 0);
+  // the ticks blur into a buzz at 30 Hz: just under 1.3 m/s (≈ 4.6 km/h)
+  assert.ok(Math.abs(BUZZ_HZ / hubRate(1) - 1.2916) < 1e-3);
+});
+
+test('coasting slowly: one click per engagement point; pedalling silences the hub', () => {
+  const { s, c } = riding();
+  const n0 = clicks(c);
+  coast(s, c, 2, bike(1));                 // 23.23 clicks/s for 2 s
+  const n = clicks(c) - n0;
+  assert.ok(Math.abs(n - 46) <= 1, `clicks ${n}`);
+  assert.equal(s.hub.g.gain.at(c.currentTime), 0, 'no buzz below 30 Hz');
+  const n1 = clicks(c);
+  for (let i = 0; i < 240; i++) { c.currentTime += 1 / 120; s.update(1 / 120, bike(1), true); }
+  assert.equal(clicks(c) - n1, 0, 'no clicks while pedalling');
+});
+
+test('coasting fast: a continuous buzz at the hub rate, no per-click nodes', () => {
+  const { s, c } = riding();
+  const n0 = clicks(c);
+  coast(s, c, 1, bike(12));
+  assert.equal(clicks(c) - n0, 0, 'no one-shot clicks once it buzzes');
+  assert.ok(Math.abs(s.hub.o.frequency.at(c.currentTime) - hubRate(12)) < 0.5, 'buzz pitch = hub rate');
+  assert.ok(s.hub.g.gain.at(c.currentTime) > 0.03);
+  for (let i = 0; i < 120; i++) { c.currentTime += 1 / 120; s.update(1 / 120, bike(12), true); }
+  assert.ok(s.hub.g.gain.at(c.currentTime) < 0.001, 'pedalling silences the buzz');
+});
+
+test('brake hiss grows with brake × speed and stops in the air', () => {
+  assert.equal(brakeGain(0, 15), 0);
+  assert.ok(Math.abs(brakeGain(1, 5) - 0.15) < 1e-12);
+  assert.ok(Math.abs(brakeGain(0.5, 5) - 0.075) < 1e-12, 'half the lever, half the hiss');
+  assert.ok(Math.abs(brakeGain(0.5, 10) - 0.15) < 1e-12, 'twice the speed, twice the hiss');
+  assert.equal(brakeGain(1, 40), 0.42, 'capped');
+  const { s, c } = riding();
+  for (let i = 0; i < 120; i++) { c.currentTime += 1 / 120; s.update(1 / 120, bike(8, { brakeOn: 0.5 }), false); }
+  assert.ok(Math.abs(s.brake.g.gain.at(c.currentTime) - 0.12) < 0.005, String(s.brake.g.gain.at(c.currentTime)));
+  // the lever from the game counts when the bike doesn't report it
+  for (let i = 0; i < 120; i++) { c.currentTime += 1 / 120; s.update(1 / 120, bike(8), false, 1); }
+  assert.ok(Math.abs(s.brake.g.gain.at(c.currentTime) - 0.24) < 0.005);
+  for (let i = 0; i < 120; i++) { c.currentTime += 1 / 120; s.update(1 / 120, bike(8, { brakeOn: 1, grounded: false }), false); }
+  assert.ok(s.brake.g.gain.at(c.currentTime) < 0.001, 'no rotor hiss in the air');
+});
+
+test('squeal only hard on the lever at low speed', () => {
+  assert.equal(squealGain(0.5, 5), 0);
+  assert.equal(squealGain(1, 12), 0);
+  assert.equal(squealGain(1, 1), 0);
+  assert.ok(Math.abs(squealGain(1, 5) - 0.063) < 1e-12);
+});
+
+test('rough off-trail ground crunches, a smooth trail does not', () => {
+  assert.equal(crunchGain(0, 10, true), 0);
+  assert.ok(Math.abs(crunchGain(0, 9, false) - 0.1125) < 1e-12);
+  assert.ok(Math.abs(crunchGain(1, 9, false) - 0.4) < 1e-12, 'capped');
+  assert.ok(Math.abs(crunchGain(0.5, 4.5, true) - 0.09) < 1e-12);
+  assert.ok(Math.abs(slapRate(1, 6, 0) - 5) < 1e-12);
+  assert.ok(Math.abs(slapRate(0, 6, 1) - 3) < 1e-12);
+  const { s, c } = riding();
+  frames(s, c, 1, bike(10, { onTrail: false, rough: 0.6 }));
+  assert.ok(Math.abs(s.crunch.g.gain.at(c.currentTime) - crunchGain(0.6, 10, false)) < 0.005);
+});
+
+test('wind is louder and airier in the air', () => {
+  assert.ok(Math.abs(windGain(10, false) - 0.09) < 1e-12);
+  assert.ok(Math.abs(windGain(10, true) - 0.13) < 1e-12);
+  assert.equal(windGain(100, false), 0.5); assert.equal(windGain(100, true), 0.6);
+  const { s, c } = riding();
+  frames(s, c, 1, bike(14, { grounded: false }));
+  assert.ok(s.wind.fl.frequency.at(c.currentTime) > 1200);
+  assert.ok(s.tyre.g.gain.at(c.currentTime) < 0.001, 'no tyre roar in the air');
+});
+
+test('every loop, the new ones too, fades within the lease after frames stop', () => {
+  const { s, c } = riding();
+  const b = bike(14, { onTrail: false, rough: 1, skid: 1, brakeOn: 0.9, suspVF: 2 });
+  for (let i = 0; i < 120; i++) { c.currentTime += 1 / 120; s.update(1 / 120, b, false); }
+  for (let i = 0; i < 60; i++) { c.currentTime += 1 / 120; s.update(1 / 120, bike(1.2 * 5, { brakeOn: 1 }), false); }
+  for (const k of ['wind', 'tyre', 'crunch', 'skid', 'brake', 'squeal', 'hub']) {
+    assert.ok(s[k], k + ' exists');
+    assert.ok(s[k].g.gain.at(c.currentTime + LEASE + 1) < 0.01, k + ' silent a second after the last frame');
+    assert.ok(s[k].g.gain.at(c.currentTime + 3600) < 1e-6, k + ' silent an hour later');
+  }
+});
+
+test('one-shots are rate limited (12 per quarter second) and land/bottom/crash layers play', () => {
+  const { s, c } = riding();
+  const n0 = c.calls.length;
+  for (let i = 0; i < 100; i++) s.thunk(1);
+  assert.equal(c.calls.length - n0, 12);
+  c.currentTime += 0.3; s.update(0.3, bike(0), true);
+  const n1 = c.calls.length;
+  s.event({ type: 'land', impact: 6 }); s.event({ type: 'bottom', speed: 3 }); s.event({ type: 'crash' });
+  assert.ok(c.calls.length - n1 >= 4, 'slap, clunk (knock + clack), crash layers');
+});
+
+test('rough ground + suspension working: thunks and chain slaps, none on a smooth trail', () => {
+  const { s, c } = riding();
+  const n0 = c.calls.length;
+  frames(s, c, 1, bike(8));
+  const smooth = c.calls.length - n0;
+  const n1 = c.calls.length;
+  frames(s, c, 1, bike(8, { rough: 1, suspVF: 1.5 }));
+  const rough = c.calls.length - n1;
+  assert.equal(smooth, 0);
+  assert.ok(rough >= 8, `rough one-shots ${rough}`);
 });

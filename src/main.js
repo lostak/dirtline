@@ -15,6 +15,7 @@ import { mergeRoutes, listRoutes, routeStats, Run, Records, fmtTime, ghostAt, en
 import { Globe } from './globe.js';
 import { FEATURED, findFeatured } from './spots.js';
 import { Sound } from './sound.js';
+import { Pad, merge as mergeInput, rumbleFor, phoneBuzz } from './pad.js';
 import { Tutorial } from './tutorial.js';
 import { ResScaler } from './perf.js';
 import { Post } from './post.js';
@@ -43,7 +44,7 @@ const autoQuality = () => {
   if (isTouch) return (navigator.deviceMemory || 4) >= 6 && Math.min(screen.width, screen.height) >= 600 ? 'medium' : 'low';
   return (navigator.hardwareConcurrency || 4) >= 8 ? 'high' : 'medium';
 };
-const settings = Object.assign({ frame: 'orange', jersey: 'blue', quality: autoQuality(), assist: '1', autoLevel: '1', units: /US|LR|MM/.test(navigator.language || '') ? 'imperial' : 'metric', imagery: 'esri', sound: '1', tutDone: '', online: '1', rider: '', light: 'day', cam: 'mid', helmet: 'white', rims: 'alloy' },
+const settings = Object.assign({ frame: 'orange', jersey: 'blue', quality: autoQuality(), assist: '1', autoLevel: '1', units: /US|LR|MM/.test(navigator.language || '') ? 'imperial' : 'metric', imagery: 'esri', sound: '1', rumble: '1', tutDone: '', online: '1', rider: '', light: 'day', cam: 'mid', helmet: 'white', rims: 'alloy' },
   JSON.parse(localStorage.getItem('dirtline:settings') || '{}'));
 if (!settings.rider || !NAME_RE.test(settings.rider)) settings.rider = riderName();
 const board = new Board({ enabled: () => settings.online === '1', name: () => settings.rider });
@@ -62,6 +63,17 @@ resize();
 S.setShadows(Q.shadows);
 const loader = new Loader({ parallel: isTouch ? 4 : 6 });
 const sound = new Sound().bindPage();
+// game controllers: polled every frame; rumble and phone buzz on landings, crashes and bottom-outs
+const pad = new Pad();
+addEventListener('gamepadconnected', () => { toast('Controller connected', 1800); sound.wake(settings.sound === '1'); });
+addEventListener('gamepaddisconnected', () => { if (!pad.current()) toast('Controller disconnected', 1800); });
+function feel(ev) {
+  sound.event(ev);
+  if (settings.rumble !== '1') return;
+  if (pad.rumble(rumbleFor(ev))) return;
+  const ms = isTouch && navigator.vibrate ? phoneBuzz(ev) : 0;
+  if (ms) try { navigator.vibrate(ms); } catch { /* not allowed */ }
+}
 const records = new Records();
 // records follow a trail's name, so they survive switching between map sources (ids differ)
 const routeKey = (r) => (r.name ? `${r.kind}:${r.name.toLowerCase()}` : r.id);
@@ -138,16 +150,29 @@ function readInput() {
   const left = k('KeyA') || k('ArrowLeft'), right = k('KeyD') || k('ArrowRight');
   let steer = (right ? 1 : 0) - (left ? 1 : 0), fwd = (up ? 1 : 0) - (down ? 1 : 0);
   if (isTouch && (touch.x || touch.y)) { steer = touch.x; fwd = -touch.y; }
+  // keyboard / touch and a controller together: the biggest push on each axis wins
+  const kb = { steer, fwd, pedal: Math.max(0, fwd), brake: Math.max(0, -fwd, touch.brake ? 1 : 0),
+    hop: k('Space') || touch.hop, trick: k('KeyJ') || touch.trick,
+    sprint: k('ShiftLeft') || k('ShiftRight') || touch.sprint,   // touch: the pad pushed all the way up
+    tuck: k('ControlLeft') || k('ControlRight') || touch.tuck };   // touch: hold TUCK
+  const gp = pad.poll();
+  if (gp) padActions(gp);
+  const m = mergeInput(kb, gp);
   const air = bike && !bike.grounded;
-  inp.steer = clamp(steer, -1, 1);
-  inp.pedal = air ? 0 : Math.max(0, fwd);
-  inp.brake = air ? 0 : Math.max(0, -fwd, touch.brake ? 1 : 0);
-  inp.lean = air ? clamp(fwd, -1, 1) : 0;
-  inp.hop = k('Space') || touch.hop;
-  inp.trick = k('KeyJ') || touch.trick;
-  inp.sprint = k('ShiftLeft') || k('ShiftRight') || touch.sprint;   // touch: the pad pushed all the way up
-  inp.tuck = k('ControlLeft') || k('ControlRight') || touch.tuck;     // touch: hold TUCK
+  inp.steer = clamp(m.steer, -1, 1);
+  inp.pedal = air ? 0 : clamp(m.pedal, 0, 1);
+  inp.brake = air ? 0 : clamp(m.brake, 0, 1);
+  inp.lean = air ? clamp(m.fwd, -1, 1) : 0;
+  inp.hop = m.hop; inp.trick = m.trick; inp.sprint = m.sprint; inp.tuck = m.tuck;
   return inp;
+}
+// a controller's press-once buttons: Y camera, View replay (like C and V)
+function padActions(gp) {
+  if (!gp.camPress && !gp.replayPress) return;
+  sound.wake(settings.sound === '1');
+  if (mode !== 'ride' || openPanel || tmap.isOpen) return;
+  if (gp.camPress) { if (replay) { if (!replay.shotOpen) setReplayCam(CAMS[(CAMS.indexOf(replay.cam) + 1) % CAMS.length]); } else cycleCam(); }
+  if (gp.replayPress) { if (replay) replayBack(); else openReplay(!$('result').classList.contains('hide')); }
 }
 // touch: left stick, right buttons
 (function touchControls() {
@@ -1152,7 +1177,7 @@ function frame() {
     while (acc >= DT) {
       acc -= DT;
       const evs = step(world, bike, inp, DT);
-      for (const ev of evs) onEvent(ev);
+      for (const ev of evs) { onEvent(ev); feel(ev); }
     }
     if (!(ride.count > 0)) recorder.tick(dt, recState());
     // free-ride limit
@@ -1171,7 +1196,7 @@ function frame() {
   measureRoutes();
   world.animate(dt);
   grass.update(world, S.camera.position.x, S.camera.position.z);
-  sound.update(dt, replay ? QUIET : bike, !replay && inp.pedal > 0);
+  sound.update(dt, replay ? QUIET : bike, !replay && inp.pedal > 0, replay ? 0 : inp.brake);
   if (replay) replayFrame(dt, now);
   else riderFrame(dt, now);
   S.follow(at);
@@ -1344,4 +1369,4 @@ if (qs.get('at')) {
   const challenge = g && g.length ? { ghost: g, time: Number(qs.get('gt')) || 0 } : null;
   if (Number.isFinite(lat) && Number.isFinite(lon)) startRide({ ...(f || {}), name: qs.get('n') || (f && f.name) || 'Trails', lat, lon, trail: qs.get('t') || undefined, challenge, crew: (qs.get('crew') || '').toUpperCase() || undefined, daily: /^\d{4}-\d\d-\d\d$/.test(qs.get('d') || '') ? qs.get('d') : undefined });
 } else showPicker();
-window.__dirtline = { input: inp, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; Q = QUALITY[q]; resize(); }, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account };
+window.__dirtline = { input: inp, sound, feel, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; Q = QUALITY[q]; resize(); }, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account };
