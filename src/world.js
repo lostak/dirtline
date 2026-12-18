@@ -8,6 +8,7 @@ import { buildGrid, buildAdaptive } from './grid.js';
 import { TERRAIN_URL, IMAGERY, tileUrl, fetchTimeout } from './loader.js';
 import { Water, waterFromTile, tilesAround as waterTiles } from './water.js';
 import { Buildings, buildingsFromTile } from './buildings.js';
+import { Bridges, planBridges, BRIDGE } from './bridges.js';
 import { tileTemplate } from './osmtiles.js';
 import { decodeTile } from './mvt.js';
 import { photoGlsl } from './phototrue.js';
@@ -327,7 +328,8 @@ export class World {
     this.liftBuilt = new Set(); this.chairs = [];
     this.stats = { tiles: 0, trees: 0 };
     this.detail = null;
-    this.water = new Water(this.root); this.buildings = new Buildings(this.root); this.waterEpoch = -1;
+    this.water = new Water(this.root); this.buildings = new Buildings(this.root); this.bridges = new Bridges(this.root); this.waterEpoch = -1;
+    this.terrain.bridges = this.bridges;
     this.rocks = quality.rocksR ? new TrailDetailView(this.root, quality.rocksR) : null;
     // the forest ring around the rider, at the stand density the imagery shows (src/forest.js)
     this.forest = quality.forest ? new Forest(this.root, {
@@ -352,6 +354,28 @@ export class World {
   }
 
   // ---- data ----
+  // bridges where trails cross mapped creeks, then rocks and roots (kept off jumps, berms and decks);
+  // redress: re-mesh tiles already up so their trail ribbons stop at the decks
+  planCrossings(redress) {
+    if (!this.trails) return;
+    const list = planBridges(this.trails, this.water.lines);
+    this.bridges.set(list);
+    if (!list.length) return;
+    // rocks and roots under a deck come out (the deck carries the trail there)
+    const off = [];
+    for (const b of list) for (const it of this.detail.near(b.cx, b.cz, b.L / 2 + BRIDGE.RAMP + 3)) if (this.bridges.on(it.x, it.z, 1.5)) off.push(it);
+    this.detail.drop(off);
+    if (this.rocks && off.length) this.rocks.setIndex(this.detail);
+    if (redress) {
+      // only the tiles a deck touches: their ribbons stop at it (a full redress would stall a frame)
+      this.trailsVer = (this.trailsVer || 0) + 1;
+      for (const t of this.tiles.values()) {
+        if (!t.mesh) continue;
+        const [x0, x1, z0, z1] = this.tileRect(t);
+        if (list.some((b) => Math.max(b.x0, b.x1) > x0 - 2 && Math.min(b.x0, b.x1) < x1 + 2 && Math.max(b.z0, b.z1) > z0 - 2 && Math.min(b.z0, b.z1) < z1 + 2)) this.dressTile(t);
+      }
+    }
+  }
   // area: parseArea's { trails, lifts }, prepared (prepareArea) or not
   setArea(area) {
     const P = area.prepared || prepareArea(area);
@@ -366,6 +390,7 @@ export class World {
     this.detail = P.detail;
     this.terrain.detail = this.detail;
     if (this.rocks) this.rocks.setIndex(this.detail);
+    this.planCrossings(false);
     // re-dress tiles that are already up, and re-mesh them around the new trails
     this.trailsVer = (this.trailsVer || 0) + 1;
     for (const t of this.tiles.values()) if (t.mesh) { this.dressTile(t); this.queueBuild(t); }
@@ -440,6 +465,7 @@ export class World {
       }));
       if (this.disposed) return;
       this.water.set({ polys, lines }); this.buildings.set(houses); this.waterEpoch = -1;
+      this.planCrossings(true);
       // what was planted before the water was known comes out of the lakes
       for (const t of this.tiles.values()) if (t.trees && t.treeRaw) this.plantTrees(t, t.treeRaw);
       if (this.forest) this.forest.reset();
@@ -451,12 +477,14 @@ export class World {
     // water: (re)built when its data arrives and whenever terrain tiles change while some of it still waits
     this.water.update(this.scene.fog && this.scene.fog.color);
     const g = this.groundOrNull ||= (wx, wz) => (this.terrain.has(wx, wz) ? this.terrain.ground(wx, wz) : null);
-    if ((this.water.dirty || this.buildings.dirty) && this.terrain.epoch !== this.waterEpoch) {
+    if ((this.water.dirty || this.buildings.dirty || this.bridges.pending > 0) && this.terrain.epoch !== this.waterEpoch) {
       this.waterEpoch = this.terrain.epoch;
       if (this.water.dirty) this.water.build(g);
+      this.bridges.touch();
       this.buildings.touch();
     }
-    if (this.buildings.queue.length) this.buildings.build(g, BUILD_MS);   // a few ms a frame: big villages never stall
+    if (this.buildings.queue.length) this.buildings.build(g, BUILD_MS);
+    if (this.bridges.dirty) this.bridges.build(this.baseOrNull ||= (wx, wz) => (this.terrain.has(wx, wz) ? this.terrain.base(wx, wz) : null), g, BUILD_MS);   // a few ms a frame: big villages never stall
     (this.focus ||= { x: 0, z: 0 }).x = x; this.focus.z = z;
     let ranDress = false;
     const c = tileAt(this.frame, Z, x, z);
@@ -891,10 +919,15 @@ export class World {
   // ---- trail ribbons and jumps on a tile ----
   // Trail ribbons and jumps/berms, per chunk of the tile (src/lod.js DRESS): the far version is built with the
   // tile; the full one when the rider comes within DRESS.near of the chunk (lodDress), and the two swap there.
-  dressTile(t) {
-    this.undressTile(t);
+  // a tile's [x0, x1, z0, z1] in the local frame
+  tileRect(t) {
     const x0 = (pxToLon(t.tx * 256, Z) - this.frame.lon0) * this.frame.kx, x1 = (pxToLon((t.tx + 1) * 256, Z) - this.frame.lon0) * this.frame.kx;
     const z0 = -(pxToLat(t.ty * 256, Z) - this.frame.lat0) * this.frame.kz, z1 = -(pxToLat((t.ty + 1) * 256, Z) - this.frame.lat0) * this.frame.kz;
+    return [x0, x1, z0, z1];
+  }
+  dressTile(t) {
+    this.undressTile(t);
+    const [x0, x1, z0, z1] = this.tileRect(t);
     // chunks are built by lodDress, nearest first, a few milliseconds a frame (a tile's 4 chunks built at
     // once cost ~0.8 s of main thread on a throttled phone when the trails came in, Dec 18)
     t.dress = chunkRects([x0, x1, z0, z1]).map((b) => ({ b, geo: [null, null], built: [false, false], lod: -1, rib: null, feat: null }));
@@ -973,6 +1006,7 @@ export class World {
         run = [];
       };
       for (let i = 0; i < S.length; i++) {
+        if (this.bridges.on(S[i].x, S[i].z, 0)) { if (run.length) flush(); continue; }   // the deck is the trail here
         if (inside(S[i])) { if (!run.length && i > 0) run.push(S[i - 1]); run.push(S[i]); }
         else if (run.length) { run.push(S[i]); flush(); }
       }
@@ -1098,7 +1132,7 @@ export class World {
 
   dispose() {
     this.disposed = true;
-    this.water.dispose(); this.buildings.dispose();
+    this.water.dispose(); this.buildings.dispose(); this.bridges.dispose();
     if (this.forest) this.forest.dispose();
     if (this.rocks) this.rocks.dispose();
     for (const t of [...this.tiles.values()]) this.dropTile(t);

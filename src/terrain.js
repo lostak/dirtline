@@ -45,8 +45,12 @@ export class Terrain {
   has(x, z) { const [px, py] = this.toPx(x, z); return this.tiles.has(tileKey(this.z, Math.floor(px / 256), Math.floor(py / 256))); }
   // natural ground with the trails' treads built into it (benched, outsloped, rutted)
   base(x, z) { return this.tread ? this.tread.height(this.groundFn, x, z, this.epoch) : this.ground(x, z); }
-  // + built features (jumps, rollers, berms) + the trail's rocks and roots
-  height(x, z) { return this.base(x, z) + (this.features ? this.features.height(x, z) : 0) + (this.detail ? this.detail.height(x, z) : 0); }
+  // + built features (jumps, rollers, berms) + the trail's rocks and roots; bridge decks replace all that
+  height(x, z) {
+    const b = this.base(x, z);
+    if (this.bridges) { const y = this.bridges.at(x, z, b); if (y != null) return y; }   // on a bridge deck or its ramps
+    return b + (this.features ? this.features.height(x, z) : 0) + (this.detail ? this.detail.height(x, z) : 0);
+  }
   normal(x, z, e = 0.6) {
     const hx = this.height(x + e, z) - this.height(x - e, z);
     const hz = this.height(x, z + e) - this.height(x, z - e);
@@ -61,6 +65,10 @@ export class TestTerrain {
   ground(x, z) { return this.fn(x, z); }
   has() { return true; }
   base(x, z) { return this.tread ? this.tread.height(this.fn, x, z) : this.fn(x, z); }
-  height(x, z) { return this.base(x, z) + (this.features ? this.features.height(x, z) : 0) + (this.detail ? this.detail.height(x, z) : 0); }
+  height(x, z) {
+    const b = this.base(x, z);
+    if (this.bridges) { const y = this.bridges.at(x, z, b); if (y != null) return y; }   // on a bridge deck or its ramps
+    return b + (this.features ? this.features.height(x, z) : 0) + (this.detail ? this.detail.height(x, z) : 0);
+  }
   normal(x, z, e = 0.6) { return Terrain.prototype.normal.call(this, x, z, e); }
 }

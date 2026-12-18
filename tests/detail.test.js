@@ -91,3 +91,15 @@ test('the bike rides over them: Terrain.height = tread + rock', () => {
   assert.ok(Math.abs(T.height(0, 0) - 100.12) < 1e-12);
   assert.equal(T.base(0, 0), 100, 'base() is the ground without rocks (what the ribbon and rocks are drawn on)');
 });
+
+test('DetailIndex.drop: dropped rocks and roots no longer raise the ground; the rest stay, cells tidy', async () => {
+  const { DetailIndex } = await import('../src/detail.js');
+  const a = { kind: 'rock', x: 0, z: 0, r: 0.4, h: 0.2 }, b = { kind: 'rock', x: 3, z: 0, r: 0.4, h: 0.2 }, c = { kind: 'root', x: 10, z: 0, dx: 1, dz: 0, len: 2, th: 0.06 };
+  const D = new DetailIndex([a, b, c]);
+  assert.ok(D.height(0, 0) > 0.19 && D.height(10, 0) > 0.05);
+  D.drop([a, c]);
+  assert.equal(D.height(0, 0), 0); assert.equal(D.height(10, 0), 0);
+  assert.ok(Math.abs(D.height(3, 0) - 0.2) < 1e-9, 'others untouched');
+  assert.deepEqual(D.items, [b]); assert.deepEqual(D.near(0, 0, 20), [b]);
+  for (const arr of D.map.values()) assert.ok(arr.length > 0, 'no empty cells left behind');
+});
