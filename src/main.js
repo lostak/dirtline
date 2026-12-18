@@ -4,7 +4,7 @@ import { baseFov, createScene } from './scene.js';
 import { makeFrame, clamp, wrapAngle } from './geo.js';
 import { Loader, overpass, IMAGERY } from './loader.js';
 import { loadAreaFromTiles } from './osmtiles.js';
-import { Board, riderName, NAME_RE, LEADERBOARDS_LIVE } from './online.js';
+import { Board, riderName, NAME_RE, LEADERBOARDS_LIVE, packGhost, unpackGhost } from './online.js';
 import { route, submitFor, allowMenu } from './keys.js';
 import { TrailMap } from './trailmap.js';
 import { World, QUALITY } from './world.js';
@@ -617,7 +617,7 @@ function finishRun(res) {
     $('result').classList.remove('hide');
     recorder.mark(recState());
     ride.lastRun = { route: run.route, time: run.t, ghost: run.ghost.slice(), clip: recorder.clip(run.recFrom, recorder.t), daily: run.daily || null };
-    const grp = together.finish(run.route, run.t);
+    const grp = together.finish(run.route, run.t, run.ghost.length ? packGhost(ride.frame, run.ghost) : null);
     const named = ride.listed.filter((x) => x.kind === 'mtb' && x.name);
     if (!run.route.statsOk) routeStats(run.route, (x, z) => world.ground(x, z), (x, z) => world.terrain.has(x, z));
     const md = medalsOf(run.route), medal = medalFor(run.t, md), had = progress.medalOf(trailId(run.route));
@@ -713,6 +713,14 @@ $('dailyBody').addEventListener('click', (e) => {
 });
 $('resDailyCal').onclick = () => { openDaily(ride && ride.lastRun && ride.lastRun.daily); };
 
+// Race a crew mate's line from the group run (their ghost came with their finish time)
+$('resGroup').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-gr]'); if (!b || !ride) return;
+  const o = together.ghostOf(b.dataset.gr), r = o && ride.listed.find((x) => routeKey(x) === o.key), g = o && unpackGhost(ride.frame, o.ghost);
+  if (!r || !g || !g.length) { b.textContent = 'No ghost'; b.disabled = true; return; }
+  ride.nextRival = { route: r, ghost: g, time: o.time, name: o.name };
+  $('result').classList.add('hide'); teleportToRoute(r);
+});
 $('resAgain').onclick = () => { $('result').classList.add('hide'); if (ride && ride.lastRun) teleportToRoute(ride.lastRun.route); };
 $('resClose').onclick = () => $('result').classList.add('hide');
 

@@ -8,6 +8,7 @@
 // - quick chat (key 1) from A shows over A's head on B;
 // - B can watch A from the Riders panel (camera follows A) and gets back by touching the controls;
 // - when A switches apps, B keeps A parked and tagged away; when A is back the tag clears;
+// - after the group run B can race A's line (A's ghost came with A's finish time);
 // - a group run A calls shows on B's banner; when both ride it, each sees the live order and time gap;
 // - when A leaves, B stops drawing them.
 // Run: npm run test:browser
@@ -195,6 +196,43 @@ try {
   assert.ok(Math.abs(gapB - want) < 1.0, `B sees A ${gapB} s ahead, expected about ${want.toFixed(1)}`);
   const probe = await A.page.evaluate(() => window.__probe('#runRace'));
   assert.deepEqual(probe, [], 'race box on screen and uncovered');
+
+  // Both finish (A first): A's line comes with A's time, and B's result has a Race button for it. Racing it puts
+  // B back at the gate with A's ghost as the rival, on A's line.
+  const finish = (P) => P.page.evaluate(() => new Promise((ok) => {
+    const d = window.__dirtline, b = d.bike, run = d.ride.run, pts = run.route.pts, cum = [0];
+    for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z));
+    let s = Math.max(run.at, cum[cum.length - 1] - 30); const t0 = performance.now();
+    const f = () => {
+      if (run.state === 'done' || performance.now() - t0 > 8000) { ok({ state: run.state, t: run.t }); return; }
+      s = Math.min(s + 3, cum[cum.length - 1]);
+      let i = 1; while (i < cum.length - 1 && cum[i] < s) i++;
+      const k = (s - cum[i - 1]) / ((cum[i] - cum[i - 1]) || 1);
+      b.p.x = pts[i - 1].x + (pts[i].x - pts[i - 1].x) * k; b.p.z = pts[i - 1].z + (pts[i].z - pts[i - 1].z) * k; b.p.y = d.world.height(b.p.x, b.p.z); b.speed = 8; b.grounded = true;
+      requestAnimationFrame(f);
+    };
+    requestAnimationFrame(f);
+  }));
+  const finA = await finish(A);
+  assert.equal(finA.state, 'done', 'A finished');
+  const finB = await finish(B);
+  assert.equal(finB.state, 'done', 'B finished');
+  await B.page.waitForSelector('#resGroup [data-gr]', { timeout: 10000 });
+  const rows = await B.page.evaluate(() => [...document.querySelectorAll('#resGroup li')].map((l) => l.textContent));
+  console.log('group result on B:', rows);
+  assert.match(rows[0], /^1Alpha.*Race$/); assert.match(rows[1], /^2You/);
+  const sentLine = await A.page.evaluate(() => { const d = window.__dirtline, g = d.ride.lastRun.ghost, f = d.ride.frame; return [0, Math.floor(g.length / 8) - 1].map((i) => f.toGeo(g[i * 8], g[i * 8 + 2])); });
+  await B.page.click('#resGroup [data-gr]');
+  await B.page.waitForFunction(() => { const r = window.__dirtline.ride.run; return r && r.rival && r.state === 'ready'; }, null, { timeout: 20000 });
+  const rival = await B.page.evaluate((geo) => {
+    const d = window.__dirtline, r = d.ride.run.rival, g = r.ghost, f = d.ride.frame, n = g.length / 4;
+    const off = [0, n - 1].map((i, j) => { const w = f.toLocal(geo[j].lat, geo[j].lon); return Math.hypot(g[i * 4] - w.x, g[i * 4 + 2] - w.z); });
+    return { name: r.name, time: r.time, off, hidden: document.getElementById('result').classList.contains('hide') };
+  }, sentLine);
+  console.log('B races A\'s ghost:', JSON.stringify(rival));
+  assert.equal(rival.name, 'Alpha'); assert.ok(Math.abs(rival.time - finA.t) < 0.01, 'their group time');
+  assert.ok(rival.off.every((m) => m < 0.5), `ghost on A's line (${rival.off.map((m) => m.toFixed(2))} m)`);
+  assert.ok(rival.hidden, 'result card closed');
 
   // A leaves: B stops drawing them
   await A.page.close();

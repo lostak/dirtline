@@ -203,6 +203,13 @@ export function geoDist(aLat, aLon, bLat, bLon) {
 }
 
 // me: { id, name, frame, jersey }. makeTransport() gives a fresh transport per room.
+// A finished rider's line travels with their time (about 6 bytes per 0.2 s: a 3 minute run is ~7 kB,
+// far under the 256 kB broadcast limit, and sent only at the finish). Anything odd is dropped.
+export const GHOST_MAX = 16000;
+const GHOST_RE = /^-?\d{1,3}\.\d+,-?\d{1,3}\.\d+\|[A-Za-z0-9_-]+$/;
+export function cleanGhost(g) { return typeof g === 'string' && g.length <= GHOST_MAX && GHOST_RE.test(g) ? g : null; }
+const finMsg = (key, r) => (r.ghost ? { type: 'fin', key, time: r.time, g: r.ghost } : { type: 'fin', key, time: r.time });
+
 export class Crew {
   constructor(makeTransport, me, opts = {}) {
     this.makeTransport = makeTransport; this.me = { ...me };
@@ -215,7 +222,7 @@ export class Crew {
     this.cell = null; this.crew = null; this.room = null; this.t = null;
     this.lastSend = 0; this.lastMoved = 0; this.joining = null;
     this.status = 'off';             // off | joining | live | reconnecting
-    this.downSince = 0; this.away = false; this.lastState = null; this.known = new Set(); this.knownUntil = 0;
+    this.downSince = 0; this.away = false; this.lastState = null; this.known = new Set(); this.knownUntil = 0; this.asked = new Map();
     this.later = opts.later || ((fn, ms) => setTimeout(fn, ms));
     this.ears = new Map();           // room → listen-only transport for a neighbouring public cell
     this.lists = new Map();          // transport → its latest presence list (main + ears, merged in syncPeers)
@@ -321,6 +328,14 @@ export class Crew {
     if (this.peers.size) { this.known = new Set(this.peers.keys()); this.knownUntil = this.clock() + 15000; this.peers.clear(); this.onChange('peers'); }
   }
   leave() { this.leaveRoom(); this.cell = null; this.group = null; }
+  // who we are, for a rider whose presence list hasn't got us (see 'who')
+  card() { const m = this.me; return { name: m.name, frame: m.frame, jersey: m.jersey, helmet: m.helmet, rims: m.rims }; }
+  ask(id) {
+    const now = this.clock();
+    if (this.asked.get(id) > now) return;
+    this.asked.set(id, now + 4000);          // the answer can drop too: ask again while still nameless
+    this.send({ type: 'who' }, id);
+  }
   rename(name, colors = {}) { Object.assign(this.me, { name }, colors); if (this.t) this.t.update(this.me); }
 
   // Who's here: the union of our room's presence and every neighbouring room we listen to. src is the
@@ -335,7 +350,13 @@ export class Crew {
     }
     list = [...merged.values()];
     const ids = new Set(list.map((p) => p.id)), joined = [], left = [];
-    for (const [id, p] of this.peers) if (!ids.has(id)) { this.peers.delete(id); if (p.main) left.push(p.name); }
+    const now = this.clock();
+    for (const [id, p] of this.peers) {
+      if (ids.has(id)) continue;
+      // heard but never listed (their presence hasn't reached us): keep them while they keep sending
+      if (p.unlisted && heard(p, now)) continue;
+      this.peers.delete(id); if (p.main) left.push(p.name);
+    }
     const fresh = [];
     for (const p of list) {
       if (!p || !p.id) continue;
@@ -347,7 +368,7 @@ export class Crew {
         // not news: back after our own reconnect, or only heard in a neighbouring cell (they're near, not here)
         if (!(this.known.has(p.id) && this.clock() < this.knownUntil) && this.mainIds.has(p.id)) joined.push(p.name);
       }
-      else Object.assign(cur, { name: String(p.name || cur.name).slice(0, 16), ...look });
+      else Object.assign(cur, { name: String(p.name || cur.name).slice(0, 16), ...look, unlisted: false });
       this.peers.get(p.id).main = this.mainIds.has(p.id);
     }
     const g = this.group;   // a call or a time that arrived before we knew who sent it: name it now
@@ -362,9 +383,20 @@ export class Crew {
     const p = this.peers.get(from), name = p ? p.name : 'A rider';
     if (m.type === 's') {
       const s = decodeState(m.d); if (!s) return;
-      let q = p; if (!q) { q = { id: from, name: 'Rider', interp: new Interp() }; this.peers.set(from, q); }
+      let q = p; if (!q) { q = { id: from, name: 'Rider', interp: new Interp(), unlisted: true }; this.peers.set(from, q); this.onChange('peers'); }
       if (q.interp.push(s, this.clock()) && s.race) raceLog(q, s.race);
       q.recv = this.clock();
+      if (q.unlisted && !q.named) this.ask(from);
+    } else if (m.type === 'who') {           // someone hears us but doesn't know who we are
+      this.send({ type: 'me', me: this.card() }, from);
+      this.reannounce(from);
+    } else if (m.type === 'me') {
+      const c = m.me || {};
+      if (p && typeof c.name === 'string' && c.name) {
+        Object.assign(p, { name: c.name.slice(0, 16), frame: str(c.frame), jersey: str(c.jersey), helmet: str(c.helmet), rims: str(c.rims), named: true });
+        const g = this.group; if (g) { if (g.byId === from) g.by = p.name; const r = g.results.get(from); if (r) r.name = p.name; }
+        this.onChange('peers');
+      }
     } else if (m.type === 'group') {
       const at = groupStart(m, this.now()); if (at == null || typeof m.key !== 'string') return;
       const key = m.key.slice(0, 120);
@@ -378,8 +410,12 @@ export class Crew {
     } else if (m.type === 'fin') {
       const g = this.group, time = Number(m.time);
       if (!g || m.key !== g.key || !(time > 0 && time < 3600)) return;
-      if (g.results.has(from) && g.results.get(from).time === time) return;   // a repeat
-      g.results.set(from, { name, time });
+      const ghost = cleanGhost(m.g), had = g.results.get(from);
+      if (had && had.time === time) {                                        // a repeat: only a ghost can be new
+        if (ghost && !had.ghost) { had.ghost = ghost; this.onChange('group'); }
+        return;
+      }
+      g.results.set(from, ghost ? { name, time, ghost } : { name, time });
       this.addFeed({ name, text: `finished ${g.name} in ${fmt(time)}`, kind: 'fin' });
       this.onChange('group');
     } else if (m.type === 'say') {
@@ -418,7 +454,7 @@ export class Crew {
     const now = this.now();
     if (g.byId === this.me.id && now < g.at + 20000) this.send({ type: 'group', key: g.key, name: g.name, at: g.at, in: g.at - now }, to);
     const mine = g.results.get(this.me.id);
-    if (mine) this.send({ type: 'fin', key: g.key, time: mine.time }, to);
+    if (mine) this.send(finMsg(g.key, mine), to);
   }
   // metres to the closest other rider (0 when one hasn't said where they are yet: assume close)
   nearest(lat, lon) {
@@ -446,12 +482,16 @@ export class Crew {
     return this.group;
   }
   groupOver() { const g = this.group; return !g || this.now() > g.at + 15 * 60000; }
-  finish(key, time) {
+  // ghost: the run's line, packed (see online.js packGhost) so crew mates can race it; optional
+  finish(key, time, ghost) {
     const g = this.group;
     if (!g || g.key !== key || !g.joined) return null;
-    g.results.set(this.me.id, { name: this.me.name, time, you: true });
-    this.send({ type: 'fin', key, time });
-    this.later(() => { if (this.group === g) this.send({ type: 'fin', key, time }); }, 2000);   // broadcasts can drop: say it twice
+    if (g.results.has(this.me.id)) return null;          // the group result is your first finish; later laps are your own
+    const mine = { name: this.me.name, time, you: true }, gh = cleanGhost(ghost);
+    if (gh) mine.ghost = gh;
+    g.results.set(this.me.id, mine);
+    this.send(finMsg(key, mine));
+    this.later(() => { if (this.group === g) this.send(finMsg(key, mine)); }, 2000);   // broadcasts can drop: say it twice
     this.onChange('group');
     return this.standings();
   }
@@ -484,7 +524,10 @@ export class Crew {
     const out = [];
     for (const p of this.peers.values()) {
       const last = p.interp.latest; if (!last) continue;
-      if (now - (p.recv || 0) > (last.away ? AWAY_KEEP : QUIET_MS)) continue;   // gone quiet: don't draw a frozen rider
+      if (!heard(p, now)) {                                                      // gone quiet: don't draw a frozen rider
+        if (p.unlisted) { this.peers.delete(p.id); this.asked.delete(p.id); this.onChange('peers'); }   // and nothing else says they're here
+        continue;
+      }
       const st = p.interp.sample(now);
       if (st) st.away = last.away;
       if (st) out.push({ id: p.id, name: p.name, frame: p.frame, jersey: p.jersey, helmet: p.helmet, rims: p.rims, s: st });
@@ -523,4 +566,7 @@ export function groupStart(m, now) {
   if (t == null || t < now - 20000 || t > now + 60000) return null;
   return t;
 }
+// still heard from: sent something lately (an away rider gets much longer: their tab is asleep)
+const heard = (p, now) => { const l = p.interp && p.interp.latest; return now - (p.recv || 0) <= (l && l.away ? AWAY_KEEP : QUIET_MS); };
+const str = (v) => String(v ?? '').slice(0, 24);
 function fmt(t) { const m = Math.floor(t / 60), s = t - m * 60; return `${m}:${s < 10 ? '0' : ''}${s.toFixed(2)}`; }
