@@ -21,7 +21,7 @@ import { TrailIndex, FeatureIndex, TreadIndex, TREAD, planFeatures, featureHeigh
 
 // riding on a road: asphalt grips and rolls best and is smooth; gravel roads in between trail and asphalt
 export const roadSurface = (r, n) => ({ onTrail: false, road: r.cls, grip: r.paved ? 1.12 : 0.98, roll: r.paved ? 0.008 : 0.016, rough: r.paved ? 0.02 : 0.3, dir: n ? n.dir : null, dist: n ? n.dist : 99, cx: n && n.x, cz: n && n.z, trail: n && n.trail });
-const Z = 14, BZ = 11, BUILD_MS = 3, BACK_SEG = 64, BACK_DROP = 4;   // backdrop: grid segments per tile, sunk this far under the riding tiles   // BUILD_MS: building chunks built per frame, at most this long
+const Z = 14, BZ = 11, BUILD_MS = 3, BACK_DROP = 4, BACK_TOL = 15;   // backdrop: sunk this far under the riding tiles, drawn within BACK_TOL m of the DEM   // BUILD_MS: building chunks built per frame, at most this long
 // trail ribbons ride this far above the surface the tyres touch (was 0.1 m: the wheels looked sunk into the dirt)
 export const RIBBON_LIFT = 0.025;
 
@@ -526,16 +526,12 @@ export class World {
     catch { return []; }
   }
   // the ground as it is DRAWN anywhere in sight (labels sit on it, sight lines graze it): the riding tiles inside
-  // the built square, else the backdrop mesh, whose 64-segment grid shaves sharp summits by up to a few hundred m;
-  // null where neither is in yet
+  // the built square, else the backdrop (its mesh stays within BACK_TOL of these heights); null where neither is in
   drawnGround(x, z) {
     const h = this.hole.value;
     if (h.x < h.z && x > h.x && x < h.z && z > h.y && z < h.w && this.terrain.has(x, z)) return this.terrain.ground(x, z);
-    const B = this.bstore;
-    if (!B.has(x, z)) return this.terrain.has(x, z) ? this.terrain.ground(x, z) : null;
-    const [px, py] = B.toPx(x, z), S = 256 / BACK_SEG, gx = Math.floor(px / S) * S, gy = Math.floor(py / S) * S, fx = (px - gx) / S, fy = (py - gy) / S;
-    const H = (u, v) => { const y = B.atPx(u, v); return y == null ? B.fallback : y; };
-    return (H(gx, gy) * (1 - fx) + H(gx + S, gy) * fx) * (1 - fy) + (H(gx, gy + S) * (1 - fx) + H(gx + S, gy + S) * fx) * fy - BACK_DROP;
+    if (this.bstore.has(x, z)) return this.bstore.ground(x, z) - BACK_DROP;
+    return this.terrain.has(x, z) ? this.terrain.ground(x, z) : null;
   }
   update(x, z) {
     if (this.disposed) return;
@@ -893,11 +889,19 @@ export class World {
       if (this.backdrop.has(key)) continue;
       const b = { key, tx: w.tx, ty: w.ty, mesh: null };
       this.backdrop.set(key, b);
-      this.loader.request({ kind: 'height', url: tileUrl(TERRAIN_URL, BZ, w.tx, w.ty), priority: 25 + w.ring * 5 }).then((r) => {
+      this.loader.request({ kind: 'height', keep: true, z: BZ, tx: w.tx, ty: w.ty, url: tileUrl(TERRAIN_URL, BZ, w.tx, w.ty), priority: 25 + w.ring * 5 }).then(async (r) => {
         if (this.disposed || !r.ok) return;
         this.bstore.setTile(w.tx, w.ty, r.heights);
+        // the far mountains at full DEM resolution where it shows (ridgelines, summits) and coarse where it's flat:
+        // an adaptive mesh within BACK_TOL m of every DEM point, built off the main thread. A regular 64-segment
+        // grid had about as many triangles and shaved summits by up to ~110 m.
+        const f = this.frame, lod = { fx: 0, fy: 0, floor: BACK_TOL, perM: 0 };
+        const arr = this.loader.worker
+          ? await this.loader.request({ kind: 'mesh', z: BZ, tx: w.tx, ty: w.ty, seg: 256, drop: BACK_DROP, lod, frame: { lat0: f.lat0, lon0: f.lon0, kx: f.kx, kz: f.kz }, priority: 30 })
+          : { ok: true, ...buildAdaptive(f, this.bstore, BZ, w.tx, w.ty, 256, BACK_DROP, lod) };
+        if (this.disposed || this.backdrop.get(key) !== b || !arr.ok) return;
         this.upload(30, () => {
-          const geo = tileGeometry(this.frame, this.bstore, BZ, w.tx, w.ty, BACK_SEG, BACK_DROP);
+          const geo = gridGeometry(arr);
           b.mesh = new THREE.Mesh(geo, groundMaterial(this.hole));
           b.mesh.matrixAutoUpdate = false;
           this.root.add(b.mesh);
@@ -1204,6 +1208,7 @@ export class World {
     if (this.forest) this.forest.dispose();
     if (this.rocks) this.rocks.dispose();
     for (const t of [...this.tiles.values()]) this.dropTile(t);
+    for (const b of this.backdrop.values()) this.loader.forget(BZ, b.tx, b.ty);
     for (const b of this.backdrop.values()) if (b.mesh) { b.mesh.geometry.dispose(); b.mesh.material.map && b.mesh.material.map.dispose(); b.mesh.material.dispose(); }
     this.scene.remove(this.root);
   }
