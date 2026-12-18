@@ -91,6 +91,16 @@ export function levelOf(xp) {
 
 const STATS = { dist: 0, vert: 0, air: 0, bigAir: 0, topSpeed: 0, runs: 0, perfects: 0, flips: 0, doubleFlips: 0, spins: 0, whips: 0, lifts: 0, expert: 0, cleanRuns: 0, bests: 0, rodeWith: 0, groupRuns: 0, groupWins: 0, cleared: 0, daily: 0 };
 
+// XP from the counts alone (the profile page computes a public rider's level the same way)
+export function xpFrom({ stats = {}, trails = 0, places = 0, medals = {}, unlocked = [] }) {
+  const s = { ...STATS, ...stats };
+  let xp = s.dist / 100 + s.vert / 10 + s.air * 2 + s.runs * 40 + trails * 30 + places * 60 + s.perfects * 5 + (s.flips + s.spins) * 20 + s.whips * 5 + s.lifts * 10;
+  xp += (medals.bronze || 0) * 20 + (medals.silver || 0) * 40 + (medals.gold || 0) * 80;
+  const done = new Set(unlocked);
+  for (const a of ACH) if (done.has(a.id)) xp += a.xp;
+  return Math.floor(xp);
+}
+
 export class Progress {
   constructor(store = globalThis.localStorage, key = 'dirtline:progress') {
     this.store = store; this.key = key; this.dirty = false;
@@ -138,13 +148,7 @@ export class Progress {
     return this.check();
   }
 
-  get xp() {
-    const s = this.stats;
-    let xp = s.dist / 100 + s.vert / 10 + s.air * 2 + s.runs * 40 + this.trails.size * 30 + this.places.size * 60 + s.perfects * 5 + (s.flips + s.spins) * 20 + s.whips * 5 + s.lifts * 10;
-    for (const m of Object.values(this.medals)) xp += [0, 20, 40, 80][m] || 0;
-    for (const a of ACH) if (this.unlocked[a.id]) xp += a.xp;
-    return Math.floor(xp);
-  }
+  get xp() { return xpFrom({ stats: this.stats, trails: this.trails.size, places: this.places.size, medals: this.medalCounts(), unlocked: Object.keys(this.unlocked) }); }
   get level() { return levelOf(this.xp); }
   value(stat) {
     if (stat === 'trails') return this.trails.size;
