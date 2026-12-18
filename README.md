@@ -41,6 +41,20 @@ twice the screen's pixels with an optional caption (trail, place, speed, run clo
 from your phone. The ride waits while you watch: the bike, the run clock and the ghost carry on from where they were.
 Pure logic in `src/replay.js` (`tests/replay.test.js`); the real game is driven in `tests/browser/replay.smoke.mjs`.
 
+## Daily challenge
+
+One featured bike park and one named trail a day for everyone (a new one at 00:00 UTC), with its own leaderboard
+and the day's light: midday sun, golden hour, overcast or dusk, picked from the date so every rider gets the same.
+Every finish is logged in this browser (and synced with your account): your best time, tries and medal for the day,
+and your pace (your time against the trail's gold time, so different trails compare). The result card shows the try,
+the streak, your pace against your last dailies and a week of medal squares; **Share result** copies a short text
+with the squares and a link that opens the same daily. The **Daily** panel (Calendar on the map card, the streak
+tile in the Garage, or Calendar on a daily's result card) has today's daily, your streak and pace, bars for the last
+14 days and a calendar of every daily with what you did on each day. Past dailies ride as practice under their own
+light: the time is kept, but never counts for the streak or the leaderboard.
+Pure logic in `src/daily.js` and `src/dailyview.js` (`tests/daily.challenge.test.js`); the real game is driven in
+`tests/browser/daily.smoke.mjs` on a desktop and a Pixel 10.
+
 ## Riding together
 
 Everyone riding near the same mountain shares a public room (a ~10 km map cell), so you see other riders live,
@@ -68,6 +82,7 @@ Static site, no build step (ES modules). GitHub Pages serves the repo root.
 - `src/trails.js` OSM parsing, difficulty, nearest-trail index, jump planning · `src/runs.js` routes, timed runs, ghosts, records
 - `src/bike.js` bike physics (pure, tested) · `src/model.js` bike + rider · `src/scene.js` renderer and sky
 - `src/replay.js` recording, playback, replay cameras, photo names and captions (pure, tested)
+- `src/daily.js` daily trail, light, log, calendar and share text · `src/dailyview.js` the Daily panel and result strip (pure, tested)
 - `src/progress.js` stats, achievements, levels, gear (pure, tested) · `src/profile.js` Rider panel and unlock toasts
 - `src/crew.js` rooms, crews, rider state, group runs (pure, tested) · `src/together.js` other riders in the game · `src/net/` realtime transport + shared Supabase client
 - `src/globe.js` MapLibre globe picker · `src/spots.js` featured parks · `src/main.js` UI, input, camera, loop

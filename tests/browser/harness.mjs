@@ -113,3 +113,18 @@ async function setup(ctx, origin, settings) {
     Math.random = () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   }, settings);
 }
+
+// The map (picker) instead of a ride: same offline setup, waits for the game script only. seed: extra
+// localStorage keys (e.g. dirtline:progress) written before the game reads them.
+export async function bootPicker(browser, origin, view, url, errors, settings = {}, seed = {}) {
+  const V = VIEWS[view];
+  const ctx = await browser.newContext({ ...V.ctx, serviceWorkers: 'block', acceptDownloads: true });
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => errors.push(`${view}: ${e.stack || e.message}`));
+  await setup(ctx, origin, settings);
+  await ctx.addInitScript((seed) => { for (const [k, v] of Object.entries(seed)) localStorage.setItem(k, v); }, seed);
+  await page.goto(`${origin}/${url}`);
+  await page.waitForFunction(() => window.__dirtline, null, { timeout: 60000 });
+  await page.evaluate(helpers, V.insets);
+  return { page, ctx, ins: V.insets };
+}

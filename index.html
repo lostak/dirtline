@@ -357,10 +357,52 @@ body.touch #prompt{bottom:calc(190px + var(--sab))}
 .lb li{height:36px;min-height:0!important;box-sizing:border-box;overflow:hidden}
 #profBody .ach{height:82px;box-sizing:border-box;overflow:hidden}#profBody .ach .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#profBody .ach .nm small{display:inline}
 /* Garage record strip: daily streak + medals */
-#profBody .record{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:4px 0 6px}#profBody .record>div{padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.05);border:1px solid var(--line);display:grid;gap:2px;min-width:0}
-#profBody .record small{font-size:11.5px;color:var(--dim)}#profBody .record b{font:700 18px "Barlow Condensed";white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+:is(#profBody,#dailyBody) .record{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:4px 0 6px}:is(#profBody,#dailyBody) .record>:is(div,button){text-align:left;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.05);border:1px solid var(--line);display:grid;gap:2px;min-width:0}
+:is(#profBody,#dailyBody) .record small{font-size:11.5px;color:var(--dim)}:is(#profBody,#dailyBody) .record b{font:700 18px "Barlow Condensed";white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #profBody .record .mc{display:flex;gap:10px}#profBody .record .mc span::before{content:"";display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:4px;vertical-align:-1px}
 #profBody .record .m3::before{background:#d4a537}#profBody .record .m2::before{background:#c9ced6}#profBody .record .m1::before{background:#b9773f}
+/* Daily: the panel (today, streak and pace, last 14 days, calendar), the map card and the result card strip */
+#profBody .record .rdaily{cursor:pointer;font:inherit;color:inherit}#profBody .record .rdaily:hover{background:rgba(255,255,255,.1)}
+#profBody .record .rdaily{position:relative}#profBody .record .rgo{position:absolute;top:10px;right:12px;font-size:11.5px;font-weight:600;color:var(--acc2)}
+.daily .drow{display:flex;gap:8px;flex-wrap:wrap}.daily .drow .btn{margin-top:4px}
+#dailyBody{display:grid;gap:10px;align-content:start;padding-top:4px}
+.dtoday,.dsel{display:grid;gap:4px;padding:12px 14px;border-radius:14px;border:1px solid var(--line);background:rgba(255,255,255,.04)}
+.dtoday{background:linear-gradient(135deg,rgba(255,159,67,.2),rgba(255,122,47,.06));border-color:rgba(255,159,67,.35)}
+.dtoday>small,.dsel>small:first-child{font:700 10.5px Inter;letter-spacing:.1em;text-transform:uppercase;color:#ffb347}
+.dtoday>b,.dsel>b{font:700 22px "Barlow Condensed";white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dsel>small.muted{font-size:11.5px;line-height:1.35}
+.dchips{display:flex;gap:6px;flex-wrap:wrap}.chip{font-size:12px;padding:2px 9px;border-radius:999px;background:rgba(255,255,255,.08);border:1px solid var(--line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.dres{font-size:13px}.dres b{font:700 18px "Barlow Condensed";letter-spacing:.02em}
+.drow{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}
+#dailyBody .record{margin:0}#dailyBody .sec{padding:4px 4px 0}
+.dbars{display:grid;grid-template-columns:repeat(14,minmax(0,1fr));gap:4px;height:96px}
+.dbar{display:flex;flex-direction:column;align-items:stretch;gap:3px;padding:0;height:100%;border-radius:6px}
+.dbar .bt{flex:1;position:relative;border-radius:5px;background:rgba(255,255,255,.05);overflow:hidden}
+.dbar .bt i{position:absolute;left:0;right:0;bottom:0;border-radius:5px 5px 3px 3px;background:var(--good)}
+.dbar.m1 .bt i{background:#b9773f}.dbar.m2 .bt i{background:#c3cad3}.dbar.m3 .bt i{background:#e0a82a}
+.dbar em{font:600 10px Inter;font-style:normal;color:var(--dim);text-align:center;line-height:12px}
+.dbar.now .bt{box-shadow:inset 0 0 0 1.5px var(--acc2)}.dbar.now em{color:var(--acc2);font-weight:800}
+.dbar.na{opacity:.3;cursor:default}
+.dhint{font-size:11.5px;margin:0 4px}
+.dcal{display:grid;gap:6px}
+.dmon{display:flex;align-items:center;justify-content:space-between;gap:8px}.dmon b{font:700 20px "Barlow Condensed"}.dmon .btn{width:44px;padding:0;font-size:20px}.dmon .btn:disabled{opacity:.3;cursor:default}
+.dgrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.dwk span{text-align:center;font:700 11px Inter;color:var(--dim)}
+.dcell{height:46px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;border-radius:10px;background:rgba(255,255,255,.04);border:1px solid transparent;font:600 14px Inter;padding:0}
+.dcell i{width:8px;height:8px;border-radius:50%;box-sizing:border-box}
+.dcell.done i{background:var(--good)}.dcell.m1 i{background:#b9773f}.dcell.m2 i{background:#c3cad3}.dcell.m3 i{background:#e0a82a}
+.dcell.late i{border:1.5px solid var(--good)}
+.dcell.out{opacity:.45}.dcell.off{opacity:.22;cursor:default}
+.dcell.today{border-color:var(--acc2)}.dcell.sel{background:rgba(255,122,47,.24);border-color:var(--acc)}
+.dcell:not(.off):hover{background:rgba(255,255,255,.1)}
+.dresult{display:grid;gap:2px;margin-top:10px;font-size:13.5px}
+.dweek{display:flex;gap:6px;justify-content:center;margin-top:6px}
+.dweek i{width:18px;height:18px;border-radius:5px;background:var(--good)}
+.dweek .m1{background:#b9773f}.dweek .m2{background:#c3cad3}.dweek .m3{background:#e0a82a}
+.dweek .miss{background:rgba(255,255,255,.12)}.dweek .late{background:none;box-shadow:inset 0 0 0 2px var(--good)}.dweek .na{opacity:0}
+.dweek .now{outline:2px solid var(--acc2);outline-offset:2px}
+@media (max-width:760px){body.dopen #rail{visibility:hidden}}   /* phone portrait: the Daily sheet sits where the map's sheet was */
+@media (orientation:landscape) and (max-height:500px){.dresult{margin-top:6px;font-size:12.5px;gap:0}.dweek{margin-top:4px}.dweek i{width:15px;height:15px}}
 /* replay and photo mode: the view fills the screen, controls sit in the safe area */
 #replay{position:fixed;inset:0;pointer-events:none;z-index:7}
 #replay > *{pointer-events:auto}
@@ -510,8 +552,8 @@ body.touch #gStick{display:block}body.touch #gHint{display:none}
   </div>
   <div id="mini" class="glass"><canvas id="miniC" width="340" height="340"></canvas></div>
   <div id="toast" class="glass hide"></div>
-  <div id="result" class="glass hide"><div class="rk" id="resKind">Finished</div><h3 id="resTime">0:00.00</h3><div id="resSub" class="muted"></div><div id="resMedal"></div><div id="resGroup"></div><div id="resBoard"></div>
-    <div class="row"><button class="btn go" id="resChallenge">Challenge a friend</button><button class="btn" id="resAgain">Ride it again <kbd>R</kbd></button><button class="btn" id="resReplay">Watch replay <kbd>V</kbd></button><button class="btn" id="resClose">Close</button></div></div>
+  <div id="result" class="glass hide"><div class="rk" id="resKind">Finished</div><h3 id="resTime">0:00.00</h3><div id="resSub" class="muted"></div><div id="resMedal"></div><div id="resDaily"></div><div id="resGroup"></div><div id="resBoard"></div>
+    <div class="row"><button class="btn go" id="resChallenge">Challenge a friend</button><button class="btn" id="resAgain">Ride it again <kbd>R</kbd></button><button class="btn" id="resReplay">Watch replay <kbd>V</kbd></button><button class="btn hide" id="resDailyCal">Calendar</button><button class="btn" id="resClose">Close</button></div></div>
   <div id="count" class="hide"></div>
   <div id="tags"></div>
   <div id="achToast" class="glass"></div>
@@ -571,6 +613,10 @@ body.touch #gStick{display:block}body.touch #gHint{display:none}
   <div class="tabs" id="profTabs"><button class="on" data-k="ach">Achievements</button><button data-k="gear">Garage</button><button data-k="stats">Stats</button></div>
   <div class="body" id="profBody"></div>
   <div id="profHint" class="glass"></div>
+</aside>
+<aside id="dailyp" class="panel glass hide" aria-label="Daily">
+  <header><h2>Daily</h2><button class="icon-btn" data-close aria-label="Close">✕</button></header>
+  <div class="body" id="dailyBody"></div>
 </aside>
 <aside id="settings" class="panel glass hide">
   <header><h2>Settings</h2><button class="icon-btn" data-close aria-label="Close">✕</button></header>
