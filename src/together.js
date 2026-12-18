@@ -24,6 +24,8 @@ export class Together {
     addEventListener('pageshow', (e) => { if (e.persisted) this.setOnline(); });   // back from the back/forward cache
     // switched apps / tabs: stay parked on the mountain for the others instead of vanishing
     document.addEventListener('visibilitychange', () => { if (this.crew) this.crew.setAway(document.hidden); });
+    // Esc while watching someone goes back to your own rider (not out of the ride)
+    addEventListener('keydown', (e) => { if (e.code === 'Escape' && this.watch) { this.stopWatch(); e.stopImmediatePropagation(); } }, true);
   }
   get on() { return this.h.settings.online === '1' && !!SUPABASE_URL; }
   // Tests (and two tabs on one machine) can ride over BroadcastChannel: localStorage dirtline:rt = local.
@@ -64,6 +66,7 @@ export class Together {
     this.models.clear();
     for (const t of this.tags.values()) t.remove();
     this.tags.clear();
+    this.stopWatch();
     this.local = [];
     $('groupBanner').classList.add('hide');
   }
@@ -83,6 +86,7 @@ export class Together {
     const ride = this.h.getRide(), bike = this.h.getBike(), crew = this.crew;
     if (!crew || !ride || !bike || document.hidden) return;   // hidden: you're parked as away (setAway)
     crew.heal();
+    if (this.watch) this.watchTick();
     const fr = ride.frame, g = fr.toGeo(bike.p.x, bike.p.z);
     if (now - this.placeT > 2000) { this.placeT = now; crew.place(g.lat, g.lon).catch(() => {}); }
     const run = ride.run && ride.run.state === 'running' ? ride.run : null, race = run ? this.raceMe(run) : null;
@@ -164,6 +168,47 @@ export class Together {
     if (s.crashed && !u.wasCrash) emit(r.x, s.y, r.z, 24, 2.2, 1.2);
     u.wasAir = s.air; u.wasCrash = s.crashed;
   }
+  // ---------- watching another rider ----------
+  startWatch(id) {
+    const r = this.local.find((x) => x.id === id); if (!r) return;
+    this.watch = id; this.watchIn = this.inputNow();
+    if (this.h.isOpen('crew')) this.h.togglePanel('crew');
+    this.h.camReset(); this.renderWatch();
+    $('watchBar').classList.remove('hide'); document.body.classList.add('watching');
+  }
+  stopWatch(msg) {
+    if (!this.watch) return;
+    this.watch = null; this.h.camReset();
+    $('watchBar').classList.add('hide'); document.body.classList.remove('watching');
+    if (msg) this.h.toast(msg, 2200);
+  }
+  nextWatch() {
+    const near = this.local.filter((r) => r.d <= DRAW_M); if (!near.length) return;
+    const i = near.findIndex((r) => r.id === this.watch);
+    this.startWatch(near[(i + 1) % near.length].id);
+  }
+  inputNow() { const i = this.h.input ? this.h.input() : null; return !!(i && (i.pedal || i.brake || Math.abs(i.steer) > 0.1 || i.hop)); }
+  watchTick() {
+    // touching the controls takes you back to your own bike
+    const busy = this.inputNow();
+    if (busy && !this.watchIn) { this.stopWatch(); return; }
+    this.watchIn = busy;
+    if (performance.now() - (this.watchUiT || 0) > 250) { this.watchUiT = performance.now(); this.renderWatch(); }
+  }
+  // what the camera follows while watching: the rider as drawn, shaped like your own bike state
+  watchTarget() {
+    if (!this.watch) return null;
+    const r = this.local.find((x) => x.id === this.watch);
+    if (!r || r.d > DRAW_M) { const p = this.crew && this.crew.peers.get(this.watch); this.stopWatch(`${p ? p.name : 'That rider'} is out of sight.`); return null; }
+    const s = r.s, sp = s.speed || 0;
+    return { p: { x: r.x, y: s.y, z: r.z }, v: { x: -Math.sin(s.yaw) * sp, y: 0, z: -Math.cos(s.yaw) * sp }, yaw: s.yaw, pitch: s.pitch || 0, lean: s.lean || 0, crashed: s.crashed ? 1 : 0, grounded: !s.air, onTrail: true, speed: sp };
+  }
+  renderWatch() {
+    const r = this.local.find((x) => x.id === this.watch); if (!r) return;
+    const kmh = this.h.settings.units === 'imperial' ? `${Math.round(r.s.speed * 2.23694)} mph` : `${Math.round(r.s.speed * 3.6)} km/h`;
+    $('wbText').innerHTML = `Watching <b>${esc(r.name)}</b> · ${kmh}${r.s.away ? ' · away' : ''}`;
+    $('wbNext').classList.toggle('hide', this.local.filter((x) => x.d <= DRAW_M).length < 2);
+  }
   // riders in this frame's coordinates, for the minimap and trail map
   dots() { return this.local.map((r) => ({ x: r.x, z: r.z, name: r.name, color: this.h.colors.jersey[r.jersey] || '#1f6feb' })); }
 
@@ -194,6 +239,7 @@ export class Together {
     $('crewReact').innerHTML = REACTIONS.map((e) => `<button class="rx" data-e="${e}" aria-label="React ${e}">${e}</button>`).join('');
     $('crewReact').onclick = (e) => { const b = e.target.closest('.rx'); if (b && this.crew) { this.crew.react(b.dataset.e); this.h.toast(`You: ${b.dataset.e}`, 1200); } };
     $('crewList').onclick = (e) => {
+      const w = e.target.closest('[data-watch]'); if (w) { this.startWatch(w.dataset.watch); return; }
       const b = e.target.closest('[data-to]'); if (!b) return;
       const r = this.local.find((x) => x.id === b.dataset.to); if (!r) return;
       this.h.togglePanel('crew');
@@ -202,6 +248,8 @@ export class Together {
       this.h.teleport(r.x - fx * 9, r.z - fz * 9, r.s.yaw);
     };
     $('crewGroupGo').onclick = () => this.callGroup();
+    $('wbNext').onclick = () => this.nextWatch();
+    $('wbRide').onclick = () => this.stopWatch();
     $('gbJoin').onclick = () => this.joinGroup();
     $('gbClose').onclick = () => { if (this.crew && this.crew.group) this.crew.group.dismissed = true; $('groupBanner').classList.add('hide'); };
   }
@@ -259,8 +307,29 @@ export class Together {
     $('crewGroupGo').textContent = route ? `Group run: ${route.name}` : 'Group run (ride near a trail first)';
     const list = this.local.slice();
     for (const p of c.peers.values()) if (!list.some((x) => x.id === p.id)) list.push({ id: p.id, name: p.name, d: Infinity });
-    $('crewList').innerHTML = list.length ? list.map((x) => `<div class="trow crow"><span class="dot" style="background:${this.h.colors.jersey[x.jersey] || '#8aa'}"></span><span class="nm">${esc(x.name)}<br><small class="muted">${x.d === Infinity ? 'Somewhere else' : x.d < 30 ? 'Right here' : `${this.h.fmtLen(x.d)} away`}${x.s && x.s.away ? ' · stepped away' : ''}</small></span>${x.d !== Infinity && x.d > 30 ? `<button class="btn sm" data-to="${esc(x.id)}">Ride to</button>` : ''}</div>`).join('')
-      : `<p class="muted" style="padding:6px 12px">${c.crew ? 'Nobody else in your crew yet. Send them the invite link.' : 'Nobody else riding here right now. Start a crew and invite friends.'}</p>`;
+    // Patch the list in place: presence updates arrive every second or two, and rebuilding the rows
+    // would swap a button out from under a finger mid-tap. Only rows whose buttons change are rebuilt.
+    const box = $('crewList');
+    if (!list.length) { box.innerHTML = `<p class="muted" style="padding:6px 12px">${c.crew ? 'Nobody else in your crew yet. Send them the invite link.' : 'Nobody else riding here right now. Start a crew and invite friends.'}</p>`; return this.renderFeed(); }
+    if (box.querySelector('p')) box.innerHTML = '';
+    const old = new Map([...box.children].map((el) => [el.dataset.id, el]));
+    let prev = null;
+    for (const x of list) {
+      const sub = `${x.d === Infinity ? 'Somewhere else' : x.d < 30 ? 'Right here' : `${this.h.fmtLen(x.d)} away`}${x.s && x.s.away ? ' · stepped away' : ''}`;
+      const watch = x.d <= DRAW_M, to = x.d !== Infinity && x.d > 30, sig = `${x.name}|${x.jersey}|${watch}|${to}`;
+      let el = old.get(x.id);
+      if (!el || el.dataset.sig !== sig) {
+        const fresh = document.createElement('div');
+        fresh.className = 'trow crow'; fresh.dataset.id = x.id; fresh.dataset.sig = sig;
+        fresh.innerHTML = `<span class="dot" style="background:${this.h.colors.jersey[x.jersey] || '#8aa'}"></span><span class="nm">${esc(x.name)}<br><small class="muted"></small></span>${watch ? `<button class="btn sm" data-watch="${esc(x.id)}">Watch</button>` : ''}${to ? `<button class="btn sm" data-to="${esc(x.id)}">Ride to</button>` : ''}`;
+        if (el) el.replaceWith(fresh); el = fresh;
+      }
+      old.delete(x.id);
+      const sm = el.querySelector('small'); if (sm.textContent !== sub) sm.textContent = sub;
+      if (prev ? prev.nextSibling !== el : box.firstChild !== el) box.insertBefore(el, prev ? prev.nextSibling : box.firstChild);
+      prev = el;
+    }
+    for (const el of old.values()) el.remove();
     this.renderFeed();
   }
   renderFeed() {
