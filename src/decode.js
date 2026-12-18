@@ -104,3 +104,20 @@ export function grassy(t) {
   const [r, g, b] = t, lum = 0.299 * r + 0.587 * g + 0.114 * b;
   return lum > 25 && lum < 185 && g >= r * 0.86 && g >= b * 1.08;   // green meadows and dry, yellow-brown grass
 }
+
+// Canopy cover of one terrain tile as a G x G grid (0..255 = share of canopy pixels in each cell), from the
+// imagery's RGBA (w x h). The forest near the rider is planted from it at full density (src/forest.js),
+// where the tile's own tree list is thinned to a budget. Samples a 3 x 3 spread of pixels per cell.
+export function canopyGrid(rgba, w, h, G = 256) {
+  const out = new Uint8Array(G * G), sx = w / G, sy = h / G;
+  for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) {
+    let s = 0;
+    for (let b = 0; b < 3; b++) for (let a = 0; a < 3; a++) {
+      const px = Math.min(w - 1, Math.floor((i + (a + 0.5) / 3) * sx)), py = Math.min(h - 1, Math.floor((j + (b + 0.5) / 3) * sy));
+      const k = (py * w + px) * 4;
+      s += canopy(rgba[k], rgba[k + 1], rgba[k + 2]) > 0.35 ? 1 : 0;
+    }
+    out[j * G + i] = Math.round((s / 9) * 255);
+  }
+  return out;
+}

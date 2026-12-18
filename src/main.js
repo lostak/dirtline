@@ -283,6 +283,8 @@ async function startRide(p) {
   grass.setQuality(settings.quality); grass.reset(); tracks.reset(); recorder.reset();
   const token = {}; ride = { token, place: p, frame, routes: [], listed: [], run: null, lift: null, cam: 0, startAlt: 0, placeKey: `${p.lat.toFixed(3)},${p.lon.toFixed(3)}` };
   world.update(0, 0);
+  world.onWater = () => grass.reset();          // tufts planted before the lakes were known come out of them
+  world.loadWater(p.lat, p.lon);
 
   // map data in parallel with the terrain; never block on it for long.
   // Featured spots ship pre-baked data with the site. Anywhere else races Overpass (full detail) against

@@ -1,0 +1,146 @@
+// The forest ring (src/forest.js): planted at the stand density the imagery's canopy shows, kept off trails,
+// deterministic and seamless across chunks; and the canopy grid it reads (src/decode.js canopyGrid).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from '../vendor/three.module.min.js';
+import { plantChunk, broadShare, boulderOdds, Forest, FOREST, CHUNK, DEBRIS } from '../src/forest.js';
+import { canopyGrid } from '../src/decode.js';
+import { TrailIndex } from '../src/trails.js';
+
+const world = (canopy, clear = () => true) => ({ canopyAt: canopy, clear, has: () => true, ground: (x, z) => 1000 + 0.1 * x });
+const trees = (w, S, n = 6) => { const out = []; for (let cj = -n; cj < n; cj++) for (let ci = -n; ci < n; ci++) { const a = plantChunk(w, ci, cj, S).trees; for (let k = 0; k < a.length; k += 5) out.push([a[k], a[k + 1], a[k + 2], a[k + 3], a[k + 4]]); } return out; };
+
+test('full canopy: one tree per S x S site, the stand density the quality promises', () => {
+  for (const [name, q] of Object.entries(FOREST)) {
+    const t = trees(world(() => 1), q.S);
+    const area = (12 * CHUNK) ** 2 / 10000;                       // ha
+    const perHa = t.length / area, want = 10000 / (q.S * q.S);
+    assert.ok(Math.abs(perHa - want) / want < 0.03, `${name}: ${perHa.toFixed(0)}/ha vs ${want.toFixed(0)}`);
+  }
+  assert.ok(10000 / FOREST.high.S ** 2 > 750, 'high quality plants a dense stand (>750 stems/ha)');
+});
+
+test('canopy share sets the share of sites planted; open ground stays open', () => {
+  const S = 3.5, full = trees(world(() => 1), S).length;
+  assert.equal(trees(world(() => 0), S).length, 0);
+  for (const c of [0.4, 0.7]) { const r = trees(world(() => c), S).length / full; assert.ok(Math.abs(r - c) < 0.03, `canopy ${c}: ${r}`); }
+  // thin cover (under 30%) is mostly open ground: half as many again
+  const r = trees(world(() => 0.2), S).length / full; assert.ok(Math.abs(r - 0.1) < 0.02, `canopy 0.2: ${r}`);
+});
+
+test('no tree on or beside a trail', () => {
+  const trail = { id: 'way/1', kind: 'mtb', width: 1.3, pts: [{ x: -200, z: -150 }, { x: 0, z: 10 }, { x: 180, z: 120 }] };
+  const idx = new TrailIndex([trail]);
+  const clear = (x, z) => { const n = idx.nearest(x, z, 5); return !(n && n.dist < n.trail.width / 2 + 1.7); };
+  const t = trees(world(() => 1, clear), 3.5);
+  assert.ok(t.length > 5000);
+  for (const [x, , z] of t) { const n = idx.nearest(x, z, 5); assert.ok(!n || n.dist >= 0.65 + 1.7, `tree ${n && n.dist} m from the trail`); }
+});
+
+test('deterministic and seamless: the same trees every time, each site in exactly one chunk', () => {
+  const w = world((x) => (x > 0 ? 1 : 0.5));
+  assert.deepEqual(plantChunk(w, 3, -2, 3.9).trees, plantChunk(w, 3, -2, 3.9).trees);
+  const t = trees(w, 3.9, 3), seen = new Set();
+  for (const [x, , z] of t) { const k = `${x.toFixed(3)},${z.toFixed(3)}`; assert.ok(!seen.has(k), 'duplicate'); seen.add(k); }
+  const a = plantChunk(w, 1, 1, 3.9).trees;
+  // a site's jitter can carry its tree up to one spacing past the chunk's far edge, never before its start
+  for (let k = 0; k < a.length; k += 5) assert.ok(a[k] >= CHUNK && a[k] < 2 * CHUNK + 3.9 && a[k + 2] >= CHUNK && a[k + 2] < 2 * CHUNK + 3.9);
+  // trees stand on the ground
+  for (let k = 0; k < a.length; k += 5) assert.equal(a[k + 1], Math.fround(1000 + 0.1 * a[k]));
+});
+
+test('waits for data: a chunk without canopy or ground is incomplete and plants nothing there', () => {
+  const r = plantChunk(world(() => undefined), 0, 0, 3.5);
+  assert.equal(r.incomplete, true); assert.equal(r.trees.length, 0);
+  const r2 = plantChunk({ ...world(() => 1), has: (x) => x < 16 }, 0, 0, 3.5);
+  assert.equal(r2.incomplete, true); assert.ok(r2.trees.length > 0);
+});
+
+test('broadleaf share falls with elevation like the tile trees (half in valleys, none above 1450 m)', () => {
+  assert.equal(broadShare(200), 0.5); assert.equal(broadShare(1450), 0); assert.equal(broadShare(2500), 0);
+  close(broadShare(1000), 0.5); close(broadShare(1225), 0.25);
+  function close(a, b) { assert.ok(Math.abs(a - b) < 1e-9, `${a} vs ${b}`); }
+});
+
+test('Forest: every drawn tree is solid (in its 8 m collision cell), full detail near, light versions far', () => {
+  const geo = new THREE.BoxGeometry(1, 1, 1), geos = { conifer: geo, broad: geo, coniferLo: geo, broadLo: geo, log: geo, boulder: geo };
+  const root = new THREE.Group();
+  const f = new Forest(root, world(() => 1), FOREST.medium, geos, () => new THREE.MeshBasicMaterial());
+  f.update(10, -5, 1e9);
+  assert.ok(f.count > 1500, `${f.count} trees`);
+  let n = 0, near = 0;
+  f.meshes.forEach((im, k) => {
+    const m = new THREE.Matrix4(), p = new THREE.Vector3();
+    for (let i = 0; i < im.count; i++) {
+      im.getMatrixAt(i, m); p.setFromMatrixPosition(m);
+      const cell = f.cell(Math.floor(p.x / 8), Math.floor(p.z / 8));
+      let found = false; for (let j = 0; cell && j < cell.length; j += 4) if (Math.abs(cell[j] - p.x) < 1e-3 && Math.abs(cell[j + 1] - p.z) < 1e-3) found = true;
+      assert.ok(found, `tree at ${p.x},${p.z} not solid`);
+      const d = Math.hypot(p.x - 10, p.z + 5);
+      if (k < 2) { near++; assert.ok(d <= f.near + 1e-6, `full-detail tree ${d} m out`); } else assert.ok(d > f.near - 1e-6);
+      n++;
+    }
+  });
+  assert.equal(n, f.count); assert.equal(near, f.nearCount);
+  assert.equal(root.children.length, 6, 'four tree draw calls + logs + boulders');
+  assert.ok(f.logs > 0 && f.boulders > 0, `${f.logs} logs, ${f.boulders} boulders`);
+  f.dispose(); assert.equal(root.children.length, 0);
+});
+
+test('canopyGrid: share of canopy pixels per cell', () => {
+  const W = 512, H = 512, px = new Uint8ClampedArray(W * H * 4);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const k = (y * W + x) * 4, forest = x < W / 2;
+    px[k] = forest ? 30 : 170; px[k + 1] = forest ? 62 : 160; px[k + 2] = forest ? 28 : 120; px[k + 3] = 255;
+  }
+  const g = canopyGrid(px, W, H, 256);
+  assert.equal(g.length, 256 * 256);
+  assert.equal(g[10 * 256 + 5], 255, 'forest cell'); assert.equal(g[10 * 256 + 200], 0, 'open cell');
+  // a cell straddling the edge: 128 cells per half exactly at this size, so the boundary is clean
+  assert.equal(g[100 * 256 + 127], 255); assert.equal(g[100 * 256 + 128], 0);
+});
+
+// debris: every 8-number record [x, y, z, kind, size, yaw, pitch, length]
+const debris = (w, S = 3.5, n = 8) => { const out = []; for (let cj = -n; cj < n; cj++) for (let ci = -n; ci < n; ci++) { const a = plantChunk(w, ci, cj, S).debris; for (let k = 0; k < a.length; k += 8) out.push([...a.slice(k, k + 8)]); } return out; };
+const sites = (S = 3.5, n = 8) => (2 * n * CHUNK / S) ** 2;
+
+test('fallen logs: only under canopy, at LOG x cover per site, lying on the ground along their slope', () => {
+  const full = debris(world(() => 1)).filter((d) => d[3] === 0), half = debris(world(() => 0.5)).filter((d) => d[3] === 0);
+  const thin = debris(world(() => DEBRIS.LOG_MIN_CANOPY - 0.01)).filter((d) => d[3] === 0);
+  assert.equal(thin.length, 0, 'no logs in open woodland');
+  const per = full.length / sites();
+  assert.ok(Math.abs(per - DEBRIS.LOG) < DEBRIS.LOG * 0.15, `full canopy: ${per.toFixed(4)} logs per site`);
+  assert.ok(Math.abs(half.length / full.length - 0.5) < 0.1, `half canopy: ${(half.length / full.length).toFixed(2)} of full`);
+  for (const [x, y, z, , r, yaw, pitch, L] of full) {
+    assert.ok(L >= 3 && L <= 10 && r >= 0.16 && r <= 0.34, `log ${L} m x ${r} m`);
+    // ground rises 0.1 per metre in x: the log's pitch follows it along its own direction
+    const ux = Math.cos(yaw), want = Math.atan2(0.1 * ux * L, L);
+    assert.ok(Math.abs(pitch - want) < 1e-4, `pitch ${pitch} vs ${want}`);
+    assert.ok(Math.abs(y - (1000 + 0.1 * x)) < 1e-3, 'centre on the ground');
+  }
+});
+
+test('boulders: a few everywhere, many on steep ground', () => {
+  const flat = debris(world(() => 0)).filter((d) => d[3] === 1);
+  const steep = debris({ ...world(() => 0), ground: (x) => 1000 + 0.9 * x }).filter((d) => d[3] === 1);
+  const pf = flat.length / sites(), ps = steep.length / sites();
+  assert.ok(Math.abs(pf - boulderOdds(0.1)) < 0.004, `gentle slope ${pf.toFixed(4)} per site vs ${boulderOdds(0.1)}`);
+  assert.ok(Math.abs(ps - boulderOdds(0.9)) < 0.02, `steep slope ${ps.toFixed(4)} per site vs ${boulderOdds(0.9)}`);
+  assert.equal(boulderOdds(DEBRIS.STEEP), DEBRIS.BOULDER); assert.equal(boulderOdds(5), DEBRIS.BOULDER + DEBRIS.BOULDER_STEEP);
+  for (const b of steep) assert.ok(b[4] >= 0.35 && b[4] <= 1.75, `boulder radius ${b[4]}`);
+});
+
+test('no log or boulder on a trail: a log never crosses the tread anywhere along its length', () => {
+  const idx = new TrailIndex([{ id: 'way/1', kind: 'mtb', width: 1.2, pts: [{ x: -200, z: 3 }, { x: 200, z: 3 }] }]);
+  const clear = (x, z) => { const n = idx.nearest(x, z, 4); return !n || n.dist > 0.6 + 1.7; };
+  const all = debris({ ...world(() => 1, clear), ground: (x) => 1000 + 0.9 * x });
+  assert.ok(all.length > 200, `${all.length} pieces`);
+  const onTread = (x, z) => { const n = idx.nearest(x, z, 4); return n && n.dist < 0.6 + 0.3; };
+  let logs = 0;
+  for (const [x, , z, kind, , yaw, , L] of all) {
+    if (kind === 1) { assert.ok(clear(x, z), `boulder at ${x.toFixed(1)},${z.toFixed(1)}`); continue; }
+    logs++;
+    for (let f = -1; f <= 1; f += 0.5 / L) { const px = x + Math.cos(yaw) * L / 2 * f, pz = z - Math.sin(yaw) * L / 2 * f; assert.ok(!onTread(px, pz), `log crosses the trail at ${px.toFixed(1)},${pz.toFixed(1)}`); }
+  }
+  assert.ok(logs > 50, `${logs} logs checked`);
+});

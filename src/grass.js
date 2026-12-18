@@ -9,6 +9,10 @@ import { wind } from './world.js';
 // the new chunks at the leading edge (a few per frame, on a time budget); the fade-out happens on the GPU.
 const QUALITY = { low: { R: 13, S: 0.8 }, medium: { R: 24, S: 0.55 }, high: { R: 32, S: 0.46 } };
 const C = 16;
+// under tree canopy (world.canopyAt, from the imagery) the floor is needles and shade, not meadow: tufts thin
+// out to UNDER of their open-ground count at full canopy and turn toward the duff colour
+export const UNDER = 0.15;
+const DUFF = [0.06, 0.04, 0.018];     // linear: sRGB ~ (70, 56, 36), dry needles in shade
 
 function tuftGeometry() {
   // seven thin blades leaning out from a common base; colour ramps from the root to a sunlit tip.
@@ -90,12 +94,16 @@ export class Grass {
       const tr = world.index.nearest(gx, gz, 3.5, (t) => t.kind !== 'run');
       if (tr && tr.dist < tr.trail.width / 2 + 0.35) continue;         // the trail itself stays bare
       if (world.features && world.features.height(gx, gz) > 0.02) continue;
+      if (world.wet && world.wet(gx, gz)) continue;                     // no meadow on a lake
+      const cv = (world.canopyAt && world.canopyAt(gx, gz)) || 0;
+      if (cv > 0 && hash(i + 31, j - 17) < cv * (1 - UNDER)) continue;
       const sc = 0.75 + h1 * 0.6;
       q.setFromAxisAngle(up, h2 * 6.283);
       s.set(sc, sc * (0.8 + h2 * 0.6), sc); p.set(gx, world.ground(gx, gz) - 0.03, gz);
       m.compose(p, q, s); mat.push(...m.elements);
       const v = 0.85 + h2 * 0.3;
       c.setRGB(tint[0] / 255, tint[1] / 255, tint[2] / 255, THREE.SRGBColorSpace).multiplyScalar(v * 0.95);
+      if (cv > 0) { const k = cv * 0.6; c.setRGB(c.r + (DUFF[0] - c.r) * k, c.g + (DUFF[1] - c.g) * k, c.b + (DUFF[2] - c.b) * k); }
       col.push(c.r, c.g, c.b);
     }
     return { mat: new Float32Array(mat), col: new Float32Array(col), n: col.length / 3, incomplete, at: performance.now() };

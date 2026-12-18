@@ -4,16 +4,24 @@ import * as THREE from '../vendor/three.module.min.js';
 import { tileAt, tilesAround, pxToLat, pxToLon, tileKey, hashStr } from './geo.js';
 import { Terrain } from './terrain.js';
 import { buildGrid } from './grid.js';
-import { TERRAIN_URL, IMAGERY, tileUrl } from './loader.js';
+import { TERRAIN_URL, IMAGERY, tileUrl, fetchTimeout } from './loader.js';
+import { Water, waterFromTile, tilesAround as waterTiles } from './water.js';
+import { tileTemplate } from './osmtiles.js';
+import { decodeTile } from './mvt.js';
 import { photoGlsl } from './phototrue.js';
+import { Forest, FOREST } from './forest.js';
+import { planDetail, DetailIndex } from './detail.js';
+import { TrailDetailView, rockGeometry } from './rocks.js';
 import { TrailIndex, FeatureIndex, TreadIndex, TREAD, planFeatures, featureHeight, DIFF, UNRATED, pointAt } from './trails.js';
 
 const Z = 14, BZ = 11;
+// trail ribbons ride this far above the surface the tyres touch (was 0.1 m: the wheels looked sunk into the dirt)
+export const RIBBON_LIFT = 0.025;
 
 export const QUALITY = {
-  low: { radius: 2, seg: [128, 128, 32, 16], img: [2, 1, 0, 0], treeRings: 1, treeMax: 1400, treeSpacing: 9, shadows: false, dpr: 1.0, aniso: 4, backdrop: 1 },
-  medium: { radius: 2, seg: [128, 128, 48, 24], img: [2, 2, 1, 0], treeRings: 1, treeMax: 2600, treeSpacing: 7.5, shadows: false, dpr: 1.5, aniso: 8, backdrop: 1, post: true },
-  high: { radius: 3, seg: [256, 256, 64, 32], img: [3, 2, 1, 0], treeRings: 1, treeMax: 4500, treeSpacing: 6.5, shadows: true, dpr: 2, aniso: 8, backdrop: 1, post: true },
+  low: { radius: 2, seg: [128, 128, 32, 16], img: [2, 1, 0, 0], treeRings: 1, treeMax: 1400, treeSpacing: 9, shadows: false, dpr: 1.0, aniso: 4, backdrop: 1, forest: FOREST.low, rocksR: 30 },
+  medium: { radius: 2, seg: [128, 128, 48, 24], img: [2, 2, 1, 0], treeRings: 1, treeMax: 2600, treeSpacing: 7.5, shadows: false, dpr: 1.5, aniso: 8, backdrop: 1, post: true, forest: FOREST.medium, rocksR: 45 },
+  high: { radius: 3, seg: [256, 256, 64, 32], img: [3, 2, 1, 0], treeRings: 1, treeMax: 4500, treeSpacing: 6.5, shadows: true, dpr: 2, aniso: 8, backdrop: 1, post: true, forest: FOREST.high, rocksR: 65 },
 };
 
 // ---------- shared materials ----------
@@ -159,7 +167,10 @@ function tier(r, y, h, sides, seed) {
   return g.translate(0, y + h / 2, 0);
 }
 let treeGeos = null;
-function treeGeometries() {
+// a fallen log: a 7-sided cylinder along x (length 1, radius 1), shared by every log
+let logGeo = null;
+function logGeometry() { return logGeo || (logGeo = new THREE.CylinderGeometry(1, 1, 1, 7, 1).rotateZ(Math.PI / 2)); }
+export function treeGeometries() {
   if (treeGeos) return treeGeos;
   const bark = lin('#4a3626'), barkDark = lin('#2e2118');
   const trunk = (r0, r1, h) => shade(new THREE.CylinderGeometry(r0, r1, h, 4, 1, true).translate(0, h / 2, 0), (x, y) => mixc(barkDark, bark, Math.min(1, y / h)));
@@ -189,20 +200,24 @@ function treeGeometries() {
 }
 // wind: the top of every tree sways a little, each on its own phase (cheap: a few lines in the vertex shader)
 export const wind = { value: 0 };
-function treeMaterial() {
+// edge: { value: [radius, fade] } makes trees past radius - fade grow out of the ground toward the rider
+// (the forest ring near the rider, src/forest.js), so its edge never pops.
+export function treeMaterial(edge = null) {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uWind = wind;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWind;')
+    if (edge) { sh.uniforms.uEdge = edge; sh.uniforms.uCenter = edge.center; }
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWind;' + (edge ? '\nuniform vec2 uEdge;\nuniform vec2 uCenter;' : ''))
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         #ifdef USE_INSTANCING
           float ph = instanceMatrix[3].x * 0.21 + instanceMatrix[3].z * 0.17;
           float bend = max(0.0, transformed.y - 1.2) * 0.012;
           transformed.x += sin(uWind * 1.3 + ph) * bend * (1.0 + 0.4 * sin(uWind * 3.1 + ph * 2.0));
           transformed.z += cos(uWind * 1.1 + ph * 1.3) * bend * 0.7;
+          ${edge ? 'transformed *= clamp((uEdge.x - distance(instanceMatrix[3].xz, uCenter)) / uEdge.y, 0.0, 1.0);' : ''}
         #endif`);
   };
-  m.customProgramCacheKey = () => 'dirtline-tree';
+  m.customProgramCacheKey = () => (edge ? 'dirtline-tree-edge' : 'dirtline-tree');
   return m;
 }
 
@@ -271,6 +286,29 @@ export class World {
     this.liftGroup = new THREE.Group(); this.root.add(this.liftGroup);
     this.liftBuilt = new Set(); this.chairs = [];
     this.stats = { tiles: 0, trees: 0 };
+    this.detail = null;
+    this.water = new Water(this.root); this.waterEpoch = -1;
+    this.rocks = quality.rocksR ? new TrailDetailView(this.root, quality.rocksR) : null;
+    // the forest ring around the rider, at the stand density the imagery shows (src/forest.js)
+    this.forest = quality.forest ? new Forest(this.root, {
+      canopyAt: (x, z) => this.canopyAt(x, z),
+      has: (x, z) => this.terrain.has(x, z),
+      ground: (x, z) => this.terrain.ground(x, z),
+      clear: (x, z) => {
+        const n = this.index.nearest(x, z, 5, (tr) => tr.kind !== 'run');
+        if (n && n.dist < n.trail.width / 2 + 1.7) return false;
+        return !this.nearLift(x, z, 7) && !(this.features && this.features.height(x, z) > 0.01) && !this.water.wet(x, z);
+      },
+    }, quality.forest, { ...treeGeometries(), log: logGeometry(), boulder: rockGeometry() }, treeMaterial) : null;
+  }
+  // on a lake, pond or river (OSM water)
+  wet(x, z) { return this.water.wet(x, z); }
+  // share of tree canopy the imagery shows at (x, z), 0..1; undefined until that tile's imagery is in
+  canopyAt(x, z) {
+    const [px, py] = this.terrain.toPx(x, z), tx = Math.floor(px / 256), ty = Math.floor(py / 256);
+    const t = this.tiles.get(tileKey(Z, tx, ty));
+    if (!t || !t.canopy) return undefined;
+    return t.canopy[Math.floor(py - ty * 256) * 256 + Math.floor(px - tx * 256)] / 255;
   }
 
   // ---- data ----
@@ -281,11 +319,16 @@ export class World {
     this.features = new FeatureIndex(this.featureList);
     this.terrain.features = this.features;
     this.terrain.tread = new TreadIndex(trails);
+    // rocks and roots on technical trails (planned per trail from its tags, kept off jumps and berms)
+    this.detail = new DetailIndex(planDetail(trails, (x, z) => this.features.height(x, z) > 0.02));
+    this.terrain.detail = this.detail;
+    if (this.rocks) this.rocks.setIndex(this.detail);
     for (const t of trails) { t.samples = resample(t.pts, 1.5); let d = 0; t.samples.forEach((p, i) => { if (i) d += Math.hypot(p.x - t.samples[i - 1].x, p.z - t.samples[i - 1].z); p.s = d; }); }
     // re-dress tiles that are already up
     for (const t of this.tiles.values()) if (t.mesh) { this.dressTile(t); }
     this.liftBuilt.clear(); this.liftGroup.clear(); this.chairs = [];
     this.buildLifts();
+    if (this.forest) this.forest.reset();
   }
 
   // open-ground colour of the imagery under (x, z): undefined before its imagery loaded, null if no open ground
@@ -297,15 +340,17 @@ export class World {
     const n = this.index.nearest(x, z, 6, (t) => t.kind !== 'run');
     if (n) {
       const on = n.dist < n.trail.width / 2 + 0.5;
-      return { onTrail: on, grip: on ? 1.05 : 0.88, roll: on ? 0.014 : 0.04, dir: n.dir, dist: n.dist, cx: n.x, cz: n.z, trail: n.trail };
+      // rough: 0 (groomed) .. 1 (rock garden), for the bike's chatter; off the trail it's rough ground
+      const rough = on ? Math.min(1, 0.06 + (n.trail.tech || 0) * 0.55 + (this.detail && this.detail.height(x, z) > 0 ? 0.35 : 0)) : 0.6;
+      return { onTrail: on, grip: on ? 1.05 : 0.88, roll: on ? 0.014 : 0.04, rough, dir: n.dir, dist: n.dist, cx: n.x, cz: n.z, trail: n.trail };
     }
-    return { onTrail: false, grip: 0.86, roll: 0.045, dir: null, dist: 99 };
+    return { onTrail: false, grip: 0.86, roll: 0.045, rough: 0.6, dir: null, dist: 99 };
   }
   // is (x, y, z) inside a tree's crown? (for the camera: checks the neighbouring cells too, crowns are wide)
   treeBlock(x, y, z) {
     const cx = Math.floor(x / 8), cz = Math.floor(z / 8);
-    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
-      const a = this.treeGrid.get((cx + dx) * 73856093 ^ (cz + dz) * 19349663);
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) for (let src = 0; src < 2; src++) {
+      const a = src ? this.forest && this.forest.cell(cx + dx, cz + dz) : this.treeGrid.get((cx + dx) * 73856093 ^ (cz + dz) * 19349663);
       if (!a) continue;
       for (let i = 0; i < a.length; i += 4) {
         const s = a[i + 3], ex = x - a[i], ez = z - a[i + 1], h = y - a[i + 2];
@@ -317,11 +362,14 @@ export class World {
     return false;
   }
   treeHit(x, y, z) {
-    const a = this.treeGrid.get(Math.floor(x / 8) * 73856093 ^ Math.floor(z / 8) * 19349663);
-    if (!a) return false;
-    for (let i = 0; i < a.length; i += 4) {
-      const dx = x - a[i], dz = z - a[i + 1];
-      if (dx * dx + dz * dz < 0.36 * a[i + 3] * a[i + 3] && y < a[i + 2] + 9 * a[i + 3]) return true;
+    const cx = Math.floor(x / 8), cz = Math.floor(z / 8);
+    for (let src = 0; src < 2; src++) {
+      const a = src ? this.forest && this.forest.cell(cx, cz) : this.treeGrid.get(cx * 73856093 ^ cz * 19349663);
+      if (!a) continue;
+      for (let i = 0; i < a.length; i += 4) {
+        const dx = x - a[i], dz = z - a[i + 1];
+        if (dx * dx + dz * dz < 0.36 * a[i + 3] * a[i + 3] && y < a[i + 2] + 9 * a[i + 3]) return true;
+      }
     }
     return false;
   }
@@ -331,8 +379,34 @@ export class World {
     const q = this.q, i = Math.min(ring, 3);
     return { seg: q.seg[i], k: q.img[i] };
   }
+  // Lakes, rivers and creeks around (lat, lon) from OpenFreeMap's vector tiles; quietly nothing if they fail.
+  async loadWater(lat, lon, radius = 3000) {
+    try {
+      const tpl = await tileTemplate(), polys = [], lines = [], want = new Set(['water', 'waterway']);
+      await Promise.all(waterTiles(lat, lon, radius).map(async (t) => {
+        try {
+          const r = await fetchTimeout(tpl.replace('{z}', t.z).replace('{x}', t.x).replace('{y}', t.y), {}, 15000);
+          if (!r.ok || this.disposed) return;
+          const w = waterFromTile(decodeTile(new Uint8Array(await r.arrayBuffer()), want), t.z, t.x, t.y, this.frame);
+          polys.push(...w.polys); lines.push(...w.lines);
+        } catch { /* one tile missing: the rest still shows */ }
+      }));
+      if (this.disposed) return;
+      this.water.set({ polys, lines }); this.waterEpoch = -1;
+      // what was planted before the water was known comes out of the lakes
+      for (const t of this.tiles.values()) if (t.trees && t.treeRaw) this.plantTrees(t, t.treeRaw);
+      if (this.forest) this.forest.reset();
+      this.onWater && this.onWater();
+    } catch { /* no tiles service: no water */ }
+  }
   update(x, z) {
     if (this.disposed) return;
+    // water: (re)built when its data arrives and whenever terrain tiles change while some of it still waits
+    this.water.update(this.scene.fog && this.scene.fog.color);
+    if (this.water.dirty && this.terrain.epoch !== this.waterEpoch) {
+      this.waterEpoch = this.terrain.epoch;
+      this.water.build((wx, wz) => (this.terrain.has(wx, wz) ? this.terrain.ground(wx, wz) : null));
+    }
     const c = tileAt(this.frame, Z, x, z);
     const moved = !this.center || c.tx !== this.center.tx || c.ty !== this.center.ty;
     if (moved) {
@@ -386,6 +460,8 @@ export class World {
     this.buildQueue.sort((a, b) => a.ring - b.ring);
     while (this.buildQueue.length && performance.now() - t0 < 5) this.buildTile(this.buildQueue.shift());
     for (let i = 0; i < 2 && this.uploadQueue.length && performance.now() - t0 < 8; i++) this.uploadQueue.shift()();
+    if (this.forest) this.forest.update(x, z, performance.now() - t0 < 6 ? 2 : 0.5);
+    if (this.rocks) this.rocks.update(x, z, (px, pz) => this.terrain.base(px, pz) + this.features.height(px, pz), (px, pz) => this.tintAt(px, pz) || null);
     this.updateHole();
   }
   requestHeights(t) {
@@ -465,12 +541,14 @@ export class World {
         if (old && old !== placeholder) old.dispose();
         t.k = k;
         if (r.tint) t.tint = r.tint;
+        if (r.canopy) t.canopy = r.canopy;
         if (r.trees && r.trees.length) this.plantTrees(t, r.trees);
       });
     });
   }
   plantTrees(t, arr) {
-    if (t.trees) { this.root.remove(t.trees); for (const c of t.trees.children) c.dispose(); this.unindexTrees(t); }
+    if (t.trees) { this.root.remove(t.trees); for (const c of t.trees.children) c.dispose(); this.unindexTrees(t); this.stats.trees -= t.treeN || 0; }
+    t.treeRaw = arr;
     const count = arr.length / 3, m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
     const G = treeGeometries();
     // two species: broadleaf trees mix in lower down (valleys), conifers own the high slopes
@@ -483,6 +561,7 @@ export class World {
       const near = this.index.nearest(x, z, 4.5, (tr) => tr.kind !== 'run');
       if (near && near.dist < near.trail.width / 2 + 1.8) continue;
       if (this.nearLift(x, z, 7)) continue;
+      if (this.water.wet(x, z)) continue;                                // dark lakes read as canopy in the photo
       const y = this.terrain.ground(x, z);
       const h = ((i * 2654435761) >>> 0) / 4294967296, broadP = Math.max(0, Math.min(0.5, (1450 - y) / 900));
       sp[n] = h < broadP ? 1 : 0; if (sp[n]) nb++;
@@ -513,7 +592,7 @@ export class World {
     }
     this.root.add(grp); t.trees = grp;
     this.indexTrees(t);
-    this.stats.trees += n;
+    this.stats.trees += n; t.treeN = n;
   }
   indexTrees(t) {
     const a = t.treePts; if (!a) return;
@@ -765,7 +844,10 @@ export class World {
       const p = pts[i];
       for (const w of W) {
         const x = p.x - dz * w, z = p.z + dx * w;
-        pos.push(x, this.terrain.height(x, z) + 0.1 - (Math.abs(w) > half ? 0.04 : 0), z);
+        // the tyres sit on this surface (physics height), lifted just clear of the terrain mesh under it;
+        // where the rut dips below the natural ground the mesh would cover it, so stay a hair above that
+        const ph = this.terrain.base(x, z) + this.features.height(x, z), ng = this.terrain.ground(x, z);   // rocks/roots are drawn on top
+        pos.push(x, Math.max(ph + RIBBON_LIFT, ng + RIBBON_LIFT + 0.01), z);
         col.push(color.r, color.g, color.b, 0.92);
         trl.push(w, p.s || 0, half);
       }
@@ -838,6 +920,9 @@ export class World {
 
   dispose() {
     this.disposed = true;
+    this.water.dispose();
+    if (this.forest) this.forest.dispose();
+    if (this.rocks) this.rocks.dispose();
     for (const t of [...this.tiles.values()]) this.dropTile(t);
     for (const b of this.backdrop.values()) if (b.mesh) { b.mesh.geometry.dispose(); b.mesh.material.map && b.mesh.material.map.dispose(); b.mesh.material.dispose(); }
     this.scene.remove(this.root);

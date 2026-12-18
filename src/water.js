@@ -1,0 +1,285 @@
+// Lakes, ponds, rivers and creeks from OpenStreetMap (OpenFreeMap z14 vector tiles: layers `water` and
+// `waterway`). The imagery shows water as a dark smudge; here it gets a real surface: lakes and ponds flat at
+// their level (the DEM is flattened over water, so the low quarter of the ground inside the shore is the
+// surface), rivers draped down their valley, creeks as narrow ribbons in their channel. One draw call for the
+// surfaces, one for the creeks, with sky reflection (fresnel), sun glints and moving ripples.
+// The geometry helpers are pure (tested); Water wires them to the world and three.js.
+import * as THREE from '../vendor/three.module.min.js';
+import { pxToLat, pxToLon, lonToPx, latToPx } from './geo.js';
+
+export const WATER = {
+  FLAT: new Set(['lake', 'pond', 'ocean', 'basin', 'reservoir', 'swimming_pool', 'dock']),
+  WIDTH: { river: 7, canal: 5, stream: 2.2, drain: 1.2, ditch: 1 },   // waterway line widths (m)
+  LIFT: 0.06,          // surface above the level it was measured at, so the ground never shows through
+  STEP: 6,             // sampling step for lake levels (m); and the longest edge of a draped river triangle
+};
+
+// signed area of a ring of [x, y] (shoelace; > 0 = clockwise in y-down tile space = an outer ring in MVT)
+export function ringArea(r) {
+  let a = 0;
+  for (let i = 0, n = r.length; i < n; i++) { const p = r[i], q = r[(i + 1) % n]; a += p[0] * q[1] - q[0] * p[1]; }
+  return a / 2;
+}
+const open = (r) => (r.length > 1 && r[0][0] === r[r.length - 1][0] && r[0][1] === r[r.length - 1][1] ? r.slice(0, -1) : r);
+
+// Clip a ring to the box [0, E] x [0, E] (Sutherland-Hodgman): tiles carry a buffer past their edge, and
+// neighbouring tiles' pieces would overlap there.
+export function clipRing(ring, E) {
+  let out = open(ring);
+  const edges = [[(p) => p[0] >= 0, (a, b) => cut(a, b, 0, 0)], [(p) => p[0] <= E, (a, b) => cut(a, b, 0, E)],
+    [(p) => p[1] >= 0, (a, b) => cut(a, b, 1, 0)], [(p) => p[1] <= E, (a, b) => cut(a, b, 1, E)]];
+  for (const [inside, at] of edges) {
+    const src = out; out = [];
+    for (let i = 0; i < src.length; i++) {
+      const a = src[(i + src.length - 1) % src.length], b = src[i], ia = inside(a), ib = inside(b);
+      if (ib) { if (!ia) out.push(at(a, b)); out.push(b); } else if (ia) out.push(at(a, b));
+    }
+    if (!out.length) return out;
+  }
+  return out;
+}
+function cut(a, b, k, v) { const t = (v - a[k]) / (b[k] - a[k]); return k === 0 ? [v, a[1] + (b[1] - a[1]) * t] : [a[0] + (b[0] - a[0]) * t, v]; }
+
+// Clip a polyline to the box: the runs of it inside (Liang-Barsky per segment, consecutive pieces joined)
+export function clipLine(pts, E) {
+  const runs = []; let cur = null;
+  for (let i = 1; i < pts.length; i++) {
+    const s = clipSeg(pts[i - 1], pts[i], E);
+    if (!s) { cur = null; continue; }
+    if (cur && cur[cur.length - 1][0] === s[0][0] && cur[cur.length - 1][1] === s[0][1]) cur.push(s[1]);
+    else { cur = [s[0], s[1]]; runs.push(cur); }
+    if (s[2]) cur = null;                                   // left the box
+  }
+  return runs.filter((r) => r.length > 1);
+}
+function clipSeg(a, b, E) {
+  let t0 = 0, t1 = 1; const dx = b[0] - a[0], dy = b[1] - a[1];
+  for (const [p, q] of [[-dx, a[0]], [dx, E - a[0]], [-dy, a[1]], [dy, E - a[1]]]) {
+    if (p === 0) { if (q < 0) return null; continue; }
+    const r = q / p;
+    if (p < 0) { if (r > t1) return null; if (r > t0) t0 = r; } else { if (r < t0) return null; if (r < t1) t1 = r; }
+  }
+  const P = (t) => (t === 0 ? a : t === 1 ? b : [a[0] + dx * t, a[1] + dy * t]);
+  return [P(t0), P(t1), t1 < 1];
+}
+
+// One decoded tile -> { polys: [{ cls, flat, outer: [[x, z]...], holes: [[[x, z]...]] }], lines: [{ cls, w, pts }] }
+// in the local frame. (tx, ty): the tile at zoom z.
+export function waterFromTile(layers, z, tx, ty, frame) {
+  const polys = [], lines = [];
+  const loc = (E) => (p) => { const l = frame.toLocal(pxToLat((ty + p[1] / E) * 256, z), pxToLon((tx + p[0] / E) * 256, z)); return [l.x, l.z]; };
+  const wl = layers.water;
+  if (wl) {
+    const E = wl.extent, L = loc(E);
+    for (const f of wl.features) {
+      if (f.type !== 3) continue;
+      const cls = f.tags.class || 'lake', flat = WATER.FLAT.has(cls) || cls !== 'river';
+      let cur = null;
+      for (const ring of f.geom) {
+        const a = ringArea(open(ring));
+        if (Math.abs(a) < 1e-9) continue;
+        const c = clipRing(ring, E);
+        if (c.length < 3 || Math.abs(ringArea(c)) < 1) { if (a > 0) cur = null; continue; }
+        if (a > 0) { cur = { cls, flat, outer: c.map(L), holes: [] }; polys.push(cur); }
+        else if (cur) cur.holes.push(c.map(L));
+      }
+    }
+  }
+  const ww = layers.waterway;
+  if (ww) {
+    const E = ww.extent, L = loc(E);
+    for (const f of ww.features) {
+      if (f.type !== 2) continue;
+      const cls = f.tags.class || 'stream', w = WATER.WIDTH[cls];
+      if (!w || f.tags.brunnel === 'tunnel') continue;               // culverts and pipes stay underground
+      for (const g of f.geom) for (const run of clipLine(g, E)) lines.push({ cls, w, pts: run.map(L) });
+    }
+  }
+  return { polys, lines };
+}
+
+const inRing = (r, x, z) => {
+  let ins = false;
+  for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+    const a = r[i], b = r[j];
+    if ((a[1] > z) !== (b[1] > z) && x < ((b[0] - a[0]) * (z - a[1])) / (b[1] - a[1]) + a[0]) ins = !ins;
+  }
+  return ins;
+};
+export const inPoly = (p, x, z) => inRing(p.outer, x, z) && !p.holes.some((h) => inRing(h, x, z));
+
+// The water level of a flat body: the low quarter of the ground sampled inside the shore every WATER.STEP m
+// (up to ~600 samples); shore vertices when it's too thin to hold a sample. null while the ground isn't in.
+export function lakeLevel(p, ground) {
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (const [x, z] of p.outer) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+  const step = Math.max(WATER.STEP, Math.sqrt(((x1 - x0) * (z1 - z0)) / 600)), hs = [];
+  for (let z = z0 + step / 2; z < z1; z += step) for (let x = x0 + step / 2; x < x1; x += step) if (inPoly(p, x, z)) { const h = ground(x, z); if (h != null) hs.push(h); }
+  if (hs.length < 3) for (const [x, z] of p.outer) { const h = ground(x, z); if (h != null) hs.push(h); }
+  if (!hs.length) return null;
+  hs.sort((a, b) => a - b);
+  return hs[Math.floor((hs.length - 1) * 0.25)];
+}
+
+// Triangles of a polygon (THREE.ShapeUtils), split until no edge is longer than maxEdge (so a draped surface
+// can follow the valley): flat array [x, z, x, z, x, z, ...], one triangle per 6 numbers.
+export function triangulate(p, maxEdge = Infinity) {
+  const outer = ringArea(p.outer) > 0 ? p.outer : [...p.outer].reverse();          // ShapeUtils wants one winding
+  const holes = p.holes.map((h) => (ringArea(h) < 0 ? h : [...h].reverse()));
+  const verts = [...outer, ...holes.flat()].map(([x, z]) => new THREE.Vector2(x, z));
+  const tris = THREE.ShapeUtils.triangulateShape(verts.slice(0, outer.length), holes.map((h, k) => verts.slice(outer.length + holes.slice(0, k).reduce((s, q) => s + q.length, 0), outer.length + holes.slice(0, k + 1).reduce((s, q) => s + q.length, 0))));
+  const out = [];
+  const push = (a, b, c, d) => {
+    const ab = Math.hypot(b[0] - a[0], b[1] - a[1]), bc = Math.hypot(c[0] - b[0], c[1] - b[1]), ca = Math.hypot(a[0] - c[0], a[1] - c[1]), m = Math.max(ab, bc, ca);
+    if (m <= maxEdge || d > 12) { out.push(a[0], a[1], b[0], b[1], c[0], c[1]); return; }
+    // split the longest edge at its middle
+    if (m === ab) { const q = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; push(a, q, c, d + 1); push(q, b, c, d + 1); }
+    else if (m === bc) { const q = [(b[0] + c[0]) / 2, (b[1] + c[1]) / 2]; push(a, b, q, d + 1); push(a, q, c, d + 1); }
+    else { const q = [(c[0] + a[0]) / 2, (c[1] + a[1]) / 2]; push(a, b, q, d + 1); push(q, b, c, d + 1); }
+  };
+  const all = [...outer, ...holes.flat()];
+  for (const [i, j, k] of tris) push(all[i], all[j], all[k], 0);
+  return out;
+}
+
+// Grid (CELL m) of the polygons whose bounding box touches each cell, for quick wet(x, z) lookups.
+export class WaterIndex {
+  constructor(polys, cell = 32) {
+    this.cell = cell; this.map = new Map();
+    for (const p of polys) {
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      for (const [x, z] of p.outer) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+      for (let cx = Math.floor(x0 / cell); cx <= Math.floor(x1 / cell); cx++) for (let cz = Math.floor(z0 / cell); cz <= Math.floor(z1 / cell); cz++) {
+        const k = cx * 73856093 ^ cz * 19349663;
+        let a = this.map.get(k); if (!a) this.map.set(k, (a = [])); a.push(p);
+      }
+    }
+  }
+  wet(x, z) {
+    const a = this.map.get(Math.floor(x / this.cell) * 73856093 ^ Math.floor(z / this.cell) * 19349663);
+    if (a) for (const p of a) if (inPoly(p, x, z)) return true;
+    return false;
+  }
+}
+
+// ---------- three.js ----------
+// Water: dark, clear-ish body colour; the sky reflected at grazing angles (Schlick fresnel); the sun's glint on
+// small moving ripples (two scrolling wave sets in the normal). Fog/haze and the post pass apply as usual.
+export function waterMaterial(time, horizon = { value: new THREE.Color(0.66, 0.74, 0.82) }, zenith = { value: new THREE.Color(0.25, 0.45, 0.75) }) {
+  const m = new THREE.MeshPhongMaterial({ color: 0x1d3a40, specular: 0xffffff, shininess: 180, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.time = time; sh.uniforms.uHorizon = horizon; sh.uniforms.uZenith = zenith;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+varying vec3 vWP;
+uniform float time;
+uniform vec3 uHorizon, uZenith;
+vec2 wave(vec2 p, vec2 d, float f, float s) { float ph = dot(p, d) * f + time * s; return d * cos(ph) * f; }`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      vec2 wp = vWP.xz;
+      vec2 wg = wave(wp, vec2(0.8, 0.6), 1.7, 1.3) * 0.035 + wave(wp, vec2(-0.5, 0.86), 3.1, 2.1) * 0.02 + wave(wp, vec2(0.95, -0.3), 5.3, 2.9) * 0.012
+        + wave(wp, vec2(0.2, -0.98), 0.45, 0.6) * 0.05;
+      vec3 nW = normalize(vec3(-wg.x, 1.0, -wg.y));
+      normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);`)
+      .replace('#include <opaque_fragment>', `
+      {
+        // the sky reflected off the rippled surface: horizon haze to zenith blue by the reflected ray's
+        // height, more of it at grazing angles (Schlick, water's F0 = 0.02)
+        vec3 V = normalize(cameraPosition - vWP), Rf = reflect(-V, nW);
+        float fr = 0.02 + 0.98 * pow(1.0 - clamp(dot(nW, V), 0.0, 1.0), 5.0);
+        // low reflected rays meet the hills around the water (dark, hazed with distance), higher ones the sky
+        vec3 sky = mix(uHorizon, uZenith, smoothstep(0.1, 0.6, Rf.y));
+        sky = mix(mix(vec3(0.035, 0.06, 0.04), uHorizon, 0.35), sky, smoothstep(0.03, 0.2, Rf.y));
+        outgoingLight = mix(outgoingLight, sky, clamp(fr * 1.15, 0.0, 0.9));
+      }
+      #include <opaque_fragment>`);
+  };
+  return m;
+}
+
+// Builds and holds the water meshes for an area. world: { ground(x, z) | null-able }. Surfaces whose ground
+// isn't in yet are retried by refresh() (call it when terrain tiles arrive).
+export class Water {
+  constructor(root) {
+    this.root = root; this.time = { value: 0 }; this.horizon = { value: new THREE.Color(0.66, 0.74, 0.82) }; this.zenith = { value: new THREE.Color(0.25, 0.45, 0.75) };
+    this.mat = waterMaterial(this.time, this.horizon, this.zenith);
+    this.polys = []; this.lines = []; this.mesh = null; this.pending = 0; this.bodies = 0; this.creeks = 0; this.index = null;
+  }
+  set(data) {
+    this.polys = data.polys.map((p) => ({ ...p, level: null, tris: null })); this.lines = data.lines; this.dirty = true;
+    this.index = new WaterIndex(this.polys);
+  }
+  // is (x, z) on open water (a lake, pond or river polygon)? Trees, grass and scatter stay out.
+  wet(x, z) { return !!this.index && this.index.wet(x, z); }
+  // (re)build everything whose ground is now known; cheap when nothing changed
+  build(ground) {
+    if (!this.dirty) return;
+    const pos = [], g = (x, z) => ground(x, z);
+    let pending = 0, bodies = 0, lpend = 0;
+    for (const p of this.polys) {
+      if (p.flat) {
+        if (p.level == null) p.level = lakeLevel(p, g);
+        if (p.level == null) { pending++; continue; }
+        p.tris = p.tris || triangulate(p);
+        for (let k = 0; k < p.tris.length; k += 2) pos.push(p.tris[k], p.level + WATER.LIFT, p.tris[k + 1]);
+      } else {
+        p.tris = p.tris || triangulate(p, WATER.STEP);
+        const hs = [];
+        for (let k = 0; k < p.tris.length; k += 2) { const h = ground(p.tris[k], p.tris[k + 1]); if (h == null) break; hs.push(h); }
+        if (hs.length * 2 < p.tris.length) { pending++; continue; }
+        for (let k = 0; k < p.tris.length; k += 2) pos.push(p.tris[k], hs[k / 2] + WATER.LIFT * 2, p.tris[k + 1]);
+      }
+      bodies++;
+    }
+    // creeks: a ribbon down the channel, a little above the ground under its centre line
+    for (const l of this.lines) {
+      const P = l.pts, hw = l.w / 2;
+      if (P.some(([x, z]) => ground(x, z) == null)) { pending++; lpend++; continue; }
+      for (let i = 1; i < P.length; i++) {
+        const [ax, az] = P[i - 1], [bx, bz] = P[i], L = Math.hypot(bx - ax, bz - az) || 1, nx = -(bz - az) / L * hw, nz = (bx - ax) / L * hw;
+        const n = Math.max(1, Math.ceil(L / WATER.STEP));
+        for (let k = 0; k < n; k++) {
+          const t0 = k / n, t1 = (k + 1) / n, x0 = ax + (bx - ax) * t0, z0 = az + (bz - az) * t0, x1 = ax + (bx - ax) * t1, z1 = az + (bz - az) * t1;
+          const h0 = (ground(x0, z0) ?? 0) + WATER.LIFT, h1 = (ground(x1, z1) ?? 0) + WATER.LIFT;
+          pos.push(x0 - nx, h0, z0 - nz, x0 + nx, h0, z0 + nz, x1 + nx, h1, z1 + nz, x0 - nx, h0, z0 - nz, x1 + nx, h1, z1 + nz, x1 - nx, h1, z1 - nz);
+        }
+      }
+    }
+    faceUp(pos);
+    if (this.mesh) { this.root.remove(this.mesh); this.mesh.geometry.dispose(); this.mesh = null; }
+    if (pos.length) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      geo.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(pos.length).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+      this.mesh = new THREE.Mesh(geo, this.mat); this.mesh.receiveShadow = true; this.mesh.name = 'water';
+      this.root.add(this.mesh);
+    }
+    this.pending = pending; this.bodies = bodies; this.creeks = this.lines.length - lpend; this.dirty = pending > 0;
+  }
+  // sky: the scene's haze colour at the horizon (follows the light presets), deepening to blue overhead
+  update(fog) {
+    this.time.value = performance.now() / 1000;
+    if (fog) { this.horizon.value.copy(fog); this.zenith.value.setRGB(fog.r * 0.42, fog.g * 0.6, fog.b * 0.95); }
+  }
+  dispose() { if (this.mesh) { this.root.remove(this.mesh); this.mesh.geometry.dispose(); } this.mat.dispose(); this.mesh = null; }
+}
+
+// Wind every triangle of a flat [x, y, z, ...] list counter-clockwise seen from above, so its front face (the one
+// drawn) looks up at the sky.
+export function faceUp(pos) {
+  for (let k = 0; k < pos.length; k += 9) {
+    const ax = pos[k], az = pos[k + 2], bx = pos[k + 3], bz = pos[k + 5], cx = pos[k + 6], cz = pos[k + 8];
+    if ((bz - az) * (cx - ax) - (bx - ax) * (cz - az) < 0) for (let j = 0; j < 3; j++) { const t = pos[k + 3 + j]; pos[k + 3 + j] = pos[k + 6 + j]; pos[k + 6 + j] = t; }
+  }
+  return pos;
+}
+
+// the z14 tiles covering a radius (m) around (lat, lon)
+export function tilesAround(lat, lon, radius, z = 14) {
+  const mPerPx = (40075016.7 * Math.cos((lat * Math.PI) / 180)) / (256 * 2 ** z), r = radius / mPerPx;
+  const px = lonToPx(lon, z), py = latToPx(lat, z), out = [];
+  for (let ty = Math.floor((py - r) / 256); ty <= Math.floor((py + r) / 256); ty++)
+    for (let tx = Math.floor((px - r) / 256); tx <= Math.floor((px + r) / 256); tx++) out.push({ z, x: tx, y: ty });
+  return out;
+}
