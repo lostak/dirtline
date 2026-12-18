@@ -70,8 +70,25 @@ function spring(b, which, vg, prev, eq, dt, ev) {
 
 export const forwardOf = (yaw) => ({ x: -Math.sin(yaw), y: 0, z: -Math.cos(yaw) });
 
+// What is drawn may trail the physics for a moment after a landing: the heading and the pitch the physics set at
+// once ease in on screen (b.yawOff, b.pitchOff) on a critically damped spring: no step, no overshoot, the
+// fastest turn is LAND_W/e of the offset per second (6.6x: a 60° cross-up turns ≤ 7° in a 60 Hz frame), 95%
+// gone in ~0.26 s.
+export const LAND_W = 18;
+export const drawYaw = (b) => wrap(b.yaw + (b.yawOff || 0));
+export const drawPitch = (b) => b.pitch + (b.pitchOff || 0);
+function easeOffsets(b, dt) {
+  for (const k of ['yawOff', 'pitchOff']) {
+    const x = b[k] || 0, v = b[k + 'V'] || 0;
+    if (!x && !v) continue;
+    const nv = v + (-LAND_W * LAND_W * x - 2 * LAND_W * v) * dt, nx = x + nv * dt;
+    if (Math.abs(nx) < 1e-4 && Math.abs(nv) < 1e-3) { b[k] = 0; b[k + 'V'] = 0; } else { b[k] = nx; b[k + 'V'] = nv; }
+  }
+}
+
 export function step(world, b, inp, dt) {
   const ev = [];
+  easeOffsets(b, dt);
   if (b.crashed > 0) {
     b.crashed -= dt;
     b.crashSpin += dt * 6 * Math.max(0.2, b.crashed / 2);
@@ -334,11 +351,13 @@ function land(world, b, h, ev) {
   const quality = pitchErr < 0.22 && yawErr < 0.3 && impact < 6.5 ? 'perfect' : pitchErr < 0.45 && impact < 8.5 ? 'clean' : 'sketchy';
   const keep = quality === 'perfect' ? 1.0 : quality === 'clean' ? 0.94 : 0.8;
   b.v.x *= keep; b.v.y *= keep; b.v.z *= keep;
-  // snap heading to the direction of travel
-  if (hs > 1.5) b.yaw = Math.atan2(-b.v.x, -b.v.z);
+  // the heading joins the direction of travel (physics: at once; on screen: over ~0.2 s via yawOff, so the rider
+  // never snaps sideways on a crossed-up landing)
+  if (hs > 1.5) { const y0 = b.yaw; b.yaw = Math.atan2(-b.v.x, -b.v.z); b.yawOff = wrap((b.yawOff || 0) + wrap(y0 - b.yaw)); }
   const share = clamp(0.5 - wrap(b.pitch - groundPitch) * 1.5, 0.15, 0.85);   // nose low: the fork takes more
   b.suspVF += Math.min(impact, 11) * 0.3 * share * 2;
   b.suspVR += Math.min(impact, 11) * 0.3 * (1 - share) * 2;
+  b.pitchOff = (b.pitchOff || 0) + wrap(b.pitch - groundPitch);   // the other wheel slaps down over ~0.15 s on screen
   b.pitch = groundPitch;
   ev.push({ type: 'land', quality, impact, ...trick });
 }
@@ -358,7 +377,7 @@ export function respawn(world, b) {
 }
 function settle(b) {
   b.suspF = SUSP.travelF * SUSP.sag; b.suspR = SUSP.travelR * SUSP.sag; b.suspVF = b.suspVR = 0; b.gF = b.gR = null; b.vgF = b.vgR = 0;
-  b.load = 1; b.vyPrev = null; b.stance = 0.4; b.pumpT = 0; b.pumping = false; b.brakeOn = 0; b.yawRate = 0;
+  b.load = 1; b.vyPrev = null; b.stance = 0.4; b.pumpT = 0; b.pumping = false; b.brakeOn = 0; b.yawRate = 0; b.yawOff = b.yawOffV = 0; b.pitchOff = b.pitchOffV = 0;
 }
 
 // Place the bike at (x, z) facing yaw, at rest.

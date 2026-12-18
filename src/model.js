@@ -275,11 +275,14 @@ export function poseRider(model, { wheel = 0, crank = 0, crouch = 0, steer = 0, 
 }
 
 // a crash: the bike lies down on its side, the rider tumbles clear of it, arms out, knees in
+// 0 → 1 over the first ~0.35 s of a crash (crashSpin 0 → 2): the bike goes down on the side it leaned to and the
+// pitch and lean it had ease out over the same time, so nothing in a crash snaps
+export const crashEase = (spin) => { const q = Math.min(1, Math.max(0, spin / 2)); return q * q * (3 - 2 * q); };
 function poseThrown(u, wheel, spin, t) {
   u.front.quaternion.setFromAxisAngle(u.STEER_AXIS, 0.5);
   u.lowers.position.set(0, 0, 0); u.rear.rotation.x = 0;
   for (const w of u.wheels) w.rotation.x = -wheel;
-  u.bike.position.set(0, 0, 0); u.bike.rotation.set(0, 0, -1.45 * Math.min(1, spin * 1.5));
+  u.bike.position.set(0, 0, 0); u.bike.rotation.set(0, 0, -1.45 * (t.side || 1) * crashEase(spin));
   u.body.visible = true; u.body.position.set(0, 0, 0); u.body.rotation.set(0, 0, 0);
   QT.setFromEuler(ET.set(t.a, 0, t.a * 0.35));
   const R = (x, y, z) => V(x, y, z).applyQuaternion(QT);

@@ -9,8 +9,9 @@ import { route, submitFor, allowMenu } from './keys.js';
 import { TrailMap } from './trailmap.js';
 import { World, QUALITY } from './world.js';
 import { areaQuery, parseArea, DIFF } from './trails.js';
-import { newBike, step, placeBike, forwardOf, TUNING, SUSP, blendPose } from './bike.js';
-import { buildRider, poseRider } from './model.js';
+import { newBike, step, placeBike, forwardOf, TUNING, SUSP, blendPose, drawYaw, drawPitch } from './bike.js';
+import { buildRider, poseRider, crashEase } from './model.js';
+import { ChaseRig, HelmetRig, lineOfSight } from './camrig.js';
 import { mergeRoutes, listRoutes, routeStats, Run, Records, fmtTime, ghostAt, encodeGhost, decodeGhost, medalTimes, medalFor, MEDALS } from './runs.js';
 import { Globe } from './globe.js';
 import { FEATURED, findFeatured } from './spots.js';
@@ -839,40 +840,18 @@ function tutEvent(ev) { if (tut && tut.event(ev)) { sound.chime(true); showTut()
 $('tutSkip').onclick = () => { tut = null; settings.tutDone = '1'; saveSettings(); showTut(); };
 
 // ---------- camera ----------
-let camInit = true, camMode = 0, camDip = 0, camDipV = 0, camRoll = 0;
-const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), _want = new THREE.Vector3(), _look = new THREE.Vector3(), _lk = new THREE.Vector3();
+let camInit = true, camMode = 0;
+const _lk = new THREE.Vector3();
 function cycleCam() { camMode = (camMode + 1) % 3; camInit = true; toast(['Chase camera', 'Helmet camera', 'Trailside camera'][camMode], 1200); }
 $('bCam').onclick = cycleCam;
 let trailside = null;
 const CAM_HEIGHT = { low: { up: 1.9, back: 4.4, ahead: 5, lookY: 0.7 }, mid: { up: 2.7, back: 5.0, ahead: 8, lookY: 0.4 }, high: { up: 3.7, back: 5.6, ahead: 10, lookY: 0.1 } };
-// keep a clear line of sight: if a ridge, a jump or a tree sits between the rider and the camera,
-// pull the camera in front of it (and a touch higher) instead of looking through it
-const blocked = (eye, pt) => {
-  for (let i = 1; i <= 10; i++) {
-    const t = i / 10, x = eye.x + (pt.x - eye.x) * t, y = eye.y + (pt.y - eye.y) * t, z = eye.z + (pt.z - eye.z) * t;
-    if (world.height(x, z) > y - 0.25 || world.treeBlock(x, y, z)) return true;
-  }
-  return false;
-};
-function clearSight(eye, pt) {
-  if (!blocked(eye, pt)) return false;
-  // a hump of ground behind you: rising over it keeps the usual view; only pull in if that's not enough
-  const y0 = pt.y;
-  for (const lift of [0.8, 1.6, 2.6]) { pt.y = y0 + lift; if (!blocked(eye, pt)) return true; }
-  pt.y = y0;
-  for (let i = 1; i <= 10; i++) {
-    const t = i / 10, x = eye.x + (pt.x - eye.x) * t, y = eye.y + (pt.y - eye.y) * t, z = eye.z + (pt.z - eye.z) * t;
-    if (world.height(x, z) > y - 0.25 || world.treeBlock(x, y, z)) {
-      const k = Math.max(0.18, t - 0.12);
-      pt.x = eye.x + (pt.x - eye.x) * k; pt.z = eye.z + (pt.z - eye.z) * k;
-      pt.y = Math.max(eye.y + (pt.y - eye.y) * k, world.height(pt.x, pt.z) + 0.5) + 0.35;
-      return true;
-    }
-  }
-  return false;
-}
+const rig = new ChaseRig(), helm = new HelmetRig();
+const { blocked, clearSight } = lineOfSight({ height: (x, z) => world.height(x, z), treeBlock: (x, y, z) => world.treeBlock(x, y, z) });
+const camEnv = { height: (x, z) => world.height(x, z), clearSight, blocked };
 function updateCamera(dt) {
   const b = bike, f = forwardOf(b.yaw);
+  if (camInit && camMode !== 2) { rig.reset(); helm.reset(); camInit = false; }
   const target = new THREE.Vector3(b.p.x, b.p.y + 1.0, b.p.z);
   if (camMode === 1) {
     // helmet cam
@@ -880,7 +859,8 @@ function updateCamera(dt) {
     rider.userData.head.getWorldPosition(head);
     S.camera.position.copy(head).add(new THREE.Vector3(f.x * 0.12, 0.05, f.z * 0.12));
     S.camera.rotation.order = 'YXZ';
-    S.camera.rotation.set(b.pitch * 0.8 - 0.12 - (pose.suspF + pose.suspR) * 0.6, b.yaw - pose.look * 0.8, -b.lean * 0.5);
+    const hv = helm.update(dt, b.pitch * 0.8 - 0.12 - (pose.suspF + pose.suspR) * 0.6, -b.lean * 0.5);
+    S.camera.rotation.set(hv.pitch, b.yaw - pose.look * 0.8, hv.roll);
     return;
   }
   if (camMode === 2) {
@@ -897,43 +877,22 @@ function updateCamera(dt) {
     S.camera.lookAt(target);
     return;
   }
-  // chase cam: behind the direction of travel, a little above
+  // chase cam: behind the direction of travel, a little above, on the smoothed rig (src/camrig.js)
   const hs = Math.hypot(b.v.x, b.v.z);
-  let dir = f;
-  if (hs > 3 && !b.crashed) { const vx = b.v.x / hs, vz = b.v.z / hs; dir = { x: f.x * 0.4 + vx * 0.6, z: f.z * 0.4 + vz * 0.6 }; const L = Math.hypot(dir.x, dir.z); dir = { x: dir.x / L, z: dir.z / L }; }
-  // up and back far enough to read the trail ahead; the look point sits down the trail, so the view tilts down
   const H = CAM_HEIGHT[settings.cam] || CAM_HEIGHT.mid;
-  const back = H.back + Math.min(2.5, hs * 0.08), up = H.up + Math.min(1.2, hs * 0.035);
-  const airK = b.grounded ? 0 : Math.min(1, (b.air ? b.air.t : 0) * 2);   // in the air: pull back to frame the jump
   // in a crash, frame the rider tumbling away as well as the bike
-  const P = b.crashed && tumble ? { x: (b.p.x + tumble.p.x) / 2, y: (b.p.y + tumble.p.y - 0.98) / 2, z: (b.p.z + tumble.p.z) / 2 } : b.p;
-  const spread = b.crashed && tumble ? Math.min(6, Math.hypot(tumble.p.x - b.p.x, tumble.p.z - b.p.z) * 0.5) : 0;
-  const want = _want.set(P.x - dir.x * (back + airK * 1.2 + spread), P.y + up + airK * 0.4 + spread * 0.3, P.z - dir.z * (back + airK * 1.2 + spread));
-  const g = world.height(want.x, want.z) + 0.8; if (want.y < g) want.y = g;
-  // look a little into the turn, toward where the trail is going
-  const side = clamp((b.grounded ? b.yawRate || 0 : 0) * 0.9, -2.5, 2.5);
-  const look = b.crashed && tumble ? _look.set(P.x, P.y + 0.6, P.z) : _look.set(b.p.x + dir.x * H.ahead - dir.z * side, b.p.y + H.lookY, b.p.z + dir.z * H.ahead + dir.x * side);
-  if (!b.crashed) clearSight(target, want);
-  if (camInit) { camPos.copy(want); camLook.copy(look); camInit = false; camDip = camDipV = 0; camRoll = 0; }
-  // the rig follows on a soft mount: quick across the ground, slower up and down so bumps and lips don't
-  // bounce the view, and the look point leads
-  const k = 1 - Math.exp(-dt * 7), ky = 1 - Math.exp(-dt * (b.grounded ? 5 : 3.5)), kl = 1 - Math.exp(-dt * 12);
-  camPos.x += (want.x - camPos.x) * k; camPos.z += (want.z - camPos.z) * k; camPos.y += (want.y - camPos.y) * ky;
-  camLook.lerp(look, kl);
-  clearSight(target, camPos);   // never ease through a tree or a ridge on the way
-  const g2 = world.height(camPos.x, camPos.z) + 0.6; if (camPos.y < g2) camPos.y = g2;
-  // landing dip: a damped spring kicked by the impact (≈ 1.4 Hz, settles in half a second)
-  camDipV += (-camDip * 80 - camDipV * 9) * dt; camDip += camDipV * dt;
-  // trail chatter: smooth shake from the suspension (frame-rate independent, no random jitter)
+  const P = b.crashed && tumble ? { x: (b.p.x + tumble.p.x) / 2, y: (b.p.y + tumble.p.y - 0.98) / 2, z: (b.p.z + tumble.p.z) / 2 } : null;
+  const spread = P ? Math.min(6, Math.hypot(tumble.p.x - b.p.x, tumble.p.z - b.p.z) * 0.5) : 0;
+  const v = rig.update(dt, { p: b.p, v: b.v, yaw: b.yaw, grounded: b.grounded, airT: b.air ? b.air.t : 0, crashed: b.crashed > 0, yawRate: b.yawRate, lean: b.lean, P, spread, H }, camEnv);
+  // trail chatter: a gentle shake from the suspension that moves the eye and the look point together (the
+  // view's angle never jitters); slow enough to read at any frame rate
   const now = performance.now() / 1000;
-  const shake = b.grounded && !b.crashed ? Math.min(0.05, hs * 0.0035) * (0.25 + (b.rough || 0)) : 0;
-  const sx = shake * (Math.sin(now * 23.1) * 0.6 + Math.sin(now * 37.7 + 1.3) * 0.4), sy = shake * (Math.sin(now * 29.3 + 0.7) * 0.6 + Math.sin(now * 41.9) * 0.4) + Math.abs(b.suspVF || 0) * 0.004;
-  S.camera.position.set(camPos.x + sx, camPos.y + camDip + sy, camPos.z);
-  _lk.copy(camLook); _lk.y += camDip * 0.5;
+  const shake = b.grounded && !b.crashed ? Math.min(0.02, hs * 0.0014) * (0.25 + (b.rough || 0)) : 0;
+  const sx = shake * (Math.sin(now * 7.1) * 0.6 + Math.sin(now * 11.3 + 1.3) * 0.4), sy = shake * (Math.sin(now * 8.9 + 0.7) * 0.6 + Math.sin(now * 12.7) * 0.4) + Math.min(0.02, Math.abs(b.suspVF || 0) * 0.002);
+  S.camera.position.set(v.eye.x + sx, v.eye.y + sy, v.eye.z);
+  _lk.set(v.look.x + sx, v.look.y + sy, v.look.z);
   S.camera.lookAt(_lk);
-  // bank a touch into the turn with the rider
-  camRoll += ((b.crashed ? 0 : -b.lean * 0.14) - camRoll) * Math.min(1, dt * 4);
-  if (camRoll) S.camera.rotateZ(camRoll);
+  if (v.roll) S.camera.rotateZ(v.roll);
   // a wider view as speed builds
   const fov = baseFov(innerWidth / innerHeight) + Math.min(8, Math.max(0, hs - 6) * 0.5);
   if (Math.abs(S.camera.fov - fov) > 0.1) { S.camera.fov += (fov - S.camera.fov) * Math.min(1, dt * 3); S.camera.updateProjectionMatrix(); }
@@ -949,7 +908,7 @@ let replay = null;
 const rec = {};
 function recState() {
   const b = bike;
-  rec.x = b.p.x; rec.y = b.p.y; rec.z = b.p.z; rec.yaw = b.yaw; rec.pitch = b.pitch; rec.lean = b.lean; rec.steer = b.steer; rec.susp = b.susp;
+  rec.x = b.p.x; rec.y = b.p.y; rec.z = b.p.z; rec.yaw = drawYaw(b); rec.pitch = drawPitch(b); rec.lean = b.lean; rec.steer = b.steer; rec.susp = b.susp;
   rec.crouch = Math.max(b.charge, b.grounded ? pose.absorb : 0.25); rec.wheel = b.wheel; rec.crank = ride.crank || 0; rec.crash = b.crashed > 0 ? 1 : 0; rec.spin = b.crashSpin;
   rec.speed = b.speed; rec.fwd = inp.lean;
   const th = b.crashed && tumble ? tumble.local : null;
@@ -1029,7 +988,9 @@ function replayFrame(dt, now) {
   rider.position.set(f.x, f.y, f.z);
   rider.rotation.order = 'YXZ';
   const thrown = f.crash && (f.ty || f.tx || f.tz) ? { x: f.tx, y: f.ty, z: f.tz, a: f.ta } : null;
-  rider.rotation.set(thrown ? 0 : f.pitch, f.yaw, thrown ? 0 : f.crash ? -1.3 * Math.min(1, f.spin) : -f.lean);
+  const ce = thrown ? 1 - crashEase(f.spin) : 1;
+  if (thrown) thrown.side = f.lean < 0 ? -1 : 1;
+  rider.rotation.set(f.pitch * ce, f.yaw, thrown ? -f.lean * ce : f.crash ? -1.3 * Math.min(1, f.spin) : -f.lean);
   poseRider(rider, { wheel: f.wheel, crank: f.crank, crouch: f.crouch, steer: f.steer, susp: f.susp, suspF: f.sf, suspR: f.sr, steerAngle: f.da, stance: f.stance, look: f.look, stand: f.stand, lean: f.lean, crashed: f.crash > 0, spin: f.spin, fwdLean: f.fwd, thrown });
   rider.userData.head.visible = true;
   ghostModel.visible = false;
@@ -1208,14 +1169,16 @@ function frame() {
   try { frameBody(now, ms, dt); } finally { blendOut(); stats.push(ms, performance.now() - now); }
   showStats(dt);
 }
-// render interpolation: the physics state is put back right after the frame is drawn
-const prevS = { x: NaN }, realS = {}, drawS = {};
+// render interpolation: the physics state is put back right after the frame is drawn. What is drawn is the
+// visual pose (bike.js drawYaw/drawPitch: a landing's heading and pitch ease in) between the last two steps.
+const prevS = { x: NaN }, realS = {}, drawS = {}, curS = {};
 let blended = false;
 function snap(o) { o.x = bike.p.x; o.y = bike.p.y; o.z = bike.p.z; o.yaw = bike.yaw; o.pitch = bike.pitch; o.lean = bike.lean; o.wheel = bike.wheel; }
+function vsnap(o) { snap(o); o.yaw = drawYaw(bike); o.pitch = drawPitch(bike); }
 function blendIn(k) {
-  snap(realS);
-  if (!blendPose(prevS, realS, k, drawS)) return;                 // also refuses across a respawn or teleport
-  bike.p.x = drawS.x; bike.p.y = drawS.y; bike.p.z = drawS.z; bike.yaw = drawS.yaw; bike.pitch = drawS.pitch; bike.lean = drawS.lean; bike.wheel = drawS.wheel;
+  snap(realS); vsnap(curS);
+  const d = blendPose(prevS, curS, k, drawS) ? drawS : curS;        // blendPose refuses across a respawn or teleport
+  bike.p.x = d.x; bike.p.y = d.y; bike.p.z = d.z; bike.yaw = d.yaw; bike.pitch = d.pitch; bike.lean = d.lean; bike.wheel = d.wheel;
   blended = true;
 }
 function blendOut() {
@@ -1243,7 +1206,7 @@ function frameBody(now, ms, dt) {
     acc += dt;
     while (acc >= DT) {
       acc -= DT;
-      snap(prevS);
+      vsnap(prevS);
       const evs = step(world, bike, inp, DT);
       for (const ev of evs) { onEvent(ev); feel(ev); }
     }
@@ -1321,7 +1284,13 @@ function riderFrame(dt, now) {
   // pose the rider
   rider.position.set(bike.p.x, bike.p.y, bike.p.z);
   rider.rotation.order = 'YXZ';
-  if (bike.crashed) { stepTumble(dt); rider.rotation.set(0, bike.yaw, 0); }
+  if (bike.crashed) {
+    stepTumble(dt);
+    // the bike's pitch and lean at the moment of the crash ease out over 0.35 s (the bike then goes down on
+    // the side it was leaning to), so nothing snaps upright
+    const e = 1 - crashEase(bike.crashSpin);
+    rider.rotation.set(bike.pitch * e, bike.yaw, -bike.lean * e);
+  }
   else { tumble = null; rider.rotation.set(bike.pitch, bike.yaw, -bike.lean); }
   const crankRate = inp.pedal > 0 ? Math.max(4, bike.speed * (inp.sprint ? 1.6 : 2.2)) : 0;
   ride.crank = (ride.crank || 0) + crankRate * dt;
@@ -1344,11 +1313,12 @@ function riderFrame(dt, now) {
 let tumble = null;
 function startTumble(b) {
   const hs = Math.hypot(b.v.x, b.v.z);
-  tumble = { p: { x: b.p.x, y: b.p.y + 0.98, z: b.p.z }, v: { x: b.v.x * 0.9, y: Math.max(b.v.y, 0) * 0.6 + 1.2 + hs * 0.06, z: b.v.z * 0.9 }, a: 0, av: 3 + hs * 0.45, local: { x: 0, y: 0.98, z: 0.2, a: 0 } };
+  tumble = { t: 0, p: { x: b.p.x, y: b.p.y + 0.98, z: b.p.z }, v: { x: b.v.x * 0.9, y: Math.max(b.v.y, 0) * 0.6 + 1.2 + hs * 0.06, z: b.v.z * 0.9 }, a: 0, av: 3 + hs * 0.45, local: { x: 0, y: 0.98, z: 0.2, a: 0, side: b.lean < 0 ? -1 : 1 } };
 }
 function stepTumble(dt) {
   if (!tumble) startTumble(bike);
   const T = tumble, g = world.height(T.p.x, T.p.z) + 0.22;
+  T.t += dt;
   T.v.y -= 9.81 * dt;
   T.p.x += T.v.x * dt; T.p.y += T.v.y * dt; T.p.z += T.v.z * dt;
   if (T.p.y < g) {
@@ -1377,7 +1347,7 @@ function riderPose(b, dt) {
 function onEvent(ev) {
   tutEvent(ev);
   if (ev.type === 'land') {
-    camDipV -= Math.min(3, ev.impact * 0.28);
+    rig.kick(Math.min(3, ev.impact * 0.28));
     pose.absorbV += Math.min(6, ev.impact * 0.7);
     sound.thud(ev.impact);
     award(progress.landed(ev));
@@ -1392,7 +1362,11 @@ function onEvent(ev) {
     sound.thud(6);
     dust.emit(bike.p.x, bike.p.y, bike.p.z, 24, 2.2, 1.2);
     pop('Crash', esc(ev.why), 'bad');
-  } else if (ev.type === 'respawn') { camInit = true; recorder.cut(); }
+  } else if (ev.type === 'respawn') {
+    // a respawn close by glides the camera over (src/camrig.js); a long way off, it cuts
+    if (camMode !== 0 || rig.respawn(bike.p)) camInit = true;
+    recorder.cut();
+  }
 }
 
 $('bShare').onclick = async () => {
