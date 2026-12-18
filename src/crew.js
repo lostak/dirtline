@@ -55,21 +55,25 @@ const M_LAT = 111320;                 // metres per degree of latitude
 const r1 = (v) => Math.round(v * 10) / 10, r2 = (v) => Math.round(v * 100) / 100, r3 = (v) => Math.round(v * 1000) / 1000;
 const r7 = (v) => Math.round(v * 1e7) / 1e7;
 // One rider's state, ~80 bytes of JSON: [t, lat, lon, alt, yaw, speed, pitch, lean, flags, crouch]
-// plus, during a timed run, [run route tag, metres along the route, run clock s] for live race standings.
+// then the finer pose [steer, suspension, crash spin, body lean fore/aft, skid] as one small array, and
+// during a timed run [run route tag, metres along the route, run clock s] for live race standings.
 export const F_CRASH = 1, F_AIR = 2, F_LIFT = 4, F_RUN = 8, F_AWAY = 16;
 export function encodeState(s, t) {
   return [Math.round(t), r7(s.lat), r7(s.lon), r2(s.y), r3(s.yaw), r1(s.speed || 0), r2(s.pitch || 0), r2(s.lean || 0),
     (s.crashed ? F_CRASH : 0) | (s.air ? F_AIR : 0) | (s.lift ? F_LIFT : 0) | (s.run ? F_RUN : 0) | (s.away ? F_AWAY : 0), r2(s.crouch || 0)]
-    .concat(s.run && s.race ? [s.race.tag, r1(s.race.at), r2(s.race.t)] : []);
+    .concat([[r2(s.steer || 0), r2(s.susp || 0), r2(s.spin || 0), r2(s.fwd || 0), r1(s.skid || 0)]], s.run && s.race ? [s.race.tag, r1(s.race.at), r2(s.race.t)] : []);
 }
 // a short tag for a route key, so race states don't carry the whole key
 export function raceTag(key) { let h = 2166136261; for (let i = 0; i < key.length; i++) { h ^= key.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0) % 1e6; }
 export function decodeState(a) {
   if (!Array.isArray(a) || a.length < 9 || !a.slice(0, 8).every(Number.isFinite)) return null;
-  const [t, lat, lon, y, yaw, speed, pitch, lean, fl, crouch, tag, at, rt] = a;
+  const [t, lat, lon, y, yaw, speed, pitch, lean, fl, crouch, fine, tag, at, rt] = a;
+  const f = Array.isArray(fine) && fine.length >= 5 && fine.every(Number.isFinite) ? fine : [0, 0, 0, 0, 0];
+  const cl = (v, m) => Math.max(-m, Math.min(m, v));
   if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
   const race = (fl & F_RUN) && [tag, at, rt].every(Number.isFinite) && at >= 0 && rt >= 0 && rt < 3600 ? { tag, at, t: rt } : null;
-  return { t, lat, lon, y, yaw, speed, pitch, lean, crashed: !!(fl & F_CRASH), air: !!(fl & F_AIR), lift: !!(fl & F_LIFT), run: !!(fl & F_RUN), away: !!(fl & F_AWAY), crouch: crouch || 0, race };
+  return { t, lat, lon, y, yaw, speed, pitch, lean, crashed: !!(fl & F_CRASH), air: !!(fl & F_AIR), lift: !!(fl & F_LIFT), run: !!(fl & F_RUN), away: !!(fl & F_AWAY), crouch: crouch || 0, race,
+    steer: cl(f[0], 1.5), susp: cl(f[1], 0.5), spin: cl(f[2], 50), fwd: cl(f[3], 1), skid: cl(f[4], 5) };
 }
 
 const lerp = (a, b, k) => a + (b - a) * k;
@@ -148,7 +152,7 @@ export class Interp {
     // yaw: unwrap the four around p1 so the curve never spins the long way round
     const y1 = p1.yaw, y0 = y1 - wrap(y1 - p0.yaw), y2 = y1 + wrap(p2.yaw - y1), y3 = y2 + wrap(p3.yaw - p2.yaw);
     o.yaw = herm(y1, y2, (y2 - y0) / ((p2.t - p0.t) || 1), (y3 - y1) / ((p3.t - p1.t) || 1), dt, k);
-    o.pitch = lerp(p1.pitch || 0, p2.pitch || 0, k); o.lean = lerp(p1.lean || 0, p2.lean || 0, k); o.crouch = lerp(p1.crouch || 0, p2.crouch || 0, k);
+    for (const key of ['pitch', 'lean', 'crouch', 'steer', 'susp', 'spin', 'fwd', 'skid']) o[key] = lerp(p1[key] || 0, p2[key] || 0, k);
     return o;
   }
   // The pose to draw at local time now.

@@ -43,7 +43,7 @@ try {
       const now = performance.now(), dt = (now - last) / 1000; last = now; s += 10 * dt;
       const a = s / 120;                                  // 120 m radius
       b.p.x = x0 + 120 * Math.sin(a); b.p.z = z0 - 120 * (1 - Math.cos(a)); b.p.y = d.world.height(b.p.x, b.p.z);
-      b.yaw = -a; b.speed = 10; b.grounded = true;
+      b.yaw = -a; b.speed = 10; b.grounded = true; b.steer = 0.3; b.susp = 0.05;
       out.push({ t: performance.timeOrigin + now, x: b.p.x, z: b.p.z, v: 10 });
       if (now - t0 < 6000) requestAnimationFrame(f); else ok(out);
     };
@@ -82,6 +82,9 @@ try {
   const frameA = (ta[ta.length - 1].t - ta[0].t) / (ta.length - 1) / 1000, budget = vA * (3 * Math.max(frameA, 1 / 6) + 0.35);
   console.log(`A at ${(1 / frameA).toFixed(1)} fps; B draws A on average ${meanLag.toFixed(1)} m behind (budget ${budget.toFixed(1)} m)`);
   assert.ok(meanLag < budget, `drawn ${meanLag.toFixed(1)} m behind`);
+  // the full pose came across: B draws A steering into the curve, suspension loaded
+  const pose = await B.page.evaluate(() => { const r = window.__dirtline.together.local[0]; return r && { steer: r.s.steer, susp: r.s.susp }; });
+  assert.ok(pose && Math.abs(pose.steer - 0.3) < 0.02 && Math.abs(pose.susp - 0.05) < 0.02, `B's pose of A: ${JSON.stringify(pose)}`);
   // grounded rider sits on B's ground
   const off = win.map((p) => Math.abs(p.y - p.g)).filter(Number.isFinite);
   assert.ok(Math.max(...off) < 0.6, `wheels off B's ground by up to ${Math.max(...off).toFixed(2)} m`);

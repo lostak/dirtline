@@ -4,7 +4,7 @@
 // with gaps and teleports, and fits remote bikes to the local ground.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Interp, Crew, EXTRAP, MAX_DELAY, SEND_HZ, FAR_HZ, IDLE_HZ, groundFit, geoDist } from '../src/crew.js';
+import { Interp, Crew, EXTRAP, MAX_DELAY, SEND_HZ, FAR_HZ, IDLE_HZ, groundFit, geoDist, encodeState, decodeState } from '../src/crew.js';
 
 const LAT0 = 50.1, LON0 = -122.95, KX = 111320 * Math.cos(LAT0 * Math.PI / 180);
 const R = 30, V = 12, W = V / R;                       // circle radius m, speed m/s, rad/s
@@ -127,4 +127,21 @@ test('send rate follows who can see you: near 6 Hz, far 2 Hz, still 1 Hz; newcom
   assert.equal(a.t.sent, before + 1);
   assert.equal(c.peers.get('a').interp.buf.length, 1, 'the newcomer can draw a straight away');
   assert.ok(Math.abs(geoDist(50, -122, 50.001, -122) - 111.32) < 0.01);
+});
+
+test('the full pose crosses the wire: steering, suspension, crash spin, body lean, skid', () => {
+  const s = { lat: LAT0, lon: LON0, y: 1000, yaw: 0.5, speed: 9, steer: 0.4321, susp: 0.1234, spin: 2.345, fwd: -0.66, skid: 1.26, crashed: true };
+  const d = decodeState(JSON.parse(JSON.stringify(encodeState(s, 0))));
+  assert.deepEqual([d.steer, d.susp, d.spin, d.fwd, d.skid], [0.43, 0.12, 2.35, -0.66, 1.3]);
+  assert.ok(JSON.stringify(encodeState(s, 0)).length < 110, 'still small');
+  // older senders (no fine pose) and junk decode to a neutral pose; wild values are clamped
+  const old = decodeState(encodeState(s, 0).slice(0, 10));
+  assert.deepEqual([old.steer, old.susp, old.spin, old.fwd, old.skid], [0, 0, 0, 0, 0]);
+  const wild = decodeState([...encodeState(s, 0).slice(0, 10), [99, 99, 999, 99, 99]]);
+  assert.deepEqual([wild.steer, wild.susp, wild.spin, wild.fwd, wild.skid], [1.5, 0.5, 50, 1, 5]);
+  // and it blends between snapshots like the rest of the pose
+  const it = new Interp(), g = (t, steer, susp) => ({ t, lat: LAT0 + t * 1e-8, lon: LON0, y: 1000, yaw: 0, steer, susp });
+  it.push(g(0, 0, 0), 0); it.push(g(100, 0.4, 0.2), 100);
+  const m = it.raw(50);
+  assert.ok(Math.abs(m.steer - 0.2) < 1e-9 && Math.abs(m.susp - 0.1) < 1e-9);
 });
