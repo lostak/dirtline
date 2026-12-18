@@ -24,12 +24,12 @@ export class FakeParam {
 }
 class Node { constructor() { this.out = []; } connect(n) { this.out.push(n); return n; } }
 export class FakeCtx {
-  constructor() { this.currentTime = 0; this.sampleRate = 8000; this.state = 'running'; this.destination = new Node(); this.calls = []; this.sources = []; FakeCtx.last = this; }
+  constructor() { this.currentTime = 0; this.sampleRate = 8000; this.state = 'running'; this.destination = new Node(); this.calls = []; this.sources = []; this.oscs = []; FakeCtx.last = this; }
   createBuffer(ch, len) { const d = new Float32Array(len); return { getChannelData: () => d }; }
   createGain() { const n = new Node(); n.gain = new FakeParam(1); return n; }
   createBiquadFilter() { const n = new Node(); n.frequency = new FakeParam(350); n.Q = new FakeParam(1); return n; }
-  createBufferSource() { const n = new Node(); n.start = (t) => { n.started = t ?? 0; }; n.stop = () => {}; this.sources.push(n); return n; }
-  createOscillator() { const n = new Node(); n.frequency = new FakeParam(440); n.start = () => { this.calls.push('osc'); }; n.stop = () => {}; return n; }
+  createBufferSource() { const n = new Node(); n.start = (t) => { n.started = t ?? 0; this.calls.push('src'); }; n.stop = () => {}; this.sources.push(n); return n; }
+  createOscillator() { const n = new Node(); n.type = 'sine'; n.frequency = new FakeParam(440); n.start = () => { this.calls.push('osc'); }; n.stop = () => {}; this.oscs.push(n); return n; }
   suspend() { this.calls.push('suspend'); this.state = 'suspended'; return Promise.resolve(); }
   resume() { this.calls.push('resume'); this.state = 'running'; return Promise.resolve(); }
   close() { this.calls.push('close'); this.state = 'closed'; return Promise.resolve(); }

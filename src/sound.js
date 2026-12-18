@@ -1,17 +1,36 @@
-// Procedural sound: wind, tyre roar, freewheel ticks, skids and landings (WebAudio, no files).
+// Procedural sound: wind, tyre roar and crunch, freewheel hub, brakes, suspension, chain slap, skids
+// and landings (WebAudio, no files).
 //
 // Never let the game's noise outlive the game:
-// - The looping beds (wind, tyre, skid) run on a lease. Every time update() sets one, the audio
-//   thread is also told to fade it to silence LEASE seconds later. update() runs every frame, so if
-//   frames stop (tab hidden, page frozen or hung, browser closing) the loops fade out by themselves
-//   without needing the page's code to run again.
+// - The looping beds (wind, tyre, crunch, skid, brake, squeal, hub) run on a lease. Every time
+//   update() sets one, the audio thread is also told to fade it to silence LEASE seconds later.
+//   update() runs every frame, so if frames stop (tab hidden, page frozen or hung, browser closing)
+//   the loops fade out by themselves without needing the page's code to run again.
 // - bindPage() suspends the AudioContext when the page is hidden, loses focus or is frozen, and
 //   closes it when the page is unloaded.
 export const LEASE = 0.35;
-const LOOPS = ['wind', 'tyre', 'skid'];
+const LOOPS = ['wind', 'tyre', 'crunch', 'skid', 'brake', 'squeal', 'hub'];
+
+// ---- the numbers behind the sounds (pure, tested) ----
+export const WHEEL_R = 0.37;       // m, a 29" wheel with a 2.4" tyre
+export const POE = 54;             // freewheel engagement points per wheel turn (a typical ratchet hub)
+export const BUZZ_HZ = 30;         // above this the ticks blur into one buzz
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+// freewheel clicks per second at a road speed (m/s): wheel turns per second × engagement points
+export const hubRate = (speed) => (Math.max(0, speed) / (2 * Math.PI * WHEEL_R)) * POE;
+// brake rotor hiss: grows with how hard you brake and how fast the rotor turns
+export const brakeGain = (brake, speed) => Math.min(0.42, clamp(brake, 0, 1) * Math.max(0, speed) * 0.03);
+// sintered pads squeal most at low speed, hard on the lever
+export const squealGain = (brake, speed) => (brake > 0.55 && speed > 1.5 && speed < 9 ? (brake - 0.55) * 0.14 * Math.min(1, (speed - 1.5) / 2) : 0);
+// off-trail crunch: rocks, roots and gravel under knobby tyres
+export const crunchGain = (rough, speed, onTrail) => Math.min(0.4, (clamp(rough, 0, 1) * 0.8 + (onTrail ? 0 : 0.25)) * Math.min(1, speed / 9) * 0.45);
+// chain slap clicks per second on rough ground (a clutch derailleur keeps it low)
+export const slapRate = (rough, speed, suspV) => clamp(rough, 0, 1) * Math.min(1, speed / 6) * 5 + Math.min(4, Math.max(0, suspV) * 3);
+// wind: quadratic with speed, airier and louder once the tyres leave the ground
+export const windGain = (speed, air) => Math.min(air ? 0.6 : 0.5, speed * speed * (air ? 0.0013 : 0.0009));
 
 export class Sound {
-  constructor() { this.ctx = null; this.on = true; this.asleep = false; this.tick = 0; }
+  constructor() { this.ctx = null; this.on = true; this.asleep = false; this.tick = 0; this.slapT = 0; this.thunkCool = 0; this.oneShots = 0; this.oneShotT = 0; }
   wake(on = this.on) {
     this.on = on;
     if (typeof document !== 'undefined' && document.hidden) return;
@@ -23,11 +42,19 @@ export class Sound {
     this.master = c.createGain(); this.master.gain.value = 0.9; this.master.connect(c.destination);
     const noise = c.createBuffer(1, c.sampleRate * 2, c.sampleRate), d = noise.getChannelData(0);
     let b = 0; for (let i = 0; i < d.length; i++) { b = 0.97 * b + 0.03 * (Math.random() * 2 - 1); d[i] = b * 6 + (Math.random() * 2 - 1) * 0.15; }
-    const src = (filterType, f, q) => { const s = c.createBufferSource(); s.buffer = noise; s.loop = true; const fl = c.createBiquadFilter(); fl.type = filterType; fl.frequency.value = f; fl.Q.value = q; const g = c.createGain(); g.gain.value = 0; s.connect(fl).connect(g).connect(this.master); s.start(); return { fl, g }; };
-    this.wind = src('bandpass', 500, 0.6);
-    this.tyre = src('lowpass', 220, 0.8);
-    this.skid = src('bandpass', 1800, 3);
-    this.noiseBuf = noise;
+    // white-ish grit for gravel, rotor hiss and tyre slaps
+    const grit = c.createBuffer(1, c.sampleRate, c.sampleRate), e = grit.getChannelData(0);
+    for (let i = 0; i < e.length; i++) { const r = Math.random(); e[i] = (Math.random() * 2 - 1) * (r < 0.04 ? 1 : 0.18); }
+    const src = (buf, filterType, f, q) => { const s = c.createBufferSource(); s.buffer = buf; s.loop = true; const fl = c.createBiquadFilter(); fl.type = filterType; fl.frequency.value = f; fl.Q.value = q; const g = c.createGain(); g.gain.value = 0; s.connect(fl).connect(g).connect(this.master); s.start(); return { fl, g }; };
+    const tone = (type, f, filterType, ff, q) => { const o = c.createOscillator(); o.type = type; o.frequency.value = f; const fl = c.createBiquadFilter(); fl.type = filterType; fl.frequency.value = ff; fl.Q.value = q; const g = c.createGain(); g.gain.value = 0; o.connect(fl).connect(g).connect(this.master); o.start(); return { o, fl, g }; };
+    this.wind = src(noise, 'bandpass', 500, 0.6);
+    this.tyre = src(noise, 'lowpass', 220, 0.8);
+    this.crunch = src(grit, 'bandpass', 2600, 0.9);
+    this.skid = src(noise, 'bandpass', 1800, 3);
+    this.brake = src(grit, 'bandpass', 4200, 4);
+    this.squeal = tone('sine', 2900, 'bandpass', 2900, 8);
+    this.hub = tone('square', 120, 'highpass', 1800, 0.7);   // ratchet buzz: a square wave's upper harmonics
+    this.noiseBuf = noise; this.gritBuf = grit;
   }
   live() { return !!this.ctx && this.on && !this.asleep && this.ctx.state === 'running'; }
   // Set a loop's level and renew its lease: it fades to silence unless set again within LEASE seconds.
@@ -61,35 +88,90 @@ export class Sound {
     if (doc.hidden) this.asleep = true;
     return this;
   }
-  update(dt, b, pedal) {
+  // b: the bike; pedal: legs turning the cranks; brake: the lever (0..1) when the bike doesn't report it
+  update(dt, b, pedal, brake = 0) {
     if (!this.live()) return;
-    const t = this.ctx.currentTime, v = b.speed || 0, ground = b.grounded && !b.crashed;
+    const t = this.ctx.currentTime, v = b.speed || 0, ground = b.grounded && !b.crashed, air = !b.grounded && !b.crashed;
     const set = (p, val) => p.setTargetAtTime(val, t, 0.08);
-    this.hold(this.wind.g.gain, Math.min(0.5, v * v * 0.0009));
-    set(this.wind.fl.frequency, 300 + v * 40);
-    this.hold(this.tyre.g.gain, ground ? Math.min(0.55, v * 0.045) * (b.onTrail ? 0.7 : 1.1) : 0);
-    set(this.tyre.fl.frequency, b.onTrail ? 160 + v * 10 : 300 + v * 22);
+    const rough = b.rough || 0, br = b.brakeOn != null ? b.brakeOn : brake;
+    this.oneShotT += dt; if (this.oneShotT > 0.25) { this.oneShotT = 0; this.oneShots = 0; }
+    // wind
+    this.hold(this.wind.g.gain, windGain(v, air));
+    set(this.wind.fl.frequency, (air ? 520 : 300) + v * (air ? 55 : 40));
+    // tyres: a dirt rumble on the trail, a hollow roar off it, plus grit when it's rough
+    this.hold(this.tyre.g.gain, ground ? Math.min(0.55, v * 0.045) * (b.onTrail ? 0.7 : 1.1) * (1 + rough * 0.3) : 0);
+    set(this.tyre.fl.frequency, (b.onTrail ? 160 + v * 10 : 300 + v * 22) + rough * 120);
+    this.hold(this.crunch.g.gain, ground ? crunchGain(rough, v, b.onTrail) : 0);
+    set(this.crunch.fl.frequency, 1900 + v * 60 + rough * 900);
     this.hold(this.skid.g.gain, ground ? b.skid * Math.min(1, v / 6) * 0.35 : 0);
-    // freewheel ticks while coasting
-    if (!pedal && v > 1.2 && !b.crashed) {
-      this.tick += dt * v * 4.5;
-      if (this.tick > 1) { this.tick = 0; this.click(0.05); }
+    // brakes
+    this.hold(this.brake.g.gain, ground ? brakeGain(br, v) : 0);
+    set(this.brake.fl.frequency, 3400 + v * 70);
+    this.hold(this.squeal.g.gain, ground ? squealGain(br, v) : 0);
+    // freewheel: clicks at walking pace, a buzz once they blur together; silent while pedalling
+    const rate = !pedal && !b.crashed ? hubRate(v) : 0;
+    this.hubHz = rate;
+    if (rate >= BUZZ_HZ) {
+      set(this.hub.o.frequency, rate);
+      this.hold(this.hub.g.gain, Math.min(0.07, 0.03 + rate * 0.00012));
+      this.tick = 0;
+    } else {
+      this.hold(this.hub.g.gain, 0);
+      if (rate > 0.5) {
+        this.tick += dt * rate;
+        if (this.tick >= 1) { this.tick -= Math.floor(this.tick); this.click(0.05); }
+      } else this.tick = 0;
     }
+    // suspension and drivetrain on rough ground
+    if (ground) {
+      const sv = Math.max(b.suspVF || 0, b.suspVR || 0);
+      this.thunkCool -= dt;
+      if (sv > 0.7 && this.thunkCool <= 0) { this.thunk(Math.min(1, sv / 2.5)); this.thunkCool = 0.12; }
+      this.slapT += dt * slapRate(rough, v, sv);
+      if (this.slapT >= 1) { this.slapT = 0; this.chainSlap(0.03 + Math.random() * 0.03); }
+    } else this.slapT = 0;
   }
+  // one-shots are rate limited: at most 12 per quarter second, whatever the frame rate
+  shot() { if (!this.live() || this.oneShots >= 12) return false; this.oneShots++; return true; }
   click(vol) {
-    if (!this.live()) return;
+    if (!this.shot()) return;
     const c = this.ctx, o = c.createOscillator(), g = c.createGain();
     o.type = 'square'; o.frequency.value = 3200; g.gain.value = vol;
     g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + 0.015);
     o.connect(g).connect(this.master); o.start(); o.stop(c.currentTime + 0.02);
   }
-  thud(power = 1) {
+  // a burst of the grit buffer through a filter: tyre slaps, chain slap, gravel
+  burst(vol, f, q, len, type = 'bandpass') {
+    if (!this.shot()) return;
+    const c = this.ctx, s = c.createBufferSource(), fl = c.createBiquadFilter(), g = c.createGain(), t = c.currentTime;
+    s.buffer = this.gritBuf; fl.type = type; fl.frequency.value = f; fl.Q.value = q;
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    s.connect(fl).connect(g).connect(this.master); s.start(t, Math.random() * 0.8); s.stop(t + len + 0.02);
+  }
+  chainSlap(vol = 0.04) { this.burst(vol, 5200, 6, 0.03); }
+  // the fork or shock working hard: a soft, damped low knock
+  thunk(power = 0.5) {
+    if (!this.shot()) return;
+    const c = this.ctx, o = c.createOscillator(), g = c.createGain(), t = c.currentTime;
+    o.type = 'sine'; o.frequency.setValueAtTime(85 + power * 30, t); o.frequency.exponentialRampToValueAtTime(45, t + 0.09);
+    g.gain.setValueAtTime(0.05 + power * 0.12, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+    o.connect(g).connect(this.master); o.start(t); o.stop(t + 0.14);
+  }
+  // hitting the end of the travel: a hard knock plus a metallic clack
+  clunk(power = 1) {
     if (!this.live()) return;
+    this.thunk(Math.min(1, 0.6 + power * 0.4));
+    this.burst(0.12 + power * 0.1, 900, 2.5, 0.06);
+  }
+  thud(power = 1) {
+    if (!this.shot()) return;
     const c = this.ctx, o = c.createOscillator(), g = c.createGain();
     o.type = 'sine'; o.frequency.setValueAtTime(110, c.currentTime); o.frequency.exponentialRampToValueAtTime(40, c.currentTime + 0.18);
     g.gain.setValueAtTime(Math.min(0.9, 0.25 + power * 0.08), c.currentTime); g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + 0.25);
     o.connect(g).connect(this.master); o.start(); o.stop(c.currentTime + 0.3);
   }
+  // the tyres slapping the dirt on a landing (the thud itself comes from thud())
+  slap(impact = 3) { this.burst(Math.min(0.5, 0.08 + impact * 0.035), 1400 + impact * 60, 1.2, 0.09 + Math.min(0.08, impact * 0.008)); }
   chime(good = true) {
     if (!this.live()) return;
     const c = this.ctx;
@@ -98,5 +180,12 @@ export class Sound {
       o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.18, t + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
       o.connect(g).connect(this.master); o.start(t); o.stop(t + 0.4);
     });
+  }
+  // the extra layers for a physics event (main.js plays the base thud itself)
+  event(ev) {
+    if (!this.live()) return;
+    if (ev.type === 'land') this.slap(ev.impact || 0);
+    else if (ev.type === 'bottom') this.clunk(Math.min(1, (ev.speed || 0) / 3));
+    else if (ev.type === 'crash') { this.slap(8); this.burst(0.25, 700, 1, 0.35, 'lowpass'); }
   }
 }
