@@ -152,3 +152,11 @@ test('a sender that stalls for a second (tab hitch): the catch-up glides, never 
   assert.ok(Math.max(...st) <= want * 1.8, `largest frame ${(Math.max(...st) / want).toFixed(2)}x real speed`);
   assert.ok(Math.max(...fr.filter((f) => f.now > 12000).map((f) => f.err)) < 0.6, 'back on the true path two seconds later');
 });
+
+test('corrections never make a moving rider look stopped: the slowest frame stays above 40% of real speed (dropouts up to 0.4 s; longer ones hold, see above)', () => {
+  for (const [jitter, loss, gaps] of [[120, 0.1, []], [250, 0.2, []], [20, 0, [[8000, 8400]]], [60, 0.05, [[5000, 5400], [12000, 12350]]]]) {
+    const fr = simulate({ jitter, loss, gaps }).filter((f) => f.now > 2000), st = steps(fr), want = V / 60;
+    const lo = Math.min(...st) / want, hi = Math.max(...st) / want;
+    assert.ok(lo > 0.4 && hi < 1.8, `jitter ${jitter}, loss ${loss}, gaps ${JSON.stringify(gaps)}: frames from ${(lo * 100).toFixed(0)}% to ${(hi * 100).toFixed(0)}% of real speed`);
+  }
+});

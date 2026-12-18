@@ -16,6 +16,9 @@ export const AWAY_KEEP = 10 * 60000; // a rider who switched apps stays parked o
 export const QUIET_MS = 12000;       // a rider who stops sending (and didn't say they were away) is hidden after this
 export const CLOCK_TRUST = 2000;     // a group-run start time from a clock this close to ours is used as is
 export const REACTIONS = ['🔥', '🤙', '👏', '😮', '💀', '🙌'];
+// Quick chat: a fixed set (keys 1-6 while riding, or the Riders panel), so there's nothing to moderate.
+// Only the number goes over the wire.
+export const SAYINGS = ['Follow me', 'Wait up', 'Race you down?', 'Nice line!', 'Lift?', 'Watch this'];
 const INVITE_ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 export function makeInvite(rng = Math.random) {
@@ -164,10 +167,11 @@ export class Interp {
       // follow the target delay by running this rider's clock up to 8% fast or slow: no time jumps
       const el = Math.max(0, now - this.lastNow), next = this.rt + el, d = target - next;
       this.rt = next + Math.max(-0.08 * el, Math.min(0.08 * el, d));
-      // ease the correction out, but never faster than about half the rider's speed (plus 2 m/s): a
-      // big catch-up after a stall glides in over a few frames instead of lurching (a jump > 25 m snaps)
+      // ease the correction out, but no faster than about a third of the rider's speed (plus a share of
+      // the error itself): a catch-up after a stall glides in instead of lurching forward, and a pull
+      // back never makes a moving rider look like they braked to a crawl (a jump > 25 m snaps)
       const e = this.err, f = Math.exp(-el / EASE), L = this.buf[this.buf.length - 1];
-      const mag = Math.hypot(e.x, e.y, e.z), cut = mag * (1 - f), cap = (2 + 0.5 * Math.abs(L.speed || 0)) * el / 1000;
+      const mag = Math.hypot(e.x, e.y, e.z), cut = mag * (1 - f), cap = (1.5 + 0.35 * Math.abs(L.speed || 0) + 0.4 * mag) * el / 1000;
       const k = mag > 25 ? f : mag > 0 ? 1 - Math.min(cut, cap) / mag : 1;
       e.x *= k; e.y *= k; e.z *= k; e.yaw *= f;
     }
@@ -378,6 +382,9 @@ export class Crew {
       g.results.set(from, { name, time });
       this.addFeed({ name, text: `finished ${g.name} in ${fmt(time)}`, kind: 'fin' });
       this.onChange('group');
+    } else if (m.type === 'say') {
+      const text = SAYINGS[m.i];
+      if (Number.isInteger(m.i) && text) { this.addFeed({ name, text: `“${text}”`, kind: 'say', id: from }); this.onChange('say', { id: from, name, text }); }
     } else if (m.type === 'react') {
       if (REACTIONS.includes(m.e)) { this.addFeed({ name, text: m.e, kind: 'react', id: from }); this.onChange('react', { id: from, e: m.e }); }
     }
@@ -418,6 +425,15 @@ export class Crew {
     let d = Infinity;
     for (const p of this.peers.values()) { const l = p.interp && p.interp.latest; d = Math.min(d, l ? geoDist(lat, lon, l.lat, l.lon) : 0); }
     return d;
+  }
+  say(i) {
+    if (!Number.isInteger(i) || !SAYINGS[i]) return null;
+    const now = this.clock();
+    if (this.lastSay != null && now - this.lastSay < 1500) return null;   // one at a time: no spamming the whole mountain
+    this.lastSay = now;
+    this.addFeed({ name: this.me.name, text: `“${SAYINGS[i]}”`, kind: 'say', self: true });
+    this.send({ type: 'say', i });
+    return SAYINGS[i];
   }
   react(e) { if (!REACTIONS.includes(e)) return; this.addFeed({ name: this.me.name, text: e, kind: 'react', self: true }); if (this.t) this.t.send({ type: 'react', e }); }
 

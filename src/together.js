@@ -2,7 +2,7 @@
 // private crews, invite links, reactions, group runs) and the group-run banner. The networking
 // itself is crew.js; this file only draws and wires buttons. main.js hands in what it owns.
 import * as THREE from '../vendor/three.module.min.js';
-import { Crew, REACTIONS, DRAW_M, MAX_SHOWN, makeInvite, cleanInvite, validInvite, groundFit, raceTag, raceLog } from './crew.js';
+import { Crew, REACTIONS, SAYINGS, DRAW_M, MAX_SHOWN, makeInvite, cleanInvite, validInvite, groundFit, raceTag, raceLog } from './crew.js';
 import { LocalTransport, SupabaseTransport } from './net/transport.js';
 import { supabaseClient } from './net/client.js';
 import { SUPABASE_URL, deviceId } from './online.js';
@@ -78,6 +78,7 @@ export class Together {
     if (k === 'feed' && d && (d.kind === 'join') && !this.quietUntil) this.h.toast(`${d.name} is riding here`, 2200);
     if (k === 'feed' && this.h.isOpen('crew')) this.renderFeed();
     if (k === 'react') this.bubble(d.id, d.e);
+    if (k === 'say') { this.bubble(d.id, d.text, true); this.h.toast(`${d.name}: ${d.text}`, 2600); }
     if (k === 'group') { this.renderBanner(); if (this.h.isOpen('crew')) this.renderPanel(); if (this.onGroup) this.onGroup(); }
   }
 
@@ -212,9 +213,9 @@ export class Together {
   // riders in this frame's coordinates, for the minimap and trail map
   dots() { return this.local.map((r) => ({ x: r.x, z: r.z, name: r.name, color: this.h.colors.jersey[r.jersey] || '#1f6feb' })); }
 
-  bubble(id, e) {
+  bubble(id, e, words = false) {
     const t = this.tags.get(id); if (!t) return;
-    const i = t.querySelector('i'); i.textContent = e; t.classList.add('react');
+    const i = t.querySelector('i'); i.textContent = e; i.classList.toggle('say', words); t.classList.add('react');
     clearTimeout(t._rt); t._rt = setTimeout(() => t.classList.remove('react'), 2600);
   }
 
@@ -237,6 +238,8 @@ export class Together {
     $('crewJoin').onclick = () => this.joinCode($('crewCode').value);
     // Enter in the code box presses Join crew (keys.js submitFor), so no separate Enter handler here
     $('crewReact').innerHTML = REACTIONS.map((e) => `<button class="rx" data-e="${e}" aria-label="React ${e}">${e}</button>`).join('');
+    $('crewSay').innerHTML = SAYINGS.map((t, i) => `<button class="sx" data-i="${i}" title="Key ${i + 1}">${esc(t)}</button>`).join('');
+    $('crewSay').onclick = (e) => { const b = e.target.closest('.sx'); if (b) this.say(Number(b.dataset.i)); };
     $('crewReact').onclick = (e) => { const b = e.target.closest('.rx'); if (b && this.crew) { this.crew.react(b.dataset.e); this.h.toast(`You: ${b.dataset.e}`, 1200); } };
     $('crewList').onclick = (e) => {
       const w = e.target.closest('[data-watch]'); if (w) { this.startWatch(w.dataset.watch); return; }
@@ -252,6 +255,11 @@ export class Together {
     $('wbRide').onclick = () => this.stopWatch();
     $('gbJoin').onclick = () => this.joinGroup();
     $('gbClose').onclick = () => { if (this.crew && this.crew.group) this.crew.group.dismissed = true; $('groupBanner').classList.add('hide'); };
+  }
+  say(i) {
+    if (!this.crew || !this.crew.joined) return;
+    const text = this.crew.say(i);
+    if (text) this.h.toast(`You: ${text}`, 1500);
   }
   async joinCode(v) {
     const code = cleanInvite(v), r = this.h.getRide();

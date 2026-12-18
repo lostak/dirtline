@@ -175,3 +175,18 @@ test('SupabaseTransport reports drops and rejoins, re-tracking presence each tim
     assert.deepEqual(unhandled, [], 'a failed track never throws');
   } finally { process.off('unhandledRejection', onU); }
 });
+
+test('quick chat: only the fixed phrases, by number, one every 1.5 s', async () => {
+  const h = hub(); let clock = 0;
+  const a = new Crew(h.mk, me('a', 'Alpha'), { clock: () => clock }), b = new Crew(h.mk, me('b', 'Bravo'), { clock: () => clock });
+  await a.place(W, L); await b.place(W, L);
+  const heard = []; b.onChange = (k, d) => { if (k === 'say') heard.push([d.name, d.text]); };
+  assert.equal(a.say(0), 'Follow me');
+  assert.equal(a.say(1), null, 'too soon');
+  clock += 1600; assert.equal(a.say(3), 'Nice line!');
+  assert.equal(a.say(9), null); assert.equal(a.say('1'), null);
+  b.receive({ type: 'say', i: 42 }, 'a'); b.receive({ type: 'say', i: '<b>' }, 'a'); b.receive({ type: 'say', i: 1.5 }, 'a');
+  assert.deepEqual(heard, [['Alpha', 'Follow me'], ['Alpha', 'Nice line!']]);
+  assert.deepEqual(h.all.find((t) => t.me.id === 'a' && !t.listening).sent.filter((m) => m.type === 'say'), [{ type: 'say', i: 0 }, { type: 'say', i: 3 }], 'only the number goes over the wire');
+  assert.equal(b.feed[0].text, '“Nice line!”');
+});
