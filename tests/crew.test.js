@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Crew, encodeState, decodeState, cellOf, cellFor, roomFor, makeInvite, validInvite, cleanInvite, Interp, DELAY, REACTIONS } from '../src/crew.js';
+import { Crew, encodeState, decodeState, cellOf, cellFor, roomFor, makeInvite, validInvite, cleanInvite, Interp, DELAY, EXTRAP, REACTIONS } from '../src/crew.js';
 
 // In-memory hub standing in for Supabase Realtime: rooms with presence and broadcast.
 function hub() {
@@ -42,14 +42,17 @@ test('public rooms are map cells with hysteresis; crews are invite codes', () =>
   assert.equal(cleanInvite(' abc-234 '), 'ABC234');
 });
 
-test('interpolation blends between snapshots and holds the last pose', () => {
+test('interpolation blends between snapshots, coasts briefly, then holds the last pose', () => {
   const it = new Interp();
-  it.push({ t: 0, lat: 0, lon: 0, y: 0, yaw: 0, pitch: 0, lean: 0 });
-  it.push({ t: 100, lat: 1, lon: 2, y: 10, yaw: 0.5, pitch: 0, lean: 0 });
-  const m = it.sample(50 + DELAY);
-  assert.ok(Math.abs(m.lat - 0.5) < 1e-9 && Math.abs(m.y - 5) < 1e-9);
-  assert.equal(it.sample(5000).lat, 1);
-  it.push({ t: 50, lat: 9 });   // late packet ignored
+  const at = (t, dLat) => ({ t, lat: 50 + dLat, lon: -122, y: 1000, yaw: 0, pitch: 0, lean: 0 });
+  it.push(at(0, 0), 0); it.push(at(100, 1e-5), 100);
+  const m = it.raw(50);
+  assert.ok(Math.abs(m.z - 0.5566) < 0.001, `halfway is 0.56 m north, got ${m.z}`);
+  // past the newest snapshot it carries on at the last velocity (1.11 m per 100 ms)...
+  assert.ok(Math.abs(it.raw(200).z - 2.2264) < 0.001);
+  // ...but only for EXTRAP ms, then holds
+  assert.equal(it.raw(100 + EXTRAP).z, it.raw(100 + EXTRAP + 5000).z);
+  assert.equal(it.push(at(50, 9), 160), false, 'late packet ignored');
   assert.equal(it.buf.length, 2);
 });
 

@@ -2,7 +2,7 @@
 // private crews, invite links, reactions, group runs) and the group-run banner. The networking
 // itself is crew.js; this file only draws and wires buttons. main.js hands in what it owns.
 import * as THREE from '../vendor/three.module.min.js';
-import { Crew, REACTIONS, makeInvite, cleanInvite, validInvite } from './crew.js';
+import { Crew, REACTIONS, DRAW_M, MAX_SHOWN, makeInvite, cleanInvite, validInvite, groundFit } from './crew.js';
 import { LocalTransport, SupabaseTransport } from './net/transport.js';
 import { supabaseClient } from './net/client.js';
 import { SUPABASE_URL, deviceId } from './online.js';
@@ -10,7 +10,6 @@ import { buildRider, poseRider } from './model.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const DRAW_M = 1800;      // riders further than this are listed, not drawn
 const TAG_M = 450;        // name tags out to here
 
 export class Together {
@@ -20,6 +19,9 @@ export class Together {
     this.h = h; this.models = new Map(); this.tags = new Map(); this.crew = null; this.ready = false;
     this.v = new THREE.Vector3(); this.placeT = 0; this.listT = 0; this.local = [];
     this.wire();
+    // closing the tab: say goodbye now, so the others see you leave at once rather than after a timeout
+    addEventListener('pagehide', () => { if (this.crew) this.crew.leaveRoom(); });
+    addEventListener('pageshow', (e) => { if (e.persisted) this.setOnline(); });   // back from the back/forward cache
   }
   get on() { return this.h.settings.online === '1' && !!SUPABASE_URL; }
   // Tests (and two tabs on one machine) can ride over BroadcastChannel: localStorage dirtline:rt = local.
@@ -87,7 +89,7 @@ export class Together {
     const seen = new Set();
     const cam = this.h.camera, W = innerWidth, H = innerHeight;
     rs.forEach((r, i) => {
-      if (r.d > DRAW_M || i >= 24) return;
+      if (r.d > DRAW_M || i >= MAX_SHOWN) return;
       seen.add(r.id);
       let m = this.models.get(r.id);
       const look = `${r.frame}|${r.jersey}|${r.helmet}|${r.rims}`;
@@ -97,8 +99,11 @@ export class Together {
         m.userData.look = look; m.userData.spin = { wheel: 0, crank: 0 };
         this.h.scene.add(m); this.models.set(r.id, m);
       }
-      const s = r.s;
+      const s = r.s, world = this.h.getWorld();
       m.visible = true;
+      // their height came from their copy of the ground; sit the wheels on ours so nobody floats or sinks
+      const gy = s.air || s.lift || !world ? NaN : world.height(r.x, r.z);
+      s.y = groundFit(m.userData, s.y, gy, dt);
       m.position.set(r.x, s.y, r.z);
       m.rotation.order = 'YXZ';
       m.rotation.set(s.pitch, s.yaw, s.crashed ? -1.2 : -s.lean);
