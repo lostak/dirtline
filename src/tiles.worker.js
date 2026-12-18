@@ -1,7 +1,8 @@
 // Loads and decodes map tiles off the main thread so the game never stutters while the world streams in.
 import { decodeHeights, findTrees, groundTint, canopyGrid } from './decode.js';
 import { Terrain } from './terrain.js';
-import { buildGrid } from './grid.js';
+import { buildGrid, buildAdaptive } from './grid.js';
+const gridCaches = new Map();   // per tile: heights + RTIN error map, reused while the rider moves
 import { decodePng } from './png.js';
 
 // the worker's own copy of the heights, per zoom, for building meshes here
@@ -52,10 +53,17 @@ self.onmessage = async (e) => {
       else self.postMessage({ id: m.id, ok: true, heights: h }, [h.buffer]);
     } else if (m.kind === 'mesh') {
       const st = storeFor(m.z);
-      const g = buildGrid(m.frame, st, m.z, m.tx, m.ty, m.seg, m.drop || 0);
+      let g;
+      if (m.lod) {
+        // adaptive mesh around the rider; the tile's heights and error map are kept for the next rebuild
+        const key = `${m.z}/${m.tx}/${m.ty}`;
+        let cache = gridCaches.get(key); if (!cache) gridCaches.set(key, (cache = {}));
+        g = buildAdaptive(m.frame, st, m.z, m.tx, m.ty, m.seg, m.drop || 0, { ...m.lod, cache });
+      } else g = buildGrid(m.frame, st, m.z, m.tx, m.ty, m.seg, m.drop || 0);
       self.postMessage({ id: m.id, ok: true, ...g }, [g.pos.buffer, g.nor.buffer, g.uv.buffer, g.idx.buffer]);
     } else if (m.kind === 'forget') {
       const st = stores.get(m.z); if (st) st.dropTile(m.tx, m.ty);
+      gridCaches.delete(`${m.z}/${m.tx}/${m.ty}`);
     } else if (m.kind === 'image') {
       const N = m.size, cv = new OffscreenCanvas(N, N), g = cv.getContext('2d', { willReadFrequently: true });
       g.fillStyle = '#56603f'; g.fillRect(0, 0, N, N);

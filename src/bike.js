@@ -2,13 +2,32 @@
 // Frame: x east, y up, z south. yaw = three.js rotation.y; forward = (-sin yaw, 0, -cos yaw).
 //
 // world: { height(x,z), normal(x,z), surface(x,z) -> {grip, roll, onTrail, dir|null, dist}, treeHit(x,y,z) -> bool }
-// input: { pedal 0..1, brake 0..1, steer -1..1 (right +), lean -1..1 (air: + nose down), hop bool, trick bool, tuck bool, sprint bool }
+// input: { pedal 0..1, brake 0..1, steer -1..1 (right +), lean -1..1 (air: + nose down), hop bool, trick bool (ground: pump), tuck bool, sprint bool }
+//
+// Riding feel (Dec 18 2026):
+// - Suspension: a fork (160 mm) and a shock (150 mm), each a quarter-car spring-damper driven by the ground
+//   under its own wheel (the rear wheel meets every bump one wheelbase after the front), trail chatter from
+//   the surface, brake dive and pedal squat from weight transfer, landings and hop preload. Bottoming out
+//   emits a 'bottom' event. b.suspF / b.suspR are compressions in metres; b.susp is their mean minus sag.
+// - Load: the ground's curvature along the line you ride presses you into compressions (more grip) and
+//   lightens you over crests (less grip). b.load is that normal-load factor (1 on flat or even slopes).
+// - Berms: a turn banked toward its inside holds far more speed than flat ground (tyre grip + the bank).
+// - Pumping: hold TRICK on the ground to push the bike down; let go to let it come back up. Pushing into
+//   dips and compressions (load > 1) and absorbing over crests (load < 1) turns your legs into speed, like
+//   on a real pump track. On flat ground it gains nothing.
+// - Air: spins and flips wind up and down with the rider's inertia instead of starting instantly, and a
+//   trick key still held from the ground (pumping a lip) does not whip until it's pressed again.
 
 export const G = 9.81;
 const MASS = 95;          // rider + bike, kg
 const WHEELBASE = 1.18;
 const WHEEL_R = 0.37;
 export const TUNING = { assist: 1, autoLevel: 1 };
+// suspension: travel and sag (m), spring (1/s², ≈ 2 Hz) and damping (1/s)
+export const SUSP = { travelF: 0.16, travelR: 0.15, sag: 0.3, k: 150, c: 10, cog: 1.1 };
+// pumping: how far the rider's body moves between absorbed and extended (m), and how fast (m/s)
+export const DRIFT_RATE = 1.1;   // rad/s of extra pivot in a full brake slide
+export const PUMP = { stroke: 0.45, rate: 1.6, absorb: 0.6 };
 
 const dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
 const cross = (a, b) => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x });
@@ -19,16 +38,57 @@ const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 export function newBike(x, y, z, yaw = 0) {
   return {
     p: { x, y, z }, v: { x: 0, y: 0, z: 0 }, yaw, grounded: true, air: null,
-    pitch: 0, lean: 0, steer: 0, wheel: 0, susp: 0, suspV: 0, charge: 0, hopHeld: false,
+    pitch: 0, lean: 0, steer: 0, wheel: 0, susp: 0, charge: 0, hopHeld: false, aLong: 0, vyPrev: null,
     crashed: 0, crashSpin: 0, skid: 0, speed: 0, onTrail: false, safe: [], safeT: 0,
+    // suspension (m, m/s; + = compressing), ground under each wheel, normal load, pumping stance (0 absorbed .. 1 extended)
+    suspF: SUSP.travelF * SUSP.sag, suspR: SUSP.travelR * SUSP.sag, suspVF: 0, suspVR: 0, gF: null, gR: null, vgF: 0, vgR: 0,
+    load: 1, stance: 0.4, pumpT: 0, pumping: false, brakeOn: 0, rough: 0, roll: 0, yawRate: 0,
     stats: { airtime: 0, maxSpeed: 0, dist: 0 },
   };
 }
 
+// trail chatter: small bumps along the distance ridden, deterministic (a sum of sines). Returns height and
+// slope (dh/ds). amp in metres: smooth trail ~1 cm, rough ground ~3–4 cm.
+export function chatter(s, amp) {
+  const h = Math.sin(s * 2.1) * 0.5 + Math.sin(s * 5.3 + 1.7) * 0.3 + Math.sin(s * 11.7 + 4.1) * 0.2;
+  const d = Math.cos(s * 2.1) * 1.05 + Math.cos(s * 5.3 + 1.7) * 1.59 + Math.cos(s * 11.7 + 4.1) * 2.34;
+  return { h: h * amp, d: d * amp };
+}
+
+// one quarter-car: a sprung frame over a wheel that follows the ground. vg = the ground's vertical speed under
+// the wheel this step, prev = last step's; eq = where the spring wants to sit (sag × load, dive/squat).
+function spring(b, which, vg, prev, eq, dt, ev) {
+  const T = which === 'F' ? SUSP.travelF : SUSP.travelR;
+  let x = b['susp' + which], v = b['suspV' + which];
+  v += clamp(vg - prev, -3, 3);                      // the ground accelerates the wheel into the frame
+  v -= (SUSP.k * (x - eq) + SUSP.c * v) * dt;
+  x += v * dt;
+  if (x > T) { if (v > 0.9 && ev) ev.push({ type: 'bottom', wheel: which === 'F' ? 'f' : 'r', speed: v }); x = T; v = Math.min(0, -v * 0.15); }
+  else if (x < 0) { x = 0; v = Math.max(0, -v * 0.2); }
+  b['susp' + which] = x; b['suspV' + which] = v;
+}
+
 export const forwardOf = (yaw) => ({ x: -Math.sin(yaw), y: 0, z: -Math.cos(yaw) });
+
+// What is drawn may trail the physics for a moment after a landing: the heading and the pitch the physics set at
+// once ease in on screen (b.yawOff, b.pitchOff) on a critically damped spring: no step, no overshoot, the
+// fastest turn is LAND_W/e of the offset per second (6.6x: a 60° cross-up turns ≤ 7° in a 60 Hz frame), 95%
+// gone in ~0.26 s.
+export const LAND_W = 18;
+export const drawYaw = (b) => wrap(b.yaw + (b.yawOff || 0));
+export const drawPitch = (b) => b.pitch + (b.pitchOff || 0);
+function easeOffsets(b, dt) {
+  for (const k of ['yawOff', 'pitchOff']) {
+    const x = b[k] || 0, v = b[k + 'V'] || 0;
+    if (!x && !v) continue;
+    const nv = v + (-LAND_W * LAND_W * x - 2 * LAND_W * v) * dt, nx = x + nv * dt;
+    if (Math.abs(nx) < 1e-4 && Math.abs(nv) < 1e-3) { b[k] = 0; b[k + 'V'] = 0; } else { b[k] = nx; b[k + 'V'] = nv; }
+  }
+}
 
 export function step(world, b, inp, dt) {
   const ev = [];
+  easeOffsets(b, dt);
   if (b.crashed > 0) {
     b.crashed -= dt;
     b.crashSpin += dt * 6 * Math.max(0.2, b.crashed / 2);
@@ -42,9 +102,7 @@ export function step(world, b, inp, dt) {
     return ev;
   }
   if (b.grounded) groundStep(world, b, inp, dt, ev); else airStep(world, b, inp, dt, ev);
-  // suspension (visual): spring-damper toward 0
-  b.suspV += (-b.susp * 140 - b.suspV * 14) * dt;
-  b.susp = clamp(b.susp + b.suspV * dt, -0.05, 0.16);
+  suspend(world, b, inp, dt, ev);
   b.speed = Math.hypot(b.v.x, b.v.y, b.v.z);
   b.stats.maxSpeed = Math.max(b.stats.maxSpeed, b.speed);
   b.stats.dist += b.speed * dt;
@@ -63,11 +121,14 @@ function groundStep(world, b, inp, dt, ev) {
   const n = world.normal(b.p.x, b.p.z);
   const s = world.surface ? world.surface(b.p.x, b.p.z) : { grip: 1, roll: 0.012, onTrail: false, dir: null };
   b.onTrail = !!s.onTrail;
+  b.rough = clamp((s.onTrail ? 0.15 : 0.6) + (s.rough || 0) + (n.y < 0.85 ? (0.85 - n.y) * 2 : 0), 0, 1);
   const flat = forwardOf(b.yaw);
   const f = norm({ x: flat.x - n.x * dot(flat, n), y: flat.y - n.y * dot(flat, n), z: flat.z - n.z * dot(flat, n) });
   const r = norm(cross(f, n));
   let u = dot(b.v, f), w = dot(b.v, r);
+  const load = clamp(b.load, 0.25, 2.2);
   const grip = s.grip * clamp(n.y * 1.15, 0.3, 1);
+  const u0 = u;
 
   // --- longitudinal ---
   let a = -G * f.y;                                         // gravity along the slope
@@ -80,11 +141,26 @@ function groundStep(world, b, inp, dt, ev) {
   const CdA = inp.tuck ? 0.36 : 0.52;
   a -= Math.sign(u) * (s.roll * G * n.y + (0.5 * 1.2 * CdA * u * u) / MASS);
   u += a * dt;
-  if (inp.brake > 0) {
-    const dec = inp.brake * 0.78 * G * grip * dt;
-    u = Math.abs(u) <= dec ? 0 : u - Math.sign(u) * dec;
-    if (Math.abs(u) > 4 && inp.brake > 0.8 && grip < 0.9) b.skid = Math.min(1, b.skid + dt * 4);
+  // pumping: the rider's body between absorbed (0) and extended (1); extending under load > 1 and absorbing
+  // under load < 1 is work done on the bike (energy m·g·(load−1)·dh per step), so timing gains speed
+  // pushing: extend; just let go: soak up the next crest (absorbed), then back to neutral
+  if (inp.trick) b.pumpT = PUMP.absorb; else b.pumpT = Math.max(0, (b.pumpT || 0) - dt);
+  const want = b.charge > 0 ? 0 : inp.trick ? 1 : b.pumpT > 0 ? 0 : 0.4;
+  const ds = clamp(want - b.stance, -PUMP.rate * dt / PUMP.stroke, PUMP.rate * dt / PUMP.stroke);
+  b.stance += ds;
+  b.pumping = !!inp.trick;
+  if (Math.abs(u) > 1 && ds !== 0 && b.charge === 0) {
+    const dE = MASS * G * (load - 1) * ds * PUMP.stroke;
+    u += Math.sign(u) * dE / (MASS * Math.abs(u));
   }
+  b.brakeOn = 0;
+  if (inp.brake > 0) {
+    b.brakeOn = Math.abs(u) > 0.3 ? inp.brake : 0;
+    const dec = inp.brake * 0.78 * G * grip * Math.min(load, 1.4) * dt;
+    u = Math.abs(u) <= dec ? 0 : u - Math.sign(u) * dec;
+    if (Math.abs(u) > 4 && inp.brake > 0.8 && grip * load < 0.9) b.skid = Math.min(1, b.skid + dt * 4);
+  }
+  b.aLong = (u - u0) / dt + G * f.y;                       // tyre force only (not gravity): brake dive, pedal squat
 
   // --- steering (kinematic bicycle, limited by tyre grip) ---
   b.steer += (inp.steer - b.steer) * Math.min(1, dt * 7);
@@ -93,14 +169,20 @@ function groundStep(world, b, inp, dt, ev) {
   let yawRate = (u * Math.tan(b.steer * maxDelta)) / WHEELBASE;   // right-positive
   if (spd < 0.6) yawRate = b.steer * 1.2;                        // walk-turn at a standstill
   const berm = s.onTrail ? 1.12 : 1;
-  const limit = grip * G * 0.95 * berm;
+  const limit = grip * G * 0.95 * berm * load;
   const aLat = u * yawRate;
+  // the tyres only have to supply what gravity along the bank doesn't: a berm (inside lower) helps, an
+  // off-camber turn (inside higher) takes grip away
+  const gLat = -G * r.y;
+  const need = aLat - gLat;
   let sliding = false;
-  if (Math.abs(aLat) > limit && spd > 2) {
+  if (Math.abs(need) > limit && Math.abs(aLat) > limit * 0.5 && spd > 2) {
     sliding = true;
-    const excess = Math.abs(aLat) - limit;
-    yawRate *= limit / Math.abs(aLat);
-    w -= Math.sign(aLat) * excess * dt * 0.6;              // the rear steps out
+    const room = Math.max(0, limit + Math.sign(aLat) * gLat);   // the most centripetal grip + bank can give
+    if (Math.abs(aLat) > room) {
+      yawRate *= room / Math.abs(aLat);
+      w -= Math.sign(aLat) * (Math.abs(aLat) - room) * dt * 0.6;   // the rear steps out
+    } else w += Math.sign(gLat) * (Math.abs(need) - limit) * dt * 0.6;   // too slow for the bank: slide down it
     b.skid = Math.min(1, b.skid + dt * 3);
   }
   // trail assist: gently hold the line when you aren't steering hard
@@ -118,9 +200,19 @@ function groundStep(world, b, inp, dt, ev) {
     }
   }
   b.yaw = wrap(b.yaw - yawRate * dt);
+  b.yawRate = yawRate;
+  // brake slide: hard on the brakes with the bars turned locks the rear and swings it out, so the bike pivots
+  // faster than it travels (up to 1.1 rad/s) and slides sideways, scrubbing speed
+  const drift = inp.brake > 0.5 && Math.abs(inp.steer) > 0.4 && spd > 5 ? clamp((inp.brake - 0.5) * 2, 0, 1) * Math.min(1, (Math.abs(inp.steer) - 0.4) / 0.4) : 0;
+  if (drift > 0) {
+    const dpsi = Math.sign(inp.steer) * drift * DRIFT_RATE * dt;
+    b.yaw = wrap(b.yaw - dpsi); w -= u * dpsi; b.yawRate += dpsi / dt;
+    sliding = true; b.skid = Math.min(1, b.skid + dt * 4);
+  }
 
-  // lateral velocity: side slopes push, tyres resist
-  w += -G * r.y * (s.onTrail ? 0.08 : 0.35) * dt;   // benched trails cancel most of the side slope
+  // lateral velocity: side slopes push, tyres resist (not while carving into a bank: the turn uses it)
+  const carve = Math.sign(aLat) === Math.sign(gLat) && Math.abs(aLat) > 1 ? clamp(Math.abs(aLat) / Math.max(1e-6, Math.abs(gLat)), 0, 1) : 0;
+  w += gLat * (s.onTrail ? 0.08 : 0.35) * (1 - carve) * dt;   // benched trails cancel most of the side slope
   w *= Math.exp(-(sliding ? 2.5 : 9) * grip * dt);
   if (!sliding) b.skid = Math.max(0, b.skid - dt * 2);
 
@@ -131,7 +223,7 @@ function groundStep(world, b, inp, dt, ev) {
   b.v = { x: f2.x * u + r2.x * w, y: f2.y * u + r2.y * w, z: f2.z * u + r2.z * w };
 
   // --- hop: hold to load the suspension, release to pop ---
-  if (inp.hop) { b.charge = Math.min(1, b.charge + dt * 2.4); b.susp = Math.max(b.susp, 0.06 * b.charge); b.hopHeld = true; }
+  if (inp.hop) { b.charge = Math.min(1, b.charge + dt * 2.4); b.hopHeld = true; }
   else if (b.hopHeld) {
     b.hopHeld = false;
     const pop = 2.0 + 1.8 * b.charge;
@@ -150,7 +242,7 @@ function groundStep(world, b, inp, dt, ev) {
   const vn = dot(b.v, n2);
   // the ground falls away faster than gravity can pull us onto it: airborne
   if (vn > G * n2.y * dt * 2.2 && b.p.y > h + 0.005 && Math.abs(u) > 3) {
-    takeoff(b, ev, false);
+    takeoff(b, ev, false, inp);
     return;
   }
   if (n2.y < 0.42 && spd > 4) { crash(b, ev, 'Too steep', 0.1); return; }
@@ -158,22 +250,41 @@ function groundStep(world, b, inp, dt, ev) {
   const sp = Math.hypot(b.v.x, b.v.y, b.v.z);
   b.v = { x: b.v.x - n2.x * vn, y: b.v.y - n2.y * vn, z: b.v.z - n2.z * vn };
   if (vn < 0) {   // compression: suspension soaks some of it
-    b.suspV += -vn * 2.5;
     const sp2 = Math.hypot(b.v.x, b.v.y, b.v.z) || 1, keep = Math.min(1, (sp * (1 - Math.min(0.08, -vn * 0.02))) / sp2);
     b.v.x *= keep; b.v.y *= keep; b.v.z *= keep;
   } else {
     const sp2 = Math.hypot(b.v.x, b.v.y, b.v.z) || 1, keep = sp / sp2;
     b.v.x *= keep; b.v.y *= keep; b.v.z *= keep;
   }
-  // visuals: pitch to the slope, lean into the turn
-  b.pitch = Math.asin(clamp(f2.y, -1, 1));
-  b.lean += (clamp(Math.atan2(u * yawRate, G), -0.85, 0.85) - b.lean) * Math.min(1, dt * 10);
+  // normal load: how hard the ground pushes back. The bike's acceleration across the ground (a·n) is what
+  // following a curved surface takes: + in compressions, − over crests, 0 on any plane, however you turn.
+  // Smoothed: terrain facets are 7 m wide and kink at their edges.
+  if (b.vyPrev) {
+    const aN = ((b.v.x - b.vyPrev.x) * n2.x + (b.v.y - b.vyPrev.y) * n2.y + (b.v.z - b.vyPrev.z) * n2.z) / dt;
+    const raw = 1 + clamp(aN, -G, 2 * G) / (G * Math.max(0.4, n2.y));
+    b.load += (raw - b.load) * Math.min(1, dt * 20);
+  }
+  b.vyPrev = { x: b.v.x, y: b.v.y, z: b.v.z };
+  // pitch from where the two tyres actually sit: the front wheel climbs a lip (or drops off a crest) a
+  // wheelbase before the rear does, so you leave a kicker already nose-up
+  const half = WHEELBASE / 2;
+  const hF = world.height(b.p.x + flat2.x * half, b.p.z + flat2.z * half), hR = world.height(b.p.x - flat2.x * half, b.p.z - flat2.z * half);
+  b.pitch = Math.atan2(hF - hR, WHEELBASE);
+  // lean into the turn on a critically damped spring (no flick when a laid-over scrub lands or the bars flip)
+  { const LW = 12, want = clamp(Math.atan2(u * yawRate, G), -0.85, 0.85);
+    b.leanV = (b.leanV || 0) + (LW * LW * (want - b.lean) - 2 * LW * (b.leanV || 0)) * dt; b.lean += b.leanV * dt; }
   b.wheel += (u * dt) / WHEEL_R;
 }
 
-function takeoff(b, ev, hop) {
+// Scrub: steering hard as you leave a lip lays the bike over and keeps it low: 30% less pop, more speed down
+// the trail. The first SCRUB_T seconds of that steer lay the bike down instead of spinning it.
+export const SCRUB_T = 0.35;
+function takeoff(b, ev, hop, inp = null) {
   b.grounded = false;
-  b.air = { t: 0, spin: 0, flip: 0, whip: 0, whipMax: 0, y0: b.p.y, maxY: b.p.y, hop, pitchV: 0 };
+  const scrub = !hop && inp && Math.abs(inp.steer) > 0.6 && Math.hypot(b.v.x, b.v.z) > 6 && b.v.y > 0 ? Math.sign(inp.steer) : 0;
+  if (scrub) b.v.y *= 0.7;
+  b.air = { t: 0, spin: 0, flip: 0, whip: 0, whipMax: 0, y0: b.p.y, maxY: b.p.y, hop, pitchV: 0, spinV: 0, lock: !!b.pumping, scrub };
+  b.vyPrev = null; b.load = 1; b.pumping = false; b.brakeOn = 0;
   ev.push({ type: hop ? 'hop' : 'launch', speed: Math.hypot(b.v.x, b.v.z) });
 }
 
@@ -189,7 +300,10 @@ function airStep(world, b, inp, dt, ev) {
   A.maxY = Math.max(A.maxY, b.p.y);
 
   // spin (A/D), pitch (W/S, + = nose down), whip (trick)
-  const spinRate = inp.steer * 4.6;
+  // the body winds a spin up and down (≈ 0.12 s) rather than snapping to full rate
+  const scrubbing = A.scrub && A.t < SCRUB_T && Math.sign(inp.steer) === A.scrub;
+  A.spinV = (A.spinV || 0) + ((scrubbing ? 0 : inp.steer * 4.6) - (A.spinV || 0)) * Math.min(1, dt * 8);
+  const spinRate = A.spinV;
   b.yaw = wrap(b.yaw - spinRate * dt);
   A.spin += spinRate * dt;
   const hs = Math.hypot(b.v.x, b.v.z);
@@ -199,10 +313,12 @@ function airStep(world, b, inp, dt, ev) {
   A.pitchV += (pr - A.pitchV) * Math.min(1, dt * 8);
   b.pitch += A.pitchV * dt;
   A.flip += A.pitchV * dt;
-  const wt = inp.trick ? 1.15 : 0;
+  if (A.lock && !inp.trick) A.lock = false;              // a key held from pumping the lip: press again to whip
+  const wt = inp.trick && !A.lock ? 1.15 : 0;
   A.whip += (wt - A.whip) * Math.min(1, dt * (inp.trick ? 5 : 7));
   A.whipMax = Math.max(A.whipMax, A.whip);
-  b.lean += (A.whip - b.lean) * Math.min(1, dt * 8);
+  const lay = A.scrub ? A.scrub * 1.05 * Math.max(0, 1 - A.t / (SCRUB_T * 2)) : 0;   // scrub: bike laid over, then back up
+  { const LW = 13; b.leanV = (b.leanV || 0) + (LW * LW * (A.whip + lay - b.lean) - 2 * LW * (b.leanV || 0)) * dt; b.lean += b.leanV * dt; }
   b.wheel += (hs * dt) / WHEEL_R;
 
   const h = world.height(b.p.x, b.p.z);
@@ -223,7 +339,7 @@ function land(world, b, h, ev) {
   const impact = -dot(b.v, n);
   const spins = Math.round(Math.abs(A.spin) / (2 * Math.PI));
   const flips = Math.round(Math.abs(A.flip) / (2 * Math.PI));
-  const trick = { airtime: A.t, height: A.maxY - Math.min(A.y0, h), spins, flips, flipDir: Math.sign(A.flip), whip: A.whipMax > 0.8, hop: A.hop };
+  const trick = { airtime: A.t, height: A.maxY - Math.min(A.y0, h), spins, flips, flipDir: Math.sign(A.flip), whip: A.whipMax > 0.8, hop: A.hop, scrub: !!A.scrub };
   b.p.y = h;
   b.grounded = true;
   b.air = null;
@@ -237,15 +353,19 @@ function land(world, b, h, ev) {
   const quality = pitchErr < 0.22 && yawErr < 0.3 && impact < 6.5 ? 'perfect' : pitchErr < 0.45 && impact < 8.5 ? 'clean' : 'sketchy';
   const keep = quality === 'perfect' ? 1.0 : quality === 'clean' ? 0.94 : 0.8;
   b.v.x *= keep; b.v.y *= keep; b.v.z *= keep;
-  // snap heading to the direction of travel
-  if (hs > 1.5) b.yaw = Math.atan2(-b.v.x, -b.v.z);
-  b.suspV -= Math.min(impact, 9) * 0.35;
+  // the heading joins the direction of travel (physics: at once; on screen: over ~0.2 s via yawOff, so the rider
+  // never snaps sideways on a crossed-up landing)
+  if (hs > 1.5) { const y0 = b.yaw; b.yaw = Math.atan2(-b.v.x, -b.v.z); b.yawOff = wrap((b.yawOff || 0) + wrap(y0 - b.yaw)); }
+  const share = clamp(0.5 - wrap(b.pitch - groundPitch) * 1.5, 0.15, 0.85);   // nose low: the fork takes more
+  b.suspVF += Math.min(impact, 11) * 0.3 * share * 2;
+  b.suspVR += Math.min(impact, 11) * 0.3 * (1 - share) * 2;
+  b.pitchOff = (b.pitchOff || 0) + wrap(b.pitch - groundPitch);   // the other wheel slaps down over ~0.15 s on screen
   b.pitch = groundPitch;
   ev.push({ type: 'land', quality, impact, ...trick });
 }
 
 export function crash(b, ev, why, impact = 0) {
-  b.crashed = 2.0; b.crashSpin = 0; b.grounded = true; b.air = null; b.charge = 0; b.hopHeld = false;
+  b.crashed = 2.0; b.crashSpin = 0; b.grounded = true; b.air = null; b.charge = 0; b.hopHeld = false; b.pumping = false; b.brakeOn = 0;
   ev.push({ type: 'crash', why, impact });
 }
 
@@ -255,10 +375,54 @@ export function respawn(world, b) {
   if (s) { b.p = { x: s.x, y: world.height(s.x, s.z), z: s.z }; b.yaw = s.yaw; }
   b.safe = s ? [s] : [];
   b.v = { x: 0, y: 0, z: 0 }; b.crashed = 0; b.pitch = 0; b.lean = 0; b.grounded = true; b.air = null; b.skid = 0;
+  settle(b);
+}
+function settle(b) {
+  b.suspF = SUSP.travelF * SUSP.sag; b.suspR = SUSP.travelR * SUSP.sag; b.suspVF = b.suspVR = 0; b.gF = b.gR = null; b.vgF = b.vgR = 0;
+  b.load = 1; b.vyPrev = null; b.stance = 0.4; b.pumpT = 0; b.pumping = false; b.brakeOn = 0; b.yawRate = 0; b.yawOff = b.yawOffV = 0; b.pitchOff = b.pitchOffV = 0; b.leanV = 0;
 }
 
 // Place the bike at (x, z) facing yaw, at rest.
 export function placeBike(world, b, x, z, yaw) {
   b.p = { x, y: world.height(x, z), z }; b.v = { x: 0, y: 0, z: 0 }; b.yaw = yaw;
   b.grounded = true; b.air = null; b.crashed = 0; b.pitch = 0; b.lean = 0; b.safe = [{ x, y: b.p.y, z, yaw }]; b.charge = 0; b.hopHeld = false;
+  settle(b);
+}
+
+// the suspension, after the bike has moved: each wheel's spring is driven by the ground under it
+function suspend(world, b, inp, dt, ev) {
+  const sagF = SUSP.travelF * SUSP.sag, sagR = SUSP.travelR * SUSP.sag;
+  if (!b.grounded || b.crashed) {
+    // airborne the wheels hang and the springs top out; crashed, they settle
+    b.gF = b.gR = null; b.vgF = b.vgR = 0;
+    spring(b, 'F', 0, 0, b.crashed ? sagF : 0, dt, null);
+    spring(b, 'R', 0, 0, b.crashed ? sagR : 0, dt, null);
+  } else {
+    const f = forwardOf(b.yaw), half = WHEELBASE / 2, d = b.stats.dist;
+    const amp = 0.004 + 0.032 * b.rough;
+    const cF = chatter(d + WHEELBASE, amp), cR = chatter(d, amp);
+    const gF = world.height(b.p.x + f.x * half, b.p.z + f.z * half) + cF.h;
+    const gR = world.height(b.p.x - f.x * half, b.p.z - f.z * half) + cR.h;
+    const vgF = b.gF == null ? 0 : clamp((gF - b.gF) / dt, -12, 12), vgR = b.gR == null ? 0 : clamp((gR - b.gR) / dt, -12, 12);
+    // weight shifts forward under braking (dive) and back under power (squat); hop preload and pumping push both down
+    const shift = clamp(-(b.aLong || 0) * SUSP.cog / (WHEELBASE * G), -0.6, 0.6);
+    const push = 0.05 * b.charge + 0.03 * (b.stance - 0.4);
+    spring(b, 'F', vgF, b.vgF, sagF * (1 + shift * 1.6) + push, dt, ev);
+    spring(b, 'R', vgR, b.vgR, sagR * (1 - shift * 1.6) + push, dt, ev);
+    b.gF = gF; b.gR = gR; b.vgF = vgF; b.vgR = vgR;
+  }
+  b.susp = (b.suspF + b.suspR) / 2 - (sagF + sagR) / 2;
+}
+
+// Render interpolation: the pose to draw a fraction k (0..1) of the way from the previous physics step to the
+// current one (positions and wheel spin linearly, angles the short way round). Returns false and leaves out
+// alone when the two are more than `jump` metres apart (a respawn or a teleport: draw the new spot as is).
+export const POSE_KEYS = ['x', 'y', 'z', 'yaw', 'pitch', 'lean', 'wheel'];
+export function blendPose(prev, cur, k, out, jump = 3) {
+  if (!(k > 0 && k < 1) || Number.isNaN(prev.x) || Math.hypot(cur.x - prev.x, cur.y - prev.y, cur.z - prev.z) > jump) return false;
+  for (const key of POSE_KEYS) {
+    const d = cur[key] - prev[key];
+    out[key] = prev[key] + (key === 'yaw' || key === 'pitch' ? wrap(d) : d) * k;
+  }
+  return true;
 }

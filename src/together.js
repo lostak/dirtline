@@ -75,6 +75,7 @@ export class Together {
 
   changed(k, d) {
     if (k === 'peers' || k === 'room' || k === 'status') { this.renderButton(); if (this.h.isOpen('crew')) this.renderPanel(); }
+    if (k === 'links' && this.h.isOpen('crew')) this.renderPanel();
     if (k === 'feed' && d && (d.kind === 'join') && !this.quietUntil) this.h.toast(`${d.name} is riding here`, 2200);
     if (k === 'feed' && this.h.isOpen('crew')) this.renderFeed();
     if (k === 'react') this.bubble(d.id, d.e);
@@ -333,7 +334,10 @@ export class Together {
         if (el) el.replaceWith(fresh); el = fresh;
       }
       old.delete(x.id);
-      const sm = el.querySelector('small'); if (sm.textContent !== sub) sm.textContent = sub;
+      // how they're reached: Direct (peer to peer) or Relay, with the round trip once it's measured
+      const lk = c.link(x.id), line = `${sub} · ${lk.label}`;
+      const sm = el.querySelector('small'); if (sm.textContent !== line) sm.textContent = line;
+      if (sm.dataset.tone !== lk.tone) sm.dataset.tone = lk.tone;
       if (prev ? prev.nextSibling !== el : box.firstChild !== el) box.insertBefore(el, prev ? prev.nextSibling : box.firstChild);
       prev = el;
     }
@@ -367,14 +371,19 @@ export class Together {
     el.classList.remove('hide');
   }
   // after a finished run: the group standings, or null if this run wasn't part of one
-  finish(route, time) {
+  finish(route, time, ghost) {
     const g = this.crew && this.crew.group;
     if (!g || !g.joined || g.key !== this.h.routeKey(route)) return null;
-    return this.crew.finish(g.key, time);
+    return this.crew.finish(g.key, time, ghost);
+  }
+  // a crew mate's finished line from the last group run: { key, name, time, ghost (packed) } or null
+  ghostOf(id) {
+    const g = this.crew && this.crew.group, r = g && g.results.get(id);
+    return r && r.ghost && id !== this.crew.me.id ? { key: g.key, name: r.name, time: r.time, ghost: r.ghost } : null;
   }
   standingsHtml() {
     const rows = this.crew ? this.crew.standings() : [];
     if (!rows.length) return '';
-    return `<p class="lbh">Group run</p><ol class="lb">${rows.map((r, i) => `<li class="${r.you ? 'me' : ''}"><span class="n">${i + 1}</span><span class="who">${esc(r.you ? 'You' : r.name)}</span><span class="t">${this.h.fmtTime(r.time)}</span></li>`).join('')}</ol>`;
+    return `<p class="lbh">Group run</p><ol class="lb">${rows.map((r, i) => `<li class="${r.you ? 'me' : ''}"><span class="n">${i + 1}</span><span class="who">${esc(r.you ? 'You' : r.name)}</span><span class="t">${this.h.fmtTime(r.time)}</span>${!r.you && r.ghost ? `<button class="btn sm" data-gr="${esc(r.id)}" title="Ride this trail against ${esc(r.name)}'s line">Race</button>` : ''}</li>`).join('')}</ol>`;
   }
 }
