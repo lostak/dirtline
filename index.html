@@ -51,6 +51,7 @@ kbd{font:600 12px Inter;padding:1px 6px;border-radius:6px;border:1px solid var(-
 /* ---------- picker ---------- */
 #map{position:fixed;inset:0}
 #map .maplibregl-canvas{outline:none}
+#map .maplibregl-ctrl-top-right{top:var(--sat);right:var(--sar)}#map .maplibregl-ctrl-bottom-right{right:var(--sar)}
 #rail{position:fixed;top:calc(16px + var(--sat));left:calc(16px + var(--sal));bottom:calc(16px + var(--sab));width:380px;display:flex;flex-direction:column;overflow:hidden;z-index:3}
 #rail header{padding:20px 20px 12px}
 .logo{display:flex;align-items:center;gap:10px}
@@ -275,6 +276,7 @@ kbd{font:600 12px Inter;padding:1px 6px;border-radius:6px;border:1px solid var(-
 .seg button{padding:6px 10px;border-radius:8px;font-size:13px;font-weight:600;color:var(--dim)}
 .seg button.on{background:var(--acc);color:#1a0d04}
 .keys{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;padding:10px;font-size:13px}
+body:not(.touch) .keys .tonly{display:none}
 
 /* touch */
 #touch{position:fixed;inset:0;pointer-events:none;z-index:6}
@@ -287,6 +289,7 @@ kbd{font:600 12px Inter;padding:1px 6px;border-radius:6px;border:1px solid var(-
 #bHop{right:calc(24px + var(--sar));bottom:calc(30px + var(--sab));width:92px;height:92px;border-color:var(--acc)}
 #bTrick{right:calc(128px + var(--sar));bottom:calc(26px + var(--sab));width:66px;height:66px}
 #bBrake{right:calc(40px + var(--sar));bottom:calc(136px + var(--sab));width:62px;height:62px}
+#bTuck{right:calc(132px + var(--sar));bottom:calc(106px + var(--sab));width:58px;height:58px;font-size:15px}
 body.touch #speedo{left:50%;transform:translateX(-50%);bottom:calc(14px + var(--sab));padding:6px 14px;gap:10px}
 body.touch #speed{font-size:40px}
 body.touch #speedo .stat{display:none}
@@ -302,8 +305,9 @@ body.touch #prompt{bottom:calc(190px + var(--sab))}
   #rail header{padding:14px 16px 8px}
   .logo h1{font-size:28px}
   .tag{display:none}
-  #pickHint{display:none}
-  #credit{display:none}
+  #pickHint{left:calc(8px + var(--sal));right:calc(8px + var(--sar));top:calc(8px + var(--sat));bottom:auto;max-width:none}#pickHint:not(.on){display:none}
+  #credit{padding:6px 16px 8px;font-size:10.5px;line-height:1.4}
+  .maplibregl-ctrl-bottom-right{bottom:auto;top:calc(104px + var(--sat))}
   .panel{width:auto;left:8px;right:8px;top:auto;max-height:70vh}
   #hudTL{max-width:60vw;padding:8px 12px}
   #trailName{font-size:19px}
@@ -328,7 +332,10 @@ body.touch #prompt{bottom:calc(190px + var(--sab))}
   body.touch #mini{width:96px;height:96px;top:calc(60px + var(--sat))}
   #runBox{padding:4px 14px}
   #runTime{font-size:28px}
-  #tut{top:calc(60px + var(--sat));width:min(420px,50vw)}
+  #tut{top:auto;bottom:calc(84px + var(--sab));width:min(420px,46vw)}
+  body.touch #runBox{top:calc(76px + var(--sat))}
+  #result{top:calc(50% + (var(--sat) - var(--sab)) / 2);max-height:calc(100% - var(--sat) - var(--sab) - 16px);overflow:auto;padding:14px 22px}
+  #result h3{font-size:48px}
   #stick{width:130px;height:130px}
   #bHop{width:80px;height:80px}
 }
@@ -415,6 +422,7 @@ body.touch #prompt{bottom:calc(190px + var(--sab))}
   <button class="tbtn" id="bHop">HOP</button>
   <button class="tbtn" id="bTrick">WHIP</button>
   <button class="tbtn" id="bBrake">BRAKE</button>
+  <button class="tbtn" id="bTuck">TUCK</button>
 </div>
 
 <div id="tmap" class="hide">
@@ -476,6 +484,7 @@ body.touch #prompt{bottom:calc(190px + var(--sab))}
       <kbd>E</kbd><span>Ride the lift</span>
       <kbd>T</kbd><span>Trails and lifts · <kbd>M</kbd> trail map · <kbd>P</kbd> riders · <kbd>B</kbd> rider progress · <kbd>R</kbd> restart run</span>
       <kbd>C</kbd><span>Camera · <kbd>Esc</kbd> map</span>
+      <kbd class="tonly">Touch</kbd><span class="tonly">Push the left pad all the way up to sprint · hold TUCK to tuck · tap the view to skip a lift · restart a run from Trails</span>
     </div>
     <div class="sec">Data</div>
     <p class="muted" style="padding:0 10px;font-size:12.5px">Trails, ski runs and lifts © OpenStreetMap contributors (ODbL), via Overpass, or OpenFreeMap / OpenMapTiles vector tiles when Overpass is busy. Terrain: Terrarium tiles (Mapzen, AWS Open Data; includes USGS 3DEP, Copernicus and national lidar). Imagery: Esri World Imagery, Sentinel-2 cloudless by EOX (Copernicus data). Jumps and rollers on bike trails are generated, not surveyed. Not for navigation.</p>

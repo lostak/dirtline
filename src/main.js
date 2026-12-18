@@ -76,7 +76,7 @@ const lookOf = (o) => ({ frameColor: gearItem('frame', o.frame).color, frameMeta
 // ---------- input ----------
 const keys = new Set();
 const inp = { pedal: 0, brake: 0, steer: 0, lean: 0, hop: false, trick: false, tuck: false, sprint: false };
-const touch = { x: 0, y: 0, hop: false, trick: false, brake: false };
+const touch = { x: 0, y: 0, hop: false, trick: false, brake: false, tuck: false, sprint: false };
 function refreshData() {
   // F5 / Ctrl+R: refresh what is on screen in place, never a full reload that drops your run
   if (mode === 'ride') {
@@ -130,8 +130,8 @@ function readInput() {
   inp.lean = air ? clamp(fwd, -1, 1) : 0;
   inp.hop = k('Space') || touch.hop;
   inp.trick = k('KeyJ') || touch.trick;
-  inp.sprint = k('ShiftLeft') || k('ShiftRight');
-  inp.tuck = k('ControlLeft') || k('ControlRight');
+  inp.sprint = k('ShiftLeft') || k('ShiftRight') || touch.sprint;   // touch: the pad pushed all the way up
+  inp.tuck = k('ControlLeft') || k('ControlRight') || touch.tuck;     // touch: hold TUCK
   return inp;
 }
 // touch: left stick, right buttons
@@ -145,18 +145,20 @@ function readInput() {
     knob.style.transform = `translate(${dx * 44}px, ${dy * 44}px)`;
     // a little dead zone, then a curve for fine steering
     const curve = (v) => { const a = Math.max(0, Math.abs(v) - 0.12) / 0.88; return Math.sign(v) * a * a * 0.6 + Math.sign(v) * a * 0.4; };
-    touch.x = curve(dx); touch.y = curve(dy);
+    touch.x = curve(dx); touch.y = curve(dy); touch.sprint = dy < -0.85;
   };
   stick.addEventListener('pointerdown', (e) => { id = e.pointerId; stick.setPointerCapture(id); move(e); sound.wake(settings.sound === '1'); });
   stick.addEventListener('pointermove', (e) => { if (e.pointerId === id) move(e); });
-  const end = (e) => { if (e.pointerId !== id) return; id = null; knob.style.transform = ''; touch.x = touch.y = 0; };
+  const end = (e) => { if (e.pointerId !== id) return; id = null; knob.style.transform = ''; touch.x = touch.y = 0; touch.sprint = false; };
   stick.addEventListener('pointerup', end); stick.addEventListener('pointercancel', end);
   const hold = (el, key) => {
     const on = (e) => { e.preventDefault(); touch[key] = true; el.classList.add('on'); sound.wake(settings.sound === '1'); };
     const off = () => { touch[key] = false; el.classList.remove('on'); };
     el.addEventListener('pointerdown', on); el.addEventListener('pointerup', off); el.addEventListener('pointercancel', off); el.addEventListener('pointerleave', off);
   };
-  hold($('bHop'), 'hop'); hold($('bTrick'), 'trick'); hold($('bBrake'), 'brake');
+  hold($('bHop'), 'hop'); hold($('bTrick'), 'trick'); hold($('bBrake'), 'brake'); hold($('bTuck'), 'tuck');
+  // on a lift, a tap on the view skips the ride up (the touch E; the toast says "tap to skip")
+  $('c').addEventListener('pointerdown', () => { if (isTouch && ride && ride.lift && ride.lift.d > 3) ride.lift.skip = true; });
   document.addEventListener('contextmenu', (e) => { const sel = getSelection(); if (!allowMenu(e.target, sel && !sel.isCollapsed && e.target.contains(sel.anchorNode) ? String(sel) : '', mode === 'ride')) e.preventDefault(); });
 })();
 
@@ -223,7 +225,7 @@ $('nearMe').addEventListener('click', () => {
   }, () => { toastPick('Could not get your location. Search for a town instead.'); renderList(); }, { timeout: 12000, maximumAge: 600000 });
 });
 let pickToastT = 0;
-function toastPick(t) { const h = $('pickHint'); h.textContent = t; h.classList.remove('hide'); clearTimeout(pickToastT); pickToastT = setTimeout(() => { h.textContent = 'Pick a featured park, any ski area pin, or zoom in anywhere and click to ride the trails there.'; }, 4000); }
+function toastPick(t) { const h = $('pickHint'); h.textContent = t; h.classList.remove('hide'); h.classList.add('on'); clearTimeout(pickToastT); pickToastT = setTimeout(() => { h.classList.remove('on'); h.textContent = 'Pick a featured park, any ski area pin, or zoom in anywhere and click to ride the trails there.'; }, 4000); }
 renderList();
 
 // ---------- a ride ----------
@@ -1090,4 +1092,4 @@ if (qs.get('at')) {
   const challenge = g && g.length ? { ghost: g, time: Number(qs.get('gt')) || 0 } : null;
   if (Number.isFinite(lat) && Number.isFinite(lon)) startRide({ ...(f || {}), name: qs.get('n') || (f && f.name) || 'Trails', lat, lon, trail: qs.get('t') || undefined, challenge, crew: (qs.get('crew') || '').toUpperCase() || undefined, daily: /^\d{4}-\d\d-\d\d$/.test(qs.get('d') || '') ? qs.get('d') : undefined });
 } else showPicker();
-window.__dirtline = { get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account };
+window.__dirtline = { input: inp, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account };
