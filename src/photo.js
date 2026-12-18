@@ -1,77 +1,95 @@
-// Photo-true ground. Aerial imagery is a photograph: it already carries the colour a person sees from above
-// in daylight. Lighting it like paint (sun + sky light, then the ACES tone curve) crushed its darks and
-// muddied its colours (forest canopy #2c3d22 came out #14230d). Here the photo is turned back into the
-// scene-referred albedo that, lit by the day sky on flat ground and tone-mapped, lands on the photo's own
-// colour. Slopes still shade against the sun, and other light presets (golden hour, dusk, overcast) still
-// tint it, because the calibration is fixed to the day preset. Pure (no three.js): tests use the JS twins.
+// Photo mode for the garage: pose your rider and bike, pick the light, orbit the camera, save a shot.
+// Pure parts here (poses, light rigs, orbit limits, output size, the stamp), tested for accuracy in
+// tests/photo.accuracy.test.js; garage.js does the drawing.
+import { ROOM, PLINTH } from './room.js';
 
-// three.js ACESFilmicToneMapping (r16x/r17x): exposure/0.6, input matrix, RRT+ODT fit, output matrix.
-// Matrices are column-major as in GLSL: M * v = col0 * v.x + col1 * v.y + col2 * v.z.
-const IN = [[0.59719, 0.07600, 0.02840], [0.35458, 0.90834, 0.13383], [0.04823, 0.01566, 0.83777]];
-const OUT = [[1.60475, -0.10208, -0.00327], [-0.53108, 1.10813, -0.07276], [-0.07367, -0.00605, 1.07602]];
-const mul = (M, v) => [0, 1, 2].map((r) => M[0][r] * v[0] + M[1][r] * v[1] + M[2][r] * v[2]);
-function inv3(M) {
-  // M given column-major; work on rows
-  const a = [[M[0][0], M[1][0], M[2][0]], [M[0][1], M[1][1], M[2][1]], [M[0][2], M[1][2], M[2][2]]];
-  const [[p, q, r], [s, t, u], [v, w, x]] = a;
-  const A = t * x - u * w, B = -(s * x - u * v), C = s * w - t * v;
-  const det = p * A + q * B + r * C;
-  const rows = [[A, -(q * x - r * w), q * u - r * t], [B, p * x - r * v, -(p * u - r * s)], [C, -(p * w - q * v), p * t - q * s]].map((row) => row.map((e) => e / det));
-  return [[rows[0][0], rows[1][0], rows[2][0]], [rows[0][1], rows[1][1], rows[2][1]], [rows[0][2], rows[1][2], rows[2][2]]];
-}
-const IN_INV = inv3(IN), OUT_INV = inv3(OUT);
-const fit = (v) => (v * (v + 0.0245786) - 0.000090537) / (v * (0.983729 * v + 0.4329510) + 0.238081);
-// inverse of the fit: (1 - 0.983729y)v² + (0.0245786 - 0.432951y)v - (0.000090537 + 0.238081y) = 0
-const fitInv = (y) => {
-  const a = 1 - 0.983729 * y, b = 0.0245786 - 0.432951 * y, c = -(0.000090537 + 0.238081 * y);
-  return (-b + Math.sqrt(b * b - 4 * a * c)) / (2 * a);
-};
-const clamp01 = (x) => Math.min(1, Math.max(0, x));
-
-export function aces(rgb, exposure) {
-  const k = exposure / 0.6;
-  return mul(OUT, mul(IN, rgb.map((c) => c * k)).map(fit)).map(clamp01);
-}
-export function acesInverse(rgb, exposure) {
-  const k = exposure / 0.6;
-  return mul(IN_INV, mul(OUT_INV, rgb).map((y) => fitInv(Math.min(MAX_Y, Math.max(0, y))))).map((c) => Math.max(0, c / k));
-}
-// Brightest photo value the curve can still give back (snow, pale rock): the fit tops out near 1.0.
-export const MAX_Y = 0.92;
-
-export const srgbToLinear = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
-export const linearToSrgb = (c) => (c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055);
-const hexRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
-const lum = (rgb) => 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
-
-// Light reflected by a white Lambert surface lying flat in the open under a preset (sun + sky hemisphere),
-// as luminance. three.js colours set from hex are linear-converted sRGB, and its Lambert BRDF is albedo / π
-// with light intensities taken as given, so a white floor under a sun of intensity 1 overhead reflects 1/π.
-export function flatIrradiance(L) {
-  const d = L.dir, len = Math.hypot(d[0], d[1], d[2]);
-  const sun = lum(hexRgb(L.sun).map(srgbToLinear)) * L.si * Math.max(0, d[1] / len);
-  const sky = lum(hexRgb(L.hs).map(srgbToLinear)) * L.hi;
-  return (sun + sky) / Math.PI;
-}
-// The day preset this is calibrated to (copied from scene.js LIGHTS.day; tests check the two agree).
-export const DAY = { dir: [-0.45, 0.62, 0.64], sun: '#fff1dc', si: 1.55, hs: '#dfe9f3', hi: 1.25, exp: 1.05 };
-// albedo (linear) that renders as the photo's colour (linear) on flat ground in day light
-export function photoAlbedo(rgbLin, L = DAY) {
-  const e = flatIrradiance(L);
-  return acesInverse(rgbLin, L.exp).map((c) => c / e);
-}
-// The same, in GLSL, for the ground shader (photoTrue(vec3 linearPhoto) -> albedo).
-export function photoGlsl(L = DAY) {
-  const f = (n) => n.toFixed(6);
-  const m = (M) => `mat3(${M.map((c) => `vec3(${c.map(f).join(', ')})`).join(', ')})`;
-  return `
-  vec3 photoFitInv(vec3 y) {
-    y = clamp(y, 0.0, ${f(MAX_Y)});
-    vec3 a = 1.0 - 0.983729 * y, b = 0.0245786 - 0.432951 * y, c = -(0.000090537 + 0.238081 * y);
-    return (-b + sqrt(b * b - 4.0 * a * c)) / (2.0 * a);
+// The bike model: wheels 0.37 m in radius, rear axle at z +0.59, front at -0.59 (forward is -z).
+export const WHEEL = { r: 0.37, rear: 0.59, front: -0.59 };
+// Poses: crouch/fwdLean go to poseRider; air lifts the bike; pitch (nose up +) turns about the
+// back axle for a manual or the front axle for a stoppie, so that tyre stays on the plinth;
+// yaw/roll throw the bike sideways for whips and tabletops.
+export const POSES = [
+  { id: 'ride', name: 'Ride', crouch: 0.1 },
+  { id: 'attack', name: 'Attack', crouch: 0.55, fwdLean: 0.5 },
+  { id: 'manual', name: 'Manual', crouch: 0.25, pitch: 0.42, pivot: 'rear' },
+  { id: 'stoppie', name: 'Stoppie', crouch: 0.3, fwdLean: 0.6, pitch: -0.3, pivot: 'front' },
+  { id: 'hop', name: 'Bunny hop', air: 0.55, crouch: 0.35, pitch: 0.12 },
+  { id: 'table', name: 'Tabletop', air: 1.0, crouch: 0.3, roll: 0.85 },
+  { id: 'whip', name: 'Whip', air: 1.0, crouch: 0.3, yaw: 0.6, roll: 0.5 },
+  { id: 'nac', name: 'Scrub', air: 0.7, crouch: 0.45, roll: -0.6, yaw: -0.25, pitch: -0.1 },
+];
+// the bike's heading on the turntable, and the opening camera angle: side-on, a touch to the front,
+// so the whole bike reads in profile (a photo of a bike from behind shows a back and a tyre)
+export const HEADING = -Math.PI / 2 + 0.5;
+const FWD = [-Math.sin(HEADING), -Math.cos(HEADING)], SIDE = [Math.cos(HEADING), -Math.sin(HEADING)];
+export const OPEN_YAW = Math.atan2(SIDE[0] + 0.35 * FWD[0], SIDE[1] + 0.35 * FWD[1]);
+export const poseById = (id) => POSES.find((p) => p.id === id) || POSES[0];
+// Where the bike sits for a pose, in its own frame: lift y, slide z, and its rotations.
+// A pivot wheel's contact point (on the ground under its axle) stays exactly where it was.
+export function poseXform(p) {
+  const rx = p.pitch || 0, out = { y: p.air || 0, z: 0, rx, ry: p.yaw || 0, rz: p.roll || 0 };
+  if (p.pivot) {
+    // turn about that wheel's axle (0, r, zc): the axle stays put, so the tyre stays on the ground
+    const zc = p.pivot === 'rear' ? WHEEL.rear : WHEEL.front, r = WHEEL.r;
+    out.y += r - (r * Math.cos(rx) - zc * Math.sin(rx));
+    out.z += zc - (r * Math.sin(rx) + zc * Math.cos(rx));
   }
-  vec3 photoTrue(vec3 lin) {
-    vec3 v = ${m(IN_INV)} * photoFitInv(${m(OUT_INV)} * lin);
-    return max(v, 0.0) * ${f(0.6 / L.exp / flatIrradiance(L))};
-  }`;
+  return out;
 }
+
+// Light rigs. 'day' is the garage's own light (afternoon sun through the open door).
+export const LIGHTS = [
+  { id: 'day', name: 'Afternoon', exp: 1.05, hemi: ['#cfe2ff', 0.55], sun: ['#ffe2b8', 2.2, [-3.5, 6.5, 11]], wash: 1, spot: ['#fff3e0', 26], bg: '#9cc3e0', vista: '#ffffff' },
+  { id: 'golden', name: 'Golden hour', exp: 1.15, hemi: ['#ffd2a0', 0.4], sun: ['#ffa04a', 3.4, [-6, 2.6, 11]], wash: 0.45, spot: ['#ffc98a', 18], bg: '#f0a868', vista: '#ffb27a' },
+  { id: 'dusk', name: 'Dusk', exp: 1.12, hemi: ['#7f8cff', 0.4], sun: ['#ff7a5c', 0.9, [-6, 1.6, 11]], wash: 0.9, spot: ['#ffd9a8', 36], bg: '#2c3768', vista: '#5a6aa8' },
+  { id: 'studio', name: 'Studio', exp: 1.0, hemi: ['#ffffff', 0.9], sun: ['#ffffff', 1.6, [3, 8, 6]], wash: 1.3, spot: ['#ffffff', 32], bg: '#20232a', vista: '#3a3d44' },
+];
+export const lightById = (id) => LIGHTS.find((l) => l.id === id) || LIGHTS[0];
+
+// orbit camera around the bike; it never leaves the room (the open door side included: the
+// roller-door wall is still the limit, so you can't back out into the painted vista)
+export const ORBIT = { minDist: 1.2, maxDist: 6, minPitch: -0.12, maxPitch: 1.2, wall: 0.25 };
+export const targetFor = (pose) => [PLINTH.x, PLINTH.h + 0.75 + ((pose && pose.air) || 0) * 0.9, PLINTH.z];
+export function orbitPos(o, t) {
+  const c = Math.cos(o.pitch);
+  return [t[0] + Math.sin(o.yaw) * c * o.dist, t[1] + Math.sin(o.pitch) * o.dist, t[2] + Math.cos(o.yaw) * c * o.dist];
+}
+export function roomReach(yaw, pitch, t) {
+  const c = Math.cos(pitch), d = [Math.sin(yaw) * c, Math.sin(pitch), Math.cos(yaw) * c], w = ORBIT.wall;
+  const lim = [[-ROOM.x + w, ROOM.x - w], [0.15, ROOM.h - w], [-ROOM.z + w, ROOM.z - w]];
+  let best = Infinity;
+  for (let i = 0; i < 3; i++) { if (Math.abs(d[i]) < 1e-6) continue; best = Math.min(best, ((d[i] > 0 ? lim[i][1] : lim[i][0]) - t[i]) / d[i]); }
+  return Math.max(0, best);
+}
+export function clampOrbit(o, t) {
+  const pitch = Math.max(ORBIT.minPitch, Math.min(ORBIT.maxPitch, o.pitch)), yaw = Math.atan2(Math.sin(o.yaw), Math.cos(o.yaw));
+  return { yaw, pitch, dist: Math.max(ORBIT.minDist, Math.min(ORBIT.maxDist, roomReach(yaw, pitch, t), o.dist)) };
+}
+// distance that fits rider + bike (about 2.4 m tall with air room, 2 m long) in the view
+export function fitDist(vfov, aspect, h = 2.4, w = 2.0, margin = 1.15) {
+  const t = Math.tan((vfov * Math.PI) / 360);
+  return Math.max(h / 2 / t, w / 2 / (t * aspect)) * margin;
+}
+// The part of the screen the photo frames: above the photo bar (portrait / desktop), or beside it when
+// a short landscape screen puts the bar down the right side.
+export function photoFree(W, H, bar) {
+  if (!bar || !bar.width || !bar.height) return { x: 0, y: 0, w: W, h: H, W, H };
+  if (bar.height > H * 0.6) return { x: 0, y: 0, w: Math.max(160, bar.left - 4), h: H, W, H };
+  return { x: 0, y: 0, w: W, h: Math.max(120, bar.top - 4), W, H };
+}
+export function snapSize(w, h, max = 2560) {
+  w = Math.max(1, w); h = Math.max(1, h);
+  const k = Math.max(1, max / Math.max(w, h));
+  return { w: Math.round(w * k), h: Math.round(h * k), k };
+}
+export function shotFov(fov, freeH, H) { return (2 * Math.atan(Math.tan((fov * Math.PI) / 360) * (freeH / H)) * 180) / Math.PI; }
+export function stampLayout(w, h) {
+  const u = Math.round(Math.min(w, h) * 0.034);
+  return { pad: Math.round(u * 1.1), big: Math.round(u * 1.25), small: Math.round(u * 0.72), x: Math.round(u * 1.1), y: h - Math.round(u * 1.1) };
+}
+export function stampLines(who) {
+  const name = who && who.name ? String(who.name).slice(0, 24) : '';
+  const lv = who && who.level ? `Lv ${who.level}${who.title ? ` · ${who.title}` : ''}` : '';
+  return { mark: 'DIRTLINE', line: [name, lv].filter(Boolean).join('  ·  ') };
+}
+export const photoName = (now = new Date()) => `dirtline-${now.toISOString().slice(0, 19).replace(/[-:T]/g, '').replace(/^(\d{8})/, '$1-')}.jpg`;
