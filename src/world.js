@@ -6,7 +6,7 @@ import { tileAt, tilesAround, pxToLat, pxToLon, tileKey, hashStr } from './geo.j
 import { Terrain } from './terrain.js';
 import { buildGrid, buildAdaptive } from './grid.js';
 import { TERRAIN_URL, IMAGERY, tileUrl } from './loader.js';
-import { photoGlsl } from './photo.js';
+import { photoGlsl } from './phototrue.js';
 import { TrailIndex, FeatureIndex, TreadIndex, TREAD, planFeatures, featureHeight, featureProfile, DIFF, UNRATED, pointAt } from './trails.js';
 
 const Z = 14, BZ = 11;

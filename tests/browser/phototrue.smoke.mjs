@@ -1,10 +1,10 @@
-// Photo-true ground (src/photo.js): the satellite photo draped on the terrain must come out on screen as
+// Photo-true ground (src/phototrue.js): the satellite photo draped on the terrain must come out on screen as
 // the photo's own colours on flat, sunlit ground in the day light, with and without the post pass.
 // Renders the real ground material (src/world.js groundMaterial) on a flat plane under the real scene
 // (src/scene.js: sun, sky light, fog, ACES) and reads the pixels back. Before the fix the lighting crushed
 // the photo's darks and muddied its colours: forest canopy #2c3d22 came out #14230d, meadow #7f9154 as
 // #728443, red sandstone #b0603c as #a04d2a (13 to 28 levels off per channel).
-// Run: node tests/browser/photo.smoke.mjs (part of npm run test:browser)
+// Run: node tests/browser/phototrue.smoke.mjs (part of npm run test:browser)
 import assert from 'node:assert/strict';
 import { serve, chromium } from './harness.mjs';
 

@@ -2,7 +2,7 @@
 // private crews, invite links, reactions, group runs) and the group-run banner. The networking
 // itself is crew.js; this file only draws and wires buttons. main.js hands in what it owns.
 import * as THREE from '../vendor/three.module.min.js';
-import { Crew, REACTIONS, DRAW_M, MAX_SHOWN, makeInvite, cleanInvite, validInvite, groundFit } from './crew.js';
+import { Crew, REACTIONS, SAYINGS, DRAW_M, MAX_SHOWN, makeInvite, cleanInvite, validInvite, groundFit, raceTag, raceLog } from './crew.js';
 import { LocalTransport, SupabaseTransport } from './net/transport.js';
 import { supabaseClient } from './net/client.js';
 import { SUPABASE_URL, deviceId } from './online.js';
@@ -24,6 +24,8 @@ export class Together {
     addEventListener('pageshow', (e) => { if (e.persisted) this.setOnline(); });   // back from the back/forward cache
     // switched apps / tabs: stay parked on the mountain for the others instead of vanishing
     document.addEventListener('visibilitychange', () => { if (this.crew) this.crew.setAway(document.hidden); });
+    // Esc while watching someone goes back to your own rider (not out of the ride)
+    addEventListener('keydown', (e) => { if (e.code === 'Escape' && this.watch) { this.stopWatch(); e.stopImmediatePropagation(); } }, true);
   }
   get on() { return this.h.settings.online === '1' && !!SUPABASE_URL; }
   // Tests (and two tabs on one machine) can ride over BroadcastChannel: localStorage dirtline:rt = local.
@@ -64,6 +66,7 @@ export class Together {
     this.models.clear();
     for (const t of this.tags.values()) t.remove();
     this.tags.clear();
+    this.stopWatch();
     this.local = [];
     $('groupBanner').classList.add('hide');
   }
@@ -75,6 +78,7 @@ export class Together {
     if (k === 'feed' && d && (d.kind === 'join') && !this.quietUntil) this.h.toast(`${d.name} is riding here`, 2200);
     if (k === 'feed' && this.h.isOpen('crew')) this.renderFeed();
     if (k === 'react') this.bubble(d.id, d.e);
+    if (k === 'say') { this.bubble(d.id, d.text, true); this.h.toast(`${d.name}: ${d.text}`, 2600); }
     if (k === 'group') { this.renderBanner(); if (this.h.isOpen('crew')) this.renderPanel(); if (this.onGroup) this.onGroup(); }
   }
 
@@ -83,9 +87,12 @@ export class Together {
     const ride = this.h.getRide(), bike = this.h.getBike(), crew = this.crew;
     if (!crew || !ride || !bike || document.hidden) return;   // hidden: you're parked as away (setAway)
     crew.heal();
+    if (this.watch) this.watchTick();
     const fr = ride.frame, g = fr.toGeo(bike.p.x, bike.p.z);
     if (now - this.placeT > 2000) { this.placeT = now; crew.place(g.lat, g.lon).catch(() => {}); }
-    crew.tick({ lat: g.lat, lon: g.lon, y: bike.p.y, yaw: bike.yaw, speed: bike.speed, pitch: bike.pitch, lean: bike.lean, crashed: bike.crashed > 0, air: !bike.grounded, lift: !!ride.lift, run: !!(ride.run && ride.run.state === 'running'), crouch: bike.charge || 0 });
+    const run = ride.run && ride.run.state === 'running' ? ride.run : null, race = run ? this.raceMe(run) : null;
+    crew.tick({ lat: g.lat, lon: g.lon, y: bike.p.y, yaw: bike.yaw, speed: bike.speed, pitch: bike.pitch, lean: bike.lean, crashed: bike.crashed > 0, air: !bike.grounded, lift: !!ride.lift, run: !!run, race, crouch: Math.max(bike.charge || 0, bike.grounded ? 0 : 0.25),
+      steer: bike.steer, susp: bike.susp, spin: bike.crashSpin, fwd: this.h.fwdLean ? this.h.fwdLean() : 0, skid: bike.skid });
     // remote riders, nearest first
     const rs = crew.riders(now).map((r) => { const l = fr.toLocal(r.s.lat, r.s.lon); return { ...r, x: l.x, z: l.z, d: Math.hypot(l.x - bike.p.x, l.z - bike.p.z) }; }).sort((a, b) => a.d - b.d);
     this.local = rs;
@@ -109,11 +116,13 @@ export class Together {
       s.y = groundFit(m.userData, s.y, gy, dt);
       m.position.set(r.x, s.y, r.z);
       m.rotation.order = 'YXZ';
-      m.rotation.set(s.pitch, s.yaw, s.crashed ? -1.2 : -s.lean);
+      // the same pose the local rider gets: crash tumble, steering, suspension, body fore/aft
+      m.rotation.set(s.pitch, s.yaw, s.crashed ? -1.3 * Math.min(1, s.spin || 1) : -s.lean);
       const sp = m.userData.spin;
       sp.wheel += (s.speed / 0.36) * dt;
       if (!s.air && !s.lift && s.speed > 1) sp.crank += Math.max(3, s.speed * 1.6) * dt;
-      poseRider(m, { wheel: sp.wheel, crank: sp.crank, crouch: s.air ? 0.25 : s.crouch, crashed: s.crashed });
+      poseRider(m, { wheel: sp.wheel, crank: sp.crank, crouch: s.crouch, steer: s.steer, susp: s.susp, crashed: s.crashed, spin: s.spin, fwdLean: s.fwd });
+      this.dirt(m, r, s, dt);
       // name tag
       let tag = this.tags.get(r.id);
       if (!tag) { tag = document.createElement('div'); tag.className = 'rtag'; $('tags').appendChild(tag); this.tags.set(r.id, tag); }
@@ -126,15 +135,87 @@ export class Together {
     });
     for (const [id, m] of this.models) if (!seen.has(id)) { if (!crew.peers.has(id)) { this.h.scene.remove(m); this.models.delete(id); } else m.visible = false; }
     for (const [id, t] of this.tags) if (!seen.has(id)) { if (!crew.peers.has(id)) { t.remove(); this.tags.delete(id); } else t.style.display = 'none'; }
-    // group run countdown banner
-    if (crew.group && now - this.listT > 250) { this.listT = now; this.renderBanner(); }
+    // group run countdown banner and the live race order
+    if (crew.group && now - this.listT > 250) { this.listT = now; this.renderBanner(); this.renderRace(run, now); }
+    else if (!crew.group && this.raceShown) this.renderRace(null, now);
+  }
+  // this rider's own timed run: its tag, progress and clock, logged so others' gaps can be measured
+  raceMe(run) {
+    if (this.myRun !== run) { this.myRun = run; this.myRace = {}; this.myTag = raceTag(this.h.routeKey(run.route)); }
+    const race = { tag: this.myTag, at: run.at, t: run.t };
+    raceLog(this.myRace, race);
+    return race;
+  }
+  // During a group run you're riding: where everyone is, nearest the finish first, with time gaps.
+  renderRace(run, now) {
+    const el = $('runRace'), g = this.crew && this.crew.group;
+    const mine = this.myRace && this.myRace.race, on = !!(run && g && g.joined && g.key === this.h.routeKey(run.route) && mine);
+    if (!on) { if (this.raceShown) { el.classList.add('hide'); el.innerHTML = ''; this.raceShown = false; } return; }
+    const rows = this.crew.race({ at: run.at, t: run.t, hist: mine.hist }, now);
+    if (rows.length < 2) { el.classList.add('hide'); this.raceShown = false; return; }
+    // you and the riders either side of you; the leader always
+    const i = rows.findIndex((r) => r.you), keep = rows.filter((r, k) => k === 0 || Math.abs(k - i) <= 1 || (i === 0 && k <= 2));
+    el.innerHTML = keep.map((r) => `<div class="rr${r.you ? ' me' : ''}"><b>${r.place}</b><span>${esc(r.you ? 'You' : r.name)}</span><em>${r.done ? this.h.fmtTime(r.time) : r.you ? `${r.place}/${rows.length}` : r.gap == null ? '' : `${r.gap < 0 ? '−' : '+'}${Math.abs(r.gap).toFixed(1)} s`}</em></div>`).join('');
+    el.classList.remove('hide'); this.raceShown = true;
+  }
+  // Dust from other riders, like your own: skids and fast off-trail riding, a puff on landing, a burst
+  // on a crash. Only close by (< 150 m), where you'd see it.
+  dirt(m, r, s, dt) {
+    const u = m.userData, emit = this.h.dust;
+    if (!emit || r.d > 150) { u.wasAir = s.air; u.wasCrash = s.crashed; return; }
+    const fx = -Math.sin(s.yaw), fz = -Math.cos(s.yaw), ground = !s.air && !s.lift;
+    if (ground && !s.crashed && s.speed > 3 && (s.skid > 0.3 || (s.speed > 9 && Math.random() < 0.15 * dt * 60))) emit(r.x - fx * 0.6, s.y, r.z - fz * 0.6, s.skid > 0.3 ? 2 : 1, 0.8);
+    if (u.wasAir && ground && s.speed > 4) emit(r.x, s.y, r.z, 8, 1.6, 0.8);
+    if (s.crashed && !u.wasCrash) emit(r.x, s.y, r.z, 24, 2.2, 1.2);
+    u.wasAir = s.air; u.wasCrash = s.crashed;
+  }
+  // ---------- watching another rider ----------
+  startWatch(id) {
+    const r = this.local.find((x) => x.id === id); if (!r) return;
+    this.watch = id; this.watchIn = this.inputNow();
+    if (this.h.isOpen('crew')) this.h.togglePanel('crew');
+    this.h.camReset(); this.renderWatch();
+    $('watchBar').classList.remove('hide'); document.body.classList.add('watching');
+  }
+  stopWatch(msg) {
+    if (!this.watch) return;
+    this.watch = null; this.h.camReset();
+    $('watchBar').classList.add('hide'); document.body.classList.remove('watching');
+    if (msg) this.h.toast(msg, 2200);
+  }
+  nextWatch() {
+    const near = this.local.filter((r) => r.d <= DRAW_M); if (!near.length) return;
+    const i = near.findIndex((r) => r.id === this.watch);
+    this.startWatch(near[(i + 1) % near.length].id);
+  }
+  inputNow() { const i = this.h.input ? this.h.input() : null; return !!(i && (i.pedal || i.brake || Math.abs(i.steer) > 0.1 || i.hop)); }
+  watchTick() {
+    // touching the controls takes you back to your own bike
+    const busy = this.inputNow();
+    if (busy && !this.watchIn) { this.stopWatch(); return; }
+    this.watchIn = busy;
+    if (performance.now() - (this.watchUiT || 0) > 250) { this.watchUiT = performance.now(); this.renderWatch(); }
+  }
+  // what the camera follows while watching: the rider as drawn, shaped like your own bike state
+  watchTarget() {
+    if (!this.watch) return null;
+    const r = this.local.find((x) => x.id === this.watch);
+    if (!r || r.d > DRAW_M) { const p = this.crew && this.crew.peers.get(this.watch); this.stopWatch(`${p ? p.name : 'That rider'} is out of sight.`); return null; }
+    const s = r.s, sp = s.speed || 0;
+    return { p: { x: r.x, y: s.y, z: r.z }, v: { x: -Math.sin(s.yaw) * sp, y: 0, z: -Math.cos(s.yaw) * sp }, yaw: s.yaw, pitch: s.pitch || 0, lean: s.lean || 0, crashed: s.crashed ? 1 : 0, grounded: !s.air, onTrail: true, speed: sp };
+  }
+  renderWatch() {
+    const r = this.local.find((x) => x.id === this.watch); if (!r) return;
+    const kmh = this.h.settings.units === 'imperial' ? `${Math.round(r.s.speed * 2.23694)} mph` : `${Math.round(r.s.speed * 3.6)} km/h`;
+    $('wbText').innerHTML = `Watching <b>${esc(r.name)}</b> · ${kmh}${r.s.away ? ' · away' : ''}`;
+    $('wbNext').classList.toggle('hide', this.local.filter((x) => x.d <= DRAW_M).length < 2);
   }
   // riders in this frame's coordinates, for the minimap and trail map
   dots() { return this.local.map((r) => ({ x: r.x, z: r.z, name: r.name, color: this.h.colors.jersey[r.jersey] || '#1f6feb' })); }
 
-  bubble(id, e) {
+  bubble(id, e, words = false) {
     const t = this.tags.get(id); if (!t) return;
-    const i = t.querySelector('i'); i.textContent = e; t.classList.add('react');
+    const i = t.querySelector('i'); i.textContent = e; i.classList.toggle('say', words); t.classList.add('react');
     clearTimeout(t._rt); t._rt = setTimeout(() => t.classList.remove('react'), 2600);
   }
 
@@ -157,8 +238,11 @@ export class Together {
     $('crewJoin').onclick = () => this.joinCode($('crewCode').value);
     // Enter in the code box presses Join crew (keys.js submitFor), so no separate Enter handler here
     $('crewReact').innerHTML = REACTIONS.map((e) => `<button class="rx" data-e="${e}" aria-label="React ${e}">${e}</button>`).join('');
+    $('crewSay').innerHTML = SAYINGS.map((t, i) => `<button class="sx" data-i="${i}" title="Key ${i + 1}">${esc(t)}</button>`).join('');
+    $('crewSay').onclick = (e) => { const b = e.target.closest('.sx'); if (b) this.say(Number(b.dataset.i)); };
     $('crewReact').onclick = (e) => { const b = e.target.closest('.rx'); if (b && this.crew) { this.crew.react(b.dataset.e); this.h.toast(`You: ${b.dataset.e}`, 1200); } };
     $('crewList').onclick = (e) => {
+      const w = e.target.closest('[data-watch]'); if (w) { this.startWatch(w.dataset.watch); return; }
       const b = e.target.closest('[data-to]'); if (!b) return;
       const r = this.local.find((x) => x.id === b.dataset.to); if (!r) return;
       this.h.togglePanel('crew');
@@ -167,8 +251,15 @@ export class Together {
       this.h.teleport(r.x - fx * 9, r.z - fz * 9, r.s.yaw);
     };
     $('crewGroupGo').onclick = () => this.callGroup();
+    $('wbNext').onclick = () => this.nextWatch();
+    $('wbRide').onclick = () => this.stopWatch();
     $('gbJoin').onclick = () => this.joinGroup();
     $('gbClose').onclick = () => { if (this.crew && this.crew.group) this.crew.group.dismissed = true; $('groupBanner').classList.add('hide'); };
+  }
+  say(i) {
+    if (!this.crew || !this.crew.joined) return;
+    const text = this.crew.say(i);
+    if (text) this.h.toast(`You: ${text}`, 1500);
   }
   async joinCode(v) {
     const code = cleanInvite(v), r = this.h.getRide();
@@ -224,8 +315,29 @@ export class Together {
     $('crewGroupGo').textContent = route ? `Group run: ${route.name}` : 'Group run (ride near a trail first)';
     const list = this.local.slice();
     for (const p of c.peers.values()) if (!list.some((x) => x.id === p.id)) list.push({ id: p.id, name: p.name, d: Infinity });
-    $('crewList').innerHTML = list.length ? list.map((x) => `<div class="trow crow"><span class="dot" style="background:${this.h.colors.jersey[x.jersey] || '#8aa'}"></span><span class="nm">${esc(x.name)}<br><small class="muted">${x.d === Infinity ? 'Somewhere else' : x.d < 30 ? 'Right here' : `${this.h.fmtLen(x.d)} away`}${x.s && x.s.away ? ' · stepped away' : ''}</small></span>${x.d !== Infinity && x.d > 30 ? `<button class="btn sm" data-to="${esc(x.id)}">Ride to</button>` : ''}</div>`).join('')
-      : `<p class="muted" style="padding:6px 12px">${c.crew ? 'Nobody else in your crew yet. Send them the invite link.' : 'Nobody else riding here right now. Start a crew and invite friends.'}</p>`;
+    // Patch the list in place: presence updates arrive every second or two, and rebuilding the rows
+    // would swap a button out from under a finger mid-tap. Only rows whose buttons change are rebuilt.
+    const box = $('crewList');
+    if (!list.length) { box.innerHTML = `<p class="muted" style="padding:6px 12px">${c.crew ? 'Nobody else in your crew yet. Send them the invite link.' : 'Nobody else riding here right now. Start a crew and invite friends.'}</p>`; return this.renderFeed(); }
+    if (box.querySelector('p')) box.innerHTML = '';
+    const old = new Map([...box.children].map((el) => [el.dataset.id, el]));
+    let prev = null;
+    for (const x of list) {
+      const sub = `${x.d === Infinity ? 'Somewhere else' : x.d < 30 ? 'Right here' : `${this.h.fmtLen(x.d)} away`}${x.s && x.s.away ? ' · stepped away' : ''}`;
+      const watch = x.d <= DRAW_M, to = x.d !== Infinity && x.d > 30, sig = `${x.name}|${x.jersey}|${watch}|${to}`;
+      let el = old.get(x.id);
+      if (!el || el.dataset.sig !== sig) {
+        const fresh = document.createElement('div');
+        fresh.className = 'trow crow'; fresh.dataset.id = x.id; fresh.dataset.sig = sig;
+        fresh.innerHTML = `<span class="dot" style="background:${this.h.colors.jersey[x.jersey] || '#8aa'}"></span><span class="nm">${esc(x.name)}<br><small class="muted"></small></span>${watch ? `<button class="btn sm" data-watch="${esc(x.id)}">Watch</button>` : ''}${to ? `<button class="btn sm" data-to="${esc(x.id)}">Ride to</button>` : ''}`;
+        if (el) el.replaceWith(fresh); el = fresh;
+      }
+      old.delete(x.id);
+      const sm = el.querySelector('small'); if (sm.textContent !== sub) sm.textContent = sub;
+      if (prev ? prev.nextSibling !== el : box.firstChild !== el) box.insertBefore(el, prev ? prev.nextSibling : box.firstChild);
+      prev = el;
+    }
+    for (const el of old.values()) el.remove();
     this.renderFeed();
   }
   renderFeed() {
@@ -237,7 +349,7 @@ export class Together {
   callGroup() {
     const route = this.h.currentRoute(); if (!route || !this.crew) return;
     const g = this.crew.callGroup(this.h.routeKey(route), route.name || 'Trail');
-    this.h.togglePanel('crew');
+    if (this.h.isOpen('crew')) this.h.togglePanel('crew');   // out of the way of the countdown (never opens it)
     this.h.rideRoute(route, g.at);
   }
   joinGroup() {

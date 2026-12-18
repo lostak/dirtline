@@ -26,7 +26,7 @@
 <link rel="modulepreload" href="src/terrain.js">
 <link rel="modulepreload" href="src/rtin.js">
 <link rel="modulepreload" href="src/grid.js">
-<link rel="modulepreload" href="src/photo.js">
+<link rel="modulepreload" href="src/phototrue.js">
 <link rel="modulepreload" href="src/world.js">
 <link rel="modulepreload" href="src/bike.js">
 <link rel="modulepreload" href="src/model.js">
@@ -44,12 +44,15 @@
 <link rel="modulepreload" href="src/net/transport.js">
 <link rel="modulepreload" href="src/net/client.js">
 <link rel="modulepreload" href="src/together.js">
-<link rel="modulepreload" href="src/progress.js">
 <link rel="modulepreload" href="src/daily.js">
+<link rel="modulepreload" href="src/progress.js">
 <link rel="modulepreload" href="src/profile.js">
+<link rel="modulepreload" href="src/room.js">
+<link rel="modulepreload" href="src/photomode.js">
 <link rel="modulepreload" href="src/garage.js">
 <link rel="modulepreload" href="src/riderpage.js">
 <link rel="modulepreload" href="src/account.js">
+<link rel="modulepreload" href="src/dailyview.js">
 <link rel="modulepreload" href="src/replay.js">
 <link rel="modulepreload" href="src/main.js">
 <link rel="stylesheet" href="vendor/maplibre-gl.css">
@@ -160,6 +163,12 @@ kbd{font:600 12px Inter;padding:1px 6px;border-radius:6px;border:1px solid var(-
 .stat b{display:block;font:700 22px "Barlow Condensed";color:var(--ink);letter-spacing:0;font-variant-numeric:tabular-nums}
 #runBox{position:absolute;top:calc(14px + var(--sat));left:50%;transform:translateX(-50%);padding:8px 18px;text-align:center;min-width:180px}
 #runTime{font:800 40px "Barlow Condensed";font-variant-numeric:tabular-nums;line-height:1}
+#runRace{margin-top:6px;display:grid;gap:2px;text-align:left;font-size:12.5px;font-variant-numeric:tabular-nums}
+#runRace .rr{display:grid;grid-template-columns:18px 1fr auto;gap:6px;align-items:center;padding:1px 6px;border-radius:6px}
+#runRace .rr b{font-weight:800;color:var(--dim)}
+#runRace .rr span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:110px}
+#runRace .rr em{font-style:normal;font-weight:700}
+#runRace .rr.me{background:rgba(155,227,140,.18)}
 #runInfo{font-size:12px;color:var(--dim)}
 #runMedals{display:flex;gap:10px;justify-content:center;font-size:11.5px;font-variant-numeric:tabular-nums;margin-top:3px;color:var(--dim)}
 #runMedals:empty{display:none}
@@ -298,6 +307,9 @@ kbd{font:600 12px Inter;padding:1px 6px;border-radius:6px;border:1px solid var(-
 .reacts{display:flex;gap:6px;padding:0 12px 10px}
 .reacts .rx{flex:1;height:40px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.05);font-size:20px}
 .reacts .rx:active{transform:scale(.92)}
+.says{display:flex;flex-wrap:wrap;gap:6px;padding:0 12px 10px}
+.says .sx{flex:1 1 30%;min-height:36px;padding:0 8px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.05);color:var(--ink);font:600 12.5px Inter,sans-serif;white-space:nowrap}
+.says .sx:active{transform:scale(.95)}
 .crow .dot{width:12px;height:12px;border-radius:50%;border:2px solid #fff;flex:0 0 auto}
 .feed{padding:8px 12px;font-size:12.5px;display:grid;gap:3px}
 .feed b{color:var(--ink)}
@@ -307,8 +319,17 @@ kbd{font:600 12px Inter;padding:1px 6px;border-radius:6px;border:1px solid var(-
 .rtag b{font:700 12px Inter,sans-serif;padding:2px 7px;border-radius:8px;background:rgba(8,14,12,.6);color:#fff;white-space:nowrap}
 .rtag i{font-style:normal;font-size:22px;line-height:1;opacity:0;transform:translateY(6px);transition:opacity .2s,transform .2s;order:-1}
 .rtag.react i{opacity:1;transform:none}
+.rtag i.say{font:700 12.5px Inter,sans-serif;padding:3px 8px;border-radius:9px;background:#fff;color:#0c1411;white-space:nowrap}
 #groupBanner{position:absolute;left:50%;top:calc(76px + var(--sat));transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:8px 8px 8px 14px;font-size:13.5px;max-width:calc(100vw - 24px);z-index:6}
 #groupBanner b{color:var(--ink)}
+#watchBar{position:absolute;left:50%;bottom:calc(18px + var(--sab));transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:8px 8px 8px 14px;font-size:13.5px;max-width:calc(100vw - 24px);z-index:6;white-space:nowrap}
+#watchBar b{color:var(--ink)}
+/* phones: the top is full of HUD, so a two-line card in the clear middle-left (portrait) or between the
+   thumb controls where your own speedo sits (landscape: your speed means nothing while you watch) */
+body.touch #watchBar{flex-wrap:wrap;white-space:normal;justify-content:flex-end;max-width:min(330px,calc(100vw - 90px - var(--sal) - var(--sar)))}
+body.touch #watchBar #wbText{flex:1 0 100%}
+@media (orientation:portrait){body.touch #watchBar{bottom:auto;top:calc(300px + var(--sat));left:calc(12px + var(--sal));transform:none}}
+@media (orientation:landscape){body.touch #watchBar{bottom:calc(12px + var(--sab));max-width:min(400px,calc(100vw - 500px))}body.touch.watching #speedo{display:none}}
 .trow .ck{color:#9be38c;font-weight:700;margin-right:5px}
 .trow .pk{font:700 10px Inter;letter-spacing:.06em;color:var(--acc2);border:1px solid rgba(255,179,71,.45);border-radius:6px;padding:1px 5px;margin-left:6px;vertical-align:1px}
 .trow{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:10px 10px;border-radius:12px}
@@ -396,10 +417,52 @@ body.touch #prompt{bottom:calc(190px + var(--sab))}
 .lb li{height:36px;min-height:0!important;box-sizing:border-box;overflow:hidden}
 #profBody .ach{height:82px;box-sizing:border-box;overflow:hidden}#profBody .ach .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#profBody .ach .nm small{display:inline}
 /* Garage record strip: daily streak + medals */
-#profBody .record{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:4px 0 6px}#profBody .record>div{padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.05);border:1px solid var(--line);display:grid;gap:2px;min-width:0}
-#profBody .record small{font-size:11.5px;color:var(--dim)}#profBody .record b{font:700 18px "Barlow Condensed";white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+:is(#profBody,#dailyBody) .record{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:4px 0 6px}:is(#profBody,#dailyBody) .record>:is(div,button){text-align:left;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.05);border:1px solid var(--line);display:grid;gap:2px;min-width:0}
+:is(#profBody,#dailyBody) .record small{font-size:11.5px;color:var(--dim)}:is(#profBody,#dailyBody) .record b{font:700 18px "Barlow Condensed";white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #profBody .record .mc{display:flex;gap:10px}#profBody .record .mc span::before{content:"";display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:4px;vertical-align:-1px}
 #profBody .record .m3::before{background:#d4a537}#profBody .record .m2::before{background:#c9ced6}#profBody .record .m1::before{background:#b9773f}
+/* Daily: the panel (today, streak and pace, last 14 days, calendar), the map card and the result card strip */
+#profBody .record .rdaily{cursor:pointer;font:inherit;color:inherit}#profBody .record .rdaily:hover{background:rgba(255,255,255,.1)}
+#profBody .record .rdaily{position:relative}#profBody .record .rgo{position:absolute;top:10px;right:12px;font-size:11.5px;font-weight:600;color:var(--acc2)}
+.daily .drow{display:flex;gap:8px;flex-wrap:wrap}.daily .drow .btn{margin-top:4px}
+#dailyBody{display:grid;gap:10px;align-content:start;padding-top:4px}
+.dtoday,.dsel{display:grid;gap:4px;padding:12px 14px;border-radius:14px;border:1px solid var(--line);background:rgba(255,255,255,.04)}
+.dtoday{background:linear-gradient(135deg,rgba(255,159,67,.2),rgba(255,122,47,.06));border-color:rgba(255,159,67,.35)}
+.dtoday>small,.dsel>small:first-child{font:700 10.5px Inter;letter-spacing:.1em;text-transform:uppercase;color:#ffb347}
+.dtoday>b,.dsel>b{font:700 22px "Barlow Condensed";white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dsel>small.muted{font-size:11.5px;line-height:1.35}
+.dchips{display:flex;gap:6px;flex-wrap:wrap}.chip{font-size:12px;padding:2px 9px;border-radius:999px;background:rgba(255,255,255,.08);border:1px solid var(--line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.dres{font-size:13px}.dres b{font:700 18px "Barlow Condensed";letter-spacing:.02em}
+.drow{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}
+#dailyBody .record{margin:0}#dailyBody .sec{padding:4px 4px 0}
+.dbars{display:grid;grid-template-columns:repeat(14,minmax(0,1fr));gap:4px;height:96px}
+.dbar{display:flex;flex-direction:column;align-items:stretch;gap:3px;padding:0;height:100%;border-radius:6px}
+.dbar .bt{flex:1;position:relative;border-radius:5px;background:rgba(255,255,255,.05);overflow:hidden}
+.dbar .bt i{position:absolute;left:0;right:0;bottom:0;border-radius:5px 5px 3px 3px;background:var(--good)}
+.dbar.m1 .bt i{background:#b9773f}.dbar.m2 .bt i{background:#c3cad3}.dbar.m3 .bt i{background:#e0a82a}
+.dbar em{font:600 10px Inter;font-style:normal;color:var(--dim);text-align:center;line-height:12px}
+.dbar.now .bt{box-shadow:inset 0 0 0 1.5px var(--acc2)}.dbar.now em{color:var(--acc2);font-weight:800}
+.dbar.na{opacity:.3;cursor:default}
+.dhint{font-size:11.5px;margin:0 4px}
+.dcal{display:grid;gap:6px}
+.dmon{display:flex;align-items:center;justify-content:space-between;gap:8px}.dmon b{font:700 20px "Barlow Condensed"}.dmon .btn{width:44px;padding:0;font-size:20px}.dmon .btn:disabled{opacity:.3;cursor:default}
+.dgrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.dwk span{text-align:center;font:700 11px Inter;color:var(--dim)}
+.dcell{height:46px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;border-radius:10px;background:rgba(255,255,255,.04);border:1px solid transparent;font:600 14px Inter;padding:0}
+.dcell i{width:8px;height:8px;border-radius:50%;box-sizing:border-box}
+.dcell.done i{background:var(--good)}.dcell.m1 i{background:#b9773f}.dcell.m2 i{background:#c3cad3}.dcell.m3 i{background:#e0a82a}
+.dcell.late i{border:1.5px solid var(--good)}
+.dcell.out{opacity:.45}.dcell.off{opacity:.22;cursor:default}
+.dcell.today{border-color:var(--acc2)}.dcell.sel{background:rgba(255,122,47,.24);border-color:var(--acc)}
+.dcell:not(.off):hover{background:rgba(255,255,255,.1)}
+.dresult{display:grid;gap:2px;margin-top:10px;font-size:13.5px}
+.dweek{display:flex;gap:6px;justify-content:center;margin-top:6px}
+.dweek i{width:18px;height:18px;border-radius:5px;background:var(--good)}
+.dweek .m1{background:#b9773f}.dweek .m2{background:#c3cad3}.dweek .m3{background:#e0a82a}
+.dweek .miss{background:rgba(255,255,255,.12)}.dweek .late{background:none;box-shadow:inset 0 0 0 2px var(--good)}.dweek .na{opacity:0}
+.dweek .now{outline:2px solid var(--acc2);outline-offset:2px}
+@media (max-width:760px){body.dopen #rail{visibility:hidden}}   /* phone portrait: the Daily sheet sits where the map's sheet was */
+@media (orientation:landscape) and (max-height:500px){.dresult{margin-top:6px;font-size:12.5px;gap:0}.dweek{margin-top:4px}.dweek i{width:15px;height:15px}}
 /* replay and photo mode: the view fills the screen, controls sit in the safe area */
 #replay{position:fixed;inset:0;pointer-events:none;z-index:7}
 #replay > *{pointer-events:auto}
@@ -473,6 +536,26 @@ body.touch #gStick{display:block}body.touch #gHint{display:none}
   #gPanel{top:58px;bottom:6px;width:270px;padding:10px}.gitems{grid-template-columns:repeat(3,1fr)}.gitems button{min-height:62px}
   #gStick{bottom:12px;width:96px;height:96px}#gStick i{left:23px;top:23px}
 }
+/* saved setups */
+.gsec{font:800 11px Inter;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);margin:14px 0 6px}
+.gpres{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.gpre{display:grid;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.05);overflow:hidden}.gpre.on{border-color:var(--acc);background:rgba(255,122,47,.1)}.gpre.empty{border-style:dashed}
+.gpre>button{display:grid;gap:3px;justify-items:start;padding:8px 10px;background:none;border:0;color:var(--ink);font:600 12px Inter;cursor:pointer;text-align:left;min-height:56px;min-width:0}
+.gpre>button b{font:700 13px Inter}.gpre>button small{font-size:10px;color:var(--dim);max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gsw{display:flex;gap:3px}.gsw i{width:14px;height:14px;border-radius:50%;border:1px solid rgba(255,255,255,.3)}
+.gpre>span{display:flex;border-top:1px solid var(--line)}.gpre>span button{flex:1;min-height:32px;background:none;border:0;color:var(--dim);font:700 11px Inter;cursor:pointer}.gpre>span button+button{border-left:1px solid var(--line);flex:0 0 36px}
+/* photo mode */
+#gPhotoBar{display:none}
+#garage.photo #gStations,#garage.photo #gPanel,#garage.photo #gHint,#garage.photo #gTop,#garage.photo #gStick{display:none!important}
+#garage.photo #gPhotoBar{display:grid;gap:6px;position:absolute;left:50%;transform:translateX(-50%);bottom:10px;width:min(760px,calc(100% - 16px));padding:8px;border-radius:16px;background:rgba(12,14,30,.78);border:1px solid var(--line);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-sizing:border-box}
+.gp-row{display:flex;gap:5px;overflow-x:auto;scrollbar-width:none;padding-bottom:1px}.gp-row::-webkit-scrollbar{display:none}
+.gp-row button{flex:none;min-height:36px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:rgba(255,255,255,.06);color:var(--ink);font:700 12px Inter;cursor:pointer}.gp-row button.on{background:var(--acc);color:#1a0d04;border-color:var(--acc)}
+.gp-act{display:flex;align-items:center;gap:8px}.gp-act span{flex:1;text-align:center;font:600 11px Inter;color:var(--dim)}.gp-act .btn{min-height:42px}
+@media (max-height:500px) and (orientation:landscape){#garage.photo #gPhotoBar{left:auto;right:8px;top:8px;bottom:8px;transform:none;width:250px;overflow:auto;align-content:start}#garage.photo .gp-row{flex-wrap:wrap}#garage.photo .gp-act{flex-wrap:wrap}#garage.photo .gp-act span{order:3;flex-basis:100%}}
+#gShot{position:absolute;inset:0;display:grid;place-items:center;align-content:center;gap:12px;padding:16px;background:rgba(5,8,6,.82);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+#gShot.hide{display:none}
+#gShot img{max-width:100%;max-height:calc(100vh - 120px);max-height:calc(100dvh - 120px);border-radius:12px;box-shadow:0 20px 60px rgba(0,0,0,.6);border:1px solid var(--line)}
+#gShot>div{display:flex;gap:8px}#gShot .btn{min-height:44px;text-decoration:none;display:inline-flex;align-items:center;color:var(--ink)}#gShot .btn.go{color:#1a0d04}
 /* ---- Rider profile page (src/riderpage.js) ---- */
 #riderPage{position:fixed;inset:0;z-index:29;display:grid;place-items:center;background:rgba(5,10,8,.6);padding:calc(16px + var(--sat)) calc(16px + var(--sar)) calc(16px + var(--sab)) calc(16px + var(--sal))}
 #riderPage>.glass{width:min(860px,100%);max-height:100%;overflow:auto;padding:20px;border-radius:18px}
@@ -488,6 +571,14 @@ body.touch #gStick{display:block}body.touch #gHint{display:none}
 .pf-ach{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:6px;padding:4px}.pf-ach i{display:block;aspect-ratio:1;border-radius:12px;background:rgba(255,255,255,.05);border:1px solid var(--line);position:relative}
 .pf-ach i.done{background:linear-gradient(135deg,rgba(255,242,168,.25),rgba(255,207,58,.18));border-color:rgba(255,207,58,.6)}.pf-ach i::after{content:attr(data-n);position:absolute;inset:auto 4px 4px;font:700 9px Inter;color:var(--dim);text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pf-ach i::before{content:"";position:absolute;left:50%;top:22%;width:40%;height:44%;transform:translateX(-50%);background:#3a3f55;clip-path:polygon(20% 0,80% 0,75% 45%,58% 60%,58% 78%,75% 78%,75% 100%,25% 100%,25% 78%,42% 78%,42% 60%,25% 45%)}.pf-ach i.done::before{background:linear-gradient(135deg,#fff2a8,#ffcf3a 45%,#b8860b)}.pf-ach i.done::after{color:#ffe9a0}
+.pf-vs{display:grid;gap:4px;padding:0 4px}.pf-vs div{display:grid;grid-template-columns:minmax(64px,auto) 1fr 112px 1fr minmax(64px,auto);gap:8px;align-items:center;font-size:13px}
+.pf-vs b{font:700 17px "Barlow Condensed";white-space:nowrap}.pf-vs div>b:last-child{text-align:right}.pf-vs small{text-align:center;color:var(--dim);font-size:11px}
+.pf-vs span{height:6px;border-radius:6px;background:rgba(255,255,255,.08);overflow:hidden;display:flex}.pf-vs span:first-of-type{justify-content:flex-end}.pf-vs span i{display:block;height:100%;background:rgba(255,255,255,.35)}
+.pf-vs .hd b{font:800 11px Inter;letter-spacing:.1em;text-transform:uppercase;color:var(--dim);overflow:hidden;text-overflow:ellipsis}.pf-vs .hd span{background:none}
+.pf-vs .me>b:first-child{color:var(--acc)}.pf-vs .me span:first-of-type i{background:var(--acc)}.pf-vs .them>b:last-child{color:#5ec8ff}.pf-vs .them span:last-of-type i{background:#5ec8ff}
+.pf-h2h li{grid-template-columns:auto 1fr auto}.pf-h2h li>b:first-child{font:700 18px "Barlow Condensed";color:var(--ink)}.pf-h2h li>b:last-child{color:var(--ink)}.pf-h2h li.me>b:first-child{color:var(--acc)}.pf-h2h li.them>b:last-child{color:#5ec8ff}.pf-h2h li span{text-align:center}
+.pf-follow{display:flex;flex-wrap:wrap;gap:6px;padding:4px}.pf-follow button{min-height:38px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:rgba(255,255,255,.06);color:var(--ink);font:700 13px Inter;cursor:pointer}
+@media (max-width:520px){.pf-vs div{grid-template-columns:minmax(52px,auto) 1fr 84px 1fr minmax(52px,auto);gap:5px}}
 .pf-fit{display:flex;flex-wrap:wrap;gap:6px;padding:4px}.pf-fit span{display:flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;background:rgba(255,255,255,.06);font-size:12px}.pf-fit i{width:12px;height:12px;border-radius:50%}
 #prof header .hbtns{display:flex;gap:6px;align-items:center}
 @media (max-width:520px){.pf-hero{grid-template-columns:96px 1fr}.pf-hero img,.pf-hero .pf-ph{width:96px;height:122px}.pf-hero h2{font-size:30px}}
@@ -539,7 +630,7 @@ body.touch #gStick{display:block}body.touch #gHint{display:none}
     <button class="icon-btn" id="bSettings" title="Settings and controls" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h0a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v0a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
     <button class="icon-btn" id="bExit" title="Back to the map (Esc)" aria-label="Back to the map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></svg></button>
   </div>
-  <div id="runBox" class="glass hide"><div id="runTime">0:00.00</div><div id="runInfo"></div><div id="runMedals"></div><div id="runBar"><i></i></div></div>
+  <div id="runBox" class="glass hide"><div id="runTime">0:00.00</div><div id="runInfo"></div><div id="runMedals"></div><div id="runBar"><i></i></div><div id="runRace" class="hide" aria-live="off"></div></div>
   <div id="pop"><h3></h3><div></div></div>
   <div id="prompt" class="glass hide"><span id="promptText"></span><button class="btn go sm" id="promptGo">Ride lift <kbd>E</kbd></button></div>
   <div id="speedo" class="glass">
@@ -549,11 +640,12 @@ body.touch #gStick{display:block}body.touch #gHint{display:none}
   </div>
   <div id="mini" class="glass"><canvas id="miniC" width="340" height="340"></canvas></div>
   <div id="toast" class="glass hide"></div>
-  <div id="result" class="glass hide"><div class="rk" id="resKind">Finished</div><h3 id="resTime">0:00.00</h3><div id="resSub" class="muted"></div><div id="resMedal"></div><div id="resGroup"></div><div id="resBoard"></div>
-    <div class="row"><button class="btn go" id="resChallenge">Challenge a friend</button><button class="btn" id="resAgain">Ride it again <kbd>R</kbd></button><button class="btn" id="resReplay">Watch replay <kbd>V</kbd></button><button class="btn" id="resClose">Close</button></div></div>
+  <div id="result" class="glass hide"><div class="rk" id="resKind">Finished</div><h3 id="resTime">0:00.00</h3><div id="resSub" class="muted"></div><div id="resMedal"></div><div id="resDaily"></div><div id="resGroup"></div><div id="resBoard"></div>
+    <div class="row"><button class="btn go" id="resChallenge">Challenge a friend</button><button class="btn" id="resAgain">Ride it again <kbd>R</kbd></button><button class="btn" id="resReplay">Watch replay <kbd>V</kbd></button><button class="btn hide" id="resDailyCal">Calendar</button><button class="btn" id="resClose">Close</button></div></div>
   <div id="count" class="hide"></div>
   <div id="tags"></div>
   <div id="achToast" class="glass"></div>
+  <div id="watchBar" class="glass hide"><span id="wbText"></span><button class="btn sm" id="wbNext">Next rider</button><button class="btn go sm" id="wbRide">Back to riding</button></div>
   <div id="groupBanner" class="glass hide"><span id="gbText"></span><button class="btn go sm" id="gbJoin">Join</button><button class="btn sm" id="gbClose" aria-label="Dismiss">✕</button></div>
   <div id="tut" class="glass hide"><div class="n" id="tutN">1/6</div><div class="t" id="tutT"></div><button class="btn sm" id="tutSkip">Skip</button></div>
 </div>
@@ -601,6 +693,7 @@ body.touch #gStick{display:block}body.touch #gHint{display:none}
   <div class="tfilter"><input id="crewCode" placeholder="Crew code" maxlength="8" autocomplete="off" spellcheck="false" enterkeyhint="go"><button class="btn sm" id="crewJoin">Join crew</button></div>
   <div class="crewbtns"><button class="btn sm" id="crewGroupGo">Group run</button></div>
   <div id="crewReact" class="reacts"></div>
+  <div id="crewSay" class="says"></div>
   <div class="body"><div id="crewList"></div><div id="crewFeed" class="feed muted"></div></div>
 </aside>
 <aside id="prof" class="panel glass hide">
@@ -610,6 +703,10 @@ body.touch #gStick{display:block}body.touch #gHint{display:none}
   <div class="tabs" id="profTabs"><button class="on" data-k="ach">Achievements</button><button data-k="gear">Garage</button><button data-k="stats">Stats</button></div>
   <div class="body" id="profBody"></div>
   <div id="profHint" class="glass"></div>
+</aside>
+<aside id="dailyp" class="panel glass hide" aria-label="Daily">
+  <header><h2>Daily</h2><button class="icon-btn" data-close aria-label="Close">✕</button></header>
+  <div class="body" id="dailyBody"></div>
 </aside>
 <aside id="settings" class="panel glass hide">
   <header><h2>Settings</h2><button class="icon-btn" data-close aria-label="Close">✕</button></header>
@@ -640,6 +737,7 @@ body.touch #gStick{display:block}body.touch #gHint{display:none}
       <kbd>E</kbd><span>Ride the lift</span>
       <kbd>T</kbd><span>Trails and lifts · <kbd>M</kbd> trail map · <kbd>P</kbd> riders · <kbd>B</kbd> rider progress · <kbd>R</kbd> restart run</span>
       <kbd>C</kbd><span>Camera · <kbd>Esc</kbd> map · <kbd>F3</kbd> frame rate</span>
+      <kbd>1 – 6</kbd><span>Quick chat to riders nearby: Follow me · Wait up · Race you down? · Nice line! · Lift? · Watch this</span>
       <kbd>V</kbd><span>Replay the last 30 s (or your run, from its result) · in a replay: <kbd>Space</kbd> pause, <kbd>← →</kbd> skip, <kbd>C</kbd> camera, <kbd>F</kbd> photo</span>
       <kbd>Controller</kbd><span>Left stick steer (in the air: spin, nose up/down) · <kbd>RT</kbd> pedal · <kbd>LT</kbd> or <kbd>B</kbd> brake · <kbd>A</kbd> hop · <kbd>X</kbd> whip · <kbd>RB</kbd> sprint · <kbd>LB</kbd> tuck · <kbd>Y</kbd> camera · <kbd>View</kbd> replay</span>
       <kbd class="tonly">Touch</kbd><span class="tonly">Push the left pad all the way up to sprint · hold TUCK to tuck · tap the view to skip a lift · restart a run from Trails</span>
@@ -653,15 +751,17 @@ body.touch #gStick{display:block}body.touch #gHint{display:none}
 <div id="garage" class="hide">
   <canvas id="gCanvas" aria-label="The garage: your kit on the walls, your bike in the middle"></canvas>
   <div class="glass" id="gHud">
-    <div id="gTop"><h2>The Garage</h2><span id="gLv"></span><button class="btn" id="gProf" type="button">Profile</button><button class="btn go" id="gDone" type="button">Done</button></div>
+    <div id="gTop"><h2>The Garage</h2><span id="gLv"></span><button class="btn" id="gPhoto" type="button" title="Photo mode: pose, light and save a shot">Photo</button><button class="btn" id="gProf" type="button">Profile</button><button class="btn go" id="gDone" type="button">Done</button></div>
     <div id="gStations" role="toolbar" aria-label="Walk to"></div>
     <div id="gPanel"></div>
     <p id="gHint"></p>
+    <div id="gPhotoBar"></div>
+    <div id="gShot" class="hide"><img alt="Your photo"><div><button class="btn" id="gsClose" type="button">Back</button><a class="btn" id="gsSave" download="dirtline.jpg" href="#">Save</a><button class="btn go" id="gsShare" type="button">Share</button></div></div>
   </div>
 </div>
 <div id="riderPage" class="hide"><div class="glass">
   <div id="rpBody"></div>
-  <div class="row"><button class="btn" id="rpGarage" type="button">Open the garage</button><button class="btn" id="rpShare" type="button">Copy profile link</button><button class="btn go" id="rpDone" type="button">Done</button></div>
+  <div class="row"><button class="btn" id="rpGarage" type="button">Open the garage</button><button class="btn hide" id="rpFollow" type="button">Follow</button><button class="btn" id="rpShare" type="button">Copy profile link</button><button class="btn go" id="rpDone" type="button">Done</button></div>
 </div></div>
 <script src="vendor/maplibre-gl.js"></script>
 <script type="module" src="src/main.js"></script>

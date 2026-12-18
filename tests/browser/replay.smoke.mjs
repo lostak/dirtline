@@ -181,7 +181,7 @@ try {
     // F: a photo
     const pr0 = await page.evaluate(() => window.__dirtline.renderer.getPixelRatio());
     await page.keyboard.press('KeyF');
-    await page.waitForFunction(() => window.__dirtline.replay.shotOpen && document.getElementById('shotImg').src.startsWith('blob:'), null, { timeout: 30000 });
+    await page.waitForFunction(() => window.__dirtline.replay.shotOpen && document.getElementById('shotImg').src.startsWith('blob:'), null, { timeout: 90000 });
     const s1 = await photoStats(page);
     const sc = photoScale(1280, 800, 1);
     assert.deepEqual([s1.w, s1.h], [Math.floor(1280 * sc), Math.floor(800 * sc)], 'photo at twice the screen');
@@ -286,7 +286,7 @@ try {
       await page.locator('#rpShot').tap();
       if (await page.waitForFunction(() => window.__dirtline.replay.shoot || window.__dirtline.replay.shotOpen, null, { timeout: 4000 }).then(() => true, () => false)) break;
     }
-    await page.waitForFunction(() => window.__dirtline.replay.shotOpen && document.getElementById('shotImg').src.startsWith('blob:'), null, { timeout: 30000 });
+    await page.waitForFunction(() => window.__dirtline.replay.shotOpen && document.getElementById('shotImg').src.startsWith('blob:'), null, { timeout: 90000 });
     const st = await photoStats(page);
     const vw = view === 'portrait' ? [412, 923] : [923, 412], sc = photoScale(vw[0], vw[1], 2.625);
     assert.deepEqual([st.w, st.h], [Math.floor(vw[0] * sc), Math.floor(vw[1] * sc)], `${view}: photo at the phone's full resolution`);

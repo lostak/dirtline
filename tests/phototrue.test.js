@@ -1,10 +1,10 @@
-// Photo-true ground (src/photo.js): the inverse tone curve must undo three.js's ACES exactly, and the
-// calibration must follow the day light in src/scene.js. The browser test (tests/browser/photo.smoke.mjs)
+// Photo-true ground (src/phototrue.js): the inverse tone curve must undo three.js's ACES exactly, and the
+// calibration must follow the day light in src/scene.js. The browser test (tests/browser/phototrue.smoke.mjs)
 // renders the real material and reads the pixels back.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { aces, acesInverse, photoAlbedo, flatIrradiance, DAY, MAX_Y, srgbToLinear, linearToSrgb, photoGlsl } from '../src/photo.js';
+import { aces, acesInverse, photoAlbedo, flatIrradiance, DAY, MAX_Y, srgbToLinear, linearToSrgb, photoGlsl } from '../src/phototrue.js';
 
 test('acesInverse undoes three.js ACES exactly for every ground colour up to sRGB 204', () => {
   // aerial photos of ground are muted and mid-bright: every colour with channels up to linear 0.6 (sRGB 204)

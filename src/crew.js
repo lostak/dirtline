@@ -16,6 +16,9 @@ export const AWAY_KEEP = 10 * 60000; // a rider who switched apps stays parked o
 export const QUIET_MS = 12000;       // a rider who stops sending (and didn't say they were away) is hidden after this
 export const CLOCK_TRUST = 2000;     // a group-run start time from a clock this close to ours is used as is
 export const REACTIONS = ['🔥', '🤙', '👏', '😮', '💀', '🙌'];
+// Quick chat: a fixed set (keys 1-6 while riding, or the Riders panel), so there's nothing to moderate.
+// Only the number goes over the wire.
+export const SAYINGS = ['Follow me', 'Wait up', 'Race you down?', 'Nice line!', 'Lift?', 'Watch this'];
 const INVITE_ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 export function makeInvite(rng = Math.random) {
@@ -55,16 +58,25 @@ const M_LAT = 111320;                 // metres per degree of latitude
 const r1 = (v) => Math.round(v * 10) / 10, r2 = (v) => Math.round(v * 100) / 100, r3 = (v) => Math.round(v * 1000) / 1000;
 const r7 = (v) => Math.round(v * 1e7) / 1e7;
 // One rider's state, ~80 bytes of JSON: [t, lat, lon, alt, yaw, speed, pitch, lean, flags, crouch]
+// then the finer pose [steer, suspension, crash spin, body lean fore/aft, skid] as one small array, and
+// during a timed run [run route tag, metres along the route, run clock s] for live race standings.
 export const F_CRASH = 1, F_AIR = 2, F_LIFT = 4, F_RUN = 8, F_AWAY = 16;
 export function encodeState(s, t) {
   return [Math.round(t), r7(s.lat), r7(s.lon), r2(s.y), r3(s.yaw), r1(s.speed || 0), r2(s.pitch || 0), r2(s.lean || 0),
-    (s.crashed ? F_CRASH : 0) | (s.air ? F_AIR : 0) | (s.lift ? F_LIFT : 0) | (s.run ? F_RUN : 0) | (s.away ? F_AWAY : 0), r2(s.crouch || 0)];
+    (s.crashed ? F_CRASH : 0) | (s.air ? F_AIR : 0) | (s.lift ? F_LIFT : 0) | (s.run ? F_RUN : 0) | (s.away ? F_AWAY : 0), r2(s.crouch || 0)]
+    .concat([[r2(s.steer || 0), r2(s.susp || 0), r2(s.spin || 0), r2(s.fwd || 0), r1(s.skid || 0)]], s.run && s.race ? [s.race.tag, r1(s.race.at), r2(s.race.t)] : []);
 }
+// a short tag for a route key, so race states don't carry the whole key
+export function raceTag(key) { let h = 2166136261; for (let i = 0; i < key.length; i++) { h ^= key.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0) % 1e6; }
 export function decodeState(a) {
   if (!Array.isArray(a) || a.length < 9 || !a.slice(0, 8).every(Number.isFinite)) return null;
-  const [t, lat, lon, y, yaw, speed, pitch, lean, fl, crouch] = a;
+  const [t, lat, lon, y, yaw, speed, pitch, lean, fl, crouch, fine, tag, at, rt] = a;
+  const f = Array.isArray(fine) && fine.length >= 5 && fine.every(Number.isFinite) ? fine : [0, 0, 0, 0, 0];
+  const cl = (v, m) => Math.max(-m, Math.min(m, v));
   if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
-  return { t, lat, lon, y, yaw, speed, pitch, lean, crashed: !!(fl & F_CRASH), air: !!(fl & F_AIR), lift: !!(fl & F_LIFT), run: !!(fl & F_RUN), away: !!(fl & F_AWAY), crouch: crouch || 0 };
+  const race = (fl & F_RUN) && [tag, at, rt].every(Number.isFinite) && at >= 0 && rt >= 0 && rt < 3600 ? { tag, at, t: rt } : null;
+  return { t, lat, lon, y, yaw, speed, pitch, lean, crashed: !!(fl & F_CRASH), air: !!(fl & F_AIR), lift: !!(fl & F_LIFT), run: !!(fl & F_RUN), away: !!(fl & F_AWAY), crouch: crouch || 0, race,
+    steer: cl(f[0], 1.5), susp: cl(f[1], 0.5), spin: cl(f[2], 50), fwd: cl(f[3], 1), skid: cl(f[4], 5) };
 }
 
 const lerp = (a, b, k) => a + (b - a) * k;
@@ -143,7 +155,7 @@ export class Interp {
     // yaw: unwrap the four around p1 so the curve never spins the long way round
     const y1 = p1.yaw, y0 = y1 - wrap(y1 - p0.yaw), y2 = y1 + wrap(p2.yaw - y1), y3 = y2 + wrap(p3.yaw - p2.yaw);
     o.yaw = herm(y1, y2, (y2 - y0) / ((p2.t - p0.t) || 1), (y3 - y1) / ((p3.t - p1.t) || 1), dt, k);
-    o.pitch = lerp(p1.pitch || 0, p2.pitch || 0, k); o.lean = lerp(p1.lean || 0, p2.lean || 0, k); o.crouch = lerp(p1.crouch || 0, p2.crouch || 0, k);
+    for (const key of ['pitch', 'lean', 'crouch', 'steer', 'susp', 'spin', 'fwd', 'skid']) o[key] = lerp(p1[key] || 0, p2[key] || 0, k);
     return o;
   }
   // The pose to draw at local time now.
@@ -155,7 +167,13 @@ export class Interp {
       // follow the target delay by running this rider's clock up to 8% fast or slow: no time jumps
       const el = Math.max(0, now - this.lastNow), next = this.rt + el, d = target - next;
       this.rt = next + Math.max(-0.08 * el, Math.min(0.08 * el, d));
-      const f = Math.exp(-el / EASE), e = this.err; e.x *= f; e.y *= f; e.z *= f; e.yaw *= f;
+      // ease the correction out, but no faster than about a third of the rider's speed (plus a share of
+      // the error itself): a catch-up after a stall glides in instead of lurching forward, and a pull
+      // back never makes a moving rider look like they braked to a crawl (a jump > 25 m snaps)
+      const e = this.err, f = Math.exp(-el / EASE), L = this.buf[this.buf.length - 1];
+      const mag = Math.hypot(e.x, e.y, e.z), cut = mag * (1 - f), cap = (1.5 + 0.35 * Math.abs(L.speed || 0) + 0.4 * mag) * el / 1000;
+      const k = mag > 25 ? f : mag > 0 ? 1 - Math.min(cut, cap) / mag : 1;
+      e.x *= k; e.y *= k; e.z *= k; e.yaw *= f;
     }
     this.lastNow = now;
     const r = this.raw(this.rt), e = this.err, o = this.o;
@@ -345,7 +363,8 @@ export class Crew {
     if (m.type === 's') {
       const s = decodeState(m.d); if (!s) return;
       let q = p; if (!q) { q = { id: from, name: 'Rider', interp: new Interp() }; this.peers.set(from, q); }
-      q.interp.push(s, this.clock()); q.recv = this.clock();
+      if (q.interp.push(s, this.clock()) && s.race) raceLog(q, s.race);
+      q.recv = this.clock();
     } else if (m.type === 'group') {
       const at = groupStart(m, this.now()); if (at == null || typeof m.key !== 'string') return;
       const key = m.key.slice(0, 120);
@@ -363,6 +382,9 @@ export class Crew {
       g.results.set(from, { name, time });
       this.addFeed({ name, text: `finished ${g.name} in ${fmt(time)}`, kind: 'fin' });
       this.onChange('group');
+    } else if (m.type === 'say') {
+      const text = SAYINGS[m.i];
+      if (Number.isInteger(m.i) && text) { this.addFeed({ name, text: `“${text}”`, kind: 'say', id: from }); this.onChange('say', { id: from, name, text }); }
     } else if (m.type === 'react') {
       if (REACTIONS.includes(m.e)) { this.addFeed({ name, text: m.e, kind: 'react', id: from }); this.onChange('react', { id: from, e: m.e }); }
     }
@@ -404,6 +426,15 @@ export class Crew {
     for (const p of this.peers.values()) { const l = p.interp && p.interp.latest; d = Math.min(d, l ? geoDist(lat, lon, l.lat, l.lon) : 0); }
     return d;
   }
+  say(i) {
+    if (!Number.isInteger(i) || !SAYINGS[i]) return null;
+    const now = this.clock();
+    if (this.lastSay != null && now - this.lastSay < 1500) return null;   // one at a time: no spamming the whole mountain
+    this.lastSay = now;
+    this.addFeed({ name: this.me.name, text: `“${SAYINGS[i]}”`, kind: 'say', self: true });
+    this.send({ type: 'say', i });
+    return SAYINGS[i];
+  }
   react(e) { if (!REACTIONS.includes(e)) return; this.addFeed({ name: this.me.name, text: e, kind: 'react', self: true }); if (this.t) this.t.send({ type: 'react', e }); }
 
   // Group runs: anyone calls one on a trail; the gate drops for everyone at the same wall-clock time.
@@ -424,6 +455,25 @@ export class Crew {
     this.onChange('group');
     return this.standings();
   }
+  // Live order during a group run you're riding: everyone on the same trail, nearest the finish first
+  // (finished riders by time ahead of all), each with the time gap to you. me = { at, t, hist }.
+  race(me, now = this.clock()) {
+    const g = this.group; if (!g || !g.joined) return [];
+    const tag = raceTag(g.key), rows = [{ id: this.me.id, name: this.me.name, you: true, at: me.at, t: me.t, gap: 0 }];
+    for (const p of this.peers.values()) {
+      const fin = g.results.get(p.id), r = p.race;
+      if (fin) { rows.push({ id: p.id, name: p.name, done: true, time: fin.time, gap: null }); continue; }
+      if (!r || r.tag !== tag || now - p.recv > 5000) continue;
+      const last = r.now;
+      // ahead: how much earlier they passed the spot you're at now; behind: how much later they'll reach yours
+      const gap = last[0] >= me.at ? -(me.t - timeAt(r.hist, me.at)) : timeAt(me.hist, last[0]) == null ? null : last[1] - timeAt(me.hist, last[0]);
+      rows.push({ id: p.id, name: p.name, at: last[0], t: last[1], gap: gap == null ? null : Math.round(gap * 10) / 10 });
+    }
+    const mine = g.results.get(this.me.id);
+    if (mine) Object.assign(rows[0], { done: true, time: mine.time });
+    rows.sort((a, b) => (a.done && b.done ? a.time - b.time : a.done ? -1 : b.done ? 1 : b.at - a.at));
+    return rows.map((r, i) => ({ ...r, place: i + 1 }));
+  }
   standings() {
     const g = this.group; if (!g) return [];
     return [...g.results.entries()].map(([id, r]) => ({ id, ...r, you: id === this.me.id })).sort((a, b) => a.time - b.time);
@@ -442,6 +492,26 @@ export class Crew {
     return out;
   }
 }
+// A rider's run so far as [metres along, run clock] pairs, a point every 2 m; a new run starts over.
+export function raceLog(p, race) {
+  let r = p.race;
+  if (!r || r.tag !== race.tag || race.t < r.hist[r.hist.length - 1][1] - 0.5) r = p.race = { tag: race.tag, hist: [] };
+  const h = r.hist, last = h[h.length - 1];
+  if (!last || race.at >= last[0] + 2) h.push([race.at, race.t]);
+  if (h.length > 4000) h.splice(0, h.length - 4000);
+  r.now = [Math.max(race.at, r.now ? r.now[0] : 0), race.t];   // where they are now (the log lags up to 2 m)
+  return r;
+}
+// Run clock when the rider first reached `at` metres (null if they haven't yet)
+export function timeAt(hist, at) {
+  if (!hist || !hist.length || at > hist[hist.length - 1][0]) return null;
+  if (at <= hist[0][0]) return hist[0][1] * (hist[0][0] ? at / hist[0][0] : 0);
+  let lo = 0, hi = hist.length - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (hist[m][0] < at) lo = m; else hi = m; }
+  const a = hist[lo], b = hist[hi];
+  return a[1] + (b[1] - a[1]) * ((at - a[0]) / ((b[0] - a[0]) || 1));
+}
+
 // When a group run's gate drops, on our clock. The call carries the start on the caller's wall clock
 // (at) and how long until then (in). Phone and PC clocks are usually within a fraction of a second, so
 // at is used when it agrees with in; a device whose clock is off would otherwise start the race early or

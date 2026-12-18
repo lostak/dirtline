@@ -4,7 +4,7 @@
 // with gaps and teleports, and fits remote bikes to the local ground.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Interp, Crew, EXTRAP, MAX_DELAY, SEND_HZ, FAR_HZ, IDLE_HZ, groundFit, geoDist } from '../src/crew.js';
+import { Interp, Crew, EXTRAP, MAX_DELAY, SEND_HZ, FAR_HZ, IDLE_HZ, groundFit, geoDist, encodeState, decodeState } from '../src/crew.js';
 
 const LAT0 = 50.1, LON0 = -122.95, KX = 111320 * Math.cos(LAT0 * Math.PI / 180);
 const R = 30, V = 12, W = V / R;                       // circle radius m, speed m/s, rad/s
@@ -22,7 +22,7 @@ function simulate({ jitter = 120, base = 60, loss = 0.1, skew = 5e8, seed = 7, m
   for (let ts = 0; ts < ms; ts += 1000 / SEND_HZ) {
     if (r() < loss || gaps.some(([a, b]) => ts >= a && ts < b)) continue;
     const p = truth(ts), g = toGeo(p);
-    inbox.push({ arrive: ts + base + r() * jitter, s: { t: Math.round(ts + skew), ...g, y: 1000, yaw: p.yaw, pitch: 0, lean: 0 } });
+    inbox.push({ arrive: ts + base + r() * jitter, s: { t: Math.round(ts + skew), ...g, y: 1000, yaw: p.yaw, speed: V, pitch: 0, lean: 0 } });
   }
   inbox.sort((a, b) => a.arrive - b.arrive);
   const frames = []; let k = 0;
@@ -127,4 +127,36 @@ test('send rate follows who can see you: near 6 Hz, far 2 Hz, still 1 Hz; newcom
   assert.equal(a.t.sent, before + 1);
   assert.equal(c.peers.get('a').interp.buf.length, 1, 'the newcomer can draw a straight away');
   assert.ok(Math.abs(geoDist(50, -122, 50.001, -122) - 111.32) < 0.01);
+});
+
+test('the full pose crosses the wire: steering, suspension, crash spin, body lean, skid', () => {
+  const s = { lat: LAT0, lon: LON0, y: 1000, yaw: 0.5, speed: 9, steer: 0.4321, susp: 0.1234, spin: 2.345, fwd: -0.66, skid: 1.26, crashed: true };
+  const d = decodeState(JSON.parse(JSON.stringify(encodeState(s, 0))));
+  assert.deepEqual([d.steer, d.susp, d.spin, d.fwd, d.skid], [0.43, 0.12, 2.35, -0.66, 1.3]);
+  assert.ok(JSON.stringify(encodeState(s, 0)).length < 110, 'still small');
+  // older senders (no fine pose) and junk decode to a neutral pose; wild values are clamped
+  const old = decodeState(encodeState(s, 0).slice(0, 10));
+  assert.deepEqual([old.steer, old.susp, old.spin, old.fwd, old.skid], [0, 0, 0, 0, 0]);
+  const wild = decodeState([...encodeState(s, 0).slice(0, 10), [99, 99, 999, 99, 99]]);
+  assert.deepEqual([wild.steer, wild.susp, wild.spin, wild.fwd, wild.skid], [1.5, 0.5, 50, 1, 5]);
+  // and it blends between snapshots like the rest of the pose
+  const it = new Interp(), g = (t, steer, susp) => ({ t, lat: LAT0 + t * 1e-8, lon: LON0, y: 1000, yaw: 0, steer, susp });
+  it.push(g(0, 0, 0), 0); it.push(g(100, 0.4, 0.2), 100);
+  const m = it.raw(50);
+  assert.ok(Math.abs(m.steer - 0.2) < 1e-9 && Math.abs(m.susp - 0.1) < 1e-9);
+});
+
+test('a sender that stalls for a second (tab hitch): the catch-up glides, never faster than 1.8x real speed (was 4.5x)', () => {
+  const fr = simulate({ loss: 0, jitter: 20, gaps: [[8000, 9000]] });
+  const st = steps(fr.filter((f) => f.now > 8000 && f.now < 11000)), want = V / 60;
+  assert.ok(Math.max(...st) <= want * 1.8, `largest frame ${(Math.max(...st) / want).toFixed(2)}x real speed`);
+  assert.ok(Math.max(...fr.filter((f) => f.now > 12000).map((f) => f.err)) < 0.6, 'back on the true path two seconds later');
+});
+
+test('corrections never make a moving rider look stopped: the slowest frame stays above 40% of real speed (dropouts up to 0.4 s; longer ones hold, see above)', () => {
+  for (const [jitter, loss, gaps] of [[120, 0.1, []], [250, 0.2, []], [20, 0, [[8000, 8400]]], [60, 0.05, [[5000, 5400], [12000, 12350]]]]) {
+    const fr = simulate({ jitter, loss, gaps }).filter((f) => f.now > 2000), st = steps(fr), want = V / 60;
+    const lo = Math.min(...st) / want, hi = Math.max(...st) / want;
+    assert.ok(lo > 0.4 && hi < 1.8, `jitter ${jitter}, loss ${loss}, gaps ${JSON.stringify(gaps)}: frames from ${(lo * 100).toFixed(0)}% to ${(hi * 100).toFixed(0)}% of real speed`);
+  }
 });
