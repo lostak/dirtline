@@ -239,8 +239,11 @@ function groundStep(world, b, inp, dt, ev) {
     b.load += (raw - b.load) * Math.min(1, dt * 20);
   }
   b.vyPrev = { x: b.v.x, y: b.v.y, z: b.v.z };
-  // visuals: pitch to the slope, lean into the turn
-  b.pitch = Math.asin(clamp(f2.y, -1, 1));
+  // pitch from where the two tyres actually sit: the front wheel climbs a lip (or drops off a crest) a
+  // wheelbase before the rear does, so you leave a kicker already nose-up
+  const half = WHEELBASE / 2;
+  const hF = world.height(b.p.x + flat2.x * half, b.p.z + flat2.z * half), hR = world.height(b.p.x - flat2.x * half, b.p.z - flat2.z * half);
+  b.pitch = Math.atan2(hF - hR, WHEELBASE);
   b.lean += (clamp(Math.atan2(u * yawRate, G), -0.85, 0.85) - b.lean) * Math.min(1, dt * 10);
   b.wheel += (u * dt) / WHEEL_R;
 }

@@ -46,6 +46,7 @@ const ALLOW = {
   'Ctrl+R': 'same as F5',
   'Ctrl+F': 'focuses the search (#q on the map, #trailQ in Trails); both fields are checked below',
   Enter: 'presses the button next to a text field; those buttons (Go, Join crew) are checked directly',
+  F3: 'shows the frame-rate line in the HUD; on a phone it is Settings > Frame rate (a settings row, checked with every settings control)',
 };
 
 const PHONE = {
