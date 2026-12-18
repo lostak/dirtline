@@ -36,10 +36,12 @@ const TOUCH_FOR = {
   KeyM: '#mini', KeyT: '#bTrails', KeyB: '#bProf', KeyP: '#bCrew', KeyC: '#bCam',
   KeyE: '#promptGo',                                  // ride the lift; on the lift a tap on the view skips it (checked below)
   KeyR: '#bTrails',                                   // restart the run: tap the trail in Trails (the same teleport), or Ride it again on the result card
+  KeyV: '#bReplay',                                   // replay (also "Watch replay" on the result card)
+  KeyF: '#bReplay',                                   // photo, inside a replay: its Photo button (tests/browser/replay.smoke.mjs taps it on this phone)
 };
 // keys with no button of their own, and why that loses nothing on a phone
 const ALLOW = {
-  Escape: 'closes the open panel or the trail map (each has its own close button, checked below) or leaves the ride (#bExit)',
+  Escape: 'closes the open panel or the trail map (each has its own close button, checked below), the photo or the replay (#shotClose, #rpClose: replay.smoke.mjs) or leaves the ride (#bExit)',
   F5: 'refreshes the open list in place (src/keys.js); on a phone a list refreshes each time its panel is reopened by tap',
   'Ctrl+R': 'same as F5',
   'Ctrl+F': 'focuses the search (#q on the map, #trailQ in Trails); both fields are checked below',
@@ -126,7 +128,7 @@ function helpers(ins) {
   window.__sig = () => {
     const d = window.__dirtline;
     return {
-      mode: d.mode, panel: d.openPanel, cam: d.camMode, map: vis('tmap'), result: vis('result'),
+      mode: d.mode, panel: d.openPanel, cam: d.camMode, map: vis('tmap'), result: vis('result'), replay: !!d.replay,
       tab: (document.querySelector('#rail .tabs button.on') || {}).dataset?.tab || null,
       popup: !!document.getElementById('rideBtn'),
       toast: vis('toast') ? document.getElementById('toast').textContent : '',
@@ -135,6 +137,7 @@ function helpers(ins) {
   };
   window.__reset = () => {
     const d = window.__dirtline;
+    if (d.replay) document.getElementById('rpClose').click();
     if (d.openPanel) document.querySelector(`#${d.openPanel} [data-close]`).click();
     if (vis('tmap')) document.getElementById('tmClose').click();
     document.getElementById('result').classList.add('hide');
@@ -171,7 +174,7 @@ async function boot(browser, view, url, errors) {
 const riding = (page) => page.waitForFunction(() => window.__dirtline.bike && !document.getElementById('hud').classList.contains('hide'), null, { timeout: 60000 });
 
 const sig = (page) => page.evaluate(() => window.__sig());
-const effect = (a, b) => ({ mode: b.mode, panel: b.panel, cam: b.cam !== a.cam, map: b.map, result: b.result, tab: b.tab, popup: b.popup, toast: b.toast, pick: b.pick !== a.pick ? b.pick : '' });
+const effect = (a, b) => ({ mode: b.mode, replay: b.replay, panel: b.panel, cam: b.cam !== a.cam, map: b.map, result: b.result, tab: b.tab, popup: b.popup, toast: b.toast, pick: b.pick !== a.pick ? b.pick : '' });
 
 // visible controls under a root, each with a selector that finds it again
 const controlsOf = (page, root) => page.evaluate((root) => {

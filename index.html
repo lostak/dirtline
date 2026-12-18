@@ -351,6 +351,39 @@ body.touch #prompt{bottom:calc(190px + var(--sab))}
 #profBody .record small{font-size:11.5px;color:var(--dim)}#profBody .record b{font:700 18px "Barlow Condensed";white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #profBody .record .mc{display:flex;gap:10px}#profBody .record .mc span::before{content:"";display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:4px;vertical-align:-1px}
 #profBody .record .m3::before{background:#d4a537}#profBody .record .m2::before{background:#c9ced6}#profBody .record .m1::before{background:#b9773f}
+/* replay and photo mode: the view fills the screen, controls sit in the safe area */
+#replay{position:fixed;inset:0;pointer-events:none;z-index:7}
+#replay > *{pointer-events:auto}
+#rpTop{position:absolute;top:calc(12px + var(--sat));left:calc(12px + var(--sal));right:calc(12px + var(--sar));display:flex;align-items:center;gap:12px;padding:8px 8px 8px 16px;max-width:760px;margin:0 auto}
+#rpTop .rpl{flex:1;min-width:0;display:grid}
+#rpTop .rpl small{font:700 10.5px Inter;letter-spacing:.1em;text-transform:uppercase;color:var(--acc2)}
+#rpTop .rpl b{font:700 22px/1.1 "Barlow Condensed",Inter,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#rpSpd{display:flex;align-items:baseline;gap:4px;font-variant-numeric:tabular-nums}
+#rpSpd b{font:800 30px/1 "Barlow Condensed",Inter,sans-serif;min-width:2ch;text-align:right}
+#rpSpd small{font:700 11px Inter;color:var(--dim);letter-spacing:.08em}
+#rpHint{position:absolute;left:50%;top:calc(80px + var(--sat));transform:translateX(-50%);padding:6px 12px;font-size:12.5px;white-space:nowrap;pointer-events:none}
+#rpBar{position:absolute;left:calc(12px + var(--sal));right:calc(12px + var(--sar));bottom:calc(12px + var(--sab));max-width:760px;margin:0 auto;padding:8px 12px;display:grid;gap:6px}
+.rprow{display:flex;align-items:center;gap:10px}
+.rpopts{flex-wrap:wrap;justify-content:space-between;gap:6px 10px}
+#rpSeek{flex:1;height:44px;margin:0;accent-color:var(--acc);cursor:pointer;touch-action:none}
+#rpTime{font:700 17px "Barlow Condensed",Inter,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--dim)}
+#rpPlay{flex:none;background:var(--acc);color:#1a0d04;border-color:transparent}
+#rpPlay svg{width:22px;height:22px}
+#rpPlay.playing .ip,#rpPlay:not(.playing) .ipz{display:none}
+#rpShot{gap:6px}
+#replay.shooting #rpTop,#replay.shooting #rpBar{display:none}
+#shot{position:absolute;left:50%;top:calc(50% + (var(--sat) - var(--sab)) / 2);transform:translate(-50%,-50%);width:min(760px,calc(100vw - 24px - var(--sal) - var(--sar)));max-height:calc(100% - var(--sat) - var(--sab) - 24px);display:flex;flex-direction:column;gap:10px;padding:12px;z-index:2}
+#shot .shotimg{min-height:0;display:grid;place-items:center}
+#shot img{display:block;max-width:100%;max-height:calc(100vh - var(--sat) - var(--sab) - 110px);border-radius:10px;box-shadow:0 8px 30px rgba(0,0,0,.45)}
+#shot .row{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+#shot a.btn{text-decoration:none}
+#hudTL{max-width:min(52vw,420px,calc(100vw - var(--sal) - var(--sar) - 450px))}
+@media (orientation:landscape) and (max-height:500px){
+  #hudTL{max-width:calc(100vw - var(--sal) - var(--sar) - 404px)}
+  #rpTop{padding:4px 6px 4px 14px}#rpTop .rpl b{font-size:19px}
+  #rpBar{padding:6px 10px;gap:4px}#rpSeek{height:36px}
+}
+@media (orientation:portrait) and (max-width:760px){#hudTL{max-width:calc(100vw - 74px)}#rpShot{order:1;margin-left:auto}#rpCam{order:2}}
 </style>
 </head>
 <body>
@@ -394,6 +427,7 @@ body.touch #prompt{bottom:calc(190px + var(--sab))}
     <button class="icon-btn" id="bProf" title="Rider: level, achievements, garage (B)" aria-label="Rider progress"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="M8 6H5v1a3 3 0 0 0 3 3M16 6h3v1a3 3 0 0 1-3 3M12 13v4M8.5 20h7M10 17h4"/></svg><span id="profLvl" class="lvlb">1</span></button>
     <button class="icon-btn hide" id="bCrew" title="Riders here (P)" aria-label="Riders here"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14.2c2.9.2 5 2.6 5 5.8"/></svg><span id="crewN" class="badge hide"></span></button>
     <button class="icon-btn" id="bCam" title="Camera (C)" aria-label="Change camera"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="7" width="13" height="11" rx="2"/><path d="M16 11l5-3v9l-5-3"/></svg></button>
+    <button class="icon-btn" id="bReplay" title="Replay and photo (V)" aria-label="Replay and photo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1"/><path d="M3 3.5v4.4h4.4"/><path d="M10 8.8v6.4l5-3.2z" fill="currentColor"/></svg></button>
     <button class="icon-btn" id="bShare" title="Share this spot" aria-label="Share"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg></button>
     <button class="icon-btn" id="bSettings" title="Settings and controls" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h0a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v0a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
     <button class="icon-btn" id="bExit" title="Back to the map (Esc)" aria-label="Back to the map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></svg></button>
@@ -409,7 +443,7 @@ body.touch #prompt{bottom:calc(190px + var(--sab))}
   <div id="mini" class="glass"><canvas id="miniC" width="340" height="340"></canvas></div>
   <div id="toast" class="glass hide"></div>
   <div id="result" class="glass hide"><div class="rk" id="resKind">Finished</div><h3 id="resTime">0:00.00</h3><div id="resSub" class="muted"></div><div id="resMedal"></div><div id="resGroup"></div><div id="resBoard"></div>
-    <div class="row"><button class="btn go" id="resChallenge">Challenge a friend</button><button class="btn" id="resAgain">Ride it again <kbd>R</kbd></button><button class="btn" id="resClose">Close</button></div></div>
+    <div class="row"><button class="btn go" id="resChallenge">Challenge a friend</button><button class="btn" id="resAgain">Ride it again <kbd>R</kbd></button><button class="btn" id="resReplay">Watch replay <kbd>V</kbd></button><button class="btn" id="resClose">Close</button></div></div>
   <div id="count" class="hide"></div>
   <div id="tags"></div>
   <div id="achToast" class="glass"></div>
@@ -423,6 +457,19 @@ body.touch #prompt{bottom:calc(190px + var(--sab))}
   <button class="tbtn" id="bTrick">WHIP</button>
   <button class="tbtn" id="bBrake">BRAKE</button>
   <button class="tbtn" id="bTuck">TUCK</button>
+</div>
+
+<div id="replay" class="hide">
+  <div id="rpTop" class="glass"><div class="rpl"><small id="rpKind">Replay</small><b id="rpLabel">Last 30 seconds</b></div><div id="rpSpd" class="num"><b id="rpSpeed">0</b><small id="rpUnit">KM/H</small></div><button class="icon-btn" id="rpClose" title="Back to riding (Esc)" aria-label="Close the replay">✕</button></div>
+  <div id="rpHint" class="glass hide">Drag to look around · scroll or pinch to zoom</div>
+  <div id="rpBar" class="glass">
+    <div class="rprow"><button class="icon-btn" id="rpPlay" title="Play / pause (Space)" aria-label="Pause"><svg class="ip" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></svg><svg class="ipz" viewBox="0 0 24 24"><path d="M7 5h4v14H7zM13 5h4v14h-4z" fill="currentColor"/></svg></button><input type="range" id="rpSeek" min="0" max="1" step="0.001" value="0" aria-label="Replay position"><span id="rpTime" class="num">0:00.0 / 0:00.0</span></div>
+    <div class="rprow rpopts"><div class="seg" id="rpRate" aria-label="Playback speed"><button data-v="0.25">¼×</button><button data-v="0.5">½×</button><button data-v="1" class="on">1×</button><button data-v="2">2×</button></div><div class="seg" id="rpCam" aria-label="Camera"><button data-v="auto" class="on">Auto</button><button data-v="chase">Chase</button><button data-v="side">Side</button><button data-v="trailside">Trail</button><button data-v="drone">Drone</button><button data-v="free">Free</button></div><button class="btn go sm" id="rpShot" title="Take a photo (F)"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Photo</button></div>
+  </div>
+  <div id="shot" class="glass hide" role="dialog" aria-label="Photo">
+    <div class="shotimg"><img id="shotImg" alt="Your photo"></div>
+    <div class="row"><button class="btn sm" id="shotCap" aria-pressed="true">Caption on</button><a class="btn go sm" id="shotSave" download="dirtline.png" href="#">Save</a><button class="btn sm" id="shotShare">Share</button><button class="btn sm" id="shotClose">Close</button></div>
+  </div>
 </div>
 
 <div id="tmap" class="hide">
@@ -484,6 +531,7 @@ body.touch #prompt{bottom:calc(190px + var(--sab))}
       <kbd>E</kbd><span>Ride the lift</span>
       <kbd>T</kbd><span>Trails and lifts · <kbd>M</kbd> trail map · <kbd>P</kbd> riders · <kbd>B</kbd> rider progress · <kbd>R</kbd> restart run</span>
       <kbd>C</kbd><span>Camera · <kbd>Esc</kbd> map</span>
+      <kbd>V</kbd><span>Replay the last 30 s (or your run, from its result) · in a replay: <kbd>Space</kbd> pause, <kbd>← →</kbd> skip, <kbd>C</kbd> camera, <kbd>F</kbd> photo</span>
       <kbd class="tonly">Touch</kbd><span class="tonly">Push the left pad all the way up to sprint · hold TUCK to tuck · tap the view to skip a lift · restart a run from Trails</span>
     </div>
     <div class="sec">Data</div>

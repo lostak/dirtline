@@ -18,6 +18,7 @@ named trail for a timed run against your own ghost.
 | In the air | W/S nose down/up, A/D spin, J whip | pad + WHIP |
 | Lift | E at the bottom station | tap the prompt |
 | Trails, map, riders, camera | T, M, P, C (Esc: back to the globe) | buttons top right |
+| Replay and photo | V (in a replay: Space, ← →, C, F) | replay button top right |
 
 Landing angle matters: match the slope you land on. Trail assist (on by default) helps hold the line on trails;
 auto-level in the air can be turned off for full control. Trees are solid.
@@ -28,6 +29,17 @@ Lifetime stats (distance, vertical, airtime, top speed, trails, places, tricks),
 trails, vertical, air, tricks, lifts, places, skill and riding together, and rider levels from XP. Achievements and
 levels unlock gear in the **Garage** (B): frames (incl. raw alloy, gold, chrome), jerseys, helmets and rims.
 Saved in this browser; shaped to sync to an account once sign-in lands.
+
+## Replays and photos
+
+The game records your riding (30 frames a second, the last 10 minutes, in memory only). Press **V** or the replay
+button for an instant replay of the last 30 seconds, or **Watch replay** on a result card for the whole run, exactly
+as long as its time. Scrub, pause, ¼× / ½× / 2× slow motion and fast forward, and pick a camera: Auto (a director
+cutting between chase, trailside, side and drone shots, the same shot for the same moment every time), Chase, Side,
+Trail(side), Drone, or Free (drag to orbit the rider, scroll or pinch to zoom). **Photo** (F) renders the moment at
+twice the screen's pixels with an optional caption (trail, place, speed, run clock); save it as a PNG or share it
+from your phone. The ride waits while you watch: the bike, the run clock and the ghost carry on from where they were.
+Pure logic in `src/replay.js` (`tests/replay.test.js`); the real game is driven in `tests/browser/replay.smoke.mjs`.
 
 ## Riding together
 
@@ -55,6 +67,7 @@ Static site, no build step (ES modules). GitHub Pages serves the repo root.
 - `src/terrain.js` streamed height field · `src/world.js` terrain meshes, imagery, trees, trail ribbons, jumps, lifts, backdrop
 - `src/trails.js` OSM parsing, difficulty, nearest-trail index, jump planning · `src/runs.js` routes, timed runs, ghosts, records
 - `src/bike.js` bike physics (pure, tested) · `src/model.js` bike + rider · `src/scene.js` renderer and sky
+- `src/replay.js` recording, playback, replay cameras, photo names and captions (pure, tested)
 - `src/progress.js` stats, achievements, levels, gear (pure, tested) · `src/profile.js` Rider panel and unlock toasts
 - `src/crew.js` rooms, crews, rider state, group runs (pure, tested) · `src/together.js` other riders in the game · `src/net/` realtime transport + shared Supabase client
 - `src/globe.js` MapLibre globe picker · `src/spots.js` featured parks · `src/main.js` UI, input, camera, loop
