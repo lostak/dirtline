@@ -73,6 +73,37 @@ test('TreadIndex gives the same height as checking every segment', () => {
   close(idx.height(g, 20, 0), g(20, 0), 0, 'ski run untouched');
 });
 
+test('TreadIndex on rolling ground stays within 2 cm of the exact tread, at one ground read a query', () => {
+  // bumps on a 7 m scale, like the bilinear DEM: the index's 2 m centreline stations vs treadAt's exact reads
+  let calls = 0;
+  const g = (x, z) => { calls++; return 30 + 0.35 * x + 1.2 * Math.sin(x / 7) * Math.cos(z / 9) + 0.6 * Math.sin(z / 5); };
+  const trails = [{ id: 'way/9', kind: 'mtb', width: 1.2, pts: [{ x: -40, z: -35 }, { x: -10, z: -6 }, { x: 0, z: 0 }, { x: 25, z: 31 }, { x: 45, z: 33 }] }];
+  const idx = new TreadIndex(trails);
+  const brute = (x, z) => {
+    let h = g(x, z), r = 0; const o = {}; const t = trails[0];
+    for (let i = 1; i < t.pts.length; i++) if (treadAt(g, t.pts[i - 1], t.pts[i], 0.6, TREAD.RUT.mtb, x, z, o)) { h = Math.max(h, o.h); r = Math.max(r, o.r); }
+    return h - r;
+  };
+  let worst = 0, n = 0;
+  for (let x = -40; x <= 45; x += 0.37) for (let z = -35; z <= 35; z += 0.41) { worst = Math.max(worst, Math.abs(idx.height(g, x, z) - brute(x, z))); n++; }
+  // (this field curves harder than the bilinear DEM ever does: 2 m stations keep the tread within 2 cm)
+  assert.ok(worst < 0.02, `largest difference ${worst} m`);
+  // once every segment is sampled, each query reads the ground once (the exact form reads it 4x per segment)
+  calls = 0;
+  for (let i = 0; i < 1000; i++) idx.height(g, -10 + i * 0.03, -6 + i * 0.03);
+  assert.equal(calls, 1000);
+});
+
+test('TreadIndex re-samples a segment when the terrain changes (epoch)', () => {
+  let lift = 0;
+  const g = (x) => 10 + 0.4 * x + lift;
+  const idx = new TreadIndex([line()]);
+  const a = idx.height(g, 0, 0, 1);
+  lift = 5;                                   // a better tile arrives: the ground under the trail moves
+  close(idx.height(g, 0, 0, 2), a + 5, 1e-9, 'new epoch: tread follows the new ground');
+  close(idx.height(g, 0.4, 3, 2), treadHeight(g, line().pts[0], line().pts[1], 0.65, TREAD.RUT.mtb, 0.4, 3), 1e-9, 'and matches the exact tread');
+});
+
 test('physics rides the tread: Terrain.height and the surface normal across a benched sidehill', () => {
   const T = new TestTerrain((x) => slope(0.4)(x));
   const raw = T.normal(0, 0);

@@ -4,17 +4,17 @@ import { lonToPx, latToPx, tileKey } from './geo.js';
 
 export class Terrain {
   constructor(frame, z = 14) {
-    this.frame = frame; this.z = z; this.tiles = new Map(); this.fast = new Map(); this.lastK = -1; this.lastT = null; this.fallback = 0; this.features = null; this.tread = null;
+    this.frame = frame; this.z = z; this.tiles = new Map(); this.fast = new Map(); this.lastK = -1; this.lastT = null; this.fallback = 0; this.features = null; this.tread = null; this.epoch = 0;
     this.groundFn = (x, z) => this.ground(x, z);
     // local x/z -> global pixel at zoom z: x is linear in lon; y needs the mercator formula (cheap enough)
     this.pxPerM = 256 * 2 ** z / 360 / frame.kx;
   }
   setTile(tx, ty, heights) {
     this.tiles.set(tileKey(this.z, tx, ty), heights);
-    this.fast.set(tx * 65536 + ty, heights); this.lastK = -1;
+    this.fast.set(tx * 65536 + ty, heights); this.lastK = -1; this.epoch++;
     if (this.tiles.size === 1) this.fallback = heights[128 * 256 + 128];
   }
-  dropTile(tx, ty) { this.tiles.delete(tileKey(this.z, tx, ty)); this.fast.delete(tx * 65536 + ty); this.lastK = -1; }
+  dropTile(tx, ty) { this.tiles.delete(tileKey(this.z, tx, ty)); this.fast.delete(tx * 65536 + ty); this.lastK = -1; this.epoch++; }
   hasTile(tx, ty) { return this.tiles.has(tileKey(this.z, tx, ty)); }
   toPx(x, z) {
     const f = this.frame;
@@ -39,13 +39,12 @@ export class Terrain {
     return (a * (1 - fu) + b * fu) * (1 - fv) + (c * (1 - fu) + d * fu) * fv;
   }
   ground(x, z) {
-    const [px, py] = this.toPx(x, z);
-    const h = this.atPx(px, py);
+    const f = this.frame, h = this.atPx(lonToPx(f.lon0 + x / f.kx, this.z), latToPx(f.lat0 - z / f.kz, this.z));
     return h == null ? this.fallback : h;
   }
   has(x, z) { const [px, py] = this.toPx(x, z); return this.tiles.has(tileKey(this.z, Math.floor(px / 256), Math.floor(py / 256))); }
   // natural ground with the trails' treads built into it (benched, outsloped, rutted)
-  base(x, z) { return this.tread ? this.tread.height(this.groundFn, x, z) : this.ground(x, z); }
+  base(x, z) { return this.tread ? this.tread.height(this.groundFn, x, z, this.epoch) : this.ground(x, z); }
   // + built features (jumps, rollers, berms)
   height(x, z) { return this.base(x, z) + (this.features ? this.features.height(x, z) : 0); }
   normal(x, z, e = 0.6) {
