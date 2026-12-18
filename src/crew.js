@@ -2,10 +2,12 @@
 // doesn't matter which pin or link you came in from); a crew is a private room behind a 6-letter
 // invite code. Riders send where they are as lat/lon + altitude, so two riders whose games were
 // started from different points still line up. Pure module: no DOM, no three.js.
+import { MeshTransport, linkTone, linkLabel } from './net/mesh.js';
 
 export const SEND_HZ = 6;            // while moving with someone close enough to draw you (free realtime quota: keep it lean)
 export const FAR_HZ = 2;             // moving, but everyone else is too far away to draw you: a map dot is enough
 export const IDLE_HZ = 1;            // standing still: just enough to stay visible
+export const DIRECT_HZ = 15;         // moving, near, over a direct peer link (costs the relay nothing)
 export const DRAW_M = 1800;          // riders further than this are listed, not drawn
 export const MAX_SHOWN = 24;         // nearest riders drawn; the rest only counted
 export const CELL = 0.1;             // degrees per public room cell
@@ -100,6 +102,7 @@ export const MIN_DELAY = 90, MAX_DELAY = 750;
 export const EXTRAP = 450;            // ms a rider keeps coasting with no fresh snapshot
 export const SNAP_MS = 90;            // faster than this (m/s) between two snapshots = a teleport
 const EASE = 140;                     // ms time constant for easing out a correction
+export const WOB_TAU = 4000;          // ms for the measured wobble to settle back after a late snapshot
 const BUF = 32;
 export class Interp {
   constructor() {
@@ -119,7 +122,10 @@ export class Interp {
     if (this.off == null) this.off = tr;
     else { this.off = Math.min(tr, this.off + Math.max(0, at - this.lastAt) * 0.0005); }
     const w = tr - this.off;                              // how late this one was, ms
-    this.wob = w > this.wob ? w : this.wob + (w - this.wob) * 0.04;   // jumps up at once, settles slowly
+    // jumps up at once, settles slowly: over seconds of wall time, not a count of snapshots, so a rider
+    // sending 15 a second over a direct link keeps as much slack for a hitch as one sending 6 over the relay
+    const k = 1 - Math.exp(-Math.max(0, at - this.lastAt) / WOB_TAU);
+    this.wob = w > this.wob ? w : this.wob + (w - this.wob) * k;
     if (last) { const g = s.t - last.t; if (g < 600) this.gap += (g - this.gap) * 0.25; }
     this.lastAt = at;
     if (last && Math.hypot(q.x - last.x, q.z - last.z, q.y - last.y) > SNAP_MS * Math.max(s.t - last.t, 100) / 1000) {
@@ -203,6 +209,13 @@ export function geoDist(aLat, aLon, bLat, bLon) {
 }
 
 // me: { id, name, frame, jersey }. makeTransport() gives a fresh transport per room.
+// A finished rider's line travels with their time (about 6 bytes per 0.2 s: a 3 minute run is ~7 kB,
+// far under the 256 kB broadcast limit, and sent only at the finish). Anything odd is dropped.
+export const GHOST_MAX = 16000;
+const GHOST_RE = /^-?\d{1,3}\.\d+,-?\d{1,3}\.\d+\|[A-Za-z0-9_-]+$/;
+export function cleanGhost(g) { return typeof g === 'string' && g.length <= GHOST_MAX && GHOST_RE.test(g) ? g : null; }
+const finMsg = (key, r) => (r.ghost ? { type: 'fin', key, time: r.time, g: r.ghost } : { type: 'fin', key, time: r.time });
+
 export class Crew {
   constructor(makeTransport, me, opts = {}) {
     this.makeTransport = makeTransport; this.me = { ...me };
@@ -215,13 +228,50 @@ export class Crew {
     this.cell = null; this.crew = null; this.room = null; this.t = null;
     this.lastSend = 0; this.lastMoved = 0; this.joining = null;
     this.status = 'off';             // off | joining | live | reconnecting
-    this.downSince = 0; this.away = false; this.lastState = null; this.known = new Set(); this.knownUntil = 0;
+    this.downSince = 0; this.away = false; this.lastState = null; this.known = new Set(); this.knownUntil = 0; this.asked = new Map();
     this.later = opts.later || ((fn, ms) => setTimeout(fn, ms));
     this.ears = new Map();           // room → listen-only transport for a neighbouring public cell
     this.lists = new Map();          // transport → its latest presence list (main + ears, merged in syncPeers)
     this.mainIds = new Set();        // riders in our own room (not just a neighbouring one)
     this.earRetry = new Map();       // room → clock time before which a failed ear isn't retried
+    this.lastDirect = 0;
+    // Direct peer links (WebRTC) to nearby riders, with the rooms above as relay + signalling. Off where
+    // there's no WebRTC (node tests) or when opts.mesh === false.
+    const RTC = opts.RTC !== undefined ? opts.RTC : globalThis.RTCPeerConnection;
+    this.mesh = null;
+    if (opts.mesh !== false && typeof RTC === 'function') {
+      const relay = this.relay = { kind: 'crew', handlers: [], peerHandlers: [], statusHandlers: [],
+        async join() {}, leave() {}, send: (m) => { if (this.t) this.t.send(m); },
+        onMessage(fn) { relay.handlers.push(fn); }, onPeers(fn) { relay.peerHandlers.push(fn); }, onStatus(fn) { relay.statusHandlers.push(fn); } };
+      this.mesh = new MeshTransport(relay, { RTC, clock: this.clock, auto: opts.meshAuto !== false, timers: opts.timers, rng: opts.rng, want: (id) => this.wantLink(id) });
+      this.mesh.onMessage((m, from) => this.receive(m, from));
+      this.mesh.onLinks(() => this.onChange('links'));
+    }
   }
+  // the relay brought a message: through the mesh (drops copies, handles link set-up), or straight in
+  inbound(m, from) {
+    if (this.mesh) { for (const h of this.relay.handlers) h(m, from); } else this.receive(m, from);
+  }
+  // a direct link is worth it to riders close enough to be drawn (their first state comes straight
+  // after they're listed, so wait for it). Far riders in a neighbouring cell may not even hear our room.
+  wantLink(id) {
+    const p = this.peers.get(id), l = p && p.interp && p.interp.latest, me = this.lastState;
+    return !!(l && me) && geoDist(me.lat, me.lon, l.lat, l.lon) <= DRAW_M + 200;
+  }
+  meshPeers() {
+    if (!this.mesh) return;
+    if (this.t && !this.mesh.joined) { this.mesh.me = this.me; this.mesh.join(this.room, this.me); }
+    const list = [...this.peers.values()].map((p) => ({ id: p.id, name: p.name }));
+    for (const h of this.relay.peerHandlers) h(list);
+  }
+  // how each rider is reached: { route: direct|relay, rtt, loss, linking, tone, label }
+  link(id) {
+    const l = this.mesh ? this.mesh.link(id) : { route: 'relay', rtt: null, loss: 0 };
+    const p = this.peers.get(id), stale = !!(p && p.recv != null && this.clock() - p.recv > 5000 && !(p.interp && p.interp.latest && p.interp.latest.away));
+    const out = { ...l, stale };
+    return { ...out, tone: linkTone(out), label: linkLabel(out) };
+  }
+  directTo(id) { return !!(this.mesh && this.mesh.link(id).route === 'direct'); }
   get count() { return this.peers.size + 1; }
   get joined() { return !!this.t; }
 
@@ -273,7 +323,7 @@ export class Crew {
   dropEars() { for (const [r, t] of [...this.ears]) this.dropEar(r, t); }
   owns(t) { if (this.t === t) return true; for (const e of this.ears.values()) if (e === t) return true; return false; }
   wireLink(t) {
-    t.onMessage((m, from) => { if (this.owns(t)) this.receive(m, from); });
+    t.onMessage((m, from) => { if (this.owns(t)) this.inbound(m, from); });
     t.onPeers((list) => { if (this.owns(t)) this.syncPeers(list, t); });
     if (t.onStatus) t.onStatus((st) => { if (this.t === t) this.setStatus(st); });
   }
@@ -284,7 +334,7 @@ export class Crew {
     await this.switchTo(roomFor({ cell: this.cell, crew: this.crew }));
   }
   async switchTo(room) {
-    this.leaveRoom();
+    this.leaveRoom(true);
     this.room = room;
     const t = this.makeTransport();
     this.wireLink(t);
@@ -304,6 +354,7 @@ export class Crew {
     this.status = st;
     if (st === 'reconnecting') this.downSince = this.clock();
     if (st === 'live' && was === 'reconnecting') { this.lastSend = -Infinity; this.reannounce(); }   // back: catch everyone up
+    if (this.mesh && (st === 'live' || st === 'reconnecting')) this.mesh.setStatus(st);   // direct links carry on while the relay is down
     this.onChange('status', st);
   }
   // Called every frame: a room stuck reconnecting (the library's own retries gave up, or the socket died
@@ -313,7 +364,9 @@ export class Crew {
     this.healing = true;
     return this.switchTo(this.room).catch(() => { this.downSince = this.clock(); }).finally(() => { this.healing = false; });
   }
-  leaveRoom() {
+  // keepLinks: switching rooms (a new cell, a rebuild) keeps direct links to riders who are still near
+  leaveRoom(keepLinks = false) {
+    if (!keepLinks && this.mesh && this.mesh.joined) this.mesh.leave();
     if (this.t) { try { this.t.leave(); } catch { /* gone */ } }
     for (const t of this.ears.values()) { try { t.leave(); } catch { /* gone */ } }
     this.ears.clear(); this.lists.clear(); this.mainIds.clear();
@@ -321,6 +374,14 @@ export class Crew {
     if (this.peers.size) { this.known = new Set(this.peers.keys()); this.knownUntil = this.clock() + 15000; this.peers.clear(); this.onChange('peers'); }
   }
   leave() { this.leaveRoom(); this.cell = null; this.group = null; }
+  // who we are, for a rider whose presence list hasn't got us (see 'who')
+  card() { const m = this.me; return { name: m.name, frame: m.frame, jersey: m.jersey, helmet: m.helmet, rims: m.rims }; }
+  ask(id) {
+    const now = this.clock();
+    if (this.asked.get(id) > now) return;
+    this.asked.set(id, now + 4000);          // the answer can drop too: ask again while still nameless
+    this.send({ type: 'who' }, id);
+  }
   rename(name, colors = {}) { Object.assign(this.me, { name }, colors); if (this.t) this.t.update(this.me); }
 
   // Who's here: the union of our room's presence and every neighbouring room we listen to. src is the
@@ -335,7 +396,13 @@ export class Crew {
     }
     list = [...merged.values()];
     const ids = new Set(list.map((p) => p.id)), joined = [], left = [];
-    for (const [id, p] of this.peers) if (!ids.has(id)) { this.peers.delete(id); if (p.main) left.push(p.name); }
+    const now = this.clock();
+    for (const [id, p] of this.peers) {
+      if (ids.has(id)) continue;
+      // heard but never listed (their presence hasn't reached us): keep them while they keep sending
+      if ((p.unlisted || this.directTo(id)) && heard(p, now)) continue;
+      this.peers.delete(id); if (p.main) left.push(p.name);
+    }
     const fresh = [];
     for (const p of list) {
       if (!p || !p.id) continue;
@@ -347,13 +414,14 @@ export class Crew {
         // not news: back after our own reconnect, or only heard in a neighbouring cell (they're near, not here)
         if (!(this.known.has(p.id) && this.clock() < this.knownUntil) && this.mainIds.has(p.id)) joined.push(p.name);
       }
-      else Object.assign(cur, { name: String(p.name || cur.name).slice(0, 16), ...look });
+      else Object.assign(cur, { name: String(p.name || cur.name).slice(0, 16), ...look, unlisted: false });
       this.peers.get(p.id).main = this.mainIds.has(p.id);
     }
     const g = this.group;   // a call or a time that arrived before we knew who sent it: name it now
     if (g) { const p = this.peers.get(g.byId); if (p) g.by = p.name; for (const [id, r] of g.results) { const q = this.peers.get(id); if (q) r.name = q.name; } }
     if (fresh.length) this.lastSend = -Infinity;   // say where you are straight away, don't make them wait
     for (const id of fresh) this.reannounce(id);
+    this.meshPeers();
     for (const n of joined) this.addFeed({ name: n, text: 'joined', kind: 'join' });
     for (const n of left) this.addFeed({ name: n, text: 'left', kind: 'leave' });
     this.onChange('peers');
@@ -362,9 +430,20 @@ export class Crew {
     const p = this.peers.get(from), name = p ? p.name : 'A rider';
     if (m.type === 's') {
       const s = decodeState(m.d); if (!s) return;
-      let q = p; if (!q) { q = { id: from, name: 'Rider', interp: new Interp() }; this.peers.set(from, q); }
+      let q = p; if (!q) { q = { id: from, name: 'Rider', interp: new Interp(), unlisted: true }; this.peers.set(from, q); this.meshPeers(); this.onChange('peers'); }
       if (q.interp.push(s, this.clock()) && s.race) raceLog(q, s.race);
       q.recv = this.clock();
+      if (q.unlisted && !q.named) this.ask(from);
+    } else if (m.type === 'who') {           // someone hears us but doesn't know who we are
+      this.send({ type: 'me', me: this.card() }, from);
+      this.reannounce(from);
+    } else if (m.type === 'me') {
+      const c = m.me || {};
+      if (p && typeof c.name === 'string' && c.name) {
+        Object.assign(p, { name: c.name.slice(0, 16), frame: str(c.frame), jersey: str(c.jersey), helmet: str(c.helmet), rims: str(c.rims), named: true });
+        const g = this.group; if (g) { if (g.byId === from) g.by = p.name; const r = g.results.get(from); if (r) r.name = p.name; }
+        this.onChange('peers');
+      }
     } else if (m.type === 'group') {
       const at = groupStart(m, this.now()); if (at == null || typeof m.key !== 'string') return;
       const key = m.key.slice(0, 120);
@@ -378,8 +457,12 @@ export class Crew {
     } else if (m.type === 'fin') {
       const g = this.group, time = Number(m.time);
       if (!g || m.key !== g.key || !(time > 0 && time < 3600)) return;
-      if (g.results.has(from) && g.results.get(from).time === time) return;   // a repeat
-      g.results.set(from, { name, time });
+      const ghost = cleanGhost(m.g), had = g.results.get(from);
+      if (had && had.time === time) {                                        // a repeat: only a ghost can be new
+        if (ghost && !had.ghost) { had.ghost = ghost; this.onChange('group'); }
+        return;
+      }
+      g.results.set(from, ghost ? { name, time, ghost } : { name, time });
       this.addFeed({ name, text: `finished ${g.name} in ${fmt(time)}`, kind: 'fin' });
       this.onChange('group');
     } else if (m.type === 'say') {
@@ -398,19 +481,35 @@ export class Crew {
     if (!this.t || !this.peers.size) return;
     const now = this.clock();
     if (s.speed > 0.5 || s.air || s.lift) this.lastMoved = now;
-    const hz = now - this.lastMoved >= 2000 ? IDLE_HZ : this.nearest(s.lat, s.lon) <= DRAW_M + 200 ? SEND_HZ : FAR_HZ;
-    if (now - this.lastSend < 1000 / hz) return;
-    this.lastSend = now;
-    this.t.send({ type: 's', d: encodeState(s, now) });
+    const idle = now - this.lastMoved >= 2000, near = !idle && this.nearest(s.lat, s.lon) <= DRAW_M + 200;
+    const hz = idle ? IDLE_HZ : near ? SEND_HZ : FAR_HZ;
+    if (!this.mesh) {
+      if (now - this.lastSend < 1000 / hz) return;
+      this.lastSend = now;
+      this.t.send({ type: 's', d: encodeState(s, now) });
+      return;
+    }
+    // riders on direct links get the full rate; the relay carries states only for riders it alone reaches
+    const k = this.mesh.relayPeers(), direct = this.peers.size - k;
+    const dDirect = direct > 0 && now - this.lastDirect >= 1000 / (near ? DIRECT_HZ : hz);
+    const dRelay = k > 0 && now - this.lastSend >= 1000 / hz;
+    if (!dDirect && !dRelay) return;
+    if (dDirect) this.lastDirect = now;
+    if (dRelay) this.lastSend = now;
+    this.mesh.send({ type: 's', d: encodeState(s, now) }, { direct: dDirect, relay: dRelay });
   }
   // The tab went to the background (phone: switched apps) or came back. Frames stop while hidden, so
   // say so now: the others keep you parked where you are instead of dropping you as gone quiet.
   setAway(on) {
     on = !!on; if (on === this.away) return;
     this.away = on;
-    if (this.t && this.peers.size && this.lastState) { this.lastSend = this.clock(); this.t.send({ type: 's', d: encodeState({ ...this.lastState, speed: 0, away: on }, this.clock()) }); }
+    if (this.t && this.peers.size && this.lastState) { this.lastSend = this.lastDirect = this.clock(); this.send({ type: 's', d: encodeState({ ...this.lastState, speed: 0, away: on }, this.clock()) }); }
   }
-  send(msg, to) { if (this.t) this.t.send(to ? { ...msg, to } : msg); }
+  send(msg, to) {
+    if (!this.t) return;
+    const m = to ? { ...msg, to } : msg;
+    if (this.mesh && this.mesh.joined) this.mesh.send(m); else this.t.send(m);
+  }
   // Catch a newcomer (or everyone, after a reconnect) up on the group run: the caller repeats the call
   // while the gate is still to drop, and everyone repeats their own finish time.
   reannounce(to) {
@@ -418,7 +517,7 @@ export class Crew {
     const now = this.now();
     if (g.byId === this.me.id && now < g.at + 20000) this.send({ type: 'group', key: g.key, name: g.name, at: g.at, in: g.at - now }, to);
     const mine = g.results.get(this.me.id);
-    if (mine) this.send({ type: 'fin', key: g.key, time: mine.time }, to);
+    if (mine) this.send(finMsg(g.key, mine), to);
   }
   // metres to the closest other rider (0 when one hasn't said where they are yet: assume close)
   nearest(lat, lon) {
@@ -435,7 +534,7 @@ export class Crew {
     this.send({ type: 'say', i });
     return SAYINGS[i];
   }
-  react(e) { if (!REACTIONS.includes(e)) return; this.addFeed({ name: this.me.name, text: e, kind: 'react', self: true }); if (this.t) this.t.send({ type: 'react', e }); }
+  react(e) { if (!REACTIONS.includes(e)) return; this.addFeed({ name: this.me.name, text: e, kind: 'react', self: true }); this.send({ type: 'react', e }); }
 
   // Group runs: anyone calls one on a trail; the gate drops for everyone at the same wall-clock time.
   callGroup(key, name, lead = GROUP_LEAD) {
@@ -446,12 +545,16 @@ export class Crew {
     return this.group;
   }
   groupOver() { const g = this.group; return !g || this.now() > g.at + 15 * 60000; }
-  finish(key, time) {
+  // ghost: the run's line, packed (see online.js packGhost) so crew mates can race it; optional
+  finish(key, time, ghost) {
     const g = this.group;
     if (!g || g.key !== key || !g.joined) return null;
-    g.results.set(this.me.id, { name: this.me.name, time, you: true });
-    this.send({ type: 'fin', key, time });
-    this.later(() => { if (this.group === g) this.send({ type: 'fin', key, time }); }, 2000);   // broadcasts can drop: say it twice
+    if (g.results.has(this.me.id)) return null;          // the group result is your first finish; later laps are your own
+    const mine = { name: this.me.name, time, you: true }, gh = cleanGhost(ghost);
+    if (gh) mine.ghost = gh;
+    g.results.set(this.me.id, mine);
+    this.send(finMsg(key, mine));
+    this.later(() => { if (this.group === g) this.send(finMsg(key, mine)); }, 2000);   // broadcasts can drop: say it twice
     this.onChange('group');
     return this.standings();
   }
@@ -484,7 +587,10 @@ export class Crew {
     const out = [];
     for (const p of this.peers.values()) {
       const last = p.interp.latest; if (!last) continue;
-      if (now - (p.recv || 0) > (last.away ? AWAY_KEEP : QUIET_MS)) continue;   // gone quiet: don't draw a frozen rider
+      if (!heard(p, now)) {                                                      // gone quiet: don't draw a frozen rider
+        if (p.unlisted) { this.peers.delete(p.id); this.asked.delete(p.id); this.onChange('peers'); }   // and nothing else says they're here
+        continue;
+      }
       const st = p.interp.sample(now);
       if (st) st.away = last.away;
       if (st) out.push({ id: p.id, name: p.name, frame: p.frame, jersey: p.jersey, helmet: p.helmet, rims: p.rims, s: st });
@@ -523,4 +629,7 @@ export function groupStart(m, now) {
   if (t == null || t < now - 20000 || t > now + 60000) return null;
   return t;
 }
+// still heard from: sent something lately (an away rider gets much longer: their tab is asleep)
+const heard = (p, now) => { const l = p.interp && p.interp.latest; return now - (p.recv || 0) <= (l && l.away ? AWAY_KEEP : QUIET_MS); };
+const str = (v) => String(v ?? '').slice(0, 24);
 function fmt(t) { const m = Math.floor(t / 60), s = t - m * 60; return `${m}:${s < 10 ? '0' : ''}${s.toFixed(2)}`; }

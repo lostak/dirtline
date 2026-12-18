@@ -39,6 +39,8 @@ export class LocalTransport {
   leave() { if (!this.listening) this.post({ type: 'bye' }); clearInterval(this.beat); if (this.ch) this.ch.close(); this.ch = null; this.peers.clear(); }
 }
 
+export const TRACK_CHECK_MS = 4000;   // after a track, look for ourselves in the presence list this long later
+
 export class SupabaseTransport {
   constructor(client) { this.kind = 'online'; this.client = client; this.handlers = []; this.peerHandlers = []; this.statusHandlers = []; }
   async join(room, me, o = {}) {
@@ -57,7 +59,7 @@ export class SupabaseTransport {
       const t = setTimeout(() => rej(new Error('TIMED_OUT')), 12000);
       ch.subscribe((s) => {
         if (this.ch !== ch) return;                          // left already
-        if (s === 'SUBSCRIBED') { clearTimeout(t); joined = true; if (!this.listening) Promise.resolve(ch.track(this.me)).catch(() => {}); this.status('live'); res(); }
+        if (s === 'SUBSCRIBED') { clearTimeout(t); joined = true; if (!this.listening) this.track(); this.status('live'); res(); }
         else if (s === 'CHANNEL_ERROR' || s === 'TIMED_OUT' || s === 'CLOSED') { if (joined) this.status('reconnecting'); else { clearTimeout(t); rej(new Error(s)); } }
       });
     });
@@ -65,13 +67,35 @@ export class SupabaseTransport {
   status(s) { if (s !== this.st) { this.st = s; for (const h of this.statusHandlers) h(s); } }
   onStatus(fn) { this.statusHandlers.push(fn); }
   send(msg) { if (this.ch) this.ch.send({ type: 'broadcast', event: 'm', payload: { ...msg, from: this.me.id } }); }
-  update(me) { this.me = me; if (this.ch && !this.listening) Promise.resolve(this.ch.track(me)).catch(() => {}); }
+  update(me) { this.me = me; if (this.ch && !this.listening) this.track(); }
   listen(on) {
     if (on === this.listening) return;
     this.listening = on;
-    const ch = this.ch; if (ch) Promise.resolve().then(() => (on ? ch.untrack() : ch.track(this.me))).catch(() => {});
+    const ch = this.ch; if (!ch) return;
+    if (on) { clearTimeout(this.checkT); Promise.resolve().then(() => ch.untrack()).catch(() => {}); } else this.track();
+  }
+  // Put us in the room's presence list, and make sure it took: our own entry shows up in the channel's
+  // presence state once the server has it. Seen live: a rider's track was silently lost, so the others
+  // only knew them from their states. If we're still missing after a few seconds, track again
+  // (backing off to 30 s). this.tracks counts attempts, this.trackRes is the server's last answer.
+  track() {
+    const ch = this.ch; if (!ch || this.listening) return;
+    this.tracks = (this.tracks || 0) + 1;
+    let r; try { r = ch.track(this.me); } catch (e) { r = Promise.reject(e); }
+    Promise.resolve(r).then((v) => { this.trackRes = v; }, (e) => { this.trackRes = `error: ${e && e.message}`; });
+    clearTimeout(this.checkT);
+    const wait = Math.min(30000, TRACK_CHECK_MS * 2 ** Math.min(4, (this.retracks || 0)));
+    this.checkT = setTimeout(() => this.checkListed(), wait);
+    if (this.checkT && this.checkT.unref) this.checkT.unref();
+  }
+  listed() { const ch = this.ch; try { return !!(ch && this.me && ch.presenceState()[this.me.id]); } catch { return false; } }
+  checkListed() {
+    if (!this.ch || this.listening || this.st === 'reconnecting') return;
+    if (this.listed()) { this.retracks = 0; return; }
+    this.retracks = (this.retracks || 0) + 1;
+    this.track();
   }
   onMessage(fn) { this.handlers.push(fn); }
   onPeers(fn) { this.peerHandlers.push(fn); }
-  leave() { if (this.ch) { const ch = this.ch; this.ch = null; Promise.resolve().then(() => ch.untrack()).catch(() => {}); Promise.resolve(this.client.removeChannel(ch)).catch(() => {}); } }
+  leave() { clearTimeout(this.checkT); if (this.ch) { const ch = this.ch; this.ch = null; Promise.resolve().then(() => ch.untrack()).catch(() => {}); Promise.resolve(this.client.removeChannel(ch)).catch(() => {}); } }
 }
