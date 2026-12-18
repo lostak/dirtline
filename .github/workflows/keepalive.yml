@@ -1,0 +1,25 @@
+name: Keep online play awake
+# Free Supabase projects pause after 7 days of too little database activity. Two tiny reads a day
+# keep Dirtline's project (leaderboards, accounts, riding together) awake. Public repo: Actions minutes
+# are free. Manual runs: Actions tab, "Run workflow".
+on:
+  schedule:
+    - cron: '41 4,16 * * *'
+  workflow_dispatch:
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            scripts/keepalive.mjs
+            src/online.js
+            package.json
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Ping Supabase
+        run: node scripts/keepalive.mjs
