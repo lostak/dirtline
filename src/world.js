@@ -16,7 +16,7 @@ import { planDetail, DetailIndex } from './detail.js';
 import { TrailDetailView, rockGeometry } from './rocks.js';
 import { TrailIndex, FeatureIndex, TreadIndex, TREAD, planFeatures, featureHeight, featureProfile, DIFF, UNRATED, pointAt } from './trails.js';
 
-const Z = 14, BZ = 11;
+const Z = 14, BZ = 11, BUILD_MS = 3;   // BUILD_MS: building chunks built per frame, at most this long
 // trail ribbons ride this far above the surface the tyres touch (was 0.1 m: the wheels looked sunk into the dirt)
 export const RIBBON_LIFT = 0.025;
 
@@ -362,6 +362,7 @@ export class World {
   }
   // is (x, y, z) inside a tree's crown? (for the camera: checks the neighbouring cells too, crowns are wide)
   treeBlock(x, y, z) {
+    if (this.buildings && this.buildings.block(x, y, z)) return true;
     const cx = Math.floor(x / 8), cz = Math.floor(z / 8);
     for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) for (let src = 0; src < 2; src++) {
       const a = src ? this.forest && this.forest.cell(cx + dx, cz + dz) : this.treeGrid.get((cx + dx) * 73856093 ^ (cz + dz) * 19349663);
@@ -375,7 +376,9 @@ export class World {
     }
     return false;
   }
+  // truthy when the rider runs into a trunk, or 'wall' for a building
   treeHit(x, y, z) {
+    if (this.buildings && this.buildings.hit(x, y, z)) return 'wall';
     const cx = Math.floor(x / 8), cz = Math.floor(z / 8);
     for (let src = 0; src < 2; src++) {
       const a = src ? this.forest && this.forest.cell(cx, cz) : this.treeGrid.get(cx * 73856093 ^ cz * 19349663);
@@ -418,11 +421,13 @@ export class World {
     if (this.disposed) return;
     // water: (re)built when its data arrives and whenever terrain tiles change while some of it still waits
     this.water.update(this.scene.fog && this.scene.fog.color);
+    const g = this.groundOrNull ||= (wx, wz) => (this.terrain.has(wx, wz) ? this.terrain.ground(wx, wz) : null);
     if ((this.water.dirty || this.buildings.dirty) && this.terrain.epoch !== this.waterEpoch) {
       this.waterEpoch = this.terrain.epoch;
-      const g = (wx, wz) => (this.terrain.has(wx, wz) ? this.terrain.ground(wx, wz) : null);
-      this.water.build(g); this.buildings.build(g);
+      if (this.water.dirty) this.water.build(g);
+      this.buildings.touch();
     }
+    if (this.buildings.queue.length) this.buildings.build(g, BUILD_MS);   // a few ms a frame: big villages never stall
     (this.focus ||= { x: 0, z: 0 }).x = x; this.focus.z = z;
     const c = tileAt(this.frame, Z, x, z);
     const moved = !this.center || c.tx !== this.center.tx || c.ty !== this.center.ty;

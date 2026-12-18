@@ -155,10 +155,12 @@ export class WaterIndex {
       }
     }
   }
-  wet(x, z) {
+  wet(x, z) { return this.at(x, z) !== null; }
+  // the polygon (x, z) is in, or null
+  at(x, z) {
     const a = this.map.get(Math.floor(x / this.cell) * 73856093 ^ Math.floor(z / this.cell) * 19349663);
-    if (a) for (const p of a) if (inPoly(p, x, z)) return true;
-    return false;
+    if (a) for (const p of a) if (inPoly(p, x, z)) return p;
+    return null;
   }
 }
 
