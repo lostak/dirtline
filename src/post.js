@@ -2,8 +2,30 @@
 // warm highlights and cool shadows), a soft vignette, and sun glare that only shows when the sun's
 // spot on screen is actually open sky (sampled from the frame, so a ridge or a tree blocks it), and a speed
 // blur at the edges of the view when you're flying (post.blur, 0..1, set by the game from your speed).
-// The scene renders into a half-float target with MSAA; tone mapping and sRGB happen here.
+// The scene renders into a half-float target with MSAA; tone mapping and sRGB happen here. Light shafts: below.
 import * as THREE from '../vendor/three.module.min.js';
+import { RAYS } from './scene.js';
+
+// Light shafts (god rays): a quarter-size pass marches from each pixel toward the sun's spot on screen and adds up
+// how much open, bright sky it crosses (the frame itself is the occluder: trees, ridges and the rider block it),
+// fading with each step. Added in the sun's glare colour at the preset's strength (RAYS, scene.js LIGHTS).
+export const SHAFTS = { STEPS: 28, SCALE: 4, DECAY: 0.955, REACH: 0.85, LUM: [1.0, 2.6], FALL: 1.4, GAIN: 1.6 };
+// the march's weights, step by step (JS twin): later steps (nearer the sun) count for less
+export const shaftWeights = () => { const w = []; let k = 1; for (let i = 0; i < SHAFTS.STEPS; i++) { w.push(k); k *= SHAFTS.DECAY; } return w; };
+export const SHAFT_FRAG = `uniform sampler2D tScene; uniform vec3 sun; uniform float aspect; varying vec2 vUv;
+  void main() {
+    if (sun.z <= 0.0) { gl_FragColor = vec4(0.0); return; }
+    vec2 d = (sun.xy - vUv) * ${SHAFTS.REACH.toFixed(2)} / ${SHAFTS.STEPS.toFixed(1)}, uv = vUv;
+    float w = 1.0, acc = 0.0;
+    for (int i = 0; i < ${SHAFTS.STEPS}; i++) {
+      uv += d;
+      vec3 s = texture2D(tScene, clamp(uv, 0.001, 0.999)).rgb;
+      acc += smoothstep(${SHAFTS.LUM[0].toFixed(2)}, ${SHAFTS.LUM[1].toFixed(2)}, dot(s, vec3(0.2126, 0.7152, 0.0722))) * w;
+      w *= ${SHAFTS.DECAY.toFixed(3)};
+    }
+    float r = length((vUv - sun.xy) * vec2(aspect, 1.0));
+    gl_FragColor = vec4(vec3(acc / ${SHAFTS.STEPS.toFixed(1)} * exp(-r * ${SHAFTS.FALL.toFixed(2)})), 1.0);
+  }`;
 
 export class Post {
   constructor(renderer) {
@@ -14,11 +36,14 @@ export class Post {
     this.rt.resolveDepthBuffer = false; this.rt.resolveStencilBuffer = false;
     this.mat = new THREE.ShaderMaterial({
       toneMapped: true, depthTest: false, depthWrite: false,
-      uniforms: { tScene: { value: this.rt.texture }, blur: { value: 0 }, sun: { value: new THREE.Vector3(0, 0, -1) }, aspect: { value: 1 }, glare: { value: new THREE.Color(1, 0.9, 0.75) } },
+      uniforms: { tScene: { value: this.rt.texture }, blur: { value: 0 }, sun: { value: new THREE.Vector3(0, 0, -1) }, aspect: { value: 1 }, glare: { value: new THREE.Color(1, 0.9, 0.75) }, tShafts: { value: null }, rays: { value: 0 } },
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
       fragmentShader: `uniform sampler2D tScene; uniform float blur; uniform vec3 sun; uniform float aspect; uniform vec3 glare; varying vec2 vUv;
+        uniform sampler2D tShafts; uniform float rays;
         void main() {
           vec3 c = texture2D(tScene, vUv).rgb;
+          // light shafts, before the grade so they take its warmth
+          if (rays > 0.0 && sun.z > 0.0) c += glare * texture2D(tShafts, vUv).r * rays * sun.z * ${SHAFTS.GAIN.toFixed(2)};
           // speed blur: at pace the edges of the view streak toward the centre; the middle stays sharp
           if (blur > 0.001) {
             vec2 toC = (vec2(0.5) - vUv);
@@ -53,7 +78,17 @@ export class Post {
     this.scene = new THREE.Scene(); this.scene.add(this.quad);
     this.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     this.v = new THREE.Vector3();
+    this.shaftRT = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
+    this.shaftMat = new THREE.ShaderMaterial({
+      depthTest: false, depthWrite: false,
+      uniforms: { tScene: { value: this.rt.texture }, sun: this.mat.uniforms.sun, aspect: this.mat.uniforms.aspect },
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: SHAFT_FRAG,
+    });
+    this.mat.uniforms.tShafts.value = this.shaftRT.texture;
   }
+  // shafts are drawn this frame: the preset has them and the sun is ahead
+  shaftsOn() { return RAYS[0] > 0 && this.mat.uniforms.sun.value.z > 0; }
   set blur(v) { this.mat.uniforms.blur.value = v; }
   get blur() { return this.mat.uniforms.blur.value; }
   // draw(target): how the frame is drawn (scene.js draw: the far view, then the scene); default one plain pass
@@ -67,7 +102,14 @@ export class Post {
     this.mat.uniforms.sun.value.set(p.x * 0.5 + 0.5, p.y * 0.5 + 0.5, fwd > 0 && p.z < 1 ? Math.min(1, fwd * 1.5) : 0);
     this.mat.uniforms.aspect.value = this.size.x / this.size.y;
     if (draw) draw(this.rt); else { r.setRenderTarget(this.rt); r.render(scene, camera); }
+    this.mat.uniforms.rays.value = this.shaftsOn() ? RAYS[0] : 0;
+    if (this.mat.uniforms.rays.value > 0) {
+      const w = Math.max(1, Math.round(this.size.x / SHAFTS.SCALE)), h = Math.max(1, Math.round(this.size.y / SHAFTS.SCALE));
+      if (this.shaftRT.width !== w || this.shaftRT.height !== h) this.shaftRT.setSize(w, h);
+      this.quad.material = this.shaftMat; r.setRenderTarget(this.shaftRT); r.render(this.scene, this.cam);
+      this.quad.material = this.mat;
+    }
     r.setRenderTarget(null); r.render(this.scene, this.cam);
   }
-  dispose() { this.rt.dispose(); this.mat.dispose(); this.quad.geometry.dispose(); }
+  dispose() { this.rt.dispose(); this.shaftRT.dispose(); this.mat.dispose(); this.shaftMat.dispose(); this.quad.geometry.dispose(); }
 }
