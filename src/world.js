@@ -15,6 +15,7 @@ import { decodeTile } from './mvt.js';
 import { loadPeaks, PEAKS } from './peaks.js';
 import { photoGlsl } from './phototrue.js';
 import { WET_U, WET_PARS, WET_SKY, WET_SHEEN, RAIN, wettenAs } from './rain.js';
+import { COVER_PARS, COVER_MAP, COVER_BUMP } from './groundcover.js';
 import { Forest, FOREST } from './forest.js';
 import { Crags, CRAGS } from './crags.js';
 import { FARV, ringSquare, farEdge } from './farview.js';
@@ -32,8 +33,8 @@ export const QUALITY = {
   // seg: grid per ring (2^k; the mesh itself is adaptive, src/rtin.js). tol: metres off the true ground allowed
   // near the rider, and per metre of distance beyond (0.0012 ≈ 1 px at 1080p and a 56° view)
   low: { radius: 2, seg: [256, 128, 32, 16], tol: [0.05, 0.0028], treeChunks: 1, img: [2, 1, 0, 0], treeRings: 1, treeMax: 1400, treeSpacing: 9, shadows: false, dpr: 1.0, aniso: 4, backdrop: 1, shade: false, far: 0, forest: FOREST.low, crags: CRAGS.low, rocksR: 30 },
-  medium: { radius: 2, seg: [256, 256, 64, 32], tol: [0.045, 0.0018], img: [2, 2, 1, 0], treeRings: 1, treeMax: 2600, treeSpacing: 7.5, shadows: false, dpr: 1.5, aniso: 8, backdrop: 1, shade: true, far: 1, post: true, forest: FOREST.medium, crags: CRAGS.medium, rocksR: 45 },
-  high: { radius: 3, seg: [256, 256, 64, 32], tol: [0.04, 0.0012], img: [3, 2, 1, 0], treeRings: 1, treeMax: 4500, treeSpacing: 6.5, shadows: true, dpr: 2, aniso: 8, backdrop: 1, shade: true, far: 2, post: true, forest: FOREST.high, crags: CRAGS.high, rocksR: 65 },
+  medium: { radius: 2, seg: [256, 256, 64, 32], tol: [0.045, 0.0018], img: [2, 2, 1, 0], treeRings: 1, treeMax: 2600, treeSpacing: 7.5, shadows: false, dpr: 1.5, aniso: 8, backdrop: 1, shade: true, far: 1, post: true, cover: true, forest: FOREST.medium, crags: CRAGS.medium, rocksR: 45 },
+  high: { radius: 3, seg: [256, 256, 64, 32], tol: [0.04, 0.0012], img: [3, 2, 1, 0], treeRings: 1, treeMax: 4500, treeSpacing: 6.5, shadows: true, dpr: 2, aniso: 8, backdrop: 1, shade: true, far: 2, post: true, cover: true, forest: FOREST.high, crags: CRAGS.high, rocksR: 65 },
 };
 
 // ---------- shared materials ----------
@@ -61,8 +62,10 @@ function detailTexture() {
 
 const placeholder = (() => { const t = new THREE.DataTexture(new Uint8Array([92, 104, 70, 255]), 1, 1); t.needsUpdate = true; t.colorSpace = THREE.SRGBColorSpace; return t; })();
 
-export function groundMaterial(hole) {
+// cover: paint the surface detail the photo is too coarse to show, near the rider (src/groundcover.js)
+export function groundMaterial(hole, cover = false) {
   const m = new THREE.MeshLambertMaterial({ map: placeholder });
+  if (cover) m.defines = { GROUND_COVER: '' };
   m.userData.hole = hole || null;
   m.onBeforeCompile = (sh) => {
     sh.uniforms.detailMap = { value: detailTexture() };
@@ -70,7 +73,7 @@ export function groundMaterial(hole) {
     sh.uniforms.wetP = WET_U;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWorldP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;\nuniform sampler2D detailMap;\nuniform vec4 hole;\n' + photoGlsl() + WET_PARS)
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;\nuniform sampler2D detailMap;\nuniform vec4 hole;\n' + photoGlsl() + WET_PARS + COVER_PARS)
       .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (vWorldP.x > hole.x && vWorldP.x < hole.z && vWorldP.z > hole.y && vWorldP.z < hole.w) discard;')
       .replace('#include <map_fragment>', `#include <map_fragment>
         // detail is projected along the slope (triplanar), so it never smears down a steep face the way a
@@ -84,6 +87,7 @@ export function groundMaterial(hole) {
         float fine = TRI(1.3);
         float ffade = 1.0 - smoothstep(4.0, 45.0, camD);
         diffuseColor.rgb *= mix(1.0, 0.7 + dn * 0.6, dfade) * mix(1.0, 0.82 + fine * 0.36, ffade);
+        ${COVER_MAP}
         float steep = smoothstep(0.8, 0.6, wn.y);
         if (steep > 0.0) {
           float strata = 0.85 + 0.3 * smoothstep(0.35, 0.65, fract(vWorldP.y * 0.31 + TRI(0.05) * 1.7));
@@ -96,9 +100,10 @@ export function groundMaterial(hole) {
         // rain: wet soil and rock are darker (the albedo), and flat ground takes a water film's sheen (below)
         diffuseColor.rgb *= 1.0 - ${(1 - RAIN.DARK).toFixed(2)} * wetP.x;
         float wetFlat = smoothstep(0.7, 0.95, wn.y) * (1.0 - smoothstep(200.0, 900.0, camD));`)
+      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n' + COVER_BUMP)
       .replace('#include <opaque_fragment>', WET_SKY + WET_SHEEN + '#include <opaque_fragment>');
   };
-  m.customProgramCacheKey = () => 'dirtline-ground2';
+  m.customProgramCacheKey = () => 'dirtline-ground2' + (cover ? '-cover' : '');
   return m;
 }
 
@@ -803,7 +808,7 @@ export class World {
   applyGeometry(t, geo, seg) {
     if (this.tiles.get(t.key) !== t) { geo.dispose(); return; }
     if (!t.mesh) {
-      t.mesh = new THREE.Mesh(geo, groundMaterial());
+      t.mesh = new THREE.Mesh(geo, groundMaterial(null, !!this.q.cover));
       t.mesh.receiveShadow = this.q.shadows;
       t.mesh.matrixAutoUpdate = false;
       this.root.add(t.mesh);
