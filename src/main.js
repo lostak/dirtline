@@ -11,7 +11,7 @@ import { route, submitFor, allowMenu } from './keys.js';
 import { TrailMap } from './trailmap.js';
 import { World, QUALITY, areaSteps, warmGround } from './world.js';
 import { areaQuery, parseArea, DIFF } from './trails.js';
-import { newBike, step, placeBike, forwardOf, TUNING, SUSP, blendPose, drawYaw, drawPitch } from './bike.js';
+import { newBike, step, placeBike, forwardOf, TUNING, SUSP, blendPose, drawYaw, drawPitch, WEATHER } from './bike.js';
 import { buildRider, poseRider, crashEase } from './model.js';
 import { ChaseRig, HelmetRig, lineOfSight } from './camrig.js';
 import { mergeRoutes, listRoutes, routeStats, Run, Records, fmtTime, ghostAt, encodeGhost, decodeGhost, medalTimes, medalFor, MEDALS } from './runs.js';
@@ -1372,6 +1372,7 @@ function frameBody(now, ms, dt) {
   S.drift(dt, !!Q.post);
   tickWeather(dt); rain.update(S.camera.position, S.scene.fog.color, RAIN.N[settings.quality] || RAIN.N.medium);
   sound.rainLevel = WET[1]; dust.setKind(kickup(WET[0])); tracks.setWet(WET[0]);
+  WEATHER.wet = WET[0];   // wet trails ride differently: less grip (roots and rock slabs most), more drag (bike.js)
   // the haze recedes to the far view's edge once it's in (eased: distant ranges fade up, no pop), labels follow
   hazeNow = easeEdge(hazeNow, world.hazeEdge(S.camera.position.x, S.camera.position.z), dt);
   setHazeEdge(hazeNow); peakLabels.reach = labelReach(hazeNow);
