@@ -1,6 +1,6 @@
 // Trails, ski runs and lifts from OpenStreetMap (Overpass JSON), in the local frame.
 // Pure module: parsing, difficulty, a spatial index for "nearest trail", and trail features (jumps, rollers).
-import { closestOnSeg, hashStr, rng } from './geo.js';
+import { closestOnSeg, segD2, hashStr, rng } from './geo.js';
 
 export const DIFF = [
   { id: 0, label: 'Easy', color: '#36c46a' },
@@ -166,6 +166,17 @@ function cumOf(pts) {
   CUM.set(pts, c);
   return c;
 }
+// pointAt's direction only, written into o (no allocation: the berm search asks it thousands of times)
+const DA = { dx: 1, dz: 0 }, DB = { dx: 1, dz: 0 };
+export function dirAt(pts, s, o) {
+  if (pts.length < 2) { const p = pointAt(pts, s); o.dx = p.dx; o.dz = p.dz; return o; }
+  const c = cumOf(pts).a, n = pts.length;
+  let lo = 1, hi = n - 1;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (c[m] >= s) hi = m; else lo = m + 1; }
+  const a = pts[lo - 1], b = pts[lo], L = Math.hypot(b.x - a.x, b.z - a.z);   // the same arithmetic as pointAt
+  o.dx = L ? (b.x - a.x) / L : 1; o.dz = L ? (b.z - a.z) / L : 0;
+  return o;
+}
 export function pointAt(pts, s) {
   if (pts.length >= 2) {
     const c = cumOf(pts).a, n = pts.length;
@@ -234,6 +245,18 @@ export function featureHeight(f, x, z) {
 // Place features along bike trails, seeded by trail id so a trail always gets the same line.
 export function planFeatures(trails) {
   const out = [];
+  // what's placed, by 14 m cell: a berm keeps 14 m from every other feature (a scan of the whole list per
+  // corner made this quadratic, ~0.15 s at a big park on load)
+  const NEAR = 14, grid = new Map(), cellOf = (x, z) => Math.floor(x / NEAR) * 73856093 ^ Math.floor(z / NEAR) * 19349663;
+  const put = (f) => { const k = cellOf(f.x, f.z); let a = grid.get(k); if (!a) grid.set(k, (a = [])); a.push(f); out.push(f); };
+  const crowded = (x, z) => {
+    const cx = Math.floor(x / NEAR), cz = Math.floor(z / NEAR);
+    for (let i = cx - 1; i <= cx + 1; i++) for (let j = cz - 1; j <= cz + 1; j++) {
+      const a = grid.get(i * 73856093 ^ j * 19349663);
+      if (a) for (const f of a) if (Math.hypot(f.x - x, f.z - z) < NEAR) return true;
+    }
+    return false;
+  };
   for (const t of trails) {
     if (t.kind !== 'mtb' || t.len < 60) continue;
     const r = rng(hashStr(t.id));
@@ -251,22 +274,22 @@ export function planFeatures(trails) {
           : { kind: 'roller', h: 0.35 + r() * 0.35, len: 5 + r() * 3, halfW: 1.1 };
         if (table) f.len = 2 * f.ramp + 2.5 + r() * 3;
         Object.assign(f, { x: p.x, z: p.z, dx: p.dx, dz: p.dz, trail: t.id });
-        out.push(f);
+        put(f);
         s += f.len + (gravity ? 35 + r() * 50 : 60 + r() * 90);
       } else s += 8;
     }
     // berms in the tighter corners of gravity trails
     if (!gravity) continue;
     for (let s2 = 14; s2 < t.len - 14;) {
-      const turnAt = (q) => { const a = pointAt(t.pts, q - 6), b = pointAt(t.pts, q + 6); return Math.abs(Math.atan2(a.dx * b.dz - a.dz * b.dx, a.dx * b.dx + a.dz * b.dz)); };
+      const turnAt = (q) => { const a = dirAt(t.pts, q - 6, DA), b = dirAt(t.pts, q + 6, DB); return Math.abs(Math.atan2(a.dx * b.dz - a.dz * b.dx, a.dx * b.dx + a.dz * b.dz)); };
       if (turnAt(s2) < 0.6) { s2 += 4; continue; }
       let best = s2, bt = turnAt(s2);   // the apex: sharpest point of this corner
       for (let q = s2 + 2; q < Math.min(t.len - 14, s2 + 14); q += 2) { const v = turnAt(q); if (v > bt) { bt = v; best = q; } }
       const p0 = pointAt(t.pts, best - 6), p = pointAt(t.pts, best), p1 = pointAt(t.pts, best + 6);
       const c = circleThrough(p0, p, p1);
-      if (c && c.R > 4 && c.R < 26 && !out.some((f) => Math.hypot(f.x - p.x, f.z - p.z) < 14)) {
+      if (c && c.R > 4 && c.R < 26 && !crowded(p.x, p.z)) {
         const len = Math.min(16, 6 + c.R * bt);
-        out.push({ kind: 'berm', h: 0.9 + r() * 0.5, w: 1.3, R: c.R, cx: c.x, cz: c.z, a0: Math.atan2(p.z - c.z, p.x - c.x),
+        put({ kind: 'berm', h: 0.9 + r() * 0.5, w: 1.3, R: c.R, cx: c.x, cz: c.z, a0: Math.atan2(p.z - c.z, p.x - c.x),
           x: p.x, z: p.z, dx: p.dx, dz: p.dz, len, halfW: 1.3 + 2.5, trail: t.id });
       }
       s2 = best + 16;
@@ -363,14 +386,14 @@ export class TreadIndex {
       const half = t.width / 2, rut = TREAD.RUT[t.kind] ?? 0, R = half + TREAD.SH;
       for (let i = 1; i < t.pts.length; i++) {
         const a = t.pts[i - 1], b = t.pts[i], si = this.segs.length;
-        const dx = b.x - a.x, dz = b.z - a.z, L = Math.hypot(dx, dz) || 1, n = Math.max(1, Math.ceil(L / STATION));
+        const dx = b.x - a.x, dz = b.z - a.z, L = Math.sqrt(dx * dx + dz * dz) || 1, n = Math.max(1, Math.ceil(L / STATION));
         this.segs.push({ ax: a.x, az: a.z, L, ux: dx / L, uz: dz / L, half, rut, R, n, st: null, ep: NaN });
         const x0 = Math.floor((Math.min(a.x, b.x) - R) / cell), x1 = Math.floor((Math.max(a.x, b.x) + R) / cell);
         const z0 = Math.floor((Math.min(a.z, b.z) - R) / cell), z1 = Math.floor((Math.max(a.z, b.z) + R) / cell);
         for (let cx = x0; cx <= x1; cx++) for (let cz = z0; cz <= z1; cz++) {
           // skip cells the segment's reach doesn't touch (long diagonal segments)
-          const mx = (cx + 0.5) * cell, mz = (cz + 0.5) * cell, h = closestOnSeg(mx, mz, a.x, a.z, b.x, b.z);
-          if (h.d2 > (R + TREAD.SH + cell * 0.7072) ** 2) continue;
+          const mx = (cx + 0.5) * cell, mz = (cz + 0.5) * cell;
+          if (segD2(mx, mz, a.x, a.z, b.x, b.z) > (R + TREAD.SH + cell * 0.7072) ** 2) continue;
           const k = cx * 73856093 ^ cz * 19349663;
           let arr = this.map.get(k); if (!arr) this.map.set(k, (arr = [])); arr.push(si);
         }

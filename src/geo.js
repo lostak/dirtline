@@ -79,6 +79,14 @@ export function closestOnSeg(px, pz, ax, az, bx, bz) {
   return { t, x, z, d2: (px - x) ** 2 + (pz - z) ** 2 };
 }
 
+// squared distance from p to segment ab (closestOnSeg's d2, without building an object: hot loops at load)
+export function segD2(px, pz, ax, az, bx, bz) {
+  const dx = bx - ax, dz = bz - az, L = dx * dx + dz * dz;
+  let t = L > 0 ? ((px - ax) * dx + (pz - az) * dz) / L : 0;
+  t = t < 0 ? 0 : t > 1 ? 1 : t;
+  const ex = px - (ax + dx * t), ez = pz - (az + dz * t);
+  return ex * ex + ez * ez;
+}
 export const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 export const lerp = (a, b, t) => a + (b - a) * t;
 export const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
