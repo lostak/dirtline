@@ -26,6 +26,9 @@ try {
     await page.keyboard.down('KeyW');
     await page.waitForTimeout(4000);
     await page.keyboard.up('KeyW');
+    // a few frames to measure: on a hosted runner's software GL a frame can take over a second, and the world is
+    // ready sooner than it was, so 4 s of riding alone may hold fewer than 6
+    await page.waitForFunction(() => window.__dirtline.stats.count > 5, null, { timeout: 45000 }).catch(() => {});
     const m = await page.evaluate(async () => {
       const d = window.__dirtline, info = d.renderer.info.render;
       let meshes = 0; d.rider.traverse((o) => { if (o.isMesh) meshes++; });
