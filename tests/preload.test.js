@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { resolve, dirname, relative } from 'node:path';
+import { resolve, dirname, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
@@ -16,7 +16,7 @@ export function staticGraph(entry) {
     for (const m of src.matchAll(/^\s*import\s[^'"]*?from\s*'([^']+)'|^\s*import\s*'([^']+)'|^\s*export\s[^'"]*?from\s*'([^']+)'/gm)) {
       const p = m[1] || m[2] || m[3]; if (p.startsWith('.')) walk(resolve(dirname(f), p));
     }
-    out.push(relative(ROOT, f));
+    out.push(relative(ROOT, f).split(sep).join('/'));   // URL paths: '/' on Windows too
   };
   walk(resolve(ROOT, entry));
   return out;
