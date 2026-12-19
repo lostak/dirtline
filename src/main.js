@@ -26,6 +26,7 @@ let post = null;
 import { Dust, Tracks } from './fx.js';
 import { Rain, RAIN, WET, tickWeather, kickup } from './rain.js';
 import { Birds } from './birds.js';
+import { valleyFloor, easeFloor, setMistFloor, tickMist } from './mist.js';
 import { Grass } from './grass.js';
 import { PeakLabels, labelReach } from './peaks.js';
 import { Together } from './together.js';
@@ -340,7 +341,7 @@ async function startRide(p) {
 
   if (world) { world.dispose(); world = null; } birds.hide();
   const frame = makeFrame(p.lat, p.lon);
-  hazeNow = HAZE_EDGE; setHazeEdge(HAZE_EDGE); setHazeBase(null);   // a new place starts with the near haze until its far view is in
+  hazeNow = HAZE_EDGE; setHazeEdge(HAZE_EDGE); setHazeBase(null); mistFloor = null; mistWant = null; mistT = 0;   // a new place starts with the near haze until its far view is in
   world = new World(S.scene, frame, loader, { quality: Q, imagery: settings.imagery, maxAniso: S.renderer.capabilities.getMaxAnisotropy() });
   world.dressBudget = 12;   // nothing to keep smooth behind the loading screen
   grass.setQuality(settings.quality); grass.reset(); tracks.reset(); recorder.reset();
@@ -1292,7 +1293,7 @@ function showStats(dt) {
 // Tests that only check the page (controls, panels, insets) on slow software GL can ask for every Nth frame
 // to be drawn (localStorage dirtline:renderEvery): hosted CI draws a frame in seconds, which stalls input.
 let renderEvery = (() => { try { return Math.max(1, Number(localStorage.getItem('dirtline:renderEvery')) || 1); } catch { return 1; } })();
-let frameNo = 0, hazeNow = HAZE_EDGE;
+let frameNo = 0, hazeNow = HAZE_EDGE, mistFloor = null, mistWant = null, mistT = 0;
 const tshade = new TerrainShade(S.renderer);
 function frame() {
   requestAnimationFrame(frame);
@@ -1384,6 +1385,10 @@ function frameBody(now, ms, dt) {
   // the haze recedes to the far view's edge once it's in (eased: distant ranges fade up, no pop), labels follow
   hazeNow = easeEdge(hazeNow, world.hazeEdge(S.camera.position.x, S.camera.position.z), dt);
   setHazeEdge(hazeNow); peakLabels.reach = labelReach(hazeNow);
+  // valley mist pools in the lowest ground round the rider (re-measured every 2 s as the backdrop and far view fill in)
+  if ((mistT -= dt) <= 0) { mistT = 2; mistWant = valleyFloor((x, z) => world.shadeHeight(x, z), S.camera.position.x, S.camera.position.z) ?? mistWant; }
+  mistFloor = easeFloor(mistFloor, mistWant, dt); if (mistFloor != null) setMistFloor(mistFloor);
+  tickMist(dt, mistFloor != null);
   peakFrame();
   const shooting = replay && replay.shoot;
   if (shooting) { S.renderer.setPixelRatio(photoScale(innerWidth, innerHeight, devicePixelRatio)); S.renderer.setSize(innerWidth, innerHeight, false); }
