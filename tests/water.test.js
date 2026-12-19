@@ -132,3 +132,26 @@ test('WaterIndex.wet matches point-in-polygon everywhere (islands dry)', () => {
   assert.ok(n > 10000 && wetN > 2000);
   assert.equal(idx.wet(150, 100), false, 'island'); assert.equal(idx.wet(50, 100), true, 'lake');
 });
+
+test('mirrored hills: sunlit brighter than shaded, near ones dark, far ones fade into the haze; the shader traces them', async () => {
+  const { hillMirror, waterMaterial } = await import('../src/water.js');
+  const day = [0.66, 0.74, 0.82], dusk = [0.9, 0.55, 0.35], lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  const near = hillMirror(500, 1, day), shade = hillMirror(500, 0, day), far = hillMirror(40000, 1, day);
+  assert.ok(lum(near) > lum(shade) * 1.6, 'sun on the hill');
+  assert.ok(lum(near) < lum(day) * 0.55, 'a near hill reads darker than the sky beside it');
+  assert.ok(Math.abs(lum(far) - lum(day)) < 0.02, 'a hill 40 km off is nearly the haze');
+  assert.ok(lum(hillMirror(3000, 1, day)) > lum(near) && lum(hillMirror(3000, 1, day)) < lum(far), 'monotonic with distance');
+  // the colour follows the light preset: a dusk sky gives warm hills
+  const d = hillMirror(1500, 1, dusk); assert.ok(d[0] > d[2], 'dusk-warm');
+  // the shader: guarded by the height fields' define, the same constants as the twin, sky fallback kept
+  const m = waterMaterial({ value: 0 }), sh = { uniforms: {}, vertexShader: '#include <common>\n#include <worldpos_vertex>', fragmentShader: '#include <common>\n#include <normal_fragment_maps>\n#include <opaque_fragment>' };
+  m.onBeforeCompile(sh);
+  const f = sh.fragmentShader;
+  assert.ok(/#ifdef TERRAIN_RAY\s*hit = terrainRay\(vWP, Rf\);\s*#endif/.test(f));
+  assert.ok(f.includes(`vec3(${WATER.HILL_SHADE.join(', ')})`) && f.includes(`vec3(${WATER.HILL_LIT.join(', ')})`) && f.includes(`-${WATER.HILL_HAZE.toFixed(1)} * hit.x`));
+  assert.ok(f.includes('else if (hit.x < -1.5)'), 'no fields: the old low-ray darkening');
+  // ripples finer than a pixel fade out (no moire on far water; a calm mirror for the far shore)
+  assert.ok(f.includes(`fwidth(ph) * ${WATER.RIPPLE_AA.toFixed(2)}`));
+  const fade = (px) => Math.min(1, Math.max(0, 1.5 - px * WATER.RIPPLE_AA));   // px: radians of phase per pixel
+  assert.equal(fade(0.5), 1, 'near: full ripples'); assert.equal(fade(3), 0, 'far: none'); assert.ok(fade(2) > 0 && fade(2) < 1);
+});
