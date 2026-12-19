@@ -325,6 +325,19 @@ function broadLimbs(bark, barkDark) {
 export const wind = { value: 0 };
 // edge: { value: [radius, fade] } makes trees past radius - fade grow out of the ground toward the rider
 // (the forest ring near the rider, src/forest.js), so its edge never pops.
+// Sunlight through leaves: looking toward the sun, crowns glow at their thin edges (yellow-green, as light passed
+// through needles and leaves is). Taken from the sun as it reaches the crown, so shadowed trees don't glow.
+// glow = sun x leaf colour x TINT x K x back^POW x (EDGE + (1 - EDGE) x (1 - |n.v|)^2), back = cos(view, sun) behind the
+// crown: mostly at the crown's rim, so a backlit tree stays a dark mass with a bright edge
+export const TREE_GLOW = { POW: 5, K: 0.5, EDGE: 0.15, TINT: [1.1, 1.25, 0.55] };
+export const treeGlow = (back, ndv) => TREE_GLOW.K * Math.pow(Math.min(1, Math.max(0, back)), TREE_GLOW.POW) * (TREE_GLOW.EDGE + (1 - TREE_GLOW.EDGE) * (1 - Math.abs(ndv)) ** 2);
+// the light loop with one line added after the sun's (directional) light is applied: what reaches the crown,
+// through cloud, terrain and shadow-map shade, is summed into tTrans for the glow
+export function glowLights(chunk) {
+  const i = chunk.indexOf('directionalLights[ i ]'), j = chunk.indexOf('RE_Direct(', i), k = chunk.indexOf(';', j) + 1;
+  if (i < 0 || j < 0) return chunk;
+  return chunk.slice(0, k) + `\n\t\ttTrans += directLight.color * pow(clamp(dot(-geometryViewDir, directLight.direction), 0.0, 1.0), ${TREE_GLOW.POW.toFixed(1)});` + chunk.slice(k);
+}
 export function treeMaterial(edge = null) {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true });
   m.onBeforeCompile = (sh) => {
@@ -344,6 +357,7 @@ export function treeMaterial(edge = null) {
     // reads as foliage rather than painted plastic; faded out where it would shimmer
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
         varying vec3 vTreeP;
+        vec3 tTrans = vec3(0.0); float tLeaf = 0.0;
         float fh(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
         float fn3(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
           return mix(mix(mix(fh(i), fh(i + vec3(1, 0, 0)), f.x), mix(fh(i + vec3(0, 1, 0)), fh(i + vec3(1, 1, 0)), f.x), f.y),
@@ -356,9 +370,14 @@ export function treeMaterial(edge = null) {
           float fine = 1.0 - smoothstep(0.12, 0.4, length(fwidth(q * 3.3)));
           float n = fn3(q) * 0.55 + fn3(q * 3.3 + 7.1) * (0.3 + 0.15 * fine) + (fn3(q * 9.0 + 3.3) - 0.5) * 0.3 * fine;
           diffuseColor.rgb *= mix(1.0, 0.68 + n * 0.62, leafy * (1.0 - far));
-        }`);
+          tLeaf = leafy;
+        }`)
+      .replace('#include <lights_fragment_begin>', () => glowLights(THREE.ShaderChunk.lights_fragment_begin))
+      .replace('#include <opaque_fragment>', `outgoingLight += tTrans * diffuseColor.rgb * vec3(${TREE_GLOW.TINT.map((v) => v.toFixed(2)).join(', ')}) * ${TREE_GLOW.K.toFixed(2)} * tLeaf
+          * (${TREE_GLOW.EDGE.toFixed(2)} + ${(1 - TREE_GLOW.EDGE).toFixed(2)} * pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 2.0));
+        #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => (edge ? 'dirtline-tree2-edge' : 'dirtline-tree2');
+  m.customProgramCacheKey = () => (edge ? 'dirtline-tree3-edge' : 'dirtline-tree3');
   return m;
 }
 
