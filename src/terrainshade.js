@@ -171,6 +171,7 @@ export class TerrainShade {
   // world: heights via world.shadeHeight(x, z); sun: Vector3 toward the sun. Call once a frame.
   update(world, x, z, sun, now = performance.now()) {
     if (!this.on || !world) { if (this.world) this.off(); return; }
+    this.now = now;
     const moved = (f) => !f || Math.max(Math.abs(x - f.cx), Math.abs(z - f.cz)) > f.n * f.cell * SHADE.MOVE;
     const sunKey = `${sun.x.toFixed(3)},${sun.y.toFixed(3)},${sun.z.toFixed(3)}`;
     const epoch = world.shadeEpoch ? world.shadeEpoch() : 0;
@@ -210,7 +211,7 @@ export class TerrainShade {
     this.job = { it };
   }
   finish() {
-    this.job = null; this.doneAt = performance.now(); SHADE_STATS.builds++;
+    this.job = null; this.doneAt = this.now ?? performance.now(); SHADE_STATS.builds++;
     const p = this.pending; this.pending = null;
     if (!p) { SHADE_F[3] = 0; return; }
     this.fields = p;

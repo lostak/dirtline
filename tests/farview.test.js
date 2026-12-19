@@ -117,3 +117,22 @@ test('peak labels reach farther with the far view, valley towns still stop at 9 
   assert.equal(labelFar({ kind: 'place' }, 36000), PEAKS.PLACE_FAR);
   assert.equal(labelFar({ kind: 'place' }, 5000), 5000);
 });
+
+test('sun glow: the haze toward the sun brightens exactly as the sky round the sun does, shared by every material', async () => {
+  const THREE = await import('../vendor/three.module.min.js');
+  const { SUN_GLOW, HAZE_SUN, HAZE_P } = await import('../src/scene.js');
+  const src = await (await import('node:fs/promises')).readFile(new URL('../src/scene.js', import.meta.url), 'utf8');
+  assert.ok(src.includes('pow(s, 900.0) * 6.0 + ${SUN_GLOW}'), 'the sky adds SUN_GLOW');
+  assert.ok(THREE.ShaderChunk.fog_fragment.includes(SUN_GLOW), 'the haze adds the same');
+  assert.ok(/hzColor = pow\(pow\(max\(fogColor, 0\.0\), vec3\(1\.0 \/ 2\.2\)\) \+ hazeSun\.w \*/.test(THREE.ShaderChunk.fog_fragment), 'in display colour, as the sky composes it');
+  assert.ok(THREE.ShaderChunk.fog_fragment.includes('mix(gl_FragColor.rgb, hzColor, fogFactor)'), 'only through the haze: near ground keeps its colour');
+  for (const k of ['lambert', 'basic', 'standard']) {
+    const u = THREE.UniformsUtils.clone(THREE.ShaderLib[k].uniforms);
+    assert.equal(u.hazeSun.value, HAZE_SUN); assert.equal(u.hazeParams.value, HAZE_P);
+  }
+  // the glow itself (JS twin): strongest at the sun, a quarter by ~25°, faint at 90° and nothing behind
+  const glow = (s) => Math.pow(Math.max(s, 0), 12) * 0.18 + Math.pow(Math.max(s, 0), 3) * 0.06;
+  assert.ok(Math.abs(glow(1) - 0.24) < 1e-9);
+  assert.ok(glow(Math.cos(0.45)) < 0.25 * 0.24 * 1.6 && glow(Math.cos(0.45)) > 0.03);
+  assert.equal(glow(0), 0); assert.equal(glow(-0.5), 0);
+});

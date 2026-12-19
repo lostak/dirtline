@@ -20,26 +20,40 @@ export const HAZE = { H: 2000, VALLEY: 1000, A_LO: 0.5, A_HI: 1.6, LO: 0.2, HI: 
 export const HAZE_P = new Float32Array([HAZE_EDGE, HAZE.H, 0, 0]);
 // how many windows are lit (0 bright day .. 1 dusk): building facades read it (src/buildings.js)
 export const windowLight = { value: 0 };
-if (!THREE.ShaderChunk.fog_vertex.includes('vFogH')) {
-  THREE.ShaderChunk.fog_pars_vertex += '\n#ifdef USE_FOG\n\tvarying float vFogH;\n#endif';
-  // the vertex's world height from its view-space position (view matrix is rigid: world = R^T (p - t))
-  THREE.ShaderChunk.fog_vertex += '\n#ifdef USE_FOG\n\tvFogH = dot( viewMatrix[ 1 ].xyz, mvPosition.xyz - viewMatrix[ 3 ].xyz );\n#endif';
-  THREE.ShaderChunk.fog_pars_fragment += '\n#ifdef USE_FOG\n\tvarying float vFogH;\n\tuniform vec4 hazeParams;\n#endif';
-  for (const k of ['basic', 'lambert', 'phong', 'standard', 'physical', 'toon', 'matcap', 'points', 'sprite', 'dashed']) if (THREE.ShaderLib[k]) THREE.ShaderLib[k].uniforms.hazeParams = { value: HAZE_P };
+// The sun's glow in the sky (forward scattering round the sun) and the same glow in the haze, so far ridges
+// toward the sun fade into a bright sky instead of standing out as dark cut-outs. s: cos(angle to the sun).
+export const SUN_GLOW = 'vec3(1.0, 0.85, 0.6) * (pow(s, 12.0) * 0.18 + pow(s, 3.0) * 0.06)';
+// world direction toward the sun (xyz), glow on (w): set with the light
+export const HAZE_SUN = new Float32Array([0, 1, 0, 1]);
+if (!THREE.ShaderChunk.fog_vertex.includes('vFogV')) {
+  THREE.ShaderChunk.fog_pars_vertex += '\n#ifdef USE_FOG\n\tvarying vec3 vFogV;\n#endif';
+  // the vertex's offset from the eye in world axes (view matrix is rigid: R^T of the view-space position)
+  THREE.ShaderChunk.fog_vertex += '\n#ifdef USE_FOG\n\tvFogV = ( vec4( mvPosition.xyz, 0.0 ) * viewMatrix ).xyz;\n#endif';
+  THREE.ShaderChunk.fog_pars_fragment += '\n#ifdef USE_FOG\n\tvarying vec3 vFogV;\n\tuniform vec4 hazeParams;\n\tuniform vec4 hazeSun;\n#endif';
+  for (const k of ['basic', 'lambert', 'phong', 'standard', 'physical', 'toon', 'matcap', 'points', 'sprite', 'dashed']) {
+    if (!THREE.ShaderLib[k]) continue;
+    THREE.ShaderLib[k].uniforms.hazeParams = { value: HAZE_P }; THREE.ShaderLib[k].uniforms.hazeSun = { value: HAZE_SUN };
+  }
 }
 THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
+  vec3 hzColor = fogColor;
   #ifdef FOG_EXP2
     float hzEdge = hazeParams.x > 0.0 ? hazeParams.x : ${HAZE_EDGE}.0;
-    float hzK = hazeParams.y > 0.0 ? (vFogH - cameraPosition.y) / hazeParams.y : 0.0;
+    float hzK = hazeParams.y > 0.0 ? vFogV.y / hazeParams.y : 0.0;
     float hzF = abs(hzK) < 1e-3 ? 1.0 - 0.5 * hzK : (1.0 - exp(-hzK)) / hzK;
     hzF = clamp(hzF, ${HAZE.LO.toFixed(2)}, ${HAZE.HI.toFixed(2)});
     if (hazeParams.z != 0.0) hzF *= clamp(exp((hazeParams.z - cameraPosition.y) / hazeParams.y), ${HAZE.A_LO.toFixed(2)}, ${HAZE.A_HI.toFixed(2)});
     float fogFactor = 1.0 - exp(-fogDensity * 1.9 * vFogDepth * hzF);
     fogFactor = max(fogFactor * 0.92, smoothstep(hzEdge * 0.62, hzEdge, vFogDepth));
+    // the haze lit by the sun behind it: the sky's glow, added the way the sky adds it (in display colour)
+    if (hazeSun.w > 0.0) {
+      float s = max(dot(normalize(vFogV), hazeSun.xyz), 0.0);
+      hzColor = pow(pow(max(fogColor, 0.0), vec3(1.0 / 2.2)) + hazeSun.w * ${SUN_GLOW}, vec3(2.2));
+    }
   #else
     float fogFactor = smoothstep(fogNear, fogFar, vFogDepth);
   #endif
-  gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, fogFactor);
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, hzColor, fogFactor);
 #endif`;
 // JS twin of the haze above, for tests: depth (m, view space), dh = fragment height - eye height (m)
 // above: eye height over the haze base (null: no base, eye-level air)
@@ -87,7 +101,7 @@ export function createScene(canvas, { antialias = true } = {}) {
       float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h1(i), h1(i + vec2(1.0, 0.0)), f.x), mix(h1(i + vec2(0.0, 1.0)), h1(i + vec2(1.0, 1.0)), f.x), f.y); }
       float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int i = 0; i < 5; i++) { s += a * n2(p); p = p * 2.03 + 17.0; a *= 0.5; } return s; }
       void main(){ vec3 d = normalize(vDir); float h = max(d.y, 0.0); vec3 c = mix(horizon, zenith, pow(h, 0.55));
-        float s = max(dot(d, sun), 0.0); c += vec3(1.0,0.85,0.6) * (pow(s, 900.0) * 6.0 + pow(s, 12.0) * 0.18 + pow(s, 3.0) * 0.06);
+        float s = max(dot(d, sun), 0.0); c += vec3(1.0,0.85,0.6) * pow(s, 900.0) * 6.0 + ${SUN_GLOW};
         if (d.y > 0.0 && cloud > 0.0) {
           vec2 uv = d.xz / (d.y + 0.12) * 0.9 + vec2(time * 0.004, time * 0.002);
           float n = fbm(uv); float k = smoothstep(0.58 - cloud * 0.2, 0.88, n) * smoothstep(0.0, 0.1, d.y);
@@ -157,6 +171,7 @@ export function createScene(canvas, { antialias = true } = {}) {
   function setLight(name) {
     const L = LIGHTS[name] || LIGHTS.day;
     sunDir.set(...L.dir).normalize();
+    HAZE_SUN[0] = sunDir.x; HAZE_SUN[1] = sunDir.y; HAZE_SUN[2] = sunDir.z;
     sun.color.set(L.sun); sun.intensity = L.si;
     zenith.set(L.zen); horizon.set(L.hor);
     scene.fog.color.set(L.hor); scene.fog.density = L.fog; scene.background.set(L.hor);
