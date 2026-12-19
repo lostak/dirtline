@@ -126,9 +126,20 @@ export class TrailMap {
     // named summits: a small peak mark, the name and its height
     const placed = [];
     g.textAlign = 'center'; g.textBaseline = 'middle';
-    for (const { p, sx, sy } of mapPeaks(this.peaks || [], (x, z) => this.toScreen(x, z), r.width, r.height)) {
+    const avoid = [...this.root.querySelectorAll('.tmhead, .tmkey')].map((e) => e.getBoundingClientRect()).filter((b) => b.width > 0)
+      .map((b) => ({ left: b.left - r.left, right: b.right - r.left, top: b.top - r.top, bottom: b.bottom - r.top }));
+    for (const { p, sx, sy } of mapPeaks(this.peaks || [], (x, z) => this.toScreen(x, z), r.width, r.height, 24, avoid)) {
       placed.push([sx, sy - 6], [sx, sy + 14]);
       g.fillStyle = '#f2efe8'; g.strokeStyle = 'rgba(8,14,12,.85)'; g.lineWidth = 2;
+      if (p.kind === 'lake') {   // lakes: the name alone, in water blue
+        g.font = 'italic 600 12px Inter, sans-serif'; g.lineWidth = 3; g.fillStyle = '#bfe3ff'; g.strokeText(p.name, sx, sy); g.fillText(p.name, sx, sy);
+        continue;
+      }
+      if (p.kind === 'place') {   // towns and villages: a dot and the name in capitals
+        g.beginPath(); g.arc(sx, sy, 3.5, 0, 7); g.stroke(); g.fill();
+        g.font = '700 11px Inter, sans-serif'; g.lineWidth = 3; const t = p.name.toUpperCase(); g.strokeText(t, sx, sy + 13); g.fillText(t, sx, sy + 13);
+        continue;
+      }
       g.beginPath(); g.moveTo(sx, sy - 6); g.lineTo(sx + 6, sy + 4); g.lineTo(sx - 6, sy + 4); g.closePath(); g.stroke(); g.fill();
       g.font = '650 11.5px Inter, sans-serif'; g.lineWidth = 3; g.strokeText(p.name, sx, sy + 15); g.fillText(p.name, sx, sy + 15);
       if (p.ele != null) { const e = this.fmtAlt(p.ele); g.font = '500 10px Inter, sans-serif'; g.fillStyle = 'rgba(242,239,232,.75)'; g.strokeText(e, sx, sy + 28); g.fillText(e, sx, sy + 28); }

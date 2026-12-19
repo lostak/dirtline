@@ -4,6 +4,7 @@
 // roof on small, house-sized buildings and a flat roof on big or tall ones. One draw call, vertex colours.
 // The geometry helpers are pure (tested); Buildings wires them to the world and three.js.
 import * as THREE from '../vendor/three.module.min.js';
+import { windowLight } from './scene.js';
 import { pxToLat, pxToLon } from './geo.js';
 import { ringArea, triangulate, WaterIndex, faceUp } from './water.js';
 
@@ -204,13 +205,14 @@ export function buildingMesh(b, base, pos, col, c = new THREE.Color(), fac = nul
 export function facadeMaterial() {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, shadowSide: THREE.BackSide });
   m.onBeforeCompile = (sh) => {
+    sh.uniforms.uLit = windowLight;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 fac;\nvarying vec4 vFac;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFac = fac;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec4 vFac;')
+      .replace('#include <common>', '#include <common>\nvarying vec4 vFac;\nuniform float uLit;')
       .replace('#include <color_fragment>', `#include <color_fragment>
-      float bWin = 0.0;
+      float bWin = 0.0, lamp = 0.0;
       if (vFac.w > 0.0) {
         float big = step(10.5, vFac.z), fh = mix(2.8, 3.4, big), sp = mix(3.0, 3.6, big);
         vec2 q = vec2(vFac.x / sp + 0.5, vFac.y / fh);
@@ -220,6 +222,13 @@ export function facadeMaterial() {
         float wy = smoothstep(0.28 - w.y, 0.28 + w.y, f.y) * (1.0 - smoothstep(0.82 - w.y, 0.82 + w.y, f.y));
         float inside = step(abs(vFac.x) + 0.9, vFac.w) * step(0.6, vFac.y) * step(vFac.y + 0.5, vFac.z);
         bWin = wx * wy * inside;
+        // evenings: some rooms have their lights on, each window its own (warm or cool, brighter or dimmer)
+        // a window, told apart from the same window on another wall; whole numbers only (interpolated values
+        // wobble across a face) and a sin-free hash (big arguments to sin() turn to noise on GPUs)
+        vec2 cell = floor(q) + floor(vec2(vFac.z, vFac.w) * vec2(1.73, 3.11) + 0.5);
+        vec3 h3 = fract(vec3(cell.xyx) * 0.1031); h3 += dot(h3, h3.yzx + 33.33);
+        float rnd = fract((h3.x + h3.y) * h3.z);
+        lamp = (1.0 - step(0.55 * uLit, rnd)) * (0.55 + 0.45 * fract(rnd * 17.0));   // rnd < share: none at all by day
         float frame = (1.0 - wx * wy) * smoothstep(0.17, 0.2, f.x) * (1.0 - smoothstep(0.8, 0.83, f.x)) * smoothstep(0.22, 0.25, f.y) * (1.0 - smoothstep(0.85, 0.88, f.y)) * inside;
         vec3 glass = mix(vec3(0.05, 0.06, 0.07), vec3(0.16, 0.2, 0.25), f.y);
         vec3 near = mix(diffuseColor.rgb * (1.0 - 0.07 * (1.0 - smoothstep(0.0, 0.12, fract(vFac.y / 0.32)))), vec3(0.92, 0.9, 0.86), frame * 0.7);
@@ -227,12 +236,14 @@ export function facadeMaterial() {
         float avgWin = 0.25 * step(0.6, vFac.y) * step(vFac.y + 0.5, vFac.z) * step(abs(vFac.x) + 0.9, vFac.w);
         vec3 far = mix(diffuseColor.rgb, glass, avgWin);
         diffuseColor.rgb = mix(far, near, aa);
+        // far off a wall's lit windows blend into a glow of the same strength on average
+        lamp = mix(avgWin * 0.55 * uLit * 0.8, lamp * wx * wy * inside * (0.7 + 0.3 * smoothstep(0.3, 0.8, f.y)), aa);   // lamp light pools up under the ceiling
         bWin *= aa;
         diffuseColor.rgb *= mix(0.72, 1.0, smoothstep(-0.4, 0.9, vFac.y));
       }`)
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(0.1, 0.13, 0.17) * bWin * (0.4 + 0.6 * fract(vFac.y / 2.8));');
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(0.1, 0.13, 0.17) * bWin * (0.4 + 0.6 * fract(vFac.y / 2.8)) * (1.0 - lamp) + vec3(1.0, 0.56, 0.22) * lamp * 0.75;');
   };
-  m.customProgramCacheKey = () => 'dl-facade-1';
+  m.customProgramCacheKey = () => 'dl-facade-2';
   return m;
 }
 

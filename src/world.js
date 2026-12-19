@@ -2,7 +2,7 @@
 // a low-detail backdrop of the surrounding mountains, and lifts. Physics queries go through here too.
 import { thinRun, DRESS, rectDist, chunkRects, featureGrid, featureCells } from './lod.js';
 import * as THREE from '../vendor/three.module.min.js';
-import { tileAt, tilesAround, pxToLat, pxToLon, tileKey, hashStr } from './geo.js';
+import { tileAt, tilesAround, pxToLat, pxToLon, lonToPx, latToPx, tileKey, hashStr } from './geo.js';
 import { Terrain } from './terrain.js';
 import { buildGrid, buildAdaptive } from './grid.js';
 import { TERRAIN_URL, IMAGERY, tileUrl, fetchTimeout } from './loader.js';
@@ -12,25 +12,27 @@ import { Bridges, planBridges, BRIDGE } from './bridges.js';
 import { Roads, roadsFromTile } from './roads.js';
 import { tileTemplate } from './osmtiles.js';
 import { decodeTile } from './mvt.js';
-import { loadPeaks } from './peaks.js';
+import { loadPeaks, PEAKS } from './peaks.js';
 import { photoGlsl } from './phototrue.js';
 import { Forest, FOREST } from './forest.js';
+import { Crags, CRAGS } from './crags.js';
+import { FARV, ringSquare, farEdge } from './farview.js';
 import { planDetail, DetailIndex } from './detail.js';
 import { TrailDetailView, rockGeometry } from './rocks.js';
 import { TrailIndex, FeatureIndex, TreadIndex, TREAD, planFeatures, featureHeight, featureProfile, DIFF, UNRATED, pointAt } from './trails.js';
 
 // riding on a road: asphalt grips and rolls best and is smooth; gravel roads in between trail and asphalt
 export const roadSurface = (r, n) => ({ onTrail: false, road: r.cls, grip: r.paved ? 1.12 : 0.98, roll: r.paved ? 0.008 : 0.016, rough: r.paved ? 0.02 : 0.3, dir: n ? n.dir : null, dist: n ? n.dist : 99, cx: n && n.x, cz: n && n.z, trail: n && n.trail });
-const Z = 14, BZ = 11, BUILD_MS = 3, BACK_SEG = 64, BACK_DROP = 4;   // backdrop: grid segments per tile, sunk this far under the riding tiles   // BUILD_MS: building chunks built per frame, at most this long
+const Z = 14, BZ = 11, BUILD_MS = 3, BACK_DROP = 4, BACK_TOL = 15;   // backdrop: sunk this far under the riding tiles, drawn within BACK_TOL m of the DEM   // BUILD_MS: building chunks built per frame, at most this long
 // trail ribbons ride this far above the surface the tyres touch (was 0.1 m: the wheels looked sunk into the dirt)
 export const RIBBON_LIFT = 0.025;
 
 export const QUALITY = {
   // seg: grid per ring (2^k; the mesh itself is adaptive, src/rtin.js). tol: metres off the true ground allowed
   // near the rider, and per metre of distance beyond (0.0012 ≈ 1 px at 1080p and a 56° view)
-  low: { radius: 2, seg: [256, 128, 32, 16], tol: [0.05, 0.0028], treeChunks: 1, img: [2, 1, 0, 0], treeRings: 1, treeMax: 1400, treeSpacing: 9, shadows: false, dpr: 1.0, aniso: 4, backdrop: 1, forest: FOREST.low, rocksR: 30 },
-  medium: { radius: 2, seg: [256, 256, 64, 32], tol: [0.045, 0.0018], img: [2, 2, 1, 0], treeRings: 1, treeMax: 2600, treeSpacing: 7.5, shadows: false, dpr: 1.5, aniso: 8, backdrop: 1, post: true, forest: FOREST.medium, rocksR: 45 },
-  high: { radius: 3, seg: [256, 256, 64, 32], tol: [0.04, 0.0012], img: [3, 2, 1, 0], treeRings: 1, treeMax: 4500, treeSpacing: 6.5, shadows: true, dpr: 2, aniso: 8, backdrop: 1, post: true, forest: FOREST.high, rocksR: 65 },
+  low: { radius: 2, seg: [256, 128, 32, 16], tol: [0.05, 0.0028], treeChunks: 1, img: [2, 1, 0, 0], treeRings: 1, treeMax: 1400, treeSpacing: 9, shadows: false, dpr: 1.0, aniso: 4, backdrop: 1, far: 0, forest: FOREST.low, crags: CRAGS.low, rocksR: 30 },
+  medium: { radius: 2, seg: [256, 256, 64, 32], tol: [0.045, 0.0018], img: [2, 2, 1, 0], treeRings: 1, treeMax: 2600, treeSpacing: 7.5, shadows: false, dpr: 1.5, aniso: 8, backdrop: 1, far: 1, post: true, forest: FOREST.medium, crags: CRAGS.medium, rocksR: 45 },
+  high: { radius: 3, seg: [256, 256, 64, 32], tol: [0.04, 0.0012], img: [3, 2, 1, 0], treeRings: 1, treeMax: 4500, treeSpacing: 6.5, shadows: true, dpr: 2, aniso: 8, backdrop: 1, far: 2, post: true, forest: FOREST.high, crags: CRAGS.high, rocksR: 65 },
 };
 
 // ---------- shared materials ----------
@@ -160,6 +162,19 @@ function shade(g, fn) {
   g.setAttribute('color', new THREE.BufferAttribute(a, 3));
   return g;
 }
+// Foliage reads as a soft mass, not as flat facets: each normal leans (by k) toward the crown's own smooth surface
+// normal, fn(x, y, z) -> [nx, ny, nz]. Silhouettes stay ragged; only the lighting across them goes round.
+export function softNormals(g, fn, k = 0.7) {
+  const P = g.attributes.position, N = g.attributes.normal;
+  for (let i = 0; i < P.count; i++) {
+    const s = fn(P.getX(i), P.getY(i), P.getZ(i)), sl = Math.hypot(s[0], s[1], s[2]) || 1;
+    const x = N.getX(i) * (1 - k) + (s[0] / sl) * k, y = N.getY(i) * (1 - k) + (s[1] / sl) * k, z = N.getZ(i) * (1 - k) + (s[2] / sl) * k, l = Math.hypot(x, y, z) || 1;
+    N.setXYZ(i, x / l, y / l, z / l);
+  }
+  return g;
+}
+// a cone's smooth normal (radius r at its base, height h): outward and up by the cone's slope
+const coneNormal = (r, h) => (x, y, z) => { const d = Math.hypot(x, z); return d < 1e-4 ? [0, 1, 0] : [(x / d) * h, r, (z / d) * h]; };
 const lin = (hex) => { const c = new THREE.Color(hex); return [c.r, c.g, c.b]; };
 const mixc = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 function tier(r, y, h, sides, seed) {
@@ -212,33 +227,36 @@ export function treeGeometries() {
   if (treeGeos) return treeGeos;
   const bark = lin('#4a3626'), barkDark = lin('#2e2118');
   const trunk = (r0, r1, h) => shade(new THREE.CylinderGeometry(r0, r1, h, 4, 1, true).translate(0, h / 2, 0), (x, y) => mixc(barkDark, bark, Math.min(1, y / h)));
-  // conifer: five tiers, darkest at the base and inside, lighter at the tips and toward the top
+  // conifer: six overlapping whorls of drooping branches (a spruce's layered skirt, not a stack of cones),
+  // darkest at the base and inside, lighter at the tips and toward the top
   const dark = lin('#132817'), mid = lin('#24462b'), tip = lin('#4f7a43');
   const cparts = [trunk(0.11, 0.2, 2.4)];
-  const tiers = [[2.3, 1.6, 3.6], [1.8, 3.4, 3.2], [1.3, 5.1, 2.8], [0.8, 6.6, 2.5]];
-  tiers.forEach(([r, y, h], i) => cparts.push(shade(tier(r, y, h, 7, i), (x, py, z) => {
+  const tiers = [[2.4, 1.5, 2.8], [2.05, 2.7, 2.6], [1.7, 3.9, 2.4], [1.35, 5.0, 2.25], [1.0, 6.1, 2.1], [0.62, 7.2, 2.0]];
+  tiers.forEach(([r, y, h], i) => cparts.push(softNormals(shade(tier(r, y, h, 7, i), (x, py, z) => {
     const rad = Math.hypot(x, z) / r, up = (py - y) / h;                   // 0 inside .. 1 at the branch tips
-    const c = mixc(dark, mid, Math.min(1, 0.35 + up * 0.5 + i * 0.08));
-    return mixc(c, tip, Math.max(0, rad - 0.55) * 0.9 * (0.6 + i * 0.1));
-  })));
+    const c = mixc(dark, mid, Math.min(1, 0.35 + up * 0.5 + i * 0.055));
+    return mixc(c, tip, Math.max(0, rad - 0.55) * 0.9 * (0.6 + i * 0.07));
+  }), coneNormal(r, h))));
   const conifer = mergeGeoms(cparts); conifer.computeBoundingSphere();
   // broadleaf: a trunk and a lumpy crown of three blobs, lit from above
   const leafDark = lin('#2d4a1f'), leaf = lin('#4f7a2e'), leafTip = lin('#86a54a');
-  const blob = (r, x, y, z, k) => {
-    const g = new THREE.IcosahedronGeometry(r, 0); const P = g.attributes.position;
+  const blob = (r, x, y, z, k, detail = 0) => {
+    const g = new THREE.IcosahedronGeometry(r, detail); const P = g.attributes.position;
     for (let i = 0; i < P.count; i++) { const j = 1 + 0.1 * Math.sin(P.getX(i) * 3.1 + k) * Math.cos(P.getZ(i) * 2.7 - k); P.setXYZ(i, P.getX(i) * j, P.getY(i) * j * 0.86, P.getZ(i) * j); }
-    return shade(g.translate(x, y, z), (px, py, pz) => { const up = (py - y) / r, side = Math.hypot(px - x, pz - z) / r; return mixc(mixc(leafDark, leaf, 0.5 + up * 0.5), leafTip, Math.max(0, up) * 0.45 + side * 0.12); });
+    return softNormals(shade(g.translate(x, y, z), (px, py, pz) => { const up = (py - y) / r, side = Math.hypot(px - x, pz - z) / r; return mixc(mixc(leafDark, leaf, 0.5 + up * 0.5), leafTip, Math.max(0, up) * 0.45 + side * 0.12); }),
+      (px, py, pz) => [px - x, (py - y) / 0.74, pz - z]);
   };
-  const broad = mergeGeoms([trunk(0.12, 0.22, 3.6), blob(2.1, 0, 4.7, 0, 0), blob(1.7, 1.0, 5.8, 0.5, 1.7), blob(1.6, -0.9, 6.0, -0.6, 3.1)]); broad.computeBoundingSphere();
+  // near: rounder, lumpier crowns (one subdivision; the lumps come from the noise below at 4x the facets)
+  const broad = mergeGeoms([trunk(0.12, 0.22, 3.6), blob(2.1, 0, 4.7, 0, 0, 1), blob(1.7, 1.0, 5.8, 0.5, 1.7, 1), blob(1.6, -0.9, 6.0, -0.6, 3.1, 1)]); broad.computeBoundingSphere();
   // far versions (a third of the triangles): same silhouette and colours, fewer facets
-  const coniferLo = mergeGeoms([[2.3, 1.6, 4.4], [1.6, 3.9, 3.6], [0.95, 6.0, 3.1]].map(([r, y, h], i) => shade(tier(r, y, h, 5, i), (x, py, z) => mixc(mixc(dark, mid, 0.45 + i * 0.12 + (py - y) / h * 0.3), tip, Math.max(0, Math.hypot(x, z) / r - 0.6) * 0.6))));
+  const coniferLo = mergeGeoms([[2.3, 1.6, 4.4], [1.6, 3.9, 3.6], [0.95, 6.0, 3.1]].map(([r, y, h], i) => softNormals(shade(tier(r, y, h, 5, i), (x, py, z) => mixc(mixc(dark, mid, 0.45 + i * 0.12 + (py - y) / h * 0.3), tip, Math.max(0, Math.hypot(x, z) / r - 0.6) * 0.6)), coneNormal(r, h))));
   coniferLo.computeBoundingSphere();
   const broadLo = mergeGeoms([blob(2.3, 0, 5.2, 0, 0.8)]); broadLo.computeBoundingSphere();
   // distant versions (past TREE_LOD.far): a four-sided spire and an eight-faced crown, a few pixels tall there
-  const coniferFar = mergeGeoms([shade(tier(2.0, 1.2, 7.6, 4, 0), (x, py, z) => mixc(mixc(dark, mid, 0.5 + (py - 1.2) / 7.6 * 0.35), tip, Math.max(0, Math.hypot(x, z) / 2 - 0.6) * 0.5))]);
+  const coniferFar = mergeGeoms([softNormals(shade(tier(2.0, 1.2, 7.6, 4, 0), (x, py, z) => mixc(mixc(dark, mid, 0.5 + (py - 1.2) / 7.6 * 0.35), tip, Math.max(0, Math.hypot(x, z) / 2 - 0.6) * 0.5)), coneNormal(2.0, 7.6))]);
   coniferFar.computeBoundingSphere();
   const oct = new THREE.OctahedronGeometry(2.3, 0); oct.scale(1, 0.86, 1); oct.translate(0, 5.2, 0);
-  const broadFar = mergeGeoms([shade(oct, (px, py) => mixc(leafDark, leaf, 0.5 + (py - 5.2) / 2 * 0.5))]); broadFar.computeBoundingSphere();
+  const broadFar = mergeGeoms([softNormals(shade(oct, (px, py) => mixc(leafDark, leaf, 0.5 + (py - 5.2) / 2 * 0.5)), (px, py, pz) => [px, (py - 5.2) / 0.74, pz])]); broadFar.computeBoundingSphere();
   return (treeGeos = { conifer, broad, coniferLo, broadLo, coniferFar, broadFar });
 }
 // wind: the top of every tree sways a little, each on its own phase (cheap: a few lines in the vertex shader)
@@ -250,8 +268,9 @@ export function treeMaterial(edge = null) {
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uWind = wind;
     if (edge) { sh.uniforms.uEdge = edge; sh.uniforms.uCenter = edge.center; }
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWind;' + (edge ? '\nuniform vec2 uEdge;\nuniform vec2 uCenter;' : ''))
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWind;\nvarying vec3 vTreeP;' + (edge ? '\nuniform vec2 uEdge;\nuniform vec2 uCenter;' : ''))
       .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vTreeP = position;
         #ifdef USE_INSTANCING
           float ph = instanceMatrix[3].x * 0.21 + instanceMatrix[3].z * 0.17;
           float bend = max(0.0, transformed.y - 1.2) * 0.012;
@@ -259,8 +278,25 @@ export function treeMaterial(edge = null) {
           transformed.z += cos(uWind * 1.1 + ph * 1.3) * bend * 0.7;
           ${edge ? 'transformed *= clamp((uEdge.x - distance(instanceMatrix[3].xz, uCenter)) / uEdge.y, 0.0, 1.0);' : ''}
         #endif`);
+    // foliage up close: clumps of light and shadow across every crown (needle sprays, leaf bunches), so a crown
+    // reads as foliage rather than painted plastic; faded out where it would shimmer
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+        varying vec3 vTreeP;
+        float fh(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+        float fn3(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(mix(fh(i), fh(i + vec3(1, 0, 0)), f.x), mix(fh(i + vec3(0, 1, 0)), fh(i + vec3(1, 1, 0)), f.x), f.y),
+                     mix(mix(fh(i + vec3(0, 0, 1)), fh(i + vec3(1, 0, 1)), f.x), mix(fh(i + vec3(0, 1, 1)), fh(i + vec3(1, 1, 1)), f.x), f.y), f.z); }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        {
+          float leafy = step(diffuseColor.r * 1.12, diffuseColor.g);
+          vec3 q = vTreeP * 2.2;
+          float far = smoothstep(0.35, 1.1, length(fwidth(q)));
+          float fine = 1.0 - smoothstep(0.12, 0.4, length(fwidth(q * 3.3)));
+          float n = fn3(q) * 0.55 + fn3(q * 3.3 + 7.1) * (0.3 + 0.15 * fine) + (fn3(q * 9.0 + 3.3) - 0.5) * 0.3 * fine;
+          diffuseColor.rgb *= mix(1.0, 0.68 + n * 0.62, leafy * (1.0 - far));
+        }`);
   };
-  m.customProgramCacheKey = () => (edge ? 'dirtline-tree-edge' : 'dirtline-tree');
+  m.customProgramCacheKey = () => (edge ? 'dirtline-tree2-edge' : 'dirtline-tree2');
   return m;
 }
 
@@ -323,6 +359,10 @@ export class World {
     this.treeGrid = new Map();
     this.hole = { value: new THREE.Vector4(1, 1, -1, -1) };
     this.backdrop = new Map(); this.bstore = new Terrain(frame, BZ); this.bcenter = null;
+    // far view (src/farview.js): drawn in scene.js's first pass, so it lives outside root
+    this.far = new Map(); this.fstore = new Terrain(frame, FARV.Z); this.fcenter = null;
+    this.farRoot = new THREE.Group(); this.farRoot.visible = false;
+    this.farHole = { value: new THREE.Vector4(1, 1, -1, -1) };
     this.center = null; this.disposed = false;
     this.treeMat = treeMaterial();
     this.ribbonMat = trailMaterial();
@@ -346,6 +386,18 @@ export class World {
         return !this.nearLift(x, z, 7) && !(this.features && this.features.height(x, z) > 0.01) && !this.wet(x, z);
       },
     }, quality.forest, { ...treeGeometries(), log: logGeometry(), boulder: rockGeometry() }, treeMaterial) : null;
+    // rock breaking out of the steep faces around the rider (src/crags.js); none in forest (where the imagery
+    // shows canopy), on water, roads or buildings, or within a few metres of a trail, lift or jump
+    this.crags = quality.crags ? new Crags(this.root, {
+      has: (x, z) => this.terrain.has(x, z),
+      ground: (x, z) => this.terrain.ground(x, z),
+      clear: (x, z) => {
+        const n = this.index.nearest(x, z, 12, (tr) => tr.kind !== 'run');
+        if (n && n.dist < n.trail.width / 2 + 6) return false;
+        return !this.nearLift(x, z, 10) && !(this.features && this.features.height(x, z) > 0.01) && !this.wet(x, z);
+      },
+      open: (x, z) => { const c = this.canopyAt(x, z); return c === undefined || c < 0.45; },
+    }, quality.crags) : null;
   }
   // on a lake, pond or river (OSM water)
   wet(x, z) { return this.water.wet(x, z) || this.buildings.inside(x, z) || this.roads.on(x, z, 0.5); }
@@ -401,6 +453,7 @@ export class World {
     this.liftBuilt.clear(); this.liftGroup.clear(); this.chairs = [];
     this.buildLifts();
     if (this.forest) this.forest.reset();
+    if (this.crags) this.crags.reset();
   }
 
   // open-ground colour of the imagery under (x, z): undefined before its imagery loaded, null if no open ground
@@ -483,25 +536,23 @@ export class World {
       // what was planted before the water was known comes out of the lakes
       for (const t of this.tiles.values()) if (t.trees && t.treeRaw) this.plantTrees(t, t.treeRaw);
       if (this.forest) this.forest.reset();
+      if (this.crags) this.crags.reset();
       this.onWater && this.onWater();
     } catch { /* no tiles service: no water */ }
   }
   // named summits around the park (for the skyline labels); [] when the tiles service is down
   async loadPeaks(lat, lon) {
-    try { const p = await loadPeaks(lat, lon, this.frame, { template: tileTemplate, fetch: (u) => fetchTimeout(u, {}, 15000), decode: decodeTile }); return this.disposed ? [] : p; }
+    try { const p = await loadPeaks(lat, lon, this.frame, { template: tileTemplate, fetch: (u) => fetchTimeout(u, {}, 15000), decode: decodeTile, radius: this.q.far ? PEAKS.RADIUS_FAR : PEAKS.RADIUS }); return this.disposed ? [] : p; }
     catch { return []; }
   }
   // the ground as it is DRAWN anywhere in sight (labels sit on it, sight lines graze it): the riding tiles inside
-  // the built square, else the backdrop mesh, whose 64-segment grid shaves sharp summits by up to a few hundred m;
-  // null where neither is in yet
+  // the built square, else the backdrop (its mesh stays within BACK_TOL of these heights); null where neither is in
   drawnGround(x, z) {
     const h = this.hole.value;
     if (h.x < h.z && x > h.x && x < h.z && z > h.y && z < h.w && this.terrain.has(x, z)) return this.terrain.ground(x, z);
-    const B = this.bstore;
-    if (!B.has(x, z)) return this.terrain.has(x, z) ? this.terrain.ground(x, z) : null;
-    const [px, py] = B.toPx(x, z), S = 256 / BACK_SEG, gx = Math.floor(px / S) * S, gy = Math.floor(py / S) * S, fx = (px - gx) / S, fy = (py - gy) / S;
-    const H = (u, v) => { const y = B.atPx(u, v); return y == null ? B.fallback : y; };
-    return (H(gx, gy) * (1 - fx) + H(gx + S, gy) * fx) * (1 - fy) + (H(gx, gy + S) * (1 - fx) + H(gx + S, gy + S) * fx) * fy - BACK_DROP;
+    if (this.bstore.has(x, z)) return this.bstore.ground(x, z) - BACK_DROP;
+    if (this.farRoot.visible && this.fstore.has(x, z)) return this.fstore.ground(x, z);
+    return this.terrain.has(x, z) ? this.terrain.ground(x, z) : null;
   }
   update(x, z) {
     if (this.disposed) return;
@@ -546,6 +597,7 @@ export class World {
       }
       this.loader.reprioritize((job) => job.prio ? job.prio() : job.priority);
       if (this.q.backdrop) this.updateBackdrop(x, z);
+      if (this.q.far) this.updateFar(x, z);
     }
     // retry imagery that failed (once a second is plenty)
     const now = performance.now();
@@ -590,6 +642,7 @@ export class World {
     const nUp = this.dressBudget > 3 ? 8 : 2;
     for (let i = 0; i < nUp && this.uploadQueue.length && performance.now() - t0 < this.dressBudget + 5; i++) this.nextUpload()();
     if (this.forest) this.forest.update(x, z, performance.now() - t0 < 6 ? 2 : 0.5);
+    if (this.crags) this.crags.update(x, z, performance.now() - t0 < 6 ? 1 : 0.3);
     if (this.rocks) this.rocks.update(x, z, (px, pz) => this.terrain.base(px, pz) + this.features.height(px, pz), (px, pz) => this.tintAt(px, pz) || null);
     this.updateHole();
   }
@@ -859,14 +912,23 @@ export class World {
       if (this.backdrop.has(key)) continue;
       const b = { key, tx: w.tx, ty: w.ty, mesh: null };
       this.backdrop.set(key, b);
-      this.loader.request({ kind: 'height', url: tileUrl(TERRAIN_URL, BZ, w.tx, w.ty), priority: 25 + w.ring * 5 }).then((r) => {
+      this.loader.request({ kind: 'height', keep: true, z: BZ, tx: w.tx, ty: w.ty, url: tileUrl(TERRAIN_URL, BZ, w.tx, w.ty), priority: 25 + w.ring * 5 }).then(async (r) => {
         if (this.disposed || !r.ok) return;
         this.bstore.setTile(w.tx, w.ty, r.heights);
+        // the far mountains at full DEM resolution where it shows (ridgelines, summits) and coarse where it's flat:
+        // an adaptive mesh within BACK_TOL m of every DEM point, built off the main thread. A regular 64-segment
+        // grid had about as many triangles and shaved summits by up to ~110 m.
+        const f = this.frame, lod = { fx: 0, fy: 0, floor: BACK_TOL, perM: 0 };
+        const arr = this.loader.worker
+          ? await this.loader.request({ kind: 'mesh', z: BZ, tx: w.tx, ty: w.ty, seg: 256, drop: BACK_DROP, lod, frame: { lat0: f.lat0, lon0: f.lon0, kx: f.kx, kz: f.kz }, priority: 30 })
+          : { ok: true, ...buildAdaptive(f, this.bstore, BZ, w.tx, w.ty, 256, BACK_DROP, lod) };
+        if (this.disposed || this.backdrop.get(key) !== b || !arr.ok) return;
         this.upload(30, () => {
-          const geo = tileGeometry(this.frame, this.bstore, BZ, w.tx, w.ty, BACK_SEG, BACK_DROP);
+          const geo = gridGeometry(arr);
           b.mesh = new THREE.Mesh(geo, groundMaterial(this.hole));
           b.mesh.matrixAutoUpdate = false;
           this.root.add(b.mesh);
+          this.refreshFar();
           const zi = Math.min(BZ + 2, this.imagery.max), n = 2 ** (zi - BZ), urls = [];
           for (let dy = 0; dy < n; dy++) for (let dx = 0; dx < n; dx++) urls.push([tileUrl(this.imagery.url, zi, w.tx * n + dx, w.ty * n + dy), dx, dy]);
           // the far mountains stay flat green without imagery: retry a failed or patchy load, backing off
@@ -886,6 +948,73 @@ export class World {
         });
       });
     }
+  }
+
+  // ---- far view: the mountains out to 50-75 km (src/farview.js) ----
+  updateFar(x, z) {
+    const c = tileAt(this.frame, FARV.Z, x, z);
+    if (this.fcenter && c.tx === this.fcenter.tx && c.ty === this.fcenter.ty) return;
+    this.fcenter = c;
+    const want = new Set(tilesAround(c.tx, c.ty, 1).map((w) => tileKey(FARV.Z, w.tx, w.ty)));
+    for (const [key, b] of this.far) if (!want.has(key)) this.dropFar(key, b);
+    for (const w of tilesAround(c.tx, c.ty, 1)) {
+      const key = tileKey(FARV.Z, w.tx, w.ty);
+      if (this.far.has(key)) continue;
+      const b = { key, tx: w.tx, ty: w.ty, mesh: null };
+      this.far.set(key, b);
+      // last in line: everything nearer loads first
+      this.loader.request({ kind: 'height', keep: true, z: FARV.Z, tx: w.tx, ty: w.ty, url: tileUrl(TERRAIN_URL, FARV.Z, w.tx, w.ty), priority: 45 + w.ring }).then(async (r) => {
+        if (this.disposed || this.far.get(key) !== b || !r.ok) return;
+        this.fstore.setTile(w.tx, w.ty, r.heights);
+        // tolerance grows from the rider's spot (in this tile's grid)
+        const f = this.frame, fp = this.focus || { x, z }, g = f.toGeo(fp.x, fp.z);
+        const lod = { fx: lonToPx(g.lon, FARV.Z) - w.tx * 256, fy: latToPx(g.lat, FARV.Z) - w.ty * 256, floor: FARV.TOL, perM: FARV.PER_M };
+        const arr = this.loader.worker
+          ? await this.loader.request({ kind: 'mesh', z: FARV.Z, tx: w.tx, ty: w.ty, seg: 256, drop: 0, lod, frame: { lat0: f.lat0, lon0: f.lon0, kx: f.kx, kz: f.kz }, priority: 46 })
+          : { ok: true, ...buildAdaptive(f, this.fstore, FARV.Z, w.tx, w.ty, 256, 0, lod) };
+        if (this.disposed || this.far.get(key) !== b || !arr.ok) return;
+        this.upload(46, () => {
+          b.mesh = new THREE.Mesh(gridGeometry(arr), groundMaterial(this.farHole));
+          b.mesh.matrixAutoUpdate = false;
+          this.farRoot.add(b.mesh);
+          this.refreshFar();
+          const zi = Math.min(FARV.Z + this.q.far, this.imagery.max), n = 2 ** (zi - FARV.Z), urls = [];
+          for (let dy = 0; dy < n; dy++) for (let dx = 0; dx < n; dx++) urls.push([tileUrl(this.imagery.url, zi, w.tx * n + dx, w.ty * n + dy), dx, dy]);
+          const getImg = (tries = 0) => this.loader.request({ kind: 'image', urls, n, size: 256 * n, priority: 47 }).then((ri) => {
+            if (this.disposed || this.far.get(key) !== b) return;
+            if ((!ri.ok || ri.partial) && tries < 4) setTimeout(() => getImg(tries + 1), 3000 * 2 ** tries);
+            if (!ri.ok) return;
+            this.upload(47, () => {
+              if (this.far.get(key) !== b) return;
+              const tex = ri.bitmap instanceof HTMLCanvasElement ? new THREE.CanvasTexture(ri.bitmap) : new THREE.Texture(ri.bitmap);
+              tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.needsUpdate = true;
+              const old = b.mesh.material.map;
+              b.mesh.material.map = tex; b.mesh.material.needsUpdate = !old || old === placeholder;
+              if (old && old !== placeholder) old.dispose();
+            });
+          });
+          getImg();
+        });
+      });
+    }
+  }
+  dropFar(key, b) {
+    this.far.delete(key); this.loader.forget(FARV.Z, b.tx, b.ty); this.fstore.dropTile && this.fstore.dropTile(b.tx, b.ty);
+    if (b.mesh) { this.farRoot.remove(b.mesh); b.mesh.geometry.dispose(); b.mesh.material.map && b.mesh.material.map.dispose(); b.mesh.material.dispose(); }
+    this.refreshFar();
+  }
+  // The far ring shows once a nearer backdrop square is complete (it hides the ring's middle) and some of the
+  // ring is in; its hole is that square, a little smaller so the two overlap. When the rider crosses into a new
+  // backdrop square the hole stays on the old one (still drawn: backdrop tiles are kept) until the new one is in.
+  refreshFar() {
+    const c = this.bcenter;
+    const full = !!c && !!this.q.far && tilesAround(c.tx, c.ty, 1).every((w) => { const b = this.backdrop.get(tileKey(BZ, w.tx, w.ty)); return b && b.mesh; });
+    if (full) { const s = ringSquare(this.frame, c, BZ, FARV.INSET); this.farHole.value.set(s.x0, s.z0, s.x1, s.z1); this.farHoleSet = true; }
+    this.farRoot.visible = !!this.farHoleSet && this.farRoot.children.length > 0;
+  }
+  // how far the haze may let you see from (x, z): out to just inside the far ring once it shows, else 14 km
+  hazeEdge(x, z) {
+    return this.farRoot.visible && this.fcenter ? farEdge(this.frame, this.fcenter, x, z) : FARV.EDGE_MIN;
   }
 
   // ---- trailhead signs (difficulty symbol + name), placed at the top of each listed trail ----
@@ -1168,9 +1297,13 @@ export class World {
     this.disposed = true;
     this.water.dispose(); this.buildings.dispose(); this.bridges.dispose(); this.roads.dispose();
     if (this.forest) this.forest.dispose();
+    if (this.crags) this.crags.dispose();
     if (this.rocks) this.rocks.dispose();
     for (const t of [...this.tiles.values()]) this.dropTile(t);
+    for (const b of this.backdrop.values()) this.loader.forget(BZ, b.tx, b.ty);
     for (const b of this.backdrop.values()) if (b.mesh) { b.mesh.geometry.dispose(); b.mesh.material.map && b.mesh.material.map.dispose(); b.mesh.material.dispose(); }
+    for (const [key, b] of [...this.far]) this.dropFar(key, b);
+    this.farRoot.removeFromParent();
     this.scene.remove(this.root);
   }
 }

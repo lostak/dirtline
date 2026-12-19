@@ -181,3 +181,57 @@ test('mapPeaks: the trail map shows summits on screen only, highest first when t
   const m = mapPeaks(P, (x, z) => [400 + x * 0.5, 300 + z * 0.5], 800, 600).find((q) => q.p.name === 'Apart');
   assert.deepEqual([m.sx, m.sy], [700, 300]);
 });
+
+test('placesFromTile: towns, villages, hamlets and lakes with their kind; suburbs, reserves and rivers out', async () => {
+  const { placesFromTile } = await import('../src/peaks.js');
+  const lat = 46.27, lon = 6.84, z = 10, frame = makeFrame(lat, lon);
+  const tx = Math.floor(lonToPx(lon, z) / 256), ty = Math.floor(latToPx(lat, z) / 256);
+  const pt = (tags) => ({ type: 1, tags, geom: [[[2048, 2048]]] });
+  const layers = {
+    place: { extent: 4096, features: [pt({ class: 'village', name: 'Châtel', rank: 11 }), pt({ class: 'town', name: 'Monthey' }), pt({ class: 'suburb', name: 'Nordic' }), pt({ class: 'aboriginal_lands', name: 'Reserve 3' }), pt({ class: 'hamlet', name: 'Les Neyres' })] },
+    water_name: { extent: 4096, features: [pt({ class: 'lake', name: 'Lac de Vonnes' }), pt({ class: 'river', name: 'La Dranse' }), { type: 2, tags: { class: 'lake', name: 'Line lake' }, geom: [[[0, 0], [10, 10]]] }] },
+  };
+  const p = placesFromTile(layers, z, tx, ty, frame);
+  assert.deepEqual(p.map((q) => `${q.name}/${q.kind}/${q.cls}`), ['Châtel/place/village', 'Monthey/place/town', 'Les Neyres/place/hamlet', 'Lac de Vonnes/lake/lake']);
+  assert.ok(p.every((q) => q.ele === null));
+});
+
+test('label priority: a town outranks a nearby knoll, a big summit outranks a village, hamlets come last', () => {
+  const town = { kind: 'place', cls: 'town', rank: 11 }, village = { kind: 'place', cls: 'village', rank: 11 }, hamlet = { kind: 'place', cls: 'hamlet', rank: 11 };
+  assert.ok(peakScore(town, 4000) > peakScore({ ele: 1600, rank: 2, kind: 'peak' }, 4000));
+  assert.ok(peakScore({ ele: 3200, rank: 1, kind: 'peak' }, 8000) > peakScore(village, 8000));
+  assert.ok(peakScore(hamlet, 2000) < peakScore(village, 2000));
+  // the same name as a peak and as a village stays two labels
+  assert.equal(mergePeaks([{ name: 'Morgins', x: 0, z: 0, kind: 'place', rank: 1 }, { name: 'Morgins', x: 50, z: 0, kind: 'peak', ele: 1800, rank: 1 }]).length, 2);
+});
+
+test('valley towns and lakes stop showing sooner than summits: at 10 km the peak keeps its label, the town does not', async () => {
+  const { labelFar, peakFade } = await import('../src/peaks.js');
+  assert.ok(PEAKS.PLACE_FAR < PEAKS.FAR && PEAKS.PLACE_FAR > PEAKS.FADE * 0.75);
+  assert.equal(labelFar({ kind: 'peak' }), PEAKS.FAR); assert.equal(labelFar({}), PEAKS.FAR);
+  assert.equal(labelFar({ kind: 'place' }), PEAKS.PLACE_FAR); assert.equal(labelFar({ kind: 'lake' }), PEAKS.PLACE_FAR);
+  assert.ok(Math.abs(peakFade(PEAKS.PLACE_FAR, PEAKS.PLACE_FAR) - 0.45) < 1e-9, 'a town fades to the same floor at its own edge');
+  assert.ok(peakFade(7000, PEAKS.PLACE_FAR) < peakFade(7000), 'and fades earlier');
+  const root = fakeEl(), L = new PeakLabels(root);
+  const cam = new THREE.PerspectiveCamera(60, 16 / 9, 0.3, 60000);
+  cam.position.set(0, 1010, 0); cam.lookAt(0, 1010, -1); cam.updateMatrixWorld();
+  L.set([{ name: 'Summit', ele: 3000, x: -300, z: -10000, rank: 1, kind: 'peak' }, { name: 'Town', ele: null, x: 300, z: -10000, rank: 9, kind: 'place', cls: 'town' }]);
+  const ground = (x, z) => (Math.hypot(x + 300, z + 10000) < 50 ? 3000 : Math.hypot(x - 300, z + 10000) < 50 ? 1000 : 400);
+  for (let i = 0; i < 6; i++) L.update(cam, ground, 1600, 900, () => '', false);
+  assert.deepEqual(L.peaks.filter((p) => p.shown).map((p) => p.name), ['Summit']);
+  delete globalThis.document;
+});
+
+test('mapPeaks: a label that would sit under the map header or key is left out; its box covers the name and height under the mark', async () => {
+  const { mapPeaks } = await import('../src/peaks.js');
+  const P = [{ name: 'Under head', ele: 2000, x: 0, z: -500, rank: 1 }, { name: 'Clear', ele: 1800, x: 0, z: 0, rank: 1 }, { name: 'On key', ele: 2500, x: -600, z: 520, rank: 1 }];
+  const ts = (x, z) => [400 + x * 0.5, 300 + z * 0.5];
+  const head = { left: 12, right: 788, top: 12, bottom: 70 }, key = { left: 12, right: 300, top: 540, bottom: 580 };
+  assert.deepEqual(mapPeaks(P, ts, 800, 600).map((m) => m.p.name).sort(), ['Clear', 'On key', 'Under head'], 'no panels: every mark shows');
+  assert.deepEqual(mapPeaks(P, ts, 800, 600, 24, [head, key]).map((m) => m.p.name), ['Clear']);
+  // the height line hangs to ~28 px under the mark: two marks 30 px apart vertically would collide
+  const stack = [{ name: 'Upper', ele: 2000, x: 0, z: 0, rank: 1 }, { name: 'Lower', ele: 1900, x: 0, z: 60, rank: 1 }];
+  assert.deepEqual(mapPeaks(stack, ts, 800, 600).map((m) => m.p.name), ['Upper']);
+  // a mark near the edge whose name would be cut off is left out
+  assert.deepEqual(mapPeaks([{ name: 'Le Chamossaire', ele: 2100, x: 760, z: 0, rank: 1 }], ts, 800, 600), []);
+});

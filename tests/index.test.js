@@ -69,3 +69,37 @@ test('field of view: narrower than before and capped on wide screens', async () 
   const h = (v, a) => (2 * Math.atan(Math.tan((v * Math.PI) / 360) * a) * 180) / Math.PI;
   for (const a of [16 / 9, 21 / 9, 32 / 9]) assert.ok(h(baseFov(a), a) <= 92.01, `horizontal view at ${a.toFixed(2)}`);
 });
+
+test('trees: crowns light as soft masses (normals lean to the crown surface), spruces have six whorls, every LOD keeps its triangle budget', async () => {
+  const { treeGeometries, softNormals } = await import('../src/world.js');
+  const THREE = await import('../vendor/three.module.min.js');
+  // softNormals: a flat face normal on a cone side leans toward the cone's outward-and-up normal
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]), 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]), 3));
+  softNormals(g, () => [1, 0, 0], 0.7);
+  const n = [g.attributes.normal.getX(0), g.attributes.normal.getY(0), g.attributes.normal.getZ(0)];
+  assert.ok(Math.abs(Math.hypot(...n) - 1) < 1e-6, 'unit length');
+  assert.ok(n[0] > 0.9 && n[2] > 0.3, `leans 70% toward the smooth normal: ${n.map((v) => v.toFixed(2))}`);
+  const G = treeGeometries(), tris = (geo) => geo.attributes.position.count / 3;
+  // budgets: thousands of these are drawn; the near spruce and oak stay cheap, the far ones tiny
+  assert.ok(tris(G.conifer) <= 110, `near conifer ${tris(G.conifer)} triangles`);
+  assert.ok(tris(G.broad) <= 260, `near broadleaf ${tris(G.broad)} triangles`);
+  assert.ok(tris(G.coniferLo) <= 50 && tris(G.broadLo) <= 24, 'mid LODs');
+  assert.ok(tris(G.coniferFar) <= 10 && tris(G.broadFar) <= 8, 'far LODs');
+  // the spruce: foliage from 1.5 m to ~9 m, widest at the bottom whorl
+  const P = G.conifer.attributes.position, C = G.conifer.attributes.color;
+  let top = 0, wideLow = 0, wideHigh = 0;
+  for (let i = 0; i < P.count; i++) {
+    const y = P.getY(i), r = Math.hypot(P.getX(i), P.getZ(i)), leaf = C.getY(i) > C.getX(i) * 1.12;
+    if (!leaf) continue;
+    top = Math.max(top, y);
+    if (y < 3) wideLow = Math.max(wideLow, r); else if (y > 6.5) wideHigh = Math.max(wideHigh, r);
+  }
+  assert.ok(top > 8.8 && top < 9.6, `crown top ${top.toFixed(2)} m`);
+  assert.ok(wideLow > 2.4 && wideLow < 3.0 && wideHigh < 1.4, `tapers: ${wideLow.toFixed(2)} m at the base, ${wideHigh.toFixed(2)} m up top`);
+  // every crown vertex is foliage-coloured (the shader's clumps key on green over red), every trunk vertex bark
+  const B = G.broad.attributes.color; let bark = 0, leaf = 0;
+  for (let i = 0; i < B.count; i++) (B.getY(i) > B.getX(i) * 1.12 ? leaf++ : bark++);
+  assert.ok(bark > 0 && leaf > bark * 10);
+});
