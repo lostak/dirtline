@@ -23,6 +23,17 @@ const MASS = 95;          // rider + bike, kg
 const WHEELBASE = 1.18;
 const WHEEL_R = 0.37;
 export const TUNING = { assist: 1, autoLevel: 1 };
+// The weather under the tyres: wet 0 (dry) .. 1 (soaked). main.js sets it from the light preset (rain.js WET[0]).
+export const WEATHER = { wet: 0 };
+// What water does to a surface (s: world.surface's answer): a grip factor and a rolling-resistance factor.
+// Wet packed dirt keeps ~82% of its grip, wet pavement ~90%; roots and rock slabs on a trail go slick
+// (down to ~55% on a full rock garden), and mud drags (+35% rolling resistance off pavement).
+export function wetSurface(s, wet) {
+  if (!(wet > 0)) return { grip: 1, roll: 1 };
+  const paved = !!s.paved, rocky = s.onTrail ? Math.max(0, (s.rough || 0) - 0.2) / 0.8 : 0;
+  const loss = paved ? 0.1 : s.road ? 0.15 : 0.18 + 0.27 * rocky;
+  return { grip: 1 - wet * loss, roll: paved ? 1 : 1 + 0.35 * wet };
+}
 // suspension: travel and sag (m), spring (1/s², ≈ 2 Hz) and damping (1/s)
 export const SUSP = { travelF: 0.16, travelR: 0.15, sag: 0.3, k: 150, c: 10, cog: 1.1 };
 // pumping: how far the rider's body moves between absorbed and extended (m), and how fast (m/s)
@@ -127,7 +138,8 @@ function groundStep(world, b, inp, dt, ev) {
   const r = norm(cross(f, n));
   let u = dot(b.v, f), w = dot(b.v, r);
   const load = clamp(b.load, 0.25, 2.2);
-  const grip = s.grip * clamp(n.y * 1.15, 0.3, 1);
+  const wetS = wetSurface(s, WEATHER.wet);
+  const grip = s.grip * wetS.grip * clamp(n.y * 1.15, 0.3, 1);
   const u0 = u;
 
   // --- longitudinal ---
@@ -139,7 +151,7 @@ function groundStep(world, b, inp, dt, ev) {
     a += (F / MASS) * clamp((17 - u) / 4, 0, 1);
   }
   const CdA = inp.tuck ? 0.36 : 0.52;
-  a -= Math.sign(u) * (s.roll * G * n.y + (0.5 * 1.2 * CdA * u * u) / MASS);
+  a -= Math.sign(u) * (s.roll * wetS.roll * G * n.y + (0.5 * 1.2 * CdA * u * u) / MASS);
   u += a * dt;
   // pumping: the rider's body between absorbed (0) and extended (1); extending under load > 1 and absorbing
   // under load < 1 is work done on the bike (energy m·g·(load−1)·dh per step), so timing gains speed
