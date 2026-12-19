@@ -202,14 +202,28 @@ test('base and top reach materials compiled BEFORE the first field (the water co
 
 test('TerrainShade: no frame overruns its budget even when every height lookup is slow and half the land is unknown', async () => {
   const { SHADE_STATS } = await import('../src/terrainshade.js');
+  // The job is a generator the driver steps until the frame's 1.5 ms are spent, so a frame overruns by at most one
+  // step: count the height lookups in each step (deterministic; wall time on a shared CI runner is not)
+  let calls = 0, maxCalls = 0, steps = 0;
   const spin = (us) => { const e = performance.now() + us / 1000; while (performance.now() < e); };
   // a slow machine: 15 µs a lookup; the west half not loaded yet (every cell beside it marches in full)
-  const world = { shadeHeight: (x, z) => { spin(15); return x < 0 ? null : 1000 + 300 * Math.sin(x / 900) * Math.cos(z / 700); }, shadeEpoch: () => 1, shadeTop: () => 1300 };
+  const world = { shadeHeight: (x, z) => { calls++; spin(15); return x < 0 ? null : 1000 + 300 * Math.sin(x / 900) * Math.cos(z / 700); }, shadeEpoch: () => 1, shadeTop: () => 1300 };
   const T = new TerrainShade(null), sun = new THREE.Vector3(-1, 0.12, 0.3).normalize();
   SHADE_STATS.maxFrame = 0;
   let now = 0, frames = 0;
-  while (frames < 20000) { T.update(world, 0, 0, sun, (now += 16)); frames++; if (!T.job && T.fields.near) break; }
+  while (frames < 20000) {
+    if (T.job && !T.job.it.wrapped) {
+      const it = T.job.it, next = it.next.bind(it);
+      it.next = () => { calls = 0; const r = next(); steps++; if (calls > maxCalls) maxCalls = calls; return r; }; it.wrapped = true;
+    }
+    T.update(world, 0, 0, sun, (now += 16)); frames++;
+    if (!T.job && T.fields.near) break;
+  }
   assert.ok(T.fields.near, 'built');
-  // one lookup or one full march past the 1.5 ms budget at most (a march here is ~60 lookups = 0.9 ms)
-  assert.ok(SHADE_STATS.maxFrame < SHADE.BUDGET + 2.5, `longest frame ${SHADE_STATS.maxFrame.toFixed(2)} ms`);
+  assert.ok(steps > 100, `${steps} steps`);
+  // one step: at most one full march (~120 lookups out to 30 km) or one 64-lookup run of sampling.
+  // (Before: a step was 16 rows of 256 lookups, or 8 rows of sweep with marches, ~80 ms on a slow machine.)
+  assert.ok(maxCalls <= 160, `largest step ${maxCalls} lookups (${(maxCalls * 0.015).toFixed(1)} ms here)`);
+  // and the frames stayed near the budget (loose: a shared runner can stall any frame)
+  assert.ok(SHADE_STATS.maxFrame < SHADE.BUDGET + 15, `longest frame ${SHADE_STATS.maxFrame.toFixed(2)} ms`);
 });
