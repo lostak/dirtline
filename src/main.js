@@ -2,6 +2,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { baseFov, createScene, setHazeEdge, setHazeBase, HAZE, HAZE_EDGE } from './scene.js';
 import { easeEdge } from './farview.js';
+import { TerrainShade } from './terrainshade.js';
 import { makeFrame, clamp, wrapAngle } from './geo.js';
 import { Loader, overpass, IMAGERY } from './loader.js';
 import { loadAreaFromTiles } from './osmtiles.js';
@@ -1287,6 +1288,7 @@ function showStats(dt) {
 // to be drawn (localStorage dirtline:renderEvery): hosted CI draws a frame in seconds, which stalls input.
 let renderEvery = (() => { try { return Math.max(1, Number(localStorage.getItem('dirtline:renderEvery')) || 1); } catch { return 1; } })();
 let frameNo = 0, hazeNow = HAZE_EDGE;
+const tshade = new TerrainShade(S.renderer);
 function frame() {
   requestAnimationFrame(frame);
   const now = performance.now(), ms = now - lastFrame; lastFrame = now;
@@ -1357,6 +1359,7 @@ function frameBody(now, ms, dt) {
   if (!replay && !ride.lift && !ride.hold) blendIn(acc / DT);
   const at = replay ? replay.f : bike.p;
   world.update(at.x, at.z);
+  tshade.on = !!Q.shade; tshade.update(world, at.x, at.z, S.sunDir);   // mountains' shadows over the land
   measureRoutes();
   world.animate(dt);
   grass.update(world, S.camera.position.x, S.camera.position.z);
@@ -1672,4 +1675,4 @@ if (qs.get('at')) {
   if (Number.isFinite(lat) && Number.isFinite(lon)) startRide({ ...(f || {}), name: qs.get('n') || (f && f.name) || 'Trails', lat, lon, trail: qs.get('t') || undefined, challenge, crew: (qs.get('crew') || '').toUpperCase() || undefined, daily: /^\d{4}-\d\d-\d\d$/.test(qs.get('d') || '') ? qs.get('d') : undefined });
   else showPicker();
 } else showPicker();
-window.__dirtline = { get frameNow() { return lastFrame; }, screenRatio: () => Math.min(devicePixelRatio || 1, Q.dpr * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; Q = QUALITY[q]; resize(); }, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage, peakLabels };
+window.__dirtline = { get frameNow() { return lastFrame; }, screenRatio: () => Math.min(devicePixelRatio || 1, Q.dpr * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; Q = QUALITY[q]; resize(); }, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage, peakLabels, tshade };

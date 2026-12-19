@@ -1,6 +1,8 @@
 // Renderer, sky, light and fog.
 import * as THREE from '../vendor/three.module.min.js';
 import { setClouds, driftClouds } from './cloudshade.js';
+import { installTerrainShade } from './terrainshade.js';
+installTerrainShade();   // after the cloud shadows: it hooks in beside them
 import { FARV } from './farview.js';
 
 // Aerial perspective: haze builds linearly with distance (exp, not exp2), so ridges a few km away already

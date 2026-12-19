@@ -30,9 +30,9 @@ export const RIBBON_LIFT = 0.025;
 export const QUALITY = {
   // seg: grid per ring (2^k; the mesh itself is adaptive, src/rtin.js). tol: metres off the true ground allowed
   // near the rider, and per metre of distance beyond (0.0012 ≈ 1 px at 1080p and a 56° view)
-  low: { radius: 2, seg: [256, 128, 32, 16], tol: [0.05, 0.0028], treeChunks: 1, img: [2, 1, 0, 0], treeRings: 1, treeMax: 1400, treeSpacing: 9, shadows: false, dpr: 1.0, aniso: 4, backdrop: 1, far: 0, forest: FOREST.low, crags: CRAGS.low, rocksR: 30 },
-  medium: { radius: 2, seg: [256, 256, 64, 32], tol: [0.045, 0.0018], img: [2, 2, 1, 0], treeRings: 1, treeMax: 2600, treeSpacing: 7.5, shadows: false, dpr: 1.5, aniso: 8, backdrop: 1, far: 1, post: true, forest: FOREST.medium, crags: CRAGS.medium, rocksR: 45 },
-  high: { radius: 3, seg: [256, 256, 64, 32], tol: [0.04, 0.0012], img: [3, 2, 1, 0], treeRings: 1, treeMax: 4500, treeSpacing: 6.5, shadows: true, dpr: 2, aniso: 8, backdrop: 1, far: 2, post: true, forest: FOREST.high, crags: CRAGS.high, rocksR: 65 },
+  low: { radius: 2, seg: [256, 128, 32, 16], tol: [0.05, 0.0028], treeChunks: 1, img: [2, 1, 0, 0], treeRings: 1, treeMax: 1400, treeSpacing: 9, shadows: false, dpr: 1.0, aniso: 4, backdrop: 1, shade: false, far: 0, forest: FOREST.low, crags: CRAGS.low, rocksR: 30 },
+  medium: { radius: 2, seg: [256, 256, 64, 32], tol: [0.045, 0.0018], img: [2, 2, 1, 0], treeRings: 1, treeMax: 2600, treeSpacing: 7.5, shadows: false, dpr: 1.5, aniso: 8, backdrop: 1, shade: true, far: 1, post: true, forest: FOREST.medium, crags: CRAGS.medium, rocksR: 45 },
+  high: { radius: 3, seg: [256, 256, 64, 32], tol: [0.04, 0.0012], img: [3, 2, 1, 0], treeRings: 1, treeMax: 4500, treeSpacing: 6.5, shadows: true, dpr: 2, aniso: 8, backdrop: 1, shade: true, far: 2, post: true, forest: FOREST.high, crags: CRAGS.high, rocksR: 65 },
 };
 
 // ---------- shared materials ----------
@@ -1011,6 +1011,23 @@ export class World {
     const full = !!c && !!this.q.far && tilesAround(c.tx, c.ty, 1).every((w) => { const b = this.backdrop.get(tileKey(BZ, w.tx, w.ty)); return b && b.mesh; });
     if (full) { const s = ringSquare(this.frame, c, BZ, FARV.INSET); this.farHole.value.set(s.x0, s.z0, s.x1, s.z1); this.farHoleSet = true; }
     this.farRoot.visible = !!this.farHoleSet && this.farRoot.children.length > 0;
+  }
+  // terrain shadows (src/terrainshade.js): the best ground height known at (x, z), riding tiles first
+  shadeHeight(x, z) {
+    if (this.terrain.has(x, z)) return this.terrain.ground(x, z);
+    if (this.bstore.has(x, z)) return this.bstore.ground(x, z);
+    return this.fstore.has(x, z) ? this.fstore.ground(x, z) : null;
+  }
+  shadeEpoch() { return `${this.terrain.epoch}/${this.bstore.epoch}/${this.fstore.epoch}`; }
+  // the highest ground loaded anywhere (for the shadow march to know when to stop)
+  shadeTop() {
+    const k = `${this.bstore.epoch}/${this.fstore.epoch}`;
+    if (this.topKey !== k) {
+      this.topKey = k; let m = -Infinity;
+      for (const st of [this.bstore, this.fstore]) for (const h of st.tiles.values()) for (let i = 0; i < h.length; i += 7) if (h[i] > m) m = h[i];
+      this.topVal = m + 30;   // every 7th sample: allow for the ones skipped
+    }
+    return this.topVal;
   }
   // how far the haze may let you see from (x, z): out to just inside the far ring once it shows, else 14 km
   hazeEdge(x, z) {
