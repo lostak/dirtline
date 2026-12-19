@@ -126,3 +126,20 @@ test('broadleaf crown: a cauliflower of clumps on an ellipsoid, none underneath,
   assert.ok(lowLeaf > 2.6 && lowLeaf < 3.9, `crown bottom at ${lowLeaf.toFixed(2)} m: limbs show under it`);
   assert.ok(limbs > 0, 'limbs reach up into the crown');
 });
+
+test('upload order: the ground photo round the rider never waits behind far meshes or re-meshes', async () => {
+  const { UPLOAD } = await import('../src/world.js');
+  // a tile's first mesh, then its imagery, then a refined re-mesh
+  for (const r of [0, 1, 2, 3, 4]) assert.ok(UPLOAD.mesh(r, true) < UPLOAD.image(r) && UPLOAD.image(r) < UPLOAD.mesh(r, false));
+  // the rider's tile and the next ring are photographed before any farther tile is meshed or re-meshed
+  for (const near of [0, 1]) for (const far of [2, 3, 4]) {
+    assert.ok(UPLOAD.image(near) < UPLOAD.mesh(far, true), `ring ${near} photo before ring ${far} mesh`);
+    assert.ok(UPLOAD.image(near) < UPLOAD.mesh(far, false));
+  }
+  // ...and everything riding-tile comes before the backdrop (30, 40) and far view (45+) uploads, out to the spare ring
+  assert.ok(UPLOAD.mesh(4, false) < 30 && UPLOAD.image(4) < 30);
+  // a queue served lowest-first: a stream of re-meshes from arriving neighbours can't starve the rider's photo
+  const Q = [...[3, 2, 1, 0, 1, 2].map((r) => ({ what: `remesh ${r}`, pri: UPLOAD.mesh(r, false) })), { what: 'photo 0', pri: UPLOAD.image(0) }, ...[3, 3, 2].map((r) => ({ what: `mesh ${r}`, pri: UPLOAD.mesh(r, true) }))];
+  const order = Q.map((q, i) => [q, i]).sort((a, b) => a[0].pri - b[0].pri || a[1] - b[1]).map(([q]) => q.what);
+  assert.equal(order[0], 'photo 0', order.join(', '));
+});

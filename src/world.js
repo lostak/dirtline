@@ -218,6 +218,12 @@ export function areaSteps(area) {
 // the ground's detail texture is painted once (~0.1 s on a slowed phone): do it while waiting on the network
 export const warmGround = () => { detailTexture(); };
 export const TREE_LOD = { chunks: 2, near: 400, far: 1000 };
+// Upload priorities (lower first) for riding tiles by ring (0 = the rider's tile). A tile's first mesh (no ground
+// there yet) comes first, then its imagery, then a refined re-mesh, ring by ring: so the photo on the ground round
+// the rider never waits behind meshes for far tiles or the stream of re-meshes that arriving neighbours cause.
+// (Imagery used to rank after every mesh of every ring: on a slow machine the rider's ground stayed bare for
+// 15-35 s.) The backdrop (30+) and far view (45+) come after all of these.
+export const UPLOAD = { mesh: (ring, first) => ring * 3 + (first ? 0 : 2), image: (ring) => ring * 3 + 1 };
 export const treeGeo = (G, kind, d) => (kind ? (d < TREE_LOD.near ? G.broad : d < TREE_LOD.far ? G.broadLo : G.broadFar) : (d < TREE_LOD.near ? G.conifer : d < TREE_LOD.far ? G.coniferLo : G.coniferFar));
 let treeGeos = null;
 // a fallen log: a 7-sided cylinder along x (length 1, radius 1), shared by every log
@@ -705,7 +711,7 @@ export class World {
         if (this.onTile) this.onTile(t);
       });
   }
-  // GPU uploads wait here, each with a priority (lower first; ties in arrival order)
+  // GPU uploads wait here, each with a priority (lower first; ties in arrival order; see UPLOAD)
   // (pri may be a function: a tile's ring changes as the rider moves)
   upload(pri, fn) { fn.pri = pri; this.uploadQueue.push(fn); }
   nextUpload() {
@@ -727,7 +733,8 @@ export class World {
       this.loader.request({ kind: 'mesh', z: Z, tx: t.tx, ty: t.ty, seg, drop: 0, lod, frame: { lat0: f.lat0, lon0: f.lon0, kx: f.kx, kz: f.kz }, priority: -1 }).then((r) => {
         t.building = false;
         if (this.disposed || this.tiles.get(t.key) !== t || !r.ok) return;
-        this.upload(() => t.ring, () => this.applyGeometry(t, gridGeometry(r), seg));
+        const first = !t.mesh;
+        this.upload(() => UPLOAD.mesh(t.ring, first && !t.mesh), () => this.applyGeometry(t, gridGeometry(r), seg));
         if (t.rebuild) { t.rebuild = false; this.queueBuild(t); }
       });
       return;
@@ -793,7 +800,7 @@ export class World {
         t.imgPartial = !!(r.ok && r.partial && t.imgFails < 4);
         if (!r.ok) return;
       } else { t.imgFails = 0; t.imgPartial = false; }
-      this.upload(() => 10 + t.ring, () => {
+      this.upload(() => UPLOAD.image(t.ring), () => {
         if (this.tiles.get(t.key) !== t || !t.mesh) { r.bitmap && r.bitmap.close && r.bitmap.close(); return; }
         const tex = r.bitmap instanceof HTMLCanvasElement ? new THREE.CanvasTexture(r.bitmap) : new THREE.Texture(r.bitmap);
         tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = Math.min(this.maxAniso, this.q.aniso);
