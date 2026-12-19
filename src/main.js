@@ -24,6 +24,7 @@ import { ResScaler, FrameStats } from './perf.js';
 import { Post } from './post.js';
 let post = null;
 import { Dust, Tracks } from './fx.js';
+import { Rain, RAIN, WET, tickWeather, kickup } from './rain.js';
 import { Grass } from './grass.js';
 import { PeakLabels, labelReach } from './peaks.js';
 import { Together } from './together.js';
@@ -90,6 +91,7 @@ const records = new Records();
 const routeKey = (r) => (r.name ? `${r.kind}:${r.name.toLowerCase()}` : r.id);
 const dust = new Dust(S.scene);
 const tracks = new Tracks(S.scene);
+const rain = new Rain(S.scene, RAIN.N.high);
 const grass = new Grass(S.scene);
 const peakLabels = new PeakLabels($('peaks'));   // named summits on the skyline
 const COLORS = Object.fromEntries(Object.entries(GEAR).map(([k, list]) => [k, Object.fromEntries(list.map((g) => [g.id, g.color]))]));
@@ -1368,6 +1370,8 @@ function frameBody(now, ms, dt) {
   else riderFrame(dt, now);
   S.follow(at);
   S.drift(dt, !!Q.post);
+  tickWeather(dt); rain.update(S.camera.position, S.scene.fog.color, RAIN.N[settings.quality] || RAIN.N.medium);
+  sound.rainLevel = WET[1]; dust.setKind(kickup(WET[0])); tracks.setWet(WET[0]);
   // the haze recedes to the far view's edge once it's in (eased: distant ranges fade up, no pop), labels follow
   hazeNow = easeEdge(hazeNow, world.hazeEdge(S.camera.position.x, S.camera.position.z), dt);
   setHazeEdge(hazeNow); peakLabels.reach = labelReach(hazeNow);

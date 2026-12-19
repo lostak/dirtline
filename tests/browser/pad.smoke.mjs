@@ -55,8 +55,8 @@ try {
   const off = await page.evaluate(() => { window.__rumbles.length = 0; window.__dirtline.settings.rumble = '0'; window.__dirtline.feel({ type: 'crash' }); window.__dirtline.settings.rumble = '1'; return window.__rumbles.length; });
   assert.equal(off, 0, 'Rumble off: no rumble');
   // sound on: the riding loops exist and the context runs
-  const snd = await page.evaluate(() => { const s = window.__dirtline.sound; return { state: s.ctx && s.ctx.state, loops: ['wind', 'tyre', 'crunch', 'skid', 'brake', 'squeal', 'hub'].filter((k) => s[k] && s[k].g) }; });
-  assert.equal(snd.loops.length, 7, JSON.stringify(snd));
+  const snd = await page.evaluate(() => { const s = window.__dirtline.sound; return { state: s.ctx && s.ctx.state, loops: ['wind', 'tyre', 'crunch', 'skid', 'brake', 'squeal', 'hub', 'rain'].filter((k) => s[k] && s[k].g) }; });
+  assert.equal(snd.loops.length, 8, JSON.stringify(snd));
   assert.deepEqual(errors, [], 'no page errors');
   console.log('controller smoke ok', JSON.stringify({ cam0, snd }));
 } finally {

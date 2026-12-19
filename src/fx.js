@@ -6,6 +6,7 @@ export class Dust {
     this.n = n; this.i = 0;
     this.pos = new Float32Array(n * 3); this.vel = new Float32Array(n * 3); this.life = new Float32Array(n);
     this.alpha = new Float32Array(n);
+    this.grav = 0.6; this.decay = 0.9; this.up = 1; this.kind = null;
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
     g.setAttribute('alpha', new THREE.BufferAttribute(this.alpha, 1));
@@ -19,19 +20,24 @@ export class Dust {
     this.points.frustumCulled = false;
     scene.add(this.points);
   }
+  // k: { color, grav, life } (src/rain.js DUST or MUD): dry trails puff dust; wet ones flick mud that drops fast
+  setKind(k) {
+    if (this.kind === k) return;
+    this.kind = k; this.grav = k.grav; this.decay = k.life; this.up = k.up; this.points.material.uniforms.color.value.set(k.color);
+  }
   emit(x, y, z, count, spread = 1, up = 1) {
     for (let k = 0; k < count; k++) {
       const i = this.i; this.i = (this.i + 1) % this.n;
       this.pos[i * 3] = x + (Math.random() - 0.5) * 0.4; this.pos[i * 3 + 1] = y + 0.1; this.pos[i * 3 + 2] = z + (Math.random() - 0.5) * 0.4;
-      this.vel[i * 3] = (Math.random() - 0.5) * 2 * spread; this.vel[i * 3 + 1] = Math.random() * 1.5 * up; this.vel[i * 3 + 2] = (Math.random() - 0.5) * 2 * spread;
+      this.vel[i * 3] = (Math.random() - 0.5) * 2 * spread; this.vel[i * 3 + 1] = Math.random() * 1.5 * up * this.up; this.vel[i * 3 + 2] = (Math.random() - 0.5) * 2 * spread;
       this.life[i] = 1;
     }
   }
   update(dt) {
     for (let i = 0; i < this.n; i++) {
       if (this.life[i] <= 0) { this.alpha[i] = 0; continue; }
-      this.life[i] -= dt * 0.9;
-      this.vel[i * 3 + 1] -= dt * 0.6;
+      this.life[i] -= dt * this.decay;
+      this.vel[i * 3 + 1] -= dt * this.grav;
       const k = Math.exp(-dt * 1.5);
       this.vel[i * 3] *= k; this.vel[i * 3 + 2] *= k;
       this.pos[i * 3] += this.vel[i * 3] * dt; this.pos[i * 3 + 1] += this.vel[i * 3 + 1] * dt; this.pos[i * 3 + 2] += this.vel[i * 3 + 2] * dt;
@@ -46,7 +52,7 @@ export class Dust {
 // One ring buffer of flat quads in a single draw call; marks fade out over `fade` seconds.
 export class Tracks {
   constructor(scene, n = 600, fade = 30) {
-    this.n = n; this.i = 0; this.fade = fade; this.last = null; this.t = 0;
+    this.n = n; this.i = 0; this.fade = fade; this.last = null; this.t = 0; this.base = 0.16;
     this.pos = new Float32Array(n * 4 * 3); this.col = new Float32Array(n * 4 * 4);
     this.born = new Float32Array(n).fill(-1e9); this.strength = new Float32Array(n);
     const idx = new Uint32Array(n * 6);
@@ -75,13 +81,15 @@ export class Tracks {
     this.mesh.geometry.attributes.position.needsUpdate = true;
   }
   lift() { this.last = null; }
+  // wet ground: tyres cut deeper, darker ruts that last longer
+  setWet(w) { this.base = 0.16 + 0.22 * w; this.fade = 30 + 60 * w; }
   update(dt) {
     this.t += dt;
     if ((this.tick = (this.tick || 0) + dt) < 0.25 && this.lastI === this.i) return;   // fades are slow: refresh 4x a second
     this.tick = 0; this.lastI = this.i;
     for (let k = 0; k < this.n; k++) {
       const age = this.t - this.born[k];
-      const a = age > this.fade ? 0 : (0.16 + this.strength[k] * 0.42) * (1 - age / this.fade);
+      const a = age > this.fade ? 0 : (this.base + this.strength[k] * 0.42) * (1 - age / this.fade);
       for (let j = 0; j < 4; j++) this.col.set([0.17, 0.12, 0.08, a], (k * 4 + j) * 4);
     }
     this.mesh.geometry.attributes.color.needsUpdate = true;

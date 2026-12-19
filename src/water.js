@@ -5,6 +5,7 @@
 // surfaces, one for the creeks, with sky reflection (fresnel), sun glints and moving ripples.
 // The geometry helpers are pure (tested); Water wires them to the world and three.js.
 import * as THREE from '../vendor/three.module.min.js';
+import { WET_U, WET_PARS } from './rain.js';
 import { pxToLat, pxToLon, lonToPx, latToPx } from './geo.js';
 
 export const WATER = {
@@ -17,6 +18,8 @@ export const WATER = {
   HILL_SHADE: [0.06, 0.075, 0.065],
   HILL_LIT: [0.18, 0.22, 0.16],
   RIPPLE_AA: 0.5,      // a ripple set fades from 1 to 3 radians of phase across a pixel
+  // creeks run downhill: ripples carried along at FLOW_V x sqrt(grade) m/s, white water from FOAM[0] to FOAM[1] grade
+  FLOW_V: 9, FLOW_MIN: 0.6, FOAM: [0.04, 0.16],
   HILL_HAZE: 3,
 };
 
@@ -177,18 +180,33 @@ export function hillMirror(t, lit, horizon, edge = 14000) {
   return [0, 1, 2].map((c) => { const h = horizon[c] * (WATER.HILL_SHADE[c] + (WATER.HILL_LIT[c] - WATER.HILL_SHADE[c]) * lit); return h + (horizon[c] - h) * k; });
 }
 
+// A creek's flow over one stretch: OSM draws waterways downstream, but the ground decides (a line drawn the wrong
+// way still runs downhill). h0, h1: ground at the stretch's ends; (dx, dz): its unit direction; L: length (m).
+// Returns [dx, dz, grade] pointing downstream, grade = drop per metre (>= 0).
+export function flowOf(h0, h1, dx, dz, L) {
+  const g = (h0 - h1) / Math.max(L, 1e-6);
+  return g >= 0 ? [dx, dz, g] : [-dx, -dz, -g];
+}
+// how fast the surface pattern moves (m/s) and how much of it is white water, by grade (JS twins of the shader)
+export const flowSpeed = (g) => WATER.FLOW_V * Math.max(WATER.FLOW_MIN / WATER.FLOW_V, Math.sqrt(g));
+export const foamShare = (g) => { const t = Math.min(1, Math.max(0, (g - WATER.FOAM[0]) / (WATER.FOAM[1] - WATER.FOAM[0]))); return t * t * (3 - 2 * t); };
+
 // ---------- three.js ----------
 // Water: dark, clear-ish body colour; the sky reflected at grazing angles (Schlick fresnel); the sun's glint on
 // small moving ripples (two scrolling wave sets in the normal). Fog/haze and the post pass apply as usual.
 export function waterMaterial(time, horizon = { value: new THREE.Color(0.66, 0.74, 0.82) }, zenith = { value: new THREE.Color(0.25, 0.45, 0.75) }) {
   const m = new THREE.MeshPhongMaterial({ color: 0x1d3a40, specular: 0xffffff, shininess: 180, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.time = time; sh.uniforms.uHorizon = horizon; sh.uniforms.uZenith = zenith;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;')
-      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.uniforms.time = time; sh.uniforms.uHorizon = horizon; sh.uniforms.uZenith = zenith; sh.uniforms.wetP = WET_U;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;\nattribute vec3 flow;\nvarying vec3 vFlow;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvFlow = flow;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
 varying vec3 vWP;
+varying vec3 vFlow;   // creeks: downstream direction (x, z) and grade; zero on still water
 uniform float time;
+${WET_PARS}
+float wh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float wn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(wh(i), wh(i + vec2(1, 0)), f.x), mix(wh(i + vec2(0, 1)), wh(i + vec2(1, 1)), f.x), f.y); }
 uniform vec3 uHorizon, uZenith;
 // a ripple set's slope, faded out where it is finer than a pixel (far, grazing water): an unfiltered wave
 // aliases into moire bands there, and the average of many tiny ripples is a smooth mirror anyway
@@ -197,6 +215,16 @@ vec2 wave(vec2 p, vec2 d, float f, float s) { float ph = dot(p, d) * f + time * 
       vec2 wp = vWP.xz;
       vec2 wg = wave(wp, vec2(0.8, 0.6), 1.7, 1.3) * 0.035 + wave(wp, vec2(-0.5, 0.86), 3.1, 2.1) * 0.02 + wave(wp, vec2(0.95, -0.3), 5.3, 2.9) * 0.012
         + wave(wp, vec2(0.2, -0.98), 0.45, 0.6) * 0.05;
+      // a creek: ripples carried downstream (steeper: faster, choppier), standing across the current
+      float fl = length(vFlow.xy), fspd = 0.0, fu = 0.0, fv = 0.0;
+      if (fl > 0.5) {
+        vec2 fd = vFlow.xy / fl, fp = vec2(-fd.y, fd.x);
+        fspd = ${WATER.FLOW_V.toFixed(1)} * max(${(WATER.FLOW_MIN / WATER.FLOW_V).toFixed(4)}, sqrt(vFlow.z));
+        fu = dot(wp, fd) - time * fspd; fv = dot(wp, fp);
+        float chop = 1.0 + min(vFlow.z * 12.0, 2.0);
+        wg = (fd * cos(fu * 2.3 + wn(vec2(fu * 0.7, fv * 2.0)) * 3.0) * 0.06 + fp * (wn(vec2(fu * 1.3, fv * 3.1)) - 0.5) * 0.08) * chop;
+      }
+      wg += wetRings(wp) * 0.45;   // rain: rings where the drops land
       vec3 nW = normalize(vec3(-wg.x, 1.0, -wg.y));
       normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);`)
       .replace('#include <opaque_fragment>', `
@@ -225,6 +253,12 @@ vec2 wave(vec2 p, vec2 d, float f, float s) { float ph = dot(p, d) * f + time * 
           sky = mix(mix(vec3(0.035, 0.06, 0.04), uHorizon, 0.35), sky, smoothstep(0.03, 0.2, Rf.y));
         }
         outgoingLight = mix(outgoingLight, sky, clamp(fr * 1.15, 0.0, 0.9));
+        // white water where a creek drops steeply: streaks of foam carried down with the current
+        if (fl > 0.5) {
+          float fo = smoothstep(${WATER.FOAM[0].toFixed(3)}, ${WATER.FOAM[1].toFixed(3)}, vFlow.z);
+          float streak = smoothstep(0.52, 0.8, wn(vec2(fu * 0.45, fv * 3.0 + wn(vec2(fu * 0.15, fv)) * 1.5)) * 0.6 + wn(vec2(fu * 1.4, fv * 6.0)) * 0.4);   // long thin streaks along the current
+          outgoingLight = mix(outgoingLight, uHorizon * 0.95 + vec3(0.05), fo * streak * 0.85);
+        }
       }
       #include <opaque_fragment>`);
   };
@@ -248,20 +282,20 @@ export class Water {
   // (re)build everything whose ground is now known; cheap when nothing changed
   build(ground) {
     if (!this.dirty) return;
-    const pos = [], g = (x, z) => ground(x, z);
+    const pos = [], flow = [], g = (x, z) => ground(x, z);
     let pending = 0, bodies = 0, lpend = 0;
     for (const p of this.polys) {
       if (p.flat) {
         if (p.level == null) p.level = lakeLevel(p, g);
         if (p.level == null) { pending++; continue; }
         p.tris = p.tris || triangulate(p);
-        for (let k = 0; k < p.tris.length; k += 2) pos.push(p.tris[k], p.level + WATER.LIFT, p.tris[k + 1]);
+        for (let k = 0; k < p.tris.length; k += 2) { pos.push(p.tris[k], p.level + WATER.LIFT, p.tris[k + 1]); flow.push(0, 0, 0); }
       } else {
         p.tris = p.tris || triangulate(p, WATER.STEP);
         const hs = [];
         for (let k = 0; k < p.tris.length; k += 2) { const h = ground(p.tris[k], p.tris[k + 1]); if (h == null) break; hs.push(h); }
         if (hs.length * 2 < p.tris.length) { pending++; continue; }
-        for (let k = 0; k < p.tris.length; k += 2) pos.push(p.tris[k], hs[k / 2] + WATER.LIFT * 2, p.tris[k + 1]);
+        for (let k = 0; k < p.tris.length; k += 2) { pos.push(p.tris[k], hs[k / 2] + WATER.LIFT * 2, p.tris[k + 1]); flow.push(0, 0, 0); }
       }
       bodies++;
     }
@@ -272,10 +306,17 @@ export class Water {
       for (let i = 1; i < P.length; i++) {
         const [ax, az] = P[i - 1], [bx, bz] = P[i], L = Math.hypot(bx - ax, bz - az) || 1, nx = -(bz - az) / L * hw, nz = (bx - ax) / L * hw;
         const n = Math.max(1, Math.ceil(L / WATER.STEP));
+        const hs = [];
+        for (let k = 0; k <= n; k++) hs.push((ground(ax + (bx - ax) * k / n, az + (bz - az) * k / n) ?? 0) + WATER.LIFT);
+        // each stretch flows downhill; a station's grade is the mean of the stretches either side, so white
+        // water fades in and out along the creek instead of switching at stretch ends
+        const fs = []; for (let k = 0; k < n; k++) fs.push(flowOf(hs[k], hs[k + 1], (bx - ax) / L, (bz - az) / L, L / n));
+        const gAt = (k) => (k === 0 ? fs[0][2] : k === n ? fs[n - 1][2] : (fs[k - 1][2] + fs[k][2]) / 2);
         for (let k = 0; k < n; k++) {
           const t0 = k / n, t1 = (k + 1) / n, x0 = ax + (bx - ax) * t0, z0 = az + (bz - az) * t0, x1 = ax + (bx - ax) * t1, z1 = az + (bz - az) * t1;
-          const h0 = (ground(x0, z0) ?? 0) + WATER.LIFT, h1 = (ground(x1, z1) ?? 0) + WATER.LIFT;
+          const h0 = hs[k], h1 = hs[k + 1], [dx, dz] = fs[k], g0 = gAt(k), g1 = gAt(k + 1);
           pos.push(x0 - nx, h0, z0 - nz, x0 + nx, h0, z0 + nz, x1 + nx, h1, z1 + nz, x0 - nx, h0, z0 - nz, x1 + nx, h1, z1 + nz, x1 - nx, h1, z1 - nz);
+          flow.push(dx, dz, g0, dx, dz, g0, dx, dz, g1, dx, dz, g0, dx, dz, g1, dx, dz, g1);
         }
       }
     }
@@ -285,6 +326,7 @@ export class Water {
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
       geo.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(pos.length).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+      geo.setAttribute('flow', new THREE.Float32BufferAttribute(flow, 3));
       this.mesh = new THREE.Mesh(geo, this.mat); this.mesh.receiveShadow = true; this.mesh.name = 'water';
       this.root.add(this.mesh);
     }

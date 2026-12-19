@@ -155,3 +155,43 @@ test('mirrored hills: sunlit brighter than shaded, near ones dark, far ones fade
   const fade = (px) => Math.min(1, Math.max(0, 1.5 - px * WATER.RIPPLE_AA));   // px: radians of phase per pixel
   assert.equal(fade(0.5), 1, 'near: full ripples'); assert.equal(fade(3), 0, 'far: none'); assert.ok(fade(2) > 0 && fade(2) < 1);
 });
+
+test('creeks run downhill: flow points downstream by the ground, faster when steeper, white water on steep drops', async () => {
+  const THREE = await import('../vendor/three.module.min.js');
+  const { Water, flowOf, flowSpeed, foamShare, waterMaterial } = await import('../src/water.js');
+  // drawn downstream (OSM's convention) and drawn the wrong way: both come out pointing downhill
+  assert.deepEqual(flowOf(110, 100, 1, 0, 100), [1, 0, 0.1]);
+  assert.deepEqual(flowOf(100, 110, 1, 0, 100), [-1, -0, 0.1]);
+  // a flat stretch still drifts; steeper runs faster (sqrt of grade); 2% is calm, 20% is white water
+  assert.ok(flowSpeed(0) >= WATER.FLOW_MIN && flowSpeed(0.01) < flowSpeed(0.1) && flowSpeed(0.1) < flowSpeed(0.3));
+  assert.ok(Math.abs(flowSpeed(0.04) - WATER.FLOW_V * 0.2) < 1e-9);
+  assert.equal(foamShare(0.02), 0); assert.equal(foamShare(0.2), 1); assert.ok(foamShare(0.1) > 0.2 && foamShare(0.1) < 0.8);
+  // built: every creek corner carries its stretch's downstream direction and grade; lakes carry none
+  const root = new THREE.Group(), w = new Water(root);
+  const lake = { cls: 'lake', flat: true, outer: [[0, 0], [100, 0], [100, 100], [0, 100]], holes: [] };
+  // a creek drawn UPHILL (z 50 -> 0) on ground that falls 10% toward +z, steepening to 25% past z 30
+  const ground = (x, z) => (x < 150 ? 500 : 600 - z * 0.1 - Math.max(0, z - 30) * 0.15);
+  w.set({ polys: [lake], lines: [{ cls: 'stream', w: 2.2, pts: [[300, 50], [300, 0]] }] });
+  w.build(ground);
+  const geo = root.children[0].geometry, P = geo.attributes.position, F = geo.attributes.flow;
+  assert.equal(F.count, P.count);
+  let creek = 0, steep = 0, blend = 0;
+  for (let i = 0; i < P.count; i++) {
+    if (P.getX(i) < 150) { assert.deepEqual([F.getX(i), F.getY(i), F.getZ(i)], [0, 0, 0]); continue; }
+    creek++;
+    assert.ok(Math.abs(F.getX(i)) < 1e-9 && Math.abs(F.getY(i) - 1) < 1e-9, 'downstream is +z, whichever way it was drawn');
+    const z = P.getZ(i), g = F.getZ(i);
+    if (z < 25) assert.ok(Math.abs(g - 0.1) < 1e-6, `grade ${g} at z ${z}`);
+    if (z > 36) { assert.ok(Math.abs(g - 0.25) < 1e-6, `grade ${g} at z ${z}`); steep++; }
+    assert.ok(g >= 0.1 - 1e-6 && g <= 0.25 + 1e-6);
+    if (g > 0.11 && g < 0.24) blend++;
+  }
+  // where the creek steepens, the corners in between carry a blend (white water fades in, no hard edge)
+  assert.ok(creek >= 12 && steep >= 6 && blend >= 2, `blend ${blend}`);
+  // the shader reads the same constants
+  const m = waterMaterial({ value: 0 }), sh = { uniforms: {}, vertexShader: '#include <common>\n#include <worldpos_vertex>', fragmentShader: '#include <common>\n#include <normal_fragment_maps>\n#include <opaque_fragment>' };
+  m.onBeforeCompile(sh);
+  assert.ok(sh.vertexShader.includes('attribute vec3 flow;') && sh.fragmentShader.includes(`smoothstep(${WATER.FOAM[0].toFixed(3)}, ${WATER.FOAM[1].toFixed(3)}, vFlow.z)`));
+  assert.ok(sh.fragmentShader.includes(`${WATER.FLOW_V.toFixed(1)} * max(${(WATER.FLOW_MIN / WATER.FLOW_V).toFixed(4)}, sqrt(vFlow.z))`));
+  w.dispose();
+});
