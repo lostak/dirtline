@@ -11,6 +11,8 @@ export const PEAKS = {
   NEAR: 350,        // m: closer than this you're on it, no label
   FAR: 12000,       // m: farther than this the haze has the mountain (scene.js HAZE_EDGE 14 km is fully washed out)
   FADE: 8000,       // m: labels fade from here out to FAR, as the summit itself does
+  REACH_MAX: 40000, // m: with the far view, summits are named out to here (RADIUS_FAR loads them)
+  RADIUS_FAR: 42000,
   PLACE_FAR: 9000,  // m: towns and lakes sit on the valley floor, under the thickest haze: they go sooner
   MAX: 9,           // labels on screen at once (phones: 5)
   MAX_PHONE: 5,
@@ -121,7 +123,10 @@ const PLACE_SCORE = { city: 1300, town: 1150, village: 950, hamlet: 700, lake: 9
 export const peakScore = (p, d) => (p.kind && p.kind !== 'peak' ? PLACE_SCORE[p.cls] || 800 : (p.ele || 0) * 0.5 - p.rank * 40) - d * 0.04;
 
 // How far out a label can show: summits stand out of the haze, valley towns and lakes sink into it.
-export const labelFar = (p) => (p.kind && p.kind !== 'peak' ? PEAKS.PLACE_FAR : PEAKS.FAR);
+// reach: how far labels go at all (PEAKS.FAR; farther with the far view, src/farview.js, which pushes the haze out).
+export const labelFar = (p, reach = PEAKS.FAR) => (p.kind && p.kind !== 'peak' ? Math.min(PEAKS.PLACE_FAR, reach) : reach);
+// label reach for a haze edge: a summit needs to stand clear of the haze to be worth naming
+export const labelReach = (edge) => Math.max(PEAKS.FAR, Math.min(PEAKS.REACH_MAX, edge * 0.6));
 
 // Greedy placement: best first, each label kept only if it overlaps none already kept. Boxes are { x, y, w, h }
 // with x at the label's centre and y at its foot; returns the kept indices.
@@ -168,7 +173,7 @@ export async function loadPeaks(lat, lon, frame, { template, fetch: get, decode,
 // ---- drawing: DOM labels over the canvas (crisp text, no draw calls) ----
 export class PeakLabels {
   constructor(el) {
-    this.el = el; this.v = new THREE.Vector3(); this.peaks = []; this.i = 0; this.on = true;
+    this.el = el; this.v = new THREE.Vector3(); this.peaks = []; this.i = 0; this.on = true; this.reach = PEAKS.FAR;
   }
   set(peaks) {
     this.clear();
@@ -188,7 +193,7 @@ export class PeakLabels {
     for (let k = 0, tried = 0; k < PEAKS.CHECKS && tried < this.peaks.length; tried++) {
       const p = this.peaks[this.i++ % this.peaks.length];
       const dx = p.x - ex, dz = p.z - ez, d = Math.hypot(dx, dz);
-      if (d <= PEAKS.NEAR || d >= labelFar(p) || (dx * fx + dz * fz) / (fl * d) < -0.2) { p.seen = false; continue; }
+      if (d <= PEAKS.NEAR || d >= labelFar(p, this.reach) || (dx * fx + dz * fz) / (fl * d) < -0.2) { p.seen = false; continue; }
       const g = ground(p.x, p.z);
       if (g == null) { p.seen = false; continue; }
       p.y = g; k++;
@@ -218,7 +223,7 @@ export class PeakLabels {
       const line = fmt(p.ele, b.d, p);
       if (p.tag.dataset.l !== line) { p.tag.dataset.l = line; p.tag.children[1].textContent = line; }
       p.tag.style.transform = `translate(${b.x.toFixed(1)}px, ${b.y.toFixed(1)}px) translate(-50%, -100%)`;
-      const f = peakFade(b.d, labelFar(p)).toFixed(2);
+      const f = peakFade(b.d, labelFar(p, this.reach)).toFixed(2);
       if (p.tag.dataset.f !== f) { p.tag.dataset.f = f; p.tag.style.setProperty('--f', f); }
       if (!p.shown) { p.tag.classList.add('on'); p.shown = true; }
     }

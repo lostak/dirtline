@@ -56,7 +56,8 @@ export class Post {
   }
   set blur(v) { this.mat.uniforms.blur.value = v; }
   get blur() { return this.mat.uniforms.blur.value; }
-  render(scene, camera, sunDir) {
+  // draw(target): how the frame is drawn (scene.js draw: the far view, then the scene); default one plain pass
+  render(scene, camera, sunDir, draw = null) {
     const r = this.r;
     r.getDrawingBufferSize(this.size);
     if (this.rt.width !== this.size.x || this.rt.height !== this.size.y) this.rt.setSize(this.size.x, this.size.y);
@@ -65,7 +66,7 @@ export class Post {
     const fwd = camera.getWorldDirection(new THREE.Vector3()).dot(sunDir);
     this.mat.uniforms.sun.value.set(p.x * 0.5 + 0.5, p.y * 0.5 + 0.5, fwd > 0 && p.z < 1 ? Math.min(1, fwd * 1.5) : 0);
     this.mat.uniforms.aspect.value = this.size.x / this.size.y;
-    r.setRenderTarget(this.rt); r.render(scene, camera);
+    if (draw) draw(this.rt); else { r.setRenderTarget(this.rt); r.render(scene, camera); }
     r.setRenderTarget(null); r.render(this.scene, this.cam);
   }
   dispose() { this.rt.dispose(); this.mat.dispose(); this.quad.geometry.dispose(); }

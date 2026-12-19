@@ -1,6 +1,7 @@
 // Dirtline: UI, input, camera and the game loop.
 import * as THREE from '../vendor/three.module.min.js';
-import { baseFov, createScene } from './scene.js';
+import { baseFov, createScene, setHazeEdge, setHazeBase, HAZE, HAZE_EDGE } from './scene.js';
+import { easeEdge } from './farview.js';
 import { makeFrame, clamp, wrapAngle } from './geo.js';
 import { Loader, overpass, IMAGERY } from './loader.js';
 import { loadAreaFromTiles } from './osmtiles.js';
@@ -23,7 +24,7 @@ import { Post } from './post.js';
 let post = null;
 import { Dust, Tracks } from './fx.js';
 import { Grass } from './grass.js';
-import { PeakLabels } from './peaks.js';
+import { PeakLabels, labelReach } from './peaks.js';
 import { Together } from './together.js';
 import { Progress, GEAR, gearItem } from './progress.js';
 import { Profile } from './profile.js';
@@ -333,6 +334,7 @@ async function startRide(p) {
 
   if (world) { world.dispose(); world = null; }
   const frame = makeFrame(p.lat, p.lon);
+  hazeNow = HAZE_EDGE; setHazeEdge(HAZE_EDGE); setHazeBase(null);   // a new place starts with the near haze until its far view is in
   world = new World(S.scene, frame, loader, { quality: Q, imagery: settings.imagery, maxAniso: S.renderer.capabilities.getMaxAnisotropy() });
   world.dressBudget = 12;   // nothing to keep smooth behind the loading screen
   grass.setQuality(settings.quality); grass.reset(); tracks.reset(); recorder.reset();
@@ -467,6 +469,7 @@ async function startRide(p) {
   mark('near');
   placeBike(world, bike, start.x, start.z, start.yaw);
   ride.startAlt = bike.p.y;
+  setHazeBase(ride.startAlt - HAZE.VALLEY);   // haze sits in the valley under the park, thinner up high
   $('placeName').textContent = p.name;
   mode = 'ride';
   $('loading').classList.add('hide'); $('map').classList.add('hide'); $('c').classList.remove('hide');
@@ -1283,7 +1286,7 @@ function showStats(dt) {
 // Tests that only check the page (controls, panels, insets) on slow software GL can ask for every Nth frame
 // to be drawn (localStorage dirtline:renderEvery): hosted CI draws a frame in seconds, which stalls input.
 let renderEvery = (() => { try { return Math.max(1, Number(localStorage.getItem('dirtline:renderEvery')) || 1); } catch { return 1; } })();
-let frameNo = 0;
+let frameNo = 0, hazeNow = HAZE_EDGE;
 function frame() {
   requestAnimationFrame(frame);
   const now = performance.now(), ms = now - lastFrame; lastFrame = now;
@@ -1362,6 +1365,9 @@ function frameBody(now, ms, dt) {
   else riderFrame(dt, now);
   S.follow(at);
   S.drift(dt, !!Q.post);
+  // the haze recedes to the far view's edge once it's in (eased: distant ranges fade up, no pop), labels follow
+  hazeNow = easeEdge(hazeNow, world.hazeEdge(S.camera.position.x, S.camera.position.z), dt);
+  setHazeEdge(hazeNow); peakLabels.reach = labelReach(hazeNow);
   peakFrame();
   const shooting = replay && replay.shoot;
   if (shooting) { S.renderer.setPixelRatio(photoScale(innerWidth, innerHeight, devicePixelRatio)); S.renderer.setSize(innerWidth, innerHeight, false); }
@@ -1372,9 +1378,9 @@ function frameBody(now, ms, dt) {
       // speed blur from ~40 km/h, full by ~85 km/h; none in replays' slow motion or photos
       const want = replay || !bike || bike.crashed ? 0 : clamp((bike.speed - 11) / 13, 0, 1) * 0.7;
       post.blur += (want - post.blur) * Math.min(1, dt * 4);
-      post.render(S.scene, S.camera, S.sunDir);
+      post.render(S.scene, S.camera, S.sunDir, (t) => S.draw(t, world && world.farRoot));
     }
-    else S.renderer.render(S.scene, S.camera);
+    else S.draw(null, world && world.farRoot);
   }
   if (shooting) { capturePhoto(); resize(); photoFrame = true; }
   if (replay) return;

@@ -2,7 +2,7 @@
 // a low-detail backdrop of the surrounding mountains, and lifts. Physics queries go through here too.
 import { thinRun, DRESS, rectDist, chunkRects, featureGrid, featureCells } from './lod.js';
 import * as THREE from '../vendor/three.module.min.js';
-import { tileAt, tilesAround, pxToLat, pxToLon, tileKey, hashStr } from './geo.js';
+import { tileAt, tilesAround, pxToLat, pxToLon, lonToPx, latToPx, tileKey, hashStr } from './geo.js';
 import { Terrain } from './terrain.js';
 import { buildGrid, buildAdaptive } from './grid.js';
 import { TERRAIN_URL, IMAGERY, tileUrl, fetchTimeout } from './loader.js';
@@ -12,10 +12,11 @@ import { Bridges, planBridges, BRIDGE } from './bridges.js';
 import { Roads, roadsFromTile } from './roads.js';
 import { tileTemplate } from './osmtiles.js';
 import { decodeTile } from './mvt.js';
-import { loadPeaks } from './peaks.js';
+import { loadPeaks, PEAKS } from './peaks.js';
 import { photoGlsl } from './phototrue.js';
 import { Forest, FOREST } from './forest.js';
 import { Crags, CRAGS } from './crags.js';
+import { FARV, ringSquare, farEdge } from './farview.js';
 import { planDetail, DetailIndex } from './detail.js';
 import { TrailDetailView, rockGeometry } from './rocks.js';
 import { TrailIndex, FeatureIndex, TreadIndex, TREAD, planFeatures, featureHeight, featureProfile, DIFF, UNRATED, pointAt } from './trails.js';
@@ -29,9 +30,9 @@ export const RIBBON_LIFT = 0.025;
 export const QUALITY = {
   // seg: grid per ring (2^k; the mesh itself is adaptive, src/rtin.js). tol: metres off the true ground allowed
   // near the rider, and per metre of distance beyond (0.0012 ≈ 1 px at 1080p and a 56° view)
-  low: { radius: 2, seg: [256, 128, 32, 16], tol: [0.05, 0.0028], treeChunks: 1, img: [2, 1, 0, 0], treeRings: 1, treeMax: 1400, treeSpacing: 9, shadows: false, dpr: 1.0, aniso: 4, backdrop: 1, forest: FOREST.low, crags: CRAGS.low, rocksR: 30 },
-  medium: { radius: 2, seg: [256, 256, 64, 32], tol: [0.045, 0.0018], img: [2, 2, 1, 0], treeRings: 1, treeMax: 2600, treeSpacing: 7.5, shadows: false, dpr: 1.5, aniso: 8, backdrop: 1, post: true, forest: FOREST.medium, crags: CRAGS.medium, rocksR: 45 },
-  high: { radius: 3, seg: [256, 256, 64, 32], tol: [0.04, 0.0012], img: [3, 2, 1, 0], treeRings: 1, treeMax: 4500, treeSpacing: 6.5, shadows: true, dpr: 2, aniso: 8, backdrop: 1, post: true, forest: FOREST.high, crags: CRAGS.high, rocksR: 65 },
+  low: { radius: 2, seg: [256, 128, 32, 16], tol: [0.05, 0.0028], treeChunks: 1, img: [2, 1, 0, 0], treeRings: 1, treeMax: 1400, treeSpacing: 9, shadows: false, dpr: 1.0, aniso: 4, backdrop: 1, far: 0, forest: FOREST.low, crags: CRAGS.low, rocksR: 30 },
+  medium: { radius: 2, seg: [256, 256, 64, 32], tol: [0.045, 0.0018], img: [2, 2, 1, 0], treeRings: 1, treeMax: 2600, treeSpacing: 7.5, shadows: false, dpr: 1.5, aniso: 8, backdrop: 1, far: 1, post: true, forest: FOREST.medium, crags: CRAGS.medium, rocksR: 45 },
+  high: { radius: 3, seg: [256, 256, 64, 32], tol: [0.04, 0.0012], img: [3, 2, 1, 0], treeRings: 1, treeMax: 4500, treeSpacing: 6.5, shadows: true, dpr: 2, aniso: 8, backdrop: 1, far: 2, post: true, forest: FOREST.high, crags: CRAGS.high, rocksR: 65 },
 };
 
 // ---------- shared materials ----------
@@ -358,6 +359,10 @@ export class World {
     this.treeGrid = new Map();
     this.hole = { value: new THREE.Vector4(1, 1, -1, -1) };
     this.backdrop = new Map(); this.bstore = new Terrain(frame, BZ); this.bcenter = null;
+    // far view (src/farview.js): drawn in scene.js's first pass, so it lives outside root
+    this.far = new Map(); this.fstore = new Terrain(frame, FARV.Z); this.fcenter = null;
+    this.farRoot = new THREE.Group(); this.farRoot.visible = false;
+    this.farHole = { value: new THREE.Vector4(1, 1, -1, -1) };
     this.center = null; this.disposed = false;
     this.treeMat = treeMaterial();
     this.ribbonMat = trailMaterial();
@@ -537,7 +542,7 @@ export class World {
   }
   // named summits around the park (for the skyline labels); [] when the tiles service is down
   async loadPeaks(lat, lon) {
-    try { const p = await loadPeaks(lat, lon, this.frame, { template: tileTemplate, fetch: (u) => fetchTimeout(u, {}, 15000), decode: decodeTile }); return this.disposed ? [] : p; }
+    try { const p = await loadPeaks(lat, lon, this.frame, { template: tileTemplate, fetch: (u) => fetchTimeout(u, {}, 15000), decode: decodeTile, radius: this.q.far ? PEAKS.RADIUS_FAR : PEAKS.RADIUS }); return this.disposed ? [] : p; }
     catch { return []; }
   }
   // the ground as it is DRAWN anywhere in sight (labels sit on it, sight lines graze it): the riding tiles inside
@@ -546,6 +551,7 @@ export class World {
     const h = this.hole.value;
     if (h.x < h.z && x > h.x && x < h.z && z > h.y && z < h.w && this.terrain.has(x, z)) return this.terrain.ground(x, z);
     if (this.bstore.has(x, z)) return this.bstore.ground(x, z) - BACK_DROP;
+    if (this.farRoot.visible && this.fstore.has(x, z)) return this.fstore.ground(x, z);
     return this.terrain.has(x, z) ? this.terrain.ground(x, z) : null;
   }
   update(x, z) {
@@ -591,6 +597,7 @@ export class World {
       }
       this.loader.reprioritize((job) => job.prio ? job.prio() : job.priority);
       if (this.q.backdrop) this.updateBackdrop(x, z);
+      if (this.q.far) this.updateFar(x, z);
     }
     // retry imagery that failed (once a second is plenty)
     const now = performance.now();
@@ -921,6 +928,7 @@ export class World {
           b.mesh = new THREE.Mesh(geo, groundMaterial(this.hole));
           b.mesh.matrixAutoUpdate = false;
           this.root.add(b.mesh);
+          this.refreshFar();
           const zi = Math.min(BZ + 2, this.imagery.max), n = 2 ** (zi - BZ), urls = [];
           for (let dy = 0; dy < n; dy++) for (let dx = 0; dx < n; dx++) urls.push([tileUrl(this.imagery.url, zi, w.tx * n + dx, w.ty * n + dy), dx, dy]);
           // the far mountains stay flat green without imagery: retry a failed or patchy load, backing off
@@ -940,6 +948,73 @@ export class World {
         });
       });
     }
+  }
+
+  // ---- far view: the mountains out to 50-75 km (src/farview.js) ----
+  updateFar(x, z) {
+    const c = tileAt(this.frame, FARV.Z, x, z);
+    if (this.fcenter && c.tx === this.fcenter.tx && c.ty === this.fcenter.ty) return;
+    this.fcenter = c;
+    const want = new Set(tilesAround(c.tx, c.ty, 1).map((w) => tileKey(FARV.Z, w.tx, w.ty)));
+    for (const [key, b] of this.far) if (!want.has(key)) this.dropFar(key, b);
+    for (const w of tilesAround(c.tx, c.ty, 1)) {
+      const key = tileKey(FARV.Z, w.tx, w.ty);
+      if (this.far.has(key)) continue;
+      const b = { key, tx: w.tx, ty: w.ty, mesh: null };
+      this.far.set(key, b);
+      // last in line: everything nearer loads first
+      this.loader.request({ kind: 'height', keep: true, z: FARV.Z, tx: w.tx, ty: w.ty, url: tileUrl(TERRAIN_URL, FARV.Z, w.tx, w.ty), priority: 45 + w.ring }).then(async (r) => {
+        if (this.disposed || this.far.get(key) !== b || !r.ok) return;
+        this.fstore.setTile(w.tx, w.ty, r.heights);
+        // tolerance grows from the rider's spot (in this tile's grid)
+        const f = this.frame, fp = this.focus || { x, z }, g = f.toGeo(fp.x, fp.z);
+        const lod = { fx: lonToPx(g.lon, FARV.Z) - w.tx * 256, fy: latToPx(g.lat, FARV.Z) - w.ty * 256, floor: FARV.TOL, perM: FARV.PER_M };
+        const arr = this.loader.worker
+          ? await this.loader.request({ kind: 'mesh', z: FARV.Z, tx: w.tx, ty: w.ty, seg: 256, drop: 0, lod, frame: { lat0: f.lat0, lon0: f.lon0, kx: f.kx, kz: f.kz }, priority: 46 })
+          : { ok: true, ...buildAdaptive(f, this.fstore, FARV.Z, w.tx, w.ty, 256, 0, lod) };
+        if (this.disposed || this.far.get(key) !== b || !arr.ok) return;
+        this.upload(46, () => {
+          b.mesh = new THREE.Mesh(gridGeometry(arr), groundMaterial(this.farHole));
+          b.mesh.matrixAutoUpdate = false;
+          this.farRoot.add(b.mesh);
+          this.refreshFar();
+          const zi = Math.min(FARV.Z + this.q.far, this.imagery.max), n = 2 ** (zi - FARV.Z), urls = [];
+          for (let dy = 0; dy < n; dy++) for (let dx = 0; dx < n; dx++) urls.push([tileUrl(this.imagery.url, zi, w.tx * n + dx, w.ty * n + dy), dx, dy]);
+          const getImg = (tries = 0) => this.loader.request({ kind: 'image', urls, n, size: 256 * n, priority: 47 }).then((ri) => {
+            if (this.disposed || this.far.get(key) !== b) return;
+            if ((!ri.ok || ri.partial) && tries < 4) setTimeout(() => getImg(tries + 1), 3000 * 2 ** tries);
+            if (!ri.ok) return;
+            this.upload(47, () => {
+              if (this.far.get(key) !== b) return;
+              const tex = ri.bitmap instanceof HTMLCanvasElement ? new THREE.CanvasTexture(ri.bitmap) : new THREE.Texture(ri.bitmap);
+              tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.needsUpdate = true;
+              const old = b.mesh.material.map;
+              b.mesh.material.map = tex; b.mesh.material.needsUpdate = !old || old === placeholder;
+              if (old && old !== placeholder) old.dispose();
+            });
+          });
+          getImg();
+        });
+      });
+    }
+  }
+  dropFar(key, b) {
+    this.far.delete(key); this.loader.forget(FARV.Z, b.tx, b.ty); this.fstore.dropTile && this.fstore.dropTile(b.tx, b.ty);
+    if (b.mesh) { this.farRoot.remove(b.mesh); b.mesh.geometry.dispose(); b.mesh.material.map && b.mesh.material.map.dispose(); b.mesh.material.dispose(); }
+    this.refreshFar();
+  }
+  // The far ring shows once a nearer backdrop square is complete (it hides the ring's middle) and some of the
+  // ring is in; its hole is that square, a little smaller so the two overlap. When the rider crosses into a new
+  // backdrop square the hole stays on the old one (still drawn: backdrop tiles are kept) until the new one is in.
+  refreshFar() {
+    const c = this.bcenter;
+    const full = !!c && !!this.q.far && tilesAround(c.tx, c.ty, 1).every((w) => { const b = this.backdrop.get(tileKey(BZ, w.tx, w.ty)); return b && b.mesh; });
+    if (full) { const s = ringSquare(this.frame, c, BZ, FARV.INSET); this.farHole.value.set(s.x0, s.z0, s.x1, s.z1); this.farHoleSet = true; }
+    this.farRoot.visible = !!this.farHoleSet && this.farRoot.children.length > 0;
+  }
+  // how far the haze may let you see from (x, z): out to just inside the far ring once it shows, else 14 km
+  hazeEdge(x, z) {
+    return this.farRoot.visible && this.fcenter ? farEdge(this.frame, this.fcenter, x, z) : FARV.EDGE_MIN;
   }
 
   // ---- trailhead signs (difficulty symbol + name), placed at the top of each listed trail ----
@@ -1227,6 +1302,8 @@ export class World {
     for (const t of [...this.tiles.values()]) this.dropTile(t);
     for (const b of this.backdrop.values()) this.loader.forget(BZ, b.tx, b.ty);
     for (const b of this.backdrop.values()) if (b.mesh) { b.mesh.geometry.dispose(); b.mesh.material.map && b.mesh.material.map.dispose(); b.mesh.material.dispose(); }
+    for (const [key, b] of [...this.far]) this.dropFar(key, b);
+    this.farRoot.removeFromParent();
     this.scene.remove(this.root);
   }
 }

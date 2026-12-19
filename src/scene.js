@@ -1,21 +1,58 @@
 // Renderer, sky, light and fog.
 import * as THREE from '../vendor/three.module.min.js';
 import { setClouds, driftClouds } from './cloudshade.js';
+import { FARV } from './farview.js';
 
 // Aerial perspective: haze builds linearly with distance (exp, not exp2), so ridges a few km away already
-// turn pale and blue while the trail stays crisp, and the edge of the backdrop terrain melts into the horizon.
+// turn pale and blue while the trail stays crisp. The air thins with height (scale height HAZE.H): a sight line
+// climbing to a far summit crosses less haze than one at the eye's level, one dropping into a valley more, as
+// real haze sits in the valleys. With no far view the haze closes at HAZE_EDGE (14 km), where the nearer backdrop
+// ends; with the far view (src/farview.js) the edge moves out to 50-70 km. One shared uniform (hazeParams: edge,
+// scale height) reaches every built-in material by reference, as the cloud shadows do.
 export const HAZE_EDGE = 14000;
+// H: scale height (m). VALLEY: the haze's reference level sits this far under the ride's start (the valley floor,
+// roughly): at the eye the air is exp(-(eye - base) / H) as thick, within A_LO..A_HI, so a summit view is clearer
+// than one from the valley. LO/HI clamp the sight line's own climb/drop factor.
+export const HAZE = { H: 2000, VALLEY: 1000, A_LO: 0.5, A_HI: 1.6, LO: 0.2, HI: 2.5 };
+// edge (m), scale height (m), base height (m; 0 = none: eye-level air everywhere), unused
+export const HAZE_P = new Float32Array([HAZE_EDGE, HAZE.H, 0, 0]);
 // how many windows are lit (0 bright day .. 1 dusk): building facades read it (src/buildings.js)
 export const windowLight = { value: 0 };
+if (!THREE.ShaderChunk.fog_vertex.includes('vFogH')) {
+  THREE.ShaderChunk.fog_pars_vertex += '\n#ifdef USE_FOG\n\tvarying float vFogH;\n#endif';
+  // the vertex's world height from its view-space position (view matrix is rigid: world = R^T (p - t))
+  THREE.ShaderChunk.fog_vertex += '\n#ifdef USE_FOG\n\tvFogH = dot( viewMatrix[ 1 ].xyz, mvPosition.xyz - viewMatrix[ 3 ].xyz );\n#endif';
+  THREE.ShaderChunk.fog_pars_fragment += '\n#ifdef USE_FOG\n\tvarying float vFogH;\n\tuniform vec4 hazeParams;\n#endif';
+  for (const k of ['basic', 'lambert', 'phong', 'standard', 'physical', 'toon', 'matcap', 'points', 'sprite', 'dashed']) if (THREE.ShaderLib[k]) THREE.ShaderLib[k].uniforms.hazeParams = { value: HAZE_P };
+}
 THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
   #ifdef FOG_EXP2
-    float fogFactor = 1.0 - exp(-fogDensity * 1.9 * vFogDepth);
-    fogFactor = max(fogFactor * 0.92, smoothstep(${Math.round(HAZE_EDGE * 0.62)}.0, ${HAZE_EDGE}.0, vFogDepth));
+    float hzEdge = hazeParams.x > 0.0 ? hazeParams.x : ${HAZE_EDGE}.0;
+    float hzK = hazeParams.y > 0.0 ? (vFogH - cameraPosition.y) / hazeParams.y : 0.0;
+    float hzF = abs(hzK) < 1e-3 ? 1.0 - 0.5 * hzK : (1.0 - exp(-hzK)) / hzK;
+    hzF = clamp(hzF, ${HAZE.LO.toFixed(2)}, ${HAZE.HI.toFixed(2)});
+    if (hazeParams.z != 0.0) hzF *= clamp(exp((hazeParams.z - cameraPosition.y) / hazeParams.y), ${HAZE.A_LO.toFixed(2)}, ${HAZE.A_HI.toFixed(2)});
+    float fogFactor = 1.0 - exp(-fogDensity * 1.9 * vFogDepth * hzF);
+    fogFactor = max(fogFactor * 0.92, smoothstep(hzEdge * 0.62, hzEdge, vFogDepth));
   #else
     float fogFactor = smoothstep(fogNear, fogFar, vFogDepth);
   #endif
   gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, fogFactor);
 #endif`;
+// JS twin of the haze above, for tests: depth (m, view space), dh = fragment height - eye height (m)
+// above: eye height over the haze base (null: no base, eye-level air)
+export function hazeAt(depth, dh, density, edge = HAZE_EDGE, above = null, H = HAZE.H) {
+  const k = dh / H;
+  let f = Math.abs(k) < 1e-3 ? 1 - 0.5 * k : (1 - Math.exp(-k)) / k;
+  f = Math.min(HAZE.HI, Math.max(HAZE.LO, f));
+  if (above != null) f *= Math.min(HAZE.A_HI, Math.max(HAZE.A_LO, Math.exp(-above / H)));
+  const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  return Math.max((1 - Math.exp(-density * 1.9 * depth * f)) * 0.92, ss(edge * 0.62, edge, depth));
+}
+// the haze edge, eased by the caller (src/farview.js easeEdge)
+export function setHazeEdge(m) { HAZE_P[0] = m; }
+// the haze's reference level for this place (0: none). Kept off exactly 0 so a sea-level base still counts.
+export function setHazeBase(h) { HAZE_P[2] = h == null ? 0 : h || 0.01; }
 
 // Vertical field of view: narrower than before (wide angles stretch everything near the screen edges),
 // and capped so the horizontal view never passes ~92 degrees on wide or ultra-wide screens.
@@ -75,6 +112,38 @@ export function createScene(canvas, { antialias = true } = {}) {
   sun.shadow.bias = -0.0008; sun.shadow.normalBias = 0.04;
   scene.add(sun, sun.target);
 
+  // The far view's own pass (src/farview.js): the sky and the far mountain ring, drawn with a camera whose near
+  // plane is 1 km (depth stays exact out to 250 km), lit by twins of the main lights. Then depth is cleared and the
+  // main scene draws over it: everything in it is nearer along any sight line (the far ring has a hole under it).
+  const farScene = new THREE.Scene(); farScene.fog = scene.fog;
+  const farCam = new THREE.PerspectiveCamera(64, 1, FARV.NEAR, FARV.FAR);
+  farCam.matrixAutoUpdate = false; farCam.matrixWorldAutoUpdate = false;
+  const farSky = new THREE.Mesh(sky.geometry, sky.material); farSky.frustumCulled = false; farSky.renderOrder = -1;
+  const farHemi = new THREE.HemisphereLight(), farSun = new THREE.DirectionalLight();
+  farScene.add(farSky, farHemi, farSun, farSun.target);
+  // draw the frame into target (null: the screen). farRoot: the world's far ring (drawn only when it's ready)
+  function draw(target, farRoot) {
+    renderer.setRenderTarget(target);
+    if (!farRoot || !farRoot.visible || !farRoot.children.length) { renderer.render(scene, camera); return false; }
+    if (farRoot.parent !== farScene) farScene.add(farRoot);
+    camera.updateMatrixWorld();
+    farCam.matrixWorld.copy(camera.matrixWorld); farCam.matrixWorldInverse.copy(camera.matrixWorldInverse);
+    if (farCam.fov !== camera.fov || farCam.aspect !== camera.aspect || farCam.zoom !== camera.zoom || farCam.view !== camera.view) {
+      farCam.fov = camera.fov; farCam.aspect = camera.aspect; farCam.zoom = camera.zoom; farCam.view = camera.view; farCam.updateProjectionMatrix();
+    }
+    farSky.position.copy(sky.position); farSky.updateMatrixWorld();
+    farHemi.color.copy(hemi.color); farHemi.groundColor.copy(hemi.groundColor); farHemi.intensity = hemi.intensity;
+    farSun.color.copy(sun.color); farSun.intensity = sun.intensity; farSun.position.copy(sunDir); farSun.target.position.set(0, 0, 0);
+    const ac = renderer.autoClear, bg = scene.background;
+    renderer.autoClear = false; renderer.clear();
+    renderer.render(farScene, farCam);
+    renderer.clearDepth();
+    sky.visible = false; scene.background = null;
+    renderer.render(scene, camera);
+    sky.visible = true; scene.background = bg; renderer.autoClear = ac;
+    return true;
+  }
+
   // Light presets: sun direction/colour/strength, sky, fog density, sky-light, exposure.
   const LIGHTS = {
     day: { dir: [-0.45, 0.62, 0.64], sun: '#fff1dc', si: 1.55, zen: '#3f74b8', hor: '#c9d7e0', fog: 0.000045, hs: '#dfe9f3', hg: '#5b5040', hi: 1.25, exp: 1.05, cloud: 0.55, lit: 0 },
@@ -97,7 +166,7 @@ export function createScene(canvas, { antialias = true } = {}) {
   }
 
   return {
-    renderer, scene, camera, sky, sun, sunDir, setLight, LIGHTS,
+    renderer, scene, camera, sky, sun, sunDir, setLight, LIGHTS, draw, farScene, farCam,
     setShadows(on) { renderer.shadowMap.enabled = on; sun.castShadow = on; },
     // cloud shadows drift with the wind; on: the quality has them (not on Low)
     drift(dt, on) { if (on !== cloudsOn) { cloudsOn = on; setClouds(cloudSky, on); } driftClouds(dt); },

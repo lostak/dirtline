@@ -34,10 +34,16 @@ test('drawnGround: riding tiles inside the built square, the backdrop (sunk BACK
   w.hole = { value: new THREE.Vector4(-100, -100, 100, 100) };
   w.terrain = { has: (x, z) => Math.abs(x) < 3000 && Math.abs(z) < 3000, ground: () => 1500 };
   w.bstore = { has: (x, z) => Math.abs(x) < 20000 && Math.abs(z) < 20000, ground: () => 1480 };
+  w.farRoot = { visible: false }; w.fstore = { has: (x, z) => Math.abs(x) < 70000 && Math.abs(z) < 70000, ground: () => 2100 };
   assert.equal(w.drawnGround(0, 0), 1500, 'inside the built square: the riding mesh');
   assert.equal(w.drawnGround(1000, 0), 1476, 'outside it the backdrop is what shows, 4 m under');
   assert.equal(w.drawnGround(15000, 0), 1476);
-  assert.equal(w.drawnGround(30000, 0), null);
+  assert.equal(w.drawnGround(30000, 0), null, 'far view not showing: nothing drawn out there');
+  w.farRoot.visible = true;
+  assert.equal(w.drawnGround(30000, 0), 2100, 'far view showing: its ground (not sunk; it has its own pass)');
+  assert.equal(w.drawnGround(15000, 0), 1476, 'the nearer backdrop still wins where it is');
+  assert.equal(w.drawnGround(90000, 0), null);
+  w.farRoot.visible = false;
   w.bstore = { has: () => false };
   assert.equal(w.drawnGround(1000, 0), 1500, 'no backdrop yet: the riding tiles');
 });
