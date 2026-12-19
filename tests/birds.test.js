@@ -171,3 +171,35 @@ test('the shader beats the wings like wingAt and the game drives the birds each 
   const sc = await src('scene.js');
   assert.match(sc, /get light\(\) \{ return lightName; \}/);
 });
+
+test('birds call now and then: hawks every 20-50 s, finches every few seconds, only when near enough to hear', () => {
+  const count = (kind, dist, mins = 10) => {
+    const f = new Flock(kind, rng(kind.length * 13 + dist)), at = { x: 0, z: 0 };
+    f.spawn(at, flat());
+    let n = 0;
+    for (let t = 0; t < mins * 60; t += 0.05) {
+      f.update(0.05, at, flat());
+      // pin the flock at the distance asked (birds wander; this checks the timer and the reach)
+      f.x = dist; f.z = 0; f.place(); f.leaving = false;
+      const c = f.calling(0.05, at);
+      if (c) { n++; assert.equal(c.kind, kind); assert.ok(Number.isFinite(c.x + c.y + c.z)); assert.ok(c.n >= 1 && c.n <= 5); }
+    }
+    return n;
+  };
+  const hawk = count('hawk', 100), finch = count('finch', 40), raven = count('raven', 120);
+  assert.ok(hawk >= 600 / 50 - 2 && hawk <= 600 / 20 + 2, `hawk ${hawk} calls in 10 min`);
+  assert.ok(finch >= 600 / 8 - 5 && finch <= 600 / 3 + 5, `finch ${finch}`);
+  assert.ok(raven >= 600 / 18 - 3 && raven <= 600 / 7 + 3, `raven ${raven}`);
+  assert.equal(count('finch', 400, 2), 0, 'finches too far to hear');
+  assert.equal(count('hawk', 900, 2), 0, 'hawk too far to hear');
+});
+
+test('Birds collects the frame\'s calls; none from flocks still growing in, none once hidden', () => {
+  const B = new Birds(new THREE.Scene(), 5), at = { x: 0, z: 0 };
+  let early = 0, total = 0;
+  for (let i = 0; i < 40; i++) { B.update(0.05, at, flat(), 'high', 'day'); early += B.calls.length; }   // < FADE: still growing in
+  assert.equal(early, 0);
+  for (let i = 0; i < 2400; i++) { B.update(0.05, at, flat(), 'high', 'day'); total += B.calls.length; for (const c of B.calls) assert.ok(BIRDS.CALLS[c.kind]); }
+  assert.ok(total > 5, `${total} calls in 2 min`);
+  B.hide(); assert.equal(B.calls.length, 0);
+});

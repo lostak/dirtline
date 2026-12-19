@@ -30,6 +30,8 @@ export const BIRDS = {
   MAX_BANK: 0.7,        // rad
   MINPX: 1.4,           // a bird is drawn at least this many pixels wide (a speck, not a flicker)
   MAX: 64,
+  // calls: seconds between them (a range) and how far away one is still heard (src/sound.js plays them)
+  CALLS: { finch: { every: [3, 8], reach: 160 }, raven: { every: [7, 18], reach: 420 }, hawk: { every: [20, 50], reach: 650 } },
 };
 
 // ---------- the numbers (pure; tested) ----------
@@ -114,7 +116,18 @@ export class Flock {
         x: 0, y: 0, z: 0, head: 0, roll: 0, pitch: 0 });
     }
     this.on = true; this.fade = 0; this.leaving = false;
+    this.callT = this.nextCall() * r();
     return true;
+  }
+  nextCall() { const e = BIRDS.CALLS[this.kind].every; return e[0] + this.rnd() * (e[1] - e[0]); }
+  // a call this frame? (only once fully in, and only near enough to hear)
+  calling(dt, at) {
+    this.callT -= dt;
+    if (this.callT > 0) return null;
+    this.callT = this.nextCall();
+    const b = this.birds[Math.floor(this.rnd() * this.birds.length)];
+    if (this.fade < 1 || this.leaving || !b || Math.hypot(b.x - at.x, b.z - at.z) > BIRDS.CALLS[this.kind].reach) return null;
+    return { kind: this.kind, x: b.x, y: b.y, z: b.z, n: this.kind === 'raven' ? 1 + Math.floor(this.rnd() * 3) : 3 + Math.floor(this.rnd() * 3) };
   }
   // the ground under the flock's path, looking ahead (and round the circle for a hawk)
   floor(ground) {
@@ -230,14 +243,15 @@ export class Birds {
     this.mesh = new THREE.Mesh(g, this.mat);
     this.mesh.frustumCulled = false; this.mesh.name = 'birds'; this.mesh.visible = false;
     scene.add(this.mesh);
-    this.count = 0; this.time = 0;
+    this.count = 0; this.time = 0; this.calls = [];   // calls: this frame's bird calls { kind, x, y, z, n }
   }
   // at: the rider; ground(x, z) -> height or null; light: the preset's name; L: { sun, hemi, fog, sunDir, camera, height }
   update(dt, at, ground, quality, light, L) {
     this.time = (this.time + dt) % 600;
+    this.calls.length = 0;
     const want = slotsFor(quality, light);
     BIRDS.ORDER.forEach((kind, i) => this.flocks[i].forEach((f, j) => {
-      if (f.on) { f.leaving = f.leaving || j >= want[i]; if (!f.update(dt, at, ground)) f.on = false; }
+      if (f.on) { f.leaving = f.leaving || j >= want[i]; if (!f.update(dt, at, ground)) f.on = false; else { const c = f.calling(dt, at); if (c) this.calls.push(c); } }
       else if (j < want[i]) f.spawn(at, ground);
     }));
     let n = 0;
@@ -272,6 +286,6 @@ export class Birds {
     u.fogCol.value.copy(L.fog.color); u.fogD.value = L.fog.density;
     u.pxA.value = (2 * Math.tan((L.camera.fov * Math.PI) / 360)) / Math.max(1, L.height);
   }
-  hide() { this.mesh.visible = false; for (const l of this.flocks) for (const f of l) f.on = false; this.count = 0; }
+  hide() { this.calls.length = 0; this.mesh.visible = false; for (const l of this.flocks) for (const f of l) f.on = false; this.count = 0; }
   dispose() { this.mesh.removeFromParent(); this.mesh.geometry.dispose(); this.mat.dispose(); }
 }

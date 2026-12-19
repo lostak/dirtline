@@ -191,3 +191,25 @@ test('rough ground + suspension working: thunks and chain slaps, none on a smoot
   assert.equal(smooth, 0);
   assert.ok(rough >= 8, `rough one-shots ${rough}`);
 });
+
+test('bird calls: louder near, duller far, panned, and they end by themselves', async () => {
+  const { CALL, callGain, callCut } = await import('../src/sound.js');
+  assert.equal(callGain('hawk', 10), CALL.hawk.vol, 'full volume inside REF');
+  assert.ok(Math.abs(callGain('hawk', 100) - CALL.hawk.vol / 4) < 1e-12, 'inverse distance');
+  assert.equal(callGain('nope', 10), 0);
+  assert.ok(callCut(20) > 12000 && callCut(400) < 6000 && callCut(5000) === 1800, 'the air takes the highs');
+  const { s, c } = riding();
+  const o0 = c.oscs.length, s0 = c.sources.length;
+  const len = s.call('hawk', 80, 2);
+  assert.ok(Math.abs(len - CALL.hawk.len) < 1e-9);
+  assert.equal(c.panners.at(-1).pan.value, 1, 'pan clamped');
+  const hawk = c.oscs[o0], t0 = c.currentTime;
+  assert.equal(hawk.type, 'sawtooth');
+  assert.equal(hawk.frequency.at(t0), 3300); assert.equal(hawk.frequency.at(t0 + len), 2000, 'the scream falls 3.3 -> 2 kHz');
+  for (const n of [...c.oscs.slice(o0), ...c.sources.slice(s0)]) assert.ok(n.stopped <= c.currentTime + len + 0.05, 'stops by itself');
+  const o1 = c.oscs.length; s.call('finch', 30, -0.5, 4); assert.equal(c.oscs.length - o1, 4, 'four chirps');
+  assert.ok(c.oscs.slice(o1).every((o, i) => o.frequency.at(c.currentTime + i * 0.11) === 5200 && Math.abs(o.frequency.at(c.currentTime + i * 0.11 + 0.05) - 3800) < 1e-9), 'finch chirps sweep 5.2 -> 3.8 kHz, 110 ms apart');
+  const o2 = c.oscs.length; s.call('raven', 30, 0, 2); assert.equal(c.oscs.length - o2, 2, 'two croaks');
+  s.asleep = true; const o3 = c.oscs.length;
+  assert.equal(s.call('hawk', 50), false); assert.equal(c.oscs.length, o3, 'nothing while asleep');
+});

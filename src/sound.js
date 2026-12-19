@@ -31,6 +31,15 @@ export const windGain = (speed, air) => Math.min(air ? 0.6 : 0.5, speed * speed 
 // rain: a steady hiss under the ride, by how hard it rains (0..1)
 export const rainGain = (rain) => 0.13 * Math.min(1, Math.max(0, rain));
 
+// bird calls (src/birds.js decides when): louder near (inverse distance from REF m), the air dulls far calls
+export const CALL = {
+  hawk: { vol: 0.15, len: 2.1 },      // a red-tail's scream: a hoarse 'kee-eeer' falling ~3.3 to 2 kHz over 2 s
+  raven: { vol: 0.13, len: 0.3 },     // a raven's croak: a rough 'kraa' round 400 Hz, one to three of them
+  finch: { vol: 0.06, len: 0.05 },    // flight chirps: quick 5 kHz down-sweeps, three to five
+  REF: 25,
+};
+export const callGain = (kind, d) => (CALL[kind] ? CALL[kind].vol * Math.min(1, CALL.REF / Math.max(1, d)) : 0);
+export const callCut = (d) => Math.max(1800, 14000 * Math.exp(-Math.max(0, d) / 380));
 export class Sound {
   constructor() { this.ctx = null; this.on = true; this.asleep = false; this.tick = 0; this.slapT = 0; this.thunkCool = 0; this.oneShots = 0; this.oneShotT = 0; }
   wake(on = this.on) {
@@ -185,6 +194,36 @@ export class Sound {
       o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.18, t + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
       o.connect(g).connect(this.master); o.start(t); o.stop(t + 0.4);
     });
+  }
+  // a bird calling d metres away, pan -1 (left) .. 1 (right); n: repeats (raven croaks, finch chirps). false if not played
+  call(kind, d, pan = 0, n = 1) {
+    if (!CALL[kind] || !this.shot()) return false;
+    const c = this.ctx, t = c.currentTime, vol = callGain(kind, d), out = c.createGain(), air = c.createBiquadFilter();
+    out.gain.value = 1; air.type = 'lowpass'; air.frequency.value = callCut(d); air.Q.value = 0.5;
+    if (c.createStereoPanner) { const p = c.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan)); out.connect(p).connect(air); } else out.connect(air);
+    air.connect(this.master);
+    const tone = (type, f0, f1, at, len, bp, q, v) => {
+      const o = c.createOscillator(), fl = c.createBiquadFilter(), g = c.createGain();
+      o.type = type; o.frequency.setValueAtTime(f0, at); o.frequency.exponentialRampToValueAtTime(f1, at + len);
+      fl.type = 'bandpass'; fl.frequency.value = bp; fl.Q.value = q;
+      g.gain.setValueAtTime(0.0001, at); g.gain.linearRampToValueAtTime(v, at + Math.min(0.12, len * 0.2)); g.gain.exponentialRampToValueAtTime(0.0001, at + len);
+      o.connect(fl).connect(g).connect(out); o.start(at); o.stop(at + len + 0.02);
+    };
+    const rasp = (at, len, f, v) => {
+      const s = c.createBufferSource(), fl = c.createBiquadFilter(), g = c.createGain();
+      s.buffer = this.gritBuf; fl.type = 'bandpass'; fl.frequency.value = f; fl.Q.value = 3;
+      g.gain.setValueAtTime(0.0001, at); g.gain.linearRampToValueAtTime(v, at + Math.min(0.1, len * 0.2)); g.gain.exponentialRampToValueAtTime(0.0001, at + len);
+      s.connect(fl).connect(g).connect(out); s.start(at, Math.random() * 0.5); s.stop(at + len + 0.02);
+    };
+    let end = t;
+    if (kind === 'hawk') {
+      const L = CALL.hawk.len; tone('sawtooth', 3300, 2000, t, L, 2600, 1.4, vol); rasp(t, L, 2800, vol * 0.5); end = t + L;
+    } else if (kind === 'raven') {
+      for (let i = 0; i < Math.max(1, Math.min(3, n)); i++) { const at = t + i * 0.55, L = CALL.raven.len; tone('sawtooth', 430, 330, at, L, 1100, 1.8, vol); rasp(at, L, 900, vol * 0.6); end = at + L; }
+    } else {
+      for (let i = 0; i < Math.max(3, Math.min(5, n)); i++) { const at = t + i * 0.11, L = CALL.finch.len; tone('sine', 5200, 3800, at, L, 4500, 0.8, vol); end = at + L; }
+    }
+    return end - t;
   }
   // the extra layers for a physics event (main.js plays the base thud itself)
   event(ev) {
