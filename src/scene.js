@@ -211,9 +211,10 @@ export function createScene(canvas, { antialias = true } = {}) {
   }
 
 
-  let cloudSky = 0.55, cloudsOn = true;
+  let cloudSky = 0.55, cloudsOn = true, lightName = 'day';
   function setLight(name) {
     const L = LIGHTS[name] || LIGHTS.day;
+    lightName = LIGHTS[name] ? name : 'day';
     sunDir.set(...L.dir).normalize();
     HAZE_SUN[0] = sunDir.x; HAZE_SUN[1] = sunDir.y; HAZE_SUN[2] = sunDir.z;
     sun.color.set(L.sun); sun.intensity = L.si;
@@ -229,7 +230,8 @@ export function createScene(canvas, { antialias = true } = {}) {
   }
 
   return {
-    renderer, scene, camera, sky, sun, sunDir, setLight, LIGHTS, draw, farScene, farCam,
+    renderer, scene, camera, sky, sun, sunDir, hemi, setLight, LIGHTS, draw, farScene, farCam,
+    get light() { return lightName; },
     setShadows(on) { renderer.shadowMap.enabled = on; sun.castShadow = on; },
     // cloud shadows drift with the wind; on: the quality has them (not on Low)
     drift(dt, on) { if (on !== cloudsOn) { cloudsOn = on; setClouds(cloudSky, on); } driftClouds(dt); },
