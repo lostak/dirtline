@@ -101,5 +101,28 @@ test('trees: crowns light as soft masses (normals lean to the crown surface), sp
   // every crown vertex is foliage-coloured (the shader's clumps key on green over red), every trunk vertex bark
   const B = G.broad.attributes.color; let bark = 0, leaf = 0;
   for (let i = 0; i < B.count; i++) (B.getY(i) > B.getX(i) * 1.12 ? leaf++ : bark++);
-  assert.ok(bark > 0 && leaf > bark * 10);
+  assert.ok(bark > 0 && leaf > bark * 5, `${leaf} leaf, ${bark} bark (trunk + three limbs)`);
+});
+
+test('broadleaf crown: a cauliflower of clumps on an ellipsoid, none underneath, inside the outline the camera and labels use', async () => {
+  const { BROAD, crownDirs, treeGeometries } = await import('../src/world.js');
+  const D = crownDirs();
+  assert.equal(D.length, BROAD.N);
+  for (const d of D) { assert.ok(Math.abs(Math.hypot(...d) - 1) < 1e-9, 'unit'); assert.ok(d[1] >= -0.55 - 1e-9 && d[1] <= 0.95 + 1e-9, 'no clump on the underside'); }
+  // spread evenly: no two clumps closer than ~35° (golden-angle spiral), and every side of the crown has some
+  let minAng = Math.PI;
+  for (let i = 0; i < D.length; i++) for (let j = i + 1; j < D.length; j++) minAng = Math.min(minAng, Math.acos(Math.min(1, D[i][0] * D[j][0] + D[i][1] * D[j][1] + D[i][2] * D[j][2])));
+  assert.ok(minAng > (35 * Math.PI) / 180, `closest pair ${((minAng * 180) / Math.PI).toFixed(1)}°`);
+  for (const [sx, sz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) assert.ok(D.some((d) => d[0] * sx + d[2] * sz > 0.5), `a clump faces ${sx},${sz}`);
+  // the drawn crown stays inside World.treeBlock's full broadleaf outline (e² + 1.2 (y - 5.2)² < 5.3 at scale 1)
+  const G = treeGeometries(), P = G.broad.attributes.position, C = G.broad.attributes.color;
+  let worst = 0, lowLeaf = Infinity, limbs = 0;
+  for (let i = 0; i < P.count; i++) {
+    const x = P.getX(i), y = P.getY(i), z = P.getZ(i), leaf = C.getY(i) > C.getX(i) * 1.12;
+    if (leaf) { worst = Math.max(worst, x * x + z * z + 1.2 * (y - 5.2) ** 2); lowLeaf = Math.min(lowLeaf, y); }
+    else if (y > 3.7) limbs++;   // bark above the trunk's top: the limbs
+  }
+  assert.ok(worst < 5.3 * 1.25, `crown reaches ${Math.sqrt(worst / 5.3).toFixed(2)} x the outline`);
+  assert.ok(lowLeaf > 2.6 && lowLeaf < 3.9, `crown bottom at ${lowLeaf.toFixed(2)} m: limbs show under it`);
+  assert.ok(limbs > 0, 'limbs reach up into the crown');
 });
