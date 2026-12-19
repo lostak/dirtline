@@ -124,10 +124,20 @@ try {
     await page.keyboard.press('Shift+ArrowLeft');
     close((await R(page)).t, Math.min(r.dur, T + 2) - 1 / 30, 1e-9, 'Shift+← steps one frame');
 
-    // playback rates: player time / frame time
+    // playback rates: player time / frame time. The frame time is the game's own (window.__dirtline.frameNow, the
+    // time its frame started, clamped to 50 ms as the game clamps it), one sample per game frame: this callback's
+    // own clock reads later than the game's after a slow software-GL frame, which skewed the ratio on hosted CI
     const rate = (n) => page.evaluate((n) => new Promise((ok) => {
-      const P = window.__dirtline.replay.player; let last = null, sum = 0, t0 = null, k = 0;
-      const f = () => { const now = performance.now(); if (last != null) sum += Math.min(0.05, (now - last) / 1000); else t0 = P.t; last = now; if (++k > n) ok((P.t - t0) / sum); else requestAnimationFrame(f); };
+      const d = window.__dirtline, P = d.replay.player; let last = null, sum = 0, t0 = null, k = 0;
+      const f = () => {
+        const now = d.frameNow;
+        if (now !== last) {
+          if (last != null) sum += Math.min(0.05, (now - last) / 1000); else t0 = P.t;
+          last = now;
+          if (++k > n) { ok((P.t - t0) / sum); return; }
+        }
+        requestAnimationFrame(f);
+      };
       requestAnimationFrame(f);
     }), n);
     await page.click('#rpRate [data-v="0.25"]');
