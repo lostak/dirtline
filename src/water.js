@@ -5,6 +5,7 @@
 // surfaces, one for the creeks, with sky reflection (fresnel), sun glints and moving ripples.
 // The geometry helpers are pure (tested); Water wires them to the world and three.js.
 import * as THREE from '../vendor/three.module.min.js';
+import { WET_U, WET_PARS } from './rain.js';
 import { pxToLat, pxToLon, lonToPx, latToPx } from './geo.js';
 
 export const WATER = {
@@ -196,13 +197,14 @@ export const foamShare = (g) => { const t = Math.min(1, Math.max(0, (g - WATER.F
 export function waterMaterial(time, horizon = { value: new THREE.Color(0.66, 0.74, 0.82) }, zenith = { value: new THREE.Color(0.25, 0.45, 0.75) }) {
   const m = new THREE.MeshPhongMaterial({ color: 0x1d3a40, specular: 0xffffff, shininess: 180, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.time = time; sh.uniforms.uHorizon = horizon; sh.uniforms.uZenith = zenith;
+    sh.uniforms.time = time; sh.uniforms.uHorizon = horizon; sh.uniforms.uZenith = zenith; sh.uniforms.wetP = WET_U;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;\nattribute vec3 flow;\nvarying vec3 vFlow;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvFlow = flow;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
 varying vec3 vWP;
 varying vec3 vFlow;   // creeks: downstream direction (x, z) and grade; zero on still water
 uniform float time;
+${WET_PARS}
 float wh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float wn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(wh(i), wh(i + vec2(1, 0)), f.x), mix(wh(i + vec2(0, 1)), wh(i + vec2(1, 1)), f.x), f.y); }
 uniform vec3 uHorizon, uZenith;
@@ -222,6 +224,7 @@ vec2 wave(vec2 p, vec2 d, float f, float s) { float ph = dot(p, d) * f + time * 
         float chop = 1.0 + min(vFlow.z * 12.0, 2.0);
         wg = (fd * cos(fu * 2.3 + wn(vec2(fu * 0.7, fv * 2.0)) * 3.0) * 0.06 + fp * (wn(vec2(fu * 1.3, fv * 3.1)) - 0.5) * 0.08) * chop;
       }
+      wg += wetRings(wp) * 0.45;   // rain: rings where the drops land
       vec3 nW = normalize(vec3(-wg.x, 1.0, -wg.y));
       normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);`)
       .replace('#include <opaque_fragment>', `

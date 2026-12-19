@@ -1,5 +1,6 @@
 // Renderer, sky, light and fog.
 import * as THREE from '../vendor/three.module.min.js';
+import { setWeather } from './rain.js';
 import { setClouds, driftClouds } from './cloudshade.js';
 import { installTerrainShade } from './terrainshade.js';
 installTerrainShade();   // after the cloud shadows: it hooks in beside them
@@ -115,6 +116,8 @@ export const LIGHTS = {
   day: { dir: [-0.45, 0.62, 0.64], sun: '#fff1dc', si: 1.55, zen: '#3a5e9d', hor: '#c9d7e0', fog: 0.000045, hs: '#dfe9f3', hg: '#5b5040', hi: 1.25, exp: 1.05, cloud: 0.55, lit: 0 },
   golden: { dir: [-0.78, 0.2, 0.6], sun: '#ffb26b', si: 1.9, zen: '#405683', hor: '#eaa276', fog: 0.00006, hs: '#ffd9b3', hg: '#4a3a2c', hi: 0.95, exp: 1.12, cloud: 0.45, lit: 0.3 },
   overcast: { dir: [-0.3, 0.85, 0.42], sun: '#e8eef2', si: 0.55, zen: '#8d9aa6', hor: '#c4ccd2', fog: 0.00011, hs: '#e6ecf0', hg: '#5d5a52', hi: 1.75, exp: 1.0, cloud: 1.0, lit: 0.2 },
+  // rain: low cloud, flat light, short visibility, wet ground and falling rain (wet/rain: see src/rain.js)
+  rain: { dir: [-0.25, 0.9, 0.35], sun: '#d9e0e6', si: 0.32, zen: '#68747f', hor: '#a1a9b0', fog: 0.00024, hs: '#cdd5dc', hg: '#45433e', hi: 1.6, exp: 1.05, cloud: 1.0, lit: 0.45, wet: 1, rain: 1 },
   dusk: { dir: [0.7, 0.07, 0.7], sun: '#ff8a5c', si: 1.1, zen: '#232c4b', hor: '#ca6d53', fog: 0.00008, hs: '#9fb0d6', hg: '#2c2622', hi: 0.8, exp: 1.25, cloud: 0.35, lit: 1 },
 };
 export function createScene(canvas, { antialias = true } = {}) {
@@ -219,6 +222,7 @@ export function createScene(canvas, { antialias = true } = {}) {
     sky.material.uniforms.cloud.value = L.cloud ?? 0.5;
     cloudSky = L.cloud ?? 0.5; setClouds(cloudSky, cloudsOn);
     windowLight.value = L.lit || 0;
+    setWeather(L.wet || 0, L.rain || 0);
   }
 
   return {

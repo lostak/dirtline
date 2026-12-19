@@ -9,7 +9,7 @@
 // - bindPage() suspends the AudioContext when the page is hidden, loses focus or is frozen, and
 //   closes it when the page is unloaded.
 export const LEASE = 0.35;
-const LOOPS = ['wind', 'tyre', 'crunch', 'skid', 'brake', 'squeal', 'hub'];
+const LOOPS = ['wind', 'tyre', 'crunch', 'skid', 'brake', 'squeal', 'hub', 'rain'];
 
 // ---- the numbers behind the sounds (pure, tested) ----
 export const WHEEL_R = 0.37;       // m, a 29" wheel with a 2.4" tyre
@@ -28,6 +28,8 @@ export const crunchGain = (rough, speed, onTrail) => Math.min(0.4, (clamp(rough,
 export const slapRate = (rough, speed, suspV) => clamp(rough, 0, 1) * Math.min(1, speed / 6) * 5 + Math.min(4, Math.max(0, suspV) * 3);
 // wind: quadratic with speed, airier and louder once the tyres leave the ground
 export const windGain = (speed, air) => Math.min(air ? 0.6 : 0.5, speed * speed * (air ? 0.0013 : 0.0009));
+// rain: a steady hiss under the ride, by how hard it rains (0..1)
+export const rainGain = (rain) => 0.13 * Math.min(1, Math.max(0, rain));
 
 export class Sound {
   constructor() { this.ctx = null; this.on = true; this.asleep = false; this.tick = 0; this.slapT = 0; this.thunkCool = 0; this.oneShots = 0; this.oneShotT = 0; }
@@ -54,6 +56,7 @@ export class Sound {
     this.brake = src(grit, 'bandpass', 4200, 4);
     this.squeal = tone('sine', 2900, 'bandpass', 2900, 8);
     this.hub = tone('square', 120, 'highpass', 1800, 0.7);   // ratchet buzz: a square wave's upper harmonics
+    this.rain = src(grit, 'bandpass', 3200, 0.35);
     this.noiseBuf = noise; this.gritBuf = grit;
   }
   live() { return !!this.ctx && this.on && !this.asleep && this.ctx.state === 'running'; }
@@ -98,6 +101,8 @@ export class Sound {
     // wind
     this.hold(this.wind.g.gain, windGain(v, air));
     set(this.wind.fl.frequency, (air ? 520 : 300) + v * (air ? 55 : 40));
+    // rain (main sets rainLevel from the weather)
+    this.hold(this.rain.g.gain, rainGain(this.rainLevel || 0));
     // tyres: a dirt rumble on the trail, a hollow roar off it, plus grit when it's rough
     this.hold(this.tyre.g.gain, ground ? Math.min(0.55, v * 0.045) * (b.onTrail ? 0.7 : 1.1) * (1 + rough * 0.3) : 0);
     set(this.tyre.fl.frequency, (b.onTrail ? 160 + v * 10 : 300 + v * 22) + rough * 120);

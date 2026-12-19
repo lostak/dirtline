@@ -14,6 +14,7 @@ import { tileTemplate } from './osmtiles.js';
 import { decodeTile } from './mvt.js';
 import { loadPeaks, PEAKS } from './peaks.js';
 import { photoGlsl } from './phototrue.js';
+import { WET_U, WET_PARS, WET_SKY, WET_SHEEN, RAIN } from './rain.js';
 import { Forest, FOREST } from './forest.js';
 import { Crags, CRAGS } from './crags.js';
 import { FARV, ringSquare, farEdge } from './farview.js';
@@ -66,9 +67,10 @@ export function groundMaterial(hole) {
   m.onBeforeCompile = (sh) => {
     sh.uniforms.detailMap = { value: detailTexture() };
     sh.uniforms.hole = hole || { value: new THREE.Vector4(1, 1, -1, -1) };
+    sh.uniforms.wetP = WET_U;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWorldP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;\nuniform sampler2D detailMap;\nuniform vec4 hole;\n' + photoGlsl())
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;\nuniform sampler2D detailMap;\nuniform vec4 hole;\n' + photoGlsl() + WET_PARS)
       .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (vWorldP.x > hole.x && vWorldP.x < hole.z && vWorldP.z > hole.y && vWorldP.z < hole.w) discard;')
       .replace('#include <map_fragment>', `#include <map_fragment>
         // detail is projected along the slope (triplanar), so it never smears down a steep face the way a
@@ -90,9 +92,13 @@ export function groundMaterial(hole) {
           diffuseColor.rgb = mix(diffuseColor.rgb, rock, steep * 0.7);
         }
         // everything above works on the photo's own colours; turn them into the albedo that renders as the photo
-        diffuseColor.rgb = photoTrue(diffuseColor.rgb);`);
+        diffuseColor.rgb = photoTrue(diffuseColor.rgb);
+        // rain: wet soil and rock are darker (the albedo), and flat ground takes a water film's sheen (below)
+        diffuseColor.rgb *= 1.0 - ${(1 - RAIN.DARK).toFixed(2)} * wetP.x;
+        float wetFlat = smoothstep(0.7, 0.95, wn.y) * (1.0 - smoothstep(200.0, 900.0, camD));`)
+      .replace('#include <opaque_fragment>', WET_SKY + WET_SHEEN + '#include <opaque_fragment>');
   };
-  m.customProgramCacheKey = () => 'dirtline-ground';
+  m.customProgramCacheKey = () => 'dirtline-ground2';
   return m;
 }
 
@@ -356,10 +362,13 @@ export function treeMaterial(edge = null) {
 export function trailMaterial() {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
   m.onBeforeCompile = (sh) => {
+    sh.uniforms.wetP = WET_U;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 trl;\nvarying vec3 vTrl;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTrl = trl;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
         varying vec3 vTrl;
+        float tPud = 0.0, wetFlat = 1.0; vec2 tQ = vec2(0.0);
+        ${WET_PARS}
         float th(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float tn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
           return mix(mix(th(i), th(i + vec2(1, 0)), f.x), mix(th(i + vec2(0, 1)), th(i + vec2(1, 1)), f.x), f.y); }`)
@@ -391,9 +400,34 @@ export function trailMaterial() {
           float peb = step(0.9, pk) * (1.0 - smoothstep(sz * 0.6, sz, length(fract(pq) - 0.5 - (vec2(th(cell + 7.0), th(cell + 3.0)) - 0.5) * 0.6)));
           vec3 stone = diffuseColor.rgb * (1.25 + 0.35 * th(cell + 5.0));
           diffuseColor.rgb = mix(diffuseColor.rgb * shade, stone, peb * near * (1.0 - line * 0.7));
-        }`);
+          // rain: darker wet dirt; the riding line's ruts hold puddles (patchy, along the line)
+          diffuseColor.rgb *= 1.0 - ${(1 - RAIN.DARK).toFixed(2)} * wetP.x;
+          float pn = tn(vec2(al * 0.16, lat * 0.7 + 3.1)) * 0.7 + tn(q * vec2(0.9, 1.6)) * 0.3;
+          float rut = 1.0 - smoothstep(hw * 0.35, hw * 0.75, abs(lat - wob));
+          tPud = wetP.x * smoothstep(${RAIN.PUDDLE[0].toFixed(2)}, ${RAIN.PUDDLE[1].toFixed(2)}, pn) * rut * (1.0 - smoothstep(0.75, 1.0, edge));
+          tQ = q;
+        }`)
+      .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
+        // standing water is flat: its normal is the world's up (in view space), rippled by raindrops
+        if (tPud > 0.01) {
+          vec2 rg = wetRings(tQ) * 0.35;
+          vec3 up = normalize((viewMatrix * vec4(-rg.x, 1.0, -rg.y, 0.0)).xyz);
+          normal = normalize(mix(normal, up, smoothstep(0.0, 0.5, tPud)));
+        }`)
+      .replace('#include <opaque_fragment>', `${WET_SKY}
+        wetFlat = smoothstep(0.75, 0.95, (vec4(normal, 0.0) * viewMatrix).y);
+        // a puddle: dark muddy water under a mirror of the sky (fresnel, much stronger than the wet film)
+        if (tPud > 0.01) {
+          float ndvP = dot(normal, normalize(vViewPosition)), pk = smoothstep(0.0, 0.5, tPud);
+          // muddy water under a mirror that's mostly the forest and banks round it, not open sky: kept dim
+          vec3 pw = outgoingLight * 0.4;
+          outgoingLight = mix(outgoingLight, mix(pw, wetSky * 0.55, clamp(0.08 + wetFres(ndvP) * 0.7, 0.0, 0.6)), pk);
+          wetFlat *= 1.0 - pk;
+        }
+        ${WET_SHEEN}
+        #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'dirtline-trail';
+  m.customProgramCacheKey = () => 'dirtline-trail2';
   return m;
 }
 
