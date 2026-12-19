@@ -2,6 +2,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { setWeather } from './rain.js';
 import { setClouds, driftClouds } from './cloudshade.js';
+import { MIST, MIST_P, MIST_GLSL, setMist } from './mist.js';
 import { installTerrainShade } from './terrainshade.js';
 installTerrainShade();   // after the cloud shadows: it hooks in beside them
 import { FARV } from './farview.js';
@@ -63,10 +64,10 @@ if (!THREE.ShaderChunk.fog_vertex.includes('vFogV')) {
   THREE.ShaderChunk.fog_pars_vertex += '\n#ifdef USE_FOG\n\tvarying vec3 vFogV;\n#endif';
   // the vertex's offset from the eye in world axes (view matrix is rigid: R^T of the view-space position)
   THREE.ShaderChunk.fog_vertex += '\n#ifdef USE_FOG\n\tvFogV = ( vec4( mvPosition.xyz, 0.0 ) * viewMatrix ).xyz;\n#endif';
-  THREE.ShaderChunk.fog_pars_fragment += '\n#ifdef USE_FOG\n\tvarying vec3 vFogV;\n\tuniform vec4 hazeParams;\n\tuniform vec4 hazeSun;\n' + SKY_AZ_GLSL + '\n#endif';
+  THREE.ShaderChunk.fog_pars_fragment += '\n#ifdef USE_FOG\n\tvarying vec3 vFogV;\n\tuniform vec4 hazeParams;\n\tuniform vec4 hazeSun;\n' + SKY_AZ_GLSL + MIST_GLSL + '\n#endif';
   for (const k of ['basic', 'lambert', 'phong', 'standard', 'physical', 'toon', 'matcap', 'points', 'sprite', 'dashed']) {
     if (!THREE.ShaderLib[k]) continue;
-    THREE.ShaderLib[k].uniforms.hazeParams = { value: HAZE_P }; THREE.ShaderLib[k].uniforms.hazeSun = { value: HAZE_SUN };
+    THREE.ShaderLib[k].uniforms.hazeParams = { value: HAZE_P }; THREE.ShaderLib[k].uniforms.hazeSun = { value: HAZE_SUN }; THREE.ShaderLib[k].uniforms.mistP = { value: MIST_P };
   }
 }
 THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
@@ -89,6 +90,10 @@ THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
     float fogFactor = smoothstep(fogNear, fogFar, vFogDepth);
   #endif
   gl_FragColor.rgb = mix(gl_FragColor.rgb, hzColor, fogFactor);
+  #ifdef FOG_EXP2
+    // valley mist (src/mist.js): a brighter layer pooled in the low ground
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, hzColor * ${MIST.GLOW.toFixed(2)}, 1.0 - exp(-mistDepth(cameraPosition, vFogV)));
+  #endif
 #endif`;
 // JS twin of the haze above, for tests: depth (m, view space), dh = fragment height - eye height (m)
 // above: eye height over the haze base (null: no base, eye-level air)
@@ -114,13 +119,15 @@ export function baseFov(aspect) {
 }
 
 // Light presets: sun direction/colour/strength, sky, fog density, sky-light, exposure.
+// mist: valley mist [density at its floor (1/m), thickness (m)] (src/mist.js): none on a clear day, light at golden
+// hour and dusk (cooling air), more under cloud, most in rain (visibility in it ~1 km).
 export const LIGHTS = {
   day: { dir: [-0.45, 0.62, 0.64], sun: '#fff1dc', si: 1.55, zen: '#3a5e9d', hor: '#c9d7e0', fog: 0.000045, hs: '#dfe9f3', hg: '#5b5040', hi: 1.25, exp: 1.05, cloud: 0.55, lit: 0, rays: 0.22 },
-  golden: { dir: [-0.78, 0.2, 0.6], sun: '#ffb26b', si: 1.9, zen: '#405683', hor: '#eaa276', fog: 0.00006, hs: '#ffd9b3', hg: '#4a3a2c', hi: 0.95, exp: 1.12, cloud: 0.45, lit: 0.3, rays: 0.6 },
-  overcast: { dir: [-0.3, 0.85, 0.42], sun: '#e8eef2', si: 0.55, zen: '#8d9aa6', hor: '#c4ccd2', fog: 0.00011, hs: '#e6ecf0', hg: '#5d5a52', hi: 1.75, exp: 1.0, cloud: 1.0, lit: 0.2 },
+  golden: { dir: [-0.78, 0.2, 0.6], sun: '#ffb26b', si: 1.9, zen: '#405683', hor: '#eaa276', fog: 0.00006, hs: '#ffd9b3', hg: '#4a3a2c', hi: 0.95, exp: 1.12, cloud: 0.45, lit: 0.3, rays: 0.6, mist: [0.0009, 90] },
+  overcast: { dir: [-0.3, 0.85, 0.42], sun: '#e8eef2', si: 0.55, zen: '#8d9aa6', hor: '#c4ccd2', fog: 0.00011, hs: '#e6ecf0', hg: '#5d5a52', hi: 1.75, exp: 1.0, cloud: 1.0, lit: 0.2, mist: [0.0016, 110] },
   // rain: low cloud, flat light, short visibility, wet ground and falling rain (wet/rain: see src/rain.js)
-  rain: { dir: [-0.25, 0.9, 0.35], sun: '#d9e0e6', si: 0.32, zen: '#68747f', hor: '#a1a9b0', fog: 0.00024, hs: '#cdd5dc', hg: '#45433e', hi: 1.6, exp: 1.05, cloud: 1.0, lit: 0.45, wet: 1, rain: 1 },
-  dusk: { dir: [0.7, 0.07, 0.7], sun: '#ff8a5c', si: 1.1, zen: '#232c4b', hor: '#ca6d53', fog: 0.00008, hs: '#9fb0d6', hg: '#2c2622', hi: 0.8, exp: 1.25, cloud: 0.35, lit: 1, rays: 0.38 },
+  rain: { dir: [-0.25, 0.9, 0.35], sun: '#d9e0e6', si: 0.32, zen: '#68747f', hor: '#a1a9b0', fog: 0.00024, hs: '#cdd5dc', hg: '#45433e', hi: 1.6, exp: 1.05, cloud: 1.0, lit: 0.45, wet: 1, rain: 1, mist: [0.003, 140] },
+  dusk: { dir: [0.7, 0.07, 0.7], sun: '#ff8a5c', si: 1.1, zen: '#232c4b', hor: '#ca6d53', fog: 0.00008, hs: '#9fb0d6', hg: '#2c2622', hi: 0.8, exp: 1.25, cloud: 0.35, lit: 1, rays: 0.38, mist: [0.0012, 80] },
 };
 export function createScene(canvas, { antialias = true } = {}) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias, powerPreference: 'high-performance', stencil: false });
@@ -226,6 +233,7 @@ export function createScene(canvas, { antialias = true } = {}) {
     cloudSky = L.cloud ?? 0.5; setClouds(cloudSky, cloudsOn);
     windowLight.value = L.lit || 0;
     setWeather(L.wet || 0, L.rain || 0);
+    setMist(...(L.mist || [0, 100]));
     RAYS[0] = L.rays || 0;
   }
 
