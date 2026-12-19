@@ -218,6 +218,12 @@ export function areaSteps(area) {
 // the ground's detail texture is painted once (~0.1 s on a slowed phone): do it while waiting on the network
 export const warmGround = () => { detailTexture(); };
 export const TREE_LOD = { chunks: 2, near: 400, far: 1000 };
+// Upload priorities (lower first) for riding tiles by ring (0 = the rider's tile). A tile's first mesh (no ground
+// there yet) comes first, then its imagery, then a refined re-mesh, ring by ring: so the photo on the ground round
+// the rider never waits behind meshes for far tiles or the stream of re-meshes that arriving neighbours cause.
+// (Imagery used to rank after every mesh of every ring: on a slow machine the rider's ground stayed bare for
+// 15-35 s.) The backdrop (30+) and far view (45+) come after all of these.
+export const UPLOAD = { mesh: (ring, first) => ring * 3 + (first ? 0 : 2), image: (ring) => ring * 3 + 1 };
 export const treeGeo = (G, kind, d) => (kind ? (d < TREE_LOD.near ? G.broad : d < TREE_LOD.far ? G.broadLo : G.broadFar) : (d < TREE_LOD.near ? G.conifer : d < TREE_LOD.far ? G.coniferLo : G.coniferFar));
 let treeGeos = null;
 // a fallen log: a 7-sided cylinder along x (length 1, radius 1), shared by every log
@@ -246,8 +252,11 @@ export function treeGeometries() {
     return softNormals(shade(g.translate(x, y, z), (px, py, pz) => { const up = (py - y) / r, side = Math.hypot(px - x, pz - z) / r; return mixc(mixc(leafDark, leaf, 0.5 + up * 0.5), leafTip, Math.max(0, up) * 0.45 + side * 0.12); }),
       (px, py, pz) => [px - x, (py - y) / 0.74, pz - z]);
   };
-  // near: rounder, lumpier crowns (one subdivision; the lumps come from the noise below at 4x the facets)
-  const broad = mergeGeoms([trunk(0.12, 0.22, 3.6), blob(2.1, 0, 4.7, 0, 0, 1), blob(1.7, 1.0, 5.8, 0.5, 1.7, 1), blob(1.6, -0.9, 6.0, -0.6, 3.1, 1)]); broad.computeBoundingSphere();
+  // near: a real deciduous crown is a cauliflower of leaf masses round a shaded core, not three smooth balls.
+  // BROAD.N clumps on the crown's ellipsoid (a golden-angle spiral, none on the underside), each lit partly as
+  // the whole crown (one soft mass) and partly as itself (the lumps), each its own shade of green; a darker
+  // core fills the gaps; three limbs fork from the trunk into it. Same triangles as the old three-ball crown.
+  const broad = mergeGeoms([trunk(0.12, 0.22, 3.6), ...broadLimbs(bark, barkDark), ...broadCrown(leafDark, leaf, leafTip)]); broad.computeBoundingSphere();
   // far versions (a third of the triangles): same silhouette and colours, fewer facets
   const coniferLo = mergeGeoms([[2.3, 1.6, 4.4], [1.6, 3.9, 3.6], [0.95, 6.0, 3.1]].map(([r, y, h], i) => softNormals(shade(tier(r, y, h, 5, i), (x, py, z) => mixc(mixc(dark, mid, 0.45 + i * 0.12 + (py - y) / h * 0.3), tip, Math.max(0, Math.hypot(x, z) / r - 0.6) * 0.6)), coneNormal(r, h))));
   coniferLo.computeBoundingSphere();
@@ -259,6 +268,48 @@ export function treeGeometries() {
   const broadFar = mergeGeoms([softNormals(shade(oct, (px, py) => mixc(leafDark, leaf, 0.5 + (py - 5.2) / 2 * 0.5)), (px, py, pz) => [px, (py - 5.2) / 0.74, pz])]); broadFar.computeBoundingSphere();
   return (treeGeos = { conifer, broad, coniferLo, broadLo, coniferFar, broadFar });
 }
+// The near broadleaf's crown (see treeGeometries): an ellipsoid of clumps. Pure geometry, tested.
+export const BROAD = { C: [0, 5.3, 0], R: [1.85, 1.55, 1.85], N: 10, CLUMP: [0.75, 1.02], AT: 0.8, LEAN: 0.7 };
+const golden = Math.PI * (3 - Math.sqrt(5));
+// clump centres: unit directions on the upper ~85% of a sphere (y from -0.55 to 0.95), spread by the golden angle
+export function crownDirs(n = BROAD.N) {
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const y = 0.95 - (i / (n - 1)) * 1.5, r = Math.sqrt(1 - y * y), a = i * golden;
+    out.push([Math.cos(a) * r, y, Math.sin(a) * r]);
+  }
+  return out;
+}
+const crownNormal = (x, y, z) => [(x - BROAD.C[0]) / BROAD.R[0] ** 2, (y - BROAD.C[1]) / BROAD.R[1] ** 2, (z - BROAD.C[2]) / BROAD.R[2] ** 2];
+function broadCrown(leafDark, leaf, leafTip) {
+  const [cx, cy, cz] = BROAD.C, [rx, ry, rz] = BROAD.R, parts = [];
+  const tint = (px, py, pz, k) => {
+    const up = (py - cy) / ry, out = Math.hypot((px - cx) / rx, (pz - cz) / rz);
+    const c = mixc(mixc(leafDark, leaf, Math.min(1, 0.42 + up * 0.38 + out * 0.2)), leafTip, Math.max(0, up) * 0.4 + Math.max(0, out - 0.7) * 0.25);
+    return c.map((v) => v * k);
+  };
+  // the core: unlit-looking gaps between the clumps read as depth inside the crown
+  const core = new THREE.IcosahedronGeometry(1, 0).scale(rx * 0.78, ry * 0.8, rz * 0.78).translate(cx, cy - 0.1, cz);
+  parts.push(softNormals(shade(core, (px, py, pz) => tint(px, py, pz, 0.62)), crownNormal, 0.85));
+  crownDirs().forEach(([dx, dy, dz], i) => {
+    const h = Math.sin(i * 12.9898 + 4.1) * 43758.5453, f = h - Math.floor(h);        // 0..1 per clump
+    const r = BROAD.CLUMP[0] + (BROAD.CLUMP[1] - BROAD.CLUMP[0]) * f, k = 0.9 + 0.2 * ((f * 7.31) % 1);
+    const x = cx + dx * rx * BROAD.AT, y = cy + dy * ry * BROAD.AT, z = cz + dz * rz * BROAD.AT;
+    const g = new THREE.IcosahedronGeometry(r, 0).rotateY(f * 6.28).rotateX(f * 2.1);
+    g.scale(1, 0.84, 1).translate(x, y, z);
+    parts.push(softNormals(shade(g, (px, py, pz) => tint(px, py, pz, k)), crownNormal, BROAD.LEAN));
+  });
+  return parts;
+}
+// three limbs from the top of the trunk up and out into the crown (seen under it, up close)
+function broadLimbs(bark, barkDark) {
+  return [0, 2.1, 4.2].map((a) => {
+    const L = 2.0, g = new THREE.CylinderGeometry(0.05, 0.1, L, 3, 1, true).translate(0, L / 2, 0);
+    g.rotateZ(-0.62).rotateY(a).translate(0, 3.1, 0);
+    return shade(g, () => mixc(barkDark, bark, 0.6));
+  });
+}
+
 // wind: the top of every tree sways a little, each on its own phase (cheap: a few lines in the vertex shader)
 export const wind = { value: 0 };
 // edge: { value: [radius, fade] } makes trees past radius - fade grow out of the ground toward the rider
@@ -660,7 +711,7 @@ export class World {
         if (this.onTile) this.onTile(t);
       });
   }
-  // GPU uploads wait here, each with a priority (lower first; ties in arrival order)
+  // GPU uploads wait here, each with a priority (lower first; ties in arrival order; see UPLOAD)
   // (pri may be a function: a tile's ring changes as the rider moves)
   upload(pri, fn) { fn.pri = pri; this.uploadQueue.push(fn); }
   nextUpload() {
@@ -682,7 +733,8 @@ export class World {
       this.loader.request({ kind: 'mesh', z: Z, tx: t.tx, ty: t.ty, seg, drop: 0, lod, frame: { lat0: f.lat0, lon0: f.lon0, kx: f.kx, kz: f.kz }, priority: -1 }).then((r) => {
         t.building = false;
         if (this.disposed || this.tiles.get(t.key) !== t || !r.ok) return;
-        this.upload(() => t.ring, () => this.applyGeometry(t, gridGeometry(r), seg));
+        const first = !t.mesh;
+        this.upload(() => UPLOAD.mesh(t.ring, first && !t.mesh), () => this.applyGeometry(t, gridGeometry(r), seg));
         if (t.rebuild) { t.rebuild = false; this.queueBuild(t); }
       });
       return;
@@ -748,7 +800,7 @@ export class World {
         t.imgPartial = !!(r.ok && r.partial && t.imgFails < 4);
         if (!r.ok) return;
       } else { t.imgFails = 0; t.imgPartial = false; }
-      this.upload(() => 10 + t.ring, () => {
+      this.upload(() => UPLOAD.image(t.ring), () => {
         if (this.tiles.get(t.key) !== t || !t.mesh) { r.bitmap && r.bitmap.close && r.bitmap.close(); return; }
         const tex = r.bitmap instanceof HTMLCanvasElement ? new THREE.CanvasTexture(r.bitmap) : new THREE.Texture(r.bitmap);
         tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = Math.min(this.maxAniso, this.q.aniso);

@@ -25,11 +25,42 @@ export const windowLight = { value: 0 };
 export const SUN_GLOW = 'vec3(1.0, 0.85, 0.6) * (pow(s, 12.0) * 0.18 + pow(s, 3.0) * 0.06)';
 // world direction toward the sun (xyz), glow on (w): set with the light
 export const HAZE_SUN = new Float32Array([0, 1, 0, 1]);
+// The sky round the horizon is not the same colour all the way round when the sun is low: toward the sun it is
+// brighter and warmer, away from it darker and bluer (the light there crossed more air; at dusk the earth's own
+// shadow rises there), and at dusk a pink band (the Belt of Venus) sits a few degrees above that shadow. A
+// colour multiplier by view direction d and sun direction sn, 1 when the sun is high. Shared by the sky and the
+// haze, so a far ridge fades into exactly the sky behind it, whichever way you look. JS twin: skyAz().
+export const SKY_AZ = { LOW: [0.45, 0.05], BAND: 0.25, FLOOR: 0.55, WARM: [1.12, 1.0, 0.86], COOL: [0.8, 0.86, 1.02], DUSK: [0.14, 0.04], BELT: [0.02, 0.08, 0.12, 0.32], PINK: [1.22, 0.92, 1.02], BELT_K: 1 };
+const v3 = (a) => `vec3(${a.map((x) => x.toFixed(3)).join(', ')})`;
+export const SKY_AZ_GLSL = `
+vec3 skyAz(vec3 d, vec3 sn) {
+  float low = smoothstep(${SKY_AZ.LOW[0].toFixed(3)}, ${SKY_AZ.LOW[1].toFixed(3)}, sn.y);
+  if (low <= 0.0) return vec3(1.0);
+  float c = dot(normalize(d.xz + vec2(1e-6, 0.0)), normalize(sn.xz + vec2(1e-6, 0.0)));   // 1 toward the sun's azimuth, -1 away
+  // strongest along the horizon, and over the whole sky less so (fading to nothing at the zenith, where every
+  // azimuth meets)
+  float band = max(1.0 - smoothstep(0.0, ${SKY_AZ.BAND.toFixed(3)}, abs(d.y)), ${SKY_AZ.FLOOR.toFixed(3)} * length(d.xz));
+  vec3 m = mix(vec3(1.0), mix(${v3(SKY_AZ.COOL)}, ${v3(SKY_AZ.WARM)}, 0.5 + 0.5 * c), low * band);
+  float dusk = smoothstep(${SKY_AZ.DUSK[0].toFixed(3)}, ${SKY_AZ.DUSK[1].toFixed(3)}, sn.y);
+  float belt = smoothstep(${SKY_AZ.BELT[0].toFixed(3)}, ${SKY_AZ.BELT[1].toFixed(3)}, d.y) * (1.0 - smoothstep(${SKY_AZ.BELT[2].toFixed(3)}, ${SKY_AZ.BELT[3].toFixed(3)}, d.y)) * max(-c, 0.0);
+  return m * mix(vec3(1.0), ${v3(SKY_AZ.PINK)}, dusk * belt * ${SKY_AZ.BELT_K.toFixed(3)});
+}`;
+const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+// JS twin of skyAz: d, sn unit [x, y, z]; returns the [r, g, b] multiplier
+export function skyAz(d, sn) {
+  const low = sstep(SKY_AZ.LOW[0], SKY_AZ.LOW[1], sn[1]);
+  if (low <= 0) return [1, 1, 1];
+  const dl = Math.hypot(d[0] + 1e-6, d[2]), sl = Math.hypot(sn[0] + 1e-6, sn[2]), c = ((d[0] + 1e-6) * (sn[0] + 1e-6) + d[2] * sn[2]) / (dl * sl);
+  const band = Math.max(1 - sstep(0, SKY_AZ.BAND, Math.abs(d[1])), SKY_AZ.FLOOR * Math.hypot(d[0], d[2])), t = 0.5 + 0.5 * c, w = low * band;
+  const dusk = sstep(SKY_AZ.DUSK[0], SKY_AZ.DUSK[1], sn[1]);
+  const belt = sstep(SKY_AZ.BELT[0], SKY_AZ.BELT[1], d[1]) * (1 - sstep(SKY_AZ.BELT[2], SKY_AZ.BELT[3], d[1])) * Math.max(-c, 0);
+  return [0, 1, 2].map((k) => (1 + (SKY_AZ.COOL[k] + (SKY_AZ.WARM[k] - SKY_AZ.COOL[k]) * t - 1) * w) * (1 + (SKY_AZ.PINK[k] - 1) * dusk * belt * SKY_AZ.BELT_K));
+}
 if (!THREE.ShaderChunk.fog_vertex.includes('vFogV')) {
   THREE.ShaderChunk.fog_pars_vertex += '\n#ifdef USE_FOG\n\tvarying vec3 vFogV;\n#endif';
   // the vertex's offset from the eye in world axes (view matrix is rigid: R^T of the view-space position)
   THREE.ShaderChunk.fog_vertex += '\n#ifdef USE_FOG\n\tvFogV = ( vec4( mvPosition.xyz, 0.0 ) * viewMatrix ).xyz;\n#endif';
-  THREE.ShaderChunk.fog_pars_fragment += '\n#ifdef USE_FOG\n\tvarying vec3 vFogV;\n\tuniform vec4 hazeParams;\n\tuniform vec4 hazeSun;\n#endif';
+  THREE.ShaderChunk.fog_pars_fragment += '\n#ifdef USE_FOG\n\tvarying vec3 vFogV;\n\tuniform vec4 hazeParams;\n\tuniform vec4 hazeSun;\n' + SKY_AZ_GLSL + '\n#endif';
   for (const k of ['basic', 'lambert', 'phong', 'standard', 'physical', 'toon', 'matcap', 'points', 'sprite', 'dashed']) {
     if (!THREE.ShaderLib[k]) continue;
     THREE.ShaderLib[k].uniforms.hazeParams = { value: HAZE_P }; THREE.ShaderLib[k].uniforms.hazeSun = { value: HAZE_SUN };
@@ -47,8 +78,9 @@ THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
     fogFactor = max(fogFactor * 0.92, smoothstep(hzEdge * 0.62, hzEdge, vFogDepth));
     // the haze lit by the sun behind it: the sky's glow, added the way the sky adds it (in display colour)
     if (hazeSun.w > 0.0) {
-      float s = max(dot(normalize(vFogV), hazeSun.xyz), 0.0);
-      hzColor = pow(pow(max(fogColor, 0.0), vec3(1.0 / 2.2)) + hazeSun.w * ${SUN_GLOW}, vec3(2.2));
+      vec3 hzD = normalize(vFogV);
+      float s = max(dot(hzD, hazeSun.xyz), 0.0);
+      hzColor = pow(pow(max(fogColor, 0.0), vec3(1.0 / 2.2)) * skyAz(hzD, hazeSun.xyz) + hazeSun.w * ${SUN_GLOW}, vec3(2.2));
     }
   #else
     float fogFactor = smoothstep(fogNear, fogFar, vFogDepth);
@@ -78,6 +110,13 @@ export function baseFov(aspect) {
   return Math.min(v, capV);
 }
 
+// Light presets: sun direction/colour/strength, sky, fog density, sky-light, exposure.
+export const LIGHTS = {
+  day: { dir: [-0.45, 0.62, 0.64], sun: '#fff1dc', si: 1.55, zen: '#3a5e9d', hor: '#c9d7e0', fog: 0.000045, hs: '#dfe9f3', hg: '#5b5040', hi: 1.25, exp: 1.05, cloud: 0.55, lit: 0 },
+  golden: { dir: [-0.78, 0.2, 0.6], sun: '#ffb26b', si: 1.9, zen: '#405683', hor: '#eaa276', fog: 0.00006, hs: '#ffd9b3', hg: '#4a3a2c', hi: 0.95, exp: 1.12, cloud: 0.45, lit: 0.3 },
+  overcast: { dir: [-0.3, 0.85, 0.42], sun: '#e8eef2', si: 0.55, zen: '#8d9aa6', hor: '#c4ccd2', fog: 0.00011, hs: '#e6ecf0', hg: '#5d5a52', hi: 1.75, exp: 1.0, cloud: 1.0, lit: 0.2 },
+  dusk: { dir: [0.7, 0.07, 0.7], sun: '#ff8a5c', si: 1.1, zen: '#232c4b', hor: '#ca6d53', fog: 0.00008, hs: '#9fb0d6', hg: '#2c2622', hi: 0.8, exp: 1.25, cloud: 0.35, lit: 1 },
+};
 export function createScene(canvas, { antialias = true } = {}) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias, powerPreference: 'high-performance', stencil: false });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -90,7 +129,7 @@ export function createScene(canvas, { antialias = true } = {}) {
 
   // late-afternoon sun from the south-west
   const sunDir = new THREE.Vector3(-0.45, 0.62, 0.64).normalize();
-  const horizon = new THREE.Color('#c9d7e0'), zenith = new THREE.Color('#3f74b8');
+  const horizon = new THREE.Color('#c9d7e0'), zenith = new THREE.Color('#3a5e9d');
   const sky = new THREE.Mesh(new THREE.SphereGeometry(50000, 32, 16), new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
     uniforms: { zenith: { value: zenith }, horizon: { value: horizon }, sun: { value: sunDir }, cloud: { value: 0.55 }, time: { value: 0 }, post: { value: 0 } },
@@ -100,15 +139,21 @@ export function createScene(canvas, { antialias = true } = {}) {
       float h1(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h1(i), h1(i + vec2(1.0, 0.0)), f.x), mix(h1(i + vec2(0.0, 1.0)), h1(i + vec2(1.0, 1.0)), f.x), f.y); }
       float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int i = 0; i < 5; i++) { s += a * n2(p); p = p * 2.03 + 17.0; a *= 0.5; } return s; }
-      void main(){ vec3 d = normalize(vDir); float h = max(d.y, 0.0); vec3 c = mix(horizon, zenith, pow(h, 0.55));
+      ${SKY_AZ_GLSL}
+      void main(){ vec3 d = normalize(vDir); float h = max(d.y, 0.0); vec3 az = skyAz(d, sun);
+        // the sky composes in display colour; the uniforms are linear (three converts the preset hex codes), so
+        // take them back to display first. (They were once used as is, and squaring the gamma made every
+        // saturated sky garish: a pure red dusk with a black zenith, and a horizon that didn't match the haze.)
+        vec3 hor = pow(max(horizon, 0.0), vec3(1.0 / 2.2)), zen = pow(max(zenith, 0.0), vec3(1.0 / 2.2));
+        vec3 c = mix(hor, zen, pow(h, 0.55)) * az;
         float s = max(dot(d, sun), 0.0); c += vec3(1.0,0.85,0.6) * pow(s, 900.0) * 6.0 + ${SUN_GLOW};
         if (d.y > 0.0 && cloud > 0.0) {
           vec2 uv = d.xz / (d.y + 0.12) * 0.9 + vec2(time * 0.004, time * 0.002);
           float n = fbm(uv); float k = smoothstep(0.58 - cloud * 0.2, 0.88, n) * smoothstep(0.0, 0.1, d.y);
-          vec3 lit = mix(horizon * 1.08, vec3(1.0, 0.96, 0.9), 0.55 + 0.45 * pow(s, 3.0));
+          vec3 lit = mix(hor * 1.08, vec3(1.0, 0.96, 0.9), 0.55 + 0.45 * pow(s, 3.0)) * az;   // clouds away from a low sun: cooler too
           c = mix(c, mix(lit, lit * 0.74, smoothstep(0.66, 1.0, n)), k * 0.8);
         }
-        if (d.y < 0.0) c = mix(horizon, horizon * 0.8, min(1.0, -d.y * 4.0));
+        if (d.y < 0.0) c = mix(hor, hor * 0.8, min(1.0, -d.y * 4.0)) * az;
         // the post pass tone-maps and sRGB-encodes everything; the sky was tuned as display colour, so hand it over
         // in the same linear space as the rest of the frame (the 1.18 offsets the tone curve's dimming)
         if (post > 0.5) c = pow(max(c, 0.0), vec3(2.2)) * 1.18;
@@ -160,13 +205,7 @@ export function createScene(canvas, { antialias = true } = {}) {
     return true;
   }
 
-  // Light presets: sun direction/colour/strength, sky, fog density, sky-light, exposure.
-  const LIGHTS = {
-    day: { dir: [-0.45, 0.62, 0.64], sun: '#fff1dc', si: 1.55, zen: '#3f74b8', hor: '#c9d7e0', fog: 0.000045, hs: '#dfe9f3', hg: '#5b5040', hi: 1.25, exp: 1.05, cloud: 0.55, lit: 0 },
-    golden: { dir: [-0.78, 0.2, 0.6], sun: '#ffb26b', si: 1.9, zen: '#4a6a9e', hor: '#f0c49a', fog: 0.00006, hs: '#ffd9b3', hg: '#4a3a2c', hi: 0.95, exp: 1.12, cloud: 0.45, lit: 0.3 },
-    overcast: { dir: [-0.3, 0.85, 0.42], sun: '#e8eef2', si: 0.55, zen: '#8d9aa6', hor: '#c4ccd2', fog: 0.00011, hs: '#e6ecf0', hg: '#5d5a52', hi: 1.75, exp: 1.0, cloud: 1.0, lit: 0.2 },
-    dusk: { dir: [0.7, 0.07, 0.7], sun: '#ff8a5c', si: 1.1, zen: '#1f2f5a', hor: '#e58f6e', fog: 0.00008, hs: '#9fb0d6', hg: '#2c2622', hi: 0.8, exp: 1.25, cloud: 0.35, lit: 1 },
-  };
+
   let cloudSky = 0.55, cloudsOn = true;
   function setLight(name) {
     const L = LIGHTS[name] || LIGHTS.day;
