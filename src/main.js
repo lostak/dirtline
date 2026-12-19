@@ -25,6 +25,7 @@ import { Post } from './post.js';
 let post = null;
 import { Dust, Tracks } from './fx.js';
 import { Rain, RAIN, WET, tickWeather, kickup } from './rain.js';
+import { Birds } from './birds.js';
 import { Grass } from './grass.js';
 import { PeakLabels, labelReach } from './peaks.js';
 import { Together } from './together.js';
@@ -92,6 +93,8 @@ const routeKey = (r) => (r.name ? `${r.kind}:${r.name.toLowerCase()}` : r.id);
 const dust = new Dust(S.scene);
 const tracks = new Tracks(S.scene);
 const rain = new Rain(S.scene, RAIN.N.high);
+const birds = new Birds(S.scene);
+const birdLight = { sun: S.sun, hemi: S.hemi, fog: S.scene.fog, sunDir: S.sunDir, camera: S.camera, height: innerHeight };
 const grass = new Grass(S.scene);
 const peakLabels = new PeakLabels($('peaks'));   // named summits on the skyline
 const COLORS = Object.fromEntries(Object.entries(GEAR).map(([k, list]) => [k, Object.fromEntries(list.map((g) => [g.id, g.color]))]));
@@ -335,7 +338,7 @@ async function startRide(p) {
   stage('Laying out the mountain', 0.05);
   history.replaceState(null, '', `?at=${p.lat.toFixed(5)},${p.lon.toFixed(5)}&n=${encodeURIComponent(p.name)}${p.id ? `&s=${p.id}` : ''}${p.trail ? `&t=${encodeURIComponent(p.trail)}` : ''}${crewCode(p) ? `&crew=${crewCode(p)}` : ''}${p.daily ? `&d=${p.daily}` : ''}`);
 
-  if (world) { world.dispose(); world = null; }
+  if (world) { world.dispose(); world = null; } birds.hide();
   const frame = makeFrame(p.lat, p.lon);
   hazeNow = HAZE_EDGE; setHazeEdge(HAZE_EDGE); setHazeBase(null);   // a new place starts with the near haze until its far view is in
   world = new World(S.scene, frame, loader, { quality: Q, imagery: settings.imagery, maxAniso: S.renderer.capabilities.getMaxAnisotropy() });
@@ -523,7 +526,7 @@ function exitRide() {
   together.stop();
   peakLabels.set([]);
   ride = null;
-  if (world) { world.dispose(); world = null; }
+  if (world) { world.dispose(); world = null; } birds.hide();
   grass.reset(); tracks.reset();
   if (rider) rider.visible = false;
   if (ghostModel) ghostModel.visible = false;
@@ -1364,6 +1367,8 @@ function frameBody(now, ms, dt) {
   tshade.on = !!Q.shade; tshade.update(world, at.x, at.z, S.sunDir);   // mountains' shadows over the land
   measureRoutes();
   world.animate(dt);
+  birdLight.height = innerHeight;
+  birds.update(dt, at, (x, z) => world.shadeHeight(x, z), settings.quality, S.light, birdLight);   // a little life in the sky
   grass.update(world, S.camera.position.x, S.camera.position.z);
   sound.update(dt, replay ? QUIET : bike, !replay && inp.pedal > 0, replay ? 0 : inp.brake);
   if (replay) replayFrame(dt, now);
@@ -1679,4 +1684,4 @@ if (qs.get('at')) {
   if (Number.isFinite(lat) && Number.isFinite(lon)) startRide({ ...(f || {}), name: qs.get('n') || (f && f.name) || 'Trails', lat, lon, trail: qs.get('t') || undefined, challenge, crew: (qs.get('crew') || '').toUpperCase() || undefined, daily: /^\d{4}-\d\d-\d\d$/.test(qs.get('d') || '') ? qs.get('d') : undefined });
   else showPicker();
 } else showPicker();
-window.__dirtline = { get frameNow() { return lastFrame; }, screenRatio: () => Math.min(devicePixelRatio || 1, Q.dpr * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; Q = QUALITY[q]; resize(); }, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage, peakLabels, tshade };
+window.__dirtline = { get frameNow() { return lastFrame; }, screenRatio: () => Math.min(devicePixelRatio || 1, Q.dpr * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; Q = QUALITY[q]; resize(); }, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage, peakLabels, tshade, birds };
