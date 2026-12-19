@@ -12,6 +12,12 @@ export const WATER = {
   WIDTH: { river: 7, canal: 5, stream: 2.2, drain: 1.2, ditch: 1 },   // waterway line widths (m)
   LIFT: 0.06,          // surface above the level it was measured at, so the ground never shows through
   STEP: 6,             // sampling step for lake levels (m); and the longest edge of a draped river triangle
+  // mirrored hills: their colour as a share of the horizon haze colour (so it follows the light presets), in
+  // shade and in sun, and how fast distance hazes them (x the haze edge)
+  HILL_SHADE: [0.06, 0.075, 0.065],
+  HILL_LIT: [0.18, 0.22, 0.16],
+  RIPPLE_AA: 0.5,      // a ripple set fades from 1 to 3 radians of phase across a pixel
+  HILL_HAZE: 3,
 };
 
 // signed area of a ring of [x, y] (shoelace; > 0 = clockwise in y-down tile space = an outer ring in MVT)
@@ -164,6 +170,13 @@ export class WaterIndex {
   }
 }
 
+// The colour a mirrored hill takes (JS twin of the water shader's): a share of the horizon haze colour, darker in
+// the hill's own shade, hazing back to the horizon colour with its distance t (m) against the haze edge (m).
+export function hillMirror(t, lit, horizon, edge = 14000) {
+  const k = 1 - Math.exp((-WATER.HILL_HAZE * t) / edge);
+  return [0, 1, 2].map((c) => { const h = horizon[c] * (WATER.HILL_SHADE[c] + (WATER.HILL_LIT[c] - WATER.HILL_SHADE[c]) * lit); return h + (horizon[c] - h) * k; });
+}
+
 // ---------- three.js ----------
 // Water: dark, clear-ish body colour; the sky reflected at grazing angles (Schlick fresnel); the sun's glint on
 // small moving ripples (two scrolling wave sets in the normal). Fog/haze and the post pass apply as usual.
@@ -177,7 +190,9 @@ export function waterMaterial(time, horizon = { value: new THREE.Color(0.66, 0.7
 varying vec3 vWP;
 uniform float time;
 uniform vec3 uHorizon, uZenith;
-vec2 wave(vec2 p, vec2 d, float f, float s) { float ph = dot(p, d) * f + time * s; return d * cos(ph) * f; }`)
+// a ripple set's slope, faded out where it is finer than a pixel (far, grazing water): an unfiltered wave
+// aliases into moire bands there, and the average of many tiny ripples is a smooth mirror anyway
+vec2 wave(vec2 p, vec2 d, float f, float s) { float ph = dot(p, d) * f + time * s; return d * cos(ph) * f * clamp(1.5 - fwidth(ph) * ${WATER.RIPPLE_AA.toFixed(2)}, 0.0, 1.0); }`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       vec2 wp = vWP.xz;
       vec2 wg = wave(wp, vec2(0.8, 0.6), 1.7, 1.3) * 0.035 + wave(wp, vec2(-0.5, 0.86), 3.1, 2.1) * 0.02 + wave(wp, vec2(0.95, -0.3), 5.3, 2.9) * 0.012
@@ -190,9 +205,25 @@ vec2 wave(vec2 p, vec2 d, float f, float s) { float ph = dot(p, d) * f + time * 
         // height, more of it at grazing angles (Schlick, water's F0 = 0.02)
         vec3 V = normalize(cameraPosition - vWP), Rf = reflect(-V, nW);
         float fr = 0.02 + 0.98 * pow(1.0 - clamp(dot(nW, V), 0.0, 1.0), 5.0);
-        // low reflected rays meet the hills around the water (dark, hazed with distance), higher ones the sky
         vec3 sky = mix(uHorizon, uZenith, smoothstep(0.1, 0.6, Rf.y));
-        sky = mix(mix(vec3(0.035, 0.06, 0.04), uHorizon, 0.35), sky, smoothstep(0.03, 0.2, Rf.y));
+        // the real hills round the water, mirrored: the reflected ray traced over the land's height fields
+        // (src/terrainshade.js; Medium/High). A hit takes the hill's colour, sunlit or in its shadow, hazed by
+        // its distance as the hills themselves are; a miss is open sky. Without the fields: low rays darken.
+        vec2 hit = vec2(-2.0, 0.0);
+        #ifdef TERRAIN_RAY
+        hit = terrainRay(vWP, Rf);
+        #endif
+        if (hit.x > 0.0) {
+          vec3 hill = uHorizon * mix(vec3(${WATER.HILL_SHADE.join(', ')}), vec3(${WATER.HILL_LIT.join(', ')}), hit.y);
+          #ifdef USE_FOG
+          float hzEdge = hazeParams.x > 0.0 ? hazeParams.x : 14000.0;
+          #else
+          float hzEdge = 14000.0;
+          #endif
+          sky = mix(hill, uHorizon, 1.0 - exp(-${WATER.HILL_HAZE.toFixed(1)} * hit.x / hzEdge));
+        } else if (hit.x < -1.5) {
+          sky = mix(mix(vec3(0.035, 0.06, 0.04), uHorizon, 0.35), sky, smoothstep(0.03, 0.2, Rf.y));
+        }
         outgoingLight = mix(outgoingLight, sky, clamp(fr * 1.15, 0.0, 0.9));
       }
       #include <opaque_fragment>`);

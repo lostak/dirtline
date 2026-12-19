@@ -88,17 +88,25 @@ export function* shadeSweep(field, G, sun, march) {
     for (let k = 0; k < n; k++) {
       const q = k + slip, k0 = Math.floor(q), f = q - k0;
       let L;
-      if (step === 0 || k0 < 0 || k0 + 1 > n - 1 || (f === 0 && k0 > n - 1)) {
-        L = xMajor ? march(x0 + t * cell, z0 + k * cell) : march(x0 + k * cell, z0 + t * cell);
-      } else {
+      // ground not known here (still loading): nothing drawn to shade, so no march (half a grid of them took
+      // minutes of work on a slow machine)
+      if (h[idx(t, k)] !== h[idx(t, k)]) { out[idx(t, k)] = -Infinity; continue; }
+      let full = step === 0 || k0 < 0 || k0 + 1 > n - 1 || (f === 0 && k0 > n - 1);
+      if (!full) {
         const tq = t + sgn, i0 = idx(tq, k0), i1 = idx(tq, k0 + 1);
         const hq = h[i0] * (1 - f) + h[i1] * f, lq = out[i0] * (1 - f) + out[i1] * f;
-        if (hq !== hq) L = xMajor ? march(x0 + t * cell, z0 + k * cell) : march(x0 + k * cell, z0 + t * cell);
+        if (hq !== hq) full = true;
         else L = (lq > hq ? lq : hq) - drop;
+      }
+      if (full) {
+        // a full march walks up to 30 km of terrain: give the frame back after each (the first line and
+        // cells beside unknown ground are all marches; a slice of whole rows ran 80 ms on a slow machine)
+        L = xMajor ? march(x0 + t * cell, z0 + k * cell) : march(x0 + k * cell, z0 + t * cell);
+        out[idx(t, k)] = L; yield step;
       }
       out[idx(t, k)] = L;
     }
-    if (step % 8 === 7) yield step;
+    yield step;
   }
   field.lit = out;
 }
@@ -116,11 +124,55 @@ export function shadeAt(field, x, y, z) {
 // round off between cells; a sun disc's own penumbra is similar a few km from the ridge)
 export const softFor = (cell) => 1 + cell * 0.25;
 
-// ---- the GLSL side: two half-float textures of (lit height - base), shared by every material ----
+// The fields hold the ground height too, so other effects can trace rays over the land (water reflects the
+// hills round it: terrainRay). JS twin of the shader's march; fields = TerrainShade.fields, top = highest ground.
+// Returns { t, lit } of the first hit (lit 0 shade .. 1 sun), { t: -1 } when the ray rises clear of everything
+// (sky), { t: -2 } when it leaves the fields first (unknown).
+export const RAY = { STEPS: 40, FIRST: 6, GROW: 1.17, BANK: 4, LIT_SOFT: 20 };
+export function fieldAt(fields, x, z) {
+  for (const [f, e] of [[fields.near, 0.01], [fields.far, 0]]) {
+    if (!f || !f.ground) continue;
+    const w = f.n * f.cell, u = (x - f.x0 + f.cell / 2) / w, v = (z - f.z0 + f.cell / 2) / w;
+    if (!(u > e && v > e && u < 1 - e && v < 1 - e)) continue;
+    const g = { n: f.n, cell: f.cell, x0: f.x0, z0: f.z0, at: HGrid.prototype.at };
+    // clamp to the outer samples like the texture's edge texels
+    const cx = Math.min(f.x0 + (f.n - 1.001) * f.cell, Math.max(f.x0, x)), cz = Math.min(f.z0 + (f.n - 1.001) * f.cell, Math.max(f.z0, z));
+    const G = g.at.call({ ...g, h: f.ground }, cx, cz), L = g.at.call({ ...g, h: f.lit }, cx, cz);
+    return [G === G ? G : -1e5, L > -1e30 ? L : -1e5];
+  }
+  return null;
+}
+export function terrainRay(fields, top, o, d) {
+  if (!fields || !fields.far) return { t: -2 };
+  let t = 0, st = RAY.FIRST, pg = 0, pt = 0;
+  for (let i = 0; i < RAY.STEPS; i++) {
+    t += st; st *= RAY.GROW;
+    const px = o.x + d.x * t, py = o.y + d.y * t, pz = o.z + d.z * t;
+    if (d.y > 0 && py > top) return { t: -1 };
+    const g = fieldAt(fields, px, pz);
+    if (!g || g[0] < -5e4) return { t: -2 };
+    // ground only a little above the start (a lake bed in the DEM, ripples of the shore) is not a bank
+    const gap = py - g[0];
+    if (gap < 0 && g[0] > o.y + RAY.BANK) {
+      // distance: where the ray crossed the ground between the samples; light: at the sample inside the hill
+      // (the crossing can land on the flat in front of a steep face)
+      const th = i === 0 ? t : pt + ((t - pt) * pg) / (pg - gap);
+      const e = Math.min(1, Math.max(0, (g[0] - g[1] + RAY.LIT_SOFT) / RAY.LIT_SOFT));
+      return { t: th, lit: e * e * (3 - 2 * e) };
+    }
+    pg = Math.max(0, gap); pt = t;
+  }
+  return { t: -1 };
+}
+
+// ---- the GLSL side: two half-float RG textures of (lit height - base, ground - base), shared by every material ----
 const GLSL = `
+#define TERRAIN_RAY 1
 uniform sampler2D tShadeN; uniform sampler2D tShadeF;
 uniform vec4 shadeN; uniform vec4 shadeF;   // x0, z0, 1 / width, soft; F.w <= 0: off
-uniform float shadeBase;
+uniform vec4 shadeH;   // base (heights are stored relative to it), top (highest ground), -, -
+#define shadeBase shadeH.x
+#define shadeTop shadeH.y
 float shadeOne(sampler2D t, vec4 r, vec3 wp, float edge) {
   vec2 u = (wp.xz - r.xy) * r.z;
   if (u.x < edge || u.y < edge || u.x > 1.0 - edge || u.y > 1.0 - edge) return -1.0;
@@ -133,20 +185,49 @@ float terrainShade(vec3 wp) {
   if (s < 0.0) s = shadeOne(tShadeF, shadeF, wp, 0.0);
   return s < 0.0 ? 1.0 : s;
 }
+// (ground, lit height) at a point, absolute m; x < -5e4: no field there
+vec2 shadeField(vec2 xz) {
+  vec2 u = (xz - shadeN.xy) * shadeN.z;
+  if (shadeN.w > 0.0 && u.x > 0.01 && u.y > 0.01 && u.x < 0.99 && u.y < 0.99) return texture2D(tShadeN, u).gr + shadeBase;
+  u = (xz - shadeF.xy) * shadeF.z;
+  if (u.x > 0.0 && u.y > 0.0 && u.x < 1.0 && u.y < 1.0) return texture2D(tShadeF, u).gr + shadeBase;
+  return vec2(-1e5);
+}
+// first terrain hit along o + d t: (t, sunlit); t = -1: rose clear (sky), -2: left the fields (unknown)
+vec2 terrainRay(vec3 o, vec3 d) {
+  if (shadeF.w <= 0.0) return vec2(-2.0, 0.0);
+  float t = 0.0, st = ${RAY.FIRST.toFixed(1)}, pg = 0.0, pt = 0.0;
+  for (int i = 0; i < ${RAY.STEPS}; i++) {
+    t += st; st *= ${RAY.GROW.toFixed(3)};
+    vec3 p = o + d * t;
+    if (d.y > 0.0 && p.y > shadeTop) return vec2(-1.0, 0.0);
+    vec2 g = shadeField(p.xz);
+    if (g.x < -5e4) return vec2(-2.0, 0.0);
+    float gap = p.y - g.x;
+    if (gap < 0.0 && g.x > o.y + ${RAY.BANK.toFixed(1)}) {
+      float th = i == 0 ? t : pt + (t - pt) * pg / (pg - gap);
+      return vec2(th, smoothstep(-${RAY.LIT_SOFT.toFixed(1)}, 0.0, g.x - g.y));
+    }
+    pg = max(gap, 0.0); pt = t;
+  }
+  return vec2(-1.0, 0.0);
+}
 `;
 const N = SHADE.N;
 function makeTex() {
-  const t = new THREE.DataTexture(new Uint16Array(N * N).fill(THREE.DataUtils.toHalfFloat(-60000)), N, N, THREE.RedFormat, THREE.HalfFloatType);
+  const t = new THREE.DataTexture(new Uint16Array(N * N * 2).fill(THREE.DataUtils.toHalfFloat(-60000)), N, N, THREE.RGFormat, THREE.HalfFloatType);
   t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearFilter; t.generateMipmaps = false;
   t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.needsUpdate = true;
   return t;
 }
 export const SHADE_TEX = { near: makeTex(), far: makeTex() };
 // work done (ms of main thread, all slices), builds finished, and the last build's total: for the F3 overlay/tests
-export const SHADE_STATS = { ms: 0, builds: 0, lastMs: 0 };
+export const SHADE_STATS = { ms: 0, builds: 0, lastMs: 0, maxFrame: 0 };   // maxFrame: the longest single frame's work (ms)
 // rect uniforms: Float32Arrays so every material's (cloned) uniforms hold the same array
 export const SHADE_N = new Float32Array([0, 0, 0, 0]), SHADE_F = new Float32Array([0, 0, 0, 0]);
-const BASE = { value: 0 };
+// base + top: a Float32Array too. A plain { value: number } uniform is COPIED into each material when it
+// compiles, so materials built before the first field (the water, at boot) kept base 0 / top -1e5 for good
+export const SHADE_H = new Float32Array([0, -1e5, 0, 0]);
 
 export function installTerrainShade(T = THREE) {
   if (T.ShaderChunk.lights_pars_begin.includes('terrainShade(')) return false;
@@ -160,7 +241,7 @@ export function installTerrainShade(T = THREE) {
     // textures are cloned into each material, but a clone shares its image (source) and so its GPU texture:
     // uploading the original (TerrainShade.push) updates them all
     u.tShadeN = { value: SHADE_TEX.near }; u.tShadeF = { value: SHADE_TEX.far };
-    u.shadeN = { value: SHADE_N }; u.shadeF = { value: SHADE_F }; u.shadeBase = BASE;
+    u.shadeN = { value: SHADE_N }; u.shadeF = { value: SHADE_F }; u.shadeH = { value: SHADE_H };
   }
   return true;
 }
@@ -183,7 +264,8 @@ export class TerrainShade {
     if (this.job) {
       const t0 = performance.now();
       while (performance.now() - t0 < SHADE.BUDGET) { if (this.job.it.next().done) { this.finish(); break; } }
-      SHADE_STATS.ms += performance.now() - t0;
+      const ms = performance.now() - t0;
+      SHADE_STATS.ms += ms; if (ms > SHADE_STATS.maxFrame) SHADE_STATS.maxFrame = ms;
       if (!this.job) SHADE_STATS.lastMs = SHADE_STATS.ms - this.msAtStart;
     }
   }
@@ -196,17 +278,26 @@ export class TerrainShade {
     const self = this;
     const it = (function* () {
       // sample the heights a few rows at a time too (each sample walks the terrain stores)
-      for (const G of [far, near]) for (let j = 0; j < N; j++) { for (let i = 0; i < N; i++) { const v = H(G.x0 + i * G.cell, G.z0 + j * G.cell); G.h[j * N + i] = v == null ? NaN : v; } if (j % 16 === 15) yield; }
+      for (const G of [far, near]) for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const v = H(G.x0 + i * G.cell, G.z0 + j * G.cell); G.h[j * N + i] = v == null ? NaN : v; if (i % 64 === 63) yield; }
       const top = Math.max(far.max(), near.max(), world.shadeTop ? world.shadeTop() : -Infinity);
       if (!(top > -Infinity)) return;
       const fields = [];
       for (const [G, grids] of [[near, [near, far]], [far, [far]]]) {
-        const f = { n: N, cell: G.cell, x0: G.x0, z0: G.z0, cx: x, cz: z, soft: softFor(G.cell) };
+        const f = { n: N, cell: G.cell, x0: G.x0, z0: G.z0, cx: x, cz: z, soft: softFor(G.cell), ground: G.h };
         yield* shadeSweep(f, G, s, (px, pz) => litHeight(px, pz, s, grids, H, top, G.cell));
         fields.push(f);
       }
       let sum = 0, k = 0; for (const v of near.h) if (v === v) { sum += v; k++; }
-      self.pending = { near: fields[0], far: fields[1], base: k ? Math.round(sum / k) : 0 };
+      // base: heights stored relative to the ground round the rider (half floats are exact to ~0.5 m within ±1 km).
+      // Packed here, a slice at a time (two channels of two fields: ~3 ms in one go)
+      const base = k ? Math.round(sum / k) : 0, packed = [];
+      const half = (v) => THREE.DataUtils.toHalfFloat(v > -1e30 ? Math.max(-60000, Math.min(60000, v - base)) : -60000);   // NaN fails v > -1e30
+      for (const f of fields) {
+        const d = new Uint16Array(N * N * 2);
+        for (let j = 0; j < N; j++) { for (let q = j * N, e = q + N; q < e; q++) { d[2 * q] = half(f.lit[q]); d[2 * q + 1] = half(f.ground[q]); } if (j % 8 === 7) yield; }
+        packed.push(d);
+      }
+      self.pending = { near: fields[0], far: fields[1], base, top, packed };
     })();
     this.job = { it };
   }
@@ -214,18 +305,16 @@ export class TerrainShade {
     this.job = null; this.doneAt = this.now ?? performance.now(); SHADE_STATS.builds++;
     const p = this.pending; this.pending = null;
     if (!p) { SHADE_F[3] = 0; return; }
-    this.fields = p;
-    // base: heights stored relative to the ground round the rider (half floats are exact to ~0.5 m within ±1 km)
-    BASE.value = p.base;
-    for (const [k, f, U] of [['near', p.near, SHADE_N], ['far', p.far, SHADE_F]]) {
-      const tex = SHADE_TEX[k], d = tex.image.data;
-      for (let q = 0; q < d.length; q++) { const v = f.lit[q]; d[q] = THREE.DataUtils.toHalfFloat(v > -1e30 ? Math.max(-60000, Math.min(60000, v - BASE.value)) : -60000); }
-      tex.needsUpdate = true;
+    this.fields = p; this.top = p.top; SHADE_H[0] = p.base; SHADE_H[1] = p.top;
+    for (const [k, f, U, d] of [['near', p.near, SHADE_N, p.packed[0]], ['far', p.far, SHADE_F, p.packed[1]]]) {
+      const tex = SHADE_TEX[k];
+      tex.image.data.set(d); tex.needsUpdate = true;
       if (this.r) this.r.initTexture(tex);
       // texel centres sit on the grid samples: the texture spans half a cell beyond the outer samples
       const w = N * f.cell;
       U[0] = f.x0 - f.cell / 2; U[1] = f.z0 - f.cell / 2; U[2] = 1 / w; U[3] = f.soft;
     }
+    p.packed = null;   // uploaded
   }
   // off (Low quality): nothing shaded, nothing computed
   off() { this.job = null; this.fields = { near: null, far: null }; this.world = null; SHADE_F[3] = 0; SHADE_N[3] = 0; }

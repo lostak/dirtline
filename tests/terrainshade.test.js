@@ -91,10 +91,12 @@ test('TerrainShade: builds both fields round the rider within its budget, upload
   assert.ok(Math.abs(1 / SHADE_N[2] - SHADE.N * SHADE.NEAR_CELL) < 1e-6);
   // the stored half floats decode to the lit heights (relative to the base)
   const f = T.fields.near, d = SHADE_TEX.near.image.data;
-  const i = Math.round((600 - f.x0) / f.cell), j = Math.round((0 - f.z0) / f.cell), base = f.lit[j * f.n + i] - THREE.DataUtils.fromHalfFloat(d[j * f.n + i]);
+  const i = Math.round((600 - f.x0) / f.cell), j = Math.round((0 - f.z0) / f.cell), base = f.lit[j * f.n + i] - THREE.DataUtils.fromHalfFloat(d[2 * (j * f.n + i)]);
   for (const [x, z] of [[600, 0], [-1500, 200], [900, -800]]) {
     const ii = Math.round((x - f.x0) / f.cell), jj = Math.round((z - f.z0) / f.cell), k = jj * f.n + ii;
-    if (f.lit[k] > -1e30) assert.ok(Math.abs(THREE.DataUtils.fromHalfFloat(d[k]) + base - f.lit[k]) < 1, `${x},${z}`);
+    if (f.lit[k] > -1e30) assert.ok(Math.abs(THREE.DataUtils.fromHalfFloat(d[2 * k]) + base - f.lit[k]) < 1, `${x},${z}`);
+    // the second channel: the ground itself (for rays over the land)
+    assert.ok(Math.abs(THREE.DataUtils.fromHalfFloat(d[2 * k + 1]) + base - wall(x)) < 1, `ground ${x},${z}`);
   }
   // idle while nothing changes; a new sun starts a rebuild; a new tile (after the wait) too
   T.update(world, 0, 0, sun, (now += 16)); assert.equal(T.job, null);
@@ -132,4 +134,82 @@ test('shadeSweep: the one-pass recurrence matches marching every cell (exact on 
     assert.ok(agreeShade / cells > 0.97, `${name}: shade verdicts agree on ${(100 * agreeShade / cells).toFixed(1)}%`);
     if (name === 'day') assert.ok(worst < 1e-3, 'high sun: identical');
   }
+});
+
+// ---- rays over the land (water reflects the hills round it) ----
+import { RAY, terrainRay, fieldAt } from '../src/terrainshade.js';
+function rayFields(ground, lit = ground) {
+  const mk = (n, cell) => {
+    const x0 = -((n - 1) * cell) / 2, z0 = x0, g = new Float32Array(n * n), l = new Float32Array(n * n);
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { g[j * n + i] = ground(x0 + i * cell, z0 + j * cell); l[j * n + i] = lit(x0 + i * cell, z0 + j * cell); }
+    return { n, cell, x0, z0, ground: g, lit: l };
+  };
+  return { near: mk(256, 16), far: mk(256, 160) };
+}
+const ridge = (x) => (x >= 1000 && x <= 1300 ? 400 : 100);   // a 300 m ridge 1 km east of a lake at 100 m
+const dir = (deg, east = 1) => ({ x: east * Math.cos((deg * Math.PI) / 180), y: Math.sin((deg * Math.PI) / 180), z: 0 });
+const O = { x: 0, y: 100.5, z: 0 };
+
+test('terrainRay: a low ray off the lake meets the ridge 1 km away; a steep one clears it to the sky', () => {
+  const F = rayFields(ridge);
+  assert.deepEqual(fieldAt(F, 0, 0).map(Math.round), [100, 100]);
+  assert.deepEqual(fieldAt(F, 1150, 0).map(Math.round), [400, 400]);
+  const r = terrainRay(F, 400, O, dir(5));
+  assert.ok(Math.abs(r.t * Math.cos((5 * Math.PI) / 180) - 1000) < 60, `hit at ${r.t}`);
+  assert.equal(r.lit, 1, 'sunlit ridge');
+  // 15°: 268 m up by the ridge's foot, under its 400 m top: still a hit; 20° (364 m): still; 30° (577 m): sky
+  assert.ok(terrainRay(F, 400, O, dir(15)).t > 0);
+  assert.equal(terrainRay(F, 400, O, dir(30)).t, -1, 'over the top: sky');
+  // looking the other way over flat land: nothing to hit, the ray climbs past the highest ground
+  assert.equal(terrainRay(F, 400, O, dir(3, -1)).t, -1);
+});
+
+test('terrainRay: the lake bed and the shore just above the water are not banks; shade and edges are reported', () => {
+  // DEM noise in the lake: ground 2 m above the water for 200 m round the start
+  const bed = (x, z) => (Math.hypot(x, z) < 200 ? 102 : ridge(x));
+  const r = terrainRay(rayFields(bed), 400, O, dir(0.5));
+  assert.ok(r.t > 900, `skipped the bed, hit the ridge at ${r.t}`);
+  // the ridge in the shade of something to the west: lit height 100 m over it
+  const shade = terrainRay(rayFields(ridge, (x) => ridge(x) + (x >= 1000 && x <= 1300 ? 100 : 0)), 400, O, dir(5));
+  assert.ok(shade.t > 0 && shade.lit === 0, `in shade: ${shade.lit}`);
+  // a ray that runs off the far field before it rises clear: unknown, so the water falls back to its old sky
+  const far = rayFields(() => 100), edge = { x: far.far.x0 + 160 * 250, y: 100.5, z: 0 };
+  assert.equal(terrainRay(far, 5000, edge, dir(0.2)).t, -2);
+  assert.equal(terrainRay({ near: null, far: null }, 400, O, dir(5)).t, -2, 'no fields (Low quality)');
+});
+
+test('terrainRay: the GLSL march is the same march (constants and bank rule)', () => {
+  const g = THREE.ShaderChunk.lights_pars_begin;
+  assert.ok(g.includes('vec2 terrainRay(vec3 o, vec3 d)') && g.includes('#define TERRAIN_RAY'));
+  assert.ok(g.includes(`i < ${RAY.STEPS}`) && g.includes(`st *= ${RAY.GROW.toFixed(3)}`) && g.includes(`g.x > o.y + ${RAY.BANK.toFixed(1)}`));
+  assert.ok(g.includes('texture2D(tShadeN, u).gr') && g.includes('uniform vec4 shadeH'));
+  assert.equal(SHADE_TEX.near.format, THREE.RGFormat, 'lit height + ground');
+});
+
+test('base and top reach materials compiled BEFORE the first field (the water compiles at boot)', async () => {
+  const { SHADE_H } = await import('../src/terrainshade.js');
+  // what three does when a material compiles: its uniforms are a clone of the ShaderLib ones
+  const early = ['phong', 'standard', 'lambert'].map((k) => THREE.UniformsUtils.clone(THREE.ShaderLib[k].uniforms));
+  const world = { shadeHeight: (x) => wall(x) + 700, shadeEpoch: () => 'h', shadeTop: () => 2300 };
+  const T = new TerrainShade(null), sun = new THREE.Vector3(1, 0.2, 0).normalize();
+  let now = 0; while (!T.fields.near || T.job) T.update(world, 0, 0, sun, (now += 16));
+  for (const u of early) {
+    assert.equal(u.shadeH.value, SHADE_H, 'by reference, not a copy of the number');
+    assert.ok(Math.abs(u.shadeH.value[0] - 1712) < 5, `base ${u.shadeH.value[0]}: the mean ground round the rider (1700, the wall adds 12)`);
+    assert.equal(u.shadeH.value[1], 2300, 'top');
+  }
+});
+
+test('TerrainShade: no frame overruns its budget even when every height lookup is slow and half the land is unknown', async () => {
+  const { SHADE_STATS } = await import('../src/terrainshade.js');
+  const spin = (us) => { const e = performance.now() + us / 1000; while (performance.now() < e); };
+  // a slow machine: 15 µs a lookup; the west half not loaded yet (every cell beside it marches in full)
+  const world = { shadeHeight: (x, z) => { spin(15); return x < 0 ? null : 1000 + 300 * Math.sin(x / 900) * Math.cos(z / 700); }, shadeEpoch: () => 1, shadeTop: () => 1300 };
+  const T = new TerrainShade(null), sun = new THREE.Vector3(-1, 0.12, 0.3).normalize();
+  SHADE_STATS.maxFrame = 0;
+  let now = 0, frames = 0;
+  while (frames < 20000) { T.update(world, 0, 0, sun, (now += 16)); frames++; if (!T.job && T.fields.near) break; }
+  assert.ok(T.fields.near, 'built');
+  // one lookup or one full march past the 1.5 ms budget at most (a march here is ~60 lookups = 0.9 ms)
+  assert.ok(SHADE_STATS.maxFrame < SHADE.BUDGET + 2.5, `longest frame ${SHADE_STATS.maxFrame.toFixed(2)} ms`);
 });
