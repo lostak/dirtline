@@ -6,6 +6,7 @@
 // chunks past DRAW from the rider are hidden (beyond that the imagery shows roads well enough).
 // The geometry helpers are pure (tested); Roads wires them to three.js.
 import * as THREE from '../vendor/three.module.min.js';
+import { wettenAs } from './rain.js';
 import { pxToLat, pxToLon } from './geo.js';
 import { clipLine } from './water.js';
 import { flatNormals } from './bridges.js';
@@ -155,7 +156,7 @@ export function roadMaterial() {
       }`);
   };
   m.customProgramCacheKey = () => 'dl-road-1';
-  return m;
+  return wettenAs(m, 'asphalt');   // rain: wet asphalt darkens and mirrors the sky
 }
 
 export class Roads {

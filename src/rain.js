@@ -79,6 +79,33 @@ export const WET_SKY = `
   #endif
 `;
 
+// Make any lit material get wet: darker albedo (k: wet/dry albedo, 1 = no change) and a water film that mirrors
+// the sky on its flatter faces (sheen: strength; smooth asphalt and roofs shine more than soil). Chains onto
+// the material's own onBeforeCompile and keeps its program key apart.
+export function wetten(m, k = RAIN.DARK, sheen = RAIN.SHEEN) {
+  const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey;
+  const base = prevKey && prevKey !== THREE.Material.prototype.customProgramCacheKey ? prevKey.call(m) : prev ? prev.toString() : '';
+  m.onBeforeCompile = (sh, r) => {
+    if (prev) prev.call(m, sh, r);
+    (sh.uniforms = sh.uniforms || {}).wetP = WET_U;
+    // darkened after the material's own colour code (which may set diffuseColor outright after color_fragment)
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + WET_PARS)
+      .replace('#include <alphamap_fragment>', `diffuseColor.rgb *= 1.0 - ${(1 - k).toFixed(2)} * wetP.x;\n  #include <alphamap_fragment>`)
+      .replace('#include <opaque_fragment>', WET_SKY + `
+  if (wetP.x > 0.0) {
+    float wetFlatG = smoothstep(0.7, 0.95, (vec4(normal, 0.0) * viewMatrix).y);
+    outgoingLight = mix(outgoingLight, wetSky, wetP.x * wetFlatG * ${sheen.toFixed(2)} * wetFres(dot(normal, normalize(vViewPosition))));
+  }
+  #include <opaque_fragment>`);
+  };
+  m.customProgramCacheKey = () => `${base}|wet${k}/${sheen}`;
+  m.userData.wet = { k, sheen };
+  return m;
+}
+// how wet things look, by surface (wet/dry albedo, sheen)
+export const WET_LOOK = { soil: [RAIN.DARK, RAIN.SHEEN], rock: [0.68, 0.2], wood: [0.62, 0.1], asphalt: [0.55, 0.45], roof: [0.75, 0.35], wall: [0.85, 0.05] };
+export const wettenAs = (m, kind) => wetten(m, ...WET_LOOK[kind]);
+
 // ---------- three.js: the rain itself ----------
 // One instanced quad per drop. The vertex shader moves each drop (time, wind), wraps it into the cube round the
 // camera and turns it into a thin streak facing the camera, so the CPU does nothing per drop per frame.

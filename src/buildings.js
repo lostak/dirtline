@@ -4,6 +4,7 @@
 // roof on small, house-sized buildings and a flat roof on big or tall ones. One draw call, vertex colours.
 // The geometry helpers are pure (tested); Buildings wires them to the world and three.js.
 import * as THREE from '../vendor/three.module.min.js';
+import { wettenAs } from './rain.js';
 import { windowLight } from './scene.js';
 import { pxToLat, pxToLon } from './geo.js';
 import { ringArea, triangulate, WaterIndex, faceUp } from './water.js';
@@ -244,7 +245,7 @@ export function facadeMaterial() {
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(0.1, 0.13, 0.17) * bWin * (0.4 + 0.6 * fract(vFac.y / 2.8)) * (1.0 - lamp) + vec3(1.0, 0.56, 0.22) * lamp * 0.75;');
   };
   m.customProgramCacheKey = () => 'dl-facade-2';
-  return m;
+  return wettenAs(m, 'roof');   // rain: darker walls, roofs shine
 }
 
 // Builds and holds the buildings of an area in 2 km chunks (one mesh each, culled on their own). A chunk is

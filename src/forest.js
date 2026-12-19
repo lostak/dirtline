@@ -6,6 +6,7 @@
 // Full-detail trees near the rider, the light versions past half the ring.
 // plantChunk is pure (tested); Forest wires it to the world and three.js.
 import * as THREE from '../vendor/three.module.min.js';
+import { wettenAs } from './rain.js';
 
 export const CHUNK = 32;
 // R: ring radius (m) around the rider, S: planting grid (m; one site per S x S, jittered).
@@ -87,8 +88,8 @@ export class Forest {
       return im;
     });
     // forest-floor debris: logs (bark-brown cylinders) and boulders (the trail rocks' shape, grey)
-    const dmat = new THREE.MeshLambertMaterial({ vertexColors: true });
-    const logMat = new THREE.MeshLambertMaterial();
+    const dmat = wettenAs(new THREE.MeshLambertMaterial({ vertexColors: true }), 'rock');
+    const logMat = wettenAs(new THREE.MeshLambertMaterial(), 'wood');
     const sites = max;
     this.debris = [[geos.log, logMat, Math.ceil(sites * DEBRIS.LOG * 0.6) + 16], [geos.boulder, dmat, Math.ceil(sites * (DEBRIS.BOULDER + DEBRIS.BOULDER_STEEP) * 0.5) + 16]].map(([g, m, cap]) => {
       const im = new THREE.InstancedMesh(g, m, cap);

@@ -122,3 +122,30 @@ test('wet trails: mud instead of dust, deeper and longer-lasting tyre ruts, the 
   const main = await src('main.js');
   assert.ok(main.includes('sound.rainLevel = WET[1]; dust.setKind(kickup(WET[0])); tracks.setWet(WET[0]);'));
 });
+
+test('everything outdoors gets wet: rocks, logs, jumps, bridges, roads and roofs, each in its own way', async () => {
+  const THREE = await import('../vendor/three.module.min.js');
+  const { wetten, wettenAs, WET_LOOK } = R;
+  const { roadMaterial } = await import('../src/roads.js');
+  const { facadeMaterial } = await import('../src/buildings.js');
+  const lambert = () => ({ uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader });
+  // the darkening lands AFTER the material's own colour code (the road shader sets diffuseColor outright)
+  const road = roadMaterial(), sh = lambert(); road.onBeforeCompile(sh);
+  const f = sh.fragmentShader, dark = f.indexOf(`diffuseColor.rgb *= 1.0 - ${(1 - WET_LOOK.asphalt[0]).toFixed(2)} * wetP.x;`);
+  assert.ok(dark > f.indexOf('diffuseColor.rgb = c;') && dark < f.indexOf('#include <alphamap_fragment>'));
+  assert.ok(f.indexOf('wetFlatG') < f.indexOf('#include <opaque_fragment>') && f.includes(`${WET_LOOK.asphalt[1].toFixed(2)} * wetFres(`));
+  assert.equal(sh.uniforms.wetP.value, WET);
+  assert.equal(road.customProgramCacheKey(), `dl-road-1|wet${WET_LOOK.asphalt[0]}/${WET_LOOK.asphalt[1]}`, 'its own program, not shared with dry roads');
+  const fac = facadeMaterial(), fs = lambert(); fac.onBeforeCompile(fs);
+  assert.ok(fs.fragmentShader.includes('uniform float uLit;') && fs.fragmentShader.includes('wetP.x'), 'facade code kept, wet added');
+  // plain materials: two different looks never share a program
+  const a = wettenAs(new THREE.MeshLambertMaterial(), 'rock'), b = wettenAs(new THREE.MeshLambertMaterial(), 'wood');
+  assert.notEqual(a.customProgramCacheKey(), b.customProgramCacheKey());
+  // the looks: asphalt shines most, walls barely change; all darken, none brighten
+  for (const [kind, [k, sheen]] of Object.entries(WET_LOOK)) assert.ok(k > 0.4 && k < 1 && sheen >= 0 && sheen <= 0.5, kind);
+  assert.ok(WET_LOOK.asphalt[1] > WET_LOOK.soil[1] && WET_LOOK.wall[1] < WET_LOOK.rock[1]);
+  void wetten;
+  // every outdoor material site uses it
+  const uses = { 'world.js': ["'wood'", "'soil'"], 'crags.js': ["'rock'"], 'rocks.js': ["'rock'", "'wood'"], 'forest.js': ["'rock'", "'wood'"], 'bridges.js': ["'wood'"], 'buildings.js': ["'roof'"], 'roads.js': ["'asphalt'"] };
+  for (const [file, kinds] of Object.entries(uses)) { const s = await src(file); for (const k of kinds) assert.ok(s.includes(`, ${k})`), `${file} wets ${k}`); }
+});

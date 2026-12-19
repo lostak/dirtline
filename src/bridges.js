@@ -5,6 +5,7 @@
 // ground the bike rides (terrain.height asks at()), with short ramps up from the trail at each end.
 // planBridges / deck geometry are pure (tested); Bridges wires them to three.js.
 import * as THREE from '../vendor/three.module.min.js';
+import { wettenAs } from './rain.js';
 
 export const BRIDGE = {
   MIN_CREEK: 2,          // m: narrower waterways (ditches, drains) run through a culvert
@@ -152,7 +153,7 @@ export class Bridges {
     geo.setAttribute('color', new THREE.BufferAttribute(C, 3));
     geo.setAttribute('normal', new THREE.BufferAttribute(N, 3));
     geo.computeBoundingSphere();
-    this.mesh = new THREE.Mesh(geo, this.mat ||= new THREE.MeshLambertMaterial({ vertexColors: true }));
+    this.mesh = new THREE.Mesh(geo, this.mat ||= wettenAs(new THREE.MeshLambertMaterial({ vertexColors: true }), 'wood'));
     this.mesh.name = 'bridges'; this.mesh.castShadow = true; this.mesh.receiveShadow = true;
     this.root.add(this.mesh);
   }

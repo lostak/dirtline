@@ -4,6 +4,7 @@
 // half-buried, slope-tilted rock, more of them the steeper it gets: two instanced draws (full and light rocks),
 // built a chunk at a time within a frame budget. plantCrags is pure (tested); Crags wires it to three.js.
 import * as THREE from '../vendor/three.module.min.js';
+import { wettenAs } from './rain.js';
 
 export const CRAGS = {
   CHUNK: 96,          // m
@@ -62,7 +63,7 @@ export function cragGeometry(detail = 1) {
 export class Crags {
   constructor(root, w, quality) {
     this.root = root; this.w = w; this.q = quality; this.chunks = new Map(); this.dirty = false; this.cx = Infinity; this.cz = Infinity;
-    const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    const mat = wettenAs(new THREE.MeshLambertMaterial({ vertexColors: true }), 'rock');
     const sites = Math.ceil((Math.PI * (quality.R + CRAGS.CHUNK) ** 2) / (CRAGS.S * CRAGS.S));
     // steep faces are a minority of any view: room for a fifth of all sites at full odds
     const cap = Math.ceil(sites * CRAGS.ODDS * 0.2) + 32;

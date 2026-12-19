@@ -1,6 +1,7 @@
 // Draws the trail's rocks and roots (src/detail.js) near the rider: two instanced draw calls, refilled as
 // the rider moves. Each sits on the surface the tyres touch, so what you see is what the bike rides over.
 import * as THREE from '../vendor/three.module.min.js';
+import { wettenAs } from './rain.js';
 
 // A lumpy rock: an icosahedron with its vertices pushed in and out (seeded), flat-ish base, vertex shaded
 // darker underneath. One shape, varied per instance by scale and yaw.
@@ -32,8 +33,8 @@ export class TrailDetailView {
   // R: draw radius around the rider (m)
   constructor(root, R) {
     this.root = root; this.R = R; this.cx = Infinity; this.cz = Infinity; this.index = null;
-    const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
-    const rootMat = new THREE.MeshLambertMaterial({ color: '#4a3524' });
+    const mat = wettenAs(new THREE.MeshLambertMaterial({ vertexColors: true }), 'rock');
+    const rootMat = wettenAs(new THREE.MeshLambertMaterial({ color: '#4a3524' }), 'wood');
     this.rocks = new THREE.InstancedMesh(rockGeometry(), mat, 4000);
     this.roots = new THREE.InstancedMesh(rootGeometry(), rootMat, 2500);
     for (const im of [this.rocks, this.roots]) {
