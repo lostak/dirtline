@@ -216,7 +216,12 @@ export function areaSteps(area) {
         t.samples = resample(t.pts, 1.5);
         // box around the samples: a dressing chunk skips every trail whose box misses it
         let d = 0, x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-        t.samples.forEach((p, i) => { if (i) d += Math.hypot(p.x - t.samples[i - 1].x, p.z - t.samples[i - 1].z); p.s = d; x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z); });
+        const S = t.samples;
+        for (let i = 0; i < S.length; i++) {
+          const p = S[i];
+          if (i) { const ex = p.x - S[i - 1].x, ez = p.z - S[i - 1].z; d += Math.sqrt(ex * ex + ez * ez); }
+          p.s = d; if (p.x < x0) x0 = p.x; if (p.x > x1) x1 = p.x; if (p.z < z0) z0 = p.z; if (p.z > z1) z1 = p.z;
+        }
         t.box = [x0, x1, z0, z1];
       }
     },
@@ -1438,12 +1443,12 @@ export class World {
 export function resample(pts, step) {
   const out = [];
   if (!pts.length) return out;
-  out.push({ x: pts[0].x, z: pts[0].z });
+  out.push({ x: pts[0].x, z: pts[0].z, s: 0 });
   let carry = 0;
   for (let i = 1; i < pts.length; i++) {
-    const a = pts[i - 1], b = pts[i], L = Math.hypot(b.x - a.x, b.z - a.z);
+    const a = pts[i - 1], b = pts[i], ex = b.x - a.x, ez = b.z - a.z, L = Math.sqrt(ex * ex + ez * ez);
     let d = step - carry;
-    while (d <= L) { out.push({ x: a.x + ((b.x - a.x) * d) / L, z: a.z + ((b.z - a.z) * d) / L }); d += step; }
+    while (d <= L) { out.push({ x: a.x + (ex * d) / L, z: a.z + (ez * d) / L, s: 0 }); d += step; }
     carry = L - (d - step);
   }
   const last = pts[pts.length - 1], pl = out[out.length - 1];
