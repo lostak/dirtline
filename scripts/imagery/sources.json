@@ -232,6 +232,30 @@
       ]
     },
     {
+      "id": "cuzk-ortofoto",
+      "name": "Ortofoto České republiky (ČÚZK)",
+      "type": "arcgis-map",
+      "url": "https://ags.cuzk.gov.cz/arcgis1/rest/services/ORTOFOTO/MapServer",
+      "maxPx": 4000,
+      "regions": [
+        [
+          12.09,
+          48.55,
+          18.86,
+          51.06
+        ]
+      ],
+      "best": 0.25,
+      "licence": "CC BY 4.0 (ČÚZK open data, commercial use allowed, source must be named)",
+      "licenceUrl": "https://cuzk.gov.cz/Predpisy/Podminky-poskytovani-prostor-dat-a-sitovych-sluzeb/Podminky-poskytovani-prostorovych-dat-CUZK.aspx",
+      "attribution": "Imagery: ČÚZK (Ortofoto ČR)",
+      "verified": false,
+      "probe": [
+        50.0975,
+        14.4367
+      ]
+    },
+    {
       "id": "sentinel-2",
       "name": "Copernicus Sentinel-2 L2A (AWS open data, sentinel-cogs)",
       "type": "s2-cog",
