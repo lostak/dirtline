@@ -56,6 +56,10 @@ window.CrazyGames = { SDK: {
     happytime() { __cg.push(['happy']); }, addSettingsChangeListener() {}, updateRoom(r) { __cg.push(['room', r]); }, leftRoom() {},
     inviteLink(p) { return 'https://www.crazygames.com/game/dirtline?' + new URLSearchParams(p); },
   },
+  // their cloud save already holds this player's settings (a returning player on a new device)
+  data: (() => { const m = new Map([['dirtline:keys', '["dirtline:settings"]'], ['dirtline:settings', JSON.stringify({ quality: 'low', qv: 2, tutDone: '1', sound: '0', online: '0', rider: 'CloudRider', jersey: 'red' })]]);
+    window.__cloud = m; return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) }; })(),
+  user: { isUserAccountAvailable: true, getUser: async () => ({ username: 'PortalName' }) },
   ad: { requestAd(kind, cb) { __cg.push(['ad', kind]); cb.adStarted(); cb.adFinished(); }, hasAdblock: async () => false },
 } };`;
 
@@ -111,6 +115,12 @@ const imageryRow = await page.evaluate(() => { const s = document.querySelector(
 assert.equal(imageryRow, 'none', 'no imagery choice on a portal');
 await page.evaluate(() => document.getElementById('bSettings').click());
 await page.waitForFunction(() => window.__cg.at(-1)[0] === 'start', null, { timeout: 30000 });
+
+// the cloud save came down before the game read its settings (rider name, jersey), and progress goes back up
+const cloud = await page.evaluate(() => ({ rider: window.__dirtline.settings.rider, jersey: window.__dirtline.settings.jersey, keys: JSON.parse(window.__cloud.get('dirtline:keys')) }));
+assert.equal(cloud.rider, 'CloudRider', 'their own saved name, not the portal account name'); assert.equal(cloud.jersey, 'red');
+await page.evaluate(() => { window.__dirtline.progress.dirty = true; window.__dirtline.progress.save && window.__dirtline.progress.save(); });
+await page.waitForFunction(() => window.__cloud.has('dirtline:progress'), null, { timeout: 20000 });
 
 // the start tile's ground is the photo, cut at the right place
 const cut = await page.waitForFunction(() => {

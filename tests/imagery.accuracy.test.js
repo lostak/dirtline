@@ -168,3 +168,12 @@ test('writeIndex lists every sidecar whose photo exists, with its file name', ()
   assert.deepEqual(JSON.parse(fs.readFileSync(`${dir}/index.json`)).images.map((m) => m.id), ['a-far', 'a-mid']);
   fs.rmSync(dir, { recursive: true });
 });
+
+test('trail map: a baked photo sits over its own ground in the local frame', async () => {
+  const { bakedRect } = await import('../src/trailmap.js');
+  const { makeFrame } = await import('../src/geo.js');
+  const f = makeFrame(50.1005, -122.9555), bb = spotBox(50.1005, -122.9555, 6000), r = bakedRect(f, { bbox: bb });
+  const nw = f.toGeo(r.x0, r.z0), se = f.toGeo(r.x1, r.z1);
+  near(nw.lat, latOf(bb[3]), 1e-9, 'north'); near(nw.lon, lonOf(bb[0]), 1e-9, 'west'); near(se.lat, latOf(bb[1]), 1e-9, 'south'); near(se.lon, lonOf(bb[2]), 1e-9, 'east');
+  near(r.x1 - r.x0, 12000, 30, 'about 12 km across'); assert.ok(r.z1 > r.z0, 'north is up (smaller z)');
+});

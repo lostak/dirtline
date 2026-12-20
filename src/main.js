@@ -45,7 +45,7 @@ import { cellOf } from './crew.js';
 import { dayKey, dailySpot, dailyRoute, dailyBoard, msToNextDay, dailyCondition, dailyOpen, dailyNumber, dailyShareText, dailyStreak, monthOf, fmtDay } from './daily.js';
 import { dailyPanelHtml, dailyResultHtml } from './dailyview.js';
 import { startSW } from './swclient.js';
-import { portalFromPage, PortalSdk, loadSdk } from './portal.js';
+import { portalName, portalFromPage, PortalSdk, loadSdk } from './portal.js';
 import { Recorder, Player, camAt, CAMS, CAM_NAME, photoScale, photoName, photoCaption, fmtClock } from './replay.js';
 
 const $ = (id) => document.getElementById(id);
@@ -83,10 +83,17 @@ document.body.classList.toggle('touch', isTouch);
 
 // ---------- settings ----------
 // the device, for Graphics on Auto (src/gpu.js); its GPU's name is filled in once the renderer is up
+// on a portal the player's cloud save comes down before the game reads its saves (the SDK answers in well under
+// a second there; a blocked or slow one is given up on at ADS.INIT_MS)
+if (PORTAL) { await portalUp.catch(() => false); portalSdk.mirror(localStorage); }
 const DEV = { touch: isTouch, memory: navigator.deviceMemory, cores: navigator.hardwareConcurrency, screenMin: Math.min(screen.width, screen.height), renderer: '' };
 const settings = Object.assign({ frame: 'orange', jersey: 'blue', quality: 'auto', assist: '1', autoLevel: '1', units: /US|LR|MM/.test(navigator.language || '') ? 'imperial' : 'metric', imagery: 'esri', sound: '1', rumble: '1', fps: '0', tutDone: '', online: '1', rider: '', light: 'day', cam: 'mid', peaks: '1', helmet: 'white', rims: 'alloy' },
   migrateQuality(JSON.parse(localStorage.getItem('dirtline:settings') || '{}'), DEV));
-if (!settings.rider || !NAME_RE.test(settings.rider)) settings.rider = riderName();
+let riderRenamed = false;   // the player typed a name this session
+const namedBefore = !!settings.rider && NAME_RE.test(settings.rider);
+if (!namedBefore) settings.rider = riderName();
+// a portal player without a rider name of their own rides under their portal account name
+if (PORTAL && !namedBefore) portalSdk.username().then((n) => { const v = n && portalName(n); if (v && !riderRenamed) { settings.rider = v; saveSettings(); } });
 if (PORTAL) settings.imagery = PORTAL.imagery;
 // baked spot photos (portal imagery, src/baked.js): the index comes down once, early, with the rest of the boot
 const bakedIdx = IMAGERY[settings.imagery] && IMAGERY[settings.imagery].baked ? fetchJson(IMAGERY[settings.imagery].baked, 15000).catch(() => null) : null;
@@ -378,6 +385,7 @@ const TIPS = [
 ];
 
 async function startRide(p) {
+  rideDrawn = false;
   for (const n of ['ride', 'heights', 'osm', 'trails', 'gate', 'near', 'riding']) try { performance.clearMarks('dl:' + n); } catch { /* fine */ }
   mark('ride');
   // a daily rides only at the day's own park, from the first daily up to today; it brings the day's light
@@ -686,7 +694,7 @@ let nameSyncT = 0;
 $('riderName').addEventListener('input', (e) => {
   const v = e.target.value.trim(), ok = NAME_RE.test(v);
   e.target.classList.toggle('bad', !ok);
-  if (ok) { settings.rider = v; saveSettings(); together.rename(); clearTimeout(nameSyncT); nameSyncT = setTimeout(() => account.sync(false), 1500); }
+  if (ok) { riderRenamed = true; settings.rider = v; saveSettings(); together.rename(); clearTimeout(nameSyncT); nameSyncT = setTimeout(() => account.sync(false), 1500); }
 });
 document.querySelectorAll('.lbset').forEach((e) => e.classList.toggle('hide', !LEADERBOARDS_LIVE));
 function renderSettings() {
@@ -1353,6 +1361,7 @@ function showStats(dt) {
 // Tests that only check the page (controls, panels, insets) on slow software GL can ask for every Nth frame
 // to be drawn (localStorage dirtline:renderEvery): hosted CI draws a frame in seconds, which stalls input.
 let renderEvery = (() => { try { return Math.max(1, Number(localStorage.getItem('dirtline:renderEvery')) || 1); } catch { return 1; } })();
+let rideDrawn = false;   // the ride has been drawn at least once (a portal hears gameplay start only then)
 let frameNo = 0, hazeNow = HAZE_EDGE, mistFloor = null, mistWant = null, mistT = 0;
 const tshade = new TerrainShade(S.renderer);
 const treeShade = new TreeShade(S.renderer);
@@ -1361,7 +1370,7 @@ function frame() {
   const now = performance.now(), ms = now - lastFrame; lastFrame = now;
   const dt = Math.min(0.05, ms / 1000);
   // a portal hears when the game is being played (riding, nothing over it) and when it's loading
-  if (PORTAL) { portalSdk.loading = mode === 'loading'; portalSdk.playing = mode === 'ride' && !!bike && !openPanel && !garage.isOpen() && !replay && !adPause && !document.hidden && $('result').classList.contains('hide'); }
+  if (PORTAL) { portalSdk.loading = mode === 'loading'; portalSdk.playing = mode === 'ride' && !!bike && rideDrawn && !openPanel && !garage.isOpen() && !replay && !adPause && !document.hidden && $('result').classList.contains('hide'); }
   if (adPause) return;                          // a portal ad is up: the ride waits
   if (garage.isOpen()) return;                  // the 3D garage is up: the ride waits
   if (mode !== 'ride' || !world || !bike) return;
@@ -1477,6 +1486,7 @@ function frameBody(now, ms, dt) {
       post.render(S.scene, S.camera, S.sunDir, (t) => S.draw(t, world && world.farRoot));
     }
     else S.draw(null, world && world.farRoot);
+    rideDrawn = true;
   }
   if (shooting) { capturePhoto(); resize(); photoFrame = true; }
   if (replay) return;
