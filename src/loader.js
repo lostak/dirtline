@@ -6,7 +6,14 @@ export const TERRAIN_URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrar
 export const IMAGERY = {
   esri: { url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', max: 18, label: 'Esri World Imagery', attribution: 'Imagery © Esri, Maxar, Earthstar Geographics' },
   s2: { url: 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2020_3857/default/g/{z}/{y}/{x}.jpg', max: 14, label: 'Sentinel-2 cloudless (EOX)', attribution: 'Sentinel-2 cloudless by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2020)' },
+  // commercially clean imagery baked by scripts/bake-imagery.mjs and served with the game (portal builds): public-domain
+  // national orthophotos where there are any, Copernicus Sentinel-2 elsewhere. A relative path, made absolute here
+  // (the tile worker resolves URLs against its own script)
+  open: { url: `${pageBase()}data/imagery/{z}/{x}/{y}.jpg`, max: 15, label: 'Open imagery (USGS, IGN, Copernicus)', attribution: 'Imagery: USGS; IGN; contains modified Copernicus Sentinel data' },
 };
+function pageBase() {
+  try { return new URL('./', typeof document !== 'undefined' && document.baseURI ? document.baseURI : 'http://localhost/').href; } catch { return ''; }
+}
 export const tileUrl = (tpl, z, x, y) => tpl.replace('{z}', z).replace('{x}', x).replace('{y}', y);
 
 function workerUsable() {
