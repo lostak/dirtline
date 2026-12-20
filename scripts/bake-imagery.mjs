@@ -104,7 +104,7 @@ export function whiteMask(rgba, cw, ch) {
   return { bw, at: (x, y) => out[((y / WHITE_BLOCK) | 0) * bw + ((x / WHITE_BLOCK) | 0)] };
 }
 // The country edge is blended (resampling, JPEG): pale grey pixels within EDGE_PX of white, in white or fringe
-// blocks, belong to the white too, or the border shows a light line (leogang-far, Dec 20 3rd bake).
+// blocks, next to held white (the border runs through mixed fringe blocks), belong to the white too, or the border shows a light line (leogang-far, Dec 20 3rd bake).
 export const EDGE_PX = 2, EDGE_MIN = 190, EDGE_GREY = 40;
 export function softEdge(rgba, cw, ch, m) {
   const out = new Uint8Array(cw * ch);
@@ -116,7 +116,7 @@ export function softEdge(rgba, cw, ch, m) {
       const X = x + dx, Y = y + dy;
       if (X < 0 || Y < 0 || X >= cw || Y >= ch) continue;
       const t = (Y * cw + X) * 4;
-      if (rgba[t + 3] >= 128 && near(rgba, t) && m.at(X, Y) === 1) { out[y * cw + x] = 1; break search; }
+      if (rgba[t + 3] >= 128 && near(rgba, t) && m.at(X, Y)) { out[y * cw + x] = 1; break search; }
     }
   }
   return out;

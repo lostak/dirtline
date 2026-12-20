@@ -231,6 +231,17 @@ test('bake canvas: the blended country edge goes with the white, a pale roof ins
   }
   // a blend nothing else fills goes back in too, so no hole
   cv.restore(); assert.equal(cv.share, 1);
+  // the border mid-block (the usual case): white to x 39, blend at 40-41, photo after
+  const img2 = new Uint8Array(W * H * 4);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const v = x < 40 ? 255 : x === 40 ? 234 : x === 41 ? 205 : 80;
+    img2.set([v, v - (x === 40 ? 5 : 0), v, 255], (y * W + x) * 4);
+  }
+  const cv2 = new Canvas(W, H); cv2.put(img2, 0, 0, W, H, true);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < 42; x++) assert.equal(cv2.got[y * W + x], 0, `mid-block white or blend ${x},${y}`);
+    for (let x = 42; x < W; x++) assert.equal(cv2.got[y * W + x], 1, `mid-block photo ${x},${y}`);
+  }
 });
 
 test('bake canvas: white outside the country is no data, white roofs inside a photo stay', () => {
