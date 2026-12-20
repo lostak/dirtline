@@ -27,20 +27,26 @@ export const utmEpsg = (zone, south) => (south ? 32700 : 32600) + zone;
 
 // MGRS 100 km square (the Sentinel-2 tile name, e.g. 10UEA) holding (lat, lon)
 const COLS = ['ABCDEFGH', 'JKLMNPQR', 'STUVWXYZ'], ROWS = 'ABCDEFGHJKLMNPQRSTUV', BANDS = 'CDEFGHJKLMNPQRSTUVWX';
-export function mgrsSquare(lat, lon) {
-  const zone = utmZone(lon), [e, n] = utm(lat, lon, zone);
+export function mgrsSquare(lat, lon, zone = utmZone(lon)) {
+  const [e, n] = utm(lat, lon, zone);
   const band = BANDS[Math.max(0, Math.min(19, Math.floor((lat + 80) / 8)))];
   const col = COLS[(zone - 1) % 3][Math.floor(e / 1e5) - 1];
   const row = ROWS[(Math.floor(n / 1e5) + (zone % 2 === 0 ? 5 : 0)) % 20];
   return { zone, band, square: col + row, code: `${zone}${band}${col}${row}` };
 }
-// the Sentinel-2 granules a web-mercator box touches (sampled every `step` m and at the corners)
+// The Sentinel-2 granules a web-mercator box touches (sampled every `step` m and at the corners). Near a zone edge
+// the neighbouring zone's granule counts too: the grid has no granule for the thin sliver at a zone's edge (11UKS
+// at Sun Peaks, 0.1 deg inside zone 11, doesn't exist; zone 10's 10UGB covers it), so the bake got 25 % there.
+export const ZONE_EDGE = 0.5;   // degrees
 export function granulesFor(bbox, step = 20000) {
   const out = new Map();
   const nx = Math.max(1, Math.ceil((bbox[2] - bbox[0]) / step)), ny = Math.max(1, Math.ceil((bbox[3] - bbox[1]) / step));
   for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) {
-    const g = mgrsSquare(latOf(bbox[1] + (bbox[3] - bbox[1]) * j / ny), lonOf(bbox[0] + (bbox[2] - bbox[0]) * i / nx));
-    out.set(g.code, g);
+    const lat = latOf(bbox[1] + (bbox[3] - bbox[1]) * j / ny), lon = lonOf(bbox[0] + (bbox[2] - bbox[0]) * i / nx), z = utmZone(lon);
+    const zones = [z];
+    if (lon - (z * 6 - 186) < ZONE_EDGE && z > 1) zones.push(z - 1);
+    if (z * 6 - 180 - lon < ZONE_EDGE && z < 60) zones.push(z + 1);
+    for (const zz of zones) { const g = mgrsSquare(lat, lon, zz); out.set(g.code, g); }
   }
   return [...out.values()];
 }

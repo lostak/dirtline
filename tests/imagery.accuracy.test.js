@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import { tileBox, spotBox, cutRect, cutsFor, creditsAt, bakedList, mercX, mercY, latOf, lonOf, C } from '../src/baked.js';
 import { pxToLat, pxToLon } from '../src/geo.js';
 import { keepMpp, utm, mgrsSquare, granulesFor, plan, reaches, sourcesFor, chunks, exportUrl, xyzPlan, xyzUrl, credit, dirtlineJobs, redundant, DIRTLINE_LEVELS, summer } from '../scripts/imagery/geo.mjs';
-import { s2Tone, matchGain, writeIndex } from '../scripts/bake-imagery.mjs';
+import { s2Tone, matchGain, writeIndex, Canvas, WHITE } from '../scripts/bake-imagery.mjs';
 import { FEATURED } from '../src/spots.js';
 
 const near = (a, b, eps, msg) => assert.ok(Math.abs(a - b) <= eps, `${msg}: ${a} vs ${b} (±${eps})`);
@@ -90,6 +90,11 @@ test('MGRS squares name the Sentinel-2 granule that holds the point (checked aga
   // Whistler's far photo (±64 km) spans six granules, two zone-10 columns over three rows
   const g = granulesFor(spotBox(50.1005, -122.9555, 64000)).map((x) => x.code).sort();
   assert.deepEqual(g, ['10UDA', '10UDB', '10UDV', '10UEA', '10UEB', '10UEV']);
+  // Sun Peaks is 0.1 deg inside zone 11, where the grid has no granule (11UKS): zone 10's 10UGB (checked in the
+  // bucket) covers it and must be asked for too
+  const sp = granulesFor(spotBox(50.8833, -119.886, 6000)).map((x) => x.code);
+  assert.ok(sp.includes('10UGB') && sp.includes('11ULS'), sp.join(' '));
+  assert.equal(mgrsSquare(50.8833, -119.886, 10).code, '10UGB');
   assert.deepEqual(summer(50), [7, 8, 9]); assert.deepEqual(summer(-41), [1, 2, 3]);
 });
 
@@ -193,4 +198,20 @@ test('a photo only coarse sources filled keeps their pixel size (no upsampled Se
   assert.equal(keepMpp(62.5, [s2]), 62.5, 'already coarser than every source');
   assert.equal(keepMpp(0.3, [ign]), 0.5);
   assert.equal(keepMpp(2, []), 2);
+});
+
+test('bake canvas: transparent, black and (for aerial sources) white pixels are no data; filled pixels stay', () => {
+  const px = (...c) => Uint8Array.from(c.flat());
+  const cv = new Canvas(4, 1);
+  // transparent, black, white (outside the country), real
+  const a = px([10, 20, 30, 0], [0, 0, 0, 255], [255, 255, 255, 255], [90, 110, 70, 255]);
+  assert.equal(cv.put(a, 0, 0, 4, 1, true), 1);
+  assert.deepEqual([...cv.got], [0, 0, 0, 1]);
+  // snow-bright but not white, from the next source; the filled pixel is not overwritten
+  const b = px([200, 210, 220, 255], [60, 60, 60, 255], [WHITE, WHITE, WHITE - 1, 255], [1, 2, 3, 255]);
+  assert.equal(cv.put(b, 0, 0, 4, 1, true), 3);
+  assert.deepEqual([...cv.rgb.subarray(9, 12)], [90, 110, 70]);
+  // Sentinel-2 (white allowed) fills real white
+  const cv2 = new Canvas(1, 1); assert.equal(cv2.put(px([255, 255, 255, 255]), 0, 0, 1, 1, false), 1);
+  assert.equal(cv.share, 1);
 });

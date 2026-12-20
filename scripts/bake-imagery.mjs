@@ -57,15 +57,20 @@ async function pool(items, n, fn) {
 }
 
 // The picture being built: RGB plus which pixels are filled.
-class Canvas {
+// at or above this in all three channels an aerial source's pixel counts as no data (saturated glacier snow is rare
+// and Sentinel-2 fills it)
+export const WHITE = 248;
+export class Canvas {
   constructor(w, h) { this.w = w; this.h = h; this.rgb = Buffer.alloc(w * h * 3); this.got = new Uint8Array(w * h); this.n = 0; }
   get share() { return this.n / (this.w * this.h); }
-  // RGBA pixels (cw x ch) placed at (px, py): fill the empty ones that are opaque and not pure black (no data)
-  put(rgba, px, py, cw, ch) {
+  // RGBA pixels (cw x ch) placed at (px, py): fill the empty ones that are opaque and not pure black (no data).
+  // white: near-white is no data too (IGN and basemap.at paint everything outside their country white, Dec 20 bake)
+  put(rgba, px, py, cw, ch, white = false) {
     let added = 0;
     for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
       const k = ((py + y) * this.w + px + x), s = (y * cw + x) * 4;
       if (this.got[k] || rgba[s + 3] < 128 || (rgba[s] | rgba[s + 1] | rgba[s + 2]) === 0) continue;
+      if (white && rgba[s] >= WHITE && rgba[s + 1] >= WHITE && rgba[s + 2] >= WHITE) continue;
       this.rgb[k * 3] = rgba[s]; this.rgb[k * 3 + 1] = rgba[s + 1]; this.rgb[k * 3 + 2] = rgba[s + 2];
       this.got[k] = 1; added++;
     }
@@ -96,7 +101,7 @@ async function fillChunk(src, cv, c, log, depth = 0) {
   }
   if (!buf) return 0;
   const raw = await sharp(buf).ensureAlpha().resize(c.w, c.h, { fit: 'fill' }).raw().toBuffer();
-  return cv.put(raw, c.px, c.py, c.w, c.h);
+  return cv.put(raw, c.px, c.py, c.w, c.h, src.whiteNoData !== false);
 }
 async function fillExport(src, cv, bbox, log = () => {}) {
   let added = 0;
@@ -121,7 +126,7 @@ async function fillXyz(src, cv, bbox) {
   const left = Math.max(0, Math.round((bbox[0] - p.box[0]) * fx)), top = Math.max(0, Math.round((p.box[3] - bbox[3]) * fy));
   const width = Math.min(W - left, Math.round((bbox[2] - bbox[0]) * fx)), height = Math.min(H - top, Math.round((bbox[3] - bbox[1]) * fy));
   const raw = await sharp(mosaic, { raw: { width: W, height: H, channels: 4 } }).extract({ left, top, width, height }).resize(cv.w, cv.h, { fit: 'fill' }).raw().toBuffer();
-  return cv.put(raw, 0, 0, cv.w, cv.h);
+  return cv.put(raw, 0, 0, cv.w, cv.h, src.whiteNoData !== false);
 }
 
 // ---- Sentinel-2 L2A: summer scenes from the AWS open-data bucket, cloud-masked by the scene classification ----
@@ -140,7 +145,7 @@ async function s2Items(src, g, lat, years) {
     const p = JSON.parse(j).properties || {};
     return { dir, id, date: String(p.datetime || '').slice(0, 10), epsg: p['proj:epsg'], cloud: p['eo:cloud_cover'] ?? 100, snow: p['s2:snow_ice_percentage'] ?? 0, nodata: p['s2:nodata_pixel_percentage'] ?? 0 };
   });
-  return items.filter((i) => i && i.epsg && i.nodata < 95).map((i) => ({ ...i, score: i.cloud + 0.5 * i.snow + 0.05 * i.nodata }));
+  return items.filter((i) => i && i.epsg && i.nodata < 95).map((i) => ({ ...i, score: i.cloud + 0.5 * i.snow + 0.2 * i.nodata }));
 }
 // UTM coordinates of every output pixel centre for a zone (cached: the same zone serves several granules)
 function utmGrid(cv, bbox, epsg, cache) {
@@ -217,7 +222,7 @@ async function fillS2(src, cv, bbox, job, log) {
   const year = new Date().getUTCFullYear(), years = [year - 1, year - 2];
   let items = [];
   for (const g of grans) {
-    const its = (await s2Items(src, g, job.lat, years)).sort((a, b) => a.score - b.score).slice(0, 6);
+    const its = (await s2Items(src, g, job.lat, years)).sort((a, b) => a.score - b.score).slice(0, 10);
     items.push(...its);
   }
   items.sort((a, b) => a.score - b.score);
