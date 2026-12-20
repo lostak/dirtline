@@ -6,7 +6,9 @@
 //   - nothing goes to public Overpass or Nominatim, Esri or EOX imagery, or Google sign-in;
 //   - what came from the game's own files before gameplay started is under the mobile limit (20 MB), and riding
 //     starts within the portal's 20 s (budget looser on slow CI machines);
-//   - the site-only settings (imagery choice) are hidden.
+//   - the site-only settings (imagery choice) are hidden;
+//   - the ground is cut from the baked spot photo (src/baked.js): a test photo whose colour encodes position,
+//     sampled at the start tile's centre, is the colour of that place in the photo.
 // Run: node tests/browser/portal.smoke.mjs
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -15,11 +17,22 @@ import { join, normalize, extname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { chromium, VIEWS, terrariumTile } from './harness.mjs';
 import { buildPortal, LIMITS } from '../../scripts/portal-build.mjs';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { encodeRGB } from '../pngenc.js';
+import { spotBox, tileBox } from '../../src/baked.js';
+import { dailySpot, dayKey } from '../../src/daily.js';
+import { FEATURED } from '../../src/spots.js';
 
 const OUT = join(tmpdir(), `dirtline-portal-${process.pid}`);
 const report = await buildPortal({ out: OUT });
 assert.ok(report.ok, `build within the portal's limits: ${JSON.stringify(report)}`);
 assert.equal(report.absolute.length, 0);
+
+// a baked photo for the spot the game lands on (the day's park): red = x, green = y across ±64 km
+const T_NOW = Date.UTC(2026, 11, 18, 12), LAND = dailySpot(dayKey(new Date(T_NOW)), FEATURED), PHOTO = spotBox(LAND.lat, LAND.lon, 64000);
+mkdirSync(join(OUT, 'data/imagery'), { recursive: true });
+writeFileSync(join(OUT, 'data/imagery/test-far.png'), encodeRGB(256, 256, (x, y) => [x, y, 128]));
+writeFileSync(join(OUT, 'data/imagery/index.json'), JSON.stringify({ v: 1, images: [{ v: 1, id: 'test-far', source: 'test', licence: 'test', attribution: 'Imagery: test photo', crs: 'EPSG:3857', bbox: PHOTO, w: 256, h: 256, mpp: 500, file: 'test-far.png' }] }));
 
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg' };
 const srv = createServer(async (q, r) => {
@@ -61,7 +74,7 @@ await ctx.route('**/*', (rt) => {
 });
 await ctx.addInitScript(() => {
   localStorage.setItem('dirtline:settings', JSON.stringify({ quality: 'low', qv: 2, tutDone: '1', sound: '0', online: '0' }));
-  const T = Date.UTC(2026, 11, 18, 12), RealDate = Date;
+  const T = Date.UTC(2026, 11, 18, 12), RealDate = Date;   // = T_NOW
   globalThis.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [T])); } static now() { return T; } };
 });
 const page = await ctx.newPage();
@@ -99,8 +112,22 @@ assert.equal(imageryRow, 'none', 'no imagery choice on a portal');
 await page.evaluate(() => document.getElementById('bSettings').click());
 await page.waitForFunction(() => window.__cg.at(-1)[0] === 'start', null, { timeout: 30000 });
 
+// the start tile's ground is the photo, cut at the right place
+const cut = await page.waitForFunction(() => {
+  const w = window.__dirtline.world, t = [...w.tiles.values()].find((x) => x.ring === 0 && x.k >= 0 && x.mesh && x.mesh.material.map && x.mesh.material.map.image);
+  if (!t) return null;
+  const im = t.mesh.material.map.image, N = im.width, c = document.createElement('canvas'); c.width = c.height = N;
+  const g = c.getContext('2d'); g.drawImage(im, 0, 0);
+  return { tx: t.tx, ty: t.ty, N, px: [...g.getImageData(N / 2, N / 2, 1, 1).data].slice(0, 3), credit: document.getElementById('creditOpen').textContent };
+}, null, { timeout: 60000 }).then((h) => h.jsonValue()).catch(async (e) => { console.log('DEBUG cut', LAND.id, errors, logs.slice(-20), JSON.stringify(await page.evaluate(() => { const w = window.__dirtline.world; return { baked: w.baked && w.baked.length, place: window.__dirtline.ride.place.name, tiles: [...w.tiles.values()].map((t) => [t.key, t.ring, t.k, t.imgNone, t.imgPending, t.imgFails, !!(t.mesh && t.mesh.material.map)]) }; }))); throw e; });
+const tb = tileBox(14, cut.tx, cut.ty), cx = (tb[0] + tb[2]) / 2, cy = (tb[1] + tb[3]) / 2;
+const want = [(cx - PHOTO[0]) / (PHOTO[2] - PHOTO[0]) * 256 - 0.5, (PHOTO[3] - cy) / (PHOTO[3] - PHOTO[1]) * 256 - 0.5];
+assert.ok(Math.abs(cut.px[0] - want[0]) <= 2.5 && Math.abs(cut.px[1] - want[1]) <= 2.5 && Math.abs(cut.px[2] - 128) <= 2, `start tile cut from the photo: ${cut.px} vs ${want.map((v) => v.toFixed(1))}`);
+assert.equal(cut.credit, 'Imagery: test photo', 'the credit names the photo in use');
+assert.ok(own.some(([u]) => u.endsWith('/data/imagery/test-far.png')), 'the photo came from the game\'s own files');
+
 const banned = outside.filter((u) => /overpass|nominatim|arcgisonline|maps\.eox\.at|accounts\.google|\/auth\/v1\//.test(u));
 assert.deepEqual(banned, [], 'no public Overpass/Nominatim, Esri/EOX or Google sign-in');
 assert.deepEqual(errors, []);
-console.log('portal smoke ok', JSON.stringify({ ...report, gameplayMs: tPlay, firstMB: +bytes.toFixed(2), place: st.place, events: st.cg }));
+console.log('portal smoke ok', JSON.stringify({ ...report, gameplayMs: tPlay, firstMB: +bytes.toFixed(2), place: st.place, events: st.cg, cut }));
 await browser.close(); srv.close();

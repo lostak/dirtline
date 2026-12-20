@@ -6,6 +6,7 @@ import { TerrainShade } from './terrainshade.js';
 import { TreeShade } from './treeshade.js';
 import { makeFrame, clamp, wrapAngle } from './geo.js';
 import { Loader, overpass, IMAGERY } from './loader.js';
+import { bakedList, creditsAt } from './baked.js';
 import { loadAreaFromTiles } from './osmtiles.js';
 import { Board, riderName, NAME_RE, LEADERBOARDS_LIVE, packGhost, unpackGhost } from './online.js';
 import { route, submitFor, allowMenu } from './keys.js';
@@ -87,6 +88,8 @@ const settings = Object.assign({ frame: 'orange', jersey: 'blue', quality: 'auto
   migrateQuality(JSON.parse(localStorage.getItem('dirtline:settings') || '{}'), DEV));
 if (!settings.rider || !NAME_RE.test(settings.rider)) settings.rider = riderName();
 if (PORTAL) settings.imagery = PORTAL.imagery;
+// baked spot photos (portal imagery, src/baked.js): the index comes down once, early, with the rest of the boot
+const bakedIdx = IMAGERY[settings.imagery] && IMAGERY[settings.imagery].baked ? fetchJson(IMAGERY[settings.imagery].baked, 15000).catch(() => null) : null;
 const board = new Board({ enabled: () => settings.online === '1', name: () => settings.rider });
 const saveSettings = () => localStorage.setItem('dirtline:settings', JSON.stringify(settings));
 const applyTuning = () => { TUNING.assist = settings.assist === '1' ? 1 : 0; TUNING.autoLevel = settings.autoLevel === '1' ? 1 : 0; };
@@ -394,7 +397,9 @@ async function startRide(p) {
   if (world) { world.dispose(); world = null; } birds.hide();
   const frame = makeFrame(p.lat, p.lon);
   hazeNow = HAZE_EDGE; setHazeEdge(HAZE_EDGE); setHazeBase(null); mistFloor = null; mistWant = null; mistT = 0;   // a new place starts with the near haze until its far view is in
-  world = new World(S.scene, frame, loader, { quality: Q, imagery: settings.imagery, maxAniso: S.renderer.capabilities.getMaxAnisotropy() });
+  const baked = bakedIdx ? bakedList(await bakedIdx, IMAGERY[settings.imagery].baked) : null;
+  if (baked) { const c = creditsAt(baked, p.lat, p.lon, 64000); if (c.length) $('creditOpen').textContent = `Imagery: ${c.map((a) => a.replace(/^Imagery:\s*/, '')).join('; ')}`; }
+  world = new World(S.scene, frame, loader, { quality: Q, imagery: settings.imagery, maxAniso: S.renderer.capabilities.getMaxAnisotropy(), baked });
   world.dressBudget = 12;   // nothing to keep smooth behind the loading screen
   autoGuard.reset();
   grass.setQuality(QN); grass.reset(); understory.setQuality(QN); understory.reset(); tracks.reset(); recorder.reset();
@@ -907,7 +912,7 @@ function toggleMap() {
   if (openPanel) togglePanel(openPanel);
   $('tmPick').classList.add('hide');
   if (!ride.hold) { ride.hold = true; ride.mapHeld = true; }
-  tmap.open({ ridden, others: together.dots(), routes: ride.listed, lifts: ride.lifts || [], trails: world.trails, bike, run: ride.run, frame: ride.frame, imagery: IMAGERY[settings.imagery] || IMAGERY.esri, peaks: peakLabels.peaks, fmtAlt });
+  tmap.open({ ridden, others: together.dots(), routes: ride.listed, lifts: ride.lifts || [], trails: world.trails, bike, run: ride.run, frame: ride.frame, imagery: IMAGERY[settings.imagery] || IMAGERY.esri, baked: world.baked, peaks: peakLabels.peaks, fmtAlt });
 }
 $('mini').onclick = toggleMap;
 $('tmClose').onclick = toggleMap;

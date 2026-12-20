@@ -12,6 +12,7 @@
 <link rel="modulepreload" href="vendor/three.module.min.js">
 <link rel="modulepreload" href="src/scene.js">
 <link rel="modulepreload" href="src/rain.js">
+<link rel="modulepreload" href="src/baked.js">
 <link rel="modulepreload" href="src/birds.js">
 <link rel="modulepreload" href="src/mist.js">
 <link rel="modulepreload" href="src/groundcover.js">
@@ -641,7 +642,7 @@ body.portal { -webkit-user-select: none; user-select: none; }
     <button data-tab="results" class="hide">Results</button>
   </div>
   <div id="list"></div>
-  <div id="credit">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors · Ski areas via <a href="https://openskimap.org" target="_blank" rel="noopener">OpenSkiMap</a> · Terrain: Mapzen / AWS Open Data, USGS 3DEP · <span class="noportal">Imagery: Esri, Sentinel-2 cloudless (EOX)</span><span class="onlyportal">Imagery: USGS, IGN, contains modified Copernicus Sentinel data</span>. Not for navigation.</div>
+  <div id="credit">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors · Ski areas via <a href="https://openskimap.org" target="_blank" rel="noopener">OpenSkiMap</a> · Terrain: Mapzen / AWS Open Data, USGS 3DEP · <span class="noportal">Imagery: Esri, Sentinel-2 cloudless (EOX)</span><span class="onlyportal" id="creditOpen">Imagery: national orthophotos; contains modified Copernicus Sentinel data</span>. Not for navigation.</div>
 </aside>
 <div id="pickHint" class="glass">Pick a featured park, any ski area pin, or zoom in anywhere and click to ride the trails there.</div>
 

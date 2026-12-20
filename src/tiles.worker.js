@@ -4,6 +4,7 @@ import { Terrain } from './terrain.js';
 import { buildGrid, buildAdaptive } from './grid.js';
 const gridCaches = new Map();   // per tile: heights + RTIN error map, reused while the rider moves
 import { decodePng } from './png.js';
+import { bakedImage, drawCuts } from './loader.js';
 
 // the worker's own copy of the heights, per zoom, for building meshes here
 const stores = new Map();
@@ -69,7 +70,8 @@ self.onmessage = async (e) => {
       g.fillStyle = '#56603f'; g.fillRect(0, 0, N, N);
       const step = N / m.n;
       let ok = 0;
-      await Promise.all(m.urls.map(([url, dx, dy]) => fetchBitmap(url, 12000)
+      if (m.baked) ok = await drawCuts(g, m.baked, (url) => bakedImage(url, fetchBitmap));
+      else await Promise.all(m.urls.map(([url, dx, dy]) => fetchBitmap(url, 12000)
         .then((b) => { g.drawImage(b, dx * step, dy * step, step, step); b.close && b.close(); ok++; })
         .catch(() => {})));
       if (!ok) { self.postMessage({ id: m.id, ok: false, error: 'no imagery' }); return; }
@@ -78,7 +80,7 @@ self.onmessage = async (e) => {
       if (m.trees) { trees = findTrees(px, N, N, m.trees.spacing, m.trees.max, m.trees.seed); canopy = canopyGrid(px, N, N, 256); }
       tint = groundTint(px, N, N, Math.max(2, N >> 7));
       const bitmap = cv.transferToImageBitmap();
-      self.postMessage({ id: m.id, ok: true, bitmap, trees, tint, canopy, partial: ok < m.urls.length }, canopy ? [bitmap, trees.buffer, canopy.buffer] : [bitmap, trees.buffer]);
+      self.postMessage({ id: m.id, ok: true, bitmap, trees, tint, canopy, partial: !m.baked && ok < m.urls.length }, canopy ? [bitmap, trees.buffer, canopy.buffer] : [bitmap, trees.buffer]);
     }
   } catch (err) {
     self.postMessage({ id: m.id, ok: false, error: String(err && err.message || err) });

@@ -133,3 +133,24 @@ test('the game follows the portal\'s rules (wiring)', async () => {
   assert.ok(globe.includes('this.portal && !this.portal.search ? [] : await searchPlace(q)'), 'no Nominatim');
   assert.ok(globe.includes("...(portal ? {} : { sat:"), 'no Esri on the globe');
 });
+
+test('portal build: baked photos ship as data/imagery; the first download counts the heaviest spot\'s photos', async () => {
+  const { initialFiles, buildPortal, absolutePaths, portalHtml } = await import('../scripts/portal-build.mjs');
+  const files = ['index.html', 'src/main.js', 'vendor/three.module.min.js', 'vendor/maplibre-gl.js', 'data/spots/a.json', 'data/spots/b.json',
+    'data/imagery/index.json', 'data/imagery/a-far.jpg', 'data/imagery/a-mid.jpg', 'data/imagery/b-far.jpg', 'data/imagery/b-mid.jpg', 'data/imagery/b-near.jpg'];
+  const sizes = { 'data/spots/a.json': 9, 'data/spots/b.json': 5, 'data/imagery/a-far.jpg': 900, 'data/imagery/a-mid.jpg': 300, 'data/imagery/b-far.jpg': 500, 'data/imagery/b-mid.jpg': 500, 'data/imagery/b-near.jpg': 500 };
+  assert.deepEqual(initialFiles(files, sizes), ['index.html', 'src/main.js', 'vendor/three.module.min.js', 'data/spots/a.json', 'data/imagery/index.json', 'data/imagery/b-far.jpg', 'data/imagery/b-mid.jpg', 'data/imagery/b-near.jpg']);
+  assert.deepEqual(absolutePaths('<script src="/x.js"></script><img src="data/a.png"><a href="https://x">'), ['/x.js']);
+  assert.match(portalHtml('<head><title>x</title>', 'crazygames'), /<head>\n<meta name="dirtline-portal" content="crazygames">/);
+  const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs');
+  const dir = mkdtempSync('/tmp/dl-img-');
+  writeFileSync(`${dir}/whistler-far.jpg`, Buffer.alloc(2e6)); writeFileSync(`${dir}/whistler-mid.jpg`, Buffer.alloc(1e6));
+  writeFileSync(`${dir}/whistler-far.json`, '{}'); writeFileSync(`${dir}/index.json`, '{}'); writeFileSync(`${dir}/probe.json`, '{}'); writeFileSync(`${dir}/notes.txt`, 'x');
+  const r = await buildPortal({ write: false, imagery: dir });
+  const none = await buildPortal({ write: false, imagery: '/nonexistent' });
+  rmSync(dir, { recursive: true });
+  assert.equal(r.photos, 2);
+  assert.equal(r.files - none.files, 4, 'two photos, a sidecar and the index; not the probe report or other files');
+  assert.ok(Math.abs(r.initialMB - none.initialMB - 3e6 / 1048576) < 0.01, 'both photos of the only spot count in the first download');
+  assert.ok(r.ok);
+});
