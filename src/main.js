@@ -31,6 +31,7 @@ import { valleyFloor, easeFloor, setMistFloor, tickMist } from './mist.js';
 import { Grass } from './grass.js';
 import { Understory } from './understory.js';
 import { effectiveQuality, migrateQuality, AutoGuard, stepDown } from './gpu.js';
+import { liveLight, fetchWeather, LIVE } from './live.js';
 import { PeakLabels, labelReach } from './peaks.js';
 import { Together } from './together.js';
 import { Progress, GEAR, gearItem } from './progress.js';
@@ -67,9 +68,28 @@ const saveSettings = () => localStorage.setItem('dirtline:settings', JSON.string
 const applyTuning = () => { TUNING.assist = settings.assist === '1' ? 1 : 0; TUNING.autoLevel = settings.autoLevel === '1' ? 1 : 0; };
 applyTuning();
 
+// ---------- light ----------
+// The ride's light: a daily's own, the chosen preset, or Live (src/live.js: the real sun over this place now, and
+// its weather). p: the place being ridden (null on the map: Live shows a clear day there). say: tell the rider.
+const live = { wx: null, wxAt: 0, wxFor: '', at: 0, asking: false };
+function setLight(p, say = false) {
+  if (p && p.daily) { S.setLight(dailyCondition(p.daily).light); return; }
+  if (settings.light !== 'live') { S.setLight(settings.light); return; }
+  if (!p) { S.setLight('day'); return; }
+  const key = `${p.lat.toFixed(2)},${p.lon.toFixed(2)}`, now = Date.now();
+  const r = liveLight(S.LIGHTS, p.lat, p.lon, now, live.wxFor === key ? live.wx : null);
+  S.setLight(r.name, r.L); live.at = now;
+  if (say) toast(`Live light: ${r.name === 'rain' ? 'raining there now' : r.name === 'overcast' ? 'cloudy there now' : r.el < 0 ? 'after sunset there' : r.name === 'golden' ? 'golden hour there' : r.name === 'dusk' ? 'dusk there' : 'daylight there'}`, 3000);
+  // the weather there, read now and every quarter hour; the light follows when it lands
+  if ((live.wxFor !== key || now - live.wxAt > LIVE.WEATHER) && !live.asking) {
+    live.asking = true; live.wxAt = now;
+    fetchWeather(p.lat, p.lon).then((w) => { live.asking = false; live.wx = w; live.wxFor = key; if (ride && ride.place === p && settings.light === 'live') setLight(p, say && !!w && (rainyOrGrey(w))); });
+  }
+}
+const rainyOrGrey = (w) => w.code >= 45 || (w.cloud || 0) >= LIVE.CLOUDY[0];
 // ---------- renderer ----------
 const S = createScene($('c'), { antialias: !isTouch });
-S.setLight(settings.light);
+setLight(null);
 try { const gl = S.renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info'); DEV.renderer = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || ''); } catch { /* no name: an unknown GPU */ }
 // QN: the quality in force (the chosen one, or Auto's pick for this device); Q: its settings
 let QN = effectiveQuality(settings.quality, DEV, settings.autoCap);
@@ -333,7 +353,7 @@ async function startRide(p) {
   mark('ride');
   // a daily rides only at the day's own park, from the first daily up to today; it brings the day's light
   if (p.daily && !(dailyOpen(p.daily, dayKey()) && (dailySpot(p.daily, FEATURED) || {}).id === p.id)) p.daily = undefined;
-  S.setLight(p.daily ? dailyCondition(p.daily).light : settings.light);
+  setLight(p, true);
   closeDaily();
   mode = 'loading';
   sound.wake(settings.sound === '1');
@@ -540,7 +560,7 @@ function exitRide() {
   if (ghostModel) ghostModel.visible = false;
   $('runBox').classList.add('hide'); $('prompt').classList.add('hide'); $('tut').classList.add('hide');
   history.replaceState(null, '', location.pathname);
-  S.setLight(settings.light);   // a daily's light was only for the daily
+  setLight(null);   // a daily's light was only for the daily
   showPicker();
 }
 $('bExit').onclick = exitRide;
@@ -648,7 +668,7 @@ function renderSettings() {
 document.querySelectorAll('[data-set]').forEach((seg) => seg.addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   const k = seg.dataset.set; settings[k] = b.dataset.v; saveSettings(); renderSettings(); applyTuning();
-  if (k === 'light') S.setLight(settings.light);
+  if (k === 'light') { live.wx = null; live.wxFor = ''; setLight(ride && ride.place, true); }
   if (k === 'quality') { if (settings.quality !== 'auto') delete settings.autoCap; saveSettings(); QN = effectiveQuality(settings.quality, DEV, settings.autoCap); Q = QUALITY[QN]; scaler.reset(); resize(); S.setShadows(Q.shadows); toast('Graphics change applies to the next place you ride.'); }
   if (k === 'imagery') toast('Imagery change applies to the next place you ride.');
   if (k === 'sound') sound.wake(settings.sound === '1');
@@ -1379,6 +1399,7 @@ function frameBody(now, ms, dt) {
   const at = replay ? replay.f : bike.p;
   world.update(at.x, at.z);
   tshade.on = !!Q.shade; tshade.update(world, at.x, at.z, S.sunDir);   // mountains' shadows over the land
+  if (settings.light === 'live' && ride && !ride.place.daily && Date.now() - live.at > LIVE.REFRESH) setLight(ride.place);   // the sun moves on
   treeShade.on = !!Q.shade; treeShade.update(world, at.x, at.z, S.sunDir, QN);   // trees' shadows and the forest's shade
   measureRoutes();
   world.animate(dt);

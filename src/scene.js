@@ -221,8 +221,9 @@ export function createScene(canvas, { antialias = true } = {}) {
 
 
   let cloudSky = 0.55, cloudsOn = true, lightName = 'day';
-  function setLight(name) {
-    const L = LIGHTS[name] || LIGHTS.day;
+  // name: a preset; custom: a preset-like object (Live light, src/live.js) with name the nearest preset
+  function setLight(name, custom = null) {
+    const L = custom || LIGHTS[name] || LIGHTS.day;
     lightName = LIGHTS[name] ? name : 'day';
     sunDir.set(...L.dir).normalize();
     HAZE_SUN[0] = sunDir.x; HAZE_SUN[1] = sunDir.y; HAZE_SUN[2] = sunDir.z;
