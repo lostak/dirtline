@@ -123,7 +123,7 @@ export async function setup(ctx, origin, { imagery = false, ...settings }) {
     return rt.abort();
   });
   await ctx.addInitScript(({ rt, renderEvery, ...s }) => {
-    localStorage.setItem('dirtline:settings', JSON.stringify({ quality: 'low', tutDone: '1', sound: '0', online: '0', ...s }));
+    localStorage.setItem('dirtline:settings', JSON.stringify({ quality: 'low', qv: 2, tutDone: '1', sound: '0', online: '0', ...s }));
     if (rt) localStorage.setItem('dirtline:rt', rt);   // rt: 'local' = ride together between tabs, no network
     // renderEvery: draw one frame in N (src/main.js) where only the page is checked, not the picture:
     // hosted CI's software GL takes seconds a frame, which holds clicks and taps past their timeouts

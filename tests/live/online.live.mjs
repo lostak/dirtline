@@ -17,7 +17,7 @@ const browser = await chromium.launch({ channel: process.env.CHANNEL || undefine
 const errors = [];
 async function rider(name, url) {
   const ctx = await browser.newContext({ viewport: { width: 640, height: 400 }, serviceWorkers: 'block' });
-  await ctx.addInitScript((name) => { localStorage.setItem('dirtline:settings', JSON.stringify({ quality: 'low', tutDone: '1', sound: '0', online: '1', rider: name })); }, name);
+  await ctx.addInitScript((name) => { localStorage.setItem('dirtline:settings', JSON.stringify({ quality: 'low', qv: 2, tutDone: '1', sound: '0', online: '1', rider: name })); }, name);
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(`${name}: ${e.message}`));
   await page.goto(url);

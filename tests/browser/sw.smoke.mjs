@@ -37,7 +37,7 @@ const errors = [];
 try {
   const ctx = await browser.newContext({ viewport: { width: 640, height: 360 } });
   await ctx.route('**/*', (rt) => (rt.request().url().startsWith(origin) ? rt.continue() : rt.abort()));
-  await ctx.addInitScript(() => { localStorage.setItem('dirtline:settings', JSON.stringify({ quality: 'low', tutDone: '1', sound: '0', online: '0' })); localStorage.setItem('dirtline.sw', '1'); });
+  await ctx.addInitScript(() => { localStorage.setItem('dirtline:settings', JSON.stringify({ quality: 'low', qv: 2, tutDone: '1', sound: '0', online: '0' })); localStorage.setItem('dirtline.sw', '1'); });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(e.stack || e.message));
   // the picker: the globe (MapLibre from the site) with every map host refused

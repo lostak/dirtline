@@ -30,6 +30,7 @@ import { Birds } from './birds.js';
 import { valleyFloor, easeFloor, setMistFloor, tickMist } from './mist.js';
 import { Grass } from './grass.js';
 import { Understory } from './understory.js';
+import { effectiveQuality, migrateQuality, AutoGuard, stepDown } from './gpu.js';
 import { PeakLabels, labelReach } from './peaks.js';
 import { Together } from './together.js';
 import { Progress, GEAR, gearItem } from './progress.js';
@@ -56,12 +57,10 @@ const isTouch = matchMedia('(pointer:coarse)').matches || 'ontouchstart' in wind
 document.body.classList.toggle('touch', isTouch);
 
 // ---------- settings ----------
-const autoQuality = () => {
-  if (isTouch) return (navigator.deviceMemory || 4) >= 6 && Math.min(screen.width, screen.height) >= 600 ? 'medium' : 'low';
-  return (navigator.hardwareConcurrency || 4) >= 8 ? 'high' : 'medium';
-};
-const settings = Object.assign({ frame: 'orange', jersey: 'blue', quality: autoQuality(), assist: '1', autoLevel: '1', units: /US|LR|MM/.test(navigator.language || '') ? 'imperial' : 'metric', imagery: 'esri', sound: '1', rumble: '1', fps: '0', tutDone: '', online: '1', rider: '', light: 'day', cam: 'mid', peaks: '1', helmet: 'white', rims: 'alloy' },
-  JSON.parse(localStorage.getItem('dirtline:settings') || '{}'));
+// the device, for Graphics on Auto (src/gpu.js); its GPU's name is filled in once the renderer is up
+const DEV = { touch: isTouch, memory: navigator.deviceMemory, cores: navigator.hardwareConcurrency, screenMin: Math.min(screen.width, screen.height), renderer: '' };
+const settings = Object.assign({ frame: 'orange', jersey: 'blue', quality: 'auto', assist: '1', autoLevel: '1', units: /US|LR|MM/.test(navigator.language || '') ? 'imperial' : 'metric', imagery: 'esri', sound: '1', rumble: '1', fps: '0', tutDone: '', online: '1', rider: '', light: 'day', cam: 'mid', peaks: '1', helmet: 'white', rims: 'alloy' },
+  migrateQuality(JSON.parse(localStorage.getItem('dirtline:settings') || '{}'), DEV));
 if (!settings.rider || !NAME_RE.test(settings.rider)) settings.rider = riderName();
 const board = new Board({ enabled: () => settings.online === '1', name: () => settings.rider });
 const saveSettings = () => localStorage.setItem('dirtline:settings', JSON.stringify(settings));
@@ -71,7 +70,11 @@ applyTuning();
 // ---------- renderer ----------
 const S = createScene($('c'), { antialias: !isTouch });
 S.setLight(settings.light);
-let Q = QUALITY[settings.quality] || QUALITY.medium;
+try { const gl = S.renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info'); DEV.renderer = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || ''); } catch { /* no name: an unknown GPU */ }
+// QN: the quality in force (the chosen one, or Auto's pick for this device); Q: its settings
+let QN = effectiveQuality(settings.quality, DEV, settings.autoCap);
+let Q = QUALITY[QN] || QUALITY.medium;
+const autoGuard = new AutoGuard();
 const scaler = new ResScaler({ min: 0.55 });
 const resize = () => S.resize(Q.dpr * scaler.scale);
 addEventListener('resize', () => { resize(); globe && globe.resize(); });
@@ -347,7 +350,8 @@ async function startRide(p) {
   hazeNow = HAZE_EDGE; setHazeEdge(HAZE_EDGE); setHazeBase(null); mistFloor = null; mistWant = null; mistT = 0;   // a new place starts with the near haze until its far view is in
   world = new World(S.scene, frame, loader, { quality: Q, imagery: settings.imagery, maxAniso: S.renderer.capabilities.getMaxAnisotropy() });
   world.dressBudget = 12;   // nothing to keep smooth behind the loading screen
-  grass.setQuality(settings.quality); grass.reset(); understory.setQuality(settings.quality); understory.reset(); tracks.reset(); recorder.reset();
+  autoGuard.reset();
+  grass.setQuality(QN); grass.reset(); understory.setQuality(QN); understory.reset(); tracks.reset(); recorder.reset();
   const token = {}; ride = { token, place: p, frame, routes: [], listed: [], run: null, lift: null, cam: 0, startAlt: 0, placeKey: `${p.lat.toFixed(3)},${p.lon.toFixed(3)}` };
   world.update(0, 0);   // the start's ground is asked for now
   world.onWater = () => { grass.reset(); understory.reset(); };          // tufts planted before the lakes were known come out of them
@@ -645,7 +649,7 @@ document.querySelectorAll('[data-set]').forEach((seg) => seg.addEventListener('c
   const b = e.target.closest('button'); if (!b) return;
   const k = seg.dataset.set; settings[k] = b.dataset.v; saveSettings(); renderSettings(); applyTuning();
   if (k === 'light') S.setLight(settings.light);
-  if (k === 'quality') { Q = QUALITY[settings.quality]; scaler.reset(); resize(); S.setShadows(Q.shadows); toast('Graphics change applies to the next place you ride.'); }
+  if (k === 'quality') { if (settings.quality !== 'auto') delete settings.autoCap; saveSettings(); QN = effectiveQuality(settings.quality, DEV, settings.autoCap); Q = QUALITY[QN]; scaler.reset(); resize(); S.setShadows(Q.shadows); toast('Graphics change applies to the next place you ride.'); }
   if (k === 'imagery') toast('Imagery change applies to the next place you ride.');
   if (k === 'sound') sound.wake(settings.sound === '1');
   if (k === 'online') together.setOnline();
@@ -1330,6 +1334,11 @@ function blendOut() {
 let photoFrame = false;   // the frame after a photo carries the photo's own (2x) render: not a slow GPU
 function frameBody(now, ms, dt) {
   const s = photoFrame ? null : scaler.sample(ms); if (s) resize();
+  // Auto's safety net: smooth beats pretty. Frames slow even at the scaler's floor: a step down from the next ride
+  if (!photoFrame && !replay && settings.quality === 'auto' && QN !== 'low' && autoGuard.sample(ms, scaler.scale <= scaler.min)) {
+    settings.autoCap = stepDown(QN); saveSettings();
+    toast(`Graphics on Auto: ${settings.autoCap === 'low' ? 'Low' : 'Medium'} from your next ride, to keep it smooth.`, 4000);
+  }
   photoFrame = false;
   readInput();
   if (replay) stepReplay(dt);
@@ -1370,11 +1379,11 @@ function frameBody(now, ms, dt) {
   const at = replay ? replay.f : bike.p;
   world.update(at.x, at.z);
   tshade.on = !!Q.shade; tshade.update(world, at.x, at.z, S.sunDir);   // mountains' shadows over the land
-  treeShade.on = !!Q.shade; treeShade.update(world, at.x, at.z, S.sunDir, settings.quality);   // trees' shadows and the forest's shade
+  treeShade.on = !!Q.shade; treeShade.update(world, at.x, at.z, S.sunDir, QN);   // trees' shadows and the forest's shade
   measureRoutes();
   world.animate(dt);
   birdLight.height = innerHeight;
-  birds.update(dt, at, (x, z) => world.shadeHeight(x, z), settings.quality, S.light, birdLight);   // a little life in the sky
+  birds.update(dt, at, (x, z) => world.shadeHeight(x, z), QN, S.light, birdLight);   // a little life in the sky
   if (birds.calls.length) {
     const e = S.camera.matrixWorld.elements, cp = S.camera.position;   // e[0..2]: the camera's right
     for (const c of birds.calls) { const dx = c.x - cp.x, dy = c.y - cp.y, dz = c.z - cp.z, d = Math.hypot(dx, dy, dz) || 1; sound.call(c.kind, d, (dx * e[0] + dy * e[1] + dz * e[2]) / d, c.n); }
@@ -1386,7 +1395,7 @@ function frameBody(now, ms, dt) {
   else riderFrame(dt, now);
   S.follow(at);
   S.drift(dt, !!Q.post);
-  tickWeather(dt); rain.update(S.camera.position, S.scene.fog.color, RAIN.N[settings.quality] || RAIN.N.medium);
+  tickWeather(dt); rain.update(S.camera.position, S.scene.fog.color, RAIN.N[QN] || RAIN.N.medium);
   sound.rainLevel = WET[1]; dust.setKind(kickup(WET[0])); tracks.setWet(WET[0]);
   // the haze recedes to the far view's edge once it's in (eased: distant ranges fade up, no pop), labels follow
   hazeNow = easeEdge(hazeNow, world.hazeEdge(S.camera.position.x, S.camera.position.z), dt);
@@ -1700,4 +1709,4 @@ if (qs.get('at')) {
   if (Number.isFinite(lat) && Number.isFinite(lon)) startRide({ ...(f || {}), name: qs.get('n') || (f && f.name) || 'Trails', lat, lon, trail: qs.get('t') || undefined, challenge, crew: (qs.get('crew') || '').toUpperCase() || undefined, daily: /^\d{4}-\d\d-\d\d$/.test(qs.get('d') || '') ? qs.get('d') : undefined });
   else showPicker();
 } else showPicker();
-window.__dirtline = { get frameNow() { return lastFrame; }, screenRatio: () => Math.min(devicePixelRatio || 1, Q.dpr * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; Q = QUALITY[q]; resize(); }, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage, peakLabels, tshade, treeShade, understory, birds };
+window.__dirtline = { get frameNow() { return lastFrame; }, screenRatio: () => Math.min(devicePixelRatio || 1, Q.dpr * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; QN = effectiveQuality(q, DEV, settings.autoCap); Q = QUALITY[QN]; resize(); }, get quality() { return QN; }, dev: DEV, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage, peakLabels, tshade, treeShade, understory, birds };

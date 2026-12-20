@@ -161,7 +161,7 @@ async function boot(browser, view, url, errors) {
     return rt.abort();
   });
   await page.addInitScript(() => {
-    localStorage.setItem('dirtline:settings', JSON.stringify({ quality: 'low', tutDone: '1', sound: '0', online: '1' }));
+    localStorage.setItem('dirtline:settings', JSON.stringify({ quality: 'low', qv: 2, tutDone: '1', sound: '0', online: '1' }));
     // this test checks the page, not the picture: draw one frame in 12, or hosted CI's software GL (a frame
     // takes seconds there) holds every click and tap past its timeout
     localStorage.setItem('dirtline:renderEvery', '12');

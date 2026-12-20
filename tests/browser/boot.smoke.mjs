@@ -59,7 +59,7 @@ try {
   });
   await page.addInitScript(() => {
     // software GL is slow: low quality, tutorial done, sound and online play off
-    localStorage.setItem('dirtline:settings', JSON.stringify({ quality: 'low', tutDone: '1', sound: '0', online: '0' }));
+    localStorage.setItem('dirtline:settings', JSON.stringify({ quality: 'low', qv: 2, tutDone: '1', sound: '0', online: '0' }));
     // draw one frame in 4: hosted CI's software GL takes seconds a frame, and a frame's time step is capped,
     // so the pedalling check below would cover a few centimetres a second there (frames still draw)
     localStorage.setItem('dirtline:renderEvery', '4');
