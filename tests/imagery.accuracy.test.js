@@ -217,6 +217,22 @@ test('bake canvas: transparent and black pixels are no data; filled pixels stay;
   assert.equal(cv.share, 1);
 });
 
+test('bake canvas: the blended country edge goes with the white, a pale roof inside the photo stays', () => {
+  const W = 64, H = 32, img = new Uint8Array(W * H * 4);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    // white to x 31, a 2-px blend (230, 205), then photo; a pale grey roof at 50..53 well inside the photo
+    const v = x < 32 ? 255 : x === 32 ? 230 : x === 33 ? 205 : x >= 50 && x < 54 ? 225 : 80;
+    img.set([v, v, v === 80 ? 95 : v, 255], (y * W + x) * 4);
+  }
+  const cv = new Canvas(W, H); cv.put(img, 0, 0, W, H, true);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < 34; x++) assert.equal(cv.got[y * W + x], 0, `white or blend ${x},${y}`);
+    for (let x = 34; x < W; x++) assert.equal(cv.got[y * W + x], 1, `photo ${x},${y}`);
+  }
+  // a blend nothing else fills goes back in too, so no hole
+  cv.restore(); assert.equal(cv.share, 1);
+});
+
 test('bake canvas: white outside the country is no data, white roofs inside a photo stay', () => {
   const W = 64, H = 64, B = WHITE_BLOCK;
   // left half = outside the country (white), right half = city photo with white roofs and glints

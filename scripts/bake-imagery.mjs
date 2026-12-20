@@ -103,18 +103,36 @@ export function whiteMask(rgba, cw, ch) {
   }
   return { bw, at: (x, y) => out[((y / WHITE_BLOCK) | 0) * bw + ((x / WHITE_BLOCK) | 0)] };
 }
+// The country edge is blended (resampling, JPEG): pale grey pixels within EDGE_PX of white, in white or fringe
+// blocks, belong to the white too, or the border shows a light line (leogang-far, Dec 20 3rd bake).
+export const EDGE_PX = 2, EDGE_MIN = 190, EDGE_GREY = 40;
+export function softEdge(rgba, cw, ch, m) {
+  const out = new Uint8Array(cw * ch);
+  for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
+    const s = (y * cw + x) * 4, r = rgba[s], g = rgba[s + 1], b = rgba[s + 2];
+    const lo = Math.min(r, g, b);
+    if (lo < EDGE_MIN || Math.max(r, g, b) - lo > EDGE_GREY || near(rgba, s) || !m.at(x, y)) continue;
+    search: for (let dy = -EDGE_PX; dy <= EDGE_PX; dy++) for (let dx = -EDGE_PX; dx <= EDGE_PX; dx++) {
+      const X = x + dx, Y = y + dy;
+      if (X < 0 || Y < 0 || X >= cw || Y >= ch) continue;
+      const t = (Y * cw + X) * 4;
+      if (rgba[t + 3] >= 128 && near(rgba, t) && m.at(X, Y) === 1) { out[y * cw + x] = 1; break search; }
+    }
+  }
+  return out;
+}
 export class Canvas {
   constructor(w, h) { this.w = w; this.h = h; this.rgb = Buffer.alloc(w * h * 3); this.got = new Uint8Array(w * h); this.n = 0; this.held = new Uint8Array(w * h); this.heldN = 0; }
   get share() { return this.n / (this.w * this.h); }
   // RGBA pixels (cw x ch) placed at (px, py): fill the empty ones that are opaque and not pure black (no data).
   // white: near-white in white blocks (and their fringe) is no data too, see whiteMask
   put(rgba, px, py, cw, ch, white = false) {
-    const m = white ? whiteMask(rgba, cw, ch) : null;
+    const m = white ? whiteMask(rgba, cw, ch) : null, soft = m ? softEdge(rgba, cw, ch, m) : null;
     let added = 0;
     for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
       const k = ((py + y) * this.w + px + x), s = (y * cw + x) * 4;
       if (this.got[k] || rgba[s + 3] < 128 || (rgba[s] | rgba[s + 1] | rgba[s + 2]) === 0) continue;
-      if (m && near(rgba, s) && m.at(x, y)) {
+      if (m && m.at(x, y) && (near(rgba, s) || soft[y * cw + x])) {
         if (!this.held[k]) { this.held[k] = 1; this.heldN++; this.rgb[k * 3] = rgba[s]; this.rgb[k * 3 + 1] = rgba[s + 1]; this.rgb[k * 3 + 2] = rgba[s + 2]; }
         continue;
       }
