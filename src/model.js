@@ -96,6 +96,24 @@ function knobbyTyre() {
   return (tyreGeo = g);
 }
 
+// Every rider's helmet carries a lamp up front and a red light at the back: one small mesh, colours per vertex, one
+// material shared by all riders (setRiderLights: dim reflectors by day, glowing at night)
+export const RIDER_LIGHTS = new THREE.MeshBasicMaterial({ vertexColors: true });
+export const LIGHT_GLOW = { OFF: 0.35, ON: 3.4 };
+export function setRiderLights(k) { RIDER_LIGHTS.color.setScalar(LIGHT_GLOW.OFF + (LIGHT_GLOW.ON - LIGHT_GLOW.OFF) * Math.max(0, Math.min(1, k))); }
+setRiderLights(0);
+let lampGeo = null;
+function lampGeometry() {
+  if (lampGeo) return lampGeo;
+  const front = new THREE.BoxGeometry(0.05, 0.034, 0.075); front.translate(0, 0.152, -0.05);
+  const rear = new THREE.BoxGeometry(0.045, 0.022, 0.02); rear.translate(0, 0.075, 0.145);
+  const g = mergeGeometries([front, rear]), n = g.attributes.position.count, nf = front.attributes.position.count;
+  const col = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) col.set(i < nf ? [1, 0.96, 0.88] : [1, 0.06, 0.03], i * 3);
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  front.dispose(); rear.dispose();
+  return (lampGeo = g);
+}
 export function buildRider({ frameColor = '#ff6a1a', jersey = '#1f6feb', helmet: helmetColor = '#f2f2f0', rims = '#9aa3ad', frameMetal = false, helmetMetal = false, ghost = false } = {}) {
   const g = new THREE.Group();
   const op = ghost ? { transparent: true, opacity: 0.38, depthWrite: false } : {};
@@ -171,6 +189,7 @@ export function buildRider({ frameColor = '#ff6a1a', jersey = '#1f6feb', helmet:
   const visor = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.02, 0.1), helmetM); visor.position.set(0, 0.03, -0.15); visor.rotation.x = -0.3;
   const goggles = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.06, 0.04), M('#ff9f1c', { metalness: 0.6, roughness: 0.2 })); goggles.position.set(0, -0.02, -0.12);
   head.add(helmet, face, visor, goggles);
+  head.add(new THREE.Mesh(lampGeometry(), RIDER_LIGHTS));   // helmet lamp + rear light (lit at night)
   for (const m of [pelvis, helmet, face]) m.castShadow = true;
   body.add(torso, pelvis, head);
   const legs = [0, 1].map(() => ({ thigh: limb(pantsM, 0.075), shin: limb(pantsM, 0.06), foot: new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.07, 0.24), shoeM) }));

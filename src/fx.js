@@ -12,9 +12,9 @@ export class Dust {
     g.setAttribute('alpha', new THREE.BufferAttribute(this.alpha, 1));
     const m = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false,
-      uniforms: { color: { value: new THREE.Color('#b59873') }, scale: { value: 300 } },
+      uniforms: { color: { value: new THREE.Color('#b59873') }, scale: { value: 300 }, level: { value: 1 } },
       vertexShader: 'attribute float alpha; varying float vA; uniform float scale; void main(){ vA = alpha; vec4 mv = modelViewMatrix * vec4(position,1.0); gl_PointSize = scale * (0.4 + (1.0 - alpha) * 1.4) / -mv.z; gl_Position = projectionMatrix * mv; }',
-      fragmentShader: 'uniform vec3 color; varying float vA; void main(){ vec2 c = gl_PointCoord - 0.5; float d = length(c); if (d > 0.5) discard; gl_FragColor = vec4(color, vA * (1.0 - d * 2.0) * 0.55); }',
+      fragmentShader: 'uniform vec3 color; uniform float level; varying float vA; void main(){ vec2 c = gl_PointCoord - 0.5; float d = length(c); if (d > 0.5) discard; gl_FragColor = vec4(color * level, vA * (1.0 - d * 2.0) * 0.55); }',
     });
     this.points = new THREE.Points(g, m);
     this.points.frustumCulled = false;
@@ -25,6 +25,8 @@ export class Dust {
     if (this.kind === k) return;
     this.kind = k; this.grav = k.grav; this.decay = k.life; this.up = k.up; this.points.material.uniforms.color.value.set(k.color);
   }
+  // how much light there is to see it by (1 by day; the scene's light level at night: no glowing dust in the dark)
+  setLevel(l) { this.points.material.uniforms.level.value = l; }
   emit(x, y, z, count, spread = 1, up = 1) {
     for (let k = 0; k < count; k++) {
       const i = this.i; this.i = (this.i + 1) % this.n;

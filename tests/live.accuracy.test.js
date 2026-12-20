@@ -31,12 +31,14 @@ test('sun direction in world axes (x east, z south) and never below the floor', 
   near(Math.hypot(...sunDir(17, 133)), 1, 1e-9, 'unit');
 });
 
-test('presets by the sun\'s height: day, golden hour, dusk, smooth between', () => {
-  assert.deepEqual(sunMix(40), { day: 1, golden: 0, dusk: 0 });
-  assert.deepEqual(sunMix(8), { day: 0, golden: 1, dusk: 0 });
-  assert.deepEqual(sunMix(-6), { day: 0, golden: 0, dusk: 1 });
-  for (let e = -8; e < 40; e += 0.25) { const a = sunMix(e), b = sunMix(e + 0.25); const s = a.day + a.golden + a.dusk; near(s, 1, 1e-9, 'sums to 1');
-    assert.ok(Math.abs(a.day - b.day) < 0.03 && Math.abs(a.golden - b.golden) < 0.05 && Math.abs(a.dusk - b.dusk) < 0.05, `no jump at ${e}`); }
+test('presets by the sun\'s height: day, golden hour, dusk, night, smooth between', () => {
+  assert.deepEqual(sunMix(40), { day: 1, golden: 0, dusk: 0, night: 0 });
+  assert.deepEqual(sunMix(8), { day: 0, golden: 1, dusk: 0, night: 0 });
+  assert.deepEqual(sunMix(-3), { day: 0, golden: 0, dusk: 1, night: 0 });
+  near(sunMix(-7.5).night, 0.5, 1e-9, 'half night half way to nautical dusk');
+  assert.deepEqual(sunMix(-20), { day: 0, golden: 0, dusk: 0, night: 1 });
+  for (let e = -20; e < 40; e += 0.25) { const a = sunMix(e), b = sunMix(e + 0.25); const s = a.day + a.golden + a.dusk + a.night; near(s, 1, 1e-9, 'sums to 1');
+    assert.ok(Math.abs(a.day - b.day) < 0.03 && Math.abs(a.golden - b.golden) < 0.05 && Math.abs(a.dusk - b.dusk) < 0.05 && Math.abs(a.night - b.night) < 0.05, `no jump at ${e}`); }
 });
 
 test('blending presets: colours and numbers weighted, a half-half mix in the middle', () => {
@@ -55,7 +57,11 @@ test('live light: the real sun, the nearest preset\'s name, clouds and rain from
   assert.equal(r.name, 'golden', `sun ${r.el}`);
   assert.ok(r.L.dir[0] < 0 && r.L.dir[2] > 0, 'from the south-west');
   r = liveLight(LIGHTS, ...WH, night);
-  assert.equal(r.name, 'dusk'); assert.equal(r.L.wet, 0);
+  assert.equal(r.name, 'night', `sun ${r.el}`); assert.equal(r.L.wet, 0); assert.equal(r.L.lamp, 1); assert.equal(r.L.stars, 1);
+  // dusk: the sun just down (find the moment it's 5 degrees under)
+  let t = pm; while (sunPosition(...WH, t).el > -5) t += 60000;
+  r = liveLight(LIGHTS, ...WH, t);
+  assert.equal(r.name, 'dusk'); assert.ok(r.L.lamp > 0 && r.L.lamp < 0.5, `the lamp coming on: ${r.L.lamp}`);
   // cloud: overcast past CLOUDY[1]; light cloud changes nothing
   assert.equal(liveLight(LIGHTS, ...WH, noon, { code: 3, cloud: 95 }).name, 'overcast');
   assert.equal(liveLight(LIGHTS, ...WH, noon, { code: 1, cloud: 30 }).L.si, LIGHTS.day.si);

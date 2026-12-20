@@ -194,6 +194,12 @@ test('sky colours: the horizon is the haze colour, and every preset reads as a r
   for (const [name, L] of Object.entries(LIGHTS)) {
     const sky = screen(skyLin(L.hor), L.exp), haze = screen(fogLin(L.hor), L.exp), zen = screen(skyLin(L.zen), L.exp);
     assert.ok(Math.max(...hue(sky).map((v, k) => Math.abs(v - hue(haze)[k]))) < 0.08, `${name}: horizon ${sky.map(Math.round)} vs haze ${haze.map(Math.round)}`);
+    if (L.night) {
+      // a night sky: deep blue overhead (not black, not day-blue), paler toward the horizon's glow
+      assert.ok(zen[2] > zen[0] + 15 && Math.max(...zen) > 20 && Math.max(...zen) < 90, `${name}: a deep blue night zenith: ${zen.map(Math.round)}`);
+      assert.ok(sky.reduce((a, b) => a + b) > zen.reduce((a, b) => a + b) && Math.max(...sky) < 120, `${name}: horizon glow ${sky.map(Math.round)} over zenith`);
+      continue;
+    }
     const grey = L.cloud >= 1;   // overcast and rain: a full cloud deck
     assert.ok(zen[2] > zen[0] + (grey ? 10 : 25) && Math.max(...zen) > 60, `${name}: the zenith is a blue sky, not black: ${zen.map(Math.round)}`);
     if (grey) assert.ok(Math.max(...zen) - Math.min(...zen) < 40, `${name}: grey`);
@@ -206,4 +212,6 @@ test('sky colours: the horizon is the haze colour, and every preset reads as a r
   // rain is the dimmest daytime sky: darker than overcast at the zenith
   const lum = (n) => screen(skyLin(LIGHTS[n].zen), LIGHTS[n].exp).reduce((a, b) => a + b);
   assert.ok(lum('rain') < lum('overcast') && lum('rain') > lum('dusk'));
+  // night is the darkest sky of all
+  assert.ok(lum('night') < lum('dusk') * 0.6);
 });
