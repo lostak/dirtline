@@ -58,10 +58,13 @@ const portalUp = PORTAL ? loadSdk(PORTAL).then((sdk) => { portalSdk.sdk = sdk; r
 document.body.classList.toggle('portal', !!PORTAL);
 let adPause = false;   // a portal ad is playing: the ride waits, the sound is off
 // a link into the game with these query params: on a portal, its own invite link (the game runs in its frame)
+// (a plain object keeps the old daily-link spelling: `at` as written, other values URI-encoded)
 function gameLink(params) {
-  const q = new URLSearchParams(params);
-  if (PORTAL) { const l = portalSdk.inviteLink(Object.fromEntries(q)); if (l) return l; }
-  return `${location.origin}${location.pathname}?${q}`;
+  const q = params instanceof URLSearchParams ? params : null;
+  const pairs = q ? [...q] : Object.entries(params);
+  if (PORTAL) { const l = portalSdk.inviteLink(Object.fromEntries(pairs)); if (l) return l; }
+  const search = q ? `${q}` : pairs.map(([k, v]) => `${k}=${k === 'at' ? v : encodeURIComponent(v)}`).join('&');
+  return `${location.origin}${location.pathname}?${search}`;
 }
 // an ad at a natural break (portals only, at most every few minutes), then go on
 function adBreak(then) {
