@@ -37,12 +37,25 @@ export function portalFromPage(win = typeof window !== 'undefined' ? window : nu
 
 export const ADS = { COOLDOWN: 180000, INIT_MS: 3000, HAPPY_GAP: 60000 };
 
+// Cloud save (the portal's Data module, for signed-in players): these keys follow the player between devices.
+// Settings and progress (levels, medals, garage, dailies) first; personal bests with their ghosts while room is left.
+// Not the device id, the test switches or the session. The module keeps ~1 MB and can't list its keys, so an index
+// key says which ones it holds (the same scheme as Kickline's src/crazysdk.js).
+export const SAVE = { LIMIT: 1000000, INDEX: 'dirtline:keys', CORE: ['dirtline:settings', 'dirtline:progress'], BEST: 'dirtline:best:' };
+// a portal account name as a rider name (letters, digits, space, _ and -; 3 to 16 long), or null
+export function portalName(n) {
+  const v = String(n || '').replace(/[^A-Za-z0-9_ -]/g, '').trim().slice(0, 16).trim();
+  return v.length >= 3 ? v : null;
+}
+export const isSaveKey = (k) => typeof k === 'string' && (SAVE.CORE.includes(k) || k.startsWith(SAVE.BEST));
+
 export class PortalSdk {
   // sdk: the portal's SDK object (window.CrazyGames.SDK) or null; now: clock (ms)
   constructor(sdk = null, { now = () => Date.now(), cooldown = ADS.COOLDOWN } = {}) {
     this.sdk = sdk; this.now = now; this.cooldown = cooldown;
     this.ready = false; this.isPlaying = false; this.isLoading = false; this.inAd = false;
     this.lastAd = -Infinity; this.lastHappy = -Infinity; this.listeners = [];
+    this.saved = new Map(); this.full = false;   // cloud save: key -> size held there; a key didn't fit
   }
   // resolves to whether the SDK is usable; never waits more than ms
   async init(ms = ADS.INIT_MS) {
@@ -108,11 +121,81 @@ export class PortalSdk {
     if (!this.ready) return '';
     try { const p = this.sdk.game.inviteParams; return p && p.crew ? String(p.crew).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6) : ''; } catch { return ''; }
   }
-  inviteLink(code) {
+  // the portal's link into the game: a crew code, or any query params (a challenge, a daily)
+  inviteLink(params) {
+    const p = typeof params === 'string' ? { crew: params } : Object.fromEntries(Object.entries(params || {}).map(([k, v]) => [k, String(v)]));
     let out = '';
-    this.call((s) => { out = s.game.inviteLink({ crew: code }) || ''; });
-    return out;
+    this.call((s) => { out = s.game.inviteLink(p) || ''; });
+    return typeof out === 'string' ? out : '';
   }
+  // the player's portal account name, or null (not signed in, no account system, any failure)
+  async username() {
+    if (!this.ready || !this.sdk.user) return null;
+    try {
+      if (this.sdk.user.isUserAccountAvailable === false) return null;
+      const u = await this.sdk.user.getUser();
+      return (u && typeof u.username === 'string' && u.username) || null;
+    } catch { return null; }
+  }
+
+  // ---- cloud save ----
+  // Once, before the game reads its saves: the cloud copy wins (a returning player on a new device gets their
+  // progress); on a first launch the local saves go up. Then every write to a save key goes to the cloud too.
+  // Returns keys brought down (> 0), sent up (< 0), or 0 (no cloud save here).
+  mirror(storage) {
+    const D = this.ready && this.sdk.data;
+    if (!D || !storage) return 0;
+    let moved = 0, idx = null;
+    try { idx = JSON.parse(D.getItem(SAVE.INDEX) || 'null'); } catch { idx = null; }
+    if (Array.isArray(idx)) {
+      for (const k of idx) {
+        if (!isSaveKey(k)) continue;
+        let v = null; try { v = D.getItem(k); } catch { /* skip */ }
+        if (v == null) continue;
+        try { storage.setItem(k, v); moved++; } catch { /* storage off */ }
+        this.saved.set(k, k.length + v.length);
+      }
+    } else {
+      const keys = [];
+      for (let i = 0; i < storage.length; i++) { const k = storage.key(i); if (isSaveKey(k)) keys.push(k); }
+      keys.sort((a, b) => (SAVE.CORE.includes(b) ? 1 : 0) - (SAVE.CORE.includes(a) ? 1 : 0));   // core first
+      for (const k of keys) if (this.put(k, storage.getItem(k))) moved--;
+      this.writeIndex();
+    }
+    this.watch(storage);
+    return moved;
+  }
+  // later writes to save keys go to the cloud as well (Storage methods live on its prototype; assigning
+  // storage.setItem would store an item called "setItem")
+  watch(storage) {
+    const proto = Object.getPrototypeOf(storage);
+    if (!proto) return;
+    let map = Object.prototype.hasOwnProperty.call(proto, '__dlMirror') ? proto.__dlMirror : null;
+    if (!map) {
+      map = new WeakMap();
+      const set = proto.setItem, rm = proto.removeItem;
+      Object.defineProperty(proto, '__dlMirror', { value: map });
+      proto.setItem = function (k, v) { set.call(this, k, v); const m = map.get(this); if (m && isSaveKey(k)) m.put(String(k), String(v), true); };
+      proto.removeItem = function (k) { rm.call(this, k); const m = map.get(this); if (m && isSaveKey(k)) m.drop(String(k)); };
+    }
+    map.set(storage, this);
+  }
+  used() { let n = 0; for (const v of this.saved.values()) n += v; return n; }
+  put(k, v, index = false) {
+    const D = this.ready && this.sdk.data; if (!D || v == null) return false;
+    const size = k.length + v.length, had = this.saved.has(k);
+    if (this.used() - (this.saved.get(k) || 0) + size > SAVE.LIMIT) { this.full = true; return false; }
+    try { D.setItem(k, v); } catch { return false; }
+    this.saved.set(k, size);
+    if (index && !had) this.writeIndex();
+    return true;
+  }
+  drop(k) {
+    const D = this.ready && this.sdk.data; if (!D || !this.saved.has(k)) return;
+    try { D.removeItem(k); } catch { /* gone anyway */ }
+    this.saved.delete(k); this.writeIndex();
+  }
+  writeIndex() { try { this.sdk.data.setItem(SAVE.INDEX, JSON.stringify([...this.saved.keys()])); } catch { /* best effort */ } }
 }
 
 // load the portal's SDK script (resolves either way; a blocked script leaves the game on its own)

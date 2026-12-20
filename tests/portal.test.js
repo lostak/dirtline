@@ -132,6 +132,9 @@ test('the game follows the portal\'s rules (wiring)', async () => {
   assert.ok(main.includes('if (adPause) return;'), 'the ride waits during an ad');
   assert.ok(globe.includes('this.portal && !this.portal.search ? [] : await searchPlace(q)'), 'no Nominatim');
   assert.ok(globe.includes("...(portal ? {} : { sat:"), 'no Esri on the globe');
+  const mirror = main.indexOf('portalSdk.mirror(localStorage)'), reads = main.indexOf("localStorage.getItem('dirtline:settings')"), prog = main.indexOf('new Progress(');
+  assert.ok(mirror > 0 && mirror < reads && mirror < prog, 'the cloud save comes down before settings and progress are read');
+  assert.ok(/if \(PORTAL && !namedBefore\) portalSdk\.username\(\)/.test(main), 'the portal name only when the player has none of their own');
 });
 
 test('portal build: baked photos ship as data/imagery; the first download counts the heaviest spot\'s photos', async () => {
@@ -153,4 +156,69 @@ test('portal build: baked photos ship as data/imagery; the first download counts
   assert.equal(r.files - none.files, 4, 'two photos, a sidecar and the index; not the probe report or other files');
   assert.ok(Math.abs(r.initialMB - none.initialMB - 3e6 / 1048576) < 0.01, 'both photos of the only spot count in the first download');
   assert.ok(r.ok);
+});
+
+// a Storage stand-in whose methods live on its prototype, like the browser's (the mirror patches the prototype)
+class FakeStorage {
+  constructor(init = {}) { this.m = new Map(Object.entries(init)); }
+  get length() { return this.m.size; }
+  key(i) { return [...this.m.keys()][i] ?? null; }
+  getItem(k) { return this.m.has(k) ? this.m.get(k) : null; }
+  setItem(k, v) { this.m.set(k, String(v)); }
+  removeItem(k) { this.m.delete(k); }
+}
+const fakeData = (init = {}) => { const m = new Map(Object.entries(init)); return { m, getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) }; };
+
+test('cloud save: a first launch sends the saves up (settings + progress first, within the size cap)', async () => {
+  const { SAVE, isSaveKey } = await import('../src/portal.js');
+  const { sdk } = fakeSdk(); sdk.data = fakeData();
+  const p = new PortalSdk(sdk); await p.init();
+  const big = 'x'.repeat(600000);
+  const st = new FakeStorage({ 'dirtline:best:a:1': big, 'dirtline:device': 'd1', 'dirtline:settings': '{"rider":"Loamy"}', 'dirtline:best:b:2': big, 'dirtline:progress': '{"xp":5}', 'dirtline.sw': '1' });
+  assert.equal(p.mirror(st), -3, 'settings, progress and one best (the second best would pass 1 MB)');
+  assert.deepEqual(JSON.parse(sdk.data.m.get(SAVE.INDEX)), ['dirtline:settings', 'dirtline:progress', 'dirtline:best:a:1']);
+  assert.ok(p.full); assert.ok(p.used() <= SAVE.LIMIT);
+  assert.equal(sdk.data.m.has('dirtline:device'), false, 'the device id stays on the device');
+  // later writes follow; other keys don't; a removed save leaves the cloud and the index
+  st.setItem('dirtline:progress', '{"xp":9}'); st.setItem('dirtline:rt', 'local');
+  assert.equal(sdk.data.m.get('dirtline:progress'), '{"xp":9}'); assert.equal(sdk.data.m.has('dirtline:rt'), false);
+  st.removeItem('dirtline:best:a:1');
+  assert.equal(sdk.data.m.has('dirtline:best:a:1'), false);
+  assert.deepEqual(JSON.parse(sdk.data.m.get(SAVE.INDEX)), ['dirtline:settings', 'dirtline:progress']);
+  st.setItem('dirtline:best:c:3', '{"time":61}');
+  assert.deepEqual(JSON.parse(sdk.data.m.get(SAVE.INDEX)), ['dirtline:settings', 'dirtline:progress', 'dirtline:best:c:3'], 'a new best joins the index');
+  assert.ok(isSaveKey('dirtline:best:x:y') && !isSaveKey('dirtline:device') && !isSaveKey('dirtline:renderEvery') && !isSaveKey(null));
+});
+
+test('cloud save: a returning player on a new device gets their saves (the cloud copy wins); off the portal nothing', async () => {
+  const { SAVE } = await import('../src/portal.js');
+  const { sdk } = fakeSdk();
+  sdk.data = fakeData({ [SAVE.INDEX]: JSON.stringify(['dirtline:progress', 'dirtline:settings', 'evil:key']), 'dirtline:progress': '{"xp":120}', 'dirtline:settings': '{"rider":"Gnar"}', 'evil:key': 'x' });
+  const p = new PortalSdk(sdk); await p.init();
+  const st = new FakeStorage({ 'dirtline:progress': '{"xp":1}' });
+  assert.equal(p.mirror(st), 2);
+  assert.equal(st.getItem('dirtline:progress'), '{"xp":120}'); assert.equal(st.getItem('dirtline:settings'), '{"rider":"Gnar"}');
+  assert.equal(st.getItem('evil:key'), null, 'only our save keys come down');
+  assert.equal(new PortalSdk(null).mirror(new FakeStorage()), 0);
+  const local = fakeSdk({ env: 'disabled' }); local.sdk.data = fakeData(); const q = new PortalSdk(local.sdk); await q.init();
+  assert.equal(q.mirror(new FakeStorage({ 'dirtline:progress': '{}' })), 0, 'SDK not ready: no cloud save');
+});
+
+test('portal account name: used as the rider name when it fits the name rules; links carry any params', async () => {
+  const { portalName } = await import('../src/portal.js');
+  const { NAME_RE } = await import('../src/online.js');
+  assert.equal(portalName('Shredder_99'), 'Shredder_99');
+  assert.equal(portalName('Ünïcode Rider!!'), 'ncode Rider');
+  assert.equal(portalName('averyveryverylongname123'), 'averyveryverylon');
+  assert.equal(portalName('ab'), null); assert.equal(portalName(''), null); assert.equal(portalName(null), null);
+  for (const n of ['Shredder_99', 'Ünïcode Rider!!', 'averyveryverylongname123']) assert.match(portalName(n), NAME_RE);
+  const { sdk } = fakeSdk(); const p = new PortalSdk(sdk); await p.init();
+  assert.equal(await p.username(), null, 'no user module');
+  sdk.user = { isUserAccountAvailable: true, getUser: async () => ({ username: 'TrailCat' }) };
+  assert.equal(await p.username(), 'TrailCat');
+  sdk.user.getUser = async () => null; assert.equal(await p.username(), null, 'signed out');
+  sdk.user.getUser = async () => { throw new Error('x'); }; assert.equal(await p.username(), null);
+  sdk.user.isUserAccountAvailable = false; assert.equal(await p.username(), null);
+  assert.equal(p.inviteLink('AB12CD'), 'https://www.crazygames.com/game/dirtline?crew=AB12CD');
+  assert.equal(p.inviteLink({ at: '50.1,-122.9', n: 'Whistler Bike Park', d: '2026-12-18' }), 'https://www.crazygames.com/game/dirtline?at=50.1%2C-122.9&n=Whistler+Bike+Park&d=2026-12-18');
 });
