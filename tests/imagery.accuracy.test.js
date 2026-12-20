@@ -113,6 +113,11 @@ test('registry: every source is commercially usable, credited, ordered national-
   assert.deepEqual(ids(-36.504, 148.305), ['nsw-imagery', 'sentinel-2']);             // Thredbo
   assert.deepEqual(ids(-45.032, 168.647), ['sentinel-2']);                            // Queenstown
   assert.deepEqual(ids(50.1005, -122.9555), ['sentinel-2']);                          // Whistler
+  assert.deepEqual(ids(41.3833, 2.1672), ['pnoa-ma', 'sentinel-2']);                  // Barcelona (MACBA)
+  assert.deepEqual(ids(40.3997, -3.7197), ['pnoa-ma', 'sentinel-2']);                 // Madrid Río
+  assert.deepEqual(ids(51.9178, 4.4744), ['pdok-luchtfoto', 'sentinel-2']);           // Rotterdam (Westblaak)
+  assert.deepEqual(ids(38.6969, -9.4215), ['sentinel-2']);                            // Cascais: PNOA stops at the Portuguese border
+  assert.ok(!ids(50.8503, 4.3517).includes('pdok-luchtfoto'));                        // Brussels: PDOK stops at the Belgian border
   assert.deepEqual(credit([S[1], S[S.length - 1]]), { source: 'ign-bdortho; sentinel-2', licence: `${S[1].licence}; ${S[S.length - 1].licence}`, attribution: 'Imagery: IGN BD ORTHO; Imagery: contains modified Copernicus Sentinel data' });
 });
 
@@ -133,6 +138,8 @@ test('requests: chunks tile the image exactly; export/WMS/XYZ URLs carry the rig
   const merc = (b[2] - b[0]) / 2048, tile = C / 2 ** xp.z / 256;
   assert.ok(tile <= merc && tile * 2 > merc, `zoom ${xp.z}: ${tile} m vs ${merc} m`);
   assert.ok(xp.box[0] <= b[0] && xp.box[1] <= b[1] && xp.box[2] >= b[2] && xp.box[3] >= b[3]);
+  assert.match(xyzUrl(by('pnoa-ma'), 18, 131070, 96980), /TileMatrixSet=GoogleMapsCompatible&TileMatrix=18&TileRow=96980&TileCol=131070$/);
+  assert.equal(xyzUrl(by('pdok-luchtfoto'), 18, 134330, 86610), 'https://service.pdok.nl/hwh/luchtfotorgb/wmts/v1_0/Actueel_orthoHR/EPSG:3857/18/134330/86610.jpeg');
   assert.equal(xyzUrl(by('basemap-at-ortho'), 17, 70000, 46000), 'https://mapsneu.wien.gv.at/basemap/bmaporthofoto30cm/normal/google3857/17/46000/70000.jpeg');
 });
 
