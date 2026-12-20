@@ -111,6 +111,9 @@ export function dirtlineJobs(spots, levels = DIRTLINE_LEVELS) {
   for (const s of spots) for (const l of levels) out.push({ id: `${s.id}-${l.tag}`, group: s.id, lat: s.lat, lon: s.lon, halfSize: l.halfSize, mpp: (2 * l.halfSize) / l.px });
   return out;
 }
+// the pixel size worth keeping once the sources that actually filled the photo are known (no finer than the
+// finest of them: an upsampled 10 m Sentinel photo at 1.5 m is only bigger)
+export const keepMpp = (mpp, used) => (used.length ? Math.max(mpp, Math.min(...used.map((s) => s.best || 0.3))) : mpp);
 // a job is redundant when an image already made for its group contains it at the same or finer pixels
 export function redundant(job, made) {
   return made.some((m) => m.group === job.group && m.bbox[0] <= job.bbox[0] && m.bbox[1] <= job.bbox[1] && m.bbox[2] >= job.bbox[2] && m.bbox[3] >= job.bbox[3] && m.mpp <= job.mpp * 1.01);
