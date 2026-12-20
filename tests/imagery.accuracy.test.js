@@ -124,6 +124,10 @@ test('registry: every source is commercially usable, credited, ordered national-
   assert.deepEqual(ids(50.0975, 14.4367), ['cuzk-ortofoto', 'sentinel-2']);           // Prague (Štvanice)
   assert.deepEqual(ids(38.6969, -9.4215), ['sentinel-2']);                            // Cascais: PNOA stops at the Portuguese border
   assert.ok(!ids(50.8503, 4.3517).includes('pdok-luchtfoto'));                        // Brussels: PDOK stops at the Belgian border
+  // white is no data only for sources that paint outside their coverage white; transparent-edged (png32) or
+  // border-cut sources keep every white pixel (Kickline's city roofs)
+  const whiteRule = S.filter((s) => s.type !== 's2-cog' && s.whiteNoData !== false).map((s) => s.id);
+  assert.deepEqual(whiteRule, ['ign-bdortho', 'swisstopo-swissimage', 'basemap-at-ortho', 'nrw-dop', 'nsw-imagery']);
   assert.deepEqual(credit([S[1], S[S.length - 1]]), { source: 'ign-bdortho; sentinel-2', licence: `${S[1].licence}; ${S[S.length - 1].licence}`, attribution: 'Imagery: IGN BD ORTHO; Imagery: contains modified Copernicus Sentinel data' });
 });
 
