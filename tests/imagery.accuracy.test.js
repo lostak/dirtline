@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import { tileBox, spotBox, cutRect, cutsFor, creditsAt, bakedList, mercX, mercY, latOf, lonOf, C } from '../src/baked.js';
 import { pxToLat, pxToLon } from '../src/geo.js';
 import { keepMpp, utm, mgrsSquare, granulesFor, plan, reaches, sourcesFor, chunks, exportUrl, xyzPlan, xyzUrl, credit, dirtlineJobs, redundant, DIRTLINE_LEVELS, summer } from '../scripts/imagery/geo.mjs';
-import { s2Tone, matchGain, writeIndex } from '../scripts/bake-imagery.mjs';
+import { s2Tone, matchGain, writeIndex, Canvas, WHITE_BLOCK, whiteMask } from '../scripts/bake-imagery.mjs';
 import { FEATURED } from '../src/spots.js';
 
 const near = (a, b, eps, msg) => assert.ok(Math.abs(a - b) <= eps, `${msg}: ${a} vs ${b} (±${eps})`);
@@ -90,6 +90,11 @@ test('MGRS squares name the Sentinel-2 granule that holds the point (checked aga
   // Whistler's far photo (±64 km) spans six granules, two zone-10 columns over three rows
   const g = granulesFor(spotBox(50.1005, -122.9555, 64000)).map((x) => x.code).sort();
   assert.deepEqual(g, ['10UDA', '10UDB', '10UDV', '10UEA', '10UEB', '10UEV']);
+  // Sun Peaks is 0.1 deg inside zone 11, where the grid has no granule (11UKS): zone 10's 10UGB (checked in the
+  // bucket) covers it and must be asked for too
+  const sp = granulesFor(spotBox(50.8833, -119.886, 6000)).map((x) => x.code);
+  assert.ok(sp.includes('10UGB') && sp.includes('11ULS'), sp.join(' '));
+  assert.equal(mgrsSquare(50.8833, -119.886, 10).code, '10UGB');
   assert.deepEqual(summer(50), [7, 8, 9]); assert.deepEqual(summer(-41), [1, 2, 3]);
 });
 
@@ -119,6 +124,10 @@ test('registry: every source is commercially usable, credited, ordered national-
   assert.deepEqual(ids(50.0975, 14.4367), ['cuzk-ortofoto', 'sentinel-2']);           // Prague (Štvanice)
   assert.deepEqual(ids(38.6969, -9.4215), ['sentinel-2']);                            // Cascais: PNOA stops at the Portuguese border
   assert.ok(!ids(50.8503, 4.3517).includes('pdok-luchtfoto'));                        // Brussels: PDOK stops at the Belgian border
+  // white is no data only for sources that paint outside their coverage white; transparent-edged (png32) or
+  // border-cut sources keep every white pixel (Kickline's city roofs)
+  const whiteRule = S.filter((s) => s.type !== 's2-cog' && s.whiteNoData !== false).map((s) => s.id);
+  assert.deepEqual(whiteRule, ['ign-bdortho', 'swisstopo-swissimage', 'basemap-at-ortho', 'nrw-dop', 'nsw-imagery']);
   assert.deepEqual(credit([S[1], S[S.length - 1]]), { source: 'ign-bdortho; sentinel-2', licence: `${S[1].licence}; ${S[S.length - 1].licence}`, attribution: 'Imagery: IGN BD ORTHO; Imagery: contains modified Copernicus Sentinel data' });
 });
 
@@ -194,3 +203,61 @@ test('a photo only coarse sources filled keeps their pixel size (no upsampled Se
   assert.equal(keepMpp(0.3, [ign]), 0.5);
   assert.equal(keepMpp(2, []), 2);
 });
+
+test('bake canvas: transparent and black pixels are no data; filled pixels stay; Sentinel-2 fills real white', () => {
+  const px = (...c) => Uint8Array.from(c.flat());
+  const cv = new Canvas(4, 1);
+  const a = px([10, 20, 30, 0], [0, 0, 0, 255], [200, 210, 220, 255], [90, 110, 70, 255]);
+  assert.equal(cv.put(a, 0, 0, 4, 1, true), 2);
+  assert.deepEqual([...cv.got], [0, 0, 1, 1]);
+  const b = px([60, 60, 60, 255], [61, 61, 61, 255], [1, 1, 1, 255], [1, 2, 3, 255]);
+  assert.equal(cv.put(b, 0, 0, 4, 1, true), 2);
+  assert.deepEqual([...cv.rgb.subarray(9, 12)], [90, 110, 70]);
+  const cv2 = new Canvas(1, 1); assert.equal(cv2.put(px([255, 255, 255, 255]), 0, 0, 1, 1, false), 1);
+  assert.equal(cv.share, 1);
+});
+
+test('bake canvas: white outside the country is no data, white roofs inside a photo stay', () => {
+  const W = 64, H = 64, B = WHITE_BLOCK;
+  // left half = outside the country (white), right half = city photo with white roofs and glints
+  const img = new Uint8Array(W * H * 4);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const s = (y * W + x) * 4, out = x < 32;
+    const roof = !out && x >= 50 && x < 62 && y >= 26 && y < 38;         // 12x12 white roof across two blocks
+    const glint = !out && (x * 7 + y * 13) % 29 === 0;                    // scattered bright pixels
+    const v = out || roof || glint ? [255, 255, 252] : [70 + (x % 9), 90, 60 + (y % 7)];
+    img.set([...v, 255], s);
+  }
+  const cv = new Canvas(W, H), added = cv.put(img, 0, 0, W, H, true);
+  const got = (x, y) => cv.got[y * W + x];
+  // every outside pixel left for the next source, fringe included
+  for (let y = 0; y < H; y++) for (let x = 0; x < 32; x++) assert.equal(got(x, y), 0, `outside ${x},${y}`);
+  // every photo pixel kept: roof, glints and ground (the block next to the white half is fringe only for near-white)
+  let lost = 0;
+  for (let y = 0; y < H; y++) for (let x = 32; x < W; x++) if (!got(x, y)) lost++;
+  const fringeWhite = [...Array(H)].reduce((n, _, y) => n + [...Array(B)].filter((_, i) => (((32 + i) * 7 + y * 13) % 29 === 0)).length, 0);
+  assert.equal(lost, fringeWhite, 'only near-white pixels in the block touching the white area are dropped');
+  for (let y = 26; y < 38; y++) for (let x = 50; x < 62; x++) assert.equal(got(x, y), 1, `roof ${x},${y}`);
+  assert.equal(added, 32 * H - lost);
+  // a photo that is all white roof (one block) with ground round it stays whole
+  const mask = whiteMask(img.map((v, i) => (i % 4 === 3 ? 255 : (Math.floor(i / 4) % W) < 32 ? 80 : v)), W, H);
+  assert.equal(mask.at(55, 30), 0, 'a roof no bigger than a block never makes a white block');
+  // a big white warehouse roof (48x48, whole white blocks) in the middle of a city photo stays too
+  const N = 128, city = new Uint8Array(N * N * 4);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const roof = x >= 40 && x < 88 && y >= 40 && y < 88;
+    city.set(roof ? [255, 255, 255, 255] : [80, 95, 70, 255], (y * N + x) * 4);
+  }
+  const cc = new Canvas(N, N);
+  assert.equal(cc.put(city, 0, 0, N, N, true), N * N, 'warehouse roof kept');
+  // white held back that no later source fills (clipped glacier snow) goes back in, as it was
+  const snow = new Canvas(32, 32), white = new Uint8Array(32 * 32 * 4).fill(255);
+  assert.equal(snow.put(white, 0, 0, 32, 32, true), 0);
+  const s2 = new Uint8Array(32 * 32 * 4); for (let i = 0; i < 16 * 32; i++) s2.set([90, 100, 80, 255], i * 4);
+  assert.equal(snow.put(s2, 0, 0, 32, 32, false), 16 * 32, 'the next source fills the top half');
+  assert.equal(snow.restore(), 16 * 32);
+  assert.equal(snow.share, 1);
+  assert.deepEqual([...snow.rgb.subarray(0, 3)], [90, 100, 80]);
+  assert.deepEqual([...snow.rgb.subarray(31 * 32 * 3, 31 * 32 * 3 + 3)], [255, 255, 255]);
+});
+

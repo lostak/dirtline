@@ -57,19 +57,77 @@ async function pool(items, n, fn) {
 }
 
 // The picture being built: RGB plus which pixels are filled.
-class Canvas {
-  constructor(w, h) { this.w = w; this.h = h; this.rgb = Buffer.alloc(w * h * 3); this.got = new Uint8Array(w * h); this.n = 0; }
+// at or above this in all three channels a pixel is near-white
+export const WHITE = 248;
+// White counts as no data only where a whole block is white: IGN and basemap.at paint everything outside their
+// country white (Dec 20 bake), but a 0.5 m city photo has white roofs, painted concrete and glints that must stay
+// (a Sentinel blotch there marks the photo sentinel-filled and Kickline drops it). A block is white when at least
+// WHITE_SHARE of its opaque pixels are near-white; near-white pixels in blocks touching a white block are no data
+// too, so the country edge has no white fringe. Only white blocks joined to the edge of the picture count: the
+// outside of a country runs off the edge, a big white warehouse roof in the middle of a city does not. White that is
+// held back and that no later source fills (clipped glacier snow: Sentinel-2 masks snow) goes back in at the end.
+export const WHITE_BLOCK = 16, WHITE_SHARE = 0.98;
+const near = (a, s) => a[s] >= WHITE && a[s + 1] >= WHITE && a[s + 2] >= WHITE;
+export function whiteMask(rgba, cw, ch) {
+  const bw = Math.ceil(cw / WHITE_BLOCK), bh = Math.ceil(ch / WHITE_BLOCK), blk = new Uint8Array(bw * bh);
+  for (let by = 0; by < bh; by++) for (let bx = 0; bx < bw; bx++) {
+    let n = 0, w = 0;
+    for (let y = by * WHITE_BLOCK; y < Math.min(ch, (by + 1) * WHITE_BLOCK); y++) for (let x = bx * WHITE_BLOCK; x < Math.min(cw, (bx + 1) * WHITE_BLOCK); x++) {
+      const s = (y * cw + x) * 4; if (rgba[s + 3] < 128) continue;
+      n++; if (near(rgba, s)) w++;
+    }
+    blk[by * bw + bx] = n > 0 && w >= WHITE_SHARE * n ? 1 : 0;
+  }
+  // keep the white blocks reachable from the picture's edge
+  const keep = new Uint8Array(bw * bh), todo = [];
+  for (let i = 0; i < bw * bh; i++) {
+    const x = i % bw, y = (i / bw) | 0;
+    if (blk[i] && (x === 0 || y === 0 || x === bw - 1 || y === bh - 1)) { keep[i] = 1; todo.push(i); }
+  }
+  while (todo.length) {
+    const i = todo.pop(), x = i % bw, y = (i / bw) | 0;
+    for (const [nx, ny] of [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]]) {
+      const j = ny * bw + nx;
+      if (nx >= 0 && ny >= 0 && nx < bw && ny < bh && blk[j] && !keep[j]) { keep[j] = 1; todo.push(j); }
+    }
+  }
+  blk.set(keep);
+  // 1 = white block, 2 = touches one (its near-white pixels are fringe)
+  const out = blk.slice();
+  for (let by = 0; by < bh; by++) for (let bx = 0; bx < bw; bx++) {
+    if (blk[by * bw + bx]) continue;
+    for (let dy = -1; dy <= 1 && !out[by * bw + bx]; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const x = bx + dx, y = by + dy;
+      if (x >= 0 && y >= 0 && x < bw && y < bh && blk[y * bw + x]) { out[by * bw + bx] = 2; break; }
+    }
+  }
+  return { bw, at: (x, y) => out[((y / WHITE_BLOCK) | 0) * bw + ((x / WHITE_BLOCK) | 0)] };
+}
+export class Canvas {
+  constructor(w, h) { this.w = w; this.h = h; this.rgb = Buffer.alloc(w * h * 3); this.got = new Uint8Array(w * h); this.n = 0; this.held = new Uint8Array(w * h); this.heldN = 0; }
   get share() { return this.n / (this.w * this.h); }
-  // RGBA pixels (cw x ch) placed at (px, py): fill the empty ones that are opaque and not pure black (no data)
-  put(rgba, px, py, cw, ch) {
+  // RGBA pixels (cw x ch) placed at (px, py): fill the empty ones that are opaque and not pure black (no data).
+  // white: near-white in white blocks (and their fringe) is no data too, see whiteMask
+  put(rgba, px, py, cw, ch, white = false) {
+    const m = white ? whiteMask(rgba, cw, ch) : null;
     let added = 0;
     for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
       const k = ((py + y) * this.w + px + x), s = (y * cw + x) * 4;
       if (this.got[k] || rgba[s + 3] < 128 || (rgba[s] | rgba[s + 1] | rgba[s + 2]) === 0) continue;
+      if (m && near(rgba, s) && m.at(x, y)) {
+        if (!this.held[k]) { this.held[k] = 1; this.heldN++; this.rgb[k * 3] = rgba[s]; this.rgb[k * 3 + 1] = rgba[s + 1]; this.rgb[k * 3 + 2] = rgba[s + 2]; }
+        continue;
+      }
       this.rgb[k * 3] = rgba[s]; this.rgb[k * 3 + 1] = rgba[s + 1]; this.rgb[k * 3 + 2] = rgba[s + 2];
       this.got[k] = 1; added++;
     }
     this.n += added; return added;
+  }
+  // white held back as no data that nothing else filled is put back (its colour is already in rgb)
+  restore() {
+    let n = 0;
+    for (let k = 0; k < this.got.length; k++) if (this.held[k] && !this.got[k]) { this.got[k] = 1; n++; }
+    this.n += n; return n;
   }
   // chunks with no empty pixel need no request
   full(px, py, cw, ch) {
@@ -96,7 +154,7 @@ async function fillChunk(src, cv, c, log, depth = 0) {
   }
   if (!buf) return 0;
   const raw = await sharp(buf).ensureAlpha().resize(c.w, c.h, { fit: 'fill' }).raw().toBuffer();
-  return cv.put(raw, c.px, c.py, c.w, c.h);
+  return cv.put(raw, c.px, c.py, c.w, c.h, src.whiteNoData !== false);
 }
 async function fillExport(src, cv, bbox, log = () => {}) {
   let added = 0;
@@ -121,7 +179,7 @@ async function fillXyz(src, cv, bbox) {
   const left = Math.max(0, Math.round((bbox[0] - p.box[0]) * fx)), top = Math.max(0, Math.round((p.box[3] - bbox[3]) * fy));
   const width = Math.min(W - left, Math.round((bbox[2] - bbox[0]) * fx)), height = Math.min(H - top, Math.round((bbox[3] - bbox[1]) * fy));
   const raw = await sharp(mosaic, { raw: { width: W, height: H, channels: 4 } }).extract({ left, top, width, height }).resize(cv.w, cv.h, { fit: 'fill' }).raw().toBuffer();
-  return cv.put(raw, 0, 0, cv.w, cv.h);
+  return cv.put(raw, 0, 0, cv.w, cv.h, src.whiteNoData !== false);
 }
 
 // ---- Sentinel-2 L2A: summer scenes from the AWS open-data bucket, cloud-masked by the scene classification ----
@@ -140,7 +198,7 @@ async function s2Items(src, g, lat, years) {
     const p = JSON.parse(j).properties || {};
     return { dir, id, date: String(p.datetime || '').slice(0, 10), epsg: p['proj:epsg'], cloud: p['eo:cloud_cover'] ?? 100, snow: p['s2:snow_ice_percentage'] ?? 0, nodata: p['s2:nodata_pixel_percentage'] ?? 0 };
   });
-  return items.filter((i) => i && i.epsg && i.nodata < 95).map((i) => ({ ...i, score: i.cloud + 0.5 * i.snow + 0.05 * i.nodata }));
+  return items.filter((i) => i && i.epsg && i.nodata < 95).map((i) => ({ ...i, score: i.cloud + 0.5 * i.snow + 0.2 * i.nodata }));
 }
 // UTM coordinates of every output pixel centre for a zone (cached: the same zone serves several granules)
 function utmGrid(cv, bbox, epsg, cache) {
@@ -217,7 +275,7 @@ async function fillS2(src, cv, bbox, job, log) {
   const year = new Date().getUTCFullYear(), years = [year - 1, year - 2];
   let items = [];
   for (const g of grans) {
-    const its = (await s2Items(src, g, job.lat, years)).sort((a, b) => a.score - b.score).slice(0, 6);
+    const its = (await s2Items(src, g, job.lat, years)).sort((a, b) => a.score - b.score).slice(0, 10);
     items.push(...its);
   }
   items.sort((a, b) => a.score - b.score);
@@ -245,22 +303,24 @@ async function bake(job, sources, opts, made, log) {
   if (redundant(j, made)) { log(`${job.id}: skipped (a bigger image of ${job.group} already has these pixels)`); return null; }
   const out = path.join(opts.out, `${job.id}.jpg`);
   if (opts.skipExisting && fs.existsSync(out) && fs.existsSync(out.replace(/\.jpg$/, '.json'))) { const m = JSON.parse(fs.readFileSync(out.replace(/\.jpg$/, '.json'), 'utf8')); made.push({ ...m, group: job.group }); return m; }
-  const cv = new Canvas(p.w, p.h), used = [];
+  const cv = new Canvas(p.w, p.h), used = [], heldBy = [];
   let taken = [];
   for (const src of want) {
     if (cv.share > 0.9999) break;
     if (opts.only && !opts.only.includes(src.id)) continue;
     const t0 = Date.now();
     try {
-      const before = cv.n;
+      const before = cv.n, heldBefore = cv.heldN;
       if (src.type === 's2-cog') taken = (await fillS2(src, cv, p.bbox, j, log)).dates;
       else if (src.type === 'xyz') await fillXyz(src, cv, p.bbox);
       else await fillExport(src, cv, p.bbox, log);
       const got = (cv.n - before) / (cv.w * cv.h);
       log(`  ${src.id}: +${(got * 100).toFixed(1)}% in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
       if (got > 0) used.push(src);
+      if (cv.heldN > heldBefore) heldBy.push(src);
     } catch (e) { log(`  ${src.id}: FAILED ${e.message}`); }
   }
+  if (cv.restore()) for (const src of heldBy) if (!used.includes(src)) used.push(src);
   if (!used.length) { log(`${job.id}: no imagery`); return null; }
   // unfilled pixels (open sea past the last granule): a dark water tone rather than black
   for (let k = 0; k < cv.got.length; k++) if (!cv.got[k]) { cv.rgb[k * 3] = 28; cv.rgb[k * 3 + 1] = 52; cv.rgb[k * 3 + 2] = 66; }

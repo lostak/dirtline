@@ -25,7 +25,8 @@
       "probe": [
         38.5815,
         -109.52
-      ]
+      ],
+      "whiteNoData": false
     },
     {
       "id": "ign-bdortho",
@@ -199,7 +200,8 @@
       "probe": [
         40.3997,
         -3.7197
-      ]
+      ],
+      "whiteNoData": false
     },
     {
       "id": "pdok-luchtfoto",
@@ -229,7 +231,8 @@
       "probe": [
         51.9178,
         4.4744
-      ]
+      ],
+      "whiteNoData": false
     },
     {
       "id": "cuzk-ortofoto",
@@ -253,7 +256,8 @@
       "probe": [
         50.0975,
         14.4367
-      ]
+      ],
+      "whiteNoData": false
     },
     {
       "id": "sentinel-2",
