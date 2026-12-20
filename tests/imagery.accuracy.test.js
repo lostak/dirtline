@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { tileBox, spotBox, cutRect, cutsFor, creditsAt, bakedList, mercX, mercY, latOf, lonOf, C } from '../src/baked.js';
 import { pxToLat, pxToLon } from '../src/geo.js';
-import { utm, mgrsSquare, granulesFor, plan, reaches, sourcesFor, chunks, exportUrl, xyzPlan, xyzUrl, credit, dirtlineJobs, redundant, DIRTLINE_LEVELS, summer } from '../scripts/imagery/geo.mjs';
+import { keepMpp, utm, mgrsSquare, granulesFor, plan, reaches, sourcesFor, chunks, exportUrl, xyzPlan, xyzUrl, credit, dirtlineJobs, redundant, DIRTLINE_LEVELS, summer } from '../scripts/imagery/geo.mjs';
 import { s2Tone, matchGain, writeIndex } from '../scripts/bake-imagery.mjs';
 import { FEATURED } from '../src/spots.js';
 
@@ -183,4 +183,13 @@ test('trail map: a baked photo sits over its own ground in the local frame', asy
   const nw = f.toGeo(r.x0, r.z0), se = f.toGeo(r.x1, r.z1);
   near(nw.lat, latOf(bb[3]), 1e-9, 'north'); near(nw.lon, lonOf(bb[0]), 1e-9, 'west'); near(se.lat, latOf(bb[1]), 1e-9, 'south'); near(se.lon, lonOf(bb[2]), 1e-9, 'east');
   near(r.x1 - r.x0, 12000, 30, 'about 12 km across'); assert.ok(r.z1 > r.z0, 'north is up (smaller z)');
+});
+
+test('a photo only coarse sources filled keeps their pixel size (no upsampled Sentinel-2 at 1.5 m)', () => {
+  const naip = { best: 0.6 }, s2 = { best: 10 }, ign = { best: 0.5 };
+  assert.equal(keepMpp(1.4648, [s2]), 10, 'Quebec inside the USGS box: only Sentinel-2 came');
+  assert.equal(keepMpp(1.4648, [naip, s2]), 1.4648, 'aerial for part of it: keep the fine pixels');
+  assert.equal(keepMpp(62.5, [s2]), 62.5, 'already coarser than every source');
+  assert.equal(keepMpp(0.3, [ign]), 0.5);
+  assert.equal(keepMpp(2, []), 2);
 });

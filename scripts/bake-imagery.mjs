@@ -13,7 +13,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { plan, sourcesFor, chunks, exportUrl, xyzPlan, xyzUrl, credit, granulesFor, summer, utm, dirtlineJobs, redundant, reaches, spotBox } from './imagery/geo.mjs';
+import { keepMpp, plan, sourcesFor, chunks, exportUrl, xyzPlan, xyzUrl, credit, granulesFor, summer, utm, dirtlineJobs, redundant, reaches, spotBox } from './imagery/geo.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const UA = 'dirtline-imagery-bake/1 (+https://github.com/lostak/dirtline)';
@@ -42,11 +42,13 @@ async function get(url, { tries = 3, ms = 90000, text = false } = {}) {
     try {
       const r = await fetch(url, { headers: { 'user-agent': UA }, signal: ctrl.signal });
       if (r.status === 404) return null;
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      if (!r.ok) { const e = new Error(`HTTP ${r.status}`); e.status = r.status; if (r.status < 500 && r.status !== 429) { e.final = true; throw e; } throw e; }
       return text ? await r.text() : Buffer.from(await r.arrayBuffer());
-    } catch (e) { err = e; await new Promise((res) => setTimeout(res, 1500 * 2 ** i)); } finally { clearTimeout(t); }
+    } catch (e) { err = e; if (e.final) break; await new Promise((res) => setTimeout(res, 1500 * 2 ** i)); } finally { clearTimeout(t); }
   }
-  throw new Error(`${url.slice(0, 120)}: ${err && err.message}`);
+  const out = new Error(`${url.slice(0, 120)}: ${err && err.message}`);
+  out.status = err && err.status;   // undefined: a timeout or a dropped connection
+  throw out;
 }
 async function pool(items, n, fn) {
   const out = new Array(items.length); let i = 0;
@@ -77,15 +79,28 @@ class Canvas {
 }
 
 // ---- export-style sources (ArcGIS, WMS): one request per chunk ----
-async function fillExport(src, cv, bbox) {
-  let added = 0;
-  for (const c of chunks(bbox, cv.w, cv.h, src.maxPx || 2048)) {
-    if (cv.full(c.px, c.py, c.w, c.h) || !reaches(src, c.bbox)) continue;
-    const buf = await get(exportUrl(src, c.bbox, c.w, c.h));
-    if (!buf) continue;
-    const raw = await sharp(buf).ensureAlpha().resize(c.w, c.h, { fit: 'fill' }).raw().toBuffer();
-    added += cv.put(raw, c.px, c.py, c.w, c.h);
+// A chunk the server times out on (big exports of a wide area: USGS answered 504) is asked for again as four
+// smaller ones; what still fails is left to the next source, the rest of this one's chunks still come.
+async function fillChunk(src, cv, c, log, depth = 0) {
+  if (cv.full(c.px, c.py, c.w, c.h) || !reaches(src, c.bbox)) return 0;
+  let buf;
+  try { buf = await get(exportUrl(src, c.bbox, c.w, c.h), { tries: 4 }); } catch (e) {
+    // smaller pieces help a server that timed out (5xx, no answer), not one that refused (4xx)
+    if (depth < 2 && c.w >= 256 && c.h >= 256 && !(e.status >= 400 && e.status < 500)) {
+      let n = 0;
+      for (const q of chunks(c.bbox, c.w, c.h, Math.ceil(Math.max(c.w, c.h) / 2))) n += await fillChunk(src, cv, { ...q, px: c.px + q.px, py: c.py + q.py }, log, depth + 1);
+      return n;
+    }
+    log(`  ${src.id}: chunk ${c.w}x${c.h} at ${c.px},${c.py} failed (${e.message.slice(-40)})`);
+    return 0;
   }
+  if (!buf) return 0;
+  const raw = await sharp(buf).ensureAlpha().resize(c.w, c.h, { fit: 'fill' }).raw().toBuffer();
+  return cv.put(raw, c.px, c.py, c.w, c.h);
+}
+async function fillExport(src, cv, bbox, log = () => {}) {
+  let added = 0;
+  for (const c of chunks(bbox, cv.w, cv.h, src.maxPx || 2048)) added += await fillChunk(src, cv, c, log);
   return added;
 }
 
@@ -240,7 +255,7 @@ async function bake(job, sources, opts, made, log) {
       const before = cv.n;
       if (src.type === 's2-cog') taken = (await fillS2(src, cv, p.bbox, j, log)).dates;
       else if (src.type === 'xyz') await fillXyz(src, cv, p.bbox);
-      else await fillExport(src, cv, p.bbox);
+      else await fillExport(src, cv, p.bbox, log);
       const got = (cv.n - before) / (cv.w * cv.h);
       log(`  ${src.id}: +${(got * 100).toFixed(1)}% in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
       if (got > 0) used.push(src);
@@ -249,8 +264,18 @@ async function bake(job, sources, opts, made, log) {
   if (!used.length) { log(`${job.id}: no imagery`); return null; }
   // unfilled pixels (open sea past the last granule): a dark water tone rather than black
   for (let k = 0; k < cv.got.length; k++) if (!cv.got[k]) { cv.rgb[k * 3] = 28; cv.rgb[k * 3 + 1] = 52; cv.rgb[k * 3 + 2] = 66; }
+  // a fine source reached the box but gave nothing (Quebec inside the USGS box): only coarse pixels came, so the
+  // photo shrinks to them instead of shipping upsampled Sentinel-2, and may turn out redundant
+  let rgb = cv.rgb;
+  const keep = keepMpp(p.mpp, used);
+  if (keep > p.mpp * 1.01) {
+    const q = plan({ ...job, mpp: keep });
+    if (redundant({ ...job, ...q }, made)) { log(`${job.id}: skipped (only ${keep} m imagery here, which a bigger image of ${job.group} has)`); return null; }
+    rgb = await sharp(cv.rgb, { raw: { width: p.w, height: p.h, channels: 3 } }).resize(q.w, q.h, { fit: 'fill', kernel: 'lanczos3' }).raw().toBuffer();
+    Object.assign(p, q);
+  }
   fs.mkdirSync(opts.out, { recursive: true });
-  await sharp(cv.rgb, { raw: { width: p.w, height: p.h, channels: 3 } }).jpeg({ quality: opts.quality, mozjpeg: true }).toFile(out);
+  await sharp(rgb, { raw: { width: p.w, height: p.h, channels: 3 } }).jpeg({ quality: opts.quality, mozjpeg: true }).toFile(out);
   const side = {
     v: 1, id: job.id, ...credit(used), crs: 'EPSG:3857', bbox: p.bbox.map((v) => Number(v.toFixed(2))), w: p.w, h: p.h, mpp: Number(p.mpp.toFixed(4)),
     date: new Date().toISOString().slice(0, 10), ...(taken.length ? { taken: [taken[0], taken[taken.length - 1]] } : {}), filled: Number(cv.share.toFixed(4)),

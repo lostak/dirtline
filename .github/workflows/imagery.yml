@@ -12,11 +12,11 @@ on:
     paths: ['scripts/bake-imagery.mjs', 'scripts/imagery/**', '.github/workflows/imagery.yml']
 permissions:
   contents: write
-concurrency:
-  group: imagery-${{ github.ref }}
-  cancel-in-progress: true
 jobs:
   probe:
+    concurrency:
+      group: imagery-probe-${{ github.ref }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -30,7 +30,11 @@ jobs:
         with: { name: imagery-probe, path: dist/probe, retention-days: 14 }
   bake:
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[bake]')
-    needs: probe
+    # one bake at a time, never cancelled by a later push (a registry edit landing on main cancelled the first
+    # full bake two thirds in, Dec 20)
+    concurrency:
+      group: imagery-bake
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 240
     steps:
