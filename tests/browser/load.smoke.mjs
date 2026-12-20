@@ -90,18 +90,19 @@ try {
   assert.ok(first.dressed, 'the trail at the start is dressed when riding starts');
   // the dressing keeps filling in while riding: every chunk near the rider gets its full version
   // (waits on progress, not the clock: hosted CI draws ~1 frame a second and far versions trickle in one a frame, so
-  // a fixed 60 s ran out there; it fails only when no chunk gets its version for 30 s)
-  for (let left = Infinity, at = Date.now(); ;) {
-    const n = await first.page.evaluate(async () => {
+  // a fixed 60 s ran out there; it fails only when no new version gets built for 30 s. Tiles still streaming in add
+  // chunks to do, so the number left can hover while work goes on: progress = more versions built, or fewer left)
+  for (let left = Infinity, most = -1, at = Date.now(); ;) {
+    const { n, built } = await first.page.evaluate(async () => {
       const { DRESS, rectDist } = await import('./src/lod.js');
       const d = window.__dirtline, w = d.world, x = d.bike.p.x, z = d.bike.p.z;
-      if (!w.dressWant) return 0;
-      let n = 0; for (const t of w.tiles.values()) for (const ch of t.dress || []) if ((rectDist(ch.b, x, z) < DRESS.near ? 0 : 1) !== ch.lod) n++;
-      return Math.max(1, n);
+      let n = 0, built = 0;
+      for (const t of w.tiles.values()) for (const ch of t.dress || []) { built += ch.built[0] + ch.built[1]; if ((rectDist(ch.b, x, z) < DRESS.near ? 0 : 1) !== ch.lod) n++; }
+      return { n: w.dressWant ? Math.max(1, n) : 0, built };
     });
     if (!n) break;
-    if (n < left) { left = n; at = Date.now(); }
-    assert.ok(Date.now() - at < 30000, `dressing stalled: ${n} chunks without their version for 30 s`);
+    if (n < left || built > most) { left = Math.min(left, n); most = Math.max(most, built); at = Date.now(); }
+    assert.ok(Date.now() - at < 30000, `dressing stalled: ${n} chunks without their version, none built for 30 s`);
     await first.page.waitForTimeout(1000);
   }
 
