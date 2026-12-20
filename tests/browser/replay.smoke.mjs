@@ -251,6 +251,15 @@ try {
     assert.equal(await page.evaluate(() => document.getElementById('result').classList.contains('hide')), true, 'result card out of the way');
     await page.click('#rpClose');
     assert.equal(await page.evaluate(() => document.getElementById('result').classList.contains('hide')), false, 'result card back after the replay');
+    // jumping to another rider (Riders: go to) ends a timed run: landing at the trail's finish is no finish
+    await page.click('#resAgain');
+    await page.waitForFunction(() => { const r = window.__dirtline.ride.run; return r && !window.__dirtline.ride.hold; }, null, { timeout: 60000 });
+    const runs = await page.evaluate(() => window.__dirtline.progress.stats.runs);
+    await page.evaluate(() => { const d = window.__dirtline, p = d.ride.run.route.pts, e = p[p.length - 2]; d.together.h.teleport(e.x, e.z, 0); });
+    await page.waitForTimeout(4000);
+    assert.equal(await page.evaluate(() => window.__dirtline.ride.run), null, 'the run ended with the jump');
+    assert.equal(await page.evaluate(() => document.getElementById('result').classList.contains('hide')), true, 'no result card for it');
+    assert.equal(await page.evaluate(() => window.__dirtline.progress.stats.runs), runs, 'no run counted');
     await page.context().close();
     console.log(`replay desktop ok: ${matched} frames matched the live bike, run ${fmtTime(lr.time)} replayed in full`);
   }

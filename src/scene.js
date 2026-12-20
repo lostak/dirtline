@@ -5,6 +5,8 @@ import { setClouds, driftClouds } from './cloudshade.js';
 import { MIST, MIST_P, MIST_GLSL, setMist } from './mist.js';
 import { installTerrainShade } from './terrainshade.js';
 installTerrainShade();   // after the cloud shadows: it hooks in beside them
+import { installTreeShade } from './treeshade.js';
+installTreeShade();      // after the terrain shadows: trees' shadows and the canopy's shade over the forest floor
 import { FARV } from './farview.js';
 
 // Aerial perspective: haze builds linearly with distance (exp, not exp2), so ridges a few km away already

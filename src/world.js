@@ -32,7 +32,7 @@ export const RIBBON_LIFT = 0.025;
 export const QUALITY = {
   // seg: grid per ring (2^k; the mesh itself is adaptive, src/rtin.js). tol: metres off the true ground allowed
   // near the rider, and per metre of distance beyond (0.0012 ≈ 1 px at 1080p and a 56° view)
-  low: { radius: 2, seg: [256, 128, 32, 16], tol: [0.05, 0.0028], treeChunks: 1, img: [2, 1, 0, 0], treeRings: 1, treeMax: 1400, treeSpacing: 9, shadows: false, dpr: 1.0, aniso: 4, backdrop: 1, shade: false, far: 0, forest: FOREST.low, crags: CRAGS.low, rocksR: 30 },
+  low: { radius: 2, seg: [256, 128, 32, 16], tol: [0.05, 0.0028], treeChunks: 1, img: [2, 1, 0, 0], treeRings: 1, treeMax: 1400, treeSpacing: 9, shadows: false, dpr: 1.0, aniso: 4, backdrop: 1, shade: true, far: 0, forest: FOREST.low, crags: CRAGS.low, rocksR: 30 },
   medium: { radius: 2, seg: [256, 256, 64, 32], tol: [0.045, 0.0018], img: [2, 2, 1, 0], treeRings: 1, treeMax: 2600, treeSpacing: 7.5, shadows: false, dpr: 1.5, aniso: 8, backdrop: 1, shade: true, far: 1, post: true, cover: true, forest: FOREST.medium, crags: CRAGS.medium, rocksR: 45 },
   high: { radius: 3, seg: [256, 256, 64, 32], tol: [0.04, 0.0012], img: [3, 2, 1, 0], treeRings: 1, treeMax: 4500, treeSpacing: 6.5, shadows: true, dpr: 2, aniso: 8, backdrop: 1, shade: true, far: 2, post: true, cover: true, forest: FOREST.high, crags: CRAGS.high, rocksR: 65 },
 };
@@ -931,7 +931,7 @@ export class World {
       im.computeBoundingSphere();
       grp.add(im);
     }
-    this.root.add(grp); t.trees = grp;
+    this.root.add(grp); t.trees = grp; t.treeKind = sp.slice(0, n);
     this.indexTrees(t);
     this.stats.trees += n; t.treeN = n;
   }
@@ -948,6 +948,17 @@ export class World {
     for (let i = 0; i < a.length; i += 4) this.treeGrid.delete(Math.floor(a[i] / 8) * 73856093 ^ Math.floor(a[i + 1] / 8) * 19349663);
     t.treePts = null;
   }
+  // every drawn tree in the box: fn(x, y, z, scale, kind 0 conifer / 1 broadleaf) (y: the ground at its foot).
+  // For the tree shadows (src/treeshade.js): the tiles' trees and the forest ring's.
+  eachTree(x0, x1, z0, z1, fn) {
+    for (const t of this.tiles.values()) {
+      const a = t.treePts, kd = t.treeKind; if (!a || !t.trees) continue;
+      const b = t.bounds; if (b && (b[1] < x0 || b[0] > x1 || b[3] < z0 || b[2] > z1)) continue;
+      for (let i = 0, k = 0; i < a.length; i += 4, k++) { const x = a[i], z = a[i + 1]; if (x >= x0 && x <= x1 && z >= z0 && z <= z1) fn(x, a[i + 2], z, a[i + 3], kd ? kd[k] : 0); }
+    }
+    if (this.forest) this.forest.eachTree(x0, x1, z0, z1, fn);
+  }
+  treeCount() { return this.stats.trees + (this.forest ? this.forest.count : 0); }
   nearLift(x, z, d) {
     for (const l of this.lifts) for (let i = 1; i < l.pts.length; i++) {
       const a = l.pts[i - 1], b = l.pts[i], dx = b.x - a.x, dz = b.z - a.z, L = dx * dx + dz * dz;

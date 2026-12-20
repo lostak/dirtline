@@ -1,0 +1,336 @@
+// Tree shadows: every tree near the rider throws its shadow on the ground, the trail, the grass and the rider, the
+// way a real forest does. Midday gives pools of shade under the crowns; golden hour lays long stripes of trunk
+// and crown across the trail; under a dense canopy the floor is in shade with flecks of sun coming through the
+// gaps (they drift as the leaves move). Under the crowns the sky is mostly hidden too, so the forest floor gets
+// less sky light than a meadow: it reads as the inside of a forest, not a lawn with trees standing on it.
+//
+// The game's shadow map only reaches a few metres round the rider and drawing thousands of trees into it every
+// frame is too slow for phones. Instead the crowns' shadows are cast once onto the ground, on the CPU, into a
+// texture round the rider (0.5 m texels, ~256 m across), and redone when the rider has travelled a stretch or
+// the sun moves. Each crown is a stack of discs along its height (the drawn tree's outline); a disc's shadow
+// lands where the sun's ray through it meets the ground (slopes included), and consecutive discs join as
+// capsules. Edges are soft by the sun's own penumbra (0.53 degrees: wider the higher the branch). A point above
+// the ground (the rider, a rock) looks up the sun's ray from its own height.
+//
+// Every lit material reads it through one hook beside the cloud and terrain shadows; treeShadeAt is the JS twin.
+import * as THREE from '../vendor/three.module.min.js';
+
+export const TSH = {
+  CELL: 0.5,              // m per texel
+  N: { low: 256, medium: 384, high: 512 },   // texels a side (128 m / 192 m / 256 m): phones (Low) get them too
+  GCELL: 2,               // m per sample of the ground grid
+  MOVE: 0.14,             // rebuild once the rider is this share of the width from the centre
+  BUDGET: 1.5,            // ms a frame
+  LEAD: 2.5,              // s: a new field is centred this far ahead along the rider's travel (it takes a moment to build)
+  WAIT: 2500,             // ms: rebuild for trees that arrived since (the forest streams in), at most this often
+  GROW: 0.04,             // share more (or fewer) trees than built: that's "arrived"
+  MIN_SUN: 0.06,          // sun lower than this (sin of elevation, ~3.4 degrees): no tree shadows (the land is in terrain shade)
+  MAX_RUN: 9,             // m of shadow per m of height at most (sun ~6 degrees): longer ones are clipped
+  PEN: 0.0093,            // the sun's angular diameter (rad): penumbra width per m from the branch
+  SOFT: 0.3,              // m: least softness of an edge (needles and leaves are not a hard silhouette)
+  DENSE: [0.86, 0.8],     // share of the sun a crown stops: conifer, broadleaf
+  TRUNK: 0.95,
+  SKY: 0.5,               // share of the sky light a full canopy overhead takes away
+  SKY_DENSE: 0.75,        // one crown's share of the sky it hides (overlapping crowns hide more)
+  H_FADE: [2.5, 5],       // m above the ground: the field shades up to here, fading out (crowns and roofs are above it)
+  FLECK: 0.6,             // share of a crown's shade a sun fleck takes back
+  EDGE: 0.08,             // share of the field's width at its rim over which it fades out
+};
+
+// The crowns' outlines (height, radius) as multiples of the tree's scale, from the drawn trees (world.js
+// treeGeometries): a spruce's whorls from 1.5 to 9.2 (radius 2.4 at the bottom), a broadleaf's leaf masses round
+// (0, 5.3, 0) with radii 1.85 x 1.55 x 1.85 plus clumps. A little inside the ragged tips, which are mostly air.
+export const CROWN = [
+  { trunk: [0, 1.6, 0.15], disc: [[1.6, 2.2], [4.0, 1.6], [6.2, 1.0], [8.0, 0.45], [9.2, 0.08]] },
+  { trunk: [0, 3.7, 0.17], disc: [[3.5, 1.2], [4.3, 1.9], [5.3, 2.1], [6.3, 1.8], [7.1, 1.0]] },
+];
+const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+const sstep = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+
+// Ground heights on a square grid (GCELL), bilinear between samples; NaN where unknown.
+export class GroundGrid {
+  constructor(n, cell, x0, z0) { this.n = n; this.cell = cell; this.x0 = x0; this.z0 = z0; this.h = new Float32Array(n * n).fill(NaN); }
+  at(x, z) {
+    const n = this.n, u = (x - this.x0) / this.cell, v = (z - this.z0) / this.cell;
+    const i = Math.max(0, Math.min(n - 2, Math.floor(u))), j = Math.max(0, Math.min(n - 2, Math.floor(v)));
+    const fu = clamp01(u - i), fv = clamp01(v - j), k = j * n + i, h = this.h;
+    return (h[k] * (1 - fu) + h[k + 1] * fu) * (1 - fv) + (h[k + n] * (1 - fu) + h[k + n + 1] * fu) * fv;
+  }
+}
+
+// Where the sun's ray through (x, y, z) meets the ground: [gx, gz, drop] (drop: m fallen to get there).
+// dx, dz: m of ground the ray crosses per m it drops. g0: the ground under the point. Solves
+// y - h = ground(x - h dx, z - h dz) for the drop h by secant steps (a slope rising behind a tree shortens its
+// shadow, one falling away stretches it).
+export function castPoint(x, y, z, dx, dz, ground, g0) {
+  const F = (h) => { const g = ground(x - h * dx, z - h * dz); return y - h - (g === g ? g : g0); };
+  let h0 = 0, f0 = y - g0;
+  if (f0 <= 0) return [x, z, 0];
+  let h1 = f0, f1 = F(h1);
+  const hmax = 4 * f0 + 20;
+  for (let k = 0; k < 6 && Math.abs(f1) > 0.02; k++) {
+    let h2 = f1 === f0 ? h1 : h1 - (f1 * (h1 - h0)) / (f1 - f0);
+    if (!(h2 >= 0)) h2 = 0; else if (h2 > hmax) h2 = hmax;
+    h0 = h1; f0 = f1; h1 = h2; f1 = F(h1);
+  }
+  return [x - h1 * dx, z - h1 * dz, h1];
+}
+
+// The occlusion field: n x n texels of cell m from (x0, z0) (texel centres at x0 + (i + 0.5) cell).
+// sun: share of the sun blocked (0..1), sky: share of the sky (0..1). Built tree by tree (stamp).
+export class OccField {
+  // scratch: { tmp, touched } of an earlier field to reuse (tmp is left all zero after every fold)
+  constructor(n, cell, x0, z0, scratch = null) {
+    this.n = n; this.cell = cell; this.x0 = x0; this.z0 = z0;
+    this.sun = new Float32Array(n * n); this.sky = new Float32Array(n * n);
+    const ok = scratch && scratch.tmp.length === n * n;
+    this.tmp = ok ? scratch.tmp : new Float32Array(n * n); this.touched = ok ? scratch.touched : new Int32Array(1 << 16); this.nt = 0;
+  }
+  // one capsule (ax, az, ra) -> (bx, bz, rb) with soft edges wa / wb into tmp (max: the tree's own parts overlap)
+  capsule(ax, az, ra, wa, bx, bz, rb, wb) {
+    const { n, cell, x0, z0, tmp } = this;
+    const R = Math.max(ra, rb) + Math.max(cell, wa, wb);
+    const i0 = Math.max(0, Math.floor((Math.min(ax, bx) - R - x0) / cell)), i1 = Math.min(n - 1, Math.ceil((Math.max(ax, bx) + R - x0) / cell));
+    const j0 = Math.max(0, Math.floor((Math.min(az, bz) - R - z0) / cell)), j1 = Math.min(n - 1, Math.ceil((Math.max(az, bz) + R - z0) / cell));
+    if (i0 > i1 || j0 > j1) return;
+    const ex = bx - ax, ez = bz - az, L2 = ex * ex + ez * ez, iL = L2 > 1e-9 ? 1 / L2 : 0, dr = rb - ra, dw = wb - wa;
+    for (let j = j0; j <= j1; j++) {
+      const pz = z0 + (j + 0.5) * cell;
+      // the row's span: where the segment's z is within R of the row (the capsule's x then lies within R of it)
+      let ta = 0, tb = 1;
+      if (Math.abs(ez) > 1e-6) {
+        const t0 = (pz - R - az) / ez, t1 = (pz + R - az) / ez;
+        ta = Math.max(0, Math.min(t0, t1)); tb = Math.min(1, Math.max(t0, t1));
+        if (ta > tb) continue;
+      } else if (Math.abs(pz - az) > R) continue;
+      const xa = ax + ex * ta, xb = ax + ex * tb, rz = pz - az, row = j * n;
+      const ci0 = Math.max(i0, Math.floor((Math.min(xa, xb) - R - x0) / cell)), ci1 = Math.min(i1, Math.ceil((Math.max(xa, xb) + R - x0) / cell));
+      for (let i = ci0; i <= ci1; i++) {
+        const rx = x0 + (i + 0.5) * cell - ax;
+        let t = (rx * ex + rz * ez) * iL; t = t < 0 ? 0 : t > 1 ? 1 : t;
+        const qx = ex * t - rx, qz = ez * t - rz, d2 = qx * qx + qz * qz;
+        // an edge never sharper than a texel; a part thinner than that (a trunk) covers its share of one
+        const r = ra + dr * t, w0 = wa + dw * t, w = w0 > cell ? w0 : cell, out = r + w / 2;
+        if (d2 >= out * out) continue;
+        const inn = r - w / 2;
+        let v;
+        if (inn > 0 && d2 <= inn * inn) v = 1;   // well inside: no square root
+        else { v = (out - Math.sqrt(d2)) / w; const cap = (2 * r) / w; if (v > cap) v = cap; if (v > 1) v = 1; }
+        const k = row + i;
+        if (tmp[k] === 0 && this.nt < this.touched.length) this.touched[this.nt++] = k;
+        if (v > tmp[k]) tmp[k] = v;
+      }
+    }
+  }
+  // fold the tree's coverage (tmp) into a channel: o = 1 - (1 - o)(1 - dense * cover)
+  fold(dst, dense) {
+    const { tmp, touched } = this;
+    for (let q = 0; q < this.nt; q++) { const k = touched[q], c = tmp[k]; if (c > 0) { dst[k] = 1 - (1 - dst[k]) * (1 - dense * c); tmp[k] = 0; } }
+    this.nt = 0;
+  }
+  // a tree at (x, y, z) (y: ground at its foot), scale s, kind 0 conifer / 1 broadleaf, under sun (unit, toward it)
+  stamp(x, y, z, s, kind, sun, ground) {
+    const C = CROWN[kind] || CROWN[0];
+    // sky: the crown seen from straight below, a soft disc of its widest radius
+    let rmax = 0; for (const [, r] of C.disc) if (r > rmax) rmax = r;
+    this.capsule(x, z, rmax * s, 1.2, x, z, rmax * s, 1.2);
+    this.fold(this.sky, TSH.SKY_DENSE);
+    if (!(sun.y > TSH.MIN_SUN)) return;
+    const run = Math.min(TSH.MAX_RUN, Math.hypot(sun.x, sun.z) / sun.y), hl = Math.hypot(sun.x, sun.z) || 1;
+    const dx = (sun.x / hl) * run, dz = (sun.z / hl) * run;
+    const cast = (h) => castPoint(x, y + h * s, z, dx, dz, ground, y);
+    const soft = (hgt, base = TSH.SOFT) => base + TSH.PEN * hgt * Math.hypot(1, run);
+    // trunk: a thin line from the foot to the crown
+    const [ty0, ty1, tr] = C.trunk, a = cast(ty0), b = cast(ty1);
+    this.capsule(a[0], a[1], tr * s, soft(a[2], 0), b[0], b[1], tr * s, soft(b[2], 0));
+    this.fold(this.sun, TSH.TRUNK);
+    let p = null;
+    for (const [h, r] of C.disc) {
+      const q = cast(h), w = soft(q[2]);
+      if (p) this.capsule(p[0], p[1], p[2], p[3], q[0], q[1], r * s, w);
+      p = [q[0], q[1], r * s, w];
+    }
+    this.fold(this.sun, TSH.DENSE[kind] ?? TSH.DENSE[0]);
+  }
+  // bilinear like the texture (texel centres)
+  sample(arr, x, z) {
+    const { n, cell } = this, u = (x - this.x0) / cell - 0.5, v = (z - this.z0) / cell - 0.5;
+    const i = Math.max(0, Math.min(n - 2, Math.floor(u))), j = Math.max(0, Math.min(n - 2, Math.floor(v)));
+    const fu = clamp01(u - i), fv = clamp01(v - j), k = j * n + i;
+    return (arr[k] * (1 - fu) + arr[k + 1] * fu) * (1 - fv) + (arr[k + n] * (1 - fu) + arr[k + n + 1] * fu) * fv;
+  }
+}
+
+// How much sun and sky reach (x, y, z): [sun 0..1, sky 0..1]. JS twin of the shader's treeShade (no flecks:
+// fleck = 0 gives the crowns' full shade). sunDir: unit toward the sun.
+export function treeShadeAt(f, grid, x, y, z, sunDir, fleck = 0) {
+  if (!f) return [1, 1];
+  const w = f.n * f.cell, u = (x - f.x0) / w, v = (z - f.z0) / w;
+  if (!(u > 0 && v > 0 && u < 1 && v < 1)) return [1, 1];
+  const edge = sstep(0, TSH.EDGE, Math.min(u, v, 1 - u, 1 - v));
+  const h = Math.max(0, y - grid.at(x, z)), hf = 1 - sstep(TSH.H_FADE[0], TSH.H_FADE[1], h), k = edge * hf;
+  if (k <= 0) return [1, 1];
+  let gx = x, gz = z;
+  if (sunDir.y > TSH.MIN_SUN) { const run = Math.min(TSH.MAX_RUN, Math.hypot(sunDir.x, sunDir.z) / sunDir.y), hl = Math.hypot(sunDir.x, sunDir.z) || 1; gx = x - h * (sunDir.x / hl) * run; gz = z - h * (sunDir.z / hl) * run; }
+  const so = f.sample(f.sun, gx, gz), sk = f.sample(f.sky, x, z);
+  return [1 - so * (1 - TSH.FLECK * fleck) * k, 1 - TSH.SKY * sk * k];
+}
+
+// ---- the GLSL side: an RG8 occlusion texture (sun, sky) and an R16F ground texture, shared by every material ----
+const GLSL = `
+uniform sampler2D tTreeOcc; uniform sampler2D tTreeGround;
+uniform vec4 treeR;     // occ: x0, z0, 1 / width, on (0 / 1)
+uniform vec4 treeG;     // ground: x0, z0, 1 / width, base (heights stored relative to it)
+uniform vec4 treeS;     // sun run: dx, dz (m of ground per m of height), time (s), span (share of the texture the field fills)
+float tsHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float tsNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(tsHash(i), tsHash(i + vec2(1.0, 0.0)), f.x), mix(tsHash(i + vec2(0.0, 1.0)), tsHash(i + vec2(1.0, 1.0)), f.x), f.y); }
+// (sun, sky) reaching wp: 1 = open
+vec2 treeShade(vec3 wp) {
+  if (treeR.w <= 0.0) return vec2(1.0);
+  vec2 u = (wp.xz - treeR.xy) * treeR.z;
+  float sp = treeS.w;
+  if (u.x <= 0.0 || u.y <= 0.0 || u.x >= sp || u.y >= sp) return vec2(1.0);
+  float edge = smoothstep(0.0, ${TSH.EDGE.toFixed(3)}, min(min(u.x, u.y), min(sp - u.x, sp - u.y)) / sp);
+  float h = max(wp.y - texture2D(tTreeGround, (wp.xz - treeG.xy) * treeG.z).r - treeG.w, 0.0);
+  float k = edge * (1.0 - smoothstep(${TSH.H_FADE[0].toFixed(2)}, ${TSH.H_FADE[1].toFixed(2)}, h));
+  if (k <= 0.0) return vec2(1.0);
+  vec2 g = wp.xz - h * treeS.xy;   // the ground spot whose sun ray passes through this point
+  float so = texture2D(tTreeOcc, (g - treeR.xy) * treeR.z).r, sk = texture2D(tTreeOcc, u).g;
+  // sun flecks: gaps between the leaves let small spots of sun through; they shimmer as the crowns move
+  vec2 q = g * 1.1;
+  float n = tsNoise(q + vec2(treeS.z * 0.35, 0.0)) * 0.6 + tsNoise(q * 2.3 - vec2(0.0, treeS.z * 0.5)) * 0.4;
+  float fl = smoothstep(0.6, 0.78, n);
+  return vec2(1.0 - so * (1.0 - ${TSH.FLECK.toFixed(2)} * fl) * k, 1.0 - ${TSH.SKY.toFixed(2)} * sk * k);
+}
+`;
+function occTex(n) {
+  const t = new THREE.DataTexture(new Uint8Array(n * n * 2), n, n, THREE.RGFormat, THREE.UnsignedByteType);
+  t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearFilter; t.generateMipmaps = false;
+  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.needsUpdate = true;
+  return t;
+}
+function groundTex(n) {
+  const t = new THREE.DataTexture(new Uint16Array(n * n), n, n, THREE.RedFormat, THREE.HalfFloatType);
+  t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearFilter; t.generateMipmaps = false;
+  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.needsUpdate = true;
+  return t;
+}
+const NMAX = TSH.N.high, GN = Math.ceil((NMAX * TSH.CELL) / TSH.GCELL) + 1;
+// one texture of the largest size; a smaller field uses its corner (the rect uniform says how much)
+export const TREE_TEX = { occ: occTex(NMAX), ground: groundTex(GN) };
+export const TREE_R = new Float32Array([0, 0, 0, 0]), TREE_G = new Float32Array([0, 0, 0, 0]), TREE_S = new Float32Array([0, 0, 0, 0]);
+export const TREE_STATS = { ms: 0, builds: 0, lastMs: 0, maxFrame: 0, trees: 0 };
+
+export function installTreeShade(T = THREE) {
+  if (T.ShaderChunk.lights_pars_begin.includes('treeShade(')) return false;
+  const top = 'IncidentLight directLight;', sun = /directLight\.color \*= terrainShade\(([^;]*)\);/;
+  const sky = '#if NUM_LIGHT_PROBE_GRIDS > 0';
+  const L = T.ShaderChunk.lights_fragment_begin;
+  if (!L.includes(top) || !sun.test(L) || !L.includes(sky)) throw new Error('three lights chunk changed: tree shadows need new hooks (install terrain shadows first)');
+  T.ShaderChunk.lights_pars_begin += GLSL;
+  T.ShaderChunk.lights_fragment_begin = L
+    .replace(top, `vec2 treeSS = treeShade( ( vec4( geometryPosition - viewMatrix[ 3 ].xyz, 0.0 ) * viewMatrix ).xyz );\n${top}`)
+    .replace(sun, (m) => `${m}\n\t\tdirectLight.color *= treeSS.x;`)
+    .replace(sky, `irradiance *= treeSS.y;\n\t${sky}`);
+  for (const k of ['lambert', 'phong', 'standard', 'physical', 'toon']) {
+    const u = T.ShaderLib[k] && T.ShaderLib[k].uniforms;
+    if (!u) continue;
+    u.tTreeOcc = { value: TREE_TEX.occ }; u.tTreeGround = { value: TREE_TEX.ground };
+    u.treeR = { value: TREE_R }; u.treeG = { value: TREE_G }; u.treeS = { value: TREE_S };
+  }
+  return true;
+}
+
+// ---- the driver: keeps the field current round the rider, a slice per frame ----
+// world: ground(x, z), eachTree(x0, x1, z0, z1, fn(x, y, z, s, kind)), treeCount()
+export class TreeShade {
+  constructor(renderer) { this.r = renderer; this.job = null; this.field = null; this.grid = null; this.on = true; this.n = 0; }
+  update(world, x, z, sun, quality, now = performance.now()) {
+    const n = TSH.N[quality] || 0;
+    if (!this.on || !world || !n) { if (this.field || this.job) this.off(); return; }
+    TREE_S[2] = (now / 1000) % 600;
+    this.now = now;
+    const f = this.field, w = n * TSH.CELL;
+    // the rider's travel (m/s, smoothed): a rebuild is centred ahead, where the rider will be when it's done
+    if (this.lx !== undefined && now > this.lt) {
+      const dt = (now - this.lt) / 1000, k = Math.min(1, dt / 0.5), vx = (x - this.lx) / dt, vz = (z - this.lz) / dt;
+      if (Math.hypot(vx, vz) < 60) { this.vx += (vx - this.vx) * k; this.vz += (vz - this.vz) * k; } else { this.vx = this.vz = 0; }   // a teleport is not travel
+    } else { this.vx = this.vz = 0; }
+    this.lx = x; this.lz = z; this.lt = now;
+    const sunKey = `${sun.x.toFixed(3)},${sun.y.toFixed(3)},${sun.z.toFixed(3)}`;
+    if (!this.job) {
+      const moved = !f || Math.max(Math.abs(x - f.cx), Math.abs(z - f.cz)) > w * TSH.MOVE;
+      const count = world.treeCount ? world.treeCount() : 0;
+      const grew = now - (this.doneAt || 0) > TSH.WAIT && Math.abs(count - (this.count || 0)) > Math.max(20, (this.count || 0) * TSH.GROW);
+      if (moved || grew || this.sunKey !== sunKey || this.world !== world || this.n !== n) {
+        const lead = Math.min(w * 0.25, Math.hypot(this.vx, this.vz) * TSH.LEAD), sp = Math.hypot(this.vx, this.vz) || 1;
+        this.start(world, x + (this.vx / sp) * lead, z + (this.vz / sp) * lead, sun, sunKey, n, count);
+      }
+    }
+    if (this.job) {
+      const t0 = performance.now();
+      while (performance.now() - t0 < TSH.BUDGET) { if (this.job.it.next().done) { this.finish(); break; } }
+      const ms = performance.now() - t0;
+      TREE_STATS.ms += ms; if (ms > TREE_STATS.maxFrame) TREE_STATS.maxFrame = ms;
+      if (!this.job) TREE_STATS.lastMs = TREE_STATS.ms - this.msAtStart;
+    }
+  }
+  start(world, x, z, sun, sunKey, n, count) {
+    this.world = world; this.sunKey = sunKey; this.n = n; this.count = count; this.msAtStart = TREE_STATS.ms;
+    const cell = TSH.CELL, w = n * cell, s = { x: sun.x, y: sun.y, z: sun.z };
+    const x0 = Math.round((x - w / 2) / TSH.GCELL) * TSH.GCELL, z0 = Math.round((z - w / 2) / TSH.GCELL) * TSH.GCELL;
+    const gn = Math.ceil(w / TSH.GCELL) + 1;
+    const self = this;
+    const it = (function* () {
+      const G = new GroundGrid(gn, TSH.GCELL, x0, z0);
+      for (let j = 0; j < gn; j++) { for (let i = 0; i < gn; i++) { const v = world.ground(x0 + i * TSH.GCELL, z0 + j * TSH.GCELL); G.h[j * gn + i] = v == null ? NaN : v; } yield; }
+      let sum = 0, k = 0; for (const v of G.h) if (v === v) { sum += v; k++; }
+      const base = k ? Math.round(sum / k) : 0;
+      for (let q = 0; q < G.h.length; q++) if (!(G.h[q] === G.h[q])) G.h[q] = base;   // unknown: level (no tree stands there yet)
+      yield;
+      const F = new OccField(n, cell, x0, z0, self.scratch);
+      self.scratch = { tmp: F.tmp, touched: F.touched };
+      yield;
+      // trees whose shadow can reach the field: within it, or up to a long shadow's run beyond it
+      const run = sun.y > TSH.MIN_SUN ? Math.min(TSH.MAX_RUN, Math.hypot(sun.x, sun.z) / sun.y) : 0, M = Math.min(90, 12 + run * 10);
+      const trees = [];
+      // gathered a strip at a time (tens of thousands of tile trees are looked at)
+      for (let k = 0; k < 4; k++) { const za = z0 - M + ((w + 2 * M) * k) / 4, zb = z0 - M + ((w + 2 * M) * (k + 1)) / 4; world.eachTree(x0 - M, x0 + w + M, za, zb, (tx, ty, tz, ts, kind) => { if (tz < zb || k === 3) trees.push(tx, ty, tz, ts, kind); }); yield; }
+      const ground = (px, pz) => G.at(px, pz);
+      for (let q = 0; q < trees.length; q += 5) { F.stamp(trees[q], trees[q + 1], trees[q + 2], trees[q + 3], trees[q + 4], s, ground); yield; }
+      TREE_STATS.trees = trees.length / 5;
+      // pack: occlusion to bytes, ground to half floats (relative to base)
+      const occ = new Uint8Array(NMAX * NMAX * 2);
+      for (let j = 0; j < n; j++) { for (let i = 0, a = j * n, b = j * NMAX; i < n; i++) { occ[2 * (b + i)] = Math.round(F.sun[a + i] * 255); occ[2 * (b + i) + 1] = Math.round(F.sky[a + i] * 255); } if (j % 16 === 15) yield; }
+      const gh = new Uint16Array(GN * GN);
+      for (let j = 0; j < gn; j++) { for (let i = 0; i < gn; i++) gh[j * GN + i] = THREE.DataUtils.toHalfFloat(Math.max(-60000, Math.min(60000, G.h[j * gn + i] - base))); if (j % 32 === 31) yield; }
+      F.tmp = null; F.touched = null;
+      self.pending = { F, G, base, occ, gh, cx: x, cz: z, run, sun: s };
+    })();
+    this.job = { it };
+  }
+  finish() {
+    this.job = null; this.doneAt = this.now ?? performance.now(); TREE_STATS.builds++;
+    const p = this.pending; this.pending = null;
+    if (!p) return;
+    const { F, G } = p;
+    TREE_TEX.occ.image.data.set(p.occ); TREE_TEX.occ.needsUpdate = true;
+    TREE_TEX.ground.image.data.set(p.gh); TREE_TEX.ground.needsUpdate = true;
+    if (this.r) { this.r.initTexture(TREE_TEX.occ); this.r.initTexture(TREE_TEX.ground); }
+    // the field may fill only a corner of the texture: the rect maps world metres to that corner's uv
+    const W = NMAX * TSH.CELL;
+    TREE_R[0] = F.x0; TREE_R[1] = F.z0; TREE_R[2] = 1 / W; TREE_R[3] = 1;
+    // ground texel centres sit on the grid samples
+    const GW = GN * TSH.GCELL;
+    TREE_G[0] = G.x0 - TSH.GCELL / 2; TREE_G[1] = G.z0 - TSH.GCELL / 2; TREE_G[2] = 1 / GW; TREE_G[3] = p.base;
+    const hl = Math.hypot(p.sun.x, p.sun.z) || 1;
+    TREE_S[0] = (p.sun.x / hl) * p.run; TREE_S[1] = (p.sun.z / hl) * p.run;
+    TREE_S[3] = F.n / NMAX;
+    F.cx = p.cx; F.cz = p.cz; F.sunDir = p.sun;
+    this.field = F; this.grid = G;
+  }
+  // (sun, sky) at a point (JS twin of the shader, flecks off), for tests and the F3 overlay
+  at(x, y, z) { return this.field ? treeShadeAt(this.field, this.grid, x, y, z, this.field.sunDir) : [1, 1]; }
+  off() { this.job = null; this.field = null; this.grid = null; this.world = null; this.n = 0; TREE_R[3] = 0; }
+}

@@ -1,0 +1,91 @@
+// Forest undergrowth (src/understory.js): ferns where it's shady, shrubs at forest edges and beside trails,
+// never on a trail, jump, lake or cliff; deterministic; cheap enough for phones.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { plantUnder, fernOdds, shrubOdds, PLANT, UNDER, C, fernGeometry, shrubGeometry } from '../src/understory.js';
+
+// a world: canopy by a function, flat ground at y, a straight trail along z = 0 (width 1.2) unless none
+function world({ canopy = () => 1, y = 800, trail = true, ny = 1, blocked = () => false } = {}) {
+  return {
+    canopyAt: (x, z) => canopy(x, z), has: () => true, ground: () => y, normalY: () => ny, blocked,
+    trailEdge: (x, z) => (trail ? Math.abs(z) - 0.6 : Infinity),
+  };
+}
+const count = (w, n = 6, S = 2.3) => {
+  let f = 0, s = 0; const pts = [];
+  for (let ci = -n; ci < n; ci++) for (let cj = -n; cj < n; cj++) { const r = plantUnder(w, ci, cj, S); f += r.ferns.length / 6; s += r.shrubs.length / 6; for (const a of [r.ferns, r.shrubs]) for (let i = 0; i < a.length; i += 6) pts.push([a[i], a[i + 2]]); }
+  const sites = (2 * n * C / S) ** 2;
+  return { f, s, ferns: f / sites, shrubs: s / sites, pts };
+};
+
+test('odds: ferns need shade and give out up high; shrubs favour forest edges and trailsides', () => {
+  assert.equal(fernOdds(0.1, 800), 0);
+  assert.ok(Math.abs(fernOdds(1, 800) - PLANT.FERN) < 1e-9);
+  assert.ok(fernOdds(0.6, 800) > fernOdds(0.4, 800));
+  assert.ok(fernOdds(1, 1750) < fernOdds(1, 800) && fernOdds(1, 2100) === 0, 'subalpine: no sword ferns');
+  assert.ok(shrubOdds(PLANT.EDGE_AT, Infinity) > shrubOdds(1, Infinity) && shrubOdds(PLANT.EDGE_AT, Infinity) > shrubOdds(0.1, Infinity));
+  assert.equal(shrubOdds(0, 1.5), 0, 'open meadow: no trailside brush (no trees there either)');
+  assert.ok(shrubOdds(0.7, 1.5) > shrubOdds(0.7, Infinity) + 0.3, 'brush lines a trail through forest');
+  assert.ok(shrubOdds(0.7, 0.3) < shrubOdds(0.7, 1.5), 'the shoulder itself is not brush');
+});
+
+test('a forest floor gets ferns at its density; an open meadow gets none', () => {
+  const forest = count(world({ trail: false })), meadow = count(world({ canopy: () => 0, trail: false }));
+  assert.ok(Math.abs(forest.ferns - PLANT.FERN) < 0.05, `ferns per site ${forest.ferns.toFixed(3)}`);
+  assert.equal(meadow.f + meadow.s, 0);
+  // forest edge (half cover): more shrubs, fewer ferns than deep forest
+  const edge = count(world({ canopy: () => PLANT.EDGE_AT, trail: false }));
+  assert.ok(edge.shrubs > forest.shrubs * 3 && edge.ferns < forest.ferns, `edge shrubs ${edge.shrubs.toFixed(3)} vs ${forest.shrubs.toFixed(3)}`);
+});
+
+test('nothing grows on the trail or its shoulder; brush lines it just past', () => {
+  const r = count(world());
+  const on = r.pts.filter(([, z]) => Math.abs(z) - 0.6 < PLANT.TRAIL_GAP);
+  assert.equal(on.length, 0, `${on.length} plants on the trail`);
+  // shrubs in the strip beside the trail vs the same width deep in the forest
+  const w = world(); let side = 0, deep = 0;
+  for (let ci = -6; ci < 6; ci++) for (const cj of [-1, 0, 2, 3]) {
+    const a = plantUnder(w, ci, cj, 2.3).shrubs;
+    for (let i = 0; i < a.length; i += 6) { const e = Math.abs(a[i + 2]) - 0.6; if (e < PLANT.TRAIL_STRIP) side++; else if (e > 30 && e < 30 + PLANT.TRAIL_STRIP) deep++; }
+  }
+  assert.ok(side > deep * 3, `trailside ${side} vs deep ${deep}`);
+});
+
+test('no plants on steep ground, jumps, water or lifts', () => {
+  assert.equal(count(world({ ny: 0.5 })).f, 0);
+  assert.equal(count(world({ blocked: () => true })).f, 0);
+});
+
+test('unknown canopy: nothing planted yet, the chunk asks again', () => {
+  const r = plantUnder(world({ canopy: () => undefined }), 0, 0, 2.3);
+  assert.equal(r.ferns.length + r.shrubs.length, 0); assert.equal(r.incomplete, true);
+  assert.equal(plantUnder(world(), 0, 0, 2.3).incomplete, false);
+});
+
+test('deterministic: the same chunk plants the same plants (no shuffling when revisited)', () => {
+  const a = plantUnder(world(), 3, -2, 2.3), b = plantUnder(world(), 3, -2, 2.3);
+  assert.deepEqual([...a.ferns], [...b.ferns]); assert.deepEqual([...a.shrubs], [...b.shrubs]);
+  // every plant at its chunk (a site's jitter may reach a little past the far edge; no site is in two chunks)
+  for (const arr of [a.ferns, a.shrubs]) for (let i = 0; i < arr.length; i += 6) assert.ok(arr[i] >= 3 * C && arr[i] < 4 * C + 2.3 && arr[i + 2] >= -2 * C && arr[i + 2] < -C + 2.3);
+  const n = new Set(); let tot = 0;
+  for (let ci = 0; ci < 3; ci++) for (let cj = 0; cj < 3; cj++) { const r = plantUnder(world(), ci, cj, 2.3); for (let i = 0; i < r.ferns.length; i += 6) { n.add(`${r.ferns[i]},${r.ferns[i + 2]}`); tot++; } }
+  assert.equal(n.size, tot, 'no fern planted twice by neighbouring chunks');
+});
+
+test('cheap enough for phones: triangles per plant and the worst-case ring on each quality', () => {
+  const f = fernGeometry().attributes.position.count / 3, s = shrubGeometry().attributes.position.count / 3;
+  assert.ok(f <= 90 && s <= 90, `fern ${f}, shrub ${s} tris`);
+  // full canopy everywhere: ferns at PLANT.FERN of the sites in the ring
+  const worst = (q) => Math.PI * (q.R / q.S) ** 2 * (PLANT.FERN * f + (PLANT.SHRUB_IN + 0.05) * s);
+  assert.ok(worst(UNDER.low) < 30000, `low ${worst(UNDER.low) | 0}`);
+  assert.ok(worst(UNDER.high) < 160000, `high ${worst(UNDER.high) | 0}`);
+});
+
+test('fern and shrub sizes: knee-to-waist high, about as wide as tall', () => {
+  for (const [g, lo, hi] of [[fernGeometry(), 0.3, 0.6], [shrubGeometry(), 0.6, 1.0]]) {
+    g.computeBoundingBox(); const b = g.boundingBox;
+    assert.ok(b.max.y > lo && b.max.y < hi, `height ${b.max.y}`);
+    assert.ok(b.max.x - b.min.x > 1.0 && b.max.x - b.min.x < 2.2, `width ${b.max.x - b.min.x}`);
+    assert.ok(b.min.y > -0.2, 'nothing deep under the ground');
+  }
+});
