@@ -5,6 +5,8 @@
 // one (azimuth and height, kept at least a few degrees up so there is light to ride by after sunset).
 // sunPosition is NOAA's low-precision solar position (good to ~0.1 degree for this century). Pure (tested).
 
+import { moonPosition, nightLight, moonSide } from './night.js';
+
 const rad = Math.PI / 180;
 // the sun's height above the horizon and its compass bearing (degrees; 0 north, 90 east) at (lat, lon), time t (ms UTC)
 export function sunPosition(lat, lon, t) {
@@ -26,6 +28,7 @@ export function sunDir(el, az, minEl = LIVE.MIN_EL) {
 }
 export const LIVE = {
   DAY: 28, GOLDEN: [14, 4], DUSK: -3,   // degrees: full day above DAY; golden from GOLDEN[0] to [1]; dusk by DUSK
+  NIGHT: -12,                           // degrees: full night (the moon and stars, the lamp on) by nautical dusk
   MIN_EL: 4,                            // the light never comes from lower than this (twilight still lights the land)
   CLOUDY: [50, 90],                     // % cloud cover: from clear sky to overcast between these
   STEP: 0.5,                            // degrees: the sun moves in steps this size (each step redraws the shadows)
@@ -35,13 +38,15 @@ export const LIVE = {
 export const rainy = (code) => (code >= 51 && code <= 67) || (code >= 80 && code <= 82) || code >= 95;
 export const grey = (code) => code === 45 || code === 48 || (code >= 71 && code <= 77) || code === 85 || code === 86;
 
-// weights of the presets for a sun height (clear sky): { day, golden, dusk } summing to 1
+// weights of the presets for a sun height (clear sky): { day, golden, dusk, night } summing to 1
 export function sunMix(el) {
-  if (el >= LIVE.DAY) return { day: 1, golden: 0, dusk: 0 };
-  if (el >= LIVE.GOLDEN[0]) { const t = (LIVE.DAY - el) / (LIVE.DAY - LIVE.GOLDEN[0]); return { day: 1 - t, golden: t, dusk: 0 }; }
-  if (el >= LIVE.GOLDEN[1]) return { day: 0, golden: 1, dusk: 0 };
-  if (el >= LIVE.DUSK) { const t = (LIVE.GOLDEN[1] - el) / (LIVE.GOLDEN[1] - LIVE.DUSK); return { day: 0, golden: 1 - t, dusk: t }; }
-  return { day: 0, golden: 0, dusk: 1 };
+  const z = { day: 0, golden: 0, dusk: 0, night: 0 };
+  if (el >= LIVE.DAY) return { ...z, day: 1 };
+  if (el >= LIVE.GOLDEN[0]) { const t = (LIVE.DAY - el) / (LIVE.DAY - LIVE.GOLDEN[0]); return { ...z, day: 1 - t, golden: t }; }
+  if (el >= LIVE.GOLDEN[1]) return { ...z, golden: 1 };
+  if (el >= LIVE.DUSK) { const t = (LIVE.GOLDEN[1] - el) / (LIVE.GOLDEN[1] - LIVE.DUSK); return { ...z, golden: 1 - t, dusk: t }; }
+  if (el >= LIVE.NIGHT) { const t = (LIVE.DUSK - el) / (LIVE.DUSK - LIVE.NIGHT); return { ...z, dusk: 1 - t, night: t }; }
+  return { ...z, night: 1 };
 }
 
 // colours: '#rrggbb' mixed in sRGB (close enough for a blend between presets)
@@ -67,22 +72,42 @@ export function liveLight(LIGHTS, lat, lon, t, weather = null) {
   const p = sunPosition(lat, lon, t);
   // the sun in steps (each new direction redraws the mountains' and trees' shadows)
   const el = Math.round(p.el / LIVE.STEP) * LIVE.STEP, az = Math.round(p.az / LIVE.STEP) * LIVE.STEP;
-  const dir = sunDir(el, az);
-  if (weather && rainy(weather.code)) return { L: { ...LIGHTS.rain, dir: [dir[0] * 0.3, 0.9, dir[2] * 0.3] }, name: 'rain', el, az };
   const m = sunMix(el);
-  let parts = [[LIGHTS.day, m.day], [LIGHTS.golden, m.golden], [LIGHTS.dusk, m.dusk]].filter(([, w]) => w > 0);
+  // after dark: the real moon (stepped like the sun), how full it is, and where
+  let night = LIGHTS.night, moon = null;
+  if (m.night > 0 && LIGHTS.night) {
+    const mp = moonPosition(lat, lon, t);
+    moon = { el: Math.round(mp.el / LIVE.STEP) * LIVE.STEP, az: Math.round(mp.az / LIVE.STEP) * LIVE.STEP, illum: Math.round(mp.illum * 100) / 100 };
+    night = nightLight(LIGHTS.night, moon, (e, a) => sunDir(e, a, 0));
+    night.phase = [moon.illum, moonSide(sunDir(mp.el, mp.az, 0), sunDir(p.el, p.az, -90))];   // the lit side faces the sun
+  }
+  // the light's direction: the sun's, turning to the moon's (or overhead) as night falls
+  const sd = sunDir(el, az), nw = night ? m.night : 0;
+  const mix = night ? sd.map((v, i) => v * (1 - nw) + night.dir[i] * nw) : sd, ml = Math.hypot(...mix) || 1;
+  const dir = mix.map((v) => v / ml);
+  if (weather && rainy(weather.code)) {
+    // rain by day, rain at night (the rain's flat light dimmed to the night's, the lamp on)
+    const R = { ...LIGHTS.rain, dir: [dir[0] * 0.3, 0.9, dir[2] * 0.3] };
+    if (!(nw > 0)) return { L: R, name: 'rain', el, az, moon };
+    const L = blendLights([[R, 1 - nw], [{ ...night, disc: 0, stars: 0 }, nw]]);
+    L.dir = R.dir; L.wet = 1; L.rain = 1; L.cloud = 1;
+    return { L, name: nw > 0.5 ? 'night' : 'rain', el, az, moon };
+  }
+  let parts = [[LIGHTS.day, m.day], [LIGHTS.golden, m.golden], [LIGHTS.dusk, m.dusk], [night, nw]].filter(([P, w]) => P && w > 0);
   const cover = weather ? (grey(weather.code) ? 100 : weather.cloud ?? 0) : 0;
   const oc = Math.max(0, Math.min(1, (cover - LIVE.CLOUDY[0]) / (LIVE.CLOUDY[1] - LIVE.CLOUDY[0])));
-  // overcast by day; under cloud at dusk it's still dusk, only greyer
-  const ow = oc * (1 - m.dusk * 0.6);
+  // overcast by day; under cloud at dusk it's still dusk, only greyer; at night cloud hides the moon and stars
+  const ow = oc * (1 - (m.dusk + nw) * 0.6);
   if (ow > 0) parts = [...parts.map(([P, w]) => [P, w * (1 - ow)]), [LIGHTS.overcast, ow]];
   const L = blendLights(parts);
   L.dir = dir;
+  // at night: the lamp and the night sky don't dim under cloud (only the moon and stars hide)
+  if (nw > 0) { L.phase = night.phase || [1, 1]; L.lamp = (night.lamp || 0) * nw; L.night = (night.night || 0) * nw; L.stars = (night.stars || 0) * nw * (1 - oc); L.disc = (L.disc ?? 0) * (1 - oc); if (oc > 0) L.si *= 1 - oc * 0.8; }
   // no rain or wet ground unless it's raining (presets without them count as 0)
   L.wet = 0; L.rain = 0;
   const top = parts.reduce((a, b) => (b[1] > a[1] ? b : a));
-  const name = Object.keys(LIGHTS).find((k) => LIGHTS[k] === top[0]) || 'day';
-  return { L, name, el, az };
+  const name = top[0] === night ? 'night' : Object.keys(LIGHTS).find((k) => LIGHTS[k] === top[0]) || 'day';
+  return { L, name, el, az, moon };
 }
 // Open-Meteo's current weather for a spot (free, no key): { code, cloud } or null
 export async function fetchWeather(lat, lon, ms = 5000) {

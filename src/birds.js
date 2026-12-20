@@ -20,7 +20,7 @@ export const BIRDS = {
   ORDER: ['finch', 'raven', 'hawk'],
   SLOTS: { low: [1, 1, 1], medium: [2, 1, 2], high: [3, 2, 2] },   // flocks of each kind by quality
   // how many of those fly in each light: hawks need thermals (sunshine), and few birds fly in the rain
-  MIX: { day: [1, 1, 1], golden: [1, 1, 0.5], overcast: [0.67, 1, 0.5], dusk: [0.67, 0.5, 0], rain: [0.34, 0.5, 0] },
+  MIX: { day: [1, 1, 1], golden: [1, 1, 0.5], overcast: [0.67, 1, 0.5], dusk: [0.67, 0.5, 0], rain: [0.34, 0.5, 0], night: [0, 0, 0] },
   RANGE: [170, 480],    // m from the rider where a flock appears
   DROP: 720,            // m: a flock this far away fades and comes back somewhere near
   HOME: 520,            // m: flocks past this turn back toward the rider

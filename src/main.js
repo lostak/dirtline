@@ -13,7 +13,7 @@ import { TrailMap } from './trailmap.js';
 import { World, QUALITY, areaSteps, warmGround } from './world.js';
 import { areaQuery, parseArea, DIFF } from './trails.js';
 import { newBike, step, placeBike, forwardOf, TUNING, SUSP, blendPose, drawYaw, drawPitch } from './bike.js';
-import { buildRider, poseRider, crashEase } from './model.js';
+import { buildRider, poseRider, crashEase, setRiderLights } from './model.js';
 import { ChaseRig, HelmetRig, lineOfSight } from './camrig.js';
 import { mergeRoutes, listRoutes, routeStats, Run, Records, fmtTime, ghostAt, encodeGhost, decodeGhost, medalTimes, medalFor, MEDALS } from './runs.js';
 import { Globe } from './globe.js';
@@ -32,6 +32,7 @@ import { Grass } from './grass.js';
 import { Understory } from './understory.js';
 import { effectiveQuality, migrateQuality, AutoGuard, stepDown } from './gpu.js';
 import { liveLight, fetchWeather, LIVE } from './live.js';
+import { Headlamp } from './night.js';
 import { PeakLabels, labelReach } from './peaks.js';
 import { Together } from './together.js';
 import { Progress, GEAR, gearItem } from './progress.js';
@@ -79,13 +80,14 @@ function setLight(p, say = false) {
   const key = `${p.lat.toFixed(2)},${p.lon.toFixed(2)}`, now = Date.now();
   const r = liveLight(S.LIGHTS, p.lat, p.lon, now, live.wxFor === key ? live.wx : null);
   S.setLight(r.name, r.L); live.at = now;
-  if (say) toast(`Live light: ${r.name === 'rain' ? 'raining there now' : r.name === 'overcast' ? 'cloudy there now' : r.el < 0 ? 'after sunset there' : r.name === 'golden' ? 'golden hour there' : r.name === 'dusk' ? 'dusk there' : 'daylight there'}`, 3000);
+  if (say) toast(`Live light: ${r.name === 'rain' ? 'raining there now' : r.name === 'overcast' ? 'cloudy there now' : r.name === 'night' ? `night there${r.moon && r.moon.el > 0 ? `, ${moonWord(r.moon.illum)} up` : ', no moon'}: lamp on` : r.el < 0 ? 'after sunset there' : r.name === 'golden' ? 'golden hour there' : r.name === 'dusk' ? 'dusk there' : 'daylight there'}`, 3000);
   // the weather there, read now and every quarter hour; the light follows when it lands
   if ((live.wxFor !== key || now - live.wxAt > LIVE.WEATHER) && !live.asking) {
     live.asking = true; live.wxAt = now;
     fetchWeather(p.lat, p.lon).then((w) => { live.asking = false; live.wx = w; live.wxFor = key; if (ride && ride.place === p && settings.light === 'live') setLight(p, say && !!w && (rainyOrGrey(w))); });
   }
 }
+const moonWord = (k) => (k > 0.94 ? 'full moon' : k > 0.6 ? 'bright moon' : k > 0.35 ? 'half moon' : 'thin moon');
 const rainyOrGrey = (w) => w.code >= 45 || (w.cloud || 0) >= LIVE.CLOUDY[0];
 // ---------- renderer ----------
 const S = createScene($('c'), { antialias: !isTouch });
@@ -117,6 +119,7 @@ const records = new Records();
 // records follow a trail's name, so they survive switching between map sources (ids differ)
 const routeKey = (r) => (r.name ? `${r.kind}:${r.name.toLowerCase()}` : r.id);
 const dust = new Dust(S.scene);
+const headlamp = new Headlamp();   // the rider's helmet lamp after dark (src/night.js)
 const tracks = new Tracks(S.scene);
 const rain = new Rain(S.scene, RAIN.N.high);
 const birds = new Birds(S.scene);
@@ -1415,6 +1418,9 @@ function frameBody(now, ms, dt) {
   if (replay) replayFrame(dt, now);
   else riderFrame(dt, now);
   S.follow(at);
+  // after dark: the helmet lamp lights the trail ahead; every rider's lamp and rear light glow
+  headlamp.update(rider.position, rider.rotation.y, (x, z) => world.height(x, z), S.lamp, dt);
+  setRiderLights(S.lamp); dust.setLevel(S.level);
   S.drift(dt, !!Q.post);
   tickWeather(dt); rain.update(S.camera.position, S.scene.fog.color, RAIN.N[QN] || RAIN.N.medium);
   sound.rainLevel = WET[1]; dust.setKind(kickup(WET[0])); tracks.setWet(WET[0]);
@@ -1605,7 +1611,7 @@ const garage = new Garage($('garage'), {
   onChange: () => { progress.save(true); account.sync(false); },
   who: () => { const L = progress.level; return { name: settings.rider, level: L.level, title: titleFor(L.level) }; },
 });
-function openGarage(station) { if (openPanel) togglePanel(openPanel); closeRiderPage(); garage.open(typeof station === 'string' ? station : 'bike'); }
+function openGarage(station) { headlamp.off(); setRiderLights(0); if (openPanel) togglePanel(openPanel); closeRiderPage(); garage.open(typeof station === 'string' ? station : 'bike'); }
 $('openGarage').onclick = openGarage;
 $('profGarage').onclick = () => openGarage();
 $('profPage').onclick = () => openRiderPage();
