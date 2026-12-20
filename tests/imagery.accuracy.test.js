@@ -1,0 +1,170 @@
+// Baked imagery: the shared sidecar maths (src/baked.js), the bake's map maths (scripts/imagery/geo.mjs) and the
+// source registry. Reference UTM values are from PROJ (pyproj 3.7, EPSG:326xx/327xx); the MGRS squares and granule
+// bounds were checked against the Sentinel-2 COG bucket (each point lies inside its granule's TCI.tif).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { tileBox, spotBox, cutRect, cutsFor, creditsAt, bakedList, mercX, mercY, latOf, lonOf, C } from '../src/baked.js';
+import { pxToLat, pxToLon } from '../src/geo.js';
+import { utm, mgrsSquare, granulesFor, plan, reaches, sourcesFor, chunks, exportUrl, xyzPlan, xyzUrl, credit, dirtlineJobs, redundant, DIRTLINE_LEVELS, summer } from '../scripts/imagery/geo.mjs';
+import { s2Tone, matchGain, writeIndex } from '../scripts/bake-imagery.mjs';
+import { FEATURED } from '../src/spots.js';
+
+const near = (a, b, eps, msg) => assert.ok(Math.abs(a - b) <= eps, `${msg}: ${a} vs ${b} (±${eps})`);
+
+test('mercator: round trip, and tile boxes agree with the game\'s own tile maths', () => {
+  for (const [lat, lon] of [[50.1005, -122.9555], [-45.032, 168.647], [0, 0], [84, 179.9]]) {
+    near(latOf(mercY(lat)), lat, 1e-9, 'lat'); near(lonOf(mercX(lon)), lon, 1e-9, 'lon');
+  }
+  const [x0, y0, x1, y1] = tileBox(14, 2598, 5574);
+  near(lonOf(x0), pxToLon(2598 * 256, 14), 1e-9, 'west'); near(lonOf(x1), pxToLon(2599 * 256, 14), 1e-9, 'east');
+  near(latOf(y1), pxToLat(5574 * 256, 14), 1e-9, 'north'); near(latOf(y0), pxToLat(5575 * 256, 14), 1e-9, 'south');
+  near(x1 - x0, C / 2 ** 14, 1e-6, 'width');
+});
+
+test('spot boxes: halfSize is ground metres (mercator stretches by 1/cos lat), centred on the spot', () => {
+  const b = spotBox(50.1005, -122.9555, 1000);
+  near((b[2] - b[0]) * Math.cos(50.1005 * Math.PI / 180), 2000, 1e-6, 'ground width');
+  near(lonOf((b[0] + b[2]) / 2), -122.9555, 1e-9, 'centre lon'); near(latOf((b[1] + b[3]) / 2), 50.1005, 1e-9, 'centre lat');
+  const p = plan({ lat: 50.1005, lon: -122.9555, halfSize: 330, mpp: 0.5 });
+  assert.equal(p.w, 1320); assert.equal(p.h, 1320); near(p.mpp, 0.5, 1e-12, 'mpp');
+});
+
+test('cutRect: a ground point lands at the same place through the source and the destination rects', () => {
+  const im = { bbox: [1000, 2000, 5000, 6000], w: 800, h: 800 };
+  // tile straddling the image's north-east corner
+  const b = [4000, 5500, 6000, 7500], N = 512, r = cutRect(im, b, N);
+  near(r.cover, (1000 * 500) / (2000 * 2000), 1e-12, 'cover');
+  for (const [x, y] of [[4000, 6000], [5000, 5500], [4500, 5750]]) {
+    const ipx = (x - 1000) / 4000 * 800, ipy = (6000 - y) / 4000 * 800;   // in the image
+    const tpx = (x - b[0]) / 2000 * N, tpy = (b[3] - y) / 2000 * N;        // on the tile
+    near(r.dx + (ipx - r.sx) / r.sw * r.dw, tpx, 1e-9, 'x'); near(r.dy + (ipy - r.sy) / r.sh * r.dh, tpy, 1e-9, 'y');
+  }
+  assert.equal(cutRect(im, [6000, 0, 7000, 1000], N), null);
+  const inside = cutRect(im, [2000, 3000, 3000, 4000], 256);
+  assert.deepEqual([inside.dx, inside.dy, inside.dw, inside.dh, inside.cover], [0, 0, 256, 256, 1]);
+  assert.deepEqual([inside.sx, inside.sy, inside.sw, inside.sh], [200, 400, 200, 200]);
+});
+
+test('cutsFor: nested photos draw coarse first, finest on top; coarse ones under a full fine cover are skipped', () => {
+  const far = { url: 'far', bbox: [-64000, -64000, 64000, 64000], w: 2048, h: 2048, mpp: 62.5 };
+  const mid = { url: 'mid', bbox: [-6000, -6000, 6000, 6000], w: 2048, h: 2048, mpp: 5.86 };
+  const nearIm = { url: 'near', bbox: [-1500, -1500, 1500, 1500], w: 2048, h: 2048, mpp: 1.46 };
+  const list = [nearIm, far, mid];
+  assert.deepEqual(cutsFor(list, [-1000, -1000, 0, 0], 256).cuts.map((c) => c.url), ['near']);
+  const edge = cutsFor(list, [1000, 1000, 2000, 2000], 256);
+  assert.deepEqual(edge.cuts.map((c) => c.url), ['mid', 'near']); assert.equal(edge.cover, 1);
+  const out = cutsFor(list, [60000, 60000, 70000, 70000], 256);
+  assert.deepEqual(out.cuts.map((c) => c.url), ['far']); near(out.cover, 0.16, 1e-12, 'partial cover');
+  assert.deepEqual(cutsFor(list, [70000, 70000, 80000, 80000], 256), { cuts: [], cover: 0 });
+});
+
+test('index: only valid sidecars, URLs resolved against the index; credits name what reaches the spot', () => {
+  const idx = { v: 1, images: [
+    { v: 1, id: 'a-mid', crs: 'EPSG:3857', bbox: spotBox(50, -123, 6000), w: 2048, h: 2048, mpp: 5.86, file: 'a-mid.jpg', attribution: 'Imagery: contains modified Copernicus Sentinel data' },
+    { v: 1, id: 'b-mid', crs: 'EPSG:3857', bbox: spotBox(46, 6.6, 6000), w: 2048, h: 2048, mpp: 5.86, file: 'b-mid.jpg', attribution: 'Imagery: IGN BD ORTHO; Imagery: contains modified Copernicus Sentinel data' },
+    { v: 1, id: 'bad', crs: 'EPSG:4326', bbox: [0, 0, 1, 1], w: 1, h: 1, file: 'x.jpg' },
+    { v: 1, id: 'nofile', crs: 'EPSG:3857', bbox: [0, 0, 1, 1], w: 1, h: 1 },
+  ] };
+  const list = bakedList(idx, 'https://game.example/dl/data/imagery/index.json');
+  assert.deepEqual(list.map((m) => m.url), ['https://game.example/dl/data/imagery/a-mid.jpg', 'https://game.example/dl/data/imagery/b-mid.jpg']);
+  assert.deepEqual(bakedList({ v: 2, images: [] }, 'https://x/'), []);
+  assert.deepEqual(creditsAt(list, 46, 6.6, 1000), ['Imagery: IGN BD ORTHO', 'Imagery: contains modified Copernicus Sentinel data']);
+  assert.deepEqual(creditsAt(list, 50, -123, 0), ['Imagery: contains modified Copernicus Sentinel data']);
+  assert.deepEqual(creditsAt(list, 10, 10, 1000), []);
+});
+
+test('UTM within a millimetre of PROJ, both hemispheres and zone edges', () => {
+  const REF = [
+    [50.1005, -122.9555, 10, false, 503182.532, 5549805.798], [46.155, 6.665, 32, false, 319703.020, 5113919.661],
+    [-45.032, 168.647, 59, true, 314650.849, 5010801.338], [38.5815, -109.52, 12, false, 628910.523, 4271375.285],
+    [49.7016, -123.13, 10, false, 490625.744, 5505462.196], [51.4, -120.5, 10, false, 673899.166, 5697273.773],
+    [-36.504, 148.305, 55, true, 616866.589, 5959356.413], [56.845, -5.005, 30, false, 377704.606, 6301923.975],
+  ];
+  for (const [lat, lon, z, s, e, n] of REF) { const [x, y] = utm(lat, lon, z, s); near(x, e, 0.001, `E ${lat},${lon}`); near(y, n, 0.001, `N ${lat},${lon}`); }
+});
+
+test('MGRS squares name the Sentinel-2 granule that holds the point (checked against the bucket)', () => {
+  const REF = { whistler: '10UEA', morzine: '32TLS', queenstown: '59GLL', moab: '12SXH', fortwilliam: '30VUJ', thredbo: '55HFV', derby: '55GEQ' };
+  for (const [id, code] of Object.entries(REF)) { const f = FEATURED.find((s) => s.id === id) || { morzine: { lat: 46.155, lon: 6.665 } }[id]; assert.equal(mgrsSquare(f.lat, f.lon).code, code, id); }
+  // Whistler's far photo (±64 km) spans six granules, two zone-10 columns over three rows
+  const g = granulesFor(spotBox(50.1005, -122.9555, 64000)).map((x) => x.code).sort();
+  assert.deepEqual(g, ['10UDA', '10UDB', '10UDV', '10UEA', '10UEB', '10UEV']);
+  assert.deepEqual(summer(50), [7, 8, 9]); assert.deepEqual(summer(-41), [1, 2, 3]);
+});
+
+test('registry: every source is commercially usable, credited, ordered national-first with Sentinel-2 last', () => {
+  const reg = JSON.parse(fs.readFileSync(new URL('../scripts/imagery/sources.json', import.meta.url)));
+  const S = reg.sources;
+  assert.equal(S[S.length - 1].id, 'sentinel-2'); assert.equal(S[S.length - 1].regions, undefined, 'the fallback covers the world');
+  for (const s of S) {
+    assert.ok(s.licence && s.licenceUrl && /^Imagery: /.test(s.attribution), s.id);
+    assert.ok(!/non-?commercial|NC\b/i.test(s.licence), `${s.id} must allow commercial use`);
+    assert.ok(!/arcgisonline|eox\.at|google(apis)?\.com/i.test(s.url), `${s.id}: no Esri/EOX/Google`);
+    assert.ok(['arcgis-image', 'arcgis-map', 'wms', 'xyz', 's2-cog'].includes(s.type), s.id);
+    if (s.probe) assert.ok(reaches(s, spotBox(s.probe[0], s.probe[1], 100)), `${s.id} probe inside its region`);
+  }
+  const ids = (lat, lon) => sourcesFor(S, spotBox(lat, lon, 1500)).map((s) => s.id);
+  assert.deepEqual(ids(38.5815, -109.52), ['usgs-naip-plus', 'sentinel-2']);          // Moab
+  assert.deepEqual(ids(45.009, 6.124), ['ign-bdortho', 'sentinel-2']);                // Les 2 Alpes
+  assert.deepEqual(ids(46.729, 9.557), ['swisstopo-swissimage', 'sentinel-2']);       // Lenzerheide
+  assert.deepEqual(ids(47.4383, 12.7225), ['basemap-at-ortho', 'sentinel-2']);        // Leogang
+  assert.deepEqual(ids(51.194, 8.532), ['nrw-dop', 'sentinel-2']);                    // Winterberg
+  assert.deepEqual(ids(-36.504, 148.305), ['nsw-imagery', 'sentinel-2']);             // Thredbo
+  assert.deepEqual(ids(-45.032, 168.647), ['sentinel-2']);                            // Queenstown
+  assert.deepEqual(ids(50.1005, -122.9555), ['sentinel-2']);                          // Whistler
+  assert.deepEqual(credit([S[1], S[S.length - 1]]), { source: 'ign-bdortho; sentinel-2', licence: `${S[1].licence}; ${S[S.length - 1].licence}`, attribution: 'Imagery: IGN BD ORTHO; Imagery: contains modified Copernicus Sentinel data' });
+});
+
+test('requests: chunks tile the image exactly; export/WMS/XYZ URLs carry the right box and size', () => {
+  const bb = [0, 0, 3000, 2000], cs = chunks(bb, 3000, 2000, 2048);
+  assert.equal(cs.length, 2);
+  assert.equal(cs.reduce((s, c) => s + c.w * c.h, 0), 3000 * 2000);
+  assert.deepEqual(cs.map((c) => [c.px, c.py, c.w, c.h]), [[0, 0, 1500, 2000], [1500, 0, 1500, 2000]]);
+  assert.deepEqual(cs[1].bbox, [1500, 0, 3000, 2000]);
+  const reg = JSON.parse(fs.readFileSync(new URL('../scripts/imagery/sources.json', import.meta.url))).sources;
+  const by = (id) => reg.find((s) => s.id === id);
+  assert.match(exportUrl(by('usgs-naip-plus'), [1, 2, 3.25, 4], 10, 20), /exportImage\?bbox=1,2,3\.25,4&bboxSR=3857&imageSR=3857&size=10,20&format=png32.*&bandIds=0,1,2&f=image$/);
+  assert.match(exportUrl(by('nsw-imagery'), [1, 2, 3, 4], 10, 20), /\/export\?bbox=1,2,3,4&bboxSR=3857&imageSR=3857&size=10,20&format=png32&transparent=true&f=image$/);
+  const w = exportUrl(by('ign-bdortho'), [1, 2, 3, 4], 10, 20);
+  assert.match(w, /CRS=EPSG:3857&BBOX=1,2,3,4&WIDTH=10&HEIGHT=20&FORMAT=image\/png&TRANSPARENT=TRUE$/);
+  // XYZ: the zoom is the first whose pixels are at least as fine as the photo's, the tiles cover the box
+  const b = spotBox(47.4383, 12.7225, 1500), xp = xyzPlan(by('basemap-at-ortho'), b, 2048);
+  const merc = (b[2] - b[0]) / 2048, tile = C / 2 ** xp.z / 256;
+  assert.ok(tile <= merc && tile * 2 > merc, `zoom ${xp.z}: ${tile} m vs ${merc} m`);
+  assert.ok(xp.box[0] <= b[0] && xp.box[1] <= b[1] && xp.box[2] >= b[2] && xp.box[3] >= b[3]);
+  assert.equal(xyzUrl(by('basemap-at-ortho'), 17, 70000, 46000), 'https://mapsneu.wien.gv.at/basemap/bmaporthofoto30cm/normal/google3857/17/46000/70000.jpeg');
+});
+
+test('Dirtline jobs: three nested levels per spot of 2048 px; a level a bigger photo already covers is redundant', () => {
+  const jobs = dirtlineJobs([{ id: 'whistler', lat: 50.1005, lon: -122.9555 }]);
+  assert.deepEqual(jobs.map((j) => j.id), ['whistler-far', 'whistler-mid', 'whistler-near']);
+  for (const [i, l] of DIRTLINE_LEVELS.entries()) near(jobs[i].mpp * 2048, 2 * l.halfSize, 1e-9, l.tag);
+  // Sentinel-2 alone (10 m): mid is clamped to 10 m and near adds nothing over it
+  const mid = { group: 'whistler', ...plan({ ...jobs[1], mpp: 10 }) }, nearS2 = { group: 'whistler', ...plan({ ...jobs[2], mpp: 10 }) };
+  assert.equal(mid.w, 1200);
+  assert.ok(redundant(nearS2, [mid]));
+  // with aerial photos near is 1.46 m, finer than mid: kept
+  assert.ok(!redundant({ group: 'whistler', ...plan(jobs[2]) }, [{ group: 'whistler', ...plan(jobs[1]) }]));
+  assert.ok(!redundant(nearS2, [{ ...mid, group: 'other' }]));
+});
+
+test('Sentinel-2 tone: the gamma lift brings true colour to aerial brightness; seam gain matches scenes', () => {
+  // Whistler means: TCI 38/46/30, Esri aerial 77/91/75 (same 7 km box)
+  for (const [tci, aerial] of [[38, 77], [46, 91], [30, 75]]) near(s2Tone(tci), aerial, 8, `tone ${tci}`);
+  assert.equal(s2Tone(0), 0); near(s2Tone(255), 255, 1e-9, 'white stays white');
+  assert.deepEqual(matchGain({ n: 50, have: [1, 1, 1], scene: [2, 2, 2] }), [1, 1, 1], 'too few samples: no change');
+  assert.deepEqual(matchGain({ n: 1000, have: [110, 100, 90], scene: [100, 100, 100] }), [1.1, 1, 0.9]);
+  assert.deepEqual(matchGain({ n: 1000, have: [300, 10, 100], scene: [100, 100, 100] }), [1.5, 0.67, 1], 'clamped');
+});
+
+test('writeIndex lists every sidecar whose photo exists, with its file name', () => {
+  const dir = fs.mkdtempSync('/tmp/dl-idx-');
+  const side = (id) => ({ v: 1, id, source: 'sentinel-2', licence: 'x', attribution: 'Imagery: y', crs: 'EPSG:3857', bbox: [0, 0, 1, 1], w: 4, h: 4, mpp: 10, date: '2026-12-20' });
+  for (const id of ['a-far', 'a-mid', 'orphan']) fs.writeFileSync(`${dir}/${id}.json`, JSON.stringify(side(id)));
+  fs.writeFileSync(`${dir}/a-far.jpg`, 'x'); fs.writeFileSync(`${dir}/a-mid.jpg`, 'x');
+  const all = writeIndex(dir);
+  assert.deepEqual(all.map((m) => [m.id, m.file]), [['a-far', 'a-far.jpg'], ['a-mid', 'a-mid.jpg']]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(`${dir}/index.json`)).images.map((m) => m.id), ['a-far', 'a-mid']);
+  fs.rmSync(dir, { recursive: true });
+});

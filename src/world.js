@@ -6,6 +6,7 @@ import { tileAt, tilesAround, pxToLat, pxToLon, lonToPx, latToPx, tileKey, hashS
 import { Terrain } from './terrain.js';
 import { buildGrid, buildAdaptive } from './grid.js';
 import { TERRAIN_URL, IMAGERY, tileUrl, fetchTimeout } from './loader.js';
+import { cutsFor, tileBox } from './baked.js';
 import { Water, waterFromTile, tilesAround as waterTiles } from './water.js';
 import { Buildings, buildingsFromTile } from './buildings.js';
 import { Bridges, planBridges, BRIDGE } from './bridges.js';
@@ -462,8 +463,9 @@ export function trailMaterial() {
 
 // ---------- the world ----------
 export class World {
-  constructor(scene, frame, loader, { quality = QUALITY.medium, imagery = 'esri', maxAniso = 8 } = {}) {
+  constructor(scene, frame, loader, { quality = QUALITY.medium, imagery = 'esri', maxAniso = 8, baked = null } = {}) {
     this.scene = scene; this.frame = frame; this.loader = loader; this.q = quality; this.imagery = IMAGERY[imagery] || IMAGERY.esri;
+    this.baked = this.imagery.baked ? baked || [] : null;   // baked spot photos (src/baked.js) instead of tile URLs
     this.maxAniso = maxAniso;
     this.dressBudget = 3;   // ms a frame for new trail dressing (startRide raises it while the loading screen is up)
     this.terrain = new Terrain(frame, Z);
@@ -842,16 +844,28 @@ export class World {
     } else { t.mesh.geometry.dispose(); t.mesh.geometry = geo; }
     t.seg = seg;
   }
+  // What to fetch for tile (z, tx, ty) drawn at zoom zi on a size x size canvas: its imagery tile URLs, or cuts
+  // from the baked spot photos (null when none reaches it: the ground keeps its plain colour, no retries).
+  imageryJob(z, tx, ty, zi, size) {
+    const n = 2 ** (zi - z);
+    if (this.baked) {
+      const { cuts } = cutsFor(this.baked, tileBox(z, tx, ty), size);
+      return cuts.length ? { baked: cuts, n, size } : null;
+    }
+    const urls = [];
+    for (let dy = 0; dy < n; dy++) for (let dx = 0; dx < n; dx++) urls.push([tileUrl(this.imagery.url, zi, tx * n + dx, ty * n + dy), dx, dy]);
+    return { urls, n, size };
+  }
   requestImagery(t, forTrees = false) {
     const k = Math.max(t.wantK, forTrees ? 1 : 0), n = 2 ** k, zi = Z + k;
     if (zi > this.imagery.max) return;
-    const urls = [];
-    for (let dy = 0; dy < n; dy++) for (let dx = 0; dx < n; dx++) urls.push([tileUrl(this.imagery.url, zi, t.tx * n + dx, t.ty * n + dy), dx, dy]);
+    const job = this.imageryJob(Z, t.tx, t.ty, zi, 256 * n);
+    if (!job) { t.imgNone = true; return; }
     const wantTrees = t.ring <= this.q.treeRings && !t.trees;
     const mpp = (2 * Math.PI * 6378137 * Math.cos(this.frame.lat0 * Math.PI / 180)) / (256 * 2 ** zi);
     t.imgPending = true;
     this.loader.request({
-      kind: 'image', urls, n, size: 256 * n, priority: 15 + t.ring * 10, prio: () => 15 + t.ring * 10, stillWanted: () => this.tiles.get(t.key) === t,
+      kind: 'image', ...job, priority: 15 + t.ring * 10, prio: () => 15 + t.ring * 10, stillWanted: () => this.tiles.get(t.key) === t,
       trees: wantTrees ? { spacing: Math.max(2, this.q.treeSpacing / mpp), max: this.q.treeMax, seed: hashStr(t.key) } : null,
     }).then((r) => {
       t.imgPending = false;
@@ -1055,10 +1069,10 @@ export class World {
           b.mesh.matrixAutoUpdate = false;
           this.root.add(b.mesh);
           this.refreshFar();
-          const zi = Math.min(BZ + 2, this.imagery.max), n = 2 ** (zi - BZ), urls = [];
-          for (let dy = 0; dy < n; dy++) for (let dx = 0; dx < n; dx++) urls.push([tileUrl(this.imagery.url, zi, w.tx * n + dx, w.ty * n + dy), dx, dy]);
+          const zi = Math.min(BZ + 2, this.imagery.max), n = 2 ** (zi - BZ), job = this.imageryJob(BZ, w.tx, w.ty, zi, Math.min(1024, 256 * n));
+          if (!job) return;
           // the far mountains stay flat green without imagery: retry a failed or patchy load, backing off
-          const getImg = (tries = 0) => this.loader.request({ kind: 'image', urls, n, size: Math.min(1024, 256 * n), priority: 40 }).then((ri) => {
+          const getImg = (tries = 0) => this.loader.request({ kind: 'image', ...job, priority: 40 }).then((ri) => {
             if (this.disposed || this.backdrop.get(key) !== b) return;
             if ((!ri.ok || ri.partial) && tries < 5) setTimeout(() => getImg(tries + 1), 2000 * 2 ** tries);
             if (!ri.ok) return;
@@ -1104,9 +1118,9 @@ export class World {
           b.mesh.matrixAutoUpdate = false;
           this.farRoot.add(b.mesh);
           this.refreshFar();
-          const zi = Math.min(FARV.Z + this.q.far, this.imagery.max), n = 2 ** (zi - FARV.Z), urls = [];
-          for (let dy = 0; dy < n; dy++) for (let dx = 0; dx < n; dx++) urls.push([tileUrl(this.imagery.url, zi, w.tx * n + dx, w.ty * n + dy), dx, dy]);
-          const getImg = (tries = 0) => this.loader.request({ kind: 'image', urls, n, size: 256 * n, priority: 47 }).then((ri) => {
+          const zi = Math.min(FARV.Z + this.q.far, this.imagery.max), n = 2 ** (zi - FARV.Z), job = this.imageryJob(FARV.Z, w.tx, w.ty, zi, 256 * n);
+          if (!job) return;
+          const getImg = (tries = 0) => this.loader.request({ kind: 'image', ...job, priority: 47 }).then((ri) => {
             if (this.disposed || this.far.get(key) !== b) return;
             if ((!ri.ok || ri.partial) && tries < 4) setTimeout(() => getImg(tries + 1), 3000 * 2 ** tries);
             if (!ri.ok) return;
