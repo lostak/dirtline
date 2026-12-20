@@ -35,7 +35,7 @@ try {
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.stack || e.message));
     await ctx.route('**/*', (rt) => (rt.request().url().startsWith(origin) ? rt.continue() : rt.abort()));
-    await page.addInitScript(() => localStorage.setItem('dirtline:settings', JSON.stringify({ quality: 'low', tutDone: '1', sound: '0', online: '0' })));
+    await page.addInitScript(() => localStorage.setItem('dirtline:settings', JSON.stringify({ quality: 'low', qv: 2, tutDone: '1', sound: '0', online: '0' })));
     await page.goto(`${origin}/`);
     await page.waitForFunction(() => window.__dirtline && window.__dirtline.garage, null, { timeout: 30000 });
     await page.evaluate(() => document.getElementById('openGarage').click());

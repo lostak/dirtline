@@ -39,6 +39,10 @@
 <link rel="modulepreload" href="src/crags.js">
 <link rel="modulepreload" href="src/farview.js">
 <link rel="modulepreload" href="src/terrainshade.js">
+<link rel="modulepreload" href="src/treeshade.js">
+<link rel="modulepreload" href="src/understory.js">
+<link rel="modulepreload" href="src/gpu.js">
+<link rel="modulepreload" href="src/live.js">
 <link rel="modulepreload" href="src/cloudshade.js">
 <link rel="modulepreload" href="src/forest.js">
 <link rel="modulepreload" href="src/detail.js">
@@ -740,7 +744,7 @@ body.touch #gStick{display:block}body.touch #gHint{display:none}
 <aside id="settings" class="panel glass hide">
   <header><h2>Settings</h2><button class="icon-btn" data-close aria-label="Close">✕</button></header>
   <div class="body">
-    <div class="set"><label>Graphics<small>Auto picks for your device</small></label><div class="seg" data-set="quality"><button data-v="low">Low</button><button data-v="medium">Med</button><button data-v="high">High</button></div></div>
+    <div class="set"><label>Graphics<small>Auto picks for your device</small></label><div class="seg" data-set="quality"><button data-v="auto">Auto</button><button data-v="low">Low</button><button data-v="medium">Med</button><button data-v="high">High</button></div></div>
     <div class="set"><label>Trail assist<small>Helps hold the line on trails</small></label><div class="seg" data-set="assist"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
     <div class="set"><label>Auto-level in the air<small>Off = you set the landing angle</small></label><div class="seg" data-set="autoLevel"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
     <div class="set"><label>Units</label><div class="seg" data-set="units"><button data-v="metric">km/h</button><button data-v="imperial">mph</button></div></div>
@@ -748,7 +752,7 @@ body.touch #gStick{display:block}body.touch #gHint{display:none}
     <div class="set"><label>Bike and kit<small>Frames, jerseys, helmets and rims you've unlocked</small></label><button class="btn sm" id="openGarage">Garage</button></div>
     <div class="set"><label>Camera height</label><div class="seg" data-set="cam"><button data-v="low">Low</button><button data-v="mid">Medium</button><button data-v="high">High</button></div></div>
     <div class="set"><label>Place names<small>Summits, towns and lakes on the skyline</small></label><div class="seg" data-set="peaks"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
-    <div class="set"><label>Light</label><div class="seg" data-set="light"><button data-v="day">Day</button><button data-v="golden">Golden</button><button data-v="overcast">Overcast</button><button data-v="dusk">Dusk</button><button data-v="rain">Rain</button></div></div>
+    <div class="set"><label>Light<small>Live: the real sun and weather there now</small></label><div class="seg" data-set="light"><button data-v="day">Day</button><button data-v="golden">Golden</button><button data-v="overcast">Overcast</button><button data-v="dusk">Dusk</button><button data-v="rain">Rain</button><button data-v="live">Live</button></div></div>
     <div class="set"><label>Frame rate<small>FPS, 1% low, CPU time and draw calls (F3)</small></label><div class="seg" data-set="fps"><button data-v="0">Hide</button><button data-v="1">Show</button></div></div>
     <div class="set"><label>Sound</label><div class="seg" data-set="sound"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
     <div class="set"><label>Rumble<small>Controller rumble, phone buzz on hard landings</small></label><div class="seg" data-set="rumble"><button data-v="0">Off</button><button data-v="1">On</button></div></div>

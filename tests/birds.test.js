@@ -166,7 +166,7 @@ test('the shader beats the wings like wingAt and the game drives the birds each 
   assert.match(s, /float a = iA\.z \+ \(iA\.y \* sin\(6\.2831853 \* \(time \* iA\.x \+ iB\.z \* 7\.0\)\) - iA\.z\) \* on;/);
   assert.match(s, /const a = k\.glide \+ \(k\.amp \* Math\.sin\(6\.2831853 \* \(t \* k\.flap \+ phase \* 7\)\) - k\.glide\) \* on;/);
   const m = await src('main.js');
-  assert.match(m, /birds\.update\(dt, at, \(x, z\) => world\.shadeHeight\(x, z\), settings\.quality, S\.light, birdLight\)/);
+  assert.match(m, /birds\.update\(dt, at, \(x, z\) => world\.shadeHeight\(x, z\), QN, S\.light, birdLight\)/);
   assert.equal((m.match(/world\.dispose\(\); world = null; \} birds\.hide\(\);/g) || []).length, 2);
   const sc = await src('scene.js');
   assert.match(sc, /get light\(\) \{ return lightName; \}/);

@@ -5,6 +5,8 @@ import { setClouds, driftClouds } from './cloudshade.js';
 import { MIST, MIST_P, MIST_GLSL, setMist } from './mist.js';
 import { installTerrainShade } from './terrainshade.js';
 installTerrainShade();   // after the cloud shadows: it hooks in beside them
+import { installTreeShade } from './treeshade.js';
+installTreeShade();      // after the terrain shadows: trees' shadows and the canopy's shade over the forest floor
 import { FARV } from './farview.js';
 
 // Aerial perspective: haze builds linearly with distance (exp, not exp2), so ridges a few km away already
@@ -219,8 +221,9 @@ export function createScene(canvas, { antialias = true } = {}) {
 
 
   let cloudSky = 0.55, cloudsOn = true, lightName = 'day';
-  function setLight(name) {
-    const L = LIGHTS[name] || LIGHTS.day;
+  // name: a preset; custom: a preset-like object (Live light, src/live.js) with name the nearest preset
+  function setLight(name, custom = null) {
+    const L = custom || LIGHTS[name] || LIGHTS.day;
     lightName = LIGHTS[name] ? name : 'day';
     sunDir.set(...L.dir).normalize();
     HAZE_SUN[0] = sunDir.x; HAZE_SUN[1] = sunDir.y; HAZE_SUN[2] = sunDir.z;

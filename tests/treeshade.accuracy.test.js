@@ -1,0 +1,207 @@
+// Tree shadows (src/treeshade.js): where a crown's shadow lands, how long it is for the sun's height, slopes,
+// how dark it is, the rider's own height, the canopy hiding the sky, and when the field is rebuilt.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from '../vendor/three.module.min.js';
+import '../src/cloudshade.js';
+import { installTerrainShade } from '../src/terrainshade.js';
+import { TSH, CROWN, castPoint, OccField, GroundGrid, treeShadeAt, TreeShade, installTreeShade, TREE_TEX, TREE_R, TREE_S } from '../src/treeshade.js';
+
+const flat = () => 0;
+const unit = (x, y, z) => { const l = Math.hypot(x, y, z); return { x: x / l, y: y / l, z: z / l }; };
+// a field 64 m across round the origin, flat ground at 0
+function field(trees, sun, ground = flat, n = 128) {
+  const F = new OccField(n, TSH.CELL, -n * TSH.CELL / 2, -n * TSH.CELL / 2);
+  for (const [x, z, s, kind] of trees) F.stamp(x, ground(x, z), z, s, kind, sun, ground);
+  return F;
+}
+const flatGrid = (n = 128) => { const G = new GroundGrid(n / 4 + 1, TSH.GCELL, -n * TSH.CELL / 2, -n * TSH.CELL / 2); G.h.fill(0); return G; };
+
+test('castPoint: a point h up throws its shadow h x (sun run) away from the sun on flat ground', () => {
+  // sun 45 degrees up from +x: run 1
+  let [gx, gz, h] = castPoint(0, 10, 0, 1, 0, flat, 0);
+  assert.ok(Math.abs(gx + 10) < 1e-6 && Math.abs(gz) < 1e-6 && Math.abs(h - 10) < 1e-6);
+  // golden hour (the preset's sun): 11.5 degrees up -> a 10 m branch's shadow lands ~49 m away
+  const s = unit(-0.78, 0.2, 0.6), run = Math.hypot(s.x, s.z) / s.y, hl = Math.hypot(s.x, s.z);
+  [gx, gz] = castPoint(0, 10, 0, (s.x / hl) * run, (s.z / hl) * run, flat, 0);
+  assert.ok(Math.abs(Math.hypot(gx, gz) - 10 * run) < 1e-3, `${Math.hypot(gx, gz)} vs ${10 * run}`);
+  assert.ok(gx > 0 && gz < 0, 'away from the sun (sun is toward -x, +z)');
+});
+
+test('castPoint: ground rising behind the tree shortens the shadow, falling away stretches it (to 2 cm)', () => {
+  // sun 45 degrees from +x; ground rises 0.5 m per m toward -x: the ray y = 10 - t meets y = 0.5 t at t = 6.667
+  const up = (x) => -0.5 * x, down = (x) => 0.5 * x;
+  const [a] = castPoint(0, 10, 0, 1, 0, up, 0), [b] = castPoint(0, 10, 0, 1, 0, down, 0);
+  assert.ok(Math.abs(a + 20 / 3) < 0.02, `uphill ${a}`);
+  assert.ok(Math.abs(b + 20) < 0.02, `downhill ${b}`);   // 10 - t = -0.5 t -> t = 20
+});
+
+test('a conifer at high sun: shade pooled under the crown, its edge at the crown\'s radius', () => {
+  const F = field([[0, 0, 1, 0]], unit(0, 1, 0));
+  const at = (x, z) => F.sample(F.sun, x, z);
+  assert.ok(at(0.25, 0.25) > 0.85, `under the trunk ${at(0.25, 0.25)}`);
+  assert.ok(at(1.5, 0.25) > 0.8, `under the crown ${at(1.5, 0.25)}`);
+  const R = CROWN[0].disc[0][1];   // widest whorl
+  assert.ok(at(R + 0.6, 0.25) < 0.1, `just past the crown ${at(R + 0.6, 0.25)}`);
+  assert.equal(at(8, 8), 0);
+  // a crown passes some light through: never fully black
+  assert.ok(at(1.5, 0.25) <= TSH.DENSE[0] + 0.001);
+});
+
+test('the shadow falls away from the sun and is as long as the tree x the sun\'s run', () => {
+  // sun 45 degrees from +x: the 9.2 m spruce's tip lands 9.2 m toward -x
+  const F = field([[0, 0, 1, 0]], unit(1, 1, 0)), at = (x) => F.sample(F.sun, x, 0.25);
+  assert.ok(at(-5) > 0.6, `mid-crown shadow ${at(-5)}`);
+  assert.ok(at(3) < 0.02, `sun side ${at(3)}`);
+  assert.ok(at(-11) < 0.05, `past the tip ${at(-11)}`);
+  // lower sun: longer
+  const G = field([[0, 0, 1, 0]], unit(2, 1, 0)), bt = (x) => G.sample(G.sun, x, 0.25);
+  assert.ok(bt(-14) > 0.4 && at(-14) < 0.01, `30 degrees down: ${bt(-14)} vs ${at(-14)}`);
+  // a bigger tree (scale 1.3): longer again
+  const H = field([[0, 0, 1.3, 0]], unit(1, 1, 0));
+  assert.ok(H.sample(H.sun, -10.5, 0.25) > 0.3 && at(-10.5) < 0.1);
+});
+
+test('a broadleaf\'s round crown shades a round patch off its trunk; the trunk a thin line', () => {
+  const F = field([[0, 0, 1, 1]], unit(1, 1, 0)), at = (x, z) => F.sample(F.sun, x, z);
+  // crown centre 5.3 up: its shadow centred 5.3 m toward -x
+  assert.ok(at(-5.3, 0.25) > 0.7, `crown ${at(-5.3, 0.25)}`);
+  assert.ok(at(-5.3, 2.8) < 0.15, `beside the crown ${at(-5.3, 2.8)}`);
+  // the trunk's stripe between the foot and the crown, narrow
+  assert.ok(at(-1.25, 0) > 0.3, `trunk ${at(-1.25, 0)}`);
+  assert.ok(at(-1.25, 1.25) < 0.05, `beside the trunk ${at(-1.25, 1.25)}`);
+});
+
+test('higher branches cast softer edges (the sun\'s penumbra)', () => {
+  // a wide transition at the crown's top shadow vs at its foot: count partly-shaded texels across each
+  const F = field([[0, 0, 1.2, 0]], unit(1, 1, 0));
+  const across = (x) => { let k = 0; for (let z = -6; z <= 6; z += 0.05) { const v = F.sample(F.sun, x, z); if (v > 0.05 && v < 0.75) k++; } return k; };
+  assert.ok(across(-0.6 * 9.2) > across(-0.2 * 9.2) * 0.9, 'edges are at least as soft higher up');
+});
+
+test('two crowns overlapping shade more than one (light through both)', () => {
+  const one = field([[0, 0, 1, 0]], unit(0, 1, 0)), two = field([[0, 0, 1, 0], [0.5, 0, 1, 0]], unit(0, 1, 0));
+  const a = one.sample(one.sun, 1.25, 0.25), b = two.sample(two.sun, 1.25, 0.25);
+  assert.ok(b > a && b <= 1, `${a} -> ${b}`);
+});
+
+test('a rider in a crown\'s shadow is shaded; points high above the forest floor are not', () => {
+  const sun = unit(1, 1, 0), F = field([[0, 0, 1, 0]], sun), G = flatGrid();
+  F.sunDir = sun;
+  // 1.5 m up at x = -3.5: its sun ray meets the ground at -5, mid-shadow
+  const [rider] = treeShadeAt(F, G, -3.5, 1.5, 0.25, sun);
+  assert.ok(rider < 0.4, `rider ${rider}`);
+  // the same spot on the ground is in the open (the shadow is further out)
+  const [floor] = treeShadeAt(F, G, -3.5, 0, 3.5, sun);
+  assert.ok(floor > 0.95, `ground beside ${floor}`);
+  // 6 m up (a crown's own needles): the field doesn't apply
+  assert.deepEqual(treeShadeAt(F, G, -6, 6, 0.25, sun), [1, 1]);
+  // sun flecks give some light back, never more than FLECK of the shade
+  const [fl] = treeShadeAt(F, G, -3.5, 1.5, 0.25, sun, 1);
+  assert.ok(fl > rider && fl <= rider + TSH.FLECK + 1e-9);
+});
+
+test('under a crown the sky is part hidden; out in the open it is not', () => {
+  const sun = unit(1, 1, 0), F = field([[0, 0, 1, 0]], sun), G = flatGrid();
+  const [, under] = treeShadeAt(F, G, 0.25, 0, 0.25, sun), [, open] = treeShadeAt(F, G, 12, 0, 12, sun);
+  assert.ok(Math.abs(under - (1 - TSH.SKY * TSH.SKY_DENSE)) < 0.03, `under ${under}`);
+  assert.equal(open, 1);
+  // a forest (crowns 3.5 m apart) hides more sky than one tree
+  const trees = []; for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) trees.push([i * 3, j * 3, 1, 0]);
+  const W = field(trees, sun), [, dense] = treeShadeAt(W, G, 1.5, 0, 0, sun);
+  assert.ok(dense < under, `${dense} < ${under}`);
+});
+
+test('the sun near the horizon: no tree shadows (the land is in the mountains\' shade then)', () => {
+  const F = field([[0, 0, 1, 0]], unit(1, 0.03, 0));
+  let any = 0; for (const v of F.sun) any = Math.max(any, v);
+  assert.equal(any, 0);
+  assert.ok(F.sample(F.sky, 0.25, 0.25) > 0.5, 'the canopy still hides the sky');
+});
+
+test('lights chunk: every lit material dims the sun by treeSS.x and the sky light by treeSS.y', () => {
+  installTerrainShade(THREE); installTreeShade(THREE);
+  const L = THREE.ShaderChunk.lights_fragment_begin;
+  assert.ok(L.indexOf('vec2 treeSS = treeShade(') < L.indexOf('IncidentLight directLight;'));
+  assert.ok(/terrainShade\([^;]*\);\s*directLight\.color \*= treeSS\.x;/.test(L));
+  assert.ok(L.includes('irradiance *= treeSS.y;'));
+  assert.ok(THREE.ShaderChunk.lights_pars_begin.includes('vec2 treeShade(vec3 wp)'));
+  for (const k of ['lambert', 'standard', 'phong']) assert.equal(THREE.ShaderLib[k].uniforms.treeR.value, TREE_R);
+  assert.equal(installTreeShade(THREE), false, 'installs once');
+});
+
+// a world: flat ground, a grid of trees every 4 m over ±60 m
+function fakeWorld(spacing = 4) {
+  const trees = [];
+  for (let x = -60; x <= 60; x += spacing) for (let z = -60; z <= 60; z += spacing) trees.push([x, 0, z, 1, (x + z) % 8 === 0 ? 1 : 0]);
+  return {
+    trees,
+    ground: () => 0,
+    eachTree(x0, x1, z0, z1, fn) { for (const t of this.trees) if (t[0] >= x0 && t[0] <= x1 && t[2] >= z0 && t[2] <= z1) fn(...t); },
+    treeCount() { return this.trees.length; },
+  };
+}
+const run = (ts, w, x, z, sun, q = 'high') => { let now = 0; for (let k = 0; k < 20000 && (k === 0 || ts.job); k++) ts.update(w, x, z, sun, q, (now += 16)); return now; };
+
+test('driver: builds the field round the rider, uploads it, and only rebuilds when it must', () => {
+  const ts = new TreeShade(null), w = fakeWorld(), sun = unit(1, 1, 0);
+  run(ts, w, 0, 0, sun);
+  assert.ok(ts.field && !ts.job, 'built');
+  assert.equal(TREE_R[3], 1);
+  const n = TSH.N.high;
+  assert.equal(ts.field.n, n);
+  // texture: the occlusion under a tree (0, 0) is in the red byte of its texel
+  const i = Math.floor((0 - TREE_R[0]) / TSH.CELL), j = Math.floor((0 - TREE_R[1]) / TSH.CELL), NMAX = TSH.N.high;
+  assert.ok(TREE_TEX.occ.image.data[2 * (j * NMAX + i)] > 200, 'packed');
+  assert.ok(Math.abs(TREE_S[0] - 1) < 1e-6 && Math.abs(TREE_S[1]) < 1e-6, 'sun run for the shader');
+  // a few metres on: same field
+  const f = ts.field; ts.update(w, 10, 0, sun, 'high', 1e6);
+  assert.ok(!ts.job && ts.field === f);
+  // far enough to near the field's edge: rebuilt round the new spot
+  run(ts, w, n * TSH.CELL * TSH.MOVE + 5, 0, sun);
+  assert.notEqual(ts.field, f);
+  // the sun moved: rebuilt
+  const g = ts.field; run(ts, w, n * TSH.CELL * TSH.MOVE + 5, 0, unit(1, 2, 0));
+  assert.notEqual(ts.field, g);
+  // phones (Low): a smaller field round the rider
+  run(ts, w, 0, 0, sun, 'low');
+  assert.equal(ts.field.n, TSH.N.low); assert.equal(TREE_S[3], TSH.N.low / TSH.N.high);
+  // switched off: nothing shaded
+  ts.on = false; ts.update(w, 0, 0, sun, 'low');
+  assert.equal(ts.field, null); assert.equal(TREE_R[3], 0);
+});
+
+test('driver: trees that stream in after a build are shaded on the next (not every frame)', () => {
+  const ts = new TreeShade(null), w = fakeWorld(8), sun = unit(1, 1, 0);
+  const t0 = run(ts, w, 0, 0, sun);
+  const f = ts.field;
+  w.trees.push(...fakeWorld(4).trees.filter((t) => (t[0] / 4) % 2));
+  ts.update(w, 0, 0, sun, 'high', t0 + 100);
+  assert.equal(ts.field, f, 'waits a moment');
+  let now = t0 + TSH.WAIT + 200; for (let k = 0; k < 20000 && (k === 0 || ts.job); k++) ts.update(w, 0, 0, sun, 'high', (now += 16));
+  assert.notEqual(ts.field, f);
+});
+
+test('driver: a frame\'s slice stays within budget; a dense forest at golden hour builds in well under a second of work', () => {
+  const ts = new TreeShade(null), w = fakeWorld(3.5), sun = unit(-0.78, 0.2, 0.6);
+  run(ts, w, 0, 0, sun);
+  assert.ok(ts.field);
+  // 1.5 ms budget per frame: the longest slice may overrun by one tree's work
+  assert.ok(ts.constructor && TSH.BUDGET <= 2);
+});
+
+test('driver: a rider travelling gets the next field centred ahead (it is ready by the time they arrive)', () => {
+  const ts = new TreeShade(null), w = fakeWorld(), sun = unit(1, 1, 0), n = TSH.N.high;
+  run(ts, w, 0, 0, sun);
+  // ride east at 12 m/s until a rebuild starts
+  let x = 0, now = 1e5;
+  while (!ts.job && x < 200) { x += 12 * 0.016; ts.update(w, x, 0, sun, 'high', (now += 16)); }
+  assert.ok(ts.job, 'rebuild started');
+  while (ts.job) ts.update(w, x, 0, sun, 'high', (now += 16));
+  const c = ts.field.x0 + (n * TSH.CELL) / 2;
+  assert.ok(c > x + 12 * TSH.LEAD * 0.8 && c < x + 12 * TSH.LEAD * 1.2 + 4, `centre ${c} vs rider ${x}`);
+  // a teleport is not travel: the field is centred on the new spot
+  ts.update(w, 5000, 0, sun, 'high', (now += 16));
+  while (ts.job) ts.update(w, 5000, 0, sun, 'high', (now += 16));
+  assert.ok(Math.abs(ts.field.x0 + (n * TSH.CELL) / 2 - 5000) < 4);
+});

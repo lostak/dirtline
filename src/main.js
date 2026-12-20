@@ -3,6 +3,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { baseFov, createScene, setHazeEdge, setHazeBase, HAZE, HAZE_EDGE } from './scene.js';
 import { easeEdge } from './farview.js';
 import { TerrainShade } from './terrainshade.js';
+import { TreeShade } from './treeshade.js';
 import { makeFrame, clamp, wrapAngle } from './geo.js';
 import { Loader, overpass, IMAGERY } from './loader.js';
 import { loadAreaFromTiles } from './osmtiles.js';
@@ -28,6 +29,9 @@ import { Rain, RAIN, WET, tickWeather, kickup } from './rain.js';
 import { Birds } from './birds.js';
 import { valleyFloor, easeFloor, setMistFloor, tickMist } from './mist.js';
 import { Grass } from './grass.js';
+import { Understory } from './understory.js';
+import { effectiveQuality, migrateQuality, AutoGuard, stepDown } from './gpu.js';
+import { liveLight, fetchWeather, LIVE } from './live.js';
 import { PeakLabels, labelReach } from './peaks.js';
 import { Together } from './together.js';
 import { Progress, GEAR, gearItem } from './progress.js';
@@ -54,22 +58,43 @@ const isTouch = matchMedia('(pointer:coarse)').matches || 'ontouchstart' in wind
 document.body.classList.toggle('touch', isTouch);
 
 // ---------- settings ----------
-const autoQuality = () => {
-  if (isTouch) return (navigator.deviceMemory || 4) >= 6 && Math.min(screen.width, screen.height) >= 600 ? 'medium' : 'low';
-  return (navigator.hardwareConcurrency || 4) >= 8 ? 'high' : 'medium';
-};
-const settings = Object.assign({ frame: 'orange', jersey: 'blue', quality: autoQuality(), assist: '1', autoLevel: '1', units: /US|LR|MM/.test(navigator.language || '') ? 'imperial' : 'metric', imagery: 'esri', sound: '1', rumble: '1', fps: '0', tutDone: '', online: '1', rider: '', light: 'day', cam: 'mid', peaks: '1', helmet: 'white', rims: 'alloy' },
-  JSON.parse(localStorage.getItem('dirtline:settings') || '{}'));
+// the device, for Graphics on Auto (src/gpu.js); its GPU's name is filled in once the renderer is up
+const DEV = { touch: isTouch, memory: navigator.deviceMemory, cores: navigator.hardwareConcurrency, screenMin: Math.min(screen.width, screen.height), renderer: '' };
+const settings = Object.assign({ frame: 'orange', jersey: 'blue', quality: 'auto', assist: '1', autoLevel: '1', units: /US|LR|MM/.test(navigator.language || '') ? 'imperial' : 'metric', imagery: 'esri', sound: '1', rumble: '1', fps: '0', tutDone: '', online: '1', rider: '', light: 'day', cam: 'mid', peaks: '1', helmet: 'white', rims: 'alloy' },
+  migrateQuality(JSON.parse(localStorage.getItem('dirtline:settings') || '{}'), DEV));
 if (!settings.rider || !NAME_RE.test(settings.rider)) settings.rider = riderName();
 const board = new Board({ enabled: () => settings.online === '1', name: () => settings.rider });
 const saveSettings = () => localStorage.setItem('dirtline:settings', JSON.stringify(settings));
 const applyTuning = () => { TUNING.assist = settings.assist === '1' ? 1 : 0; TUNING.autoLevel = settings.autoLevel === '1' ? 1 : 0; };
 applyTuning();
 
+// ---------- light ----------
+// The ride's light: a daily's own, the chosen preset, or Live (src/live.js: the real sun over this place now, and
+// its weather). p: the place being ridden (null on the map: Live shows a clear day there). say: tell the rider.
+const live = { wx: null, wxAt: 0, wxFor: '', at: 0, asking: false };
+function setLight(p, say = false) {
+  if (p && p.daily) { S.setLight(dailyCondition(p.daily).light); return; }
+  if (settings.light !== 'live') { S.setLight(settings.light); return; }
+  if (!p) { S.setLight('day'); return; }
+  const key = `${p.lat.toFixed(2)},${p.lon.toFixed(2)}`, now = Date.now();
+  const r = liveLight(S.LIGHTS, p.lat, p.lon, now, live.wxFor === key ? live.wx : null);
+  S.setLight(r.name, r.L); live.at = now;
+  if (say) toast(`Live light: ${r.name === 'rain' ? 'raining there now' : r.name === 'overcast' ? 'cloudy there now' : r.el < 0 ? 'after sunset there' : r.name === 'golden' ? 'golden hour there' : r.name === 'dusk' ? 'dusk there' : 'daylight there'}`, 3000);
+  // the weather there, read now and every quarter hour; the light follows when it lands
+  if ((live.wxFor !== key || now - live.wxAt > LIVE.WEATHER) && !live.asking) {
+    live.asking = true; live.wxAt = now;
+    fetchWeather(p.lat, p.lon).then((w) => { live.asking = false; live.wx = w; live.wxFor = key; if (ride && ride.place === p && settings.light === 'live') setLight(p, say && !!w && (rainyOrGrey(w))); });
+  }
+}
+const rainyOrGrey = (w) => w.code >= 45 || (w.cloud || 0) >= LIVE.CLOUDY[0];
 // ---------- renderer ----------
 const S = createScene($('c'), { antialias: !isTouch });
-S.setLight(settings.light);
-let Q = QUALITY[settings.quality] || QUALITY.medium;
+setLight(null);
+try { const gl = S.renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info'); DEV.renderer = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || ''); } catch { /* no name: an unknown GPU */ }
+// QN: the quality in force (the chosen one, or Auto's pick for this device); Q: its settings
+let QN = effectiveQuality(settings.quality, DEV, settings.autoCap);
+let Q = QUALITY[QN] || QUALITY.medium;
+const autoGuard = new AutoGuard();
 const scaler = new ResScaler({ min: 0.55 });
 const resize = () => S.resize(Q.dpr * scaler.scale);
 addEventListener('resize', () => { resize(); globe && globe.resize(); });
@@ -97,6 +122,7 @@ const rain = new Rain(S.scene, RAIN.N.high);
 const birds = new Birds(S.scene);
 const birdLight = { sun: S.sun, hemi: S.hemi, fog: S.scene.fog, sunDir: S.sunDir, camera: S.camera, height: innerHeight };
 const grass = new Grass(S.scene);
+const understory = new Understory(S.scene);   // ferns and shrubs on the forest floor and beside the trails
 const peakLabels = new PeakLabels($('peaks'));   // named summits on the skyline
 const COLORS = Object.fromEntries(Object.entries(GEAR).map(([k, list]) => [k, Object.fromEntries(list.map((g) => [g.id, g.color]))]));
 // rider progress: achievements, levels, gear. Gear you haven't unlocked (old settings) falls back to the default.
@@ -327,7 +353,7 @@ async function startRide(p) {
   mark('ride');
   // a daily rides only at the day's own park, from the first daily up to today; it brings the day's light
   if (p.daily && !(dailyOpen(p.daily, dayKey()) && (dailySpot(p.daily, FEATURED) || {}).id === p.id)) p.daily = undefined;
-  S.setLight(p.daily ? dailyCondition(p.daily).light : settings.light);
+  setLight(p, true);
   closeDaily();
   mode = 'loading';
   sound.wake(settings.sound === '1');
@@ -344,10 +370,11 @@ async function startRide(p) {
   hazeNow = HAZE_EDGE; setHazeEdge(HAZE_EDGE); setHazeBase(null); mistFloor = null; mistWant = null; mistT = 0;   // a new place starts with the near haze until its far view is in
   world = new World(S.scene, frame, loader, { quality: Q, imagery: settings.imagery, maxAniso: S.renderer.capabilities.getMaxAnisotropy() });
   world.dressBudget = 12;   // nothing to keep smooth behind the loading screen
-  grass.setQuality(settings.quality); grass.reset(); tracks.reset(); recorder.reset();
+  autoGuard.reset();
+  grass.setQuality(QN); grass.reset(); understory.setQuality(QN); understory.reset(); tracks.reset(); recorder.reset();
   const token = {}; ride = { token, place: p, frame, routes: [], listed: [], run: null, lift: null, cam: 0, startAlt: 0, placeKey: `${p.lat.toFixed(3)},${p.lon.toFixed(3)}` };
   world.update(0, 0);   // the start's ground is asked for now
-  world.onWater = () => grass.reset();          // tufts planted before the lakes were known come out of them
+  world.onWater = () => { grass.reset(); understory.reset(); };          // tufts planted before the lakes were known come out of them
   world.loadWater(p.lat, p.lon);
   peakLabels.set([]);
   world.loadPeaks(p.lat, p.lon).then((pk) => { if (ride && ride.token === token) peakLabels.set(pk); });
@@ -528,12 +555,12 @@ function exitRide() {
   peakLabels.set([]);
   ride = null;
   if (world) { world.dispose(); world = null; } birds.hide();
-  grass.reset(); tracks.reset();
+  grass.reset(); understory.reset(); tracks.reset();
   if (rider) rider.visible = false;
   if (ghostModel) ghostModel.visible = false;
   $('runBox').classList.add('hide'); $('prompt').classList.add('hide'); $('tut').classList.add('hide');
   history.replaceState(null, '', location.pathname);
-  S.setLight(settings.light);   // a daily's light was only for the daily
+  setLight(null);   // a daily's light was only for the daily
   showPicker();
 }
 $('bExit').onclick = exitRide;
@@ -641,8 +668,8 @@ function renderSettings() {
 document.querySelectorAll('[data-set]').forEach((seg) => seg.addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   const k = seg.dataset.set; settings[k] = b.dataset.v; saveSettings(); renderSettings(); applyTuning();
-  if (k === 'light') S.setLight(settings.light);
-  if (k === 'quality') { Q = QUALITY[settings.quality]; scaler.reset(); resize(); S.setShadows(Q.shadows); toast('Graphics change applies to the next place you ride.'); }
+  if (k === 'light') { live.wx = null; live.wxFor = ''; setLight(ride && ride.place, true); }
+  if (k === 'quality') { if (settings.quality !== 'auto') delete settings.autoCap; saveSettings(); QN = effectiveQuality(settings.quality, DEV, settings.autoCap); Q = QUALITY[QN]; scaler.reset(); resize(); S.setShadows(Q.shadows); toast('Graphics change applies to the next place you ride.'); }
   if (k === 'imagery') toast('Imagery change applies to the next place you ride.');
   if (k === 'sound') sound.wake(settings.sound === '1');
   if (k === 'online') together.setOnline();
@@ -1295,6 +1322,7 @@ function showStats(dt) {
 let renderEvery = (() => { try { return Math.max(1, Number(localStorage.getItem('dirtline:renderEvery')) || 1); } catch { return 1; } })();
 let frameNo = 0, hazeNow = HAZE_EDGE, mistFloor = null, mistWant = null, mistT = 0;
 const tshade = new TerrainShade(S.renderer);
+const treeShade = new TreeShade(S.renderer);
 function frame() {
   requestAnimationFrame(frame);
   const now = performance.now(), ms = now - lastFrame; lastFrame = now;
@@ -1326,6 +1354,11 @@ function blendOut() {
 let photoFrame = false;   // the frame after a photo carries the photo's own (2x) render: not a slow GPU
 function frameBody(now, ms, dt) {
   const s = photoFrame ? null : scaler.sample(ms); if (s) resize();
+  // Auto's safety net: smooth beats pretty. Frames slow even at the scaler's floor: a step down from the next ride
+  if (!photoFrame && !replay && settings.quality === 'auto' && QN !== 'low' && autoGuard.sample(ms, scaler.scale <= scaler.min)) {
+    settings.autoCap = stepDown(QN); saveSettings();
+    toast(`Graphics on Auto: ${settings.autoCap === 'low' ? 'Low' : 'Medium'} from your next ride, to keep it smooth.`, 4000);
+  }
   photoFrame = false;
   readInput();
   if (replay) stepReplay(dt);
@@ -1366,21 +1399,24 @@ function frameBody(now, ms, dt) {
   const at = replay ? replay.f : bike.p;
   world.update(at.x, at.z);
   tshade.on = !!Q.shade; tshade.update(world, at.x, at.z, S.sunDir);   // mountains' shadows over the land
+  if (settings.light === 'live' && ride && !ride.place.daily && Date.now() - live.at > LIVE.REFRESH) setLight(ride.place);   // the sun moves on
+  treeShade.on = !!Q.shade; treeShade.update(world, at.x, at.z, S.sunDir, QN);   // trees' shadows and the forest's shade
   measureRoutes();
   world.animate(dt);
   birdLight.height = innerHeight;
-  birds.update(dt, at, (x, z) => world.shadeHeight(x, z), settings.quality, S.light, birdLight);   // a little life in the sky
+  birds.update(dt, at, (x, z) => world.shadeHeight(x, z), QN, S.light, birdLight);   // a little life in the sky
   if (birds.calls.length) {
     const e = S.camera.matrixWorld.elements, cp = S.camera.position;   // e[0..2]: the camera's right
     for (const c of birds.calls) { const dx = c.x - cp.x, dy = c.y - cp.y, dz = c.z - cp.z, d = Math.hypot(dx, dy, dz) || 1; sound.call(c.kind, d, (dx * e[0] + dy * e[1] + dz * e[2]) / d, c.n); }
   }
   grass.update(world, S.camera.position.x, S.camera.position.z);
+  understory.update(world, S.camera.position.x, S.camera.position.z);
   sound.update(dt, replay ? QUIET : bike, !replay && inp.pedal > 0, replay ? 0 : inp.brake);
   if (replay) replayFrame(dt, now);
   else riderFrame(dt, now);
   S.follow(at);
   S.drift(dt, !!Q.post);
-  tickWeather(dt); rain.update(S.camera.position, S.scene.fog.color, RAIN.N[settings.quality] || RAIN.N.medium);
+  tickWeather(dt); rain.update(S.camera.position, S.scene.fog.color, RAIN.N[QN] || RAIN.N.medium);
   sound.rainLevel = WET[1]; dust.setKind(kickup(WET[0])); tracks.setWet(WET[0]);
   // the haze recedes to the far view's edge once it's in (eased: distant ranges fade up, no pop), labels follow
   hazeNow = easeEdge(hazeNow, world.hazeEdge(S.camera.position.x, S.camera.position.z), dt);
@@ -1669,7 +1705,8 @@ const together = new Together({
   routeForKey: (key) => (ride ? ride.listed.find((r) => routeKey(r) === key) : null),
   currentRoute,
   rideRoute: (route, at) => { if (!ride) return; closeReplay(); ride.groupAt = { key: routeKey(route), at }; if (ride.run) { ride.run = null; } teleportToRoute(route); },
-  teleport: (x, z, yaw) => { closeReplay(); placeBike(world, bike, x, z, yaw || 0); recorder.cut(true); camInit = true; waitForGround(() => { placeBike(world, bike, x, z, yaw || 0); ride.hold = false; hideToast(); }); },
+  // a jump to another rider ends a timed run (riding on from there would finish it in no time)
+  teleport: (x, z, yaw) => { closeReplay(); if (ride && ride.run) { ride.run = null; $('runBox').classList.add('hide'); ghostModel.visible = false; } placeBike(world, bike, x, z, yaw || 0); recorder.cut(true); camInit = true; waitForGround(() => { placeBike(world, bike, x, z, yaw || 0); ride.hold = false; hideToast(); }); },
   isOpen: (id) => openPanel === id, togglePanel,
   dust: (x, y, z, n, size, life) => dust.emit(x, y, z, n, size, life), fwdLean: () => inp.lean,
   input: () => inp, camReset: () => { camInit = true; },
@@ -1693,4 +1730,4 @@ if (qs.get('at')) {
   if (Number.isFinite(lat) && Number.isFinite(lon)) startRide({ ...(f || {}), name: qs.get('n') || (f && f.name) || 'Trails', lat, lon, trail: qs.get('t') || undefined, challenge, crew: (qs.get('crew') || '').toUpperCase() || undefined, daily: /^\d{4}-\d\d-\d\d$/.test(qs.get('d') || '') ? qs.get('d') : undefined });
   else showPicker();
 } else showPicker();
-window.__dirtline = { get frameNow() { return lastFrame; }, screenRatio: () => Math.min(devicePixelRatio || 1, Q.dpr * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; Q = QUALITY[q]; resize(); }, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage, peakLabels, tshade, birds };
+window.__dirtline = { get frameNow() { return lastFrame; }, screenRatio: () => Math.min(devicePixelRatio || 1, Q.dpr * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; QN = effectiveQuality(q, DEV, settings.autoCap); Q = QUALITY[QN]; resize(); }, get quality() { return QN; }, dev: DEV, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage, peakLabels, tshade, treeShade, understory, birds };
