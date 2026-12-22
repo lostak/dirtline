@@ -80,6 +80,7 @@ test('GPU uploads: ground meshes nearest the rider first, then imagery, then the
 // The faster pieces below must plan exactly the same park.
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { gunzipSync } from 'node:zlib';
 import { dirAt } from '../src/trails.js';
 import { segD2, closestOnSeg, makeFrame } from '../src/geo.js';
 import { vnoise, walkNoise } from '../src/detail.js';
@@ -110,12 +111,13 @@ test('walkNoise: bit-identical to vnoise along a walk (and after jumps)', () => 
 });
 
 test('planning two real parks gives the same berms, jumps, rocks, roots, samples and tread as before', () => {
-  // fingerprints of the plan made by the code before the speed-up (Dec 19), numbers rounded to 1e-6
+  // fingerprints of the plan made by the code before the speed-up (Dec 19), numbers rounded to 1e-6. The parks are frozen
+  // copies from that day: data/spots is re-baked weekly, and new map data is not a planning change
   const want = { whistler: '39fa275ac27731738e45be530670bc120b19f901', bigsky: '53e23e2509e5290c13ffb3532cdc96ccf81c1d3c' };
   const r6 = (v) => (typeof v === 'number' ? Math.round(v * 1e6) / 1e6 : v);
   const flat = (f) => Object.fromEntries(Object.entries(f).map(([k, v]) => [k, r6(v)]));
   for (const spot of Object.keys(want)) {
-    const e = JSON.parse(readFileSync(new URL(`../data/spots/${spot}.json`, import.meta.url), 'utf8')).elements;
+    const e = JSON.parse(gunzipSync(readFileSync(new URL(`./fixtures/${spot}.json.gz`, import.meta.url)))).elements;
     let lat = 0, lon = 0, n = 0;
     for (const x of e) if (x.lat) { lat += x.lat; lon += x.lon; n++; } else if (x.geometry) for (const g of x.geometry) { lat += g.lat; lon += g.lon; n++; }
     const area = parseArea(e, makeFrame(lat / n, lon / n));
