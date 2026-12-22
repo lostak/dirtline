@@ -14,8 +14,8 @@ import { TrailMap } from './trailmap.js';
 import { World, QUALITY, areaSteps, warmGround } from './world.js';
 import { areaQuery, parseArea, DIFF } from './trails.js';
 import { newBike, step, placeBike, forwardOf, TUNING, SUSP, blendPose, drawYaw, drawPitch, WEATHER } from './bike.js';
-import { buildRider, poseRider, crashEase, setRiderLights } from './model.js';
-import { ChaseRig, HelmetRig, lineOfSight } from './camrig.js';
+import { buildRider, disposeRider, warmRider, setFirstPerson, poseRider, crashEase, setRiderLights } from './model.js';
+import { ChaseRig, HelmetRig, HELM, lineOfSight } from './camrig.js';
 import { mergeRoutes, listRoutes, routeStats, Run, Records, fmtTime, ghostAt, encodeGhost, decodeGhost, medalTimes, medalFor, MEDALS } from './runs.js';
 import { Globe } from './globe.js';
 import { FEATURED, findFeatured } from './spots.js';
@@ -390,6 +390,7 @@ async function startRide(p) {
   rideDrawn = false;
   for (const n of ['ride', 'heights', 'osm', 'trails', 'gate', 'near', 'riding']) try { performance.clearMarks('dl:' + n); } catch { /* fine */ }
   mark('ride');
+  setTimeout(warmRider, 0);     // shapes the rider while the map data is on its way
   // a daily rides only at the day's own park, from the first daily up to today; it brings the day's light
   if (p.daily && !(dailyOpen(p.daily, dayKey()) && (dailySpot(p.daily, FEATURED) || {}).id === p.id)) p.daily = undefined;
   setLight(p, true);
@@ -1063,10 +1064,12 @@ function updateCamera(dt) {
     // helmet cam
     const head = new THREE.Vector3();
     rider.userData.head.getWorldPosition(head);
-    S.camera.position.copy(head).add(new THREE.Vector3(f.x * 0.12, 0.05, f.z * 0.12));
+    S.camera.position.copy(head).add(new THREE.Vector3(-f.x * HELM.BACK, HELM.UP, -f.z * HELM.BACK));
     S.camera.rotation.order = 'YXZ';
-    const hv = helm.update(dt, b.pitch * 0.8 - 0.12 - (pose.suspF + pose.suspR) * 0.6, -b.lean * 0.5);
+    const hv = helm.update(dt, b.pitch * 0.8 - HELM.DOWN - (pose.suspF + pose.suspR) * 0.6, -b.lean * 0.5);
     S.camera.rotation.set(hv.pitch, b.yaw - pose.look * 0.8, hv.roll);
+    const wide = Math.min(HELM.MAX, baseFov(innerWidth / innerHeight) + HELM.WIDE);
+    if (S.camera.fov !== wide) { S.camera.fov = wide; S.camera.updateProjectionMatrix(); }
     return;
   }
   if (camMode === 2) {
@@ -1199,7 +1202,7 @@ function replayFrame(dt, now) {
   if (thrown) thrown.side = f.lean < 0 ? -1 : 1;
   rider.rotation.set(f.pitch * ce, f.yaw, thrown ? -f.lean * ce : f.crash ? -1.3 * Math.min(1, f.spin) : -f.lean);
   poseRider(rider, { wheel: f.wheel, crank: f.crank, crouch: f.crouch, steer: f.steer, susp: f.susp, suspF: f.sf, suspR: f.sr, steerAngle: f.da, stance: f.stance, look: f.look, stand: f.stand, lean: f.lean, crashed: f.crash > 0, spin: f.spin, fwdLean: f.fwd, thrown });
-  rider.userData.head.visible = true;
+  setFirstPerson(rider, false);
   ghostModel.visible = false;
   together.update(dt, now);
   const k = camAt(r.cam, r.clip, r.player.t, (x, z) => world.height(x, z), r.free);
@@ -1569,7 +1572,7 @@ function riderFrame(dt, now) {
     if (g) { ghostModel.position.set(g.x, g.y, g.z); ghostModel.rotation.set(0, g.yaw, 0); poseRider(ghostModel, { wheel: ride.run.t * 20, crank: 0 }); }
   } else ghostModel.visible = false;
 
-  rider.userData.head.visible = camMode !== 1 || !!bike.crashed;
+  setFirstPerson(rider, camMode === 1 && !bike.crashed && !together.watch);
   updateCamera(dt);
 }
 // a crash throws the rider clear: the hips fly on from the bike's speed with a little lift, bounce and slide
@@ -1647,7 +1650,7 @@ $('bShare').onclick = async () => {
 function equip(kind, id) {
   if (!progress.has(kind, id)) return;
   settings[kind] = id; saveSettings();
-  if (rider) { const vis = rider.visible; S.scene.remove(rider); rider = buildRider(lookOf(settings)); rider.visible = vis; S.scene.add(rider); }
+  if (rider) { const vis = rider.visible; S.scene.remove(rider); disposeRider(rider); rider = buildRider(lookOf(settings)); rider.visible = vis; S.scene.add(rider); }
   together.rename();
   account.sync(false);
 }
@@ -1717,7 +1720,7 @@ $('rpShare').onclick = async () => {
 { const rq = parseRiderParam(location.search); if (rq) setTimeout(() => openRiderPage(rq), 600); }
 profile.badge();
 // accounts (Continue with Google): progress, gear and name follow you to every device
-const account = new Account({ progress, settings, saveSettings, onChange: renderAccount, award: (l) => award(l), onSynced: () => { if (rider) { const vis = rider.visible; S.scene.remove(rider); rider = buildRider(lookOf(settings)); rider.visible = vis; S.scene.add(rider); } together.rename(); profile.badge(); } });
+const account = new Account({ progress, settings, saveSettings, onChange: renderAccount, award: (l) => award(l), onSynced: () => { if (rider) { const vis = rider.visible; S.scene.remove(rider); disposeRider(rider); rider = buildRider(lookOf(settings)); rider.visible = vis; S.scene.add(rider); } together.rename(); profile.badge(); } });
 function renderAccount() {
   const el = $('profAcct'), on = account.google || account.user;
   el.classList.toggle('hide', !on);

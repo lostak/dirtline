@@ -1,0 +1,303 @@
+// The rider's body: one skin of clothes over a small skeleton, so sleeves, trousers and back bend at the joints
+// instead of being separate tubes. Every shape here is a loft (rings along a limb) built once, in the bind pose, and
+// shared by every rider; colours come from each rider's own materials, two-tone panels from vertex colours.
+// model.js works out where the joints are (landmarks) and calls pose().
+import * as THREE from '../vendor/three.module.min.js';
+
+export const V = (x, y, z) => new THREE.Vector3(x, y, z);
+export const ARM = 0.31, THIGH = 0.44, SHIN = 0.42;
+// where the ankle sits over the pedal axle: the ball of the foot is on the pedal, so the ankle is above and behind it
+export const ANKLE = [0, 0.125, 0.085], HEEL_DROP = 0.13;
+export const BONES = ['pelvis', 'chest', 'up0', 'lo0', 'hand0', 'up1', 'lo1', 'hand1', 'thigh0', 'shin0', 'foot0', 'thigh1', 'shin1', 'foot1'];
+const B = Object.fromEntries(BONES.map((n, i) => [n, i]));
+const X = V(1, 0, 0), clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+
+// two-bone IK: joint position for a chain root -> end with segment lengths l1, l2, bending toward `pole`
+export function ik(root, end, l1, l2, pole) {
+  const d = new THREE.Vector3().subVectors(end, root);
+  const L = Math.min(d.length(), l1 + l2 - 1e-3);
+  const dir = d.normalize();
+  const a = (l1 * l1 - l2 * l2 + L * L) / (2 * L);
+  const h = Math.sqrt(Math.max(0, l1 * l1 - a * a));
+  const side = pole.clone().addScaledVector(dir, -pole.dot(dir)).normalize();
+  return { joint: root.clone().addScaledVector(dir, a).addScaledVector(side, h), side };
+}
+
+// ---------- the skeleton: a matrix per bone from the joint positions ----------
+const _n = V(), _t = V(), _b = V();
+// y along `dir` (stretched by k), z toward `out` (the side the joint bends to), x across
+function frame(m, o, dir, out, k = 1) {
+  _t.copy(dir).normalize(); _b.copy(out).addScaledVector(_t, -out.dot(_t)).normalize(); _n.crossVectors(_t, _b);
+  return m.makeBasis(_n, _t.multiplyScalar(k), _b).setPosition(o);
+}
+// j: { hip, chest, up, right, back, arms: [{ sh, el, grip, side, bar }], legs: [{ h, knee, ankle, side, foot (quaternion) }] }
+const _d = V(), _e = V();
+export function boneMatrices(j, out) {
+  const spine = _d.subVectors(j.chest, j.hip), L = spine.length();
+  _e.copy(spine).normalize().add(j.up);
+  frame(out[B.pelvis], j.hip, _e, j.back);
+  frame(out[B.chest], j.chest, spine, j.back, clamp(L / 0.53, 0.85, 1.15));
+  j.arms.forEach((a, i) => {
+    frame(out[B['up' + i]], a.sh, _e.subVectors(a.el, a.sh), a.side, a.el.distanceTo(a.sh) / ARM);
+    const lo = _e.subVectors(a.grip, a.el), k = lo.length() / ARM;
+    frame(out[B['lo' + i]], a.el, lo, a.side, k);
+    // the hand holds the bar: its x is the bar, its y points on along the forearm
+    _n.copy(a.bar); _t.copy(lo).addScaledVector(_n, -lo.dot(_n)).normalize(); _b.crossVectors(_n, _t);
+    out[B['hand' + i]].makeBasis(_n, _t, _b).setPosition(a.grip);
+  });
+  j.legs.forEach((l, i) => {
+    frame(out[B['thigh' + i]], l.h, _e.subVectors(l.knee, l.h), l.side, l.knee.distanceTo(l.h) / THIGH);
+    frame(out[B['shin' + i]], l.knee, _e.subVectors(l.ankle, l.knee), l.side, l.ankle.distanceTo(l.knee) / SHIN);
+    out[B['foot' + i]].makeRotationFromQuaternion(l.foot).setPosition(l.ankle);
+  });
+  return out;
+}
+
+// ---------- building ----------
+class Skin {
+  constructor() { this.p = []; this.c = []; this.i = []; this.w = []; this.f = []; }
+  // w: [[bone, weight], ...] (at most 3)
+  vert(p, c, w) {
+    this.p.push(p.x, p.y, p.z); this.c.push(c[0], c[1], c[2]);
+    for (let k = 0; k < 4; k++) { this.i.push(w[k] ? w[k][0] : 0); this.w.push(w[k] ? w[k][1] : 0); }
+    return this.p.length / 3 - 1;
+  }
+  // rings: arrays of vertex indices of the same length; closed around
+  tube(rings, capA = true, capB = true) {
+    const from = this.f.length;
+    for (let r = 0; r + 1 < rings.length; r++) { const a = rings[r], b = rings[r + 1], n = a.length;
+      for (let k = 0; k < n; k++) { const l = (k + 1) % n; this.f.push(a[k], b[k], a[l], a[l], b[k], b[l]); } }
+    if (capA) this.cap(rings[0], true); if (capB) this.cap(rings[rings.length - 1], false);
+    this.outward(from);
+  }
+  // turn the faces from `from` on to face out (whichever way round the rings were drawn): their signed volume is positive
+  outward(from = 0) {
+    const { p, f } = this, a = V(), b = V(), c = V(), o = V().fromArray(p, f[from] * 3); let v = 0;
+    for (let k = from; k < f.length; k += 3) { a.fromArray(p, f[k] * 3).sub(o); b.fromArray(p, f[k + 1] * 3).sub(o); c.fromArray(p, f[k + 2] * 3).sub(o); v += a.dot(b.cross(c)); }
+    if (v < 0) for (let k = from; k < f.length; k += 3) { const t = f[k + 1]; f[k + 1] = f[k + 2]; f[k + 2] = t; }
+  }
+  cap(ring, flip) { for (let k = 1; k + 1 < ring.length; k++) flip ? this.f.push(ring[0], ring[k], ring[k + 1]) : this.f.push(ring[0], ring[k + 1], ring[k]); }
+  geometry() {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3));
+    g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(this.i, 4));
+    g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(this.w, 4));
+    g.setIndex(this.f); g.computeVertexNormals();
+    return g;
+  }
+}
+const mix2 = (a, b, t) => t <= 0 ? [[a, 1]] : t >= 1 ? [[b, 1]] : [[a, 1 - t], [b, t]];
+// table lookup with smooth steps: rows [s, v0, v1, ...]
+function table(rows, s) {
+  if (s <= rows[0][0]) return rows[0].slice(1);
+  for (let k = 1; k < rows.length; k++) if (s <= rows[k][0]) {
+    const a = rows[k - 1], b = rows[k], t = smooth(a[0], b[0], s) * 0.5 + 0.5 * (s - a[0]) / (b[0] - a[0]);
+    return a.slice(1).map((v, i) => v + (b[i + 1] - v) * t);
+  }
+  return rows[rows.length - 1].slice(1);
+}
+// a point on a two-segment limb with a rounded joint, and its direction
+function limbAt(a, j, b, s, l1, round) {
+  const d1 = V().subVectors(j, a).normalize(), d2 = V().subVectors(b, j).normalize();
+  if (s <= l1 - round) return [a.clone().addScaledVector(d1, s), d1];
+  if (s >= l1 + round) return [j.clone().addScaledVector(d2, s - l1), d2];
+  const t = (s - l1 + round) / (2 * round), p = j.clone().addScaledVector(d1, -round * (1 - t) ** 2).addScaledVector(d2, round * t * t);
+  return [p, d1.clone().multiplyScalar(1 - t).addScaledVector(d2, t).normalize()];
+}
+const ring = (n, fn) => Array.from({ length: n }, (_, k) => fn((k / n) * Math.PI * 2, k));
+const sup = (v, e) => Math.sign(v) * Math.abs(v) ** e;
+
+// sleeves and trouser legs. rows: [s along the limb, half width across, half width in the bend's plane, offset toward the
+// outside of the bend]; colour(s, angle) and fold(s, angle) in metres
+function limb(skin, { a, j, b, side, l1, rows, n, steps, round, colour, fold, weights }) {
+  const s0 = rows[0][0], s1 = rows[rows.length - 1][0], rings = [];
+  for (let r = 0; r <= steps; r++) {
+    const s = s0 + (s1 - s0) * r / steps, [p, t] = limbAt(a, j, b, s, l1, round), [rx, rz, off] = table(rows, s);
+    const out = side.clone().addScaledVector(t, -side.dot(t)).normalize(), across = V().crossVectors(t, out), w = weights(s);
+    rings.push(ring(n, (q) => { const f = fold ? fold(s, q) : 0;
+      return skin.vert(p.clone().addScaledVector(across, Math.cos(q) * (rx + f)).addScaledVector(out, -Math.sin(q) * (rz + f) + off), colour(s, q), w); }));
+  }
+  skin.tube(rings);
+}
+
+const SHADE = [0.05, 0.055, 0.075], PLAIN = [1, 1, 1];
+const DARK = [0.028, 0.03, 0.036], GREY = [0.09, 0.095, 0.11], SOLE = [0.42, 0.34, 0.24], LIGHT = [0.5, 0.52, 0.55];
+
+// the torso's outline by t (0 hem .. 1 collar): half width, half depth, squareness
+const TORSO = [[0, 0.174, 0.14], [0.12, 0.166, 0.133], [0.35, 0.146, 0.112], [0.62, 0.172, 0.122], [0.8, 0.178, 0.116], [0.92, 0.125, 0.088], [1, 0.07, 0.07]];
+function build(j) {
+  const jersey = new Skin(), pants = new Skin(), gear = new Skin();
+  // ----- torso -----
+  const spine = V().subVectors(j.chest, j.hip).normalize(), back = V().crossVectors(X, spine).normalize();
+  if (back.dot(j.back) < 0) back.negate();
+  const S = (y, z) => j.hip.clone().addScaledVector(spine, y).addScaledVector(back, z);
+  const L = j.hip.distanceTo(j.chest);
+  const curve = new THREE.CatmullRomCurve3([S(-0.05, -0.01), S(0.1, 0.022), S(L * 0.55, 0.035), S(L * 0.85, 0.02), j.chest.clone().addScaledVector(spine, 0.05), j.chest.clone().add(V(0, 0.125, -0.075))], false, 'centripetal');
+  const TW = (t) => mix2(B.pelvis, B.chest, smooth(0.12, 0.72, t));
+  const along = new Map();
+  const wrap = (t, q, out = 0) => {   // a point on the torso: q 0 = the rider's right, PI/2 = back
+    let at = along.get(t);
+    if (!at) { const up = V().crossVectors(X, curve.getTangent(t)).normalize(); along.set(t, at = { c: curve.getPoint(t), up: up.dot(back) < 0 ? up.negate() : up, r: table(TORSO, t) }); }
+    const { up, r: [rx, rz] } = at, c = at.c.clone();
+    const f = 0.0045 * Math.sin(t * 46 + Math.sin(q * 2) * 2.2) * smooth(0.5, 0.2, t) + 0.004 * Math.sin(q * 9 + t * 5) * smooth(0.12, 0, t);
+    return c.addScaledVector(X, sup(Math.cos(q), 0.86) * (rx + f + out)).addScaledVector(up, sup(Math.sin(q), 0.86) * (rz + f + out));
+  };
+  const cut = { jersey: [], gear: [] };        // index ranges the wearer sees of themselves: forearms; gloves and shoes
+  const rings = []; const NT = 24, NQ = 28;
+  for (let r = 0; r <= NT; r++) { const t = r / NT, w = TW(t);
+    // two-tone cut: dark flanks that sweep up to the armpits, dark hem and collar
+    rings.push(ring(NQ, (q) => jersey.vert(wrap(t, -q), Math.abs(Math.sin(q)) < (t < 0.68 ? 0.3 : -1) || t > 0.97 ? SHADE : PLAIN, w))); }
+  jersey.tube(rings, true, true);
+  // ----- pelvis (trousers) -----
+  { const c = new THREE.CatmullRomCurve3([S(0.11, 0.012), S(0.03, 0.0), S(-0.06, -0.005), S(-0.13, -0.03)]), rs = [];
+    const rows = [[0, 0.12, 0.08], [0.25, 0.14, 0.1], [0.55, 0.158, 0.128], [0.8, 0.135, 0.112], [0.95, 0.08, 0.07], [1, 0.02, 0.02]];
+    for (let r = 0; r <= 12; r++) { const t = r / 12, p = c.getPoint(t), [rx, rz] = table(rows, t);
+      rs.push(ring(20, (q) => pants.vert(p.clone().addScaledVector(X, Math.cos(q) * rx).addScaledVector(back, Math.sin(q) * rz * (1 + 0.1 * Math.abs(Math.cos(q)) * Math.max(0, Math.sin(q)))), t < 0.14 ? [0.4, 0.4, 0.4] : PLAIN, [[B.pelvis, 1]]))); }
+    pants.tube(rs); }
+  // ----- arms -----
+  j.arms.forEach((a, i) => {
+    const up = B['up' + i], lo = B['lo' + i], hand = B['hand' + i], sg = i ? -1 : 1;
+    limb(jersey, { a: a.sh, j: a.el, b: a.grip, side: a.side, l1: ARM, round: 0.055, n: 14, steps: 26,
+      rows: [[-0.075, 0.05, 0.05, 0], [-0.045, 0.082, 0.078, 0], [0.01, 0.082, 0.076, 0], [0.1, 0.066, 0.064, 0], [0.24, 0.056, 0.056, 0], [0.31, 0.055, 0.056, 0.006], [0.38, 0.054, 0.052, 0], [0.47, 0.045, 0.042, 0], [0.525, 0.036, 0.032, 0], [0.53, 0.03, 0.026, 0]],
+      fold: (s, q) => 0.0042 * Math.sin(s * 95 + Math.sin(q) * 2.4) * smooth(0.16, 0.03, Math.abs(s - ARM)) + 0.003 * Math.sin(s * 70 + q * 2) * smooth(0.42, 0.5, s),
+      colour: (s, q) => s > 0.4 || (s > 0.06 && Math.sin(q) > 0.55) ? SHADE : PLAIN,
+      weights: (s) => s < 0.1 ? mix2(B.chest, up, smooth(-0.07, 0.07, s)) : s < 0.45 ? mix2(up, lo, smooth(ARM - 0.06, ARM + 0.06, s)) : mix2(lo, hand, smooth(0.49, 0.56, s)) });
+    cut.jersey.push([jersey.f.length - 14 * 6 * 10 - 72, jersey.f.length - 72]);     // from the elbow on, without the end caps
+    // glove: the back of the hand from the wrist over the bar, four fingers and a thumb round the grip
+    const m = new THREE.Matrix4(); boneMatrices(j, MATS); m.copy(MATS[hand]);
+    const H = (x, y, z) => V(x, y, z).applyMatrix4(m), rs = [], hw = [[hand, 1]];
+    const up3 = V().setFromMatrixColumn(m, 2).y > 0 ? 1 : -1;   // z of the hand frame: over or under the bar
+    for (const [y, z, w, d] of [[-0.105, 0.012, 0.03, 0.024], [-0.08, 0.018, 0.034, 0.024], [-0.05, 0.026, 0.042, 0.02], [-0.015, 0.033, 0.046, 0.016], [0.012, 0.03, 0.045, 0.014], [0.026, 0.02, 0.04, 0.01]])
+      rs.push(ring(10, (q) => gear.vert(H(Math.cos(q) * w, y, z * up3 + Math.sin(q) * d), y > -0.09 && Math.sin(q) * up3 > 0.4 ? GREY : DARK, y < -0.09 ? mix2(lo, hand, 0.5) : hw)));
+    gear.tube(rs);
+    const curl = (x, a0, a1, r, R) => { const fr = []; for (let k = 0; k <= 6; k++) { const q = a0 + (a1 - a0) * k / 6, rr = r * (k === 6 ? 0.55 : 1);
+      fr.push(ring(6, (p) => { const o = R + Math.cos(p) * rr; return gear.vert(H(x + Math.sin(p) * rr, Math.sin(q) * o, Math.cos(q) * o * up3), DARK, hw); })); } gear.tube(fr); };
+    for (let k = 0; k < 4; k++) curl(-0.032 + k * 0.0215, 0.1, 3.5, 0.0112, 0.0275);
+    curl(-0.047 * sg, -0.7, -3.4, 0.0118, 0.0265);
+  });
+  // ----- legs -----
+  j.legs.forEach((l, i) => {
+    const th = B['thigh' + i], sh = B['shin' + i], ft = B['foot' + i];
+    limb(pants, { a: l.h, j: l.knee, b: l.ankle, side: l.side, l1: THIGH, round: 0.075, n: 16, steps: 30,
+      rows: [[-0.07, 0.05, 0.055, 0], [-0.03, 0.08, 0.09, 0], [0.06, 0.088, 0.096, 0], [0.2, 0.08, 0.086, 0.004], [0.36, 0.068, 0.07, 0.004], [0.44, 0.068, 0.071, 0.014], [0.53, 0.064, 0.064, 0.004], [0.62, 0.062, 0.066, -0.01], [0.76, 0.047, 0.05, -0.006], [0.825, 0.042, 0.045, 0], [0.83, 0.034, 0.036, 0]],
+      fold: (s, q) => 0.0048 * Math.sin(s * 72 + Math.sin(q) * 2.6) * (smooth(0.2, 0.04, Math.abs(s - THIGH)) * (0.5 + 0.5 * Math.sin(q)) + 0.8 * smooth(0.68, 0.8, s)),
+      // knee panel and a darker inside leg
+      colour: (s, q) => (s > 0.37 && s < 0.56 && Math.sin(q) < -0.25) ? [0.42, 0.42, 0.42] : PLAIN,
+      weights: (s) => s < 0.16 ? mix2(B.pelvis, th, smooth(-0.07, 0.1, s)) : s < 0.62 ? mix2(th, sh, smooth(THIGH - 0.08, THIGH + 0.08, s)) : mix2(sh, ft, smooth(0.8, 0.9, s)) });
+    // shoe: from the heel (behind the ankle) to the toe, with a gum sole; and the sock into it
+    const F = (x, y, z) => V(x, y, z).applyQuaternion(l.foot).add(l.ankle), fw = [[ft, 1]], by = -ANKLE[1] + 0.012, sock = [];
+    for (const [y, r] of [[0.06, 0.036], [0.02, 0.037], [-0.03, 0.039]]) sock.push(ring(10, (q) => gear.vert(F(Math.cos(q) * r, y, -Math.sin(q) * r * 1.15), GREY, fw)));
+    gear.tube(sock);
+    const prof = [[0.072, 0.02, 0.03], [0.062, 0.032, 0.066], [0.03, 0.037, 0.093], [-0.01, 0.038, 0.096], [-0.05, 0.041, 0.074], [-0.1, 0.047, 0.056], [-0.145, 0.046, 0.046], [-0.18, 0.036, 0.036], [-0.198, 0.016, 0.022]];
+    for (const [y0, y1, grow, col] of [[0.012, 1, 0, DARK], [0, 0.02, 0.004, SOLE]]) { const rs = [];
+      for (const [z, w, h] of prof) rs.push(ring(12, (q) => { const c = Math.cos(q), s = Math.sin(q), top = y1 === 1 ? h : y1;
+        return gear.vert(F((w + grow) * sup(c, 0.7) * (s > 0 && y1 === 1 ? 1 - 0.32 * s : 1), by + y0 + (top - y0) * (0.5 + 0.5 * sup(s, 0.55)), z + (z < 0 ? -grow : grow)), y1 === 1 && s > 0.8 && z < -0.02 && z > -0.12 ? LIGHT : col, fw); }));
+      gear.tube(rs); }
+  });
+  cut.gear.push([0, gear.f.length]);
+  // ----- pack: a rounded shell on the back, its straps over the shoulders -----
+  { const cw = (t) => TW(t), rs = [];
+    // a stiff shell lying along the back (t from T0 to T1 = the hips to just under the collar)
+    const T0 = 0.33, T1 = 0.86, at = (t, x, z) => S(L * (0.34 + 0.66 * (t - T0) / (T1 - T0)), 0.03 + z).addScaledVector(X, x);
+    const rows = [[0, 0.09, 0.03], [0.05, 0.112, 0.058], [0.2, 0.122, 0.08], [0.55, 0.12, 0.08], [0.85, 0.105, 0.06], [0.95, 0.09, 0.04], [1, 0.07, 0.02]];
+    for (let r = 0; r <= 18; r++) { const k = r / 18, t = T0 + (T1 - T0) * k, [w, d] = table(rows, k), base = 0.096;
+      rs.push(ring(20, (q) => { const s = sup(Math.sin(q), 0.6), c = sup(Math.cos(q), 0.6), groove = Math.abs(k - 0.62) < 0.03 || Math.abs(k - 0.3) < 0.03 ? -0.006 : 0;
+        return gear.vert(at(t, -c * (w + groove), base + (s > 0 ? s * (d + groove) : s * 0.035)), Math.abs(k - 0.62) < 0.03 ? DARK : Math.abs(c) > 0.93 ? DARK : GREY, cw(t)); })); }
+    gear.tube(rs);
+    // the lid carries the jersey's colour: it is what a friend behind you follows
+    const panel = (k0, k1, wide, hi, skin, col) => { const id = []; for (let r = 0; r <= 6; r++) { const k = k0 + (k1 - k0) * r / 6, t = T0 + (T1 - T0) * k, [w, d] = table(rows, k), base = 0.096, end = r === 0 || r === 6 ? 0.1 : 1;
+      id.push(ring(14, (q) => { const x = -sup(Math.cos(q), 0.5) * wide, y = Math.sin(q); return skin.vert(at(t, x * w, base + d * (1 - 0.16 * Math.abs(x) ** 4) - 0.006 + (y > 0 ? sup(y, 0.4) * hi * end : 0)), col, cw(t)); })); } skin.tube(id); };
+    panel(0.66, 0.92, 0.72, 0.017, jersey, PLAIN);
+    panel(0.1, 0.56, 0.7, 0.02, gear, DARK);
+    for (const sg of [1, -1]) for (const [q0, q1, t0, t1] of [[0.98, 0.98, 0.74, 0.93], [0.98, -0.95, 0.93, 0.93], [-0.95, -0.62, 0.93, 0.6], [-0.62, 0.75, 0.6, 0.5]]) {
+      const st = [], n = 9;
+      for (let k = 0; k <= n; k++) { const u = k / n, q = q0 + (q1 - q0) * u, t = t0 + (t1 - t0) * u, along = Math.abs(t1 - t0) > 0.05;
+        const e = (d, o) => { const tt = along ? t : t + d * 0.045, qq = along ? q + d * 0.13 : q; return gear.vert(wrap(tt, sg > 0 ? qq : Math.PI - qq, o), DARK, cw(tt)); };
+        st.push([e(-1, 0.001), e(-1, 0.01), e(1, 0.01), e(1, 0.001)]); }
+      gear.tube(st);
+    }
+  }
+  const part = (g, runs) => { const o = new THREE.BufferGeometry(); for (const k in g.attributes) o.setAttribute(k, g.attributes[k]); o.setIndex(runs.flatMap(([a, b]) => Array.from(g.index.array.subarray(a, b)))); return o; };
+  const geo = { jersey: jersey.geometry(), pants: pants.geometry(), gear: gear.geometry() };
+  return { ...geo, ownJersey: part(geo.jersey, cut.jersey), ownGear: part(geo.gear, cut.gear) };
+}
+
+// ---------- shared by every rider ----------
+const MATS = BONES.map(() => new THREE.Matrix4());
+let shared = null;
+// bind: the joints of the neutral riding pose (model.js); the clothes are built round them
+export function bodyParts(bind) {
+  if (!shared) { const geo = build(bind); shared = { geo, inv: boneMatrices(bind, BONES.map(() => new THREE.Matrix4())).map((m) => m.invert()) }; }
+  return shared;
+}
+export const UNSEEN = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+// the three skinned meshes of one rider. mats: { jersey, pants, gear }
+export function buildBody(bind, mats) {
+  const { geo, inv } = bodyParts(bind);
+  // loose bones (no parents): their matrices are in the body's own frame, so nothing loses precision far from the origin
+  const bones = BONES.map(() => { const b = new THREE.Bone(); b.matrixAutoUpdate = b.matrixWorldAutoUpdate = false; return b; });
+  const skeleton = new THREE.Skeleton(bones, inv), mats4 = bones.map((b) => b.matrixWorld);
+  const sphere = new THREE.Sphere(V(0, 1, 0), 1.25), meshes = [];
+  for (const k of ['jersey', 'pants', 'gear']) {
+    const m = new THREE.SkinnedMesh(geo[k], mats[k]);
+    m.bindMode = THREE.DetachedBindMode; m.bind(skeleton, new THREE.Matrix4());
+    m.castShadow = true; m.boundingSphere = sphere; meshes.push(m);
+  }
+  // seen from the helmet: the torso and pack are left out of the picture (the camera is right behind them) but still
+  // cast their shadow, through two meshes that write nothing
+  const unseen = ['jersey', 'gear'].map((k) => { const m = new THREE.SkinnedMesh(geo[k], UNSEEN); m.bindMode = THREE.DetachedBindMode; m.bind(skeleton, new THREE.Matrix4()); m.castShadow = true; m.boundingSphere = sphere; m.visible = false; return m; });
+  const own = (on) => { meshes[0].geometry = on ? geo.ownJersey : geo.jersey; meshes[2].geometry = on ? geo.ownGear : geo.gear; for (const m of unseen) m.visible = on; };
+  const pose = (j) => { boneMatrices(j, mats4); sphere.center.copy(j.hip); };
+  pose(bind);
+  return { meshes, unseen, own, pose, skeleton };
+}
+
+// ---------- the helmet: a full-face shell with vents, a peak, goggles and a strap ----------
+let head = null;
+export function headParts() {
+  if (head) return head;
+  const NA = 48, NE = 26, shell = new Skin(), dark = new Skin(), lens = new Skin(), W = [[0, 1]];
+  // a: heading round the head (0 = front), e: height angle (-1.15 .. PI/2)
+  const surf = (a, e, out = 0) => {
+    const c = Math.cos(e), f = Math.cos(a), low = smooth(0.1, -0.55, e), front = smooth(0.35, 0.95, f);
+    const ridge = 0.007 * smooth(0.3, 0.9, e) * Math.exp(-(((Math.abs(Math.sin(a) * c) - 0.34) / 0.12) ** 2));
+    const r = 1 + out / 0.14, rz = (f > 0 ? 0.146 : 0.158) + 0.05 * low * front;
+    return V(Math.sin(a) * c * (0.124 - 0.014 * low + ridge) * r, 0.02 + Math.sin(e) * (0.138 + ridge) * r, -f * Math.max(c, 0.72 * low) * rz * r);
+  };
+  const E0 = -0.95, el = (k) => E0 + (Math.PI / 2 - E0) * k / NE, az = (k) => (k / NA) * Math.PI * 2 - Math.PI;
+  const kind = (a, e) => {
+    const A = Math.abs(a);
+    if ((A / 1.02) ** 4 + ((e + 0.02) / 0.34) ** 4 < 1) return 'hole';
+    if (A < 0.34 && e > -0.66 && e < -0.48) return 'dark';                                  // mouth vent
+    if (A > 0.55 && A < 0.85 && e > -0.62 && e < -0.46) return 'dark';
+    const v = (A - Math.PI) / 1; if (e > 0.42 && e < 0.62 && (Math.abs(v) < 0.2 || (A > 2.25 && A < 2.62))) return 'dark';     // rear vents
+    if (e > 0.72 && e < 0.98 && ((A > 2.45 && A < 2.8) || (A > 0.5 && A < 0.85))) return 'dark';
+    if (e > 0.1 && e < 0.26 && A > 2.62) return 'dark';
+    return 'shell';
+  };
+  const grid = (skin, col, out = 0) => { const id = []; for (let y = 0; y <= NE; y++) { id.push([]); for (let x = 0; x < NA; x++) id[y].push(skin.vert(surf(az(x), el(y), out), col, W)); } return id; };
+  const gs = grid(shell, PLAIN), gd = grid(dark, DARK, -0.008);
+  const quad = (f, g, x, y) => { const l = (x + 1) % NA; f.push(g[y][x], g[y + 1][x], g[y][l], g[y][l], g[y + 1][x], g[y + 1][l]); };
+  const FS = [], FD = [];
+  for (let y = 0; y < NE; y++) for (let x = 0; x < NA; x++) { const k = kind((az(x) + az(x + 1)) / 2, (el(y) + el(y + 1)) / 2); if (k === 'shell') quad(FS, gs, x, y); else quad(FD, gd, x, y); }
+  shell.f = FS; dark.f = FD;
+  // rolled edge at the bottom, turned in to the neck
+  { const rs = [0, 1, 2].map((k) => ring(NA, (q, i) => { const p = surf(az(i), E0); return dark.vert(V(p.x * (1 - 0.12 * k), p.y - [0, 0.007, 0][k], p.z * (1 - 0.12 * k)), DARK, W); })); dark.tube(rs, false, false); }
+  // neck (a dark collar of the base layer)
+  dark.tube([[0.0, 0.062, 0], [-0.09, 0.06, 0.012], [-0.14, 0.064, 0.035], [-0.2, 0.072, 0.06]].map(([y, r, z]) => ring(12, (q) => dark.vert(V(Math.cos(q) * r, y, z - Math.sin(q) * r), y > -0.02 ? DARK : [0.6, 0.36, 0.22], W))).reverse());
+  // goggle frame and lens in the opening; strap round the back of the shell
+  const patch = (skin, a0, a1, e0, e1, out, col, na, ne, bulge = 0) => { const id = []; for (let y = 0; y <= ne; y++) { id.push([]); for (let x = 0; x <= na; x++) { const a = a0 + (a1 - a0) * x / na, k = (2 * y / ne - 1), e = (e0 + e1) / 2 + (e1 - e0) / 2 * k; id[y].push(skin.vert(surf(a, e, out + bulge * (1 - k * k) * (1 - (2 * x / na - 1) ** 6)), col, W)); } }
+    for (let y = 0; y < ne; y++) for (let x = 0; x < na; x++) skin.f.push(id[y][x], id[y + 1][x], id[y][x + 1], id[y][x + 1], id[y + 1][x], id[y + 1][x + 1]); };
+  patch(dark, -0.9, 0.9, -0.25, 0.24, -0.004, GREY, 14, 4, 0.006);
+  patch(lens, -0.74, 0.74, -0.17, 0.17, 0.002, PLAIN, 14, 5, 0.008);
+  patch(dark, 0.98, Math.PI * 2 - 0.98, -0.1, 0.08, 0.004, GREY, 30, 1);
+  // the peak: a curved blade out over the goggles, two sides
+  { const P = (x, y, lift) => { const a = -0.92 + 1.84 * x, b = surf(a, 0.36 + 0.14 * Math.cos(a), 0.001), k = y * (0.1 - 0.05 * Math.abs(2 * x - 1) ** 2.5); return V(b.x * (1 + 0.05 * y), b.y + k * 0.22 + lift - 0.012 * y * (2 * x - 1) ** 2, b.z - k); };
+    for (const [lift, flip, col] of [[0.004, 0, PLAIN], [-0.003, 1, [0.3, 0.3, 0.3]]]) { const id = []; for (let y = 0; y <= 4; y++) { id.push([]); for (let x = 0; x <= 14; x++) id[y].push(shell.vert(P(x / 14, y / 4, lift), Math.abs(x - 7) < 2 && y && !flip ? [0.12, 0.12, 0.13] : col, W)); }
+      for (let y = 0; y < 4; y++) for (let x = 0; x < 14; x++) { const q = [id[y][x], id[y][x + 1], id[y + 1][x], id[y + 1][x + 1]]; flip ? shell.f.push(q[0], q[1], q[2], q[2], q[1], q[3]) : shell.f.push(q[0], q[2], q[1], q[1], q[2], q[3]); } } }
+  const done = (s) => { const g = s.geometry(); g.deleteAttribute('skinIndex'); g.deleteAttribute('skinWeight'); return g; };
+  return (head = { shell: done(shell), dark: done(dark), lens: done(lens) });
+}
+export const isBodyGeo = (g) => !!((shared && Object.values(shared.geo).includes(g)) || (head && Object.values(head).includes(g)));
