@@ -291,6 +291,10 @@ export function leafyTree(cards, { lobes = LEAFY.LOBES.length, size = 1, trunkSi
   return L.geometry();
 }
 
+// A juniper: the broadleaf tree at SIZE, sunk (SINK, of its scale) until its crown sits on the ground, so it is a low round
+// evergreen of 3 to 5 m. TINT: its duller, greyer green against the broadleaf's
+export const JUNIPER = { SIZE: 0.72, SINK: 3.6, TINT: [1.25, 1.12, 1.3] };
+
 // is (x, y, z), from the foot of a tree of scale 1, inside its drawn crown? Either kind's (a cell of the world's
 // tree grid doesn't say which): the spruce's cone with its ragged tips, or the broadleaf's round crown.
 export const CROWN_PAD = { spruce: 1.18, leafy: 0.45 };

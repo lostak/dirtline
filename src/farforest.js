@@ -10,7 +10,7 @@ export const spireHeight = (s) => FARF.H[0] + (FARF.H[1] - FARF.H[0]) * s;
 // Outlines, as triangles of (across, up): a spruce is one tall triangle; a leafy tree a lopsided round crown of four
 const CROWN = [[-0.7, 0.1], [0.8, 0.13], [1.5, 0.45], [0.85, 0.8], [-0.45, 0.88], [-1.4, 0.55]];
 export const SHAPES = { spruce: [[-1, 0], [1, 0], [0, 1]], leafy: [[0, 1, 2], [0, 2, 5], [5, 2, 3], [5, 3, 4]].flat().map((k) => CROWN[k]) };
-// spots: findSpires' numbers; place(u, v, i) -> [x, y, z, leafy] in the world, or null where no tree may stand; o: the
+// spots: findSpires' numbers; place(u, v, i) -> [x, y, z, leafy, size (1)] in the world, or null where no tree may stand; o: the
 // mesh's origin
 export function spireGeometry(spots, place, o) {
   const at = [], box = new THREE.Box3(), v = new THREE.Vector3(); let nv = 0;
@@ -19,7 +19,7 @@ export function spireGeometry(spots, place, o) {
   for (const [i, p] of at) {
     box.expandByPoint(v.set(p[0] - o[0], p[1] - o[1], p[2] - o[2]));
     for (const c of p[3] ? SHAPES.leafy : SHAPES.spruce) {
-      pos[q * 3] = v.x; pos[q * 3 + 1] = v.y; pos[q * 3 + 2] = v.z; form[q * 2] = Math.round(c[0] * 80); form[q * 2 + 1] = Math.round(c[1] * 80);
+      pos[q * 3] = v.x; pos[q * 3 + 1] = v.y; pos[q * 3 + 2] = v.z; form[q * 2] = Math.round(c[0] * 80 * (p[4] || 1)); form[q * 2 + 1] = Math.round(c[1] * 80 * (p[4] || 1));
       for (let k = 0; k < 3; k++) tint[q * 4 + k] = spots[i * 6 + 3 + k];
       tint[q * 4 + 3] = spots[i * 6 + 2]; q++;
     }

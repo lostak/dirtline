@@ -21,9 +21,10 @@ import { decodeTile } from './mvt.js';
 import { loadPeaks, PEAKS } from './peaks.js';
 import { photoGlsl } from './phototrue.js';
 import { WET_U, WET_PARS, WET_SKY, WET_SHEEN, RAIN, wettenAs } from './rain.js';
-import { COVER_PARS, COVER_MAP, GRAIN_MAP, COVER_BUMP, LITTER_K, LITTER_MAP, groundLights } from './groundcover.js';
+import { MEADOW_U, meadowHue, COVER_PARS, COVER_MAP, GRAIN_MAP, COVER_BUMP, LITTER_K, LITTER_MAP, groundLights } from './groundcover.js';
 import { Forest, FOREST } from './forest.js';
-import { Leaves, spruce, leafyTree, SPRUCE, inCrown, wearFoliage, foliageParams, foliageTexture } from './foliage.js';
+import { loadClimate, dryness, juniperShare } from './climate.js';
+import { Leaves, spruce, leafyTree, SPRUCE, JUNIPER, inCrown, wearFoliage, foliageParams, foliageTexture } from './foliage.js';
 import { Crags, CRAGS } from './crags.js';
 import { FARV, ringSquare, farEdge } from './farview.js';
 import { planDetail, DetailIndex } from './detail.js';
@@ -85,7 +86,7 @@ export function groundMaterial(hole, cover = false) {
   m.onBeforeCompile = (sh) => {
     sh.uniforms.detailMap = { value: detailTexture() }; sh.uniforms.swardMap = { value: swardTexture() };
     sh.uniforms.hole = hole || { value: new THREE.Vector4(1, 1, -1, -1) };
-    sh.uniforms.wetP = WET_U;
+    sh.uniforms.wetP = WET_U; sh.uniforms.meadowK = MEADOW_U;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWorldP = (modelMatrix * vec4(transformed, 1.0)).xyz;')
       .replace('#include <project_vertex>', '#include <project_vertex>' + SINK_GLSL);
@@ -236,7 +237,7 @@ export const UPLOAD = { mesh: (ring, first) => ring * 3 + (first ? 0 : 2), image
 // k: the quality's reach (QUALITY.treeLod): on phones' smaller, coarser pictures each step comes nearer
 // leafy trees mix in lower down (valleys), conifers own the high slopes: the leafy share at a height, and the i-th tree's draw
 export const leafyShare = (y) => Math.max(0, Math.min(0.5, (1450 - y) / 900));
-const species = (i) => ((i * 2654435761) >>> 0) / 4294967296;
+const species = (i) => ((i * 2654435761) >>> 0) / 4294967296, dries = (i) => species(i * 7 + 3);
 export const treeGeo = (G, kind, d0, k = 1, d = d0 / k) => (kind ? (d < TREE_LOD.near ? G.broad : d < TREE_LOD.far ? G.broadLo : G.broadFar) : (d < TREE_LOD.near ? G.conifer : d < TREE_LOD.far ? G.coniferLo : G.coniferFar));
 let treeGeos = null;
 // a fallen log: a 7-sided cylinder along x (length 1, radius 1), shared by every log
@@ -436,7 +437,9 @@ export class World {
     this.terrain.bridges = this.bridges;
     this.rocks = quality.rocksR ? new TrailDetailView(this.root, quality.rocksR) : null;
     // the forest ring around the rider, at the stand density the imagery shows (src/forest.js)
+    loadClimate();                       // asked for before the first tile arrives; loadWater replants if it came late
     this.forest = quality.forest ? new Forest(this.root, {
+      dryAt: (x, z) => this.dryAt(x, z),
       canopyAt: (x, z) => this.canopyAt(x, z),
       has: (x, z) => this.terrain.has(x, z),
       ground: (x, z) => this.terrain.ground(x, z),
@@ -459,6 +462,8 @@ export class World {
       open: (x, z) => { const c = this.canopyAt(x, z); return c === undefined || c < 0.45; },
     }, quality.crags) : null;
   }
+  // how dry the climate is at (x, z), 0 .. 1 (src/climate.js)
+  dryAt(x, z) { return dryness(this.frame.lat0 - z / this.frame.kz, this.frame.lon0 + x / this.frame.kx); }
   // on a lake, pond or river (OSM water)
   wet(x, z) { return this.water.wet(x, z) || this.buildings.inside(x, z) || this.roads.on(x, z, 0.5); }
   // share of tree canopy the imagery shows at (x, z), 0..1; undefined until that tile's imagery is in
@@ -590,6 +595,7 @@ export class World {
           polys.push(...w.polys); lines.push(...w.lines); houses.push(...buildingsFromTile(layers, t.z, t.x, t.y, this.frame)); roads.push(...roadsFromTile(layers, t.z, t.x, t.y, this.frame));
         } catch { /* one tile missing: the rest still shows */ }
       }));
+      await loadClimate();
       if (this.disposed) return;
       this.water.set({ polys, lines }); this.buildings.set(houses); this.roads.set(roads); this.waterEpoch = -1;
       this.planCrossings(true);
@@ -628,6 +634,7 @@ export class World {
   }
   update(x, z) {
     if (this.disposed) return;
+    meadowHue(juniperShare(this.dryAt(x, z)), MEADOW_U.value);
     const soilT = performance.now(); this.tickSoil(Math.min(0.1, (soilT - (this.soilAt || soilT)) / 1000)); this.soilAt = soilT;
     // water: (re)built when its data arrives and whenever terrain tiles change while some of it still waits
     this.water.update(this.scene.fog && this.scene.fog.color);
@@ -861,11 +868,11 @@ export class World {
   standSpires(t, raw) {
     if (t.spires) { this.root.remove(t.spires); t.spires.geometry.dispose(); }
     t.spireRaw = raw;
-    const b = t.bounds || (t.bounds = this.tileBounds(t)), o = [(b[0] + b[1]) / 2, this.terrain.ground((b[0] + b[1]) / 2, (b[2] + b[3]) / 2), (b[2] + b[3]) / 2];
+    const b = t.bounds || (t.bounds = this.tileBounds(t)), o = [(b[0] + b[1]) / 2, this.terrain.ground((b[0] + b[1]) / 2, (b[2] + b[3]) / 2), (b[2] + b[3]) / 2], dry = juniperShare(this.dryAt(o[0], o[2]));
     const g = spireGeometry(raw, (u, v, i) => {
       const x = b[0] + (b[1] - b[0]) * u, z = b[2] + (b[3] - b[2]) * v;
       const y = this.terrain.ground(x, z);
-      return this.water.wet(x, z) || this.nearLift(x, z, 9) ? null : [x, y, z, species(i) < leafyShare(y)];
+      return this.water.wet(x, z) || this.nearLift(x, z, 9) ? null : dries(i) < dry ? [x, y, z, true, 0.4] : [x, y, z, species(i) < leafyShare(y)];
     }, o);
     const m = t.spires = new THREE.Mesh(g, this.spireMat ||= spireMaterial({ value: new Float32Array([this.q.spires.NEAR, this.q.spires.FADE]) }));
     m.position.set(...o); m.updateMatrix(); m.matrixAutoUpdate = false; m.name = 'spires'; m.renderOrder = DRAW.spires;
@@ -877,18 +884,20 @@ export class World {
     const count = arr.length / 3, m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
     const G = treeGeometries();
     // two species: broadleaf trees mix in lower down (valleys), conifers own the high slopes
-    const sp = new Uint8Array(count), keep = new Float32Array(count * 4);
+    const sp = new Uint8Array(count), keep = new Float32Array(count * 4), jun = new Uint8Array(count), tb = t.bounds || (t.bounds = this.tileBounds(t)), dry = juniperShare(this.dryAt((tb[0] + tb[1]) / 2, (tb[2] + tb[3]) / 2));
     let n = 0, nb = 0; t.treePts = [];
     for (let i = 0; i < count; i++) {
-      const px = t.tx * 256 + arr[i * 3] * 256, py = t.ty * 256 + arr[i * 3 + 1] * 256, sc = arr[i * 3 + 2];
+      const px = t.tx * 256 + arr[i * 3] * 256, py = t.ty * 256 + arr[i * 3 + 1] * 256;
       const x = (pxToLon(px, Z) - this.frame.lon0) * this.frame.kx, z = -(pxToLat(py, Z) - this.frame.lat0) * this.frame.kz;
       // keep trails, lift lines and jumps clear
       const near = this.index.nearest(x, z, 4.5, (tr) => tr.kind !== 'run');
       if (near && near.dist < near.trail.width / 2 + 1.8) continue;
       if (this.nearLift(x, z, 7)) continue;
       if (this.wet(x, z)) continue;          // dark lakes read as canopy in the photo; no trees through roofs
-      const y = this.terrain.ground(x, z);
-      sp[n] = species(i) < leafyShare(y) ? 1 : 0; if (sp[n]) nb++;
+      let y = this.terrain.ground(x, z), sc = arr[i * 3 + 2];
+      if (dries(i) < dry) { jun[n] = sp[n] = 1; sc *= JUNIPER.SIZE; y -= JUNIPER.SINK * sc; }
+      else sp[n] = species(i) < leafyShare(y) ? 1 : 0;
+      if (sp[n]) nb++;
       keep[n * 4] = x; keep[n * 4 + 1] = y; keep[n * 4 + 2] = z; keep[n * 4 + 3] = sc;
       t.treePts.push(x, z, y, sc);
       n++;
@@ -915,7 +924,7 @@ export class World {
         s.set(sc, sc * tall, sc); p.set(keep[i * 4], keep[i * 4 + 1] - 0.3, keep[i * 4 + 2]);
         m.compose(p, q, s); im.setMatrixAt(k, m);
         const v = 0.84 + ((i * 13) % 7) * 0.045, w = kind ? 0.96 + ((i * 5) % 5) * 0.03 : 1;
-        col.setRGB(v * w, v * (0.96 + ((i * 3) % 4) * 0.025), v * (kind ? 0.9 : 1)); im.setColorAt(k, col);
+        col.setRGB(v * w, v * (0.96 + ((i * 3) % 4) * 0.025), v * (kind ? 0.9 : 1)); if (jun[i]) col.setRGB(v * JUNIPER.TINT[0], v * JUNIPER.TINT[1], v * JUNIPER.TINT[2]); im.setColorAt(k, col);
         k++;
       }
       im.castShadow = false; im.receiveShadow = false;
