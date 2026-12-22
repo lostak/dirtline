@@ -103,17 +103,36 @@ test('no flowers in shade, on steep ground, on trails or on water; fewer where t
   assert.ok(dry < green * 0.6 && dry > 0, `dry ${dry} vs green ${green}`);
 });
 
-test('a flower clump: 20 triangles, a green stem and a coloured head, one draw call beside the grass', () => {
-  const g = flowerGeometry(), pt = g.getAttribute('petal').array, col = g.getAttribute('color').array, pos = g.getAttribute('position').array;
-  assert.equal(pos.length / 9, 20);
-  for (let v = 0; v < pt.length; v++) {
-    if (pt[v] === 0) assert.ok(col[3 * v + 1] > col[3 * v] && col[3 * v + 1] > col[3 * v + 2], 'green stem');
-    else assert.ok(pos[3 * v + 1] > 0.7, 'the heads are on top');
+test('a flower clump has its species\' shape: petals round a disc, a tapering spike, or a tuft of bracts, on green stems with leaves', () => {
+  assert.deepEqual([...new Set(FLOWERS.SPECIES.map((sp) => sp[3]))].sort(), [...FLOWERS.SHAPES].sort());
+  for (const shape of FLOWERS.SHAPES) {
+    const g = flowerGeometry(shape), at = (n) => g.getAttribute(n).array, pt = at('petal'), col = at('color'), pos = at('position'), n = pt.length;
+    assert.ok(n / 3 >= 40 && n / 3 <= 90, `${shape}: ${n / 3} triangles`);
+    let lo = Infinity, hi = 0, green = 0, foot = 0, disc = 0;
+    for (let v = 0; v < n; v++) {
+      const x = pos[3 * v], y = pos[3 * v + 1], z = pos[3 * v + 2];
+      assert.ok(y >= 0 && y < 1.25 && Math.hypot(x, z) < 0.14, `${shape} vertex at ${x},${y},${z}`);
+      if (pt[v]) { lo = Math.min(lo, y); hi = Math.max(hi, y); assert.equal(col[3 * v], col[3 * v + 1], 'petals carry only shade: the species gives the colour'); }
+      else if (col[3 * v + 1] > col[3 * v]) { green++; if (y < 0.45) foot++; } else disc++;
+    }
+    assert.ok(lo > 0.3 && hi > 0.95, `${shape}: heads from ${lo} to ${hi}`);
+    assert.ok(green > 0 && foot > 18, 'stems and leaves'); assert.equal(disc > 0, shape === 'daisy', 'only a daisy has a disc');
   }
-  const added = [], gr = new Grass({ add: (m) => added.push(m), remove() {} }); gr.setQuality('high');
-  assert.equal(added.filter((m) => m.name === 'flowers').length, 1);
-  assert.ok(gr.flowers.instanceMatrix.count >= gr.mesh.instanceMatrix.count * FLOWERS.SHARE * FLOWERS.DENSE);
-  gr.clear(); assert.equal(gr.flowers, null);
+  // the spike narrows to its tip, the main stem's florets at x = z = 0
+  const p = flowerGeometry('spike'), P = p.getAttribute('position'), Q = p.getAttribute('petal'); const wide = (a, b) => { let w = 0; for (let v = 0; v < P.count; v++) if (Q.getX(v) && P.getY(v) >= a && P.getY(v) < b && Math.hypot(P.getX(v), P.getZ(v)) < 0.035) w = Math.max(w, Math.hypot(P.getX(v), P.getZ(v))); return w; };
+  assert.ok(wide(0.45, 0.6) > 2 * wide(0.92, 1.1));
+});
+
+test('each flower is drawn once, in the mesh of its species\' shape and colour', () => {
+  const added = [], gr = new Grass({ add: (m) => added.push(m), remove: (m) => added.splice(added.indexOf(m), 1) }); gr.setQuality('high');
+  assert.equal(added.filter((m) => m.name === 'flowers').length, FLOWERS.SHAPES.length);
+  for (const fm of gr.flowers) assert.ok(fm.instanceMatrix.count >= gr.mesh.instanceMatrix.count * FLOWERS.SHARE * FLOWERS.DENSE);
+  for (let i = 0; i < 40; i++) gr.update(fakeWorld(() => 0), 64, 64, 1e9);
+  const want = new Map(); let all = 0;
+  for (const ch of gr.chunks.values()) for (let k = 0; k < ch.fn; k++) { want.set(ch.fmat[16 * k + 12] + ',' + ch.fmat[16 * k + 14], [FLOWERS.SPECIES[ch.fcol[4 * k + 3]][3], ch.fcol[4 * k]]); }
+  gr.flowers.forEach((fm, o) => { for (let k = 0; k < fm.count; k++) { const M = fm.instanceMatrix.array, w = want.get(M[16 * k + 12] + ',' + M[16 * k + 14]); assert.ok(w, 'a planted flower'); assert.equal(w[0], FLOWERS.SHAPES[o]); assert.equal(w[1], fm.instanceColor.array[3 * k]); all++; } });
+  assert.equal(all, want.size); assert.ok(all > 100, `${all} flowers`);
+  gr.clear(); assert.equal(gr.flowers, null); assert.equal(added.length, 0);
 });
 
 // ---------- grass takes after the ground it stands on ----------

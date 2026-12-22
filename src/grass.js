@@ -19,7 +19,8 @@ const STRAW = [1.3, 1.06, 0.55];      // dried grass, times the ground's own bri
 const DUFF = [0.06, 0.04, 0.018];     // linear: sRGB ~ (70, 56, 36), dry needles in shade
 // Wildflowers: open meadows flower in patches, one species leading each patch and a few of another mixed in,
 // as mountain meadows do (lupine, arnica, paintbrush, aster, fireweed). Shade (canopy), steep ground, trails
-// and water get none; dry, yellowed grass has fewer. One more instanced mesh (one draw call), 20 triangles each (a clump of two).
+// and water get none; dry, yellowed grass has fewer. One instanced mesh a shape (three draw calls),
+// about 60 triangles a clump.
 export const FLOWERS = {
   PATCH: 7,            // m: the patch cells
   SHARE: 0.3,          // of lush meadow cells that are in flower (DRY of that where the grass is dry)
@@ -28,8 +29,9 @@ export const FLOWERS = {
   MIX: 0.2,            // flowers of a second species in a patch
   OPEN: 0.2,           // canopy over this: too shady
   FLAT: 0.85,          // normal.y under this: too steep
-  // name, colour (sRGB), stem height (m)
-  SPECIES: [['lupine', '#6a5cc8', 0.45], ['arnica', '#f0c02a', 0.3], ['paintbrush', '#d4402c', 0.32], ['aster', '#e9e4ef', 0.25], ['fireweed', '#cf4e93', 0.55]],
+  SHAPES: ['daisy', 'spike', 'brush'],
+  // name, colour (sRGB), stem height (m), shape
+  SPECIES: [['lupine', '#6a5cc8', 0.45, 'spike'], ['arnica', '#f0c02a', 0.3, 'daisy'], ['paintbrush', '#d4402c', 0.32, 'brush'], ['aster', '#e9e4ef', 0.25, 'daisy'], ['fireweed', '#cf4e93', 0.55, 'spike']],
 };
 // lush: the imagery's open-ground tint is green rather than straw
 const FLOWER_SWAY = '0.12';
@@ -56,35 +58,52 @@ export function tuftGeometry(wide = 1) {
   return g;
 }
 
-// a flower clump: two-sided stems (unit height, scaled per instance), each with a small double-pyramid head. petal:
-// 1 on the head (takes the instance's colour), 0 on the stem (stays green)
-export function flowerGeometry() {
-  // two stems (flowers grow in clumps), each with its head
-  const pos = [], col = [], petal = [], nrm = [];
-  const stem = [0.2, 0.34, 0.12], w = 0.006, r = 0.045, hh = 0.16;
-  for (const [ox, oz, top] of [[0, 0, 1], [0.07, 0.04, 0.82]]) {
-    const S = [[ox - w, 0, oz], [ox + w, 0, oz], [ox, top, oz]];
-    for (const t of [[0, 1, 2], [1, 0, 2]]) for (const k of t) { pos.push(...S[k]); col.push(...stem); petal.push(0); nrm.push(0, 1, 0); }
-    const ring = [0, 1, 2, 3].map((i) => [ox + Math.cos(i * Math.PI / 2 + 0.4) * r, top, oz + Math.sin(i * Math.PI / 2 + 0.4) * r]);
-    const up = [ox, top + hh * 0.6, oz], dn = [ox, top - hh * 0.4, oz];
-    for (let i = 0; i < 4; i++) {
-      const a = ring[i], b = ring[(i + 1) % 4];
-      for (const [p, n] of [[[a, up, b], [0, 1, 0]], [[b, dn, a], [0, -0.3, 0]]]) for (const v of p) { pos.push(...v); col.push(1, 1, 1); petal.push(1); nrm.push(...n); }
+// A flower clump, by the shape its species grows in: 'daisy' a ring of petals round a raised disc, 'spike' whorls of
+// florets thinning up the stem over the buds at its tip, 'brush' ragged bracts dipped in colour. Two or three stems of
+// uneven height out of a few leaves. Unit height, scaled per instance; across it is in metres. petal: 1 where the
+// species' colour goes, 0 on green parts and a daisy's disc. Everything is lit from above on both sides, like the grass.
+const STEMS = { daisy: [[0, 0, 1], [0.075, 0.035, 0.8], [-0.04, 0.07, 0.66]], spike: [[0, 0, 1], [0.07, -0.05, 0.78]], brush: [[0, 0, 1], [0.05, 0.03, 0.86], [-0.035, 0.05, 0.72]] };
+export function flowerGeometry(shape) {
+  const pos = [], col = [], petal = [], GREEN = [0.16, 0.28, 0.1], DARK = [0.08, 0.15, 0.05], TAU = Math.PI * 2;
+  const tri = (a, b, c, ca, cb = ca, cc = ca, p = 1) => { pos.push(...a, ...b, ...c); col.push(...ca, ...cb, ...cc); petal.push(p, p, p); };
+  const grey = (v) => [v, v, v];
+  STEMS[shape].forEach(([ox, oz, top], si) => {
+    const turn = si * 2.1 + 0.4, w = 0.0045, at = (r, a, y) => [ox + Math.cos(a) * r, y, oz + Math.sin(a) * r];
+    for (const a of [turn, turn + Math.PI / 2]) tri(at(w, a, 0), at(w, a + Math.PI, 0), [ox, top, oz], DARK, DARK, GREEN, 0);
+    if (shape === 'daisy') {
+      // the head leans over to one side, so it shows its face to a rider as well as to the sky
+      const N = 9, R = 0.038, lx = Math.cos(turn) * 0.9, lz = Math.sin(turn) * 0.9, head = (r, a, up) => { const x = Math.cos(a) * r, z = Math.sin(a) * r; return [ox + x, top + up - (x * lx + z * lz) * 2.6, oz + z]; };
+      for (let i = 0; i < N; i++) { const a = i * TAU / N; const l = head(R * 0.68, a + 0.3, 0.02), k = head(R * 0.68, a - 0.3, 0.02); tri(head(0.004, a, 0), l, k, grey(0.6), grey(0.95), grey(0.86)); tri(k, l, head(R * (0.94 + 0.12 * (i % 2)), a, 0.01), grey(0.86), grey(0.95), grey(1.05)); }
+      const gold = [0.75, 0.42, 0.04], rust = [0.4, 0.18, 0.02];
+      for (let i = 0; i < 4; i++) tri(head(0.011, i * TAU / 4, 0.02), head(0, 0, 0.065), head(0.011, (i + 1) * TAU / 4, 0.02), rust, gold, rust, 0);
+    } else if (shape === 'spike') {
+      const W = 8, P = 4;
+      for (let k = 0; k < W; k++) {
+        const f = k / (W - 1), y = top * (0.46 + 0.5 * f), r = 0.03 * (1 - 0.78 * f), h = 0.075 * (1 - 0.45 * f);
+        for (let i = 0; i < P; i++) { const a = turn + i * TAU / P + k * 0.8; tri(at(0.003, a, y + h * 0.9), at(r, a + 0.6, y + h * 0.15), at(r, a - 0.6, y - h * 0.1), grey(0.55), grey(1.15 - 0.35 * f), grey(0.95 - 0.35 * f)); }
+      }
+    } else {
+      for (let i = 0; i < 14; i++) {
+        const a = turn + i * 2.4, up = (i % 7) / 6, y = top * (0.6 + 0.24 * up), r = 0.03 - 0.018 * up;
+        tri(at(0.009, a + 1.3, y + 0.03), at(0.009, a - 1.3, y + 0.03), at(r, a, y + 0.17), grey(0.42), grey(0.5), grey(1.1));
+      }
     }
-  }
+  });
+  // leaves at the foot
+  for (let i = 0; i < 6; i++) { const a = i * 1.05 + 0.2, c = Math.cos(a), z = Math.sin(a), l = 0.07 + 0.03 * (i % 3); tri([c * 0.01 - z * 0.012, 0.06, z * 0.01 + c * 0.012], [c * 0.01 + z * 0.012, 0.06, z * 0.01 - c * 0.012], [c * l, 0.3 + 0.07 * (i % 2), z * l], DARK, DARK, GREEN, 0); }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   g.setAttribute('petal', new THREE.Float32BufferAttribute(petal, 1));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(pos.length / 3).fill([0, 1, 0]).flat(), 3));
   return g;
 }
 
 function grassMaterial(radius, flower = false) {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   m.onBeforeCompile = (sh) => {
-    // a blade is lit from above whichever side you see
-    if (!flower) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'));
+    // a blade or petal is lit from above whichever side you see
+    sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'));
     sh.uniforms.uWind = wind; sh.uniforms.uR = radius;
     if (flower) {
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float petal;')
@@ -113,7 +132,7 @@ const hash = (i, j) => { let h = (i * 374761393 + j * 668265263) | 0; h = Math.i
 export class Grass {
   constructor(scene) {
     this.scene = scene; this.mesh = null; this.q = null; this.geos = {}; this.geo = null; this.radius = { value: 20 }; this.mat = grassMaterial(this.radius);
-    this.fgeo = flowerGeometry(); this.fmat = grassMaterial(this.radius, true); this.flowers = null;
+    this.fgeos = FLOWERS.SHAPES.map(flowerGeometry); this.fmat = grassMaterial(this.radius, true); this.flowers = null;
     this.chunks = new Map(); this.cx = Infinity; this.cz = Infinity; this.dirty = false;
   }
   setQuality(name) {
@@ -129,17 +148,19 @@ export class Grass {
     this.mesh.setColorAt(0, new THREE.Color(1, 1, 1));
     this.mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
     this.scene.add(this.mesh);
-    const fm = (this.flowers = new THREE.InstancedMesh(this.fgeo, this.fmat, Math.ceil(max * FLOWERS.SHARE * FLOWERS.DENSE * 1.5) + 64));
-    fm.name = 'flowers'; fm.count = 0; fm.frustumCulled = false; fm.castShadow = false; fm.receiveShadow = false;
-    fm.instanceMatrix.setUsage(THREE.DynamicDrawUsage); fm.setColorAt(0, new THREE.Color(1, 1, 1)); fm.instanceColor.setUsage(THREE.DynamicDrawUsage);
-    this.scene.add(fm);
+    this.flowers = this.fgeos.map((g) => {
+      const fm = new THREE.InstancedMesh(g, this.fmat, Math.ceil(max * FLOWERS.SHARE * FLOWERS.DENSE * 1.5) + 64);
+      fm.name = 'flowers'; fm.count = 0; fm.frustumCulled = false; fm.castShadow = false; fm.receiveShadow = false;
+      fm.instanceMatrix.setUsage(THREE.DynamicDrawUsage); fm.setColorAt(0, new THREE.Color(1, 1, 1)); fm.instanceColor.setUsage(THREE.DynamicDrawUsage);
+      this.scene.add(fm); return fm;
+    });
   }
   clear() {
     if (this.mesh) { this.scene.remove(this.mesh); this.mesh.dispose(); this.mesh = null; }
-    if (this.flowers) { this.scene.remove(this.flowers); this.flowers.dispose(); this.flowers = null; }
+    if (this.flowers) { for (const fm of this.flowers) { this.scene.remove(fm); fm.dispose(); } this.flowers = null; }
     this.reset();
   }
-  reset() { this.chunks.clear(); this.cx = this.cz = Infinity; if (this.mesh) this.mesh.count = 0; if (this.flowers) this.flowers.count = 0; }
+  reset() { this.chunks.clear(); this.cx = this.cz = Infinity; if (this.mesh) this.mesh.count = 0; if (this.flowers) for (const fm of this.flowers) fm.count = 0; }
   // one 16 m chunk: the tufts' matrices and colours, independent of where the camera is
   buildChunk(world, ci, cj) {
     const { S } = this.q, m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
@@ -222,20 +243,20 @@ export class Grass {
     }
     im.count = n;
     im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true;
-    // flowers (fcol carries the species index as a 4th value, for tests; the GPU takes rgb)
-    const fm = this.flowers;
-    if (fm) {
-      const FM = fm.instanceMatrix.array, FK = fm.instanceColor.array, fmax = fm.instanceMatrix.count;
-      let f = 0;
+    // flowers, each into its shape's mesh (fcol: rgb and the species index)
+    if (this.flowers) {
+      const F = this.flowers, count = F.map(() => 0), shape = FLOWERS.SPECIES.map((sp) => FLOWERS.SHAPES.indexOf(sp[3]));
       for (const [, ci, cj] of want) {
-        const ch = this.chunks.get(ci * 100003 + cj);
-        if (!ch || !ch.fn) continue;
-        const take = Math.min(ch.fn, fmax - f); if (take <= 0) break;
-        FM.set(ch.fmat.subarray(0, take * 16), f * 16);
-        for (let k = 0; k < take; k++) { FK[(f + k) * 3] = ch.fcol[k * 4]; FK[(f + k) * 3 + 1] = ch.fcol[k * 4 + 1]; FK[(f + k) * 3 + 2] = ch.fcol[k * 4 + 2]; }
-        f += take;
+        const ch = this.chunks.get(ci * 100003 + cj); if (!ch) continue;
+        for (let k = 0; k < ch.fn; k++) {
+          const o = shape[ch.fcol[k * 4 + 3]], at = count[o]; if (at >= F[o].instanceMatrix.count) continue;
+          const FM = F[o].instanceMatrix.array, FK = F[o].instanceColor.array;
+          for (let e = 0; e < 16; e++) FM[at * 16 + e] = ch.fmat[k * 16 + e];
+          for (let e = 0; e < 3; e++) FK[at * 3 + e] = ch.fcol[k * 4 + e];
+          count[o]++;
+        }
       }
-      fm.count = f; fm.instanceMatrix.needsUpdate = true; fm.instanceColor.needsUpdate = true;
+      F.forEach((fm, o) => { fm.count = count[o]; fm.instanceMatrix.needsUpdate = true; fm.instanceColor.needsUpdate = true; });
     }
     // forget chunks well behind us
     if (this.chunks.size > want.length * 3) for (const [key] of this.chunks) {

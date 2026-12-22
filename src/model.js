@@ -1,76 +1,15 @@
-// The bike and rider, built from primitives, posed every frame from the physics state.
+// The bike (bikeparts.js) and rider (body.js), posed every frame from the physics state.
 import * as THREE from '../vendor/three.module.min.js';
 import { V, ik, UNSEEN, buildBody, bodyParts, isBodyGeo, headParts, ARM, THIGH, SHIN, ANKLE, HEEL_DROP } from './body.js';
+import { bikeParts, isBikeGeo, mergeGeometries, HB0, PIVOT, BB, HUB, STAY } from './bikeparts.js';
 
-function tube(mat, r = 0.022, n = 8) {
-  const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 1, n, 1, n < 6), mat);
-  m.castShadow = true;
-  return m;
-}
-// stretch a unit cylinder between a and b
+// stretch a unit-long part (along y) between a and b
 function place(m, a, b) {
   const d = new THREE.Vector3().subVectors(b, a), L = d.length();
   m.position.copy(a).addScaledVector(d, 0.5);
   m.scale.set(1, L || 0.001, 1);
   m.quaternion.setFromUnitVectors(V(0, 1, 0), d.normalize());
 }
-// Fewer draw calls: merge a group's rigid meshes that share a material into one mesh (the rider used to be
-// ~80 draw calls, twice that with shadows). Meshes in `skip` (posed every frame) are left alone.
-export function mergeGeometries(gs) {
-  let nv = 0, ni = 0;
-  for (const g of gs) { nv += g.attributes.position.count; ni += g.index ? g.index.count : g.attributes.position.count; }
-  const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), uv = new Float32Array(nv * 2);
-  const idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
-  let v = 0, i = 0;
-  for (const g of gs) {
-    const P = g.attributes.position, N = g.attributes.normal, U = g.attributes.uv, n = P.count;
-    pos.set(P.array.subarray(0, n * 3), v * 3);
-    if (N) nor.set(N.array.subarray(0, n * 3), v * 3);
-    if (U) uv.set(U.array.subarray(0, n * 2), v * 2);
-    if (g.index) { const a = g.index.array; for (let k = 0; k < g.index.count; k++) idx[i++] = a[k] + v; }
-    else for (let k = 0; k < n; k++) idx[i++] = v + k;
-    v += n;
-  }
-  const out = new THREE.BufferGeometry();
-  out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
-  out.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-  out.setIndex(new THREE.BufferAttribute(idx, 1));
-  out.computeBoundingSphere();
-  return out;
-}
-export function bake(group, skip = new Set()) {
-  const byMat = new Map();
-  for (const c of group.children) if (c.isMesh && !skip.has(c)) { if (!byMat.has(c.material)) byMat.set(c.material, []); byMat.get(c.material).push(c); }
-  for (const [mat, ms] of byMat) {
-    if (ms.length < 2) continue;
-    const gs = ms.map((m) => { m.updateMatrix(); const g = m.geometry.clone(); g.applyMatrix4(m.matrix); return g; });
-    for (const m of ms) group.remove(m);
-    const merged = new THREE.Mesh(mergeGeometries(gs), mat);
-    merged.castShadow = ms.some((m) => m.castShadow);
-    for (const g of gs) g.dispose();
-    group.add(merged);
-  }
-  return group;
-}
-
-// tyre with a row of knobs: a torus whose outer tread is pushed out on every other segment
-let tyreGeo = null;
-function knobbyTyre() {
-  if (tyreGeo) return tyreGeo;
-  const R = 0.335, r = 0.045, radial = 10, tubular = 72;
-  const g = new THREE.TorusGeometry(R, r, radial, tubular), P = g.attributes.position;
-  for (let j = 0; j <= radial; j++) for (let i = 0; i <= tubular; i++) {
-    const k = j * (tubular + 1) + i, v = (j / radial) * Math.PI * 2, u = (i / tubular) * Math.PI * 2;
-    const out = Math.cos(v);                 // 1 on the tread, -1 at the rim
-    if (out < 0.2) continue;
-    const knob = (i % 2 === 0 ? 0.011 : 0.003) * Math.min(1, (out - 0.2) * 2.5);
-    P.setXYZ(k, P.getX(k) + Math.cos(u) * out * knob, P.getY(k) + Math.sin(u) * out * knob, P.getZ(k) + Math.sin(v) * knob * 0.6);
-  }
-  g.computeVertexNormals();
-  return (tyreGeo = g);
-}
-
 // Every rider's helmet carries a lamp up front and a red light at the back: one small mesh, colours per vertex, one
 // material shared by all riders (setRiderLights: dim reflectors by day, glowing at night)
 export const RIDER_LIGHTS = new THREE.MeshBasicMaterial({ vertexColors: true });
@@ -94,78 +33,20 @@ export function buildRider({ frameColor = '#ff6a1a', jersey = '#1f6feb', helmet:
   const op = ghost ? { transparent: true, opacity: 0.38, depthWrite: false } : {};
   const M = (c, extra = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.55, metalness: 0.1, ...op, ...extra });
   const frameM = M(frameColor, frameMetal ? { metalness: 0.85, roughness: 0.22 } : { metalness: 0.35, roughness: 0.35 });
-  const blackM = M('#16181d', { roughness: 0.7 });
-  const alloyM = M('#9aa3ad', { metalness: 0.8, roughness: 0.3 });
-  const tyreM = M('#1b1b1d', { roughness: 0.95 });
+  const partsM = M('#ffffff', { roughness: 0.55, metalness: 0.3, vertexColors: true });   // black parts, bare metal, rubber
   const rimM = M(rims, { metalness: 0.7, roughness: 0.3 });
 
-  const bike = new THREE.Group(); g.add(bike);
   // moving parts: the front end turns about the head tube and its lowers slide up the stanchions; the rear
-  // wheel swings on the main pivot by the BB
-  const HB0 = V(0, 0.8, -0.47), STEER_AXIS = V(0, 0.16, 0.04).normalize(), FORK_AXIS = V(0, 0.43, 0.12).normalize(), PIVOT = V(0, 0.36, 0.12);
-  const front = new THREE.Group(); front.position.copy(HB0); bike.add(front);
-  const lowers = new THREE.Group(); front.add(lowers);
-  const rear = new THREE.Group(); rear.position.copy(PIVOT); bike.add(rear);
-  const rel = (o, v) => v.clone().sub(o);
-  // wheels
-  const wheels = [];
-  for (const z of [0.59, -0.59]) {
-    const w = new THREE.Group(); w.position.set(0, 0.37, z);
-    const tyre = new THREE.Mesh(knobbyTyre(), tyreM); tyre.rotation.y = Math.PI / 2; tyre.castShadow = true;
-    const rotor = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.095, 0.006, 24, 1, true), alloyM); rotor.rotation.z = Math.PI / 2; rotor.position.x = -0.055;
-    const rotorHub = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.008, 10), blackM); rotorHub.rotation.z = Math.PI / 2; rotorHub.position.x = -0.055;
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.012, 6, 32), rimM); rim.rotation.y = Math.PI / 2;
-    const spokes = [];
-    for (let i = 0; i < 24; i++) { const q = i * Math.PI / 12, s = tube(rimM, 0.0032, 4), h = q + (i % 4 < 2 ? 0.9 : -0.9); place(s, V(i % 2 ? 0.032 : -0.032, Math.cos(h) * 0.026, Math.sin(h) * 0.026), V(0, Math.cos(q) * 0.3, Math.sin(q) * 0.3)); spokes.push(s); }
-    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.12, 10), alloyM); hub.rotation.z = Math.PI / 2;
-    w.add(tyre, rim, ...spokes, hub, rotor, rotorHub);
-    if (z > 0) { const cassette = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.03, 0.04, 14), alloyM); cassette.rotation.z = Math.PI / 2; cassette.position.x = 0.06; w.add(cassette); }
-    // brake caliper sits on the frame/fork, not the spinning wheel
-    const cal = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.05, 0.07), blackM); cal.position.set(-0.07, 0.37 + 0.07, z + (z > 0 ? 0.05 : 0.05));
-    const parent = z > 0 ? rear : lowers, o = z > 0 ? PIVOT : HB0;
-    cal.position.sub(o); w.position.sub(o);
-    parent.add(cal, w); wheels.push(w);
-  }
-  // frame (forward is -z)
-  const P = {
-    R: V(0, 0.37, 0.59), F: V(0, 0.37, -0.59), BB: V(0, 0.33, 0.1), ST: V(0, 0.72, 0.215), TT: V(0, 0.68, 0.19),
-    HT: V(0, 0.96, -0.43), HB: V(0, 0.8, -0.47), BAR: V(0, 1.03, -0.45),
-  };
-  const add = (a, b, m = frameM, r = 0.024, parent = bike) => { const t = tube(m, r); const o = parent === bike ? V(0, 0, 0) : parent === front ? HB0 : parent === lowers ? HB0 : PIVOT; place(t, rel(o, a), rel(o, b)); parent.add(t); return t; };
-  add(P.TT, P.HT, frameM, 0.024); add(P.BB, P.HB, frameM, 0.03); add(P.BB, P.ST, frameM, 0.024);
-  const seatstays = [];
-  for (const x of [-0.06, 0.06]) { add(V(x, 0.33, 0.12), V(x, 0.37, 0.59), frameM, 0.014, rear); seatstays.push({ t: add(V(x, 0.62, 0.3), V(x, 0.37, 0.59), frameM, 0.013), x }); }
-  add(V(0, 0.5, 0.05), V(0, 0.64, 0.27), blackM, 0.018);                         // rear shock and its coil
-  { const a = V(0, 0.525, 0.076), d = V(0, 0.092, 0.144), n = V(0, 0.843, -0.539), pts = [];
-    for (let i = 0; i <= 72; i++) { const q = i / 72 * Math.PI * 12, p = a.clone().addScaledVector(d, i / 72); p.x += Math.cos(q) * 0.03; p.addScaledVector(n, Math.sin(q) * 0.03); pts.push(p); }
-    const coil = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 72, 0.0055, 4), rimM); coil.castShadow = true; bike.add(coil); }
-  add(P.HB, P.HT, frameM, 0.034);
-  for (const x of [-0.065, 0.065]) { add(V(x, 0.8, -0.47), V(x, 0.48, -0.56), alloyM, 0.02, front); }    // fork stanchions
-  add(V(-0.065, 0.6, -0.52), V(-0.065, 0.37, -0.59), blackM, 0.026, lowers); add(V(0.065, 0.6, -0.52), V(0.065, 0.37, -0.59), blackM, 0.026, lowers);   // lowers
-  add(P.HT, P.BAR, blackM, 0.018, front);
-  add(V(-0.39, 1.03, -0.45), V(0.39, 1.03, -0.45), blackM, 0.013, front);              // bars
-  for (const s of [1, -1]) {   // grips, and a brake lever in front of each
-    add(V(0.27 * s, 1.03, -0.45), V(0.395 * s, 1.03, -0.45), blackM, 0.0175, front);
-    add(V(0.25 * s, 1.03, -0.46), V(0.24 * s, 1.022, -0.5), alloyM, 0.011, front); add(V(0.24 * s, 1.022, -0.5), V(0.33 * s, 1.004, -0.512), alloyM, 0.0055, front);
-  }
-  add(V(0, 1.03, -0.4), V(0, 1.03, -0.47), alloyM, 0.024, front);                       // stem
-  add(V(-0.065, 0.63, -0.545), V(0.065, 0.63, -0.545), blackM, 0.016, lowers);          // fork arch
-  add(P.ST, V(0, 0.79, 0.235), alloyM, 0.016);                                     // dropper
-  // saddle: a broad tail, a slim nose dipping at the tip
-  const saddleG = new THREE.CapsuleGeometry(0.03, 0.2, 5, 12).rotateX(Math.PI / 2), SP = saddleG.attributes.position;
-  for (let i = 0; i < SP.count; i++) { const k = Math.min(1, Math.max(0, (SP.getZ(i) + 0.02) / 0.13)); SP.setXYZ(i, SP.getX(i) * (0.8 + 1.7 * k * k * (3 - 2 * k)), Math.max(-0.02, SP.getY(i)) * 0.8 + 0.01 * k - 0.012 * Math.max(0, -SP.getZ(i) * 9 - 0.4), SP.getZ(i)); }
-  saddleG.computeVertexNormals();
-  const saddle = new THREE.Mesh(saddleG, blackM); saddle.position.set(0, 0.8, 0.25); saddle.castShadow = true; bike.add(saddle);
-  // cranks
-  const crank = new THREE.Group(); crank.position.copy(P.BB); bike.add(crank);
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.01, 6, 24), alloyM); ring.rotation.y = Math.PI / 2; ring.position.x = 0.07; crank.add(ring);
-  add(V(0.07, 0.42, 0.1), V(0.07, 0.425, 0.59), blackM, 0.006, rear);                 // chain, top run
-  add(V(0.07, 0.24, 0.1), V(0.07, 0.32, 0.59), blackM, 0.006, rear);                   // chain, bottom run
-  const arms = [];
-  for (const side of [1, -1]) {
-    const a = tube(blackM, 0.013); crank.add(a); arms.push({ a, side });
-    const pedal = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.02, 0.1), blackM); crank.add(pedal); arms[arms.length - 1].pedal = pedal;
-  }
+  // wheel swings on the main pivot by the BB. Shapes are shared by all riders, colours are this rider's.
+  const parts = bikeParts(), mats = { frame: frameM, parts: partsM, rim: rimM };
+  const STEER_AXIS = V(0, 0.16, 0.04).normalize(), FORK_AXIS = V(0, 0.43, 0.12).normalize();
+  const mesh = (geo, mat) => { const m = new THREE.Mesh(geo, mat); m.castShadow = true; return m; };
+  const group = (set, parent, at) => { const o = new THREE.Group(); if (at) o.position.copy(at); for (const [k, geo] of Object.entries(set)) o.add(mesh(geo, mats[k])); parent.add(o); return o; };
+  const bike = group(parts.bike, g), front = group(parts.front, bike, HB0), lowers = group(parts.lowers, front), rear = group(parts.rear, bike, PIVOT);
+  const wheels = [[rear, HUB.rear, PIVOT], [lowers, HUB.front, HB0]].map(([parent, at, o], i) => group(parts.wheels[i], parent, at.clone().sub(o)));
+  const seatstays = [-STAY.x, STAY.x].map((x) => { const t = mesh(parts.stay, frameM); bike.add(t); return { t, x }; });
+  const crank = group(parts.crank, bike, BB), P = { BB };
+  const arms = [1, -1].map((side) => { const a = mesh(parts.arm, partsM), pedal = mesh(parts.pedal, partsM); crank.add(a, pedal); return { a, side, pedal }; });
 
   // rider: a skinned body (body.js), and the head on its own so the helmet camera can leave it out
   const body = new THREE.Group(); g.add(body);
@@ -179,9 +60,6 @@ export function buildRider({ frameColor = '#ff6a1a', jersey = '#1f6feb', helmet:
   for (const m of head.children) m.userData.mat = m.material;
   body.add(...skin.meshes, ...skin.unseen, head);
 
-  // merge everything rigid: wheels, fork lowers and crown, rear end, frame, helmet, pack
-  for (const w of wheels) bake(w);
-  bake(lowers); bake(front); bake(rear); bake(bike, new Set(seatstays.map((x) => x.t)));
   g.userData = { bike, wheels, crank, arms, body, skin, head, P, front, lowers, rear, seatstays, HB0, STEER_AXIS, FORK_AXIS, PIVOT };
   return g;
 }
@@ -211,7 +89,7 @@ const BIND = limbs({ hip: V(0, 0.98, 0.2), chest: V(0, 1.3, -0.22), up: V(0, 1, 
   SIDE.map((s, i) => ankleOver(V(0.15 * s, 0.36, 0.06), i)), SIDE.map((s) => ({ at: V(GRIP[0] * s, GRIP[1], GRIP[2]), bar: V(1, 0, 0) })), FEET);
 
 // A rider that is replaced or leaves gives back what was its own; the clothes, helmet, tyres and lamp are shared by all.
-const isShared = (g) => g === tyreGeo || g === lampGeo || isBodyGeo(g);
+const isShared = (g) => g === lampGeo || isBodyGeo(g) || isBikeGeo(g);
 export function disposeRider(g) {
   g.traverse((o) => { if (!o.isMesh) return; if (!isShared(o.geometry)) o.geometry.dispose(); const m = o.userData.mat || o.material; if (m !== RIDER_LIGHTS && m !== UNSEEN) m.dispose(); });
   g.userData.skin.skeleton.dispose();
@@ -226,7 +104,7 @@ export function setFirstPerson(g, on) {
 }
 
 // Build the shared shapes ahead of the first rider, in a quiet moment while the map data is still on its way.
-export function warmRider() { bodyParts(BIND); headParts(); knobbyTyre(); }
+export function warmRider() { bodyParts(BIND); headParts(); bikeParts(); }
 
 // Pose the model from bike state. crankAngle: radians; crouch 0..1 (hop preload / landing); lean/whip handled by the caller's group rotation.
 // suspF / suspR: fork and shock compression relative to sag (m; + = compressed), when known; else both = susp.
@@ -247,7 +125,7 @@ export function poseRider(model, { wheel = 0, crank = 0, crouch = 0, steer = 0, 
   u.rear.rotation.x = -Math.asin(Math.max(-0.5, Math.min(0.5, dR / 0.47)));
   // seat stays follow the rear hub from the rocker
   const hub = _v.set(0, 0.37, 0.59).sub(u.PIVOT).applyAxisAngle(_w.set(1, 0, 0), u.rear.rotation.x).add(u.PIVOT);
-  for (const ss of u.seatstays) place(ss.t, V(ss.x, 0.62, 0.3), V(ss.x, hub.y, hub.z));
+  for (const ss of u.seatstays) place(ss.t, V(ss.x, STAY.top.y, STAY.top.z), V(ss.x, hub.y, hub.z));
   // the frame (and the rider on it) sinks by the mean travel and pitches by the difference
   const drop = -(dF + dR) / 2, fp = (dR - dF) / 1.18;
   u.bike.position.set(0, drop, 0); u.bike.rotation.set(fp, 0, 0);
@@ -257,7 +135,7 @@ export function poseRider(model, { wheel = 0, crank = 0, crouch = 0, steer = 0, 
   for (const { a, pedal, side } of u.arms) {
     const ang = side > 0 ? 0 : Math.PI;
     const end = V(0.1 * side, Math.cos(ang) * 0.17, Math.sin(ang) * 0.17);
-    place(a, V(0.08 * side, 0, 0), end);
+    place(a, V(0.092 * side, 0, 0), end);
     pedal.position.copy(end).add(V(0.05 * side, 0, 0));
     pedal.rotation.x = crank;   // keep pedals level
     const world = end.clone().add(V(0.05 * side, 0, 0));
