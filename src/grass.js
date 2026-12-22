@@ -3,16 +3,19 @@
 // colour per tile, and left out on trails, jumps, steep rock, desert and snow. Rebuilt as you move.
 import * as THREE from '../vendor/three.module.min.js';
 import { grassy } from './decode.js';
-import { meadow } from './groundcover.js';
+import { meadow, coverOf } from './groundcover.js';
 import { wind } from './world.js';
 
 // R: radius around the camera, S: grid spacing. Built in 16 m chunks that are cached, so moving only builds
 // the new chunks at the leading edge (a few per frame, on a time budget); the fade-out happens on the GPU.
-const QUALITY = { low: { R: 13, S: 0.8 }, medium: { R: 24, S: 0.55 }, high: { R: 32, S: 0.46 } };
+const QUALITY = { low: { R: 15, S: 0.66, wide: 1.5 }, medium: { R: 25, S: 0.52, wide: 1.15 }, high: { R: 32, S: 0.44, wide: 1 } };
 const C = 16;
 // under tree canopy (world.canopyAt, from the imagery) the floor is needles and shade, not meadow: tufts thin
 // out to UNDER of their open-ground count at full canopy and turn toward the duff colour
 export const UNDER = 0.15;
+// how thick the grass stands on what the photo shows: full on green ground, thin on bare soil, a few blades among stones
+export const STAND = { veg: 1, soil: 0.42, stone: 0.12, litter: 0.6 };
+const STRAW = [1.3, 1.06, 0.55];      // dried grass, times the ground's own brightness
 const DUFF = [0.06, 0.04, 0.018];     // linear: sRGB ~ (70, 56, 36), dry needles in shade
 // Wildflowers: open meadows flower in patches, one species leading each patch and a few of another mixed in,
 // as mountain meadows do (lupine, arnica, paintbrush, aster, fireweed). Shade (canopy), steep ground, trails
@@ -32,17 +35,19 @@ export const FLOWERS = {
 const FLOWER_SWAY = '0.12';
 export const lush = (tint) => !!tint && tint[1] > tint[0] * 1.02;
 
-function tuftGeometry() {
-  // twelve blades, some tall and nodding, some short, leaning out from a common base; colour ramps from the root to a sunlit tip.
-  // Each blade is two-sided by geometry (both windings), so lighting never flips dark on the back.
+// A patch of sward: slender blades standing all over a disc (not a rosette from one root), so neighbouring patches run
+// together; a few tall ones nod. One triangle a blade, lit from above on both sides. wide: blade width factor (screens
+// without anti-aliasing need broader ones).
+export const TUFT = { BLADES: 22, R: 0.34 };
+export function tuftGeometry(wide = 1) {
   const pos = [], col = [];
-  const base = [0.5, 0.55, 0.42], tip = [0.92, 0.95, 0.8];
-  for (let i = 0; i < 12; i++) {
-    const a = i * 2.399 + 0.3, lean = 0.06 + (i % 3) * 0.055, h = 0.16 + ((i * 3) % 5) * 0.05, w = 0.02 + (i % 2) * 0.009;
-    const cx = Math.cos(a), cz = Math.sin(a), px = -cz * w, pz = cx * w, ox = cx * 0.06 * (i % 2 ? 1 : 0.4), oz = cz * 0.06 * (i % 2 ? 1 : 0.4);
-    const A = [ox - px, 0, oz - pz], B = [ox + px, 0, oz + pz], C = [ox + cx * lean, h, oz + cz * lean];
-    pos.push(...A, ...B, ...C, ...B, ...A, ...C);
-    col.push(...base, ...base, ...tip, ...base, ...base, ...tip);
+  for (let i = 0; i < TUFT.BLADES; i++) {
+    const a = i * 2.399 + 0.3, r = TUFT.R * Math.sqrt((i + 0.5) / TUFT.BLADES), q = i * 1.7 + a, h1 = ((i * 7) % 11) / 10, tall = i % 7 === 3;
+    const h = tall ? 0.34 + 0.1 * h1 : 0.13 + 0.16 * h1, lean = h * (0.25 + 0.5 * ((i * 5) % 7) / 6), w = (tall ? 0.0075 : 0.0105) * wide;
+    const x = Math.cos(a) * r, z = Math.sin(a) * r, px = -Math.sin(q) * w, pz = Math.cos(q) * w;
+    pos.push(x - px, 0, z - pz, x + px, 0, z + pz, x + Math.cos(q) * lean, h, z + Math.sin(q) * lean);
+    const dry = tall || i % 5 === 1, lo = dry ? [0.62, 0.52, 0.42] : [0.42, 0.48, 0.4], hi = dry ? [1.55, 1.25, 0.85] : [1.08, 1.3, 0.85];
+    col.push(...lo, ...lo, ...hi);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -76,8 +81,10 @@ export function flowerGeometry() {
 }
 
 function grassMaterial(radius, flower = false) {
-  const m = new THREE.MeshLambertMaterial({ vertexColors: true, side: flower ? THREE.DoubleSide : THREE.FrontSide });
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   m.onBeforeCompile = (sh) => {
+    // a blade is lit from above whichever side you see
+    if (!flower) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'));
     sh.uniforms.uWind = wind; sh.uniforms.uR = radius;
     if (flower) {
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float petal;')
@@ -105,7 +112,7 @@ const hash = (i, j) => { let h = (i * 374761393 + j * 668265263) | 0; h = Math.i
 
 export class Grass {
   constructor(scene) {
-    this.scene = scene; this.mesh = null; this.q = null; this.geo = tuftGeometry(); this.radius = { value: 20 }; this.mat = grassMaterial(this.radius);
+    this.scene = scene; this.mesh = null; this.q = null; this.geos = {}; this.geo = null; this.radius = { value: 20 }; this.mat = grassMaterial(this.radius);
     this.fgeo = flowerGeometry(); this.fmat = grassMaterial(this.radius, true); this.flowers = null;
     this.chunks = new Map(); this.cx = Infinity; this.cz = Infinity; this.dirty = false;
   }
@@ -114,7 +121,7 @@ export class Grass {
     if (q === this.q) return;
     this.q = q; this.clear();
     if (!q) return;
-    this.radius.value = q.R;
+    this.radius.value = q.R; this.geo = this.geos[name] || (this.geos[name] = tuftGeometry(q.wide));
     const max = Math.ceil(Math.PI * ((q.R + C) / q.S) ** 2 * 0.72);
     this.mesh = new THREE.InstancedMesh(this.geo, this.mat, max);
     this.mesh.count = 0; this.mesh.frustumCulled = false; this.mesh.castShadow = false; this.mesh.receiveShadow = false;
@@ -155,12 +162,17 @@ export class Grass {
       if (world.wet && world.wet(gx, gz)) continue;                     // no meadow on a lake
       const cv = (world.canopyAt && world.canopyAt(gx, gz)) || 0;
       if (cv > 0 && hash(i + 31, j - 17) < cv * (1 - UNDER)) continue;
+      // the ground's own colour here: how thick the grass is, and what colour
+      const own = world.coverAt && world.coverAt(gx, gz); let dry = 0;
+      c.setRGB(...(own || tint).map((v) => v / 255), THREE.SRGBColorSpace);
+      if (own) { const w = coverOf(c.r, c.g, c.b); if (hash(i - 47, j + 83) > w.veg * STAND.veg + w.soil * STAND.soil + w.stone * STAND.stone + w.litter * STAND.litter) continue; dry = (1 - w.veg) * 0.8; }
       const sc = 0.75 + h1 * 0.6;
       q.setFromAxisAngle(up, h2 * 6.283);
       s.set(sc, sc * (0.8 + h2 * 0.6), sc); p.set(gx, world.ground(gx, gz) - 0.03, gz);
       m.compose(p, q, s); mat.push(...m.elements);
       const v = 0.85 + h2 * 0.3;
-      c.setRGB(tint[0] / 255, tint[1] / 255, tint[2] / 255, THREE.SRGBColorSpace); c.setRGB(...meadow([c.r, c.g, c.b])).multiplyScalar(v * 1.05);
+      c.setRGB(...meadow([c.r, c.g, c.b])); const l = c.r * 0.3 + c.g * 0.59 + c.b * 0.11;
+      c.setRGB(...[c.r, c.g, c.b].map((u, k) => u + (l * STRAW[k] - u) * dry)).multiplyScalar(v * 1.1);
       if (cv > 0) { const k = cv * 0.6; c.setRGB(c.r + (DUFF[0] - c.r) * k, c.g + (DUFF[1] - c.g) * k, c.b + (DUFF[2] - c.b) * k); }
       col.push(c.r, c.g, c.b);
       // a flower beside this tuft, in a flowering patch on open, gentle ground

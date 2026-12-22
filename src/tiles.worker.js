@@ -1,9 +1,10 @@
 // Loads and decodes map tiles off the main thread so the game never stutters while the world streams in.
-import { decodeHeights, findTrees, groundTint, canopyGrid } from './decode.js';
+import { decodeHeights, findTrees, groundTint, canopyGrid, coverGrid } from './decode.js';
 import { Terrain } from './terrain.js';
 import { buildGrid, buildAdaptive } from './grid.js';
 const gridCaches = new Map();   // per tile: heights + RTIN error map, reused while the rider moves
 import { decodePng } from './png.js';
+import { paintSward } from './sward-paint.js';
 import { bakedImage, drawCuts } from './loader.js';
 
 // the worker's own copy of the heights, per zoom, for building meshes here
@@ -62,6 +63,8 @@ self.onmessage = async (e) => {
         g = buildAdaptive(m.frame, st, m.z, m.tx, m.ty, m.seg, m.drop || 0, { ...m.lod, cache });
       } else g = buildGrid(m.frame, st, m.z, m.tx, m.ty, m.seg, m.drop || 0);
       self.postMessage({ id: m.id, ok: true, ...g }, [g.pos.buffer, g.nor.buffer, g.uv.buffer, g.idx.buffer]);
+    } else if (m.kind === 'sward') {
+      const px = paintSward(); self.postMessage({ id: m.id, ok: true, px }, [px.buffer]);
     } else if (m.kind === 'forget') {
       const st = stores.get(m.z); if (st) st.dropTile(m.tx, m.ty);
       gridCaches.delete(`${m.z}/${m.tx}/${m.ty}`);
@@ -75,12 +78,12 @@ self.onmessage = async (e) => {
         .then((b) => { g.drawImage(b, dx * step, dy * step, step, step); b.close && b.close(); ok++; })
         .catch(() => {})));
       if (!ok) { self.postMessage({ id: m.id, ok: false, error: 'no imagery' }); return; }
-      let trees = new Float32Array(0), tint = null, canopy = null;
+      let trees = new Float32Array(0), tint = null, canopy = null, cover = null;
       const px = g.getImageData(0, 0, N, N).data;
-      if (m.trees) { trees = findTrees(px, N, N, m.trees.spacing, m.trees.max, m.trees.seed); canopy = canopyGrid(px, N, N, 256); }
+      if (m.trees) { trees = findTrees(px, N, N, m.trees.spacing, m.trees.max, m.trees.seed); canopy = canopyGrid(px, N, N, 256); cover = coverGrid(px, N, N); }
       tint = groundTint(px, N, N, Math.max(2, N >> 7));
       const bitmap = cv.transferToImageBitmap();
-      self.postMessage({ id: m.id, ok: true, bitmap, trees, tint, canopy, partial: !m.baked && ok < m.urls.length }, canopy ? [bitmap, trees.buffer, canopy.buffer] : [bitmap, trees.buffer]);
+      self.postMessage({ id: m.id, ok: true, bitmap, trees, tint, canopy, cover, partial: !m.baked && ok < m.urls.length }, canopy ? [bitmap, trees.buffer, canopy.buffer, cover.buffer] : [bitmap, trees.buffer]);
     }
   } catch (err) {
     self.postMessage({ id: m.id, ok: false, error: String(err && err.message || err) });

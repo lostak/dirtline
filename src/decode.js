@@ -121,3 +121,20 @@ export function canopyGrid(rgba, w, h, G = 256) {
   }
   return out;
 }
+
+// The open ground's own colour (sRGB bytes) on a G x G grid, tree canopy left out: grass takes the colour of the ground
+// it stands on (src/grass.js). A cell that is all canopy takes the tile's typical open ground (0, 0, 0 if it has none).
+export const COVER_G = 128;
+export function coverGrid(rgba, w, h, G = COVER_G) {
+  const out = new Uint8Array(G * G * 3), sx = w / G, sy = h / G, tint = groundTint(rgba, w, h, Math.max(2, w >> 7)) || [0, 0, 0];
+  for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) {
+    let r = 0, g = 0, b = 0, n = 0;
+    for (let q = 0; q < 3; q++) for (let p = 0; p < 3; p++) {
+      const k = (Math.min(h - 1, Math.floor((j + (q + 0.5) / 3) * sy)) * w + Math.min(w - 1, Math.floor((i + (p + 0.5) / 3) * sx))) * 4;
+      if (canopy(rgba[k], rgba[k + 1], rgba[k + 2]) > 0.35) continue;
+      r += rgba[k]; g += rgba[k + 1]; b += rgba[k + 2]; n++;
+    }
+    const o = (j * G + i) * 3; out[o] = n ? r / n : tint[0]; out[o + 1] = n ? g / n : tint[1]; out[o + 2] = n ? b / n : tint[2];
+  }
+  return out;
+}

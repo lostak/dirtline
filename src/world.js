@@ -5,6 +5,8 @@ import * as THREE from '../vendor/three.module.min.js';
 import { tileAt, tilesAround, pxToLat, pxToLon, lonToPx, latToPx, tileKey, hashStr } from './geo.js';
 import { Terrain } from './terrain.js';
 import { buildGrid, buildAdaptive } from './grid.js';
+import { COVER_G } from './decode.js';
+import { swardTexture, setGrain, growSward } from './sward.js';
 import { TERRAIN_URL, IMAGERY, tileUrl, fetchTimeout } from './loader.js';
 import { cutsFor, tileBox } from './baked.js';
 import { Water, waterFromTile, tilesAround as waterTiles } from './water.js';
@@ -16,7 +18,7 @@ import { decodeTile } from './mvt.js';
 import { loadPeaks, PEAKS } from './peaks.js';
 import { photoGlsl } from './phototrue.js';
 import { WET_U, WET_PARS, WET_SKY, WET_SHEEN, RAIN, wettenAs } from './rain.js';
-import { COVER_PARS, COVER_MAP, COVER_BUMP, LITTER_K, LITTER_MAP, groundLights } from './groundcover.js';
+import { COVER_PARS, COVER_MAP, GRAIN_MAP, COVER_BUMP, LITTER_K, LITTER_MAP, groundLights } from './groundcover.js';
 import { Forest, FOREST } from './forest.js';
 import { Leaves, spruce, leafyTree, SPRUCE, inCrown, wearFoliage, foliageParams, foliageTexture } from './foliage.js';
 import { Crags, CRAGS } from './crags.js';
@@ -70,12 +72,12 @@ export function groundMaterial(hole, cover = false) {
   if (cover) m.defines = { GROUND_COVER: '' };
   m.userData.hole = hole || null;
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.detailMap = { value: detailTexture() };
+    sh.uniforms.detailMap = { value: detailTexture() }; sh.uniforms.swardMap = { value: swardTexture() };
     sh.uniforms.hole = hole || { value: new THREE.Vector4(1, 1, -1, -1) };
     sh.uniforms.wetP = WET_U;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWorldP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;\nuniform sampler2D detailMap;\nuniform vec4 hole;\n' + photoGlsl() + WET_PARS + COVER_PARS)
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;\nuniform sampler2D detailMap;\nuniform sampler2D swardMap;\nuniform vec4 hole;\n' + photoGlsl() + WET_PARS + COVER_PARS)
       // only the land with a hole in it may contain a discard: without one the GPU tests depth before shading, so
       // riding ground behind a tree costs nothing
       .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>' + (hole ? '\nif (vWorldP.x > hole.x && vWorldP.x < hole.z && vWorldP.z > hole.y && vWorldP.z < hole.w) discard;' : ''))
@@ -90,16 +92,13 @@ export function groundMaterial(hole, cover = false) {
         float dfade = 1.0 - smoothstep(30.0, 320.0, camD), dn = 0.5;
         #ifdef GROUND_COVER
         if (dfade > 0.0 || wn.y < 0.8) dn = TRI(0.23) * 0.55 + TRI(0.041) * 0.45;
-        const float ffade = 0.0, fine = 0.5;   // (the cover below has its own finest grain)
         #else
-        // Low, and the land far off: one look at the grain from above and one finer near the rider, shared by the
-        // forest floor below; the three-sided look only where the ground is steep
-        float ffade = 1.0 - smoothstep(4.0, 45.0, camD), fine = 0.5;
+        // Low, and the land far off: one look at the grain from above (the three-sided look only where it is steep)
         if (wn.y < 0.8) dn = TRI(0.23); else if (dfade > 0.0) dn = texture2D(detailMap, vWorldP.xz * 0.23).r;
-        if (ffade > 0.0) fine = mix(0.5, texture2D(detailMap, vec2(vWorldP.x * 0.8 + vWorldP.z * 0.6, vWorldP.z * 0.8 - vWorldP.x * 0.6) * vec2(1.7, 1.2)).r, ffade);
         #endif
-        diffuseColor.rgb *= mix(1.0, 0.7 + dn * 0.6, dfade) * mix(1.0, 0.82 + fine * 0.36, ffade);
+        diffuseColor.rgb *= mix(1.0, 0.7 + dn * 0.6, dfade) ;
         ${LITTER_K}
+        ${GRAIN_MAP}
         ${COVER_MAP}
         ${LITTER_MAP}
         float steep = smoothstep(0.8, 0.6, wn.y);
@@ -118,7 +117,7 @@ export function groundMaterial(hole, cover = false) {
       .replace('#include <lights_fragment_begin>', () => groundLights(THREE.ShaderChunk.lights_fragment_begin))
       .replace('#include <opaque_fragment>', WET_SKY + WET_SHEEN + '#include <opaque_fragment>');
   };
-  m.customProgramCacheKey = () => 'dirtline-ground4' + (cover ? '-cover' : '') + (hole ? '-hole' : '');
+  m.customProgramCacheKey = () => 'dirtline-ground5' + (cover ? '-cover' : '') + (hole ? '-hole' : '');
   return m;
 }
 
@@ -291,7 +290,7 @@ export function treeMaterial(edge = null, smooth = false) {
 // Built dirt (jumps, rollers, berms): shovelled soil, blotchy and crumbly with stones in it, on every face (its
 // grain is read off the world position, so it never stretches), and a ragged foot where it runs out into the
 // grass. fh: metres of built dirt at the vertex.
-export const JUMP = { COLOR: [0.16, 0.1, 0.057], FOOT: [0.03, 0.2], RIB: 0.3 };
+export const JUMP = { COLOR: [0.16, 0.1, 0.057], FOOT: [0.02, 0.15], RIB: 0.3 };
 export function jumpMaterial() {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   m.onBeforeCompile = (sh) => {
@@ -303,7 +302,7 @@ export function jumpMaterial() {
         {
           vec2 jp = vDirt.xz + vDirt.y * vec2(0.61, 0.47);
           float a = texture2D(detailMap, jp * 0.13).r, b = texture2D(detailMap, jp * 0.57).r, c = texture2D(detailMap, jp * 2.3 + 0.3).r;
-          if (vDirt.w < mix(${JUMP.FOOT[0].toFixed(3)}, ${JUMP.FOOT[1].toFixed(3)}, smoothstep(0.35, 0.65, b * 0.6 + c * 0.4))) discard;
+          if (vDirt.w < mix(${JUMP.FOOT[0].toFixed(3)}, ${JUMP.FOOT[1].toFixed(3)}, smoothstep(0.3, 0.7, b * 0.25 + c * 0.35 + texture2D(detailMap, jp * 5.1 + 0.7).r * 0.4))) discard;
           float stones = smoothstep(0.66, 0.74, c);
           diffuseColor.rgb *= (0.45 + 0.42 * a + 0.38 * b + 0.34 * c) * mix(vec3(1.0), vec3(1.25, 1.3, 1.38), stones * 0.5);
           // damp, darker soil low down, dried paler on top
@@ -394,6 +393,7 @@ export class World {
     this.scene = scene; this.frame = frame; this.loader = loader; this.q = quality; this.imagery = IMAGERY[imagery] || IMAGERY.esri;
     this.baked = this.imagery.baked ? baked || [] : null;   // baked spot photos (src/baked.js) instead of tile URLs
     this.maxAniso = maxAniso;
+    setGrain(this.q.cover ? Math.min(4, this.maxAniso) : 1);
     this.dressBudget = 3;   // ms a frame for new trail dressing (startRide raises it while the loading screen is up)
     this.terrain = new Terrain(frame, Z);
     this.tiles = new Map(); this.buildQueue = []; this.uploadQueue = [];
@@ -450,6 +450,15 @@ export class World {
     const t = this.tiles.get(tileKey(Z, tx, ty));
     if (!t || !t.canopy) return undefined;
     return t.canopy[Math.floor(py - ty * 256) * 256 + Math.floor(px - tx * 256)] / 255;
+  }
+
+  // the open ground's own colour at (x, z), sRGB 0..255, smoothed between the grid's cells; undefined until it is in
+  coverAt(x, z) {
+    const [px, py] = this.terrain.toPx(x, z), tx = Math.floor(px / 256), ty = Math.floor(py / 256), t = this.tiles.get(tileKey(Z, tx, ty));
+    if (!t || !t.cover) return undefined;
+    const G = COVER_G, u = Math.min(G - 1, Math.max(0, (px / 256 - tx) * G - 0.5)), v = Math.min(G - 1, Math.max(0, (py / 256 - ty) * G - 0.5)), i = Math.min(G - 2, Math.floor(u)), j = Math.min(G - 2, Math.floor(v)), a = u - i, b = v - j, C = t.cover, k = (j * G + i) * 3, o = [0, 0, 0];
+    for (let c = 0; c < 3; c++) o[c] = (C[k + c] * (1 - a) + C[k + 3 + c] * a) * (1 - b) + (C[k + G * 3 + c] * (1 - a) + C[k + G * 3 + 3 + c] * a) * b;
+    return o;
   }
 
   // ---- data ----
@@ -808,6 +817,8 @@ export class World {
         t.k = k;
         if (r.tint) t.tint = r.tint;
         if (r.canopy) t.canopy = r.canopy;
+        if (r.cover) t.cover = r.cover;
+        growSward(this.loader);
         if (r.trees && r.trees.length) this.plantTrees(t, r.trees);
       });
     });
