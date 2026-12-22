@@ -116,6 +116,26 @@ export function featureGrid(f, far, profile, height) {
   }
   return { na, nb: rows.length, xs, zs, hs };
 }
+// The land under a hole (the coarse land beneath the detailed tiles) is cut out triangle by triangle where it lies
+// wholly inside: its shader only discards what's left along the rim. Pixels thrown away after shading still cost
+// their shading, and under a rider that was most of the screen. Partitions the index in place (kept ones first) and
+// draws only those; run again whenever the hole moves. hole: { x, y, z, w } = x0, z0, x1, z1. Returns triangles kept.
+export function cutHole(geo, hole) {
+  const ix = geo.index, I = ix.array, P = geo.attributes.position.array, n = ix.count;
+  const { x: x0, y: z0, z: x1, w: z1 } = hole, inside = (v) => { const x = P[v * 3], z = P[v * 3 + 2]; return x > x0 && x < x1 && z > z0 && z < z1; };
+  let k = 0, moved = false;
+  if (x0 < x1) {
+    for (let i = 0; i < n; i += 3) {
+      const a = I[i], b = I[i + 1], c = I[i + 2];
+      if (inside(a) && inside(b) && inside(c)) continue;
+      if (i !== k) { I[i] = I[k]; I[i + 1] = I[k + 1]; I[i + 2] = I[k + 2]; I[k] = a; I[k + 1] = b; I[k + 2] = c; moved = true; }
+      k += 3;
+    }
+  } else k = n;
+  if (moved) ix.needsUpdate = true;
+  geo.setDrawRange(0, k);
+  return k / 3;
+}
 // triangle indices for a featureGrid, offset by base; cells flat at all four corners stay under the ground
 export function featureCells(g, base, out = []) {
   const { na, nb, hs } = g;

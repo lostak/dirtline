@@ -106,10 +106,15 @@ export const groundLights = (chunk) => chunk.replace(/vec2 treeSS = treeShade\([
 export const LITTER_MAP = `
   {
     if (duffK > 0.0) {
+      #ifdef GROUND_COVER
       vec2 dp = vWorldP.xz;
       // needles lie every way: short streaks, combed one way or across it by patches; moss keeps to the damp patches
       float patchy = texture2D(detailMap, dp * 0.15).r;
-      float needles = mix(texture2D(detailMap, vec2(dp.x * 0.8 + dp.y * 0.6, dp.y * 0.8 - dp.x * 0.6) * vec2(4.1, 2.3)).r, texture2D(detailMap, vec2(dp.y - dp.x * 0.3, dp.x + dp.y * 0.3) * vec2(3.8, 2.4) + 0.37).r, smoothstep(0.42, 0.58, patchy));
+      float needles = 0.5;   // (past 60 m they are finer than a pixel)
+      if (camD < 60.0) needles = mix(mix(texture2D(detailMap, vec2(dp.x * 0.8 + dp.y * 0.6, dp.y * 0.8 - dp.x * 0.6) * vec2(4.1, 2.3)).r, texture2D(detailMap, vec2(dp.y - dp.x * 0.3, dp.x + dp.y * 0.3) * vec2(3.8, 2.4) + 0.37).r, smoothstep(0.42, 0.58, patchy)), 0.5, smoothstep(35.0, 60.0, camD));
+      #else
+      float patchy = dn, needles = fine;   // Low: the ground's own two looks at the grain
+      #endif
       float moss = smoothstep(0.5, 0.36, patchy * 0.8 + needles * 0.2);
       vec3 duff = mix(mix(${c3(LITTER.DUFF)}, ${c3(LITTER.DRY)}, smoothstep(0.35, 0.65, patchy * 0.5 + needles * 0.5)), ${c3(LITTER.MOSS)}, moss * 0.8) * (0.55 + 0.9 * needles);
       diffuseColor.rgb = mix(diffuseColor.rgb, duff, duffK);

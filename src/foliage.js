@@ -356,6 +356,9 @@ export function seeHole(p, S = SEE) {
 }
 
 // ---------- the material's part ----------
+// m from the eye: bark detail fades out by BARK; nothing dissolves past SEE_REACH (further than any camera sits from
+// its rider: the trailside one lets them get 45 m away)
+export const BARK = 32, SEE_REACH = 48;
 export const LOOK = { GAIN: 2.4, TIP: [1.4, 1.22, 0.8], TURN: 1.1 };
 // Cuts and colours the foliage of a lit, vertex-coloured material (call inside onBeforeCompile). Both faces of a
 // spray are lit alike, by the crown's soft normal, turned a little by the way each twig faces.
@@ -373,13 +376,17 @@ export function wearFoliage(sh) {
       diffuseColor.a = mix(1.0, fol.a, leafy);
       if (vFol.z < -0.5) {
         // bark: plates and furrows running up the trunk, a little moss low down
-        vec2 bp = vFol.xy * vec2(9.0, 1.7); bp.x += sin(vFol.y * 2.3) * 0.7;
-        float bk = fvn(bp) * 0.6 + fvn(bp * vec2(2.7, 3.1) + 5.0) * 0.4;
+        // (past BARK metres it is finer than a pixel: the plain mean of it)
+        float bk = 0.5, bd = dot(vFogV, vFogV);
+        if (bd < ${(BARK * BARK).toFixed(1)}) {
+          vec2 bp = vFol.xy * vec2(9.0, 1.7); bp.x += sin(vFol.y * 2.3) * 0.7;
+          bk = mix(fvn(bp) * 0.6 + fvn(bp * vec2(2.7, 3.1) + 5.0) * 0.4, 0.5, smoothstep(${(BARK * BARK * 0.3).toFixed(1)}, ${(BARK * BARK).toFixed(1)}, bd));
+        }
         diffuseColor.rgb *= 0.5 + 0.95 * smoothstep(0.2, 0.8, bk);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.06, 0.085, 0.025), 0.55 * smoothstep(0.55, 0.8, bk) * (1.0 - smoothstep(0.2, 1.6, vFol.y)));
       }
       #ifdef USE_FOG
-        if (seeHole(vFogV) > seeDots(gl_FragCoord.xy)) diffuseColor.a = 0.0;
+        if (dot(vFogV, vFogV) < ${(SEE_REACH * SEE_REACH).toFixed(1)} && seeHole(vFogV) > seeDots(gl_FragCoord.xy)) diffuseColor.a = 0.0;
       #endif`)
     .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
       normal = normalize(vNormal);

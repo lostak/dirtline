@@ -44,3 +44,51 @@ test('tyre tracks: lit like the ground, darker than every trail surface, facing 
   T.lay(0, 0, () => 0, 0); T.lay(1, 0, () => 0, 0); T.update(1);
   TRACK.forEach((v, k) => assert.ok(Math.abs(T.mesh.geometry.attributes.color.array[k] - v) < 1e-6));
 });
+
+test('the coarse land under the detailed tiles is cut out: nothing lost outside the hole, back again when it moves', async () => {
+  const { cutHole } = await import('../src/lod.js');
+  // a 20 x 20 grid of 10 m cells round the origin
+  const N = 21, P = [], I = [];
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) P.push((i - 10) * 10, 5, (j - 10) * 10);
+  for (let j = 0; j < N - 1; j++) for (let i = 0; i < N - 1; i++) { const a = j * N + i; I.push(a, a + N, a + 1, a + 1, a + N, a + N + 1); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setIndex(I);
+  const key = (t) => [...t].join(), all = (n) => { const A = g.index.array, o = new Set(); for (let i = 0; i < n; i += 3) o.add(key(A.slice(i, i + 3))); return o; };
+  const whole = all(I.length); assert.equal(whole.size, 800);
+  for (const h of [[-35, -35, 35, 35], [-5, -95, 95, 5], [1, 1, -1, -1], [-1000, -1000, 1000, 1000]]) {
+    const hole = new THREE.Vector4(...h), kept = cutHole(g, hole), drawn = all(g.drawRange.count);
+    assert.equal(kept, drawn.size); assert.equal(g.drawRange.start, 0);
+    assert.deepEqual(all(I.length), whole, 'every triangle still in the buffer, its corners in order');
+    for (const t of whole) {
+      const V = t.split(',').map((v) => [P[v * 3], P[v * 3 + 2]]);
+      const inside = V.every(([x, z]) => x > h[0] && x < h[2] && z > h[1] && z < h[3]);
+      assert.equal(drawn.has(t), !inside, `${t} with hole ${h}`);
+    }
+  }
+});
+
+test('riding ground has no discard (so hidden ground is never shaded); land with a hole keeps its own', async () => {
+  const { groundMaterial } = await import('../src/world.js');
+  const src = await readFile(new URL('../src/world.js', import.meta.url), 'utf8');
+  assert.ok(/\(hole \? '\\nif \(vWorldP\.x > hole\.x[^']*discard;' : ''\)/.test(src));
+  const plain = groundMaterial(null), cut = groundMaterial({ value: new THREE.Vector4() });
+  assert.notEqual(plain.customProgramCacheKey(), cut.customProgramCacheKey(), 'two programs');
+  assert.ok(DRAW.back > DRAW.ground && DRAW.back < 0.9, 'the coarse land after the riding ground, before the sky');
+});
+
+test('distant trees: phones step down to lighter trees sooner, in the same order, never beside the trail', async () => {
+  const { QUALITY, treeGeo, treeGeometries } = await import('../src/world.js');
+  const G = treeGeometries();
+  for (const q of ['low', 'medium', 'high']) {
+    const k = QUALITY[q].treeLod ?? 1;
+    assert.equal(treeGeo(G, 0, 120, k), G.conifer, `${q}: full at 120 m`);
+    assert.equal(treeGeo(G, 0, TREE_LOD.near * k + 1, k), G.coniferLo); assert.equal(treeGeo(G, 1, TREE_LOD.far * k + 1, k), G.broadFar);
+  }
+  assert.ok(QUALITY.low.treeLod < QUALITY.medium.treeLod && QUALITY.medium.treeLod < 1 && QUALITY.high.treeLod === undefined);
+});
+
+test('nothing dissolves past the reach the shader checks', async () => {
+  const { seeHole, setSee, SEE_REACH, WINDOW } = await import('../src/foliage.js');
+  setSee({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: -(SEE_REACH - WINDOW.OUT) });   // the furthest a rider may be
+  for (const d of [SEE_REACH, SEE_REACH + 5, 100]) for (const x of [0, 1, -1]) assert.equal(seeHole([x, 0, -d]), 0);
+  setSee({ x: 0, y: 0, z: 0 }, null);
+});

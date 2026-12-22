@@ -1,6 +1,6 @@
 // The streamed world: terrain tiles (heights, imagery, trees, trail ribbons, jumps) around the rider,
 // a low-detail backdrop of the surrounding mountains, and lifts. Physics queries go through here too.
-import { thinRun, DRESS, rectDist, chunkRects, featureGrid, featureCells } from './lod.js';
+import { thinRun, DRESS, rectDist, chunkRects, featureGrid, featureCells, cutHole } from './lod.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { tileAt, tilesAround, pxToLat, pxToLon, lonToPx, latToPx, tileKey, hashStr } from './geo.js';
 import { Terrain } from './terrain.js';
@@ -34,8 +34,8 @@ export const RIBBON_LIFT = 0.025;
 export const QUALITY = {
   // seg: grid per ring (2^k; the mesh itself is adaptive, src/rtin.js). tol: metres off the true ground allowed
   // near the rider, and per metre of distance beyond (0.0012 ≈ 1 px at 1080p and a 56° view)
-  low: { radius: 2, seg: [256, 128, 32, 16], tol: [0.05, 0.0028], treeChunks: 1, img: [2, 1, 0, 0], treeRings: 1, treeMax: 1400, treeSpacing: 9, shadows: false, dpr: 1.0, aniso: 4, backdrop: 1, shade: true, far: 0, forest: FOREST.low, crags: CRAGS.low, rocksR: 30 },
-  medium: { radius: 2, seg: [256, 256, 64, 32], tol: [0.045, 0.0018], img: [2, 2, 1, 0], treeRings: 1, treeMax: 2600, treeSpacing: 7.5, shadows: false, dpr: 1.5, aniso: 8, backdrop: 1, shade: true, far: 1, post: true, cover: true, forest: FOREST.medium, crags: CRAGS.medium, rocksR: 45 },
+  low: { treeLod: 0.4, radius: 2, seg: [256, 128, 32, 16], tol: [0.05, 0.0028], treeChunks: 1, img: [2, 1, 0, 0], treeRings: 1, treeMax: 1400, treeSpacing: 9, shadows: false, dpr: 1.0, aniso: 4, backdrop: 1, shade: true, far: 0, forest: FOREST.low, crags: CRAGS.low, rocksR: 30 },
+  medium: { treeLod: 0.6, radius: 2, seg: [256, 256, 64, 32], tol: [0.045, 0.0018], img: [2, 2, 1, 0], treeRings: 1, treeMax: 2600, treeSpacing: 7.5, shadows: false, dpr: 1.5, aniso: 8, backdrop: 1, shade: true, far: 1, post: true, cover: true, forest: FOREST.medium, crags: CRAGS.medium, rocksR: 45 },
   high: { radius: 3, seg: [256, 256, 64, 32], tol: [0.04, 0.0012], img: [3, 2, 1, 0], treeRings: 1, treeMax: 4500, treeSpacing: 6.5, shadows: true, dpr: 2, aniso: 8, backdrop: 1, shade: true, far: 2, post: true, cover: true, forest: FOREST.high, crags: CRAGS.high, rocksR: 65 },
 };
 
@@ -76,23 +76,27 @@ export function groundMaterial(hole, cover = false) {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWorldP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;\nuniform sampler2D detailMap;\nuniform vec4 hole;\n' + photoGlsl() + WET_PARS + COVER_PARS)
-      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (vWorldP.x > hole.x && vWorldP.x < hole.z && vWorldP.z > hole.y && vWorldP.z < hole.w) discard;')
+      // only the land with a hole in it may contain a discard: without one the GPU tests depth before shading, so
+      // riding ground behind a tree costs nothing
+      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>' + (hole ? '\nif (vWorldP.x > hole.x && vWorldP.x < hole.z && vWorldP.z > hole.y && vWorldP.z < hole.w) discard;' : ''))
       .replace('#include <map_fragment>', `#include <map_fragment>
         // detail is projected along the slope (triplanar), so it never smears down a steep face the way a
         // top-down projection does; very steep ground turns to rock, where the satellite photo stretches most
         vec3 wn = normalize((vec4(vNormal, 0.0) * viewMatrix).xyz);
         // (a side that adds next to nothing is left out: most ground needs one look-up of the three)
-        vec3 bw = max(pow(abs(wn), vec3(4.0)) - 0.03, 0.0); bw /= (bw.x + bw.y + bw.z);
+        vec3 bw = max(pow(abs(wn), vec3(4.0)) - 0.08, 0.0); bw /= (bw.x + bw.y + bw.z);
         #define TRI(s) ((bw.x > 0.0 ? texture2D(detailMap, vWorldP.zy * (s)).r * bw.x : 0.0) + (bw.y > 0.0 ? texture2D(detailMap, vWorldP.xz * (s)).r * bw.y : 0.0) + (bw.z > 0.0 ? texture2D(detailMap, vWorldP.xy * (s)).r * bw.z : 0.0))
         float camD = distance(vWorldP, cameraPosition);
         float dfade = 1.0 - smoothstep(30.0, 320.0, camD), dn = 0.5;
-        if (dfade > 0.0 || wn.y < 0.8) dn = TRI(0.23) * 0.55 + TRI(0.041) * 0.45;
-        // the finest grain; with ground cover (below) that has its own
         #ifdef GROUND_COVER
-        const float ffade = 0.0, fine = 0.5;
+        if (dfade > 0.0 || wn.y < 0.8) dn = TRI(0.23) * 0.55 + TRI(0.041) * 0.45;
+        const float ffade = 0.0, fine = 0.5;   // (the cover below has its own finest grain)
         #else
+        // Low, and the land far off: one look at the grain from above and one finer near the rider, shared by the
+        // forest floor below; the three-sided look only where the ground is steep
         float ffade = 1.0 - smoothstep(4.0, 45.0, camD), fine = 0.5;
-        if (ffade > 0.0) fine = TRI(1.3);
+        if (wn.y < 0.8) dn = TRI(0.23); else if (dfade > 0.0) dn = texture2D(detailMap, vWorldP.xz * 0.23).r;
+        if (ffade > 0.0) fine = mix(0.5, texture2D(detailMap, vec2(vWorldP.x * 0.8 + vWorldP.z * 0.6, vWorldP.z * 0.8 - vWorldP.x * 0.6) * vec2(1.7, 1.2)).r, ffade);
         #endif
         diffuseColor.rgb *= mix(1.0, 0.7 + dn * 0.6, dfade) * mix(1.0, 0.82 + fine * 0.36, ffade);
         ${LITTER_K}
@@ -114,7 +118,7 @@ export function groundMaterial(hole, cover = false) {
       .replace('#include <lights_fragment_begin>', () => groundLights(THREE.ShaderChunk.lights_fragment_begin))
       .replace('#include <opaque_fragment>', WET_SKY + WET_SHEEN + '#include <opaque_fragment>');
   };
-  m.customProgramCacheKey = () => 'dirtline-ground4' + (cover ? '-cover' : '');
+  m.customProgramCacheKey = () => 'dirtline-ground4' + (cover ? '-cover' : '') + (hole ? '-hole' : '');
   return m;
 }
 
@@ -210,7 +214,7 @@ export const warmGround = () => { detailTexture(); foliageTexture(); };
 // Draw order of the opaque scene (renderOrder): the forest round the rider, then the tiles' trees nearest first,
 // everything else, and the ground last. What a crown covers is then never shaded behind it: leaves, and even more
 // the ground's many layers, cost a pixel only where they are seen.
-export const DRAW = { forest: -0.9, trees: (d) => -0.8 + 0.7 * Math.min(1, d / 2000), ground: 0.5 };
+export const DRAW = { forest: -0.9, trees: (d) => -0.8 + 0.7 * Math.min(1, d / 2000), ground: 0.5, back: 0.6 };
 export const TREE_LOD = { chunks: 2, near: 400, far: 1000 };
 // Upload priorities (lower first) for riding tiles by ring (0 = the rider's tile). A tile's first mesh (no ground
 // there yet) comes first, then its imagery, then a refined re-mesh, ring by ring: so the photo on the ground round
@@ -218,7 +222,8 @@ export const TREE_LOD = { chunks: 2, near: 400, far: 1000 };
 // (Imagery used to rank after every mesh of every ring: on a slow machine the rider's ground stayed bare for
 // 15-35 s.) The backdrop (30+) and far view (45+) come after all of these.
 export const UPLOAD = { mesh: (ring, first) => ring * 3 + (first ? 0 : 2), image: (ring) => ring * 3 + 1 };
-export const treeGeo = (G, kind, d) => (kind ? (d < TREE_LOD.near ? G.broad : d < TREE_LOD.far ? G.broadLo : G.broadFar) : (d < TREE_LOD.near ? G.conifer : d < TREE_LOD.far ? G.coniferLo : G.coniferFar));
+// k: the quality's reach (QUALITY.treeLod): on phones' smaller, coarser pictures each step comes nearer
+export const treeGeo = (G, kind, d0, k = 1, d = d0 / k) => (kind ? (d < TREE_LOD.near ? G.broad : d < TREE_LOD.far ? G.broadLo : G.broadFar) : (d < TREE_LOD.near ? G.conifer : d < TREE_LOD.far ? G.coniferLo : G.coniferFar));
 let treeGeos = null;
 // a fallen log: a 7-sided cylinder along x (length 1, radius 1), shared by every log
 let logGeo = null;
@@ -656,7 +661,7 @@ export class World {
       for (const t of this.tiles.values()) {
         if (!t.trees) continue;
         for (const im of t.trees.children) {
-          const d = rectDist(im.userData.b, x, z), g = treeGeo(G, im.userData.kind, d);
+          const d = rectDist(im.userData.b, x, z), g = treeGeo(G, im.userData.kind, d, this.q.treeLod);
           im.renderOrder = DRAW.trees(d);
           if (im.geometry !== g) im.geometry = g;
         }
@@ -842,7 +847,7 @@ export class World {
     for (let c = 0; c < rects.length; c++) for (const kind of [0, 1]) {
       let total = 0; for (let i = 0; i < n; i++) if (sp[i] === kind && ch[i] === c) total++;
       if (!total) continue;
-      const im = new THREE.InstancedMesh(treeGeo(G, kind, F ? rectDist(rects[c], F.x, F.z) : 0), this.treeMat, total);
+      const im = new THREE.InstancedMesh(treeGeo(G, kind, F ? rectDist(rects[c], F.x, F.z) : 0, this.q.treeLod), this.treeMat, total);
       im.userData.kind = kind; im.userData.b = rects[c];
       let k = 0;
       for (let i = 0; i < n; i++) {
@@ -917,11 +922,15 @@ export class World {
       }
       if (!ok) break; r = k;
     }
-    if (r < 0) { this.hole.value.set(1, 1, -1, -1); return; }
-    const c = this.center;
-    const x0 = (pxToLon((c.tx - r) * 256, Z) - this.frame.lon0) * this.frame.kx, x1 = (pxToLon((c.tx + r + 1) * 256, Z) - this.frame.lon0) * this.frame.kx;
-    const z0 = -(pxToLat((c.ty - r) * 256, Z) - this.frame.lat0) * this.frame.kz, z1 = -(pxToLat((c.ty + r + 1) * 256, Z) - this.frame.lat0) * this.frame.kz;
-    this.hole.value.set(x0 + 20, z0 + 20, x1 - 20, z1 - 20);
+    const h = this.hole.value, was = [h.x, h.y, h.z, h.w];
+    if (r < 0) h.set(1, 1, -1, -1);
+    else {
+      const c = this.center;
+      const x0 = (pxToLon((c.tx - r) * 256, Z) - this.frame.lon0) * this.frame.kx, x1 = (pxToLon((c.tx + r + 1) * 256, Z) - this.frame.lon0) * this.frame.kx;
+      const z0 = -(pxToLat((c.ty - r) * 256, Z) - this.frame.lat0) * this.frame.kz, z1 = -(pxToLat((c.ty + r + 1) * 256, Z) - this.frame.lat0) * this.frame.kz;
+      h.set(x0 + 20, z0 + 20, x1 - 20, z1 - 20);
+    }
+    if (h.x !== was[0] || h.y !== was[1] || h.z !== was[2] || h.w !== was[3]) for (const b of this.backdrop.values()) if (b.mesh) cutHole(b.mesh.geometry, h);
   }
   tileBounds(t) {
     const x0 = (pxToLon(t.tx * 256, Z) - this.frame.lon0) * this.frame.kx, x1 = (pxToLon((t.tx + 1) * 256, Z) - this.frame.lon0) * this.frame.kx;
@@ -981,6 +990,7 @@ export class World {
         this.upload(30, () => {
           const geo = gridGeometry(arr);
           b.mesh = new THREE.Mesh(geo, groundMaterial(this.hole));
+          cutHole(geo, this.hole.value); b.mesh.renderOrder = DRAW.back;
           b.mesh.matrixAutoUpdate = false;
           this.root.add(b.mesh);
           this.refreshFar();
@@ -1030,6 +1040,7 @@ export class World {
         if (this.disposed || this.far.get(key) !== b || !arr.ok) return;
         this.upload(46, () => {
           b.mesh = new THREE.Mesh(gridGeometry(arr), groundMaterial(this.farHole));
+          cutHole(b.mesh.geometry, this.farHole.value);
           b.mesh.matrixAutoUpdate = false;
           this.farRoot.add(b.mesh);
           this.refreshFar();
@@ -1064,7 +1075,7 @@ export class World {
   refreshFar() {
     const c = this.bcenter;
     const full = !!c && !!this.q.far && tilesAround(c.tx, c.ty, 1).every((w) => { const b = this.backdrop.get(tileKey(BZ, w.tx, w.ty)); return b && b.mesh; });
-    if (full) { const s = ringSquare(this.frame, c, BZ, FARV.INSET); this.farHole.value.set(s.x0, s.z0, s.x1, s.z1); this.farHoleSet = true; }
+    if (full) { const s = ringSquare(this.frame, c, BZ, FARV.INSET); const h = this.farHole.value, same = h.x === s.x0 && h.y === s.z0 && h.z === s.x1 && h.w === s.z1; h.set(s.x0, s.z0, s.x1, s.z1); this.farHoleSet = true; if (!same) for (const b of this.far.values()) if (b.mesh) cutHole(b.mesh.geometry, h); }
     this.farRoot.visible = !!this.farHoleSet && this.farRoot.children.length > 0;
   }
   // terrain shadows (src/terrainshade.js): the best ground height known at (x, z), riding tiles first
