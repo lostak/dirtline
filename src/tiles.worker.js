@@ -4,6 +4,7 @@ import { Terrain } from './terrain.js';
 import { buildGrid, buildAdaptive } from './grid.js';
 const gridCaches = new Map();   // per tile: heights + RTIN error map, reused while the rider moves
 import { decodePng } from './png.js';
+import { findSpires } from './spires.js';
 import { paintSward } from './sward-paint.js';
 import { bakedImage, drawCuts } from './loader.js';
 
@@ -81,9 +82,10 @@ self.onmessage = async (e) => {
       let trees = new Float32Array(0), tint = null, canopy = null, cover = null;
       const px = g.getImageData(0, 0, N, N).data;
       if (m.trees) { trees = findTrees(px, N, N, m.trees.spacing, m.trees.max, m.trees.seed); canopy = canopyGrid(px, N, N, 256); cover = coverGrid(px, N, N); }
+      const spires = m.spires ? findSpires(px, N, N, m.spires.n, m.spires.seed) : null;
       tint = groundTint(px, N, N, Math.max(2, N >> 7));
       const bitmap = cv.transferToImageBitmap();
-      self.postMessage({ id: m.id, ok: true, bitmap, trees, tint, canopy, cover, partial: !m.baked && ok < m.urls.length }, canopy ? [bitmap, trees.buffer, canopy.buffer, cover.buffer] : [bitmap, trees.buffer]);
+      self.postMessage({ id: m.id, ok: true, bitmap, trees, tint, canopy, cover, spires, partial: !m.baked && ok < m.urls.length }, [bitmap, trees.buffer, canopy, cover, spires].filter(Boolean).map((b) => b.buffer || b));
     }
   } catch (err) {
     self.postMessage({ id: m.id, ok: false, error: String(err && err.message || err) });

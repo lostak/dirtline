@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import zlib from 'node:zlib';
 import assert from 'node:assert/strict';
+import { rolled } from './harness.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const require = createRequire(import.meta.url);
@@ -79,7 +80,7 @@ try {
   // pedal (W) for a while: the bike moves and stays on the ground or lands, no crash loop
   const p0 = await page.evaluate(() => ({ ...window.__dirtline.bike.p }));
   await page.keyboard.down('KeyW');
-  await page.waitForFunction((p) => { const b = window.__dirtline.bike; return Math.hypot(b.p.x - p.x, b.p.z - p.z) > 3; }, p0, { timeout: 60000 });
+  await rolled(page, p0);
   await page.keyboard.up('KeyW');
   const end = await page.evaluate(() => { const b = window.__dirtline.bike; return { finite: [b.p.x, b.p.y, b.p.z, b.v.x, b.v.y, b.v.z].every(Number.isFinite), dist: b.stats.dist }; });
   assert.ok(end.finite);

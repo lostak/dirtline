@@ -6,6 +6,8 @@ import { tileAt, tilesAround, pxToLat, pxToLon, lonToPx, latToPx, tileKey, hashS
 import { Terrain } from './terrain.js';
 import { buildGrid, buildAdaptive } from './grid.js';
 import { COVER_G } from './decode.js';
+import { FARF } from './spires.js';
+import { spireGeometry, spireMaterial } from './farforest.js';
 import { swardTexture, setGrain, growSward } from './sward.js';
 import { TERRAIN_URL, IMAGERY, tileUrl, fetchTimeout } from './loader.js';
 import { cutsFor, tileBox } from './baked.js';
@@ -36,9 +38,9 @@ export const RIBBON_LIFT = 0.025;
 export const QUALITY = {
   // seg: grid per ring (2^k; the mesh itself is adaptive, src/rtin.js). tol: metres off the true ground allowed
   // near the rider, and per metre of distance beyond (0.0012 ≈ 1 px at 1080p and a 56° view)
-  low: { treeLod: 0.4, radius: 2, seg: [256, 128, 32, 16], tol: [0.05, 0.0028], treeChunks: 1, img: [2, 1, 0, 0], treeRings: 1, treeMax: 1400, treeSpacing: 9, shadows: false, dpr: 1.0, aniso: 4, backdrop: 1, shade: true, far: 0, forest: FOREST.low, crags: CRAGS.low, rocksR: 30 },
-  medium: { treeLod: 0.6, radius: 2, seg: [256, 256, 64, 32], tol: [0.045, 0.0018], img: [2, 2, 1, 0], treeRings: 1, treeMax: 2600, treeSpacing: 7.5, shadows: false, dpr: 1.5, aniso: 8, backdrop: 1, shade: true, far: 1, post: true, cover: true, forest: FOREST.medium, crags: CRAGS.medium, rocksR: 45 },
-  high: { radius: 3, seg: [256, 256, 64, 32], tol: [0.04, 0.0012], img: [3, 2, 1, 0], treeRings: 1, treeMax: 4500, treeSpacing: 6.5, shadows: true, dpr: 2, aniso: 8, backdrop: 1, shade: true, far: 2, post: true, cover: true, forest: FOREST.high, crags: CRAGS.high, rocksR: 65 },
+  low: { treeLod: 0.4, radius: 2, seg: [256, 128, 32, 16], tol: [0.05, 0.0028], treeChunks: 1, img: [2, 1, 0, 0], treeRings: 1, treeMax: 1400, treeSpacing: 9, shadows: false, dpr: 1.0, aniso: 4, backdrop: 1, shade: true, far: 0, forest: FOREST.low, spires: FARF.low, crags: CRAGS.low, rocksR: 30 },
+  medium: { treeLod: 0.6, radius: 2, seg: [256, 256, 64, 32], tol: [0.045, 0.0018], img: [2, 2, 1, 0], treeRings: 1, treeMax: 2600, treeSpacing: 7.5, shadows: false, dpr: 1.5, aniso: 8, backdrop: 1, shade: true, far: 1, post: true, cover: true, forest: FOREST.medium, spires: FARF.medium, crags: CRAGS.medium, rocksR: 45 },
+  high: { radius: 3, seg: [256, 256, 64, 32], tol: [0.04, 0.0012], img: [3, 2, 1, 0], treeRings: 1, treeMax: 4500, treeSpacing: 6.5, shadows: true, dpr: 2, aniso: 8, backdrop: 1, shade: true, far: 2, post: true, cover: true, forest: FOREST.high, spires: FARF.high, crags: CRAGS.high, rocksR: 65 },
 };
 
 // ---------- shared materials ----------
@@ -213,7 +215,7 @@ export const warmGround = () => { detailTexture(); foliageTexture(); };
 // Draw order of the opaque scene (renderOrder): the forest round the rider, then the tiles' trees nearest first,
 // everything else, and the ground last. What a crown covers is then never shaded behind it: leaves, and even more
 // the ground's many layers, cost a pixel only where they are seen.
-export const DRAW = { forest: -0.9, trees: (d) => -0.8 + 0.7 * Math.min(1, d / 2000), ground: 0.5, back: 0.6 };
+export const DRAW = { forest: -0.9, trees: (d) => -0.8 + 0.7 * Math.min(1, d / 2000), spires: 0.1, ground: 0.5, back: 0.6 };
 export const TREE_LOD = { chunks: 2, near: 400, far: 1000 };
 // Upload priorities (lower first) for riding tiles by ring (0 = the rider's tile). A tile's first mesh (no ground
 // there yet) comes first, then its imagery, then a refined re-mesh, ring by ring: so the photo on the ground round
@@ -222,6 +224,9 @@ export const TREE_LOD = { chunks: 2, near: 400, far: 1000 };
 // 15-35 s.) The backdrop (30+) and far view (45+) come after all of these.
 export const UPLOAD = { mesh: (ring, first) => ring * 3 + (first ? 0 : 2), image: (ring) => ring * 3 + 1 };
 // k: the quality's reach (QUALITY.treeLod): on phones' smaller, coarser pictures each step comes nearer
+// leafy trees mix in lower down (valleys), conifers own the high slopes: the leafy share at a height, and the i-th tree's draw
+export const leafyShare = (y) => Math.max(0, Math.min(0.5, (1450 - y) / 900));
+const species = (i) => ((i * 2654435761) >>> 0) / 4294967296;
 export const treeGeo = (G, kind, d0, k = 1, d = d0 / k) => (kind ? (d < TREE_LOD.near ? G.broad : d < TREE_LOD.far ? G.broadLo : G.broadFar) : (d < TREE_LOD.near ? G.conifer : d < TREE_LOD.far ? G.coniferLo : G.coniferFar));
 let treeGeos = null;
 // a fallen log: a 7-sided cylinder along x (length 1, radius 1), shared by every log
@@ -578,6 +583,7 @@ export class World {
       this.planCrossings(true);
       // what was planted before the water was known comes out of the lakes
       for (const t of this.tiles.values()) if (t.trees && t.treeRaw) this.plantTrees(t, t.treeRaw);
+      for (const t of this.tiles.values()) if (t.spires) this.standSpires(t, t.spireRaw);
       if (this.forest) this.forest.reset();
       if (this.crags) this.crags.reset();
       this.onWater && this.onWater();
@@ -672,6 +678,8 @@ export class World {
         for (const im of t.trees.children) {
           const d = rectDist(im.userData.b, x, z), g = treeGeo(G, im.userData.kind, d, this.q.treeLod);
           im.renderOrder = DRAW.trees(d);
+          // past where the far forest stands at full height, it takes over
+          im.visible = !t.spires || d < this.q.spires.NEAR + this.q.spires.FADE;
           if (im.geometry !== g) im.geometry = g;
         }
       }
@@ -796,6 +804,7 @@ export class World {
     this.loader.request({
       kind: 'image', ...job, priority: 15 + t.ring * 10, prio: () => 15 + t.ring * 10, stillWanted: () => this.tiles.get(t.key) === t,
       trees: wantTrees ? { spacing: Math.max(2, this.q.treeSpacing / mpp), max: this.q.treeMax, seed: hashStr(t.key) } : null,
+      spires: this.q.spires && !t.spires ? { n: this.q.spires.N, seed: hashStr(t.key) + 7 } : null,
     }).then((r) => {
       t.imgPending = false;
       if (this.disposed || this.tiles.get(t.key) !== t) return;
@@ -820,8 +829,23 @@ export class World {
         if (r.cover) t.cover = r.cover;
         growSward(this.loader);
         if (r.trees && r.trees.length) this.plantTrees(t, r.trees);
+        if (r.spires && r.spires.length) this.upload(() => UPLOAD.image(t.ring) + 2, () => { if (this.tiles.get(t.key) === t) this.standSpires(t, r.spires); });
       });
     });
+  }
+  // the mountainside's forest (src/farforest.js): not on lakes, nor under a lift line
+  standSpires(t, raw) {
+    if (t.spires) { this.root.remove(t.spires); t.spires.geometry.dispose(); }
+    t.spireRaw = raw;
+    const b = t.bounds || (t.bounds = this.tileBounds(t)), o = [(b[0] + b[1]) / 2, this.terrain.ground((b[0] + b[1]) / 2, (b[2] + b[3]) / 2), (b[2] + b[3]) / 2];
+    const g = spireGeometry(raw, (u, v, i) => {
+      const x = b[0] + (b[1] - b[0]) * u, z = b[2] + (b[3] - b[2]) * v;
+      const y = this.terrain.ground(x, z);
+      return this.water.wet(x, z) || this.nearLift(x, z, 9) ? null : [x, y, z, species(i) < leafyShare(y)];
+    }, o);
+    const m = t.spires = new THREE.Mesh(g, this.spireMat ||= spireMaterial({ value: new Float32Array([this.q.spires.NEAR, this.q.spires.FADE]) }));
+    m.position.set(...o); m.updateMatrix(); m.matrixAutoUpdate = false; m.name = 'spires'; m.renderOrder = DRAW.spires;
+    this.root.add(m);
   }
   plantTrees(t, arr) {
     if (t.trees) { this.root.remove(t.trees); for (const c of t.trees.children) c.dispose(); this.unindexTrees(t); this.stats.trees -= t.treeN || 0; }
@@ -840,8 +864,7 @@ export class World {
       if (this.nearLift(x, z, 7)) continue;
       if (this.wet(x, z)) continue;          // dark lakes read as canopy in the photo; no trees through roofs
       const y = this.terrain.ground(x, z);
-      const h = ((i * 2654435761) >>> 0) / 4294967296, broadP = Math.max(0, Math.min(0.5, (1450 - y) / 900));
-      sp[n] = h < broadP ? 1 : 0; if (sp[n]) nb++;
+      sp[n] = species(i) < leafyShare(y) ? 1 : 0; if (sp[n]) nb++;
       keep[n * 4] = x; keep[n * 4 + 1] = y; keep[n * 4 + 2] = z; keep[n * 4 + 3] = sc;
       t.treePts.push(x, z, y, sc);
       n++;
@@ -918,6 +941,7 @@ export class World {
     this.terrain.dropTile(t.tx, t.ty);
     if (t.mesh) { this.root.remove(t.mesh); t.mesh.geometry.dispose(); if (t.mesh.material.map !== placeholder) t.mesh.material.map.dispose(); t.mesh.material.dispose(); }
     if (t.trees) { this.root.remove(t.trees); for (const c of t.trees.children) c.dispose(); this.unindexTrees(t); }
+    if (t.spires) { this.root.remove(t.spires); t.spires.geometry.dispose(); }
     this.undressTile(t);
     this.stats.tiles--;
   }
@@ -1396,6 +1420,7 @@ export class World {
     if (this.crags) this.crags.dispose();
     if (this.rocks) this.rocks.dispose();
     for (const t of [...this.tiles.values()]) this.dropTile(t);
+    if (this.spireMat) this.spireMat.dispose();
     for (const b of this.backdrop.values()) this.loader.forget(BZ, b.tx, b.ty);
     for (const b of this.backdrop.values()) if (b.mesh) { b.mesh.geometry.dispose(); b.mesh.material.map && b.mesh.material.map.dispose(); b.mesh.material.dispose(); }
     for (const [key, b] of [...this.far]) this.dropFar(key, b);
