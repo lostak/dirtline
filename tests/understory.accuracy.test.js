@@ -2,7 +2,8 @@
 // never on a trail, jump, lake or cliff; deterministic; cheap enough for phones.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { plantUnder, fernOdds, shrubOdds, PLANT, UNDER, C, fernGeometry, shrubGeometry } from '../src/understory.js';
+import { plantUnder, fernOdds, shrubOdds, PLANT, UNDER, C } from '../src/understory.js';
+import { fernGeometry, shrubGeometry } from '../src/foliage.js';
 
 // a world: canopy by a function, flat ground at y, a straight trail along z = 0 (width 1.2) unless none
 function world({ canopy = () => 1, y = 800, trail = true, ny = 1, blocked = () => false } = {}) {

@@ -74,6 +74,9 @@ if (!THREE.ShaderChunk.fog_vertex.includes('vFogV')) {
     THREE.ShaderLib[k].uniforms.hazeParams = { value: HAZE_P }; THREE.ShaderLib[k].uniforms.hazeSun = { value: HAZE_SUN }; THREE.ShaderLib[k].uniforms.mistP = { value: MIST_P };
   }
 }
+// draw order: the sky (and the far view) after every solid thing in front of it; SPLIT: the near scene's share of the depth range
+const LAST = 0.9, SPLIT = 0.95;
+export const HAZE_SEEN = 0.0013;   // shares of haze or mist too thin to see are not worked out
 THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
   vec3 hzColor = fogColor;
   #ifdef FOG_EXP2
@@ -84,19 +87,21 @@ THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
     if (hazeParams.z != 0.0) hzF *= clamp(exp((hazeParams.z - cameraPosition.y) / hazeParams.y), ${HAZE.A_LO.toFixed(2)}, ${HAZE.A_HI.toFixed(2)});
     float fogFactor = 1.0 - exp(-fogDensity * 1.9 * vFogDepth * hzF);
     fogFactor = max(fogFactor * 0.92, smoothstep(hzEdge * 0.62, hzEdge, vFogDepth));
-    // the haze lit by the sun behind it: the sky's glow, added the way the sky adds it (in display colour)
-    if (hazeSun.w > 0.0) {
-      vec3 hzD = normalize(vFogV);
-      float s = max(dot(hzD, hazeSun.xyz), 0.0);
-      hzColor = pow(pow(max(fogColor, 0.0), vec3(1.0 / 2.2)) * skyAz(hzD, hazeSun.xyz) + hazeSun.w * ${SUN_GLOW}, vec3(2.2));
+    // valley mist (src/mist.js): a brighter layer pooled in the low ground
+    float mistK = 1.0 - exp(-mistDepth(cameraPosition, vFogV));
+    // near the eye the air is clear (under a third of one display step): most of a forest's pixels stop here
+    if (max(fogFactor, mistK) > ${HAZE_SEEN}) {
+      // the haze lit by the sun behind it: the sky's glow, added the way the sky adds it (in display colour)
+      if (hazeSun.w > 0.0) {
+        vec3 hzD = normalize(vFogV);
+        float s = max(dot(hzD, hazeSun.xyz), 0.0);
+        hzColor = pow(pow(max(fogColor, 0.0), vec3(1.0 / 2.2)) * skyAz(hzD, hazeSun.xyz) + hazeSun.w * ${SUN_GLOW}, vec3(2.2));
+      }
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, hzColor, fogFactor);
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, hzColor * ${MIST.GLOW.toFixed(2)}, mistK);
     }
   #else
-    float fogFactor = smoothstep(fogNear, fogFar, vFogDepth);
-  #endif
-  gl_FragColor.rgb = mix(gl_FragColor.rgb, hzColor, fogFactor);
-  #ifdef FOG_EXP2
-    // valley mist (src/mist.js): a brighter layer pooled in the low ground
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, hzColor * ${MIST.GLOW.toFixed(2)}, 1.0 - exp(-mistDepth(cameraPosition, vFogV)));
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, hzColor, smoothstep(fogNear, fogFar, vFogDepth));
   #endif
 #endif`;
 // JS twin of the haze above, for tests: depth (m, view space), dh = fragment height - eye height (m)
@@ -191,7 +196,7 @@ export function createScene(canvas, { antialias = true } = {}) {
         if (post > 0.5) c = pow(max(c, 0.0), vec3(2.2)) * 1.18;
         gl_FragColor = vec4(c, 1.0); }`,
   }));
-  sky.frustumCulled = false; sky.renderOrder = -1;
+  sky.frustumCulled = false; sky.renderOrder = LAST;   // its clouds and stars cost a lot per pixel: only where nothing stands before it
   scene.add(sky);
   scene.fog = new THREE.FogExp2(horizon.clone(), 0.000045);
   scene.background = horizon.clone();
@@ -206,14 +211,24 @@ export function createScene(canvas, { antialias = true } = {}) {
   scene.add(sun, sun.target);
 
   // The far view's own pass (src/farview.js): the sky and the far mountain ring, drawn with a camera whose near
-  // plane is 1 km (depth stays exact out to 250 km), lit by twins of the main lights. Then depth is cleared and the
-  // main scene draws over it: everything in it is nearer along any sight line (the far ring has a hole under it).
+  // plane is 1 km (depth stays exact out to 250 km), lit by twins of the main lights. The main scene is nearer
+  // along any sight line (the far ring has a hole under it), so it has the front of the depth range (up to SPLIT)
+  // and the far view the rest. The far view is drawn from inside the main scene's pass, by a gate object after its
+  // last solid thing and before its first see-through one: in a forest most of it is behind trees and never shaded.
   const farScene = new THREE.Scene(); farScene.fog = scene.fog;
   const farCam = new THREE.PerspectiveCamera(64, 1, FARV.NEAR, FARV.FAR);
   farCam.matrixAutoUpdate = false; farCam.matrixWorldAutoUpdate = false;
-  const farSky = new THREE.Mesh(sky.geometry, sky.material); farSky.frustumCulled = false; farSky.renderOrder = -1;
+  const farSky = new THREE.Mesh(sky.geometry, sky.material); farSky.frustumCulled = false; farSky.renderOrder = LAST;
   const farHemi = new THREE.HemisphereLight(), farSun = new THREE.DirectionalLight();
   farScene.add(farSky, farHemi, farSun, farSun.target);
+  const gl = renderer.getContext();
+  const gate = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, fog: false }));
+  gate.name = 'farGate'; gate.frustumCulled = false; gate.renderOrder = LAST; gate.visible = false; gate.matrixAutoUpdate = false;
+  gate.onBeforeRender = () => {
+    if (!gate.visible) return;
+    gl.depthRange(SPLIT, 1); renderer.render(farScene, farCam); gl.depthRange(0, SPLIT);
+  };
+  scene.add(gate);
   // draw the frame into target (null: the screen). farRoot: the world's far ring (drawn only when it's ready)
   function draw(target, farRoot) {
     renderer.setRenderTarget(target);
@@ -229,16 +244,16 @@ export function createScene(canvas, { antialias = true } = {}) {
     farSun.color.copy(sun.color); farSun.intensity = sun.intensity; farSun.position.copy(sunDir); farSun.target.position.set(0, 0, 0);
     const ac = renderer.autoClear, bg = scene.background;
     renderer.autoClear = false; renderer.clear();
-    renderer.render(farScene, farCam);
-    renderer.clearDepth();
-    sky.visible = false; scene.background = null;
+    sky.visible = false; scene.background = null; gate.visible = true;
+    gl.depthRange(0, SPLIT);
     renderer.render(scene, camera);
-    sky.visible = true; scene.background = bg; renderer.autoClear = ac;
+    gl.depthRange(0, 1);
+    gate.visible = false; sky.visible = true; scene.background = bg; renderer.autoClear = ac;
     return true;
   }
 
 
-  let cloudSky = 0.55, cloudsOn = true, lightName = 'day', lampLevel = 0, lightLevel = 1;
+  let cloudSky = 0.55, cloudsOn = true, lightName = 'day', lampLevel = 0, lightLevel = 1, baseExp = 1.05, eyeK = 1;
   // name: a preset; custom: a preset-like object (Live light, src/live.js) with name the nearest preset
   function setLight(name, custom = null) {
     const L = custom || LIGHTS[name] || LIGHTS.day;
@@ -249,7 +264,7 @@ export function createScene(canvas, { antialias = true } = {}) {
     zenith.set(L.zen); horizon.set(L.hor);
     scene.fog.color.set(L.hor); scene.fog.density = L.fog; scene.background.set(L.hor);
     hemi.color.set(L.hs); hemi.groundColor.set(L.hg); hemi.intensity = L.hi;
-    renderer.toneMappingExposure = L.exp;
+    baseExp = L.exp; renderer.toneMappingExposure = baseExp * eyeK;
     sky.material.uniforms.cloud.value = L.cloud ?? 0.5;
     cloudSky = L.cloud ?? 0.5; setClouds(cloudSky, cloudsOn);
     windowLight.value = L.lit || 0;
@@ -265,6 +280,8 @@ export function createScene(canvas, { antialias = true } = {}) {
 
   return {
     renderer, scene, camera, sky, sun, sunDir, hemi, setLight, LIGHTS, draw, farScene, farCam,
+    // the eye's adjustment to the shade (src/eye.js), on top of the preset's exposure
+    setEye(k) { eyeK = k; renderer.toneMappingExposure = baseExp * k; },
     get light() { return lightName; },
     get lamp() { return lampLevel; },     // the helmet lamp's strength in this light (0: off)
     get level() { return lightLevel; },   // how much light there is (1 a clear day): for unlit effects such as dust

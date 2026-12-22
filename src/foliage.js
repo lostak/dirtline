@@ -1,0 +1,389 @@
+// Real foliage: every tree and shrub wears painted needle boughs and leaf sprays with cut-out edges, instead of
+// flat-shaded cones and balls. One 512 x 512 texture, painted here in code once at start (no download, no canvas
+// read-back, which privacy browsers scramble), is shared by the conifers, the broadleaf trees and the shrubs:
+//   top half     a strip of spruce boughs that repeats sideways: wrapped round each whorl's skirt, stems running from
+//                the trunk (v 0) out to the ragged tips (v 1)
+//   bottom half  a leafy spray (tree crowns and shrubs are built of these cards), and two fern fronds side by side,
+//                their stems running down from the crown of the fern (v 0.5) to the tips (v 1)
+// Channels: R light (0.5 = the leaf's own colour), G how much of the young, yellower tip colour, B which way the spray
+// is turned sideways (0.5 = flat on), A cut-out. Mip levels keep each part's cover the same as up close, so far
+// trees stay as full as near ones (plain mip-mapping thins cut-out foliage away with distance).
+// All of the shape is in the cut-out, so a tree needs fewer triangles than the solid ones did.
+import * as THREE from '../vendor/three.module.min.js';
+
+export const FOL = {
+  SIZE: 512, LEVELS: 8,       // 512 .. 4 px
+  BOUGHS: 5,                  // boughs across the strip
+  CUT: 0.5,                   // alpha under this is cut away
+  // parts of the texture: [u0, v0, u1, v1]
+  NEEDLE: [0, 0, 1, 0.5], LEAF: [0, 0.5, 0.5, 1], FERN: [0.5, 0.5, 1, 1],
+};
+const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+const hash = (i, k = 0) => { let h = (i * 374761393 + k * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+
+// A painter over an RGBA byte image: tapered strokes and leaves, each over what was there. wrap: the strip's
+// left and right edges meet.
+class Paint {
+  constructor(n) { this.n = n; this.px = new Uint8Array(n * n * 4); this.box = [0, 0, n, n]; this.wrap = false; }
+  // a tapered blade from (x0, y0) to (x1, y1), half widths w0 -> w1 (px); belly: leaf-shaped (widest in the middle)
+  blade(x0, y0, x1, y1, w0, w1, r, g, b, belly = 0) {
+    const { n, px, box, wrap } = this, dx = x1 - x0, dy = y1 - y0, L2 = dx * dx + dy * dy || 1e-6, W = Math.max(w0, w1, belly) + 0.7;
+    const [bx0, by0, bx1, by1] = box;
+    const ya = Math.max(by0, Math.floor(Math.min(y0, y1) - W)), yb = Math.min(by1 - 1, Math.ceil(Math.max(y0, y1) + W));
+    let xa = Math.floor(Math.min(x0, x1) - W), xb = Math.ceil(Math.max(x0, x1) + W);
+    if (!wrap) { xa = Math.max(bx0, xa); xb = Math.min(bx1 - 1, xb); }
+    const bw = bx1 - bx0, iL = 1 / Math.sqrt(L2);
+    for (let y = ya; y <= yb; y++) for (let x = xa; x <= xb; x++) {
+      const ex = x + 0.5 - x0, ey = y + 0.5 - y0;
+      let t = (ex * dx + ey * dy) / L2; t = t < 0 ? 0 : t > 1 ? 1 : t;
+      const qx = ex - dx * t, qy = ey - dy * t, d = Math.sqrt(qx * qx + qy * qy);
+      const w = belly ? belly * Math.sin(Math.PI * Math.min(1, 0.08 + t * 0.92)) : w0 + (w1 - w0) * t;
+      const c = clamp01(w - d + 0.5); if (c <= 0) continue;
+      const k = (y * n + (wrap ? bx0 + ((((x - bx0) % bw) + bw) % bw) : x)) * 4, a0 = px[k + 3] / 255, a = c + a0 * (1 - c);
+      // a leaf folds along its rib: one half lighter than the other
+      const side = belly ? ((ex * dy - ey * dx) * iL > 0 ? 1.12 : 0.9) : 1, f = c / a;
+      px[k] += (Math.min(255, r * side * 255) - px[k]) * f; px[k + 1] += (g * 255 - px[k + 1]) * f; px[k + 2] += (b * 255 - px[k + 2]) * f; px[k + 3] = a * 255;
+    }
+  }
+}
+
+// a spruce bough: a stem from the trunk (y0) to its tip (y1) with side twigs, each a row of needles both sides
+function bough(P, x, y0, y1, half, seed) {
+  const len = y1 - y0, TW = 13;
+  // twigs from the trunk outward, so the outer ones lie on top like shingles; then the stem's own needles
+  for (let i = 0; i < TW; i++) {
+    const t = i / (TW - 1), y = y0 + len * (0.02 + t * 0.86 + (hash(seed * 97 + i, 23) - 0.5) * 0.05);
+    for (const s of [-1, 1]) {
+      const h = hash(seed * 97 + i * 2 + (s > 0 ? 1 : 0), 3), h2 = hash(seed * 97 + i * 2 + (s > 0 ? 1 : 0), 4);
+      // longest two-thirds out, short at the tip: a spear-shaped spray
+      const L = half * (0.35 + 0.95 * Math.sin(Math.PI * Math.min(1, 0.2 + t * 0.78))) * (0.8 + h * 0.4);
+      const a = 0.45 + h2 * 0.75 + (1 - t) * 0.25;            // angle off the stem
+      const ex = x + s * Math.sin(a) * L, ey = y + Math.cos(a) * L * 0.95;
+      const lum = 0.3 + 0.24 * t + h * 0.12, N = Math.max(5, Math.round(L / 2.6)), tilt = 0.5 + s * 0.3;
+      P.blade(x, y, ex, ey, 1.6, 0.8, lum * 0.55, 0, tilt);  // the twig itself
+      for (let k = 0; k < N; k++) {
+        const u = (k + 0.4) / N, nx = x + (ex - x) * u, ny = y + (ey - y) * u, nl = 6.4 * (1 - 0.45 * u) + 1.2;
+        const ta = Math.atan2(ex - x, ey - y), j = hash(seed * 1009 + i * 53 + k * 7 + (s > 0 ? 500 : 0), 5);
+        for (const q of [-1, 1]) {
+          const na = ta + q * (0.62 + j * 0.3), v = lum * (0.8 + 0.35 * u + 0.3 * (j - 0.5)) + (q === s ? 0.05 : -0.03);
+          P.blade(nx, ny, nx + Math.sin(na) * nl, ny + Math.cos(na) * nl, 1.15, 0.55, v, clamp01((u - 0.55) * 1.2 + (t - 0.6) * 0.6), tilt);
+        }
+      }
+      P.blade(ex, ey, ex + Math.sin(a) * s * 5, ey + Math.cos(a) * 5, 1.3, 0.6, lum + 0.16, 0.8, tilt);
+    }
+  }
+  for (let k = 0; k < 26; k++) {
+    const u = (k + 0.5) / 26, y = y0 + len * u, j = hash(seed * 31 + k, 6);
+    for (const q of [-1, 1]) P.blade(x, y, x + q * (4.4 - u * 1.4), y + 5.5, 1.2, 0.55, 0.42 + 0.22 * u + j * 0.1, clamp01(u * 1.3 - 0.75), 0.5 + q * 0.12);
+  }
+  P.blade(x, y0 + len * 0.9, x, y1, 1.6, 0.6, 0.7, 0.9, 0.5);
+}
+
+// a leafy spray: N leaves on twigs in a round card (centre cx, cy, radius R px), back to front, the inner ones darker
+function spray(P, cx, cy, R, N, leafL, leafW, seed) {
+  for (let i = 0; i < 9; i++) { const a = i * 2.399 + seed, r = R * (0.5 + 0.35 * hash(i + seed * 40, 7)); P.blade(cx, cy, cx + Math.cos(a) * r, cy + Math.sin(a) * r, 1.8, 0.8, 0.2, 0, 0.5); }
+  for (let i = 0; i < N; i++) {
+    const f = i / N, h = hash(i + seed * 1000, 8), h2 = hash(i + seed * 1000, 9), h3 = hash(i + seed * 1000, 10);
+    // the rim is lobed: clusters reach past the round, gaps bite into it
+    const a = i * 2.39996 + h * 0.7, lobe = 0.8 + 0.2 * Math.sin(a * 5 + seed * 2.1) * Math.cos(a * 2 - seed), r = R * lobe * Math.sqrt(h2) * 0.92;
+    const x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r, dir = a + (h3 - 0.5) * 2.4, L = leafL * (0.75 + h * 0.5);
+    const lum = 0.22 + 0.36 * f + 0.14 * (r / R) + (h - 0.5) * 0.16;
+    P.blade(x - Math.cos(dir) * L / 2, y - Math.sin(dir) * L / 2, x + Math.cos(dir) * L / 2, y + Math.sin(dir) * L / 2, 0, 0, lum, clamp01(f * 0.9 - 0.35 + h3 * 0.3), 0.5 + (h3 - 0.5) * 0.7, leafW * (0.8 + h2 * 0.4));
+  }
+}
+
+// a sword fern's frond: a rib with narrow leaflets (pinnae) both sides, longest a third of the way out
+function frond(P, x, y0, y1, half, seed) {
+  const N = 30, len = y1 - y0;
+  for (let i = 0; i < N; i++) {
+    const t = (i + 0.5) / N, y = y0 + len * (0.05 + t * 0.92), bow = Math.sin(t * 3 + seed) * 2;
+    for (const s of [-1, 1]) {
+      const h = hash(seed * 200 + i * 2 + (s > 0 ? 1 : 0), 19), L = half * (0.3 + 0.7 * Math.min(1, t * 4)) * Math.pow(1 - t, 0.55) * (0.88 + h * 0.2) + 2;
+      const v = 0.4 + 0.22 * t + (h - 0.5) * 0.14;
+      P.blade(x + bow, y, x + bow + s * L, y + L * (0.24 + 0.2 * t), 0, 0, v, clamp01(t * 0.8 - 0.25 + h * 0.2), 0.5 + s * 0.3, 3.5 * (1 - t * 0.45));
+    }
+    P.blade(x + bow, y - len / N, x + Math.sin((t + 1 / N) * 3 + seed) * 2, y + len / N, 1.5, 1.2, 0.36 + 0.2 * t, 0.5, 0.5);
+  }
+}
+
+const regions = (n) => [FOL.NEEDLE, FOL.LEAF, FOL.FERN].map(([u0, v0, u1, v1]) => [Math.round(u0 * n), Math.round(v0 * n), Math.round(u1 * n), Math.round(v1 * n)]);
+// share of a part's texels that survive the cut at alpha x k
+export function coverOf(px, n, [x0, y0, x1, y1], k = 1) {
+  let c = 0; for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (px[(y * n + x) * 4 + 3] * k >= FOL.CUT * 255) c++;
+  return c / ((x1 - x0) * (y1 - y0));
+}
+// fill the cut-away texels with the colour of the foliage near them, so filtering never drags in black edges
+function bleed(px, n) {
+  const T = new Float64Array(3); let m = 0;
+  for (let i = 0; i < n * n; i++) if (px[i * 4 + 3] > 127) { T[0] += px[i * 4]; T[1] += px[i * 4 + 1]; T[2] += px[i * 4 + 2]; m++; }
+  for (let i = 0; i < n * n; i++) if (px[i * 4 + 3] < 8 && m) for (let c = 0; c < 3; c++) px[i * 4 + c] = T[c] / m;
+}
+// The levels: [{ width, height, data }], each half the last, alpha scaled part by part to the cover of the first.
+export function foliageLevels() {
+  const n = FOL.SIZE, P = new Paint(n), R = regions(n);
+  // the strip: a dim understorey of boughs (seen between the front ones), then the front row
+  // near the trunk the boughs overlap into a solid dark mass, ragged where it ends
+  P.box = R[0]; P.wrap = true;
+  for (let y = 0; y < n * 0.17; y++) for (let x = 0; x < n; x++) { const k = (y * n + x) * 4; P.px[k] = 36; P.px[k + 1] = 0; P.px[k + 2] = 128; P.px[k + 3] = 255; }
+  for (let i = 0; i < 520; i++) { const x = hash(i, 24) * n, y = n * (0.02 + 0.2 * hash(i, 25)), a = (hash(i, 26) - 0.5) * 2.2, l = 14 + 20 * hash(i, 27); P.blade(x, y, x + Math.sin(a) * l, y + Math.cos(a) * l, 2.6, 0.8, 0.16 + 0.14 * hash(i, 28), 0, 0.5 + a * 0.2); }
+  const w = n / FOL.BOUGHS, H = n / 2;
+  for (let i = 0; i < FOL.BOUGHS; i++) bough(P, (i + 0.98) * w, -8, H * (0.76 + hash(i, 1) * 0.1), w * 0.5, 50 + i);
+  for (let y = 0; y < H; y++) for (let x = 0; x < n; x++) P.px[(y * n + x) * 4] *= 0.66;   // the back row is in the front one's shade
+  for (let i = 0; i < FOL.BOUGHS; i++) bough(P, (i + 0.42 + hash(i, 2) * 0.16) * w, -8, H * (0.88 + hash(i, 1) * 0.1), w * 0.52, i);
+  P.wrap = false;
+  P.box = R[1]; spray(P, n * 0.25, n * 0.75, n * 0.238, 430, 18, 4.2, 1);
+  for (const k of [0, 1]) { P.box = [n * (0.5 + k * 0.25), n / 2, n * (0.75 + k * 0.25), n]; frond(P, n * (0.625 + k * 0.25), n / 2 + 1, n - 4, n * 0.115, k); }
+  bleed(P.px, n);
+  const want = R.map((r) => coverOf(P.px, n, r)), out = [{ width: n, height: n, data: P.px }];
+  let src = P.px, sn = n;
+  for (let l = 1; l < FOL.LEVELS; l++) {
+    const m = sn >> 1, d = new Uint8Array(m * m * 4);
+    for (let y = 0; y < m; y++) for (let x = 0; x < m; x++) {
+      const k = (y * m + x) * 4; let a = 0, r = 0, g = 0, b = 0;
+      for (let q = 0; q < 4; q++) { const s = ((y * 2 + (q >> 1)) * sn + x * 2 + (q & 1)) * 4, A = src[s + 3] + 1; a += src[s + 3]; r += src[s] * A; g += src[s + 1] * A; b += src[s + 2] * A; }
+      const A = a + 4; d[k] = r / A; d[k + 1] = g / A; d[k + 2] = b / A; d[k + 3] = a / 4;
+    }
+    // the next level is averaged from the plain alpha; this one is drawn with its cover put right
+    const plain = d.slice();
+    regions(m).forEach((r, i) => {
+      let lo = 0.25, hi = 8; for (let k = 0; k < 14; k++) { const mid = (lo + hi) / 2; if (coverOf(d, m, r, mid) < want[i]) lo = mid; else hi = mid; }
+      for (let y = r[1]; y < r[3]; y++) for (let x = r[0]; x < r[2]; x++) { const k = (y * m + x) * 4 + 3; d[k] = Math.min(255, d[k] * hi); }
+    });
+    out.push({ width: m, height: m, data: d });
+    src = plain; sn = m;
+  }
+  return out;
+}
+
+let tex = null;
+export function foliageTexture() {
+  if (tex) return tex;
+  const L = foliageLevels();
+  tex = new THREE.DataTexture(L[0].data, FOL.SIZE, FOL.SIZE, THREE.RGBAFormat, THREE.UnsignedByteType);
+  tex.mipmaps = L; tex.generateMipmaps = false;
+  tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter;
+  tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.anisotropy = 4; tex.colorSpace = THREE.NoColorSpace; tex.needsUpdate = true;
+  return tex;
+}
+
+// ---------- geometry ----------
+// Vertices carry aFol = (u, v, 1) into the texture, or for a solid part (metres round it, metres up, z): z 0 plain,
+// -1 bark.
+export class Leaves {
+  constructor() { this.pos = []; this.nor = []; this.col = []; this.fol = []; }
+  get tris() { return this.pos.length / 9; }
+  v(p, n, c, f) { this.pos.push(p[0], p[1], p[2]); const l = Math.hypot(n[0], n[1], n[2]) || 1; this.nor.push(n[0] / l, n[1] / l, n[2] / l); this.col.push(c[0], c[1], c[2]); this.fol.push(f[0], f[1], f[2]); }
+  // a cone or tube of n sides from (y0, r0) up to (y1, r1), solid. r1 0: a point
+  tube(n, x0, y0, z0, r0, x1, y1, z1, r1, c0, c1, turn = 0, bark = 0) {
+    const ring = (k, x, y, z, r) => { const a = turn + (k / n) * Math.PI * 2; return [x + Math.cos(a) * r, y, z + Math.sin(a) * r]; };
+    const F = (k, y) => [bark ? (k / n) * 6.28 * Math.max(r0, 0.12) : 0, bark ? y : 0, bark ? -1 : 0];
+    for (let k = 0; k < n; k++) {
+      const a0 = turn + (k / n) * Math.PI * 2, a1 = turn + ((k + 1) / n) * Math.PI * 2, n0 = [Math.cos(a0), 0.15, Math.sin(a0)], n1 = [Math.cos(a1), 0.15, Math.sin(a1)];
+      const A = ring(k, x0, y0, z0, r0), B = ring(k + 1, x0, y0, z0, r0), C = ring(k, x1, y1, z1, r1), D = ring(k + 1, x1, y1, z1, r1);
+      this.v(A, n0, c0, F(k, y0)); this.v(C, n0, c1, F(k, y1)); this.v(B, n1, c0, F(k + 1, y0));
+      if (r1 > 0) { this.v(B, n1, c0, F(k + 1, y0)); this.v(C, n0, c1, F(k, y1)); this.v(D, n1, c1, F(k + 1, y1)); }
+    }
+  }
+  // a whorl of boughs: a skirt from the trunk (height yt) out and down to its hem (height yh, radius r). The strip
+  // wraps round it `rep` times; the hem's radius wanders a little so no two sides match. droop: a second ring
+  // part way out, above the straight line, so the boughs arch.
+  skirt(n, yt, yh, r, rep, turn, inner, outer, seed, droop = 0) {
+    const rim = (k) => { const q = k % n, a = turn + (q / n) * Math.PI * 2, j = 0.88 + 0.24 * hash(q + seed * 17, 11); return { a, r: r * j, y: yh + (j - 1) * r * 0.5 }; };
+    const N = (a) => [Math.cos(a) * 0.8, 0.62, Math.sin(a) * 0.8], u0 = hash(seed, 12);
+    const mid = [inner[0] * 0.45 + outer[0] * 0.55, inner[1] * 0.45 + outer[1] * 0.55, inner[2] * 0.45 + outer[2] * 0.55];
+    const VT = 0.004, VB = 0.488;
+    for (let k = 0; k < n; k++) {
+      const p = rim(k), q = rim(k + 1), um = u0 + ((k + 0.5) / n) * rep, ua = u0 + (k / n) * rep, ub = u0 + ((k + 1) / n) * rep, am = p.a + Math.PI / n;
+      const top = [Math.cos(am) * 0.05, yt, Math.sin(am) * 0.05];
+      const P = [Math.cos(p.a) * p.r, p.y, Math.sin(p.a) * p.r], Q = [Math.cos(p.a + (Math.PI * 2) / n) * q.r, q.y, Math.sin(p.a + (Math.PI * 2) / n) * q.r];
+      const b = p.a + (Math.PI * 2) / n;
+      if (!droop) { this.v(top, N(am), inner, [um, VT, 1]); this.v(Q, N(b), outer, [ub, VB, 1]); this.v(P, N(p.a), outer, [ua, VB, 1]); continue; }
+      const f = 0.52, lift = droop * (yt - yh), vm = VT + (VB - VT) * f;
+      const Pm = [P[0] * f, yt + (P[1] - yt) * f + lift, P[2] * f], Qm = [Q[0] * f, yt + (Q[1] - yt) * f + lift, Q[2] * f];
+      this.v(top, N(am), inner, [um, VT, 1]); this.v(Qm, N(b), mid, [ub, vm, 1]); this.v(Pm, N(p.a), mid, [ua, vm, 1]);
+      this.v(Pm, N(p.a), mid, [ua, vm, 1]); this.v(Qm, N(b), mid, [ub, vm, 1]); this.v(P, N(p.a), outer, [ua, VB, 1]);
+      this.v(P, N(p.a), outer, [ua, VB, 1]); this.v(Qm, N(b), mid, [ub, vm, 1]); this.v(Q, N(b), outer, [ub, VB, 1]);
+    }
+  }
+  // a leaf card: a square of side s centred at c facing d (unit), spun by `spin`; lit as part of the crown round
+  // `heart` (not as a flat sheet). part: its part of the texture. color(p) -> rgb
+  card(c, d, s, spin, part, heart, color, squash = 1) {
+    let ux = d[2], uy = 0, uz = -d[0]; let l = Math.hypot(ux, uz); if (l < 1e-3) { ux = 1; uz = 0; l = 1; } ux /= l; uz /= l;
+    const wx = d[1] * uz - d[2] * uy, wy = d[2] * ux - d[0] * uz, wz = d[0] * uy - d[1] * ux, cs = Math.cos(spin), sn = Math.sin(spin), h = s / 2, m = 0.004;
+    const V = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => {
+      const p = a * cs - b * sn, q = a * sn + b * cs, x = c[0] + (ux * p + wx * q) * h, y = c[1] + (uy * p + wy * q) * h, z = c[2] + (uz * p + wz * q) * h;
+      return { p: [x, y, z], n: [x - heart[0], (y - heart[1]) * squash + s * 0.12, z - heart[2]], f: [a < 0 ? part[0] + m : part[2] - m, b < 0 ? part[1] + m : part[3] - m, 1] };
+    });
+    for (const k of [0, 1, 2, 0, 2, 3]) this.v(V[k].p, V[k].n, color(V[k].p), V[k].f);
+  }
+  geometry() {
+    const g = new THREE.BufferGeometry(), at = (n, a, k) => g.setAttribute(n, new THREE.BufferAttribute(new Float32Array(a), k));
+    at('position', this.pos, 3); at('normal', this.nor, 3); at('color', this.col, 3); at('aFol', this.fol, 3);
+    g.computeBoundingSphere();
+    return g;
+  }
+}
+
+const lin = (hex) => { const c = new THREE.Color(hex); return [c.r, c.g, c.b]; };
+const mixc = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+const golden = Math.PI * (3 - Math.sqrt(5));
+
+// a trunk h m tall, r0 -> r1; with enough sides to show it, flared at the roots
+function trunk(L, n, r0, h, r1, dark, light) {
+  if (!n) return;
+  if (n < 5) { L.tube(n, 0, 0, 0, r0, 0, h, 0, r1, dark, light, 0, 1); return; }
+  L.tube(n, 0, -0.1, 0, r0 * 1.75, 0, 0.55, 0, r0, dark, dark, 0, 1); L.tube(n, 0, 0.55, 0, r0, 0, h, 0, r1, dark, light, 0, 1);
+}
+
+// The spruce, scale 1: a bare lower trunk (the shaded lower branches of a forest tree die off), then a slim
+// crown of overlapping whorls. radius(y): the crown's outline; the camera, the peak labels and the shadows use it too.
+export const SPRUCE = { BASE: 2.2, TOP: 12.6, R: 2.05, POW: 0.8, TRUNK: 0.2 };
+export const spruceRadius = (y) => (y < SPRUCE.BASE || y > SPRUCE.TOP ? 0 : SPRUCE.R * Math.pow(1 - (y - SPRUCE.BASE) / (SPRUCE.TOP - SPRUCE.BASE), SPRUCE.POW));
+// whorls, sides per whorl, arching boughs on the lowest `droop` whorls
+export function spruce(whorls, sides, droop, trunkSides = 4, core = 5) {
+  const L = new Leaves(), { BASE, TOP, R } = SPRUCE, H = TOP - BASE;
+  const bark = lin('#85705c'), barkDark = lin('#5e4d3e'), deep = lin('#16240f'), inner = lin('#33492e'), outer = lin('#5a7248');
+  trunk(L, trunkSides, SPRUCE.TRUNK, BASE + 1.8, 0.13, barkDark, bark);
+  if (core) L.tube(core, 0, BASE + 1.1, 0, R * 0.2, 0, TOP - 1.2, 0, 0, deep, inner, 0.4);
+  for (let i = 0; i < whorls; i++) {
+    const t = i / whorls, y = BASE + H * t * (0.97 - 0.02 * t), r = Math.max(0.42, spruceRadius(y)) * (0.93 + 0.14 * hash(i, 13)), h = r * 0.62 + (H / whorls) * 0.75;
+    const lift = 0.8 + 0.3 * t;                                         // the crown lightens toward the top
+    L.skirt(Math.max(4, t > 0.7 ? sides - 2 : sides), Math.min(TOP, y + h), y, r, t > 0.6 ? 1 : 2, i * golden, inner.map((v) => v * lift), outer.map((v) => v * lift), i, i < droop ? 0.16 : 0);
+  }
+  return L.geometry();
+}
+
+// The broadleaf (alder, maple, cottonwood), scale 1: a trunk forking into limbs, each holding up its own mass of
+// leaves, so the crown is lumpy and a little lopsided like a real one. LOBES: [x, y, z, radius]; C, R: the ellipsoid
+// round them all (the outline that the shadows, labels and lighting use).
+export const LEAFY = {
+  C: [0, 6.2, 0], R: [2.35, 2.45, 2.35], CARD: 1.5,
+  LOBES: [[0.1, 7.6, -0.1, 1.05], [1.15, 6.35, 0.35, 1.1], [-0.95, 6.6, 0.75, 1.0], [-0.35, 6.1, -1.2, 1.1], [0.35, 5.0, 1.2, 0.95], [-1.25, 4.9, -0.2, 0.9], [0.95, 4.95, -0.85, 0.85]],
+};
+export function sphereDirs(n) {
+  const out = [];
+  for (let i = 0; i < n; i++) { const y = n < 2 ? 0.6 : 0.95 - (i / (n - 1)) * 1.6, r = Math.sqrt(1 - y * y), a = i * golden; out.push([Math.cos(a) * r, y, Math.sin(a) * r]); }
+  return out;
+}
+// cards: leaf sprays per lobe (0: solid lumps, the far version); lobes: how many of them; size: the sprays' size
+export function leafyTree(cards, { lobes = LEAFY.LOBES.length, size = 1, trunkSides = 4, limbs = true } = {}) {
+  const L = new Leaves(), { C, R } = LEAFY, bark = lin('#a09585'), barkDark = lin('#75695b'), deep = lin('#2a361f'), leaf = lin('#50653a'), top = lin('#71844e');
+  trunk(L, trunkSides, 0.2, 4.4, 0.12, barkDark, bark);
+  if (limbs) for (const i of [1, 2, 3, 5]) { const [x, y, z] = LEAFY.LOBES[i]; L.tube(3, 0, 3.3, 0, 0.085, x * 0.8, y - 0.3, z * 0.8, 0.03, bark, barkDark, 0, 1); }
+  const tint = (p, k) => { const up = (p[1] - C[1]) / R[1]; return mixc(deep, up > 0 ? mixc(leaf, top, Math.min(1, up)) : leaf, clamp01(k)); };
+  // few lobes: bigger ones, over the same outline
+  const list = lobes >= LEAFY.LOBES.length ? LEAFY.LOBES : lobes > 1 ? [[0.1, 7.3, 0, 1.35], [1.0, 5.7, 0.55, 1.45], [-0.95, 5.8, -0.4, 1.45]] : [[0, 6.1, 0, 2.2]];
+  list.forEach(([lx, ly, lz, lr], q) => {
+    // far away: an eight-faced lump
+    const hr = lr, X = [[1, 0, 0], [0, 0, 1], [-1, 0, 0], [0, 0, -1]], at = (d) => [lx + d[0] * hr, ly + d[1] * hr, lz + d[2] * hr], tone = 0.86 + 0.28 * hash(q, 29);
+    if (!cards) for (let k = 0; k < 4; k++) for (const s of [1, -1]) for (const d of s > 0 ? [[0, 1, 0], X[(k + 1) % 4], X[k]] : [[0, -1, 0], X[k], X[(k + 1) % 4]]) L.v(at(d), d, tint(at(d), 0.75), [0, 0, 0]);
+    if (cards) sphereDirs(cards).forEach(([dx, dy, dz], i) => {
+      // every third one deep inside and dark: what shows through the gaps
+      const j = i + q * 20, h = hash(j, 14), h2 = hash(j, 15), h3 = hash(j, 16), at = i % 3 === 1 ? 0.2 : 0.62 + 0.4 * h;
+      // turned off square to the lobe, so its outline is ragged and no card shows its edge as a line
+      const tx = dx + (h2 - 0.5) * 1.1, ty = dy + (h3 - 0.5) * 0.8 + 0.15, tz = dz + (h - 0.5) * 1.1, l = Math.hypot(tx, ty, tz) || 1;
+      const c = [lx + dx * lr * at, ly + dy * lr * at, lz + dz * lr * at];
+      // lit half as its own lump, half as the whole crown
+      L.card(c, [tx / l, ty / l, tz / l], LEAFY.CARD * size * (0.8 + h2 * 0.4), h3 * 6.28, FOL.LEAF, [(lx + C[0]) / 2, (ly + C[1] - 0.8) / 2, (lz + C[2]) / 2], (p) => tint(p, (0.4 + 0.45 * (dy * 0.5 + 0.5)) * (0.35 + 0.8 * at)).map((v) => v * tone));
+    });
+  });
+  return L.geometry();
+}
+
+// is (x, y, z), from the foot of a tree of scale 1, inside its drawn crown? Either kind's (a cell of the world's
+// tree grid doesn't say which): the spruce's cone with its ragged tips, or the broadleaf's round crown.
+export const CROWN_PAD = { spruce: 1.18, leafy: 0.45 };
+export function inCrown(x, y, z) {
+  const e2 = x * x + z * z, r = spruceRadius(y) * CROWN_PAD.spruce, { C, R } = LEAFY, p = CROWN_PAD.leafy;
+  return e2 < r * r || e2 / (R[0] + p) ** 2 + ((y - C[1]) / (R[1] + p)) ** 2 < 1;
+}
+
+// A shrub (huckleberry, salal, alder), about 1 m at scale 1: sprays reaching up and out from the ground at all
+// lengths, no two alike, so it reads as a bush and not a clipped ball.
+export function shrubGeometry(cards = 12) {
+  const L = new Leaves(), deep = lin('#1f2b16'), leaf = lin('#4a5f30'), lit = lin('#73834a'), heart = [0, 0.05, 0];
+  const tint = (p) => mixc(deep, mixc(leaf, lit, clamp01((p[1] - 0.4) * 1.1)), clamp01(0.15 + p[1] * 1.1 + Math.hypot(p[0], p[2]) * 0.2));
+  for (let i = 0; i < cards; i++) {
+    const a = i * golden, h = hash(i, 17), h2 = hash(i, 18), h3 = hash(i, 20), y = 0.22 + 0.62 * h * h2 + (i % 4 === 0 ? 0.16 : 0), r = 0.16 + 0.42 * h2 * (1.1 - y * 0.7), up = 0.35 + 1.1 * h3, l = Math.hypot(1, up);
+    L.card([Math.cos(a) * r, y, Math.sin(a) * r], [Math.cos(a + h - 0.5) / l, up / l, Math.sin(a + h - 0.5) / l], 0.5 + 0.36 * h, h3 * 6.28, FOL.LEAF, heart, tint, 0.8);
+  }
+  return L.geometry();
+}
+
+// A sword fern: fronds arching up and out from a crown and drooping at the tips, unit size.
+export const FERN = { FRONDS: 9, SEG: 3, LEN: 0.86, RISE: 0.42, WIDTH: 0.15 };
+export function fernGeometry() {
+  const L = new Leaves(), base = lin('#33471f'), tip = lin('#6f8a45'), m = 0.004, U = FOL.FERN;
+  for (let f = 0; f < FERN.FRONDS; f++) {
+    const a = f * golden + 0.4, ca = Math.cos(a), sa = Math.sin(a), len = FERN.LEN * (0.72 + 0.32 * hash(f, 21)), rise = FERN.RISE * (0.75 + 0.6 * hash(f, 22));
+    const u0 = U[0] + (f % 2) * 0.25 + m, u1 = u0 + 0.25 - 2 * m;
+    const at = (t) => [ca * len * t, rise * Math.sin(Math.PI * 0.66 * t) * (1.15 - 0.45 * t), sa * len * t];
+    const row = (k) => { const t = k / FERN.SEG, p = at(t), v = U[1] + m + (U[3] - U[1] - 2 * m) * t, c = mixc(base, tip, t);
+      return [-1, 1].map((s) => ({ p: [p[0] - sa * FERN.WIDTH * s, p[1] - 0.03, p[2] + ca * FERN.WIDTH * s], n: [-sa * s * 0.3 + ca * 0.2, 1, ca * s * 0.3 + sa * 0.2], c, f: [s < 0 ? u0 : u1, v, 1] })); };
+    for (let k = 0; k < FERN.SEG; k++) { const [A, B] = row(k), [C, D] = row(k + 1); for (const q of [A, B, C, B, D, C]) L.v(q.p, q.n, q.c, q.f); }
+  }
+  return L.geometry();
+}
+
+// ---------- keeping the rider in sight ----------
+// Branches between the camera and the rider dissolve (a round window along the line of sight), and so does
+// foliage right against the lens, instead of filling the screen with a dark wall.
+// SEE: the rider's chest seen from the camera (world axes, m), w 1 = on. Set each frame (setSee).
+export const SEE = new Float32Array([0, 0, 0, 0]);
+export const SEE_U = { value: SEE };
+export const WINDOW = { IN: 0.75, OUT: 1.5, END: [0.8, 0.98], LENS: [1.2, 2.6], KEEP: 0.06 };
+export function setSee(eye, at) { if (!at) { SEE[3] = 0; return; } SEE[0] = at.x - eye.x; SEE[1] = at.y - eye.y; SEE[2] = at.z - eye.z; SEE[3] = 1; }
+const f2 = (v) => v.toFixed(2);
+// share of the foliage dissolved at p (its offset from the eye, world axes)
+export const SEE_GLSL = `
+uniform vec4 uSee;
+float seeHole(vec3 p) {
+  if (uSee.w < 0.5) return 0.0;
+  float t = dot(p, uSee.xyz) / max(dot(uSee.xyz, uSee.xyz), 0.01);
+  float d = length(p - uSee.xyz * clamp(t, 0.0, 1.0));
+  float hole = (1.0 - smoothstep(${f2(WINDOW.IN)}, ${f2(WINDOW.OUT)}, d)) * (1.0 - smoothstep(${f2(WINDOW.END[0])}, ${f2(WINDOW.END[1])}, t));
+  return max(hole, 1.0 - smoothstep(${f2(WINDOW.LENS[0])}, ${f2(WINDOW.LENS[1])}, length(p))) * ${f2(1 - WINDOW.KEEP)};
+}
+float seeDots(vec2 c) { return fract(52.9829189 * fract(dot(c, vec2(0.06711056, 0.00583715)))); }`;
+const ss = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+// JS twin of seeHole
+export function seeHole(p, S = SEE) {
+  if (S[3] < 0.5) return 0;
+  const t = (p[0] * S[0] + p[1] * S[1] + p[2] * S[2]) / Math.max(S[0] ** 2 + S[1] ** 2 + S[2] ** 2, 0.01), k = clamp01(t);
+  const d = Math.hypot(p[0] - S[0] * k, p[1] - S[1] * k, p[2] - S[2] * k);
+  return Math.max((1 - ss(WINDOW.IN, WINDOW.OUT, d)) * (1 - ss(WINDOW.END[0], WINDOW.END[1], t)), 1 - ss(WINDOW.LENS[0], WINDOW.LENS[1], Math.hypot(...p))) * (1 - WINDOW.KEEP);
+}
+
+// ---------- the material's part ----------
+export const LOOK = { GAIN: 2.4, TIP: [1.4, 1.22, 0.8], TURN: 1.1 };
+// Cuts and colours the foliage of a lit, vertex-coloured material (call inside onBeforeCompile). Both faces of a
+// spray are lit alike, by the crown's soft normal, turned a little by the way each twig faces.
+export function wearFoliage(sh) {
+  sh.uniforms.uFol = { value: foliageTexture() }; sh.uniforms.uSee = SEE_U;
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aFol;\nvarying vec3 vFol;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvFol = aFol;');
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+      varying vec3 vFol; uniform sampler2D uFol; vec4 fol; float leafy;
+      float fvh(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
+      float fvn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(fvh(i), fvh(i + vec2(1, 0)), f.x), mix(fvh(i + vec2(0, 1)), fvh(i + vec2(1, 1)), f.x), f.y); }` + SEE_GLSL)
+    .replace('#include <color_fragment>', `#include <color_fragment>
+      fol = texture2D(uFol, vFol.xy); leafy = step(0.5, vFol.z);
+      diffuseColor.rgb *= mix(vec3(1.0), fol.r * ${f2(LOOK.GAIN)} * mix(vec3(1.0), vec3(${LOOK.TIP.map(f2).join(', ')}), fol.g), leafy);
+      diffuseColor.a = mix(1.0, fol.a, leafy);
+      if (vFol.z < -0.5) {
+        // bark: plates and furrows running up the trunk, a little moss low down
+        vec2 bp = vFol.xy * vec2(9.0, 1.7); bp.x += sin(vFol.y * 2.3) * 0.7;
+        float bk = fvn(bp) * 0.6 + fvn(bp * vec2(2.7, 3.1) + 5.0) * 0.4;
+        diffuseColor.rgb *= 0.5 + 0.95 * smoothstep(0.2, 0.8, bk);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.06, 0.085, 0.025), 0.55 * smoothstep(0.55, 0.8, bk) * (1.0 - smoothstep(0.2, 1.6, vFol.y)));
+      }
+      #ifdef USE_FOG
+        if (seeHole(vFogV) > seeDots(gl_FragCoord.xy)) diffuseColor.a = 0.0;
+      #endif`)
+    .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
+      normal = normalize(vNormal);
+      normal = normalize(normal + normalize(cross(normal, viewMatrix[1].xyz) + vec3(1e-5)) * (fol.b - 0.5) * ${f2(LOOK.TURN)} * leafy);`);
+}
+// smooth: the frame has MSAA (Medium and up), so the cut-out edges are smoothed by it; without, a hard cut
+export const foliageParams = (smooth) => ({ vertexColors: true, side: THREE.DoubleSide, alphaTest: FOL.CUT, alphaToCoverage: !!smooth });

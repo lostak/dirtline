@@ -41,7 +41,7 @@ test('cover: the shader uses the same thresholds and order as coverOf, near the 
   // the photo's colour is kept on average: each surface's multiplier centres near 1 for mid noise (0.5)
   const mids = { grass: 0.55 + 0.5 * 0.85, litter: 0.55 + 0.5 * 0.55 + 0.5 * 0.3, soil: 0.75 + 0.5 * 0.5 };
   for (const [k, v] of Object.entries(mids)) assert.ok(v > 0.9 && v < 1.1, `${k} ${v}`);
-  assert.ok(COVER_MAP.includes('vec3 grassC = pc * (0.55 + blades * 0.85)') && COVER_MAP.includes('vec3 litC = pc * (0.55 + sp * 0.55 + sp2 * 0.3)') && COVER_MAP.includes('vec3 soilC = pc * (0.75 + clod * 0.5)'));
+  assert.ok(COVER_MAP.includes('vec3 grassC = gpc * (0.55 + blades * 0.85)') && COVER_MAP.includes('vec3 litC = pc * (0.55 + sp * 0.55 + sp2 * 0.3)') && COVER_MAP.includes('* (0.75 + clod * 0.5)'));
   // all of it behind the define, and the bump's derivatives outside any branch
   assert.ok(COVER_MAP.trim().startsWith('#ifdef GROUND_COVER') && COVER_BUMP.trim().startsWith('#ifdef GROUND_COVER'));
   assert.ok(!/if\s*\(/.test(COVER_BUMP), 'dFdx/dFdy in uniform control flow');
@@ -54,8 +54,59 @@ test('cover: on Medium and High riding tiles, never on the backdrop or far view'
   const src = await readFile(new URL('../src/world.js', import.meta.url), 'utf8');
   assert.ok(src.includes('groundMaterial(null, !!this.q.cover)'));
   assert.ok(src.includes('groundMaterial(this.hole))') && src.includes('groundMaterial(this.farHole))'), 'backdrop and far ring stay plain');
-  assert.ok(src.includes("if (cover) m.defines = { GROUND_COVER: '' };") && src.includes("'dirtline-ground2' + (cover ? '-cover' : '')"), 'own program per variant');
+  assert.ok(src.includes("if (cover) m.defines = { GROUND_COVER: '' };") && src.includes("'dirtline-ground4' + (cover ? '-cover' : '')"), 'own program per variant');
   assert.ok(src.includes(".replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\\n' + COVER_BUMP)"));
   // cover runs on the photo's colours: before the rock blend and photoTrue
   assert.ok(src.indexOf('${COVER_MAP}') < src.indexOf('float steep = smoothstep(0.8, 0.6, wn.y);') && src.indexOf('${COVER_MAP}') < src.indexOf('diffuseColor.rgb = photoTrue(diffuseColor.rgb);'));
+});
+
+test('meadow and forest floor: greener and no paler near the rider, brown under the crowns, the shader the same', async () => {
+  const { MEADOW, meadow, LITTER, litterShare, LITTER_K, groundLights } = await import('../src/groundcover.js');
+  const lum = ([r, g, b]) => r * 0.3 + g * 0.59 + b * 0.11;
+  for (const [hex, pale] of [['#b9c2b0', 1], ['#8f9a7c', 1], ['#5e7a3c', 0], ['#3a4a2c', 0]]) {
+    const c = lin(hex), m = meadow(c);
+    if (pale) assert.ok(m[1] / m[2] > c[1] / c[2] * 1.2, `${hex}: the haze's blue taken off`);
+    else assert.ok(m.every((v, i) => Math.abs(v - c[i]) < 0.04), `${hex}: grass that is already green hardly changes`);
+    assert.ok(m[1] >= m[0], `${hex}: still green`);
+    assert.ok(lum(m) <= lum(c) * 1.03 && lum(m) > lum(c) * 0.45, `${hex}: brightness ${(lum(m) / lum(c)).toFixed(2)}`);
+  }
+  // pulled down smoothly: a brighter photo never gives a darker meadow
+  for (let v = 0.02; v < 0.8; v += 0.02) assert.ok(lum(meadow([v + 0.02, v + 0.02, v + 0.02])) > lum(meadow([v, v, v])));
+  assert.equal(litterShare(1), 0); assert.equal(litterShare(LITTER.FROM), 0);
+  assert.ok(Math.abs(litterShare(LITTER.FULL) - LITTER.K) < 1e-12 && Math.abs(litterShare(0) - LITTER.K) < 1e-12);
+  for (let s = 0; s < 1; s += 0.05) assert.ok(litterShare(s) >= litterShare(s + 0.05));
+  assert.ok(LITTER_K.includes(`gcTree = treeShade(vWorldP)`) && LITTER_K.includes(`${LITTER.K.toFixed(2)} * smoothstep(${LITTER.FROM.toFixed(2)}, ${LITTER.FULL.toFixed(2)}, gcTree.y)`));
+  // the light loop reuses that look-up (once a pixel, not twice), and both of its uses are still there
+  await import('../src/treeshade.js').then((m) => (m.installTreeShade ? import('../src/scene.js') : null));
+  const chunk = THREE.ShaderChunk.lights_fragment_begin, out = groundLights(chunk);
+  assert.ok(chunk.includes('treeSS = treeShade(') && !out.includes('treeShade(') && out.includes('vec2 treeSS = gcTree;') && out.includes('treeSS.x') && out.includes('treeSS.y'));
+  // the same true colours on every quality: with and without the fine detail
+  const [fine, plain] = COVER_MAP.split('#else');
+  for (const half of [fine, plain]) assert.ok(half.includes(`${MEADOW.K.toFixed(2)})`) && half.includes(`${MEADOW.SOIL.K.toFixed(2)})`) && half.includes(`${MEADOW.PALE.toFixed(3)} / lumC`));
+  assert.ok(COVER_MAP.includes(`${MEADOW.PALE.toFixed(3)} / lumC, ${MEADOW.PULL.toFixed(2)}`));
+});
+
+test('dirt jumps: dug from the trail\'s own soil, every vertex knows its height, thin edges crumble away', async () => {
+  const { JUMP, jumpMaterial } = await import('../src/world.js');
+  const [r, g, b] = JUMP.COLOR; assert.ok(r > g && g > b && r < 0.3, 'dark, brown');
+  const sh = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader };
+  const src = await readFile(new URL('../src/world.js', import.meta.url), 'utf8');
+  const cx = new Proxy({}, { get: (t, k) => (k in t ? t[k] : (...a) => (/ImageData$/.test(k) ? { data: new Uint8ClampedArray(256 * 256 * 4) } : { addColorStop() {} })), set: (t, k, v) => ((t[k] = v), true) });
+  const had = globalThis.document; globalThis.document = { createElement: () => ({ getContext: () => cx }) };
+  try { jumpMaterial().onBeforeCompile(sh); } finally { if (had) globalThis.document = had; else delete globalThis.document; }
+  assert.ok(src.includes("fh.push(hgt)") && src.includes("setAttribute('fh'"));
+  assert.ok(sh.vertexShader.includes('vDirt = vec4(position, fh)') && sh.fragmentShader.includes('discard'));
+  assert.ok(JUMP.FOOT[1] <= 0.25, 'only the last hand of height: the lip and landing are never cut');
+});
+
+test('the trail ribbon hands over to the built dirt: solid on the ground, gone by JUMP.RIB up a jump', async () => {
+  const { World, JUMP } = await import('../src/world.js');
+  const w = Object.create(World.prototype);
+  w.terrain = { base: () => 10, ground: () => 10 }; w.features = { height: (x) => Math.max(0, x) };   // a ramp rising along +x
+  const pts = [-1, 0, JUMP.RIB / 2, JUMP.RIB, 1].map((x) => ({ x, z: 0, s: x })), col = [];
+  for (const far of [false, true]) {
+    col.length = 0; w.ribbon(pts, { width: 1.2 }, [], col, [], [], { r: 1, g: 1, b: 1 }, far);
+    const n = col.length / 4 / pts.length, a = pts.map((_, i) => col[i * n * 4 + 3]);
+    [0.92, 0.92, 0.46, 0, 0].forEach((v, i) => assert.ok(Math.abs(a[i] - v) < 1e-6, `at ${pts[i].x}: ${a[i]}`));
+  }
 });

@@ -31,6 +31,8 @@ import { Birds } from './birds.js';
 import { valleyFloor, easeFloor, setMistFloor, tickMist } from './mist.js';
 import { Grass } from './grass.js';
 import { Understory } from './understory.js';
+import { setSee } from './foliage.js';
+import { Eye } from './eye.js';
 import { effectiveQuality, migrateQuality, AutoGuard, stepDown } from './gpu.js';
 import { liveLight, fetchWeather, LIVE } from './live.js';
 import { Headlamp } from './night.js';
@@ -410,7 +412,7 @@ async function startRide(p) {
   world = new World(S.scene, frame, loader, { quality: Q, imagery: settings.imagery, maxAniso: S.renderer.capabilities.getMaxAnisotropy(), baked });
   world.dressBudget = 12;   // nothing to keep smooth behind the loading screen
   autoGuard.reset();
-  grass.setQuality(QN); grass.reset(); understory.setQuality(QN); understory.reset(); tracks.reset(); recorder.reset();
+  grass.setQuality(QN); grass.reset(); understory.setQuality(QN, !!Q.post); understory.reset(); eye.reset(); tracks.reset(); recorder.reset();
   const token = {}; ride = { token, place: p, frame, routes: [], listed: [], run: null, lift: null, cam: 0, startAlt: 0, placeKey: `${p.lat.toFixed(3)},${p.lon.toFixed(3)}` };
   world.update(0, 0);   // the start's ground is asked for now
   world.onWater = () => { grass.reset(); understory.reset(); };          // tufts planted before the lakes were known come out of them
@@ -1050,7 +1052,7 @@ $('bCam').onclick = cycleCam;
 let trailside = null;
 const CAM_HEIGHT = { low: { up: 1.9, back: 4.4, ahead: 5, lookY: 0.7 }, mid: { up: 2.7, back: 5.0, ahead: 8, lookY: 0.4 }, high: { up: 3.7, back: 5.6, ahead: 10, lookY: 0.1 } };
 const rig = new ChaseRig(), helm = new HelmetRig();
-const { blocked, clearSight } = lineOfSight({ height: (x, z) => world.height(x, z), treeBlock: (x, y, z) => world.treeBlock(x, y, z) });
+const { blocked, clearSight } = lineOfSight({ height: (x, z) => world.height(x, z), treeBlock: (x, y, z) => world.sightBlock(x, y, z) });
 const camEnv = { height: (x, z) => world.height(x, z), clearSight, blocked };
 function updateCamera(dt) {
   // watching another rider (Riders panel → Watch): the same cameras follow them instead of you
@@ -1185,6 +1187,7 @@ function renderReplay() {
   document.querySelectorAll('#rpCam button').forEach((x) => x.classList.toggle('on', x.dataset.v === r.cam));
   $('rpHint').classList.toggle('hide', r.cam !== 'free' || r.shotOpen);
 }
+const seeAt = new THREE.Vector3(), eye = new Eye(), eyeAt = (x, z) => treeShade.at(x, world.height(x, z), z);
 const rpEye = new THREE.Vector3(), rpLook = new THREE.Vector3();
 function replayFrame(dt, now) {
   const r = replay, f = r.f;
@@ -1459,6 +1462,9 @@ function frameBody(now, ms, dt) {
   sound.update(dt, replay ? QUIET : bike, !replay && inp.pedal > 0, replay ? 0 : inp.brake);
   if (replay) replayFrame(dt, now);
   else riderFrame(dt, now);
+  // branches between the camera and who it follows dissolve (src/foliage.js)
+  { const w = replay ? null : together.watchTarget(), p = w ? w.p : replay ? replay.f : bike.p; seeAt.set(p.x, p.y + 0.9, p.z); setSee(S.camera.position, seeAt); }
+  { const y = replay ? replay.f.yaw : bike.yaw; S.setEye(eye.update(dt, eyeAt, at.x, at.z, -Math.sin(y), -Math.cos(y), !S.lamp)); }
   S.follow(at);
   // after dark: the helmet lamp lights the trail ahead; every rider's lamp and rear light glow
   headlamp.update(rider.position, rider.rotation.y, (x, z) => world.height(x, z), S.lamp, dt);
@@ -1526,7 +1532,7 @@ function peakFrame() {
     peakAvoidT = now;
     peakAvoid = PEAK_AVOID.map((id) => $(id)).filter((e) => e && e.offsetParent !== null && !e.classList.contains('hide')).map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
   }
-  peakLabels.update(S.camera, (x, z) => world.drawnGround(x, z), innerWidth, innerHeight, peakLine, isTouch || innerWidth < 700, (x, y, z) => world.treeBlock(x, y, z, true), peakAvoid);
+  peakLabels.update(S.camera, (x, z) => world.drawnGround(x, z), innerWidth, innerHeight, peakLine, isTouch || innerWidth < 700, (x, y, z) => world.treeBlock(x, y, z), peakAvoid);
 }
 // riding: dust, tyre tracks, the rider's pose, the ghost and the camera follow the live bike
 function riderFrame(dt, now) {
@@ -1787,4 +1793,4 @@ if (!qs.get('at') && PORTAL && PORTAL.land) {
   if (Number.isFinite(lat) && Number.isFinite(lon)) startRide({ ...(f || {}), name: qs.get('n') || (f && f.name) || 'Trails', lat, lon, trail: qs.get('t') || undefined, challenge, crew: (qs.get('crew') || '').toUpperCase() || undefined, daily: /^\d{4}-\d\d-\d\d$/.test(qs.get('d') || '') ? qs.get('d') : undefined });
   else showPicker();
 } else showPicker();
-window.__dirtline = { get frameNow() { return lastFrame; }, screenRatio: () => Math.min(devicePixelRatio || 1, Q.dpr * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; QN = effectiveQuality(q, DEV, settings.autoCap); Q = QUALITY[QN]; resize(); }, get quality() { return QN; }, dev: DEV, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage, peakLabels, tshade, treeShade, understory, birds };
+window.__dirtline = { get frameNow() { return lastFrame; }, screenRatio: () => Math.min(devicePixelRatio || 1, Q.dpr * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; QN = effectiveQuality(q, DEV, settings.autoCap); Q = QUALITY[QN]; resize(); }, get quality() { return QN; }, dev: DEV, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage, peakLabels, tshade, treeShade, understory, birds, scaler };

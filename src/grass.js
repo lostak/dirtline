@@ -3,6 +3,7 @@
 // colour per tile, and left out on trails, jumps, steep rock, desert and snow. Rebuilt as you move.
 import * as THREE from '../vendor/three.module.min.js';
 import { grassy } from './decode.js';
+import { meadow } from './groundcover.js';
 import { wind } from './world.js';
 
 // R: radius around the camera, S: grid spacing. Built in 16 m chunks that are cached, so moving only builds
@@ -32,12 +33,12 @@ const FLOWER_SWAY = '0.12';
 export const lush = (tint) => !!tint && tint[1] > tint[0] * 1.02;
 
 function tuftGeometry() {
-  // seven thin blades leaning out from a common base; colour ramps from the root to a sunlit tip.
+  // twelve blades, some tall and nodding, some short, leaning out from a common base; colour ramps from the root to a sunlit tip.
   // Each blade is two-sided by geometry (both windings), so lighting never flips dark on the back.
   const pos = [], col = [];
   const base = [0.5, 0.55, 0.42], tip = [0.92, 0.95, 0.8];
-  for (let i = 0; i < 7; i++) {
-    const a = i * 2.399 + 0.3, lean = 0.06 + (i % 3) * 0.05, h = 0.2 + (i % 4) * 0.05, w = 0.018;
+  for (let i = 0; i < 12; i++) {
+    const a = i * 2.399 + 0.3, lean = 0.06 + (i % 3) * 0.055, h = 0.16 + ((i * 3) % 5) * 0.05, w = 0.02 + (i % 2) * 0.009;
     const cx = Math.cos(a), cz = Math.sin(a), px = -cz * w, pz = cx * w, ox = cx * 0.06 * (i % 2 ? 1 : 0.4), oz = cz * 0.06 * (i % 2 ? 1 : 0.4);
     const A = [ox - px, 0, oz - pz], B = [ox + px, 0, oz + pz], C = [ox + cx * lean, h, oz + cz * lean];
     pos.push(...A, ...B, ...C, ...B, ...A, ...C);
@@ -159,7 +160,7 @@ export class Grass {
       s.set(sc, sc * (0.8 + h2 * 0.6), sc); p.set(gx, world.ground(gx, gz) - 0.03, gz);
       m.compose(p, q, s); mat.push(...m.elements);
       const v = 0.85 + h2 * 0.3;
-      c.setRGB(tint[0] / 255, tint[1] / 255, tint[2] / 255, THREE.SRGBColorSpace).multiplyScalar(v * 0.95);
+      c.setRGB(tint[0] / 255, tint[1] / 255, tint[2] / 255, THREE.SRGBColorSpace); c.setRGB(...meadow([c.r, c.g, c.b])).multiplyScalar(v * 1.05);
       if (cv > 0) { const k = cv * 0.6; c.setRGB(c.r + (DUFF[0] - c.r) * k, c.g + (DUFF[1] - c.g) * k, c.b + (DUFF[2] - c.b) * k); }
       col.push(c.r, c.g, c.b);
       // a flower beside this tuft, in a flowering patch on open, gentle ground

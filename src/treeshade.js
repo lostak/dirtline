@@ -14,6 +14,7 @@
 //
 // Every lit material reads it through one hook beside the cloud and terrain shadows; treeShadeAt is the JS twin.
 import * as THREE from '../vendor/three.module.min.js';
+import { SPRUCE, LEAFY, spruceRadius } from './foliage.js';
 
 export const TSH = {
   CELL: 0.5,              // m per texel
@@ -37,12 +38,13 @@ export const TSH = {
   EDGE: 0.08,             // share of the field's width at its rim over which it fades out
 };
 
-// The crowns' outlines (height, radius) as multiples of the tree's scale, from the drawn trees (world.js
-// treeGeometries): a spruce's whorls from 1.5 to 9.2 (radius 2.4 at the bottom), a broadleaf's leaf masses round
-// (0, 5.3, 0) with radii 1.85 x 1.55 x 1.85 plus clumps. A little inside the ragged tips, which are mostly air.
+// The crowns' outlines (height, radius) as multiples of the tree's scale, from the drawn trees (src/foliage.js):
+// a spruce's whorls up its cone, a broadleaf's round crown of leaf sprays. A little inside the ragged tips, which
+// are mostly air.
+const at = (y) => [y, spruceRadius(y) * 0.95 + 0.06];
 export const CROWN = [
-  { trunk: [0, 1.6, 0.15], disc: [[1.6, 2.2], [4.0, 1.6], [6.2, 1.0], [8.0, 0.45], [9.2, 0.08]] },
-  { trunk: [0, 3.7, 0.17], disc: [[3.5, 1.2], [4.3, 1.9], [5.3, 2.1], [6.3, 1.8], [7.1, 1.0]] },
+  { trunk: [0, SPRUCE.BASE, 0.17], disc: [at(SPRUCE.BASE), at(5), at(7.8), at(10.4), [SPRUCE.TOP, 0.06]] },
+  { trunk: [0, 4.3, 0.17], disc: [[-0.85, 0.55], [-0.45, 0.9], [0, 0.95], [0.5, 0.75], [0.95, 0.35]].map(([k, r]) => [LEAFY.C[1] + k * LEAFY.R[1], r * LEAFY.R[0]]) },
 ];
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const sstep = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -197,10 +199,13 @@ vec2 treeShade(vec3 wp) {
   if (k <= 0.0) return vec2(1.0);
   vec2 g = wp.xz - h * treeS.xy;   // the ground spot whose sun ray passes through this point
   float so = texture2D(tTreeOcc, (g - treeR.xy) * treeR.z).r, sk = texture2D(tTreeOcc, u).g;
-  // sun flecks: gaps between the leaves let small spots of sun through; they shimmer as the crowns move
-  vec2 q = g * 1.1;
-  float n = tsNoise(q + vec2(treeS.z * 0.35, 0.0)) * 0.6 + tsNoise(q * 2.3 - vec2(0.0, treeS.z * 0.5)) * 0.4;
-  float fl = smoothstep(0.6, 0.78, n);
+  // sun flecks: gaps between the leaves let small spots of sun through; they shimmer as the crowns move (worked out
+  // only where there is shade to break up)
+  float fl = 0.0;
+  if (so > 0.004) {
+    vec2 q = g * 1.1;
+    fl = smoothstep(0.6, 0.78, tsNoise(q + vec2(treeS.z * 0.35, 0.0)) * 0.6 + tsNoise(q * 2.3 - vec2(0.0, treeS.z * 0.5)) * 0.4);
+  }
   return vec2(1.0 - so * (1.0 - ${TSH.FLECK.toFixed(2)} * fl) * k, 1.0 - ${TSH.SKY.toFixed(2)} * sk * k);
 }
 `;
