@@ -8,6 +8,7 @@ import { buildGrid, buildAdaptive } from './grid.js';
 import { COVER_G } from './decode.js';
 import { FARF } from './spires.js';
 import { spireGeometry, spireMaterial } from './farforest.js';
+import { SOIL_U, soilSum, dirtTint, easeSoil } from './soil.js';
 import { swardTexture, setGrain, growSward } from './sward.js';
 import { TERRAIN_URL, IMAGERY, tileUrl, fetchTimeout } from './loader.js';
 import { cutsFor, tileBox } from './baked.js';
@@ -69,6 +70,14 @@ function detailTexture() {
 const placeholder = (() => { const t = new THREE.DataTexture(new Uint8Array([92, 104, 70, 255]), 1, 1); t.needsUpdate = true; t.colorSpace = THREE.SRGBColorSpace; return t; })();
 
 // cover: paint the surface detail the photo is too coarse to show, near the rider (src/groundcover.js)
+// The ground is drawn in triangles 6 m across; the benched trail, the tyres and the creeks on it follow the true shape,
+// and a triangle can stand some 15 cm proud of them. So the ground tests its depth as if it lay a little further away along
+// the line of sight (metres, by distance): whatever lies on it wins the near-tie, while a crest still hides what is
+// more than a few steps behind it. Only the depth moves, not the picture.
+export const SINK = { NEAR: 0.35, PER_M: 0.1, MAX: 4 };
+export const sinkAt = (d) => Math.min(SINK.MAX, SINK.NEAR + SINK.PER_M * d);
+const SINK_GLSL = `
+  { float gd = length(mvPosition.xyz), gs = min(${SINK.MAX.toFixed(1)}, ${SINK.NEAR.toFixed(2)} + ${SINK.PER_M.toFixed(2)} * gd); gl_Position.z -= projectionMatrix[3][2] * gs / (gd + gs); }`;
 export function groundMaterial(hole, cover = false) {
   const m = new THREE.MeshLambertMaterial({ map: placeholder });
   if (cover) m.defines = { GROUND_COVER: '' };
@@ -78,7 +87,8 @@ export function groundMaterial(hole, cover = false) {
     sh.uniforms.hole = hole || { value: new THREE.Vector4(1, 1, -1, -1) };
     sh.uniforms.wetP = WET_U;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;')
-      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWorldP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWorldP = (modelMatrix * vec4(transformed, 1.0)).xyz;')
+      .replace('#include <project_vertex>', '#include <project_vertex>' + SINK_GLSL);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;\nuniform sampler2D detailMap;\nuniform sampler2D swardMap;\nuniform vec4 hole;\n' + photoGlsl() + WET_PARS + COVER_PARS)
       // only the land with a hole in it may contain a discard: without one the GPU tests depth before shading, so
       // riding ground behind a tree costs nothing
@@ -119,7 +129,7 @@ export function groundMaterial(hole, cover = false) {
       .replace('#include <lights_fragment_begin>', () => groundLights(THREE.ShaderChunk.lights_fragment_begin))
       .replace('#include <opaque_fragment>', WET_SKY + WET_SHEEN + '#include <opaque_fragment>');
   };
-  m.customProgramCacheKey = () => 'dirtline-ground5' + (cover ? '-cover' : '') + (hole ? '-hole' : '');
+  m.customProgramCacheKey = () => 'dirtline-ground6' + (cover ? '-cover' : '') + (hole ? '-hole' : '');
   return m;
 }
 
@@ -299,11 +309,12 @@ export const JUMP = { COLOR: [0.16, 0.1, 0.057], FOOT: [0.02, 0.15], RIB: 0.3 };
 export function jumpMaterial() {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.detailMap = { value: detailTexture() };
+    sh.uniforms.detailMap = { value: detailTexture() }; sh.uniforms.soilK = SOIL_U;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float fh;\nvarying vec4 vDirt;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvDirt = vec4(position, fh);');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vDirt;\nuniform sampler2D detailMap;')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vDirt;\nuniform sampler2D detailMap;\nuniform vec3 soilK;')
       .replace('#include <color_fragment>', `#include <color_fragment>
+        diffuseColor.rgb *= soilK;
         {
           vec2 jp = vDirt.xz + vDirt.y * vec2(0.61, 0.47);
           float a = texture2D(detailMap, jp * 0.13).r, b = texture2D(detailMap, jp * 0.57).r, c = texture2D(detailMap, jp * 2.3 + 0.3).r;
@@ -314,7 +325,7 @@ export function jumpMaterial() {
           diffuseColor.rgb *= mix(0.78, 1.1, smoothstep(0.1, 1.1, vDirt.w));
         }`);
   };
-  m.customProgramCacheKey = () => 'dirtline-jump';
+  m.customProgramCacheKey = () => 'dirtline-jump2';
   return m;
 }
 
@@ -323,17 +334,18 @@ export function jumpMaterial() {
 export function trailMaterial() {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.wetP = WET_U;
+    sh.uniforms.wetP = WET_U; sh.uniforms.soilK = SOIL_U;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 trl;\nvarying vec3 vTrl;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTrl = trl;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-        varying vec3 vTrl;
+        varying vec3 vTrl; uniform vec3 soilK;
         float tPud = 0.0, wetFlat = 1.0; vec2 tQ = vec2(0.0);
         ${WET_PARS}
         float th(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float tn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
           return mix(mix(th(i), th(i + vec2(1, 0)), f.x), mix(th(i + vec2(0, 1)), th(i + vec2(1, 1)), f.x), f.y); }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
+        diffuseColor.rgb *= soilK;
         {
           float lat = vTrl.x, al = vTrl.y, hw = max(vTrl.z, 0.3);
           vec2 q = vec2(lat, al);
@@ -388,7 +400,7 @@ export function trailMaterial() {
         ${WET_SHEEN}
         #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'dirtline-trail2';
+  m.customProgramCacheKey = () => 'dirtline-trail3';
   return m;
 }
 
@@ -411,7 +423,7 @@ export class World {
     this.far = new Map(); this.fstore = new Terrain(frame, FARV.Z); this.fcenter = null;
     this.farRoot = new THREE.Group(); this.farRoot.visible = false;
     this.farHole = { value: new THREE.Vector4(1, 1, -1, -1) };
-    this.center = null; this.disposed = false;
+    this.center = null; this.disposed = false; SOIL_U.value.fill(1);
     this.treeMat = treeMaterial(null, !!quality.post);
     this.ribbonMat = trailMaterial();
     this.featMat = wettenAs(jumpMaterial(), 'wood');
@@ -603,8 +615,20 @@ export class World {
     if (this.farRoot.visible && this.fstore.has(x, z)) return this.fstore.ground(x, z);
     return this.terrain.has(x, z) ? this.terrain.ground(x, z) : null;
   }
+  // the trails' dirt takes the colour of the bare ground in the tiles round the rider (src/soil.js): straight away when the
+  // first photos land, eased from then on
+  tickSoil(dt) {
+    const c = this.center; if (!c) return;
+    if (!this.soilWant || this.soilWant.c !== c) {
+      const sums = []; for (const t of this.tiles.values()) if (t.soil && Math.max(Math.abs(t.tx - c.tx), Math.abs(t.ty - c.ty)) <= 1) sums.push(t.soil);
+      if (!sums.length) return;
+      this.soilWant = { c, k: dirtTint(sums) };
+    }
+    if (this.soilSeen) easeSoil(this.soilWant.k, dt); else { SOIL_U.value.set(this.soilWant.k); this.soilSeen = true; }
+  }
   update(x, z) {
     if (this.disposed) return;
+    const soilT = performance.now(); this.tickSoil(Math.min(0.1, (soilT - (this.soilAt || soilT)) / 1000)); this.soilAt = soilT;
     // water: (re)built when its data arrives and whenever terrain tiles change while some of it still waits
     this.water.update(this.scene.fog && this.scene.fog.color);
     const g = this.groundOrNull ||= (wx, wz) => (this.terrain.has(wx, wz) ? this.terrain.ground(wx, wz) : null);
@@ -826,7 +850,7 @@ export class World {
         t.k = k;
         if (r.tint) t.tint = r.tint;
         if (r.canopy) t.canopy = r.canopy;
-        if (r.cover) t.cover = r.cover;
+        if (r.cover) { t.cover = r.cover; t.soil = soilSum(r.cover); this.soilWant = null; }
         growSward(this.loader);
         if (r.trees && r.trees.length) this.plantTrees(t, r.trees);
         if (r.spires && r.spires.length) this.upload(() => UPLOAD.image(t.ring) + 2, () => { if (this.tiles.get(t.key) === t) this.standSpires(t, r.spires); });

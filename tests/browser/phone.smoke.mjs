@@ -327,6 +327,12 @@ try {
 
     // touch controls: shown, reachable, clear of the HUD buttons and the HUD
     ok(await page.evaluate(() => !document.getElementById('touch').classList.contains('hide')), view, '#touch', 'touch controls hidden while riding');
+    // each button's words stay inside its circle
+    const spill = await page.evaluate(() => document.fonts.ready.then(() => [...document.querySelectorAll('#touch .tbtn')].flatMap((b) => {
+      const c = b.getBoundingClientRect(), R = c.width / 2, out = [], w = document.createTreeWalker(b, NodeFilter.SHOW_TEXT);
+      while (w.nextNode()) { const r = document.createRange(); r.selectNodeContents(w.currentNode); const t = r.getBoundingClientRect(); if (t.width && (t.left < c.left + 2 || t.right > c.right - 2)) out.push(`${b.id} "${w.currentNode.data}" ${Math.round(t.width)} px in ${Math.round(2 * R)}`); }
+      return out; })));
+    ok(!spill.length, view, 'button words spill out', spill.join('; '));
     for (const sel of ['#stick', '#bHop', '#bTrick', '#bBrake', '#bTuck']) { const b = await page.evaluate((s) => window.__probe(s), sel); ok(!b.length, view, sel, b.join('; ')); }
     const clash = await page.evaluate(() => {
       const out = [], S = (q) => [...document.querySelectorAll(q)].filter((e) => window.__shown(e));

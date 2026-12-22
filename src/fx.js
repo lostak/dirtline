@@ -1,4 +1,5 @@
 // Dust: a small pool of particles kicked up by skids, landings and crashes.
+import { SOIL_U } from './soil.js';
 import * as THREE from '../vendor/three.module.min.js';
 
 export class Dust {
@@ -12,9 +13,9 @@ export class Dust {
     g.setAttribute('alpha', new THREE.BufferAttribute(this.alpha, 1));
     const m = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false,
-      uniforms: { color: { value: new THREE.Color('#b59873') }, scale: { value: 300 }, level: { value: 1 } },
+      uniforms: { color: { value: new THREE.Color('#b59873') }, scale: { value: 300 }, level: { value: 1 }, soil: SOIL_U },
       vertexShader: 'attribute float alpha; varying float vA; uniform float scale; void main(){ vA = alpha; vec4 mv = modelViewMatrix * vec4(position,1.0); gl_PointSize = scale * (0.4 + (1.0 - alpha) * 1.4) / -mv.z; gl_Position = projectionMatrix * mv; }',
-      fragmentShader: 'uniform vec3 color; uniform float level; varying float vA; void main(){ vec2 c = gl_PointCoord - 0.5; float d = length(c); if (d > 0.5) discard; gl_FragColor = vec4(color * level, vA * (1.0 - d * 2.0) * 0.55); }',
+      fragmentShader: 'uniform vec3 color, soil; uniform float level; varying float vA; void main(){ vec2 c = gl_PointCoord - 0.5; float d = length(c); if (d > 0.5) discard; gl_FragColor = vec4(min(color * soil, vec3(1.0)) * level, vA * (1.0 - d * 2.0) * 0.55); }',
     });
     this.points = new THREE.Points(g, m);
     this.points.frustumCulled = false;

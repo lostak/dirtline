@@ -1,0 +1,45 @@
+// The colour of the dirt you ride on: trails, jumps and the dust they throw up take after the bare ground the satellite
+// photo shows round here (red in Moab and Sedona, pale on alpine gravel, brown loam in a forest) instead of one brown
+// everywhere. One colour for the surroundings, eased as you travel, so no trail changes colour along a seam.
+import { coverOf } from './groundcover.js';
+import { photoAlbedo, srgbToLinear } from './phototrue.js';
+
+const LUM = ([r, g, b]) => 0.3 * r + 0.59 * g + 0.11 * b, clamp = (v) => Math.min(1, Math.max(0, v)), smooth = ([a, b], v) => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t); };
+export const SOIL = {
+  REF: [0.1070, 0.0612, 0.0331],   // linear: the trails' own brown (#5c4633), which the tint is a ratio to
+  DAMP: 0.5,                       // a ridden, packed trail is darker than the dusty ground beside it
+  RICH: 1.4,                       // and richer in colour: damp grains scatter less white light
+  LUM: [0.055, 0.14],              // how dark and how light it may get
+  RED: [1.05, 1.35],               // red over green (linear) of bare ground that is earth: from .. fully (below it, dry grass)
+  SHARE: [0.02, 0.15],             // of the open ground that is bare: too little to go by .. enough
+  EARTH: [0.005, 0.06],            // of the open ground that is earth: too little to take a hue from .. enough
+  K: 0.9, HUE: 0.75,               // how far lightness and hue go to the local ones at most
+};
+export const EASE = 4;             // s
+// shared by the materials (a typed array: src/phototrue.js notes on uniforms): what the brown is multiplied by
+export const SOIL_U = { value: new Float32Array([1, 1, 1]) };
+
+// The bare ground in a tile's open-ground colours (sRGB bytes, src/decode.js coverGrid), linear and summed:
+// [r, g, b, weight] of all of it, [r, g, b, weight] of the earth in it, cells looked at
+export function soilSum(cover, step = 3) {
+  const o = new Array(9).fill(0);
+  for (let k = 0; k + 2 < cover.length; k += 3 * step) {
+    const c = [srgbToLinear(cover[k] / 255), srgbToLinear(cover[k + 1] / 255), srgbToLinear(cover[k + 2] / 255)]; o[8]++;
+    if (!(c[0] > c[2])) continue;                            // water, shade and roofs are not soil
+    const w = coverOf(...c).soil, e = w * smooth(SOIL.RED, c[0] / c[1]);
+    for (let i = 0; i < 3; i++) { o[i] += c[i] * w; o[4 + i] += c[i] * e; } o[3] += w; o[7] += e;
+  }
+  return o;
+}
+// what to multiply the trails' brown by, from the sums of the tiles around: as light as the bare ground here (less DAMP),
+// with the hue of its earth
+export function dirtTint(sums) {
+  const t = new Array(9).fill(0); for (const s of sums) for (let i = 0; i < 9; i++) t[i] += s[i];
+  if (!t[3]) return [1, 1, 1];
+  const ref = LUM(SOIL.REF), own = photoAlbedo([0, 1, 2].map((i) => t[i] / t[3])), light = Math.min(SOIL.LUM[1], Math.max(SOIL.LUM[0], LUM(own) * SOIL.DAMP));
+  const L = ref + (light - ref) * SOIL.K * smooth(SOIL.SHARE, t[3] / t[8]);
+  const hue = SOIL.REF.map((v) => v / ref), q = SOIL.HUE * smooth(SOIL.EARTH, t[7] / t[8]);
+  if (q > 0) { const e = photoAlbedo([0, 1, 2].map((i) => t[4 + i] / t[7])), l = LUM(e); for (let i = 0; i < 3; i++) hue[i] += (Math.max(0.15, 1 + (e[i] / l - 1) * SOIL.RICH) - hue[i]) * q; }
+  const fit = L / LUM(hue); return hue.map((v, i) => v * fit / SOIL.REF[i]);
+}
+export function easeSoil(want, dt, u = SOIL_U.value) { const k = 1 - Math.exp(-dt / EASE); for (let i = 0; i < 3; i++) u[i] += (want[i] - u[i]) * k; }
