@@ -4,6 +4,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { portalOf, PortalSdk, PORTALS, ADS, loadSdk } from '../src/portal.js';
 
 function fakeSdk({ env = 'crazygames', init = () => Promise.resolve(), ad = 'finish' } = {}) {
@@ -146,7 +148,7 @@ test('portal build: baked photos ship as data/imagery; the first download counts
   assert.deepEqual(absolutePaths('<script src="/x.js"></script><img src="data/a.png"><a href="https://x">'), ['/x.js']);
   assert.match(portalHtml('<head><title>x</title>', 'crazygames'), /<head>\n<meta name="dirtline-portal" content="crazygames">/);
   const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs');
-  const dir = mkdtempSync('/tmp/dl-img-');
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'dl-img-'));
   writeFileSync(`${dir}/whistler-far.jpg`, Buffer.alloc(2e6)); writeFileSync(`${dir}/whistler-mid.jpg`, Buffer.alloc(1e6));
   writeFileSync(`${dir}/whistler-far.json`, '{}'); writeFileSync(`${dir}/index.json`, '{}'); writeFileSync(`${dir}/probe.json`, '{}'); writeFileSync(`${dir}/notes.txt`, 'x');
   const r = await buildPortal({ write: false, imagery: dir });
