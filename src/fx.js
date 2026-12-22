@@ -52,6 +52,8 @@ export class Dust {
 
 // Tyre tracks: a faint line behind the rear wheel wherever you ride, dark streaks where you skid.
 // One ring buffer of flat quads in a single draw call; marks fade out over `fade` seconds.
+// pressed, damp soil: darker than any trail (the ribbon's darkest is #5c4633, a jump JUMP.COLOR in src/world.js)
+export const TRACK = [0.06, 0.038, 0.022];
 export class Tracks {
   constructor(scene, n = 600, fade = 30) {
     this.n = n; this.i = 0; this.fade = fade; this.last = null; this.t = 0; this.base = 0.16;
@@ -62,8 +64,10 @@ export class Tracks {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
     g.setAttribute('color', new THREE.BufferAttribute(this.col, 4));
+    // lit like the ground it's pressed into (an unlit mark glows at dusk and in the rain)
+    g.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(n * 4 * 3).map((_, i) => (i % 3 === 1 ? 127 : 0)), 3, true));
     g.setIndex(new THREE.BufferAttribute(idx, 1));
-    this.mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }));
+    this.mesh = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }));
     this.mesh.frustumCulled = false; this.mesh.renderOrder = 2;
     scene.add(this.mesh);
   }
@@ -92,7 +96,7 @@ export class Tracks {
     for (let k = 0; k < this.n; k++) {
       const age = this.t - this.born[k];
       const a = age > this.fade ? 0 : (this.base + this.strength[k] * 0.42) * (1 - age / this.fade);
-      for (let j = 0; j < 4; j++) this.col.set([0.17, 0.12, 0.08, a], (k * 4 + j) * 4);
+      for (let j = 0; j < 4; j++) this.col.set([...TRACK, a], (k * 4 + j) * 4);
     }
     this.mesh.geometry.attributes.color.needsUpdate = true;
   }

@@ -1,6 +1,6 @@
 // The streamed world: terrain tiles (heights, imagery, trees, trail ribbons, jumps) around the rider,
 // a low-detail backdrop of the surrounding mountains, and lifts. Physics queries go through here too.
-import { thinRun, DRESS, rectDist, chunkRects, featureGrid, featureCells } from './lod.js';
+import { thinRun, DRESS, rectDist, chunkRects, featureGrid, featureCells, cutHole } from './lod.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { tileAt, tilesAround, pxToLat, pxToLon, lonToPx, latToPx, tileKey, hashStr } from './geo.js';
 import { Terrain } from './terrain.js';
@@ -16,8 +16,9 @@ import { decodeTile } from './mvt.js';
 import { loadPeaks, PEAKS } from './peaks.js';
 import { photoGlsl } from './phototrue.js';
 import { WET_U, WET_PARS, WET_SKY, WET_SHEEN, RAIN, wettenAs } from './rain.js';
-import { COVER_PARS, COVER_MAP, COVER_BUMP } from './groundcover.js';
+import { COVER_PARS, COVER_MAP, COVER_BUMP, LITTER_K, LITTER_MAP, groundLights } from './groundcover.js';
 import { Forest, FOREST } from './forest.js';
+import { Leaves, spruce, leafyTree, SPRUCE, inCrown, wearFoliage, foliageParams, foliageTexture } from './foliage.js';
 import { Crags, CRAGS } from './crags.js';
 import { FARV, ringSquare, farEdge } from './farview.js';
 import { planDetail, DetailIndex } from './detail.js';
@@ -33,8 +34,8 @@ export const RIBBON_LIFT = 0.025;
 export const QUALITY = {
   // seg: grid per ring (2^k; the mesh itself is adaptive, src/rtin.js). tol: metres off the true ground allowed
   // near the rider, and per metre of distance beyond (0.0012 ≈ 1 px at 1080p and a 56° view)
-  low: { radius: 2, seg: [256, 128, 32, 16], tol: [0.05, 0.0028], treeChunks: 1, img: [2, 1, 0, 0], treeRings: 1, treeMax: 1400, treeSpacing: 9, shadows: false, dpr: 1.0, aniso: 4, backdrop: 1, shade: true, far: 0, forest: FOREST.low, crags: CRAGS.low, rocksR: 30 },
-  medium: { radius: 2, seg: [256, 256, 64, 32], tol: [0.045, 0.0018], img: [2, 2, 1, 0], treeRings: 1, treeMax: 2600, treeSpacing: 7.5, shadows: false, dpr: 1.5, aniso: 8, backdrop: 1, shade: true, far: 1, post: true, cover: true, forest: FOREST.medium, crags: CRAGS.medium, rocksR: 45 },
+  low: { treeLod: 0.4, radius: 2, seg: [256, 128, 32, 16], tol: [0.05, 0.0028], treeChunks: 1, img: [2, 1, 0, 0], treeRings: 1, treeMax: 1400, treeSpacing: 9, shadows: false, dpr: 1.0, aniso: 4, backdrop: 1, shade: true, far: 0, forest: FOREST.low, crags: CRAGS.low, rocksR: 30 },
+  medium: { treeLod: 0.6, radius: 2, seg: [256, 256, 64, 32], tol: [0.045, 0.0018], img: [2, 2, 1, 0], treeRings: 1, treeMax: 2600, treeSpacing: 7.5, shadows: false, dpr: 1.5, aniso: 8, backdrop: 1, shade: true, far: 1, post: true, cover: true, forest: FOREST.medium, crags: CRAGS.medium, rocksR: 45 },
   high: { radius: 3, seg: [256, 256, 64, 32], tol: [0.04, 0.0012], img: [3, 2, 1, 0], treeRings: 1, treeMax: 4500, treeSpacing: 6.5, shadows: true, dpr: 2, aniso: 8, backdrop: 1, shade: true, far: 2, post: true, cover: true, forest: FOREST.high, crags: CRAGS.high, rocksR: 65 },
 };
 
@@ -75,20 +76,32 @@ export function groundMaterial(hole, cover = false) {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWorldP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;\nuniform sampler2D detailMap;\nuniform vec4 hole;\n' + photoGlsl() + WET_PARS + COVER_PARS)
-      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (vWorldP.x > hole.x && vWorldP.x < hole.z && vWorldP.z > hole.y && vWorldP.z < hole.w) discard;')
+      // only the land with a hole in it may contain a discard: without one the GPU tests depth before shading, so
+      // riding ground behind a tree costs nothing
+      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>' + (hole ? '\nif (vWorldP.x > hole.x && vWorldP.x < hole.z && vWorldP.z > hole.y && vWorldP.z < hole.w) discard;' : ''))
       .replace('#include <map_fragment>', `#include <map_fragment>
         // detail is projected along the slope (triplanar), so it never smears down a steep face the way a
         // top-down projection does; very steep ground turns to rock, where the satellite photo stretches most
         vec3 wn = normalize((vec4(vNormal, 0.0) * viewMatrix).xyz);
-        vec3 bw = pow(abs(wn), vec3(4.0)); bw /= (bw.x + bw.y + bw.z);
-        #define TRI(s) (texture2D(detailMap, vWorldP.zy * (s)).r * bw.x + texture2D(detailMap, vWorldP.xz * (s)).r * bw.y + texture2D(detailMap, vWorldP.xy * (s)).r * bw.z)
+        // (a side that adds next to nothing is left out: most ground needs one look-up of the three)
+        vec3 bw = max(pow(abs(wn), vec3(4.0)) - 0.08, 0.0); bw /= (bw.x + bw.y + bw.z);
+        #define TRI(s) ((bw.x > 0.0 ? texture2D(detailMap, vWorldP.zy * (s)).r * bw.x : 0.0) + (bw.y > 0.0 ? texture2D(detailMap, vWorldP.xz * (s)).r * bw.y : 0.0) + (bw.z > 0.0 ? texture2D(detailMap, vWorldP.xy * (s)).r * bw.z : 0.0))
         float camD = distance(vWorldP, cameraPosition);
-        float dn = TRI(0.23) * 0.55 + TRI(0.041) * 0.45;
-        float dfade = 1.0 - smoothstep(30.0, 320.0, camD);
-        float fine = TRI(1.3);
-        float ffade = 1.0 - smoothstep(4.0, 45.0, camD);
+        float dfade = 1.0 - smoothstep(30.0, 320.0, camD), dn = 0.5;
+        #ifdef GROUND_COVER
+        if (dfade > 0.0 || wn.y < 0.8) dn = TRI(0.23) * 0.55 + TRI(0.041) * 0.45;
+        const float ffade = 0.0, fine = 0.5;   // (the cover below has its own finest grain)
+        #else
+        // Low, and the land far off: one look at the grain from above and one finer near the rider, shared by the
+        // forest floor below; the three-sided look only where the ground is steep
+        float ffade = 1.0 - smoothstep(4.0, 45.0, camD), fine = 0.5;
+        if (wn.y < 0.8) dn = TRI(0.23); else if (dfade > 0.0) dn = texture2D(detailMap, vWorldP.xz * 0.23).r;
+        if (ffade > 0.0) fine = mix(0.5, texture2D(detailMap, vec2(vWorldP.x * 0.8 + vWorldP.z * 0.6, vWorldP.z * 0.8 - vWorldP.x * 0.6) * vec2(1.7, 1.2)).r, ffade);
+        #endif
         diffuseColor.rgb *= mix(1.0, 0.7 + dn * 0.6, dfade) * mix(1.0, 0.82 + fine * 0.36, ffade);
+        ${LITTER_K}
         ${COVER_MAP}
+        ${LITTER_MAP}
         float steep = smoothstep(0.8, 0.6, wn.y);
         if (steep > 0.0) {
           float strata = 0.85 + 0.3 * smoothstep(0.35, 0.65, fract(vWorldP.y * 0.31 + TRI(0.05) * 1.7));
@@ -102,9 +115,10 @@ export function groundMaterial(hole, cover = false) {
         diffuseColor.rgb *= 1.0 - ${(1 - RAIN.DARK).toFixed(2)} * wetP.x;
         float wetFlat = smoothstep(0.7, 0.95, wn.y) * (1.0 - smoothstep(200.0, 900.0, camD));`)
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n' + COVER_BUMP)
+      .replace('#include <lights_fragment_begin>', () => groundLights(THREE.ShaderChunk.lights_fragment_begin))
       .replace('#include <opaque_fragment>', WET_SKY + WET_SHEEN + '#include <opaque_fragment>');
   };
-  m.customProgramCacheKey = () => 'dirtline-ground2' + (cover ? '-cover' : '');
+  m.customProgramCacheKey = () => 'dirtline-ground4' + (cover ? '-cover' : '') + (hole ? '-hole' : '');
   return m;
 }
 
@@ -164,44 +178,7 @@ function bake(parts) {
 let bakedMat = null;
 const bakedMaterial = () => bakedMat || (bakedMat = new THREE.MeshLambertMaterial({ vertexColors: true }));
 
-// ---------- trees: a conifer and a broadleaf, shaded per vertex (dark inside, sunlit tips) ----------
-// Each cone tier is a ragged skirt: alternate rim vertices pushed out and down so the silhouette reads
-// as branches, not a smooth cone. Colours are baked in; instances add a little brightness variation.
-function shade(g, fn) {
-  g = g.index ? g.toNonIndexed() : g; g.computeVertexNormals();
-  const P = g.attributes.position, n = P.count, a = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) { const c = fn(P.getX(i), P.getY(i), P.getZ(i)); a[i * 3] = c[0]; a[i * 3 + 1] = c[1]; a[i * 3 + 2] = c[2]; }
-  g.setAttribute('color', new THREE.BufferAttribute(a, 3));
-  return g;
-}
-// Foliage reads as a soft mass, not as flat facets: each normal leans (by k) toward the crown's own smooth surface
-// normal, fn(x, y, z) -> [nx, ny, nz]. Silhouettes stay ragged; only the lighting across them goes round.
-export function softNormals(g, fn, k = 0.7) {
-  const P = g.attributes.position, N = g.attributes.normal;
-  for (let i = 0; i < P.count; i++) {
-    const s = fn(P.getX(i), P.getY(i), P.getZ(i)), sl = Math.hypot(s[0], s[1], s[2]) || 1;
-    const x = N.getX(i) * (1 - k) + (s[0] / sl) * k, y = N.getY(i) * (1 - k) + (s[1] / sl) * k, z = N.getZ(i) * (1 - k) + (s[2] / sl) * k, l = Math.hypot(x, y, z) || 1;
-    N.setXYZ(i, x / l, y / l, z / l);
-  }
-  return g;
-}
-// a cone's smooth normal (radius r at its base, height h): outward and up by the cone's slope
-const coneNormal = (r, h) => (x, y, z) => { const d = Math.hypot(x, z); return d < 1e-4 ? [0, 1, 0] : [(x / d) * h, r, (z / d) * h]; };
-const lin = (hex) => { const c = new THREE.Color(hex); return [c.r, c.g, c.b]; };
-const mixc = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
-function tier(r, y, h, sides, seed) {
-  const g = new THREE.ConeGeometry(r, h, sides, 1, true);
-  const P = g.attributes.position;
-  for (let i = 0; i < P.count; i++) {
-    const py = P.getY(i);
-    if (py < -h / 2 + 1e-3) {                       // rim: ragged, drooping branch tips
-      const ang = Math.atan2(P.getZ(i), P.getX(i)), k = Math.round(((ang + Math.PI) / (2 * Math.PI)) * sides) + seed;
-      const out = k % 2 ? 1.18 : 0.86;
-      P.setX(i, P.getX(i) * out); P.setZ(i, P.getZ(i) * out); P.setY(i, py - (k % 2 ? 0.35 : 0));
-    }
-  }
-  return g.translate(0, y + h / 2, 0);
-}
+// ---------- trees (their shapes and needle and leaf texture: src/foliage.js) ----------
 // tree detail by distance from the rider to the tree's chunk (metres)
 export const SIGN_BUILD = 700;
 
@@ -233,7 +210,11 @@ export function areaSteps(area) {
   ];
 }
 // the ground's detail texture is painted once (~0.1 s on a slowed phone): do it while waiting on the network
-export const warmGround = () => { detailTexture(); };
+export const warmGround = () => { detailTexture(); foliageTexture(); };
+// Draw order of the opaque scene (renderOrder): the forest round the rider, then the tiles' trees nearest first,
+// everything else, and the ground last. What a crown covers is then never shaded behind it: leaves, and even more
+// the ground's many layers, cost a pixel only where they are seen.
+export const DRAW = { forest: -0.9, trees: (d) => -0.8 + 0.7 * Math.min(1, d / 2000), ground: 0.5, back: 0.6 };
 export const TREE_LOD = { chunks: 2, near: 400, far: 1000 };
 // Upload priorities (lower first) for riding tiles by ring (0 = the rider's tile). A tile's first mesh (no ground
 // there yet) comes first, then its imagery, then a refined re-mesh, ring by ring: so the photo on the ground round
@@ -241,90 +222,27 @@ export const TREE_LOD = { chunks: 2, near: 400, far: 1000 };
 // (Imagery used to rank after every mesh of every ring: on a slow machine the rider's ground stayed bare for
 // 15-35 s.) The backdrop (30+) and far view (45+) come after all of these.
 export const UPLOAD = { mesh: (ring, first) => ring * 3 + (first ? 0 : 2), image: (ring) => ring * 3 + 1 };
-export const treeGeo = (G, kind, d) => (kind ? (d < TREE_LOD.near ? G.broad : d < TREE_LOD.far ? G.broadLo : G.broadFar) : (d < TREE_LOD.near ? G.conifer : d < TREE_LOD.far ? G.coniferLo : G.coniferFar));
+// k: the quality's reach (QUALITY.treeLod): on phones' smaller, coarser pictures each step comes nearer
+export const treeGeo = (G, kind, d0, k = 1, d = d0 / k) => (kind ? (d < TREE_LOD.near ? G.broad : d < TREE_LOD.far ? G.broadLo : G.broadFar) : (d < TREE_LOD.near ? G.conifer : d < TREE_LOD.far ? G.coniferLo : G.coniferFar));
 let treeGeos = null;
 // a fallen log: a 7-sided cylinder along x (length 1, radius 1), shared by every log
 let logGeo = null;
 function logGeometry() { return logGeo || (logGeo = new THREE.CylinderGeometry(1, 1, 1, 7, 1).rotateZ(Math.PI / 2)); }
+// The drawn trees, by detail. hero: round the rider in the forest ring (src/forest.js), arching boughs; conifer /
+// broad: the tiles' trees up to TREE_LOD.near; Lo: to TREE_LOD.far; Far: a solid spire or lump a few pixels tall.
 export function treeGeometries() {
   if (treeGeos) return treeGeos;
-  const bark = lin('#4a3626'), barkDark = lin('#2e2118');
-  const trunk = (r0, r1, h) => shade(new THREE.CylinderGeometry(r0, r1, h, 4, 1, true).translate(0, h / 2, 0), (x, y) => mixc(barkDark, bark, Math.min(1, y / h)));
-  // conifer: six overlapping whorls of drooping branches (a spruce's layered skirt, not a stack of cones),
-  // darkest at the base and inside, lighter at the tips and toward the top
-  const dark = lin('#132817'), mid = lin('#24462b'), tip = lin('#4f7a43');
-  const cparts = [trunk(0.11, 0.2, 2.4)];
-  const tiers = [[2.4, 1.5, 2.8], [2.05, 2.7, 2.6], [1.7, 3.9, 2.4], [1.35, 5.0, 2.25], [1.0, 6.1, 2.1], [0.62, 7.2, 2.0]];
-  tiers.forEach(([r, y, h], i) => cparts.push(softNormals(shade(tier(r, y, h, 7, i), (x, py, z) => {
-    const rad = Math.hypot(x, z) / r, up = (py - y) / h;                   // 0 inside .. 1 at the branch tips
-    const c = mixc(dark, mid, Math.min(1, 0.35 + up * 0.5 + i * 0.055));
-    return mixc(c, tip, Math.max(0, rad - 0.55) * 0.9 * (0.6 + i * 0.07));
-  }), coneNormal(r, h))));
-  const conifer = mergeGeoms(cparts); conifer.computeBoundingSphere();
-  // broadleaf: a trunk and a lumpy crown of three blobs, lit from above
-  const leafDark = lin('#2d4a1f'), leaf = lin('#4f7a2e'), leafTip = lin('#86a54a');
-  const blob = (r, x, y, z, k, detail = 0) => {
-    const g = new THREE.IcosahedronGeometry(r, detail); const P = g.attributes.position;
-    for (let i = 0; i < P.count; i++) { const j = 1 + 0.1 * Math.sin(P.getX(i) * 3.1 + k) * Math.cos(P.getZ(i) * 2.7 - k); P.setXYZ(i, P.getX(i) * j, P.getY(i) * j * 0.86, P.getZ(i) * j); }
-    return softNormals(shade(g.translate(x, y, z), (px, py, pz) => { const up = (py - y) / r, side = Math.hypot(px - x, pz - z) / r; return mixc(mixc(leafDark, leaf, 0.5 + up * 0.5), leafTip, Math.max(0, up) * 0.45 + side * 0.12); }),
-      (px, py, pz) => [px - x, (py - y) / 0.74, pz - z]);
-  };
-  // near: a real deciduous crown is a cauliflower of leaf masses round a shaded core, not three smooth balls.
-  // BROAD.N clumps on the crown's ellipsoid (a golden-angle spiral, none on the underside), each lit partly as
-  // the whole crown (one soft mass) and partly as itself (the lumps), each its own shade of green; a darker
-  // core fills the gaps; three limbs fork from the trunk into it. Same triangles as the old three-ball crown.
-  const broad = mergeGeoms([trunk(0.12, 0.22, 3.6), ...broadLimbs(bark, barkDark), ...broadCrown(leafDark, leaf, leafTip)]); broad.computeBoundingSphere();
-  // far versions (a third of the triangles): same silhouette and colours, fewer facets
-  const coniferLo = mergeGeoms([[2.3, 1.6, 4.4], [1.6, 3.9, 3.6], [0.95, 6.0, 3.1]].map(([r, y, h], i) => softNormals(shade(tier(r, y, h, 5, i), (x, py, z) => mixc(mixc(dark, mid, 0.45 + i * 0.12 + (py - y) / h * 0.3), tip, Math.max(0, Math.hypot(x, z) / r - 0.6) * 0.6)), coneNormal(r, h))));
-  coniferLo.computeBoundingSphere();
-  const broadLo = mergeGeoms([blob(2.3, 0, 5.2, 0, 0.8)]); broadLo.computeBoundingSphere();
-  // distant versions (past TREE_LOD.far): a four-sided spire and an eight-faced crown, a few pixels tall there
-  const coniferFar = mergeGeoms([softNormals(shade(tier(2.0, 1.2, 7.6, 4, 0), (x, py, z) => mixc(mixc(dark, mid, 0.5 + (py - 1.2) / 7.6 * 0.35), tip, Math.max(0, Math.hypot(x, z) / 2 - 0.6) * 0.5)), coneNormal(2.0, 7.6))]);
-  coniferFar.computeBoundingSphere();
-  const oct = new THREE.OctahedronGeometry(2.3, 0); oct.scale(1, 0.86, 1); oct.translate(0, 5.2, 0);
-  const broadFar = mergeGeoms([softNormals(shade(oct, (px, py) => mixc(leafDark, leaf, 0.5 + (py - 5.2) / 2 * 0.5)), (px, py, pz) => [px, (py - 5.2) / 0.74, pz])]); broadFar.computeBoundingSphere();
-  return (treeGeos = { conifer, broad, coniferLo, broadLo, coniferFar, broadFar });
-}
-// The near broadleaf's crown (see treeGeometries): an ellipsoid of clumps. Pure geometry, tested.
-export const BROAD = { C: [0, 5.3, 0], R: [1.85, 1.55, 1.85], N: 10, CLUMP: [0.75, 1.02], AT: 0.8, LEAN: 0.7 };
-const golden = Math.PI * (3 - Math.sqrt(5));
-// clump centres: unit directions on the upper ~85% of a sphere (y from -0.55 to 0.95), spread by the golden angle
-export function crownDirs(n = BROAD.N) {
-  const out = [];
-  for (let i = 0; i < n; i++) {
-    const y = 0.95 - (i / (n - 1)) * 1.5, r = Math.sqrt(1 - y * y), a = i * golden;
-    out.push([Math.cos(a) * r, y, Math.sin(a) * r]);
-  }
-  return out;
-}
-const crownNormal = (x, y, z) => [(x - BROAD.C[0]) / BROAD.R[0] ** 2, (y - BROAD.C[1]) / BROAD.R[1] ** 2, (z - BROAD.C[2]) / BROAD.R[2] ** 2];
-function broadCrown(leafDark, leaf, leafTip) {
-  const [cx, cy, cz] = BROAD.C, [rx, ry, rz] = BROAD.R, parts = [];
-  const tint = (px, py, pz, k) => {
-    const up = (py - cy) / ry, out = Math.hypot((px - cx) / rx, (pz - cz) / rz);
-    const c = mixc(mixc(leafDark, leaf, Math.min(1, 0.42 + up * 0.38 + out * 0.2)), leafTip, Math.max(0, up) * 0.4 + Math.max(0, out - 0.7) * 0.25);
-    return c.map((v) => v * k);
-  };
-  // the core: unlit-looking gaps between the clumps read as depth inside the crown
-  const core = new THREE.IcosahedronGeometry(1, 0).scale(rx * 0.78, ry * 0.8, rz * 0.78).translate(cx, cy - 0.1, cz);
-  parts.push(softNormals(shade(core, (px, py, pz) => tint(px, py, pz, 0.62)), crownNormal, 0.85));
-  crownDirs().forEach(([dx, dy, dz], i) => {
-    const h = Math.sin(i * 12.9898 + 4.1) * 43758.5453, f = h - Math.floor(h);        // 0..1 per clump
-    const r = BROAD.CLUMP[0] + (BROAD.CLUMP[1] - BROAD.CLUMP[0]) * f, k = 0.9 + 0.2 * ((f * 7.31) % 1);
-    const x = cx + dx * rx * BROAD.AT, y = cy + dy * ry * BROAD.AT, z = cz + dz * rz * BROAD.AT;
-    const g = new THREE.IcosahedronGeometry(r, 0).rotateY(f * 6.28).rotateX(f * 2.1);
-    g.scale(1, 0.84, 1).translate(x, y, z);
-    parts.push(softNormals(shade(g, (px, py, pz) => tint(px, py, pz, k)), crownNormal, BROAD.LEAN));
+  return (treeGeos = {
+    coniferHero: spruce(11, 8, 7, 6, 4), broadHero: leafyTree(11, { trunkSides: 5 }),
+    conifer: spruce(8, 6, 0, 4, 3), broad: leafyTree(10, { lobes: 3, size: 1.25, trunkSides: 3, limbs: false }),
+    coniferLo: spruce(5, 5, 0, 0, 3), broadLo: leafyTree(8, { lobes: 1, size: 1.6, trunkSides: 0, limbs: false }),
+    coniferFar: farConifer(), broadFar: leafyTree(0, { lobes: 1, trunkSides: 0, limbs: false }),
   });
-  return parts;
 }
-// three limbs from the top of the trunk up and out into the crown (seen under it, up close)
-function broadLimbs(bark, barkDark) {
-  return [0, 2.1, 4.2].map((a) => {
-    const L = 2.0, g = new THREE.CylinderGeometry(0.05, 0.1, L, 3, 1, true).translate(0, L / 2, 0);
-    g.rotateZ(-0.62).rotateY(a).translate(0, 3.1, 0);
-    return shade(g, () => mixc(barkDark, bark, 0.6));
-  });
+function farConifer() {
+  const L = new Leaves(), g = new THREE.Color('#2c4226');
+  L.tube(4, 0, SPRUCE.BASE, 0, SPRUCE.R * 0.85, 0, SPRUCE.TOP, 0, 0, [g.r * 0.7, g.g * 0.7, g.b * 0.7], [g.r, g.g, g.b]);
+  return L.geometry();
 }
 
 // wind: the top of every tree sways a little, each on its own phase (cheap: a few lines in the vertex shader)
@@ -344,14 +262,15 @@ export function glowLights(chunk) {
   if (i < 0 || j < 0) return chunk;
   return chunk.slice(0, k) + `\n\t\ttTrans += directLight.color * pow(clamp(dot(-geometryViewDir, directLight.direction), 0.0, 1.0), ${TREE_GLOW.POW.toFixed(1)});` + chunk.slice(k);
 }
-export function treeMaterial(edge = null) {
-  const m = new THREE.MeshLambertMaterial({ vertexColors: true });
+// smooth: the frame has MSAA (src/foliage.js foliageParams)
+export function treeMaterial(edge = null, smooth = false) {
+  const m = new THREE.MeshLambertMaterial(foliageParams(smooth));
   m.onBeforeCompile = (sh) => {
+    wearFoliage(sh);
     sh.uniforms.uWind = wind;
     if (edge) { sh.uniforms.uEdge = edge; sh.uniforms.uCenter = edge.center; }
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWind;\nvarying vec3 vTreeP;' + (edge ? '\nuniform vec2 uEdge;\nuniform vec2 uCenter;' : ''))
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWind;' + (edge ? '\nuniform vec2 uEdge;\nuniform vec2 uCenter;' : ''))
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-        vTreeP = position;
         #ifdef USE_INSTANCING
           float ph = instanceMatrix[3].x * 0.21 + instanceMatrix[3].z * 0.17;
           float bend = max(0.0, transformed.y - 1.2) * 0.012;
@@ -359,31 +278,39 @@ export function treeMaterial(edge = null) {
           transformed.z += cos(uWind * 1.1 + ph * 1.3) * bend * 0.7;
           ${edge ? 'transformed *= clamp((uEdge.x - distance(instanceMatrix[3].xz, uCenter)) / uEdge.y, 0.0, 1.0);' : ''}
         #endif`);
-    // foliage up close: clumps of light and shadow across every crown (needle sprays, leaf bunches), so a crown
-    // reads as foliage rather than painted plastic; faded out where it would shimmer
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-        varying vec3 vTreeP;
-        vec3 tTrans = vec3(0.0); float tLeaf = 0.0;
-        float fh(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
-        float fn3(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-          return mix(mix(mix(fh(i), fh(i + vec3(1, 0, 0)), f.x), mix(fh(i + vec3(0, 1, 0)), fh(i + vec3(1, 1, 0)), f.x), f.y),
-                     mix(mix(fh(i + vec3(0, 0, 1)), fh(i + vec3(1, 0, 1)), f.x), mix(fh(i + vec3(0, 1, 1)), fh(i + vec3(1, 1, 1)), f.x), f.y), f.z); }`)
-      .replace('#include <color_fragment>', `#include <color_fragment>
-        {
-          float leafy = step(diffuseColor.r * 1.12, diffuseColor.g);
-          vec3 q = vTreeP * 2.2;
-          float far = smoothstep(0.35, 1.1, length(fwidth(q)));
-          float fine = 1.0 - smoothstep(0.12, 0.4, length(fwidth(q * 3.3)));
-          float n = fn3(q) * 0.55 + fn3(q * 3.3 + 7.1) * (0.3 + 0.15 * fine) + (fn3(q * 9.0 + 3.3) - 0.5) * 0.3 * fine;
-          diffuseColor.rgb *= mix(1.0, 0.68 + n * 0.62, leafy * (1.0 - far));
-          tLeaf = leafy;
-        }`)
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n        vec3 tTrans = vec3(0.0);')
       .replace('#include <lights_fragment_begin>', () => glowLights(THREE.ShaderChunk.lights_fragment_begin))
-      .replace('#include <opaque_fragment>', `outgoingLight += tTrans * diffuseColor.rgb * vec3(${TREE_GLOW.TINT.map((v) => v.toFixed(2)).join(', ')}) * ${TREE_GLOW.K.toFixed(2)} * tLeaf
+      .replace('#include <opaque_fragment>', `outgoingLight += tTrans * diffuseColor.rgb * vec3(${TREE_GLOW.TINT.map((v) => v.toFixed(2)).join(', ')}) * ${TREE_GLOW.K.toFixed(2)} * leafy
           * (${TREE_GLOW.EDGE.toFixed(2)} + ${(1 - TREE_GLOW.EDGE).toFixed(2)} * pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 2.0));
         #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => (edge ? 'dirtline-tree3-edge' : 'dirtline-tree3');
+  m.customProgramCacheKey = () => (edge ? 'dirtline-tree4-edge' : 'dirtline-tree4');
+  return m;
+}
+
+// Built dirt (jumps, rollers, berms): shovelled soil, blotchy and crumbly with stones in it, on every face (its
+// grain is read off the world position, so it never stretches), and a ragged foot where it runs out into the
+// grass. fh: metres of built dirt at the vertex.
+export const JUMP = { COLOR: [0.16, 0.1, 0.057], FOOT: [0.03, 0.2], RIB: 0.3 };
+export function jumpMaterial() {
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.detailMap = { value: detailTexture() };
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float fh;\nvarying vec4 vDirt;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvDirt = vec4(position, fh);');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vDirt;\nuniform sampler2D detailMap;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        {
+          vec2 jp = vDirt.xz + vDirt.y * vec2(0.61, 0.47);
+          float a = texture2D(detailMap, jp * 0.13).r, b = texture2D(detailMap, jp * 0.57).r, c = texture2D(detailMap, jp * 2.3 + 0.3).r;
+          if (vDirt.w < mix(${JUMP.FOOT[0].toFixed(3)}, ${JUMP.FOOT[1].toFixed(3)}, smoothstep(0.35, 0.65, b * 0.6 + c * 0.4))) discard;
+          float stones = smoothstep(0.66, 0.74, c);
+          diffuseColor.rgb *= (0.45 + 0.42 * a + 0.38 * b + 0.34 * c) * mix(vec3(1.0), vec3(1.25, 1.3, 1.38), stones * 0.5);
+          // damp, darker soil low down, dried paler on top
+          diffuseColor.rgb *= mix(0.78, 1.1, smoothstep(0.1, 1.1, vDirt.w));
+        }`);
+  };
+  m.customProgramCacheKey = () => 'dirtline-jump';
   return m;
 }
 
@@ -480,9 +407,9 @@ export class World {
     this.farRoot = new THREE.Group(); this.farRoot.visible = false;
     this.farHole = { value: new THREE.Vector4(1, 1, -1, -1) };
     this.center = null; this.disposed = false;
-    this.treeMat = treeMaterial();
+    this.treeMat = treeMaterial(null, !!quality.post);
     this.ribbonMat = trailMaterial();
-    this.featMat = wettenAs(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), 'wood');
+    this.featMat = wettenAs(jumpMaterial(), 'wood');
     this.dirtMat = wettenAs(new THREE.MeshLambertMaterial({ color: '#8a6a4a' }), 'soil');
     this.liftGroup = new THREE.Group(); this.root.add(this.liftGroup);
     this.liftBuilt = new Set(); this.chairs = [];
@@ -501,7 +428,7 @@ export class World {
         if (n && n.dist < n.trail.width / 2 + 1.7) return false;
         return !this.nearLift(x, z, 7) && !(this.features && this.features.height(x, z) > 0.01) && !this.wet(x, z);
       },
-    }, quality.forest, { ...treeGeometries(), log: logGeometry(), boulder: rockGeometry() }, treeMaterial) : null;
+    }, quality.forest, { ...treeGeometries(), log: logGeometry(), boulder: rockGeometry() }, (edge) => treeMaterial(edge, !!quality.post)) : null;
     // rock breaking out of the steep faces around the rider (src/crags.js); none in forest (where the imagery
     // shows canopy), on water, roads or buildings, or within a few metres of a trail, lift or jump
     this.crags = quality.crags ? new Crags(this.root, {
@@ -590,26 +517,17 @@ export class World {
     if (road) return roadSurface(road, null);
     return { onTrail: false, grip: 0.86, roll: 0.045, rough: 0.6, dir: null, dist: 99 };
   }
-  // is (x, y, z) inside a tree's crown? (for the camera: checks the neighbouring cells too, crowns are wide)
-  // full: the whole drawn crown (conifer tiers 2.75 s wide at the base with their ragged tips, broadleaf blob y 2.6-7.5 s, r ~2.3 s), for
-  // whatever must not show through the branches (the camera's own check stays narrower so it doesn't jump in)
-  treeBlock(x, y, z, full = false) {
-    if (this.buildings && this.buildings.block(x, y, z)) return true;
+  // is (x, y, z) inside a building, or a tree's crown as drawn? (whatever must not show through the branches;
+  // checks the neighbouring cells too, crowns are wide). The camera only minds buildings (sightBlock): branches
+  // in its way dissolve (src/foliage.js SEE) instead of shoving it about.
+  sightBlock(x, y, z) { return !!this.buildings && this.buildings.block(x, y, z); }
+  treeBlock(x, y, z) {
+    if (this.sightBlock(x, y, z)) return true;
     const cx = Math.floor(x / 8), cz = Math.floor(z / 8);
     for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) for (let src = 0; src < 2; src++) {
       const a = src ? this.forest && this.forest.cell(cx + dx, cz + dz) : this.treeGrid.get((cx + dx) * 73856093 ^ (cz + dz) * 19349663);
       if (!a) continue;
-      for (let i = 0; i < a.length; i += 4) {
-        const s = a[i + 3], ex = x - a[i], ez = z - a[i + 1], h = y - a[i + 2];
-        if (full) {
-          const hs = h / s, e2 = ex * ex + ez * ez, bh = h - 5.2 * s, r = (2.75 - 0.33 * (hs - 1.6)) * s;   // conifer tiers' outline, ragged tips included
-          if ((hs > 1.4 && hs < 9.2 && e2 < r * r) || e2 + bh * bh * 1.2 < 5.3 * s * s) return true;
-          continue;
-        }
-        if (h < 1.2 * s || h > 9 * s) continue;
-        const r = 1.6 * s * (1 - (h - 1.2 * s) / (8.5 * s));   // crowns narrow toward the top
-        if (ex * ex + ez * ez < r * r) return true;
-      }
+      for (let i = 0; i < a.length; i += 4) { const s = a[i + 3]; if (inCrown((x - a[i]) / s, (y - a[i + 2]) / s, (z - a[i + 1]) / s)) return true; }
     }
     return false;
   }
@@ -622,7 +540,7 @@ export class World {
       if (!a) continue;
       for (let i = 0; i < a.length; i += 4) {
         const dx = x - a[i], dz = z - a[i + 1];
-        if (dx * dx + dz * dz < 0.36 * a[i + 3] * a[i + 3] && y < a[i + 2] + 9 * a[i + 3]) return true;
+        if (dx * dx + dz * dz < 0.36 * a[i + 3] * a[i + 3] && y < a[i + 2] + SPRUCE.TOP * 0.95 * a[i + 3]) return true;
       }
     }
     return false;
@@ -743,7 +661,8 @@ export class World {
       for (const t of this.tiles.values()) {
         if (!t.trees) continue;
         for (const im of t.trees.children) {
-          const g = treeGeo(G, im.userData.kind, rectDist(im.userData.b, x, z));
+          const d = rectDist(im.userData.b, x, z), g = treeGeo(G, im.userData.kind, d, this.q.treeLod);
+          im.renderOrder = DRAW.trees(d);
           if (im.geometry !== g) im.geometry = g;
         }
       }
@@ -836,6 +755,7 @@ export class World {
     if (!t.mesh) {
       t.mesh = new THREE.Mesh(geo, groundMaterial(null, !!this.q.cover));
       t.mesh.receiveShadow = this.q.shadows;
+      t.mesh.renderOrder = DRAW.ground;
       t.mesh.matrixAutoUpdate = false;
       this.root.add(t.mesh);
       this.requestImagery(t);
@@ -927,7 +847,7 @@ export class World {
     for (let c = 0; c < rects.length; c++) for (const kind of [0, 1]) {
       let total = 0; for (let i = 0; i < n; i++) if (sp[i] === kind && ch[i] === c) total++;
       if (!total) continue;
-      const im = new THREE.InstancedMesh(treeGeo(G, kind, F ? rectDist(rects[c], F.x, F.z) : 0), this.treeMat, total);
+      const im = new THREE.InstancedMesh(treeGeo(G, kind, F ? rectDist(rects[c], F.x, F.z) : 0, this.q.treeLod), this.treeMat, total);
       im.userData.kind = kind; im.userData.b = rects[c];
       let k = 0;
       for (let i = 0; i < n; i++) {
@@ -1002,11 +922,15 @@ export class World {
       }
       if (!ok) break; r = k;
     }
-    if (r < 0) { this.hole.value.set(1, 1, -1, -1); return; }
-    const c = this.center;
-    const x0 = (pxToLon((c.tx - r) * 256, Z) - this.frame.lon0) * this.frame.kx, x1 = (pxToLon((c.tx + r + 1) * 256, Z) - this.frame.lon0) * this.frame.kx;
-    const z0 = -(pxToLat((c.ty - r) * 256, Z) - this.frame.lat0) * this.frame.kz, z1 = -(pxToLat((c.ty + r + 1) * 256, Z) - this.frame.lat0) * this.frame.kz;
-    this.hole.value.set(x0 + 20, z0 + 20, x1 - 20, z1 - 20);
+    const h = this.hole.value, was = [h.x, h.y, h.z, h.w];
+    if (r < 0) h.set(1, 1, -1, -1);
+    else {
+      const c = this.center;
+      const x0 = (pxToLon((c.tx - r) * 256, Z) - this.frame.lon0) * this.frame.kx, x1 = (pxToLon((c.tx + r + 1) * 256, Z) - this.frame.lon0) * this.frame.kx;
+      const z0 = -(pxToLat((c.ty - r) * 256, Z) - this.frame.lat0) * this.frame.kz, z1 = -(pxToLat((c.ty + r + 1) * 256, Z) - this.frame.lat0) * this.frame.kz;
+      h.set(x0 + 20, z0 + 20, x1 - 20, z1 - 20);
+    }
+    if (h.x !== was[0] || h.y !== was[1] || h.z !== was[2] || h.w !== was[3]) for (const b of this.backdrop.values()) if (b.mesh) cutHole(b.mesh.geometry, h);
   }
   tileBounds(t) {
     const x0 = (pxToLon(t.tx * 256, Z) - this.frame.lon0) * this.frame.kx, x1 = (pxToLon((t.tx + 1) * 256, Z) - this.frame.lon0) * this.frame.kx;
@@ -1066,6 +990,7 @@ export class World {
         this.upload(30, () => {
           const geo = gridGeometry(arr);
           b.mesh = new THREE.Mesh(geo, groundMaterial(this.hole));
+          cutHole(geo, this.hole.value); b.mesh.renderOrder = DRAW.back;
           b.mesh.matrixAutoUpdate = false;
           this.root.add(b.mesh);
           this.refreshFar();
@@ -1115,6 +1040,7 @@ export class World {
         if (this.disposed || this.far.get(key) !== b || !arr.ok) return;
         this.upload(46, () => {
           b.mesh = new THREE.Mesh(gridGeometry(arr), groundMaterial(this.farHole));
+          cutHole(b.mesh.geometry, this.farHole.value);
           b.mesh.matrixAutoUpdate = false;
           this.farRoot.add(b.mesh);
           this.refreshFar();
@@ -1149,7 +1075,7 @@ export class World {
   refreshFar() {
     const c = this.bcenter;
     const full = !!c && !!this.q.far && tilesAround(c.tx, c.ty, 1).every((w) => { const b = this.backdrop.get(tileKey(BZ, w.tx, w.ty)); return b && b.mesh; });
-    if (full) { const s = ringSquare(this.frame, c, BZ, FARV.INSET); this.farHole.value.set(s.x0, s.z0, s.x1, s.z1); this.farHoleSet = true; }
+    if (full) { const s = ringSquare(this.frame, c, BZ, FARV.INSET); const h = this.farHole.value, same = h.x === s.x0 && h.y === s.z0 && h.z === s.x1 && h.w === s.z1; h.set(s.x0, s.z0, s.x1, s.z1); this.farHoleSet = true; if (!same) for (const b of this.far.values()) if (b.mesh) cutHole(b.mesh.geometry, h); }
     this.farRoot.visible = !!this.farHoleSet && this.farRoot.children.length > 0;
   }
   // terrain shadows (src/terrainshade.js): the best ground height known at (x, z), riding tiles first
@@ -1313,7 +1239,7 @@ export class World {
   buildDress(b, far) {
     const inside = (p) => p.x >= b[0] && p.x < b[1] && p.z >= b[2] && p.z < b[3];
     const pos = [], col = [], idx = [], trl = [];
-    const dirt = new THREE.Color('#7a5a3c'), dirtDark = new THREE.Color('#5b412a'), track = new THREE.Color('#8d7b66');
+    const dirt = new THREE.Color('#77604a'), dirtDark = new THREE.Color('#5c4633'), track = new THREE.Color('#8d7b66');
     const ground = (x, z) => this.terrain.height(x, z);   // ribbons keep a vertex where the line bends or the ground does (src/lod.js)
     const opt = far ? DRESS.ribbonFar : DRESS.ribbonNear;
     for (const tr of this.trails) {
@@ -1344,21 +1270,21 @@ export class World {
     // jumps, rollers and berms whose centre is in this chunk (src/lod.js featureGrid: polar grids for berms)
     const fl = (this.featureList || []).filter((f) => inside(f));
     if (fl.length) {
-      const fp = [], fi = [], fc = [];
+      const fp = [], fi = [], fc = [], fh = [], [jr, jg, jb] = JUMP.COLOR;
       for (const f of fl) {
         const gr = featureGrid(f, far, featureProfile, featureHeight);
         featureCells(gr, fp.length / 3, fi);
         for (let k = 0; k < gr.hs.length; k++) {
           const x = gr.xs[k], z = gr.zs[k], hgt = gr.hs[k];
           fp.push(x, this.terrain.base(x, z) + hgt + 0.04 - (hgt < 0.02 ? 0.06 : 0), z);
-          const shade = 0.82 + Math.min(0.25, hgt * 0.12);
-          fc.push(0.52 * shade, 0.38 * shade, 0.25 * shade);
+          fc.push(jr, jg, jb); fh.push(hgt);
         }
       }
       if (fi.length) {
         const g = new THREE.BufferGeometry();
         g.setAttribute('position', new THREE.Float32BufferAttribute(fp, 3));
         g.setAttribute('color', new THREE.Float32BufferAttribute(fc, 3));
+        g.setAttribute('fh', new THREE.Float32BufferAttribute(fh, 1));
         g.setIndex(fi); g.computeVertexNormals(); g.computeBoundingSphere();
         out.feat = g;
       }
@@ -1378,9 +1304,11 @@ export class World {
         const x = p.x - dz * w, z = p.z + dx * w;
         // the tyres sit on this surface (physics height), lifted just clear of the terrain mesh under it;
         // where the rut dips below the natural ground the mesh would cover it, so stay a hair above that
-        const ph = this.terrain.base(x, z) + this.features.height(x, z), ng = this.terrain.ground(x, z);   // rocks/roots are drawn on top
+        const fh = this.features.height(x, z), ph = this.terrain.base(x, z) + fh, ng = this.terrain.ground(x, z);   // rocks/roots are drawn on top
         pos.push(x, Math.max(ph + RIBBON_LIFT, ng + RIBBON_LIFT + 0.01), z);
-        col.push(color.r, color.g, color.b, 0.92);
+        // on a jump or berm the built dirt is the trail: the ribbon fades out up its first JUMP.RIB metres, or
+        // the two surfaces would cut through each other in hard-edged patches
+        col.push(color.r, color.g, color.b, 0.92 * (1 - Math.min(1, fh / JUMP.RIB)));
         trl.push(w, p.s || 0, half);
       }
       if (i) { for (let q = 0; q < nw - 1; q++) { const a0 = base + (i - 1) * nw + q, a1 = a0 + 1, b0 = a0 + nw, b1 = b0 + 1; idx.push(a0, a1, b0, a1, b1, b0); } }

@@ -7,7 +7,8 @@
 // two instanced draw calls, swaying in the wind and growing out of the ground at the ring's edge (no popping).
 // On every quality, phones included (a smaller ring on Low). plantUnder is pure (tested).
 import * as THREE from '../vendor/three.module.min.js';
-import { wind, softNormals } from './world.js';
+import { wind } from './world.js';
+import { fernGeometry, shrubGeometry, wearFoliage, foliageParams } from './foliage.js';
 
 export const C = 16;
 // R: ring radius (m), S: planting grid (m; one site per S x S, jittered)
@@ -71,76 +72,10 @@ export function plantUnder(w, ci, cj, S, size = C) {
   return { ferns: new Float32Array(ferns), shrubs: new Float32Array(shrubs), incomplete };
 }
 
-// ---------- geometry (unit size; instances scale it) ----------
-const lin = (hex) => { const c = new THREE.Color(hex); return [c.r, c.g, c.b]; };
-const mixc = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
-export const FERN = { FRONDS: 7, SEG: 3, LEN: 0.95, RISE: 0.42, WIDTH: 0.13 };
-// A sword fern: fronds arching up and out from a crown and drooping at the tips, each a tapered blade with a
-// saw-toothed edge (the pinnae). Drawn two-sided by the material.
-export function fernGeometry() {
-  const pos = [], col = [], nrm = [];
-  const base = lin('#1f3a17'), mid = lin('#2f5a22'), tip = lin('#5c8a36');
-  for (let f = 0; f < FERN.FRONDS; f++) {
-    const a = f * 2.399 + 0.4, ca = Math.cos(a), sa = Math.sin(a);
-    const len = FERN.LEN * (0.78 + ((f * 5) % 7) * 0.05), rise = FERN.RISE * (0.8 + ((f * 3) % 5) * 0.1);
-    // centreline: out along a, up in an arch, the tip sagging
-    const P = [], W = [];
-    for (let k = 0; k <= FERN.SEG; k++) {
-      const t = k / FERN.SEG;
-      P.push([ca * len * t, rise * Math.sin(Math.PI * 0.62 * t) * (1.15 - 0.4 * t), sa * len * t]);
-      W.push(FERN.WIDTH * Math.sin(Math.PI * Math.min(1, 0.15 + t)) * (k % 2 ? 1.25 : 0.8));   // toothed: wide, narrow, wide
-    }
-    const sx = -sa, sz = ca;   // across the frond (horizontal)
-    for (let k = 0; k < FERN.SEG; k++) {
-      const t0 = k / FERN.SEG, t1 = (k + 1) / FERN.SEG;
-      const p0 = P[k], p1 = P[k + 1], w0 = W[k], w1 = k + 1 === FERN.SEG ? 0 : W[k + 1];
-      const L0 = [p0[0] + sx * w0, p0[1] - 0.02, p0[2] + sz * w0], R0 = [p0[0] - sx * w0, p0[1] - 0.02, p0[2] - sz * w0];
-      const L1 = [p1[0] + sx * w1, p1[1] - 0.02, p1[2] + sz * w1], R1 = [p1[0] - sx * w1, p1[1] - 0.02, p1[2] - sz * w1];
-      const c0 = mixc(mixc(base, mid, Math.min(1, t0 * 2)), tip, Math.max(0, t0 - 0.4)), c1 = mixc(mixc(base, mid, Math.min(1, t1 * 2)), tip, Math.max(0, t1 - 0.4));
-      // the blade folds a little along its rib (a shallow V): normals lean out to each side
-      for (const [tri, side] of [[[p0, L0, p1], 1], [[p1, L0, L1], 1], [[p0, p1, R0], -1], [[p1, R1, R0], -1]]) {
-        for (const v of tri) {
-          pos.push(...v);
-          const cc = v === p0 || v === L0 || v === R0 ? c0 : c1; col.push(...cc);
-          const nx = sx * side * 0.35, nz = sz * side * 0.35; const l = Math.hypot(nx, 1, nz); nrm.push(nx / l, 1 / l, nz / l);
-        }
-      }
-    }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
-  g.computeBoundingSphere();
-  return g;
-}
-// A shrub: a few leafy masses (huckleberry, salal) round a shaded core, wider than tall, ~1 m at scale 1.
-export const SHRUB = { BLOBS: [[0, 0.42, 0, 0.5], [0.38, 0.32, 0.12, 0.36], [-0.3, 0.3, -0.22, 0.38], [0.05, 0.3, 0.4, 0.33]] };
-export function shrubGeometry() {
-  const dark = lin('#1c3316'), leaf = lin('#355d24'), lit = lin('#6c9440');
-  const parts = SHRUB.BLOBS.map(([x, y, z, r], i) => {
-    const g = new THREE.IcosahedronGeometry(r, 0), P = g.attributes.position;
-    for (let k = 0; k < P.count; k++) { const j = 1 + 0.14 * Math.sin(P.getX(k) * 9.1 + i) * Math.cos(P.getZ(k) * 7.3 - i); P.setXYZ(k, P.getX(k) * j, P.getY(k) * j * 0.8, P.getZ(k) * j); }
-    g.translate(x, y, z); g.computeVertexNormals();
-    const col = new Float32Array(P.count * 3);
-    for (let k = 0; k < P.count; k++) { const up = (P.getY(k) - 0.1) / 0.7, out = Math.hypot(P.getX(k), P.getZ(k)) / 0.7; const c = mixc(mixc(dark, leaf, clamp01(0.3 + up * 0.7)), lit, clamp01(up * 0.4 + out * 0.15)); col.set(c, k * 3); }
-    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    // lit as one soft mass, not as facets
-    return softNormals(g, (px, py, pz) => [px, (py - 0.3) / 0.7, pz], 0.75);
-  });
-  const pos = [], col = [], nrm = [];
-  for (const g of parts) { pos.push(...g.attributes.position.array); col.push(...g.attributes.color.array); nrm.push(...g.attributes.normal.array); }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
-  g.computeBoundingSphere();
-  return g;
-}
-
 function plantMaterial(radius, fern) {
-  const m = new THREE.MeshLambertMaterial({ vertexColors: true, side: fern ? THREE.DoubleSide : THREE.FrontSide });
+  const m = new THREE.MeshLambertMaterial(foliageParams(false));
   m.onBeforeCompile = (sh) => {
+    wearFoliage(sh);
     sh.uniforms.uWind = wind; sh.uniforms.uR = radius;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWind;\nuniform float uR;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -155,7 +90,7 @@ function plantMaterial(radius, fern) {
           transformed *= clamp((uR - gd) / 8.0, 0.0, 1.0);
         #endif`);
   };
-  m.customProgramCacheKey = () => (fern ? 'dirtline-fern' : 'dirtline-shrub');
+  m.customProgramCacheKey = () => (fern ? 'dirtline-fern2' : 'dirtline-shrub2');
   return m;
 }
 
@@ -166,11 +101,13 @@ export class Understory {
     this.mats = [plantMaterial(this.radius, true), plantMaterial(this.radius, false)];
     this.meshes = []; this.chunks = new Map(); this.cx = this.cz = Infinity; this.dirty = false; this.counts = [0, 0];
   }
-  setQuality(name) {
+  // smooth: the frame has MSAA (src/foliage.js foliageParams)
+  setQuality(name, smooth = false) {
     const q = UNDER[name] || null;
     if (q === this.q) return;
     this.clear(); this.q = q;
     if (!q) return;
+    for (const m of this.mats) if (m.alphaToCoverage !== smooth) { m.alphaToCoverage = smooth; m.needsUpdate = true; }
     this.radius.value = q.R;
     const sites = Math.PI * ((q.R + C) / q.S) ** 2;
     this.meshes = [0.45, 0.3].map((share, k) => {

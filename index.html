@@ -47,6 +47,8 @@
 <link rel="modulepreload" href="src/night.js">
 <link rel="modulepreload" href="src/portal.js">
 <link rel="modulepreload" href="src/cloudshade.js">
+<link rel="modulepreload" href="src/eye.js">
+<link rel="modulepreload" href="src/foliage.js">
 <link rel="modulepreload" href="src/forest.js">
 <link rel="modulepreload" href="src/detail.js">
 <link rel="modulepreload" href="src/rocks.js">
@@ -397,6 +399,9 @@ body:not(.touch) .keys .tonly{display:none}
 #bTuck{right:calc(132px + var(--sar));bottom:calc(106px + var(--sab));width:58px;height:58px;font-size:15px}
 body.touch #speedo{left:50%;transform:translateX(-50%);bottom:calc(14px + var(--sab));padding:6px 14px;gap:10px}
 body.touch #speed{font-size:40px}
+/* held sideways, the bottom middle is where the bike is drawn: the speed sits beside the steering pad instead */
+@media (orientation:landscape){body.touch #speedo{left:calc(184px + var(--sal));transform:none}}
+@media (orientation:landscape) and (max-height:500px){body.touch #speedo{left:calc(162px + var(--sal))}}
 body.touch #speedo .stat{display:none}
 body.touch #mini{width:110px;height:110px;top:calc(70px + var(--sat));bottom:auto}
 body.touch #prompt{bottom:calc(190px + var(--sab))}

@@ -78,12 +78,13 @@ export class Forest {
     const max = Math.ceil((Math.PI * (quality.R + CHUNK) ** 2) / (quality.S * quality.S));
     // full-detail trees within NEAR of the rider, the light versions (a third of the triangles) beyond
     this.near = quality.R * 0.5;
-    this.meshes = [geos.conifer, geos.broad, geos.coniferLo, geos.broadLo].map((g, k) => {
+    this.meshes = [geos.coniferHero, geos.broadHero, geos.conifer, geos.broad].map((g, k) => {
       const kind = k & 1, near = k < 2, share = (near ? 0.3 : 0.8) * (kind ? 0.55 : 1);
       const im = new THREE.InstancedMesh(g, mat, Math.ceil(max * share));
       im.count = 0; im.frustumCulled = false; im.castShadow = false; im.receiveShadow = false;
       im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       im.setColorAt(0, new THREE.Color(1, 1, 1)); im.instanceColor.setUsage(THREE.DynamicDrawUsage);
+      im.renderOrder = -0.9 + k * 0.01;   // first of all, the nearest ones ahead (src/world.js DRAW)
       root.add(im);
       return im;
     });

@@ -1,0 +1,94 @@
+// Needles, leaves and fronds (src/foliage.js): the painted texture, the tree shapes against the outline the shadows
+// and labels use, and the window that keeps the rider in sight.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { FOL, foliageLevels, coverOf, SPRUCE, spruceRadius, LEAFY, sphereDirs, inCrown, SEE_GLSL, WINDOW, setSee, seeHole, SEE, fernGeometry, shrubGeometry } from '../src/foliage.js';
+import { treeGeometries } from '../src/world.js';
+import { CROWN } from '../src/treeshade.js';
+
+const G = treeGeometries(), tris = (g) => g.attributes.position.count / 3;
+const verts = (g) => { const P = g.attributes.position, F = g.attributes.aFol; return Array.from({ length: P.count }, (_, i) => ({ x: P.getX(i), y: P.getY(i), z: P.getZ(i), u: F.getX(i), v: F.getY(i), k: F.getZ(i) })); };
+const REGIONS = { needle: FOL.NEEDLE, leaf: FOL.LEAF, fern: FOL.FERN };
+
+test('texture: far away a branch keeps as much leaf as close up (no crowns thinning to twigs or filling in solid)', () => {
+  const L = foliageLevels();
+  assert.equal(L.length, FOL.LEVELS);
+  L.forEach((l, i) => assert.equal(l.width, FOL.SIZE >> i));
+  for (const [name, r] of Object.entries(REGIONS)) {
+    const c = L.map((l) => coverOf(l.data, l.width, r.map((v) => v * l.width)));
+    assert.ok(c[0] > 0.2 && c[0] < 0.95, `${name}: ${c[0].toFixed(2)} covered`);
+    // down to 16 px a side (level 5) the cut-out covers the same share
+    for (let i = 1; i <= 4; i++) assert.ok(Math.abs(c[i] - c[0]) < 0.08, `${name} level ${i}: ${c[i].toFixed(3)} vs ${c[0].toFixed(3)}`);
+  }
+});
+
+test('texture: the needle strip wraps round a whorl without a seam', () => {
+  const px = foliageLevels()[0].data, n = FOL.SIZE, h = n * (FOL.NEEDLE[3] - FOL.NEEDLE[1]);
+  const diff = (a, b) => { let d = 0; for (let y = 0; y < h; y++) d += Math.abs(px[(y * n + a) * 4 + 3] - px[(y * n + b) * 4 + 3]); return d / h; };
+  let mean = 0; for (let x = 0; x < n - 1; x++) mean += diff(x, x + 1) / (n - 1);
+  assert.ok(diff(n - 1, 0) < mean * 3 + 1, `across the seam ${diff(n - 1, 0).toFixed(1)}, elsewhere ${mean.toFixed(1)}`);
+});
+
+test('every textured corner reads from one part of the texture, inside its edges', () => {
+  for (const [name, g] of Object.entries({ ...G, fern: fernGeometry(), shrub: shrubGeometry() })) {
+    const V = verts(g);
+    for (let i = 0; i < V.length; i += 3) {
+      const T = V.slice(i, i + 3);
+      assert.ok(T.every((q) => q.k === T[0].k) && [-1, 0, 1].includes(T[0].k), `${name}: one kind per triangle`);
+      if (T[0].k !== 1) continue;
+      // needles repeat round the whorl (u wraps); the others stay in their box
+      assert.ok(Object.values(REGIONS).some((r) => T.every((q) => (r === FOL.NEEDLE || (q.u >= r[0] && q.u <= r[2])) && q.v >= r[1] && q.v <= r[3])), `${name}: triangle ${i / 3}`);
+    }
+    const N = g.attributes.normal;
+    for (let i = 0; i < N.count; i++) assert.ok(Math.abs(Math.hypot(N.getX(i), N.getY(i), N.getZ(i)) - 1) < 1e-3, `${name}: unit normals`);
+  }
+});
+
+test('tree budgets: thousands are drawn, so near ones stay cheap and far ones tiny', () => {
+  for (const [k, max] of Object.entries({ coniferHero: 240, broadHero: 200, conifer: 60, broad: 70, coniferLo: 30, broadLo: 30, coniferFar: 10, broadFar: 8 })) assert.ok(tris(G[k]) <= max, `${k}: ${tris(G[k])} triangles`);
+});
+
+test('the drawn crowns fit the outline that shadows, labels and hits use', () => {
+  for (const k of ['coniferHero', 'conifer', 'coniferLo']) {
+    let top = 0, low = Infinity, reach = 0;
+    for (const q of verts(G[k])) if (q.k === 1) { top = Math.max(top, q.y); low = Math.min(low, q.y); const y = Math.max(SPRUCE.BASE, Math.min(SPRUCE.TOP - 1.5, q.y)); reach = Math.max(reach, Math.hypot(q.x, q.z) / spruceRadius(y)); }
+    assert.ok(top > SPRUCE.TOP - 0.6 && top <= SPRUCE.TOP + 1e-6 && low > 1.2 && low < SPRUCE.BASE + 0.3, `${k}: crown ${low.toFixed(2)} to ${top.toFixed(2)} m`);
+    assert.ok(reach > 0.9 && reach < 1.5, `${k}: ${reach.toFixed(2)} x the outline`);
+  }
+  for (const k of ['broadHero', 'broad']) {
+    const L = verts(G[k]).filter((q) => q.k === 1), e = L.map((q) => Math.sqrt((q.x ** 2 + q.z ** 2) / LEAFY.R[0] ** 2 + ((q.y - LEAFY.C[1]) / LEAFY.R[1]) ** 2)).sort((a, b) => a - b);
+    assert.ok(e[Math.floor(e.length * 0.9)] < 1.3 && e.at(-1) < 1.7 && e.at(-1) > 0.9, `${k}: 90% within ${e[Math.floor(e.length * 0.9)].toFixed(2)}, furthest ${e.at(-1).toFixed(2)}`);
+  }
+  // the shadow's discs are the same shapes
+  for (const [y, r] of CROWN[0].disc.slice(0, -1)) { assert.ok(inCrown(r * 0.95, y, 0), `spruce disc at ${y}`); }
+  for (const [y, r] of CROWN[1].disc) { assert.ok(inCrown(r * 0.95, y, 0), `leafy disc at ${y}`); assert.ok(!inCrown(LEAFY.R[0] + 1, y, 0)); }
+  assert.ok(!inCrown(0.5, 1, 0) && !inCrown(0, SPRUCE.TOP + 0.1, 0));
+  for (let y = SPRUCE.BASE; y < SPRUCE.TOP; y += 0.5) assert.ok(spruceRadius(y + 0.5) < spruceRadius(y), 'narrows all the way up');
+});
+
+test('leaf sprays: unit directions, spread round the lobe', () => {
+  const D = sphereDirs(11);
+  for (const d of D) assert.ok(Math.abs(Math.hypot(...d) - 1) < 1e-9);
+  for (const [sx, sz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) assert.ok(D.some((d) => d[0] * sx + d[2] * sz > 0.4), `one faces ${sx},${sz}`);
+});
+
+test('keeping the rider in sight: branches in the way dissolve, the forest beside and behind does not', () => {
+  setSee({ x: 100, y: 50, z: 20 }, { x: 100, y: 49, z: 14 });   // 6 m ahead of the camera, 1 m lower
+  assert.deepEqual([...SEE], [0, -1, -6, 1]);
+  const gone = 1 - WINDOW.KEEP;
+  assert.ok(Math.abs(seeHole([0, -0.5, -3]) - gone) < 1e-6, 'half way to the rider: dissolved');
+  assert.equal(seeHole([2, -0.5, -3]), 0, '2 m to the side: solid');
+  assert.equal(seeHole([0, -1.2, -7.5]), 0, 'behind the rider: solid');
+  assert.equal(seeHole([0, -5, -30]), 0, 'the forest ahead: solid');
+  assert.ok(Math.abs(seeHole([0.3, 0.2, 0.4]) - gone) < 1e-6, 'against the lens, any side: dissolved');
+  assert.equal(seeHole([0, 0, 3]), 0);
+  // no popping: moving a branch through the edge changes it a little at a time
+  let last = seeHole([0, -0.5, -3]);
+  for (let x = 0; x <= 2.5; x += 0.02) { const v = seeHole([x, -0.5, -3]); assert.ok(Math.abs(v - last) < 0.06 && v <= last + 1e-9, `at ${x}`); last = v; }
+  // a camera on the rider (helmet cam) still works, and off is off
+  setSee({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 });
+  assert.ok(Number.isFinite(seeHole([1, 1, 1])) && seeHole([5, 0, 0]) === 0);
+  setSee({ x: 0, y: 0, z: 0 }, null); assert.equal(seeHole([0, 0, -0.5]), 0);
+  // the shader uses the same numbers
+  for (const v of [WINDOW.IN, WINDOW.OUT, ...WINDOW.END, ...WINDOW.LENS, 1 - WINDOW.KEEP]) assert.ok(SEE_GLSL.includes(v.toFixed(2)), `${v}`);
+});

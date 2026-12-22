@@ -6,6 +6,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import '../src/cloudshade.js';
 import { installTerrainShade } from '../src/terrainshade.js';
 import { TSH, CROWN, castPoint, OccField, GroundGrid, treeShadeAt, TreeShade, installTreeShade, TREE_TEX, TREE_R, TREE_S } from '../src/treeshade.js';
+import { SPRUCE } from '../src/foliage.js';
 
 const flat = () => 0;
 const unit = (x, y, z) => { const l = Math.hypot(x, y, z); return { x: x / l, y: y / l, z: z / l }; };
@@ -17,6 +18,7 @@ function field(trees, sun, ground = flat, n = 128) {
 }
 const flatGrid = (n = 128) => { const G = new GroundGrid(n / 4 + 1, TSH.GCELL, -n * TSH.CELL / 2, -n * TSH.CELL / 2); G.h.fill(0); return G; };
 
+const TOP = SPRUCE.TOP;
 test('castPoint: a point h up throws its shadow h x (sun run) away from the sun on flat ground', () => {
   // sun 45 degrees up from +x: run 1
   let [gx, gz, h] = castPoint(0, 10, 0, 1, 0, flat, 0);
@@ -49,24 +51,24 @@ test('a conifer at high sun: shade pooled under the crown, its edge at the crown
 });
 
 test('the shadow falls away from the sun and is as long as the tree x the sun\'s run', () => {
-  // sun 45 degrees from +x: the 9.2 m spruce's tip lands 9.2 m toward -x
+  // sun 45 degrees from +x: the 12.6 m spruce's tip lands 12.6 m toward -x
   const F = field([[0, 0, 1, 0]], unit(1, 1, 0)), at = (x) => F.sample(F.sun, x, 0.25);
   assert.ok(at(-5) > 0.6, `mid-crown shadow ${at(-5)}`);
   assert.ok(at(3) < 0.02, `sun side ${at(3)}`);
-  assert.ok(at(-11) < 0.05, `past the tip ${at(-11)}`);
+  assert.ok(at(-TOP - 1) < 0.05 && at(-TOP + 2) > 0.1, `the tip ${at(-TOP + 2)}, past it ${at(-TOP - 1)}`);
   // lower sun: longer
   const G = field([[0, 0, 1, 0]], unit(2, 1, 0)), bt = (x) => G.sample(G.sun, x, 0.25);
-  assert.ok(bt(-14) > 0.4 && at(-14) < 0.01, `30 degrees down: ${bt(-14)} vs ${at(-14)}`);
+  assert.ok(bt(-18) > 0.4 && at(-18) < 0.01, `27 degrees up: ${bt(-18)} vs ${at(-18)}`);
   // a bigger tree (scale 1.3): longer again
   const H = field([[0, 0, 1.3, 0]], unit(1, 1, 0));
-  assert.ok(H.sample(H.sun, -10.5, 0.25) > 0.3 && at(-10.5) < 0.1);
+  assert.ok(H.sample(H.sun, -TOP - 1, 0.25) > 0.3);
 });
 
 test('a broadleaf\'s round crown shades a round patch off its trunk; the trunk a thin line', () => {
   const F = field([[0, 0, 1, 1]], unit(1, 1, 0)), at = (x, z) => F.sample(F.sun, x, z);
-  // crown centre 5.3 up: its shadow centred 5.3 m toward -x
-  assert.ok(at(-5.3, 0.25) > 0.7, `crown ${at(-5.3, 0.25)}`);
-  assert.ok(at(-5.3, 2.8) < 0.15, `beside the crown ${at(-5.3, 2.8)}`);
+  // crown centre 6.2 up: its shadow centred 6.2 m toward -x
+  assert.ok(at(-6.2, 0.25) > 0.7, `crown ${at(-6.2, 0.25)}`);
+  assert.ok(at(-6.2, 3.1) < 0.15, `beside the crown ${at(-6.2, 3.1)}`);
   // the trunk's stripe between the foot and the crown, narrow
   assert.ok(at(-1.25, 0) > 0.3, `trunk ${at(-1.25, 0)}`);
   assert.ok(at(-1.25, 1.25) < 0.05, `beside the trunk ${at(-1.25, 1.25)}`);
@@ -76,7 +78,7 @@ test('higher branches cast softer edges (the sun\'s penumbra)', () => {
   // a wide transition at the crown's top shadow vs at its foot: count partly-shaded texels across each
   const F = field([[0, 0, 1.2, 0]], unit(1, 1, 0));
   const across = (x) => { let k = 0; for (let z = -6; z <= 6; z += 0.05) { const v = F.sample(F.sun, x, z); if (v > 0.05 && v < 0.75) k++; } return k; };
-  assert.ok(across(-0.6 * 9.2) > across(-0.2 * 9.2) * 0.9, 'edges are at least as soft higher up');
+  assert.ok(across(-1.2 * 7.8) > across(-1.2 * 3.5) * 0.9, 'edges are at least as soft higher up');
 });
 
 test('two crowns overlapping shade more than one (light through both)', () => {

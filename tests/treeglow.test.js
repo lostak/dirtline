@@ -26,9 +26,9 @@ test('tree glow: taken from the sun inside the light loop, after every shade, on
   // the material: hook, rim-weighted add with the same constants, its own program
   const m = treeMaterial(), sh = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader };
   m.onBeforeCompile(sh);
-  assert.ok(sh.fragmentShader.includes(line) && sh.fragmentShader.includes('tLeaf = leafy;'));
-  assert.ok(sh.fragmentShader.includes(`vec3(${TREE_GLOW.TINT.map((v) => v.toFixed(2)).join(', ')}) * ${TREE_GLOW.K.toFixed(2)} * tLeaf`));
+  assert.ok(sh.fragmentShader.includes(line) && !sh.fragmentShader.includes('tLeaf'));
+  assert.ok(sh.fragmentShader.includes(`vec3(${TREE_GLOW.TINT.map((v) => v.toFixed(2)).join(', ')}) * ${TREE_GLOW.K.toFixed(2)} * leafy`));
   assert.ok(sh.fragmentShader.includes(`(${TREE_GLOW.EDGE.toFixed(2)} + ${(1 - TREE_GLOW.EDGE).toFixed(2)} * pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 2.0))`));
   assert.ok(sh.fragmentShader.indexOf('outgoingLight += tTrans') < sh.fragmentShader.indexOf('#include <opaque_fragment>'));
-  assert.equal(m.customProgramCacheKey(), 'dirtline-tree3');
+  assert.equal(m.customProgramCacheKey(), 'dirtline-tree4');
 });
