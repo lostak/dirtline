@@ -3,8 +3,10 @@ import * as THREE from '../vendor/three.module.min.js';
 import { baseFov, createScene, setHazeEdge, setHazeBase, HAZE, HAZE_EDGE } from './scene.js';
 import { easeEdge } from './farview.js';
 import { TerrainShade } from './terrainshade.js';
+import { TreeShade } from './treeshade.js';
 import { makeFrame, clamp, wrapAngle } from './geo.js';
 import { Loader, overpass, IMAGERY } from './loader.js';
+import { bakedList, creditsAt } from './baked.js';
 import { loadAreaFromTiles } from './osmtiles.js';
 import { Board, riderName, NAME_RE, LEADERBOARDS_LIVE, packGhost, unpackGhost } from './online.js';
 import { route, submitFor, allowMenu } from './keys.js';
@@ -12,7 +14,7 @@ import { TrailMap } from './trailmap.js';
 import { World, QUALITY, areaSteps, warmGround } from './world.js';
 import { areaQuery, parseArea, DIFF } from './trails.js';
 import { newBike, step, placeBike, forwardOf, TUNING, SUSP, blendPose, drawYaw, drawPitch, WEATHER } from './bike.js';
-import { buildRider, poseRider, crashEase } from './model.js';
+import { buildRider, poseRider, crashEase, setRiderLights } from './model.js';
 import { ChaseRig, HelmetRig, lineOfSight } from './camrig.js';
 import { mergeRoutes, listRoutes, routeStats, Run, Records, fmtTime, ghostAt, encodeGhost, decodeGhost, medalTimes, medalFor, MEDALS } from './runs.js';
 import { Globe } from './globe.js';
@@ -25,7 +27,13 @@ import { Post } from './post.js';
 let post = null;
 import { Dust, Tracks } from './fx.js';
 import { Rain, RAIN, WET, tickWeather, kickup } from './rain.js';
+import { Birds } from './birds.js';
+import { valleyFloor, easeFloor, setMistFloor, tickMist } from './mist.js';
 import { Grass } from './grass.js';
+import { Understory } from './understory.js';
+import { effectiveQuality, migrateQuality, AutoGuard, stepDown } from './gpu.js';
+import { liveLight, fetchWeather, LIVE } from './live.js';
+import { Headlamp } from './night.js';
 import { PeakLabels, labelReach } from './peaks.js';
 import { Together } from './together.js';
 import { Progress, GEAR, gearItem } from './progress.js';
@@ -37,12 +45,34 @@ import { cellOf } from './crew.js';
 import { dayKey, dailySpot, dailyRoute, dailyBoard, msToNextDay, dailyCondition, dailyOpen, dailyNumber, dailyShareText, dailyStreak, monthOf, fmtDay } from './daily.js';
 import { dailyPanelHtml, dailyResultHtml } from './dailyview.js';
 import { startSW } from './swclient.js';
+import { portalName, portalFromPage, PortalSdk, loadSdk } from './portal.js';
 import { Recorder, Player, camAt, CAMS, CAM_NAME, photoScale, photoName, photoCaption, fmtClock } from './replay.js';
 
 const $ = (id) => document.getElementById(id);
 // load timeline: performance marks dl:* (tests/browser/load.smoke.mjs reads them; F3 shows the last ride's)
 const mark = (n) => { try { performance.mark('dl:' + n); } catch { /* old browsers */ } };
 mark('main');
+// a game portal's build (src/portal.js): its SDK, its rules. null on the game's own site
+const PORTAL = portalFromPage();
+const portalSdk = new PortalSdk(null);
+const portalUp = PORTAL ? loadSdk(PORTAL).then((sdk) => { portalSdk.sdk = sdk; return portalSdk.init(); }) : Promise.resolve(false);
+document.body.classList.toggle('portal', !!PORTAL);
+let adPause = false;   // a portal ad is playing: the ride waits, the sound is off
+// a link into the game with these query params: on a portal, its own invite link (the game runs in its frame)
+// (a plain object keeps the old daily-link spelling: `at` as written, other values URI-encoded)
+function gameLink(params) {
+  const q = params instanceof URLSearchParams ? params : null;
+  const pairs = q ? [...q] : Object.entries(params);
+  if (PORTAL) { const l = portalSdk.inviteLink(Object.fromEntries(pairs)); if (l) return l; }
+  const search = q ? `${q}` : pairs.map(([k, v]) => `${k}=${k === 'at' ? v : encodeURIComponent(v)}`).join('&');
+  return `${location.origin}${location.pathname}?${search}`;
+}
+// an ad at a natural break (portals only, at most every few minutes), then go on
+function adBreak(then) {
+  if (!PORTAL || !portalSdk.ready) { then(); return; }
+  portalSdk.midgame({ pause: () => { adPause = true; sound.sleep(); }, resume: () => { adPause = false; sound.rouse(); } }).then(() => then());
+}
+const soundWanted = () => settings.sound === '1' && !portalSdk.muted;
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const RADIUS = 5000;
 const TILE_RADIUS = 4500;   // vector-tile fallback: ~40 z14 tiles
@@ -52,22 +82,54 @@ const isTouch = matchMedia('(pointer:coarse)').matches || 'ontouchstart' in wind
 document.body.classList.toggle('touch', isTouch);
 
 // ---------- settings ----------
-const autoQuality = () => {
-  if (isTouch) return (navigator.deviceMemory || 4) >= 6 && Math.min(screen.width, screen.height) >= 600 ? 'medium' : 'low';
-  return (navigator.hardwareConcurrency || 4) >= 8 ? 'high' : 'medium';
-};
-const settings = Object.assign({ frame: 'orange', jersey: 'blue', quality: autoQuality(), assist: '1', autoLevel: '1', units: /US|LR|MM/.test(navigator.language || '') ? 'imperial' : 'metric', imagery: 'esri', sound: '1', rumble: '1', fps: '0', tutDone: '', online: '1', rider: '', light: 'day', cam: 'mid', peaks: '1', helmet: 'white', rims: 'alloy' },
-  JSON.parse(localStorage.getItem('dirtline:settings') || '{}'));
-if (!settings.rider || !NAME_RE.test(settings.rider)) settings.rider = riderName();
+// the device, for Graphics on Auto (src/gpu.js); its GPU's name is filled in once the renderer is up
+// on a portal the player's cloud save comes down before the game reads its saves (the SDK answers in well under
+// a second there; a blocked or slow one is given up on at ADS.INIT_MS)
+if (PORTAL) { await portalUp.catch(() => false); portalSdk.mirror(localStorage); }
+const DEV = { touch: isTouch, memory: navigator.deviceMemory, cores: navigator.hardwareConcurrency, screenMin: Math.min(screen.width, screen.height), renderer: '' };
+const settings = Object.assign({ frame: 'orange', jersey: 'blue', quality: 'auto', assist: '1', autoLevel: '1', units: /US|LR|MM/.test(navigator.language || '') ? 'imperial' : 'metric', imagery: 'esri', sound: '1', rumble: '1', fps: '0', tutDone: '', online: '1', rider: '', light: 'day', cam: 'mid', peaks: '1', helmet: 'white', rims: 'alloy' },
+  migrateQuality(JSON.parse(localStorage.getItem('dirtline:settings') || '{}'), DEV));
+let riderRenamed = false;   // the player typed a name this session
+const namedBefore = !!settings.rider && NAME_RE.test(settings.rider);
+if (!namedBefore) settings.rider = riderName();
+// a portal player without a rider name of their own rides under their portal account name
+if (PORTAL && !namedBefore) portalSdk.username().then((n) => { const v = n && portalName(n); if (v && !riderRenamed) { settings.rider = v; saveSettings(); } });
+if (PORTAL) settings.imagery = PORTAL.imagery;
+// baked spot photos (portal imagery, src/baked.js): the index comes down once, early, with the rest of the boot
+const bakedIdx = IMAGERY[settings.imagery] && IMAGERY[settings.imagery].baked ? fetchJson(IMAGERY[settings.imagery].baked, 15000).catch(() => null) : null;
 const board = new Board({ enabled: () => settings.online === '1', name: () => settings.rider });
 const saveSettings = () => localStorage.setItem('dirtline:settings', JSON.stringify(settings));
 const applyTuning = () => { TUNING.assist = settings.assist === '1' ? 1 : 0; TUNING.autoLevel = settings.autoLevel === '1' ? 1 : 0; };
 applyTuning();
 
+// ---------- light ----------
+// The ride's light: a daily's own, the chosen preset, or Live (src/live.js: the real sun over this place now, and
+// its weather). p: the place being ridden (null on the map: Live shows a clear day there). say: tell the rider.
+const live = { wx: null, wxAt: 0, wxFor: '', at: 0, asking: false };
+function setLight(p, say = false) {
+  if (p && p.daily) { S.setLight(dailyCondition(p.daily).light); return; }
+  if (settings.light !== 'live') { S.setLight(settings.light); return; }
+  if (!p) { S.setLight('day'); return; }
+  const key = `${p.lat.toFixed(2)},${p.lon.toFixed(2)}`, now = Date.now();
+  const r = liveLight(S.LIGHTS, p.lat, p.lon, now, live.wxFor === key ? live.wx : null);
+  S.setLight(r.name, r.L); live.at = now;
+  if (say) toast(`Live light: ${r.name === 'rain' ? 'raining there now' : r.name === 'overcast' ? 'cloudy there now' : r.name === 'night' ? `night there${r.moon && r.moon.el > 0 ? `, ${moonWord(r.moon.illum)} up` : ', no moon'}: lamp on` : r.el < 0 ? 'after sunset there' : r.name === 'golden' ? 'golden hour there' : r.name === 'dusk' ? 'dusk there' : 'daylight there'}`, 3000);
+  // the weather there, read now and every quarter hour; the light follows when it lands
+  if ((live.wxFor !== key || now - live.wxAt > LIVE.WEATHER) && !live.asking) {
+    live.asking = true; live.wxAt = now;
+    fetchWeather(p.lat, p.lon).then((w) => { live.asking = false; live.wx = w; live.wxFor = key; if (ride && ride.place === p && settings.light === 'live') setLight(p, say && !!w && (rainyOrGrey(w))); });
+  }
+}
+const moonWord = (k) => (k > 0.94 ? 'full moon' : k > 0.6 ? 'bright moon' : k > 0.35 ? 'half moon' : 'thin moon');
+const rainyOrGrey = (w) => w.code >= 45 || (w.cloud || 0) >= LIVE.CLOUDY[0];
 // ---------- renderer ----------
 const S = createScene($('c'), { antialias: !isTouch });
-S.setLight(settings.light);
-let Q = QUALITY[settings.quality] || QUALITY.medium;
+setLight(null);
+try { const gl = S.renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info'); DEV.renderer = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || ''); } catch { /* no name: an unknown GPU */ }
+// QN: the quality in force (the chosen one, or Auto's pick for this device); Q: its settings
+let QN = effectiveQuality(settings.quality, DEV, settings.autoCap);
+let Q = QUALITY[QN] || QUALITY.medium;
+const autoGuard = new AutoGuard();
 const scaler = new ResScaler({ min: 0.55 });
 const resize = () => S.resize(Q.dpr * scaler.scale);
 addEventListener('resize', () => { resize(); globe && globe.resize(); });
@@ -77,7 +139,7 @@ const loader = new Loader({ parallel: isTouch ? 4 : 6 });
 const sound = new Sound().bindPage();
 // game controllers: polled every frame; rumble and phone buzz on landings, crashes and bottom-outs
 const pad = new Pad();
-addEventListener('gamepadconnected', () => { toast('Controller connected', 1800); sound.wake(settings.sound === '1'); });
+addEventListener('gamepadconnected', () => { toast('Controller connected', 1800); sound.wake(soundWanted()); });
 addEventListener('gamepaddisconnected', () => { if (!pad.current()) toast('Controller disconnected', 1800); });
 function feel(ev) {
   sound.event(ev);
@@ -90,9 +152,13 @@ const records = new Records();
 // records follow a trail's name, so they survive switching between map sources (ids differ)
 const routeKey = (r) => (r.name ? `${r.kind}:${r.name.toLowerCase()}` : r.id);
 const dust = new Dust(S.scene);
+const headlamp = new Headlamp();   // the rider's helmet lamp after dark (src/night.js)
 const tracks = new Tracks(S.scene);
 const rain = new Rain(S.scene, RAIN.N.high);
+const birds = new Birds(S.scene);
+const birdLight = { sun: S.sun, hemi: S.hemi, fog: S.scene.fog, sunDir: S.sunDir, camera: S.camera, height: innerHeight };
 const grass = new Grass(S.scene);
+const understory = new Understory(S.scene);   // ferns and shrubs on the forest floor and beside the trails
 const peakLabels = new PeakLabels($('peaks'));   // named summits on the skyline
 const COLORS = Object.fromEntries(Object.entries(GEAR).map(([k, list]) => [k, Object.fromEntries(list.map((g) => [g.id, g.color]))]));
 // rider progress: achievements, levels, gear. Gear you haven't unlocked (old settings) falls back to the default.
@@ -132,7 +198,7 @@ addEventListener('keydown', (e) => {
   if (r.act === 'held') return;
   if (mode !== 'ride') { if (e.code === 'Escape' && dailyIsOpen()) closeDaily(); return; }
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
-  sound.wake(settings.sound === '1');
+  sound.wake(soundWanted());
   if (replay) {
     // in a replay: Space pause, arrows skip 2 s (Shift: one frame), C camera, F photo, V / Esc back to riding
     if (e.code === 'ArrowLeft') replaySeek(replay.player.t - (e.shiftKey ? 1 / 30 : 2));
@@ -186,7 +252,7 @@ function readInput() {
 // a controller's press-once buttons: Y camera, View replay (like C and V)
 function padActions(gp) {
   if (!gp.camPress && !gp.replayPress) return;
-  sound.wake(settings.sound === '1');
+  sound.wake(soundWanted());
   if (mode !== 'ride' || openPanel || tmap.isOpen) return;
   if (gp.camPress) { if (replay) { if (!replay.shotOpen) setReplayCam(CAMS[(CAMS.indexOf(replay.cam) + 1) % CAMS.length]); } else cycleCam(); }
   if (gp.replayPress) { if (replay) replayBack(); else openReplay(!$('result').classList.contains('hide')); }
@@ -204,12 +270,12 @@ function padActions(gp) {
     const curve = (v) => { const a = Math.max(0, Math.abs(v) - 0.12) / 0.88; return Math.sign(v) * a * a * 0.6 + Math.sign(v) * a * 0.4; };
     touch.x = curve(dx); touch.y = curve(dy); touch.sprint = dy < -0.85;
   };
-  stick.addEventListener('pointerdown', (e) => { id = e.pointerId; stick.setPointerCapture(id); move(e); sound.wake(settings.sound === '1'); });
+  stick.addEventListener('pointerdown', (e) => { id = e.pointerId; stick.setPointerCapture(id); move(e); sound.wake(soundWanted()); });
   stick.addEventListener('pointermove', (e) => { if (e.pointerId === id) move(e); });
   const end = (e) => { if (e.pointerId !== id) return; id = null; knob.style.transform = ''; touch.x = touch.y = 0; touch.sprint = false; };
   stick.addEventListener('pointerup', end); stick.addEventListener('pointercancel', end);
   const hold = (el, key) => {
-    const on = (e) => { e.preventDefault(); touch[key] = true; el.classList.add('on'); sound.wake(settings.sound === '1'); };
+    const on = (e) => { e.preventDefault(); touch[key] = true; el.classList.add('on'); sound.wake(soundWanted()); };
     const off = () => { touch[key] = false; el.classList.remove('on'); };
     el.addEventListener('pointerdown', on); el.addEventListener('pointerup', off); el.addEventListener('pointercancel', off); el.addEventListener('pointerleave', off);
   };
@@ -222,7 +288,7 @@ function padActions(gp) {
 // ---------- picker ----------
 let mode = 'pick', globe = null;
 // the service worker: repeat visits start from cached files and tiles; an update is moved into on the globe
-const sw = startSW({ canReload: () => mode === 'pick' && !openPanel && document.activeElement?.id !== 'q' });
+const sw = PORTAL && !PORTAL.sw ? { check() {}, atGlobe() {} } : startSW({ canReload: () => mode === 'pick' && !openPanel && document.activeElement?.id !== 'q' });
 function showPicker() {
   mode = 'pick';
   for (const id of ['hud', 'touch', 'loading', 'trails', 'settings', 'crew', 'prof', 'replay', 'dailyp']) $(id).classList.add('hide');
@@ -236,7 +302,7 @@ function showPicker() {
     // MapLibre (~280 KB gzipped) is only for this globe: a ride link never loads it (index.html starts it
     // early for the picker)
     globeP ||= mapLibre().then(() => {
-      if (!globe) globe = new Globe($('map'), { onRide: (p) => startRide(p), onStatus: toastPick, onList: (l) => { inView = l; if (tab === 'nearby') renderList(); } });
+      if (!globe) globe = new Globe($('map'), { portal: PORTAL, onRide: (p) => startRide(p), onStatus: toastPick, onList: (l) => { inView = l; if (tab === 'nearby') renderList(); } });
     });
   } else globe.resize();
 }
@@ -319,14 +385,15 @@ const TIPS = [
 ];
 
 async function startRide(p) {
+  rideDrawn = false;
   for (const n of ['ride', 'heights', 'osm', 'trails', 'gate', 'near', 'riding']) try { performance.clearMarks('dl:' + n); } catch { /* fine */ }
   mark('ride');
   // a daily rides only at the day's own park, from the first daily up to today; it brings the day's light
   if (p.daily && !(dailyOpen(p.daily, dayKey()) && (dailySpot(p.daily, FEATURED) || {}).id === p.id)) p.daily = undefined;
-  S.setLight(p.daily ? dailyCondition(p.daily).light : settings.light);
+  setLight(p, true);
   closeDaily();
   mode = 'loading';
-  sound.wake(settings.sound === '1');
+  sound.wake(soundWanted());
   $('rail').classList.add('hide'); $('pickHint').classList.add('hide');
   $('loading').classList.remove('hide'); $('rideNow').classList.add('hide');
   $('loadName').textContent = p.name; $('loadSub').textContent = p.place || '';
@@ -335,15 +402,18 @@ async function startRide(p) {
   stage('Laying out the mountain', 0.05);
   history.replaceState(null, '', `?at=${p.lat.toFixed(5)},${p.lon.toFixed(5)}&n=${encodeURIComponent(p.name)}${p.id ? `&s=${p.id}` : ''}${p.trail ? `&t=${encodeURIComponent(p.trail)}` : ''}${crewCode(p) ? `&crew=${crewCode(p)}` : ''}${p.daily ? `&d=${p.daily}` : ''}`);
 
-  if (world) { world.dispose(); world = null; }
+  if (world) { world.dispose(); world = null; } birds.hide();
   const frame = makeFrame(p.lat, p.lon);
-  hazeNow = HAZE_EDGE; setHazeEdge(HAZE_EDGE); setHazeBase(null);   // a new place starts with the near haze until its far view is in
-  world = new World(S.scene, frame, loader, { quality: Q, imagery: settings.imagery, maxAniso: S.renderer.capabilities.getMaxAnisotropy() });
+  hazeNow = HAZE_EDGE; setHazeEdge(HAZE_EDGE); setHazeBase(null); mistFloor = null; mistWant = null; mistT = 0;   // a new place starts with the near haze until its far view is in
+  const baked = bakedIdx ? bakedList(await bakedIdx, IMAGERY[settings.imagery].baked) : null;
+  if (baked) { const c = creditsAt(baked, p.lat, p.lon, 64000); if (c.length) $('creditOpen').textContent = `Imagery: ${c.map((a) => a.replace(/^Imagery:\s*/, '')).join('; ')}`; }
+  world = new World(S.scene, frame, loader, { quality: Q, imagery: settings.imagery, maxAniso: S.renderer.capabilities.getMaxAnisotropy(), baked });
   world.dressBudget = 12;   // nothing to keep smooth behind the loading screen
-  grass.setQuality(settings.quality); grass.reset(); tracks.reset(); recorder.reset();
+  autoGuard.reset();
+  grass.setQuality(QN); grass.reset(); understory.setQuality(QN); understory.reset(); tracks.reset(); recorder.reset();
   const token = {}; ride = { token, place: p, frame, routes: [], listed: [], run: null, lift: null, cam: 0, startAlt: 0, placeKey: `${p.lat.toFixed(3)},${p.lon.toFixed(3)}` };
   world.update(0, 0);   // the start's ground is asked for now
-  world.onWater = () => grass.reset();          // tufts planted before the lakes were known come out of them
+  world.onWater = () => { grass.reset(); understory.reset(); };          // tufts planted before the lakes were known come out of them
   world.loadWater(p.lat, p.lon);
   peakLabels.set([]);
   world.loadPeaks(p.lat, p.lon).then((pk) => { if (ride && ride.token === token) peakLabels.set(pk); });
@@ -356,7 +426,7 @@ async function startRide(p) {
   let terrainInDone; const terrainIn = new Promise((r) => { terrainInDone = r; });
   const spot = p.id ? findFeatured(p.id) : FEATURED.find((f) => Math.abs(f.lat - p.lat) < 0.01 && Math.abs(f.lon - p.lon) < 0.015);
   const fromSpot = spot ? fetchJson(`data/spots/${spot.id}.json`, 10000).catch(() => null) : Promise.resolve(null);
-  const askOverpass = () => overpass(areaQuery(p.lat, p.lon, RADIUS), { ms: 25000 });
+  const askOverpass = () => (PORTAL && !PORTAL.overpass ? Promise.reject(new Error('no public Overpass on a portal')) : overpass(areaQuery(p.lat, p.lon, RADIUS), { ms: 25000 }));
   const osmP = fromSpot.then((j) => {
     if (j && j.elements && j.elements.length) {
       osm = j; osmSrc = 'baked';
@@ -444,7 +514,7 @@ async function startRide(p) {
     if (n > 6) { toast('The trail map servers are still busy. Free-ride the mountain, or come back in a bit.', 6000); return; }
     setTimeout(() => {
       if (ride?.token !== token || osm) return;
-      const again = n % 2 ? loadAreaFromTiles(p.lat, p.lon, TILE_RADIUS) : overpass(areaQuery(p.lat, p.lon, RADIUS), { ms: 30000 });
+      const again = n % 2 || (PORTAL && !PORTAL.overpass) ? loadAreaFromTiles(p.lat, p.lon, TILE_RADIUS) : overpass(areaQuery(p.lat, p.lon, RADIUS), { ms: 30000 });
       again.then((j) => { if (!osm) { osm = j; osmSrc = n % 2 ? 'tiles' : 'overpass'; applyOsm(); toast('Trails loaded.', 2500); } }).catch(() => retry(n + 1));
     }, 6000 + n * 8000);
   };
@@ -523,13 +593,13 @@ function exitRide() {
   together.stop();
   peakLabels.set([]);
   ride = null;
-  if (world) { world.dispose(); world = null; }
-  grass.reset(); tracks.reset();
+  if (world) { world.dispose(); world = null; } birds.hide();
+  grass.reset(); understory.reset(); tracks.reset();
   if (rider) rider.visible = false;
   if (ghostModel) ghostModel.visible = false;
   $('runBox').classList.add('hide'); $('prompt').classList.add('hide'); $('tut').classList.add('hide');
   history.replaceState(null, '', location.pathname);
-  S.setLight(settings.light);   // a daily's light was only for the daily
+  setLight(null);   // a daily's light was only for the daily
   showPicker();
 }
 $('bExit').onclick = exitRide;
@@ -624,7 +694,7 @@ let nameSyncT = 0;
 $('riderName').addEventListener('input', (e) => {
   const v = e.target.value.trim(), ok = NAME_RE.test(v);
   e.target.classList.toggle('bad', !ok);
-  if (ok) { settings.rider = v; saveSettings(); together.rename(); clearTimeout(nameSyncT); nameSyncT = setTimeout(() => account.sync(false), 1500); }
+  if (ok) { riderRenamed = true; settings.rider = v; saveSettings(); together.rename(); clearTimeout(nameSyncT); nameSyncT = setTimeout(() => account.sync(false), 1500); }
 });
 document.querySelectorAll('.lbset').forEach((e) => e.classList.toggle('hide', !LEADERBOARDS_LIVE));
 function renderSettings() {
@@ -637,10 +707,10 @@ function renderSettings() {
 document.querySelectorAll('[data-set]').forEach((seg) => seg.addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   const k = seg.dataset.set; settings[k] = b.dataset.v; saveSettings(); renderSettings(); applyTuning();
-  if (k === 'light') S.setLight(settings.light);
-  if (k === 'quality') { Q = QUALITY[settings.quality]; scaler.reset(); resize(); S.setShadows(Q.shadows); toast('Graphics change applies to the next place you ride.'); }
+  if (k === 'light') { live.wx = null; live.wxFor = ''; setLight(ride && ride.place, true); }
+  if (k === 'quality') { if (settings.quality !== 'auto') delete settings.autoCap; saveSettings(); QN = effectiveQuality(settings.quality, DEV, settings.autoCap); Q = QUALITY[QN]; scaler.reset(); resize(); S.setShadows(Q.shadows); toast('Graphics change applies to the next place you ride.'); }
   if (k === 'imagery') toast('Imagery change applies to the next place you ride.');
-  if (k === 'sound') sound.wake(settings.sound === '1');
+  if (k === 'sound') sound.wake(soundWanted());
   if (k === 'online') together.setOnline();
 }));
 $('replayTut').onclick = () => { togglePanel('settings'); startTutorial(); };
@@ -715,6 +785,7 @@ function finishRun(res) {
     $('resMedal').innerHTML = !md ? '' : medal
       ? `<div class="medal m${medal}">${medalDot(medal)}<b>${MEDAL_NAME[medal]}${medal > had ? (had ? ' · upgraded' : ' · new medal') : ''}</b>${medal < 3 ? `<small>${MEDAL_NAME[medal + 1]} is ${fmtTime(md[MEDALS[medal + 1]])} · ${(run.t - md[MEDALS[medal + 1]]).toFixed(1)} s to find</small>` : '<small>Top medal on this trail</small>'}</div>`
       : `<div class="medal m0"><b>No medal yet</b><small>Bronze is ${fmtTime(md.bronze)} · ${(run.t - md.bronze).toFixed(1)} s to find</small></div>`;
+    if (PORTAL && md && (medal > had || (r.best && r.prev > 0))) portalSdk.happy();   // a new medal or a best: the portal's happy moment
     const dr = run.daily ? progress.dailyRun({ day: run.daily, today: dayKey(), time: run.t, medal, gold: md ? md.gold : 0, spot: ride.place.id, trail: run.route.name }) : null;
     if (dr) $('resKind').textContent = beat === true ? 'Challenge won' : beat === false ? 'Challenge lost' : `Daily #${dailyNumber(run.daily)}${dr.late ? ' · practice' : dr.best && dr.tries > 1 ? ' · new best today' : ''}`;
     $('resDaily').innerHTML = dr ? dailyResultHtml({ day: run.daily, today: dayKey(), log: progress.dailyLog, dailyDays: progress.dailyDays, time: run.t, best: dr.best, tries: dr.tries, fmt: fmtTime }) : '';
@@ -757,7 +828,7 @@ function challengeLink(lr) {
   const p = ride.place;
   const q = new URLSearchParams({ at: `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`, n: p.name, t: lr.route.name || lr.route.id, gt: lr.time.toFixed(2), g: encodeGhost(lr.ghost) });
   if (p.id) q.set('s', p.id);
-  return `${location.origin}${location.pathname}?${q}`;
+  return gameLink(q);
 }
 $('resChallenge').onclick = async () => {
   if (!ride || !ride.lastRun) return;
@@ -787,7 +858,7 @@ function rideDaily(day) {
 }
 async function shareDaily(day) {
   const e = progress.dailyLog[day], spot = dailySpot(day, FEATURED); if (!e || !spot) return;
-  const onDay = !!e.t, url = `${location.origin}${location.pathname}?at=${spot.lat.toFixed(5)},${spot.lon.toFixed(5)}&n=${encodeURIComponent(spot.name)}&s=${spot.id}&d=${day}`;
+  const onDay = !!e.t, url = gameLink({ at: `${spot.lat.toFixed(5)},${spot.lon.toFixed(5)}`, n: spot.name, s: spot.id, d: day });
   const text = dailyShareText({ day, today: onDay ? day : dayKey(), place: spot.name, trail: e.trail, cond: dailyCondition(day), time: onDay ? e.t : e.lt, medal: onDay ? e.m : e.lm, tries: onDay ? e.n : 0, streak: dailyStreak(progress.dailyDays, day).current, log: progress.dailyLog, url, fmt: fmtTime });
   const say = (t) => (mode === 'ride' ? toast(t) : toastPick(t));
   try {
@@ -812,8 +883,9 @@ $('resGroup').addEventListener('click', (e) => {
   ride.nextRival = { route: r, ghost: g, time: o.time, name: o.name };
   $('result').classList.add('hide'); teleportToRoute(r);
 });
-$('resAgain').onclick = () => { $('result').classList.add('hide'); if (ride && ride.lastRun) teleportToRoute(ride.lastRun.route); };
-$('resClose').onclick = () => $('result').classList.add('hide');
+// leaving the result card is the natural break for a portal's ad (never mid-run)
+$('resAgain').onclick = () => { $('result').classList.add('hide'); adBreak(() => { if (ride && ride.lastRun) teleportToRoute(ride.lastRun.route); }); };
+$('resClose').onclick = () => { $('result').classList.add('hide'); adBreak(() => {}); };
 
 // ---------- lifts ----------
 function liftEnds(l) {
@@ -848,7 +920,7 @@ function toggleMap() {
   if (openPanel) togglePanel(openPanel);
   $('tmPick').classList.add('hide');
   if (!ride.hold) { ride.hold = true; ride.mapHeld = true; }
-  tmap.open({ ridden, others: together.dots(), routes: ride.listed, lifts: ride.lifts || [], trails: world.trails, bike, run: ride.run, frame: ride.frame, imagery: IMAGERY[settings.imagery] || IMAGERY.esri, peaks: peakLabels.peaks, fmtAlt });
+  tmap.open({ ridden, others: together.dots(), routes: ride.listed, lifts: ride.lifts || [], trails: world.trails, bike, run: ride.run, frame: ride.frame, imagery: IMAGERY[settings.imagery] || IMAGERY.esri, baked: world.baked, peaks: peakLabels.peaks, fmtAlt });
 }
 $('mini').onclick = toggleMap;
 $('tmClose').onclick = toggleMap;
@@ -1289,12 +1361,17 @@ function showStats(dt) {
 // Tests that only check the page (controls, panels, insets) on slow software GL can ask for every Nth frame
 // to be drawn (localStorage dirtline:renderEvery): hosted CI draws a frame in seconds, which stalls input.
 let renderEvery = (() => { try { return Math.max(1, Number(localStorage.getItem('dirtline:renderEvery')) || 1); } catch { return 1; } })();
-let frameNo = 0, hazeNow = HAZE_EDGE;
+let rideDrawn = false;   // the ride has been drawn at least once (a portal hears gameplay start only then)
+let frameNo = 0, hazeNow = HAZE_EDGE, mistFloor = null, mistWant = null, mistT = 0;
 const tshade = new TerrainShade(S.renderer);
+const treeShade = new TreeShade(S.renderer);
 function frame() {
   requestAnimationFrame(frame);
   const now = performance.now(), ms = now - lastFrame; lastFrame = now;
   const dt = Math.min(0.05, ms / 1000);
+  // a portal hears when the game is being played (riding, nothing over it) and when it's loading
+  if (PORTAL) { portalSdk.loading = mode === 'loading'; portalSdk.playing = mode === 'ride' && !!bike && rideDrawn && !openPanel && !garage.isOpen() && !replay && !adPause && !document.hidden && $('result').classList.contains('hide'); }
+  if (adPause) return;                          // a portal ad is up: the ride waits
   if (garage.isOpen()) return;                  // the 3D garage is up: the ride waits
   if (mode !== 'ride' || !world || !bike) return;
   // count every pass of the frame (the post pass would otherwise reset the counters to its own one call)
@@ -1322,6 +1399,11 @@ function blendOut() {
 let photoFrame = false;   // the frame after a photo carries the photo's own (2x) render: not a slow GPU
 function frameBody(now, ms, dt) {
   const s = photoFrame ? null : scaler.sample(ms); if (s) resize();
+  // Auto's safety net: smooth beats pretty. Frames slow even at the scaler's floor: a step down from the next ride
+  if (!photoFrame && !replay && settings.quality === 'auto' && QN !== 'low' && autoGuard.sample(ms, scaler.scale <= scaler.min)) {
+    settings.autoCap = stepDown(QN); saveSettings();
+    toast(`Graphics on Auto: ${settings.autoCap === 'low' ? 'Low' : 'Medium'} from your next ride, to keep it smooth.`, 4000);
+  }
   photoFrame = false;
   readInput();
   if (replay) stepReplay(dt);
@@ -1362,20 +1444,36 @@ function frameBody(now, ms, dt) {
   const at = replay ? replay.f : bike.p;
   world.update(at.x, at.z);
   tshade.on = !!Q.shade; tshade.update(world, at.x, at.z, S.sunDir);   // mountains' shadows over the land
+  if (settings.light === 'live' && ride && !ride.place.daily && Date.now() - live.at > LIVE.REFRESH) setLight(ride.place);   // the sun moves on
+  treeShade.on = !!Q.shade; treeShade.update(world, at.x, at.z, S.sunDir, QN);   // trees' shadows and the forest's shade
   measureRoutes();
   world.animate(dt);
+  birdLight.height = innerHeight;
+  birds.update(dt, at, (x, z) => world.shadeHeight(x, z), QN, S.light, birdLight);   // a little life in the sky
+  if (birds.calls.length) {
+    const e = S.camera.matrixWorld.elements, cp = S.camera.position;   // e[0..2]: the camera's right
+    for (const c of birds.calls) { const dx = c.x - cp.x, dy = c.y - cp.y, dz = c.z - cp.z, d = Math.hypot(dx, dy, dz) || 1; sound.call(c.kind, d, (dx * e[0] + dy * e[1] + dz * e[2]) / d, c.n); }
+  }
   grass.update(world, S.camera.position.x, S.camera.position.z);
+  understory.update(world, S.camera.position.x, S.camera.position.z);
   sound.update(dt, replay ? QUIET : bike, !replay && inp.pedal > 0, replay ? 0 : inp.brake);
   if (replay) replayFrame(dt, now);
   else riderFrame(dt, now);
   S.follow(at);
+  // after dark: the helmet lamp lights the trail ahead; every rider's lamp and rear light glow
+  headlamp.update(rider.position, rider.rotation.y, (x, z) => world.height(x, z), S.lamp, dt);
+  setRiderLights(S.lamp); dust.setLevel(S.level);
   S.drift(dt, !!Q.post);
-  tickWeather(dt); rain.update(S.camera.position, S.scene.fog.color, RAIN.N[settings.quality] || RAIN.N.medium);
+  tickWeather(dt); rain.update(S.camera.position, S.scene.fog.color, RAIN.N[QN] || RAIN.N.medium);
   sound.rainLevel = WET[1]; dust.setKind(kickup(WET[0])); tracks.setWet(WET[0]);
   WEATHER.wet = WET[0];   // wet trails ride differently: less grip (roots and rock slabs most), more drag (bike.js)
   // the haze recedes to the far view's edge once it's in (eased: distant ranges fade up, no pop), labels follow
   hazeNow = easeEdge(hazeNow, world.hazeEdge(S.camera.position.x, S.camera.position.z), dt);
   setHazeEdge(hazeNow); peakLabels.reach = labelReach(hazeNow);
+  // valley mist pools in the lowest ground round the rider (re-measured every 2 s as the backdrop and far view fill in)
+  if ((mistT -= dt) <= 0) { mistT = 2; mistWant = valleyFloor((x, z) => world.shadeHeight(x, z), S.camera.position.x, S.camera.position.z) ?? mistWant; }
+  mistFloor = easeFloor(mistFloor, mistWant, dt); if (mistFloor != null) setMistFloor(mistFloor);
+  tickMist(dt, mistFloor != null);
   peakFrame();
   const shooting = replay && replay.shoot;
   if (shooting) { S.renderer.setPixelRatio(photoScale(innerWidth, innerHeight, devicePixelRatio)); S.renderer.setSize(innerWidth, innerHeight, false); }
@@ -1389,6 +1487,7 @@ function frameBody(now, ms, dt) {
       post.render(S.scene, S.camera, S.sunDir, (t) => S.draw(t, world && world.farRoot));
     }
     else S.draw(null, world && world.farRoot);
+    rideDrawn = true;
   }
   if (shooting) { capturePhoto(); resize(); photoFrame = true; }
   if (replay) return;
@@ -1530,7 +1629,7 @@ function onEvent(ev) {
 
 $('bShare').onclick = async () => {
   if (!ride) return;
-  const url = location.href;
+  const url = PORTAL ? gameLink(new URLSearchParams(location.search)) : location.href;
   const text = ride.run ? `Ride ${ride.run.route.name} at ${ride.place.name} on Dirtline` : `Ride ${ride.place.name} on Dirtline`;
   try {
     if (navigator.share) await navigator.share({ title: 'Dirtline', text, url });
@@ -1556,7 +1655,7 @@ const garage = new Garage($('garage'), {
   onChange: () => { progress.save(true); account.sync(false); },
   who: () => { const L = progress.level; return { name: settings.rider, level: L.level, title: titleFor(L.level) }; },
 });
-function openGarage(station) { if (openPanel) togglePanel(openPanel); closeRiderPage(); garage.open(typeof station === 'string' ? station : 'bike'); }
+function openGarage(station) { headlamp.off(); setRiderLights(0); if (openPanel) togglePanel(openPanel); closeRiderPage(); garage.open(typeof station === 'string' ? station : 'bike'); }
 $('openGarage').onclick = openGarage;
 $('profGarage').onclick = () => openGarage();
 $('profPage').onclick = () => openRiderPage();
@@ -1625,7 +1724,7 @@ function renderAccount() {
   if (o) o.onclick = () => account.signOut();
   if (account.user && openPanel === 'prof') profile.render();
 }
-account.init();
+if (!PORTAL || PORTAL.google) account.init(); else renderAccount();   // portals allow only their own accounts
 const award = (list) => { if (list && list.length) { profile.announce(list); progress.save(); } };
 // the "cleaned out" check needs every named bike trail at this place, keyed the same way as ridden trails
 const trailId = (r) => `${placeOf(r)}:${routeKey(r)}`;
@@ -1656,10 +1755,12 @@ const together = new Together({
   routeForKey: (key) => (ride ? ride.listed.find((r) => routeKey(r) === key) : null),
   currentRoute,
   rideRoute: (route, at) => { if (!ride) return; closeReplay(); ride.groupAt = { key: routeKey(route), at }; if (ride.run) { ride.run = null; } teleportToRoute(route); },
-  teleport: (x, z, yaw) => { closeReplay(); placeBike(world, bike, x, z, yaw || 0); recorder.cut(true); camInit = true; waitForGround(() => { placeBike(world, bike, x, z, yaw || 0); ride.hold = false; hideToast(); }); },
+  // a jump to another rider ends a timed run (riding on from there would finish it in no time)
+  teleport: (x, z, yaw) => { closeReplay(); if (ride && ride.run) { ride.run = null; $('runBox').classList.add('hide'); ghostModel.visible = false; } placeBike(world, bike, x, z, yaw || 0); recorder.cut(true); camInit = true; waitForGround(() => { placeBike(world, bike, x, z, yaw || 0); ride.hold = false; hideToast(); }); },
   isOpen: (id) => openPanel === id, togglePanel,
   dust: (x, y, z, n, size, life) => dust.emit(x, y, z, n, size, life), fwdLean: () => inp.lean,
   input: () => inp, camReset: () => { camInit = true; },
+  ...(PORTAL ? { link: (q) => gameLink(q), onCrew: (code) => portalSdk.room(code) } : {}),
 });
 function checkGroupWin() {
   const g = together.crew && together.crew.group, rows = together.crew ? together.crew.standings() : [];
@@ -1672,7 +1773,13 @@ together.onGroup = () => {
 document.addEventListener('visibilitychange', () => { if (document.hidden) keys.clear(); });
 requestAnimationFrame(frame);
 const qs = new URLSearchParams(location.search);
-if (qs.get('at')) {
+// a portal passes invite links' params through its SDK, not the page's own query
+if (PORTAL) await Promise.race([portalUp, new Promise((r) => setTimeout(r, 1500))]).then(() => { const ip = portalSdk.ready && portalSdk.sdk.game.inviteParams; if (ip) for (const [k, v] of Object.entries(ip)) if (!qs.has(k)) qs.set(k, String(v)); }).catch(() => {});
+if (!qs.get('at') && PORTAL && PORTAL.land) {
+  // a portal lands the player on a trail: today's featured park
+  const spot = dailySpot(dayKey(), FEATURED) || FEATURED[0];
+  startRide({ ...spot, featured: true });
+} else if (qs.get('at')) {
   const [lat, lon] = qs.get('at').split(',').map(Number);
   const f = findFeatured(qs.get('s') || '');
   const g = qs.get('g') ? decodeGhost(qs.get('g')) : null;
@@ -1680,4 +1787,4 @@ if (qs.get('at')) {
   if (Number.isFinite(lat) && Number.isFinite(lon)) startRide({ ...(f || {}), name: qs.get('n') || (f && f.name) || 'Trails', lat, lon, trail: qs.get('t') || undefined, challenge, crew: (qs.get('crew') || '').toUpperCase() || undefined, daily: /^\d{4}-\d\d-\d\d$/.test(qs.get('d') || '') ? qs.get('d') : undefined });
   else showPicker();
 } else showPicker();
-window.__dirtline = { get frameNow() { return lastFrame; }, screenRatio: () => Math.min(devicePixelRatio || 1, Q.dpr * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; Q = QUALITY[q]; resize(); }, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage, peakLabels, tshade };
+window.__dirtline = { get frameNow() { return lastFrame; }, screenRatio: () => Math.min(devicePixelRatio || 1, Q.dpr * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; QN = effectiveQuality(q, DEV, settings.autoCap); Q = QUALITY[QN]; resize(); }, get quality() { return QN; }, dev: DEV, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage, peakLabels, tshade, treeShade, understory, birds };

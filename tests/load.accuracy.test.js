@@ -75,3 +75,59 @@ test('GPU uploads: ground meshes nearest the rider first, then imagery, then the
   while (w.uploadQueue.length) World.prototype.nextUpload.call(w)();
   assert.deepEqual(done, ['mesh r2', 'mesh r0 a', 'mesh r0 b', 'img r0', 'img r1', 'backdrop']);
 });
+
+// ---- Dec 19: a repeat visit was CPU-bound on planning the park (~1 s on a 4x-slowed CPU after the ground was in).
+// The faster pieces below must plan exactly the same park.
+import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { gunzipSync } from 'node:zlib';
+import { dirAt } from '../src/trails.js';
+import { segD2, closestOnSeg, makeFrame } from '../src/geo.js';
+import { vnoise, walkNoise } from '../src/detail.js';
+import { parseArea } from '../src/trails.js';
+import { areaSteps } from '../src/world.js';
+
+test('dirAt: the same direction as pointAt, anywhere along a trail', () => {
+  for (const n of [1, 2, 17, 400]) {
+    const pts = wiggle(n), o = { dx: 0, dz: 0 };
+    for (let s = -5; s < n * 12 + 9; s += 0.37) { const p = pointAt(pts, s); dirAt(pts, s, o); assert.equal(o.dx, p.dx); assert.equal(o.dz, p.dz); }
+  }
+});
+
+test('segD2: closestOnSeg\'s squared distance without the object', () => {
+  for (let i = 0; i < 2000; i++) {
+    const v = Array.from({ length: 6 }, () => (rnd() - 0.5) * 200);
+    if (i % 50 === 0) { v[4] = v[2]; v[5] = v[3]; }   // a zero-length segment
+    assert.ok(Math.abs(segD2(...v) - closestOnSeg(...v).d2) <= 1e-9 * (1 + closestOnSeg(...v).d2));
+  }
+});
+
+test('walkNoise: bit-identical to vnoise along a walk (and after jumps)', () => {
+  for (const seed of [0.3, 17.1, 140.9]) {
+    const w = walkNoise(seed);
+    for (let x = seed; x < seed + 80; x += 0.5 / 28) assert.equal(w(x), vnoise(x, seed));
+    for (const x of [500.2, 3.7, 3.71, 4.2, 900]) assert.equal(w(x), vnoise(x, seed), `jump to ${x}`);
+  }
+});
+
+test('planning two real parks gives the same berms, jumps, rocks, roots, samples and tread as before', () => {
+  // fingerprints of the plan made by the code before the speed-up (Dec 19), numbers rounded to 1e-6. The parks are frozen
+  // copies from that day: data/spots is re-baked weekly, and new map data is not a planning change
+  const want = { whistler: '39fa275ac27731738e45be530670bc120b19f901', bigsky: '53e23e2509e5290c13ffb3532cdc96ccf81c1d3c' };
+  const r6 = (v) => (typeof v === 'number' ? Math.round(v * 1e6) / 1e6 : v);
+  const flat = (f) => Object.fromEntries(Object.entries(f).map(([k, v]) => [k, r6(v)]));
+  for (const spot of Object.keys(want)) {
+    const e = JSON.parse(gunzipSync(readFileSync(new URL(`./fixtures/${spot}.json.gz`, import.meta.url)))).elements;
+    let lat = 0, lon = 0, n = 0;
+    for (const x of e) if (x.lat) { lat += x.lat; lon += x.lon; n++; } else if (x.geometry) for (const g of x.geometry) { lat += g.lat; lon += g.lon; n++; }
+    const area = parseArea(e, makeFrame(lat / n, lon / n));
+    for (const s of areaSteps(area)) s();
+    const P = area.prepared;
+    const out = { feat: P.featureList.map(flat), detail: P.detail.items.map(flat), samples: area.trails.map((t) => (t.samples || []).map((p) => [r6(p.x), r6(p.z), r6(p.s)])),
+      boxes: area.trails.map((t) => (t.box || []).map(r6)), segs: P.tread.segs.length, cells: P.tread.map.size };
+    assert.equal(createHash('sha1').update(JSON.stringify(out)).digest('hex'), want[spot], spot);
+    // berms keep 14 m from every feature placed before them
+    const L = P.featureList;
+    L.forEach((f, i) => { if (f.kind === 'berm') for (let j = 0; j < i; j++) assert.ok(Math.hypot(L[j].x - f.x, L[j].z - f.z) >= 14); });
+  }
+});

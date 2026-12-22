@@ -6,6 +6,7 @@ import { tileAt, tilesAround, pxToLat, pxToLon, lonToPx, latToPx, tileKey, hashS
 import { Terrain } from './terrain.js';
 import { buildGrid, buildAdaptive } from './grid.js';
 import { TERRAIN_URL, IMAGERY, tileUrl, fetchTimeout } from './loader.js';
+import { cutsFor, tileBox } from './baked.js';
 import { Water, waterFromTile, tilesAround as waterTiles } from './water.js';
 import { Buildings, buildingsFromTile } from './buildings.js';
 import { Bridges, planBridges, BRIDGE } from './bridges.js';
@@ -32,7 +33,7 @@ export const RIBBON_LIFT = 0.025;
 export const QUALITY = {
   // seg: grid per ring (2^k; the mesh itself is adaptive, src/rtin.js). tol: metres off the true ground allowed
   // near the rider, and per metre of distance beyond (0.0012 ≈ 1 px at 1080p and a 56° view)
-  low: { radius: 2, seg: [256, 128, 32, 16], tol: [0.05, 0.0028], treeChunks: 1, img: [2, 1, 0, 0], treeRings: 1, treeMax: 1400, treeSpacing: 9, shadows: false, dpr: 1.0, aniso: 4, backdrop: 1, shade: false, far: 0, forest: FOREST.low, crags: CRAGS.low, rocksR: 30 },
+  low: { radius: 2, seg: [256, 128, 32, 16], tol: [0.05, 0.0028], treeChunks: 1, img: [2, 1, 0, 0], treeRings: 1, treeMax: 1400, treeSpacing: 9, shadows: false, dpr: 1.0, aniso: 4, backdrop: 1, shade: true, far: 0, forest: FOREST.low, crags: CRAGS.low, rocksR: 30 },
   medium: { radius: 2, seg: [256, 256, 64, 32], tol: [0.045, 0.0018], img: [2, 2, 1, 0], treeRings: 1, treeMax: 2600, treeSpacing: 7.5, shadows: false, dpr: 1.5, aniso: 8, backdrop: 1, shade: true, far: 1, post: true, cover: true, forest: FOREST.medium, crags: CRAGS.medium, rocksR: 45 },
   high: { radius: 3, seg: [256, 256, 64, 32], tol: [0.04, 0.0012], img: [3, 2, 1, 0], treeRings: 1, treeMax: 4500, treeSpacing: 6.5, shadows: true, dpr: 2, aniso: 8, backdrop: 1, shade: true, far: 2, post: true, cover: true, forest: FOREST.high, crags: CRAGS.high, rocksR: 65 },
 };
@@ -216,7 +217,12 @@ export function areaSteps(area) {
         t.samples = resample(t.pts, 1.5);
         // box around the samples: a dressing chunk skips every trail whose box misses it
         let d = 0, x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-        t.samples.forEach((p, i) => { if (i) d += Math.hypot(p.x - t.samples[i - 1].x, p.z - t.samples[i - 1].z); p.s = d; x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z); });
+        const S = t.samples;
+        for (let i = 0; i < S.length; i++) {
+          const p = S[i];
+          if (i) { const ex = p.x - S[i - 1].x, ez = p.z - S[i - 1].z; d += Math.sqrt(ex * ex + ez * ez); }
+          p.s = d; if (p.x < x0) x0 = p.x; if (p.x > x1) x1 = p.x; if (p.z < z0) z0 = p.z; if (p.z > z1) z1 = p.z;
+        }
         t.box = [x0, x1, z0, z1];
       }
     },
@@ -325,6 +331,19 @@ function broadLimbs(bark, barkDark) {
 export const wind = { value: 0 };
 // edge: { value: [radius, fade] } makes trees past radius - fade grow out of the ground toward the rider
 // (the forest ring near the rider, src/forest.js), so its edge never pops.
+// Sunlight through leaves: looking toward the sun, crowns glow at their thin edges (yellow-green, as light passed
+// through needles and leaves is). Taken from the sun as it reaches the crown, so shadowed trees don't glow.
+// glow = sun x leaf colour x TINT x K x back^POW x (EDGE + (1 - EDGE) x (1 - |n.v|)^2), back = cos(view, sun) behind the
+// crown: mostly at the crown's rim, so a backlit tree stays a dark mass with a bright edge
+export const TREE_GLOW = { POW: 5, K: 0.5, EDGE: 0.15, TINT: [1.1, 1.25, 0.55] };
+export const treeGlow = (back, ndv) => TREE_GLOW.K * Math.pow(Math.min(1, Math.max(0, back)), TREE_GLOW.POW) * (TREE_GLOW.EDGE + (1 - TREE_GLOW.EDGE) * (1 - Math.abs(ndv)) ** 2);
+// the light loop with one line added after the sun's (directional) light is applied: what reaches the crown,
+// through cloud, terrain and shadow-map shade, is summed into tTrans for the glow
+export function glowLights(chunk) {
+  const i = chunk.indexOf('directionalLights[ i ]'), j = chunk.indexOf('RE_Direct(', i), k = chunk.indexOf(';', j) + 1;
+  if (i < 0 || j < 0) return chunk;
+  return chunk.slice(0, k) + `\n\t\ttTrans += directLight.color * pow(clamp(dot(-geometryViewDir, directLight.direction), 0.0, 1.0), ${TREE_GLOW.POW.toFixed(1)});` + chunk.slice(k);
+}
 export function treeMaterial(edge = null) {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true });
   m.onBeforeCompile = (sh) => {
@@ -344,6 +363,7 @@ export function treeMaterial(edge = null) {
     // reads as foliage rather than painted plastic; faded out where it would shimmer
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
         varying vec3 vTreeP;
+        vec3 tTrans = vec3(0.0); float tLeaf = 0.0;
         float fh(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
         float fn3(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
           return mix(mix(mix(fh(i), fh(i + vec3(1, 0, 0)), f.x), mix(fh(i + vec3(0, 1, 0)), fh(i + vec3(1, 1, 0)), f.x), f.y),
@@ -356,9 +376,14 @@ export function treeMaterial(edge = null) {
           float fine = 1.0 - smoothstep(0.12, 0.4, length(fwidth(q * 3.3)));
           float n = fn3(q) * 0.55 + fn3(q * 3.3 + 7.1) * (0.3 + 0.15 * fine) + (fn3(q * 9.0 + 3.3) - 0.5) * 0.3 * fine;
           diffuseColor.rgb *= mix(1.0, 0.68 + n * 0.62, leafy * (1.0 - far));
-        }`);
+          tLeaf = leafy;
+        }`)
+      .replace('#include <lights_fragment_begin>', () => glowLights(THREE.ShaderChunk.lights_fragment_begin))
+      .replace('#include <opaque_fragment>', `outgoingLight += tTrans * diffuseColor.rgb * vec3(${TREE_GLOW.TINT.map((v) => v.toFixed(2)).join(', ')}) * ${TREE_GLOW.K.toFixed(2)} * tLeaf
+          * (${TREE_GLOW.EDGE.toFixed(2)} + ${(1 - TREE_GLOW.EDGE).toFixed(2)} * pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 2.0));
+        #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => (edge ? 'dirtline-tree2-edge' : 'dirtline-tree2');
+  m.customProgramCacheKey = () => (edge ? 'dirtline-tree3-edge' : 'dirtline-tree3');
   return m;
 }
 
@@ -438,8 +463,9 @@ export function trailMaterial() {
 
 // ---------- the world ----------
 export class World {
-  constructor(scene, frame, loader, { quality = QUALITY.medium, imagery = 'esri', maxAniso = 8 } = {}) {
+  constructor(scene, frame, loader, { quality = QUALITY.medium, imagery = 'esri', maxAniso = 8, baked = null } = {}) {
     this.scene = scene; this.frame = frame; this.loader = loader; this.q = quality; this.imagery = IMAGERY[imagery] || IMAGERY.esri;
+    this.baked = this.imagery.baked ? baked || [] : null;   // baked spot photos (src/baked.js) instead of tile URLs
     this.maxAniso = maxAniso;
     this.dressBudget = 3;   // ms a frame for new trail dressing (startRide raises it while the loading screen is up)
     this.terrain = new Terrain(frame, Z);
@@ -818,16 +844,28 @@ export class World {
     } else { t.mesh.geometry.dispose(); t.mesh.geometry = geo; }
     t.seg = seg;
   }
+  // What to fetch for tile (z, tx, ty) drawn at zoom zi on a size x size canvas: its imagery tile URLs, or cuts
+  // from the baked spot photos (null when none reaches it: the ground keeps its plain colour, no retries).
+  imageryJob(z, tx, ty, zi, size) {
+    const n = 2 ** (zi - z);
+    if (this.baked) {
+      const { cuts } = cutsFor(this.baked, tileBox(z, tx, ty), size);
+      return cuts.length ? { baked: cuts, n, size } : null;
+    }
+    const urls = [];
+    for (let dy = 0; dy < n; dy++) for (let dx = 0; dx < n; dx++) urls.push([tileUrl(this.imagery.url, zi, tx * n + dx, ty * n + dy), dx, dy]);
+    return { urls, n, size };
+  }
   requestImagery(t, forTrees = false) {
     const k = Math.max(t.wantK, forTrees ? 1 : 0), n = 2 ** k, zi = Z + k;
     if (zi > this.imagery.max) return;
-    const urls = [];
-    for (let dy = 0; dy < n; dy++) for (let dx = 0; dx < n; dx++) urls.push([tileUrl(this.imagery.url, zi, t.tx * n + dx, t.ty * n + dy), dx, dy]);
+    const job = this.imageryJob(Z, t.tx, t.ty, zi, 256 * n);
+    if (!job) { t.imgNone = true; return; }
     const wantTrees = t.ring <= this.q.treeRings && !t.trees;
     const mpp = (2 * Math.PI * 6378137 * Math.cos(this.frame.lat0 * Math.PI / 180)) / (256 * 2 ** zi);
     t.imgPending = true;
     this.loader.request({
-      kind: 'image', urls, n, size: 256 * n, priority: 15 + t.ring * 10, prio: () => 15 + t.ring * 10, stillWanted: () => this.tiles.get(t.key) === t,
+      kind: 'image', ...job, priority: 15 + t.ring * 10, prio: () => 15 + t.ring * 10, stillWanted: () => this.tiles.get(t.key) === t,
       trees: wantTrees ? { spacing: Math.max(2, this.q.treeSpacing / mpp), max: this.q.treeMax, seed: hashStr(t.key) } : null,
     }).then((r) => {
       t.imgPending = false;
@@ -907,7 +945,7 @@ export class World {
       im.computeBoundingSphere();
       grp.add(im);
     }
-    this.root.add(grp); t.trees = grp;
+    this.root.add(grp); t.trees = grp; t.treeKind = sp.slice(0, n);
     this.indexTrees(t);
     this.stats.trees += n; t.treeN = n;
   }
@@ -924,6 +962,17 @@ export class World {
     for (let i = 0; i < a.length; i += 4) this.treeGrid.delete(Math.floor(a[i] / 8) * 73856093 ^ Math.floor(a[i + 1] / 8) * 19349663);
     t.treePts = null;
   }
+  // every drawn tree in the box: fn(x, y, z, scale, kind 0 conifer / 1 broadleaf) (y: the ground at its foot).
+  // For the tree shadows (src/treeshade.js): the tiles' trees and the forest ring's.
+  eachTree(x0, x1, z0, z1, fn) {
+    for (const t of this.tiles.values()) {
+      const a = t.treePts, kd = t.treeKind; if (!a || !t.trees) continue;
+      const b = t.bounds; if (b && (b[1] < x0 || b[0] > x1 || b[3] < z0 || b[2] > z1)) continue;
+      for (let i = 0, k = 0; i < a.length; i += 4, k++) { const x = a[i], z = a[i + 1]; if (x >= x0 && x <= x1 && z >= z0 && z <= z1) fn(x, a[i + 2], z, a[i + 3], kd ? kd[k] : 0); }
+    }
+    if (this.forest) this.forest.eachTree(x0, x1, z0, z1, fn);
+  }
+  treeCount() { return this.stats.trees + (this.forest ? this.forest.count : 0); }
   nearLift(x, z, d) {
     for (const l of this.lifts) for (let i = 1; i < l.pts.length; i++) {
       const a = l.pts[i - 1], b = l.pts[i], dx = b.x - a.x, dz = b.z - a.z, L = dx * dx + dz * dz;
@@ -1020,10 +1069,10 @@ export class World {
           b.mesh.matrixAutoUpdate = false;
           this.root.add(b.mesh);
           this.refreshFar();
-          const zi = Math.min(BZ + 2, this.imagery.max), n = 2 ** (zi - BZ), urls = [];
-          for (let dy = 0; dy < n; dy++) for (let dx = 0; dx < n; dx++) urls.push([tileUrl(this.imagery.url, zi, w.tx * n + dx, w.ty * n + dy), dx, dy]);
+          const zi = Math.min(BZ + 2, this.imagery.max), n = 2 ** (zi - BZ), job = this.imageryJob(BZ, w.tx, w.ty, zi, Math.min(1024, 256 * n));
+          if (!job) return;
           // the far mountains stay flat green without imagery: retry a failed or patchy load, backing off
-          const getImg = (tries = 0) => this.loader.request({ kind: 'image', urls, n, size: Math.min(1024, 256 * n), priority: 40 }).then((ri) => {
+          const getImg = (tries = 0) => this.loader.request({ kind: 'image', ...job, priority: 40 }).then((ri) => {
             if (this.disposed || this.backdrop.get(key) !== b) return;
             if ((!ri.ok || ri.partial) && tries < 5) setTimeout(() => getImg(tries + 1), 2000 * 2 ** tries);
             if (!ri.ok) return;
@@ -1069,9 +1118,9 @@ export class World {
           b.mesh.matrixAutoUpdate = false;
           this.farRoot.add(b.mesh);
           this.refreshFar();
-          const zi = Math.min(FARV.Z + this.q.far, this.imagery.max), n = 2 ** (zi - FARV.Z), urls = [];
-          for (let dy = 0; dy < n; dy++) for (let dx = 0; dx < n; dx++) urls.push([tileUrl(this.imagery.url, zi, w.tx * n + dx, w.ty * n + dy), dx, dy]);
-          const getImg = (tries = 0) => this.loader.request({ kind: 'image', urls, n, size: 256 * n, priority: 47 }).then((ri) => {
+          const zi = Math.min(FARV.Z + this.q.far, this.imagery.max), n = 2 ** (zi - FARV.Z), job = this.imageryJob(FARV.Z, w.tx, w.ty, zi, 256 * n);
+          if (!job) return;
+          const getImg = (tries = 0) => this.loader.request({ kind: 'image', ...job, priority: 47 }).then((ri) => {
             if (this.disposed || this.far.get(key) !== b) return;
             if ((!ri.ok || ri.partial) && tries < 4) setTimeout(() => getImg(tries + 1), 3000 * 2 ** tries);
             if (!ri.ok) return;
@@ -1419,12 +1468,12 @@ export class World {
 export function resample(pts, step) {
   const out = [];
   if (!pts.length) return out;
-  out.push({ x: pts[0].x, z: pts[0].z });
+  out.push({ x: pts[0].x, z: pts[0].z, s: 0 });
   let carry = 0;
   for (let i = 1; i < pts.length; i++) {
-    const a = pts[i - 1], b = pts[i], L = Math.hypot(b.x - a.x, b.z - a.z);
+    const a = pts[i - 1], b = pts[i], ex = b.x - a.x, ez = b.z - a.z, L = Math.sqrt(ex * ex + ez * ez);
     let d = step - carry;
-    while (d <= L) { out.push({ x: a.x + ((b.x - a.x) * d) / L, z: a.z + ((b.z - a.z) * d) / L }); d += step; }
+    while (d <= L) { out.push({ x: a.x + (ex * d) / L, z: a.z + (ez * d) / L, s: 0 }); d += step; }
     carry = L - (d - step);
   }
   const last = pts[pts.length - 1], pl = out[out.length - 1];

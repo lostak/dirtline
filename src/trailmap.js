@@ -3,6 +3,7 @@
 import { DIFF } from './trails.js';
 import { mapPeaks } from './peaks.js';
 import { closestOnSeg, tileRect, lonToPx, latToPx } from './geo.js';
+import { latOf, lonOf } from './baked.js';
 
 export const trailColor = (t) => (t.kind === 'mtb'
   ? (t.diff >= 0 ? (t.diff >= 2 ? (t.diff === 4 ? '#ff7a2f' : '#f2efe8') : DIFF[t.diff].color) : '#d9b38c')
@@ -48,8 +49,8 @@ export class TrailMap {
     addEventListener('resize', () => { if (this.isOpen) this.draw(); });
   }
   get isOpen() { return !this.root.classList.contains('hide'); }
-  open({ routes, lifts, trails, bike, run, frame, imagery, ridden = null, others = [], peaks = [], fmtAlt = (m) => `${Math.round(m)} m` }) {
-    Object.assign(this, { routes, lifts, trails, bike, run, frame, imagery, ridden, others, peaks, fmtAlt });
+  open({ routes, lifts, trails, bike, run, frame, imagery, baked = null, ridden = null, others = [], peaks = [], fmtAlt = (m) => `${Math.round(m)} m` }) {
+    Object.assign(this, { routes, lifts, trails, bike, run, frame, imagery, baked, ridden, others, peaks, fmtAlt });
     this.cx = bike.p.x; this.cz = bike.p.z; this.sel = null;
     this.root.classList.remove('hide');
     this.draw();
@@ -69,7 +70,22 @@ export class TrailMap {
     this.draw();
     if (this.onPick) this.onPick(this.sel);
   }
+  // baked spot photos (portal imagery): drawn whole, coarse first, each over its own rectangle
+  bakedUnderlay(g) {
+    const f = this.frame;
+    for (const im of [...this.baked].sort((a, b) => b.mpp - a.mpp)) {
+      let el = this.imgs.get(im.url);
+      if (!el) {
+        el = new Image(); el.src = im.url; this.imgs.set(im.url, el);
+        el.onload = () => { if (this.isOpen && !this.redraw) this.redraw = requestAnimationFrame(() => { this.redraw = 0; this.draw(); }); };
+      }
+      if (!el.complete || !el.naturalWidth) continue;
+      const r = bakedRect(f, im);
+      g.drawImage(el, r.x0, r.z0, r.x1 - r.x0, r.z1 - r.z0);
+    }
+  }
   underlay(g, view) {
+    if (this.baked) { this.bakedUnderlay(g); g.fillStyle = 'rgba(10,18,15,.55)'; g.fillRect(view.x0, view.z0, view.x1 - view.x0, view.z1 - view.z0); return; }
     const f = this.frame, lat = f.lat0;
     const z = Math.max(10, Math.min(this.imagery.max || 17, Math.floor(Math.log2((40075016 * Math.cos(lat * Math.PI / 180) * this.scale) / 300))));
     const nw = f.toGeo(view.x0, view.z0), se = f.toGeo(view.x1, view.z1);
@@ -176,4 +192,10 @@ export class TrailMap {
     g.fillStyle = '#f2efe8'; g.fillRect(16, r.height - 22, m * this.scale, 3);
     g.font = '600 11px Inter, sans-serif'; g.textAlign = 'left'; g.fillText(m >= 1000 ? `${m / 1000} km` : `${m} m`, 16, r.height - 30);
   }
+}
+
+// where a baked photo ({ bbox } in web-mercator metres) lies in the local frame
+export function bakedRect(f, im) {
+  const nw = f.toLocal(latOf(im.bbox[3]), lonOf(im.bbox[0])), se = f.toLocal(latOf(im.bbox[1]), lonOf(im.bbox[2]));
+  return { x0: nw.x, z0: nw.z, x1: se.x, z1: se.z };
 }

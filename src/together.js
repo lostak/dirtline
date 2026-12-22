@@ -274,10 +274,13 @@ export class Together {
     const u = new URL(location.href);
     if (this.crew && this.crew.crew) u.searchParams.set('crew', this.crew.crew); else u.searchParams.delete('crew');
     history.replaceState(null, '', u.pathname + u.search);
+    if (this.h.onCrew) this.h.onCrew(this.crew && this.crew.crew || '');   // a portal's room (joinable by its invite link)
   }
   inviteUrl() {
     const r = this.h.getRide(), b = this.h.getBike(); if (!r || !b || !this.crew || !this.crew.crew) return '';
     const g = r.frame.toGeo(b.p.x, b.p.z), u = new URL(location.href);
+    // a portal makes its own invite links (the game runs inside its page)
+    if (this.h.link) return this.h.link({ at: `${g.lat.toFixed(5)},${g.lon.toFixed(5)}`, n: r.place.name || 'Trails', crew: this.crew.crew });
     u.search = '';
     u.searchParams.set('at', `${g.lat.toFixed(5)},${g.lon.toFixed(5)}`);
     u.searchParams.set('n', r.place.name || 'Trails');

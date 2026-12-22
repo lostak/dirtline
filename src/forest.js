@@ -129,7 +129,7 @@ export class Forest {
   }
   rebuild(want) {
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), s = new THREE.Vector3(), col = new THREE.Color();
-    const n = [0, 0, 0, 0];
+    const n = [0, 0, 0, 0], drawn = [];
     this.grid.clear();
     for (const [, ci, cj] of want) {
       const ch = this.chunks.get(ci * 100003 + cj); if (!ch) continue;
@@ -143,12 +143,13 @@ export class Forest {
         m.compose(p, q, s); im.setMatrixAt(n[kind], m);
         const v = 0.82 + Math.abs(h) * 0.26;
         col.setRGB(v, v * 0.98, v * (kind & 1 ? 0.9 : 1)); im.setColorAt(n[kind], col);
-        n[kind]++;
+        n[kind]++; drawn.push(x, y, z, sc, a[k + 4]);
         const gk = Math.floor(x / 8) * 73856093 ^ Math.floor(z / 8) * 19349663;
         let arr = this.grid.get(gk); if (!arr) this.grid.set(gk, (arr = [])); arr.push(x, z, y, sc);
       }
     }
     this.meshes.forEach((im, kind) => { im.count = n[kind]; im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true; });
+    this.drawn = new Float32Array(drawn);
     // debris: logs half sunk along their slope, boulders two-fifths buried; both fade out by the ring's edge
     const e = new THREE.Euler(0, 0, 0, 'YXZ'), nd = [0, 0], R2 = this.q.R * this.q.R;
     for (const [, ci, cj] of want) {
@@ -176,9 +177,14 @@ export class Forest {
     this.logs = nd[0]; this.boulders = nd[1];
     this.count = n[0] + n[1] + n[2] + n[3]; this.nearCount = n[0] + n[1];
   }
+  // every drawn tree in the box: fn(x, y, z, scale, kind) (for the tree shadows)
+  eachTree(x0, x1, z0, z1, fn) {
+    const a = this.drawn; if (!a) return;
+    for (let k = 0; k < a.length; k += 5) { const x = a[k], z = a[k + 2]; if (x >= x0 && x <= x1 && z >= z0 && z <= z1) fn(x, a[k + 1], z, a[k + 3], a[k + 4]); }
+  }
   // trees in the 8 m cell holding (x, z): [x, z, y, scale, ...] or undefined (same layout as World.treeGrid)
   cell(cx, cz) { return this.grid.get(cx * 73856093 ^ cz * 19349663); }
-  reset() { this.chunks.clear(); this.grid.clear(); this.cx = this.cz = Infinity; for (const im of [...this.meshes, ...this.debris]) im.count = 0; this.count = this.logs = this.boulders = 0; }
+  reset() { this.chunks.clear(); this.grid.clear(); this.drawn = null; this.cx = this.cz = Infinity; for (const im of [...this.meshes, ...this.debris]) im.count = 0; this.count = this.logs = this.boulders = 0; }
   dispose() {
     for (const im of [...this.meshes, ...this.debris]) { this.root.remove(im); im.dispose(); }
     this.meshes[0].material.dispose(); for (const im of this.debris) im.material.dispose();

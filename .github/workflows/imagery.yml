@@ -1,0 +1,61 @@
+name: Bake imagery
+# Cleanly licensed spot photos for portal builds (scripts/bake-imagery.mjs, sources in scripts/imagery/sources.json).
+# The source servers are unreachable from the cloud sandbox, so the bake runs here (public repo: minutes are free).
+#  - every push that changes the bake: probe each source with one small image (report in the run's artifacts)
+#  - a manual run, or a push whose commit message has [bake]: bake Dirtline's featured spots and publish them
+#    as the imagery-v1 release (dirtline-imagery.tar.gz); scripts/fetch-imagery.mjs downloads it for portal builds
+on:
+  workflow_dispatch:
+    inputs:
+      spots: { description: 'Comma-separated spot ids (blank = all featured)', required: false, default: '' }
+  push:
+    paths: ['scripts/bake-imagery.mjs', 'scripts/imagery/**', '.github/workflows/imagery.yml']
+permissions:
+  contents: write
+jobs:
+  probe:
+    concurrency:
+      group: imagery-probe-${{ github.ref }}
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm i --no-save --no-package-lock sharp@0.34 geotiff@2
+      - run: node scripts/bake-imagery.mjs --probe --out dist/probe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: imagery-probe, path: dist/probe, retention-days: 14 }
+  bake:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[bake]')
+    # one bake at a time, never cancelled by a later push (a registry edit landing on main cancelled the first
+    # full bake two thirds in, Dec 20)
+    concurrency:
+      group: imagery-bake
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm i --no-save --no-package-lock sharp@0.34 geotiff@2
+      - name: Bake
+        env:
+          SPOTS: ${{ github.event.inputs.spots }}
+        run: node scripts/bake-imagery.mjs --out dist/imagery --dirtline $SPOTS
+      - name: Publish
+        # a full bake only (a few spots would replace the whole set); kept even if a spot failed
+        if: always() && github.event.inputs.spots == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test -f dist/imagery/index.json || exit 1
+          tar -czf dist/dirtline-imagery.tar.gz -C dist/imagery .
+          gh release view imagery-v1 >/dev/null 2>&1 || gh release create imagery-v1 --prerelease --title "Baked imagery" --notes "Spot photos for portal builds (scripts/bake-imagery.mjs). Sources, licences and attributions are in each photo's .json sidecar." --target "$GITHUB_SHA"
+          gh release upload imagery-v1 dist/dirtline-imagery.tar.gz --clobber
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: imagery, path: dist/imagery, retention-days: 30 }

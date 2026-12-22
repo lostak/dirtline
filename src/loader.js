@@ -6,7 +6,14 @@ export const TERRAIN_URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrar
 export const IMAGERY = {
   esri: { url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', max: 18, label: 'Esri World Imagery', attribution: 'Imagery © Esri, Maxar, Earthstar Geographics' },
   s2: { url: 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2020_3857/default/g/{z}/{y}/{x}.jpg', max: 14, label: 'Sentinel-2 cloudless (EOX)', attribution: 'Sentinel-2 cloudless by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2020)' },
+  // commercially clean imagery baked by scripts/bake-imagery.mjs and shipped with the game (portal builds): national
+  // orthophotos where they are open, Copernicus Sentinel-2 elsewhere; a few photos per spot, listed in one index and
+  // cut into ground tiles by the tile worker (src/baked.js). Absolute here: the worker resolves URLs against its script
+  open: { baked: `${pageBase()}data/imagery/index.json`, max: 17, label: 'Open imagery (national orthophotos, Copernicus)', attribution: 'Imagery: national orthophotos; contains modified Copernicus Sentinel data' },
 };
+function pageBase() {
+  try { return new URL('./', typeof document !== 'undefined' && document.baseURI ? document.baseURI : 'http://localhost/').href; } catch { return ''; }
+}
 export const tileUrl = (tpl, z, x, y) => tpl.replace('{z}', z).replace('{x}', x).replace('{y}', y);
 
 function workerUsable() {
@@ -89,11 +96,32 @@ async function mainThread(job) {
   const g = cv.getContext('2d', { willReadFrequently: true });
   g.fillStyle = '#56603f'; g.fillRect(0, 0, N, N);
   const step = N / job.n; let ok = 0;
-  await Promise.all(job.urls.map(([url, dx, dy]) => loadImage(url).then((i) => { g.drawImage(i, dx * step, dy * step, step, step); ok++; }).catch(() => {})));
+  if (job.baked) ok = await drawCuts(g, job.baked, (url) => bakedImage(url, loadImage));
+  else await Promise.all(job.urls.map(([url, dx, dy]) => loadImage(url).then((i) => { g.drawImage(i, dx * step, dy * step, step, step); ok++; }).catch(() => {})));
   if (!ok) return { ok: false };
   const px = g.getImageData(0, 0, N, N).data;
   const trees = job.trees ? findTrees(px, N, N, job.trees.spacing, job.trees.max, job.trees.seed) : new Float32Array(0);
   return { ok: true, bitmap: cv, trees, tint: groundTint(px, N, N, Math.max(2, N >> 7)), canopy: job.trees ? canopyGrid(px, N, N, 256) : null };
+}
+
+// Baked spot photos (src/baked.js): each is fetched and decoded once, then cut into tiles. A few are kept
+// (a spot has up to three; the previous spot's go once the cache is full).
+const BAKED_KEEP = 6, baked = new Map();
+export function bakedImage(url, load) {
+  let p = baked.get(url);
+  if (p) { baked.delete(url); baked.set(url, p); return p; }
+  p = load(url, 60000);
+  baked.set(url, p);
+  p.catch(() => baked.delete(url));
+  while (baked.size > BAKED_KEEP) baked.delete(baked.keys().next().value);
+  return p;
+}
+// draw the cuts in order (coarse first, finest on top); how many drew
+export async function drawCuts(g, cuts, get) {
+  const ims = await Promise.all(cuts.map((c) => get(c.url).catch(() => null)));
+  let ok = 0;
+  cuts.forEach((c, i) => { if (ims[i]) { g.drawImage(ims[i], c.sx, c.sy, c.sw, c.sh, c.dx, c.dy, c.dw, c.dh); ok++; } });
+  return ok;
 }
 
 // fetch with a hard timeout (and an outer abort signal), so nothing can hang a loading screen

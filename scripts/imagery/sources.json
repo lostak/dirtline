@@ -1,0 +1,279 @@
+{
+  "v": 1,
+  "about": "Commercially usable aerial/satellite imagery for baked spot photos (Dirtline + Kickline portal builds). Tried in this order; each fills the pixels it has, the worldwide Sentinel-2 fallback fills the rest. regions are [west, south, east, north] degrees; best is the finest useful ground metres per pixel; verified says whether a bake has fetched from it yet. Esri World Imagery and EOX Sentinel-2 cloudless are left out on purpose (commercial terms unclear / non-commercial).",
+  "sources": [
+    {
+      "id": "usgs-naip-plus",
+      "name": "USGS NAIP Plus (The National Map)",
+      "type": "arcgis-image",
+      "url": "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer",
+      "bands": "0,1,2",
+      "maxPx": 4000,
+      "regions": [
+        [
+          -125,
+          24.4,
+          -66.9,
+          49.4
+        ]
+      ],
+      "best": 0.6,
+      "licence": "Public domain (U.S. Government work: USDA NAIP, USGS)",
+      "licenceUrl": "https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits",
+      "attribution": "Imagery: USGS The National Map, USDA NAIP",
+      "verified": false,
+      "probe": [
+        38.5815,
+        -109.52
+      ],
+      "whiteNoData": false
+    },
+    {
+      "id": "ign-bdortho",
+      "name": "IGN BD ORTHO (Géoplateforme)",
+      "type": "wms",
+      "url": "https://data.geopf.fr/wms-r/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=ORTHOIMAGERY.ORTHOPHOTOS&STYLES=&CRS=EPSG:3857&BBOX={bbox}&WIDTH={w}&HEIGHT={h}&FORMAT=image/png&TRANSPARENT=TRUE",
+      "maxPx": 2048,
+      "regions": [
+        [
+          -5.2,
+          42.3,
+          8.25,
+          51.1
+        ],
+        [
+          8.5,
+          41.3,
+          9.6,
+          43.1
+        ]
+      ],
+      "best": 0.5,
+      "licence": "Licence Ouverte / Etalab 2.0 (commercial use allowed, attribution)",
+      "licenceUrl": "https://www.etalab.gouv.fr/licence-ouverte-open-licence/",
+      "attribution": "Imagery: IGN BD ORTHO",
+      "verified": false,
+      "probe": [
+        45.009,
+        6.124
+      ]
+    },
+    {
+      "id": "swisstopo-swissimage",
+      "name": "swisstopo SWISSIMAGE",
+      "type": "wms",
+      "url": "https://wms.geo.admin.ch/?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=ch.swisstopo.swissimage&STYLES=&CRS=EPSG:3857&BBOX={bbox}&WIDTH={w}&HEIGHT={h}&FORMAT=image/png&TRANSPARENT=TRUE",
+      "maxPx": 2048,
+      "regions": [
+        [
+          5.9,
+          45.8,
+          10.5,
+          47.85
+        ]
+      ],
+      "best": 0.5,
+      "licence": "swisstopo Open Government Data (free use incl. commercial, source must be named)",
+      "licenceUrl": "https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices",
+      "attribution": "Imagery: © swisstopo SWISSIMAGE",
+      "verified": false,
+      "probe": [
+        46.729,
+        9.557
+      ]
+    },
+    {
+      "id": "basemap-at-ortho",
+      "name": "basemap.at Orthofoto",
+      "type": "xyz",
+      "url": "https://mapsneu.wien.gv.at/basemap/bmaporthofoto30cm/normal/google3857/{z}/{y}/{x}.jpeg",
+      "maxZoom": 19,
+      "regions": [
+        [
+          9.5,
+          47,
+          17.2,
+          49.05
+        ],
+        [
+          10.1,
+          46.35,
+          17.2,
+          47
+        ]
+      ],
+      "best": 0.3,
+      "licence": "CC BY 4.0 (basemap.at)",
+      "licenceUrl": "https://basemap.at/en",
+      "attribution": "Imagery: basemap.at",
+      "verified": false,
+      "probe": [
+        47.4383,
+        12.7225
+      ]
+    },
+    {
+      "id": "nrw-dop",
+      "name": "Geobasis NRW digital orthophotos",
+      "type": "wms",
+      "url": "https://www.wms.nrw.de/geobasis/wms_nw_dop?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=nw_dop_rgb&STYLES=&CRS=EPSG:3857&BBOX={bbox}&WIDTH={w}&HEIGHT={h}&FORMAT=image/png&TRANSPARENT=TRUE",
+      "maxPx": 2048,
+      "regions": [
+        [
+          5.85,
+          50.3,
+          9.47,
+          52.55
+        ]
+      ],
+      "best": 0.5,
+      "licence": "Datenlizenz Deutschland – Zero – 2.0",
+      "licenceUrl": "https://www.govdata.de/dl-de/zero-2-0",
+      "attribution": "Imagery: Geobasis NRW",
+      "verified": false,
+      "probe": [
+        51.194,
+        8.532
+      ]
+    },
+    {
+      "id": "nsw-imagery",
+      "name": "NSW Imagery (Spatial Services NSW)",
+      "type": "arcgis-map",
+      "url": "https://maps.six.nsw.gov.au/arcgis/rest/services/public/NSW_Imagery/MapServer",
+      "maxPx": 2048,
+      "regions": [
+        [
+          140.9,
+          -37.6,
+          153.7,
+          -28.1
+        ]
+      ],
+      "best": 0.5,
+      "licence": "CC BY 4.0 (© Spatial Services NSW)",
+      "licenceUrl": "https://data.nsw.gov.au/data/dataset/nsw-imagery",
+      "attribution": "Imagery: © Spatial Services NSW",
+      "verified": false,
+      "probe": [
+        -36.504,
+        148.305
+      ]
+    },
+    {
+      "id": "pnoa-ma",
+      "name": "PNOA máxima actualidad (IGN España)",
+      "type": "xyz",
+      "url": "https://www.ign.es/wmts/pnoa-ma?request=GetTile&service=WMTS&VERSION=1.0.0&Layer=OI.OrthoimageCoverage&Style=default&Format=image/jpeg&TileMatrixSet=GoogleMapsCompatible&TileMatrix={z}&TileRow={y}&TileCol={x}",
+      "maxZoom": 19,
+      "regions": [
+        [
+          -9.4,
+          42.16,
+          3.35,
+          43.8
+        ],
+        [
+          -6.2,
+          35.95,
+          3.35,
+          42.16
+        ],
+        [
+          3.35,
+          39.2,
+          4.35,
+          40.1
+        ],
+        [
+          -18.2,
+          27.6,
+          -13.4,
+          29.45
+        ]
+      ],
+      "best": 0.25,
+      "licence": "CC BY 4.0 (scne.es: PNOA cedido por © Instituto Geográfico Nacional)",
+      "licenceUrl": "https://www.scne.es/productos.html#OrtoPNOA",
+      "attribution": "Imagery: PNOA cedido por © Instituto Geográfico Nacional",
+      "verified": false,
+      "probe": [
+        40.3997,
+        -3.7197
+      ],
+      "whiteNoData": false
+    },
+    {
+      "id": "pdok-luchtfoto",
+      "name": "PDOK Luchtfoto RGB (Beeldmateriaal Nederland)",
+      "type": "xyz",
+      "url": "https://service.pdok.nl/hwh/luchtfotorgb/wmts/v1_0/Actueel_orthoHR/EPSG:3857/{z}/{x}/{y}.jpeg",
+      "maxZoom": 19,
+      "regions": [
+        [
+          3.35,
+          51.37,
+          7.23,
+          53.6
+        ],
+        [
+          5.63,
+          50.75,
+          6.1,
+          51.37
+        ]
+      ],
+      "best": 0.3,
+      "licence": "CC BY 4.0 (open data, Beeldmateriaal Nederland)",
+      "licenceUrl": "https://www.beeldmateriaal.nl/data-room",
+      "attribution": "Imagery: Beeldmateriaal Nederland (PDOK)",
+      "verified": false,
+      "probe": [
+        51.9178,
+        4.4744
+      ],
+      "whiteNoData": false
+    },
+    {
+      "id": "cuzk-ortofoto",
+      "name": "Ortofoto České republiky (ČÚZK)",
+      "type": "arcgis-map",
+      "url": "https://ags.cuzk.gov.cz/arcgis1/rest/services/ORTOFOTO/MapServer",
+      "maxPx": 4000,
+      "regions": [
+        [
+          12.09,
+          48.55,
+          18.86,
+          51.06
+        ]
+      ],
+      "best": 0.25,
+      "licence": "CC BY 4.0 (ČÚZK open data, commercial use allowed, source must be named)",
+      "licenceUrl": "https://cuzk.gov.cz/Predpisy/Podminky-poskytovani-prostor-dat-a-sitovych-sluzeb/Podminky-poskytovani-prostorovych-dat-CUZK.aspx",
+      "attribution": "Imagery: ČÚZK (Ortofoto ČR)",
+      "verified": false,
+      "probe": [
+        50.0975,
+        14.4367
+      ],
+      "whiteNoData": false
+    },
+    {
+      "id": "sentinel-2",
+      "name": "Copernicus Sentinel-2 L2A (AWS open data, sentinel-cogs)",
+      "type": "s2-cog",
+      "url": "https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs",
+      "best": 10,
+      "licence": "Copernicus Sentinel data terms (free, full and open, incl. commercial)",
+      "licenceUrl": "https://sentinels.copernicus.eu/documents/247904/690755/Sentinel_Data_Legal_Notice",
+      "attribution": "Imagery: contains modified Copernicus Sentinel data",
+      "verified": false,
+      "probe": [
+        50.1005,
+        -122.9555
+      ],
+      "gamma": 0.6
+    }
+  ]
+}

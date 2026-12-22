@@ -231,7 +231,11 @@ try {
   }));
   const finA = await finish(A);
   assert.equal(finA.state, 'done', 'A finished');
+  // B is still riding (its run clock running) for a while after A crosses the line, so B is clearly slower:
+  // finishing straight after A left the order to chance (once 0.01 s apart the other way)
+  await B.page.waitForFunction((t) => { const r = window.__dirtline.ride.run; return !r || r.t > t + 1.5; }, finA.t, { timeout: 20000 });
   const finB = await finish(B);
+  assert.ok(finB.t > finA.t + 1, `B (${finB.t.toFixed(2)} s) slower than A (${finA.t.toFixed(2)} s)`);
   assert.equal(finB.state, 'done', 'B finished');
   await B.page.waitForSelector('#resGroup [data-gr]', { timeout: 10000 });
   const rows = await B.page.evaluate(() => [...document.querySelectorAll('#resGroup li')].map((l) => l.textContent));

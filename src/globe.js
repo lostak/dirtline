@@ -17,8 +17,8 @@ export async function loadIndex(url) {
 }
 
 export class Globe {
-  constructor(el, { onRide, onStatus, onList }) {
-    this.onRide = onRide; this.onStatus = onStatus || (() => {}); this.onList = onList || (() => {});
+  constructor(el, { onRide, onStatus, onList, portal = null }) {
+    this.portal = portal; this.onRide = onRide; this.onStatus = onStatus || (() => {}); this.onList = onList || (() => {});
     this.resorts = []; this.networks = [];
     const ml = window.maplibregl;
     if (!ml) { this.onStatus('The globe could not load here.'); return; }
@@ -29,14 +29,15 @@ export class Globe {
           version: 8,
           projection: { type: 'globe' },
           sources: {
-            sat: { type: 'raster', tiles: [IMAGERY.esri.url], tileSize: 256, maxzoom: 18, attribution: IMAGERY.esri.attribution },
+            // a portal build shows no Esri photo (its terms): shaded relief from the terrain instead
+            ...(portal ? {} : { sat: { type: 'raster', tiles: [IMAGERY.esri.url], tileSize: 256, maxzoom: 18, attribution: IMAGERY.esri.attribution } }),
             dem: { type: 'raster-dem', tiles: [TERRAIN_URL], encoding: 'terrarium', tileSize: 256, maxzoom: 14, attribution: 'Terrain: Mapzen, AWS Open Data' },
             resorts: { type: 'geojson', data: EMPTY, cluster: true, clusterRadius: 34, clusterMaxZoom: 8, attribution: 'Ski areas: OpenSkiMap, © OpenStreetMap contributors' },
             nets: { type: 'geojson', data: EMPTY, cluster: true, clusterRadius: 30, clusterMaxZoom: 9, attribution: '© OpenStreetMap contributors' },
           },
           sky: { 'sky-color': '#3f74b8', 'horizon-color': '#c9d7e0', 'fog-color': '#c9d7e0', 'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 1, 6, 0.6, 12, 0] },
           layers: [
-            { id: 'sat', type: 'raster', source: 'sat' },
+            ...(portal ? [{ id: 'land', type: 'background', paint: { 'background-color': '#4f6b4a' } }, { id: 'relief', type: 'hillshade', source: 'dem', paint: { 'hillshade-shadow-color': '#1d2a1c', 'hillshade-highlight-color': '#c9d6b0', 'hillshade-exaggeration': 0.6 } }] : [{ id: 'sat', type: 'raster', source: 'sat' }]),
             { id: 'nets-c', type: 'circle', source: 'nets', filter: ['has', 'point_count'], paint: { 'circle-radius': ['interpolate', ['linear'], ['get', 'point_count'], 2, 5, 100, 11, 2000, 20], 'circle-color': '#36c46a', 'circle-opacity': 0.4, 'circle-stroke-color': '#36c46a', 'circle-stroke-width': 1.2 } },
             { id: 'nets', type: 'circle', source: 'nets', filter: ['!', ['has', 'point_count']], paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 3, 2.5, 14, 6], 'circle-color': '#36c46a', 'circle-stroke-color': '#0c1411', 'circle-stroke-width': 1.2 } },
             { id: 'resorts-c', type: 'circle', source: 'resorts', filter: ['has', 'point_count'], paint: { 'circle-radius': ['interpolate', ['linear'], ['get', 'point_count'], 2, 6, 50, 12, 800, 22], 'circle-color': '#ffffff', 'circle-opacity': 0.35, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1.5 } },
@@ -125,7 +126,7 @@ export class Globe {
     if (btn) btn.onclick = () => { this.popup.remove(); this.onRide(p); };
   }
   async search(q) {
-    const hits = await searchPlace(q);
+    const hits = this.portal && !this.portal.search ? [] : await searchPlace(q);   // a portal: our own index only
     // also match the ski area index by name
     const ql = q.toLowerCase();
     const local = [];

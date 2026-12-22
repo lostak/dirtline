@@ -29,7 +29,18 @@ export function trailTech(t) {
 
 // smooth 1-D value noise in 0..1
 const h1 = (n, s) => { const x = Math.sin(n * 127.1 + s * 311.7) * 43758.5453; return x - Math.floor(x); };
-const vnoise = (x, s) => { const i = Math.floor(x), f = x - i, u = f * f * (3 - 2 * f); return h1(i, s) * (1 - u) + h1(i + 1, s) * u; };
+export const vnoise = (x, s) => { const i = Math.floor(x), f = x - i, u = f * f * (3 - 2 * f); return h1(i, s) * (1 - u) + h1(i + 1, s) * u; };
+// the same noise for a walk along a trail: x creeps up, so the lattice values are kept until x crosses a cell
+// (Math.sin on large arguments was a good share of planning a park's rocks and roots at load)
+export function walkNoise(s) {
+  let ci = NaN, a = 0, b = 0;
+  return (x) => {
+    const i = Math.floor(x);
+    if (i !== ci) { a = i === ci + 1 ? b : h1(i, s); b = h1(i + 1, s); ci = i; }
+    const f = x - i, u = f * f * (3 - 2 * f);
+    return a * (1 - u) + b * u;
+  };
+}
 
 // Items along one trail: rocks { kind: 'rock', x, z, r, h, yaw, tone } and roots { kind: 'root', x, z,
 // dx, dz (axis), len, th }. Sections: stretches ~20-40 m long where the noise along the trail passes a
@@ -45,11 +56,12 @@ export function planTrail(t, avoid = () => false) {
   const thr = 1 - tech * 0.85;                 // tech 0.5: ~45% of the trail in sections; tech 0.9: ~75%
   const rootBias = /^roots?$/.test(surf) ? 0.85 : /^(rock|stone|bare_rock)$/.test(surf) ? 0.1 : 0.45;
   let nextRoot = 0;
+  const secN = walkNoise(seed), rootN = walkNoise(seed + 5);
   for (let s = 2; s < t.len - 2; s += 0.5) {
-    const sec = vnoise(s / 28 + seed, seed);
+    const sec = secN(s / 28 + seed);
     if (sec < thr) continue;
     const p = pointAt(t.pts, s), nx = -p.dz, nz = p.dx;
-    const rooty = vnoise(s / 60 + seed * 3, seed + 5) < rootBias;
+    const rooty = rootN(s / 60 + seed * 3) < rootBias;
     const strength = Math.min(1, (sec - thr) / (1 - thr + 1e-6) * 1.6);   // denser toward a section's heart
     if (rooty) {
       if (s < nextRoot) continue;

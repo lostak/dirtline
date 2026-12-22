@@ -2,8 +2,13 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { setWeather } from './rain.js';
 import { setClouds, driftClouds } from './cloudshade.js';
+import { MIST, MIST_P, MIST_GLSL, setMist } from './mist.js';
 import { installTerrainShade } from './terrainshade.js';
 installTerrainShade();   // after the cloud shadows: it hooks in beside them
+import { installTreeShade } from './treeshade.js';
+installTreeShade();      // after the terrain shadows: trees' shadows and the canopy's shade over the forest floor
+import { installLamp, LAMP_P, STAR_GLSL, MOON_GLSL } from './night.js';
+installLamp();           // the helmet lamp at night, on every lit material
 import { FARV } from './farview.js';
 
 // Aerial perspective: haze builds linearly with distance (exp, not exp2), so ridges a few km away already
@@ -26,6 +31,8 @@ export const windowLight = { value: 0 };
 export const SUN_GLOW = 'vec3(1.0, 0.85, 0.6) * (pow(s, 12.0) * 0.18 + pow(s, 3.0) * 0.06)';
 // world direction toward the sun (xyz), glow on (w): set with the light
 export const HAZE_SUN = new Float32Array([0, 1, 0, 1]);
+// light shafts' strength for the current light preset (src/post.js reads it): sunbeams through trees and over ridges
+export const RAYS = new Float32Array([0]);
 // The sky round the horizon is not the same colour all the way round when the sun is low: toward the sun it is
 // brighter and warmer, away from it darker and bluer (the light there crossed more air; at dusk the earth's own
 // shadow rises there), and at dusk a pink band (the Belt of Venus) sits a few degrees above that shadow. A
@@ -61,10 +68,10 @@ if (!THREE.ShaderChunk.fog_vertex.includes('vFogV')) {
   THREE.ShaderChunk.fog_pars_vertex += '\n#ifdef USE_FOG\n\tvarying vec3 vFogV;\n#endif';
   // the vertex's offset from the eye in world axes (view matrix is rigid: R^T of the view-space position)
   THREE.ShaderChunk.fog_vertex += '\n#ifdef USE_FOG\n\tvFogV = ( vec4( mvPosition.xyz, 0.0 ) * viewMatrix ).xyz;\n#endif';
-  THREE.ShaderChunk.fog_pars_fragment += '\n#ifdef USE_FOG\n\tvarying vec3 vFogV;\n\tuniform vec4 hazeParams;\n\tuniform vec4 hazeSun;\n' + SKY_AZ_GLSL + '\n#endif';
+  THREE.ShaderChunk.fog_pars_fragment += '\n#ifdef USE_FOG\n\tvarying vec3 vFogV;\n\tuniform vec4 hazeParams;\n\tuniform vec4 hazeSun;\n' + SKY_AZ_GLSL + MIST_GLSL + '\n#endif';
   for (const k of ['basic', 'lambert', 'phong', 'standard', 'physical', 'toon', 'matcap', 'points', 'sprite', 'dashed']) {
     if (!THREE.ShaderLib[k]) continue;
-    THREE.ShaderLib[k].uniforms.hazeParams = { value: HAZE_P }; THREE.ShaderLib[k].uniforms.hazeSun = { value: HAZE_SUN };
+    THREE.ShaderLib[k].uniforms.hazeParams = { value: HAZE_P }; THREE.ShaderLib[k].uniforms.hazeSun = { value: HAZE_SUN }; THREE.ShaderLib[k].uniforms.mistP = { value: MIST_P };
   }
 }
 THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
@@ -87,6 +94,10 @@ THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
     float fogFactor = smoothstep(fogNear, fogFar, vFogDepth);
   #endif
   gl_FragColor.rgb = mix(gl_FragColor.rgb, hzColor, fogFactor);
+  #ifdef FOG_EXP2
+    // valley mist (src/mist.js): a brighter layer pooled in the low ground
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, hzColor * ${MIST.GLOW.toFixed(2)}, 1.0 - exp(-mistDepth(cameraPosition, vFogV)));
+  #endif
 #endif`;
 // JS twin of the haze above, for tests: depth (m, view space), dh = fragment height - eye height (m)
 // above: eye height over the haze base (null: no base, eye-level air)
@@ -112,14 +123,24 @@ export function baseFov(aspect) {
 }
 
 // Light presets: sun direction/colour/strength, sky, fog density, sky-light, exposure.
+// mist: valley mist [density at its floor (1/m), thickness (m)] (src/mist.js): none on a clear day, light at golden
+// hour and dusk (cooling air), more under cloud, most in rain (visibility in it ~1 km).
 export const LIGHTS = {
-  day: { dir: [-0.45, 0.62, 0.64], sun: '#fff1dc', si: 1.55, zen: '#3a5e9d', hor: '#c9d7e0', fog: 0.000045, hs: '#dfe9f3', hg: '#5b5040', hi: 1.25, exp: 1.05, cloud: 0.55, lit: 0 },
-  golden: { dir: [-0.78, 0.2, 0.6], sun: '#ffb26b', si: 1.9, zen: '#405683', hor: '#eaa276', fog: 0.00006, hs: '#ffd9b3', hg: '#4a3a2c', hi: 0.95, exp: 1.12, cloud: 0.45, lit: 0.3 },
-  overcast: { dir: [-0.3, 0.85, 0.42], sun: '#e8eef2', si: 0.55, zen: '#8d9aa6', hor: '#c4ccd2', fog: 0.00011, hs: '#e6ecf0', hg: '#5d5a52', hi: 1.75, exp: 1.0, cloud: 1.0, lit: 0.2 },
+  day: { dir: [-0.45, 0.62, 0.64], sun: '#fff1dc', si: 1.55, zen: '#3a5e9d', hor: '#c9d7e0', fog: 0.000045, hs: '#dfe9f3', hg: '#5b5040', hi: 1.25, exp: 1.05, cloud: 0.55, lit: 0, rays: 0.22, disc: 1 },
+  golden: { dir: [-0.78, 0.2, 0.6], sun: '#ffb26b', si: 1.9, zen: '#405683', hor: '#eaa276', fog: 0.00006, hs: '#ffd9b3', hg: '#4a3a2c', hi: 0.95, exp: 1.12, cloud: 0.45, lit: 0.3, rays: 0.6, mist: [0.0009, 90], disc: 1 },
+  overcast: { dir: [-0.3, 0.85, 0.42], sun: '#e8eef2', si: 0.55, zen: '#8d9aa6', hor: '#c4ccd2', fog: 0.00011, hs: '#e6ecf0', hg: '#5d5a52', hi: 1.75, exp: 1.0, cloud: 1.0, lit: 0.2, mist: [0.0016, 110], disc: 1 },
   // rain: low cloud, flat light, short visibility, wet ground and falling rain (wet/rain: see src/rain.js)
-  rain: { dir: [-0.25, 0.9, 0.35], sun: '#d9e0e6', si: 0.32, zen: '#68747f', hor: '#a1a9b0', fog: 0.00024, hs: '#cdd5dc', hg: '#45433e', hi: 1.6, exp: 1.05, cloud: 1.0, lit: 0.45, wet: 1, rain: 1 },
-  dusk: { dir: [0.7, 0.07, 0.7], sun: '#ff8a5c', si: 1.1, zen: '#232c4b', hor: '#ca6d53', fog: 0.00008, hs: '#9fb0d6', hg: '#2c2622', hi: 0.8, exp: 1.25, cloud: 0.35, lit: 1 },
+  rain: { dir: [-0.25, 0.9, 0.35], sun: '#d9e0e6', si: 0.32, zen: '#68747f', hor: '#a1a9b0', fog: 0.00024, hs: '#cdd5dc', hg: '#45433e', hi: 1.6, exp: 1.05, cloud: 1.0, lit: 0.45, wet: 1, rain: 1, mist: [0.003, 140], disc: 1 },
+  dusk: { dir: [0.7, 0.07, 0.7], sun: '#ff8a5c', si: 1.1, zen: '#232c4b', hor: '#ca6d53', fog: 0.00008, hs: '#9fb0d6', hg: '#2c2622', hi: 0.8, exp: 1.25, cloud: 0.35, lit: 1, rays: 0.38, mist: [0.0012, 80], disc: 1 },
+  // night (src/night.js): moonlight (a full moon, high; Live uses the real one), stars, the town's windows lit,
+  // and the rider's helmet lamp (lamp: its strength, 0..1). night: the sky's night look (moon disc, dark clouds)
+  night: { dir: [0.42, 0.62, 0.66], sun: '#a9bde6', si: 0.3, zen: '#0c1633', hor: '#232c48', fog: 0.00007, hs: '#4a5e90', hg: '#121218', hi: 0.62, exp: 1.45, cloud: 0.3, lit: 1, rays: 0, mist: [0.0012, 80], disc: 1, night: 1, stars: 1, lamp: 1, phase: [1, 1] },
 };
+// how much light falls on the land in a preset, against a clear day (sun x its share + sky x its share), 0.1..1
+export function lightLevelOf(L) {
+  const D = LIGHTS.day, v = (L.si * 0.45 + L.hi * 0.55) / (D.si * 0.45 + D.hi * 0.55);
+  return Math.max(0.1, Math.min(1, v));
+}
 export function createScene(canvas, { antialias = true } = {}) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias, powerPreference: 'high-performance', stencil: false });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -135,25 +156,33 @@ export function createScene(canvas, { antialias = true } = {}) {
   const horizon = new THREE.Color('#c9d7e0'), zenith = new THREE.Color('#3a5e9d');
   const sky = new THREE.Mesh(new THREE.SphereGeometry(50000, 32, 16), new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { zenith: { value: zenith }, horizon: { value: horizon }, sun: { value: sunDir }, cloud: { value: 0.55 }, time: { value: 0 }, post: { value: 0 } },
+    uniforms: { zenith: { value: zenith }, horizon: { value: horizon }, sun: { value: sunDir }, cloud: { value: 0.55 }, time: { value: 0 }, post: { value: 0 }, disc: { value: 1 }, night: { value: 0 }, stars: { value: 0 }, phase: { value: new THREE.Vector2(1, 1) } },
     vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); vec4 p = modelViewMatrix * vec4(position,1.0); gl_Position = projectionMatrix * p; gl_Position.z = gl_Position.w; }',
     // gradient sky, sun disc + soft glow, and a thin drifting cloud layer (fbm noise projected onto a dome)
-    fragmentShader: `uniform vec3 zenith; uniform vec3 horizon; uniform vec3 sun; uniform float cloud; uniform float time; uniform float post; varying vec3 vDir;
+    fragmentShader: `uniform vec3 zenith; uniform vec3 horizon; uniform vec3 sun; uniform float cloud; uniform float time; uniform float post; uniform float disc; uniform float night; uniform float stars; uniform vec2 phase; varying vec3 vDir;
       float h1(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h1(i), h1(i + vec2(1.0, 0.0)), f.x), mix(h1(i + vec2(0.0, 1.0)), h1(i + vec2(1.0, 1.0)), f.x), f.y); }
       float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int i = 0; i < 5; i++) { s += a * n2(p); p = p * 2.03 + 17.0; a *= 0.5; } return s; }
       ${SKY_AZ_GLSL}
+      ${STAR_GLSL}
+      ${MOON_GLSL}
       void main(){ vec3 d = normalize(vDir); float h = max(d.y, 0.0); vec3 az = skyAz(d, sun);
         // the sky composes in display colour; the uniforms are linear (three converts the preset hex codes), so
         // take them back to display first. (They were once used as is, and squaring the gamma made every
         // saturated sky garish: a pure red dusk with a black zenith, and a horizon that didn't match the haze.)
         vec3 hor = pow(max(horizon, 0.0), vec3(1.0 / 2.2)), zen = pow(max(zenith, 0.0), vec3(1.0 / 2.2));
         vec3 c = mix(hor, zen, pow(h, 0.55)) * az;
-        float s = max(dot(d, sun), 0.0); c += vec3(1.0,0.85,0.6) * pow(s, 900.0) * 6.0 + ${SUN_GLOW};
+        float s = max(dot(d, sun), 0.0);
+        // the sun (a bright disc and its glow), or at night the moon: small, sharp, cool white, a faint halo
+        if (disc > 0.0 && night < 1.0) c += disc * (1.0 - night) * (vec3(1.0,0.85,0.6) * pow(s, 900.0) * 6.0 + ${SUN_GLOW});
+        // the stars and the Milky Way (clouds drift over them)
+        if (stars > 0.0 && d.y > 0.0) c += stars * (starField(d, time) + milkyWay(d) * vec3(0.75, 0.82, 1.0) * (0.5 + fbm(d.xz * 7.0)));
+        if (disc > 0.0 && night > 0.0) c = moonOver(c, d, sun, phase, disc * night);
         if (d.y > 0.0 && cloud > 0.0) {
           vec2 uv = d.xz / (d.y + 0.12) * 0.9 + vec2(time * 0.004, time * 0.002);
           float n = fbm(uv); float k = smoothstep(0.58 - cloud * 0.2, 0.88, n) * smoothstep(0.0, 0.1, d.y);
           vec3 lit = mix(hor * 1.08, vec3(1.0, 0.96, 0.9), 0.55 + 0.45 * pow(s, 3.0)) * az;   // clouds away from a low sun: cooler too
+          lit *= 1.0 - night * 0.82;                                                         // at night: dark shapes on the stars
           c = mix(c, mix(lit, lit * 0.74, smoothstep(0.66, 1.0, n)), k * 0.8);
         }
         if (d.y < 0.0) c = mix(hor, hor * 0.8, min(1.0, -d.y * 4.0)) * az;
@@ -209,9 +238,11 @@ export function createScene(canvas, { antialias = true } = {}) {
   }
 
 
-  let cloudSky = 0.55, cloudsOn = true;
-  function setLight(name) {
-    const L = LIGHTS[name] || LIGHTS.day;
+  let cloudSky = 0.55, cloudsOn = true, lightName = 'day', lampLevel = 0, lightLevel = 1;
+  // name: a preset; custom: a preset-like object (Live light, src/live.js) with name the nearest preset
+  function setLight(name, custom = null) {
+    const L = custom || LIGHTS[name] || LIGHTS.day;
+    lightName = LIGHTS[name] ? name : 'day';
     sunDir.set(...L.dir).normalize();
     HAZE_SUN[0] = sunDir.x; HAZE_SUN[1] = sunDir.y; HAZE_SUN[2] = sunDir.z;
     sun.color.set(L.sun); sun.intensity = L.si;
@@ -223,10 +254,20 @@ export function createScene(canvas, { antialias = true } = {}) {
     cloudSky = L.cloud ?? 0.5; setClouds(cloudSky, cloudsOn);
     windowLight.value = L.lit || 0;
     setWeather(L.wet || 0, L.rain || 0);
+    setMist(...(L.mist || [0, 100]));
+    RAYS[0] = L.rays || 0;
+    const u = sky.material.uniforms;
+    u.disc.value = L.disc ?? 1; u.night.value = L.night || 0; u.stars.value = L.stars || 0; u.phase.value.set(...(L.phase || [1, 1]));
+    HAZE_SUN[3] = (L.disc ?? 1) * (1 - 0.85 * (L.night || 0));   // the haze's glow round a low sun; barely any round the moon
+    lampLevel = L.lamp || 0; if (!lampLevel) LAMP_P[3] = 0;
+    lightLevel = lightLevelOf(L);
   }
 
   return {
-    renderer, scene, camera, sky, sun, sunDir, setLight, LIGHTS, draw, farScene, farCam,
+    renderer, scene, camera, sky, sun, sunDir, hemi, setLight, LIGHTS, draw, farScene, farCam,
+    get light() { return lightName; },
+    get lamp() { return lampLevel; },     // the helmet lamp's strength in this light (0: off)
+    get level() { return lightLevel; },   // how much light there is (1 a clear day): for unlit effects such as dust
     setShadows(on) { renderer.shadowMap.enabled = on; sun.castShadow = on; },
     // cloud shadows drift with the wind; on: the quality has them (not on Low)
     drift(dt, on) { if (on !== cloudsOn) { cloudsOn = on; setClouds(cloudSky, on); } driftClouds(dt); },
