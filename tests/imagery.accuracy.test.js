@@ -4,6 +4,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { tileBox, spotBox, cutRect, cutsFor, creditsAt, bakedList, mercX, mercY, latOf, lonOf, C } from '../src/baked.js';
 import { pxToLat, pxToLon } from '../src/geo.js';
 import { keepMpp, utm, mgrsSquare, granulesFor, plan, reaches, sourcesFor, chunks, exportUrl, xyzPlan, xyzUrl, credit, dirtlineJobs, redundant, DIRTLINE_LEVELS, summer } from '../scripts/imagery/geo.mjs';
@@ -176,7 +178,7 @@ test('Sentinel-2 tone: the gamma lift brings true colour to aerial brightness; s
 });
 
 test('writeIndex lists every sidecar whose photo exists, with its file name', () => {
-  const dir = fs.mkdtempSync('/tmp/dl-idx-');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dl-idx-'));
   const side = (id) => ({ v: 1, id, source: 'sentinel-2', licence: 'x', attribution: 'Imagery: y', crs: 'EPSG:3857', bbox: [0, 0, 1, 1], w: 4, h: 4, mpp: 10, date: '2026-12-20' });
   for (const id of ['a-far', 'a-mid', 'orphan']) fs.writeFileSync(`${dir}/${id}.json`, JSON.stringify(side(id)));
   fs.writeFileSync(`${dir}/a-far.jpg`, 'x'); fs.writeFileSync(`${dir}/a-mid.jpg`, 'x');
