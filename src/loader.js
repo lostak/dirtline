@@ -1,5 +1,6 @@
 // Tile loading: a small priority queue in front of a worker (or the main thread when workers can't draw).
 import { decodeHeights, findTrees, groundTint, canopyGrid, coverGrid } from './decode.js';
+import { findSpires } from './spires.js';
 import { paintSward } from './sward-paint.js';
 import { decodePng } from './png.js';
 
@@ -103,7 +104,7 @@ async function mainThread(job) {
   if (!ok) return { ok: false };
   const px = g.getImageData(0, 0, N, N).data;
   const trees = job.trees ? findTrees(px, N, N, job.trees.spacing, job.trees.max, job.trees.seed) : new Float32Array(0);
-  return { ok: true, bitmap: cv, trees, tint: groundTint(px, N, N, Math.max(2, N >> 7)), canopy: job.trees ? canopyGrid(px, N, N, 256) : null, cover: job.trees ? coverGrid(px, N, N) : null };
+  return { ok: true, bitmap: cv, trees, tint: groundTint(px, N, N, Math.max(2, N >> 7)), canopy: job.trees ? canopyGrid(px, N, N, 256) : null, cover: job.trees ? coverGrid(px, N, N) : null, spires: job.spires ? findSpires(px, N, N, job.spires.n, job.spires.seed) : null };
 }
 
 // Baked spot photos (src/baked.js): each is fetched and decoded once, then cut into tiles. A few are kept

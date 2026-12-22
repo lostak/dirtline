@@ -1,6 +1,7 @@
 // Shared by the replay smoke test: a static server for the repo, the synthetic Terrarium mountainside
 // (as in boot.smoke.mjs and phone.smoke.mjs), and a booted page on a desktop or a Pixel 10 with its
 // system-bar insets. Every request that leaves the machine is refused; online play's socket is closed.
+import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
@@ -133,6 +134,22 @@ export async function setup(ctx, origin, { imagery = false, ...settings }) {
     let a = 12345;
     Math.random = () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   }, settings);
+}
+
+// Wait until the bike has rolled `metres` from p0. The limit is ride time, not wall time: the game steps at most
+// 0.05 s a frame, so a slow software-GL machine may take minutes over the few ridden seconds this needs. A bike that
+// never moves still fails, after `secs` ridden.
+export async function rolled(page, p0, metres = 3, secs = 12) {
+  const r = await page.evaluate(([p, metres, secs]) => new Promise((done) => {
+    let last = performance.now(), t = 0;
+    const f = (now) => {
+      t += Math.min(0.05, Math.max(0, now - last) / 1000); last = now;
+      const b = window.__dirtline.bike, d = Math.hypot(b.p.x - p.x, b.p.z - p.z);
+      if (d > metres || t > secs) done({ d, t }); else requestAnimationFrame(f);
+    };
+    requestAnimationFrame(f);
+  }), [p0, metres, secs]);
+  assert.ok(r.d > metres, `rolled ${r.d.toFixed(2)} m in ${r.t.toFixed(1)} s of riding, wanted ${metres}`);
 }
 
 // The map (picker) instead of a ride: same offline setup, waits for the game script only. seed: extra

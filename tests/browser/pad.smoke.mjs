@@ -7,7 +7,7 @@
 // - with sound on, every riding loop runs (and nothing throws).
 // Run: npm run test:browser
 import assert from 'node:assert/strict';
-import { chromium, serve, boot, WHISTLER } from './harness.mjs';
+import { chromium, serve, boot, rolled, WHISTLER } from './harness.mjs';
 
 const { srv, origin } = await serve();
 const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'] });
@@ -27,7 +27,7 @@ try {
   // RT pedals
   const p0 = await page.evaluate(() => ({ ...window.__dirtline.bike.p }));
   await page.evaluate(() => window.__set(7, 1));
-  await page.waitForFunction((p) => { const b = window.__dirtline.bike; return Math.hypot(b.p.x - p.x, b.p.z - p.z) > 3; }, p0, { timeout: 30000 });
+  await rolled(page, p0);
   assert.equal(await page.evaluate(() => window.__dirtline.input.pedal), 1, 'RT = full pedal');
   // left stick steers
   await page.evaluate(() => { window.__pad.axes[0] = 1; });
