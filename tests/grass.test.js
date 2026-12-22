@@ -115,3 +115,38 @@ test('a flower clump: 20 triangles, a green stem and a coloured head, one draw c
   assert.ok(gr.flowers.instanceMatrix.count >= gr.mesh.instanceMatrix.count * FLOWERS.SHARE * FLOWERS.DENSE);
   gr.clear(); assert.equal(gr.flowers, null);
 });
+
+// ---------- grass takes after the ground it stands on ----------
+import { STAND, TUFT, tuftGeometry } from '../src/grass.js';
+import { coverGrid, COVER_G } from '../src/decode.js';
+import { coverOf } from '../src/groundcover.js';
+
+const onGround = (rgb) => { const g = new Grass({ add() {}, remove() {} }); g.q = { R: 32, S: 0.46 }; let n = 0; const c = [0, 0, 0];
+  for (let ci = 0; ci < 5; ci++) for (let cj = 0; cj < 5; cj++) { const k = g.buildChunk({ ...fakeWorld(() => 0), coverAt: () => rgb }, ci, cj); n += k.n; for (let i = 0; i < k.n; i++) for (let a = 0; a < 3; a++) c[a] += k.col[i * 3 + a]; }
+  return { n, col: c.map((v) => v / n) }; };
+
+test('grass stands thick on green ground, thin on soil, sparse among stones, and takes the colour of each', () => {
+  const plain = build(() => 0, 5).tufts, lin = (rgb) => { const c = new THREE.Color().setRGB(...rgb.map((v) => v / 255), THREE.SRGBColorSpace); return [c.r, c.g, c.b]; };
+  const green = onGround([94, 122, 60]), soil = onGround([138, 106, 74]), stone = onGround([190, 186, 180]);
+  for (const [name, got, rgb] of [['green', green, [94, 122, 60]], ['soil', soil, [138, 106, 74]], ['stone', stone, [190, 186, 180]]]) {
+    const w = coverOf(...lin(rgb)), want = Object.keys(STAND).reduce((s, k) => s + w[k] * STAND[k], 0);
+    assert.ok(Math.abs(got.n / plain - want) < 0.04, `${name}: ${(got.n / plain).toFixed(2)} of a full stand, want ${want.toFixed(2)}`);
+  }
+  assert.ok(green.n > soil.n * 2 && soil.n > stone.n * 2);
+  assert.ok(green.col[1] > green.col[0] * 1.1, 'green on green ground'); assert.ok(soil.col[0] > soil.col[1] && soil.col[1] > soil.col[2] * 1.4, 'straw on bare ground');
+});
+
+test('the ground colour grid reads each cell from the photo and leaves the trees out', () => {
+  const W = 256, px = new Uint8ClampedArray(W * W * 4), half = W / 2;
+  for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) { const k = (y * W + x) * 4; px.set(x < half ? [120, 140, 80, 255] : y < half ? [150, 120, 90, 255] : [30, 48, 26, 255], k); }
+  const g = coverGrid(px, W, W), at = (i, j) => Array.from(g.slice((j * COVER_G + i) * 3, (j * COVER_G + i) * 3 + 3));
+  assert.equal(g.length, COVER_G * COVER_G * 3);
+  assert.deepEqual(at(10, 100), [120, 140, 80]); assert.deepEqual(at(100, 20), [150, 120, 90]);
+  const under = at(100, 100); assert.ok(Math.abs(under[0] - 130) < 3 && Math.abs(under[1] - 133) < 3 && Math.abs(under[2] - 83) < 3, `all canopy: the tile's open ground, ${under}`);
+});
+
+test('a tuft is a patch of slender blades, one triangle each, that meets its neighbours', () => {
+  const g = tuftGeometry(), P = g.attributes.position; assert.equal(P.count, TUFT.BLADES * 3);
+  let far = 0, top = 0; for (let i = 0; i < P.count; i += 3) { const w = Math.hypot(P.getX(i) - P.getX(i + 1), P.getZ(i) - P.getZ(i + 1)), h = P.getY(i + 2); assert.ok(w < 0.025 && h > w * 6, `blade ${w} x ${h}`); far = Math.max(far, Math.hypot(P.getX(i), P.getZ(i))); top = Math.max(top, h); }
+  assert.ok(far > 0.44 / 2 && far < 0.4 && top < 0.5, `spread ${far}, height ${top}`);
+});

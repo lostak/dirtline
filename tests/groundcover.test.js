@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import * as THREE from '../vendor/three.module.min.js';
-import { COVER, coverOf, COVER_MAP, COVER_BUMP, COVER_PARS } from '../src/groundcover.js';
+import { COVER, coverOf, COVER_MAP, COVER_BUMP, COVER_PARS, GRAIN, GRAIN_MAP } from '../src/groundcover.js';
 
 // photo colours as the shader sees them: sRGB pixels decoded to linear
 const lin = (hex) => { const c = new THREE.Color(hex); return [c.r, c.g, c.b]; };
@@ -38,10 +38,15 @@ test('cover: the shader uses the same thresholds and order as coverOf, near the 
   assert.ok(COVER_MAP.includes(`smoothstep(${f(COVER.STONE[0])}, ${f(COVER.STONE[1])}, lumC) * (1.0 - smoothstep(${f(COVER.SAT * 0.6)}, ${f(COVER.SAT)}, satC))`));
   assert.ok(COVER_MAP.includes(`1.0 - smoothstep(${COVER.NEAR[0].toFixed(1)}, ${COVER.NEAR[1].toFixed(1)}, camD)`));
   assert.ok(COVER.NEAR[0] < COVER.NEAR[1] && COVER.NEAR[1] <= 80, 'detail only where the photo is coarser than the screen');
-  // the photo's colour is kept on average: each surface's multiplier centres near 1 for mid noise (0.5)
-  const mids = { grass: 0.55 + 0.5 * 0.85, litter: 0.55 + 0.5 * 0.55 + 0.5 * 0.3, soil: 0.75 + 0.5 * 0.5 };
-  for (const [k, v] of Object.entries(mids)) assert.ok(v > 0.9 && v < 1.1, `${k} ${v}`);
-  assert.ok(COVER_MAP.includes('vec3 grassC = gpc * (0.55 + blades * 0.85)') && COVER_MAP.includes('vec3 litC = pc * (0.55 + sp * 0.55 + sp2 * 0.3)') && COVER_MAP.includes('* (0.75 + clod * 0.5)'));
+  // the photo's brightness is kept on average: every grain multiplier averages 1 (its texture channel averages a half,
+  // tests/sward.accuracy.test.js), and litter's centres near 1 for mid noise
+  assert.ok(Math.abs((1 - GRAIN.K / 2) + GRAIN.K * 0.5 - 1) < 1e-12);
+  for (const ch of ['r', 'g']) assert.ok(GRAIN_MAP.includes(`(${(1 - GRAIN.K / 2).toFixed(2)} + ${GRAIN.K.toFixed(2)} * sw.${ch})`));
+  const lum = ([r, g, b]) => r * 0.3 + g * 0.59 + b * 0.11, mid = GRAIN.GREEN.map((v, i) => (v + GRAIN.DRY[i]) / 2);
+  assert.ok(Math.abs(lum(mid) - 1) < 0.03, `green and dry blades average the ground's brightness: ${lum(mid)}`);
+  assert.ok(Math.abs(lum(GRAIN.STRAW) - 1) < 0.12);
+  assert.ok(COVER_MAP.split('GRASS_C(').length === 3 && COVER_MAP.split('SOIL_C(').length === 3, 'both on every quality, Low too');
+  assert.ok(COVER_MAP.includes('vec3 litC = pc * (0.55 + sp * 0.55 + sp2 * 0.3)'));
   // all of it behind the define, and the bump's derivatives outside any branch
   assert.ok(COVER_MAP.trim().startsWith('#ifdef GROUND_COVER') && COVER_BUMP.trim().startsWith('#ifdef GROUND_COVER'));
   assert.ok(!/if\s*\(/.test(COVER_BUMP), 'dFdx/dFdy in uniform control flow');
@@ -54,7 +59,7 @@ test('cover: on Medium and High riding tiles, never on the backdrop or far view'
   const src = await readFile(new URL('../src/world.js', import.meta.url), 'utf8');
   assert.ok(src.includes('groundMaterial(null, !!this.q.cover)'));
   assert.ok(src.includes('groundMaterial(this.hole))') && src.includes('groundMaterial(this.farHole))'), 'backdrop and far ring stay plain');
-  assert.ok(src.includes("if (cover) m.defines = { GROUND_COVER: '' };") && src.includes("'dirtline-ground4' + (cover ? '-cover' : '')"), 'own program per variant');
+  assert.ok(src.includes("if (cover) m.defines = { GROUND_COVER: '' };") && src.includes("'dirtline-ground5' + (cover ? '-cover' : '')"), 'own program per variant');
   assert.ok(src.includes(".replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\\n' + COVER_BUMP)"));
   // cover runs on the photo's colours: before the rock blend and photoTrue
   assert.ok(src.indexOf('${COVER_MAP}') < src.indexOf('float steep = smoothstep(0.8, 0.6, wn.y);') && src.indexOf('${COVER_MAP}') < src.indexOf('diffuseColor.rgb = photoTrue(diffuseColor.rgb);'));

@@ -3,6 +3,7 @@
 // floor, soil) and paints that surface's fine detail into it: grass blades combed in patches, pebbles, needle
 // litter, crumbly soil. The same detail gives a small height that bump-lights the ground, so a low sun rakes
 // across it. Only near the rider, on Medium and High (QUALITY.cover); the photo's own colour is kept on average.
+import { SWARD } from './sward-paint.js';
 export const COVER = {
   NEAR: [22, 65],        // m: full detail out to NEAR[0], gone by NEAR[1]
   VEG: [0.98, 1.08],     // green / max(red, blue) (linear) that reads as vegetation: a hue test, so pale dry grass counts
@@ -34,6 +35,17 @@ export const COVER_PARS = `
 float gcH = 0.0; vec2 gcTree = vec2(1.0);
 float gcHash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 `;
+// one look at the painted grain (src/sward-paint.js) per pixel, shared by every surface below; gone by FAR
+export const GRAIN = { FROM: 20, FAR: 60, K: 1.4, STRAW: [1.32, 1.08, 0.52], GREEN: [0.8, 1.04, 0.86], DRY: [1.2, 1.03, 0.78], THIN: 0.55 };
+const grain = (ch) => `(${(1 - GRAIN.K / 2).toFixed(2)} + ${GRAIN.K.toFixed(2)} * sw.${ch})`;     // averages 1
+export const GRAIN_MAP = `
+  float swf = 1.0 - smoothstep(${GRAIN.FROM.toFixed(1)}, ${GRAIN.FAR.toFixed(1)}, camD); vec4 sw = vec4(0.5, 0.5, 0.5, 0.0);
+  if (swf > 0.0) sw = mix(sw, texture2D(swardMap, vWorldP.xz * ${(1 / SWARD.M).toFixed(5)}), swf);
+  // grass: lit blades over dark roots, green and sun-dried ones
+  #define GRASS_C(c) ((c) * ${grain('r')} * mix(${c3(GRAIN.GREEN)}, ${c3(GRAIN.DRY)}, clamp(sw.b * 0.7 + dn * 0.6 - 0.15, 0.0, 1.0)))
+  // open soil: crumbs and gravel, with thin dry grass over it in patches
+  #define SOIL_C(c, l) mix(mix((c) * ${grain('g')}, vec3((l) * 1.15) * ${grain('g')}, sw.a * 0.6), (l) * ${c3(GRAIN.STRAW)} * ${grain('r')}, ${GRAIN.THIN.toFixed(2)} * smoothstep(0.42, 0.68, sw.r * 0.5 + dn * 0.55 - 0.02))
+`;
 export const COVER_MAP = `
   #ifdef GROUND_COVER
   float cfade = (1.0 - smoothstep(${COVER.NEAR[0].toFixed(1)}, ${COVER.NEAR[1].toFixed(1)}, camD)) * (1.0 - smoothstep(0.5, 0.8, duffK));   // (not under the forest floor)
@@ -48,15 +60,11 @@ export const COVER_MAP = `
     // each surface is worked out only where the photo shows some of it: most spots are one or two of the four
     vec3 cov = vec3(0.0); float ch = 0.0;
     float pale = lumC > ${MEADOW.PALE.toFixed(3)} ? mix(1.0, ${MEADOW.PALE.toFixed(3)} / lumC, ${MEADOW.PULL.toFixed(2)}) : 1.0;
-    // grass: blades as fine streaks, combed a different way in each patch, lush and sun-dried clumps
+    // grass
     if (veg > 0.0) {
-      float clump = texture2D(detailMap, gp * 0.26).r, ang = clump * 6.2832;
-      vec2 gq = mat2(cos(ang), -sin(ang), sin(ang), cos(ang)) * gp;
-      float blades = texture2D(detailMap, gq * vec2(4.7, 1.5)).r * 0.55 + texture2D(detailMap, gq * vec2(11.0, 3.6)).r * 0.45;
       // (the photo's pale, blue-grey haze taken off: a meadow at your wheels is green to straw)
       vec3 gpc = pale * mix(pc, lumC * ${c3(MEADOW.HUE)}, ${MEADOW.K.toFixed(2)});
-      vec3 grassC = gpc * (0.55 + blades * 0.85) * mix(vec3(1.1, 1.03, 0.8), vec3(0.85, 1.03, 0.97), clump);
-      cov += grassC * veg; ch += blades * 0.03 * veg;
+      cov += GRASS_C(gpc) * veg; ch += sw.r * 0.03 * veg;
     }
     // stone: pebbles on a 20 cm grid, each its own shade, over grit
     if (stone > 0.0) {
@@ -75,21 +83,19 @@ export const COVER_MAP = `
     }
     // soil: crumbly, with small clods
     if (soil > 0.0) {
-      float clod = texture2D(detailMap, gp * 1.6).r;
-      vec3 soilC = pale * mix(pc, lumC * ${c3(MEADOW.SOIL.HUE)}, ${MEADOW.SOIL.K.toFixed(2)}) * (0.75 + clod * 0.5);
-      cov += soilC * soil; ch += clod * 0.012 * soil;
+      cov += SOIL_C(pale * mix(pc, lumC * ${c3(MEADOW.SOIL.HUE)}, ${MEADOW.SOIL.K.toFixed(2)}), pale * lumC) * soil; ch += (sw.g * 0.014 + sw.a * 0.012) * soil;
     }
     diffuseColor.rgb = mix(diffuseColor.rgb, cov, cfade);
     gcH = ch * cfade;
   }
   #else
-  // Low: the same true colours without the fine detail
+  // Low: the same colours and grain, without stone, bump and the photo-dark litter
   float mfade = 1.0 - smoothstep(${COVER.NEAR[0].toFixed(1)}, ${COVER.NEAR[1].toFixed(1)}, camD);
   if (mfade > 0.0) {
     vec3 pc = diffuseColor.rgb;
     float lumC = dot(pc, vec3(0.3, 0.59, 0.11)), pale = lumC > ${MEADOW.PALE.toFixed(3)} ? mix(1.0, ${MEADOW.PALE.toFixed(3)} / lumC, ${MEADOW.PULL.toFixed(2)}) : 1.0;
     float veg = smoothstep(${COVER.VEG[0].toFixed(3)}, ${COVER.VEG[1].toFixed(3)}, pc.g / max(max(pc.r, pc.b), 1e-4));
-    vec3 near = mix(mix(pc, lumC * ${c3(MEADOW.SOIL.HUE)}, ${MEADOW.SOIL.K.toFixed(2)}), mix(pc, lumC * ${c3(MEADOW.HUE)}, ${MEADOW.K.toFixed(2)}), veg);
+    vec3 near = mix(SOIL_C(mix(pc, lumC * ${c3(MEADOW.SOIL.HUE)}, ${MEADOW.SOIL.K.toFixed(2)}), lumC), GRASS_C(mix(pc, lumC * ${c3(MEADOW.HUE)}, ${MEADOW.K.toFixed(2)})), veg);
     diffuseColor.rgb = mix(pc, pale * near, mfade * smoothstep(${COVER.DARK[0].toFixed(3)}, ${COVER.DARK[1].toFixed(3)}, lumC));
   }
   #endif
@@ -106,17 +112,10 @@ export const groundLights = (chunk) => chunk.replace(/vec2 treeSS = treeShade\([
 export const LITTER_MAP = `
   {
     if (duffK > 0.0) {
-      #ifdef GROUND_COVER
-      vec2 dp = vWorldP.xz;
-      // needles lie every way: short streaks, combed one way or across it by patches; moss keeps to the damp patches
-      float patchy = texture2D(detailMap, dp * 0.15).r;
-      float needles = 0.5;   // (past 60 m they are finer than a pixel)
-      if (camD < 60.0) needles = mix(mix(texture2D(detailMap, vec2(dp.x * 0.8 + dp.y * 0.6, dp.y * 0.8 - dp.x * 0.6) * vec2(4.1, 2.3)).r, texture2D(detailMap, vec2(dp.y - dp.x * 0.3, dp.x + dp.y * 0.3) * vec2(3.8, 2.4) + 0.37).r, smoothstep(0.42, 0.58, patchy)), 0.5, smoothstep(35.0, 60.0, camD));
-      #else
-      float patchy = dn, needles = fine;   // Low: the ground's own two looks at the grain
-      #endif
+      // needles lie every way, like the blades of the painted grain; moss keeps to the damp patches
+      float patchy = dn, needles = sw.r;
       float moss = smoothstep(0.5, 0.36, patchy * 0.8 + needles * 0.2);
-      vec3 duff = mix(mix(${c3(LITTER.DUFF)}, ${c3(LITTER.DRY)}, smoothstep(0.35, 0.65, patchy * 0.5 + needles * 0.5)), ${c3(LITTER.MOSS)}, moss * 0.8) * (0.55 + 0.9 * needles);
+      vec3 duff = mix(mix(${c3(LITTER.DUFF)}, ${c3(LITTER.DRY)}, smoothstep(0.35, 0.65, patchy * 0.5 + needles * 0.5)), ${c3(LITTER.MOSS)}, moss * 0.8) * (0.4 + 1.2 * needles);
       diffuseColor.rgb = mix(diffuseColor.rgb, duff, duffK);
     }
   }

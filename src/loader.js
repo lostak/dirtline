@@ -1,5 +1,6 @@
 // Tile loading: a small priority queue in front of a worker (or the main thread when workers can't draw).
-import { decodeHeights, findTrees, groundTint, canopyGrid } from './decode.js';
+import { decodeHeights, findTrees, groundTint, canopyGrid, coverGrid } from './decode.js';
+import { paintSward } from './sward-paint.js';
 import { decodePng } from './png.js';
 
 export const TERRAIN_URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
@@ -81,6 +82,7 @@ function loadImage(url, ms = 12000) {
 }
 
 async function mainThread(job) {
+  if (job.kind === 'sward') return { ok: true, px: paintSward() };
   if (job.kind === 'height') {
     // exact bytes first (see png.js); the canvas only if the decoder can't read the file
     try {
@@ -101,7 +103,7 @@ async function mainThread(job) {
   if (!ok) return { ok: false };
   const px = g.getImageData(0, 0, N, N).data;
   const trees = job.trees ? findTrees(px, N, N, job.trees.spacing, job.trees.max, job.trees.seed) : new Float32Array(0);
-  return { ok: true, bitmap: cv, trees, tint: groundTint(px, N, N, Math.max(2, N >> 7)), canopy: job.trees ? canopyGrid(px, N, N, 256) : null };
+  return { ok: true, bitmap: cv, trees, tint: groundTint(px, N, N, Math.max(2, N >> 7)), canopy: job.trees ? canopyGrid(px, N, N, 256) : null, cover: job.trees ? coverGrid(px, N, N) : null };
 }
 
 // Baked spot photos (src/baked.js): each is fetched and decoded once, then cut into tiles. A few are kept
