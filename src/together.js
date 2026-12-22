@@ -6,7 +6,7 @@ import { Crew, REACTIONS, SAYINGS, DRAW_M, MAX_SHOWN, makeInvite, cleanInvite, v
 import { LocalTransport, SupabaseTransport } from './net/transport.js';
 import { supabaseClient } from './net/client.js';
 import { SUPABASE_URL, deviceId } from './online.js';
-import { buildRider, poseRider } from './model.js';
+import { buildRider, disposeRider, poseRider } from './model.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -62,7 +62,7 @@ export class Together {
   }
   stop() {
     if (this.crew) this.crew.leave();
-    for (const m of this.models.values()) this.h.scene.remove(m);
+    for (const m of this.models.values()) { this.h.scene.remove(m); disposeRider(m); }
     this.models.clear();
     for (const t of this.tags.values()) t.remove();
     this.tags.clear();
@@ -105,7 +105,7 @@ export class Together {
       let m = this.models.get(r.id);
       const look = `${r.frame}|${r.jersey}|${r.helmet}|${r.rims}`;
       if (!m || m.userData.look !== look) {
-        if (m) this.h.scene.remove(m);
+        if (m) { this.h.scene.remove(m); disposeRider(m); }
         m = buildRider(this.h.look(r));
         m.userData.look = look; m.userData.spin = { wheel: 0, crank: 0 };
         this.h.scene.add(m); this.models.set(r.id, m);
@@ -134,7 +134,7 @@ export class Together {
       tag.style.display = vis ? '' : 'none';
       if (vis) { tag.style.transform = `translate(${(this.v.x * 0.5 + 0.5) * W}px, ${(-this.v.y * 0.5 + 0.5) * H}px) translate(-50%, -100%)`; tag.style.opacity = r.d < 150 ? 1 : 0.75; }
     });
-    for (const [id, m] of this.models) if (!seen.has(id)) { if (!crew.peers.has(id)) { this.h.scene.remove(m); this.models.delete(id); } else m.visible = false; }
+    for (const [id, m] of this.models) if (!seen.has(id)) { if (!crew.peers.has(id)) { this.h.scene.remove(m); disposeRider(m); this.models.delete(id); } else m.visible = false; }
     for (const [id, t] of this.tags) if (!seen.has(id)) { if (!crew.peers.has(id)) { t.remove(); this.tags.delete(id); } else t.style.display = 'none'; }
     // group run countdown banner and the live race order
     if (crew.group && now - this.listT > 250) { this.listT = now; this.renderBanner(); this.renderRace(run, now); }

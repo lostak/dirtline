@@ -139,6 +139,9 @@ export class ChaseRig {
   }
 }
 
+// Where the helmet camera sits: a wide lens, set back (m) from the middle of the head and tipped down (rad) far enough
+// that your own arms, gloves and bars are in the picture, turning as you steer
+export const HELM = { BACK: 0.36, UP: 0.05, DOWN: 0.3, WIDE: 18, MAX: 92 };
 // Helmet camera: the head's own angles, filtered (a landing or a root no longer flicks the view).
 export class HelmetRig {
   constructor() { this.pitch = 0; this.roll = 0; this.cut = true; }

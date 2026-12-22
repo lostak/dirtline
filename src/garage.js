@@ -8,7 +8,7 @@
 // says how to earn it. Same kit, same actions on both.
 // The layout, camera framing and walking rules are pure (tested in node); the Garage class draws.
 import * as THREE from '../vendor/three.module.min.js';
-import { buildRider, poseRider } from './model.js';
+import { buildRider, disposeRider, poseRider } from './model.js';
 import { POSES, HEADING, OPEN_YAW, poseById, poseXform, LIGHTS, lightById, targetFor, fitDist, orbitPos, clampOrbit, snapSize, shotFov, photoFree, stampLayout, stampLines, photoName } from './photomode.js';
 import { GEAR, GEAR_KINDS, ACH, gearItem, PRESET_N } from './progress.js';
 
@@ -420,7 +420,7 @@ export class Garage {
   }
   // (re)build the rider + bike in a kit (ids per kind)
   setRider(ids) {
-    if (this.rider) { this.riderRoot.remove(this.rider); this.rider.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) m.dispose(); }); }
+    if (this.rider) { this.riderRoot.remove(this.rider); disposeRider(this.rider); }
     this.rider = buildRider(this.h.lookOf(ids));
     this.rider.traverse((o) => { if (o.isMesh) o.castShadow = true; });
     this.rider.rotation.order = 'YXZ';          // heading, then pitch, then roll in the bike's own frame
