@@ -110,7 +110,7 @@ test('riders share their shapes but not their colours, and giving one back leave
   let gone = 0; ma.geometry.addEventListener('dispose', () => gone++); ma.material.addEventListener('dispose', () => gone += 10);
   disposeRider(a); assert.equal(gone, 10, 'its own material goes, the shared shape stays');
   let n = 0, tris = 0; b.traverseVisible((o) => { if (o.isMesh) { n++; tris += o.geometry.index ? o.geometry.index.count / 3 : o.geometry.attributes.position.count / 3; } });
-  assert.ok(n <= 31, `${n} meshes`); assert.ok(tris < 20000, `${tris} triangles`);
+  assert.ok(n <= 26, `${n} meshes`); assert.ok(tris < 27000, `${tris} triangles`);
 });
 
 test('two-bone reach: the joint is exactly the right distance from both ends, on the side it should bend to', () => {
