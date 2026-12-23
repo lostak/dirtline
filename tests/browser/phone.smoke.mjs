@@ -326,6 +326,7 @@ try {
       const card = await act(page, D.card, 'tap', 2800);
       ok(same(card, D.railFx.card), view, 'Whistler card', `tap does ${JSON.stringify(card)}, desktop click ${JSON.stringify(D.railFx.card)}`);
       const rb = await page.evaluate(() => window.__probe('#rideBtn')); ok(!rb.length, view, '#rideBtn (map popup)', rb.join('; '));
+      await page.waitForTimeout(250); ok(await page.evaluate(() => getComputedStyle(document.querySelector('.mlegend')).opacity === '0'), view, 'map legend', 'covers the name on a place\'s card');
       const pc = await page.evaluate(() => window.__probe('.maplibregl-popup-close-button')); ok(!pc.length, view, 'map popup close', pc.join('; '));
       await page.evaluate(() => window.__reset());
       await tapIt(page, view, '#rideBtn');

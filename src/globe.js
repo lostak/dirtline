@@ -65,6 +65,8 @@ export class Globe {
       this.ok = true;
     } catch (e) { this.onStatus('The globe needs WebGL and network access.'); return; }
     this.popup = new ml.Popup({ closeButton: true, maxWidth: '300px', offset: 12 });
+    // a place's card opens where the key to the dots is: the key makes way
+    for (const [ev, on] of [['open', true], ['close', false]]) this.popup.on(ev, () => el.classList.toggle('carded', on));
     this.markers = FEATURED.map((f) => {
       const d = document.createElement('button');
       d.className = 'fpin' + (f.kind === 'trails' ? ' t' : ''); d.innerHTML = `<span>${esc(f.name)}</span>`; d.title = `${f.name}, ${f.place}`;
