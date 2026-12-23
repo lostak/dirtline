@@ -2,10 +2,13 @@
 import { canopy } from './decode.js';
 import { OPEN } from './fields.js';
 
-// N: planting cells across a map tile (~0.8 km at Whistler), NEAR: m from the camera where they start to stand, FADE: over
-// how many m they grow to full height (past NEAR + FADE the tiles' own trees are left out: treesShown in src/world.js)
+// N: planting cells across a map tile (a tile is 1.6 km at Whistler, 2 km in Carolina), CLOSE: across the tiles round the
+// rider, NEAR: m from the camera where they start to stand, FADE: over how many m they grow to full height (past NEAR + FADE
+// the tiles' own trees are left out: treesShown in src/world.js)
 export const FARF = {
-  low: { N: 46, NEAR: 210, FADE: 90 }, medium: { N: 72, NEAR: 260, FADE: 100 }, high: { N: 86, NEAR: 320, FADE: 120 },
+  low: { N: 46, CLOSE: 96, NEAR: 110, FADE: 50 }, medium: { N: 72, CLOSE: 112, NEAR: 150, FADE: 60 }, high: { N: 86, CLOSE: 128, NEAR: 200, FADE: 80 },
+  BLOCKS: 4,                   // a near tile's cards are drawn in BLOCKS x BLOCKS pieces, those out of view not at all
+  THIN: [600, 850],            // m: over which three of a near tile's four trees sink away: the rest is as thick as the tiles beyond
   H: [12, 20],                 // height range (m); how wide they are: CARD in src/farpaint.js
   STAND: 0.6,                  // how thick the woods must be (spireThick) for a stand of trees instead of one
   MIN: 0.3,                    // canopy under this: no tree
@@ -33,3 +36,14 @@ export function findSpires(rgba, w, h, n, seed = 1) {
   return new Uint16Array(out);
 }
 
+
+// a near tile's trees in k x k blocks, row by row: each a list of tree numbers, those that stay (one cell in four) first,
+// and how many those are. n: its planting cells across
+export function spireBlocks(spots, n, k = FARF.BLOCKS) {
+  const stay = Array.from({ length: k * k }, () => []), thin = stay.map(() => []);
+  for (let i = 0; i * 6 < spots.length; i++) {
+    const u = Math.min(0.99999, spots[i * 6] / 65535), v = Math.min(0.99999, spots[i * 6 + 1] / 65535), b = Math.floor(v * k) * k + Math.floor(u * k);
+    ((Math.floor(u * n) | Math.floor(v * n)) & 1 ? thin : stay)[b].push(i);
+  }
+  return stay.map((s, b) => ({ ids: s.concat(thin[b]), stay: s.length }));
+}

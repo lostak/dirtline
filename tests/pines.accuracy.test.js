@@ -88,7 +88,7 @@ test('pines on the mountainside: a card of two triangles like the others, painte
   const px = paintCards(), W = CARD.PX * CARD.COLS, [cell] = CARD.pine[0], row = (y) => { let n = 0; for (let x = 0; x < CARD.PX; x++) n += px[((Math.floor(cell / CARD.COLS) * CARD.PX + y) * W + (cell % CARD.COLS) * CARD.PX + x) * 4 + 3] > 127 ? 1 : 0; return n; };
   // a bare stem under the crown, as thick as a trunk; then clouds of needles, wider and narrower, up to a rounded top
   for (const y of [0, 0.1, 0.2, 0.3]) assert.ok(row(Math.floor(CARD.PX * y)) >= 3 && row(Math.floor(CARD.PX * y)) < CARD.PX * 0.2, `${y}: ${row(Math.floor(CARD.PX * y))} px`);
-  const R = Array.from({ length: 34 }, (_, k) => row(24 + k)); assert.ok(Math.max(...R) > CARD.PX * 0.7); let turns = 0; for (let k = 1; k < R.length - 1; k++) if (R[k] < R[k - 1] && R[k] <= R[k + 1]) turns++; assert.ok(turns >= 3, `${turns} waists`);
+  const R = Array.from({ length: Math.round(CARD.PX * 0.53) }, (_, k) => row(Math.round(CARD.PX * 0.375) + k)); assert.ok(Math.max(...R) > CARD.PX * 0.7); let turns = 0; for (let k = 1; k < R.length - 1; k++) if (R[k] < R[k - 1] && R[k] <= R[k + 1]) turns++; assert.ok(turns >= 3, `${turns} waists`);
   assert.ok(row(CARD.PX - CARD.EDGE - 1) < CARD.PX * 0.35, 'narrow at the top');
   // as slim on the mountainside as beside the trail (it was twice as wide)
   const wide = Math.max(...R) / (CARD.PX - 2 * CARD.EDGE) * CARD.pine[0][1] * 2, near = PINE.R * 2 / PINE.TOP; assert.ok(wide > near * 0.75 && wide < near * 1.25, `${wide.toFixed(2)} of its height, near ones ${near.toFixed(2)}`);
