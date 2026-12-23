@@ -1,0 +1,65 @@
+// Loose stone (src/rocks.js, src/cliff.js stoneColor): the colour of the local rock, a worn shape that is still as high as
+// the bump the tyres feel, one look for trail stones, boulders and crags; and the colour of land not loaded yet.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from '../vendor/three.module.min.js';
+import { stoneColor, STONE, bedShare, rockColor, CLIFF, CLIFF_PARS, CLIFF_MAP } from '../src/cliff.js';
+import { srgbToLinear } from '../src/phototrue.js';
+import { rockGeometry, wornNormals, stoneLook, STONE_MAP, TrailDetailView } from '../src/rocks.js';
+import { Forest, FOREST } from '../src/forest.js';
+import { Crags, CRAGS } from '../src/crags.js';
+import { SOIL_U } from '../src/soil.js';
+globalThis.document ||= { createElement: () => ({ getContext: () => ({ createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData() {} }) }) };
+const { unseen, woodedShare } = await import('../src/world.js');
+
+const lum = ([r, g, b]) => 0.3 * r + 0.59 * g + 0.11 * b, lin = (...c) => c.map((v) => srgbToLinear(v / 255));
+test('a stone is the local rock: red in red country, never green or blue, grey before the photo is in', () => {
+  const red = stoneColor([196, 120, 80], 0.5), wood = stoneColor([70, 95, 50], 0.5), shade = stoneColor([40, 60, 95], 0.5), none = stoneColor(null, 0.5);
+  assert.ok(red[0] > red[1] * 1.6 && red[1] > red[2], `red rock: ${red}`); assert.ok(wood[1] <= wood[0] && shade[2] <= shade[0] * 1.03, `${wood} / ${shade}`);
+  assert.ok(Math.max(...none) / Math.min(...none) < 1.2, `grey: ${none}`);
+  for (const t of [[0, 0, 0], [255, 255, 255], [196, 120, 80], [70, 95, 50]]) { let last = 0; for (let k = 0; k <= 10; k++) { const l = lum(stoneColor(t, k / 10)); assert.ok(l >= STONE.LUM[0] - 1e-9 && l <= STONE.LUM[1] + 1e-9, `${t} ${l}`); assert.ok(l >= last - 1e-9); last = l; } }
+  assert.ok(lum(stoneColor([196, 160, 120], 0.5)) > lum(stoneColor([90, 75, 60], 0.5)) * 1.3, 'pale rock is pale, dark rock dark');
+});
+
+test('the drawn trail stones take that colour where they lie', () => {
+  const v = new TrailDetailView(new THREE.Group(), 60), it = { kind: 'rock', x: 3, z: 4, r: 0.3, h: 0.12, yaw: 1, tone: 0.4 };
+  v.setIndex({ near: () => [it] }); v.update(0, 0, () => 10, () => [196, 120, 80]);
+  const c = new THREE.Color(), m = new THREE.Matrix4(); v.rocks.getColorAt(0, c); const want = stoneColor([196, 120, 80], 0.4); [c.r, c.g, c.b].forEach((a, i) => assert.ok(Math.abs(a - want[i]) < 1e-6));
+  // and its top stands as high over the trail as the bump
+  v.rocks.getMatrixAt(0, m); const P = v.rocks.geometry.attributes.position, p = new THREE.Vector3(); let top = -1e9; for (let i = 0; i < P.count; i++) top = Math.max(top, p.fromBufferAttribute(P, i).applyMatrix4(m).y);
+  assert.ok(Math.abs(top - (10 + it.h)) < 1e-6, `top at ${top}`); v.dispose();
+});
+
+test('a worn shape: flat faces with softened edges, about a metre round for a radius of one, few triangles', () => {
+  const g = rockGeometry(), P = g.attributes.position, N = g.attributes.normal; let wide = 0;
+  assert.ok(P.count / 3 <= 180, `${P.count / 3} triangles`);
+  for (let i = 0; i < P.count; i++) { wide = Math.max(wide, Math.hypot(P.getX(i), P.getZ(i))); assert.ok(P.getY(i) >= -0.35 - 1e-6 && P.getY(i) <= 1 + 1e-6); assert.ok(Math.abs(Math.hypot(N.getX(i), N.getY(i), N.getZ(i)) - 1) < 1e-5); }
+  assert.ok(wide > 0.85 && wide < 1.2, `radius ${wide}`);
+  // the angle between the normals where faces meet: none when soft, all of it when hard
+  const spread = (hard) => { const q = wornNormals(new THREE.IcosahedronGeometry(1, 0), hard), n = q.attributes.normal, p = q.attributes.position; let most = 0; for (let i = 0; i < p.count; i++) for (let j = 0; j < i; j++) if (Math.hypot(p.getX(i) - p.getX(j), p.getY(i) - p.getY(j), p.getZ(i) - p.getZ(j)) < 1e-6) most = Math.max(most, Math.acos(Math.min(1, n.getX(i) * n.getX(j) + n.getY(i) * n.getY(j) + n.getZ(i) * n.getZ(j)))); return most; };
+  assert.ok(spread(0) < 1e-3); assert.ok(spread(0.4) > 0.2 && spread(0.4) < spread(1) * 0.6);
+});
+
+test('trail stones, boulders and crags share one look; the shaders can not be mixed up; the biggest have no drawn cracks', () => {
+  const root = new THREE.Group(), w = { has: () => true, ground: () => 0, clear: () => true, open: () => true, canopyAt: () => 0 };
+  const trail = new TrailDetailView(root, 60), forest = new Forest(root, w, FOREST.low, { conifer: new THREE.BoxGeometry(), broadleaf: new THREE.BoxGeometry(), coniferLight: new THREE.BoxGeometry(), broadleafLight: new THREE.BoxGeometry(), log: new THREE.BoxGeometry(), boulder: rockGeometry() }, () => new THREE.MeshLambertMaterial()), crags = new Crags(root, w, CRAGS.low);
+  const mats = [trail.rocks.material, forest.debris[1].material, crags.meshes[0].material], keys = new Set(mats.map((m) => m.customProgramCacheKey())); assert.equal(keys.size, 3);
+  const src = mats.map((m) => { const L = THREE.ShaderLib.lambert, sh = { uniforms: {}, vertexShader: L.vertexShader, fragmentShader: L.fragmentShader }; m.onBeforeCompile(sh); assert.equal(sh.uniforms.stoneMap, STONE_MAP); assert.equal(sh.uniforms.soilK, SOIL_U); assert.ok(sh.vertexShader.includes('vStone = ') && sh.fragmentShader.includes('float lich')); return sh.fragmentShader; });
+  assert.deepEqual(src.map((s) => s.includes('abs(blot - 0.47)')), [true, true, false]);
+});
+
+test('beds only in warm rock: sandstone has them, granite has none, and it goes over smoothly', () => {
+  const share = (...c) => bedShare(rockColor(lin(...c)));
+  assert.equal(share(196, 120, 80), 1); assert.equal(share(141, 139, 134), 0); assert.equal(share(90, 100, 90), 0); assert.ok(share(205, 178, 140) > 0.5, 'Moab\'s pale sandstone');
+  for (let r = 0.9; r < 1.8; r += 0.01) assert.ok(Math.abs(bedShare([r, 1]) - bedShare([r + 0.01, 1])) < 0.07);
+  for (const v of CLIFF.RED) assert.ok(CLIFF_MAP.includes(v.toFixed(3))); for (const v of [...CLIFF.CRACK, ...CLIFF.RAGGED, CLIFF.LEAN]) assert.ok(CLIFF_PARS.includes(v.toFixed(3)));
+});
+
+test('land not loaded yet is the colour of the land around: tan in the desert, darker and greener in the woods', () => {
+  const rgb = (seen) => Array.from(unseen(seen)).slice(0, 3), start = rgb([]);
+  const desert = rgb([{ tint: [200, 160, 120], wooded: 0 }, { tint: [180, 140, 100], wooded: 0 }]); assert.deepEqual(desert, [190, 150, 110]);
+  const forest = rgb([{ tint: [170, 160, 130], wooded: 0.8 }]); assert.ok(lum(forest) < 100 && forest[1] > forest[0], `${forest}`);
+  assert.deepEqual(rgb([]), start, 'a new place starts plain again');
+  assert.equal(woodedShare(new Uint8Array(65536)), 0); assert.equal(woodedShare(new Uint8Array(65536).fill(255)), 1);
+  const half = new Uint8Array(65536); for (let j = 0; j < 256; j++) half.fill(255, j * 256, j * 256 + 128); assert.ok(Math.abs(woodedShare(half) - 0.5) < 0.02);
+});

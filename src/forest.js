@@ -7,6 +7,8 @@
 // plantChunk is pure (tested); Forest wires it to the world and three.js.
 import * as THREE from '../vendor/three.module.min.js';
 import { wettenAs } from './rain.js';
+import { stoneLook } from './rocks.js';
+import { stoneColor } from './cliff.js';
 import { juniperShare } from './climate.js';
 import { JUNIPER } from './foliage.js';
 import { leafyShare } from './woods.js';
@@ -101,7 +103,7 @@ export class Forest {
       return im;
     });
     // forest-floor debris: logs (bark-brown cylinders) and boulders (the trail rocks' shape, grey)
-    const dmat = wettenAs(new THREE.MeshLambertMaterial({ vertexColors: true }), 'rock');
+    const dmat = stoneLook(wettenAs(new THREE.MeshLambertMaterial({ vertexColors: true }), 'rock'), 3);
     const logMat = wettenAs(new THREE.MeshLambertMaterial(), 'wood');
     const sites = max;
     this.debris = [[geos.log, logMat, Math.ceil(sites * DEBRIS.LOG * 0.6) + 16], [geos.boulder, dmat, Math.ceil(sites * (DEBRIS.BOULDER + DEBRIS.BOULDER_STEEP) * 0.5) + 16]].map(([g, m, cap]) => {
@@ -180,9 +182,9 @@ export class Forest {
           col.setRGB(0.3 + t * 0.08, 0.22 + t * 0.05, 0.15 + t * 0.03, THREE.SRGBColorSpace);   // weathered bark
         } else {
           e.set(0, a[k + 5], 0); q.setFromEuler(e);
-          s.set(size, size * (0.6 + t * 0.35), size * (0.8 + t * 0.4)); p.set(x, y - size * 0.4, z);
-          // weathered stone like the trail rocks (sRGB), some of it mossy on the forest floor
-          const v = 0.34 + t * 0.2; col.setRGB(v, v * 0.97, v * 0.93, THREE.SRGBColorSpace);
+          s.set(size * 1.1, size * (0.55 + t * 0.35), size * (0.65 + t * 0.4)); p.set(x, y - size * 0.4, z);
+          // the local stone like the trail rocks, some of it mossy on the forest floor
+          col.setRGB(...stoneColor(this.w.stone ? this.w.stone(x, z) : null, t));
           const moss = ((x * 7.13 + z * 3.31) % 1 + 1) % 1; if (moss < 0.4 * (1 - bare)) col.lerp(MOSS, 0.45 * (1 - moss / 0.4));   // none in dry country
         }
         m.compose(p, q, s); im.setMatrixAt(nd[kind], m); im.setColorAt(nd[kind], col); nd[kind]++;
