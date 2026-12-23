@@ -3,8 +3,8 @@
 // read-back, which privacy browsers scramble), is shared by the conifers, the broadleaf trees and the shrubs:
 //   top half     a strip of spruce boughs that repeats sideways: wrapped round each whorl's skirt, stems running from
 //                the trunk (v 0) out to the ragged tips (v 1)
-//   bottom half  a leafy spray (tree crowns and shrubs are built of these cards), and two fern fronds side by side,
-//                their stems running down from the crown of the fern (v 0.5) to the tips (v 1)
+//   bottom half  a leafy spray (tree crowns and shrubs are built of these cards), a fern frond, its stem running down
+//                from the crown of the fern (v 0.5) to the tip (v 1), and two bursts of pine needles, one above the other
 // Channels: R light (0.5 = the leaf's own colour), G how much of the young, yellower tip colour, B which way the spray
 // is turned sideways (0.5 = flat on; on the needle strip, the way each needle points: needleB), A cut-out. Mip levels keep each part's cover the same as up close, so far
 // trees stay as full as near ones (plain mip-mapping thins cut-out foliage away with distance).
@@ -16,7 +16,7 @@ export const FOL = {
   BOUGHS: 5,                  // boughs across the strip
   CUT: 0.5,                   // alpha under this is cut away
   // parts of the texture: [u0, v0, u1, v1]
-  NEEDLE: [0, 0, 1, 0.5], LEAF: [0, 0.5, 0.5, 1], FERN: [0.5, 0.5, 1, 1],
+  NEEDLE: [0, 0, 1, 0.5], LEAF: [0, 0.5, 0.5, 1], FERN: [0.5, 0.5, 0.75, 1], BURST: [0.75, 0.5, 1, 1],
 };
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const hash = (i, k = 0) => { let h = (i * 374761393 + k * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
@@ -108,7 +108,23 @@ function frond(P, x, y0, y1, half, seed) {
   }
 }
 
-const regions = (n) => [FOL.NEEDLE, FOL.LEAF, FOL.FERN].map(([u0, v0, u1, v1]) => [Math.round(u0 * n), Math.round(v0 * n), Math.round(u1 * n), Math.round(v1 * n)]);
+// the end of a pine's limb: a spreading twig with a brush of long needles at the end of each branchlet, wider than high,
+// flat below and lit on top (centre cx, cy, R px across each way; up is +y)
+function burst(P, cx, cy, R, seed) {
+  const N = 19, at = (i) => { const a = i * 2.39996 + seed, r = R * 0.74 * Math.sqrt((i + 0.4) / N) * (0.8 + 0.25 * hash(seed * 50 + i, 44)), y = Math.sin(a) * r * (Math.sin(a) < 0 ? 0.62 : 0.9); return [cx + Math.cos(a) * r * (0.92 + 0.12 * hash(seed * 50 + i, 41)), cy - R * 0.12 + y + (hash(seed * 50 + i, 40) - 0.5) * R * 0.16]; };
+  const heads = Array.from({ length: N }, (_, i) => at(i)).sort((a, b) => a[1] - b[1]);   // the lower ones first, the lit ones over them
+  for (const [x, y] of heads) P.blade(cx, cy - R * 0.5, x, y, 1.5, 0.8, 0.2, 0, 0.5);
+  heads.forEach(([x, y], i) => {
+    const out = Math.atan2(x - cx, y - cy + R * 0.6), k = i / (N - 1), M = 20;
+    for (let j = 0; j < M; j++) {
+      const h = hash(seed * 900 + i * 40 + j, 42), h2 = hash(seed * 900 + i * 40 + j, 43), a = out * 0.7 + (j / (M - 1) - 0.5) * 3.9, L = R * (0.2 + 0.17 * h) * (1 - 0.3 * Math.abs(j / (M - 1) - 0.5));
+      const ex = x + Math.sin(a) * L, ey = y + Math.cos(a) * L, up = Math.cos(a);
+      P.blade(x, y, ex, ey, 1.2, 0.5, 0.26 + 0.2 * k + 0.13 * up + 0.2 * (h2 - 0.5), clamp01(k * 0.5 - 0.1 + up * 0.3), 0.5 + 0.35 * Math.sin(a));
+    }
+  });
+}
+
+const regions = (n) => [FOL.NEEDLE, FOL.LEAF, FOL.FERN, FOL.BURST].map(([u0, v0, u1, v1]) => [Math.round(u0 * n), Math.round(v0 * n), Math.round(u1 * n), Math.round(v1 * n)]);
 // share of a part's texels that survive the cut at alpha x k
 export function coverOf(px, n, [x0, y0, x1, y1], k = 1) {
   let c = 0; for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (px[(y * n + x) * 4 + 3] * k >= FOL.CUT * 255) c++;
@@ -134,7 +150,8 @@ export function foliageLevels() {
   for (let i = 0; i < FOL.BOUGHS; i++) bough(P, (i + 0.42 + hash(i, 2) * 0.16) * w, -8, H * (0.88 + hash(i, 1) * 0.1), w * 0.52, i);
   P.wrap = false;
   P.box = R[1]; spray(P, n * 0.25, n * 0.75, n * 0.238, 430, 18, 4.2, 1);
-  for (const k of [0, 1]) { P.box = [n * (0.5 + k * 0.25), n / 2, n * (0.75 + k * 0.25), n]; frond(P, n * (0.625 + k * 0.25), n / 2 + 1, n - 4, n * 0.115, k); }
+  P.box = [n * 0.5, n / 2, n * 0.75, n]; frond(P, n * 0.625, n / 2 + 1, n - 4, n * 0.115, 0);
+  for (const k of [0, 1]) { P.box = [n * 0.75, n * (0.5 + k * 0.25), n, n * (0.75 + k * 0.25)]; burst(P, n * 0.875, n * (0.625 + k * 0.25), n * 0.114, k); }
   bleed(P.px, n);
   const want = R.map((r) => coverOf(P.px, n, r)), out = [{ width: n, height: n, data: P.px }];
   let src = P.px, sn = n;
@@ -208,15 +225,21 @@ export class Leaves {
       this.v(P, N(p.a), outer, [ua, VB, 1]); this.v(Qm, N(b), mid, [ub, vm, 1]); this.v(Q, N(b), outer, [ub, VB, 1]);
     }
   }
-  // a tuft of needles at a limb's end: n boughs bursting from its heart c like a pompom (r across, h up), each a fan of
-  // needles leaning its own way, more of them up than down, so from any side it is a ragged round brush
+  // a tuft of needles at a limb's end: n upright cards crossing at its heart c (r across, h up), each a painted burst of
+  // needles leaning a little its own way, so from any side it is a ragged round brush
   tuft(n, c, r, h, turn, inner, outer, heart, seed) {
-    const u0 = hash(seed, 31), VT = 0.09, VB = 0.488, N = (p) => [p[0] - heart[0], (p[1] - heart[1]) * 0.8 + 0.7, p[2] - heart[2]];
+    const U = FOL.BURST, m = 0.055 * (U[2] - U[0]), CROP = 0.125,   // (the empty sky round a brush, wider than high, isn't drawn)
+      H2 = (U[3] - U[1]) / 2;
     for (let k = 0; k < n; k++) {
-      const q = k + seed * 13, e = -0.35 + 1.25 * ((k * 0.618 + 0.2 + 0.3 * hash(q, 38)) % 1), a = turn + ((k + 0.5 * (hash(q, 32) - 0.5)) / n) * Math.PI * 2, j = 0.85 + 0.3 * hash(q, 37), w = 0.58 * r, lean = (hash(q, 39) - 0.5) * 1.6;
-      const ca = Math.cos(a), sa = Math.sin(a), ce = Math.cos(e), se = Math.sin(e), cl = Math.cos(lean) * w, sl = Math.sin(lean) * w, m = [c[0] + ca * ce * r * j, c[1] + se * h * j, c[2] + sa * ce * r * j];
-      const s = [-sa * cl - ca * se * sl, ce * sl, ca * cl - sa * se * sl], P = [m[0] - s[0], m[1] - s[1], m[2] - s[2]], Q = [m[0] + s[0], m[1] + s[1], m[2] + s[2]], ua = u0 + k / n, ub = u0 + (k + 1) / n;
-      this.v(c, N(c), inner, [(ua + ub) / 2, VT, 1]); this.v(Q, N(Q), outer, [ub, VB, 1]); this.v(P, N(P), outer, [ua, VB, 1]);
+      const q = k + seed * 13, a = turn + ((k + 0.3 * (hash(q, 32) - 0.5)) / n) * Math.PI, w = r * (0.86 + 0.18 * hash(q, 37)), lean = (hash(q, 39) - 0.5) * 0.5, tip = (hash(q, 38) - 0.5) * 0.5;
+      const ca = Math.cos(a), sa = Math.sin(a), cl = Math.cos(lean), sl = Math.sin(lean), v0 = U[1] + (q % 2 + CROP) * H2, v1 = v0 + (1 - 2 * CROP) * H2, flip = hash(q, 31) < 0.5 ? -1 : 1;
+      const V = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => {
+        const x = (i * cl - j * sl) * w, y = (i * sl + j * cl) * h, z = j * tip * h, p = [c[0] + ca * x - sa * z, c[1] + y, c[2] + sa * x + ca * z];
+        // lit as part of the crown, and of its own round tuft
+        const N = [(p[0] - heart[0]) * 0.35 + (p[0] - c[0]) * 0.6, (p[1] - heart[1]) * 0.25 + (p[1] - c[1]) * 0.6 + 0.75, (p[2] - heart[2]) * 0.35 + (p[2] - c[2]) * 0.6];
+        return [p, N, j < 0 ? inner : outer, [i * flip < 0 ? U[0] + m : U[2] - m, j < 0 ? v0 : v1, 1]];
+      });
+      for (const k2 of [0, 1, 2, 0, 2, 3]) this.v(...V[k2]);
     }
   }
   // a leaf card: a square of side s centred at c facing d (unit), spun by `spin`; lit as part of the crown round
@@ -272,18 +295,19 @@ export function spruce(whorls, sides, droop, trunkSides = 4, core = 5) {
 // SHAPE: the outline's radius from BASE to TOP, as shares of R
 export const PINE = { BASE: 4.7, TOP: 12.6, R: 2.15, TRUNK: 0.23, SHAPE: [0.62, 0.95, 1, 0.86, 0.5, 0.12] };
 export const pineRadius = (y) => { if (y < PINE.BASE || y > PINE.TOP) return 0; const t = (y - PINE.BASE) / (PINE.TOP - PINE.BASE) * (PINE.SHAPE.length - 1), i = Math.min(PINE.SHAPE.length - 2, Math.floor(t)); return PINE.R * (PINE.SHAPE[i] + (PINE.SHAPE[i + 1] - PINE.SHAPE[i]) * (t - i)); };
-// tufts, boughs in each, how many have their limb drawn, size: of the tufts (fewer: bigger)
-export function pine(tufts, sides, limbs, size = 1, trunkSides = 4) {
+// tufts, cards in each, how many have their limb drawn, size: of the tufts (fewer: bigger)
+export function pine(tufts, cards, limbs, size = 1, trunkSides = 4) {
   const L = new Leaves(), { BASE, TOP } = PINE, H = TOP - BASE, heart = [0, BASE + H * 0.35, 0];
-  const bark = lin('#ab8a70'), barkDark = lin('#735646'), inner = lin('#2b3d22'), outer = lin('#66794a');
+  const bark = lin('#ab8a70'), barkDark = lin('#735646'), inner = lin('#33452b'), outer = lin('#61764a');
   trunk(L, trunkSides, PINE.TRUNK, BASE + H * 0.45, 0.13, barkDark, bark);
   if (trunkSides) L.tube(3, 0, BASE + H * 0.45, 0, 0.13, 0, TOP - 0.7, 0, 0, bark, barkDark, 0.3, 1);
   for (let i = 0; i < tufts; i++) {
-    const last = i === tufts - 1, t = (i + 0.35) / tufts, r = (1.0 + 0.35 * hash(i, 33)) * size * (last ? 0.85 : 1), h = r * 0.95;
-    const y = last ? TOP - h : BASE + 0.5 + (H - 1.4) * t + (hash(i, 34) - 0.5) * 0.5, out = last ? 0 : Math.max(0.12, pineRadius(y) - r * 0.62) * (i % 3 === 2 ? 0.45 : 1), a = i * golden + hash(i, 35) * 0.5;
-    const c = [Math.cos(a) * out, y, Math.sin(a) * out], lift = 0.78 + 0.34 * t + (hash(i, 36) - 0.5) * 0.12;
-    if (i < limbs) L.tube(3, 0, y - 0.5 - out * 0.22, 0, 0.065, c[0] * 0.9, y - 0.05, c[2] * 0.9, 0.025, barkDark, barkDark, a, 1);
-    L.tuft(sides, c, r, h, a, inner.map((v) => v * lift), outer.map((v) => v * lift), heart, i);
+    // the last one is the tip, the others spiral up, every third close to the trunk; flat clouds of needles, wider than high
+    const last = i === tufts - 1, t = (i + 0.35) / tufts, r = (0.8 + 0.42 * hash(i, 33)) * size * (last ? 0.8 : 1.1 - 0.35 * t), h = r * (last ? 0.79 : 0.56);
+    const y = last ? TOP - h * 1.35 : BASE + 0.35 + (H - 1.7) * t + (hash(i, 34) - 0.5) * 0.4, out = last ? 0 : Math.max(0.12, pineRadius(y) - r * 0.72) * (i % 4 === 3 ? 0.4 : 1.06), a = i * golden + hash(i, 35) * 0.5;
+    const c = [Math.cos(a) * out, y, Math.sin(a) * out], lift = 0.78 + 0.34 * t + (hash(i, 36) - 0.5) * 0.16;
+    if (i < limbs) L.tube(3, 0, y - 0.5 - out * 0.22, 0, 0.065, c[0] * 0.9, y - h * 0.5, c[2] * 0.9, 0.025, barkDark, barkDark, a, 1);
+    L.tuft(cards, c, r, h, a, inner.map((v) => v * lift), outer.map((v) => v * lift), heart, i);
   }
   return L.geometry();
 }
@@ -367,7 +391,7 @@ export function fernGeometry() {
   const L = new Leaves(), base = lin('#33471f'), tip = lin('#6f8a45'), m = 0.004, U = FOL.FERN;
   for (let f = 0; f < FERN.FRONDS; f++) {
     const a = f * golden + 0.4, ca = Math.cos(a), sa = Math.sin(a), len = FERN.LEN * (0.72 + 0.32 * hash(f, 21)), rise = FERN.RISE * (0.75 + 0.6 * hash(f, 22));
-    const u0 = U[0] + (f % 2) * 0.25 + m, u1 = u0 + 0.25 - 2 * m;
+    const flip = f % 2, u0 = flip ? U[2] - m : U[0] + m, u1 = flip ? U[0] + m : U[2] - m;   // (every other one mirrored)
     const at = (t) => [ca * len * t, rise * Math.sin(Math.PI * 0.66 * t) * (1.15 - 0.45 * t), sa * len * t];
     const row = (k) => { const t = k / FERN.SEG, p = at(t), v = U[1] + m + (U[3] - U[1] - 2 * m) * t, c = mixc(base, tip, t);
       return [-1, 1].map((s) => ({ p: [p[0] - sa * FERN.WIDTH * s, p[1] - 0.03, p[2] + ca * FERN.WIDTH * s], n: [-sa * s * 0.3 + ca * 0.2, 1, ca * s * 0.3 + sa * 0.2], c, f: [s < 0 ? u0 : u1, v, 1] })); };
@@ -446,7 +470,7 @@ export function wearFoliage(sh) {
       #ifdef USE_FOG
         // a flat spray seen edge-on would be a green stick in the sky: it thins away as it turns
         vec3 cardX = dFdx(vFogV), cardY = dFdy(vFogV);
-        if (leafy > 0.5 && vFol.x < ${FOL.LEAF[2].toFixed(3)} && vFol.y > ${FOL.LEAF[1].toFixed(3)}) {
+        if (leafy > 0.5 && (vFol.x < ${FOL.LEAF[2].toFixed(3)} || vFol.x > ${FOL.BURST[0].toFixed(3)}) && vFol.y > ${FOL.LEAF[1].toFixed(3)}) {
           vec3 cardN = cross(cardX, cardY); float turnV = abs(dot(cardN, vFogV)) * inversesqrt(max(dot(cardN, cardN) * dot(vFogV, vFogV), 1e-18));
           diffuseColor.a *= smoothstep(${LOOK.EDGE_ON.map(f2).join(', ')}, turnV);
         }

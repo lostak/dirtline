@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { pinesAt, PINES } from '../src/woods.js';
-import { Leaves, PINE, pineRadius, SPRUCE, CONIFER, inCrown, FOL } from '../src/foliage.js';
+import { Leaves, PINE, pineRadius, SPRUCE, CONIFER, inCrown, FOL, foliageLevels } from '../src/foliage.js';
 import { CROWN } from '../src/treeshade.js';
 import { spireGeometry, cardOf } from '../src/farforest.js';
 import { CARD, paintCards } from '../src/farpaint.js';
@@ -29,16 +29,32 @@ test('the pine: a long bare trunk, an open round-headed crown, inside its outlin
     const V = verts(G[k]).filter((q) => q.k === 1), low = Math.min(...V.map((q) => q.y)), top = Math.max(...V.map((q) => q.y));
     assert.ok(low > PINE.BASE - 1.2 && low > SPRUCE.BASE + 1.2, `${k}: needles from ${low.toFixed(1)} m`); assert.ok(top <= PINE.TOP + 0.1 && top > PINE.TOP - 1, `${k}: ${top.toFixed(2)} m tall`);
     const far = V.map((q) => Math.hypot(q.x, q.z) - Math.max(0.5, pineRadius(Math.max(PINE.BASE, Math.min(PINE.TOP, q.y)))) * 1.15).sort((a, b) => a - b); assert.ok(far[Math.floor(far.length * 0.9)] < (k === 'coniferLo' ? 0.75 : 0.55), `${k}: ${far[Math.floor(far.length * 0.9)].toFixed(2)} m outside`);
-    // needles are cut from the needle strip, never from the leaves below it
-    assert.ok(V.every((q) => q.v > 0 && q.v < FOL.NEEDLE[3])); assert.ok(V.filter((q) => q.ny > 0).length > V.length * 0.6, 'lit from above');
+    // needles are cut from the painted brushes, never from the ferns or leaves beside them
+    assert.ok(V.every((q) => q.u > FOL.BURST[0] && q.u < FOL.BURST[2] && q.v > FOL.BURST[1] && q.v < FOL.BURST[3])); assert.ok(V.filter((q) => q.ny > 0).length > V.length * 0.6, 'lit from above');
     assert.ok(verts(G[k]).every((q) => Number.isFinite(q.x + q.y + q.z + q.u + q.v)));
   }
   assert.ok(pineRadius(9) > pineRadius(12) * 1.8 && pineRadius(8) > pineRadius(PINE.BASE), 'widest in the upper half'); assert.equal(pineRadius(PINE.BASE - 0.1), 0); assert.equal(pineRadius(PINE.TOP + 0.1), 0);
-  // a tuft is a round burst, not a flat-bottomed tent: from every side its boughs' tips end at many heights, above and below its heart
+  // a tuft is a round brush: from every side one of its cards is seen at least half open, it stays about its heart, and no two rims are level
   for (let i = 0; i < 12; i++) {
-    const L = new Leaves(); L.tuft(6, [0, 9, 0], 1, 1, i, [0, 0, 0], [1, 1, 1], [0, 7, 0], i);
-    const tips = verts(L.geometry()).filter((q) => q.v > 0.4).map((q) => q.y).sort((a, b) => a - b); assert.equal(tips.length, 12);
-    assert.ok(tips[0] < 9 && tips[11] > 9.6 && tips[11] - tips[0] > 1, `tuft ${i}: ${tips[0].toFixed(2)} to ${tips[11].toFixed(2)}`); let same = 0; for (let k = 1; k < 12; k++) if (tips[k] - tips[k - 1] < 0.01) same++; assert.ok(same < 4, `tuft ${i}: a level rim`);
+    const L = new Leaves(); L.tuft(3, [0, 9, 0], 1, 0.7, i, [0, 0, 0], [1, 1, 1], [0, 7, 0], i); const V = verts(L.geometry()); assert.equal(V.length, 18);
+    const cards = [0, 1, 2].map((k) => { const [A, B] = V.slice(k * 6), l = Math.hypot(B.x - A.x, B.z - A.z); return [-(B.z - A.z) / l, (B.x - A.x) / l]; });
+    for (let a = 0; a < Math.PI; a += 0.1) assert.ok(Math.max(...cards.map(([x, z]) => Math.abs(x * Math.cos(a) + z * Math.sin(a)))) > 0.5, `tuft ${i} from ${a.toFixed(1)}`);
+    for (const ax of ['x', 'z']) assert.ok(Math.abs(V.reduce((t, q) => t + q[ax], 0) / 18) < 0.25); const top = [0, 1, 2].map((k) => Math.max(...V.slice(k * 6, k * 6 + 6).map((q) => q.y))).sort((p, q) => p - q);
+    assert.ok(top[0] > 9.5 && top[2] < 10.5 && top[2] - top[0] > 0.01, `tuft ${i}: ${top.map((v) => v.toFixed(2))}`);
+  }
+  // an open crown: seen from the side, sky shows through it and the trunk shows between the clouds of needles
+  const P = verts(G.coniferHero).filter((q) => q.k === 1), px = foliageLevels()[0].data, N = 60, H = PINE.TOP - PINE.BASE;
+  for (const turn of [0, 1, 2]) {
+    const co = Math.cos(turn), si = Math.sin(turn), X = (q) => q.x * co + q.z * si; let in_ = 0, on = 0;
+    for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+      const y = PINE.BASE + (i + 0.5) / N * H, x = ((j + 0.5) / N * 2 - 1) * PINE.R; if (Math.abs(x) > pineRadius(y)) continue; in_++;
+      for (let t = 0; t < P.length; t += 3) {
+        const [A, B, C] = [P[t], P[t + 1], P[t + 2]], ax = X(A), bx = X(B), cx = X(C), d = (B.y - C.y) * (ax - cx) + (cx - bx) * (A.y - C.y), a = ((B.y - C.y) * (x - cx) + (cx - bx) * (y - C.y)) / d, b = ((C.y - A.y) * (x - cx) + (ax - cx) * (y - C.y)) / d, c = 1 - a - b;
+        if (a < 0 || b < 0 || c < 0 || !Number.isFinite(a)) continue;
+        if (px[(Math.floor((A.v * a + B.v * b + C.v * c) * FOL.SIZE) * FOL.SIZE + Math.floor((A.u * a + B.u * b + C.u * c) * FOL.SIZE)) * 4 + 3] > 127) { on++; break; }
+      }
+    }
+    assert.ok(on / in_ > 0.5 && on / in_ < 0.88, `${(on / in_ * 100).toFixed(0)}% of the crown is needles`);
   }
 });
 
@@ -70,5 +86,10 @@ test('pines on the mountainside: a card of two triangles like the others, painte
   const raw = [0, 1, 2].flatMap((k) => [k * 20000, 30000, 30000 & 255, 90, 110, 70]), at = (kind) => spireGeometry(raw, (u, v) => [u * 100, 5, v * 100, kind], [0, 0, 0]);
   for (const kind of ['pine', false, true]) { const g = at(kind); assert.equal(g.attributes.position.count, 12); assert.equal(g.index.count, 18); for (let i = 0; i < 12; i++) assert.equal(g.attributes.form.getZ(i), cardOf(kind, 0)[0]); }
   const px = paintCards(), W = CARD.PX * CARD.COLS, [cell] = CARD.pine[0], row = (y) => { let n = 0; for (let x = 0; x < CARD.PX; x++) n += px[((Math.floor(cell / CARD.COLS) * CARD.PX + y) * W + (cell % CARD.COLS) * CARD.PX + x) * 4 + 3] > 127 ? 1 : 0; return n; };
-  assert.equal(row(0) + row(Math.floor(CARD.PX * 0.2)), 0, 'a bare stem under the crown'); assert.ok(row(Math.floor(CARD.PX * 0.6)) > CARD.PX * 0.5);
+  // a bare stem under the crown, as thick as a trunk; then clouds of needles, wider and narrower, up to a rounded top
+  for (const y of [0, 0.1, 0.2, 0.3]) assert.ok(row(Math.floor(CARD.PX * y)) >= 3 && row(Math.floor(CARD.PX * y)) < CARD.PX * 0.2, `${y}: ${row(Math.floor(CARD.PX * y))} px`);
+  const R = Array.from({ length: 34 }, (_, k) => row(24 + k)); assert.ok(Math.max(...R) > CARD.PX * 0.7); let turns = 0; for (let k = 1; k < R.length - 1; k++) if (R[k] < R[k - 1] && R[k] <= R[k + 1]) turns++; assert.ok(turns >= 3, `${turns} waists`);
+  assert.ok(row(CARD.PX - CARD.EDGE - 1) < CARD.PX * 0.35, 'narrow at the top');
+  // as slim on the mountainside as beside the trail (it was twice as wide)
+  const wide = Math.max(...R) / (CARD.PX - 2 * CARD.EDGE) * CARD.pine[0][1] * 2, near = PINE.R * 2 / PINE.TOP; assert.ok(wide > near * 0.75 && wide < near * 1.25, `${wide.toFixed(2)} of its height, near ones ${near.toFixed(2)}`);
 });
