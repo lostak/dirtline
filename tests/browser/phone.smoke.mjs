@@ -308,6 +308,14 @@ try {
       // the map's own controls (zoom, compass, attribution) clear of the system bars and the rail
       const mapCtl = await page.evaluate(() => [...document.querySelectorAll('.maplibregl-ctrl button, .maplibregl-ctrl-attrib-button')].filter((e) => window.__shown(e)).map((e) => [window.__name(e), window.__probe(e)]).filter(([, b]) => b.length));
       checks++; for (const [n, b] of mapCtl) gap(view, `map control ${n}`, b.join('; '));
+      // the map is the first thing you see: its credits folded (the sheet has them), its dots explained, its buttons big enough and apart
+      const first = await page.evaluate(() => {
+        const q = (s) => document.querySelector(s), r = (e) => e.getBoundingClientRect(), l = r(q('.mlegend')), a = r(q('.maplibregl-ctrl-attrib')), g = r(q('.maplibregl-ctrl-group'));
+        const hit = (x, y) => x.left < y.right && x.right > y.left && x.top < y.bottom && x.bottom > y.top, sum = q('#q'), c = document.createElement('canvas').getContext('2d'); c.font = getComputedStyle(sum).font; const cs = getComputedStyle(sum);
+        return { legend: q('.mlegend').innerText.replace(/\s+/g, ' ').trim(), wide: a.width, apart: !hit(l, g) && !hit(l, a) && !hit(a, g), in: l.left >= 0 && l.right <= innerWidth && l.top >= parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--sat')), small: [...document.querySelectorAll('.maplibregl-ctrl-group button')].filter((b) => r(b).width < 44 || r(b).height < 44).length, credit: q('#credit').innerText, hint: c.measureText(sum.placeholder).width <= sum.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) };
+      });
+      ok(first.legend === 'Bike park MTB trails Ski area' && first.in, view, 'map legend', JSON.stringify(first)); ok(first.wide < 48, view, 'map credits', `open across ${Math.round(first.wide)} px of the map`);
+      ok(first.apart && !first.small, view, 'map buttons', JSON.stringify(first)); ok(first.hint, view, 'search hint', 'cut off'); ok(/OpenStreetMap/.test(first.credit) && /Esri/.test(first.credit), view, 'credits under the map', first.credit);
       for (const [sel, fx] of Object.entries(D.railFx)) {
         if (sel === 'card' || sel === 'ride') continue;
         const got = await act(page, sel, 'tap', 600);
