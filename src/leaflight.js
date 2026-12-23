@@ -25,17 +25,19 @@ ${CLOUD_GLSL}${TERRAIN_GLSL}${TREE_GLSL}`), '#include <fog_vertex>', `#include <
 // corners, three's own sums (sky, sun, cloud and mountain shade) with nothing left to do for a pixel but multiply.
 // (the shades' own code comes with three's lights_pars_begin: src/cloudshade.js, src/terrainshade.js)
 // Lambert, no shadows or lamps. Needs objectNormal in the vertex shader; the pixels' own steps in between are taken out.
-export function lightOnce(sh) {
+// tree: it lies in the trees' own shade (what is on the forest's floor)
+export function lightOnce(sh, tree = false) {
   sh.vertexShader = swap(swap(sh.vertexShader, '#include <common>', `#include <common>
 #include <lights_pars_begin>
 varying vec3 vLit;`), '#include <fog_vertex>', `#include <fog_vertex>
   {
-    vec3 litP = (vec4(mvPosition.xyz, 0.0) * viewMatrix).xyz + cameraPosition, litN = normalize(transformedNormal); vLit = ambientLightColor;
+    vec3 litP = (vec4(mvPosition.xyz, 0.0) * viewMatrix).xyz + cameraPosition, litN = normalize(transformedNormal); vLit = ambientLightColor;${tree ? ' vec2 litT = treeShade(litP);' : ''}
     #if NUM_HEMI_LIGHTS > 0
       for (int i = 0; i < NUM_HEMI_LIGHTS; i++) vLit += getHemisphereLightIrradiance(hemisphereLights[i], litN);
     #endif
+    ${tree ? 'vLit *= litT.y;' : ''}
     #if NUM_DIR_LIGHTS > 0
-      for (int i = 0; i < NUM_DIR_LIGHTS; i++) vLit += directionalLights[i].color * max(dot(litN, directionalLights[i].direction), 0.0) * (cloudShade(litP) * terrainShade(litP));
+      for (int i = 0; i < NUM_DIR_LIGHTS; i++) vLit += directionalLights[i].color * max(dot(litN, directionalLights[i].direction), 0.0) * (cloudShade(litP) * terrainShade(litP)${tree ? ' * litT.x' : ''});
     #endif
     vLit *= RECIPROCAL_PI;
   }`);

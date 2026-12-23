@@ -11,7 +11,8 @@ import { wind } from './world.js';
 import { BRIDGE } from './bridges.js';
 import { juniperShare } from './climate.js';
 import { leafLight } from './leaflight.js';
-import { fernGeometry, shrubGeometry, wearFoliage, foliageParams } from './foliage.js';
+import { inView, viewOf, TURN } from './grass.js';
+import { shared, fernGeometry, shrubGeometry, wearFoliage, foliageParams } from './foliage.js';
 
 export const C = 16;
 // R: ring radius (m), S: planting grid (m; one site per S x S, jittered)
@@ -93,7 +94,7 @@ export function plantUnder(w, ci, cj, S, size = C, only = false) {
   return { ferns: new Float32Array(ferns), shrubs: new Float32Array(shrubs), incomplete };
 }
 
-function plantMaterial(radius, fern) {
+export function plantMaterial(radius, fern) {
   const m = new THREE.MeshLambertMaterial(foliageParams(false));
   m.onBeforeCompile = (sh) => {
     wearFoliage(sh); leafLight(sh);
@@ -118,7 +119,7 @@ function plantMaterial(radius, fern) {
 export class Understory {
   constructor(scene) {
     this.scene = scene; this.q = null; this.radius = { value: 30 };
-    this.geos = [fernGeometry(), shrubGeometry()];
+    this.geos = [shared(fernGeometry()), shared(shrubGeometry())];
     this.mats = [plantMaterial(this.radius, true), plantMaterial(this.radius, false)];
     this.meshes = []; this.chunks = new Map(); this.cx = this.cz = Infinity; this.dirty = false; this.counts = [0, 0];
   }
@@ -154,7 +155,8 @@ export class Understory {
       blocked: (x, z) => (world.features && world.features.height(x, z) > 0.01) || world.wet(x, z) || world.nearLift(x, z, 6) || !!(world.bridges && world.bridges.on(x, z, BRIDGE.RAMP + 0.4)),
     };
   }
-  update(world, x, z, budgetMs = 1.5) {
+  // camera: only what may show in its view is drawn, and gone over again once it has turned
+  update(world, x, z, budgetMs = 1.5, camera = null) {
     if (!this.q || !world || !world.index) return;
     const t0 = performance.now(), { R, S } = this.q, reach = R + C * 0.75;
     const ci0 = Math.floor((x - reach) / C), ci1 = Math.floor((x + reach) / C), cj0 = Math.floor((z - reach) / C), cj1 = Math.floor((z + reach) / C);
@@ -172,16 +174,17 @@ export class Understory {
       w = w || Understory.view(world);
       this.chunks.set(key, { ...plantUnder(w, ci, cj, S), at: performance.now() }); this.dirty = true;
     }
-    if (!this.dirty && (x - this.cx) ** 2 + (z - this.cz) ** 2 < 36) return;
-    this.cx = x; this.cz = z; this.dirty = false;
+    const view = camera && viewOf(camera), was = this.view, turned = !view !== !was || (view && (view.fx * was.fx + view.fz * was.fz < Math.cos(TURN) || view.tan > was.tan * 1.02));
+    if (!this.dirty && !turned && (x - this.cx) ** 2 + (z - this.cz) ** 2 < 16) return;
+    this.cx = x; this.cz = z; this.dirty = false; this.view = view;
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), s = new THREE.Vector3(), col = new THREE.Color();
     const n = [0, 0], R2 = (R + 2) * (R + 2);
     for (const [, ci, cj] of want) {
-      const ch = this.chunks.get(ci * 100003 + cj); if (!ch) continue;
+      const ch = this.chunks.get(ci * 100003 + cj); if (!ch || (view && !inView(ci * C + C / 2 - x, cj * C + C / 2 - z, C * 0.71 + 6, view))) continue;
       for (let k = 0; k < 2; k++) {
         const a = k ? ch.shrubs : ch.ferns, im = this.meshes[k], cap = im.instanceMatrix.count;
         for (let i = 0; i < a.length && n[k] < cap; i += 6) {
-          const px = a[i], pz = a[i + 2]; if ((px - x) ** 2 + (pz - z) ** 2 > R2) continue;
+          const px = a[i], pz = a[i + 2]; if ((px - x) ** 2 + (pz - z) ** 2 > R2 || (view && !inView(px - x, pz - z, 5.5, view))) continue;
           const sage = k && a[i + 5] >= 1, tone = a[i + 5] % 1, sc = a[i + 3] * (sage ? BUSHY : 1);
           q.setFromAxisAngle(up, a[i + 4]);
           s.set(sc, sc * (k ? 0.75 + tone * 0.5 : 0.85 + tone * 0.3), sc); p.set(px, a[i + 1] - (k ? 0.08 : 0.02), pz);
