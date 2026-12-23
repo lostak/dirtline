@@ -10,7 +10,7 @@ import { markFields } from './fields.js';
 import { paintSward } from './sward-paint.js';
 import { paintCards } from './farpaint.js';
 import { paintTar } from './tarpaint.js';
-import { meltSnow } from './melt.js';
+import { meltSnow, landUnder, snowShare } from './melt.js';
 import { tileKey, pxToLat } from './geo.js';
 import { bakedImage, drawCuts, fetchTimeout } from './loader.js';
 import { liftShadows } from './lift.js';
@@ -108,7 +108,9 @@ self.onmessage = async (e) => {
       const shot = g.getImageData(0, 0, N, N), px = shot.data;
       // (its heights are always here first: src/world.js asks for the photo once the ground stands)
       const land = m.at && stores.has(m.at[0]) && stores.get(m.at[0]).tiles.get(tileKey(...m.at));
-      const melted = land && meltSnow(px, N, land, pxToLat((m.at[2] + 0.5) * 256, m.at[0]));
+      // (a first look comes sooner: from the heights there are. Without any, one with snow in it is not shown)
+      const under = !land && m.look ? landUnder(stores, m.at) : null; if (m.look && !land && !under && snowShare(px, N) > 0.02) { self.postMessage({ id: m.id, ok: false, error: 'snow' }); return; }
+      const lat = m.at && pxToLat((m.at[2] + 0.5) * 256, m.at[0]), melted = land ? meltSnow(px, N, land, lat) : under && meltSnow(px, N, under, lat, 32);
       const leaf = m.woods ? leafOut(px, N, await onMap, REGIONS.find((r) => r.id === m.woods.id), inLeaf) : undefined;
       if (melted || leaf) g.putImageData(shot, 0, 0);
       markFields(px, N, [await onMap, 1], [leaf, 128]);   // (from here on px is only read for what grows where)

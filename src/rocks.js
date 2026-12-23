@@ -122,6 +122,8 @@ export class TrailDetailView {
     this.rocks.setColorAt(0, new THREE.Color(1, 1, 1)); this.rocks.instanceColor.setUsage(THREE.DynamicDrawUsage);
   }
   setIndex(index) { this.index = index; this.cx = this.cz = Infinity; }
+  // known(x, z), when given: is it known yet whether trees grow there? A desert trail must not start out full of roots
+  known = null;
   // base(x, z): the drawn trail under the item; tint(x, z): the imagery's ground colour
   // (sRGB 0..255) or null: rocks are the local stone (red in Sedona, grey granite in Tahoe; src/cliff.js stoneColor)
   update(x, z, base, tint) {
@@ -131,6 +133,7 @@ export class TrailDetailView {
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), s = new THREE.Vector3(), c = new THREE.Color(), tip = new THREE.Quaternion();
     let nr = 0, nt = 0;
     for (const it of items) {
+      if (it.kind === 'root' && this.known && !this.known(it.x, it.z)) continue;
       const y = base(it.x, it.z);
       if (it.kind === 'rock') {
         if (nr >= this.rocks.instanceMatrix.count) continue;

@@ -73,3 +73,9 @@ test('land not loaded yet is the colour of the land around: tan in the desert, d
   assert.equal(woodedShare(new Uint8Array(65536)), 0); assert.equal(woodedShare(new Uint8Array(65536).fill(255)), 1);
   const half = new Uint8Array(65536); for (let j = 0; j < 256; j++) half.fill(255, j * 256, j * 256 + 128); assert.ok(Math.abs(woodedShare(half) - 0.5) < 0.02);
 });
+
+test('roots show once it is known that trees grow there; stones do not wait', () => {
+  const v = new TrailDetailView(new THREE.Group(), 60), root = { kind: 'root', x: 2, z: 0, dx: 1, dz: 0, len: 1, th: 0.05, tone: 0.5 }, rock = { kind: 'rock', x: 3, z: 4, r: 0.3, h: 0.12, yaw: 1, tone: 0.4 }; let known = false;
+  const index = { near: () => [root, rock] }, draw = () => { v.setIndex(index); v.update(0, 0, () => 10, () => null); return [v.rocks.count, v.roots.count]; };
+  assert.deepEqual(draw(), [1, 1], 'without the question, all of them'); v.known = (x) => { assert.equal(x, 2); return known; }; assert.deepEqual(draw(), [1, 0]); known = true; assert.deepEqual(draw(), [1, 1]); v.dispose();
+});
