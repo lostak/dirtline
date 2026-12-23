@@ -123,10 +123,12 @@ function limb(skin, { a, j, b, side, l1, rows, n, steps, round, colour, fold, we
 }
 
 const SHADE = [0.05, 0.055, 0.075], PLAIN = [1, 1, 1];
+// WHITE on the jersey: past 1 the cloth's own dye gives way to white print (src/cloth.js)
+const WHITE = [2, 2, 2], SKIN = [0.5, 0.29, 0.175], SOCK = [0.62, 0.62, 0.6];
 const DARK = [0.028, 0.03, 0.036], GREY = [0.09, 0.095, 0.11], SOLE = [0.42, 0.34, 0.24], LIGHT = [0.5, 0.52, 0.55];
 
 // the torso's outline by t (0 hem .. 1 collar): half width, half depth, squareness
-const TORSO = [[0, 0.174, 0.14], [0.12, 0.166, 0.133], [0.35, 0.146, 0.112], [0.62, 0.172, 0.122], [0.8, 0.178, 0.116], [0.92, 0.125, 0.088], [1, 0.07, 0.07]];
+const TORSO = [[0, 0.164, 0.138], [0.12, 0.158, 0.13], [0.35, 0.148, 0.113], [0.62, 0.186, 0.127], [0.8, 0.194, 0.12], [0.92, 0.136, 0.09], [1, 0.07, 0.07]];
 function build(j) {
   const jersey = new Skin(), pants = new Skin(), gear = new Skin();
   // ----- torso -----
@@ -162,7 +164,7 @@ function build(j) {
     limb(jersey, { a: a.sh, j: a.el, b: a.grip, side: a.side, l1: ARM, round: 0.055, n: 14, steps: 26,
       rows: [[-0.075, 0.05, 0.05, 0], [-0.045, 0.082, 0.078, 0], [0.01, 0.082, 0.076, 0], [0.1, 0.066, 0.064, 0], [0.24, 0.056, 0.056, 0], [0.31, 0.055, 0.056, 0.006], [0.38, 0.054, 0.052, 0], [0.47, 0.045, 0.042, 0], [0.525, 0.036, 0.032, 0], [0.53, 0.03, 0.026, 0]],
       fold: (s, q) => 0.0042 * Math.sin(s * 95 + Math.sin(q) * 2.4) * smooth(0.16, 0.03, Math.abs(s - ARM)) + 0.003 * Math.sin(s * 70 + q * 2) * smooth(0.42, 0.5, s),
-      colour: (s, q) => s > 0.4 || (s > 0.06 && Math.sin(q) > 0.55) ? SHADE : PLAIN,
+      colour: (s, q) => (s > 0.128 && s < 0.152) || (s > 0.176 && s < 0.2) ? WHITE : s > 0.39 || (s > 0.06 && Math.sin(q) > 0.55) ? SHADE : PLAIN,   // two hoops round the upper arm, dark forearms
       weights: (s) => s < 0.1 ? mix2(B.chest, up, smooth(-0.07, 0.07, s)) : s < 0.45 ? mix2(up, lo, smooth(ARM - 0.06, ARM + 0.06, s)) : mix2(lo, hand, smooth(0.49, 0.56, s)) });
     cut.jersey.push([jersey.f.length - 14 * 6 * 10 - 72, jersey.f.length - 72]);     // from the elbow on, without the end caps
     // glove: the back of the hand from the wrist over the bar, four fingers and a thumb round the grip
@@ -180,16 +182,18 @@ function build(j) {
   // ----- legs -----
   j.legs.forEach((l, i) => {
     const th = B['thigh' + i], sh = B['shin' + i], ft = B['foot' + i];
-    limb(pants, { a: l.h, j: l.knee, b: l.ankle, side: l.side, l1: THIGH, round: 0.075, n: 16, steps: 30,
-      rows: [[-0.07, 0.05, 0.055, 0], [-0.03, 0.08, 0.09, 0], [0.06, 0.088, 0.096, 0], [0.2, 0.08, 0.086, 0.004], [0.36, 0.068, 0.07, 0.004], [0.44, 0.068, 0.071, 0.014], [0.53, 0.064, 0.064, 0.004], [0.62, 0.062, 0.066, -0.01], [0.76, 0.047, 0.05, -0.006], [0.825, 0.042, 0.045, 0], [0.83, 0.034, 0.036, 0]],
-      fold: (s, q) => 0.0048 * Math.sin(s * 72 + Math.sin(q) * 2.6) * (smooth(0.2, 0.04, Math.abs(s - THIGH)) * (0.5 + 0.5 * Math.sin(q)) + 0.8 * smooth(0.68, 0.8, s)),
-      // knee panel and a darker inside leg
-      colour: (s, q) => (s > 0.37 && s < 0.56 && Math.sin(q) < -0.25) ? [0.42, 0.42, 0.42] : PLAIN,
-      weights: (s) => s < 0.16 ? mix2(B.pelvis, th, smooth(-0.07, 0.1, s)) : s < 0.62 ? mix2(th, sh, smooth(THIGH - 0.08, THIGH + 0.08, s)) : mix2(sh, ft, smooth(0.8, 0.9, s)) });
-    // shoe: from the heel (behind the ankle) to the toe, with a gum sole; and the sock into it
-    const F = (x, y, z) => V(x, y, z).applyQuaternion(l.foot).add(l.ankle), fw = [[ft, 1]], by = -ANKLE[1] + 0.012, sock = [];
-    for (const [y, r] of [[0.06, 0.036], [0.02, 0.037], [-0.03, 0.039]]) sock.push(ring(10, (q) => gear.vert(F(Math.cos(q) * r, y, -Math.sin(q) * r * 1.15), GREY, fw)));
-    gear.tube(sock);
+    // riding shorts, loose at the knee; under them a knee pad, a bare calf and a long sock
+    const bend = (s) => s < 0.16 ? mix2(B.pelvis, th, smooth(-0.07, 0.1, s)) : s < 0.62 ? mix2(th, sh, smooth(THIGH - 0.08, THIGH + 0.08, s)) : mix2(sh, ft, smooth(0.8, 0.9, s));
+    limb(pants, { a: l.h, j: l.knee, b: l.ankle, side: l.side, l1: THIGH, round: 0.075, n: 16, steps: 16,
+      rows: [[-0.07, 0.05, 0.055, 0], [-0.03, 0.082, 0.092, 0], [0.06, 0.092, 0.1, 0], [0.2, 0.087, 0.092, 0.004], [0.33, 0.082, 0.084, 0.002], [0.4, 0.082, 0.084, 0.002], [0.405, 0.074, 0.076, 0.002]],
+      fold: (s, q) => 0.0055 * Math.sin(s * 64 + Math.sin(q) * 2.6) * smooth(0.12, 0.3, s) + 0.006 * Math.sin(q * 5 + i) * smooth(0.26, 0.4, s),
+      // a light stripe down the outer seam, a stitched hem
+      colour: (s, q) => s > 0.385 ? [0.45, 0.45, 0.45] : s > 0.05 && Math.cos(q) * (i ? -1 : 1) > 0.93 ? [6, 6.2, 6.4] : PLAIN, weights: bend });
+    limb(gear, { a: l.h, j: l.knee, b: l.ankle, side: l.side, l1: THIGH, round: 0.075, n: 12, steps: 15,
+      rows: [[0.37, 0.056, 0.058, 0], [0.4, 0.06, 0.062, 0.006], [0.45, 0.059, 0.062, 0.014], [0.51, 0.055, 0.057, 0.008], [0.545, 0.052, 0.054, 0.002], [0.55, 0.047, 0.049, 0], [0.62, 0.053, 0.06, -0.013], [0.7, 0.045, 0.049, -0.009], [0.78, 0.036, 0.039, -0.002], [0.83, 0.034, 0.037, 0]],
+      colour: (s, q) => s < 0.548 ? (Math.sin(q) < -0.35 && s > 0.4 && s < 0.52 ? GREY : DARK) : s < 0.665 ? SKIN : s > 0.685 && s < 0.71 ? DARK : SOCK, weights: bend });
+    // shoe: from the heel (behind the ankle) to the toe, with a gum sole
+    const F = (x, y, z) => V(x, y, z).applyQuaternion(l.foot).add(l.ankle), fw = [[ft, 1]], by = -ANKLE[1] + 0.012;
     const prof = [[0.072, 0.02, 0.03], [0.062, 0.032, 0.066], [0.03, 0.037, 0.093], [-0.01, 0.038, 0.096], [-0.05, 0.041, 0.074], [-0.1, 0.047, 0.056], [-0.145, 0.046, 0.046], [-0.18, 0.036, 0.036], [-0.198, 0.016, 0.022]];
     for (const [y0, y1, grow, col] of [[0.012, 1, 0, DARK], [0, 0.02, 0.004, SOLE]]) { const rs = [];
       for (const [z, w, h] of prof) rs.push(ring(12, (q) => { const c = Math.cos(q), s = Math.sin(q), top = y1 === 1 ? h : y1;
@@ -277,8 +281,10 @@ export function headParts() {
     if (e > 0.1 && e < 0.26 && A > 2.62) return 'dark';
     return 'shell';
   };
-  const grid = (skin, col, out = 0) => { const id = []; for (let y = 0; y <= NE; y++) { id.push([]); for (let x = 0; x < NA; x++) id[y].push(skin.vert(surf(az(x), el(y), out), col, W)); } return id; };
-  const gs = grid(shell, PLAIN), gd = grid(dark, DARK, -0.008);
+  // painted: two dark stripes back over the crown, and the shell's dark lower half behind the ears
+  const paint = (a, e) => { const x = Math.abs(Math.sin(a) * Math.cos(e)), A = Math.abs(a); return (e > 0.28 && x > 0.3 && x < 0.52) || (A > 1.15 && e < -0.28 - 0.25 * smooth(2.2, 1.2, A)) ? [0.1, 0.105, 0.12] : PLAIN; };
+  const grid = (skin, col, out = 0) => { const id = []; for (let y = 0; y <= NE; y++) { id.push([]); for (let x = 0; x < NA; x++) id[y].push(skin.vert(surf(az(x), el(y), out), typeof col === 'function' ? col(az(x), el(y)) : col, W)); } return id; };
+  const gs = grid(shell, paint), gd = grid(dark, DARK, -0.008);
   const quad = (f, g, x, y) => { const l = (x + 1) % NA; f.push(g[y][x], g[y + 1][x], g[y][l], g[y][l], g[y + 1][x], g[y + 1][l]); };
   const FS = [], FD = [];
   for (let y = 0; y < NE; y++) for (let x = 0; x < NA; x++) { const k = kind((az(x) + az(x + 1)) / 2, (el(y) + el(y + 1)) / 2); if (k === 'shell') quad(FS, gs, x, y); else quad(FD, gd, x, y); }
@@ -286,7 +292,7 @@ export function headParts() {
   // rolled edge at the bottom, turned in to the neck
   { const rs = [0, 1, 2].map((k) => ring(NA, (q, i) => { const p = surf(az(i), E0); return dark.vert(V(p.x * (1 - 0.12 * k), p.y - [0, 0.007, 0][k], p.z * (1 - 0.12 * k)), DARK, W); })); dark.tube(rs, false, false); }
   // neck (a dark collar of the base layer)
-  dark.tube([[0.0, 0.062, 0], [-0.09, 0.06, 0.012], [-0.14, 0.064, 0.035], [-0.2, 0.072, 0.06]].map(([y, r, z]) => ring(12, (q) => dark.vert(V(Math.cos(q) * r, y, z - Math.sin(q) * r), y > -0.02 ? DARK : [0.6, 0.36, 0.22], W))).reverse());
+  dark.tube([[0.0, 0.062, 0], [-0.09, 0.06, 0.012], [-0.14, 0.064, 0.035], [-0.2, 0.072, 0.06]].map(([y, r, z]) => ring(12, (q) => dark.vert(V(Math.cos(q) * r, y, z - Math.sin(q) * r), y > -0.02 ? DARK : SKIN, W))).reverse());
   // goggle frame and lens in the opening; strap round the back of the shell
   const patch = (skin, a0, a1, e0, e1, out, col, na, ne, bulge = 0) => { const id = []; for (let y = 0; y <= ne; y++) { id.push([]); for (let x = 0; x <= na; x++) { const a = a0 + (a1 - a0) * x / na, k = (2 * y / ne - 1), e = (e0 + e1) / 2 + (e1 - e0) / 2 * k; id[y].push(skin.vert(surf(a, e, out + bulge * (1 - k * k) * (1 - (2 * x / na - 1) ** 6)), col, W)); } }
     for (let y = 0; y < ne; y++) for (let x = 0; x < na; x++) skin.f.push(id[y][x], id[y + 1][x], id[y][x + 1], id[y][x + 1], id[y + 1][x], id[y + 1][x + 1]); };
