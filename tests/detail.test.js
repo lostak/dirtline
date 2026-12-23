@@ -2,7 +2,7 @@
 // how tall they are to the bike, and the index physics reads.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { trailTech, planTrail, planDetail, itemHeight, DetailIndex } from '../src/detail.js';
+import { trailTech, planTrail, planDetail, itemHeight, DetailIndex, rootBend, rootThick, rootsToStones, ROOTED, ROOT_DIVE } from '../src/detail.js';
 import { TestTerrain } from '../src/terrain.js';
 
 const line = (tags = {}, extra = {}) => ({ id: 'way/' + JSON.stringify(tags).length + (extra.name || ''), kind: 'mtb', width: 1.3, diff: -1, name: '', tags, pts: [{ x: 0, z: 0 }, { x: 400, z: 0 }, { x: 800, z: 300 }], len: 900, ...extra });
@@ -41,6 +41,8 @@ test('items sit on the tread; roots cross it at an angle; rocks are sized for a 
     if (it.kind === 'rock') {
       assert.ok(d <= half + 0.15 + 1e-6, `rock ${d} m off the centre line`);
       assert.ok(it.r >= 0.09 && it.r <= 0.5 && it.h > 0 && it.h <= it.r * 0.65, `rock r ${it.r} h ${it.h}`);
+    } else if (it.arm) {
+      assert.ok(it.len <= 1.2 && it.th < 0.09 && d <= half + 2, 'an arm: short, thin, beside its root');
     } else {
       assert.ok(d <= half * 0.3 + 1e-6, `root centre ${d} m off`);
       const dir = it.x <= 400 ? [1, 0] : [0.8, 0.6];
@@ -102,4 +104,43 @@ test('DetailIndex.drop: dropped rocks and roots no longer raise the ground; the 
   assert.ok(Math.abs(D.height(3, 0) - 0.2) < 1e-9, 'others untouched');
   assert.deepEqual(D.items, [b]); assert.deepEqual(D.near(0, 0, 20), [b]);
   for (const arr of D.map.values()) assert.ok(arr.length > 0, 'no empty cells left behind');
+});
+
+test('a root bends, thins from the tree outward and dives in at its ends; the bump follows the bend', () => {
+  const it = { kind: 'root', x: 0, z: 0, dx: 1, dz: 0, len: 3, th: 0.08, bow: 0.25, wave: 0.12, thin: 0.5 };
+  for (let t = -0.35; t <= 0.35; t += 0.05) {
+    const x = t * it.len, z = rootBend(it, t), h = itemHeight(it, x, z);
+    assert.ok(Math.abs(h - it.th * rootThick(it, t)) < 1e-9, `on the bent line at ${t.toFixed(2)}: ${h}`);
+    let top = 0, at = 0; for (let q = -0.5; q <= 0.5; q += 0.002) { const v = itemHeight(it, x, q); if (v > top) { top = v; at = q; } } assert.ok(Math.abs(at - z) < 0.004, 'its crest is where it is drawn');
+  }
+  assert.ok(rootThick(it, -0.5) > 1.2 && rootThick(it, 0.5) < 0.8); assert.equal(itemHeight(it, 1.51, rootBend(it, 0.5)), 0);
+  const D = new DetailIndex([it]); for (let x = -1.5; x <= 1.5; x += 0.03) for (let z = -0.5; z <= 0.5; z += 0.03) assert.equal(D.height(x, z), itemHeight(it, x, z), 'the index reaches the whole bend');
+});
+
+test('roots come in clusters, not like the ties of a railway, and split', () => {
+  const items = planTrail(line({ 'mtb:scale': '4', surface: 'roots' })), main = items.filter((i) => i.kind === 'root' && !i.arm), arms = items.filter((i) => i.arm);
+  const s = main.map((i) => (i.x <= 400 ? i.x : 400 + 0.8 * (i.x - 400) + 0.6 * i.z)).sort((a, b) => a - b), gaps = s.slice(1).map((v, k) => v - s[k]).filter((g) => g < 6);
+  const mean = gaps.reduce((a, b) => a + b, 0) / gaps.length, dev = Math.sqrt(gaps.reduce((a, b) => a + (b - mean) ** 2, 0) / gaps.length);
+  assert.ok(dev / mean > 0.45, `spacing varies by ${(100 * dev / mean).toFixed(0)}% of ${mean.toFixed(2)} m`);
+  assert.ok(arms.length > main.length * 0.5 && arms.length < main.length * 1.6); assert.ok(main.some((i) => i.dz > 0) && main.some((i) => i.dz < 0), 'trees on both sides');
+  // every arm starts on a root
+  for (const a of arms) { const x = a.x - a.dx * a.len * 0.42, z = a.z - a.dz * a.len * 0.42; assert.ok(main.some((m) => { const al = (x - m.x) * m.dx + (z - m.z) * m.dz, u = -(x - m.x) * m.dz + (z - m.z) * m.dx; return Math.abs(al / m.len) < 0.5 && Math.abs(u - rootBend(m, al / m.len)) < 0.01; }), 'an arm on its own'); }
+});
+
+test('no trees, no roots: open ground gets a few stones instead; unknown ground is left alone', () => {
+  const items = planTrail(line({ 'mtb:scale': '4' })), roots = items.filter((i) => i.kind === 'root'), main = roots.filter((i) => !i.arm);
+  const [gone, stones] = rootsToStones(items, () => 0); assert.equal(gone.length, roots.length); assert.ok(stones.length > main.length * 0.4 && stones.length < main.length * 0.8);
+  for (const s of stones) assert.ok(s.kind === 'rock' && s.r >= 0.09 && s.r <= 0.24 && s.h <= s.r * 0.5);
+  assert.deepEqual(rootsToStones(items, () => undefined), [[], []]); assert.equal(rootsToStones(items, () => 0.6)[0].length, 0);
+  // a forest edge at x = 100: roots stay up to REACH outside it
+  const [out] = rootsToStones(items, (x) => (x < 100 ? 0.8 : 0)); assert.ok(out.every((i) => i.x > 100 + ROOTED.REACH - 0.01) && out.length); assert.ok(roots.filter((i) => i.x > 100 + ROOTED.REACH).every((i) => out.includes(i)));
+  const D = new DetailIndex(items); D.drop(gone); D.add(stones); assert.equal(D.items.length, items.length - gone.length + stones.length); assert.ok(stones.every((s) => D.height(s.x, s.z) >= s.h - 1e-9), 'and the bike feels them');
+});
+
+test('the drawn root: the shader bends it as the bump does, and it stands as high', async () => {
+  const { rootGeometry, rootShape, ROOT_GLSL } = await import('../src/rocks.js'), P = rootGeometry().attributes.position, it = { len: 2.6, th: 0.07, bow: -0.2, wave: 0.1, thin: 0.5 }, a = [0, 0, 0, 0]; rootShape(it, a, 0);
+  assert.ok(Math.abs(a[3] - ROOT_DIVE / it.len) < 1e-9 && /4\.0 \* t \* t/.test(ROOT_GLSL) && /sin\(t \* 6\.2832\)/.test(ROOT_GLSL));
+  // the shader's lines, in JS
+  const top = new Map(); for (let i = 0; i < P.count; i++) { const t = P.getX(i), inn = Math.min(1, (0.5 - Math.abs(t)) / a[3]); const y = (P.getY(i) * (1 - a[2] * t) * (0.4 + 0.6 * inn) - (1 - inn) * 0.75) * it.th - it.th * 0.15; const z = (P.getZ(i) * (1 - a[2] * t) * (0.4 + 0.6 * inn) + a[0] * 4 * t * t + a[1] * Math.sin(t * 6.2832)) * it.th; const k = Math.round(t * 100), o = top.get(k); if (!o || y > o[0]) top.set(k, [y, z, t]); }
+  for (const [y, z, t] of top.values()) { const h = itemHeight({ ...it, x: 0, z: 0, dx: 1, dz: 0 }, t * it.len, rootBend(it, t)); assert.ok(Math.abs(Math.max(0, y) - h) < 0.03, `at ${t.toFixed(2)}: drawn ${y.toFixed(3)}, felt ${h.toFixed(3)}`); assert.ok(Math.abs(z - rootBend(it, t)) < it.th * 1.3); }
 });

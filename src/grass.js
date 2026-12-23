@@ -3,7 +3,7 @@
 // colour per tile, and left out on trails, jumps, steep rock, desert and snow. Rebuilt as you move.
 import * as THREE from '../vendor/three.module.min.js';
 import { grassy } from './decode.js';
-import { meadow, meadowHue, coverOf } from './groundcover.js';
+import { meadow, meadowHue, coverOf, shadowShare, SHADOWED } from './groundcover.js';
 import { juniperShare } from './climate.js';
 import { wind } from './world.js';
 
@@ -194,6 +194,7 @@ export class Grass {
       s.set(sc, sc * (0.8 + h2 * 0.6), sc); p.set(gx, world.ground(gx, gz) - 0.03, gz);
       m.compose(p, q, s); mat.push(...m.elements);
       const v = 0.85 + h2 * 0.3;
+      { const k = shadowShare(c.r * 0.3 + c.g * 0.59 + c.b * 0.11), G = SHADOWED.GRASS; if (k > 0) c.setRGB(c.r + (G[0] - c.r) * k, c.g + (G[1] - c.g) * k, c.b + (G[2] - c.b) * k); }
       c.setRGB(...meadow([c.r, c.g, c.b], hue)); const l = c.r * 0.3 + c.g * 0.59 + c.b * 0.11;
       c.setRGB(...[c.r, c.g, c.b].map((u, k) => u + (l * STRAW[k] - u) * dry)).multiplyScalar(v * 1.1);
       if (cv > 0) { const k = cv * 0.6; c.setRGB(c.r + (DUFF[0] - c.r) * k, c.g + (DUFF[1] - c.g) * k, c.b + (DUFF[2] - c.b) * k); }

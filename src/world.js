@@ -29,7 +29,7 @@ import { loadClimate, dryness, juniperShare } from './climate.js';
 import { Leaves, spruce, leafyTree, SPRUCE, JUNIPER, inCrown, wearFoliage, foliageParams, foliageTexture, FOL } from './foliage.js';
 import { Crags, CRAGS } from './crags.js';
 import { FARV, ringSquare, farEdge } from './farview.js';
-import { planDetail, DetailIndex } from './detail.js';
+import { planDetail, DetailIndex, rootsToStones } from './detail.js';
 import { TrailDetailView, rockGeometry } from './rocks.js';
 import { TrailIndex, FeatureIndex, TreadIndex, TREAD, planFeatures, featureHeight, featureProfile, DIFF, UNRATED, pointAt } from './trails.js';
 
@@ -127,7 +127,7 @@ export function groundMaterial(hole, cover = false) {
       .replace('#include <lights_fragment_begin>', () => groundLights(THREE.ShaderChunk.lights_fragment_begin))
       .replace('#include <opaque_fragment>', WET_SKY + WET_SHEEN + '#include <opaque_fragment>');
   };
-  m.customProgramCacheKey = () => 'dirtline-ground7' + (cover ? '-cover' : '') + (hole ? '-hole' : '');
+  m.customProgramCacheKey = () => 'dirtline-ground8' + (cover ? '-cover' : '') + (hole ? '-hole' : '');
   return m;
 }
 
@@ -522,6 +522,19 @@ export class World {
       }
     }
   }
+  // the drawn trail's surface: the one the tyres sit on (physics height; fh: the built dirt there), lifted just clear of
+  // the terrain mesh under it; where the rut dips below the natural ground the mesh would cover it, so a hair above that.
+  // Rocks and roots sit on it (src/rocks.js)
+  trailY(x, z, fh) { return Math.max(this.terrain.base(x, z) + fh + RIBBON_LIFT, this.terrain.ground(x, z) + RIBBON_LIFT + 0.01); }
+  // a tile's photo is in: its trails keep their roots only where it shows trees
+  rootsHere(t) {
+    if (!this.detail || !this.trails) return;
+    const [x0, x1, z0, z1] = this.tileRect(t), x = (x0 + x1) / 2, z = (z0 + z1) / 2;
+    const here = this.detail.near(x, z, Math.hypot(x1 - x0, z1 - z0) / 2).filter((it) => it.x >= x0 && it.x < x1 && it.z >= z0 && it.z < z1);
+    const [gone, stones] = rootsToStones(here, (px, pz) => this.canopyAt(px, pz));
+    if (!gone.length) return;
+    this.detail.drop(gone); this.detail.add(stones); if (this.rocks) this.rocks.setIndex(this.detail);
+  }
   // area: parseArea's { trails, lifts }, prepared (prepareArea) or not
   setArea(area) {
     const P = area.prepared || prepareArea(area);
@@ -535,6 +548,7 @@ export class World {
     // rocks and roots on technical trails (planned per trail from its tags, kept off jumps and berms)
     this.detail = P.detail;
     this.terrain.detail = this.detail;
+    for (const t of this.tiles.values()) if (t.canopy) this.rootsHere(t);
     if (this.rocks) this.rocks.setIndex(this.detail);
     this.planCrossings(false);
     // re-dress tiles that are already up, and re-mesh them around the new trails
@@ -742,7 +756,7 @@ export class World {
     for (let i = 0; i < nUp && this.uploadQueue.length && performance.now() - t0 < this.dressBudget + 5; i++) this.nextUpload()();
     if (this.forest) this.forest.update(x, z, performance.now() - t0 < 6 ? 2 : 0.5);
     if (this.crags) this.crags.update(x, z, performance.now() - t0 < 6 ? 1 : 0.3);
-    if (this.rocks) this.rocks.update(x, z, (px, pz) => this.terrain.base(px, pz) + this.features.height(px, pz), (px, pz) => this.tintAt(px, pz) || null);
+    if (this.rocks) this.rocks.update(x, z, (px, pz) => this.trailY(px, pz, this.features.height(px, pz)), (px, pz) => this.tintAt(px, pz) || null);
     this.updateHole();
   }
   requestHeights(t) {
@@ -872,7 +886,7 @@ export class World {
         if (old && old !== placeholder) old.dispose();
         t.k = k;
         if (r.tint) t.tint = r.tint;
-        if (r.canopy) t.canopy = r.canopy;
+        if (r.canopy) { t.canopy = r.canopy; this.rootsHere(t); }
         if (r.cover) { t.cover = r.cover; t.soil = soilSum(r.cover); this.soilWant = null; }
         growSward(this.loader);
         if (r.trees && r.trees.length) this.plantTrees(t, r.trees);
@@ -1386,10 +1400,8 @@ export class World {
       const p = pts[i];
       for (const w of W) {
         const x = p.x - dz * w, z = p.z + dx * w;
-        // the tyres sit on this surface (physics height), lifted just clear of the terrain mesh under it;
-        // where the rut dips below the natural ground the mesh would cover it, so stay a hair above that
-        const fh = this.features.height(x, z), ph = this.terrain.base(x, z) + fh, ng = this.terrain.ground(x, z);   // rocks/roots are drawn on top
-        pos.push(x, Math.max(ph + RIBBON_LIFT, ng + RIBBON_LIFT + 0.01), z);
+        const fh = this.features.height(x, z);
+        pos.push(x, this.trailY(x, z, fh), z);
         // on a jump or berm the built dirt is the trail: the ribbon fades out up its first JUMP.RIB metres, or
         // the two surfaces would cut through each other in hard-edged patches
         col.push(color.r, color.g, color.b, 0.92 * (1 - Math.min(1, fh / JUMP.RIB)));

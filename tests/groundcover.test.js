@@ -59,7 +59,7 @@ test('cover: on Medium and High riding tiles, never on the backdrop or far view'
   const src = await readFile(new URL('../src/world.js', import.meta.url), 'utf8');
   assert.ok(src.includes('groundMaterial(null, !!this.q.cover)'));
   assert.ok(src.includes('groundMaterial(this.hole))') && src.includes('groundMaterial(this.farHole))'), 'backdrop and far ring stay plain');
-  assert.ok(src.includes("if (cover) m.defines = { GROUND_COVER: '' };") && src.includes("'dirtline-ground7' + (cover ? '-cover' : '')"), 'own program per variant');
+  assert.ok(src.includes("if (cover) m.defines = { GROUND_COVER: '' };") && src.includes("'dirtline-ground8' + (cover ? '-cover' : '')"), 'own program per variant');
   assert.ok(src.includes(".replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\\n' + COVER_BUMP)"));
   // cover runs on the photo's colours: before the rock blend and photoTrue
   assert.ok(src.indexOf('${COVER_MAP}') < src.indexOf('${CLIFF_MAP}') && src.indexOf('${COVER_MAP}') < src.indexOf('diffuseColor.rgb = photoTrue(diffuseColor.rgb);'));
@@ -116,6 +116,15 @@ test('built dirt never smears: a step along any face moves on by about as much i
     }
   }
   assert.ok(least > 0.5 && most < 1.6, `${least.toFixed(2)} to ${most.toFixed(2)} m of texture a metre`); assert.ok(old < 0.1, `one fixed way smears: ${old.toFixed(2)}`);
+});
+
+test('ground the photo shows black (crowns, shadows) is forest floor near the rider, never black; real soil is left alone', async () => {
+  const { shadowShare, SHADOWED, LITTER, LITTER_K } = await import('../src/groundcover.js');
+  assert.ok(shadowShare(0.005) > 0.8 && shadowShare(0.06) === 0 && shadowShare(0.12) === 0);
+  // what the ground comes to, from black to bright: never below a dark soil, and it keeps rising
+  const duff = LITTER.DUFF[0] * 0.3 + LITTER.DUFF[1] * 0.59 + LITTER.DUFF[2] * 0.11; let least = 1;
+  for (let l = 0; l <= 0.2; l += 0.002) { const k = shadowShare(l); least = Math.min(least, l * (1 - k) + duff * k); } assert.ok(least > 0.035, `darkest ground ${least.toFixed(3)}`);
+  assert.ok(LITTER_K.includes(SHADOWED.K.toFixed(2)) && LITTER_K.includes('camD'), 'near the rider only'); const [r, g, b] = SHADOWED.GRASS; assert.ok(g > r && r > b && g < 0.12);
 });
 
 test('the trail ribbon hands over to the built dirt: solid on the ground, gone by JUMP.RIB up a jump', async () => {
