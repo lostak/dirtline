@@ -17,13 +17,14 @@ export function eyeWant(sun, sky) {
 export class Eye {
   constructor() { this.k = 1; this.cut = true; }
   reset() { this.cut = true; }
-  // at(x, z) -> [sun, sky] shares there; (x, z) the rider, (dx, dz) the way they face; on: false holds 1 (night)
+  // at(x, z) -> [sun, sky] shares there; (x, z) the rider, (dx, dz) the way they face; on: how much it adjusts (none by
+  // night: there the lamp decides)
   update(dt, at, x, z, dx, dz, on = true) {
     let want = 1;
     if (on) {
       let su = 0, sk = 0;
       for (const d of EYE.AHEAD) { const [a, b] = at(x + dx * d, z + dz * d); su += a; sk += b; }
-      want = eyeWant(su / EYE.AHEAD.length, sk / EYE.AHEAD.length);
+      want = 1 + (eyeWant(su / EYE.AHEAD.length, sk / EYE.AHEAD.length) - 1) * Math.min(1, Number(on));
     }
     if (this.cut) { this.k = want; this.cut = false; } else this.k += (want - this.k) * (1 - Math.exp(-dt / (want > this.k ? EYE.UP : EYE.DOWN)));
     return this.k;
