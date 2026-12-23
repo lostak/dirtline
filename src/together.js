@@ -9,7 +9,7 @@ import { supabaseClient } from './net/client.js';
 import { SUPABASE_URL, deviceId } from './online.js';
 import { buildRider, disposeRider, poseRider } from './model.js';
 import { hang, HANG } from './lifts.js';
-import { aside, ELBOW } from './elbow.js';
+import { aside, rollTo, ELBOW } from './elbow.js';
 import { Kits } from './kits.js';
 import { FIND, bearing, outOfView, lost, layOut } from './finder.js';
 
@@ -111,8 +111,8 @@ export class Together {
       if (this.roll) this.rolls = (this.rolls || 0) + 1;
     }
     const to = this.roll; if (!to) return;
-    const k = 1 - Math.exp(-ELBOW.PACE * dt); p.x += (to.x - p.x) * k; p.z += (to.z - p.z) * k; p.y = world.height(p.x, p.z);
-    if (Math.hypot(to.x - p.x, to.z - p.z) < 0.05) this.roll = null;
+    if (!rollTo(p, to, dt)) this.roll = null;
+    p.y = world.height(p.x, p.z);
   }
   // ---------- per frame ----------
   update(dt, now) {

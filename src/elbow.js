@@ -19,3 +19,11 @@ export function aside(me, others, height) {
   }
   return null;
 }
+
+// One step of the way there: moves p, and says whether there is more to go. Somewhere else by now (a lift, "Ride to", a
+// restart): it is called off, or it would haul you back.
+export function rollTo(p, to, dt) {
+  const d = Math.hypot(to.x - p.x, to.z - p.z); if (d > ELBOW.SIDE * 3 + 1) return false;
+  const k = 1 - Math.exp(-ELBOW.PACE * dt); p.x += (to.x - p.x) * k; p.z += (to.z - p.z) * k;
+  return d * (1 - k) > 0.05;
+}
