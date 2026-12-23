@@ -373,6 +373,25 @@ try {
       await page.evaluate(() => window.__reset());
     }
 
+    // riding: the buttons fold behind one; a tap on it brings them all back, and doesn't press what appears under the finger
+    const fold = await page.evaluate(async (all) => {
+      const d = window.__dirtline, out = [], tr = document.getElementById('hudTR'), more = document.getElementById('hudMore'), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const ride = async (until) => { for (let i = 0; i < 400 && !until(); i++) { const y = d.bike.yaw; d.bike.crashed = 0; d.bike.v.x = -Math.sin(y) * 7; d.bike.v.z = -Math.cos(y) * 7; await wait(50); } return until(); };
+      if (!more.classList.contains('hide')) out.push('the fold button shows while standing');
+      if (!await ride(() => tr.classList.contains('fold'))) return ['riding never folds the buttons'];
+      await ride(() => all.every((s) => getComputedStyle(document.querySelector(s)).visibility === 'hidden'));
+      for (const s of all) if (getComputedStyle(document.querySelector(s)).visibility !== 'hidden') out.push(`${s} still shows`);
+      out.push(...window.__probe('#hudMore')); const r = more.getBoundingClientRect(), x = r.x + r.width / 2, z = r.y + r.height / 2;
+      document.elementFromPoint(x, z).closest('button').click();
+      if (tr.classList.contains('fold') || !more.classList.contains('hide')) out.push('a tap does not bring the buttons back');
+      const under = document.elementFromPoint(x, z); if (under && tr.contains(under) && under !== tr) out.push(`a double tap presses ${under.id || under.tagName}`);
+      if (!await ride(() => !tr.classList.contains('deaf'))) out.push('the buttons stay deaf');
+      const p = d.bike; p.v.x = p.v.y = p.v.z = 0; return out;
+    }, D.hud.map((c) => c.sel));
+    ok(!fold.length, view, 'buttons fold while riding', fold.join('; '));
+    await page.evaluate(() => { const b = window.__dirtline.bike; b.v.x = b.v.y = b.v.z = 0; });
+    await page.waitForFunction(() => !document.getElementById('hudTR').classList.contains('fold'), null, { timeout: 60000 });
+
     // the Trails panel: tabs, sort and a trail row by tap (a row is also the touch way for R)
     await tapIt(page, view, '#bTrails');
     for (const k of ['run', 'path', 'lift', 'mtb']) {
@@ -424,13 +443,22 @@ try {
       const b = window.__probe('#promptGo'); document.getElementById('prompt').classList.add('hide'); return b;
     });
     ok(!pg.length, view, '#promptGo (touch way for E)', pg.join('; '));
-    const lifted = await page.evaluate(() => {
-      const d = window.__dirtline, l = (d.ride.lifts || []).find((x) => x.rideable);
-      if (!l) return false;
-      d.ride.lift = { l, pts: l.pts.map((p) => ({ x: p.x, z: p.z })), d: 5, len: l.len, speed: 0.001 };
-      return true;
+    // for real: roll up to a lift that stands here, tap Ride, and you sit on its carrier with the bike hung beside it
+    const lifted = await page.evaluate(async () => {
+      const d = window.__dirtline, w = d.world, l = (d.ride.lifts || []).find((x) => x.rideable && w.liftLines.has(x.id));
+      if (!l) return null;
+      const P = w.liftLines.line(l.id), t = P.towers[0]; d.bike.p.x = t.x; d.bike.p.z = t.z; d.bike.p.y = w.ground(t.x, t.z) + 0.4; d.bike.v = { x: 0, y: 0, z: 0 }; d.bike.crashed = 0;
+      const until = async (f) => { for (let i = 0; i < 80 && !f(); i++) await new Promise((r) => setTimeout(r, 100)); return f(); };
+      const asked = await until(() => !document.getElementById('prompt').classList.contains('hide')); document.getElementById('promptGo').click();
+      await until(() => d.ride.lift && d.ride.lift.kind && d.ride.lift.d > 12);
+      const L = d.ride.lift, u = d.rider.userData, near = (q) => { let m = Infinity; for (const [k, s] of w.liftLines.sets) if (!k.startsWith('rider')) for (let i = 0; i < s.n; i++) { const e = s.im.instanceMatrix.array; m = Math.min(m, Math.hypot(e[i * 16 + 12] - q.x, e[i * 16 + 14] - q.z)); } return m; };
+      const r = { asked, on: !!L && L.kind === P.kind, up: d.bike.p.y - w.ground(d.bike.p.x, d.bike.p.z), off: near(d.bike.p), body: u.body.visible, bike: u.bike.rotation.x };
+      if (L) L.speed = P.v = 0.001; return r;
     });
-    if (ok(lifted, view, 'lift', 'no rideable lift at Whistler')) {
+    if (ok(lifted, view, 'lift', 'no lift stands at Whistler')) {
+      ok(lifted.asked, view, 'lift', 'no prompt at the bottom of a lift');
+      ok(lifted.on && lifted.up > 0.2 && lifted.off < 0.6, view, 'lift', `not on a carrier: ${JSON.stringify(lifted)}`);
+      ok(!lifted.body && Math.abs(lifted.bike - Math.PI / 2) < 0.01, view, 'lift', 'the bike is not hung up by its front wheel');
       const spot = await page.evaluate(() => {
         // an open patch of the 3D view, clear of every control
         const W = innerWidth, H = innerHeight;
@@ -441,6 +469,7 @@ try {
       if (spot) await page.touchscreen.tap(spot.x, spot.y);
       await page.waitForTimeout(300);
       ok(await page.evaluate(() => !window.__dirtline.ride.lift), view, 'lift skip', 'a tap on the view does not skip the lift');
+      await page.waitForTimeout(200); ok(await page.evaluate(() => { const d = window.__dirtline, u = d.rider.userData; return u.body.visible && Math.abs(u.bike.rotation.x) < 1 && !d.world.liftLines.me; }), view, 'lift', 'not back on the bike at the top');
     }
 
     // the result card (filled the way finishRun fills it)

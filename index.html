@@ -16,6 +16,7 @@
 <link rel="modulepreload" href="src/farforest.js">
 <link rel="modulepreload" href="src/farpaint.js">
 <link rel="modulepreload" href="src/tarpaint.js">
+<link rel="modulepreload" href="src/lifts.js">
 <link rel="modulepreload" href="src/leaflight.js">
 <link rel="modulepreload" href="src/woods.js">
 <link rel="modulepreload" href="src/fields.js">
@@ -87,6 +88,7 @@
 <link rel="modulepreload" href="src/net/client.js">
 <link rel="modulepreload" href="src/together.js">
 <link rel="modulepreload" href="src/finder.js">
+<link rel="modulepreload" href="src/hudfold.js">
 <link rel="modulepreload" href="src/daily.js">
 <link rel="modulepreload" href="src/progress.js">
 <link rel="modulepreload" href="src/profile.js">
@@ -378,6 +380,13 @@ body.touch .ptag b{font-size:11px}body.touch .ptag span{font-size:9.5px}body.tou
 body.touch #micBtn{bottom:auto;top:calc(80px + var(--sat));left:calc(14px + var(--sal))}
 @media (orientation:portrait){body.touch #micBtn{top:calc(246px + var(--sat));left:calc(12px + var(--sal))}}
 .rtag b small,.find small{font:600 11px Inter,sans-serif;color:rgba(255,255,255,.72);margin-left:5px;font-variant-numeric:tabular-nums}.rtag b small:empty{display:none}
+/* phones: the buttons fold behind one while you ride (src/hudfold.js) */
+body.touch #hudTR .icon-btn{transition:opacity .22s,transform .22s,visibility 0s}
+body.touch #hudTR.fold .icon-btn:not(#hudMore){opacity:0;visibility:hidden;pointer-events:none;transform:translateY(-10px) scale(.86);transition:opacity .22s,transform .22s,visibility 0s .22s}
+#hudTR.deaf .icon-btn{pointer-events:none}
+#hudTR #hudMore{position:absolute;top:0;right:0;z-index:1}
+#hudTR:has(#bProf.new) #hudMore::after{content:"";position:absolute;top:-3px;left:-3px;width:11px;height:11px;border-radius:50%;background:#ff5a36;border:2px solid #0c1411}
+@media (prefers-reduced-motion:reduce){body.touch #hudTR .icon-btn,body.touch #hudTR.fold .icon-btn:not(#hudMore){transition:none;transform:none}}
 /* friends out of view (src/finder.js): arrows on the edge of #findZone, a box round your bike clear of every control */
 #findZone{position:absolute;visibility:hidden;pointer-events:none;left:26%;right:26%;top:32%;bottom:70px}
 body.touch #findZone{left:calc(236px + var(--sal));right:calc(202px + var(--sar));top:calc(180px + var(--sat));bottom:calc(20px + var(--sab))}
@@ -710,6 +719,7 @@ body.portal { -webkit-user-select: none; user-select: none; }
   <div id="chatPop" class="glass hide" role="group" aria-label="Quick chat"></div>
   <button id="micBtn" class="glass hide" type="button" title="Mute or unmute (N)" aria-label="Mute your microphone"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/><path class="slash" d="M4 4l16 16"/></svg><span id="micWho"></span></button>
   <div id="hudTR">
+    <button class="icon-btn hide" id="hudMore" title="All buttons" aria-label="Show all buttons"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2.1"/><circle cx="12" cy="12" r="2.1"/><circle cx="19" cy="12" r="2.1"/></svg></button>
     <button class="icon-btn" id="bTrails" title="Trails and lifts (T)" aria-label="Trails and lifts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 20l6-14 4 8 3-5 5 11z"/></svg></button>
     <button class="icon-btn" id="bProf" title="Rider: level, achievements, garage (B)" aria-label="Rider progress"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="M8 6H5v1a3 3 0 0 0 3 3M16 6h3v1a3 3 0 0 1-3 3M12 13v4M8.5 20h7M10 17h4"/></svg><span id="profLvl" class="lvlb">1</span></button>
     <button class="icon-btn hide" id="bCrew" title="Riders here (P)" aria-label="Riders here"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14.2c2.9.2 5 2.6 5 5.8"/></svg><span id="crewN" class="badge hide"></span></button>

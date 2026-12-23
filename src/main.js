@@ -15,6 +15,7 @@ import { World, QUALITY, areaSteps, warmGround } from './world.js';
 import { areaQuery, parseArea, DIFF } from './trails.js';
 import { newBike, step, placeBike, forwardOf, TUNING, SUSP, blendPose, drawYaw, drawPitch, WEATHER } from './bike.js';
 import { buildRider, disposeRider, warmRider, setFirstPerson, poseRider, crashEase, setRiderLights } from './model.js';
+import { HudFold } from './hudfold.js';
 import { ChaseRig, HelmetRig, HELM, lineOfSight } from './camrig.js';
 import { mergeRoutes, listRoutes, routeStats, Run, Records, fmtTime, ghostAt, encodeGhost, decodeGhost, medalTimes, medalFor, MEDALS } from './runs.js';
 import { Globe } from './globe.js';
@@ -946,7 +947,8 @@ function rideLift(l = nearLiftBottom()) {
   if (!l || !ride || ride.lift || bike.crashed) return;
   const e = liftEnds(l);
   const pts = (e.rev ? l.pts.slice().reverse() : l.pts).map((p) => ({ x: p.x, z: p.z }));
-  ride.lift = { l, pts, d: 0, len: l.len, speed: Math.max(6, l.len / 22) };
+  const speed = Math.max(6, l.len / 22);
+  ride.lift = { l, pts, d: 0, len: l.len, speed, on: world.liftLines.board(l.id, speed, lookOf(settings).jersey) };
   if (ride.run) { ride.run = null; $('runBox').classList.add('hide'); }
   $('prompt').classList.add('hide');
   toast(`${l.name}: riding up. Press E or tap to skip.`, 3000);
@@ -954,6 +956,7 @@ function rideLift(l = nearLiftBottom()) {
 function liftStep(dt) {
   const L = ride.lift;
   L.d += dt * L.speed;
+  const seat = L.on && world.liftLines.me === L.on ? world.liftLines.ride(dt) : null; if (L.on && !seat) L.skip = true;
   let d = L.d, i = 1;
   for (; i < L.pts.length; i++) { const s = Math.hypot(L.pts[i].x - L.pts[i - 1].x, L.pts[i].z - L.pts[i - 1].z); if (d <= s) break; d -= s; }
   if (i >= L.pts.length || L.d >= L.len || L.skip) {
@@ -963,20 +966,29 @@ function liftStep(dt) {
     const x = top.x + (dx / Ld) * 12, z = top.z + (dz / Ld) * 12;
     const n = world.normal(x, z);
     placeBike(world, bike, x, z, Math.hypot(n.x, n.z) > 0.05 ? Math.atan2(n.x, n.z) + Math.PI : Math.atan2(-dx, -dz));
-    ride.lift = null; camInit = true; ride.prevY = null; recorder.cut(true);
+    ride.lift = null; world.liftLines.leave(); camInit = true; ride.prevY = null; recorder.cut(true);
     award(progress.lift());
     toast('Top of the lift. Press T for the trails from here.', 3500);
     return;
   }
+  bike.v = { x: 0, y: 0, z: 0 }; bike.pitch = 0; bike.lean = 0; L.kind = seat && seat.kind;
+  if (seat) { bike.p = { x: seat.x, y: seat.y - 3.35, z: seat.z }; bike.yaw = Math.atan2(-seat.dx, -seat.dz); return; }
+  // (the far end of a very long lift isn't in yet, so it doesn't stand: up along the map's line)
   const a = L.pts[i - 1], b = L.pts[i], s = Math.hypot(b.x - a.x, b.z - a.z) || 1, t = d / s;
   const x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t;
   bike.p = { x, y: world.ground(x, z) + 7.2, z };
   bike.yaw = Math.atan2(-(b.x - a.x), -(b.z - a.z));
-  bike.v = { x: 0, y: 0, z: 0 }; bike.pitch = 0; bike.lean = 0;
 }
+// on a lift you sit on the chair (or in the cabin: src/lifts.js draws you) and the bike hangs beside it by its front wheel
+const HUNG = { chair: [1.5, 0.75, -0.2], cabin: [0.3, 0.35, 1.45], car: [0.3, 0.2, 2.4] };
+function hangBike(kind) { if (world.liftLines.me) world.liftLines.me.eyes = camMode === 1; const u = rider.userData, h = HUNG[kind] || HUNG.chair; u.body.visible = false; u.bike.position.set(...h); u.bike.rotation.set(Math.PI / 2, 0, 0); }
 $('promptGo').onclick = () => rideLift();
 
 // ---------- HUD ----------
+const fold = new HudFold();   // phones: the buttons fold away while you ride
+function drawFold() { $('hudTR').classList.toggle('fold', fold.folded); $('hudTR').classList.toggle('deaf', fold.deaf); $('hudMore').classList.toggle('hide', !fold.folded); }
+$('hudMore').onclick = () => { fold.open(); drawFold(); };
+$('hudTR').addEventListener('click', () => fold.touched());
 let toastT = 0;
 function toast(t, ms = 2500) { const el = $('toast'); el.textContent = t; el.classList.remove('hide'); el.style.opacity = 1; clearTimeout(toastT); toastT = setTimeout(hideToast, ms); }
 function hideToast() { $('toast').style.opacity = 0; setTimeout(() => $('toast').style.opacity === '0' && $('toast').classList.add('hide'), 300); }
@@ -1090,6 +1102,15 @@ function updateCamera(dt) {
     clearSight(target, at);
     S.camera.position.copy(at);
     S.camera.lookAt(target);
+    return;
+  }
+  if (ride.lift && ride.lift.kind && !w) {
+    // on a lift: hung on the same rope, behind you and a little outside, clear of the towers
+    const L = ride.lift, k = L.look ? Math.min(1, dt * 3) : 1, big = (L.kind === 'chair' ? 1 : L.kind === 'cabin' ? 1.3 : 2.2) * (innerWidth < innerHeight ? 1.3 : 1); L.look ||= { x: f.x, z: f.z };
+    L.look.x += (f.x - L.look.x) * k; L.look.z += (f.z - L.look.z) * k; const n = Math.hypot(L.look.x, L.look.z) || 1, dx = L.look.x / n, dz = L.look.z / n;
+    S.camera.position.set(b.p.x - dx * 4.7 * big - dz * 1.1, b.p.y + 2.3 * big, b.p.z - dz * 4.7 * big + dx * 1.1);
+    S.camera.lookAt(b.p.x + dx * 3 - dz * 0.25, b.p.y + 1.3, b.p.z + dz * 3 + dx * 0.25); camInit = true;
+    const fov = baseFov(innerWidth / innerHeight); if (S.camera.fov !== fov) { S.camera.fov = fov; S.camera.updateProjectionMatrix(); }
     return;
   }
   // chase cam: behind the direction of travel, a little above, on the smoothed rig (src/camrig.js)
@@ -1511,6 +1532,7 @@ function frameBody(now, ms, dt) {
   // HUD at ~15 Hz
   hudT += dt;
   if (hudT > 0.066) {
+    if (isTouch) { fold.tick(hudT, bike.speed, !!openPanel || tut?.step?.id === 'trails' || !!together.watchTarget() || !!ride.lift); drawFold(); }
     hudT = 0;
     const v = bike.speed * (settings.units === 'imperial' ? 2.23694 : 3.6);
     $('speed').textContent = Math.round(v);
@@ -1570,6 +1592,7 @@ function riderFrame(dt, now) {
   ride.crank = (ride.crank || 0) + crankRate * dt;
   riderPose(bike, dt);
   poseRider(rider, { wheel: bike.wheel, crank: ride.crank, crouch: Math.max(bike.charge, bike.grounded ? pose.absorb : 0.25), steer: bike.steer, ...pose, lean: bike.lean, crashed: bike.crashed > 0, spin: bike.crashSpin, fwdLean: inp.lean, thrown: tumble && tumble.local, wind: bike.speed });
+  if (ride.lift && ride.lift.kind) hangBike(ride.lift.kind);
   together.update(dt, now);
   trackProgress(dt, now);
   // ghost
