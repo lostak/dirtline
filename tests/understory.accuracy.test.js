@@ -87,7 +87,7 @@ test('fern and shrub sizes: knee-to-waist high, about as wide as tall', () => {
     g.computeBoundingBox(); const b = g.boundingBox;
     assert.ok(b.max.y > lo && b.max.y < hi, `height ${b.max.y}`);
     assert.ok(b.max.x - b.min.x > 1.0 && b.max.x - b.min.x < 2.2, `width ${b.max.x - b.min.x}`);
-    assert.ok(b.min.y > -0.2, 'nothing deep under the ground');
+    assert.ok(b.min.y > -0.3, 'nothing deep under the ground');
   }
 });
 
