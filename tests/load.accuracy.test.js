@@ -113,7 +113,8 @@ test('walkNoise: bit-identical to vnoise along a walk (and after jumps)', () => 
 test('planning two real parks gives the same berms, jumps, rocks, roots, samples and tread as before', () => {
   // fingerprints of the plan made by the code before the speed-up (Dec 19), numbers rounded to 1e-6. The parks are frozen
   // copies from that day: data/spots is re-baked weekly, and new map data is not a planning change
-  const want = { whistler: '39fa275ac27731738e45be530670bc120b19f901', bigsky: '53e23e2509e5290c13ffb3532cdc96ccf81c1d3c' };
+  // (Dec 22: new fingerprints for bent, branching roots; berms, jumps, samples and tread were checked to be the same as before)
+  const want = { whistler: 'b5c31bc34a91f9ea78ea131e131483480da4b986', bigsky: 'a48122e47f3b3623972621008ab159f368bf9c8e' };
   const r6 = (v) => (typeof v === 'number' ? Math.round(v * 1e6) / 1e6 : v);
   const flat = (f) => Object.fromEntries(Object.entries(f).map(([k, v]) => [k, r6(v)]));
   for (const spot of Object.keys(want)) {

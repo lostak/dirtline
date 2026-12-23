@@ -110,8 +110,14 @@ export const COVER_MAP = `
 // (treeShade, src/treeshade.js), so it follows the drawn trees, on every quality.
 export const LITTER = { FROM: 0.97, FULL: 0.74, K: 0.82, DUFF: [0.115, 0.075, 0.043], DRY: [0.21, 0.145, 0.085], MOSS: [0.075, 0.105, 0.03] };
 export const litterShare = (sky) => { const t = Math.min(1, Math.max(0, (LITTER.FROM - sky) / (LITTER.FROM - LITTER.FULL))); return LITTER.K * t * t * (3 - 2 * t); };
+// Where the photo is darker than any soil (LUM: nothing of it left at the first, FULL by the second) it shows a crown or a
+// shadow, not the ground: shaded again by the drawn trees it went black. Near the rider that is forest floor too, and the
+// tufts on it are GRASS. (Further off the photo stays as it is: from there you do see the crowns.)
+export const SHADOWED = { LUM: [0.05, 0.016], K: 0.85, GRASS: [0.062, 0.088, 0.032] };
+export const shadowShare = (lum) => SHADOWED.K * (1 - sm(SHADOWED.LUM[1], SHADOWED.LUM[0], lum));
 // how much, worked out before COVER_MAP (which leaves out what this covers)
-export const LITTER_K = `gcTree = treeShade(vWorldP); float duffK = ${LITTER.K.toFixed(2)} * smoothstep(${LITTER.FROM.toFixed(2)}, ${LITTER.FULL.toFixed(2)}, gcTree.y);`;
+export const LITTER_K = `gcTree = treeShade(vWorldP); float duffK = ${LITTER.K.toFixed(2)} * smoothstep(${LITTER.FROM.toFixed(2)}, ${LITTER.FULL.toFixed(2)}, gcTree.y);
+        duffK = max(duffK, ${SHADOWED.K.toFixed(2)} * (1.0 - smoothstep(${SHADOWED.LUM[1].toFixed(3)}, ${SHADOWED.LUM[0].toFixed(3)}, dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)))) * (1.0 - smoothstep(${COVER.NEAR[0].toFixed(1)}, ${COVER.NEAR[1].toFixed(1)}, camD)));`;
 // the light loop's own look-up of the tree shade: the ground has it already (gcTree)
 export const groundLights = (chunk) => chunk.replace(/vec2 treeSS = treeShade\([^;]*;/, 'vec2 treeSS = gcTree;');
 export const LITTER_MAP = `

@@ -43,7 +43,8 @@ export function walkNoise(s) {
 }
 
 // Items along one trail: rocks { kind: 'rock', x, z, r, h, yaw, tone } and roots { kind: 'root', x, z,
-// dx, dz (axis), len, th }. Sections: stretches ~20-40 m long where the noise along the trail passes a
+// dx, dz (axis), len, th, bow, wave (m sideways: rootBend), thin, tone }, the thick end at the tree's side, with thinner
+// arms (arm: true) splitting off. Sections: stretches ~20-40 m long where the noise along the trail passes a
 // threshold that drops as the trail gets more technical; each section is rocky or rooty.
 // avoid(x, z) -> true where nothing goes (jumps, berms).
 export function planTrail(t, avoid = () => false) {
@@ -65,13 +66,21 @@ export function planTrail(t, avoid = () => false) {
     const strength = Math.min(1, (sec - thr) / (1 - thr + 1e-6) * 1.6);   // denser toward a section's heart
     if (rooty) {
       if (s < nextRoot) continue;
-      nextRoot = s + 0.7 + r() * 1.6 / (0.4 + strength);
+      const gap = r(); nextRoot = s + 0.35 + gap * gap * 3.6 / (0.4 + strength);   // a tree's roots come close together, then a gap
       const ang = (r() - 0.5) * 1.2, ca = Math.cos(ang), sa = Math.sin(ang);
       const ax = nx * ca + p.dx * sa, az = nz * ca + p.dz * sa;     // across the trail, angled
       const off = (r() - 0.5) * half * 0.6;
       const x = p.x + nx * off, z = p.z + nz * off;
       if (avoid(x, z)) continue;
-      out.push({ kind: 'root', x, z, dx: ax, dz: az, len: t.width + 0.8 + r() * 1.2, th: 0.045 + r() * 0.05 * (0.5 + tech) });
+      const len = t.width + 0.8 + r() * 1.2, side = r() < 0.5 ? -1 : 1;                 // which side the tree is on
+      const root = { kind: 'root', x, z, dx: ax * side, dz: az * side, len, th: 0.045 + r() * 0.05 * (0.5 + tech), bow: (r() - 0.5) * 1.1, wave: (r() - 0.5) * 0.4, thin: 0.6, tone: r() };
+      out.push(root);
+      for (let k = r() < 0.6 ? 1 : r() < 0.5 ? 2 : 0; k > 0; k--) {
+        const at = -0.32 + r() * 0.4, a = (r() < 0.5 ? -1 : 1) * (0.4 + r() * 0.5), c = Math.cos(a), n = Math.sin(a), l = 0.5 + r() * 0.7, o = rootBend(root, at);
+        const dx = root.dx * c - root.dz * n, dz = root.dz * c + root.dx * n, sx = x + root.dx * at * len - root.dz * o, sz = z + root.dz * at * len + root.dx * o;
+        const cx = sx + dx * l * 0.42, cz = sz + dz * l * 0.42;
+        if (!avoid(cx, cz)) out.push({ kind: 'root', arm: true, x: cx, z: cz, dx, dz, len: l, th: root.th * (0.5 + r() * 0.2), bow: (r() - 0.5) * 0.4, wave: 0, thin: 0.8, tone: root.tone });
+      }
     } else {
       // rocks per half metre of trail: ~1.1 per metre at tech 1 in a section's heart
       if (r() > tech * 0.55 * strength + 0.04) continue;
@@ -89,6 +98,12 @@ export function planTrail(t, avoid = () => false) {
   return out;
 }
 
+// how far sideways a root runs from its straight axis, t along it (-0.5 the thick end .. 0.5): a bow and a wave.
+// Its thickness there against its middle: rootThick. The drawn root (src/rocks.js ROOT_GLSL) bends the same way.
+export const rootBend = (it, t) => (it.bow || 0) * 4 * t * t + (it.wave || 0) * Math.sin(t * 6.2832);
+export const rootThick = (it, t) => 1 - (it.thin || 0) * t;
+export const ROOT_DIVE = 0.4;   // m: at each end a root goes down into the soil over this length
+
 // Bump height of one item at (x, z): rocks are low domes, roots rounded ridges across the trail.
 export function itemHeight(it, x, z) {
   const ex = x - it.x, ez = z - it.z;
@@ -99,18 +114,23 @@ export function itemHeight(it, x, z) {
   }
   const along = ex * it.dx + ez * it.dz;
   if (along < -it.len / 2 || along > it.len / 2) return 0;
-  const w = it.th * 1.3, u = -ex * it.dz + ez * it.dx;
+  const t = along / it.len, th = it.th * rootThick(it, t), w = th * 1.3, u = -ex * it.dz + ez * it.dx - rootBend(it, t);
   if (u <= -w || u >= w) return 0;
   const k = 1 - (u * u) / (w * w);
-  const taper = Math.min(1, (it.len / 2 - Math.abs(along)) / 0.4);     // roots dive into the soil at the ends
-  return it.th * k * k * taper;
+  const taper = Math.min(1, (it.len / 2 - Math.abs(along)) / ROOT_DIVE);     // roots dive into the soil at the ends
+  return th * k * k * taper;
 }
 
 export class DetailIndex {
   constructor(items, cell = 8) {
-    this.cell = cell; this.map = new Map(); this.items = items;
+    this.cell = cell; this.map = new Map(); this.items = items; this.index(items);
+  }
+  // how far from its centre an item reaches
+  static reach(it) { return it.kind === 'rock' ? it.r : it.len / 2 + 0.2 + Math.abs(it.bow || 0) + Math.abs(it.wave || 0); }
+  index(items) {
+    const cell = this.cell;
     for (const it of items) {
-      const R = it.kind === 'rock' ? it.r : it.len / 2 + 0.2;
+      const R = DetailIndex.reach(it);
       for (let cx = Math.floor((it.x - R) / cell); cx <= Math.floor((it.x + R) / cell); cx++)
         for (let cz = Math.floor((it.z - R) / cell); cz <= Math.floor((it.z + R) / cell); cz++) {
           const k = cx * 73856093 ^ cz * 19349663;
@@ -131,7 +151,7 @@ export class DetailIndex {
     const gone = new Set(items), c = this.cell;
     this.items = this.items.filter((it) => !gone.has(it));
     for (const it of gone) {
-      const R = it.kind === 'rock' ? it.r : it.len / 2 + 0.2;
+      const R = DetailIndex.reach(it);
       for (let cx = Math.floor((it.x - R) / c); cx <= Math.floor((it.x + R) / c); cx++)
         for (let cz = Math.floor((it.z - R) / c); cz <= Math.floor((it.z + R) / c); cz++) {
           const k = cx * 73856093 ^ cz * 19349663, a = this.map.get(k);
@@ -139,6 +159,7 @@ export class DetailIndex {
         }
     }
   }
+  add(items) { if (items.length) { this.items = this.items.concat(items); this.index(items); } }
   // items whose centre is within R of (x, z)
   near(x, z, R, out = []) {
     const c = this.cell, r = Math.ceil(R / c), cx0 = Math.floor(x / c), cz0 = Math.floor(z / c), R2 = R * R, seen = new Set();
@@ -148,6 +169,24 @@ export class DetailIndex {
     }
     return out;
   }
+}
+
+// Roots need trees. Where the photo shows none (share(x, z): tree cover 0..1, undefined while unknown) within REACH m of
+// a root, it goes, and small stones take the place of some: open alpine trails are rocky. Returns [gone, stones].
+export const ROOTED = { REACH: 5, SHARE: 0.3 };
+export function rootsToStones(items, share) {
+  const gone = [], stones = [];
+  for (const it of items) {
+    if (it.kind !== 'root') continue;
+    let known = false, most = 0;
+    for (let k = -1; k < 8 && most < ROOTED.SHARE; k++) { const a = k * 0.7854, R = k < 0 ? 0 : ROOTED.REACH, c = share(it.x + Math.cos(a) * R, it.z + Math.sin(a) * R); if (c !== undefined) { known = true; if (c > most) most = c; } }
+    if (!known || most >= ROOTED.SHARE) continue;
+    gone.push(it);
+    if (it.arm || it.tone > 0.6) continue;
+    const q = it.tone / 0.6, o = (q - 0.5) * it.len * 0.4, rad = 0.09 + 0.15 * q * q;
+    stones.push({ kind: 'rock', x: it.x + it.dx * o, z: it.z + it.dz * o, r: rad, h: rad * 0.45, yaw: q * 40, tone: (q * 7) % 1 });
+  }
+  return [gone, stones];
 }
 
 // Plan every trail; avoid(x, z) keeps items off jumps and berms.
