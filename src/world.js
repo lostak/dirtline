@@ -317,7 +317,7 @@ export const treeGlow = (back, ndv) => TREE_GLOW.K * Math.pow(Math.min(1, Math.m
 // Light down through the crown: a leaf lets about as much light through as it throws back, yellower, so from below a
 // crown is a lit green roof, not a black lump. What falls on the far side of the leaves (away from the crown's normal)
 // comes through: SUN of the sun's light (every shadow on it kept), SKY of the sky's.
-export const LEAF_THRU = { SUN: 1, SKY: 1, TINT: [1.25, 1.3, 0.45], NEEDLE: 0.25 };   // NEEDLE: a needle is thick, it lets little through
+export const LEAF_THRU = { SUN: 1, SKY: 1, TINT: [1.2, 1.3, 0.55], NEEDLE: 0.25 };   // NEEDLE: a needle is thick, it lets little through
 // the light loop with one line added after the sun's (directional) light is applied: what reaches the crown,
 // through cloud, terrain and shadow-map shade, is summed into tTrans for the glow
 export function glowLights(chunk) {

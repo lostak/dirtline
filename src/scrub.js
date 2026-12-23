@@ -41,7 +41,7 @@ export function scrubMaterial(U) {
   return m;
 }
 // how the full shrub's leaves come out on the whole (linear), before its own tint
-export const LEAVES = [0.105, 0.142, 0.047];
+export const LEAVES = [0.105, 0.142, 0.061];
 
 // One square's shrubs, from the undergrowth's own planting: at [x, y, z, size], look [r, g, b, 1 or -1 (mirrored)]
 export function scrubChunk(w, ci, cj, S) {
