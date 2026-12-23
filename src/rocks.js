@@ -2,7 +2,7 @@
 // the rider moves. Each sits on the surface the tyres touch, so what you see is what the bike rides over.
 import * as THREE from '../vendor/three.module.min.js';
 import { wettenAs } from './rain.js';
-import { ROOT_DIVE } from './detail.js';
+import { ROOT_DIVE, ROOTS } from './detail.js';
 
 // A lumpy rock: an icosahedron with its vertices pushed in and out (seeded), flat-ish base, vertex shaded
 // darker underneath. One shape, varied per instance by scale and yaw.
@@ -25,9 +25,9 @@ export function rockGeometry() {
 // its ends down into the soil exactly as the bump the tyres feel does (src/detail.js itemHeight). Worn pale on top, where
 // tyres polish it; bark and dirt lower down.
 export function rootGeometry() {
-  const g = new THREE.CylinderGeometry(1, 1, 1, 6, 12, true).rotateZ(Math.PI / 2), P = g.attributes.position, col = new Float32Array(P.count * 3);
+  const g = new THREE.CylinderGeometry(1, 1, 1, 6, 14, true).rotateZ(Math.PI / 2), P = g.attributes.position, col = new Float32Array(P.count * 3);
   for (let i = 0; i < P.count; i++) {
-    const x = P.getX(i), y = P.getY(i), z = P.getZ(i), h = Math.sin(Math.round(x * 12) * 12.9898 + Math.round(Math.atan2(y, z) * 2) * 78.233) * 43758.5453, n = h - Math.floor(h), k = 0.9 + n * 0.22;
+    const x = P.getX(i), y = P.getY(i), z = P.getZ(i), h = Math.sin(Math.round(x * 14) * 12.9898 + Math.round(Math.atan2(y, z) * 2) * 78.233) * 43758.5453, n = h - Math.floor(h), k = 0.9 + n * 0.22;
     P.setY(i, y * k); P.setZ(i, z * k);
     const v = 0.5 + 0.75 * Math.max(0, y) + (n - 0.5) * 0.25; col[i * 3] = v; col[i * 3 + 1] = v * 0.97; col[i * 3 + 2] = v * 0.92;
   }
@@ -37,12 +37,12 @@ export function rootGeometry() {
 // aRoot: bow and wave against the thickness, thinning, the diving ends' share of the length
 export const rootShape = (it, o, k) => { o[k] = (it.bow || 0) / it.th; o[k + 1] = (it.wave || 0) / it.th; o[k + 2] = it.thin || 0; o[k + 3] = ROOT_DIVE / it.len; };
 export const ROOT_GLSL = `
-  { float t = position.x, in_ = min(1.0, (0.5 - abs(t)) / aRoot.w);
+  { float t = position.x, in_ = min(min(1.0, (0.5 - abs(t)) / aRoot.w), max(0.0, ${ROOTS.OUT.toFixed(3)} + ${ROOTS.SWING.toFixed(3)} * sin(t * ${(ROOT_DIVE * 6.2832 / ROOTS.WAVE).toFixed(4)} / aRoot.w + aRoot.x + aRoot.y)));
     transformed.yz *= (1.0 - aRoot.z * t) * (0.4 + 0.6 * in_);
     transformed.y -= (1.0 - in_) * 0.75;
     transformed.z += aRoot.x * 4.0 * t * t + aRoot.y * sin(t * 6.2832); }`;
 function rootMaterial() {
-  const m = wettenAs(new THREE.MeshLambertMaterial({ color: '#7e6349', vertexColors: true }), 'wood'), was = m.onBeforeCompile, key = m.customProgramCacheKey;
+  const m = wettenAs(new THREE.MeshLambertMaterial({ color: '#75624e', vertexColors: true }), 'wood'), was = m.onBeforeCompile, key = m.customProgramCacheKey;
   m.onBeforeCompile = (sh, r) => { was.call(m, sh, r); sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aRoot;').replace('#include <begin_vertex>', '#include <begin_vertex>' + ROOT_GLSL); };
   m.customProgramCacheKey = () => key.call(m) + '-root';
   return m;
@@ -101,11 +101,11 @@ export class TrailDetailView {
         if (nt >= this.roots.instanceMatrix.count) continue;
         q.setFromAxisAngle(up, -Math.atan2(it.dz, it.dx));
         s.set(it.len, it.th, it.th); p.set(it.x, y - it.th * 0.15, it.z);
-        m.compose(p, q, s); this.roots.setMatrixAt(nt, m); rootShape(it, this.shape.array, nt * 4); nt++;
+        m.compose(p, q, s); this.roots.setMatrixAt(nt, m); rootShape(it, this.shape.array, nt * 4); const v = 0.72 + it.tone * 0.5; c.setRGB(v, v, v); this.roots.setColorAt(nt, c); nt++;
       }
     }
     this.rocks.count = nr; this.roots.count = nt;
-    this.rocks.instanceMatrix.needsUpdate = true; this.rocks.instanceColor.needsUpdate = true; this.roots.instanceMatrix.needsUpdate = this.shape.needsUpdate = true;
+    this.rocks.instanceMatrix.needsUpdate = true; this.rocks.instanceColor.needsUpdate = true; this.roots.instanceMatrix.needsUpdate = this.shape.needsUpdate = true; if (this.roots.instanceColor) this.roots.instanceColor.needsUpdate = true;
     this.shown = nr + nt;
   }
   dispose() { for (const im of [this.rocks, this.roots]) { this.root.remove(im); im.geometry.dispose(); im.material.dispose(); im.dispose(); } }
