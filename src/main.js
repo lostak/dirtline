@@ -33,6 +33,7 @@ import { Birds } from './birds.js';
 import { valleyFloor, easeFloor, setMistFloor, tickMist } from './mist.js';
 import { Grass } from './grass.js';
 import { Understory } from './understory.js';
+import { Scrub } from './scrub.js';
 import { setSee } from './foliage.js';
 import { Eye } from './eye.js';
 import { effectiveQuality, migrateQuality, AutoGuard, stepDown } from './gpu.js';
@@ -166,6 +167,7 @@ const birds = new Birds(S.scene);
 const birdLight = { sun: S.sun, hemi: S.hemi, fog: S.scene.fog, sunDir: S.sunDir, camera: S.camera, height: innerHeight };
 const grass = new Grass(S.scene);
 const understory = new Understory(S.scene);   // ferns and shrubs on the forest floor and beside the trails
+const scrub = new Scrub(S.scene);             // sagebrush out to the horizon in dry country
 const peakLabels = new PeakLabels($('peaks'));   // named summits on the skyline
 const COLORS = Object.fromEntries(Object.entries(GEAR).map(([k, list]) => [k, Object.fromEntries(list.map((g) => [g.id, g.color]))]));
 // rider progress: achievements, levels, gear. Gear you haven't unlocked (old settings) falls back to the default.
@@ -422,10 +424,10 @@ async function startRide(p) {
   world = new World(S.scene, frame, loader, { quality: Q, imagery: settings.imagery, maxAniso: S.renderer.capabilities.getMaxAnisotropy(), baked });
   world.dressBudget = 12;   // nothing to keep smooth behind the loading screen
   autoGuard.reset();
-  grass.setQuality(QN); grass.reset(); understory.setQuality(QN, !!Q.post); understory.reset(); eye.reset(); tracks.reset(); recorder.reset();
+  grass.setQuality(QN); grass.reset(); understory.setQuality(QN, !!Q.post); understory.reset(); scrub.setQuality(QN); scrub.reset(); eye.reset(); tracks.reset(); recorder.reset();
   const token = {}; ride = { token, place: p, frame, routes: [], listed: [], run: null, lift: null, cam: 0, startAlt: 0, placeKey: `${p.lat.toFixed(3)},${p.lon.toFixed(3)}` };
   world.update(0, 0);   // the start's ground is asked for now
-  world.onWater = () => { grass.reset(); understory.reset(); };          // tufts planted before the lakes were known come out of them
+  world.onWater = () => { grass.reset(); understory.reset(); scrub.reset(); };          // tufts planted before the lakes were known come out of them
   world.loadWater(p.lat, p.lon);
   peakLabels.set([]);
   world.loadPeaks(p.lat, p.lon).then((pk) => { if (ride && ride.token === token) peakLabels.set(pk); });
@@ -606,7 +608,7 @@ function exitRide() {
   peakLabels.set([]);
   ride = null;
   if (world) { world.dispose(); world = null; } birds.hide();
-  grass.reset(); understory.reset(); tracks.reset();
+  grass.reset(); understory.reset(); scrub.reset(); tracks.reset();
   if (rider) rider.visible = false;
   if (ghostModel) ghostModel.visible = false;
   $('runBox').classList.add('hide'); $('prompt').classList.add('hide'); $('tut').classList.add('hide');
@@ -1504,7 +1506,7 @@ function frameBody(now, ms, dt) {
     for (const c of birds.calls) { const dx = c.x - cp.x, dy = c.y - cp.y, dz = c.z - cp.z, d = Math.hypot(dx, dy, dz) || 1; sound.call(c.kind, d, (dx * e[0] + dy * e[1] + dz * e[2]) / d, c.n); }
   }
   grass.update(world, S.camera.position.x, S.camera.position.z, 2.5, S.camera);
-  understory.update(world, S.camera.position.x, S.camera.position.z);
+  understory.update(world, S.camera.position.x, S.camera.position.z); scrub.update(world, S.camera.position.x, S.camera.position.z, 1, S.camera);
   sound.update(dt, replay ? QUIET : bike, !replay && inp.pedal > 0, replay ? 0 : inp.brake);
   if (replay) replayFrame(dt, now);
   else riderFrame(dt, now);

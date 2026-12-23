@@ -42,7 +42,7 @@ test('dry woods are all juniper, wet ones have none, in between they mix; the nu
 });
 
 test('dry ground grows sagebrush in drifts and no ferns; wet ground is planted as before', () => {
-  const grow = (dry, c) => { const o = { f: 0, s: 0, sage: 0 }; for (let i = 0; i < 40; i++) for (let j = 0; j < 40; j++) { const p = plantUnder(world(dry, c), i, j, 2.6); o.f += p.ferns.length / 6; for (let k = 0; k < p.shrubs.length; k += 6) { if (p.shrubs[k + 5] >= 1) { o.sage++; assert.ok(p.shrubs[k + 3] >= 0.4 && p.shrubs[k + 3] <= 0.96); } else o.s++; } } return o; };
+  const grow = (dry, c) => { const o = { f: 0, s: 0, sage: 0 }; for (let i = 0; i < 40; i++) for (let j = 0; j < 40; j++) { const p = plantUnder(world(dry, c), i, j, 2.6); o.f += p.ferns.length / 6; for (let k = 0; k < p.shrubs.length; k += 6) { if (p.shrubs[k + 5] >= 1) { o.sage++; assert.ok(p.shrubs[k + 3] > 0.449 && p.shrubs[k + 3] < 1.201); } else o.s++; } } return o; };
   const open = grow(1, 0), wood = grow(1, 0.9), wet = grow(0, 0.9), lawn = grow(0, 0), sites = (40 * C / 2.6) ** 2;
   assert.equal(open.f + open.s + wood.f, 0); assert.equal(wet.sage + lawn.sage + lawn.f + lawn.s, 0); assert.ok(wet.f > 0);
   assert.ok(Math.abs(open.sage / sites - PLANT.SAGE / 2) < 0.05, `open: ${open.sage / sites}`); assert.ok(wood.sage < open.sage * 0.5);

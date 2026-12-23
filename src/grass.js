@@ -23,6 +23,8 @@ const IN = 8;
 export const UNDER = 0.3;
 // how thick the grass stands on what the photo shows: full on green ground, thin on bare soil, a few blades among stones
 export const STAND = { veg: 1, soil: 0.7, stone: 0.16, litter: 0.6 };
+// ... and in dry country (juniperShare) most of the ground is bare between the shrubs
+export const STEPPE = 0.35;
 const STRAW = [1.3, 1.06, 0.55];      // dried grass, times the ground's own brightness
 const DUFF = [0.06, 0.04, 0.018];     // linear: sRGB ~ (70, 56, 36), dry needles in shade
 // Wildflowers: open meadows flower in patches, one species leading each patch and a few of another mixed in,
@@ -240,6 +242,7 @@ export class Grass {
       const own = world.coverAt && world.coverAt(gx, gz); let dry = 0;
       c.setRGB(...(own || tint).map((v) => v / 255), THREE.SRGBColorSpace);
       if (own) { const w = coverOf(c.r, c.g, c.b); if (hash(i - 47, j + 83) > w.veg * STAND.veg + w.soil * STAND.soil + w.stone * STAND.stone + w.litter * STAND.litter) continue; dry = Math.max(1 - w.veg, steppe * 0.6) * 0.8; }
+      if (steppe > 0 && hash(i + 61, j - 29) < steppe * (1 - STEPPE)) continue;
       const sc = 0.75 + h1 * 0.6;
       q.setFromAxisAngle(up, h2 * 6.283);
       s.set(sc, sc * (0.8 + h2 * 0.6), sc); p.set(gx, world.ground(gx, gz) - 0.03, gz);
