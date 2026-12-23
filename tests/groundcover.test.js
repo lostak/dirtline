@@ -59,7 +59,7 @@ test('cover: on Medium and High riding tiles, never on the backdrop or far view'
   const src = await readFile(new URL('../src/world.js', import.meta.url), 'utf8');
   assert.ok(src.includes('groundMaterial(null, !!this.q.cover, sea)'));
   assert.ok(src.includes('groundMaterial(this.hole, false, ') && src.includes('groundMaterial(this.farHole, false, '), 'backdrop and far ring stay plain');
-  assert.ok(src.includes("if (cover) m.defines = { GROUND_COVER: '' };") && src.includes("'dirtline-ground11' + (cover ? '-cover' : '')"), 'own program per variant');
+  assert.ok(src.includes("if (cover) m.defines = { GROUND_COVER: '' };") && /'dirtline-ground\d+' \+ \(cover \? '-cover' : ''\)/.test(src), 'own program per variant');
   assert.ok(src.includes(".replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\\n' + COVER_BUMP)"));
   // cover runs on the photo's colours: before the rock blend and photoTrue
   assert.ok(src.indexOf('${COVER_MAP}') < src.indexOf('${CLIFF_MAP}') && src.indexOf('${COVER_MAP}') < src.indexOf('diffuseColor.rgb = photoTrue(diffuseColor.rgb);'));
@@ -187,5 +187,14 @@ test('the trail ribbon hands over to the built dirt: solid on the ground, gone b
     col.length = 0; w.ribbon(pts, { width: 1.2 }, [], col, [], [], { r: 1, g: 1, b: 1 }, far);
     const n = col.length / 4 / pts.length, a = pts.map((_, i) => col[i * n * 4 + 3]);
     [0.92, 0.92, 0.46, 0, 0].forEach((v, i) => assert.ok(Math.abs(a[i] - v) < 1e-6, `at ${pts[i].x}: ${a[i]}`));
+  }
+});
+
+test('on phones shade in the photo is turfed like the ground beside it: no band of bare, teal photo between turf and forest floor', async () => {
+  const { MEADOW, meadow } = await import('../src/groundcover.js'), plain = COVER_MAP.split('#else')[1]; assert.match(plain, /diffuseColor\.rgb = mix\(pc, pale \* near, mfade\);/);
+  // a shaded meadow as the photo has it: how blue it is after the turf's hue, at brightnesses from the forest floor's to the soil's
+  for (const lum of [0.03, 0.04, 0.05, 0.06, 0.07]) {
+    const teal = [0.55, 1.12, 1.2].map((v) => v * lum), [r, g, b] = meadow(teal); assert.ok(teal[2] > teal[1], 'teal'); assert.ok(g > b * 1.4 && g > r, `turf at ${lum}: ${[r, g, b].map((v) => v.toFixed(3))}`);
+    const l = teal[0] * 0.3 + teal[1] * 0.59 + teal[2] * 0.11, e = teal.map((v, i) => v + (l * MEADOW.SOIL.HUE[i] - v) * MEADOW.SOIL.K); assert.ok(e[2] < e[1] && e[0] > e[1] * 0.9, `soil at ${lum}: ${e.map((v) => v.toFixed(3))}`);
   }
 });

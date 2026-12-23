@@ -6,6 +6,14 @@ import { haversine } from './geo.js';
 const EMPTY = { type: 'FeatureCollection', features: [] };
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+// what the map's dots are, in the colours the layers below use
+export const DOTS = [['#ff7a2f', 'Bike park'], ['#36c46a', 'MTB trails'], ['#ffffff', 'Ski area']];
+function legend() {
+  const d = document.createElement('div'); d.className = 'maplibregl-ctrl mlegend';
+  d.innerHTML = DOTS.map(([c, t]) => `<span><i style="background:${c}"></i>${t}</span>`).join('');
+  return d;
+}
+
 export async function loadIndex(url) {
   try {
     const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), 20000);
@@ -40,7 +48,7 @@ export class Globe {
             ...(portal ? [{ id: 'land', type: 'background', paint: { 'background-color': '#4f6b4a' } }, { id: 'relief', type: 'hillshade', source: 'dem', paint: { 'hillshade-shadow-color': '#1d2a1c', 'hillshade-highlight-color': '#c9d6b0', 'hillshade-exaggeration': 0.6 } }] : [{ id: 'sat', type: 'raster', source: 'sat' }]),
             { id: 'nets-c', type: 'circle', source: 'nets', filter: ['has', 'point_count'], paint: { 'circle-radius': ['interpolate', ['linear'], ['get', 'point_count'], 2, 5, 100, 11, 2000, 20], 'circle-color': '#36c46a', 'circle-opacity': 0.4, 'circle-stroke-color': '#36c46a', 'circle-stroke-width': 1.2 } },
             { id: 'nets', type: 'circle', source: 'nets', filter: ['!', ['has', 'point_count']], paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 3, 2.5, 14, 6], 'circle-color': '#36c46a', 'circle-stroke-color': '#0c1411', 'circle-stroke-width': 1.2 } },
-            { id: 'resorts-c', type: 'circle', source: 'resorts', filter: ['has', 'point_count'], paint: { 'circle-radius': ['interpolate', ['linear'], ['get', 'point_count'], 2, 6, 50, 12, 800, 22], 'circle-color': '#ffffff', 'circle-opacity': 0.35, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1.5 } },
+            { id: 'resorts-c', type: 'circle', source: 'resorts', filter: ['has', 'point_count'], paint: { 'circle-radius': ['interpolate', ['linear'], ['get', 'point_count'], 2, 6, 50, 12, 800, 22], 'circle-color': '#ffffff', 'circle-opacity': 0.16, 'circle-stroke-color': '#ffffff', 'circle-stroke-opacity': 0.6, 'circle-stroke-width': 1.5 } },
             { id: 'resorts', type: 'circle', source: 'resorts', filter: ['!', ['has', 'point_count']], paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 3, 3.5, 14, 8], 'circle-color': ['case', ['>', ['get', 'bike'], 0], '#ff7a2f', '#ffffff'], 'circle-stroke-color': '#0c1411', 'circle-stroke-width': 1.5 } },
           ],
         },
@@ -48,11 +56,17 @@ export class Globe {
         pixelRatio: Math.min(devicePixelRatio || 1, 2), fadeDuration: 0,
       });
       this.map.addControl(new ml.NavigationControl({ visualizePitch: true }), 'top-right');
+      this.map.addControl({ onAdd: legend, onRemove() {} }, 'top-left');
+      // MapLibre opens its credits over the middle of a phone's map until the first drag. The sheet under the map says the
+      // same all the time, so they start folded behind their button there.
+      if (innerWidth <= 760) { const fold = () => { const a = el.querySelector('.maplibregl-ctrl-attrib'); if (a) { a.removeAttribute('open'); a.classList.remove('maplibregl-compact-show'); } }; fold(); this.map.once('load', fold); }
       this.pad();
       addEventListener('resize', () => this.pad());
       this.ok = true;
     } catch (e) { this.onStatus('The globe needs WebGL and network access.'); return; }
     this.popup = new ml.Popup({ closeButton: true, maxWidth: '300px', offset: 12 });
+    // a place's card opens where the key to the dots is: the key makes way
+    for (const [ev, on] of [['open', true], ['close', false]]) this.popup.on(ev, () => el.classList.toggle('carded', on));
     this.markers = FEATURED.map((f) => {
       const d = document.createElement('button');
       d.className = 'fpin' + (f.kind === 'trails' ? ' t' : ''); d.innerHTML = `<span>${esc(f.name)}</span>`; d.title = `${f.name}, ${f.place}`;

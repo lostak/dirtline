@@ -107,7 +107,8 @@ export const COVER_MAP = `
     float lumC = dot(pc, vec3(0.3, 0.59, 0.11)), pale = lumC > ${MEADOW.PALE.toFixed(3)} ? ${paleGlsl('lumC', MEADOW)} : 1.0;
     float veg = smoothstep(${COVER.VEG[0].toFixed(3)}, ${COVER.VEG[1].toFixed(3)}, pc.g / max(max(pc.r, pc.b), 1e-4));
     vec3 near = mix(SOIL_C(mix(pc, lumC * ${c3(MEADOW.SOIL.HUE)}, ${MEADOW.SOIL.K.toFixed(2)}), lumC), GRASS_C(mix(pc, lumC * meadowK, ${MEADOW.K.toFixed(2)})), veg);
-    diffuseColor.rgb = mix(pc, pale * near, mfade * smoothstep(${COVER.DARK[0].toFixed(3)}, ${COVER.DARK[1].toFixed(3)}, lumC));
+    // (shade in the photo, too: left as it was, a shadow not dark enough for the forest floor below lay there bare and teal)
+    diffuseColor.rgb = mix(pc, pale * near, mfade);
   }
   #endif
 `;

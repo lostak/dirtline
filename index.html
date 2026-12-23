@@ -148,6 +148,17 @@ kbd{font:600 12px Inter,sans-serif;padding:1px 6px;border-radius:6px;border:1px 
 /* ---------- picker ---------- */
 #map{position:fixed;inset:0}
 #map .maplibregl-canvas{outline:none}
+/* the map's own buttons and credits in the game's glass, not white; big enough for a thumb on touch */
+#map .maplibregl-ctrl-group{background:rgba(12,20,17,.72);border:1px solid var(--line);border-radius:12px;box-shadow:none;overflow:hidden}
+#map .maplibregl-ctrl-group button{width:36px;height:36px}#map .maplibregl-ctrl-group button+button{border-top:1px solid var(--line)}
+#map .maplibregl-ctrl-group button:hover{background:rgba(255,255,255,.1)}#map .maplibregl-ctrl-group .maplibregl-ctrl-icon{filter:invert(1)}
+body.touch #map .maplibregl-ctrl-group button{width:44px;height:44px}
+#map .maplibregl-ctrl-attrib{background:rgba(12,20,17,.72);color:var(--dim);font-size:11px}#map .maplibregl-ctrl-attrib a{color:var(--ink)}
+#map .maplibregl-ctrl-attrib-button{filter:invert(1);background-color:transparent}
+#map .maplibregl-ctrl-top-left{top:calc(6px + var(--sat));left:calc(406px + var(--sal))}
+.mlegend{display:flex;gap:12px;padding:6px 12px;border-radius:999px;background:rgba(12,20,17,.72);border:1px solid var(--line);font-size:12px;font-weight:600;color:var(--ink);pointer-events:none!important}
+.mlegend{transition:opacity .15s}.carded .mlegend{opacity:0}
+.mlegend span{display:flex;align-items:center;gap:6px;white-space:nowrap}.mlegend i{width:9px;height:9px;border-radius:50%;box-shadow:0 0 0 1.5px rgba(0,0,0,.45)}
 #map .maplibregl-ctrl-top-right{top:var(--sat);right:var(--sar)}#map .maplibregl-ctrl-bottom-right{right:var(--sar)}
 #rail{position:fixed;top:calc(16px + var(--sat));left:calc(16px + var(--sal));bottom:calc(16px + var(--sab));width:380px;display:flex;flex-direction:column;overflow:hidden;z-index:3}
 #rail header{padding:20px 20px 12px}
@@ -163,7 +174,7 @@ kbd{font:600 12px Inter,sans-serif;padding:1px 6px;border-radius:6px;border:1px 
 .tabs{display:flex;gap:6px;padding:0 20px 10px}
 .tabs button{padding:7px 12px;border-radius:999px;font-size:13px;font-weight:600;color:var(--dim);border:1px solid transparent}
 .tabs button.on{color:var(--ink);background:rgba(255,255,255,.08);border-color:var(--line)}
-#list{flex:1;overflow:auto;padding:0 12px 12px;scrollbar-width:thin}
+#list{flex:1;overflow:auto;padding:0 12px 22px;scrollbar-width:thin;-webkit-mask-image:linear-gradient(#000 calc(100% - 24px),transparent);mask-image:linear-gradient(#000 calc(100% - 24px),transparent)}
 .card{display:block;width:100%;text-align:left;padding:12px 12px;border-radius:14px;border:1px solid transparent}
 .card:hover{background:rgba(255,255,255,.06);border-color:var(--line)}
 .card b{font:700 20px "Barlow Condensed","Arial Narrow",sans-serif;letter-spacing:.01em;display:block}
@@ -436,6 +447,7 @@ body.touch #watchBar #wbText{flex:1 0 100%}
 .set small{display:block;color:var(--dim);font-weight:400;font-size:12px}
 .seg{display:flex;background:rgba(255,255,255,.06);border-radius:10px;padding:3px}
 .seg{flex-wrap:wrap;justify-content:flex-end}
+.set .seg{flex:0 1 auto}.set label{flex:1 1 0;min-width:96px}
 .seg button{padding:6px 10px;border-radius:8px;font-size:13px;font-weight:600;color:var(--dim)}
 .seg button.on{background:var(--acc);color:#1a0d04}
 .keys{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;padding:10px;font-size:13px}
@@ -475,9 +487,10 @@ body.lifting.touch #prompt{bottom:calc(22px + var(--sab))}
   #rail header{padding:14px 16px 8px}
   .logo h1{font-size:28px}
   .tag{display:none}
+  #map .maplibregl-ctrl-top-left{left:var(--sal)}
   #pickHint{left:calc(8px + var(--sal));right:calc(8px + var(--sar));top:calc(8px + var(--sat));bottom:auto;max-width:none}#pickHint:not(.on){display:none}
   #credit{padding:6px 16px 8px;font-size:10.5px;line-height:1.4}
-  .maplibregl-ctrl-bottom-right{bottom:auto;top:calc(104px + var(--sat))}
+  .maplibregl-ctrl-bottom-right{bottom:auto;top:calc(150px + var(--sat))}
   .panel{width:auto;left:8px;right:8px;top:auto;max-height:70vh}
   #hudTL{max-width:60vw;padding:8px 12px}
   #trailName{font-size:19px}
@@ -496,6 +509,8 @@ body.lifting.touch #prompt{bottom:calc(22px + var(--sab))}
   #toast{top:auto;bottom:calc(260px + var(--sab));max-width:calc(100vw - 24px)}
 }
 @media (orientation:landscape) and (max-height:500px){
+  /* the park list gets the height: the tagline goes, and so do the credits, which the map itself shows beside it */
+  .tag{display:none}#rail header{padding:10px 14px 6px}.logo h1{font-size:24px}body:not(.portal) #credit{display:none}
   #hudTR .icon-btn{width:38px;height:38px}
   #hudTL{padding:6px 10px}
   #trailName{font-size:18px}
@@ -699,7 +714,7 @@ body.portal { -webkit-user-select: none; user-select: none; }
       <h1>Dirtline</h1>
     </div>
     <p class="tag">Ride real mountains. Bike parks at ski resorts and trail networks worldwide, built from open map data.</p>
-    <form id="search"><input id="q" placeholder="Search a resort, town or trail area" autocomplete="off" enterkeyhint="search"><button class="btn" type="submit" aria-label="Search">Go</button><button class="btn" type="button" id="nearMe" title="Rides near me" aria-label="Rides near me"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3"/></svg></button></form>
+    <form id="search"><input id="q" placeholder="Resort, town or trails" autocomplete="off" enterkeyhint="search"><button class="btn" type="submit" aria-label="Search">Go</button><button class="btn" type="button" id="nearMe" title="Rides near me" aria-label="Rides near me"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3"/></svg></button></form>
   </header>
   <div class="tabs" role="tablist">
     <button class="on" data-tab="featured">Featured</button>
