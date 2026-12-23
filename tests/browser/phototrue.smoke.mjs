@@ -22,6 +22,7 @@ import * as THREE from '/vendor/three.module.min.js';
 import { createScene } from '/src/scene.js';
 import { groundMaterial } from '/src/world.js';
 import { Post } from '/src/post.js';
+import { CastShade } from '/src/castshade.js';
 const S = createScene(document.getElementById('c'), { antialias: false });
 S.renderer.setPixelRatio(1); S.renderer.setSize(160, 120, false);
 S.camera.aspect = 160 / 120; S.camera.fov = 30; S.camera.updateProjectionMatrix();
@@ -43,6 +44,22 @@ window.measure = (hex, usePost) => {
   gl.readPixels(60, 40, 40, 40, gl.RGBA, gl.UNSIGNED_BYTE, px);
   const m = [0, 0, 0]; for (let i = 0; i < px.length; i += 4) { m[0] += px[i]; m[1] += px[i + 1]; m[2] += px[i + 2]; }
   return m.map((v) => v / 1600);
+};
+// a rider's shadow (src/castshade.js), here of a 1.6 m block: the ground in it must come out as the ground does with no sun
+let cast = null, block = null;
+window.shadow = (hex, usePost) => {
+  window.measure(hex, usePost);
+  if (!cast) { cast = new CastShade(S.renderer, S.scene); block = new THREE.Group(); block.add(new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.4, 1.6))); block.children[0].position.y = 0.92; block.position.y = 5; }
+  const s = S.sunDir, hit = [-(5.92 * s.x) / s.y, -(5.92 * s.z) / s.y], gl = S.renderer.getContext(), near = S.camera.near;
+  S.camera.position.set(hit[0], 4, hit[1]); S.camera.rotation.set(-Math.PI / 2, 0, 0); S.camera.updateMatrixWorld();
+  const look = (on, sun) => {
+    const was = S.sun.intensity; S.sun.intensity = was * sun; cast.on = on; cast.cells.length = 0; cast.update([{ model: block }], S.camera.position, s, 1, () => 0);
+    if (usePost) post.render(S.scene, S.camera, S.sunDir); else S.renderer.render(S.scene, S.camera); S.sun.intensity = was;
+    const all = new Uint8Array(160 * 120 * 4); gl.readPixels(0, 0, 160, 120, gl.RGBA, gl.UNSIGNED_BYTE, all);
+    const at = (x0, y0, n) => { const m = [0, 0, 0]; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) m[c] += all[((y0 + j) * 160 + x0 + i) * 4 + c] / n / n; return m; };
+    return { mid: at(70, 50, 20), rim: at(4, 4, 12) };
+  };
+  const out = { lit: look(false, 1), cast: look(true, 1), none: look(false, 0) }; cast.on = false; cast.mesh.visible = false; return out;
 };
 // a sheer wall 300 m off, painted from one photo colour: how much of its light and dark lies in level lines (rows) and in
 // upright ones (columns), as shares of all of it, and its mean colour
@@ -83,6 +100,12 @@ try {
   console.table(rows);
   assert.deepEqual(errors, []);
   for (const r of rows) assert.ok(r.off <= (r.post ? TOL.post : TOL.plain), `${r.name} (${r.want}) renders as ${r.got} with post ${r.post}: ${r.off} off`);
+  // a rider's shadow takes the sun away and nothing else, on dark and light ground, straight to the screen and through the post pass
+  for (const usePost of [false, true]) for (const name of ['forest canopy', 'bare dirt', 'dry grass']) {
+    const r = await page.evaluate(([h, p]) => window.shadow(h, p), [SWATCHES[name], usePost]), sum = (v) => v[0] + v[1] + v[2], took = (sum(r.lit.mid) - sum(r.cast.mid)) / (sum(r.lit.mid) - sum(r.none.mid));
+    console.log('shadow', name, usePost, JSON.stringify(Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v.mid.map(Math.round).join()]))), took.toFixed(2));
+    assert.ok(took > 0.75 && took < 1.25, `${name}, post ${usePost}: the shadow takes ${took.toFixed(2)} of the sun's light`); assert.ok(Math.abs(sum(r.lit.rim) - sum(r.cast.rim)) < 2, 'and only where it falls');
+  }
   // walls: granite is massive (streaks and cracks up and down, never courses of brick); red sandstone lies in level beds
   const grey = await page.evaluate(() => window.wall('#8d8b86')), red = await page.evaluate(() => window.wall('#b0603c')); console.log('walls', JSON.stringify({ grey, red }));
   assert.ok(grey.cols > grey.rows * 2, `granite has level lines: ${grey.rows.toFixed(2)} of its shading, upright ${grey.cols.toFixed(2)}`);

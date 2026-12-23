@@ -284,6 +284,7 @@ export function createScene(canvas, { antialias = true } = {}) {
     // the eye's adjustment to the shade (src/eye.js), on top of the preset's exposure
     setEye(k) { eyeK = k; renderer.toneMappingExposure = baseExp * k; },
     get light() { return lightName; },
+    get sharp() { return cloudSky >= 1 ? 0.45 : 1; },   // how clear the shadows' edges are: under full cloud there is hardly one
     get lamp() { return lampLevel; },     // the helmet lamp's strength in this light (0: off)
     get level() { return lightLevel; },   // how much light there is (1 a clear day): for unlit effects such as dust
     setShadows(on) { renderer.shadowMap.enabled = on; sun.castShadow = on; },
