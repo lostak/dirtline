@@ -111,13 +111,13 @@ function frond(P, x, y0, y1, half, seed) {
 // the end of a pine's limb: a spreading twig with a brush of long needles at the end of each branchlet, wider than high,
 // flat below and lit on top (centre cx, cy, R px across each way; up is +y)
 function burst(P, cx, cy, R, seed) {
-  const N = 19, at = (i) => { const a = i * 2.39996 + seed, r = R * 0.74 * Math.sqrt((i + 0.4) / N) * (0.8 + 0.25 * hash(seed * 50 + i, 44)), y = Math.sin(a) * r * (Math.sin(a) < 0 ? 0.62 : 0.9); return [cx + Math.cos(a) * r * (0.92 + 0.12 * hash(seed * 50 + i, 41)), cy - R * 0.12 + y + (hash(seed * 50 + i, 40) - 0.5) * R * 0.16]; };
+  const N = 15, at = (i) => { const a = i * 2.39996 + seed, r = R * 0.74 * Math.sqrt((i + 0.4) / N) * (0.8 + 0.25 * hash(seed * 50 + i, 44)), y = Math.sin(a) * r * (Math.sin(a) < 0 ? 0.62 : 0.9); return [cx + Math.cos(a) * r * (0.92 + 0.12 * hash(seed * 50 + i, 41)), cy - R * 0.12 + y + (hash(seed * 50 + i, 40) - 0.5) * R * 0.16]; };
   const heads = Array.from({ length: N }, (_, i) => at(i)).sort((a, b) => a[1] - b[1]);   // the lower ones first, the lit ones over them
   for (const [x, y] of heads) P.blade(cx, cy - R * 0.5, x, y, 1.5, 0.8, 0.2, 0, 0.5);
   heads.forEach(([x, y], i) => {
-    const out = Math.atan2(x - cx, y - cy + R * 0.6), k = i / (N - 1), M = 20;
+    const out = Math.atan2(x - cx, y - cy + R * 0.6), k = i / (N - 1), M = 15;
     for (let j = 0; j < M; j++) {
-      const h = hash(seed * 900 + i * 40 + j, 42), h2 = hash(seed * 900 + i * 40 + j, 43), a = out * 0.7 + (j / (M - 1) - 0.5) * 3.9, L = R * (0.2 + 0.17 * h) * (1 - 0.3 * Math.abs(j / (M - 1) - 0.5));
+      const h = hash(seed * 900 + i * 40 + j, 42), h2 = hash(seed * 900 + i * 40 + j, 43), a = out * 0.85 + (j / (M - 1) - 0.5) * 3.4, L = R * (0.22 + 0.2 * h) * (1 - 0.35 * Math.abs(j / (M - 1) - 0.5));
       const ex = x + Math.sin(a) * L, ey = y + Math.cos(a) * L, up = Math.cos(a);
       P.blade(x, y, ex, ey, 1.2, 0.5, 0.26 + 0.2 * k + 0.13 * up + 0.2 * (h2 - 0.5), clamp01(k * 0.5 - 0.1 + up * 0.3), 0.5 + 0.35 * Math.sin(a));
     }
@@ -231,7 +231,7 @@ export class Leaves {
     const U = FOL.BURST, m = 0.055 * (U[2] - U[0]), CROP = 0.125,   // (the empty sky round a brush, wider than high, isn't drawn)
       H2 = (U[3] - U[1]) / 2;
     for (let k = 0; k < n; k++) {
-      const q = k + seed * 13, a = turn + ((k + 0.3 * (hash(q, 32) - 0.5)) / n) * Math.PI, w = r * (0.86 + 0.18 * hash(q, 37)), lean = (hash(q, 39) - 0.5) * 0.5, tip = (hash(q, 38) - 0.5) * 0.5;
+      const q = k + seed * 13, a = turn + ((k + 0.3 * (hash(q, 32) - 0.5)) / n) * Math.PI, w = r * (0.86 + 0.18 * hash(q, 37)), lean = (hash(q, 39) - 0.5) * 0.9, tip = (hash(q, 38) - 0.5) * 0.5;
       const ca = Math.cos(a), sa = Math.sin(a), cl = Math.cos(lean), sl = Math.sin(lean), v0 = U[1] + (q % 2 + CROP) * H2, v1 = v0 + (1 - 2 * CROP) * H2, flip = hash(q, 31) < 0.5 ? -1 : 1;
       const V = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => {
         const x = (i * cl - j * sl) * w, y = (i * sl + j * cl) * h, z = j * tip * h, p = [c[0] + ca * x - sa * z, c[1] + y, c[2] + sa * x + ca * z];
@@ -303,8 +303,8 @@ export function pine(tufts, cards, limbs, size = 1, trunkSides = 4) {
   if (trunkSides) L.tube(3, 0, BASE + H * 0.45, 0, 0.13, 0, TOP - 0.7, 0, 0, bark, barkDark, 0.3, 1);
   for (let i = 0; i < tufts; i++) {
     // the last one is the tip, the others spiral up, every third close to the trunk; flat clouds of needles, wider than high
-    const last = i === tufts - 1, t = (i + 0.35) / tufts, r = (0.8 + 0.42 * hash(i, 33)) * size * (last ? 0.8 : 1.1 - 0.35 * t), h = r * (last ? 0.79 : 0.56);
-    const y = last ? TOP - h * 1.35 : BASE + 0.35 + (H - 1.7) * t + (hash(i, 34) - 0.5) * 0.4, out = last ? 0 : Math.max(0.12, pineRadius(y) - r * 0.72) * (i % 4 === 3 ? 0.4 : 1.06), a = i * golden + hash(i, 35) * 0.5;
+    const last = i === tufts - 1, t = (i + 0.35) / tufts, r = (0.68 + 0.4 * hash(i, 33)) * size * (last ? 0.8 : 1.1 - 0.35 * t), h = r * (last ? 0.95 : 0.64 + 0.24 * hash(i, 45));
+    const y = last ? TOP - h * 1.35 : BASE + 0.35 + (H - 1.7) * t + (hash(i, 34) - 0.5) * 0.7, out = last ? 0 : Math.max(0.12, pineRadius(y) - r * 0.72) * (i % 3 === 2 ? 0.3 : 0.7 + 0.45 * hash(i, 46)), a = i * golden + hash(i, 35) * 0.5;
     const c = [Math.cos(a) * out, y, Math.sin(a) * out], lift = 0.78 + 0.34 * t + (hash(i, 36) - 0.5) * 0.16;
     if (i < limbs) L.tube(3, 0, y - 0.5 - out * 0.22, 0, 0.065, c[0] * 0.9, y - h * 0.5, c[2] * 0.9, 0.025, barkDark, barkDark, a, 1);
     L.tuft(cards, c, r, h, a, inner.map((v) => v * lift), outer.map((v) => v * lift), heart, i);
