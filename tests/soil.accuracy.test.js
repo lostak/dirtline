@@ -6,7 +6,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import * as THREE from '../vendor/three.module.min.js';
 import { SOIL, SOIL_U, EASE, soilSum, dirtTint, easeSoil } from '../src/soil.js';
 import { srgbToLinear } from '../src/phototrue.js';
-import { groundMaterial, trailMaterial, jumpMaterial, sinkAt, SINK, TRAIL_GRAIN } from '../src/world.js';
+import { groundMaterial, trailMaterial, jumpMaterial, sinkAt, SINK, TRAIL_GRAIN, TRAIL_EDGE, TURF_U } from '../src/world.js';
 import { paintSward, SWARD } from '../src/sward-paint.js';
 
 globalThis.document ||= { createElement: () => ({ getContext: () => ({ createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData() {} }) }) };
@@ -74,4 +74,19 @@ test('trail grain: the painted earth keeps the dirt\'s own colour on average, an
   const L = THREE.ShaderLib.lambert, sh = { uniforms: {}, vertexShader: L.vertexShader, fragmentShader: L.fragmentShader }; trailMaterial().onBeforeCompile(sh);
   assert.ok(sh.uniforms.swardMap.value.isTexture); assert.equal(sh.fragmentShader.split('texture2D(swardMap').length - 1, 2, 'two look-ups, no more');
   assert.ok(sh.fragmentShader.includes(`q * ${(1 / SWARD.M).toFixed(4)}`), 'at its true size: a tile is SWARD.M metres');
+});
+
+// the trail's edge up close (trailMaterial): blades reach in over the dirt, but the trail stays as wide as it is ridden
+test('grass blades cross the edge of the trail, which stays as wide as before; a desert trail ends softly with no lip', () => {
+  const { px, n } = (() => { const r = paintSward(), d = r.data || r; return { px: d, n: Math.round(Math.sqrt(d.length / 4)) }; })(), hw = 0.8, E = TRAIL_EDGE;
+  const reach = (r, g, turfy) => ((r / 255 - 0.45) * E.BLADE * (0.4 + 0.6 * turfy) * Math.min(1, 0.8 / hw) + (g / 255 - 0.5) * 0.12) * hw;   // metres
+  for (const turfy of [1, 0]) {
+    let sum = 0, over = 0, far = 0; for (let i = 0; i < n * n; i++) { const m = reach(px[i * 4], px[i * 4 + 1], turfy); sum += m; if (m > 0.06) over++; far = Math.max(far, Math.abs(m)); }
+    assert.ok(Math.abs(sum / (n * n)) < 0.05 * hw + 0.02, `the edge moved by ${(sum / (n * n)).toFixed(3)} m`); assert.ok(far < 0.36 * hw + 0.1, `a blade reaches ${far.toFixed(2)} m`);
+    if (turfy) assert.ok(over / (n * n) > 0.08 && over / (n * n) < 0.6, `blades cover ${(over / (n * n)).toFixed(2)} of the rim`);
+  }
+  assert.ok(E.CRISP < E.WIDE / 2, 'sharper near you than far off');
+  const sh = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader }; trailMaterial().onBeforeCompile(sh);
+  assert.equal(sh.uniforms.turfy, TURF_U); assert.match(sh.fragmentShader, /uniform float turfy/); assert.ok(!/undefined|NaN/.test(sh.fragmentShader));
+  assert.match(sh.fragmentShader, new RegExp(`${E.LIP.toFixed(2)} \\* turfy \\* near`), 'no lip where there is no turf');
 });
