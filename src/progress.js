@@ -36,6 +36,12 @@ export const GEAR = {
     { id: 'bronze', name: 'Bronze', color: '#b4783f', unlock: 'gold1' },
   ],
 };
+// what a new rider starts in: any free frame, jersey and helmet, so friends don't all turn up in the same blue. The jersey is
+// never the frame's own colour
+export function starterKit(rnd = Math.random) {
+  const free = (kind, not) => { const L = GEAR[kind].filter((g) => g.free && g.id !== not); return L[Math.min(L.length - 1, Math.floor(rnd() * L.length))].id; };
+  const frame = free('frame'); return { frame, jersey: free('jersey', frame), helmet: free('helmet') };
+}
 export const GEAR_KINDS = { frame: 'Frame', jersey: 'Jersey', helmet: 'Helmet', rims: 'Rims' };
 export const gearItem = (kind, id) => (GEAR[kind] || []).find((g) => g.id === id) || (GEAR[kind] || [])[0];
 
