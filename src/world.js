@@ -445,7 +445,7 @@ export function trailMaterial() {
           // doesn't repeat down the trail; it roughens the edge too
           vec4 e1 = texture2D(swardMap, q * ${(1 / SWARD.M).toFixed(4)}), e2 = texture2D(swardMap, mat2(0.8, -0.6, 0.6, 0.8) * q * ${(TRAIL_GRAIN.BIG / SWARD.M).toFixed(4)});
           // ragged edge: noise eats into the fade so the trail never ends in a ruler line
-          float edge = abs(lat) / hw + (tn(q * vec2(1.7, 0.9)) - 0.5) * 0.45, turfE = edge + ((e1.r - 0.45) * ${TRAIL_EDGE.BLADE.toFixed(2)} * (0.4 + 0.6 * turfy) * min(1.0, 0.8 / hw) + (e1.g - 0.5) * 0.12) * near;
+          float edge = abs(lat) / hw + (tn(q * vec2(1.7, 0.9)) - 0.5) * mix(0.45, 0.24, near), turfE = edge + ((e1.r - 0.45) * ${TRAIL_EDGE.BLADE.toFixed(2)} * (0.4 + 0.6 * turfy) * min(1.0, 0.8 / hw) + (e1.g - 0.5) * 0.12) * near;
           float half1 = mix(${(TRAIL_EDGE.WIDE / 2).toFixed(3)}, ${(TRAIL_EDGE.CRISP / 2).toFixed(3)} * (3.0 - 2.0 * turfy), near), turfK = smoothstep(1.0 - half1, 1.0 + half1, turfE);
           // solid across the tread; the shoulder (built-up fill / cut bank) fades out toward natural ground
           float sh = max(abs(lat) - hw, 0.0) / ${TREAD.SH.toFixed(2)};
@@ -498,7 +498,7 @@ export function trailMaterial() {
         ${WET_SHEEN}
         #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'dirtline-trail6';
+  m.customProgramCacheKey = () => 'dirtline-trail7';
   return m;
 }
 

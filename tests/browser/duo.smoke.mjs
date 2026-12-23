@@ -43,6 +43,20 @@ try {
   await B.page.waitForFunction(() => { const c = window.__dirtline.together.crew, id = [...c.peers.keys()][0]; return id && c.link(id).route === 'direct'; }, null, { timeout: 10000 });
   console.log('direct link:', JSON.stringify(await linkOf(A)), JSON.stringify(await linkOf(B)));
 
+  // both started on the same spot in the same jersey: one rolls aside, each sees the other in another colour (body, list and
+  // map alike), and the list of riders comes before the chat buttons
+  for (let k = 0, apart = false; !apart; k++) {
+    assert.ok(k < 8, 'the two riders still stand on one spot'); const P = k % 2 ? A : B; await P.page.bringToFront(); await P.page.waitForTimeout(1200);
+    apart = await P.page.evaluate(() => { const t = window.__dirtline.together, b = window.__dirtline.bike.p, r = t.local[0]; return !!r && !t.roll && Math.hypot(r.x - b.x, r.z - b.z) > 0.9; });
+  }
+  for (const P of [A, B]) {
+    await P.page.bringToFront(); await P.page.waitForTimeout(400); await P.page.evaluate(() => document.getElementById('bCrew').click()); await P.page.waitForSelector('#crewList .crow'); // (the clock covers the button in a window this small)
+    const k = await P.page.evaluate(() => { const d = window.__dirtline, t = d.together, top = (s) => document.querySelector(s).getBoundingClientRect().top; return { mine: d.settings.jersey, theirs: t.local[0].jersey, sent: [...t.crew.peers.values()][0].jersey, look: [...t.models.values()][0].userData.look, colour: t.h.colors.jersey[t.local[0].jersey], dot: t.dots()[0].color, list: top('#crewList'), chat: top('#crew .reacts') }; });
+    assert.equal(k.mine, k.sent, 'the same jersey to begin with'); assert.notEqual(k.theirs, k.mine); assert.equal(k.look.split('|')[1], k.theirs); assert.equal(k.dot, k.colour); assert.ok(k.list < k.chat, 'riders above the chat');
+    await P.page.evaluate(() => document.querySelector('#crew [data-close]').click());
+  }
+  console.log('side by side, told apart');
+
   // A rides a steady 10 m/s curve (the bike driven directly, physics held, so the truth is exact and
   // software GL's slow frames don't matter); log A's true position and B's drawing of A, per frame
   await A.page.bringToFront();
@@ -122,7 +136,7 @@ try {
   // quick chat: A presses 1; B sees "Follow me" over A's head, or on A's arrow when A is out of view
   await A.page.bringToFront(); await A.page.keyboard.press('Digit1');
   await B.page.waitForFunction(() => { const i = document.querySelector('.rtag i.say'), a = document.querySelector('.find.say b'); return (i && i.textContent === 'Follow me') || (a && a.textContent === 'Alpha: Follow me'); }, null, { timeout: 10000 });
-  assert.match(await B.page.textContent('#crewFeed').catch(() => ''), /Follow me|^$/);
+  assert.match(await B.page.evaluate(() => { window.__dirtline.together.renderFeed(); return document.getElementById('crewFeed').textContent; }), /Follow me/);
   console.log('quick chat reached B');
 
   // B watches A from the Riders panel: the camera goes to A; touching the controls brings it back

@@ -93,3 +93,12 @@ test('pines on the mountainside: a card of two triangles like the others, painte
   // as slim on the mountainside as beside the trail (it was twice as wide)
   const wide = Math.max(...R) / (CARD.PX - 2 * CARD.EDGE) * CARD.pine[0][1] * 2, near = PINE.R * 2 / PINE.TOP; assert.ok(wide > near * 0.75 && wide < near * 1.25, `${wide.toFixed(2)} of its height, near ones ${near.toFixed(2)}`);
 });
+
+test('a pine keeps to its leaf budget (what a phone pays for is painted area, not triangles), in brushes of uneven height', async () => {
+  const { pine } = await import('../src/foliage.js');
+  const area = (g) => { const p = g.attributes.position.array, f = g.attributes.aFol.array; let s = 0; for (let i = 0; i < p.length; i += 9) { if (f[i + 2] !== 1) continue; const a = [0, 1, 2].map((k) => p[i + 3 + k] - p[i + k]), b = [0, 1, 2].map((k) => p[i + 6 + k] - p[i + k]); s += Math.hypot(a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]) / 2; } return s; };
+  for (const [how, most] of [[[19, 3, 11, 1.04, 5], 136], [[9, 2, 0, 1.34, 3], 71], [[5, 2, 0, 1.5, 0], 52]]) { const a = area(pine(...how)); assert.ok(a < most && a > most * 0.85, `${how}: ${a.toFixed(1)} m2, budget ${most}`); }
+  // no two brushes alike: a crown of the same flat cushion over and over read as topiary
+  const g = pine(19, 3, 0, 1.04, 0), p = g.attributes.position.array, tall = []; for (let i = 0; i < 18; i++) { let lo = 1e9, hi = -1e9, l = 1e9, r = -1e9; for (let v = i * 18; v < i * 18 + 18; v++) { lo = Math.min(lo, p[v * 3 + 1]); hi = Math.max(hi, p[v * 3 + 1]); l = Math.min(l, p[v * 3]); r = Math.max(r, p[v * 3]); } tall.push((hi - lo) / (r - l)); }
+  assert.ok(Math.max(...tall) > Math.min(...tall) * 1.35, tall.map((v) => v.toFixed(2)).join(' '));
+});

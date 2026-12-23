@@ -93,6 +93,8 @@
 <link rel="modulepreload" href="src/finder.js">
 <link rel="modulepreload" href="src/hudfold.js">
 <link rel="modulepreload" href="src/taps.js">
+<link rel="modulepreload" href="src/elbow.js">
+<link rel="modulepreload" href="src/kits.js">
 <link rel="modulepreload" href="src/daily.js">
 <link rel="modulepreload" href="src/progress.js">
 <link rel="modulepreload" href="src/profile.js">
@@ -367,6 +369,8 @@ body.touch #map .maplibregl-ctrl-group button{width:44px;height:44px}
 .crewroom .code{font:800 15px Inter,sans-serif;letter-spacing:.12em;color:var(--ink)}
 .crewbtns{display:flex;flex-wrap:wrap;gap:8px;padding:0 12px 10px}
 .crewbtns .btn:disabled{opacity:.45}
+/* someone to ride with: who they are comes first, then what to say to them; joining another crew goes last */
+#crew.some .body{order:1;flex:0 1 auto;min-height:96px;padding-bottom:6px}#crew.some .body~*,#crew.some .crewbtns~.crewbtns,#crew.some .reacts,#crew.some .says{order:2}#crew.some .tfilter{order:3}
 .reacts{display:flex;gap:6px;padding:0 12px 10px}
 .reacts .rx{flex:1;height:40px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.05);font-size:20px}
 .reacts .rx:active{transform:scale(.92)}
