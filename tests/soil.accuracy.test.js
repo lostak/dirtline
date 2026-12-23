@@ -95,3 +95,10 @@ test('grass blades cross the edge of the trail, which stays as wide as before; a
   assert.equal(sh.uniforms.turfy, TURF_U); assert.match(sh.fragmentShader, /uniform float turfy/); assert.ok(!/undefined|NaN/.test(sh.fragmentShader));
   assert.match(sh.fragmentShader, new RegExp(`${E.LIP.toFixed(2)} \\* turfy \\* near`), 'no lip where there is no turf'); assert.ok(sh.fragmentShader.includes(`mix(${E.DRY.toFixed(2)}, 1.0, turfy)`), 'only where it is dry');
 });
+
+test('no mustard trails: the less red the dirt, the greyer it is; red country keeps its depth', () => {
+  const own = (c, dry = 0) => dirt(dirtTint([soilSum(grid([c, 6000]), 1)], dry));
+  for (const c of [[170, 140, 74], [150, 120, 60], [186, 150, 90], TAN, RED]) for (const dry of [0, 1]) { const [r, g, b] = own(c, dry), most = SOIL.TAN[0] + Math.max(0, r / g - SOIL.LOAM) * SOIL.TAN[1]; assert.ok(g / b < most + 1e-6, `${c}: green over blue ${(g / b).toFixed(2)}`); }
+  // (a yellow photo: capped; Moab's red: as deep as the photo has it, within the share it is taken over by)
+  const y = own([170, 140, 74]); assert.ok(y[1] / y[2] < 2.6, (y[1] / y[2]).toFixed(2)); const r = own(RED); assert.ok(r[0] / r[2] > 3, (r[0] / r[2]).toFixed(2));
+});

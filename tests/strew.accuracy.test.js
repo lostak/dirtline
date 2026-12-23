@@ -65,6 +65,9 @@ test('undergrowth: all that is in view is drawn, whichever way you turn, and mos
     for (const [im, list] of [[U.meshes[0], plants], [T.sprigs, sprigs]]) { const d = drawn(im), must = list.filter(([x, z]) => seen(cam, x, z)); assert.ok(must.length > 10); for (const [x, z] of must) assert.ok(d.has(`${x.toFixed(2)},${z.toFixed(2)}`), `${im.name} at ${x.toFixed(1)}, ${z.toFixed(1)} missing at ${yaw}`); assert.ok(d.size < list.length * 0.55, `${im.name}: ${d.size} of ${list.length} drawn`); }
   }
   const { count } = T.sprigs, n = T.mesh.geometry.instanceCount; assert.ok(count > 50 && count <= STREW.low.SPRIGS && n > 5 && n <= STREW.low.MAX, `${count} sprigs, ${n} pieces`);
+  // low and wide, no two alike: a carpet, not a row of balls
+  const e = T.sprigs.instanceMatrix.array, len = (i, c) => Math.hypot(...e.subarray(i * 16 + c * 4, i * 16 + c * 4 + 3)), low = [], wide = []; for (let i = 0; i < count; i++) { const [x, y, z] = [len(i, 0), len(i, 1), len(i, 2)]; low.push(y / Math.sqrt(x * z)); wide.push(Math.max(x, z) / Math.min(x, z)); }
+  const mean = (a) => a.reduce((p, v) => p + v) / a.length; assert.ok(Math.max(...low) < 1.06 && mean(low) < 0.62, `as high as ${mean(low).toFixed(2)} of their width`); assert.ok(mean(wide) > 1.2, 'longer one way'); assert.ok(new Set(low.map((v) => v.toFixed(3))).size > count * 0.5);
   T.update({ ...world, dryAt: () => 1 }, 0, 0, 1e4, camera(0)); assert.equal(T.sprigs.count, 0, 'none in the desert');
 });
 
