@@ -266,12 +266,16 @@ export const wind = { value: 0 };
 // crown: mostly at the crown's rim, so a backlit tree stays a dark mass with a bright edge
 export const TREE_GLOW = { POW: 5, K: 0.5, EDGE: 0.15, TINT: [1.1, 1.25, 0.55] };
 export const treeGlow = (back, ndv) => TREE_GLOW.K * Math.pow(Math.min(1, Math.max(0, back)), TREE_GLOW.POW) * (TREE_GLOW.EDGE + (1 - TREE_GLOW.EDGE) * (1 - Math.abs(ndv)) ** 2);
+// Light down through the crown: a leaf lets about as much light through as it throws back, yellower, so from below a
+// crown is a lit green roof, not a black lump. What falls on the far side of the leaves (away from the crown's normal)
+// comes through: SUN of the sun's light (every shadow on it kept), SKY of the sky's.
+export const LEAF_THRU = { SUN: 1, SKY: 1, TINT: [1.25, 1.3, 0.45] };
 // the light loop with one line added after the sun's (directional) light is applied: what reaches the crown,
 // through cloud, terrain and shadow-map shade, is summed into tTrans for the glow
 export function glowLights(chunk) {
   const i = chunk.indexOf('directionalLights[ i ]'), j = chunk.indexOf('RE_Direct(', i), k = chunk.indexOf(';', j) + 1;
   if (i < 0 || j < 0) return chunk;
-  return chunk.slice(0, k) + `\n\t\ttTrans += directLight.color * pow(clamp(dot(-geometryViewDir, directLight.direction), 0.0, 1.0), ${TREE_GLOW.POW.toFixed(1)});` + chunk.slice(k);
+  return chunk.slice(0, k) + `\n\t\ttTrans += directLight.color * pow(clamp(dot(-geometryViewDir, directLight.direction), 0.0, 1.0), ${TREE_GLOW.POW.toFixed(1)});\n\t\ttThru += directLight.color * max(-dot(geometryNormal, directLight.direction), 0.0);` + chunk.slice(k);
 }
 // smooth: the frame has MSAA (src/foliage.js foliageParams)
 export function treeMaterial(edge = null, smooth = false) {
@@ -289,13 +293,17 @@ export function treeMaterial(edge = null, smooth = false) {
           transformed.z += cos(uWind * 1.1 + ph * 1.3) * bend * 0.7;
           ${edge ? 'transformed *= clamp((uEdge.x - distance(instanceMatrix[3].xz, uCenter)) / uEdge.y, 0.0, 1.0);' : ''}
         #endif`);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n        vec3 tTrans = vec3(0.0);')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n        vec3 tTrans = vec3(0.0), tThru = vec3(0.0);')
       .replace('#include <lights_fragment_begin>', () => glowLights(THREE.ShaderChunk.lights_fragment_begin))
       .replace('#include <opaque_fragment>', `outgoingLight += tTrans * diffuseColor.rgb * vec3(${TREE_GLOW.TINT.map((v) => v.toFixed(2)).join(', ')}) * ${TREE_GLOW.K.toFixed(2)} * leafy
           * (${TREE_GLOW.EDGE.toFixed(2)} + ${(1 - TREE_GLOW.EDGE).toFixed(2)} * pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 2.0));
+        #if NUM_HEMI_LIGHTS > 0
+          tThru = tThru * ${LEAF_THRU.SUN.toFixed(2)} + hemisphereLights[0].skyColor * treeSS.y * ${LEAF_THRU.SKY.toFixed(2)} * (0.5 - 0.5 * dot(normal, hemisphereLights[0].direction));
+          outgoingLight += tThru * diffuseColor.rgb * vec3(${LEAF_THRU.TINT.map((v) => v.toFixed(2)).join(', ')}) * RECIPROCAL_PI * leafy;
+        #endif
         #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => (edge ? 'dirtline-tree4-edge' : 'dirtline-tree4');
+  m.customProgramCacheKey = () => (edge ? 'dirtline-tree5-edge' : 'dirtline-tree5');
   return m;
 }
 
