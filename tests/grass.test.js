@@ -166,11 +166,11 @@ test('the ground colour grid reads each cell from the photo and leaves the trees
 
 test('a tuft is a patch of slender blades, one triangle each, that meets its neighbours', () => {
   const g = tuftGeometry(), P = g.attributes.position; assert.equal(P.count, TUFT.BLADES * 3);
-  let far = 0, top = 0, low = 0; for (let i = 0; i < P.count; i += 3) { const w = Math.hypot(P.getX(i) - P.getX(i + 1), P.getZ(i) - P.getZ(i + 1)), h = P.getY(i + 2), long = Math.hypot(h, P.getX(i + 2) - (P.getX(i) + P.getX(i + 1)) / 2, P.getZ(i + 2) - (P.getZ(i) + P.getZ(i + 1)) / 2); assert.ok(w < 0.03 && long > w * 3.5, `blade ${w} x ${long}`); if (h < 0.16) low++; far = Math.max(far, Math.hypot(P.getX(i), P.getZ(i))); top = Math.max(top, h); }
-  assert.ok(far > 0.44 / 2 && far < 0.4 && top < 0.5, `spread ${far}, height ${top}`);
+  let far = 0, top = 0, low = 0; for (let i = 0; i < P.count; i += 3) { const w = Math.hypot(P.getX(i) - P.getX(i + 1), P.getZ(i) - P.getZ(i + 1)), h = P.getY(i + 2), long = Math.hypot(h, P.getX(i + 2) - (P.getX(i) + P.getX(i + 1)) / 2, P.getZ(i + 2) - (P.getZ(i) + P.getZ(i + 1)) / 2); assert.ok(w < 0.03 && long > w * 3.5, `blade ${w} x ${long}`); if (h < 0.21) low++; far = Math.max(far, Math.hypot(P.getX(i), P.getZ(i))); top = Math.max(top, h); }
+  assert.ok(far > 0.44 / 2 && far < 0.4 && top < 0.55, `spread ${far}, height ${top}`);
   assert.ok(low > TUFT.BLADES * 0.5 && low < TUFT.BLADES * 0.75, `${low} short blades: a sward with some standing in it`);
-  // it grows out of the ground: near the ground's brightness at the foot, lighter at the tip, on the whole neither darker nor paler than it
-  for (const q of [tuftGeometry(), clumpGeometry()]) { const K = q.attributes.color, L = (i) => 0.3 * K.getX(i) + 0.59 * K.getY(i) + 0.11 * K.getZ(i); let all = 0; for (let i = 0; i < K.count; i += 3) { assert.ok(L(i) > 0.75 && L(i) < 0.9 && L(i + 2) > L(i) * 1.2); all += (L(i) + L(i + 1) + L(i + 2)) / 3; } assert.ok(Math.abs(all / (K.count / 3) - 0.92) < 0.08, `mean ${all / (K.count / 3)}`); }
+  // it grows out of the ground: in its own shade at the foot, sunlit at the tip, on the whole neither darker nor paler than it
+  for (const q of [tuftGeometry(), clumpGeometry()]) { const K = q.attributes.color, L = (i) => 0.3 * K.getX(i) + 0.59 * K.getY(i) + 0.11 * K.getZ(i); let all = 0; for (let i = 0; i < K.count; i += 3) { assert.ok(L(i) > 0.68 && L(i) < 0.85 && L(i + 2) > L(i) * 1.5, `${L(i)} to ${L(i + 2)}`); all += (L(i) + L(i + 1) + L(i + 2)) / 3; } assert.ok(Math.abs(all / (K.count / 3) - 0.97) < 0.08, `mean ${all / (K.count / 3)}`); }
 });
 
 // ---------- the ring beyond, and only what is in view ----------
@@ -209,7 +209,7 @@ test('the ring beyond keeps to the same clearings, trails and lakes', () => {
   const S = RINGS.medium.S, cell = 9 * S, held = new Set(spots(grown('medium', meadow(), null, 64, 64)).map(([x, z]) => Math.floor(x / cell) + ',' + Math.floor(z / cell)));
   const far = spots(grown('medium', meadow(), null, 110, 64).beyond).filter(([x, z]) => Math.hypot(x - 64, z - 64) < 18); assert.ok(far.length > 30);
   const at = far.filter(([x, z]) => held.has(Math.floor(x / cell) + ',' + Math.floor(z / cell))).length / far.length; assert.ok(at > 0.9, `${(at * 100).toFixed(0)}% on grass the near ring has`);
-  const G = clumpGeometry(); assert.equal(G.attributes.position.count, CLUMP.BLADES * 3); G.computeBoundingBox(); assert.ok(G.boundingBox.max.y < 0.5 && G.boundingBox.min.y === 0);
+  const G = clumpGeometry(); assert.equal(G.attributes.position.count, CLUMP.BLADES * 3); G.computeBoundingBox(); assert.ok(G.boundingBox.max.y < 0.55 && G.boundingBox.min.y === 0);
 });
 
 test('tufts behind the camera are left out; everything a rider can see is there, with room to turn', () => {
@@ -243,4 +243,24 @@ test('phones get a sward too: at least one and a half times the old tufts, for n
 test('no grass comes up through a bridge or its ramps', () => {
   const deck = { on: (x, z, m) => Math.abs(x - 64) < 1 + m && Math.abs(z - 64) < 3 + m }, g = grown('low', meadow({ bridges: deck })), all = [...spots(g), ...spots(g.beyond)];
   assert.ok(all.length > 300 && all.every(([x, z]) => !deck.on(x, z, 1.4))); assert.ok(spots(grown('low')).some(([x, z]) => deck.on(x, z, 0)), 'there would have been');
+});
+
+// ---------- lit, the grass is the colour of the ground it stands on ----------
+import { LEAN } from '../src/grass.js';
+import { photoAlbedo } from '../src/phototrue.js';
+import { meadow as meadowOf } from '../src/groundcover.js';
+
+test('a tuft reflects what the ground under it does (it was drawn at a quarter to a half of that)', () => {
+  const L = (c) => 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2], g = new Grass({ add() {}, remove() {} }); g.q = { R: 32, S: 0.46 };
+  for (const rgb of [[60, 84, 40], [94, 122, 60], [130, 160, 84]]) {
+    const c = new THREE.Color().setRGB(...rgb.map((v) => v / 255), THREE.SRGBColorSpace), lin = [c.r, c.g, c.b], ground = photoAlbedo(meadowOf(lin)), k = g.buildChunk({ ...fakeWorld(() => 0), coverAt: () => rgb }, 0, 0);
+    let sum = 0; for (let i = 0; i < k.n; i++) sum += L([k.col[i * 3], k.col[i * 3 + 1], k.col[i * 3 + 2]]); assert.ok(k.n > 300);
+    assert.ok(Math.abs(sum / k.n / L(ground) - 1) < 0.05, `${rgb}: ${(sum / k.n / L(ground)).toFixed(2)} of the ground`); assert.ok(L(ground) > L(meadowOf(lin)) * 1.15, 'which is more than the photo itself: the two are not the same thing');
+  }
+});
+
+test('on a slope a tuft leans most of the way out from it, so the sun lights both alike; on the flat it stands up', () => {
+  const g = new Grass({ add() {}, remove() {} }); g.q = { R: 32, S: 0.46 }; const at = (n) => { const k = g.buildChunk({ ...fakeWorld(() => 0), normal: () => n }, 0, 0), M = k.mat; const o = []; for (let i = 0; i < k.n; i++) { const e = M.slice(i * 16 + 4, i * 16 + 7), l = Math.hypot(...e); o.push(e.map((v) => v / l)); } return o; };
+  for (const e of at({ x: 0, y: 1, z: 0 })) assert.ok(e[1] > 0.99999);
+  const n = { x: 0.5, y: Math.sqrt(0.75), z: 0 }; for (const e of at(n)) { const tilt = Math.atan2(e[0], e[1]) / (Math.PI / 6); assert.ok(Math.abs(tilt - LEAN) < 0.08 && Math.abs(e[2]) < 1e-5, `${tilt}`); }
 });

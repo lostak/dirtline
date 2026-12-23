@@ -417,7 +417,7 @@ export const TRAIL_GRAIN = { K: 0.75, PACKED: 0.55, BIG: 0.43, STONE: [1.42, 1.2
 // where trail and turf meet, up close: BLADE: how far single blades reach in over the dirt (a share of the half width),
 // CRISP: over how much of it one gives way to the other near you (WIDE: farther off, where it is a blur anyway), LIP: the
 // shade under the turf's edge, LITTER: how much dead grass and needles gathers there, and its colour against the dirt's own brightness
-export const TRAIL_EDGE = { BLADE: 0.6, CRISP: 0.1, WIDE: 0.36, LIP: 0.24, LITTER: 0.75, STRAW: [2.0, 1.7, 1.12] };
+export const TRAIL_EDGE = { BLADE: 0.6, CRISP: 0.1, WIDE: 0.36, LIP: 0.24, LITTER: 0.75, STRAW: [2.0, 1.7, 1.12], DRY: 0.8 };
 export const TURF_U = { value: 1 };   // how much turf there is to it: 1 in green country, 0 in a desert (loose dust, no lip)
 // trail surface: a worn riding line, pebbles, braking bumps and a ragged edge, all in the shader.
 // Each ribbon vertex carries trl = (metres from the centre line, metres along the trail, half width).
@@ -456,7 +456,7 @@ export function trailMaterial() {
           float wide = step(1.2, hw);
           float d1 = abs(lat - wob - wide * hw * 0.45), d2 = abs(lat - wob + wide * hw * 0.45);
           float line = 1.0 - smoothstep(0.08, 0.28 + 0.1 * wide, min(d1, mix(9.0, d2, wide)));
-          float shade = 1.0 - line * 0.16;
+          float shade = (1.0 - line * (0.16 + 0.1 * (1.0 - turfy))) * mix(${TRAIL_EDGE.DRY.toFixed(2)}, 1.0, turfy);   // no turf to frame it in a desert: packed darker than the dust round it, so you can see where it goes
           // the turf's lip shades the dirt under it
           float rim = smoothstep(0.55, 0.95, edge); shade *= 1.0 - ${TRAIL_EDGE.LIP.toFixed(2)} * turfy * near * smoothstep(0.72, 1.0, turfE);
           // braking bumps on the line, loose lighter dirt off it

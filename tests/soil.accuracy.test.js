@@ -86,7 +86,8 @@ test('grass blades cross the edge of the trail, which stays as wide as before; a
     if (turfy) assert.ok(over / (n * n) > 0.08 && over / (n * n) < 0.6, `blades cover ${(over / (n * n)).toFixed(2)} of the rim`);
   }
   assert.ok(E.CRISP < E.WIDE / 2, 'sharper near you than far off');
+  assert.ok(E.DRY > 0.7 && E.DRY < 0.88, 'dust, yet dark enough beside the ground to follow');
   const sh = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader }; trailMaterial().onBeforeCompile(sh);
   assert.equal(sh.uniforms.turfy, TURF_U); assert.match(sh.fragmentShader, /uniform float turfy/); assert.ok(!/undefined|NaN/.test(sh.fragmentShader));
-  assert.match(sh.fragmentShader, new RegExp(`${E.LIP.toFixed(2)} \\* turfy \\* near`), 'no lip where there is no turf');
+  assert.match(sh.fragmentShader, new RegExp(`${E.LIP.toFixed(2)} \\* turfy \\* near`), 'no lip where there is no turf'); assert.ok(sh.fragmentShader.includes(`mix(${E.DRY.toFixed(2)}, 1.0, turfy)`), 'only where it is dry');
 });
