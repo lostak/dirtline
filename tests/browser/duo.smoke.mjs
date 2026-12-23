@@ -119,9 +119,9 @@ try {
   const off = win.map((p) => Math.abs(p.y - p.g)).filter(Number.isFinite);
   assert.ok(Math.max(...off) < 0.6, `wheels off B's ground by up to ${Math.max(...off).toFixed(2)} m`);
 
-  // quick chat: A presses 1; B sees "Alpha: Follow me" as a toast and over A's head
+  // quick chat: A presses 1; B sees "Follow me" over A's head, or on A's arrow when A is out of view
   await A.page.bringToFront(); await A.page.keyboard.press('Digit1');
-  await B.page.waitForFunction(() => { const i = document.querySelector('.rtag i.say'); return i && i.textContent === 'Follow me'; }, null, { timeout: 10000 });
+  await B.page.waitForFunction(() => { const i = document.querySelector('.rtag i.say'), a = document.querySelector('.find.say b'); return (i && i.textContent === 'Follow me') || (a && a.textContent === 'Alpha: Follow me'); }, null, { timeout: 10000 });
   assert.match(await B.page.textContent('#crewFeed').catch(() => ''), /Follow me|^$/);
   console.log('quick chat reached B');
 
@@ -144,6 +144,29 @@ try {
   const w2 = await cam(B);
   assert.ok(!w2.bar && w2.toMe < 15, `back on B's own bike (camera ${w2.toMe.toFixed(1)} m away)`);
   await A.page.bringToFront();
+
+  // out of view: beside B and then behind, A gets an arrow with the way and distance; words show on it; ahead it goes again
+  const spot = async (f, s) => {
+    const p = await B.page.evaluate(([f, s]) => { const d = window.__dirtline, b = d.bike, c = d.camera.position, x = b.p.x - c.x, z = b.p.z - c.z, n = Math.hypot(x, z); return { x: b.p.x + x / n * f - z / n * s, z: b.p.z + z / n * f + x / n * s }; }, [f, s]);
+    await A.page.evaluate((p) => { const d = window.__dirtline; d.ride.hold = true; d.bike.p.x = p.x; d.bike.p.z = p.z; d.bike.p.y = d.world.height(p.x, p.z); }, p);
+  };
+  const arrow = (P) => P.page.evaluate(() => { const a = document.querySelector('.find'); if (!a) return null; const r = a.getBoundingClientRect(), z = document.getElementById('findZone').getBoundingClientRect(); return { n: document.querySelectorAll('.find').length, text: a.querySelector('b').textContent, far: a.querySelector('small').textContent, turn: Number(/rotate\((-?[\d.e-]+)rad/.exec(a.querySelector('svg').style.transform)[1]), x: (r.left + r.width / 2 - z.left) / z.width, y: (r.top + r.height / 2 - z.top) / z.height, tag: document.querySelector('.rtag').style.display }; });
+  await B.page.evaluate(() => { window.__dirtline.ride.hold = true; });
+  for (const [name, f, s, way] of [['right', 6, 80, Math.PI / 2], ['left', 6, -80, -Math.PI / 2], ['behind', -90, 0, Math.PI]]) {
+    await spot(f, s);
+    await B.page.waitForFunction((way) => { const s = document.querySelector('.find svg'); if (!s) return false; const t = Number(/rotate\((-?[\d.e-]+)rad/.exec(s.style.transform)[1]); return Math.abs(Math.atan2(Math.sin(t - way), Math.cos(t - way))) < 0.25; }, way, { timeout: 15000 });
+    await B.page.waitForFunction(() => /^2\d\d ft$|^3\d\d ft$/.test(document.querySelector('.find small').textContent), null, { timeout: 5000 });
+    await B.page.waitForFunction(() => !document.querySelector('.find.say'), null, { timeout: 5000 });   // (the last words have gone)
+    const a = await arrow(B); console.log(`friend ${name}:`, JSON.stringify(a));
+    assert.equal(a.n, 1); assert.equal(a.text, 'Alpha'); assert.equal(a.tag, 'none', 'arrow or name tag, never both');
+    if (name === 'right') assert.ok(a.x > 0.7 && a.x < 1); else if (name === 'left') assert.ok(a.x < 0.3 && a.x > 0); else assert.ok(a.y > 0.97 && Math.abs(a.x - 0.5) < 0.2);
+  }
+  await A.page.waitForTimeout(1600); await A.page.evaluate(() => window.__dirtline.together.say(1));
+  await B.page.waitForFunction(() => { const a = document.querySelector('.find.say b'); return a && a.textContent === 'Alpha: Wait up'; }, null, { timeout: 5000 });
+  await spot(40, 0); await B.page.waitForFunction(() => !document.querySelector('.find') && document.querySelector('.rtag').style.display !== 'none', null, { timeout: 15000 });
+  await B.page.waitForFunction(() => /^Alpha1\d\d ft$/.test(document.querySelector('.rtag b').textContent), null, { timeout: 5000 });
+  for (const P of [A, B]) await P.page.evaluate(() => { window.__dirtline.ride.hold = false; });
+  console.log('arrows: right, left, behind; words on them; a name tag once ahead');
 
   // teleport: A jumps 600 m across; B's copy goes straight there
   const to = await A.page.evaluate(() => { const d = window.__dirtline, b = d.bike; b.p.x += 600; b.p.y = d.world.height(b.p.x, b.p.z); return { x: b.p.x, z: b.p.z }; });

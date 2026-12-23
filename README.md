@@ -58,7 +58,7 @@ Pure logic in `src/daily.js` and `src/dailyview.js` (`tests/daily.challenge.test
 ## Riding together
 
 Everyone riding near the same mountain shares a public room (a ~10 km map cell), so you see other riders live,
-with name tags, on the minimap and on the trail map. Start a private crew for an invite link and a 6-letter code;
+with name tags, on the minimap and on the trail map. A friend out of view gets an arrow round your bike with their name and distance. Start a private crew for an invite link and a 6-letter code;
 crews stay together wherever each rider starts. Anyone can call a **group run** on a trail: the gate drops for
 everyone at the same moment and the result card shows the finish order. Reactions (🔥 🤙 👏) pop over your rider.
 Uses Supabase Realtime (presence + broadcast) on Dirtline's own free project; positions go out 6 times a second,
