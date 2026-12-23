@@ -13,7 +13,7 @@ import { swardTexture, setGrain, growSward } from './sward.js';
 import { SWARD } from './sward-paint.js';
 import { TERRAIN_URL, IMAGERY, tileUrl, fetchTimeout } from './loader.js';
 import { cutsFor, tileBox } from './baked.js';
-import { leafyShare, regionAt, winterOf } from './woods.js';
+import { leafyShare, regionAt, winterOf, pinesAt } from './woods.js';
 import { leafLight } from './leaflight.js';
 import { Water, waterFromTile, tilesAround as waterTiles } from './water.js';
 import { Buildings, buildingsFromTile } from './buildings.js';
@@ -28,7 +28,7 @@ import { MEADOW_U, meadowHue, COVER_PARS, COVER_MAP, GRAIN_MAP, COVER_BUMP, LITT
 import { Forest, FOREST } from './forest.js';
 import { CLIFF_PARS, CLIFF_MAP, UNBLUE_MAP } from './cliff.js';
 import { loadClimate, dryness, juniperShare } from './climate.js';
-import { Leaves, spruce, leafyTree, SPRUCE, JUNIPER, inCrown, wearFoliage, foliageParams, foliageTexture, FOL } from './foliage.js';
+import { Leaves, spruce, pine, leafyTree, SPRUCE, PINE, CONIFER, JUNIPER, inCrown, wearFoliage, foliageParams, foliageTexture, FOL } from './foliage.js';
 import { Crags, CRAGS } from './crags.js';
 import { FARV, ringSquare, farEdge } from './farview.js';
 import { planDetail, DetailIndex, rootsToStones } from './detail.js';
@@ -249,13 +249,18 @@ export const UPLOAD = { mesh: (ring, first) => ring * 3 + (first ? 0 : 2), image
 export { leafyShare };   // (src/woods.js: by place and height)
 const species = (i) => ((i * 2654435761) >>> 0) / 4294967296, dries = (i) => species(i * 7 + 3);
 export const treeGeo = (G, kind, d0, k = 1, d = d0 / k) => (kind ? (d < TREE_LOD.near ? G.broad : d < TREE_LOD.far ? G.broadLo : G.broadFar) : (d < TREE_LOD.near ? G.conifer : d < TREE_LOD.far ? G.coniferLo : G.coniferFar));
-let treeGeos = null;
+let treeGeos = null, pineGeos = null;
 // a fallen log: a 7-sided cylinder along x (length 1, radius 1), shared by every log
 let logGeo = null;
 function logGeometry() { return logGeo || (logGeo = new THREE.CylinderGeometry(1, 1, 1, 7, 1).rotateZ(Math.PI / 2)); }
 // The drawn trees, by detail. hero: round the rider in the forest ring (src/forest.js), arching boughs; conifer /
 // broad: the tiles' trees up to TREE_LOD.near; Lo: to TREE_LOD.far; Far: a solid spire or lump a few pixels tall.
-export function treeGeometries() {
+export function treeGeometries(pines = CONIFER.pine) {
+  const T = spruceGeometries(); if (!pines) return T;
+  // the same slots with pines in them: no more kinds, so no more draw calls
+  return (pineGeos ||= { ...T, coniferHero: pine(16, 6, 8, 1.04, 5), conifer: pine(7, 6, 0, 1.38, 3), coniferLo: pine(5, 5, 0, 1.35, 0), coniferFar: farPine() });
+}
+function spruceGeometries() {
   if (treeGeos) return treeGeos;
   return (treeGeos = {
     coniferHero: spruce(11, 8, 7, 6, 4), broadHero: leafyTree(11, { trunkSides: 5 }),
@@ -267,6 +272,13 @@ export function treeGeometries() {
 function farConifer() {
   const L = new Leaves(), g = new THREE.Color('#2c4226');
   L.tube(4, 0, SPRUCE.BASE, 0, SPRUCE.R * 0.85, 0, SPRUCE.TOP, 0, 0, [g.r * 0.7, g.g * 0.7, g.b * 0.7], [g.r, g.g, g.b]);
+  return L.geometry();
+}
+
+// a round lump: widest part way up, drawn in down to where the bare trunk ends (six triangles)
+function farPine() {
+  const L = new Leaves(), g = new THREE.Color('#33432a'), lo = [g.r * 0.7, g.g * 0.7, g.b * 0.7], hi = [g.r, g.g, g.b], m = PINE.BASE + (PINE.TOP - PINE.BASE) * 0.45, r = PINE.R * 0.85;
+  L.tube(3, 0, m, 0, r, 0, PINE.TOP, 0, 0, lo, hi); L.tube(3, 0, m, 0, r, 0, PINE.BASE - 0.6, 0, 0, lo, lo);
   return L.geometry();
 }
 
@@ -499,10 +511,18 @@ export class World {
   dryAt(x, z) { return dryness(this.frame.lat0 - z / this.frame.kz, this.frame.lon0 + x / this.frame.kx); }
   // on a lake, pond or river (OSM water)
   wet(x, z) { return this.water.wet(x, z) || this.buildings.inside(x, z) || this.roads.on(x, z, 0.5); }
+  // spruce or pine: one kind of conifer a park, by the height at its start (or in the middle of tile t, whose photo came
+  // first), settled before a tree is planted
+  chooseConifer(t) {
+    if (this.conifer) return;
+    const b = t.bounds || (t.bounds = this.tileBounds(t)), o = this.terrain.has(0, 0) ? [0, 0] : [(b[0] + b[1]) / 2, (b[2] + b[3]) / 2];
+    this.pines = pinesAt(this.frame.lat0, this.frame.lon0, this.terrain.ground(...o)); CONIFER.pine = !!this.pines; this.conifer = CONIFER.pine ? 'pine' : 'spruce';
+    const G = treeGeometries(); if (this.forest) { this.forest.meshes[0].geometry = G.coniferHero; this.forest.meshes[2].geometry = G.conifer; }
+  }
   // the share of broadleaf trees at (x, z), y m up: by region and height, and where the photo shows bare hardwoods, all but a few;
   // what stayed green beside them in such a winter photo is mostly evergreen
   leafyAt(x, z, y) {
-    const lat = this.frame.lat0 - z / this.frame.kz, lon = this.frame.lon0 + x / this.frame.kx, own = leafyShare(y, lat, lon), px = lonToPx(lon, Z), py = latToPx(lat, Z), tx = Math.floor(px / 256), ty = Math.floor(py / 256), t = this.tiles.get(tileKey(Z, tx, ty));
+    const lat = this.frame.lat0 - z / this.frame.kz, lon = this.frame.lon0 + x / this.frame.kx, own = Math.min(leafyShare(y, lat, lon), this.pines ? this.pines.broad : 1), px = lonToPx(lon, Z), py = latToPx(lat, Z), tx = Math.floor(px / 256), ty = Math.floor(py / 256), t = this.tiles.get(tileKey(Z, tx, ty));
     if (!t || !t.leaf) return own;
     return Math.max(own * (1 - this.woods.pines * t.winter), 0.92 * t.leaf[Math.floor(py - ty * 256) * 256 + Math.floor(px - tx * 256)] / 255);
   }
@@ -913,6 +933,7 @@ export class World {
         if (r.canopy) { t.canopy = r.canopy; this.rootsHere(t); }
         if (r.cover) { t.cover = r.cover; t.soil = soilSum(r.cover); this.soilWant = null; }
         growSward(this.loader);
+        this.chooseConifer(t);
         t.spiresDue = !!(r.spires && r.spires.length) || !!t.spiresDue;   // on its way: the trees it stands in for never show
         if (r.trees && r.trees.length) this.plantTrees(t, r.trees);
         if (r.spires && r.spires.length) this.upload(() => UPLOAD.image(t.ring) + 2, () => { if (this.tiles.get(t.key) === t) this.standSpires(t, r.spires); });
@@ -927,7 +948,7 @@ export class World {
     const g = spireGeometry(raw, (u, v, i) => {
       const x = b[0] + (b[1] - b[0]) * u, z = b[2] + (b[3] - b[2]) * v;
       const y = this.terrain.ground(x, z);
-      return this.water.wet(x, z) || this.nearLift(x, z, 9) ? null : dries(i) < dry ? [x, y, z, true, 0.4] : [x, y, z, species(i) < this.leafyAt(x, z, y)];
+      return this.water.wet(x, z) || this.nearLift(x, z, 9) ? null : dries(i) < dry ? [x, y, z, true, 0.4] : [x, y, z, species(i) < this.leafyAt(x, z, y) || (CONIFER.pine && 'pine')];
     }, o);
     const m = t.spires = new THREE.Mesh(g, this.spireMat ||= spireMaterial({ value: new Float32Array([this.q.spires.NEAR, this.q.spires.FADE]) }));
     m.position.set(...o); m.updateMatrix(); m.matrixAutoUpdate = false; m.name = 'spires'; m.renderOrder = DRAW.spires;
