@@ -1,6 +1,7 @@
 // Riding together, in the game: other riders' bikes and name tags, the Riders panel (public room,
 // private crews, invite links, reactions, group runs) and the group-run banner. The networking
 // itself is crew.js; this file only draws and wires buttons. main.js hands in what it owns.
+import { Voice, canTalk, micError } from './net/voice.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { Crew, REACTIONS, SAYINGS, DRAW_M, MAX_SHOWN, makeInvite, cleanInvite, validInvite, groundFit, raceTag, raceLog } from './crew.js';
 import { LocalTransport, SupabaseTransport } from './net/transport.js';
@@ -12,18 +13,24 @@ const $ = (id) => document.getElementById(id);
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const TAG_M = 450;        // name tags out to here
 
+const VOICE_SAYS = { talking: '🎙 Talking', on: '🎙 Voice on', muted: 'Muted', calling: 'Connecting voice…', failed: 'Voice could not connect' };
 export class Together {
   // h: { scene, camera, colors, settings, getRide, getBike, getWorld, toast, pop, fmtLen, fmtTime, routeKey,
   //      routeForKey, currentRoute, rideRoute(route, at), teleport(x, z, yaw), isOpen(id), togglePanel(id) }
   constructor(h) {
     this.h = h; this.models = new Map(); this.tags = new Map(); this.crew = null; this.ready = false;
     this.v = new THREE.Vector3(); this.placeT = 0; this.listT = 0; this.local = [];
+    this.voice = new Voice({
+      me: () => this.me().id, peers: () => (this.crew ? [...this.crew.peers.keys()] : []), allowed: () => !!(this.crew && this.crew.joined && this.crew.crew),
+      send: (m, to) => this.crew && this.crew.send(m, to), onChange: () => this.renderVoice(), onEnd: (why) => this.h.toast(why, 3500),
+    });
+    this.voiceT = setInterval(() => { if (this.voice.state !== 'off') this.voice.pump(); }, 100);
     this.wire();
     // closing the tab: say goodbye now, so the others see you leave at once rather than after a timeout
-    addEventListener('pagehide', () => { if (this.crew) this.crew.leaveRoom(); });
+    addEventListener('pagehide', () => { this.voice.stop(); if (this.crew) this.crew.leaveRoom(); });
     addEventListener('pageshow', (e) => { if (e.persisted) this.setOnline(); });   // back from the back/forward cache
     // switched apps / tabs: stay parked on the mountain for the others instead of vanishing
-    document.addEventListener('visibilitychange', () => { if (this.crew) this.crew.setAway(document.hidden); });
+    document.addEventListener('visibilitychange', () => { this.voice.setAway(document.hidden); if (this.crew) this.crew.setAway(document.hidden); });
     // Esc while watching someone goes back to your own rider (not out of the ride)
     addEventListener('keydown', (e) => { if (e.code === 'Escape' && this.watch) { this.stopWatch(); e.stopImmediatePropagation(); } }, true);
   }
@@ -61,6 +68,7 @@ export class Together {
     this.renderButton(); this.renderPanel();
   }
   stop() {
+    this.voice.stop();
     if (this.crew) this.crew.leave();
     for (const m of this.models.values()) { this.h.scene.remove(m); disposeRider(m); }
     this.models.clear();
@@ -74,6 +82,8 @@ export class Together {
   rename() { const s = this.h.settings; if (this.crew) this.crew.rename(s.rider, { frame: s.frame, jersey: s.jersey, helmet: s.helmet, rims: s.rims }); }
 
   changed(k, d) {
+    if (k === 'voice') { this.voice.receive(d.m, d.from); return; }
+    if (k === 'room' && this.voice.state !== 'off') this.voice.pump();
     if (k === 'peers' || k === 'room' || k === 'status') { this.renderButton(); if (this.h.isOpen('crew')) this.renderPanel(); }
     if (k === 'links' && this.h.isOpen('crew')) this.renderPanel();
     if (k === 'feed' && d && (d.kind === 'join') && !this.quietUntil) this.h.toast(`${d.name} is riding here`, 2200);
@@ -128,7 +138,7 @@ export class Together {
       let tag = this.tags.get(r.id);
       if (!tag) { tag = document.createElement('div'); tag.className = 'rtag'; $('tags').appendChild(tag); this.tags.set(r.id, tag); }
       if (tag.dataset.name !== r.name) { tag.dataset.name = r.name; tag.innerHTML = `<b>${esc(r.name)}</b><i></i>`; }
-      tag.classList.toggle('away', !!s.away);
+      tag.classList.toggle('away', !!s.away); tag.classList.toggle('talk', this.voice.of(r.id) === 'talking');
       this.v.set(r.x, s.y + 2.3, r.z).project(cam);
       const vis = r.d < TAG_M && this.v.z < 1 && Math.abs(this.v.x) < 1.1 && Math.abs(this.v.y) < 1.1;
       tag.style.display = vis ? '' : 'none';
@@ -251,11 +261,29 @@ export class Together {
       const fx = -Math.sin(r.s.yaw), fz = -Math.cos(r.s.yaw);
       this.h.teleport(r.x - fx * 9, r.z - fz * 9, r.s.yaw);
     };
+    $('crewVoice').onclick = () => (this.voice.state === 'off' ? this.startVoice() : this.voice.stop());
+    $('micBtn').onclick = () => this.voice.setMuted(!this.voice.muted);
     $('crewGroupGo').onclick = () => this.callGroup();
     $('wbNext').onclick = () => this.nextWatch();
     $('wbRide').onclick = () => this.stopWatch();
     $('gbJoin').onclick = () => this.joinGroup();
     $('gbClose').onclick = () => { if (this.crew && this.crew.group) this.crew.group.dismissed = true; $('groupBanner').classList.add('hide'); };
+  }
+  async startVoice() {
+    try { if (await this.voice.start()) this.h.toast('Voice is on. Tap the microphone to mute.', 2600); } catch (e) { this.h.toast(micError(e), 4500); }
+  }
+  // the microphone on the HUD (only while voice is on), the button in the Riders panel, and who is talking
+  renderVoice() {
+    const v = this.voice, crew = !!(this.crew && this.crew.crew), talk = v.on ? v.talking() : [];
+    $('crewVoice').classList.toggle('hide', !crew || !canTalk());
+    $('crewVoice').textContent = v.on ? 'Leave voice' : v.state === 'asking' ? 'Allow the microphone…' : 'Talk to your crew';
+    $('crewVoice').classList.toggle('go', !v.on);
+    $('micBtn').classList.toggle('hide', !v.on); $('micBtn').classList.toggle('off', v.muted); $('micBtn').setAttribute('aria-pressed', String(v.muted));
+    $('micBtn').setAttribute('aria-label', v.muted ? 'Unmute your microphone' : 'Mute your microphone');
+    const names = talk.map((id) => { const p = this.crew.peers.get(id); return p ? p.name : ''; }).filter(Boolean).slice(0, 2).join(', ');
+    $('micWho').textContent = names || (v.muted ? 'Muted' : ''); $('micBtn').classList.toggle('hear', !!names);
+    if (this.h.duck) this.h.duck(talk.length > 0);
+    if (this.h.isOpen('crew')) this.renderPanel();
   }
   say(i) {
     if (!this.crew || !this.crew.joined) return;
@@ -314,6 +342,7 @@ export class Together {
     $('crewNew').classList.toggle('hide', !!c.crew);
     $('crewInvite').classList.toggle('hide', !c.crew);
     $('crewLeave').classList.toggle('hide', !c.crew);
+    $('crewVoice').classList.toggle('hide', !c.crew || !canTalk());
     const route = this.h.currentRoute();
     $('crewGroupGo').disabled = !route || !c.joined;
     $('crewGroupGo').textContent = route ? `Group run: ${route.name}` : 'Group run (ride near a trail first)';
@@ -338,7 +367,7 @@ export class Together {
       }
       old.delete(x.id);
       // how they're reached: Direct (peer to peer) or Relay, with the round trip once it's measured
-      const lk = c.link(x.id), line = `${sub} · ${lk.label}`;
+      const lk = c.link(x.id), vo = VOICE_SAYS[this.voice.of(x.id)], line = `${vo ? `${vo} · ` : ''}${sub} · ${lk.label}`;
       const sm = el.querySelector('small'); if (sm.textContent !== line) sm.textContent = line;
       if (sm.dataset.tone !== lk.tone) sm.dataset.tone = lk.tone;
       if (prev ? prev.nextSibling !== el : box.firstChild !== el) box.insertBefore(el, prev ? prev.nextSibling : box.firstChild);

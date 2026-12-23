@@ -217,6 +217,7 @@ addEventListener('keydown', (e) => {
   if (e.repeat) return;
   if (e.code === 'KeyV') openReplay(!$('result').classList.contains('hide'));
   if (e.code === 'KeyM') toggleMap();
+  if (e.code === 'KeyN' && together.voice.on) together.voice.setMuted(!together.voice.muted);
   if (e.code === 'KeyT') togglePanel('trails');
   if (e.code === 'KeyB') { togglePanel('prof'); if (openPanel === 'prof') profile.render(); }
   if (/^Digit[1-6]$/.test(e.code) && together.on) together.say(Number(e.code.slice(5)) - 1);   // quick chat
@@ -1765,6 +1766,7 @@ const together = new Together({
   currentRoute,
   rideRoute: (route, at) => { if (!ride) return; closeReplay(); ride.groupAt = { key: routeKey(route), at }; if (ride.run) { ride.run = null; } teleportToRoute(route); },
   // a jump to another rider ends a timed run (riding on from there would finish it in no time)
+  duck: (on) => sound.duck(on),
   teleport: (x, z, yaw) => { closeReplay(); if (ride && ride.run) { ride.run = null; $('runBox').classList.add('hide'); ghostModel.visible = false; } placeBike(world, bike, x, z, yaw || 0); recorder.cut(true); camInit = true; waitForGround(() => { placeBike(world, bike, x, z, yaw || 0); ride.hold = false; hideToast(); }); },
   isOpen: (id) => openPanel === id, togglePanel,
   dust: (x, y, z, n, size, life) => dust.emit(x, y, z, n, size, life), fwdLean: () => inp.lean,

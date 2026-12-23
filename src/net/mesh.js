@@ -80,7 +80,7 @@ class Seen {
   }
 }
 
-function gathered(pc, ms, timers) {
+export function gathered(pc, ms, timers) {
   return new Promise((res) => {
     if (pc.iceGatheringState === 'complete') return res();
     const done = () => { timers.clear(to); res(); };

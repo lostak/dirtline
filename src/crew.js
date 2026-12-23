@@ -471,6 +471,8 @@ export class Crew {
     } else if (m.type === 'say') {
       const text = SAYINGS[m.i];
       if (Number.isInteger(m.i) && text) { this.addFeed({ name, text: `“${text}”`, kind: 'say', id: from }); this.onChange('say', { id: from, name, text }); }
+    } else if (m.type === 'vc') {            // voice (src/net/voice.js): private crews only
+      if (this.crew) this.onChange('voice', { from, m });
     } else if (m.type === 'react') {
       if (REACTIONS.includes(m.e)) { this.addFeed({ name, text: m.e, kind: 'react', id: from }); this.onChange('react', { id: from, e: m.e }); }
     }

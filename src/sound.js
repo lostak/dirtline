@@ -41,16 +41,21 @@ export const CALL = {
 export const callGain = (kind, d) => (CALL[kind] ? CALL[kind].vol * Math.min(1, CALL.REF / Math.max(1, d)) : 0);
 export const callCut = (d) => Math.max(1800, 14000 * Math.exp(-Math.max(0, d) / 380));
 export class Sound {
-  constructor() { this.ctx = null; this.on = true; this.asleep = false; this.tick = 0; this.slapT = 0; this.thunkCool = 0; this.oneShots = 0; this.oneShotT = 0; }
+  constructor() { this.ctx = null; this.on = true; this.level = 0.9; this.asleep = false; this.tick = 0; this.slapT = 0; this.thunkCool = 0; this.oneShots = 0; this.oneShotT = 0; }
+  // a friend is talking (src/net/voice.js): the ride goes quieter under their voice, and comes back when they stop
+  duck(on) {
+    const v = on ? 0.4 : 0.9; if (v === this.level) return; this.level = v;
+    if (this.master && this.on && !this.asleep) this.master.gain.setTargetAtTime(v, this.ctx.currentTime, on ? 0.06 : 0.35);
+  }
   wake(on = this.on) {
     this.on = on;
     if (typeof document !== 'undefined' && document.hidden) return;
     this.asleep = false;
     if (!on) { if (this.master) this.master.gain.value = 0; this.idle(); this.suspend(); return; }
-    if (this.ctx) { this.resumeCtx(); this.master.gain.value = 0.9; return; }
+    if (this.ctx) { this.resumeCtx(); this.master.gain.value = this.level; return; }
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
     const c = (this.ctx = new AC());
-    this.master = c.createGain(); this.master.gain.value = 0.9; this.master.connect(c.destination);
+    this.master = c.createGain(); this.master.gain.value = this.level; this.master.connect(c.destination);
     const noise = c.createBuffer(1, c.sampleRate * 2, c.sampleRate), d = noise.getChannelData(0);
     let b = 0; for (let i = 0; i < d.length; i++) { b = 0.97 * b + 0.03 * (Math.random() * 2 - 1); d[i] = b * 6 + (Math.random() * 2 - 1) * 0.15; }
     // white-ish grit for gravel, rotor hiss and tyre slaps

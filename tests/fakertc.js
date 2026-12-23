@@ -37,6 +37,8 @@ export function rtcNet() {
   }
   class RTC {
     constructor(cfg) { this.cfg = cfg; this.id = ++net.made; this.chans = []; this.state = 'new'; this.connectionState = 'new'; this.iceGatheringState = 'new'; this.owner = RTC.owner; net.pcs.push(this); }
+    // sound: tracks added before the answer reach the other side when the call connects (voice)
+    addTrack(track, stream) { (this.tracks ||= []).push([track, stream]); }
     createDataChannel(label) { const c = new Chan(label, this); this.chans.push(c); return c; }
     async createOffer() { return { type: 'offer', sdp: `fake ${this.id} ${this.owner}` }; }
     async createAnswer() { return { type: 'answer', sdp: `fake ${this.id} ${this.owner}` }; }
@@ -54,6 +56,7 @@ export function rtcNet() {
         const o = new Chan(c.label, other); o.other = c; c.other = o; other.chans.push(o);
         if (other.ondatachannel) other.ondatachannel({ channel: o });
       }
+      for (const [x, y] of [[this, other], [other, this]]) for (const [track, stream] of x.tracks || []) if (y.ontrack) y.ontrack({ track, streams: [stream] });
       for (const pc of [this, other]) { pc.connectionState = 'connected'; if (pc.onconnectionstatechange) pc.onconnectionstatechange(); }
       for (const c of [...this.chans, ...other.chans]) { c.readyState = 'open'; if (c.onopen) c.onopen(); }
     }
