@@ -11,6 +11,12 @@ import { wind } from './world.js';
 // the new chunks at the leading edge (a few per frame, on a time budget); the fade-out happens on the GPU.
 const QUALITY = { low: { R: 15, S: 0.66, wide: 1.5 }, medium: { R: 25, S: 0.52, wide: 1.15 }, high: { R: 32, S: 0.44, wide: 1 } };
 const C = 16;
+// Beyond that ring a second one, three times as far across: a tenth as many clumps, each bigger, of fewer and broader
+// blades. From the saddle the ground out there is seen edge-on, where a photo is a flat lawn and only what stands up
+// shows. It comes up as the near tufts go down (IN: m over which), on the same clearings, with no flowers.
+export const BEYOND = { low: { R: 46, S: 1.2, wide: 1.5, C: 24 }, medium: { R: 78, S: 1.05, wide: 1.2, C: 32 }, high: { R: 96, S: 0.9, wide: 1, C: 32 } };
+export const RINGS = QUALITY;
+const IN = 8;
 // under tree canopy (world.canopyAt, from the imagery) the floor is needles and shade, not meadow: tufts thin
 // out to UNDER of their open-ground count at full canopy and turn toward the duff colour
 export const UNDER = 0.15;
@@ -50,6 +56,24 @@ export function tuftGeometry(wide = 1) {
     const x = Math.cos(a) * r, z = Math.sin(a) * r, px = -Math.sin(q) * w, pz = Math.cos(q) * w;
     pos.push(x - px, 0, z - pz, x + px, 0, z + pz, x + Math.cos(q) * lean, h, z + Math.sin(q) * lean);
     const dry = tall || i % 5 === 1, lo = dry ? [0.62, 0.52, 0.42] : [0.42, 0.48, 0.4], hi = dry ? [1.55, 1.25, 0.85] : [1.08, 1.3, 0.85];
+    col.push(...lo, ...lo, ...hi);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(pos.length / 3).fill([0, 1, 0]).flat(), 3));
+  return g;
+}
+
+// A clump for the ring beyond: as many metres of ground, a third of the triangles.
+export const CLUMP = { BLADES: 11, R: 0.62 };
+export function clumpGeometry(wide = 1) {
+  const pos = [], col = [];
+  for (let i = 0; i < CLUMP.BLADES; i++) {
+    const a = i * 2.399 + 0.9, r = CLUMP.R * Math.sqrt((i + 0.4) / CLUMP.BLADES), q = i * 1.9 + a, h1 = ((i * 7) % 11) / 10, h = 0.2 + 0.24 * h1, lean = h * (0.2 + 0.4 * ((i * 5) % 7) / 6), w = 0.034 * wide;
+    const x = Math.cos(a) * r, z = Math.sin(a) * r, px = -Math.sin(q) * w, pz = Math.cos(q) * w;
+    pos.push(x - px, 0, z - pz, x + px, 0, z + pz, x + Math.cos(q) * lean, h, z + Math.sin(q) * lean);
+    const dry = i % 4 === 1, lo = dry ? [0.72, 0.64, 0.52] : [0.56, 0.6, 0.52], hi = dry ? [1.35, 1.14, 0.82] : [1.04, 1.18, 0.84];
     col.push(...lo, ...lo, ...hi);
   }
   const g = new THREE.BufferGeometry();
@@ -100,17 +124,17 @@ export function flowerGeometry(shape) {
   return g;
 }
 
-function grassMaterial(radius, flower = false) {
+function grassMaterial(radius, flower = false, from = null) {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   m.onBeforeCompile = (sh) => {
     // a blade or petal is lit from above whichever side you see
     sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'));
-    sh.uniforms.uWind = wind; sh.uniforms.uR = radius;
+    sh.uniforms.uWind = wind; sh.uniforms.uR = radius; if (from) sh.uniforms.uIn = from;
     if (flower) {
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float petal;')
         .replace('#include <color_vertex>', THREE.ShaderChunk.color_vertex.replace('vColor.rgb *= instanceColor.rgb;', 'vColor.rgb *= mix(vec3(1.0), instanceColor.rgb, petal);'));
     }
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWind;\nuniform float uR;')
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWind;\nuniform float uR;' + (from ? '\nuniform float uIn;' : ''))
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         #ifdef USE_INSTANCING
           float ph = instanceMatrix[3].x * 0.7 + instanceMatrix[3].z * 0.53;
@@ -119,36 +143,55 @@ function grassMaterial(radius, flower = false) {
           transformed.z += cos(uWind * 1.7 + ph * 1.3) * k * 0.6;
           // shrink into the distance so the ring never shows an edge
           float gd = distance(instanceMatrix[3].xz, cameraPosition.xz);
-          transformed *= clamp((uR - gd) / 6.0, 0.0, 1.0);
+          transformed *= clamp((uR - gd) / 6.0, 0.0, 1.0)${from ? ` * clamp((gd - uIn) / ${IN.toFixed(1)}, 0.0, 1.0)` : ''};
         #endif`);
     // a flower's geometry is unit height (the instance scales it), so its sway is set for a ~12 cm nod at the head
     if (flower) sh.vertexShader = sh.vertexShader.replace('transformed.y * transformed.y * 0.9', `transformed.y * transformed.y * ${FLOWER_SWAY}`);
   };
-  m.customProgramCacheKey = () => (flower ? 'dirtline-flower' : 'dirtline-grass');
+  m.customProgramCacheKey = () => (flower ? 'dirtline-flower' : from ? 'dirtline-grass-beyond' : 'dirtline-grass');
   return m;
 }
 
 const hash = (i, j) => { let h = (i * 374761393 + j * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 
+// Is a square of ground (centre dx, dz from the camera, half its diagonal r) in view? view: { fx, fz (the way the camera
+// faces, level, unit), tan (of half its sideways view) }. TURN leaves room to turn before the tufts are laid out again.
+export const TURN = 0.14;    // rad: about 8 degrees
+export function inView(dx, dz, r, view) {
+  const on = dx * view.fx + dz * view.fz + r, off = Math.abs(dx * view.fz - dz * view.fx);
+  return on > 0 && off <= on * view.tan + r;
+}
+export function viewOf(camera) {
+  const e = camera.matrixWorld.elements, fx = -e[8], fz = -e[10], l = Math.hypot(fx, fz);
+  const half = Math.atan(Math.tan(camera.fov * Math.PI / 360) / (camera.zoom || 1) * camera.aspect) + TURN * 1.5;
+  // looking almost straight up or down, or very wide: everything round about may show
+  return l < 0.35 || half > 1.35 ? null : { fx: fx / l, fz: fz / l, tan: Math.tan(half) };
+}
+
 export class Grass {
-  constructor(scene) {
-    this.scene = scene; this.mesh = null; this.q = null; this.geos = {}; this.geo = null; this.radius = { value: 20 }; this.mat = grassMaterial(this.radius);
-    this.fgeos = FLOWERS.SHAPES.map(flowerGeometry); this.fmat = grassMaterial(this.radius, true); this.flowers = null;
-    this.chunks = new Map(); this.cx = Infinity; this.cz = Infinity; this.dirty = false;
+  // far: this is the ring beyond (made by the near one, which hands on whatever it is told)
+  constructor(scene, far = false) {
+    this.scene = scene; this.mesh = null; this.q = null; this.geos = {}; this.geo = null; this.far = far; this.radius = { value: 20 }; this.from = { value: 0 }; this.mat = grassMaterial(this.radius, false, far ? this.from : null);
+    this.beyond = far ? null : new Grass(scene, true);
+    this.fgeos = far ? [] : FLOWERS.SHAPES.map(flowerGeometry); this.fmat = grassMaterial(this.radius, true); this.flowers = null;
+    this.chunks = new Map(); this.cx = Infinity; this.cz = Infinity; this.dirty = false; this.view = null;
   }
   setQuality(name) {
-    const q = QUALITY[name] || null;
+    const q = (this.far ? BEYOND : QUALITY)[name] || null;
     if (q === this.q) return;
     this.q = q; this.clear();
+    if (this.beyond) this.beyond.setQuality(name);
     if (!q) return;
-    this.radius.value = q.R; this.geo = this.geos[name] || (this.geos[name] = tuftGeometry(q.wide));
-    const max = Math.ceil(Math.PI * ((q.R + C) / q.S) ** 2 * 0.72);
+    this.radius.value = q.R; this.geo = this.geos[name] || (this.geos[name] = (this.far ? clumpGeometry : tuftGeometry)(q.wide));
+    if (this.far) { this.near = QUALITY[name]; this.from.value = this.near.R - IN; }
+    const max = Math.ceil(Math.PI * ((q.R + (q.C || C)) / q.S) ** 2 * 0.72);
     this.mesh = new THREE.InstancedMesh(this.geo, this.mat, max);
     this.mesh.count = 0; this.mesh.frustumCulled = false; this.mesh.castShadow = false; this.mesh.receiveShadow = false;
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.setColorAt(0, new THREE.Color(1, 1, 1));
     this.mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
     this.scene.add(this.mesh);
+    if (this.far) return;
     this.flowers = this.fgeos.map((g) => {
       const fm = new THREE.InstancedMesh(g, this.fmat, Math.ceil(max * FLOWERS.SHARE * FLOWERS.DENSE * 1.5) + 64);
       fm.name = 'flowers'; fm.count = 0; fm.frustumCulled = false; fm.castShadow = false; fm.receiveShadow = false;
@@ -157,14 +200,15 @@ export class Grass {
     });
   }
   clear() {
+    if (this.beyond) { this.beyond.clear(); this.beyond.q = null; }
     if (this.mesh) { this.scene.remove(this.mesh); this.mesh.dispose(); this.mesh = null; }
     if (this.flowers) { for (const fm of this.flowers) { this.scene.remove(fm); fm.dispose(); } this.flowers = null; }
     this.reset();
   }
-  reset() { this.chunks.clear(); this.cx = this.cz = Infinity; if (this.mesh) this.mesh.count = 0; if (this.flowers) for (const fm of this.flowers) fm.count = 0; }
+  reset() { if (this.beyond) this.beyond.reset(); this.chunks.clear(); this.cx = this.cz = Infinity; if (this.mesh) this.mesh.count = 0; if (this.flowers) for (const fm of this.flowers) fm.count = 0; }
   // one 16 m chunk: the tufts' matrices and colours, independent of where the camera is
   buildChunk(world, ci, cj) {
-    const { S } = this.q, m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+    const { S, C: size } = this.q, C = size || 16, per = this.far ? 9 * this.near.S / S : 9, m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
     const p = new THREE.Vector3(), s = new THREE.Vector3(), c = new THREE.Color();
     const i0 = Math.ceil((ci * C) / S), i1 = Math.ceil(((ci + 1) * C) / S), j0 = Math.ceil((cj * C) / S), j1 = Math.ceil(((cj + 1) * C) / S);
     const mat = [], col = [], fmat = [], fcol = [], fc = new THREE.Color(), fq = new THREE.Quaternion();
@@ -175,12 +219,12 @@ export class Grass {
     const share = FLOWERS.SHARE * (lush(tint) ? 1 : FLOWERS.DRY) * (1 + (FLOWERS.STEPPE - 1) * steppe), SP = FLOWERS.SPECIES;
     for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) {
       const h1 = hash(i, j), h2 = hash(j + 7, i - 3);
-      if (h1 > 0.78 || hash(Math.floor(i / 9), Math.floor(j / 9)) > 0.8) continue;   // patchy, with bare clearings
+      if (h1 > 0.78 || hash(Math.floor(i / per), Math.floor(j / per)) > 0.8) continue;   // patchy, with bare clearings
       const gx = (i + h2) * S, gz = (j + hash(i - 11, j + 5)) * S;
       if (!world.terrain.has(gx, gz)) { incomplete = true; continue; }
       const nr = world.normal(gx, gz); if (nr.y < 0.78) continue;     // steep ground is rock and scree
       const tr = world.index.nearest(gx, gz, 3.5, (t) => t.kind !== 'run');
-      if (tr && tr.dist < tr.trail.width / 2 + 0.35) continue;         // the trail itself stays bare
+      if (tr && tr.dist < tr.trail.width / 2 + (this.far ? 0.6 : 0.35)) continue;         // the trail itself stays bare
       if (world.features && world.features.height(gx, gz) > 0.02) continue;
       if (world.wet && world.wet(gx, gz)) continue;                     // no meadow on a lake
       const cv = (world.canopyAt && world.canopyAt(gx, gz)) || 0;
@@ -200,7 +244,7 @@ export class Grass {
       if (cv > 0) { const k = cv * 0.6; c.setRGB(c.r + (DUFF[0] - c.r) * k, c.g + (DUFF[1] - c.g) * k, c.b + (DUFF[2] - c.b) * k); }
       col.push(c.r, c.g, c.b);
       // a flower beside this tuft, in a flowering patch on open, gentle ground
-      if (cv <= FLOWERS.OPEN && nr.y >= FLOWERS.FLAT) {
+      if (!this.far && cv <= FLOWERS.OPEN && nr.y >= FLOWERS.FLAT) {
         const px = Math.floor(gx / FLOWERS.PATCH), pz = Math.floor(gz / FLOWERS.PATCH);
         if (hash(px + 101, pz - 77) < share && hash(i + 53, j + 29) < FLOWERS.DENSE) {
           let k = Math.floor(hash(px - 5, pz + 9) * SP.length);
@@ -216,9 +260,11 @@ export class Grass {
     return { mat: new Float32Array(mat), col: new Float32Array(col), n: col.length / 3, fmat: new Float32Array(fmat), fcol: new Float32Array(fcol), fn: fcol.length / 4, incomplete, at: performance.now() };
   }
   // world: needs ground, normal, tintAt, terrain.has, index, features. (x, z): where the camera is.
-  update(world, x, z, budgetMs = 2.5) {
+  // camera: tufts behind it are not drawn (all of them are without one).
+  update(world, x, z, budgetMs = 2.5, camera = null) {
     if (!this.mesh || !world) return;
-    const t0 = performance.now(), { R } = this.q, reach = R + C * 0.75;
+    if (this.beyond) this.beyond.update(world, x, z, budgetMs * 0.5, camera);
+    const t0 = performance.now(), { R, C: size } = this.q, C = size || 16, reach = R + C * 0.75;
     const ci0 = Math.floor((x - reach) / C), ci1 = Math.floor((x + reach) / C), cj0 = Math.floor((z - reach) / C), cj1 = Math.floor((z + reach) / C);
     const want = [];
     for (let cj = cj0; cj <= cj1; cj++) for (let ci = ci0; ci <= ci1; ci++) {
@@ -233,23 +279,30 @@ export class Grass {
       if (performance.now() - t0 > budgetMs) break;                     // the rest next frame
       this.chunks.set(key, this.buildChunk(world, ci, cj)); this.dirty = true;
     }
-    if (!this.dirty && (x - this.cx) ** 2 + (z - this.cz) ** 2 < 4) return;
-    this.cx = x; this.cz = z; this.dirty = false;
-    const im = this.mesh, M = im.instanceMatrix.array, K = im.instanceColor.array, max = im.instanceMatrix.count;
+    const view = camera && viewOf(camera), was = this.view;
+    const turned = !view !== !was || (view && (view.fx * was.fx + view.fz * was.fz < Math.cos(TURN) || view.tan > was.tan * 1.02));
+    if (!this.dirty && !turned && (x - this.cx) ** 2 + (z - this.cz) ** 2 < 4) return;
+    this.cx = x; this.cz = z; this.dirty = false; this.view = view;
+    const shown = view ? want.filter(([, ci, cj]) => inView(ci * C + C / 2 - x, cj * C + C / 2 - z, C * 0.71 + 2, view)) : want;
+    // tuft by tuft: only those standing in the ring (2.5 m to spare: it is laid out again every 2 m) and in view
+    const im = this.mesh, M = im.instanceMatrix.array, K = im.instanceColor.array, max = im.instanceMatrix.count, out2 = (R + 2.5) ** 2, in2 = this.far ? Math.max(0, this.from.value - 2.5) ** 2 : -1;
     let n = 0;
-    for (const [, ci, cj] of want) {
-      const ch = this.chunks.get(ci * 100003 + cj);
-      if (!ch || !ch.n) continue;
-      const take = Math.min(ch.n, max - n); if (take <= 0) break;
-      M.set(take === ch.n ? ch.mat : ch.mat.subarray(0, take * 16), n * 16); K.set(take === ch.n ? ch.col : ch.col.subarray(0, take * 3), n * 3);
-      n += take;
+    for (const [, ci, cj] of shown) {
+      const ch = this.chunks.get(ci * 100003 + cj); if (!ch) continue;
+      const A = ch.mat, B = ch.col;
+      for (let i = 0, k = 0; i < ch.n && n < max; i++, k += 16) {
+        const dx = A[k + 12] - x, dz = A[k + 14] - z, d2 = dx * dx + dz * dz;
+        if (d2 > out2 || d2 < in2 || (view && !inView(dx, dz, 3, view))) continue;
+        const o = n * 16; for (let e = 0; e < 16; e++) M[o + e] = A[k + e];
+        K[n * 3] = B[i * 3]; K[n * 3 + 1] = B[i * 3 + 1]; K[n * 3 + 2] = B[i * 3 + 2]; n++;
+      }
     }
     im.count = n;
     im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true;
     // flowers, each into its shape's mesh (fcol: rgb and the species index)
     if (this.flowers) {
       const F = this.flowers, count = F.map(() => 0), shape = FLOWERS.SPECIES.map((sp) => FLOWERS.SHAPES.indexOf(sp[3]));
-      for (const [, ci, cj] of want) {
+      for (const [, ci, cj] of shown) {
         const ch = this.chunks.get(ci * 100003 + cj); if (!ch) continue;
         for (let k = 0; k < ch.fn; k++) {
           const o = shape[ch.fcol[k * 4 + 3]], at = count[o]; if (at >= F[o].instanceMatrix.count) continue;
