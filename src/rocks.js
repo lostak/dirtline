@@ -3,23 +3,64 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { wettenAs } from './rain.js';
 import { ROOT_DIVE, ROOTS } from './detail.js';
+import { SOIL, SOIL_U } from './soil.js';
+import { stoneColor } from './cliff.js';
 
-// A lumpy rock: an icosahedron with its vertices pushed in and out (seeded), flat-ish base, vertex shaded
-// darker underneath. One shape, varied per instance by scale and yaw.
-export function rockGeometry() {
-  const g = new THREE.IcosahedronGeometry(1, 1);
-  const P = g.attributes.position, seen = new Map();
-  for (let i = 0; i < P.count; i++) {
-    const x = P.getX(i), y = P.getY(i), z = P.getZ(i), key = `${x.toFixed(3)},${y.toFixed(3)},${z.toFixed(3)}`;
-    let k = seen.get(key);
-    if (k === undefined) { const h = Math.sin(x * 12.9898 + y * 78.233 + z * 37.719) * 43758.5453; k = 0.78 + (h - Math.floor(h)) * 0.4; seen.set(key, k); }
-    P.setXYZ(i, x * k, Math.max(-0.35, y) * k, z * k);     // the buried half is flattened
-  }
+// Facets softened: every corner's normal leans from its own face's (hard 1) to the mean of the faces that meet there, so
+// a stone has worn edges instead of a cut gem's.
+export function wornNormals(g, hard) {
   g.computeVertexNormals();
+  const P = g.attributes.position, N = g.attributes.normal, sum = new Map(), at = (i) => `${P.getX(i).toFixed(3)},${P.getY(i).toFixed(3)},${P.getZ(i).toFixed(3)}`;
+  for (let i = 0; i < P.count; i++) { const k = at(i), s = sum.get(k) || [0, 0, 0]; s[0] += N.getX(i); s[1] += N.getY(i); s[2] += N.getZ(i); sum.set(k, s); }
+  for (let i = 0; i < P.count; i++) {
+    const s = sum.get(at(i)), l = Math.hypot(...s) || 1, n = [N.getX(i), N.getY(i), N.getZ(i)].map((v, k) => v * hard + s[k] / l * (1 - hard)), m = Math.hypot(...n) || 1;
+    N.setXYZ(i, n[0] / m, n[1] / m, n[2] / m);
+  }
+  return g;
+}
+// A rock: a ball with flat faces split off it (seeded), a little uneven, its buried part cut short, darker underneath.
+// Its top is at 1, so a trail stone stands exactly as high as the bump the tyres feel. One shape, varied per instance by
+// scale and yaw.
+const CUTS = [[0.25, 1, 0.1, 0.72], [0.95, 0.35, 0.2, 0.74], [-0.7, 0.45, 0.6, 0.7], [-0.35, 0.5, -0.85, 0.66], [0.6, 0.3, -0.75, 0.82], [0.3, 0.25, 0.95, 0.8], [-1, 0.1, -0.15, 0.86], [-0.35, 0.9, 0.3, 0.8]];
+export function rockGeometry() {
+  const g = new THREE.IcosahedronGeometry(1, 2), P = g.attributes.position; let top = 0;
+  for (let i = 0; i < P.count; i++) {
+    const x = P.getX(i), y = P.getY(i), z = P.getZ(i), h = Math.sin(x * 12.9898 + y * 78.233 + z * 37.719) * 43758.5453;
+    let k = 1; for (const [a, b, c, d] of CUTS) { const l = Math.hypot(a, b, c), t = (x * a + y * b + z * c) / l; if (t > 0.05) k = Math.min(k, d / t); }
+    k *= 0.97 + 0.06 * (h - Math.floor(h)); P.setXYZ(i, x * k * 1.12, Math.max(-0.35, y * k), z * k * 1.12); top = Math.max(top, y * k);
+  }
+  for (let i = 0; i < P.count; i++) if (P.getY(i) > 0) P.setY(i, P.getY(i) / top);
+  wornNormals(g, 0.4);
   const col = new Float32Array(P.count * 3);
   for (let i = 0; i < P.count; i++) { const v = 0.62 + 0.38 * Math.max(0, Math.min(1, (P.getY(i) + 0.35) / 1.2)); col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = v; }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
   return g;
+}
+// The face of a stone: mineral grain, blotches of pale lichen, a crack or two, and the local dirt dusted up its foot.
+// Two looks at the ground's own grain (src/world.js puts it here), slanted so that no side of a stone smears it.
+export const STONE_MAP = { value: null };
+export const STONE_LOOK = { FINE: 1.3, COARSE: 0.21, GRAIN: 0.8, BLOTCH: 0.7, LICHEN: [0.58, 0.68, 0.22], CRACK: [0.014, 0.45], DIRT: [0.42, 0.75] };
+// size: how many times bigger all of it is, for bigger rocks (the biggest have no drawn cracks)
+export function stoneLook(m, size = 1) {
+  const was = m.onBeforeCompile, K = STONE_LOOK, f = (v) => v.toFixed(3);
+  m.onBeforeCompile = (sh, r) => {
+    was.call(m, sh, r); sh.uniforms.stoneMap = STONE_MAP; sh.uniforms.soilK = SOIL_U;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec4 vStone;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+  vStone = vec4((modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz, position.y);`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vStone;\nuniform sampler2D stoneMap;\nuniform vec3 soilK;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+  { vec2 sp = vec2(vStone.x + vStone.y * 0.62, vStone.z - vStone.y * 0.78);
+    float fine = texture2D(stoneMap, sp * ${f(K.FINE / size)}).r - 0.5, blot = texture2D(stoneMap, sp * ${f(K.COARSE / size)} + 0.31).r;
+    diffuseColor.rgb *= 1.0 + ${f(K.GRAIN)} * fine + ${f(K.BLOTCH)} * (blot - 0.5);
+    float lich = smoothstep(${f(K.LICHEN[0])}, ${f(K.LICHEN[1])}, blot + fine * 0.35) * ${f(K.LICHEN[2])};
+    diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)) * vec3(1.42, 1.46, 1.24), lich);
+    ${size > 4 ? '' : `diffuseColor.rgb *= 1.0 - ${f(K.CRACK[1])} * (1.0 - smoothstep(0.0, ${f(K.CRACK[0])}, abs(blot - 0.47))) * smoothstep(-0.12, 0.1, fine);`}
+    float foot = 1.0 - smoothstep(-0.05, ${f(K.DIRT[0])}, vStone.w - fine * 0.9);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${SOIL.REF.map((v) => v.toFixed(4)).join(', ')}) * soilK, foot * ${f(K.DIRT[1])}); }`);
+  };
+  const key = m.customProgramCacheKey; m.customProgramCacheKey = () => key.call(m) + '-stone' + size;
+  return m;
 }
 // A root: a tube along x (thick end at -x), scaled to its length and thickness; the shader bends it, thins it and takes
 // its ends down into the soil exactly as the bump the tyres feel does (src/detail.js itemHeight). Worn pale on top, where
@@ -65,7 +106,7 @@ export class TrailDetailView {
   // R: draw radius around the rider (m)
   constructor(root, R) {
     this.root = root; this.R = R; this.cx = Infinity; this.cz = Infinity; this.index = null;
-    const mat = nearer(wettenAs(new THREE.MeshLambertMaterial({ vertexColors: true }), 'rock'));
+    const mat = nearer(stoneLook(wettenAs(new THREE.MeshLambertMaterial({ vertexColors: true }), 'rock')));
     this.rocks = new THREE.InstancedMesh(rockGeometry(), mat, 4000);
     this.roots = new THREE.InstancedMesh(rootGeometry(), nearer(rootMaterial()), 2500);
     this.shape = new THREE.InstancedBufferAttribute(new Float32Array(2500 * 4), 4); this.shape.setUsage(THREE.DynamicDrawUsage); this.roots.geometry.setAttribute('aRoot', this.shape);
@@ -77,12 +118,12 @@ export class TrailDetailView {
   }
   setIndex(index) { this.index = index; this.cx = this.cz = Infinity; }
   // base(x, z): the drawn trail under the item; tint(x, z): the imagery's ground colour
-  // (sRGB 0..255) or null, to tint rocks toward the local stone (red in Sedona, grey granite in Tahoe)
+  // (sRGB 0..255) or null: rocks are the local stone (red in Sedona, grey granite in Tahoe; src/cliff.js stoneColor)
   update(x, z, base, tint) {
     if (!this.index || (x - this.cx) ** 2 + (z - this.cz) ** 2 < 25) return;
     this.cx = x; this.cz = z;
     const items = this.index.near(x, z, this.R);
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), s = new THREE.Vector3(), c = new THREE.Color(), grey = new THREE.Color();
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), s = new THREE.Vector3(), c = new THREE.Color();
     let nr = 0, nt = 0;
     for (const it of items) {
       const y = base(it.x, it.z);
@@ -92,11 +133,7 @@ export class TrailDetailView {
         // ellipsoid r x 1.6h x r, sunk so its top stands h above the surface, as the physics bump does
         s.set(it.r, it.h * 1.6, it.r * (0.8 + it.tone * 0.4)); p.set(it.x, y - it.h * 0.6, it.z);
         m.compose(p, q, s); this.rocks.setMatrixAt(nr, m);
-        const v = 0.36 + it.tone * 0.2;                      // weathered stone, sRGB
-        grey.setRGB(v, v * 0.97, v * 0.93, THREE.SRGBColorSpace);
-        const t = tint(it.x, it.z);
-        if (t) { c.setRGB(t[0] / 255, t[1] / 255, t[2] / 255, THREE.SRGBColorSpace); grey.lerp(c.multiplyScalar(0.8), 0.35); }
-        this.rocks.setColorAt(nr, grey); nr++;
+        c.setRGB(...stoneColor(tint(it.x, it.z), it.tone)); this.rocks.setColorAt(nr, c); nr++;
       } else {
         if (nt >= this.roots.instanceMatrix.count) continue;
         q.setFromAxisAngle(up, -Math.atan2(it.dz, it.dx));

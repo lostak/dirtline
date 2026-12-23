@@ -32,7 +32,7 @@ import { Leaves, spruce, pine, leafyTree, SPRUCE, PINE, CONIFER, JUNIPER, inCrow
 import { Crags, CRAGS } from './crags.js';
 import { FARV, ringSquare, farEdge } from './farview.js';
 import { planDetail, DetailIndex, rootsToStones } from './detail.js';
-import { TrailDetailView, rockGeometry } from './rocks.js';
+import { TrailDetailView, rockGeometry, STONE_MAP } from './rocks.js';
 import { TrailIndex, FeatureIndex, TreadIndex, TREAD, planFeatures, featureHeight, featureProfile, DIFF, UNRATED, pointAt } from './trails.js';
 
 // riding on a road: asphalt grips and rolls best and is smooth; gravel roads in between trail and asphalt
@@ -83,7 +83,16 @@ function detailTexture() {
   return detailTex;
 }
 
-const placeholder = (() => { const t = new THREE.DataTexture(new Uint8Array([92, 104, 70, 255]), 1, 1); t.needsUpdate = true; t.colorSpace = THREE.SRGBColorSpace; return t; })();
+// Land whose photo is still on its way is one plain colour: the mean of the open ground seen so far (the hills round Moab
+// come in red, not green), darker and greener the more of it is woods, and a dull green before there is any.
+const UNSEEN = [92, 104, 70], WOODS = [62, 76, 50], placeholder = (() => { const t = new THREE.DataTexture(new Uint8Array([...UNSEEN, 255]), 1, 1); t.needsUpdate = true; t.colorSpace = THREE.SRGBColorSpace; return t; })();
+// seen: [{ tint: [r, g, b], wooded: 0..1 }]
+export function unseen(seen) {
+  const d = placeholder.image.data, n = seen.length, to = UNSEEN.map((v, i) => Math.round(n ? seen.reduce((s, t) => s + t.tint[i] + (WOODS[i] - t.tint[i]) * t.wooded, 0) / n : v));
+  if (to.some((v, i) => Math.abs(v - d[i]) > 2)) { d.set(to); placeholder.needsUpdate = true; }
+  return d;
+}
+export const woodedShare = (canopy) => { let n = 0, s = 0; for (let i = 0; i < canopy.length; i += 37) { s += canopy[i]; n++; } return n ? s / n / 255 : 0; };
 
 // cover: paint the surface detail the photo is too coarse to show, near the rider (src/groundcover.js)
 // The ground is drawn in triangles 6 m across; the benched trail, the tyres and the creeks on it follow the true shape,
@@ -140,7 +149,7 @@ export function groundMaterial(hole, cover = false) {
       .replace('#include <lights_fragment_begin>', () => groundLights(THREE.ShaderChunk.lights_fragment_begin))
       .replace('#include <opaque_fragment>', WET_SKY + WET_SHEEN + '#include <opaque_fragment>');
   };
-  m.customProgramCacheKey = () => 'dirtline-ground9' + (cover ? '-cover' : '') + (hole ? '-hole' : '');
+  m.customProgramCacheKey = () => 'dirtline-ground10' + (cover ? '-cover' : '') + (hole ? '-hole' : '');
   return m;
 }
 
@@ -467,7 +476,7 @@ export class World {
     this.far = new Map(); this.fstore = new Terrain(frame, FARV.Z); this.fcenter = null;
     this.farRoot = new THREE.Group(); this.farRoot.visible = false;
     this.farHole = { value: new THREE.Vector4(1, 1, -1, -1) };
-    this.center = null; this.disposed = false; SOIL_U.value.fill(1);
+    this.center = null; this.disposed = false; SOIL_U.value.fill(1); STONE_MAP.value = detailTexture(); unseen([]);
     this.woods = frame ? regionAt(frame.lat0, frame.lon0) : null;   // which woods grow here
     this.treeMat = treeMaterial(null, !!quality.post);
     this.ribbonMat = trailMaterial();
@@ -484,6 +493,7 @@ export class World {
     loadClimate();                       // asked for before the first tile arrives; loadWater replants if it came late
     this.forest = quality.forest ? new Forest(this.root, {
       dryAt: (x, z) => this.dryAt(x, z), leafyAt: (x, z, y) => this.leafyAt(x, z, y), tint: this.woods && this.woods.tint,
+      stone: (x, z) => this.stoneAt(x, z),
       canopyAt: (x, z) => this.canopyAt(x, z),
       has: (x, z) => this.terrain.has(x, z),
       ground: (x, z) => this.terrain.ground(x, z),
@@ -605,6 +615,8 @@ export class World {
   }
 
   // open-ground colour of the imagery under (x, z): undefined before its imagery loaded, null if no open ground
+  // the photo's open ground under a stone, for its colour (src/cliff.js stoneColor); null until it is in
+  stoneAt(x, z) { return this.coverAt(x, z) || this.tintAt(x, z) || null; }
   tintAt(x, z) { const c = tileAt(this.frame, Z, x, z), t = this.tiles.get(tileKey(Z, c.tx, c.ty)); return !t || t.k < 0 ? undefined : t.tint || null; }
   height(x, z) { return this.terrain.height(x, z); }
   ground(x, z) { return this.terrain.ground(x, z); }
@@ -790,7 +802,7 @@ export class World {
     for (let i = 0; i < nUp && this.uploadQueue.length && performance.now() - t0 < this.dressBudget + 5; i++) this.nextUpload()();
     if (this.forest) this.forest.update(x, z, performance.now() - t0 < 6 ? 2 : 0.5);
     if (this.crags) this.crags.update(x, z, performance.now() - t0 < 6 ? 1 : 0.3);
-    if (this.rocks) this.rocks.update(x, z, (px, pz) => this.trailY(px, pz, this.features.height(px, pz)), (px, pz) => this.tintAt(px, pz) || null);
+    if (this.rocks) this.rocks.update(x, z, (px, pz) => this.trailY(px, pz, this.features.height(px, pz)), (px, pz) => this.stoneAt(px, pz));
     this.updateHole();
   }
   requestHeights(t, check = false) {
@@ -928,7 +940,7 @@ export class World {
         t.mesh.material.map = tex;
         if (old && old !== placeholder) old.dispose();
         t.k = k;
-        if (r.tint) t.tint = r.tint;
+        if (r.tint) { t.tint = r.tint; t.wooded = r.canopy ? woodedShare(r.canopy) : t.wooded || 0; unseen([...this.tiles.values()].filter((o) => o.tint)); }
         if (r.leaf !== undefined) { t.leaf = r.leaf; t.winter = r.leaf ? winterOf(r.leaf) : 0; }
         if (r.canopy) { t.canopy = r.canopy; this.rootsHere(t); }
         if (r.cover) { t.cover = r.cover; t.soil = soilSum(r.cover); this.soilWant = null; }

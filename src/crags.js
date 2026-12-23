@@ -6,6 +6,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { wettenAs } from './rain.js';
 import { rockColor } from './cliff.js';
+import { stoneLook, wornNormals } from './rocks.js';
 import { photoAlbedo, srgbToLinear } from './phototrue.js';
 
 export const CRAGS = {
@@ -57,7 +58,7 @@ export function cragGeometry(detail = 1) {
     const yb = Math.round(y * 2.2) / 2.2, yy = y * 0.45 + yb * 0.55;
     P.setXYZ(i, x * k * (y < 0 ? 1.15 : 1), Math.min(0.62, yy) * k, z * k * (y < 0 ? 1.15 : 1));
   }
-  g.computeVertexNormals();
+  wornNormals(g, 0.55);
   const col = new Float32Array(P.count * 3);
   for (let i = 0; i < P.count; i++) { const v = 0.7 + 0.3 * Math.max(0, Math.min(1, (P.getY(i) + 0.4) / 1.0)); col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = v; }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
@@ -67,7 +68,7 @@ export function cragGeometry(detail = 1) {
 export class Crags {
   constructor(root, w, quality) {
     this.root = root; this.w = w; this.q = quality; this.chunks = new Map(); this.dirty = false; this.cx = Infinity; this.cz = Infinity;
-    const mat = wettenAs(new THREE.MeshLambertMaterial({ vertexColors: true }), 'rock');
+    const mat = stoneLook(wettenAs(new THREE.MeshLambertMaterial({ vertexColors: true }), 'rock'), 9);
     const sites = Math.ceil((Math.PI * (quality.R + CRAGS.CHUNK) ** 2) / (CRAGS.S * CRAGS.S));
     // steep faces are a minority of any view: room for a fifth of all sites at full odds
     const cap = Math.ceil(sites * CRAGS.ODDS * 0.2) + 32;

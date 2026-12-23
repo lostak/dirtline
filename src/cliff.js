@@ -1,7 +1,10 @@
 // Rock walls. A satellite photo looks straight down, so on a cliff each of its pixels smears into a streak many metres
 // tall. Steep ground is drawn as rock instead: the photo's own colour averaged over some metres (red in Moab, grey in
-// Squamish), broken by bedding (beds a few metres thick, their top edges catching the light) and upright joints.
+// Squamish). Red rock is sandstone, laid down in beds a few metres thick whose top edges catch the light; grey rock is
+// massive: streaked by water, split by long wandering cracks that run mostly up and down, with no level lines in it.
 // Pure: strings for the ground shader (src/world.js) and JS twins for the loose rock (src/crags.js) and the tests.
+import { photoAlbedo, srgbToLinear } from './phototrue.js';
+
 export const CLIFF = {
   FROM: 0.8, FULL: 0.62,           // up part of the ground's normal: where rock starts (37 degrees), where it is all rock (52)
   K: 0.93,                         // how much of the photo's sharp detail the rock covers there
@@ -12,6 +15,12 @@ export const CLIFF = {
   GREY: 0.25,                      // share of plain grey stone in it
   BEDS: [[3.4, 7], [15, 34]],      // m: thickness of a bed and length of its blocks, the small ones and the great ones
   SAG: 16,                         // m the beds rise and dip
+  RED: [1.1, 1.35],                // red over green (linear) of the wall: from massive rock .. to beds
+  SLAB: [90, 330], CHIP: [19, 47], // m: how far the wall's great streaks and its small breaks repeat, along and up it
+  LEAN: 0.22,                      // m the cracks lean over in every metre up
+  CRACK: [0.006, 0.012, 0.5, 0.4], // how far from a half the noise is in a crack, more per metre a pixel covers; how much darker the great and the small ones are
+  RAGGED: [0.22, 0.12],            // how far the breaks and the grain push a crack off its line
+  GRAIN: [0.5, 1.0],               // the ground's own grain on the wall, near by: from .. and by
 };
 const f = (v) => v.toFixed(3), lumOf = (c) => 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
 // the rock's colour from the averaged photo's (linear, before photoTrue)
@@ -20,6 +29,18 @@ export function rockColor([r, g, b]) {
   const l = Math.max(1e-4, lumOf([r, g, b])), k = Math.min(CLIFF.LUM[1], Math.max(CLIFF.LUM[0], l)) / l, L = l * k;
   return [r, g, b].map((v) => v * k + (L - v * k) * CLIFF.GREY);
 }
+// Loose stone (the trail's own, boulders in the woods): the colour of the local rock, linear, before photoTrue. tint: the
+// open ground of the photo there, sRGB bytes, or null until it is in; tone 0..1: some stones are darker than others
+export const STONE = { GREY: [0.36, 0.2], LOCAL: 0.7, LIGHT: 0.75, LUM: [0.075, 0.27] };
+export function stoneColor(tint, tone) {
+  const v = STONE.GREY[0] + tone * STONE.GREY[1], out = [v, v * 0.97, v * 0.93].map(srgbToLinear);        // weathered grey
+  if (!tint) return out;
+  const own = lumOf(out), c = photoAlbedo(rockColor(tint.map((u) => srgbToLinear(u / 255)))), l = lumOf(c);
+  const L = Math.min(STONE.LUM[1], Math.max(STONE.LUM[0], own + (l * (0.7 + 0.5 * tone) - own) * STONE.LIGHT));
+  return out.map((g, i) => L * (g / own + (c[i] / l - g / own) * STONE.LOCAL));
+}
+// how much of a wall of this colour (rockColor's) is bedded sandstone rather than massive rock
+export const bedShare = ([r, g]) => { const t = Math.min(1, Math.max(0, (r / Math.max(g, 1e-4) - CLIFF.RED[0]) / (CLIFF.RED[1] - CLIFF.RED[0]))); return t * t * (3 - 2 * t); };
 export const cliffShare = (up) => { const t = Math.min(1, Math.max(0, (up - CLIFF.FROM) / (CLIFF.FULL - CLIFF.FROM))); return t * t * (3 - 2 * t); };
 
 export const CLIFF_PARS = `
@@ -32,25 +53,40 @@ export const CLIFF_PARS = `
   // beds H m thick cut into blocks about W m long: each bed's lip catches the light, its foot and the joints between the
   // blocks are in shadow, no two blocks are the same tone. px: metres a pixel covers (finer than that fades out)
   float rockBeds(vec2 p, float H, float W, float px) {
-    float v = p.y / H, id = floor(v), fr = v - id, h = cliffHash(id, H), u = p.x / (W * (0.55 + 0.9 * h)) + h * 17.0, uid = floor(u), fu = u - uid, e = px / H;
-    float lit = 1.0 + 0.3 * smoothstep(0.72, 0.95, fr) - 0.48 * (1.0 - smoothstep(0.02, 0.24 + e, fr)), gap = smoothstep(0.0, 0.05 + px / W, min(fu, 1.0 - fu));
-    return mix(1.0, lit * mix(0.62, 1.0, gap) * (0.8 + 0.4 * cliffHash(id * 7.0 + 3.0, uid)), clamp(1.5 - 2.0 * e, 0.0, 1.0));
+    float v = p.y / H + 0.3 * sin(p.y / H * 1.7), id = floor(v), fr = v - id, h = cliffHash(id, H), u = p.x / (W * (0.55 + 0.9 * h)) + h * 17.0, uid = floor(u), fu = u - uid, e = px / H;
+    float lit = 1.0 + 0.3 * smoothstep(0.72, 0.95, fr) - 0.48 * (1.0 - smoothstep(0.02, 0.24 + e, fr)), gap = max(step(0.45, h), smoothstep(0.0, 0.05 + px / W, min(fu, 1.0 - fu)));
+    return mix(1.0, lit * mix(0.62, 1.0, gap) * (0.8 + 0.4 * cliffHash(id * 7.0 + 3.0, h < 0.45 ? uid : 0.0)), clamp(1.5 - 2.0 * e, 0.0, 1.0));
   }
-  // light and dark on a wall at p (metres along it, metres up)
-  float rockFace(vec2 p, float px) {
-    float sag = texture2D(detailMap, p * vec2(0.004, 0.006)).r, chip = texture2D(detailMap, p * vec2(0.031, 0.043) + 0.3).r;
-    vec2 q = vec2(p.x + chip * 9.0, p.y + sag * ${f(CLIFF.SAG)} + chip * 3.2);        // beds dip and swell, edges are chipped
-    return rockBeds(q, ${f(CLIFF.BEDS[0][0])}, ${f(CLIFF.BEDS[0][1])}, px) * rockBeds(q, ${f(CLIFF.BEDS[1][0])}, ${f(CLIFF.BEDS[1][1])}, px) * (0.72 + 0.62 * chip);
+  // a crack wherever the noise passes a half: lines that wander, fork and end like real ones. w: how wide
+  float crackAt(float n, float w) { return 1.0 - smoothstep(0.0, w, abs(n - 0.5)); }
+  // light and dark on a wall at p (metres along it, metres up): red > 0 has beds, red < 1 is massive. px as above
+  float rockFace(vec2 p, float px, float red, float dn) {
+    float f = 0.0;
+    if (red > 0.0) {
+      float sag = texture2D(detailMap, p * vec2(0.004, 0.006)).r, chip = texture2D(detailMap, p * vec2(0.031, 0.043) + 0.3).r;
+      vec2 q = vec2(p.x + chip * 9.0, p.y + sag * ${f(CLIFF.SAG)} + chip * 3.2);        // beds dip and swell, edges are chipped
+      f += rockBeds(q, ${f(CLIFF.BEDS[0][0])}, ${f(CLIFF.BEDS[0][1])}, px) * rockBeds(q, ${f(CLIFF.BEDS[1][0])}, ${f(CLIFF.BEDS[1][1])}, px) * (0.72 + 0.62 * chip) * red;
+    }
+    if (red < 1.0) {
+      vec2 q = vec2(p.x + p.y * ${f(CLIFF.LEAN)}, p.y);
+      float slab = texture2D(detailMap, q * vec2(${(1 / CLIFF.SLAB[0]).toFixed(5)}, ${(1 / CLIFF.SLAB[1]).toFixed(5)})).r;
+      float chip = texture2D(detailMap, (q + vec2(slab * 14.0, 0.0)) * vec2(${(1 / CLIFF.CHIP[0]).toFixed(5)}, ${(1 / CLIFF.CHIP[1]).toFixed(5)}) + 0.37).r;
+      float far = clamp(1.6 - px * 0.22, 0.0, 1.0), near = clamp(1.4 - px * 0.9, 0.0, 1.0), w = ${f(CLIFF.CRACK[0])} + px * ${f(CLIFF.CRACK[1])};        // gone before they blur into one grey
+      float rough = (chip - 0.5) * ${f(CLIFF.RAGGED[0])} + (dn - 0.5) * ${f(CLIFF.RAGGED[1])} * near;
+      f += (0.27 + 1.46 * slab) * (0.62 + 0.76 * chip) * (1.0 - ${f(CLIFF.CRACK[2])} * far * crackAt(slab + rough, w)) * (1.0 - ${f(CLIFF.CRACK[3])} * near * crackAt(chip + rough * 0.7, w * 1.5)) * (1.0 - red);
+    }
+    return f;
   }`;
-// after the photo's and the ground cover's colour; needs wn (the world normal), camD, vWorldP
+// after the photo's and the ground cover's colour; needs wn (the world normal), camD, vWorldP, dn and dfade (the grain and how much of it shows)
 export const CLIFF_MAP = `
         float steep = ${f(CLIFF.K)} * smoothstep(${f(CLIFF.FROM)}, ${f(CLIFF.FULL)}, wn.y);
         if (steep > 0.0) {
           vec3 rock = rockColor(texture2D(map, vMapUv, ${CLIFF.BLUR.toFixed(1)}).rgb);
+          float red = smoothstep(${f(CLIFF.RED[0])}, ${f(CLIFF.RED[1])}, rock.r / max(rock.g, 1e-4));
           float side = smoothstep(0.38, 0.62, abs(wn.x) / (abs(wn.x) + abs(wn.z) + 1e-4)), face = 0.0;
-          if (side < 1.0) face += rockFace(vWorldP.xy, camD * 0.0016) * (1.0 - side);
-          if (side > 0.0) face += rockFace(vWorldP.zy, camD * 0.0016) * side;
-          diffuseColor.rgb = mix(diffuseColor.rgb, rock * face, steep);
+          if (side < 1.0) face += rockFace(vWorldP.xy, camD * 0.0016, red, dn) * (1.0 - side);
+          if (side > 0.0) face += rockFace(vWorldP.zy, camD * 0.0016, red, dn) * side;
+          diffuseColor.rgb = mix(diffuseColor.rgb, rock * face * mix(1.0, ${f(CLIFF.GRAIN[0])} + dn * ${f(CLIFF.GRAIN[1])}, dfade), steep);
         }`;
 
 // Shade in an aerial photo is lit by the sky, so it is blue: under trees and on hills' far sides the riding ground looked

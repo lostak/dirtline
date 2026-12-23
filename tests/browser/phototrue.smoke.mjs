@@ -44,6 +44,19 @@ window.measure = (hex, usePost) => {
   const m = [0, 0, 0]; for (let i = 0; i < px.length; i += 4) { m[0] += px[i]; m[1] += px[i + 1]; m[2] += px[i + 2]; }
   return m.map((v) => v / 1600);
 };
+// a sheer wall 300 m off, painted from one photo colour: how much of its light and dark lies in level lines (rows) and in
+// upright ones (columns), as shares of all of it, and its mean colour
+window.wall = (hex) => {
+  window.measure(hex, false); mesh.visible = false;
+  const w = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), mat); w.position.set(37, 60, -300); S.scene.add(w); w.updateMatrixWorld();
+  S.camera.position.set(37, 60, 0); S.camera.rotation.set(0, 0, 0); S.camera.updateMatrixWorld(); S.renderer.render(S.scene, S.camera);
+  const gl = S.renderer.getContext(), W = 160, H = 120, px = new Uint8Array(W * H * 4); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  S.scene.remove(w); mesh.visible = true;
+  const L = [], sum = [0, 0, 0]; for (let i = 0; i < W * H; i++) { L.push(px[i * 4] + px[i * 4 + 1] + px[i * 4 + 2]); for (let c = 0; c < 3; c++) sum[c] += px[i * 4 + c] / (W * H); }
+  const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length, vari = (a) => { const m = mean(a); return mean(a.map((v) => (v - m) ** 2)); }, all = vari(L);
+  const rows = Array.from({ length: H }, (_, j) => mean(L.slice(j * W, j * W + W))), cols = Array.from({ length: W }, (_, i) => mean(Array.from({ length: H }, (_, j) => L[j * W + i])));
+  return { rows: vari(rows) / all, cols: vari(cols) / all, contrast: Math.sqrt(all) / mean(L), rgb: sum };
+};
 window.ready = true;
 </script></body></html>`;
 
@@ -70,5 +83,11 @@ try {
   console.table(rows);
   assert.deepEqual(errors, []);
   for (const r of rows) assert.ok(r.off <= (r.post ? TOL.post : TOL.plain), `${r.name} (${r.want}) renders as ${r.got} with post ${r.post}: ${r.off} off`);
+  // walls: granite is massive (streaks and cracks up and down, never courses of brick); red sandstone lies in level beds
+  const grey = await page.evaluate(() => window.wall('#8d8b86')), red = await page.evaluate(() => window.wall('#b0603c')); console.log('walls', JSON.stringify({ grey, red }));
+  assert.ok(grey.cols > grey.rows * 2, `granite has level lines: ${grey.rows.toFixed(2)} of its shading, upright ${grey.cols.toFixed(2)}`);
+  assert.ok(red.rows > red.cols * 2, `sandstone lost its beds: level ${red.rows.toFixed(2)}, upright ${red.cols.toFixed(2)}`);
+  for (const w of [grey, red]) assert.ok(w.contrast > 0.08 && w.contrast < 0.5, `a wall's contrast: ${w.contrast}`);
+  assert.ok(Math.max(...grey.rgb) - Math.min(...grey.rgb) < 25 && red.rgb[0] > red.rgb[1] * 1.25, 'each in its own colour'); assert.deepEqual(errors, []);
   console.log('photo-true ground ok');
 } finally { await browser.close(); srv.close(); }
