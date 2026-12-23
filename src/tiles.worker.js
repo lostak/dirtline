@@ -1,5 +1,5 @@
 // Loads and decodes map tiles off the main thread so the game never stutters while the world streams in.
-import { findTrees, groundTint, canopyGrid, coverGrid } from './decode.js';
+import { findTrees, groundTint, canopyGrid, coverGrid, canopy as treeAt } from './decode.js';
 import { Terrain } from './terrain.js';
 import { buildGrid, buildAdaptive } from './grid.js';
 const gridCaches = new Map();   // per tile: heights + RTIN error map, reused while the rider moves
@@ -9,7 +9,21 @@ import { findSpires } from './spires.js';
 import { paintSward } from './sward-paint.js';
 import { meltSnow } from './melt.js';
 import { tileKey, pxToLat } from './geo.js';
-import { bakedImage, drawCuts } from './loader.js';
+import { bakedImage, drawCuts, fetchTimeout } from './loader.js';
+import { REGIONS, woodMask, leafOut } from './woods.js';
+import { tileTemplate } from './osmtiles.js';
+import { decodeTile } from './mvt.js';
+
+// the woods on the map, per tile, kept for when its photo sharpens; null when the map can't be had
+const woods = new Map(), WOODS_KEPT = 48;
+function woodsOf([z, x, y]) {
+  const key = tileKey(z, x, y); let p = woods.get(key); if (p) return p;
+  p = tileTemplate().then((t) => fetchTimeout(t.replace('{z}', z).replace('{x}', x).replace('{y}', y), {}, 6000)).then((r) => { if (!r.ok) throw new Error(`${r.status}`); return r.arrayBuffer(); })
+    .then((b) => woodMask(decodeTile(new Uint8Array(b), new Set(['landcover'])).landcover)).catch(() => { woods.delete(key); return null; });
+  woods.set(key, p); if (woods.size > WOODS_KEPT) woods.delete(woods.keys().next().value);
+  return p;
+}
+const inLeaf = (r, g, b) => treeAt(r, g, b) > 0.35;
 
 // the worker's own copy of the heights, per zoom, for building meshes here
 const stores = new Map();
@@ -75,7 +89,7 @@ self.onmessage = async (e) => {
     } else if (m.kind === 'image') {
       const N = m.size, cv = new OffscreenCanvas(N, N), g = cv.getContext('2d', { willReadFrequently: true });
       g.fillStyle = '#56603f'; g.fillRect(0, 0, N, N);
-      const step = N / m.n;
+      const step = N / m.n, onMap = m.woods && m.woods.map ? woodsOf(m.at) : null;   // (asked for beside the photo, not after it)
       let ok = 0;
       if (m.baked) ok = await drawCuts(g, m.baked, (url) => bakedImage(url, fetchBitmap));
       else await Promise.all(m.urls.map(([url, dx, dy]) => fetchBitmap(url, 12000)
@@ -86,12 +100,14 @@ self.onmessage = async (e) => {
       const shot = g.getImageData(0, 0, N, N), px = shot.data;
       // (its heights are always here first: src/world.js asks for the photo once the ground stands)
       const land = m.at && stores.has(m.at[0]) && stores.get(m.at[0]).tiles.get(tileKey(...m.at));
-      if (land && meltSnow(px, N, land, pxToLat((m.at[2] + 0.5) * 256, m.at[0]))) g.putImageData(shot, 0, 0);
+      const melted = land && meltSnow(px, N, land, pxToLat((m.at[2] + 0.5) * 256, m.at[0]));
+      const leaf = m.woods ? leafOut(px, N, await onMap, REGIONS.find((r) => r.id === m.woods.id), inLeaf) : undefined;
+      if (melted || leaf) g.putImageData(shot, 0, 0);
       if (m.trees) { trees = findTrees(px, N, N, m.trees.spacing, m.trees.max, m.trees.seed); canopy = canopyGrid(px, N, N, 256); cover = coverGrid(px, N, N); }
       const spires = m.spires ? findSpires(px, N, N, m.spires.n, m.spires.seed) : null;
       tint = groundTint(px, N, N, Math.max(2, N >> 7));
       const bitmap = cv.transferToImageBitmap();
-      self.postMessage({ id: m.id, ok: true, bitmap, trees, tint, canopy, cover, spires, partial: !m.baked && ok < m.urls.length }, [bitmap, trees.buffer, canopy, cover, spires].filter(Boolean).map((b) => b.buffer || b));
+      self.postMessage({ id: m.id, ok: true, bitmap, trees, tint, canopy, cover, spires, leaf, partial: !m.baked && ok < m.urls.length }, [bitmap, trees.buffer, canopy, cover, spires, leaf].filter(Boolean).map((b) => b.buffer || b));
     }
   } catch (err) {
     self.postMessage({ id: m.id, ok: false, error: String(err && err.message || err) });

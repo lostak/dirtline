@@ -13,6 +13,7 @@ import { swardTexture, setGrain, growSward } from './sward.js';
 import { SWARD } from './sward-paint.js';
 import { TERRAIN_URL, IMAGERY, tileUrl, fetchTimeout } from './loader.js';
 import { cutsFor, tileBox } from './baked.js';
+import { leafyShare, regionAt, winterOf } from './woods.js';
 import { Water, waterFromTile, tilesAround as waterTiles } from './water.js';
 import { Buildings, buildingsFromTile } from './buildings.js';
 import { Bridges, planBridges, BRIDGE } from './bridges.js';
@@ -233,7 +234,7 @@ export const TREE_LOD = { chunks: 2, near: 400, far: 1000 };
 export const UPLOAD = { mesh: (ring, first) => ring * 3 + (first ? 0 : 2), image: (ring) => ring * 3 + 1 };
 // k: the quality's reach (QUALITY.treeLod): on phones' smaller, coarser pictures each step comes nearer
 // leafy trees mix in lower down (valleys), conifers own the high slopes: the leafy share at a height, and the i-th tree's draw
-export const leafyShare = (y) => Math.max(0, Math.min(0.5, (1450 - y) / 900));
+export { leafyShare };   // (src/woods.js: by place and height)
 const species = (i) => ((i * 2654435761) >>> 0) / 4294967296, dries = (i) => species(i * 7 + 3);
 export const treeGeo = (G, kind, d0, k = 1, d = d0 / k) => (kind ? (d < TREE_LOD.near ? G.broad : d < TREE_LOD.far ? G.broadLo : G.broadFar) : (d < TREE_LOD.near ? G.conifer : d < TREE_LOD.far ? G.coniferLo : G.coniferFar));
 let treeGeos = null;
@@ -440,6 +441,7 @@ export class World {
     this.farRoot = new THREE.Group(); this.farRoot.visible = false;
     this.farHole = { value: new THREE.Vector4(1, 1, -1, -1) };
     this.center = null; this.disposed = false; SOIL_U.value.fill(1);
+    this.woods = frame ? regionAt(frame.lat0, frame.lon0) : null;   // which woods grow here
     this.treeMat = treeMaterial(null, !!quality.post);
     this.ribbonMat = trailMaterial();
     this.featMat = wettenAs(jumpMaterial(), 'wood');
@@ -454,7 +456,7 @@ export class World {
     // the forest ring around the rider, at the stand density the imagery shows (src/forest.js)
     loadClimate();                       // asked for before the first tile arrives; loadWater replants if it came late
     this.forest = quality.forest ? new Forest(this.root, {
-      dryAt: (x, z) => this.dryAt(x, z),
+      dryAt: (x, z) => this.dryAt(x, z), leafyAt: (x, z, y) => this.leafyAt(x, z, y), tint: this.woods && this.woods.tint,
       canopyAt: (x, z) => this.canopyAt(x, z),
       has: (x, z) => this.terrain.has(x, z),
       ground: (x, z) => this.terrain.ground(x, z),
@@ -482,6 +484,13 @@ export class World {
   dryAt(x, z) { return dryness(this.frame.lat0 - z / this.frame.kz, this.frame.lon0 + x / this.frame.kx); }
   // on a lake, pond or river (OSM water)
   wet(x, z) { return this.water.wet(x, z) || this.buildings.inside(x, z) || this.roads.on(x, z, 0.5); }
+  // the share of broadleaf trees at (x, z), y m up: by region and height, and where the photo shows bare hardwoods, all but a few;
+  // what stayed green beside them in such a winter photo is mostly evergreen
+  leafyAt(x, z, y) {
+    const lat = this.frame.lat0 - z / this.frame.kz, lon = this.frame.lon0 + x / this.frame.kx, own = leafyShare(y, lat, lon), px = lonToPx(lon, Z), py = latToPx(lat, Z), tx = Math.floor(px / 256), ty = Math.floor(py / 256), t = this.tiles.get(tileKey(Z, tx, ty));
+    if (!t || !t.leaf) return own;
+    return Math.max(own * (1 - this.woods.pines * t.winter), 0.92 * t.leaf[Math.floor(py - ty * 256) * 256 + Math.floor(px - tx * 256)] / 255);
+  }
   // share of tree canopy the imagery shows at (x, z), 0..1; undefined until that tile's imagery is in
   canopyAt(x, z) {
     const [px, py] = this.terrain.toPx(x, z), tx = Math.floor(px / 256), ty = Math.floor(py / 256);
@@ -860,6 +869,9 @@ export class World {
     for (let dy = 0; dy < n; dy++) for (let dx = 0; dx < n; dx++) urls.push([tileUrl(this.imagery.url, zi, tx * n + dx, ty * n + dy), dx, dy]);
     return { urls, n, size, at: [z, tx, ty] };
   }
+  // woods can stand leafless in the photo here (src/woods.js): the worker asks the map where they are. Not for the coarse
+  // tiles far off: there it is only a hill's colour
+  woodsJob(z) { return this.woods && !this.baked ? { id: this.woods.id, map: z === Z } : undefined; }
   requestImagery(t, forTrees = false) {
     const k = Math.max(t.wantK, forTrees ? 1 : 0), n = 2 ** k, zi = Z + k;
     if (zi > this.imagery.max) return;
@@ -869,7 +881,7 @@ export class World {
     const mpp = (2 * Math.PI * 6378137 * Math.cos(this.frame.lat0 * Math.PI / 180)) / (256 * 2 ** zi);
     t.imgPending = true;
     this.loader.request({
-      kind: 'image', ...job, priority: 15 + t.ring * 10, prio: () => 15 + t.ring * 10, stillWanted: () => this.tiles.get(t.key) === t,
+      kind: 'image', ...job, woods: this.woodsJob(Z), priority: 15 + t.ring * 10, prio: () => 15 + t.ring * 10, stillWanted: () => this.tiles.get(t.key) === t,
       trees: wantTrees ? { spacing: Math.max(2, this.q.treeSpacing / mpp), max: this.q.treeMax, seed: hashStr(t.key) } : null,
       spires: this.q.spires && !t.spires ? { n: this.q.spires.N, seed: hashStr(t.key) + 7 } : null,
     }).then((r) => {
@@ -892,6 +904,7 @@ export class World {
         if (old && old !== placeholder) old.dispose();
         t.k = k;
         if (r.tint) t.tint = r.tint;
+        if (r.leaf !== undefined) { t.leaf = r.leaf; t.winter = r.leaf ? winterOf(r.leaf) : 0; }
         if (r.canopy) { t.canopy = r.canopy; this.rootsHere(t); }
         if (r.cover) { t.cover = r.cover; t.soil = soilSum(r.cover); this.soilWant = null; }
         growSward(this.loader);
@@ -908,7 +921,7 @@ export class World {
     const g = spireGeometry(raw, (u, v, i) => {
       const x = b[0] + (b[1] - b[0]) * u, z = b[2] + (b[3] - b[2]) * v;
       const y = this.terrain.ground(x, z);
-      return this.water.wet(x, z) || this.nearLift(x, z, 9) ? null : dries(i) < dry ? [x, y, z, true, 0.4] : [x, y, z, species(i) < leafyShare(y)];
+      return this.water.wet(x, z) || this.nearLift(x, z, 9) ? null : dries(i) < dry ? [x, y, z, true, 0.4] : [x, y, z, species(i) < this.leafyAt(x, z, y)];
     }, o);
     const m = t.spires = new THREE.Mesh(g, this.spireMat ||= spireMaterial({ value: new Float32Array([this.q.spires.NEAR, this.q.spires.FADE]) }));
     m.position.set(...o); m.updateMatrix(); m.matrixAutoUpdate = false; m.name = 'spires'; m.renderOrder = DRAW.spires;
@@ -932,7 +945,7 @@ export class World {
       if (this.wet(x, z)) continue;          // dark lakes read as canopy in the photo; no trees through roofs
       let y = this.terrain.ground(x, z), sc = arr[i * 3 + 2];
       if (dries(i) < dry) { jun[n] = sp[n] = 1; sc *= JUNIPER.SIZE; y -= JUNIPER.SINK * sc; }
-      else sp[n] = species(i) < leafyShare(y) ? 1 : 0;
+      else sp[n] = species(i) < this.leafyAt(x, z, y) ? 1 : 0;
       if (sp[n]) nb++;
       keep[n * 4] = x; keep[n * 4 + 1] = y; keep[n * 4 + 2] = z; keep[n * 4 + 3] = sc;
       t.treePts.push(x, z, y, sc);
@@ -940,7 +953,7 @@ export class World {
     }
     // one instanced mesh per species per chunk of the tile: each chunk picks its own detail and is culled
     // on its own when it's off screen
-    const grp = new THREE.Group(), col = new THREE.Color();
+    const grp = new THREE.Group(), col = new THREE.Color(), gum = this.woods && this.woods.tint;
     const b = t.bounds || (t.bounds = this.tileBounds(t)), NC = this.q.treeChunks || TREE_LOD.chunks, rects = chunkRects(b, NC), ch = new Uint8Array(n);
     for (let i = 0; i < n; i++) {
       const fx = (keep[i * 4] - b[0]) / (b[1] - b[0]), fz = (keep[i * 4 + 2] - b[2]) / (b[3] - b[2]);
@@ -960,7 +973,7 @@ export class World {
         s.set(sc, sc * tall, sc); p.set(keep[i * 4], keep[i * 4 + 1] - 0.3, keep[i * 4 + 2]);
         m.compose(p, q, s); im.setMatrixAt(k, m);
         const v = 0.84 + ((i * 13) % 7) * 0.045, w = kind ? 0.96 + ((i * 5) % 5) * 0.03 : 1;
-        col.setRGB(v * w, v * (0.96 + ((i * 3) % 4) * 0.025), v * (kind ? 0.9 : 1)); if (jun[i]) col.setRGB(v * JUNIPER.TINT[0], v * JUNIPER.TINT[1], v * JUNIPER.TINT[2]); im.setColorAt(k, col);
+        col.setRGB(v * w, v * (0.96 + ((i * 3) % 4) * 0.025), v * (kind ? 0.9 : 1)); if (jun[i]) col.setRGB(v * JUNIPER.TINT[0], v * JUNIPER.TINT[1], v * JUNIPER.TINT[2]); else if (kind && gum) col.setRGB(col.r * gum[0], col.g * gum[1], col.b * gum[2]); im.setColorAt(k, col);
         k++;
       }
       im.castShadow = false; im.receiveShadow = false;
@@ -1101,7 +1114,7 @@ export class World {
           const zi = Math.min(BZ + 2, this.imagery.max), n = 2 ** (zi - BZ), job = this.imageryJob(BZ, w.tx, w.ty, zi, Math.min(1024, 256 * n));
           if (!job) return;
           // the far mountains stay flat green without imagery: retry a failed or patchy load, backing off
-          const getImg = (tries = 0) => this.loader.request({ kind: 'image', ...job, priority: 40 }).then((ri) => {
+          const getImg = (tries = 0) => this.loader.request({ kind: 'image', ...job, woods: this.woodsJob(BZ), priority: 40 }).then((ri) => {
             if (this.disposed || this.backdrop.get(key) !== b) return;
             if ((!ri.ok || ri.partial) && tries < 5) setTimeout(() => getImg(tries + 1), 2000 * 2 ** tries);
             if (!ri.ok) return;
@@ -1150,7 +1163,7 @@ export class World {
           this.refreshFar();
           const zi = Math.min(FARV.Z + this.q.far, this.imagery.max), n = 2 ** (zi - FARV.Z), job = this.imageryJob(FARV.Z, w.tx, w.ty, zi, 256 * n);
           if (!job) return;
-          const getImg = (tries = 0) => this.loader.request({ kind: 'image', ...job, priority: 47 }).then((ri) => {
+          const getImg = (tries = 0) => this.loader.request({ kind: 'image', ...job, woods: this.woodsJob(BZ), priority: 47 }).then((ri) => {
             if (this.disposed || this.far.get(key) !== b) return;
             if ((!ri.ok || ri.partial) && tries < 4) setTimeout(() => getImg(tries + 1), 3000 * 2 ** tries);
             if (!ri.ok) return;

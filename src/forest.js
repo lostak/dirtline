@@ -9,6 +9,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { wettenAs } from './rain.js';
 import { juniperShare } from './climate.js';
 import { JUNIPER } from './foliage.js';
+import { leafyShare } from './woods.js';
 
 export const CHUNK = 32;
 // R: ring radius (m) around the rider, S: planting grid (m; one site per S x S, jittered).
@@ -17,7 +18,10 @@ export const FOREST = { low: { R: 55, S: 4.4 }, medium: { R: 85, S: 3.9 }, high:
 
 const hash = (i, j, k = 0) => { let h = (i * 374761393 + j * 668265263 + k * 2246822519) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 // broadleaf trees mix in lower down (valleys), conifers own the high slopes (same rule as the tile trees)
-export const broadShare = (y) => Math.max(0, Math.min(0.5, (1450 - y) / 900));
+// a stand of mostly broadleaf trees: this share fewer of them, this much bigger. Mixed woods (half or less) are as they were
+export const HARDWOOD = { FEWER: 0.36, WIDER: 1.14, FROM: [0.5, 0.8] };
+export const hardwood = (leafy) => Math.min(1, Math.max(0, (leafy - HARDWOOD.FROM[0]) / (HARDWOOD.FROM[1] - HARDWOOD.FROM[0])));
+export const broadShare = (y) => leafyShare(y);   // (where nothing better is known: src/woods.js)
 
 // Forest-floor debris on the same sites: fallen logs under canopy (LOG per site at full cover, lying where the
 // ground is clear end to end) and boulders, scattered everywhere but piling up on steep ground (scree slopes
@@ -49,7 +53,10 @@ export function plantChunk(w, ci, cj, S, C = CHUNK) {
     if (!w.clear(x, z)) continue;
     const y = w.ground(x, z), h = hash(i, j, 4);
     if (hash(i, j, 12) < dry) { const s = (0.8 + h * 0.55) * JUNIPER.SIZE; out.push(x, y - JUNIPER.SINK * s, z, s, 2); continue; }
-    out.push(x, y, z, 0.8 + h * 0.55, hash(i, j, 5) < broadShare(y) ? 1 : 0);
+    const leafy = w.leafyAt ? w.leafyAt(x, z, y) : broadShare(y), broad = hash(i, j, 5) < leafy, grown = broad ? hardwood(leafy) : 0;
+    // hardwoods stand further apart than spruces, under wider crowns
+    if (hash(i, j, 13) < HARDWOOD.FEWER * grown) continue;
+    out.push(x, y, z, (0.8 + h * 0.55) * (1 + (HARDWOOD.WIDER - 1) * grown), broad ? 1 : 0);
   }
   return { trees: new Float32Array(out), debris: new Float32Array(debris), incomplete };
 }
@@ -84,7 +91,7 @@ export class Forest {
     // full-detail trees within NEAR of the rider, the light versions (a third of the triangles) beyond
     this.near = quality.R * 0.5;
     this.meshes = [geos.coniferHero, geos.broadHero, geos.conifer, geos.broad].map((g, k) => {
-      const kind = k & 1, near = k < 2, share = (near ? 0.3 : 0.8) * (kind ? 0.55 : 1);
+      const kind = k & 1, near = k < 2, share = (near ? 0.3 : 0.8) * (kind && !w.leafyAt ? 0.55 : 1);
       const im = new THREE.InstancedMesh(g, mat, Math.ceil(max * share));
       im.count = 0; im.frustumCulled = false; im.castShadow = false; im.receiveShadow = false;
       im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -135,7 +142,7 @@ export class Forest {
   }
   rebuild(want) {
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), s = new THREE.Vector3(), col = new THREE.Color();
-    const n = [0, 0, 0, 0], drawn = [], bare = this.w.dryAt ? juniperShare(this.w.dryAt(this.cx, this.cz)) : 0;
+    const n = [0, 0, 0, 0], drawn = [], gum = this.w.tint, bare = this.w.dryAt ? juniperShare(this.w.dryAt(this.cx, this.cz)) : 0;
     this.grid.clear();
     for (const [, ci, cj] of want) {
       const ch = this.chunks.get(ci * 100003 + cj); if (!ch) continue;
@@ -149,7 +156,7 @@ export class Forest {
         s.set(sc, sc * (0.9 + Math.abs(h) * 0.25), sc); p.set(x, y - 0.3, z);
         m.compose(p, q, s); im.setMatrixAt(n[kind], m);
         const v = 0.82 + Math.abs(h) * 0.26;
-        col.setRGB(v, v * 0.98, v * (kind & 1 ? 0.9 : 1)); if (jun) col.setRGB(v * JUNIPER.TINT[0], v * JUNIPER.TINT[1], v * JUNIPER.TINT[2]);
+        col.setRGB(v, v * 0.98, v * (kind & 1 ? 0.9 : 1)); if (jun) col.setRGB(v * JUNIPER.TINT[0], v * JUNIPER.TINT[1], v * JUNIPER.TINT[2]); else if (sort && gum) col.setRGB(col.r * gum[0], col.g * gum[1], col.b * gum[2]);
         im.setColorAt(n[kind], col);
         n[kind]++; drawn.push(x, y, z, sc, sort);
         const gk = Math.floor(x / 8) * 73856093 ^ Math.floor(z / 8) * 19349663;
