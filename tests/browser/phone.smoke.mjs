@@ -34,7 +34,7 @@ const TOUCH_FOR = {
   ShiftLeft: '#stick', ShiftRight: '#stick',          // sprint: push the pad all the way up (checked below)
   ControlLeft: '#bTuck', ControlRight: '#bTuck',      // tuck: hold TUCK
   KeyM: '#mini', KeyT: '#bTrails', KeyB: '#bProf', KeyP: '#bCrew', KeyC: '#bCam',
-  KeyE: '#promptGo',                                  // ride the lift; on the lift a tap on the view skips it (checked below)
+  KeyE: '#promptGo',                                  // ride the lift; on the lift the same button skips it (checked below)
   KeyR: '#bTrails',                                   // restart the run: tap the trail in Trails (the same teleport), or Ride it again on the result card
   KeyN: '#micBtn',                                    // mute (the microphone button, on screen while voice is on)
   KeyV: '#bReplay',                                   // replay (also "Watch replay" on the result card)
@@ -436,7 +436,7 @@ try {
     await page.waitForTimeout(120);
     ok(await page.evaluate(() => !window.__dirtline.input?.tuck && !window.__dirtline.input?.sprint), view, 'sprint/tuck', 'still on after letting go');
 
-    // the lift: the prompt's button, and a tap on the view skips the ride up (the toast says so)
+    // the lift: the prompt's button, and on the way up the same button skips to the top
     const pg = await page.evaluate(() => {
       // shown and probed in one go: the frame loop hides the prompt again away from a lift
       document.getElementById('promptText').textContent = 'Creekside Gondola'; document.getElementById('prompt').classList.remove('hide');
@@ -459,16 +459,29 @@ try {
       ok(lifted.asked, view, 'lift', 'no prompt at the bottom of a lift');
       ok(lifted.on && lifted.up > 0.2 && lifted.off < 0.6, view, 'lift', `not on a carrier: ${JSON.stringify(lifted)}`);
       ok(!lifted.body && Math.abs(lifted.bike - Math.PI / 2) < 0.01, view, 'lift', 'the bike is not hung up by its front wheel');
+      // nothing to steer up there: the pad and the buttons are away, the view is free to drag, and one button skips the rest
       const spot = await page.evaluate(() => {
         // an open patch of the 3D view, clear of every control
         const W = innerWidth, H = innerHeight;
         for (let y = H * 0.35; y < H * 0.7; y += 20) for (let x = W * 0.3; x < W * 0.7; x += 20) if (document.elementFromPoint(x, y)?.id === 'c') return { x, y };
         return null;
       });
-      ok(spot, view, 'lift skip', 'no open patch of the view to tap');
-      if (spot) await page.touchscreen.tap(spot.x, spot.y);
-      await page.waitForTimeout(300);
-      ok(await page.evaluate(() => !window.__dirtline.ride.lift), view, 'lift skip', 'a tap on the view does not skip the lift');
+      ok(spot, view, 'lift look', 'no open patch of the view to drag');
+      await page.waitForFunction(() => ['stick', 'bHop', 'bTrick', 'bBrake', 'bTuck'].every((i) => getComputedStyle(document.getElementById(i)).visibility === 'hidden'), null, { timeout: 5000 }).catch(() => ok(false, view, 'lift', 'the pad and buttons are still there'));
+      const look = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => { const d = window.__dirtline, c = d.camera.position, b = d.bike.p; r({ way: Math.atan2(c.x - b.x, c.z - b.z), y: c.y - b.y }); }))));
+      for (let i = 0; i < 3; i++) if (await page.evaluate(() => { document.getElementById('bCam').click(); return /Chase/.test(document.getElementById('toast').textContent); })) break;
+      if (spot) {
+        const was = await look(), cdp = await page.context().newCDPSession(page), touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+        await touch('touchStart', spot.x, spot.y); for (let i = 1; i <= 8; i++) await touch('touchMove', spot.x + i * 15, spot.y + i * 5);
+        const now = await look(), turn = Math.abs(Math.atan2(Math.sin(now.way - was.way), Math.cos(now.way - was.way))); await touch('touchEnd');
+        ok(turn > 0.4 && turn < 1, view, 'lift look', `a drag of 120 px turned the view by ${turn.toFixed(2)}`); ok(now.y > was.y + 0.5, view, 'lift look', 'a drag down does not raise the view');
+        ok(await page.evaluate(() => !!window.__dirtline.ride.lift), view, 'lift look', 'a touch on the view ended the ride');
+      }
+      const skip = await page.evaluate(() => { const p = window.__probe('#promptGo'); return { p, text: document.getElementById('promptGo').innerText, tall: document.getElementById('promptGo').offsetHeight }; });
+      ok(!skip.p.length && /^\s*Skip to top\s*$/i.test(skip.text) && skip.tall < 50, view, 'lift skip', `${skip.p.join('; ')} ${skip.text}`);
+      await page.tap('#promptGo');   // (a slow tab gets the click a frame or two after the touch)
+      await page.waitForFunction(() => !window.__dirtline.ride.lift, null, { timeout: 5000 }).catch(() => ok(false, view, 'lift skip', 'the button does not skip the lift'));
+      await page.waitForFunction(() => getComputedStyle(document.getElementById('stick')).visibility === 'visible', null, { timeout: 5000 }).catch(() => ok(false, view, 'lift', 'the pad did not come back'));
       await page.waitForTimeout(200); ok(await page.evaluate(() => { const d = window.__dirtline, u = d.rider.userData; return u.body.visible && Math.abs(u.bike.rotation.x) < 1 && !d.world.liftLines.me; }), view, 'lift', 'not back on the bike at the top');
     }
 

@@ -93,6 +93,12 @@ test('a teleport jumps straight there instead of sliding across the mountain', (
   assert.ok(xs[xs.length - 1] > 1995);
 });
 
+test('a long lift runs faster than the teleport limit: a friend on it still glides, and lag says how late the picture is', () => {
+  const it = new Interp(), v = 140, g = (t) => ({ t, lat: LAT0, lon: LON0 + v * t / 1000 / KX, y: 1000, yaw: 0, lift: true }), xs = [];
+  for (let n = 0, t = 0; n < 4000; n += 16) { while (t + 50 <= n) { it.push(g(t), t + 50); t += 167; } const s = it.sample(n); if (n > 1500) { xs.push(toM(s).x); assert.ok(Math.abs(toM(s).x + v * s.lag / 1000 - v * (n - 50) / 1000) < 1.5, 'where they were, plus the way since'); } }
+  for (let i = 1; i < xs.length; i++) assert.ok(xs[i] - xs[i - 1] > v * 0.016 * 0.6 && xs[i] - xs[i - 1] < v * 0.016 * 1.5, `${xs[i] - xs[i - 1]} m in a frame`);
+});
+
 test('remote bikes sit on the local ground, easing in, but keep their own height when ours is off', () => {
   const st = {};
   assert.equal(groundFit(st, 1000, 1002, 0.016), 1002, 'first frame: straight onto the ground');

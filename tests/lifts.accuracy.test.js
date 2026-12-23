@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
-import { LIFT, liftKind, planLift, ropeAt, liftBody, isStation, carrier, sitter, Lifts } from '../src/lifts.js';
+import { LIFT, liftKind, planLift, ropeAt, liftBody, isStation, carrier, sitter, Lifts, rideSpeed, hang, LookRound, LOOK } from '../src/lifts.js';
 
 // a hillside with humps up to 5 m
 const hill = (x, z) => 900 - z * 0.25 + Math.sin(z / 23) * 2.5 + Math.cos(x / 17 + z / 41) * 2.5;
@@ -139,4 +139,67 @@ test('through your own eyes you are not drawn; many lifts grow the lists without
   const mine = () => spots(L, 'rider').filter((r) => Math.hypot(r[0] - at.x, r[2] - at.z) < 0.35).length; L.update(0, at.x, at.z); assert.equal(mine(), 1); L.me.eyes = true; L.update(0, at.x, at.z); assert.equal(mine(), 0); L.leave();
   let n = P.n; for (let i = 0; i < 8; i++) n += L.add(lift('chair_lift', { id: `w${i}`, pts: [{ x: i * 30 + 90, z: 0 }, { x: i * 30 + 90, z: -1200 }] }), hill).n;
   L.update(0, 0, -300); assert.equal(all(L, 'chair').length, n); assert.ok(L.sets.get('chair far').cap >= n / 2);
+});
+
+// ---- friends on the lift ----
+const kinds = ['chair_lift', 'gondola', 'cable_car'], long = (type) => lift(type, { pts: [{ x: 0, z: 0 }, { x: 60, z: -700 }, { x: 40, z: -1500 }] });
+// a friend's own game: their lift with its own phase, them riding it -> where they say they are, a little late
+const theirs = (l, off, v = rideSpeed(l.len)) => { const L = new Lifts(new THREE.Group()), P = L.add(l, hill); P.off = off; L.board(l.id, v, '#fff'); return (dt) => { const o = L.ride(dt); L.update(dt, 0, 0); return o; }; };
+
+test('a friend on a lift sits on a chair that hangs here, near where they are, and goes up smoothly', () => {
+  for (const type of kinds) for (const off of [0, 7, 19]) {
+    const l = long(type), L = new Lifts(new THREE.Group()), P = L.add(l, hill), go = theirs(l, off), v = rideSpeed(l.len); P.off = 11; let was = null, last = 0, worst = 0, t = 0;
+    for (let i = 0; ; i++) {
+      const at = go(1 / 30); if (!at) break; const g = L.hail('a', at.x, at.z, () => '#ff0000'); assert.ok(g && g.P === P); L.update(1 / 30, at.x, at.z); t += 1 / 30;
+      assert.equal(P.v, v, 'the lift runs at a ride\'s pace');
+      if (i % 15 === 0) { const near = all(L, P.kind).map((c) => Math.hypot(c[0] - g.o.x, c[1] - g.o.y, c[2] - g.o.z)); assert.ok(Math.min(...near) < 0.01, 'on a carrier'); if (P.kind === 'chair') assert.equal(spots(L, 'rider').filter((r) => Math.hypot(r[0] - g.o.x, r[2] - g.o.z) < 0.4).length, 1, 'one person on their seat'); }
+      if (was && t > 0.2) worst = Math.max(worst, Math.hypot(g.o.x - was.x, g.o.z - was.z)); was = { ...g.o }; last = Math.hypot(at.x - g.o.x, at.z - g.o.z);
+      if (t > 3) assert.ok(last < 1, `${type}: drawn ${last} m from where they are`);
+    }
+    assert.ok(worst < v / 30 + 2.2, `${type}: a step of ${worst} m`); assert.ok(t > 15);
+    L.update(0.1, 0, 0); L.update(0.1, 0, 0); assert.equal(L.guests.size, 0, 'off at the top'); assert.equal(P.v, LIFT[P.kind].v);
+  }
+});
+
+test('a late report counts from where the friend is by now', () => {
+  const l = long('chair_lift'), L = new Lifts(new THREE.Group()); L.add(l, hill); const a = L.hail('a', 30, -350, () => '#fff').at, b = L.hail('b', 30, -350, () => '#fff', 0.25).at, up = L.hail('c', 40, -1495, () => '#fff', 5);
+  assert.ok(Math.abs(b - a - rideSpeed(l.len) * 0.25) < 1e-9); assert.ok(up.at < up.P.loop.up);
+});
+
+test('off the lift, or with no lift standing there, a friend has no seat', () => {
+  const L = new Lifts(new THREE.Group()); assert.equal(L.hail('a', 0, 0, () => '#fff'), null); L.add(long('chair_lift'), hill);
+  assert.equal(L.hail('a', 300, -300, () => '#fff'), null); const g = L.hail('a', 30, -350, () => '#fff'); assert.ok(g.at > 300 && g.at < 420, `${g.at}`); assert.equal(g.o, null, 'not drawn yet');
+  assert.equal(L.hail('a', 900, 900, () => '#fff'), null); assert.equal(L.guests.size, 0); L.hail('a', 30, -350, () => '#fff'); L.clear(); assert.equal(L.guests.size, 0);
+});
+
+test('getting on just after a friend you share their chair, side by side, in both games', () => {
+  for (const type of kinds) {
+    const l = long(type), v = rideSpeed(l.len), A = new Lifts(new THREE.Group()), B = new Lifts(new THREE.Group()), PA = A.add(l, hill), PB = B.add(l, hill); PA.off = 3; PB.off = 21; const dt = 1 / 30;
+    A.board(l.id, v, '#aa0000'); let a = null, b = null; const step = () => { a = A.ride(dt); if (b !== null) { b = B.ride(dt); } if (a) B.hail('a', a.x, a.z, () => '#aa0000'); if (b) A.hail('b', b.x, b.z, () => '#0000aa'); A.update(dt, 0, 0); B.update(dt, 0, 0); };
+    for (let i = 0; i < 60; i++) step();   // two seconds behind
+    const pal = B.near(l.id); assert.equal(pal && pal.id, 'a'); const me = B.board(l.id, v, '#0000aa'); assert.equal(me.friend, 'a'); assert.ok(me.d > 30 && me.d < LIFT.JOIN * v, `${me.d}`); b = {};
+    for (let i = 0; i < 90; i++) step();
+    const inA = A.guests.get('b'), inB = B.guests.get('a'); assert.equal(inA.slot, A.me.slot, `${type}: A sees B beside them`); assert.equal(inB.slot, B.me.slot, `${type}: B sees A beside them`); assert.deepEqual([inA.seat, inB.seat], [1, 1]);
+    if (type === 'chair_lift') { const on = spots(A, 'rider').concat(spots(A, 'rider far')).filter((r) => Math.hypot(r[0] - a.x, r[2] - a.z) < 1); assert.equal(on.length, 2); assert.ok(Math.abs(Math.hypot(on[0][0] - on[1][0], on[0][2] - on[1][2]) - 0.56) < 0.01, 'two seats, side by side'); }
+  }
+  // too far up to catch: the next chair
+  const l = long('chair_lift'), L = new Lifts(new THREE.Group()); L.add(l, hill); L.hail('a', 55, -650, () => '#fff'); L.update(0, 0, 0); assert.equal(L.near(l.id), null); const me = L.board(l.id, 6, '#fff'); assert.equal(me.d, 5); assert.equal(me.friend, undefined);
+  L.leave(); const g = L.hail('a', 55, -650, () => '#fff'); L.update(0, 0, 0); assert.equal(L.board(l.id, 6, '#fff', g).slot, g.slot, 'asked for by name: wherever they are');
+});
+
+test('while you ride, a friend never moves your lift, and a cable car far from them lends no seat', () => {
+  const l = long('cable_car'), L = new Lifts(new THREE.Group()), P = L.add(l, hill); L.board(l.id, rideSpeed(l.len), '#fff'); let at = L.ride(1); const off = P.off;
+  const g = L.hail('a', 60, -700, () => '#fff'); L.update(0.1, at.x, at.z); assert.equal(P.off, off); assert.equal(g.slot, -1); assert.ok(Math.hypot(g.o.x - 60, g.o.z + 700) < LIFT.car.half + 1); assert.equal(all(L, 'car').length, P.n + 1, 'a car of their own');
+});
+
+test('a bike hangs clear of the seats, one beside another, and the rider is off it', () => {
+  const at = []; for (const kind of ['chair', 'cabin', 'car']) for (let s = 0; s < 4; s++) { const u = { body: { visible: true }, bike: new THREE.Object3D() }; hang(u, kind, s); assert.equal(u.body.visible, false); assert.ok(Math.abs(u.bike.rotation.x - Math.PI / 2) < 1e-9); const p = u.bike.position; if (kind === 'chair') assert.ok(Math.abs(p.x) > 1.3 && Math.abs(p.x) < LIFT.chair.half - 1); else assert.ok(p.z > 1.2); at.push([kind, p.x, p.z]); }
+  for (const a of at) for (const b of at) if (a !== b && a[0] === b[0]) assert.ok(Math.hypot(a[1] - b[1], a[2] - b[2]) >= 0.49);
+});
+
+test('looking round: the view follows the finger, stays put while held, and swings back a moment after', () => {
+  const L = new LookRound(); L.held = true; L.drag(100, 0); assert.ok(Math.abs(L.yaw + 100 * LOOK.PER) < 1e-9); L.drag(-100, 5000); assert.ok(Math.abs(L.yaw) < 1e-9); assert.equal(L.pitch, LOOK.UP); L.drag(0, -9999); assert.equal(L.pitch, LOOK.DOWN);
+  L.drag(-300, 0); const y = L.yaw; for (let i = 0; i < 600; i++) L.tick(1 / 60); assert.equal(L.yaw, y, 'held'); L.held = false;
+  for (let i = 0; i < 60; i++) L.tick(1 / 60); assert.equal(L.yaw, y, 'a moment'); let was = y; for (let i = 0; i < 400; i++) { L.tick(1 / 60); assert.ok(L.yaw <= was && was - L.yaw < 0.06, 'no jump'); was = L.yaw; } assert.ok(Math.abs(L.yaw) < 0.01 && Math.abs(L.pitch) < 0.01);
+  L.drag(9000, 0); assert.ok(Math.abs(L.yaw) <= Math.PI, 'the short way back');
 });
