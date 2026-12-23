@@ -14,7 +14,7 @@ export const STREW = { low: { R: 24, NEAR: 17, S: 0.85, MAX: 300, SPRIGS: 600 },
 export const CHUNK = 8, FADE = 7;     // m: planted in squares of; they shrink away over the last of the way
 export const STICK = 0, LEAVES = 1, SPRIG = 2;
 // share of sites under full canopy. LEAVES: where every tree is broadleaf. FROM..FULL: canopy where it begins, and has it all
-export const SHARE = { STICK: 0.13, LEAVES: 0.4, SPRIG: 0.85, FROM: 0.2, FULL: 0.6, STEEP: 0.6, SIDE: 0.12, LEAF_IN: 0.3 };
+export const SHARE = { STICK: 0.13, LEAVES: 0.4, SPRIG: 0.85, FROM: 0.16, FULL: 0.45, STEEP: 0.6, SIDE: 0.12, LEAF_IN: 0.3 };
 const AROUND = [[6, 0], [-6, 0], [0, 6], [0, -6]];   // m
 const BLADES = 8;                     // every piece is eight four-cornered blades, laid out in two ways
 const hash = (i, j, k = 0) => { let h = (i * 374761393 + j * 668265263 + k * 2246822519) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
@@ -29,7 +29,7 @@ export function pieceAt(r, c, leafy, drift = 1) {
 // the small plants grow in drifts a few metres across with bare floor between: 0..1 at (x, z)
 export function drift(x, z) {
   const v = Math.sin(x * 0.83 + 1.9 * Math.sin(z * 0.37)) + Math.sin(z * 0.91 + 1.7 * Math.sin(x * 0.29 + 2)) + 0.6 * Math.sin((x + z) * 0.23);
-  return clamp01((v + 0.35) / 0.9);
+  return clamp01((v + 1.1) / 1.1);
 }
 // their colours, linear: sticks from wet bark to weathered grey, leaves from tan to rust
 export function colourOf(kind, t, o = []) {
