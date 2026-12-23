@@ -8,18 +8,21 @@ import { photoGlsl } from './phototrue.js';
 import { FARF } from './spires.js';
 
 export const spireHeight = (s) => FARF.H[0] + (FARF.H[1] - FARF.H[0]) * s;
-// Outlines, as triangles of (across, up): a spruce is one tall triangle; a leafy tree a lopsided round crown of four
+// Outlines, as triangles of (across, up): a spruce is one tall triangle; a leafy tree a lopsided round crown of four,
+// a pine one lopsided triangle clear of the ground (a second one made Northstar 6% slower on a phone's graphics)
 const CROWN = [[-0.7, 0.1], [0.8, 0.13], [1.5, 0.45], [0.85, 0.8], [-0.45, 0.88], [-1.4, 0.55]];
-export const SHAPES = { spruce: [[-1, 0], [1, 0], [0, 1]], leafy: [[0, 1, 2], [0, 2, 5], [5, 2, 3], [5, 3, 4]].flat().map((k) => CROWN[k]) };
-// spots: findSpires' numbers; place(u, v, i) -> [x, y, z, leafy, size (1)] in the world, or null where no tree may stand; o: the
+export const SHAPES = { spruce: [[-1, 0], [1, 0], [0, 1]], leafy: [[0, 1, 2], [0, 2, 5], [5, 2, 3], [5, 3, 4]].flat().map((k) => CROWN[k]),
+  pine: [[-1.1, 0.26], [1.05, 0.42], [0.08, 1]] };
+const shapeOf = (kind) => (kind === 'pine' ? SHAPES.pine : kind ? SHAPES.leafy : SHAPES.spruce);
+// spots: findSpires' numbers; place(u, v, i) -> [x, y, z, kind (leafy: true, spruce: false, or 'pine'), size (1)] in the world, or null where no tree may stand; o: the
 // mesh's origin
 export function spireGeometry(spots, place, o) {
   const at = [], box = new THREE.Box3(), v = new THREE.Vector3(); let nv = 0;
-  for (let i = 0; i * 6 < spots.length; i++) { const p = place(spots[i * 6] / 65535, spots[i * 6 + 1] / 65535, i); if (p) { at.push([i, p]); nv += (p[3] ? SHAPES.leafy : SHAPES.spruce).length; } }
+  for (let i = 0; i * 6 < spots.length; i++) { const p = place(spots[i * 6] / 65535, spots[i * 6 + 1] / 65535, i); if (p) { at.push([i, p]); nv += shapeOf(p[3]).length; } }
   const pos = new Float32Array(nv * 3), tint = new Uint8Array(nv * 4), form = new Int8Array(nv * 2); let q = 0;
   for (const [i, p] of at) {
     box.expandByPoint(v.set(p[0] - o[0], p[1] - o[1], p[2] - o[2]));
-    for (const c of p[3] ? SHAPES.leafy : SHAPES.spruce) {
+    for (const c of shapeOf(p[3])) {
       pos[q * 3] = v.x; pos[q * 3 + 1] = v.y; pos[q * 3 + 2] = v.z; form[q * 2] = Math.round(c[0] * 80 * (p[4] || 1)); form[q * 2 + 1] = Math.round(c[1] * 80 * (p[4] || 1));
       for (let k = 0; k < 3; k++) tint[q * 4 + k] = spots[i * 6 + 3 + k];
       tint[q * 4 + 3] = spots[i * 6 + 2]; q++;

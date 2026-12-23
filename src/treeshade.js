@@ -14,7 +14,7 @@
 //
 // Every lit material reads it through one hook beside the cloud and terrain shadows; treeShadeAt is the JS twin.
 import * as THREE from '../vendor/three.module.min.js';
-import { SPRUCE, LEAFY, spruceRadius } from './foliage.js';
+import { SPRUCE, PINE, LEAFY, CONIFER, spruceRadius, pineRadius } from './foliage.js';
 
 export const TSH = {
   CELL: 0.5,              // m per texel
@@ -46,6 +46,8 @@ const at = (y) => [y, spruceRadius(y) * 0.95 + 0.06];
 export const CROWN = [
   { trunk: [0, SPRUCE.BASE, 0.17], disc: [at(SPRUCE.BASE), at(5), at(7.8), at(10.4), [SPRUCE.TOP, 0.06]] },
   { trunk: [0, 4.3, 0.17], disc: [[-0.85, 0.55], [-0.45, 0.9], [0, 0.95], [0.5, 0.75], [0.95, 0.35]].map(([k, r]) => [LEAFY.C[1] + k * LEAFY.R[1], r * LEAFY.R[0]]) },
+  // a pine: open between its tufts, so narrower than its outline
+  { trunk: [0, PINE.BASE, 0.2], disc: [5.2, 6.8, 8.4, 10, 11.4, 12.2].map((y) => [y, pineRadius(y) * 0.8]) },
 ];
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const sstep = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -133,7 +135,7 @@ export class OccField {
   }
   // a tree at (x, y, z) (y: ground at its foot), scale s, kind 0 conifer / 1 broadleaf, under sun (unit, toward it)
   stamp(x, y, z, s, kind, sun, ground) {
-    const C = CROWN[kind] || CROWN[0];
+    const C = CROWN[kind === 0 && CONIFER.pine ? 2 : kind] || CROWN[0];
     // sky: the crown seen from straight below, a soft disc of its widest radius
     let rmax = 0; for (const [, r] of C.disc) if (r > rmax) rmax = r;
     this.capsule(x, z, rmax * s, 1.2, x, z, rmax * s, 1.2);

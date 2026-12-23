@@ -17,6 +17,17 @@ export const REGIONS = [
   { id: 'east-asia', box: [30, 46, 120, 146], share: 0.7, line: (lat) => 1600 - 100 * (lat - 36), photo: false, green: [56, 76, 42], pines: 0.7 },
 ];
 export const regionAt = (lat, lon) => REGIONS.find(({ box: [s, n, w, e] }) => lat >= s && lat <= n && lon >= w && lon <= e) || null;
+// Where the conifers are pines and not spruce or fir: box as above, below line(lat) m. Dry western slopes under the spruce
+// (ponderosa, Jeffrey pine), the Sierra Nevada, the Mediterranean coast, New Zealand's radiata plantations, the US South.
+// broad: at most this share of broadleaf trees among them
+export const PINES = [
+  { id: 'sierra', box: [35, 41.5, -122.6, -118], line: () => 3400, broad: 0.05 },
+  { id: 'west', box: [31, 49, -122.6, -103], line: (lat) => 2400 - 110 * (lat - 37), broad: 0.08 },
+  { id: 'mediterranean', box: [34, 44.9, -9.6, 30], line: () => 900, broad: 0.5 },
+  { id: 'new-zealand', box: [-39.6, -34, 172, 179], line: () => 900, broad: 0.3 },
+  { id: 'south', box: [28, 37.6, -97, -75], line: () => 1100, broad: 1 },
+];
+export const pinesAt = (lat, lon, y) => PINES.find(({ box: [s, n, w, e], line }) => lat >= s && lat <= n && lon >= w && lon <= e && y < line(lat)) || null;
 const BLEND = 500;
 // the share of broadleaf trees at a height (m); elsewhere: they mix in in the valleys, conifers own the high slopes
 export function leafyShare(y, lat = null, lon = null) {

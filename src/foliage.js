@@ -208,6 +208,17 @@ export class Leaves {
       this.v(P, N(p.a), outer, [ua, VB, 1]); this.v(Qm, N(b), mid, [ub, vm, 1]); this.v(Q, N(b), outer, [ub, VB, 1]);
     }
   }
+  // a tuft of needles at a limb's end: n boughs bursting from its heart c like a pompom (r across, h up), each a fan of
+  // needles leaning its own way, more of them up than down, so from any side it is a ragged round brush
+  tuft(n, c, r, h, turn, inner, outer, heart, seed) {
+    const u0 = hash(seed, 31), VT = 0.09, VB = 0.488, N = (p) => [p[0] - heart[0], (p[1] - heart[1]) * 0.8 + 0.7, p[2] - heart[2]];
+    for (let k = 0; k < n; k++) {
+      const q = k + seed * 13, e = -0.35 + 1.25 * ((k * 0.618 + 0.2 + 0.3 * hash(q, 38)) % 1), a = turn + ((k + 0.5 * (hash(q, 32) - 0.5)) / n) * Math.PI * 2, j = 0.85 + 0.3 * hash(q, 37), w = 0.58 * r, lean = (hash(q, 39) - 0.5) * 1.6;
+      const ca = Math.cos(a), sa = Math.sin(a), ce = Math.cos(e), se = Math.sin(e), cl = Math.cos(lean) * w, sl = Math.sin(lean) * w, m = [c[0] + ca * ce * r * j, c[1] + se * h * j, c[2] + sa * ce * r * j];
+      const s = [-sa * cl - ca * se * sl, ce * sl, ca * cl - sa * se * sl], P = [m[0] - s[0], m[1] - s[1], m[2] - s[2]], Q = [m[0] + s[0], m[1] + s[1], m[2] + s[2]], ua = u0 + k / n, ub = u0 + (k + 1) / n;
+      this.v(c, N(c), inner, [(ua + ub) / 2, VT, 1]); this.v(Q, N(Q), outer, [ub, VB, 1]); this.v(P, N(P), outer, [ua, VB, 1]);
+    }
+  }
   // a leaf card: a square of side s centred at c facing d (unit), spun by `spin`; lit as part of the crown round
   // `heart` (not as a flat sheet). part: its part of the texture. color(p) -> rgb
   card(c, d, s, spin, part, heart, color, squash = 1) {
@@ -255,6 +266,29 @@ export function spruce(whorls, sides, droop, trunkSides = 4, core = 5) {
   }
   return L.geometry();
 }
+
+// The pine (ponderosa, Jeffrey, stone, radiata), as tall as the spruce at scale 1: a long bare trunk with orange plates of
+// bark, then an open crown of needle tufts at the ends of a few heavy limbs, widest in its upper half and round on top.
+// SHAPE: the outline's radius from BASE to TOP, as shares of R
+export const PINE = { BASE: 4.7, TOP: 12.6, R: 2.15, TRUNK: 0.23, SHAPE: [0.62, 0.95, 1, 0.86, 0.5, 0.12] };
+export const pineRadius = (y) => { if (y < PINE.BASE || y > PINE.TOP) return 0; const t = (y - PINE.BASE) / (PINE.TOP - PINE.BASE) * (PINE.SHAPE.length - 1), i = Math.min(PINE.SHAPE.length - 2, Math.floor(t)); return PINE.R * (PINE.SHAPE[i] + (PINE.SHAPE[i + 1] - PINE.SHAPE[i]) * (t - i)); };
+// tufts, boughs in each, how many have their limb drawn, size: of the tufts (fewer: bigger)
+export function pine(tufts, sides, limbs, size = 1, trunkSides = 4) {
+  const L = new Leaves(), { BASE, TOP } = PINE, H = TOP - BASE, heart = [0, BASE + H * 0.35, 0];
+  const bark = lin('#ab8a70'), barkDark = lin('#735646'), inner = lin('#2b3d22'), outer = lin('#66794a');
+  trunk(L, trunkSides, PINE.TRUNK, BASE + H * 0.45, 0.13, barkDark, bark);
+  if (trunkSides) L.tube(3, 0, BASE + H * 0.45, 0, 0.13, 0, TOP - 0.7, 0, 0, bark, barkDark, 0.3, 1);
+  for (let i = 0; i < tufts; i++) {
+    const last = i === tufts - 1, t = (i + 0.35) / tufts, r = (1.0 + 0.35 * hash(i, 33)) * size * (last ? 0.85 : 1), h = r * 0.95;
+    const y = last ? TOP - h : BASE + 0.5 + (H - 1.4) * t + (hash(i, 34) - 0.5) * 0.5, out = last ? 0 : Math.max(0.12, pineRadius(y) - r * 0.62) * (i % 3 === 2 ? 0.45 : 1), a = i * golden + hash(i, 35) * 0.5;
+    const c = [Math.cos(a) * out, y, Math.sin(a) * out], lift = 0.78 + 0.34 * t + (hash(i, 36) - 0.5) * 0.12;
+    if (i < limbs) L.tube(3, 0, y - 0.5 - out * 0.22, 0, 0.065, c[0] * 0.9, y - 0.05, c[2] * 0.9, 0.025, barkDark, barkDark, a, 1);
+    L.tuft(sides, c, r, h, a, inner.map((v) => v * lift), outer.map((v) => v * lift), heart, i);
+  }
+  return L.geometry();
+}
+// Which conifer grows in this park, for what only knows "conifer": the crown the camera and the shadows go by
+export const CONIFER = { pine: false };
 
 // The broadleaf (alder, maple, cottonwood), scale 1: a trunk forking into limbs, each holding up its own mass of
 // leaves, so the crown is lumpy and a little lopsided like a real one. LOBES: [x, y, z, radius]; C, R: the ellipsoid
@@ -308,10 +342,10 @@ export function leafyTree(cards, { lobes = LEAFY.LOBES.length, size = 1, trunkSi
 export const JUNIPER = { SIZE: 0.72, SINK: 3.6, TINT: [1.25, 1.12, 1.3] };
 
 // is (x, y, z), from the foot of a tree of scale 1, inside its drawn crown? Either kind's (a cell of the world's
-// tree grid doesn't say which): the spruce's cone with its ragged tips, or the broadleaf's round crown.
+// tree grid doesn't say which): the spruce's cone with its ragged tips (or the park's pines), or the broadleaf's round crown.
 export const CROWN_PAD = { spruce: 1.18, leafy: 0.45 };
 export function inCrown(x, y, z) {
-  const e2 = x * x + z * z, r = spruceRadius(y) * CROWN_PAD.spruce, { C, R } = LEAFY, p = CROWN_PAD.leafy;
+  const e2 = x * x + z * z, r = (CONIFER.pine ? pineRadius(y) : spruceRadius(y)) * CROWN_PAD.spruce, { C, R } = LEAFY, p = CROWN_PAD.leafy;
   return e2 < r * r || e2 / (R[0] + p) ** 2 + ((y - C[1]) / (R[1] + p)) ** 2 < 1;
 }
 
