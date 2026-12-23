@@ -19,6 +19,7 @@ import { leafLight } from './leaflight.js';
 import { Water, waterFromTile, tilesAround as waterTiles, SEA_GLSL } from './water.js';
 import { Buildings, buildingsFromTile } from './buildings.js';
 import { Bridges, planBridges, inTheWay, onRoads, BRIDGE } from './bridges.js';
+import { Lifts, isStation } from './lifts.js';
 import { Roads, roadsFromTile, ROAD_U, yellowLines, growTar } from './roads.js';
 import { tileTemplate } from './osmtiles.js';
 import { decodeTile } from './mvt.js';
@@ -512,8 +513,7 @@ export class World {
     this.ribbonMat = trailMaterial();
     this.featMat = wettenAs(jumpMaterial(), 'wood');
     this.dirtMat = wettenAs(new THREE.MeshLambertMaterial({ color: '#8a6a4a' }), 'soil');
-    this.liftGroup = new THREE.Group(); this.root.add(this.liftGroup);
-    this.liftBuilt = new Set(); this.chairs = [];
+    this.liftLines = new Lifts(this.root);
     this.stats = { tiles: 0, trees: 0 };
     this.detail = null;
     this.water = new Water(this.root); this.buildings = new Buildings(this.root); this.bridges = new Bridges(this.root); this.roads = new Roads(this.root); this.roads.dirtAt = (x, z) => this.trailDirt(x, z); this.waterEpoch = -1;
@@ -530,7 +530,7 @@ export class World {
       clear: (x, z) => {
         const n = this.index.nearest(x, z, 5, (tr) => tr.kind !== 'run');
         if (n && n.dist < n.trail.width / 2 + 1.7) return false;
-        return !this.nearLift(x, z, 7) && !(this.features && this.features.height(x, z) > 0.01) && !this.wet(x, z);
+        return !this.nearLift(x, z, 10) && !(this.features && this.features.height(x, z) > 0.01) && !this.wet(x, z);
       },
     }, quality.forest, { ...treeGeometries(), log: logGeometry(), boulder: rockGeometry() }, (edge) => treeMaterial(edge, !!quality.post)) : null;
     // rock breaking out of the steep faces around the rider (src/crags.js); none in forest (where the imagery
@@ -645,7 +645,7 @@ export class World {
     // re-dress tiles that are already up, and re-mesh them around the new trails
     this.trailsVer = (this.trailsVer || 0) + 1;
     for (const t of this.tiles.values()) if (t.mesh) { this.dressTile(t); this.queueBuild(t); }
-    this.liftBuilt.clear(); this.liftGroup.clear(); this.chairs = [];
+    this.liftLines.clear(); this.setHouses();
     this.buildLifts();
     if (this.forest) this.forest.reset();
     if (this.crags) this.crags.reset();
@@ -723,7 +723,7 @@ export class World {
       }));
       await loadClimate();
       if (this.disposed) return;
-      this.water.set({ polys, lines }); this.buildings.set(houses); ROAD_U.yellow.value = yellowLines(lon) ? 1 : 0; this.roads.set(roads); this.waterEpoch = -1;
+      this.water.set({ polys, lines }); this.houses = houses; this.setHouses(); ROAD_U.yellow.value = yellowLines(lon) ? 1 : 0; this.roads.set(roads); this.waterEpoch = -1;
       if (roads.length) growTar(this.loader);
       this.planCrossings(true);
       // what was planted before the water was known comes out of the lakes
@@ -1004,7 +1004,7 @@ export class World {
     const g = spireGeometry(raw, (u, v, i) => {
       const x = b[0] + (b[1] - b[0]) * u, z = b[2] + (b[3] - b[2]) * v;
       const y = this.terrain.ground(x, z), E = 6, sx = (this.terrain.ground(x + E, z) - y) / E, sz = (this.terrain.ground(x, z + E) - y) / E;
-      return this.water.wet(x, z) || this.nearLift(x, z, 9) ? null : dries(i) < dry ? [x, y, z, true, 0.4] : [x, y, z, species(i) < this.leafyAt(x, z, y) || (CONIFER.pine && 'pine'), 1, sx, sz];
+      return this.water.wet(x, z) || this.nearLift(x, z, 10) ? null : dries(i) < dry ? [x, y, z, true, 0.4] : [x, y, z, species(i) < this.leafyAt(x, z, y) || (CONIFER.pine && 'pine'), 1, sx, sz];
     }, o);
     const m = t.spires = new THREE.Mesh(g, this.spireMat ||= spireMaterial({ value: new Float32Array([this.q.spires.NEAR, this.q.spires.FADE]) }));
     m.position.set(...o); m.updateMatrix(); m.matrixAutoUpdate = false; m.name = 'spires'; m.renderOrder = DRAW.spires;
@@ -1024,7 +1024,7 @@ export class World {
       // keep trails, lift lines and jumps clear
       const near = this.index.nearest(x, z, 4.5, (tr) => tr.kind !== 'run');
       if (near && near.dist < near.trail.width / 2 + 1.8) continue;
-      if (this.nearLift(x, z, 7)) continue;
+      if (this.nearLift(x, z, 10)) continue;
       if (this.wet(x, z)) continue;          // dark lakes read as canopy in the photo; no trees through roofs
       let y = this.terrain.ground(x, z), sc = arr[i * 3 + 2];
       if (dries(i) < dry) { jun[n] = sp[n] = 1; sc *= JUNIPER.SIZE; y -= JUNIPER.SINK * sc; }
@@ -1542,72 +1542,25 @@ export class World {
     }
   }
 
-  // ---- lifts: towers, cables, moving chairs ----
+  // the map's buildings, without the ones that are a lift's station (src/lifts.js builds those)
+  setHouses() {
+    if (!this.houses) return;
+    const keep = this.houses.filter((b) => !isStation(this.lifts, b.outer)), key = keep.map((b) => b.id).join(); if (key === this.houseKey) return;
+    this.houseKey = key; this.buildings.set(keep); this.waterEpoch = -1;
+  }
+
+  // ---- lifts (src/lifts.js) ----
   buildLifts() {
-    for (const l of this.lifts) {
-      if (this.liftBuilt.has(l.id)) continue;
-      if (!l.pts.every((p) => this.terrain.has(p.x, p.z))) continue;
-      this.liftBuilt.add(l.id);
-      const g = new THREE.Group(), parts = [];
-      const STEEL = '#8b9099', HOUSE = '#c9c3b6', ROOF = '#4b4f57';
-      const stationG = new THREE.BoxGeometry(9, 5, 12), roofG = new THREE.BoxGeometry(10, 0.6, 13), towerG = new THREE.CylinderGeometry(0.35, 0.5, l.type === 'gondola' || l.type === 'cable_car' ? 11 : 8.5, 8), armG = new THREE.BoxGeometry(5, 0.35, 0.35);
-      const path = resample(l.pts, Math.max(40, Math.min(90, l.len / 8)));
-      const H = l.type === 'gondola' || l.type === 'cable_car' ? 11 : 8.5;
-      const top = path.map((p) => new THREE.Vector3(p.x, this.terrain.ground(p.x, p.z) + H, p.z));
-      path.forEach((p, i) => {
-        const y = this.terrain.ground(p.x, p.z);
-        if (i === 0 || i === path.length - 1) {
-          const a = path[Math.max(0, i - 1)], b = path[Math.min(path.length - 1, i + 1)], ry = Math.atan2(b.x - a.x, b.z - a.z);
-          parts.push([stationG, HOUSE, p.x, y + 2.5, p.z, ry], [roofG, ROOF, p.x, y + 5.3, p.z, ry]);
-        } else {
-          const a = path[i - 1], b = path[i + 1];
-          parts.push([towerG, STEEL, p.x, y + H / 2, p.z], [armG, STEEL, p.x, y + H, p.z, Math.atan2(b.x - a.x, b.z - a.z) + Math.PI / 2]);
-        }
-      });
-      const baked = new THREE.Mesh(bake(parts), bakedMaterial()); g.add(baked);
-      for (const x of [stationG, roofG, towerG, armG]) x.dispose();
-      // cables (up and down sides)
-      const lineMat = new THREE.LineBasicMaterial({ color: '#2a2c30' });
-      const sides = [];
-      for (const s of [-2.2, 2.2]) {
-        const pts = top.map((v, i) => { const a = path[Math.max(0, i - 1)], b = path[Math.min(path.length - 1, i + 1)]; const dx = b.x - a.x, dz = b.z - a.z, L = Math.hypot(dx, dz) || 1; return new THREE.Vector3(v.x - (dz / L) * s, v.y - 0.3, v.z + (dx / L) * s); });
-        g.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), lineMat));
-        sides.push(pts);
-      }
-      // chairs
-      const chairGeo = l.type === 'gondola' || l.type === 'cable_car' ? new THREE.BoxGeometry(1.8, 2.2, 1.8) : new THREE.BoxGeometry(2.4, 0.25, 0.8);
-      const nChairs = Math.min(80, Math.floor(l.len / 30));
-      const im = new THREE.InstancedMesh(chairGeo, new THREE.MeshLambertMaterial({ color: l.type === 'gondola' ? '#d23b2f' : '#30343a' }), nChairs * 2);
-      g.add(im);
-      this.chairs.push({ im, sides, n: nChairs, len: l.len, t: 0, hang: l.type === 'gondola' || l.type === 'cable_car' ? 2.6 : 2.0 });
-      this.liftGroup.add(g);
-      l.cable = sides[0];
-    }
+    for (const l of this.lifts) if (!this.liftLines.has(l.id) && l.pts.every((p) => this.terrain.has(p.x, p.z))) this.liftLines.add(l, (x, z) => this.terrain.ground(x, z));
   }
   animate(dt) {
     wind.value += dt;
-    const m = new THREE.Matrix4(), p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3(1, 1, 1);
-    for (const c of this.chairs) {
-      c.t += dt * 4.5;
-      let k = 0;
-      for (let side = 0; side < 2; side++) {
-        const pts = c.sides[side];
-        const total = polyLen3(pts);
-        for (let i = 0; i < c.n; i++) {
-          let d = ((c.t + (i * total) / c.n) % total);
-          if (side) d = total - d;
-          at3(pts, d, p);
-          p.y -= c.hang;
-          m.compose(p, q, s); c.im.setMatrixAt(k++, m);
-        }
-      }
-      c.im.instanceMatrix.needsUpdate = true;
-    }
+    const f = this.focus; if (f) this.liftLines.update(dt, f.x, f.z);
   }
 
   dispose() {
     this.disposed = true;
-    this.water.dispose(); this.buildings.dispose(); this.bridges.dispose(); this.roads.dispose();
+    this.water.dispose(); this.buildings.dispose(); this.bridges.dispose(); this.roads.dispose(); this.liftLines.dispose();
     if (this.forest) this.forest.dispose();
     if (this.crags) this.crags.dispose();
     if (this.rocks) this.rocks.dispose();
@@ -1636,10 +1589,4 @@ export function resample(pts, step) {
   if (Math.hypot(last.x - pl.x, last.z - pl.z) > 0.2) out.push({ x: last.x, z: last.z });
   return out;
 }
-function polyLen3(pts) { let L = 0; for (let i = 1; i < pts.length; i++) L += pts[i].distanceTo(pts[i - 1]); return L; }
-function at3(pts, d, out) {
-  for (let i = 1; i < pts.length; i++) { const L = pts[i].distanceTo(pts[i - 1]); if (d <= L) return out.lerpVectors(pts[i - 1], pts[i], L ? d / L : 0); d -= L; }
-  return out.copy(pts[pts.length - 1]);
-}
-
 export { DIFF, UNRATED, pointAt };

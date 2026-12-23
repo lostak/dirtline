@@ -1,0 +1,142 @@
+// The ski lifts (src/lifts.js): where the towers and the rope stand, that nothing hanging on it touches the ground, that
+// the chairs keep their distance, and that a ride takes you from the bottom to the top.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from '../vendor/three.module.min.js';
+import { LIFT, liftKind, planLift, ropeAt, liftBody, isStation, carrier, sitter, Lifts } from '../src/lifts.js';
+
+// a hillside with humps up to 5 m
+const hill = (x, z) => 900 - z * 0.25 + Math.sin(z / 23) * 2.5 + Math.cos(x / 17 + z / 41) * 2.5;
+const lift = (type = 'chair_lift', o = {}) => { const pts = o.pts || [{ x: 0, z: 0 }, { x: 60, z: -400 }, { x: 40, z: -1200 }]; let len = 0; for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z); return { id: o.id || 'way/7', type, pts, len }; };
+const TYPES = ['chair_lift', 'gondola', 'cable_car', 'drag_lift'];
+const each = (P, step, f) => { const o = {}; for (let d = 0; d < P.loop.len; d += step) { ropeAt(P.loop, d, o); f(o, d); } };
+
+test('what the map calls it decides what hangs on it', () => {
+  assert.deepEqual(['chair_lift', 'gondola', 'mixed_lift', 'cable_car', 't-bar', 'j-bar', 'platter', 'drag_lift', 'rope_tow', 'magic_carpet', undefined].map(liftKind),
+    ['chair', 'cabin', 'chair', 'car', 'drag', 'drag', 'drag', 'drag', 'drag', 'drag', 'chair']);
+});
+
+test('towers stand on the ground, a sensible way apart, stations at both ends, the way up first', () => {
+  for (const type of TYPES) for (const rev of [false, true]) {
+    const l = lift(type); if (rev) l.pts = l.pts.slice().reverse();
+    const T = planLift(l, hill).towers, K = LIFT[liftKind(type)];
+    assert.ok(T[0].g < T[T.length - 1].g, 'bottom first'); assert.deepEqual(T.map((t) => t.end), T.map((_, i) => i === 0 || i === T.length - 1));
+    T.forEach((t, i) => {
+      assert.equal(t.g, hill(t.x, t.z)); assert.ok(Math.abs(Math.hypot(t.dx, t.dz) - 1) < 1e-9);
+      if (t.end) assert.ok(t.y >= t.g + K.low && t.y < t.g + K.low + 5); else assert.ok(t.y - t.g >= K.H - 1e-9 && t.y - t.g <= K.H * 2.2 + 1e-9);
+      if (i) { const d = Math.hypot(t.x - T[i - 1].x, t.z - T[i - 1].z); assert.ok(d > 40 && d < 110, `${d} m apart`); }
+    });
+    for (const p of l.pts) assert.ok(T.some((t) => Math.hypot(t.x - p.x, t.z - p.z) < 1e-9), 'mapped corners keep a tower');
+  }
+});
+
+test('the rope is one closed loop: up on the right, down on the left, sagging between towers', () => {
+  for (const type of TYPES) {
+    const P = planLift(lift(type), hill), { p, s, len, up } = P.loop, n = p.length / 3, K = LIFT[P.kind];
+    assert.deepEqual(p.slice(0, 3), p.slice(-3)); assert.equal(s.length, n); assert.equal(s[n - 1], len);
+    for (let i = 1; i < n; i++) assert.ok(s[i] > s[i - 1] && s[i] - s[i - 1] < 30, `piece ${i}: ${s[i] - s[i - 1]}`);
+    assert.ok(Math.abs(up - len / 2) < len * 0.02 + 10, `${up} of ${len} goes up`);
+    // on the towers, half a gauge to the right of the way up
+    const T = P.towers; T.forEach((t, i) => { const k = i * 6 * 3; assert.ok(Math.hypot(p[k] - (t.x - t.dz * K.half), p[k + 1] - t.y, p[k + 2] - (t.z + t.dx * K.half)) < 1e-9); });
+    for (let i = 1; i < T.length; i++) { const k = (i * 6 - 3) * 3, sag = (T[i].y + T[i - 1].y) / 2 - p[k + 1], d = Math.hypot(p[k + 9] - p[k - 9], p[k + 11] - p[k - 7]); assert.ok(sag > d * 0.006 && sag < d * 0.03, `${sag} m over ${d}`); }
+  }
+});
+
+test('nothing that hangs there touches the ground, on humps too', () => {
+  for (const type of TYPES) {
+    const P = planLift(lift(type), hill), K = LIFT[P.kind], ends = [P.towers[0], P.towers[P.towers.length - 1]]; let low = Infinity;
+    each(P, 2, (o) => { const out = Math.min(...ends.map((e) => Math.hypot(o.x - e.x, o.z - e.z))); const free = o.y - K.hang - hill(o.x, o.z); low = Math.min(low, free); if (out > 30) assert.ok(free > K.clear * 0.6, `${type}: ${free.toFixed(2)} m, ${out.toFixed(0)} m out`); });
+    assert.ok(low > 0, `${type}: lowest ${low}`);
+  }
+});
+
+test('ropeAt walks the rope evenly, and going on from an earlier point gives the same place', () => {
+  const { loop } = planLift(lift(), hill), o = {}, q = {}; let from = 0, was = null;
+  for (let d = 0; d <= loop.len; d += 1) {
+    from = ropeAt(loop, d, o, from); ropeAt(loop, d, q); assert.deepEqual(o, q); assert.ok(Math.abs(Math.hypot(o.dx, o.dz) - 1) < 1e-9);
+    if (was) { const m = Math.hypot(o.x - was.x, o.y - was.y, o.z - was.z); assert.ok(m <= 1 + 1e-6 && m > 0.7, `${m} m at ${d}`); } was = { ...o };
+  }
+});
+
+test('shapes: real sizes, faces turned outwards, a seat under the sitter, few faces far off', () => {
+  const size = (g) => { g.computeBoundingBox(); return g.boundingBox; };
+  for (const [kind, w, h] of [['chair', 2.4, 3], ['cabin', 2, 3.9], ['car', 3.4, 7], ['drag', 0.9, 3]]) {
+    const g = carrier(kind).geometry(), b = size(g), f = carrier(kind, true).geometry(), fb = size(f);
+    assert.ok(Math.abs(b.max.x - b.min.x - w) < 0.25, `${kind} ${b.max.x - b.min.x} m wide`); assert.ok(Math.abs(-b.min.y - h) < 0.15, `${kind} hangs ${-b.min.y}`); assert.ok(-b.min.y <= LIFT[kind].hang + 0.1);
+    assert.ok(Math.abs(fb.min.y - b.min.y) < 0.15, `${kind} far reaches as low`); assert.ok(f.attributes.position.count <= 200 && f.attributes.position.count * 3 < g.attributes.position.count);
+    for (const a of [g, f]) { assert.ok(a.attributes.normal && a.attributes.tinted.count === a.attributes.position.count); assert.ok([...a.attributes.position.array, ...a.attributes.normal.array].every(Number.isFinite)); }
+  }
+  // the cabin's walls are seen from outside
+  const g = carrier('cabin').geometry(), p = g.attributes.position, n = g.attributes.normal; let out = 0, all = 0;
+  for (let i = 0; i < p.count; i++) if (p.getY(i) < -2.2 && p.getY(i) > -3.5 && Math.abs(p.getX(i)) > 0.8 && Math.abs(p.getX(i)) < 0.99) { all++; if (n.getX(i) * p.getX(i) + n.getZ(i) * p.getZ(i) > 0) out++; }
+  assert.ok(all > 20 && out > all * 0.9, `${out} of ${all}`);
+  const s = size(sitter().geometry()); assert.ok(s.min.y > -3.4 && s.max.y < -1.8 && s.max.x < 0.4);
+});
+
+test('the towers and stations reach from under the ground to the rope', () => {
+  const P = planLift(lift(), hill), g = liftBody(P), p = g.attributes.position;
+  for (const t of P.towers) { let lo = Infinity, hi = -Infinity; for (let i = 0; i < p.count; i++) if (Math.hypot(p.getX(i) - t.x, p.getZ(i) - t.z) < 9) { lo = Math.min(lo, p.getY(i)); hi = Math.max(hi, p.getY(i)); } assert.ok(lo < t.g - 0.4 && hi > t.y && hi < t.y + 4, `${lo - t.g} ${hi - t.y}`); }
+});
+
+test('the wheels under the rope: on both sides of the towers near you, tipped along the rope, and a tower stays cheap', () => {
+  const L = new Lifts(new THREE.Group()), P = L.add(lift(), hill), T = P.towers.slice(1, -1), me = T[3]; L.update(0, me.x, me.z);
+  const w = L.sets.get('chair wheels'), near = T.filter((t) => Math.hypot(t.x - me.x, t.z - me.z) < LIFT.WHEELS); assert.equal(w.im.count, near.length); assert.ok(near.length < T.length);
+  const i = near.indexOf(me), m = new THREE.Matrix4().fromArray(w.im.instanceMatrix.array, i * 16);
+  for (const h of [-1, 1]) for (const z of [-1, 1]) { const p = new THREE.Vector3(h * LIFT.chair.half, 0.04, z).applyMatrix4(m), rope = me.y + z * me.tip; assert.ok(Math.abs(p.y - rope) < 0.05, `${p.y - rope}`); assert.ok(Math.abs(Math.hypot(p.x - me.x, p.z - me.z) - Math.hypot(LIFT.chair.half, 1)) < 1e-3); }
+  assert.ok(P.towers.every((t) => t.tip > -0.1), 'the line climbs'); const tris = liftBody(P).attributes.position.count / 3; assert.ok(tris < T.length * 50 + 2 * 420, `${tris} faces for ${T.length} towers`);
+});
+
+test('a mapped building that is the lift\'s station gives way to ours; hotels, halls and neighbours stay', () => {
+  const l = [lift('chair_lift', { pts: [{ x: 100, z: 50 }, { x: 100, z: -900 }] })], box = (x, z, w, d) => [[x - w / 2, z - d / 2], [x + w / 2, z - d / 2], [x + w / 2, z + d / 2], [x - w / 2, z + d / 2]];
+  assert.equal(isStation(l, box(100, 50, 9, 14)), true, 'round the wheel'); assert.equal(isStation(l, box(100, -897, 9, 14)), true, 'at the top'); assert.equal(isStation(l, box(104, 47, 10, 6).reverse()), true, 'half over it, drawn the other way round');
+  assert.equal(isStation(l, box(101, 48, 2, 2)), true, 'a hut under the roof'); assert.equal(isStation(l, box(100, 50, 40, 60)), false, 'a hall'); assert.equal(isStation(l, box(114, 50, 9, 9)), false, 'next door'); assert.equal(isStation(l, box(100, -400, 9, 9)), false, 'under the line'); assert.equal(isStation([], box(100, 50, 9, 9)), false);
+});
+
+test('on a steep slope a station\'s slab reaches down into the ground all round', () => {
+  const steep = (x, z) => 500 - z * 0.55, P = planLift(lift('gondola'), steep), p = liftBody(P).attributes.position, t = P.towers[0];
+  let lo = Infinity; for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i); if (Math.hypot(x - t.x, z - t.z) < 14) lo = Math.min(lo, p.getY(i)); }
+  const down = Math.min(...[-10, 0, 10].map((x) => steep(t.x + x, t.z + 6.3))); assert.ok(lo < down, `${lo} against ${down}`); assert.ok(lo > down - 5);
+});
+
+// where the instances of a shape stand
+const spots = (L, name) => { const s = L.sets.get(name), a = []; if (s) for (let i = 0; i < s.im.count; i++) a.push([...s.im.instanceMatrix.array.slice(i * 16 + 12, i * 16 + 15)]); return a; };
+const all = (L, kind) => [...spots(L, kind), ...spots(L, `${kind} far`)];
+
+test('chairs: evenly spaced on the rope, moving at the lift\'s pace, in full only near you, none when far away', () => {
+  const root = new THREE.Group(), L = new Lifts(root), P = L.add(lift(), hill);
+  L.update(0, 0, 0); const a = all(L, 'chair'); assert.equal(a.length, P.n); assert.ok(Math.abs(P.loop.len / P.n - LIFT.chair.gap) < 2);
+  for (const c of spots(L, 'chair')) assert.ok(Math.hypot(c[0], c[2]) <= LIFT.NEAR + 1e-3); for (const c of spots(L, 'chair far')) assert.ok(Math.hypot(c[0], c[2]) > LIFT.NEAR - 1e-3);
+  const riders = all(L, 'rider').length; assert.ok(riders > P.n * 0.08 && riders < P.n * 0.6, `${riders} riders on ${P.n} chairs`);
+  // each one has moved v * dt
+  const off = P.off; L.update(0.5, 0, 0); assert.ok(Math.abs(P.off - off - LIFT.chair.v * 0.5) < 1e-9);
+  for (const c of all(L, 'chair')) { const m = Math.min(...a.map((q) => Math.hypot(q[0] - c[0], q[1] - c[1], q[2] - c[2]))); assert.ok(m < 2.3 && m > 1.4, `${m}`); }
+  L.update(0, 9000, 9000); assert.equal(all(L, 'chair').length, 0);
+  L.clear(); assert.equal(L.has('way/7'), false); assert.equal(root.children.filter((c) => c.name === 'lift' || c.name === 'rope').length, 0); L.dispose(); assert.equal(root.children.length, 0);
+});
+
+test('a chair keeps its riders all the way up, and nobody rides down', () => {
+  const L = new Lifts(new THREE.Group()), P = L.add(lift(), hill), o = {};
+  for (let t = 0; t < 400; t++) { L.update(1, 0, 0); for (const r of all(L, 'rider')) { let best = Infinity, at = 0; for (let d = 0; d < P.loop.len; d += 4) { ropeAt(P.loop, d, o); const m = Math.hypot(o.x - r[0], o.z - r[2]); if (m < best) { best = m; at = d; } } assert.ok(at < P.loop.up + 5, `${at}`); } t += 39; }
+});
+
+test('riding: you get on at the bottom, every step is smooth, you get off at the top, and the lift slows again', () => {
+  for (const type of TYPES) {
+    const L = new Lifts(new THREE.Group()), l = lift(type), P = L.add(l, hill), v = l.len / 22, bottom = P.towers[0], top = P.towers[P.towers.length - 1];
+    assert.equal(L.board('nope', 5, '#fff'), null); assert.equal(L.ride(0.1), null);
+    const me = L.board(l.id, v, '#123456'); let was = L.ride(0), t = 0; assert.ok(Math.hypot(was.x - bottom.x, was.z - bottom.z) < 10);
+    for (;;) {
+      const o = L.ride(1 / 60); L.update(1 / 60, was.x, was.z); if (!o) break; t += 1 / 60; const m = Math.hypot(o.x - was.x, o.y - was.y, o.z - was.z); assert.ok(m <= v / 60 + 1e-6, `${m}`);
+      if (t % 1 < 1 / 60) { const near = all(L, P.kind).map((c) => Math.hypot(c[0] - o.x, c[1] - o.y, c[2] - o.z)); assert.ok(Math.min(...near) < 0.01, `a carrier hangs where you sit (${Math.min(...near)})`); if (type === 'chair_lift') assert.ok(spots(L, 'rider').some((r) => Math.hypot(r[0] - o.x, r[2] - o.z) < 0.35), 'and you are on it'); }
+      was = o;
+    }
+    assert.ok(Math.hypot(was.x - top.x, was.z - top.z) < 6, `${type}: off ${Math.hypot(was.x - top.x, was.z - top.z)} m from the top`); assert.ok(t > 20 && t < 26, `${t} s`);
+    assert.equal(L.me, me); L.leave(); assert.equal(L.me, null); assert.equal(P.v, LIFT[P.kind].v);
+  }
+});
+
+test('through your own eyes you are not drawn; many lifts grow the lists without losing any', () => {
+  const L = new Lifts(new THREE.Group()), P = L.add(lift(), hill); L.board('way/7', 5, '#fff'); const at = L.ride(0.1);
+  const mine = () => spots(L, 'rider').filter((r) => Math.hypot(r[0] - at.x, r[2] - at.z) < 0.35).length; L.update(0, at.x, at.z); assert.equal(mine(), 1); L.me.eyes = true; L.update(0, at.x, at.z); assert.equal(mine(), 0); L.leave();
+  let n = P.n; for (let i = 0; i < 8; i++) n += L.add(lift('chair_lift', { id: `w${i}`, pts: [{ x: i * 30 + 90, z: 0 }, { x: i * 30 + 90, z: -1200 }] }), hill).n;
+  L.update(0, 0, -300); assert.equal(all(L, 'chair').length, n); assert.ok(L.sets.get('chair far').cap >= n / 2);
+});
