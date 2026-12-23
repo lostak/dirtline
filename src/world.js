@@ -10,7 +10,7 @@ import { FARF, spireBlocks } from './spires.js';
 import { coastal, SEA } from './heights.js';
 import { spireGeometry, spireMaterial, growCards } from './farforest.js';
 import { SOIL_U, soilSum, dirtTint, easeSoil } from './soil.js';
-import { swardTexture, setGrain, growSward } from './sward.js';
+import { swardTexture, setGrain, growSward, rockTexture, growRock } from './sward.js';
 import { SWARD } from './sward-paint.js';
 import { TERRAIN_URL, IMAGERY, tileUrl, fetchTimeout } from './loader.js';
 import { cutsFor, tileBox } from './baked.js';
@@ -521,7 +521,7 @@ export class World {
     this.far = new Map(); this.fstore = new Terrain(frame, FARV.Z); this.fcenter = null;
     this.farRoot = new THREE.Group(); this.farRoot.visible = false;
     this.farHole = { value: new THREE.Vector4(1, 1, -1, -1) };
-    this.center = null; this.disposed = false; SOIL_U.value.fill(1); STONE_MAP.value = detailTexture(); unseen([]);
+    this.center = null; this.disposed = false; SOIL_U.value.fill(1); STONE_MAP.value = rockTexture(); unseen([]);
     this.woods = frame ? regionAt(frame.lat0, frame.lon0) : null;   // which woods grow here
     this.treeMat = treeMaterial(null, !!quality.post);
     this.ribbonMat = trailMaterial();
@@ -1018,7 +1018,7 @@ export class World {
         if (r.leaf !== undefined) { t.leaf = r.leaf; t.winter = r.leaf ? winterOf(r.leaf) : 0; }
         if (r.canopy) { t.canopy = r.canopy; this.rootsHere(t); }
         if (r.cover) { t.cover = r.cover; t.soil = soilSum(r.cover); this.soilWant = null; for (const ch of t.dress || []) for (const g of ch.geo) if (g && g.feat) this.growTurf(g.feat); }
-        growSward(this.loader); if (this.q.spires) growCards(this.loader);
+        growSward(this.loader); growRock(this.loader); if (this.q.spires) growCards(this.loader);
         this.chooseConifer(t);
         t.spiresDue = !!(r.spires && r.spires.length) || !!t.spiresDue;   // on its way: the trees it stands in for never show
         if (r.trees && r.trees.length) this.plantTrees(t, r.trees);

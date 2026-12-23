@@ -3,6 +3,7 @@ import { findTrees, groundTint, canopyGrid, coverGrid } from './decode.js';
 import { findSpires } from './spires.js';
 import { markFields } from './fields.js';
 import { paintSward } from './sward-paint.js';
+import { paintRock } from './rock-paint.js';
 import { paintCards } from './farpaint.js';
 import { paintTar } from './tarpaint.js';
 import { decodePng } from './png.js';
@@ -99,6 +100,7 @@ async function readHeights(url) {
 }
 
 async function mainThread(job) {
+  if (job.kind === 'rock') return { ok: true, px: paintRock() };
   if (job.kind === 'sward') return { ok: true, px: paintSward(undefined, undefined, undefined, job.light) };
   if (job.kind === 'cards') return { ok: true, px: paintCards() };
   if (job.kind === 'tar') return { ok: true, px: paintTar() };

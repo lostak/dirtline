@@ -1,6 +1,7 @@
 // The painted ground grain (src/sward-paint.js) as a texture.
 import * as THREE from '../vendor/three.module.min.js';
 import { SWARD, NOON } from './sward-paint.js';
+import { ROCK } from './rock-paint.js';
 
 // The texture starts plain (a half everywhere: the photo as it is) and the tile worker paints it once the ride is under
 // way, so it costs the loading screen nothing.
@@ -15,11 +16,18 @@ export function growSward(loader) {
   if (busy || !relit(lit, want)) return; busy = true; const light = want;
   loader.request({ kind: 'sward', urgent: true, light }).then((r) => { busy = false; if (r.ok) { const t = swardTexture(); t.image.data = r.px; t.needsUpdate = true; lit = light; } });
 }
-export function swardTexture() {
-  if (tex) return tex;
-  const N = SWARD.SIZE, plain = new Uint8Array(N * N * 4).fill(128); for (let i = 3; i < plain.length; i += 4) plain[i] = 0;
-  tex = new THREE.DataTexture(plain, N, N);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.generateMipmaps = true; tex.anisotropy = 1; tex.colorSpace = THREE.NoColorSpace; tex.needsUpdate = true;
-  return tex;
+// The rock's face (src/rock-paint.js), the same way; there is no light in it, so once is enough.
+let rock = null, asked = false;
+export function growRock(loader) {
+  if (asked) return; asked = true;
+  loader.request({ kind: 'rock', urgent: true }).then((r) => { if (r.ok) { const t = rockTexture(); t.image.data = r.px; t.needsUpdate = true; } else asked = false; });
 }
+function plain(N, alpha, green) {
+  const px = new Uint8Array(N * N * 4).fill(128); for (let i = 0; i < px.length; i += 4) { px[i + 1] = green; px[i + 3] = alpha; }
+  const t = new THREE.DataTexture(px, N, N);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = true; t.anisotropy = 1; t.colorSpace = THREE.NoColorSpace; t.needsUpdate = true;
+  return t;
+}
+export const rockTexture = () => (rock ||= plain(ROCK.SIZE, 255, 0));
+export const swardTexture = () => (tex ||= plain(SWARD.SIZE, 0, 128));

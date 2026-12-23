@@ -6,7 +6,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { wettenAs } from './rain.js';
 import { rockColor } from './cliff.js';
-import { stoneLook, wornNormals } from './rocks.js';
+import { stoneLook, wornNormals, faceWays } from './rocks.js';
 import { photoAlbedo, srgbToLinear } from './phototrue.js';
 
 export const CRAGS = {
@@ -62,7 +62,7 @@ export function cragGeometry(detail = 1) {
   const col = new Float32Array(P.count * 3);
   for (let i = 0; i < P.count; i++) { const v = 0.7 + 0.3 * Math.max(0, Math.min(1, (P.getY(i) + 0.4) / 1.0)); col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = v; }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  return g;
+  return faceWays(g);
 }
 
 export class Crags {
