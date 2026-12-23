@@ -8,7 +8,7 @@ import { CROWN } from '../src/treeshade.js';
 
 const G = treeGeometries(), tris = (g) => g.attributes.position.count / 3;
 const verts = (g) => { const P = g.attributes.position, F = g.attributes.aFol; return Array.from({ length: P.count }, (_, i) => ({ x: P.getX(i), y: P.getY(i), z: P.getZ(i), u: F.getX(i), v: F.getY(i), k: F.getZ(i) })); };
-const REGIONS = { needle: FOL.NEEDLE, leaf: FOL.LEAF, fern: FOL.FERN };
+const REGIONS = { needle: FOL.NEEDLE, leaf: FOL.LEAF, fern: FOL.FERN, burst: FOL.BURST };
 
 test('texture: far away a branch keeps as much leaf as close up (no crowns thinning to twigs or filling in solid)', () => {
   const L = foliageLevels();
@@ -33,6 +33,20 @@ test('needles: each one says which way it points, and splits into strands that w
   assert.ok(NEEDLES.FADE[0] >= 0.5 && NEEDLES.FADE[1] < 2.5 && NEEDLES.STRANDS / 2 * NEEDLES.FADE[1] < 1, 'gone before a strand is thinner than a pixel');
   const sh = { uniforms: {}, vertexShader: '#include <common>\n#include <begin_vertex>', fragmentShader: '#include <common>\n#include <color_fragment>\n#include <normal_fragment_begin>' }; wearFoliage(sh);
   const at = sh.fragmentShader.indexOf('float strand'); assert.ok(at > 0 && at < sh.fragmentShader.indexOf('seeHole(vFogV) >'), 'before the window that keeps the rider in sight');
+});
+
+test('pine tufts: painted as brushes of separate needles, lit on top, with sky between them', () => {
+  const px = foliageLevels()[0].data, n = FOL.SIZE, [x0, y0, x1, y1] = FOL.BURST.map((v) => v * n), at = (x, y) => (y * n + x) * 4;
+  for (const c of [0, 1]) {
+    const lo = y0 + c * (y1 - y0) / 2, hi = lo + (y1 - y0) / 2; let runs = 0, top = 0, tn = 0, low = 0, ln = 0, edge = 0;
+    for (let y = lo; y < hi; y++) for (let x = x0; x < x1; x++) {
+      const on = px[at(x, y) + 3] > 127; if (on && x > x0 && px[at(x - 1, y) + 3] <= 127) runs++;
+      if (on && (x === x0 || x === x1 - 1 || y === lo || y === hi - 1)) edge++;
+      if (on) { if (y > (lo + hi) / 2 + 12) { top += px[at(x, y)]; tn++; } else if (y < (lo + hi) / 2 - 12) { low += px[at(x, y)]; ln++; } }
+    }
+    assert.equal(edge, 0, 'a brush keeps clear of its neighbour'); assert.ok(runs / (hi - lo) > 3, `${(runs / (hi - lo)).toFixed(1)} separate needles a row`);
+    assert.ok(top / tn > low / ln * 1.25, `top ${(top / tn).toFixed(0)}, underside ${(low / ln).toFixed(0)}`);
+  }
 });
 
 test('texture: the needle strip wraps round a whorl without a seam', () => {
@@ -120,13 +134,13 @@ test('keeping the rider in sight: branches in the way dissolve, the forest besid
   for (const v of [WINDOW.IN, WINDOW.OUT, ...WINDOW.END, ...WINDOW.LENS, 1 - WINDOW.KEEP]) assert.ok(SEE_GLSL.includes(v.toFixed(2)), `${v}`);
 });
 
-test('flat sprays seen edge-on thin away; needles, fronds and bark never do', () => {
+test('flat sprays and pine tufts seen edge-on thin away; needles, fronds and bark never do', () => {
   const sh = { uniforms: {}, vertexShader: '#include <common>\n#include <begin_vertex>', fragmentShader: '#include <common>\n#include <color_fragment>\n#include <normal_fragment_begin>' };
   wearFoliage(sh);
-  const m = sh.fragmentShader.match(/if \(leafy > 0\.5 && vFol\.x < ([\d.]+) && vFol\.y > ([\d.]+)\) \{[^}]*diffuseColor\.a \*= smoothstep\(([\d.]+), ([\d.]+), turnV\)/);
-  assert.ok(m); const [u, v, a, b] = m.slice(1).map(Number); assert.deepEqual([a, b], LOOK.EDGE_ON);
-  const hit = (q) => q.k === 1 && q.u < u && q.v > v;
-  assert.ok(verts(G.broadHero).filter((q) => q.k === 1).every(hit) && !verts(G.coniferHero).some(hit) && !verts(fernGeometry()).some(hit));
+  const m = sh.fragmentShader.match(/if \(leafy > 0\.5 && \(vFol\.x < ([\d.]+) \|\| vFol\.x > ([\d.]+)\) && vFol\.y > ([\d.]+)\) \{[^}]*diffuseColor\.a \*= smoothstep\(([\d.]+), ([\d.]+), turnV\)/);
+  assert.ok(m); const [u, w, v, a, b] = m.slice(1).map(Number); assert.deepEqual([a, b], LOOK.EDGE_ON);
+  const hit = (q) => q.k === 1 && (q.u < u || q.u > w) && q.v > v;
+  assert.ok(verts(G.broadHero).filter((q) => q.k === 1).every(hit) && !verts(G.coniferHero).some(hit) && !verts(fernGeometry()).some(hit) && verts(treeGeometries(true).coniferHero).filter((q) => q.k === 1).every(hit));
   // only a spray within ~10 degrees of edge-on starts to go: a crown keeps its fullness
   assert.ok(Math.asin(a) * 57.3 < 8 && Math.asin(b) * 57.3 < 20, 'edge-on only');
   assert.ok(FOL.CUT > 0 && sh.fragmentShader.indexOf('turnV') < sh.fragmentShader.indexOf('seeDots(gl_FragCoord.xy)) diffuseColor.a'));

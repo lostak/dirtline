@@ -276,7 +276,7 @@ function logGeometry() { return logGeo || (logGeo = new THREE.CylinderGeometry(1
 export function treeGeometries(pines = CONIFER.pine) {
   const T = spruceGeometries(); if (!pines) return T;
   // the same slots with pines in them: no more kinds, so no more draw calls
-  return (pineGeos ||= { ...T, coniferHero: pine(16, 6, 8, 1.04, 5), conifer: pine(7, 6, 0, 1.38, 3), coniferLo: pine(5, 5, 0, 1.35, 0), coniferFar: farPine() });
+  return (pineGeos ||= { ...T, coniferHero: pine(19, 3, 11, 1.04, 5), conifer: pine(9, 2, 0, 1.34, 3), coniferLo: pine(5, 2, 0, 1.5, 0), coniferFar: farPine() });
 }
 function spruceGeometries() {
   if (treeGeos) return treeGeos;
@@ -343,12 +343,12 @@ export function treeMaterial(edge = null, smooth = false) {
           * (${TREE_GLOW.EDGE.toFixed(2)} + ${(1 - TREE_GLOW.EDGE).toFixed(2)} * (1.0 - abs(dot(normal, geometryViewDir))) * (1.0 - abs(dot(normal, geometryViewDir))));
         #if NUM_HEMI_LIGHTS > 0
           tThru = tThru * ${LEAF_THRU.SUN.toFixed(2)} + hemisphereLights[0].skyColor * treeSS.y * ${LEAF_THRU.SKY.toFixed(2)} * (0.5 - 0.5 * dot(normal, hemisphereLights[0].direction));
-          outgoingLight += tThru * diffuseColor.rgb * vec3(${LEAF_THRU.TINT.map((v) => v.toFixed(2)).join(', ')}) * RECIPROCAL_PI * leafy * (vFol.y < ${FOL.NEEDLE[3].toFixed(2)} ? ${LEAF_THRU.NEEDLE.toFixed(2)} : 1.0);
+          outgoingLight += tThru * diffuseColor.rgb * vec3(${LEAF_THRU.TINT.map((v) => v.toFixed(2)).join(', ')}) * RECIPROCAL_PI * leafy * (vFol.y < ${FOL.NEEDLE[3].toFixed(2)} || vFol.x > ${FOL.BURST[0].toFixed(2)} ? ${LEAF_THRU.NEEDLE.toFixed(2)} : 1.0);
         #endif
         #include <opaque_fragment>`);
     leafLight(sh);
   };
-  m.customProgramCacheKey = () => (edge ? 'dirtline-tree7-edge' : 'dirtline-tree7');
+  m.customProgramCacheKey = () => (edge ? 'dirtline-tree8-edge' : 'dirtline-tree8');
   return m;
 }
 
