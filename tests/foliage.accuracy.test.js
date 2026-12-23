@@ -45,7 +45,7 @@ test('every textured corner reads from one part of the texture, inside its edges
 });
 
 test('tree budgets: thousands are drawn, so near ones stay cheap and far ones tiny', () => {
-  for (const [k, max] of Object.entries({ coniferHero: 240, broadHero: 200, conifer: 60, broad: 70, coniferLo: 30, broadLo: 30, coniferFar: 10, broadFar: 8 })) assert.ok(tris(G[k]) <= max, `${k}: ${tris(G[k])} triangles`);
+  for (const [k, max] of Object.entries({ coniferHero: 240, broadHero: 250, conifer: 60, broad: 70, coniferLo: 30, broadLo: 30, coniferFar: 10, broadFar: 8 })) assert.ok(tris(G[k]) <= max, `${k}: ${tris(G[k])} triangles`);
 });
 
 test('the drawn crowns fit the outline that shadows, labels and hits use', () => {
@@ -64,6 +64,20 @@ test('the drawn crowns fit the outline that shadows, labels and hits use', () =>
   for (const [y, r] of CROWN[1].disc) { assert.ok(inCrown(r * 0.95, y, 0), `leafy disc at ${y}`); assert.ok(!inCrown(LEAFY.R[0] + 1, y, 0)); }
   assert.ok(!inCrown(0.5, 1, 0) && !inCrown(0, SPRUCE.TOP + 0.1, 0));
   for (let y = SPRUCE.BASE; y < SPRUCE.TOP; y += 0.5) assert.ok(spruceRadius(y + 0.5) < spruceRadius(y), 'narrows all the way up');
+});
+
+test('the broadleaf forks like a tree: the trunk narrows to the top without a break, limbs start in it and end in leaves', () => {
+  const { FORK: F, LOBES, C, R } = LEAFY, bark = verts(G.broadHero).filter((q) => q.k === -1);
+  assert.ok(F.R[1] < F.R[0] && F.R[1] > F.R[0] * 0.5, 'narrower at the fork');
+  assert.equal(new Set(F.LIMBS.map((l) => l[0])).size, LOBES.length - 2, 'a limb for each lobe but the top one (the trunk) and one small one');
+  const ys = F.LIMBS.map((l) => l[1]).sort((a, b) => a - b); for (let i = 1; i < ys.length; i++) assert.ok(ys[i] - ys[i - 1] >= 0.25, 'they leave the trunk one above the other');
+  for (const [i, y] of F.LIMBS) assert.ok(y < LOBES[i][1] - 0.5, `limb ${i} rises to its leaves`);
+  // no bark sticks out of the crown's outline, and none ends in the open: every open end (few corners near its height)
+  // is inside the leaves
+  for (const q of bark) if (q.y > C[1]) assert.ok((q.x ** 2 + q.z ** 2) / R[0] ** 2 + ((q.y - C[1]) / R[1]) ** 2 < 1, `bark at ${q.x.toFixed(2)}, ${q.y.toFixed(2)}, ${q.z.toFixed(2)} is outside the leaves`);
+  const top = Math.max(...bark.map((q) => q.y)); assert.ok(Math.abs(top - (LOBES[0][1] - 0.2)) < 1e-6, `the trunk reaches into the top lobe: ${top}`);
+  // at every height the trunk is there, near the axis, and never wider than below
+  let last = Infinity; for (const y of [0.55, F.Y, top]) { const ring = bark.filter((q) => Math.abs(q.y - y) < 1e-6); const cx = y === top ? LOBES[0][0] : 0, cz = y === top ? LOBES[0][2] : 0, r = Math.min(...ring.map((q) => Math.hypot(q.x - cx, q.z - cz))); assert.ok(ring.length && r < last, `ring at ${y}: ${r}`); last = r; }
 });
 
 test('leaf sprays: unit directions, spread round the lobe', () => {

@@ -260,6 +260,8 @@ export function spruce(whorls, sides, droop, trunkSides = 4, core = 5) {
 export const LEAFY = {
   C: [0, 6.2, 0], R: [2.35, 2.45, 2.35], CARD: 1.5,
   LOBES: [[0.1, 7.6, -0.1, 1.05], [1.15, 6.35, 0.35, 1.1], [-0.95, 6.6, 0.75, 1.0], [-0.35, 6.1, -1.2, 1.1], [0.35, 5.0, 1.2, 0.95], [-1.25, 4.9, -0.2, 0.9], [0.95, 4.95, -0.85, 0.85]],
+  // where it forks: the trunk's radius at the foot and at height Y, and [lobe, height it leaves the trunk] of each limb
+  FORK: { Y: 2.9, R: [0.2, 0.135], LIMBS: [[5, 2.75], [4, 3.05], [1, 3.4], [3, 3.75], [2, 4.05]] },
 };
 export function sphereDirs(n) {
   const out = [];
@@ -269,8 +271,16 @@ export function sphereDirs(n) {
 // cards: leaf sprays per lobe (0: solid lumps, the far version); lobes: how many of them; size: the sprays' size
 export function leafyTree(cards, { lobes = LEAFY.LOBES.length, size = 1, trunkSides = 4, limbs = true } = {}) {
   const L = new Leaves(), { C, R } = LEAFY, bark = lin('#a09585'), barkDark = lin('#75695b'), deep = lin('#2a361f'), leaf = lin('#50653a'), top = lin('#71844e');
-  trunk(L, trunkSides, 0.2, 4.4, 0.12, barkDark, bark);
-  if (limbs) for (const i of [1, 2, 3, 5]) { const [x, y, z] = LEAFY.LOBES[i]; L.tube(3, 0, 3.3, 0, 0.085, x * 0.8, y - 0.3, z * 0.8, 0.03, bark, barkDark, 0, 1); }
+  // the trunk narrows all the way up into the top lobe; limbs leave it one above the other, out first and then up
+  if (limbs) {
+    const F = LEAFY.FORK, [tx, ty, tz] = LEAFY.LOBES[0];
+    trunk(L, trunkSides, F.R[0], F.Y, F.R[1], barkDark, bark);
+    L.tube(trunkSides, 0, F.Y, 0, F.R[1], tx, ty - 0.2, tz, 0.03, bark, barkDark, 0, 1);
+    for (const [i, y0] of F.LIMBS) {
+      const [x, y, z] = LEAFY.LOBES[i], r = F.R[1] * 0.68, k = 0.5, ky = y0 + (y - y0) * 0.36;
+      L.tube(3, 0, y0 - 0.12, 0, r, x * k, ky, z * k, r * 0.68, bark, bark, i, 1); L.tube(3, x * k, ky, z * k, r * 0.68, x * 0.85, y + 0.1, z * 0.85, 0.02, bark, barkDark, i, 1);
+    }
+  } else trunk(L, trunkSides, 0.2, 5.6, 0.07, barkDark, bark);
   const tint = (p, k) => { const up = (p[1] - C[1]) / R[1]; return mixc(deep, up > 0 ? mixc(leaf, top, Math.min(1, up)) : leaf, clamp01(k)); };
   // few lobes: bigger ones, over the same outline
   const list = lobes >= LEAFY.LOBES.length ? LEAFY.LOBES : lobes > 1 ? [[0.1, 7.3, 0, 1.35], [1.0, 5.7, 0.55, 1.45], [-0.95, 5.8, -0.4, 1.45]] : [[0, 6.1, 0, 2.2]];
