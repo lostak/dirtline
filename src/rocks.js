@@ -18,7 +18,8 @@ export function wornNormals(g, hard) {
   }
   return g;
 }
-// A rock: a ball with flat faces split off it (seeded), a little uneven, its buried part cut short, darker underneath.
+// A rock: a ball with flat faces split off it (seeded), a little uneven, whole underneath too
+// (on a steep slope its lower side comes out of the ground), darker there.
 // Its top is at 1, so a trail stone stands exactly as high as the bump the tyres feel. One shape, varied per instance by
 // scale and yaw.
 const CUTS = [[0.25, 1, 0.1, 0.72], [0.95, 0.35, 0.2, 0.74], [-0.7, 0.45, 0.6, 0.7], [-0.35, 0.5, -0.85, 0.66], [0.6, 0.3, -0.75, 0.82], [0.3, 0.25, 0.95, 0.8], [-1, 0.1, -0.15, 0.86], [-0.35, 0.9, 0.3, 0.8]];
@@ -27,7 +28,7 @@ export function rockGeometry() {
   for (let i = 0; i < P.count; i++) {
     const x = P.getX(i), y = P.getY(i), z = P.getZ(i), h = Math.sin(x * 12.9898 + y * 78.233 + z * 37.719) * 43758.5453;
     let k = 1; for (const [a, b, c, d] of CUTS) { const l = Math.hypot(a, b, c), t = (x * a + y * b + z * c) / l; if (t > 0.05) k = Math.min(k, d / t); }
-    k *= 0.97 + 0.06 * (h - Math.floor(h)); P.setXYZ(i, x * k * 1.12, Math.max(-0.35, y * k), z * k * 1.12); top = Math.max(top, y * k);
+    k *= 0.97 + 0.06 * (h - Math.floor(h)); P.setXYZ(i, x * k * 1.12, y * k, z * k * 1.12); top = Math.max(top, y * k);
   }
   for (let i = 0; i < P.count; i++) if (P.getY(i) > 0) P.setY(i, P.getY(i) / top);
   wornNormals(g, 0.4);
@@ -102,6 +103,10 @@ const nearer = (m) => {
   return m;
 };
 
+// the turn that lays a stone on a slope: how far the ground falls over d metres along x and along z (45 degrees at most)
+const LIE_UP = new THREE.Vector3(0, 1, 0), LIE_N = new THREE.Vector3();
+export function lie(q, fx, fz, d) { const k = Math.min(1, d / Math.max(1e-9, Math.hypot(fx, fz))); return q.setFromUnitVectors(LIE_UP, LIE_N.set(fx * k, d, fz * k).normalize()); }
+
 export class TrailDetailView {
   // R: draw radius around the rider (m)
   constructor(root, R) {
@@ -123,13 +128,14 @@ export class TrailDetailView {
     if (!this.index || (x - this.cx) ** 2 + (z - this.cz) ** 2 < 25) return;
     this.cx = x; this.cz = z;
     const items = this.index.near(x, z, this.R);
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), s = new THREE.Vector3(), c = new THREE.Color();
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), s = new THREE.Vector3(), c = new THREE.Color(), tip = new THREE.Quaternion();
     let nr = 0, nt = 0;
     for (const it of items) {
       const y = base(it.x, it.z);
       if (it.kind === 'rock') {
         if (nr >= this.rocks.instanceMatrix.count) continue;
-        q.setFromAxisAngle(up, it.yaw);
+        // lying on the slope, not standing up from it
+        q.setFromAxisAngle(up, it.yaw); q.premultiply(lie(tip, y - base(it.x + 0.4, it.z), y - base(it.x, it.z + 0.4), 0.4));
         // ellipsoid r x 1.6h x r, sunk so its top stands h above the surface, as the physics bump does
         s.set(it.r, it.h * 1.6, it.r * (0.8 + it.tone * 0.4)); p.set(it.x, y - it.h * 0.6, it.z);
         m.compose(p, q, s); this.rocks.setMatrixAt(nr, m);

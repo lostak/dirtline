@@ -8,6 +8,7 @@
 // On every quality, phones included (a smaller ring on Low). plantUnder is pure (tested).
 import * as THREE from '../vendor/three.module.min.js';
 import { wind } from './world.js';
+import { BRIDGE } from './bridges.js';
 import { juniperShare } from './climate.js';
 import { leafLight } from './leaflight.js';
 import { fernGeometry, shrubGeometry, wearFoliage, foliageParams } from './foliage.js';
@@ -142,7 +143,7 @@ export class Understory {
       ground: (x, z) => world.ground(x, z),
       normalY: (x, z) => world.normal(x, z).y,
       trailEdge: (x, z) => { const n = world.index.nearest(x, z, PLANT.TRAIL_STRIP + 4, (t) => t.kind !== 'run'); return n ? n.dist - n.trail.width / 2 : Infinity; },
-      blocked: (x, z) => (world.features && world.features.height(x, z) > 0.01) || world.wet(x, z) || world.nearLift(x, z, 6),
+      blocked: (x, z) => (world.features && world.features.height(x, z) > 0.01) || world.wet(x, z) || world.nearLift(x, z, 6) || !!(world.bridges && world.bridges.on(x, z, BRIDGE.RAMP + 0.4)),
     };
   }
   update(world, x, z, budgetMs = 1.5) {

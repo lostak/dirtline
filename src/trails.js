@@ -310,6 +310,8 @@ export class FeatureIndex {
         }
     }
   }
+  // the features that may reach (x, z)
+  at(x, z) { return this.map.get(Math.floor(x / this.cell) * 73856093 ^ Math.floor(z / this.cell) * 19349663) || []; }
   height(x, z) {
     const a = this.map.get(Math.floor(x / this.cell) * 73856093 ^ Math.floor(z / this.cell) * 19349663);
     if (!a) return 0;

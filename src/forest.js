@@ -7,7 +7,7 @@
 // plantChunk is pure (tested); Forest wires it to the world and three.js.
 import * as THREE from '../vendor/three.module.min.js';
 import { wettenAs } from './rain.js';
-import { stoneLook } from './rocks.js';
+import { stoneLook, lie } from './rocks.js';
 import { stoneColor } from './cliff.js';
 import { juniperShare } from './climate.js';
 import { JUNIPER } from './foliage.js';
@@ -168,7 +168,7 @@ export class Forest {
     this.meshes.forEach((im, kind) => { im.count = n[kind]; im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true; });
     this.drawn = new Float32Array(drawn);
     // debris: logs half sunk along their slope, boulders two-fifths buried; both fade out by the ring's edge
-    const e = new THREE.Euler(0, 0, 0, 'YXZ'), nd = [0, 0], R2 = this.q.R * this.q.R;
+    const e = new THREE.Euler(0, 0, 0, 'YXZ'), tip = new THREE.Quaternion(), nd = [0, 0], R2 = this.q.R * this.q.R;
     for (const [, ci, cj] of want) {
       const ch = this.chunks.get(ci * 100003 + cj); if (!ch || !ch.debris) continue;
       const a = ch.debris;
@@ -181,7 +181,7 @@ export class Forest {
           s.set(a[k + 7], size, size); p.set(x, y - size * 0.35, z);
           col.setRGB(0.3 + t * 0.08, 0.22 + t * 0.05, 0.15 + t * 0.03, THREE.SRGBColorSpace);   // weathered bark
         } else {
-          e.set(0, a[k + 5], 0); q.setFromEuler(e);
+          e.set(0, a[k + 5], 0); q.setFromEuler(e); q.premultiply(lie(tip, y - this.w.ground(x + size * 0.7, z), y - this.w.ground(x, z + size * 0.7), size * 0.7));
           s.set(size * 1.1, size * (0.55 + t * 0.35), size * (0.65 + t * 0.4)); p.set(x, y - size * 0.4, z);
           // the local stone like the trail rocks, some of it mossy on the forest floor
           col.setRGB(...stoneColor(this.w.stone ? this.w.stone(x, z) : null, t));

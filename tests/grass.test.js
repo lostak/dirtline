@@ -239,3 +239,8 @@ test('phones get a sward too: at least one and a half times the old tufts, for n
   assert.ok(FLOWERS.DENSE * RINGS.low.bloom / RINGS.low.S ** 2 < 1.01 * FLOWERS.DENSE / 0.66 ** 2, 'as many flowers a square metre as before');
   const all = tris(g.mesh) + tris(g.beyond.mesh); assert.ok(all < 110000, `${all} triangles all round, a quarter of them in view`); assert.ok(g.mesh.count / area > 1.5, `${(g.mesh.count / area).toFixed(2)} tufts a square metre on green ground`);
 });
+
+test('no grass comes up through a bridge or its ramps', () => {
+  const deck = { on: (x, z, m) => Math.abs(x - 64) < 1 + m && Math.abs(z - 64) < 3 + m }, g = grown('low', meadow({ bridges: deck })), all = [...spots(g), ...spots(g.beyond)];
+  assert.ok(all.length > 300 && all.every(([x, z]) => !deck.on(x, z, 1.4))); assert.ok(spots(grown('low')).some(([x, z]) => deck.on(x, z, 0)), 'there would have been');
+});

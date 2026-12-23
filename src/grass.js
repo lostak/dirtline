@@ -5,6 +5,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { grassy } from './decode.js';
 import { meadow, meadowHue, coverOf, shadowShare, SHADOWED } from './groundcover.js';
 import { juniperShare } from './climate.js';
+import { BRIDGE } from './bridges.js';
 import { wind } from './world.js';
 
 // R: radius around the camera, S: grid spacing, bloom: share of the flowers (each costs three tufts). Built in 16 m chunks that are cached, so moving only builds
@@ -231,6 +232,7 @@ export class Grass {
       const tr = world.index.nearest(gx, gz, 3.5, (t) => t.kind !== 'run');
       if (tr && tr.dist < tr.trail.width / 2 + (this.far ? 0.6 : 0.35)) continue;         // the trail itself stays bare
       if (world.features && world.features.height(gx, gz) > 0.02) continue;
+      if (world.bridges && world.bridges.on(gx, gz, BRIDGE.RAMP + 0.2)) continue;     // nor up through a deck or its ramps
       if (world.wet && world.wet(gx, gz)) continue;                     // no meadow on a lake
       const cv = (world.canopyAt && world.canopyAt(gx, gz)) || 0;
       if (cv > 0 && hash(i + 31, j - 17) < cv * (1 - UNDER)) continue;
