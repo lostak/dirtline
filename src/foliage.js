@@ -373,15 +373,20 @@ export function inCrown(x, y, z) {
   return e2 < r * r || e2 / (R[0] + p) ** 2 + ((y - C[1]) / (R[1] + p)) ** 2 < 1;
 }
 
-// A shrub (huckleberry, salal, alder), about 1 m at scale 1: sprays reaching up and out from the ground at all
-// lengths, no two alike, so it reads as a bush and not a clipped ball.
-export function shrubGeometry(cards = 12) {
+// A shrub (huckleberry, salal, alder), about 1 m at scale 1, in three tiers of leaf sprays: a skirt that stands on the ground
+// all the way round, shoulders over it, and a loose top. No two sprays alike, so it reads as a bush and not a clipped ball;
+// without the skirt a small one was an umbrella over bare earth. A tier: [cards, height, how far out, how far they look up, size]
+export const SHRUB_TIERS = [[5, 0.27, 0.32, 0.4, 0.74], [4, 0.42, 0.38, 0.8, 0.66], [3, 0.54, 0.2, 1.1, 0.6]];
+export function shrubGeometry() {
   const L = new Leaves(), deep = lin('#1f2b16'), leaf = lin('#4a5f30'), lit = lin('#73834a'), heart = [0, 0.05, 0];
-  const tint = (p) => mixc(deep, mixc(leaf, lit, clamp01((p[1] - 0.4) * 1.1)), clamp01(0.15 + p[1] * 1.1 + Math.hypot(p[0], p[2]) * 0.2));
-  for (let i = 0; i < cards; i++) {
-    const a = i * golden, h = hash(i, 17), h2 = hash(i, 18), h3 = hash(i, 20), y = 0.22 + 0.62 * h * h2 + (i % 4 === 0 ? 0.16 : 0), r = 0.16 + 0.42 * h2 * (1.1 - y * 0.7), up = 0.35 + 1.1 * h3, l = Math.hypot(1, up);
-    L.card([Math.cos(a) * r, y, Math.sin(a) * r], [Math.cos(a + h - 0.5) / l, up / l, Math.sin(a + h - 0.5) / l], 0.5 + 0.36 * h, h3 * 6.28, FOL.LEAF, heart, tint, 0.8);
-  }
+  const tint = (p) => mixc(deep, mixc(leaf, lit, clamp01((p[1] - 0.4) * 1.1)), clamp01(0.1 + p[1] * 1.2 + Math.hypot(p[0], p[2]) * 0.12));
+  let i = 0;
+  SHRUB_TIERS.forEach(([n, y, r, up, s], t) => {
+    for (let k = 0; k < n; k++, i++) {
+      const h = hash(i, 17), h2 = hash(i, 18), h3 = hash(i, 20), a = ((k + 0.5 * h) / n) * Math.PI * 2 + t * golden, u = up * (0.7 + 0.6 * h3), l = Math.hypot(1, u), out = r * (t ? 0.6 + 0.8 * h2 : 0.85 + 0.3 * h2);
+      L.card([Math.cos(a) * out, y + (h - 0.5) * (t ? 0.2 : 0.05), Math.sin(a) * out], [Math.cos(a) / l, u / l, Math.sin(a) / l], s * (0.88 + 0.3 * h2), h3 * 6.28, FOL.LEAF, heart, tint, 0.8);
+    }
+  });
   return L.geometry();
 }
 
@@ -398,13 +403,14 @@ export function shared(g) {
   g.setIndex(idx); return g;
 }
 
-// A sprig of the forest's low carpet (bilberry, clover, seedlings): a few leaf sprays leaning out from one foot, ankle high.
-export const SPRIG = { CARDS: 3, SIZE: 0.43, HIGH: 0.1, OUT: 0.16 };
+// A sprig of the forest's low carpet (bilberry, clover, seedlings), ankle high: a few leaf sprays crossing at one foot and
+// leaning back a little, each its own way, so it is a full tuft from every side and its foot is in the ground.
+export const SPRIG = { CARDS: 3, SIZE: 0.47, HIGH: 0.085, OUT: 0.09, UP: 0.55 };
 export function sprigGeometry() {
   const L = new Leaves(), deep = lin('#1c2812'), lit = lin('#66803d'), tint = (p) => mixc(deep, lit, clamp01((p[1] + 0.04) * 2.9));
   for (let i = 0; i < SPRIG.CARDS; i++) {
-    const a = i * golden + 0.3, h = hash(i, 41), up = 0.55 + 0.7 * h, l = Math.hypot(1, up), r = SPRIG.OUT * (0.7 + 0.6 * h);
-    L.card([Math.cos(a) * r, SPRIG.HIGH * (0.8 + 0.4 * h), Math.sin(a) * r], [Math.cos(a) / l, up / l, Math.sin(a) / l], SPRIG.SIZE * (0.85 + 0.3 * h), hash(i, 42) * 6.28, FOL.LEAF, [0, -0.2, 0], tint, 1);
+    const h = hash(i, 41), a = ((i + 0.3 * h) / SPRIG.CARDS) * Math.PI * 2, up = SPRIG.UP * (0.7 + 0.6 * h), l = Math.hypot(1, up);
+    L.card([Math.cos(a) * SPRIG.OUT, SPRIG.HIGH * (0.9 + 0.2 * h), Math.sin(a) * SPRIG.OUT], [Math.cos(a) / l, up / l, Math.sin(a) / l], SPRIG.SIZE * (0.85 + 0.3 * h), hash(i, 42) * 6.28, FOL.LEAF, [0, -0.2, 0], tint, 1);
   }
   return shared(L.geometry());
 }

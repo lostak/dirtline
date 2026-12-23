@@ -2,11 +2,21 @@
 // lays over the satellite photo near the rider (src/groundcover.js). Each channel is its own surface, and each averages
 // exactly a half, so the photo's brightness is kept:
 //   R  a mown-over meadow from above: thousands of blades lying across one another, combed in swirls, dark between them
-//   G  trodden earth: crumbs, clods and gravel, lit from one side
+//   G  trodden earth: crumbs, clods and gravel
 //   B  which blades are green and which have dried to straw
 //   A  where the gravel stones are (0 elsewhere)
 // (Kept apart from three.js: the tile worker runs it.)
+// The light is painted in too: every stone, clod and blade has a height, is bright on the side the sun is on, dark on the
+// other, and throws its shadow. So the ground has relief up close that costs the frame nothing; when the sun moves, the
+// tile worker paints it again (src/sward.js). Up in the texture is +z in the world, right is +x, and so whoever lays it
+// on the ground must not turn it, or the light comes from the wrong side.
 export const SWARD = { SIZE: 512, M: 2.4, BLADES: 9000, STONES: 520 };   // M: metres one tile covers
+// STONE: how much of a pebble stands out (of its radius), CRUMBS: how many crumbs of earth to a stone, CLOD: [20 cm, 5 cm, 2 cm lumps], BLADE: the turf's depth, TUFT: and how much
+// higher it stands in tufts (all m);
+// SUN: the share of a clear day's light that comes straight from it, LOW: how low it may stand for the paint (its tangent),
+// MAX: the brightest a side turned to it gets, against flat ground; STEPS: how far a shadow is followed (pixels)
+export const RELIEF = { STONE: 0.75, CRUMBS: 6, CLOD: [0.022, 0.015, 0.005], BLADE: 0.011, TUFT: 0.09, SUN: 0.62, LOW: 0.36, MAX: 1.9, STEPS: 14 };
+export const NOON = [-0.45, 0.62, 0.64, 1];   // the light it is painted in unless told: to the sun, and how sharp its shadows are
 const hash = (i, k = 0) => { let h = (i * 374761393 + k * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 // smooth noise that repeats every `per` cells
 function noise(x, y, per, seed) {
@@ -14,39 +24,63 @@ function noise(x, y, per, seed) {
   const at = (a, b) => hash((((a % per) + per) % per) * 57 + (((b % per) + per) % per) * 1013, seed);
   return (at(xi, yi) * (1 - sx) + at(xi + 1, yi) * sx) * (1 - sy) + (at(xi, yi + 1) * (1 - sx) + at(xi + 1, yi + 1) * sx) * sy;
 }
-export function paintSward(N = SWARD.SIZE, blades = SWARD.BLADES, stones = SWARD.STONES) {
-  const n2 = N * N, R = new Float32Array(n2), G = new Float32Array(n2), B = new Float32Array(n2), A = new Float32Array(n2), w = (v) => ((v % N) + N) % N, u = N / 512;
+// what each surface is made of (no light yet), and how high it stands: [grass, soil] in metres
+let made = null;
+function matter(N, blades, stones) {
+  if (made && made.N === N && made.blades === blades && made.stones === stones) return made;
+  const n2 = N * N, R = new Float32Array(n2), G = new Float32Array(n2), B = new Float32Array(n2), A = new Float32Array(n2), HG = new Float32Array(n2), HS = new Float32Array(n2), TU = new Float32Array(n2), w = (v) => ((v % N) + N) % N, u = N / 512, [c1, c2, c3] = RELIEF.CLOD, M = SWARD.M / N;
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-    const i = y * N + x, a = x / N, b = y / N;
-    R[i] = 0.12 + 0.1 * noise(a * 64, b * 64, 64, 1); B[i] = 0.35;
-    G[i] = 0.18 * noise(a * 12, b * 12, 12, 2) + 0.24 * noise(a * 48, b * 48, 48, 3) + 0.3 * noise(a * 128, b * 128, 128, 4);
+    const i = y * N + x, a = x / N, b = y / N, n1 = noise(a * 12, b * 12, 12, 2), n2 = noise(a * 48, b * 48, 48, 3), n3 = noise(a * 128, b * 128, 128, 4);
+    R[i] = 0.12 + 0.1 * noise(a * 64, b * 64, 64, 1); B[i] = 0.35; TU[i] = noise(a * 9, b * 9, 9, 6) * 0.45 + noise(a * 22, b * 22, 22, 7) * 0.55; HG[i] = RELIEF.TUFT * TU[i];
+    G[i] = 0.12 + 0.12 * n1 + 0.14 * n2 + 0.14 * n3; HS[i] = c1 * n1 + c2 * n2 + c3 * n3;
   }
   // blades, the lower ones first: each brightens from its shaded root to its tip
   for (let k = 0; k < blades; k++) {
     let x = hash(k, 11) * N, y = hash(k, 12) * N;
     const over = k / blades, comb = noise(x / N * 4, y / N * 4, 4, 5) * 4.5, turn = (hash(k, 13) - 0.5) * 3.4, len = (13 + hash(k, 14) * 20) * u;
-    let q = comb + turn; const bend = (hash(k, 15) - 0.5) * 0.06, lum = 0.2 + 0.42 * over + 0.24 * hash(k, 16), dry = hash(k, 17) < 0.4 ? 0.75 + 0.25 * hash(k, 18) : 0.3 * hash(k, 18);
+    let q = comb + turn; const tall = TU[w(Math.floor(y)) * N + w(Math.floor(x))], bend = (hash(k, 15) - 0.5) * 0.06, lum = 0.2 + 0.42 * over + 0.24 * hash(k, 16), dry = hash(k, 17) < 0.4 ? 0.75 + 0.25 * hash(k, 18) : 0.3 * hash(k, 18);
     for (let s = 0; s < len; s++) {
-      const t = s / len, wide = (1.15 - t * 0.75) * u, v = lum * (0.5 + 0.75 * t), xi = Math.floor(x), yi = Math.floor(y);
+      const t = s / len, wide = (1.15 - t * 0.75) * u, v = lum * (0.5 + 0.75 * t) * (0.7 + 0.6 * tall), high = RELIEF.BLADE * (0.25 + 0.45 * over + 1.2 * t * (1 - t)), xi = Math.floor(x), yi = Math.floor(y);
       for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) {
         const cx = xi + dx, cy = yi + dy, c = Math.min(1, Math.max(0, wide - Math.hypot(cx - x, cy - y) + 0.45)); if (c <= 0) continue;
-        const i = w(cy) * N + w(cx); R[i] += (v - R[i]) * c; B[i] += (dry - B[i]) * c;
+        const i = w(cy) * N + w(cx); R[i] += (v - R[i]) * c; B[i] += (dry - B[i]) * c; HG[i] += (high + RELIEF.TUFT * TU[i] - HG[i]) * c;
       }
       x += Math.cos(q); y += Math.sin(q); q += bend;
     }
   }
-  // gravel: rounded stones of mixed size, bright on one side, a dark line under the other
-  for (let k = 0; k < stones; k++) {
-    const x = hash(k, 21) * N, y = hash(k, 22) * N, r = (1.6 + 6.5 * hash(k, 23) ** 3) * u, sq = 0.65 + 0.35 * hash(k, 24), a = hash(k, 25) * 3.14, ca = Math.cos(a), sa = Math.sin(a), lum = 0.55 + 0.35 * hash(k, 26);
-    const e = Math.ceil(r + 2);
+  // crumbs of the same earth first, then gravel: worn stones of mixed size and shape, set in the ground, a little dirt
+  // gathered dark round the foot
+  for (let k = -Math.round(stones * RELIEF.CRUMBS); k < stones; k++) {
+    const crumb = k < 0, x = hash(k, 21) * N, y = hash(k, 22) * N, big = hash(k, 23) ** 3, r = (crumb ? 1.5 + 4 * big : 1.8 + 11 * big) * u, sq = 0.65 + 0.35 * hash(k, 24), a = hash(k, 25) * 3.14, ca = Math.cos(a), sa = Math.sin(a), lum = crumb ? 0.24 + 0.2 * hash(k, 26) : 0.5 + 0.3 * hash(k, 26), t3 = hash(k, 27) * 6.28, t5 = hash(k, 28) * 6.28;
+    const e = Math.ceil(r * 1.25 + 2), foot = Math.min(c1, HS[w(Math.floor(y)) * N + w(Math.floor(x))]);
     for (let dy = -e; dy <= e; dy++) for (let dx = -e; dx <= e; dx++) {
-      const px = (dx * ca + dy * sa) / r, py = (dy * ca - dx * sa) / (r * sq), d = Math.hypot(px, py), i = w(Math.floor(y) + dy) * N + w(Math.floor(x) + dx);
-      const c = Math.min(1, Math.max(0, (1 - d) * r + 0.5)), sh = Math.min(1, Math.max(0, (1.35 - Math.hypot(px - 0.4 * ca, py + 0.4 * sa)) * r * 0.5)) * (1 - c);
-      G[i] *= 1 - 0.55 * sh; G[i] += (lum * (0.82 - 0.4 * (dx + dy) / (r * 1.6)) - G[i]) * c; A[i] = Math.max(A[i], c);
+      const px = (dx * ca + dy * sa) / r, py = (dy * ca - dx * sa) / (r * sq), th = Math.atan2(py, px), d = Math.hypot(px, py) * (1 + 0.1 * Math.sin(th * 3 + t3) + 0.05 * Math.sin(th * 5 + t5)), i = w(Math.floor(y) + dy) * N + w(Math.floor(x) + dx);
+      const c = Math.min(1, Math.max(0, (1 - d) * r + 0.5)), rim = Math.min(1, Math.max(0, (1.3 - d) * r * 0.5)) * (1 - c);
+      if (!crumb) G[i] *= 1 - 0.3 * rim; if (c <= 0) continue;
+      G[i] += (lum - G[i]) * c; if (!crumb) A[i] = Math.max(A[i], c); HS[i] += (Math.max(HS[i] * (crumb ? 1 : 0), foot + r * M * RELIEF.STONE * Math.sqrt(Math.max(0, 1 - d * d))) - HS[i]) * c;
     }
   }
-  const out = new Uint8Array(n2 * 4);
-  [[R, 0], [G, 1], [B, 2]].forEach(([F, c]) => {   // each channel averages a half after clipping (a few rounds settle it)
+  return made = { N, blades, stones, R, G, B, A, HG, HS };
+}
+// how much light each spot of a relief gets from the sky and the sun, against flat ground (1)
+export function relight(H, N, light = NOON) {
+  const [lx, ly, lz, sharp] = light, flat = Math.hypot(lx, lz) || 1e-6, tan = Math.max(RELIEF.LOW, Math.max(0, ly) / flat), l = Math.hypot(1, tan), X = lx / flat / l, Z = lz / flat / l, Y = tan / l, M = SWARD.M / N, sun = RELIEF.SUN * sharp, sky = 1 - sun;
+  const S = new Float32Array(N * N), m = N - 1, two = !(N & m), w = two ? (v) => v & m : (v) => ((v % N) + N) % N, way = [];
+  let top = 0; for (let i = 0; i < H.length; i++) if (H[i] > top) top = H[i];
+  for (let k = 1; k <= RELIEF.STEPS * N / 512; k++) { const x = Math.round(lx / flat * k), y = Math.round(lz / flat * k); if (x || y) way.push(x, y, Math.hypot(x, y) * M * tan); }
+  const W = Float64Array.from(way);
+  for (let y = 0; y < N; y++) { const up = w(y + 1) * N, dn = w(y - 1) * N, row = y * N; for (let x = 0; x < N; x++) {
+    const i = row + x, h = H[i], gx = (H[row + w(x + 1)] - H[row + w(x - 1)]) / (2 * M), gy = (H[up + x] - H[dn + x]) / (2 * M), n = 1 / Math.sqrt(1 + gx * gx + gy * gy);
+    let d = Math.min(RELIEF.MAX, Math.max(0, (Y - gx * X - gy * Z) * n / Y)), hid = 0;
+    if (d > 0) for (let k = 0; k < W.length && h + W[k + 2] < top; k += 3) { const over = H[w(y + W[k + 1]) * N + w(x + W[k])] - h - W[k + 2]; if (over > hid) hid = over; }
+    d *= 1 - Math.min(1, hid / (M * 0.6)); S[i] = sky * (0.5 + 0.5 * n) + sun * d;   // (hid: soft over half a pixel's height)
+  } }
+  return S;
+}
+export function paintSward(N = SWARD.SIZE, blades = SWARD.BLADES, stones = SWARD.STONES, light = NOON) {
+  const { R, G, B, A, HG, HS } = matter(N, blades, stones), n2 = N * N, SG = relight(HG, N, light), SS = relight(HS, N, light);
+  const out = new Uint8Array(n2 * 4), RL = new Float32Array(n2), GL = new Float32Array(n2); for (let i = 0; i < n2; i++) { RL[i] = R[i] * SG[i]; GL[i] = G[i] * SS[i]; }
+  [[RL, 0], [GL, 1], [B, 2]].forEach(([F, c]) => {   // each channel averages a half after clipping (a few rounds settle it)
     let shift = 0; for (let k = 0; k < 6; k++) { let s = 0; for (let i = 0; i < n2; i++) s += Math.min(1, Math.max(0, F[i] + shift)); shift += 0.5 - s / n2; }
     for (let i = 0; i < n2; i++) out[i * 4 + c] = Math.round(Math.min(1, Math.max(0, F[i] + shift)) * 255);
   });

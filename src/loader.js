@@ -99,7 +99,7 @@ async function readHeights(url) {
 }
 
 async function mainThread(job) {
-  if (job.kind === 'sward') return { ok: true, px: paintSward() };
+  if (job.kind === 'sward') return { ok: true, px: paintSward(undefined, undefined, undefined, job.light) };
   if (job.kind === 'cards') return { ok: true, px: paintCards() };
   if (job.kind === 'tar') return { ok: true, px: paintTar() };
   if (job.kind === 'height') {

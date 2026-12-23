@@ -86,7 +86,7 @@ self.onmessage = async (e) => {
       } else g = buildGrid(m.frame, st, m.z, m.tx, m.ty, m.seg, m.drop || 0);
       self.postMessage({ id: m.id, ok: true, ...g }, [g.pos.buffer, g.nor.buffer, g.uv.buffer, g.idx.buffer]);
     } else if (m.kind === 'sward') {
-      const px = paintSward(); self.postMessage({ id: m.id, ok: true, px }, [px.buffer]);
+      const px = paintSward(undefined, undefined, undefined, m.light); self.postMessage({ id: m.id, ok: true, px }, [px.buffer]);
     } else if (m.kind === 'cards') {
       const px = paintCards(); self.postMessage({ id: m.id, ok: true, px }, [px.buffer]);
     } else if (m.kind === 'tar') {

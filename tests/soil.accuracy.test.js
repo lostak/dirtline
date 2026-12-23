@@ -8,6 +8,7 @@ import { SOIL, SOIL_U, EASE, soilSum, dirtTint, easeSoil } from '../src/soil.js'
 import { srgbToLinear } from '../src/phototrue.js';
 import { groundMaterial, trailMaterial, jumpMaterial, sinkAt, SINK, TRAIL_GRAIN, TRAIL_EDGE, TURF_U } from '../src/world.js';
 import { paintSward, SWARD } from '../src/sward-paint.js';
+import { COVER_MAP } from '../src/groundcover.js';
 
 globalThis.document ||= { createElement: () => ({ getContext: () => ({ createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData() {} }) }) };
 const grid = (...parts) => Uint8Array.from(parts.flatMap(([c, n]) => Array.from({ length: n }, () => c).flat()));
@@ -67,13 +68,16 @@ test('trail grain: the painted earth keeps the dirt\'s own colour on average, an
   const N = 128, px = paintSward(N, 600, 40), G = [], A = []; for (let i = 0; i < N * N; i++) { G.push(px[i * 4 + 1] / 255); A.push(px[i * 4 + 3] / 255); }
   const lum = TRAIL_GRAIN.STONE[0] * 0.3 + TRAIL_GRAIN.STONE[1] * 0.59 + TRAIL_GRAIN.STONE[2] * 0.11;
   // the shader's sum for one grey dirt colour of 1, the two looks taken at unrelated spots
-  const look = (line) => { let s = 0, s2 = 0, n = 0; for (let i = 0; i < G.length; i += 3) { const j = (i * 7919 + 13) % G.length, loose = 1 - TRAIL_GRAIN.PACKED * line, gv = Math.max(A[i], A[j] * 0.35) * loose, v = (1 + (lum - 1) * gv * 0.6) * (1 + TRAIL_GRAIN.K * loose * (G[i] + G[j] - 1)); s += v; s2 += v * v; n++; } const m = s / n; return { m, sd: Math.sqrt(s2 / n - m * m) }; };
+  const look = (line) => { let s = 0, s2 = 0, n = 0; for (let i = 0; i < G.length; i += 3) { const j = (i * 7919 + 13) % G.length, loose = 1 - TRAIL_GRAIN.PACKED * line, gv = Math.max(A[i], A[j] * 0.7) * loose, v = (1 + (lum - 1) * gv * 0.6) * (1 + TRAIL_GRAIN.K * loose * (G[i] + G[j] - 1)); s += v; s2 += v * v; n++; } const m = s / n; return { m, sd: Math.sqrt(s2 / n - m * m) }; };
   const off = look(0), on = look(1);
   assert.ok(Math.abs(off.m - 1) < 0.08 && Math.abs(on.m - 1) < 0.05, `mean ${off.m.toFixed(3)} beside the line, ${on.m.toFixed(3)} on it`);
   assert.ok(off.sd > 0.08 && on.sd < off.sd * 0.6, `rougher beside the line (${off.sd.toFixed(3)}) than on it (${on.sd.toFixed(3)})`);
   const L = THREE.ShaderLib.lambert, sh = { uniforms: {}, vertexShader: L.vertexShader, fragmentShader: L.fragmentShader }; trailMaterial().onBeforeCompile(sh);
   assert.ok(sh.uniforms.swardMap.value.isTexture); assert.equal(sh.fragmentShader.split('texture2D(swardMap').length - 1, 2, 'two look-ups, no more');
-  assert.ok(sh.fragmentShader.includes(`q * ${(1 / SWARD.M).toFixed(4)}`), 'at its true size: a tile is SWARD.M metres');
+  assert.ok(sh.fragmentShader.includes(`vTg * ${(1 / SWARD.M).toFixed(4)}`), 'at its true size: a tile is SWARD.M metres');
+  // the sun is painted in it, so nothing may turn it: laid as the land lies, not along the trail
+  assert.ok(sh.vertexShader.includes('vTg = (modelMatrix * vec4(transformed, 1.0)).xz')); const J = { uniforms: {}, vertexShader: L.vertexShader, fragmentShader: L.fragmentShader }; jumpMaterial().onBeforeCompile(J);
+  for (const s of [sh.fragmentShader, J.fragmentShader, COVER_MAP]) for (const m of s.matchAll(/texture2D\(swardMap, ([^)]*)/g)) assert.ok(!/mat2/.test(m[1]), m[0]);
 });
 
 // the trail's edge up close (trailMaterial): blades reach in over the dirt, but the trail stays as wide as it is ridden

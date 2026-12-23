@@ -2,7 +2,8 @@
 // and labels use, and the window that keeps the rider in sight.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FOL, foliageLevels, coverOf, SPRUCE, spruceRadius, LEAFY, sphereDirs, inCrown, SEE_GLSL, WINDOW, setSee, seeHole, SEE, LOOK, NEEDLES, needleB, needleSin, wearFoliage, fernGeometry, shrubGeometry } from '../src/foliage.js';
+import * as THREE from '../vendor/three.module.min.js';
+import { FOL, foliageLevels, coverOf, SPRUCE, spruceRadius, LEAFY, sphereDirs, inCrown, SEE_GLSL, WINDOW, setSee, seeHole, SEE, LOOK, NEEDLES, needleB, needleSin, wearFoliage, fernGeometry, shrubGeometry, sprigGeometry } from '../src/foliage.js';
 import { treeGeometries } from '../src/world.js';
 import { CROWN } from '../src/treeshade.js';
 
@@ -144,4 +145,21 @@ test('flat sprays and pine tufts seen edge-on thin away; needles, fronds and bar
   // only a spray within ~10 degrees of edge-on starts to go: a crown keeps its fullness
   assert.ok(Math.asin(a) * 57.3 < 8 && Math.asin(b) * 57.3 < 20, 'edge-on only');
   assert.ok(FOL.CUT > 0 && sh.fragmentShader.indexOf('turnV') < sh.fragmentShader.indexOf('seeDots(gl_FragCoord.xy)) diffuseColor.a'));
+});
+
+test('a shrub and a sprig are full from every side and stand on the ground: no umbrellas over bare earth', () => {
+  // how much of the plant's middle, from the ground up to most of its height, some leaf spray covers, seen from the saddle
+  // (18 degrees down) from side `a`. A spray is round within its card, and one seen nearly edge-on is not drawn.
+  const full = (g, a, high, wide) => {
+    const f = g.index ? g.toNonIndexed() : g, P = f.attributes.position, d = 0.314, C = Math.cos(a), S = Math.sin(a), eye = [C * Math.cos(d), Math.sin(d), S * Math.cos(d)], right = [S, 0, -C], up = [-C * Math.sin(d), Math.cos(d), -S * Math.sin(d)];
+    const dot = (p, q) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2], v = (i) => [P.getX(i), P.getY(i), P.getZ(i)], cards = [];
+    for (let i = 0; i < P.count; i += 6) { const p = v(i), q = v(i + 1), r = v(i + 2), c = p.map((x, k) => (x + r[k]) / 2), n = new THREE.Vector3(...q.map((x, k) => x - p[k])).cross(new THREE.Vector3(...r.map((x, k) => x - q[k]))).normalize().toArray(); cards.push({ c, n, r: Math.hypot(...q.map((x, k) => x - p[k])) * 0.45, t: Math.abs(dot(n, eye)) }); }
+    let on = 0, all = 0; for (let y = 0.02; y < high; y += high / 14) for (let x = -wide; x <= wide + 1e-9; x += wide / 3) {
+      const o = [right[0] * x, y, right[2] * x]; all++; if (cards.some(({ c, n, r, t }) => { if (t < 0.25) return false; const k = dot(c.map((q, j) => q - o[j]), n) / dot(eye, n), h = o.map((q, j) => q + eye[j] * k); return Math.hypot(h[0] - c[0], h[1] - c[1], h[2] - c[2]) < r; })) on++;
+    }
+    return on / all;
+  };
+  for (const [name, g, high, wide] of [['shrub', shrubGeometry(), 0.6, 0.25], ['sprig', sprigGeometry(), 0.22, 0.1]]) {
+    const L = Array.from({ length: 24 }, (_, i) => full(g, i * Math.PI / 12, high, wide)); assert.ok(Math.min(...L) > 0.85, `${name}: ${L.map((v) => v.toFixed(2))}`);
+  }
 });
