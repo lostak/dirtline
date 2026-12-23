@@ -1,6 +1,7 @@
 // The bike (bikeparts.js) and rider (body.js), posed every frame from the physics state.
 import * as THREE from '../vendor/three.module.min.js';
 import { V, ik, UNSEEN, buildBody, bodyParts, isBodyGeo, headParts, ARM, THIGH, SHIN, ANKLE, HEEL_DROP } from './body.js';
+import { wearCloth, blowCloth, newCloth } from './cloth.js';
 import { bikeParts, isBikeGeo, mergeGeometries, HB0, PIVOT, BB, HUB, STAY } from './bikeparts.js';
 
 // stretch a unit-long part (along y) between a and b
@@ -52,6 +53,7 @@ export function buildRider({ frameColor = '#ff6a1a', jersey = '#1f6feb', helmet:
   const body = new THREE.Group(); g.add(body);
   const two = { vertexColors: true };
   const jerseyM = M(jersey, { roughness: 0.78, metalness: 0, ...two }), pantsM = M('#2f343d', { roughness: 0.82, metalness: 0, ...two }), gearM = M('#ffffff', { roughness: 0.7, metalness: 0, ...two });
+  const cloth = newCloth(); wearCloth(jerseyM, cloth); wearCloth(pantsM, cloth);   // folds, and the wind in them
   const skin = buildBody(BIND, { jersey: jerseyM, pants: pantsM, gear: gearM });
   const head = new THREE.Group(), H = headParts();
   const helmetM = M(helmetColor, helmetMetal ? { metalness: 0.85, roughness: 0.2, ...two } : { roughness: 0.32, ...two });
@@ -60,7 +62,7 @@ export function buildRider({ frameColor = '#ff6a1a', jersey = '#1f6feb', helmet:
   for (const m of head.children) m.userData.mat = m.material;
   body.add(...skin.meshes, ...skin.unseen, head);
 
-  g.userData = { bike, wheels, crank, arms, body, skin, head, P, front, lowers, rear, seatstays, HB0, STEER_AXIS, FORK_AXIS, PIVOT };
+  g.userData = { cloth, bike, wheels, crank, arms, body, skin, head, P, front, lowers, rear, seatstays, HB0, STEER_AXIS, FORK_AXIS, PIVOT };
   return g;
 }
 
@@ -111,11 +113,13 @@ export function warmRider() { bodyParts(BIND); headParts(); bikeParts(); }
 // steerAngle: the front wheel's real steering angle (rad, right +). stance: pumping body, 0 absorbed .. 1
 // extended (0.4 neutral). look: head turn into the corner (rad, right +). stand: 0..1 out of the saddle.
 const Q1 = new THREE.Quaternion(), _v = new THREE.Vector3(), _w = new THREE.Vector3();
+// wind: the speed through the air (m/s), for the clothes.
 // thrown: in a crash, the rider's hips {x, y, z} in the model's own frame and the tumble angle a: the rider is
 // thrown clear and tumbles while the bike goes down on its side (crashed without thrown: the old slump).
 const QT = new THREE.Quaternion(), ET = new THREE.Euler();
-export function poseRider(model, { wheel = 0, crank = 0, crouch = 0, steer = 0, fwdLean = 0, whip = 0, susp = 0, suspF, suspR, steerAngle, stance = 0.4, look = 0, stand = 0, lean = 0, crashed = false, spin = 0, thrown = null }) {
+export function poseRider(model, { wheel = 0, crank = 0, crouch = 0, steer = 0, fwdLean = 0, whip = 0, susp = 0, suspF, suspR, steerAngle, stance = 0.4, look = 0, stand = 0, lean = 0, crashed = false, spin = 0, thrown = null, wind = 0 }) {
   const u = model.userData;
+  if (u.cloth) blowCloth(u.cloth, wheel * HUB.rear.y, wind);
   if (crashed && thrown) return poseThrown(u, wheel, spin, thrown);
   const dF = suspF ?? susp, dR = suspR ?? susp;
   const delta = steerAngle ?? steer * 0.35;
