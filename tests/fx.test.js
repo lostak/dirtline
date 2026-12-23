@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Tracks, PRINT } from '../src/fx.js';
+import { Tracks, PRINT, Dust, kick, puffs, KICK, PUFF } from '../src/fx.js';
+import { DUST, MUD } from '../src/rain.js';
 
 const scene = { add() {} };
 const flat = () => 100;
@@ -40,4 +41,33 @@ test('tyre print: a long ride keeps the knobs in step and the numbers small enou
   const t = new Tracks(scene, 8, 10); let prev = null;
   for (let i = 0; i < 500; i++) { t.lay(0, i * 0.5, flat, 0); if (!i) continue; const k = (t.i + 7) % 8, v0 = t.mark[k * 12 + 1], v1 = t.mark[k * 12 + 7]; assert.ok(v1 < PRINT.KNOB * 1000 + 1);
     if (prev !== null) { const d = Math.abs(v0 - prev) / PRINT.KNOB; assert.ok(Math.abs(d - Math.round(d)) < 1e-2, `whole knobs between pieces: ${d}`); } prev = v1; }
+});
+
+test('dirt thrown up: by how fast you go and what you are on, the same at every frame rate', () => {
+  const at = (o) => kick({ speed: 12, ...o }).rate;
+  assert.equal(at({ speed: 2, skid: 1 }), 0); assert.equal(at({ grounded: false }), 0); assert.equal(at({ crashed: true, skid: 1 }), 0);
+  assert.equal(at({ speed: KICK.FROM }), 0, 'a slow roll on a trail raises nothing'); assert.equal(at({ speed: 40 }), KICK.TRAIL);
+  for (let v = 4; v < 20; v++) assert.ok(at({ speed: v + 1 }) >= at({ speed: v }));
+  assert.ok(at({ skid: 1 }) > at({}) * 2 && kick({ speed: 12, skid: 1 }).thick > kick({ speed: 12 }).thick * 1.5, 'a skid throws far more');
+  assert.equal(at({ onTrail: false, paved: true }), 0, 'no dust off tarmac'); assert.ok(at({ onTrail: false }) > 0);
+  assert.ok(at({ onTrail: false, paved: true, skid: 1 }) < at({ skid: 1 }) / 2);
+  // a rate a second, not a chance a frame: 30, 60 and 144 fps throw the same
+  for (const fps of [30, 60, 144]) { let n = 0, k = 0; const chance = () => ((k++ * 0.618034) % 1); for (let i = 0; i < fps * 60; i++) n += puffs(KICK.TRAIL, 1 / fps, chance()); assert.ok(Math.abs(n / 60 - KICK.TRAIL) < 0.3, `${fps} fps: ${n / 60} a second`); }
+  // even a long skid never runs out of puffs before the first have faded
+  assert.ok(KICK.SKID / 0.9 <= 160, `${KICK.SKID / 0.9} in the air at once`);
+});
+
+test('a puff: left behind the rear wheel, in the light of its spot; mud flies as clods', () => {
+  const d = new Dust(scene, 40); d.lightAt = (x) => (x > 0 ? 0.3 : 1);
+  d.emit(5, 1, 0, 3, 1, 1, 0.45); d.emit(-5, 1, 0, 2);
+  assert.deepEqual([0, 1, 2, 3, 4].map((i) => +d.puff[i * 3 + 2].toFixed(3)), [0.3, 0.3, 0.3, 1, 1]); assert.ok(Math.abs(d.puff[1] - 0.45) < 1e-6 && d.puff[10] === 1);
+  const e = new Dust(scene, 40); let n = 0; for (let i = 0; i < 30; i++) n += e.ride(0, 0, 0, 0, -1, { speed: 14, onTrail: true }, 1 / 30);
+  assert.ok(n > KICK.TRAIL - 12 && n < KICK.TRAIL + 12, `${n} in a second`); for (let i = 0; i < n; i++) assert.ok(e.pos[i * 3 + 2] > 0.35, 'behind a rider heading for -z');
+  const u = d.points.material.uniforms; d.setKind(MUD); assert.equal(u.clod.value, 1); d.setKind(DUST); assert.equal(u.clod.value, 0);
+  assert.ok(PUFF.CLOD < 0.08 && PUFF.SIZE[1] <= 1.2, 'metres');
+  // the trail, roads and tyre tracks are see-through layers too: dust drawn before them is painted over (it was, on every trail)
+  const t = new Tracks(scene); assert.ok(d.points.renderOrder > t.mesh.renderOrder && t.mesh.renderOrder > 1, 'dust comes after the ground layers');
+  // sized for the picture it is drawn into
+  d.points.onBeforeRender({ getRenderTarget: () => ({ height: 500 }) }); assert.equal(u.high.value, 500);
+  d.points.onBeforeRender({ getRenderTarget: () => null, getDrawingBufferSize: (v) => v.set(300, 900) }); assert.equal(u.high.value, 900);
 });

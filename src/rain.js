@@ -39,7 +39,7 @@ export function dropAt(seed, t, cam, box = RAIN.BOX) {
 // the share of drops drawn for a rain level (drops whose seed.w is under it), so light rain is sparser
 export const dropsShown = (rain) => Math.min(1, Math.max(0, rain));
 // dust becomes mud: darker, heavier (falls fast), shorter-lived
-export const MUD = { color: '#43362a', grav: 7, life: 1.6, up: 2.2 };
+export const MUD = { color: '#43362a', grav: 7, life: 1.6, up: 2.2, clod: true };
 export const DUST = { color: '#b59873', grav: 0.6, life: 0.9, up: 1 };
 export const kickup = (wet) => (wet > 0.5 ? MUD : DUST);
 
