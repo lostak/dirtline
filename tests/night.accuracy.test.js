@@ -109,9 +109,10 @@ test('the helmet lamp: aimed at the ground ahead, wide across the trail, no blow
   // the trail lit across: 1.5 m either side at 10 m still well lit
   assert.ok(g(1.5, -10) > g(0, -10) * 0.7 && g(-1.5, -10) > g(0, -10) * 0.7, 'wide beam');
   near(g(1.5, -10), g(-1.5, -10), 1e-9, 'symmetric');
-  // close in: bright but not blinding (within 3x of the aim spot); behind the rider: dark
+  // close in: bright but not blinding (within 3x of the aim spot); round the bike a soft pool, dimmer than the beam, gone soon
   for (const z of [-2, -3, -5, -8]) assert.ok(g(0, z) < aim * 3, `no hot spot at ${-z} m: ${g(0, z)} vs ${aim}`);
-  assert.equal(g(0, 2), 0);
+  for (const [x, z] of [[0, 1], [0, 2], [2, 0], [-2, 0], [2, 2]]) assert.ok(g(x, z) > aim * 0.15 && g(x, z) < aim * 0.8, `the ground beside the bike shows: ${(g(x, z) / aim).toFixed(2)} of the beam's`);
+  assert.ok(g(0, 15) < aim * 0.01, 'but it is no floodlight'); let last = g(0, 0); for (let z = 0.25; z < 30; z += 0.25) { const v = g(0, z); assert.ok(v <= last + 1e-12, 'fading evenly'); last = v; }
   // even ground light from 3 m out to the aim spot (a cut-off beam), then the reach: 30 m out still lit
   for (const z of [3, 5, 8, 12]) { const k = g(0, -z) / aim; assert.ok(k > 0.8 && k < 2, `even at ${z} m: ${k}`); }
   assert.ok(g(0, -30) > aim * 0.15, `reach ${g(0, -30) / aim}`);
@@ -123,7 +124,7 @@ test('the helmet lamp: aimed at the ground ahead, wide across the trail, no blow
 });
 
 test('the lamp\'s shader is its JS twin, and it hooks every lit material', () => {
-  for (const [k, v] of [['WIDE', LAMP.WIDE], ['TALL', LAMP.TALL], ['LOW', LAMP.LOW], ['NEAR', LAMP.NEAR], ['RANGE*RANGE', LAMP.RANGE * LAMP.RANGE]]) assert.ok(LAMP_GLSL.includes(v.toFixed(5)), k);
+  for (const [k, v] of [['SPILL R', 1 / LAMP.SPILL.R ** 2], ['WIDE', LAMP.WIDE], ['TALL', LAMP.TALL], ['LOW', LAMP.LOW], ['NEAR', LAMP.NEAR], ['RANGE*RANGE', LAMP.RANGE * LAMP.RANGE]]) assert.ok(LAMP_GLSL.includes(v.toFixed(5)), k);
   const T = { ShaderChunk: { ...THREE.ShaderChunk }, ShaderLib: { lambert: { uniforms: {} }, standard: { uniforms: {} } } };
   if (THREE.ShaderChunk.lights_pars_begin.includes('lampBeam(')) {
     // the scene module already installed it on the real chunks
