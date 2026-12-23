@@ -3,6 +3,7 @@ import { findTrees, groundTint, canopyGrid, coverGrid } from './decode.js';
 import { findSpires } from './spires.js';
 import { markFields } from './fields.js';
 import { paintSward } from './sward-paint.js';
+import { paintCards } from './farpaint.js';
 import { decodePng } from './png.js';
 import { loadHeights } from './heights.js';
 
@@ -98,6 +99,7 @@ async function readHeights(url) {
 
 async function mainThread(job) {
   if (job.kind === 'sward') return { ok: true, px: paintSward() };
+  if (job.kind === 'cards') return { ok: true, px: paintCards() };
   if (job.kind === 'height') {
     return { ok: true, ...await loadHeights(job.url, readHeights, job) };
   }

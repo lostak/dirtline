@@ -5,7 +5,8 @@ import { readFileSync } from 'node:fs';
 import { pinesAt, PINES } from '../src/woods.js';
 import { Leaves, PINE, pineRadius, SPRUCE, CONIFER, inCrown, FOL } from '../src/foliage.js';
 import { CROWN } from '../src/treeshade.js';
-import { spireGeometry, SHAPES } from '../src/farforest.js';
+import { spireGeometry, cardOf } from '../src/farforest.js';
+import { CARD, paintCards } from '../src/farpaint.js';
 const { treeGeometries, World } = await import('../src/world.js');
 
 const spot = (id) => { const j = JSON.parse(readFileSync(new URL(`../data/spots/${id}.json`, import.meta.url))); return [j.lat, j.lon]; };
@@ -65,9 +66,9 @@ test('a pine\'s shade: a trunk, then a crown no wider than the drawn one', () =>
   const C = CROWN[2]; assert.equal(C.trunk[1], PINE.BASE); for (const [y, r] of C.disc) assert.ok(y > PINE.BASE && y < PINE.TOP && r > 0 && r <= pineRadius(y), `${y} m`);
 });
 
-test('pines on the mountainside: one triangle a tree like spruce, and clear of the ground', () => {
-  const raw = [0, 1, 2].flatMap((k) => [k * 20000, 30000, 30000, 90, 110, 70]), at = (kind) => spireGeometry(raw, (u, v) => [u * 100, 5, v * 100, kind], [0, 0, 0]);
-  const count = (kind) => at(kind).attributes.position.count; assert.equal(count('pine'), 9); assert.equal(count(false), 9); assert.equal(count(true), 3 * SHAPES.leafy.length);
-  const f = at('pine').attributes.form; for (let i = 0; i < 9; i++) { assert.equal(f.getX(i), Math.round(SHAPES.pine[i % 3][0] * 80)); assert.equal(f.getY(i), Math.round(SHAPES.pine[i % 3][1] * 80)); }
-  assert.ok(Math.min(...SHAPES.pine.map((c) => c[1])) > 0.2, 'a bare stem under the crown'); assert.equal(Math.max(...SHAPES.pine.map((c) => c[1])), 1);
+test('pines on the mountainside: a card of two triangles like the others, painted clear of the ground', () => {
+  const raw = [0, 1, 2].flatMap((k) => [k * 20000, 30000, 30000 & 255, 90, 110, 70]), at = (kind) => spireGeometry(raw, (u, v) => [u * 100, 5, v * 100, kind], [0, 0, 0]);
+  for (const kind of ['pine', false, true]) { const g = at(kind); assert.equal(g.attributes.position.count, 12); assert.equal(g.index.count, 18); for (let i = 0; i < 12; i++) assert.equal(g.attributes.form.getZ(i), cardOf(kind, 0)[0]); }
+  const px = paintCards(), W = CARD.PX * CARD.COLS, [cell] = CARD.pine[0], row = (y) => { let n = 0; for (let x = 0; x < CARD.PX; x++) n += px[((Math.floor(cell / CARD.COLS) * CARD.PX + y) * W + (cell % CARD.COLS) * CARD.PX + x) * 4 + 3] > 127 ? 1 : 0; return n; };
+  assert.equal(row(0) + row(Math.floor(CARD.PX * 0.2)), 0, 'a bare stem under the crown'); assert.ok(row(Math.floor(CARD.PX * 0.6)) > CARD.PX * 0.5);
 });

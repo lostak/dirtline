@@ -1,70 +1,92 @@
 // The forest on the mountainsides: from a few hundred metres out every patch of canopy the satellite photo shows stands
-// up as trees, one to four triangles each, turned to face you, in the photo's own colour for that spot. The planted trees
-// near you (src/forest.js) and the tiles' sparser ones hand over to it as they get small. One draw call a map tile, and
-// since the trees are drawn before the ground, they save the ground shader the pixels they cover.
+// up as trees, turned to face you, in the photo's own colour for that spot: a stand of several crowns where the woods are
+// thick, a tree on its own where they are thin. Each is a card of two triangles with the trees painted on it
+// (src/farpaint.js). The planted trees near you (src/forest.js) and the tiles' sparser ones hand over to it as they get
+// small. One draw call a map tile, and since the trees are drawn before the ground, they save the ground shader the
+// pixels they cover.
 import * as THREE from '../vendor/three.module.min.js';
-import { leafLight } from './leaflight.js';
+import { lightOnce, hazeOnce } from './leaflight.js';
 import { photoGlsl } from './phototrue.js';
-import { FARF } from './spires.js';
+import { FARF, spireThick } from './spires.js';
+import { CARD } from './farpaint.js';
 
 export const spireHeight = (s) => FARF.H[0] + (FARF.H[1] - FARF.H[0]) * s;
-// Outlines, as triangles of (across, up): a spruce is one tall triangle; a leafy tree a lopsided round crown of four,
-// a pine one lopsided triangle clear of the ground (a second one made Northstar 6% slower on a phone's graphics)
-const CROWN = [[-0.7, 0.1], [0.8, 0.13], [1.5, 0.45], [0.85, 0.8], [-0.45, 0.88], [-1.4, 0.55]];
-export const SHAPES = { spruce: [[-1, 0], [1, 0], [0, 1]], leafy: [[0, 1, 2], [0, 2, 5], [5, 2, 3], [5, 3, 4]].flat().map((k) => CROWN[k]),
-  pine: [[-1.1, 0.26], [1.05, 0.42], [0.08, 1]] };
-const shapeOf = (kind) => (kind === 'pine' ? SHAPES.pine : kind ? SHAPES.leafy : SHAPES.spruce);
-// spots: findSpires' numbers; place(u, v, i) -> [x, y, z, kind (leafy: true, spruce: false, or 'pine'), size (1)] in the world, or null where no tree may stand; o: the
-// mesh's origin
+const UNIT = 80, LEAN = 40;                       // steps a unit in the byte attributes
+// the card for a tree: [cell of the sheet, half width of its height]
+export const cardOf = (kind, thick) => CARD[kind === 'pine' ? 'pine' : kind ? 'leafy' : 'spruce'][thick >= FARF.STAND ? 1 : 0];
+// spots: findSpires' numbers; place(u, v, i) -> [x, y, z, kind (leafy: true, spruce: false, or 'pine'), size (1), slope east, slope
+// south (0)] in the world, or null where no tree may stand; o: the mesh's origin. A tree smaller than 1 stands on its own.
 export function spireGeometry(spots, place, o) {
-  const at = [], box = new THREE.Box3(), v = new THREE.Vector3(); let nv = 0;
-  for (let i = 0; i * 6 < spots.length; i++) { const p = place(spots[i * 6] / 65535, spots[i * 6 + 1] / 65535, i); if (p) { at.push([i, p]); nv += shapeOf(p[3]).length; } }
-  const pos = new Float32Array(nv * 3), tint = new Uint8Array(nv * 4), form = new Int8Array(nv * 2); let q = 0;
-  for (const [i, p] of at) {
+  const at = [], box = new THREE.Box3(), v = new THREE.Vector3();
+  for (let i = 0; i * 6 < spots.length; i++) { const p = place(spots[i * 6] / 65535, spots[i * 6 + 1] / 65535, i); if (p) at.push([i, p]); }
+  const nv = at.length * 4, pos = new Float32Array(nv * 3), tint = new Uint8Array(nv * 4), form = new Int8Array(nv * 4), lean = new Int8Array(nv * 2), idx = new (nv > 65535 ? Uint32Array : Uint16Array)(at.length * 6);
+  const byte = (x) => Math.max(-127, Math.min(127, Math.round(x)));
+  at.forEach(([i, p], n) => {
     box.expandByPoint(v.set(p[0] - o[0], p[1] - o[1], p[2] - o[2]));
-    for (const c of shapeOf(p[3])) {
-      pos[q * 3] = v.x; pos[q * 3 + 1] = v.y; pos[q * 3 + 2] = v.z; form[q * 2] = Math.round(c[0] * 80 * (p[4] || 1)); form[q * 2 + 1] = Math.round(c[1] * 80 * (p[4] || 1));
+    const size = p[4] || 1, s = spots[i * 6 + 2], [cell, half] = cardOf(p[3], size < 1 ? 0 : spireThick(s)), turned = i % 2 ? -1 : 1;
+    for (let c = 0; c < 4; c++) {
+      const q = n * 4 + c, side = c % 2 ? 1 : -1, top = c >> 1;
+      pos[q * 3] = v.x; pos[q * 3 + 1] = v.y; pos[q * 3 + 2] = v.z;
+      form[q * 4] = byte(side * half * size * UNIT); form[q * 4 + 1] = byte(top * size * UNIT); form[q * 4 + 2] = cell; form[q * 4 + 3] = side * turned;
+      lean[q * 2] = byte((p[5] || 0) * LEAN); lean[q * 2 + 1] = byte((p[6] || 0) * LEAN);
       for (let k = 0; k < 3; k++) tint[q * 4 + k] = spots[i * 6 + 3 + k];
-      tint[q * 4 + 3] = spots[i * 6 + 2]; q++;
+      tint[q * 4 + 3] = s & 255;
     }
-  }
+    idx.set([0, 1, 2, 2, 1, 3].map((k) => n * 4 + k), n * 6);
+  });
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('tint', new THREE.BufferAttribute(tint, 4, true));
-  g.setAttribute('form', new THREE.BufferAttribute(form, 2));
+  g.setAttribute('form', new THREE.BufferAttribute(form, 4)); g.setAttribute('lean', new THREE.BufferAttribute(lean, 2));
+  g.setIndex(new THREE.BufferAttribute(idx, 1));
   g.boundingSphere = box.isEmpty() ? new THREE.Sphere() : box.expandByScalar(FARF.H[1]).getBoundingSphere(new THREE.Sphere());
   return g;
 }
 
+// The sheet of cards: clear (nothing is drawn) until the tile worker has painted it, so it never costs the ride a frame.
+let cards = null, asked = false;
+export function cardTexture() {
+  if (cards) return cards;
+  const W = CARD.PX * CARD.COLS, H = CARD.PX * CARD.ROWS; cards = new THREE.DataTexture(new Uint8Array(W * H * 4), W, H);
+  cards.magFilter = THREE.LinearFilter; cards.minFilter = THREE.LinearMipmapLinearFilter; cards.generateMipmaps = true; cards.colorSpace = THREE.NoColorSpace; cards.needsUpdate = true;
+  return cards;
+}
+export function growCards(loader) {
+  if (asked) return; asked = true;
+  loader.request({ kind: 'cards', urgent: true }).then((r) => { if (r.ok) { const t = cardTexture(); t.image.data = r.px; t.needsUpdate = true; } else asked = false; });
+}
+
 // the planted trees' green (linear albedo), and the distance by which only the photo's colour is left
-export const LEAF = { COLOR: [0.075, 0.125, 0.035], FAR: 1400 };
+export const LEAF = { COLOR: [0.075, 0.125, 0.035], FAR: 1400, CUT: 0.4, LIT: 2.7 };
 // near: shared { value: [NEAR, FADE] } (a typed array)
 export function spireMaterial(near) {
   const m = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.farfNear = near;
+    sh.uniforms.farfNear = near; sh.uniforms.cardMap = { value: cardTexture() };
     sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
-      attribute vec4 tint; attribute vec2 form; uniform vec2 farfNear; varying vec3 vSpire;
+      attribute vec4 tint, form; attribute vec2 lean; uniform vec2 farfNear; varying vec3 vSpire; varying vec2 vCard;
       ${photoGlsl()}`)
       .replace('#include <beginnormal_vertex>', `
         // the outline turns about its trunk to face the camera
         vec2 toCam = cameraPosition.xz - (modelMatrix * vec4(position, 1.0)).xz; float camDist = max(length(toCam), 1.0); toCam /= camDist;
-        float side = form.x / 80.0, top = form.y / 80.0;
+        float side = form.x / ${UNIT.toFixed(1)}, top = form.y / ${UNIT.toFixed(1)}, up = step(1.0, form.y);
         vec3 across = vec3(toCam.y, 0.0, -toCam.x);
         float tall = mix(${FARF.H[0].toFixed(1)}, ${FARF.H[1].toFixed(1)}, tint.a) * smoothstep(farfNear.x, farfNear.x + farfNear.y, camDist);
         // rounded like a tree: its sunny side is lighter than its shady one
-        vec3 objectNormal = normalize(vec3(0.0, 1.0, 0.0) + across * side * 0.9 + vec3(toCam.x, 0.0, toCam.y) * 0.35);`)
-      .replace('#include <begin_vertex>', `vec3 transformed = position + across * side * tall * ${FARF.W.toFixed(3)} + vec3(0.0, top * tall - 1.0, 0.0);
-        // the photo's colour here, dark between the trees and lighter at the tips, no two trees quite alike
+        vec3 objectNormal = normalize(vec3(0.0, 1.0, 0.0) + across * sign(form.x) * 0.45 + vec3(toCam.x, 0.0, toCam.y) * 0.35);`)
+      .replace('#include <begin_vertex>', `vec3 transformed = position + across * side * tall + vec3(0.0, top * tall - 1.0, 0.0);
+        // its foot follows the hillside, or one corner of a wide stand would hang in the air
+        transformed.y += dot(lean / ${LEAN.toFixed(1)}, across.xz) * side * tall;
+        vCard = (vec2(mod(form.z, ${CARD.COLS.toFixed(1)}), floor(form.z / ${CARD.COLS.toFixed(1)})) + vec2(form.w * 0.5 + 0.5, up)) / vec2(${CARD.COLS.toFixed(1)}, ${CARD.ROWS.toFixed(1)});
+        // the photo's colour here, no two trees quite alike (dark between them and lighter at the tips: the card)
         // (a canopy photo is half shadow: up close the leaves' own green shows, so they match the planted trees)
-        vec3 leaf = mix(vec3(${LEAF.COLOR}), photoTrue(pow(tint.rgb, vec3(2.2))), smoothstep(farfNear.x, ${LEAF.FAR.toFixed(1)}, camDist) * 0.6 + 0.4);
-        vSpire = leaf * mix(0.6, 1.85, top) * (0.75 + 0.5 * fract(tint.a * 37.0));`);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vSpire;')
-      .replace('#include <color_fragment>', 'diffuseColor.rgb = vSpire;')
-      // both faces take the light of the one normal above
-      .replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'));
-    leafLight(sh, { trees: false });   // (past the reach of the trees' own shade)
+        vec3 leaf = mix(vec3(${LEAF.COLOR}), photoTrue(pow(tint.rgb, vec3(2.2))), smoothstep(farfNear.x, ${LEAF.FAR.toFixed(1)}, camDist) * 0.55 + 0.25);
+        vSpire = leaf * (0.8 + 0.4 * fract(tint.a * 37.0));`);
+    lightOnce(sh); hazeOnce(sh);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vSpire; varying vec2 vCard; uniform sampler2D cardMap;')
+      .replace('#include <color_fragment>', `vec4 card = texture2D(cardMap, vCard); if (card.a < ${LEAF.CUT.toFixed(2)}) discard;
+        diffuseColor.rgb = vSpire * (0.2 + ${LEAF.LIT.toFixed(2)} * card.r);`);
   };
-  m.customProgramCacheKey = () => 'dirtline-spires2';
+  m.customProgramCacheKey = () => 'dirtline-spires3';
   return m;
 }

@@ -7,7 +7,7 @@ import { plantChunk, CHUNK } from '../src/forest.js';
 import { plantUnder, sageOdds, PLANT, C } from '../src/understory.js';
 import { JUNIPER, LEAFY } from '../src/foliage.js';
 import { meadow, meadowHue, MEADOW } from '../src/groundcover.js';
-import { spireGeometry, SHAPES } from '../src/farforest.js';
+import { spireGeometry } from '../src/farforest.js';
 
 const at = (p) => new URL(`../data/${p}`, import.meta.url), map = new Climate(readFileSync(at('climate.bin')));
 
@@ -53,5 +53,5 @@ test('steppe grass is straw and olive, as bright as before; far junipers are sma
   const lum = ([r, g, b]) => 0.3 * r + 0.59 * g + 0.11 * b, c = [0.05, 0.08, 0.03], a = meadow(c), b = meadow(c, meadowHue(1));
   assert.deepEqual(meadowHue(0), MEADOW.HUE); assert.ok(a[1] / a[0] > 1.2 && b[1] / b[0] < 1.12 && b[0] / b[2] > 1.5, `${a} -> ${b}`); assert.ok(Math.abs(lum(b) / lum(a) - 1) < 0.06);
   const one = (p) => spireGeometry(Uint16Array.from([0, 0, 128, 60, 70, 40]), () => p, [0, 0, 0]).attributes.form, big = one([0, 0, 0, true]), small = one([0, 0, 0, true, 0.4]);
-  assert.equal(big.count, SHAPES.leafy.length); for (let i = 0; i < big.count; i++) assert.ok(Math.abs(small.getY(i) - big.getY(i) * 0.4) <= 1);
+  assert.equal(big.count, 4); for (let i = 0; i < big.count; i++) assert.ok(Math.abs(small.getY(i) - big.getY(i) * 0.4) <= 1);
 });

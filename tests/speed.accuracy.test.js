@@ -6,7 +6,7 @@ import '../src/terrainshade.js';
 import { TERRAIN_GLSL } from '../src/terrainshade.js';
 import { TREE_GLSL } from '../src/treeshade.js';
 import { CLOUD_GLSL } from '../src/cloudshade.js';
-import { leafLight } from '../src/leaflight.js';
+import { leafLight, hazeOnce } from '../src/leaflight.js';
 import { spireMaterial } from '../src/farforest.js';
 import { FARF } from '../src/spires.js';
 import { DRESS } from '../src/lod.js';
@@ -29,10 +29,20 @@ test('light on leaves: every shadow is looked up at the corners, once, and still
   assert.ok(fs.indexOf('vec2 treeSS = vLeafL.xy;') < dir && fs.includes('treeSS.y'), 'and the shade of the sky is still used');
 });
 
-test('light on the far forest: clouds and mountains, but no tree shade, which does not reach it', () => {
+test('light on the far forest: worked out at the corners, clouds and mountains in it, nothing per pixel but the card', () => {
   const sh = lambert(); spireMaterial({ value: new Float32Array([210, 90]) }).onBeforeCompile(sh);
-  assert.ok(sh.vertexShader.includes('vLeafL = vec3(1.0, 1.0, cloudShade(leafP) * terrainShade(leafP));') && !sh.vertexShader.includes('tTreeOcc'));
-  assert.ok(sh.fragmentShader.includes('vec2 treeSS = vec2(1.0);') && !/\btreeShade\(|cloudShade\(|terrainShade\(/.test(sh.fragmentShader));
+  assert.ok(sh.vertexShader.includes('(cloudShade(litP) * terrainShade(litP))') && sh.vertexShader.includes('getHemisphereLightIrradiance(hemisphereLights[i], litN)') && !sh.vertexShader.includes('tTreeOcc'));
+  assert.ok(sh.fragmentShader.includes('reflectedLight.directDiffuse = diffuseColor.rgb * vLit;') && !/lights_fragment_begin|normal_fragment_begin|treeShade\(|cloudShade\(|terrainShade\(|hazeSun/.test(sh.fragmentShader));
+  assert.equal(sh.fragmentShader.split('texture2D(').length - 1, 1, 'one look-up');
+});
+
+test('haze on the far forest: run at the corners from clear black, it leaves what the pixels need to match the haze everywhere else', () => {
+  const sh = lambert(); hazeOnce(sh); const steps = [...sh.vertexShader.matchAll(/vHaze = vec4\(mix\(vHaze\.rgb, ([^,]*), (.*)\), vHaze\.a \* \(1\.0 - \((.*)\)\)\);/g)];
+  assert.ok(steps.length >= 2); for (const [, , k, k2] of steps) assert.equal(k, k2);
+  assert.ok(!sh.vertexShader.includes('gl_FragColor') && sh.fragmentShader.includes('gl_FragColor.rgb = gl_FragColor.rgb * vHaze.a + vHaze.rgb;'));
+  // the same sums: haze, then mist, over a colour, against the two numbers applied to it afterwards
+  const mix = (a, b, k) => a + (b - a) * k; for (const [c, h, f, g, m] of [[0.2, 0.7, 0.3, 0.9, 0.1], [0.9, 0.1, 0.8, 0.4, 0.6]]) assert.ok(Math.abs(mix(mix(c, h, f), g, m) - (c * (1 - f) * (1 - m) + mix(mix(0, h, f), g, m))) < 1e-12);
+  const gone = lambert(); gone.vertexShader = ''; assert.throws(() => hazeOnce(gone), /not in the shader/);
 });
 
 test('light on leaves: a shader it does not know stops the game in testing, never a silent loss of shadow', () => {
