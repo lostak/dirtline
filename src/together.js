@@ -8,6 +8,7 @@ import { LocalTransport, SupabaseTransport } from './net/transport.js';
 import { supabaseClient } from './net/client.js';
 import { SUPABASE_URL, deviceId } from './online.js';
 import { buildRider, disposeRider, poseRider } from './model.js';
+import { hang, HANG } from './lifts.js';
 import { FIND, bearing, outOfView, lost, layOut } from './finder.js';
 
 const $ = (id) => document.getElementById(id);
@@ -128,6 +129,9 @@ export class Together {
       // their height came from their copy of the ground; sit the wheels on ours so nobody floats or sinks
       const gy = s.air || s.lift || !world ? NaN : world.height(r.x, r.z);
       s.y = groundFit(m.userData, s.y, gy, dt);
+      // on a lift: on a chair of the one that stands here, their bike hung beside it
+      const seat = s.lift && world && world.liftLines ? world.liftLines.hail(r.id, r.x, r.z, () => this.h.look(r).jersey, (s.lag || 0) / 1000) : null, o = seat && seat.o;
+      if (o) { r.seat = seat; r.x = o.x; r.z = o.z; r.d = Math.hypot(r.x - bike.p.x, r.z - bike.p.z); s.y = o.y - HANG; s.yaw = Math.atan2(-o.dx, -o.dz); s.pitch = s.lean = 0; m.userData.fit = 0; }
       m.position.set(r.x, s.y, r.z);
       m.rotation.order = 'YXZ';
       // the same pose the local rider gets: crash tumble, steering, suspension, body fore/aft
@@ -136,6 +140,7 @@ export class Together {
       sp.wheel += (s.speed / 0.36) * dt;
       if (!s.air && !s.lift && s.speed > 1) sp.crank += Math.max(3, s.speed * 1.6) * dt;
       poseRider(m, { wheel: sp.wheel, crank: sp.crank, crouch: s.crouch, steer: s.steer, susp: s.susp, crashed: s.crashed, spin: s.spin, fwdLean: s.fwd, wind: s.speed });
+      if (o) hang(m.userData, seat.P.kind, seat.seat);
       this.dirt(m, r, s, dt);
       // name tag
       let tag = this.tags.get(r.id);
@@ -222,12 +227,13 @@ export class Together {
     const r = this.local.find((x) => x.id === this.watch);
     if (!r || r.d > DRAW_M) { const p = this.crew && this.crew.peers.get(this.watch); this.stopWatch(`${p ? p.name : 'That rider'} is out of sight.`); return null; }
     const s = r.s, sp = s.speed || 0;
-    return { p: { x: r.x, y: s.y, z: r.z }, v: { x: -Math.sin(s.yaw) * sp, y: 0, z: -Math.cos(s.yaw) * sp }, yaw: s.yaw, pitch: s.pitch || 0, lean: s.lean || 0, crashed: s.crashed ? 1 : 0, grounded: !s.air, onTrail: true, speed: sp };
+    return { p: { x: r.x, y: s.y, z: r.z }, v: { x: -Math.sin(s.yaw) * sp, y: 0, z: -Math.cos(s.yaw) * sp }, yaw: s.yaw, pitch: s.pitch || 0, lean: s.lean || 0, crashed: s.crashed ? 1 : 0, grounded: !s.air, onTrail: true, speed: sp, lift: r.seat ? Object.assign(this.liftView ||= {}, { kind: r.seat.P.kind }) : (this.liftView = null) };
   }
+  nameOf(id) { const p = this.crew && this.crew.peers.get(id); return p ? p.name : 'a friend'; }
   renderWatch() {
     const r = this.local.find((x) => x.id === this.watch); if (!r) return;
     const kmh = this.h.settings.units === 'imperial' ? `${Math.round(r.s.speed * 2.23694)} mph` : `${Math.round(r.s.speed * 3.6)} km/h`;
-    $('wbText').innerHTML = `Watching <b>${esc(r.name)}</b> · ${kmh}${r.s.away ? ' · away' : ''}`;
+    $('wbText').innerHTML = `Watching <b>${esc(r.name)}</b> · ${r.s.lift ? 'on the lift' : kmh}${r.s.away ? ' · away' : ''}`;
     $('wbNext').classList.toggle('hide', this.local.filter((x) => x.d <= DRAW_M).length < 2);
   }
   // riders in this frame's coordinates, for the minimap and trail map
@@ -289,6 +295,7 @@ export class Together {
       const w = e.target.closest('[data-watch]'); if (w) { this.startWatch(w.dataset.watch); return; }
       const b = e.target.closest('[data-to]'); if (!b) return;
       const r = this.local.find((x) => x.id === b.dataset.to); if (!r) return;
+      if (r.seat && this.h.joinLift && this.h.joinLift(r.seat)) { if (this.h.isOpen('crew')) this.h.togglePanel('crew'); return; }
       this.h.togglePanel('crew');
       // drop in a few metres behind them, facing the way they're riding, so they're right in front of you
       const fx = -Math.sin(r.s.yaw), fz = -Math.cos(r.s.yaw);
@@ -402,8 +409,8 @@ export class Together {
     const old = new Map([...box.children].map((el) => [el.dataset.id, el]));
     let prev = null;
     for (const x of list) {
-      const sub = `${x.d === Infinity ? 'Somewhere else' : x.d < 30 ? 'Right here' : `${this.h.fmtNear(x.d)} away`}${x.s && x.s.away ? ' · stepped away' : ''}`;
-      const watch = x.d <= DRAW_M, to = x.d !== Infinity && x.d > 30, sig = `${x.name}|${x.jersey}|${watch}|${to}`;
+      const sub = `${x.d === Infinity ? 'Somewhere else' : x.d < 30 ? 'Right here' : `${this.h.fmtNear(x.d)} away`}${x.s && x.s.away ? ' · stepped away' : x.s && x.s.lift ? ' · on the lift' : ''}`;
+      const watch = x.d <= DRAW_M, to = x.d !== Infinity && (x.d > 30 || (!!x.seat && x.d > 2)), sig = `${x.name}|${x.jersey}|${watch}|${to}`;
       let el = old.get(x.id);
       if (!el || el.dataset.sig !== sig) {
         const fresh = document.createElement('div');

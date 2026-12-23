@@ -758,19 +758,19 @@ export class World {
   }
   // the trails' dirt takes the colour of the bare ground in the tiles round the rider (src/soil.js): straight away when the
   // first photos land, eased from then on
-  tickSoil(dt) {
+  tickSoil(dt, x, z) {
     const c = this.center; if (!c) return;
     if (!this.soilWant || this.soilWant.c !== c) {
       const sums = []; for (const t of this.tiles.values()) if (t.soil && Math.max(Math.abs(t.tx - c.tx), Math.abs(t.ty - c.ty)) <= 1) sums.push(t.soil);
       if (!sums.length) return;
-      this.soilWant = { c, k: dirtTint(sums) };
+      this.soilWant = { c, k: dirtTint(sums, juniperShare(this.dryAt(x, z))) };
     }
     if (this.soilSeen) easeSoil(this.soilWant.k, dt); else { SOIL_U.value.set(this.soilWant.k); this.soilSeen = true; }
   }
   update(x, z) {
     if (this.disposed) return;
     meadowHue(juniperShare(this.dryAt(x, z)), MEADOW_U.value);
-    const soilT = performance.now(); this.tickSoil(Math.min(0.1, (soilT - (this.soilAt || soilT)) / 1000)); this.soilAt = soilT;
+    const soilT = performance.now(); this.tickSoil(Math.min(0.1, (soilT - (this.soilAt || soilT)) / 1000), x, z); this.soilAt = soilT;
     // water: (re)built when its data arrives and whenever terrain tiles change while some of it still waits
     this.water.update(this.scene.fog && this.scene.fog.color);
     const g = this.groundOrNull ||= (wx, wz) => (this.terrain.has(wx, wz) ? this.terrain.ground(wx, wz) : null);

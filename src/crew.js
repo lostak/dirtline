@@ -135,8 +135,8 @@ export class Interp {
     this.wob = late > this.wob ? late : this.wob + (Math.min(w, this.wob) - this.wob) * k;
     if (last) { const g = s.t - last.t; if (g < 600) this.gap += (g - this.gap) * 0.25; }
     this.lastAt = at;
-    if (last && Math.hypot(q.x - last.x, q.z - last.z, q.y - last.y) > SNAP_MS * Math.max(s.t - last.t, 100) / 1000) {
-      b.length = 0;                                       // teleported: nothing to blend from
+    if (last && !(s.lift && last.lift) && Math.hypot(q.x - last.x, q.z - last.z, q.y - last.y) > SNAP_MS * Math.max(s.t - last.t, 100) / 1000) {
+      b.length = 0;                                       // teleported (a long lift can run faster than that): nothing to blend from
       this.err = { x: 0, y: 0, z: 0, yaw: 0 }; this.rt = null;
     }
     b.push(q); if (b.length > BUF) b.shift();
@@ -200,7 +200,7 @@ export class Interp {
     this.lastNow = now;
     const r = this.raw(this.rt), e = this.err, o = this.o;
     const x = r.x + e.x, z = r.z + e.z;
-    return { ...r, lat: o.lat + z / M_LAT, lon: o.lon + x / o.kx, y: r.y + e.y, yaw: wrap(r.yaw + e.yaw), stale: this.rt - b[b.length - 1].t };
+    return { ...r, lat: o.lat + z / M_LAT, lon: o.lon + x / o.kx, y: r.y + e.y, yaw: wrap(r.yaw + e.yaw), stale: this.rt - b[b.length - 1].t, lag: Math.max(0, now - this.off - this.rt) };   // lag: ms, how far in the past this is
   }
   // newest known spot, for distances
   get latest() { const b = this.buf; return b.length ? b[b.length - 1] : null; }

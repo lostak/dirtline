@@ -19,7 +19,11 @@ export const LIFT = {
   HALL: 700,          // m2: a mapped building up to this big at a lift's end is its station
   WHEELS: 130,        // m: a tower's wheels are drawn up to here
   RIDERS: 0.45,       // share of the chairs going up that carry someone
+  JOIN: 6,            // s: a friend who got on within that is caught up with, and you share their chair
+  LOST: 40,           // m: a friend further than that from every carrier here gets one of their own
 };
+// with a rider on it a lift runs faster than for show: about 22 s to the top, the same in every rider's game
+export const rideSpeed = (len) => Math.max(6, len / 22);
 export const liftKind = (type) => (type === 'gondola' ? 'cabin' : type === 'cable_car' ? 'car' : /bar|platter|drag|rope_tow|magic/.test(type || '') ? 'drag' : 'chair');
 const hash = (s) => { let h = 2166136261; for (const c of String(s)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); h ^= h >>> 15; return (h >>> 0) / 4294967296; };
 const along = (pts, step) => {   // points about `step` apart, ends and mapped corners kept
@@ -80,7 +84,7 @@ export function ropeAt(loop, d, o, from = 0) {
 // ---------- shapes ----------
 // Collects coloured faces. TINT: the lift's own colour (an instance's, or the one given to `geometry`).
 export const TINT = 'tint';
-const STEEL = '#8f969c', DARK = '#33383d', PALE = '#c9cdd0', GLASS = '#31414d', CONCRETE = '#9a978f';
+const STRIPE = '#f2f2ee', STEEL = '#8f969c', DARK = '#33383d', PALE = '#c9cdd0', GLASS = '#31414d', CONCRETE = '#9a978f';
 export class Shape {
   constructor() { this.pos = []; this.col = []; this.m = null; }
   // everything added next stands at (x, y, z), its +z turned to (dx, dz)
@@ -140,11 +144,19 @@ export function carrier(kind, far = false) {
   if (kind === 'cabin') for (const x of [-0.5, -0.17, 0.17, 0.5]) S.tube([x, -3.55, -hz], [x, -3.0, -hz - 0.3], 0.018, 0.018, 4, STEEL);
   return S;
 }
+// Looking round on the way up: drag the view and it swings round the chair; let go and after a moment it swings back.
+export const LOOK = { PER: 0.006, UP: 0.9, DOWN: -0.35, REST: 2.5, BACK: 1.6 };   // radians a pixel; how far up and down; s before it goes back; how fast then
+export class LookRound {
+  constructor() { this.yaw = 0; this.pitch = 0; this.held = false; this.rest = 0; }
+  drag(dx, dy) { this.yaw = Math.atan2(Math.sin(this.yaw - dx * LOOK.PER), Math.cos(this.yaw - dx * LOOK.PER)); this.pitch = Math.max(LOOK.DOWN, Math.min(LOOK.UP, this.pitch + dy * LOOK.PER)); this.rest = LOOK.REST; }
+  tick(dt) { if (this.held) return; this.rest -= dt; if (this.rest > 0) return; const k = Math.exp(-LOOK.BACK * dt); this.yaw *= k; this.pitch *= k; }
+  reset() { this.yaw = this.pitch = this.rest = 0; }
+}
 // someone sitting on a chair (the jacket takes the instance's colour)
 export function sitter(far = false) {
   const S = new Shape(), PANTS = '#2b2f36', SKIN = '#b98a6c';
   if (far) return S.box(0, -2.5, -0.12, 0.2, 0.33, 0.12, TINT).box(0, -2.05, -0.12, 0.12, 0.13, 0.14, PALE).box(0, -2.98, 0.32, 0.16, 0.28, 0.08, PANTS);
-  S.loft(0.21, 0.13, 0.08, [[-2.18, 0.72, TINT], [-2.26, 1, TINT], [-2.6, 0.92, TINT], [-2.84, 0.85, PANTS]]);
+  S.loft(0.21, 0.13, 0.08, [[-2.18, 0.72, TINT], [-2.26, 1, TINT], [-2.33, 0.985, STRIPE], [-2.37, 0.975, TINT], [-2.42, 0.965, STRIPE], [-2.46, 0.955, TINT], [-2.6, 0.92, TINT], [-2.84, 0.85, PANTS]]);
   S.box(0, -2.09, 0.02, 0.06, 0.07, 0.06, SKIN).loft(0.135, 0.16, 0.07, [[-1.88, 0.6, PALE], [-1.94, 0.95, PALE], [-2.04, 1, PALE], [-2.1, 0.9, DARK]]);
   for (const s of [-1, 1]) S.tube([s * 0.1, -2.78, 0], [s * 0.13, -2.74, 0.42], 0.085, 0.065, 6, PANTS).tube([s * 0.13, -2.74, 0.42], [s * 0.13, -3.2, 0.47], 0.06, 0.045, 6, PANTS).box(s * 0.13, -3.24, 0.53, 0.045, 0.04, 0.13, DARK).tube([s * 0.24, -2.3, 0], [s * 0.27, -2.58, 0.1], 0.055, 0.045, 5, TINT).tube([s * 0.27, -2.58, 0.1], [s * 0.12, -2.66, 0.32], 0.045, 0.035, 5, TINT);
   return S;
@@ -239,11 +251,20 @@ export function carrierMaterial(far) {
   return m;
 }
 
-const SEAT = -0.28;   // m from the middle: where you sit
+const SEATS = [-0.28, 0.28, -0.84, 0.84], SEAT = SEATS[0];   // m from the middle: where you sit, then who sits with you
+const slotAt = (P, slot) => (P.off + slot * P.loop.len / P.n) % P.loop.len;   // m along the rope: where a carrier hangs
+// The bike hangs beside the carrier by its front wheel, and whoever sits there (drawn above) isn't on it. u: the rider
+// model's parts; the first seat's bike hangs outside, the next one's on the tower side, then behind those.
+const HUNG = { chair: [1.5, 0.75, -0.2], cabin: [0.3, 0.35, 1.45], car: [0.3, 0.2, 2.4] };
+export const HANG = 3.35;   // m from the rope down to where the rider model stands
+export function hang(u, kind, seat = 0) {
+  const [x, y, z] = HUNG[kind] || HUNG.chair, back = seat > 1 ? 0.5 : 0; u.body.visible = false; u.bike.rotation.set(Math.PI / 2, 0, 0);
+  u.bike.position.set(seat % 2 ? (kind === 'chair' ? -x : x - 0.6) : x, y, z + back);
+}
 const JACKETS = ['#c2452f', '#2f6fb0', '#e0a52e', '#3f8f5c', '#7a4fa0', '#d8d8d2', '#262a30'].map((c) => new THREE.Color(c));
 export class Lifts {
   constructor(root) {
-    this.root = root; this.lines = new Map(); this.high = { value: 800 }; this.ropeMat = null; this.sets = new Map(); this.me = null;
+    this.root = root; this.lines = new Map(); this.high = { value: 800 }; this.ropeMat = null; this.sets = new Map(); this.me = null; this.guests = new Map();
     this.bodyMat = null; this.o = { x: 0, y: 0, z: 0, dx: 0, dz: 1 };
   }
   has(id) { return this.lines.has(id); }
@@ -252,7 +273,7 @@ export class Lifts {
     const P = planLift(l, ground), body = new THREE.Mesh(liftBody(P), this.bodyMat ||= new THREE.MeshLambertMaterial({ vertexColors: true })), rope = new THREE.Mesh(ropeGeometry(P.loop), this.ropeMat ||= ropeMaterial(this.high));
     body.name = 'lift'; rope.name = 'rope'; rope.renderOrder = 1.5;
     rope.onBeforeRender = (r) => { const t = r.getRenderTarget(); this.high.value = t ? t.height : r.getDrawingBufferSize(this.size ||= new THREE.Vector2()).y; };
-    this.root.add(body, rope); P.meshes = [body, rope]; P.color = new THREE.Color(P.tint); P.seed = hash(P.id); P.off = P.seed * P.loop.len / P.n; P.v = LIFT[P.kind].v;
+    this.root.add(body, rope); P.meshes = [body, rope]; P.color = new THREE.Color(P.tint); P.long = l.len; P.seed = hash(P.id); P.off = P.seed * P.loop.len / P.n; P.v = LIFT[P.kind].v;
     const c = body.geometry.boundingSphere; P.c = [c.center.x, c.center.z, c.radius];
     this.lines.set(l.id, P); return P;
   }
@@ -276,8 +297,10 @@ export class Lifts {
   }
   // you get on: the carrier nearest the station's way out is yours from here to the top, and the whole lift goes at v
   // (.eyes: seen through your own eyes, so you aren't drawn)
-  board(id, v, jacket) {
+  // A friend who has only just left the station (or `friend`, wherever they are) shares their carrier with you.
+  board(id, v, jacket, friend = this.near(id)) {
     const P = this.lines.get(id); if (!P) return null;
+    if (friend && friend.P === P && friend.slot >= 0) { P.v = v; this.me = { P, slot: friend.slot, d: slotAt(P, friend.slot), jacket: new THREE.Color(jacket), friend: friend.id }; return this.me; }
     const gap = P.loop.len / P.n, start = 5; let slot = 0, best = Infinity;
     for (let i = 0; i < P.n; i++) { const d = Math.abs((P.off + i * gap) % P.loop.len - start); if (d < best) { best = d; slot = i; } }
     P.off = (start - slot * gap + P.loop.len) % P.loop.len; P.v = v; this.me = { P, slot, d: start, jacket: new THREE.Color(jacket) }; return this.me;
@@ -288,30 +311,73 @@ export class Lifts {
     m.P.off = (m.P.off + m.P.v * dt) % m.P.loop.len; m.d += m.P.v * dt; if (m.d >= m.P.loop.up - 2) return null;
     const o = { d: m.d, kind: m.P.kind }; ropeAt(m.P.loop, m.d, o); return o;
   }
+  // a friend's seat close enough to the bottom to catch up with
+  near(id) { let best = null; for (const g of this.guests.values()) if (g.P.id === id && g.slot >= 0 && g.o) { const d = slotAt(g.P, g.slot); if (d < LIFT.JOIN * rideSpeed(g.P.long) && (!best || d < slotAt(best.P, best.slot))) best = g; } return best; }
+  // A friend is on a lift, last heard of at (x, z): they sit on a carrier here too. Call it every frame while they ride.
+  // -> { P, slot, seat, o: where it hangs, once drawn }, null when no lift stands there. jacket: gives its colour; late: s,
+  // how long ago that was (a lift goes a long way in that time).
+  hail(id, x, z, jacket, late = 0) {
+    let g = this.guests.get(id), best = 12, P = null, at = 0;
+    for (const L of g ? [g.P] : this.lines.values()) {
+      if (Math.hypot(L.c[0] - x, L.c[1] - z) > L.c[2] + best) continue;
+      const { p, s, up } = L.loop;
+      for (let i = 0; i < s.length - 1 && s[i] < up; i++) {
+        const k = i * 3, ax = p[k], az = p[k + 2], bx = p[k + 3] - ax, bz = p[k + 5] - az, t = Math.max(0, Math.min(1, ((x - ax) * bx + (z - az) * bz) / (bx * bx + bz * bz || 1))), d = Math.hypot(ax + bx * t - x, az + bz * t - z);
+        if (d < best) { best = d; P = L; at = s[i] + (s[i + 1] - s[i]) * t; }
+      }
+    }
+    if (!P) { this.guests.delete(id); return null; }
+    if (!g) this.guests.set(id, g = { id, P, slot: null, seat: 0, o: null, jacket: new THREE.Color(jacket()) });
+    g.at = Math.min(P.loop.up - 1, at + late * rideSpeed(P.long)); g.here = true; return g;
+  }
+  // Which carrier each friend sits on. Every game's chairs hang somewhere else, so with nobody but friends on it the lift
+  // eases along until the first one's chair hangs where they are; the others (and all of them while you ride) take the nearest.
+  seat(P, dt) {
+    const on = []; for (const g of this.guests.values()) if (g.P === P) { if (g.here) { g.here = false; on.push(g); } else this.guests.delete(g.id); }
+    const mine = !!this.me && this.me.P === P; if (!mine && (on.length || P.led)) { P.v = on.length ? rideSpeed(P.long) : LIFT[P.kind].v; P.led = on.length > 0; }
+    if (!mine) P.off = (P.off + P.v * dt) % P.loop.len;   // (yours moves in ride)
+    const len = P.loop.len, gap = len / P.n, miss = (g, s) => { const e = (((g.at - P.off - s * gap) % len) + len) % len; return e > len / 2 ? e - len : e; };
+    on.forEach((g, i) => {
+      if (g.slot == null || g.slot < 0 || Math.abs(miss(g, g.slot)) > gap * 0.75) { g.slot = Math.round((g.at - P.off) / gap); g.slot = ((g.slot % P.n) + P.n) % P.n; }
+      const e = miss(g, g.slot);
+      if (i === 0 && !mine) P.off = (P.off + e * (Math.abs(e) > LIFT.LOST ? 1 : Math.min(1, dt * 2)) + len) % len;
+      else if (Math.abs(e) > LIFT.LOST) g.slot = -1;
+    });
+    for (const g of on) { g.seat = mine && this.me.slot === g.slot ? 1 : 0; for (const h of on) { if (h === g) break; if (h.slot === g.slot && g.slot >= 0) g.seat++; } }
+    return on;
+  }
   leave() { if (this.me) this.me.P.v = LIFT[this.me.P.kind].v; this.me = null; }
   // moves everything on by dt; (x, z): where you are
   update(dt, x, z) {
     for (const s of this.sets.values()) s.n = 0;
     const o = this.o;
     for (const P of this.lines.values()) {
-      const mine = this.me && this.me.P === P ? this.me.slot : -1; if (mine < 0) P.off = (P.off + P.v * dt) % P.loop.len;   // (yours moves in ride)
+      const mine = this.me && this.me.P === P ? this.me.slot : -1, on = this.seat(P, dt);
       if (Math.hypot(P.c[0] - x, P.c[1] - z) - P.c[2] > LIFT.FAR) continue;
       for (let i = 1; i < P.towers.length - 1; i++) { const t = P.towers[i]; if (Math.hypot(t.x - x, t.z - z) < LIFT.WHEELS) this.put(`${P.kind} wheels`, t.x, t.y, t.z, t.dx, t.dz, P.color, t.tip); }
       const L = P.loop, gap = L.len / P.n, off = P.off, first = Math.floor(off / gap); let from = 0;
       for (let i = 0; i < P.n; i++) {
         const d = off - first * gap + i * gap; from = ropeAt(L, d, o, from);
+        const which = (((i - first) % P.n) + P.n) % P.n; let taken = false;
+        for (const g of on) if (g.slot === which) { taken = true; this.sit(g, o, x, z); }
         const r = Math.hypot(o.x - x, o.z - z); if (r > LIFT.FAR) continue;
-        const which = (((i - first) % P.n) + P.n) % P.n, far = r > LIFT.NEAR, h = (which * 0.61803 + P.seed) % 1;
+        const far = r > LIFT.NEAR, h = (which * 0.61803 + P.seed) % 1;
         this.put(far ? P.kind + ' far' : P.kind, o.x, o.y, o.z, o.dx, o.dz, P.color);
         if (which === mine) { if (P.kind === 'chair' && !this.me.eyes) this.put('rider', o.x + o.dz * SEAT, o.y, o.z - o.dx * SEAT, o.dx, o.dz, this.me.jacket); }
-        else if (P.kind === 'chair' && d < L.up && h < LIFT.RIDERS) for (let k = 0; k < (h < LIFT.RIDERS * 0.4 ? 2 : 1); k++) { const w = (h * 7 + k) % 1 < 0.5 ? -0.56 + k * 1.12 : 0.28 - k * 1.12; this.put(far ? 'rider far' : 'rider', o.x + o.dz * w, o.y, o.z - o.dx * w, o.dx, o.dz, JACKETS[(which * 3 + k * 2) % JACKETS.length]); }
+        else if (!taken && P.kind === 'chair' && d < L.up && h < LIFT.RIDERS) for (let k = 0; k < (h < LIFT.RIDERS * 0.4 ? 2 : 1); k++) { const w = (h * 7 + k) % 1 < 0.5 ? -0.56 + k * 1.12 : 0.28 - k * 1.12; this.put(far ? 'rider far' : 'rider', o.x + o.dz * w, o.y, o.z - o.dx * w, o.dx, o.dz, JACKETS[(which * 3 + k * 2) % JACKETS.length]); }
       }
+      for (const g of on) if (g.slot < 0) { ropeAt(L, g.at, o); this.put(P.kind, o.x, o.y, o.z, o.dx, o.dz, P.color); this.sit(g, o, x, z); }
     }
     for (const s of this.sets.values()) { s.im.count = s.n; s.im.visible = s.n > 0; if (s.n) { s.im.instanceMatrix.needsUpdate = true; s.im.instanceColor.needsUpdate = true; } }
   }
+  // friend g on the carrier at o, on a seat of their own
+  sit(g, o, x, z) {
+    g.o = Object.assign(g.o || {}, o); if (g.P.kind !== 'chair') return;
+    const w = SEATS[g.seat % 4]; this.put(Math.hypot(o.x - x, o.z - z) > LIFT.NEAR ? 'rider far' : 'rider', o.x + o.dz * w, o.y, o.z - o.dx * w, o.dx, o.dz, g.jacket);
+  }
   clear() {
     for (const P of this.lines.values()) for (const m of P.meshes) { this.root.remove(m); m.geometry.dispose(); }
-    this.lines.clear(); this.me = null; for (const s of this.sets.values()) { s.n = 0; s.im.count = 0; }
+    this.lines.clear(); this.guests.clear(); this.me = null; for (const s of this.sets.values()) { s.n = 0; s.im.count = 0; }
   }
   dispose() { this.clear(); for (const s of this.sets.values()) { this.root.remove(s.im); s.im.dispose(); s.geo.dispose(); } this.sets.clear(); for (const m of ['ropeMat', 'bodyMat', 'farMat', 'nearMat']) if (this[m]) this[m].dispose(); }
 }
