@@ -11,6 +11,7 @@ import { paintSward } from './sward-paint.js';
 import { meltSnow } from './melt.js';
 import { tileKey, pxToLat } from './geo.js';
 import { bakedImage, drawCuts, fetchTimeout } from './loader.js';
+import { liftShadows } from './lift.js';
 import { REGIONS, woodMask, leafOut } from './woods.js';
 import { tileTemplate } from './osmtiles.js';
 import { decodeTile } from './mvt.js';
@@ -108,6 +109,7 @@ self.onmessage = async (e) => {
       if (m.trees) { trees = findTrees(px, N, N, m.trees.spacing, m.trees.max, m.trees.seed); canopy = canopyGrid(px, N, N, 256); cover = coverGrid(px, N, N); }
       const spires = m.spires ? findSpires(px, N, N, m.spires.n, m.spires.seed) : null;
       tint = groundTint(px, N, N, Math.max(2, N >> 7));
+      if (m.at) { liftShadows(px, N, 40075016.7 * Math.cos(pxToLat((m.at[2] + 0.5) * 256, m.at[0]) * Math.PI / 180) / 2 ** m.at[0] / N); g.putImageData(shot, 0, 0); }
       const bitmap = cv.transferToImageBitmap();
       self.postMessage({ id: m.id, ok: true, bitmap, trees, tint, canopy, cover, spires, leaf, partial: !m.baked && ok < m.urls.length }, [bitmap, trees.buffer, canopy, cover, spires, leaf].filter(Boolean).map((b) => b.buffer || b));
     }
