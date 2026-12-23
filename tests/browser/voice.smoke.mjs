@@ -23,10 +23,11 @@ try {
   // the test microphone beeps once a second: each side hears the other, and says who is talking
   for (const [P, name] of [[A, 'Bravo'], [B, 'Alpha']]) { await P.page.bringToFront(); await until(P, (t, n) => document.getElementById('micWho').textContent === n, name); await until(P, () => /Talking/.test(document.getElementById('crewList').textContent)); }
   console.log('both hear each other');
-  // loudest level heard in three seconds
-  const heard = (P) => voice(P, (t) => new Promise((ok) => { let m = 0; const c = [...t.voice.calls.values()][0], s = setInterval(() => { m = Math.max(m, t.voice.level(c.pc)); }, 30); setTimeout(() => { clearInterval(s); ok(m); }, 3000); }));
-  const loud = await heard(B); await A.page.bringToFront(); await A.page.click('#crew [data-close]'); await A.page.click('#micBtn'); await until(B, (t) => [...t.voice.they.values()][0].muted); await new Promise((r) => setTimeout(r, 700));
-  await B.page.bringToFront(); const quiet = await heard(B); console.log('level heard', loud.toFixed(3), 'muted', quiet.toFixed(4)); assert.ok(loud > 0.03 && quiet < loud * 0.05, 'mute is silence');
+  // loudest level heard in so many seconds, or until it is as loud as `enough` (the test beep is short, once a second: a slow
+  // machine that looks a few times a second can miss a few of them); and how long that took
+  const heard = (P, sec, enough = Infinity) => voice(P, (t, [sec, enough]) => new Promise((ok) => { let m = 0; const c = [...t.voice.calls.values()][0], t0 = performance.now(), s = setInterval(() => { m = Math.max(m, t.voice.level(c.pc)); const took = (performance.now() - t0) / 1000; if (took >= sec || m > enough) { clearInterval(s); ok({ m, took }); } }, 30); }), [sec, enough === Infinity ? 1e9 : enough]);
+  const { m: loud, took } = await heard(B, 25, 0.03); await A.page.bringToFront(); await A.page.click('#crew [data-close]'); await A.page.click('#micBtn'); await until(B, (t) => [...t.voice.they.values()][0].muted); await new Promise((r) => setTimeout(r, 700));
+  await B.page.bringToFront(); const { m: quiet } = await heard(B, Math.max(3, took * 1.5)); console.log('level heard', loud.toFixed(3), 'muted', quiet.toFixed(4)); assert.ok(loud > 0.03 && quiet < loud * 0.05, 'mute is silence');
   await until(B, () => /Muted/.test(document.getElementById('crewList').textContent));
   if (process.env.SHOT) await B.page.screenshot({ path: process.env.SHOT.replace('.png', '_list.png') });
   // the button covers nothing on this screen, is big enough to tap, and stays off the edges
