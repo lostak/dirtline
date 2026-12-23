@@ -385,6 +385,30 @@ export function shrubGeometry(cards = 12) {
   return L.geometry();
 }
 
+// The same shape with every corner that several triangles meet at worked out once: undergrowth is hundreds of small plants,
+// and each corner looks up its shade.
+export function shared(g) {
+  if (g.index) return g;
+  const at = Object.entries(g.attributes), seen = new Map(), keep = [], idx = [];
+  for (let i = 0; i < g.attributes.position.count; i++) {
+    const key = at.map(([, a]) => a.array.subarray(i * a.itemSize, (i + 1) * a.itemSize).join()).join(';'); let k = seen.get(key);
+    if (k === undefined) { seen.set(key, k = keep.length); keep.push(i); } idx.push(k);
+  }
+  for (const [name, a] of at) { const out = new Float32Array(keep.length * a.itemSize); keep.forEach((i, k) => out.set(a.array.subarray(i * a.itemSize, (i + 1) * a.itemSize), k * a.itemSize)); g.setAttribute(name, new THREE.BufferAttribute(out, a.itemSize)); }
+  g.setIndex(idx); return g;
+}
+
+// A sprig of the forest's low carpet (bilberry, clover, seedlings): a few leaf sprays leaning out from one foot, ankle high.
+export const SPRIG = { CARDS: 3, SIZE: 0.43, HIGH: 0.1, OUT: 0.16 };
+export function sprigGeometry() {
+  const L = new Leaves(), deep = lin('#1c2812'), lit = lin('#66803d'), tint = (p) => mixc(deep, lit, clamp01((p[1] + 0.04) * 2.9));
+  for (let i = 0; i < SPRIG.CARDS; i++) {
+    const a = i * golden + 0.3, h = hash(i, 41), up = 0.55 + 0.7 * h, l = Math.hypot(1, up), r = SPRIG.OUT * (0.7 + 0.6 * h);
+    L.card([Math.cos(a) * r, SPRIG.HIGH * (0.8 + 0.4 * h), Math.sin(a) * r], [Math.cos(a) / l, up / l, Math.sin(a) / l], SPRIG.SIZE * (0.85 + 0.3 * h), hash(i, 42) * 6.28, FOL.LEAF, [0, -0.2, 0], tint, 1);
+  }
+  return shared(L.geometry());
+}
+
 // A sword fern: fronds arching up and out from a crown and drooping at the tips, unit size.
 export const FERN = { FRONDS: 9, SEG: 3, LEN: 0.86, RISE: 0.42, WIDTH: 0.15 };
 export function fernGeometry() {
