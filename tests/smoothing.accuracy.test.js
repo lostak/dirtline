@@ -4,7 +4,7 @@
 // with gaps and teleports, and fits remote bikes to the local ground.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Interp, Crew, EXTRAP, MAX_DELAY, SEND_HZ, FAR_HZ, IDLE_HZ, groundFit, geoDist, encodeState, decodeState } from '../src/crew.js';
+import { Interp, STALL, Crew, EXTRAP, MAX_DELAY, SEND_HZ, FAR_HZ, IDLE_HZ, groundFit, geoDist, encodeState, decodeState } from '../src/crew.js';
 
 const LAT0 = 50.1, LON0 = -122.95, KX = 111320 * Math.cos(LAT0 * Math.PI / 180);
 const R = 30, V = 12, W = V / R;                       // circle radius m, speed m/s, rad/s
@@ -159,4 +159,41 @@ test('corrections never make a moving rider look stopped: the slowest frame stay
     const lo = Math.min(...st) / want, hi = Math.max(...st) / want;
     assert.ok(lo > 0.4 && hi < 1.8, `jitter ${jitter}, loss ${loss}, gaps ${JSON.stringify(gaps)}: frames from ${(lo * 100).toFixed(0)}% to ${(hi * 100).toFixed(0)}% of real speed`);
   }
+});
+
+// a steady 40 ms link at 15 a second; whatever should land while our own screen is frozen lands when it wakes
+function frozen(stalls, { ms = 24000, hz = 15, jitter = 8, every = 0 } = {}) {
+  const it = new Interp(), r = rng(11), inbox = [], frames = []; let k = 0, n = 0;
+  for (let ts = 0; ts < ms; ts += 1000 / hz) {
+    let at = ts + 40 + r() * jitter; if (every && n++ % every === 0) at += 260;   // every: each so many snapshots, one comes late
+    for (const [a, b] of stalls) if (at >= a && at < b) at = b + (ts - a) * 1e-3;
+    const p = truth(ts); inbox.push({ at, s: { t: ts, ...toGeo(p), y: 1000, yaw: p.yaw, speed: V } });
+  }
+  for (let i = 1; i < inbox.length; i++) inbox[i].at = Math.max(inbox[i].at, inbox[i - 1].at);   // in order, as the relay delivers
+  for (let now = 0; now < ms; now += 1000 / 60) {
+    if (stalls.some(([a, b]) => now >= a && now < b)) continue;
+    while (k < inbox.length && inbox[k].at <= now) { it.push(inbox[k].s, inbox[k].at); k++; }
+    const o = it.sample(now); if (!o) continue; const m = toM(o), tr = truth(now); frames.push({ now, m, off: Math.hypot(m.x - tr.x, m.z - tr.z), delay: it.delay });
+  }
+  return frames;
+}
+const during = (fr, a, b, k) => { const q = fr.filter((f) => f.now >= a && f.now < b); return q.reduce((s, f) => s + f[k], 0) / q.length; };
+
+test('one freeze of a second (land loading on a phone): the friend is back where they are, not most of a second behind for ten', () => {
+  const calm = during(frozen([]), 9000, 12000, 'off'), fr = frozen([[8000, 9100]]);
+  assert.ok(calm < 2.6, `steady link: ${calm.toFixed(1)} m behind at ${V} m/s`);
+  const after = during(fr, 9700, 12000, 'off'); assert.ok(after < calm + 1.5, `${after.toFixed(1)} m behind afterwards, ${calm.toFixed(1)} before (was 4.5)`);
+  assert.ok(Math.max(...fr.filter((f) => f.now > 9100).map((f) => f.delay)) <= 1000 / 15 + STALL.LONE + 40, 'the delay never jumps for it');
+  // and they glide there
+  const q = fr.filter((f) => f.now > 9900), st = steps(q); assert.ok(Math.max(...st) < 1.5 * V / 60 && Math.min(...st) > 0.5 * V / 60, `${(Math.min(...st) * 60 / V).toFixed(2)}..${(Math.max(...st) * 60 / V).toFixed(2)} of their speed`);
+});
+
+test('freezes that keep coming, and a link that keeps being late, still buy slack', () => {
+  const again = frozen([[6000, 6600], [9000, 9600], [12000, 12600], [15000, 15600]]);
+  assert.ok(Math.max(...again.filter((f) => f.now > 9600 && f.now < 10500).map((f) => f.delay)) > 500, 'the second one within ten seconds is a pattern');
+  const late = frozen([], { every: 5 });   // every fifth 260 ms late, all the time
+  assert.ok(during(late, 6000, 20000, 'delay') > 250, `${during(late, 6000, 20000, 'delay').toFixed(0)} ms`);
+  const st = steps(late.filter((f) => f.now > 6000)); assert.ok(Math.min(...st) > 0.5 * V / 60 && Math.max(...st) < 1.5 * V / 60, 'so nobody freezes or lurches on it');
+  // far apart, each one stands alone
+  assert.ok(Math.max(...frozen([[4000, 5000], [17000, 18000]]).filter((f) => f.now > 5000).map((f) => f.delay)) < 250);
 });

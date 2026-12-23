@@ -92,7 +92,7 @@ function herm(p1, p2, m1, m2, dt, k) {
 // Remote riders are drawn a little in the past, so there is a later snapshot to blend towards. How
 // far in the past adapts to each rider's connection: the gap between their snapshots plus the
 // network's recent worst-case wobble, so a clean link shows them sooner than before and a jittery
-// one never runs dry and freezes. The path through the snapshots is a smooth curve (Hermite with
+// one never runs dry and freezes (one stall alone doesn't make it jittery: STALL). The path through the snapshots is a smooth curve (Hermite with
 // slopes from the neighbours), not straight lines with corners. If snapshots stop coming the rider
 // carries on along their last heading for a moment instead of stopping dead, and when the next
 // snapshot lands the difference is eased out over a few frames instead of snapping. Teleports
@@ -103,10 +103,16 @@ export const EXTRAP = 450;            // ms a rider keeps coasting with no fresh
 export const SNAP_MS = 90;            // faster than this (m/s) between two snapshots = a teleport
 const EASE = 140;                     // ms time constant for easing out a correction
 export const WOB_TAU = 4000;          // ms for the measured wobble to settle back after a late snapshot
+// One stall (the phone froze for a second loading land, a train went through a tunnel) is not a bad connection: everything
+// held up by it lands at once, and the rider is on time again. It counts for LONE ms at most. A second one within AGAIN ms
+// is a pattern, and then the delay covers them both. BURST: ms from the first late snapshot within which the others that
+// the same stall held up land; one that is late after that is late for its own reasons
+export const STALL = { LONE: 120, AGAIN: 10000, BURST: 150 };
 const BUF = 32;
 export class Interp {
   constructor() {
     this.buf = []; this.off = null; this.lastAt = 0; this.gap = 1000 / 6; this.wob = 40;
+    this.stall = null; this.before = null;               // the last two stalls { at (first snapshot of it), w }
     this.rt = null; this.lastNow = 0; this.err = { x: 0, y: 0, z: 0, yaw: 0 }; this.o = null;
   }
   // Snapshot t is on the sender's clock; at is when it arrived on ours (defaults to t: same clock).
@@ -125,7 +131,8 @@ export class Interp {
     // jumps up at once, settles slowly: over seconds of wall time, not a count of snapshots, so a rider
     // sending 15 a second over a direct link keeps as much slack for a hitch as one sending 6 over the relay
     const k = 1 - Math.exp(-Math.max(0, at - this.lastAt) / WOB_TAU);
-    this.wob = w > this.wob ? w : this.wob + (w - this.wob) * k;
+    const late = this.lateness(w, at);
+    this.wob = late > this.wob ? late : this.wob + (Math.min(w, this.wob) - this.wob) * k;
     if (last) { const g = s.t - last.t; if (g < 600) this.gap += (g - this.gap) * 0.25; }
     this.lastAt = at;
     if (last && Math.hypot(q.x - last.x, q.z - last.z, q.y - last.y) > SNAP_MS * Math.max(s.t - last.t, 100) / 1000) {
@@ -138,6 +145,15 @@ export class Interp {
       e.x += pre.x - post.x; e.y += pre.y - post.y; e.z += pre.z - post.z; e.yaw = wrap(e.yaw + wrap(pre.yaw - post.yaw));
     }
     return true;
+  }
+  // how much of a snapshot's lateness w (ms) the delay has to allow for
+  lateness(w, at) {
+    if (w <= Math.max(this.wob, STALL.LONE)) return w;
+    const S = this.stall;
+    if (S && at - S.at < STALL.BURST) S.w = Math.max(S.w, w);
+    else { this.before = S; this.stall = { at, w }; }
+    const B = this.before;
+    return B && at - B.at < STALL.AGAIN ? Math.min(w, B.w) : STALL.LONE;
   }
   get delay() { return Math.min(MAX_DELAY, Math.max(MIN_DELAY, this.gap + this.wob + 25)); }
   // the bare curve at sender time t, in local metres
