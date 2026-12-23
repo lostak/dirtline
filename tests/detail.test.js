@@ -151,11 +151,26 @@ test('no trees, no roots: open ground gets a few stones instead; unknown ground 
 });
 
 test('the drawn root: the shader bends it as the bump does, and it stands as high', async () => {
-  const { rootGeometry, rootShape, ROOT_GLSL } = await import('../src/rocks.js'), P = rootGeometry().attributes.position, it = { len: 2.6, th: 0.07, bow: -0.2, wave: 0.1, thin: 0.5 }, a = [0, 0, 0, 0]; rootShape(it, a, 0);
+  const { rootGeometry, rootShape, ROOT_GLSL } = await import('../src/rocks.js'), G = rootGeometry(), P = G.attributes.position, S = G.attributes.aFeed, it = { len: 2.6, th: 0.07, bow: -0.2, wave: 0.1, thin: 0.5 }, a = [0, 0, 0, 0]; rootShape(it, a, 0);
   assert.ok(Math.abs(a[3] - ROOT_DIVE / it.len) < 1e-9 && /4\.0 \* t \* t/.test(ROOT_GLSL) && /sin\(t \* 6\.2832\)/.test(ROOT_GLSL));
   const W = Number(ROOT_GLSL.match(/sin\(t \* ([\d.]+) \/ aRoot\.w \+ aRoot\.x \+ aRoot\.y\)/)[1]); assert.ok(ROOT_GLSL.includes(`max(0.0, ${ROOTS.OUT.toFixed(3)} + ${ROOTS.SWING.toFixed(3)} * sin(`));
   for (const t of [-0.4, -0.1, 0, 0.2, 0.45]) assert.ok(Math.abs(Math.min(1, Math.max(0, ROOTS.OUT + ROOTS.SWING * Math.sin(t * W / a[3] + a[0] + a[1]))) - rootOut(it, t)) < 1e-3, 'buried where the bump is');
   // the shader's lines, in JS
-  const top = new Map(); for (let i = 0; i < P.count; i++) { const t = P.getX(i), inn = Math.min(1, (0.5 - Math.abs(t)) / a[3], Math.max(0, ROOTS.OUT + ROOTS.SWING * Math.sin(t * W / a[3] + a[0] + a[1]))); const y = (P.getY(i) * (1 - a[2] * t) * (0.4 + 0.6 * inn) - (1 - inn) * 0.75) * it.th - it.th * 0.15; const z = (P.getZ(i) * (1 - a[2] * t) * (0.4 + 0.6 * inn) + a[0] * 4 * t * t + a[1] * Math.sin(t * 6.2832)) * it.th; const k = Math.round(t * 100), o = top.get(k); if (!o || y > o[0]) top.set(k, [y, z, t]); }
+  const top = new Map(); for (let i = 0; i < P.count; i++) { if (S.getX(i)) continue; const t = P.getX(i), inn = Math.min(1, (0.5 - Math.abs(t)) / a[3], Math.max(0, ROOTS.OUT + ROOTS.SWING * Math.sin(t * W / a[3] + a[0] + a[1]))); const y = (P.getY(i) * (1 - a[2] * t) * (0.4 + 0.6 * inn) - (1 - inn) * 0.75) * it.th - it.th * 0.15; const z = (P.getZ(i) * (1 - a[2] * t) * (0.4 + 0.6 * inn) + a[0] * 4 * t * t + a[1] * Math.sin(t * 6.2832)) * it.th; const k = Math.round(t * 100), o = top.get(k); if (!o || y > o[0]) top.set(k, [y, z, t]); }
   for (const [y, z, t] of top.values()) { const h = itemHeight({ ...it, x: 0, z: 0, dx: 1, dz: 0 }, t * it.len, rootBend(it, t)); assert.ok(Math.abs(Math.max(0, y) - h) < 0.03, `at ${t.toFixed(2)}: drawn ${y.toFixed(3)}, felt ${h.toFixed(3)}`); assert.ok(Math.abs(z - rootBend(it, t)) < it.th * 1.3); }
+});
+
+test('the drawn root: faces outward, as wide as the bump at half its height, with thin feeders; it lies along the ground', async () => {
+  const { rootGeometry, ROOT_LOOK, ROOT_GLSL, rootLie, ENDS } = await import('../src/rocks.js'), G = rootGeometry(), P = G.attributes.position, N = G.attributes.normal, S = G.attributes.aFeed;
+  for (let i = 0; i < P.count; i++) assert.ok(P.getY(i) * N.getY(i) + P.getZ(i) * N.getZ(i) > 0, 'every corner looks out of the wood (inside out it was drawn black)');
+  // half the bump's height is felt this far from its middle: (1 - (u / 1.3)^2)^2 = 1/2
+  const half = 1.3 * Math.sqrt(1 - Math.sqrt(0.5)); assert.ok(Math.abs(ROOT_LOOK.FLAT - half) < 0.06, `drawn ${ROOT_LOOK.FLAT}, felt ${half.toFixed(2)}`);
+  assert.ok(G.index.count / 3 <= 320, `${G.index.count / 3} triangles`);
+  // the feeders start on the root and stay within its length
+  assert.equal(new Set(Array.from({ length: P.count }, (_, i) => S.getX(i)).filter(Boolean)).size, 2, 'to both sides');
+  for (const [at, s, l] of ROOT_LOOK.FEED) assert.ok(Math.abs(s) === 1 && at > -0.4 && at + l < 0.45);
+  // a straight slope: tilted, not curved; a hollow or a hump: its middle and both sampled ends lie on the ground
+  const g = (x) => 2 + 0.12 * x - 0.05 * x * x, len = 3, [rise, curve] = rootLie(len, g(0), g(-len * ENDS), g(len * ENDS));
+  for (const t of [-ENDS, 0, 0.2, ENDS]) assert.ok(Math.abs(g(0) + rise * t * len + curve * t * t - g(t * len)) < 1e-9, `at ${t}`);
+  assert.equal(rootLie(2, 5, 5, 5)[1], 0); assert.ok(/transformed\.y \+= aRootY \* t \* t/.test(ROOT_GLSL));
 });
