@@ -7,21 +7,21 @@ import { meadow, meadowHue, coverOf, shadowShare, SHADOWED } from './groundcover
 import { juniperShare } from './climate.js';
 import { wind } from './world.js';
 
-// R: radius around the camera, S: grid spacing. Built in 16 m chunks that are cached, so moving only builds
+// R: radius around the camera, S: grid spacing, bloom: share of the flowers (each costs three tufts). Built in 16 m chunks that are cached, so moving only builds
 // the new chunks at the leading edge (a few per frame, on a time budget); the fade-out happens on the GPU.
-const QUALITY = { low: { R: 15, S: 0.66, wide: 1.5 }, medium: { R: 25, S: 0.52, wide: 1.15 }, high: { R: 32, S: 0.44, wide: 1 } };
+const QUALITY = { low: { R: 16, S: 0.5, wide: 1.6, bloom: 0.55 }, medium: { R: 25, S: 0.52, wide: 1.15 }, high: { R: 32, S: 0.44, wide: 1 } };
 const C = 16;
 // Beyond that ring a second one, three times as far across: a tenth as many clumps, each bigger, of fewer and broader
 // blades. From the saddle the ground out there is seen edge-on, where a photo is a flat lawn and only what stands up
 // shows. It comes up as the near tufts go down (IN: m over which), on the same clearings, with no flowers.
-export const BEYOND = { low: { R: 46, S: 1.2, wide: 1.5, C: 24 }, medium: { R: 78, S: 1.05, wide: 1.2, C: 32 }, high: { R: 96, S: 0.9, wide: 1, C: 32 } };
+export const BEYOND = { low: { R: 48, S: 0.92, wide: 1.6, C: 24 }, medium: { R: 78, S: 0.95, wide: 1.3, C: 32 }, high: { R: 96, S: 0.9, wide: 1, C: 32 } };
 export const RINGS = QUALITY;
 const IN = 8;
 // under tree canopy (world.canopyAt, from the imagery) the floor is needles and shade, not meadow: tufts thin
 // out to UNDER of their open-ground count at full canopy and turn toward the duff colour
-export const UNDER = 0.15;
+export const UNDER = 0.3;
 // how thick the grass stands on what the photo shows: full on green ground, thin on bare soil, a few blades among stones
-export const STAND = { veg: 1, soil: 0.42, stone: 0.12, litter: 0.6 };
+export const STAND = { veg: 1, soil: 0.7, stone: 0.16, litter: 0.6 };
 const STRAW = [1.3, 1.06, 0.55];      // dried grass, times the ground's own brightness
 const DUFF = [0.06, 0.04, 0.018];     // linear: sRGB ~ (70, 56, 36), dry needles in shade
 // Wildflowers: open meadows flower in patches, one species leading each patch and a few of another mixed in,
@@ -45,18 +45,19 @@ const FLOWER_SWAY = '0.12';
 export const lush = (tint) => !!tint && tint[1] > tint[0] * 1.02;
 
 // A patch of sward: slender blades standing all over a disc (not a rosette from one root), so neighbouring patches run
-// together; a few tall ones nod. One triangle a blade, lit from above on both sides. wide: blade width factor (screens
-// without anti-aliasing need broader ones).
-export const TUFT = { BLADES: 22, R: 0.34 };
+// together: most of them short and lying over, a third standing, a few tall ones nodding in seed. One triangle a blade, lit
+// from above on both sides. A blade's foot has the ground's own brightness, so a patch grows out of the ground instead of
+// standing on it like pins; its tip catches the light. wide: blade width factor (screens without anti-aliasing need
+// broader ones).
+export const TUFT = { BLADES: 20, R: 0.36, FOOT: 0.8, TIP: 1.28 };
 export function tuftGeometry(wide = 1) {
   const pos = [], col = [];
   for (let i = 0; i < TUFT.BLADES; i++) {
-    const a = i * 2.399 + 0.3, r = TUFT.R * Math.sqrt((i + 0.5) / TUFT.BLADES), q = i * 1.7 + a, h1 = ((i * 7) % 11) / 10, tall = i % 7 === 3;
-    const h = tall ? 0.34 + 0.1 * h1 : 0.13 + 0.16 * h1, lean = h * (0.25 + 0.5 * ((i * 5) % 7) / 6), w = (tall ? 0.0075 : 0.0105) * wide;
+    const a = i * 2.399 + 0.3, r = TUFT.R * Math.sqrt((i + 0.5) / TUFT.BLADES), q = i * 1.7 + a, h1 = ((i * 7) % 11) / 10, tall = i % 9 === 4, up = tall || i % 3 === 0;
+    const h = tall ? 0.32 + 0.1 * h1 : up ? 0.17 + 0.1 * h1 : 0.07 + 0.08 * h1, lean = h * (up ? 0.25 + 0.5 * ((i * 5) % 7) / 6 : 0.8 + 0.9 * ((i * 5) % 7) / 6), w = (tall ? 0.0065 : up ? 0.01 : 0.013) * wide;
     const x = Math.cos(a) * r, z = Math.sin(a) * r, px = -Math.sin(q) * w, pz = Math.cos(q) * w;
     pos.push(x - px, 0, z - pz, x + px, 0, z + pz, x + Math.cos(q) * lean, h, z + Math.sin(q) * lean);
-    const dry = tall || i % 5 === 1, lo = dry ? [0.62, 0.52, 0.42] : [0.42, 0.48, 0.4], hi = dry ? [1.55, 1.25, 0.85] : [1.08, 1.3, 0.85];
-    col.push(...lo, ...lo, ...hi);
+    blade(col, tall || i % 5 === 1, TUFT.FOOT, TUFT.TIP * (0.9 + 0.2 * h1));
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -65,16 +66,20 @@ export function tuftGeometry(wide = 1) {
   return g;
 }
 
+// a blade's colours, foot and tip, times the ground's: green ones greener than it, dry ones straw
+function blade(col, dry, lo, hi) {
+  const F = dry ? [1.08, 0.98, 0.82] : [0.96, 1.04, 0.9], T = dry ? [1.16, 1.0, 0.7] : [0.9, 1.06, 0.72], f = F.map((v) => v * lo);
+  col.push(...f, ...f, ...T.map((v) => v * hi));
+}
 // A clump for the ring beyond: as many metres of ground, a third of the triangles.
-export const CLUMP = { BLADES: 11, R: 0.62 };
+export const CLUMP = { BLADES: 8, R: 0.6 };
 export function clumpGeometry(wide = 1) {
   const pos = [], col = [];
   for (let i = 0; i < CLUMP.BLADES; i++) {
     const a = i * 2.399 + 0.9, r = CLUMP.R * Math.sqrt((i + 0.4) / CLUMP.BLADES), q = i * 1.9 + a, h1 = ((i * 7) % 11) / 10, h = 0.2 + 0.24 * h1, lean = h * (0.2 + 0.4 * ((i * 5) % 7) / 6), w = 0.034 * wide;
     const x = Math.cos(a) * r, z = Math.sin(a) * r, px = -Math.sin(q) * w, pz = Math.cos(q) * w;
     pos.push(x - px, 0, z - pz, x + px, 0, z + pz, x + Math.cos(q) * lean, h, z + Math.sin(q) * lean);
-    const dry = i % 4 === 1, lo = dry ? [0.72, 0.64, 0.52] : [0.56, 0.6, 0.52], hi = dry ? [1.35, 1.14, 0.82] : [1.04, 1.18, 0.84];
-    col.push(...lo, ...lo, ...hi);
+    blade(col, i % 4 === 1, 0.82, 1.16);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -241,12 +246,12 @@ export class Grass {
       { const k = shadowShare(c.r * 0.3 + c.g * 0.59 + c.b * 0.11), G = SHADOWED.GRASS; if (k > 0) c.setRGB(c.r + (G[0] - c.r) * k, c.g + (G[1] - c.g) * k, c.b + (G[2] - c.b) * k); }
       c.setRGB(...meadow([c.r, c.g, c.b], hue)); const l = c.r * 0.3 + c.g * 0.59 + c.b * 0.11;
       c.setRGB(...[c.r, c.g, c.b].map((u, k) => u + (l * STRAW[k] - u) * dry)).multiplyScalar(v * 1.1);
-      if (cv > 0) { const k = cv * 0.6; c.setRGB(c.r + (DUFF[0] - c.r) * k, c.g + (DUFF[1] - c.g) * k, c.b + (DUFF[2] - c.b) * k); }
+      if (cv > 0) { const k = cv * 0.35; c.setRGB(c.r + (DUFF[0] - c.r) * k, c.g + (DUFF[1] - c.g) * k, c.b + (DUFF[2] - c.b) * k); }
       col.push(c.r, c.g, c.b);
       // a flower beside this tuft, in a flowering patch on open, gentle ground
       if (!this.far && cv <= FLOWERS.OPEN && nr.y >= FLOWERS.FLAT) {
         const px = Math.floor(gx / FLOWERS.PATCH), pz = Math.floor(gz / FLOWERS.PATCH);
-        if (hash(px + 101, pz - 77) < share && hash(i + 53, j + 29) < FLOWERS.DENSE) {
+        if (hash(px + 101, pz - 77) < share && hash(i + 53, j + 29) < FLOWERS.DENSE * (this.q.bloom || 1)) {
           let k = Math.floor(hash(px - 5, pz + 9) * SP.length);
           if (hash(i - 71, j + 3) < FLOWERS.MIX) k = Math.floor(hash(i + 13, j - 41) * SP.length);
           const sp = SP[k], h3 = hash(i - 29, j + 61), fx = gx + (h3 - 0.5) * 0.25, fz = gz + (h2 - 0.5) * 0.25;

@@ -43,6 +43,9 @@ export const RIBBON_LIFT = 0.025;
 
 // Trails and jumps in the distance: m past which a 2 m wide ribbon or a 1.5 m jump is under about a pixel and a half on
 // screen. Whole chunks further off than that are neither drawn nor built.
+// Low changes from the full version of them to the light one nearer by (m): what that moves, 15 cm at most, is there under a
+// pixel of a phone's screen.
+export const DRESS_NEAR_LOW = 150, dressNear = (q) => q.dressNear || DRESS.near;
 export const DRESS_FAR = { low: { rib: 1300, feat: 900 }, medium: { rib: 1900, feat: 1300 }, high: { rib: 2600, feat: 1800 } };
 // ch: a tile's chunk { rib, feat (meshes), lod, geo }, d: m from the rider. 5% of slack, so none flickers at the line
 export function dressShown(ch, d, far) {
@@ -55,7 +58,7 @@ export const treesShown = (d, spires, S) => !spires || d < S.NEAR + S.FADE;
 export const QUALITY = {
   // seg: grid per ring (2^k; the mesh itself is adaptive, src/rtin.js). tol: metres off the true ground allowed
   // near the rider, and per metre of distance beyond (0.0012 ≈ 1 px at 1080p and a 56° view)
-  low: { treeLod: 0.4, radius: 2, seg: [256, 128, 32, 16], tol: [0.05, 0.0028], treeChunks: 5, img: [2, 1, 0, 0], treeRings: 1, treeMax: 1400, treeSpacing: 9, shadows: false, dpr: 1.0, aniso: 4, backdrop: 1, shade: true, far: 0, forest: FOREST.low, spires: FARF.low, crags: CRAGS.low, rocksR: 30, dressFar: DRESS_FAR.low },
+  low: { treeLod: 0.4, radius: 2, seg: [256, 128, 32, 16], tol: [0.05, 0.0028], treeChunks: 5, img: [2, 1, 0, 0], treeRings: 1, treeMax: 1400, treeSpacing: 9, shadows: false, dpr: 1.0, aniso: 4, backdrop: 1, shade: true, far: 0, forest: FOREST.low, spires: FARF.low, crags: CRAGS.low, rocksR: 30, dressFar: DRESS_FAR.low, dressNear: DRESS_NEAR_LOW },
   medium: { treeLod: 0.6, radius: 2, seg: [256, 256, 64, 32], tol: [0.045, 0.0018], img: [2, 2, 1, 0], treeRings: 1, treeChunks: 5, treeMax: 2600, treeSpacing: 7.5, shadows: false, dpr: 1.5, aniso: 8, backdrop: 1, shade: true, far: 1, post: true, cover: true, forest: FOREST.medium, spires: FARF.medium, crags: CRAGS.medium, rocksR: 45, dressFar: DRESS_FAR.medium },
   high: { radius: 3, seg: [256, 256, 64, 32], tol: [0.04, 0.0012], img: [3, 2, 1, 0], treeRings: 1, treeChunks: 5, treeMax: 4500, treeSpacing: 6.5, shadows: true, dpr: 2, aniso: 8, backdrop: 1, shade: true, far: 2, post: true, cover: true, forest: FOREST.high, spires: FARF.high, crags: CRAGS.high, rocksR: 65, dressFar: DRESS_FAR.high },
 };
@@ -1333,7 +1336,7 @@ export class World {
 
   // ---- trail ribbons and jumps on a tile ----
   // Trail ribbons and jumps/berms, per chunk of the tile (src/lod.js DRESS): the far version is built with the
-  // tile; the full one when the rider comes within DRESS.near of the chunk (lodDress), and the two swap there.
+  // tile; the full one when the rider comes within dressNear of the chunk (lodDress), and the two swap there.
   // a tile's [x0, x1, z0, z1] in the local frame
   tileRect(t) {
     const x0 = (pxToLon(t.tx * 256, Z) - this.frame.lon0) * this.frame.kx, x1 = (pxToLon((t.tx + 1) * 256, Z) - this.frame.lon0) * this.frame.kx;
@@ -1381,7 +1384,7 @@ export class World {
   lodDress(x, z, budgetMs = this.dressBudget) {
     const t0 = performance.now(), want = [];
     for (const t of this.tiles.values()) for (const ch of t.dress || []) {
-      const d = rectDist(ch.b, x, z), lod = d < DRESS.near ? 0 : 1;
+      const d = rectDist(ch.b, x, z), lod = d < dressNear(this.q) ? 0 : 1;
       dressShown(ch, d, this.q.dressFar);
       if (lod !== ch.lod && (!ch.hid.rib || !ch.hid.feat)) want.push([d, ch, lod]);
     }

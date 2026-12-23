@@ -35,7 +35,7 @@ test('full canopy leaves UNDER of the open-ground tufts; half canopy about halfw
 
 test('tufts under canopy are darker and browner (duff), open ones keep the imagery tint', () => {
   const open = build(() => 0), full = build(() => 1);
-  assert.ok(full.g < open.g * 0.6, `green ${full.g.toFixed(3)} vs ${open.g.toFixed(3)}`);
+  assert.ok(full.g < open.g * 0.8, `green ${full.g.toFixed(3)} vs ${open.g.toFixed(3)}`);
   assert.ok(full.r / full.g > open.r / open.g, 'shifted toward brown');
 });
 
@@ -151,7 +151,7 @@ test('grass stands thick on green ground, thin on soil, sparse among stones, and
     const w = coverOf(...lin(rgb)), want = Object.keys(STAND).reduce((s, k) => s + w[k] * STAND[k], 0);
     assert.ok(Math.abs(got.n / plain - want) < 0.04, `${name}: ${(got.n / plain).toFixed(2)} of a full stand, want ${want.toFixed(2)}`);
   }
-  assert.ok(green.n > soil.n * 2 && soil.n > stone.n * 2);
+  assert.ok(green.n > soil.n * 1.3 && soil.n > stone.n * 2);
   assert.ok(green.col[1] > green.col[0] * 1.1, 'green on green ground'); assert.ok(soil.col[0] > soil.col[1] && soil.col[1] > soil.col[2] * 1.4, 'straw on bare ground');
 });
 
@@ -166,8 +166,11 @@ test('the ground colour grid reads each cell from the photo and leaves the trees
 
 test('a tuft is a patch of slender blades, one triangle each, that meets its neighbours', () => {
   const g = tuftGeometry(), P = g.attributes.position; assert.equal(P.count, TUFT.BLADES * 3);
-  let far = 0, top = 0; for (let i = 0; i < P.count; i += 3) { const w = Math.hypot(P.getX(i) - P.getX(i + 1), P.getZ(i) - P.getZ(i + 1)), h = P.getY(i + 2); assert.ok(w < 0.025 && h > w * 6, `blade ${w} x ${h}`); far = Math.max(far, Math.hypot(P.getX(i), P.getZ(i))); top = Math.max(top, h); }
+  let far = 0, top = 0, low = 0; for (let i = 0; i < P.count; i += 3) { const w = Math.hypot(P.getX(i) - P.getX(i + 1), P.getZ(i) - P.getZ(i + 1)), h = P.getY(i + 2), long = Math.hypot(h, P.getX(i + 2) - (P.getX(i) + P.getX(i + 1)) / 2, P.getZ(i + 2) - (P.getZ(i) + P.getZ(i + 1)) / 2); assert.ok(w < 0.03 && long > w * 3.5, `blade ${w} x ${long}`); if (h < 0.16) low++; far = Math.max(far, Math.hypot(P.getX(i), P.getZ(i))); top = Math.max(top, h); }
   assert.ok(far > 0.44 / 2 && far < 0.4 && top < 0.5, `spread ${far}, height ${top}`);
+  assert.ok(low > TUFT.BLADES * 0.5 && low < TUFT.BLADES * 0.75, `${low} short blades: a sward with some standing in it`);
+  // it grows out of the ground: near the ground's brightness at the foot, lighter at the tip, on the whole neither darker nor paler than it
+  for (const q of [tuftGeometry(), clumpGeometry()]) { const K = q.attributes.color, L = (i) => 0.3 * K.getX(i) + 0.59 * K.getY(i) + 0.11 * K.getZ(i); let all = 0; for (let i = 0; i < K.count; i += 3) { assert.ok(L(i) > 0.75 && L(i) < 0.9 && L(i + 2) > L(i) * 1.2); all += (L(i) + L(i + 1) + L(i + 2)) / 3; } assert.ok(Math.abs(all / (K.count / 3) - 0.92) < 0.08, `mean ${all / (K.count / 3)}`); }
 });
 
 // ---------- the ring beyond, and only what is in view ----------
@@ -229,3 +232,10 @@ test('turning lays the grass out again, standing still does not; looking straigh
 });
 
 test('the game hands the grass its camera', async () => { const { readFile } = await import('node:fs/promises'); assert.ok((await readFile(new URL('../src/main.js', import.meta.url), 'utf8')).includes('grass.update(world, S.camera.position.x, S.camera.position.z, 2.5, S.camera);')); });
+
+test('phones get a sward too: at least one and a half times the old tufts, for no more flowers and few triangles', () => {
+  const g = grown('low'), tris = (m) => m.count * (m.geometry.index ? m.geometry.index.count : m.geometry.attributes.position.count) / 3, area = Math.PI * RINGS.low.R ** 2;
+  assert.ok(1 / RINGS.low.S ** 2 > 1.5 / 0.66 ** 2 && 1 / BEYOND.low.S ** 2 > 1.5 / 1.2 ** 2);
+  assert.ok(FLOWERS.DENSE * RINGS.low.bloom / RINGS.low.S ** 2 < 1.01 * FLOWERS.DENSE / 0.66 ** 2, 'as many flowers a square metre as before');
+  const all = tris(g.mesh) + tris(g.beyond.mesh); assert.ok(all < 110000, `${all} triangles all round, a quarter of them in view`); assert.ok(g.mesh.count / area > 1.5, `${(g.mesh.count / area).toFixed(2)} tufts a square metre on green ground`);
+});

@@ -94,10 +94,10 @@ try {
   // chunks to do, so the number left can hover while work goes on: progress = more versions built, or fewer left)
   for (let left = Infinity, most = -1, at = Date.now(); ;) {
     const { n, built } = await first.page.evaluate(async () => {
-      const { DRESS, rectDist } = await import('./src/lod.js');
+      const { rectDist } = await import('./src/lod.js'), { dressNear } = await import('./src/world.js');
       const d = window.__dirtline, w = d.world, x = d.bike.p.x, z = d.bike.p.z;
       let n = 0, built = 0;
-      for (const t of w.tiles.values()) for (const ch of t.dress || []) { built += ch.built[0] + ch.built[1]; if ((rectDist(ch.b, x, z) < DRESS.near ? 0 : 1) !== ch.lod) n++; }
+      for (const t of w.tiles.values()) for (const ch of t.dress || []) { built += ch.built[0] + ch.built[1]; if ((rectDist(ch.b, x, z) < dressNear(w.q) ? 0 : 1) !== ch.lod) n++; }
       return { n: w.dressWant ? Math.max(1, n) : 0, built };
     });
     if (!n) break;
