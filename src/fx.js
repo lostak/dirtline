@@ -51,13 +51,26 @@ export class Dust {
   }
 }
 
-// Tyre tracks: a faint line behind the rear wheel wherever you ride, dark streaks where you skid.
+// Tyre tracks: the print of the rear tyre's knobs wherever you ride, smeared to dark streaks where you skid.
 // One ring buffer of flat quads in a single draw call; marks fade out over `fade` seconds.
 // pressed, damp soil: darker than any trail (the ribbon's darkest is #5c4633, a jump JUMP.COLOR in src/world.js)
 export const TRACK = [0.06, 0.038, 0.022];
+// The print across (u: -1..1 from edge to edge) and along (v: metres): KNOB m from one row of knobs to the next, a pair
+// each side of the middle, staggered, and the shoulder knobs outside them. skid smears the rows into one streak.
+export const PRINT = { KNOB: 0.055, W: 0.045 };
+const PRINT_GLSL = `
+  float a = abs(vMark.x), soft = fwidth(vMark.x) * 0.75, skid = vMark.z;
+  float body = 1.0 - smoothstep(0.78 - soft, 1.0, a);
+  float r = vMark.y / ${PRINT.KNOB.toFixed(3)} + step(0.5, a) * 0.5, fw = fwidth(vMark.y) / ${PRINT.KNOB.toFixed(3)}, f = abs(fract(r) - 0.5) * 2.0;
+  float knob = smoothstep(0.3 - fw, 0.5 + fw, f) * (1.0 - (1.0 - smoothstep(0.02, 0.1 + soft, abs(a - 0.5))) * 0.8);
+  // too far off to tell the knobs apart: their mean. Skidding: no knobs, a scraped streak
+  knob = mix(knob, 0.55, smoothstep(0.35, 0.9, fw)); knob = mix(knob, 0.8, clamp(skid * 1.4, 0.0, 1.0));
+  diffuseColor.a *= body * knob * 1.6;
+`;
 export class Tracks {
   constructor(scene, n = 600, fade = 30) {
-    this.n = n; this.i = 0; this.fade = fade; this.last = null; this.t = 0; this.base = 0.16;
+    this.n = n; this.i = 0; this.fade = fade; this.last = null; this.t = 0; this.base = 0.2; this.run = 0;
+    this.mark = new Float32Array(n * 4 * 3);   // across (-1..1), metres along, skid
     this.pos = new Float32Array(n * 4 * 3); this.col = new Float32Array(n * 4 * 4);
     this.born = new Float32Array(n).fill(-1e9); this.strength = new Float32Array(n);
     const idx = new Uint32Array(n * 6);
@@ -68,13 +81,20 @@ export class Tracks {
     // lit like the ground it's pressed into (an unlit mark glows at dusk and in the rain)
     g.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(n * 4 * 3).map((_, i) => (i % 3 === 1 ? 127 : 0)), 3, true));
     g.setIndex(new THREE.BufferAttribute(idx, 1));
-    this.mesh = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }));
+    g.setAttribute('mark', new THREE.BufferAttribute(this.mark, 3));
+    const m = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 });
+    m.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 mark;\nvarying vec3 vMark;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvMark = mark;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vMark;').replace('#include <color_fragment>', `#include <color_fragment>\n{${PRINT_GLSL}}`);
+    };
+    m.customProgramCacheKey = () => 'dirtline-track2';
+    this.mesh = new THREE.Mesh(g, m);
     this.mesh.frustumCulled = false; this.mesh.renderOrder = 2;
     scene.add(this.mesh);
   }
   reset() { this.born.fill(-1e9); this.col.fill(0); this.last = null; this.mesh.geometry.attributes.color.needsUpdate = true; }
   // x,z: rear contact patch; h(x,z): ground height there; s: 0..1 mark strength (skid = 1)
-  lay(x, z, h, s, width = 0.09) {
+  lay(x, z, h, s, width = PRINT.W) {
     const L = this.last;
     if (!L || Math.hypot(x - L.x, z - L.z) > 3) { this.last = { x, z }; return; }   // first point or a teleport/jump
     const d = Math.hypot(x - L.x, z - L.z);
@@ -83,13 +103,16 @@ export class Tracks {
     const k = this.i; this.i = (this.i + 1) % this.n;
     const P = [[L.x + nx * w, L.z + nz * w], [L.x - nx * w, L.z - nz * w], [x + nx * w, z + nz * w], [x - nx * w, z - nz * w]];
     P.forEach(([px, pz], j) => this.pos.set([px, h(px, pz) + 0.13, pz], (k * 4 + j) * 3));
+    // the knobs carry on from one piece to the next
+    const v0 = this.run, v1 = v0 + d; this.run = v1 % (PRINT.KNOB * 1000);
+    this.mark.set([1, v0, s, -1, v0, s, 1, v1, s, -1, v1, s], k * 12);
     this.born[k] = this.t; this.strength[k] = s;
     this.last = { x, z };
-    this.mesh.geometry.attributes.position.needsUpdate = true;
+    this.mesh.geometry.attributes.position.needsUpdate = true; this.mesh.geometry.attributes.mark.needsUpdate = true;
   }
   lift() { this.last = null; }
   // wet ground: tyres cut deeper, darker ruts that last longer
-  setWet(w) { this.base = 0.16 + 0.22 * w; this.fade = 30 + 60 * w; }
+  setWet(w) { this.base = 0.2 + 0.22 * w; this.fade = 30 + 60 * w; }
   update(dt) {
     this.t += dt;
     if ((this.tick = (this.tick || 0) + dt) < 0.25 && this.lastI === this.i) return;   // fades are slow: refresh 4x a second

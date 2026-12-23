@@ -373,7 +373,7 @@ export function seeHole(p, S = SEE) {
 // m from the eye: bark detail fades out by BARK; nothing dissolves past SEE_REACH (further than any camera sits from
 // its rider: the trailside one lets them get 45 m away)
 export const BARK = 32, SEE_REACH = 48;
-export const LOOK = { GAIN: 2.4, TIP: [1.4, 1.22, 0.8], TURN: 1.1 };
+export const LOOK = { GAIN: 2.4, TIP: [1.4, 1.22, 0.8], TURN: 1.1, EDGE_ON: [0.08, 0.3] };
 // Cuts and colours the foliage of a lit, vertex-coloured material (call inside onBeforeCompile). Both faces of a
 // spray are lit alike, by the crown's soft normal, turned a little by the way each twig faces.
 export function wearFoliage(sh) {
@@ -388,6 +388,12 @@ export function wearFoliage(sh) {
       fol = texture2D(uFol, vFol.xy); leafy = step(0.5, vFol.z);
       diffuseColor.rgb *= mix(vec3(1.0), fol.r * ${f2(LOOK.GAIN)} * mix(vec3(1.0), vec3(${LOOK.TIP.map(f2).join(', ')}), fol.g), leafy);
       diffuseColor.a = mix(1.0, fol.a, leafy);
+      #ifdef USE_FOG
+        // a flat spray seen edge-on would be a green stick in the sky: it thins away as it turns
+        vec3 cardN = cross(dFdx(vFogV), dFdy(vFogV));
+        float turnV = abs(dot(cardN, vFogV)) / max(length(cardN) * length(vFogV), 1e-9);
+        if (leafy > 0.5 && vFol.x < ${FOL.LEAF[2].toFixed(3)} && vFol.y > ${FOL.LEAF[1].toFixed(3)}) diffuseColor.a *= smoothstep(${LOOK.EDGE_ON.map(f2).join(', ')}, turnV);
+      #endif
       if (vFol.z < -0.5) {
         // bark: plates and furrows running up the trunk, a little moss low down
         // (past BARK metres it is finer than a pixel: the plain mean of it)
