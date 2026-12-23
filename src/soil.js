@@ -11,6 +11,7 @@ export const SOIL = {
   RICH: 1.4,                       // and richer in colour: damp grains scatter less white light
   LUM: [0.055, 0.14],              // how dark and how light it may get
   RED: [1.05, 1.35],               // red over green (linear) of bare ground that is earth: from .. fully (below it, dry grass)
+  LOAM: 1.55,                      // the least red over green (linear) of ridden dirt: a yellow photo makes tan, not mustard
   SHARE: [0.02, 0.15],             // of the open ground that is bare: too little to go by .. enough
   EARTH: [0.005, 0.06],            // of the open ground that is earth: too little to take a hue from .. enough
   K: 0.9, HUE: 0.75,               // how far lightness and hue go to the local ones at most
@@ -40,6 +41,7 @@ export function dirtTint(sums) {
   const L = ref + (light - ref) * SOIL.K * smooth(SOIL.SHARE, t[3] / t[8]);
   const hue = SOIL.REF.map((v) => v / ref), q = SOIL.HUE * smooth(SOIL.EARTH, t[7] / t[8]);
   if (q > 0) { const e = photoAlbedo([0, 1, 2].map((i) => t[4 + i] / t[7])), l = LUM(e); for (let i = 0; i < 3; i++) hue[i] += (Math.max(0.15, 1 + (e[i] / l - 1) * SOIL.RICH) - hue[i]) * q; }
+  if (q > 0) hue[1] = Math.min(hue[1], hue[0] / SOIL.LOAM);
   const fit = L / LUM(hue); return hue.map((v, i) => v * fit / SOIL.REF[i]);
 }
 export function easeSoil(want, dt, u = SOIL_U.value) { const k = 1 - Math.exp(-dt / EASE); for (let i = 0; i < 3; i++) u[i] += (want[i] - u[i]) * k; }

@@ -3,7 +3,8 @@
 // colour per tile, and left out on trails, jumps, steep rock, desert and snow. Rebuilt as you move.
 import * as THREE from '../vendor/three.module.min.js';
 import { grassy } from './decode.js';
-import { meadow, coverOf } from './groundcover.js';
+import { meadow, meadowHue, coverOf } from './groundcover.js';
+import { juniperShare } from './climate.js';
 import { wind } from './world.js';
 
 // R: radius around the camera, S: grid spacing. Built in 16 m chunks that are cached, so moving only builds
@@ -24,7 +25,7 @@ const DUFF = [0.06, 0.04, 0.018];     // linear: sRGB ~ (70, 56, 36), dry needle
 export const FLOWERS = {
   PATCH: 7,            // m: the patch cells
   SHARE: 0.3,          // of lush meadow cells that are in flower (DRY of that where the grass is dry)
-  DRY: 0.5,
+  DRY: 0.5, STEPPE: 0.03,   // ... and of that again in a desert or steppe climate
   DENSE: 0.3,          // of the tufts in a flowering patch that carry a flower
   MIX: 0.2,            // flowers of a second species in a patch
   OPEN: 0.2,           // canopy over this: too shady
@@ -170,7 +171,8 @@ export class Grass {
     let incomplete = false, tint = world.tintAt(ci * C + C / 2, cj * C + C / 2);
     if (tint === undefined) { incomplete = true; tint = null; }
     if (!grassy(tint)) return { mat: new Float32Array(0), col: new Float32Array(0), n: 0, fmat: new Float32Array(0), fcol: new Float32Array(0), fn: 0, incomplete, at: performance.now() };
-    const share = FLOWERS.SHARE * (lush(tint) ? 1 : FLOWERS.DRY), SP = FLOWERS.SPECIES;
+    const steppe = world.dryAt ? juniperShare(world.dryAt(ci * C + C / 2, cj * C + C / 2)) : 0, hue = meadowHue(steppe);
+    const share = FLOWERS.SHARE * (lush(tint) ? 1 : FLOWERS.DRY) * (1 + (FLOWERS.STEPPE - 1) * steppe), SP = FLOWERS.SPECIES;
     for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) {
       const h1 = hash(i, j), h2 = hash(j + 7, i - 3);
       if (h1 > 0.78 || hash(Math.floor(i / 9), Math.floor(j / 9)) > 0.8) continue;   // patchy, with bare clearings
@@ -186,13 +188,13 @@ export class Grass {
       // the ground's own colour here: how thick the grass is, and what colour
       const own = world.coverAt && world.coverAt(gx, gz); let dry = 0;
       c.setRGB(...(own || tint).map((v) => v / 255), THREE.SRGBColorSpace);
-      if (own) { const w = coverOf(c.r, c.g, c.b); if (hash(i - 47, j + 83) > w.veg * STAND.veg + w.soil * STAND.soil + w.stone * STAND.stone + w.litter * STAND.litter) continue; dry = (1 - w.veg) * 0.8; }
+      if (own) { const w = coverOf(c.r, c.g, c.b); if (hash(i - 47, j + 83) > w.veg * STAND.veg + w.soil * STAND.soil + w.stone * STAND.stone + w.litter * STAND.litter) continue; dry = Math.max(1 - w.veg, steppe * 0.6) * 0.8; }
       const sc = 0.75 + h1 * 0.6;
       q.setFromAxisAngle(up, h2 * 6.283);
       s.set(sc, sc * (0.8 + h2 * 0.6), sc); p.set(gx, world.ground(gx, gz) - 0.03, gz);
       m.compose(p, q, s); mat.push(...m.elements);
       const v = 0.85 + h2 * 0.3;
-      c.setRGB(...meadow([c.r, c.g, c.b])); const l = c.r * 0.3 + c.g * 0.59 + c.b * 0.11;
+      c.setRGB(...meadow([c.r, c.g, c.b], hue)); const l = c.r * 0.3 + c.g * 0.59 + c.b * 0.11;
       c.setRGB(...[c.r, c.g, c.b].map((u, k) => u + (l * STRAW[k] - u) * dry)).multiplyScalar(v * 1.1);
       if (cv > 0) { const k = cv * 0.6; c.setRGB(c.r + (DUFF[0] - c.r) * k, c.g + (DUFF[1] - c.g) * k, c.b + (DUFF[2] - c.b) * k); }
       col.push(c.r, c.g, c.b);

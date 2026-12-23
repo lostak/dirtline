@@ -8,6 +8,7 @@
 // On every quality, phones included (a smaller ring on Low). plantUnder is pure (tested).
 import * as THREE from '../vendor/three.module.min.js';
 import { wind } from './world.js';
+import { juniperShare } from './climate.js';
 import { fernGeometry, shrubGeometry, wearFoliage, foliageParams } from './foliage.js';
 
 export const C = 16;
@@ -23,6 +24,7 @@ export const PLANT = {
   TRAILSIDE: 0.38,       // extra share in the strip beside a trail (TRAIL_STRIP m past its edge) where trees stand
   TRAIL_STRIP: 3.5,
   TRAIL_GAP: 0.65,       // m past a trail's edge kept clear (the tread and its shoulder)
+  SAGE: 0.6,             // dry country instead: share of open sites with a sagebrush, in drifts, thinning out under trees
   FLAT: 0.55,            // normal.y under this: too steep (scree, cliffs)
 };
 const hash = (i, j, k = 0) => { let h = (i * 374761393 + j * 668265263 + k * 2246822519) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
@@ -42,11 +44,19 @@ export function shrubOdds(c, edgeDist) {
   return Math.min(0.85, edge + PLANT.SHRUB_IN * c + side);
 }
 
-// Chunk (ci, cj): { ferns, shrubs } as [x, y, z, scale, yaw, tone, ...] and whether a site still lacked data.
+// ... of a sagebrush: in drifts tens of metres across with bare ground between, at (x, z)
+export function sageOdds(c, x, z) {
+  const drift = 0.5 + 0.28 * Math.sin(x * 0.11 + 1.7 * Math.sin(z * 0.047)) + 0.28 * Math.sin(z * 0.13 + 1.3 * Math.sin(x * 0.061));
+  return PLANT.SAGE * clamp01(drift) * (1 - 0.7 * c);
+}
+
+// Chunk (ci, cj): { ferns, shrubs } as [x, y, z, scale, yaw, tone (1 .. 2: a sagebrush), ...] and whether a site still lacked data.
 // w: { canopyAt(x, z) -> 0..1 | undefined, has(x, z), ground(x, z), normalY(x, z), trailEdge(x, z) -> m past the
-//      nearest trail's edge (negative on it, Infinity none near), blocked(x, z) -> jump, lift, water, building }
+//      nearest trail's edge (negative on it, Infinity none near), blocked(x, z) -> jump, lift, water, building,
+//      dryAt(x, z) -> 0..1 (src/climate.js; optional) }
 export function plantUnder(w, ci, cj, S, size = C) {
   const ferns = [], shrubs = [];
+  const dry = w.dryAt ? juniperShare(w.dryAt((ci + 0.5) * size, (cj + 0.5) * size)) : 0;
   let incomplete = false;
   const i0 = Math.ceil((ci * size) / S), i1 = Math.ceil(((ci + 1) * size) / S), j0 = Math.ceil((cj * size) / S), j1 = Math.ceil(((cj + 1) * size) / S);
   for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) {
@@ -55,9 +65,10 @@ export function plantUnder(w, ci, cj, S, size = C) {
     if (c === undefined || !w.has(x, z)) { incomplete = true; continue; }
     const r = hash(i, j, 23);
     const y = w.ground(x, z);
-    const pf = fernOdds(c, y);
+    const arid = hash(i, j, 27) < dry, pf = arid ? 0 : fernOdds(c, y);
     let kind = -1, pe = null;
-    if (r < pf) kind = 0;
+    if (arid) { if (r < sageOdds(c, x, z)) kind = 1; }
+    else if (r < pf) kind = 0;
     else {
       if (c > 0.08) pe = w.trailEdge(x, z);
       if (r < pf + shrubOdds(c, pe ?? Infinity)) kind = 1;
@@ -67,7 +78,7 @@ export function plantUnder(w, ci, cj, S, size = C) {
     if (pe < PLANT.TRAIL_GAP) continue;                     // the trail and its shoulder stay clear
     if (w.normalY(x, z) < PLANT.FLAT || w.blocked(x, z)) continue;
     const h = hash(i, j, 24), out = kind ? shrubs : ferns;
-    out.push(x, y, z, kind ? 0.7 + h * 0.75 : 0.75 + h * 0.6, hash(i, j, 25) * 6.283, hash(i, j, 26));
+    out.push(x, y, z, arid ? 0.4 + h * h * 0.55 : kind ? 0.7 + h * 0.75 : 0.75 + h * 0.6, hash(i, j, 25) * 6.283, hash(i, j, 26) + (arid ? 1 : 0));
   }
   return { ferns: new Float32Array(ferns), shrubs: new Float32Array(shrubs), incomplete };
 }
@@ -110,7 +121,7 @@ export class Understory {
     for (const m of this.mats) if (m.alphaToCoverage !== smooth) { m.alphaToCoverage = smooth; m.needsUpdate = true; }
     this.radius.value = q.R;
     const sites = Math.PI * ((q.R + C) / q.S) ** 2;
-    this.meshes = [0.45, 0.3].map((share, k) => {
+    this.meshes = [0.45, 0.4].map((share, k) => {
       const im = new THREE.InstancedMesh(this.geos[k], this.mats[k], Math.ceil(sites * share) + 32);
       im.name = k ? 'shrubs' : 'ferns';
       im.count = 0; im.frustumCulled = false; im.castShadow = false; im.receiveShadow = false;
@@ -125,7 +136,7 @@ export class Understory {
   // the planting interface over the world
   static view(world) {
     return {
-      canopyAt: (x, z) => world.canopyAt(x, z),
+      canopyAt: (x, z) => world.canopyAt(x, z), dryAt: world.dryAt ? (x, z) => world.dryAt(x, z) : null,
       has: (x, z) => world.terrain.has(x, z),
       ground: (x, z) => world.ground(x, z),
       normalY: (x, z) => world.normal(x, z).y,
@@ -161,12 +172,13 @@ export class Understory {
         const a = k ? ch.shrubs : ch.ferns, im = this.meshes[k], cap = im.instanceMatrix.count;
         for (let i = 0; i < a.length && n[k] < cap; i += 6) {
           const px = a[i], pz = a[i + 2]; if ((px - x) ** 2 + (pz - z) ** 2 > R2) continue;
-          const sc = a[i + 3], tone = a[i + 5];
+          const sc = a[i + 3], sage = k && a[i + 5] >= 1, tone = a[i + 5] % 1;
           q.setFromAxisAngle(up, a[i + 4]);
           s.set(sc, sc * (k ? 0.75 + tone * 0.5 : 0.85 + tone * 0.3), sc); p.set(px, a[i + 1] - (k ? 0.08 : 0.02), pz);
           m.compose(p, q, s); im.setMatrixAt(n[k], m);
           // ferns: lusher or a little yellowed; shrubs: a range of greens (salal dark, huckleberry and alder light)
-          if (k) col.setRGB(0.8 + tone * 0.4, 0.85 + tone * 0.3, 0.75 + (1 - tone) * 0.3); else col.setRGB(0.88 + tone * 0.25, 0.9 + tone * 0.2, 0.8 + (1 - tone) * 0.15);
+          if (sage) col.setRGB(2.0 + tone * 0.6, 1.45 + tone * 0.4, 3.0 + tone * 1.2);   // silver-green
+          else if (k) col.setRGB(0.8 + tone * 0.4, 0.85 + tone * 0.3, 0.75 + (1 - tone) * 0.3); else col.setRGB(0.88 + tone * 0.25, 0.9 + tone * 0.2, 0.8 + (1 - tone) * 0.15);
           im.setColorAt(n[k], col);
           n[k]++;
         }

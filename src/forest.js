@@ -7,6 +7,8 @@
 // plantChunk is pure (tested); Forest wires it to the world and three.js.
 import * as THREE from '../vendor/three.module.min.js';
 import { wettenAs } from './rain.js';
+import { juniperShare } from './climate.js';
+import { JUNIPER } from './foliage.js';
 
 export const CHUNK = 32;
 // R: ring radius (m) around the rider, S: planting grid (m; one site per S x S, jittered).
@@ -27,32 +29,35 @@ const slopeAt = (w, x, z) => Math.hypot(w.ground(x + 1, z) - w.ground(x - 1, z),
 const MOSS = new THREE.Color().setRGB(0.3, 0.36, 0.19, THREE.SRGBColorSpace);
 export const boulderOdds = (slope) => DEBRIS.BOULDER + DEBRIS.BOULDER_STEEP * Math.max(0, Math.min(1, (slope - DEBRIS.STEEP) / 0.5));
 
-// Trees for chunk (ci, cj): [x, y, z, scale, kind, ...] (kind 0 conifer, 1 broadleaf), and whether any site
+// Trees for chunk (ci, cj): [x, y, z, scale, kind, ...] (kind 0 conifer, 1 broadleaf, 2 juniper: y is then under the
+// ground, src/foliage.js JUNIPER), and whether any site
 // still lacked data (canopy or ground not loaded yet: build again later).
 // w: { canopyAt(x, z) -> 0..1 | undefined, clear(x, z) -> bool (no trail / lift / jump there),
-//      has(x, z) -> ground loaded, ground(x, z) }
+//      has(x, z) -> ground loaded, ground(x, z), dryAt(x, z) -> 0..1 (src/climate.js; optional) }
 export function plantChunk(w, ci, cj, S, C = CHUNK) {
   const out = [], debris = [];
   let incomplete = false;
+  const dry = w.dryAt ? juniperShare(w.dryAt((ci + 0.5) * C, (cj + 0.5) * C)) : 0;
   const i0 = Math.ceil((ci * C) / S), i1 = Math.ceil(((ci + 1) * C) / S), j0 = Math.ceil((cj * C) / S), j1 = Math.ceil(((cj + 1) * C) / S);
   for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) {
     const x = (i + 0.1 + hash(i, j, 1) * 0.8) * S, z = (j + 0.1 + hash(i, j, 2) * 0.8) * S;
     const c = w.canopyAt(x, z);
     if (c === undefined || !w.has(x, z)) { incomplete = true; continue; }
-    debrisAt(w, i, j, x, z, c, debris);
+    debrisAt(w, i, j, x, z, c, debris, dry);
     // canopy share decides how many sites carry a tree; under ~30% cover it's open ground with a few
     if (hash(i, j, 3) >= (c < 0.3 ? c * 0.5 : c)) continue;
     if (!w.clear(x, z)) continue;
     const y = w.ground(x, z), h = hash(i, j, 4);
+    if (hash(i, j, 12) < dry) { const s = (0.8 + h * 0.55) * JUNIPER.SIZE; out.push(x, y - JUNIPER.SINK * s, z, s, 2); continue; }
     out.push(x, y, z, 0.8 + h * 0.55, hash(i, j, 5) < broadShare(y) ? 1 : 0);
   }
   return { trees: new Float32Array(out), debris: new Float32Array(debris), incomplete };
 }
 // debris on site (i, j): pushes [x, y, z, kind (0 log, 1 boulder), size (log radius / boulder radius), yaw,
 // pitch (logs: along their length; boulders: 0), length (logs; boulders 0)]
-function debrisAt(w, i, j, x, z, c, out) {
+function debrisAt(w, i, j, x, z, c, out, dry = 0) {
   const r = hash(i, j, 6), h = hash(i, j, 7);
-  if (c >= DEBRIS.LOG_MIN_CANOPY && r < DEBRIS.LOG * c) {
+  if (c >= DEBRIS.LOG_MIN_CANOPY && r < DEBRIS.LOG * c * (1 - dry)) {
     const L = 3 + h * 7, yaw = hash(i, j, 8) * Math.PI, ux = Math.cos(yaw) * L / 2, uz = -Math.sin(yaw) * L / 2;
     // clear end to end (every 1.5 m: a trail's clear margin is wider than half of that, so none slips between)
     const n = Math.ceil(L / 1.5);
@@ -130,21 +135,23 @@ export class Forest {
   }
   rebuild(want) {
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), s = new THREE.Vector3(), col = new THREE.Color();
-    const n = [0, 0, 0, 0], drawn = [];
+    const n = [0, 0, 0, 0], drawn = [], bare = this.w.dryAt ? juniperShare(this.w.dryAt(this.cx, this.cz)) : 0;
     this.grid.clear();
     for (const [, ci, cj] of want) {
       const ch = this.chunks.get(ci * 100003 + cj); if (!ch) continue;
       const a = ch.trees;
       for (let k = 0; k < a.length; k += 5) {
         const x = a[k], y = a[k + 1], z = a[k + 2], sc = a[k + 3], h = (x * 12.9898 + z * 78.233) % 1;
-        const kind = a[k + 4] + ((x - this.cx) ** 2 + (z - this.cz) ** 2 > this.near * this.near ? 2 : 0), im = this.meshes[kind];
+        const jun = a[k + 4] === 2, sort = a[k + 4] ? 1 : 0;
+        const kind = sort + ((x - this.cx) ** 2 + (z - this.cz) ** 2 > this.near * this.near ? 2 : 0), im = this.meshes[kind];
         if (n[kind] >= im.instanceMatrix.count) continue;
         q.setFromAxisAngle(up, (x * 2.399 + z * 1.13) % 6.283);
         s.set(sc, sc * (0.9 + Math.abs(h) * 0.25), sc); p.set(x, y - 0.3, z);
         m.compose(p, q, s); im.setMatrixAt(n[kind], m);
         const v = 0.82 + Math.abs(h) * 0.26;
-        col.setRGB(v, v * 0.98, v * (kind & 1 ? 0.9 : 1)); im.setColorAt(n[kind], col);
-        n[kind]++; drawn.push(x, y, z, sc, a[k + 4]);
+        col.setRGB(v, v * 0.98, v * (kind & 1 ? 0.9 : 1)); if (jun) col.setRGB(v * JUNIPER.TINT[0], v * JUNIPER.TINT[1], v * JUNIPER.TINT[2]);
+        im.setColorAt(n[kind], col);
+        n[kind]++; drawn.push(x, y, z, sc, sort);
         const gk = Math.floor(x / 8) * 73856093 ^ Math.floor(z / 8) * 19349663;
         let arr = this.grid.get(gk); if (!arr) this.grid.set(gk, (arr = [])); arr.push(x, z, y, sc);
       }
@@ -169,7 +176,7 @@ export class Forest {
           s.set(size, size * (0.6 + t * 0.35), size * (0.8 + t * 0.4)); p.set(x, y - size * 0.4, z);
           // weathered stone like the trail rocks (sRGB), some of it mossy on the forest floor
           const v = 0.34 + t * 0.2; col.setRGB(v, v * 0.97, v * 0.93, THREE.SRGBColorSpace);
-          const moss = ((x * 7.13 + z * 3.31) % 1 + 1) % 1; if (moss < 0.4) col.lerp(MOSS, 0.45 * (1 - moss / 0.4));
+          const moss = ((x * 7.13 + z * 3.31) % 1 + 1) % 1; if (moss < 0.4 * (1 - bare)) col.lerp(MOSS, 0.45 * (1 - moss / 0.4));   // none in dry country
         }
         m.compose(p, q, s); im.setMatrixAt(nd[kind], m); im.setColorAt(nd[kind], col); nd[kind]++;
       }
