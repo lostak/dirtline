@@ -20,6 +20,7 @@ import { Water, waterFromTile, tilesAround as waterTiles, SEA_GLSL } from './wat
 import { Buildings, buildingsFromTile } from './buildings.js';
 import { Bridges, planBridges, inTheWay, onRoads, BRIDGE } from './bridges.js';
 import { Lifts, isStation } from './lifts.js';
+import { FirstLook, LOOK } from './firstlook.js';
 import { Roads, roadsFromTile, ROAD_U, yellowLines, growTar } from './roads.js';
 import { tileTemplate } from './osmtiles.js';
 import { decodeTile } from './mvt.js';
@@ -514,11 +515,13 @@ export class World {
     this.featMat = wettenAs(jumpMaterial(), 'wood');
     this.dirtMat = wettenAs(new THREE.MeshLambertMaterial({ color: '#8a6a4a' }), 'soil');
     this.liftLines = new Lifts(this.root);
+    this.firstLook = new FirstLook((z, x, y, wanted) => this.loadLook(z, x, y, wanted), (t, tex) => { const m = t.mesh.material, old = m.map; m.map = tex; if (old !== placeholder) old.dispose(); });
     this.stats = { tiles: 0, trees: 0 };
     this.detail = null;
     this.water = new Water(this.root); this.buildings = new Buildings(this.root); this.bridges = new Bridges(this.root); this.roads = new Roads(this.root); this.roads.dirtAt = (x, z) => this.trailDirt(x, z); this.waterEpoch = -1;
     this.terrain.bridges = this.bridges;
     this.rocks = quality.rocksR ? new TrailDetailView(this.root, quality.rocksR) : null;
+    if (this.rocks) this.rocks.known = (x, z) => this.canopyAt(x, z) !== undefined || !!(this.tileOver(x, z) || {}).imgNone;
     // the forest ring around the rider, at the stand density the imagery shows (src/forest.js)
     loadClimate();                       // asked for before the first tile arrives; loadWater replants if it came late
     this.forest = quality.forest ? new Forest(this.root, {
@@ -567,6 +570,7 @@ export class World {
     return Math.max(own * (1 - this.woods.pines * t.winter), 0.92 * t.leaf[Math.floor(py - ty * 256) * 256 + Math.floor(px - tx * 256)] / 255);
   }
   // share of tree canopy the imagery shows at (x, z), 0..1; undefined until that tile's imagery is in
+  tileOver(x, z) { const c = tileAt(this.frame, Z, x, z); return this.tiles.get(tileKey(Z, c.tx, c.ty)); }
   canopyAt(x, z) {
     const [px, py] = this.terrain.toPx(x, z), tx = Math.floor(px / 256), ty = Math.floor(py / 256);
     const t = this.tiles.get(tileKey(Z, tx, ty));
@@ -623,8 +627,8 @@ export class World {
     const [x0, x1, z0, z1] = this.tileRect(t), x = (x0 + x1) / 2, z = (z0 + z1) / 2;
     const here = this.detail.near(x, z, Math.hypot(x1 - x0, z1 - z0) / 2).filter((it) => it.x >= x0 && it.x < x1 && it.z >= z0 && it.z < z1);
     const [gone, stones] = rootsToStones(here, (px, pz) => this.canopyAt(px, pz));
-    if (!gone.length) return;
-    this.detail.drop(gone); this.detail.add(stones); if (this.rocks) this.rocks.setIndex(this.detail);
+    if (gone.length) { this.detail.drop(gone); this.detail.add(stones); }
+    if (this.rocks && here.length) this.rocks.setIndex(this.detail);   // (the ones that stay show from now on)
   }
   // area: parseArea's { trails, lifts }, prepared (prepareArea) or not
   setArea(area) {
@@ -788,13 +792,14 @@ export class World {
       for (const w of want) {
         const key = tileKey(Z, w.tx, w.ty); keep.add(key);
         let t = this.tiles.get(key);
-        if (!t) { t = { key, tx: w.tx, ty: w.ty, ring: w.ring, state: 'new', seg: 0, k: -1, mesh: null }; this.tiles.set(key, t); }
+        if (!t) { t = { key, z: Z, tx: w.tx, ty: w.ty, ring: w.ring, state: 'new', seg: 0, k: -1, mesh: null }; this.tiles.set(key, t); }
         t.ring = w.ring;
         const p = this.ringParams(w.ring);
         t.wantSeg = p.seg; t.wantK = p.k;
         if (t.state === 'new') this.requestHeights(t);
         else if (t.state === 'ready') { if (t.seg < t.wantSeg) this.queueBuild(t); if (t.k < t.wantK && !t.imgPending) this.requestImagery(t); if (t.ring <= this.q.treeRings && !t.trees && t.k >= 1 && !t.imgPending) this.requestImagery(t, true); }
       }
+      for (const key of keep) { const t = this.tiles.get(key); if (t.k < 0) this.firstLook.want(t); }   // (after the heights are asked for: those come first)
       // tiles we've moved away from: keep one spare ring (cheap to come back), drop the rest. Their ring is
       // measured fresh, so a teleport across the mountain frees everything it left behind.
       for (const [key, t] of this.tiles) if (!keep.has(key)) {
@@ -932,11 +937,22 @@ export class World {
       t.mesh.renderOrder = DRAW.ground;
       t.mesh.matrixAutoUpdate = false;
       this.root.add(t.mesh);
-      this.requestImagery(t);
+      this.firstLook.stands(t); this.requestImagery(t);
       this.dressTile(t);
       this.stats.tiles++;
     } else { t.mesh.geometry.dispose(); t.mesh.geometry = geo; }
     t.seg = seg;
+  }
+  // a coarse photo for the tiles whose own is still on its way (src/firstlook.js)
+  loadLook(z, tx, ty, wanted) {
+    const zi = Math.max(z, LOOK.ZOOM), job = this.imageryJob(z, tx, ty, zi, LOOK.SIZE * 2 ** (zi - z)); if (!job) return Promise.resolve(null);
+    // (the few round you go out at once, beside the heights: they hold no sharp photo up)
+    return this.loader.request({ kind: 'image', look: true, ...job, woods: this.woodsJob(BZ), priority: LOOK.BACK, urgent: z === LOOK.ZOOM, stillWanted: wanted }).then((r) => {
+      if (!r.ok) return null;
+      if (this.disposed) { r.bitmap.close && r.bitmap.close(); return null; }
+      const tex = r.bitmap instanceof HTMLCanvasElement ? new THREE.CanvasTexture(r.bitmap) : new THREE.Texture(r.bitmap);
+      tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; return tex;
+    });
   }
   // What to fetch for tile (z, tx, ty) drawn at zoom zi on a size x size canvas: its imagery tile URLs, or cuts
   // from the baked spot photos (null when none reaches it: the ground keeps its plain colour, no retries).
@@ -980,6 +996,7 @@ export class World {
         const tex = r.bitmap instanceof HTMLCanvasElement ? new THREE.CanvasTexture(r.bitmap) : new THREE.Texture(r.bitmap);
         tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = Math.min(this.maxAniso, this.q.aniso);
         tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.needsUpdate = true;
+        this.firstLook.done(t);
         const old = t.mesh.material.map;
         t.mesh.material.map = tex;
         if (old && old !== placeholder) old.dispose();
@@ -1114,7 +1131,7 @@ export class World {
     return false;
   }
   dropTile(t) {
-    this.tiles.delete(t.key);
+    this.tiles.delete(t.key); this.firstLook.done(t);
     this.loader.forget(Z, t.tx, t.ty);
     this.terrain.dropTile(t.tx, t.ty);
     if (t.mesh) { this.root.remove(t.mesh); t.mesh.geometry.dispose(); if (t.mesh.material.map !== placeholder) t.mesh.material.map.dispose(); t.mesh.material.dispose(); }
@@ -1187,7 +1204,7 @@ export class World {
     for (const w of tilesAround(c.tx, c.ty, 1)) {
       const key = tileKey(BZ, w.tx, w.ty);
       if (this.backdrop.has(key)) continue;
-      const b = { key, tx: w.tx, ty: w.ty, mesh: null };
+      const b = { key, z: BZ, tx: w.tx, ty: w.ty, mesh: null };
       this.backdrop.set(key, b);
       this.loader.request({ kind: 'height', keep: true, z: BZ, tx: w.tx, ty: w.ty, url: tileUrl(TERRAIN_URL, BZ, w.tx, w.ty), priority: 25 + w.ring * 5 }).then(async (r) => {
         if (this.disposed || !r.ok) return;
@@ -1205,7 +1222,7 @@ export class World {
           b.mesh = new THREE.Mesh(geo, groundMaterial(this.hole, false, this.seaAt(-BACK_DROP)));
           cutHole(geo, this.hole.value); b.mesh.renderOrder = DRAW.back;
           b.mesh.matrixAutoUpdate = false;
-          this.root.add(b.mesh);
+          this.root.add(b.mesh); this.firstLook.stands(b);
           this.refreshFar();
           const zi = Math.min(BZ + 2, this.imagery.max), n = 2 ** (zi - BZ), job = this.imageryJob(BZ, w.tx, w.ty, zi, Math.min(1024, 256 * n));
           if (!job) return;
@@ -1217,6 +1234,7 @@ export class World {
             this.upload(40, () => {
               const tex = ri.bitmap instanceof HTMLCanvasElement ? new THREE.CanvasTexture(ri.bitmap) : new THREE.Texture(ri.bitmap);
               tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.needsUpdate = true;
+              this.firstLook.done(b);
               const old = b.mesh.material.map;
               b.mesh.material.map = tex; b.mesh.material.needsUpdate = !old || old === placeholder;
               if (old && old !== placeholder) old.dispose();
@@ -1564,7 +1582,7 @@ export class World {
     if (this.forest) this.forest.dispose();
     if (this.crags) this.crags.dispose();
     if (this.rocks) this.rocks.dispose();
-    for (const t of [...this.tiles.values()]) this.dropTile(t);
+    this.firstLook.clear(); for (const t of [...this.tiles.values()]) this.dropTile(t);
     if (this.spireMat) this.spireMat.dispose();
     for (const b of this.backdrop.values()) this.loader.forget(BZ, b.tx, b.ty);
     for (const b of this.backdrop.values()) if (b.mesh) { b.mesh.geometry.dispose(); b.mesh.material.map && b.mesh.material.map.dispose(); b.mesh.material.dispose(); }

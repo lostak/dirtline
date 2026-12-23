@@ -3,6 +3,7 @@
 // summer leaves is painted over with the hill's own ground, before anything else reads the photo (the trees found in it,
 // the grass, the soil's colour). Where snow lies all year it stays: that goes by height and latitude, pixel by pixel.
 // Runs in the tile worker on RGBA bytes; pure.
+import { tileKey } from './geo.js';
 export const MELT = {
   // latitude (either side of the equator) -> metres above which snow lasts through the summer
   LINE: [[0, 4800], [20, 5000], [30, 4900], [37, 3700], [45, 2900], [50, 2400], [60, 1500], [70, 700], [80, 100], [90, 0]],
@@ -21,8 +22,27 @@ export function summerSnowLine(lat) {
 const s01 = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 // how surely a pixel is snow
 export const snowy = (r, g, b) => { const m = Math.min(r, g, b); return m <= MELT.WHITE[0] || r - b > MELT.WARM ? 0 : s01(MELT.WHITE[0], MELT.WHITE[1], m); };
+export function snowShare(px, n) { let s = 0, all = 0; for (let y = 2; y < n; y += 5) for (let x = 2; x < n; x += 5) { const k = (y * n + x) * 4; all++; if (snowy(px[k], px[k + 1], px[k + 2]) > 0.5) s++; } return s / all; }
 // how much of the snow at this height goes
 export const melts = (h, line) => (h < line - MELT.DEEP ? 0 : 1 - s01(line - MELT.EDGE, line, h));
+
+// The heights under tile at = [z, x, y] on an n x n grid, from whatever is loaded: finer tiles inside it first, else a coarser
+// one round it. (Places nobody knows get the mean of the rest.) null when there is nothing at all.
+export function landUnder(stores, [z, x, y], n = 32) {
+  const out = new Float32Array(n * n).fill(NaN); let sum = 0, known = 0;
+  for (const s of [...stores.keys()].sort((a, b) => b - a)) {
+    const f = 2 ** (s - z), tiles = stores.get(s).tiles;
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      if (out[j * n + i] === out[j * n + i]) continue;
+      const X = (x + (i + 0.5) / n) * f, Y = (y + (j + 0.5) / n) * f, H = tiles.get(tileKey(s, Math.floor(X), Math.floor(Y))); if (!H) continue;
+      const h = H[Math.floor((Y % 1) * 256) * 256 + Math.floor((X % 1) * 256)]; out[j * n + i] = h; sum += h; known++;
+    }
+    if (known === n * n) break;
+  }
+  if (!known) return null;
+  for (let i = 0; i < n * n; i++) if (out[i] !== out[i]) out[i] = sum / known;
+  return out;
+}
 
 // Melt the snow in a tile's photo (n x n RGBA, changed in place). heights: the same tile's, H x H metres. Says how many
 // pixels changed.
