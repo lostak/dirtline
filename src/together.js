@@ -410,7 +410,7 @@ export class Together {
     let prev = null;
     for (const x of list) {
       const sub = `${x.d === Infinity ? 'Somewhere else' : x.d < 30 ? 'Right here' : `${this.h.fmtNear(x.d)} away`}${x.s && x.s.away ? ' · stepped away' : x.s && x.s.lift ? ' · on the lift' : ''}`;
-      const watch = x.d <= DRAW_M, to = x.d !== Infinity && x.d > 30, sig = `${x.name}|${x.jersey}|${watch}|${to}`;
+      const watch = x.d <= DRAW_M, to = x.d !== Infinity && (x.d > 30 || (!!x.seat && x.d > 2)), sig = `${x.name}|${x.jersey}|${watch}|${to}`;
       let el = old.get(x.id);
       if (!el || el.dataset.sig !== sig) {
         const fresh = document.createElement('div');

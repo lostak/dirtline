@@ -954,13 +954,15 @@ function rideLift(l = nearLiftBottom(), friend) {
   const e = liftEnds(l);
   const pts = (e.rev ? l.pts.slice().reverse() : l.pts).map((p) => ({ x: p.x, z: p.z }));
   const speed = rideSpeed(l.len), on = world.liftLines.board(l.id, speed, lookOf(settings).jersey, friend), from = on && on.friend ? on.d : 0;
-  ride.lift = { l, pts, d: from, t: 0, len: l.len, speed, on };
+  ride.lift = { l, pts, d: from, at: performance.now(), len: l.len, speed, on };
   if (ride.run) { ride.run = null; $('runBox').classList.add('hide'); }
   toast(`${l.name}: riding up${from ? ` with ${together.nameOf(on.friend)}` : ''}. Drag to look around.`, 3000);
   liftLook.reset(); liftHud(l);
 }
 // E, or the button at the bottom: on at the bottom station, and on the way up straight to the top
-function liftKey() { if (!ride || !ride.lift) rideLift(); else if (ride.lift.t > 0.5) ride.lift.skip = true; }
+// (a double tap gets you on, not off again: by the clock on the wall, as the game's own runs slow when frames do)
+function liftKey() { if (!ride || !ride.lift) rideLift(); else if (performance.now() - ride.lift.at > 400) ride.lift.skip = true; }
+const offLift = () => { if (ride && ride.lift) { ride.lift = null; world.liftLines.leave(); } };   // taken somewhere else on the way up
 const liftLook = new LookRound();
 // the prompt: at the bottom station it offers the ride, on the way up the skip. Phones put the bike's buttons away meanwhile.
 function liftHud(l, on = !!ride.lift) {
@@ -971,7 +973,7 @@ function liftHud(l, on = !!ride.lift) {
 }
 function liftStep(dt) {
   const L = ride.lift;
-  L.d += dt * L.speed; L.t += dt; bike.speed = 0;
+  L.d += dt * L.speed; bike.speed = 0;
   const seat = L.on && world.liftLines.me === L.on ? world.liftLines.ride(dt) : null; if (L.on && !seat) L.skip = true;
   let d = L.d, i = 1;
   for (; i < L.pts.length; i++) { const s = Math.hypot(L.pts[i].x - L.pts[i - 1].x, L.pts[i].z - L.pts[i - 1].z); if (d <= s) break; d -= s; }
@@ -1811,9 +1813,9 @@ const together = new Together({
   rideRoute: (route, at) => { if (!ride) return; closeReplay(); ride.groupAt = { key: routeKey(route), at }; if (ride.run) { ride.run = null; } teleportToRoute(route); },
   // a jump to another rider ends a timed run (riding on from there would finish it in no time)
   duck: (on) => sound.duck(on), hear: (riders) => sound.friends(riders), ping: () => sound.ping(),
-  teleport: (x, z, yaw) => { closeReplay(); if (ride && ride.run) { ride.run = null; $('runBox').classList.add('hide'); ghostModel.visible = false; } placeBike(world, bike, x, z, yaw || 0); recorder.cut(true); camInit = true; waitForGround(() => { placeBike(world, bike, x, z, yaw || 0); ride.hold = false; hideToast(); }); },
+  teleport: (x, z, yaw) => { closeReplay(); offLift(); if (ride && ride.run) { ride.run = null; $('runBox').classList.add('hide'); ghostModel.visible = false; } placeBike(world, bike, x, z, yaw || 0); recorder.cut(true); camInit = true; waitForGround(() => { placeBike(world, bike, x, z, yaw || 0); ride.hold = false; hideToast(); }); },
   // onto the same chair as a friend who is riding up (seat: src/lifts.js hail)
-  joinLift: (seat) => { const l = ride && ride.lifts && ride.lifts.find((x) => x.id === seat.P.id); if (!l || ride.lift || bike.crashed) return false; closeReplay(); recorder.cut(true); camInit = true; ride.hold = false; rideLift(l, seat); return true; },
+  joinLift: (seat) => { const l = ride && ride.lifts && ride.lifts.find((x) => x.id === seat.P.id); if (!l || bike.crashed) return false; closeReplay(); offLift(); recorder.cut(true); camInit = true; ride.hold = false; rideLift(l, seat); return true; },
   isOpen: (id) => openPanel === id, togglePanel,
   dust: (x, y, z, n, size, life) => dust.emit(x, y, z, n, size, life), kick: (x, y, z, fx, fz, o, dt) => dust.ride(x, y, z, fx, fz, footing(x, z, o), dt), fwdLean: () => inp.lean,
   input: () => inp, camReset: () => { camInit = true; },
