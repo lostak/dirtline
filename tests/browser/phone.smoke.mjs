@@ -436,6 +436,21 @@ try {
     await page.waitForTimeout(120);
     ok(await page.evaluate(() => !window.__dirtline.input?.tuck && !window.__dirtline.input?.sprint), view, 'sprint/tuck', 'still on after letting go');
 
+    // one thumb on the stick, a tap with the other: each presses its button once (Chrome makes no click of a second finger's tap)
+    {
+      const s = await page.evaluate(() => {
+        window.__clicks = 0; const at = (id) => { const r = document.getElementById(id).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; };
+        const b = document.createElement('button'); b.id = 'zzTap'; b.style.cssText = `position:fixed;left:${innerWidth / 2 - 30}px;top:${innerHeight / 2 - 30}px;width:60px;height:60px;z-index:9999`; b.onclick = () => { window.__clicks++; }; document.body.append(b);
+        return { stick: at('stick'), b: at('zzTap') };
+      });
+      const cdp = await page.context().newCDPSession(page), touch = (type, id, p) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [{ id, ...p }] : [] }), up = { x: s.stick.x, y: s.stick.y - 40 };
+      const clicks = async (n, what) => { await page.waitForFunction((k) => window.__clicks >= k, n, { timeout: 4000 }).catch(() => {}); await page.waitForTimeout(400); const got = await page.evaluate(() => window.__clicks); ok(got === n, view, 'tap', `${what}: ${got} presses, wanted ${n}`); };
+      await touch('touchStart', 0, s.stick); await touch('touchMove', 0, up);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ id: 0, ...up }, { id: 1, ...s.b }] }); await touch('touchEnd', 1, s.b); await clicks(1, 'a tap while steering');
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await page.tap('#zzTap'); await clicks(2, 'a tap right after letting go of the stick');
+      await page.waitForTimeout(700); await page.tap('#zzTap'); await clicks(3, 'a plain tap');
+      await page.evaluate(() => document.getElementById('zzTap').remove());
+    }
     // the lift: the prompt's button, and on the way up the same button skips to the top
     const pg = await page.evaluate(() => {
       // shown and probed in one go: the frame loop hides the prompt again away from a lift
@@ -479,7 +494,7 @@ try {
       }
       const skip = await page.evaluate(() => { const p = window.__probe('#promptGo'); return { p, text: document.getElementById('promptGo').innerText, tall: document.getElementById('promptGo').offsetHeight }; });
       ok(!skip.p.length && /^\s*Skip to top\s*$/i.test(skip.text) && skip.tall < 50, view, 'lift skip', `${skip.p.join('; ')} ${skip.text}`);
-      await page.tap('#promptGo');   // (a slow tab gets the click a frame or two after the touch)
+      await page.tap('#promptGo');   // right after the drag: Chrome itself makes no click of this one (src/taps.js)
       await page.waitForFunction(() => !window.__dirtline.ride.lift, null, { timeout: 5000 }).catch(() => ok(false, view, 'lift skip', 'the button does not skip the lift'));
       await page.waitForFunction(() => getComputedStyle(document.getElementById('stick')).visibility === 'visible', null, { timeout: 5000 }).catch(() => ok(false, view, 'lift', 'the pad did not come back'));
       await page.waitForTimeout(200); ok(await page.evaluate(() => { const d = window.__dirtline, u = d.rider.userData; return u.body.visible && Math.abs(u.bike.rotation.x) < 1 && !d.world.liftLines.me; }), view, 'lift', 'not back on the bike at the top');

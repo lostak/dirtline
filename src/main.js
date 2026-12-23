@@ -17,6 +17,7 @@ import { areaQuery, parseArea, DIFF } from './trails.js';
 import { newBike, step, placeBike, forwardOf, TUNING, SUSP, blendPose, drawYaw, drawPitch, WEATHER } from './bike.js';
 import { buildRider, disposeRider, warmRider, setFirstPerson, poseRider, crashEase, setRiderLights } from './model.js';
 import { HudFold } from './hudfold.js';
+import { keepTaps } from './taps.js';
 import { ChaseRig, HelmetRig, HELM, lineOfSight } from './camrig.js';
 import { mergeRoutes, listRoutes, routeStats, Run, Records, fmtTime, ghostAt, encodeGhost, decodeGhost, medalTimes, medalFor, MEDALS } from './runs.js';
 import { Globe } from './globe.js';
@@ -85,6 +86,7 @@ async function fetchJson(url, ms) { const c = new AbortController(); const t = s
 const FREE_R = 6500;       // free-ride limit
 const isTouch = matchMedia('(pointer:coarse)').matches || 'ontouchstart' in window;
 document.body.classList.toggle('touch', isTouch);
+keepTaps(document);   // a tap right after a drag, or with the other thumb while you steer, still presses the button
 
 // ---------- settings ----------
 // the device, for Graphics on Auto (src/gpu.js); its GPU's name is filled in once the renderer is up
