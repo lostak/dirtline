@@ -1202,7 +1202,7 @@ function replayFrame(dt, now) {
   const ce = thrown ? 1 - crashEase(f.spin) : 1;
   if (thrown) thrown.side = f.lean < 0 ? -1 : 1;
   rider.rotation.set(f.pitch * ce, f.yaw, thrown ? -f.lean * ce : f.crash ? -1.3 * Math.min(1, f.spin) : -f.lean);
-  poseRider(rider, { wheel: f.wheel, crank: f.crank, crouch: f.crouch, steer: f.steer, susp: f.susp, suspF: f.sf, suspR: f.sr, steerAngle: f.da, stance: f.stance, look: f.look, stand: f.stand, lean: f.lean, crashed: f.crash > 0, spin: f.spin, fwdLean: f.fwd, thrown });
+  poseRider(rider, { wheel: f.wheel, crank: f.crank, crouch: f.crouch, steer: f.steer, susp: f.susp, suspF: f.sf, suspR: f.sr, steerAngle: f.da, stance: f.stance, look: f.look, stand: f.stand, lean: f.lean, crashed: f.crash > 0, spin: f.spin, fwdLean: f.fwd, thrown, wind: f.speed });
   setFirstPerson(rider, false);
   ghostModel.visible = false;
   together.update(dt, now);
@@ -1563,7 +1563,7 @@ function riderFrame(dt, now) {
   const crankRate = inp.pedal > 0 ? Math.max(4, bike.speed * (inp.sprint ? 1.6 : 2.2)) : 0;
   ride.crank = (ride.crank || 0) + crankRate * dt;
   riderPose(bike, dt);
-  poseRider(rider, { wheel: bike.wheel, crank: ride.crank, crouch: Math.max(bike.charge, bike.grounded ? pose.absorb : 0.25), steer: bike.steer, ...pose, lean: bike.lean, crashed: bike.crashed > 0, spin: bike.crashSpin, fwdLean: inp.lean, thrown: tumble && tumble.local });
+  poseRider(rider, { wheel: bike.wheel, crank: ride.crank, crouch: Math.max(bike.charge, bike.grounded ? pose.absorb : 0.25), steer: bike.steer, ...pose, lean: bike.lean, crashed: bike.crashed > 0, spin: bike.crashSpin, fwdLean: inp.lean, thrown: tumble && tumble.local, wind: bike.speed });
   together.update(dt, now);
   trackProgress(dt, now);
   // ghost

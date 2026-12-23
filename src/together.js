@@ -132,7 +132,7 @@ export class Together {
       const sp = m.userData.spin;
       sp.wheel += (s.speed / 0.36) * dt;
       if (!s.air && !s.lift && s.speed > 1) sp.crank += Math.max(3, s.speed * 1.6) * dt;
-      poseRider(m, { wheel: sp.wheel, crank: sp.crank, crouch: s.crouch, steer: s.steer, susp: s.susp, crashed: s.crashed, spin: s.spin, fwdLean: s.fwd });
+      poseRider(m, { wheel: sp.wheel, crank: sp.crank, crouch: s.crouch, steer: s.steer, susp: s.susp, crashed: s.crashed, spin: s.spin, fwdLean: s.fwd, wind: s.speed });
       this.dirt(m, r, s, dt);
       // name tag
       let tag = this.tags.get(r.id);
