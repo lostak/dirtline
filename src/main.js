@@ -1492,6 +1492,7 @@ function frameBody(now, ms, dt) {
       if (R.md && R.medalEls) for (const e of R.medalEls) { const gone = R.t > R.md[MEDALS[+e.dataset.k]]; if (gone !== e.classList.contains('gone')) e.classList.toggle('gone', gone); }
       if (res) finishRun(res);
     }
+    together.elbow(dt, now);
     if (tut && tut.tick(bike, inp)) { sound.chime(true); showTut(); }
   }
   // draw the bike between its last two physics steps (120 Hz), so 75/90/144 Hz screens get even motion
@@ -1807,7 +1808,7 @@ function currentRoute() {
   return best || (ride.lastRun && ride.lastRun.route) || null;
 }
 const together = new Together({
-  scene: S.scene, camera: S.camera, colors: COLORS, look: lookOf, settings,
+  scene: S.scene, camera: S.camera, colors: COLORS, look: lookOf, settings, freeJerseys: GEAR.jersey.filter((g) => g.free).map((g) => g.id),
   getRide: () => ride, getBike: () => bike, getWorld: () => world,
   toast, fmtNear, fmtTime, routeKey,
   routeForKey: (key) => (ride ? ride.listed.find((r) => routeKey(r) === key) : null),

@@ -9,6 +9,8 @@ import { supabaseClient } from './net/client.js';
 import { SUPABASE_URL, deviceId } from './online.js';
 import { buildRider, disposeRider, poseRider } from './model.js';
 import { hang, HANG } from './lifts.js';
+import { aside, ELBOW } from './elbow.js';
+import { Kits } from './kits.js';
 import { FIND, bearing, outOfView, lost, layOut } from './finder.js';
 
 const $ = (id) => document.getElementById(id);
@@ -20,6 +22,7 @@ export class Together {
   // h: { scene, camera, colors, settings, getRide, getBike, getWorld, toast, pop, fmtNear, fmtTime, routeKey,
   //      routeForKey, currentRoute, rideRoute(route, at), teleport(x, z, yaw), isOpen(id), togglePanel(id) }
   constructor(h) {
+    this.kits = new Kits(h.freeJerseys);
     this.h = h; this.models = new Map(); this.tags = new Map(); this.crew = null; this.ready = false;
     this.v = new THREE.Vector3(); this.placeT = 0; this.listT = 0; this.local = [];
     this.arrows = new Map(); this.said = new Map(); this.zoneT = 0;   // out-of-view friends (src/finder.js); what each rider just said
@@ -97,6 +100,20 @@ export class Together {
     if (k === 'group') { this.renderBanner(); if (this.h.isOpen('crew')) this.renderPanel(); if (this.onGroup) this.onGroup(); }
   }
 
+  // standing where a friend stands (you both just started here): roll aside, unless you ride off first. Called between the
+  // bike's own steps, because update() below sees it at the pose it is drawn in.
+  elbow(dt, now) {
+    const ride = this.h.getRide(), bike = this.h.getBike(), world = this.h.getWorld(), p = bike.p;
+    if (!this.crew || !world || ride.lift || ride.hold || this.watch || bike.crashed > 0 || !bike.grounded || bike.speed > ELBOW.STILL) { this.roll = null; if (bike.speed > ELBOW.STILL) this.rolls = 0; return; }
+    if (!this.roll && this.local.length && (this.rolls || 0) < ELBOW.TRIES && now - (this.elbowT || 0) > 400) {
+      this.elbowT = now;
+      this.roll = aside({ id: this.crew.me.id, x: p.x, z: p.z, yaw: bike.yaw, speed: bike.speed }, this.local.filter((r) => !r.s.lift).map((r) => ({ id: r.id, x: r.x, z: r.z, speed: r.s.speed })), (x, z) => world.height(x, z));
+      if (this.roll) this.rolls = (this.rolls || 0) + 1;
+    }
+    const to = this.roll; if (!to) return;
+    const k = 1 - Math.exp(-ELBOW.PACE * dt); p.x += (to.x - p.x) * k; p.z += (to.z - p.z) * k; p.y = world.height(p.x, p.z);
+    if (Math.hypot(to.x - p.x, to.z - p.z) < 0.05) this.roll = null;
+  }
   // ---------- per frame ----------
   update(dt, now) {
     const ride = this.h.getRide(), bike = this.h.getBike(), crew = this.crew;
@@ -112,6 +129,8 @@ export class Together {
     const rs = crew.riders(now).map((r) => { const l = fr.toLocal(r.s.lat, r.s.lon); return { ...r, x: l.x, z: l.z, d: Math.hypot(l.x - bike.p.x, l.z - bike.p.z) }; }).sort((a, b) => a.d - b.d);
     this.local = rs;
     const seen = new Set(), out = [], tagM = crew.crew ? DRAW_M : TAG_M, slow = now - (this.farT || 0) > 250; if (slow) this.farT = now;
+    if (slow || rs.some((r) => !this.kits.shown.has(r.id))) this.kits.deal(this.h.settings.jersey, rs);
+    for (const r of rs) r.jersey = this.kits.of(r);
     const cam = this.h.camera, W = innerWidth, H = innerHeight;
     rs.forEach((r, i) => {
       if (r.d > DRAW_M || i >= MAX_SHOWN) return;
@@ -403,7 +422,7 @@ export class Together {
     for (const p of c.peers.values()) if (!list.some((x) => x.id === p.id)) list.push({ id: p.id, name: p.name, d: Infinity });
     // Patch the list in place: presence updates arrive every second or two, and rebuilding the rows
     // would swap a button out from under a finger mid-tap. Only rows whose buttons change are rebuilt.
-    const box = $('crewList');
+    const box = $('crewList'); $('crew').classList.toggle('some', !!list.length);   // (someone here: the list goes above the chat)
     if (!list.length) { box.innerHTML = `<p class="muted" style="padding:6px 12px">${c.crew ? 'Nobody else in your crew yet. Send them the invite link.' : 'Nobody else riding here right now. Start a crew and invite friends.'}</p>`; return this.renderFeed(); }
     if (box.querySelector('p')) box.innerHTML = '';
     const old = new Map([...box.children].map((el) => [el.dataset.id, el]));
