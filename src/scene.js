@@ -139,7 +139,7 @@ export const LIGHTS = {
   dusk: { dir: [0.7, 0.07, 0.7], sun: '#ff8a5c', si: 1.1, zen: '#232c4b', hor: '#ca6d53', fog: 0.00008, hs: '#9fb0d6', hg: '#2c2622', hi: 0.8, exp: 1.25, cloud: 0.35, lit: 1, rays: 0.38, mist: [0.0012, 80], disc: 1 },
   // night (src/night.js): moonlight (a full moon, high; Live uses the real one), stars, the town's windows lit,
   // and the rider's helmet lamp (lamp: its strength, 0..1). night: the sky's night look (moon disc, dark clouds)
-  night: { dir: [0.42, 0.62, 0.66], sun: '#a9bde6', si: 0.3, zen: '#0c1633', hor: '#232c48', fog: 0.00007, hs: '#4a5e90', hg: '#121218', hi: 0.62, exp: 1.45, cloud: 0.3, lit: 1, rays: 0, mist: [0.0012, 80], disc: 1, night: 1, stars: 1, lamp: 1, phase: [1, 1] },
+  night: { dir: [0.42, 0.62, 0.66], sun: '#a9bde6', si: 0.3, zen: '#0c1633', hor: '#232c48', fog: 0.00007, hs: '#6079b0', hg: '#1c1d26', hi: 0.62, exp: 1.45, cloud: 0.3, lit: 1, rays: 0, mist: [0.0012, 80], disc: 1, night: 1, stars: 1, lamp: 1, phase: [1, 1] },
 };
 // how much light falls on the land in a preset, against a clear day (sun x its share + sky x its share), 0.1..1
 export function lightLevelOf(L) {

@@ -59,11 +59,12 @@ export function nightLight(base, moon = null, dirOf = null) {
 export const LAMP = {
   HEAD: 1.68, FWD: 0.18,         // m: the lamp on the helmet, above and ahead of the bike's ground point
   AHEAD: 18,                     // m: where it's aimed (a spot on the ground ahead)
-  WIDE: Math.tan(17 * rad), TALL: Math.tan(10 * rad),    // the beam's spread (gaussian, 1/e) across, and above the aim
-  LOW: Math.tan(2.6 * rad),      // below the aim: the even-ground fade's width
-  POWER: 1300,                   // strength (sun units x m^2) at the preset's lamp 1
-  NEAR: 4,                       // m^2 added to the squared distance (no blow-out right in front)
+  WIDE: Math.tan(21 * rad), TALL: Math.tan(7 * rad),    // the beam's spread (gaussian, 1/e) across, and above the aim
+  LOW: Math.tan(3.9 * rad),      // below the aim: the even-ground fade's width
+  POWER: 3100,                   // strength (sun units x m^2) at the preset's lamp 1
+  NEAR: 60,                      // m^2 added to the squared distance (a trunk or lip 5 m off is not blown out)
   RANGE: 90,                     // m: nothing past this
+  SPILL: { K: 0.00011, R: 8 },   // what leaks round the beam and comes back off the ground: a soft pool about R m round the bike
   EASE: 9,                       // 1/s: the beam's aim follows the rider's head on a spring (no jitter, no snaps)
   COLOR: [1.0, 0.95, 0.86],      // LED white, a touch warm
 };
@@ -77,24 +78,26 @@ export const LAMP_GLSL = `
 uniform vec4 lampP; uniform vec4 lampA; uniform vec4 lampR;
 // the lamp's light reaching a point v (lamp -> point, world), squared distance d2
 float lampBeam( vec3 v, float d2 ) {
-  float along = dot( v, lampA.xyz );
-  if ( along <= 0.0 || d2 > ${f(LAMP.RANGE * LAMP.RANGE)} ) return 0.0;
+  float along = dot( v, lampA.xyz ), sp = 1.0 / ( 1.0 + d2 * ${f(1 / LAMP.SPILL.R ** 2)} ), spill = sp * sp * ${LAMP.SPILL.K.toFixed(7)};
+  if ( d2 > ${f(LAMP.RANGE * LAMP.RANGE)} ) return 0.0;
+  if ( along <= 0.0 ) return spill;
   vec3 up = cross( lampR.xyz, lampA.xyz );
   float sx = dot( v, lampR.xyz ) / ( along * ${f(LAMP.WIDE)} ), ty = dot( v, up ) / along;
   float sy = ty / ${f(LAMP.TALL)}, sl = ty / ${f(LAMP.LOW)};
   float fall = 1.0 - d2 / ${f(LAMP.RANGE * LAMP.RANGE)};
-  return exp( - sx * sx ) * ( ty > 0.0 ? exp( - sy * sy ) : 1.0 / ( 1.0 + sl * sl ) ) / ( d2 + ${f(LAMP.NEAR)} ) * fall * fall;
+  return spill + exp( - sx * sx ) * ( ty > 0.0 ? exp( - sy * sy ) : 1.0 / ( 1.0 + sl * sl ) ) / ( d2 + ${f(LAMP.NEAR)} ) * fall * fall;
 }
 `;
 // JS twin: the beam's strength (before the lamp's power) at world point q
 export function lampBeam(P, A, R, q) {
   const v = [q[0] - P[0], q[1] - P[1], q[2] - P[2]], d2 = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
-  const along = v[0] * A[0] + v[1] * A[1] + v[2] * A[2];
-  if (along <= 0 || d2 > LAMP.RANGE * LAMP.RANGE) return 0;
+  const along = v[0] * A[0] + v[1] * A[1] + v[2] * A[2], spill = LAMP.SPILL.K / (1 + d2 / LAMP.SPILL.R ** 2) ** 2;
+  if (d2 > LAMP.RANGE * LAMP.RANGE) return 0;
+  if (along <= 0) return spill;
   const up = [R[1] * A[2] - R[2] * A[1], R[2] * A[0] - R[0] * A[2], R[0] * A[1] - R[1] * A[0]];
   const sx = (v[0] * R[0] + v[1] * R[1] + v[2] * R[2]) / (along * LAMP.WIDE), ty = (v[0] * up[0] + v[1] * up[1] + v[2] * up[2]) / along;
   const sy = ty / LAMP.TALL, sl = ty / LAMP.LOW, fall = 1 - d2 / (LAMP.RANGE * LAMP.RANGE);
-  return Math.exp(-sx * sx) * (ty > 0 ? Math.exp(-sy * sy) : 1 / (1 + sl * sl)) / (d2 + LAMP.NEAR) * fall * fall;
+  return spill + Math.exp(-sx * sx) * (ty > 0 ? Math.exp(-sy * sy) : 1 / (1 + sl * sl)) / (d2 + LAMP.NEAR) * fall * fall;
 }
 // light on a surface (normal n, unit) from the lamp: what the shader feeds the lit materials (x Lambert's cosine)
 export function lampLight(P, A, R, q, n, power) {
