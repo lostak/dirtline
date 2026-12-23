@@ -1,10 +1,10 @@
 // The far forest (src/spires.js, src/farforest.js): trees where the photo shows canopy, in its colours, facing you.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { findSpires, spireThick, FARF } from '../src/spires.js';
+import { findSpires, spireThick, spireBlocks, FARF } from '../src/spires.js';
 import { spireGeometry, spireHeight, cardOf, cardTexture, growCards, spireMaterial } from '../src/farforest.js';
 import { CARD, paintCards } from '../src/farpaint.js';
-import { QUALITY, DRAW, leafyShare } from '../src/world.js';
+import { QUALITY, DRAW, World, leafyShare } from '../src/world.js';
 import { FOREST } from '../src/forest.js';
 
 const W = 512, photo = (paint) => { const px = new Uint8ClampedArray(W * W * 4); for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) px.set([...paint(x, y), 255], (y * W + x) * 4); return px; };
@@ -57,8 +57,11 @@ test('the painted trees: crowns with sky round them, pointed spruces, lighter to
     for (let y = 0; y < N; y++) { let n = 0; for (let x = 0; x < N; x++) { const [l, a] = at(cell, x, y); if (x < CARD.EDGE || x >= N - CARD.EDGE || y >= N - CARD.EDGE + 1) assert.equal(a, 0, 'sky at the edge'); if (a > 0.5) { n++; const t = y < N / 2 ? lo : hi; t[0] += l; t[1]++; } } wide.push(n); area += n; }
     if (!used.has(cell)) { assert.equal(area, 0); continue; }
     assert.ok(area > N * N * 0.25 && area < N * N * 0.85, `cell ${cell} covers ${area / N / N}`); assert.ok(hi[0] / hi[1] > lo[0] / lo[1] * 1.1, 'lit from above');
-    if (cell === CARD.spruce[0][0]) { assert.ok(wide[58] < N * 0.15 && wide[4] > N * 0.6, 'a spire'); for (let y = 1; y < 60; y++) if (wide[y] > wide[y - 1]) rough++; assert.ok(rough > 8, 'with boughs'); }
-    if (cell === CARD.leafy[0][0]) assert.ok(wide[32] > wide[4] && wide[32] > wide[56], 'a round crown');
+    if (cell === CARD.spruce[0][0]) { assert.ok(wide[Math.round(N * 0.9)] < N * 0.15 && Math.max(...wide.slice(0, Math.round(N * 0.1))) > N * 0.6, 'a spire'); for (let y = 1; y < N * 0.93; y++) if (wide[y] > wide[y - 1]) rough++; assert.ok(rough > 8, 'with boughs'); }
+    if (cell === CARD.leafy[0][0]) assert.ok(wide[N / 2] > wide[N / 16] && wide[N / 2] > wide[N * 7 / 8], 'a round crown');
+    // leaves, not a smooth ball: from one spot to the next few the light changes
+    let step = 0, n = 0; for (let y = 8; y < N - 12; y++) for (let x = 8; x < N - 12; x++) { const [l, a] = at(cell, x, y), [m, b] = at(cell, x + 4, y); if (a && b) { step += Math.abs(l - m); n++; } }
+    assert.ok(step / n > 0.045, `cell ${cell}: ${(step / n).toFixed(3)} from spot to spot`);
   }
   assert.deepEqual(paintCards(), px, 'the same every time');
 });
@@ -79,9 +82,45 @@ test('it takes over past the planted forest, before the ground, on every quality
   assert.equal(leafyShare(1500), 0); assert.equal(leafyShare(200), 0.5); assert.ok(Math.abs(leafyShare(1000) - 0.5) < 0.01);
 });
 
+test('the tiles round the rider: planted close enough to hide the hillside, in blocks that thin out evenly far off', () => {
+  // the biggest tile a rider meets is about 2 km across (Carolina): a stand of trees is some 20 m wide, so cells of about 21 m close up
+  for (const q of ['low', 'medium', 'high']) {
+    const S = FARF[q]; assert.ok(2000 / S.CLOSE < 21.5 && S.CLOSE > S.N, `${q}: a tree every ${(2000 / S.CLOSE).toFixed(0)} m`);
+    assert.ok(S.CLOSE / 2 > S.N * 0.7 && S.CLOSE / 2 < S.N * 1.2, 'thinned, it is as thick as the tiles beyond');
+    assert.ok(FARF.THIN[0] > S.NEAR + S.FADE && FARF.THIN[1] > FARF.THIN[0]);
+  }
+  const n = FARF.low.CLOSE, s = findSpires(photo(() => WOOD), W, W, n, 5), parts = spireBlocks(s, n); assert.equal(parts.length, FARF.BLOCKS ** 2);
+  const all = parts.flatMap((p) => p.ids).sort((a, b) => a - b); assert.equal(all.length, n * n); assert.ok(all.every((v, i) => v === i), 'every tree once');
+  parts.forEach((p, b) => {
+    assert.ok(Math.abs(p.stay / p.ids.length - 0.25) < 0.03, `one in four stays: ${p.stay} of ${p.ids.length}`);
+    for (const i of p.ids) { const c = Math.min(3, Math.floor(s[i * 6] / 65535 * 4)), r = Math.min(3, Math.floor(s[i * 6 + 1] / 65535 * 4)); assert.equal(r * 4 + c, b, 'in its own block'); }
+    // those that stay are spread out: no empty quarter
+    for (let k = 0; k < 4; k++) assert.ok(p.ids.slice(0, p.stay).filter((i) => Math.floor(s[i * 6] / 65535 * 8) % 2 === k % 2 && Math.floor(s[i * 6 + 1] / 65535 * 8) % 2 === k >> 1).length > p.stay * 0.15);
+  });
+  // in the geometry: the ones that stay first, marked, also when some have no place to stand
+  const g = spireGeometry(s, (u, v, i) => (i % 3 ? [u, 0, v, false] : null), [0, 0, 0], parts[5]), L = g.attributes.lean, want = parts[5].ids.slice(0, parts[5].stay).filter((i) => i % 3).length;
+  assert.equal(g.userData.stay, want); for (let k = 0; k < L.count; k++) assert.equal(L.getZ(k), k < want * 4 ? 0 : 1);
+});
+
+test('a near tile stands block by block: out of view a block is skipped, far off only the trees that stay are drawn, replaced as a whole', () => {
+  const n = 96, raw = findSpires(photo(() => WOOD), W, W, n, 5), queue = [], root = new Set();
+  const w = Object.assign(Object.create(World.prototype), { q: { spires: FARF.low }, root: { add: (o) => root.add(o), remove: (o) => root.delete(o) }, terrain: { ground: () => 5 }, water: { wet: () => false }, nearLift: () => false, dryAt: () => 0, leafyAt: () => 0.5, upload: (pri, fn) => queue.push(fn), focus: { x: 100, z: 100 } });
+  const t = { ring: 0, key: 'a', bounds: [0, 1600, 0, 1600] }; w.standSpires(t, raw, n); assert.equal(queue.length, 15, 'one block a turn'); queue.splice(0).forEach((f) => f());
+  const m = t.spires.children; assert.equal(m.length, 16); assert.equal(t.spireN, n); assert.equal(root.size, 1);
+  assert.equal(m.reduce((c, o) => c + o.geometry.index.count, 0), n * n * 6);
+  for (const o of m) {
+    const g = o.geometry, s = g.boundingSphere, b = o.userData.b; assert.ok(s.radius < 400 && Math.abs(s.center.x + o.position.x - (b[0] + b[1]) / 2) < 60, 'bounds of its own block');
+    assert.equal(g.drawRange.count, Math.hypot(Math.max(0, b[0] - 100), Math.max(0, b[2] - 100)) > FARF.THIN[1] ? g.userData.stay * 6 : Infinity);
+  }
+  assert.ok(m.some((o) => o.geometry.drawRange.count < Infinity)); w.lodSpires(t, 1500, 1500); assert.equal(m[15].geometry.drawRange.count, Infinity); assert.ok(m[0].geometry.drawRange.count < Infinity);
+  // planted again before the first planting is through: the old blocks never show
+  w.standSpires(t, raw, n); const old = queue.splice(0); w.standSpires(t, raw.slice(0, 600), 46); assert.equal(queue.length, 0, 'a far tile: one piece'); old.forEach((f) => f());
+  assert.equal(t.spires.children.length, 1); assert.equal(root.size, 1); w.dropSpires(t); assert.equal(root.size, 0); assert.equal(t.spires, null);
+});
+
 test('the shader patches land in the current three.js chunks', async () => {
   const THREE = await import('../vendor/three.module.min.js'), L = THREE.ShaderLib.lambert, sh = { uniforms: {}, vertexShader: L.vertexShader, fragmentShader: L.fragmentShader };
   spireMaterial({ value: new Float32Array([200, 90]) }).onBeforeCompile(sh);
-  for (const s of ['attribute vec4 tint, form', 'smoothstep(farfNear.x', 'photoTrue(pow(tint.rgb', 'vSpire = leaf']) assert.ok(sh.vertexShader.includes(s), s);
+  for (const s of ['attribute vec4 tint, form', 'smoothstep(farfNear.x', '1.0 - lean.z * smoothstep(600.0, 850.0, camDist)', 'photoTrue(pow(tint.rgb', 'vSpire = leaf']) assert.ok(sh.vertexShader.includes(s), s);
   assert.ok(sh.fragmentShader.includes('discard;') && sh.fragmentShader.includes('diffuseColor.rgb = vSpire * ('));
 });

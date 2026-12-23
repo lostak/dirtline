@@ -16,19 +16,21 @@ const UNIT = 80, LEAN = 40;                       // steps a unit in the byte at
 export const cardOf = (kind, thick) => CARD[kind === 'pine' ? 'pine' : kind ? 'leafy' : 'spruce'][thick >= FARF.STAND ? 1 : 0];
 // spots: findSpires' numbers; place(u, v, i) -> [x, y, z, kind (leafy: true, spruce: false, or 'pine'), size (1), slope east, slope
 // south (0)] in the world, or null where no tree may stand; o: the mesh's origin. A tree smaller than 1 stands on its own.
-export function spireGeometry(spots, place, o) {
+// block: only these, { ids, stay } of spireBlocks; the geometry's userData.stay is how many of its cards stay far off
+export function spireGeometry(spots, place, o, block = null) {
   const at = [], box = new THREE.Box3(), v = new THREE.Vector3();
-  for (let i = 0; i * 6 < spots.length; i++) { const p = place(spots[i * 6] / 65535, spots[i * 6 + 1] / 65535, i); if (p) at.push([i, p]); }
-  const nv = at.length * 4, pos = new Float32Array(nv * 3), tint = new Uint8Array(nv * 4), form = new Int8Array(nv * 4), lean = new Int8Array(nv * 2), idx = new (nv > 65535 ? Uint32Array : Uint16Array)(at.length * 6);
+  const N = block ? block.ids.length : spots.length / 6; let stay = 0;
+  for (let k = 0; k < N; k++) { const i = block ? block.ids[k] : k, thin = block && k >= block.stay, p = place(spots[i * 6] / 65535, spots[i * 6 + 1] / 65535, i); if (p) { at.push([i, p, thin ? 1 : 0]); if (!thin) stay++; } }
+  const nv = at.length * 4, pos = new Float32Array(nv * 3), tint = new Uint8Array(nv * 4), form = new Int8Array(nv * 4), lean = new Int8Array(nv * 4), idx = new (nv > 65535 ? Uint32Array : Uint16Array)(at.length * 6);
   const byte = (x) => Math.max(-127, Math.min(127, Math.round(x)));
-  at.forEach(([i, p], n) => {
+  at.forEach(([i, p, thin], n) => {
     box.expandByPoint(v.set(p[0] - o[0], p[1] - o[1], p[2] - o[2]));
     const size = p[4] || 1, s = spots[i * 6 + 2], [cell, half] = cardOf(p[3], size < 1 ? 0 : spireThick(s)), turned = i % 2 ? -1 : 1;
     for (let c = 0; c < 4; c++) {
       const q = n * 4 + c, side = c % 2 ? 1 : -1, top = c >> 1;
       pos[q * 3] = v.x; pos[q * 3 + 1] = v.y; pos[q * 3 + 2] = v.z;
       form[q * 4] = byte(side * half * size * UNIT); form[q * 4 + 1] = byte(top * size * UNIT); form[q * 4 + 2] = cell; form[q * 4 + 3] = side * turned;
-      lean[q * 2] = byte((p[5] || 0) * LEAN); lean[q * 2 + 1] = byte((p[6] || 0) * LEAN);
+      lean[q * 4] = byte((p[5] || 0) * LEAN); lean[q * 4 + 1] = byte((p[6] || 0) * LEAN); lean[q * 4 + 2] = thin;
       for (let k = 0; k < 3; k++) tint[q * 4 + k] = spots[i * 6 + 3 + k];
       tint[q * 4 + 3] = s & 255;
     }
@@ -37,8 +39,8 @@ export function spireGeometry(spots, place, o) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('tint', new THREE.BufferAttribute(tint, 4, true));
-  g.setAttribute('form', new THREE.BufferAttribute(form, 4)); g.setAttribute('lean', new THREE.BufferAttribute(lean, 2));
-  g.setIndex(new THREE.BufferAttribute(idx, 1));
+  g.setAttribute('form', new THREE.BufferAttribute(form, 4)); g.setAttribute('lean', new THREE.BufferAttribute(lean, 4));
+  g.setIndex(new THREE.BufferAttribute(idx, 1)); g.userData.stay = stay;
   g.boundingSphere = box.isEmpty() ? new THREE.Sphere() : box.expandByScalar(FARF.H[1]).getBoundingSphere(new THREE.Sphere());
   return g;
 }
@@ -64,30 +66,30 @@ export function spireMaterial(near) {
   m.onBeforeCompile = (sh) => {
     sh.uniforms.farfNear = near; sh.uniforms.cardMap = { value: cardTexture() };
     sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
-      attribute vec4 tint, form; attribute vec2 lean; uniform vec2 farfNear; varying vec3 vSpire; varying vec2 vCard;
+      attribute vec4 tint, form, lean; uniform vec2 farfNear; varying vec3 vSpire; varying vec2 vCard;
       ${photoGlsl()}`)
       .replace('#include <beginnormal_vertex>', `
         // the outline turns about its trunk to face the camera
         vec2 toCam = cameraPosition.xz - (modelMatrix * vec4(position, 1.0)).xz; float camDist = max(length(toCam), 1.0); toCam /= camDist;
         float side = form.x / ${UNIT.toFixed(1)}, top = form.y / ${UNIT.toFixed(1)}, up = step(1.0, form.y);
         vec3 across = vec3(toCam.y, 0.0, -toCam.x);
-        float tall = mix(${FARF.H[0].toFixed(1)}, ${FARF.H[1].toFixed(1)}, tint.a) * smoothstep(farfNear.x, farfNear.x + farfNear.y, camDist);
+        float tall = mix(${FARF.H[0].toFixed(1)}, ${FARF.H[1].toFixed(1)}, tint.a) * smoothstep(farfNear.x, farfNear.x + farfNear.y, camDist) * (1.0 - lean.z * smoothstep(${FARF.THIN[0].toFixed(1)}, ${FARF.THIN[1].toFixed(1)}, camDist));
         // rounded like a tree: its sunny side is lighter than its shady one
         vec3 objectNormal = normalize(vec3(0.0, 1.0, 0.0) + across * sign(form.x) * 0.45 + vec3(toCam.x, 0.0, toCam.y) * 0.35);`)
       .replace('#include <begin_vertex>', `vec3 transformed = position + across * side * tall + vec3(0.0, top * tall - 1.0, 0.0);
         // its foot follows the hillside, or one corner of a wide stand would hang in the air
-        transformed.y += dot(lean / ${LEAN.toFixed(1)}, across.xz) * side * tall;
+        transformed.y += dot(lean.xy / ${LEAN.toFixed(1)}, across.xz) * side * tall;
         vCard = (vec2(mod(form.z, ${CARD.COLS.toFixed(1)}), floor(form.z / ${CARD.COLS.toFixed(1)})) + vec2(form.w * 0.5 + 0.5, up)) / vec2(${CARD.COLS.toFixed(1)}, ${CARD.ROWS.toFixed(1)});
         // the photo's colour here, no two trees quite alike (dark between them and lighter at the tips: the card)
         // (a canopy photo is half shadow: up close the leaves' own green shows, so they match the planted trees)
         vec3 crown = photoTrue(pow(tint.rgb, vec3(2.2))); crown.b = min(crown.b, crown.g * ${LEAF.BLUE.toFixed(2)});   // (a crown in blue shade is still a green tree)
         vec3 leaf = mix(vec3(${LEAF.COLOR}), crown, smoothstep(farfNear.x, ${LEAF.FAR.toFixed(1)}, camDist) * 0.55 + 0.25);
-        vSpire = leaf * (0.8 + 0.4 * fract(tint.a * 37.0));`);
+        vSpire = leaf * (0.7 + 0.56 * fract(tint.a * 37.0));`);
     lightOnce(sh); hazeOnce(sh);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vSpire; varying vec2 vCard; uniform sampler2D cardMap;')
       .replace('#include <color_fragment>', `vec4 card = texture2D(cardMap, vCard); if (card.a < ${LEAF.CUT.toFixed(2)}) discard;
         diffuseColor.rgb = vSpire * (0.2 + ${LEAF.LIT.toFixed(2)} * card.r);`);
   };
-  m.customProgramCacheKey = () => 'dirtline-spires3';
+  m.customProgramCacheKey = () => 'dirtline-spires4';
   return m;
 }

@@ -6,7 +6,7 @@ import { tileAt, tilesAround, pxToLat, pxToLon, lonToPx, latToPx, tileKey, hashS
 import { Terrain } from './terrain.js';
 import { buildGrid, buildAdaptive } from './grid.js';
 import { COVER_G } from './decode.js';
-import { FARF } from './spires.js';
+import { FARF, spireBlocks } from './spires.js';
 import { coastal, SEA } from './heights.js';
 import { spireGeometry, spireMaterial, growCards } from './farforest.js';
 import { SOIL_U, soilSum, dirtTint, easeSoil } from './soil.js';
@@ -848,7 +848,7 @@ export class World {
         if (Math.hypot(x - t.meshAt.x, z - t.meshAt.z) > Math.max(40, 0.25 * rectDist(b, x, z))) this.queueBuild(t);
       }
       // trees, per chunk of a tile: full detail near the rider, a light version further out, a spire far away
-      for (const t of this.tiles.values()) this.lodTrees(t, x, z);
+      for (const t of this.tiles.values()) { this.lodTrees(t, x, z); this.lodSpires(t, x, z); }
     }
     if (this.dressWant && !ranDress) this.lodDress(x, z);
     // build a little each frame: never more than ~5 ms of mesh work
@@ -987,13 +987,13 @@ export class World {
     if (zi > this.imagery.max) return;
     const job = this.imageryJob(Z, t.tx, t.ty, zi, 256 * n);
     if (!job) { t.imgNone = true; return; }
-    const wantTrees = t.ring <= this.q.treeRings && !t.trees;
+    const wantTrees = t.ring <= this.q.treeRings && !t.trees, spireN = this.q.spires ? (t.ring <= 1 ? this.q.spires.CLOSE : this.q.spires.N) : 0;
     const mpp = (2 * Math.PI * 6378137 * Math.cos(this.frame.lat0 * Math.PI / 180)) / (256 * 2 ** zi);
     t.imgPending = true;
     this.loader.request({
       kind: 'image', ...job, woods: this.woodsJob(Z), priority: 15 + t.ring * 10, prio: () => 15 + t.ring * 10, stillWanted: () => this.tiles.get(t.key) === t,
       trees: wantTrees ? { spacing: Math.max(2, this.q.treeSpacing / mpp), max: this.q.treeMax, seed: hashStr(t.key) } : null,
-      spires: this.q.spires && !t.spires ? { n: this.q.spires.N, seed: hashStr(t.key) + 7 } : null,
+      spires: this.q.spires && spireN > (t.spireN || 0) && !(t.spires && t.ring > 1) ? { n: spireN, seed: hashStr(t.key) + 7 } : null,
     }).then((r) => {
       t.imgPending = false;
       if (this.disposed || this.tiles.get(t.key) !== t) return;
@@ -1022,23 +1022,37 @@ export class World {
         this.chooseConifer(t);
         t.spiresDue = !!(r.spires && r.spires.length) || !!t.spiresDue;   // on its way: the trees it stands in for never show
         if (r.trees && r.trees.length) this.plantTrees(t, r.trees);
-        if (r.spires && r.spires.length) this.upload(() => UPLOAD.image(t.ring) + 2, () => { if (this.tiles.get(t.key) === t) this.standSpires(t, r.spires); });
+        if (r.spires && r.spires.length) this.upload(() => UPLOAD.image(t.ring) + 2, () => { if (this.tiles.get(t.key) === t) this.standSpires(t, r.spires, spireN); });
       });
     });
   }
-  // the mountainside's forest (src/farforest.js): not on lakes, nor under a lift line
-  standSpires(t, raw) {
-    if (t.spires) { this.root.remove(t.spires); t.spires.geometry.dispose(); }
-    t.spireRaw = raw;
-    const b = t.bounds || (t.bounds = this.tileBounds(t)), o = [(b[0] + b[1]) / 2, this.terrain.ground((b[0] + b[1]) / 2, (b[2] + b[3]) / 2), (b[2] + b[3]) / 2], dry = juniperShare(this.dryAt(o[0], o[2]));
-    const g = spireGeometry(raw, (u, v, i) => {
-      const x = b[0] + (b[1] - b[0]) * u, z = b[2] + (b[3] - b[2]) * v;
-      const y = this.terrain.ground(x, z), E = 6, sx = (this.terrain.ground(x + E, z) - y) / E, sz = (this.terrain.ground(x, z + E) - y) / E;
-      return this.water.wet(x, z) || this.nearLift(x, z, 10) ? null : dries(i) < dry ? [x, y, z, true, 0.4] : [x, y, z, species(i) < this.leafyAt(x, z, y) || (CONIFER.pine && 'pine'), 1, sx, sz];
-    }, o);
-    const m = t.spires = new THREE.Mesh(g, this.spireMat ||= spireMaterial({ value: new Float32Array([this.q.spires.NEAR, this.q.spires.FADE]) }));
-    m.position.set(...o); m.updateMatrix(); m.matrixAutoUpdate = false; m.name = 'spires'; m.renderOrder = DRAW.spires;
-    this.root.add(m);
+  // the mountainside's forest (src/farforest.js): not on lakes, nor under a lift line. Round the rider in blocks, one a turn of
+  // the upload queue: each is skipped while it is out of view, and thinned far off (lodSpires)
+  standSpires(t, raw, n = t.spireN) {
+    this.dropSpires(t); t.spireRaw = raw; t.spireN = n;
+    const b = t.bounds || (t.bounds = this.tileBounds(t)), grp = t.spires = new THREE.Group(), close = n >= this.q.spires.CLOSE, k = close ? FARF.BLOCKS : 1, rects = chunkRects(b, k), parts = close ? spireBlocks(raw, n, k) : [null];
+    const dry = juniperShare(this.dryAt((b[0] + b[1]) / 2, (b[2] + b[3]) / 2)); this.root.add(grp);
+    parts.forEach((part, c) => {
+      if (part && !part.ids.length) return;
+      const stand = () => {
+        if (t.spires !== grp) return;
+        const r = rects[c], o = [(r[0] + r[1]) / 2, this.terrain.ground((r[0] + r[1]) / 2, (r[2] + r[3]) / 2), (r[2] + r[3]) / 2];
+        const g = spireGeometry(raw, (u, v, i) => {
+          const x = b[0] + (b[1] - b[0]) * u, z = b[2] + (b[3] - b[2]) * v;
+          const y = this.terrain.ground(x, z), E = 6, sx = (this.terrain.ground(x + E, z) - y) / E, sz = (this.terrain.ground(x, z + E) - y) / E;
+          return this.water.wet(x, z) || this.nearLift(x, z, 10) ? null : dries(i) < dry ? [x, y, z, true, 0.4] : [x, y, z, species(i) < this.leafyAt(x, z, y) || (CONIFER.pine && 'pine'), 1, sx, sz];
+        }, o, part);
+        const m = new THREE.Mesh(g, this.spireMat ||= spireMaterial({ value: new Float32Array([this.q.spires.NEAR, this.q.spires.FADE]) }));
+        m.position.set(...o); m.updateMatrix(); m.matrixAutoUpdate = false; m.name = 'spires'; m.renderOrder = DRAW.spires; m.userData.b = r;
+        grp.add(m); if (this.focus) this.lodSpires(t, this.focus.x, this.focus.z);
+      };
+      if (c) this.upload(() => UPLOAD.image(t.ring) + 2, stand); else stand();
+    });
+  }
+  dropSpires(t) { if (!t.spires) return; this.root.remove(t.spires); for (const m of t.spires.children) m.geometry.dispose(); t.spires = null; }
+  // far blocks: only the trees that stay (the others have sunk away: THIN)
+  lodSpires(t, x, z) {
+    if (t.spires) for (const m of t.spires.children) m.geometry.setDrawRange(0, rectDist(m.userData.b, x, z) > FARF.THIN[1] ? m.geometry.userData.stay * 6 : Infinity);
   }
   plantTrees(t, arr) {
     if (t.trees) { this.root.remove(t.trees); for (const c of t.trees.children) c.dispose(); this.unindexTrees(t); this.stats.trees -= t.treeN || 0; }
@@ -1149,7 +1163,7 @@ export class World {
     this.terrain.dropTile(t.tx, t.ty);
     if (t.mesh) { this.root.remove(t.mesh); t.mesh.geometry.dispose(); if (t.mesh.material.map !== placeholder) t.mesh.material.map.dispose(); t.mesh.material.dispose(); }
     if (t.trees) { this.root.remove(t.trees); for (const c of t.trees.children) c.dispose(); this.unindexTrees(t); }
-    if (t.spires) { this.root.remove(t.spires); t.spires.geometry.dispose(); }
+    this.dropSpires(t);
     this.undressTile(t);
     this.stats.tiles--;
   }
