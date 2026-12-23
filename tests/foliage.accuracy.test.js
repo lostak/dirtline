@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
-import { FOL, foliageLevels, coverOf, SPRUCE, spruceRadius, LEAFY, sphereDirs, inCrown, SEE_GLSL, WINDOW, setSee, seeHole, SEE, LOOK, NEEDLES, needleB, needleSin, wearFoliage, fernGeometry, shrubGeometry, sprigGeometry } from '../src/foliage.js';
+import { FOL, foliageLevels, coverOf, SPRUCE, spruceRadius, LEAFY, sphereDirs, inCrown, SEE_GLSL, WINDOW, setSee, seeHole, SEE, LOOK, NEEDLES, needleB, needleSin, wearFoliage, fernGeometry, shrubGeometry, sprigGeometry, leafyTree } from '../src/foliage.js';
 import { treeGeometries } from '../src/world.js';
 import { CROWN } from '../src/treeshade.js';
 
@@ -161,5 +161,12 @@ test('a shrub and a sprig are full from every side and stand on the ground: no u
   };
   for (const [name, g, high, wide] of [['shrub', shrubGeometry(), 0.6, 0.25], ['sprig', sprigGeometry(), 0.22, 0.1]]) {
     const L = Array.from({ length: 24 }, (_, i) => full(g, i * Math.PI / 12, high, wide)); assert.ok(Math.min(...L) > 0.85, `${name}: ${L.map((v) => v.toFixed(2))}`);
+  }
+});
+
+test('leaves are leaf green, not lime: a third to two thirds as much blue as green, less red than green, in crowns and shrubs alike', () => {
+  for (const [name, g] of Object.entries({ broadleaf: leafyTree(24), shrub: shrubGeometry(), sprig: sprigGeometry() })) {
+    const C = g.attributes.color, F = g.attributes.aFol, s = [0, 0, 0]; for (let i = 0; i < C.count; i++) if (F.getZ(i) > 0.5) { s[0] += C.getX(i); s[1] += C.getY(i); s[2] += C.getZ(i); }
+    assert.ok(s[2] / s[1] > 0.33 && s[2] / s[1] < 0.67, `${name}: blue ${(s[2] / s[1]).toFixed(2)} of green`); assert.ok(s[0] < s[1] * 0.85, `${name}: red ${(s[0] / s[1]).toFixed(2)}`);
   }
 });

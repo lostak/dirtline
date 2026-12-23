@@ -35,32 +35,41 @@ export function rockGeometry() {
   const col = new Float32Array(P.count * 3);
   for (let i = 0; i < P.count; i++) { const v = 0.62 + 0.38 * Math.max(0, Math.min(1, (P.getY(i) + 0.35) / 1.2)); col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = v; }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  return g;
+  return faceWays(g);
 }
-// The face of a stone: mineral grain, blotches of pale lichen, a crack or two, and the local dirt dusted up its foot.
-// Two looks at the ground's own grain (src/world.js puts it here), slanted so that no side of a stone smears it.
-export const STONE_MAP = { value: null };
-export const STONE_LOOK = { FINE: 1.3, COARSE: 0.21, GRAIN: 0.8, BLOTCH: 0.7, LICHEN: [0.58, 0.68, 0.22], CRACK: [0.014, 0.45], DIRT: [0.42, 0.75] };
-// size: how many times bigger all of it is, for bigger rocks (the biggest have no drawn cracks)
+// Which way each triangle of a stone looks most (0 x, 1 y, 2 z), so that its texture is laid on it square and no side
+// smears it. Worked out once for the shape: the change-over always runs along an edge.
+export function faceWays(g) {
+  const P = g.attributes.position, way = new Float32Array(P.count), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  for (let i = 0; i < P.count; i += 3) {
+    a.fromBufferAttribute(P, i); b.fromBufferAttribute(P, i + 1).sub(a); c.fromBufferAttribute(P, i + 2).sub(a); b.cross(c);
+    const n = [Math.abs(b.x), Math.abs(b.y), Math.abs(b.z)], k = n.indexOf(Math.max(...n)); way[i] = way[i + 1] = way[i + 2] = k;
+  }
+  g.setAttribute('way', new THREE.BufferAttribute(way, 1)); return g;
+}
+// The face of a stone (src/rock-paint.js): chips, cracks and minerals close to, blotches and lichen at a larger size, and the
+// local dirt dusted up its foot. Laid on at its true size whatever the stone's, and no two stones show the same piece.
+export const STONE_MAP = { value: null };   // (src/world.js puts it here)
+export const STONE_LOOK = { FINE: 0.95, COARSE: 0.33, GRAIN: 0.85, BLOTCH: 0.55, LICHEN: 0.5, DIRT: [0.42, 0.75] };
+// size: how many times bigger all of it is, for bigger rocks
 export function stoneLook(m, size = 1) {
   const was = m.onBeforeCompile, K = STONE_LOOK, f = (v) => v.toFixed(3);
   m.onBeforeCompile = (sh, r) => {
     was.call(m, sh, r); sh.uniforms.stoneMap = STONE_MAP; sh.uniforms.soilK = SOIL_U;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec4 vStone;')
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float way;\nvarying vec3 vStone;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-  vStone = vec4((modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz, position.y);`);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vStone;\nuniform sampler2D stoneMap;\nuniform vec3 soilK;')
+  { vec3 sp = transformed * vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+    vStone = vec3((way < 0.5 ? sp.zy : way < 1.5 ? sp.xz : sp.xy) + fract(instanceMatrix[3].xz * 0.371) * ${f(size * 7)}, position.y); }`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vStone;\nuniform sampler2D stoneMap;\nuniform vec3 soilK;')
       .replace('#include <color_fragment>', `#include <color_fragment>
-  { vec2 sp = vec2(vStone.x + vStone.y * 0.62, vStone.z - vStone.y * 0.78);
-    float fine = texture2D(stoneMap, sp * ${f(K.FINE / size)}).r - 0.5, blot = texture2D(stoneMap, sp * ${f(K.COARSE / size)} + 0.31).r;
-    diffuseColor.rgb *= 1.0 + ${f(K.GRAIN)} * fine + ${f(K.BLOTCH)} * (blot - 0.5);
-    float lich = smoothstep(${f(K.LICHEN[0])}, ${f(K.LICHEN[1])}, blot + fine * 0.35) * ${f(K.LICHEN[2])};
+  { float fine = texture2D(stoneMap, vStone.xy * ${f(K.FINE / size)}).r - 0.5; vec4 far = texture2D(stoneMap, vStone.xy * ${f(K.COARSE / size)} + 0.31);
+    diffuseColor.rgb *= (1.0 + ${f(2 * K.GRAIN)} * fine) * (1.0 + ${f(2 * K.BLOTCH)} * (far.b - 0.5));
+    float lich = far.g * ${f(K.LICHEN)} * smoothstep(-0.3, 0.05, fine);
     diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)) * vec3(1.42, 1.46, 1.24), lich);
-    ${size > 4 ? '' : `diffuseColor.rgb *= 1.0 - ${f(K.CRACK[1])} * (1.0 - smoothstep(0.0, ${f(K.CRACK[0])}, abs(blot - 0.47))) * smoothstep(-0.12, 0.1, fine);`}
-    float foot = 1.0 - smoothstep(-0.05, ${f(K.DIRT[0])}, vStone.w - fine * 0.9);
+    float foot = 1.0 - smoothstep(-0.05, ${f(K.DIRT[0])}, vStone.z - fine * 0.5);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${SOIL.REF.map((v) => v.toFixed(4)).join(', ')}) * soilK, foot * ${f(K.DIRT[1])}); }`);
   };
-  const key = m.customProgramCacheKey; m.customProgramCacheKey = () => key.call(m) + '-stone' + size;
+  const key = m.customProgramCacheKey; m.customProgramCacheKey = () => key.call(m) + '-rock' + size;
   return m;
 }
 // A root: a tube along x (thick end at -x), scaled to its length and thickness; the shader bends it, thins it and takes

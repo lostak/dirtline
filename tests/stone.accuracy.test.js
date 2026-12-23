@@ -5,9 +5,11 @@ import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
 import { stoneColor, STONE, bedShare, rockColor, CLIFF, CLIFF_PARS, CLIFF_MAP } from '../src/cliff.js';
 import { srgbToLinear } from '../src/phototrue.js';
-import { lie, rockGeometry, wornNormals, stoneLook, STONE_MAP, TrailDetailView } from '../src/rocks.js';
+import { lie, rockGeometry, wornNormals, stoneLook, faceWays, STONE_MAP, STONE_LOOK, TrailDetailView } from '../src/rocks.js';
 import { Forest, FOREST } from '../src/forest.js';
-import { Crags, CRAGS } from '../src/crags.js';
+import { paintRock, ROCK } from '../src/rock-paint.js';
+import { rockTexture, growRock } from '../src/sward.js';
+import { cragGeometry, Crags, CRAGS } from '../src/crags.js';
 import { SOIL_U } from '../src/soil.js';
 globalThis.document ||= { createElement: () => ({ getContext: () => ({ createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData() {} }) }) };
 const { unseen, woodedShare } = await import('../src/world.js');
@@ -50,12 +52,12 @@ test('stones lie on the slope and have an underside, so none hangs over the grou
   const m = new THREE.Matrix4(), p = new THREE.Vector3(), G = v.rocks.geometry.attributes.position; v.rocks.getMatrixAt(0, m); for (let i = 0; i < G.count; i++) { p.fromBufferAttribute(G, i); const y = p.y; p.applyMatrix4(m); if (y < -0.4) assert.ok(p.y < fall(p.x) + 1e-3, `a low corner ${p.y - fall(p.x)} m over the ground`); } v.dispose();
 });
 
-test('trail stones, boulders and crags share one look; the shaders can not be mixed up; the biggest have no drawn cracks', () => {
+test('trail stones, boulders and crags share one look, bigger on bigger rocks; the shaders can not be mixed up', () => {
   const root = new THREE.Group(), w = { has: () => true, ground: () => 0, clear: () => true, open: () => true, canopyAt: () => 0 };
   const trail = new TrailDetailView(root, 60), forest = new Forest(root, w, FOREST.low, { conifer: new THREE.BoxGeometry(), broadleaf: new THREE.BoxGeometry(), coniferLight: new THREE.BoxGeometry(), broadleafLight: new THREE.BoxGeometry(), log: new THREE.BoxGeometry(), boulder: rockGeometry() }, () => new THREE.MeshLambertMaterial()), crags = new Crags(root, w, CRAGS.low);
   const mats = [trail.rocks.material, forest.debris[1].material, crags.meshes[0].material], keys = new Set(mats.map((m) => m.customProgramCacheKey())); assert.equal(keys.size, 3);
   const src = mats.map((m) => { const L = THREE.ShaderLib.lambert, sh = { uniforms: {}, vertexShader: L.vertexShader, fragmentShader: L.fragmentShader }; m.onBeforeCompile(sh); assert.equal(sh.uniforms.stoneMap, STONE_MAP); assert.equal(sh.uniforms.soilK, SOIL_U); assert.ok(sh.vertexShader.includes('vStone = ') && sh.fragmentShader.includes('float lich')); return sh.fragmentShader; });
-  assert.deepEqual(src.map((s) => s.includes('abs(blot - 0.47)')), [true, true, false]);
+  assert.deepEqual(src.map((s) => +s.match(/texture2D\(stoneMap, vStone\.xy \* ([\d.]+)\)/)[1]), [1, 3, 9].map((k) => +(STONE_LOOK.FINE / k).toFixed(3))); for (const s of src) assert.equal(s.split('texture2D(stoneMap').length - 1, 2, 'two look-ups');
 });
 
 test('beds only in warm rock: sandstone has them, granite has none, and it goes over smoothly', () => {
@@ -78,4 +80,25 @@ test('roots show once it is known that trees grow there; stones do not wait', ()
   const v = new TrailDetailView(new THREE.Group(), 60), root = { kind: 'root', x: 2, z: 0, dx: 1, dz: 0, len: 1, th: 0.05, tone: 0.5 }, rock = { kind: 'rock', x: 3, z: 4, r: 0.3, h: 0.12, yaw: 1, tone: 0.4 }; let known = false;
   const index = { near: () => [root, rock] }, draw = () => { v.setIndex(index); v.update(0, 0, () => 10, () => null); return [v.rocks.count, v.roots.count]; };
   assert.deepEqual(draw(), [1, 1], 'without the question, all of them'); v.known = (x) => { assert.equal(x, 2); return known; }; assert.deepEqual(draw(), [1, 0]); known = true; assert.deepEqual(draw(), [1, 1]); v.dispose();
+});
+
+test('the painted rock: keeps the stone its colour, has no seam, dark cracks and pale edges, and lichen on a little of it', () => {
+  const px = paintRock(), N = ROCK.SIZE, ch = (c) => Array.from({ length: N * N }, (_, i) => px[i * 4 + c] / 255), mean = (a) => a.reduce((p, v) => p + v) / a.length; assert.equal(px.length, N * N * 4);
+  const [R, G, B] = [0, 1, 2].map(ch); for (const c of [R, B]) assert.ok(Math.abs(mean(c) - 0.5) < 0.004); const share = G.filter((v) => v > 0.3).length / G.length; assert.ok(share > 0.04 && share < 0.3, `lichen on ${share.toFixed(2)}`);
+  const dark = R.filter((v) => v < 0.25).length / R.length, pale = R.filter((v) => v > 0.75).length / R.length; assert.ok(dark > 0.01 && dark < 0.15 && pale > 0.01 && pale < 0.15, `${dark.toFixed(3)} ${pale.toFixed(3)}`);
+  for (const F of [R, G, B]) { let edge = 0, inside = 0; for (let k = 0; k < N; k++) { edge += Math.abs(F[k * N] - F[k * N + N - 1]) + Math.abs(F[k] - F[(N - 1) * N + k]); for (const m of [40, 90, 150, 200]) inside += (Math.abs(F[k * N + m] - F[k * N + m + 1]) + Math.abs(F[m * N + k] - F[(m + 1) * N + k])) / 4; } assert.ok(edge < inside * 1.6 + 1, `edge ${edge.toFixed(1)}, inside ${inside.toFixed(1)}`); }
+});
+
+test('no side of a stone smears its face: every triangle is textured from the way it looks most, one way for all its corners', () => {
+  for (const g of [rockGeometry(), cragGeometry(1), cragGeometry(0)]) {
+    const P = g.attributes.position, W = g.attributes.way, v = (i) => new THREE.Vector3().fromBufferAttribute(P, i); let worst = 0; assert.equal(W.count, P.count);
+    for (let i = 0; i < P.count; i += 3) { const n = v(i + 1).sub(v(i)).cross(v(i + 2).sub(v(i))).normalize(), k = W.getX(i); assert.ok(k === W.getX(i + 1) && k === W.getX(i + 2)); worst = Math.max(worst, 1 / Math.abs(n.getComponent(k))); }
+    assert.ok(worst < 1.74, `drawn out ${worst.toFixed(2)} times at most`);
+  }
+  const g = faceWays(new THREE.BoxGeometry().toNonIndexed()), W = g.attributes.way, N = g.attributes.normal; for (let i = 0; i < W.count; i++) assert.equal(Math.abs(N.getComponent(i, W.getX(i))), 1);
+});
+
+test('a rock is plain until the worker has painted it, once; a failed paint is tried again', async () => {
+  const t = rockTexture(), tick = () => new Promise((r) => setTimeout(r)), px = new Uint8Array(4), jobs = [], loader = { request: (j) => { jobs.push(j.kind); return Promise.resolve(jobs.length === 1 ? { ok: false } : { ok: true, px }); } };
+  assert.ok(t.image.data.every((v, i) => v === [128, 0, 128, 255][i % 4])); for (let k = 0; k < 4; k++) { growRock(loader); await tick(); } assert.deepEqual(jobs, ['rock', 'rock']); assert.equal(t.image.data, px);
 });

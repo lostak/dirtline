@@ -330,7 +330,7 @@ export function sphereDirs(n) {
 }
 // cards: leaf sprays per lobe (0: solid lumps, the far version); lobes: how many of them; size: the sprays' size
 export function leafyTree(cards, { lobes = LEAFY.LOBES.length, size = 1, trunkSides = 4, limbs = true } = {}) {
-  const L = new Leaves(), { C, R } = LEAFY, bark = lin('#a09585'), barkDark = lin('#75695b'), deep = lin('#2a361f'), leaf = lin('#50653a'), top = lin('#71844e');
+  const L = new Leaves(), { C, R } = LEAFY, bark = lin('#a09585'), barkDark = lin('#75695b'), deep = lin('#2a3627'), leaf = lin('#506547'), top = lin('#71845f');   // (greyer than they come out: a warm sun and the light through the leaves turn them yellow)
   // the trunk narrows all the way up into the top lobe; limbs leave it one above the other, out first and then up
   if (limbs) {
     const F = LEAFY.FORK, [tx, ty, tz] = LEAFY.LOBES[0];
@@ -363,7 +363,7 @@ export function leafyTree(cards, { lobes = LEAFY.LOBES.length, size = 1, trunkSi
 
 // A juniper: the broadleaf tree at SIZE, sunk (SINK, of its scale) until its crown sits on the ground, so it is a low round
 // evergreen of 3 to 5 m. TINT: its duller, greyer green against the broadleaf's
-export const JUNIPER = { SIZE: 0.72, SINK: 3.6, TINT: [1.25, 1.12, 1.3] };
+export const JUNIPER = { SIZE: 0.72, SINK: 3.6, TINT: [1.25, 1.12, 0.87] };
 
 // is (x, y, z), from the foot of a tree of scale 1, inside its drawn crown? Either kind's (a cell of the world's
 // tree grid doesn't say which): the spruce's cone with its ragged tips (or the park's pines), or the broadleaf's round crown.
@@ -378,7 +378,7 @@ export function inCrown(x, y, z) {
 // without the skirt a small one was an umbrella over bare earth. A tier: [cards, height, how far out, how far they look up, size]
 export const SHRUB_TIERS = [[5, 0.27, 0.32, 0.4, 0.74], [4, 0.42, 0.38, 0.8, 0.66], [3, 0.54, 0.2, 1.1, 0.6]];
 export function shrubGeometry() {
-  const L = new Leaves(), deep = lin('#1f2b16'), leaf = lin('#4a5f30'), lit = lin('#73834a'), heart = [0, 0.05, 0];
+  const L = new Leaves(), deep = lin('#1f2b19'), leaf = lin('#4a5f37'), lit = lin('#738354'), heart = [0, 0.05, 0];
   const tint = (p) => mixc(deep, mixc(leaf, lit, clamp01((p[1] - 0.4) * 1.1)), clamp01(0.1 + p[1] * 1.2 + Math.hypot(p[0], p[2]) * 0.12));
   let i = 0;
   SHRUB_TIERS.forEach(([n, y, r, up, s], t) => {
@@ -407,7 +407,7 @@ export function shared(g) {
 // leaning back a little, each its own way, so it is a full tuft from every side and its foot is in the ground.
 export const SPRIG = { CARDS: 3, SIZE: 0.47, HIGH: 0.085, OUT: 0.09, UP: 0.55 };
 export function sprigGeometry() {
-  const L = new Leaves(), deep = lin('#1c2812'), lit = lin('#66803d'), tint = (p) => mixc(deep, lit, clamp01((p[1] + 0.04) * 2.9));
+  const L = new Leaves(), deep = lin('#1c2816'), lit = lin('#5f784a'), tint = (p) => mixc(deep, lit, clamp01((p[1] + 0.04) * 2.9));
   for (let i = 0; i < SPRIG.CARDS; i++) {
     const h = hash(i, 41), a = ((i + 0.3 * h) / SPRIG.CARDS) * Math.PI * 2, up = SPRIG.UP * (0.7 + 0.6 * h), l = Math.hypot(1, up);
     L.card([Math.cos(a) * SPRIG.OUT, SPRIG.HIGH * (0.9 + 0.2 * h), Math.sin(a) * SPRIG.OUT], [Math.cos(a) / l, up / l, Math.sin(a) / l], SPRIG.SIZE * (0.85 + 0.3 * h), hash(i, 42) * 6.28, FOL.LEAF, [0, -0.2, 0], tint, 1);

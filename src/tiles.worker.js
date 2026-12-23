@@ -8,6 +8,7 @@ import { loadHeights } from './heights.js';
 import { findSpires } from './spires.js';
 import { markFields } from './fields.js';
 import { paintSward } from './sward-paint.js';
+import { paintRock } from './rock-paint.js';
 import { paintCards } from './farpaint.js';
 import { paintTar } from './tarpaint.js';
 import { meltSnow, landUnder, snowShare } from './melt.js';
@@ -87,6 +88,8 @@ self.onmessage = async (e) => {
       self.postMessage({ id: m.id, ok: true, ...g }, [g.pos.buffer, g.nor.buffer, g.uv.buffer, g.idx.buffer]);
     } else if (m.kind === 'sward') {
       const px = paintSward(undefined, undefined, undefined, m.light); self.postMessage({ id: m.id, ok: true, px }, [px.buffer]);
+    } else if (m.kind === 'rock') {
+      const px = paintRock(); self.postMessage({ id: m.id, ok: true, px }, [px.buffer]);
     } else if (m.kind === 'cards') {
       const px = paintCards(); self.postMessage({ id: m.id, ok: true, px }, [px.buffer]);
     } else if (m.kind === 'tar') {
