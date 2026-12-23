@@ -2,39 +2,89 @@
 import { SOIL_U } from './soil.js';
 import * as THREE from '../vendor/three.module.min.js';
 
+// How much dirt the rear tyre throws, in puffs a second, and how thick (0..1) each is. A skid throws a lot; loose ground
+// off the trail some; a dry trail smokes a little once you are moving, more the faster you go (a wet one flicks mud).
+export const KICK = { SKID: 70, OFF: 16, TRAIL: 34, FROM: 5, FULL: 14, THIN: 0.6, DRAG: 0.3 };
+export function kick({ speed, grounded = true, crashed = false, skid = 0, onTrail = true, paved = false }) {
+  if (!grounded || crashed || speed <= 3) return { rate: 0, thick: 0 };
+  if (skid > 0.3) return paved ? { rate: KICK.SKID * 0.3, thick: 0.3 } : { rate: KICK.SKID, thick: 1 };   // (rubber smoke on tarmac)
+  if (paved) return { rate: 0, thick: 0 };
+  if (!onTrail) return speed > 9 ? { rate: KICK.OFF, thick: 0.8 } : { rate: 0, thick: 0 };
+  return { rate: KICK.TRAIL * Math.min(1, Math.max(0, (speed - KICK.FROM) / (KICK.FULL - KICK.FROM))), thick: KICK.THIN };
+}
+// how many puffs this frame: a rate a second whatever the frame rate, the part of a puff left to chance
+export const puffs = (rate, dt, chance = Math.random()) => Math.floor(rate * dt + chance);
+
+// A puff is a ragged cloud, turning and growing as it thins, in the light of the spot it came from (dim under the trees).
+// Wet dirt is flung as small clods instead (kind.clod).
+export const PUFF = { SIZE: [0.16, 0.95], CLOD: 0.065, NEAR: [0.7, 2.4], SOIL: 0.35, THICK: 0.5, TONE: 0.72 };
 export class Dust {
   constructor(scene, n = 160) {
     this.n = n; this.i = 0;
     this.pos = new Float32Array(n * 3); this.vel = new Float32Array(n * 3); this.life = new Float32Array(n);
-    this.alpha = new Float32Array(n);
-    this.grav = 0.6; this.decay = 0.9; this.up = 1; this.kind = null;
+    this.alpha = new Float32Array(n); this.puff = new Float32Array(n * 3);   // puff: its own shape (0..1), how thick, how lit
+    this.grav = 0.6; this.decay = 0.9; this.up = 1; this.kind = null; this.lightAt = null;
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
     g.setAttribute('alpha', new THREE.BufferAttribute(this.alpha, 1));
+    g.setAttribute('puff', new THREE.BufferAttribute(this.puff, 3));
+    const f = (v) => v.toFixed(3);
     const m = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false,
-      uniforms: { color: { value: new THREE.Color('#b59873') }, scale: { value: 300 }, level: { value: 1 }, soil: SOIL_U },
-      vertexShader: 'attribute float alpha; varying float vA; uniform float scale; void main(){ vA = alpha; vec4 mv = modelViewMatrix * vec4(position,1.0); gl_PointSize = scale * (0.4 + (1.0 - alpha) * 1.4) / -mv.z; gl_Position = projectionMatrix * mv; }',
-      fragmentShader: 'uniform vec3 color, soil; uniform float level; varying float vA; void main(){ vec2 c = gl_PointCoord - 0.5; float d = length(c); if (d > 0.5) discard; gl_FragColor = vec4(min(color * soil, vec3(1.0)) * level, vA * (1.0 - d * 2.0) * 0.55); }',
+      uniforms: { color: { value: new THREE.Color('#b59873') }, high: { value: 720 }, level: { value: 1 }, clod: { value: 0 }, soil: SOIL_U },
+      // high: the picture's height in pixels, so a puff is its size in metres on every screen
+      vertexShader: `attribute float alpha; attribute vec3 puff; uniform float high, clod; varying float vA; varying vec3 vP;
+        void main() { vA = alpha; vP = puff; vec4 mv = modelViewMatrix * vec4(position, 1.0); float z = max(-mv.z, 0.05);
+          float size = mix(mix(${f(PUFF.SIZE[0])}, ${f(PUFF.SIZE[1])}, 1.0 - alpha) * (0.7 + 0.6 * puff.x), ${f(PUFF.CLOD)} * (0.6 + 0.8 * puff.x), clod);
+          // (thinned right in front of the eye, where one puff would fill the screen)
+          vP.y *= mix(smoothstep(${f(PUFF.NEAR[0])}, ${f(PUFF.NEAR[1])}, z), 1.0, clod);
+          gl_PointSize = alpha <= 0.0 || vP.y <= 0.0 ? 0.0 : min(size * projectionMatrix[1][1] * high * 0.5 / z, 300.0); gl_Position = projectionMatrix * mv; }`,
+      fragmentShader: `uniform vec3 color, soil; uniform float level, clod; varying float vA; varying vec3 vP;
+        float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
+        void main() {
+          vec2 c = gl_PointCoord - 0.5; float turn = vP.x * 6.28 + (1.0 - vA) * (vP.x - 0.5) * 1.6, cs = cos(turn), sn = sin(turn);
+          vec2 q = mat2(cs, sn, -sn, cs) * c; float d = length(c), w = n(q * 5.0 + vP.x * 37.0) * 0.65 + n(q * 12.0 + vP.x * 91.0) * 0.35;
+          float cloud = smoothstep(0.5, 0.08, d + (w - 0.35) * 0.42); cloud *= smoothstep(0.5, 0.4, d);
+          float a = cloud * min(1.0, (1.0 - vA) * 9.0 + 0.15) * vA * ${f(PUFF.THICK)};
+          a = mix(a, smoothstep(0.5, 0.36, d + (w - 0.5) * 0.3) * min(1.0, vA * 3.0), clod) * vP.y;
+          if (a < 0.004) discard;
+          // the dirt's own colour, a little paler for being dry and in the air; lighter on top where the sky lights it
+          gl_FragColor = vec4(min(color * mix(vec3(1.0), soil, ${f(PUFF.SOIL)}), vec3(1.0)) * ${f(PUFF.TONE)} * level * vP.z * (0.88 - 0.4 * c.y), a);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
     });
     this.points = new THREE.Points(g, m);
-    this.points.frustumCulled = false;
+    this.points.frustumCulled = false; this.points.name = 'dust'; this.points.renderOrder = 2.5;   // over the trail, road and tyre tracks (all transparent), under the rain
+    const size = new THREE.Vector2();
+    this.points.onBeforeRender = (r) => { const t = r.getRenderTarget(); m.uniforms.high.value = t ? t.height : r.getDrawingBufferSize(size).y; };
     scene.add(this.points);
   }
-  // k: { color, grav, life } (src/rain.js DUST or MUD): dry trails puff dust; wet ones flick mud that drops fast
+  // k: { color, grav, life, clod } (src/rain.js DUST or MUD): dry trails puff dust; wet ones flick mud that drops fast
   setKind(k) {
     if (this.kind === k) return;
-    this.kind = k; this.grav = k.grav; this.decay = k.life; this.up = k.up; this.points.material.uniforms.color.value.set(k.color);
+    this.kind = k; this.grav = k.grav; this.decay = k.life; this.up = k.up; this.points.material.uniforms.color.value.set(k.color); this.points.material.uniforms.clod.value = k.clod ? 1 : 0;
   }
   // how much light there is to see it by (1 by day; the scene's light level at night: no glowing dust in the dark)
   setLevel(l) { this.points.material.uniforms.level.value = l; }
-  emit(x, y, z, count, spread = 1, up = 1) {
+  // thick: 0..1; vx, vz: the way the tyre throws it (m/s)
+  emit(x, y, z, count, spread = 1, up = 1, thick = 1, vx = 0, vz = 0) {
+    const lit = count > 0 && this.lightAt ? this.lightAt(x, y, z) : 1;
     for (let k = 0; k < count; k++) {
       const i = this.i; this.i = (this.i + 1) % this.n;
       this.pos[i * 3] = x + (Math.random() - 0.5) * 0.4; this.pos[i * 3 + 1] = y + 0.1; this.pos[i * 3 + 2] = z + (Math.random() - 0.5) * 0.4;
-      this.vel[i * 3] = (Math.random() - 0.5) * 2 * spread; this.vel[i * 3 + 1] = Math.random() * 1.5 * up * this.up; this.vel[i * 3 + 2] = (Math.random() - 0.5) * 2 * spread;
+      this.vel[i * 3] = (Math.random() - 0.5) * 2 * spread + vx; this.vel[i * 3 + 1] = Math.random() * 1.5 * up * this.up; this.vel[i * 3 + 2] = (Math.random() - 0.5) * 2 * spread + vz;
+      this.puff[i * 3] = Math.random(); this.puff[i * 3 + 1] = thick; this.puff[i * 3 + 2] = lit;
       this.life[i] = 1;
     }
+    if (count > 0) this.points.geometry.attributes.puff.needsUpdate = true;
+  }
+  // what a rear tyre at (x, y, z), heading (fx, fz), throws up in dt seconds: yours, a friend's or a replay's
+  ride(x, y, z, fx, fz, o, dt) {
+    const { rate, thick } = kick(o); if (rate <= 0) return 0;
+    const n = puffs(rate, dt); if (n) this.emit(x - fx * 0.6, y, z - fz * 0.6, n, 0.5 + 0.3 * thick, 0.8, thick, fx * o.speed * KICK.DRAG, fz * o.speed * KICK.DRAG)   // (dragged along in the bike's wake);
+    return n;
   }
   update(dt) {
     for (let i = 0; i < this.n; i++) {

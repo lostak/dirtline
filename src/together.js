@@ -169,13 +169,13 @@ export class Together {
     el.innerHTML = keep.map((r) => `<div class="rr${r.you ? ' me' : ''}"><b>${r.place}</b><span>${esc(r.you ? 'You' : r.name)}</span><em>${r.done ? this.h.fmtTime(r.time) : r.you ? `${r.place}/${rows.length}` : r.gap == null ? '' : `${r.gap < 0 ? '−' : '+'}${Math.abs(r.gap).toFixed(1)} s`}</em></div>`).join('');
     el.classList.remove('hide'); this.raceShown = true;
   }
-  // Dust from other riders, like your own: skids and fast off-trail riding, a puff on landing, a burst
+  // Dust from other riders, like your own (src/fx.js kick): skids, loose ground, a dry trail at speed, a puff on landing, a burst
   // on a crash. Only close by (< 150 m), where you'd see it.
   dirt(m, r, s, dt) {
     const u = m.userData, emit = this.h.dust;
     if (!emit || r.d > 150) { u.wasAir = s.air; u.wasCrash = s.crashed; return; }
     const fx = -Math.sin(s.yaw), fz = -Math.cos(s.yaw), ground = !s.air && !s.lift;
-    if (ground && !s.crashed && s.speed > 3 && (s.skid > 0.3 || (s.speed > 9 && Math.random() < 0.15 * dt * 60))) emit(r.x - fx * 0.6, s.y, r.z - fz * 0.6, s.skid > 0.3 ? 2 : 1, 0.8);
+    if (s.speed > 3 && this.h.kick) this.h.kick(r.x, s.y, r.z, fx, fz, { speed: s.speed, grounded: ground, crashed: s.crashed, skid: s.skid }, dt);
     if (u.wasAir && ground && s.speed > 4) emit(r.x, s.y, r.z, 8, 1.6, 0.8);
     if (s.crashed && !u.wasCrash) emit(r.x, s.y, r.z, 24, 2.2, 1.2);
     u.wasAir = s.air; u.wasCrash = s.crashed;
