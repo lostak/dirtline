@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
 import { Scrub, SCRUB, CHUNK, FADE, scrubChunk, scrubGeometry, scrubMaterial } from '../src/scrub.js';
-import { plantUnder, sageColor, UNDER, PLANT, C } from '../src/understory.js';
+import { plantUnder, sageColor, shrubColor, UNDER, PLANT, C } from '../src/understory.js';
 import { Grass, STEPPE } from '../src/grass.js';
 import { dirtTint, SOIL } from '../src/soil.js';
 
@@ -22,18 +22,18 @@ test('the far shrubs are the near ones: the same spots, sizes and colours, on th
     }
     assert.deepEqual([...far].sort(), [...near].sort(), q); assert.ok(n > 300);
   }
-  assert.equal(scrubChunk(view(0), 0, 0, 2.6).n, 0, 'none where it is wet'); assert.equal(scrubChunk(view(1, { canopyAt: () => undefined }), 0, 0, 2.6).incomplete, true);
+  assert.equal(scrubChunk(view(0, { canopyAt: () => 0.6 }), 0, 0, 2.6).n, 0, 'none in the woods'); assert.equal(scrubChunk(view(1, { canopyAt: () => undefined }), 0, 0, 2.6).incomplete, true);
 });
 
-test('round the rider: only the ring past the near shrubs, only what is in view, within budget; nothing at all in wet country', () => {
+test('round the rider: only the ring past the near shrubs, only what is in view, within budget; nothing in a wood', () => {
   for (const q of ['low', 'medium', 'high']) {
     const s = new THREE.Scene(), W = new Scrub(s), cam = new THREE.PerspectiveCamera(70, 0.5); cam.position.set(300, 901, 0); cam.updateMatrixWorld(); W.setQuality(q);
-    W.update(world(0), 300, 0, 1e9, cam); assert.equal(s.children.length, 0, 'not even made');
+    const wood = { ...world(0), canopyAt: () => 0.8 }; W.update(wood, 300, 0, 1e9, cam); assert.ok(!W.mesh.visible && W.mesh.geometry.instanceCount === 0); W.reset();
     W.update(world(), 300, 0, 1e9, cam); const g = W.mesh.geometry, at = g.attributes.at.array; assert.ok(W.mesh.visible && g.instanceCount > 60 && g.instanceCount <= SCRUB[q].MAX, `${q}: ${g.instanceCount}`);
     for (let i = 0; i < g.instanceCount; i++) { const dx = at[i * 4] - 300, dz = at[i * 4 + 2], d = Math.hypot(dx, dz); assert.ok(d >= UNDER[q].R - 11.01 && d <= SCRUB[q].R + 3.01); assert.ok(dz < 12, 'behind the camera'); }
     W.update(world(), 300, 0, 1e9, null); assert.ok(g.instanceCount <= SCRUB[q].MAX);
     if (q === 'low') { const all = g.instanceCount, area = Math.PI * (SCRUB.low.R ** 2 - 22 ** 2); assert.ok(all === SCRUB.low.MAX || Math.abs(all / area * UNDER.low.S ** 2 - PLANT.SAGE / 2) < 0.06, `${all}`); assert.ok(g.index.count / 3 * 1400 < 25000, 'triangles'); }
-    W.update(world(0), 300, 0, 1e9, cam); assert.equal(W.mesh.visible, false); W.setQuality('off'); assert.equal(s.children.length, 0);
+    W.reset(); W.update(wood, 300, 0, 1e9, cam); assert.equal(W.mesh.visible, false); W.setQuality('off'); assert.equal(s.children.length, 0);
   }
 });
 
@@ -61,4 +61,11 @@ test('a dusty trail is nearly as light as the ground beside it; damp country kee
 test('between the shrubs most of the ground is bare: a third of the grass', () => {
   const count = (dry) => { const G = new Grass(new THREE.Scene()); G.setQuality('low'); let n = 0, far = 0; for (let i = 2; i < 8; i++) for (let j = 0; j < 6; j++) { n += G.buildChunk(world(dry), i, j).n; far += G.beyond.buildChunk(world(dry), i, j).n; } return [n, far]; };
   const wet = count(0), dry = count(1); for (const k of [0, 1]) assert.ok(Math.abs(dry[k] / wet[k] - STEPPE) < 0.05, `${dry[k]} of ${wet[k]}`);
+});
+
+test('on open slopes that are no desert the far shrubs are the near ones too, in the same greens', () => {
+  const S = UNDER.low.S, v = view(0, { bareAt: () => 0.8 }), near = new Map(); let n = 0;
+  for (let i = -4; i < 4; i++) for (let j = -4; j < 4; j++) { const p = plantUnder(v, i, j, S).shrubs; for (let k = 0; k < p.length; k += 6) near.set(`${p[k].toFixed(2)} ${p[k + 2].toFixed(2)}`, p.subarray(k, k + 6)); }
+  for (let i = -2; i < 2; i++) for (let j = -2; j < 2; j++) { const c = scrubChunk(v, i, j, S); n += c.n; for (let k = 0; k < c.n; k++) { const p = near.get(`${c.at[k * 4].toFixed(2)} ${c.at[k * 4 + 2].toFixed(2)}`); assert.ok(p && p[5] < 1); assert.equal(p[3], c.at[k * 4 + 3]); const g = shrubColor(p[5]); assert.ok(Math.abs(c.look[k * 4 + 1] / c.look[k * 4] - (0.142 * g[1]) / (0.105 * g[0])) < 1e-3); } }
+  assert.equal(n, near.size); assert.ok(n > 100);
 });

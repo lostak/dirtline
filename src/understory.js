@@ -10,6 +10,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { wind } from './world.js';
 import { BRIDGE } from './bridges.js';
 import { juniperShare } from './climate.js';
+import { coverOf } from './groundcover.js';
 import { leafLight } from './leaflight.js';
 import { inView, viewOf, TURN } from './grass.js';
 import { shared, fernGeometry, shrubGeometry, wearFoliage, foliageParams } from './foliage.js';
@@ -28,6 +29,8 @@ export const PLANT = {
   TRAIL_STRIP: 3.5,
   TRAIL_GAP: 0.65,       // m past a trail's edge kept clear (the tread and its shoulder)
   SAGE: 0.6,             // dry country instead: share of open sites with a sagebrush, in drifts, thinning out under trees
+  HEATH: 0.6, HEATH_TOP: 0.3,   // open ground elsewhere: share of sites with a shrub on dry, bare slopes, in drifts (LUSH of that on green meadow); canopy over which there is none
+  LUSH: 0.22,
   FLAT: 0.55,            // normal.y under this: too steep (scree, cliffs)
 };
 const hash = (i, j, k = 0) => { let h = (i * 374761393 + j * 668265263 + k * 2246822519) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
@@ -53,6 +56,14 @@ export function sageOdds(c, x, z) {
   return PLANT.SAGE * clamp01(drift) * (1 - 0.7 * c);
 }
 
+// ... of a shrub on an open slope that is no desert (manzanita, heather, dwarf juniper). dry: 0 green meadow .. 1 bare soil
+export function heathOdds(c, dry, x, z) {
+  if (c >= PLANT.HEATH_TOP) return 0;
+  const v = Math.sin(x * 0.071 + 1.9 * Math.sin(z * 0.033)) + Math.sin(z * 0.083 + 1.6 * Math.sin(x * 0.041)) + 0.5 * Math.sin((x - z) * 0.21);
+  return PLANT.HEATH * clamp01((v + 0.2) / 1.1) * (PLANT.LUSH + (1 - PLANT.LUSH) * dry) * (1 - c / PLANT.HEATH_TOP);
+}
+
+export const shrubColor = (tone, o = []) => { o[0] = 0.8 + tone * 0.4; o[1] = 0.85 + tone * 0.3; o[2] = 0.75 + (1 - tone) * 0.3; return o; };
 const BUSHY = 1.45;   // the shrub's leaves thin out toward its edge, so one a metre wide on paper looks far smaller
 // what the shrub's green is multiplied by in dry country: silver-green sagebrush, with darker blackbrush and saltbush among it
 export function sageColor(tone, o = []) {
@@ -63,23 +74,25 @@ export function sageColor(tone, o = []) {
 // Chunk (ci, cj): { ferns, shrubs } as [x, y, z, scale, yaw, tone (1 .. 2: a sagebrush), ...] and whether a site still lacked data.
 // w: { canopyAt(x, z) -> 0..1 | undefined, has(x, z), ground(x, z), normalY(x, z), trailEdge(x, z) -> m past the
 //      nearest trail's edge (negative on it, Infinity none near), blocked(x, z) -> jump, lift, water, building,
-//      dryAt(x, z) -> 0..1 (src/climate.js; optional) }
-// only: just the sagebrush (src/scrub.js draws those farther out)
+//      dryAt(x, z) -> 0..1 (src/climate.js; optional), bareAt(x, z) -> 0 green .. 1 bare soil (the photo; optional) }
+// only: just what grows in the open, sagebrush and heath (src/scrub.js draws those farther out)
 export function plantUnder(w, ci, cj, S, size = C, only = false) {
   const ferns = [], shrubs = [];
   const dry = w.dryAt ? juniperShare(w.dryAt((ci + 0.5) * size, (cj + 0.5) * size)) : 0;
-  let incomplete = false; if (only && !dry) return { ferns: new Float32Array(0), shrubs: new Float32Array(0), incomplete };
+  let incomplete = false;
   const i0 = Math.ceil((ci * size) / S), i1 = Math.ceil(((ci + 1) * size) / S), j0 = Math.ceil((cj * size) / S), j1 = Math.ceil(((cj + 1) * size) / S);
   for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) {
     const x = (i + 0.1 + hash(i, j, 21) * 0.8) * S, z = (j + 0.1 + hash(i, j, 22) * 0.8) * S;
     const c = w.canopyAt(x, z);
     if (c === undefined || !w.has(x, z)) { incomplete = true; continue; }
-    const r = hash(i, j, 23), arid = hash(i, j, 27) < dry; if (only && (!arid || r >= PLANT.SAGE)) continue;
+    const r = hash(i, j, 23), arid = hash(i, j, 27) < dry; if (only && (arid ? r >= PLANT.SAGE : c >= PLANT.HEATH_TOP || r >= PLANT.HEATH)) continue;
     const y = w.ground(x, z);
     const pf = arid ? 0 : fernOdds(c, y);
-    let kind = -1, pe = null;
+    let kind = -1, pe = null, heath = false;
     if (arid) { if (r < sageOdds(c, x, z)) kind = 1; }
-    else if (r < pf) kind = 0;
+    else if (r < pf) { if (only) continue; kind = 0; }
+    else if (c < PLANT.HEATH_TOP && r < heathOdds(c, w.bareAt ? w.bareAt(x, z) : 0, x, z)) { kind = 1; heath = true; }
+    else if (only) continue;
     else {
       if (c > 0.08) pe = w.trailEdge(x, z);
       if (r < pf + shrubOdds(c, pe ?? Infinity)) kind = 1;
@@ -89,7 +102,7 @@ export function plantUnder(w, ci, cj, S, size = C, only = false) {
     if (pe < PLANT.TRAIL_GAP) continue;                     // the trail and its shoulder stay clear
     if (w.normalY(x, z) < PLANT.FLAT || w.blocked(x, z)) continue;
     const h = hash(i, j, 24), out = kind ? shrubs : ferns;
-    out.push(x, y, z, arid ? 0.45 + h * h * 0.75 : kind ? 0.7 + h * 0.75 : 0.75 + h * 0.6, hash(i, j, 25) * 6.283, hash(i, j, 26) + (arid ? 1 : 0));
+    out.push(x, y, z, arid || heath ? 0.45 + h * h * 0.75 : kind ? 0.7 + h * 0.75 : 0.75 + h * 0.6, hash(i, j, 25) * 6.283, hash(i, j, 26) + (arid ? 1 : 0));
   }
   return { ferns: new Float32Array(ferns), shrubs: new Float32Array(shrubs), incomplete };
 }
@@ -148,6 +161,7 @@ export class Understory {
   static view(world) {
     return {
       canopyAt: (x, z) => world.canopyAt(x, z), dryAt: world.dryAt ? (x, z) => world.dryAt(x, z) : null,
+      bareAt: (x, z) => { const o = world.coverAt && world.coverAt(x, z); if (!o) return 0; const w = coverOf(...o.map((v) => ((v / 255 + 0.055) / 1.055) ** 2.4)); return Math.min(1, w.soil + w.litter * 0.5 + w.stone * 0.3); },
       has: (x, z) => world.terrain.has(x, z),
       ground: (x, z) => world.ground(x, z),
       normalY: (x, z) => world.normal(x, z).y,
@@ -191,7 +205,7 @@ export class Understory {
           m.compose(p, q, s); im.setMatrixAt(n[k], m);
           // ferns: lusher or a little yellowed; shrubs: a range of greens (salal dark, huckleberry and alder light)
           if (sage) col.setRGB(...sageColor(tone));
-          else if (k) col.setRGB(0.8 + tone * 0.4, 0.85 + tone * 0.3, 0.75 + (1 - tone) * 0.3); else col.setRGB(0.88 + tone * 0.25, 0.9 + tone * 0.2, 0.8 + (1 - tone) * 0.15);
+          else if (k) col.setRGB(...shrubColor(tone)); else col.setRGB(0.88 + tone * 0.25, 0.9 + tone * 0.2, 0.8 + (1 - tone) * 0.15);
           im.setColorAt(n[k], col);
           n[k]++;
         }
