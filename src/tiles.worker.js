@@ -1,9 +1,10 @@
 // Loads and decodes map tiles off the main thread so the game never stutters while the world streams in.
-import { decodeHeights, findTrees, groundTint, canopyGrid, coverGrid } from './decode.js';
+import { findTrees, groundTint, canopyGrid, coverGrid } from './decode.js';
 import { Terrain } from './terrain.js';
 import { buildGrid, buildAdaptive } from './grid.js';
 const gridCaches = new Map();   // per tile: heights + RTIN error map, reused while the rider moves
 import { decodePng } from './png.js';
+import { loadHeights } from './heights.js';
 import { findSpires } from './spires.js';
 import { paintSward } from './sward-paint.js';
 import { bakedImage, drawCuts } from './loader.js';
@@ -28,7 +29,7 @@ async function fetchBitmap(url, ms) {
 
 // Elevation pixels must be exact: decode the PNG bytes ourselves (canvas reads can be noised by privacy
 // features). The canvas path is only a fallback for a format the decoder doesn't know.
-async function fetchHeights(url, ms) {
+async function fetchHeights(url, ms = 12000) {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), ms);
   let buf;
@@ -39,21 +40,21 @@ async function fetchHeights(url, ms) {
   } finally { clearTimeout(t); }
   try {
     const png = await decodePng(buf);
-    if (png.width === 256 && png.height === 256) return decodeHeights(png.rgba, 256);
+    if (png.width === 256 && png.height === 256) return png.rgba;
   } catch { /* fall through to the canvas */ }
   const bmp = await createImageBitmap(new Blob([buf]));
   const cv = new OffscreenCanvas(256, 256), g = cv.getContext('2d', { willReadFrequently: true });
   g.drawImage(bmp, 0, 0); bmp.close && bmp.close();
-  return decodeHeights(g.getImageData(0, 0, 256, 256).data, 256);
+  return g.getImageData(0, 0, 256, 256).data;
 }
 
 self.onmessage = async (e) => {
   const m = e.data;
   try {
     if (m.kind === 'height') {
-      const h = await fetchHeights(m.url, 12000);
-      if (m.keep) { storeFor(m.z).setTile(m.tx, m.ty, h); const copy = h.slice(); self.postMessage({ id: m.id, ok: true, heights: copy }, [copy.buffer]); }
-      else self.postMessage({ id: m.id, ok: true, heights: h }, [h.buffer]);
+      const { heights: h, mended } = await loadHeights(m.url, fetchHeights, m);
+      if (m.keep) { storeFor(m.z).setTile(m.tx, m.ty, h); gridCaches.delete(`${m.z}/${m.tx}/${m.ty}`); const copy = h.slice(); self.postMessage({ id: m.id, ok: true, heights: copy, mended }, [copy.buffer]); }
+      else self.postMessage({ id: m.id, ok: true, heights: h, mended }, [h.buffer]);
     } else if (m.kind === 'mesh') {
       const st = storeFor(m.z);
       let g;

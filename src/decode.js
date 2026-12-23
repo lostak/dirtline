@@ -3,10 +3,16 @@
 import { terrarium } from './geo.js';
 
 // Terrarium RGBA (256x256) -> Float32 heights, lightly smoothed (one 3x3 pass) to calm quantisation steps.
-export function decodeHeights(rgba, size = 256) {
+export const decodeHeights = (rgba, size = 256) => finishHeights(rawHeights(rgba, size), size);
+// as read: metres, holes and all (src/heights.js fills those)
+export function rawHeights(rgba, size = 256) {
   const n = size * size, h = new Float32Array(n);
   for (let i = 0, k = 0; i < n; i++, k += 4) h[i] = terrarium(rgba[k], rgba[k + 1], rgba[k + 2]);
-  // nodata / ocean holes come through as large negatives: clamp to the tile's median
+  return h;
+}
+export function finishHeights(h, size = 256) {
+  const n = size * size;
+  // deep sea and what is left of any hole come through as large negatives: clamp to the tile's median
   let bad = 0;
   for (let i = 0; i < n; i++) if (!(h[i] > -450 && h[i] < 9000)) { h[i] = NaN; bad++; }
   if (bad) {

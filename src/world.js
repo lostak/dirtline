@@ -127,7 +127,7 @@ export function groundMaterial(hole, cover = false) {
       .replace('#include <lights_fragment_begin>', () => groundLights(THREE.ShaderChunk.lights_fragment_begin))
       .replace('#include <opaque_fragment>', WET_SKY + WET_SHEEN + '#include <opaque_fragment>');
   };
-  m.customProgramCacheKey = () => 'dirtline-ground8' + (cover ? '-cover' : '') + (hole ? '-hole' : '');
+  m.customProgramCacheKey = () => 'dirtline-ground9' + (cover ? '-cover' : '') + (hole ? '-hole' : '');
   return m;
 }
 
@@ -759,12 +759,18 @@ export class World {
     if (this.rocks) this.rocks.update(x, z, (px, pz) => this.trailY(px, pz, this.features.height(px, pz)), (px, pz) => this.tintAt(px, pz) || null);
     this.updateHole();
   }
-  requestHeights(t) {
-    t.state = 'loading';
-    this.loader.request({ kind: 'height', keep: true, z: Z, tx: t.tx, ty: t.ty, url: tileUrl(TERRAIN_URL, Z, t.tx, t.ty), priority: t.ring * 10, urgent: t.ring <= 1, prio: () => t.ring * 10, stillWanted: () => this.tiles.get(t.key) === t })
+  requestHeights(t, check = false) {
+    t.state = 'loading'; t.checked = check;
+    this.loader.request({ kind: 'height', keep: true, check, z: Z, tx: t.tx, ty: t.ty, url: tileUrl(TERRAIN_URL, Z, t.tx, t.ty), priority: t.ring * 10, urgent: t.ring <= 1, prio: () => t.ring * 10, stillWanted: () => this.tiles.get(t.key) === t })
       .then((r) => {
         if (this.disposed || this.tiles.get(t.key) !== t) return;
-        if (!r.ok) { t.state = 'new'; t.fails = (t.fails || 0) + 1; if (t.fails < 4) setTimeout(() => this.tiles.get(t.key) === t && this.requestHeights(t), 1500 * t.fails); return; }
+        if (!r.ok) { t.state = 'new'; t.fails = (t.fails || 0) + 1; if (t.fails < 4) setTimeout(() => this.tiles.get(t.key) === t && this.requestHeights(t, check), 1500 * t.fails); return; }
+        t.mended = r.mended;
+        // next to a tile that was one big hole (src/heights.js) the data is often a poor stand-in too, tens of metres off:
+        // hold this one against the level above before anyone rides on it
+        const by = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => this.tiles.get(tileKey(Z, t.tx + dx, t.ty + dy))).filter(Boolean);
+        if (!r.mended && !t.checked && by.some((n) => n.mended === 'all')) { this.requestHeights(t, true); return; }
+        if (r.mended === 'all') for (const n of by) if (n.state === 'ready' && !n.mended && !n.checked) this.requestHeights(n, true);
         this.terrain.setTile(t.tx, t.ty, r.heights);
         t.state = 'ready';
         this.queueBuild(t);

@@ -1,6 +1,6 @@
 // Ground cover up close: the satellite photo is ~0.3-0.6 m a pixel, so within a few tens of metres of the rider it
 // turns to smooth colour. This reads what the photo shows at each spot (grass, bare stone and scree, dark forest
-// floor, soil) and paints that surface's fine detail into it: grass blades combed in patches, pebbles, needle
+// floor, soil) and paints that surface's fine detail into it: grass blades combed in patches, gravel, needle
 // litter, crumbly soil. The same detail gives a small height that bump-lights the ground, so a low sun rakes
 // across it. Only near the rider, on Medium and High (QUALITY.cover); the photo's own colour is kept on average.
 import { SWARD } from './sward-paint.js';
@@ -27,18 +27,25 @@ export function coverOf(r, g, b) {
 // Needs: detailMap (tileable noise), vWorldP, camD, diffuseColor. Sets gcH (height, m) for coverBump below.
 // Aerial photos show the ground through haze, paler and bluer than it is from the saddle. Near the rider the grass
 // (the ground's and the tufts', src/grass.js) goes K of the way to a green of the same brightness, the soil SOIL.K of
-// the way to a warm earth, and what is brighter than PALE is pulled PULL of the way back down to it.
-export const MEADOW = { K: 0.68, HUE: [0.96, 1.16, 0.42], STEPPE: [1.22, 1.05, 0.56], SOIL: { K: 0.55, HUE: [1.34, 0.96, 0.6] }, PALE: 0.12, PULL: 0.5 };
+// the way to a warm earth, and what is brighter than PALE is pulled PULL of the way back down to it, less and less of
+// it getting through: never more than ROOM above it. A cleared hillside or a clay bank is burnt out in the photo, which
+// read as ground three times whiter than paper; no soil or grass is lighter than about a third.
+export const MEADOW = { K: 0.68, HUE: [0.96, 1.16, 0.42], STEPPE: [1.22, 1.05, 0.56], SOIL: { K: 0.55, HUE: [1.34, 0.96, 0.6] }, PALE: 0.12, PULL: 0.5, ROOM: 0.24 };
+// what a brightness is multiplied by for that
+export const paleOf = (l, { PALE, PULL, ROOM } = MEADOW) => { if (!(l > PALE)) return 1; const x = (l - PALE) * PULL; return (PALE + x / (1 + x / ROOM)) / l; };
+// Pale rock and gravel the same way, but lighter. Snow (bluer than it is red) stays white; a pixel burnt out altogether counts as
+// gravel, which bike trails have far more of.
+export const PALE_STONE = { PALE: 0.26, PULL: 1, ROOM: 0.22, SNOW: [0.92, 0.99] };
+const paleGlsl = (l, { PALE, PULL, ROOM }) => `(${PALE.toFixed(3)} + max(${l} - ${PALE.toFixed(3)}, 0.0) * ${PULL.toFixed(2)} / (1.0 + max(${l} - ${PALE.toFixed(3)}, 0.0) * ${(PULL / ROOM).toFixed(3)})) / ${l}`;
 // ... in dry country (src/climate.js juniperShare) that green is the straw and olive of steppe grass. MEADOW_U: the hue
 // where the rider is, for the ground shader (a typed array: src/phototrue.js notes on uniforms)
 export const meadowHue = (dry, o = []) => { for (let i = 0; i < 3; i++) o[i] = MEADOW.HUE[i] + (MEADOW.STEPPE[i] - MEADOW.HUE[i]) * dry; return o; };
 export const MEADOW_U = { value: new Float32Array(MEADOW.HUE) };
-export const meadow = ([r, g, b], hue = MEADOW.HUE) => { const l = r * 0.3 + g * 0.59 + b * 0.11; const p = l > MEADOW.PALE ? 1 + (MEADOW.PALE / l - 1) * MEADOW.PULL : 1; return [r, g, b].map((v, i) => p * (v + (l * hue[i] - v) * MEADOW.K)); };
+export const meadow = ([r, g, b], hue = MEADOW.HUE) => { const l = r * 0.3 + g * 0.59 + b * 0.11; const p = paleOf(l); return [r, g, b].map((v, i) => p * (v + (l * hue[i] - v) * MEADOW.K)); };
 const c3 = (a) => `vec3(${a.map((v) => v.toFixed(3)).join(', ')})`;
 export const COVER_PARS = `
   uniform vec3 meadowK;
 float gcH = 0.0; vec2 gcTree = vec2(1.0);
-float gcHash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 `;
 // one look at the painted grain (src/sward-paint.js) per pixel, shared by every surface below; gone by FAR
 export const GRAIN = { FROM: 20, FAR: 60, K: 1.4, STRAW: [1.32, 1.08, 0.52], GREEN: [0.8, 1.04, 0.86], DRY: [1.2, 1.03, 0.78], THIN: 0.55 };
@@ -64,21 +71,20 @@ export const COVER_MAP = `
     vec2 gp = vWorldP.xz;
     // each surface is worked out only where the photo shows some of it: most spots are one or two of the four
     vec3 cov = vec3(0.0); float ch = 0.0;
-    float pale = lumC > ${MEADOW.PALE.toFixed(3)} ? mix(1.0, ${MEADOW.PALE.toFixed(3)} / lumC, ${MEADOW.PULL.toFixed(2)}) : 1.0;
+    float pale = lumC > ${MEADOW.PALE.toFixed(3)} ? ${paleGlsl('lumC', MEADOW)} : 1.0;
     // grass
     if (veg > 0.0) {
       // (the photo's pale, blue-grey haze taken off: a meadow at your wheels is green to straw)
       vec3 gpc = pale * mix(pc, lumC * meadowK, ${MEADOW.K.toFixed(2)});
       cov += GRASS_C(gpc) * veg; ch += sw.r * 0.03 * veg;
     }
-    // stone: pebbles on a 20 cm grid, each its own shade, over grit
+    // stone: the painted gravel at two sizes, turned, so the stones never line up; paler and greyer than the dust between
     if (stone > 0.0) {
-      vec2 sq = gp * 5.0, cid = floor(sq), cf = fract(sq) - 0.5;
-      float hs = gcHash(cid);
-      float peb = (1.0 - smoothstep(0.16, 0.32, length(cf - (vec2(fract(hs * 7.13), fract(hs * 3.71)) - 0.5) * 0.36))) * step(0.25, hs);
-      float grit = texture2D(detailMap, gp * 2.3).r;
-      vec3 stoneC = pc * mix(0.8 + grit * 0.3, 0.92 + hs * 0.38, peb);
-      cov += stoneC * stone; ch += (peb * 0.03 + grit * 0.006) * stone;
+      vec4 s2 = mix(vec4(0.5, 0.5, 0.5, 0.0), texture2D(swardMap, mat2(0.8, -0.6, 0.6, 0.8) * gp * ${(1.7 / SWARD.M).toFixed(4)}), swf);
+      float peb = max(sw.a, s2.a * 0.7), grit = (sw.g + s2.g) * 0.5;
+      float worn = lumC > ${PALE_STONE.PALE.toFixed(3)} ? mix(1.0, ${paleGlsl('lumC', PALE_STONE)}, smoothstep(${PALE_STONE.SNOW[0].toFixed(2)}, ${PALE_STONE.SNOW[1].toFixed(2)}, pc.r / max(pc.b, 1e-4))) : 1.0;
+      vec3 stoneC = pc * worn * (0.5 + grit) * mix(vec3(1.0, 0.95, 0.86), vec3(1.14, 1.12, 1.08), peb);
+      cov += stoneC * stone; ch += (peb * 0.03 + grit * 0.01) * stone;
     }
     // forest floor: needles and twigs, a fine warm speckle
     if (litter > 0.0) {
@@ -98,7 +104,7 @@ export const COVER_MAP = `
   float mfade = 1.0 - smoothstep(${COVER.NEAR[0].toFixed(1)}, ${COVER.NEAR[1].toFixed(1)}, camD);
   if (mfade > 0.0) {
     vec3 pc = diffuseColor.rgb;
-    float lumC = dot(pc, vec3(0.3, 0.59, 0.11)), pale = lumC > ${MEADOW.PALE.toFixed(3)} ? mix(1.0, ${MEADOW.PALE.toFixed(3)} / lumC, ${MEADOW.PULL.toFixed(2)}) : 1.0;
+    float lumC = dot(pc, vec3(0.3, 0.59, 0.11)), pale = lumC > ${MEADOW.PALE.toFixed(3)} ? ${paleGlsl('lumC', MEADOW)} : 1.0;
     float veg = smoothstep(${COVER.VEG[0].toFixed(3)}, ${COVER.VEG[1].toFixed(3)}, pc.g / max(max(pc.r, pc.b), 1e-4));
     vec3 near = mix(SOIL_C(mix(pc, lumC * ${c3(MEADOW.SOIL.HUE)}, ${MEADOW.SOIL.K.toFixed(2)}), lumC), GRASS_C(mix(pc, lumC * meadowK, ${MEADOW.K.toFixed(2)})), veg);
     diffuseColor.rgb = mix(pc, pale * near, mfade * smoothstep(${COVER.DARK[0].toFixed(3)}, ${COVER.DARK[1].toFixed(3)}, lumC));

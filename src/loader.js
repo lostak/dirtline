@@ -1,8 +1,9 @@
 // Tile loading: a small priority queue in front of a worker (or the main thread when workers can't draw).
-import { decodeHeights, findTrees, groundTint, canopyGrid, coverGrid } from './decode.js';
+import { findTrees, groundTint, canopyGrid, coverGrid } from './decode.js';
 import { findSpires } from './spires.js';
 import { paintSward } from './sward-paint.js';
 import { decodePng } from './png.js';
+import { loadHeights } from './heights.js';
 
 export const TERRAIN_URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
 export const IMAGERY = {
@@ -82,18 +83,22 @@ function loadImage(url, ms = 12000) {
   });
 }
 
+// a height tile's pixels: exact bytes first (see png.js); the canvas only if the decoder can't read the file
+async function readHeights(url) {
+  try {
+    const res = await fetchTimeout(url, { mode: 'cors' }, 12000);
+    if (res.ok) { const png = await decodePng(await res.arrayBuffer()); if (png.width === 256 && png.height === 256) return png.rgba; }
+  } catch { /* canvas below */ }
+  const img = await loadImage(url);
+  const cv = document.createElement('canvas'); cv.width = cv.height = 256;
+  const g = cv.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0);
+  return g.getImageData(0, 0, 256, 256).data;
+}
+
 async function mainThread(job) {
   if (job.kind === 'sward') return { ok: true, px: paintSward() };
   if (job.kind === 'height') {
-    // exact bytes first (see png.js); the canvas only if the decoder can't read the file
-    try {
-      const res = await fetchTimeout(job.url, { mode: 'cors' }, 12000);
-      if (res.ok) { const png = await decodePng(await res.arrayBuffer()); if (png.width === 256 && png.height === 256) return { ok: true, heights: decodeHeights(png.rgba) }; }
-    } catch { /* canvas below */ }
-    const img = await loadImage(job.url);
-    const cv = document.createElement('canvas'); cv.width = cv.height = 256;
-    const g = cv.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0);
-    return { ok: true, heights: decodeHeights(g.getImageData(0, 0, 256, 256).data) };
+    return { ok: true, ...await loadHeights(job.url, readHeights, job) };
   }
   const N = job.size, cv = document.createElement('canvas'); cv.width = cv.height = N;
   const g = cv.getContext('2d', { willReadFrequently: true });
