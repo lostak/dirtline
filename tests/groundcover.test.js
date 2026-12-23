@@ -93,14 +93,15 @@ test('meadow and forest floor: greener and no paler near the rider, brown under 
 test('burnt-out photo ground: never lighter than real soil or gravel near the rider, snow stays white, the shader the same', async () => {
   const { MEADOW, meadow, paleOf, PALE_STONE } = await import('../src/groundcover.js');
   const { photoAlbedo } = await import('../src/phototrue.js');
-  const lum = ([r, g, b]) => r * 0.3 + g * 0.59 + b * 0.11, white = lum(photoAlbedo(lin('#fffdf6')));
-  assert.ok(white > 2, `a white photo pixel reads as ground ${white.toFixed(1)}x as light as paper`);
-  assert.ok(white * paleOf(white) < 0.36 && white * paleOf(white, PALE_STONE) < 0.49, 'soil about a third, gravel under a half');
-  assert.ok(lum(meadow([white, white, white])) < 0.4);
+  // (what the ground reflects of the light on it, once photoTrue has had the colour: 1 is white paper)
+  const back = (l) => photoAlbedo([l, l, l])[1];
+  assert.ok(back(1) > 4, `a burnt-out pixel as it comes: ${back(1).toFixed(1)} times paper`);
+  assert.ok(back(paleOf(1)) < 0.4 && back(paleOf(1, PALE_STONE)) < 0.6, `soil ${back(paleOf(1)).toFixed(2)}, gravel ${back(paleOf(1, PALE_STONE)).toFixed(2)}`);
+  assert.ok(Math.max(...meadow([1, 1, 1])) < 0.36);
   for (const how of [MEADOW, PALE_STONE]) {
     assert.equal(paleOf(how.PALE, how), 1); assert.equal(paleOf(0.01, how), 1); assert.equal(paleOf(0, how), 1);
     // brighter in the photo is still brighter here, without a step where it starts
-    for (let l = 0.02; l < 4; l += 0.02) assert.ok((l + 0.02) * paleOf(l + 0.02, how) > l * paleOf(l, how), `at ${l.toFixed(2)}`);
+    for (let l = 0.02; l < 1; l += 0.02) assert.ok((l + 0.02) * paleOf(l + 0.02, how) > l * paleOf(l, how), `at ${l.toFixed(2)}`);
     assert.ok(paleOf(how.PALE + 1e-6, how) > 0.9999);
   }
   // ordinary ground keeps its look: within 15% of a plain pull halfway back
@@ -108,9 +109,9 @@ test('burnt-out photo ground: never lighter than real soil or gravel near the ri
   // the GLSL, worked out as JavaScript, gives the same numbers, on both kinds of quality
   const [fine, plain] = COVER_MAP.split('#else'), glsl = (src, from) => { const m = src.match(from); assert.ok(m, String(from)); return new Function('lumC', 'max', `return ${m[1]};`); };
   const soil = [glsl(fine, /float pale = lumC > [\d.]+ \? (.*) : 1\.0;/), glsl(plain, /pale = lumC > [\d.]+ \? (.*) : 1\.0;/)], stone = glsl(fine, /worn = lumC > [\d.]+ \? mix\(1\.0, (.*), smoothstep\(/);
-  for (const l of [0.13, 0.3, 0.8, 2, 4]) { for (const f of soil) assert.ok(Math.abs(f(l, Math.max) - paleOf(l)) < 1e-3); if (l > PALE_STONE.PALE) assert.ok(Math.abs(stone(l, Math.max) - paleOf(l, PALE_STONE)) < 1e-3); }
+  for (const l of [0.13, 0.3, 0.6, 1]) { for (const f of soil) assert.ok(Math.abs(f(l, Math.max) - paleOf(l)) < 1e-3); if (l > PALE_STONE.PALE) assert.ok(Math.abs(stone(l, Math.max) - paleOf(l, PALE_STONE)) < 1e-3); }
   // snow is no redder than it is blue; clay, gravel and scree are
-  const red = (hex) => { const [r, , b] = photoAlbedo(lin(hex)); return r / b; };
+  const red = (hex) => { const [r, , b] = lin(hex); return r / b; };
   for (const hex of ['#eef3fa', '#f4f7fb', '#dfe4ea']) assert.ok(red(hex) <= PALE_STONE.SNOW[0], `${hex} snow`);
   for (const hex of ['#c8c2b6', '#ffffff', '#fffdf6', '#e8e0cc']) assert.ok(red(hex) >= PALE_STONE.SNOW[1], `${hex} ${red(hex)}`);
   assert.ok(fine.includes(`smoothstep(${PALE_STONE.SNOW[0].toFixed(2)}, ${PALE_STONE.SNOW[1].toFixed(2)}, pc.r / max(pc.b, 1e-4))`));

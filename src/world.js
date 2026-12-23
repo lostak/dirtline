@@ -854,11 +854,11 @@ export class World {
     const n = 2 ** (zi - z);
     if (this.baked) {
       const { cuts } = cutsFor(this.baked, tileBox(z, tx, ty), size);
-      return cuts.length ? { baked: cuts, n, size } : null;
+      return cuts.length ? { baked: cuts, n, size, at: [z, tx, ty] } : null;
     }
     const urls = [];
     for (let dy = 0; dy < n; dy++) for (let dx = 0; dx < n; dx++) urls.push([tileUrl(this.imagery.url, zi, tx * n + dx, ty * n + dy), dx, dy]);
-    return { urls, n, size };
+    return { urls, n, size, at: [z, tx, ty] };
   }
   requestImagery(t, forTrees = false) {
     const k = Math.max(t.wantK, forTrees ? 1 : 0), n = 2 ** k, zi = Z + k;

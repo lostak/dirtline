@@ -29,13 +29,13 @@ export function coverOf(r, g, b) {
 // (the ground's and the tufts', src/grass.js) goes K of the way to a green of the same brightness, the soil SOIL.K of
 // the way to a warm earth, and what is brighter than PALE is pulled PULL of the way back down to it, less and less of
 // it getting through: never more than ROOM above it. A cleared hillside or a clay bank is burnt out in the photo, which
-// read as ground three times whiter than paper; no soil or grass is lighter than about a third.
+// read as ground up to four times lighter than paper; soil and grass now reflect about a third at most, gravel a half.
 export const MEADOW = { K: 0.68, HUE: [0.96, 1.16, 0.42], STEPPE: [1.22, 1.05, 0.56], SOIL: { K: 0.55, HUE: [1.34, 0.96, 0.6] }, PALE: 0.12, PULL: 0.5, ROOM: 0.24 };
 // what a brightness is multiplied by for that
 export const paleOf = (l, { PALE, PULL, ROOM } = MEADOW) => { if (!(l > PALE)) return 1; const x = (l - PALE) * PULL; return (PALE + x / (1 + x / ROOM)) / l; };
 // Pale rock and gravel the same way, but lighter. Snow (bluer than it is red) stays white; a pixel burnt out altogether counts as
 // gravel, which bike trails have far more of.
-export const PALE_STONE = { PALE: 0.26, PULL: 1, ROOM: 0.22, SNOW: [0.92, 0.99] };
+export const PALE_STONE = { PALE: 0.26, PULL: 1, ROOM: 0.22, SNOW: [0.94, 0.99] };
 const paleGlsl = (l, { PALE, PULL, ROOM }) => `(${PALE.toFixed(3)} + max(${l} - ${PALE.toFixed(3)}, 0.0) * ${PULL.toFixed(2)} / (1.0 + max(${l} - ${PALE.toFixed(3)}, 0.0) * ${(PULL / ROOM).toFixed(3)})) / ${l}`;
 // ... in dry country (src/climate.js juniperShare) that green is the straw and olive of steppe grass. MEADOW_U: the hue
 // where the rider is, for the ground shader (a typed array: src/phototrue.js notes on uniforms)

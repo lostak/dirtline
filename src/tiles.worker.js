@@ -7,6 +7,8 @@ import { decodePng } from './png.js';
 import { loadHeights } from './heights.js';
 import { findSpires } from './spires.js';
 import { paintSward } from './sward-paint.js';
+import { meltSnow } from './melt.js';
+import { tileKey, pxToLat } from './geo.js';
 import { bakedImage, drawCuts } from './loader.js';
 
 // the worker's own copy of the heights, per zoom, for building meshes here
@@ -81,7 +83,10 @@ self.onmessage = async (e) => {
         .catch(() => {})));
       if (!ok) { self.postMessage({ id: m.id, ok: false, error: 'no imagery' }); return; }
       let trees = new Float32Array(0), tint = null, canopy = null, cover = null;
-      const px = g.getImageData(0, 0, N, N).data;
+      const shot = g.getImageData(0, 0, N, N), px = shot.data;
+      // (its heights are always here first: src/world.js asks for the photo once the ground stands)
+      const land = m.at && stores.has(m.at[0]) && stores.get(m.at[0]).tiles.get(tileKey(...m.at));
+      if (land && meltSnow(px, N, land, pxToLat((m.at[2] + 0.5) * 256, m.at[0]))) g.putImageData(shot, 0, 0);
       if (m.trees) { trees = findTrees(px, N, N, m.trees.spacing, m.trees.max, m.trees.seed); canopy = canopyGrid(px, N, N, 256); cover = coverGrid(px, N, N); }
       const spires = m.spires ? findSpires(px, N, N, m.spires.n, m.spires.seed) : null;
       tint = groundTint(px, N, N, Math.max(2, N >> 7));
