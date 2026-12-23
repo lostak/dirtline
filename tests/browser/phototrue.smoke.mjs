@@ -23,6 +23,7 @@ import { createScene } from '/src/scene.js';
 import { groundMaterial } from '/src/world.js';
 import { Post } from '/src/post.js';
 import { CastShade } from '/src/castshade.js';
+import { GroundShade } from '/src/groundshade.js';
 const S = createScene(document.getElementById('c'), { antialias: false });
 S.renderer.setPixelRatio(1); S.renderer.setSize(160, 120, false);
 S.camera.aspect = 160 / 120; S.camera.fov = 30; S.camera.updateProjectionMatrix();
@@ -46,7 +47,7 @@ window.measure = (hex, usePost) => {
   return m.map((v) => v / 1600);
 };
 // a rider's shadow (src/castshade.js), here of a 1.6 m block: the ground in it must come out as the ground does with no sun
-let cast = null, block = null;
+let cast = null, block = null, stones = null;
 window.shadow = (hex, usePost) => {
   window.measure(hex, usePost);
   if (!cast) { cast = new CastShade(S.renderer, S.scene); block = new THREE.Group(); block.add(new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.4, 1.6))); block.children[0].position.y = 0.92; block.position.y = 5; }
@@ -59,7 +60,11 @@ window.shadow = (hex, usePost) => {
     const at = (x0, y0, n) => { const m = [0, 0, 0]; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) m[c] += all[((y0 + j) * 160 + x0 + i) * 4 + c] / n / n; return m; };
     return { mid: at(70, 50, 20), rim: at(4, 4, 12) };
   };
-  const out = { lit: look(false, 1), cast: look(true, 1), none: look(false, 0) }; cast.on = false; cast.mesh.visible = false; return out;
+  const out = { lit: look(false, 1), cast: look(true, 1), none: look(false, 0) }; cast.on = false; cast.mesh.visible = false;
+  // and a stone's (src/groundshade.js): 1 m wide each way, its shadow running past the middle of the picture
+  if (!stones) { stones = new GroundShade(S.scene); stones.setQuality('high'); }
+  const l = Math.hypot(s.x, s.z), none = { chunks: new Map() }, lying = [{ x: hit[0] + 3 * s.x / l, y: 0, z: hit[1] + 3 * s.z / l, r: 1, h: 4, fx: 0, fz: 0 }];
+  stones.reset(); stones.update(hit[0], hit[1], s, 1, () => 0, { turn: 1, lying }, none, none); out.stone = look(false, 1); stones.mesh.visible = false; return out;
 };
 // a sheer wall 300 m off, painted from one photo colour: how much of its light and dark lies in level lines (rows) and in
 // upright ones (columns), as shares of all of it, and its mean colour
@@ -104,6 +109,7 @@ try {
   for (const usePost of [false, true]) for (const name of ['forest canopy', 'bare dirt', 'dry grass']) {
     const r = await page.evaluate(([h, p]) => window.shadow(h, p), [SWATCHES[name], usePost]), sum = (v) => v[0] + v[1] + v[2], took = (sum(r.lit.mid) - sum(r.cast.mid)) / (sum(r.lit.mid) - sum(r.none.mid));
     console.log('shadow', name, usePost, JSON.stringify(Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v.mid.map(Math.round).join()]))), took.toFixed(2));
+    const stone = (sum(r.lit.mid) - sum(r.stone.mid)) / (sum(r.lit.mid) - sum(r.none.mid)); assert.ok(stone > 0.75 && stone < 1.25, `${name}, post ${usePost}: a stone's shadow takes ${stone.toFixed(2)}`);
     assert.ok(took > 0.75 && took < 1.25, `${name}, post ${usePost}: the shadow takes ${took.toFixed(2)} of the sun's light`); assert.ok(Math.abs(sum(r.lit.rim) - sum(r.cast.rim)) < 2, 'and only where it falls');
   }
   // walls: granite is massive (streaks and cracks up and down, never courses of brick); red sandstone lies in level beds

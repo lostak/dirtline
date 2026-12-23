@@ -44,7 +44,10 @@ export function patchOf(p, sun, ground) {
   return { x: p.x - sx * mid, z: p.z - sz * mid, half, sx, sz };
 }
 
-const VERT = `
+// What is laid on the ground to darken it, as light: the picture is multiplied by what is left of the light when `hit` of the
+// sun's and 1 - `sky` of the sky's is taken away. Shared with the shadows of rocks and shrubs (src/groundshade.js).
+// vert: { pars, normal, begin, after, pull (m nearer the eye) } GLSL for the corners; frag: { pars, main }, main sets hit and sky (0..1)
+const LIGHT = `
   {
     vec3 cP = (vec4(mvPosition.xyz, 0.0) * viewMatrix).xyz + cameraPosition, cN = normalize(transformedNormal); vec2 cT = treeShade(cP);
     vSky = ambientLightColor; vSun = vec3(0.0);
@@ -60,38 +63,41 @@ const VERT = `
       vec3 lampV = cP - lampP.xyz; float lampD2 = dot(lampV, lampV);
       vSky += vec3(${LAMP.COLOR.map((v) => v.toFixed(5)).join(', ')}) * (lampP.w * lampBeam(lampV, lampD2) * max(dot(cN, -normalize((viewMatrix * vec4(lampV, 0.0)).xyz)), 0.0));
     }
-    vCast = castAt; vUnder = underAt;
     // nearer the eye for the depth test only: it stays where it is on the screen
-    vec4 cQ = projectionMatrix * vec4(mvPosition.xyz * (1.0 - ${CAST.PULL.toFixed(2)} / max(length(mvPosition.xyz), 1.0)), 1.0);
+    vec4 cQ = projectionMatrix * vec4(mvPosition.xyz * (1.0 - PULLED / max(length(mvPosition.xyz), 1.0)), 1.0);
     gl_Position.z = cQ.z / cQ.w * gl_Position.w;
   }`;
-const FRAG = `
+// (one pass: drawn in two, as three does with see-through two-sided things, the side facing away would be lit from below)
+export function darkMaterial(key, uniforms, vert, frag) {
+  const m = new THREE.MeshLambertMaterial({ transparent: true, depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide, forceSinglePass: true, blending: THREE.CustomBlending, blendSrc: THREE.ZeroFactor, blendDst: THREE.SrcColorFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor });
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, uniforms); let v = sh.vertexShader;
+    const put = (c, t) => { if (!v.includes(c)) throw new Error(`ground shadow: ${c} is not in the shader any more`); v = v.replace(c, () => t); };
+    put('#include <common>', `#include <common>\n#include <lights_pars_begin>\nvarying vec3 vSky, vSun;\n${vert.pars}`);
+    if (vert.normal) put('#include <beginnormal_vertex>', vert.normal); if (vert.begin) put('#include <begin_vertex>', vert.begin);
+    put('#include <fog_vertex>', LIGHT.replace('PULLED', vert.pull || CAST.PULL.toFixed(2)) + (vert.after || '')); sh.vertexShader = v;
+    sh.fragmentShader = `
 #include <common>
-uniform sampler2D castMap; varying vec3 vSky, vSun; varying vec4 vCast; varying vec4 vUnder;
+varying vec3 vSky, vSun;
+${frag.pars}
 void main() {
-  vec2 c = abs(vCast.xy); float hit = 0.0;
-  if (max(c.x, c.y) < 0.985) hit = texture2D(castMap, (vec2(mod(vCast.z, ${SIDE.toFixed(1)}), floor(vCast.z / ${SIDE.toFixed(1)} + 0.001)) + vCast.xy * 0.5 + 0.5) / ${SIDE.toFixed(1)}).r;
-  float sky = 1.0 - vUnder.z * exp(-dot(vUnder.xy, vUnder.xy)) * vUnder.w;
-  vec3 all = max(vSky + vSun, vec3(1e-4));
-  vec3 left = (vSky * sky + vSun * (1.0 - hit * vCast.w)) / all;
+  float hit = 0.0, sky = 1.0;
+  ${frag.main}
+  vec3 left = (vSky * sky + vSun * (1.0 - hit)) / max(vSky + vSun, vec3(1e-4));
   // straight to the screen (Low) the ground has been through the tone curve, which is steeper than the screen's own; in
   // the post-processing picture light is still light
   bool screen = linearToOutputTexel(vec4(0.5)).r > 0.6;
   gl_FragColor = screen ? vec4(pow(linearToOutputTexel(vec4(left, 1.0)).rgb, vec3(${CAST.CURVE.toFixed(2)})), 1.0) : vec4(left, 1.0);
 }`;
-export function patchMaterial(map) {
-  const m = new THREE.MeshLambertMaterial({ transparent: true, depthWrite: false, fog: false, toneMapped: false, blending: THREE.CustomBlending, blendSrc: THREE.ZeroFactor, blendDst: THREE.SrcColorFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor });
-  m.onBeforeCompile = (sh) => {
-    sh.uniforms.castMap = { value: map };
-    for (const c of ['#include <common>', '#include <fog_vertex>']) if (!sh.vertexShader.includes(c)) throw new Error(`rider shadow: ${c} is not in the shader any more`);
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
-#include <lights_pars_begin>
-attribute vec4 castAt, underAt; varying vec3 vSky, vSun; varying vec4 vCast; varying vec4 vUnder;`).replace('#include <fog_vertex>', VERT);
-    sh.fragmentShader = FRAG;
   };
-  m.customProgramCacheKey = () => 'dirtline-cast1';
+  m.customProgramCacheKey = () => key;
   return m;
 }
+export const patchMaterial = (map) => darkMaterial('dirtline-cast2', { castMap: { value: map } },
+  { pars: 'attribute vec4 castAt, underAt; varying vec4 vCast; varying vec4 vUnder;', after: 'vCast = castAt; vUnder = underAt;' },
+  { pars: 'uniform sampler2D castMap; varying vec4 vCast; varying vec4 vUnder;', main: `vec2 c = abs(vCast.xy);
+  if (max(c.x, c.y) < 0.985) hit = vCast.w * texture2D(castMap, (vec2(mod(vCast.z, ${SIDE.toFixed(1)}), floor(vCast.z / ${SIDE.toFixed(1)} + 0.001)) + vCast.xy * 0.5 + 0.5) / ${SIDE.toFixed(1)}).r;
+  sky = 1.0 - vUnder.z * exp(-dot(vUnder.xy, vUnder.xy)) * vUnder.w;` });
 
 // A shape for a picture this small: corners within a GRAIN of each other become one and what collapses is left out. It has
 // the same corners as the full shape (nothing new on the graphics card but a short list), so clothes bend as they do.
@@ -126,7 +132,7 @@ export class CastShade {
     for (const [k, s] of [['position', 3], ['normal', 3], ['castAt', 4], ['underAt', 4]]) { const a = this.attr[k] = new THREE.BufferAttribute(new Float32Array(SLOTS * NV * s), s); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, a); }
     for (let s = 0; s < SLOTS; s++) for (let j = 0; j < ALONG - 1; j++) for (let i = 0; i < ACROSS - 1; i++) { const k = s * NV + j * ACROSS + i; idx.push(k, k + ACROSS, k + 1, k + 1, k + ACROSS, k + ACROSS + 1); }
     g.setIndex(idx); g.setDrawRange(0, 0);
-    const m = this.mesh = new THREE.Mesh(g, patchMaterial(this.rt.texture)); m.name = 'rider shadows'; m.frustumCulled = false; m.renderOrder = 2.1; m.matrixAutoUpdate = false; m.visible = false; m.material.side = THREE.DoubleSide;   // (after the tyre tracks: they lie in it too)
+    const m = this.mesh = new THREE.Mesh(g, patchMaterial(this.rt.texture)); m.name = 'rider shadows'; m.frustumCulled = false; m.renderOrder = 2.1; m.matrixAutoUpdate = false; m.visible = false;   // (after the tyre tracks: they lie in it too)
     scene.add(m);
   }
   // the plain shapes, ahead of the first ride (some 10 ms, once: every rider shares them)
