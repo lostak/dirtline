@@ -8,18 +8,20 @@ import { LocalTransport, SupabaseTransport } from './net/transport.js';
 import { supabaseClient } from './net/client.js';
 import { SUPABASE_URL, deviceId } from './online.js';
 import { buildRider, disposeRider, poseRider } from './model.js';
+import { FIND, bearing, outOfView, lost, layOut } from './finder.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const TAG_M = 450;        // name tags out to here
+const TAG_M = 450;        // name tags out to here (a crew's: as far as they are drawn)
 
 const VOICE_SAYS = { talking: '🎙 Talking', on: '🎙 Voice on', muted: 'Muted', calling: 'Connecting voice…', failed: 'Voice could not connect' };
 export class Together {
-  // h: { scene, camera, colors, settings, getRide, getBike, getWorld, toast, pop, fmtLen, fmtTime, routeKey,
+  // h: { scene, camera, colors, settings, getRide, getBike, getWorld, toast, pop, fmtNear, fmtTime, routeKey,
   //      routeForKey, currentRoute, rideRoute(route, at), teleport(x, z, yaw), isOpen(id), togglePanel(id) }
   constructor(h) {
     this.h = h; this.models = new Map(); this.tags = new Map(); this.crew = null; this.ready = false;
     this.v = new THREE.Vector3(); this.placeT = 0; this.listT = 0; this.local = [];
+    this.arrows = new Map(); this.said = new Map(); this.zoneT = 0;   // out-of-view friends (src/finder.js); what each rider just said
     this.voice = new Voice({
       me: () => this.me().id, peers: () => (this.crew ? [...this.crew.peers.keys()] : []), allowed: () => !!(this.crew && this.crew.joined && this.crew.crew),
       send: (m, to) => this.crew && this.crew.send(m, to), onChange: () => this.renderVoice(), onEnd: (why) => this.h.toast(why, 3500),
@@ -73,7 +75,7 @@ export class Together {
     for (const m of this.models.values()) { this.h.scene.remove(m); disposeRider(m); }
     this.models.clear();
     for (const t of this.tags.values()) t.remove();
-    this.tags.clear();
+    this.tags.clear(); this.said.clear(); this.showArrows([], 0); this.openChat(false);
     this.stopWatch();
     this.local = [];
     $('groupBanner').classList.add('hide');
@@ -89,7 +91,7 @@ export class Together {
     if (k === 'feed' && d && (d.kind === 'join') && !this.quietUntil) this.h.toast(`${d.name} is riding here`, 2200);
     if (k === 'feed' && this.h.isOpen('crew')) this.renderFeed();
     if (k === 'react') this.bubble(d.id, d.e);
-    if (k === 'say') { this.bubble(d.id, d.text, true); this.h.toast(`${d.name}: ${d.text}`, 2600); }
+    if (k === 'say' && !this.bubble(d.id, d.text, true)) this.h.toast(`${d.name}: ${d.text}`, 2600);   // (over their head or on their arrow, or else as a line)
     if (k === 'group') { this.renderBanner(); if (this.h.isOpen('crew')) this.renderPanel(); if (this.onGroup) this.onGroup(); }
   }
 
@@ -107,7 +109,7 @@ export class Together {
     // remote riders, nearest first
     const rs = crew.riders(now).map((r) => { const l = fr.toLocal(r.s.lat, r.s.lon); return { ...r, x: l.x, z: l.z, d: Math.hypot(l.x - bike.p.x, l.z - bike.p.z) }; }).sort((a, b) => a.d - b.d);
     this.local = rs;
-    const seen = new Set();
+    const seen = new Set(), out = [], tagM = crew.crew ? DRAW_M : TAG_M, slow = now - (this.farT || 0) > 250; if (slow) this.farT = now;
     const cam = this.h.camera, W = innerWidth, H = innerHeight;
     rs.forEach((r, i) => {
       if (r.d > DRAW_M || i >= MAX_SHOWN) return;
@@ -137,15 +139,20 @@ export class Together {
       // name tag
       let tag = this.tags.get(r.id);
       if (!tag) { tag = document.createElement('div'); tag.className = 'rtag'; $('tags').appendChild(tag); this.tags.set(r.id, tag); }
-      if (tag.dataset.name !== r.name) { tag.dataset.name = r.name; tag.innerHTML = `<b>${esc(r.name)}</b><i></i>`; }
+      if (tag.dataset.name !== r.name) { tag.dataset.name = r.name; tag.innerHTML = `<b>${esc(r.name)}<small></small></b><i></i>`; }
+      if (slow) { const sm = tag.querySelector('small'), far = r.d > FIND.NEAR ? this.h.fmtNear(r.d) : ''; if (sm.textContent !== far) sm.textContent = far; }
       tag.classList.toggle('away', !!s.away); tag.classList.toggle('talk', this.voice.of(r.id) === 'talking');
+      this.v.set(r.x, s.y + 1, r.z).applyMatrix4(cam.matrixWorldInverse);
+      const way = bearing(this.v.x, this.v.z), depth = -this.v.z;
       this.v.set(r.x, s.y + 2.3, r.z).project(cam);
-      const vis = r.d < TAG_M && this.v.z < 1 && Math.abs(this.v.x) < 1.1 && Math.abs(this.v.y) < 1.1;
+      out.push({ id: r.id, name: r.name, jersey: r.jersey, d: r.d, way, out: outOfView(this.v.x, depth, this.arrows.has(r.id)) });
+      const vis = r.d < tagM && !out[out.length - 1].out && this.v.z < 1 && Math.abs(this.v.x) < 1.1 && Math.abs(this.v.y) < 1.1;
       tag.style.display = vis ? '' : 'none';
       if (vis) { tag.style.transform = `translate(${(this.v.x * 0.5 + 0.5) * W}px, ${(-this.v.y * 0.5 + 0.5) * H}px) translate(-50%, -100%)`; tag.style.opacity = r.d < 150 ? 1 : 0.75; }
     });
     for (const [id, m] of this.models) if (!seen.has(id)) { if (!crew.peers.has(id)) { this.h.scene.remove(m); disposeRider(m); this.models.delete(id); } else m.visible = false; }
     for (const [id, t] of this.tags) if (!seen.has(id)) { if (!crew.peers.has(id)) { t.remove(); this.tags.delete(id); } else t.style.display = 'none'; }
+    this.showArrows(this.watch ? [] : lost(out, !!crew.crew, DRAW_M), now);
     // group run countdown banner and the live race order
     if (crew.group && now - this.listT > 250) { this.listT = now; this.renderBanner(); this.renderRace(run, now); }
     else if (!crew.group && this.raceShown) this.renderRace(null, now);
@@ -224,10 +231,34 @@ export class Together {
   // riders in this frame's coordinates, for the minimap and trail map
   dots() { return this.local.map((r) => ({ x: r.x, z: r.z, name: r.name, color: this.h.colors.jersey[r.jersey] || '#1f6feb' })); }
 
+  // riders: those out of view, each with its way (src/finder.js)
+  showArrows(riders, now) {
+    if (riders.length && now - this.zoneT > 1000) { this.zoneT = now; const b = $('findZone').getBoundingClientRect(); this.zone = { l: b.left, t: Math.min(b.top, b.bottom - 40), r: b.right, b: b.bottom }; }
+    const at = riders.length ? layOut(riders.map((r) => r.way), this.zone) : [], keep = new Set(riders.map((r) => r.id));
+    for (const [id, a] of this.arrows) if (!keep.has(id)) { a.remove(); this.arrows.delete(id); }
+    riders.forEach((r, i) => {
+      let a = this.arrows.get(r.id);
+      if (!a) {
+        a = document.createElement('div'); a.className = 'find'; a.innerHTML = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1.5 17 17l-7-3.6L3 17z"/></svg><b></b><small></small>';
+        $('tags').appendChild(a); this.arrows.set(r.id, a);
+      }
+      const said = this.said.get(r.id), words = said && now < said.until ? said.text : '', name = words ? `${r.name}: ${words}` : r.name, far = this.h.fmtNear(r.d);
+      const [svg, b, sm] = a.children;
+      if (b.textContent !== name) b.textContent = name;
+      if (sm.textContent !== far && (!sm.textContent || now - (a._t || 0) > 250)) { a._t = now; sm.textContent = far; }
+      a.classList.toggle('say', !!words); a.classList.toggle('talk', this.voice.of(r.id) === 'talking');
+      svg.style.transform = `rotate(${r.way}rad)`; svg.style.color = this.h.colors.jersey[r.jersey] || '#1f6feb';
+      // its own left edge on the box's left edge, its right on the right: long words never leave the screen
+      a.style.transform = `translate(${at[i].x}px, ${at[i].y}px) translate(${(-100 * (at[i].x - this.zone.l) / (this.zone.r - this.zone.l)).toFixed(1)}%, -50%)`;
+    });
+  }
+  // what a rider says: over their head, or on their arrow when they are out of view. False when neither is on screen
   bubble(id, e, words = false) {
-    const t = this.tags.get(id); if (!t) return;
+    this.said.set(id, { text: e, until: performance.now() + FIND.SAY });
+    const t = this.tags.get(id); if (this.arrows.has(id)) return true; if (!t) return false;
     const i = t.querySelector('i'); i.textContent = e; i.classList.toggle('say', words); t.classList.add('react');
-    clearTimeout(t._rt); t._rt = setTimeout(() => t.classList.remove('react'), 2600);
+    clearTimeout(t._rt); t._rt = setTimeout(() => t.classList.remove('react'), FIND.SAY);
+    return t.style.display !== 'none';
   }
 
   // ---------- UI ----------
@@ -261,6 +292,14 @@ export class Together {
       const fx = -Math.sin(r.s.yaw), fz = -Math.cos(r.s.yaw);
       this.h.teleport(r.x - fx * 9, r.z - fz * 9, r.s.yaw);
     };
+    // phones: the same words and reactions from a button on the ride itself (a keyboard has 1 to 6)
+    $('chatPop').innerHTML = SAYINGS.map((t, i) => `<button data-i="${i}">${esc(t)}</button>`).join('') + `<div>${REACTIONS.map((e) => `<button data-e="${e}" aria-label="React ${e}">${e}</button>`).join('')}</div>`;
+    $('chatBtn').onclick = () => this.openChat($('chatPop').classList.contains('hide'));
+    $('chatPop').onclick = (e) => {
+      const b = e.target.closest('button'); if (!b || !this.crew) return;
+      if (b.dataset.e) { this.crew.react(b.dataset.e); this.h.toast(`You: ${b.dataset.e}`, 1200); } else this.say(Number(b.dataset.i));
+      this.openChat(false);
+    };
     $('crewVoice').onclick = () => (this.voice.state === 'off' ? this.startVoice() : this.voice.stop());
     $('micBtn').onclick = () => this.voice.setMuted(!this.voice.muted);
     $('crewGroupGo').onclick = () => this.callGroup();
@@ -268,6 +307,10 @@ export class Together {
     $('wbRide').onclick = () => this.stopWatch();
     $('gbJoin').onclick = () => this.joinGroup();
     $('gbClose').onclick = () => { if (this.crew && this.crew.group) this.crew.group.dismissed = true; $('groupBanner').classList.add('hide'); };
+  }
+  openChat(on) {
+    clearTimeout(this.chatT); $('chatPop').classList.toggle('hide', !on); $('chatBtn').setAttribute('aria-expanded', String(!!on));
+    if (on) this.chatT = setTimeout(() => this.openChat(false), 6000);   // (left open by mistake: out of the way again)
   }
   async startVoice() {
     try { if (await this.voice.start()) this.h.toast('Voice is on. Tap the microphone to mute.', 2600); } catch (e) { this.h.toast(micError(e), 4500); }
@@ -327,6 +370,7 @@ export class Together {
     $('bCrew').classList.toggle('hide', !this.on);
     $('crewN').textContent = n ? String(n) : '';
     $('crewN').classList.toggle('hide', !n);
+    $('chatBtn').classList.toggle('hide', !this.on || !n); if (!this.on || !n) this.openChat(false);
     $('bCrew').classList.toggle('crew', !!(this.crew && this.crew.crew));
     const recon = !!(this.crew && this.crew.status === 'reconnecting');
     $('bCrew').classList.toggle('recon', recon);
@@ -356,7 +400,7 @@ export class Together {
     const old = new Map([...box.children].map((el) => [el.dataset.id, el]));
     let prev = null;
     for (const x of list) {
-      const sub = `${x.d === Infinity ? 'Somewhere else' : x.d < 30 ? 'Right here' : `${this.h.fmtLen(x.d)} away`}${x.s && x.s.away ? ' · stepped away' : ''}`;
+      const sub = `${x.d === Infinity ? 'Somewhere else' : x.d < 30 ? 'Right here' : `${this.h.fmtNear(x.d)} away`}${x.s && x.s.away ? ' · stepped away' : ''}`;
       const watch = x.d <= DRAW_M, to = x.d !== Infinity && x.d > 30, sig = `${x.name}|${x.jersey}|${watch}|${to}`;
       let el = old.get(x.id);
       if (!el || el.dataset.sig !== sig) {

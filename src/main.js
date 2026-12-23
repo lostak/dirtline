@@ -631,7 +631,9 @@ document.querySelectorAll('#trailTabs button').forEach((b) => b.addEventListener
 }));
 const difIcon = (d, est) => `<span class="dif ${d >= 0 ? 'd' + d : 'dn'}${est ? ' est' : ''}"${est ? ' title="Not rated on the map: estimated from the slope"' : ''}></span>`;
 const fmtLen = (m) => settings.units === 'imperial' ? `${(m / 1609.34).toFixed(m > 1609 ? 1 : 2)} mi` : m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`;
-const fmtAway = (m) => (m < 30 ? 'You are here' : m < 300 ? `${settings.units === 'imperial' ? Math.round(m * 3.281 / 10) * 10 + ' ft' : Math.round(m / 10) * 10 + ' m'} away` : `${fmtLen(m)} away`);
+// how far off something near is: tens of feet or metres, not hundredths of a mile
+const fmtNear = (m) => (m < 300 ? (settings.units === 'imperial' ? `${Math.round(m * 3.281 / 10) * 10} ft` : `${Math.round(m / 10) * 10} m`) : fmtLen(m));
+const fmtAway = (m) => (m < 30 ? 'You are here' : `${fmtNear(m)} away`);
 const fmtAlt = (m) => settings.units === 'imperial' ? `${Math.round(m * 3.281).toLocaleString()} ft` : `${Math.round(m).toLocaleString()} m`;
 // Trail log: a trail counts as ridden once it has a finished time at this place.
 // Records and leaderboards key on the map cell of the trail's start, so every rider at a mountain shares one
@@ -1763,7 +1765,7 @@ function currentRoute() {
 const together = new Together({
   scene: S.scene, camera: S.camera, colors: COLORS, look: lookOf, settings,
   getRide: () => ride, getBike: () => bike, getWorld: () => world,
-  toast, fmtLen, fmtTime, routeKey,
+  toast, fmtNear, fmtTime, routeKey,
   routeForKey: (key) => (ride ? ride.listed.find((r) => routeKey(r) === key) : null),
   currentRoute,
   rideRoute: (route, at) => { if (!ride) return; closeReplay(); ride.groupAt = { key: routeKey(route), at }; if (ride.run) { ride.run = null; } teleportToRoute(route); },

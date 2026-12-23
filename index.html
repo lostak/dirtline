@@ -84,6 +84,7 @@
 <link rel="modulepreload" href="src/net/voice.js">
 <link rel="modulepreload" href="src/net/client.js">
 <link rel="modulepreload" href="src/together.js">
+<link rel="modulepreload" href="src/finder.js">
 <link rel="modulepreload" href="src/daily.js">
 <link rel="modulepreload" href="src/progress.js">
 <link rel="modulepreload" href="src/profile.js">
@@ -374,6 +375,24 @@ body.touch .ptag b{font-size:11px}body.touch .ptag span{font-size:9.5px}body.tou
 #micBtn.hear{border-color:rgba(155,227,140,.9);box-shadow:0 0 0 3px rgba(155,227,140,.25)}
 body.touch #micBtn{bottom:auto;top:calc(80px + var(--sat));left:calc(14px + var(--sal))}
 @media (orientation:portrait){body.touch #micBtn{top:calc(246px + var(--sat));left:calc(12px + var(--sal))}}
+.rtag b small,.find small{font:600 11px Inter,sans-serif;color:rgba(255,255,255,.72);margin-left:5px;font-variant-numeric:tabular-nums}.rtag b small:empty{display:none}
+/* friends out of view (src/finder.js): arrows on the edge of #findZone, a box round your bike clear of every control */
+#findZone{position:absolute;visibility:hidden;pointer-events:none;left:26%;right:26%;top:32%;bottom:70px}
+body.touch #findZone{left:calc(236px + var(--sal));right:calc(202px + var(--sar));top:calc(180px + var(--sat));bottom:calc(20px + var(--sab))}
+@media (orientation:portrait){body.touch #findZone{left:calc(10px + var(--sal));right:calc(10px + var(--sar));top:calc(410px + var(--sat));bottom:calc(228px + var(--sab))}}
+.find{position:absolute;left:0;top:0;display:flex;align-items:center;gap:4px;max-width:190px;height:28px;padding:0 9px 0 5px;border-radius:14px;background:rgba(8,14,12,.72);color:#fff;white-space:nowrap;will-change:transform}
+.find svg{width:18px;height:18px;flex:none}.find path{fill:currentColor;stroke:#fff;stroke-width:1.6;stroke-linejoin:round}
+.find b{font:700 12px Inter,sans-serif;overflow:hidden;text-overflow:ellipsis}.find.say{background:#fff;color:#0c1411}.find.say small{color:rgba(12,20,17,.6)}.find.talk{box-shadow:0 0 0 2px #9be38c}
+/* quick chat on phones */
+#chatBtn,#chatPop{display:none}
+body.touch #chatBtn:not(.hide){position:absolute;display:grid;place-items:center;width:44px;height:44px;border-radius:22px;color:#fff;z-index:6;pointer-events:auto;top:calc(80px + var(--sat));left:calc(14px + var(--sal))}
+#chatBtn svg{width:21px;height:21px}
+body.touch #chatPop:not(.hide){position:absolute;display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;width:336px;padding:8px;border-radius:16px;z-index:8;pointer-events:auto;top:calc(80px + var(--sat));left:calc(66px + var(--sal))}
+#chatPop button{min-height:42px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.07);color:var(--ink);font:650 13px Inter,sans-serif}#chatPop button:active{transform:scale(.95)}
+#chatPop div{grid-column:1/-1;display:flex;gap:4px}#chatPop div button{flex:1;font-size:19px;padding:0}
+@media (orientation:portrait){body.touch #chatBtn:not(.hide){top:calc(246px + var(--sat));left:calc(12px + var(--sal))}body.touch #chatPop:not(.hide){grid-template-columns:1fr 1fr;width:236px;top:calc(246px + var(--sat));left:calc(64px + var(--sal))}}
+body.watching #chatBtn,body.watching #chatPop{display:none!important}
+body.touch #chatBtn:not(.hide)~#micBtn{margin-left:52px}
 .rtag.talk b{background:#9be38c;color:#0c1411}
 .rtag i{font-style:normal;font-size:22px;line-height:1;opacity:0;transform:translateY(6px);transition:opacity .2s,transform .2s;order:-1}
 .rtag.react i{opacity:1;transform:none}
@@ -685,6 +704,8 @@ body.portal { -webkit-user-select: none; user-select: none; }
 
 <div id="hud" class="hide">
   <div id="hudTL" class="glass"><div id="placeName"></div><div id="trailName"><span class="dif dn"></span><span>Freeride</span></div><div id="perfLine" class="hide" aria-live="off"></div></div>
+  <button id="chatBtn" class="glass hide" type="button" aria-label="Quick chat" aria-expanded="false" aria-controls="chatPop"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 5h16v11H10l-5 4v-4H4z"/></svg></button>
+  <div id="chatPop" class="glass hide" role="group" aria-label="Quick chat"></div>
   <button id="micBtn" class="glass hide" type="button" title="Mute or unmute (N)" aria-label="Mute your microphone"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/><path class="slash" d="M4 4l16 16"/></svg><span id="micWho"></span></button>
   <div id="hudTR">
     <button class="icon-btn" id="bTrails" title="Trails and lifts (T)" aria-label="Trails and lifts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 20l6-14 4 8 3-5 5 11z"/></svg></button>
@@ -710,7 +731,7 @@ body.portal { -webkit-user-select: none; user-select: none; }
     <div class="row"><button class="btn go" id="resChallenge">Challenge a friend</button><button class="btn" id="resAgain">Ride it again <kbd>R</kbd></button><button class="btn" id="resReplay">Watch replay <kbd>V</kbd></button><button class="btn hide" id="resDailyCal">Calendar</button><button class="btn" id="resClose">Close</button></div></div>
   <div id="count" class="hide"></div>
   <div id="peaks" aria-hidden="true"></div>
-  <div id="tags"></div>
+  <div id="tags"><div id="findZone"></div></div>
   <div id="achToast" class="glass"></div>
   <div id="watchBar" class="glass hide"><span id="wbText"></span><button class="btn sm" id="wbNext">Next rider</button><button class="btn go sm" id="wbRide">Back to riding</button></div>
   <div id="groupBanner" class="glass hide"><span id="gbText"></span><button class="btn go sm" id="gbJoin">Join</button><button class="btn sm" id="gbClose" aria-label="Dismiss">✕</button></div>
