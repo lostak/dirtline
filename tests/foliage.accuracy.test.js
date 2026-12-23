@@ -2,7 +2,7 @@
 // and labels use, and the window that keeps the rider in sight.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FOL, foliageLevels, coverOf, SPRUCE, spruceRadius, LEAFY, sphereDirs, inCrown, SEE_GLSL, WINDOW, setSee, seeHole, SEE, fernGeometry, shrubGeometry } from '../src/foliage.js';
+import { FOL, foliageLevels, coverOf, SPRUCE, spruceRadius, LEAFY, sphereDirs, inCrown, SEE_GLSL, WINDOW, setSee, seeHole, SEE, LOOK, wearFoliage, fernGeometry, shrubGeometry } from '../src/foliage.js';
 import { treeGeometries } from '../src/world.js';
 import { CROWN } from '../src/treeshade.js';
 
@@ -105,4 +105,16 @@ test('keeping the rider in sight: branches in the way dissolve, the forest besid
   setSee({ x: 0, y: 0, z: 0 }, null); assert.equal(seeHole([0, 0, -0.5]), 0);
   // the shader uses the same numbers
   for (const v of [WINDOW.IN, WINDOW.OUT, ...WINDOW.END, ...WINDOW.LENS, 1 - WINDOW.KEEP]) assert.ok(SEE_GLSL.includes(v.toFixed(2)), `${v}`);
+});
+
+test('flat sprays seen edge-on thin away; needles, fronds and bark never do', () => {
+  const sh = { uniforms: {}, vertexShader: '#include <common>\n#include <begin_vertex>', fragmentShader: '#include <common>\n#include <color_fragment>\n#include <normal_fragment_begin>' };
+  wearFoliage(sh);
+  const m = sh.fragmentShader.match(/if \(leafy > 0\.5 && vFol\.x < ([\d.]+) && vFol\.y > ([\d.]+)\) diffuseColor\.a \*= smoothstep\(([\d.]+), ([\d.]+), turnV\)/);
+  assert.ok(m); const [u, v, a, b] = m.slice(1).map(Number); assert.deepEqual([a, b], LOOK.EDGE_ON);
+  const hit = (q) => q.k === 1 && q.u < u && q.v > v;
+  assert.ok(verts(G.broadHero).filter((q) => q.k === 1).every(hit) && !verts(G.coniferHero).some(hit) && !verts(fernGeometry()).some(hit));
+  // only a spray within ~10 degrees of edge-on starts to go: a crown keeps its fullness
+  assert.ok(Math.asin(a) * 57.3 < 8 && Math.asin(b) * 57.3 < 20, 'edge-on only');
+  assert.ok(FOL.CUT > 0 && sh.fragmentShader.indexOf('turnV') < sh.fragmentShader.indexOf('seeDots(gl_FragCoord.xy)) diffuseColor.a'));
 });

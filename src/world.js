@@ -10,6 +10,7 @@ import { FARF } from './spires.js';
 import { spireGeometry, spireMaterial } from './farforest.js';
 import { SOIL_U, soilSum, dirtTint, easeSoil } from './soil.js';
 import { swardTexture, setGrain, growSward } from './sward.js';
+import { SWARD } from './sward-paint.js';
 import { TERRAIN_URL, IMAGERY, tileUrl, fetchTimeout } from './loader.js';
 import { cutsFor, tileBox } from './baked.js';
 import { Water, waterFromTile, tilesAround as waterTiles } from './water.js';
@@ -314,36 +315,40 @@ export const JUMP = { COLOR: [0.16, 0.1, 0.057], FOOT: [0.02, 0.15], RIB: 0.3 };
 export function jumpMaterial() {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.detailMap = { value: detailTexture() }; sh.uniforms.soilK = SOIL_U;
+    sh.uniforms.detailMap = { value: detailTexture() }; sh.uniforms.soilK = SOIL_U; sh.uniforms.swardMap = { value: swardTexture() };
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float fh;\nvarying vec4 vDirt;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvDirt = vec4(position, fh);');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vDirt;\nuniform sampler2D detailMap;\nuniform vec3 soilK;')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vDirt;\nuniform sampler2D detailMap, swardMap;\nuniform vec3 soilK;')
       .replace('#include <color_fragment>', `#include <color_fragment>
         diffuseColor.rgb *= soilK;
         {
           vec2 jp = vDirt.xz + vDirt.y * vec2(0.61, 0.47);
-          float a = texture2D(detailMap, jp * 0.13).r, b = texture2D(detailMap, jp * 0.57).r, c = texture2D(detailMap, jp * 2.3 + 0.3).r;
-          if (vDirt.w < mix(${JUMP.FOOT[0].toFixed(3)}, ${JUMP.FOOT[1].toFixed(3)}, smoothstep(0.3, 0.7, b * 0.25 + c * 0.35 + texture2D(detailMap, jp * 5.1 + 0.7).r * 0.4))) discard;
-          float stones = smoothstep(0.66, 0.74, c);
-          diffuseColor.rgb *= (0.45 + 0.42 * a + 0.38 * b + 0.34 * c) * mix(vec3(1.0), vec3(1.25, 1.3, 1.38), stones * 0.5);
+          // broad blotches, and the same painted earth as the trail (its grain at two sizes)
+          float a = texture2D(detailMap, jp * 0.13).r;
+          vec4 e1 = texture2D(swardMap, jp * ${(1 / SWARD.M).toFixed(4)}), e2 = texture2D(swardMap, mat2(0.8, -0.6, 0.6, 0.8) * jp * ${(TRAIL_GRAIN.BIG / SWARD.M).toFixed(4)});
+          if (vDirt.w < mix(${JUMP.FOOT[0].toFixed(3)}, ${JUMP.FOOT[1].toFixed(3)}, smoothstep(0.3, 0.7, e2.g * 0.25 + e1.g * 0.35 + texture2D(detailMap, jp * 5.1 + 0.7).r * 0.4))) discard;
+          diffuseColor.rgb *= (0.2 + 0.42 * a + 0.6 * e1.g + 0.6 * e2.g) * mix(vec3(1.0), vec3(1.25, 1.3, 1.38), max(e1.a, e2.a * 0.35) * 0.6);
           // damp, darker soil low down, dried paler on top
           diffuseColor.rgb *= mix(0.78, 1.1, smoothstep(0.1, 1.1, vDirt.w));
         }`);
   };
-  m.customProgramCacheKey = () => 'dirtline-jump2';
+  m.customProgramCacheKey = () => 'dirtline-jump3';
   return m;
 }
 
+// the trail's grain up close: K: how strong, PACKED: how much of it is ridden away on the line, BIG: the second look's
+// size, STONE: gravel against the dirt's own brightness (greyer, a little paler)
+export const TRAIL_GRAIN = { K: 0.75, PACKED: 0.55, BIG: 0.43, STONE: [1.42, 1.28, 1.1] };
 // trail surface: a worn riding line, pebbles, braking bumps and a ragged edge, all in the shader.
 // Each ribbon vertex carries trl = (metres from the centre line, metres along the trail, half width).
 export function trailMaterial() {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.wetP = WET_U; sh.uniforms.soilK = SOIL_U;
+    sh.uniforms.wetP = WET_U; sh.uniforms.soilK = SOIL_U; sh.uniforms.swardMap = { value: swardTexture() };
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 trl;\nvarying vec3 vTrl;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTrl = trl;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-        varying vec3 vTrl; uniform vec3 soilK;
+        varying vec3 vTrl; uniform vec3 soilK; uniform sampler2D swardMap;
         float tPud = 0.0, wetFlat = 1.0; vec2 tQ = vec2(0.0);
         ${WET_PARS}
         float th(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -356,11 +361,14 @@ export function trailMaterial() {
           vec2 q = vec2(lat, al);
           float fw = fwidth(al) + fwidth(lat);
           float near = 1.0 - smoothstep(0.08, 0.5, fw);
+          // the painted earth (src/sward-paint.js: crumbs, clods and gravel), seen twice at two sizes and turned, so it
+          // doesn't repeat down the trail; it roughens the edge too
+          vec4 e1 = texture2D(swardMap, q * ${(1 / SWARD.M).toFixed(4)}), e2 = texture2D(swardMap, mat2(0.8, -0.6, 0.6, 0.8) * q * ${(TRAIL_GRAIN.BIG / SWARD.M).toFixed(4)});
           // ragged edge: noise eats into the fade so the trail never ends in a ruler line
-          float edge = abs(lat) / hw + (tn(q * vec2(1.7, 0.9)) - 0.5) * 0.45 + (tn(q * 6.0) - 0.5) * 0.18 * near;
+          float edge = abs(lat) / hw + (tn(q * vec2(1.7, 0.9)) - 0.5) * 0.45 + (e1.g - 0.5) * 0.3 * near;
           // solid across the tread; the shoulder (built-up fill / cut bank) fades out toward natural ground
           float sh = max(abs(lat) - hw, 0.0) / ${TREAD.SH.toFixed(2)};
-          diffuseColor.a *= 1.0 - smoothstep(0.82, 1.18, edge) * (0.55 + 0.45 * smoothstep(0.1, 0.85, sh + (tn(q * 2.3) - 0.5) * 0.3));
+          diffuseColor.a *= 1.0 - smoothstep(0.82, 1.18, edge) * (0.55 + 0.45 * smoothstep(0.1, 0.85, sh + (e2.g - 0.5) * 0.4));
           diffuseColor.rgb *= 1.0 - 0.12 * smoothstep(0.0, 0.6, sh);
           // the riding line: darker, packed dirt that wanders a little
           float wob = (tn(vec2(al * 0.11, 3.7)) - 0.5) * hw * 0.5;
@@ -371,13 +379,12 @@ export function trailMaterial() {
           // braking bumps on the line, loose lighter dirt off it
           shade *= 1.0 + line * 0.06 * sin(al * 2.6 + tn(vec2(al * 0.5, 1.0)) * 3.0) * near;
           shade *= 1.0 + (1.0 - line) * 0.07;
-          // blotchy soil and scattered pebbles up close
-          shade *= 0.88 + 0.24 * tn(q * 0.8) * 0.6 + 0.24 * tn(q * 3.1) * 0.4;
-          vec2 pq = mat2(0.8, -0.6, 0.6, 0.8) * q * 6.0;
-          vec2 cell = floor(pq); float pk = th(cell), sz = 0.08 + 0.1 * th(cell + 11.0);
-          float peb = step(0.9, pk) * (1.0 - smoothstep(sz * 0.6, sz, length(fract(pq) - 0.5 - (vec2(th(cell + 7.0), th(cell + 3.0)) - 0.5) * 0.6)));
-          vec3 stone = diffuseColor.rgb * (1.25 + 0.35 * th(cell + 5.0));
-          diffuseColor.rgb = mix(diffuseColor.rgb * shade, stone, peb * near * (1.0 - line * 0.7));
+          // blotchy soil and its grain: ridden smooth on the line, loose beside it
+          shade *= 0.88 + 0.24 * tn(q * 0.8);
+          float loose = 1.0 - ${TRAIL_GRAIN.PACKED.toFixed(2)} * line, gv = max(e1.a, e2.a * 0.35) * loose;
+          shade *= 1.0 + ${TRAIL_GRAIN.K.toFixed(2)} * loose * (e1.g + e2.g - 1.0);
+          float dl = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dl) * vec3(${TRAIL_GRAIN.STONE.map((v) => v.toFixed(2)).join(', ')}), gv * 0.6) * shade;
           // rain: darker wet dirt; the riding line's ruts hold puddles (patchy, along the line)
           diffuseColor.rgb *= 1.0 - ${(1 - RAIN.DARK).toFixed(2)} * wetP.x;
           float pn = tn(vec2(al * 0.16, lat * 0.7 + 3.1)) * 0.7 + tn(q * vec2(0.9, 1.6)) * 0.3;
@@ -405,7 +412,7 @@ export function trailMaterial() {
         ${WET_SHEEN}
         #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'dirtline-trail3';
+  m.customProgramCacheKey = () => 'dirtline-trail4';
   return m;
 }
 
