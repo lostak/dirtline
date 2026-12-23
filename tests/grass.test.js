@@ -264,3 +264,19 @@ test('on a slope a tuft leans most of the way out from it, so the sun lights bot
   for (const e of at({ x: 0, y: 1, z: 0 })) assert.ok(e[1] > 0.99999);
   const n = { x: 0.5, y: Math.sqrt(0.75), z: 0 }; for (const e of at(n)) { const tilt = Math.atan2(e[0], e[1]) / (Math.PI / 6); assert.ok(Math.abs(tilt - LEAN) < 0.08 && Math.abs(e[2]) < 1e-5, `${tilt}`); }
 });
+
+// ---------- the third ring ----------
+import { YONDER } from '../src/grass.js';
+test('a third ring of broad tufts carries the grass on past 110 m: no gap, no line, no more triangles than the second', () => {
+  for (const name of ['low', 'medium', 'high']) {
+    const g = grown(name), y = g.beyond.beyond, d = spots(y).map(([x, z]) => Math.hypot(x - 64, z - 64)), B = BEYOND[name].R, R = YONDER[name].R; assert.equal(y.beyond, null); assert.ok(R > 110 && y.from.value === B - 8);
+    assert.ok(Math.min(...d) >= B - 10.5 - 1e-6 && Math.max(...d) <= R + 2.5 + 1e-6); for (let a = B - 4; a < R - 10; a += 10) assert.ok(d.filter((v) => v >= a && v < a + 10).length > 20, `${name}: bare at ${a} m`);
+    const tris = (m) => m.count * m.geometry.attributes.position.count / 3; assert.ok(tris(y.mesh) < tris(g.beyond.mesh) * 1.35, `${name}: ${tris(y.mesh)} against ${tris(g.beyond.mesh)}`);
+    const clamp = (v) => Math.min(1, Math.max(0, v)); for (let m = B - 10; m < B + 4; m += 0.25) assert.ok(clamp((B - m) / 6) + clamp((m - y.from.value) / 8) > 0.6, `at ${m} m`);
+    g.clear(); assert.equal(y.mesh, null);
+  }
+});
+test('far grass is lit once a corner, and by the helmet lamp as well', () => {
+  const s = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader }; grown('low').beyond.mat.onBeforeCompile(s);
+  assert.match(s.vertexShader, /vLit \+= vec3\([^)]*\) \* \(lampP\.w \* lampBeam\(lampV, lampD2\)/); assert.match(s.vertexShader, /treeShade\(litP\)/); assert.ok(!s.fragmentShader.includes('#include <lights_fragment_begin>') && s.fragmentShader.includes('* vLit'));
+});

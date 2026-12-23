@@ -2,7 +2,7 @@
 // never on a trail, jump, lake or cliff; deterministic; cheap enough for phones.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { plantUnder, fernOdds, shrubOdds, PLANT, UNDER, C } from '../src/understory.js';
+import { plantUnder, fernOdds, shrubOdds, heathOdds, PLANT, UNDER, C } from '../src/understory.js';
 import { fernGeometry, shrubGeometry } from '../src/foliage.js';
 
 // a world: canopy by a function, flat ground at y, a straight trail along z = 0 (width 1.2) unless none
@@ -30,10 +30,10 @@ test('odds: ferns need shade and give out up high; shrubs favour forest edges an
   assert.ok(shrubOdds(0.7, 0.3) < shrubOdds(0.7, 1.5), 'the shoulder itself is not brush');
 });
 
-test('a forest floor gets ferns at its density; an open meadow gets none', () => {
+test('a forest floor gets ferns at its density; an open meadow none, and few shrubs', () => {
   const forest = count(world({ trail: false })), meadow = count(world({ canopy: () => 0, trail: false }));
   assert.ok(Math.abs(forest.ferns - PLANT.FERN) < 0.05, `ferns per site ${forest.ferns.toFixed(3)}`);
-  assert.equal(meadow.f + meadow.s, 0);
+  assert.equal(meadow.f, 0); assert.ok(meadow.shrubs > 0.01 && meadow.shrubs < PLANT.HEATH * PLANT.LUSH, `shrubs per site ${meadow.shrubs.toFixed(3)}`);
   // forest edge (half cover): more shrubs, fewer ferns than deep forest
   const edge = count(world({ canopy: () => PLANT.EDGE_AT, trail: false }));
   assert.ok(edge.shrubs > forest.shrubs * 3 && edge.ferns < forest.ferns, `edge shrubs ${edge.shrubs.toFixed(3)} vs ${forest.shrubs.toFixed(3)}`);
@@ -89,4 +89,11 @@ test('fern and shrub sizes: knee-to-waist high, about as wide as tall', () => {
     assert.ok(b.max.x - b.min.x > 1.0 && b.max.x - b.min.x < 2.2, `width ${b.max.x - b.min.x}`);
     assert.ok(b.min.y > -0.2, 'nothing deep under the ground');
   }
+});
+
+test('open slopes: shrubs in drifts, several times as many on bare soil as on green meadow, none under trees', () => {
+  const on = (bare, canopy = () => 0) => count({ ...world({ canopy, trail: false }), bareAt: () => bare }).shrubs, soil = on(1), green = on(0);
+  assert.ok(soil > green * 3 && soil > 0.15 && soil < PLANT.HEATH, `soil ${soil.toFixed(3)}, green ${green.toFixed(3)}`);
+  let lo = 1, hi = 0; for (let x = 0; x < 400; x += 4) for (let z = 0; z < 400; z += 4) { const o = heathOdds(0, 1, x, z); lo = Math.min(lo, o); hi = Math.max(hi, o); } assert.ok(lo === 0 && hi > PLANT.HEATH * 0.95);
+  assert.equal(heathOdds(PLANT.HEATH_TOP, 1, 5, 5), 0); assert.ok(count(world({ trail: true, canopy: () => 0 })).pts.every((p) => Math.abs(p[1]) - 0.6 >= PLANT.TRAIL_GAP - 1e-3));
 });

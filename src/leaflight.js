@@ -7,6 +7,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { CLOUD_GLSL } from './cloudshade.js';
 import { TERRAIN_GLSL } from './terrainshade.js';
 import { TREE_GLSL } from './treeshade.js';
+import { LAMP } from './night.js';
 
 const swap = (s, a, b) => { if (!(a instanceof RegExp ? a.test(s) : s.includes(a))) throw new Error(`leaf light: ${a} is not in the shader any more`); return s.replace(a, b); };
 export function leafLight(sh) {
@@ -24,21 +25,25 @@ ${CLOUD_GLSL}${TERRAIN_GLSL}${TREE_GLSL}`), '#include <fog_vertex>', `#include <
 // For what is small on the screen and faces one way (a tree of the far forest): all of its light worked out at the
 // corners, three's own sums (sky, sun, cloud and mountain shade) with nothing left to do for a pixel but multiply.
 // (the shades' own code comes with three's lights_pars_begin: src/cloudshade.js, src/terrainshade.js)
-// Lambert, no shadows or lamps. Needs objectNormal in the vertex shader; the pixels' own steps in between are taken out.
-// tree: it lies in the trees' own shade (what is on the forest's floor)
-export function lightOnce(sh, tree = false) {
+// Lambert, no shadow maps. Needs objectNormal in the vertex shader; the pixels' own steps in between are taken out.
+// near: what stands among the trees and in the reach of the rider's helmet lamp (src/night.js) has their shade and its light too
+export function lightOnce(sh, near = false) {
   sh.vertexShader = swap(swap(sh.vertexShader, '#include <common>', `#include <common>
 #include <lights_pars_begin>
 varying vec3 vLit;`), '#include <fog_vertex>', `#include <fog_vertex>
   {
-    vec3 litP = (vec4(mvPosition.xyz, 0.0) * viewMatrix).xyz + cameraPosition, litN = normalize(transformedNormal); vLit = ambientLightColor;${tree ? ' vec2 litT = treeShade(litP);' : ''}
+    vec3 litP = (vec4(mvPosition.xyz, 0.0) * viewMatrix).xyz + cameraPosition, litN = normalize(transformedNormal); vLit = ambientLightColor;${near ? ' vec2 litT = treeShade(litP);' : ''}
     #if NUM_HEMI_LIGHTS > 0
       for (int i = 0; i < NUM_HEMI_LIGHTS; i++) vLit += getHemisphereLightIrradiance(hemisphereLights[i], litN);
     #endif
-    ${tree ? 'vLit *= litT.y;' : ''}
+    ${near ? 'vLit *= litT.y;' : ''}
     #if NUM_DIR_LIGHTS > 0
-      for (int i = 0; i < NUM_DIR_LIGHTS; i++) vLit += directionalLights[i].color * max(dot(litN, directionalLights[i].direction), 0.0) * (cloudShade(litP) * terrainShade(litP)${tree ? ' * litT.x' : ''});
+      for (int i = 0; i < NUM_DIR_LIGHTS; i++) vLit += directionalLights[i].color * max(dot(litN, directionalLights[i].direction), 0.0) * (cloudShade(litP) * terrainShade(litP)${near ? ' * litT.x' : ''});
     #endif
+    ${near ? `if (lampP.w > 0.0) {
+      vec3 lampV = litP - lampP.xyz; float lampD2 = dot(lampV, lampV);
+      vLit += vec3(${LAMP.COLOR.map((v) => v.toFixed(5)).join(', ')}) * (lampP.w * lampBeam(lampV, lampD2) * max(dot(litN, -normalize((viewMatrix * vec4(lampV, 0.0)).xyz)), 0.0));
+    }` : ''}
     vLit *= RECIPROCAL_PI;
   }`);
   const a = sh.fragmentShader.indexOf('#include <normal_fragment_begin>'), end = '#include <lights_fragment_end>', b = sh.fragmentShader.indexOf(end);

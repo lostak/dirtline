@@ -3,13 +3,13 @@
 // steppe is the shrubs dotting it as far as you can see. The same shrubs stand here, on the same spots, as small leafy
 // outlines turned to the camera: each comes up as the full one goes down. One draw call; light and haze at the corners.
 import * as THREE from '../vendor/three.module.min.js';
-import { Understory, UNDER, plantUnder, sageColor } from './understory.js';
+import { Understory, UNDER, plantUnder, sageColor, shrubColor } from './understory.js';
 import { inView, viewOf, TURN } from './grass.js';
 import { juniperShare } from './climate.js';
 import { lightOnce, hazeOnce } from './leaflight.js';
 
 // R: how far they stand (m), MAX: how many are drawn at most
-export const SCRUB = { low: { R: 130, MAX: 1400 }, medium: { R: 190, MAX: 3000 }, high: { R: 260, MAX: 6000 } };
+export const SCRUB = { low: { R: 170, MAX: 1400 }, medium: { R: 190, MAX: 3000 }, high: { R: 260, MAX: 6000 } };
 export const CHUNK = 32, FADE = 25;   // m: planted in squares of; they shrink into the ground over the last of the way
 // a shrub's outline, unit size: [across, up, how light], from the foot on one side over the top to the other, round a dark
 // heart. Leafy, so no two edges line up; a mirrored one looks like another shrub.
@@ -34,10 +34,10 @@ export function scrubMaterial(U) {
         float size = at.w * clamp((camD - scrubR.x + 8.0) / 8.0, 0.0, 1.0) * clamp((scrubR.y - camD) / ${FADE.toFixed(1)}, 0.0, 1.0);
         vec3 transformed = at.xyz + (across * position.x * look.a + vec3(0.0, position.y, 0.0)) * size;
         vScrub = look.rgb * shade;`);
-    lightOnce(sh); hazeOnce(sh);
+    lightOnce(sh, true); hazeOnce(sh);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vScrub;').replace('#include <color_fragment>', 'diffuseColor.rgb = vScrub;');
   };
-  m.customProgramCacheKey = () => 'dirtline-scrub';
+  m.customProgramCacheKey = () => 'dirtline-scrub2';
   return m;
 }
 // how the full shrub's leaves come out on the whole (linear), before its own tint
@@ -47,7 +47,7 @@ export const LEAVES = [0.105, 0.142, 0.047];
 export function scrubChunk(w, ci, cj, S) {
   const { shrubs, incomplete } = plantUnder(w, ci, cj, S, CHUNK, true), n = shrubs.length / 6, at = new Float32Array(n * 4), look = new Float32Array(n * 4), c = [0, 0, 0];
   for (let i = 0; i < n; i++) {
-    const [x, y, z, sc, yaw, t] = shrubs.subarray(i * 6, i * 6 + 6); sageColor(t % 1, c);
+    const [x, y, z, sc, yaw, t] = shrubs.subarray(i * 6, i * 6 + 6); if (t >= 1) sageColor(t % 1, c); else shrubColor(t, c);
     at.set([x, y - 0.08, z, sc], i * 4); look.set([LEAVES[0] * c[0], LEAVES[1] * c[1], LEAVES[2] * c[2], yaw > Math.PI ? 1 : -1], i * 4);
   }
   return { at, look, n, incomplete };
@@ -68,7 +68,6 @@ export class Scrub {
   clear() { if (this.mesh) { this.scene.remove(this.mesh); this.mesh.geometry.dispose(); this.mesh.material.dispose(); this.mesh = null; } this.reset(); }
   update(world, x, z, budgetMs = 1, camera = null) {
     if (!this.q || !world || !world.index || !world.dryAt) return;
-    if (!(juniperShare(world.dryAt(x, z)) > 0)) { if (this.chunks.size) this.reset(); return; }
     if (!this.mesh) this.build();
     const t0 = performance.now(), R = this.q.R, reach = R + CHUNK * 0.75, near = this.U.value.x - 8, want = [], K = CHUNK;
     for (let cj = Math.floor((z - reach) / K); cj <= Math.floor((z + reach) / K); cj++) for (let ci = Math.floor((x - reach) / K); ci <= Math.floor((x + reach) / K); ci++) {

@@ -8,6 +8,7 @@ import { juniperShare } from './climate.js';
 import { photoAlbedo } from './phototrue.js';
 import { BRIDGE } from './bridges.js';
 import { wind } from './world.js';
+import { lightOnce, hazeOnce } from './leaflight.js';
 
 // R: radius around the camera, S: grid spacing, bloom: share of the flowers (each costs three tufts). Built in 16 m chunks that are cached, so moving only builds
 // the new chunks at the leading edge (a few per frame, on a time budget); the fade-out happens on the GPU.
@@ -17,8 +18,11 @@ const C = 16;
 // blades. From the saddle the ground out there is seen edge-on, where a photo is a flat lawn and only what stands up
 // shows. It comes up as the near tufts go down (IN: m over which), on the same clearings, with no flowers.
 export const BEYOND = { low: { R: 48, S: 0.92, wide: 1.6, C: 24 }, medium: { R: 78, S: 0.95, wide: 1.3, C: 32 }, high: { R: 96, S: 0.9, wide: 1, C: 32 } };
+// ... and a third, to where a tuft is a few pixels high: few and broad (size: times as large), so that an open slope across
+// the way has something standing on it and not only its photo, a pale smear when seen edge-on
+export const YONDER = { low: { R: 118, S: 2.2, wide: 2.2, size: 1.9, C: 40 }, medium: { R: 170, S: 2.2, wide: 1.8, size: 2, C: 44 }, high: { R: 210, S: 2.0, wide: 1.5, size: 2, C: 44 } };
 export const RINGS = QUALITY;
-const IN = 8;
+const IN = 8, LAID = [QUALITY, BEYOND, YONDER];
 // under tree canopy (world.canopyAt, from the imagery) the floor is needles and shade, not meadow: tufts thin
 // out to UNDER of their open-ground count at full canopy and turn toward the duff colour
 export const UNDER = 0.3;
@@ -139,7 +143,7 @@ function grassMaterial(radius, flower = false, from = null) {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   m.onBeforeCompile = (sh) => {
     // a blade or petal is lit from above whichever side you see
-    sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'));
+    if (!from) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'));
     sh.uniforms.uWind = wind; sh.uniforms.uR = radius; if (from) sh.uniforms.uIn = from;
     if (flower) {
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float petal;')
@@ -158,8 +162,9 @@ function grassMaterial(radius, flower = false, from = null) {
         #endif`);
     // a flower's geometry is unit height (the instance scales it), so its sway is set for a ~12 cm nod at the head
     if (flower) sh.vertexShader = sh.vertexShader.replace('transformed.y * transformed.y * 0.9', `transformed.y * transformed.y * ${FLOWER_SWAY}`);
+    if (from) { lightOnce(sh, true); hazeOnce(sh); }   // (out there a blade is a few pixels: one light, one haze a corner)
   };
-  m.customProgramCacheKey = () => (flower ? 'dirtline-flower' : from ? 'dirtline-grass-beyond' : 'dirtline-grass');
+  m.customProgramCacheKey = () => (flower ? 'dirtline-flower' : from ? 'dirtline-grass-beyond2' : 'dirtline-grass');
   return m;
 }
 
@@ -180,23 +185,23 @@ export function viewOf(camera) {
 }
 
 export class Grass {
-  // far: this is the ring beyond (made by the near one, which hands on whatever it is told)
-  constructor(scene, far = false) {
+  // far: 1 the ring beyond, 2 the third (each made by the one before, which hands on whatever it is told)
+  constructor(scene, far = 0) {
     this.scene = scene; this.mesh = null; this.q = null; this.geos = {}; this.geo = null; this.far = far; this.radius = { value: 20 }; this.from = { value: 0 }; this.mat = grassMaterial(this.radius, false, far ? this.from : null);
-    this.beyond = far ? null : new Grass(scene, true);
+    this.beyond = far < 2 ? new Grass(scene, far + 1) : null;
     this.fgeos = far ? [] : FLOWERS.SHAPES.map(flowerGeometry); this.fmat = grassMaterial(this.radius, true); this.flowers = null;
     this.chunks = new Map(); this.cx = Infinity; this.cz = Infinity; this.dirty = false; this.view = null;
   }
   setQuality(name) {
-    const q = (this.far ? BEYOND : QUALITY)[name] || null;
+    const q = LAID[this.far][name] || null;
     if (q === this.q) return;
     this.q = q; this.clear();
     if (this.beyond) this.beyond.setQuality(name);
     if (!q) return;
     this.radius.value = q.R; this.geo = this.geos[name] || (this.geos[name] = (this.far ? clumpGeometry : tuftGeometry)(q.wide));
-    if (this.far) { this.near = QUALITY[name]; this.from.value = this.near.R - IN; }
+    if (this.far) { this.near = QUALITY[name]; this.from.value = LAID[this.far - 1][name].R - IN; }
     const max = Math.ceil(Math.PI * ((q.R + (q.C || C)) / q.S) ** 2 * 0.72);
-    this.mesh = new THREE.InstancedMesh(this.geo, this.mat, max);
+    this.mesh = new THREE.InstancedMesh(this.geo, this.mat, max); this.mesh.name = ['grass', 'grass beyond', 'grass yonder'][this.far];
     this.mesh.count = 0; this.mesh.frustumCulled = false; this.mesh.castShadow = false; this.mesh.receiveShadow = false;
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.setColorAt(0, new THREE.Color(1, 1, 1));
@@ -246,7 +251,7 @@ export class Grass {
       c.setRGB(...(own || tint).map((v) => v / 255), THREE.SRGBColorSpace);
       if (own) { const w = coverOf(c.r, c.g, c.b); if (hash(i - 47, j + 83) > w.veg * STAND.veg + w.soil * STAND.soil + w.stone * STAND.stone + w.litter * STAND.litter) continue; dry = Math.max(1 - w.veg, steppe * 0.6) * 0.8; }
       if (steppe > 0 && hash(i + 61, j - 29) < steppe * (1 - STEPPE)) continue;
-      const sc = 0.75 + h1 * 0.6;
+      const sc = (0.75 + h1 * 0.6) * (this.q.size || 1);
       q.setFromAxisAngle(up, h2 * 6.283).premultiply(tq.setFromUnitVectors(up, nv.set(nr.x * LEAN, 1 + (nr.y - 1) * LEAN, nr.z * LEAN).normalize()));
       s.set(sc, sc * (0.8 + h2 * 0.6), sc); p.set(gx, world.ground(gx, gz) - 0.03, gz);
       m.compose(p, q, s); mat.push(...m.elements);
