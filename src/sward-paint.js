@@ -66,18 +66,20 @@ function matter(N, blades, stones) {
 export function relight(H, N, light = NOON) {
   const [lx, ly, lz, sharp] = light, flat = Math.hypot(lx, lz) || 1e-6, tan = Math.max(RELIEF.LOW, Math.max(0, ly) / flat), l = Math.hypot(1, tan), X = lx / flat / l, Z = lz / flat / l, Y = tan / l, M = SWARD.M / N, sun = RELIEF.SUN * sharp, sky = 1 - sun;
   const S = new Float32Array(N * N), m = N - 1, two = !(N & m), w = two ? (v) => v & m : (v) => ((v % N) + N) % N, way = [];
-  for (let k = 1; k <= RELIEF.STEPS * N / 512; k++) { const x = Math.round(lx / flat * k), y = Math.round(lz / flat * k); if (x || y) way.push([x, y, Math.hypot(x, y) * M * tan]); }
+  let top = 0; for (let i = 0; i < H.length; i++) if (H[i] > top) top = H[i];
+  for (let k = 1; k <= RELIEF.STEPS * N / 512; k++) { const x = Math.round(lx / flat * k), y = Math.round(lz / flat * k); if (x || y) way.push(x, y, Math.hypot(x, y) * M * tan); }
+  const W = Float64Array.from(way);
   for (let y = 0; y < N; y++) { const up = w(y + 1) * N, dn = w(y - 1) * N, row = y * N; for (let x = 0; x < N; x++) {
     const i = row + x, h = H[i], gx = (H[row + w(x + 1)] - H[row + w(x - 1)]) / (2 * M), gy = (H[up + x] - H[dn + x]) / (2 * M), n = 1 / Math.sqrt(1 + gx * gx + gy * gy);
     let d = Math.min(RELIEF.MAX, Math.max(0, (Y - gx * X - gy * Z) * n / Y)), hid = 0;
-    if (d > 0) for (const [dx, dy, rise] of way) { const over = H[w(y + dy) * N + w(x + dx)] - h - rise; if (over > hid) hid = over; }
+    if (d > 0) for (let k = 0; k < W.length && h + W[k + 2] < top; k += 3) { const over = H[w(y + W[k + 1]) * N + w(x + W[k])] - h - W[k + 2]; if (over > hid) hid = over; }
     d *= 1 - Math.min(1, hid / (M * 0.6)); S[i] = sky * (0.5 + 0.5 * n) + sun * d;   // (hid: soft over half a pixel's height)
   } }
   return S;
 }
 export function paintSward(N = SWARD.SIZE, blades = SWARD.BLADES, stones = SWARD.STONES, light = NOON) {
   const { R, G, B, A, HG, HS } = matter(N, blades, stones), n2 = N * N, SG = relight(HG, N, light), SS = relight(HS, N, light);
-  const out = new Uint8Array(n2 * 4), RL = R.map((v, i) => v * SG[i]), GL = G.map((v, i) => v * SS[i]);
+  const out = new Uint8Array(n2 * 4), RL = new Float32Array(n2), GL = new Float32Array(n2); for (let i = 0; i < n2; i++) { RL[i] = R[i] * SG[i]; GL[i] = G[i] * SS[i]; }
   [[RL, 0], [GL, 1], [B, 2]].forEach(([F, c]) => {   // each channel averages a half after clipping (a few rounds settle it)
     let shift = 0; for (let k = 0; k < 6; k++) { let s = 0; for (let i = 0; i < n2; i++) s += Math.min(1, Math.max(0, F[i] + shift)); shift += 0.5 - s / n2; }
     for (let i = 0; i < n2; i++) out[i * 4 + c] = Math.round(Math.min(1, Math.max(0, F[i] + shift)) * 255);
