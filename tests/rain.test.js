@@ -75,7 +75,7 @@ test('ground, trails and water read the one shared weather array', async () => {
   // the ground material builds a canvas texture (no DOM here): check its source instead
   const world = await src('world.js');
   assert.ok(world.includes('sh.uniforms.wetP = WET_U;') && world.includes("diffuseColor.rgb *= 1.0 - ${(1 - RAIN.DARK).toFixed(2)} * wetP.x;\n        float wetFlat"));
-  assert.ok(world.includes(".replace('#include <opaque_fragment>', WET_SKY + WET_SHEEN + '#include <opaque_fragment>')"));
+  assert.ok(world.includes(".replace('#include <opaque_fragment>', WET_SKY + WET_SHEEN + (sea ?"));
   // rings only show while it rains (scaled by wetP.y)
   assert.ok(R.WET_PARS.includes('return g * wetP.y;'));
   void THREE;
@@ -132,10 +132,10 @@ test('everything outdoors gets wet: rocks, logs, jumps, bridges, roads and roofs
   // the darkening lands AFTER the material's own colour code (the road shader sets diffuseColor outright)
   const road = roadMaterial(), sh = lambert(); road.onBeforeCompile(sh);
   const f = sh.fragmentShader, dark = f.indexOf(`diffuseColor.rgb *= 1.0 - ${(1 - WET_LOOK.asphalt[0]).toFixed(2)} * wetP.x;`);
-  assert.ok(dark > f.indexOf('diffuseColor.rgb = c;') && dark < f.indexOf('#include <alphamap_fragment>'));
+  assert.ok(dark > f.indexOf('diffuseColor.rgb = mix(c,') && dark < f.indexOf('#include <alphamap_fragment>'));
   assert.ok(f.indexOf('wetFlatG') < f.indexOf('#include <opaque_fragment>') && f.includes(`${WET_LOOK.asphalt[1].toFixed(2)} * wetFres(`));
   assert.equal(sh.uniforms.wetP.value, WET);
-  assert.equal(road.customProgramCacheKey(), `dl-road-1|wet${WET_LOOK.asphalt[0]}/${WET_LOOK.asphalt[1]}`, 'its own program, not shared with dry roads');
+  assert.equal(road.customProgramCacheKey(), `dl-road-2|wet${WET_LOOK.asphalt[0]}/${WET_LOOK.asphalt[1]}`, 'its own program, not shared with dry roads');
   const fac = facadeMaterial(), fs = lambert(); fac.onBeforeCompile(fs);
   assert.ok(fs.fragmentShader.includes('uniform float uLit;') && fs.fragmentShader.includes('wetP.x'), 'facade code kept, wet added');
   // plain materials: two different looks never share a program

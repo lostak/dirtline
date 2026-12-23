@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
 import { planBridges, resolveBridge, deckY, Bridges, BRIDGE, box, bridgeMesh, pieces, TOP_EDGES } from '../src/bridges.js';
+import { Roads } from '../src/roads.js';
 import { TestTerrain } from '../src/terrain.js';
 
 const trail = (pts, kind = 'mtb', width = 1.3, name = 'Creek Run') => ({ name, kind, width, pts: pts.map(([x, z]) => ({ x, z })) });
@@ -144,7 +145,7 @@ test('bridge meshes: boxes face out; planks, ramps, abutments; rails on long bri
 
 // ---------- jumps and berms keep off the creeks ----------
 import { inTheWay, CLEAR_STEP } from '../src/bridges.js';
-import { FeatureIndex, featureHeight } from '../src/trails.js';
+import { TrailIndex, FeatureIndex, featureHeight } from '../src/trails.js';
 import { World } from '../src/world.js';
 const jump = (x, z) => ({ kind: 'table', x, z, dx: 0, dz: 1, len: 9.5, ramp: 3.5, halfW: 1.4, h: 1.1 });
 
@@ -159,9 +160,15 @@ test('a jump on a deck or across a creek goes; one beside them, or by a ditch in
 
 test('the world rides and draws without them, and gets them back with another plan', () => {
   const keep = jump(0, 60), drop = jump(0, 10), P = { featureList: [drop, keep], features: new FeatureIndex([drop, keep]) };
-  const w = Object.create(World.prototype); Object.assign(w, { trails: [trail([[0, -20], [0, 90]])], planned: P, featureList: P.featureList, features: P.features, terrain: {}, water: { lines: [creek([[-30, 10], [30, 10]])] }, bridges: new Bridges(new THREE.Group()), detail: { near: () => [], drop() {} } });
+  const w = Object.create(World.prototype); Object.assign(w, { trails: [trail([[0, -20], [0, 90]])], planned: P, featureList: P.featureList, features: P.features, terrain: {}, water: { lines: [creek([[-30, 10], [30, 10]])] }, bridges: new Bridges(new THREE.Group()), roads: new Roads(new THREE.Group()), detail: { items: [{ x: 0, z: 60 }, { x: 0, z: 80 }], near: () => [], drop(a) { this.gone = a; }, height: () => 0 } });
   w.planCrossings(false); assert.deepEqual(w.featureList, [keep]); assert.equal(w.terrain.features, w.features); assert.equal(w.features.height(0, 10), 0); assert.ok(w.features.height(0, 60) > 0.3); assert.equal(P.featureList.length, 2, 'the plan itself is kept');
   w.water.lines = []; w.planCrossings(false); assert.equal(w.features, P.features); assert.equal(w.featureList, P.featureList);
+  // a road takes the jump on it, and the rock
+  w.roads.set([{ cls: 'minor', w: 5.5, paved: true, bridge: false, lined: false, pts: [[-40, 60], [40, 60]] }]); w.planCrossings(false);
+  assert.deepEqual(w.featureList, [drop]); assert.deepEqual(w.detail.gone, [w.detail.items[0]]); assert.ok(w.roads.dirty);
+  // tarmac under the tyres where the trail goes over it, and it is still the trail
+  w.index = new TrailIndex(w.trails); const on = w.surface(0, 60), off = w.surface(0, 30); assert.ok(on.onTrail && on.paved && on.rough < 0.1 && on.trail === w.trails[0]); assert.ok(off.onTrail && !off.paved);
+  assert.equal(w.trailDirt(0, 60), 1); assert.equal(w.trailDirt(12, 60), 0); assert.ok(w.trailDirt(3, 60) > 0.2 && w.trailDirt(3, 60) < 0.9);
 });
 
 import { deckGrade } from '../src/bridges.js';

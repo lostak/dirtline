@@ -82,6 +82,22 @@ export function inTheWay(index, list, lines, built) {
   return [...out];
 }
 
+// The same for roads (src/roads.js RoadIndex), but not those on a bridge overhead: nobody builds a jump on the tarmac
+export function onRoads(features, roads, built, step = 0.8) {
+  const out = [];
+  for (const f of features) {
+    const R = f.len / 2 + f.halfW + 2;
+    if (!roads.at(f.x, f.z, R)) continue;
+    let hit = false;
+    for (let x = f.x - R; x <= f.x + R && !hit; x += step) for (let z = f.z - R; z <= f.z + R; z += step) {
+      if (!((x - f.x) ** 2 + (z - f.z) ** 2 <= R * R)) continue;
+      const r = roads.at(x, z, 0.3); if (r && !r.bridge && built(f, x, z) > 0.03) { hit = true; break; }
+    }
+    if (hit) out.push(f);
+  }
+  return out;
+}
+
 // Deck heights for a bridge from the trail (base) at its ends and the creek bed (ground) under its middle;
 // false while that ground isn't loaded. Sets b.ya, b.yb (deck top at the ends) and b.arch.
 export function resolveBridge(b, base, ground) {

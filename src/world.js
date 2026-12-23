@@ -7,6 +7,7 @@ import { Terrain } from './terrain.js';
 import { buildGrid, buildAdaptive } from './grid.js';
 import { COVER_G } from './decode.js';
 import { FARF } from './spires.js';
+import { coastal, SEA } from './heights.js';
 import { spireGeometry, spireMaterial, growCards } from './farforest.js';
 import { SOIL_U, soilSum, dirtTint, easeSoil } from './soil.js';
 import { swardTexture, setGrain, growSward } from './sward.js';
@@ -15,10 +16,10 @@ import { TERRAIN_URL, IMAGERY, tileUrl, fetchTimeout } from './loader.js';
 import { cutsFor, tileBox } from './baked.js';
 import { leafyShare, regionAt, winterOf, pinesAt } from './woods.js';
 import { leafLight } from './leaflight.js';
-import { Water, waterFromTile, tilesAround as waterTiles } from './water.js';
+import { Water, waterFromTile, tilesAround as waterTiles, SEA_GLSL } from './water.js';
 import { Buildings, buildingsFromTile } from './buildings.js';
-import { Bridges, planBridges, inTheWay, BRIDGE } from './bridges.js';
-import { Roads, roadsFromTile } from './roads.js';
+import { Bridges, planBridges, inTheWay, onRoads, BRIDGE } from './bridges.js';
+import { Roads, roadsFromTile, ROAD_U, yellowLines, growTar } from './roads.js';
 import { tileTemplate } from './osmtiles.js';
 import { decodeTile } from './mvt.js';
 import { loadPeaks, PEAKS } from './peaks.js';
@@ -106,22 +107,25 @@ export const SINK = { NEAR: 0.35, PER_M: 0.1, MAX: 4 };
 export const sinkAt = (d) => Math.min(SINK.MAX, SINK.NEAR + SINK.PER_M * d);
 const SINK_GLSL = `
   { float gd = length(mvPosition.xyz), gs = min(${SINK.MAX.toFixed(1)}, ${SINK.NEAR.toFixed(2)} + ${SINK.PER_M.toFixed(2)} * gd); gl_Position.z -= projectionMatrix[3][2] * gs / (gd + gs); }`;
-export function groundMaterial(hole, cover = false) {
+// sea: { level, horizon, zenith } where the far land takes in the sea: what is level at that height to the centimetre
+// (or a little lower, and blue in the photo: shallows) is open water (src/water.js farSea), out to the horizon
+export function groundMaterial(hole, cover = false, sea = null) {
   const m = new THREE.MeshLambertMaterial({ map: placeholder });
   if (cover) m.defines = { GROUND_COVER: '' };
   m.userData.hole = hole || null;
   m.onBeforeCompile = (sh) => {
     sh.uniforms.detailMap = { value: detailTexture() }; sh.uniforms.swardMap = { value: swardTexture() };
     sh.uniforms.hole = hole || { value: new THREE.Vector4(1, 1, -1, -1) };
-    sh.uniforms.wetP = WET_U; sh.uniforms.meadowK = MEADOW_U;
+    sh.uniforms.wetP = WET_U; sh.uniforms.meadowK = MEADOW_U; if (sea) { sh.uniforms.uHorizon = sea.horizon; sh.uniforms.uZenith = sea.zenith; }
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWorldP = (modelMatrix * vec4(transformed, 1.0)).xyz;')
       .replace('#include <project_vertex>', '#include <project_vertex>' + SINK_GLSL);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;\nuniform sampler2D detailMap;\nuniform sampler2D swardMap;\nuniform vec4 hole;\n' + photoGlsl() + WET_PARS + COVER_PARS + CLIFF_PARS)
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;\nuniform sampler2D detailMap;\nuniform sampler2D swardMap;\nuniform vec4 hole;\n' + (sea ? 'uniform vec3 uHorizon, uZenith;\n' + SEA_GLSL : '') + photoGlsl() + WET_PARS + COVER_PARS + CLIFF_PARS)
       // only the land with a hole in it may contain a discard: without one the GPU tests depth before shading, so
       // riding ground behind a tree costs nothing
       .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>' + (hole ? '\nif (vWorldP.x > hole.x && vWorldP.x < hole.z && vWorldP.z > hole.y && vWorldP.z < hole.w) discard;' : ''))
       .replace('#include <map_fragment>', `#include <map_fragment>
+        ${sea ? `vec3 seaP = diffuseColor.rgb; float seaY = vWorldP.y - ${sea.level.toFixed(1)}; bool atSea = abs(seaY) < 0.02 || (seaY < 0.6 && seaY > ${(SEA.MARSH - 0.6).toFixed(1)} && seaP.b > seaP.r * 1.05 && seaP.b > seaP.g * 0.8);` : ''}
         ${hole ? '' : UNBLUE_MAP}
         // detail is projected along the slope (triplanar), so it never smears down a steep face the way a
         // top-down projection does; very steep ground turns to rock, where the satellite photo stretches most
@@ -150,9 +154,9 @@ export function groundMaterial(hole, cover = false) {
         float wetFlat = smoothstep(0.7, 0.95, wn.y) * (1.0 - smoothstep(200.0, 900.0, camD));`)
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n' + COVER_BUMP)
       .replace('#include <lights_fragment_begin>', () => groundLights(THREE.ShaderChunk.lights_fragment_begin))
-      .replace('#include <opaque_fragment>', WET_SKY + WET_SHEEN + '#include <opaque_fragment>');
+      .replace('#include <opaque_fragment>', WET_SKY + WET_SHEEN + (sea ? '\nif (atSea) outgoingLight = farSea(normalize(cameraPosition - vWorldP).y, uHorizon, uZenith);\n' : '') + '#include <opaque_fragment>');
   };
-  m.customProgramCacheKey = () => 'dirtline-ground10' + (cover ? '-cover' : '') + (hole ? '-hole' : '');
+  m.customProgramCacheKey = () => 'dirtline-ground10' + (cover ? '-cover' : '') + (hole ? '-hole' : '') + (sea ? '-sea' + sea.level : '');
   return m;
 }
 
@@ -512,7 +516,7 @@ export class World {
     this.liftBuilt = new Set(); this.chairs = [];
     this.stats = { tiles: 0, trees: 0 };
     this.detail = null;
-    this.water = new Water(this.root); this.buildings = new Buildings(this.root); this.bridges = new Bridges(this.root); this.roads = new Roads(this.root); this.waterEpoch = -1;
+    this.water = new Water(this.root); this.buildings = new Buildings(this.root); this.bridges = new Bridges(this.root); this.roads = new Roads(this.root); this.roads.dirtAt = (x, z) => this.trailDirt(x, z); this.waterEpoch = -1;
     this.terrain.bridges = this.bridges;
     this.rocks = quality.rocksR ? new TrailDetailView(this.root, quality.rocksR) : null;
     // the forest ring around the rider, at the stand density the imagery shows (src/forest.js)
@@ -586,15 +590,16 @@ export class World {
     if (!this.trails) return;
     const list = planBridges(this.trails, this.water.lines);
     this.bridges.set(list);
-    // jumps and berms lying across a creek or a deck go
-    const P = this.planned, gone = P ? inTheWay(P.features, list, this.water.lines, featureHeight) : [];
+    // jumps and berms lying across a creek, a deck or a road go
+    const P = this.planned, gone = P ? [...new Set([...inTheWay(P.features, list, this.water.lines, featureHeight), ...(this.roads.index ? onRoads(P.featureList, this.roads.index, featureHeight) : [])])] : [];
     if (P && (gone.length || this.featureList !== P.featureList)) {
       const out = new Set(gone); this.featureList = gone.length ? P.featureList.filter((f) => !out.has(f)) : P.featureList;
       this.features = gone.length ? new FeatureIndex(this.featureList) : P.features; this.terrain.features = this.features;
     }
-    if (!list.length && !gone.length) return;
-    // rocks and roots under a deck come out (the deck carries the trail there)
-    const off = [];
+    this.roads.redo();
+    // rocks and roots under a deck come out (the deck carries the trail there), and on a road
+    const off = this.roads.index ? this.detail.items.filter((it) => { const r = this.roads.at(it.x, it.z); return r && !r.bridge; }) : [];
+    if (!list.length && !gone.length && !off.length) return;
     for (const b of list) for (const it of this.detail.near(b.cx, b.cz, b.L / 2 + BRIDGE.RAMP + 3)) if (this.bridges.on(it.x, it.z, 1.5)) off.push(it);
     this.detail.drop(off);
     if (this.rocks && off.length) this.rocks.setIndex(this.detail);
@@ -653,12 +658,15 @@ export class World {
   height(x, z) { return this.terrain.height(x, z); }
   ground(x, z) { return this.terrain.ground(x, z); }
   normal(x, z) { return this.terrain.normal(x, z); }
+  // how much of a trail's dirt lies on a road at (x, z): all of it where the trail crosses, none 4 m past its edge
+  trailDirt(x, z) { const n = this.index.nearest(x, z, 6, (t) => t.kind === 'mtb'); return n ? Math.max(0, Math.min(1, 1 - (n.dist - n.trail.width / 2) / 4)) : 0; }
   surface(x, z) {
     const n = this.index.nearest(x, z, 6, (t) => t.kind !== 'run');
     const road = this.roads.at(x, z);
     if (n) {
       const on = n.dist < n.trail.width / 2 + 0.5;
       if (!on && road) return roadSurface(road, n);
+      if (road && road.paved && !road.bridge) return { ...roadSurface(road, n), onTrail: true };   // a trail over the road: tarmac under the tyres
       // rough: 0 (groomed) .. 1 (rock garden), for the bike's chatter; off the trail it's rough ground
       const rough = on ? Math.min(1, 0.06 + (n.trail.tech || 0) * 0.55 + (this.detail && this.detail.height(x, z) > 0 ? 0.35 : 0)) : 0.6;
       return { onTrail: on, grip: on ? 1.05 : 0.88, roll: on ? 0.014 : 0.04, rough, dir: n.dir, dist: n.dist, cx: n.x, cz: n.z, trail: n.trail };
@@ -715,7 +723,8 @@ export class World {
       }));
       await loadClimate();
       if (this.disposed) return;
-      this.water.set({ polys, lines }); this.buildings.set(houses); this.roads.set(roads); this.waterEpoch = -1;
+      this.water.set({ polys, lines }); this.buildings.set(houses); ROAD_U.yellow.value = yellowLines(lon) ? 1 : 0; this.roads.set(roads); this.waterEpoch = -1;
+      if (roads.length) growTar(this.loader);
       this.planCrossings(true);
       // what was planted before the water was known comes out of the lakes
       for (const t of this.tiles.values()) if (t.trees && t.treeRaw) this.plantTrees(t, t.treeRaw);
@@ -912,10 +921,13 @@ export class World {
     const [floor, perM] = this.q.tol || [0.04, 0.0012];
     return { fx: gx(F.x), fy: gz(F.z), floor, perM, trails: t.trailGrid.pts, trailsKey: this.trailsVer, trailReach: t.trailGrid.reach };
   }
+  seaAt(level) { return { level, horizon: this.water.horizon, zenith: this.water.zenith }; }
   applyGeometry(t, geo, seg) {
     if (this.tiles.get(t.key) !== t) { geo.dispose(); return; }
     if (!t.mesh) {
-      t.mesh = new THREE.Mesh(geo, groundMaterial(null, !!this.q.cover));
+      // (past the water the map has loaded, a tile with sea in it draws its own)
+      const H = this.terrain.tiles.get(t.key), sea = H && coastal(H) ? this.seaAt(0) : null;
+      t.mesh = new THREE.Mesh(geo, groundMaterial(null, !!this.q.cover, sea));
       t.mesh.receiveShadow = this.q.shadows;
       t.mesh.renderOrder = DRAW.ground;
       t.mesh.matrixAutoUpdate = false;
@@ -1190,7 +1202,7 @@ export class World {
         if (this.disposed || this.backdrop.get(key) !== b || !arr.ok) return;
         this.upload(30, () => {
           const geo = gridGeometry(arr);
-          b.mesh = new THREE.Mesh(geo, groundMaterial(this.hole));
+          b.mesh = new THREE.Mesh(geo, groundMaterial(this.hole, false, this.seaAt(-BACK_DROP)));
           cutHole(geo, this.hole.value); b.mesh.renderOrder = DRAW.back;
           b.mesh.matrixAutoUpdate = false;
           this.root.add(b.mesh);
@@ -1240,7 +1252,7 @@ export class World {
           : { ok: true, ...buildAdaptive(f, this.fstore, FARV.Z, w.tx, w.ty, 256, 0, lod) };
         if (this.disposed || this.far.get(key) !== b || !arr.ok) return;
         this.upload(46, () => {
-          b.mesh = new THREE.Mesh(gridGeometry(arr), groundMaterial(this.farHole));
+          b.mesh = new THREE.Mesh(gridGeometry(arr), groundMaterial(this.farHole, false, this.seaAt(0)));
           cutHole(b.mesh.geometry, this.farHole.value);
           b.mesh.matrixAutoUpdate = false;
           this.farRoot.add(b.mesh);

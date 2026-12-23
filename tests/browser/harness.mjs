@@ -39,6 +39,9 @@ export async function serve() {
     try { const b = await readFile(p); r.writeHead(200, { 'content-type': TYPES[extname(p)] || 'application/octet-stream' }); r.end(b); }
     catch { r.writeHead(404); r.end(); }
   });
+  // Node hangs up on a connection that was quiet for 5 s. A test that fetches through one just then gets ECONNRESET
+  // (load.smoke, Dec 23: files asked for again 10 s after the first visit), so they stay open.
+  srv.keepAliveTimeout = 0;
   await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
   return { srv, origin: `http://127.0.0.1:${srv.address().port}` };
 }

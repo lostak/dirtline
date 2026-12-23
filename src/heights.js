@@ -4,6 +4,7 @@
 // good), so a hole is filled from there. Pure apart from the fetch it is handed: the tile worker and the main thread
 // share it (src/tiles.worker.js, src/loader.js).
 import { rawHeights, finishHeights } from './decode.js';
+import { pxToLat, pxToLon } from './geo.js';
 
 export const HOLE = {
   VOID: -12000,     // m: below any sea floor, so never real
@@ -56,6 +57,24 @@ export function mend(h, p, z = 14, size = 256) {
   return some ? 'part' : '';
 }
 
+// The sea. At the levels the far land is drawn from (z 11 and up) the data has the sea floor in it, thousands of metres
+// down; what you see is the surface, at 0. Land below the sea stays as it is: polders and marshes (down to MARSH m), and
+// the deep dry basins (BASINS: south, north, west, east).
+export const SEA = {
+  Z: 11, MARSH: -8,
+  BASINS: [[29.8, 33.2, 35, 36.1], [32.3, 37.2, -117.3, -114.9], [36.3, 48.5, 45.5, 55.5], [42, 43.6, 87.5, 91], [28.5, 30.6, 24.8, 31.2], [11, 15, 39.8, 42.8], [-29.6, -27.4, 136.4, 138.6], [51.3, 53.4, 4.3, 6], [-49.8, -48.9, -68.7, -67.9]],
+};
+export function seaAt0(h, z, tx, ty) {
+  if (z > SEA.Z) return h;
+  const la0 = pxToLat(ty * 256 + 256, z), la1 = pxToLat(ty * 256, z), lo0 = pxToLon(tx * 256, z), lo1 = pxToLon(tx * 256 + 256, z);
+  if (SEA.BASINS.some(([s, n, w, e]) => la0 < n && la1 > s && lo0 < e && lo1 > w)) return h;
+  for (let i = 0; i < h.length; i++) if (h[i] < SEA.MARSH && h[i] > HOLE.VOID) h[i] = 0;
+  return h;
+}
+
+// is there sea in this tile? Its surface is level to the last bit, which no land is
+export function coastal(h) { let n = 0; for (let i = 0; i < h.length; i += 11) if (Math.abs(h[i]) < 0.01) n++; return n * 11 > h.length * 0.03; }
+
 const ZXY = /\/(\d+)\/(\d+)\/(\d+)(\.\w+)(?=$|\?)/;
 // the tile above, as its URL; null at the top
 export function above(url) {
@@ -70,7 +89,8 @@ export const forgetAbove = () => kept.clear();
 // has no holes itself (its neighbour turned out to be one).
 export async function loadHeights(url, read, { check = false } = {}) {
   const { h, mended } = await whole(url, read, check, HOLE.UP);
-  return { heights: finishHeights(h), mended };
+  const m = ZXY.exec(url);
+  return { heights: finishHeights(m ? seaAt0(h, +m[1], +m[2], +m[3]) : h), mended };
 }
 async function whole(url, read, check, up) {
   const h = rawHeights(await read(url)); let mended = '';

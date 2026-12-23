@@ -57,7 +57,7 @@ export function growCards(loader) {
 }
 
 // the planted trees' green (linear albedo), and the distance by which only the photo's colour is left
-export const LEAF = { COLOR: [0.075, 0.125, 0.035], FAR: 1400, CUT: 0.4, LIT: 2.7 };
+export const LEAF = { COLOR: [0.075, 0.125, 0.035], FAR: 1400, CUT: 0.4, LIT: 2.7, BLUE: 0.6 };
 // near: shared { value: [NEAR, FADE] } (a typed array)
 export function spireMaterial(near) {
   const m = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
@@ -80,7 +80,8 @@ export function spireMaterial(near) {
         vCard = (vec2(mod(form.z, ${CARD.COLS.toFixed(1)}), floor(form.z / ${CARD.COLS.toFixed(1)})) + vec2(form.w * 0.5 + 0.5, up)) / vec2(${CARD.COLS.toFixed(1)}, ${CARD.ROWS.toFixed(1)});
         // the photo's colour here, no two trees quite alike (dark between them and lighter at the tips: the card)
         // (a canopy photo is half shadow: up close the leaves' own green shows, so they match the planted trees)
-        vec3 leaf = mix(vec3(${LEAF.COLOR}), photoTrue(pow(tint.rgb, vec3(2.2))), smoothstep(farfNear.x, ${LEAF.FAR.toFixed(1)}, camDist) * 0.55 + 0.25);
+        vec3 crown = photoTrue(pow(tint.rgb, vec3(2.2))); crown.b = min(crown.b, crown.g * ${LEAF.BLUE.toFixed(2)});   // (a crown in blue shade is still a green tree)
+        vec3 leaf = mix(vec3(${LEAF.COLOR}), crown, smoothstep(farfNear.x, ${LEAF.FAR.toFixed(1)}, camDist) * 0.55 + 0.25);
         vSpire = leaf * (0.8 + 0.4 * fract(tint.a * 37.0));`);
     lightOnce(sh); hazeOnce(sh);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vSpire; varying vec2 vCard; uniform sampler2D cardMap;')
