@@ -414,16 +414,21 @@ export function jumpMaterial() {
 // the trail's grain up close: K: how strong, PACKED: how much of it is ridden away on the line, BIG: the second look's
 // size, STONE: gravel against the dirt's own brightness (greyer, a little paler)
 export const TRAIL_GRAIN = { K: 0.75, PACKED: 0.55, BIG: 0.43, STONE: [1.42, 1.28, 1.1] };
+// where trail and turf meet, up close: BLADE: how far single blades reach in over the dirt (a share of the half width),
+// CRISP: over how much of it one gives way to the other near you (WIDE: farther off, where it is a blur anyway), LIP: the
+// shade under the turf's edge, LITTER: how much dead grass and needles gathers there, and its colour against the dirt's own brightness
+export const TRAIL_EDGE = { BLADE: 0.6, CRISP: 0.1, WIDE: 0.36, LIP: 0.24, LITTER: 0.75, STRAW: [2.0, 1.7, 1.12], DRY: 0.8 };
+export const TURF_U = { value: 1 };   // how much turf there is to it: 1 in green country, 0 in a desert (loose dust, no lip)
 // trail surface: a worn riding line, pebbles, braking bumps and a ragged edge, all in the shader.
 // Each ribbon vertex carries trl = (metres from the centre line, metres along the trail, half width).
 export function trailMaterial() {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.wetP = WET_U; sh.uniforms.soilK = SOIL_U; sh.uniforms.swardMap = { value: swardTexture() };
+    sh.uniforms.wetP = WET_U; sh.uniforms.soilK = SOIL_U; sh.uniforms.turfy = TURF_U; sh.uniforms.swardMap = { value: swardTexture() };
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 trl;\nvarying vec3 vTrl;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTrl = trl;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-        varying vec3 vTrl; uniform vec3 soilK; uniform sampler2D swardMap;
+        varying vec3 vTrl; uniform vec3 soilK; uniform float turfy; uniform sampler2D swardMap;
         float tPud = 0.0, wetFlat = 1.0; vec2 tQ = vec2(0.0);
         ${WET_PARS}
         float th(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -440,26 +445,30 @@ export function trailMaterial() {
           // doesn't repeat down the trail; it roughens the edge too
           vec4 e1 = texture2D(swardMap, q * ${(1 / SWARD.M).toFixed(4)}), e2 = texture2D(swardMap, mat2(0.8, -0.6, 0.6, 0.8) * q * ${(TRAIL_GRAIN.BIG / SWARD.M).toFixed(4)});
           // ragged edge: noise eats into the fade so the trail never ends in a ruler line
-          float edge = abs(lat) / hw + (tn(q * vec2(1.7, 0.9)) - 0.5) * 0.45 + (e1.g - 0.5) * 0.3 * near;
+          float edge = abs(lat) / hw + (tn(q * vec2(1.7, 0.9)) - 0.5) * 0.45, turfE = edge + ((e1.r - 0.45) * ${TRAIL_EDGE.BLADE.toFixed(2)} * (0.4 + 0.6 * turfy) * min(1.0, 0.8 / hw) + (e1.g - 0.5) * 0.12) * near;
+          float half1 = mix(${(TRAIL_EDGE.WIDE / 2).toFixed(3)}, ${(TRAIL_EDGE.CRISP / 2).toFixed(3)} * (3.0 - 2.0 * turfy), near), turfK = smoothstep(1.0 - half1, 1.0 + half1, turfE);
           // solid across the tread; the shoulder (built-up fill / cut bank) fades out toward natural ground
           float sh = max(abs(lat) - hw, 0.0) / ${TREAD.SH.toFixed(2)};
-          diffuseColor.a *= 1.0 - smoothstep(0.82, 1.18, edge) * (0.55 + 0.45 * smoothstep(0.1, 0.85, sh + (e2.g - 0.5) * 0.4));
+          diffuseColor.a *= 1.0 - turfK * (0.55 + 0.25 * near + (0.45 - 0.25 * near) * smoothstep(0.1, 0.85, sh + (e2.g - 0.5) * 0.4));
           diffuseColor.rgb *= 1.0 - 0.12 * smoothstep(0.0, 0.6, sh);
           // the riding line: darker, packed dirt that wanders a little
           float wob = (tn(vec2(al * 0.11, 3.7)) - 0.5) * hw * 0.5;
           float wide = step(1.2, hw);
           float d1 = abs(lat - wob - wide * hw * 0.45), d2 = abs(lat - wob + wide * hw * 0.45);
           float line = 1.0 - smoothstep(0.08, 0.28 + 0.1 * wide, min(d1, mix(9.0, d2, wide)));
-          float shade = 1.0 - line * 0.16;
+          float shade = (1.0 - line * (0.16 + 0.1 * (1.0 - turfy))) * mix(${TRAIL_EDGE.DRY.toFixed(2)}, 1.0, turfy);   // no turf to frame it in a desert: packed darker than the dust round it, so you can see where it goes
+          // the turf's lip shades the dirt under it
+          float rim = smoothstep(0.55, 0.95, edge); shade *= 1.0 - ${TRAIL_EDGE.LIP.toFixed(2)} * turfy * near * smoothstep(0.72, 1.0, turfE);
           // braking bumps on the line, loose lighter dirt off it
           shade *= 1.0 + line * 0.06 * sin(al * 2.6 + tn(vec2(al * 0.5, 1.0)) * 3.0) * near;
-          shade *= 1.0 + (1.0 - line) * 0.07;
+          shade *= 1.0 + (1.0 - line) * 0.12;
           // blotchy soil and its grain: ridden smooth on the line, loose beside it
           shade *= 0.88 + 0.24 * tn(q * 0.8);
           float loose = 1.0 - ${TRAIL_GRAIN.PACKED.toFixed(2)} * line, gv = max(e1.a, e2.a * 0.35) * loose;
           shade *= 1.0 + ${TRAIL_GRAIN.K.toFixed(2)} * loose * (e1.g + e2.g - 1.0);
           float dl = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dl) * vec3(${TRAIL_GRAIN.STONE.map((v) => v.toFixed(2)).join(', ')}), gv * 0.6) * shade;
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dl) * vec3(${TRAIL_GRAIN.STONE.map((v) => v.toFixed(2)).join(', ')}), gv * 0.6);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dl) * vec3(${TRAIL_EDGE.STRAW.map((v) => v.toFixed(2)).join(', ')}), smoothstep(0.52, 0.72, e2.r) * rim * near * (0.35 + 0.65 * turfy) * ${TRAIL_EDGE.LITTER.toFixed(2)}) * shade;
           // rain: darker wet dirt; the riding line's ruts hold puddles (patchy, along the line)
           diffuseColor.rgb *= 1.0 - ${(1 - RAIN.DARK).toFixed(2)} * wetP.x;
           if (wetP.x > 0.0) {
@@ -489,7 +498,7 @@ export function trailMaterial() {
         ${WET_SHEEN}
         #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'dirtline-trail5';
+  m.customProgramCacheKey = () => 'dirtline-trail6';
   return m;
 }
 
@@ -769,7 +778,7 @@ export class World {
   }
   update(x, z) {
     if (this.disposed) return;
-    meadowHue(juniperShare(this.dryAt(x, z)), MEADOW_U.value);
+    { const dry = juniperShare(this.dryAt(x, z)); meadowHue(dry, MEADOW_U.value); TURF_U.value = 1 - dry; }
     const soilT = performance.now(); this.tickSoil(Math.min(0.1, (soilT - (this.soilAt || soilT)) / 1000), x, z); this.soilAt = soilT;
     // water: (re)built when its data arrives and whenever terrain tiles change while some of it still waits
     this.water.update(this.scene.fog && this.scene.fog.color);

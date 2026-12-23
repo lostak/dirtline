@@ -5,12 +5,13 @@ import * as THREE from '../vendor/three.module.min.js';
 import { grassy } from './decode.js';
 import { meadow, meadowHue, coverOf, shadowShare, SHADOWED } from './groundcover.js';
 import { juniperShare } from './climate.js';
+import { photoAlbedo } from './phototrue.js';
 import { BRIDGE } from './bridges.js';
 import { wind } from './world.js';
 
 // R: radius around the camera, S: grid spacing, bloom: share of the flowers (each costs three tufts). Built in 16 m chunks that are cached, so moving only builds
 // the new chunks at the leading edge (a few per frame, on a time budget); the fade-out happens on the GPU.
-const QUALITY = { low: { R: 16, S: 0.5, wide: 1.6, bloom: 0.55 }, medium: { R: 25, S: 0.52, wide: 1.15 }, high: { R: 32, S: 0.44, wide: 1 } };
+const QUALITY = { low: { R: 16, S: 0.46, wide: 1.6, bloom: 0.48 }, medium: { R: 25, S: 0.52, wide: 1.15 }, high: { R: 32, S: 0.44, wide: 1 } };
 const C = 16;
 // Beyond that ring a second one, three times as far across: a tenth as many clumps, each bigger, of fewer and broader
 // blades. From the saddle the ground out there is seen edge-on, where a photo is a flat lawn and only what stands up
@@ -27,6 +28,8 @@ export const STAND = { veg: 1, soil: 0.7, stone: 0.16, litter: 0.6 };
 export const STEPPE = 0.35;
 const STRAW = [1.3, 1.06, 0.55];      // dried grass, times the ground's own brightness
 const DUFF = [0.06, 0.04, 0.018];     // linear: sRGB ~ (70, 56, 36), dry needles in shade
+// on a slope a tuft leans this far from upright to square with the ground, and so takes the sun as the ground does
+export const LEAN = 0.7;
 // Wildflowers: open meadows flower in patches, one species leading each patch and a few of another mixed in,
 // as mountain meadows do (lupine, arnica, paintbrush, aster, fireweed). Shade (canopy), steep ground, trails
 // and water get none; dry, yellowed grass has fewer. One instanced mesh a shape (three draw calls),
@@ -52,12 +55,12 @@ export const lush = (tint) => !!tint && tint[1] > tint[0] * 1.02;
 // from above on both sides. A blade's foot has the ground's own brightness, so a patch grows out of the ground instead of
 // standing on it like pins; its tip catches the light. wide: blade width factor (screens without anti-aliasing need
 // broader ones).
-export const TUFT = { BLADES: 20, R: 0.36, FOOT: 0.8, TIP: 1.28 };
+export const TUFT = { BLADES: 17, R: 0.36, FOOT: 0.74, TIP: 1.6 };
 export function tuftGeometry(wide = 1) {
   const pos = [], col = [];
   for (let i = 0; i < TUFT.BLADES; i++) {
     const a = i * 2.399 + 0.3, r = TUFT.R * Math.sqrt((i + 0.5) / TUFT.BLADES), q = i * 1.7 + a, h1 = ((i * 7) % 11) / 10, tall = i % 9 === 4, up = tall || i % 3 === 0;
-    const h = tall ? 0.32 + 0.1 * h1 : up ? 0.17 + 0.1 * h1 : 0.07 + 0.08 * h1, lean = h * (up ? 0.25 + 0.5 * ((i * 5) % 7) / 6 : 0.8 + 0.9 * ((i * 5) % 7) / 6), w = (tall ? 0.0065 : up ? 0.01 : 0.013) * wide;
+    const h = tall ? 0.4 + 0.12 * h1 : up ? 0.23 + 0.13 * h1 : 0.1 + 0.1 * h1, lean = h * (up ? 0.25 + 0.5 * ((i * 5) % 7) / 6 : 0.8 + 0.9 * ((i * 5) % 7) / 6), w = (tall ? 0.0065 : up ? 0.01 : 0.013) * wide;
     const x = Math.cos(a) * r, z = Math.sin(a) * r, px = -Math.sin(q) * w, pz = Math.cos(q) * w;
     pos.push(x - px, 0, z - pz, x + px, 0, z + pz, x + Math.cos(q) * lean, h, z + Math.sin(q) * lean);
     blade(col, tall || i % 5 === 1, TUFT.FOOT, TUFT.TIP * (0.9 + 0.2 * h1));
@@ -79,10 +82,10 @@ export const CLUMP = { BLADES: 8, R: 0.6 };
 export function clumpGeometry(wide = 1) {
   const pos = [], col = [];
   for (let i = 0; i < CLUMP.BLADES; i++) {
-    const a = i * 2.399 + 0.9, r = CLUMP.R * Math.sqrt((i + 0.4) / CLUMP.BLADES), q = i * 1.9 + a, h1 = ((i * 7) % 11) / 10, h = 0.2 + 0.24 * h1, lean = h * (0.2 + 0.4 * ((i * 5) % 7) / 6), w = 0.034 * wide;
+    const a = i * 2.399 + 0.9, r = CLUMP.R * Math.sqrt((i + 0.4) / CLUMP.BLADES), q = i * 1.9 + a, h1 = ((i * 7) % 11) / 10, h = 0.24 + 0.28 * h1, lean = h * (0.2 + 0.4 * ((i * 5) % 7) / 6), w = 0.034 * wide;
     const x = Math.cos(a) * r, z = Math.sin(a) * r, px = -Math.sin(q) * w, pz = Math.cos(q) * w;
     pos.push(x - px, 0, z - pz, x + px, 0, z + pz, x + Math.cos(q) * lean, h, z + Math.sin(q) * lean);
-    blade(col, i % 4 === 1, 0.82, 1.16);
+    blade(col, i % 4 === 1, 0.78, 1.45);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -216,7 +219,7 @@ export class Grass {
   reset() { if (this.beyond) this.beyond.reset(); this.chunks.clear(); this.cx = this.cz = Infinity; if (this.mesh) this.mesh.count = 0; if (this.flowers) for (const fm of this.flowers) fm.count = 0; }
   // one 16 m chunk: the tufts' matrices and colours, independent of where the camera is
   buildChunk(world, ci, cj) {
-    const { S, C: size } = this.q, C = size || 16, per = this.far ? 9 * this.near.S / S : 9, m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+    const { S, C: size } = this.q, C = size || 16, per = this.far ? 9 * this.near.S / S : 9, m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), nv = new THREE.Vector3(), tq = new THREE.Quaternion();
     const p = new THREE.Vector3(), s = new THREE.Vector3(), c = new THREE.Color();
     const i0 = Math.ceil((ci * C) / S), i1 = Math.ceil(((ci + 1) * C) / S), j0 = Math.ceil((cj * C) / S), j1 = Math.ceil(((cj + 1) * C) / S);
     const mat = [], col = [], fmat = [], fcol = [], fc = new THREE.Color(), fq = new THREE.Quaternion();
@@ -244,15 +247,16 @@ export class Grass {
       if (own) { const w = coverOf(c.r, c.g, c.b); if (hash(i - 47, j + 83) > w.veg * STAND.veg + w.soil * STAND.soil + w.stone * STAND.stone + w.litter * STAND.litter) continue; dry = Math.max(1 - w.veg, steppe * 0.6) * 0.8; }
       if (steppe > 0 && hash(i + 61, j - 29) < steppe * (1 - STEPPE)) continue;
       const sc = 0.75 + h1 * 0.6;
-      q.setFromAxisAngle(up, h2 * 6.283);
+      q.setFromAxisAngle(up, h2 * 6.283).premultiply(tq.setFromUnitVectors(up, nv.set(nr.x * LEAN, 1 + (nr.y - 1) * LEAN, nr.z * LEAN).normalize()));
       s.set(sc, sc * (0.8 + h2 * 0.6), sc); p.set(gx, world.ground(gx, gz) - 0.03, gz);
       m.compose(p, q, s); mat.push(...m.elements);
       const v = 0.85 + h2 * 0.3;
       { const k = shadowShare(c.r * 0.3 + c.g * 0.59 + c.b * 0.11), G = SHADOWED.GRASS; if (k > 0) c.setRGB(c.r + (G[0] - c.r) * k, c.g + (G[1] - c.g) * k, c.b + (G[2] - c.b) * k); }
       c.setRGB(...meadow([c.r, c.g, c.b], hue)); const l = c.r * 0.3 + c.g * 0.59 + c.b * 0.11;
-      c.setRGB(...[c.r, c.g, c.b].map((u, k) => u + (l * STRAW[k] - u) * dry)).multiplyScalar(v * 1.1);
-      if (cv > 0) { const k = cv * 0.35; c.setRGB(c.r + (DUFF[0] - c.r) * k, c.g + (DUFF[1] - c.g) * k, c.b + (DUFF[2] - c.b) * k); }
-      col.push(c.r, c.g, c.b);
+      c.setRGB(...[c.r, c.g, c.b].map((u, k) => u + (l * STRAW[k] - u) * dry));
+      if (cv > 0) { const k = cv * 0.42; c.setRGB(c.r + (DUFF[0] - c.r) * k, c.g + (DUFF[1] - c.g) * k, c.b + (DUFF[2] - c.b) * k); }
+      // that is the photo's colour: now what has to be lit to look like it, as the ground itself does (src/phototrue.js)
+      col.push(...photoAlbedo([c.r, c.g, c.b]).map((u) => u * v));
       // a flower beside this tuft, in a flowering patch on open, gentle ground
       if (!this.far && cv <= FLOWERS.OPEN && nr.y >= FLOWERS.FLAT) {
         const px = Math.floor(gx / FLOWERS.PATCH), pz = Math.floor(gz / FLOWERS.PATCH);
