@@ -1,0 +1,49 @@
+// Rock walls (src/cliff.js): the colour of the cliff itself without the photo's shadows and bushes, only where it is
+// steep; shaded ground without the sky's blue; loose rock (src/crags.js) in the wall's colour and none on sheer faces.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from '../vendor/three.module.min.js';
+import { CLIFF, rockColor, cliffShare, CLIFF_MAP, CLIFF_PARS, unblue, SHADE_BLUE, UNBLUE_MAP } from '../src/cliff.js';
+import { srgbToLinear, photoAlbedo } from '../src/phototrue.js';
+import { cragOdds, CRAGS, Crags } from '../src/crags.js';
+globalThis.document ||= { createElement: () => ({ getContext: () => ({ createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData() {} }) }) };
+const { groundMaterial } = await import('../src/world.js');
+
+const lin = (...c) => c.map((v) => srgbToLinear(v / 255)), lum = ([r, g, b]) => 0.3 * r + 0.59 * g + 0.11 * b;
+test('a wall keeps its own colour: red stays red, grey grey; blue shadow and green bushes become stone', () => {
+  const moab = rockColor(lin(196, 130, 92)), chief = rockColor(lin(120, 120, 118)), shadow = rockColor(lin(30, 45, 80)), bush = rockColor(lin(70, 95, 50)), snow = rockColor(lin(250, 250, 252));
+  assert.ok(moab[0] / moab[1] > 1.7 && moab[1] > moab[2], `red rock: ${moab}`); assert.ok(Math.max(...chief) / Math.min(...chief) < 1.06, `grey rock: ${chief}`);
+  for (const [n, c] of Object.entries({ shadow, bush })) { assert.ok(c[2] <= c[0] * CLIFF.BLUE + 1e-9, `${n} is not blue`); assert.ok(c[1] <= (c[0] + c[2]) / 2 + 1e-9, `${n} is not green`); }
+  for (const c of [moab, chief, shadow, bush, snow]) assert.ok(lum(c) >= CLIFF.LUM[0] - 1e-9 && lum(c) <= CLIFF.LUM[1] + 1e-9);
+});
+
+test('rock starts at 37 degrees and is everywhere past 52; a trail down a 30 degree slope is still ground', () => {
+  const up = (deg) => Math.cos(deg * Math.PI / 180);
+  assert.equal(cliffShare(up(30)), 0); assert.equal(cliffShare(up(36.5)), 0); assert.ok(cliffShare(up(45)) > 0.2 && cliffShare(up(45)) < 0.8); assert.equal(cliffShare(up(52)), 1);
+  let last = 0; for (let d = 0; d < 90; d++) { const s = cliffShare(up(d)); assert.ok(s >= last); last = s; }
+});
+
+test('shaded ground loses the sky\'s blue at the same brightness; sunlit ground, soil and grass are untouched', () => {
+  const wood = lin(28, 42, 66), out = unblue(wood);
+  assert.ok(wood[2] > wood[1] * 1.8 && out[2] < out[1] && out[1] > out[0], `${wood} -> ${out}: dark green`); assert.ok(Math.abs(lum(out) / lum(wood) - 1) < 0.35);
+  for (const c of [lin(96, 122, 62), lin(150, 110, 80), lin(190, 196, 215), lin(60, 48, 34)]) assert.deepEqual(unblue(c), c);
+  // no line where it begins: a hair darker or bluer never jumps
+  for (let v = 0; v < 255; v++) { const a = unblue(lin(v * 0.6, v * 0.7, v)), b = unblue(lin((v + 1) * 0.6, (v + 1) * 0.7, v + 1)); for (let i = 0; i < 3; i++) assert.ok(Math.abs(a[i] - b[i]) < 0.02); }
+  assert.ok(UNBLUE_MAP.includes(SHADE_BLUE.LEFT.toFixed(3)));
+});
+
+const shader = (hole) => { const L = THREE.ShaderLib.lambert, sh = { uniforms: {}, vertexShader: L.vertexShader, fragmentShader: L.fragmentShader }; groundMaterial(hole).onBeforeCompile(sh); return sh.fragmentShader; };
+test('the ground shader draws them with the same numbers, near land and far; far lakes keep their blue', () => {
+  const near = shader(null), far = shader({ value: new THREE.Vector4(0, 0, 1, 1) });
+  for (const s of [near, far]) { assert.ok(s.includes(CLIFF_MAP) && s.includes(CLIFF_PARS)); assert.ok(s.indexOf(CLIFF_MAP) < s.indexOf('photoTrue(diffuseColor.rgb)')); assert.ok(s.indexOf('float camD') < s.indexOf(CLIFF_MAP) && s.indexOf('vec3 wn') < s.indexOf(CLIFF_MAP)); }
+  assert.ok(near.includes(UNBLUE_MAP) && !far.includes(UNBLUE_MAP));
+  for (const v of [CLIFF.LUM[0], CLIFF.LUM[1], CLIFF.BLUE, CLIFF.GREY, CLIFF.GREEN / 2]) assert.ok(CLIFF_PARS.includes(v.toFixed(3)));
+  for (const b of CLIFF.BEDS.flat()) assert.ok(CLIFF_PARS.includes(b.toFixed(3)));
+});
+
+test('loose rock: most on broken slopes, none on a sheer wall, and the colour of the ground it lies on', () => {
+  assert.equal(cragOdds(0.7), 0); assert.ok(cragOdds(1.35) > CRAGS.ODDS * 0.8); assert.equal(cragOdds(2.3), 0); assert.ok(cragOdds(1.95) < CRAGS.ODDS * 0.6);
+  const paint = (rgb) => { const w = { has: () => true, ground: (x) => x * 1.35, clear: () => true, open: () => true, colorAt: () => rgb }, c = new Crags(new THREE.Group(), w, CRAGS.low); for (let i = 0; i < 400 && c.count < 30; i++) c.update(0, i * 1e-3, 50); assert.ok(c.count >= 30); const a = c.meshes.find((m) => m.count > 5).instanceColor.array; return [a[0], a[1], a[2]]; };
+  const red = paint([196, 130, 92]), want = photoAlbedo(rockColor(lin(196, 130, 92))), plain = paint(undefined);
+  assert.ok(Math.abs(red[0] / red[1] - want[0] / want[1]) < 1e-3 && Math.abs(red[2] / red[1] - want[2] / want[1]) < 1e-3); assert.ok(Math.max(...plain) / Math.min(...plain) < 1.35, `grey until the photo is in: ${plain}`);
+});
