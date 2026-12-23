@@ -93,7 +93,9 @@ export function imageryTile(z, tx, ty) {
       const gx = (tx + x / 256) * k, gy = (ty + y / 256) * k;
       const f = Math.sin(gx * 9.1) * Math.cos(gy * 7.3) + 0.5 * Math.sin((gx + gy) * 23.7) > 0.2;
       const o = y * (256 * 3 + 1) + 1 + x * 3;
-      raw[o] = f ? 28 : 118; raw[o + 1] = f ? 58 : 132; raw[o + 2] = f ? 26 : 74;
+      // lit crowns and shadows, 6 to 9 m apart: an even dark green would be a field (src/fields.js)
+      const h = Math.sin(Math.floor(gx * 256) * 12.9898 + Math.floor(gy * 256) * 78.233) * 43758.5453, c = 0.75 + 0.5 * (h - Math.floor(h));
+      raw[o] = f ? 28 * c : 118; raw[o + 1] = f ? 58 * c : 132; raw[o + 2] = f ? 26 * c : 74;
     }
   }
   const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(256, 0); ihdr.writeUInt32BE(256, 4); ihdr[8] = 8; ihdr[9] = 2;
