@@ -9,15 +9,46 @@ import { TERRAIN_GLSL } from './terrainshade.js';
 import { TREE_GLSL } from './treeshade.js';
 
 const swap = (s, a, b) => { if (!(a instanceof RegExp ? a.test(s) : s.includes(a))) throw new Error(`leaf light: ${a} is not in the shader any more`); return s.replace(a, b); };
-// trees: false where the trees' shade doesn't reach (the far forest): nothing is looked up for it at all
-export function leafLight(sh, { trees = true } = {}) {
+export function leafLight(sh) {
   sh.vertexShader = swap(swap(sh.vertexShader, '#include <common>', `#include <common>
 varying vec3 vLeafL;   // tree shade on the sun, on the sky; cloud and mountain shade on the sun
-${CLOUD_GLSL}${TERRAIN_GLSL}${trees ? TREE_GLSL : ''}`), '#include <fog_vertex>', `#include <fog_vertex>
-  { vec3 leafP = (vec4(mvPosition.xyz, 0.0) * viewMatrix).xyz + cameraPosition; vLeafL = vec3(${trees ? 'treeShade(leafP)' : '1.0, 1.0'}, cloudShade(leafP) * terrainShade(leafP)); }`);
+${CLOUD_GLSL}${TERRAIN_GLSL}${TREE_GLSL}`), '#include <fog_vertex>', `#include <fog_vertex>
+  { vec3 leafP = (vec4(mvPosition.xyz, 0.0) * viewMatrix).xyz + cameraPosition; vLeafL = vec3(treeShade(leafP), cloudShade(leafP) * terrainShade(leafP)); }`);
   let f = sh.fragmentShader.replace('#include <lights_fragment_begin>', () => THREE.ShaderChunk.lights_fragment_begin);
   f = swap(f, '#include <common>', '#include <common>\nvarying vec3 vLeafL;');
-  f = swap(f, /vec2 treeSS = (treeShade\([^;]*\));/, (m, call) => (trees ? `vec2 treeSS = vLeafL.xy; if (vFol.z < -0.5) treeSS = ${call};` : 'vec2 treeSS = vec2(1.0);'));
+  f = swap(f, /vec2 treeSS = (treeShade\([^;]*\));/, (m, call) => `vec2 treeSS = vLeafL.xy; if (vFol.z < -0.5) treeSS = ${call};`);
   f = swap(f, /directLight\.color \*= cloudShade\([^;]*;/, 'directLight.color *= vLeafL.z;');
   sh.fragmentShader = swap(f, /directLight\.color \*= terrainShade\([^;]*;/, '');
+}
+
+// For what is small on the screen and faces one way (a tree of the far forest): all of its light worked out at the
+// corners, three's own sums (sky, sun, cloud and mountain shade) with nothing left to do for a pixel but multiply.
+// (the shades' own code comes with three's lights_pars_begin: src/cloudshade.js, src/terrainshade.js)
+// Lambert, no shadows or lamps. Needs objectNormal in the vertex shader; the pixels' own steps in between are taken out.
+export function lightOnce(sh) {
+  sh.vertexShader = swap(swap(sh.vertexShader, '#include <common>', `#include <common>
+#include <lights_pars_begin>
+varying vec3 vLit;`), '#include <fog_vertex>', `#include <fog_vertex>
+  {
+    vec3 litP = (vec4(mvPosition.xyz, 0.0) * viewMatrix).xyz + cameraPosition, litN = normalize(transformedNormal); vLit = ambientLightColor;
+    #if NUM_HEMI_LIGHTS > 0
+      for (int i = 0; i < NUM_HEMI_LIGHTS; i++) vLit += getHemisphereLightIrradiance(hemisphereLights[i], litN);
+    #endif
+    #if NUM_DIR_LIGHTS > 0
+      for (int i = 0; i < NUM_DIR_LIGHTS; i++) vLit += directionalLights[i].color * max(dot(litN, directionalLights[i].direction), 0.0) * (cloudShade(litP) * terrainShade(litP));
+    #endif
+    vLit *= RECIPROCAL_PI;
+  }`);
+  const a = sh.fragmentShader.indexOf('#include <normal_fragment_begin>'), end = '#include <lights_fragment_end>', b = sh.fragmentShader.indexOf(end);
+  if (a < 0 || b < a) throw new Error('light once: the light steps are not in the shader any more');
+  sh.fragmentShader = swap(sh.fragmentShader.slice(0, a) + 'reflectedLight.directDiffuse = diffuseColor.rgb * vLit;' + sh.fragmentShader.slice(b + end.length), '#include <common>', '#include <common>\nvarying vec3 vLit;');
+}
+
+// The same for the haze between it and the eye (src/scene.js): over a tree a few pixels wide it is one haze. The chunk's
+// own lines, run at the corners from clear black, leave what the haze adds and how much of the tree still comes through.
+export function hazeOnce(sh) {
+  const run = THREE.ShaderChunk.fog_fragment.replace(/gl_FragColor\.rgb = mix\(gl_FragColor\.rgb, ([^,]*), (.*)\);/g, (m, c, k) => `vHaze = vec4(mix(vHaze.rgb, ${c}, ${k}), vHaze.a * (1.0 - (${k})));`);
+  if (run.includes('gl_FragColor') || !run.includes('vHaze')) throw new Error('haze once: the haze is worked out in another way now');
+  sh.vertexShader = swap(swap(sh.vertexShader, '#include <fog_pars_vertex>', () => THREE.ShaderChunk.fog_pars_fragment.replace(/\bvarying /g, '') + '\nvarying vec4 vHaze;'), '#include <fog_vertex>', () => `#include <fog_vertex>\n  vHaze = vec4(0.0, 0.0, 0.0, 1.0);\n  {\n${run}\n  }`);
+  sh.fragmentShader = swap(swap(sh.fragmentShader, '#include <fog_pars_fragment>', 'varying vec4 vHaze;'), '#include <fog_fragment>', 'gl_FragColor.rgb = gl_FragColor.rgb * vHaze.a + vHaze.rgb;');
 }

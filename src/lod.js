@@ -78,9 +78,12 @@ export function chunkRects(b, n = DRESS.chunks) {
 // A feature's mesh grid: na x nb vertices (row-major, rows = j), plan positions and heights above the ground.
 // Jumps and rollers: a straight grid along the feature, columns kept only where the profile bends.
 // Berms: a polar grid that follows the corner's arc, so every vertex sits on the banked wall itself.
+// ls, as: where on the feature a vertex is, for the paint (src/world.js jumpMaterial). ls: across, 0 on the line, 1 at the
+// edge of the ridden part, more on the shovelled side (a berm's low side is ridden all the way in: never past -0.5);
+// as: metres along.
 // profile(f, a) and height(f, x, z) are trails.js's featureProfile and featureHeight.
 export function featureGrid(f, far, profile, height) {
-  const xs = [], zs = [], hs = [];
+  const xs = [], zs = [], hs = [], ls = [], as = [];
   // rows across, always through the shape's kinks (the wall's crest, the deck's edges), denser where it curves
   const span = (a, b, n) => Array.from({ length: n }, (_, i) => a + ((b - a) * i) / n);
   let na, rows;
@@ -93,10 +96,10 @@ export function featureGrid(f, far, profile, height) {
       for (let i = 0; i < na; i++) {
         const th = f.a0 - arc + (2 * arc * i) / n0;
         const x = f.cx + Math.cos(th) * r, z = f.cz + Math.sin(th) * r;
-        xs.push(x); zs.push(z); hs.push(height(f, x, z));
+        xs.push(x); zs.push(z); hs.push(height(f, x, z)); ls.push(b < 0 ? (b / f.w) * 0.5 : b / f.w); as.push((th - f.a0) * f.R);
       }
     }
-    return { na, nb: rows.length, xs, zs, hs };
+    return { na, nb: rows.length, xs, zs, hs, ls, as };
   }
   // jumps and rollers: flat across the top, a smoothstep shoulder 1.6 m wide either side
   const A = f.len / 2 + 0.5, B = f.halfW + 1.6, sh = far ? 3 : 8, half = f.len / 2;
@@ -112,9 +115,9 @@ export function featureGrid(f, far, profile, height) {
   for (const bb of rows) for (const ci of cols) {
     const a = at(ci);
     const x = f.x + f.dx * a - f.dz * bb, z = f.z + f.dz * a + f.dx * bb;
-    xs.push(x); zs.push(z); hs.push(height(f, x, z));
+    xs.push(x); zs.push(z); hs.push(height(f, x, z)); ls.push(bb / f.halfW); as.push(a);
   }
-  return { na, nb: rows.length, xs, zs, hs };
+  return { na, nb: rows.length, xs, zs, hs, ls, as };
 }
 // The land under a hole (the coarse land beneath the detailed tiles) is cut out triangle by triangle where it lies
 // wholly inside: its shader only discards what's left along the rim. Pixels thrown away after shading still cost

@@ -8,6 +8,7 @@ import { loadHeights } from './heights.js';
 import { findSpires } from './spires.js';
 import { markFields } from './fields.js';
 import { paintSward } from './sward-paint.js';
+import { paintCards } from './farpaint.js';
 import { meltSnow } from './melt.js';
 import { tileKey, pxToLat } from './geo.js';
 import { bakedImage, drawCuts, fetchTimeout } from './loader.js';
@@ -85,6 +86,8 @@ self.onmessage = async (e) => {
       self.postMessage({ id: m.id, ok: true, ...g }, [g.pos.buffer, g.nor.buffer, g.uv.buffer, g.idx.buffer]);
     } else if (m.kind === 'sward') {
       const px = paintSward(); self.postMessage({ id: m.id, ok: true, px }, [px.buffer]);
+    } else if (m.kind === 'cards') {
+      const px = paintCards(); self.postMessage({ id: m.id, ok: true, px }, [px.buffer]);
     } else if (m.kind === 'forget') {
       const st = stores.get(m.z); if (st) st.dropTile(m.tx, m.ty);
       gridCaches.delete(`${m.z}/${m.tx}/${m.ty}`);

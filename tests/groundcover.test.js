@@ -153,6 +153,31 @@ test('ground the photo shows black (crowns, shadows) is forest floor near the ri
   assert.ok(LITTER_K.includes(SHADOWED.K.toFixed(2)) && LITTER_K.includes('camD'), 'near the rider only'); const [r, g, b] = SHADOWED.GRASS; assert.ok(g > r && r > b && g < 0.12);
 });
 
+test('a jump is ridden down the middle and grown over at the sides: where each vertex is, lumps and turf', async () => {
+  const { JUMP, turfShare, lumpAt } = await import('../src/world.js'), { featureGrid } = await import('../src/lod.js'), { featureProfile, featureHeight } = await import('../src/trails.js');
+  const T = { kind: 'table', x: 100, z: -40, dx: 0.6, dz: 0.8, len: 12, ramp: 4, h: 1.5, halfW: 1.4 }, B = { kind: 'berm', cx: 0, cz: 0, R: 12, a0: 0.4, len: 14, w: 1.3, h: 1.2, halfW: 3.8, x: 11, z: 5 };
+  for (const far of [false, true]) {
+    const g = featureGrid(T, far, featureProfile, featureHeight); assert.equal(g.ls.length, g.hs.length); assert.equal(g.as.length, g.hs.length);
+    g.xs.forEach((x, k) => { const rx = x - T.x, rz = g.zs[k] - T.z; assert.ok(Math.abs(rx * T.dx + rz * T.dz - g.as[k]) < 1e-9 && Math.abs((-rx * T.dz + rz * T.dx) / T.halfW - g.ls[k]) < 1e-9); });
+    const b = featureGrid(B, far, featureProfile, featureHeight); assert.ok(Math.min(...b.ls) >= -0.5 && Math.max(...b.ls) > 2);
+    b.xs.forEach((x, k) => { const out = Math.hypot(x, b.zs[k]) - B.R; if (out > 0) assert.ok(Math.abs(out / B.w - b.ls[k]) < 1e-9); });
+  }
+  // no grass where it is ridden, thick at the foot of the sides, thinner higher up
+  for (const h of [0, 0.5, 1.5]) assert.equal(turfShare(JUMP.TURF[0], h), 0); assert.equal(turfShare(2, 0), 1); assert.ok(turfShare(2, 1) < turfShare(2, 0.3) && turfShare(2, 2.5) === 0);
+  // lumps: never on the ridden part (the wheels roll on the smooth shape) nor at the foot, small on the sides, and there
+  let most = 0; for (let i = 0; i < 4000; i++) { const x = i * 0.37, z = i * 0.71; assert.ok(!lumpAt(x, z, (i % 21) / 10 - 1, 1) && !lumpAt(x, z, 2, 0)); most = Math.max(most, Math.abs(lumpAt(x, z, 2, 1))); } assert.ok(most > JUMP.LUMP * 0.5 && most <= JUMP.LUMP, `${most}`);
+});
+
+test('the turf on a jump is the ground round it, and comes in with the photo', async () => {
+  const { World } = await import('../src/world.js'), { meadow, LITTER } = await import('../src/groundcover.js'), { photoAlbedo, srgbToLinear } = await import('../src/phototrue.js'), THREE = await import('../vendor/three.module.min.js');
+  const grass = [92, 118, 60], w = Object.create(World.prototype); let photo = null, wood = 0; w.coverAt = () => photo; w.canopyAt = () => wood;
+  const a = { x: 0, z: 0, dx: 1, dz: 0, halfW: 1.4 }, b = { ...a, x: 50 }, g = new THREE.BufferGeometry(); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(15), 3)); g.userData.turf = [[a, 2], [b, 3]];
+  w.growTurf(g); assert.ok(g.attributes.color.array.every((v) => v === 0), 'bare until the photo is in');
+  photo = grass; w.growTurf(g); const want = photoAlbedo(meadow(grass.map((v) => srgbToLinear(v / 255)))), C = g.attributes.color;
+  for (let i = 0; i < 5; i++) for (let k = 0; k < 3; k++) assert.ok(Math.abs(C.array[i * 3 + k] - want[k]) < 1e-3, `${C.array.slice(0, 3)} ${want}`); assert.ok(want[1] > want[0] && want[0] > want[2]);
+  wood = 1; const duff = w.turfAt(a); for (let k = 0; k < 3; k++) assert.ok(Math.abs(duff[k] - LITTER.DUFF[k]) < Math.abs(want[k] - LITTER.DUFF[k]) + 1e-9, 'under trees it is forest floor');
+});
+
 test('the trail ribbon hands over to the built dirt: solid on the ground, gone by JUMP.RIB up a jump', async () => {
   const { World, JUMP } = await import('../src/world.js');
   const w = Object.create(World.prototype);
