@@ -10,7 +10,7 @@ export const COVER = {
   STONE: [0.2, 0.36],    // bright and unsaturated: rock, scree, gravel roads
   SAT: 0.25,             // ...but only this unsaturated
   DARK: [0.03, 0.07],    // dark ground under trees: forest floor, whatever its tint
-  BUMP: 1.0,             // bump strength (height is in metres: blades ~2 cm, pebbles ~3 cm)
+  BUMP: 0.4,             // bump strength (height is in metres: blades ~2 cm, pebbles ~3 cm): most of the relief is in the paint (sward-paint.js)
 };
 
 const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -78,9 +78,9 @@ export const COVER_MAP = `
       vec3 gpc = pale * mix(pc, lumC * meadowK, ${MEADOW.K.toFixed(2)});
       cov += GRASS_C(gpc) * veg; ch += sw.r * 0.03 * veg;
     }
-    // stone: the painted gravel at two sizes, turned, so the stones never line up; paler and greyer than the dust between
+    // stone: the painted gravel at two sizes, so the stones never line up; paler and greyer than the dust between
     if (stone > 0.0) {
-      vec4 s2 = mix(vec4(0.5, 0.5, 0.5, 0.0), texture2D(swardMap, mat2(0.8, -0.6, 0.6, 0.8) * gp * ${(1.7 / SWARD.M).toFixed(4)}), swf);
+      vec4 s2 = mix(vec4(0.5, 0.5, 0.5, 0.0), texture2D(swardMap, gp * ${(1.7 / SWARD.M).toFixed(4)} + 0.37), swf);
       float peb = max(sw.a, s2.a * 0.7), grit = (sw.g + s2.g) * 0.5;
       float worn = lumC > ${PALE_STONE.PALE.toFixed(3)} ? mix(1.0, ${paleGlsl('lumC', PALE_STONE)}, smoothstep(${PALE_STONE.SNOW[0].toFixed(2)}, ${PALE_STONE.SNOW[1].toFixed(2)}, pc.r / max(pc.b, 1e-4))) : 1.0;
       vec3 stoneC = pc * worn * (0.5 + grit) * mix(vec3(1.0, 0.95, 0.86), vec3(1.14, 1.12, 1.08), peb);

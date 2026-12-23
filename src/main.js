@@ -37,6 +37,7 @@ import { Grass } from './grass.js';
 import { Understory } from './understory.js';
 import { Scrub } from './scrub.js';
 import { GroundShade } from './groundshade.js';
+import { lightSward } from './sward.js';
 import { Strew } from './strew.js';
 import { setSee } from './foliage.js';
 import { Eye } from './eye.js';
@@ -1523,6 +1524,7 @@ function frameBody(now, ms, dt) {
   }
   grass.update(world, S.camera.position.x, S.camera.position.z, 2.5, S.camera);
   understory.update(world, S.camera.position.x, S.camera.position.z, 1.5, S.camera); scrub.update(world, S.camera.position.x, S.camera.position.z, 1, S.camera); strew.update(world, S.camera.position.x, S.camera.position.z, 1, S.camera);
+  if (world) lightSward(S.sunDir, S.sharp, world.loader);   // the ground's grain has the sun painted in
   groundShade.update(S.camera.position.x, S.camera.position.z, S.sunDir, S.sharp, (x, z) => world.ground(x, z), world.rocks, understory, scrub);
   sound.update(dt, replay ? QUIET : bike, !replay && inp.pedal > 0, replay ? 0 : inp.brake);
   if (replay) replayFrame(dt, now);
