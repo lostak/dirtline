@@ -30,6 +30,7 @@ import { WET_U, WET_PARS, WET_SKY, WET_SHEEN, RAIN, wettenAs } from './rain.js';
 import { MEADOW_U, MEADOW, meadow, coverOf, LITTER, meadowHue, COVER_PARS, COVER_MAP, GRAIN_MAP, COVER_BUMP, LITTER_K, LITTER_MAP, groundLights } from './groundcover.js';
 import { Forest, FOREST } from './forest.js';
 import { CLIFF_PARS, CLIFF_MAP, UNBLUE_MAP } from './cliff.js';
+import { paintHill, HILL_MAP } from './hillside.js';
 import { loadClimate, dryness, juniperShare } from './climate.js';
 import { Leaves, spruce, pine, leafyTree, SPRUCE, PINE, CONIFER, JUNIPER, inCrown, wearFoliage, foliageParams, foliageTexture, FOL } from './foliage.js';
 import { Crags, CRAGS } from './crags.js';
@@ -72,7 +73,8 @@ function detailTexture() {
   if (detailTex) return detailTex;
   const N = 256, cv = document.createElement('canvas'); cv.width = cv.height = N;
   const g = cv.getContext('2d'), img = g.createImageData(N, N);
-  // tileable value noise, a few octaves
+  // red: tileable value noise, a few octaves; green and blue: the growth on open hillsides (src/hillside.js)
+  const hill = paintHill(N);
   const rnd = (x, y, s) => { const h = Math.sin(((x % s) + s) % s * 127.1 + (((y % s) + s) % s) * 311.7 + s * 17.3) * 43758.5453; return h - Math.floor(h); };
   const noise = (x, y, s) => { const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi; const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
     const a = rnd(xi, yi, s), b = rnd(xi + 1, yi, s), c = rnd(xi, yi + 1, s), d = rnd(xi + 1, yi + 1, s); return (a + (b - a) * sx) * (1 - sy) + (c + (d - c) * sx) * sy; };
@@ -80,7 +82,7 @@ function detailTexture() {
     let v = 0, amp = 0.5, tot = 0;
     for (const s of [8, 16, 32, 64]) { v += noise((x / N) * s, (y / N) * s, s) * amp; tot += amp; amp *= 0.55; }
     v = v / tot; const k = (y * N + x) * 4; const c = Math.round(v * 255);
-    img.data[k] = img.data[k + 1] = img.data[k + 2] = c; img.data[k + 3] = 255;
+    img.data[k] = c; img.data[k + 1] = Math.round(hill.light[y * N + x] * 255); img.data[k + 2] = Math.round(hill.shrub[y * N + x] * 255); img.data[k + 3] = 255;
   }
   g.putImageData(img, 0, 0);
   detailTex = new THREE.CanvasTexture(cv);
@@ -140,13 +142,15 @@ export function groundMaterial(hole, cover = false, sea = null) {
         #ifdef GROUND_COVER
         if (dfade > 0.0 || wn.y < 0.8) dn = TRI(0.23) * 0.55 + TRI(0.041) * 0.45;
         #else
-        // Low, and the land far off: one look at the grain from above (the three-sided look only where it is steep)
-        if (wn.y < 0.8) dn = TRI(0.23); else if (dfade > 0.0) dn = texture2D(detailMap, vWorldP.xz * 0.23).r;
+        // Low, and the land far off: one look at the grain from above (the three-sided look only where it is steep), and none
+        // where the growth on the hillsides has taken over from it (HILL_MAP)
+        if (wn.y < 0.8) dn = TRI(0.23); else { dfade = 1.0 - smoothstep(30.0, 110.0, camD); if (dfade > 0.0) dn = texture2D(detailMap, vWorldP.xz * 0.23).r; }
         #endif
         diffuseColor.rgb *= mix(1.0, 0.7 + dn * 0.6, dfade) ;
         ${LITTER_K}
         ${GRAIN_MAP}
         ${COVER_MAP}
+        ${HILL_MAP}
         ${LITTER_MAP}
         ${CLIFF_MAP}
         // everything above works on the photo's own colours; turn them into the albedo that renders as the photo
@@ -158,7 +162,7 @@ export function groundMaterial(hole, cover = false, sea = null) {
       .replace('#include <lights_fragment_begin>', () => groundLights(THREE.ShaderChunk.lights_fragment_begin))
       .replace('#include <opaque_fragment>', WET_SKY + WET_SHEEN + (sea ? '\nif (atSea) outgoingLight = farSea(normalize(cameraPosition - vWorldP).y, uHorizon, uZenith);\n' : '') + '#include <opaque_fragment>');
   };
-  m.customProgramCacheKey = () => 'dirtline-ground10' + (cover ? '-cover' : '') + (hole ? '-hole' : '') + (sea ? '-sea' + sea.level : '');
+  m.customProgramCacheKey = () => 'dirtline-ground11' + (cover ? '-cover' : '') + (hole ? '-hole' : '') + (sea ? '-sea' + sea.level : '');
   return m;
 }
 
