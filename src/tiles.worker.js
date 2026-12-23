@@ -1,11 +1,14 @@
 // Loads and decodes map tiles off the main thread so the game never stutters while the world streams in.
-import { decodeHeights, findTrees, groundTint, canopyGrid, coverGrid } from './decode.js';
+import { findTrees, groundTint, canopyGrid, coverGrid } from './decode.js';
 import { Terrain } from './terrain.js';
 import { buildGrid, buildAdaptive } from './grid.js';
 const gridCaches = new Map();   // per tile: heights + RTIN error map, reused while the rider moves
 import { decodePng } from './png.js';
+import { loadHeights } from './heights.js';
 import { findSpires } from './spires.js';
 import { paintSward } from './sward-paint.js';
+import { meltSnow } from './melt.js';
+import { tileKey, pxToLat } from './geo.js';
 import { bakedImage, drawCuts } from './loader.js';
 
 // the worker's own copy of the heights, per zoom, for building meshes here
@@ -28,7 +31,7 @@ async function fetchBitmap(url, ms) {
 
 // Elevation pixels must be exact: decode the PNG bytes ourselves (canvas reads can be noised by privacy
 // features). The canvas path is only a fallback for a format the decoder doesn't know.
-async function fetchHeights(url, ms) {
+async function fetchHeights(url, ms = 12000) {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), ms);
   let buf;
@@ -39,21 +42,21 @@ async function fetchHeights(url, ms) {
   } finally { clearTimeout(t); }
   try {
     const png = await decodePng(buf);
-    if (png.width === 256 && png.height === 256) return decodeHeights(png.rgba, 256);
+    if (png.width === 256 && png.height === 256) return png.rgba;
   } catch { /* fall through to the canvas */ }
   const bmp = await createImageBitmap(new Blob([buf]));
   const cv = new OffscreenCanvas(256, 256), g = cv.getContext('2d', { willReadFrequently: true });
   g.drawImage(bmp, 0, 0); bmp.close && bmp.close();
-  return decodeHeights(g.getImageData(0, 0, 256, 256).data, 256);
+  return g.getImageData(0, 0, 256, 256).data;
 }
 
 self.onmessage = async (e) => {
   const m = e.data;
   try {
     if (m.kind === 'height') {
-      const h = await fetchHeights(m.url, 12000);
-      if (m.keep) { storeFor(m.z).setTile(m.tx, m.ty, h); const copy = h.slice(); self.postMessage({ id: m.id, ok: true, heights: copy }, [copy.buffer]); }
-      else self.postMessage({ id: m.id, ok: true, heights: h }, [h.buffer]);
+      const { heights: h, mended } = await loadHeights(m.url, fetchHeights, m);
+      if (m.keep) { storeFor(m.z).setTile(m.tx, m.ty, h); gridCaches.delete(`${m.z}/${m.tx}/${m.ty}`); const copy = h.slice(); self.postMessage({ id: m.id, ok: true, heights: copy, mended }, [copy.buffer]); }
+      else self.postMessage({ id: m.id, ok: true, heights: h, mended }, [h.buffer]);
     } else if (m.kind === 'mesh') {
       const st = storeFor(m.z);
       let g;
@@ -80,7 +83,10 @@ self.onmessage = async (e) => {
         .catch(() => {})));
       if (!ok) { self.postMessage({ id: m.id, ok: false, error: 'no imagery' }); return; }
       let trees = new Float32Array(0), tint = null, canopy = null, cover = null;
-      const px = g.getImageData(0, 0, N, N).data;
+      const shot = g.getImageData(0, 0, N, N), px = shot.data;
+      // (its heights are always here first: src/world.js asks for the photo once the ground stands)
+      const land = m.at && stores.has(m.at[0]) && stores.get(m.at[0]).tiles.get(tileKey(...m.at));
+      if (land && meltSnow(px, N, land, pxToLat((m.at[2] + 0.5) * 256, m.at[0]))) g.putImageData(shot, 0, 0);
       if (m.trees) { trees = findTrees(px, N, N, m.trees.spacing, m.trees.max, m.trees.seed); canopy = canopyGrid(px, N, N, 256); cover = coverGrid(px, N, N); }
       const spires = m.spires ? findSpires(px, N, N, m.spires.n, m.spires.seed) : null;
       tint = groundTint(px, N, N, Math.max(2, N >> 7));
