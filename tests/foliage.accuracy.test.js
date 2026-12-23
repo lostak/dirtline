@@ -123,7 +123,7 @@ test('keeping the rider in sight: branches in the way dissolve, the forest besid
 test('flat sprays seen edge-on thin away; needles, fronds and bark never do', () => {
   const sh = { uniforms: {}, vertexShader: '#include <common>\n#include <begin_vertex>', fragmentShader: '#include <common>\n#include <color_fragment>\n#include <normal_fragment_begin>' };
   wearFoliage(sh);
-  const m = sh.fragmentShader.match(/if \(leafy > 0\.5 && vFol\.x < ([\d.]+) && vFol\.y > ([\d.]+)\) diffuseColor\.a \*= smoothstep\(([\d.]+), ([\d.]+), turnV\)/);
+  const m = sh.fragmentShader.match(/if \(leafy > 0\.5 && vFol\.x < ([\d.]+) && vFol\.y > ([\d.]+)\) \{[^}]*diffuseColor\.a \*= smoothstep\(([\d.]+), ([\d.]+), turnV\)/);
   assert.ok(m); const [u, v, a, b] = m.slice(1).map(Number); assert.deepEqual([a, b], LOOK.EDGE_ON);
   const hit = (q) => q.k === 1 && q.u < u && q.v > v;
   assert.ok(verts(G.broadHero).filter((q) => q.k === 1).every(hit) && !verts(G.coniferHero).some(hit) && !verts(fernGeometry()).some(hit));

@@ -3,6 +3,7 @@
 // near you (src/forest.js) and the tiles' sparser ones hand over to it as they get small. One draw call a map tile, and
 // since the trees are drawn before the ground, they save the ground shader the pixels they cover.
 import * as THREE from '../vendor/three.module.min.js';
+import { leafLight } from './leaflight.js';
 import { photoGlsl } from './phototrue.js';
 import { FARF } from './spires.js';
 
@@ -59,7 +60,8 @@ export function spireMaterial(near) {
       .replace('#include <color_fragment>', 'diffuseColor.rgb = vSpire;')
       // both faces take the light of the one normal above
       .replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'));
+    leafLight(sh, { trees: false });   // (past the reach of the trees' own shade)
   };
-  m.customProgramCacheKey = () => 'dirtline-spires';
+  m.customProgramCacheKey = () => 'dirtline-spires2';
   return m;
 }

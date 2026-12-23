@@ -14,6 +14,7 @@ import { SWARD } from './sward-paint.js';
 import { TERRAIN_URL, IMAGERY, tileUrl, fetchTimeout } from './loader.js';
 import { cutsFor, tileBox } from './baked.js';
 import { leafyShare, regionAt, winterOf } from './woods.js';
+import { leafLight } from './leaflight.js';
 import { Water, waterFromTile, tilesAround as waterTiles } from './water.js';
 import { Buildings, buildingsFromTile } from './buildings.js';
 import { Bridges, planBridges, BRIDGE } from './bridges.js';
@@ -40,12 +41,23 @@ const Z = 14, BZ = 11, BUILD_MS = 3, BACK_DROP = 4, BACK_TOL = 15;   // backdrop
 // trail ribbons ride this far above the surface the tyres touch (was 0.1 m: the wheels looked sunk into the dirt)
 export const RIBBON_LIFT = 0.025;
 
+// Trails and jumps in the distance: m past which a 2 m wide ribbon or a 1.5 m jump is under about a pixel and a half on
+// screen. Whole chunks further off than that are neither drawn nor built.
+export const DRESS_FAR = { low: { rib: 1300, feat: 900 }, medium: { rib: 1900, feat: 1300 }, high: { rib: 2600, feat: 1800 } };
+// ch: a tile's chunk { rib, feat (meshes), lod, geo }, d: m from the rider. 5% of slack, so none flickers at the line
+export function dressShown(ch, d, far) {
+  ch.hid ||= { rib: false, feat: false };
+  for (const k of ['rib', 'feat']) { ch.hid[k] = d > far[k] * (ch.hid[k] ? 0.95 : 1); if (ch[k]) ch[k].visible = !ch.hid[k] && ch.lod >= 0 && !!ch.geo[ch.lod][k]; }
+}
+// a chunk of a tile's own trees, d m from the rider: drawn until the far forest that stands in for it is at full height
+// (spires: that is there, or about to be)
+export const treesShown = (d, spires, S) => !spires || d < S.NEAR + S.FADE;
 export const QUALITY = {
   // seg: grid per ring (2^k; the mesh itself is adaptive, src/rtin.js). tol: metres off the true ground allowed
   // near the rider, and per metre of distance beyond (0.0012 ≈ 1 px at 1080p and a 56° view)
-  low: { treeLod: 0.4, radius: 2, seg: [256, 128, 32, 16], tol: [0.05, 0.0028], treeChunks: 1, img: [2, 1, 0, 0], treeRings: 1, treeMax: 1400, treeSpacing: 9, shadows: false, dpr: 1.0, aniso: 4, backdrop: 1, shade: true, far: 0, forest: FOREST.low, spires: FARF.low, crags: CRAGS.low, rocksR: 30 },
-  medium: { treeLod: 0.6, radius: 2, seg: [256, 256, 64, 32], tol: [0.045, 0.0018], img: [2, 2, 1, 0], treeRings: 1, treeMax: 2600, treeSpacing: 7.5, shadows: false, dpr: 1.5, aniso: 8, backdrop: 1, shade: true, far: 1, post: true, cover: true, forest: FOREST.medium, spires: FARF.medium, crags: CRAGS.medium, rocksR: 45 },
-  high: { radius: 3, seg: [256, 256, 64, 32], tol: [0.04, 0.0012], img: [3, 2, 1, 0], treeRings: 1, treeMax: 4500, treeSpacing: 6.5, shadows: true, dpr: 2, aniso: 8, backdrop: 1, shade: true, far: 2, post: true, cover: true, forest: FOREST.high, spires: FARF.high, crags: CRAGS.high, rocksR: 65 },
+  low: { treeLod: 0.4, radius: 2, seg: [256, 128, 32, 16], tol: [0.05, 0.0028], treeChunks: 5, img: [2, 1, 0, 0], treeRings: 1, treeMax: 1400, treeSpacing: 9, shadows: false, dpr: 1.0, aniso: 4, backdrop: 1, shade: true, far: 0, forest: FOREST.low, spires: FARF.low, crags: CRAGS.low, rocksR: 30, dressFar: DRESS_FAR.low },
+  medium: { treeLod: 0.6, radius: 2, seg: [256, 256, 64, 32], tol: [0.045, 0.0018], img: [2, 2, 1, 0], treeRings: 1, treeChunks: 5, treeMax: 2600, treeSpacing: 7.5, shadows: false, dpr: 1.5, aniso: 8, backdrop: 1, shade: true, far: 1, post: true, cover: true, forest: FOREST.medium, spires: FARF.medium, crags: CRAGS.medium, rocksR: 45, dressFar: DRESS_FAR.medium },
+  high: { radius: 3, seg: [256, 256, 64, 32], tol: [0.04, 0.0012], img: [3, 2, 1, 0], treeRings: 1, treeChunks: 5, treeMax: 4500, treeSpacing: 6.5, shadows: true, dpr: 2, aniso: 8, backdrop: 1, shade: true, far: 2, post: true, cover: true, forest: FOREST.high, spires: FARF.high, crags: CRAGS.high, rocksR: 65, dressFar: DRESS_FAR.high },
 };
 
 // ---------- shared materials ----------
@@ -277,7 +289,7 @@ export const LEAF_THRU = { SUN: 1, SKY: 1, TINT: [1.25, 1.3, 0.45], NEEDLE: 0.25
 export function glowLights(chunk) {
   const i = chunk.indexOf('directionalLights[ i ]'), j = chunk.indexOf('RE_Direct(', i), k = chunk.indexOf(';', j) + 1;
   if (i < 0 || j < 0) return chunk;
-  return chunk.slice(0, k) + `\n\t\ttTrans += directLight.color * pow(clamp(dot(-geometryViewDir, directLight.direction), 0.0, 1.0), ${TREE_GLOW.POW.toFixed(1)});\n\t\ttThru += directLight.color * max(-dot(geometryNormal, directLight.direction), 0.0);` + chunk.slice(k);
+  return chunk.slice(0, k) + `\n\t\ttTrans += directLight.color * tPow5(clamp(dot(-geometryViewDir, directLight.direction), 0.0, 1.0));\n\t\ttThru += directLight.color * max(-dot(geometryNormal, directLight.direction), 0.0);` + chunk.slice(k);
 }
 // smooth: the frame has MSAA (src/foliage.js foliageParams)
 export function treeMaterial(edge = null, smooth = false) {
@@ -295,17 +307,18 @@ export function treeMaterial(edge = null, smooth = false) {
           transformed.z += cos(uWind * 1.1 + ph * 1.3) * bend * 0.7;
           ${edge ? 'transformed *= clamp((uEdge.x - distance(instanceMatrix[3].xz, uCenter)) / uEdge.y, 0.0, 1.0);' : ''}
         #endif`);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n        vec3 tTrans = vec3(0.0), tThru = vec3(0.0);')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n        vec3 tTrans = vec3(0.0), tThru = vec3(0.0);\n        float tPow5(float v) { float w = v * v; return w * w * v; }   // (TREE_GLOW.POW)')
       .replace('#include <lights_fragment_begin>', () => glowLights(THREE.ShaderChunk.lights_fragment_begin))
       .replace('#include <opaque_fragment>', `outgoingLight += tTrans * diffuseColor.rgb * vec3(${TREE_GLOW.TINT.map((v) => v.toFixed(2)).join(', ')}) * ${TREE_GLOW.K.toFixed(2)} * leafy
-          * (${TREE_GLOW.EDGE.toFixed(2)} + ${(1 - TREE_GLOW.EDGE).toFixed(2)} * pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 2.0));
+          * (${TREE_GLOW.EDGE.toFixed(2)} + ${(1 - TREE_GLOW.EDGE).toFixed(2)} * (1.0 - abs(dot(normal, geometryViewDir))) * (1.0 - abs(dot(normal, geometryViewDir))));
         #if NUM_HEMI_LIGHTS > 0
           tThru = tThru * ${LEAF_THRU.SUN.toFixed(2)} + hemisphereLights[0].skyColor * treeSS.y * ${LEAF_THRU.SKY.toFixed(2)} * (0.5 - 0.5 * dot(normal, hemisphereLights[0].direction));
           outgoingLight += tThru * diffuseColor.rgb * vec3(${LEAF_THRU.TINT.map((v) => v.toFixed(2)).join(', ')}) * RECIPROCAL_PI * leafy * (vFol.y < ${FOL.NEEDLE[3].toFixed(2)} ? ${LEAF_THRU.NEEDLE.toFixed(2)} : 1.0);
         #endif
         #include <opaque_fragment>`);
+    leafLight(sh);
   };
-  m.customProgramCacheKey = () => (edge ? 'dirtline-tree6-edge' : 'dirtline-tree6');
+  m.customProgramCacheKey = () => (edge ? 'dirtline-tree7-edge' : 'dirtline-tree7');
   return m;
 }
 
@@ -392,9 +405,11 @@ export function trailMaterial() {
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dl) * vec3(${TRAIL_GRAIN.STONE.map((v) => v.toFixed(2)).join(', ')}), gv * 0.6) * shade;
           // rain: darker wet dirt; the riding line's ruts hold puddles (patchy, along the line)
           diffuseColor.rgb *= 1.0 - ${(1 - RAIN.DARK).toFixed(2)} * wetP.x;
+          if (wetP.x > 0.0) {
           float pn = tn(vec2(al * 0.16, lat * 0.7 + 3.1)) * 0.7 + tn(q * vec2(0.9, 1.6)) * 0.3;
           float rut = 1.0 - smoothstep(hw * 0.35, hw * 0.75, abs(lat - wob));
           tPud = wetP.x * smoothstep(${RAIN.PUDDLE[0].toFixed(2)}, ${RAIN.PUDDLE[1].toFixed(2)}, pn) * rut * (1.0 - smoothstep(0.75, 1.0, edge));
+          }
           tQ = q;
         }`)
       .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
@@ -417,7 +432,7 @@ export function trailMaterial() {
         ${WET_SHEEN}
         #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'dirtline-trail4';
+  m.customProgramCacheKey = () => 'dirtline-trail5';
   return m;
 }
 
@@ -742,17 +757,7 @@ export class World {
         if (Math.hypot(x - t.meshAt.x, z - t.meshAt.z) > Math.max(40, 0.25 * rectDist(b, x, z))) this.queueBuild(t);
       }
       // trees, per chunk of a tile: full detail near the rider, a light version further out, a spire far away
-      const G = treeGeometries();
-      for (const t of this.tiles.values()) {
-        if (!t.trees) continue;
-        for (const im of t.trees.children) {
-          const d = rectDist(im.userData.b, x, z), g = treeGeo(G, im.userData.kind, d, this.q.treeLod);
-          im.renderOrder = DRAW.trees(d);
-          // past where the far forest stands at full height, it takes over
-          im.visible = !t.spires || d < this.q.spires.NEAR + this.q.spires.FADE;
-          if (im.geometry !== g) im.geometry = g;
-        }
-      }
+      for (const t of this.tiles.values()) this.lodTrees(t, x, z);
     }
     if (this.dressWant && !ranDress) this.lodDress(x, z);
     // build a little each frame: never more than ~5 ms of mesh work
@@ -908,6 +913,7 @@ export class World {
         if (r.canopy) { t.canopy = r.canopy; this.rootsHere(t); }
         if (r.cover) { t.cover = r.cover; t.soil = soilSum(r.cover); this.soilWant = null; }
         growSward(this.loader);
+        t.spiresDue = !!(r.spires && r.spires.length) || !!t.spiresDue;   // on its way: the trees it stands in for never show
         if (r.trees && r.trees.length) this.plantTrees(t, r.trees);
         if (r.spires && r.spires.length) this.upload(() => UPLOAD.image(t.ring) + 2, () => { if (this.tiles.get(t.key) === t) this.standSpires(t, r.spires); });
       });
@@ -982,8 +988,21 @@ export class World {
       grp.add(im);
     }
     this.root.add(grp); t.trees = grp; t.treeKind = sp.slice(0, n);
+    if (F) this.lodTrees(t, F.x, F.z);
     this.indexTrees(t);
     this.stats.trees += n; t.treeN = n;
+  }
+  // each piece of a tile's trees: its detail for the distance, or nothing where the far forest has taken over. In the
+  // 500 ms pass, and at once for what has just been planted (or every piece would be drawn until the next pass)
+  lodTrees(t, x, z) {
+    if (!t.trees) return;
+    const G = treeGeometries();
+    for (const im of t.trees.children) {
+      const d = rectDist(im.userData.b, x, z), g = treeGeo(G, im.userData.kind, d, this.q.treeLod);
+      im.renderOrder = DRAW.trees(d);
+      im.visible = treesShown(d, t.spires || t.spiresDue, this.q.spires);
+      if (im.geometry !== g) im.geometry = g;
+    }
   }
   indexTrees(t) {
     const a = t.treePts; if (!a) return;
@@ -1319,7 +1338,7 @@ export class World {
           ch[k].receiveShadow = this.q.shadows; if (k === 'feat') ch[k].castShadow = this.q.shadows;
           this.root.add(ch[k]);
         } else ch[k].geometry = g[k];
-        ch[k].visible = true;
+        ch[k].visible = !(ch.hid && ch.hid[k]);
       } else if (ch[k]) ch[k].visible = false;
     }
   }
@@ -1330,7 +1349,8 @@ export class World {
     const t0 = performance.now(), want = [];
     for (const t of this.tiles.values()) for (const ch of t.dress || []) {
       const d = rectDist(ch.b, x, z), lod = d < DRESS.near ? 0 : 1;
-      if (lod !== ch.lod) want.push([d, ch, lod]);
+      dressShown(ch, d, this.q.dressFar);
+      if (lod !== ch.lod && (!ch.hid.rib || !ch.hid.feat)) want.push([d, ch, lod]);
     }
     want.sort((a, b) => a[0] - b[0]);
     let builds = 0, left = false;

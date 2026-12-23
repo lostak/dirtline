@@ -180,7 +180,7 @@ export function treeShadeAt(f, grid, x, y, z, sunDir, fleck = 0) {
 }
 
 // ---- the GLSL side: an RG8 occlusion texture (sun, sky) and an R16F ground texture, shared by every material ----
-const GLSL = `
+export const TREE_GLSL = `
 uniform sampler2D tTreeOcc; uniform sampler2D tTreeGround;
 uniform vec4 treeR;     // occ: x0, z0, 1 / width, on (0 / 1)
 uniform vec4 treeG;     // ground: x0, z0, 1 / width, base (heights stored relative to it)
@@ -235,7 +235,7 @@ export function installTreeShade(T = THREE) {
   const sky = '#if NUM_LIGHT_PROBE_GRIDS > 0';
   const L = T.ShaderChunk.lights_fragment_begin;
   if (!L.includes(top) || !sun.test(L) || !L.includes(sky)) throw new Error('three lights chunk changed: tree shadows need new hooks (install terrain shadows first)');
-  T.ShaderChunk.lights_pars_begin += GLSL;
+  T.ShaderChunk.lights_pars_begin += TREE_GLSL;
   T.ShaderChunk.lights_fragment_begin = L
     .replace(top, `vec2 treeSS = treeShade( ( vec4( geometryPosition - viewMatrix[ 3 ].xyz, 0.0 ) * viewMatrix ).xyz );\n${top}`)
     .replace(sun, (m) => `${m}\n\t\tdirectLight.color *= treeSS.x;`)

@@ -86,9 +86,18 @@ test('distant trees: phones step down to lighter trees sooner, in the same order
   assert.ok(QUALITY.low.treeLod < QUALITY.medium.treeLod && QUALITY.medium.treeLod < 1 && QUALITY.high.treeLod === undefined);
 });
 
-test('nothing dissolves past the reach the shader checks', async () => {
-  const { seeHole, setSee, SEE_REACH, WINDOW } = await import('../src/foliage.js');
-  setSee({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: -(SEE_REACH - WINDOW.OUT) });   // the furthest a rider may be
-  for (const d of [SEE_REACH, SEE_REACH + 5, 100]) for (const x of [0, 1, -1]) assert.equal(seeHole([x, 0, -d]), 0);
+test('nothing dissolves past the reach the shader checks, wherever the rider is', async () => {
+  const { seeHole, setSee, seeReach2, SEE_GLSL, SEE_NEAR2 } = await import('../src/foliage.js');
+  let inside = 0;
+  for (const s of [0.5, 2, 4.5, 12, 45]) for (const pitch of [0, -0.3, -1.2]) {
+    setSee({ x: 0, y: 0, z: 0 }, { x: 0, y: s * Math.sin(pitch), z: -s * Math.cos(pitch) });
+    const R = Math.sqrt(seeReach2());
+    for (let a = 0; a < 6.28; a += 0.2) for (let b = -1.5; b < 1.5; b += 0.2) for (let f = 0.02; f < 3; f += 0.04) {
+      const r = R * f, h = seeHole([r * Math.cos(b) * Math.sin(a), r * Math.sin(b), -r * Math.cos(b) * Math.cos(a)]);
+      if (f >= 1) assert.equal(h, 0, `rider ${s} m off: a hole ${r.toFixed(1)} m away would be cut short`); else if (h > 0) inside++;
+    }
+  }
+  assert.ok(inside > 200, 'and there are holes inside it');
+  assert.ok(SEE_GLSL.includes(`2.0 * dot(uSee.xyz, uSee.xyz) + ${SEE_NEAR2.toFixed(2)}`), 'the shader uses the same reach');
   setSee({ x: 0, y: 0, z: 0 }, null);
 });

@@ -24,7 +24,9 @@ try {
     await page.waitForFunction(() => window.__dirtline.world.stats.trees > 0, null, { timeout: 60000 }).catch(() => {});
     const loadMs = Date.now() - t0;
     await page.keyboard.down('KeyW');
-    await page.waitForTimeout(4000);
+    // the most draw calls in any one frame of the first seconds, while land is still arriving: that is where a hitch would be
+    const peak = await page.evaluate(async () => { const info = window.__dirtline.renderer.info.render, T = performance.now(); let hi = 0; while (performance.now() - T < 4000) { await new Promise((q) => requestAnimationFrame(q)); hi = Math.max(hi, info.calls); } return hi; });
+    assert.ok(peak < BUDGET.calls[quality], `${quality}: ${peak} draw calls in one frame while loading`);
     await page.keyboard.up('KeyW');
     // a few frames to measure: on a hosted runner's software GL a frame can take over a second, and the world is
     // ready sooner than it was, so 4 s of riding alone may hold fewer than 6
@@ -40,13 +42,20 @@ try {
       const stepUs = ((performance.now() - t) / 2400) * 1000;
       return { trees: d.world.stats.trees, calls: info.calls, tris: info.triangles, meshes, stepUs, cpuMs: d.stats.cpuMs(), fps: d.stats.fps(), frames: d.stats.count };
     });
-    out[quality] = { loadMs, ...m };
+    out[quality] = { loadMs, peak, ...m };
     assert.ok(loadMs < BUDGET.loadMs, `${quality}: load ${loadMs} ms`);
     assert.ok(m.trees > 1000, `${quality}: forests planted from the imagery (${m.trees} trees)`);
     assert.ok(m.tris < BUDGET.tris[quality], `${quality}: ${m.tris} triangles`);
     assert.ok(m.meshes <= BUDGET.riderMeshes, `${quality}: rider meshes ${m.meshes}`);
     assert.ok(m.stepUs < BUDGET.stepUs, `${quality}: physics step ${m.stepUs.toFixed(1)} µs`);
     assert.ok(m.calls > 10 && m.calls < BUDGET.calls[quality], `${quality}: ${m.calls} draw calls`);
+    // a tile planted this instant draws only what the far forest doesn't stand in for (not every piece until the next pass)
+    const late = await page.evaluate(async () => {
+      const { treesShown } = await import('/src/world.js'), { rectDist } = await import('/src/lod.js'), w = window.__dirtline.world, S = w.q.spires;
+      let n = 0, drawn = 0; for (const t of [...w.tiles.values()].filter((q) => q.trees && q.spires)) { w.plantTrees(t, t.treeRaw); for (const im of t.trees.children) { if (im.visible) drawn++; if (im.visible !== treesShown(rectDist(im.userData.b, w.focus.x, w.focus.z), t.spires, S)) n++; } }
+      return { n, drawn };
+    });
+    assert.ok(late.drawn > 0 && late.n === 0, `${quality}: ${late.n} pieces of newly planted forest drawn that should not be`);
     // FrameStats drops frames over 1 s as stalls (by design). A hosted runner's software GL can take longer than
     // that for every high-quality frame, so there the stats legitimately stay empty: check a frame's length first.
     const frameMs = await page.evaluate(() => new Promise((r) => requestAnimationFrame((a) => requestAnimationFrame((b) => r(b - a)))));

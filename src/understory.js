@@ -9,6 +9,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { wind } from './world.js';
 import { juniperShare } from './climate.js';
+import { leafLight } from './leaflight.js';
 import { fernGeometry, shrubGeometry, wearFoliage, foliageParams } from './foliage.js';
 
 export const C = 16;
@@ -86,7 +87,7 @@ export function plantUnder(w, ci, cj, S, size = C) {
 function plantMaterial(radius, fern) {
   const m = new THREE.MeshLambertMaterial(foliageParams(false));
   m.onBeforeCompile = (sh) => {
-    wearFoliage(sh);
+    wearFoliage(sh); leafLight(sh);
     sh.uniforms.uWind = wind; sh.uniforms.uR = radius;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWind;\nuniform float uR;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -101,7 +102,7 @@ function plantMaterial(radius, fern) {
           transformed *= clamp((uR - gd) / 8.0, 0.0, 1.0);
         #endif`);
   };
-  m.customProgramCacheKey = () => (fern ? 'dirtline-fern2' : 'dirtline-shrub2');
+  m.customProgramCacheKey = () => (fern ? 'dirtline-fern3' : 'dirtline-shrub3');
   return m;
 }
 
