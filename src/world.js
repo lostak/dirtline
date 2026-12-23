@@ -7,6 +7,7 @@ import { Terrain } from './terrain.js';
 import { buildGrid, buildAdaptive } from './grid.js';
 import { COVER_G } from './decode.js';
 import { FARF } from './spires.js';
+import { coastal, SEA } from './heights.js';
 import { spireGeometry, spireMaterial, growCards } from './farforest.js';
 import { SOIL_U, soilSum, dirtTint, easeSoil } from './soil.js';
 import { swardTexture, setGrain, growSward } from './sward.js';
@@ -15,7 +16,7 @@ import { TERRAIN_URL, IMAGERY, tileUrl, fetchTimeout } from './loader.js';
 import { cutsFor, tileBox } from './baked.js';
 import { leafyShare, regionAt, winterOf, pinesAt } from './woods.js';
 import { leafLight } from './leaflight.js';
-import { Water, waterFromTile, tilesAround as waterTiles } from './water.js';
+import { Water, waterFromTile, tilesAround as waterTiles, SEA_GLSL } from './water.js';
 import { Buildings, buildingsFromTile } from './buildings.js';
 import { Bridges, planBridges, inTheWay, BRIDGE } from './bridges.js';
 import { Roads, roadsFromTile } from './roads.js';
@@ -106,22 +107,25 @@ export const SINK = { NEAR: 0.35, PER_M: 0.1, MAX: 4 };
 export const sinkAt = (d) => Math.min(SINK.MAX, SINK.NEAR + SINK.PER_M * d);
 const SINK_GLSL = `
   { float gd = length(mvPosition.xyz), gs = min(${SINK.MAX.toFixed(1)}, ${SINK.NEAR.toFixed(2)} + ${SINK.PER_M.toFixed(2)} * gd); gl_Position.z -= projectionMatrix[3][2] * gs / (gd + gs); }`;
-export function groundMaterial(hole, cover = false) {
+// sea: { level, horizon, zenith } where the far land takes in the sea: what is level at that height to the centimetre
+// (or a little lower, and blue in the photo: shallows) is open water (src/water.js farSea), out to the horizon
+export function groundMaterial(hole, cover = false, sea = null) {
   const m = new THREE.MeshLambertMaterial({ map: placeholder });
   if (cover) m.defines = { GROUND_COVER: '' };
   m.userData.hole = hole || null;
   m.onBeforeCompile = (sh) => {
     sh.uniforms.detailMap = { value: detailTexture() }; sh.uniforms.swardMap = { value: swardTexture() };
     sh.uniforms.hole = hole || { value: new THREE.Vector4(1, 1, -1, -1) };
-    sh.uniforms.wetP = WET_U; sh.uniforms.meadowK = MEADOW_U;
+    sh.uniforms.wetP = WET_U; sh.uniforms.meadowK = MEADOW_U; if (sea) { sh.uniforms.uHorizon = sea.horizon; sh.uniforms.uZenith = sea.zenith; }
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWorldP = (modelMatrix * vec4(transformed, 1.0)).xyz;')
       .replace('#include <project_vertex>', '#include <project_vertex>' + SINK_GLSL);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;\nuniform sampler2D detailMap;\nuniform sampler2D swardMap;\nuniform vec4 hole;\n' + photoGlsl() + WET_PARS + COVER_PARS + CLIFF_PARS)
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;\nuniform sampler2D detailMap;\nuniform sampler2D swardMap;\nuniform vec4 hole;\n' + (sea ? 'uniform vec3 uHorizon, uZenith;\n' + SEA_GLSL : '') + photoGlsl() + WET_PARS + COVER_PARS + CLIFF_PARS)
       // only the land with a hole in it may contain a discard: without one the GPU tests depth before shading, so
       // riding ground behind a tree costs nothing
       .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>' + (hole ? '\nif (vWorldP.x > hole.x && vWorldP.x < hole.z && vWorldP.z > hole.y && vWorldP.z < hole.w) discard;' : ''))
       .replace('#include <map_fragment>', `#include <map_fragment>
+        ${sea ? `vec3 seaP = diffuseColor.rgb; float seaY = vWorldP.y - ${sea.level.toFixed(1)}; bool atSea = abs(seaY) < 0.02 || (seaY < 0.6 && seaY > ${(SEA.MARSH - 0.6).toFixed(1)} && seaP.b > seaP.r * 1.05 && seaP.b > seaP.g * 0.8);` : ''}
         ${hole ? '' : UNBLUE_MAP}
         // detail is projected along the slope (triplanar), so it never smears down a steep face the way a
         // top-down projection does; very steep ground turns to rock, where the satellite photo stretches most
@@ -150,9 +154,9 @@ export function groundMaterial(hole, cover = false) {
         float wetFlat = smoothstep(0.7, 0.95, wn.y) * (1.0 - smoothstep(200.0, 900.0, camD));`)
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n' + COVER_BUMP)
       .replace('#include <lights_fragment_begin>', () => groundLights(THREE.ShaderChunk.lights_fragment_begin))
-      .replace('#include <opaque_fragment>', WET_SKY + WET_SHEEN + '#include <opaque_fragment>');
+      .replace('#include <opaque_fragment>', WET_SKY + WET_SHEEN + (sea ? '\nif (atSea) outgoingLight = farSea(normalize(cameraPosition - vWorldP).y, uHorizon, uZenith);\n' : '') + '#include <opaque_fragment>');
   };
-  m.customProgramCacheKey = () => 'dirtline-ground10' + (cover ? '-cover' : '') + (hole ? '-hole' : '');
+  m.customProgramCacheKey = () => 'dirtline-ground10' + (cover ? '-cover' : '') + (hole ? '-hole' : '') + (sea ? '-sea' + sea.level : '');
   return m;
 }
 
@@ -912,10 +916,13 @@ export class World {
     const [floor, perM] = this.q.tol || [0.04, 0.0012];
     return { fx: gx(F.x), fy: gz(F.z), floor, perM, trails: t.trailGrid.pts, trailsKey: this.trailsVer, trailReach: t.trailGrid.reach };
   }
+  seaAt(level) { return { level, horizon: this.water.horizon, zenith: this.water.zenith }; }
   applyGeometry(t, geo, seg) {
     if (this.tiles.get(t.key) !== t) { geo.dispose(); return; }
     if (!t.mesh) {
-      t.mesh = new THREE.Mesh(geo, groundMaterial(null, !!this.q.cover));
+      // (past the water the map has loaded, a tile with sea in it draws its own)
+      const H = this.terrain.tiles.get(t.key), sea = H && coastal(H) ? this.seaAt(0) : null;
+      t.mesh = new THREE.Mesh(geo, groundMaterial(null, !!this.q.cover, sea));
       t.mesh.receiveShadow = this.q.shadows;
       t.mesh.renderOrder = DRAW.ground;
       t.mesh.matrixAutoUpdate = false;
@@ -1190,7 +1197,7 @@ export class World {
         if (this.disposed || this.backdrop.get(key) !== b || !arr.ok) return;
         this.upload(30, () => {
           const geo = gridGeometry(arr);
-          b.mesh = new THREE.Mesh(geo, groundMaterial(this.hole));
+          b.mesh = new THREE.Mesh(geo, groundMaterial(this.hole, false, this.seaAt(-BACK_DROP)));
           cutHole(geo, this.hole.value); b.mesh.renderOrder = DRAW.back;
           b.mesh.matrixAutoUpdate = false;
           this.root.add(b.mesh);
@@ -1240,7 +1247,7 @@ export class World {
           : { ok: true, ...buildAdaptive(f, this.fstore, FARV.Z, w.tx, w.ty, 256, 0, lod) };
         if (this.disposed || this.far.get(key) !== b || !arr.ok) return;
         this.upload(46, () => {
-          b.mesh = new THREE.Mesh(gridGeometry(arr), groundMaterial(this.farHole));
+          b.mesh = new THREE.Mesh(gridGeometry(arr), groundMaterial(this.farHole, false, this.seaAt(0)));
           cutHole(b.mesh.geometry, this.farHole.value);
           b.mesh.matrixAutoUpdate = false;
           this.farRoot.add(b.mesh);

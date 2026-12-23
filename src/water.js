@@ -192,6 +192,20 @@ export const flowSpeed = (g) => WATER.FLOW_V * Math.max(WATER.FLOW_MIN / WATER.F
 export const foamShare = (g) => { const t = Math.min(1, Math.max(0, (g - WATER.FOAM[0]) / (WATER.FOAM[1] - WATER.FOAM[0]))); return t * t * (3 - 2 * t); };
 
 // ---------- three.js ----------
+// The open sea from afar. Its waves are finer than a pixel there, but it is no mirror: what you see are the faces of waves
+// tipped towards you, so it shows sky from higher up (LIFT, the ray's height) and less of it (TIP, added to how steeply you
+// look down): darker and bluer than the haze on the horizon, which is what draws the line between them.
+export const SEA_LOOK = { TIP: 0.13, LIFT: 0.3, BODY: [0.03, 0.075, 0.1], FROM: 120, FULL: 900, LAKE: 0.7 };
+// JS twin of the shader's: down = how steeply you look down on it (sine), hz and zn the sky's colours at the horizon and overhead
+export function farSea(down, hz, zn) {
+  const L = SEA_LOOK, fr = 0.02 + 0.98 * (1 - Math.min(1, Math.max(0, down + L.TIP))) ** 5, t = Math.min(1, Math.max(0, (down + L.LIFT - 0.1) / 0.5)), s = t * t * (3 - 2 * t);
+  return hz.map((h, i) => h * L.BODY[i] * (1 - fr) + (h + (zn[i] - h) * s) * fr);
+}
+export const SEA_GLSL = `
+vec3 farSea(float down, vec3 hz, vec3 zn) {
+  float fr = 0.02 + 0.98 * pow(1.0 - clamp(down + ${SEA_LOOK.TIP.toFixed(2)}, 0.0, 1.0), 5.0);
+  return mix(hz * vec3(${SEA_LOOK.BODY.join(', ')}), mix(hz, zn, smoothstep(0.1, 0.6, down + ${SEA_LOOK.LIFT.toFixed(2)})), fr);
+}`;
 // Water: dark, clear-ish body colour; the sky reflected at grazing angles (Schlick fresnel); the sun's glint on
 // small moving ripples (two scrolling wave sets in the normal). Fog/haze and the post pass apply as usual.
 export function waterMaterial(time, horizon = { value: new THREE.Color(0.66, 0.74, 0.82) }, zenith = { value: new THREE.Color(0.25, 0.45, 0.75) }) {
@@ -202,9 +216,10 @@ export function waterMaterial(time, horizon = { value: new THREE.Color(0.66, 0.7
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvFlow = flow;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
 varying vec3 vWP;
-varying vec3 vFlow;   // creeks: downstream direction (x, z) and grade; zero on still water
+varying vec3 vFlow;   // creeks: downstream direction (x, z) and grade; zero on still water, grade -1 on the sea
 uniform float time;
 ${WET_PARS}
+${SEA_GLSL}
 float wh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float wn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(wh(i), wh(i + vec2(1, 0)), f.x), mix(wh(i + vec2(0, 1)), wh(i + vec2(1, 1)), f.x), f.y); }
 uniform vec3 uHorizon, uZenith;
@@ -253,6 +268,9 @@ vec2 wave(vec2 p, vec2 d, float f, float s) { float ph = dot(p, d) * f + time * 
           sky = mix(mix(vec3(0.035, 0.06, 0.04), uHorizon, 0.35), sky, smoothstep(0.03, 0.2, Rf.y));
         }
         outgoingLight = mix(outgoingLight, sky, clamp(fr * 1.15, 0.0, 0.9));
+        // the sea from afar; a lake too, where the hills are not mirrored in it (Low)
+        float asSea = vFlow.z < -0.5 ? 1.0 : hit.x < -1.5 && fl < 0.5 ? ${SEA_LOOK.LAKE.toFixed(2)} : 0.0;
+        if (asSea > 0.0) outgoingLight = mix(outgoingLight, farSea(V.y, uHorizon, uZenith), asSea * smoothstep(${SEA_LOOK.FROM.toFixed(1)}, ${SEA_LOOK.FULL.toFixed(1)}, distance(cameraPosition, vWP)));
         // white water where a creek drops steeply: streaks of foam carried down with the current
         if (fl > 0.5) {
           float fo = smoothstep(${WATER.FOAM[0].toFixed(3)}, ${WATER.FOAM[1].toFixed(3)}, vFlow.z);
@@ -289,7 +307,7 @@ export class Water {
         if (p.level == null) p.level = lakeLevel(p, g);
         if (p.level == null) { pending++; continue; }
         p.tris = p.tris || triangulate(p);
-        for (let k = 0; k < p.tris.length; k += 2) { pos.push(p.tris[k], p.level + WATER.LIFT, p.tris[k + 1]); flow.push(0, 0, 0); }
+        for (let k = 0; k < p.tris.length; k += 2) { pos.push(p.tris[k], p.level + WATER.LIFT, p.tris[k + 1]); flow.push(0, 0, p.cls === 'ocean' ? -1 : 0); }
       } else {
         p.tris = p.tris || triangulate(p, WATER.STEP);
         const hs = [];

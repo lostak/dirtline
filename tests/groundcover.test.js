@@ -57,8 +57,8 @@ test('cover: on Medium and High riding tiles, never on the backdrop or far view'
   const { QUALITY } = await import('../src/world.js');
   assert.equal(!!QUALITY.low.cover, false); assert.equal(QUALITY.medium.cover, true); assert.equal(QUALITY.high.cover, true);
   const src = await readFile(new URL('../src/world.js', import.meta.url), 'utf8');
-  assert.ok(src.includes('groundMaterial(null, !!this.q.cover)'));
-  assert.ok(src.includes('groundMaterial(this.hole))') && src.includes('groundMaterial(this.farHole))'), 'backdrop and far ring stay plain');
+  assert.ok(src.includes('groundMaterial(null, !!this.q.cover, sea)'));
+  assert.ok(src.includes('groundMaterial(this.hole, false, ') && src.includes('groundMaterial(this.farHole, false, '), 'backdrop and far ring stay plain');
   assert.ok(src.includes("if (cover) m.defines = { GROUND_COVER: '' };") && src.includes("'dirtline-ground10' + (cover ? '-cover' : '')"), 'own program per variant');
   assert.ok(src.includes(".replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\\n' + COVER_BUMP)"));
   // cover runs on the photo's colours: before the rock blend and photoTrue
