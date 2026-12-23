@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { FakeCtx, fakePage, installGlobals } from './fakeaudio.js';
 installGlobals();
-const { Sound, LEASE, hubRate, brakeGain, squealGain, crunchGain, windGain, slapRate, POE, WHEEL_R, BUZZ_HZ } = await import('../src/sound.js');
+const { Sound, LEASE, hubRate, brakeGain, squealGain, crunchGain, windGain, slapRate, POE, WHEEL_R, BUZZ_HZ, FRIENDS, friendGain, friendTyre, friendHub } = await import('../src/sound.js');
 
 const bike = (speed = 12, extra = {}) => ({ speed, grounded: true, crashed: false, onTrail: true, skid: 0, ...extra });
 function riding() {
@@ -212,4 +212,28 @@ test('bird calls: louder near, duller far, panned, and they end by themselves', 
   const o2 = c.oscs.length; s.call('raven', 30, 0, 2); assert.equal(c.oscs.length - o2, 2, 'two croaks');
   s.asleep = true; const o3 = c.oscs.length;
   assert.equal(s.call('hawk', 50), false); assert.equal(c.oscs.length, o3, 'nothing while asleep');
+});
+
+const pal = (d, extra = {}) => ({ id: 'a', d, pan: 0, speed: 12, air: false, crashed: false, skid: 0, ...extra });
+const hear = (s, c, secs, list) => { for (let i = 0; i < secs * 60; i++) { c.currentTime += 1 / 60; s.friends(list); } };
+
+test('a friend\'s bike: louder the nearer, nothing from 60 m, tyres off in the air, the hub only once they coast', () => {
+  let was = Infinity; for (let d = 1; d <= 70; d++) { const g = friendGain(d); assert.ok(g <= was && g >= 0); was = g; } assert.equal(friendGain(4), 1); assert.equal(friendGain(FRIENDS.FAR), 0); assert.ok(friendGain(20) < 0.3 && friendGain(20) > 0.1);
+  assert.equal(friendTyre(pal(3, { air: true })), 0); assert.equal(friendTyre(pal(3, { crashed: true })), 0); assert.equal(friendTyre(pal(3, { speed: 0 })), 0); assert.ok(friendTyre(pal(3, { skid: 1, speed: 4 })) > friendTyre(pal(3, { speed: 4 })));
+  assert.equal(friendHub(pal(3, { speed: 3 })), 0); assert.ok(friendHub(pal(3)) > 0); assert.ok(friendTyre(pal(1)) < 0.55, 'never over your own tyres at full roar');
+});
+
+test('friends are heard on their own side, two at most, each keeping their voice, and riding alone builds none', () => {
+  const { s, c } = riding(); hear(s, c, 1, []); assert.equal(s.mates.length, 0); hear(s, c, 1, [pal(500)]); assert.equal(s.mates.length, 0);
+  hear(s, c, 1, [pal(5, { pan: -1 }), pal(9, { id: 'b', pan: 1 }), pal(12, { id: 'c' })]); assert.equal(s.mates.length, 2);
+  const a = s.mates.find((m) => m.id === 'a'), b = s.mates.find((m) => m.id === 'b'); assert.ok(a.pan.pan.at(c.currentTime) < -0.8 && b.pan.pan.at(c.currentTime) > 0.8);
+  assert.ok(a.tyre.gain.at(c.currentTime) > b.tyre.gain.at(c.currentTime)); assert.ok(Math.abs(a.buzz.frequency.at(c.currentTime) - hubRate(12)) < 2);
+  hear(s, c, 1, [pal(4, { id: 'b', pan: 1 }), pal(6, { pan: -1 })]); assert.equal(s.mates.find((m) => m.id === 'b'), b, 'passing each other swaps nobody\'s sound'); assert.equal(s.mates.length, 2);
+});
+
+test('a friend\'s bike goes quiet when they ride off, when frames stop, and when the page sleeps', () => {
+  const { s, c } = riding(); hear(s, c, 1, [pal(5)]); const m = s.mates[0]; assert.ok(m.tyre.gain.at(c.currentTime) > 0.3);
+  assert.ok(m.tyre.gain.at(c.currentTime + LEASE + 1) < 0.01, 'the lease'); hear(s, c, 1.5, []); assert.ok(m.tyre.gain.at(c.currentTime) < 0.01); assert.equal(m.id, null);
+  hear(s, c, 1, [pal(5, { id: 'z' })]); assert.equal(s.mates.length, 1, 'the voice is used again'); s.sleep(); assert.ok(m.hub.gain.at(c.currentTime + 1) < 0.001 && m.tyre.gain.at(c.currentTime + 1) < 0.01);
+  const n = c.calls.length; s.friends([pal(5)]); s.ping(); assert.equal(c.calls.length, n); s.shut(); assert.equal(s.mates.length, 0);
 });

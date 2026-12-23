@@ -40,8 +40,13 @@ export const CALL = {
 };
 export const callGain = (kind, d) => (CALL[kind] ? CALL[kind].vol * Math.min(1, CALL.REF / Math.max(1, d)) : 0);
 export const callCut = (d) => Math.max(1800, 14000 * Math.exp(-Math.max(0, d) / 380));
+// other riders' bikes: full loudness within REF m, falling with distance to nothing at FAR; the nearest MAX are heard
+export const FRIENDS = { MAX: 2, REF: 5, FAR: 60, TYRE: 0.42, HUB: 0.05, COAST: 5 };   // COAST: m/s over which they mostly freewheel
+export const friendGain = (d) => (d >= FRIENDS.FAR ? 0 : Math.min(1, FRIENDS.REF / Math.max(1, d)) * Math.min(1, (FRIENDS.FAR - d) / 20));
+export const friendTyre = (r) => (r.air || r.crashed ? 0 : Math.min(1, (r.speed || 0) / 12 + Math.min(1, r.skid || 0) * 0.5) * FRIENDS.TYRE * friendGain(r.d));
+export const friendHub = (r) => (r.crashed || !(r.speed > FRIENDS.COAST) ? 0 : FRIENDS.HUB * friendGain(r.d));
 export class Sound {
-  constructor() { this.ctx = null; this.on = true; this.level = 0.9; this.asleep = false; this.tick = 0; this.slapT = 0; this.thunkCool = 0; this.oneShots = 0; this.oneShotT = 0; }
+  constructor() { this.ctx = null; this.on = true; this.level = 0.9; this.asleep = false; this.tick = 0; this.slapT = 0; this.thunkCool = 0; this.oneShots = 0; this.oneShotT = 0; this.mates = []; }
   // a friend is talking (src/net/voice.js): the ride goes quieter under their voice, and comes back when they stop
   duck(on) {
     const v = on ? 0.4 : 0.9; if (v === this.level) return; this.level = v;
@@ -71,7 +76,35 @@ export class Sound {
     this.squeal = tone('sine', 2900, 'bandpass', 2900, 8);
     this.hub = tone('square', 120, 'highpass', 1800, 0.7);   // ratchet buzz: a square wave's upper harmonics
     this.rain = src(grit, 'bandpass', 3200, 0.35);
-    this.noiseBuf = noise; this.gritBuf = grit;
+    this.noiseBuf = noise; this.gritBuf = grit; this.mates = [];
+  }
+  // one more bike to listen to: tyres and freewheel, placed left or right. Built when somebody first rides near
+  mate() {
+    const c = this.ctx, pan = c.createStereoPanner ? c.createStereoPanner() : c.createGain(), n = c.createBufferSource(), nf = c.createBiquadFilter(), ng = c.createGain(), o = c.createOscillator(), of = c.createBiquadFilter(), og = c.createGain();
+    n.buffer = this.noiseBuf; n.loop = true; nf.type = 'bandpass'; nf.frequency.value = 400; nf.Q.value = 0.5; ng.gain.value = 0; n.connect(nf).connect(ng).connect(pan); n.start(0, this.mates.length * 0.7);
+    o.type = 'square'; o.frequency.value = 200; of.type = 'highpass'; of.frequency.value = 1800; of.Q.value = 0.7; og.gain.value = 0; o.connect(of).connect(og).connect(pan); o.start();
+    pan.connect(this.master); return { id: null, pan, tyre: ng, tone: nf, hub: og, buzz: o };
+  }
+  // riders: nearest first, { id, d (m), pan (-1 left .. 1 right), speed, air, crashed, skid }. Every frame: each loop is on the same
+  // lease as your own bike's. A rider keeps their voice while they are near, so nobody's bike jumps across to another's side
+  friends(riders) {
+    if (!this.live()) return;
+    const near = riders.filter((r) => r.d < FRIENDS.FAR).slice(0, FRIENDS.MAX), t = this.ctx.currentTime;
+    for (const m of this.mates) if (m.id != null && !near.some((r) => r.id === m.id)) m.id = null;   // (its lease runs out by itself)
+    for (const r of near) {
+      let m = this.mates.find((x) => x.id === r.id) || this.mates.find((x) => x.id == null);
+      if (!m) { if (this.mates.length >= FRIENDS.MAX) continue; this.mates.push(m = this.mate()); }
+      const fresh = m.id !== r.id; m.id = r.id; const p = clamp(r.pan || 0, -1, 1) * 0.85;
+      if (m.pan.pan) { if (fresh) m.pan.pan.value = p; else m.pan.pan.setTargetAtTime(p, t, 0.06); }
+      m.tone.frequency.setTargetAtTime(300 + (r.speed || 0) * 26 + Math.min(1, r.skid || 0) * 900, t, 0.08); m.buzz.frequency.setTargetAtTime(Math.max(BUZZ_HZ, hubRate(r.speed || 0)), t, 0.08);
+      this.hold(m.tyre.gain, friendTyre(r)); this.hold(m.hub.gain, friendHub(r));
+    }
+  }
+  // two soft notes: a friend said something
+  ping() {
+    if (!this.shot()) return;
+    const c = this.ctx;
+    [784, 1047].forEach((f, i) => { const o = c.createOscillator(), g = c.createGain(), t = c.currentTime + i * 0.08; o.type = 'sine'; o.frequency.value = f; g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.09, t + 0.015); g.gain.exponentialRampToValueAtTime(0.0005, t + 0.22); o.connect(g).connect(this.master); o.start(t); o.stop(t + 0.25); });
   }
   live() { return !!this.ctx && this.on && !this.asleep && this.ctx.state === 'running'; }
   // Set a loop's level and renew its lease: it fades to silence unless set again within LEASE seconds.
@@ -81,7 +114,7 @@ export class Sound {
     p.setTargetAtTime(val, t, 0.08);
     p.setTargetAtTime(0, t + LEASE, 0.06);               // dead man's switch, run by the audio thread
   }
-  idle() { if (!this.ctx) return; for (const k of LOOPS) this.hold(this[k].g.gain, 0); }
+  idle() { if (!this.ctx) return; for (const k of LOOPS) this.hold(this[k].g.gain, 0); for (const m of this.mates) { this.hold(m.tyre.gain, 0); this.hold(m.hub.gain, 0); } }
 
   // ---- page lifecycle ----
   suspend() { const c = this.ctx; if (c && c.state === 'running' && c.suspend) c.suspend().catch(() => {}); }
@@ -90,7 +123,7 @@ export class Sound {
   rouse() { this.asleep = false; this.resumeCtx(); }
   shut() {
     this.asleep = true; this.idle();
-    const c = this.ctx; this.ctx = null; this.master = null;
+    const c = this.ctx; this.ctx = null; this.master = null; this.mates = [];
     if (c && c.state !== 'closed' && c.close) c.close().catch(() => {});
   }
   bindPage(win = window, doc = win.document) {

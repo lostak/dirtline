@@ -168,6 +168,14 @@ try {
   for (const P of [A, B]) await P.page.evaluate(() => { window.__dirtline.ride.hold = false; });
   console.log('arrows: right, left, behind; words on them; a name tag once ahead');
 
+  // B hears A's bike beside them, on A's side, and only while A is near
+  const heard = await B.page.evaluate(() => { const T = window.__dirtline.together, was = T.h.hear, out = []; window.__heard = out; T.h.hear = (l) => { out.push(l.map((r) => ({ ...r }))); was(l); }; return true; });
+  assert.ok(heard); await B.page.evaluate(() => { window.__dirtline.ride.hold = true; });
+  await spot(2, 6); await B.page.waitForFunction(() => { const r = (window.__heard[window.__heard.length - 1] || [])[0]; return r && r.d < 12 && r.pan > 0.4; }, null, { timeout: 15000 });
+  await spot(2, -6); await B.page.waitForFunction(() => { const r = (window.__heard[window.__heard.length - 1] || [])[0]; return r && r.d < 12 && r.pan < -0.4; }, null, { timeout: 15000 });
+  for (const P of [A, B]) await P.page.evaluate(() => { window.__dirtline.ride.hold = false; });
+  console.log('B hears A right, then left');
+
   // teleport: A jumps 600 m across; B's copy goes straight there
   const to = await A.page.evaluate(() => { const d = window.__dirtline, b = d.bike; b.p.x += 600; b.p.y = d.world.height(b.p.x, b.p.z); return { x: b.p.x, z: b.p.z }; });
   const jumps = await B.page.evaluate((to) => new Promise((ok) => {

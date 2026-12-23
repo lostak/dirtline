@@ -38,7 +38,7 @@ import { liveLight, fetchWeather, LIVE } from './live.js';
 import { Headlamp } from './night.js';
 import { PeakLabels, labelReach } from './peaks.js';
 import { Together } from './together.js';
-import { Progress, GEAR, gearItem } from './progress.js';
+import { Progress, GEAR, gearItem, starterKit } from './progress.js';
 import { Profile } from './profile.js';
 import { Garage } from './garage.js';
 import { cardFrom, profileModel, profileHTML, localBests, parseRiderParam, riderLink, compareCards, titleFor } from './riderpage.js';
@@ -89,6 +89,8 @@ document.body.classList.toggle('touch', isTouch);
 // a second there; a blocked or slow one is given up on at ADS.INIT_MS)
 if (PORTAL) { await portalUp.catch(() => false); portalSdk.mirror(localStorage); }
 const DEV = { touch: isTouch, memory: navigator.deviceMemory, cores: navigator.hardwareConcurrency, screenMin: Math.min(screen.width, screen.height), renderer: '' };
+// a first ride on this device: a kit of their own, kept for next time
+if (!localStorage.getItem('dirtline:settings')) localStorage.setItem('dirtline:settings', JSON.stringify(starterKit()));
 const settings = Object.assign({ frame: 'orange', jersey: 'blue', quality: 'auto', assist: '1', autoLevel: '1', units: /US|LR|MM/.test(navigator.language || '') ? 'imperial' : 'metric', imagery: 'esri', sound: '1', rumble: '1', fps: '0', tutDone: '', online: '1', rider: '', light: 'day', cam: 'mid', peaks: '1', helmet: 'white', rims: 'alloy' },
   migrateQuality(JSON.parse(localStorage.getItem('dirtline:settings') || '{}'), DEV));
 let riderRenamed = false;   // the player typed a name this session
@@ -1770,7 +1772,7 @@ const together = new Together({
   currentRoute,
   rideRoute: (route, at) => { if (!ride) return; closeReplay(); ride.groupAt = { key: routeKey(route), at }; if (ride.run) { ride.run = null; } teleportToRoute(route); },
   // a jump to another rider ends a timed run (riding on from there would finish it in no time)
-  duck: (on) => sound.duck(on),
+  duck: (on) => sound.duck(on), hear: (riders) => sound.friends(riders), ping: () => sound.ping(),
   teleport: (x, z, yaw) => { closeReplay(); if (ride && ride.run) { ride.run = null; $('runBox').classList.add('hide'); ghostModel.visible = false; } placeBike(world, bike, x, z, yaw || 0); recorder.cut(true); camInit = true; waitForGround(() => { placeBike(world, bike, x, z, yaw || 0); ride.hold = false; hideToast(); }); },
   isOpen: (id) => openPanel === id, togglePanel,
   dust: (x, y, z, n, size, life) => dust.emit(x, y, z, n, size, life), kick: (x, y, z, fx, fz, o, dt) => dust.ride(x, y, z, fx, fz, footing(x, z, o), dt), fwdLean: () => inp.lean,
