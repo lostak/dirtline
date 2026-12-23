@@ -17,7 +17,7 @@ import { leafyShare, regionAt, winterOf, pinesAt } from './woods.js';
 import { leafLight } from './leaflight.js';
 import { Water, waterFromTile, tilesAround as waterTiles } from './water.js';
 import { Buildings, buildingsFromTile } from './buildings.js';
-import { Bridges, planBridges, BRIDGE } from './bridges.js';
+import { Bridges, planBridges, inTheWay, BRIDGE } from './bridges.js';
 import { Roads, roadsFromTile } from './roads.js';
 import { tileTemplate } from './osmtiles.js';
 import { decodeTile } from './mvt.js';
@@ -563,7 +563,13 @@ export class World {
     if (!this.trails) return;
     const list = planBridges(this.trails, this.water.lines);
     this.bridges.set(list);
-    if (!list.length) return;
+    // jumps and berms lying across a creek or a deck go
+    const P = this.planned, gone = P ? inTheWay(P.features, list, this.water.lines, featureHeight) : [];
+    if (P && (gone.length || this.featureList !== P.featureList)) {
+      const out = new Set(gone); this.featureList = gone.length ? P.featureList.filter((f) => !out.has(f)) : P.featureList;
+      this.features = gone.length ? new FeatureIndex(this.featureList) : P.features; this.terrain.features = this.features;
+    }
+    if (!list.length && !gone.length) return;
     // rocks and roots under a deck come out (the deck carries the trail there)
     const off = [];
     for (const b of list) for (const it of this.detail.near(b.cx, b.cz, b.L / 2 + BRIDGE.RAMP + 3)) if (this.bridges.on(it.x, it.z, 1.5)) off.push(it);
@@ -575,7 +581,7 @@ export class World {
       for (const t of this.tiles.values()) {
         if (!t.mesh) continue;
         const [x0, x1, z0, z1] = this.tileRect(t);
-        if (list.some((b) => Math.max(b.x0, b.x1) > x0 - 2 && Math.min(b.x0, b.x1) < x1 + 2 && Math.max(b.z0, b.z1) > z0 - 2 && Math.min(b.z0, b.z1) < z1 + 2)) this.dressTile(t);
+        if (gone.some((f) => { const R = f.len / 2 + f.halfW + 2; return f.x + R > x0 && f.x - R < x1 && f.z + R > z0 && f.z - R < z1; }) || list.some((b) => Math.max(b.x0, b.x1) > x0 - 2 && Math.min(b.x0, b.x1) < x1 + 2 && Math.max(b.z0, b.z1) > z0 - 2 && Math.min(b.z0, b.z1) < z1 + 2)) this.dressTile(t);
       }
     }
   }
@@ -598,7 +604,7 @@ export class World {
     const { trails, lifts } = area;
     this.trails = trails; this.lifts = lifts;
     this.index = P.index;
-    this.featureList = P.featureList;
+    this.planned = P; this.featureList = P.featureList;
     this.features = P.features;
     this.terrain.features = this.features;
     this.terrain.tread = P.tread;

@@ -98,7 +98,7 @@ test('Bridges.build: a slice per call within the budget, waits for ground, joins
   assert.equal(br.list.filter((b) => b.geo).length, 3); assert.equal(br.pending, 3); assert.equal(root.children.length, 1);
   // normals: each triangle's own, unit length, and matching three's computeVertexNormals for flat triangles
   const g = br.mesh.geometry, mine = g.attributes.normal.array.slice(); g.computeVertexNormals();
-  for (let i = 0; i < mine.length; i++) assert.ok(Math.abs(mine[i] - g.attributes.normal.array[i]) < 1e-5);
+  for (let i = 0; i < mine.length; i++) assert.ok(Math.abs(mine[i] - g.attributes.normal.array[i]) < 1e-3);   // (three works from the rounded corners: 8 thousandths of a mm on 5 cm)
   const n3 = br.mesh.geometry.attributes.position.count;
   br.build(() => 100, () => 100); assert.equal(br.mesh.geometry.attributes.position.count, n3, 'nothing new until touch()');
   br.touch(); br.build(() => 100, () => 100);
@@ -140,4 +140,41 @@ test('bridge meshes: boxes face out; planks, ramps, abutments; rails on long bri
   for (let k = 0; k < pr.length; k += 3) {
     assert.ok(Math.abs(pr[k]) <= R.hw + 0.13 && pr[k + 1] >= 99 - 0.41 - 1e-9 && pr[k + 1] <= deckY(R, 0.5) + 1.01);
   }
+});
+
+// ---------- jumps and berms keep off the creeks ----------
+import { inTheWay, CLEAR_STEP } from '../src/bridges.js';
+import { FeatureIndex, featureHeight } from '../src/trails.js';
+import { World } from '../src/world.js';
+const jump = (x, z) => ({ kind: 'table', x, z, dx: 0, dz: 1, len: 9.5, ramp: 3.5, halfW: 1.4, h: 1.1 });
+
+test('a jump on a deck or across a creek goes; one beside them, or by a ditch in a culvert, stays', () => {
+  const probe = [jump(0, 10), jump(0, 60), jump(18, 10), jump(40, 40)], idx = new FeatureIndex(probe); assert.ok(probe.every((f) => featureHeight(f, f.x, f.z) > 0.3), 'the made-up jumps are jumps');
+  const lines = [creek([[-30, 10], [30, 10]]), creek([[30, 40], [50, 40]], 1, 'ditch')], list = planBridges([trail([[0, -20], [0, 90]])], lines);
+  const gone = inTheWay(idx, list, lines, featureHeight); assert.deepEqual(new Set(gone), new Set([probe[0], probe[2]]));
+  // a berm that only reaches the approach ramp is in the way as well; two metres further it is not
+  const b = list[0], end = Math.max(b.z0, b.z1) + BRIDGE.RAMP, near = jump(0, end + 3.5), off = jump(0, end + 4.5 + 2); assert.deepEqual(inTheWay(new FeatureIndex([near, off]), list, [], featureHeight), [near]);
+  assert.deepEqual(inTheWay(new FeatureIndex([]), list, lines, featureHeight), []); assert.ok(CLEAR_STEP < 2 * 1.1, 'no jump is narrow enough to slip between two looks');
+});
+
+test('the world rides and draws without them, and gets them back with another plan', () => {
+  const keep = jump(0, 60), drop = jump(0, 10), P = { featureList: [drop, keep], features: new FeatureIndex([drop, keep]) };
+  const w = Object.create(World.prototype); Object.assign(w, { trails: [trail([[0, -20], [0, 90]])], planned: P, featureList: P.featureList, features: P.features, terrain: {}, water: { lines: [creek([[-30, 10], [30, 10]])] }, bridges: new Bridges(new THREE.Group()), detail: { near: () => [], drop() {} } });
+  w.planCrossings(false); assert.deepEqual(w.featureList, [keep]); assert.equal(w.terrain.features, w.features); assert.equal(w.features.height(0, 10), 0); assert.ok(w.features.height(0, 60) > 0.3); assert.equal(P.featureList.length, 2, 'the plan itself is kept');
+  w.water.lines = []; w.planCrossings(false); assert.equal(w.features, P.features); assert.equal(w.featureList, P.featureList);
+});
+
+import { deckGrade } from '../src/bridges.js';
+test('a bridge down a slope is a slope, not a staircase: every plank meets the next', () => {
+  for (const [fall, bed] of [[0, 98.5], [0.25, 98], [0.5, 97], [0.3, 101]]) {
+    const B = planBridges([trail([[0, -20], [0, 40]])], [creek([[-30, 10], [30, 10]])])[0], h = (x, z) => 100 - (z - 10) * fall; assert.ok(resolveBridge(B, h, (x, z) => (Math.abs(z - 10) < 2 ? bed : h(x, z))));
+    for (const t of [0.1, 0.5, 0.9]) assert.ok(Math.abs(deckGrade(B, t) - (deckY(B, t + 1e-4) - deckY(B, t - 1e-4)) / (2e-4 * B.L)) < 1e-6, 'the slope is the deck\'s own');
+    const pos = [], col = []; bridgeMesh(B, h, pos, col, h);
+    // the planks come first, each the same number of corners: the top edges of neighbours, across their gap
+    const step = BRIDGE.PLANK + BRIDGE.GAP, n = Math.floor(B.L / step); let worst = 0;
+    const one = []; for (let i = 0; i < n; i++) { let a = null, b = null; for (let k = i * per0(); k < (i + 1) * per0(); k += 3) { const y = pos[k + 1], z = pos[k + 2]; if (!a || z < a[0] - 1e-6 || (Math.abs(z - a[0]) < 1e-6 && y > a[1])) a = [z, y]; if (!b || z > b[0] + 1e-6 || (Math.abs(z - b[0]) < 1e-6 && y > b[1])) b = [z, y]; } one.push([a, b]); }
+    for (let i = 1; i < n; i++) { const [p, q] = one[i][0][0] > one[i - 1][0][0] ? [one[i - 1][1], one[i][0]] : [one[i - 1][0], one[i][1]]; worst = Math.max(worst, Math.abs(p[1] - q[1])); }
+    const steep = Math.max(Math.abs(deckGrade(B, 0)), Math.abs(deckGrade(B, 1))); assert.ok(worst < steep * BRIDGE.GAP * 1.6 + 0.005, `a step of ${(worst * 100).toFixed(1)} cm at a fall of ${fall}`);
+  }
+  function per0() { return 6 * 3 * [...TOP_EDGES.toString(2)].filter((c) => c === '1').length; }
 });

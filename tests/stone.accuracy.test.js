@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
 import { stoneColor, STONE, bedShare, rockColor, CLIFF, CLIFF_PARS, CLIFF_MAP } from '../src/cliff.js';
 import { srgbToLinear } from '../src/phototrue.js';
-import { rockGeometry, wornNormals, stoneLook, STONE_MAP, TrailDetailView } from '../src/rocks.js';
+import { lie, rockGeometry, wornNormals, stoneLook, STONE_MAP, TrailDetailView } from '../src/rocks.js';
 import { Forest, FOREST } from '../src/forest.js';
 import { Crags, CRAGS } from '../src/crags.js';
 import { SOIL_U } from '../src/soil.js';
@@ -33,11 +33,21 @@ test('the drawn trail stones take that colour where they lie', () => {
 test('a worn shape: flat faces with softened edges, about a metre round for a radius of one, few triangles', () => {
   const g = rockGeometry(), P = g.attributes.position, N = g.attributes.normal; let wide = 0;
   assert.ok(P.count / 3 <= 180, `${P.count / 3} triangles`);
-  for (let i = 0; i < P.count; i++) { wide = Math.max(wide, Math.hypot(P.getX(i), P.getZ(i))); assert.ok(P.getY(i) >= -0.35 - 1e-6 && P.getY(i) <= 1 + 1e-6); assert.ok(Math.abs(Math.hypot(N.getX(i), N.getY(i), N.getZ(i)) - 1) < 1e-5); }
+  for (let i = 0; i < P.count; i++) { wide = Math.max(wide, Math.hypot(P.getX(i), P.getZ(i))); assert.ok(P.getY(i) >= -1.05 && P.getY(i) <= 1 + 1e-6); assert.ok(Math.abs(Math.hypot(N.getX(i), N.getY(i), N.getZ(i)) - 1) < 1e-5); }
   assert.ok(wide > 0.85 && wide < 1.2, `radius ${wide}`);
   // the angle between the normals where faces meet: none when soft, all of it when hard
   const spread = (hard) => { const q = wornNormals(new THREE.IcosahedronGeometry(1, 0), hard), n = q.attributes.normal, p = q.attributes.position; let most = 0; for (let i = 0; i < p.count; i++) for (let j = 0; j < i; j++) if (Math.hypot(p.getX(i) - p.getX(j), p.getY(i) - p.getY(j), p.getZ(i) - p.getZ(j)) < 1e-6) most = Math.max(most, Math.acos(Math.min(1, n.getX(i) * n.getX(j) + n.getY(i) * n.getY(j) + n.getZ(i) * n.getZ(j)))); return most; };
   assert.ok(spread(0) < 1e-3); assert.ok(spread(0.4) > 0.2 && spread(0.4) < spread(1) * 0.6);
+});
+
+test('stones lie on the slope and have an underside, so none hangs over the ground like a cap', () => {
+  const P = rockGeometry().attributes.position; let low = 0; for (let i = 0; i < P.count; i++) low = Math.min(low, P.getY(i)); assert.ok(low < -0.75, `reaches ${low} down`);
+  const q = new THREE.Quaternion(), up = (fx, fz, d) => new THREE.Vector3(0, 1, 0).applyQuaternion(lie(q, fx, fz, d));
+  assert.ok(up(0, 0, 0.4).distanceTo(new THREE.Vector3(0, 1, 0)) < 1e-9); const n = up(0.2, 0, 0.4); assert.ok(Math.abs(n.x / n.y - 0.5) < 1e-6 && Math.abs(n.z) < 1e-9, 'square to a slope falling 1 in 2 along x');
+  const s = up(0, 5, 0.4); assert.ok(Math.abs(s.z / s.y - 1) < 1e-6, '45 degrees at most');
+  // drawn on that slope, the lowest edge of a trail stone is in the ground all round
+  const v = new TrailDetailView(new THREE.Group(), 60), it = { kind: 'rock', x: 0, z: 0, r: 0.3, h: 0.12, yaw: 0.7, tone: 0.4 }, fall = (x) => 10 - x * 0.5; v.setIndex({ near: () => [it] }); v.update(0, 0, (x) => fall(x), () => null);
+  const m = new THREE.Matrix4(), p = new THREE.Vector3(), G = v.rocks.geometry.attributes.position; v.rocks.getMatrixAt(0, m); for (let i = 0; i < G.count; i++) { p.fromBufferAttribute(G, i); const y = p.y; p.applyMatrix4(m); if (y < -0.4) assert.ok(p.y < fall(p.x) + 1e-3, `a low corner ${p.y - fall(p.x)} m over the ground`); } v.dispose();
 });
 
 test('trail stones, boulders and crags share one look; the shaders can not be mixed up; the biggest have no drawn cracks', () => {
