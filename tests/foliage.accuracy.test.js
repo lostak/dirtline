@@ -2,7 +2,7 @@
 // and labels use, and the window that keeps the rider in sight.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FOL, foliageLevels, coverOf, SPRUCE, spruceRadius, LEAFY, sphereDirs, inCrown, SEE_GLSL, WINDOW, setSee, seeHole, SEE, LOOK, wearFoliage, fernGeometry, shrubGeometry } from '../src/foliage.js';
+import { FOL, foliageLevels, coverOf, SPRUCE, spruceRadius, LEAFY, sphereDirs, inCrown, SEE_GLSL, WINDOW, setSee, seeHole, SEE, LOOK, NEEDLES, needleB, needleSin, wearFoliage, fernGeometry, shrubGeometry } from '../src/foliage.js';
 import { treeGeometries } from '../src/world.js';
 import { CROWN } from '../src/treeshade.js';
 
@@ -20,6 +20,19 @@ test('texture: far away a branch keeps as much leaf as close up (no crowns thinn
     // down to 16 px a side (level 5) the cut-out covers the same share
     for (let i = 1; i <= 4; i++) assert.ok(Math.abs(c[i] - c[0]) < 0.08, `${name} level ${i}: ${c[i].toFixed(3)} vs ${c[0].toFixed(3)}`);
   }
+});
+
+test('needles: each one says which way it points, and splits into strands that way only when it is near', () => {
+  for (let a = -1.5; a <= 1.5; a += 0.1) { const b = Math.round(needleB(a) * 255) / 255; assert.ok(b >= 0 && b <= 1 && Math.abs(needleSin(b) - Math.sin(a)) < 0.006, `${a}`); }
+  // on the painted strip: about as many point left as right, and most lean well off the bough
+  const px = foliageLevels()[0].data, n = FOL.SIZE, sn = []; for (let y = n * 0.25; y < n * 0.45; y += 3) for (let x = 0; x < n; x += 3) { const k = (y * n + x) * 4; if (px[k + 3] > 250) sn.push(needleSin(px[k + 2] / 255)); }
+  const mean = sn.reduce((t, v) => t + v, 0) / sn.length, lean = sn.filter((v) => Math.abs(v) > 0.3).length / sn.length;
+  assert.ok(Math.abs(mean) < 0.1 && lean > 0.6, `mean ${mean.toFixed(3)}, leaning ${lean.toFixed(2)}`);
+  // solid leaf (alpha 1) opens only between strands, clear air (0) never fills in by itself where the gaps are
+  const a = (al, st) => al + (st - 0.55) * NEEDLES.CUT; assert.ok(a(1, 0.3) > FOL.CUT && a(1, 0) < FOL.CUT && a(0, 0.8) < FOL.CUT);
+  assert.ok(NEEDLES.FADE[0] >= 0.5 && NEEDLES.FADE[1] < 2.5 && NEEDLES.STRANDS / 2 * NEEDLES.FADE[1] < 1, 'gone before a strand is thinner than a pixel');
+  const sh = { uniforms: {}, vertexShader: '#include <common>\n#include <begin_vertex>', fragmentShader: '#include <common>\n#include <color_fragment>\n#include <normal_fragment_begin>' }; wearFoliage(sh);
+  const at = sh.fragmentShader.indexOf('float strand'); assert.ok(at > 0 && at < sh.fragmentShader.indexOf('seeHole(vFogV) >'), 'before the window that keeps the rider in sight');
 });
 
 test('texture: the needle strip wraps round a whorl without a seam', () => {

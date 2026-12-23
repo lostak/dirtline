@@ -30,7 +30,7 @@ test('tree glow: taken from the sun inside the light loop, after every shade, on
   assert.ok(sh.fragmentShader.includes(`vec3(${TREE_GLOW.TINT.map((v) => v.toFixed(2)).join(', ')}) * ${TREE_GLOW.K.toFixed(2)} * leafy`));
   assert.ok(sh.fragmentShader.includes(`(${TREE_GLOW.EDGE.toFixed(2)} + ${(1 - TREE_GLOW.EDGE).toFixed(2)} * pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 2.0))`));
   assert.ok(sh.fragmentShader.indexOf('outgoingLight += tTrans') < sh.fragmentShader.indexOf('#include <opaque_fragment>'));
-  assert.equal(m.customProgramCacheKey(), 'dirtline-tree5');
+  assert.equal(m.customProgramCacheKey(), 'dirtline-tree6');
 });
 
 test('light through the crown: the sun with every shade on it, never the helmet lamp, and no more than a leaf lets through', () => {
@@ -41,7 +41,7 @@ test('light through the crown: the sun with every shade on it, never the helmet 
   assert.ok(out.lastIndexOf('terrainShade(', at) > dir && out.lastIndexOf('cloudShade(', at) > dir, 'mountain and cloud shade on it');
   const sh = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader }; treeMaterial().onBeforeCompile(sh);
   const add = sh.fragmentShader.match(/outgoingLight \+= tThru[^;]*;/g); assert.equal(add.length, 1);
-  assert.ok(/RECIPROCAL_PI \* leafy;/.test(add[0]), 'leaves only, not bark, and as a matt surface gives light off');
+  assert.ok(/RECIPROCAL_PI \* leafy \*/.test(add[0]) && add[0].includes(`? ${LEAF_THRU.NEEDLE.toFixed(2)} : 1.0`) && LEAF_THRU.NEEDLE < 0.5, 'leaves only, not bark, needles much less, and as a matt surface gives light off');
   assert.ok(/skyColor \* treeSS\.y/.test(sh.fragmentShader), 'less sky under other trees');
   // a leaf throws back and lets through about the same; through is yellower. Never more than it was given over all colours
   const lum = LEAF_THRU.TINT[0] * 0.2126 + LEAF_THRU.TINT[1] * 0.7152 + LEAF_THRU.TINT[2] * 0.0722;

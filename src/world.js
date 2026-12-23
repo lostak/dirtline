@@ -26,7 +26,7 @@ import { MEADOW_U, meadowHue, COVER_PARS, COVER_MAP, GRAIN_MAP, COVER_BUMP, LITT
 import { Forest, FOREST } from './forest.js';
 import { CLIFF_PARS, CLIFF_MAP, UNBLUE_MAP } from './cliff.js';
 import { loadClimate, dryness, juniperShare } from './climate.js';
-import { Leaves, spruce, leafyTree, SPRUCE, JUNIPER, inCrown, wearFoliage, foliageParams, foliageTexture } from './foliage.js';
+import { Leaves, spruce, leafyTree, SPRUCE, JUNIPER, inCrown, wearFoliage, foliageParams, foliageTexture, FOL } from './foliage.js';
 import { Crags, CRAGS } from './crags.js';
 import { FARV, ringSquare, farEdge } from './farview.js';
 import { planDetail, DetailIndex } from './detail.js';
@@ -270,7 +270,7 @@ export const treeGlow = (back, ndv) => TREE_GLOW.K * Math.pow(Math.min(1, Math.m
 // Light down through the crown: a leaf lets about as much light through as it throws back, yellower, so from below a
 // crown is a lit green roof, not a black lump. What falls on the far side of the leaves (away from the crown's normal)
 // comes through: SUN of the sun's light (every shadow on it kept), SKY of the sky's.
-export const LEAF_THRU = { SUN: 1, SKY: 1, TINT: [1.25, 1.3, 0.45] };
+export const LEAF_THRU = { SUN: 1, SKY: 1, TINT: [1.25, 1.3, 0.45], NEEDLE: 0.25 };   // NEEDLE: a needle is thick, it lets little through
 // the light loop with one line added after the sun's (directional) light is applied: what reaches the crown,
 // through cloud, terrain and shadow-map shade, is summed into tTrans for the glow
 export function glowLights(chunk) {
@@ -300,29 +300,33 @@ export function treeMaterial(edge = null, smooth = false) {
           * (${TREE_GLOW.EDGE.toFixed(2)} + ${(1 - TREE_GLOW.EDGE).toFixed(2)} * pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 2.0));
         #if NUM_HEMI_LIGHTS > 0
           tThru = tThru * ${LEAF_THRU.SUN.toFixed(2)} + hemisphereLights[0].skyColor * treeSS.y * ${LEAF_THRU.SKY.toFixed(2)} * (0.5 - 0.5 * dot(normal, hemisphereLights[0].direction));
-          outgoingLight += tThru * diffuseColor.rgb * vec3(${LEAF_THRU.TINT.map((v) => v.toFixed(2)).join(', ')}) * RECIPROCAL_PI * leafy;
+          outgoingLight += tThru * diffuseColor.rgb * vec3(${LEAF_THRU.TINT.map((v) => v.toFixed(2)).join(', ')}) * RECIPROCAL_PI * leafy * (vFol.y < ${FOL.NEEDLE[3].toFixed(2)} ? ${LEAF_THRU.NEEDLE.toFixed(2)} : 1.0);
         #endif
         #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => (edge ? 'dirtline-tree5-edge' : 'dirtline-tree5');
+  m.customProgramCacheKey = () => (edge ? 'dirtline-tree6-edge' : 'dirtline-tree6');
   return m;
 }
 
 // Built dirt (jumps, rollers, berms): shovelled soil, blotchy and crumbly with stones in it, on every face (its
 // grain is read off the world position, so it never stretches), and a ragged foot where it runs out into the
 // grass. fh: metres of built dirt at the vertex.
-export const JUMP = { COLOR: [0.16, 0.1, 0.057], FOOT: [0.02, 0.15], RIB: 0.3 };
+export const JUMP = { COLOR: [0.16, 0.1, 0.057], FOOT: [0.02, 0.15], RIB: 0.3, SLIDE: [0.61, 0.47] };
+// where on the flat dirt texture a spot of a jump reads: it slides with height (SLIDE), always away from the way the
+// face looks, so a steep face spreads the texture out; slid the other way its stones smear into streaks
+export const jumpUV = (x, y, z, nx, nz) => { const [a, b] = JUMP.SLIDE, s = nx * a + nz * b > 0 ? -1 : 1; return [x + y * a * s, z + y * b * s]; };
 export function jumpMaterial() {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.detailMap = { value: detailTexture() }; sh.uniforms.soilK = SOIL_U; sh.uniforms.swardMap = { value: swardTexture() };
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float fh;\nvarying vec4 vDirt;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvDirt = vec4(position, fh);');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vDirt;\nuniform sampler2D detailMap, swardMap;\nuniform vec3 soilK;')
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float fh;\nvarying vec4 vDirt;\nvarying float vFace;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvDirt = vec4(position, fh); vFace = dot(normal.xz, vec2(${JUMP.SLIDE.join(', ')})) * sign(normal.y + 1e-4);`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vDirt;\nvarying float vFace;\nuniform sampler2D detailMap, swardMap;\nuniform vec3 soilK;')
       .replace('#include <color_fragment>', `#include <color_fragment>
         diffuseColor.rgb *= soilK;
         {
-          vec2 jp = vDirt.xz + vDirt.y * vec2(0.61, 0.47);
+          // which way the texture slides with height (jumpUV); the change-over wanders a little, lost among the stones
+          vec2 jp = vDirt.xz + vDirt.y * vec2(${JUMP.SLIDE.join(', ')}) * (vFace + sin(vDirt.x * 7.1 + vDirt.z * 3.3) * sin(vDirt.z * 9.7 - vDirt.x * 4.1) * 0.08 > 0.0 ? -1.0 : 1.0);
           // broad blotches, and the same painted earth as the trail (its grain at two sizes)
           float a = texture2D(detailMap, jp * 0.13).r;
           vec4 e1 = texture2D(swardMap, jp * ${(1 / SWARD.M).toFixed(4)}), e2 = texture2D(swardMap, mat2(0.8, -0.6, 0.6, 0.8) * jp * ${(TRAIL_GRAIN.BIG / SWARD.M).toFixed(4)});
@@ -332,7 +336,7 @@ export function jumpMaterial() {
           diffuseColor.rgb *= mix(0.78, 1.1, smoothstep(0.1, 1.1, vDirt.w));
         }`);
   };
-  m.customProgramCacheKey = () => 'dirtline-jump3';
+  m.customProgramCacheKey = () => 'dirtline-jump4';
   return m;
 }
 

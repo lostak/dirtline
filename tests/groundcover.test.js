@@ -104,6 +104,20 @@ test('dirt jumps: dug from the trail\'s own soil, every vertex knows its height,
   assert.ok(JUMP.FOOT[1] <= 0.25, 'only the last hand of height: the lip and landing are never cut');
 });
 
+test('built dirt never smears: a step along any face moves on by about as much in its texture', async () => {
+  const { jumpUV, JUMP } = await import('../src/world.js'); let least = 9, most = 0, old = 9;
+  for (let h = 0; h < 360; h += 5) for (const slope of [0, 0.3, 0.7, 1, 1.3]) {
+    // a face looking toward heading h, falling away that way; steps of 1 m on it in every direction
+    const nx = Math.cos(h * Math.PI / 180), nz = Math.sin(h * Math.PI / 180), o = jumpUV(0, 0, 0, nx, nz);
+    for (let d = 0; d < 180; d += 15) {
+      const f = Math.cos(d * Math.PI / 180), c = Math.sin(d * Math.PI / 180), q = 1 / Math.hypot(1, f * slope), x = (nx * f - nz * c) * q, z = (nz * f + nx * c) * q, y = -slope * f * q;
+      const [u, v] = jumpUV(x, y, z, nx, nz), l = Math.hypot(u - o[0], v - o[1]); least = Math.min(least, l); most = Math.max(most, l);
+      old = Math.min(old, Math.hypot(x + y * JUMP.SLIDE[0], z + y * JUMP.SLIDE[1]));
+    }
+  }
+  assert.ok(least > 0.5 && most < 1.6, `${least.toFixed(2)} to ${most.toFixed(2)} m of texture a metre`); assert.ok(old < 0.1, `one fixed way smears: ${old.toFixed(2)}`);
+});
+
 test('the trail ribbon hands over to the built dirt: solid on the ground, gone by JUMP.RIB up a jump', async () => {
   const { World, JUMP } = await import('../src/world.js');
   const w = Object.create(World.prototype);

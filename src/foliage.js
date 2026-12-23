@@ -6,7 +6,7 @@
 //   bottom half  a leafy spray (tree crowns and shrubs are built of these cards), and two fern fronds side by side,
 //                their stems running down from the crown of the fern (v 0.5) to the tips (v 1)
 // Channels: R light (0.5 = the leaf's own colour), G how much of the young, yellower tip colour, B which way the spray
-// is turned sideways (0.5 = flat on), A cut-out. Mip levels keep each part's cover the same as up close, so far
+// is turned sideways (0.5 = flat on; on the needle strip, the way each needle points: needleB), A cut-out. Mip levels keep each part's cover the same as up close, so far
 // trees stay as full as near ones (plain mip-mapping thins cut-out foliage away with distance).
 // All of the shape is in the cut-out, so a tree needs fewer triangles than the solid ones did.
 import * as THREE from '../vendor/three.module.min.js';
@@ -47,6 +47,8 @@ class Paint {
   }
 }
 
+// the way a needle painted at angle a off the bough's stem points, as its B (its sideways share), and back: sin a
+export const needleB = (a) => 0.5 + 0.45 * Math.sin(a), needleSin = (b) => (b - 0.5) / 0.45;
 // a spruce bough: a stem from the trunk (y0) to its tip (y1) with side twigs, each a row of needles both sides
 function bough(P, x, y0, y1, half, seed) {
   const len = y1 - y0, TW = 13;
@@ -66,7 +68,7 @@ function bough(P, x, y0, y1, half, seed) {
         const ta = Math.atan2(ex - x, ey - y), j = hash(seed * 1009 + i * 53 + k * 7 + (s > 0 ? 500 : 0), 5);
         for (const q of [-1, 1]) {
           const na = ta + q * (0.62 + j * 0.3), v = lum * (0.8 + 0.35 * u + 0.3 * (j - 0.5)) + (q === s ? 0.05 : -0.03);
-          P.blade(nx, ny, nx + Math.sin(na) * nl, ny + Math.cos(na) * nl, 1.15, 0.55, v, clamp01((u - 0.55) * 1.2 + (t - 0.6) * 0.6), tilt);
+          P.blade(nx, ny, nx + Math.sin(na) * nl, ny + Math.cos(na) * nl, 1.15, 0.55, v, clamp01((u - 0.55) * 1.2 + (t - 0.6) * 0.6), needleB(na));
         }
       }
       P.blade(ex, ey, ex + Math.sin(a) * s * 5, ey + Math.cos(a) * 5, 1.3, 0.6, lum + 0.16, 0.8, tilt);
@@ -74,7 +76,7 @@ function bough(P, x, y0, y1, half, seed) {
   }
   for (let k = 0; k < 26; k++) {
     const u = (k + 0.5) / 26, y = y0 + len * u, j = hash(seed * 31 + k, 6);
-    for (const q of [-1, 1]) P.blade(x, y, x + q * (4.4 - u * 1.4), y + 5.5, 1.2, 0.55, 0.42 + 0.22 * u + j * 0.1, clamp01(u * 1.3 - 0.75), 0.5 + q * 0.12);
+    for (const q of [-1, 1]) P.blade(x, y, x + q * (4.4 - u * 1.4), y + 5.5, 1.2, 0.55, 0.42 + 0.22 * u + j * 0.1, clamp01(u * 1.3 - 0.75), needleB(q * 0.55));
   }
   P.blade(x, y0 + len * 0.9, x, y1, 1.6, 0.6, 0.7, 0.9, 0.5);
 }
@@ -374,6 +376,10 @@ export function seeHole(p, S = SEE) {
 // its rider: the trailside one lets them get 45 m away)
 export const BARK = 32, SEE_REACH = 48;
 export const LOOK = { GAIN: 2.4, TIP: [1.4, 1.22, 0.8], TURN: 1.1, EDGE_ON: [0.08, 0.3] };
+// Up close a painted needle is a blade 3 cm wide, like a maple leaf's lobe. Where one of its texels covers more than a
+// pixel (FADE: texels a pixel, gone by the second), it splits along its own way into STRANDS a texel, SHORT as long;
+// CUT: how deep the gaps bite, LIT: from the shade between two needles to a needle's lit side.
+export const NEEDLES = { FADE: [0.95, 1.5], STRANDS: 0.85, SHORT: 0.12, CUT: 1.5, LIT: [0.4, 1.35] };
 // Cuts and colours the foliage of a lit, vertex-coloured material (call inside onBeforeCompile). Both faces of a
 // spray are lit alike, by the crown's soft normal, turned a little by the way each twig faces.
 export function wearFoliage(sh) {
@@ -388,6 +394,17 @@ export function wearFoliage(sh) {
       fol = texture2D(uFol, vFol.xy); leafy = step(0.5, vFol.z);
       diffuseColor.rgb *= mix(vec3(1.0), fol.r * ${f2(LOOK.GAIN)} * mix(vec3(1.0), vec3(${LOOK.TIP.map(f2).join(', ')}), fol.g), leafy);
       diffuseColor.a = mix(1.0, fol.a, leafy);
+      if (leafy > 0.5 && vFol.y < ${FOL.NEEDLE[3].toFixed(2)}) {
+        vec2 folP = vFol.xy * ${FOL.SIZE.toFixed(1)}, folW = fwidth(folP); float fineN = dot(folW, folW);
+        if (fineN < ${f2(NEEDLES.FADE[1] ** 2)}) {
+          fineN = 1.0 - smoothstep(${NEEDLES.FADE.map((v) => f2(v * v)).join(', ')}, fineN);
+          // (the needle under this texel, unblended: its neighbour points another way)
+          float sn = clamp((texelFetch(uFol, ivec2(fract(vFol.xy) * ${FOL.SIZE.toFixed(1)}), 0).b - 0.5) / 0.45, -1.0, 1.0), cn = sqrt(1.0 - sn * sn);
+          float strand = smoothstep(0.2, 0.75, fvn(vec2((folP.x * cn - folP.y * sn) * ${f2(NEEDLES.STRANDS)}, (folP.x * sn + folP.y * cn) * ${f2(NEEDLES.SHORT)})));
+          diffuseColor.a = clamp(diffuseColor.a + (strand - 0.55) * ${f2(NEEDLES.CUT)} * fineN, 0.0, 1.0);
+          diffuseColor.rgb *= mix(1.0, mix(${NEEDLES.LIT.map(f2).join(', ')}, strand), fineN);
+        }
+      }
       #ifdef USE_FOG
         // a flat spray seen edge-on would be a green stick in the sky: it thins away as it turns
         vec3 cardN = cross(dFdx(vFogV), dFdy(vFogV));
