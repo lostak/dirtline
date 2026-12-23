@@ -18,8 +18,8 @@ import { leafyShare, regionAt, winterOf, pinesAt } from './woods.js';
 import { leafLight } from './leaflight.js';
 import { Water, waterFromTile, tilesAround as waterTiles, SEA_GLSL } from './water.js';
 import { Buildings, buildingsFromTile } from './buildings.js';
-import { Bridges, planBridges, inTheWay, BRIDGE } from './bridges.js';
-import { Roads, roadsFromTile } from './roads.js';
+import { Bridges, planBridges, inTheWay, onRoads, BRIDGE } from './bridges.js';
+import { Roads, roadsFromTile, ROAD_U, yellowLines, growTar } from './roads.js';
 import { tileTemplate } from './osmtiles.js';
 import { decodeTile } from './mvt.js';
 import { loadPeaks, PEAKS } from './peaks.js';
@@ -516,7 +516,7 @@ export class World {
     this.liftBuilt = new Set(); this.chairs = [];
     this.stats = { tiles: 0, trees: 0 };
     this.detail = null;
-    this.water = new Water(this.root); this.buildings = new Buildings(this.root); this.bridges = new Bridges(this.root); this.roads = new Roads(this.root); this.waterEpoch = -1;
+    this.water = new Water(this.root); this.buildings = new Buildings(this.root); this.bridges = new Bridges(this.root); this.roads = new Roads(this.root); this.roads.dirtAt = (x, z) => this.trailDirt(x, z); this.waterEpoch = -1;
     this.terrain.bridges = this.bridges;
     this.rocks = quality.rocksR ? new TrailDetailView(this.root, quality.rocksR) : null;
     // the forest ring around the rider, at the stand density the imagery shows (src/forest.js)
@@ -590,15 +590,16 @@ export class World {
     if (!this.trails) return;
     const list = planBridges(this.trails, this.water.lines);
     this.bridges.set(list);
-    // jumps and berms lying across a creek or a deck go
-    const P = this.planned, gone = P ? inTheWay(P.features, list, this.water.lines, featureHeight) : [];
+    // jumps and berms lying across a creek, a deck or a road go
+    const P = this.planned, gone = P ? [...new Set([...inTheWay(P.features, list, this.water.lines, featureHeight), ...(this.roads.index ? onRoads(P.featureList, this.roads.index, featureHeight) : [])])] : [];
     if (P && (gone.length || this.featureList !== P.featureList)) {
       const out = new Set(gone); this.featureList = gone.length ? P.featureList.filter((f) => !out.has(f)) : P.featureList;
       this.features = gone.length ? new FeatureIndex(this.featureList) : P.features; this.terrain.features = this.features;
     }
-    if (!list.length && !gone.length) return;
-    // rocks and roots under a deck come out (the deck carries the trail there)
-    const off = [];
+    this.roads.redo();
+    // rocks and roots under a deck come out (the deck carries the trail there), and on a road
+    const off = this.roads.index ? this.detail.items.filter((it) => { const r = this.roads.at(it.x, it.z); return r && !r.bridge; }) : [];
+    if (!list.length && !gone.length && !off.length) return;
     for (const b of list) for (const it of this.detail.near(b.cx, b.cz, b.L / 2 + BRIDGE.RAMP + 3)) if (this.bridges.on(it.x, it.z, 1.5)) off.push(it);
     this.detail.drop(off);
     if (this.rocks && off.length) this.rocks.setIndex(this.detail);
@@ -657,12 +658,15 @@ export class World {
   height(x, z) { return this.terrain.height(x, z); }
   ground(x, z) { return this.terrain.ground(x, z); }
   normal(x, z) { return this.terrain.normal(x, z); }
+  // how much of a trail's dirt lies on a road at (x, z): all of it where the trail crosses, none 4 m past its edge
+  trailDirt(x, z) { const n = this.index.nearest(x, z, 6, (t) => t.kind === 'mtb'); return n ? Math.max(0, Math.min(1, 1 - (n.dist - n.trail.width / 2) / 4)) : 0; }
   surface(x, z) {
     const n = this.index.nearest(x, z, 6, (t) => t.kind !== 'run');
     const road = this.roads.at(x, z);
     if (n) {
       const on = n.dist < n.trail.width / 2 + 0.5;
       if (!on && road) return roadSurface(road, n);
+      if (road && road.paved && !road.bridge) return { ...roadSurface(road, n), onTrail: true };   // a trail over the road: tarmac under the tyres
       // rough: 0 (groomed) .. 1 (rock garden), for the bike's chatter; off the trail it's rough ground
       const rough = on ? Math.min(1, 0.06 + (n.trail.tech || 0) * 0.55 + (this.detail && this.detail.height(x, z) > 0 ? 0.35 : 0)) : 0.6;
       return { onTrail: on, grip: on ? 1.05 : 0.88, roll: on ? 0.014 : 0.04, rough, dir: n.dir, dist: n.dist, cx: n.x, cz: n.z, trail: n.trail };
@@ -719,7 +723,8 @@ export class World {
       }));
       await loadClimate();
       if (this.disposed) return;
-      this.water.set({ polys, lines }); this.buildings.set(houses); this.roads.set(roads); this.waterEpoch = -1;
+      this.water.set({ polys, lines }); this.buildings.set(houses); ROAD_U.yellow.value = yellowLines(lon) ? 1 : 0; this.roads.set(roads); this.waterEpoch = -1;
+      if (roads.length) growTar(this.loader);
       this.planCrossings(true);
       // what was planted before the water was known comes out of the lakes
       for (const t of this.tiles.values()) if (t.trees && t.treeRaw) this.plantTrees(t, t.treeRaw);
