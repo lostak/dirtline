@@ -166,7 +166,7 @@ export function terrainRay(fields, top, o, d) {
 }
 
 // ---- the GLSL side: two half-float RG textures of (lit height - base, ground - base), shared by every material ----
-const GLSL = `
+export const TERRAIN_GLSL = `
 #define TERRAIN_RAY 1
 uniform sampler2D tShadeN; uniform sampler2D tShadeF;
 uniform vec4 shadeN; uniform vec4 shadeF;   // x0, z0, 1 / width, soft; F.w <= 0: off
@@ -233,7 +233,7 @@ export function installTerrainShade(T = THREE) {
   if (T.ShaderChunk.lights_pars_begin.includes('terrainShade(')) return false;
   const hook = /directLight\.color \*= cloudShade\(([^;]*)\);/;
   if (!hook.test(T.ShaderChunk.lights_fragment_begin)) throw new Error('cloud shadow hook missing: install src/cloudshade.js first');
-  T.ShaderChunk.lights_pars_begin += GLSL;
+  T.ShaderChunk.lights_pars_begin += TERRAIN_GLSL;
   T.ShaderChunk.lights_fragment_begin = T.ShaderChunk.lights_fragment_begin.replace(hook, (m, wp) => `${m}\n\t\tdirectLight.color *= terrainShade(${wp});`);
   for (const k of ['lambert', 'phong', 'standard', 'physical', 'toon']) {
     const u = T.ShaderLib[k] && T.ShaderLib[k].uniforms;

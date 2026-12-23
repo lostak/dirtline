@@ -1,6 +1,7 @@
 // Pixel work that runs off the main thread (in tiles.worker.js), with a main-thread fallback.
 // Pure functions over RGBA arrays, so they can be tested without a browser.
 import { terrarium } from './geo.js';
+import { OPEN } from './fields.js';
 
 // Terrarium RGBA (256x256) -> Float32 heights, lightly smoothed (one 3x3 pass) to calm quantisation steps.
 export const decodeHeights = (rgba, size = 256) => finishHeights(rawHeights(rgba, size), size);
@@ -79,7 +80,7 @@ export function findTrees(rgba, w, h, spacingPx, max, seed = 1) {
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
         const k = ((py + dy) * w + px + dx) * 4; r += rgba[k]; g += rgba[k + 1]; b += rgba[k + 2];
       }
-      const c = canopy(r / 9, g / 9, b / 9);
+      const c = rgba[(py * w + px) * 4 + 3] === OPEN ? 0 : canopy(r / 9, g / 9, b / 9);
       if (c > 0.35 && rnd() < c) out.push(px / w, py / h, 0.75 + rnd() * 0.6);
     }
   }
@@ -99,7 +100,7 @@ export function groundTint(rgba, w, h, step = 4) {
   for (let y = 0; y < h; y += step) for (let x = 0; x < w; x += step) {
     const k = (y * w + x) * 4, R = rgba[k], G = rgba[k + 1], B = rgba[k + 2];
     all++;
-    if (canopy(R, G, B) > 0.35) continue;
+    if (rgba[k + 3] !== OPEN && canopy(R, G, B) > 0.35) continue;
     r += R; g += G; b += B; n++;
   }
   return n > all * 0.08 ? [Math.round(r / n), Math.round(g / n), Math.round(b / n)] : null;
@@ -121,7 +122,7 @@ export function canopyGrid(rgba, w, h, G = 256) {
     for (let b = 0; b < 3; b++) for (let a = 0; a < 3; a++) {
       const px = Math.min(w - 1, Math.floor((i + (a + 0.5) / 3) * sx)), py = Math.min(h - 1, Math.floor((j + (b + 0.5) / 3) * sy));
       const k = (py * w + px) * 4;
-      s += canopy(rgba[k], rgba[k + 1], rgba[k + 2]) > 0.35 ? 1 : 0;
+      s += rgba[k + 3] !== OPEN && canopy(rgba[k], rgba[k + 1], rgba[k + 2]) > 0.35 ? 1 : 0;
     }
     out[j * G + i] = Math.round((s / 9) * 255);
   }
@@ -137,7 +138,7 @@ export function coverGrid(rgba, w, h, G = COVER_G) {
     let r = 0, g = 0, b = 0, n = 0;
     for (let q = 0; q < 3; q++) for (let p = 0; p < 3; p++) {
       const k = (Math.min(h - 1, Math.floor((j + (q + 0.5) / 3) * sy)) * w + Math.min(w - 1, Math.floor((i + (p + 0.5) / 3) * sx))) * 4;
-      if (canopy(rgba[k], rgba[k + 1], rgba[k + 2]) > 0.35) continue;
+      if (rgba[k + 3] !== OPEN && canopy(rgba[k], rgba[k + 1], rgba[k + 2]) > 0.35) continue;
       r += rgba[k]; g += rgba[k + 1]; b += rgba[k + 2]; n++;
     }
     const o = (j * G + i) * 3; out[o] = n ? r / n : tint[0]; out[o + 1] = n ? g / n : tint[1]; out[o + 2] = n ? b / n : tint[2];

@@ -1,6 +1,7 @@
 // Tile loading: a small priority queue in front of a worker (or the main thread when workers can't draw).
 import { findTrees, groundTint, canopyGrid, coverGrid } from './decode.js';
 import { findSpires } from './spires.js';
+import { markFields } from './fields.js';
 import { paintSward } from './sward-paint.js';
 import { decodePng } from './png.js';
 import { loadHeights } from './heights.js';
@@ -108,6 +109,7 @@ async function mainThread(job) {
   else await Promise.all(job.urls.map(([url, dx, dy]) => loadImage(url).then((i) => { g.drawImage(i, dx * step, dy * step, step, step); ok++; }).catch(() => {})));
   if (!ok) return { ok: false };
   const px = g.getImageData(0, 0, N, N).data;
+  markFields(px, N);
   const trees = job.trees ? findTrees(px, N, N, job.trees.spacing, job.trees.max, job.trees.seed) : new Float32Array(0);
   return { ok: true, bitmap: cv, trees, tint: groundTint(px, N, N, Math.max(2, N >> 7)), canopy: job.trees ? canopyGrid(px, N, N, 256) : null, cover: job.trees ? coverGrid(px, N, N) : null, spires: job.spires ? findSpires(px, N, N, job.spires.n, job.spires.seed) : null };
 }

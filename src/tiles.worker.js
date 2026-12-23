@@ -6,6 +6,7 @@ const gridCaches = new Map();   // per tile: heights + RTIN error map, reused wh
 import { decodePng } from './png.js';
 import { loadHeights } from './heights.js';
 import { findSpires } from './spires.js';
+import { markFields } from './fields.js';
 import { paintSward } from './sward-paint.js';
 import { meltSnow } from './melt.js';
 import { tileKey, pxToLat } from './geo.js';
@@ -103,6 +104,7 @@ self.onmessage = async (e) => {
       const melted = land && meltSnow(px, N, land, pxToLat((m.at[2] + 0.5) * 256, m.at[0]));
       const leaf = m.woods ? leafOut(px, N, await onMap, REGIONS.find((r) => r.id === m.woods.id), inLeaf) : undefined;
       if (melted || leaf) g.putImageData(shot, 0, 0);
+      markFields(px, N, [await onMap, 1], [leaf, 128]);   // (from here on px is only read for what grows where)
       if (m.trees) { trees = findTrees(px, N, N, m.trees.spacing, m.trees.max, m.trees.seed); canopy = canopyGrid(px, N, N, 256); cover = coverGrid(px, N, N); }
       const spires = m.spires ? findSpires(px, N, N, m.spires.n, m.spires.seed) : null;
       tint = groundTint(px, N, N, Math.max(2, N >> 7));

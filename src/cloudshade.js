@@ -14,7 +14,7 @@ export const CLOUDS = {
 // x, z offset (m), coverage 0..1, strength 0..1. A Float32Array: three hands it to every material by reference.
 export const CLOUD = new Float32Array([0, 0, 0, 0]);
 
-const GLSL = `
+export const CLOUD_GLSL = `
 uniform vec4 cloudShadow;
 float clHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float clNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -31,7 +31,7 @@ const HOOK = 'getDirectionalLightInfo( directionalLight, directLight );';
 // Patch three's shader chunks and built-in uniforms once (before any material compiles).
 export function installCloudShadows(T = THREE) {
   if (T.ShaderChunk.lights_pars_begin.includes('cloudShade(')) return false;
-  T.ShaderChunk.lights_pars_begin += GLSL;
+  T.ShaderChunk.lights_pars_begin += CLOUD_GLSL;
   if (!T.ShaderChunk.lights_fragment_begin.includes(HOOK)) throw new Error('three lights chunk changed: cloud shadows need a new hook');
   // the fragment's world position from its view-space position (view matrix is rigid: R^T (p - t))
   T.ShaderChunk.lights_fragment_begin = T.ShaderChunk.lights_fragment_begin.replace(HOOK,

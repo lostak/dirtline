@@ -351,9 +351,14 @@ export const SEE_U = { value: SEE };
 export const WINDOW = { IN: 0.75, OUT: 1.5, END: [0.8, 0.98], LENS: [1.2, 2.6], KEEP: 0.06 };
 export function setSee(eye, at) { if (!at) { SEE[3] = 0; return; } SEE[0] = at.x - eye.x; SEE[1] = at.y - eye.y; SEE[2] = at.z - eye.z; SEE[3] = 1; }
 const f2 = (v) => v.toFixed(2);
+// JS twin of seeReach2: squared m from the eye past which seeHole is always 0
+export const SEE_NEAR2 = Math.max(2 * WINDOW.OUT ** 2, WINDOW.LENS[1] ** 2);
+export const seeReach2 = (S = SEE) => 2 * (S[0] ** 2 + S[1] ** 2 + S[2] ** 2) + SEE_NEAR2;
 // share of the foliage dissolved at p (its offset from the eye, world axes)
 export const SEE_GLSL = `
 uniform vec4 uSee;
+// nothing further than the rider and WINDOW.OUT dissolves: (s + 1.5)^2 <= 2 s^2 + 4.5, and the lens' own reach
+float seeReach2() { return 2.0 * dot(uSee.xyz, uSee.xyz) + ${f2(SEE_NEAR2)}; }
 float seeHole(vec3 p) {
   if (uSee.w < 0.5) return 0.0;
   float t = dot(p, uSee.xyz) / max(dot(uSee.xyz, uSee.xyz), 0.01);
@@ -372,9 +377,8 @@ export function seeHole(p, S = SEE) {
 }
 
 // ---------- the material's part ----------
-// m from the eye: bark detail fades out by BARK; nothing dissolves past SEE_REACH (further than any camera sits from
-// its rider: the trailside one lets them get 45 m away)
-export const BARK = 32, SEE_REACH = 48;
+// m from the eye: bark detail fades out by BARK
+export const BARK = 32;
 export const LOOK = { GAIN: 2.4, TIP: [1.4, 1.22, 0.8], TURN: 1.1, EDGE_ON: [0.08, 0.3] };
 // Up close a painted needle is a blade 3 cm wide, like a maple leaf's lobe. Where one of its texels covers more than a
 // pixel (FADE: texels a pixel, gone by the second), it splits along its own way into STRANDS a texel, SHORT as long;
@@ -407,9 +411,11 @@ export function wearFoliage(sh) {
       }
       #ifdef USE_FOG
         // a flat spray seen edge-on would be a green stick in the sky: it thins away as it turns
-        vec3 cardN = cross(dFdx(vFogV), dFdy(vFogV));
-        float turnV = abs(dot(cardN, vFogV)) / max(length(cardN) * length(vFogV), 1e-9);
-        if (leafy > 0.5 && vFol.x < ${FOL.LEAF[2].toFixed(3)} && vFol.y > ${FOL.LEAF[1].toFixed(3)}) diffuseColor.a *= smoothstep(${LOOK.EDGE_ON.map(f2).join(', ')}, turnV);
+        vec3 cardX = dFdx(vFogV), cardY = dFdy(vFogV);
+        if (leafy > 0.5 && vFol.x < ${FOL.LEAF[2].toFixed(3)} && vFol.y > ${FOL.LEAF[1].toFixed(3)}) {
+          vec3 cardN = cross(cardX, cardY); float turnV = abs(dot(cardN, vFogV)) * inversesqrt(max(dot(cardN, cardN) * dot(vFogV, vFogV), 1e-18));
+          diffuseColor.a *= smoothstep(${LOOK.EDGE_ON.map(f2).join(', ')}, turnV);
+        }
       #endif
       if (vFol.z < -0.5) {
         // bark: plates and furrows running up the trunk, a little moss low down
@@ -423,7 +429,7 @@ export function wearFoliage(sh) {
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.06, 0.085, 0.025), 0.55 * smoothstep(0.55, 0.8, bk) * (1.0 - smoothstep(0.2, 1.6, vFol.y)));
       }
       #ifdef USE_FOG
-        if (dot(vFogV, vFogV) < ${(SEE_REACH * SEE_REACH).toFixed(1)} && seeHole(vFogV) > seeDots(gl_FragCoord.xy)) diffuseColor.a = 0.0;
+        if (dot(vFogV, vFogV) < seeReach2() && seeHole(vFogV) > seeDots(gl_FragCoord.xy)) diffuseColor.a = 0.0;
       #endif`)
     .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
       normal = normalize(vNormal);
