@@ -5,12 +5,15 @@
 // built a chunk at a time within a frame budget. plantCrags is pure (tested); Crags wires it to three.js.
 import * as THREE from '../vendor/three.module.min.js';
 import { wettenAs } from './rain.js';
+import { rockColor } from './cliff.js';
+import { photoAlbedo, srgbToLinear } from './phototrue.js';
 
 export const CRAGS = {
   CHUNK: 96,          // m
   S: 9,               // m between sites
   STEEP: 0.8,         // slope (rise/run) where crags start (~39°)...
   FULL: 1.5,          // ...and where they're at their densest (~56°)
+  WALL: [1.5, 2.3],   // ...and from where they thin out again to none: a sheer wall sheds its loose rock
   ODDS: 0.42,         // share of sites with a crag at FULL
   MIN: 2.2, MAX: 8,   // m: rock radius range (steeper faces carry the bigger blocks)
   NEAR: 220,          // m: full rocks inside this, light ones beyond
@@ -20,11 +23,12 @@ export const CRAGS = {
 const hash = (i, j, k = 0) => { let h = (i * 374761393 + j * 668265263 + k * 2246822519) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 // how likely a site carries a crag, by slope
-export const cragOdds = (slope) => CRAGS.ODDS * smooth((slope - CRAGS.STEEP) / (CRAGS.FULL - CRAGS.STEEP));
+export const cragOdds = (slope) => CRAGS.ODDS * smooth((slope - CRAGS.STEEP) / (CRAGS.FULL - CRAGS.STEEP)) * (1 - smooth((slope - CRAGS.WALL[0]) / (CRAGS.WALL[1] - CRAGS.WALL[0])));
 
 // Crags for chunk (ci, cj): [x, y, z, radius, yaw, nx, nz, tone, ...] (n: the slope's downhill normal's
 // horizontal part, to tilt the rock into the face) and whether any site lacked ground yet.
-// w: { has(x, z), ground(x, z), clear(x, z) -> no trail / lift / jump there, open(x, z) -> not forest, not water }
+// w: { has(x, z), ground(x, z), clear(x, z) -> no trail / lift / jump there, open(x, z) -> not forest, not water,
+//      colorAt(x, z) -> the photo's colour there, sRGB bytes, or undefined (optional) }
 export function plantCrags(w, ci, cj, C = CRAGS.CHUNK, S = CRAGS.S) {
   const out = [];
   let incomplete = false;
@@ -111,16 +115,18 @@ export class Crags {
         if (d2 > R2) continue;
         const lod = d2 > N2 ? 1 : 0, im = this.meshes[lod];
         if (n[lod] >= im.instanceMatrix.count) continue;
-        // lean into the face: tip the rock's up axis halfway toward the slope (about the contour line)
+        // lean into the face: tip the rock's up axis most of the way toward the slope (about the contour line)
         q.setFromAxisAngle(up, a[k + 4]);
-        axis.set(a[k + 6], 0, -a[k + 5]); q2.setFromAxisAngle(axis, 0.45);
+        axis.set(a[k + 6], 0, -a[k + 5]); q2.setFromAxisAngle(axis, 0.7);
         q.premultiply(q2);
         const t = a[k + 7];
-        s.set(r * (1.1 + t * 0.5), r * (0.55 + t * 0.3), r * (0.8 + (1 - t) * 0.4)); p.set(x, y - r * 0.3, z);
+        s.set(r * (1.1 + t * 0.5), r * (0.55 + t * 0.3), r * (0.8 + (1 - t) * 0.4)); p.set(x, y - r * 0.42, z);
         m.compose(p, q, s); im.setMatrixAt(n[lod], m);
-        // mountain stone: cool to warm greys, a few rusty or pale bands
+        // the wall's own stone (src/cliff.js), some blocks lighter than others; plain greys until the photo is in
+        const own = this.w.colorAt && this.w.colorAt(x, z);
         const v = 0.36 + t * 0.2, warm = ((x * 0.013 + z * 0.007) % 1 + 1) % 1;
         col.setRGB(v * (0.97 + warm * 0.08), v * (0.96 + warm * 0.02), v * (0.95 - warm * 0.06), THREE.SRGBColorSpace);
+        if (own) { const c = photoAlbedo(rockColor(own.map((u) => srgbToLinear(u / 255)))), l = 0.95 + t * 0.4; col.setRGB(c[0] * l, c[1] * l, c[2] * l); }
         im.setColorAt(n[lod], col); n[lod]++;
       }
     }

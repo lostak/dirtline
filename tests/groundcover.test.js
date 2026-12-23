@@ -59,10 +59,10 @@ test('cover: on Medium and High riding tiles, never on the backdrop or far view'
   const src = await readFile(new URL('../src/world.js', import.meta.url), 'utf8');
   assert.ok(src.includes('groundMaterial(null, !!this.q.cover)'));
   assert.ok(src.includes('groundMaterial(this.hole))') && src.includes('groundMaterial(this.farHole))'), 'backdrop and far ring stay plain');
-  assert.ok(src.includes("if (cover) m.defines = { GROUND_COVER: '' };") && src.includes("'dirtline-ground6' + (cover ? '-cover' : '')"), 'own program per variant');
+  assert.ok(src.includes("if (cover) m.defines = { GROUND_COVER: '' };") && src.includes("'dirtline-ground7' + (cover ? '-cover' : '')"), 'own program per variant');
   assert.ok(src.includes(".replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\\n' + COVER_BUMP)"));
   // cover runs on the photo's colours: before the rock blend and photoTrue
-  assert.ok(src.indexOf('${COVER_MAP}') < src.indexOf('float steep = smoothstep(0.8, 0.6, wn.y);') && src.indexOf('${COVER_MAP}') < src.indexOf('diffuseColor.rgb = photoTrue(diffuseColor.rgb);'));
+  assert.ok(src.indexOf('${COVER_MAP}') < src.indexOf('${CLIFF_MAP}') && src.indexOf('${COVER_MAP}') < src.indexOf('diffuseColor.rgb = photoTrue(diffuseColor.rgb);'));
 });
 
 test('meadow and forest floor: greener and no paler near the rider, brown under the crowns, the shader the same', async () => {

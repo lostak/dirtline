@@ -23,6 +23,7 @@ import { photoGlsl } from './phototrue.js';
 import { WET_U, WET_PARS, WET_SKY, WET_SHEEN, RAIN, wettenAs } from './rain.js';
 import { MEADOW_U, meadowHue, COVER_PARS, COVER_MAP, GRAIN_MAP, COVER_BUMP, LITTER_K, LITTER_MAP, groundLights } from './groundcover.js';
 import { Forest, FOREST } from './forest.js';
+import { CLIFF_PARS, CLIFF_MAP, UNBLUE_MAP } from './cliff.js';
 import { loadClimate, dryness, juniperShare } from './climate.js';
 import { Leaves, spruce, leafyTree, SPRUCE, JUNIPER, inCrown, wearFoliage, foliageParams, foliageTexture } from './foliage.js';
 import { Crags, CRAGS } from './crags.js';
@@ -90,11 +91,12 @@ export function groundMaterial(hole, cover = false) {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWorldP = (modelMatrix * vec4(transformed, 1.0)).xyz;')
       .replace('#include <project_vertex>', '#include <project_vertex>' + SINK_GLSL);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;\nuniform sampler2D detailMap;\nuniform sampler2D swardMap;\nuniform vec4 hole;\n' + photoGlsl() + WET_PARS + COVER_PARS)
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;\nuniform sampler2D detailMap;\nuniform sampler2D swardMap;\nuniform vec4 hole;\n' + photoGlsl() + WET_PARS + COVER_PARS + CLIFF_PARS)
       // only the land with a hole in it may contain a discard: without one the GPU tests depth before shading, so
       // riding ground behind a tree costs nothing
       .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>' + (hole ? '\nif (vWorldP.x > hole.x && vWorldP.x < hole.z && vWorldP.z > hole.y && vWorldP.z < hole.w) discard;' : ''))
       .replace('#include <map_fragment>', `#include <map_fragment>
+        ${hole ? '' : UNBLUE_MAP}
         // detail is projected along the slope (triplanar), so it never smears down a steep face the way a
         // top-down projection does; very steep ground turns to rock, where the satellite photo stretches most
         vec3 wn = normalize((vec4(vNormal, 0.0) * viewMatrix).xyz);
@@ -114,13 +116,7 @@ export function groundMaterial(hole, cover = false) {
         ${GRAIN_MAP}
         ${COVER_MAP}
         ${LITTER_MAP}
-        float steep = smoothstep(0.8, 0.6, wn.y);
-        if (steep > 0.0) {
-          float strata = 0.85 + 0.3 * smoothstep(0.35, 0.65, fract(vWorldP.y * 0.31 + TRI(0.05) * 1.7));
-          float lum = dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15));
-          vec3 rock = vec3(0.5, 0.47, 0.43) * (0.55 + lum * 0.9) * strata * (0.8 + dn * 0.4);
-          diffuseColor.rgb = mix(diffuseColor.rgb, rock, steep * 0.7);
-        }
+        ${CLIFF_MAP}
         // everything above works on the photo's own colours; turn them into the albedo that renders as the photo
         diffuseColor.rgb = photoTrue(diffuseColor.rgb);
         // rain: wet soil and rock are darker (the albedo), and flat ground takes a water film's sheen (below)
@@ -130,7 +126,7 @@ export function groundMaterial(hole, cover = false) {
       .replace('#include <lights_fragment_begin>', () => groundLights(THREE.ShaderChunk.lights_fragment_begin))
       .replace('#include <opaque_fragment>', WET_SKY + WET_SHEEN + '#include <opaque_fragment>');
   };
-  m.customProgramCacheKey = () => 'dirtline-ground6' + (cover ? '-cover' : '') + (hole ? '-hole' : '');
+  m.customProgramCacheKey = () => 'dirtline-ground7' + (cover ? '-cover' : '') + (hole ? '-hole' : '');
   return m;
 }
 
@@ -460,6 +456,7 @@ export class World {
         return !this.nearLift(x, z, 10) && !(this.features && this.features.height(x, z) > 0.01) && !this.wet(x, z);
       },
       open: (x, z) => { const c = this.canopyAt(x, z); return c === undefined || c < 0.45; },
+      colorAt: (x, z) => this.coverAt(x, z),
     }, quality.crags) : null;
   }
   // how dry the climate is at (x, z), 0 .. 1 (src/climate.js)

@@ -9,16 +9,16 @@ import { plantCrags, cragOdds, cragGeometry, Crags, CRAGS } from '../src/crags.j
 const plane = (slope, extra = {}) => ({ has: () => true, ground: (x) => 1000 + x * slope, clear: () => true, open: () => true, ...extra });
 const count = (w, n = 6) => { let c = 0, sites = 0; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { c += plantCrags(w, i, j).rocks.length / 8; } sites = n * n * (CRAGS.CHUNK / CRAGS.S) ** 2; return { c, share: c / sites }; };
 
-test('cragOdds: nothing on ordinary slopes, rising past ~39°, full at ~56°', () => {
+test('cragOdds: nothing on ordinary slopes, rising past ~39°, full at ~56°, thinning to none on a sheer wall', () => {
   assert.equal(cragOdds(0.3), 0); assert.equal(cragOdds(0.79), 0);
   assert.ok(cragOdds(1.1) > 0 && cragOdds(1.1) < CRAGS.ODDS);
-  assert.equal(cragOdds(1.5), CRAGS.ODDS); assert.equal(cragOdds(3), CRAGS.ODDS);
+  assert.equal(cragOdds(1.5), CRAGS.ODDS); assert.equal(cragOdds(2.3), 0); assert.equal(cragOdds(3), 0);
+  assert.ok(cragOdds(1.9) > CRAGS.ODDS * 0.4 && cragOdds(1.9) < CRAGS.ODDS * 0.6);
 });
 
-test('plantCrags: none on a 30° slope, the expected share on a 60° face, sitting on the ground and leaning downhill', () => {
+test('plantCrags: none on a 30° slope, the expected share on 56° and 60° faces, sitting on the ground and leaning downhill', () => {
   assert.equal(count(plane(0.58)).c, 0);
-  const { c, share } = count(plane(1.7));
-  assert.ok(Math.abs(share - CRAGS.ODDS) < 0.05, `${c} crags, ${(share * 100).toFixed(1)}% of sites`);
+  for (const slope of [1.5, 1.7]) { const { c, share } = count(plane(slope)); assert.ok(Math.abs(share - cragOdds(slope)) < 0.05, `${c} crags, ${(share * 100).toFixed(1)}% of sites at ${slope}`); }
   const r = plantCrags(plane(1.7), 2, 3).rocks;
   for (let k = 0; k < r.length; k += 8) {
     assert.ok(Math.abs(r[k + 1] - (1000 + r[k] * 1.7)) < 1e-3, 'on the ground');
@@ -56,7 +56,7 @@ test('Crags: builds the ring a chunk at a time, near rocks full detail, far ones
   for (let i = 0; i < far; i++) { C.meshes[1].getMatrixAt(i, m); p.setFromMatrixPosition(m); const d = Math.hypot(p.x, p.z); assert.ok(d > CRAGS.NEAR && d <= q.R + 1e-6, `far rock at ${d.toFixed(0)} m`); }
   // leaning into the face: the rock's up axis tips toward downhill (-x)
   C.meshes[0].getMatrixAt(0, m); const up = new THREE.Vector3(0, 1, 0).transformDirection(m);
-  assert.ok(up.x < -0.3 && up.y > 0.8, `up axis ${up.x.toFixed(2)}, ${up.y.toFixed(2)}`);
+  assert.ok(up.x < -0.55 && up.y > 0.7, `up axis ${up.x.toFixed(2)}, ${up.y.toFixed(2)}`);
   C.reset(); assert.equal(C.count, 0); assert.equal(C.meshes[0].count, 0);
   C.dispose(); assert.equal(root.children.length, 0);
 });
