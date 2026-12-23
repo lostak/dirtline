@@ -36,6 +36,7 @@ const TOUCH_FOR = {
   KeyM: '#mini', KeyT: '#bTrails', KeyB: '#bProf', KeyP: '#bCrew', KeyC: '#bCam',
   KeyE: '#promptGo',                                  // ride the lift; on the lift a tap on the view skips it (checked below)
   KeyR: '#bTrails',                                   // restart the run: tap the trail in Trails (the same teleport), or Ride it again on the result card
+  KeyN: '#micBtn',                                    // mute (the microphone button, on screen while voice is on)
   KeyV: '#bReplay',                                   // replay (also "Watch replay" on the result card)
   KeyF: '#bReplay',                                   // photo, inside a replay: its Photo button (tests/browser/replay.smoke.mjs taps it on this phone)
 };
@@ -334,12 +335,15 @@ try {
       return out; })));
     ok(!spill.length, view, 'button words spill out', spill.join('; '));
     for (const sel of ['#stick', '#bHop', '#bTrick', '#bBrake', '#bTuck']) { const b = await page.evaluate((s) => window.__probe(s), sel); ok(!b.length, view, sel, b.join('; ')); }
+    const mic = (on) => page.evaluate((v) => document.getElementById('micBtn').classList.toggle('hide', !v), on);
+    await mic(true);   // on screen only while voice is on (voice.smoke.mjs taps it in a real call): shown here to measure it
     const clash = await page.evaluate(() => {
       const out = [], S = (q) => [...document.querySelectorAll(q)].filter((e) => window.__shown(e));
-      const pads = S('#stick, #touch .tbtn'), hud = S('#hudTR button, #mini, #hudTL, #speedo, #runBox');
+      for (const o of S('#mini, #hudTL, #speedo, #runBox')) if (window.__overlap(document.getElementById('micBtn'), o)) out.push(`the microphone button overlaps ${window.__name(o)}`);
+      const pads = S('#stick, #touch .tbtn'), hud = S('#hudTR button, #mini, #hudTL, #speedo, #runBox, #micBtn');
       for (const p of pads) for (const o of hud) if (window.__overlap(p, o)) out.push(`${window.__name(p)} overlaps ${window.__name(o)}`);
       const btns = S('#hudTR button');
-      for (const b of btns) for (const o of S('#mini, #hudTL, #speedo, #runBox')) if (window.__overlap(b, o)) out.push(`${window.__name(b)} overlaps ${window.__name(o)}`);
+      for (const b of btns) for (const o of S('#mini, #hudTL, #speedo, #runBox, #micBtn')) if (window.__overlap(b, o)) out.push(`${window.__name(b)} overlaps ${window.__name(o)}`);
       return out;
     });
     checks++; for (const c of clash) gap(view, 'layout', c);
@@ -347,6 +351,7 @@ try {
       if (sel === '#promptGo') continue;   // shows at a lift: checked below
       const b = await page.evaluate((s) => window.__probe(s), sel); ok(!b.length, view, `${sel} (touch way for a hotkey)`, b.join('; '));
     }
+    await mic(false);
 
     // every HUD button and the minimap: reachable, and a tap does what the desktop click does
     const hud = await controlsOf(page, '#hudTR');
