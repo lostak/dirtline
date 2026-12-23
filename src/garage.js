@@ -9,6 +9,7 @@
 // The layout, camera framing and walking rules are pure (tested in node); the Garage class draws.
 import * as THREE from '../vendor/three.module.min.js';
 import { buildRider, disposeRider, poseRider } from './model.js';
+import { ink, PRINT } from './cloth.js';
 import { POSES, HEADING, OPEN_YAW, poseById, poseXform, LIGHTS, lightById, targetFor, fitDist, orbitPos, clampOrbit, snapSize, shotFov, photoFree, stampLayout, stampLines, photoName } from './photomode.js';
 import { GEAR, GEAR_KINDS, ACH, gearItem, PRESET_N } from './progress.js';
 
@@ -172,7 +173,7 @@ function padlock(g, x, y, s) {
   g.strokeStyle = '#d9dbe6'; g.lineWidth = 6; g.beginPath(); g.arc(0, -10, 13, Math.PI, 0); g.stroke();
   g.fillStyle = '#d9dbe6'; g.fillRect(-19, -10, 38, 30); g.fillStyle = '#20222e'; g.fillRect(-3, -2, 6, 12); g.restore();
 }
-function shade(hex, k) { const c = new THREE.Color(hex); const hsl = {}; c.getHSL(hsl); c.setHSL(hsl.h, hsl.s, Math.max(0, Math.min(1, hsl.l * (1 + k)))); return '#' + c.getHexString(); }
+export const inkOf = (hex) => { const c = new THREE.Color(hex), v = ink([c.r, c.g, c.b]); return '#' + c.setRGB(v, v, v).getHexString(); };   // the print on a jersey of this colour
 function luma(hex) { const c = new THREE.Color(hex); return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b; }
 
 
@@ -241,7 +242,7 @@ function frameDarkGeo() {
   return merge([tubeGeo(P(-0.15, 0.05), P(-0.36, 0.27), 0.03), tubeGeo(P(0.45, 0.55), P(0.45, 0.66), 0.018)]);
 }
 // a riding jersey on a hanger: the shirt's outline, extruded and bevelled so it reads as cloth
-const jerseyGeo = () => {
+export const jerseyGeo = () => {
   const sh = new THREE.Shape();
   sh.moveTo(-0.075, 0.37); sh.quadraticCurveTo(0, 0.31, 0.075, 0.37);           // collar
   sh.lineTo(0.2, 0.34); sh.lineTo(0.34, 0.17); sh.lineTo(0.27, 0.1); sh.lineTo(0.2, 0.18);   // right sleeve
@@ -250,6 +251,15 @@ const jerseyGeo = () => {
   const g = new THREE.ExtrudeGeometry(sh, { depth: 0.04, bevelEnabled: true, bevelThickness: 0.025, bevelSize: 0.018, bevelSegments: 3, curveSegments: 8 });
   g.translate(0, 0, -0.02);
   return g.index ? g.toNonIndexed() : g;
+};
+// its print, as worn (src/cloth.js PRINT): two stripes rising from the middle to the flanks, two hoops round each sleeve
+export const printGeo = () => {
+  const bar = (w, h, x, y, turn) => { const b = new THREE.BoxGeometry(w, h, 0.012); b.rotateZ(turn); b.translate(x, y, 0.046); return b; }, out = [];
+  for (const s of [1, -1]) {
+    for (const y of [-0.22, -0.15]) out.push(bar(0.225, PRINT.WIDE * 1.2, 0.103 * s, y + 0.103 * PRINT.UP, Math.atan(PRINT.UP) * s));
+    for (const k of [0.38, 0.62]) out.push(bar(0.02, 0.112, (0.2 + 0.105 * k) * s, 0.26 - 0.125 * k, -0.87 * s));   // (across the sleeve)
+  }
+  return merge(out);
 };
 const helmetGeo = () => {
   const shell = new THREE.SphereGeometry(0.15, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.6);
@@ -412,7 +422,7 @@ export class Garage {
     this.spin = 0; this.spinUser = 0; this.hop = null; this.t = 0;
     this.setRider(this.h.look());
 
-    this.geo = { frame: frameGeo(), frameDark: frameDarkGeo(), jersey: jerseyGeo(), helmet: helmetGeo(), rim: rimGeo(), tyre: tyreGeo(), trophy: trophyGeo(), stripe: (() => { const b = new THREE.BoxGeometry(0.43, 0.06, 0.012); b.translate(0, 0.02, 0.048); const c = new THREE.BoxGeometry(0.1, 0.03, 0.012); c.translate(0.0, 0.3, 0.046); return merge([b, c]); })(), hanger: (() => { const t = new THREE.TorusGeometry(0.018, 0.004, 5, 10, Math.PI * 1.4); t.translate(0, 0.43, 0); const bar = new THREE.CylinderGeometry(0.004, 0.004, 0.44, 5).rotateZ(Math.PI / 2); bar.translate(0, 0.38, 0); return merge([t, bar]); })() };
+    this.geo = { frame: frameGeo(), frameDark: frameDarkGeo(), jersey: jerseyGeo(), helmet: helmetGeo(), rim: rimGeo(), tyre: tyreGeo(), trophy: trophyGeo(), stripe: printGeo(), hanger: (() => { const t = new THREE.TorusGeometry(0.018, 0.004, 5, 10, Math.PI * 1.4); t.translate(0, 0.43, 0); const bar = new THREE.CylinderGeometry(0.004, 0.004, 0.44, 5).rotateZ(Math.PI / 2); bar.translate(0, 0.38, 0); return merge([t, bar]); })() };
     this.mats = new Map();
     this.items = new THREE.Group(); S.add(this.items);
     this.pick = []; this.ray = new THREE.Raycaster();
@@ -458,7 +468,7 @@ export class Garage {
           const hook = new THREE.Mesh(this.geo.hanger, this.mat('#9aa3ad', { metal: true })); hook.position.set(0.02, -0.1, 0.06); hook.scale.setScalar(0.5); grp.add(hook);
         } else if (kind === 'jersey') {
           mesh = new THREE.Mesh(this.geo.jersey, m); mesh.position.set(0, -0.02, 0.19);
-          const stripe = new THREE.Mesh(this.geo.stripe, this.mat(shade(g.color, g.color === '#22262d' ? 1.4 : -0.35))); mesh.add(stripe);
+          const stripe = new THREE.Mesh(this.geo.stripe, this.mat(inkOf(g.color))); mesh.add(stripe);
           const hg = new THREE.Mesh(this.geo.hanger, this.mat('#cfd5de', { metal: true })); hg.position.set(0, -0.02, 0.19); grp.add(hg);
         } else if (kind === 'helmet') {
           mesh = new THREE.Mesh(this.geo.helmet, m); mesh.position.set(0, -0.13, 0.17); mesh.rotation.y = -0.5;

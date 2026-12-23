@@ -1,6 +1,7 @@
 // Night riding (src/night.js): the real moon (position and phase), moonlight, the helmet lamp's beam, the stars,
 // and the night preset's place among the others.
 import test from 'node:test';
+import { aces, srgbToLinear, linearToSrgb } from '../src/phototrue.js';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
 import { moonPosition, nightLight, NIGHT, LAMP, LAMP_P, LAMP_A, LAMP_R, LAMP_GLSL, lampBeam, lampLight, installLamp, Headlamp, STARS, starAt, starIn, MOON_GLSL, moonSide, moonLitAt } from '../src/night.js';
@@ -84,12 +85,20 @@ test('live light at night: lit by the real moon, stars hidden by cloud, rain at 
   assert.ok(wet.L.si < LIGHTS.rain.si * 0.8, 'night rain is dark');
 });
 
-test('the night preset: lamp and stars on, the darkest light; no other preset has them', () => {
+test('the night preset: lamp and stars on, the darkest light; no other has stars, and only dusk a lamp, half as strong', () => {
   const N = LIGHTS.night;
   assert.equal(N.lamp, 1); assert.equal(N.stars, 1); assert.equal(N.night, 1); assert.equal(N.lit, 1); assert.equal(N.rays, 0);
-  for (const [k, L] of Object.entries(LIGHTS)) if (k !== 'night') { assert.ok(!L.lamp && !L.stars && !L.night, k); assert.equal(L.disc, 1, `${k} shows its sun`); }
+  for (const [k, L] of Object.entries(LIGHTS)) if (k !== 'night') { assert.ok((k === 'dusk' ? L.lamp > 0.3 && L.lamp < 0.6 : !L.lamp) && !L.stars && !L.night, k); assert.equal(L.disc, 1, `${k} shows its sun`); }
   near(lightLevelOf(LIGHTS.day), 1, 1e-9, 'day');
   assert.ok(lightLevelOf(N) < 0.35 && lightLevelOf(N) < lightLevelOf(LIGHTS.dusk) && lightLevelOf(LIGHTS.dusk) < 1);
+});
+
+test('dusk: the trail in the shade of the mountain can be seen, darker than by day', () => {
+  // the sun is behind the ridge: a trail of earth (12% of the light back) under the open sky alone, on the screen (0..255)
+  const lin = (hex) => [1, 3, 5].map((i) => srgbToLinear(parseInt(hex.slice(i, i + 2), 16) / 255));
+  const seen = (L) => { const c = aces(lin(L.hs).map((v) => 0.12 * v * L.hi / Math.PI), L.exp); return 255 * linearToSrgb(0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]); };
+  const dusk = seen(LIGHTS.dusk), was = seen({ ...LIGHTS.dusk, hi: 0.8, exp: 1.25 }); assert.ok(dusk > was * 1.4 && dusk > seen(LIGHTS.day) * 0.6, `${dusk.toFixed(0)}, was ${was.toFixed(0)}, by day ${seen(LIGHTS.day).toFixed(0)}`);
+  assert.ok(dusk < seen(LIGHTS.day) && seen(LIGHTS.night) < dusk);
 });
 
 // a lamp at the origin 1.7 m up, aimed like the Headlamp aims it on flat ground facing -z

@@ -53,7 +53,7 @@ export function buildRider({ frameColor = '#ff6a1a', jersey = '#1f6feb', helmet:
   const body = new THREE.Group(); g.add(body);
   const two = { vertexColors: true };
   const jerseyM = M(jersey, { roughness: 0.78, metalness: 0, ...two }), pantsM = M('#2f343d', { roughness: 0.82, metalness: 0, ...two }), gearM = M('#ffffff', { roughness: 0.7, metalness: 0, ...two });
-  const cloth = newCloth(); wearCloth(jerseyM, cloth); wearCloth(pantsM, cloth);   // folds, and the wind in them
+  const cloth = newCloth(); wearCloth(jerseyM, cloth, true); wearCloth(pantsM, cloth);   // folds, and the wind in them
   const skin = buildBody(BIND, { jersey: jerseyM, pants: pantsM, gear: gearM });
   const head = new THREE.Group(), H = headParts();
   const helmetM = M(helmetColor, helmetMetal ? { metalness: 0.85, roughness: 0.2, ...two } : { roughness: 0.32, ...two });

@@ -41,4 +41,6 @@ test('a new ride starts adjusted; at night the lamp decides', () => {
   assert.equal(e.update(1 / 60, shade, 0, 0, 1, 0), eyeWant(0.1, 0.4));
   e.reset(); assert.equal(e.update(1 / 60, () => [1, 1], 0, 0, 1, 0), 1);
   e.reset(); assert.equal(e.update(1 / 60, shade, 0, 0, 1, 0, false), 1);
+  // at dusk, with the lamp half on, half of it: no jump as Live's evening goes from one to the other
+  let last = eyeWant(0.1, 0.4); for (let lamp = 0; lamp <= 1.001; lamp += 0.05) { e.reset(); const k = e.update(1 / 60, shade, 0, 0, 1, 0, 1 - lamp); assert.ok(k <= last + 1e-9 && last - k < 0.05, `lamp ${lamp.toFixed(2)}: ${k.toFixed(3)}`); last = k; } assert.ok(Math.abs(last - 1) < 1e-6);
 });
