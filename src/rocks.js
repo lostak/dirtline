@@ -121,6 +121,7 @@ export class TrailDetailView {
     }
     this.rocks.setColorAt(0, new THREE.Color(1, 1, 1)); this.rocks.instanceColor.setUsage(THREE.DynamicDrawUsage);
   }
+  turn = 0; lying = [];   // where the stones lie, and how the ground falls there: their shadows (src/groundshade.js)
   setIndex(index) { this.index = index; this.cx = this.cz = Infinity; }
   // known(x, z), when given: is it known yet whether trees grow there? A desert trail must not start out full of roots
   known = null;
@@ -131,14 +132,14 @@ export class TrailDetailView {
     this.cx = x; this.cz = z;
     const items = this.index.near(x, z, this.R);
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), s = new THREE.Vector3(), c = new THREE.Color(), tip = new THREE.Quaternion();
-    let nr = 0, nt = 0;
+    let nr = 0, nt = 0; const lying = [];
     for (const it of items) {
       if (it.kind === 'root' && this.known && !this.known(it.x, it.z)) continue;
       const y = base(it.x, it.z);
       if (it.kind === 'rock') {
         if (nr >= this.rocks.instanceMatrix.count) continue;
         // lying on the slope, not standing up from it
-        q.setFromAxisAngle(up, it.yaw); q.premultiply(lie(tip, y - base(it.x + 0.4, it.z), y - base(it.x, it.z + 0.4), 0.4));
+        q.setFromAxisAngle(up, it.yaw); const fx = y - base(it.x + 0.4, it.z), fz = y - base(it.x, it.z + 0.4); q.premultiply(lie(tip, fx, fz, 0.4)); if (it.h > 0.04) lying.push({ x: it.x, y, z: it.z, r: it.r, h: it.h, fx: fx / 0.4, fz: fz / 0.4 });
         // ellipsoid r x 1.6h x r, sunk so its top stands h above the surface, as the physics bump does
         s.set(it.r, it.h * 1.6, it.r * (0.8 + it.tone * 0.4)); p.set(it.x, y - it.h * 0.6, it.z);
         m.compose(p, q, s); this.rocks.setMatrixAt(nr, m);
@@ -152,7 +153,7 @@ export class TrailDetailView {
     }
     this.rocks.count = nr; this.roots.count = nt;
     this.rocks.instanceMatrix.needsUpdate = true; this.rocks.instanceColor.needsUpdate = true; this.roots.instanceMatrix.needsUpdate = this.shape.needsUpdate = true; if (this.roots.instanceColor) this.roots.instanceColor.needsUpdate = true;
-    this.shown = nr + nt;
+    this.shown = nr + nt; this.lying = lying; this.turn++;
   }
   dispose() { for (const im of [this.rocks, this.roots]) { this.root.remove(im); im.geometry.dispose(); im.material.dispose(); im.dispose(); } }
 }

@@ -64,7 +64,7 @@ export function heathOdds(c, dry, x, z) {
 }
 
 export const shrubColor = (tone, o = []) => { o[0] = 0.8 + tone * 0.4; o[1] = 0.85 + tone * 0.3; o[2] = 0.75 + (1 - tone) * 0.3; return o; };
-const BUSHY = 1.45;   // the shrub's leaves thin out toward its edge, so one a metre wide on paper looks far smaller
+export const BUSHY = 1.45;   // the shrub's leaves thin out toward its edge, so one a metre wide on paper looks far smaller
 // what the shrub's green is multiplied by in dry country: silver-green sagebrush, with darker blackbrush and saltbush among it
 export function sageColor(tone, o = []) {
   const t = (tone * 3) % 1; if (tone < 1 / 3) { o[0] = 1.15 + t * 0.35; o[1] = 0.85 + t * 0.2; o[2] = 1.3 + t * 0.6; } else { o[0] = 2.0 + t * 0.6; o[1] = 1.45 + t * 0.4; o[2] = 3.0 + t * 1.2; }
