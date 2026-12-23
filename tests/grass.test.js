@@ -169,3 +169,63 @@ test('a tuft is a patch of slender blades, one triangle each, that meets its nei
   let far = 0, top = 0; for (let i = 0; i < P.count; i += 3) { const w = Math.hypot(P.getX(i) - P.getX(i + 1), P.getZ(i) - P.getZ(i + 1)), h = P.getY(i + 2); assert.ok(w < 0.025 && h > w * 6, `blade ${w} x ${h}`); far = Math.max(far, Math.hypot(P.getX(i), P.getZ(i))); top = Math.max(top, h); }
   assert.ok(far > 0.44 / 2 && far < 0.4 && top < 0.5, `spread ${far}, height ${top}`);
 });
+
+// ---------- the ring beyond, and only what is in view ----------
+import { BEYOND, RINGS, CLUMP, clumpGeometry, TURN, inView, viewOf } from '../src/grass.js';
+
+const meadow = (over = {}) => ({ ...fakeWorld(() => 0), ...over });
+const grown = (name, world = meadow(), camera = null, x = 64, z = 64) => { const g = new Grass({ add() {}, remove() {} }); g.setQuality(name); for (let i = 0; i < 60; i++) g.update(world, x, z, 1e9, camera); return g; };
+const spots = (g) => { const o = []; for (let k = 0; k < g.mesh.count; k++) o.push([g.mesh.instanceMatrix.array[16 * k + 12], g.mesh.instanceMatrix.array[16 * k + 14]]); return o; };
+const lookAt = (yaw, { fov = 62, aspect = 16 / 9, pitch = -0.15 } = {}) => { const c = new THREE.PerspectiveCamera(fov, aspect, 0.1, 100); c.position.set(64, 101.6, 64); c.rotation.set(pitch, yaw, 0, 'YXZ'); c.updateMatrixWorld(); return c; };
+
+test('grass goes on past the near ring, about three times as far, without a gap or a trebled bill', () => {
+  for (const name of ['low', 'medium', 'high']) {
+    const g = grown(name), near = spots(g).map(([x, z]) => Math.hypot(x - 64, z - 64)), far = spots(g.beyond).map(([x, z]) => Math.hypot(x - 64, z - 64)), R = RINGS[name].R, F = BEYOND[name].R;
+    assert.ok(F >= R * 2.9, `${name}: ${R} m, then ${F} m`); assert.ok(Math.max(...near) <= R + 2.5 + 1e-6 && Math.max(...far) <= F + 2.5 + 1e-6 && Math.max(...far) > F - 1);
+    assert.ok(Math.min(...far) >= R - 8 - 2.5 - 1e-6, 'none where the near tufts stand at full height');
+    // every 6 m wide band out to the edge has clumps in it
+    for (let a = R - 6; a < F - 6; a += 6) assert.ok(far.filter((d) => d >= a && d < a + 6).length > 20, `${name}: bare between ${a} and ${a + 6} m`);
+    const tris = (m) => m.count * m.geometry.attributes.position.count / 3; assert.ok(tris(g.beyond.mesh) < tris(g.mesh) * 1.6, `${name}: ${tris(g.beyond.mesh)} triangles beyond, ${tris(g.mesh)} near`);
+    assert.equal(g.beyond.flowers, null); g.clear(); assert.equal(g.beyond.mesh, null);
+    g.q = null; g.setQuality(name); assert.ok(g.mesh && g.beyond.mesh, 'comes back');
+  }
+});
+
+test('one ring comes up as the other goes down, so a rider never sees a line in the grass', () => {
+  const g = grown('medium'), sh = (m) => { const s = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader }; m.onBeforeCompile(s); return s; };
+  const far = sh(g.beyond.mat), near = sh(g.mat); assert.ok(!near.vertexShader.includes('uIn') && far.vertexShader.includes('clamp((gd - uIn) / 8.0, 0.0, 1.0)'));
+  assert.equal(far.uniforms.uIn.value, RINGS.medium.R - 8); assert.notEqual(g.mat.customProgramCacheKey(), g.beyond.mat.customProgramCacheKey());
+  const clamp = (v) => Math.min(1, Math.max(0, v)); for (let d = RINGS.medium.R - 10; d < RINGS.medium.R + 4; d += 0.25) assert.ok(clamp((RINGS.medium.R - d) / 6) + clamp((d - far.uniforms.uIn.value) / 8) > 0.6, `at ${d} m`);
+});
+
+test('the ring beyond keeps to the same clearings, trails and lakes', () => {
+  const trail = { nearest: (x) => (Math.abs(x - 40) < 3.5 ? { dist: Math.abs(x - 40), trail: { width: 1.2, kind: 'mtb' } } : null) };
+  const g = grown('medium', meadow({ index: trail, wet: (x, z) => z > 100 })), all = [...spots(g), ...spots(g.beyond)];
+  assert.ok(spots(g.beyond).every(([x]) => Math.abs(x - 40) >= 0.6 + 0.6 - 1e-6), 'a clump is wider than a tuft'); assert.ok(all.every(([, z]) => z <= 100 + 1e-6));
+  // where the near ring leaves a clearing the far one does too
+  const S = RINGS.medium.S, cell = 9 * S, held = new Set(spots(grown('medium', meadow(), null, 64, 64)).map(([x, z]) => Math.floor(x / cell) + ',' + Math.floor(z / cell)));
+  const far = spots(grown('medium', meadow(), null, 110, 64).beyond).filter(([x, z]) => Math.hypot(x - 64, z - 64) < 18); assert.ok(far.length > 30);
+  const at = far.filter(([x, z]) => held.has(Math.floor(x / cell) + ',' + Math.floor(z / cell))).length / far.length; assert.ok(at > 0.9, `${(at * 100).toFixed(0)}% on grass the near ring has`);
+  const G = clumpGeometry(); assert.equal(G.attributes.position.count, CLUMP.BLADES * 3); G.computeBoundingBox(); assert.ok(G.boundingBox.max.y < 0.5 && G.boundingBox.min.y === 0);
+});
+
+test('tufts behind the camera are left out; everything a rider can see is there, with room to turn', () => {
+  for (const [aspect, fov, most] of [[16 / 9, 62, 0.55], [0.46, 75, 0.4]]) for (const yaw of [0, 1.1, 2.9, -2]) {
+    const cam = lookAt(yaw, { aspect, fov }), g = grown('medium', meadow(), cam), whole = grown('medium');
+    for (const [some, all] of [[g, whole], [g.beyond, whole.beyond]]) {
+      const drawn = new Set(spots(some).map(String)), share = drawn.size / all.mesh.count; assert.ok(share < most && share > 0.1, `${(share * 100).toFixed(0)}% drawn`);
+      // turned TURN either way before it is laid out again: still nothing missing on screen
+      for (const turn of [0, TURN, -TURN]) { const c = lookAt(yaw + turn, { aspect, fov }), v = new THREE.Vector3(); c.matrixWorldInverse.copy(c.matrixWorld).invert();
+        for (const [x, z] of spots(all)) { v.set(x, 100.2, z).project(c); const front = (x - 64) * -c.matrixWorld.elements[8] + (z - 64) * -c.matrixWorld.elements[10] > 0; if (front && v.z < 1 && Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1) assert.ok(drawn.has(String([x, z])), `missing at ${x.toFixed(1)}, ${z.toFixed(1)}`); } }
+    }
+  }
+});
+
+test('turning lays the grass out again, standing still does not; looking straight down draws all round', () => {
+  const g = grown('medium', meadow(), lookAt(0)), v0 = g.view; g.update(meadow(), 64, 64, 1e9, lookAt(TURN * 0.8)); assert.equal(g.view, v0);
+  g.update(meadow(), 64, 64, 1e9, lookAt(TURN * 1.3)); assert.notEqual(g.view, v0);
+  assert.equal(viewOf(lookAt(0, { pitch: -1.45 })), null); const v = viewOf(lookAt(0)); assert.ok(inView(0, -30, 1, v) && !inView(0, 30, 1, v) && inView(0, 0.5, 1, v));
+  const down = grown('medium', meadow(), lookAt(0, { pitch: -1.45 })); assert.equal(down.mesh.count, grown('medium').mesh.count);
+});
+
+test('the game hands the grass its camera', async () => { const { readFile } = await import('node:fs/promises'); assert.ok((await readFile(new URL('../src/main.js', import.meta.url), 'utf8')).includes('grass.update(world, S.camera.position.x, S.camera.position.z, 2.5, S.camera);')); });
