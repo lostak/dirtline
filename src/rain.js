@@ -6,14 +6,19 @@
 import * as THREE from '../vendor/three.module.min.js';
 
 export const RAIN = {
-  BOX: 34,              // m: the cube of rain kept centred on the camera
+  BOX: 34,              // m: the cube of rain kept round the camera
+  CUBE: { low: 15, medium: 21, high: 28 },      // ... by quality: fewer drops fill a smaller one as thickly
+  AHEAD: 0.32,          // of the cube: how far before the camera its middle is (nobody sees the rain behind it)
   N: { low: 1400, medium: 3200, high: 6000 },   // drops in the cube by quality (one draw call)
   FALL: 8.5,            // m/s: a ~2 mm raindrop's terminal speed
   SHUTTER: 0.045,       // s: streak length = how far a drop falls in this time (≈ 0.4 m, what a camera sees)
   WIDTH: 0.007,         // m: half-width of a streak
+  PIXEL: 0.62,          // and at least so many pixels (half): on a phone's small picture the thinner ones fell between the pixels
+  FAINT: 0.45,          // a streak drawn wider than it is grows fainter for it, down to this
+  MOVE: 16,             // m/s: riding into it the rain comes at you, up to this speed
   WIND: [1.4, 0.5],     // m/s drift (x, z): rain slants a little
-  NEAR: [0.6, 2.2],     // m: drops closer than this fade (they'd fill the screen)
-  ALPHA: 0.26,
+  NEAR: [0.9, 3],     // m: drops closer than this fade (they'd fill the screen)
+  ALPHA: 0.34,
   DARK: 0.6,            // wet soil and rock reflect ~60% of the light dry ground does
   SHEEN: 0.14,          // the water film's sky reflection on flat wet ground, at most (Schlick, F0 0.02)
   // standing water in the ruts: SHORE: how high the hollow must stand to hold any (half of the shore's width either side),
@@ -153,6 +158,8 @@ export function dampen(sh) {
 // ---------- three.js: the rain itself ----------
 // One instanced quad per drop. The vertex shader moves each drop (time, wind), wraps it into the cube round the
 // camera and turns it into a thin streak facing the camera, so the CPU does nothing per drop per frame.
+// a streak as the eye sees it from a moving bike: the way the drop falls past you in SHUTTER seconds (move: the camera's m/s)
+export const streakOf = (move = [0, 0, 0]) => { const m = Math.hypot(...move), k = m > RAIN.MOVE ? RAIN.MOVE / m : 1; return [RAIN.WIND[0], -RAIN.FALL, RAIN.WIND[1]].map((v, i) => (v - move[i] * k) * RAIN.SHUTTER); };
 export class Rain {
   constructor(scene, n = RAIN.N.medium) {
     const g = new THREE.InstancedBufferGeometry();
@@ -163,37 +170,84 @@ export class Rain {
     for (let i = 0; i < n * 4; i++) seed[i] = rnd();
     g.setAttribute('seed', new THREE.InstancedBufferAttribute(seed, 4));
     g.instanceCount = n; this.n = n;
-    this.cam = new THREE.Vector3();
+    this.cam = new THREE.Vector3(); this.move = new THREE.Vector3(); this.was = new THREE.Vector3(NaN); this.box = { value: RAIN.BOX };
     this.mat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide,   // a streak faces either way
-      uniforms: { wetP: WET_U, camP: { value: this.cam }, color: { value: new THREE.Color(0.75, 0.78, 0.82) } },
+      uniforms: { wetP: WET_U, camP: { value: this.cam }, move: { value: this.move }, box: this.box, high: { value: 720 }, color: { value: new THREE.Color(0.75, 0.78, 0.82) } },
       vertexShader: `
-        uniform vec4 wetP; uniform vec3 camP; attribute vec4 seed; varying float vA;
+        uniform vec4 wetP; uniform vec3 camP, move; uniform float box, high; attribute vec4 seed; varying float vA;
         void main() {
-          float box = ${RAIN.BOX.toFixed(1)};
           vec3 vel = vec3(${RAIN.WIND[0].toFixed(2)}, ${(-RAIN.FALL).toFixed(2)}, ${RAIN.WIND[1].toFixed(2)}) * (0.85 + seed.w * 0.3);
           vec3 p = seed.xyz * box + vel * wetP.z;
           p = camP + mod(p - camP + box * 0.5, box) - box * 0.5;
           vec3 toCam = cameraPosition - p; float d = length(toCam);
-          vec3 side = normalize(cross(normalize(vel), toCam / max(d, 1e-3))) * ${RAIN.WIDTH.toFixed(4)} * (1.0 + d * 0.02);
-          vec3 wp = p - vel * ${RAIN.SHUTTER.toFixed(3)} * position.y + side * position.x;
+          // (past a moving camera a drop falls slantwise: towards it)
+          vec3 seen = vel - move; float own = ${RAIN.WIDTH.toFixed(4)} * (1.0 + d * 0.02), wide = max(own, d * ${(2 * RAIN.PIXEL).toFixed(3)} / (projectionMatrix[1][1] * high));
+          vec3 side = normalize(cross(normalize(seen), toCam / max(d, 1e-3))) * wide;
+          vec3 wp = p - seen * ${RAIN.SHUTTER.toFixed(3)} * position.y + side * position.x;
           vA = ${RAIN.ALPHA.toFixed(2)} * step(seed.w, wetP.y) * smoothstep(${RAIN.NEAR[0].toFixed(1)}, ${RAIN.NEAR[1].toFixed(1)}, d)
-            * (1.0 - smoothstep(box * 0.3, box * 0.5, d)) * (0.4 + 0.6 * position.y);
+            * max(own / wide, ${RAIN.FAINT.toFixed(2)}) * (1.0 - smoothstep(box * 0.5, box * 0.8, d)) * (0.4 + 0.6 * position.y);
           gl_Position = vA > 0.0 ? projectionMatrix * viewMatrix * vec4(wp, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
         }`,
       fragmentShader: 'uniform vec3 color; varying float vA; void main() { gl_FragColor = vec4(color, vA);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}',
     });
     this.mesh = new THREE.Mesh(g, this.mat);
     this.mesh.frustumCulled = false; this.mesh.renderOrder = 3; this.mesh.visible = false; this.mesh.name = 'rain';
+    const size = new THREE.Vector2(); this.mesh.onBeforeRender = (r) => { const t = r.getRenderTarget(); this.mat.uniforms.high.value = t ? t.height : r.getDrawingBufferSize(size).y; };
     scene.add(this.mesh);
   }
   // p: camera position; sky: the horizon colour (rain is lit by the sky, a little brighter); n: drops for the quality
-  update(p, sky, n = RAIN.N.medium) {
-    this.mesh.visible = WET[1] > 0;
+  // box: the cube's size for it; look: which way the camera looks; dt: s since the last frame
+  update(p, sky, n = RAIN.N.medium, box = RAIN.BOX, look = null, dt = 0) {
+    this.mesh.visible = WET[1] > 0; this.box.value = box;
+    // how fast the camera goes, eased; a jump to somewhere else is no speed
+    if (dt > 0) { const s = _m.subVectors(p, this.was).divideScalar(dt), v = s.length(); if (!(v < 60)) s.set(0, 0, 0); else if (v > RAIN.MOVE) s.multiplyScalar(RAIN.MOVE / v); this.move.lerp(s, 1 - Math.exp(-dt * 6)); } this.was.copy(p);
     this.mesh.geometry.instanceCount = Math.min(n, this.n);
     if (!this.mesh.visible) return;
-    this.cam.copy(p);
+    this.cam.copy(p); if (look) this.cam.addScaledVector(look, box * RAIN.AHEAD);
     if (sky) this.mat.uniforms.color.value.copy(sky).multiplyScalar(1.15);
   }
   dispose() { this.mesh.removeFromParent(); this.mesh.geometry.dispose(); this.mat.dispose(); }
+}
+const _m = new THREE.Vector3();
+
+// Where drops hit the ground before you: a tiny crown that spreads and is gone in a fifth of a second
+export const DRIPS = { N: { low: 70, medium: 130, high: 220 }, LIFE: 0.2, NEAR: 1.6, FAR: 15, WIDE: 0.62, SIZE: 0.05, ALPHA: 0.42 };
+// where the k-th of them lands: [m ahead, m to the right], more of them close by; u, v: draws 0 .. 1
+export const dripAt = (u, v) => { const d = DRIPS.NEAR + (DRIPS.FAR - DRIPS.NEAR) * u ** 1.5; return [d, (v * 2 - 1) * d * DRIPS.WIDE]; };
+export class Drips {
+  constructor(scene, n = DRIPS.N.high) {
+    this.n = n; this.age = new Float32Array(n).map((_, i) => ((i * 0.618) % 1) * DRIPS.LIFE); this.pos = new Float32Array(n * 3).fill(1e6);
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3)); g.setAttribute('age', new THREE.BufferAttribute(this.age, 1));
+    for (const a of Object.values(g.attributes)) a.setUsage(THREE.DynamicDrawUsage);
+    this.mat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, uniforms: { color: { value: new THREE.Color(0.75, 0.78, 0.82) }, high: { value: 720 } },
+      vertexShader: `attribute float age; uniform float high; varying float vT; varying vec3 vS;
+        void main() { vS = fract(position.xzx * vec3(7.3, 5.9, 3.1)); vT = age / ${DRIPS.LIFE.toFixed(2)}; vec4 v = viewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * v; gl_PointSize = clamp(${DRIPS.SIZE.toFixed(3)} * (0.5 + vT) * projectionMatrix[1][1] * high / max(-v.z, 0.1), 2.0, 64.0); }`,
+      // seen from the side: a few drops thrown up, no two splashes alike, and the thin ring they leave, flat on the ground
+      fragmentShader: `uniform vec3 color; varying float vT; varying vec3 vS;
+        float fleck(vec2 p, float x, float top) { float up = 4.0 * vT * (1.0 - vT) * top; return 1.0 - smoothstep(0.05, 0.13, length((p - vec2(x * (0.4 + vT), up - 0.6)) * vec2(1.0, 0.55))); }
+        void main() {
+          vec2 p = vec2(gl_PointCoord.x * 2.0 - 1.0, 1.0 - gl_PointCoord.y * 2.0); float r = 0.15 + 0.7 * vT;
+          float ring = 1.0 - smoothstep(0.03, 0.14, abs(length(p * vec2(1.0, 3.4) + vec2(0.0, 2.3)) - r));
+          float drops = max(fleck(p, vS.x * 0.9 - 0.7, 0.5 + vS.y), max(fleck(p, vS.y * 0.6 - 0.1, 0.7 + vS.z * 0.7), fleck(p, 0.2 + vS.z * 0.5, 0.3 + vS.x * 0.8)));
+          float a = max(ring * 0.4 * (1.0 - vT), drops * (1.0 - vT * 0.6)) * ${DRIPS.ALPHA.toFixed(2)}; if (a < 0.02) discard; gl_FragColor = vec4(color, a);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}`,
+    });
+    this.points = new THREE.Points(g, this.mat); this.points.frustumCulled = false; this.points.renderOrder = 3; this.points.visible = false; this.points.name = 'drips';
+    const size = new THREE.Vector2(); this.points.onBeforeRender = (r) => { const t = r.getRenderTarget(); this.mat.uniforms.high.value = t ? t.height : r.getDrawingBufferSize(size).y; };
+    scene.add(this.points);
+  }
+  // p, look: the camera; ground(x, z): what the drops fall on (NaN: nothing there yet); sky: the haze's colour
+  update(dt, p, look, ground, sky, n = this.n) {
+    const on = WET[1] > 0; this.points.visible = on; if (!on) return; n = Math.min(n, this.n); this.points.geometry.setDrawRange(0, n);
+    const l = Math.hypot(look.x, look.z) || 1, fx = look.x / l, fz = look.z / l;
+    for (let i = 0; i < n; i++) {
+      if ((this.age[i] += dt) < DRIPS.LIFE) continue;
+      this.age[i] = this.age[i] < 2 * DRIPS.LIFE ? this.age[i] - DRIPS.LIFE : Math.random() * DRIPS.LIFE;
+      const [a, b] = dripAt(Math.random(), Math.random()), x = p.x + fx * a - fz * b, z = p.z + fz * a + fx * b, y = Math.random() < WET[1] ? ground(x, z) : NaN;
+      this.pos[i * 3] = x; this.pos[i * 3 + 1] = Number.isFinite(y) ? y + 0.02 : 1e6; this.pos[i * 3 + 2] = z;
+    }
+    if (sky) this.mat.uniforms.color.value.copy(sky).multiplyScalar(1.2);
+    this.points.geometry.attributes.position.needsUpdate = this.points.geometry.attributes.age.needsUpdate = true;
+  }
 }

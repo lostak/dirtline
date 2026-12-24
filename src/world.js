@@ -331,7 +331,7 @@ export function treeMaterial(edge = null, smooth = false) {
 // thinning towards the top. Its grain is read off the world position, so it never stretches. fh: metres of built dirt at
 // the vertex; ride: [across, metres along (src/lod.js featureGrid), how deep in the woods (src/treadface.js)]; color: the turf round about (turfAt; black: not known).
 export const JUMP = {
-  COLOR: [0.16, 0.1, 0.057], FOOT: [0.02, 0.15], RIB: [0.15, 0.32], SLIDE: [0.61, 0.47],
+  COLOR: [0.126, 0.0755, 0.042], FOOT: [0.02, 0.15], RIB: [0.15, 0.32], SLIDE: [0.61, 0.47],
   LINE: [0.35, 0.85],      // across: packed up to the first, loose from the second
   PACK: 0.55,              // how much of the grain is ridden away on the line
   RAKED: [0.8, 1.3],       // across: stones raked out up to the first (REST of them left), as many as in the trail from the second
@@ -387,14 +387,14 @@ export function jumpMaterial() {
           diffuseColor.rgb *= (0.8 + 0.42 * a + 0.6 * stony * (e1.g + e2.g - 1.0) + 0.16 * raked * (rag - 0.5) + pats * ${f2(JUMP.PAT[2])} * (tone + 0.55 * rim)) * mix(vec3(1.0), vec3(1.25, 1.3, 1.38), max(e1.a, e2.a * 0.7) * 0.6 * stony);
           diffuseColor.rgb *= 1.0 + line * (0.5 * (streak - 0.5) - 0.1);
           // damp, darker soil low down, dried paler on top
-          diffuseColor.rgb *= mix(0.78, 1.1, smoothstep(0.1, 1.1, vDirt.w));
+          diffuseColor.rgb *= mix(0.84, 1.06, smoothstep(0.1, 1.1, vDirt.w));
           // grass grown up the sides (turfShare), in the colour of the ground around, and in patches
           float grown = smoothstep(${f2(JUMP.TURF[0])}, ${f2(JUMP.TURF[1])}, vRide.x < 0.0 ? -vRide.x : vRide.x) * max(0.0, 1.0 - vDirt.w * ${f2(JUMP.BARE)}) * step(0.0005, turf.g);
           grown = smoothstep(0.42, 0.62, grown * 0.72 + (a - 0.5) * 0.5 + (e2.r - 0.5) * 0.9 + (e1.r - 0.5) * 0.5);
           diffuseColor.rgb = mix(diffuseColor.rgb, turf * (0.45 + 1.1 * e1.r), grown);
         }`);
   };
-  m.customProgramCacheKey = () => 'dirtline-jump8';
+  m.customProgramCacheKey = () => 'dirtline-jump9';
   return m;
 }
 
