@@ -140,6 +140,15 @@ export function featureGrid(f, far, profile, height) {
   }
   return { na, nb: rows.length, xs, zs, hs, ls, as };
 }
+// The rows and columns of a full grid that say the same from further off (within COARSE.tol metres): no corners of its own, only fewer of
+// the grid's, so one mesh can show each of its jumps either way (src/world.js featDetail).
+export const COARSE = { tol: 0.06, maxStep: 2.4, BERM: 1.7, BANK: 0.05 };
+export function coarsePick(g) {
+  const { na, nb, hs, ls, as, under } = g; let top = 0; for (let k = 0; k < hs.length; k++) if (hs[k] > hs[top]) top = k;
+  // along its highest row, across at its highest column
+  const mid = Math.floor(top / na), rows = thinProfile(nb, (j) => ls[j * na], (j) => hs[j * na + top % na], { tol: COARSE.BANK, maxStep: 99 });
+  return { rows, cols: thinProfile(na, (i) => as[mid * na + i], (i) => hs[mid * na + i], { tol: COARSE.tol, maxStep: under ? COARSE.BERM : COARSE.maxStep }) };
+}
 // The land under a hole (the coarse land beneath the detailed tiles) is cut out triangle by triangle where it lies
 // wholly inside: its shader only discards what's left along the rim. Pixels thrown away after shading still cost
 // their shading, and under a rider that was most of the screen. Partitions the index in place (kept ones first) and
@@ -162,13 +171,14 @@ export function cutHole(geo, hole) {
 }
 // triangle indices for a featureGrid, offset by base; cells flat at all four corners stay under the ground. hid(k): is its
 // corner k under planks (src/woodjump.js)? A cell with all four there is left out
-export function featureCells(g, base, out = [], hid = null) {
-  const { na, nb, hs, under } = g;
-  for (let j = 0; j < nb - 1; j++) for (let i = 0; i < na - 1; i++) {
-    const o = j * na + i;
-    if (hs[o] < 0.02 && hs[o + 1] < 0.02 && hs[o + na] < 0.02 && hs[o + na + 1] < 0.02) continue;
-    if (hid && hid(o) && hid(o + 1) && hid(o + na) && hid(o + na + 1)) continue;
-    const a = base + o, b = a + 1, c = a + na, d = c + 1; if (under) out.push(a, b, c, b, d, c); else out.push(a, c, b, b, c, d);
+// pick: { rows, cols } to go by some of the grid's rows and columns only (coarsePick)
+export function featureCells(g, base, out = [], hid = null, pick = null) {
+  const { na, nb, hs, under } = g, R = pick && pick.rows, C = pick && pick.cols, J = R ? R.length : nb, I = C ? C.length : na;
+  for (let j = 0; j < J - 1; j++) for (let i = 0; i < I - 1; i++) {
+    const j0 = (R ? R[j] : j) * na, j1 = (R ? R[j + 1] : j + 1) * na, i0 = C ? C[i] : i, i1 = C ? C[i + 1] : i + 1, p = j0 + i0, q = j0 + i1, s = j1 + i0, t = j1 + i1;
+    if (hs[p] < 0.02 && hs[q] < 0.02 && hs[s] < 0.02 && hs[t] < 0.02) continue;
+    if (hid && hid(p) && hid(q) && hid(s) && hid(t)) continue;
+    const a = base + p, b = base + q, c = base + s, d = base + t; if (under) out.push(a, b, c, b, d, c); else out.push(a, c, b, b, c, d);
   }
   return out;
 }

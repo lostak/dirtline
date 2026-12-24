@@ -77,7 +77,7 @@ test('thinRun side check: ground that bends beside a straight trail (its shoulde
 });
 
 // ---- chunked dressing: near/far feature meshes ----
-import { featureGrid, featureCells, chunkRects, rectDist, DRESS } from '../src/lod.js';
+import { featureGrid, featureCells, coarsePick, chunkRects, rectDist, DRESS } from '../src/lod.js';
 import { featureHeight } from '../src/trails.js';
 
 const BERM = { kind: 'berm', h: 1.3, w: 1.3, R: 9, cx: 0, cz: 0, a0: 0.4, x: 9 * Math.cos(0.4), z: 9 * Math.sin(0.4), dx: -Math.sin(0.4), dz: Math.cos(0.4), len: 14, halfW: 3.8 };
@@ -127,6 +127,18 @@ test('tabletop mesh: full version within 2 cm of the true shape (the lip is exac
   assert.ok(tris(far) < tris(near) * 0.4, `far ${tris(far)} vs near ${tris(near)}`);
   // the deck is in both: a vertex at full height
   for (const g of [near, far]) assert.ok(Math.max(...g.hs) > TABLE.h - 1e-6);
+});
+
+test('a jump from further off: fewer of the same corners, within 12 cm of its shape (18 the biggest), edges and deck kept, all facing up', () => {
+  const ROLL = { ...TABLE, kind: 'roller', len: 5, h: 0.6 }, BIG = { ...TABLE, h: 2.4, ramp: 6.6, len: 20, halfW: 1.9 };
+  for (const f of [BERM, { ...BERM, h: 0.7 }, TABLE, ROLL, BIG]) {
+    const g = featureGrid(f, false, featureProfile, featureHeight), pick = coarsePick(g), { rows, cols } = pick, take = (a) => rows.flatMap((j) => cols.map((i) => a[j * g.na + i]));
+    assert.deepEqual([rows[0], rows.at(-1), cols[0], cols.at(-1)], [0, g.nb - 1, 0, g.na - 1]); for (const a of [rows, cols]) for (let i = 1; i < a.length; i++) assert.ok(a[i] > a[i - 1]);
+    const sub = { na: cols.length, nb: rows.length, xs: take(g.xs), zs: take(g.zs), hs: take(g.hs) }, T = featureCells(g, 0, [], null, pick);
+    assert.ok(worst(f, sub) < (f.h > 2 ? 0.18 : 0.12), `${f.kind}: ${worst(f, sub).toFixed(3)} m`); assert.ok(T.length < featureCells(g, 0).length * 0.42, `${f.kind}: ${T.length / 3} of ${tris(g)}`);
+    assert.ok(Math.max(...sub.hs) > Math.max(...g.hs) - 0.081);
+    for (let i = 0; i < T.length; i += 3) { const [a, b, c] = T.slice(i, i + 3); assert.ok((g.zs[b] - g.zs[a]) * (g.xs[c] - g.xs[a]) - (g.xs[b] - g.xs[a]) * (g.zs[c] - g.zs[a]) > -1e-9, 'faces up'); }
+  }
 });
 
 test('every triangle of a jump or a berm faces up, whichever way it lies: only that side is drawn', () => {

@@ -11,9 +11,14 @@ export const SHARP = {
   TRIES: 2,
   DAYS: 7,                     // how long the device remembers it
 };
+// Where a ride begins: so many million pixels at most, on a phone and on a computer; from there it climbs if the device is quick. A device's
+// own number, once it has found it, is used instead for as many days.
+export const START = { TOUCH: 1.0, DESK: 2.1, LEAST: 0.6 };
+export const startScale = (w, h, ratio, touch) => Math.max(START.LEAST, Math.min(1, Math.sqrt((touch ? START.TOUCH : START.DESK) * 1e6 / Math.max(1, w * h * ratio * ratio))));
+export const keptScale = (note, q, day) => (note && note.q === q && note.scale > 0 && note.scale <= 1 && day - note.day >= 0 && day - note.day < SHARP.DAYS ? Math.max(START.LEAST, note.scale) : 0);
 export class ResScaler {
   // max: how far above the quality's own resolution it may go (sharper)
-  constructor({ min = 0.5, max = 1, slowMs = 24, fastMs = 18.5, downAfter = 1, upAfter = 6 } = {}) {
+  constructor({ min = 0.5, max = 1, slowMs = 20.5, fastMs = 18.5, downAfter = 1, upAfter = 6 } = {}) {
     Object.assign(this, { min, max, slowMs, fastMs, downAfter, upAfter });
     this.beat = 16.7;          // the screen's own frame length: 16.7, or 8.3 on a 120 Hz screen
     this.reset();
@@ -37,7 +42,8 @@ export class ResScaler {
     if (this.slowT > this.downAfter && this.scale > this.min && !this.held) {
       if (this.sinceUp < 3) this.strikes++;
       if (!this.slowAt) this.slowAt = this.ema;
-      this.set(Math.max(this.min, this.scale * 0.85)); this.ema = (this.ema + this.fastMs) / 2;
+      // as far as the frames ask for (their time goes with the number of pixels), 15 to 30% at a time
+      this.set(Math.max(this.min, this.scale * Math.max(0.7, Math.min(0.85, Math.sqrt(this.fastMs / this.ema))))); this.ema = (this.ema + this.fastMs) / 2;
       return this.scale;
     }
     // At the floor, and not a bit faster than before: it isn't the pixels. The screen is held at 30 frames a second (a
@@ -67,8 +73,9 @@ export class ResScaler {
     return this.scale;
   }
   // ceil: the scale that is known to be too much for this device
-  reset(ceil = Infinity) {
-    this.scale = 1; this.slowT = this.fastT = this.easyT = 0; this.strikes = 0; this.ema = 16.7; this.sinceUp = 99;
+  // from: where to begin
+  reset(ceil = Infinity, from = 1) {
+    this.scale = Math.max(this.min, Math.min(1, from)); this.slowT = this.fastT = this.easyT = 0; this.strikes = 0; this.ema = 16.7; this.sinceUp = 99;
     this.late = this.wait = this.held = this.slowAt = this.tries = this.failed = this.futileAt = 0; this.futile = false; this.ceil = ceil;
   }
 }

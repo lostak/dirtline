@@ -27,21 +27,55 @@ export const SHAFT_FRAG = `uniform sampler2D tScene; uniform vec3 sun; uniform f
     gl_FragColor = vec4(vec3(acc / ${SHAFTS.STEPS.toFixed(1)} * exp(-r * ${SHAFTS.FALL.toFixed(2)})), 1.0);
   }`;
 
+// The scene may be drawn at fewer pixels than the screen has (Post.scale, set by src/perf.js ResScaler): most of a frame's cost goes with their number.
+// It is brought up to size here with a cardinal cubic (Catmull-Rom is TENSION 0.5; more is crisper) in five reads that let the texture unit do the
+// blending, on colours pressed into 0..1 so that a bright sky doesn't bleed over a dark twig, and kept within what was read so that no edge rings.
+export const UPSCALE = { TENSION: 0.72 };
+// the four weights at f (0..1 from the second to the third of four pixels) (JS twin)
+export const cubicWeights = (f, a = UPSCALE.TENSION) => [-a * f + 2 * a * f * f - a * f ** 3, 1 + (a - 3) * f * f + (2 - a) * f ** 3, a * f + (3 - 2 * a) * f * f + (a - 2) * f ** 3, -a * f * f + a * f ** 3];
+const UP_GLSL = `vec3 press(vec3 c) { return c / (1.0 + max(c.r, max(c.g, c.b))); }
+  vec3 sceneAt(vec2 at) {
+    if (res.z > 0.5) return texture2D(tScene, at).rgb;   // drawn at the screen's own size
+    vec2 p = at * res.xy, q = floor(p - 0.5) + 0.5, f = p - q; const float a = ${UPSCALE.TENSION.toFixed(3)};
+    vec2 w0 = f * (-a + f * (2.0 * a - a * f)), w1 = 1.0 + f * f * (a - 3.0 + (2.0 - a) * f), w2 = f * (a + f * (3.0 - 2.0 * a + (a - 2.0) * f)), w3 = f * f * a * (f - 1.0), w = w1 + w2;
+    vec2 t0 = (q - 1.0) / res.xy, t1 = (q + w2 / w) / res.xy, t3 = (q + 2.0) / res.xy;
+    vec3 m = press(texture2D(tScene, t1).rgb), n = press(texture2D(tScene, vec2(t1.x, t0.y)).rgb), s = press(texture2D(tScene, vec2(t1.x, t3.y)).rgb), l = press(texture2D(tScene, vec2(t0.x, t1.y)).rgb), r = press(texture2D(tScene, vec2(t3.x, t1.y)).rgb);
+    float wm = w.x * w.y, wn = w.x * w0.y, ws = w.x * w3.y, wl = w0.x * w.y, wr = w3.x * w.y;
+    vec3 c = (m * wm + n * wn + s * ws + l * wl + r * wr) / (wm + wn + ws + wl + wr);
+    c = clamp(c, min(m, min(min(n, s), min(l, r))), max(m, max(max(n, s), max(l, r))));
+    return c / max(1.0 - max(c.r, max(c.g, c.b)), 0.002);
+  }`;
+
+// Colours are cut off, not rounded, on their way into the small format (6 bits of fraction for red and green, 5 for blue): on average half a step
+// too dark, blue twice as much. That half step is given back.
+export const ROUND = [6, 6, 5].map((bits) => 1 + 0.5 / 2 ** bits * Math.LN2);
+// can it draw into the small format, four samples to the pixel?
+export function small(renderer) {
+  try { const gl = renderer.getContext(); if (!gl.getExtension('EXT_color_buffer_float')) return false; const n = gl.getInternalformatParameter(gl.RENDERBUFFER, gl.R11F_G11F_B10F, gl.SAMPLES); return !!n && Array.from(n).includes(4); } catch { return false; }
+}
 export class Post {
   constructor(renderer) {
     this.r = renderer; this.size = new THREE.Vector2();
-    this.rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, depthBuffer: true });
+    this.scale = 1;
+    // 11 bits of red and green, 10 of blue, where the device can: half of what a half-float picture moves through the memory, four samples to the pixel
+    this.rt = new THREE.WebGLRenderTarget(1, 1, { ...((this.small = small(renderer)) ? { format: THREE.RGBFormat, type: THREE.UnsignedInt101111Type, internalFormat: 'R11F_G11F_B10F' } : { type: THREE.HalfFloatType }), samples: 4, depthBuffer: true });
     // nothing reads the depth or stencil after the scene: skip resolving them out of MSAA (about 2 ms a frame of
     // GPU time on a desktop, with not one pixel changed; measured in Kickline, same target)
     this.rt.resolveDepthBuffer = false; this.rt.resolveStencilBuffer = false;
     this.mat = new THREE.ShaderMaterial({
       toneMapped: true, depthTest: false, depthWrite: false,
-      uniforms: { tScene: { value: this.rt.texture }, blur: { value: 0 }, sun: { value: new THREE.Vector3(0, 0, -1) }, aspect: { value: 1 }, glare: { value: new THREE.Color(1, 0.9, 0.75) }, tShafts: { value: null }, rays: { value: 0 } },
-      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-      fragmentShader: `uniform sampler2D tScene; uniform float blur; uniform vec3 sun; uniform float aspect; uniform vec3 glare; varying vec2 vUv;
-        uniform sampler2D tShafts; uniform float rays;
+      uniforms: { tScene: { value: this.rt.texture }, res: { value: new THREE.Vector3(1, 1, 1) }, blur: { value: 0 }, sun: { value: new THREE.Vector3(0, 0, -1) }, aspect: { value: 1 }, glare: { value: new THREE.Color(1, 0.9, 0.75) }, tShafts: { value: null }, rays: { value: 0 } },
+      // (how open the sky is at the sun's spot is the same for the whole picture: read at its corners, not for every pixel)
+      vertexShader: `uniform sampler2D tScene; uniform vec3 sun; varying vec2 vUv; varying float vOpen;
         void main() {
-          vec3 c = texture2D(tScene, vUv).rgb;
+          vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); vOpen = 0.0;
+          if (sun.z > 0.0) { vec3 sky = vec3(0.0); for (int i = 0; i < 5; i++) { vec2 o = vec2(float(i - 2) * 0.006, float((i * 3) % 5 - 2) * 0.006); sky += textureLod(tScene, clamp(sun.xy + o, 0.001, 0.999), 0.0).rgb; } vOpen = smoothstep(0.9, 2.2, dot(sky / 5.0, vec3(0.333))); }
+        }`,
+      fragmentShader: `uniform sampler2D tScene; uniform vec3 res; uniform float blur; uniform vec3 sun; uniform float aspect; uniform vec3 glare; varying vec2 vUv; varying float vOpen;
+        uniform sampler2D tShafts; uniform float rays;
+        ${UP_GLSL}
+        void main() {
+          vec3 c = sceneAt(vUv)${this.small ? ` * vec3(${ROUND.map((v) => v.toFixed(5)).join(', ')})` : ''};
           // light shafts, before the grade so they take its warmth
           if (rays > 0.0 && sun.z > 0.0) c += glare * texture2D(tShafts, vUv).r * rays * sun.z * ${SHAFTS.GAIN.toFixed(2)};
           // speed blur: at pace the edges of the view streak toward the centre; the middle stays sharp
@@ -60,12 +94,9 @@ export class Post {
           c = max(c, 0.0); c = c * c * (3.0 - 2.0 * min(c, 1.0)) * 0.12 + c * 0.88;           // gentle S-curve
           // sun glare: sun.xy is its spot in uv, sun.z > 0 when it is in front of the camera
           if (sun.z > 0.0) {
-            vec3 sky = vec3(0.0);
-            for (int i = 0; i < 5; i++) { vec2 o = vec2(float(i - 2) * 0.006, float((i * 3) % 5 - 2) * 0.006); sky += texture2D(tScene, clamp(sun.xy + o, 0.001, 0.999)).rgb; }
-            float open = smoothstep(0.9, 2.2, dot(sky / 5.0, vec3(0.333)));
             vec2 d = (vUv - sun.xy) * vec2(aspect, 1.0);
             float r = length(d);
-            c += glare * open * sun.z * (exp(-r * 9.0) * 0.35 + exp(-r * 2.6) * 0.08);
+            c += glare * vOpen * sun.z * (exp(-r * 9.0) * 0.35 + exp(-r * 2.6) * 0.08);
           }
           vec2 v = (vUv - 0.5) * vec2(aspect, 1.0) / max(aspect, 1.0);
           c *= 1.0 - smoothstep(0.35, 0.95, length(v)) * 0.28;             // soft vignette
@@ -95,7 +126,9 @@ export class Post {
   render(scene, camera, sunDir, draw = null) {
     const r = this.r;
     r.getDrawingBufferSize(this.size);
-    if (this.rt.width !== this.size.x || this.rt.height !== this.size.y) this.rt.setSize(this.size.x, this.size.y);
+    const W = Math.max(1, Math.round(this.size.x * this.scale)), H = Math.max(1, Math.round(this.size.y * this.scale));
+    if (this.rt.width !== W || this.rt.height !== H) this.rt.setSize(W, H);
+    this.mat.uniforms.res.value.set(W, H, W === this.size.x && H === this.size.y ? 1 : 0);
     // where the sun is on screen
     const p = this.v.copy(sunDir).multiplyScalar(1000).add(camera.position).project(camera);
     const fwd = camera.getWorldDirection(new THREE.Vector3()).dot(sunDir);
@@ -104,7 +137,7 @@ export class Post {
     if (draw) draw(this.rt); else { r.setRenderTarget(this.rt); r.render(scene, camera); }
     this.mat.uniforms.rays.value = this.shaftsOn() ? RAYS[0] : 0;
     if (this.mat.uniforms.rays.value > 0) {
-      const w = Math.max(1, Math.round(this.size.x / SHAFTS.SCALE)), h = Math.max(1, Math.round(this.size.y / SHAFTS.SCALE));
+      const w = Math.max(1, Math.round(W / SHAFTS.SCALE)), h = Math.max(1, Math.round(H / SHAFTS.SCALE));
       if (this.shaftRT.width !== w || this.shaftRT.height !== h) this.shaftRT.setSize(w, h);
       this.quad.material = this.shaftMat; r.setRenderTarget(this.shaftRT); r.render(this.scene, this.cam);
       this.quad.material = this.mat;

@@ -53,7 +53,7 @@ test('Bridges.at: the deck under the wheels, smooth ramps at the ends, nothing b
   const B = list[0], z0 = Math.min(B.z0, B.z1), z1 = Math.max(B.z0, B.z1);
   assert.equal(br.at(0, 10, 99), null, 'not resolved yet: plain ground');
   br.build(() => 100, (x, z) => (Math.abs(z - 10) < 1.1 ? 99 : 100));
-  assert.equal(br.dirty, false); assert.ok(br.mesh, 'built');
+  assert.equal(br.dirty, false); assert.equal(br.meshes.size, 1, 'built');
   assert.ok(Math.abs(br.at(0, 10, 99) - (100 + BRIDGE.DECK)) < 1e-9, 'deck over the creek');
   assert.ok(Math.abs(br.at(0.3, z0 + 0.1, 100) - (100 + BRIDGE.DECK)) < 1e-9, 'deck at its end');
   const mid = br.at(0, z1 + BRIDGE.RAMP / 2, 100);
@@ -98,12 +98,12 @@ test('Bridges.build: a slice per call within the budget, waits for ground, joins
   while (br.dirty) br.build(ground, ground, 0);
   assert.equal(br.list.filter((b) => b.geo).length, 3); assert.equal(br.pending, 3); assert.equal(root.children.length, 1);
   // every corner of the one mesh has all it is drawn by, in the bridges' order
-  const g = br.mesh.geometry; let at = 0; for (const b of br.list) if (b.geo) { for (const [name, k] of [['position', 'pos'], ['normal', 'nrm'], ['color', 'col'], ['wood', 'wood']]) for (const i of [0, 1, 2, b.geo.pos.length - 1]) assert.ok(Math.abs(g.attributes[name].array[at + i] - b.geo[k][i]) < 1e-4, name); at += b.geo.pos.length; } assert.equal(at, g.attributes.position.array.length);
-  const n3 = br.mesh.geometry.attributes.position.count;
-  br.build(() => 100, () => 100); assert.equal(br.mesh.geometry.attributes.position.count, n3, 'nothing new until touch()');
+  const g = [...br.meshes.values()][0].geometry; let at = 0; for (const b of br.list) if (b.geo) { for (const [name, k] of [['position', 'pos'], ['normal', 'nrm'], ['color', 'col'], ['wood', 'wood']]) for (const i of [0, 1, 2, b.geo.pos.length - 1]) assert.ok(Math.abs(g.attributes[name].array[at + i] - b.geo[k][i]) < 1e-4, name); at += b.geo.pos.length; } assert.equal(at, g.attributes.position.array.length);
+  const n3 = [...br.meshes.values()][0].geometry.attributes.position.count;
+  br.build(() => 100, () => 100); assert.equal([...br.meshes.values()][0].geometry.attributes.position.count, n3, 'nothing new until touch()');
   br.touch(); br.build(() => 100, () => 100);
   assert.equal(br.pending, 0); assert.ok(!br.dirty); assert.equal(root.children.length, 1);
-  assert.equal(br.mesh.geometry.attributes.position.count, n3 * 2, 'six identical bridges, one mesh');
+  assert.equal([...br.meshes.values()][0].geometry.attributes.position.count, n3 * 2, 'six identical bridges, one mesh');
   br.set([]); assert.equal(root.children.length, 0);
 });
 

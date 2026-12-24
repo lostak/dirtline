@@ -1,7 +1,8 @@
 // The streamed world: terrain tiles (heights, imagery, trees, trail ribbons, jumps) around the rider,
 // a low-detail backdrop of the surrounding mountains, and lifts. Physics queries go through here too.
 import { seasonFall, setFall } from './autumn.js';
-import { thinRun, atFeet, DRESS, rectDist, chunkRects, featureGrid, featureCells, cutHole } from './lod.js';
+import { ballOf, castNear } from './nearcast.js';
+import { thinRun, atFeet, DRESS, rectDist, chunkRects, featureGrid, featureCells, coarsePick, cutHole } from './lod.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { tileAt, tilesAround, pxToLat, pxToLon, lonToPx, latToPx, tileKey, hashStr } from './geo.js';
 import { Terrain } from './terrain.js';
@@ -70,7 +71,18 @@ export const RIBBON_LIFT = 0.025, SEAT = { SINK: 0.015, FADE: 0.3, EASE: 14 };  
 // screen. Whole chunks further off than that are neither drawn nor built.
 // Low changes from the full version of them to the light one nearer by (m): what that moves, 15 cm at most, is there under a
 // pixel of a phone's screen.
-export const DRESS_NEAR_LOW = 150, dressNear = (q) => q.dressNear || DRESS.near;
+// Puts each part of a jump mesh (geometry.userData.parts) into its index in full or, further off than near metres, rough. True: it changed
+export function detailParts(g, x, z, near) {
+  const P = g.userData.parts; let turn = false;
+  for (const p of P) { const d = Math.hypot(p.x - x, p.z - z) - p.r, off = !!p.rough && d > near * (p.off ? 1 : 1.06); if (off !== p.off) { p.off = off; turn = true; } }
+  if (!turn) return false;
+  const I = g.index.array; let n = 0; for (const p of P) { const a = p.off ? p.rough : p.fine; I.set(a, n); p.start = n; p.count = a.length; n += a.length; }
+  g.index.needsUpdate = true; g.setDrawRange(0, n); return true;
+}
+// from how far off a jump is drawn by fewer corners (what that leaves out: under a pixel)
+export const FEAT_NEAR = { low: 80, medium: 120, high: 160 };
+// where a trail's light version takes over: as soon as what it leaves out is under a pixel on that setting's finest screen
+export const DRESS_NEAR_LOW = 150, DRESS_NEAR = { medium: 220, high: 300 }, dressNear = (q) => q.dressNear || DRESS.near;
 export const DRESS_FAR = { low: { rib: 1300, feat: 900 }, medium: { rib: 1900, feat: 1300 }, high: { rib: 2600, feat: 1800 } };
 // ch: a tile's chunk { rib, feat (meshes), lod, geo }, d: m from the rider. 5% of slack, so none flickers at the line
 export function dressShown(ch, d, far) {
@@ -84,9 +96,9 @@ export const treesShown = (d, spires, S) => !spires || d < S.NEAR + S.FADE;
 export const QUALITY = {
   // seg: grid per ring (2^k; the mesh itself is adaptive, src/rtin.js). tol: metres off the true ground allowed
   // near the rider, and per metre of distance beyond (0.0012 ≈ 1 px at 1080p and a 56° view)
-  low: { treeLod: 0.4, radius: 2, seg: [256, 128, 32, 16], tol: [0.05, 0.0028], treeChunks: 5, img: [2, 1, 0, 0], treeRings: 1, treeMax: 1400, treeSpacing: 9, shadows: false, dpr: 1.0, sharp: 1.65, aniso: 4, backdrop: 1, shade: true, far: 0, forest: FOREST.low, spires: FARF.low, crags: CRAGS.low, rocksR: 30, dressFar: DRESS_FAR.low, dressNear: DRESS_NEAR_LOW },
-  medium: { treeLod: 0.6, radius: 2, seg: [256, 256, 64, 32], tol: [0.045, 0.0018], img: [2, 2, 1, 0], treeRings: 1, treeChunks: 5, treeMax: 2600, treeSpacing: 7.5, shadows: false, dpr: 1.5, sharp: 2.1, aniso: 8, backdrop: 1, shade: true, far: 1, post: true, cover: true, forest: FOREST.medium, spires: FARF.medium, crags: CRAGS.medium, rocksR: 45, dressFar: DRESS_FAR.medium },
-  high: { radius: 3, seg: [256, 256, 64, 32], tol: [0.04, 0.0012], img: [3, 2, 1, 0], treeRings: 1, treeChunks: 5, treeMax: 4500, treeSpacing: 6.5, shadows: true, dpr: 2, aniso: 8, backdrop: 1, shade: true, far: 2, post: true, cover: true, forest: FOREST.high, spires: FARF.high, crags: CRAGS.high, rocksR: 65, dressFar: DRESS_FAR.high },
+  low: { treeLod: 0.4, radius: 2, seg: [256, 128, 32, 16], tol: [0.05, 0.0028], treeChunks: 5, img: [2, 1, 0, 0], treeRings: 1, treeMax: 1400, treeSpacing: 9, shadows: false, dpr: 1.0, sharp: 1.65, aniso: 4, backdrop: 1, shade: true, far: 0, forest: FOREST.low, spires: FARF.low, crags: CRAGS.low, rocksR: 30, dressFar: DRESS_FAR.low, dressNear: DRESS_NEAR_LOW, featNear: FEAT_NEAR.low },
+  medium: { treeLod: 0.6, radius: 2, seg: [256, 256, 64, 32], tol: [0.045, 0.0018], img: [2, 2, 1, 0], treeRings: 1, treeChunks: 5, treeMax: 2600, treeSpacing: 7.5, shadows: false, dpr: 1.5, sharp: 2.1, aniso: 8, backdrop: 1, shade: true, far: 1, post: true, cover: true, forest: FOREST.medium, spires: FARF.medium, crags: CRAGS.medium, rocksR: 45, dressFar: DRESS_FAR.medium, dressNear: DRESS_NEAR.medium, featNear: FEAT_NEAR.medium },
+  high: { radius: 3, seg: [256, 256, 64, 32], tol: [0.04, 0.0012], img: [3, 2, 1, 0], treeRings: 1, treeChunks: 5, treeMax: 4500, treeSpacing: 6.5, shadows: true, dpr: 2, aniso: 8, backdrop: 1, shade: true, far: 2, post: true, cover: true, forest: FOREST.high, spires: FARF.high, crags: CRAGS.high, rocksR: 65, dressFar: DRESS_FAR.high, dressNear: DRESS_NEAR.high, featNear: FEAT_NEAR.high },
 };
 
 // ---------- shared materials ----------
@@ -962,7 +974,7 @@ export class World {
     if (!this.lastSignCull || now - this.lastSignCull > 500) {
       this.lastSignCull = now;
       this.signs.update(x, z); this.buildings.boards.update(x, z); this.eaves.update(x, z, this.buildings.count + this.buildings.dress.made); if (this.roads.index) this.bases.update(x, z);
-      this.lodDress(x, z);
+      this.lodDress(x, z); this.featDetail(x, z);
       ranDress = true;
       // adaptive terrain follows the rider: re-mesh a tile once the rider has moved a quarter of the way closer
       // to it (40 m at least), nearest first
@@ -1599,7 +1611,7 @@ export class World {
       if (g[k]) {
         if (!ch[k]) {
           ch[k] = new THREE.Mesh(g[k], mat); ch[k].renderOrder = order; ch[k].matrixAutoUpdate = false;
-          ch[k].receiveShadow = this.q.shadows; if (k !== 'rib') ch[k].castShadow = this.q.shadows;
+          ch[k].receiveShadow = this.q.shadows; if (k !== 'rib') castNear(ch[k]).castShadow = this.q.shadows;
           this.root.add(ch[k]);
         } else ch[k].geometry = g[k];
         ch[k].visible = !(ch.hid && ch.hid[k === 'wood' ? 'feat' : k]);
@@ -1631,6 +1643,10 @@ export class World {
     }
     this.dressWant = left;
     return builds;
+  }
+  // jumps further off than q.featNear are drawn by fewer of their corners (src/lod.js coarsePick), each for itself: a chunk has dozens
+  featDetail(x, z) {
+    for (const t of this.tiles.values()) for (const ch of t.dress || []) if (ch.lod === 0 && ch.geo[0] && ch.geo[0].feat) detailParts(ch.geo[0].feat, x, z, this.q.featNear);
   }
   // every dressing chunk within r of (x, z) shows a version (the start must not pop its trail in)
   dressedNear(x, z, r) {
@@ -1679,27 +1695,30 @@ export class World {
     // jumps, rollers and berms whose centre is in this chunk (src/lod.js featureGrid: polar grids for berms)
     const fl = (this.featureList || []).filter((f) => inside(f));
     if (fl.length) {
-      const fp = [], fi = [], fh = [], fr = [], turf = [], base = (x, z) => this.terrain.base(x, z), epoch = this.terrain.epoch || 0; let timber = null;
+      const fp = [], fi = [], fh = [], fr = [], turf = [], cast = [], beams = [], base = (x, z) => this.terrain.base(x, z), epoch = this.terrain.epoch || 0; let timber = null;
       for (const f of fl) {
         const gr = featureGrid(f, far, featureProfile, featureHeight), span = f.wood ? planked(f, dropOf(f, base)) : null;
-        if (span) woodJump(timber ||= parts(), f, gr.as.slice(0, gr.na), base, (x, z) => featureHeight(f, x, z, base, epoch), far);
-        featureCells(gr, fp.length / 3, fi, span && ((k) => Math.abs(gr.ls[k]) < 1.001 && gr.as[k] >= span[0] && gr.as[k] <= span[1])); turf.push([f, gr.hs.length]);
+        const i0 = fi.length, v0 = fp.length / 3, w0 = timber ? timber.pos.length / 3 : 0;
+        if (span) { woodJump(timber ||= parts(), f, gr.as.slice(0, gr.na), base, (x, z) => featureHeight(f, x, z, base, epoch), far); const w1 = timber.pos.length / 3; if (w1 > w0) beams.push({ start: w0, count: w1 - w0, ...ballOf(timber.pos, w0, w1) }); }
+        const hid = span && ((k) => Math.abs(gr.ls[k]) < 1.001 && gr.as[k] >= span[0] && gr.as[k] <= span[1]);
+        featureCells(gr, v0, fi, hid); turf.push([f, gr.hs.length]);
         for (let k = 0; k < gr.hs.length; k++) {
           const x = gr.xs[k], z = gr.zs[k], hgt = span ? featureHeight(f, x, z, base, epoch) : gr.hs[k];
           fp.push(x, this.terrain.base(x, z) + hgt + 0.04 - (hgt < 0.02 ? 0.06 : 0) + (far ? 0 : lumpAt(x, z, gr.ls[k], hgt)) - sunkAt(span, gr.as[k], gr.ls[k], hgt), z);
           fh.push(hgt); fr.push(gr.ls[k], gr.as[k], 0);
         }
+        if (fi.length > i0) cast.push({ start: i0, count: fi.length - i0, ...ballOf(fp, v0, fp.length / 3), fine: Uint32Array.from(fi.slice(i0)), rough: far ? null : Uint32Array.from(featureCells(gr, v0, [], hid, coarsePick(gr))), off: false });
       }
       if (fi.length) {
         const g = new THREE.BufferGeometry();
         g.setAttribute('position', new THREE.Float32BufferAttribute(fp, 3));
         g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(fp.length), 3));
         g.setAttribute('fh', new THREE.Float32BufferAttribute(fh, 1)); g.setAttribute('ride', new THREE.Float32BufferAttribute(fr, 3));
-        g.userData.turf = turf; this.growTurf(g);
+        g.userData.turf = turf; g.userData.parts = cast; this.growTurf(g);
         g.setIndex(fi); g.computeVertexNormals(); g.computeBoundingSphere();
         out.feat = g;
       }
-      if (timber) out.wood = timberMesh(timber);
+      if (timber) { out.wood = timberMesh(timber); out.wood.userData.parts = beams; }
     }
     return out;
   }
