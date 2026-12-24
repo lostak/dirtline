@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { CLOUDP, SHEET, openClouds, paintVeil } from '../src/cloudpaint.js';
 import { cloudPlan, stacked, light, seeCloud, sheet } from '../scripts/bake-clouds.mjs';
-import { CLOUD_U, CLOUD_SKY_GLSL, HEAP_GLSL, SKYC, cloudLit, growClouds, fadeClouds } from '../src/clouds.js';
+import { CLOUD_U, CLOUD_SKY_GLSL, HEAP_GLSL, SKYC, cloudLit, deckTone, growClouds, fadeClouds } from '../src/clouds.js';
 
 const { W, H, UP } = CLOUDP, plan = cloudPlan();
 const mean = (a) => a.reduce((t, v) => t + v, 0) / a.length, near = (a, b, tol, m) => assert.ok(Math.abs(a - b) <= tol, `${m || ''} ${a} vs ${b}`);
@@ -80,6 +80,16 @@ test('clouds: the shader finds the strip where it was painted: an angle up the s
   const m = HEAP_GLSL.match(/d\.y \* \(1\.0 \+ d\.y \* d\.y \* \(([\d.]+) \+ ([\d.]+) \* d\.y \* d\.y\)\)/).slice(1).map(Number);
   for (let a = 0; a <= UP; a += 0.02) { const y = Math.sin(a), g = y * (1 + y * y * (m[0] + m[1] * y * y)); assert.ok(Math.abs(g - a) < 0.012, `${a.toFixed(2)}: ${g.toFixed(3)}`); }
   assert.ok(SKYC.DECK[0] > 0.55 && SKYC.DECK[1] < 1, 'heaps on a fair day (cloud 0.55), one grey deck under full cloud');
+});
+
+test('clouds: a dull day is one grey lid with light and dark rolls, no heaps and no holes, lighter toward the sun side of each', () => {
+  assert.equal(deckTone(0.5, 0.5), 0.5); assert.ok(deckTone(0.6, 0.5) > deckTone(0.6, 0.6) && deckTone(0.6, 0.6) > deckTone(0.4, 0.4)); assert.equal(deckTone(1, 0), 1); assert.equal(deckTone(0, 1), 0);
+  assert.ok(CLOUD_SKY_GLSL.includes(`clamp(0.5 + 1.3 * (a - 0.5) + (a - b) * ${(0.4 / SKYC.RELIEF).toFixed(4)}, 0.0, 1.0)`) && CLOUD_SKY_GLSL.includes('b = veil(p + normalize(sn.xz + 1e-5)'));
+  // the veil as the lid wears it: seen all over it goes from dark to light, evenly round the middle, seldom flat out at either end
+  const N = CLOUDP.VEIL, v = paintVeil(), step = Math.round(SKYC.RELIEF / CLOUDP.UNITS * N), T = []; for (let y = 0; y < N; y += 3) for (let x = 0; x < N; x += 3) T.push(deckTone(v[(y * N + x) * 2] / 255, v[(y * N + (x + step) % N) * 2] / 255));
+  T.sort((a, b) => a - b); assert.ok(Math.abs(mean(T) - 0.5) < 0.05, `${mean(T)}`); assert.ok(T[T.length * 0.1 | 0] < 0.3 && T[T.length * 0.9 | 0] > 0.7, 'rolls one can see'); assert.ok(T.filter((t) => t === 0 || t === 1).length < T.length * 0.08, 'and not blotches');
+  // full cloud never reads the heaps (which also saves the phone their three textures)
+  const over = CLOUD_SKY_GLSL.slice(CLOUD_SKY_GLSL.indexOf('vec3 cloudOver(')); assert.ok(over.indexOf('if (deck >= 1.0) return grey;') > 0 && over.indexOf('if (deck >= 1.0) return grey;') < over.indexOf('tPuff')); assert.match(over, /return mix\(c, grey, deck\);/);
 });
 
 test('clouds: due south, where the angle jumps by a full turn, the strip has gone round a whole number of times', () => {

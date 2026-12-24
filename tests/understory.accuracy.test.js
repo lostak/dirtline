@@ -95,7 +95,7 @@ test('fern and shrub sizes: knee-to-waist high, about as wide as tall', () => {
 test('open slopes: shrubs in drifts, several times as many on bare soil as on green meadow, none under trees', () => {
   const on = (bare, canopy = () => 0) => count({ ...world({ canopy, trail: false }), bareAt: () => bare }).shrubs, soil = on(1), green = on(0);
   assert.ok(soil > green * 3 && soil > 0.15 && soil < PLANT.HEATH, `soil ${soil.toFixed(3)}, green ${green.toFixed(3)}`);
-  let lo = 1, hi = 0; for (let x = 0; x < 400; x += 4) for (let z = 0; z < 400; z += 4) { const o = heathOdds(0, 1, x, z); lo = Math.min(lo, o); hi = Math.max(hi, o); } assert.ok(lo === 0 && hi > PLANT.HEATH * 0.95);
+  let lo = 1, hi = 0; for (let x = 0; x < 400; x += 4) for (let z = 0; z < 400; z += 4) { const o = heathOdds(0, 1, x, z); lo = Math.min(lo, o); hi = Math.max(hi, o); } assert.ok(Math.abs(lo - PLANT.HEATH * PLANT.STRAY) < 1e-9 && hi > PLANT.HEATH * 0.95, 'a few everywhere: no slope is a smooth, empty sheet; three times as many in the drifts');
   assert.equal(heathOdds(PLANT.HEATH_TOP, 1, 5, 5), 0); assert.ok(count(world({ trail: true, canopy: () => 0 })).pts.every((p) => Math.abs(p[1]) - 0.6 >= PLANT.TRAIL_GAP - 1e-3));
 });
 

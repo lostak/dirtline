@@ -15,6 +15,15 @@ test('tree glow: only looking toward the sun, strongest at the crown rim', () =>
   assert.ok(TREE_GLOW.K <= 0.6 && TREE_GLOW.TINT[1] > TREE_GLOW.TINT[0] && TREE_GLOW.TINT[2] < 0.7, 'yellow-green, never a bright flat wash');
 });
 
+test('a spruce against a low sun is dark with a bright rim, never golden all over; leaves let the light through', () => {
+  // the crown seen flat on, half round and at the rim; what a sunlit side throws back is 1 / pi of the sun
+  const lit = 1 / Math.PI, at = (ndv, needle) => treeGlow(1, ndv, needle);
+  assert.equal(at(1, true), 0); assert.ok(at(0.5, true) < 0.1 * lit, `half way round ${at(0.5, true)}`); assert.ok(at(0, true) > 0.6 * lit && at(0, true) < lit * 1.2, `rim ${at(0, true)}`);
+  // over the whole round crown (as wide as its cosine): a tenth of a sunlit one at most, broad leaves several times that
+  const mean = (needle) => { let s = 0, n = 2000; for (let i = 0; i < n; i++) s += at(Math.sqrt(1 - ((i + 0.5) / n) ** 2), needle) / n; return s; };
+  assert.ok(mean(true) < 0.12 * lit, `spruce ${mean(true) / lit}`); assert.ok(mean(false) > 2.5 * mean(true), `leaves ${mean(false) / lit}`);
+});
+
 test('tree glow: taken from the sun inside the light loop, after every shade, once', () => {
   const chunk = THREE.ShaderChunk.lights_fragment_begin, out = glowLights(chunk);
   const line = `tTrans += directLight.color * tPow5(clamp(dot(-geometryViewDir, directLight.direction), 0.0, 1.0));`;
@@ -28,10 +37,10 @@ test('tree glow: taken from the sun inside the light loop, after every shade, on
   m.onBeforeCompile(sh);
   assert.ok(sh.fragmentShader.includes(line) && !sh.fragmentShader.includes('tLeaf'));
   assert.ok(sh.fragmentShader.includes(`vec3(${TREE_GLOW.TINT.map((v) => v.toFixed(2)).join(', ')}) * ${TREE_GLOW.K.toFixed(2)} * leafy`));
-  assert.ok(sh.fragmentShader.includes(`(${TREE_GLOW.EDGE.toFixed(2)} + ${(1 - TREE_GLOW.EDGE).toFixed(2)} * (1.0 - abs(dot(normal, geometryViewDir))) * (1.0 - abs(dot(normal, geometryViewDir))))`));
+  assert.ok(sh.fragmentShader.includes('float rimG = 1.0 - abs(dot(normal, geometryViewDir)); rimG *= rimG;') && sh.fragmentShader.includes(`(needly ? ${TREE_GLOW.NEEDLE.toFixed(2)} * rimG * rimG : ${TREE_GLOW.EDGE.toFixed(2)} + ${(1 - TREE_GLOW.EDGE).toFixed(2)} * rimG)`));
   assert.ok(TREE_GLOW.POW === 5 && sh.fragmentShader.includes('float w = v * v; return w * w * v;'), 'the shader\'s fifth power is the one treeGlow uses');
   assert.ok(sh.fragmentShader.indexOf('outgoingLight += tTrans') < sh.fragmentShader.indexOf('#include <opaque_fragment>'));
-  assert.equal(m.customProgramCacheKey(), 'dirtline-tree15');
+  assert.equal(m.customProgramCacheKey(), 'dirtline-tree16');
 });
 
 test('light through the crown: the sun with every shade on it, never the helmet lamp, and no more than a leaf lets through', () => {

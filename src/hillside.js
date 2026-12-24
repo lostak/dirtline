@@ -20,7 +20,7 @@ export const HILL = {
   PALE: [0.3, 0.5], BURNT: 0.9,           // (but ground so pale that the photo lost its colour has some)
   WARM: [0.92, 1.0],      // red over blue: nothing grows on water and snow
   SIDE: [0.15, 0.24],     // steeper than this (the sine) the growth is laid on from the side: it stands up, as shrubs do
-  SLANT: [0.1, 0.38],     // the sine at which the land is seen: painted growth lies flat, and at a slant it smears along the slope as if in motion; there the standing shrubs do it (src/scrub.js)
+  SLANT: [0.115, 0.26],     // the sine at which the land is seen: painted growth lies flat, and at a slant it smears along the slope as if in motion; there the standing shrubs do it (src/scrub.js)
   SHRUBS: 760, SUN: [-0.57, 0.82],                   // to a tile; which way (x, z) the light comes from
 };
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
