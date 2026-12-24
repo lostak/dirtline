@@ -114,7 +114,7 @@ try {
     await frames(page, 3);
     const i = clip.ts.findIndex((t, k) => t <= T && clip.ts[k + 1] > T), k = (T - clip.ts[i]) / (clip.ts[i + 1] - clip.ts[i]);
     const lerp = (f) => clip.d[i * NF + FIELDS.indexOf(f)] + (clip.d[(i + 1) * NF + FIELDS.indexOf(f)] - clip.d[i * NF + FIELDS.indexOf(f)]) * k;
-    const pos = await page.evaluate(() => { const p = window.__dirtline.rider.position; return { x: p.x, y: p.y, z: p.z, label: document.getElementById('rpTime').textContent, speed: document.getElementById('rpSpeed').textContent, imp: window.__dirtline.settings.units === 'imperial' }; });
+    const pos = await page.evaluate(() => { const p = window.__dirtline.rider.position; return { x: p.x, y: p.y - window.__dirtline.world.seat(p.x, p.z), z: p.z, label:   /* (drawn on the trail's dirt, which lies over what was ridden on) */ document.getElementById('rpTime').textContent, speed: document.getElementById('rpSpeed').textContent, imp: window.__dirtline.settings.units === 'imperial' }; });
     close((await R(page)).t, T, 1e-9, 'seek');
     for (const f of ['x', 'y', 'z']) close(pos[f], lerp(f), 1e-3, `rider ${f} at ${T.toFixed(3)} s`);
     assert.ok(pos.label.startsWith(fmtClock(T)), `label ${pos.label} at ${T}`);

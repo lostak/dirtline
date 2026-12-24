@@ -44,14 +44,14 @@ import { planDetail, DetailIndex, rootsToStones, rootCover } from './detail.js';
 import { TrailDetailView, rockGeometry, STONE_MAP } from './rocks.js';
 import { Signs } from './signs.js';
 import { WAY_LAY, WAY_TOP, WAY_JUMP, woodsRound, stony } from './treadface.js';
-import { woodJump, planked, dropOf, sunkAt, onPlanks } from './woodjump.js';
+import { LADDER, woodJump, planked, dropOf, sunkAt, onPlanks } from './woodjump.js';
 import { TrailIndex, FeatureIndex, TreadIndex, TREAD, planFeatures, featureHeight, featureProfile, DIFF, UNRATED, pointAt } from './trails.js';
 
 // riding on a road: asphalt grips and rolls best and is smooth; gravel roads in between trail and asphalt
 export const roadSurface = (r, n) => ({ onTrail: false, road: r.cls, paved: !!r.paved, grip: r.paved ? 1.12 : 0.98, roll: r.paved ? 0.008 : 0.016, rough: r.paved ? 0.02 : 0.3, dir: n ? n.dir : null, dist: n ? n.dist : 99, cx: n && n.x, cz: n && n.z, trail: n && n.trail });
 const Z = 14, BZ = 11, BUILD_MS = 3, BACK_DROP = 4, BACK_TOL = 15;   // backdrop: sunk this far under the riding tiles, drawn within BACK_TOL m of the DEM   // BUILD_MS: building chunks built per frame, at most this long
 // trail ribbons ride this far above the surface the tyres touch (was 0.1 m: the wheels looked sunk into the dirt)
-export const RIBBON_LIFT = 0.025;
+export const RIBBON_LIFT = 0.025, SEAT = { SINK: 0.015, FADE: 0.3, EASE: 14 };   // (seat: World.seat; EASE: 1/s, how fast a model follows it)
 
 // Trails and jumps in the distance: m past which a 2 m wide ribbon or a 1.5 m jump is under about a pixel and a half on
 // screen. Whole chunks further off than that are neither drawn nor built.
@@ -632,6 +632,17 @@ export class World {
   // the terrain mesh under it; where the rut dips below the natural ground the mesh would cover it, so a hair above that.
   // Rocks and roots sit on it (src/rocks.js)
   trailY(x, z, fh) { return Math.max(this.terrain.base(x, z) + fh + RIBBON_LIFT, this.terrain.ground(x, z) + RIBBON_LIFT + 0.01); }
+  // m that ground is drawn over what the tyres ride on at (x, z): a trail's rut lies up to 8 cm under the land, and its dirt over it. Who
+  // rides or walks there is drawn so much higher (top: the ground as it shows), or their wheels were in it to the rims. A knob's depth less: SINK
+  seat(x, z) {
+    if (this.bridges.on(x, z, 0)) return 0;
+    const n = this.index && this.index.nearest(x, z, 4, (t) => t.kind !== 'run' && t.samples), e = n ? Math.min(1, (n.trail.width / 2 + TREAD.SH + SEAT.FADE - n.dist) / SEAT.FADE) : 0, fh = this.terrain.built(x, z);
+    if (this.onWood(x, z)) return LADDER.UP - SEAT.SINK;
+    return e > 0 ? Math.max(0, this.trailY(x, z, fh) - this.terrain.base(x, z) - fh - SEAT.SINK) * e : 0;
+  }
+  top(x, z) { return this.height(x, z) + this.seat(x, z); }
+  // the same for a model that moves, without a step where the ground has one. st: what remembers it (st.seat)
+  sit(st, x, z, dt) { const want = this.seat(x, z); return st.seat = st.seat == null || dt <= 0 ? want : st.seat + (want - st.seat) * (1 - Math.exp(-dt * SEAT.EASE)); }
   // a tile's photo is in: its trails keep their roots only where it shows trees
   rootsHere(t) {
     if (!this.detail || !this.trails) return;

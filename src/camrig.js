@@ -49,7 +49,7 @@ export class ChaseRig {
     // heading: the facing blended toward the direction of travel as speed builds (no switch at a threshold);
     // in a crash it holds where it was
     if (!s.crashed) {
-      const fx = -Math.sin(s.yaw), fz = -Math.cos(s.yaw), w = clamp((hs - 1.5) / 3, 0, 1) * 0.6;
+      const fx = -Math.sin(s.yaw), fz = -Math.cos(s.yaw), w = clamp((hs - 1.5) / 3, 0, 1) * 0.6 * clamp(0.5 + (fx * s.v.x + fz * s.v.z) / Math.max(hs, 1e-6), 0, 1);   // (sliding backwards: the way it faces)
       let dx = fx * (1 - w), dz = fz * (1 - w);
       if (hs > 1e-6) { dx += (s.v.x / hs) * w; dz += (s.v.z / hs) * w; }
       const want = Math.atan2(-dx, -dz);
