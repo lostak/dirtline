@@ -76,3 +76,11 @@ test('replays keep it, frame for frame', () => {
   const rec = new Recorder({ hz: 30, keep: 5 }); for (let i = 0; i < 30; i++) rec.tick(1 / 30, { x: i, air: i / 30, ref: 0.4, roll: -0.2 });
   const f = rec.recent(5).sample(0.5); assert.ok(Math.abs(f.air - f.x / 30) < 1e-6 && Math.abs(f.ref - 0.4) < 1e-6 && Math.abs(f.roll + 0.2) < 1e-6);
 });
+
+test('a whip goes the way you steer or lean into it, left as well as right, and stays on that side', () => {
+  const most = (inp) => flight(inp).out.filter((s) => s.air > 0).reduce((m, s) => (Math.abs(s.lean) > Math.abs(m.lean) ? s : m)), T = (steer) => (t) => ({ trick: t > 0.05 && t < 0.6, steer: t < 0.12 ? steer : 0 });
+  const R = most(T(0.5)), L = most(T(-0.5)); assert.ok(R.lean > 0.9 && L.lean < -0.9, `${R.lean.toFixed(2)}, ${L.lean.toFixed(2)}`); assert.ok(Math.abs(R.lean + L.lean) < 0.05, 'the same either way');
+  assert.ok(most(T(0)).lean > 0.9, 'to the right by itself');
+  // steering the other way half way through turns the bike round, it does not throw it over to the other side
+  const { out } = flight((t) => ({ trick: t > 0.05 && t < 0.6, steer: t < 0.12 ? -0.5 : t < 0.4 ? 0.4 : 0 })); assert.ok(out.filter((s) => s.air > 0.2 && s.air < 0.6).every((s) => s.lean < 0.02));
+});

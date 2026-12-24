@@ -325,10 +325,12 @@ function airStep(world, b, inp, dt, ev) {
   A.flip += A.pitchV * dt;
   if (A.lock && !inp.trick) A.lock = false;              // a key held from pumping the lip: press again to whip
   const wt = inp.trick && !A.lock ? 1.15 : 0;
+  // which way it lies over: the way you steer, or else the way you came off the lip leaning; it keeps to it until it is back
+  if (wt && A.whip < 0.05) A.side = Math.abs(inp.steer) > 0.25 ? Math.sign(inp.steer) : Math.abs(b.lean) > 0.05 ? Math.sign(b.lean) : A.side || 1;
   A.whip += (wt - A.whip) * Math.min(1, dt * (inp.trick ? 5 : 7));
   A.whipMax = Math.max(A.whipMax, A.whip);
   const lay = A.scrub ? A.scrub * 1.05 * Math.max(0, 1 - A.t / (SCRUB_T * 2)) : 0;   // scrub: bike laid over, then back up
-  { const LW = 13; b.leanV = (b.leanV || 0) + (LW * LW * (A.whip + lay - b.lean) - 2 * LW * (b.leanV || 0)) * dt; b.lean += b.leanV * dt; }
+  { const LW = 13; b.leanV = (b.leanV || 0) + (LW * LW * (A.whip * (A.side || 1) + lay - b.lean) - 2 * LW * (b.leanV || 0)) * dt; b.lean += b.leanV * dt; }
   b.wheel += (hs * dt) / WHEEL_R;
 
   const h = world.height(b.p.x, b.p.z);

@@ -416,6 +416,7 @@ export const CONIFER = { pine: false };
 export const LEAFY = {
   C: [0, 6.2, 0], R: [2.35, 2.45, 2.35], CARD: 1.5,
   LOBES: [[0.1, 7.6, -0.1, 1.05], [1.15, 6.35, 0.35, 1.1], [-0.95, 6.6, 0.75, 1.0], [-0.35, 6.1, -1.2, 1.1], [0.35, 5.0, 1.2, 0.95], [-1.25, 4.9, -0.2, 0.9], [0.95, 4.95, -0.85, 0.85]],
+  FEW: [[0.1, 7.3, 0, 1.35], [1.0, 5.7, 0.55, 1.45], [-0.95, 5.8, -0.4, 1.45]],   // a little way off: fewer, bigger, over the same outline
   // where it forks: the trunk's radius at the foot and at height Y, and [lobe, height it leaves the trunk] of each limb
   FORK: { Y: 2.9, R: [0.2, 0.135], LIMBS: [[5, 2.75], [4, 3.05], [1, 3.4], [3, 3.75], [2, 4.05]] },
 };
@@ -436,10 +437,14 @@ export function leafyTree(cards, { lobes = LEAFY.LOBES.length, size = 1, trunkSi
       const [x, y, z] = LEAFY.LOBES[i], r = F.R[1] * 0.68, k = 0.5, ky = y0 + (y - y0) * 0.36;
       L.tube(3, 0, y0 - 0.12, 0, r, x * k, ky, z * k, r * 0.68, bark, bark, i, r); L.tube(3, x * k, ky, z * k, r * 0.68, x * 0.85, y + 0.1, z * 0.85, 0.02, bark, barkDark, i, r);
     }
+  } else if (lobes > 1 && trunkSides) {
+    // a little way off it forks as well, three limbs into its three lobes, each a plain spike: a bare pole under a crown looks like a lollipop
+    const F = LEAFY.FORK; trunk(L, trunkSides, F.R[0], F.Y, F.R[1], barkDark, bark);
+    LEAFY.FEW.forEach(([x, y, z], i) => L.tube(3, 0, F.Y - 0.25 + (i === 0 ? 0 : 0.15 * i), 0, F.R[1] * (i ? 0.72 : 0.95), x * 0.8, y + 0.2, z * 0.8, 0, bark, barkDark, i, F.R[0]));
   } else trunk(L, trunkSides, 0.2, 5.6, 0.07, barkDark, bark);
   const tint = (p, k) => { const up = (p[1] - C[1]) / R[1]; return mixc(deep, up > 0 ? mixc(leaf, top, Math.min(1, up)) : leaf, clamp01(k)); };
   // few lobes: bigger ones, over the same outline
-  const list = lobes >= LEAFY.LOBES.length ? LEAFY.LOBES : lobes > 1 ? [[0.1, 7.3, 0, 1.35], [1.0, 5.7, 0.55, 1.45], [-0.95, 5.8, -0.4, 1.45]] : [[0, 6.1, 0, 2.2]];
+  const list = lobes >= LEAFY.LOBES.length ? LEAFY.LOBES : lobes > 1 ? LEAFY.FEW : [[0, 6.1, 0, 2.2]];
   list.forEach(([lx, ly, lz, lr], q) => {
     // far away: an eight-faced lump
     const hr = lr, X = [[1, 0, 0], [0, 0, 1], [-1, 0, 0], [0, 0, -1]], at = (d) => [lx + d[0] * hr, ly + d[1] * hr, lz + d[2] * hr], tone = 0.86 + 0.28 * hash(q, 29);

@@ -5,6 +5,7 @@ import { wettenAs } from './rain.js';
 import { ROOT_DIVE, ROOTS } from './detail.js';
 import { SOIL, SOIL_U } from './soil.js';
 import { stoneColor } from './cliff.js';
+import { overShade } from './castshade.js';
 
 // Facets softened: every corner's normal leans from its own face's (hard 1) to the mean of the faces that meet there, so
 // a stone has worn edges instead of a cut gem's.
@@ -148,6 +149,15 @@ float rtN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
 // tested as if nearer too: PULL[0] m + PULL[1] m a metre squared away, PULL[2] m at most.
 export const PULL = [0.06, 0.003, 1.5];
 export const pullAt = (d) => Math.min(PULL[2], PULL[0] + PULL[1] * d * d);
+// But off the trail nothing else is, and the buried half of a stone came out through the grass as a ball of mud. So a stone
+// is flat below: all of it that lies deeper than UNDER of its height is drawn at that depth (its middle is SUNK of the height it stands under the ground)
+export const SEAT = { SUNK: 0.6, TALL: 1.6, UNDER: 0.05 };
+export const seatY = (SEAT.SUNK - SEAT.UNDER) / SEAT.TALL;   // in the shape's own measure
+const seated = (m) => {
+  const was = m.onBeforeCompile, key = m.customProgramCacheKey;
+  m.onBeforeCompile = (sh, r) => { was.call(m, sh, r); sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', `transformed.y = max(transformed.y, ${seatY.toFixed(3)});\n#include <project_vertex>`); };
+  m.customProgramCacheKey = () => key.call(m) + '-seat'; return m;
+};
 const nearer = (m) => {
   const was = m.onBeforeCompile, key = m.customProgramCacheKey;
   m.onBeforeCompile = (sh, r) => { was.call(m, sh, r); sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
@@ -164,7 +174,7 @@ export class TrailDetailView {
   // R: draw radius around the rider (m)
   constructor(root, R) {
     this.root = root; this.R = R; this.cx = Infinity; this.cz = Infinity; this.index = null;
-    const mat = nearer(stoneLook(wettenAs(new THREE.MeshLambertMaterial({ vertexColors: true }), 'rock')));
+    const mat = nearer(seated(stoneLook(wettenAs(new THREE.MeshLambertMaterial({ vertexColors: true }), 'rock'))));
     this.rocks = new THREE.InstancedMesh(rockGeometry(), mat, 4000);
     this.roots = new THREE.InstancedMesh(rootGeometry(), nearer(rootMaterial()), 2500);
     this.shape = new THREE.InstancedBufferAttribute(new Float32Array(2500 * 4), 4); this.shape.setUsage(THREE.DynamicDrawUsage); this.roots.geometry.setAttribute('aRoot', this.shape);
@@ -173,6 +183,7 @@ export class TrailDetailView {
       im.count = 0; im.frustumCulled = false; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       root.add(im);
     }
+    overShade(this.rocks);
     this.roots.renderOrder = 1.2;   // they fade into the dirt: after the trails (1) and roads (1.1), before tracks and shadows (2)
     this.rocks.setColorAt(0, new THREE.Color(1, 1, 1)); this.rocks.instanceColor.setUsage(THREE.DynamicDrawUsage);
   }
@@ -197,7 +208,7 @@ export class TrailDetailView {
         // lying on the slope, not standing up from it
         q.setFromAxisAngle(up, it.yaw); const fx = y - base(it.x + 0.4, it.z), fz = y - base(it.x, it.z + 0.4); q.premultiply(lie(tip, fx, fz, 0.4)); if (it.h > 0.04) lying.push({ x: it.x, y, z: it.z, r: it.r, h: it.h, fx: fx / 0.4, fz: fz / 0.4 });
         // ellipsoid r x 1.6h x r, sunk so its top stands h above the surface, as the physics bump does
-        s.set(it.r, it.h * 1.6, it.r * (0.8 + it.tone * 0.4)); p.set(it.x, y - it.h * 0.6, it.z);
+        s.set(it.r, it.h * SEAT.TALL, it.r * (0.8 + it.tone * 0.4)); p.set(it.x, y - it.h * SEAT.SUNK, it.z);
         m.compose(p, q, s); this.rocks.setMatrixAt(nr, m);
         c.setRGB(...stoneColor(tint(it.x, it.z), it.tone)); this.rocks.setColorAt(nr, c); nr++;
       } else {
