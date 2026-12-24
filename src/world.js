@@ -352,6 +352,12 @@ export const turfLift = (c) => { const l = 0.3 * c[0] + 0.6 * c[1] + 0.1 * c[2];
 export const stonesLeft = (across) => { const t = Math.min(1, Math.max(0, (across - JUMP.RAKED[0]) / (JUMP.RAKED[1] - JUMP.RAKED[0]))); return 1 - (1 - JUMP.REST) * (1 - t * t * (3 - 2 * t)); };
 // the lumps, metres: none on what is ridden, nor where the side runs out into the ground
 export const lumpAt = (x, z, across, h) => { const k = Math.min(1, Math.max(0, (Math.abs(across) - 1) * 4)) * Math.min(1, h * 4); return k && k * JUMP.LUMP * (Math.sin(x * 2.9 + z * 1.7) * Math.sin(z * 3.7 - x * 1.3) + 0.5 * Math.sin(x * 6.1 - z * 5.3)) / 1.5; };
+// Dirt seen at a glancing angle (down a steep trail, most of all) was washed out into streaks: the texture's softer copies
+// are picked by how far apart two pixels are the long way. This leans back towards the short way, by as much as MOST copies
+// (more would glitter as you ride). p: metres on the ground; costs no look-up, unlike filtering the texture along the view
+export const GLANCE = { SHARE: 0.55, MOST: 0.9 };
+export const keenAt = (long, short) => -Math.min(GLANCE.MOST, Math.max(0, GLANCE.SHARE * Math.log2(Math.max(long, 1e-6) / Math.max(short, 1e-6))));
+const KEEN = (p) => `-min(${GLANCE.MOST.toFixed(2)}, ${GLANCE.SHARE.toFixed(2)} * abs(log2(max(length(dFdy(${p})), 1e-5) / max(length(dFdx(${p})), 1e-5))))`;
 // where on the flat dirt texture a spot of a jump reads: it slides with height (SLIDE), always away from the way the
 // face looks, so a steep face spreads the texture out; slid the other way its stones smear into streaks
 export const jumpUV = (x, y, z, nx, nz) => { const [a, b] = JUMP.SLIDE, s = nx * a + nz * b > 0 ? -1 : 1; return [x + y * a * s, z + y * b * s]; };
@@ -371,7 +377,8 @@ export function jumpMaterial() {
           vec2 jp = vDirt.xz + vDirt.y * vec2(${JUMP.SLIDE.join(', ')}) * (vRide.z + sin(vDirt.x * 7.1 + vDirt.z * 3.3) * sin(vDirt.z * 9.7 - vDirt.x * 4.1) * 0.08 > 0.0 ? -1.0 : 1.0);
           // broad blotches, and the same painted earth as the trail (its grain at two sizes)
           float a = texture2D(detailMap, jp * 0.13).r;
-          vec4 e1 = texture2D(swardMap, jp * ${(1 / SWARD.M).toFixed(4)}), e2 = texture2D(swardMap, jp * ${(TRAIL_GRAIN.BIG / SWARD.M).toFixed(4)} + 0.37);
+          float keen = ${KEEN('vDirt.xz')};
+          vec4 e1 = texture2D(swardMap, jp * ${(1 / SWARD.M).toFixed(4)}, keen), e2 = texture2D(swardMap, jp * ${(TRAIL_GRAIN.BIG / SWARD.M).toFixed(4)} + 0.37, keen);
           float woodsy = vRide.w;${WAY_JUMP}
           float rag = e2.g * 0.25 + e1.g * 0.35 + texture2D(detailMap, jp * 5.1 + 0.7).r * 0.4;
           if (vDirt.w < mix(${JUMP.FOOT[0].toFixed(3)}, ${JUMP.FOOT[1].toFixed(3)}, smoothstep(0.3, 0.7, rag))) discard;
@@ -394,7 +401,7 @@ export function jumpMaterial() {
           diffuseColor.rgb = mix(diffuseColor.rgb, turf * (0.45 + 1.1 * e1.r), grown);
         }`);
   };
-  m.customProgramCacheKey = () => 'dirtline-jump9';
+  m.customProgramCacheKey = () => 'dirtline-jump10';
   return m;
 }
 
@@ -430,7 +437,8 @@ export function trailMaterial() {
           float near = 1.0 - smoothstep(0.08, 0.5, fw);
           // the painted earth (src/sward-paint.js: crumbs, clods and gravel), seen twice at two sizes, so it doesn't
           // repeat down the trail, and laid as the land lies, not along the trail: the sun is painted in it; it roughens the edge too
-          vec4 e1 = texture2D(swardMap, vTg * ${(1 / SWARD.M).toFixed(4)}), e2 = texture2D(swardMap, vTg * ${(TRAIL_GRAIN.BIG / SWARD.M).toFixed(4)} + 0.37);
+          float keen = ${KEEN('vTg')};
+          vec4 e1 = texture2D(swardMap, vTg * ${(1 / SWARD.M).toFixed(4)}, keen), e2 = texture2D(swardMap, vTg * ${(TRAIL_GRAIN.BIG / SWARD.M).toFixed(4)} + 0.37, keen);
           // ragged edge: noise eats into the fade so the trail never ends in a ruler line
           float calm = smoothstep(0.7, 2.5, fw);   // where a pixel spans several of its lumps it is their average, or a far trail falls to pieces
           float ragged = mix(tn(q * vec2(1.7, 0.9)), 0.5, calm), blotch = mix(tn(q * 0.8), 0.5, calm), wander = tn(vec2(al * 0.11, 3.7));
@@ -490,7 +498,7 @@ export function trailMaterial() {
         #include <opaque_fragment>`);
     slender(sh, SLENDER.TRAIL);
   };
-  m.customProgramCacheKey = () => 'dirtline-trail12';
+  m.customProgramCacheKey = () => 'dirtline-trail13';
   return m;
 }
 

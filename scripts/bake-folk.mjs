@@ -3,6 +3,7 @@
 // src/model.js, body.js or bikeparts.js change how a rider looks. Writes data/folk.bin; src/folk.js reads it.
 import fs from 'node:fs';
 import * as THREE from '../vendor/three.module.min.js';
+import { yoke, CUT } from '../src/cloth.js';
 import { buildRider, poseRider, poseFallen, RIDER_LIGHTS } from '../src/model.js';
 import { ik, ARM, THIGH, SHIN } from '../src/body.js';
 import { packFolk, POSES, RIDE } from '../src/folk.js';
@@ -52,7 +53,9 @@ function bake([rest, cheer], phone, CELL) {
           acc.premultiply(u.body.matrixWorld); p.applyMatrix4(acc); q.transformDirection(acc);
         } else { p.applyMatrix4(m.matrixWorld); q.applyMatrix3(N).normalize(); }
         const c = m.material.vertexColors ? [A.color.getX(i), A.color.getY(i), A.color.getZ(i)] : [1, 1, 1];
-        out.push({ p: p.toArray(), n: q.toArray(), c: [c[0] * c0.r, c[1] * c0.g, c[2] * c0.b], tint, part, id: o });
+        // the jersey's cut (src/cloth.js) and its shaded corners (src/body.js), in the corners' own colours
+        if (tint === JERSEY && c[0] <= 1) { const deep = c[2] <= 1 && yoke([A.position.getX(i), A.position.getY(i)]) > 0 ? CUT.DEEP : 1; for (let t = 0; t < 3; t++) c[t] = Math.min(1, c[t]) * deep; }
+        out.push({ p: p.toArray(), n: q.toArray(), c: [c[0] * c0.r, c[1] * c0.g, c[2] * c0.b], tint, part, id: o, h: A.hollow ? A.hollow.getX(i) : 1 });
       }
       const ix = g.index ? g.index.array : Array.from({ length: n }, (_, i) => i); verts.push({ out, ix }); o++;
     });
@@ -66,12 +69,12 @@ function bake([rest, cheer], phone, CELL) {
   const spotOf = two[0].map((_, g) => of(g));
   const corner = (g, i) => {
     const a = two[0][g].out[i], b = two[1][g].out[i], s = spotOf[g][i], big = a.n.map(Math.abs).indexOf(Math.max(...a.n.map(Math.abs))), k = [s.id, a.tint, big, a.n[big] > 0, a.c.map((v) => Math.round(Math.sqrt(v) * 4)).join('')].join();
-    let e = at.get(k); if (e === undefined) { at.set(k, e = V2.length); V2.push({ s, n: [0, 0, 0], m: [0, 0, 0], c: [0, 0, 0], k: 0, tint: a.tint, head: a.part === 'head' ? 1 : 0 }); }
-    const v = V2[e]; v.k++; for (let t = 0; t < 3; t++) { v.n[t] += a.n[t]; v.m[t] += b.n[t]; v.c[t] += a.c[t]; } return e;
+    let e = at.get(k); if (e === undefined) { at.set(k, e = V2.length); V2.push({ s, n: [0, 0, 0], m: [0, 0, 0], c: [0, 0, 0], k: 0, h: 0, tint: a.tint, head: a.part === 'head' ? 1 : 0 }); }
+    const v = V2[e]; v.k++; v.h += a.h; for (let t = 0; t < 3; t++) { v.n[t] += a.n[t]; v.m[t] += b.n[t]; v.c[t] += a.c[t]; } return e;
   };
   two[0].forEach(({ ix }, g) => { for (let i = 0; i < ix.length; i += 3) { const S3 = [0, 1, 2].map((k) => spotOf[g][ix[i + k]].id); if (S3[0] === S3[1] || S3[1] === S3[2] || S3[0] === S3[2]) continue; const o = S3.indexOf(Math.min(...S3)), key = [S3[o], S3[(o + 1) % 3], S3[(o + 2) % 3]].join(); if (seen.has(key)) continue; seen.add(key); idx.push(...[0, 1, 2].map((k) => corner(g, ix[i + k]))); } });
   const norm = (a) => { const l = Math.hypot(...a) || 1; return a.map((v) => v / l); };
-  for (const v of V2) { v.p = v.s.p.map((x) => x / v.s.k); v.q = v.s.q.map((x) => x / v.s.k); v.c = v.c.map((x) => x / v.k); v.n = norm(v.n); v.m = norm(v.m); }
+  for (const v of V2) { v.p = v.s.p.map((x) => x / v.s.k); v.q = v.s.q.map((x) => x / v.s.k); v.c = v.c.map((x) => x / v.k * (0.3 + 0.7 * v.h / v.k)); v.n = norm(v.n); v.m = norm(v.m); }
   if (phone) for (const [q, nrm] of [[[[-1, -1], [1, -1], [1, 1], [-1, 1]], 1], [[[1, -1], [-1, -1], [-1, 1], [1, 1]], -1]]) { const o = V2.length, [x, y, z] = phone; for (const [a, b] of q) { const p = [x + a * 0.077, y + b * 0.037, z + nrm * 0.004]; V2.push({ p, q: p, n: [0, 0, nrm], m: [0, 0, nrm], c: nrm > 0 ? [0.35, 0.42, 0.5] : [0.02, 0.02, 0.024], tint: 0, head: 0 }); } idx.push(o, o + 1, o + 2, o, o + 2, o + 3); }
   return { verts: V2, idx };
 }

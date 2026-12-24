@@ -9,13 +9,14 @@
 // The layout, camera framing and walking rules are pure (tested in node); the Garage class draws.
 import * as THREE from '../vendor/three.module.min.js';
 import { buildRider, disposeRider, poseRider } from './model.js';
-import { ink, PRINT } from './cloth.js';
+import { ink, PRINT, CUT } from './cloth.js';
 import { POSES, HEADING, OPEN_YAW, poseById, poseXform, LIGHTS, lightById, targetFor, fitDist, orbitPos, clampOrbit, snapSize, shotFov, photoFree, stampLayout, stampLines, photoName } from './photomode.js';
 import { GEAR, GEAR_KINDS, ACH, gearItem, PRESET_N } from './progress.js';
 
 // ---------------- room + layout (pure) ----------------
 import { ROOM, PLINTH, EYE } from './room.js';
 export { ROOM, PLINTH, EYE };
+const _aim = new THREE.Vector3();
 const WALLS = {
   back: { n: [0, 0, 1], at: (u, y) => [u, y, -ROOM.z + 0.06] },
   right: { n: [-1, 0, 0], at: (u, y) => [ROOM.x - 0.06, y, u] },
@@ -69,6 +70,12 @@ export function stationBox(stId, lay) {
     }
   }
   return { min, max, n: its.length ? its[0].n : [0, 0, 1] };
+}
+// The shop lamp of a wall comes along its rail to the kit you look at (the jerseys hung in the dark next to where it stood):
+// which of the lamps (back, right, left, front), where it goes and what it points at. Far enough out to light all of a wide rail
+export function lampOver(box) {
+  const { min, max, n } = box, c = [0, 1, 2].map((k) => (min[k] + max[k]) / 2), wide = n[0] ? max[2] - min[2] : max[0] - min[0], out = Math.min(4, Math.max(2.4, wide * 0.72));
+  return { lamp: n[2] === 1 ? 0 : n[0] === -1 ? 1 : n[0] === 1 ? 2 : 3, pos: [c[0] + n[0] * out, ROOM.h - 0.15, c[2] + n[2] * out], at: [c[0], c[1] - 0.1, c[2]] };
 }
 
 // Where the camera stands to show a whole station in the part of the screen the HUD leaves free.
@@ -252,12 +259,18 @@ export const jerseyGeo = () => {
   g.translate(0, 0, -0.02);
   return g.index ? g.toNonIndexed() : g;
 };
-// its print, as worn (src/cloth.js PRINT): two stripes rising from the middle to the flanks, two hoops round each sleeve
+// its yoke, as worn (src/cloth.js CUT): the shoulders in a deeper shade of the same dye, down to a seam that dips in the middle
+export const yokeGeo = () => {
+  const sh = new THREE.Shape(); sh.moveTo(-0.075, 0.37); sh.quadraticCurveTo(0, 0.31, 0.075, 0.37); sh.lineTo(0.2, 0.34); sh.lineTo(0.27, 0.255); sh.lineTo(0.2, 0.2); sh.lineTo(0, 0.2 - 0.2 * CUT.DIP); sh.lineTo(-0.2, 0.2); sh.lineTo(-0.27, 0.255); sh.lineTo(-0.2, 0.34); sh.lineTo(-0.075, 0.37);
+  const g = new THREE.ExtrudeGeometry(sh, { depth: 0.044, bevelEnabled: true, bevelThickness: 0.025, bevelSize: 0.019, bevelSegments: 3, curveSegments: 8 }); g.translate(0, 0, -0.022); return g.index ? g.toNonIndexed() : g;
+};
+export const deepOf = (hex) => '#' + new THREE.Color(hex).multiplyScalar(CUT.DEEP).getHexString();
+// its print, as worn (src/cloth.js PRINT): two stripes rising from the middle to the flanks, a hoop round each sleeve
 export const printGeo = () => {
   const bar = (w, h, x, y, turn) => { const b = new THREE.BoxGeometry(w, h, 0.012); b.rotateZ(turn); b.translate(x, y, 0.046); return b; }, out = [];
   for (const s of [1, -1]) {
     for (const y of [-0.22, -0.15]) out.push(bar(0.225, PRINT.WIDE * 1.2, 0.103 * s, y + 0.103 * PRINT.UP, Math.atan(PRINT.UP) * s));
-    for (const k of [0.38, 0.62]) out.push(bar(0.02, 0.112, (0.2 + 0.105 * k) * s, 0.26 - 0.125 * k, -0.87 * s));   // (across the sleeve)
+    for (const k of [0.68]) out.push(bar(0.02, 0.112, (0.2 + 0.105 * k) * s, 0.26 - 0.125 * k, -0.87 * s));   // (across the sleeve)
   }
   return merge(out);
 };
@@ -422,7 +435,7 @@ export class Garage {
     this.spin = 0; this.spinUser = 0; this.hop = null; this.t = 0;
     this.setRider(this.h.look());
 
-    this.geo = { frame: frameGeo(), frameDark: frameDarkGeo(), jersey: jerseyGeo(), helmet: helmetGeo(), rim: rimGeo(), tyre: tyreGeo(), trophy: trophyGeo(), stripe: printGeo(), hanger: (() => { const t = new THREE.TorusGeometry(0.018, 0.004, 5, 10, Math.PI * 1.4); t.translate(0, 0.43, 0); const bar = new THREE.CylinderGeometry(0.004, 0.004, 0.44, 5).rotateZ(Math.PI / 2); bar.translate(0, 0.38, 0); return merge([t, bar]); })() };
+    this.geo = { frame: frameGeo(), frameDark: frameDarkGeo(), jersey: jerseyGeo(), helmet: helmetGeo(), rim: rimGeo(), tyre: tyreGeo(), trophy: trophyGeo(), stripe: printGeo(), yoke: yokeGeo(), hanger: (() => { const t = new THREE.TorusGeometry(0.018, 0.004, 5, 10, Math.PI * 1.4); t.translate(0, 0.43, 0); const bar = new THREE.CylinderGeometry(0.004, 0.004, 0.44, 5).rotateZ(Math.PI / 2); bar.translate(0, 0.38, 0); return merge([t, bar]); })() };
     this.mats = new Map();
     this.items = new THREE.Group(); S.add(this.items);
     this.pick = []; this.ray = new THREE.Raycaster();
@@ -468,7 +481,7 @@ export class Garage {
           const hook = new THREE.Mesh(this.geo.hanger, this.mat('#9aa3ad', { metal: true })); hook.position.set(0.02, -0.1, 0.06); hook.scale.setScalar(0.5); grp.add(hook);
         } else if (kind === 'jersey') {
           mesh = new THREE.Mesh(this.geo.jersey, m); mesh.position.set(0, -0.02, 0.19);
-          const stripe = new THREE.Mesh(this.geo.stripe, this.mat(inkOf(g.color))); mesh.add(stripe);
+          const stripe = new THREE.Mesh(this.geo.stripe, this.mat(inkOf(g.color))); mesh.add(stripe, new THREE.Mesh(this.geo.yoke, this.mat(deepOf(g.color), { dim })));
           const hg = new THREE.Mesh(this.geo.hanger, this.mat('#cfd5de', { metal: true })); hg.position.set(0, -0.02, 0.19); grp.add(hg);
         } else if (kind === 'helmet') {
           mesh = new THREE.Mesh(this.geo.helmet, m); mesh.position.set(0, -0.13, 0.17); mesh.rotation.y = -0.5;
@@ -508,6 +521,7 @@ export class Garage {
   }
   go(id, snap = false) {
     this.station = id;
+    if (id !== 'bike') this.aim = lampOver(stationBox(id, this.lay));
     const v = this.viewFor(id);
     const dir = new THREE.Vector3(v.look[0] - v.pos[0], v.look[1] - v.pos[1], v.look[2] - v.pos[2]).normalize();
     const to = { pos: new THREE.Vector3(...v.pos), yaw: Math.atan2(-dir.x, -dir.z), pitch: Math.asin(dir.y) };
@@ -810,6 +824,7 @@ export class Garage {
     }
     R.position.y = y; R.rotation.x = pitch;
     poseRider(R, { crouch, wheel: this.t * 0.6, crank: this.t * 0.6 });
+    if (this.aim) { const w = this.L.washes[this.aim.lamp], k = 1 - Math.exp(-dt * 5); w.position.lerp(_aim.set(...this.aim.pos), k); w.target.position.lerp(_aim.set(...this.aim.at), k); if (w.target.position.distanceTo(_aim) < 0.002) this.aim = null; }
     // x-ray: fade the bike out when it stands between you and the wall you look at
     if (!this.fadeMats) { this.fadeMats = []; R.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (!this.fadeMats.includes(m)) this.fadeMats.push(m); }); }
     const fw = new THREE.Vector3(0, 0, -1).applyEuler(this.camera.rotation);

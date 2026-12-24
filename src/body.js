@@ -3,6 +3,7 @@
 // shared by every rider; colours come from each rider's own materials, two-tone panels from vertex colours.
 // model.js works out where the joints are (landmarks) and calls pose().
 import * as THREE from '../vendor/three.module.min.js';
+import { PURE } from './cloth.js';
 
 export const V = (x, y, z) => new THREE.Vector3(x, y, z);
 export const ARM = 0.31, THIGH = 0.44, SHIN = 0.42;
@@ -164,7 +165,7 @@ function build(j) {
     limb(jersey, { a: a.sh, j: a.el, b: a.grip, side: a.side, l1: ARM, round: 0.055, n: 14, steps: 26,
       rows: [[-0.075, 0.05, 0.05, 0], [-0.045, 0.082, 0.078, 0], [0.01, 0.082, 0.076, 0], [0.1, 0.066, 0.064, 0], [0.24, 0.056, 0.056, 0], [0.31, 0.055, 0.056, 0.006], [0.38, 0.054, 0.052, 0], [0.47, 0.045, 0.042, 0], [0.525, 0.036, 0.032, 0], [0.53, 0.03, 0.026, 0]],
       fold: (s, q) => 0.0042 * Math.sin(s * 95 + Math.sin(q) * 2.4) * smooth(0.16, 0.03, Math.abs(s - ARM)) + 0.003 * Math.sin(s * 70 + q * 2) * smooth(0.42, 0.5, s),
-      colour: (s, q) => (s > 0.128 && s < 0.152) || (s > 0.176 && s < 0.2) ? WHITE : s > 0.39 || (s > 0.06 && Math.sin(q) > 0.55) ? SHADE : PLAIN,   // two hoops round the upper arm, dark forearms
+      colour: (s, q) => s > 0.205 && s < 0.228 ? WHITE : s > 0.39 || (s > 0.06 && Math.sin(q) > 0.55) ? SHADE : PLAIN,   // a hoop over the elbow, under the yoke's seam; dark forearms
       weights: (s) => s < 0.1 ? mix2(B.chest, up, smooth(-0.07, 0.07, s)) : s < 0.45 ? mix2(up, lo, smooth(ARM - 0.06, ARM + 0.06, s)) : mix2(lo, hand, smooth(0.49, 0.56, s)) });
     cut.jersey.push([jersey.f.length - 14 * 6 * 10 - 72, jersey.f.length - 72]);     // from the elbow on, without the end caps
     // glove: the back of the hand from the wrist over the bar, four fingers and a thumb round the grip
@@ -213,7 +214,7 @@ function build(j) {
     // the lid carries the jersey's colour: it is what a friend behind you follows
     const panel = (k0, k1, wide, hi, skin, col) => { const id = []; for (let r = 0; r <= 6; r++) { const k = k0 + (k1 - k0) * r / 6, t = T0 + (T1 - T0) * k, [w, d] = table(rows, k), base = 0.096, end = r === 0 || r === 6 ? 0.1 : 1;
       id.push(ring(14, (q) => { const x = -sup(Math.cos(q), 0.5) * wide, y = Math.sin(q); return skin.vert(at(t, x * w, base + d * (1 - 0.16 * Math.abs(x) ** 4) - 0.006 + (y > 0 ? sup(y, 0.4) * hi * end : 0)), col, cw(t)); })); } skin.tube(id); };
-    panel(0.66, 0.92, 0.72, 0.017, jersey, PLAIN);
+    panel(0.66, 0.92, 0.72, 0.017, jersey, PURE);
     panel(0.1, 0.56, 0.7, 0.02, gear, DARK);
     for (const sg of [1, -1]) for (const [q0, q1, t0, t1] of [[0.98, 0.98, 0.74, 0.93], [0.98, -0.95, 0.93, 0.93], [-0.95, -0.62, 0.93, 0.6], [-0.62, 0.75, 0.6, 0.5]]) {
       const st = [], n = 9;
@@ -224,8 +225,52 @@ function build(j) {
     }
   }
   const part = (g, runs) => { const o = new THREE.BufferGeometry(); for (const k in g.attributes) o.setAttribute(k, g.attributes[k]); o.setIndex(runs.flatMap(([a, b]) => Array.from(g.index.array.subarray(a, b)))); return o; };
-  const geo = { jersey: jersey.geometry(), pants: pants.geometry(), gear: gear.geometry() };
+  const bars = bodyBars(j), geo = { jersey: hollow(jersey.geometry(), bars), pants: hollow(pants.geometry(), bars), gear: hollow(gear.geometry(), bars) };
   return { ...geo, ownJersey: part(geo.jersey, cut.jersey), ownGear: part(geo.gear, cut.gear) };
+}
+
+// ---------- how much of the light round it a spot gets ----------
+// Under the arms, behind the pack, between the legs and under the helmet's rim less of the sky is to be seen. Worked out once
+// for every corner, in the pose the body is built in: each limb is a rounded bar, and one that stands before a spot
+// takes the share of the view it fills. Costs a picture nothing but a multiplication (wearHollows).
+export const HOLLOW = { K: 1.35, LEAST: 0.34, SUN: 0.55 };   // how much a bar counts; the darkest corner; how much of it the sun loses too
+const _q = new THREE.Vector3(), _r = new THREE.Vector3();
+// bars: [end, other end, radius]; p, n: a spot and which way it faces. 1: open, LEAST: a deep corner
+export function openAt(p, n, bars) {
+  let open = 1;
+  for (const [a, b, r] of bars) {
+    _q.subVectors(b, a); const l2 = _q.lengthSq(), t = l2 ? clamp(_r.subVectors(p, a).dot(_q) / l2, 0, 1) : 0;
+    _q.multiplyScalar(t).add(a).sub(p); const d = Math.max(_q.length(), 1e-4), face = _q.dot(n) / d;
+    if (face > 0) open *= 1 - Math.min(0.9, HOLLOW.K * face * Math.min(1, (r / d) ** 2));
+  }
+  return Math.max(HOLLOW.LEAST, open);
+}
+export function bodyBars(j) {
+  const spine = V().subVectors(j.chest, j.hip).normalize(), back = V().crossVectors(X, spine).normalize(); if (back.dot(j.back) < 0) back.negate();
+  const on = (y, z) => j.hip.clone().addScaledVector(spine, y).addScaledVector(back, z), L = j.hip.distanceTo(j.chest), bars = [];
+  for (const x of [-0.05, 0.05]) bars.push([j.hip.clone().addScaledVector(X, x), j.chest.clone().addScaledVector(X, x), 0.115]);
+  bars.push([on(L * 0.45, 0.135), on(L * 0.88, 0.125), 0.075], [j.chest.clone().add(V(0, 0.24, -0.13)), j.chest.clone().add(V(0, 0.24, -0.13)), 0.14]);   // the pack; the head
+  for (const a of j.arms) bars.push([a.sh, a.el, 0.055], [a.el, a.grip, 0.045]);
+  for (const l of j.legs) bars.push([l.h, l.knee, 0.075], [l.knee, l.ankle, 0.045]);
+  return bars;
+}
+function hollow(g, bars) {
+  const P = g.attributes.position, N = g.attributes.normal, out = new Float32Array(P.count), p = V(), n = V();
+  for (let i = 0; i < P.count; i++) out[i] = openAt(p.fromBufferAttribute(P, i), n.fromBufferAttribute(N, i), bars);
+  g.setAttribute('hollow', new THREE.BufferAttribute(out, 1)); return g;
+}
+// the material's part, over whatever else it does; every shape it is put on needs the numbers (hollow above)
+export function wearHollows(m) {
+  const own = m.onBeforeCompile, key = m.customProgramCacheKey();
+  m.onBeforeCompile = (sh, r) => {
+    own.call(m, sh, r);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float hollow;\nvarying float vHollow;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvHollow = hollow;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vHollow;')
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+      reflectedLight.indirectDiffuse *= vHollow; reflectedLight.indirectSpecular *= vHollow; { float sunny = mix(1.0, vHollow, ${HOLLOW.SUN.toFixed(2)}); reflectedLight.directDiffuse *= sunny; reflectedLight.directSpecular *= sunny; }`);
+  };
+  m.customProgramCacheKey = () => key + '-hollow1';
+  return m;
 }
 
 // ---------- shared by every rider ----------
@@ -303,7 +348,9 @@ export function headParts() {
   { const P = (x, y, lift) => { const a = -0.92 + 1.84 * x, b = surf(a, 0.36 + 0.14 * Math.cos(a), 0.001), k = y * (0.1 - 0.05 * Math.abs(2 * x - 1) ** 2.5); return V(b.x * (1 + 0.05 * y), b.y + k * 0.22 + lift - 0.012 * y * (2 * x - 1) ** 2, b.z - k); };
     for (const [lift, flip, col] of [[0.004, 0, PLAIN], [-0.003, 1, [0.3, 0.3, 0.3]]]) { const id = []; for (let y = 0; y <= 4; y++) { id.push([]); for (let x = 0; x <= 14; x++) id[y].push(shell.vert(P(x / 14, y / 4, lift), Math.abs(x - 7) < 2 && y && !flip ? [0.12, 0.12, 0.13] : col, W)); }
       for (let y = 0; y < 4; y++) for (let x = 0; x < 14; x++) { const q = [id[y][x], id[y][x + 1], id[y + 1][x], id[y + 1][x + 1]]; flip ? shell.f.push(q[0], q[1], q[2], q[2], q[1], q[3]) : shell.f.push(q[0], q[2], q[1], q[1], q[2], q[3]); } } }
-  const done = (s) => { const g = s.geometry(); g.deleteAttribute('skinIndex'); g.deleteAttribute('skinWeight'); return g; };
+  // under the rim, at the neck, it is dark; and under the peak
+  const bars = [[V(0, 0.02, 0), V(0, 0.02, 0), 0.13], [V(-0.06, 0.09, -0.19), V(0.06, 0.09, -0.19), 0.045], [V(-0.1, -0.24, 0.1), V(0.1, -0.24, 0.1), 0.09]];
+  const done = (s) => { const g = hollow(s.geometry(), bars); g.deleteAttribute('skinIndex'); g.deleteAttribute('skinWeight'); return g; };
   return (head = { shell: done(shell), dark: done(dark), lens: done(lens) });
 }
 export const isBodyGeo = (g) => !!((shared && Object.values(shared.geo).includes(g)) || (head && Object.values(head).includes(g)));
