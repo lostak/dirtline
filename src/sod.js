@@ -7,7 +7,7 @@ export const SOD = {
   BLADES: 230,                      // on the strip
   CARDS: 3, WIDE: 0.82, HIGH: 0.2, // a tuft's cards, m across and high
   SPAN: 0.62,                       // how much of the strip one card shows
-  FOOT: 0.9, TIP: 1.42,             // light at a blade's foot and tip, times the ground's own colour
+  FOOT: 0.72, TIP: 1.56,             // light at a blade's foot and tip, times the ground's own colour
   CUT: 0.45,
 };
 const hash = (i, k) => { let h = (Math.imul(i, 374761393) + Math.imul(k, 668265263)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
