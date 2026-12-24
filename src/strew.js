@@ -9,6 +9,7 @@ import { inView, viewOf, TURN } from './grass.js';
 import { juniperShare } from './climate.js';
 import { overShade } from './castshade.js';
 import { lightOnce, hazeOnce } from './leaflight.js';
+import { dampen } from './rain.js';
 
 // R: how far the sprigs grow (m), NEAR: how far sticks and leaves lie, which are too small to make out beyond, S: planting grid (m), MAX, SPRIGS: how many are drawn at most
 export const STREW = { low: { R: 24, NEAR: 17, S: 0.85, MAX: 300, SPRIGS: 600 }, medium: { R: 36, NEAR: 24, S: 0.75, MAX: 900, SPRIGS: 2000 }, high: { R: 48, NEAR: 32, S: 0.7, MAX: 1800, SPRIGS: 4200 } };
@@ -90,10 +91,10 @@ export function strewMaterial(U) {
         float camD = distance(at.xz, cameraPosition.xz);
         vec3 transformed = at.xyz + q * at.w * clamp((strewR - camD) / ${FADE.toFixed(1)}, 0.0, 1.0);
         vStrew = look * shade;`);
-    lightOnce(sh, true); hazeOnce(sh);
+    dampen(sh); lightOnce(sh, true); hazeOnce(sh);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vStrew;').replace('#include <color_fragment>', 'diffuseColor.rgb = vStrew;');
   };
-  m.customProgramCacheKey = () => 'dirtline-strew';
+  m.customProgramCacheKey = () => 'dirtline-strew2';
   return m;
 }
 

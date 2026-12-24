@@ -141,7 +141,14 @@ export class ChaseRig {
 
 // Where the helmet camera sits: a wide lens, set back (m) from the middle of the head and tipped down (rad) far enough
 // that your own arms, gloves and bars are in the picture, turning as you steer
-export const HELM = { BACK: 0.36, UP: 0.05, DOWN: 0.3, WIDE: 18, MAX: 92 };
+export const HELM = { BACK: 0.36, UP: 0.05, DOWN: 0.3, WIDE: 18, MAX: 92, TALL: { BACK: 0.62, UP: 0.12, DOWN: 0.18, WIDE: 24 }, FROM: 0.95, TO: 0.56 };
+// The lens for a screen of this shape (width / height), base: the chase camera's angle on it. A phone held upright is so
+// narrow that the bars filled it from edge to edge with nobody holding them: there the lens steps back (all of it by TO)
+// until both gloves are in.
+export function helmLens(aspect, base) {
+  const t = Math.min(1, Math.max(0, (HELM.FROM - aspect) / (HELM.FROM - HELM.TO))), k = t * t * (3 - 2 * t), m = (n) => HELM[n] + (HELM.TALL[n] - HELM[n]) * k;
+  return { back: m('BACK'), up: m('UP'), down: m('DOWN'), fov: Math.min(HELM.MAX, base + m('WIDE')) };
+}
 // Helmet camera: the head's own angles, filtered (a landing or a root no longer flicks the view).
 export class HelmetRig {
   constructor() { this.pitch = 0; this.roll = 0; this.cut = true; }

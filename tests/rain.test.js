@@ -67,7 +67,7 @@ test('ground, trails and water read the one shared weather array', async () => {
   const t = sh(); trailMaterial().onBeforeCompile(t);
   assert.equal(t.uniforms.wetP, WET_U); assert.equal(t.uniforms.wetP.value, WET, 'by reference: a copied number would never change');
   assert.ok(t.fragmentShader.includes(`diffuseColor.rgb *= 1.0 - ${(1 - RAIN.DARK).toFixed(2)} * wetP.x;`));
-  assert.ok(t.fragmentShader.includes(`smoothstep(${RAIN.PUDDLE[0].toFixed(2)}, ${RAIN.PUDDLE[1].toFixed(2)}, pn) * rut`), "puddles sit in the ruts");
+  assert.ok(/float lvl = puddleLevel\(deep, rutD, .*vNormal/.test(t.fragmentShader) && t.fragmentShader.includes(`smoothstep(${RAIN.PUDDLE.SHORE.toFixed(3)} - shoreW, ${RAIN.PUDDLE.SHORE.toFixed(3)} + shoreW, lvl)`), 'puddles sit in the ruts');
   assert.ok(t.fragmentShader.indexOf('tPud = ') < t.fragmentShader.indexOf('if (tPud > 0.01) {\n          vec2 rg = wetRings'), 'puddle mask before the normal');
   assert.ok(/wetFlat \*=\s*1\.0 - pk/.test(t.fragmentShader) && t.fragmentShader.includes('wetFres(ndvW)'));
   const w = sh(); waterMaterial({ value: 0 }).onBeforeCompile(w);
@@ -120,7 +120,7 @@ test('wet trails: mud instead of dust, deeper and longer-lasting tyre ruts, the 
   assert.equal(rainGain(0), 0); assert.ok(rainGain(1) > 0.05 && rainGain(1) < 0.2); assert.equal(rainGain(3), rainGain(1));
   assert.ok((await src('sound.js')).includes("'hub', 'rain']"), 'the rain loop is on the lease like every loop');
   const main = await src('main.js');
-  assert.ok(main.includes('sound.rainLevel = WET[1]; dust.setKind(kickup(WET[0])); tracks.setWet(WET[0]);'));
+  assert.ok(main.includes('sound.rainLevel = WET[1]; dust.setKind(kickup(WET[0])); spray.wet = WET[0] > 0.5; tracks.setWet(WET[0]);'));
 });
 
 test('everything outdoors gets wet: rocks, logs, jumps, bridges, roads and roofs, each in its own way', async () => {
@@ -148,4 +148,56 @@ test('everything outdoors gets wet: rocks, logs, jumps, bridges, roads and roofs
   // every outdoor material site uses it
   const uses = { 'world.js': ["'wood'", "'soil'"], 'crags.js': ["'rock'"], 'rocks.js': ["'rock'", "'wood'"], 'forest.js': ["'rock'", "'wood'"], 'bridges.js': ["'wood'"], 'buildings.js': ["'roof'"], 'roads.js': ["'asphalt'"] };
   for (const [file, kinds] of Object.entries(uses)) { const s = await src(file); for (const k of kinds) assert.ok(s.includes(`, ${k})`), `${file} wets ${k}`); }
+});
+
+test('puddles stand in the deep of a rut on level trail, seldom where it falls away, and mirror trees before a sky no brighter than the real one', async () => {
+  const { puddleLevel, mirrorTop, PUDDLE_PARS, WET_SKY } = R, P = RAIN.PUDDLE, M = RAIN.MIRROR, wet = (...a) => puddleLevel(...a) > P.SHORE;
+  const grade = (g) => 1 / Math.hypot(1, g);   // world normal.y on a trail that falls g m a metre
+  assert.ok(wet(0.7, 0) && !wet(0.5, 0), 'deep ruts hold water, shallow ones do not'); assert.ok(!wet(0.9, 1), 'never up to the brim of the rut');
+  for (let d = 0.5; d < 1; d += 0.05) for (let o = 0; o < 1; o += 0.1) assert.ok(puddleLevel(d, o + 0.1) < puddleLevel(d, o) && puddleLevel(d + 0.05, o) > puddleLevel(d, o));
+  // how much of the line is under water by grade
+  const share = (g) => { let k = 0; for (let i = 0; i < 20000; i++) { const d = R.puddleDeep(i * 0.05); assert.ok(d > 0 && d < 1); if (wet(d, 0, 0, grade(g))) k++; } return k / 20000; };
+  assert.ok(share(0) > 0.15 && share(0) < 0.5, `${share(0)} of a level line`); assert.ok(Math.abs(share(0.08) - share(0)) < 0.03, 'a gentle grade is as good as level'); assert.ok(share(0.35) < 0.06, `${share(0.35)} of a steep one`);
+  // the trees in it: deep in the woods far taller than in the open, never the same twice running, never over their top
+  let a = 0, b = 0; for (let i = 0; i < 400; i++) { const az = -Math.PI + i * 0.0157, o = mirrorTop(az, 0), w = mirrorTop(az, 1); assert.ok(o >= M.OPEN[0] - 1e-9 && o <= M.OPEN[1] && w >= M.WOODS[0] - 1e-9 && w <= M.WOODS[1]); a += o; b += w; } assert.ok(b > a * 2.5);
+  // the sky the wet film and the puddles take is the haze's colour cut to what the sky is drawn at, and the trees are darker still
+  assert.ok(WET_SKY.includes(`fogColor * ${RAIN.SKY.toFixed(2)}`) && RAIN.SKY <= 0.6 && M.K <= 1 && M.DARK.every((v) => v < M.K / 4)); assert.ok(PUDDLE_PARS.includes(P.BOWL.toFixed(3)) && PUDDLE_PARS.includes(P.DRAIN.toFixed(3)));
+});
+
+test('grass, shrubs, ferns, sprigs, leaves and far shrubs darken in the rain with the ground, after their own colour, and not when dry', async () => {
+  const THREE = await import('../vendor/three.module.min.js'), { DAMP } = R, { plantMaterial } = await import('../src/understory.js'), { strewMaterial } = await import('../src/strew.js'), { scrubMaterial } = await import('../src/scrub.js');
+  assert.ok(DAMP >= RAIN.DARK && DAMP < 0.85, 'about as much as the ground');
+  const L = THREE.ShaderLib.lambert, U = { value: 1 }, had = globalThis.document; globalThis.document = { createElement: () => ({ getContext: () => null }) };
+  try {
+    for (const m of [plantMaterial(U, true), plantMaterial(U, false), strewMaterial(U), scrubMaterial(U)]) {
+      const sh = { uniforms: {}, vertexShader: L.vertexShader, fragmentShader: L.fragmentShader }; m.onBeforeCompile(sh); const f = sh.fragmentShader, i = f.indexOf(`diffuseColor.rgb *= 1.0 - ${(1 - DAMP).toFixed(2)} * wetP.x;`);
+      assert.equal(sh.uniforms.wetP, WET_U); assert.equal(f.split('uniform vec4 wetP;').length, 2, 'declared once'); assert.ok(i > f.indexOf('diffuseColor = ') && i > f.lastIndexOf('diffuseColor.rgb = v') && i < f.indexOf('#include <opaque_fragment>'));
+    }
+  } finally { if (had) globalThis.document = had; else delete globalThis.document; }
+  assert.match(await src('grass.js'), /dampen\(sh\);\n {4}if \(!flower\) \{ lightOnce/);
+});
+
+test('the wheels know the water you see: the same sums as the trail shader, on straight and bent trails, and none on dry, steep or built ground', async () => {
+  const { World } = await import('../src/world.js'), { TrailIndex } = await import('../src/trails.js'), { puddleDeep, rutSide, puddleLevel, PUDDLE_PARS } = R, was = [...WET];
+  // a trail round a bend, sampled every 1.5 m as areaSteps does
+  const line = (width) => { const pts = Array.from({ length: 401 }, (_, i) => ({ x: 80 * Math.sin(i / 400 * 2.4), z: 80 - 80 * Math.cos(i / 400 * 2.4) })), t = { kind: 'mtb', width, pts, samples: [] }; let s = 0; pts.forEach((p, i) => { if (i) s += Math.hypot(p.x - pts[i - 1].x, p.z - pts[i - 1].z); if (i % 3 === 0) t.samples.push({ ...p, s }); }); return t; };
+  const world = (t, slope = 0, built = 0) => ({ index: new TrailIndex([t]), features: { height: () => built }, height: (x, z) => slope * 80 * Math.atan2(x, 80 - z) }), at = (w, x, z) => World.prototype.poolAt.call(w, x, z);
+  try {
+    setWeather(1, 1);
+    for (const width of [1.3, 3.2]) {
+      const t = line(width), w = world(t), hw = width / 2, S = t.samples; let wet = 0, n = 0;
+      for (let i = 2; i < S.length - 2; i++) for (const lat of [-0.8, -0.45, -0.2, 0, 0.2, 0.45, 0.8]) {
+        const a = S[i - 1], b = S[i + 1], L = Math.hypot(b.x - a.x, b.z - a.z), dx = (b.x - a.x) / L, dz = (b.z - a.z) / L, l = lat * hw, got = at(w, S[i].x - dz * l, S[i].z + dx * l);
+        const want = Math.min(1, Math.max(0, (puddleLevel(puddleDeep(S[i].s), rutSide(l, hw)) - RAIN.PUDDLE.SHORE) / 0.12)); assert.ok(Math.abs(got - want) < 0.06, `${got} for ${want} at ${S[i].s.toFixed(1)} m, ${l.toFixed(2)} to the side`); n++; if (got > 0) wet++;
+      }
+      assert.ok(wet > n * 0.08 && wet < n * 0.5, `${wet} of ${n}`);
+      assert.ok(S.every((p) => at(world(t, 0, 0.5), p.x, p.z) === 0), 'none on a jump'); assert.ok(at(w, S[20].x + 40, S[20].z + 40) === 0, 'none off the trail');
+      const rut = width > 2 ? hw * 0.45 : 0, up = S.slice(2, -2).map((p) => { const r = Math.hypot(p.x, 80 - p.z), k = 1 + rut / r; return { x: p.x * k, z: 80 - (80 - p.z) * k }; }), steep = up.filter((p) => at(world(t, 0.5), p.x, p.z) > 0).length, level = up.filter((p) => at(w, p.x, p.z) > 0).length;
+      if (width > 2) assert.ok(S.every((p) => at(w, p.x, p.z) === 0), 'a wide trail is dry between its two ruts'); assert.ok(level > up.length * 0.15 && steep < level * 0.4, `${steep} on a trail that climbs, ${level} were it level`);
+    }
+    setWeather(0, 0); const t = line(1.3), w = world(t); assert.ok(t.samples.every((p) => at(w, p.x, p.z) === 0), 'dry: no water');
+  } finally { WET.set(was); }
+  // the shader's own words for how deep a rut is, run here
+  const body = PUDDLE_PARS.match(/float puddleDeep\(float al\) \{ return ([^;]+); \}/)[1], glsl = new Function('al', 'sin', `return ${body}`); for (let al = 0; al < 4000; al += 7.3) assert.ok(Math.abs(glsl(al, Math.sin) - puddleDeep(al)) < 1e-9);
+  const code = await src('world.js'); assert.match(code, /rutD = min\(d1, mix\(9\.0, d2, wide\)\) \/ \(hw \* mix\(0\.8, 0\.45, wide\)\)/); assert.match(code, /float deep = puddleDeep\(al\)/);
 });

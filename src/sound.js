@@ -253,6 +253,8 @@ export class Sound {
   }
   // the tyres slapping the dirt on a landing (the thud itself comes from thud())
   slap(impact = 3) { this.burst(Math.min(0.5, 0.08 + impact * 0.035), 1400 + impact * 60, 1.2, 0.09 + Math.min(0.08, impact * 0.008)); }
+  // wheels through a puddle: a slap of water and the hiss of what falls back
+  splash(k = 0.5) { this.burst(0.05 + 0.16 * k, 620 + 260 * Math.random(), 0.8, 0.16, 'lowpass'); this.burst(0.02 + 0.05 * k, 3400 + 900 * Math.random(), 0.9, 0.24); }
   chime(good = true) {
     if (!this.live()) return;
     const c = this.ctx;

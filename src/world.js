@@ -30,7 +30,7 @@ import { loadPeaks, PEAKS } from './peaks.js';
 import { photoGlsl, photoAlbedo, srgbToLinear } from './phototrue.js';
 import { RIBS_MAP } from './farslope.js';
 import { SLENDER, sidesOf, slender } from './slender.js';
-import { WET_U, WET_PARS, WET_SKY, WET_SHEEN, RAIN, wettenAs } from './rain.js';
+import { WET_U, WET_PARS, WET_SKY, WET_SHEEN, PUDDLE_PARS, RAIN, WET, puddleLevel, puddleDeep, rutSide, wettenAs } from './rain.js';
 import { MEADOW_U, EARTH_U, earthHue, meadow, coverOf, LITTER, meadowHue, COVER_PARS, COVER_MAP, GRAIN_MAP, COVER_BUMP, LITTER_K, LITTER_MAP, groundLights } from './groundcover.js';
 import { Forest, FOREST } from './forest.js';
 import { CLIFF_PARS, CLIFF_MAP, UNBLUE_MAP } from './cliff.js';
@@ -413,7 +413,7 @@ export function trailMaterial() {
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
         varying vec3 vTrl; varying vec2 vTg; varying vec2 vWay; uniform vec3 soilK; uniform float turfy; uniform sampler2D swardMap;
         float tPud = 0.0, wetFlat = 1.0; vec2 tQ = vec2(0.0);
-        ${WET_PARS}
+        ${WET_PARS}${PUDDLE_PARS}
         float th(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float tn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
           return mix(mix(th(i), th(i + vec2(1, 0)), f.x), mix(th(i + vec2(0, 1)), th(i + vec2(1, 1)), f.x), f.y); }`)
@@ -458,16 +458,17 @@ export function trailMaterial() {
           // rain: darker wet dirt; the riding line's ruts hold puddles (patchy, along the line)
           diffuseColor.rgb *= 1.0 - ${(1 - RAIN.DARK).toFixed(2)} * wetP.x;
           if (wetP.x > 0.0) {
-          float pn = tn(vec2(al * 0.16, lat * 0.7 + 3.1)) * 0.7 + tn(q * vec2(0.9, 1.6)) * 0.3;
-          float rut = 1.0 - smoothstep(hw * 0.35, hw * 0.75, abs(lat - wob));
-          tPud = wetP.x * smoothstep(${RAIN.PUDDLE[0].toFixed(2)}, ${RAIN.PUDDLE[1].toFixed(2)}, pn) * rut * (1.0 - smoothstep(0.75, 1.0, edge));
+          float deep = puddleDeep(al), rutD = min(d1, mix(9.0, d2, wide)) / (hw * mix(0.8, 0.45, wide));
+          float lvl = puddleLevel(deep, rutD, (e1.r - 0.45) * 0.2 + (e2.g - 0.5) * 0.24 * near, (vec4(normalize(vNormal), 0.0) * viewMatrix).y), shoreW = ${RAIN.PUDDLE.HALF.toFixed(3)} * (1.0 + calm);
+          tPud = wetP.x * smoothstep(${RAIN.PUDDLE.SHORE.toFixed(3)} - shoreW, ${RAIN.PUDDLE.SHORE.toFixed(3)} + shoreW, lvl) * (1.0 - smoothstep(0.75, 1.0, edge));
+          diffuseColor.rgb *= 1.0 - wetP.x * ${RAIN.PUDDLE.SOAK.toFixed(2)} * smoothstep(${(RAIN.PUDDLE.SHORE - RAIN.PUDDLE.RIM).toFixed(3)}, ${RAIN.PUDDLE.SHORE.toFixed(3)}, lvl);   // soaked round it
           }
           tQ = q;
         }`)
       .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
         // standing water is flat: its normal is the world's up (in view space), rippled by raindrops
         if (tPud > 0.01) {
-          vec2 rg = wetRings(tQ) * 0.35;
+          vec2 rg = wetRings(tQ) * 0.22;
           vec3 up = normalize((viewMatrix * vec4(-rg.x, 1.0, -rg.y, 0.0)).xyz);
           normal = normalize(mix(normal, up, smoothstep(0.0, 0.5, tPud)));
         }`)
@@ -475,17 +476,17 @@ export function trailMaterial() {
         wetFlat = smoothstep(0.75, 0.95, (vec4(normal, 0.0) * viewMatrix).y);
         // a puddle: dark muddy water under a mirror of the sky (fresnel, much stronger than the wet film)
         if (tPud > 0.01) {
-          float ndvP = dot(normal, normalize(vViewPosition)), pk = smoothstep(0.0, 0.5, tPud);
-          // muddy water under a mirror that's mostly the forest and banks round it, not open sky: kept dim
-          vec3 pw = outgoingLight * 0.4;
-          outgoingLight = mix(outgoingLight, mix(pw, wetSky * 0.55, clamp(0.08 + wetFres(ndvP) * 0.7, 0.0, 0.6)), pk);
+          vec3 toEye = normalize(vViewPosition); float pk = smoothstep(0.0, 0.5, tPud);
+          // muddy water under a mirror: the trees round it (as many as there are here, vWay.x), and the sky over them
+          vec3 mr = (vec4(reflect(-toEye, normal), 0.0) * viewMatrix).xyz;
+          outgoingLight = mix(outgoingLight, mix(outgoingLight * 0.6, mirrored(normalize(vec3(mr.x, max(mr.y, 0.0), mr.z)), vWay.x, wetSky), wetFres(dot(normal, toEye))), pk);
           wetFlat *= 1.0 - pk;
         }
         ${WET_SHEEN}
         #include <opaque_fragment>`);
     slender(sh, SLENDER.TRAIL);
   };
-  m.customProgramCacheKey = () => 'dirtline-trail11';
+  m.customProgramCacheKey = () => 'dirtline-trail12';
   return m;
 }
 
@@ -1530,6 +1531,20 @@ export class World {
     C.needsUpdate = R.needsUpdate = true;
   }
   // which way each vertex goes when the trail is drawn wider far off (src/slender.js); trails of several widths may share a mesh
+  // is there a puddle at (x, z)? 0: none, up to 1: right in it. The same sums as the trail's shader (less the grain of its shore)
+  poolAt(x, z) {
+    if (!(WET[0] > 0.5)) return 0;
+    const n = this.index.nearest(x, z, 3, (t) => t.kind !== 'run' && t.samples), S = n && n.trail.samples; if (!S || S.length < 2 || this.features.height(x, z) > JUMP.RIB[0]) return 0;
+    const hw = Math.max(n.trail.width / 2, 0.3); if (n.dist > hw * 0.9) return 0;
+    let at = 1, u = 0, d = Infinity;
+    for (let i = 1; i < S.length; i++) {
+      const a = S[i - 1], ex = S[i].x - a.x, ez = S[i].z - a.z, k = Math.min(1, Math.max(0, ((x - a.x) * ex + (z - a.z) * ez) / (ex * ex + ez * ez || 1))), q = (x - a.x - ex * k) ** 2 + (z - a.z - ez * k) ** 2;
+      if (q < d) { d = q; at = i; u = k; }
+    }
+    const a = S[at - 1], b = S[at], L = Math.hypot(b.x - a.x, b.z - a.z) || 1, dx = (b.x - a.x) / L, dz = (b.z - a.z) / L, g = (this.height(x + dx, z + dz) - this.height(x - dx, z - dz)) / 2;
+    const over = puddleLevel(puddleDeep(a.s + (b.s - a.s) * u), rutSide((z - a.z) * dx - (x - a.x) * dz, hw), 0, 1 / Math.hypot(1, g)) - RAIN.PUDDLE.SHORE;
+    return Math.min(1, Math.max(0, over / 0.12));
+  }
   lean(g, pos, trl) {
     const n = g.userData.across, S = new Float32Array(pos.length / 3 * 4);
     for (let i = 0; i < pos.length / 3; i += n) { const w = trl[(i + n - 1) * 3], share = []; for (let q = 0; q < n; q++) share.push(Math.abs(trl[(i + q) * 3]) / w); S.set(sidesOf(pos.slice(i * 3, (i + n) * 3), share), i * 4); }
