@@ -108,6 +108,20 @@ test('the broadleaf forks like a tree: the trunk narrows to the top without a br
   let last = Infinity; for (const y of [0.55, F.Y, top]) { const ring = bark.filter((q) => Math.abs(q.y - y) < 1e-6); const cx = y === top ? LOBES[0][0] : 0, cz = y === top ? LOBES[0][2] : 0, r = Math.min(...ring.map((q) => Math.hypot(q.x - cx, q.z - cz))); assert.ok(ring.length && r < last, `ring at ${y}: ${r}`); last = r; }
 });
 
+test('bark: the furrows run on over every joint of a trunk, and a spruce is dark inside with lighter tips', () => {
+  for (const [name, g, joints] of [['broadHero', G.broadHero, [0.55, LEAFY.FORK.Y]], ['coniferHero', G.coniferHero, [0.55]]]) for (const y of joints) {
+    // the pieces below and above meet corner to corner: each corner must be at the same place in the pattern round the trunk
+    const at = new Map(); for (const q of verts(g)) if (q.k === -1 && Math.abs(q.y - y) < 1e-6) { const k = `${q.x.toFixed(3)},${q.z.toFixed(3)}`; at.set(k, [...(at.get(k) || []), q.u]); }
+    assert.ok(at.size >= 5, `${name} at ${y}: ${at.size} corners`);
+    const seam = [...at.values()].filter((u) => Math.max(...u) - Math.min(...u) > 1e-3);
+    assert.ok(seam.length <= 1, `${name} at ${y}: ${seam.length} corners break the pattern (one may: where it closes round the back)`);
+  }
+  const g = G.coniferHero, c = g.attributes.color, light = (i) => 0.2126 * c.getX(i) + 0.7152 * c.getY(i) + 0.0722 * c.getZ(i), inn = [], out = [];
+  verts(g).forEach((q, i) => { if (q.k === 1) (Math.hypot(q.x, q.z) < 0.1 ? inn : Math.hypot(q.x, q.z) > 0.8 ? out : []).push(light(i)); if (q.k === 1) assert.ok(c.getY(i) > c.getX(i) && c.getX(i) > c.getZ(i) * 0.8, 'green, neither yellow nor blue'); });
+  const mean = (a) => a.reduce((t, v) => t + v, 0) / a.length, k = mean(out) / mean(inn);
+  assert.ok(k > 3 && k < 8, `the tips are ${k.toFixed(1)} times as light as the inside`);
+});
+
 test('leaf sprays: unit directions, spread round the lobe', () => {
   const D = sphereDirs(11);
   for (const d of D) assert.ok(Math.abs(Math.hypot(...d) - 1) < 1e-9);

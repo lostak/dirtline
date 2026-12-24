@@ -193,10 +193,11 @@ export class Leaves {
   constructor() { this.pos = []; this.nor = []; this.col = []; this.fol = []; }
   get tris() { return this.pos.length / 9; }
   v(p, n, c, f) { this.pos.push(p[0], p[1], p[2]); const l = Math.hypot(n[0], n[1], n[2]) || 1; this.nor.push(n[0] / l, n[1] / l, n[2] / l); this.col.push(c[0], c[1], c[2]); this.fol.push(f[0], f[1], f[2]); }
-  // a cone or tube of n sides from (y0, r0) up to (y1, r1), solid. r1 0: a point
+  // a cone or tube of n sides from (y0, r0) up to (y1, r1), solid. r1 0: a point. bark: the thickness its bark is wrapped
+  // round (0: not bark); the same for pieces that follow one another, or the pattern breaks off at the joint
   tube(n, x0, y0, z0, r0, x1, y1, z1, r1, c0, c1, turn = 0, bark = 0) {
     const ring = (k, x, y, z, r) => { const a = turn + (k / n) * Math.PI * 2; return [x + Math.cos(a) * r, y, z + Math.sin(a) * r]; };
-    const F = (k, y) => [bark ? (k / n) * 6.28 * Math.max(r0, 0.12) : 0, bark ? y : 0, bark ? -1 : 0];
+    const F = (k, y) => [bark ? (k / n) * 6.28 * Math.max(bark, 0.12) : 0, bark ? y : 0, bark ? -1 : 0];
     for (let k = 0; k < n; k++) {
       const a0 = turn + (k / n) * Math.PI * 2, a1 = turn + ((k + 1) / n) * Math.PI * 2, n0 = [Math.cos(a0), 0.15, Math.sin(a0)], n1 = [Math.cos(a1), 0.15, Math.sin(a1)];
       const A = ring(k, x0, y0, z0, r0), B = ring(k + 1, x0, y0, z0, r0), C = ring(k, x1, y1, z1, r1), D = ring(k + 1, x1, y1, z1, r1);
@@ -268,8 +269,8 @@ const golden = Math.PI * (3 - Math.sqrt(5));
 // a trunk h m tall, r0 -> r1; with enough sides to show it, flared at the roots
 function trunk(L, n, r0, h, r1, dark, light) {
   if (!n) return;
-  if (n < 5) { L.tube(n, 0, 0, 0, r0, 0, h, 0, r1, dark, light, 0, 1); return; }
-  L.tube(n, 0, -0.1, 0, r0 * 1.75, 0, 0.55, 0, r0, dark, dark, 0, 1); L.tube(n, 0, 0.55, 0, r0, 0, h, 0, r1, dark, light, 0, 1);
+  if (n < 5) { L.tube(n, 0, 0, 0, r0, 0, h, 0, r1, dark, light, 0, r0); return; }
+  L.tube(n, 0, -0.1, 0, r0 * 1.75, 0, 0.55, 0, r0, dark, dark, 0, r0); L.tube(n, 0, 0.55, 0, r0, 0, h, 0, r1, dark, light, 0, r0);
 }
 
 // The spruce, scale 1: a bare lower trunk (the shaded lower branches of a forest tree die off), then a slim
@@ -279,7 +280,7 @@ export const spruceRadius = (y) => (y < SPRUCE.BASE || y > SPRUCE.TOP ? 0 : SPRU
 // whorls, sides per whorl, arching boughs on the lowest `droop` whorls
 export function spruce(whorls, sides, droop, trunkSides = 4, core = 5) {
   const L = new Leaves(), { BASE, TOP, R } = SPRUCE, H = TOP - BASE;
-  const bark = lin('#85705c'), barkDark = lin('#5e4d3e'), deep = lin('#16240f'), inner = lin('#33492e'), outer = lin('#5a7248');
+  const bark = lin('#85705c'), barkDark = lin('#5e4d3e'), deep = lin('#121c10'), inner = lin('#1f2f22'), outer = lin('#52664a');
   trunk(L, trunkSides, SPRUCE.TRUNK, BASE + 1.8, 0.13, barkDark, bark);
   if (core) L.tube(core, 0, BASE + 1.1, 0, R * 0.2, 0, TOP - 1.2, 0, 0, deep, inner, 0.4);
   for (let i = 0; i < whorls; i++) {
@@ -300,13 +301,13 @@ export function pine(tufts, cards, limbs, size = 1, trunkSides = 4) {
   const L = new Leaves(), { BASE, TOP } = PINE, H = TOP - BASE, heart = [0, BASE + H * 0.35, 0];
   const bark = lin('#ab8a70'), barkDark = lin('#735646'), inner = lin('#33452b'), outer = lin('#61764a');
   trunk(L, trunkSides, PINE.TRUNK, BASE + H * 0.45, 0.13, barkDark, bark);
-  if (trunkSides) L.tube(3, 0, BASE + H * 0.45, 0, 0.13, 0, TOP - 0.7, 0, 0, bark, barkDark, 0.3, 1);
+  if (trunkSides) L.tube(3, 0, BASE + H * 0.45, 0, 0.13, 0, TOP - 0.7, 0, 0, bark, barkDark, 0.3, PINE.TRUNK);
   for (let i = 0; i < tufts; i++) {
     // the last one is the tip, the others spiral up, every third close to the trunk; flat clouds of needles, wider than high
     const last = i === tufts - 1, t = (i + 0.35) / tufts, r = (0.68 + 0.4 * hash(i, 33)) * size * (last ? 0.8 : 1.1 - 0.35 * t), h = r * (last ? 0.95 : 0.64 + 0.24 * hash(i, 45));
     const y = last ? TOP - h * 1.35 : BASE + 0.35 + (H - 1.7) * t + (hash(i, 34) - 0.5) * 0.7, out = last ? 0 : Math.max(0.12, pineRadius(y) - r * 0.72) * (i % 3 === 2 ? 0.3 : 0.7 + 0.45 * hash(i, 46)), a = i * golden + hash(i, 35) * 0.5;
     const c = [Math.cos(a) * out, y, Math.sin(a) * out], lift = 0.78 + 0.34 * t + (hash(i, 36) - 0.5) * 0.16;
-    if (i < limbs) L.tube(3, 0, y - 0.5 - out * 0.22, 0, 0.065, c[0] * 0.9, y - h * 0.5, c[2] * 0.9, 0.025, barkDark, barkDark, a, 1);
+    if (i < limbs) L.tube(3, 0, y - 0.5 - out * 0.22, 0, 0.065, c[0] * 0.9, y - h * 0.5, c[2] * 0.9, 0.025, barkDark, barkDark, a, 0.065);
     L.tuft(cards, c, r, h, a, inner.map((v) => v * lift), outer.map((v) => v * lift), heart, i);
   }
   return L.geometry();
@@ -335,10 +336,10 @@ export function leafyTree(cards, { lobes = LEAFY.LOBES.length, size = 1, trunkSi
   if (limbs) {
     const F = LEAFY.FORK, [tx, ty, tz] = LEAFY.LOBES[0];
     trunk(L, trunkSides, F.R[0], F.Y, F.R[1], barkDark, bark);
-    L.tube(trunkSides, 0, F.Y, 0, F.R[1], tx, ty - 0.2, tz, 0.03, bark, barkDark, 0, 1);
+    L.tube(trunkSides, 0, F.Y, 0, F.R[1], tx, ty - 0.2, tz, 0.03, bark, barkDark, 0, F.R[0]);
     for (const [i, y0] of F.LIMBS) {
       const [x, y, z] = LEAFY.LOBES[i], r = F.R[1] * 0.68, k = 0.5, ky = y0 + (y - y0) * 0.36;
-      L.tube(3, 0, y0 - 0.12, 0, r, x * k, ky, z * k, r * 0.68, bark, bark, i, 1); L.tube(3, x * k, ky, z * k, r * 0.68, x * 0.85, y + 0.1, z * 0.85, 0.02, bark, barkDark, i, 1);
+      L.tube(3, 0, y0 - 0.12, 0, r, x * k, ky, z * k, r * 0.68, bark, bark, i, r); L.tube(3, x * k, ky, z * k, r * 0.68, x * 0.85, y + 0.1, z * 0.85, 0.02, bark, barkDark, i, r);
     }
   } else trunk(L, trunkSides, 0.2, 5.6, 0.07, barkDark, bark);
   const tint = (p, k) => { const up = (p[1] - C[1]) / R[1]; return mixc(deep, up > 0 ? mixc(leaf, top, Math.min(1, up)) : leaf, clamp01(k)); };
@@ -506,12 +507,13 @@ export function wearFoliage(sh) {
         }
       #endif
       if (vFol.z < -0.5) {
-        // bark: plates and furrows running up the trunk, a little moss low down
+        // bark: long plates with dark furrows winding up between them, a little moss low down
         // (past BARK metres it is finer than a pixel: the plain mean of it)
         float bk = 0.5, bd = dot(vFogV, vFogV);
         if (bd < ${(BARK * BARK).toFixed(1)}) {
-          vec2 bp = vFol.xy * vec2(9.0, 1.7); bp.x += sin(vFol.y * 2.3) * 0.7;
-          bk = mix(fvn(bp) * 0.6 + fvn(bp * vec2(2.7, 3.1) + 5.0) * 0.4, 0.5, smoothstep(${(BARK * BARK * 0.3).toFixed(1)}, ${(BARK * BARK).toFixed(1)}, bd));
+          vec2 bp = vFol.xy * vec2(12.0, 0.75); bp.x += sin(vFol.y * 1.9) * 0.4;
+          float ba = abs(fvn(bp) * 2.0 - 1.0), bb = fvn(bp * vec2(1.9, 4.6) + 5.0);   // (a furrow where the first passes a half)
+          bk = mix(smoothstep(-0.12, 0.5, ba) * 0.5 + (bb - 0.5) * 0.6 + 0.2, 0.5, smoothstep(${(BARK * BARK * 0.3).toFixed(1)}, ${(BARK * BARK).toFixed(1)}, bd));
         }
         diffuseColor.rgb *= 0.5 + 0.95 * smoothstep(0.2, 0.8, bk);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.06, 0.085, 0.025), 0.55 * smoothstep(0.55, 0.8, bk) * (1.0 - smoothstep(0.2, 1.6, vFol.y)));

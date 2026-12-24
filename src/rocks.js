@@ -73,29 +73,65 @@ export function stoneLook(m, size = 1) {
   return m;
 }
 // A root: a tube along x (thick end at -x), scaled to its length and thickness; the shader bends it, thins it and takes
-// its ends down into the soil exactly as the bump the tyres feel does (src/detail.js itemHeight). Worn pale on top, where
-// tyres polish it; bark and dirt lower down.
+// its ends down into the soil exactly as the bump the tyres feel does (src/detail.js itemHeight). LOOKS.FLAT: its width
+// against its height, as wide as the bump is at half its height. Two or three thin feeders split off it and wander away
+// over the dirt ([where, to which side, how far along] in FEED): too thin to feel, and only drawn.
+export const ROOT_LOOK = { FLAT: 0.74, KNOB: 0.16, FEED: [[-0.2, 1, 0.3], [0.02, -1, 0.34], [0.16, 1, 0.26]], THIN: 0.3, AWAY: 0.55, FAR: [4, 7.5] };
 export function rootGeometry() {
-  const g = new THREE.CylinderGeometry(1, 1, 1, 6, 14, true).rotateZ(Math.PI / 2), P = g.attributes.position, col = new Float32Array(P.count * 3);
-  for (let i = 0; i < P.count; i++) {
-    const x = P.getX(i), y = P.getY(i), z = P.getZ(i), h = Math.sin(Math.round(x * 14) * 12.9898 + Math.round(Math.atan2(y, z) * 2) * 78.233) * 43758.5453, n = h - Math.floor(h), k = 0.9 + n * 0.22;
-    P.setY(i, y * k); P.setZ(i, z * k);
-    const v = 0.5 + 0.75 * Math.max(0, y) + (n - 0.5) * 0.25; col[i * 3] = v; col[i * 3 + 1] = v * 0.97; col[i * 3 + 2] = v * 0.92;
-  }
-  g.computeVertexNormals(); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  const pos = [], side = [], idx = [], ring = (n, x, r, feed) => { for (let j = 0; j < n; j++) { const a = (j / n) * Math.PI * 2; pos.push(x, Math.sin(a) * r, Math.cos(a) * r); side.push(...feed); } };
+  const tube = (n, segs, x0, x1, r, feed) => {
+    const o = pos.length / 3; for (let i = 0; i <= segs; i++) ring(n, x0 + (x1 - x0) * (i / segs), r, feed(i / segs));
+    for (let i = 0; i < segs; i++) for (let j = 0; j < n; j++) { const p = o + i * n + j, q = o + i * n + (j + 1) % n; idx.push(p, p + n, q, q, p + n, q + n); }
+  };
+  tube(6, 18, -0.5, 0.5, 1, () => [0, 0]);
+  for (const [at, s, l] of ROOT_LOOK.FEED) tube(3, 5, at, at + l, ROOT_LOOK.THIN, (k) => [s, k]);
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aFeed', new THREE.Float32BufferAttribute(side, 2)); g.setIndex(idx); g.computeVertexNormals();
   return g;
 }
-// aRoot: bow and wave against the thickness, thinning, the diving ends' share of the length
+// aRoot: bow and wave against the thickness, thinning, the diving ends' share of the length. aRootY: how the ground curves
+// along it, against the thickness (at t = 1/2 it lies a quarter of this higher than a straight line)
 export const rootShape = (it, o, k) => { o[k] = (it.bow || 0) / it.th; o[k + 1] = (it.wave || 0) / it.th; o[k + 2] = it.thin || 0; o[k + 3] = ROOT_DIVE / it.len; };
+// how a root lies: the ground's rise along it (m a metre) and its curve (m at t = 1, from ends a and b, at t = -ENDS and ENDS)
+export const ENDS = 0.4;
+export const rootLie = (len, y, a, b) => [(b - a) / (2 * ENDS * len), ((a + b) / 2 - y) / (ENDS * ENDS)];
 export const ROOT_GLSL = `
-  { float t = position.x, in_ = min(min(1.0, (0.5 - abs(t)) / aRoot.w), max(0.0, ${ROOTS.OUT.toFixed(3)} + ${ROOTS.SWING.toFixed(3)} * sin(t * ${(ROOT_DIVE * 6.2832 / ROOTS.WAVE).toFixed(4)} / aRoot.w + aRoot.x + aRoot.y)));
+  { float t = position.x, rl = length(instanceMatrix[0].xyz), rt = length(instanceMatrix[2].xyz), seedR = aRoot.x + aRoot.y,
+      in_ = min(min(1.0, (0.5 - abs(t)) / aRoot.w), max(0.0, ${ROOTS.OUT.toFixed(3)} + ${ROOTS.SWING.toFixed(3)} * sin(t * ${(ROOT_DIVE * 6.2832 / ROOTS.WAVE).toFixed(4)} / aRoot.w + aRoot.x + aRoot.y)));
+    vRoot = vec4(t * rl, position.z, position.y, seedR);
+    float knob = sin(t * rl * 9.0 + seedR * 3.0) * 0.6 + sin(t * rl * 21.0 + seedR) * 0.4;
     transformed.yz *= (1.0 - aRoot.z * t) * (0.4 + 0.6 * in_);
+    transformed.z *= ${ROOT_LOOK.FLAT.toFixed(2)} * (1.0 + knob * ${ROOT_LOOK.KNOB.toFixed(2)});
     transformed.y -= (1.0 - in_) * 0.75;
-    transformed.z += aRoot.x * 4.0 * t * t + aRoot.y * sin(t * 6.2832); }`;
+    { float e = 1.0 - min(1.0, (0.5 - abs(t)) / aRoot.w); transformed.y -= e * e * (0.5 + 0.05 / rt); }   // (and its very ends well under, turf lies lower than the trail)
+    transformed.z += aRoot.x * 4.0 * t * t + aRoot.y * sin(t * 6.2832) + sin(t * rl * 5.3 + seedR * 2.0) * 0.2;
+    if (aFeed.x != 0.0) {
+      // a feeder: from the root's side out over the dirt, wandering, thinner to its end, which goes under
+      // (gone past FAR metres, where it is thinner than a pixel and would come out as dots)
+      float k = aFeed.y, gone = smoothstep(${ROOT_LOOK.FAR.map((v) => v.toFixed(1)).join(', ')}, distance(cameraPosition, instanceMatrix[3].xyz)); vRoot.yz = position.zy / ${ROOT_LOOK.THIN.toFixed(2)};
+      transformed.yz = position.yz * min(1.0, 0.035 / rt * ${(1 / ROOT_LOOK.THIN).toFixed(2)}) * (1.0 - 0.55 * k) * (1.0 - gone);
+      transformed.y += 0.1 - 0.45 * k * k * k - gone * 0.6;
+      transformed.z += aRoot.x * 4.0 * t * t + aRoot.y * sin(t * 6.2832) + aFeed.x * (k * (0.6 + 0.4 * fract(seedR * 7.3)) * ${ROOT_LOOK.AWAY.toFixed(2)} + sin(k * 7.0 + seedR) * 0.04 * k) / rt;
+    }
+    transformed.y += aRootY * t * t; }`;
+// Worn pale and smooth on top, where tyres polish it; furrowed bark down its sides, dark with soil where it goes under
+export const ROOT_BARK = `
+  { float a = atan(vRoot.y, vRoot.z), up = vRoot.z;
+    vec2 bp = vec2(vRoot.x * 7.0 + vRoot.w * 13.0 + a * 0.6, a * 2.6);
+    float grain = rtN(bp), worn = smoothstep(0.35, 0.95, up) * smoothstep(0.3, 0.7, rtN(vec2(vRoot.x * 2.3 + vRoot.w * 5.0, 3.0)));
+    float crack = smoothstep(0.0, 0.3, abs(rtN(bp * vec2(1.0, 1.9) + 7.0) * 2.0 - 1.0));
+    diffuseColor.rgb *= mix(0.3, 1.0, smoothstep(-0.25, 0.65, up)) * mix(0.62 + 0.55 * grain, 1.0, worn * 0.7) * mix(0.55 + 0.45 * crack, 1.0, worn * 0.6);
+    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.2 + vec3(0.055, 0.045, 0.033), worn); }`;
 function rootMaterial() {
-  const m = wettenAs(new THREE.MeshLambertMaterial({ color: '#75624e', vertexColors: true }), 'wood'), was = m.onBeforeCompile, key = m.customProgramCacheKey;
-  m.onBeforeCompile = (sh, r) => { was.call(m, sh, r); sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aRoot;').replace('#include <begin_vertex>', '#include <begin_vertex>' + ROOT_GLSL); };
-  m.customProgramCacheKey = () => key.call(m) + '-root';
+  const m = wettenAs(new THREE.MeshLambertMaterial({ color: '#7d6a57' }), 'wood'), was = m.onBeforeCompile, key = m.customProgramCacheKey;
+  m.onBeforeCompile = (sh, r) => {
+    was.call(m, sh, r);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aRoot; attribute float aRootY; attribute vec2 aFeed; varying vec4 vRoot;').replace('#include <begin_vertex>', '#include <begin_vertex>' + ROOT_GLSL);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+varying vec4 vRoot;
+float rtH(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
+float rtN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(rtH(i), rtH(i + vec2(1, 0)), f.x), mix(rtH(i + vec2(0, 1)), rtH(i + vec2(1, 1)), f.x), f.y); }`).replace('#include <color_fragment>', '#include <color_fragment>' + ROOT_BARK);
+  };
+  m.customProgramCacheKey = () => key.call(m) + '-root2';
   return m;
 }
 
@@ -113,7 +149,7 @@ const nearer = (m) => {
 };
 
 // the turn that lays a stone on a slope: how far the ground falls over d metres along x and along z (45 degrees at most)
-const LIE_UP = new THREE.Vector3(0, 1, 0), LIE_N = new THREE.Vector3();
+const FWD = new THREE.Vector3(0, 0, 1), LIE_UP = new THREE.Vector3(0, 1, 0), LIE_N = new THREE.Vector3();
 export function lie(q, fx, fz, d) { const k = Math.min(1, d / Math.max(1e-9, Math.hypot(fx, fz))); return q.setFromUnitVectors(LIE_UP, LIE_N.set(fx * k, d, fz * k).normalize()); }
 
 export class TrailDetailView {
@@ -124,6 +160,7 @@ export class TrailDetailView {
     this.rocks = new THREE.InstancedMesh(rockGeometry(), mat, 4000);
     this.roots = new THREE.InstancedMesh(rootGeometry(), nearer(rootMaterial()), 2500);
     this.shape = new THREE.InstancedBufferAttribute(new Float32Array(2500 * 4), 4); this.shape.setUsage(THREE.DynamicDrawUsage); this.roots.geometry.setAttribute('aRoot', this.shape);
+    this.curve = new THREE.InstancedBufferAttribute(new Float32Array(2500), 1); this.curve.setUsage(THREE.DynamicDrawUsage); this.roots.geometry.setAttribute('aRootY', this.curve);
     for (const im of [this.rocks, this.roots]) {
       im.count = 0; im.frustumCulled = false; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       root.add(im);
@@ -155,13 +192,15 @@ export class TrailDetailView {
         c.setRGB(...stoneColor(tint(it.x, it.z), it.tone)); this.rocks.setColorAt(nr, c); nr++;
       } else {
         if (nt >= this.roots.instanceMatrix.count) continue;
-        q.setFromAxisAngle(up, -Math.atan2(it.dz, it.dx));
+        // lying along the ground, down its slope and over its curve: a level one stood out of a bank at one end
+        const e = it.len * ENDS, [rise, curve] = rootLie(it.len, y, base(it.x - it.dx * e, it.z - it.dz * e), base(it.x + it.dx * e, it.z + it.dz * e));
+        q.setFromAxisAngle(up, -Math.atan2(it.dz, it.dx)).multiply(tip.setFromAxisAngle(FWD, Math.atan(rise))); this.curve.array[nt] = curve / it.th;
         s.set(it.len, it.th, it.th); p.set(it.x, y - it.th * 0.15, it.z);
         m.compose(p, q, s); this.roots.setMatrixAt(nt, m); rootShape(it, this.shape.array, nt * 4); const v = 0.72 + it.tone * 0.5; c.setRGB(v, v, v); this.roots.setColorAt(nt, c); nt++;
       }
     }
     this.rocks.count = nr; this.roots.count = nt;
-    this.rocks.instanceMatrix.needsUpdate = true; this.rocks.instanceColor.needsUpdate = true; this.roots.instanceMatrix.needsUpdate = this.shape.needsUpdate = true; if (this.roots.instanceColor) this.roots.instanceColor.needsUpdate = true;
+    this.rocks.instanceMatrix.needsUpdate = true; this.rocks.instanceColor.needsUpdate = true; this.roots.instanceMatrix.needsUpdate = this.shape.needsUpdate = this.curve.needsUpdate = true; if (this.roots.instanceColor) this.roots.instanceColor.needsUpdate = true;
     this.shown = nr + nt; this.lying = lying; this.turn++;
   }
   dispose() { for (const im of [this.rocks, this.roots]) { this.root.remove(im); im.geometry.dispose(); im.material.dispose(); im.dispose(); } }
