@@ -48,7 +48,10 @@ const storeFor = (z, frame) => {
 
 let painting = Promise.resolve();
 let reading = 0;   // height tiles being read now
-const breath = async () => { do await new Promise((r) => setTimeout(r)); while (reading); };   // what came meanwhile goes first, a ride's ground all of it
+// a break in the painting: what came meanwhile goes first, a ride's ground all of it. (By message: timers in a row are held back.) The
+// start waits for the leaves, so the other painters, half a second each on a phone, come after them (LATER)
+const turn = new MessageChannel(), breath = async () => { do await new Promise((r) => { turn.port1.onmessage = r; turn.port2.postMessage(0); }); while (reading); };
+const LATER = new Set(['sward', 'rock', 'clouds', 'floor', 'ribs', 'cards', 'tar']);
 async function fetchBitmap(url, ms) {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), ms);
@@ -87,6 +90,7 @@ async function decodeHeights(buf) {
 
 self.onmessage = async (e) => {
   const m = e.data;
+  if (LATER.has(m.kind)) await painting;
   try {
     if (m.kind === 'height') {
       const { heights: h, mended } = await loadHeights(m.url, (url, ms) => (m.png && url === m.url ? readHeights(m.png) : fetchHeights(url, ms)), m);   // png: it came ahead (src/loader.js)

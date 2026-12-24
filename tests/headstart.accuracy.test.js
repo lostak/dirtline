@@ -73,5 +73,17 @@ test('the leaves are painted a piece at a time, so the ground of a return visit,
   const it = foliageSteps(), times = []; let r, t = performance.now(); do { r = it.next(); const n = performance.now(); times.push(n - t); t = n; } while (!r.done);
   const all = times.reduce((a, b) => a + b, 0); assert.ok(times.length > 25 && Math.max(...times) < all * 0.3, `${times.length} pieces, the longest ${Math.max(...times).toFixed(0)} of ${all.toFixed(0)} ms`);
   const L = foliageLevels(); r.value.forEach((l, i) => assert.deepEqual(l.data, L[i].data));
-  assert.match(readFileSync(new URL('../src/tiles.worker.js', import.meta.url), 'utf8'), /while \(!r\.done\) \{ await breath\(\); r = it\.next\(\); \}/);
+});
+
+test('the tile worker: a ride\'s ground first, then the leaves the start waits for, then the other painting', async () => {
+  const was = globalThis.self, C = globalThis.MessageChannel, out = []; let done;
+  globalThis.MessageChannel = class { constructor() { this.port1 = {}; this.port2 = { postMessage: () => setImmediate(() => this.port1.onmessage()) }; } };   // (Node's own drains itself before anything else gets a turn; a browser's does not)
+  const all = new Promise((r) => { done = r; }); globalThis.self = { postMessage: (m) => { out.push([m.id, m.ok, m.error]); if (out.length === 5) done(); } };
+  try {
+    await import('../src/tiles.worker.js'); const say = (m) => globalThis.self.onmessage({ data: m }), c = tileAt(makeFrame(FUN_START.lat, FUN_START.lon), 14, 0, 0);
+    say({ id: 'leaves', kind: 'leaves', pines: false, desert: false }); say({ id: 'rock', kind: 'rock' }); say({ id: 'floor', kind: 'floor' });
+    for (let i = 0; i < 3; i++) await new Promise((r) => setImmediate(r));   // (it is painting by now)
+    for (const k of [0, 1]) say({ id: `ground ${k}`, kind: 'height', z: 14, tx: c.tx + k, ty: c.ty, url: tileUrl(TERRAIN_URL, 14, c.tx + k, c.ty), frame: { lat0: FUN_START.lat, lon0: FUN_START.lon } });
+    await all; assert.deepEqual(out.map((o) => o[0]), ['ground 0', 'ground 1', 'leaves', 'rock', 'floor']); assert.ok(out.every((o) => o[1]), JSON.stringify(out));
+  } finally { globalThis.MessageChannel = C; if (was === undefined) delete globalThis.self; else globalThis.self = was; }
 });
