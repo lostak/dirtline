@@ -4,6 +4,7 @@
 // litter, crumbly soil. The same detail gives a small height that bump-lights the ground, so a low sun rakes
 // across it. Only near the rider, on Medium and High (QUALITY.cover); the photo's own colour is kept on average.
 import { SWARD } from './sward-paint.js';
+import { FLOOR } from './floor-paint.js';
 export const COVER = {
   NEAR: [22, 65],        // m: full detail out to NEAR[0], gone by NEAR[1]
   VEG: [0.98, 1.08],     // green / max(red, blue) (linear) that reads as vegetation: a hue test, so pale dry grass counts
@@ -48,17 +49,29 @@ export const EARTH_U = { value: new Float32Array(MEADOW.SOIL.HUE) };
 export const meadow = ([r, g, b], hue = MEADOW.HUE) => { const l = r * 0.3 + g * 0.59 + b * 0.11; const p = paleOf(l); return [r, g, b].map((v, i) => p * (v + (l * hue[i] - v) * MEADOW.K)); };
 const c3 = (a) => `vec3(${a.map((v) => v.toFixed(3)).join(', ')})`;
 export const COVER_PARS = `
-  uniform vec3 meadowK; uniform vec3 earthK;
+  uniform vec3 meadowK; uniform vec3 earthK; uniform vec4 floorK;
 float gcH = 0.0; vec2 gcTree = vec2(1.0);
 `;
+// What lies there (src/floor-paint.js): needles, or leaves where the trees round the rider are broad-leaved (FLOOR_U: that
+// share, and the colour of the leaves), in drifts of their own where both grow. K: how strongly the paint shows
+export const LYING = { K: 1.75, WHOLE: 0.78, FAR: [30, 75], PATCH: 0.7, BARE: [0.3, 0.52], TAN: [0.245, 0.15, 0.075], RUST: [0.2, 0.092, 0.042], GUM: [0.21, 0.155, 0.105], TWIG: [0.2, 0.17, 0.135] };
+// Dirt seen at a glancing angle (down a steep trail, most of all) was washed out into streaks: the texture's softer copies
+// are picked by how far apart two pixels are the long way. This leans back towards the short way, by as much as MOST copies
+// (more would glitter as you ride). p: metres on the ground; costs no look-up, unlike filtering the texture along the view
+export const GLANCE = { SHARE: 0.55, MOST: 0.9 };
+export const keenAt = (long, short) => -Math.min(GLANCE.MOST, Math.max(0, GLANCE.SHARE * Math.log2(Math.max(long, 1e-6) / Math.max(short, 1e-6))));
+export const KEEN = (p) => `-min(${GLANCE.MOST.toFixed(2)}, ${GLANCE.SHARE.toFixed(2)} * abs(log2(max(length(dFdy(${p})), 1e-5) / max(length(dFdx(${p})), 1e-5))))`;
 // one look at the painted grain (src/sward-paint.js) per pixel, shared by every surface below; gone by FAR
-export const GRAIN = { FROM: 20, FAR: 60, K: 1.4, STRAW: [1.32, 1.08, 0.52], GREEN: [0.8, 1.04, 0.86], DRY: [1.2, 1.03, 0.78], THIN: 0.55 };
+export const GRAIN = { FROM: 20, FAR: 60, K: 1.4, STRAW: [1.32, 1.08, 0.52], GREEN: [0.8, 1.04, 0.86], DRY: [1.2, 1.03, 0.78], THIN: 0.55, CLUMP: 0.3 };
 const grain = (ch) => `(${(1 - GRAIN.K / 2).toFixed(2)} + ${GRAIN.K.toFixed(2)} * sw.${ch})`;     // averages 1
 export const GRAIN_MAP = `
+  float keen = ${KEEN('vWorldP.xz')};
   float swf = 1.0 - smoothstep(${GRAIN.FROM.toFixed(1)}, ${GRAIN.FAR.toFixed(1)}, camD); vec4 sw = vec4(0.5, 0.5, 0.5, 0.0);
-  if (swf > 0.0) sw = mix(sw, texture2D(swardMap, vWorldP.xz * ${(1 / SWARD.M).toFixed(5)}), swf);
+  // (none where the forest floor below covers it: that takes its own look, so a pixel needs one of the two)
+  if (swf > 0.0 && duffK < ${LYING.WHOLE.toFixed(2)}) sw = mix(sw, texture2D(swardMap, vWorldP.xz * ${(1 / SWARD.M).toFixed(5)}, keen), swf);
   // grass: lit blades over dark roots, green and sun-dried ones
-  #define GRASS_C(c) ((c) * ${grain('r')} * mix(${c3(GRAIN.GREEN)}, ${c3(GRAIN.DRY)}, clamp(sw.b * 0.7 + dn * 0.6 - 0.15, 0.0, 1.0)))
+  // (and in clumps a hand to a step wide, which still show where single blades are too fine to)
+  #define GRASS_C(c) ((c) * ${grain('r')} * mix(${(1 - GRAIN.CLUMP).toFixed(2)}, ${(1 + GRAIN.CLUMP).toFixed(2)}, smoothstep(0.32, 0.66, dn)) * mix(${c3(GRAIN.GREEN)}, ${c3(GRAIN.DRY)}, clamp(sw.b * 0.7 + dn * 0.6 - 0.15, 0.0, 1.0)))
   // open soil: crumbs and gravel, with thin dry grass over it in patches
   #define SOIL_C(c, l) mix(mix((c) * ${grain('g')}, vec3((l) * 1.15) * ${grain('g')}, sw.a * 0.6), (l) * ${c3(GRAIN.STRAW)} * ${grain('r')}, ${GRAIN.THIN.toFixed(2)} * smoothstep(0.42, 0.68, sw.r * 0.5 + dn * 0.55 - 0.02))
 `;
@@ -127,20 +140,35 @@ export const litterShare = (sky, woods = 0, dn = 0.5) => LITTER.K * Math.max(1 -
 // tufts on it are GRASS. (Further off the photo stays as it is: from there you do see the crowns.)
 export const SHADOWED = { LUM: [0.05, 0.016], K: 0.85, GRASS: [0.062, 0.088, 0.032] };
 export const shadowShare = (lum) => SHADOWED.K * (1 - sm(SHADOWED.LUM[1], SHADOWED.LUM[0], lum));
+export const RAGGED = { FAR: 90, IN: 0.32, ALL: 0.62, PATCH: 0.7 };
+export const ragged = (k, dn) => (k > 0 ? LITTER.K * sm(RAGGED.IN, RAGGED.ALL, k / LITTER.K + (dn - 0.5) * RAGGED.PATCH) : 0);
 // how much, worked out before COVER_MAP (which leaves out what this covers)
 export const LITTER_K = `gcTree = treeShade(vWorldP); float duffK = ${LITTER.K.toFixed(2)} * smoothstep(${LITTER.FROM.toFixed(2)}, ${LITTER.FULL.toFixed(2)}, gcTree.y);
         if (tsWoods > 0.0) duffK = max(duffK, ${LITTER.K.toFixed(2)} * smoothstep(${LITTER.WOODS[0].toFixed(2)}, ${LITTER.WOODS[1].toFixed(2)}, tsWoods + (dn - 0.5) * ${LITTER.PATCH.toFixed(2)}));
-        duffK = max(duffK, ${SHADOWED.K.toFixed(2)} * (1.0 - smoothstep(${SHADOWED.LUM[1].toFixed(3)}, ${SHADOWED.LUM[0].toFixed(3)}, dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)))) * (1.0 - smoothstep(${COVER.NEAR[0].toFixed(1)}, ${COVER.NEAR[1].toFixed(1)}, camD)));`;
+        duffK = max(duffK, ${SHADOWED.K.toFixed(2)} * (1.0 - smoothstep(${SHADOWED.LUM[1].toFixed(3)}, ${SHADOWED.LUM[0].toFixed(3)}, dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)))) * (1.0 - smoothstep(${COVER.NEAR[0].toFixed(1)}, ${COVER.NEAR[1].toFixed(1)}, camD)));
+        // where it thins out it lies in patches with an edge to them, not as a veil over the grass (and few pixels need both)
+        if (duffK > 0.0 && camD < ${RAGGED.FAR.toFixed(1)}) duffK = ${LITTER.K.toFixed(2)} * smoothstep(${RAGGED.IN.toFixed(2)}, ${RAGGED.ALL.toFixed(2)}, duffK / ${LITTER.K.toFixed(2)} + (dn - 0.5) * ${RAGGED.PATCH.toFixed(2)});`;
 // the light loop's own look-up of the tree shade: the ground has it already (gcTree)
 export const groundLights = (chunk) => chunk.replace(/vec2 treeSS = treeShade\([^;]*;/, 'vec2 treeSS = gcTree;');
+export const FLOOR_U = { value: new Float32Array([0, ...LYING.TAN]) };
+// leafy(x, z): the share of broad-leaved trees
+export function floorOf(leafy, x, z, gum = false, U = FLOOR_U.value) {
+  let s = leafy(x, z); for (const [a, b] of [[14, 0], [-14, 0], [0, 14], [0, -14]]) s += leafy(x + a, z + b); s /= 5;
+  U[0] += (s - U[0]) * (Math.abs(s - U[0]) > 0.6 ? 1 : 0.15); (gum ? LYING.GUM : LYING.TAN).forEach((v, i) => { U[i + 1] = v; }); return U;
+}
+// how much of the ground is leaves rather than needles, by that share and the grain dn there (0 .. 1)
+export const leavesLie = (share, dn) => sm(0.35, 0.65, share + (dn - 0.5) * LYING.PATCH);
 export const LITTER_MAP = `
   {
     if (duffK > 0.0) {
-      // needles lie every way, like the blades of the painted grain; moss keeps to the damp patches
-      float patchy = dn, needles = sw.r;
-      float moss = smoothstep(0.5, 0.36, patchy * 0.8 + needles * 0.2);
-      vec3 duff = mix(mix(${c3(LITTER.DUFF)}, ${c3(LITTER.DRY)}, smoothstep(0.35, 0.65, patchy * 0.5 + needles * 0.5)), ${c3(LITTER.MOSS)}, moss * 0.8) * (0.4 + 1.2 * needles);
-      diffuseColor.rgb = mix(diffuseColor.rgb, duff, duffK);
+      vec4 fl = vec4(0.5, 0.5, 0.5, 0.0); float flf = 1.0 - smoothstep(${LYING.FAR[0].toFixed(1)}, ${LYING.FAR[1].toFixed(1)}, camD);
+      if (flf > 0.0) fl = mix(fl, texture2D(floorMap, vWorldP.xz * ${(1 / FLOOR.M).toFixed(5)}, keen), flf);
+      float leaf = smoothstep(0.35, 0.65, floorK.x + (dn - 0.5) * ${LYING.PATCH.toFixed(2)});
+      float lies = mix(fl.r, fl.g, leaf);
+      vec3 duff = mix(mix(${c3(LITTER.DUFF)}, ${c3(LITTER.DRY)}, smoothstep(0.3, 0.7, dn * 0.5 + fl.r * 0.5)), mix(floorK.yzw, ${c3(LYING.RUST)}, fl.b * 0.8), leaf) * (${(1 - LYING.K / 2).toFixed(2)} + ${LYING.K.toFixed(2)} * lies);
+      // moss keeps to the damp patches, and there to where little lies on it
+      duff = mix(duff, ${c3(LITTER.MOSS)} * (0.3 + 2.0 * dn * (0.4 + fl.r)), 0.85 * smoothstep(0.52, 0.4, dn) * smoothstep(${LYING.BARE[1].toFixed(2)}, ${LYING.BARE[0].toFixed(2)}, lies));
+      diffuseColor.rgb = mix(diffuseColor.rgb, mix(duff, ${c3(LYING.TWIG)}, fl.a * 0.6), duffK);
     }
   }
 `;
