@@ -351,8 +351,9 @@ export const lumpAt = (x, z, across, h) => { const k = Math.min(1, Math.max(0, (
 // where on the flat dirt texture a spot of a jump reads: it slides with height (SLIDE), always away from the way the
 // face looks, so a steep face spreads the texture out; slid the other way its stones smear into streaks
 export const jumpUV = (x, y, z, nx, nz) => { const [a, b] = JUMP.SLIDE, s = nx * a + nz * b > 0 ? -1 : 1; return [x + y * a * s, z + y * b * s]; };
+// (only its top is drawn: where a side stands out over a slope that falls away, its unlit underside showed as black shards)
 export function jumpMaterial() {
-  const m = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), f2 = (v) => v.toFixed(2);
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true, shadowSide: THREE.DoubleSide }), f2 = (v) => v.toFixed(2);
   m.onBeforeCompile = (sh) => {
     sh.uniforms.detailMap = { value: detailTexture() }; sh.uniforms.soilK = SOIL_U; sh.uniforms.swardMap = { value: swardTexture() };
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float fh;\nattribute vec3 ride;\nvarying vec4 vDirt;\nvarying vec4 vRide;')

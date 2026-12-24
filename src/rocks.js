@@ -79,7 +79,7 @@ export function stoneLook(m, size = 1) {
 // soil, which fades into the trail: no outline, so it lies in the ground and not on it. PROFILE: [sideways, up] against
 // the thickness, as wide as the bump is at half its height. Two or three thin feeders split off it and wander away over
 // the dirt ([where, to which side, how far along] in FEED): too thin to feel, and only drawn.
-export const ROOT_LOOK = { PROFILE: [[-1.7, -0.14], [-1, 0.12], [-0.62, 0.72], [0, 1], [0.62, 0.72], [1, 0.12], [1.7, -0.14]], EDGE: 1, KNOB: 0.2, WANDER: 0.3, DARK: 0.62, FEED: [[-0.2, 1, 0.3], [0.02, -1, 0.34], [0.16, 1, 0.26]], THIN: 0.3, AWAY: 0.55, FAR: [3, 6] };
+export const ROOT_LOOK = { PROFILE: [[-1.7, -0.14], [-1, 0.12], [-0.62, 0.72], [0, 1], [0.62, 0.72], [1, 0.12], [1.7, -0.14]], EDGE: 1, KNOB: 0.2, WANDER: 0.3, DARK: 0.62, FEED: [[-0.2, 1, 0.3], [0.02, -1, 0.34], [0.16, 1, 0.26]], THIN: 0.3, AWAY: 0.55, FAR: [3, 6], SIDE: 0.62, BLUR: [0.05, 0.35], MEAN: 0.9 };
 export function rootGeometry() {
   const pos = [], side = [], idx = [];
   const strip = (prof, segs, x0, x1, r, feed) => {
@@ -117,17 +117,20 @@ export const ROOT_GLSL = `
       transformed.z += way + aFeed.x * (k * (0.6 + 0.4 * fract(seedR * 7.3)) * ${ROOT_LOOK.AWAY.toFixed(2)} + (sin(k * 6.0 + seedR) - sin(seedR) + 0.5 * sin(k * 13.0 + seedR * 3.0) * k) * 0.06) / rt;
     }
     transformed.y += aRootY * t * t; }`;
+// Seen along the ground or from afar, a pixel takes in most of its width (BLUR: how much of it, half widths a pixel). It is
+// then one plain colour, the mean of all this (MEAN), with no dark line round it: each pixel took its dark side or the
+// dark line whole, and roots down a banked trail were black shards.
 // Worn pale and smooth on top, where tyres polish it; furrowed bark down its sides, dark with soil where it goes under
 export const ROOT_BARK = `
-  { float w = abs(vRoot.y), up = 1.0 - min(1.0, w);
+  { float w = abs(vRoot.y), up = 1.0 - min(1.0, w), blur = smoothstep(${ROOT_LOOK.BLUR.map((v) => v.toFixed(2)).join(', ')}, fwidth(vRoot.y));
     vec2 bp = vec2(vRoot.x * 7.0 + vRoot.w * 13.0 + vRoot.y * 0.6, vRoot.y * 3.4);
     float grain = rtN(bp), soil = rtN(vec2(vRoot.x * 19.0 + vRoot.w * 7.0, vRoot.y * 2.5 + 3.0)), worn = smoothstep(0.35, 0.95, up) * smoothstep(0.3, 0.7, rtN(vec2(vRoot.x * 2.3 + vRoot.w * 5.0, 3.0)));
     float crack = smoothstep(0.0, 0.3, abs(rtN(bp * vec2(1.0, 1.9) + 7.0) * 2.0 - 1.0));
     // how much of its width is clear of the dirt here, with a ragged edge
     float clear = vRoot.z * 1.35 + (soil - 0.5) * 0.35, wood = 1.0 - smoothstep(-0.16, 0.1, w - ${ROOT_LOOK.EDGE.toFixed(1)} * min(1.0, clear));
-    diffuseColor.rgb *= mix(0.42, 1.0, smoothstep(0.0, 0.55, up)) * mix(0.62 + 0.55 * grain, 1.0, worn * 0.7) * mix(0.55 + 0.45 * crack, 1.0, worn * 0.6);
+    diffuseColor.rgb *= mix(mix(${ROOT_LOOK.SIDE.toFixed(2)}, 1.0, smoothstep(0.0, 0.55, up)) * mix(0.62 + 0.55 * grain, 1.0, worn * 0.7) * mix(0.55 + 0.45 * crack, 1.0, worn * 0.6), ${ROOT_LOOK.MEAN.toFixed(2)}, blur);
     diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.2 + vec3(0.055, 0.045, 0.033), worn);
-    float damp = ${ROOT_LOOK.DARK.toFixed(2)} * (1.0 - smoothstep(0.55, 1.65, w)) * smoothstep(0.05, 0.6, clear);
+    float damp = ${ROOT_LOOK.DARK.toFixed(2)} * (1.0 - smoothstep(0.55, 1.65, w)) * smoothstep(0.05, 0.6, clear) * (1.0 - blur);
     diffuseColor.rgb = mix(vec3(0.022, 0.015, 0.010), diffuseColor.rgb, wood / max(1e-3, wood + damp * (1.0 - wood)));
     diffuseColor.a = wood + damp * (1.0 - wood); if (diffuseColor.a < 0.02) discard; }`;
 function rootMaterial() {
@@ -140,7 +143,7 @@ varying vec4 vRoot;
 float rtH(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
 float rtN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(rtH(i), rtH(i + vec2(1, 0)), f.x), mix(rtH(i + vec2(0, 1)), rtH(i + vec2(1, 1)), f.x), f.y); }`).replace('#include <color_fragment>', '#include <color_fragment>' + ROOT_BARK);
   };
-  m.customProgramCacheKey = () => key.call(m) + '-root3';
+  m.customProgramCacheKey = () => key.call(m) + '-root4';
   return m;
 }
 

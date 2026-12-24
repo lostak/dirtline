@@ -129,7 +129,7 @@ test('dirt jumps: dug from the trail\'s own soil, every vertex knows its height,
   const src = await readFile(new URL('../src/world.js', import.meta.url), 'utf8');
   const cx = new Proxy({}, { get: (t, k) => (k in t ? t[k] : (...a) => (/ImageData$/.test(k) ? { data: new Uint8ClampedArray(256 * 256 * 4) } : { addColorStop() {} })), set: (t, k, v) => ((t[k] = v), true) });
   const had = globalThis.document; globalThis.document = { createElement: () => ({ getContext: () => cx }) };
-  try { jumpMaterial().onBeforeCompile(sh); } finally { if (had) globalThis.document = had; else delete globalThis.document; }
+  try { const m = jumpMaterial(); assert.equal(m.side, THREE.FrontSide, 'its dark underside is never seen'); assert.equal(m.shadowSide, THREE.DoubleSide); m.onBeforeCompile(sh); } finally { if (had) globalThis.document = had; else delete globalThis.document; }
   assert.ok(src.includes("fh.push(hgt)") && src.includes("setAttribute('fh'"));
   assert.ok(sh.vertexShader.includes('vDirt = vec4(position, fh)') && sh.fragmentShader.includes('discard'));
   // the ridden face is raked: next to no stones out to most of its width, all of them on the shovelled sides; and patted flat, softer on the tyres' line

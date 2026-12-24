@@ -120,7 +120,7 @@ export function featureGrid(f, far, profile, height) {
         xs.push(x); zs.push(z); hs.push(height(f, x, z)); ls.push(b < 0 ? (b / f.w) * 0.5 : b / f.w); as.push((th - f.a0) * f.R);
       }
     }
-    return { na, nb: rows.length, xs, zs, hs, ls, as };
+    return { na, nb: rows.length, xs, zs, hs, ls, as, under: true };
   }
   // jumps and rollers: flat across the top, a smoothstep shoulder 1.6 m wide either side
   const A = f.len / 2 + 0.5, B = f.halfW + 1.6, sh = far ? 3 : 8, half = f.len / 2;
@@ -162,11 +162,11 @@ export function cutHole(geo, hole) {
 }
 // triangle indices for a featureGrid, offset by base; cells flat at all four corners stay under the ground
 export function featureCells(g, base, out = []) {
-  const { na, nb, hs } = g;
+  const { na, nb, hs, under } = g;
   for (let j = 0; j < nb - 1; j++) for (let i = 0; i < na - 1; i++) {
     const o = j * na + i;
     if (hs[o] < 0.02 && hs[o + 1] < 0.02 && hs[o + na] < 0.02 && hs[o + na + 1] < 0.02) continue;
-    const a = base + o, b = a + 1, c = a + na, d = c + 1; out.push(a, c, b, b, c, d);
+    const a = base + o, b = a + 1, c = a + na, d = c + 1; if (under) out.push(a, b, c, b, d, c); else out.push(a, c, b, b, c, d);
   }
   return out;
 }
