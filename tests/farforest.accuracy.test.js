@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { findSpires, spireThick, spireBlocks, FARF } from '../src/spires.js';
 import { spireGeometry, spireHeight, cardOf, cardTexture, growCards, spireMaterial, LEAF } from '../src/farforest.js';
-import { CARD, paintCards } from '../src/farpaint.js';
+import { CARD, PAINT, paintCards } from '../src/farpaint.js';
 import { QUALITY, DRAW, World, leafyShare } from '../src/world.js';
 import { FOREST } from '../src/forest.js';
 import { spruce, pine, leafyTree } from '../src/foliage.js';
@@ -66,6 +66,13 @@ test('the painted trees: crowns with sky round them, pointed spruces, lighter to
     assert.ok(step / n > 0.045, `cell ${cell}: ${(step / n).toFixed(3)} from spot to spot`);
   }
   assert.deepEqual(paintCards(), px, 'the same every time');
+  // every kind as lit as the others on the whole, so no hillside turns darker for the trees on it, and with real light and shade in each
+  const seen = (cell) => { let n = 0, t = 0, q = 0; for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const [l, a] = at(cell, x, y); if (a >= LEAF.CUT) { n++; t += l; q += l * l; } } return [t / n, Math.sqrt(q / n - (t / n) ** 2)]; };
+  for (const cell of used) { const [mean, spread] = seen(cell); assert.ok(Math.abs(mean - PAINT.MEAN) < 0.04, `cell ${cell}: ${mean}`); assert.ok(spread > 0.15, `cell ${cell}: ${spread}, it was 0.11 .. 0.12 for a tree on its own`); }
+  // sky between a spruce's boughs out at their tips (it was a solid bullet); its tip holds on to the rest, also when the card is drawn 32 pixels tall
+  const edge = []; for (let y = 6; y < N * 0.85; y++) { let x = 0; while (x < N / 2 && at(CARD.spruce[0][0], x, y)[1] < LEAF.CUT) x++; edge.push(N / 2 - x); }
+  let notches = 0; for (let y = 2; y < edge.length - 2; y++) if (edge[y] < edge[y - 2] - 1 || edge[y] < edge[y + 2] - 1) notches++; assert.ok(notches >= 12, `${notches} notches`);
+  for (const [cell, u] of [[CARD.spruce[0][0], 0.5], [CARD.spruce[1][0], 0.6]]) { const S = 4, X = Math.round(CARD.EDGE + u * (N - 2 * CARD.EDGE)) - S / 2; let gaps = 0, met = false; for (let y = Math.floor((N - CARD.EDGE) / S) - 1; y > 8; y--) { let most = 0; for (const x of [X - 2, X, X + 2]) { let a = 0; for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) a += at(cell, x + i, y * S + j)[1] / S / S; most = Math.max(most, a); } if (most >= LEAF.CUT) met = true; else if (met) gaps++; } assert.ok(met && gaps === 0, `cell ${cell}: ${gaps} gaps up its stem`); }
   // the drawn card stops short of its top edge: the feet of the row above in the sheet showed there, a dash over every tree
   assert.match(readFileSync(new URL('../src/farforest.js', import.meta.url), 'utf8'), /up \* \$\{CARD\.HIGH\.toFixed\(4\)\}/);
   for (const cell of used) { const y = CARD.HIGH * N - 0.5, y0 = Math.floor(y), f = y - y0, row = Math.floor(cell / CARD.COLS) * N, a = (x, j) => { const J = Math.min(row + j, N * CARD.ROWS - 1); return px[(J * WW + (cell % CARD.COLS) * N + x) * 4 + 3] / 255; };
