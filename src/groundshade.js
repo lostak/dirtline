@@ -24,13 +24,15 @@ export const GSHADE = {
 const f = (v, n = 2) => v.toFixed(n);
 const MAIN = `
   // from its foot to where the top of it falls: how far this spot is from that line, in half widths
-  float t = clamp(vSpot.x, min(0.25, vSpot.z), vSpot.z), a = atan(vSpot.y, vSpot.x - t);
+  // (along a log, vSpot.w below 0: the half of its length: the same all the way to its ends)
+  float side = vSpot.w < 0.0 ? max(0.0, abs(vSpot.y) + vSpot.w) : vSpot.y;
+  float t = clamp(vSpot.x, min(0.25, vSpot.z), vSpot.z), a = atan(side, vSpot.x - t);
   float rag = vSpot.w > 0.0 ? 0.1 * sin(a * 5.0 + vSpot.w * 40.0) + 0.07 * sin(a * 11.0 + vSpot.w * 90.0) : 0.0;
-  float d = length(vec2(vSpot.x - t, vSpot.y)) + rag;
+  float d = length(vec2(vSpot.x - t, side)) + rag;
   hit = vFar.x * (1.0 - smoothstep(vSpot.w > 0.0 ? 0.62 : 0.82, 1.0, d));
-  sky = 1.0 - ${f(GSHADE.SKY)} * vFar.y * (1.0 - smoothstep(0.5, ${f(GSHADE.WIDE)}, length(vSpot.xy)));`;
-export const shadeMaterial = (U) => darkMaterial('dirtline-gshade4', U, {
-  // spot: x, y, z, half width; tilt: how the ground falls per m along x and z, the height that throws, 0 stone / 0..1 leafy / 1..2 a sprig
+  sky = 1.0 - ${f(GSHADE.SKY)} * vFar.y * (1.0 - smoothstep(0.5, ${f(GSHADE.WIDE)}, length(vec2(vSpot.x, side))));`;
+export const shadeMaterial = (U) => darkMaterial('dirtline-gshade5', U, {
+  // spot: x, y, z, half width; tilt: how the ground falls per m along x and z, the height that throws, 0 stone / 0..1 leafy / 1..2 a sprig / below 0 a log (logTilt)
   pars: 'attribute vec4 spot, tilt; uniform vec4 gSun; uniform vec2 gFar; varying vec4 vSpot; varying vec2 vFar;' + DUCK_GLSL,
   // as much nearer the eye as the stones are: a stone's foot still stands before its shadow
   pull: `min(${f(PULL[2])}, ${f(PULL[0], 3)} + ${f(PULL[1], 4)} * dot(mvPosition.xyz, mvPosition.xyz))`,
@@ -40,13 +42,21 @@ export const shadeMaterial = (U) => darkMaterial('dirtline-gshade4', U, {
     float up = tilt.w > 0.0 ? standing(spot.xyz - cameraPosition, spot.w * (tilt.w > 1.0 ? ${f(1 / GSHADE.SPRIG.R)} : ${f(1 / GSHADE.SHRUB.R)})) : 1.0, wide = spot.w * max(up, 0.05);   // a plant that sinks out of the camera's way takes its shadow along
     float down = dot(tilt.xy, -gSun.xy), len = tilt.z * up * gSun.z / clamp(1.0 - gSun.z * down, 0.35, 2.5);
     float edge = wide * ${f(GSHADE.WIDE)}, al = mix(-edge, len + edge, position.y), ac = position.x * edge;
-    vec2 off = -gSun.xy * al + vec2(-gSun.y, gSun.x) * ac;
+    vec2 off = -gSun.xy * al + vec2(-gSun.y, gSun.x) * ac; float kindS = tilt.w;
+    if (tilt.w < 0.0) {
+      // a log lies along its own line: its shadow is as long as it is, and falls square to it, the less the nearer the sun is to that line
+      float code = -tilt.w - 1.0, half_ = floor(code) * 0.05, yawS = fract(code) * 3.14159265; vec2 ax = vec2(cos(yawS), -sin(yawS)), sq = vec2(-ax.y, ax.x); float to = -dot(gSun.xy, sq); if (to < 0.0) { sq = -sq; to = -to; }
+      len *= to; al = mix(-edge, len + edge, position.y); ac = position.x * (half_ + edge); if (dot(vec2(-gSun.y, gSun.x), ax) < 0.0) ax = -ax; off = sq * al + ax * ac; kindS = -half_ / wide;
+    }
     vec3 transformed = vec3(spot.x + off.x, spot.y - dot(tilt.xy, off), spot.z + off.y);
     vec2 far = tilt.w > 1.0 ? vec2(${f(GSHADE.SPRIG.REACH)}, ${f(GSHADE.SPRIG.FADE)}) : gFar;
     float gone = 1.0 - smoothstep(far.x - far.y, far.x, distance(cameraPosition.xz, spot.xz));
     gone *= min(1.0, up * 1.5);
-    vSpot = vec4(al / wide, ac / wide, len / wide, tilt.w); vFar = vec2(gSun.w * gone, gone);`,
+    vSpot = vec4(al / wide, ac / wide, len / wide, kindS); vFar = vec2(gSun.w * gone, gone);`,
 }, { pars: 'varying vec4 vSpot; varying vec2 vFar;', main: MAIN });
+
+// a log's half length in steps of 5 cm and its heading (0..pi), in the one number there is room for: -1 - steps - share of pi
+export const logTilt = (long, yaw) => -1 - Math.round(long * 10) - Math.min(0.999, Math.max(0, yaw / Math.PI));
 
 export class GroundShade {
   constructor(scene) { this.scene = scene; this.q = null; this.mesh = null; this.U = { gSun: { value: new THREE.Vector4() }, gFar: { value: new THREE.Vector2() }, uSee: SEE_U }; this.cx = this.cz = Infinity; this.seen = ''; }
@@ -62,17 +72,19 @@ export class GroundShade {
   reset() { this.cx = this.cz = Infinity; this.seen = ''; if (this.mesh) this.mesh.geometry.instanceCount = 0; }
   // stones: src/rocks.js TrailDetailView; near: the shrubs round the rider (src/understory.js), far: those past them (src/scrub.js)
   // low: the ankle-high plants (src/strew.js)
-  update(x, z, sun, sharp, ground, stones, near, far, low = null) {
+  // fallen: the logs and boulders in the woods (src/forest.js)
+  update(x, z, sun, sharp, ground, stones, near, far, low = null, fallen = null) {
     if (!this.mesh) return;
     const l = Math.hypot(sun.x, sun.z) || 1, up = Math.max(0, Math.min(1, (sun.y - CAST.SUN[0]) / (CAST.SUN[1] - CAST.SUN[0])));
     this.U.gSun.value.set(sun.x / l, sun.z / l, Math.min(GSHADE.RUN, l / Math.max(0.05, sun.y)), up * sharp * (1 - 0.55 * WET[3]));   // (bare twigs under snow keep little of the sun off)
     // gathered again when the eye has moved on, or something came up that was not there
-    const seen = `${stones ? stones.turn : 0},${near.chunks.size},${far.close ?? far.chunks.size},${low ? low.chunks.size : 0}`;
+    const seen = `${stones ? stones.turn : 0},${near.chunks.size},${far.close ?? far.chunks.size},${low ? low.chunks.size : 0},${fallen ? fallen.turn : 0}`;
     if ((x - this.cx) ** 2 + (z - this.cz) ** 2 < GSHADE.MOVE ** 2 && seen === this.seen) return;
     this.cx = x; this.cz = z; this.seen = seen;
     const { R, MAX } = this.q, S = this.mesh.geometry.attributes.spot, T = this.mesh.geometry.attributes.tilt, mid = Math.min(UNDER[this.name].R - 4, R); let n = 0;
     const put = (px, py, pz, r, fx, fz, h, leaf) => { if (n >= MAX) return; S.setXYZW(n, px, py, pz, r); T.setXYZW(n, Math.max(-1.2, Math.min(1.2, fx)), Math.max(-1.2, Math.min(1.2, fz)), h, leaf); n++; };
     if (stones) for (const s of stones.lying) put(s.x, s.y, s.z, s.r, s.fx, s.fz, s.h, 0);
+    if (fallen) for (const s of fallen.lying) if ((s.x - x) ** 2 + (s.z - z) ** 2 < R * R) put(s.x, s.y, s.z, s.r, s.fx, s.fz, s.h, s.long ? logTilt(s.long, s.yaw) : 0);
     for (const [set, a0, a1, w, k] of [[near, 0, mid, 6, 'shrubs'], [far, mid, R, 4, 'at']]) for (const ch of set.chunks.values()) {
       const A = ch[k]; if (!A || !A.length || Math.hypot(ch.mx - x, ch.mz - z) > a1 + 24) continue;   // (24: from the middle of a square of the far ones to its corner)
       // how the ground lies under each, worked out once

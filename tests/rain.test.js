@@ -188,7 +188,7 @@ test('everything outdoors gets wet: rocks, logs, jumps, bridges, roads and roofs
   assert.ok(WET_LOOK.asphalt[1] > WET_LOOK.soil[1] && WET_LOOK.wall[1] < WET_LOOK.rock[1]);
   void wetten;
   // every outdoor material site uses it
-  const uses = { 'world.js': ["'wood'", "'soil'"], 'crags.js': ["'rock'"], 'rocks.js': ["'rock'", "'wood'"], 'forest.js': ["'rock'", "'wood'"], 'bridges.js': ["'wood'"], 'buildings.js': ["'roof'"], 'roads.js': ["'asphalt'"] };
+  const uses = { 'world.js': ["'wood'", "'soil'"], 'crags.js': ["'rock'"], 'rocks.js': ["'rock'", "'wood'"], 'forest.js': ["'rock'"], 'deadwood.js': ["'wood'"], 'bridges.js': ["'wood'"], 'buildings.js': ["'roof'"], 'roads.js': ["'asphalt'"] };
   for (const [file, kinds] of Object.entries(uses)) { const s = await src(file); for (const k of kinds) assert.ok(s.includes(`, ${k})`) || s.includes(`, ${k}, `), `${file} wets ${k}`); }
 });
 
