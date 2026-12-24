@@ -8,6 +8,12 @@ terrain with aerial imagery draped on it, the trails, ski runs and lifts are whe
 is planted where the imagery shows trees. Free-ride up to 6.5 km from where you drop in, take the chairlift up, or pick a
 named trail for a timed run against your own ghost.
 
+## Fun maps
+
+Four made-up islands beside the real mountains: Airtime Island (jump lines), Cinder Cone (a volcano), Sidewinder Canyon (a
+natural halfpipe) and Corkscrew Peak (berms). They are worked out in the page (`src/funmaps.js`), so they need no map server.
+The portal build starts new players on Airtime Island.
+
 ## Riding
 
 | | Keyboard | Touch |
@@ -85,7 +91,7 @@ Static site, no build step (ES modules). GitHub Pages serves the repo root.
 - `src/daily.js` daily trail, light, log, calendar and share text · `src/dailyview.js` the Daily panel and result strip (pure, tested)
 - `src/progress.js` stats, achievements, levels, gear (pure, tested) · `src/profile.js` Rider panel and unlock toasts
 - `src/crew.js` rooms, crews, rider state, group runs (pure, tested) · `src/together.js` other riders in the game · `src/net/` realtime transport + shared Supabase client
-- `src/globe.js` MapLibre globe picker · `src/spots.js` featured parks · `src/main.js` UI, input, camera, loop
+- `src/globe.js` MapLibre globe picker · `src/spots.js` featured parks · `src/funmaps.js` made-up maps · `src/main.js` UI, input, camera, loop
 
 ```
 npm test          # node:test, no browser or network needed

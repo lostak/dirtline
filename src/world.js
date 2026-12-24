@@ -14,7 +14,7 @@ import { SOIL_U, soilSum, dirtTint, redRock, redStone, easeSoil } from './soil.j
 import { growClouds } from './clouds.js';
 import { swardTexture, setGrain, growSward, rockTexture, growRock, ribsTexture, growRibs, floorTexture, growFloor } from './sward.js';
 import { SWARD } from './sward-paint.js';
-import { TERRAIN_URL, IMAGERY, tileUrl, fetchTimeout } from './loader.js';
+import { TERRAIN_URL, IMAGERY, FUN_IMAGERY, tileUrl, fetchTimeout } from './loader.js';
 import { cutsFor, tileBox } from './baked.js';
 import { leafyShare, regionAt, winterOf, pinesAt } from './woods.js';
 import { kinAt, birchAt, aspenShare, fernsAt, fernShare, bloomsAt, setBlooms } from './kin.js';
@@ -31,6 +31,7 @@ import { Roads, roadsFromTile, ROAD_U, yellowLines, growTar } from './roads.js';
 import { tileTemplate } from './osmtiles.js';
 import { decodeTile } from './mvt.js';
 import { loadPeaks, PEAKS } from './peaks.js';
+import { funAt } from './funmaps.js';
 import { photoGlsl, photoAlbedo, srgbToLinear } from './phototrue.js';
 import { RIBS_MAP } from './farslope.js';
 import { SLENDER, sidesOf, slender } from './slender.js';
@@ -506,7 +507,8 @@ export function trailMaterial() {
 // ---------- the world ----------
 export class World {
   constructor(scene, frame, loader, { quality = QUALITY.medium, imagery = 'esri', season = 'summer', maxAniso = 8, baked = null } = {}) {
-    this.scene = scene; this.frame = frame; this.loader = loader; this.q = quality; this.imagery = IMAGERY[imagery] || IMAGERY.esri;
+    this.scene = scene; this.frame = frame; this.loader = loader; this.q = quality; this.fun = frame ? funAt(frame.lat0, frame.lon0) : null;   // a made-up place (src/funmaps.js): nothing about it is downloaded
+    this.imagery = this.fun ? FUN_IMAGERY : IMAGERY[imagery] || IMAGERY.esri;
     this.baked = this.imagery.baked ? baked || [] : null;   // baked spot photos (src/baked.js) instead of tile URLs
     this.maxAniso = maxAniso;
     setGrain(this.q.cover ? Math.min(4, this.maxAniso) : 1);
@@ -570,7 +572,7 @@ export class World {
     }, quality.crags) : null;
   }
   // how dry the climate is at (x, z), 0 .. 1 (src/climate.js)
-  dryAt(x, z) { return dryness(this.frame.lat0 - z / this.frame.kz, this.frame.lon0 + x / this.frame.kx); }
+  dryAt(x, z) { return this.fun ? this.fun.dry : dryness(this.frame.lat0 - z / this.frame.kz, this.frame.lon0 + x / this.frame.kx); }
   // m from (x, z) to the nearest trail's edge, 5 and more: 5
   roomAt(x, z) { const n = this.index.nearest(x, z, 6, (t) => t.kind !== 'run'); return n ? Math.min(5, n.dist - n.trail.width / 2) : 5; }
   // on a lake, pond or river (OSM water)
@@ -797,8 +799,8 @@ export class World {
   // they fail.
   async loadWater(lat, lon, radius = 3000) {
     try {
-      const tpl = await tileTemplate(), polys = [], lines = [], houses = [], roads = [], want = new Set(['water', 'waterway', 'building', 'transportation']);
-      await Promise.all(waterTiles(lat, lon, radius).map(async (t) => {
+      const tpl = this.fun ? '' : await tileTemplate(), polys = [], lines = [], houses = [], roads = [], want = new Set(['water', 'waterway', 'building', 'transportation']);
+      await Promise.all((this.fun ? [] : waterTiles(lat, lon, radius)).map(async (t) => {
         try {
           const r = await fetchTimeout(tpl.replace('{z}', t.z).replace('{x}', t.x).replace('{y}', t.y), {}, 15000);
           if (!r.ok || this.disposed) return;
@@ -821,6 +823,7 @@ export class World {
   }
   // named summits around the park (for the skyline labels); [] when the tiles service is down
   async loadPeaks(lat, lon) {
+    if (this.fun) return [];
     try { const p = await loadPeaks(lat, lon, this.frame, { template: tileTemplate, fetch: (u) => fetchTimeout(u, {}, 15000), decode: decodeTile, radius: this.q.far ? PEAKS.RADIUS_FAR : PEAKS.RADIUS }); return this.disposed ? [] : p; }
     catch { return []; }
   }
@@ -847,7 +850,7 @@ export class World {
   update(x, z) {
     if (this.disposed) return;
     if (!(this.floorIn-- > 0) && this.leafyAt) { this.floorIn = 20; floorOf((a, b) => this.leafyAt(a, b, this.ground(a, b) || 0) || 0, x, z, this.kin === 'gum'); }
-    { const dry = juniperShare(this.dryAt(x, z)); meadowHue(dry, MEADOW_U.value); TURF_U.value = 1 - dry; setSlabs(this.slabs === undefined ? (this.slabs = slabsAt(this.frame.lat0, this.frame.lon0)) : this.slabs); }
+    { const dry = juniperShare(this.dryAt(x, z)); meadowHue(dry, MEADOW_U.value); TURF_U.value = 1 - dry; setSlabs(this.slabs === undefined ? (this.slabs = this.fun ? this.fun.slab || null : slabsAt(this.frame.lat0, this.frame.lon0)) : this.slabs); }
     const soilT = performance.now(); this.tickSoil(Math.min(0.1, (soilT - (this.soilAt || soilT)) / 1000), x, z); this.soilAt = soilT;
     // water: (re)built when its data arrives and whenever terrain tiles change while some of it still waits
     this.water.update(this.scene.fog && this.scene.fog.color);
@@ -1081,6 +1084,7 @@ export class World {
   // from the baked spot photos (null when none reaches it: the ground keeps its plain colour, no retries).
   imageryJob(z, tx, ty, zi, size) {
     const n = 2 ** (zi - z);
+    if (this.fun) return { fun: true, urls: [], n, size, at: [z, tx, ty] };
     if (this.baked) {
       const { cuts } = cutsFor(this.baked, tileBox(z, tx, ty), size);
       return cuts.length ? { baked: cuts, n, size, at: [z, tx, ty], fall: this.fall && this.fall.id } : null;

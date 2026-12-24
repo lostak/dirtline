@@ -5,6 +5,7 @@
 // share it (src/tiles.worker.js, src/loader.js).
 import { rawHeights, finishHeights } from './decode.js';
 import { pxToLat, pxToLon } from './geo.js';
+import { funTile, funHeights } from './funmaps.js';
 
 export const HOLE = {
   VOID: -12000,     // m: below any sea floor, so never real
@@ -88,8 +89,9 @@ export const forgetAbove = () => kept.clear();
 // A height tile ready to use: { heights, mended }. read(url) -> its RGBA. check: hold it against the level above though it
 // has no holes itself (its neighbour turned out to be one).
 export async function loadHeights(url, read, { check = false } = {}) {
-  const { h, mended } = await whole(url, read, check, HOLE.UP);
   const m = ZXY.exec(url);
+  if (m && funTile(+m[1], +m[2], +m[3])) return { heights: funHeights(+m[1], +m[2], +m[3]), mended: '' };   // made up, not downloaded
+  const { h, mended } = await whole(url, read, check, HOLE.UP);
   return { heights: finishHeights(m ? seaAt0(h, +m[1], +m[2], +m[3]) : h), mended };
 }
 async function whole(url, read, check, up) {

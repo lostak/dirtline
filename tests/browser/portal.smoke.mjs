@@ -1,13 +1,14 @@
 // The CrazyGames build (scripts/portal-build.mjs) on a phone, with a stand-in for the portal's SDK. Checks:
 //   - the build passes its limits (files, total size, what loads before the first ride) with relative paths only;
-//   - opening the game with no link lands straight on a trail (no globe, MapLibre never loaded);
+//   - opening the game with no link lands straight on the first fun map's trail (no globe, MapLibre never loaded, none of
+//     its ground downloaded);
 //   - the SDK hears loading start/stop, then gameplay start once riding, gameplay stop while a panel is open,
 //     and start again when it closes;
 //   - nothing goes to public Overpass or Nominatim, Esri or EOX imagery, or Google sign-in;
 //   - what came from the game's own files before gameplay started is under the mobile limit (20 MB), and riding
 //     starts within the portal's 20 s (budget looser on slow CI machines);
 //   - the site-only settings (imagery choice) are hidden;
-//   - the ground is cut from the baked spot photo (src/baked.js): a test photo whose colour encodes position,
+//   - at a real park the ground is cut from the baked spot photo (src/baked.js): a test photo whose colour encodes position,
 //     sampled at the start tile's centre, is the colour of that place in the photo.
 // Run: node tests/browser/portal.smoke.mjs
 import assert from 'node:assert/strict';
@@ -22,13 +23,14 @@ import { encodeRGB } from '../pngenc.js';
 import { spotBox, tileBox } from '../../src/baked.js';
 import { dailySpot, dayKey } from '../../src/daily.js';
 import { FEATURED } from '../../src/spots.js';
+import { FUN_START } from '../../src/funmaps.js';
 
 const OUT = join(tmpdir(), `dirtline-portal-${process.pid}`);
 const report = await buildPortal({ out: OUT });
 assert.ok(report.ok, `build within the portal's limits: ${JSON.stringify(report)}`);
 assert.equal(report.absolute.length, 0);
 
-// a baked photo for the spot the game lands on (the day's park): red = x, green = y across ±64 km
+// a baked photo for a real park (the day's): red = x, green = y across ±64 km
 const T_NOW = Date.UTC(2026, 11, 18, 12), LAND = dailySpot(dayKey(new Date(T_NOW)), FEATURED), PHOTO = spotBox(LAND.lat, LAND.lon, 64000);
 mkdirSync(join(OUT, 'data/imagery'), { recursive: true });
 writeFileSync(join(OUT, 'data/imagery/test-far.png'), encodeRGB(256, 256, (x, y) => [x, y, 128]));
@@ -97,7 +99,9 @@ const st = await page.evaluate(() => ({
 }));
 st.sw = await page.evaluate(async () => (navigator.serviceWorker ? (await navigator.serviceWorker.getRegistrations()).length : 0));
 assert.equal(st.mode, 'ride', 'landed in a ride');
-assert.ok(st.place, 'at a featured park');
+assert.equal(st.place, FUN_START.name, 'on the first fun map');
+assert.equal(await page.evaluate(() => window.__dirtline.ride.run && window.__dirtline.ride.run.route.name), FUN_START.trail, 'at the top of its trail');
+assert.deepEqual(outside.filter((u) => /terrarium|openfreemap/.test(u)), [], 'a made-up map downloads no ground and no map');
 assert.equal(st.maplibre, false, 'no globe on the way in');
 assert.ok(st.portal, 'portal profile on');
 assert.equal(st.sw, 0, 'no service worker of ours on a portal');
@@ -122,7 +126,9 @@ assert.equal(cloud.rider, 'CloudRider', 'their own saved name, not the portal ac
 await page.evaluate(() => { window.__dirtline.progress.dirty = true; window.__dirtline.progress.save && window.__dirtline.progress.save(); });
 await page.waitForFunction(() => window.__cloud.has('dirtline:progress'), null, { timeout: 20000 });
 
-// the start tile's ground is the photo, cut at the right place
+// a real park from here on: the start tile's ground is the photo, cut at the right place
+await page.goto(`${origin}/?at=${LAND.lat},${LAND.lon}&s=${LAND.id}`);
+await page.waitForFunction(() => window.__dirtline && window.__dirtline.mode === 'ride', null, { timeout: 120000 });
 const cut = await page.waitForFunction(() => {
   const w = window.__dirtline.world, t = [...w.tiles.values()].find((x) => x.ring === 0 && x.k >= 0 && x.mesh && x.mesh.material.map && x.mesh.material.map.image);
   if (!t) return null;
