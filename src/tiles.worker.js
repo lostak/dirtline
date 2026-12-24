@@ -46,7 +46,8 @@ const storeFor = (z, frame) => {
 };
 
 let painting = Promise.resolve();
-const breath = () => new Promise((r) => setTimeout(r));   // messages that came meanwhile go first
+let reading = 0;   // height tiles being read now
+const breath = async () => { do await new Promise((r) => setTimeout(r)); while (reading); };   // what came meanwhile goes first, a ride's ground all of it
 async function fetchBitmap(url, ms) {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), ms);
@@ -71,7 +72,8 @@ async function getTile(url, ms) {
     return await res.arrayBuffer();
   } finally { clearTimeout(t); }
 }
-async function readHeights(buf) {
+async function readHeights(buf) { reading++; try { return await decodeHeights(buf); } finally { reading--; } }
+async function decodeHeights(buf) {
   try {
     const png = await decodePng(buf);
     if (png.width === 256 && png.height === 256) return png.rgba;
