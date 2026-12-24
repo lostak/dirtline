@@ -5,6 +5,7 @@
 // timeline (performance marks dl:*, src/main.js). Checks:
 //   - riding (the first pedal) within the budget;
 //   - a ride link never downloads MapLibre or the globe's indexes (only the picker draws the globe);
+//   - the start's ground and trails are sent for before the ride is set up (src/headstart.js);
 //   - the start ground's heights are all asked for before any imagery;
 //   - the trail at the start is dressed when riding starts (nothing pops in under the rider);
 //   - a second visit takes the game's files and its terrain tiles from the service worker's caches, not the
@@ -34,7 +35,8 @@ async function visit(ctx, log) {
   const m = await page.evaluate(() => {
     const d = window.__dirtline, marks = {};
     for (const e of performance.getEntriesByType('mark')) if (e.name.startsWith('dl:')) marks[e.name.slice(3)] = Math.round(e.startTime);
-    return { marks, dressed: d.world.dressedNear(d.bike.p.x, d.bike.p.z, 150), maplibre: !!window.maplibregl };
+    const sent = performance.getEntriesByType('resource').filter((e) => /terrarium\/14|data\/spots/.test(e.name)).map((e) => e.startTime).sort((a, b) => a - b);
+    return { marks, sent, dressed: d.world.dressedNear(d.bike.p.x, d.bike.p.z, 150), maplibre: !!window.maplibregl };
   });
   return { page, cdp, ...m };
 }
@@ -79,6 +81,8 @@ try {
   console.log('first visit', JSON.stringify(M), `${reqs.length} requests`);
   for (const k of ['main', 'ride', 'osm', 'heights', 'gate', 'trails', 'near', 'riding']) assert.ok(Number.isFinite(M[k]), `mark ${k}`);
   assert.ok(M.main <= M.ride && M.ride <= M.heights && M.heights <= M.gate && M.gate <= M.near && M.near <= M.riding, 'timeline in order');
+  // (these requests go out while the page is busy, which the pipe above does not see: a request it holds back waits for the page)
+  assert.ok(first.sent.length >= 10 && first.sent[9] <= M.ride, `the start's ground and trails sent for (${Math.round(first.sent[9])} ms) before the ride is set up (${M.ride} ms)`);
   assert.ok(M.riding < BUDGET, `riding after ${M.riding} ms (budget ${BUDGET} ms)`);
   assert.ok(!reqs.some((r) => /maplibre-gl\.js|resorts\.json|networks\.json/.test(r.url)), 'a ride link loads no globe');
   assert.equal(first.maplibre, false);
