@@ -3,12 +3,13 @@ import * as THREE from '../vendor/three.module.min.js';
 import { SWARD, NOON } from './sward-paint.js';
 import { ROCK } from './rock-paint.js';
 import { RIBSHEET } from './ribs-paint.js';
+import { FLOOR } from './floor-paint.js';
 
 // The texture starts plain (a half everywhere: the photo as it is) and the tile worker paints it once the ride is under
 // way, so it costs the loading screen nothing.
 let tex = null, busy = false, lit = null, want = NOON;
 // sharp at a glancing angle, where the graphics level can afford it (on Low this look-up is most of the ground's cost)
-export function setGrain(aniso) { const t = swardTexture(); if (t.anisotropy !== aniso) { t.anisotropy = aniso; t.needsUpdate = true; } }
+export function setGrain(aniso) { for (const t of [swardTexture(), floorTexture()]) if (t.anisotropy !== aniso) { t.anisotropy = aniso; t.needsUpdate = true; } }
 // ... and again when the sun has moved TURN (radians) or its shadows have gone sharp or soft: its light is in the paint
 export const TURN = 0.14;
 export const relit = (a, b) => !a || Math.abs(a[3] - b[3]) > 0.1 || a[0] * b[0] + a[1] * b[1] + a[2] * b[2] < Math.cos(TURN);
@@ -29,6 +30,12 @@ export function growRibs(loader) {
   if (ribsAsked) return; ribsAsked = true;
   loader.request({ kind: 'ribs', urgent: true }).then((r) => { if (r.ok) { const t = ribsTexture(); t.image.data = r.px; t.needsUpdate = true; } else ribsAsked = false; });
 }
+// ... and the needles and leaves on the floor of the woods (src/floor-paint.js)
+let floor = null, floorAsked = false;
+export function growFloor(loader) {
+  if (floorAsked) return; floorAsked = true;
+  loader.request({ kind: 'floor', urgent: true }).then((r) => { if (r.ok) { const t = floorTexture(); t.image.data = r.px; t.needsUpdate = true; } else floorAsked = false; });
+}
 function plain(N, alpha, green) {
   const px = new Uint8Array(N * N * 4).fill(128); for (let i = 0; i < px.length; i += 4) { px[i + 1] = green; px[i + 3] = alpha; }
   const t = new THREE.DataTexture(px, N, N);
@@ -36,6 +43,7 @@ function plain(N, alpha, green) {
   t.generateMipmaps = true; t.anisotropy = 1; t.colorSpace = THREE.NoColorSpace; t.needsUpdate = true;
   return t;
 }
+export const floorTexture = () => (floor ||= plain(FLOOR.SIZE, 0, 128));
 export const ribsTexture = () => (ribs ||= plain(RIBSHEET.N, 255, 128));
 export const rockTexture = () => (rock ||= plain(ROCK.SIZE, 255, 0));
 export const swardTexture = () => (tex ||= plain(SWARD.SIZE, 0, 128));

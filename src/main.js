@@ -1668,7 +1668,7 @@ function grimy(dt) {
   if (bike.crashed && !ride.fellDirty) fallDirty(grime.value, WET[0], WET[3]); ride.fellDirty = !!bike.crashed;
   if ((grimeT += dt) < 0.2) return; grimeT = 0; if (ride.dirtM > 0) getDirty(grime.value, ride.dirtM, footing(bike.p.x, bike.p.z, bike), WET[0], WET[3]); ride.dirtM = 0;
 }
-function footing(x, z, o) { const s = world.surface(x, z); s.paved ||= world.onWood(x, z); return { speed: o.speed, grounded: o.grounded, crashed: !!o.crashed, skid: o.skid || 0, onTrail: !!s.onTrail, paved: !!s.paved, loam: s.paved ? 0 : world.loamAt(x, z), pool: s.paved || !s.onTrail ? 0 : world.poolAt(x, z) }; }
+function footing(x, z, o) { const s = world.surface(x, z); s.paved ||= world.onWood(x, z); return { speed: o.speed, grounded: o.grounded, crashed: !!o.crashed, skid: o.skid || 0, onTrail: !!s.onTrail, paved: !!s.paved, loam: s.paved ? 0 : world.loamAt(x, z), pool: s.deep > 0 ? Math.min(1, s.deep / 0.3) : s.paved || !s.onTrail ? 0 : world.poolAt(x, z) }; }
 // a rider's rear tyre at work: who is a friend's id, or undefined for you
 function print(who, x, z, yaw, skid) {
   const s = world.surface(x, z); if (!prints(s, skid, WET[3]) || world.onWood(x, z)) { tracks.lift(who); return; }
