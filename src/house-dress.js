@@ -16,6 +16,11 @@ export const DRESS = {
 };
 
 const DOWN = [0, -1, 0];
+// where a built house's chimney is: { c: its middle, w: how far from the ridge, y: where its stack ends, top: the mouth of its pot } or null
+export function chimneyAt(b) {
+  const S = b.style, g = b.wings && b.wings[0]; if (!g || !S.chimney) return null; const { c: [cx, cz], u, v, hl, hw } = g;
+  const a = (lot(b.id, 21) - 0.5) * 1.1 * Math.max(0, b.roof === 'gable' ? hl : hl - hw), w = (lot(b.id, 22) < 0.5 ? -1 : 1) * hw * 0.22, c = [cx + u[0] * a + v[0] * w, cz + u[1] * a + v[1] * w], y = g.ridge + DRESS.OVER * (0.7 + 0.5 * lot(b.id, 23)); return { c, y, top: [c[0], y + 0.34, c[1]] };
+}
 export function dress(b, M, piece) {
   const S = b.style; if (!S || !b.wings && b.roof !== 'flat') return M; const name = S.eave > 0.9 ? 'chalet' : 'house', dark = S.frame < 0.5, WOOD = name === 'chalet' ? '#6b4d33' : dark ? '#4a3a2c' : '#d8d4c8';
   const flat = (P, F, o) => piece(M, S, P, F, o), quad = (A, B, C, D, o, w = 1, h = 1) => flat([A, B, C, A, C, D], [[0, 0], [w, 0], [w, h], [0, 0], [w, h], [0, h]], o);
@@ -43,7 +48,7 @@ export function dress(b, M, piece) {
       }
       if (k) return;
       if (S.chimney) {
-        const a = (lot(b.id, 21) - 0.5) * 1.1 * Math.max(0, gable ? hl : hl - hw), w = (lot(b.id, 22) < 0.5 ? -1 : 1) * hw * 0.22, c = [cx + u[0] * a + v[0] * w, cz + u[1] * a + v[1] * w], [x, z] = DRESS.CHIMNEY.map((q) => q / 2), y1 = g.ridge + DRESS.OVER * (0.7 + 0.5 * lot(b.id, 23)), coat = S.coat === COAT.PLASTER || S.base && S.base[0] === COAT.PLASTER ? { colour: '#d8d0c0', coat: COAT.PLASTER } : S.base && S.base[0] === COAT.STONE || S.coat === COAT.STONE ? { colour: '#857d70', coat: COAT.STONE } : { colour: '#7d4a3a', coat: COAT.BRICK };
+        const { c, y: y1 } = chimneyAt(b), [x, z] = DRESS.CHIMNEY.map((q) => q / 2), coat = S.coat === COAT.PLASTER || S.base && S.base[0] === COAT.PLASTER ? { colour: '#d8d0c0', coat: COAT.PLASTER } : S.base && S.base[0] === COAT.STONE || S.coat === COAT.STONE ? { colour: '#857d70', coat: COAT.STONE } : { colour: '#7d4a3a', coat: COAT.BRICK };
         box(plan(c, u, v, z, x), g.ridge - hw * 0.22 * p - 0.5, y1, coat, false); box(plan(c, u, v, z + 0.08, x + 0.08), y1, y1 + 0.12, { colour: '#5a5752', coat: COAT.PLASTER }, true, true); box(plan(c, u, v, z * 0.55, x * 0.5), y1 + 0.12, y1 + 0.34, { colour: '#6a3f30', coat: COAT.PLASTER });
       }
       // dormers: a window and a little gable of its own out of each long slope

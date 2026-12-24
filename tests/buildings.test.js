@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
-import { buildingsFromTile, buildingMesh, Buildings, BUILDING, offsetRing, rectOf, seesAll, facadeMaterial, minRect, convex, mesh, guessHeight, facadeGeometry, LIT } from '../src/buildings.js';
+import { buildingsFromTile, buildingMesh, Buildings, BUILDING, offsetRing, rectOf, seesAll, facadeMaterial, minRect, convex, mesh, guessHeight, facadeGeometry, LIT, untangle } from '../src/buildings.js';
 import { placeAt } from '../src/house-style.js';
 import { ringArea } from '../src/water.js';
 import { makeFrame, lonToPx, latToPx } from '../src/geo.js';
@@ -218,4 +218,11 @@ test('riding into a building crashes with "Hit a wall"', async () => {
   const c = evs.find((e) => e.type === 'crash');
   assert.ok(c, 'crashed'); assert.equal(c.why, 'Hit a wall');
   assert.ok(b.p.z <= -12 && b.p.z > -12.5, `at the wall ${b.p.z}`);
+});
+
+test('two houses in one place: the same one twice is left out, a tower stays with its walls clear of the hall\'s, neighbours and rows are untouched', () => {
+  const at = (id, x, z, w, d, h) => ({ id, outer: [[x, z], [x + w, z], [x + w, z + d], [x, z + d]], holes: [], h, known: true, colour: null }), hall = at(1, 0, 0, 30, 20, 9), copy = at(2, 0.3, 0, 29.5, 20, 9), part = at(3, 0, 0, 10, 20, 7), tower = at(4, 0, 0, 6, 6, 22), next = at(5, 30, 0, 12, 20, 9), porch = at(6, 25, 14, 12, 12, 4), far = at(7, 400, 0, 10, 10, 6);
+  const all = [part, tower, hall, copy, next, porch, far], out = untangle(all), ids = (l) => l.map((b) => b.id).sort().join(); assert.equal(ids(out), '1,4,5,6,7'); assert.equal(ids(untangle([...all].reverse())), ids(out)); for (const b of [hall, next, far]) assert.ok(out.includes(b), 'as it was');
+  const t = out.find((b) => b.id === 4); for (const [x, z] of t.outer) assert.ok(x > 0.1 && z > 0.1 && x < 5.9 && z < 5.9 && x > 0 && z > 0, 'inside its own outline'); assert.equal(t.h, 22); assert.ok(Math.abs(ringArea(t.outer)) > 32);
+  const p = out.find((b) => b.id === 6); assert.ok(p !== porch && Math.abs(p.outer[0][0] - 25 - BUILDING.APART) < 1e-9); assert.equal(untangle([]).length, 0);
 });
