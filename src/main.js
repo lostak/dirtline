@@ -25,6 +25,7 @@ import { keepTaps } from './taps.js';
 import { ChaseRig, HelmetRig, helmLens, lineOfSight } from './camrig.js';
 import { Airborne } from './airpose.js';
 import { Legs, Pedalling, FootDown, ghostMotion } from './legs.js';
+import { clockText } from './gate.js';
 import { mergeRoutes, listRoutes, routeStats, Run, Records, fmtTime, ghostAt, encodeGhost, decodeGhost, medalTimes, medalFor, MEDALS } from './runs.js';
 import { Globe } from './globe.js';
 import { FEATURED, findFeatured } from './spots.js';
@@ -1676,6 +1677,9 @@ function frameBody(now, ms, dt) {
     $('speedUnit').textContent = settings.units === 'imperial' ? 'MPH' : 'KM/H';
     $('alt').textContent = fmtAlt(bike.p.y);
     $('drop').textContent = fmtAlt(Math.max(0, ride.startAlt - bike.p.y));
+    // the gates' own clocks: counting down, then your time, which stays up when you are through
+    const at = ride.count > 0 ? String(Math.ceil(ride.count)) : ride.run ? (ride.run.state === 'running' ? (ride.run.t < 0.7 ? 'GO' : clockText(ride.run.t)) : '0:00.0') : ride.lastRun ? clockText(ride.lastRun.time) : null;
+    if (at) world.signs.time(at, bike.p.x, bike.p.z);
     if (ride.run && ride.run.state === 'running') {
       $('runTime').textContent = fmtTime(ride.run.t);
       $('runBar').firstElementChild.style.width = `${ride.run.progress * 100}%`;

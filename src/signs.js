@@ -4,6 +4,9 @@
 // again behind you.
 import * as THREE from '../vendor/three.module.min.js';
 import { pointAt } from './trails.js';
+import { wettenAs } from './rain.js';
+import { ARCH, GATE, archHalf, gateShape, paintGate, gateMaterial, printed, Clock } from './gate.js';
+export { ARCH, archHalf };
 
 export const SIGN = {
   W: 1.95, H: 0.73, UP: 1.0,        // the board (m), and how high its lower edge is
@@ -12,12 +15,10 @@ export const SIGN = {
   SHOW: 260, DROP: 340, NEAR: 70, MAX: 80,    // m: put up within, taken down beyond, its place looked over again within; at most so many trails
   PX: [512, 256], FACE: 0.75,       // the texture, and how much of its height the face takes (planed wood for the rest)
 };
-export const ARCH = { HIGH: 3.15, BAND: 0.78, SIDE: 0.75, POST: 0.085, SHOW: 700, BACK: 15 };   // BACK: the finish counts that far before a trail's end (src/runs.js Run.tick)
 export const RATING = ['EASY', 'INTERMEDIATE', 'DIFFICULT', 'EXPERT', 'PRO LINE'];
 const DUG = 0.45;   // m a post goes into the ground
+const CLOCK_SEEN = 90;   // m
 const EYE = 4, GATE_IN = 2.5;   // m: the camera behind the start line, the start gate past it
-export const archHalf = (r) => Math.max(1.5, (r.width || 1.2) / 2 + ARCH.SIDE);   // from the middle of the trail to a gate's post
-
 // Where a trail's board stands: { x, z, yaw } (its face turned to the rider coming down), or null if every place is taken.
 // clear(x, z): nothing there (another trail, a jump, a road, water, a building)
 export function signSpot(r, clear) {
@@ -80,12 +81,6 @@ export function boardShape(low = [0, 0]) {
   const s = new Shape(), y = SIGN.UP + SIGN.H / 2; s.box(0, y, 0.05, SIGN.W / 2, SIGN.H / 2, 0.028, { front: true });
   [-1, 1].forEach((k, i) => s.log([k * SIGN.W * 0.36, low[i] - DUG, -0.035], [k * SIGN.W * 0.36, SIGN.UP + SIGN.H + 0.14, -0.035], 0.062)); return s;
 }
-// a gate over the trail: two stout posts, a log across, the banner hung under it. half: from the middle to a post
-export function archShape(half, low = [0, 0]) {
-  const s = new Shape(), top = ARCH.HIGH + ARCH.BAND;
-  [-1, 1].forEach((k, i) => { s.log([k * (half + 0.16), low[i] - DUG, 0], [k * half, top + 0.3, 0], ARCH.POST * 1.25); s.log([k * (half + 0.12), low[i] + 0.1, -0.9], [k * (half + 0.03), top * 0.62, -0.03], ARCH.POST * 0.7); });
-  s.log([-half - 0.35, top + 0.1, 0.02], [half + 0.35, top + 0.1, 0.02], ARCH.POST, ARCH.POST); s.box(0, ARCH.HIGH + ARCH.BAND / 2, 0.1, half - 0.12, ARCH.BAND / 2, 0.012, { front: true, back: true }); return s;
-}
 
 // ---------- paint ----------
 const FONT = '"Barlow Condensed","Arial Narrow",Arial,sans-serif', rnd = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
@@ -120,17 +115,7 @@ export function paintBoard(cv, r, facts = '') {
   const what = r.kind === 'run' ? 'SKI RUN' : RATING[r.diff] || 'TRAIL', line = facts ? `${what}  ·  ${facts}` : what; let px = 28; do g.font = `600 ${px}px ${FONT}`; while (g.measureText(line).width > W - 178 && --px > 14); carve(g, line, 156, h - 30, '#fbe3b0');
   return f;
 }
-export function paintBanner(cv, word, name) {
-  const g = cv.getContext('2d'), [W, H] = SIGN.PX, h = H * SIGN.FACE, end = word === 'FINISH';
-  const q = 16, dark = '#1b2226', back = end ? '#f3efe6' : '#ee6a1c', ink = end ? dark : '#ffffff';
-  g.fillStyle = back; g.fillRect(0, 0, W, h);
-  if (end) { g.fillStyle = dark; for (let y = 0; y < 2; y++) for (let x = y & 1; x < W / q; x += 2) for (const t of [y * q, h - (y + 1) * q]) g.fillRect(x * q, t, q, q); }
-  else { g.fillStyle = dark; g.fillRect(0, 0, W, 12); g.fillRect(0, h - 12, W, 12); }
-  g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = ink; g.font = `800 ${end ? 92 : 96}px ${FONT}`; g.fillText(word, W / 2, h / 2 - 14); g.fillStyle = end ? '#b5480c' : dark;
-  let px = 36; do g.font = `700 ${px}px ${FONT}`; while (g.measureText(name).width > W - 40 && --px > 14); g.fillText(name, W / 2, h / 2 + 46);
-  planks(g, 0, h, W, H - h, 1, 3, [150, 110, 76]);
-}
-const picture = (cv) => { const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return new THREE.MeshLambertMaterial({ map: t }); };
+const picture = (cv) => { const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; }, board = (cv) => { const m = new THREE.MeshLambertMaterial({ map: picture(cv) }); m.onBeforeCompile = (sh) => { sh.fragmentShader = printed(sh.fragmentShader, FACE_V); }; m.customProgramCacheKey = () => 'dl-board-1'; return wettenAs(m, 'wood'); };
 
 // ---------- in the world ----------
 export class Signs {
@@ -142,7 +127,7 @@ export class Signs {
   }
   // their rating or drop was measured only now: painted again next time round
   refresh(routes) { const set = new Set(routes); for (const s of this.list) if (set.has(s.r)) { this.down(s); s.none = false; } }
-  down(s) { if (!s.mesh) return; this.root.remove(s.mesh); s.mesh.geometry.dispose(); s.mesh.material.map.dispose(); s.mesh.material.dispose(); s.mesh = null; }
+  down(s) { if (!s.mesh) return; if (s.clock) { s.clock.dispose(); s.clock = null; } this.root.remove(s.mesh); s.mesh.geometry.dispose(); s.mesh.material.map.dispose(); s.mesh.material.dispose(); s.mesh = null; }
   put(shape, mat, x, z, yaw, y, name) { const m = new THREE.Mesh(shape.geometry(), mat); m.name = name; m.castShadow = true; m.position.set(x, y, z); m.rotation.y = yaw; this.root.add(m); return m; }
   // how far the ground is under a point `k` m along a thing's own x axis from the height y
   low(x, z, yaw, y, ks) { return ks.map((k) => Math.min(0, this.at.ground(x + Math.cos(yaw) * k, z - Math.sin(yaw) * k) - y)); }
@@ -156,7 +141,7 @@ export class Signs {
       if (!s.mesh && !s.none && d < bd && this.at.has(a.x, a.z)) { bd = d; best = s; }
     }
     if (best) this.raise(best);
-    for (const g of this.gates) if (!g.mesh && this.at.has(g.p.x, g.p.z)) this.gate(g);
+    const g = this.gates.find((g) => !g.mesh && this.at.has(g.p.x, g.p.z)); if (g) this.gate(g);
   }
   // near enough that the trees and jumps round it are there too: does it still stand well?
   check(s) {
@@ -166,17 +151,30 @@ export class Signs {
   raise(s) {
     const p = signSpot(s.r, (x, z) => this.at.has(x, z) && this.at.clear(x, z, s.r)); if (!p) { s.none = true; return; }
     const cv = canvas(); paintBoard(cv, s.r, this.facts ? this.facts(s.r) : ''); const y = this.at.ground(p.x, p.z);
-    s.mesh = this.put(boardShape(this.low(p.x, p.z, p.yaw, y, [-SIGN.W * 0.36, SIGN.W * 0.36])), picture(cv), p.x, p.z, p.yaw, y, 'sign');
+    s.mesh = this.put(boardShape(this.low(p.x, p.z, p.yaw, y, [-SIGN.W * 0.36, SIGN.W * 0.36])), board(cv), p.x, p.z, p.yaw, y, 'sign');
   }
   // the gates of a timed run; null: none
   run(r) {
     for (const g of this.gates) this.down(g); this.gates = [];
     if (!r) return; const L = runLines(r); this.gates = [['START', L.start], ['FINISH', L.finish]].map(([word, p]) => ({ word, p, r, mesh: null }));
-    for (const g of this.gates) if (this.at.has(g.p.x, g.p.z)) this.gate(g);
+    const g = this.gates[0]; if (this.at.has(g.p.x, g.p.z)) this.gate(g);   // (the finish a moment later: update())
   }
   gate(g) {
-    const { p, r } = g, half = archHalf(r), yaw = Math.atan2(-p.dx, -p.dz), y = this.at.trail(p.x, p.z), cv = canvas(); paintBanner(cv, g.word, r.name);
-    g.mesh = this.put(archShape(half, this.low(p.x, p.z, yaw, y, [-half, half])), picture(cv), p.x, p.z, yaw, y, 'gate');
+    const { p, r } = g, half = archHalf(r), yaw = Math.atan2(-p.dx, -p.dz), y = this.at.trail(p.x, p.z), cv = document.createElement('canvas'); [cv.width, cv.height] = GATE.PX; paintGate(cv, g.word, r, symbol);
+    const shape = gateShape(half, this.low(p.x, p.z, yaw, y, [-half, half]), this.stakes(g, yaw, y), (a, b) => this.at.trail(p.x + a * Math.cos(yaw) + b * Math.sin(yaw), p.z - a * Math.sin(yaw) + b * Math.cos(yaw)) - y); g.mesh = this.put(shape, gateMaterial(picture(cv)), p.x, p.z, yaw, y, 'gate');
+    g.clock = new Clock(); g.clock.mesh.position.set(...shape.clock); g.mesh.add(g.clock.mesh);
   }
+  // the feet of the course tape's stakes in the gate's own frame: on past the start, up to the finish, as the trail bends; none past
+  // the first place that is taken
+  stakes(g, yaw, y) {
+    const { p, r } = g, out = [[], []], way = g.word === 'FINISH' ? -1 : 1, s0 = g.word === 'FINISH' ? Math.max(r.len * 0.7, r.len - ARCH.BACK) : Math.min(GATE_IN, r.len * 0.1), c = Math.cos(yaw), n = Math.sin(yaw), b = signSpot(r, (x, z) => this.at.has(x, z) && this.at.clear(x, z, r));
+    [-1, 1].forEach((k, i) => { for (const d of GATE.TAPE) {
+      const s = s0 + way * d; if (s < 0 || s > r.len) return; const q = pointAt(r.pts, s), off = k * ((r.width || 1.2) / 2 + GATE.OFF), x = q.x - q.dz * off, z = q.z + q.dx * off;
+      if (!this.at.has(x, z) || !this.at.clear(x, z, r) || (b && Math.hypot(b.x - x, b.z - z) < SIGN.W / 2 + 0.3)) return; const h = this.at.trail(x, z) - y; if (Math.abs(h) > 1.2) return;
+      const dx = x - p.x, dz = z - p.z; out[i].push([dx * c - dz * n, h, dx * n + dz * c]);
+    } }); return out;
+  }
+  // the gates' clocks. text: what they show; only near enough to be read
+  time(text, x, z) { for (const g of this.gates) if (g.clock && Math.hypot(g.p.x - x, g.p.z - z) < CLOCK_SEEN) g.clock.show(text); }
   dispose() { for (const s of this.list) this.down(s); this.run(null); this.list = []; }
 }
