@@ -117,7 +117,7 @@ test('the tiles round the rider: planted close enough to hide the hillside, in b
 
 test('a near tile stands block by block: out of view a block is skipped, far off only the trees that stay are drawn, replaced as a whole', () => {
   const n = 96, raw = findSpires(photo(() => WOOD), W, W, n, 5), queue = [], root = new Set();
-  const w = Object.assign(Object.create(World.prototype), { q: { spires: FARF.low }, root: { add: (o) => root.add(o), remove: (o) => root.delete(o) }, terrain: { ground: () => 5 }, water: { wet: () => false, creeks: { near: () => false } }, nearLift: () => false, dryAt: () => 0, leafyAt: () => 0.5, upload: (pri, fn) => queue.push(fn), focus: { x: 100, z: 100 } });
+  const w = Object.assign(Object.create(World.prototype), { q: { spires: FARF.low }, root: { add: (o) => root.add(o), remove: (o) => root.delete(o) }, terrain: { ground: () => 5 }, water: { wet: () => false, creeks: { near: () => false } }, nearLift: () => false, liftFoot: () => false, dryAt: () => 0, leafyAt: () => 0.5, upload: (pri, fn) => queue.push(fn), focus: { x: 100, z: 100 } });
   const t = { ring: 0, key: 'a', bounds: [0, 1600, 0, 1600] }; w.standSpires(t, raw, n); assert.equal(queue.length, 15, 'one block a turn'); queue.splice(0).forEach((f) => f());
   const m = t.spires.children; assert.equal(m.length, 16); assert.equal(t.spireN, n); assert.equal(root.size, 1);
   assert.equal(m.reduce((c, o) => c + o.geometry.index.count, 0), n * n * 6);

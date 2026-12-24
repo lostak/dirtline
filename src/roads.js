@@ -12,6 +12,7 @@ import { pxToLat, pxToLon } from './geo.js';
 import { clipLine } from './water.js';
 import { SOIL_U } from './soil.js';
 import { TAR } from './tarpaint.js';
+import { SNOW, SNOW_WHITE } from './winter.js';
 
 export const ROAD = {
   WIDTH: { motorway: 14, trunk: 11, primary: 9, secondary: 8, tertiary: 7, minor: 5.5, service: 3.5 },
@@ -207,7 +208,10 @@ export function roadMesh(r, ground, g, near = null) {
 export class RoadIndex {
   constructor(roads, cell = 32) {
     this.cell = cell; this.map = new Map();
-    for (const r of roads) for (let i = 1; i < r.pts.length; i++) {
+    for (const r of roads) this.add(r);
+  }
+  add(r) {
+    const { cell } = this; for (let i = 1; i < r.pts.length; i++) {
       const [ax, az] = r.pts[i - 1], [bx, bz] = r.pts[i], seg = { ax, az, bx, bz, r }, h = r.w / 2;
       for (let cx = Math.floor((Math.min(ax, bx) - h) / cell); cx <= Math.floor((Math.max(ax, bx) + h) / cell); cx++)
         for (let cz = Math.floor((Math.min(az, bz) - h) / cell); cz <= Math.floor((Math.max(az, bz) + h) / cell); cz++) {
@@ -216,11 +220,11 @@ export class RoadIndex {
     }
   }
   // (skip: a road's own id, to ask about the others)
-  // lane: only where one drives (not a car park's bays)
+  // lane: only where one drives (not a car park's bays, not a lift's yard)
   at(x, z, margin = 0, skip = -1, lane = false) {
     const a = this.map.get(ck(Math.floor(x / this.cell), Math.floor(z / this.cell)));
     if (a) for (const s of a) {
-      if (s.r.id === skip) continue;
+      if (s.r.id === skip || lane && s.r.yard) continue;
       const dx = s.bx - s.ax, dz = s.bz - s.az, L2 = dx * dx + dz * dz || 1;
       const t = Math.max(0, Math.min(1, ((x - s.ax) * dx + (z - s.az) * dz) / L2)), ex = x - s.ax - dx * t, ez = z - s.az - dz * t, h = (lane && s.r.lot ? ROAD.AISLE : s.r.w) / 2 + margin;
       if (ex * ex + ez * ez <= h * h) return s.r;
@@ -307,17 +311,23 @@ export function roadMaterial() {
         diffuseColor.rgb = mix(c, mix(stone, soil * (1.0 + chip), smoothstep(0.55, 0.9, vLook.y)), verge);
         diffuseColor.a *= 1.0 - smoothstep(0.08, 0.42, past + chip * 0.5);
         diffuseColor.a *= 1.0 - thin * smoothstep(0.55, 1.2, abs(lat) / (hw + ${ROAD.VERGE.toFixed(2)}));   // a soft edge, or a thin line is a staircase
+      }`)
+      // the plough keeps to the tarmac: on gravel the snow lies, packed hard, with bare patches where wheels go
+      .replace('#include <alphamap_fragment>', `#include <alphamap_fragment>
+      if (wetP.w > 0.0 && vRd.w > 1.5) {
+        float lie = texture2D(tarMap, vTar * 0.043).b, grit = texture2D(tarMap, vTar * 0.4).r, wheels = 1.0 - smoothstep(0.3, 0.8, abs(abs(vRd.x) - 0.8));
+        diffuseColor.rgb = mix(diffuseColor.rgb, ${SNOW_WHITE} * ${SNOW.PACKED.toFixed(3)} * (0.8 + 0.3 * grit), wetP.w * smoothstep(0.24, 0.5, lie + (grit - 0.5) * 0.3 - 0.16 * wheels) * 0.94);
       }`);
     slender(sh, SLENDER.ROAD);
   };
-  m.customProgramCacheKey = () => 'dl-road-4';
+  m.customProgramCacheKey = () => 'dl-road-5';
   return wettenAs(m, 'asphalt');   // rain: wet asphalt darkens and mirrors the sky
 }
 
 export class Roads {
   constructor(root) {
     this.dirtAt = null;   // (x, z) -> 0..1: a trail's dirt there (set by the world)
-    this.root = root; this.list = []; this.chunks = new Map(); this.queue = []; this.index = null; this.count = 0; this.pending = 0;
+    this.root = root; this.list = []; this.yards = new Map(); this.chunks = new Map(); this.queue = []; this.index = null; this.count = 0; this.pending = 0;
     this.mat = roadMaterial();
   }
   // list: roadsFromTile's
@@ -325,16 +335,25 @@ export class Roads {
     this.clear();
     const list = layRoads(mapped); for (const r of list) r.rank = r.w * ROAD.RANK;
     this.list = list; this.index = new RoadIndex(list);
-    for (const r of list) {
-      const m = r.pts[Math.floor(r.pts.length / 2)], k = Math.floor(m[0] / ROAD.CHUNK) + ',' + Math.floor(m[1] / ROAD.CHUNK);
-      let c = this.chunks.get(k); if (!c) this.chunks.set(k, (c = { rs: [], mesh: null, built: 0, pending: 0, queued: false, x: (Math.floor(m[0] / ROAD.CHUNK) + 0.5) * ROAD.CHUNK, z: (Math.floor(m[1] / ROAD.CHUNK) + 0.5) * ROAD.CHUNK }));
-      c.rs.push(r);
-    }
-    for (const c of this.chunks.values()) { c.rs.sort((a, b) => a.bridge - b.bridge || a.w - b.w); if (!c.queued) { c.queued = true; this.queue.push(c); } }
-    this.pending = list.length;
+    for (const r of list) this.lay(r); for (const c of this.chunks.values()) this.again(c);
+    this.pending = list.length; for (const y of this.yards.values()) this.yard(null, y);
+  }
+  lay(r) {
+    const m = r.pts[Math.floor(r.pts.length / 2)], k = Math.floor(m[0] / ROAD.CHUNK) + ',' + Math.floor(m[1] / ROAD.CHUNK);
+    let c = this.chunks.get(k); if (!c) this.chunks.set(k, (c = { rs: [], mesh: null, built: 0, pending: 0, queued: false, x: (Math.floor(m[0] / ROAD.CHUNK) + 0.5) * ROAD.CHUNK, z: (Math.floor(m[1] / ROAD.CHUNK) + 0.5) * ROAD.CHUNK }));
+    c.rs.push(r); return c;
+  }
+  again(c) { c.rs.sort((a, b) => a.bridge - b.bridge || !!b.yard - !!a.yard || a.w - b.w); if (!c.queued) { c.queued = true; this.queue.push(c); } }
+  // gravel that is not on the map (src/base.js: the yard at the foot of a lift), under every road that is. Kept when the map comes again
+  yard(id, roads) {
+    if (id != null) { if (this.yards.has(id)) return; this.yards.set(id, roads); }
+    const list = layRoads(roads); let n = this.list.reduce((a, r) => Math.max(a, r.id), -1); this.index ||= new RoadIndex([]);
+    for (const r of list) { r.id = ++n; r.rank = 0; r.yard = true; this.list.push(r); this.index.add(r); this.again(this.lay(r)); } this.pending += list.length;
   }
   get dirty() { return this.queue.length > 0; }
   on(x, z, margin = 0) { return !!this.index && !!this.index.at(x, z, margin); }
+  // on a road of the map's own (the yards come and go with what has been laid out)
+  mapped(x, z, margin = 0) { const r = this.index && this.index.at(x, z, margin); return r && !r.yard ? r : null; }
   at(x, z) { return this.index ? this.index.at(x, z) : null; }
   // the trails changed: their dirt lies elsewhere now
   redo() { for (const c of this.chunks.values()) if (!c.queued) { c.queued = true; this.queue.push(c); } }

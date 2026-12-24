@@ -65,7 +65,7 @@ export function planCrowd(runs, features) {
 export function settle(p, ground) { if (!p.jump) return; const f = p.jump, s = dropOf(f, ground) >= 0 ? -1.5 : 1.5; p.yaw = Math.atan2(p.x - (f.x + f.dx * s), p.z - (f.z + f.dz * s)); }
 // may this one be there? undefined: the land is not in yet
 export function roomFor(p, land, up) {
-  if (!land.has(p.x, p.z) || land.canopy(p.x, p.z) === undefined) return undefined;
+  if (!land.has(p.x, p.z) || land.canopy(p.x, p.z) === undefined) return undefined; if (p.base) return true;   // (src/base.js has looked)
   return !land.shut(p.x, p.z) && !land.trunk(p.x, p.z, CROWD.ROOM) && land.edge(p.x, p.z, 6) >= 0.7 && up(p.x, p.z) >= CROWD.FLAT && !land.road(p.x, p.z);
 }
 
@@ -150,7 +150,7 @@ export class Crowd {
     if (!folk) { loadFolk(); return; }
     this.T.value = (this.T.value + dt) % 1000; const { R, NEAR, MAX } = this.q;
     if (this.world !== world) { this.world = world; this.land = { ...landOf(world), trunk: (x, z, r) => world.trunkNear(x, z, r), road: (x, z) => !!world.roads.at(x, z) }; }
-    if (!this.plan) { this.plan = planCrowd(this.runs, world.featureList); this.near = []; this.cx = Infinity; }
+    const folk0 = world.bases ? world.bases.folk : null; if (!this.plan || folk0 !== this.base) { this.base = folk0; this.plan = planCrowd(this.runs, world.featureList).concat(folk0 || []); this.near = []; this.cx = Infinity; }
     if (!((at.x - this.cx) ** 2 + (at.z - this.cz) ** 2 < CROWD.STEP ** 2)) {
       this.cx = at.x; this.cz = at.z; const far = (R + CROWD.STEP) ** 2;
       this.near = this.plan.filter((p) => (p.x - at.x) ** 2 + (p.z - at.z) ** 2 < far);
