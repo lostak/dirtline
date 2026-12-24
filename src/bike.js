@@ -128,7 +128,7 @@ export function step(world, b, inp, dt) {
   b.speed = Math.hypot(b.v.x, b.v.y, b.v.z);
   b.stats.maxSpeed = Math.max(b.stats.maxSpeed, b.speed);
   b.stats.dist += b.speed * dt;
-  if (!b.crashed && world.treeHit) { const hit = world.treeHit(b.p.x, b.p.y, b.p.z); if (hit) crash(b, ev, hit === 'wall' ? 'Hit a wall' : 'Hit a tree', 0.4); }
+  if (!b.crashed && world.treeHit) { const hit = world.treeHit(b.p.x, b.p.y, b.p.z); if (hit) crash(b, ev, hit === 'wall' ? 'Hit a wall' : hit === 'car' ? 'Hit a parked car' : 'Hit a tree', 0.4); }
   // remember safe spots to respawn at
   b.safeT += dt;
   if (b.grounded && !b.crashed && b.safeT > 0.5 && b.speed > 1) {

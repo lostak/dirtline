@@ -3,6 +3,12 @@
 import { pxToLat, pxToLon } from './geo.js';
 import { rtinErrors, rtinMesh, tolerance, distanceField } from './rtin.js';
 
+// How the land falls across a tile's border, per pixel: [east, south]. Beyond it there may be no land yet, and round the last
+// tiles never: then only the side there is counts. (Taken as fb there, that land stood like a wall: a dark band all along the rim.)
+export function fallAt(store, px, py) {
+  const o = store.atPx(px, py), way = (a, b) => (a != null && b != null ? (b - a) / 2 : o == null ? 0 : b != null ? b - o : a != null ? o - a : 0);
+  return [way(store.atPx(px - 1, py), store.atPx(px + 1, py)), way(store.atPx(px, py - 1), store.atPx(px, py + 1))];
+}
 export function buildGrid(frame, store, z, tx, ty, seg, drop = 0) {
   const n = seg + 1, vCount = n * n + 4 * n;
   const pos = new Float32Array(vCount * 3), nor = new Float32Array(vCount * 3), uv = new Float32Array(vCount * 2);
@@ -29,8 +35,7 @@ export function buildGrid(frame, store, z, tx, ty, seg, drop = 0) {
       hx = (pos[(k + 1) * 3 + 1] - pos[(k - 1) * 3 + 1]) / (2 * step);
       hz = (pos[(k + n) * 3 + 1] - pos[(k - n) * 3 + 1]) / (2 * step);
     } else {
-      hx = (H(pxs[i] + 1, pys[j]) - H(pxs[i] - 1, pys[j])) / 2;
-      hz = (H(pxs[i], pys[j] + 1) - H(pxs[i], pys[j] - 1)) / 2;
+      [hx, hz] = fallAt(store, pxs[i], pys[j]);
     }
     const nx = -hx, ny = 2 * mpp, nz = -hz, L = Math.hypot(nx, ny, nz);
     nor[k * 3] = nx / L; nor[k * 3 + 1] = ny / L; nor[k * 3 + 2] = nz / L;
@@ -133,7 +138,7 @@ export function buildAdaptive(frame, store, z, tx, ty, seg, drop, lod) {
     uv[k * 2] = i / seg; uv[k * 2 + 1] = j / seg;
     let hx, hz;
     if (i > 0 && i < n - 1 && j > 0 && j < n - 1) { hx = (h[g + 1] - h[g - 1]) / (2 * step); hz = (h[g + n] - h[g - n]) / (2 * step); }
-    else { hx = (H(pxs[i] + 1, pys[j]) - H(pxs[i] - 1, pys[j])) / 2; hz = (H(pxs[i], pys[j] + 1) - H(pxs[i], pys[j] - 1)) / 2; }
+    else [hx, hz] = fallAt(store, pxs[i], pys[j]);
     const nx = -hx, ny = 2 * mpp, nz = -hz, L = Math.hypot(nx, ny, nz);
     nor[k * 3] = nx / L; nor[k * 3 + 1] = ny / L; nor[k * 3 + 2] = nz / L;
   };

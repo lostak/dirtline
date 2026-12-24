@@ -15,7 +15,7 @@ import { TAR } from './tarpaint.js';
 
 export const ROAD = {
   WIDTH: { motorway: 14, trunk: 11, primary: 9, secondary: 8, tertiary: 7, minor: 5.5, service: 3.5 },
-  PARKING: 5.5,          // m: parking aisles (service=parking_aisle) are lanes between parked cars
+  AISLE: 5.5, BAY: 4.9, STALL: 2.55,   // m: a parking aisle's lane (service=parking_aisle), and on both sides of it the bays, so deep and so wide
   LIFT: 0.1,             // m above the ground
   STEP: 3,               // m between height samples along a road
   VERGE: 0.5,            // m of loose stones beyond the tarmac, thinning into the ground
@@ -36,9 +36,9 @@ export function roadsFromTile(layers, z, tx, ty, frame) {
   for (const f of L.features) {
     const t = f.tags, cls = t.class;
     if (f.type !== 2 || !ROAD.WIDTH[cls] || t.brunnel === 'tunnel' || t.indoor === 1) continue;
-    const w = t.service === 'parking_aisle' ? ROAD.PARKING : t.ramp === 1 ? Math.min(ROAD.WIDTH[cls], 5) : ROAD.WIDTH[cls];
+    const lot = t.service === 'parking_aisle', w = lot ? ROAD.AISLE + 2 * ROAD.BAY : t.ramp === 1 ? Math.min(ROAD.WIDTH[cls], 5) : ROAD.WIDTH[cls];
     const paved = t.surface !== 'unpaved';                          // most roads are paved; OMT says 'unpaved' when not
-    for (const g of f.geom) for (const run of clipLine(g, E)) out.push({ cls, w, paved, bridge: t.brunnel === 'bridge', lined: ROAD.LINED.has(cls) && t.ramp !== 1, pts: run.map(loc) });
+    for (const g of f.geom) for (const run of clipLine(g, E)) out.push({ cls, w, lot, paved, bridge: t.brunnel === 'bridge', lined: ROAD.LINED.has(cls) && t.ramp !== 1, pts: run.map(loc) });
   }
   return out;
 }
@@ -150,7 +150,8 @@ export function roadEdges(r) {
 // look = 0..255: how far inside another road (no edge or verge there), dirt off a trail, age.
 // ground(x, z) -> height or null; near = { open(x, z, r), dirt(x, z) } -> 0..1. Returns false (nothing added) if some ground
 // isn't in.
-// side: from the middle of the strip to that edge (src/slender.js); none at a round end
+// side: from the middle of the strip to that edge (src/slender.js), and 1. Elsewhere 0, 0, 0 and the metres off the centre line
+// again, signed: round an end rd says the same all along the rim, and the tarmac's grain would be smeared and mirrored there
 export const roadGeo = () => ({ pos: [], nor: [], rd: [], look: [], side: [], idx: [] });
 export function roadMesh(r, ground, g, near = null) {
   const E = roadEdges(r), hw = r.w / 2, V = ROAD.VERGE, k = (hw + V) / hw, flags = (r.lined ? 1 : 0) | (r.paved ? 0 : 2), s0 = E[0].s, len = E[E.length - 1].s - s0;
@@ -169,20 +170,23 @@ export function roadMesh(r, ground, g, near = null) {
   }
   for (const p of S) { p.l = H(p.lx, p.lz, p.s); p.r = H(p.rx, p.rz, p.s); if (p.l == null || p.r == null) return false; }
   const age = Math.round((r.age || 0) * 255), byte = (v) => Math.round(Math.min(1, Math.max(0, v)) * 255), n0 = g.pos.length / 3;
-  const put = (x, y, z, lat, s, n, f, h = null) => {
-    if (h) g.side.push(...h, 1); else g.side.push(0, 0, 0, 0);
+  const put = (x, y, z, lat, s, n, f, h = null, off = lat) => {
+    if (h) g.side.push(...h, 1); else g.side.push(0, 0, 0, off);
     g.pos.push(x, y + lift, z); g.nor.push(...n); g.rd.push(lat, s, hw, f);
     // the edge asks a step inside its own tarmac, so two roads side by side don't lose theirs
-    g.look.push(near && !r.bridge ? byte(near.open(x, z, r)) : 0, near && r.paved && !r.bridge ? byte(near.dirt(x, z)) : 0, age, 0);
+    g.look.push(near && !r.bridge ? byte(near.open(x, z, r)) : 0, near && r.paved && !r.bridge ? byte(near.dirt(x, z)) : 0, age, r.lot && r.paved ? 255 : 0);
   };
   const N = S.map((p, i) => {   // the lie of the strip there: along it x across it
     const u = S[Math.max(0, i - 1)], v = S[Math.min(S.length - 1, i + 1)], ax = v.x - u.x, az = v.z - u.z, ay = (v.l + v.r - u.l - u.r) / 2, bx = p.lx - p.rx, bz = p.lz - p.rz, by = p.l - p.r;
     let x = ay * bz - az * by, y = az * bx - ax * bz, z = ax * by - ay * bx; const L = (Math.hypot(x, y, z) || 1) * (y < 0 ? -1 : 1); return [x / L, y / L, z / L];
   });
+  const mid = r.lot ? [0.5, 0, -0.5] : [];   // (a car park is wide: it follows the ground across too)
   S.forEach((p, i) => {
     const h = [(p.lx - p.rx) / 2, (p.l - p.r) / 2, (p.lz - p.rz) / 2];
-    put(p.lx, p.l, p.lz, hw + V, p.s, N[i], flags, h); put(p.rx, p.r, p.rz, -hw - V, p.s, N[i], flags, h.map((v) => -v));
-    if (i) { const o = n0 + i * 2; g.idx.push(o - 2, o, o - 1, o - 1, o, o + 1); }
+    put(p.lx, p.l, p.lz, hw + V, p.s, N[i], flags, h);
+    for (const q of mid) { const x = p.x + (p.lx - p.x) * q, z = p.z + (p.lz - p.z) * q, y = ground(x, z); put(x, y == null ? (p.l + p.r) / 2 : y, z, (hw + V) * q, p.s, N[i], flags); }
+    put(p.rx, p.r, p.rz, -hw - V, p.s, N[i], flags, h.map((v) => -v));
+    if (i) for (let c = 0, m = mid.length + 2; c < m - 1; c++) { const o = n0 + i * m + c; g.idx.push(o - m, o, o - m + 1, o - m + 1, o, o + 1); }
   });
   // round ends (they also close the gap where two roads meet at an angle)
   for (const e of [0, 1]) {
@@ -192,7 +196,7 @@ export function roadMesh(r, ground, g, near = null) {
     put(p.x, y(p.x, p.z), p.z, 0, p.s, n, flags & 2);
     for (let j = 0; j <= K; j++) {
       const t = (j / K) * Math.PI, c = Math.cos(t) * R, d = Math.sin(t) * R, x = p.x - uz * c + ux * d, z = p.z + ux * c + uz * d, h = ground(x, z);
-      put(x, h == null ? y(x, z) : h, z, R, p.s + (e ? d : -d), n, flags & 2);
+      put(x, h == null ? y(x, z) : h, z, R, p.s + (e ? d : -d), n, flags & 2, null, e ? c : -c);
       if (j) g.idx.push(o, o + j, o + j + 1);
     }
   }
@@ -212,12 +216,13 @@ export class RoadIndex {
     }
   }
   // (skip: a road's own id, to ask about the others)
-  at(x, z, margin = 0, skip = -1) {
+  // lane: only where one drives (not a car park's bays)
+  at(x, z, margin = 0, skip = -1, lane = false) {
     const a = this.map.get(ck(Math.floor(x / this.cell), Math.floor(z / this.cell)));
     if (a) for (const s of a) {
       if (s.r.id === skip) continue;
       const dx = s.bx - s.ax, dz = s.bz - s.az, L2 = dx * dx + dz * dz || 1;
-      const t = Math.max(0, Math.min(1, ((x - s.ax) * dx + (z - s.az) * dz) / L2)), ex = x - s.ax - dx * t, ez = z - s.az - dz * t, h = s.r.w / 2 + margin;
+      const t = Math.max(0, Math.min(1, ((x - s.ax) * dx + (z - s.az) * dz) / L2)), ex = x - s.ax - dx * t, ez = z - s.az - dz * t, h = (lane && s.r.lot ? ROAD.AISLE : s.r.w) / 2 + margin;
       if (ex * ex + ez * ez <= h * h) return s.r;
     }
     return null;
@@ -252,17 +257,17 @@ export function roadMaterial() {
   m.onBeforeCompile = (sh) => {
     sh.uniforms.tarMap = { value: tarTexture() }; sh.uniforms.yellowK = ROAD_U.yellow; sh.uniforms.soilK = SOIL_U;
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 rd;\nattribute vec4 look;\nvarying vec4 vRd;\nvarying vec3 vLook;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRd = rd; vLook = look.xyz;');
+      .replace('#include <common>', '#include <common>\nattribute vec4 rd;\nattribute vec4 look;\nvarying vec4 vRd;\nvarying vec4 vLook;\nvarying vec2 vTar;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRd = rd; vLook = look; vTar = vec2(rd.y, dot(side.xyz, side.xyz) > 0.0 ? rd.x : side.w);');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec4 vRd; varying vec3 vLook; uniform sampler2D tarMap; uniform float yellowK; uniform vec3 soilK;')
+      .replace('#include <common>', '#include <common>\nvarying vec4 vRd; varying vec4 vLook; varying vec2 vTar; uniform sampler2D tarMap; uniform float yellowK; uniform vec3 soilK;')
       .replace('#include <color_fragment>', `#include <color_fragment>
       {
         float lat = vRd.x, s = vRd.y, hw = vRd.z, fl = floor(vRd.w + 0.5), fw = max(fwidth(lat), 1e-3);   // (flags arrive interpolated: round them)
         // far off, where a pixel is about as wide as the road, all of it is road: whether it lands on the verge is luck, and dashes
         float thin = smoothstep(hw * 0.35, hw * 0.8, fw), a = mix(abs(lat), min(abs(lat), hw * 0.5), thin);
         float gravel = step(2.0, fl), lined = mod(fl, 2.0), open = vLook.x, age = vLook.z;
-        vec4 t = texture2D(tarMap, vec2(s, lat) * ${(1 / TAR.M).toFixed(4)}), w = texture2D(tarMap, vec2(s, lat + age * 97.0) * ${(1 / (TAR.M * TAR.FAR)).toFixed(4)});
+        vec4 t = texture2D(tarMap, vTar * ${(1 / TAR.M).toFixed(4)}), w = texture2D(tarMap, (vTar + vec2(0.0, age * 97.0)) * ${(1 / (TAR.M * TAR.FAR)).toFixed(4)});
         float chip = t.r - 0.5, wear = w.b - 0.5;
         // where the tarmac ends: a crumbled line, straighter on the big roads
         float past = a - hw + (0.1 + wear * 0.9 + chip * 0.35) * (1.0 - 0.75 * lined) + gravel * 0.12;
@@ -280,6 +285,12 @@ export function roadMaterial() {
           float dash = max(two, step(fract(s / 12.0), 0.45)) * (1.0 - smoothstep(0.06, 0.06 + fw, mid));
           float worn = 0.92 - 0.75 * smoothstep(0.42, 0.75, t.r + wear * 0.6 * age + age * 0.12);
           c = mix(c, mix(vec3(0.74, 0.73, 0.69), vec3(0.72, 0.42, 0.045), yellowK * step(a, hw * 0.5)), max(edge, dash) * cover * worn * (1.0 - open));
+        }
+        // a car park: the lines between its bays
+        if (vLook.w > 0.5) {
+          float q = abs(fract(s * ${(1 / ROAD.STALL).toFixed(5)}) - 0.5) * ${ROAD.STALL.toFixed(2)}, fs = max(fwidth(s), 1e-3), line = smoothstep(${(ROAD.STALL / 2 - 0.05).toFixed(3)} - fs, ${(ROAD.STALL / 2 - 0.05).toFixed(3)}, q) * clamp(0.1 / (fs * 1.5), 0.0, 1.0);
+          line *= smoothstep(${(ROAD.AISLE / 2).toFixed(2)}, ${(ROAD.AISLE / 2).toFixed(2)} + fw, a) * (1.0 - smoothstep(hw - 0.15, hw - 0.15 + fw, a));
+          c = mix(c, vec3(0.72, 0.71, 0.67), line * (0.85 - 0.7 * smoothstep(0.42, 0.75, t.r + wear * 0.6 * age + age * 0.12)) * (1.0 - open));
         }
         // loose stones, a little of the ground's own colour in them
         vec3 soil = vec3(0.21, 0.135, 0.085) * soilK;
@@ -299,7 +310,7 @@ export function roadMaterial() {
       }`);
     slender(sh, SLENDER.ROAD);
   };
-  m.customProgramCacheKey = () => 'dl-road-3';
+  m.customProgramCacheKey = () => 'dl-road-4';
   return wettenAs(m, 'asphalt');   // rain: wet asphalt darkens and mirrors the sky
 }
 

@@ -71,6 +71,7 @@ export const FLOWERS = {
   // name, colour (sRGB), stem height (m), shape
   SPECIES: [['lupine', '#6a5cc8', 0.45, 'spike'], ['arnica', '#f0c02a', 0.3, 'daisy'], ['paintbrush', '#d4402c', 0.32, 'brush'], ['aster', '#e9e4ef', 0.25, 'daisy'], ['fireweed', '#cf4e93', 0.55, 'spike']],
 };
+export const LAWN = { LEFT: 0.16, H: 0.5 };   // round the houses: the share of tufts the mower left, and how high they are
 // lush: the imagery's open-ground tint is green rather than straw
 const FLOWER_SWAY = '0.12';
 export const lush = (tint) => !!tint && tint[1] > tint[0] * 1.02;
@@ -300,6 +301,7 @@ export class Grass {
       if (world.bridges && world.bridges.on(gx, gz, BRIDGE.RAMP + 0.2)) continue;     // nor up through a deck or its ramps
       if (world.wet && world.wet(gx, gz)) continue;                     // no meadow on a lake
       if (world.bareRock && world.bareRock(gx, gz) > 0.35) continue;    // nor on bare rock
+      const mown = !!world.mown && world.mown(gx, gz); if (mown && hash(i - 83, j + 41) > LAWN.LEFT) continue;   // a lawn: a tuft left standing here and there
       const cv = (world.canopyAt && world.canopyAt(gx, gz)) || 0;
       if (cv > 0 && hash(i + 31, j - 17) < cv * (1 - underTrees(this.far ? 9 : off))) continue;
       // the ground's own colour here: how thick the grass is, and what colour
@@ -309,7 +311,7 @@ export class Grass {
       if (steppe > 0 && hash(i + 61, j - 29) < steppe * (1 - STEPPE)) continue;
       const sc = (0.75 + h1 * 0.6) * (this.q.size || 1) * (VERGE.LOW + (1 - VERGE.LOW) * verge);
       q.setFromAxisAngle(up, h2 * 6.283).premultiply(tq.setFromUnitVectors(up, nv.set(nr.x * LEAN, 1 + (nr.y - 1) * LEAN, nr.z * LEAN).normalize()));
-      s.set(sc, sc * (0.8 + h2 * 0.6) * (PATCHY.SHORT + (1 - PATCHY.SHORT) * full), sc); p.set(gx, world.ground(gx, gz) - 0.03, gz);
+      s.set(sc, sc * (0.8 + h2 * 0.6) * (PATCHY.SHORT + (1 - PATCHY.SHORT) * full) * (mown ? LAWN.H : 1), sc); p.set(gx, world.ground(gx, gz) - 0.03, gz);
       m.compose(p, q, s); mat.push(...m.elements);
       const v = 0.85 + h2 * 0.3;
       { const k = shadowShare(c.r * 0.3 + c.g * 0.59 + c.b * 0.11), G = SHADOWED.GRASS; if (k > 0) c.setRGB(c.r + (G[0] - c.r) * k, c.g + (G[1] - c.g) * k, c.b + (G[2] - c.b) * k); }

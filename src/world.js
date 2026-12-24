@@ -25,6 +25,7 @@ import { SLAB, SLAB_U, SLAB_HUE, SLAB_PARS, SLAB_MAP, SLAB_TRAIL, setSlabs, slab
 import { Water, WATER, waterFromTile, tilesAround as waterTiles, SEA_GLSL } from './water.js';
 import { Buildings, buildingsFromTile, growFacades } from './buildings.js';
 import { placeAt } from './house-style.js';
+import { Street } from './street.js';
 import { Bridges, planBridges, inTheWay, onRoads, BRIDGE, parts, timberMesh, bridgeMaterial } from './bridges.js';
 import { Lifts, isStation } from './lifts.js';
 import { FirstLook, LOOK } from './firstlook.js';
@@ -557,6 +558,12 @@ export class World {
     this.detail = null;
     this.water = new Water(this.root, (u) => creekMaterial({ ...u, detail: detailTexture(), sward: swardTexture() })); this.buildings = new Buildings(this.root, frame ? placeAt(frame.lat0, frame.lon0) : null); this.bridges = new Bridges(this.root); this.roads = new Roads(this.root); this.roads.dirtAt = (x, z) => this.trailDirt(x, z); this.waterEpoch = -1;
     this.terrain.bridges = this.bridges;
+    // parked cars and street lamps, clear of houses, trails, lifts, water and every other road's lane
+    this.street = new Street(this.root, {
+      roads: this.roads, region: frame ? placeAt(frame.lat0, frame.lon0).name : 'west', yard: (x, z) => this.buildings.yard(x, z), ground: (x, z) => (this.terrain.has(x, z) ? this.terrain.ground(x, z) : null),
+      other: (x, z, r, w) => this.roads.index.at(x, z, w, r.id, true),
+      free: (x, z, w) => { const n = this.index.nearest(x, z, w + 5, (t) => t.kind !== 'run'); if (n && n.dist < n.trail.width / 2 + w + 0.6 || Math.hypot(x, z) < 9 || this.nearLift(x, z, 7) || this.water.wet(x, z) || this.water.creeks.near(x, z, 1)) return false; for (const [a, b] of [[0, 0], [w, w], [w, -w], [-w, w], [-w, -w]]) if (this.buildings.inside(x + a, z + b)) return false; return true; },
+    });
     this.terrain.ice = (x, z) => { if (!(WET[3] > ICE.BEARS)) return null; const l = this.water.lakeAt(x, z); return l && l.level + WATER.LIFT; };
     this.toDig = new Set(); this.dugTiles = new Set();
     this.rocks = quality.rocksR ? new TrailDetailView(this.root, quality.rocksR) : null;
@@ -592,6 +599,8 @@ export class World {
   }
   // how dry the climate is at (x, z), 0 .. 1 (src/climate.js)
   dryAt(x, z) { return this.fun ? this.fun.dry : dryness(this.frame.lat0 - z / this.frame.kz, this.frame.lon0 + x / this.frame.kx); }
+  // a house's garden: the grass there is mown and little grows wild
+  mown(x, z) { return this.buildings.yard(x, z) > 1; }
   // m from (x, z) to the nearest trail's edge, 5 and more: 5
   roomAt(x, z) { const n = this.index.nearest(x, z, 6, (t) => t.kind !== 'run'); return n ? Math.min(5, n.dist - n.trail.width / 2) : 5; }
   // on a lake, pond or river (OSM water)
@@ -759,7 +768,7 @@ export class World {
   // is (x, y, z) inside a building, or a tree's crown as drawn? (whatever must not show through the branches;
   // checks the neighbouring cells too, crowns are wide). The camera only minds buildings (sightBlock): branches
   // in its way dissolve (src/foliage.js SEE) instead of shoving it about.
-  sightBlock(x, y, z) { return !!this.buildings && this.buildings.block(x, y, z); }
+  sightBlock(x, y, z) { return !!this.buildings && this.buildings.block(x, y, z) || !!this.street && this.street.hit(x, y, z, 1.15); }
   treeBlock(x, y, z) {
     if (this.sightBlock(x, y, z)) return true;
     const cx = Math.floor(x / 8), cz = Math.floor(z / 8);
@@ -773,6 +782,7 @@ export class World {
   // truthy when the rider runs into a trunk, or 'wall' for a building
   treeHit(x, y, z) {
     if (this.buildings && this.buildings.hit(x, y, z)) return 'wall';
+    if (this.street && this.street.hit(x, y, z)) return 'car';
     const cx = Math.floor(x / 8), cz = Math.floor(z / 8);
     for (let src = 0; src < 2; src++) {
       const a = src ? this.forest && this.forest.cell(cx, cz) : this.treeGrid.get(cx * 73856093 ^ cz * 19349663);
@@ -788,7 +798,7 @@ export class World {
   // a trunk or a wall in the way of something r thick at (x, y, z), moving by (vx, vz): which way is out of it, and how deep in
   // it is (src/fall.js). Its real bark, where treeHit leaves room for a rider
   trunk(x, y, z, r, vx = 0, vz = 0) {
-    if (this.buildings && this.buildings.hit(x, y, z)) { const L = Math.hypot(vx, vz); return L > 0.05 ? { x: -vx / L, z: -vz / L, deep: L / 60 } : null; }
+    if (this.buildings && this.buildings.hit(x, y, z) || this.street && this.street.hit(x, y, z)) { const L = Math.hypot(vx, vz); return L > 0.05 ? { x: -vx / L, z: -vz / L, deep: L / 60 } : null; }
     const cx = Math.floor(x / 8), cz = Math.floor(z / 8);
     for (let src = 0; src < 2; src++) {
       const a = src ? this.forest && this.forest.cell(cx, cz) : this.treeGrid.get(cx * 73856093 ^ cz * 19349663);
@@ -890,7 +900,7 @@ export class World {
     else if (this.bridges.dirty) this.bridges.build(this.baseOrNull ||= (wx, wz) => (this.terrain.has(wx, wz) ? this.terrain.base(wx, wz) : null), g, BUILD_MS);
     else if (this.roads.dirty) this.roads.build(g, BUILD_MS);
     else this.buildings.dress.update(x, z, 1.5);
-    this.roads.update(x, z);
+    this.roads.update(x, z); this.street.update(x, z);
     (this.focus ||= { x: 0, z: 0 }).x = x; this.focus.z = z;
     let ranDress = false;
     const c = tileAt(this.frame, Z, x, z);
@@ -1751,7 +1761,7 @@ export class World {
 
   dispose() {
     this.disposed = true;
-    this.water.dispose(); this.buildings.dispose(); this.bridges.dispose(); this.roads.dispose(); this.liftLines.dispose(); this.signs.dispose();
+    this.water.dispose(); this.buildings.dispose(); this.bridges.dispose(); this.roads.dispose(); this.street.dispose(); this.liftLines.dispose(); this.signs.dispose();
     if (this.forest) this.forest.dispose();
     if (this.crags) this.crags.dispose();
     if (this.rocks) this.rocks.dispose();

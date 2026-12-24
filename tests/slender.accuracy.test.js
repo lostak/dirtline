@@ -29,7 +29,7 @@ test('every vertex knows its side: the shoulders how far they are from the middl
   const s = sidesOf(pos, [1, 0, 1]); assert.equal(s.length, 4 * 3 * 4);
   for (let i = 0; i < 12; i++) { const v = s.subarray(i * 4, i * 4 + 4), q = i % 3; assert.equal(v[3], q === 1 ? 0 : 1); assert.ok(Math.abs(v[0] - (q === 0 ? -1.2 : 1.2)) < 1e-6 && Math.abs(v[1] - (q === 0 ? -0.12 : 0.6)) < 1e-6 && v[2] === 0); }
   const g = roadGeo(), r = { id: 1, w: 5, pts: [[0, 0], [60, 0], [120, 40]], paved: true, lined: false, bridge: 0, age: 0.4, rank: 0 }; assert.ok(roadMesh(r, (x, z) => x * 0.1 + z * 0.2, g)); assert.equal(g.side.length / 4, g.pos.length / 3);
-  let n = 0; for (let i = 0; i + 1 < g.pos.length / 3; i++) if (g.side[i * 4 + 3] && g.rd[i * 4] > 0) { n++; const p = (j) => g.pos.slice(j * 3, j * 3 + 3), a = p(i), b = p(i + 1); for (let k = 0; k < 3; k++) { assert.ok(Math.abs(g.side[i * 4 + k] - (a[k] - b[k]) / 2) < 1e-6); assert.ok(Math.abs(g.side[(i + 1) * 4 + k] + g.side[i * 4 + k]) < 1e-9); } }
+  let n = 0; for (let i = 0; i + 1 < g.pos.length / 3; i++) if ((g.side[i * 4] || g.side[i * 4 + 2]) && g.rd[i * 4] > 0) { n++; const p = (j) => g.pos.slice(j * 3, j * 3 + 3), a = p(i), b = p(i + 1); for (let k = 0; k < 3; k++) { assert.ok(Math.abs(g.side[i * 4 + k] - (a[k] - b[k]) / 2) < 1e-6); assert.ok(Math.abs(g.side[(i + 1) * 4 + k] + g.side[i * 4 + k]) < 1e-9); } }
   assert.ok(n > 3);
 });
 

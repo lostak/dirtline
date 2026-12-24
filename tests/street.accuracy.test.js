@@ -1,0 +1,80 @@
+// What stands along a village's roads (src/street.js, src/cars.js): parked cars in the bays painted for them, at the kerb and in
+// drives, as solid as they look; street lamps; and the gardens round the houses (Buildings.yard, World.mown).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from '../vendor/three.module.min.js';
+import { CARS, KINDS, carShape, carBlock, bikesShape, softGeometry } from '../src/cars.js';
+import { STREET, planStreet, Street, carMaterial, lampShape } from '../src/street.js';
+import { ROAD, layRoads, RoadIndex, roadMesh, roadGeo, roadMaterial } from '../src/roads.js';
+import { yardsOf, Buildings, BUILDING } from '../src/buildings.js';
+import { windowLight } from '../src/scene.js';
+
+const road = (o) => ({ cls: 'minor', w: 5.5, paved: true, bridge: false, lined: false, lot: false, pts: [[0, 0], [200, 0]], ...o }), LOT = { cls: 'service', w: ROAD.AISLE + 2 * ROAD.BAY, lot: true };
+const open = { yard: () => 2, free: () => true };
+
+test('four kinds of car, real sizes, lighter the further off they are', () => {
+  for (const k of KINDS) {
+    const C = CARS[k], n = [carShape(k), carShape(k, true), carBlock(k)].map(({ S }, far) => { const lo = [9, 9, 9], hi = [-9, -9, -9]; S.pos.forEach((v, i) => { lo[i % 3] = Math.min(lo[i % 3], v); hi[i % 3] = Math.max(hi[i % 3], v); }); assert.ok(Math.abs(hi[2] - lo[2] - C.L) < 0.25, `${k} ${(hi[2] - lo[2]).toFixed(2)} m long`); assert.ok(hi[0] - lo[0] > C.W - 0.12 && hi[0] - lo[0] < C.W + 0.5); assert.ok(hi[1] > C.H - 0.06 && hi[1] < C.H + 0.3, `${k} ${hi[1].toFixed(2)} m high`); assert.ok(far === 2 ? lo[1] < 0.31 : lo[1] > -0.09 && lo[1] < 0.01, 'its wheels on the ground (the dark of the arches just under it); the block from afar down to the sill'); return S.pos.length / 9; });
+    assert.ok(n[0] < 1000 && n[1] <= 240 && n[2] === 20, n.join(' ')); assert.ok(C.L > 4 && C.L < 6 && C.W < ROAD.STALL - 0.4, 'fits its bay');
+    const g = softGeometry(carShape(k)), N = g.attributes.normal; let odd = 0; for (let i = 0; i < N.count; i++) if (Math.abs(Math.hypot(N.getX(i), N.getY(i), N.getZ(i)) - 1) > 1e-3) odd++; assert.ok(odd <= 6, 'two faces on the roof line have no size and so no side'); assert.equal(g.attributes.tinted.count, N.count);
+    if (C.bikes) assert.ok(bikesShape(k).S.pos.length > 900);
+  }
+  // the skin looks outwards: from a car's middle every painted side faces away
+  const { S, skin } = carShape('hatch'); let out = 0, all = 0; for (let i = 0; i < skin * 3; i += 9) { const p = S.pos.slice(i, i + 9), a = [p[3] - p[0], p[4] - p[1], p[5] - p[2]], b = [p[6] - p[0], p[7] - p[1], p[8] - p[2]], n = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], m = [(p[0] + p[3] + p[6]) / 3, (p[1] + p[4] + p[7]) / 3 - 0.7, (p[2] + p[5] + p[8]) / 3 * 0.4]; if (Math.hypot(...n) < 1e-7) continue; all++; if (n[0] * m[0] + n[1] * m[1] + n[2] * m[2] > 0) out++; } assert.ok(out / all > 0.97, `${out} of ${all}`);
+});
+
+test('a car park: every car stands in the middle of a painted bay, across the lane, none in the lane; some are full, some are not', () => {
+  const shares = []; for (let k = 0; k < 40; k++) {
+    const r = layRoads([road({ ...LOT, pts: [[k * 300, 7], [k * 300 + 120, 7 + k]] })])[0], p = planStreet(r, open), dx = 120 / Math.hypot(120, k), dz = k / Math.hypot(120, k);
+    for (const c of p.cars) { const x = c.x - k * 300, z = c.z - 7, s = x * dx + z * dz, lat = Math.abs(z * dx - x * dz), bay = s / ROAD.STALL; assert.ok(Math.abs(bay - Math.floor(bay) - 0.5) < 1e-6, 'between two lines'); assert.ok(lat - CARS[c.kind].L / 2 > ROAD.AISLE / 2 - 0.65 && lat + CARS[c.kind].L / 2 < r.w / 2 + 0.8, `${lat.toFixed(2)} m from the middle`); assert.ok(Math.abs(Math.sin(c.yaw) * dx + Math.cos(c.yaw) * dz) < 0.06, 'square to the lane'); }
+    shares.push(p.cars.length / (2 * 118 / ROAD.STALL)); assert.equal(p.lamps.length, 0);
+  }
+  assert.ok(Math.min(...shares) < 0.4 && Math.max(...shares) > 0.7, `${Math.min(...shares).toFixed(2)} .. ${Math.max(...shares).toFixed(2)} full`);
+  assert.match(roadShader(), new RegExp(`fract\\(s \\* ${(1 / ROAD.STALL).toFixed(5).replace('.', '\\.')}\\)`), 'the lines are painted as far apart'); assert.match(roadShader(), new RegExp(`smoothstep\\(${(ROAD.AISLE / 2).toFixed(2)}, `));
+});
+const roadShader = () => { const L = THREE.ShaderLib.lambert, sh = { uniforms: {}, vertexShader: L.vertexShader, fragmentShader: L.fragmentShader }; roadMaterial().onBeforeCompile(sh); return sh.fragmentShader; };
+
+test('the wide tarmac of a car park follows the ground across too, and only car parks get lines', () => {
+  const hump = (x, z) => 3 * Math.exp(-z * z / 20), g = roadGeo(), [r] = layRoads([road({ ...LOT, pts: [[0, 0], [30, 0]] })]); assert.ok(roadMesh(r, hump, g)); let top = 0; for (let i = 0; i < g.pos.length; i += 3) if (Math.abs(g.pos[i + 2]) < 0.1 && g.pos[i] > 1 && g.pos[i] < 29) top = Math.max(top, g.pos[i + 1]); assert.ok(top > 3, `over the hump: ${top}`);
+  for (let i = 0; i < g.idx.length; i += 3) { const [a, b, c] = [0, 1, 2].map((k) => [0, 1, 2].map((q) => g.pos[g.idx[i + k] * 3 + q])), y = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]); assert.ok(y > -1e-6, 'faces the sky'); }
+  // the grain lies on the ground as it is, round the ends too: as far along and across in the picture as on the ground
+  const flat = roadGeo(); roadMesh(r, () => 0, flat); for (let i = 0; i < flat.pos.length / 3; i++) { const o = i * 4, edge = Math.hypot(flat.side[o], flat.side[o + 1], flat.side[o + 2]) > 0; assert.ok(Math.abs(flat.rd[o + 1] - flat.pos[i * 3]) < 1e-6 && Math.abs((edge ? flat.rd[o] : flat.side[o + 3]) - flat.pos[i * 3 + 2]) < 1e-6, `corner ${i}`); }
+  assert.ok(g.look.filter((_, i) => i % 4 === 3).every((v) => v === 255)); const h = roadGeo(); roadMesh(layRoads([road({ pts: [[0, 0], [30, 0]] })])[0], () => 0, h); assert.ok(h.look.filter((_, i) => i % 4 === 3).every((v) => v === 0));
+});
+
+test('kerbs and drives: only where houses are, along the road and leaving it room; lamps evenly spaced beside it, their arms over it', () => {
+  const [r] = layRoads([road({ pts: [[0, 0], [240, 0]] })]), out = planStreet(r, { ...open, yard: () => 0 }); assert.equal(out.cars.length + out.lamps.length, 0, 'none in the wild');
+  let cars = 0; for (let k = 0; k < 30; k++) { const q = layRoads([road({ pts: [[0, k * 50], [240, k * 50]] })])[0], p = planStreet(q, open); cars += p.cars.length; for (const c of p.cars) { assert.ok(Math.abs(Math.cos(c.yaw)) < 1e-6, 'along the road'); assert.ok(Math.abs(c.z - k * 50) - CARS[c.kind].W / 2 > 0.9, 'the other half stays free'); } const X = p.lamps.map((l) => l.x).sort((a, b) => a - b); for (let i = 1; i < X.length; i++) assert.ok(Math.abs(X[i] - X[i - 1] - STREET.LAMP.EVERY) < 1e-6); assert.ok(X.length >= 6); for (const l of p.lamps) { assert.ok(Math.abs(l.z - k * 50) > 2.75, 'off the tarmac'); assert.ok((l.z - k * 50) * l.dz < 0 && Math.abs(l.dx) < 1e-9, 'its arm reaches over the road'); } }
+  assert.ok(cars / 30 > 5 && cars / 30 < 16, `${cars / 30} a street`);
+  let drives = 0; for (let k = 0; k < 100; k++) { const p = planStreet(layRoads([road({ cls: 'service', w: 3.5, pts: [[0, k * 20], [0, k * 20 + 15]] })])[0], { yard: (x, z) => (z > k * 20 + 9 ? 2 : 0), free: open.free }); assert.ok(p.cars.length < 2 && !p.lamps.length); if (p.cars.length) { drives++; assert.ok(p.cars[0].z > k * 20 + 9); } } assert.ok(Math.abs(drives / 100 - STREET.DRIVE) < 0.16, `${drives} of 100`);
+  for (const o of [{ bridge: true }, { paved: false }]) assert.equal(planStreet(road(o), open).cars.length, 0);
+});
+
+test('nobody parks on a trail, in a house, on another road\'s lane or on top of another; the same cars in every game', () => {
+  const roads = layRoads([road({ ...LOT, pts: [[0, 0], [90, 0]] }), road({ ...LOT, pts: [[0, 10], [90, 10]] }), road({ pts: [[45, -60], [45, 60]] })]), ix = new RoadIndex(roads), root = new THREE.Group();
+  const make = () => new Street(new THREE.Group(), { roads: { list: roads }, region: 'west', yard: () => 2, ground: () => 5, other: (x, z, r, w) => ix.at(x, z, w, r.id, true), free: (x, z, w) => Math.abs(x - 20) > 1 + w }), all = (S) => [...S.plans.values()].flatMap((p) => p.cars);
+  const S = make(); for (let i = 0; i < 40; i++) S.update(30, 0, 50); const cars = all(S); assert.ok(cars.length > 15, `${cars.length} cars`);
+  for (const c of cars) { assert.ok(Math.abs(c.x - 20) > 2, 'the trail stays free'); const o = ix.at(c.x, c.z, 0, roads.find((r) => r.lot && Math.abs(Math.abs(c.z - r.pts[0][1]) - 5.1) < 0.2)?.id ?? -9, true); if (Math.abs(c.x - 45) > 6) assert.ok(!o || !o.lot || Math.abs(c.z - 5) > 9, 'nor in the next lane'); for (const d of cars) if (d !== c) assert.ok(Math.hypot(c.x - d.x, c.z - d.z) > 2, 'not in one another'); }
+  const T = make(); for (let i = 0; i < 40; i++) T.update(60, 5, 50); const key = (c) => `${c.x.toFixed(3)} ${c.z.toFixed(3)} ${c.kind} ${c.tint}`, a = new Set(cars.map(key)), b = all(T).map(key); assert.ok(b.filter((k) => a.has(k)).length >= b.length * 0.9, 'as good as the same wherever you came from');
+  // solid: inside its outline and below its roof, and nowhere else
+  const c = cars[0]; assert.ok(S.hit(c.x, c.y + 0.5, c.z) && !S.hit(c.x, c.y + 3.5, c.z) && !S.hit(20, 5.5, 0)); for (const q of [0.45, 0.55]) assert.equal(S.hit(c.x + Math.sin(c.yaw) * CARS[c.kind].L * q, c.y + 0.5, c.z + Math.cos(c.yaw) * CARS[c.kind].L * q) && cars.length > 0, q < 0.5 || cars.some((d) => d !== c && Math.hypot(d.x - c.x - Math.sin(c.yaw) * CARS[c.kind].L * q, d.z - c.z - Math.cos(c.yaw) * CARS[c.kind].L * q) < 2.6 && S.hit(c.x + Math.sin(c.yaw) * CARS[c.kind].L * q, c.y + 0.5, c.z + Math.cos(c.yaw) * CARS[c.kind].L * q)));
+});
+
+test('cars stand on their wheels on a slope, none where it is steep; the ground may come late; lamps shine only when windows do', () => {
+  const roads = layRoads([road({ ...LOT, pts: [[0, 0], [90, 0]] }), road({ pts: [[0, 60], [200, 60]] })]), at = { k: 0.1, in: false }, root = new THREE.Group(), S = new Street(root, { roads: { list: roads }, region: 'alps', yard: () => 2, ground: (x) => (at.in ? x * at.k : null), other: () => null, free: () => true }), n = (k) => (S.sets.get(k) || { n: 0 }).n;
+  for (let i = 0; i < 5; i++) S.update(20, 10, 50); assert.equal(S.plans.size, 0, 'waits for the ground'); at.in = true; for (let i = 0; i < 200; i++) S.update(20, 10, 50); assert.equal(S.plans.size, roads.length);
+  const cars = [...S.plans.values()].flatMap((p) => p.cars), e = new THREE.Vector3(); assert.ok(cars.length > 5); for (const c of cars) { e.setFromMatrixColumn(c.m, 1); assert.ok(Math.abs(e.x + 0.1 / Math.hypot(1, 0.1)) < 0.02 && e.y > 0.99, 'upright to the slope'); assert.ok(Math.abs(c.y - c.x * 0.1 - ROAD.LIFT) < 0.2); assert.ok(Math.abs(c.m.determinant() - 1) < 1e-6, 'neither stretched nor turned inside out'); }
+  const was = windowLight.value; try { windowLight.value = 0; S.last = null; S.update(20, 30, 5); assert.ok(n('lamp') > 3); assert.equal(n('lamp glow'), 0); windowLight.value = 1; S.update(20, 30, 5); assert.equal(n('lamp glow'), n('lamp')); assert.ok(n('lamp pool') > 0); } finally { windowLight.value = was; }
+  S.update(5000, 0, 5); S.update(5000, 0, 5); for (const s of S.sets.values()) assert.equal(s.im.visible, false, 'nothing drawn from afar');
+  at.k = 0.4; const T = new Street(new THREE.Group(), { ...S.o }); for (let i = 0; i < 5; i++) T.update(20, 10, 50); assert.equal([...T.plans.values()].flatMap((p) => p.cars).length, 0, 'too steep to park'); S.dispose(); assert.equal(root.children.length, 0); assert.ok(lampShape().pos.length / 9 < 160);
+});
+
+test('car paint: the shader hooks land', () => {
+  const L = THREE.ShaderLib.lambert, sh = { uniforms: {}, vertexShader: L.vertexShader, fragmentShader: L.fragmentShader }; carMaterial().onBeforeCompile(sh); assert.match(sh.vertexShader, /vGloss = mix\(/); assert.match(sh.fragmentShader, /outgoingLight \+= vGloss/); assert.match(sh.vertexShader, /mix\(color, instanceColor\.rgb, tinted\)/);
+});
+
+test('gardens: within 9 m of a house, its street within 26 m, nothing beyond, and quick to ask', () => {
+  const b = (x, z) => ({ outer: [[x, z], [x + 10, z], [x + 10, z + 8], [x, z + 8]], h: 6, holes: [], id: x * 7 + z }), Y = new Buildings(new THREE.Group()); assert.equal(Y.yard(0, 0), 0); Y.set([b(0, 0), b(300, 40)]); const [r2, r1] = BUILDING.YARD, c = BUILDING.YARD_CELL;
+  assert.equal(Y.yard(5, 4), 2); assert.equal(Y.yard(5, 8 + r2 - 1), 2); assert.equal(Y.yard(5, 8 + r2 + c + 1), 1); assert.equal(Y.yard(5, 8 + r1 + c + 1), 0); assert.equal(Y.yard(150, 20), 0); assert.equal(Y.yard(304, 44), 2); assert.equal(Y.yard(-900, 9000), 0); assert.equal(yardsOf([]), null);
+  const many = Array.from({ length: 6000 }, (_, i) => b((i % 80) * 60, Math.floor(i / 80) * 60)), t = performance.now(); yardsOf(many); assert.ok(performance.now() - t < 150);
+});
