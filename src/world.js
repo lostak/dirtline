@@ -353,7 +353,7 @@ export function treeMaterial(edge = null, smooth = false) {
         #include <opaque_fragment>`);
     leafLight(sh);
   };
-  m.customProgramCacheKey = () => (edge ? 'dirtline-tree8-edge' : 'dirtline-tree8');
+  m.customProgramCacheKey = () => (edge ? 'dirtline-tree9-edge' : 'dirtline-tree9');
   return m;
 }
 
