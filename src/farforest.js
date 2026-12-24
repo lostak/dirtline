@@ -4,6 +4,7 @@
 // (src/farpaint.js). The planted trees near you (src/forest.js) and the tiles' sparser ones hand over to it as they get
 // small. One draw call a map tile, and since the trees are drawn before the ground, they save the ground shader the
 // pixels they cover.
+import { FALL_GLSL, TURN_GLSL, wearFall } from './autumn.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { lightOnce, hazeOnce } from './leaflight.js';
 import { photoGlsl } from './phototrue.js';
@@ -65,10 +66,11 @@ export const LEAF = { JUNIPER: [0.074, 0.080, 0.041], COLOR: [[0.036, 0.062, 0.0
 export function spireMaterial(near, desert = false) {
   const m = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.farfNear = near; sh.uniforms.cardMap = { value: cardTexture() };
+    sh.uniforms.farfNear = near; wearFall(sh); sh.uniforms.cardMap = { value: cardTexture() };
     sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
       attribute vec4 tint, form, lean; uniform vec2 farfNear; varying vec3 vSpire; varying vec2 vCard;
-      ${photoGlsl()}`)
+      ${photoGlsl()}${FALL_GLSL}
+      ${TURN_GLSL}`)
       .replace('#include <beginnormal_vertex>', `
         // the outline turns about its trunk to face the camera
         vec2 toCam = cameraPosition.xz - (modelMatrix * vec4(position, 1.0)).xz; float camDist = max(length(toCam), 1.0); toCam /= camDist;
@@ -87,12 +89,13 @@ export function spireMaterial(near, desert = false) {
         vec3 crown = photoTrue(pow(tint.rgb, vec3(2.2))); crown.b = min(crown.b, crown.g * ${LEAF.BLUE.toFixed(2)});   // (a crown in blue shade is still a green tree)
         float kind = mod(form.z, ${CARD.COLS.toFixed(1)}); vec3 own = kind < 0.5 ? vec3(${LEAF.COLOR[0]}) : kind < 1.5 ? vec3(${desert ? LEAF.JUNIPER : LEAF.COLOR[1]}) : vec3(${LEAF.COLOR[2]});
         vec3 leaf = mix(own, crown, smoothstep(farfNear.x, ${LEAF.FAR.toFixed(1)}, camDist) * 0.55 + 0.25);
+        ${desert ? '' : 'if (kind < 1.5) leaf = turnLeaf(leaf, fallOf((modelMatrix * vec4(position, 1.0)).xz, kind < 0.5));'}
         vSpire = leaf * (0.7 + 0.56 * fract(tint.a * 37.0));`);
     lightOnce(sh); hazeOnce(sh);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vSpire; varying vec2 vCard; uniform sampler2D cardMap;')
       .replace('#include <color_fragment>', `vec4 card = texture2D(cardMap, vCard); if (card.a < ${LEAF.CUT.toFixed(2)}) discard;
         diffuseColor.rgb = vSpire * (0.2 + ${LEAF.LIT.toFixed(2)} * card.r);`);
   };
-  m.customProgramCacheKey = () => 'dirtline-spires6' + (desert ? '-desert' : '');
+  m.customProgramCacheKey = () => 'dirtline-spires7' + (desert ? '-desert' : '');
   return m;
 }

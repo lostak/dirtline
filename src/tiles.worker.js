@@ -1,4 +1,5 @@
 // Loads and decodes map tiles off the main thread so the game never stutters while the world streams in.
+import { paintAutumn, turningShare } from './autumn.js';
 import { findTrees, groundTint, canopyGrid, coverGrid, canopy as treeAt } from './decode.js';
 import { Terrain } from './terrain.js';
 import { buildGrid, buildAdaptive } from './grid.js';
@@ -14,7 +15,7 @@ import { paintCards } from './farpaint.js';
 import { paintTar } from './tarpaint.js';
 import { paintRibs } from './ribs-paint.js';
 import { meltSnow, landUnder, snowShare } from './melt.js';
-import { tileKey, pxToLat } from './geo.js';
+import { tileKey, pxToLat, pxToLon } from './geo.js';
 import { bakedImage, drawCuts, fetchTimeout } from './loader.js';
 import { liftShadows } from './lift.js';
 import { paleWoods } from './kin.js';
@@ -128,6 +129,10 @@ self.onmessage = async (e) => {
       if (m.trees) { trees = findTrees(px, N, N, m.trees.spacing, m.trees.max, m.trees.seed); canopy = canopyGrid(px, N, N, 256); cover = coverGrid(px, N, N); }
       const spires = m.spires ? findSpires(px, N, N, m.spires.n, m.spires.seed) : null;
       tint = groundTint(px, N, N, Math.max(2, N >> 7));
+      if (m.fall && m.at) {
+        const [z, x, y] = m.at, box = [pxToLat(y * 256, z), pxToLat(y * 256 + 256, z), pxToLon(x * 256, z), pxToLon(x * 256 + 256, z)], mpp = 40075016.7 * Math.cos(box[0] * Math.PI / 180) / 2 ** z / N;
+        paintAutumn(px, N, m.fall, turningShare(m.fall, box, land || under || null, woodsPale, leaf || null), mpp, x * N, y * N, treeAt);
+      }
       if (m.at) { liftShadows(px, N, 40075016.7 * Math.cos(pxToLat((m.at[2] + 0.5) * 256, m.at[0]) * Math.PI / 180) / 2 ** m.at[0] / N); g.putImageData(shot, 0, 0); }
       const bitmap = cv.transferToImageBitmap(), pale = aspens ? woodsPale : leaf;
       self.postMessage({ id: m.id, ok: true, bitmap, trees, tint, canopy, cover, spires, leaf: pale, partial: !m.baked && ok < m.urls.length }, [bitmap, trees.buffer, canopy, cover, spires, pale].filter(Boolean).map((b) => b.buffer || b));

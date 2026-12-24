@@ -10,6 +10,7 @@ import { juniperShare } from './climate.js';
 import { overShade } from './castshade.js';
 import { lightOnce, hazeOnce } from './leaflight.js';
 import { dampen } from './rain.js';
+import { FALL, FALL_U, fallenAt } from './autumn.js';
 
 // R: how far the sprigs grow (m), NEAR: how far sticks and leaves lie, which are too small to make out beyond, S: planting grid (m), MAX, SPRIGS: how many are drawn at most
 export const STREW = { low: { R: 24, NEAR: 17, S: 0.85, MAX: 300, SPRIGS: 600 }, medium: { R: 36, NEAR: 24, S: 0.75, MAX: 900, SPRIGS: 2000 }, high: { R: 48, NEAR: 32, S: 0.7, MAX: 1800, SPRIGS: 4200 } };
@@ -23,9 +24,9 @@ const hash = (i, j, k = 0) => { let h = (i * 374761393 + j * 668265263 + k * 224
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
 // what lies at a site: r 0..1 its lot, c canopy, leafy the share of broadleaf trees. -1: nothing
-export function pieceAt(r, c, leafy, drift = 1) {
+export function pieceAt(r, c, leafy, drift = 1, more = 1) {
   const k = clamp01((c - SHARE.FROM) / (SHARE.FULL - SHARE.FROM)); let t = SHARE.STICK * k; if (r < t) return STICK;
-  t += SHARE.LEAVES * leafy * k; if (r < t) return LEAVES;
+  t += SHARE.LEAVES * more * leafy * k; if (r < t) return LEAVES;
   return r < t + SHARE.SPRIG * (1 - 0.5 * leafy) * k * drift ? SPRIG : -1;
 }
 // the small plants grow in drifts a few metres across with bare floor between: 0..1 at (x, z)
@@ -41,7 +42,7 @@ export function colourOf(kind, t, o = []) {
 // One square's pieces: at [x, y, z, size], lie [normal x, normal z, yaw, kind], look [r, g, b]; and its sprigs, [x, y, z, size,
 // normal x, normal z, yaw, tone]. w as in src/understory.js
 export function strewChunk(w, ci, cj, S, size = CHUNK) {
-  const at = [], lie = [], look = [], sprigs = [], c3 = []; let incomplete = false;
+  const at = [], lie = [], look = [], sprigs = [], c3 = [], L = FALL_U.ON.value[0] ? FALL.LITTER : { MORE: 1, SIZE: 1, IN: SHARE.LEAF_IN }; let incomplete = false;
   // how wooded a spot is: under the crowns, or between them (a trail opens a gap in the photo, not in the woods)
   const woods = (x, z) => { let c = w.canopyAt(x, z); if (c === undefined) return c; for (const [dx, dz] of AROUND) c = Math.max(c, 0.8 * (w.canopyAt(x + dx, z + dz) || 0)); return c; };
   const i0 = Math.ceil((ci * size) / S), i1 = Math.ceil(((ci + 1) * size) / S), j0 = Math.ceil((cj * size) / S), j1 = Math.ceil(((cj + 1) * size) / S);
@@ -49,13 +50,13 @@ export function strewChunk(w, ci, cj, S, size = CHUNK) {
     const x = (i + hash(i, j, 61)) * S, z = (j + hash(i, j, 62)) * S, c = woods(x, z);
     if (c === undefined || !w.has(x, z)) { incomplete = true; continue; }
     const r = hash(i, j, 63); if (c < SHARE.FROM) continue;
-    const y = w.ground(x, z), kind = pieceAt(r, c, w.leafyAt ? w.leafyAt(x, z, y) : 0, drift(x, z)); if (kind < 0) continue;
-    const h = hash(i, j, 64), s = kind === STICK ? 0.45 + 1.1 * h * h : kind === LEAVES ? 0.75 + 0.5 * h : 0.62 + 0.75 * h * h;
+    const y = w.ground(x, z), kind = pieceAt(r, c, w.leafyAt ? w.leafyAt(x, z, y) : 0, drift(x, z), L.MORE); if (kind < 0) continue;
+    const h = hash(i, j, 64), s = kind === STICK ? 0.45 + 1.1 * h * h : kind === LEAVES ? (0.75 + 0.5 * h) * L.SIZE : 0.62 + 0.75 * h * h;
     // the tread stays clear: a stick by its whole reach; a few leaves blow in over the edge
-    if (w.trailEdge(x, z) < (kind === STICK ? SHARE.SIDE + s * 0.5 : kind === LEAVES ? -SHARE.LEAF_IN : SHARE.SIDE + 0.15)) continue;
+    if (w.trailEdge(x, z) < (kind === STICK ? SHARE.SIDE + s * 0.5 : kind === LEAVES ? -L.IN : SHARE.SIDE + 0.15)) continue;
     const n = w.normal(x, z); if (n.y < SHARE.STEEP || w.blocked(x, z)) continue;
     if (kind === SPRIG) { sprigs.push(x, y, z, s, n.x, n.z, hash(i, j, 65) * 6.283, hash(i, j, 66)); continue; }
-    at.push(x, y, z, s); lie.push(n.x, n.z, hash(i, j, 65) * 6.283, kind); look.push(...colourOf(kind, hash(i, j, 66), c3));
+    at.push(x, y, z, s); lie.push(n.x, n.z, hash(i, j, 65) * 6.283, kind); const tone = hash(i, j, 66); look.push(...((kind === LEAVES && fallenAt(x, z, tone)) || colourOf(kind, tone, c3)));
   }
   return { at: new Float32Array(at), lie: new Float32Array(lie), look: new Float32Array(look), n: at.length / 4, sprigs: new Float32Array(sprigs), incomplete };
 }

@@ -170,7 +170,7 @@ export function plantMaterial(radius, fern) {
           transformed *= clamp((uR - gd) / 8.0, 0.0, 1.0) * standing(instanceMatrix[3].xyz - cameraPosition, length(instanceMatrix[0].xyz));
         #endif`);
   };
-  m.customProgramCacheKey = () => (fern ? 'dirtline-fern6' : 'dirtline-shrub7');
+  m.customProgramCacheKey = () => (fern ? 'dirtline-fern7' : 'dirtline-shrub8');
   return m;
 }
 

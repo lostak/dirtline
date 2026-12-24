@@ -9,6 +9,7 @@
 // is turned sideways (0.5 = flat on; on the needle strip, the way each needle points: needleB), A cut-out. Mip levels keep each part's cover the same as up close, so far
 // trees stay as full as near ones (plain mip-mapping thins cut-out foliage away with distance).
 // All of the shape is in the cut-out, so a tree needs fewer triangles than the solid ones did.
+import { FALL, FALL_GLSL, TURN_GLSL, wearFall } from './autumn.js';
 import * as THREE from '../vendor/three.module.min.js';
 
 export const FOL = {
@@ -711,21 +712,27 @@ export const SMOOTH_BARK = `
 // spray are lit alike, by the crown's soft normal, turned a little by the way each twig faces.
 // window: false for what gets out of the way as a whole (src/understory.js)
 export function wearFoliage(sh, window = true) {
-  foliageTexture(); sh.uniforms.uFol = FOL_U; sh.uniforms.uSee = SEE_U; sh.uniforms.uBirch = KIN_U.uBirch;
-  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aFol;\nvarying vec3 vFol;\nuniform float uBirch;')
+  foliageTexture(); sh.uniforms.uFol = FOL_U; sh.uniforms.uSee = SEE_U; sh.uniforms.uBirch = KIN_U.uBirch; wearFall(sh, !window);
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aFol;\nvarying vec3 vFol, vFall;\nuniform float uBirch;' + FALL_GLSL)
     .replace('#include <begin_vertex>', `#include <begin_vertex>
-      vFol = aFol;
+      vFol = aFol; vFall = vec3(-1.0);
       #ifdef USE_INSTANCING
+        #ifdef USE_INSTANCING_COLOR
+          // in fall: which colour has this one turned? (src/autumn.js; junipers and sagebrush, known by their tint, never do)
+          if (aFol.z > 0.5) { bool needles = aFol.y < ${FOL.NEEDLE[3].toFixed(2)} || aFol.x > ${FOL.BURST[0].toFixed(2)}; if (needles || ${window ? 'instanceColor.b > instanceColor.r * 0.76' : `instanceColor.b < 1.06 && length(instanceMatrix[1]) < ${FALL.UPRIGHT.toFixed(2)} * length(instanceMatrix[0])`}) vFall = fallOf(instanceMatrix[3].xz, needles); }
+        #endif
         // is this one of the birches? (by where it stands)
         if (aFol.z < -2.5 && aFol.z > -3.5) { vec2 w = fract(instanceMatrix[3].xz * vec2(${BIRCH_DRAW.PER_M.map((v) => v.toFixed(4)).join(', ')})); vFol.z = fract(dot(vec3(w, w.x * w.y), vec3(${BIRCH_DRAW.MIX.map((v) => v.toFixed(1)).join(', ')}))) < uBirch ? -2.0 : -1.0; }
       #endif`);
   sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec3 vFol; uniform sampler2D uFol; vec4 fol; float leafy;
+      varying vec3 vFol, vFall; uniform sampler2D uFol; vec4 fol; float leafy;
+      ${TURN_GLSL}
       float fvh(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
       float fvn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(fvh(i), fvh(i + vec2(1, 0)), f.x), mix(fvh(i + vec2(0, 1)), fvh(i + vec2(1, 1)), f.x), f.y); }` + SEE_GLSL)
     .replace('#include <color_fragment>', `#include <color_fragment>
       fol = texture2D(uFol, vFol.xy); leafy = step(0.5, vFol.z);
       diffuseColor.rgb *= mix(vec3(1.0), fol.r * ${f2(LOOK.GAIN)} * mix(vec3(1.0), vec3(${LOOK.TIP.map(f2).join(', ')}), fol.g), leafy);
+      if (leafy > 0.5) diffuseColor.rgb = turnLeaf(diffuseColor.rgb, vFall);
       diffuseColor.a = mix(1.0, fol.a, leafy);
       if (leafy > 0.5 && (vFol.y < ${FOL.NEEDLE[3].toFixed(2)} || vFol.x > ${FOL.BURST[0].toFixed(2)})) {
         vec2 folP = vFol.xy * ${FOL.SIZE.toFixed(1)}, folW = fwidth(folP); float fineN = dot(folW, folW);
