@@ -11,7 +11,7 @@ import { findSpires } from './spires.js';
 import { markFields } from './fields.js';
 import { paintSward } from './sward-paint.js';
 import { paintRock } from './rock-paint.js';
-import { paintPuffs, paintVeil } from './cloudpaint.js';
+import { CLOUDP, openClouds, paintVeil, sheetReader } from './cloudpaint.js';
 import { paintCards } from './farpaint.js';
 import { paintTar } from './tarpaint.js';
 import { paintRibs } from './ribs-paint.js';
@@ -111,7 +111,7 @@ self.onmessage = async (e) => {
     } else if (m.kind === 'rock') {
       const px = paintRock(); self.postMessage({ id: m.id, ok: true, px }, [px.buffer]);
     } else if (m.kind === 'clouds') {
-      const px = paintPuffs(), veil = paintVeil(); self.postMessage({ id: m.id, ok: true, px, veil }, [px.buffer, veil.buffer]);
+      const img = await fetchBitmap(CLOUDP.URL, 20000), { px, side } = openClouds(sheetReader(img, (w, h) => new OffscreenCanvas(w, h))), veil = paintVeil(); img.close && img.close(); self.postMessage({ id: m.id, ok: true, px, side, veil }, [px.buffer, side.buffer, veil.buffer]);
     } else if (m.kind === 'leaves') {
       // (a piece at a time, and one kind after another: a ride's ground must not wait for them)
       await (painting = painting.then(async () => { const it = foliageSteps(m.pines, leaves, m.desert); let r = it.next(); while (!r.done) { await breath(); r = it.next(); } leaves = r.value; }));

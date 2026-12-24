@@ -7,13 +7,14 @@
 // plantChunk is pure (tested); Forest wires it to the world and three.js.
 import * as THREE from '../vendor/three.module.min.js';
 import { wettenAs } from './rain.js';
-import { SNOW } from './winter.js';
+import { overShade } from './castshade.js';
+import { logMaterial, bed, LOG, MOSS_U } from './deadwood.js';
 import { stoneLook, lie } from './rocks.js';
 import { stoneColor } from './cliff.js';
 import { juniperShare } from './climate.js';
 import { JUNIPER } from './foliage.js';
 import { leafyShare } from './woods.js';
-import { TREE_FERNS } from './kin.js';
+import { TREE_FERNS, MOSS as MOSSY } from './kin.js';
 import { openness, isYoung, seedling, youngSize, fitted, letDown } from './stature.js';
 
 export const CHUNK = 32;
@@ -86,8 +87,8 @@ function debrisAt(w, i, j, x, z, c, out, dry = 0) {
     // clear end to end (every 1.5 m: a trail's clear margin is wider than half of that, so none slips between)
     const n = Math.ceil(L / 1.5);
     for (let k = 0; k <= n; k++) { const f = (2 * k) / n - 1; if (!w.clear(x + ux * f, z + uz * f)) return; }
-    const y0 = w.ground(x - ux, z - uz), y1 = w.ground(x + ux, z + uz);
-    out.push(x, (y0 + y1) / 2, z, 0, 0.16 + hash(i, j, 9) * 0.18, yaw, Math.atan2(y1 - y0, L), L);
+    const [y, rise] = bed((t) => w.ground(x + ux * t, z + uz * t), L);
+    out.push(x, y, z, 0, 0.16 + hash(i, j, 9) * 0.18, yaw, Math.atan(rise), L);
     return;
   }
   // a separate draw keeps boulders independent of logs
@@ -139,19 +140,17 @@ export class Forest {
     });
     // tree ferns, where they grow
     if (w.fernAt) { const im = new THREE.InstancedMesh(geos.treeFern, mat, Math.ceil(max * TREE_FERNS.SHARE)); im.count = 0; im.frustumCulled = im.castShadow = im.receiveShadow = false; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.setColorAt(0, new THREE.Color(1, 1, 1)); im.renderOrder = -0.86; root.add(im); this.meshes.push(im); }
-    // forest-floor debris: logs (bark-brown cylinders) and boulders (the trail rocks' shape, grey)
+    // forest-floor debris: logs (src/deadwood.js) and boulders (the trail rocks' shape, grey)
     const dmat = stoneLook(wettenAs(new THREE.MeshLambertMaterial({ vertexColors: true }), 'rock'), 3);
-    const logMat = wettenAs(new THREE.MeshLambertMaterial(), 'wood', SNOW.COVER.log);
     const sites = max;
-    this.debris = [[geos.log, logMat, Math.ceil(sites * DEBRIS.LOG * 0.6) + 16], [geos.boulder, dmat, Math.ceil(sites * (DEBRIS.BOULDER + DEBRIS.BOULDER_STEEP) * 0.5) + 16]].map(([g, m, cap]) => {
+    this.debris = [[geos.log, logMaterial(), Math.ceil(sites * DEBRIS.LOG * 0.6) + 16], [geos.boulder, dmat, Math.ceil(sites * (DEBRIS.BOULDER + DEBRIS.BOULDER_STEEP) * 0.5) + 16]].map(([g, m, cap]) => {
       const im = new THREE.InstancedMesh(g, m, cap);
       im.count = 0; im.frustumCulled = false; im.castShadow = false; im.receiveShadow = false;
       im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       im.setColorAt(0, new THREE.Color(1, 1, 1)); im.instanceColor.setUsage(THREE.DynamicDrawUsage);
-      root.add(im);
-      return im;
+      root.add(im); return overShade(im);   // (their shadows on the ground: src/groundshade.js)
     });
-    this.count = 0; this.logs = 0; this.boulders = 0;
+    this.count = 0; this.logs = 0; this.boulders = 0; this.lying = []; this.turn = 0;
   }
   // Call every frame with the rider's position. Builds a few chunks within budgetMs.
   update(x, z, budgetMs = 2) {
@@ -182,7 +181,8 @@ export class Forest {
   }
   rebuild(want) {
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(), col = new THREE.Color();
-    const n = [0, 0, 0, 0, 0], drawn = [], bare = this.w.dryAt ? juniperShare(this.w.dryAt(this.cx, this.cz)) : 0;
+    const n = [0, 0, 0, 0, 0], drawn = [], bare = this.w.dryAt ? juniperShare(this.w.dryAt(this.cx, this.cz)) : 0, mossy = (this.w.mossy ?? MOSSY.REST) * (1 - bare);
+    MOSS_U.value = mossy; this.lying = []; this.turn++;
     this.grid.clear();
     for (const [, ci, cj] of want) {
       const ch = this.chunks.get(ci * 100003 + cj); if (!ch) continue;
@@ -208,16 +208,20 @@ export class Forest {
         const x = a[k], y = a[k + 1], z = a[k + 2], kind = a[k + 3], size = a[k + 4], im = this.debris[kind];
         if (nd[kind] >= im.instanceMatrix.count || (x - this.cx) ** 2 + (z - this.cz) ** 2 > R2) continue;
         const tone = (x * 3.71 + z * 1.93) % 1, t = tone < 0 ? -tone : tone;
+        // where it lies, and how the ground falls there: its shadow
+        const lies = ch.lies ||= new Float32Array(a.length / 4).fill(NaN), j = k / 4;
+        if (lies[j] !== lies[j]) { const g = this.w.ground(x, z); lies[j] = g - this.w.ground(x + 1, z); lies[j + 1] = g - this.w.ground(x, z + 1); }
+        this.lying.push(kind ? { x, y, z, r: size * 0.8, h: size * 0.5, fx: lies[j], fz: lies[j + 1] } : { x, y, z, r: size * 0.85, h: size * 1.2, fx: lies[j], fz: lies[j + 1], long: a[k + 7], yaw: a[k + 5] });
         if (kind === 0) {
           e.set(0, a[k + 5], a[k + 6]); q.setFromEuler(e);
-          s.set(a[k + 7], size, size); p.set(x, y - size * 0.35, z);
+          s.set(a[k + 7], size, size); p.set(x, y + size * (1 - LOG.SINK), z);
           col.setRGB(0.3 + t * 0.08, 0.22 + t * 0.05, 0.15 + t * 0.03, THREE.SRGBColorSpace);   // weathered bark
         } else {
           e.set(0, a[k + 5], 0); q.setFromEuler(e); q.premultiply(lie(tip, y - this.w.ground(x + size * 0.7, z), y - this.w.ground(x, z + size * 0.7), size * 0.7));
           s.set(size * 1.1, size * (0.55 + t * 0.35), size * (0.65 + t * 0.4)); p.set(x, y - size * 0.4, z);
           // the local stone like the trail rocks, some of it mossy on the forest floor
           col.setRGB(...stoneColor(this.w.stone ? this.w.stone(x, z) : null, t));
-          const moss = ((x * 7.13 + z * 3.31) % 1 + 1) % 1; if (moss < 0.4 * (1 - bare)) col.lerp(MOSS, 0.45 * (1 - moss / 0.4));   // none in dry country
+          const moss = ((x * 7.13 + z * 3.31) % 1 + 1) % 1; if (moss < 0.55 * mossy) col.lerp(MOSS, 0.45 * (1 - moss / 0.55));   // none in dry country
         }
         m.compose(p, q, s); im.setMatrixAt(nd[kind], m); im.setColorAt(nd[kind], col); nd[kind]++;
       }

@@ -1,10 +1,10 @@
-// Night riding (src/night.js): the real moon (position and phase), moonlight, the helmet lamp's beam, the stars,
+// Night riding (src/night.js): the real moon (position and phase), moonlight, the helmet lamp's beam,
 // and the night preset's place among the others.
 import test from 'node:test';
 import { aces, srgbToLinear, linearToSrgb } from '../src/phototrue.js';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
-import { moonPosition, nightLight, NIGHT, LAMP, LAMP_P, LAMP_A, LAMP_R, LAMP_GLSL, lampBeam, lampLight, lampEye, installLamp, Headlamp, STARS, starAt, starIn, MOON_GLSL, moonSide, moonLitAt } from '../src/night.js';
+import { moonPosition, nightLight, NIGHT, LAMP, LAMP_P, LAMP_A, LAMP_R, LAMP_GLSL, lampBeam, lampLight, lampEye, installLamp, Headlamp, MOON_GLSL, moonSide, moonLitAt } from '../src/night.js';
 import { sunPosition, sunDir, liveLight } from '../src/live.js';
 import { LIGHTS, lightLevelOf } from '../src/scene.js';
 import { buildRider, RIDER_LIGHTS, LIGHT_GLOW, setRiderLights } from '../src/model.js';
@@ -172,43 +172,6 @@ test('the lamp\'s aim follows the rider on a spring (no snaps), snaps only on a 
   h.update({ x: 0, y: 0, z: 0 }, 0, () => 0, 0.5, 1 / 60);
   near(LAMP_P[3], LAMP.POWER * 0.5, 1e-3, 'strength from the light');
   h.off();
-});
-
-test('stars: a few percent of cells hold one, mostly faint, about a pixel wide at any resolution, gone at the horizon', () => {
-  // the cell hash is even: the share of cells with a star matches STARS.SHARE
-  let n = 0, faint = 0, N = 200000;
-  for (let i = 0; i < N; i++) {
-    const d = [Math.sin(i * 0.731) * 0.6, 0.5 + 0.5 * Math.abs(Math.sin(i * 1.37)), Math.cos(i * 0.917) * 0.6], l = Math.hypot(...d);
-    const p = d.map((v) => (v / l) * STARS.GRID), c = p.map(Math.floor);
-    const v = Math.sin(c[0] * 127.1 + c[1] * 311.7 + c[2] * 74.7) * 43758.5453, has = v - Math.floor(v);
-    if (has < STARS.SHARE) { n++; if (Math.pow(has / STARS.SHARE, STARS.POW) * STARS.BRIGHT < 0.5) faint++; }
-  }
-  near(n / N, STARS.SHARE, STARS.SHARE * 0.15, 'share of cells');
-  assert.ok(faint / n > 0.65, `mostly faint: ${faint / n}`);
-  // the stars sit on the sky: count those that survive being pushed onto it, over the upper sky (a real dark sky
-  // shows ~2,000-3,000 to the eye); and each glows the same number of pixels wide at any resolution
-  const seen = new Set(); let kept = 0, onSky = 0;
-  for (let i = 0; i < 400000; i++) {
-    const u = 2 * Math.PI * ((i * 0.6180339887) % 1), y = (i + 0.5) / 400000, c = Math.sqrt(1 - y * y), d = [c * Math.cos(u), y, c * Math.sin(u)];
-    const cell = d.map((v) => Math.floor(v * STARS.GRID)), key = cell.join(',');
-    if (seen.has(key)) continue; seen.add(key);
-    const v = Math.sin(cell[0] * 127.1 + cell[1] * 311.7 + cell[2] * 74.7) * 43758.5453;
-    if (v - Math.floor(v) >= STARS.SHARE) continue;
-    onSky++;
-    const at = starIn(cell); if (!at) continue;
-    kept++;
-    const dir = at.map((x) => x / STARS.GRID), peak = starAt(dir, 0.3);
-    if (kept < 200 && dir[1] > 0.4) {
-      near(starAt(dir, 0.1), peak, peak * 1e-6, 'same peak at any resolution');
-      const off = [dir[0] + 2 * 0.3 / STARS.GRID, dir[1], dir[2]], ol = Math.hypot(...off);
-      assert.ok(starAt(off.map((x) => x / ol), 0.3) < peak * 0.01, 'a pixel or so wide');
-    }
-  }
-  assert.ok(kept > 1200 && kept < 4000, `stars over the upper sky: ${kept} of ${onSky}`);
-  // horizon: none below FADE[0]
-  let low = 0;
-  for (let i = 0; i < 20000; i++) { const a = i * 0.0031, d = [Math.cos(a), STARS.FADE[0] * 0.5, Math.sin(a)], l = Math.hypot(...d); low += starAt(d.map((v) => v / l)); }
-  assert.equal(low, 0);
 });
 
 test('rider lights: every rider carries a white lamp and a red rear light on the helmet, glowing only at night', () => {

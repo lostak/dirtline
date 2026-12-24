@@ -52,6 +52,10 @@ const inside = ([s, n, w, e], lat, lon) => lat >= s && lat <= n && lon >= w && l
 export const kinAt = (lat, lon) => (inside(ASPEN.BOX, lat, lon) ? 'aspen' : inside(GUMS, lat, lon) ? 'gum' : birchAt(lat, lon) ? 'birch' : 'maple');
 export const birchAt = (lat, lon) => (BIRCH.find((b) => inside(b.box, lat, lon)) || { share: 0 }).share;
 
+// How much moss grows on fallen logs and boulders under the trees, 0..1: little in the dry-summer mountains of the American
+// West and round the Mediterranean, a coat of it in rain forest, a fair share elsewhere. [south, north, west, east, how much]
+export const MOSS = { REST: 0.72, BOXES: [[-43.8, -40.5, 144.5, 148.6, 1], [-47.5, -34.3, 166, 178.7, 0.95], [44, 61, -135, -121.9, 1], [50, 59, -11, 2, 0.95], [30, 52, -122, -102, 0.16], [32, 42, -124.5, -114, 0.16], [34, 44.6, -10, 28, 0.35]] };
+export const mossAt = (lat, lon) => { const b = MOSS.BOXES.find((q) => inside(q, lat, lon)); return b ? b[4] : MOSS.REST; };
 export const fernsAt = (lat, lon) => TREE_FERNS.BOXES.some((b) => inside(b, lat, lon));
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v), ss = (a, b, v) => { const t = clamp01((v - a) / (b - a)); return t * t * (3 - 2 * t); };
 const hash = (i, j) => { let h = (i * 374761393 + j * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };

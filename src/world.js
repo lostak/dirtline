@@ -17,7 +17,7 @@ import { SWARD } from './sward-paint.js';
 import { TERRAIN_URL, IMAGERY, FUN_IMAGERY, tileUrl, fetchTimeout } from './loader.js';
 import { cutsFor, tileBox } from './baked.js';
 import { leafyShare, regionAt, winterOf, pinesAt } from './woods.js';
-import { kinAt, birchAt, aspenShare, fernsAt, fernShare, bloomsAt, setBlooms } from './kin.js';
+import { kinAt, birchAt, aspenShare, fernsAt, fernShare, mossAt, bloomsAt, setBlooms } from './kin.js';
 import { leafLight } from './leaflight.js';
 import { creekMaterial } from './creek.js';
 import { BASIN, digTile } from './basin.js';
@@ -51,6 +51,7 @@ import { TrailDetailView, rockGeometry, STONE_MAP } from './rocks.js';
 import { Signs } from './signs.js';
 import { WAY_LAY, WAY_TOP, WAY_JUMP, woodsRound, stony } from './treadface.js';
 import { LADDER, woodJump, planked, dropOf, sunkAt, onPlanks } from './woodjump.js';
+import { logGeometry } from './deadwood.js';
 import { TrailIndex, FeatureIndex, TreadIndex, TREAD, planFeatures, featureHeight, featureProfile, DIFF, UNRATED, pointAt } from './trails.js';
 
 // riding on a road: asphalt grips and rolls best and is smooth; gravel roads in between trail and asphalt
@@ -247,9 +248,6 @@ export { leafyShare };   // (src/woods.js: by place and height)
 const species = (i) => ((i * 2654435761) >>> 0) / 4294967296, dries = (i) => species(i * 7 + 3);
 export const treeGeo = (G, kind, d0, k = 1, d = d0 / k) => (kind ? (d < TREE_LOD.near ? G.broad : d < TREE_LOD.far ? G.broadLo : G.broadFar) : (d < TREE_LOD.near ? G.conifer : d < TREE_LOD.far ? G.coniferLo : G.coniferFar));
 let treeGeos = null, pineGeos = null;
-// a fallen log: a 7-sided cylinder along x (length 1, radius 1), shared by every log
-let logGeo = null;
-function logGeometry() { return logGeo || (logGeo = new THREE.CylinderGeometry(1, 1, 1, 7, 1).rotateZ(Math.PI / 2)); }
 // The drawn trees, by detail. hero: round the rider in the forest ring (src/forest.js), arching boughs; conifer /
 // broad: the tiles' trees up to TREE_LOD.near; Lo: to TREE_LOD.far; Far: a solid spire or lump a few pixels tall.
 const desertGeos = [null, null], broadGeos = {};
@@ -345,6 +343,9 @@ export const JUMP = {
   RAKED: [0.8, 1.3],       // across: stones raked out up to the first (REST of them left), as many as in the trail from the second
   REST: 0.12,
   PAT: [0.46, 0.3, 0.2],   // the face is patted down with a shovel: a pat's length along and across (of the half width), and how much their tones differ
+  GRIT: [2.9, 0.7, 0.28],  // the packed face up close: the earth's grain again at a third the size, how strong, and how much of its small gravel shows
+  TYRES: [0.021, 0.3],    // the lines riders have worn over it: a tyre's half width (of the jump's half width), and how much darker they are
+  WORN: [[-0.1, 0.09, 0.55, 0], [0.16, 0.13, 0.38, 1.7], [-0.02, 0.2, 0.21, 4]],   // each line's way over it: across = first + second * sin(metres along * third + fourth)
   TURF: [0.9, 1.35],       // across: from where grass grows on the sides .. thick
   BARE: 0.5,               // and how much thinner it gets with each metre of height
   LUMP: 0.09,              // m: how lumpy the shovelled sides are
@@ -360,6 +361,8 @@ export const turfLift = (c) => { const l = 0.3 * c[0] + 0.6 * c[1] + 0.1 * c[2];
 export const stonesLeft = (across) => { const t = Math.min(1, Math.max(0, (across - JUMP.RAKED[0]) / (JUMP.RAKED[1] - JUMP.RAKED[0]))); return 1 - (1 - JUMP.REST) * (1 - t * t * (3 - 2 * t)); };
 // the lumps, metres: none on what is ridden, nor where the side runs out into the ground
 export const lumpAt = (x, z, across, h) => { const k = Math.min(1, Math.max(0, (Math.abs(across) - 1) * 4)) * Math.min(1, h * 4); return k && k * JUMP.LUMP * (Math.sin(x * 2.9 + z * 1.7) * Math.sin(z * 3.7 - x * 1.3) + 0.5 * Math.sin(x * 6.1 - z * 5.3)) / 1.5; };
+// where across a jump the lines riders have worn run, so many metres along it
+export const wornAt = (along) => JUMP.WORN.map(([o, w, k, p]) => o + w * Math.sin(along * k + p));
 // where on the flat dirt texture a spot of a jump reads: it slides with height (SLIDE), always away from the way the
 // face looks, so a steep face spreads the texture out; slid the other way its stones smear into streaks
 export const jumpUV = (x, y, z, nx, nz) => { const [a, b] = JUMP.SLIDE, s = nx * a + nz * b > 0 ? -1 : 1; return [x + y * a * s, z + y * b * s]; };
@@ -395,6 +398,15 @@ export function jumpMaterial() {
           float pats = raked * (1.0 - 0.6 * line) * clamp(1.6 - 5.0 * fwidth(vRide.y), 0.0, 1.0);
           diffuseColor.rgb *= (0.8 + 0.42 * a + 0.6 * stony * (e1.g + e2.g - 1.0) + 0.16 * raked * (rag - 0.5) + pats * ${f2(JUMP.PAT[2])} * (tone + 0.55 * rim)) * mix(vec3(1.0), vec3(1.25, 1.3, 1.38), max(e1.a, e2.a * 0.7) * 0.6 * stony);
           diffuseColor.rgb *= 1.0 + line * (0.5 * (streak - 0.5) - 0.1);
+          // up close: grit and small stones trodden into it, and the worn lines of the tyres before you, their knobs printed at the edges
+          float close = clamp(1.5 - 14.0 * fwidth(vRide.y), 0.0, 1.0);
+          if (close > 0.0) {
+            vec4 e3 = texture2D(swardMap, jp * ${(JUMP.GRIT[0] / SWARD.M).toFixed(4)} + 0.61, keen);
+            diffuseColor.rgb *= 1.0 + close * raked * ${f2(JUMP.GRIT[1])} * (e3.g - 0.5); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.3, 1.36, 1.42), close * raked * ${f2(JUMP.GRIT[2])} * e3.a * smoothstep(0.35, 0.75, e2.r + a - 0.45));
+            ${JUMP.WORN.map(([o, w, k, p], i) => `float w${i + 1} = vRide.x - (${f2(o)}) - ${f2(w)} * sin(vRide.y * ${f2(k)} + ${f2(p)});`).join(' ')}
+            float way = min(abs(w1), min(abs(w2), abs(w3))) / ${JUMP.TYRES[0].toFixed(3)}, knob = step(0.5, fract(vRide.y * 13.0 + step(0.0, w1) * 0.5));
+            diffuseColor.rgb *= 1.0 - close * smoothstep(0.04, 0.3, vDirt.w) * ${f2(JUMP.TYRES[1])} * (smoothstep(1.15, 0.85, way) * mix(0.45, 1.1, knob) - 0.35 * (smoothstep(1.0, 1.3, way) - smoothstep(1.3, 1.9, way))) * (0.55 + 0.9 * e2.g);
+          }
           // damp, darker soil low down, dried paler on top
           diffuseColor.rgb *= mix(0.84, 1.06, smoothstep(0.1, 1.1, vDirt.w));
           // grass grown up the sides (turfShare), in the colour of the ground around, and in patches
@@ -403,7 +415,7 @@ export function jumpMaterial() {
           diffuseColor.rgb = mix(diffuseColor.rgb, turf * (0.45 + 1.1 * e1.r), grown);${SNOW_JUMP}
         }`);
   };
-  m.customProgramCacheKey = () => 'dirtline-jump11';
+  m.customProgramCacheKey = () => 'dirtline-jump12';
   return m;
 }
 
@@ -549,7 +561,7 @@ export class World {
     // the forest ring around the rider, at the stand density the imagery shows (src/forest.js)
     loadClimate();                       // asked for before the first tile arrives; loadWater replants if it came late
     this.forest = quality.forest ? new Forest(this.root, {
-      dryAt: (x, z) => this.dryAt(x, z), leafyAt: (x, z, y) => this.leafyAt(x, z, y), tint: this.woods && this.woods.tint,
+      dryAt: (x, z) => this.dryAt(x, z), leafyAt: (x, z, y) => this.leafyAt(x, z, y), tint: this.woods && this.woods.tint, mossy: frame ? mossAt(frame.lat0, frame.lon0) : undefined,
       stone: (x, z) => this.stoneAt(x, z),
       canopyAt: (x, z) => this.canopyAt(x, z),
       has: (x, z) => this.terrain.has(x, z),
@@ -960,6 +972,8 @@ export class World {
   }
   // GPU uploads wait here, each with a priority (lower first; ties in arrival order; see UPLOAD)
   // (pri may be a function: a tile's ring changes as the rider moves)
+  // the clouds: once you ride (they are 217 KB, and the start does not wait for them)
+  growSky() { growClouds(this.loader, (fn) => this.upload(UPLOAD.image(1), fn)); }
   upload(pri, fn) { fn.pri = pri; this.uploadQueue.push(fn); }
   nextUpload() {
     const Q = this.uploadQueue, p = (f) => (typeof f.pri === 'function' ? f.pri() : f.pri);
@@ -1145,7 +1159,7 @@ export class World {
         if (r.leaf !== undefined) { t.leaf = r.leaf; t.winter = r.leaf ? winterOf(r.leaf) : 0; }
         if (r.canopy) { t.canopy = r.canopy; this.rootsHere(t); }
         if (r.cover) { t.cover = r.cover; t.soil = soilSum(r.cover); this.soilWant = null; for (const ch of t.dress || []) for (const g of ch.geo) if (g) { if (g.feat) this.growTurf(g.feat); if (g.rib) this.layWay(g.rib); } }
-        growClouds(this.loader); growSward(this.loader); growRock(this.loader); growRibs(this.loader); growFloor(this.loader); if (this.q.spires) growCards(this.loader);
+        growSward(this.loader); growRock(this.loader); growRibs(this.loader); growFloor(this.loader); if (this.q.spires) growCards(this.loader);
         this.chooseConifer(t);
         t.spiresDue = !!(r.spires && r.spires.length) || !!t.spiresDue;   // on its way: the trees it stands in for never show
         if (r.trees && r.trees.length) this.plantTrees(t, r.trees);

@@ -1,4 +1,4 @@
-// The sky's clouds: the painted strip and veil (src/cloudpaint.js) as textures, and how the sky's shader wears them. A
+// The sky's clouds: the heaps and the veil (src/cloudpaint.js) as textures, and how the sky's shader wears them. A
 // look-up or two a pixel; the noise worked out for every pixel of the sky, as it was, cost several times that.
 import * as THREE from '../vendor/three.module.min.js';
 import { CLOUDP } from './cloudpaint.js';
@@ -8,26 +8,30 @@ const tile = (px, w, h, format, wrapT, mips) => {
   t.generateMipmaps = mips; t.colorSpace = THREE.NoColorSpace; t.unpackAlignment = 1; t.needsUpdate = true; return t;
 };
 // (an even veil and no heaps until the tile worker has painted them; then they come in over FADE seconds)
-export const SKYC = { FADE: 2.5, DRIFT: 0.0004, PUFF: 0.96, WISP: 0.4, DECK: [0.6, 0.95] };
-export const CLOUD_U = { tPuff: { value: tile(new Uint8Array([128, 128, 255, 0]), 1, 1, THREE.RGBAFormat, THREE.ClampToEdgeWrapping, false) }, tVeil: { value: tile(new Uint8Array([128, 128]), 1, 1, THREE.RGFormat, THREE.RepeatWrapping, true) }, skyIn: { value: 0 } };
+export const SKYC = { FADE: 1.5, DRIFT: 0.0004, WISP: 0.4, FLAT: 1.8, DULL: 0.55, DECK: [0.6, 0.95] };
+export const CLOUD_U = { tPuff: { value: tile(new Uint8Array(4), 1, 1, THREE.RGBAFormat, THREE.ClampToEdgeWrapping, false) }, tSide: { value: tile(new Uint8Array(2), 1, 1, THREE.RGFormat, THREE.ClampToEdgeWrapping, false) }, tVeil: { value: tile(new Uint8Array([128, 128]), 1, 1, THREE.RGFormat, THREE.RepeatWrapping, true) }, skyIn: { value: 0 } };
 let asked = false, since = 0;
-export function growClouds(loader) {
+// up(fn): when to hand a texture over (one a frame: src/world.js)
+export function growClouds(loader, up = (fn) => fn()) {
   if (asked) return; asked = true;
   loader.request({ kind: 'clouds', urgent: true }).then((r) => {
     if (!r.ok) { asked = false; return; }
-    CLOUD_U.tPuff.value = tile(r.px, CLOUDP.W, CLOUDP.H, THREE.RGBAFormat, THREE.ClampToEdgeWrapping, false);
-    CLOUD_U.tVeil.value = tile(r.veil, CLOUDP.VEIL, CLOUDP.VEIL, THREE.RGFormat, THREE.RepeatWrapping, true); since = performance.now();
+    up(() => { CLOUD_U.tSide.value = tile(r.side, CLOUDP.W / 2, CLOUDP.H / 2, THREE.RGFormat, THREE.ClampToEdgeWrapping, false); CLOUD_U.tVeil.value = tile(r.veil, CLOUDP.VEIL, CLOUDP.VEIL, THREE.RGFormat, THREE.RepeatWrapping, true); });
+    up(() => { CLOUD_U.tPuff.value = tile(r.px, CLOUDP.W, CLOUDP.H, THREE.RGBAFormat, THREE.ClampToEdgeWrapping, false); since = performance.now(); });
   });
 }
 export function fadeClouds(now = performance.now()) { if (since && CLOUD_U.skyIn.value < 1) CLOUD_U.skyIn.value = Math.min(1, (now - since) / (SKYC.FADE * 1000)); }
 const f = (v) => v.toFixed(4);
-// How often the noise goes round the sky: a whole number, and always read sharp, or there is a cut through the clouds due
-// south, where the angle jumps by a full turn.
-export const VEIL_ROUND = 10;
-// veil(p): the noise, 0..1, about a half on average. cloudOver(c, d, ...): the sky's colour c (as displayed) with its clouds over it
+// How bright a heap's texel is for a sun at l (right, up, toward us; unit): the light from the three sides it stands on, each by
+// its share. JS twin of cloudLit(): p, s the two textures' texels, 0..1
+export const cloudLit = ([x, y, z], p, s) => x * x * (s[0] + Math.sign(x) * (p[1] - 0.5)) + y * y * p[0] + z * z * (z > 0 ? p[2] : s[1]);
+// veil(p): the noise, 0..1, about a half on average. heapAt(d, cloud, time): where on the strip the sky at d is (a clear evening's heaps are lower and flatter). cloudOver(c, d, ...): the sky's colour c (as displayed) with its clouds over it
+export const HEAP_GLSL = `
+vec2 heapAt(vec3 d, float cloud, float time) { return vec2(atan(d.x, d.z) * ${f(1 / Math.PI)} + time * ${SKYC.DRIFT.toFixed(6)} + cloud * 3.7, d.y * (1.0 + d.y * d.y * (0.1667 + 0.13 * d.y * d.y)) * ${f(1 / CLOUDP.UP)} * (1.0 + ${f(SKYC.FLAT)} * max(0.5 - cloud, 0.0))); }   // (near enough asin, up to UP)`;
 export const CLOUD_SKY_GLSL = `
-uniform sampler2D tPuff; uniform sampler2D tVeil; uniform float skyIn;
+uniform sampler2D tPuff; uniform sampler2D tSide; uniform sampler2D tVeil; uniform float skyIn;${HEAP_GLSL}
 float veil(vec2 p) { return mix(0.5, texture2D(tVeil, p * ${f(1 / CLOUDP.UNITS)}).r, skyIn); }
+float cloudLit(vec3 l, vec4 p, vec2 s) { return l.x * l.x * (s.x + sign(l.x) * (p.g - 0.5)) + l.y * l.y * p.r + l.z * l.z * (l.z > 0.0 ? p.b : s.y); }
 vec3 cloudOver(vec3 c, vec3 d, vec3 sn, vec3 hor, vec3 zen, vec3 az, float cloud, float night, float time) {
   if (d.y <= 0.0 || cloud <= 0.0) return c;
   float s = max(dot(d, sn), 0.0), deck = smoothstep(${SKYC.DECK.map(f).join(', ')}, cloud);
@@ -38,22 +42,18 @@ vec3 cloudOver(vec3 c, vec3 d, vec3 sn, vec3 hor, vec3 zen, vec3 az, float cloud
   float k = smoothstep(0.58 - cloud * 0.2, 0.88, n) * smoothstep(0.0, 0.1, d.y) * mix(${f(SKYC.WISP)}, 1.0, deck);
   c = mix(c, mix(lit, lit * 0.74, smoothstep(0.66, 1.0, n)), k * 0.8);
   // the heaps of fair weather
-  vec2 uv = vec2(atan(d.x, d.z) * ${f(1 / Math.PI)} + time * ${SKYC.DRIFT.toFixed(6)} + cloud * 3.7, d.y * (1.0 + d.y * d.y * (0.1667 + 0.13 * d.y * d.y)) * ${f(1 / CLOUDP.UP)});   // (near enough asin, up to UP)
-  if (uv.y < 1.0 && deck < 1.0) {
-    // (its outline and folds wander with the veil, or it would be made of circles)
-    vec2 fb = textureLod(tVeil, uv * vec2(${f(VEIL_ROUND / 2)}, ${f(VEIL_ROUND * CLOUDP.H / CLOUDP.W / 2)}), 0.0).rg - 0.5; float fray = fb.x, bend = fb.y;
-    vec4 p = texture2D(tPuff, uv + vec2((fray + bend) * 0.006, (fray - bend) * 0.024));
-    if (p.a > 0.02) {
-      float a = smoothstep(0.12, 0.75, p.a + (fray + bend) * 0.7) * smoothstep(0.012, 0.07, d.y) * (1.0 - deck) * skyIn;
-      // lit where the billow faces the sun, seen from here: right, up, and toward us
-      vec3 r = vec3(d.z, 0.0, -d.x) / max(length(d.xz), 1e-4), nm = vec3(p.rg * 2.0 - 1.0 + vec2(fray, bend) * 0.9, 0.55); nm = normalize(nm);
-      float sunny = dot(nm, vec3(dot(sn, r), dot(sn, cross(d, r)), -dot(sn, d))) * 0.5 + 0.5;
-      float day = smoothstep(0.1, 0.8, sunny) * (0.3 + 0.7 * p.b) + 0.45 * p.b;
+  vec2 uv = heapAt(d, cloud, time);
+  if (uv.y < 1.0) {
+    vec4 p = texture2D(tPuff, uv);
+    if (p.a > 0.004) {
+      vec2 o = normalize(d.xz + 1e-5);
+      float sunny = cloudLit(vec3(sn.x * o.y - sn.z * o.x, sn.y, -dot(sn.xz, o)), p, texture2D(tSide, uv).rg);
       lit = mix(lit, hor * vec3(1.35, 1.4, 1.45), night);   // by moonlight: a little lighter than the sky behind
-      vec3 shade = mix(lit, mix(hor, zen, 0.4), 0.55) * mix(0.74, 0.9, p.b) * mix(vec3(1.0), az, 0.5);
-      vec3 puff = mix(shade, lit * 1.06, clamp(day, 0.0, 1.0)) + lit * pow(s, 24.0) * (1.0 - p.a) * 0.5;   // (a bright rim round the sun)
-      puff = mix(puff, hor * az, 0.75 * exp(-d.y * 9.0));   // the far ones sink into the haze
-      c = mix(c, puff, a * ${f(SKYC.PUFF)});
+      // the sun's light, the blue of the sky above it, and a little that comes up from the ground
+      vec3 heap = lit * (1.02 * sunny + pow(s, 24.0) * (1.0 - p.a) * 0.6) + mix(hor, zen, 0.42) * (0.4 + 0.4 * p.r) * (1.0 - 0.5 * night);
+      heap *= 1.0 - 0.3 * deck;   // (a dull day's are the darker, ragged underside of the grey)
+      heap = mix(heap, hor * az, 0.75 * exp(-d.y * 9.0));   // the far ones sink into the haze
+      c = mix(c, heap, p.a * smoothstep(0.012, 0.07, d.y) * mix(1.0, ${f(SKYC.DULL)} * smoothstep(1.0, 0.6, uv.y), deck) * skyIn);
     }
   }
   return c;

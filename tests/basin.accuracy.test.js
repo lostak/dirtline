@@ -122,7 +122,7 @@ test('ice is for lakes alone: the shader freezes neither rivers nor the sea, and
   const sh = { uniforms: {}, vertexShader: '#include <common>\n#include <worldpos_vertex>', fragmentShader: '#include <common>\n#include <normal_fragment_maps>\n#include <opaque_fragment>' }; waterMaterial({ value: 0 }).onBeforeCompile(sh);
   assert.ok(sh.fragmentShader.includes('float ice = vSea < 0.1 ? wetP.w : 0.0;'));
   assert.ok((await readFile(new URL('../src/water.js', import.meta.url), 'utf8')).includes('fill(0.25)'), 'rivers say so');
-  assert.ok(SNOW.COVER.log > 0.8 && (await readFile(new URL('../src/forest.js', import.meta.url), 'utf8')).includes("'wood', SNOW.COVER.log"));
+  assert.ok(SNOW.COVER.log > 0.8 && (await readFile(new URL('../src/deadwood.js', import.meta.url), 'utf8')).includes("'wood', SNOW.COVER.log"));
 });
 
 test('the shallows end where the land comes out of the water, know how deep it is, and reach only round the rider', () => {

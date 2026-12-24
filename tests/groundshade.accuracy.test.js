@@ -94,6 +94,6 @@ test('the shader fits the current three.js, in one pass: in two, the far side wo
   // a plant that ducks takes its shadow along, by the plant's own rule and at the plant's own size; a stone never does
   assert.ok(sh.vertexShader.includes(DUCK_GLSL)); assert.equal(new GroundShade(new THREE.Scene()).U.uSee, SEE_U); const k = /float up = tilt\.w > 0\.0 \? standing\(spot\.xyz - cameraPosition, spot\.w \* \(tilt\.w > 1\.0 \? ([\d.]+) : ([\d.]+)\)\) : 1\.0, wide = spot\.w \* max\(up, 0\.05\);/.exec(sh.vertexShader); assert.ok(Math.abs(k[1] * GSHADE.SPRIG.R - 1) < 5e-3 && Math.abs(k[2] * GSHADE.SHRUB.R - 1) < 5e-3);
   // and the shadow shrinks as the plant does, across and along: a sprout left of a bush had the whole bush's shadow round it
-  const V = sh.vertexShader; for (const l of ['len = tilt.z * up * gSun.z', 'float edge = wide * ', 'vSpot = vec4(al / wide, ac / wide, len / wide, tilt.w)', 'gone *= min(1.0, up *']) assert.ok(V.includes(l), l); assert.equal(V.match(/spot\.w/g).length, 2);
+  const V = sh.vertexShader; for (const l of ['len = tilt.z * up * gSun.z', 'float edge = wide * ', 'vSpot = vec4(al / wide, ac / wide, len / wide, kindS)', 'gone *= min(1.0, up *']) assert.ok(V.includes(l), l); assert.equal(V.match(/spot\.w/g).length, 2);
   assert.throws(() => darkMaterial('x', {}, { pars: '' }, { pars: '', main: '' }).onBeforeCompile({ uniforms: {}, vertexShader: '', fragmentShader: '' }), /not in the shader/);
 });
