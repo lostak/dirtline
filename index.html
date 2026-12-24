@@ -10,6 +10,7 @@
 <!-- every game module, fetched in parallel (tests/preload.test.js keeps this list complete) -->
 <link rel="modulepreload" href="vendor/three.module.min.js">
 <link rel="modulepreload" href="src/scene.js">
+<link rel="modulepreload" href="src/funmaps.js">
 <link rel="modulepreload" href="src/autumn.js">
 <link rel="modulepreload" href="src/winter.js">
 <link rel="modulepreload" href="src/leaffall.js">
@@ -223,6 +224,7 @@ body.touch #map .maplibregl-ctrl-group button{width:44px;height:44px}
 .card p{margin:4px 0 0;font-size:13px;color:#cfd3cc}
 .pill{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:2px 7px;border-radius:999px;background:rgba(255,122,47,.16);color:var(--acc2)}
 .pill.new{background:var(--acc);color:#1a0f08;font-weight:700}
+.pill.f{background:rgba(120,160,255,.18);color:#b9ccff}
 .pill.t{background:rgba(54,196,106,.15);color:#7fe0a2}
 #credit{padding:10px 20px 14px;font-size:11.5px;color:var(--dim);border-top:1px solid var(--line)}
 #credit a{color:var(--dim)}
@@ -781,6 +783,7 @@ body.portal { -webkit-user-select: none; user-select: none; }
   </header>
   <div class="tabs" role="tablist">
     <button class="on" data-tab="featured">Featured</button>
+    <button data-tab="fun">Fun maps</button>
     <button data-tab="nearby">In view</button>
     <button data-tab="results" class="hide">Results</button>
   </div>

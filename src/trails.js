@@ -78,9 +78,9 @@ export function parseArea(elements, frame) {
     if (run && closedLoop) return;   // run areas (polygons) aren't lines to ride
     trails.push({
       id: `way/${id}`, name, kind, diff, gravity: kind === 'mtb' && isGravity(tags, name),
-      width: kind === 'track' ? 3 : run ? 6 : tags.highway === 'cycleway' ? 2.2 : 1.3,
+      width: kind === 'track' ? 3 : run ? 6 : tags.highway === 'cycleway' ? 2.2 : tags['dirtline:jumps'] ? 2 : 1.3,
       oneway: tags.oneway === 'yes' || tags['mtb:oneway'] === 'yes' || tags['piste:type'] === 'downhill',
-      pts, len: polyLen(pts), tags,
+      pts, len: polyLen(pts), tags, ...(tags['dirtline:jumps'] ? { build: tags['dirtline:jumps'].split(' ').map(Number) } : {}),   // a made-up trail says what is built on it (src/funmaps.js)
     });
   };
   for (const el of elements) {
@@ -302,14 +302,14 @@ export function planFeatures(trails) {
       const p0 = pointAt(t.pts, s - 6), p1 = pointAt(t.pts, s + 6);
       const turn = Math.abs(Math.atan2(p0.dx * p1.dz - p0.dz * p1.dx, p0.dx * p1.dx + p0.dz * p1.dz));
       if (turn < 0.35) {
-        const table = gravity && r() < 0.6;
-        const f = table
+        const B = t.build, k = B && Math.min(1, s / t.len), table = gravity && (B ? r() >= B[4] : r() < 0.6), big = B ? (B[0] + (B[1] - B[0]) * k) * (0.92 + r() * 0.16) : 0;
+        const f = B ? table ? { kind: 'table', h: big, ramp: Math.max(3.4, big * 2.75), len: 0, halfW: 1.9 } : { kind: 'roller', h: Math.min(0.8, big), len: 6 + r() * 3, halfW: 1.5 } : table
           ? { kind: 'table', h: 1.1 + r() * 0.8, ramp: 3.4 + r() * 1.2, len: 0, halfW: 1.4 }
           : { kind: 'roller', h: 0.35 + r() * 0.35, len: 5 + r() * 3, halfW: 1.1 };
-        if (table) { f.len = 2 * f.ramp + 2.5 + r() * 3; f.wood = woodKind(t.id, tables++); }
+        if (table) { f.len = 2 * f.ramp + (B ? 1 + big * (0.7 + r() * 0.5) : 2.5 + r() * 3); f.wood = woodKind(t.id, tables++); }
         Object.assign(f, { x: p.x, z: p.z, dx: p.dx, dz: p.dz, trail: t.id });
         put(f);
-        s += f.len + (gravity ? 35 + r() * 50 : 60 + r() * 90);
+        s += f.len + (B ? B[2] + (B[3] - B[2]) * k : gravity ? 35 + r() * 50 : 60 + r() * 90);
       } else s += 8;
     }
     // berms in the tighter corners of gravity trails
@@ -323,7 +323,7 @@ export function planFeatures(trails) {
       const c = circleThrough(p0, p, p1);
       if (c && c.R > 4 && c.R < 26 && !crowded(p.x, p.z)) {
         const len = Math.min(16, 6 + c.R * bt);
-        put({ kind: 'berm', h: 0.9 + r() * 0.5, w: 1.3, R: c.R, cx: c.x, cz: c.z, a0: Math.atan2(p.z - c.z, p.x - c.x),
+        put({ kind: 'berm', h: (0.9 + r() * 0.5) * (t.build ? 1.4 : 1), w: t.build ? 1.7 : 1.3, R: c.R, cx: c.x, cz: c.z, a0: Math.atan2(p.z - c.z, p.x - c.x),
           x: p.x, z: p.z, dx: p.dx, dz: p.dz, len, halfW: 1.3 + 2.5, trail: t.id });
       }
       s2 = best + 16;

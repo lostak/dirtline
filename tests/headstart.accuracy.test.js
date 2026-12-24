@@ -7,6 +7,7 @@ import { Loader, TERRAIN_URL, tileUrl } from '../src/loader.js';
 import { makeFrame, tileAt } from '../src/geo.js';
 import { thinRun } from '../src/lod.js';
 import { FEATURED } from '../src/spots.js';
+import { FUN_START } from '../src/funmaps.js';
 import { foliageLevels, foliageSteps } from '../src/foliage-paint.js';
 
 test('the tiles sent for ahead are the ones the start waits on, its own first', () => {
@@ -30,6 +31,10 @@ test('what was asked for ahead is used once and not downloaded twice; a failure 
   assert.deepEqual(await spotData('whistler', get), { elements: ['data/spots/whistler.json'] }); assert.equal(asked.length, 1);
   await spotData('whistler', get); assert.equal(asked.length, 2, 'riding there again asks again');
   ok = false; ahead(loader, p, get); await new Promise((r) => setTimeout(r, 5)); ok = true; assert.ok((await spotData('whistler', get)).elements, 'the failed one does not stick');
+});
+
+test('a fun map sends for nothing: its ground and trails are made up', () => {
+  const tiles = [], asked = []; ahead({ ahead: (u) => tiles.push(u) }, { ...FUN_START }, async (u) => { asked.push(u); }); assert.deepEqual([tiles, asked], [[[]], []]);
 });
 
 test('the loader hands a tile that came ahead to the worker, once, and lets go of a place left again', async () => {

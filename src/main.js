@@ -27,6 +27,7 @@ import { Legs, Pedalling, FootDown, ghostMotion } from './legs.js';
 import { mergeRoutes, listRoutes, routeStats, Run, Records, fmtTime, ghostAt, encodeGhost, decodeGhost, medalTimes, medalFor, MEDALS } from './runs.js';
 import { Globe } from './globe.js';
 import { FEATURED, findFeatured } from './spots.js';
+import { FUN, FUN_START, findFun, funAt, funArea } from './funmaps.js';
 import { Sound } from './sound.js';
 import { BROOK, brookAt, brookPan } from './ambience.js';
 import { describeLanding } from './tricks.js';
@@ -373,12 +374,12 @@ function mapLibre() {
 let tab = 'featured', inView = null, results = [];
 function card(p, i) {
   const stats = p.kind === 'resort' ? [p.runs ? `${p.runs} runs` : '', p.lifts ? `${p.lifts} lifts` : '', p.vert ? `${Math.round(p.vert)} m` : ''].filter(Boolean).join(' · ') : '';
-  const pill = p.featured ? `<span class="pill ${p.kind === 'trails' ? 't' : ''}">${p.kind === 'trails' ? 'Trail network' : 'Bike park'}</span>` : p.bike ? '<span class="pill">Bike trails</span>' : '';
-  const fresh = p.featured && p.added && Date.now() - Date.parse(p.added) < 21 * 864e5 ? '<span class="pill new">New</span>' : '';
+  const pill = p.kind === 'fun' ? `<span class="pill f">${esc(p.look)}</span>` : p.featured ? `<span class="pill ${p.kind === 'trails' ? 't' : ''}">${p.kind === 'trails' ? 'Trail network' : 'Bike park'}</span>` : p.bike ? '<span class="pill">Bike trails</span>' : '';
+  const fresh = (p.featured || p.kind === 'fun') && p.added && Date.now() - Date.parse(p.added) < 21 * 864e5 ? '<span class="pill new">New</span>' : '';
   const dist = p.dist != null ? `<span>${settings.units === 'imperial' ? Math.round(p.dist / 1609.34) + ' mi' : Math.round(p.dist / 1000) + ' km'} away</span>` : '';
   return `<button class="card" data-i="${i}"><b>${esc(p.name)}</b><div class="meta">${fresh}${pill}${dist}<span>${esc(p.place || '')}</span>${stats ? `<span>${esc(stats)}</span>` : ''}</div>${p.blurb ? `<p>${esc(p.blurb)}</p>` : ''}</button>`;
 }
-function currentList() { return tab === 'featured' ? FEATURED.map((f) => ({ ...f, featured: true })) : tab === 'nearby' ? inView || [] : results; }
+function currentList() { return tab === 'fun' ? FUN : tab === 'featured' ? FEATURED.map((f) => ({ ...f, featured: true })) : tab === 'nearby' ? inView || [] : results; }
 function dailyCard() {
   const day = dayKey(), spot = dailySpot(day, FEATURED); if (!spot) return '';
   const h = Math.floor(msToNextDay() / 3600000), mine = progress.dailyLog[day], done = progress.dailyDone === day, cond = dailyCondition(day);
@@ -394,7 +395,8 @@ $('list').addEventListener('click', (e) => {
   if (e.target.closest('#dailyCal')) { openDaily(); return; }
   const b = e.target.closest('.card'); if (!b) return;
   const p = currentList()[Number(b.dataset.i)];
-  if (p && globe) globe.show(p);
+  if (p && p.kind === 'fun') startRide(p);   // (there is nothing to see of it on the globe)
+  else if (p && globe) globe.show(p);
 });
 document.querySelectorAll('#rail .tabs button').forEach((b) => b.addEventListener('click', () => {
   tab = b.dataset.tab;
@@ -466,7 +468,7 @@ async function startRide(p) {
   const frame = makeFrame(p.lat, p.lon);
   hazeNow = HAZE_EDGE; setHazeEdge(HAZE_EDGE); setHazeBase(null); mistFloor = null; mistWant = null; mistT = 0;   // a new place starts with the near haze until its far view is in
   const baked = bakedIdx ? bakedList(await bakedIdx, IMAGERY[settings.imagery].baked) : null;
-  if (baked) { const c = creditsAt(baked, p.lat, p.lon, 64000); if (c.length) $('creditOpen').textContent = `Imagery: ${c.map((a) => a.replace(/^Imagery:\s*/, '')).join('; ')}`; }
+  if (baked && !funAt(p.lat, p.lon)) { const c = creditsAt(baked, p.lat, p.lon, 64000); if (c.length) $('creditOpen').textContent = `Imagery: ${c.map((a) => a.replace(/^Imagery:\s*/, '')).join('; ')}`; }
   world = new World(S.scene, frame, loader, { quality: Q, imagery: settings.imagery, season: settings.season, maxAniso: S.renderer.capabilities.getMaxAnisotropy(), baked });
   world.dressBudget = 12;   // nothing to keep smooth behind the loading screen
   autoGuard.reset();
@@ -485,8 +487,8 @@ async function startRide(p) {
   // OpenFreeMap vector tiles (always up, paths + lifts only); a late Overpass answer upgrades the tiles.
   let osm = null, osmErr = null, osmSrc = '';
   let terrainInDone; const terrainIn = new Promise((r) => { terrainInDone = r; });
-  const spot = spotOf(p);
-  const fromSpot = spot ? spotData(spot.id).catch(() => null) : Promise.resolve(null);
+  const spot = spotOf(p), fun = funAt(p.lat, p.lon);   // a made-up map brings its own trails (src/funmaps.js)
+  const fromSpot = fun ? Promise.resolve(funArea(fun)) : spot ? spotData(spot.id).catch(() => null) : Promise.resolve(null);
   const askOverpass = () => (PORTAL && !PORTAL.overpass ? Promise.reject(new Error('no public Overpass on a portal')) : overpass(areaQuery(p.lat, p.lon, RADIUS), { ms: 25000 }));
   const osmP = fromSpot.then((j) => {
     if (j && j.elements && j.elements.length) {
@@ -988,7 +990,7 @@ function toggleMap() {
   if (openPanel) togglePanel(openPanel);
   $('tmPick').classList.add('hide');
   if (!ride.hold) { ride.hold = true; ride.mapHeld = true; }
-  tmap.open({ ridden, others: together.dots(), routes: ride.listed, lifts: ride.lifts || [], trails: world.trails, bike, run: ride.run, frame: ride.frame, imagery: IMAGERY[settings.imagery] || IMAGERY.esri, baked: world.baked, peaks: peakLabels.peaks, fmtAlt });
+  tmap.open({ ridden, others: together.dots(), routes: ride.listed, lifts: ride.lifts || [], trails: world.trails, bike, run: ride.run, frame: ride.frame, imagery: world.fun ? null : IMAGERY[settings.imagery] || IMAGERY.esri, baked: world.baked, peaks: peakLabels.peaks, fmtAlt });
 }
 $('mini').onclick = toggleMap;
 $('tmClose').onclick = toggleMap;
@@ -1928,15 +1930,14 @@ const qs = new URLSearchParams(location.search);
 // a portal passes invite links' params through its SDK, not the page's own query
 if (PORTAL) await Promise.race([portalUp, new Promise((r) => setTimeout(r, 1500))]).then(() => { const ip = portalSdk.ready && portalSdk.sdk.game.inviteParams; if (ip) for (const [k, v] of Object.entries(ip)) if (!qs.has(k)) qs.set(k, String(v)); }).catch(() => {});
 if (!qs.get('at') && PORTAL && PORTAL.land) {
-  // a portal lands the player on a trail: today's featured park
-  const spot = dailySpot(dayKey(), FEATURED) || FEATURED[0];
-  startRide({ ...spot, featured: true });
+  // a portal lands the player on a trail: the first fun map
+  startRide({ ...FUN_START });
 } else if (qs.get('at')) {
   const [lat, lon] = qs.get('at').split(',').map(Number);
-  const f = findFeatured(qs.get('s') || '');
+  const f = findFeatured(qs.get('s') || '') || findFun(qs.get('s') || '');
   const g = qs.get('g') ? decodeGhost(qs.get('g')) : null;
   const challenge = g && g.length ? { ghost: g, time: Number(qs.get('gt')) || 0 } : null;
-  if (Number.isFinite(lat) && Number.isFinite(lon)) startRide({ ...(f || {}), name: qs.get('n') || (f && f.name) || 'Trails', lat, lon, trail: qs.get('t') || undefined, challenge, crew: (qs.get('crew') || '').toUpperCase() || undefined, daily: /^\d{4}-\d\d-\d\d$/.test(qs.get('d') || '') ? qs.get('d') : undefined });
+  if (Number.isFinite(lat) && Number.isFinite(lon)) startRide({ ...(f || {}), name: qs.get('n') || (f && f.name) || 'Trails', lat, lon, trail: qs.get('t') || (f && f.trail) || undefined, challenge, crew: (qs.get('crew') || '').toUpperCase() || undefined, daily: /^\d{4}-\d\d-\d\d$/.test(qs.get('d') || '') ? qs.get('d') : undefined });
   else showPicker();
 } else showPicker();
 window.__dirtline = { get tumble() { return tumble; }, dust, strew, groundShade, wildlife, crowd, locals, castShade, get frameNow() { return lastFrame; }, screenRatio: () => Math.min(devicePixelRatio || 1, Q.dpr * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; QN = effectiveQuality(q, DEV, settings.autoCap); Q = QUALITY[QN]; resize(); }, get quality() { return QN; }, dev: DEV, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage, peakLabels, tshade, treeShade, understory, birds, scaler };

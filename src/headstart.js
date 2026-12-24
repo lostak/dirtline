@@ -5,6 +5,7 @@
 import { Loader, TERRAIN_URL, tileUrl, fetchTimeout } from './loader.js';
 import { latToPx, lonToPx } from './geo.js';
 import { FEATURED, findFeatured } from './spots.js';
+import { funAt } from './funmaps.js';
 import { loadClimate } from './climate.js';
 
 const Z = 14;   // the ground's zoom level (src/world.js)
@@ -30,6 +31,7 @@ export function spotData(id, get = fetchTimeout) {
   return ask(id, get);
 }
 export function ahead(loader, p, get = fetchTimeout) {
+  if (funAt(p.lat, p.lon)) { loader.ahead([]); return; }   // a made-up map: nothing about it is downloaded
   loader.ahead(startTiles(p.lat, p.lon));
   const spot = spotOf(p); if (!spot || (early && early.id === spot.id)) return;
   early = { id: spot.id, p: ask(spot.id, get) }; early.p.catch(() => { early = null; });
