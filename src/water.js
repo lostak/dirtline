@@ -8,12 +8,16 @@ import * as THREE from '../vendor/three.module.min.js';
 import { Creeks } from './creek.js';
 import { WET_U, WET_PARS } from './rain.js';
 import { ICE, ICE_PARS, SNOW_WHITE, v3 } from './winter.js';
-import { pxToLat, pxToLon, lonToPx, latToPx } from './geo.js';
-import { joinParts } from './basin.js';
+import { pxToLat, pxToLon, lonToPx, latToPx, segD2 } from './geo.js';
+import { joinParts, shoreCells, SHORE } from './basin.js';
 
 export const WATER = {
   FLAT: new Set(['lake', 'pond', 'ocean', 'basin', 'reservoir', 'swimming_pool', 'dock']),
   WIDTH: { river: 7, canal: 5, stream: 2.2, drain: 1.2, ditch: 1 },   // waterway line widths (m)
+  OVER: 0.012,         // the shallows lie this far over the rest of a lake
+  // the bottom where you see it: its colour, how fast it goes with the depth (1/m), and how far out the water laps at the land (m),
+  // how much darker the land is that it has wet; how far (m) the water's edge wanders, and the silt it leaves there
+  BED: [0.17, 0.145, 0.1], MURK: 2.6, LAP: 0.22, DAMP: 0.5, RAG: 1.5, SILT: [0.075, 0.062, 0.036],
   LIFT: 0.06,          // surface above the level it was measured at, so the ground never shows through
   STEP: 6,             // sampling step for lake levels (m)
   // rivers: cells of CELL m; up to EDGE[k][0] m from the rider no triangle's edge is longer than EDGE[k][1] m, and the surface is laid
@@ -184,6 +188,7 @@ export class WaterIndex {
     }
   }
   wet(x, z) { return this.at(x, z) !== null; }
+  near(x, z) { return this.map.get(Math.floor(x / this.cell) * 73856093 ^ Math.floor(z / this.cell) * 19349663) || []; }
   // the polygon (x, z) is in, or null
   at(x, z) {
     const a = this.map.get(Math.floor(x / this.cell) * 73856093 ^ Math.floor(z / this.cell) * 19349663);
@@ -214,16 +219,19 @@ vec3 farSea(float down, vec3 hz, vec3 zn) {
   float fr = 0.02 + 0.98 * pow(1.0 - clamp(down + ${SEA_LOOK.TIP.toFixed(2)}, 0.0, 1.0), 5.0);
   return mix(hz * vec3(${SEA_LOOK.BODY.join(', ')}), mix(hz, zn, smoothstep(0.1, 0.6, down + ${SEA_LOOK.LIFT.toFixed(2)})), fr);
 }`;
+const PEBBLES = (at) => `float peb = smoothstep(0.3, 0.72, iceN(${at} * 3.1)) * 0.6 + iceN(${at} * 9.7) * 0.4;`;
+const SILTY = (at) => `vec3(${WATER.SILT.join(', ')}) * (0.4 + 0.65 * peb + 0.6 * iceN(${at} * 27.0))`;
 // Water: dark, clear-ish body colour; the sky reflected at grazing angles (Schlick fresnel); the sun's glint on
 // small moving ripples (two scrolling wave sets in the normal). Fog/haze and the post pass apply as usual.
 export function waterMaterial(time, horizon = { value: new THREE.Color(0.66, 0.74, 0.82) }, zenith = { value: new THREE.Color(0.25, 0.45, 0.75) }) {
   const m = new THREE.MeshPhongMaterial({ color: 0x1d3a40, specular: 0xffffff, shininess: 180, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.time = time; sh.uniforms.uHorizon = horizon; sh.uniforms.uZenith = zenith; sh.uniforms.wetP = WET_U;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;\nattribute float sea;\nvarying float vSea;')
-      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvSea = sea;');
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;\nattribute float sea;\nvarying float vSea;\nattribute vec2 deep;\nvarying vec2 vDeep;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvSea = sea; vDeep = deep;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
 varying vec3 vWP;
+varying vec2 vDeep;   // near a lake's shore: m to the bottom, and how fast it falls away
 varying float vSea;   // 1 on the sea, a quarter on a river, 0 on a lake
 uniform float time;
 ${WET_PARS}
@@ -234,14 +242,33 @@ uniform vec3 uHorizon, uZenith;
 vec2 wave(vec2 p, vec2 d, float f, float s) { float ph = dot(p, d) * f + time * s; return d * cos(ph) * f * clamp(1.5 - fwidth(ph) * ${WATER.RIPPLE_AA.toFixed(2)}, 0.0, 1.0); }`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       vec2 wp = vWP.xz;
+      vec2 wg = vec2(0.0);
+      if (vSea > 0.1 || wetP.w < 1.0) {   // (none on ice)
       // small waves from all round, none of them straight, and a breeze that ruffles one stretch more than the next
       vec2 bent = wp + 0.4 * sin(wp.yx * vec2(0.83, 1.07) + vec2(0.0, 1.7));
       float gust = 0.95 + 0.55 * sin(dot(wp, vec2(0.031, 0.017)) + 2.0 * sin(dot(wp, vec2(-0.012, 0.023)) + time * 0.05));
-      vec2 wg = (wave(bent, vec2(0.8, 0.6), 1.7, 1.3) * 0.017 + wave(bent, vec2(-0.5, 0.86), 3.1, 2.1) * 0.012 + wave(bent, vec2(0.95, -0.3), 5.3, 2.9) * 0.008
+      wg = (wave(bent, vec2(0.8, 0.6), 1.7, 1.3) * 0.017 + wave(bent, vec2(-0.5, 0.86), 3.1, 2.1) * 0.012 + wave(bent, vec2(0.95, -0.3), 5.3, 2.9) * 0.008
         + wave(bent, vec2(-0.28, -0.96), 8.9, 3.8) * 0.005 + wave(bent, vec2(0.62, -0.78), 14.3, 4.9) * 0.0032) * gust + wave(wp, vec2(0.2, -0.98), 0.45, 0.6) * 0.03;
       wg += wetRings(wp) * 0.45;   // rain: rings where the drops land
+      }
+      // the shallows: stones and silt show through, wavering, and the edge laps up and down
+      float land = 0.0, bottom = max(0.0, exp(-vDeep.x * ${WATER.MURK.toFixed(2)}) * 1.08 - 0.08);
+      if (bottom > 0.0) {
+        vec2 bp = wp + wg * 1.2; ${PEBBLES('bp')}
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${WATER.BED.join(', ')}) * (0.45 + 1.0 * peb), bottom);
+        // the edge itself is ragged: silt just out of the water, and then the foam
+        float off = vDeep.x / max(vDeep.y, 0.02);
+        if (off < ${(WATER.RAG + WATER.LAP * 1.6 + 0.1).toFixed(2)}) {
+          off -= ${WATER.RAG.toFixed(2)} * (0.65 * iceN(wp * 0.9) + 0.35 * iceN(wp * 3.7)); float soft = 0.03 + 0.5 * (fwidth(wp.x) + fwidth(wp.y)); land = 1.0 - smoothstep(-soft, soft, off);
+          float lap = ${WATER.LAP.toFixed(2)} * (1.0 + 0.6 * sin(time * 1.1 + 0.6 * wp.x + 0.9 * sin(wp.y * 0.5)));
+          diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(0.42, 0.45, 0.44), 0.55 * (1.0 - smoothstep(lap * 0.3, lap, off)) * smoothstep(0.2, 0.7, peb)), ${SILTY('wp')}, land);
+        }
+        specularStrength *= (1.0 - 0.8 * bottom) * (1.0 - land); wg *= 1.0 - land;
+      }
       // a lake in winter (src/winter.js ICE)
-      float ice = vSea < 0.1 ? wetP.w : 0.0; vec2 drift = ice > 0.0 ? iceAt(wp) : vec2(0.0); float snowed = ice * drift.x; wg *= 1.0 - ice;
+      float ice = vSea < 0.1 ? wetP.w : 0.0; vec2 drift = ice > 0.0 ? iceAt(wp) : vec2(0.0);
+      if (ice > 0.0) drift.x = max(drift.x, 1.0 - smoothstep(0.5, 3.0, vDeep.x / max(vDeep.y, 0.02) - 3.0 * drift.y));   // snow blown up against the banks
+      float snowed = ice * drift.x; wg *= 1.0 - ice;
       if (ice > 0.0) { diffuseColor.rgb = mix(diffuseColor.rgb, mix(${v3(ICE.DARK)} * (0.8 + 0.4 * drift.y), ${SNOW_WHITE} * (0.8 + 0.24 * drift.y), drift.x), ice); specularStrength *= 1.0 - 0.96 * snowed; }
       vec3 nW = normalize(vec3(-wg.x, 1.0, -wg.y));
       normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);`)
@@ -272,13 +299,28 @@ vec2 wave(vec2 p, vec2 d, float f, float s) { float ph = dot(p, d) * f + time * 
         } else if (hit.x < -1.5) {
           sky = mix(mix(vec3(0.035, 0.06, 0.04), uHorizon, 0.35), sky, smoothstep(0.03, 0.2, Rf.y));
         }
-        outgoingLight = mix(outgoingLight, sky, clamp(fr * 1.15, 0.0, 0.9) * mix(1.0, ${ICE.SHEEN.toFixed(2)} * (1.0 - drift.x), ice));
+        outgoingLight = mix(outgoingLight, sky, clamp(fr * 1.15, 0.0, 0.9) * (1.0 - 0.85 * land) * mix(1.0, ${ICE.SHEEN.toFixed(2)} * (1.0 - drift.x), ice));
         // the sea from afar; a lake too, where the hills are not mirrored in it (Low)
         float asSea = vSea > 0.5 ? 1.0 : hit.x < -1.5 ? ${SEA_LOOK.LAKE.toFixed(2)} * (1.0 - ice) : 0.0;
         if (asSea > 0.0) outgoingLight = mix(outgoingLight, farSea(V.y, uHorizon, uZenith), asSea * smoothstep(${SEA_LOOK.FROM.toFixed(1)}, ${SEA_LOOK.FULL.toFixed(1)}, distance(cameraPosition, vWP)));
       }
       #include <opaque_fragment>`);
   };
+  return m;
+}
+
+// The land a lake has just washed over: silt by the water, and above it whatever grows there, darker, up to a ragged line. Gone under snow
+function dampMaterial() {
+  const m = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.wetP = WET_U;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float wet;\nvarying float vWet;\nvarying vec2 vAt;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWet = wet; vAt = position.xz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nuniform vec4 wetP; varying float vWet; varying vec2 vAt;${ICE_PARS}`).replace('#include <color_fragment>', `
+      float dn = iceN(vAt * 0.9) * 0.6 + iceN(vAt * 3.7) * 0.4, silt = smoothstep(0.3, 0.62, vWet - 0.6 * dn);
+      ${PEBBLES('vAt')}
+      diffuseColor = vec4(${SILTY('vAt')} * mix(0.35, 1.0, silt), (1.0 - wetP.w) * mix(${WATER.DAMP.toFixed(2)} * smoothstep(0.0, 0.3, vWet - 0.55 * dn), 1.0, silt));`);
+  };
+  m.customProgramCacheKey = () => 'dirtline-damp1';
   return m;
 }
 
@@ -300,6 +342,12 @@ export class Water {
   wet(x, z) { return !!this.index && this.index.wet(x, z); }
   // the lake (x, z) is on, once its level is known; null elsewhere, and on rivers and the sea
   lakeAt(x, z) { const p = this.index && this.index.at(x, z); return p && p.flat && p.cls !== 'ocean' && p.level != null ? p : null; }
+  // is a lake within d m of (x, z), and the ground there (h m) under its water? The water ends where the land comes out of it
+  drowned(x, z, h, d = 14) {
+    if (!this.index) return false;
+    for (const p of this.index.near(x, z)) if (p.flat && p.level != null && p.cls !== 'ocean' && h < p.level + WATER.LIFT + 0.03 && h > p.level - 3 && [p.outer, ...p.holes].some((r) => r.some((a, i) => { const b = r[(i + 1) % r.length]; return segD2(x, z, a[0], a[1], b[0], b[1]) < d * d; }))) return true;
+    return false;
+  }
   // (re)build the lakes whose ground is now known; cheap when nothing changed. Gives the ones whose level it has just found
   build(ground) {
     if (!this.dirty) return []; const found = [];
@@ -316,10 +364,24 @@ export class Water {
     if (pos.length) this.mesh = this.lay(faceUp(pos), sea);
     this.pending = pending; this.bodies = bodies; this.dirty = pending > 0; return found;
   }
-  lay(pos, sea) {
+  // the shallows of the lakes round the rider at (x, z), laid anew when they have moved on or the ground has changed
+  shallows(x, z, terrain) {
+    const s = this.shore ||= { x: Infinity, z: 0, key: '', mesh: null }, key = `${terrain.epoch}/${this.bodies}`;
+    if (Math.hypot(x - s.x, z - s.z) < SHORE.STEP && key === s.key) return false;
+    s.x = x; s.z = z; s.key = key; this.empty(s); this.empty(this.damp ||= { mesh: null });
+    const R = SHORE.R, by = this.polys.filter((p) => p.flat && p.cls !== 'ocean' && p.level != null && p.box[0] < x + R && p.box[1] > x - R && p.box[2] < z + R && p.box[3] > z - R); if (!by.length) return true;
+    const { pos, deep, damp } = shoreCells(by, terrain, x, z, WATER.LIFT + WATER.OVER); if (pos.length) s.mesh = this.lay(pos, null, deep);
+    if (damp.length) {
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(damp.filter((_, i) => i % 4 < 3), 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(damp.length / 4 * 3).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3)); g.setAttribute('wet', new THREE.Float32BufferAttribute(damp.filter((_, i) => i % 4 === 3), 1));
+      const m = this.damp.mesh = new THREE.Mesh(g, this.dampMat ||= dampMaterial()); m.name = 'damp'; m.receiveShadow = true; m.renderOrder = 0.5; m.matrixAutoUpdate = false; this.root.add(m);
+    }
+    return true;
+  }
+  lay(pos, sea, deep) {
     const geo = new THREE.BufferGeometry(), n = pos.length / 3, up = new Float32Array(n * 3); for (let i = 1; i < up.length; i += 3) up[i] = 1;
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(up, 3)); geo.setAttribute('sea', new THREE.Float32BufferAttribute(sea || new Float32Array(n), 1));
-    const m = new THREE.Mesh(geo, this.mat); m.receiveShadow = true; m.name = 'water'; this.root.add(m); return m;
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(up, 3)); geo.setAttribute('sea', new THREE.Float32BufferAttribute(sea || new Float32Array(n), 1)); geo.setAttribute('deep', new THREE.Float32BufferAttribute(deep || new Float32Array(n * 2).map((_, i) => (i & 1 ? 0.02 : 9)), 2));
+    const m = new THREE.Mesh(geo, this.mat); m.receiveShadow = true; m.name = 'water'; m.renderOrder = deep ? 0.04 : 0.05;   // (the shallows hide what is under them)
+    this.root.add(m); return m;
   }
   // the ground in the box [x0, x1, z0, z1] has changed: rivers there are laid anew (the old ones stay until then)
   touch([x0, x1, z0, z1]) { for (const c of this.cells) if (c.x + c.r > x0 && c.x - c.r < x1 && c.z + c.r > z0 && c.z - c.r < z1) { c.k = -1; c.tried = -1; } }
@@ -342,7 +404,7 @@ export class Water {
     this.time.value = performance.now() / 1000;
     if (fog) { this.horizon.value.copy(fog); this.zenith.value.setRGB(fog.r * 0.42, fog.g * 0.6, fog.b * 0.95); }
   }
-  dispose() { if (this.mesh) { this.root.remove(this.mesh); this.mesh.geometry.dispose(); } this.cells.forEach((c) => this.empty(c)); this.cells = []; this.creeks.dispose(); this.mat.dispose(); this.mesh = null; }
+  dispose() { if (this.mesh) { this.root.remove(this.mesh); this.mesh.geometry.dispose(); } this.cells.forEach((c) => this.empty(c)); this.cells = []; if (this.shore) { this.empty(this.shore); this.empty(this.damp); } if (this.dampMat) this.dampMat.dispose(); this.creeks.dispose(); this.mat.dispose(); this.mesh = null; }
 }
 // how fine a river cell d m away wants to be (an index into WATER.EDGE); one that is k already stays so for SLACK m more
 export function riverLevel(d, k = -1) { const at = WATER.EDGE.findIndex(([m]) => d <= m); return k >= 0 && at > k && d <= WATER.EDGE[k][0] + WATER.SLACK ? k : at; }
