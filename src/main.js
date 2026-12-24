@@ -19,7 +19,7 @@ import { WHEEL_R, newBike, step, placeBike, forwardOf, TUNING, SUSP, blendPose, 
 import { buildRider, disposeRider, warmRider, setFirstPerson, poseRider, crashEase, setRiderLights } from './model.js';
 import { HudFold } from './hudfold.js';
 import { keepTaps } from './taps.js';
-import { ChaseRig, HelmetRig, HELM, lineOfSight } from './camrig.js';
+import { ChaseRig, HelmetRig, helmLens, lineOfSight } from './camrig.js';
 import { Airborne } from './airpose.js';
 import { Legs, Pedalling, ghostMotion } from './legs.js';
 import { mergeRoutes, listRoutes, routeStats, Run, Records, fmtTime, ghostAt, encodeGhost, decodeGhost, medalTimes, medalFor, MEDALS } from './runs.js';
@@ -1111,13 +1111,13 @@ function updateCamera(dt) {
     // helmet cam
     const head = new THREE.Vector3();
     rider.userData.head.getWorldPosition(head);
-    S.camera.position.copy(head).add(new THREE.Vector3(-f.x * HELM.BACK, HELM.UP, -f.z * HELM.BACK));
+    const lens = helmLens(innerWidth / innerHeight, baseFov(innerWidth / innerHeight));
+    S.camera.position.copy(head).add(new THREE.Vector3(-f.x * lens.back, lens.up, -f.z * lens.back));
     S.camera.rotation.order = 'YXZ';
-    const hv = helm.update(dt, b.pitch * 0.8 - HELM.DOWN - (pose.suspF + pose.suspR) * 0.6, -b.lean * 0.5);
+    const hv = helm.update(dt, b.pitch * 0.8 - lens.down - (pose.suspF + pose.suspR) * 0.6, -b.lean * 0.5);
     if (ride.lift) liftLook.tick(dt);
     S.camera.rotation.set(hv.pitch + (ride.lift ? liftLook.pitch : 0), b.yaw - pose.look * 0.8 - (ride.lift ? liftLook.yaw : 0), hv.roll);
-    const wide = Math.min(HELM.MAX, baseFov(innerWidth / innerHeight) + HELM.WIDE);
-    if (S.camera.fov !== wide) { S.camera.fov = wide; S.camera.updateProjectionMatrix(); }
+    if (S.camera.fov !== lens.fov) { S.camera.fov = lens.fov; S.camera.updateProjectionMatrix(); }
     return;
   }
   if (camMode === 2) {

@@ -119,15 +119,17 @@ test('two-bone reach: the joint is exactly the right distance from both ends, on
 });
 
 test('from the helmet you see your own gloves and bars, not your own back, and your shadow stays whole', async () => {
-  const { setFirstPerson } = await import('../src/model.js'), { HELM } = await import('../src/camrig.js'), { baseFov } = await import('../src/scene.js');
+  const { setFirstPerson } = await import('../src/model.js'), { HELM, helmLens } = await import('../src/camrig.js'), { baseFov } = await import('../src/scene.js');
   const r = buildRider(), u = r.userData;
   setFirstPerson(r, true);
-  for (const [w, h] of [[923, 412], [412, 923], [1280, 800]]) for (const p of POSES.filter((q) => q.crouch < 0.9 && !q.lean)) {
+  for (const [w, h] of [[923, 412], [412, 923], [360, 800], [390, 844], [430, 932], [600, 960], [820, 1180], [1280, 800]]) for (const p of POSES.filter((q) => q.crouch < 0.9 && !q.lean)) {
     poseRider(r, { ...p, steerAngle: 0 }); r.updateMatrixWorld(true);
-    const cam = new THREE.PerspectiveCamera(Math.min(HELM.MAX, baseFov(w / h) + HELM.WIDE), w / h, 0.3, 1000);
-    cam.position.copy(u.head.position).add(V(0, HELM.UP, HELM.BACK)); cam.rotation.set(-HELM.DOWN, 0, 0); cam.updateMatrixWorld(true);
+    const L = helmLens(w / h, baseFov(w / h)); if (w > h) assert.deepEqual([L.back, L.up, L.down], [HELM.BACK, HELM.UP, HELM.DOWN]);
+    const cam = new THREE.PerspectiveCamera(L.fov, w / h, 0.3, 1000);
+    cam.position.copy(u.head.position).add(V(0, L.up, L.back)); cam.rotation.set(-L.down, 0, 0); cam.updateMatrixWorld(true);
     const bar = V(0, 1.03, -0.45).project(cam), glove = at(r, 'hand0').project(cam);
     assert.ok(bar.y > -1 && bar.y < -0.35, `bars low in the picture (${bar.y.toFixed(2)}) on ${w}x${h}, ${JSON.stringify(p)}`);
+    for (const hand of ['hand0', 'hand1']) { const g = at(r, hand).project(cam); if (w < h) assert.ok(Math.abs(g.x) < 0.9 && g.y > -0.8 && g.y < -0.2, `${hand} in the picture of a phone held upright, ${w}x${h}: ${g.x.toFixed(2)} ${g.y.toFixed(2)}`); }
     if (w > h) assert.ok(Math.abs(glove.x) < 1 && glove.y > -1.1, `glove in the picture ${glove.x.toFixed(2)} ${glove.y.toFixed(2)}`);
     // nothing drawn is cut open by the near plane
     const inv = cam.matrixWorldInverse;
