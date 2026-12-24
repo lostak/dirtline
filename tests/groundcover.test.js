@@ -137,10 +137,13 @@ test('dirt jumps: dug from the trail\'s own soil, every vertex knows its height,
   // the ridden face is raked: next to no stones out to most of its width, all of them on the shovelled sides; and patted flat, softer on the tyres' line
   const { stonesLeft } = await import('../src/world.js'); assert.ok(stonesLeft(0) < 0.2 && stonesLeft(0.8) < 0.2 && stonesLeft(1.3) === 1 && stonesLeft(2) === 1); for (let x = 0; x < 2; x += 0.05) assert.ok(stonesLeft(x + 0.05) >= stonesLeft(x) && stonesLeft(x + 0.05) - stonesLeft(x) < 0.2);
   assert.ok(sh.fragmentShader.includes(`smoothstep(${JUMP.RAKED[0].toFixed(2)}, ${JUMP.RAKED[1].toFixed(2)}, abs(vRide.x)`) && sh.fragmentShader.includes(`(1.0 - ${(1 - JUMP.REST).toFixed(2)} * raked)`)); assert.ok(JUMP.PAT[0] > 0.25 && JUMP.PAT[0] < 0.7 && JUMP.PAT[2] <= 0.25, 'a shovel, not a brick wall');
+  // the worn lines: on the ridden part of every jump, one run by the shader for each wornAt gives, crossing now and then, and they do not swerve
+  const { wornAt } = await import('../src/world.js'); let cross = 0, last = null; for (let y = 0; y < 60; y += 0.1) { const w = wornAt(y), n = wornAt(y + 0.1); assert.ok(w.every((v, i) => Math.abs(v) < JUMP.LINE[0] && Math.abs(n[i] - v) < 0.012), `${w} at ${y}`); const side = w.map((v, i) => v > w[(i + 1) % 3]).join(); if (last && side !== last) cross++; last = side; } assert.ok(cross >= 6, `${cross} crossings`);
+  const run = [...sh.fragmentShader.matchAll(/float w\d = vRide\.x - \(([-\d.]+)\) - ([\d.]+) \* sin\(vRide\.y \* ([\d.]+) \+ ([\d.]+)\);/g)].map((m) => m.slice(1).map(Number)); assert.deepEqual(run, JUMP.WORN);
   assert.ok(JUMP.FOOT[1] <= 0.25, 'only the last hand of height: the lip and landing are never cut');
   // seen at a glancing angle the grain keeps its shape: none added looking straight down, more the flatter the look, never past MOST
   const { keenAt, GLANCE } = await import('../src/groundcover.js'); assert.equal(Math.abs(keenAt(1, 1)), 0); let was = 0; for (let k = 1; k < 40; k += 0.5) { const v = keenAt(k, 1); assert.ok(v <= was && v >= -GLANCE.MOST); was = v; } assert.equal(was, -GLANCE.MOST); assert.ok(GLANCE.MOST <= 1, 'more than one copy sharper would glitter');
-  assert.equal(sh.fragmentShader.split(', keen)').length - 1, 2, 'both looks at the grain'); assert.ok(sh.fragmentShader.includes(`-min(${GLANCE.MOST.toFixed(2)}, ${GLANCE.SHARE.toFixed(2)} * abs(log2(`));
+  assert.equal(sh.fragmentShader.split(', keen)').length - 1, 3, 'every look at the grain'); assert.ok(sh.fragmentShader.includes(`-min(${GLANCE.MOST.toFixed(2)}, ${GLANCE.SHARE.toFixed(2)} * abs(log2(`));
 });
 
 test('built dirt never smears: a step along any face moves on by about as much in its texture', async () => {
