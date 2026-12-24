@@ -524,7 +524,7 @@ async function startRide(p) {
     if (!osm || ride?.token !== token) return;
     applyArea();
     ride.listed = listRoutes(ride.routes, (x, z) => world.ground(x, z), (x, z) => world.terrain.has(x, z));
-    world.setSigns(ride.listed);
+    world.setSigns(ride.listed, (r) => (r.statsOk && r.len ? `${fmtLen(r.len)}  ·  ${fmtAlt(r.drop)} DOWN` : r.len ? fmtLen(r.len) : ''));
     renderTrails();
   };
   upgradeOsm = (x, src) => {
@@ -1396,15 +1396,16 @@ function measureRoutes() {
   const now = performance.now();
   if (now - lastMeasure < 2000 || !ride || !ride.listed) return;
   lastMeasure = now;
-  const changed = [], active = ride.run && ride.run.route;
+  const changed = [], known = [], active = ride.run && ride.run.route;
   for (const r of ride.listed) {
     if (r.statsOk || r === active) continue;
     const before = r.diff;
     if (!routeStats(r, (x, z) => world.ground(x, z), (x, z) => world.terrain.has(x, z))) continue;
-    r.medals = null;
+    r.medals = null; known.push(r);
     if (r.diff !== before) changed.push(r);
   }
-  if (changed.length) { world.refreshSigns(changed); renderTrails(); }
+  if (known.length) world.refreshSigns(known);
+  if (changed.length) renderTrails();
 }
 
 // frame statistics: FPS, 1% low and the game's own CPU time per frame (update + render submit); the
@@ -1635,6 +1636,7 @@ function riderFrame(dt, now) {
   if (ride.lift && ride.lift.kind) hangBike(ride.lift.kind);
   together.update(dt, now);
   trackProgress(dt, now);
+  world.setRun(ride.run ? ride.run.route : null);
   // ghost
   if (ride.run && ride.run.state === 'running' && (ride.run.rival || ride.run.ghostData)) {
     const line = ride.run.rival ? ride.run.rival.ghost : ride.run.ghostData, every = ride.run.rival ? 0.2 : 0.1, g = ghostAt(line, ride.run.t, every);
