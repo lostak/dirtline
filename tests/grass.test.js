@@ -165,12 +165,12 @@ test('the ground colour grid reads each cell from the photo and leaves the trees
 });
 
 test('a tuft is a patch of slender blades, one triangle each, that meets its neighbours', () => {
-  const g = tuftGeometry(), P = g.attributes.position; assert.equal(P.count, TUFT.BLADES * 3);
-  let far = 0, top = 0, low = 0; for (let i = 0; i < P.count; i += 3) { const w = Math.hypot(P.getX(i) - P.getX(i + 1), P.getZ(i) - P.getZ(i + 1)), h = P.getY(i + 2), long = Math.hypot(h, P.getX(i + 2) - (P.getX(i) + P.getX(i + 1)) / 2, P.getZ(i + 2) - (P.getZ(i) + P.getZ(i + 1)) / 2); assert.ok(w < 0.03 && long > w * 3.5, `blade ${w} x ${long}`); if (h < 0.21) low++; far = Math.max(far, Math.hypot(P.getX(i), P.getZ(i))); top = Math.max(top, h); }
+  const g = tuftGeometry(), P = g.attributes.position; assert.equal(P.count, TUFT.BLADES * 3 + SOD.CARDS * 6);
+  let far = 0, top = 0, low = 0; for (let i = 0; i < TUFT.BLADES * 3; i += 3) { const w = Math.hypot(P.getX(i) - P.getX(i + 1), P.getZ(i) - P.getZ(i + 1)), h = P.getY(i + 2), long = Math.hypot(h, P.getX(i + 2) - (P.getX(i) + P.getX(i + 1)) / 2, P.getZ(i + 2) - (P.getZ(i) + P.getZ(i + 1)) / 2); assert.ok(w < 0.03 && long > w * 3.5, `blade ${w} x ${long}`); if (h < 0.21) low++; far = Math.max(far, Math.hypot(P.getX(i), P.getZ(i))); top = Math.max(top, h); }
   assert.ok(far > 0.44 / 2 && far < 0.4 && top < 0.55, `spread ${far}, height ${top}`);
   assert.ok(low > TUFT.BLADES * 0.5 && low < TUFT.BLADES * 0.75, `${low} short blades: a sward with some standing in it`);
   // it grows out of the ground: in its own shade at the foot, sunlit at the tip, on the whole neither darker nor paler than it
-  for (const q of [tuftGeometry(), clumpGeometry()]) { const K = q.attributes.color, L = (i) => 0.3 * K.getX(i) + 0.59 * K.getY(i) + 0.11 * K.getZ(i); let all = 0; for (let i = 0; i < K.count; i += 3) { assert.ok(L(i) > 0.68 && L(i) < 0.85 && L(i + 2) > L(i) * 1.5, `${L(i)} to ${L(i + 2)}`); all += (L(i) + L(i + 1) + L(i + 2)) / 3; } assert.ok(Math.abs(all / (K.count / 3) - 0.97) < 0.08, `mean ${all / (K.count / 3)}`); }
+  for (const q of [tuftGeometry(), clumpGeometry()]) { const K = { count: (q.attributes.sod ? TUFT : CLUMP).BLADES * 3, getX: (i) => q.attributes.color.getX(i), getY: (i) => q.attributes.color.getY(i), getZ: (i) => q.attributes.color.getZ(i) }, L = (i) => 0.3 * K.getX(i) + 0.59 * K.getY(i) + 0.11 * K.getZ(i); let all = 0; for (let i = 0; i < K.count; i += 3) { assert.ok(L(i) > 0.68 && L(i) < 0.85 && L(i + 2) > L(i) * 1.5, `${L(i)} to ${L(i + 2)}`); all += (L(i) + L(i + 1) + L(i + 2)) / 3; } assert.ok(Math.abs(all / (K.count / 3) - 0.97) < 0.08, `mean ${all / (K.count / 3)}`); }
 });
 
 // ---------- the ring beyond, and only what is in view ----------
@@ -279,4 +279,25 @@ test('a third ring of broad tufts carries the grass on past 110 m: no gap, no li
 test('far grass is lit once a corner, and by the helmet lamp as well', () => {
   const s = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader }; grown('low').beyond.mat.onBeforeCompile(s);
   assert.match(s.vertexShader, /vLit \+= vec3\([^)]*\) \* \(lampP\.w \* lampBeam\(lampV, lampD2\)/); assert.match(s.vertexShader, /treeShade\(litP\)/); assert.ok(!s.fragmentShader.includes('#include <lights_fragment_begin>') && s.fragmentShader.includes('* vLit'));
+});
+
+// ---------- the painted sward between the blades ----------
+import { SOD, paintSod, sodCards } from '../src/sod.js';
+
+test('the low grass is painted: blades thinning to their tips, ragged above and below, as bright as the ground on the whole', () => {
+  const { W, H, CUT } = SOD, px = paintSod(), full = (y) => { let n = 0; for (let x = 0; x < W; x++) if (px[(y * W + x) * 4 + 3] >= CUT * 255) n++; return n / W; };
+  assert.ok(full(10) > 0.9, `closed low down: ${full(10)}`); assert.ok(full(0) > 0.1 && full(0) < 0.6, `no straight lower edge: ${full(0)}`);
+  assert.ok(full(Math.round(H * 0.45)) < full(10) && full(Math.round(H * 0.7)) < 0.5 && full(H - 1) < 0.08, 'open towards the tips');
+  let sum = 0, n = 0, lo = 0, hi = 0, ln = 0, hn = 0; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const k = (y * W + x) * 4; if (px[k + 3] < CUT * 255) continue; const l = px[k] / 127.5; sum += l; n++; if (y < H * 0.25) { lo += l; ln++; } else if (y > H * 0.5) { hi += l; hn++; } }
+  assert.ok(Math.abs(sum / n - 1) < 0.08, `mean ${sum / n}`); assert.ok(hi / hn > lo / ln * 1.15, 'lighter tips');
+  // the strip meets itself: no seam beyond what any two neighbouring columns differ by
+  const diff = (a, b) => { let d = 0; for (let y = 0; y < H; y++) d += Math.abs(px[(y * W + a) * 4 + 3] - px[(y * W + b) * 4 + 3]); return d; }; let worst = 0; for (let x = 0; x < W - 1; x++) worst = Math.max(worst, diff(x, x + 1)); assert.ok(diff(W - 1, 0) <= worst);
+});
+
+test('its cards stand in every near tuft, cross each other, and cost the same draw call and two triangles each', () => {
+  const { pos, at, tint } = sodCards(); assert.equal(pos.length, SOD.CARDS * 18); assert.equal(at.length, pos.length); const ways = [];
+  for (let c = 0; c < SOD.CARDS; c++) { const v = (i) => pos.slice((c * 6 + i) * 3, (c * 6 + i) * 3 + 3), a = v(0), b = v(1), t = v(2); ways.push(Math.atan2(b[2] - a[2], b[0] - a[0])); assert.ok(Math.abs(Math.hypot(b[0] - a[0], b[2] - a[2]) - SOD.WIDE) < 1e-6 && a[1] === 0 && t[1] > 0.1 && t[1] <= SOD.HIGH); }
+  for (let i = 0; i < ways.length; i++) for (let j = 0; j < i; j++) { const d = Math.abs(ways[i] - ways[j]) % Math.PI; assert.ok(Math.min(d, Math.PI - d) > 0.9, 'seen from any side one of them faces you'); }
+  assert.ok(SOD.WIDE > RINGS.low.S * 1.5, 'neighbouring tufts run together'); assert.ok(Math.abs(0.3 * tint[0] + 0.59 * tint[1] + 0.11 * tint[2] - 1) < 0.05, 'a hue, not a shade');
+  const g = tuftGeometry(), S = g.attributes.sod; let on = 0; for (let i = 0; i < S.count; i++) if (S.getZ(i) > 0.5) on++; assert.equal(on, SOD.CARDS * 6); assert.equal(S.count, g.attributes.position.count);
 });

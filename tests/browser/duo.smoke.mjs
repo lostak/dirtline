@@ -143,6 +143,19 @@ try {
   await B.page.waitForFunction(() => { const t = window.__dirtline.together, id = [...t.crew.peers.keys()][0], s = t.said.get(id); return s && s.text === 'Backflip + Whip +840'; }, null, { timeout: 10000 });
   assert.deepEqual(await B.page.evaluate(() => window.__dirtline.together.crew.trickBoard().map((r) => [r.you, r.total, r.best.words])), [[false, 840, 'Backflip + Whip']]);
   console.log('a trick reached B, with its points');
+  // a game of B-I-K-E: A calls it from the panel, B taps Join, A lands a trick, B matches it; then A's next one gets B a letter
+  const bikeOf = (P, f) => P.page.waitForFunction(f, null, { timeout: 40000, polling: 200 }), land = (P, o) => P.page.evaluate((o) => { window.__dirtline.together.landed({ flips: 0, flipDir: 0, spins: 0, whip: false, scrub: false, airtime: 1.2, quality: 'clean', ...o }); }, o);
+  await A.page.waitForFunction(() => { const c = window.__dirtline.together.crew; return [...c.peers.values()].some((p) => c.together(p)); }, null, { timeout: 10000 });
+  await A.page.evaluate(() => { document.getElementById('bCrew').click(); }); await A.page.waitForSelector('#crewList .crow'); await A.page.evaluate(() => document.getElementById('crewBike').click());
+  await bikeOf(B, () => !document.getElementById('bkJoin').classList.contains('hide') && !document.getElementById('bikeBox').classList.contains('hide')); await B.page.evaluate(() => document.getElementById('bkJoin').click());
+  await bikeOf(A, () => document.getElementById('bkText').textContent === '2 riders are in'); await A.page.evaluate(() => { const c = window.__dirtline.together.crew; c.bike.game.ends = c.clock(); });   // (no need to sit the lobby out)
+  await bikeOf(A, () => document.getElementById('bkText').textContent === 'Your turn: land any trick'); await A.page.waitForTimeout(1700); await land(A, { flips: 1, flipDir: -1 });
+  await bikeOf(B, () => document.getElementById('bkText').textContent === 'Match it: Backflip'); await B.page.waitForTimeout(1700); await land(B, { flips: 1, flipDir: -1, whip: true });
+  await bikeOf(B, () => document.getElementById('bkText').textContent === 'Your turn: land any trick'); await B.page.waitForTimeout(1700); await land(B, { whip: true });
+  await bikeOf(A, () => document.getElementById('bkText').textContent === 'Match it: Whip'); await A.page.evaluate(() => { const c = window.__dirtline.together.crew; c.bike.game.ends = c.clock(); });
+  await bikeOf(B, () => window.__dirtline.together.crew.bike.s.p.some((r) => r[1] === 1)); assert.deepEqual(await Promise.all([A, B].map((P) => P.page.evaluate(() => [...document.querySelectorAll('#bkRiders span')].map((e) => [e.querySelector('b').textContent, e.querySelectorAll('i.on').length])))), [[['You', 1], ['Bravo', 0]], [['You', 0], ['Alpha', 1]]]);
+  await A.page.evaluate(() => document.getElementById('bkQuit').click()); await bikeOf(B, () => document.getElementById('bkText').textContent === 'Game over'); assert.ok(await A.page.evaluate(() => document.getElementById('bikeBox').classList.contains('hide')));
+  console.log('a game of B-I-K-E: called, joined, matched, a letter');
 
   // B watches A from the Riders panel: the camera goes to A; touching the controls brings it back
   await B.page.bringToFront();

@@ -9,6 +9,7 @@ import { photoAlbedo } from './phototrue.js';
 import { BRIDGE } from './bridges.js';
 import { wind } from './world.js';
 import { lightOnce, hazeOnce } from './leaflight.js';
+import { SOD, paintSod, sodCards } from './sod.js';
 
 // R: radius around the camera, S: grid spacing, bloom: share of the flowers (each costs three tufts). Built in 16 m chunks that are cached, so moving only builds
 // the new chunks at the leading edge (a few per frame, on a time budget); the fade-out happens on the GPU.
@@ -59,17 +60,18 @@ export const lush = (tint) => !!tint && tint[1] > tint[0] * 1.02;
 // from above on both sides. A blade's foot has the ground's own brightness, so a patch grows out of the ground instead of
 // standing on it like pins; its tip catches the light. wide: blade width factor (screens without anti-aliasing need
 // broader ones).
-export const TUFT = { BLADES: 17, R: 0.36, FOOT: 0.74, TIP: 1.6 };
+export const TUFT = { BLADES: 13, R: 0.36, FOOT: 0.74, TIP: 1.6 };
 export function tuftGeometry(wide = 1) {
-  const pos = [], col = [];
+  const pos = [], col = [], sod = [];
   for (let i = 0; i < TUFT.BLADES; i++) {
     const a = i * 2.399 + 0.3, r = TUFT.R * Math.sqrt((i + 0.5) / TUFT.BLADES), q = i * 1.7 + a, h1 = ((i * 7) % 11) / 10, tall = i % 9 === 4, up = tall || i % 3 === 0;
     const h = tall ? 0.4 + 0.12 * h1 : up ? 0.23 + 0.13 * h1 : 0.1 + 0.1 * h1, lean = h * (up ? 0.25 + 0.5 * ((i * 5) % 7) / 6 : 0.8 + 0.9 * ((i * 5) % 7) / 6), w = (tall ? 0.0065 : up ? 0.01 : 0.013) * wide;
     const x = Math.cos(a) * r, z = Math.sin(a) * r, px = -Math.sin(q) * w, pz = Math.cos(q) * w;
     pos.push(x - px, 0, z - pz, x + px, 0, z + pz, x + Math.cos(q) * lean, h, z + Math.sin(q) * lean);
-    blade(col, tall || i % 5 === 1, TUFT.FOOT, TUFT.TIP * (0.9 + 0.2 * h1));
+    blade(col, tall || i % 5 === 1, TUFT.FOOT, TUFT.TIP * (0.9 + 0.2 * h1)); sod.push(0, 0, 0, 0, 0, 0, 0, 0, 0);
   }
-  const g = new THREE.BufferGeometry();
+  const low = sodCards(); pos.push(...low.pos); sod.push(...low.at); for (let i = 0; i < low.pos.length; i += 3) col.push(...low.tint);
+  const g = new THREE.BufferGeometry(); g.setAttribute('sod', new THREE.Float32BufferAttribute(sod, 3));
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(pos.length / 3).fill([0, 1, 0]).flat(), 3));
@@ -139,11 +141,16 @@ export function flowerGeometry(shape) {
   return g;
 }
 
+let sward = null;
+function sodTexture() {
+  if (sward) return sward; sward = new THREE.DataTexture(paintSod(), SOD.W, SOD.H); sward.wrapS = THREE.RepeatWrapping; sward.colorSpace = THREE.NoColorSpace;
+  sward.magFilter = THREE.LinearFilter; sward.minFilter = THREE.LinearMipmapLinearFilter; sward.generateMipmaps = true; sward.needsUpdate = true; return sward;
+}
 function grassMaterial(radius, flower = false, from = null) {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   m.onBeforeCompile = (sh) => {
     // a blade or petal is lit from above whichever side you see
-    if (!from) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'));
+    if (flower) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'));
     sh.uniforms.uWind = wind; sh.uniforms.uR = radius; if (from) sh.uniforms.uIn = from;
     if (flower) {
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float petal;')
@@ -160,11 +167,17 @@ function grassMaterial(radius, flower = false, from = null) {
           float gd = distance(instanceMatrix[3].xz, cameraPosition.xz);
           transformed *= clamp((uR - gd) / 6.0, 0.0, 1.0)${from ? ` * clamp((gd - uIn) / ${IN.toFixed(1)}, 0.0, 1.0)` : ''};
         #endif`);
+    if (!flower && !from) {
+      sh.uniforms.sodMap = { value: sodTexture() };
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 sod; varying vec3 vSod;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSod = sod;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vSod; uniform sampler2D sodMap;')
+        .replace('#include <color_fragment>', `#include <color_fragment>\nif (vSod.z > 0.5) { vec4 sw = texture2D(sodMap, vSod.xy); if (sw.a < ${SOD.CUT.toFixed(2)}) discard; diffuseColor.rgb *= sw.r * 2.0; }`);
+    }
     // a flower's geometry is unit height (the instance scales it), so its sway is set for a ~12 cm nod at the head
     if (flower) sh.vertexShader = sh.vertexShader.replace('transformed.y * transformed.y * 0.9', `transformed.y * transformed.y * ${FLOWER_SWAY}`);
-    if (from) { lightOnce(sh, true); hazeOnce(sh); }   // (out there a blade is a few pixels: one light, one haze a corner)
+    if (!flower) { lightOnce(sh, true); hazeOnce(sh); }   // (a blade is a few pixels: one light, one haze a corner)
   };
-  m.customProgramCacheKey = () => (flower ? 'dirtline-flower' : from ? 'dirtline-grass-beyond2' : 'dirtline-grass');
+  m.customProgramCacheKey = () => (flower ? 'dirtline-flower' : from ? 'dirtline-grass-beyond2' : 'dirtline-grass2');
   return m;
 }
 

@@ -11,6 +11,7 @@ import { buildRider, disposeRider, poseRider } from './model.js';
 import { hang, HANG } from './lifts.js';
 import { aside, rollTo, ELBOW } from './elbow.js';
 import { Kits } from './kits.js';
+import { BIKE, gameWords, gameNews, letters } from './bikegame.js';
 import { FIND, bearing, outOfView, lost, layOut } from './finder.js';
 
 const $ = (id) => document.getElementById(id);
@@ -31,6 +32,7 @@ export class Together {
       me: () => this.me().id, peers: () => (this.crew ? [...this.crew.peers.keys()] : []), allowed: () => !!(this.crew && this.crew.joined && this.crew.crew),
       send: (m, to) => this.crew && this.crew.send(m, to), onChange: () => this.renderVoice(), onEnd: (why) => this.h.toast(why, 3500),
     });
+    this.bikeT = setInterval(() => { if (this.crew && this.crew.bike) { this.crew.tickBike(); this.renderBike(); } }, 250);
     this.voiceT = setInterval(() => { if (this.voice.state !== 'off') this.voice.pump(); }, 100);
     this.wire();
     // closing the tab: say goodbye now, so the others see you leave at once rather than after a timeout
@@ -81,7 +83,7 @@ export class Together {
     this.models.clear();
     for (const t of this.tags.values()) t.remove();
     this.tags.clear(); this.said.clear(); this.showArrows([], 0); this.openChat(false);
-    this.stopWatch();
+    this.stopWatch(); this.renderBike();
     this.local = [];
     $('groupBanner').classList.add('hide');
   }
@@ -98,6 +100,7 @@ export class Together {
     if (k === 'react') this.bubble(d.id, d.e);
     // what a friend just landed: over their head or on their arrow (not a line for one you can't see: that would be all day)
     if (k === 'trick') { this.bubble(d.id, `${d.text} +${d.points}`, true); this.trickLead(d, `${d.name} takes the trick lead`); if (this.h.isOpen('crew')) this.renderTricks(); }
+    if (k === 'bike') this.bikeNews(d);
     if (k === 'say' && this.h.ping) this.h.ping();
     if (k === 'say' && !this.bubble(d.id, d.text, true)) this.h.toast(`${d.name}: ${d.text}`, 2600);   // (over their head or on their arrow, or else as a line)
     if (k === 'group') { this.renderBanner(); if (this.h.isOpen('crew')) this.renderPanel(); if (this.onGroup) this.onGroup(); }
@@ -347,6 +350,9 @@ export class Together {
     $('wbNext').onclick = () => this.nextWatch();
     $('wbRide').onclick = () => this.stopWatch();
     $('gbJoin').onclick = () => this.joinGroup();
+    $('crewBike').onclick = () => { const c = this.crew; if (!c) return; if (c.inBike()) c.quitBike(); else if (c.bike && c.bike.s.ph === 'lobby') c.joinBike(); else c.callBike(); if (this.h.isOpen('crew')) this.h.togglePanel('crew'); };
+    $('bkJoin').onclick = () => { if (this.crew) this.crew.joinBike(); this.renderBike(); };
+    $('bkQuit').onclick = () => { if (this.crew) this.crew.quitBike(); };
     $('gbClose').onclick = () => { if (this.crew && this.crew.group) this.crew.group.dismissed = true; $('groupBanner').classList.add('hide'); };
   }
   openChat(on) {
@@ -431,6 +437,8 @@ export class Together {
     const route = this.h.currentRoute();
     $('crewGroupGo').disabled = !route || !c.joined;
     $('crewGroupGo').textContent = route ? `Group run: ${route.name}` : 'Group run (ride near a trail first)';
+    const bike = c.bike && c.bike.s.ph !== 'over' ? c.bike.s : null; $('crewBike').textContent = c.inBike() ? 'Leave the game' : bike && bike.ph === 'lobby' ? 'Join the game of B-I-K-E' : 'Play B-I-K-E';
+    $('crewBike').disabled = !c.joined || (!!bike && !c.inBike() && bike.ph !== 'lobby') || (!bike && ![...c.peers.values()].some((p) => c.together(p)));
     this.renderTricks();
     const list = this.local.slice();
     for (const p of c.peers.values()) if (!list.some((x) => x.id === p.id)) list.push({ id: p.id, name: p.name, d: Infinity });
@@ -465,6 +473,28 @@ export class Together {
   renderFeed() {
     const f = this.crew ? this.crew.feed.slice(0, 8) : [];
     $('crewFeed').innerHTML = f.map((x) => `<div><b>${esc(x.self ? 'You' : x.name)}</b> ${esc(x.text)}</div>`).join('');
+  }
+
+  // ---------- a game of B-I-K-E ----------
+  riderName(id) { return this.crew && id === this.crew.me.id ? 'You' : this.nameOf(id); }
+  bikeNews({ was, s, lost }) {
+    this.renderBike(); if (this.h.isOpen('crew')) this.renderPanel(); if (lost) this.h.toast('The game of B-I-K-E ended: its caller left.', 3000); if (!s) return;
+    const me = this.crew.me.id, n = gameNews(was, s, me), mine = s.p.find((r) => r[0] === me);
+    if ((n || (!was && !mine)) && this.h.ping) this.h.ping();
+    if (n === 'letter') this.h.toast(`You take a letter: ${letters(mine[1]).split('').join('-')}`, 2600);
+    if (n === 'out') this.h.toast('B-I-K-E: you are out. Good riding!', 3000);
+    if (n === 'win') this.h.toast('You win the game of B-I-K-E!', 4000);
+    if (n === 'turn' || n === 'call' || n === 'matched') { const el = $('bikeBox'); el.classList.remove('hot'); void el.offsetWidth; el.classList.add('hot'); }
+  }
+  renderBike() {
+    const c = this.crew, b = c && c.bike, el = $('bikeBox'); document.body.classList.toggle('bikegame', !!b); el.classList.toggle('hide', !b); if (!b) { this.bikeSig = ''; return; }
+    const s = b.s, me = c.me.id, mine = s.p.some((r) => r[0] === me), left = Math.max(0, Math.ceil((b.ends - c.clock()) / 1000)), clock = s.ph === 'over' ? '' : `${left}`;
+    if ($('bkLeft').textContent !== clock) $('bkLeft').textContent = clock; $('bkLeft').classList.toggle('low', left <= 10 && s.ph !== 'lobby');
+    const words = gameWords(s, me, (id) => this.riderName(id)), rows = [...s.p].sort((x, y) => (y[0] === me) - (x[0] === me) || x[1] - y[1]).slice(0, 4), sig = JSON.stringify([words, rows, s.ph, s.turn, mine, b.asked, rows.map((r) => this.riderName(r[0]))]);
+    if (sig === this.bikeSig) return; this.bikeSig = sig;
+    $('bkText').textContent = words.replace('B-I-K-E', 'B\u2011I\u2011K\u2011E');   // (never broken over two lines)
+    $('bkRiders').innerHTML = s.ph === 'lobby' ? '' : rows.map((r) => `<span class="${r[0] === s.turn ? 'turn' : ''}${r[1] >= BIKE.WORD.length ? ' out' : ''}"><b>${esc(this.riderName(r[0]))}</b>${[...BIKE.WORD].map((l, i) => `<i${i < r[1] ? ' class="on"' : ''}>${l}</i>`).join('')}${s.ph === 'match' && r[2] ? '<em>✓</em>' : ''}</span>`).join('');
+    $('bkJoin').classList.toggle('hide', mine || s.ph !== 'lobby'); $('bkJoin').textContent = b.asked ? 'Joining…' : 'Join'; $('bkQuit').setAttribute('aria-label', mine ? 'Leave the game' : 'Close');
   }
 
   // ---------- group runs ----------

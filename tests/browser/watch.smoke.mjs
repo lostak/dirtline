@@ -49,6 +49,23 @@ try {
       return bad;
     });
     assert.deepEqual(find, [], view); console.log(`friend arrows and quick chat ok on ${view}`);
+    // a game of B-I-K-E, at each stage, with long names and a long trick, during a timed run: on screen, off every control, its buttons big enough
+    for (const ph of ['lobby', 'set', 'match', 'over']) {
+      const bad = await page.evaluate((ph) => {
+        const { together: T } = window.__dirtline, $ = (id) => document.getElementById(id), bad = [], names = { b: 'LoamyFox42Long', c: 'PowderPanda77', d: 'BermBandit' };
+        T.nameOf = (id) => names[id]; $('runBox').classList.remove('hide'); T.bikeSig = ''; const p = [['b', 0, 1], ['c', 2, 0], ['d', 4, 0]]; if (ph !== 'lobby') p.push(['me', 1, 0]);
+        T.crew = { me: { id: 'me' }, clock: () => 0, tickBike() {}, bike: { ends: 38000, s: { id: 'g', ph, turn: ph === 'set' || ph === 'match' ? 'b' : null, call: ph === 'match' ? [3, -3, 3, 24, 1] : null, win: ph === 'over' ? 'b' : null, p } } }; T.renderBike();
+        const box = $('bikeBox'); for (const e of document.querySelectorAll('#hud button, #hud .glass, #mini, #touch > *, #speedo')) if (!box.contains(e) && !e.contains(box) && window.__shown(e) && window.__overlap(e, box)) bad.push(window.__name(e));
+        bad.push(...window.__probe('#bkText'), ...window.__probe('#bkQuit')); if (ph === 'lobby') bad.push(...window.__probe('#bkJoin')); else if (window.__shown($('bkJoin'))) bad.push('join, too late');
+        if (document.body.classList.contains('touch')) for (const b of box.querySelectorAll('button')) { const r = b.getBoundingClientRect(); if (window.__shown(b) && (r.height < 40 || r.width < 40)) bad.push(`${b.id} ${r.width}x${r.height}`); }
+        const r = box.getBoundingClientRect(); if (r.left < 0 || r.right > innerWidth || r.height > 132) bad.push(`${Math.round(r.left)}-${Math.round(r.right)} x ${Math.round(r.height)}`);
+        if (ph === 'match' && !(box.querySelectorAll('#bkRiders span').length === 4 && box.querySelector('#bkRiders span b').textContent === 'You' && box.querySelector('#bkRiders span').querySelectorAll('i.on').length === 1)) bad.push('letters wrong');
+        return bad;
+      }, ph);
+      if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}-${view}-${ph}.png` });
+      assert.deepEqual(bad, [], `${view} ${ph}`);
+    }
+    await page.evaluate(() => { const T = window.__dirtline.together; T.crew = null; delete T.nameOf; T.renderBike(); document.getElementById('runBox').classList.add('hide'); }); console.log(`a game of B-I-K-E ok on ${view}`);
     // the trick session in the Riders panel: every row inside the panel and the screen, a long name and a long trick cut short, not wrapped
     const board = await page.evaluate(() => {
       const { together: T } = window.__dirtline, bad = [], rows = [['LoamyFox42LongName', '3x Backflip + 1080 + Whip + Scrub', 12450], ['You', 'Whip', 9900], ['Bo', '1.2 s air', 120]].map(([name, words, total], i) => ({ id: String(i), name, you: i === 1, total, best: { words } }));
@@ -57,7 +74,7 @@ try {
       document.querySelector('#crewTricks').scrollIntoView({ block: 'end' });
       for (const r of el) { const b = r.getBoundingClientRect(), e = r.querySelector('em').getBoundingClientRect(); if (b.left < box.left || b.right > box.right || e.right > innerWidth || b.height > 48 || b.height < 30) bad.push(`${Math.round(b.left)}-${Math.round(b.right)} x ${Math.round(b.height)} in ${Math.round(box.left)}-${Math.round(box.right)}`); }
       // and every button of the panel can be brought into view, clear of its title
-      for (const q of ['#crewGroupGo', '#crewSay button:last-child', '#crewJoin', '#crewList .btn']) { const e = document.querySelector(q); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(), hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2); if (r.bottom > box.bottom + 1 || r.top < box.top || !(hit === e || e.contains(hit))) bad.push(`${q} out of reach: ${Math.round(r.top)}-${Math.round(r.bottom)} in ${Math.round(box.top)}-${Math.round(box.bottom)}`); }
+      for (const q of ['#crewGroupGo', '#crewBike', '#crewSay button:last-child', '#crewJoin', '#crewList .btn']) { const e = document.querySelector(q); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(), hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2); if (r.bottom > box.bottom + 1 || r.top < box.top || !(hit === e || e.contains(hit))) bad.push(`${q} out of reach: ${Math.round(r.top)}-${Math.round(r.bottom)} in ${Math.round(box.top)}-${Math.round(box.bottom)}`); }
       if (el[0].querySelector('em').textContent !== '12,450' || !el[1].classList.contains('me')) bad.push(el[0].textContent);
       return bad;
     });
