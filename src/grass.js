@@ -28,7 +28,9 @@ export const RINGS = QUALITY;
 const IN = 8, LAID = [QUALITY, BEYOND, YONDER];
 // under tree canopy (world.canopyAt, from the imagery) the floor is needles and shade, not meadow: tufts thin
 // out to UNDER of their open-ground count at full canopy and turn toward the duff colour
-export const UNDER = 0.3;
+// ... but a trail lets the light in: along its edges they stand at EDGE of that count, down to UNDER by OUT m from it
+export const UNDER = 0.3, SUNLIT = { EDGE: 0.85, IN: 0.8, OUT: 2.6 };
+export const underTrees = (off) => UNDER + (SUNLIT.EDGE - UNDER) * Math.min(1, Math.max(0, (SUNLIT.OUT - off) / (SUNLIT.OUT - SUNLIT.IN)));
 // how thick the grass stands on what the photo shows: full on green ground, thin on bare soil, a few blades among stones
 export const STAND = { veg: 1, soil: 0.7, stone: 0.16, litter: 0.6 };
 // Grass does not stand evenly: it thins to THIN of its count and SHORT of its height in ragged patches a few metres across that
@@ -37,6 +39,11 @@ export const PATCHY = { THIN: 0.4, SHORT: 0.6, FROM: -0.9, FULL: 0.35 };
 export function patchy(x, z) {
   const v = Math.sin(x * 0.71 + 1.8 * Math.sin(z * 0.33)) + Math.sin(z * 0.79 + 1.6 * Math.sin(x * 0.27 + 2)) + 0.5 * Math.sin((x - z) * 1.31), t = Math.min(1, Math.max(0, (v - PATCHY.FROM) / (PATCHY.FULL - PATCHY.FROM)));
   return t * t * (3 - 2 * t);
+}
+// the photo's mean colour round (x, z), looked at in nine places d m apart; null where there is none
+export function seenHere(world, x, z, d) {
+  let n = 0; const o = [0, 0, 0]; for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) { const c = world.coverAt(x + i * d, z + j * d); if (c) { n++; for (let k = 0; k < 3; k++) o[k] += c[k]; } }
+  return n ? o.map((v) => v / n) : null;
 }
 // Beside a trail it stands thick right down to the dirt, GAP m from its edge, and shorter there, where feet and tyres keep it
 // down (LOW of its size at the edge, all of it WIDE m out). Past FROM .. TO m only `open` of the sites are planted: the verge is
@@ -270,7 +277,10 @@ export class Grass {
     const i0 = Math.ceil((ci * C) / S), i1 = Math.ceil(((ci + 1) * C) / S), j0 = Math.ceil((cj * C) / S), j1 = Math.ceil(((cj + 1) * C) / S);
     const mat = [], col = [], fmat = [], fcol = [], fc = new THREE.Color(), fq = new THREE.Quaternion();
     let incomplete = false, tint = world.tintAt(ci * C + C / 2, cj * C + C / 2);
-    if (tint === undefined) { incomplete = true; tint = null; }
+    if (tint === undefined) { incomplete = true; tint = false; }
+    // a tile that is woods nearly all over has no open ground to take a colour from: what the photo shows right here, then
+    // (such tiles had no grass at all, along the trails neither)
+    if (tint === null && world.coverAt) tint = seenHere(world, ci * C + C / 2, cj * C + C / 2, C / 3);
     if (!grassy(tint)) return { mat: new Float32Array(0), col: new Float32Array(0), n: 0, fmat: new Float32Array(0), fcol: new Float32Array(0), fn: 0, incomplete, at: performance.now() };
     const steppe = world.dryAt ? juniperShare(world.dryAt(ci * C + C / 2, cj * C + C / 2)) : 0, hue = meadowHue(steppe);
     const share = FLOWERS.SHARE * (lush(tint) ? 1 : FLOWERS.DRY) * (1 + (FLOWERS.STEPPE - 1) * steppe), SP = FLOWERS.SPECIES;
@@ -289,7 +299,7 @@ export class Grass {
       if (world.wet && world.wet(gx, gz)) continue;                     // no meadow on a lake
       if (world.bareRock && world.bareRock(gx, gz) > 0.35) continue;    // nor on bare rock
       const cv = (world.canopyAt && world.canopyAt(gx, gz)) || 0;
-      if (cv > 0 && hash(i + 31, j - 17) < cv * (1 - UNDER)) continue;
+      if (cv > 0 && hash(i + 31, j - 17) < cv * (1 - underTrees(this.far ? 9 : off))) continue;
       // the ground's own colour here: how thick the grass is, and what colour
       const own = world.coverAt && world.coverAt(gx, gz); let dry = 0;
       c.setRGB(...(own || tint).map((v) => v / 255), THREE.SRGBColorSpace);

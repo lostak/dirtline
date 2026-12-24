@@ -8,6 +8,7 @@ import { paintPuffs, paintVeil } from './cloudpaint.js';
 import { paintCards } from './farpaint.js';
 import { paintTar } from './tarpaint.js';
 import { paintRibs } from './ribs-paint.js';
+import { paintFloor } from './floor-paint.js';
 import { decodePng } from './png.js';
 import { loadHeights } from './heights.js';
 
@@ -107,6 +108,7 @@ async function mainThread(job) {
   if (job.kind === 'clouds') return { ok: true, px: paintPuffs(), veil: paintVeil() };
   if (job.kind === 'sward') return { ok: true, px: paintSward(undefined, undefined, undefined, job.light) };
   if (job.kind === 'cards') return { ok: true, px: paintCards() };
+  if (job.kind === 'floor') return { ok: true, px: paintFloor() };
   if (job.kind === 'ribs') return { ok: true, px: paintRibs() };
   if (job.kind === 'tar') return { ok: true, px: paintTar() };
   if (job.kind === 'height') {

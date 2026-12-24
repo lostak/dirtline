@@ -112,6 +112,9 @@ test('the world: tiles are dug as they come and when a lake is found, the worker
   const x = MX + 60, was = WET[3], lake = W.lakeAt(x, MZ), top = lake.level + WATER.LIFT; T.ice = (a, b) => (WET[3] > ICE.BEARS ? top : null);
   WET[3] = 0; assert.ok(w.deepAt(x, MZ) > 0.8 && w.surface(x, MZ).deep === w.deepAt(x, MZ)); assert.equal(w.deepAt(MX + 260, MZ), 0); assert.equal(w.poolAt(x, MZ), 1);
   WET[3] = 1; assert.equal(T.height(x, MZ), top); assert.equal(w.surface(x, MZ).deep, 0); assert.ok(w.surface(x, MZ).grip < 0.87); WET[3] = was;
+  // a river: its shallow water drags on whoever rides in it, off the trail only
+  W.set({ polys: [{ cls: 'river', flat: false, outer: ring(MX, MZ, 60), holes: [] }], lines: [] }); w.index = { nearest: () => null }; assert.equal(w.surface(x - 60, MZ).deep, WATER.EDGE[0][2]); assert.equal(w.surface(x + 30, MZ).deep, undefined);
+  w.index = { nearest: () => ({ dist: 0.1, trail: { width: 2, kind: 'mtb' }, dir: { x: 1, z: 0 } }) }; assert.equal(w.surface(x - 60, MZ).deep, undefined, 'a trail across it is a ford or a bridge');
 });
 
 test('ice is for lakes alone: the shader freezes neither rivers nor the sea, and a fallen log holds its snow', async () => {

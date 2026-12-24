@@ -139,7 +139,7 @@ test('dirt jumps: dug from the trail\'s own soil, every vertex knows its height,
   assert.ok(sh.fragmentShader.includes(`smoothstep(${JUMP.RAKED[0].toFixed(2)}, ${JUMP.RAKED[1].toFixed(2)}, abs(vRide.x)`) && sh.fragmentShader.includes(`(1.0 - ${(1 - JUMP.REST).toFixed(2)} * raked)`)); assert.ok(JUMP.PAT[0] > 0.25 && JUMP.PAT[0] < 0.7 && JUMP.PAT[2] <= 0.25, 'a shovel, not a brick wall');
   assert.ok(JUMP.FOOT[1] <= 0.25, 'only the last hand of height: the lip and landing are never cut');
   // seen at a glancing angle the grain keeps its shape: none added looking straight down, more the flatter the look, never past MOST
-  const { keenAt, GLANCE } = await import('../src/world.js'); assert.equal(Math.abs(keenAt(1, 1)), 0); let was = 0; for (let k = 1; k < 40; k += 0.5) { const v = keenAt(k, 1); assert.ok(v <= was && v >= -GLANCE.MOST); was = v; } assert.equal(was, -GLANCE.MOST); assert.ok(GLANCE.MOST <= 1, 'more than one copy sharper would glitter');
+  const { keenAt, GLANCE } = await import('../src/groundcover.js'); assert.equal(Math.abs(keenAt(1, 1)), 0); let was = 0; for (let k = 1; k < 40; k += 0.5) { const v = keenAt(k, 1); assert.ok(v <= was && v >= -GLANCE.MOST); was = v; } assert.equal(was, -GLANCE.MOST); assert.ok(GLANCE.MOST <= 1, 'more than one copy sharper would glitter');
   assert.equal(sh.fragmentShader.split(', keen)').length - 1, 2, 'both looks at the grain'); assert.ok(sh.fragmentShader.includes(`-min(${GLANCE.MOST.toFixed(2)}, ${GLANCE.SHARE.toFixed(2)} * abs(log2(`));
 });
 
