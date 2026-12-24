@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
-import { planBridges, resolveBridge, deckY, Bridges, BRIDGE, box, bridgeMesh, pieces, TOP_EDGES } from '../src/bridges.js';
+import { planBridges, resolveBridge, deckY, Bridges, BRIDGE, box, pole, boards, parts, bridgeMesh, pieces, flatNormals, gapShare, bridgeMaterial, KIND, WOODWORK, SIDES, RAMPS, SINK, THICK } from '../src/bridges.js';
 import { Roads } from '../src/roads.js';
 import { TestTerrain } from '../src/terrain.js';
 
@@ -97,9 +97,8 @@ test('Bridges.build: a slice per call within the budget, waits for ground, joins
   assert.equal(root.children.length, 0, 'joined once the slice is done'); assert.equal(br.list.filter((b) => b.geo).length, 1); assert.ok(br.dirty);
   while (br.dirty) br.build(ground, ground, 0);
   assert.equal(br.list.filter((b) => b.geo).length, 3); assert.equal(br.pending, 3); assert.equal(root.children.length, 1);
-  // normals: each triangle's own, unit length, and matching three's computeVertexNormals for flat triangles
-  const g = br.mesh.geometry, mine = g.attributes.normal.array.slice(); g.computeVertexNormals();
-  for (let i = 0; i < mine.length; i++) assert.ok(Math.abs(mine[i] - g.attributes.normal.array[i]) < 1e-3);   // (three works from the rounded corners: 8 thousandths of a mm on 5 cm)
+  // every corner of the one mesh has all it is drawn by, in the bridges' order
+  const g = br.mesh.geometry; let at = 0; for (const b of br.list) if (b.geo) { for (const [name, k] of [['position', 'pos'], ['normal', 'nrm'], ['color', 'col'], ['wood', 'wood']]) for (const i of [0, 1, 2, b.geo.pos.length - 1]) assert.ok(Math.abs(g.attributes[name].array[at + i] - b.geo[k][i]) < 1e-4, name); at += b.geo.pos.length; } assert.equal(at, g.attributes.position.array.length);
   const n3 = br.mesh.geometry.attributes.position.count;
   br.build(() => 100, () => 100); assert.equal(br.mesh.geometry.attributes.position.count, n3, 'nothing new until touch()');
   br.touch(); br.build(() => 100, () => 100);
@@ -108,39 +107,38 @@ test('Bridges.build: a slice per call within the budget, waits for ground, joins
   br.set([]); assert.equal(root.children.length, 0);
 });
 
-test('bridge meshes: boxes face out; planks, ramps, abutments; rails on long bridges, guards on short ones', () => {
+// each triangle's own normal, and whether the corners' normals agree with it
+const outward = (g, from) => { const F = flatNormals(g.pos); for (let k = 0; k < g.pos.length; k += 9) { const c = [0, 1, 2].map((i) => (g.pos[k + i] + g.pos[k + 3 + i] + g.pos[k + 6 + i]) / 3 - from(k)[i]); assert.ok(c[0] * F[k] + c[1] * F[k + 1] + c[2] * F[k + 2] > 0, 'face points out'); for (let j = 0; j < 9; j += 3) { const d = F[k] * g.nrm[k + j] + F[k + 1] * g.nrm[k + j + 1] + F[k + 2] * g.nrm[k + j + 2]; assert.ok(d > 0.8, `lit from outside: ${d}`); assert.ok(Math.abs(Math.hypot(g.nrm[k + j], g.nrm[k + j + 1], g.nrm[k + j + 2]) - 1) < 1e-6); } } };
+
+test('boxes, poles and boards face out, and are lit that way', () => {
   for (const [ux, uz] of [[1, 0], [0, 1], [-0.6, 0.8]]) {
-    const pos = [], col = []; box(pos, col, new THREE.Color(1, 1, 1), 5, 2, 3, ux, uz, 1, 0.5, 0.25);
-    assert.equal(pos.length, 36 * 3); assert.equal(col.length, pos.length);
-    for (let k = 0; k < pos.length; k += 9) {
-      const a = new THREE.Vector3(pos[k], pos[k + 1], pos[k + 2]), b = new THREE.Vector3(pos[k + 3], pos[k + 4], pos[k + 5]), c = new THREE.Vector3(pos[k + 6], pos[k + 7], pos[k + 8]);
-      const n = b.clone().sub(a).cross(c.clone().sub(a)), m = a.clone().add(b).add(c).divideScalar(3).sub(new THREE.Vector3(5, 2, 3));
-      assert.ok(n.dot(m) > 0, 'face points out');
-    }
+    const g = parts(); box(g, new THREE.Color(1, 1, 1), 5, 2, 3, ux, uz, 1, 0.5, 0.25); assert.equal(g.pos.length, 36 * 3); for (const k of ['col', 'nrm', 'wood']) assert.equal(g[k].length, g.pos.length, k); outward(g, () => [5, 2, 3]);
+    const q = parts(); boards(q, new THREE.Color(1, 1, 1), (i) => ({ x: ux * i, y: 2, z: uz * i, a: i }), 1, ux, uz, 0.6); assert.equal(q.pos.length, 4 * 6 * 3); outward(q, () => [ux * 0.5, 2 - THICK / 2, uz * 0.5]);
   }
-  const tris = (B) => { const pos = [], col = []; resolveBridge(B, () => 100, () => 99); bridgeMesh(B, () => 99, pos, col, () => 100); assert.equal(pos.length, col.length); return pos; };
-  const S = planBridges([trail([[0, -20], [0, 40]])], [creek([[-30, 10], [30, 10]])])[0];
-  const R = planBridges([trail([[0, -20], [0, 40]])], [creek([[-30, 10], [30, 10]], 7, 'river')])[0];
-  const A = planBridges([trail([[0, -20], [0, 40]])], [creek([[-30, 10], [30, 10]], 7, 'river')])[0];
-  const pa = []; resolveBridge(A, () => 100, () => 99.8); bridgeMesh(A, () => 99.8, pa, [], () => 100);
-  const ps = tris(S), pr = tris(R);
-  const planks = (B) => Math.floor(B.L / (BRIDGE.PLANK + BRIDGE.GAP)), ramps = 2 * Math.max(2, Math.round(BRIDGE.RAMP / (BRIDGE.PLANK + BRIDGE.GAP)));
-  const T = 6 * 3 * 3, BOX = 12 * 3 * 3;                                        // floats per plank (top + 2 edges), per box
-  assert.equal(pieces(S), 1, 'straight deck: beams in one piece'); assert.ok(pieces(A) > 2, 'arched: beams follow it');
-  // short stream bridge: planks + ramps (3 faces) + 2 stringers + 2 abutments + 2 wheel guards
-  assert.equal(ps.length, (planks(S) + ramps) * T + (2 * pieces(S) + 2 + 2 * pieces(S)) * BOX);
-  // river bridge: planks + ramps + stringers + abutments + posts (both sides) + top and mid rails (both sides)
-  const posts = Math.max(2, Math.round(R.L / 1.5)) + 1;
-  assert.equal(pr.length, (planks(R) + ramps) * T + (2 * pieces(R) + 2 + 2 * posts + 4 * pieces(R)) * BOX);
-  assert.equal(pa.length, (planks(A) + ramps) * T + (2 * pieces(A) + 2 + 2 * posts + 4 * pieces(A)) * BOX);
-  assert.ok(ps.length / 9 < 350, `a stream bridge is cheap: ${ps.length / 9} triangles`);
-  // a plank's three faces all face out too
-  const pp = []; box(pp, [], new THREE.Color(), 0, 0, 0, 1, 0, 1, 1, 1, 1, TOP_EDGES);
-  assert.equal(pp.length, T);
-  // everything stays within the bridge's footprint (plus ramps) and above the creek bed - abutment footing
-  for (let k = 0; k < pr.length; k += 3) {
-    assert.ok(Math.abs(pr[k]) <= R.hw + 0.13 && pr[k + 1] >= 99 - 0.41 - 1e-9 && pr[k + 1] <= deckY(R, 0.5) + 1.01);
+  for (const B of [[3, 0, 0], [0, 2, 0], [1, 0.4, -2]]) { const g = parts(); pole(g, new THREE.Color(1, 1, 1), [0, 0, 0], B, 0.1); outward(g, () => B.map((v) => v / 2)); assert.equal(g.pos.length / 9, SIDES * 2 + 2 * (SIDES - 2)); assert.equal(g.wood.length, g.pos.length);
+    const L = Math.hypot(...B); for (let k = 0; k < g.pos.length; k += 3) { const p = g.pos.slice(k, k + 3), t = p.reduce((s, v, i) => s + v * B[i], 0) / L; assert.ok(t > -1e-9 && t < L + 1e-9 && Math.abs(Math.sqrt(Math.max(0, Math.hypot(...p) ** 2 - t * t)) - 0.1) < 1e-6, 'round, 10 cm thick'); } }
+});
+
+test('a bridge: deck, ramps, beams, abutments; rails on long ones, low logs on short ones; within its footprint, and cheap', () => {
+  const make = (w, kind, bed) => { const B = planBridges([trail([[0, -20], [0, 40]])], [creek([[-30, 10], [30, 10]], w, kind)])[0]; resolveBridge(B, () => 100, () => bed); return [B, bridgeMesh(B, () => bed, () => 100)]; };
+  const [S, s] = make(2.5, 'stream', 99), [R, r] = make(7, 'river', 98), [A, a] = make(7, 'river', 99.8); assert.equal(pieces(S), 1, 'straight deck: in one piece'); assert.ok(pieces(A) > 2, 'arched: beams follow it');
+  for (const [B, g] of [[S, s], [R, r], [A, a]]) {
+    const of = (kind) => { const o = []; for (let k = 0; k < g.pos.length; k += 3) if (g.wood[k + 2] === kind) o.push([g.pos[k], g.pos[k + 1], g.pos[k + 2], g.wood[k], g.wood[k + 1]]); return o; };
+    assert.equal(of(KIND.STONE).length, 2 * 36, 'two abutments'); assert.equal(of(KIND.DECK).length, (pieces(B) + 2 * RAMPS) * 24);
+    // the drawn deck is where the wheels are: on it to the mm, on the ramps to the depth their foot is sunk
+    const br = new Bridges(new THREE.Group()); br.set([B]); for (const [x, y, z, along, across] of of(KIND.DECK)) { const t = along / B.L, on = t >= 0 && t <= 1, under = Math.abs(Math.abs(across) - 1) < 1e-9; assert.ok(under); const h = br.at(B.x0 + (B.x1 - B.x0) * t, B.z0 + (B.z1 - B.z0) * t, 100) ?? 100, gap = h - y; assert.ok((gap > -1e-6 && gap <= (on ? 0 : SINK) + 1e-6) || Math.abs(gap - THICK) <= (on ? 0 : SINK) + 1e-6, `${along.toFixed(2)} m: ${gap.toFixed(3)}`); }
+    const top = Math.max(...g.pos.filter((_, k) => k % 3 === 1)), rail = top - Math.max(deckY(B, 0.5), deckY(B, 0)); if (B === S) assert.ok(rail > 0.1 && rail < 0.2, `a log to stop a wheel: ${rail}`); else assert.ok(rail > 0.9 && rail < 1.1, `a rail at the hip: ${rail}`);
+    for (let k = 0; k < g.pos.length; k += 3) assert.ok(Math.abs(g.pos[k]) <= B.hw + 0.13 && g.pos[k + 1] >= (B === S ? 99 : B === R ? 98 : 99.8) - 0.41);
   }
+  assert.ok(s.pos.length / 9 < 200, `a stream bridge is cheap: ${s.pos.length / 9} triangles`); assert.ok(a.pos.length / 9 < 1300, `${a.pos.length / 9}`);
+});
+
+test('the gaps between the boards: dark lines near by, their exact share of the light further off, so they never flicker', () => {
+  const G = WOODWORK.GAP; assert.ok(Math.abs(G - BRIDGE.GAP / (BRIDGE.PLANK + BRIDGE.GAP)) < 1e-9);
+  assert.ok(gapShare(5.05, 0.01) > 0.99 && gapShare(5.5, 0.01) === 0, 'near: a line'); for (const w of [1, 2, 5]) for (let x = 0; x < 3; x += 0.13) assert.ok(Math.abs(gapShare(x, w) - G) < 1e-9, 'whole boards to a pixel: the mean');
+  for (const w of [0.3, 0.7, 1.6, 3.3]) { let s = 0; const n = 2000; for (let i = 0; i < n; i++) { const v = gapShare(i / n * 40, w); assert.ok(v >= -1e-9 && v <= 1); s += v; } assert.ok(Math.abs(s / n - G) < 0.004, `the same light at any distance: ${s / n}`); }
+  const sh = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader }; bridgeMaterial().onBeforeCompile(sh);
+  assert.match(sh.vertexShader, /attribute vec3 wood/); for (const v of [G, WOODWORK.STEP, WOODWORK.COURSE, WOODWORK.LONG]) assert.ok(sh.fragmentShader.includes(v.toFixed(3)), `${v}`); assert.match(sh.fragmentShader, /gapI\(vec2\(x \+ 0\.5 \* w, x - 0\.5 \* w\)\)/);
 });
 
 // ---------- jumps and berms keep off the creeks ----------
@@ -176,12 +174,8 @@ test('a bridge down a slope is a slope, not a staircase: every plank meets the n
   for (const [fall, bed] of [[0, 98.5], [0.25, 98], [0.5, 97], [0.3, 101]]) {
     const B = planBridges([trail([[0, -20], [0, 40]])], [creek([[-30, 10], [30, 10]])])[0], h = (x, z) => 100 - (z - 10) * fall; assert.ok(resolveBridge(B, h, (x, z) => (Math.abs(z - 10) < 2 ? bed : h(x, z))));
     for (const t of [0.1, 0.5, 0.9]) assert.ok(Math.abs(deckGrade(B, t) - (deckY(B, t + 1e-4) - deckY(B, t - 1e-4)) / (2e-4 * B.L)) < 1e-6, 'the slope is the deck\'s own');
-    const pos = [], col = []; bridgeMesh(B, h, pos, col, h);
-    // the planks come first, each the same number of corners: the top edges of neighbours, across their gap
-    const step = BRIDGE.PLANK + BRIDGE.GAP, n = Math.floor(B.L / step); let worst = 0;
-    const one = []; for (let i = 0; i < n; i++) { let a = null, b = null; for (let k = i * per0(); k < (i + 1) * per0(); k += 3) { const y = pos[k + 1], z = pos[k + 2]; if (!a || z < a[0] - 1e-6 || (Math.abs(z - a[0]) < 1e-6 && y > a[1])) a = [z, y]; if (!b || z > b[0] + 1e-6 || (Math.abs(z - b[0]) < 1e-6 && y > b[1])) b = [z, y]; } one.push([a, b]); }
-    for (let i = 1; i < n; i++) { const [p, q] = one[i][0][0] > one[i - 1][0][0] ? [one[i - 1][1], one[i][0]] : [one[i - 1][0], one[i][1]]; worst = Math.max(worst, Math.abs(p[1] - q[1])); }
-    const steep = Math.max(Math.abs(deckGrade(B, 0)), Math.abs(deckGrade(B, 1))); assert.ok(worst < steep * BRIDGE.GAP * 1.6 + 0.005, `a step of ${(worst * 100).toFixed(1)} cm at a fall of ${fall}`);
+    // no step where one piece of the deck, or a ramp, meets the next: every corner of the top has its neighbour's height
+    const g = bridgeMesh(B, h, h), at = new Map(); for (let k = 0; k < g.pos.length; k += 3) if (g.wood[k + 2] === KIND.DECK && g.nrm[k + 1] > 0.5) { const key = g.wood[k].toFixed(4), y = g.pos[k + 1]; const w = at.get(key); if (w !== undefined && Math.abs(g.wood[k + 1]) === 1) assert.ok(Math.abs(w - y) < 1e-6, `a step of ${((w - y) * 100).toFixed(1)} cm at a fall of ${fall}`); at.set(key, y); }
+    assert.ok(at.size >= pieces(B) + 1 + 2 * RAMPS);
   }
-  function per0() { return 6 * 3 * [...TOP_EDGES.toString(2)].filter((c) => c === '1').length; }
 });

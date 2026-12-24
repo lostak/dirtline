@@ -24,6 +24,7 @@ import { mergeRoutes, listRoutes, routeStats, Run, Records, fmtTime, ghostAt, en
 import { Globe } from './globe.js';
 import { FEATURED, findFeatured } from './spots.js';
 import { Sound } from './sound.js';
+import { BROOK, brookAt, brookPan } from './ambience.js';
 import { describeLanding } from './tricks.js';
 import { Pad, merge as mergeInput, rumbleFor, phoneBuzz } from './pad.js';
 import { Tutorial } from './tutorial.js';
@@ -1463,6 +1464,7 @@ function blendOut() {
   bike.p.x = realS.x; bike.p.y = realS.y; bike.p.z = realS.z; bike.yaw = realS.yaw; bike.pitch = realS.pitch; bike.lean = realS.lean; bike.wheel = realS.wheel;
 }
 let photoFrame = false;   // the frame after a photo carries the photo's own (2x) render: not a slow GPU
+let brook = null, brookT = 0;   // the creek you hear (src/ambience.js), looked for a few times a second
 function frameBody(now, ms, dt) {
   const s = photoFrame ? null : scaler.sample(ms); if (s) resize();
   // Auto's safety net: smooth beats pretty. Frames slow even at the scaler's floor: a step down from the next ride
@@ -1521,6 +1523,9 @@ function frameBody(now, ms, dt) {
     const e = S.camera.matrixWorld.elements, cp = S.camera.position;   // e[0..2]: the camera's right
     for (const c of birds.calls) { const dx = c.x - cp.x, dy = c.y - cp.y, dz = c.z - cp.z, d = Math.hypot(dx, dy, dz) || 1; sound.call(c.kind, d, (dx * e[0] + dy * e[1] + dz * e[2]) / d, c.n); }
   }
+  // the creek beside the trail, from its own side; crickets after dark
+  { const cp = S.camera.position, e = S.camera.matrixWorld.elements; brookT -= dt; if (brookT <= 0) { brookT = BROOK.EVERY; brook = soundWanted() ? brookAt(world.water.creeks.around(cp.x, cp.z, BROOK.REACH, (x, z) => (world.terrain.has(x, z) ? world.terrain.ground(x, z) : null)), cp.x, cp.z) : null; }
+    if (brook) brook.pan = brookPan(brook, cp.x, cp.z, e[0], e[2]); sound.brook(brook); sound.crickets(S.lamp); }
   grass.update(world, S.camera.position.x, S.camera.position.z, 2.5, S.camera);
   understory.update(world, S.camera.position.x, S.camera.position.z, 1.5, S.camera); scrub.update(world, S.camera.position.x, S.camera.position.z, 1, S.camera); strew.update(world, S.camera.position.x, S.camera.position.z, 1, S.camera);
   if (world) lightSward(S.sunDir, S.sharp, world.loader);   // the ground's grain has the sun painted in

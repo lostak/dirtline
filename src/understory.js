@@ -107,12 +107,33 @@ export function plantUnder(w, ci, cj, S, size = C, only = false) {
   return { ferns: new Float32Array(ferns), shrubs: new Float32Array(shrubs), incomplete };
 }
 
+// ---------- out of the way ----------
+// A fern or bush between the camera and the rider, or right at the lens, sinks into the ground as a whole.
+// WIDE: its half width for each unit of its size, HIGH: its middle; PATH: m between its edge and the line of sight, from
+// gone to standing; ALONG: the share of the way to the rider over which it is let stand again; LENS: m from the camera.
+export const DUCK = { WIDE: 0.6, HIGH: 0.35, PATH: [0.3, 1.3], ALONG: [0.6, 1], LENS: [0.7, 2] };
+const step = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+// p: the plant's foot from the eye, s: its size -> how much of it stands, 0..1. (JS twin of the shader's)
+export function standing(p, s, see) {
+  if (see[3] < 0.5) return 1;
+  const y = p[1] + DUCK.HIGH * s, r = DUCK.WIDE * s, t = (p[0] * see[0] + y * see[1] + p[2] * see[2]) / Math.max(see[0] ** 2 + see[1] ** 2 + see[2] ** 2, 0.01), k = clamp01(t);
+  const d = Math.hypot(p[0] - see[0] * k, y - see[1] * k, p[2] - see[2] * k) - r;
+  return Math.min(Math.max(step(...DUCK.PATH, d), step(...DUCK.ALONG, t)), step(...DUCK.LENS, Math.hypot(p[0], y, p[2]) - r));
+}
+export const DUCK_GLSL = `
+uniform vec4 uSee;
+float standing(vec3 p, float s) {
+  if (uSee.w < 0.5) return 1.0;
+  p.y += ${DUCK.HIGH.toFixed(2)} * s; float r = ${DUCK.WIDE.toFixed(2)} * s, t = dot(p, uSee.xyz) / max(dot(uSee.xyz, uSee.xyz), 0.01), d = distance(p, uSee.xyz * clamp(t, 0.0, 1.0)) - r;
+  return min(max(smoothstep(${DUCK.PATH.map((v) => v.toFixed(2)).join(', ')}, d), smoothstep(${DUCK.ALONG.map((v) => v.toFixed(2)).join(', ')}, t)), smoothstep(${DUCK.LENS.map((v) => v.toFixed(2)).join(', ')}, length(p) - r));
+}`;
+
 export function plantMaterial(radius, fern) {
   const m = new THREE.MeshLambertMaterial(foliageParams(false));
   m.onBeforeCompile = (sh) => {
-    wearFoliage(sh); leafLight(sh);
+    wearFoliage(sh, false); leafLight(sh);
     sh.uniforms.uWind = wind; sh.uniforms.uR = radius;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWind;\nuniform float uR;')
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWind;\nuniform float uR;' + DUCK_GLSL)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         #ifdef USE_INSTANCING
           float ph = instanceMatrix[3].x * 0.61 + instanceMatrix[3].z * 0.47;
@@ -122,10 +143,10 @@ export function plantMaterial(radius, fern) {
           transformed.z += cos(uWind * 1.4 + ph * 1.2) * k * 0.7;
           // grow out of the ground toward the ring's edge, so the ring never shows
           float gd = distance(instanceMatrix[3].xz, cameraPosition.xz);
-          transformed *= clamp((uR - gd) / 8.0, 0.0, 1.0);
+          transformed *= clamp((uR - gd) / 8.0, 0.0, 1.0) * standing(instanceMatrix[3].xyz - cameraPosition, length(instanceMatrix[0].xyz));
         #endif`);
   };
-  m.customProgramCacheKey = () => (fern ? 'dirtline-fern3' : 'dirtline-shrub3');
+  m.customProgramCacheKey = () => (fern ? 'dirtline-fern4' : 'dirtline-shrub4');
   return m;
 }
 

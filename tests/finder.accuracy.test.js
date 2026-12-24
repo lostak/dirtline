@@ -42,3 +42,14 @@ test('no arrow covers another, and the nearest rider keeps the true spot', () =>
     for (let i = 0; i < P.length; i++) for (let j = 0; j < i; j++) assert.ok(Math.abs(P[i].x - P[j].x) >= FIND.GAP[0] || Math.abs(P[i].y - P[j].y) >= FIND.GAP[1] - 1e-6);
   }
 });
+
+test('a friend out of view in the page\'s first second gets their arrow: its place is measured before it is used', async () => {
+  const { Together } = await import('../src/together.js'), was = globalThis.document; let measured = 0;
+  const el = () => { const kids = [0, 1, 2].map(() => ({ style: {}, textContent: '' })); return { style: {}, children: kids, classList: { toggle() {} }, remove() {}, appendChild() {} }; };
+  globalThis.document = { createElement: el, getElementById: () => ({ appendChild() {}, getBoundingClientRect: () => (measured++, { left: 10, right: 380, top: 100, bottom: 500 }) }) };
+  try {
+    const T = Object.assign(Object.create(Together.prototype), { arrows: new Map(), said: new Map(), zoneT: 0, voice: { of: () => '' }, h: { fmtNear: (d) => `${d} m`, colors: { jersey: {} } } }), r = [{ id: 'x', name: 'Loamy', jersey: 'blue', d: 140, way: 2 }];
+    T.showArrows(r, 400); assert.equal(T.arrows.size, 1); assert.deepEqual(T.zone, { l: 10, t: 100, r: 380, b: 500 }); assert.match(T.arrows.get('x').style.transform, /translate\([\d.]+px, [\d.]+px\)/);
+    T.showArrows(r, 900); assert.equal(measured, 1, 'and not measured again every frame'); T.showArrows(r, 1500); assert.equal(measured, 2, 'but once a second'); T.showArrows([], 1600); assert.equal(T.arrows.size, 0);
+  } finally { globalThis.document = was; }
+});

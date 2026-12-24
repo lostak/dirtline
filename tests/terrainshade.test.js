@@ -209,14 +209,14 @@ test('TerrainShade: no frame overruns its budget even when every height lookup i
   // a slow machine: 15 µs a lookup; the west half not loaded yet (every cell beside it marches in full)
   const world = { shadeHeight: (x, z) => { calls++; spin(15); return x < 0 ? null : 1000 + 300 * Math.sin(x / 900) * Math.cos(z / 700); }, shadeEpoch: () => 1, shadeTop: () => 1300 };
   const T = new TerrainShade(null), sun = new THREE.Vector3(-1, 0.12, 0.3).normalize();
-  SHADE_STATS.maxFrame = 0;
+  SHADE_STATS.maxFrame = 0; const took = [];
   let now = 0, frames = 0;
   while (frames < 20000) {
     if (T.job && !T.job.it.wrapped) {
       const it = T.job.it, next = it.next.bind(it);
       it.next = () => { calls = 0; const r = next(); steps++; if (calls > maxCalls) maxCalls = calls; return r; }; it.wrapped = true;
     }
-    T.update(world, 0, 0, sun, (now += 16)); frames++;
+    const t0 = performance.now(); T.update(world, 0, 0, sun, (now += 16)); took.push(performance.now() - t0); frames++;
     if (!T.job && T.fields.near) break;
   }
   assert.ok(T.fields.near, 'built');
@@ -224,6 +224,8 @@ test('TerrainShade: no frame overruns its budget even when every height lookup i
   // one step: at most one full march (~120 lookups out to 30 km) or one 64-lookup run of sampling.
   // (Before: a step was 16 rows of 256 lookups, or 8 rows of sweep with marches, ~80 ms on a slow machine.)
   assert.ok(maxCalls <= 160, `largest step ${maxCalls} lookups (${(maxCalls * 0.015).toFixed(1)} ms here)`);
-  // and the frames stayed near the budget (loose: a shared runner can stall any frame)
-  assert.ok(SHADE_STATS.maxFrame < SHADE.BUDGET + 15, `longest frame ${SHADE_STATS.maxFrame.toFixed(2)} ms`);
+  // and the frames stayed near the budget: all but a few within one such step of it (a shared runner can stall any one frame for
+  // as long as it likes, so the longest one says nothing about the code)
+  took.sort((a, b) => a - b); const most = took[Math.floor(took.length * 0.95)]; assert.ok(took.length > 50 && most < SHADE.BUDGET + maxCalls * 0.015 * 1.5 + 1, `95% of ${took.length} frames within ${most.toFixed(2)} ms`);
+  assert.ok(SHADE_STATS.maxFrame > 0, 'and it is measured');
 });
