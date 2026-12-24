@@ -34,7 +34,7 @@ import { ResScaler, FrameStats, ceilOf } from './perf.js';
 import { Post } from './post.js';
 let post = null;
 import { Dust, Tracks } from './fx.js';
-import { Rain, RAIN, WET, tickWeather, kickup } from './rain.js';
+import { Rain, RAIN, WET, WATER, tickWeather, kickup } from './rain.js';
 import { Birds } from './birds.js';
 import { valleyFloor, easeFloor, setMistFloor, tickMist } from './mist.js';
 import { Grass } from './grass.js';
@@ -175,8 +175,8 @@ function feel(ev) {
 const records = new Records();
 // records follow a trail's name, so they survive switching between map sources (ids differ)
 const routeKey = (r) => (r.name ? `${r.kind}:${r.name.toLowerCase()}` : r.id);
-const dust = new Dust(S.scene);
-dust.lightAt = (x, y, z) => { const [sun, sky] = treeShade.at(x, y, z); return 0.65 * sun + 0.35 * sky; };   // dim under the trees
+const spray = new Dust(S.scene, 200), dust = new Dust(S.scene, 160, spray); spray.setKind(WATER); spray.points.name = 'spray'; spray.points.visible = false;
+spray.lightAt = dust.lightAt = (x, y, z) => { const [sun, sky] = treeShade.at(x, y, z); return 0.65 * sun + 0.35 * sky; };   // dim under the trees
 const headlamp = new Headlamp();   // the rider's helmet lamp after dark (src/night.js)
 const tracks = new Tracks(S.scene);
 const rain = new Rain(S.scene, RAIN.N.high);
@@ -1550,7 +1550,7 @@ function frameBody(now, ms, dt) {
   setRiderLights(S.lamp); dust.setLevel(S.level);
   S.drift(dt, !!Q.post);
   tickWeather(dt); rain.update(S.camera.position, S.scene.fog.color, RAIN.N[QN] || RAIN.N.medium);
-  sound.rainLevel = WET[1]; dust.setKind(kickup(WET[0])); tracks.setWet(WET[0]);
+  sound.rainLevel = WET[1]; dust.setKind(kickup(WET[0])); spray.wet = WET[0] > 0.5; tracks.setWet(WET[0]);
   WEATHER.wet = WET[0];   // wet trails ride differently: less grip (roots and rock slabs most), more drag (bike.js)
   // the haze recedes to the far view's edge once it's in (eased: distant ranges fade up, no pop), labels follow
   hazeNow = easeEdge(hazeNow, world.hazeEdge(S.camera.position.x, S.camera.position.z), dt);
@@ -1614,10 +1614,15 @@ function peakFrame() {
   peakLabels.update(S.camera, (x, z) => world.drawnGround(x, z), innerWidth, innerHeight, peakLine, isTouch || innerWidth < 700, (x, y, z) => world.treeBlock(x, y, z), peakAvoid);
 }
 // what the tyres are on, for the dirt they throw up
-function footing(x, z, o) { const s = world.surface(x, z); return { speed: o.speed, grounded: o.grounded, crashed: !!o.crashed, skid: o.skid || 0, onTrail: !!s.onTrail, paved: !!s.paved, loam: s.paved ? 0 : world.loamAt(x, z) }; }
+function footing(x, z, o) { const s = world.surface(x, z); return { speed: o.speed, grounded: o.grounded, crashed: !!o.crashed, skid: o.skid || 0, onTrail: !!s.onTrail, paved: !!s.paved, loam: s.paved ? 0 : world.loamAt(x, z), pool: s.paved || !s.onTrail ? 0 : world.poolAt(x, z) }; }
+let splashT = 0;   // s until the next slap of water is heard
 // riding: dust, tyre tracks, the rider's pose, the ghost and the camera follow the live bike
 function riderFrame(dt, now) {
-  if (bike.speed > 3) { const f = forwardOf(bike.yaw); dust.ride(bike.p.x, bike.p.y, bike.p.z, f.x, f.z, footing(bike.p.x, bike.p.z, bike), dt); }
+  splashT = Math.max(0, splashT - dt);
+  if (bike.speed > 3) {
+    const f = forwardOf(bike.yaw), o = footing(bike.p.x, bike.p.z, bike); dust.ride(bike.p.x, bike.p.y, bike.p.z, f.x, f.z, o, dt);
+    if (o.pool > 0 && o.grounded && !o.crashed && !splashT) { sound.splash(o.pool * Math.min(1, bike.speed / 10)); splashT = 0.16; }
+  }
   dust.update(dt);
   if (bike.grounded && !bike.crashed && bike.speed > 1.5 && (bike.onTrail || bike.skid > 0.3)) {
     const f = forwardOf(bike.yaw); tracks.lay(bike.p.x - f.x * 0.6, bike.p.z - f.z * 0.6, (x, z) => world.height(x, z), bike.skid);

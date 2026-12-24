@@ -6,8 +6,11 @@ import * as THREE from '../vendor/three.module.min.js';
 // off the trail some; a dry trail smokes a little once you are moving, more the faster you go (a wet one flicks mud). Loam in the
 // woods (loam: 0..1, src/treadface.js) is damp and full of roots: it hardly smokes, and a skid tears less out of it.
 export const KICK = { SKID: 70, OFF: 16, TRAIL: 34, FROM: 5, FULL: 14, THIN: 0.6, DRAG: 0.3, LOAM: 0.8, TEAR: 0.35 };
-export function kick({ speed, grounded = true, crashed = false, skid = 0, onTrail = true, paved = false, loam = 0 }) {
-  if (!grounded || crashed || speed <= 3) return { rate: 0, thick: 0 };
+// through a puddle (pool: 0..1, src/world.js poolAt): water, SPLASH drops a second at FULL speed, and no dirt
+export const SPLASH = { RATE: 260, FROM: 1.5, FULL: 9, ALONG: 0.86, OUT: [0.6, 0.16] };   // it leaves with ALONG of the bike's speed, and to the sides (m/s, and more by speed)
+export const spray = ({ speed, grounded = true, crashed = false, pool = 0 }) => (!grounded || crashed || !(pool > 0) ? 0 : SPLASH.RATE * Math.min(1, 0.4 + 0.6 * pool) * Math.min(1, Math.max(0, (speed - SPLASH.FROM) / (SPLASH.FULL - SPLASH.FROM))));
+export function kick({ speed, grounded = true, crashed = false, skid = 0, onTrail = true, paved = false, loam = 0, pool = 0 }) {
+  if (!grounded || crashed || speed <= 3 || pool > 0) return { rate: 0, thick: 0 };
   if (skid > 0.3) return paved ? { rate: KICK.SKID * 0.3, thick: 0.3 } : { rate: KICK.SKID * (1 - KICK.TEAR * loam), thick: 1 };   // (rubber smoke on tarmac)
   if (paved) return { rate: 0, thick: 0 };
   if (!onTrail) return speed > 9 ? { rate: KICK.OFF * (1 - KICK.LOAM * loam), thick: 0.8 } : { rate: 0, thick: 0 };
@@ -17,11 +20,12 @@ export function kick({ speed, grounded = true, crashed = false, skid = 0, onTrai
 export const puffs = (rate, dt, chance = Math.random()) => Math.floor(rate * dt + chance);
 
 // A puff is a ragged cloud, turning and growing as it thins, in the light of the spot it came from (dim under the trees).
-// Wet dirt is flung as small clods instead (kind.clod).
-export const PUFF = { SIZE: [0.16, 0.95], CLOD: 0.065, NEAR: [0.7, 2.4], SOIL: 0.35, THICK: 0.5, TONE: 0.72 };
+// Wet dirt is flung as small clods instead (kind.clod); water (kind.sheet) half as thin ragged sheets that spread and tear, half as fine drops.
+export const PUFF = { SIZE: [0.16, 0.95], CLOD: 0.065, NEAR: [0.7, 2.4], DROP: 0.03, SHEET: [0.1, 0.5], THIN: 0.62, SOIL: 0.35, THICK: 0.5, TONE: 0.72 };
 export class Dust {
-  constructor(scene, n = 160) {
-    this.n = n; this.i = 0;
+  // water: another of these, for what comes out of puddles; it goes where this one goes
+  constructor(scene, n = 160, water = null) {
+    this.n = n; this.i = 0; this.water = water; this.wet = false;
     this.pos = new Float32Array(n * 3); this.vel = new Float32Array(n * 3); this.life = new Float32Array(n);
     this.alpha = new Float32Array(n); this.puff = new Float32Array(n * 3);   // puff: its own shape (0..1), how thick, how lit
     this.grav = 0.6; this.decay = 0.9; this.up = 1; this.kind = null; this.lightAt = null;
@@ -32,15 +36,16 @@ export class Dust {
     const f = (v) => v.toFixed(3);
     const m = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false,
-      uniforms: { color: { value: new THREE.Color('#b59873') }, high: { value: 720 }, level: { value: 1 }, clod: { value: 0 }, soil: SOIL_U },
+      uniforms: { color: { value: new THREE.Color('#b59873') }, high: { value: 720 }, level: { value: 1 }, clod: { value: 0 }, sheet: { value: 0 }, soil: SOIL_U },
       // high: the picture's height in pixels, so a puff is its size in metres on every screen
-      vertexShader: `attribute float alpha; attribute vec3 puff; uniform float high, clod; varying float vA; varying vec3 vP;
-        void main() { vA = alpha; vP = puff; vec4 mv = modelViewMatrix * vec4(position, 1.0); float z = max(-mv.z, 0.05);
+      vertexShader: `attribute float alpha; attribute vec3 puff; uniform float high, clod, sheet; varying float vA; varying vec3 vP; varying float vClod;
+        void main() { vA = alpha; vP = puff; vClod = sheet > 0.5 ? step(0.5, puff.x) : clod; vec4 mv = modelViewMatrix * vec4(position, 1.0); float z = max(-mv.z, 0.05);
           float size = mix(mix(${f(PUFF.SIZE[0])}, ${f(PUFF.SIZE[1])}, 1.0 - alpha) * (0.7 + 0.6 * puff.x), ${f(PUFF.CLOD)} * (0.6 + 0.8 * puff.x), clod);
+          if (sheet > 0.5) size = vClod > 0.5 ? ${f(PUFF.DROP)} * (0.6 + 0.8 * fract(puff.x * 7.0)) : mix(${f(PUFF.SHEET[0])}, ${f(PUFF.SHEET[1])}, sqrt(1.0 - alpha)) * (0.6 + 1.2 * puff.x);
           // (thinned right in front of the eye, where one puff would fill the screen)
-          vP.y *= mix(smoothstep(${f(PUFF.NEAR[0])}, ${f(PUFF.NEAR[1])}, z), 1.0, clod);
+          vP.y *= mix(smoothstep(${f(PUFF.NEAR[0])}, ${f(PUFF.NEAR[1])}, z), 1.0, vClod);
           gl_PointSize = alpha <= 0.0 || vP.y <= 0.0 ? 0.0 : min(size * projectionMatrix[1][1] * high * 0.5 / z, 300.0); gl_Position = projectionMatrix * mv; }`,
-      fragmentShader: `uniform vec3 color, soil; uniform float level, clod; varying float vA; varying vec3 vP;
+      fragmentShader: `uniform vec3 color, soil; uniform float level, clod, sheet; varying float vA; varying vec3 vP; varying float vClod;
         float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
         void main() {
@@ -48,10 +53,12 @@ export class Dust {
           vec2 q = mat2(cs, sn, -sn, cs) * c; float d = length(c), w = n(q * 5.0 + vP.x * 37.0) * 0.65 + n(q * 12.0 + vP.x * 91.0) * 0.35;
           float cloud = smoothstep(0.5, 0.08, d + (w - 0.35) * 0.42); cloud *= smoothstep(0.5, 0.4, d);
           float a = cloud * min(1.0, (1.0 - vA) * 9.0 + 0.15) * vA * ${f(PUFF.THICK)};
-          a = mix(a, smoothstep(0.5, 0.36, d + (w - 0.5) * 0.3) * min(1.0, vA * 3.0), clod) * vP.y;
+          a = mix(a, smoothstep(0.5, 0.36, d + (w - 0.5) * 0.3) * min(1.0, vA * 3.0) * (1.0 - 0.35 * sheet), vClod) * vP.y;
+          // a sheet of water: torn into strings, clearer as it spreads
+          if (sheet > 0.5 && vClod < 0.5) a = cloud * smoothstep(0.42, 0.62, n(q * vec2(4.0, 13.0) + vP.x * 53.0) * 0.6 + w * 0.4) * vA * ${f(PUFF.THIN)};
           if (a < 0.004) discard;
           // the dirt's own colour, a little paler for being dry and in the air; lighter on top where the sky lights it
-          gl_FragColor = vec4(min(color * mix(vec3(1.0), soil, ${f(PUFF.SOIL)}), vec3(1.0)) * ${f(PUFF.TONE)} * level * vP.z * (0.88 - 0.4 * c.y), a);
+          gl_FragColor = vec4(min(color * mix(vec3(1.0), soil, ${f(PUFF.SOIL)} * (1.0 - 0.7 * sheet)), vec3(1.0)) * ${f(PUFF.TONE)} * level * vP.z * (0.88 - 0.4 * c.y), a);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
@@ -65,10 +72,10 @@ export class Dust {
   // k: { color, grav, life, clod } (src/rain.js DUST or MUD): dry trails puff dust; wet ones flick mud that drops fast
   setKind(k) {
     if (this.kind === k) return;
-    this.kind = k; this.grav = k.grav; this.decay = k.life; this.up = k.up; this.points.material.uniforms.color.value.set(k.color); this.points.material.uniforms.clod.value = k.clod ? 1 : 0;
+    this.kind = k; this.grav = k.grav; this.decay = k.life; this.up = k.up; this.points.material.uniforms.color.value.set(k.color); this.points.material.uniforms.clod.value = k.clod ? 1 : 0; this.points.material.uniforms.sheet.value = k.sheet ? 1 : 0;
   }
   // how much light there is to see it by (1 by day; the scene's light level at night: no glowing dust in the dark)
-  setLevel(l) { this.points.material.uniforms.level.value = l; }
+  setLevel(l) { this.points.material.uniforms.level.value = l; if (this.water) this.water.setLevel(l); }
   // thick: 0..1; vx, vz: the way the tyre throws it (m/s)
   emit(x, y, z, count, spread = 1, up = 1, thick = 1, vx = 0, vz = 0) {
     const lit = count > 0 && this.lightAt ? this.lightAt(x, y, z) : 1;
@@ -83,11 +90,16 @@ export class Dust {
   }
   // what a rear tyre at (x, y, z), heading (fx, fz), throws up in dt seconds: yours, a friend's or a replay's
   ride(x, y, z, fx, fz, o, dt) {
+    if (this.water && o.pool > 0) {   // out to both sides of the wheels, on along with the bike
+      const n = puffs(spray(o), dt), W = this.water, out = SPLASH.OUT[0] + SPLASH.OUT[1] * Math.min(10, o.speed);
+      for (let k = 0; k < n; k++) { const s = Math.random() < 0.5 ? -1 : 1, front = Math.random() < 0.4 ? 0.7 : -0.5; W.emit(x + fx * front, y - 0.05, z + fz * front, 1, 0.45, 0.5 + 0.06 * Math.min(10, o.speed), 1, fx * o.speed * SPLASH.ALONG - fz * s * out, fz * o.speed * SPLASH.ALONG + fx * s * out); }
+    }
     const { rate, thick } = kick(o); if (rate <= 0) return 0;
     const n = puffs(rate, dt); if (n) this.emit(x - fx * 0.6, y, z - fz * 0.6, n, 0.5 + 0.3 * thick, 0.8, thick, fx * o.speed * KICK.DRAG, fz * o.speed * KICK.DRAG)   // (dragged along in the bike's wake);
     return n;
   }
   update(dt) {
+    if (this.water && (this.water.points.visible = this.water.wet)) this.water.update(dt);
     for (let i = 0; i < this.n; i++) {
       if (this.life[i] <= 0) { this.alpha[i] = 0; continue; }
       this.life[i] -= dt * this.decay;

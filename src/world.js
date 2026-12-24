@@ -30,7 +30,7 @@ import { loadPeaks, PEAKS } from './peaks.js';
 import { photoGlsl, photoAlbedo, srgbToLinear } from './phototrue.js';
 import { RIBS_MAP } from './farslope.js';
 import { SLENDER, sidesOf, slender } from './slender.js';
-import { WET_U, WET_PARS, WET_SKY, WET_SHEEN, PUDDLE_PARS, RAIN, wettenAs } from './rain.js';
+import { WET_U, WET_PARS, WET_SKY, WET_SHEEN, PUDDLE_PARS, RAIN, WET, puddleLevel, puddleDeep, rutSide, wettenAs } from './rain.js';
 import { MEADOW_U, EARTH_U, earthHue, meadow, coverOf, LITTER, meadowHue, COVER_PARS, COVER_MAP, GRAIN_MAP, COVER_BUMP, LITTER_K, LITTER_MAP, groundLights } from './groundcover.js';
 import { Forest, FOREST } from './forest.js';
 import { CLIFF_PARS, CLIFF_MAP, UNBLUE_MAP } from './cliff.js';
@@ -458,7 +458,7 @@ export function trailMaterial() {
           // rain: darker wet dirt; the riding line's ruts hold puddles (patchy, along the line)
           diffuseColor.rgb *= 1.0 - ${(1 - RAIN.DARK).toFixed(2)} * wetP.x;
           if (wetP.x > 0.0) {
-          float deep = tn(vec2(al * 0.19, 3.1)) * 0.62 + tn(vec2(al * 0.47, 8.7)) * 0.38, rutD = min(d1, mix(9.0, d2, wide)) / (hw * mix(0.8, 0.45, wide));
+          float deep = puddleDeep(al), rutD = min(d1, mix(9.0, d2, wide)) / (hw * mix(0.8, 0.45, wide));
           float lvl = puddleLevel(deep, rutD, (e1.r - 0.45) * 0.2 + (e2.g - 0.5) * 0.24 * near, (vec4(normalize(vNormal), 0.0) * viewMatrix).y), shoreW = ${RAIN.PUDDLE.HALF.toFixed(3)} * (1.0 + calm);
           tPud = wetP.x * smoothstep(${RAIN.PUDDLE.SHORE.toFixed(3)} - shoreW, ${RAIN.PUDDLE.SHORE.toFixed(3)} + shoreW, lvl) * (1.0 - smoothstep(0.75, 1.0, edge));
           diffuseColor.rgb *= 1.0 - wetP.x * ${RAIN.PUDDLE.SOAK.toFixed(2)} * smoothstep(${(RAIN.PUDDLE.SHORE - RAIN.PUDDLE.RIM).toFixed(3)}, ${RAIN.PUDDLE.SHORE.toFixed(3)}, lvl);   // soaked round it
@@ -1531,6 +1531,20 @@ export class World {
     C.needsUpdate = R.needsUpdate = true;
   }
   // which way each vertex goes when the trail is drawn wider far off (src/slender.js); trails of several widths may share a mesh
+  // is there a puddle at (x, z)? 0: none, up to 1: right in it. The same sums as the trail's shader (less the grain of its shore)
+  poolAt(x, z) {
+    if (!(WET[0] > 0.5)) return 0;
+    const n = this.index.nearest(x, z, 3, (t) => t.kind !== 'run' && t.samples), S = n && n.trail.samples; if (!S || S.length < 2 || this.features.height(x, z) > JUMP.RIB[0]) return 0;
+    const hw = Math.max(n.trail.width / 2, 0.3); if (n.dist > hw * 0.9) return 0;
+    let at = 1, u = 0, d = Infinity;
+    for (let i = 1; i < S.length; i++) {
+      const a = S[i - 1], ex = S[i].x - a.x, ez = S[i].z - a.z, k = Math.min(1, Math.max(0, ((x - a.x) * ex + (z - a.z) * ez) / (ex * ex + ez * ez || 1))), q = (x - a.x - ex * k) ** 2 + (z - a.z - ez * k) ** 2;
+      if (q < d) { d = q; at = i; u = k; }
+    }
+    const a = S[at - 1], b = S[at], L = Math.hypot(b.x - a.x, b.z - a.z) || 1, dx = (b.x - a.x) / L, dz = (b.z - a.z) / L, g = (this.height(x + dx, z + dz) - this.height(x - dx, z - dz)) / 2;
+    const over = puddleLevel(puddleDeep(a.s + (b.s - a.s) * u), rutSide((z - a.z) * dx - (x - a.x) * dz, hw), 0, 1 / Math.hypot(1, g)) - RAIN.PUDDLE.SHORE;
+    return Math.min(1, Math.max(0, over / 0.12));
+  }
   lean(g, pos, trl) {
     const n = g.userData.across, S = new Float32Array(pos.length / 3 * 4);
     for (let i = 0; i < pos.length / 3; i += n) { const w = trl[(i + n - 1) * 3], share = []; for (let q = 0; q < n; q++) share.push(Math.abs(trl[(i + q) * 3]) / w); S.set(sidesOf(pos.slice(i * 3, (i + n) * 3), share), i * 4); }

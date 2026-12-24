@@ -49,9 +49,16 @@ export const dropsShown = (rain) => Math.min(1, Math.max(0, rain));
 // dust becomes mud: darker, heavier (falls fast), shorter-lived
 export const MUD = { color: '#43362a', grav: 7, life: 1.6, up: 2.2, clod: true };
 export const DUST = { color: '#b59873', grav: 0.6, life: 0.9, up: 1 };
+// and out of a puddle comes water: pale, thrown wide and up, gone at once
+export const WATER = { color: '#a3adb1', grav: 10, life: 1.6, up: 2.2, sheet: true };
 export const kickup = (wet) => (wet > 0.5 ? MUD : DUST);
 
 // ---------- GLSL ----------
+// how deep the rut is al metres along a trail, 0..1: sines, not the shaders' usual noise, for that comes out differently on a
+// graphics card and here, and the wheels must know where the water is
+export const puddleDeep = (al) => 0.45 + 0.29 * Math.sin(al * 0.43 + 1.7 * Math.sin(al * 0.13)) + 0.15 * Math.sin(al * 1.13 + 1.3 * Math.sin(al * 0.31));
+// how far to the side of its rut a spot is (1 at the brim): lat metres from the middle of a trail hw to each side; a wide one has two ruts
+export const rutSide = (lat, hw) => (hw >= 1.2 ? Math.abs(Math.abs(lat) - hw * 0.45) / (hw * 0.45) : Math.abs(lat) / (hw * 0.8));
 // how high the water would stand at a spot of the trail: deep: how deep the rut is there (noise, 0..1), off: how far to its side
 // (1 at its brim), rough: the dirt's own bumps (-.5 .. .5), ny: the trail's world normal.y. Water where it is over SHORE.
 export const puddleLevel = (deep, off, rough = 0, ny = 1) => { const P = RAIN.PUDDLE, t = Math.min(1, Math.max(0, (ny - P.LEVEL[0]) / (P.LEVEL[1] - P.LEVEL[0]))); return deep - off * off * P.BOWL + rough - (1 - t * t * (3 - 2 * t)) * P.DRAIN; };
@@ -63,6 +70,7 @@ export function mirrorTop(az, woods) {
 }
 const f3 = (v) => v.toFixed(3), mx = (a, b) => `mix(${f3(a)}, ${f3(b)}, woods)`;
 export const PUDDLE_PARS = `
+float puddleDeep(float al) { return 0.45 + 0.29 * sin(al * 0.43 + 1.7 * sin(al * 0.13)) + 0.15 * sin(al * 1.13 + 1.3 * sin(al * 0.31)); }
 float puddleLevel(float deep, float off, float rough, float ny) { return deep - off * off * ${f3(RAIN.PUDDLE.BOWL)} + rough - (1.0 - smoothstep(${RAIN.PUDDLE.LEVEL.map(f3).join(', ')}, ny)) * ${f3(RAIN.PUDDLE.DRAIN)}; }
 float mirrorTop(float az, float woods) {
   float u = az * ${f3(RAIN.MIRROR.TREES)}, i = floor(u), f = u - i, lo = ${mx(RAIN.MIRROR.OPEN[0], RAIN.MIRROR.WOODS[0])}, hi = ${mx(RAIN.MIRROR.OPEN[1], RAIN.MIRROR.WOODS[1])};

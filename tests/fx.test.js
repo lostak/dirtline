@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Tracks, PRINT, Dust, kick, puffs, KICK, PUFF } from '../src/fx.js';
 import { DUST, MUD } from '../src/rain.js';
+import * as THREE from '../vendor/three.module.min.js';
 
 const scene = { add() {} };
 const flat = () => 100;
@@ -70,4 +71,18 @@ test('a puff: left behind the rear wheel, in the light of its spot; mud flies as
   // sized for the picture it is drawn into
   d.points.onBeforeRender({ getRenderTarget: () => ({ height: 500 }) }); assert.equal(u.high.value, 500);
   d.points.onBeforeRender({ getRenderTarget: () => null, getDrawingBufferSize: (v) => v.set(300, 900) }); assert.equal(u.high.value, 900);
+});
+
+test('through a puddle: water and no dirt, more the faster, out to both sides and along with the bike; none in the air, dry or at a crawl', async () => {
+  const { Dust, kick, spray, SPLASH } = await import('../src/fx.js'), { WATER, MUD } = await import('../src/rain.js');
+  assert.deepEqual(kick({ speed: 12, pool: 1 }), { rate: 0, thick: 0 }); assert.ok(kick({ speed: 12, pool: 0 }).rate > 0);
+  assert.equal(spray({ speed: 9, pool: 1 }), SPLASH.RATE); assert.ok(spray({ speed: 4, pool: 1 }) < SPLASH.RATE / 2 && spray({ speed: 9, pool: 0.1 }) < SPLASH.RATE / 2 && spray({ speed: 9, pool: 0.1 }) > 0);
+  for (const o of [{ speed: 9 }, { speed: 9, pool: 0 }, { speed: 1, pool: 1 }, { speed: 9, pool: 1, grounded: false }, { speed: 9, pool: 1, crashed: true }]) assert.equal(spray(o), 0);
+  const scene = new THREE.Scene(), W = new Dust(scene, 200), d = new Dust(scene, 160, W); d.setKind(MUD); W.setKind(WATER); W.wet = true;
+  assert.ok(W.points.material.uniforms.sheet.value === 1 && W.points.material.uniforms.clod.value === 0 && d.points.material.uniforms.sheet.value === 0);
+  // half a second at 9 m/s towards -z: it keeps up with the wheels, spreads both ways, and comes down again
+  let z = 0; for (let i = 0; i < 30; i++) { z -= 9 / 60; d.ride(0, 0, z, 0, -1, { speed: 9, onTrail: true, pool: 1 }, 1 / 60); d.update(1 / 60); }
+  const live = Array.from({ length: 200 }, (_, i) => i).filter((i) => W.life[i] > 0); assert.ok(live.length > 80 && live.length <= 200, `${live.length} drops`); assert.ok(!d.life.some((l) => l > 0), 'no mud');
+  assert.ok(live.some((i) => W.pos[i * 3] > 0.5) && live.some((i) => W.pos[i * 3] < -0.5)); assert.ok(live.every((i) => W.pos[i * 3 + 2] - z < 2.6), 'never far behind'); assert.ok(live.every((i) => W.pos[i * 3 + 1] < 1.4));
+  for (let i = 0; i < 60; i++) d.update(1 / 60); assert.ok(!W.life.some((l) => l > 0), 'gone in a second'); W.wet = false; d.update(1 / 60); assert.equal(W.points.visible, false, 'no draw call on a dry day');
 });
