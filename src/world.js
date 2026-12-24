@@ -23,10 +23,11 @@ import { creekMaterial } from './creek.js';
 import { BASIN, digTile } from './basin.js';
 import { SLAB, SLAB_U, SLAB_HUE, SLAB_PARS, SLAB_MAP, SLAB_TRAIL, setSlabs, slabsAt, slabAt, bedrock } from './slab.js';
 import { Water, WATER, waterFromTile, tilesAround as waterTiles, SEA_GLSL } from './water.js';
-import { Buildings, buildingsFromTile, growFacades } from './buildings.js';
+import { Buildings, buildingsFromTile, growFacades, untangle } from './buildings.js';
 import { placeAt } from './house-style.js';
 import { Street } from './street.js';
 import { tradesFromTile, placeTrades, windOf } from './trades.js';
+import { Eaves } from './eaves.js';
 import { Bases, BASE, TERRACE, planTerraces } from './base.js';
 import { Bridges, planBridges, inTheWay, onRoads, BRIDGE, parts, timberMesh, bridgeMaterial } from './bridges.js';
 import { Lifts, isStation } from './lifts.js';
@@ -567,6 +568,7 @@ export class World {
       free: (x, z, w) => { const n = this.index.nearest(x, z, w + 5, (t) => t.kind !== 'run'); if (n && n.dist < n.trail.width / 2 + w + 0.6 || Math.hypot(x, z) < 9 || this.nearLift(x, z, 7) || this.tableNear(x, z, w + 1.7) || this.water.wet(x, z) || this.water.creeks.near(x, z, 1)) return false; for (const [a, b] of [[0, 0], [w, w], [w, -w], [-w, w], [-w, -w]]) if (this.buildings.inside(x + a, z + b)) return false; return true; },
     });
     // the yards at the lifts' feet (src/base.js): room there is where nothing of the map or the trails is
+    this.eaves = new Eaves(this.root, (b) => this.buildings.dress.has(b));   // snow, icicles, lights and smoke on the houses, in winter
     this.bases = new Bases(this.root, {
       ground: (x, z) => (this.terrain.has(x, z) ? this.terrain.ground(x, z) : null), far: (x, z) => this.shadeHeight(x, z), yard: (id, roads) => { this.roads.yard(id, roads); this.waterEpoch = -1; const f = this.focus, [px, pz] = roads[0].pts[0]; if (f && Math.hypot(px - f.x, pz - f.z) < 160 && this.onWater) this.onWater(); },
       free: (x, z, r) => { const n = this.index.nearest(x, z, r + 5, (t) => t.kind !== 'run'); if (n && n.dist < n.trail.width / 2 + r + 0.5 || (this.features && this.features.height(x, z) > 0.02) || this.nearLift(x, z, r + 1) || !this.liftFoot(x, z)) return false; for (const [a, b] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]]) { const q = this.roads.at(x + a, z + b); if ((q && !q.yard) || this.water.wet(x + a, z + b) || this.water.creeks.near(x + a, z + b, 0.3) || this.buildings.inside(x + a, z + b)) return false; } return true; },
@@ -848,7 +850,7 @@ export class World {
       }));
       await loadClimate();
       if (this.disposed) return;
-      this.water.set({ polys, lines }); this.houses = houses; this.setHouses(); ROAD_U.yellow.value = yellowLines(lon) ? 1 : 0; this.roads.set(roads); this.waterEpoch = -1;
+      this.water.set({ polys, lines }); this.houses = untangle(houses); this.setHouses(); ROAD_U.yellow.value = yellowLines(lon) ? 1 : 0; this.roads.set(roads); this.waterEpoch = -1;
       if (trades.length && this.buildings.index) { placeTrades(trades, (x, z) => this.buildings.index.at(x, z), (x, z) => !!this.roads.mapped(x, z, 1)); this.buildings.boards.set(this.buildings.list); this.setTables(); }
       if (roads.length) growTar(this.loader);
       this.planCrossings(true);
@@ -947,10 +949,10 @@ export class World {
       this.lastImgCheck = now;
       this.checkImagery(now);
     }
-    this.bases.tick(); this.buildings.boards.tick();
+    this.bases.tick(); this.buildings.boards.tick(); this.eaves.tick();
     if (!this.lastSignCull || now - this.lastSignCull > 500) {
       this.lastSignCull = now;
-      this.signs.update(x, z); this.buildings.boards.update(x, z); if (this.roads.index) this.bases.update(x, z);
+      this.signs.update(x, z); this.buildings.boards.update(x, z); this.eaves.update(x, z, this.buildings.count + this.buildings.dress.made); if (this.roads.index) this.bases.update(x, z);
       this.lodDress(x, z);
       ranDress = true;
       // adaptive terrain follows the rider: re-mesh a tile once the rider has moved a quarter of the way closer
@@ -1791,7 +1793,7 @@ export class World {
   setHouses() {
     if (!this.houses) return;
     const keep = this.houses.filter((b) => !isStation(this.lifts, b.outer)), key = keep.map((b) => b.id).join(); if (key === this.houseKey) return;
-    this.houseKey = key; this.buildings.set(keep); this.waterEpoch = -1; if (keep.length) growFacades(this.loader, (fn) => this.upload(UPLOAD.image(1), fn));
+    this.houseKey = key; this.buildings.set(keep); this.eaves.set(this.buildings.list); this.waterEpoch = -1; if (keep.length) growFacades(this.loader, (fn) => this.upload(UPLOAD.image(1), fn));
   }
 
   // ---- lifts (src/lifts.js) ----
@@ -1805,7 +1807,7 @@ export class World {
 
   dispose() {
     this.disposed = true;
-    this.water.dispose(); this.buildings.dispose(); this.bridges.dispose(); this.roads.dispose(); this.street.dispose(); this.bases.dispose(); this.liftLines.dispose(); this.signs.dispose();
+    this.water.dispose(); this.buildings.dispose(); this.bridges.dispose(); this.roads.dispose(); this.street.dispose(); this.bases.dispose(); this.eaves.dispose(); this.liftLines.dispose(); this.signs.dispose();
     if (this.forest) this.forest.dispose();
     if (this.crags) this.crags.dispose();
     if (this.rocks) this.rocks.dispose();

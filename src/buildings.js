@@ -15,6 +15,7 @@ import { houseStyle, placeAt, lot, HUT, HALL } from './house-style.js';
 import { Boards } from './shopfront.js';
 
 export const BUILDING = {
+  INSIDE: 80, APART: 0.12,   // %: a house this much inside another is the same one; m: else its walls stand this far off the other's
   TUCK: 0.08,            // m: a gable starts this much below the wall's top, a hair behind it (no crack between the two)
   MIN_AREA: 12,          // m²: smaller footprints are sheds the imagery already shows
   UNKNOWN_H: 5,          // m: what the map tiles say where nobody has said how high it is (most of them in the mountains)
@@ -55,6 +56,26 @@ export function buildingsFromTile(layers, z, tx, ty, frame) {
   }
   return out;
 }
+
+// The map has some houses twice, or a house and its parts one in the other: walls in the same place flicker. Of two, the smaller one is
+// left out where the bigger one holds nearly all of it and is as high; else it is drawn in a hand's breadth, so no wall lies on a wall
+export function untangle(list) {
+  const C = 40, cells = new Map(), all = list.map((b) => { let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const [x, z] of b.outer) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); } return { b, x0, x1, z0, z1, a: Math.abs(ringArea(b.outer)), out: false, tuck: false }; });
+  all.sort((p, q) => q.a - p.a || p.b.id - q.b.id);   // the biggest first, whatever order the tiles come in
+  for (const s of all) {
+    const seen = new Set(), i0 = Math.floor(s.x0 / C), i1 = Math.floor(s.x1 / C), j0 = Math.floor(s.z0 / C), j1 = Math.floor(s.z1 / C);
+    look: for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) for (const o of cells.get(i * 8192 + j) || []) {
+      if (seen.has(o) || Math.min(s.x1, o.x1) - Math.max(s.x0, o.x0) < 0.5 || Math.min(s.z1, o.z1) - Math.max(s.z0, o.z0) < 0.5) continue; seen.add(o);
+      if (!meet(s.b.outer, o)) continue; let n = 0, both = 0; for (const step of [0.2, 0.1]) { n = both = 0; for (let u = step / 2; u < 1; u += step) for (let v = step / 2; v < 1; v += step) { const x = s.x0 + (s.x1 - s.x0) * u, z = s.z0 + (s.z1 - s.z0) * v; if (!within(s.b.outer, x, z)) continue; n++; if (within(o.b.outer, x, z)) both++; } if (!both) break; }   // (a coarse look first)
+      if (both * 100 > n * BUILDING.INSIDE && s.b.h <= o.b.h + 1) { s.out = true; break look; } if (both * 25 > n) s.tuck = true;
+    }
+    if (s.out) continue; for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const k = i * 8192 + j, c = cells.get(k); if (c) c.push(s); else cells.set(k, [s]); }
+  }
+  const how = new Map(all.map((s) => [s.b, s])); return list.filter((b) => !how.get(b).out).map((b) => (how.get(b).tuck ? { ...b, outer: offsetRing(b.outer, -BUILDING.APART) } : b));
+}
+// quick: has the outline a corner, an edge's middle or its middle in the house o (or the other way round)?
+const meet = (r, o) => { let cx = 0, cz = 0; for (let i = 0; i < r.length; i++) { const [a, b] = r[i], [d, e] = r[(i + 1) % r.length], x = (a + d) / 2, z = (b + e) / 2; cx += a / r.length; cz += b / r.length; if ((a > o.x0 && a < o.x1 && b > o.z0 && b < o.z1 && within(o.b.outer, a, b)) || (x > o.x0 && x < o.x1 && z > o.z0 && z < o.z1 && within(o.b.outer, x, z))) return true; } return within(o.b.outer, cx, cz) || o.b.outer.some(([x, z]) => within(r, x, z)); };
+const within = (r, x, z) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const [a, b] = r[i], [d, e] = r[j]; if ((b > z) !== (e > z) && x < (d - a) * (z - b) / (e - b) + a) c = !c; } return c; };
 
 // Is the ring (4 corners) close to a rectangle? -> { c, u, v, hl, hw } with u along the long side, else null.
 export function rectOf(r) {
