@@ -39,6 +39,8 @@ export const CALL = {
   hawk: { vol: 0.15, len: 2.1 },      // a red-tail's scream: a hoarse 'kee-eeer' falling ~3.3 to 2 kHz over 2 s
   raven: { vol: 0.13, len: 0.3 },     // a raven's croak: a rough 'kraa' round 400 Hz, one to three of them
   finch: { vol: 0.06, len: 0.05 },    // flight chirps: quick 5 kHz down-sweeps, three to five
+  bell: { vol: 0.07, len: 0.5 },      // a cowbell: a dull clonk of beaten iron, its overtones not in tune
+  bleat: { vol: 0.07, len: 0.75 },    // a sheep's 'baa': a low, nasal note that shakes nine times a second
   REF: 25,
 };
 export const callGain = (kind, d) => (CALL[kind] ? CALL[kind].vol * Math.min(1, CALL.REF / Math.max(1, d)) : 0);
@@ -285,6 +287,12 @@ export class Sound {
       const L = CALL.hawk.len; tone('sawtooth', 3300, 2000, t, L, 2600, 1.4, vol); rasp(t, L, 2800, vol * 0.5); end = t + L;
     } else if (kind === 'raven') {
       for (let i = 0; i < Math.max(1, Math.min(3, n)); i++) { const at = t + i * 0.55, L = CALL.raven.len; tone('sawtooth', 430, 330, at, L, 1100, 1.8, vol); rasp(at, L, 900, vol * 0.6); end = at + L; }
+    } else if (kind === 'bell') {
+      // each cow's own bell (n), struck a little harder or softer
+      const f = [430, 505, 560, 640, 720][((n % 5) + 5) % 5], L = CALL.bell.len, hit = vol * (0.6 + 0.4 * Math.random());
+      for (const [k, v, l] of [[1, 1, 1], [1.52, 0.6, 0.7], [2.71, 0.35, 0.4]]) tone('triangle', f * k, f * k * 0.995, t, L * l, f * k, 1, hit * v); rasp(t, 0.03, 2400, hit * 0.4); end = t + L;
+    } else if (kind === 'bleat') {
+      const L = CALL.bleat.len, k = 1 + (n % 5) * 0.07, beats = 6; for (let i = 0; i < beats; i++) tone('sawtooth', 330 * k * (1 - i * 0.012), 300 * k * (1 - i * 0.012), t + i * L / beats, L / beats * 0.95, 950, 2.2, vol * (i ? 1 - i * 0.1 : 0.7)); end = t + L;
     } else {
       for (let i = 0; i < Math.max(3, Math.min(5, n)); i++) { const at = t + i * 0.11, L = CALL.finch.len; tone('sine', 5200, 3800, at, L, 4500, 0.8, vol); end = at + L; }
     }

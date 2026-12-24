@@ -5,7 +5,8 @@ import * as THREE from '../vendor/three.module.min.js';
 import '../src/terrainshade.js';
 import { GSHADE, GroundShade, shadeMaterial } from '../src/groundshade.js';
 import { darkMaterial } from '../src/castshade.js';
-import { UNDER, BUSHY, Understory } from '../src/understory.js';
+import { SEE_U } from '../src/foliage.js';
+import { UNDER, BUSHY, DUCK_GLSL, Understory } from '../src/understory.js';
 import { Scrub } from '../src/scrub.js';
 import { TrailDetailView, rockGeometry, SEAT, seatY } from '../src/rocks.js';
 import { LIGHTS } from '../src/scene.js';
@@ -86,5 +87,7 @@ test('a stone is flat below: nothing of it lies deeper than it should, and all t
 test('the shader fits the current three.js, in one pass: in two, the far side would be lit from below and the sun lost', () => {
   const L = THREE.ShaderLib.lambert, sh = { uniforms: {}, vertexShader: L.vertexShader, fragmentShader: L.fragmentShader }, U = { gSun: { value: 1 }, gFar: { value: 2 } }, m = shadeMaterial(U); m.onBeforeCompile(sh);
   assert.equal(m.forceSinglePass, true); assert.equal(sh.uniforms.gSun, U.gSun); for (const s of ['attribute vec4 spot, tilt', 'vec3 objectNormal = normalize(vec3(tilt.x', 'treeShade(cP)', 'min(1.50, 0.060 + 0.0030 *']) assert.ok(sh.vertexShader.includes(s), s); assert.ok(!sh.vertexShader.includes('PULLED'));
+  // a plant that ducks takes its shadow along, by the plant's own rule and at the plant's own size; a stone never does
+  assert.ok(sh.vertexShader.includes(DUCK_GLSL)); assert.equal(new GroundShade(new THREE.Scene()).U.uSee, SEE_U); const k = /if \(tilt\.w > 0\.0\) gone \*= standing\(spot\.xyz - cameraPosition, spot\.w \* \(tilt\.w > 1\.0 \? ([\d.]+) : ([\d.]+)\)\)/.exec(sh.vertexShader); assert.ok(Math.abs(k[1] * GSHADE.SPRIG.R - 1) < 5e-3 && Math.abs(k[2] * GSHADE.SHRUB.R - 1) < 5e-3);
   assert.throws(() => darkMaterial('x', {}, { pars: '' }, { pars: '', main: '' }).onBeforeCompile({ uniforms: {}, vertexShader: '', fragmentShader: '' }), /not in the shader/);
 });

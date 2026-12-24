@@ -50,7 +50,7 @@ test('it takes over where the drawn grass and the near ground\'s colour end, and
 });
 
 test('the shader does what the twins say, in the ground of every distance', () => {
-  for (const v of [HILL.FROM, HILL.TO, HILL.LEVEL, HILL.LUM, HILL.SAT, HILL.PALE, HILL.WARM, HILL.SIDE]) assert.ok(HILL_MAP.includes(`RAMP(${v[0].toFixed(3)}, ${v[1].toFixed(3)}`), String(v));
+  for (const v of [HILL.FROM, HILL.TO, HILL.LEVEL, HILL.LUM, HILL.SAT, HILL.PALE, HILL.WARM, HILL.SIDE, HILL.SLANT]) assert.ok(HILL_MAP.includes(`RAMP(${v[0].toFixed(3)}, ${v[1].toFixed(3)}`), String(v));
   const src = fs.readFileSync(new URL('../src/world.js', import.meta.url), 'utf8'), i = src.indexOf('${COVER_MAP}'), j = src.indexOf('${HILL_MAP}'); assert.ok(i > 0 && j > i && src.indexOf('${LITTER_MAP}') > j && src.indexOf('${CLIFF_MAP}') > j);
   assert.ok(/img\.data\[k \+ 1\] = Math\.round\(hill\.light\[y \* N \+ x\] \* 255\); img\.data\[k \+ 2\] = Math\.round\(hill\.shrub/.test(src));
   assert.ok(!/detailMap[^;]*\)\.(g|b)\b/.test(src.replace(/HILL_MAP/g, '')), 'nothing else reads the two channels');
@@ -62,4 +62,11 @@ test('across a valley the growth is bigger, so a phone still sees it, with one l
   assert.ok(HILL.OVER[0] > HILL.FROM[1] && HILL.OVER[1] < HILL.TO[0] && HILL.SHARP < 0 && HILL.SHARP > -2);
   const far = HILL_MAP.match(/farK > 0\.0 \? texture2D\(detailMap, vWorldP\.xz \* ([\d.]+), (-[\d.]+)\)\.gb \* farK/); assert.ok(far); assert.ok(Math.abs(1 / Number(far[1]) - HILL.M * HILL.BIG) < 1 && Number(far[2]) === HILL.SHARP);
   const near = HILL_MAP.slice(HILL_MAP.indexOf('if (farK < 1.0) {')); assert.equal((near.match(/texture2D/g) || []).length, 3); assert.equal((HILL_MAP.match(/texture2D/g) || []).length, 4); assert.ok(near.includes('grown += low * (1.0 - farK)'), 'the two hand over: together always one whole');
+});
+
+test('painted growth is gone where the land is seen at a slant, whole where you look down on it, and shrubs stand there instead', async () => {
+  const { SCRUB } = await import('../src/scrub.js'), at = HILL_MAP.match(/hillK \*= RAMP\([\d., ]+dot\(cameraPosition - vWorldP, wn\) \/ camD\);/); assert.ok(at && at.index < HILL_MAP.indexOf('pc *= mix(1.0, 2.0 * grown.x'), 'before it is laid on');
+  const [a, b] = HILL.SLANT, k = (deg) => Math.min(1, Math.max(0, (Math.sin(deg * Math.PI / 180) - a) / (b - a)));
+  assert.equal(k(3), 0); assert.ok(k(8) < 0.2, 'level land ahead'); assert.equal(k(25), 1, 'the far side of a valley');
+  for (const q of ['low', 'medium', 'high']) assert.ok(SCRUB[q].FAR > HILL.FROM[1] + 100, 'they reach well into it');
 });

@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
-import { Scrub, SCRUB, CHUNK, FADE, scrubChunk, scrubGeometry, scrubMaterial } from '../src/scrub.js';
+import { Scrub, SCRUB, CHUNK, FADE, THIN, BIG, scrubChunk, scrubGeometry, scrubMaterial } from '../src/scrub.js';
 import { plantUnder, sageColor, shrubColor, UNDER, PLANT, C } from '../src/understory.js';
 import { Grass, STEPPE } from '../src/grass.js';
 import { dirtTint, SOIL } from '../src/soil.js';
@@ -18,7 +18,7 @@ test('the far shrubs are the near ones: the same spots, sizes and colours, on th
     for (let i = -4; i < 4; i++) for (let j = -4; j < 4; j++) { const p = plantUnder(view(), i, j, S); for (const s of list(p.shrubs, 6)) near.add(s); for (let k = 0; k < p.shrubs.length; k += 6) size.set(`${p.shrubs[k].toFixed(2)} ${p.shrubs[k + 2].toFixed(2)}`, p.shrubs[k + 3]); }
     for (let i = -2; i < 2; i++) for (let j = -2; j < 2; j++) {
       const c = scrubChunk(view(), i, j, S); for (const s of list(c.at, 4)) far.add(s); n += c.n;
-      for (let k = 0; k < c.n; k++) { const [x, y, z, s] = c.at.subarray(k * 4, k * 4 + 4); assert.ok(Math.abs(y - (900 + x * 0.1 - 0.08)) < 1e-3); assert.ok(Math.abs(x) - 0.8 >= PLANT.TRAIL_GAP - 1e-3); assert.ok(!(x > 40 && x < 60)); assert.equal(s, size.get(`${x.toFixed(2)} ${z.toFixed(2)}`)); assert.equal(Math.abs(c.look[k * 4 + 3]), 1); }
+      for (let k = 0; k < c.n; k++) { const [x, y, z, s] = c.at.subarray(k * 4, k * 4 + 4); assert.ok(Math.abs(y - (900 + x * 0.1 - 0.08)) < 1e-3); assert.ok(Math.abs(x) - 0.8 >= PLANT.TRAIL_GAP - 1e-3); assert.ok(!(x > 40 && x < 60)); assert.equal(Math.abs(s), size.get(`${x.toFixed(2)} ${z.toFixed(2)}`)); assert.equal(Math.abs(c.look[k * 4 + 3]), 1); }
     }
     assert.deepEqual([...far].sort(), [...near].sort(), q); assert.ok(n > 300);
   }
@@ -30,7 +30,7 @@ test('round the rider: only the ring past the near shrubs, only what is in view,
     const s = new THREE.Scene(), W = new Scrub(s), cam = new THREE.PerspectiveCamera(70, 0.5); cam.position.set(300, 901, 0); cam.updateMatrixWorld(); W.setQuality(q);
     const wood = { ...world(0), canopyAt: () => 0.8 }; W.update(wood, 300, 0, 1e9, cam); assert.ok(!W.mesh.visible && W.mesh.geometry.instanceCount === 0); W.reset();
     W.update(world(), 300, 0, 1e9, cam); const g = W.mesh.geometry, at = g.attributes.at.array; assert.ok(W.mesh.visible && g.instanceCount > 60 && g.instanceCount <= SCRUB[q].MAX, `${q}: ${g.instanceCount}`);
-    for (let i = 0; i < g.instanceCount; i++) { const dx = at[i * 4] - 300, dz = at[i * 4 + 2], d = Math.hypot(dx, dz); assert.ok(d >= UNDER[q].R - 11.01 && d <= SCRUB[q].R + 3.01); assert.ok(dz < 12, 'behind the camera'); }
+    for (let i = 0; i < g.instanceCount; i++) { const dx = at[i * 4] - 300, dz = at[i * 4 + 2], d = Math.hypot(dx, dz); assert.ok(d >= UNDER[q].R - 11.01 && d <= (at[i * 4 + 3] < 0 ? SCRUB[q].FAR : SCRUB[q].R) + 3.01); assert.ok(dz < 12, 'behind the camera'); }
     W.update(world(), 300, 0, 1e9, null); assert.ok(g.instanceCount <= SCRUB[q].MAX);
     if (q === 'low') { const all = g.instanceCount, area = Math.PI * (SCRUB.low.R ** 2 - 22 ** 2); assert.ok(all === SCRUB.low.MAX || Math.abs(all / area * UNDER.low.S ** 2 - PLANT.SAGE / 2) < 0.06, `${all}`); assert.ok(g.index.count / 3 * 1400 < 25000, 'triangles'); }
     W.reset(); W.update(wood, 300, 0, 1e9, cam); assert.equal(W.mesh.visible, false); W.setQuality('off'); assert.equal(s.children.length, 0);
@@ -38,9 +38,11 @@ test('round the rider: only the ring past the near shrubs, only what is in view,
 });
 
 test('one comes up as the other goes down, and the far edge never shows', () => {
-  const sh = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader }, U = { value: new THREE.Vector2(30, 130) }; scrubMaterial(U).onBeforeCompile(sh);
-  const e = /float size = at\.w \* clamp\((.*?), 0\.0, 1\.0\) \* clamp\((.*?), 0\.0, 1\.0\);/.exec(sh.vertexShader), cl = (v) => Math.min(1, Math.max(0, v)), f = new Function('camD', 'scrubR', `return [${e[1]}, ${e[2]}]`);
-  for (let d = 0; d < 140; d += 0.5) { const [a, b] = f(d, { x: 30, y: 130 }).map(cl), near = cl((30 - d) / 8); if (d <= 100) assert.ok(Math.abs(near + a * b - 1) < 1e-9, `${d}`); if (d >= 130) assert.equal(a * b, 0); }
+  const sh = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader }, U = { value: new THREE.Vector3(30, 130, 300) }; scrubMaterial(U).onBeforeCompile(sh);
+  const e = /float size = abs\(at\.w\) \* clamp\((.*?), 0\.0, 1\.0\) \* clamp\((.*?), 0\.0, 1\.0\);/.exec(sh.vertexShader), cl = (v) => Math.min(1, Math.max(0, v)), f = new Function('camD', 'scrubR', `const at = { w: scrubR.w }; return [${e[1]}, ${e[2]}]`);
+  for (let d = 0; d < 140; d += 0.5) { const [a, b] = f(d, { x: 30, y: 130, z: 300, w: 1 }).map(cl), near = cl((30 - d) / 8); if (d <= 100) assert.ok(Math.abs(near + a * b - 1) < 1e-9, `${d}`); if (d >= 130) assert.equal(a * b, 0); }
+  for (let d = 30; d < 310; d += 0.5) { const b = cl(f(d, { x: 30, y: 130, z: 300, w: -1 })[1]); if (d <= 275) assert.equal(b, 1); if (d >= 300) assert.equal(b, 0); }   // those that stand on
+  assert.ok(sh.vertexShader.includes(`if (at.w < 0.0) size *= 1.0 + ${(BIG - 1).toFixed(2)} * smoothstep(`));
   assert.equal(FADE, 25); assert.equal(CHUNK % C, 0); assert.ok(!sh.fragmentShader.includes('#include <color_fragment>'));
 });
 
@@ -67,6 +69,15 @@ test('between the shrubs most of the ground is bare: a third of the grass', () =
 test('on open slopes that are no desert the far shrubs are the near ones too, in the same greens', () => {
   const S = UNDER.low.S, v = view(0, { bareAt: () => 0.8 }), near = new Map(); let n = 0;
   for (let i = -4; i < 4; i++) for (let j = -4; j < 4; j++) { const p = plantUnder(v, i, j, S).shrubs; for (let k = 0; k < p.length; k += 6) near.set(`${p[k].toFixed(2)} ${p[k + 2].toFixed(2)}`, p.subarray(k, k + 6)); }
-  for (let i = -2; i < 2; i++) for (let j = -2; j < 2; j++) { const c = scrubChunk(v, i, j, S); n += c.n; for (let k = 0; k < c.n; k++) { const p = near.get(`${c.at[k * 4].toFixed(2)} ${c.at[k * 4 + 2].toFixed(2)}`); assert.ok(p && p[5] < 1); assert.equal(p[3], c.at[k * 4 + 3]); const g = shrubColor(p[5]); assert.ok(Math.abs(c.look[k * 4 + 1] / c.look[k * 4] - (0.142 * g[1]) / (0.105 * g[0])) < 1e-3); } }
+  for (let i = -2; i < 2; i++) for (let j = -2; j < 2; j++) { const c = scrubChunk(v, i, j, S); n += c.n; for (let k = 0; k < c.n; k++) { const p = near.get(`${c.at[k * 4].toFixed(2)} ${c.at[k * 4 + 2].toFixed(2)}`); assert.ok(p && p[5] < 1); assert.equal(p[3], Math.abs(c.at[k * 4 + 3])); const g = shrubColor(p[5]); assert.ok(Math.abs(c.look[k * 4 + 1] / c.look[k * 4] - (0.142 * g[1]) / (0.105 * g[0])) < 1e-3); } }
   assert.equal(n, near.size); assert.ok(n > 100);
+});
+
+test('past the others one shrub in THIN stands on, spread evenly over the land, and no far square is gone through for the rest', () => {
+  const c = scrubChunk(view(), 3, 3, UNDER.low.S); assert.equal(c.far, Math.ceil(c.n / THIN)); for (let i = 0; i < c.n; i++) assert.equal(c.at[i * 4 + 3] < 0, i < c.far, 'those first, marked by their sign');
+  // in each quarter of a square about a quarter of them, over many squares
+  const q = [0, 0, 0, 0]; for (let i = -12; i < 0; i++) for (let j = -12; j < 0; j++) { const k = scrubChunk(view(), i, j, UNDER.low.S); for (let a = 0; a < k.far; a++) q[(k.at[a * 4] - i * CHUNK > CHUNK / 2 ? 1 : 0) + (k.at[a * 4 + 2] - j * CHUNK > CHUNK / 2 ? 2 : 0)]++; }
+  const all = q.reduce((a, b) => a + b); for (const v of q) assert.ok(Math.abs(v / all - 0.25) < 0.05, `${q}`);
+  const W = new Scrub(new THREE.Scene()); W.setQuality('low'); W.update(world(), -600, 0, 1e9, null); const g = W.mesh.geometry, at = g.attributes.at.array; let past = 0; for (let i = 0; i < g.instanceCount; i++) if (Math.hypot(at[i * 4] + 600, at[i * 4 + 2]) > SCRUB.low.R + 4) { past++; assert.ok(at[i * 4 + 3] < 0); }
+  const cam = new THREE.PerspectiveCamera(70, 0.5); cam.position.set(-600, 901, 0); cam.updateMatrixWorld(); W.reset(); W.update(world(), -600, 0, 1e9, cam); let far = 0; for (let i = 0; i < g.instanceCount; i++) far = Math.max(far, Math.hypot(at[i * 4] + 600, at[i * 4 + 2])); assert.ok(g.instanceCount < SCRUB.low.MAX && far > SCRUB.low.FAR - 25, `in view there is room for all of them: ${g.instanceCount}, ${far}`);
 });

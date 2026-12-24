@@ -20,6 +20,7 @@ export const HILL = {
   PALE: [0.3, 0.5], BURNT: 0.9,           // (but ground so pale that the photo lost its colour has some)
   WARM: [0.92, 1.0],      // red over blue: nothing grows on water and snow
   SIDE: [0.15, 0.24],     // steeper than this (the sine) the growth is laid on from the side: it stands up, as shrubs do
+  SLANT: [0.1, 0.38],     // the sine at which the land is seen: painted growth lies flat, and at a slant it smears along the slope as if in motion; there the standing shrubs do it (src/scrub.js)
   SHRUBS: 760, SUN: [-0.57, 0.82],                   // to a tile; which way (x, z) the light comes from
 };
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
@@ -83,6 +84,7 @@ export const HILL_MAP = `
     if (side * east > 0.0) low += texture2D(detailMap, vWorldP.zy * ${(1 / HILL.M).toFixed(6)}).gb * (side * east);
     grown += low * (1.0 - farK);
     }
+    hillK *= RAMP(${f(HILL.SLANT[0])}, ${f(HILL.SLANT[1])}, dot(cameraPosition - vWorldP, wn) / camD);
     pc *= mix(1.0, 2.0 * grown.x, ${f(HILL.K)} * hillK);
     diffuseColor.rgb = mix(pc, dot(pc, vec3(0.3, 0.59, 0.11)) * ${v3(HILL.SHRUB)}, ${f(HILL.GREEN)} * hillK * grown.y);
   }

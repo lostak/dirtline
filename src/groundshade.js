@@ -5,7 +5,8 @@
 // (darkMaterial, src/castshade.js).
 import * as THREE from '../vendor/three.module.min.js';
 import { darkMaterial, CAST } from './castshade.js';
-import { UNDER, BUSHY } from './understory.js';
+import { UNDER, BUSHY, DUCK_GLSL } from './understory.js';
+import { SEE_U } from './foliage.js';
 import { PULL } from './rocks.js';
 
 // R: how far from the eye (m), MAX: how many at most
@@ -26,9 +27,9 @@ const MAIN = `
   float d = length(vec2(vSpot.x - t, vSpot.y)) + rag;
   hit = vFar.x * (1.0 - smoothstep(vSpot.w > 0.0 ? 0.62 : 0.82, 1.0, d));
   sky = 1.0 - ${f(GSHADE.SKY)} * vFar.y * (1.0 - smoothstep(0.5, ${f(GSHADE.WIDE)}, length(vSpot.xy)));`;
-export const shadeMaterial = (U) => darkMaterial('dirtline-gshade2', U, {
+export const shadeMaterial = (U) => darkMaterial('dirtline-gshade3', U, {
   // spot: x, y, z, half width; tilt: how the ground falls per m along x and z, the height that throws, 0 stone / 0..1 leafy / 1..2 a sprig
-  pars: 'attribute vec4 spot, tilt; uniform vec4 gSun; uniform vec2 gFar; varying vec4 vSpot; varying vec2 vFar;',
+  pars: 'attribute vec4 spot, tilt; uniform vec4 gSun; uniform vec2 gFar; varying vec4 vSpot; varying vec2 vFar;' + DUCK_GLSL,
   // as much nearer the eye as the stones are: a stone's foot still stands before its shadow
   pull: `min(${f(PULL[2])}, ${f(PULL[0], 3)} + ${f(PULL[1], 4)} * dot(mvPosition.xyz, mvPosition.xyz))`,
   normal: 'vec3 objectNormal = normalize(vec3(tilt.x, 1.0, tilt.y));',
@@ -40,11 +41,12 @@ export const shadeMaterial = (U) => darkMaterial('dirtline-gshade2', U, {
     vec3 transformed = vec3(spot.x + off.x, spot.y - dot(tilt.xy, off), spot.z + off.y);
     vec2 far = tilt.w > 1.0 ? vec2(${f(GSHADE.SPRIG.REACH)}, ${f(GSHADE.SPRIG.FADE)}) : gFar;
     float gone = 1.0 - smoothstep(far.x - far.y, far.x, distance(cameraPosition.xz, spot.xz));
+    if (tilt.w > 0.0) gone *= standing(spot.xyz - cameraPosition, spot.w * (tilt.w > 1.0 ? ${f(1 / GSHADE.SPRIG.R)} : ${f(1 / GSHADE.SHRUB.R)}));   // a plant that sinks out of the camera's way takes its shadow along
     vSpot = vec4(al / spot.w, ac / spot.w, len / spot.w, tilt.w); vFar = vec2(gSun.w * gone, gone);`,
 }, { pars: 'varying vec4 vSpot; varying vec2 vFar;', main: MAIN });
 
 export class GroundShade {
-  constructor(scene) { this.scene = scene; this.q = null; this.mesh = null; this.U = { gSun: { value: new THREE.Vector4() }, gFar: { value: new THREE.Vector2() } }; this.cx = this.cz = Infinity; this.seen = ''; }
+  constructor(scene) { this.scene = scene; this.q = null; this.mesh = null; this.U = { gSun: { value: new THREE.Vector4() }, gFar: { value: new THREE.Vector2() }, uSee: SEE_U }; this.cx = this.cz = Infinity; this.seen = ''; }
   setQuality(name) {
     const q = GSHADE[name] || null; if (q === this.q) return;
     if (this.mesh) { this.scene.remove(this.mesh); this.mesh.geometry.dispose(); this.mesh.material.dispose(); this.mesh = null; }
@@ -62,20 +64,20 @@ export class GroundShade {
     const l = Math.hypot(sun.x, sun.z) || 1, up = Math.max(0, Math.min(1, (sun.y - CAST.SUN[0]) / (CAST.SUN[1] - CAST.SUN[0])));
     this.U.gSun.value.set(sun.x / l, sun.z / l, Math.min(GSHADE.RUN, l / Math.max(0.05, sun.y)), up * sharp);
     // gathered again when the eye has moved on, or something came up that was not there
-    const seen = `${stones ? stones.turn : 0},${near.chunks.size},${far.chunks.size},${low ? low.chunks.size : 0}`;
+    const seen = `${stones ? stones.turn : 0},${near.chunks.size},${far.close ?? far.chunks.size},${low ? low.chunks.size : 0}`;
     if ((x - this.cx) ** 2 + (z - this.cz) ** 2 < GSHADE.MOVE ** 2 && seen === this.seen) return;
     this.cx = x; this.cz = z; this.seen = seen;
     const { R, MAX } = this.q, S = this.mesh.geometry.attributes.spot, T = this.mesh.geometry.attributes.tilt, mid = Math.min(UNDER[this.name].R - 4, R); let n = 0;
     const put = (px, py, pz, r, fx, fz, h, leaf) => { if (n >= MAX) return; S.setXYZW(n, px, py, pz, r); T.setXYZW(n, Math.max(-1.2, Math.min(1.2, fx)), Math.max(-1.2, Math.min(1.2, fz)), h, leaf); n++; };
     if (stones) for (const s of stones.lying) put(s.x, s.y, s.z, s.r, s.fx, s.fz, s.h, 0);
     for (const [set, a0, a1, w, k] of [[near, 0, mid, 6, 'shrubs'], [far, mid, R, 4, 'at']]) for (const ch of set.chunks.values()) {
-      const A = ch[k]; if (!A || !A.length) continue;
+      const A = ch[k]; if (!A || !A.length || Math.hypot(ch.mx - x, ch.mz - z) > a1 + 24) continue;   // (24: from the middle of a square of the far ones to its corner)
       // how the ground lies under each, worked out once
       const lie = ch.lie ||= new Float32Array(A.length / w * 2).fill(NaN);
       for (let i = 0, j = 0; i < A.length && n < MAX; i += w, j += 2) {
         const px = A[i], pz = A[i + 2], d = Math.hypot(px - x, pz - z); if (d < a0 || d >= a1) continue;
         if (lie[j] !== lie[j]) { const y = ground(px, pz); lie[j] = (y - ground(px + 0.6, pz)) / 0.6; lie[j + 1] = (y - ground(px, pz + 0.6)) / 0.6; }
-        const sc = A[i + 3] * (w === 6 && A[i + 5] >= 1 ? BUSHY : 1); put(px, A[i + 1] + (w === 4 ? 0.08 : 0), pz, sc * GSHADE.SHRUB.R, lie[j], lie[j + 1], sc * GSHADE.SHRUB.H, 0.05 + 0.95 * Math.abs((px * 0.37 + pz * 0.71) % 1));
+        const sc = Math.abs(A[i + 3]) * (w === 6 && A[i + 5] >= 1 ? BUSHY : 1); put(px, A[i + 1] + (w === 4 ? 0.08 : 0), pz, sc * GSHADE.SHRUB.R, lie[j], lie[j + 1], sc * GSHADE.SHRUB.H, 0.05 + 0.95 * Math.abs((px * 0.37 + pz * 0.71) % 1));
       }
     }
     const G = GSHADE.SPRIG, reach = G.REACH + GSHADE.MOVE; if (low) for (const ch of low.chunks.values()) for (let i = 0, A = ch.sprigs; i < A.length; i += 8) {
