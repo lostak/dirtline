@@ -15,7 +15,7 @@ import { paintCards } from './farpaint.js';
 import { paintTar } from './tarpaint.js';
 import { paintRibs } from './ribs-paint.js';
 import { paintFloor } from './floor-paint.js';
-import { foliageLevels } from './foliage-paint.js';
+import { foliageSteps } from './foliage-paint.js';
 import { meltSnow, landUnder, snowShare } from './melt.js';
 import { tileKey, pxToLat, pxToLon } from './geo.js';
 import { bakedImage, drawCuts, fetchTimeout } from './loader.js';
@@ -45,6 +45,8 @@ const storeFor = (z, frame) => {
   return s;
 };
 
+let painting = Promise.resolve();
+const breath = () => new Promise((r) => setTimeout(r));   // messages that came meanwhile go first
 async function fetchBitmap(url, ms) {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), ms);
@@ -104,7 +106,9 @@ self.onmessage = async (e) => {
     } else if (m.kind === 'clouds') {
       const px = paintPuffs(), veil = paintVeil(); self.postMessage({ id: m.id, ok: true, px, veil }, [px.buffer, veil.buffer]);
     } else if (m.kind === 'leaves') {
-      leaves = foliageLevels(m.pines, leaves, m.desert); const levels = leaves.map((l) => ({ ...l, data: l.data.slice() }));   // (kept: the next kind of conifer is painted over it)
+      // (a piece at a time, and one kind after another: a ride's ground must not wait for them)
+      await (painting = painting.then(async () => { const it = foliageSteps(m.pines, leaves, m.desert); let r = it.next(); while (!r.done) { await breath(); r = it.next(); } leaves = r.value; }));
+      const levels = leaves.map((l) => ({ ...l, data: l.data.slice() }));   // (kept: the next kind of conifer is painted over it)
       self.postMessage({ id: m.id, ok: true, levels }, levels.map((l) => l.data.buffer));
     } else if (m.kind === 'floor') {
       const px = paintFloor(); self.postMessage({ id: m.id, ok: true, px }, [px.buffer]);

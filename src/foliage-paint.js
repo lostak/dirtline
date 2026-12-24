@@ -235,13 +235,17 @@ function bleed(px, n, [x0, y0, x1, y1]) {
 // The levels: [{ width, height, data }], each half the last, alpha scaled part by part to the cover of the first. pines: with
 // their needles in the last part, else the spruce's crown. from: the other kind's levels, so that only that part is painted
 // desert: with a juniper's scaly sprays where the leaves are
-export function foliageLevels(pines = false, from = null, desert = false) {
+export function foliageLevels(...a) { const it = foliageSteps(...a); let r; do r = it.next(); while (!r.done); return r.value; }
+// ... a piece at a time: in the tile worker the ground of a ride about to start goes between them
+export function* foliageSteps(pines = false, from = null, desert = false) {
   const n = FOL.SIZE, P = new Paint(n), R = regions(n), parts = from ? (!!from.desert === desert ? [3] : [1, 3]) : [0, 1, 2, 3];
-  if (from) { P.px.set(from[0].data); for (const [x0, y0, x1, y1] of parts.map((i) => R[i])) for (let y = y0; y < y1; y++) P.px.fill(0, (y * n + x0) * 4, (y * n + x1) * 4); } else common(P, n, R);
-  if (parts.includes(1)) { P.box = R[1]; (desert ? scaleSpray : spray)(P, n * 0.25, n * 0.75, n * 0.238, 1); }
+  if (from) { P.px.set(from[0].data); for (const [x0, y0, x1, y1] of parts.map((i) => R[i])) for (let y = y0; y < y1; y++) P.px.fill(0, (y * n + x0) * 4, (y * n + x1) * 4); } else yield* common(P, n, R);
+  yield;
+  if (parts.includes(1)) { P.box = R[1]; (desert ? scaleSpray : spray)(P, n * 0.25, n * 0.75, n * 0.238, 1); yield; }
   P.box = R[3];
   if (pines) { P.box = [n * 0.75, n * 0.5, n, n * 0.75]; burst(P, n * 0.875, n * 0.625, n * 0.114, 0); P.box = [n * 0.75, n * 0.75, n, n]; pinetop(P, ...P.box); } else sprucetop(P, ...P.box);
-  for (const i of parts) bleed(P.px, n, R[i]);
+  yield;
+  for (const i of parts) { bleed(P.px, n, R[i]); yield; }
   const want = R.map((r) => coverOf(P.px, n, r)), out = [{ width: n, height: n, data: P.px }];
   let src = P.px, sn = n;
   for (let l = 1; l < FOL.LEVELS; l++) {
@@ -256,6 +260,7 @@ export function foliageLevels(pines = false, from = null, desert = false) {
       // the next level is averaged from the plain alpha; this one is drawn with its cover put right
       let lo = 0.25, hi = 8; for (let k = 0; k < 14; k++) { const mid = (lo + hi) / 2; if (coverOf(d, m, rs[i], mid) < want[i]) lo = mid; else hi = mid; }
       for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const k = (y * m + x) * 4 + 3; d[k] = Math.min(255, d[k] * hi); }
+      yield;
     }
     out.push({ width: m, height: m, data: d });
     src = plain; sn = m;
@@ -263,16 +268,16 @@ export function foliageLevels(pines = false, from = null, desert = false) {
   return Object.assign(out, { desert });
 }
 // what every park's texture has: the boughs and the fern
-function common(P, n, R) {
+function* common(P, n, R) {
   // the strip: a dim understorey of boughs (seen between the front ones), then the front row
   // near the trunk the boughs overlap into a solid dark mass, ragged where it ends
   P.box = R[0]; P.wrap = true;
   for (let y = 0; y < n * 0.17; y++) for (let x = 0; x < n; x++) { const k = (y * n + x) * 4; P.px[k] = 36; P.px[k + 1] = 0; P.px[k + 2] = 128; P.px[k + 3] = 255; }
   for (let i = 0; i < 520; i++) { const x = hash(i, 24) * n, y = n * (0.02 + 0.2 * hash(i, 25)), a = (hash(i, 26) - 0.5) * 2.2, l = 14 + 20 * hash(i, 27); P.blade(x, y, x + Math.sin(a) * l, y + Math.cos(a) * l, 2.6, 0.8, 0.16 + 0.14 * hash(i, 28), 0, 0.5 + a * 0.2); }
   const w = n / FOL.BOUGHS, H = n / 2;
-  for (let i = 0; i < FOL.BOUGHS; i++) bough(P, (i + 0.98) * w, -8, H * (0.76 + hash(i, 1) * 0.1), w * 0.5, 50 + i);
+  for (let i = 0; i < FOL.BOUGHS; i++) { bough(P, (i + 0.98) * w, -8, H * (0.76 + hash(i, 1) * 0.1), w * 0.5, 50 + i); yield; }
   for (let y = 0; y < H; y++) for (let x = 0; x < n; x++) P.px[(y * n + x) * 4] *= 0.66;   // the back row is in the front one's shade
-  for (let i = 0; i < FOL.BOUGHS; i++) bough(P, (i + 0.42 + hash(i, 2) * 0.16) * w, -8, H * (0.88 + hash(i, 1) * 0.1), w * 0.52, i);
+  for (let i = 0; i < FOL.BOUGHS; i++) { bough(P, (i + 0.42 + hash(i, 2) * 0.16) * w, -8, H * (0.88 + hash(i, 1) * 0.1), w * 0.52, i); yield; }
   P.wrap = false;
   P.box = [n * 0.5, n / 2, n * 0.75, n]; frond(P, n * 0.625, n / 2 + 1, n - 4, n * 0.115, 0);
 }

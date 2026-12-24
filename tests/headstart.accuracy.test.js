@@ -7,6 +7,7 @@ import { Loader, TERRAIN_URL, tileUrl } from '../src/loader.js';
 import { makeFrame, tileAt } from '../src/geo.js';
 import { thinRun } from '../src/lod.js';
 import { FEATURED } from '../src/spots.js';
+import { foliageLevels, foliageSteps } from '../src/foliage-paint.js';
 
 test('the tiles sent for ahead are the ones the start waits on, its own first', () => {
   for (const [lat, lon] of [[50.1005, -122.9555], [-41.14, 147.77], [38.57, -109.55], [0.001, 0.001]]) {
@@ -61,4 +62,11 @@ test('a trail thinned for its ribbon asks for each height on its line once, and 
     let a = 0, b = 0; const was = plain(pts, (x, z) => (a++, h(x, z)), opt), now = thinRun(pts, (x, z) => (b++, h(x, z)), opt);
     assert.deepEqual(now, was); assert.ok(b < a, `${b} looks at the ground, not ${a}`);
   }
+});
+
+test('the leaves are painted a piece at a time, so the ground of a return visit, here at once, never waits behind them', () => {
+  const it = foliageSteps(), times = []; let r, t = performance.now(); do { r = it.next(); const n = performance.now(); times.push(n - t); t = n; } while (!r.done);
+  const all = times.reduce((a, b) => a + b, 0); assert.ok(times.length > 25 && Math.max(...times) < all * 0.3, `${times.length} pieces, the longest ${Math.max(...times).toFixed(0)} of ${all.toFixed(0)} ms`);
+  const L = foliageLevels(); r.value.forEach((l, i) => assert.deepEqual(l.data, L[i].data));
+  assert.match(readFileSync(new URL('../src/tiles.worker.js', import.meta.url), 'utf8'), /while \(!r\.done\) \{ await breath\(\); r = it\.next\(\); \}/);
 });
