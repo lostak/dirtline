@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { CROWD, planCrowd, settle, roomFor, watch, neckOf, folkMaterial, PER, Crowd } from '../src/crowd.js';
-import { POSES, STRIDE, MM, packFolk, unpackFolk } from '../src/folk.js';
+import { POSES, RIDE, STRIDE, MM, packFolk, unpackFolk } from '../src/folk.js';
 import { CALL, callGain } from '../src/sound.js';
 
 const near = (a, b, e, m) => assert.ok(Math.abs(a - b) <= e, `${m || ''} ${a} vs ${b}`), angle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -58,8 +58,8 @@ test('they step out of the way of a wheel, and back', () => {
 
 const bytes = readFileSync(new URL('../data/folk.bin', import.meta.url)), F = unpackFolk(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length));
 test('the bodies: whole, the right size, on the ground, light enough for a phone', () => {
-  assert.equal(F.length, POSES.length * 2); assert.ok(bytes.length < 9e5);
-  F.forEach((g, i) => {
+  assert.equal(F.length, POSES.length * 2 + 1); assert.ok(bytes.length < 9.6e5);
+  F.slice(0, RIDE).forEach((g, i) => {
     const pose = POSES[i % 3], far = i >= 3, box = (P) => { const lo = [9, 9, 9], hi = [-9, -9, -9]; for (let k = 0; k < g.n * 3; k++) { lo[k % 3] = Math.min(lo[k % 3], P[k]); hi[k % 3] = Math.max(hi[k % 3], P[k]); } return { lo, hi }; };
     const T = g.index.length / 3; assert.ok(T < (far ? 2600 : 7500) && T > 1000, `${pose}: ${T} triangles`); assert.ok(g.index.every((k) => k < g.n));
     const a = box(g.position), b = box(g.cheer); near(a.hi[1], pose === 'sit' ? 1.05 : pose === 'film' ? 1.95 : 1.8, 0.12, `${pose} height`); assert.ok(b.hi[1] > a.hi[1] + 0.12, 'arms up'); assert.ok(a.lo[1] > -0.2 && a.lo[1] < 0.08 && b.lo[1] > -0.2, 'on the ground');
@@ -69,6 +69,13 @@ test('the bodies: whole, the right size, on the ground, light enough for a phone
     // its bike lies or stands where its shadow is drawn
     let x = 0, z = 0, n = 0; for (let k = 0; k < g.n; k++) if (g.part[k * 4] === 2) { x += g.position[k * 3]; z += g.position[k * 3 + 2]; n++; } const S = CROWD.SHADE[pose]; if (pose === 'astride') near(x / n, 0, 0.05); else assert.ok(Math.hypot(x / n - S[1][0], z / n - S[1][1]) < 0.2, `${pose} bike at ${x / n}, ${z / n}`);
   });
+});
+
+test('somebody riding past: one light shape, upright and crouched, wheels on the ground and feet on the pedals', () => {
+  const g = F[RIDE], T = g.index.length / 3; assert.ok(T > 1000 && T < 5200, `${T} triangles`); assert.ok(g.index.every((k) => k < g.n));
+  const lo = [9, 9, 9], hi = [-9, -9, -9], wheels = []; let top = -9; for (let k = 0; k < g.n; k++) { for (let i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], g.position[k * 3 + i]); hi[i] = Math.max(hi[i], g.position[k * 3 + i]); } top = Math.max(top, g.cheer[k * 3 + 1]); if (g.position[k * 3 + 1] < 0.1) wheels.push(g.position[k * 3 + 2]); }
+  near(lo[1], 0, 0.06, 'on the ground'); near(hi[1], 1.7, 0.2, 'their height'); assert.ok(hi[0] - lo[0] < 1 && hi[2] - lo[2] < 2.1 && hi[2] - lo[2] > 1.6, 'no stray stick: as wide as the bar, as long as the bike');
+  assert.ok(top < hi[1] - 0.05, 'lower when crouched'); near(Math.max(...wheels) - Math.min(...wheels), 1.18 + 0.5, 0.1, 'both wheels, a wheelbase apart');
 });
 
 test('the file: what is packed comes out again', () => {

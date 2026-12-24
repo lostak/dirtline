@@ -189,7 +189,7 @@ test('the turf on a jump is the ground round it, and comes in with the photo', a
 test('the trail ribbon hands over to the built dirt: solid on the ground, gone by JUMP.RIB up a jump', async () => {
   const { World, JUMP } = await import('../src/world.js');
   const w = Object.create(World.prototype);
-  w.terrain = { base: () => 10, ground: () => 10 }; w.features = { height: (x) => Math.max(0, x) };   // a ramp rising along +x
+  w.terrain = { base: () => 10, ground: () => 10, built: (x) => Math.max(0, x) }; w.features = { height: (x) => Math.max(0, x) };   // a ramp rising along +x
   const [from, to] = JUMP.RIB; assert.ok(from >= JUMP.FOOT[1], 'not before the ragged foot of the jump is whole dirt: grass showed through both');
   const pts = [-1, 0, from, (from + to) / 2, to, 1].map((x) => ({ x, z: 0, s: x })), col = [];
   for (const far of [false, true]) {

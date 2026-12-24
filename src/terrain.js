@@ -49,8 +49,10 @@ export class Terrain {
   height(x, z) {
     const b = this.base(x, z);
     if (this.bridges) { const y = this.bridges.at(x, z, b); if (y != null) return y; }   // on a bridge deck or its ramps
-    return b + (this.features ? this.features.height(x, z) : 0) + (this.detail ? this.detail.height(x, z) : 0);
+    return b + this.built(x, z) + (this.detail ? this.detail.height(x, z) : 0);
   }
+  // how high the jumps, rollers and berms are there, over base
+  built(x, z) { return this.features ? this.features.height(x, z, (this.baseFn ||= (a, b) => this.base(a, b)), this.epoch || 0) : 0; }
   normal(x, z, e = 0.6) {
     const hx = this.height(x + e, z) - this.height(x - e, z);
     const hz = this.height(x, z + e) - this.height(x, z - e);
@@ -68,7 +70,9 @@ export class TestTerrain {
   height(x, z) {
     const b = this.base(x, z);
     if (this.bridges) { const y = this.bridges.at(x, z, b); if (y != null) return y; }   // on a bridge deck or its ramps
-    return b + (this.features ? this.features.height(x, z) : 0) + (this.detail ? this.detail.height(x, z) : 0);
+    return b + this.built(x, z) + (this.detail ? this.detail.height(x, z) : 0);
   }
+  // how high the jumps, rollers and berms are there, over base
+  built(x, z) { return this.features ? this.features.height(x, z, (this.baseFn ||= (a, b) => this.base(a, b)), this.epoch || 0) : 0; }
   normal(x, z, e = 0.6) { return Terrain.prototype.normal.call(this, x, z, e); }
 }

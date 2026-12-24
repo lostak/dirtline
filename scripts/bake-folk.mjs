@@ -3,9 +3,9 @@
 // src/model.js, body.js or bikeparts.js change how a rider looks. Writes data/folk.bin; src/folk.js reads it.
 import fs from 'node:fs';
 import * as THREE from '../vendor/three.module.min.js';
-import { buildRider, poseFallen, RIDER_LIGHTS } from '../src/model.js';
+import { buildRider, poseRider, poseFallen, RIDER_LIGHTS } from '../src/model.js';
 import { ik, ARM, THIGH, SHIN } from '../src/body.js';
-import { packFolk, POSES } from '../src/folk.js';
+import { packFolk, POSES, RIDE } from '../src/folk.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z), S = [1, -1];
 const FRAME = [V(0, 0.37, -0.59), V(0, 0.37, 0.59), V(0.34, 1.036, -0.45), V(-0.34, 1.036, -0.45), V(0, 0.93, 0.27)];   // axles, bar ends, saddle, as the bike stands
@@ -36,6 +36,7 @@ const JERSEY = 1, BIKE = 2, HELMET = 3;
 function bake([rest, cheer], phone, CELL) {
   const model = buildRider({ frameColor: '#ffffff', jersey: '#ffffff', helmet: '#ffffff' }), u = model.userData, two = [];
   const inBike = new Set(), inHead = new Set(u.head.children); u.bike.traverse((o) => inBike.add(o));
+  poseRider(model, { crank: Math.PI / 2 });   // (feet level: this puts the cranks and pedals on)
   for (const P of [rest, cheer]) {
     poseFallen(model, points(P), [0, 0, 0], 0, 0.4); model.updateMatrixWorld(true);
     const verts = []; let o = 0;
@@ -74,7 +75,11 @@ function bake([rest, cheer], phone, CELL) {
   if (phone) for (const [q, nrm] of [[[[-1, -1], [1, -1], [1, 1], [-1, 1]], 1], [[[1, -1], [-1, -1], [-1, 1], [1, 1]], -1]]) { const o = V2.length, [x, y, z] = phone; for (const [a, b] of q) { const p = [x + a * 0.077, y + b * 0.037, z + nrm * 0.004]; V2.push({ p, q: p, n: [0, 0, nrm], m: [0, 0, nrm], c: nrm > 0 ? [0.35, 0.42, 0.5] : [0.02, 0.02, 0.024], tint: 0, head: 0 }); } idx.push(o, o + 1, o + 2, o, o + 2, o + 3); }
   return { verts: V2, idx };
 }
+// riding: feet level on the pedals, upright and then crouched
+const level = [[0.14, 0.49, 0.03], [-0.14, 0.49, 0.37]], hold = [[0.34, 1.036, -0.45], [-0.34, 1.036, -0.45]];
+bodies.ride = [{ hip: [0, 0.98, 0.2], chest: [0, 1.3, -0.22], feet: level, hands: hold, elbows: [0.75, -0.2, 0.35], head: [0, 0.24, -0.115], bike: FRAME }, { hip: [0, 0.84, 0.32], chest: [0, 1.1, -0.12], feet: level, hands: hold, elbows: [0.85, 0.1, 0.3], head: [0, 0.24, -0.115], bike: FRAME }];
 const folk = CELLS.flatMap((C) => POSES.map((k) => bake(bodies[k], k === 'film' ? [-0.005, 1.685, -0.42] : null, C)));
-folk.forEach((g, i) => { let lo = Infinity; for (const v of g.verts) lo = Math.min(lo, v.p[1]); console.log(POSES[i % POSES.length], g.verts.length, 'corners', g.idx.length / 3, 'triangles, lowest', lo.toFixed(3)); });
+folk.push(bake(bodies.ride, null, { bike: 0.06, body: 0.075, head: 0.055 }));
+folk.forEach((g, i) => { let lo = Infinity; for (const v of g.verts) lo = Math.min(lo, v.p[1]); console.log(i === RIDE ? 'ride' : POSES[i % POSES.length], g.verts.length, 'corners', g.idx.length / 3, 'triangles, lowest', lo.toFixed(3)); });
 const out = process.argv[2] || new URL('../data/folk.bin', import.meta.url).pathname, bytes = packFolk(folk);
 fs.writeFileSync(out, bytes); console.log(out, bytes.length);
