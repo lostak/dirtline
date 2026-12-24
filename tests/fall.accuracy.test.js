@@ -1,7 +1,7 @@
 // Crashes (src/fall.js): a rider with loose limbs and a stiff bike, that stay whole, on the ground and out of trees
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Fall, FALL, BIKE, BODY, POINTS, HIP, SHOULDER, HEAD, ELBOW, HAND, KNEE, ANKLE, middle, trackAt } from '../src/fall.js';
+import { Fall, FALL, BIKE, BODY, POINTS, HIP, SHOULDER, HEAD, ELBOW, HAND, KNEE, ANKLE, middle, trackAt, heart } from '../src/fall.js';
 import { buildRider, poseRider, jointsOf, poseFallen } from '../src/model.js';
 import { BONES } from '../src/body.js';
 
@@ -57,6 +57,12 @@ test('the same crash falls the same at any frame rate, and the kept fall is the 
   assert.ok(Math.abs(a.track.length - 1.8 * FALL.REC - 1) <= 1, `${a.track.length} kept`); const end = trackAt(a.track, 1.8); for (let q = 0; q < POINTS * 3; q++) assert.ok(Math.abs(end[q] - a.p[q]) < 0.08);
   const f = crash(w, 10, { lean: -0.3, x: 40, z: 70 }).f; for (let t = 1; t <= 90; t++) { f.step(w, 1 / 60); const s = trackAt(a.track, t / 60); for (const i of [HIP, HEAD, BIKE.F]) assert.ok(Math.hypot(s[i * 3] - f.p[i * 3], s[i * 3 + 1] - f.p[i * 3 + 1], s[i * 3 + 2] - f.p[i * 3 + 2]) < 0.09, `at ${t / 60} s`); }
   assert.ok(a.track.length * POINTS * 3 * 4 < 16000, 'a fall kept is a few kilobytes');
+});
+
+test('a camera on a fall looks at the rider first, near the ground they are on', () => {
+  const w = slope(-0.2), { f } = crash(w, 12, { x: 900, z: -400 }); for (let t = 0; t < 1.5; t += FR) f.step(w, FR);
+  const h = heart(f.p, f.o), a = middle(f.p, 0, BODY), b = middle(f.p, BODY, POINTS), to = (q) => Math.hypot(h.x - f.o[0] - q.x, h.z - f.o[2] - q.z); assert.ok(to(a) < to(b) && Math.abs(to(a) + to(b) - h.apart) < 1e-6 && h.apart > 1);
+  assert.ok(Math.abs(h.y - w.height(h.x, h.z)) < 1.2);
 });
 
 test('drawn: every limb as long as it is, the head on its neck, the helmet the right way up on the body', () => {

@@ -123,6 +123,8 @@ export class Fall {
 }
 // the middle of joints a .. b (not counting b), from the points of a Fall or of its track
 export function middle(p, a, b) { let x = 0, y = 0, z = 0; for (let i = a; i < b; i++) { x += p[i * 3]; y += p[i * 3 + 1]; z += p[i * 3 + 2]; } const n = b - a; return { x: x / n, y: y / n, z: z / n }; }
+// what a camera should look at in a fall, in the world: more the rider than the bike
+export function heart(p, o, w = 0.65) { const a = middle(p, 0, BODY), b = middle(p, BODY, POINTS); return { x: o[0] + b.x + (a.x - b.x) * w, y: o[1] + b.y + (a.y - b.y) * w, z: o[2] + b.z + (a.z - b.z) * w, apart: Math.hypot(a.x - b.x, a.z - b.z) }; }
 // a kept fall t seconds in: between the two sets of points round it
 const between = new Float64Array(POINTS * 3);
 export function trackAt(track, t, out = between) {

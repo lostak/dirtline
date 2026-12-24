@@ -17,7 +17,7 @@ import { rideSpeed, hang, HANG, LookRound } from './lifts.js';
 import { areaQuery, parseArea, DIFF } from './trails.js';
 import { WHEEL_R, newBike, step, placeBike, forwardOf, TUNING, SUSP, blendPose, drawYaw, drawPitch, WEATHER } from './bike.js';
 import { buildRider, disposeRider, warmRider, setFirstPerson, poseRider, jointsOf, poseFallen, setRiderLights } from './model.js';
-import { Fall, trackAt, middle, BODY, POINTS } from './fall.js';
+import { Fall, trackAt, heart } from './fall.js';
 import { HudFold } from './hudfold.js';
 import { keepTaps } from './taps.js';
 import { ChaseRig, HelmetRig, helmLens, lineOfSight } from './camrig.js';
@@ -1150,9 +1150,7 @@ function updateCamera(dt) {
   const hs = Math.hypot(b.v.x, b.v.z);
   const H = CAM_HEIGHT[settings.cam] || CAM_HEIGHT.mid;
   // in a crash, frame the rider tumbling away as well as the bike
-  const T = !w && b.crashed && tumble ? tumble : null, A = T && middle(T.p, 0, BODY), B = T && middle(T.p, BODY, POINTS);
-  const P = T ? { x: T.o[0] + A.x * 0.65 + B.x * 0.35, y: T.o[1] + A.y * 0.65 + B.y * 0.35 - 0.5, z: T.o[2] + A.z * 0.65 + B.z * 0.35 }   // (more the rider than the bike)
-    : null, spread = T ? Math.min(6, Math.hypot(A.x - B.x, A.z - B.z) * 0.5) : 0;
+  const T = !w && b.crashed && tumble ? heart(tumble.p, tumble.o) : null, P = T && { x: T.x, y: T.y - 0.5, z: T.z }, spread = T ? Math.min(6, T.apart * 0.5) : 0;
   const v = rig.update(dt, { p: b.p, v: b.v, yaw: b.yaw, grounded: b.grounded, airT: b.air ? b.air.t : 0, crashed: b.crashed > 0, yawRate: b.yawRate, lean: b.lean, P, spread, H }, camEnv);
   // trail chatter: a gentle shake from the suspension that moves the eye and the look point together (the
   // view's angle never jitters); slow enough to read at any frame rate
@@ -1268,6 +1266,10 @@ function replayFrame(dt, now) {
   together.update(dt, now);
   const k = camAt(r.cam, r.clip, r.player.t, (x, z) => world.height(x, z), r.free);
   rpEye.set(k.eye.x, k.eye.y, k.eye.z); rpLook.set(k.look.x, k.look.y, k.look.z);
+  if (fell) {   // the recording knows where the bike came down; the camera goes along with the rider
+    const h = heart(trackAt(fell.track, f.ft), fell.o, 0.85), q = Math.min(1, f.ft * 2.5), x = (h.x - f.x) * q, y = (h.y - f.y - 0.7) * q, z = (h.z - f.z) * q;
+    rpEye.sub(rpLook).multiplyScalar(1 + 0.2 * q * Math.min(4, h.apart)); rpLook.x += x; rpLook.y += y; rpLook.z += z; rpEye.add(rpLook); rpEye.y = Math.max(rpEye.y, world.height(rpEye.x, rpEye.z) + 0.9);
+  }
   if (k.kind !== 'free' && !f.crash) clearSight(rpLook, rpEye);
   S.camera.position.copy(rpEye); S.camera.lookAt(rpLook);
   const fov = baseFov(innerWidth / innerHeight) + (k.kind === 'drone' ? -6 : k.kind === 'trailside' ? -10 : 0);
