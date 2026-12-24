@@ -1,32 +1,33 @@
 // Buildings around the trails from OpenStreetMap footprints (OpenFreeMap z14 `building` layer, with its
-// render_height / render_min_height): base lodges, lift stations, maintenance sheds, village houses. Each is
-// an extruded footprint sitting on the lowest ground under it (walls run a little into the slope), with a hip
-// roof on small, house-sized buildings and a flat roof on big or tall ones. One draw call, vertex colours.
+// render_height / render_min_height): base lodges, village houses, sheds. Each stands on the lowest ground under it (its walls run a
+// little into the slope), built and coloured the way houses are where the park is (src/house-style.js), with a gable or hip roof to each wing
+// (flat on halls and towers), and wears painted walls, windows and doors (src/facade-paint.js). One material; one mesh a chunk.
+// What it has up close (eaves, chimneys, balconies): src/house-dress.js. A lift's station is the lift's own (src/lifts.js).
 // The geometry helpers are pure (tested); Buildings wires them to the world and three.js.
 import * as THREE from '../vendor/three.module.min.js';
 import { wettenAs } from './rain.js';
 import { windowLight } from './scene.js';
 import { pxToLat, pxToLon } from './geo.js';
 import { ringArea, triangulate, WaterIndex, faceUp } from './water.js';
+import { COAT, BAY } from './facade-paint.js';
+import { HouseDress } from './house-dress.js';
+import { houseStyle, placeAt, HUT, HALL } from './house-style.js';
 
 export const BUILDING = {
   MIN_AREA: 12,          // m²: smaller footprints are sheds the imagery already shows
-  DEFAULT_H: 6,          // m: footprints without a height (most of them in the mountains): two storeys
-  PITCHED_MAX_AREA: 600, // m²: rectangular footprints up to this get a gable or hip roof
-  PITCHED_MAX_H: 14,
-  HIP_MAX_AREA: 260,     // m²: other house-sized footprints get a pyramid roof
-  HIP_MAX_H: 10,
-  PITCH: 0.55,           // roof rise per metre of the footprint's half-width (hip, pyramid)
-  CHUNK: 2048,           // m: one mesh per chunk, culled and (re)built on its own
-  FILL: 0.85,            // a footprint filling this much of its smallest rectangle is roofed as that rectangle
-  GABLE_PITCH: 0.7,      // chalets: steeper, sheds snow
-  EAVE: 0.6,             // m the roof reaches past the walls
+  UNKNOWN_H: 5,          // m: what the map tiles say where nobody has said how high it is (most of them in the mountains)
+  PITCHED_MAX_AREA: 1500, // m²: footprints up to this get a pitched roof, one gable or hip to each wing
+  HIP_MAX_AREA: 260,     // m²: other house-sized footprints (round, bay fronts) get a pyramid roof
+  CHUNK: 1024,            // m: one mesh per chunk, culled and (re)built on its own
+  FILL: 0.9,             // a footprint filling this much of its smallest rectangle is roofed as that rectangle
   PARAPET: 0.7,          // m flat-roof walls rise above the roof
-  SINK: 0.4,             // walls start this far below the lowest ground under the footprint
+  SINK: 0.6,             // walls start this far below the lowest ground under the footprint
+  WINGS: 6, WING: 1.8,   // at most so many wings to a house, none narrower than this (m)
+  BAY: [2.5, 3.9], EDGE: 0.35,   // m: how wide a window's piece of wall may be; and what is left at a wall's corners
 };
-const WALLS = ['#d8cfc0', '#c4ae94', '#a88a6d', '#b9b4ab', '#e2dbcd', '#8f6f55', '#c8ccd0', '#cfc4b2', '#9a7b61', '#b0a89c'];
-const ROOFS = ['#4a4a4f', '#5a3f33', '#3f4a52', '#6b5a4c', '#545a5e'];
 const hash = (n) => { let h = (n * 2654435761) >>> 0; h ^= h >>> 15; h = Math.imul(h, 2246822519) >>> 0; return (h ^ (h >>> 13)) >>> 0; };
+// how high a house's walls stand where the map does not know: a shed's, a cabin's, a house's of two storeys, a lodge's of three
+export function guessHeight(id, area) { const r = (hash(id) >>> 9) % 10; return area < HUT ? 2.5 : area < 75 ? (r < 6 ? 2.9 : 5.4) : area < HALL ? (r < 2 ? 3.1 : r < 9 ? 5.7 : 8.4) : r < 5 ? 6.4 : 9.3; }
 
 // One decoded tile -> [{ outer: [[x, z]...], holes: [], h, h0, id }] in the local frame. A building drawn in two
 // tiles' buffers is kept by the tile holding its first vertex only.
@@ -43,9 +44,10 @@ export function buildingsFromTile(layers, z, tx, ty, frame) {
       const r = ring.length > 1 && ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1] ? ring.slice(0, -1) : ring;
       const outer = r.map(loc);
       if (Math.abs(ringArea(outer)) < BUILDING.MIN_AREA) continue;
-      const h = Number(f.tags.render_height) || BUILDING.DEFAULT_H, h0 = Number(f.tags.render_min_height) || 0, colour = typeof f.tags.colour === 'string' ? f.tags.colour.toLowerCase() : null;
+      const said = Number(f.tags.render_height) || BUILDING.UNKNOWN_H, h0 = Number(f.tags.render_min_height) || 0, colour = typeof f.tags.colour === 'string' ? f.tags.colour.toLowerCase() : null;
       if (h0 > 0) continue;                                           // bridges, overhangs: parts in the air
-      out.push({ outer, holes: [], h: Math.max(2.5, h), colour, id: tx * 4096 * 4096 + ty * 4096 + Math.round(x0) * 64 + Math.round(y0) });
+      const id = tx * 4096 * 4096 + ty * 4096 + Math.round(x0) * 64 + Math.round(y0), known = said !== BUILDING.UNKNOWN_H;
+      out.push({ outer, holes: [], h: known ? Math.max(2.5, said) : guessHeight(id, Math.abs(ringArea(outer))), known, colour, id });
     }
   }
   return out;
@@ -122,130 +124,152 @@ export function offsetRing(r, d) {
   return out;
 }
 
-// Triangles for one building: walls from (base - SINK) up to the roofline, then the roof. Pushes into pos/col
-// (flat [x, y, z] / [r, g, b]) and, when given, fac (per vertex: metres along the wall from its middle, metres
-// above the base, wall height, half the wall's length; 0 in the last for roofs) for the facade shader.
-// Rectangular houses get a gable (chalet) or ridged hip roof with eaves; other small ones a pyramid roof;
-// big or tall ones a flat roof behind a parapet. Returns the roof kind.
-export function buildingMesh(b, base, pos, col, c = new THREE.Color(), fac = null) {
-  // walls wind counter-clockwise seen from outside: ring clockwise in (x, z) (negative shoelace here)
-  const r = ringArea(b.outer) > 0 ? [...b.outer].reverse() : b.outer, n = r.length, area = Math.abs(ringArea(r)), top = base + b.h, bot = base - BUILDING.SINK;
-  const k = hash(b.id), wall = c.set(b.colour && THREE.Color.NAMES[b.colour] != null ? b.colour : WALLS[k % WALLS.length]).clone(), roof = new THREE.Color(ROOFS[(k >>> 8) % ROOFS.length]);
-  // rectangles, and footprints that fill most of their smallest rectangle (jogs, notches), get a pitched roof
-  let rect = rectOf(r); if (!rect && n <= 16) { const m = minRect(r); if (m && area / m.area >= BUILDING.FILL) rect = m; }
-  const O = BUILDING.EAVE;
-  const kind = rect && area <= BUILDING.PITCHED_MAX_AREA && b.h <= BUILDING.PITCHED_MAX_H ? ((k >>> 16) % 5 < 3 ? 'gable' : 'hip')
-    : area <= BUILDING.HIP_MAX_AREA && b.h <= BUILDING.HIP_MAX_H && convex(r) ? 'pyramid' : 'flat';
-  const wtop = kind === 'flat' ? top + BUILDING.PARAPET : top;
-  const F = (...v) => { if (fac) for (let j = 0; j < v.length; j += 4) fac.push(v[j], v[j + 1], v[j + 2], v[j + 3]); };
-  const paint = (cc, s, m) => { for (let j = 0; j < m; j++) col.push(cc.r * s, cc.g * s, cc.b * s); };
-  // walls lit a little by which way they face (the sun is high in the south-west)
-  const lit = (dx, dz, L) => 0.82 + 0.18 * ((-dz) / L * 0.6 + dx / L * 0.4 + 1) / 2;
-  for (let i = 0; i < n; i++) {
-    const [ax, az] = r[i], [bx, bz] = r[(i + 1) % n], L = Math.hypot(bx - ax, bz - az) || 1, hl = L / 2;
-    pos.push(ax, bot, az, bx, bot, bz, bx, wtop, bz, ax, bot, az, bx, wtop, bz, ax, wtop, az);
-    paint(wall, lit(bx - ax, bz - az, L), 6);
-    const yb = bot - base, yt = wtop - base;
-    F(-hl, yb, b.h, hl, hl, yb, b.h, hl, hl, yt, b.h, hl, -hl, yb, b.h, hl, hl, yt, b.h, hl, -hl, yt, b.h, hl);
+// The wings of a house whose corners are (nearly) square: the biggest rectangles its outline holds, each right through it, so an L
+// has two that cross. [{ c, u, v, hl, hw }] as rectOf gives, the biggest first; null when it is no such house.
+export function wingsOf(r) {
+  const m = minRect(r); if (!m) return null; const P = r.map(([x, z]) => [(x - m.c[0]) * m.u[0] + (z - m.c[1]) * m.u[1], (x - m.c[0]) * m.v[0] + (z - m.c[1]) * m.v[1]]);
+  let slant = 0, all = 0; for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length], dx = Math.abs(b[0] - a[0]), dz = Math.abs(b[1] - a[1]), L = Math.hypot(dx, dz); all += L; if (Math.min(dx, dz) > 0.16 * L) slant += L; } if (slant > 0.1 * all) return null;
+  const lines = (k) => { const o = []; for (const v of P.map((p) => p[k]).sort((a, b) => a - b)) if (!o.length || v - o[o.length - 1] > 0.5) o.push(v); return o; }, A = lines(0), B = lines(1), n = A.length - 1, k = B.length - 1; if (n < 1 || k < 1 || n > 14 || k > 14) return null;
+  const inside = (x, z) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) if ((P[i][1] > z) !== (P[j][1] > z) && x < (P[j][0] - P[i][0]) * (z - P[i][1]) / (P[j][1] - P[i][1]) + P[i][0]) c = !c; return c; };
+  const cell = Array.from({ length: k }, (_, b) => Array.from({ length: n }, (_, a) => inside((A[a] + A[a + 1]) / 2, (B[b] + B[b + 1]) / 2))), bare = cell.map((q) => q.slice()), out = [];
+  while (out.length < BUILDING.WINGS) {
+    let best = null; for (let b0 = 0; b0 < k; b0++) for (let a0 = 0; a0 < n; a0++) {
+      let a1 = n; for (let b1 = b0; b1 < k; b1++) { let a = a0; while (a < a1 && cell[b1][a]) a++; a1 = a; if (a1 === a0) break; const w = A[a1] - A[a0], h = B[b1 + 1] - B[b0]; if (Math.min(w, h) < BUILDING.WING) continue;
+        let gain = 0; for (let b = b0; b <= b1; b++) for (let q = a0; q < a1; q++) if (bare[b][q]) gain += (A[q + 1] - A[q]) * (B[b + 1] - B[b]); const score = gain + 0.02 * w * h; if (gain > 2 && (!best || score > best.score)) best = { score, a0, a1, b0, b1 }; }
+    }
+    if (!best) break; for (let b = best.b0; b <= best.b1; b++) for (let q = best.a0; q < best.a1; q++) bare[b][q] = false;
+    const w = A[best.a1] - A[best.a0], h = B[best.b1 + 1] - B[best.b0], ca = (A[best.a0] + A[best.a1]) / 2, cb = (B[best.b0] + B[best.b1 + 1]) / 2, u = w >= h ? m.u : m.v;
+    out.push({ c: [m.c[0] + m.u[0] * ca + m.v[0] * cb, m.c[1] + m.u[1] * ca + m.v[1] * cb], u, v: [-u[1], u[0]], hl: Math.max(w, h) / 2, hw: Math.min(w, h) / 2 });
   }
-  const rp = [], roofF = (m) => { for (let j = 0; j < m; j++) F(0, b.h, b.h, 0); };
-  const P = (x, z) => [x, z];
+  return out.length ? out : null;
+}
+
+// What a chunk's mesh is made of, filled by buildingMesh. pos: [x, y, z]; and for every corner
+//   col  the coat's colour (its square root: dark ones keep their steps in a byte), and how many storeys the wall has
+//   acc  the second colour (shutters, doors), and how light the frames are
+//   fac  metres along the wall from its middle, metres up from the house's floor, windows a metre, a storey's height (negative: a gable's top)
+//   sty  coat; windows upstairs, the odd ones among them, and downstairs
+//   win  which bay is the door (255: none), its kind, the house's lot, how many bays there are (0: a roof, a blank wall)
+export const mesh = () => ({ pos: [], col: [], acc: [], fac: [], sty: [], win: [] });
+const TONE = new Map(), C0 = new THREE.Color();
+const tone = (hex) => { let t = TONE.get(hex); if (!t) { C0.set(hex[0] === '~' ? hex.slice(1) : hex); const l = C0.r * 0.3 + C0.g * 0.59 + C0.b * 0.11, k = hex[0] === '#' ? 1 : 0.34; t = [C0.r, C0.g, C0.b].map((v) => Math.round(Math.sqrt(Math.max(0.012, Math.min(0.75, l + (v - l) * k) * (k < 1 ? 0.8 : 1))) * 255)); TONE.set(hex, t); } return t; };   // (~: a colour from the map; "red" is no paint)
+// one flat piece: P [[x, y, z] ...] in triangles, F [along, up] for each corner; look: { colour, coat, k, floor, storeys, door, garage, n, row }
+export function piece(M, S, P, F, { colour, coat, k = 0, floor = 2.8, storeys = 0, door = 255, kind = S.door, n = 0, upper = S.upper, other = S.other, ground = S.ground }) {
+  const c = tone(colour), a = tone(S.accent), f = Math.round(S.frame * 255);
+  for (let i = 0; i < P.length; i++) { M.pos.push(P[i][0], P[i][1], P[i][2]); M.col.push(c[0], c[1], c[2], storeys); M.acc.push(a[0], a[1], a[2], f); M.fac.push(F[i][0], F[i][1], k, floor); M.sty.push(coat, upper, other, ground); M.win.push(door, kind, S.seed, n); }
+}
+// how a wall L metres long is shared out among its windows: { n, k (of them a metre) }
+export function baysOf(L, hut = false) { const [lo, hi] = BUILDING.BAY, w = L - 2 * BUILDING.EDGE; if (w < 1.7) return { n: 0, k: 0 }; const n = hut ? 1 : Math.max(1, Math.round(w / 3.1)); return { n, k: 1 / Math.max(lo, Math.min(hi, w / n)) }; }
+
+// One building into M: walls from (base - SINK) up to the eaves, then the roof. place: how people build there (src/house-style.js); low: for each
+// corner of its outline how high the ground is there (the door goes where the wall is free of it). Returns the roof kind: 'gable' or 'hip' (one to each wing), 'pyramid' or 'flat'.
+export function buildingMesh(b, base, M, place = placeAt(50, -120), low = null) {
+  // walls wind counter-clockwise seen from outside: ring clockwise in (x, z) (negative shoelace here)
+  const turn = ringArea(b.outer) > 0, r = turn ? [...b.outer].reverse() : b.outer, n = r.length, area = Math.abs(ringArea(r)), G = low && (turn ? [...low].reverse() : low);
+  const rect = rectOf(r) || ((m) => (m && area / m.area >= BUILDING.FILL ? m : null))(minRect(r)), wings = rect ? [rect] : n <= 40 ? wingsOf(r) : null;
+  // on a slope the uphill side still stands a storey out of the ground. A height from the map is that of the whole house, roof and all
+  const clear = G ? Math.max(...G) - base + 2.3 : 0, first = houseStyle(place, b.id, area, b.h, b.colour), pitched = !first.flat && area <= BUILDING.PITCHED_MAX_AREA && b.h <= place.tall, rise = pitched && wings ? Math.max(...wings.map((w) => w.hw)) * first.pitch : 0;
+  const h = Math.max(b.known ? Math.max(b.h - rise * 0.8, b.h * 0.6, 2.4) : b.h, clear), S = houseStyle(place, b.id, area, h, b.colour), top = base + h, bot = base - BUILDING.SINK;
+  const kind = pitched && wings ? (S.gable ? 'gable' : 'hip') : pitched && area <= BUILDING.HIP_MAX_AREA && convex(r) ? 'pyramid' : 'flat', wtop = kind === 'flat' ? top + (S.hut ? 0.1 : BUILDING.PARAPET) : top;
+  // the door: in a wall wide enough, the freest of the ground, then the longest
+  const len = r.map((p, i) => Math.hypot(r[(i + 1) % n][0] - p[0], r[(i + 1) % n][1] - p[1])); let front = -1, best = Infinity; for (let i = 0; i < n; i++) { if (len[i] < 2.4) continue; const v = (G ? (G[i] + G[(i + 1) % n]) / 2 - base : 0) * 3 - Math.min(len[i], 12) * 0.25; if (v < best) { best = v; front = i; } }
+  for (let i = 0; i < n; i++) {
+    const [ax, az] = r[i], [bx, bz] = r[(i + 1) % n], L = len[i], hl = L / 2; if (L < 0.01) continue; const w = baysOf(L, S.hut), at = i === front && w.n ? Math.floor((S.seed / 251) * w.n) : 255;
+    const look = { k: w.k, n: w.n, floor: S.floor, storeys: S.storeys, door: at }, wall = (y0, y1, o) => piece(M, S, [[ax, base + y0, az], [bx, base + y0, bz], [bx, base + y1, bz], [ax, base + y0, az], [bx, base + y1, bz], [ax, base + y1, az]], [[-hl, y0], [hl, y0], [hl, y1], [-hl, y0], [hl, y1], [-hl, y1]], { ...look, ...o });
+    // a garage beside the door, where the wall has room for one
+    if (at < 255 && S.garage && w.n > 1) wall(-BUILDING.SINK, S.floor, { colour: S.base ? S.base[1] : S.colour, coat: S.base ? S.base[0] : S.coat, ground: BAY.GARAGE });
+    else wall(-BUILDING.SINK, S.base ? S.floor : wtop - base, { colour: S.base ? S.base[1] : S.colour, coat: S.base ? S.base[0] : S.coat });
+    if (S.base || (at < 255 && S.garage && w.n > 1)) wall(S.floor, wtop - base, { colour: S.colour, coat: S.coat });
+  }
+  const R = { colour: S.roofColour, coat: S.roof }, roof = (T, F) => { const p = T.flat(); if (faces(p) < 0) { T = [T[0], T[2], T[1]]; F = [F[0], F[2], F[1]]; } piece(M, S, T, F, R); }, quad = (A, B, C, D, a, b1, c, d) => { roof([A, B, C], [a, b1, c]); roof([A, C, D], [a, c, d]); };
+  let high = wtop;
   if (kind === 'gable' || kind === 'hip') {
-    const { c: [cx, cz], u, v, hl, hw } = rect, pitch = kind === 'gable' ? BUILDING.GABLE_PITCH : BUILDING.PITCH;
-    const at = (a, w) => P(cx + u[0] * a + v[0] * w, cz + u[1] * a + v[1] * w);
-    const eave = top - O * pitch, ridge = top + hw * pitch, HL = hl + O, HW = hw + O;
-    const q = (A, B, C, D) => { rp.push(A[0], A[1], A[2], B[0], B[1], B[2], C[0], C[1], C[2], A[0], A[1], A[2], C[0], C[1], C[2], D[0], D[1], D[2]); };
-    const V = (p, y) => [p[0], y, p[1]];
-    if (kind === 'gable') {
-      // gable ends: wall triangles up to the ridge line
-      for (const e of [1, -1]) {
-        const A = at(e * hl, hw), B = at(e * hl, -hw), C = at(e * hl, 0);
-        const t = [A[0], top, A[1], B[0], top, B[1], C[0], ridge, C[1]];
-        // (B - A) x (C - A) must point out of this end (along e * u)
-        const ax = B[0] - A[0], ay = 0, az = B[1] - A[1], bx = C[0] - A[0], by = ridge - top, bz = C[1] - A[1];
-        const nx = ay * bz - az * by, nz = ax * by - ay * bx;
-        if (nx * u[0] * e + nz * u[1] * e < 0) t.splice(0, 6, B[0], top, B[1], A[0], top, A[1]);
-        for (const vv of t) pos.push(vv);
-        paint(wall, lit(B[0] - A[0], B[1] - A[1], 2 * hw), 3);
-        F(-hw, b.h, b.h, hw, hw, b.h, b.h, hw, 0, b.h + hw * pitch, b.h, hw);
+    for (const g of wings) {
+      const { c: [cx, cz], u, v, hl, hw } = g, p = S.pitch, O = S.eave, eave = top - O * p, ridge = top + hw * p, HL = hl + (kind === 'gable' ? O * 0.8 : O), HW = hw + O, up = Math.hypot(1, p) * HW, at = (a, w, y) => [cx + u[0] * a + v[0] * w, y, cz + u[1] * a + v[1] * w]; high = Math.max(high, ridge); g.ridge = ridge;
+      if (kind === 'gable') {
+        const w = hw * p > 2 && hw > 1.9 && !S.hut ? { n: 1, k: 1 / 3 } : { n: 0, k: 0 };
+        for (const e of [1, -1]) piece(M, S, [at(e * hl, e * hw, top), at(e * hl, -e * hw, top), at(e * hl, 0, ridge)], [[-hw, 0], [hw, 0], [0, hw * p]], { colour: S.colour, coat: S.coat, ...w, floor: -2.5, storeys: 1, ground: hw * p > 2.9 ? S.upper : BAY.SMALL });
+        for (const sd of [1, -1]) quad(at(-HL, sd * HW, eave), at(HL, sd * HW, eave), at(HL, 0, ridge), at(-HL, 0, ridge), [-HL, 0], [HL, 0], [HL, up], [-HL, up]);
+      } else {
+        const q = Math.max(0, HL - HW); for (const sd of [1, -1]) quad(at(-HL, sd * HW, eave), at(HL, sd * HW, eave), at(q, 0, ridge), at(-q, 0, ridge), [-HL, 0], [HL, 0], [q, up], [-q, up]);
+        for (const e of [1, -1]) roof([at(e * HL, HW, eave), at(e * HL, -HW, eave), at(e * q, 0, ridge)], [[-HW, 0], [HW, 0], [0, up]]);
       }
-      // (roof after the gable walls: colours and facade data follow the vertex order)
-      for (const sd of [1, -1]) q(V(at(-HL, sd * HW), eave), V(at(HL, sd * HW), eave), V(at(HL, 0), ridge), V(at(-HL, 0), ridge));
-      paint(roof, 1, 6); paint(roof, 0.86, 6); roofF(12);
-    } else {
-      const R = Math.max(0, HL - HW), Ra = at(-R, 0), Rb = at(R, 0);
-      for (const sd of [1, -1]) q(V(at(-HL, sd * HW), eave), V(at(HL, sd * HW), eave), V(Rb, ridge), V(Ra, ridge));
-      for (const e of [1, -1]) { const A = at(e * HL, HW), B = at(e * HL, -HW), C = e > 0 ? Rb : Ra; rp.push(A[0], eave, A[1], B[0], eave, B[1], C[0], ridge, C[1]); }
-      paint(roof, 1, 6); paint(roof, 0.9, 6); paint(roof, 0.8, 6); roofF(18);
     }
   } else if (kind === 'pyramid') {
     // every eave edge rises to a point over the centroid
-    let cx = 0, cz = 0; for (const [x, z] of r) { cx += x; cz += z; } cx /= n; cz /= n;
-    let half = Infinity; for (const [x, z] of r) half = Math.min(half, Math.hypot(x - cx, z - cz));
-    const e = offsetRing(r, O), rise = Math.max(1.2, half * BUILDING.PITCH), apex = top + rise, eave = top - O * rise / half;
-    for (let i = 0; i < n; i++) {
-      const [ax, az] = e[i], [bx, bz] = e[(i + 1) % n];
-      rp.push(ax, eave, az, bx, eave, bz, cx, apex, cz);
-      paint(roof, 0.85 + 0.15 * (i % 2), 3); roofF(3);
-    }
-  } else {
-    const t = triangulate({ outer: b.outer, holes: b.holes || [] });
-    for (let j = 0; j < t.length; j += 2) { rp.push(t[j], top, t[j + 1]); paint(roof, 1.08, 1); roofF(1); }
+    let cx = 0, cz = 0; for (const [x, z] of r) { cx += x / n; cz += z / n; } let half = Infinity; for (const [x, z] of r) half = Math.min(half, Math.hypot(x - cx, z - cz));
+    const e = offsetRing(r, S.eave), up = Math.max(1.2, half * S.pitch), eave = top - S.eave * up / half; high = top + up;
+    for (let i = 0; i < n; i++) { const [ax, az] = e[i], [bx, bz] = e[(i + 1) % n], L = Math.hypot(bx - ax, bz - az) / 2; roof([[ax, eave, az], [bx, eave, bz], [cx, high, cz]], [[-L, 0], [L, 0], [0, Math.hypot(up, half)]]); }
   }
-  b.base = base; b.top = top;                   // kept on the building for the camera and the bike
-  let ry = wtop; for (let j = 1; j < rp.length; j += 3) ry = Math.max(ry, rp[j]); b.roofY = ry;
-  faceUp(rp);                                   // roof faces look at the sky (the material is two-sided: eaves from below)
-  for (const v of rp) pos.push(v);
+  // a flat roof; and under several wings' roofs a ceiling, so no gap between them looks into the house
+  if (kind === 'flat' || (wings && wings.length > 1)) { const t = triangulate({ outer: b.outer, holes: b.holes || [] }), flat = kind === 'flat' ? top : top - 0.05; for (let j = 0; j < t.length; j += 6) { const T = [0, 2, 4].map((q) => [t[j + q], flat, t[j + q + 1]]), F = T.map((q) => [q[0], q[2]]), was = [R.coat, R.colour]; if (kind === 'flat') { R.coat = COAT.GRAVEL; R.colour = S.hut ? S.roofColour : '#6e6b66'; } roof(T, F); [R.coat, R.colour] = was; } }
+  b.base = base; b.top = top; b.roofY = high; b.style = S; b.wings = kind === 'gable' || kind === 'hip' ? wings : null; b.roof = kind; b.front = front < 0 ? null : [r[front], r[(front + 1) % n]];   // kept on the building for the camera, the bike and what is built on it up close
   return kind;
 }
+const faces = (p) => (p[5] - p[2]) * (p[6] - p[0]) - (p[3] - p[0]) * (p[8] - p[2]);   // y of (B - A) x (C - A): does it look at the sky?
 
-// Lambert with a procedural facade: rows of windows per storey (2.8 m on houses, 3.4 m on bigger buildings),
-// centred on each wall and kept off its corners, horizontal siding, grime near the ground. Windows reflect a
-// little sky. The pattern fades to its average where it would shimmer (under a pixel per window).
-// Two-sided so eaves show from below and walls never vanish when the camera clips in.
+// ---------- the paint (src/facade-paint.js), asked for once there is a house to wear it ----------
+const layers = (N, n, format, px) => { const t = new THREE.DataArrayTexture(px, N, N, n); t.format = format; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.colorSpace = THREE.NoColorSpace; t.unpackAlignment = 1; t.needsUpdate = true; return t; };
+export const FACADE_U = { coats: { value: layers(1, COAT.COUNT, THREE.RGFormat, new Uint8Array(COAT.COUNT * 2).map((_, i) => (i & 1 ? 0 : 128))) }, bays: { value: layers(1, BAY.COUNT, THREE.RGBAFormat, new Uint8Array(BAY.COUNT * 4).map((_, i) => (i & 3 ? 0 : 128))) } };
+let asked = false;
+// up(fn): when to hand a texture over (one a frame: src/world.js)
+export function growFacades(loader, up = (fn) => fn()) {
+  if (asked) return; asked = true;
+  loader.request({ kind: 'facades', urgent: true }).then((r) => {
+    if (!r.ok) { asked = false; return; } const put = (u, t) => up(() => { u.value.dispose(); u.value = t; });
+    put(FACADE_U.coats, layers(COAT.N, COAT.COUNT, THREE.RGFormat, r.coats)); put(FACADE_U.bays, layers(BAY.N, BAY.COUNT, THREE.RGBAFormat, r.bays));
+  });
+}
+
+// Lambert wearing that paint: a wall looks up its coat, and the window or door of the bay it is in; which one, the wall says (sty, win).
+// Glass mirrors the sky. One-sided: every piece is wound to look outwards (tested), and a house's far walls cost nothing.
+export const LIT = 0.55;   // the share of windows with a light on at dusk
 export function facadeMaterial() {
-  const m = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, shadowSide: THREE.BackSide });
+  const m = new THREE.MeshLambertMaterial({ side: THREE.FrontSide, shadowSide: THREE.BackSide });
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.uLit = windowLight;
+    sh.uniforms.uLit = windowLight; sh.uniforms.coatMap = FACADE_U.coats; sh.uniforms.bayMap = FACADE_U.bays;
+    const V = (way) => `${way} vec4 vFac; flat ${way} vec4 vCol, vAcc, vSty, vWin;`;
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 fac;\nvarying vec4 vFac;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFac = fac;');
+      .replace('#include <common>', `#include <common>\nattribute vec4 fac, col, acc, sty, win;\n${V('out')}`)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFac = fac; vCol = vec4(col.rgb * col.rgb, col.a * 255.0); vAcc = vec4(acc.rgb * acc.rgb, acc.a); vSty = sty; vWin = win;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec4 vFac;\nuniform float uLit;')
+      .replace('#include <common>', `#include <common>\n${V('in')}\nuniform float uLit; uniform mediump sampler2DArray coatMap, bayMap; float bGlass = 0.0, lamp = 0.0;`)
       .replace('#include <color_fragment>', `#include <color_fragment>
-      float bWin = 0.0, lamp = 0.0;
-      if (vFac.w > 0.0) {
-        float big = step(10.5, vFac.z), fh = mix(2.8, 3.4, big), sp = mix(3.0, 3.6, big);
-        vec2 q = vec2(vFac.x / sp + 0.5, vFac.y / fh);
-        vec2 f = fract(q), w = fwidth(q);
-        float aa = clamp(1.5 - 2.0 * max(w.x, w.y), 0.0, 1.0);
-        float wx = smoothstep(0.24 - w.x, 0.24 + w.x, f.x) * (1.0 - smoothstep(0.76 - w.x, 0.76 + w.x, f.x));
-        float wy = smoothstep(0.28 - w.y, 0.28 + w.y, f.y) * (1.0 - smoothstep(0.82 - w.y, 0.82 + w.y, f.y));
-        float inside = step(abs(vFac.x) + 0.9, vFac.w) * step(0.6, vFac.y) * step(vFac.y + 0.5, vFac.z);
-        bWin = wx * wy * inside;
-        // evenings: some rooms have their lights on, each window its own (warm or cool, brighter or dimmer)
-        // a window, told apart from the same window on another wall; whole numbers only (interpolated values
-        // wobble across a face) and a sin-free hash (big arguments to sin() turn to noise on GPUs)
-        vec2 cell = floor(q) + floor(vec2(vFac.z, vFac.w) * vec2(1.73, 3.11) + 0.5);
-        vec3 h3 = fract(vec3(cell.xyx) * 0.1031); h3 += dot(h3, h3.yzx + 33.33);
-        float rnd = fract((h3.x + h3.y) * h3.z);
-        lamp = (1.0 - step(0.55 * uLit, rnd)) * (0.55 + 0.45 * fract(rnd * 17.0));   // rnd < share: none at all by day
-        float frame = (1.0 - wx * wy) * smoothstep(0.17, 0.2, f.x) * (1.0 - smoothstep(0.8, 0.83, f.x)) * smoothstep(0.22, 0.25, f.y) * (1.0 - smoothstep(0.85, 0.88, f.y)) * inside;
-        vec3 glass = mix(vec3(0.05, 0.06, 0.07), vec3(0.16, 0.2, 0.25), f.y);
-        vec3 near = mix(diffuseColor.rgb * (1.0 - 0.07 * (1.0 - smoothstep(0.0, 0.12, fract(vFac.y / 0.32)))), vec3(0.92, 0.9, 0.86), frame * 0.7);
-        near = mix(near, glass, bWin);
-        float avgWin = 0.25 * step(0.6, vFac.y) * step(vFac.y + 0.5, vFac.z) * step(abs(vFac.x) + 0.9, vFac.w);
-        vec3 far = mix(diffuseColor.rgb, glass, avgWin);
-        diffuseColor.rgb = mix(far, near, aa);
-        // far off a wall's lit windows blend into a glow of the same strength on average
-        lamp = mix(avgWin * 0.55 * uLit * 0.8, lamp * wx * wy * inside * (0.7 + 0.3 * smoothstep(0.3, 0.8, f.y)), aa);   // lamp light pools up under the ceiling
-        bWin *= aa;
-        diffuseColor.rgb *= mix(0.72, 1.0, smoothstep(-0.4, 0.9, vFac.y));
-      }`)
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(0.1, 0.13, 0.17) * bWin * (0.4 + 0.6 * fract(vFac.y / 2.8)) * (1.0 - lamp) + vec3(1.0, 0.56, 0.22) * lamp * 0.75;');
+      vec2 coat = texture(coatMap, vec3(vFac.xy * ${(1 / COAT.M).toFixed(3)}, vSty.x)).rg;
+      vec3 wall = mix(vCol.rgb, vec3(0.34, 0.32, 0.28) * (0.4 + dot(vCol.rgb, vec3(0.7))), coat.g) * coat.r * 2.0;
+      if (vWin.w > 0.5 || vCol.a > 0.5) {
+        float fh = abs(vFac.w); vec2 q = vec2(vFac.x * vFac.z + vWin.w * 0.5, vFac.y / fh), cell = floor(q);
+        // a window, told apart from the same one on another house; whole numbers only, and no sin() (big arguments turn to noise on GPUs)
+        vec3 h3 = fract(vec3(cell.xyx + vec3(vWin.z, vWin.z * 0.37, vWin.z)) * 0.1031); h3 += dot(h3, h3.yzx + 33.33); float rnd = fract((h3.x + h3.y) * h3.z), odd = fract(rnd * 17.0);
+        float down = 1.0 - step(0.5, cell.y), door = down * (1.0 - step(0.5, abs(cell.x - vWin.x))), kind = mix(odd < 0.24 ? vSty.z : vSty.y, vSty.w, down); kind = mix(kind, vWin.y, door);
+        vec4 b = texture(bayMap, vec3(q, floor(kind + 0.5)));
+        float in1 = step(0.0, q.x) * step(q.x, vWin.w) * step(0.0, q.y) * step(q.y, vCol.a); b = mix(vec4(0.5, 0.0, 0.0, 0.0), b, in1);
+        vec3 frame = mix(vec3(0.055, 0.035, 0.022), vec3(0.78, 0.76, 0.71), vAcc.a), part = mix(mix(frame, vAcc.rgb, b.b), vec3(0.1, 0.115, 0.13), b.g);
+        wall = mix(wall, part, b.a) * b.r * 2.0; bGlass = b.g * b.a;
+        lamp = (1.0 - step(${LIT.toFixed(2)} * uLit, rnd)) * (0.55 + 0.45 * odd) * bGlass * (0.35 + 1.6 * b.r);   // evenings: some rooms have their lights on (none at all by day)
+        // shade under the eaves, and the damp and dirt at a wall's foot
+        if (vFac.w > 0.0) wall *= (1.0 - 0.42 * exp(-max(vCol.a * fh - vFac.y, 0.0) * 1.7)) * mix(0.68, 1.0, smoothstep(-0.3, 0.8, vFac.y));
+      }
+      diffuseColor.rgb = wall;`)
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1.0, 0.56, 0.22) * lamp * 0.95;')
+      .replace('#include <opaque_fragment>', `if (bGlass > 0.02) {
+        // the pane: what it mirrors, the sky above or the dark hillside below
+        vec3 toEye = normalize(vViewPosition), rv = reflect(-toEye, normal); float up = (vec4(rv, 0.0) * viewMatrix).y, fr = 0.16 + 0.7 * pow(1.0 - abs(dot(normal, toEye)), 3.0);
+        #ifdef USE_FOG
+          outgoingLight += bGlass * fr * fogColor * mix(vec3(0.12, 0.14, 0.12), vec3(0.62, 0.74, 0.95), smoothstep(-0.02, 0.3, up));
+        #endif
+      }
+      #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'dl-facade-2';
+  m.customProgramCacheKey = () => 'dl-facade-3';
   return wettenAs(m, 'roof');   // rain: darker walls, roofs shine
+}
+// M as a geometry: small numbers in bytes
+export function facadeGeometry(M) {
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(M.pos, 3)); g.computeVertexNormals();
+  const n = g.attributes.normal, N = new Int8Array(n.count * 4); for (let i = 0; i < n.count; i++) { N[i * 4] = Math.round(n.getX(i) * 127); N[i * 4 + 1] = Math.round(n.getY(i) * 127); N[i * 4 + 2] = Math.round(n.getZ(i) * 127); } g.setAttribute('normal', new THREE.BufferAttribute(N, 4, true));
+  g.setAttribute('fac', new THREE.Float32BufferAttribute(M.fac, 4)); for (const [k, norm] of [['col', true], ['acc', true], ['sty', false], ['win', false]]) g.setAttribute(k, new THREE.BufferAttribute(new Uint8Array(M[k]), 4, norm));
+  g.computeBoundingSphere(); return g;
 }
 
 export const inBoxes = (boxes, x, z) => boxes.some((b) => x > b[0] && x < b[1] && z > b[2] && z < b[3]);
@@ -253,15 +277,15 @@ export const inBoxes = (boxes, x, z) => boxes.some((b) => x > b[0] && x < b[1] &
 // redone when more ground comes in while some of its buildings still wait for theirs (touch()); building runs
 // a few milliseconds per frame at most, resuming where it stopped, so a big village never stalls a frame.
 export class Buildings {
-  constructor(root) {
-    this.root = root; this.list = []; this.chunks = new Map(); this.queue = []; this.count = 0; this.pending = 0; this.index = null;
-    this.mat = facadeMaterial();
+  constructor(root, place = null) {
+    this.root = root; this.place = place || undefined; this.list = []; this.chunks = new Map(); this.queue = []; this.count = 0; this.pending = 0; this.index = null;
+    this.mat = facadeMaterial(); this.dress = new HouseDress(root, this.mat, { make: facadeGeometry, piece, mesh });   // (what they wear up close)
   }
   set(list) {
     const seen = new Set();
     this.clear();
     this.list = list.filter((b) => !seen.has(b.id) && seen.add(b.id));
-    this.index = new WaterIndex(this.list, 16);
+    this.index = new WaterIndex(this.list, 16); this.dress.set(this.list);
     for (const b of this.list) {
       const k = Math.floor(b.outer[0][0] / BUILDING.CHUNK) + ',' + Math.floor(b.outer[0][1] / BUILDING.CHUNK);
       let c = this.chunks.get(k); if (!c) this.chunks.set(k, (c = { bs: [], mesh: null, built: 0, pending: 0, queued: false }));
@@ -289,27 +313,23 @@ export class Buildings {
     const t0 = performance.now();
     while (this.queue.length) {
       const c = this.queue[0];
-      const w = c.work ||= { i: 0, pos: [], col: [], fac: [], pending: 0, built: 0, color: new THREE.Color() };
+      const w = c.work ||= { i: 0, M: mesh(), pending: 0, built: 0 };
       while (w.i < c.bs.length) {
         const b = c.bs[w.i++];
-        let base = Infinity;
-        for (const [x, z] of b.outer) { const h = ground(x, z); if (h == null) { base = null; break; } if (h < base) base = h; }
+        let base = Infinity; const low = [];
+        for (const [x, z] of b.outer) { const h = ground(x, z); if (h == null) { base = null; break; } low.push(h); if (h < base) base = h; }
         if (base == null) { w.pending++; b.roofY = b.top = b.base = undefined; }
-        else { buildingMesh(b, base, w.pos, w.col, w.color, w.fac); w.built++; }
+        else { buildingMesh(b, base, w.M, this.place, low); w.built++; }
         if ((w.i & 15) === 0 && performance.now() - t0 > budget) { this.tally(); return; }
       }
       this.queue.shift(); c.queued = false; c.work = null;
       if (c.mesh) { this.root.remove(c.mesh); c.mesh.geometry.dispose(); c.mesh = null; }
-      if (w.pos.length) {
-        const geo = new THREE.BufferGeometry();
-        geo.setAttribute('position', new THREE.Float32BufferAttribute(w.pos, 3));
-        geo.setAttribute('color', new THREE.Float32BufferAttribute(w.col, 3));
-        geo.setAttribute('fac', new THREE.Float32BufferAttribute(w.fac, 4));
-        geo.computeVertexNormals(); geo.computeBoundingSphere();
+      if (w.M.pos.length) {
+        const geo = facadeGeometry(w.M);
         c.mesh = new THREE.Mesh(geo, this.mat); c.mesh.name = 'buildings'; c.mesh.castShadow = true; c.mesh.receiveShadow = true;
         this.root.add(c.mesh);
       }
-      c.built = w.built; c.pending = w.pending;
+      c.built = w.built; c.pending = w.pending; this.dress.renew(c.bs);
       if (performance.now() - t0 > budget) break;
     }
     this.tally();
@@ -318,7 +338,7 @@ export class Buildings {
   get mesh() { return this.meshes[0] || null; }
   clear() {
     for (const c of this.chunks.values()) if (c.mesh) { this.root.remove(c.mesh); c.mesh.geometry.dispose(); }
-    this.chunks = new Map(); this.queue = [];
+    this.chunks = new Map(); this.queue = []; this.dress.clear();
   }
   dispose() { this.clear(); this.mat.dispose(); }
 }

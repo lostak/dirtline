@@ -1,0 +1,85 @@
+// How houses look, by the numbers: the paint they wear (src/facade-paint.js), the way each part of the world builds (src/house-style.js)
+// and what they have on up close (src/house-dress.js).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { COAT, BAY, paintCoats, paintBays, coatSteps, baySteps } from '../src/facade-paint.js';
+import { PLACES, placeAt, houseStyle, lot, HUT, HALL } from '../src/house-style.js';
+import { buildingMesh, mesh, piece, facadeGeometry } from '../src/buildings.js';
+import { dress, HouseDress, DRESS } from '../src/house-dress.js';
+import * as THREE from '../vendor/three.module.min.js';
+
+const N = 128, coats = paintCoats(N), bays = paintBays(N);
+test('every coat keeps the wall its colour (it averages a half), and tiles without a seam', () => {
+  for (let l = 0; l < COAT.COUNT; l++) {
+    const at = (i, j) => coats[(l * N * N + ((j + N) % N) * N + ((i + N) % N)) * 2]; let s = 0, edge = 0, inside = 0; for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) s += at(i, j);
+    assert.ok(Math.abs(s / N / N - 127.5) < 4, `coat ${l} averages ${(s / N / N).toFixed(1)}`);
+    // the step from the last column (row) to the first is no bigger than the biggest between any two neighbours inside
+    const step = (f) => { let t = 0; for (let k = 0; k < N; k++) t += f(k); return t / N; }, col = (i) => step((k) => Math.abs(at(i, k) - at(i - 1, k))), row = (j) => step((k) => Math.abs(at(k, j) - at(k, j - 1)));
+    for (const g of [col, row]) { edge = g(0); inside = 0; for (let k = 1; k < N; k++) inside = Math.max(inside, g(k)); assert.ok(edge <= inside * 1.25 + 2, `coat ${l}: ${edge.toFixed(1)} over the edge, ${inside.toFixed(1)} inside`); }
+  }
+});
+
+test('every bay is plain wall at its edges, and holds the glass and the doors it should', () => {
+  const share = (l, ch, from = 0, to = 1) => { let s = 0, n = 0; for (let j = Math.floor(from * N); j < to * N; j++) for (let i = 0; i < N; i++) { s += bays[(l * N * N + j * N + i) * 4 + ch] / 255; n++; } return s / n * BAY.W * BAY.H * (to - from); };   // m2
+  for (let l = 0; l < BAY.COUNT; l++) for (let k = 0; k < N; k++) for (const [i, j] of [[0, k], [N - 1, k], [k, N - 1]]) { const o = (l * N * N + j * N + i) * 4; assert.equal(bays[o + 3], 0, `bay ${l} runs over its edge`); assert.ok(Math.abs(bays[o] - 127.5) < (l === BAY.SHOP ? 30 : 2), 'nor its shade'); }
+  const glass = (l) => share(l, 1); for (const l of [BAY.SHUTTERS, BAY.CASEMENT, BAY.FRENCH, BAY.PAIR, BAY.PICTURE, BAY.SASH]) assert.ok(glass(l) > 0.6 && glass(l) < 3.4, `window ${l}: ${glass(l).toFixed(2)} m2`);
+  assert.ok(glass(BAY.PICTURE) > 1.7 * glass(BAY.SASH) && glass(BAY.SMALL) < 0.5 && glass(BAY.BARN) < 0.1 && glass(BAY.SHOP) > 3);
+  assert.ok(share(BAY.SHUTTERS, 2) > 1 && share(BAY.DOOR, 2) > 1.4 && share(BAY.BARN, 2) > 4 && share(BAY.CASEMENT, 2) < 0.05, 'shutters and doors in the second colour');
+  assert.ok(share(BAY.DOOR, 3, 0, 0.1) > 0.2 && share(BAY.CASEMENT, 3, 0, 0.2) < 0.01, 'a door starts at the floor, a window does not');
+});
+
+test('painted in pieces in the worker: the same picture, and a pause at every layer', () => {
+  let n = 0, r; for (const it = coatSteps(32); !(r = it.next()).done;) n++; assert.equal(n, COAT.COUNT); assert.deepEqual(r.value, paintCoats(32)); n = 0; for (const it = baySteps(32); !(r = it.next()).done;) n++; assert.equal(n, BAY.COUNT);
+});
+
+test('each park builds the way its country does', () => {
+  const want = { finale: 'riviera', livigno: 'alps', morzine: 'alps', leogang: 'alps', winterberg: 'sauerland', fortwilliam: 'highlands', moab: 'desert', sedona: 'desert', derby: 'south', queenstown: 'south', rotorua: 'south', killington: 'east', whistler: 'west', parkcity: 'west', squamish: 'west' }; let seen = 0;
+  for (const f of fs.readdirSync(new URL('../data/spots/', import.meta.url))) { if (!f.endsWith('.json')) continue; const s = JSON.parse(fs.readFileSync(new URL('../data/spots/' + f, import.meta.url))), p = placeAt(s.lat, s.lon); assert.ok(p, f); const w = want[f.slice(0, -5)]; if (w) { seen++; assert.equal(p.name, w, f); } }
+  assert.ok(seen >= 12, `${seen} parks checked`); assert.equal(placeAt(0, 0).name, 'west', 'and anywhere else is somewhere');
+});
+
+test('a house always looks the same, its street does not, and the shares come out as written', () => {
+  const p = placeAt(46.5, 10.1), of = new Map(), all = 6000; assert.deepEqual(houseStyle(p, 1234, 100, 6), houseStyle(p, 1234, 100, 6));
+  for (let id = 0; id < all; id++) { const s = houseStyle(p, id * 4099 + 17, 120, 5.7); assert.equal(s.storeys, 2); assert.ok(s.pitch >= p.pitch[0] && s.pitch <= p.pitch[1]); const k = `${s.coat}/${s.base ? s.base[0] : '-'}`; of.set(k, (of.get(k) || 0) + 1 / all); }
+  assert.ok(Math.abs(of.get(`${COAT.BOARDS}/${COAT.PLASTER}`) - 0.5) < 0.03 && Math.abs(of.get(`${COAT.PLASTER}/-`) - 0.3) < 0.03 && Math.abs(of.get(`${COAT.BOARDS}/${COAT.STONE}`) - 0.2) < 0.03, JSON.stringify([...of]));
+  let m = 0; for (let k = 0; k < 4000; k++) m += lot(k * 64, 3) / 4000; assert.ok(Math.abs(m - 0.5) < 0.02);
+  const hut = houseStyle(p, 5, HUT - 1, 2.5), hall = houseStyle(p, 5, HALL + 1, 9); assert.ok(hut.hut && !hut.chimney && !hut.balcony && hut.coat === COAT.BOARDS && hut.door === BAY.BARN); assert.ok(hall.hall && hall.storeys === 3);
+  assert.equal(houseStyle(p, 5, 100, 6, '#ff0000').colour, '~#ff0000', 'a colour from the map is kept (and calmed when painted)');
+  const M = mesh(), S = houseStyle(p, 5, 100, 6), sat = (c) => { piece(M, S, [[0, 0, 0]], [[0, 0]], { colour: c, coat: 0 }); const v = M.col.slice(-4, -1).map((q) => (q / 255) ** 2); return 1 - Math.min(...v) / Math.max(...v); }; assert.ok(sat('~#ff0000') < 0.75 && sat('#ff0000') > 0.95);
+});
+
+const box = (id, w = 12, d = 8, h = 5.7) => ({ outer: [[0, 0], [w, 0], [w, d], [0, d]], holes: [], h, known: false, colour: null, id });
+test('up close: seen from anywhere above the ground, the first thing you meet is always a face that looks at you', () => {
+  let hits = 0, back = 0; for (const [la, lo] of [[46, 10], [50, -120], [51, 8], [57, -5]]) for (let i = 1; i < 14; i++) {
+    const b = box(i * 7919), M = mesh(); buildingMesh(b, 0, M, placeAt(la, lo)); dress(b, M, piece); const P = M.pos;
+    for (let k = 0; k < 150; k++) {
+      const a = k * 2.399, e = 0.03 + 0.75 * (k % 15) / 15, o = [6 + Math.cos(a) * 60, 2 + 60 * Math.sin(e), 4 + Math.sin(a) * 60], t = [lot(k, 1) * 16 - 2, lot(k, 2) * 8.5, lot(k, 3) * 12 - 2], d = t.map((v, q) => v - o[q]); let best = Infinity, f = 0;
+      for (let q = 0; q < P.length; q += 9) {
+        const ax = P[q], ay = P[q + 1], az = P[q + 2], e1 = [P[q + 3] - ax, P[q + 4] - ay, P[q + 5] - az], e2 = [P[q + 6] - ax, P[q + 7] - ay, P[q + 8] - az], h = [d[1] * e2[2] - d[2] * e2[1], d[2] * e2[0] - d[0] * e2[2], d[0] * e2[1] - d[1] * e2[0]], A = e1[0] * h[0] + e1[1] * h[1] + e1[2] * h[2]; if (Math.abs(A) < 1e-9) continue;
+        const s = [o[0] - ax, o[1] - ay, o[2] - az], u = (s[0] * h[0] + s[1] * h[1] + s[2] * h[2]) / A; if (u < 0 || u > 1) continue; const c = [s[1] * e1[2] - s[2] * e1[1], s[2] * e1[0] - s[0] * e1[2], s[0] * e1[1] - s[1] * e1[0]], v = (d[0] * c[0] + d[1] * c[1] + d[2] * c[2]) / A; if (v < 0 || u + v > 1) continue;
+        const l = (e2[0] * c[0] + e2[1] * c[1] + e2[2] * c[2]) / A; if (l > 1e-6 && l < best) { best = l; f = A > 0 ? 1 : -1; }
+      }
+      if (f) { hits++; if (f < 0) back++; }
+    }
+  }
+  assert.ok(hits > 5000); assert.ok(back <= hits * 0.002, `${back} of ${hits} looks met the back of something`);
+});
+
+test('chimneys stand out of the ridge, balconies at each floor in front of the door\'s wall, nothing below a hut\'s eaves', () => {
+  const alps = placeAt(46, 10); let chimneys = 0, balconies = 0;
+  for (let i = 1; i < 60; i++) {
+    const b = box(i * 7919), W = mesh(); buildingMesh(b, 100, W, alps); const M = mesh(); dress(b, M, piece); let top = -Infinity, out = 0; const [A] = b.front, inside = (x, z) => x >= -0.01 && x <= 12.01 && z >= -0.01 && z <= 8.01;
+    for (let k = 0; k < M.pos.length; k += 3) { top = Math.max(top, M.pos[k + 1]); if (M.pos[k + 1] < b.base + b.style.floor * 1.5 && M.pos[k + 1] > b.base + b.style.floor - 0.2 && !inside(M.pos[k], M.pos[k + 2])) out++; }
+    if (b.style.chimney) { chimneys++; assert.ok(top > b.roofY + 0.5 && top < b.roofY + 1.7, `${(top - b.roofY).toFixed(2)} m over the ridge`); } else assert.ok(top <= b.roofY + 1e-6);
+    if (b.style.balcony) { balconies++; assert.ok(out > 20); } assert.ok(A);
+  }
+  assert.ok(chimneys > 40 && balconies > 40, `${chimneys} chimneys, ${balconies} balconies`);
+});
+
+test('only near you: built a few houses a frame, let go again when you leave, built anew after its house is', () => {
+  const root = new THREE.Group(), D = new HouseDress(root, new THREE.MeshBasicMaterial(), { make: facadeGeometry, piece, mesh }), list = []; for (let i = 0; i < 40; i++) for (let j = 0; j < 40; j++) { const b = box(i * 41 + j); b.outer = b.outer.map(([x, z]) => [x + i * 25, z + j * 25]); buildingMesh(b, 0, mesh(), placeAt(46, 10)); list.push(b); }
+  D.set(list); let n = 0; while (D.update(500, 500, 0)) n++; const near = root.children.length; assert.ok(n > 100, `${n} small steps`); let far = 0; for (const c of D.cells.values()) { const d = Math.hypot(c.x - 500, c.z - 500); assert.equal(!!c.mesh, d < DRESS.R.low); if (!c.mesh) far++; } assert.ok(near > 5 && far > near);
+  D.renew(list); assert.ok(D.update(500, 500, 0)); while (D.update(500, 500, 9)); assert.equal(root.children.length, near); D.update(5000, 500, 9); assert.equal(root.children.length, 0, 'all let go'); assert.equal(D.update(5000, 500, 9), false);
+  D.clear(); assert.equal(D.cells.size, 0);
+});

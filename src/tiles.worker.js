@@ -16,6 +16,7 @@ import { paintCards } from './farpaint.js';
 import { paintTar } from './tarpaint.js';
 import { paintRibs } from './ribs-paint.js';
 import { floorSteps } from './floor-paint.js';
+import { coatSteps, baySteps } from './facade-paint.js';
 import { foliageSteps } from './foliage-paint.js';
 import { mapsOf, mapAt, clearClouds, SEEN } from './cloudless.js';
 import { meltSnow, landUnder, snowShare } from './melt.js';
@@ -56,7 +57,7 @@ let reading = 0;   // height tiles being read now
 const turn = new MessageChannel(), resting = [], breath = async () => { do await new Promise((r) => { resting.push(r); turn.port2.postMessage(0); }); while (reading); };
 turn.port1.onmessage = () => resting.shift()();   // (one message each: several may rest at once)
 const piecemeal = async (it) => { let r = it.next(); while (!r.done) { await breath(); r = it.next(); } return r.value; };
-const LATER = new Set(['sward', 'rock', 'clouds', 'floor', 'ribs', 'cards', 'tar']);
+const LATER = new Set(['sward', 'rock', 'clouds', 'floor', 'facades', 'ribs', 'cards', 'tar']);
 async function fetchBitmap(url, ms) {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), ms);
@@ -124,6 +125,8 @@ self.onmessage = async (e) => {
       self.postMessage({ id: m.id, ok: true, levels }, levels.map((l) => l.data.buffer));
     } else if (m.kind === 'floor') {
       const px = await piecemeal(floorSteps()); self.postMessage({ id: m.id, ok: true, px }, [px.buffer]);
+    } else if (m.kind === 'facades') {
+      const coats = await piecemeal(coatSteps()), bays = await piecemeal(baySteps()); self.postMessage({ id: m.id, ok: true, coats, bays }, [coats.buffer, bays.buffer]);
     } else if (m.kind === 'ribs') {
       const px = paintRibs(); self.postMessage({ id: m.id, ok: true, px }, [px.buffer]);
     } else if (m.kind === 'cards') {
