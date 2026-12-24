@@ -74,7 +74,7 @@ test('every textured corner reads from one part of the texture, inside its edges
 });
 
 test('tree budgets: thousands are drawn, so near ones stay cheap and far ones tiny', () => {
-  for (const [k, max] of Object.entries({ coniferHero: 240, broadHero: 250, conifer: 60, broad: 70, coniferLo: 30, broadLo: 30, coniferFar: 10, broadFar: 8 })) assert.ok(tris(G[k]) <= max, `${k}: ${tris(G[k])} triangles`);
+  for (const [k, max] of Object.entries({ coniferHero: 240, broadHero: 250, conifer: 60, broad: 76, coniferLo: 30, broadLo: 30, coniferFar: 10, broadFar: 8 })) assert.ok(tris(G[k]) <= max, `${k}: ${tris(G[k])} triangles`);
 });
 
 test('the drawn crowns fit the outline that shadows, labels and hits use', () => {
@@ -215,4 +215,11 @@ test('leaves in the way fold back to their trunk, whole and without dots; a spru
 test('under a spruce you look up at its trunk going on, not into a black box', () => {
   const V = verts(G.coniferHero).filter((q) => q.k === 0), foot = Math.min(...V.map((q) => q.y)), low = V.filter((q) => q.y < foot + 0.01); assert.ok(low.length && low.every((q) => q.c[0] > q.c[2] && q.c[0] > 0.04), 'its foot is bark brown');
   const r = Math.max(...low.map((q) => Math.hypot(q.x, q.z))); assert.ok(r * (1 - 0.66) > 0.1 && r * (1 - 0.66) < SPRUCE.TRUNK, `folded it is as thick as the trunk: ${(r * 0.34).toFixed(2)} m`);
+});
+
+test('a broadleaf a little way off forks as well: no bare pole under its crown, every limb ends in its leaves', () => {
+  const bark = verts(G.broad).filter((q) => q.k === -1), F = LEAFY.FORK, tips = [...new Set(bark.filter((q) => q.y > F.Y + 1).map((q) => [q.x, q.y, q.z].map((v) => v.toFixed(3)).join()))].map((t) => t.split(',').map(Number));
+  assert.equal(tips.length, LEAFY.FEW.length); LEAFY.FEW.forEach(([x, y, z, r]) => assert.ok(tips.some((t) => Math.hypot(t[0] - x, t[1] - y, t[2] - z) < r * 0.5), `a limb into the leaves at ${x}, ${y}, ${z}`));
+  // each limb starts inside the trunk
+  for (const q of bark) if (q.y > 0.6 && q.y < F.Y + 0.2) assert.ok(Math.hypot(q.x, q.z) < F.R[0] + 1e-6);
 });

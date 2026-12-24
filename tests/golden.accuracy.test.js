@@ -45,3 +45,12 @@ test('Live light: the tint comes and goes with the sun, half of it half way, non
     last = v;
   }
 });
+
+test('dusk: apricot at the horizon, blue overhead, only a breath of mauve between, whichever way you look but for the pink belt opposite the sun', () => {
+  const D = LIGHTS.dusk, old = { hor: '#d07a60', zen: '#2c3b68' };
+  let worst = -1, was = -1; for (let h = 0; h <= 1; h += 0.02) { const c = skyAt(D, h); worst = Math.max(worst, mauve(c)); was = Math.max(was, mauve(skyAt(old, h))); assert.ok(Math.max(...c) <= 1); }
+  assert.ok(worst < 0.035 && was > 0.07, `now ${worst.toFixed(3)}, was ${was.toFixed(3)}`);
+  const [r, g, b] = skyAt(D, 0.02), z = skyAt(D, 0.9); assert.ok(r > g && g > b && r - b > 0.2, 'warm low down'); assert.ok(z[2] > z[1] && z[1] > z[0], 'blue high up');
+  // redder than golden hour's horizon and darker, so the evening goes one way
+  const G = hex(LIGHTS.golden.hor), H = hex(D.hor); assert.ok(H[0] < G[0] && H[1] / H[0] < G[1] / G[0]);
+});
