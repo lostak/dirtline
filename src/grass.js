@@ -9,7 +9,7 @@ import { photoAlbedo } from './phototrue.js';
 import { BRIDGE } from './bridges.js';
 import { wind } from './world.js';
 import { lightOnce, hazeOnce } from './leaflight.js';
-import { SOD, paintSod, sodCards } from './sod.js';
+import { SOD, SOD_GLSL, paintSod, sodCards } from './sod.js';
 import { dampen } from './rain.js';
 
 // R: radius around the camera, S: grid spacing, bloom: share of the flowers (each costs three tufts). Built in 16 m chunks that are cached, so moving only builds
@@ -183,14 +183,14 @@ function grassMaterial(radius, flower = false, from = null) {
       sh.uniforms.sodMap = { value: sodTexture() };
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 sod; varying vec3 vSod;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSod = sod;');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vSod; uniform sampler2D sodMap;')
-        .replace('#include <color_fragment>', `#include <color_fragment>\nif (vSod.z > 0.5) { vec4 sw = texture2D(sodMap, vSod.xy); if (sw.a < ${SOD.CUT.toFixed(2)}) discard; diffuseColor.rgb *= sw.r * 2.0; }`);
+        .replace('#include <color_fragment>', `#include <color_fragment>\nif (vSod.z > 0.5) { ${SOD_GLSL} if (sw.a < ${SOD.CUT.toFixed(2)}) discard; diffuseColor.rgb *= sw.r * 2.0; }`);
     }
     // a flower's geometry is unit height (the instance scales it), so its sway is set for a ~12 cm nod at the head
     if (flower) sh.vertexShader = sh.vertexShader.replace('transformed.y * transformed.y * 0.9', `transformed.y * transformed.y * ${FLOWER_SWAY}`);
     dampen(sh);
     if (!flower) { lightOnce(sh, true); hazeOnce(sh); }   // (a blade is a few pixels: one light, one haze a corner)
   };
-  m.customProgramCacheKey = () => (flower ? 'dirtline-flower2' : from ? 'dirtline-grass-beyond3' : 'dirtline-grass3');
+  m.customProgramCacheKey = () => (flower ? 'dirtline-flower2' : from ? 'dirtline-grass-beyond3' : 'dirtline-grass4');
   return m;
 }
 
