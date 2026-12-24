@@ -66,7 +66,7 @@ test('herds stand off the trail, never in water or among trunks, on ground level
     for (const b of h.all) { assert.ok(Math.abs(b.x) - 0.8 >= K.off); assert.ok(!(b.x > 60 && b.x < 80)); assert.ok(Math.abs(b.y - (900 + b.x * 0.1 + b.z * 0.05)) < 1e-6); assert.ok(Math.abs(b.sx - 0.1) < 1e-6 && Math.abs(b.sz - 0.05) < 1e-6); for (const c of h.all) if (c !== b) assert.ok(Math.hypot(c.x - b.x, c.z - b.z) > 1, 'not inside one another'); }
   }
   assert.equal(herds(fake({ normal: () => ({ y: 0.7 }) })).length, 0, 'too steep'); assert.equal(herds(fake({ trunkNear: () => true })).length, 0);
-  assert.equal(herds(fake({ canopyAt: () => 0.9 }), 'horse', false).length, 0, 'no deer in Australia'); assert.ok(herds(fake({ dryAt: () => 1 }), 'cow').every((h) => h.kind === 'deer'), 'no cows in the desert');
+  assert.ok(herds(fake({ canopyAt: () => 0.9 }), 'horse', false).every((h) => h.kind === 'horse'), 'no deer in Australia'); assert.ok(herds(fake({ canopyAt: () => 0.9 }), 'sheep').every((h) => h.kind === 'deer'), 'no sheep in the woods'); assert.ok(herds(fake({ dryAt: () => 1 }), 'cow').every((h) => h.kind === 'deer'), 'no cows in the desert');
   assert.equal(herdAt(landOf(fake({ terrain: { has: () => false } })), 'cow', true, 0, 0), undefined, 'asked again once the land is in');
 });
 

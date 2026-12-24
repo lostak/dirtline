@@ -237,3 +237,10 @@ test('a friend\'s bike goes quiet when they ride off, when frames stop, and when
   hear(s, c, 1, [pal(5, { id: 'z' })]); assert.equal(s.mates.length, 1, 'the voice is used again'); s.sleep(); assert.ok(m.hub.gain.at(c.currentTime + 1) < 0.001 && m.tyre.gain.at(c.currentTime + 1) < 0.01);
   const n = c.calls.length; s.friends([pal(5)]); s.ping(); assert.equal(c.calls.length, n); s.shut(); assert.equal(s.mates.length, 0);
 });
+
+test('cowbells and bleats (src/wildlife.js): each cow its own bell, short, and they end by themselves', async () => {
+  const { CALL, callGain } = await import('../src/sound.js'); const { s, c } = riding(), notes = new Set();
+  for (let n = 0; n < 5; n++) { const o = c.oscs.length, len = s.call('bell', 30, 0.2, n), L = c.oscs.slice(o); assert.ok(Math.abs(len - CALL.bell.len) < 1e-9); assert.equal(L.length, 3); notes.add(L[0].frequency.at(c.currentTime)); assert.ok(L.every((q) => q.stopped <= c.currentTime + len + 0.05)); assert.ok(Math.abs(L[1].frequency.at(c.currentTime) / L[0].frequency.at(c.currentTime) - 2) > 0.3, 'beaten iron, no octaves'); }
+  assert.equal(notes.size, 5);
+  const o = c.oscs.length, len = s.call('bleat', 20, 0, 1); assert.ok(Math.abs(len - CALL.bleat.len) < 1e-9 && c.oscs.length - o === 6, 'it shakes'); assert.ok(callGain('bell', 130) < CALL.bell.vol * 0.2);
+});

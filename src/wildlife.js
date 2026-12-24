@@ -12,6 +12,7 @@ import { inView, viewOf } from './grass.js';
 export const WILD = {
   low: { R: 150, MAX: 14 }, medium: { R: 190, MAX: 20 }, high: { R: 240, MAX: 30 },
   CELL: 96,                    // m: at most one herd to a square of
+  OPEN: 0.2,                   // forest round about from which only those that live in it are found
   TRAIL: [9, 46], WOODS: 24,   // m from the edge of the nearest trail to a herd's middle: near enough to be met, out of the way; at most in the woods, where you see less far
   FADE: 18,                    // m over which they come up at the far end
   STEP: 24, TRY: 1,            // m ridden before the squares are gone through again; squares worked out a frame
@@ -19,10 +20,10 @@ export const WILD = {
   // wood: how much forest they put up with; wary, flee: m at which they look up and at which they go (0: never); calm: m at which
   // they stop; walk, run: m/s; turn: rad/s; stride: m a step covers walking (as far as the hooves on the ground go back under it, so none slides) and running; shade: [half width, height, where along it] of what throws the shadow
   KIND: {
-    deer: { chance: 0.28, n: [2, 4], spread: 5, off: 7, flat: 0.8, wood: 1, wary: 40, flee: 21, calm: 62, walk: 0.8, run: 10.5, turn: 3.2, stride: [1.21, 4.6], size: [0.86, 1.08], shade: [[0.2, 0.85, 0.3], [0.21, 0.85, -0.35]] },
-    cow: { chance: 0.36, n: [4, 8], spread: 7.5, off: 6, flat: 0.86, wood: 0.12, wary: 16, flee: 5.5, calm: 14, walk: 0.7, run: 2.6, turn: 1.1, stride: [1.6, 2.6], size: [0.92, 1.06], shade: [[0.36, 1.05, 0.5], [0.38, 1.05, -0.45]] },
-    sheep: { chance: 0.42, n: [5, 9], spread: 3.6, off: 5, flat: 0.82, wood: 0.15, wary: 24, flee: 12, calm: 32, walk: 0.6, run: 5.5, turn: 2.6, stride: [0.7, 2.2], size: [0.88, 1.1], shade: [[0.25, 0.6, 0.2], [0.26, 0.6, -0.25]] },
-    horse: { chance: 0.45, n: [3, 5], spread: 6.5, off: 7, flat: 0.86, wood: 0.25, wary: 32, flee: 15, calm: 50, walk: 0.9, run: 9.5, turn: 2.2, stride: [1.59, 5.2], size: [0.9, 1.04], shade: [[0.28, 1.15, 0.45], [0.3, 1.15, -0.45]] },
+    deer: { chance: 0.28, n: [2, 4], spread: 5, off: 7, flat: 0.8, wood: 1, wary: 38, flee: 16, calm: 55, walk: 0.8, run: 10.5, turn: 3.2, stride: [1.21, 4.6], size: [0.86, 1.08], shade: [[0.2, 0.85, 0.3], [0.21, 0.85, -0.35]] },
+    cow: { chance: 0.36, n: [4, 8], spread: 7.5, off: 6, flat: 0.86, wood: 0.3, wary: 16, flee: 5.5, calm: 14, walk: 0.7, run: 2.6, turn: 1.1, stride: [1.6, 2.6], size: [0.92, 1.06], shade: [[0.36, 1.05, 0.5], [0.38, 1.05, -0.45]] },
+    sheep: { chance: 0.42, n: [5, 9], spread: 3.6, off: 5, flat: 0.82, wood: 0.3, wary: 24, flee: 12, calm: 32, walk: 0.6, run: 5.5, turn: 2.6, stride: [0.7, 2.2], size: [0.88, 1.1], shade: [[0.25, 0.6, 0.2], [0.26, 0.6, -0.25]] },
+    horse: { chance: 0.34, n: [3, 5], spread: 6.5, off: 7, flat: 0.86, wood: 1, wary: 32, flee: 15, calm: 50, walk: 0.9, run: 9.5, turn: 2.2, stride: [1.59, 5.2], size: [0.9, 1.04], shade: [[0.28, 1.15, 0.45], [0.3, 1.15, -0.45]] },
   },
   BELL: [0.5, 2.6], BLEAT: [6, 17], HEAR: 130,   // s between a herd's bells and between its bleats; m they are heard
 };
@@ -47,8 +48,8 @@ export function landOf(world) {
   return {
     edge, shut, ground: (x, z) => world.ground(x, z), has: (x, z) => world.terrain.has(x, z), canopy: (x, z) => world.canopyAt(x, z),
     fits: (K, x, z) => { if (!world.terrain.has(x, z)) return null; const c = world.canopyAt(x, z); if (c === undefined) return null; return c <= K.wood && world.normal(x, z).y >= K.flat && edge(x, z, K.off + 6) >= K.off && !shut(x, z); },
-    // how much of the ground is grass, 0..1
-    green: (x, z) => { const o = world.coverAt(x, z); if (!o) return 0.5; const w = coverOf(...o.map((v) => ((v / 255 + 0.055) / 1.055) ** 2.4)); return w.veg + w.litter; },
+    // how much of the ground is something that grows, not bare rock, 0..1 (dry grass and bare soil look alike from above)
+    green: (x, z) => { const o = world.coverAt(x, z); if (!o) return 0.5; const w = coverOf(...o.map((v) => ((v / 255 + 0.055) / 1.055) ** 2.4)); return 1 - w.stone; },
     dry: (x, z) => (world.dryAt ? world.dryAt(x, z) : 0),
   };
 }
@@ -62,7 +63,7 @@ export function herdAt(land, grazer, deer, ci, cj) {
     const x = (ci + 0.08 + 0.84 * r(10 + t)) * C, z = (cj + 0.08 + 0.84 * r(20 + t)) * C; if (!land.has(x, z)) return undefined;
     const e = land.edge(x, z, WILD.TRAIL[1] + 4); if (e < WILD.TRAIL[0] || e > WILD.TRAIL[1]) continue;
     let wood = 0; for (const [a, b] of [[0, 0], [18, 0], [-18, 0], [0, 18], [0, -18]]) { const c = land.canopy(x + a, z + b); if (c === undefined) return undefined; wood += c / 5; }
-    const kind = grazer && wood < 0.12 && land.dry(x, z) < 0.4 && land.green(x, z) > 0.3 ? grazer : deer && (wood > 0.06 || !grazer) ? 'deer' : null; if (!kind || (wood > 0.5 && e > WILD.WOODS)) continue;
+    const kind = grazer && (wood < WILD.OPEN || WILD.KIND[grazer].wood === 1) && land.dry(x, z) < 0.4 && land.green(x, z) > 0.55 ? grazer : deer && (wood > 0.06 || !grazer) ? 'deer' : null; if (!kind || (wood > 0.5 && e > WILD.WOODS)) continue;
     const K = WILD.KIND[kind]; if (r(0) > K.chance) return null;
     const n = Math.round(between(K.n, r(1))), all = [], way = r(2) * Math.PI * 2;
     // round the middle like the seeds of a sunflower: all as far from one another, and none in rows

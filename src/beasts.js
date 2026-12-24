@@ -139,7 +139,7 @@ export function beastMaterial(kind, U) {
     lightOnce(sh, true); hazeOnce(sh);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vTint; varying vec4 vHide; varying vec3 vCoat;').replace('#include <color_fragment>', `
       vec3 hide = vCoat;
-      if (vHide.a > 0.0) { vec3 h = vHide.xyz + vHide.a; hide = mix(hide, vec3(0.62, 0.56, 0.46), smoothstep(-0.15, -0.08, sin(h.x * 4.3 + h.y * 2.1) + sin(h.z * 3.7 + h.x * 1.9) * 0.9 + sin(h.y * 3.9 - h.z * 2.3) * 0.8)); }
+      if (vHide.a > 0.0) { vec3 h = vHide.xyz + vHide.a; hide = mix(hide, vec3(0.62, 0.56, 0.46), smoothstep(0.32, 0.38, sin(h.x * 4.9 + h.y * 2.6) + sin(h.z * 4.6 + h.x * 2.4) * 0.9 + sin(h.y * 4.7 - h.z * 2.9) * 0.8)); }
       diffuseColor.rgb = vTint.rgb * mix(vec3(1.0), hide, vTint.a);`);
   };
   m.customProgramCacheKey = () => `dirtline-beast1-${kind}`;
