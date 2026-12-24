@@ -634,6 +634,8 @@ float folded(vec3 p, bool needles) { return uSee.w < 0.5 ? 0.0 : max(seeHole(p, 
 // ---------- the material's part ----------
 // m from the eye: bark detail fades out by BARK
 export const BARK = 32;
+// and where a pixel covers this much of the way from one furrow to the next: on a thin limb they broke up into the rungs of a ladder
+export const FURROW = { A: 12, FADE: [0.3, 0.7] };
 // Up close a painted needle is a blade 3 cm wide, like a maple leaf's lobe. Where one of its texels covers more than a
 // pixel (FADE: texels a pixel, gone by the second), it splits along its own way into STRANDS a texel, SHORT as long;
 // CUT: how deep the gaps bite, LIT: from the shade between two needles to a needle's lit side.
@@ -672,14 +674,15 @@ export function wearFoliage(sh, window = true) {
           diffuseColor.a *= smoothstep(${LOOK.EDGE_ON.map(f2).join(', ')}, turnV);
         }
       #endif
+      float barkW = fwidth(vFol.x) * ${FURROW.A.toFixed(1)};
       if (vFol.z < -0.5) {
         // bark: long plates with dark furrows winding up between them, a little moss low down
         // (past BARK metres it is finer than a pixel: the plain mean of it)
         float bk = 0.5, bd = dot(vFogV, vFogV);
-        if (bd < ${(BARK * BARK).toFixed(1)}) {
-          vec2 bp = vFol.xy * vec2(12.0, 0.75); bp.x += sin(vFol.y * 1.9) * 0.4;
+        if (bd < ${(BARK * BARK).toFixed(1)} && barkW < ${f2(FURROW.FADE[1])}) {
+          vec2 bp = vFol.xy * vec2(${FURROW.A.toFixed(1)}, 0.75); bp.x += sin(vFol.y * 1.9) * 0.4;
           float ba = abs(fvn(bp) * 2.0 - 1.0), bb = fvn(bp * vec2(1.9, 4.6) + 5.0);   // (a furrow where the first passes a half)
-          bk = mix(smoothstep(-0.12, 0.5, ba) * 0.5 + (bb - 0.5) * 0.6 + 0.2, 0.5, smoothstep(${(BARK * BARK * 0.3).toFixed(1)}, ${(BARK * BARK).toFixed(1)}, bd));
+          bk = mix(smoothstep(-0.12, 0.5, ba) * 0.5 + (bb - 0.5) * 0.6 + 0.2, 0.5, max(smoothstep(${(BARK * BARK * 0.3).toFixed(1)}, ${(BARK * BARK).toFixed(1)}, bd), smoothstep(${FURROW.FADE.map(f2).join(', ')}, barkW)));
         }
         diffuseColor.rgb *= 0.5 + 0.95 * smoothstep(0.2, 0.8, bk);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.06, 0.085, 0.025), 0.55 * smoothstep(0.55, 0.8, bk) * (1.0 - smoothstep(0.2, 1.6, vFol.y)));

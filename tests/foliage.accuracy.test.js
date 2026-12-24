@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
-import { FOL, SPRAY, foliageLevels, coverOf, SPRUCE, spruceRadius, LEAFY, sphereDirs, inCrown, SEE_GLSL, WINDOW, setSee, seeHole, SEE, LOOK, NEEDLES, needleB, needleSin, wearFoliage, fernGeometry, shrubGeometry, sprigGeometry, leafyTree } from '../src/foliage.js';
+import { FOL, SPRAY, foliageLevels, coverOf, SPRUCE, spruceRadius, LEAFY, sphereDirs, inCrown, SEE_GLSL, WINDOW, setSee, seeHole, SEE, LOOK, NEEDLES, needleB, needleSin, wearFoliage, fernGeometry, shrubGeometry, sprigGeometry, leafyTree, BARK, FURROW } from '../src/foliage.js';
 import { treeGeometries } from '../src/world.js';
 import { CROWN } from '../src/treeshade.js';
 
@@ -222,4 +222,13 @@ test('a broadleaf a little way off forks as well: no bare pole under its crown, 
   assert.equal(tips.length, LEAFY.FEW.length); LEAFY.FEW.forEach(([x, y, z, r]) => assert.ok(tips.some((t) => Math.hypot(t[0] - x, t[1] - y, t[2] - z) < r * 0.5), `a limb into the leaves at ${x}, ${y}, ${z}`));
   // each limb starts inside the trunk
   for (const q of bark) if (q.y > 0.6 && q.y < F.Y + 0.2) assert.ok(Math.hypot(q.x, q.z) < F.R[0] + 1e-6);
+});
+
+test('bark: furrows on the trunks near you, none where a pixel spans most of the way from one to the next', () => {
+  const sh = { uniforms: {}, vertexShader: '#include <common>\n#include <begin_vertex>', fragmentShader: '#include <common>\n#include <color_fragment>\n#include <normal_fragment_begin>' }; wearFoliage(sh);
+  const F = sh.fragmentShader, w = F.indexOf(`float barkW = fwidth(vFol.x) * ${FURROW.A.toFixed(1)};`); assert.ok(w > 0 && w < F.indexOf('if (vFol.z < -0.5)'), 'measured outside the branch');
+  assert.ok(F.includes(`&& barkW < ${FURROW.FADE[1].toFixed(2)})`) && F.includes(`smoothstep(${FURROW.FADE.map((v) => v.toFixed(2)).join(', ')}, barkW)`) && F.includes(`vFol.xy * vec2(${FURROW.A.toFixed(1)}, 0.75)`));
+  // a phone's pixel, radians; a trunk carries its bark at its own girth, a limb the trunk's girth of it round a much thinner stick
+  const px = 2 * Math.tan(28 * Math.PI / 180) / 784, of = (d, r) => px * d * FURROW.A * LEAFY.FORK.R[0] / r;
+  assert.ok(of(12, LEAFY.FORK.R[0]) < FURROW.FADE[0], 'all of it on a trunk 12 m off'); assert.ok(of(20, 0.045) > FURROW.FADE[1], 'none on a limb 9 cm thick 20 m off'); assert.ok(FURROW.FADE[1] < 1 && BARK > 20);
 });
