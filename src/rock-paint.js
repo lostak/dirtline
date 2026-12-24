@@ -6,7 +6,7 @@
 //   B  weathering: broad blotches, averaging a half
 // No light is painted in, only hollows and edges: a stone has sides facing every way. (Kept apart from three.js: the tile
 // worker runs it.)
-export const ROCK = { SIZE: 256, PLATES: 4, CHIPS: 13, LICHEN: 34, CRACK: 0.05, HOLLOW: 4.2, BLUR: 3 };
+export const ROCK = { SIZE: 256, PLATES: 4, CHIPS: 13, LICHEN: 34, CRACK: 0.035, DEEP: 0.2, HOLLOW: 3.4, BLUR: 3 };
 const hash = (i, k = 0) => { let h = (i * 374761393 + k * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 const wrap = (v, n) => ((v % n) + n) % n;
 function noise(x, y, per, seed) {
@@ -27,10 +27,13 @@ export function paintRock(N = ROCK.SIZE) {
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     const i = y * N + x, a = x / N, b = y / N, n1 = noise(a * 5, b * 5, 5, 1), n2 = noise(a * 11, b * 11, 11, 2), n3 = noise(a * 28, b * 28, 28, 3), n4 = noise(a * 70, b * 70, 70, 4), wx = (n2 - 0.5) * 0.09 + (n3 - 0.5) * 0.03, wy = (n1 - 0.5) * 0.12 + (n4 - 0.5) * 0.015;
     // big plates with cracks between some of them; on them, small chipped facets, each tilted its own way
-    cells((a + wx) * PLATES, (b + wy) * PLATES, PLATES, 11, o); const plate = hash(o.id, 13), split = 1 - Math.min(1, o.edge / (ROCK.CRACK * (0.4 + plate)));
+    cells((a + wx) * PLATES, (b + wy) * PLATES, PLATES, 11, o); const plate = hash(o.id, 13), slope = o.dx * (hash(o.id, 14) - 0.5) + o.dy * (hash(o.id, 15) - 0.5);
+    // (a crack opens and closes along its way: most of a plate's edge is only a change of slope, no line)
+    const open = Math.min(1, Math.max(0, (noise(a * 9, b * 9, 9, 9) - 0.52) * 5)), split = 1 - Math.min(1, o.edge / (ROCK.CRACK * (0.4 + plate)));
     cells((a + wy * 0.7) * CHIPS, (b + wx * 0.7) * CHIPS, CHIPS, 21, o); const chip = o.dx * (hash(o.id, 23) - 0.5) + o.dy * (hash(o.id, 24) - 0.5);
-    H[i] = plate * 0.25 + chip * 0.75 + n3 * 0.16 + n4 * 0.12 - Math.max(0, split) ** 2 * 0.4;
-    T[i] = 0.34 + 0.16 * n1 + 0.12 * n2 + 0.1 * plate + 0.07 * hash(o.id, 25) + 0.2 * (hash(i, 5) - 0.5);
+    H[i] = slope * 0.5 + chip * 0.6 + n3 * 0.2 + n4 * 0.17 - split ** 2 * open * ROCK.DEEP;
+    // minerals: pale grains and a few dark ones, two dots across, between the finest dust
+    const m = hash((y >> 1) * N + (x >> 1), 6); T[i] = 0.34 + 0.16 * n1 + 0.12 * n2 + 0.16 * slope + 0.1 * plate + 0.05 * hash(o.id, 25) + 0.16 * (hash(i, 5) - 0.5) + (m > 0.93 ? 0.13 : m < 0.05 ? -0.12 : 0);
     W[i] = 0.5 * noise(a * 3, b * 3, 3, 6) + 0.3 * noise(a * 8, b * 8, 8, 7) + 0.2 * n3;
   }
   for (let k = 0; k < ROCK.LICHEN; k++) {
@@ -44,7 +47,7 @@ export function paintRock(N = ROCK.SIZE) {
   const row = new Float32Array(n2), mean = new Float32Array(n2), B = ROCK.BLUR, w = 1 / (2 * B + 1);
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { let s = 0; for (let k = -B; k <= B; k++) s += H[y * N + wrap(x + k, N)]; row[y * N + x] = s * w; }
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { let s = 0; for (let k = -B; k <= B; k++) s += row[wrap(y + k, N) * N + x]; mean[y * N + x] = s * w; }
-  for (let i = 0; i < n2; i++) T[i] *= Math.min(1.7, Math.max(0.25, 1 + ROCK.HOLLOW * (H[i] - mean[i])));
+  for (let i = 0; i < n2; i++) T[i] *= Math.min(1.7, Math.max(0.42, 1 + ROCK.HOLLOW * (H[i] - mean[i])));
   const out = new Uint8Array(n2 * 4);
   [[T, 0], [W, 2]].forEach(([F, c]) => {
     let shift = 0; for (let k = 0; k < 6; k++) { let s = 0; for (let i = 0; i < n2; i++) s += Math.min(1, Math.max(0, F[i] + shift)); shift += 0.5 - s / n2; }

@@ -86,6 +86,8 @@ test('the painted rock: keeps the stone its colour, has no seam, dark cracks and
   const px = paintRock(), N = ROCK.SIZE, ch = (c) => Array.from({ length: N * N }, (_, i) => px[i * 4 + c] / 255), mean = (a) => a.reduce((p, v) => p + v) / a.length; assert.equal(px.length, N * N * 4);
   const [R, G, B] = [0, 1, 2].map(ch); for (const c of [R, B]) assert.ok(Math.abs(mean(c) - 0.5) < 0.004); const share = G.filter((v) => v > 0.3).length / G.length; assert.ok(share > 0.04 && share < 0.3, `lichen on ${share.toFixed(2)}`);
   const dark = R.filter((v) => v < 0.25).length / R.length, pale = R.filter((v) => v > 0.75).length / R.length; assert.ok(dark > 0.01 && dark < 0.15 && pale > 0.01 && pale < 0.15, `${dark.toFixed(3)} ${pale.toFixed(3)}`);
+  // grain and broken edges, not a net of black lines drawn round every plate
+  const black = R.filter((v) => v < 0.15).length / R.length; assert.ok(black < 0.012, `black on ${black.toFixed(4)}`);
   for (const F of [R, G, B]) { let edge = 0, inside = 0; for (let k = 0; k < N; k++) { edge += Math.abs(F[k * N] - F[k * N + N - 1]) + Math.abs(F[k] - F[(N - 1) * N + k]); for (const m of [40, 90, 150, 200]) inside += (Math.abs(F[k * N + m] - F[k * N + m + 1]) + Math.abs(F[m * N + k] - F[(m + 1) * N + k])) / 4; } assert.ok(edge < inside * 1.6 + 1, `edge ${edge.toFixed(1)}, inside ${inside.toFixed(1)}`); }
 });
 
