@@ -15,11 +15,12 @@ import { TrailMap } from './trailmap.js';
 import { World, QUALITY, areaSteps, warmGround } from './world.js';
 import { rideSpeed, hang, HANG, LookRound } from './lifts.js';
 import { areaQuery, parseArea, DIFF } from './trails.js';
-import { newBike, step, placeBike, forwardOf, TUNING, SUSP, blendPose, drawYaw, drawPitch, WEATHER } from './bike.js';
+import { WHEEL_R, newBike, step, placeBike, forwardOf, TUNING, SUSP, blendPose, drawYaw, drawPitch, WEATHER } from './bike.js';
 import { buildRider, disposeRider, warmRider, setFirstPerson, poseRider, crashEase, setRiderLights } from './model.js';
 import { HudFold } from './hudfold.js';
 import { keepTaps } from './taps.js';
 import { ChaseRig, HelmetRig, HELM, lineOfSight } from './camrig.js';
+import { Legs, Pedalling, ghostMotion } from './legs.js';
 import { mergeRoutes, listRoutes, routeStats, Run, Records, fmtTime, ghostAt, encodeGhost, decodeGhost, medalTimes, medalFor, MEDALS } from './runs.js';
 import { Globe } from './globe.js';
 import { FEATURED, findFeatured } from './spots.js';
@@ -1531,7 +1532,7 @@ function frameBody(now, ms, dt) {
   if (world) lightSward(S.sunDir, S.sharp, world.loader);   // the ground's grain has the sun painted in
   groundShade.update(S.camera.position.x, S.camera.position.z, S.sunDir, S.sharp, (x, z) => world.ground(x, z), world.rocks, understory, scrub);
   if (!replay) sound.loam = bike.speed > 0.5 ? world.loamAt(bike.p.x, bike.p.z) : 0;
-  sound.update(dt, replay ? QUIET : bike, !replay && inp.pedal > 0, replay ? 0 : inp.brake);
+  sound.update(dt, replay ? QUIET : bike, !replay && !!ride.legs && ride.legs.turning, replay ? 0 : inp.brake);
   if (replay) replayFrame(dt, now);
   else riderFrame(dt, now);
   // branches between the camera and who it follows dissolve (src/foliage.js)
@@ -1628,8 +1629,7 @@ function riderFrame(dt, now) {
     rider.rotation.set(bike.pitch * e, bike.yaw, -bike.lean * e);
   }
   else { tumble = null; rider.rotation.set(bike.pitch, bike.yaw, -bike.lean); }
-  const crankRate = inp.pedal > 0 ? Math.max(4, bike.speed * (inp.sprint ? 1.6 : 2.2)) : 0;
-  ride.crank = (ride.crank || 0) + crankRate * dt;
+  ride.legs ||= new Legs(); ride.crank = ride.legs.step(dt, { pedal: inp.pedal > 0, speed: bike.speed, sprint: inp.sprint, lean: bike.lean, grounded: bike.grounded, crashed: bike.crashed > 0 });
   riderPose(bike, dt);
   poseRider(rider, { wheel: bike.wheel, crank: ride.crank, crouch: Math.max(bike.charge, bike.grounded ? pose.absorb : 0.25), steer: bike.steer, ...pose, lean: bike.lean, crashed: bike.crashed > 0, spin: bike.crashSpin, fwdLean: inp.lean, thrown: tumble && tumble.local, wind: bike.speed });
   if (ride.lift && ride.lift.kind) hangBike(ride.lift.kind);
@@ -1637,9 +1637,13 @@ function riderFrame(dt, now) {
   trackProgress(dt, now);
   // ghost
   if (ride.run && ride.run.state === 'running' && (ride.run.rival || ride.run.ghostData)) {
-    const g = ride.run.rival ? ghostAt(ride.run.rival.ghost, ride.run.t, 0.2) : ghostAt(ride.run.ghostData, ride.run.t);
+    const line = ride.run.rival ? ride.run.rival.ghost : ride.run.ghostData, every = ride.run.rival ? 0.2 : 0.1, g = ghostAt(line, ride.run.t, every);
     ghostModel.visible = !!g && !g.done;
-    if (g) { ghostModel.position.set(g.x, g.y, g.z); ghostModel.rotation.set(0, g.yaw, 0); poseRider(ghostModel, { wheel: ride.run.t * 20, crank: 0 }); }
+    if (g) {   // it rides its line: nose up and down with it, leaning into the turns, pedalling where that took pedalling (src/legs.js)
+      const m = ghostMotion(line, ride.run.t, every, ghostAt), u = ghostModel.userData; if (u.run !== ride.run) { u.run = ride.run; u.legs = new Legs(); u.eye = new Pedalling(); u.wheel = 0; }
+      u.wheel += m.speed / WHEEL_R * dt; const crank = u.legs.step(dt, { pedal: u.eye.see(dt, m.speed, m.pitch), speed: m.speed, lean: m.lean });
+      ghostModel.position.set(g.x, g.y, g.z); ghostModel.rotation.set(m.pitch, g.yaw, -m.lean, 'YXZ'); poseRider(ghostModel, { wheel: u.wheel, crank, lean: m.lean, look: clamp(m.turn * 0.3, -0.5, 0.5), wind: m.speed });
+    }
   } else ghostModel.visible = false;
 
   setFirstPerson(rider, camMode === 1 && !bike.crashed && !together.watch);
@@ -1677,7 +1681,7 @@ function riderPose(b, dt) {
   pose.steerAngle = b.grounded && !b.crashed ? b.steer * (0.6 - 0.48 * clamp(hs / 15, 0, 1)) : b.steer * 0.12;
   pose.stance = b.stance;
   pose.look += (clamp((b.grounded ? b.yawRate || 0 : 0) * 0.3, -0.5, 0.5) - pose.look) * Math.min(1, dt * 5);
-  pose.stand += ((inp.sprint && inp.pedal > 0 && b.grounded ? 1 : 0) - pose.stand) * Math.min(1, dt * 6);
+  pose.stand += ((inp.sprint && ride.legs.turning ? 1 : 0) - pose.stand) * Math.min(1, dt * 6);
   // legs soak up a landing: a quick knee bend that springs back (kicked in onEvent)
   pose.absorbV += (-pose.absorb * 90 - pose.absorbV * 13) * dt; pose.absorb = clamp(pose.absorb + pose.absorbV * dt, 0, 1);
 }
