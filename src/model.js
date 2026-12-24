@@ -111,7 +111,7 @@ export function setFirstPerson(g, on) {
 }
 
 // Build the shared shapes ahead of the first rider, in a quiet moment while the map data is still on its way.
-export function warmRider() { bodyParts(BIND); headParts(); bikeParts(); }
+export const warmRider = [() => bodyParts(BIND), headParts, bikeParts];
 
 // Pose the model from bike state. crankAngle: radians; crouch 0..1 (hop preload / landing); lean/whip handled by the caller's group rotation.
 // suspF / suspR: fork and shock compression relative to sag (m; + = compressed), when known; else both = susp.

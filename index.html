@@ -87,6 +87,8 @@
 <link rel="modulepreload" href="src/stature.js">
 <link rel="modulepreload" href="src/farslope.js">
 <link rel="modulepreload" href="src/ribs-paint.js">
+<link rel="modulepreload" href="src/foliage-paint.js">
+<link rel="modulepreload" href="src/headstart.js">
 <link rel="modulepreload" href="src/floor-paint.js">
 <link rel="modulepreload" href="src/beasts.js">
 <link rel="modulepreload" href="src/understory.js">
@@ -143,6 +145,8 @@
 <link rel="modulepreload" href="src/replay.js">
 <link rel="modulepreload" href="src/fall.js">
 <link rel="modulepreload" href="src/main.js">
+<!-- the tile worker starts up beside the game's files, not after them: once those run, the page is too busy to help it (src/loader.js) -->
+<script>try { window.tileWorker = new Worker('src/tiles.worker.js', { type: 'module' }); } catch (e) { /* the loader copes */ }</script>
 <link rel="stylesheet" href="vendor/maplibre-gl.css">
 <link rel="stylesheet" href="vendor/fonts/fonts.css">
 <style>
