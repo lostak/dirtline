@@ -21,6 +21,9 @@ export function growClouds(loader) {
 }
 export function fadeClouds(now = performance.now()) { if (since && CLOUD_U.skyIn.value < 1) CLOUD_U.skyIn.value = Math.min(1, (now - since) / (SKYC.FADE * 1000)); }
 const f = (v) => v.toFixed(4);
+// How often the noise goes round the sky: a whole number, and always read sharp, or there is a cut through the clouds due
+// south, where the angle jumps by a full turn.
+export const VEIL_ROUND = 10;
 // veil(p): the noise, 0..1, about a half on average. cloudOver(c, d, ...): the sky's colour c (as displayed) with its clouds over it
 export const CLOUD_SKY_GLSL = `
 uniform sampler2D tPuff; uniform sampler2D tVeil; uniform float skyIn;
@@ -38,7 +41,7 @@ vec3 cloudOver(vec3 c, vec3 d, vec3 sn, vec3 hor, vec3 zen, vec3 az, float cloud
   vec2 uv = vec2(atan(d.x, d.z) * ${f(1 / Math.PI)} + time * ${SKYC.DRIFT.toFixed(6)} + cloud * 3.7, d.y * (1.0 + d.y * d.y * (0.1667 + 0.13 * d.y * d.y)) * ${f(1 / CLOUDP.UP)});   // (near enough asin, up to UP)
   if (uv.y < 1.0 && deck < 1.0) {
     // (its outline and folds wander with the veil, or it would be made of circles)
-    vec2 q = uv * vec2(${f(CLOUDP.W / CLOUDP.H)}, 1.0); vec2 fb = texture2D(tVeil, q * 1.2).rg - 0.5; float fray = fb.x, bend = fb.y;
+    vec2 fb = textureLod(tVeil, uv * vec2(${f(VEIL_ROUND / 2)}, ${f(VEIL_ROUND * CLOUDP.H / CLOUDP.W / 2)}), 0.0).rg - 0.5; float fray = fb.x, bend = fb.y;
     vec4 p = texture2D(tPuff, uv + vec2((fray + bend) * 0.006, (fray - bend) * 0.024));
     if (p.a > 0.02) {
       float a = smoothstep(0.12, 0.75, p.a + (fray + bend) * 0.7) * smoothstep(0.012, 0.07, d.y) * (1.0 - deck) * skyIn;
