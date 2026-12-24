@@ -144,11 +144,11 @@ export function fieldAt(fields, x, z) {
 }
 export function terrainRay(fields, top, o, d) {
   if (!fields || !fields.far) return { t: -2 };
-  let t = 0, st = RAY.FIRST, pg = 0, pt = 0;
+  let t = 0, st = RAY.FIRST, pg = 0, pt = 0, by = 9;
   for (let i = 0; i < RAY.STEPS; i++) {
     t += st; st *= RAY.GROW;
     const px = o.x + d.x * t, py = o.y + d.y * t, pz = o.z + d.z * t;
-    if (d.y > 0 && py > top) return { t: -1 };
+    if (d.y > 0 && py > top) return { t: -1, by };
     const g = fieldAt(fields, px, pz);
     if (!g || g[0] < -5e4) return { t: -2 };
     // ground only a little above the start (a lake bed in the DEM, ripples of the shore) is not a bank
@@ -160,9 +160,10 @@ export function terrainRay(fields, top, o, d) {
       const e = Math.min(1, Math.max(0, (g[0] - g[1] + RAY.LIT_SOFT) / RAY.LIT_SOFT));
       return { t: th, lit: e * e * (3 - 2 * e) };
     }
+    if (g[0] > o.y + RAY.BANK) by = Math.min(by, gap / t);
     pg = Math.max(0, gap); pt = t;
   }
-  return { t: -1 };
+  return { t: -1, by };
 }
 
 // ---- the GLSL side: two half-float RG textures of (lit height - base, ground - base), shared by every material ----
@@ -193,14 +194,14 @@ vec2 shadeField(vec2 xz) {
   if (u.x > 0.0 && u.y > 0.0 && u.x < 1.0 && u.y < 1.0) return texture2D(tShadeF, u).gr + shadeBase;
   return vec2(-1e5);
 }
-// first terrain hit along o + d t: (t, sunlit); t = -1: rose clear (sky), -2: left the fields (unknown)
+// first terrain hit along o + d t: (t, sunlit); t = -1: rose clear (sky; then the second is by how much it cleared the nearest hill, m a m), -2: left the fields (unknown)
 vec2 terrainRay(vec3 o, vec3 d) {
   if (shadeF.w <= 0.0) return vec2(-2.0, 0.0);
-  float t = 0.0, st = ${RAY.FIRST.toFixed(1)}, pg = 0.0, pt = 0.0;
+  float t = 0.0, st = ${RAY.FIRST.toFixed(1)}, pg = 0.0, pt = 0.0, by = 9.0;
   for (int i = 0; i < ${RAY.STEPS}; i++) {
     t += st; st *= ${RAY.GROW.toFixed(3)};
     vec3 p = o + d * t;
-    if (d.y > 0.0 && p.y > shadeTop) return vec2(-1.0, 0.0);
+    if (d.y > 0.0 && p.y > shadeTop) return vec2(-1.0, by);
     vec2 g = shadeField(p.xz);
     if (g.x < -5e4) return vec2(-2.0, 0.0);
     float gap = p.y - g.x;
@@ -208,9 +209,10 @@ vec2 terrainRay(vec3 o, vec3 d) {
       float th = i == 0 ? t : pt + (t - pt) * pg / (pg - gap);
       return vec2(th, smoothstep(-${RAY.LIT_SOFT.toFixed(1)}, 0.0, g.x - g.y));
     }
+    if (g.x > o.y + ${RAY.BANK.toFixed(1)}) by = min(by, gap / t);
     pg = max(gap, 0.0); pt = t;
   }
-  return vec2(-1.0, 0.0);
+  return vec2(-1.0, by);
 }
 `;
 const N = SHADE.N;

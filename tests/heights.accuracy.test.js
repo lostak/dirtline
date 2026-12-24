@@ -83,7 +83,7 @@ test('both loaders use it, and the world holds a hole\'s neighbours against the 
   assert.ok((await src('tiles.worker.js')).includes('await loadHeights(m.url, fetchHeights, m)') && (await src('loader.js')).includes('await loadHeights(job.url, readHeights, job)'));
   const { World } = await import('../src/world.js');
   const asked = [], tiles = new Map(), loader = { request: (j) => { asked.push([j.tx, j.ty, j.check]); return Promise.resolve({ ok: true, heights: new Float32Array(65536), mended: j.ty === 11 ? 'all' : j.ty === 12 && j.check ? 'all' : '' }); } };
-  const w = Object.assign(Object.create(World.prototype), { tiles, loader, terrain: { setTile() {} }, queueBuild() {} });
+  const w = Object.assign(Object.create(World.prototype), { tiles, loader, terrain: { setTile() {} }, queueBuild() {}, digOut() {} });
   const { tileKey } = await import('../src/geo.js');
   for (const ty of [10, 11, 12, 13, 14, 15]) tiles.set(tileKey(14, 5, ty), { key: tileKey(14, 5, ty), tx: 5, ty, ring: 1, state: 'new' });
   for (const t of tiles.values()) w.requestHeights(t);

@@ -189,7 +189,7 @@ test('everything outdoors gets wet: rocks, logs, jumps, bridges, roads and roofs
   void wetten;
   // every outdoor material site uses it
   const uses = { 'world.js': ["'wood'", "'soil'"], 'crags.js': ["'rock'"], 'rocks.js': ["'rock'", "'wood'"], 'forest.js': ["'rock'", "'wood'"], 'bridges.js': ["'wood'"], 'buildings.js': ["'roof'"], 'roads.js': ["'asphalt'"] };
-  for (const [file, kinds] of Object.entries(uses)) { const s = await src(file); for (const k of kinds) assert.ok(s.includes(`, ${k})`), `${file} wets ${k}`); }
+  for (const [file, kinds] of Object.entries(uses)) { const s = await src(file); for (const k of kinds) assert.ok(s.includes(`, ${k})`) || s.includes(`, ${k}, `), `${file} wets ${k}`); }
 });
 
 test('puddles stand in the deep of a rut on level trail, seldom where it falls away, and mirror trees before a sky no brighter than the real one', async () => {
@@ -223,7 +223,7 @@ test('the wheels know the water you see: the same sums as the trail shader, on s
   const { World } = await import('../src/world.js'), { TrailIndex } = await import('../src/trails.js'), { puddleDeep, rutSide, puddleLevel, PUDDLE_PARS } = R, was = [...WET];
   // a trail round a bend, sampled every 1.5 m as areaSteps does
   const line = (width) => { const pts = Array.from({ length: 401 }, (_, i) => ({ x: 80 * Math.sin(i / 400 * 2.4), z: 80 - 80 * Math.cos(i / 400 * 2.4) })), t = { kind: 'mtb', width, pts, samples: [] }; let s = 0; pts.forEach((p, i) => { if (i) s += Math.hypot(p.x - pts[i - 1].x, p.z - pts[i - 1].z); if (i % 3 === 0) t.samples.push({ ...p, s }); }); return t; };
-  const world = (t, slope = 0, built = 0) => ({ index: new TrailIndex([t]), features: { height: () => built }, height: (x, z) => slope * 80 * Math.atan2(x, 80 - z) }), at = (w, x, z) => World.prototype.poolAt.call(w, x, z);
+  const world = (t, slope = 0, built = 0) => ({ index: new TrailIndex([t]), deepAt: () => 0, features: { height: () => built }, height: (x, z) => slope * 80 * Math.atan2(x, 80 - z) }), at = (w, x, z) => World.prototype.poolAt.call(w, x, z);
   try {
     setWeather(1, 1);
     for (const width of [1.3, 3.2]) {

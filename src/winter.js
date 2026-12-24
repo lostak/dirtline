@@ -14,7 +14,7 @@ export const SNOW = {
   HAZE: 2.0,                             // twigs thinner than a pixel, drawn a pixel wide: paler by this
   LIFT: [14, 42, 0.5],                   // m off, from where a spruce is a few upright cards .. and nothing else, and how much more of them the snow takes for that
   GRASS: { KEEP: 0.24, LOW: 0.72, THIN: 0.62, STRAW: [1.28, 1.06, 0.74] },   // share of the tufts that stick out, how high and wide of what they were
-  COVER: { soil: 0.8, rock: 0.62, wood: 0.5, asphalt: 0.22, roof: 0.96, wall: 0.1 },   // share of a flat top under it
+  COVER: { soil: 0.8, rock: 0.62, wood: 0.5, log: 0.9, asphalt: 0.22, roof: 0.96, wall: 0.1 },   // share of a flat top under it
   LINE: { AT45: 150, PER_DEG: 160, MILD: 1300, LEAST: 500 },   // m: how low it lies in midwinter at 45 degrees, for each degree further north, and how much higher by a mild sea or in the desert, never under LEAST there
   DEPTH: [0.01, 0.06],                   // m of real snow: from where any is drawn .. all of it
 };
@@ -39,7 +39,8 @@ export function snowThere(lat, lon, y, d = new Date(), depth = null) {
 export const seasonSnow = (season, lat, lon, y, d, depth) => (season === 'winter' ? 1 : season === 'live' ? snowThere(lat, lon, y, d, depth) : 0);
 
 // ---------- GLSL (wetP.w: how much snow lies, 0 .. 1) ----------
-const f = (v) => v.toFixed(3), v3 = (a) => `vec3(${a.map(f).join(', ')})`;
+const f = (v) => v.toFixed(3);
+export const v3 = (a) => `vec3(${a.map(f).join(', ')})`;
 export const SNOW_WHITE = v3(SNOW.WHITE);
 // nobody rides bare-legged in the snow: where a rider's or a spectator's legs are skin (the only thing so much redder than blue
 // down there), they wear tights. c: the colour, on: a condition for it to be a leg
@@ -69,6 +70,26 @@ export const SNOW_JUMP = `
             float snowK = wetP.w * smoothstep(1.0 - want - ${f(SNOW.TRAIL.SOFT)}, 1.0 - want + ${f(SNOW.TRAIL.SOFT)}, (a * 0.5 + rag * 0.5 - 0.5) * 1.7 + 0.5);
             diffuseColor.rgb = mix(diffuseColor.rgb * mix(1.0, ${f(SNOW.TRAIL.WET)}, wetP.w), ${SNOW_WHITE} * ${f(SNOW.PACKED)} * (0.85 + 0.3 * e1.g), snowK);
           }`;
+// Ice: a lake freezes over, with snow drifted across it and the wind's bare patches between; a creek keeps running, between
+// shelves of ice and snow that grow in from its banks. Rivers and the sea stay open.
+export const ICE = {
+  BARE: [0.31, 0.5], DARK: [0.075, 0.115, 0.135], SHEEN: 0.55,   // share of the drift noise from which a lake is under snow; bare ice, and how much of the water's mirror it keeps
+  BEARS: 0.5, GRIP: 0.3,                                         // snow on the ground (WET[3]) from which a lake's ice carries a rider, and what tyres find on it bare
+  SHELF: 0.42, RAG: 0.7,                                         // m from a creek's edge that the ice reaches in, and how ragged
+};
+// p: metres on the map. x: 0 bare ice .. 1 snow; y: finer drifts
+export const ICE_PARS = `
+float iceH(vec2 p) { p = fract(p * vec2(0.1031, 0.1167)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 7.13); }
+float iceN(vec2 p) { vec2 i = floor(p), q = fract(p); q = q * q * (3.0 - 2.0 * q); return mix(mix(iceH(i), iceH(i + vec2(1.0, 0.0)), q.x), mix(iceH(i + vec2(0.0, 1.0)), iceH(i + vec2(1.0)), q.x), q.y); }
+vec2 iceAt(vec2 p) { float a = iceN(p * vec2(0.045, 0.09)), b = iceN(p * vec2(0.21, 0.37) + 7.0), c = iceN(p * 1.3 + 3.0); return vec2(smoothstep(${ICE.BARE.map(f).join(', ')}, a * 0.55 + b * 0.33 + c * 0.12), b * 0.6 + c * 0.4); }`;
+
+// JS twin of its first number
+export function iceSnow(x, z) {
+  const fr = (v) => v - Math.floor(v), h = (i, j) => { let a = fr(i * 0.1031), b = fr(j * 0.1167); const d = a * (b + 33.33) + b * (a + 33.33); a += d; b += d; return fr((a + b) * a * 7.13); };
+  const n = (u, v) => { const i = Math.floor(u), j = Math.floor(v), s = (t) => t * t * (3 - 2 * t), a = s(u - i), b = s(v - j); return (h(i, j) * (1 - a) + h(i + 1, j) * a) * (1 - b) + (h(i, j + 1) * (1 - a) + h(i + 1, j + 1) * a) * b; };
+  return ss(...ICE.BARE, n(x * 0.045, z * 0.09) * 0.55 + n(x * 0.21 + 7, z * 0.37 + 7) * 0.33 + n(x * 1.3 + 3, z * 1.3 + 3) * 0.12);
+}
+
 // what lies on top of anything else that is lit (src/rain.js wetten): share k of a flat top, in patches
 export const SNOW_ON = (k) => `
           if (wetP.w > 0.0) {

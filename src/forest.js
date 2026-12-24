@@ -7,6 +7,7 @@
 // plantChunk is pure (tested); Forest wires it to the world and three.js.
 import * as THREE from '../vendor/three.module.min.js';
 import { wettenAs } from './rain.js';
+import { SNOW } from './winter.js';
 import { stoneLook, lie } from './rocks.js';
 import { stoneColor } from './cliff.js';
 import { juniperShare } from './climate.js';
@@ -140,7 +141,7 @@ export class Forest {
     if (w.fernAt) { const im = new THREE.InstancedMesh(geos.treeFern, mat, Math.ceil(max * TREE_FERNS.SHARE)); im.count = 0; im.frustumCulled = im.castShadow = im.receiveShadow = false; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.setColorAt(0, new THREE.Color(1, 1, 1)); im.renderOrder = -0.86; root.add(im); this.meshes.push(im); }
     // forest-floor debris: logs (bark-brown cylinders) and boulders (the trail rocks' shape, grey)
     const dmat = stoneLook(wettenAs(new THREE.MeshLambertMaterial({ vertexColors: true }), 'rock'), 3);
-    const logMat = wettenAs(new THREE.MeshLambertMaterial(), 'wood');
+    const logMat = wettenAs(new THREE.MeshLambertMaterial(), 'wood', SNOW.COVER.log);
     const sites = max;
     this.debris = [[geos.log, logMat, Math.ceil(sites * DEBRIS.LOG * 0.6) + 16], [geos.boulder, dmat, Math.ceil(sites * (DEBRIS.BOULDER + DEBRIS.BOULDER_STEEP) * 0.5) + 16]].map(([g, m, cap]) => {
       const im = new THREE.InstancedMesh(g, m, cap);

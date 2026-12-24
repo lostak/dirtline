@@ -160,6 +160,8 @@ test('terrainRay: a low ray off the lake meets the ridge 1 km away; a steep one 
   // 15°: 268 m up by the ridge's foot, under its 400 m top: still a hit; 20° (364 m): still; 30° (577 m): sky
   assert.ok(terrainRay(F, 400, O, dir(15)).t > 0);
   assert.equal(terrainRay(F, 400, O, dir(30)).t, -1, 'over the top: sky');
+  // how closely a miss cleared the ridge, m a m (with higher land elsewhere, so the ray is followed past it): less and less of it the higher the ray (the soft outline in the water)
+  { let was = -1; const all = []; for (let a = 15; a <= 40; a += 0.5) { const r = terrainRay(F, 900, O, dir(a)); if (r.t !== -1) continue; all.push(+r.by.toFixed(3)); assert.ok(r.by >= was - 0.03, `${a}: ${r.by}`); was = r.by; } assert.ok(all[0] < 0.12 && was > 0.2, `${all}`); }
   // looking the other way over flat land: nothing to hit, the ray climbs past the highest ground
   assert.equal(terrainRay(F, 400, O, dir(3, -1)).t, -1);
 });

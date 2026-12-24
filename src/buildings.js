@@ -248,6 +248,7 @@ export function facadeMaterial() {
   return wettenAs(m, 'roof');   // rain: darker walls, roofs shine
 }
 
+export const inBoxes = (boxes, x, z) => boxes.some((b) => x > b[0] && x < b[1] && z > b[2] && z < b[3]);
 // Builds and holds the buildings of an area in 2 km chunks (one mesh each, culled on their own). A chunk is
 // redone when more ground comes in while some of its buildings still wait for theirs (touch()); building runs
 // a few milliseconds per frame at most, resuming where it stopped, so a big village never stalls a frame.
@@ -273,6 +274,8 @@ export class Buildings {
   enqueue(c) { if (!c.queued) { c.queued = true; this.queue.push(c); } }
   // more ground came in: redo the chunks still waiting for some
   touch() { for (const c of this.chunks.values()) if (c.pending > 0 || !c.mesh && c.bs.length) this.enqueue(c); }
+  // the ground in these boxes [x0, x1, z0, z1] has changed: their chunks are built anew
+  redo(boxes) { for (const c of this.chunks.values()) if (c.bs.some((b) => inBoxes(boxes, b.outer[0][0], b.outer[0][1]))) { c.work = null; this.enqueue(c); } }
   tally() { let n = 0, p = 0; for (const c of this.chunks.values()) { n += c.built; p += c.pending; } this.count = n; this.pending = p + this.queue.reduce((a, c) => a + (c.built + c.pending ? 0 : c.bs.length), 0); }
   // is (x, z) inside a building's footprint? Trees and grass stay out.
   inside(x, z) { return !!this.index && this.index.wet(x, z); }

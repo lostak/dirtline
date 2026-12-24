@@ -46,13 +46,16 @@ export class Terrain {
     return h == null ? this.fallback : h;
   }
   has(x, z) { const [px, py] = this.toPx(x, z); return this.tiles.has(tileKey(this.z, Math.floor(px / 256), Math.floor(py / 256))); }
+  // other heights for some of a tile's pixels (lake beds, src/basin.js)
+  setPixels(tx, ty, idx, h) { const t = this.fast.get(tx * 65536 + ty); if (!t) return; for (let i = 0; i < idx.length; i++) t[idx[i]] = h[i]; this.epoch++; }
   // natural ground with the trails' treads built into it (benched, outsloped, rutted)
   base(x, z) { return this.tread ? this.tread.height(this.groundFn, x, z, this.epoch) : this.ground(x, z); }
   // + built features (jumps, rollers, berms) + the trail's rocks and roots; bridge decks replace all that
   height(x, z) {
     const b = this.base(x, z);
     if (this.bridges) { const y = this.bridges.at(x, z, b); if (y != null) return y; }   // on a bridge deck or its ramps
-    return b + this.built(x, z) + (this.detail ? this.detail.height(x, z) : 0);
+    const h = b + this.built(x, z) + (this.detail ? this.detail.height(x, z) : 0), ice = this.ice ? this.ice(x, z) : null;
+    return ice != null && ice > h ? ice : h;   // a frozen lake carries you
   }
   // how high the jumps, rollers and berms are there, over base
   built(x, z) { return this.features ? this.features.height(x, z, (this.baseFn ||= (a, b) => this.base(a, b)), this.epoch || 0) : 0; }

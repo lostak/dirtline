@@ -1,0 +1,104 @@
+// Lake beds. The height maps are rough over water: noise, trees on the far shore, the pit of the next valley smeared across
+// it. A lake is drawn flat at its own level (src/water.js lakeLevel), so half of it and more used to lie under the ground. Here the
+// ground gives way: a bed inside the shore, and banks that rise from the water at no more than SLOPE. The land is only ever
+// taken down, and not where a trail runs. Pure (tested); the same numbers go to the worker that builds the ground's mesh.
+import { lonToPx, latToPx, pxToLon, pxToLat } from './geo.js';
+
+export const BASIN = {
+  DEEP: 1.0, SHORE: 0.35,      // m under the water: the bed, and the last pixel before the shore
+  LIP: 0.12, SLOPE: 0.42,      // the shore over the water (m), and how steeply the banks may rise from there
+  REACH: 28, CUT: 4,           // m from the water that banks are cut, and at most how much is taken off there (none at REACH)
+  KEEP: [3, 0.6, 20],          // m from a trail's edge that nothing changes; past that, so many metres down for each further off; from there on free
+  MIN: 0.3,                    // share of a height pixel that must be water for it to be bed
+};
+
+const BLOCK = 4;
+
+// { x0, y0, w, h, cover } of a lake on the pixel grid of zoom z: the share of each pixel under water (0 .. 9 of its nine points),
+// with `pad` pixels round it, cut to the box [bx0, by0, bx1, by1). Null when it lies outside
+export function coverOfLake(lake, frame, z, box, pad) {
+  const rings = [lake.outer, ...lake.holes].map((r) => r.map(([x, zz]) => [lonToPx(frame.lon0 + x / frame.kx, z), latToPx(frame.lat0 - zz / frame.kz, z)]));
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity; for (const [x, y] of rings[0]) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  x0 = Math.max(box[0], Math.floor(x0) - pad); y0 = Math.max(box[1], Math.floor(y0) - pad); x1 = Math.min(box[2], Math.ceil(x1) + pad); y1 = Math.min(box[3], Math.ceil(y1) + pad);
+  const w = x1 - x0, h = y1 - y0; if (!(w > 0 && h > 0)) return null;
+  // where the shore crosses each of three lines a pixel
+  const rows = Array.from({ length: h * 3 }, () => []);
+  for (const r of rings) for (let i = 0; i < r.length; i++) {
+    let [ax, ay] = r[i], [bx, by] = r[(i + 1) % r.length]; if (ay === by) continue; if (ay > by) [ax, ay, bx, by] = [bx, by, ax, ay];
+    const k0 = Math.max(0, Math.ceil((ay - y0) * 3 - 0.5)), k1 = Math.min(rows.length - 1, Math.ceil((by - y0) * 3 - 0.5) - 1);
+    for (let k = k0; k <= k1; k++) rows[k].push(ax + (bx - ax) * ((y0 + (k + 0.5) / 3 - ay) / (by - ay)));
+  }
+  const cover = new Uint8Array(w * h); let any = false;
+  rows.forEach((xs, k) => {
+    xs.sort((a, b) => a - b); const at = Math.floor(k / 3) * w;
+    for (let i = 0; i + 1 < xs.length; i += 2) {
+      const s0 = Math.max(0, Math.ceil((xs[i] - x0) * 3 - 0.5)), s1 = Math.min(w * 3 - 1, Math.ceil((xs[i + 1] - x0) * 3 - 0.5) - 1);
+      for (let s = s0; s <= s1; s++) { cover[at + Math.floor(s / 3)]++; any = true; }
+    }
+  });
+  return any ? { x0, y0, w, h, cover } : null;
+}
+
+// how far (in pixels) each cell is from the nearest one that is set: two sweeps, a few per cent long at most
+export function reachOf(set, w, h, far = 1e4) {
+  const d = new Float32Array(w * h), D = Math.SQRT2; for (let i = 0; i < d.length; i++) d[i] = set[i] ? 0 : far;
+  for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) {
+    let v = d[i]; if (!v) continue;
+    if (x) v = Math.min(v, d[i - 1] + 1); if (y) { v = Math.min(v, d[i - w] + 1); if (x) v = Math.min(v, d[i - w - 1] + D); if (x < w - 1) v = Math.min(v, d[i - w + 1] + D); } d[i] = v;
+  }
+  for (let y = h - 1, i = w * h - 1; y >= 0; y--) for (let x = w - 1; x >= 0; x--, i--) {
+    let v = d[i]; if (!v) continue;
+    if (x < w - 1) v = Math.min(v, d[i + 1] + 1); if (y < h - 1) { v = Math.min(v, d[i + w] + 1); if (x < w - 1) v = Math.min(v, d[i + w + 1] + D); if (x) v = Math.min(v, d[i + w - 1] + D); } d[i] = v;
+  }
+  return d;
+}
+
+// Tile (tx, ty) of zoom z, its 256 x 256 heights H (not changed): what `lake` (with its level) makes of it, as { idx, h } or null.
+// room(x, z, max): m to the nearest trail's edge, Infinity when none is within max
+export function digLake(H, lake, frame, z, tx, ty, room = null, free = new Map()) {
+  const m = 360 / (256 * 2 ** z) * frame.kx, pad = Math.ceil(BASIN.REACH / m) + 1, X = tx * 256, Y = ty * 256;   // m: metres a pixel
+  const C = coverOfLake(lake, frame, z, [X - pad, Y - pad, X + 256 + pad, Y + 256 + pad], pad); if (!C) return null;
+  const wet = C.cover.map((n) => (n >= BASIN.MIN * 9 ? 1 : 0)), out = reachOf(wet, C.w, C.h), idx = [], hs = [], L = lake.level;
+  // most of a lake is far from any trail: asked once for every BLOCK x BLOCK pixels, and one by one only where there is one (free: the answers, for the next lake)
+  const half = BLOCK * m * Math.SQRT1_2, xOf = (gx) => (pxToLon(gx, z) - frame.lon0) * frame.kx, zOf = (gy) => -(pxToLat(gy, z) - frame.lat0) * frame.kz;
+  const roomAt = (gx, gy) => {
+    const bx = Math.floor(gx / BLOCK), by = Math.floor(gy / BLOCK), key = (by - Math.floor(Y / BLOCK)) * 512 + bx - Math.floor(X / BLOCK); let f = free.get(key);
+    if (f === undefined) free.set(key, f = room(xOf((bx + 0.5) * BLOCK), zOf((by + 0.5) * BLOCK), BASIN.KEEP[2] + half) === Infinity);
+    return f ? Infinity : room(xOf(gx + 0.5), zOf(gy + 0.5), BASIN.KEEP[2]);
+  };
+  for (let y = Math.max(0, Y - C.y0); y < Math.min(C.h, Y + 256 - C.y0); y++) for (let x = Math.max(0, X - C.x0); x < Math.min(C.w, X + 256 - C.x0); x++) {
+    const i = y * C.w + x, d = out[i] * m; if (d > BASIN.REACH) continue;
+    const gx = C.x0 + x, gy = C.y0 + y, k = (gy - Y) * 256 + gx - X, h = H[k];
+    // (a pixel at the box's rim counts as in the middle of the lake: it goes on there)
+    const shore = d === 0 && ((x > 0 && !wet[i - 1]) || (x < C.w - 1 && !wet[i + 1]) || (y > 0 && !wet[i - C.w]) || (y < C.h - 1 && !wet[i + C.w]));
+    let to = d === 0 ? L - (shore ? BASIN.SHORE : BASIN.DEEP) : L + BASIN.LIP + Math.max(0, d - m) * BASIN.SLOPE; if (d > 0) to = Math.max(to, h - BASIN.CUT * (1 - d / BASIN.REACH)); if (h <= to) continue;
+    if (room) { const r = roomAt(gx, gy); to = Math.max(to, h - Math.max(0, r - BASIN.KEEP[0]) * BASIN.KEEP[1]); if (h <= to) continue; }
+    idx.push(k); hs.push(to);
+  }
+  return idx.length ? { idx: Uint32Array.from(idx), h: Float32Array.from(hs) } : null;
+}
+
+// all of `lakes` (each with its level and box) in one tile: { idx, h }, the lowest where two of them meet, or null
+export function digTile(H, lakes, frame, z, tx, ty, room = null) {
+  let at = null; const free = new Map();
+  for (const l of lakes) { const d = digLake(H, l, frame, z, tx, ty, room, free); if (!d) continue; at ||= new Map(); d.idx.forEach((k, i) => { const was = at.get(k); if (was === undefined || d.h[i] < was) at.set(k, d.h[i]); }); }
+  return at ? { idx: Uint32Array.from(at.keys()), h: Float32Array.from(at.values()) } : null;
+}
+
+// Vector tiles cut a lake into parts, one a tile. Which parts are one lake: those whose straight cuts lie on the same line and
+// overlap. Gives every polygon the list of its lake's parts (p.parts, itself among them)
+export function joinParts(polys) {
+  const cuts = new Map(), up = polys.map((_, i) => i), root = (i) => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
+  polys.forEach((p, i) => {
+    for (let k = 0; k < p.outer.length; k++) {
+      const a = p.outer[k], b = p.outer[(k + 1) % p.outer.length];
+      for (const ax of [0, 1]) if (Math.abs(a[ax] - b[ax]) < 0.02 && Math.abs(a[1 - ax] - b[1 - ax]) > 0.5) {
+        const lo = Math.min(a[1 - ax], b[1 - ax]), hi = Math.max(a[1 - ax], b[1 - ax]), at = Math.round(a[ax] * 4);
+        for (let n = at - 1; n <= at + 1; n++) for (const c of cuts.get(ax + '/' + n) || []) if (c.i !== i && Math.min(hi, c.hi) - Math.max(lo, c.lo) > 0.5) up[root(i)] = root(c.i);
+        const key = ax + '/' + at; if (!cuts.has(key)) cuts.set(key, []); cuts.get(key).push({ i, lo, hi });
+      }
+    }
+  });
+  const of = new Map(); polys.forEach((p, i) => { const r = root(i); if (!of.has(r)) of.set(r, []); of.get(r).push(p); p.parts = of.get(r); });
+  return polys;
+}

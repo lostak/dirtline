@@ -4,6 +4,8 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { SWARD } from './sward-paint.js';
 import { SOIL_U } from './soil.js';
+import { WET_U } from './rain.js';
+import { ICE, SNOW_WHITE } from './winter.js';
 
 export const CREEK = {
   STEP: 3.5,               // m between two stations along it
@@ -72,11 +74,11 @@ export function stonesAt([x, z, dx, dz], w, out = []) {
 export function creekMaterial({ time, horizon, zenith, detail, sward }) {
   const m = new THREE.MeshLambertMaterial({ polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), f = (v) => v.toFixed(3), C = CREEK;
   m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, { time, uHorizon: horizon, uZenith: zenith, detailMap: { value: detail }, swardMap: { value: sward }, soilK: SOIL_U });
+    Object.assign(sh.uniforms, { time, uHorizon: horizon, uZenith: zenith, detailMap: { value: detail }, swardMap: { value: sward }, soilK: SOIL_U, wetP: WET_U });
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 creek;\nvarying vec4 vCreek;\nvarying vec3 vCW;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCreek = creek; vCW = (modelMatrix * vec4(position, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-varying vec4 vCreek; varying vec3 vCW; uniform float time; uniform vec3 uHorizon, uZenith, soilK; uniform sampler2D detailMap, swardMap;`)
+varying vec4 vCreek; varying vec3 vCW; uniform float time; uniform vec3 uHorizon, uZenith, soilK; uniform sampler2D detailMap, swardMap; uniform vec4 wetP;`)
       .replace('#include <color_fragment>', `
       vec3 wayV = cameraPosition - vCW; float awayV = length(wayV);
       vec4 s1 = texture2D(swardMap, vCW.xz * ${f(1 / SWARD.M)}), s2 = texture2D(swardMap, vCW.xz * ${f(0.41 / SWARD.M)} + 0.37);
@@ -98,7 +100,13 @@ varying vec4 vCreek; varying vec3 vCW; uniform float time; uniform vec3 uHorizon
       float drops = 0.5 + 0.5 * sin(vCreek.x * 1.15 + drift * 6.0 + vCreek.y * 0.7);   // (it goes down in small steps: white under each, smooth and dark above)
       float foam = water * smoothstep(0.54, 0.7, rip * 0.72 + s2.g * 0.28 + rough * 0.1 - 0.16 + drops * 0.18) * (0.12 + 0.88 * rough);
       vec3 under = bed * mix(vec3(0.62, 0.7, 0.6), vec3(0.2, 0.32, 0.27), deep) * (0.8 + 0.4 * rip);
-      diffuseColor.rgb = mix(diffuseColor.rgb, mix(under, vec3(0.52, 0.56, 0.55), foam * 0.85), water);`)
+      diffuseColor.rgb = mix(diffuseColor.rgb, mix(under, vec3(0.52, 0.56, 0.55), foam * 0.85), water);
+      // winter: snow on the stones, and a shelf of ice and snow in from the banks, less where it runs fast
+      if (wetP.w > 0.0) {
+        float shelf = ${f(ICE.SHELF)} * (1.0 - 0.6 * rough) + (drift - 0.5 + (s1.g - 0.5) * 0.4) * ${f(ICE.RAG)}, over = wetP.w * (1.0 - smoothstep(shelf - 0.05, shelf + 0.05, inW));
+        float rim = wetP.w * smoothstep(shelf - 0.05, shelf + 0.04, inW) * (1.0 - smoothstep(shelf + 0.04, shelf + 0.2, inW));   // clear ice at its lip
+        diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(0.3, 0.36, 0.39), rim * 0.7), ${SNOW_WHITE} * (0.72 + 0.4 * s1.g), over); water *= 1.0 - over;
+      }`)
       .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
       float lie = water * (0.25 + 0.5 * rough);
       vec3 wetN = normalize((viewMatrix * vec4((rip - 0.5) * lie, 1.0, (k1.r - k2.r) * lie * 0.7, 0.0)).xyz);
@@ -118,7 +126,7 @@ varying vec4 vCreek; varying vec3 vCW; uniform float time; uniform vec3 uHorizon
       }
       #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'dirtline-creek1';
+  m.customProgramCacheKey = () => 'dirtline-creek2';
   return m;
 }
 

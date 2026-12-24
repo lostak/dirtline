@@ -20,7 +20,8 @@ import { leafyShare, regionAt, winterOf, pinesAt } from './woods.js';
 import { kinAt, birchAt, aspenShare, fernsAt, fernShare, bloomsAt, setBlooms } from './kin.js';
 import { leafLight } from './leaflight.js';
 import { creekMaterial } from './creek.js';
-import { Water, waterFromTile, tilesAround as waterTiles, SEA_GLSL } from './water.js';
+import { BASIN, digTile } from './basin.js';
+import { Water, WATER, waterFromTile, tilesAround as waterTiles, SEA_GLSL } from './water.js';
 import { Buildings, buildingsFromTile } from './buildings.js';
 import { Bridges, planBridges, inTheWay, onRoads, BRIDGE, parts, timberMesh, bridgeMaterial } from './bridges.js';
 import { Lifts, isStation } from './lifts.js';
@@ -32,7 +33,7 @@ import { loadPeaks, PEAKS } from './peaks.js';
 import { photoGlsl, photoAlbedo, srgbToLinear } from './phototrue.js';
 import { RIBS_MAP } from './farslope.js';
 import { SLENDER, sidesOf, slender } from './slender.js';
-import { SNOW_GROUND, SNOW_TRAIL, SNOW_JUMP } from './winter.js';
+import { SNOW_GROUND, SNOW_TRAIL, SNOW_JUMP, ICE, iceSnow } from './winter.js';
 import { WET_U, WET_PARS, WET_SKY, WET_SHEEN, PUDDLE_PARS, RAIN, WET, puddleLevel, puddleDeep, rutSide, wettenAs } from './rain.js';
 import { MEADOW_U, EARTH_U, earthHue, meadow, coverOf, LITTER, meadowHue, COVER_PARS, COVER_MAP, GRAIN_MAP, COVER_BUMP, LITTER_K, LITTER_MAP, groundLights } from './groundcover.js';
 import { Forest, FOREST } from './forest.js';
@@ -539,6 +540,8 @@ export class World {
     this.detail = null;
     this.water = new Water(this.root, (u) => creekMaterial({ ...u, detail: detailTexture(), sward: swardTexture() })); this.buildings = new Buildings(this.root); this.bridges = new Bridges(this.root); this.roads = new Roads(this.root); this.roads.dirtAt = (x, z) => this.trailDirt(x, z); this.waterEpoch = -1;
     this.terrain.bridges = this.bridges;
+    this.terrain.ice = (x, z) => { if (!(WET[3] > ICE.BEARS)) return null; const l = this.water.lakeAt(x, z); return l && l.level + WATER.LIFT; };
+    this.toDig = new Set(); this.dugTiles = new Set();
     this.rocks = quality.rocksR ? new TrailDetailView(this.root, quality.rocksR) : null;
     if (this.rocks) this.rocks.more = (x, z, R) => this.water.creeks.stones(x, z, R, (sx, sz) => { const n = this.index.nearest(sx, sz, 5, (t) => t.kind !== 'run'); return !n || n.dist - n.trail.width / 2 > 0.8; });
     if (this.rocks) this.rocks.known = (x, z) => this.canopyAt(x, z) !== undefined || !!(this.tileOver(x, z) || {}).imgNone;
@@ -677,6 +680,7 @@ export class World {
     // rocks and roots on technical trails (planned per trail from its tags, kept off jumps and berms)
     this.detail = P.detail;
     this.terrain.detail = this.detail;
+    for (const t of this.tiles.values()) if (t.dug) this.toDig.add(t);   // (the banks leave room for these trails now)
     for (const t of this.tiles.values()) if (t.canopy) this.rootsHere(t);
     if (this.rocks) this.rocks.setIndex(this.detail);
     this.planCrossings(false);
@@ -706,7 +710,14 @@ export class World {
     for (const f of this.features ? this.features.at(x, z) : []) if (f.wood && onPlanks(f, x, z, (a, b) => this.terrain.base(a, b))) return true;
     return false;
   }
+  // m of lake water over the ground at (x, z); 0 off the lakes, on bridges, and when they are frozen
+  deepAt(x, z) { if (WET[3] > ICE.BEARS) return 0; const l = this.water.lakeAt(x, z); return l ? Math.max(0, l.level + WATER.LIFT - this.terrain.height(x, z)) : 0; }
   surface(x, z) {
+    const l = this.water.lakeAt(x, z);
+    if (l) {
+      const h = this.terrain.height(x, z), top = l.level + WATER.LIFT;
+      if (WET[3] > ICE.BEARS ? h <= top + 0.01 : h < top - 0.02) return { onTrail: false, grip: WET[3] > ICE.BEARS ? ICE.GRIP + (0.86 - ICE.GRIP) * iceSnow(x, z) : 0.7, roll: 0.03, rough: 0.1, dir: null, dist: 99, deep: this.deepAt(x, z) };
+    }
     const n = this.index.nearest(x, z, 6, (t) => t.kind !== 'run');
     const road = this.roads.at(x, z);
     if (n) {
@@ -839,12 +850,14 @@ export class World {
     this.water.follow(x, z, g, this.terrain.epoch);
     if ((this.water.dirty || this.buildings.dirty || this.bridges.pending > 0 || this.roads.pending > 0) && this.terrain.epoch !== this.waterEpoch) {
       this.waterEpoch = this.terrain.epoch;
-      if (this.water.dirty) this.water.build(g);
+      if (this.water.dirty) this.dig(this.water.build((wx, wz) => (this.terrain.has(wx, wz) ? this.terrain.ground(wx, wz) : this.coming(wx, wz) ? undefined : null)));
       this.bridges.touch(); this.roads.touch();
       this.buildings.touch();
     }
+    this.digSome();
     // one of buildings / bridges / roads builds a few ms a frame: big villages never stall
-    if (this.buildings.queue.length) this.buildings.build(g, BUILD_MS);
+    // (once the lakes round about are dug: they stand by them)
+    if (this.toDig.size) { /* next frame */ } else if (this.buildings.queue.length) this.buildings.build(g, BUILD_MS);
     else if (this.bridges.dirty) this.bridges.build(this.baseOrNull ||= (wx, wz) => (this.terrain.has(wx, wz) ? this.terrain.base(wx, wz) : null), g, BUILD_MS);
     else if (this.roads.dirty) this.roads.build(g, BUILD_MS);
     this.roads.update(x, z);
@@ -925,7 +938,7 @@ export class World {
         const by = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => this.tiles.get(tileKey(Z, t.tx + dx, t.ty + dy))).filter(Boolean);
         if (!r.mended && !t.checked && by.some((n) => n.mended === 'all')) { this.requestHeights(t, true); return; }
         if (r.mended === 'all') for (const n of by) if (n.state === 'ready' && !n.mended && !n.checked) this.requestHeights(n, true);
-        this.terrain.setTile(t.tx, t.ty, r.heights);
+        this.terrain.setTile(t.tx, t.ty, r.heights); t.dug = null; this.digOut(t);
         t.state = 'ready';
         this.queueBuild(t);
         // neighbours' edges can now match ours
@@ -987,6 +1000,48 @@ export class World {
     }
     const [floor, perM] = this.q.tol || [0.04, 0.0012];
     return { fx: gx(F.x), fy: gz(F.z), floor, perM, trails: t.trailGrid.pts, trailsKey: this.trailsVer, trailReach: t.trailGrid.reach };
+  }
+  // ---- lake beds (src/basin.js) ----
+  // is the ground at (x, z) still on its way? (only close by: water further off doesn't wait for it)
+  coming(x, z) { const c = tileAt(this.frame, Z, x, z), t = this.tiles.get(tileKey(Z, c.tx, c.ty)); return !!t && t.state !== 'ready' && t.ring <= 2 && !(t.fails >= 4); }
+  lakesBy(t) {
+    const b = t.bounds || (t.bounds = this.tileBounds(t)), m = BASIN.REACH;
+    return this.water.polys.filter((p) => p.flat && p.cls !== 'ocean' && p.level != null && p.box[0] < b[1] + m && p.box[1] > b[0] - m && p.box[2] < b[3] + m && p.box[3] > b[2] - m);
+  }
+  // the level of these lakes is known now: the tiles they reach into are dug, one a frame
+  dig(lakes) { if (lakes.length) for (const t of this.tiles.values()) if (t.state === 'ready' && this.lakesBy(t).some((p) => lakes.includes(p))) this.toDig.add(t); }
+  // t's ground with the beds of all its lakes cut into the heights the map gave. True when that changed something
+  digOut(t) {
+    const lakes = this.lakesBy(t); if (!lakes.length && !t.dug) return false;
+    const H = this.terrain.tiles.get(t.key), was = t.dug; if (was) for (let i = 0; i < was.idx.length; i++) H[was.idx[i]] = was.h[i];
+    const f = this.frame, room = this.index ? (x, z, max) => { const n = this.index.nearest(x, z, max, (tr) => tr.kind !== 'run'); return n ? n.dist - n.trail.width / 2 : Infinity; } : null;
+    const cut = digTile(H, lakes, f, Z, t.tx, t.ty, room);
+    if (was) this.loader.dig(Z, t.tx, t.ty, was.idx, was.h);
+    t.dug = cut && { idx: cut.idx, h: Float32Array.from(cut.idx, (k) => H[k]) };
+    if (cut) { this.terrain.setPixels(t.tx, t.ty, cut.idx, cut.h); this.loader.dig(Z, t.tx, t.ty, cut.idx, cut.h); }
+    t.gridCache = null; return !!(cut || was);
+  }
+  digSome() {
+    for (const t of this.toDig) {
+      this.toDig.delete(t); if (this.tiles.get(t.key) !== t || t.state !== 'ready' || !this.digOut(t)) continue;
+      this.dugTiles.add(t);
+      for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) { const n = this.tiles.get(tileKey(Z, t.tx + dx, t.ty + dy)); if (n && n.mesh) { n.seg = 0; this.queueBuild(n); } }
+      break;
+    }
+    if (this.toDig.size || !this.dugTiles.size) return;
+    // all dug: what stood on the old ground there is set down again
+    for (const t of this.dugTiles) {
+      if (this.tiles.get(t.key) !== t) continue;
+      this.water.touch(t.bounds); if (t.dress) this.dressTile(t);
+      if (t.trees && t.treeRaw) this.plantTrees(t, t.treeRaw);
+      if (t.spires) this.standSpires(t, t.spireRaw);
+    }
+    const m = BASIN.REACH, boxes = []; for (const t of this.dugTiles) for (const { box: b } of this.lakesBy(t)) boxes.push([b[0] - m, b[1] + m, b[2] - m, b[3] + m]);
+    this.dugTiles.clear(); this.bridges.redo(boxes); this.roads.redo(); this.buildings.redo(boxes);
+    if (this.forest) this.forest.reset();
+    if (this.crags) this.crags.reset();
+    if (this.rocks && this.detail) this.rocks.setIndex(this.detail);
+    this.onWater && this.onWater();
   }
   seaAt(level) { return { level, horizon: this.water.horizon, zenith: this.water.zenith }; }
   applyGeometry(t, geo, seg) {
@@ -1591,6 +1646,7 @@ export class World {
   // which way each vertex goes when the trail is drawn wider far off (src/slender.js); trails of several widths may share a mesh
   // is there a puddle at (x, z)? 0: none, up to 1: right in it. The same sums as the trail's shader (less the grain of its shore)
   poolAt(x, z) {
+    const deep = this.deepAt(x, z); if (deep > 0) return Math.min(1, deep / 0.3);
     if (!(WET[0] > 0.5)) return 0;
     const n = this.index.nearest(x, z, 3, (t) => t.kind !== 'run' && t.samples), S = n && n.trail.samples; if (!S || S.length < 2 || this.features.height(x, z) > JUMP.RIB[0]) return 0;
     const hw = Math.max(n.trail.width / 2, 0.3); if (n.dist > hw * 0.9) return 0;

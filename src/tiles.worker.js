@@ -105,6 +105,9 @@ self.onmessage = async (e) => {
     } else if (m.kind === 'forget') {
       const st = stores.get(m.z); if (st) st.dropTile(m.tx, m.ty);
       gridCaches.delete(`${m.z}/${m.tx}/${m.ty}`);
+    } else if (m.kind === 'dig') {
+      const st = stores.get(m.z); if (st) st.setPixels(m.tx, m.ty, m.idx, m.h);
+      gridCaches.delete(`${m.z}/${m.tx}/${m.ty}`);
     } else if (m.kind === 'image') {
       const N = m.size, cv = new OffscreenCanvas(N, N), g = cv.getContext('2d', { willReadFrequently: true });
       g.fillStyle = '#56603f'; g.fillRect(0, 0, N, N);

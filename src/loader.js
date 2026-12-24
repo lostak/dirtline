@@ -63,6 +63,7 @@ export class Loader {
     }
   }
   forget(z, tx, ty) { if (this.worker) this.worker.postMessage({ kind: 'forget', z, tx, ty }); }
+  dig(z, tx, ty, idx, h) { if (this.worker) this.worker.postMessage({ kind: 'dig', z, tx, ty, idx, h }); }
   reprioritize(fn) { for (const q of this.queue) q.job.priority = fn(q.job); }
   run(job) {
     if (this.worker) {
