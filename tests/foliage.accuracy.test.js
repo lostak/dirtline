@@ -38,7 +38,7 @@ test('needles: each one says which way it points, and splits into strands that w
 
 test('pine tufts: painted as brushes of separate needles, lit on top, with sky between them', () => {
   const px = foliageLevels()[0].data, n = FOL.SIZE, [x0, y0, x1, y1] = FOL.BURST.map((v) => v * n), at = (x, y) => (y * n + x) * 4;
-  for (const c of [0, 1]) {
+  for (const c of [0]) {   // (the upper half is a whole crown: tests/pines.accuracy.test.js)
     const lo = y0 + c * (y1 - y0) / 2, hi = lo + (y1 - y0) / 2; let runs = 0, top = 0, tn = 0, low = 0, ln = 0, edge = 0;
     for (let y = lo; y < hi; y++) for (let x = x0; x < x1; x++) {
       const on = px[at(x, y) + 3] > 127; if (on && x > x0 && px[at(x - 1, y) + 3] <= 127) runs++;

@@ -282,7 +282,7 @@ function logGeometry() { return logGeo || (logGeo = new THREE.CylinderGeometry(1
 export function treeGeometries(pines = CONIFER.pine) {
   const T = spruceGeometries(); if (!pines) return T;
   // the same slots with pines in them: no more kinds, so no more draw calls
-  return (pineGeos ||= { ...T, coniferHero: pine(19, 3, 11, 1.04, 5), conifer: pine(9, 2, 0, 1.34, 3), coniferLo: pine(5, 2, 0, 1.5, 0), coniferFar: farPine() });
+  return (pineGeos ||= { ...T, coniferHero: pine(17, 3, 11, 1, 5, 2), conifer: pine(3, 2, 0, 1.1, 3, 2), coniferLo: pine(0, 0, 0, 1, 3, 2), coniferFar: farPine() });
 }
 function spruceGeometries() {
   if (treeGeos) return treeGeos;
@@ -828,7 +828,7 @@ export class World {
         const p = this.ringParams(w.ring);
         t.wantSeg = p.seg; t.wantK = p.k;
         if (t.state === 'new') this.requestHeights(t);
-        else if (t.state === 'ready') { if (t.seg < t.wantSeg) this.queueBuild(t); if (t.k < t.wantK && !t.imgPending) this.requestImagery(t); if (t.ring <= this.q.treeRings && !t.trees && t.k >= 1 && !t.imgPending) this.requestImagery(t, true); }
+        else if (t.state === 'ready') { if (t.seg < t.wantSeg) this.queueBuild(t); if (!t.imgPending && this.wantsImage(t)) this.requestImagery(t, t.k >= 1); }
       }
       for (const key of keep) { const t = this.tiles.get(key); if (t.k < 0) this.firstLook.want(t); }   // (after the heights are asked for: those come first)
       // tiles we've moved away from: keep one spare ring (cheap to come back), drop the rest. Their ring is
@@ -842,14 +842,11 @@ export class World {
       if (this.q.backdrop) this.updateBackdrop(x, z);
       if (this.q.far) this.updateFar(x, z);
     }
-    // retry imagery that failed (once a second is plenty)
+    // imagery that failed, or that was still on its way when the tile came nearer (once a second is plenty)
     const now = performance.now();
     if (!this.lastImgCheck || now - this.lastImgCheck > 1000) {
       this.lastImgCheck = now;
-      for (const t of this.tiles.values()) {
-        if (t.state !== 'ready' || !t.mesh || t.imgPending || !t.imgRetryAt || now < t.imgRetryAt) continue;
-        if (t.k < t.wantK || t.imgPartial) { t.imgRetryAt = 0; this.requestImagery(t); }
-      }
+      this.checkImagery(now);
     }
     // trailhead signs are only readable up close: hide far ones (each is two draw calls)
     if (!this.lastSignCull || now - this.lastSignCull > 500) {
@@ -1000,6 +997,15 @@ export class World {
   // woods can stand leafless in the photo here (src/woods.js): the worker asks the map where they are. Not for the coarse
   // tiles far off: there it is only a hill's colour
   woodsJob(z) { return this.woods && !this.baked ? { id: this.woods.id, map: z === Z } : undefined; }
+  // A tile first fetched for a hill far off has a coarse photo and no canopy, so nothing grows on it. Is there more to get
+  // for where it is now?
+  wantsImage(t) { return !t.imgNone && (t.k < t.wantK || (t.ring <= this.q.treeRings && !t.canopy)); }
+  checkImagery(now) {
+    for (const t of this.tiles.values()) {
+      if (t.state !== 'ready' || !t.mesh || t.imgPending || (t.imgRetryAt && now < t.imgRetryAt)) continue;
+      if (t.imgPartial || this.wantsImage(t)) { t.imgRetryAt = 0; this.requestImagery(t, t.k >= 1); }
+    }
+  }
   requestImagery(t, forTrees = false) {
     const k = Math.max(t.wantK, forTrees ? 1 : 0), n = 2 ** k, zi = Z + k;
     if (zi > this.imagery.max) return;
@@ -1013,7 +1019,7 @@ export class World {
       trees: wantTrees ? { spacing: Math.max(2, this.q.treeSpacing / mpp), max: this.q.treeMax, seed: hashStr(t.key) } : null,
       spires: this.q.spires && spireN > (t.spireN || 0) && !(t.spires && t.ring > 1) ? { n: spireN, seed: hashStr(t.key) + 7 } : null,
     }).then((r) => {
-      t.imgPending = false;
+      if (this.disposed || this.tiles.get(t.key) !== t || !r.ok) t.imgPending = false;   // (else once it is up: until then the tile doesn't know what it has)
       if (this.disposed || this.tiles.get(t.key) !== t) return;
       // failed or patchy imagery: try again later (backing off), instead of leaving the tile bare
       if (!r.ok || r.partial) {
@@ -1023,6 +1029,7 @@ export class World {
         if (!r.ok) return;
       } else { t.imgFails = 0; t.imgPartial = false; }
       this.upload(() => UPLOAD.image(t.ring), () => {
+        t.imgPending = false;
         if (this.tiles.get(t.key) !== t || !t.mesh) { r.bitmap && r.bitmap.close && r.bitmap.close(); return; }
         const tex = r.bitmap instanceof HTMLCanvasElement ? new THREE.CanvasTexture(r.bitmap) : new THREE.Texture(r.bitmap);
         tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = Math.min(this.maxAniso, this.q.aniso);

@@ -276,7 +276,7 @@ export class Together {
 
   // riders: those out of view, each with its way (src/finder.js)
   showArrows(riders, now) {
-    if (riders.length && now - this.zoneT > 1000) { this.zoneT = now; const b = $('findZone').getBoundingClientRect(); this.zone = { l: b.left, t: Math.min(b.top, b.bottom - 40), r: b.right, b: b.bottom }; }
+    if (riders.length && (!this.zone || now - this.zoneT > 1000)) { this.zoneT = now; const b = $('findZone').getBoundingClientRect(); this.zone = { l: b.left, t: Math.min(b.top, b.bottom - 40), r: b.right, b: b.bottom }; }
     const at = riders.length ? layOut(riders.map((r) => r.way), this.zone) : [], keep = new Set(riders.map((r) => r.id));
     for (const [id, a] of this.arrows) if (!keep.has(id)) { a.remove(); this.arrows.delete(id); }
     riders.forEach((r, i) => {

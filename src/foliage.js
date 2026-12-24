@@ -118,19 +118,41 @@ function frond(P, x, y0, y1, half, seed) {
   }
 }
 
-// the end of a pine's limb: a spreading twig with a brush of long needles at the end of each branchlet, wider than high,
-// flat below and lit on top (centre cx, cy, R px across each way; up is +y)
+// the end of a pine's limb, a spreading twig with brushes of long needles, wider than high and lit on top (centre cx, cy, R px
+// across each way; up is +y): BRUSHES of NEEDLES, each SIZE of it across, with sky between them
+export const BOUGH = { BRUSHES: 11, NEEDLES: 26, SIZE: 0.27 };
 function burst(P, cx, cy, R, seed) {
-  const N = 15, at = (i) => { const a = i * 2.39996 + seed, r = R * 0.74 * Math.sqrt((i + 0.4) / N) * (0.8 + 0.25 * hash(seed * 50 + i, 44)), y = Math.sin(a) * r * (Math.sin(a) < 0 ? 0.62 : 0.9); return [cx + Math.cos(a) * r * (0.92 + 0.12 * hash(seed * 50 + i, 41)), cy - R * 0.12 + y + (hash(seed * 50 + i, 40) - 0.5) * R * 0.16]; };
-  const heads = Array.from({ length: N }, (_, i) => at(i)).sort((a, b) => a[1] - b[1]);   // the lower ones first, the lit ones over them
-  for (const [x, y] of heads) P.blade(cx, cy - R * 0.5, x, y, 1.5, 0.8, 0.2, 0, 0.5);
-  heads.forEach(([x, y], i) => {
-    const out = Math.atan2(x - cx, y - cy + R * 0.6), k = i / (N - 1), M = 15;
+  const { BRUSHES: N, NEEDLES: M, SIZE } = BOUGH, h = (i, k) => hash(seed * 900 + i, k);
+  // the brushes sit spread over the bough, wider than high; the lower ones first, the lit ones over them
+  const heads = Array.from({ length: N }, (_, i) => { const a = i * 2.39996 + seed * 1.3, r = R * 0.72 * Math.sqrt((i + 0.3) / N) * (0.85 + 0.3 * h(i, 44)); return [cx + Math.cos(a) * r, cy - R * 0.05 + Math.sin(a) * r * 0.72 + (h(i, 40) - 0.5) * R * 0.12, h(i, 45)]; }).sort((a, b) => a[1] - b[1]);
+  for (const [x, y] of heads) P.blade(cx, cy - R * 0.45, x, y, 1.6, 0.8, 0.17, 0, 0.5);
+  heads.forEach(([x, y, own], i) => {
+    const k = clamp01((y - cy) / R + 0.5), r = R * SIZE * (0.8 + 0.4 * own);
     for (let j = 0; j < M; j++) {
-      const h = hash(seed * 900 + i * 40 + j, 42), h2 = hash(seed * 900 + i * 40 + j, 43), a = out * 0.85 + (j / (M - 1) - 0.5) * 3.4, L = R * (0.22 + 0.2 * h) * (1 - 0.35 * Math.abs(j / (M - 1) - 0.5));
-      const ex = x + Math.sin(a) * L, ey = y + Math.cos(a) * L, up = Math.cos(a);
-      P.blade(x, y, ex, ey, 1.2, 0.5, 0.26 + 0.2 * k + 0.13 * up + 0.2 * (h2 - 0.5), clamp01(k * 0.5 - 0.1 + up * 0.3), 0.5 + 0.35 * Math.sin(a));
+      // all round, those hanging under it first; lit where they point up
+      const u = (j + h(i * 60 + j, 42)) / M, a = Math.PI + (j % 2 ? 1 : -1) * u * Math.PI, L = r * (0.75 + 0.45 * h(i * 60 + j, 43)), up = Math.cos(a);
+      P.blade(x, y, x + Math.sin(a) * L, y + up * L * 0.85, 1.2, 0.5, 0.25 + 0.14 * k + 0.15 * up + 0.12 * (own - 0.5) + 0.14 * (h(i * 60 + j, 46) - 0.5), clamp01(k * 0.35 + up * 0.35 - 0.1), 0.5 + 0.35 * Math.sin(a));
     }
+  });
+}
+// a whole pine's crown, for one further off, in the box x0 .. x1, y0 .. y1: limbs leave the stem all round and carry their
+// brushes along their outer half, longest where the outline is widest. LIMBS of BRUSHES, each BRUSH of the height across.
+export const PINETOP = { LIMBS: 36, BRUSHES: 5, NEEDLES: 17, BRUSH: 0.04, EDGE: 5, KINK: 0.52, TIP: 0.32 };
+function pinetop(P, x0, y0, x1, y1) {
+  const { LIMBS: N, BRUSHES: B, NEEDLES: M, BRUSH, EDGE } = PINETOP, cx = (x0 + x1) / 2, H = y1 - y0 - 2 * EDGE, W = (x1 - x0) / 2 - EDGE, b = y0 + EDGE, r0 = BRUSH * H, heads = [];
+  P.blade(cx, b + H * 0.1, cx, b + H * 0.93, 2.4, 0.6, 0.16, 0, 0.5);
+  for (let i = 0; i < N; i++) {
+    const t = (i + 0.5) / N, y = b + H * (0.06 + 0.9 * t), side = i % 2 ? 1 : -1, near = i % 3 === 2 ? 0.35 : 0.72 + 0.34 * hash(i, 61);   // (every third comes towards you, or goes away)
+    const out = Math.max(0, W * pineRadius(PINE.BASE + (PINE.TOP - PINE.BASE) * (0.06 + 0.9 * t)) / PINE.R - r0) * near * (hash(i, 62) < 0.16 ? 0.5 : 1), rise = H * 0.035 * (0.4 + t) + (hash(i, 63) - 0.5) * H * 0.03;
+    P.blade(cx, y - H * 0.015, cx + side * out, y + rise, 1.3, 0.6, 0.17, 0, 0.5);
+    for (let k = 0; k < B; k++) { const q = (k + 0.5 + 0.6 * (hash(i * 9 + k, 64) - 0.5)) / B; heads.push([cx + side * out * (0.25 + 0.75 * q), Math.min(b + H - r0 * 1.3, y + rise * q + (hash(i * 9 + k, 65) - 0.5) * H * 0.028), hash(i * 9 + k, 66), Math.abs(q * near)]); }
+  }
+  // (the last brush is the tip)
+  heads.push([cx, b + H - r0 * 1.2, 0.5, 0.5]); heads.sort((p, q) => p[1] - q[1]);
+  heads.forEach(([x, y, own, far], i) => {
+    const r = r0 * (0.85 + 0.45 * own);
+    for (let j = 0; j < M; j++) { const a = Math.PI + (j % 2 ? 1 : -1) * ((j + hash(i * 40 + j, 67)) / M) * Math.PI, L = r * (0.45 + 0.95 * hash(i * 40 + j, 68)), up = Math.cos(a);
+      P.blade(x, y, x + Math.sin(a) * L * 1.15, y + up * L * 0.7, 0.9, 0.4, 0.25 + 0.17 * up + 0.12 * far + 0.14 * (own - 0.5), clamp01(up * 0.4 + 0.05), 0.5 + 0.35 * Math.sin(a)); }
   });
 }
 
@@ -161,7 +183,8 @@ export function foliageLevels() {
   P.wrap = false;
   P.box = R[1]; spray(P, n * 0.25, n * 0.75, n * 0.238, 1);
   P.box = [n * 0.5, n / 2, n * 0.75, n]; frond(P, n * 0.625, n / 2 + 1, n - 4, n * 0.115, 0);
-  for (const k of [0, 1]) { P.box = [n * 0.75, n * (0.5 + k * 0.25), n, n * (0.75 + k * 0.25)]; burst(P, n * 0.875, n * (0.625 + k * 0.25), n * 0.114, k); }
+  P.box = [n * 0.75, n * 0.5, n, n * 0.75]; burst(P, n * 0.875, n * 0.625, n * 0.114, 0);
+  P.box = [n * 0.75, n * 0.75, n, n]; pinetop(P, ...P.box);
   bleed(P.px, n);
   const want = R.map((r) => coverOf(P.px, n, r)), out = [{ width: n, height: n, data: P.px }];
   let src = P.px, sn = n;
@@ -243,7 +266,7 @@ export class Leaves {
       H2 = (U[3] - U[1]) / 2;
     for (let k = 0; k < n; k++) {
       const q = k + seed * 13, a = turn + ((k + 0.3 * (hash(q, 32) - 0.5)) / n) * Math.PI, w = r * (0.86 + 0.18 * hash(q, 37)), lean = (hash(q, 39) - 0.5) * 0.9, tip = (hash(q, 38) - 0.5) * 0.5;
-      const ca = Math.cos(a), sa = Math.sin(a), cl = Math.cos(lean), sl = Math.sin(lean), v0 = U[1] + (q % 2 + CROP) * H2, v1 = v0 + (1 - 2 * CROP) * H2, flip = hash(q, 31) < 0.5 ? -1 : 1;
+      const ca = Math.cos(a), sa = Math.sin(a), cl = Math.cos(lean), sl = Math.sin(lean), v0 = U[1] + CROP * H2, v1 = v0 + (1 - 2 * CROP) * H2, flip = hash(q, 31) < 0.5 ? -1 : 1;
       const V = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => {
         const x = (i * cl - j * sl) * w, y = (i * sl + j * cl) * h, z = j * tip * h, p = [c[0] + ca * x - sa * z, c[1] + y, c[2] + sa * x + ca * z];
         // lit as part of the crown, and of its own round tuft
@@ -251,6 +274,16 @@ export class Leaves {
         return [p, N, j < 0 ? inner : outer, [i * flip < 0 ? U[0] + m : U[2] - m, j < 0 ? v0 : v1, 1]];
       });
       for (const k2 of [0, 1, 2, 0, 2, 3]) this.v(...V[k2]);
+    }
+  }
+  // a pine's whole crown (pinetop), y0 to y1 and r out: n upright cards crossing near its stem, lit as the round thing it is.
+  // From KINK up they narrow to TIP, as it does: the empty corners would cost a phone as much as the needles
+  crown(n, y0, y1, r, turn, inner, outer, seed) {
+    const U = FOL.BURST, m = 0.004, v0 = (U[1] + U[3]) / 2 + m, v1 = U[3] - m, um = (U[0] + U[2]) / 2, uw = (U[2] - U[0]) / 2 - m, { KINK, TIP } = PINETOP;
+    for (let k = 0; k < n; k++) {
+      const a = turn + (k / n) * Math.PI, ca = Math.cos(a), sa = Math.sin(a), off = (hash(seed + k, 71) - 0.5) * 0.16 * r, flip = k % 2 ? -1 : 1;
+      const V = [[-1, 0], [1, 0], [1, KINK], [-1, KINK], [TIP, 1], [-TIP, 1]].map(([i, j]) => { const s = i * r; return [[ca * s - sa * off, y0 + (y1 - y0) * j, sa * s + ca * off], [ca * i * 0.8, 0.45 + j * 0.6, sa * i * 0.8], mixc(inner, outer, j), [um + uw * i * flip, v0 + (v1 - v0) * j, 1]]; });
+      for (const q of [0, 1, 2, 0, 2, 3, 3, 2, 4, 3, 4, 5]) this.v(...V[q]);
     }
   }
   // a leaf card: a square of side s centred at c facing d (unit), spun by `spin`; lit as part of the crown round
@@ -307,14 +340,18 @@ export function spruce(whorls, sides, droop, trunkSides = 4, core = 5) {
 export const PINE = { BASE: 4.7, TOP: 12.6, R: 2.15, TRUNK: 0.23, SHAPE: [0.62, 0.95, 1, 0.86, 0.5, 0.12] };
 export const pineRadius = (y) => { if (y < PINE.BASE || y > PINE.TOP) return 0; const t = (y - PINE.BASE) / (PINE.TOP - PINE.BASE) * (PINE.SHAPE.length - 1), i = Math.min(PINE.SHAPE.length - 2, Math.floor(t)); return PINE.R * (PINE.SHAPE[i] + (PINE.SHAPE[i + 1] - PINE.SHAPE[i]) * (t - i)); };
 // tufts, cards in each, how many have their limb drawn, size: of the tufts (fewer: bigger)
-export function pine(tufts, cards, limbs, size = 1, trunkSides = 4) {
+// whole: so many cards of the whole crown painted on one, for a tree further off (with a few tufts round it, or none)
+export function pine(tufts, cards, limbs, size = 1, trunkSides = 4, whole = 0) {
   const L = new Leaves(), { BASE, TOP } = PINE, H = TOP - BASE, heart = [0, BASE + H * 0.35, 0];
   const bark = lin('#ab8a70'), barkDark = lin('#735646'), inner = lin('#33452b'), outer = lin('#61764a');
-  trunk(L, trunkSides, PINE.TRUNK, BASE + H * 0.45, 0.13, barkDark, bark);
-  if (trunkSides) L.tube(3, 0, BASE + H * 0.45, 0, 0.13, 0, TOP - 0.7, 0, 0, bark, barkDark, 0.3, PINE.TRUNK);
+  // (in the shade of its own crown the trunk goes dark: lit to its end it looks sawn off there)
+  const shade = lin('#2e2a20'), under = lin('#80654f'), into = BASE + H * 0.08, up = BASE + H * 0.45, rAt = PINE.TRUNK + (0.13 - PINE.TRUNK) * into / up;
+  trunk(L, trunkSides, PINE.TRUNK, into, rAt, barkDark, under); if (trunkSides) L.tube(Math.min(trunkSides, 4), 0, into, 0, rAt, 0, up, 0, 0.13, under, shade, 0, PINE.TRUNK);
+  if (trunkSides) L.tube(3, 0, BASE + H * 0.45, 0, 0.13, 0, TOP - 0.7, 0, 0, shade, shade, 0.3, PINE.TRUNK);
+  if (whole) L.crown(whole, BASE - 0.55, TOP, PINE.R * 1.12, 0.4, inner.map((v) => v * 0.85), outer.map((v) => v * 1.1), 3);
   for (let i = 0; i < tufts; i++) {
     // the last one is the tip, the others spiral up, every third close to the trunk; flat clouds of needles, wider than high
-    const last = i === tufts - 1, t = (i + 0.35) / tufts, r = (0.68 + 0.4 * hash(i, 33)) * size * (last ? 0.8 : 1.1 - 0.35 * t), h = r * (last ? 0.95 : 0.64 + 0.24 * hash(i, 45));
+    const last = i === tufts - 1 && (!whole || limbs > 0), t = (i + 0.35) / tufts, r = (0.68 + 0.4 * hash(i, 33)) * size * (last ? 0.8 : 1.1 - 0.35 * t), h = r * (last ? 0.95 : 0.64 + 0.24 * hash(i, 45));
     const y = last ? TOP - h * 1.35 : BASE + 0.35 + (H - 1.7) * t + (hash(i, 34) - 0.5) * 0.7, out = last ? 0 : Math.max(0.12, pineRadius(y) - r * 0.72) * (i % 3 === 2 ? 0.3 : 0.7 + 0.45 * hash(i, 46)), a = i * golden + hash(i, 35) * 0.5;
     const c = [Math.cos(a) * out, y, Math.sin(a) * out], lift = 0.78 + 0.34 * t + (hash(i, 36) - 0.5) * 0.16;
     if (i < limbs) L.tube(3, 0, y - 0.5 - out * 0.22, 0, 0.065, c[0] * 0.9, y - h * 0.5, c[2] * 0.9, 0.025, barkDark, barkDark, a, 0.065);
