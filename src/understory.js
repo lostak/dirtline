@@ -181,7 +181,7 @@ export class Understory {
     this.scene = scene; this.q = null; this.radius = { value: 30 };
     this.geos = [shared(fernGeometry()), shared(shrubGeometry())];
     this.mats = [plantMaterial(this.radius, true), plantMaterial(this.radius, false)];
-    this.meshes = []; this.chunks = new Map(); this.cx = this.cz = Infinity; this.dirty = false; this.counts = [0, 0];
+    this.meshes = []; this.chunks = new Map(); this.cx = this.cz = Infinity; this.dirty = false; this.turn = 0; this.counts = [0, 0];
   }
   // smooth: the frame has MSAA (src/foliage.js foliageParams)
   setQuality(name, smooth = false) {
@@ -234,7 +234,7 @@ export class Understory {
       if (ch && !(ch.incomplete && t0 - ch.at > 1500)) continue;
       if (performance.now() - t0 > budgetMs) break;
       w = w || Understory.view(world);
-      this.chunks.set(key, { ...plantUnder(w, ci, cj, S), at: performance.now() }); this.dirty = true;
+      this.chunks.set(key, { ...plantUnder(w, ci, cj, S), at: performance.now() }); this.dirty = true; this.turn++;
     }
     const view = camera && viewOf(camera), was = this.view, turned = !view !== !was || (view && (view.fx * was.fx + view.fz * was.fz < Math.cos(TURN) || view.tan > was.tan * 1.02));
     if (!this.dirty && !turned && (x - this.cx) ** 2 + (z - this.cz) ** 2 < 16) return;

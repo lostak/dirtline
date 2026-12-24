@@ -6,7 +6,7 @@
 //          leaves) and not in its frames' colour, A: anything but wall
 // Both come as layers of one texture: a wall looks up one of each, so it can have any window without a branch.
 // (Kept apart from three.js: the worker runs it.)
-export const COAT = { N: 256, M: 2, PLASTER: 0, SIDING: 1, BOARDS: 2, STONE: 3, LOGS: 4, BRICK: 5, SLATE: 6, TILES: 7, SEAM: 8, IRON: 9, GRAVEL: 10, COUNT: 11 };
+export const COAT = { N: 256, M: 2, PLASTER: 0, SIDING: 1, BOARDS: 2, STONE: 3, LOGS: 4, BRICK: 5, SLATE: 6, TILES: 7, SEAM: 8, IRON: 9, GRAVEL: 10, LEAVES: 11, COUNT: 12 };
 export const BAY = { N: 256, W: 3, H: 2.8, SHUTTERS: 0, CASEMENT: 1, FRENCH: 2, PAIR: 3, PICTURE: 4, SASH: 5, SMALL: 6, DOOR: 7, GARAGE: 8, SHOP: 9, BARN: 10, CAFE: 11, COUNT: 12 };
 const hash = (i, k = 0) => { let h = (Math.imul(i, 374761393) + Math.imul(k, 668265263)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 const mod = (a, n) => ((a % n) + n) % n, clamp = (v) => (v < 0 ? 0 : v > 1 ? 1 : v), sm = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -27,6 +27,8 @@ const COATS = {
   [COAT.TILES]: (u, v) => { const n = 7, m = 9, k = Math.floor(v * n), f = v * n - k, x = u * m, j = Math.floor(x), g = x - j, wave = 0.68 + 0.5 * Math.sin(Math.PI * g) ** 0.7, t = 0.8 + 0.38 * hash(k * 91 + mod(j, m), 18); return [0.5 * t * wave * (f < 0.1 ? 1.12 : f > 0.86 ? 0.55 : 1), 0.3 * sm(0.5, 0.95, noise(u, v, 12, 12, 19) * 0.6 + noise(u, v, 44, 44, 28) * 0.5)]; },
   [COAT.SEAM]: (u, v) => { const n = 4, f = u * n - Math.floor(u * n), t = 0.97 + 0.06 * hash(Math.floor(u * n), 20) + 0.08 * (noise(u, v, 8, 3, 21) - 0.5); return [0.5 * t * (f < 0.05 ? 1.35 : f < 0.12 ? 0.6 : 1), 0]; },
   [COAT.IRON]: (u, v) => { const lap = v < 0.012 ? 0.6 : 1; return [0.5 * lap * (0.98 + 0.26 * Math.sin(u * 26 * 2 * Math.PI) + 0.2 * (noise(u, v, 7, 5, 22) - 0.5)), 0.3 * sm(0.6, 1, noise(u, v, 9, 6, 23))]; },
+  // a clipped hedge: small leaves in clumps, dark where one looks in between them
+  [COAT.LEAVES]: (u, v) => { const n = 40, x = u * n, y = v * n, i = Math.floor(x), j = Math.floor(y); let best = 0; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const k = mod(i + a, n) + mod(j + b, n) * n, t = hash(k, 61) * 6.283, dx = x - i - a - hash(k, 62), dy = y - j - b - hash(k, 63), p = dx * Math.cos(t) + dy * Math.sin(t), q = dy * Math.cos(t) - dx * Math.sin(t), d = Math.hypot(p, q * 2.1); if (d < 0.85) best = Math.max(best, (0.55 + 0.75 * hash(k, 64)) * (1 - 0.35 * d)); } return [0.5 * Math.max(0.36, best) * (0.6 + 0.8 * noise(u, v, 9, 9, 65)), 0]; },
   [COAT.GRAVEL]: (u, v) => [0.5 * (0.8 + 0.4 * noise(u, v, 128, 128, 24)) * (0.94 + 0.12 * noise(u, v, 5, 5, 25)), 0.4 * noise(u, v, 7, 7, 26)],
 };
 // rubble: stones set close, each with a tone of its own, rounded, in mortar

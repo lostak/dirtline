@@ -77,8 +77,8 @@ export class GroundShade {
     if (!this.mesh) return;
     const l = Math.hypot(sun.x, sun.z) || 1, up = Math.max(0, Math.min(1, (sun.y - CAST.SUN[0]) / (CAST.SUN[1] - CAST.SUN[0])));
     this.U.gSun.value.set(sun.x / l, sun.z / l, Math.min(GSHADE.RUN, l / Math.max(0.05, sun.y)), up * sharp * (1 - 0.55 * WET[3]));   // (bare twigs under snow keep little of the sun off)
-    // gathered again when the eye has moved on, or something came up that was not there
-    const seen = `${stones ? stones.turn : 0},${near.chunks.size},${far.close ?? far.chunks.size},${low ? low.chunks.size : 0},${fallen ? fallen.turn : 0}`;
+    // gathered again when the eye has moved on, or something came up that was not there, or a square was planted anew (its houses came in: a bush in a garden goes)
+    const seen = `${stones ? stones.turn : 0},${near.turn ?? near.chunks.size},${far.close ?? far.chunks.size},${low ? low.turn ?? low.chunks.size : 0},${fallen ? fallen.turn : 0}`;
     if ((x - this.cx) ** 2 + (z - this.cz) ** 2 < GSHADE.MOVE ** 2 && seen === this.seen) return;
     this.cx = x; this.cz = z; this.seen = seen;
     const { R, MAX } = this.q, S = this.mesh.geometry.attributes.spot, T = this.mesh.geometry.attributes.tilt, mid = Math.min(UNDER[this.name].R - 4, R); let n = 0;
