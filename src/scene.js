@@ -2,6 +2,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { setWeather } from './rain.js';
 import { setClouds, driftClouds } from './cloudshade.js';
+import { CLOUD_SKY_GLSL, CLOUD_U, fadeClouds } from './clouds.js';
 import { MIST, MIST_P, MIST_GLSL, setMist } from './mist.js';
 import { installTerrainShade } from './terrainshade.js';
 installTerrainShade();   // after the cloud shadows: it hooks in beside them
@@ -162,35 +163,28 @@ export function createScene(canvas, { antialias = true } = {}) {
   const horizon = new THREE.Color('#c9d7e0'), zenith = new THREE.Color('#3a5e9d');
   const sky = new THREE.Mesh(new THREE.SphereGeometry(50000, 32, 16), new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { zenith: { value: zenith }, horizon: { value: horizon }, sun: { value: sunDir }, cloud: { value: 0.55 }, time: { value: 0 }, post: { value: 0 }, disc: { value: 1 }, night: { value: 0 }, stars: { value: 0 }, phase: { value: new THREE.Vector2(1, 1) } },
-    vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); vec4 p = modelViewMatrix * vec4(position,1.0); gl_Position = projectionMatrix * p; gl_Position.z = gl_Position.w; }',
-    // gradient sky, sun disc + soft glow, and a thin drifting cloud layer (fbm noise projected onto a dome)
-    fragmentShader: `uniform vec3 zenith; uniform vec3 horizon; uniform vec3 sun; uniform float cloud; uniform float time; uniform float post; uniform float disc; uniform float night; uniform float stars; uniform vec2 phase; varying vec3 vDir;
+    uniforms: { zenith: { value: zenith }, horizon: { value: horizon }, sun: { value: sunDir }, cloud: { value: 0.55 }, time: { value: 0 }, post: { value: 0 }, disc: { value: 1 }, night: { value: 0 }, stars: { value: 0 }, phase: { value: new THREE.Vector2(1, 1) }, ...CLOUD_U },
+    // the sky composes in display colour; the uniforms are linear (three converts the preset hex codes), so take them
+    // back to display first, here at the corners, once. (They were once used as is, and squaring the gamma made every
+    // saturated sky garish: a pure red dusk with a black zenith, and a horizon that didn't match the haze.)
+    vertexShader: 'uniform vec3 zenith; uniform vec3 horizon; varying vec3 vDir; varying vec3 hor; varying vec3 zen; void main(){ hor = pow(max(horizon, 0.0), vec3(1.0 / 2.2)); zen = pow(max(zenith, 0.0), vec3(1.0 / 2.2)); vDir = normalize(position); vec4 p = modelViewMatrix * vec4(position,1.0); gl_Position = projectionMatrix * p; gl_Position.z = gl_Position.w; }',
+    // gradient sky, sun disc + soft glow, and drifting clouds (src/clouds.js)
+    fragmentShader: `uniform vec3 sun; uniform float cloud; uniform float time; uniform float post; uniform float disc; uniform float night; uniform float stars; uniform vec2 phase; varying vec3 vDir; varying vec3 hor; varying vec3 zen;
       float h1(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h1(i), h1(i + vec2(1.0, 0.0)), f.x), mix(h1(i + vec2(0.0, 1.0)), h1(i + vec2(1.0, 1.0)), f.x), f.y); }
-      float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int i = 0; i < 5; i++) { s += a * n2(p); p = p * 2.03 + 17.0; a *= 0.5; } return s; }
       ${SKY_AZ_GLSL}
       ${STAR_GLSL}
       ${MOON_GLSL}
+      ${CLOUD_SKY_GLSL}
       void main(){ vec3 d = normalize(vDir); float h = max(d.y, 0.0); vec3 az = skyAz(d, sun);
-        // the sky composes in display colour; the uniforms are linear (three converts the preset hex codes), so
-        // take them back to display first. (They were once used as is, and squaring the gamma made every
-        // saturated sky garish: a pure red dusk with a black zenith, and a horizon that didn't match the haze.)
-        vec3 hor = pow(max(horizon, 0.0), vec3(1.0 / 2.2)), zen = pow(max(zenith, 0.0), vec3(1.0 / 2.2));
         vec3 c = mix(hor, zen, pow(h, 0.55)) * az;
         float s = max(dot(d, sun), 0.0);
         // the sun (a bright disc and its glow), or at night the moon: small, sharp, cool white, a faint halo
         if (disc > 0.0 && night < 1.0) c += disc * (1.0 - night) * (vec3(1.0,0.85,0.6) * pow(s, 900.0) * 6.0 + ${SUN_GLOW});
         // the stars and the Milky Way (clouds drift over them)
-        if (stars > 0.0 && d.y > 0.0) c += stars * (starField(d, time) + milkyWay(d) * vec3(0.75, 0.82, 1.0) * (0.5 + fbm(d.xz * 7.0)));
+        if (stars > 0.0 && d.y > 0.0) c += stars * (starField(d, time) + milkyWay(d) * vec3(0.75, 0.82, 1.0) * (0.5 + veil(d.xz * 7.0)));
         if (disc > 0.0 && night > 0.0) c = moonOver(c, d, sun, phase, disc * night);
-        if (d.y > 0.0 && cloud > 0.0) {
-          vec2 uv = d.xz / (d.y + 0.12) * 0.9 + vec2(time * 0.004, time * 0.002);
-          float n = fbm(uv); float k = smoothstep(0.58 - cloud * 0.2, 0.88, n) * smoothstep(0.0, 0.1, d.y);
-          vec3 lit = mix(hor * 1.08, vec3(1.0, 0.96, 0.9), 0.55 + 0.45 * pow(s, 3.0)) * az;   // clouds away from a low sun: cooler too
-          lit *= 1.0 - night * 0.82;                                                         // at night: dark shapes on the stars
-          c = mix(c, mix(lit, lit * 0.74, smoothstep(0.66, 1.0, n)), k * 0.8);
-        }
+        c = cloudOver(c, d, sun, hor, zen, az, cloud, night, time);
         if (d.y < 0.0) c = mix(hor, hor * 0.8, min(1.0, -d.y * 4.0)) * az;
         // the post pass tone-maps and sRGB-encodes everything; the sky was tuned as display colour, so hand it over
         // in the same linear space as the rest of the frame (the 1.18 offsets the tone curve's dimming)
@@ -290,7 +284,7 @@ export function createScene(canvas, { antialias = true } = {}) {
     setShadows(on) { renderer.shadowMap.enabled = on; sun.castShadow = on; },
     // cloud shadows drift with the wind; on: the quality has them (not on Low)
     drift(dt, on) { if (on !== cloudsOn) { cloudsOn = on; setClouds(cloudSky, on); } driftClouds(dt); },
-    follow(p) { sky.material.uniforms.time.value = performance.now() / 1000; sky.position.set(p.x, 0, p.z); sun.target.position.set(p.x, p.y, p.z); sun.position.set(p.x + sunDir.x * 80, p.y + sunDir.y * 80, p.z + sunDir.z * 80); },
+    follow(p) { fadeClouds(); sky.material.uniforms.time.value = performance.now() / 1000; sky.position.set(p.x, 0, p.z); sun.target.position.set(p.x, p.y, p.z); sun.position.set(p.x + sunDir.x * 80, p.y + sunDir.y * 80, p.z + sunDir.z * 80); },
     resize(dprCap) {
       const w = innerWidth, h = innerHeight;
       renderer.setPixelRatio(Math.min(devicePixelRatio || 1, dprCap));
