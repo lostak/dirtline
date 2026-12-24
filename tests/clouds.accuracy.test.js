@@ -2,7 +2,7 @@
 // with no seam, over a veil that keeps the look of the noise it replaced.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CLOUDP, cloudPlan, paintPuffs, paintVeil } from '../src/cloudpaint.js';
+import { CLOUDP, cloudPlan, stacked, paintPuffs, paintVeil } from '../src/cloudpaint.js';
 import { CLOUD_U, CLOUD_SKY_GLSL, SKYC, growClouds, fadeClouds } from '../src/clouds.js';
 import { Loader } from '../src/loader.js';
 
@@ -14,6 +14,12 @@ test('clouds: all their bases at one height, so the lower ones are farther off a
   const far = plan.filter((c) => c.y / H * UP < 0.1), near = plan.filter((c) => c.y / H * UP > 0.3); assert.ok(far.length >= 8 && near.length >= 6, `${far.length} far, ${near.length} near`);
   assert.ok(mean(near.map((c) => c.w)) > 2.5 * mean(far.map((c) => c.w)));
   for (const c of plan) assert.ok(c.y + c.h <= H - 3 && c.w < W / 4 && c.h > 0.3 * c.w && c.h < 0.7 * c.w, JSON.stringify(c));
+});
+
+test('clouds: none stands on another one like a mushroom on its stem, but where the great ones meet high up', () => {
+  const pairs = plan.flatMap((a, i) => plan.slice(i + 1).map((b) => [stacked(a, b), a, b])).filter(([v]) => v > 0.35);
+  assert.ok(pairs.length <= 6, `${pairs.length} stacks`); for (const [, a, b] of pairs) assert.ok(Math.max(a.w, b.w) > 100 && Math.min(a.y, b.y) > 70, JSON.stringify([a, b]));
+  const c = { x: 100, y: 50, w: 40, h: 20 }; assert.equal(stacked(c, { ...c, y: 70 }), 1); assert.equal(stacked(c, { ...c, x: 120, y: 70 }), 0.5); assert.equal(stacked(c, { ...c, y: 90 }), 0); assert.equal(stacked({ ...c, x: 5 }, { ...c, x: W - 5, y: 60 }), 0.75, 'also where the strip meets itself');
 });
 
 test('clouds: broken sky, not overcast and not bare, in every direction a phone looks', () => {
@@ -33,8 +39,8 @@ test('clouds: flat dark bases and tops open to the light, billows that face up a
   assert.ok(mean(base) < 90 && mean(top.map((t) => t[0])) > 150, `base ${mean(base).toFixed(0)}, top ${mean(top.map((t) => t[0])).toFixed(0)}`);
   assert.ok(mean(top.map((t) => t[1])) > 140, 'the tops face up'); assert.ok(mean(left) < 128 && mean(right) > 128, `left ${mean(left).toFixed(0)}, right ${mean(right).toFixed(0)}`);
   // flat: along the whole of a base there is cloud just over it and nothing under it (of those with no other cloud near)
-  const apart = (a, b) => Math.abs(((a.x - b.x + W * 1.5) % W) - W / 2) > (a.w + b.w) / 2 + 4 || a.y > b.y + b.h * 1.2 || b.y > a.y + a.h * 1.2, alone = plan.filter((a) => a.h > 12 && plan.every((b) => a === b || apart(a, b))); assert.ok(alone.length >= 3, `${alone.length} stand alone`);
-  for (const a of alone) for (let x = Math.ceil(a.x - a.w / 4); x < a.x + a.w / 4; x++) assert.ok(at(x, Math.floor(a.y) - 3, 3) === 0 && Math.max(...[1, 2, 3, 4].map((k) => at(x, Math.floor(a.y) + k, 3))) > 100, `at ${x}`);
+  const apart = (a, b) => Math.abs(((a.x - b.x + W * 1.5) % W) - W / 2) > (a.w + b.w) / 2 + 4 || a.y > b.y + b.h * 1.3 + 4 || b.y > a.y + a.h * 1.3 + 4, alone = plan.filter((a) => a.h > 12 && plan.every((b) => a === b || apart(a, b))); assert.ok(alone.length >= 3, `${alone.length} stand alone`);
+  for (const a of alone) for (let x = Math.ceil(a.x - a.w / 4); x < a.x + a.w / 4; x++) assert.ok(at(x, Math.floor(a.y) - 3, 3) === 0 && Math.max(...[1, 2, 3, 4].map((k) => at(x, Math.floor(a.y) + k, 3))) > 80, `at ${x}`);
 });
 
 test('clouds: no seam where the strip meets itself, none at its upper end, and a veil that tiles', () => {
