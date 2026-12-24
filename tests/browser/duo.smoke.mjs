@@ -138,6 +138,11 @@ try {
   await B.page.waitForFunction(() => { const i = document.querySelector('.rtag i.say'), a = document.querySelector('.find.say b'); return (i && i.textContent === 'Follow me') || (a && a.textContent === 'Alpha: Follow me'); }, null, { timeout: 10000 });
   assert.match(await B.page.evaluate(() => { window.__dirtline.together.renderFeed(); return document.getElementById('crewFeed').textContent; }), /Follow me/);
   console.log('quick chat reached B');
+  // A lands a backflip with a whip: B reads it over A's head (or on A's arrow), with its points, and finds A on the board
+  const told = await A.page.evaluate(() => window.__dirtline.together.landed({ flips: 1, flipDir: -1, spins: 0, whip: true, scrub: false, airtime: 1.2, quality: 'clean' })); assert.equal(told.points, 840);
+  await B.page.waitForFunction(() => { const t = window.__dirtline.together, id = [...t.crew.peers.keys()][0], s = t.said.get(id); return s && s.text === 'Backflip + Whip +840'; }, null, { timeout: 10000 });
+  assert.deepEqual(await B.page.evaluate(() => window.__dirtline.together.crew.trickBoard().map((r) => [r.you, r.total, r.best.words])), [[false, 840, 'Backflip + Whip']]);
+  console.log('a trick reached B, with its points');
 
   // B watches A from the Riders panel: the camera goes to A; touching the controls brings it back
   await B.page.bringToFront();

@@ -118,8 +118,8 @@ const PRINT_GLSL = `
   diffuseColor.a *= body * knob * 1.6;
 `;
 export class Tracks {
-  constructor(scene, n = 600, fade = 30) {
-    this.n = n; this.i = 0; this.fade = fade; this.last = null; this.t = 0; this.base = 0.2; this.run = 0;
+  constructor(scene, n = 900, fade = 30) {
+    this.n = n; this.i = 0; this.fade = fade; this.pens = new Map(); this.t = 0; this.base = 0.2;   // pens: rider -> where their tyre was, and how far it has run
     this.mark = new Float32Array(n * 4 * 3);   // across (-1..1), metres along, skid
     this.pos = new Float32Array(n * 4 * 3); this.col = new Float32Array(n * 4 * 4);
     this.born = new Float32Array(n).fill(-1e9); this.strength = new Float32Array(n);
@@ -142,11 +142,12 @@ export class Tracks {
     this.mesh.frustumCulled = false; this.mesh.renderOrder = 2;
     scene.add(this.mesh);
   }
-  reset() { this.born.fill(-1e9); this.col.fill(0); this.last = null; this.mesh.geometry.attributes.color.needsUpdate = true; }
+  reset() { this.born.fill(-1e9); this.col.fill(0); this.pens.clear(); this.mesh.geometry.attributes.color.needsUpdate = true; }
   // x,z: rear contact patch; h(x,z): ground height there; s: 0..1 mark strength (skid = 1)
-  lay(x, z, h, s, width = PRINT.W) {
-    const L = this.last;
-    if (!L || Math.hypot(x - L.x, z - L.z) > 3) { this.last = { x, z }; return; }   // first point or a teleport/jump
+  // who: whose tyre (yours, or a friend's id: each its own line)
+  lay(x, z, h, s, width = PRINT.W, who = 'you') {
+    const L = this.pens.get(who);
+    if (!L || Math.hypot(x - L.x, z - L.z) > 3) { this.pens.set(who, { x, z, run: L ? L.run : 0 }); return; }   // first point or a teleport/jump
     const d = Math.hypot(x - L.x, z - L.z);
     if (d < 0.35) return;
     const nx = -(z - L.z) / d, nz = (x - L.x) / d, w = width * (1 + s * 0.6);
@@ -154,13 +155,13 @@ export class Tracks {
     const P = [[L.x + nx * w, L.z + nz * w], [L.x - nx * w, L.z - nz * w], [x + nx * w, z + nz * w], [x - nx * w, z - nz * w]];
     P.forEach(([px, pz], j) => this.pos.set([px, h(px, pz) + 0.13, pz], (k * 4 + j) * 3));
     // the knobs carry on from one piece to the next
-    const v0 = this.run, v1 = v0 + d; this.run = v1 % (PRINT.KNOB * 1000);
+    const v0 = L.run, v1 = v0 + d;
     this.mark.set([1, v0, s, -1, v0, s, 1, v1, s, -1, v1, s], k * 12);
     this.born[k] = this.t; this.strength[k] = s;
-    this.last = { x, z };
+    L.x = x; L.z = z; L.run = v1 % (PRINT.KNOB * 1000);
     this.mesh.geometry.attributes.position.needsUpdate = true; this.mesh.geometry.attributes.mark.needsUpdate = true;
   }
-  lift() { this.last = null; }
+  lift(who = 'you') { this.pens.delete(who); }
   // wet ground: tyres cut deeper, darker ruts that last longer
   setWet(w) { this.base = 0.2 + 0.22 * w; this.fade = 30 + 60 * w; }
   update(dt) {

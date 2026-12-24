@@ -24,6 +24,7 @@ import { mergeRoutes, listRoutes, routeStats, Run, Records, fmtTime, ghostAt, en
 import { Globe } from './globe.js';
 import { FEATURED, findFeatured } from './spots.js';
 import { Sound } from './sound.js';
+import { describeLanding } from './tricks.js';
 import { Pad, merge as mergeInput, rumbleFor, phoneBuzz } from './pad.js';
 import { Tutorial } from './tutorial.js';
 import { ResScaler, FrameStats } from './perf.js';
@@ -1034,14 +1035,6 @@ function updateTrailChip() {
   const key = name + d; if (key === chipKey) return; chipKey = key;
   $('trailName').innerHTML = `${d === -3 ? '<span class="dif lift"></span>' : d === -2 ? '' : difIcon(d)}<span>${esc(name)}</span>`;
 }
-function describeLanding(ev) {
-  const parts = [];
-  if (ev.flips) parts.push(`${ev.flips > 1 ? ev.flips + 'x ' : ''}${ev.flipDir > 0 ? 'Frontflip' : 'Backflip'}`);
-  if (ev.spins) parts.push(`${ev.spins * 360}`);
-  if (ev.whip) parts.push('Whip');
-  if (ev.scrub) parts.push('Scrub');
-  return parts;
-}
 
 // ---------- minimap ----------
 const mini = $('miniC'), mg = mini.getContext('2d');
@@ -1684,10 +1677,10 @@ function onEvent(ev) {
     sound.thud(ev.impact);
     award(progress.landed(ev));
     if (ev.impact > 3) dust.emit(bike.p.x, bike.p.y, bike.p.z, Math.min(18, Math.round(ev.impact * 2)), 1.6, 0.8);
-    const tricks = describeLanding(ev);
+    const tricks = describeLanding(ev), told = together.landed(ev);   // (told: its points, when someone rides with you)
     if (tricks.length || ev.airtime > 0.7) {
       const q = ev.quality === 'perfect' ? 'Perfect' : ev.quality === 'clean' ? 'Clean' : 'Sketchy';
-      pop(tricks.length ? tricks.join(' + ') : q, `${ev.airtime.toFixed(1)} s air · ${ev.height.toFixed(1)} m · ${q}`, ev.quality === 'sketchy' ? 'bad' : '');
+      pop(tricks.length ? tricks.join(' + ') : q, `${ev.airtime.toFixed(1)} s air · ${ev.height.toFixed(1)} m · ${q}${told ? ` · +${told.points}` : ''}`, ev.quality === 'sketchy' ? 'bad' : '');
     }
   } else if (ev.type === 'crash') {
     if (ride && ride.run) ride.run.crashed = true;
@@ -1836,6 +1829,7 @@ const together = new Together({
   joinLift: (seat) => { const l = ride && ride.lifts && ride.lifts.find((x) => x.id === seat.P.id); if (!l || bike.crashed) return false; closeReplay(); offLift(); recorder.cut(true); camInit = true; ride.hold = false; rideLift(l, seat); return true; },
   isOpen: (id) => openPanel === id, togglePanel,
   dust: (x, y, z, n, size, life) => dust.emit(x, y, z, n, size, life), kick: (x, y, z, fx, fz, o, dt) => dust.ride(x, y, z, fx, fz, footing(x, z, o), dt), fwdLean: () => inp.lean,
+  mark: (id, x, z, yaw, skid) => { const f = forwardOf(yaw), s = world.surface(x, z); if (s.onTrail || skid > 0.3) tracks.lay(x - f.x * 0.6, z - f.z * 0.6, (px, pz) => world.height(px, pz), skid, undefined, id); else tracks.lift(id); }, unmark: (id) => tracks.lift(id),
   input: () => inp, camReset: () => { camInit = true; },
   ...(PORTAL ? { link: (q) => gameLink(q), onCrew: (code) => portalSdk.room(code) } : {}),
 });
