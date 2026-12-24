@@ -9,6 +9,7 @@ import { paintCards } from './farpaint.js';
 import { paintTar } from './tarpaint.js';
 import { paintRibs } from './ribs-paint.js';
 import { paintFloor } from './floor-paint.js';
+import { foliageLevels } from './foliage-paint.js';
 import { decodePng } from './png.js';
 import { loadHeights } from './heights.js';
 
@@ -32,11 +33,13 @@ function workerUsable() {
 
 export class Loader {
   constructor({ parallel = 6 } = {}) {
-    this.parallel = parallel; this.active = 0; this.queue = []; this.pending = new Map(); this.seq = 0;
+    this.parallel = parallel; this.active = 0; this.queue = []; this.pending = new Map(); this.seq = 0; this.sent = new Map();
     this.worker = null;
     if (workerUsable()) {
       try {
-        this.worker = new Worker(new URL('./tiles.worker.js', import.meta.url), { type: 'module' });
+        // index.html has started one already
+        const early = typeof window !== 'undefined' && window.tileWorker; if (early) window.tileWorker = null;
+        this.worker = early || new Worker(new URL('./tiles.worker.js', import.meta.url), { type: 'module' });
         this.worker.onmessage = (e) => { const p = this.pending.get(e.data.id); if (p) { this.pending.delete(e.data.id); p(e.data); } };
         this.worker.onerror = () => { this.worker = null; };
       } catch { this.worker = null; }
@@ -63,17 +66,27 @@ export class Loader {
       this.run(job).then((r) => { this.active--; resolve(r); this.pump(); });
     }
   }
+  // height tiles that will be asked for in a moment (src/headstart.js): sent for now, handed to the worker with the job. From
+  // this thread: its downloads go on while it is busy, those of a worker that is just starting wait for it. Each is handed
+  // over once, and those of a place left again are dropped
+  ahead(urls, get = fetchTimeout) {
+    if (!this.worker) return;
+    for (const u of this.sent.keys()) if (!urls.includes(u)) this.sent.delete(u);
+    for (const u of urls) if (!this.sent.has(u)) this.sent.set(u, get(u, { mode: 'cors' }, 12000).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null));
+  }
   forget(z, tx, ty) { if (this.worker) this.worker.postMessage({ kind: 'forget', z, tx, ty }); }
   dig(z, tx, ty, idx, h) { if (this.worker) this.worker.postMessage({ kind: 'dig', z, tx, ty, idx, h }); }
   reprioritize(fn) { for (const q of this.queue) q.job.priority = fn(q.job); }
   run(job) {
+    const early = job.kind === 'height' && this.sent.get(job.url);
+    if (early) { this.sent.delete(job.url); return early.then((png) => this.run(png ? { ...job, png } : job)); }
     if (this.worker) {
       const id = ++this.seq;
       return new Promise((res) => {
         const t = setTimeout(() => { this.pending.delete(id); res({ ok: false, error: 'timeout' }); }, 30000);
         this.pending.set(id, (d) => { clearTimeout(t); res(d); });
         const { stillWanted, priority, prio, urgent, ...msg } = job;
-        this.worker.postMessage({ ...msg, id });
+        this.worker.postMessage({ ...msg, id }, msg.png ? [msg.png] : []);
       });
     }
     return mainThread(job).catch((e) => ({ ok: false, error: String(e) }));
@@ -108,6 +121,7 @@ async function mainThread(job) {
   if (job.kind === 'clouds') return { ok: true, px: paintPuffs(), veil: paintVeil() };
   if (job.kind === 'sward') return { ok: true, px: paintSward(undefined, undefined, undefined, job.light) };
   if (job.kind === 'cards') return { ok: true, px: paintCards() };
+  if (job.kind === 'leaves') return { ok: true, levels: foliageLevels(job.pines, null, job.desert) };
   if (job.kind === 'floor') return { ok: true, px: paintFloor() };
   if (job.kind === 'ribs') return { ok: true, px: paintRibs() };
   if (job.kind === 'tar') return { ok: true, px: paintTar() };

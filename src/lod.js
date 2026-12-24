@@ -7,7 +7,7 @@
 // side: also check the ground that far either side of the line (a ribbon's shoulders), in metres.
 export function thinRun(pts, height, { maxStep = 4.5, maxTurn = 0.06, maxRise = 0.05, side = 0 } = {}) {
   if (pts.length <= 2) return pts.slice();
-  const out = [pts[0]];
+  const out = [pts[0]], line = new Float64Array(pts.length).fill(NaN), on = (j) => (line[j] === line[j] ? line[j] : (line[j] = height(pts[j].x, pts[j].z)));   // (heights on the line itself are asked for over and over)
   let k = 0;                                   // index of the last kept point
   for (let i = 1; i < pts.length - 1; i++) {
     const a = pts[k], p = pts[i], n = pts[i + 1];
@@ -22,10 +22,10 @@ export function thinRun(pts, height, { maxStep = 4.5, maxTurn = 0.06, maxRise = 
       // and `side` metres either side of it)
       const px = d ? -(n.z - a.z) / d : 0, pz = d ? (n.x - a.x) / d : 0;
       for (const o of side ? [0, -side, side] : [0]) {
-        const ox = px * o, oz = pz * o, ha = height(a.x + ox, a.z + oz), hn = height(n.x + ox, n.z + oz);
+        const ox = px * o, oz = pz * o, ha = o ? height(a.x + ox, a.z + oz) : on(k), hn = o ? height(n.x + ox, n.z + oz) : on(i + 1);
         for (let j = k + 1; j <= i && !keep; j++) {
           const q = pts[j], t = Math.hypot(q.x - a.x, q.z - a.z) / (d || 1);
-          keep = Math.abs(height(q.x + ox, q.z + oz) - (ha + (hn - ha) * t)) > maxRise;
+          keep = Math.abs((o ? height(q.x + ox, q.z + oz) : on(j)) - (ha + (hn - ha) * t)) > maxRise;
         }
         if (keep) break;
       }

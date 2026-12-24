@@ -42,7 +42,7 @@ import { CLIFF_PARS, CLIFF_MAP, UNBLUE_MAP } from './cliff.js';
 import { paintHill, HILL_MAP } from './hillside.js';
 import { loadClimate, dryness, juniperShare } from './climate.js';
 import { openness, isYoung, youngSize, fitted, letDown } from './stature.js';
-import { Leaves, spruce, pine, leafyTree, juniperTree, SPRUCE, PINE, CONIFER, JUNIPER, KIN_U, treeFernGeometry, inCrown, wearFoliage, foliageParams, foliageTexture, FOL, FOLD, SEE_GLSL, FOLD_GLSL } from './foliage.js';
+import { Leaves, spruce, pine, leafyTree, juniperTree, SPRUCE, PINE, CONIFER, JUNIPER, KIN_U, treeFernGeometry, inCrown, wearFoliage, foliageParams, foliageTexture, leavesOut, paintBy, FOL, FOLD, SEE_GLSL, FOLD_GLSL } from './foliage.js';
 import { Crags, CRAGS } from './crags.js';
 import { FARV, ringSquare, farEdge } from './farview.js';
 import { planDetail, DetailIndex, rootsToStones, rootCover } from './detail.js';
@@ -90,8 +90,10 @@ function detailTexture() {
   // red: tileable value noise, a few octaves; green and blue: the growth on open hillsides (src/hillside.js)
   const hill = paintHill(N);
   const rnd = (x, y, s) => { const h = Math.sin(((x % s) + s) % s * 127.1 + (((y % s) + s) % s) * 311.7 + s * 17.3) * 43758.5453; return h - Math.floor(h); };
+  // (each octave's lattice worked out once: a corner is asked for by hundreds of dots)
+  const nets = new Map(), net = (s) => { let g = nets.get(s); if (!g) { nets.set(s, (g = new Float64Array(s * s))); for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) g[y * s + x] = rnd(x, y, s); } return g; };
   const noise = (x, y, s) => { const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi; const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
-    const a = rnd(xi, yi, s), b = rnd(xi + 1, yi, s), c = rnd(xi, yi + 1, s), d = rnd(xi + 1, yi + 1, s); return (a + (b - a) * sx) * (1 - sy) + (c + (d - c) * sx) * sy; };
+    const G = net(s), x1 = (xi + 1) % s, y0 = yi * s, y1 = ((yi + 1) % s) * s, a = G[y0 + xi], b = G[y0 + x1], c = G[y1 + xi], d = G[y1 + x1]; return (a + (b - a) * sx) * (1 - sy) + (c + (d - c) * sx) * sy; };
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     let v = 0, amp = 0.5, tot = 0;
     for (const s of [8, 16, 32, 64]) { v += noise((x / N) * s, (y / N) * s, s) * amp; tot += amp; amp *= 0.55; }
@@ -226,7 +228,7 @@ export function areaSteps(area) {
   ];
 }
 // the ground's detail texture is painted once (~0.1 s on a slowed phone): do it while waiting on the network
-export const warmGround = () => { detailTexture(); foliageTexture(); };
+export const warmGround = [detailTexture];
 // Draw order of the opaque scene (renderOrder): the forest round the rider, then the tiles' trees nearest first,
 // everything else, and the ground last. What a crown covers is then never shaded behind it: leaves, and even more
 // the ground's many layers, cost a pixel only where they are seen.
@@ -506,6 +508,7 @@ export function trailMaterial() {
 // ---------- the world ----------
 export class World {
   constructor(scene, frame, loader, { quality = QUALITY.medium, imagery = 'esri', season = 'summer', maxAniso = 8, baked = null } = {}) {
+    paintBy(loader); foliageTexture();     // (first of all: the tile worker has nothing else to do yet)
     this.scene = scene; this.frame = frame; this.loader = loader; this.q = quality; this.imagery = IMAGERY[imagery] || IMAGERY.esri;
     this.baked = this.imagery.baked ? baked || [] : null;   // baked spot photos (src/baked.js) instead of tile URLs
     this.maxAniso = maxAniso;
@@ -1339,7 +1342,7 @@ export class World {
       const t = this.tiles.get(tileKey(Z, tx, ty));
       if (!t || !t.mesh) return false;
     }
-    return this.dressedNear(x, z, Math.min(r, 150));
+    return leavesOut() && this.dressedNear(x, z, Math.min(r, 150));
   }
   progress() {
     let n = 0, done = 0;

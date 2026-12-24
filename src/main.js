@@ -1,4 +1,5 @@
 // Dirtline: UI, input, camera and the game loop.
+import { loader, ahead, spotOf, spotData } from './headstart.js';     // first: it sends the ride's downloads off before the rest starts up
 import * as THREE from '../vendor/three.module.min.js';
 import { baseFov, createScene, setHazeEdge, setHazeBase, setHazePost, HAZE, HAZE_EDGE } from './scene.js';
 import { easeEdge } from './farview.js';
@@ -6,7 +7,7 @@ import { TerrainShade } from './terrainshade.js';
 import { TreeShade } from './treeshade.js';
 import { CastShade } from './castshade.js';
 import { makeFrame, clamp, wrapAngle } from './geo.js';
-import { Loader, overpass, IMAGERY } from './loader.js';
+import { overpass, IMAGERY } from './loader.js';
 import { bakedList, creditsAt } from './baked.js';
 import { loadAreaFromTiles } from './osmtiles.js';
 import { Board, riderName, NAME_RE, LEADERBOARDS_LIVE, packGhost, unpackGhost } from './online.js';
@@ -175,7 +176,7 @@ const resize = () => S.resize(Q.dpr * scaler.scale);
 addEventListener('resize', () => { resize(); globe && globe.resize(); });
 resize();
 S.setShadows(Q.shadows);
-const loader = new Loader({ parallel: isTouch ? 4 : 6 });
+loader.parallel = isTouch ? 4 : 6;
 const sound = new Sound().bindPage();
 // game controllers: polled every frame; rumble and phone buzz on landings, crashes and bottom-outs
 const pad = new Pad();
@@ -438,11 +439,14 @@ const TIPS = [
 ];
 
 const grime = newGrime();   // the dirt on you and your bike (src/grime.js)
+let starts = 0;
+const breathe = () => new Promise((r) => setTimeout(r, 0));   // the loading screen is drawn, and what has come in is handed on
 async function startRide(p) {
+  const turn = ++starts;
   rideDrawn = false; grime.value.fill(0);
   for (const n of ['ride', 'heights', 'osm', 'trails', 'gate', 'near', 'riding']) try { performance.clearMarks('dl:' + n); } catch { /* fine */ }
   mark('ride');
-  setTimeout(warmRider, 0);     // shapes the rider while the map data is on its way
+  ahead(loader, p);             // its ground and trails, before the work below keeps the phone busy
   // a daily rides only at the day's own park, from the first daily up to today; it brings the day's light
   if (p.daily && !(dailyOpen(p.daily, dayKey()) && (dailySpot(p.daily, FEATURED) || {}).id === p.id)) p.daily = undefined;
   setLight(p, true); if (settings.season === 'live') askWeather(p);
@@ -457,6 +461,7 @@ async function startRide(p) {
   stage('Laying out the mountain', 0.05);
   history.replaceState(null, '', `?at=${p.lat.toFixed(5)},${p.lon.toFixed(5)}&n=${encodeURIComponent(p.name)}${p.id ? `&s=${p.id}` : ''}${p.trail ? `&t=${encodeURIComponent(p.trail)}` : ''}${crewCode(p) ? `&crew=${crewCode(p)}` : ''}${p.daily ? `&d=${p.daily}` : ''}`);
 
+  await breathe(); if (turn !== starts) return;
   if (world) { world.dispose(); world = null; } birds.hide();
   const frame = makeFrame(p.lat, p.lon);
   hazeNow = HAZE_EDGE; setHazeEdge(HAZE_EDGE); setHazeBase(null); mistFloor = null; mistWant = null; mistT = 0;   // a new place starts with the near haze until its far view is in
@@ -472,15 +477,16 @@ async function startRide(p) {
   world.loadWater(p.lat, p.lon);
   peakLabels.set([]);
   world.loadPeaks(p.lat, p.lon).then((pk) => { if (ride && ride.token === token) peakLabels.set(pk); });
-  warmGround();
+  // shapes and textures the first picture needs, made while the map data is on its way: one a frame, so nothing that comes in waits long
+  const warm = [...warmGround, ...warmRider];
 
   // map data in parallel with the terrain; never block on it for long.
   // Featured spots ship pre-baked data with the site. Anywhere else races Overpass (full detail) against
   // OpenFreeMap vector tiles (always up, paths + lifts only); a late Overpass answer upgrades the tiles.
   let osm = null, osmErr = null, osmSrc = '';
   let terrainInDone; const terrainIn = new Promise((r) => { terrainInDone = r; });
-  const spot = p.id ? findFeatured(p.id) : FEATURED.find((f) => Math.abs(f.lat - p.lat) < 0.01 && Math.abs(f.lon - p.lon) < 0.015);
-  const fromSpot = spot ? fetchJson(`data/spots/${spot.id}.json`, 10000).catch(() => null) : Promise.resolve(null);
+  const spot = spotOf(p);
+  const fromSpot = spot ? spotData(spot.id).catch(() => null) : Promise.resolve(null);
   const askOverpass = () => (PORTAL && !PORTAL.overpass ? Promise.reject(new Error('no public Overpass on a portal')) : overpass(areaQuery(p.lat, p.lon, RADIUS), { ms: 25000 }));
   const osmP = fromSpot.then((j) => {
     if (j && j.elements && j.elements.length) {
@@ -532,6 +538,7 @@ async function startRide(p) {
       const osmDone = osm || osmErr;
       if (osm && !ride.osmMarked) { ride.osmMarked = 1; mark('osm'); }
       if (osm && tf < 1) prepare();
+      if (tf < 1 && warm.length) warm.shift()();
       stage(tf < 1 ? `Terrain ${Math.round(tf * 100)}%` : osmDone ? 'Ready' : 'Finding trails and lifts in OpenStreetMap', 0.1 + tf * 0.5 + (osmDone ? 0.3 : 0));
       const waited = performance.now() - t0;
       if (tf >= 1 && (osmDone || waited > 9000)) return resolve();

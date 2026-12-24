@@ -15,6 +15,7 @@ import { paintCards } from './farpaint.js';
 import { paintTar } from './tarpaint.js';
 import { paintRibs } from './ribs-paint.js';
 import { paintFloor } from './floor-paint.js';
+import { foliageLevels } from './foliage-paint.js';
 import { meltSnow, landUnder, snowShare } from './melt.js';
 import { tileKey, pxToLat, pxToLon } from './geo.js';
 import { bakedImage, drawCuts, fetchTimeout } from './loader.js';
@@ -33,6 +34,7 @@ function woodsOf([z, x, y]) {
   woods.set(key, p); if (woods.size > WOODS_KEPT) woods.delete(woods.keys().next().value);
   return p;
 }
+let leaves = null;
 const inLeaf = (r, g, b) => treeAt(r, g, b) > 0.35;
 
 // the worker's own copy of the heights, per zoom, for building meshes here
@@ -56,14 +58,18 @@ async function fetchBitmap(url, ms) {
 // Elevation pixels must be exact: decode the PNG bytes ourselves (canvas reads can be noised by privacy
 // features). The canvas path is only a fallback for a format the decoder doesn't know.
 async function fetchHeights(url, ms = 12000) {
+  return readHeights(await getTile(url, ms));
+}
+async function getTile(url, ms) {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), ms);
-  let buf;
   try {
     const res = await fetch(url, { signal: ctrl.signal, mode: 'cors' });
     if (!res.ok) throw new Error(`${res.status}`);
-    buf = await res.arrayBuffer();
+    return await res.arrayBuffer();
   } finally { clearTimeout(t); }
+}
+async function readHeights(buf) {
   try {
     const png = await decodePng(buf);
     if (png.width === 256 && png.height === 256) return png.rgba;
@@ -78,7 +84,7 @@ self.onmessage = async (e) => {
   const m = e.data;
   try {
     if (m.kind === 'height') {
-      const { heights: h, mended } = await loadHeights(m.url, fetchHeights, m);
+      const { heights: h, mended } = await loadHeights(m.url, (url, ms) => (m.png && url === m.url ? readHeights(m.png) : fetchHeights(url, ms)), m);   // png: it came ahead (src/loader.js)
       if (m.keep) { storeFor(m.z).setTile(m.tx, m.ty, h); gridCaches.delete(`${m.z}/${m.tx}/${m.ty}`); const copy = h.slice(); self.postMessage({ id: m.id, ok: true, heights: copy, mended }, [copy.buffer]); }
       else self.postMessage({ id: m.id, ok: true, heights: h, mended }, [h.buffer]);
     } else if (m.kind === 'mesh') {
@@ -97,6 +103,9 @@ self.onmessage = async (e) => {
       const px = paintRock(); self.postMessage({ id: m.id, ok: true, px }, [px.buffer]);
     } else if (m.kind === 'clouds') {
       const px = paintPuffs(), veil = paintVeil(); self.postMessage({ id: m.id, ok: true, px, veil }, [px.buffer, veil.buffer]);
+    } else if (m.kind === 'leaves') {
+      leaves = foliageLevels(m.pines, leaves, m.desert); const levels = leaves.map((l) => ({ ...l, data: l.data.slice() }));   // (kept: the next kind of conifer is painted over it)
+      self.postMessage({ id: m.id, ok: true, levels }, levels.map((l) => l.data.buffer));
     } else if (m.kind === 'floor') {
       const px = paintFloor(); self.postMessage({ id: m.id, ok: true, px }, [px.buffer]);
     } else if (m.kind === 'ribs') {

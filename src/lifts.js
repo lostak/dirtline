@@ -115,8 +115,8 @@ export class Shape {
   }
   // tint given: painted with it. Without: those corners are white and marked in `tinted`, for the instance's colour
   geometry(tint = null) {
-    const g = new THREE.BufferGeometry(), n = this.col.length, c = new Float32Array(n * 3), k = new Uint8Array(n), C = new THREE.Color();
-    for (let i = 0; i < n; i++) { const own = this.col[i] === TINT; C.set(own ? tint || '#ffffff' : this.col[i]); C.toArray(c, i * 3); k[i] = own ? 255 : 0; }
+    const g = new THREE.BufferGeometry(), n = this.col.length, c = new Float32Array(n * 3), k = new Uint8Array(n), C = new Map(), rgb = (s) => { let v = C.get(s); if (!v) C.set(s, (v = new THREE.Color(s).toArray())); return v; };     // (a handful of colours, thousands of corners)
+    for (let i = 0; i < n; i++) { const own = this.col[i] === TINT; c.set(rgb(own ? tint || '#ffffff' : this.col[i]), i * 3); k[i] = own ? 255 : 0; }
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(c, 3));
     if (!tint) g.setAttribute('tinted', new THREE.BufferAttribute(k, 1, true));
     g.computeVertexNormals(); g.computeBoundingSphere(); return g;

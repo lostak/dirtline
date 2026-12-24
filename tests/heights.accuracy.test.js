@@ -80,7 +80,7 @@ test('the tile above: right numbers, whatever else is in the address', () => {
 
 test('both loaders use it, and the world holds a hole\'s neighbours against the level above', async () => {
   const src = async (f) => readFile(new URL(`../src/${f}`, import.meta.url), 'utf8');
-  assert.ok((await src('tiles.worker.js')).includes('await loadHeights(m.url, fetchHeights, m)') && (await src('loader.js')).includes('await loadHeights(job.url, readHeights, job)'));
+  assert.ok((await src('tiles.worker.js')).includes('await loadHeights(m.url, (url, ms) => (m.png && url === m.url ? readHeights(m.png) : fetchHeights(url, ms)), m)') && (await src('loader.js')).includes('await loadHeights(job.url, readHeights, job)'));
   const { World } = await import('../src/world.js');
   const asked = [], tiles = new Map(), loader = { request: (j) => { asked.push([j.tx, j.ty, j.check]); return Promise.resolve({ ok: true, heights: new Float32Array(65536), mended: j.ty === 11 ? 'all' : j.ty === 12 && j.check ? 'all' : '' }); } };
   const w = Object.assign(Object.create(World.prototype), { tiles, loader, terrain: { setTile() {} }, queueBuild() {}, digOut() {} });
