@@ -64,8 +64,8 @@ export const treesShown = (d, spires, S) => !spires || d < S.NEAR + S.FADE;
 export const QUALITY = {
   // seg: grid per ring (2^k; the mesh itself is adaptive, src/rtin.js). tol: metres off the true ground allowed
   // near the rider, and per metre of distance beyond (0.0012 ≈ 1 px at 1080p and a 56° view)
-  low: { treeLod: 0.4, radius: 2, seg: [256, 128, 32, 16], tol: [0.05, 0.0028], treeChunks: 5, img: [2, 1, 0, 0], treeRings: 1, treeMax: 1400, treeSpacing: 9, shadows: false, dpr: 1.0, aniso: 4, backdrop: 1, shade: true, far: 0, forest: FOREST.low, spires: FARF.low, crags: CRAGS.low, rocksR: 30, dressFar: DRESS_FAR.low, dressNear: DRESS_NEAR_LOW },
-  medium: { treeLod: 0.6, radius: 2, seg: [256, 256, 64, 32], tol: [0.045, 0.0018], img: [2, 2, 1, 0], treeRings: 1, treeChunks: 5, treeMax: 2600, treeSpacing: 7.5, shadows: false, dpr: 1.5, aniso: 8, backdrop: 1, shade: true, far: 1, post: true, cover: true, forest: FOREST.medium, spires: FARF.medium, crags: CRAGS.medium, rocksR: 45, dressFar: DRESS_FAR.medium },
+  low: { treeLod: 0.4, radius: 2, seg: [256, 128, 32, 16], tol: [0.05, 0.0028], treeChunks: 5, img: [2, 1, 0, 0], treeRings: 1, treeMax: 1400, treeSpacing: 9, shadows: false, dpr: 1.0, sharp: 1.65, aniso: 4, backdrop: 1, shade: true, far: 0, forest: FOREST.low, spires: FARF.low, crags: CRAGS.low, rocksR: 30, dressFar: DRESS_FAR.low, dressNear: DRESS_NEAR_LOW },
+  medium: { treeLod: 0.6, radius: 2, seg: [256, 256, 64, 32], tol: [0.045, 0.0018], img: [2, 2, 1, 0], treeRings: 1, treeChunks: 5, treeMax: 2600, treeSpacing: 7.5, shadows: false, dpr: 1.5, sharp: 2.1, aniso: 8, backdrop: 1, shade: true, far: 1, post: true, cover: true, forest: FOREST.medium, spires: FARF.medium, crags: CRAGS.medium, rocksR: 45, dressFar: DRESS_FAR.medium },
   high: { radius: 3, seg: [256, 256, 64, 32], tol: [0.04, 0.0012], img: [3, 2, 1, 0], treeRings: 1, treeChunks: 5, treeMax: 4500, treeSpacing: 6.5, shadows: true, dpr: 2, aniso: 8, backdrop: 1, shade: true, far: 2, post: true, cover: true, forest: FOREST.high, spires: FARF.high, crags: CRAGS.high, rocksR: 65, dressFar: DRESS_FAR.high },
 };
 

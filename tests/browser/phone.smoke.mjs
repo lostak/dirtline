@@ -541,6 +541,14 @@ try {
     await tapIt(page, view, '#tutSkip');
     ok(await page.evaluate(() => document.getElementById('tut').classList.contains('hide')), view, '#tutSkip', 'tap leaves the tutorial up');
 
+    // frames on the screen's beat: the picture gets sharper than the quality asks for, and the canvas really has those pixels;
+    // a run of late ones, and it is back a step
+    const sharp = await page.evaluate(() => {
+      const D = __dirtline, s = D.scaler, out = [], beat = (ms, n) => { for (let k = 0; k < n; k++) if (s.sample(ms)) { dispatchEvent(new Event('resize')); out.push([s.scale, D.renderer.domElement.width / innerWidth]); } };
+      s.reset(); beat(1000 / 60, 1500); const most = s.max; beat(1000 / 30, 10); return { out, most, dpr: devicePixelRatio };
+    });
+    ok(sharp.out.length === 4 && sharp.most > 1.4 && sharp.out[2][0] > 1.3 && sharp.out[3][0] < sharp.out[2][0] && sharp.out[2][1] <= sharp.dpr + 0.01 && Math.abs(sharp.out[2][1] / sharp.out[0][1] - sharp.out[2][0] / sharp.out[0][0]) < 0.02, view, 'resolution', JSON.stringify(sharp));
+
     // back to the map; then the loading screen's buttons
     const ex = await act(page, '#bExit', 'tap');
     ok(same(ex, D.hudFx['#bExit']), view, '#bExit', `tap does ${JSON.stringify(ex)}, desktop click ${JSON.stringify(D.hudFx['#bExit'])}`);

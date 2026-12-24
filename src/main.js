@@ -27,7 +27,7 @@ import { Sound } from './sound.js';
 import { describeLanding } from './tricks.js';
 import { Pad, merge as mergeInput, rumbleFor, phoneBuzz } from './pad.js';
 import { Tutorial } from './tutorial.js';
-import { ResScaler, FrameStats } from './perf.js';
+import { ResScaler, FrameStats, ceilOf } from './perf.js';
 import { Post } from './post.js';
 let post = null;
 import { Dust, Tracks } from './fx.js';
@@ -145,6 +145,11 @@ let QN = effectiveQuality(settings.quality, DEV, settings.autoCap);
 let Q = QUALITY[QN] || QUALITY.medium;
 const autoGuard = new AutoGuard();
 const scaler = new ResScaler({ min: 0.55 });
+const today = () => Math.floor(Date.now() / 864e5);
+// a quick phone draws finer than its quality asks for (Q.sharp: up to how many pixels a CSS pixel), never finer than its screen
+const resetSharp = () => { scaler.reset(ceilOf(settings.sharp, QN, today())); scaler.max = Math.max(1, Math.min(devicePixelRatio || 1, Q.sharp || Q.dpr) / Q.dpr); };
+scaler.onCeil = (ceil) => { settings.sharp = { q: QN, ceil, day: today() }; saveSettings(); };
+resetSharp();
 const resize = () => S.resize(Q.dpr * scaler.scale);
 addEventListener('resize', () => { resize(); globe && globe.resize(); });
 resize();
@@ -733,7 +738,7 @@ document.querySelectorAll('[data-set]').forEach((seg) => seg.addEventListener('c
   const b = e.target.closest('button'); if (!b) return;
   const k = seg.dataset.set; settings[k] = b.dataset.v; saveSettings(); renderSettings(); applyTuning();
   if (k === 'light') { live.wx = null; live.wxFor = ''; setLight(ride && ride.place, true); }
-  if (k === 'quality') { if (settings.quality !== 'auto') delete settings.autoCap; saveSettings(); QN = effectiveQuality(settings.quality, DEV, settings.autoCap); Q = QUALITY[QN]; scaler.reset(); resize(); S.setShadows(Q.shadows); toast('Graphics change applies to the next place you ride.'); }
+  if (k === 'quality') { if (settings.quality !== 'auto') delete settings.autoCap; saveSettings(); QN = effectiveQuality(settings.quality, DEV, settings.autoCap); Q = QUALITY[QN]; resetSharp(); resize(); S.setShadows(Q.shadows); toast('Graphics change applies to the next place you ride.'); }
   if (k === 'imagery') toast('Imagery change applies to the next place you ride.');
   if (k === 'sound') sound.wake(soundWanted());
   if (k === 'online') together.setOnline();
@@ -1461,7 +1466,8 @@ let photoFrame = false;   // the frame after a photo carries the photo's own (2x
 function frameBody(now, ms, dt) {
   const s = photoFrame ? null : scaler.sample(ms); if (s) resize();
   // Auto's safety net: smooth beats pretty. Frames slow even at the scaler's floor: a step down from the next ride
-  if (!photoFrame && !replay && settings.quality === 'auto' && QN !== 'low' && autoGuard.sample(ms, scaler.scale <= scaler.min)) {
+  // (not for a screen that is merely held at 30 frames a second: neither the pixels nor the processor are what's slow)
+  if (!photoFrame && !replay && settings.quality === 'auto' && QN !== 'low' && autoGuard.sample(scaler.futile && stats.cpuMs() < 12 ? 16.7 : ms, scaler.scale <= scaler.min || scaler.futile)) {
     settings.autoCap = stepDown(QN); saveSettings();
     toast(`Graphics on Auto: ${settings.autoCap === 'low' ? 'Low' : 'Medium'} from your next ride, to keep it smooth.`, 4000);
   }
