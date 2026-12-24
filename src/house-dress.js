@@ -61,6 +61,11 @@ export function dress(b, M, piece) {
     let x = 0, z = 0; for (const p of b.outer) { x += p[0] / b.outer.length; z += p[1] / b.outer.length; } const a = lot(b.id, 25) * 3, u = [Math.cos(a), Math.sin(a)]; if (b.outer.length === 4) { const L = Math.hypot(b.outer[1][0] - b.outer[0][0], b.outer[1][1] - b.outer[0][1]) || 1; u[0] = (b.outer[1][0] - b.outer[0][0]) / L; u[1] = (b.outer[1][1] - b.outer[0][1]) / L; }
     box(plan([x, z], u, [-u[1], u[0]], 2.4, 1.7), b.top, b.top + 2.3, { colour: '#8d8b86', coat: COAT.PLASTER });
   }
+  // firewood stacked against another wall, under its windows, with a board over it
+  if (S.wood && b.side) {
+    const [A, B] = b.side, L = Math.hypot(B[0] - A[0], B[1] - A[1]), u = [(B[0] - A[0]) / L, (B[1] - A[1]) / L], out = [-u[1], u[0]], n = Math.min(L - 1, 2 + 2.6 * lot(b.id, 27)), s0 = 0.5 + (L - 1 - n) * lot(b.id, 28), P = (s, o) => [A[0] + u[0] * s + out[0] * o, A[1] + u[1] * s + out[1] * o], h = 0.72 + 0.16 * lot(b.id, 29);
+    box([P(s0, 0.5), P(s0 + n, 0.5), P(s0 + n, 0.04), P(s0, 0.04)], b.base - 0.5, b.base + h, { colour: '#a5825a', coat: COAT.STONE }, false); box([P(s0 - 0.1, 0.62), P(s0 + n + 0.1, 0.62), P(s0 + n + 0.1, 0), P(s0 - 0.1, 0)], b.base + h, b.base + h + 0.05, { colour: '#6e6252', coat: COAT.BOARDS });
+  }
   if (!b.front) return M;
   // the wall with the door: from A to B, out: the way it looks
   const [A, B] = b.front, L = Math.hypot(B[0] - A[0], B[1] - A[1]), u = [(B[0] - A[0]) / L, (B[1] - A[1]) / L], out = [-u[1], u[0]], y0 = b.base;

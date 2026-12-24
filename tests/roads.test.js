@@ -21,7 +21,7 @@ test('roadsFromTile: road classes at their widths, tracks/paths/tunnels out, sur
   ] } };
   const r = roadsFromTile(layers, z, tx, ty, frame);
   assert.deepEqual(r.map((x) => x.cls), ['primary', 'minor', 'service', 'tertiary']);
-  assert.deepEqual(r.map((x) => x.w), [ROAD.WIDTH.primary, ROAD.WIDTH.minor, ROAD.PARKING, ROAD.WIDTH.tertiary]);
+  assert.deepEqual(r.map((x) => x.w), [ROAD.WIDTH.primary, ROAD.WIDTH.minor, ROAD.AISLE + 2 * ROAD.BAY, ROAD.WIDTH.tertiary]);
   assert.deepEqual(r.map((x) => x.paved), [true, false, true, true]);
   assert.deepEqual(r.map((x) => x.lined), [true, false, false, true]);
   assert.deepEqual(r.map((x) => x.bridge), [false, false, false, true]);

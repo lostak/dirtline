@@ -22,6 +22,7 @@ export const BUILDING = {
   FILL: 0.9,             // a footprint filling this much of its smallest rectangle is roofed as that rectangle
   PARAPET: 0.7,          // m flat-roof walls rise above the roof
   SINK: 0.6,             // walls start this far below the lowest ground under the footprint
+  YARD: [9, 26], YARD_CELL: 5,   // m: how far a house's garden and its street reach (Buildings.yard)
   WINGS: 6, WING: 1.8,   // at most so many wings to a house, none narrower than this (m)
   BAY: [2.5, 3.9], EDGE: 0.35,   // m: how wide a window's piece of wall may be; and what is left at a wall's corners
 };
@@ -203,7 +204,7 @@ export function buildingMesh(b, base, M, place = placeAt(50, -120), low = null) 
   }
   // a flat roof; and under several wings' roofs a ceiling, so no gap between them looks into the house
   if (kind === 'flat' || (wings && wings.length > 1)) { const t = triangulate({ outer: b.outer, holes: b.holes || [] }), flat = kind === 'flat' ? top : top - 0.05; for (let j = 0; j < t.length; j += 6) { const T = [0, 2, 4].map((q) => [t[j + q], flat, t[j + q + 1]]), F = T.map((q) => [q[0], q[2]]), was = [R.coat, R.colour]; if (kind === 'flat') { R.coat = COAT.GRAVEL; R.colour = S.hut ? S.roofColour : '#6e6b66'; } roof(T, F); [R.coat, R.colour] = was; } }
-  b.base = base; b.top = top; b.roofY = high; b.style = S; b.wings = kind === 'gable' || kind === 'hip' ? wings : null; b.roof = kind; b.front = front < 0 ? null : [r[front], r[(front + 1) % n]];   // kept on the building for the camera, the bike and what is built on it up close
+  b.base = base; b.top = top; b.roofY = high; b.style = S; b.wings = kind === 'gable' || kind === 'hip' ? wings : null; b.roof = kind; b.front = front < 0 ? null : [r[front], r[(front + 1) % n]]; const side = front < 0 ? -1 : len.findIndex((l, i) => i !== front && l > 4.6 && (!G || G[i] + G[(i + 1) % n] - 2 * base < 1.6)); b.side = side < 0 ? null : [r[side], r[(side + 1) % n]];   // kept on the building for the camera, the bike and what is built on it up close
   return kind;
 }
 const faces = (p) => (p[5] - p[2]) * (p[6] - p[0]) - (p[3] - p[0]) * (p[8] - p[2]);   // y of (B - A) x (C - A): does it look at the sky?
@@ -272,6 +273,14 @@ export function facadeGeometry(M) {
   g.computeBoundingSphere(); return g;
 }
 
+// the land about the houses on a coarse grid: 2 where one stands within YARD[0] m, 1 within YARD[1]
+export function yardsOf(list) {
+  if (!list.length) return null; const c = BUILDING.YARD_CELL, [r2, r1] = BUILDING.YARD; let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  const B = list.map((b) => { let a = Infinity, e = -Infinity, f = Infinity, g = -Infinity; for (const [x, z] of b.outer) { a = Math.min(a, x); e = Math.max(e, x); f = Math.min(f, z); g = Math.max(g, z); } x0 = Math.min(x0, a); x1 = Math.max(x1, e); z0 = Math.min(z0, f); z1 = Math.max(z1, g); return [a, e, f, g]; });
+  const w = Math.ceil((x1 - x0 + 2 * r1) / c) + 1, h = Math.ceil((z1 - z0 + 2 * r1) / c) + 1, a = new Uint8Array(w * h), ox = x0 - r1, oz = z0 - r1;
+  for (const [v, r] of [[1, r1], [2, r2]]) for (const b of B) { const i0 = Math.floor((b[0] - r - ox) / c), i1 = Math.floor((b[1] + r - ox) / c), j0 = Math.floor((b[2] - r - oz) / c), j1 = Math.floor((b[3] + r - oz) / c); for (let j = Math.max(0, j0); j <= j1 && j < h; j++) a.fill(v, j * w + Math.max(0, i0), j * w + Math.min(w, i1 + 1)); }
+  return { x: ox, z: oz, c, w, h, a };
+}
 export const inBoxes = (boxes, x, z) => boxes.some((b) => x > b[0] && x < b[1] && z > b[2] && z < b[3]);
 // Builds and holds the buildings of an area in 2 km chunks (one mesh each, culled on their own). A chunk is
 // redone when more ground comes in while some of its buildings still wait for theirs (touch()); building runs
@@ -292,8 +301,10 @@ export class Buildings {
       c.bs.push(b);
     }
     for (const c of this.chunks.values()) this.enqueue(c);
-    this.tally();
+    this.tally(); this.yards = yardsOf(this.list);
   }
+  // how close to a house: 2 within YARD[0] m, 1 within YARD[1], else 0
+  yard(x, z) { const y = this.yards; if (!y) return 0; const i = Math.floor((x - y.x) / y.c), j = Math.floor((z - y.z) / y.c); return i < 0 || j < 0 || i >= y.w || j >= y.h ? 0 : y.a[j * y.w + i]; }
   get dirty() { return this.queue.length > 0 || this.pending > 0; }
   enqueue(c) { if (!c.queued) { c.queued = true; this.queue.push(c); } }
   // more ground came in: redo the chunks still waiting for some
@@ -338,7 +349,7 @@ export class Buildings {
   get mesh() { return this.meshes[0] || null; }
   clear() {
     for (const c of this.chunks.values()) if (c.mesh) { this.root.remove(c.mesh); c.mesh.geometry.dispose(); }
-    this.chunks = new Map(); this.queue = []; this.dress.clear();
+    this.chunks = new Map(); this.queue = []; this.yards = null; this.dress.clear();
   }
   dispose() { this.clear(); this.mat.dispose(); }
 }

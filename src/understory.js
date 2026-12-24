@@ -16,7 +16,9 @@ import { coverOf } from './groundcover.js';
 import { leafLight } from './leaflight.js';
 import { dampen } from './rain.js';
 import { inView, viewOf, TURN } from './grass.js';
+import { lot } from './house-style.js';
 import { shared, fernGeometry, shrubGeometry, wearFoliage, foliageParams } from './foliage.js';
+const GARDEN = 0.4;   // the share of its wild bushes a garden keeps
 
 export const C = 16;
 // R: ring radius (m), S: planting grid (m; one site per S x S, jittered)
@@ -211,7 +213,8 @@ export class Understory {
       ground: (x, z) => world.ground(x, z),
       normalY: (x, z) => world.normal(x, z).y,
       trailEdge: (x, z) => { const n = world.index.nearest(x, z, PLANT.TRAIL_STRIP + 4, (t) => t.kind !== 'run'); return n ? n.dist - n.trail.width / 2 : Infinity; },
-      blocked: (x, z) => (world.features && world.features.height(x, z) > 0.01) || world.wet(x, z) || (world.bareRock && world.bareRock(x, z) > 0.35) || world.nearLift(x, z, 6) || !!(world.bridges && world.bridges.on(x, z, BRIDGE.RAMP + 0.4)),
+      blocked: (x, z) => (world.features && world.features.height(x, z) > 0.01) || world.wet(x, z) || (world.bareRock && world.bareRock(x, z) > 0.35) || world.nearLift(x, z, 6) || !!(world.bridges && world.bridges.on(x, z, BRIDGE.RAMP + 0.4))
+        || (!!world.mown && world.mown(x, z) && lot(Math.round(x * 3), Math.round(z * 3)) > GARDEN),
     };
   }
   // camera: only what may show in its view is drawn, and gone over again once it has turned
