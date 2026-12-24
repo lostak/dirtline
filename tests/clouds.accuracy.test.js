@@ -1,51 +1,74 @@
-// The sky's clouds (src/cloudpaint.js, src/clouds.js): heaps with flat bases and lit tops, smaller toward the horizon,
-// with no seam, over a veil that keeps the look of the noise it replaced.
+// The sky's clouds: built as volumes and lit from every side by scripts/bake-clouds.mjs, kept in data/clouds.webp, worn by
+// src/clouds.js. (The file itself is opened and looked at in tests/browser/phototrue.smoke.mjs: it takes a browser to read it.)
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CLOUDP, cloudPlan, stacked, paintPuffs, paintVeil } from '../src/cloudpaint.js';
-import { CLOUD_U, CLOUD_SKY_GLSL, SKYC, growClouds, fadeClouds } from '../src/clouds.js';
-import { Loader } from '../src/loader.js';
+import { readFileSync } from 'node:fs';
+import { CLOUDP, SHEET, openClouds, paintVeil } from '../src/cloudpaint.js';
+import { cloudPlan, stacked, light, seeCloud, sheet } from '../scripts/bake-clouds.mjs';
+import { CLOUD_U, CLOUD_SKY_GLSL, HEAP_GLSL, SKYC, cloudLit, growClouds, fadeClouds } from '../src/clouds.js';
 
-const { W, H, UP } = CLOUDP, px = paintPuffs(), at = (x, y, c) => px[(y * W + ((x % W) + W) % W) * 4 + c], plan = cloudPlan();
-const mean = (a) => a.reduce((t, v) => t + v, 0) / a.length;
+const { W, H, UP } = CLOUDP, plan = cloudPlan();
+const mean = (a) => a.reduce((t, v) => t + v, 0) / a.length, near = (a, b, tol, m) => assert.ok(Math.abs(a - b) <= tol, `${m || ''} ${a} vs ${b}`);
 
 test('clouds: all their bases at one height, so the lower ones are farther off and smaller, and the farthest is drawn first', () => {
   for (let i = 1; i < plan.length; i++) assert.ok(plan[i].y >= plan[i - 1].y);
   const far = plan.filter((c) => c.y / H * UP < 0.1), near = plan.filter((c) => c.y / H * UP > 0.3); assert.ok(far.length >= 8 && near.length >= 6, `${far.length} far, ${near.length} near`);
   assert.ok(mean(near.map((c) => c.w)) > 2.5 * mean(far.map((c) => c.w)));
-  for (const c of plan) assert.ok(c.y + c.h <= H - 3 && c.w < W / 4 && c.h > 0.3 * c.w && c.h < 0.7 * c.w, JSON.stringify(c));
+  for (const c of plan) assert.ok(c.y + c.h <= H - 3 && c.w < W / 4 && c.h > 0.2 * c.w && c.h < 0.55 * c.w, JSON.stringify(c));
 });
 
-test('clouds: none stands on another one like a mushroom on its stem, but where the great ones meet high up', () => {
+test('clouds: few stand on another like a mushroom on its stem, and those are the great ones that meet high up', () => {
   const pairs = plan.flatMap((a, i) => plan.slice(i + 1).map((b) => [stacked(a, b), a, b])).filter(([v]) => v > 0.35);
-  assert.ok(pairs.length <= 6, `${pairs.length} stacks`); for (const [, a, b] of pairs) assert.ok(Math.max(a.w, b.w) > 100 && Math.min(a.y, b.y) > 70, JSON.stringify([a, b]));
+  assert.ok(pairs.length <= 6, `${pairs.length} stacks`); for (const [, a, b] of pairs) assert.ok(Math.max(a.w, b.w) > 200 && Math.min(a.y, b.y) > 140, JSON.stringify([a, b]));
   const c = { x: 100, y: 50, w: 40, h: 20 }; assert.equal(stacked(c, { ...c, y: 70 }), 1); assert.equal(stacked(c, { ...c, x: 120, y: 70 }), 0.5); assert.equal(stacked(c, { ...c, y: 90 }), 0); assert.equal(stacked({ ...c, x: 5 }, { ...c, x: W - 5, y: 60 }), 0.75, 'also where the strip meets itself');
 });
 
-test('clouds: broken sky, not overcast and not bare, in every direction a phone looks', () => {
-  const cover = (x0, x1) => { let n = 0, t = 0; for (let y = 10; y < H; y += 2) for (let x = x0; x < x1; x += 2) { t++; if (at(x, y, 3) > 110) n++; } return n / t; };
-  const all = cover(0, W); assert.ok(all > 0.15 && all < 0.4, `${(all * 100).toFixed(0)}% covered`);
-  // 36 degrees across, as wide as a phone sees
-  for (let k = 0; k < 5; k++) { const x = k * 204, c = cover(x, x + 204); assert.ok(c > 0.08 && c < 0.65, `from ${x}: ${(c * 100).toFixed(0)}%`); }
-});
-
-test('clouds: flat dark bases and tops open to the light, billows that face up at the top and out at the sides', () => {
-  // the biggest cloud of all, unhidden: the last one drawn is in front of the rest
-  const c = plan[plan.length - 1], base = [], top = [], left = [], right = [];
-  for (let y = Math.ceil(c.y); y < c.y + c.h * 1.1 && y < H; y++) for (let x = Math.ceil(c.x - c.w / 2); x < c.x + c.w / 2; x++) {
-    if (at(x, y, 3) < 200) continue; const v = (y - c.y) / c.h, u = (x - c.x) / (c.w / 2);
-    if (v < 0.15) base.push(at(x, y, 2)); if (v > 0.6) top.push([at(x, y, 2), at(x, y, 1)]); if (u < -0.6) left.push(at(x, y, 0)); if (u > 0.6) right.push(at(x, y, 0));
+test('clouds: light goes into an even cloud as deep as the law of absorption says, scattered light deeper', () => {
+  const n = 12, S = 0.1, k = 7, V = { D: new Float32Array(n * n * n).fill(k), nx: n, ny: n, nz: n, S };
+  for (const [axis, dir] of [[0, 1], [1, -1], [2, 1]]) {
+    const L = light(V, axis, dir), st = [1, n, n * n], o = [0, 1, 2].filter((a) => a !== axis), at = (d) => L[(dir > 0 ? d : n - 1 - d) * st[axis] + 5 * st[o[0]] + 5 * st[o[1]]];
+    for (let d = 0; d < n; d++) { const t = (d + 0.5) * S * k; near(at(d), 0.42 * Math.exp(-0.8 * t) + 0.3 * Math.exp(-0.2 * t) + 0.28 * Math.exp(-0.035 * t), 1e-3, `${d} deep`); if (d) assert.ok(at(d) < at(d - 1)); }
   }
-  assert.ok(mean(base) < 90 && mean(top.map((t) => t[0])) > 150, `base ${mean(base).toFixed(0)}, top ${mean(top.map((t) => t[0])).toFixed(0)}`);
-  assert.ok(mean(top.map((t) => t[1])) > 140, 'the tops face up'); assert.ok(mean(left) < 128 && mean(right) > 128, `left ${mean(left).toFixed(0)}, right ${mean(right).toFixed(0)}`);
-  // flat: along the whole of a base there is cloud just over it and nothing under it (of those with no other cloud near)
-  const apart = (a, b) => Math.abs(((a.x - b.x + W * 1.5) % W) - W / 2) > (a.w + b.w) / 2 + 4 || a.y > b.y + b.h * 1.3 + 4 || b.y > a.y + a.h * 1.3 + 4, alone = plan.filter((a) => a.h > 12 && plan.every((b) => a === b || apart(a, b))); assert.ok(alone.length >= 3, `${alone.length} stand alone`);
-  for (const a of alone) for (let x = Math.ceil(a.x - a.w / 4); x < a.x + a.w / 4; x++) assert.ok(at(x, Math.floor(a.y) - 3, 3) === 0 && Math.max(...[1, 2, 3, 4].map((k) => at(x, Math.floor(a.y) + k, 3))) > 80, `at ${x}`);
+  const clear = light({ D: new Float32Array(27), nx: 3, ny: 3, nz: 3, S }, 1, 1); for (const v of clear) near(v, 1, 1e-6, 'clear air');
 });
 
-test('clouds: no seam where the strip meets itself, none at its upper end, and a veil that tiles', () => {
-  let edge = 0, inside = 0; for (let y = 0; y < H; y++) { edge += Math.abs(at(-1, y, 3) - at(0, y, 3)); for (const x of [200, 400, 600, 800]) inside += Math.abs(at(x, y, 3) - at(x + 1, y, 3)) / 4; } assert.ok(edge < inside * 3 + 60, `${edge} at the seam, ${inside} inside`);
-  for (let x = 0; x < W; x++) assert.ok(at(x, H - 1, 3) === 0, 'no cloud is cut off at the top');
+test('clouds: a cloud seen from the ground has a flat, dark base where the plan puts it, a lit top, and each side its own light', () => {
+  const q = plan.findIndex((c, i) => c.w > 90 && i % 6 !== 2), c = plan[q], { x0, y0, bw, bh, px } = seeCloud(c, q), top = [], base = [], left = [], right = [], lows = []; let ours = 0, behind = 0, n = 0;
+  for (let x = 0; x < bw; x++) {
+    let low = null; for (let y = 0; y < bh; y++) {
+      const k = (y * bw + x) * 7, a = px[k]; if (x === 0 || x === bw - 1 || y === bh - 1) assert.ok(a < 0.02, 'nothing is cut off'); if (a < 0.9) continue; low ??= y + y0;
+      const l = (s) => px[k + 1 + s] / a, u = (x + x0 - c.x) / (c.w / 2), v = (y + y0 - c.y) / c.h; for (let s = 0; s < 6; s++) assert.ok(l(s) > 0 && l(s) <= 1.001); n++; ours += l(4); behind += l(5);
+      if (v > 0.6) top.push(l(2)); if (v < 0.15) base.push(l(2)); if (u < -0.5) left.push(l(1) - l(0)); if (u > 0.5) right.push(l(0) - l(1));
+    }
+    if (low !== null && Math.abs(x + x0 - c.x) < c.w * 0.3) lows.push(low);
+  }
+  assert.ok(n > c.w * c.h * 0.3, `${n} texels of cloud`); assert.ok(mean(top) > 2 * mean(base), `top ${mean(top)}, base ${mean(base)}`); assert.ok(mean(left) > 0.05 && mean(right) > 0.05, `${mean(left)} ${mean(right)}`); assert.ok(ours > behind * 1.3);
+  assert.ok(Math.max(...lows) - Math.min(...lows) < c.h * 0.35 && Math.abs(mean(lows) - c.y) < c.h * 0.25, `its base from ${Math.min(...lows)} to ${Math.max(...lows)}, planned at ${c.y.toFixed(0)}`);
+});
+
+test('clouds: what is baked is what the game reads back: each picture in its place, the right way up, no dark rims', () => {
+  const all = new Float32Array(W * H * 7), put = (x, y, a, six) => { const k = (y * W + x) * 7; all[k] = a; six.forEach((v, i) => { all[k + 1 + i] = v * a; }); };
+  for (let y = 100; y < 140; y++) for (let x = 300; x < 360; x++) put(x, y, x < 302 ? 0.25 : 1, [0.9, 0.1, 0.8, 0, 0.6, 0.2]);
+  const g = sheet(all), read = (y, h) => { const d = new Uint8Array(SHEET.W * h * 4); for (let i = 0; i < SHEET.W * h; i++) d[i * 4] = g[y * SHEET.W + i]; return d; }, { px, side } = openClouds(read), at = (x, y) => [...px.slice((y * W + x) * 4, (y * W + x) * 4 + 4)], s = (x, y) => [...side.slice((y * W / 2 + x) * 2, (y * W / 2 + x) * 2 + 2)];
+  assert.deepEqual(at(330, 110), [204, 229, 153, 255]); assert.deepEqual(at(300, 110), [204, 229, 153, 64], 'a thin edge is as bright as the rest'); assert.equal(at(330, 99)[3], 0); assert.equal(at(330, 140)[3], 0); assert.ok(at(330, 99)[0] > 150, 'and so is what lies just past it');
+  assert.deepEqual(s(165, 55), [128, 51]);
+});
+
+test('clouds: the file is the sheet the game expects, and small', () => {
+  const b = readFileSync(new URL('../data/clouds.webp', import.meta.url)); assert.equal(b.toString('latin1', 0, 4) + b.toString('latin1', 8, 16), 'RIFFWEBPVP8X'); assert.deepEqual([b.readUIntLE(24, 3) + 1, b.readUIntLE(27, 3) + 1], [SHEET.W, SHEET.H]); assert.ok(b.length < 260 * 1024, `${b.length} bytes`);
+});
+
+test('clouds: lit by a sun on any side as that side was baked, and in between by the share of each', () => {
+  const p = [0.8, 0.5 + 0.2, 0.6], s = [0.4, 0.1];   // above, right less left, ours; the sides' average, behind
+  near(cloudLit([1, 0, 0], p, s), 0.6, 1e-9, 'right'); near(cloudLit([-1, 0, 0], p, s), 0.2, 1e-9, 'left'); near(cloudLit([0, 1, 0], p, s), 0.8, 1e-9, 'above'); near(cloudLit([0, 0, 1], p, s), 0.6, 1e-9, 'ours'); near(cloudLit([0, 0, -1], p, s), 0.1, 1e-9, 'behind');
+  const r = Math.SQRT1_2; near(cloudLit([r, r, 0], p, s), 0.7, 1e-9); assert.ok(CLOUD_SKY_GLSL.includes('l.x * l.x * (s.x + sign(l.x) * (p.g - 0.5)) + l.y * l.y * p.r + l.z * l.z * (l.z > 0.0 ? p.b : s.y)'));
+  // the shader's sun as a heap sees it: along the strip, up, and toward us. Due north (0, 0, -1) the strip runs west to east... whichever way the angle grows
+  const along = (d) => { const l = Math.hypot(d[0], d[2]), o = [d[0] / l, d[2] / l], e = 1e-4, a = Math.atan2(d[0], d[2]) + e; return [(Math.sin(a) - o[0]) / e, 0, (Math.cos(a) - o[1]) / e]; };
+  for (const d of [[0, 0.1, -1], [0.7, 0.2, 0.7], [-1, 0.3, 0.2]]) { const l = Math.hypot(d[0], d[2]), o = [d[0] / l, d[2] / l], g = along(d), sn = [0.3, 0.5, -0.8]; near(sn[0] * o[1] - sn[2] * o[0], sn[0] * g[0] + sn[2] * g[2], 1e-3, 'right is where the strip goes on'); }
+  assert.ok(CLOUD_SKY_GLSL.includes('vec3(sn.x * o.y - sn.z * o.x, sn.y, -dot(sn.xz, o))'));
+});
+
+test('clouds: a veil that tiles', () => {
   const N = CLOUDP.VEIL, v = paintVeil(), ch = [0, 1].map((c) => Array.from({ length: N * N }, (_, i) => v[i * 2 + c] / 255));
   for (const F of ch) {
     assert.ok(Math.abs(mean(F) - 0.5) < 0.03, `mean ${mean(F).toFixed(3)}`); assert.ok(Math.min(...F.slice(0, 9000)) < 0.25 && Math.max(...F.slice(0, 9000)) > 0.75);
@@ -53,21 +76,21 @@ test('clouds: no seam where the strip meets itself, none at its upper end, and a
   }
 });
 
-test('clouds: due south, where the angle jumps by a full turn, the noise that shapes the heaps goes on without a cut', () => {
-  const [, turn] = CLOUD_SKY_GLSL.match(/atan\(d\.x, d\.z\) \* ([\d.]+)/), [, k, lod] = CLOUD_SKY_GLSL.match(/textureLod\(tVeil, uv \* vec2\(([\d.]+), [\d.]+\), ([\d.]+)\)/), jump = 2 * Math.PI * turn * k;
-  assert.ok(Math.abs(jump - Math.round(jump)) < 0.002 && jump > 5, `${jump} tiles round the sky`); assert.equal(+lod, 0, 'and no blurred copy is read there'); assert.ok(!/texture2D\(tVeil, (uv|q)/.test(CLOUD_SKY_GLSL));
-});
-
 test('clouds: the shader finds the strip where it was painted: an angle up the sky, nearly exactly', () => {
-  const m = CLOUD_SKY_GLSL.match(/d\.y \* \(1\.0 \+ d\.y \* d\.y \* \(([\d.]+) \+ ([\d.]+) \* d\.y \* d\.y\)\)/).slice(1).map(Number);
+  const m = HEAP_GLSL.match(/d\.y \* \(1\.0 \+ d\.y \* d\.y \* \(([\d.]+) \+ ([\d.]+) \* d\.y \* d\.y\)\)/).slice(1).map(Number);
   for (let a = 0; a <= UP; a += 0.02) { const y = Math.sin(a), g = y * (1 + y * y * (m[0] + m[1] * y * y)); assert.ok(Math.abs(g - a) < 0.012, `${a.toFixed(2)}: ${g.toFixed(3)}`); }
   assert.ok(SKYC.DECK[0] > 0.55 && SKYC.DECK[1] < 1, 'heaps on a fair day (cloud 0.55), one grey deck under full cloud');
 });
 
-test('clouds: a plain sky until the worker has painted them, once; then they fade in; a failed paint is tried again', async () => {
-  const jobs = [], tick = () => new Promise((r) => setTimeout(r)), ans = await new Loader().request({ kind: 'clouds', urgent: true }); assert.ok(ans.ok && ans.px.length === W * H * 4 && ans.veil.length === CLOUDP.VEIL ** 2 * 2);
+test('clouds: due south, where the angle jumps by a full turn, the strip has gone round a whole number of times', () => {
+  const [, turn] = HEAP_GLSL.match(/atan\(d\.x, d\.z\) \* ([\d.]+)/), jump = 2 * Math.PI * turn; near(jump, 2, 0.001); assert.ok(!CLOUD_U.tPuff.value.generateMipmaps && !CLOUD_U.tSide.value.generateMipmaps, 'and no smaller copy is read there');
+});
+
+test('clouds: a plain sky until the worker has them ready, once; then they fade in; when it fails they are asked for again', async () => {
+  const jobs = [], tick = () => new Promise((r) => setTimeout(r)), ans = { ok: true, px: new Uint8Array(W * H * 4), side: new Uint8Array(W * H / 2), veil: paintVeil() };
   assert.equal(CLOUD_U.tPuff.value.image.data[3], 0); fadeClouds(1e9); assert.equal(CLOUD_U.skyIn.value, 0);
   const loader = { request: (j) => { jobs.push(j.kind); return Promise.resolve(jobs.length === 1 ? { ok: false } : ans); } };
-  for (let k = 0; k < 4; k++) { growClouds(loader); await tick(); } assert.deepEqual(jobs, ['clouds', 'clouds']); assert.equal(CLOUD_U.tPuff.value.image.data, ans.px); assert.equal(CLOUD_U.tVeil.value.image.data, ans.veil);
+  for (let k = 0; k < 4; k++) { growClouds(loader); await tick(); } assert.deepEqual(jobs, ['clouds', 'clouds']); for (const [t, k] of [['tPuff', 'px'], ['tSide', 'side'], ['tVeil', 'veil']]) assert.equal(CLOUD_U[t].value.image.data, ans[k]);
+  const W2 = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8'); assert.ok(W2.includes("mark('riding'); world.growSky();"), 'the start does not wait for them');
   const t = performance.now(); fadeClouds(t + SKYC.FADE * 500); assert.ok(CLOUD_U.skyIn.value > 0.4 && CLOUD_U.skyIn.value < 0.6); fadeClouds(t + SKYC.FADE * 1100); assert.equal(CLOUD_U.skyIn.value, 1);
 });

@@ -960,6 +960,8 @@ export class World {
   }
   // GPU uploads wait here, each with a priority (lower first; ties in arrival order; see UPLOAD)
   // (pri may be a function: a tile's ring changes as the rider moves)
+  // the clouds: once you ride (they are 217 KB, and the start does not wait for them)
+  growSky() { growClouds(this.loader, (fn) => this.upload(UPLOAD.image(1), fn)); }
   upload(pri, fn) { fn.pri = pri; this.uploadQueue.push(fn); }
   nextUpload() {
     const Q = this.uploadQueue, p = (f) => (typeof f.pri === 'function' ? f.pri() : f.pri);
@@ -1145,7 +1147,7 @@ export class World {
         if (r.leaf !== undefined) { t.leaf = r.leaf; t.winter = r.leaf ? winterOf(r.leaf) : 0; }
         if (r.canopy) { t.canopy = r.canopy; this.rootsHere(t); }
         if (r.cover) { t.cover = r.cover; t.soil = soilSum(r.cover); this.soilWant = null; for (const ch of t.dress || []) for (const g of ch.geo) if (g) { if (g.feat) this.growTurf(g.feat); if (g.rib) this.layWay(g.rib); } }
-        growClouds(this.loader); growSward(this.loader); growRock(this.loader); growRibs(this.loader); growFloor(this.loader); if (this.q.spires) growCards(this.loader);
+        growSward(this.loader); growRock(this.loader); growRibs(this.loader); growFloor(this.loader); if (this.q.spires) growCards(this.loader);
         this.chooseConifer(t);
         t.spiresDue = !!(r.spires && r.spires.length) || !!t.spiresDue;   // on its way: the trees it stands in for never show
         if (r.trees && r.trees.length) this.plantTrees(t, r.trees);

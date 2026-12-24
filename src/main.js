@@ -56,6 +56,7 @@ import { Strew } from './strew.js';
 import { setSee } from './foliage.js';
 import { Eye } from './eye.js';
 import { effectiveQuality, migrateQuality, AutoGuard, stepDown } from './gpu.js';
+import { tonight } from './stars.js';
 import { liveLight, fetchWeather, snowy, LIVE } from './live.js';
 import { seasonSnow } from './winter.js';
 import { seasonFall } from './autumn.js';
@@ -147,6 +148,7 @@ const weatherAt = (p) => (live.wxFor === `${p.lat.toFixed(2)},${p.lon.toFixed(2)
 let snowWant = 0;
 const snowAt = (p) => { const w = weatherAt(p); return seasonSnow(settings.season, p.lat, p.lon, world && world.terrain.tiles.size ? world.ground(0, 0) : 0, new Date(), w && Number.isFinite(w.snow) ? w.snow : null); };
 function setLight(p, say = false) {
+  if (p) S.turnStars(p.lat, p.lon, settings.light === 'live' && !p.daily ? Date.now() : tonight(p.lon));   // the real stars over it: now, or tonight
   if (p && p.daily) { S.setLight(dailyCondition(p.daily).light); return; }
   if (settings.light !== 'live') { S.setLight(settings.light); return; }
   if (!p) { S.setLight('day'); return; }
@@ -615,7 +617,7 @@ async function startRide(p) {
   // compile everything once now, so the first seconds of riding don't hitch
   try { S.renderer.compile(S.scene, S.camera); } catch { /* fine */ }
   world.dressBudget = 3;
-  mark('riding');
+  mark('riding'); world.growSky();
   sw.check(4000);   // once the ride has settled: are the game's files still current?
   if (start.route) prepareRun(start.route, !!p.challenge);
   if (!settings.tutDone) startTutorial();

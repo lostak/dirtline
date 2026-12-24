@@ -8,7 +8,8 @@ import { installTerrainShade } from './terrainshade.js';
 installTerrainShade();   // after the cloud shadows: it hooks in beside them
 import { installTreeShade } from './treeshade.js';
 installTreeShade();      // after the terrain shadows: trees' shadows and the canopy's shade over the forest floor
-import { installLamp, LAMP_P, STAR_GLSL, MOON_GLSL } from './night.js';
+import { installLamp, LAMP_P, MOON_GLSL } from './night.js';
+import { starsFor, showStars, turnStars, MILKY_U, MILKY_GLSL } from './stars.js';
 installLamp();           // the helmet lamp at night, on every lit material
 import { FARV } from './farview.js';
 
@@ -184,7 +185,7 @@ export function createScene(canvas, { antialias = true } = {}) {
   const horizon = new THREE.Color('#c9d7e0'), zenith = new THREE.Color('#3a5e9d');
   const sky = new THREE.Mesh(new THREE.SphereGeometry(50000, 32, 16), new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { zenith: { value: zenith }, horizon: { value: horizon }, sun: { value: sunDir }, cloud: { value: 0.55 }, time: { value: 0 }, post: { value: 0 }, disc: { value: 1 }, night: { value: 0 }, stars: { value: 0 }, phase: { value: new THREE.Vector2(1, 1) }, mid: { value: new THREE.Vector3() }, ...CLOUD_U },
+    uniforms: { zenith: { value: zenith }, horizon: { value: horizon }, sun: { value: sunDir }, cloud: { value: 0.55 }, time: { value: 0 }, post: { value: 0 }, disc: { value: 1 }, night: { value: 0 }, stars: { value: 0 }, phase: { value: new THREE.Vector2(1, 1) }, mid: { value: new THREE.Vector3() }, ...CLOUD_U, ...MILKY_U },
     // the sky composes in display colour; the uniforms are linear (three converts the preset hex codes), so take them
     // back to display first, here at the corners, once. (They were once used as is, and squaring the gamma made every
     // saturated sky garish: a pure red dusk with a black zenith, and a horizon that didn't match the haze.)
@@ -194,7 +195,7 @@ export function createScene(canvas, { antialias = true } = {}) {
       float h1(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h1(i), h1(i + vec2(1.0, 0.0)), f.x), mix(h1(i + vec2(0.0, 1.0)), h1(i + vec2(1.0, 1.0)), f.x), f.y); }
       ${SKY_AZ_GLSL}${SKY_CLEAR_GLSL}
-      ${STAR_GLSL}
+      ${MILKY_GLSL}
       ${MOON_GLSL}
       ${CLOUD_SKY_GLSL}
       void main(){ vec3 d = normalize(vDir); float h = max(d.y, 0.0); vec3 az = skyAz(d, sun);
@@ -202,8 +203,8 @@ export function createScene(canvas, { antialias = true } = {}) {
         float s = max(dot(d, sun), 0.0);
         // the sun (a bright disc and its glow), or at night the moon: small, sharp, cool white, a faint halo
         if (disc > 0.0 && night < 1.0) c += disc * (1.0 - night) * (vec3(1.0,0.85,0.6) * pow(s, 900.0) * 6.0 + ${SUN_GLOW});
-        // the stars and the Milky Way (clouds drift over them)
-        if (stars > 0.0 && d.y > 0.0) c += stars * (starField(d, time) + milkyWay(d) * vec3(0.75, 0.82, 1.0) * (0.5 + veil(d.xz * 7.0)));
+        // the Milky Way (clouds drift over it; the stars themselves are points: src/stars.js)
+        if (stars > 0.0 && d.y > 0.0) c += stars * milkyWay(d) * vec3(0.75, 0.82, 1.0) * (0.5 + veil(d.xz * 7.0));
         if (disc > 0.0 && night > 0.0) c = moonOver(c, d, sun, phase, disc * night);
         c = cloudOver(c, d, sun, hor + mid, zen + mid, az, cloud, night, time);
         if (d.y < 0.0) c = mix(hor, hor * 0.8, min(1.0, -d.y * 4.0)) * az;
@@ -213,7 +214,7 @@ export function createScene(canvas, { antialias = true } = {}) {
         gl_FragColor = vec4(c, 1.0); }`,
   }));
   sky.frustumCulled = false; sky.renderOrder = LAST;   // its clouds and stars cost a lot per pixel: only where nothing stands before it
-  scene.add(sky);
+  scene.add(sky); const nearStars = starsFor(scene);
   scene.fog = new THREE.FogExp2(horizon.clone(), 0.000045);
   scene.background = horizon.clone();
 
@@ -236,7 +237,7 @@ export function createScene(canvas, { antialias = true } = {}) {
   farCam.matrixAutoUpdate = false; farCam.matrixWorldAutoUpdate = false;
   const farSky = new THREE.Mesh(sky.geometry, sky.material); farSky.frustumCulled = false; farSky.renderOrder = LAST;
   const farHemi = new THREE.HemisphereLight(), farSun = new THREE.DirectionalLight();
-  farScene.add(farSky, farHemi, farSun, farSun.target);
+  farScene.add(farSky, farHemi, farSun, farSun.target); starsFor(farScene);
   const gl = renderer.getContext();
   const gate = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, fog: false }));
   gate.name = 'farGate'; gate.frustumCulled = false; gate.renderOrder = LAST; gate.visible = false; gate.matrixAutoUpdate = false;
@@ -260,7 +261,7 @@ export function createScene(canvas, { antialias = true } = {}) {
     farSun.color.copy(sun.color); farSun.intensity = sun.intensity; farSun.position.copy(sunDir); farSun.target.position.set(0, 0, 0);
     const ac = renderer.autoClear, bg = scene.background;
     renderer.autoClear = false; renderer.clear();
-    sky.visible = false; scene.background = null; gate.visible = true;
+    sky.visible = nearStars.visible = false; scene.background = null; gate.visible = true;
     gl.depthRange(0, SPLIT);
     renderer.render(scene, camera);
     gl.depthRange(0, 1);
@@ -297,7 +298,7 @@ export function createScene(canvas, { antialias = true } = {}) {
   }
 
   return {
-    renderer, scene, camera, sky, sun, sunDir, hemi, setLight, LIGHTS, draw, farScene, farCam,
+    renderer, scene, camera, sky, sun, sunDir, hemi, setLight, turnStars, LIGHTS, draw, farScene, farCam,
     // the eye's adjustment to the shade (src/eye.js), on top of the preset's exposure
     setEye(k) { eyeK = k; renderer.toneMappingExposure = baseExp * k; },
     get light() { return lightName; },
@@ -307,7 +308,7 @@ export function createScene(canvas, { antialias = true } = {}) {
     setShadows(on) { renderer.shadowMap.enabled = on; sun.castShadow = on; },
     // cloud shadows drift with the wind; on: the quality has them (not on Low)
     drift(dt, on) { if (on !== cloudsOn) { cloudsOn = on; setClouds(cloudSky, on); } driftClouds(dt); },
-    follow(p) { fadeClouds(); sky.material.uniforms.time.value = performance.now() / 1000; sky.position.set(p.x, 0, p.z); sun.target.position.set(p.x, p.y, p.z); sun.position.set(p.x + sunDir.x * 80, p.y + sunDir.y * 80, p.z + sunDir.z * 80); },
+    follow(p) { fadeClouds(); sky.material.uniforms.time.value = performance.now() / 1000; sky.position.set(p.x, 0, p.z); showStars(sky.material.uniforms, sky.position, sunDir, renderer.getPixelRatio()); sun.target.position.set(p.x, p.y, p.z); sun.position.set(p.x + sunDir.x * 80, p.y + sunDir.y * 80, p.z + sunDir.z * 80); },
     resize(dprCap) {
       const w = innerWidth, h = innerHeight;
       renderer.setPixelRatio(Math.min(devicePixelRatio || 1, dprCap));
