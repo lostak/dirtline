@@ -4,7 +4,7 @@ import test from 'node:test';
 import { aces, srgbToLinear, linearToSrgb } from '../src/phototrue.js';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
-import { moonPosition, nightLight, NIGHT, LAMP, LAMP_P, LAMP_A, LAMP_R, LAMP_GLSL, lampBeam, lampLight, installLamp, Headlamp, STARS, starAt, starIn, MOON_GLSL, moonSide, moonLitAt } from '../src/night.js';
+import { moonPosition, nightLight, NIGHT, LAMP, LAMP_P, LAMP_A, LAMP_R, LAMP_GLSL, lampBeam, lampLight, lampEye, installLamp, Headlamp, STARS, starAt, starIn, MOON_GLSL, moonSide, moonLitAt } from '../src/night.js';
 import { sunPosition, sunDir, liveLight } from '../src/live.js';
 import { LIGHTS, lightLevelOf } from '../src/scene.js';
 import { buildRider, RIDER_LIGHTS, LIGHT_GLOW, setRiderLights } from '../src/model.js';
@@ -130,10 +130,15 @@ test('the helmet lamp: aimed at the ground ahead, wide across the trail, no blow
   assert.ok(lampBeam(P, A, R, [0, 8, -15]) < lampBeam(P, A, R, [0, 0, -15]) * 0.05, 'crowns not floodlit');
   // a wall square on to the beam takes more than the ground at a glance (Lambert)
   assert.ok(lampLight(P, A, R, [0, 0.5, -10], [0, 0, 1], LAMP.POWER) > g(0, -10));
+  // ... but never so much that it burns out: a jump's steep face or a trunk at any distance stays within 4 times the brightest ground, and
+  // more light is still more light
+  const face = (d, n) => lampLight(P, A, R, [0, 1, -d], n, LAMP.POWER), top = Math.max(...[3, 5, 8, 10, 12].map((d) => g(0, -d)));
+  for (const d of [3, 5, 6, 8, 12]) for (const n of [[0, 0, 1], [0, 0.82, 0.57]]) assert.ok(face(d, n) < top * 4, `${d} m: ${(face(d, n) / top).toFixed(1)} x the ground`);
+  for (let e = 0; e < 60; e += 0.5) assert.ok((e + 0.5) * lampEye(e + 0.5) > e * lampEye(e)); near(lampEye(1.3), 1, 1e-9, 'the ground ahead as it was');
 });
 
 test('the lamp\'s shader is its JS twin, and it hooks every lit material', () => {
-  for (const [k, v] of [['SPILL R', 1 / LAMP.SPILL.R ** 2], ['WIDE', LAMP.WIDE], ['TALL', LAMP.TALL], ['LOW', LAMP.LOW], ['NEAR', LAMP.NEAR], ['RANGE*RANGE', LAMP.RANGE * LAMP.RANGE]]) assert.ok(LAMP_GLSL.includes(v.toFixed(5)), k);
+  for (const [k, v] of [['SPILL R', 1 / LAMP.SPILL.R ** 2], ['WIDE', LAMP.WIDE], ['TALL', LAMP.TALL], ['LOW', LAMP.LOW], ['NEAR', LAMP.NEAR], ['EYE', 1 / LAMP.EYE], ['EYE gain', 1 + 1.3 / LAMP.EYE], ['RANGE*RANGE', LAMP.RANGE * LAMP.RANGE]]) assert.ok(LAMP_GLSL.includes(v.toFixed(5)), k);
   const T = { ShaderChunk: { ...THREE.ShaderChunk }, ShaderLib: { lambert: { uniforms: {} }, standard: { uniforms: {} } } };
   if (THREE.ShaderChunk.lights_pars_begin.includes('lampBeam(')) {
     // the scene module already installed it on the real chunks

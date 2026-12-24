@@ -63,6 +63,7 @@ export const LAMP = {
   LOW: Math.tan(3.9 * rad),      // below the aim: the even-ground fade's width
   POWER: 3100,                   // strength (sun units x m^2) at the preset's lamp 1
   NEAR: 60,                      // m^2 added to the squared distance (a trunk or lip 5 m off is not blown out)
+  EYE: 4,                        // the eye closes to what the beam hits square on (a jump's face, a trunk: ten times the light on the ground), or it is all white
   RANGE: 90,                     // m: nothing past this
   SPILL: { K: 0.00011, R: 8 },   // what leaks round the beam and comes back off the ground: a soft pool about R m round the bike
   EASE: 9,                       // 1/s: the beam's aim follows the rider's head on a spring (no jitter, no snaps)
@@ -76,6 +77,8 @@ export const LAMP_R = new Float32Array(4);   // beam's right (world, unit)
 const f = (v) => v.toFixed(5);
 export const LAMP_GLSL = `
 uniform vec4 lampP; uniform vec4 lampA; uniform vec4 lampR;
+// how much of light e the eye lets in: all of it as bright as the ground ahead, less and less above
+float lampEye( float e ) { return ${f(1 + 1.3 / LAMP.EYE)} / ( 1.0 + max( e, 0.0 ) * ${f(1 / LAMP.EYE)} ); }
 // the lamp's light reaching a point v (lamp -> point, world), squared distance d2
 float lampBeam( vec3 v, float d2 ) {
   float along = dot( v, lampA.xyz ), sp = 1.0 / ( 1.0 + d2 * ${f(1 / LAMP.SPILL.R ** 2)} ), spill = sp * sp * ${LAMP.SPILL.K.toFixed(7)};
@@ -88,6 +91,7 @@ float lampBeam( vec3 v, float d2 ) {
   return spill + exp( - sx * sx ) * ( ty > 0.0 ? exp( - sy * sy ) : 1.0 / ( 1.0 + sl * sl ) ) / ( d2 + ${f(LAMP.NEAR)} ) * fall * fall;
 }
 `;
+export const lampEye = (e) => (1 + 1.3 / LAMP.EYE) / (1 + Math.max(0, e) / LAMP.EYE);
 // JS twin: the beam's strength (before the lamp's power) at world point q
 export function lampBeam(P, A, R, q) {
   const v = [q[0] - P[0], q[1] - P[1], q[2] - P[2]], d2 = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
@@ -102,7 +106,7 @@ export function lampBeam(P, A, R, q) {
 // light on a surface (normal n, unit) from the lamp: what the shader feeds the lit materials (x Lambert's cosine)
 export function lampLight(P, A, R, q, n, power) {
   const v = [P[0] - q[0], P[1] - q[1], P[2] - q[2]], d = Math.hypot(...v) || 1;
-  return power * lampBeam(P, A, R, q) * Math.max(0, (v[0] * n[0] + v[1] * n[1] + v[2] * n[2]) / d);
+  const e = power * lampBeam(P, A, R, q) * Math.max(0, (v[0] * n[0] + v[1] * n[1] + v[2] * n[2]) / d); return e * lampEye(e);
 }
 
 // hooks the lamp into every lit material, after the scene's own lights
@@ -118,7 +122,7 @@ export function installLamp(T = THREE) {
 		float lampD2 = dot( lampV, lampV ), lampK = lampBeam( lampV, lampD2 );
 		if ( lampK > 0.0 ) {
 			directLight.direction = normalize( ( viewMatrix * vec4( -lampV, 0.0 ) ).xyz );
-			directLight.color = vec3( ${LAMP.COLOR.map(f).join(', ')} ) * ( lampP.w * lampK );
+			directLight.color = vec3( ${LAMP.COLOR.map(f).join(', ')} ) * ( lampP.w * lampK * lampEye( lampP.w * lampK * dot( geometryNormal, directLight.direction ) ) );
 			directLight.visible = true;
 			RE_Direct( directLight, ${call[1]});
 		}

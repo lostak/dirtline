@@ -278,7 +278,7 @@ test('a third ring of broad tufts carries the grass on past 110 m: no gap, no li
 });
 test('far grass is lit once a corner, and by the helmet lamp as well', () => {
   const s = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader }; grown('low').beyond.mat.onBeforeCompile(s);
-  assert.match(s.vertexShader, /vLit \+= vec3\([^)]*\) \* \(lampP\.w \* lampBeam\(lampV, lampD2\)/); assert.match(s.vertexShader, /treeShade\(litP\)/); assert.ok(!s.fragmentShader.includes('#include <lights_fragment_begin>') && s.fragmentShader.includes('* vLit'));
+  assert.match(s.vertexShader, /float lampE = lampP\.w \* lampBeam\(lampV, lampD2\)[^;]*;\s*vLit \+= vec3\([^)]*\) \* \(lampE \* lampEye\(lampE\)\)/); assert.match(s.vertexShader, /treeShade\(litP\)/); assert.ok(!s.fragmentShader.includes('#include <lights_fragment_begin>') && s.fragmentShader.includes('* vLit'));
 });
 
 // ---------- the painted sward between the blades ----------
