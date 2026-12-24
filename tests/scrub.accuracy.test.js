@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
 import { Scrub, SCRUB, CHUNK, FADE, THIN, BIG, scrubChunk, scrubGeometry, scrubMaterial } from '../src/scrub.js';
-import { plantUnder, sageColor, shrubColor, UNDER, PLANT, C } from '../src/understory.js';
+import { plantUnder, sageColor, shrubColor, habitOf, UNDER, PLANT, C } from '../src/understory.js';
 import { Grass, STEPPE } from '../src/grass.js';
 import { dirtTint, SOIL } from '../src/soil.js';
 
@@ -69,7 +69,7 @@ test('between the shrubs most of the ground is bare: a third of the grass', () =
 test('on open slopes that are no desert the far shrubs are the near ones too, in the same greens', () => {
   const S = UNDER.low.S, v = view(0, { bareAt: () => 0.8 }), near = new Map(); let n = 0;
   for (let i = -4; i < 4; i++) for (let j = -4; j < 4; j++) { const p = plantUnder(v, i, j, S).shrubs; for (let k = 0; k < p.length; k += 6) near.set(`${p[k].toFixed(2)} ${p[k + 2].toFixed(2)}`, p.subarray(k, k + 6)); }
-  for (let i = -2; i < 2; i++) for (let j = -2; j < 2; j++) { const c = scrubChunk(v, i, j, S); n += c.n; for (let k = 0; k < c.n; k++) { const p = near.get(`${c.at[k * 4].toFixed(2)} ${c.at[k * 4 + 2].toFixed(2)}`); assert.ok(p && p[5] < 1); assert.equal(p[3], Math.abs(c.at[k * 4 + 3])); const g = shrubColor(p[5]); assert.ok(Math.abs(c.look[k * 4 + 1] / c.look[k * 4] - (0.142 * g[1]) / (0.105 * g[0])) < 1e-3); } }
+  for (let i = -2; i < 2; i++) for (let j = -2; j < 2; j++) { const c = scrubChunk(v, i, j, S); n += c.n; for (let k = 0; k < c.n; k++) { const p = near.get(`${c.at[k * 4].toFixed(2)} ${c.at[k * 4 + 2].toFixed(2)}`); assert.ok(p && p[5] < 1); assert.ok(Math.abs(p[3] * habitOf(p[4], c.at[k * 4], c.at[k * 4 + 2])[2] - Math.abs(c.at[k * 4 + 3])) < 1e-6); const g = shrubColor(p[5]); assert.ok(Math.abs(c.look[k * 4 + 1] / c.look[k * 4] - (0.142 * g[1]) / (0.105 * g[0])) < 1e-3); } }
   assert.equal(n, near.size); assert.ok(n > 100);
 });
 

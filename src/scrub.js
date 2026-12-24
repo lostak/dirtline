@@ -3,8 +3,9 @@
 // steppe is the shrubs dotting it as far as you can see. The same shrubs stand here, on the same spots, as small leafy
 // outlines turned to the camera: each comes up as the full one goes down. One draw call; light and haze at the corners.
 import * as THREE from '../vendor/three.module.min.js';
-import { Understory, UNDER, plantUnder, sageColor, shrubColor } from './understory.js';
+import { Understory, UNDER, plantUnder, sageColor, shrubColor, habitOf } from './understory.js';
 import { inView, viewOf, TURN } from './grass.js';
+import { bloomAt, BLOOM } from './kin.js';
 import { juniperShare } from './climate.js';
 import { overShade } from './castshade.js';
 import { lightOnce, hazeOnce } from './leaflight.js';
@@ -56,7 +57,9 @@ export function scrubChunk(w, ci, cj, S) {
   const order = Array.from({ length: n }, (_, i) => i).sort((a, b) => (a % THIN ? 1 : 0) - (b % THIN ? 1 : 0) || a - b);
   for (let i = 0; i < n; i++) {
     const j = order[i], [x, y, z, sc, yaw, t] = shrubs.subarray(j * 6, j * 6 + 6); if (t >= 1) sageColor(t % 1, c); else shrubColor(t, c);
-    at.set([x, y - 0.08, z, i < far ? -sc : sc], i * 4); look.set([LEAVES[0] * c[0], LEAVES[1] * c[1], LEAVES[2] * c[2], yaw > Math.PI ? 1 : -1], i * 4);
+    // (its own shape and flowers, as the full one has them)
+    const [, wide, high] = t >= 1 ? [0, 1, 1] : habitOf(yaw, x, z), size = sc * high, b = t >= 1 ? -1 : bloomAt(x, z), B = b < 0 ? null : (b ? BLOOM.B : BLOOM.A).value, k = B ? BLOOM.FAR : 0, own = (v, j) => LEAVES[j] * c[j] * (1 - k) + v * 0.6 * k;
+    at.set([x, y - 0.08, z, i < far ? -size : size], i * 4); look.set([own(B ? B[0] : 0, 0), own(B ? B[1] : 0, 1), own(B ? B[2] : 0, 2), (yaw > Math.PI ? 1 : -1) * wide / high], i * 4);
   }
   return { at, look, n, far, incomplete, mx: (ci + 0.5) * CHUNK, mz: (cj + 0.5) * CHUNK };
 }

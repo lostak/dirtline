@@ -34,6 +34,7 @@ import { Tutorial } from './tutorial.js';
 import { ResScaler, FrameStats, ceilOf } from './perf.js';
 import { Post } from './post.js';
 let post = null;
+import { newGrime, getDirty, fallDirty } from './grime.js';
 import { Dust, Tracks } from './fx.js';
 import { Rain, RAIN, WET, WATER, tickWeather, kickup } from './rain.js';
 import { Birds } from './birds.js';
@@ -421,8 +422,9 @@ const TIPS = [
   'Trees hurt. Shortcuts through the forest end in the dirt.',
 ];
 
+const grime = newGrime();   // the dirt on you and your bike (src/grime.js)
 async function startRide(p) {
-  rideDrawn = false;
+  rideDrawn = false; grime.value.fill(0);
   for (const n of ['ride', 'heights', 'osm', 'trails', 'gate', 'near', 'riding']) try { performance.clearMarks('dl:' + n); } catch { /* fine */ }
   mark('ride');
   setTimeout(warmRider, 0);     // shapes the rider while the map data is on its way
@@ -560,7 +562,7 @@ async function startRide(p) {
   else osmP.then(() => { if (osm) applyOsm(); else { toast('Trail map servers are busy. Retrying in the background, ride on.', 5000); retry(0); } });
   // the rider
   if (!bike) bike = newBike(0, 0, 0);
-  if (!rider) { rider = buildRider(lookOf(settings)); S.scene.add(rider); castShade.warm(rider); }
+  if (!rider) { rider = buildRider({ ...lookOf(settings), grime }); S.scene.add(rider); castShade.warm(rider); }
   if (!ghostModel) { ghostModel = buildRider({ ghost: true, frameColor: '#9fd0ff', jersey: '#9fd0ff' }); ghostModel.visible = false; S.scene.add(ghostModel); }
   rider.visible = true;
   const start = pickStart(p);
@@ -1632,6 +1634,13 @@ function peakFrame() {
   peakLabels.update(S.camera, (x, z) => world.drawnGround(x, z), innerWidth, innerHeight, peakLine, isTouch || innerWidth < 700, (x, y, z) => world.treeBlock(x, y, z), peakAvoid);
 }
 // what the tyres are on, for the dirt they throw up (planks are as clean as tarmac)
+// your own dirt: it stays on when you change your clothes, and a new place starts clean
+let grimeT = 0;
+function grimy(dt) {
+  if (ride.lift) return; ride.dirtM = (ride.dirtM || 0) + (bike.grounded && !bike.crashed ? bike.speed * dt : 0);
+  if (bike.crashed && !ride.fellDirty) fallDirty(grime.value, WET[0]); ride.fellDirty = !!bike.crashed;
+  if ((grimeT += dt) < 0.2) return; grimeT = 0; if (ride.dirtM > 0) getDirty(grime.value, ride.dirtM, footing(bike.p.x, bike.p.z, bike), WET[0]); ride.dirtM = 0;
+}
 function footing(x, z, o) { const s = world.surface(x, z); s.paved ||= world.onWood(x, z); return { speed: o.speed, grounded: o.grounded, crashed: !!o.crashed, skid: o.skid || 0, onTrail: !!s.onTrail, paved: !!s.paved, loam: s.paved ? 0 : world.loamAt(x, z), pool: s.paved || !s.onTrail ? 0 : world.poolAt(x, z) }; }
 let splashT = 0;   // s until the next slap of water is heard
 // riding: dust, tyre tracks, the rider's pose, the ghost and the camera follow the live bike
@@ -1641,6 +1650,7 @@ function riderFrame(dt, now) {
     const f = forwardOf(bike.yaw), o = footing(bike.p.x, bike.p.z, bike); dust.ride(bike.p.x, bike.p.y, bike.p.z, f.x, f.z, o, dt);
     if (o.pool > 0 && o.grounded && !o.crashed && !splashT) { sound.splash(o.pool * Math.min(1, bike.speed / 10)); splashT = 0.16; }
   }
+  grimy(dt);
   dust.update(dt);
   if (bike.grounded && !bike.crashed && bike.speed > 1.5 && (bike.onTrail || bike.skid > 0.3) && !world.onWood(bike.p.x, bike.p.z)) {
     const f = forwardOf(bike.yaw); tracks.lay(bike.p.x - f.x * 0.6, bike.p.z - f.z * 0.6, (x, z) => world.height(x, z), bike.skid);
@@ -1740,7 +1750,7 @@ $('bShare').onclick = async () => {
 function equip(kind, id) {
   if (!progress.has(kind, id)) return;
   settings[kind] = id; saveSettings();
-  if (rider) { const vis = rider.visible; S.scene.remove(rider); disposeRider(rider); rider = buildRider(lookOf(settings)); rider.visible = vis; S.scene.add(rider); }
+  if (rider) { const vis = rider.visible; S.scene.remove(rider); disposeRider(rider); rider = buildRider({ ...lookOf(settings), grime }); rider.visible = vis; S.scene.add(rider); }
   together.rename();
   account.sync(false);
 }
@@ -1810,7 +1820,7 @@ $('rpShare').onclick = async () => {
 { const rq = parseRiderParam(location.search); if (rq) setTimeout(() => openRiderPage(rq), 600); }
 profile.badge();
 // accounts (Continue with Google): progress, gear and name follow you to every device
-const account = new Account({ progress, settings, saveSettings, onChange: renderAccount, award: (l) => award(l), onSynced: () => { if (rider) { const vis = rider.visible; S.scene.remove(rider); disposeRider(rider); rider = buildRider(lookOf(settings)); rider.visible = vis; S.scene.add(rider); } together.rename(); profile.badge(); } });
+const account = new Account({ progress, settings, saveSettings, onChange: renderAccount, award: (l) => award(l), onSynced: () => { if (rider) { const vis = rider.visible; S.scene.remove(rider); disposeRider(rider); rider = buildRider({ ...lookOf(settings), grime }); rider.visible = vis; S.scene.add(rider); } together.rename(); profile.badge(); } });
 function renderAccount() {
   const el = $('profAcct'), on = account.google || account.user;
   el.classList.toggle('hide', !on);
@@ -1867,7 +1877,7 @@ const together = new Together({
 });
 // another rider on the trail when nobody else is there (src/locals.js), where they are now, and what is heard of them
 const kitLook = (k) => ({ jersey: CROWD.KITS[k[0]], frameColor: CROWD.KITS[k[1]], helmet: CROWD.KITS[k[2]] }), seenAt = new THREE.Vector3();
-const locals = new Locals({ scene: S.scene, kits: CROWD.KITS.length, build: (k) => buildRider(kitLook(k)), pose: poseRider, drop: (m) => { S.scene.remove(m); disposeRider(m); }, dust: together.h.dust, kick: together.h.kick, mark: together.h.mark, unmark: together.h.unmark });
+const locals = new Locals({ scene: S.scene, kits: CROWD.KITS.length, build: (k) => buildRider({ ...kitLook(k), grime: newGrime(0.35 + 0.1 * (k % 4), WET[0] * 0.6) }), pose: poseRider, drop: (m) => { S.scene.remove(m); disposeRider(m); }, dust: together.h.dust, kick: together.h.kick, mark: together.h.mark, unmark: together.h.unmark });
 let passer = null, passerHeard = [], heardNow = false;
 const inPicture = (x, y, z) => { seenAt.set(x, y, z).project(S.camera); return seenAt.z < 1 && Math.abs(seenAt.x) < 1.15 && Math.abs(seenAt.y) < 1.15; };
 function checkGroupWin() {

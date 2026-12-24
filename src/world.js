@@ -16,7 +16,7 @@ import { SWARD } from './sward-paint.js';
 import { TERRAIN_URL, IMAGERY, tileUrl, fetchTimeout } from './loader.js';
 import { cutsFor, tileBox } from './baked.js';
 import { leafyShare, regionAt, winterOf, pinesAt } from './woods.js';
-import { kinAt, birchAt, aspenShare, fernsAt, fernShare } from './kin.js';
+import { kinAt, birchAt, aspenShare, fernsAt, fernShare, bloomsAt, setBlooms } from './kin.js';
 import { leafLight } from './leaflight.js';
 import { creekMaterial } from './creek.js';
 import { Water, waterFromTile, tilesAround as waterTiles, SEA_GLSL } from './water.js';
@@ -250,10 +250,10 @@ export function treeGeometries(pines = CONIFER.pine, desert = CONIFER.desert, br
   // the same slots with other trees in them: no more kinds, so no more draw calls
   return (broadGeos[broad + pines] ||= { ...(pines ? pineGeometries() : spruceGeometries()), ...leafyGeometries(broad) });
 }
-// (a thin white stem is what tells an aspen from far off: it keeps its trunk longer)
+// (a thin white stem is what tells an aspen from far off: it keeps its trunk longer. Its small crown needs fewer sprays)
 const leafyGeometries = (kind) => (broadGeos[kind] ||= {
-  broadHero: leafyTree(11, { trunkSides: 5, kind }), broad: leafyTree(10, { lobes: 3, size: 1.25, trunkSides: 3, limbs: false, kind }),
-  broadLo: leafyTree(8, { lobes: 1, size: 1.6, trunkSides: kind === 'aspen' || kind === 'gum' ? 3 : 0, limbs: false, kind }), broadFar: leafyTree(0, { lobes: 1, trunkSides: 0, limbs: false, kind }),
+  broadHero: leafyTree(11, { trunkSides: 5, kind }), broad: leafyTree(kind === 'aspen' ? 7 : 10, { lobes: 3, size: kind === 'aspen' ? 1.45 : 1.25, trunkSides: 3, limbs: false, kind }),
+  broadLo: leafyTree(kind === 'aspen' ? 6 : 8, { lobes: 1, size: kind === 'aspen' ? 1.8 : 1.6, trunkSides: kind === 'aspen' || kind === 'gum' ? 3 : 0, limbs: false, kind }), broadFar: leafyTree(0, { lobes: 1, trunkSides: 0, limbs: false, kind }),
 });
 const pineGeometries = () => (pineGeos ||= { coniferHero: pine(17, 3, 11, 1, 5, 2), conifer: pine(3, 2, 0, 1.1, 3, 2), coniferLo: pine(0, 0, 0, 1, 3, 2), coniferFar: farPine() });
 const spruceGeometries = () => (treeGeos ||= { coniferHero: spruce(11, 8, 7, 6, 4, 3, 0.54), conifer: spruce(0, 6, 0, 4, 0, 2), coniferLo: spruce(0, 5, 0, 0, 0, 2), coniferFar: farConifer() });
@@ -515,7 +515,7 @@ export class World {
     this.farHole = { value: new THREE.Vector4(1, 1, -1, -1) };
     this.center = null; this.disposed = false; SOIL_U.value.fill(1); earthHue(0, EARTH_U.value); STONE_MAP.value = rockTexture(); unseen([]);
     this.woods = frame ? regionAt(frame.lat0, frame.lon0) : null;   // which woods grow here
-    this.kin = frame ? kinAt(frame.lat0, frame.lon0) : 'maple'; KIN_U.uBirch.value = frame ? birchAt(frame.lat0, frame.lon0) : 0; CONIFER.broad = this.kin;
+    this.kin = frame ? kinAt(frame.lat0, frame.lon0) : 'maple'; KIN_U.uBirch.value = frame ? birchAt(frame.lat0, frame.lon0) : 0; CONIFER.broad = this.kin; setBlooms(frame ? bloomsAt(frame.lat0, frame.lon0) : []);
     this.treeMat = treeMaterial(null, !!quality.post);
     this.ribbonMat = trailMaterial();
     this.featMat = wettenAs(jumpMaterial(), 'wood'); this.woodMat = wettenAs(bridgeMaterial(), 'wood');
