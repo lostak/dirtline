@@ -114,7 +114,8 @@ export function liveLight(LIGHTS, lat, lon, t, weather = null) {
 export async function fetchWeather(lat, lon, ms = 5000) {
   const c = new AbortController(), timer = setTimeout(() => c.abort(), ms);
   try {
-    const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(3)}&longitude=${lon.toFixed(3)}&current=weather_code,cloud_cover,snow_depth`, { signal: c.signal });
+    const ask = (what) => fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(3)}&longitude=${lon.toFixed(3)}&current=${what}`, { signal: c.signal });
+    let r = await ask('weather_code,cloud_cover,snow_depth'); if (r.status === 400) r = await ask('weather_code,cloud_cover');   // (no snow known there: the sky all the same)
     if (!r.ok) return null;
     const j = await r.json(), cur = j && j.current;
     return cur && Number.isFinite(cur.weather_code) ? { code: cur.weather_code, cloud: Number(cur.cloud_cover) || 0, ...(Number.isFinite(cur.snow_depth) ? { snow: cur.snow_depth } : {}) } : null;
