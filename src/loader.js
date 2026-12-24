@@ -10,6 +10,7 @@ import { paintTar } from './tarpaint.js';
 import { paintRibs } from './ribs-paint.js';
 import { decodePng } from './png.js';
 import { loadHeights } from './heights.js';
+import { paintFun } from './funmaps.js';
 
 export const TERRAIN_URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
 export const IMAGERY = {
@@ -23,6 +24,8 @@ export const IMAGERY = {
 function pageBase() {
   try { return new URL('./', typeof document !== 'undefined' && document.baseURI ? document.baseURI : 'http://localhost/').href; } catch { return ''; }
 }
+// a fun map's ground is painted, not fetched (src/funmaps.js)
+export const FUN_IMAGERY = { url: '', max: 17, label: 'Fun map', attribution: '' };
 export const tileUrl = (tpl, z, x, y) => tpl.replace('{z}', z).replace('{x}', x).replace('{y}', y);
 
 function workerUsable() {
@@ -116,7 +119,8 @@ async function mainThread(job) {
   const g = cv.getContext('2d', { willReadFrequently: true });
   g.fillStyle = '#56603f'; g.fillRect(0, 0, N, N);
   const step = N / job.n; let ok = 0;
-  if (job.baked) ok = await drawCuts(g, job.baked, (url) => bakedImage(url, loadImage));
+  if (job.fun) { const made = g.createImageData(N, N); paintFun(made.data, N, job.at); g.putImageData(made, 0, 0); ok = 1; }
+  else if (job.baked) ok = await drawCuts(g, job.baked, (url) => bakedImage(url, loadImage));
   else await Promise.all(job.urls.map(([url, dx, dy]) => loadImage(url).then((i) => { g.drawImage(i, dx * step, dy * step, step, step); ok++; }).catch(() => {})));
   if (!ok) return { ok: false };
   const px = g.getImageData(0, 0, N, N).data;

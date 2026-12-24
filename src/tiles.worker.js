@@ -6,6 +6,7 @@ import { buildGrid, buildAdaptive } from './grid.js';
 const gridCaches = new Map();   // per tile: heights + RTIN error map, reused while the rider moves
 import { decodePng } from './png.js';
 import { loadHeights } from './heights.js';
+import { paintFun } from './funmaps.js';
 import { findSpires } from './spires.js';
 import { markFields } from './fields.js';
 import { paintSward } from './sward-paint.js';
@@ -113,7 +114,8 @@ self.onmessage = async (e) => {
       g.fillStyle = '#56603f'; g.fillRect(0, 0, N, N);
       const step = N / m.n, onMap = m.woods && m.woods.map ? woodsOf(m.at) : null;   // (asked for beside the photo, not after it)
       let ok = 0;
-      if (m.baked) ok = await drawCuts(g, m.baked, (url) => bakedImage(url, fetchBitmap));
+      if (m.fun) { const made = g.createImageData(N, N); paintFun(made.data, N, m.at); g.putImageData(made, 0, 0); ok = 1; }
+      else if (m.baked) ok = await drawCuts(g, m.baked, (url) => bakedImage(url, fetchBitmap));
       else await Promise.all(m.urls.map(([url, dx, dy]) => fetchBitmap(url, 12000)
         .then((b) => { g.drawImage(b, dx * step, dy * step, step, step); b.close && b.close(); ok++; })
         .catch(() => {})));
@@ -138,7 +140,7 @@ self.onmessage = async (e) => {
       }
       if (m.at) { liftShadows(px, N, 40075016.7 * Math.cos(pxToLat((m.at[2] + 0.5) * 256, m.at[0]) * Math.PI / 180) / 2 ** m.at[0] / N); g.putImageData(shot, 0, 0); }
       const bitmap = cv.transferToImageBitmap(), pale = aspens ? woodsPale : leaf;
-      self.postMessage({ id: m.id, ok: true, bitmap, trees, tint, canopy, cover, spires, leaf: pale, partial: !m.baked && ok < m.urls.length }, [bitmap, trees.buffer, canopy, cover, spires, pale].filter(Boolean).map((b) => b.buffer || b));
+      self.postMessage({ id: m.id, ok: true, bitmap, trees, tint, canopy, cover, spires, leaf: pale, partial: !m.baked && !m.fun && ok < m.urls.length }, [bitmap, trees.buffer, canopy, cover, spires, pale].filter(Boolean).map((b) => b.buffer || b));
     }
   } catch (err) {
     self.postMessage({ id: m.id, ok: false, error: String(err && err.message || err) });
