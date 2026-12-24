@@ -17,6 +17,7 @@ import { meltSnow, landUnder, snowShare } from './melt.js';
 import { tileKey, pxToLat } from './geo.js';
 import { bakedImage, drawCuts, fetchTimeout } from './loader.js';
 import { liftShadows } from './lift.js';
+import { paleWoods } from './kin.js';
 import { REGIONS, woodMask, leafOut } from './woods.js';
 import { tileTemplate } from './osmtiles.js';
 import { decodeTile } from './mvt.js';
@@ -120,15 +121,16 @@ self.onmessage = async (e) => {
       // (a first look comes sooner: from the heights there are. Without any, one with snow in it is not shown)
       const under = !land && m.look ? landUnder(stores, m.at) : null; if (m.look && !land && !under && snowShare(px, N) > 0.02) { self.postMessage({ id: m.id, ok: false, error: 'snow' }); return; }
       const lat = m.at && pxToLat((m.at[2] + 0.5) * 256, m.at[0]), melted = land ? meltSnow(px, N, land, lat) : under && meltSnow(px, N, under, lat, 32);
-      const leaf = m.woods ? leafOut(px, N, await onMap, REGIONS.find((r) => r.id === m.woods.id), inLeaf) : undefined;
+      const aspens = m.woods && m.woods.id === 'aspen', leaf = aspens ? undefined : m.woods ? leafOut(px, N, await onMap, REGIONS.find((r) => r.id === m.woods.id), inLeaf) : undefined;
       if (melted || leaf) g.putImageData(shot, 0, 0);
       markFields(px, N, [await onMap, 1], [leaf, 128]);   // (from here on px is only read for what grows where)
+      const woodsPale = aspens ? paleWoods(px, N, inLeaf) : undefined;
       if (m.trees) { trees = findTrees(px, N, N, m.trees.spacing, m.trees.max, m.trees.seed); canopy = canopyGrid(px, N, N, 256); cover = coverGrid(px, N, N); }
       const spires = m.spires ? findSpires(px, N, N, m.spires.n, m.spires.seed) : null;
       tint = groundTint(px, N, N, Math.max(2, N >> 7));
       if (m.at) { liftShadows(px, N, 40075016.7 * Math.cos(pxToLat((m.at[2] + 0.5) * 256, m.at[0]) * Math.PI / 180) / 2 ** m.at[0] / N); g.putImageData(shot, 0, 0); }
-      const bitmap = cv.transferToImageBitmap();
-      self.postMessage({ id: m.id, ok: true, bitmap, trees, tint, canopy, cover, spires, leaf, partial: !m.baked && ok < m.urls.length }, [bitmap, trees.buffer, canopy, cover, spires, leaf].filter(Boolean).map((b) => b.buffer || b));
+      const bitmap = cv.transferToImageBitmap(), pale = aspens ? woodsPale : leaf;
+      self.postMessage({ id: m.id, ok: true, bitmap, trees, tint, canopy, cover, spires, leaf: pale, partial: !m.baked && ok < m.urls.length }, [bitmap, trees.buffer, canopy, cover, spires, pale].filter(Boolean).map((b) => b.buffer || b));
     }
   } catch (err) {
     self.postMessage({ id: m.id, ok: false, error: String(err && err.message || err) });

@@ -79,7 +79,7 @@ export function stoneLook(m, size = 1) {
 // soil, which fades into the trail: no outline, so it lies in the ground and not on it. PROFILE: [sideways, up] against
 // the thickness, as wide as the bump is at half its height. Two or three thin feeders split off it and wander away over
 // the dirt ([where, to which side, how far along] in FEED): too thin to feel, and only drawn.
-export const ROOT_LOOK = { PROFILE: [[-1.7, -0.14], [-1, 0.12], [-0.62, 0.72], [0, 1], [0.62, 0.72], [1, 0.12], [1.7, -0.14]], EDGE: 1, KNOB: 0.2, WANDER: 0.3, DARK: 0.62, FEED: [[-0.2, 1, 0.3], [0.02, -1, 0.34], [0.16, 1, 0.26]], THIN: 0.3, AWAY: 0.55, FAR: [3, 6], SIDE: 0.62, BLUR: [0.05, 0.35], MEAN: 0.9 };
+export const ROOT_LOOK = { PROFILE: [[-1.7, -0.14], [-1, 0.12], [-0.62, 0.72], [0, 1], [0.62, 0.72], [1, 0.12], [1.7, -0.14]], EDGE: 1, KNOB: 0.2, WANDER: 0.3, DARK: 0.62, FEED: [[-0.2, 1, 0.3], [0.02, -1, 0.34], [0.16, 1, 0.26]], THIN: 0.3, AWAY: 0.55, FAR: [3, 6], SIDE: 0.62, BLUR: [0.05, 0.35], MEAN: 0.68 };
 export function rootGeometry() {
   const pos = [], side = [], idx = [];
   const strip = (prof, segs, x0, x1, r, feed) => {

@@ -12,9 +12,12 @@ import { stoneColor } from './cliff.js';
 import { juniperShare } from './climate.js';
 import { JUNIPER } from './foliage.js';
 import { leafyShare } from './woods.js';
+import { TREE_FERNS } from './kin.js';
 import { openness, isYoung, seedling, youngSize, fitted, letDown } from './stature.js';
 
 export const CHUNK = 32;
+// a tree fern's shadow, and the room its trunk takes, are a broadleaf tree's of this size
+export const FERN_SIZE = 0.5;
 // R: ring radius (m) around the rider, S: planting grid (m; one site per S x S, jittered).
 // A full-canopy cell gets one tree per site: S 3.5 m = ~800 stems/ha, a dense conifer stand.
 export const FOREST = { low: { R: 55, S: 4.4 }, medium: { R: 85, S: 3.9 }, high: { R: 115, S: 3.5 } };
@@ -37,7 +40,7 @@ const MOSS = new THREE.Color().setRGB(0.3, 0.36, 0.19, THREE.SRGBColorSpace);
 export const boulderOdds = (slope) => DEBRIS.BOULDER + DEBRIS.BOULDER_STEEP * Math.max(0, Math.min(1, (slope - DEBRIS.STEEP) / 0.5));
 
 // Trees for chunk (ci, cj): [x, y, z, scale, kind, ...] (kind 0 conifer, 1 broadleaf, 2 juniper: y is then under the
-// ground, src/foliage.js JUNIPER), and whether any site
+// ground, src/foliage.js JUNIPER, 3 tree fern), and whether any site
 // still lacked data (canopy or ground not loaded yet: build again later).
 // (y is lower than the ground for a tree with branches down to it: src/stature.js)
 // w: { canopyAt(x, z) -> 0..1 | undefined, room(x, z) -> m to the nearest trail's edge (optional), pine() -> are the conifers pines, clear(x, z) -> bool (no trail / lift / jump there),
@@ -59,8 +62,9 @@ export function plantChunk(w, ci, cj, S, C = CHUNK) {
     const y = w.ground(x, z), h = hash(i, j, 4);
     if (empty && dry > 0) continue;
     if (hash(i, j, 12) < dry) { const s = (0.8 + h * 0.55) * JUNIPER.SIZE; out.push(x, y - JUNIPER.SINK * s, z, s, 2); continue; }
-    const leafy = w.leafyAt ? w.leafyAt(x, z, y) : broadShare(y), broad = hash(i, j, 5) < leafy, grown = broad ? hardwood(leafy) : 0;
-    // hardwoods stand further apart than spruces, under wider crowns
+    if (w.fernAt && !empty && c >= TREE_FERNS.WOODS && hash(i, j, 17) < w.fernAt(x, z, y)) { out.push(x, y, z, 0.6 + h * 0.65, 3); continue; }
+    const leafy = w.leafyAt ? w.leafyAt(x, z, y) : broadShare(y), broad = hash(i, j, 5) < leafy, grown = broad && !w.slim ? hardwood(leafy) : 0;
+    // hardwoods stand further apart than spruces, under wider crowns (but not aspens: slim)
     if (hash(i, j, 13) < HARDWOOD.FEWER * grown) continue;
     const young = empty || isYoung(open, hash(i, j, 15)), sort = broad ? 2 : w.pine && w.pine() ? 1 : 0, room = w.room ? w.room(x, z) : Infinity; let s = (0.8 + h * 0.55) * (1 + (HARDWOOD.WIDER - 1) * grown) * (young ? youngSize(hash(i, j, 16)) : 1);
     if (!sort) s = fitted(open, s, room);
@@ -108,6 +112,8 @@ export class Forest {
       root.add(im);
       return im;
     });
+    // tree ferns, where they grow
+    if (w.fernAt) { const im = new THREE.InstancedMesh(geos.treeFern, mat, Math.ceil(max * TREE_FERNS.SHARE)); im.count = 0; im.frustumCulled = im.castShadow = im.receiveShadow = false; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.setColorAt(0, new THREE.Color(1, 1, 1)); im.renderOrder = -0.86; root.add(im); this.meshes.push(im); }
     // forest-floor debris: logs (bark-brown cylinders) and boulders (the trail rocks' shape, grey)
     const dmat = stoneLook(wettenAs(new THREE.MeshLambertMaterial({ vertexColors: true }), 'rock'), 3);
     const logMat = wettenAs(new THREE.MeshLambertMaterial(), 'wood');
@@ -150,25 +156,25 @@ export class Forest {
   }
   rebuild(want) {
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), s = new THREE.Vector3(), col = new THREE.Color();
-    const n = [0, 0, 0, 0], drawn = [], gum = this.w.tint, bare = this.w.dryAt ? juniperShare(this.w.dryAt(this.cx, this.cz)) : 0;
+    const n = [0, 0, 0, 0, 0], drawn = [], gum = this.w.tint, bare = this.w.dryAt ? juniperShare(this.w.dryAt(this.cx, this.cz)) : 0;
     this.grid.clear();
     for (const [, ci, cj] of want) {
       const ch = this.chunks.get(ci * 100003 + cj); if (!ch) continue;
       const a = ch.trees;
       for (let k = 0; k < a.length; k += 5) {
         const x = a[k], y = a[k + 1], z = a[k + 2], sc = a[k + 3], h = (x * 12.9898 + z * 78.233) % 1;
-        const jun = a[k + 4] === 2, sort = a[k + 4] ? 1 : 0;
-        const near = this.near * Math.min(1, 0.3 + sc), kind = sort + ((x - this.cx) ** 2 + (z - this.cz) ** 2 > near * near ? 2 : 0)   /* (a small tree's detail is lost sooner) */, im = this.meshes[kind];
+        const jun = a[k + 4] === 2, fern = a[k + 4] === 3, sort = a[k + 4] ? 1 : 0;
+        const near = this.near * Math.min(1, 0.3 + sc), kind = fern ? 4 : sort + ((x - this.cx) ** 2 + (z - this.cz) ** 2 > near * near ? 2 : 0)   /* (a small tree's detail is lost sooner) */, im = this.meshes[kind];
         if (n[kind] >= im.instanceMatrix.count) continue;
         q.setFromAxisAngle(up, (x * 2.399 + z * 1.13) % 6.283);
-        s.set(sc, sc * (0.9 + Math.abs(h) * 0.25), sc); p.set(x, y - 0.3, z);
+        s.set(sc, sc * (0.9 + Math.abs(h) * 0.25), sc); p.set(x, y - (fern ? 0.05 : 0.3), z);
         m.compose(p, q, s); im.setMatrixAt(n[kind], m);
         const v = 0.82 + Math.abs(h) * 0.26;
-        col.setRGB(v, v * 0.98, v * (kind & 1 ? 0.9 : 1)); if (jun) col.setRGB(v * JUNIPER.TINT[0], v * JUNIPER.TINT[1], v * JUNIPER.TINT[2]); else if (sort && gum) col.setRGB(col.r * gum[0], col.g * gum[1], col.b * gum[2]);
+        col.setRGB(v, v * 0.98, v * (kind & 1 ? 0.9 : 1)); if (jun) col.setRGB(v * JUNIPER.TINT[0], v * JUNIPER.TINT[1], v * JUNIPER.TINT[2]); else if (sort && gum && !fern) col.setRGB(col.r * gum[0], col.g * gum[1], col.b * gum[2]);
         im.setColorAt(n[kind], col);
-        n[kind]++; drawn.push(x, y, z, sc, sort);
+        const size = fern ? sc * FERN_SIZE : sc; n[kind]++; drawn.push(x, y, z, size, sort);
         const gk = Math.floor(x / 8) * 73856093 ^ Math.floor(z / 8) * 19349663;
-        let arr = this.grid.get(gk); if (!arr) this.grid.set(gk, (arr = [])); arr.push(x, z, y, sc);
+        let arr = this.grid.get(gk); if (!arr) this.grid.set(gk, (arr = [])); arr.push(x, z, y, size);
       }
     }
     this.meshes.forEach((im, kind) => { im.count = n[kind]; im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true; });
