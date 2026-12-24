@@ -20,6 +20,12 @@ const RIPPLE = `
 // print: the jersey's, white stripes that rise from the small of the back to the flanks, sharp at any size: PRINT.AT metres up the
 // back from the hips, WIDE each, UP: how steeply they rise. Where the shape's own colours go past 1, the cloth is white too.
 export const PRINT = { AT: [0.045, 0.1], WIDE: 0.026, UP: 0.42, HIP: [0.98, 0.2], SPINE: [0.606, -0.795], WHITE: 0.74, DARK: 0.045, PALE: 0.3 };
+// ... and its cut: a yoke over the shoulders in a deeper shade of the same dye, down to TOP metres (lower towards the middle of
+// the back by DIP a metre), set off by a PIPE of white; the hem shades off over FADE metres. Cloth is never as pure as
+// its dye (what is marked PURE has none of this): GREYED of the colour goes, and the knit (KNIT a metre) mottles it.
+export const CUT = { TOP: 1.262, DIP: 0.3, PIPE: 0.007, DEEP: 0.3, FADE: [0.98, 1.1], HEM: 0.62, GREYED: 0.16, KNIT: 150 };
+export const PURE = [1, 1, 2];
+export const yoke = ([x, y]) => y - (CUT.TOP - CUT.DIP * Math.max(0, 0.2 - Math.abs(x)));   // m over the seam
 // (dark on a pale jersey)
 export const ink = ([r, g, b]) => (r * 0.3 + g * 0.59 + b * 0.11 > PRINT.PALE ? PRINT.DARK : PRINT.WHITE);
 export const printed = ([x, y, z]) => { const s = (y - PRINT.HIP[0]) * PRINT.SPINE[0] + (z - PRINT.HIP[1]) * PRINT.SPINE[1] - Math.abs(x) * PRINT.UP; return Math.abs(x) < 0.2 && PRINT.AT.some((a) => s > a && s < a + PRINT.WIDE); };
@@ -38,7 +44,11 @@ export function wearCloth(m, cloth, print = false) {
       .replace('#include <color_fragment>', `
       { float white = clamp(vColor.r - 1.0, 0.0, 1.0) * ${print ? '1.0' : '0.0'};
         ${print ? `if (abs(vCloth.x) < 0.2) { float s = dot(vCloth.yz - vec2(${PRINT.HIP.map(f).join(', ')}), vec2(${PRINT.SPINE.map(f).join(', ')})) - abs(vCloth.x) * ${f(PRINT.UP)}, w = max(fwidth(s), 1e-4);
-          ${PRINT.AT.map((a) => `white = max(white, clamp((${f(PRINT.WIDE / 2)} - abs(s - ${f(a + PRINT.WIDE / 2)})) / w + 0.5, 0.0, 1.0));`).join(' ')} }` : ''}
+          ${PRINT.AT.map((a) => `white = max(white, clamp((${f(PRINT.WIDE / 2)} - abs(s - ${f(a + PRINT.WIDE / 2)})) / w + 0.5, 0.0, 1.0));`).join(' ')} }
+          { float seam = vCloth.y - (${f(CUT.TOP)} - ${f(CUT.DIP)} * max(0.0, 0.2 - abs(vCloth.x))), sw = max(fwidth(seam), 1e-4), cut = step(vColor.b, 1.5), over = cut * clamp(seam / sw + 0.5, 0.0, 1.0);
+            white = max(white * (1.0 - over), clamp((${f(CUT.PIPE / 2)} - abs(seam)) / sw + 0.5, 0.0, 1.0) * min(1.0, ${f(CUT.PIPE)} / sw) * cut);
+            vec3 kp = fract(floor(vCloth * ${f(CUT.KNIT)}) * 0.1031); kp += dot(kp, kp.zyx + 31.32); float knit = fract((kp.x + kp.y) * kp.z) - 0.5;
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11))), ${f(CUT.GREYED)}) * mix(1.0, ${f(CUT.DEEP)}, over) * mix(${f(CUT.HEM)}, 1.0, smoothstep(${CUT.FADE.map(f).join(', ')}, vCloth.y)) * (1.0 + 0.16 * knit * clamp(1.6 - sw * 220.0, 0.0, 1.0)); }` : ''}
         diffuseColor.rgb = mix(diffuseColor.rgb * ${print ? 'min(vColor.rgb, 1.0)' : 'vColor.rgb'}, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)) > ${f(PRINT.PALE)} ? ${f(PRINT.DARK)} : ${f(PRINT.WHITE)}), white); }`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       {
@@ -61,7 +71,7 @@ export function wearCloth(m, cloth, print = false) {
       // (less light down between the folds)
       .replace('#include <opaque_fragment>', 'outgoingLight *= 0.53 + 0.55 * clFold;\n#include <opaque_fragment>');
   };
-  m.customProgramCacheKey = () => 'dirtline-cloth2' + (print ? '-print' : '');
+  m.customProgramCacheKey = () => 'dirtline-cloth3' + (print ? '-print' : '');
   return m;
 }
 // each frame: metres ridden (any start) and the speed through the air

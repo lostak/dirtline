@@ -141,3 +141,21 @@ test('from the helmet you see your own gloves and bars, not your own back, and y
   setFirstPerson(r, false);
   assert.ok(u.skin.unseen.every((m) => !m.visible) && u.head.children.every((m) => m.material.colorWrite) && u.skin.meshes[0].geometry.index.count > 5000);
 });
+
+test('shaded corners: under the arms, behind the pack, inside the legs and at the neck less light gets in; the open back and the crown get all of it', async () => {
+  const { openAt, bodyBars, wearHollows, HOLLOW } = await import('../src/body.js');
+  // a wall of a bar before a spot shades it, one behind it does not, and one twice as far off shades a quarter as much
+  const bar = (z) => [[new THREE.Vector3(-0.3, 0, z), new THREE.Vector3(0.3, 0, z), 0.05]], o = new THREE.Vector3(), f = new THREE.Vector3(0, 0, 1), dark = (z) => 1 - openAt(o, f, bar(z));
+  assert.ok(dark(0.1) > 0.2 && dark(-0.1) === 0); assert.ok(Math.abs(dark(0.1) / dark(0.2) - 4) < 1e-6); assert.equal(openAt(o, f, []), 1);
+  const many = Array.from({ length: 9 }, () => bar(0.06)[0]); assert.equal(openAt(o, f, many), HOLLOW.LEAST);
+  // the rider's own: every corner of every piece that wears it has its number
+  const r = buildRider(), [jersey, pants, gear] = r.userData.skin.meshes, H = headParts();
+  for (const g of [jersey.geometry, pants.geometry, gear.geometry, H.shell, H.dark]) { const a = g.attributes.hollow.array; assert.equal(a.length, g.attributes.position.count); assert.ok(a.every((v) => v >= HOLLOW.LEAST - 1e-6 && v <= 1)); }
+  const mean = (g, when) => { const P = g.attributes.position, N = g.attributes.normal, p = new THREE.Vector3(), n = new THREE.Vector3(); let s = 0, k = 0; for (let i = 0; i < P.count; i++) if (when(p.fromBufferAttribute(P, i), n.fromBufferAttribute(N, i))) { s += g.attributes.hollow.getX(i); k++; } assert.ok(k > 5, `${k} corners`); return s / k; };
+  const legs = (out) => mean(pants.geometry, (p, n) => Math.abs(p.x) > 0.03 && p.y < 0.85 && n.x * Math.sign(p.x) * out > 0.7); assert.ok(legs(1) > 0.97 && legs(-1) < legs(1) - 0.05, `outside ${legs(1).toFixed(2)}, inside ${legs(-1).toFixed(2)}`);
+  assert.ok(mean(H.shell, (p, n) => n.y > 0.9) > 0.97, 'the crown'); assert.ok(mean(H.dark, (p) => p.y < -0.06 && p.y > -0.12 && Math.hypot(p.x, p.z) < 0.09) < 0.9, 'the neck');
+  // all of the materials that read it are on shapes that have it (one without would be drawn black)
+  r.traverse((m) => { if (m.isMesh && m.material.customProgramCacheKey && m.material.customProgramCacheKey().includes('-hollow')) assert.ok(m.geometry.attributes.hollow, 'has the numbers'); });
+  const L = THREE.ShaderLib.standard, sh = { uniforms: {}, vertexShader: L.vertexShader, fragmentShader: L.fragmentShader }, m = wearHollows(new THREE.MeshStandardMaterial()); m.onBeforeCompile(sh);
+  assert.ok(sh.vertexShader.includes('vHollow = hollow') && sh.fragmentShader.includes('indirectDiffuse *= vHollow')); assert.ok(bodyBars && HOLLOW.SUN < 1);
+});
