@@ -26,6 +26,11 @@
 export const ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }, { urls: 'stun:stun.cloudflare.com:3478' }];
 export const GATHER_MS = 2500;       // wait at most this long for ICE candidates before sending the offer/answer
 export const CONNECT_MS = 10000;     // a link not open by then is given up for now: the relay carries that rider
+// A page held for seconds at a time (a map still loading) misses that with the friend's answer already
+// waiting in line. That says nothing about whether the two can link, so up to SLOW_TRIES such dials are tried
+// again after REDIAL_MS, each with CONNECT_MS longer, before the RETRY_MS schedule starts.
+export const SLOW_TRIES = 2;
+export const SLOW_SHARE = 0.75;      // "held": the page got its turn for less than this share of the wait
 export const RETRY_MS = [15000, 60000, 180000, 600000];   // a link that never opened (strict NAT rarely changes)
 export const REDIAL_MS = 3000;       // a link that worked and dropped: try again quickly
 // Signalling goes over the relay, which bills every message once per rider in the room, and allows
@@ -250,14 +255,14 @@ export class MeshTransport {
         if (now < this.firstAt.get(id)) continue;
       }
       this.lastDial = now;
-      this.dial(id, l ? l.tries : 0);
+      this.dial(id, l ? l.tries : 0, l ? l.slow : 0);
       return;                                        // one per DIAL_GAP
     }
   }
-  newLink(id, k, tries = 0) {
+  newLink(id, k, tries = 0, slow = 0, wait = CONNECT_MS * (1 + slow)) {
     const old = this.links.get(id); if (old) this.close(old);
     const pc = new this.RTC({ iceServers: this.ice });
-    const l = { id, k, pc, u: null, r: null, state: 'connecting', open: false, started: this.clock(), heard: 0, tries, retryAt: 0,
+    const l = { id, k, pc, u: null, r: null, state: 'connecting', open: false, started: this.clock(), awake: 0, slow, wait, heard: 0, tries, retryAt: 0,
       rtt: null, pings: [], ps: 0, downAt: null };
     this.links.set(id, l);
     pc.onconnectionstatechange = () => this.pcState(l);
@@ -290,8 +295,8 @@ export class MeshTransport {
     if (cs === 'disconnected') { if (l.downAt == null) l.downAt = this.clock(); if (l.open) { l.open = false; this.emitLinks(); } return; }
     if ((cs === 'connected' || cs === 'completed') && l.state === 'open' && !l.open) { l.open = true; l.downAt = null; l.heard = this.clock(); this.emitLinks(); }
   }
-  async dial(id, tries = 0) {
-    const l = this.newLink(id, ++this.k, tries);
+  async dial(id, tries = 0, slow = 0) {
+    const l = this.newLink(id, ++this.k, tries, slow);
     try {
       this.bindChannel(l, l.pc.createDataChannel('r', { ordered: true }));
       this.bindChannel(l, l.pc.createDataChannel('u', { ordered: false, maxRetransmits: 0 }));
@@ -299,14 +304,14 @@ export class MeshTransport {
       await l.pc.setLocalDescription(offer);
       await gathered(l.pc, GATHER_MS, this.timers);
       if (this.links.get(id) !== l || !this.joined) return;
-      this.base.send({ type: 'rtc', to: id, k: l.k, kind: 'offer', sdp: l.pc.localDescription.sdp });
+      this.base.send({ type: 'rtc', to: id, k: l.k, kind: 'offer', wait: l.wait, sdp: l.pc.localDescription.sdp });
     } catch (e) { this.fail(l, 'offer'); }
   }
   async signal(m, from) {
     if (!this.enabled || !this.joined || m.to !== this.me.id || typeof m.sdp !== 'string') return;
     if (m.kind === 'offer') {
       if (this.offerer(from)) return;               // I make the offers to this rider, not them
-      const l = this.newLink(from, m.k);
+      const l = this.newLink(from, m.k, 0, 0, Math.min(CONNECT_MS * (1 + SLOW_TRIES), Math.max(CONNECT_MS, Number(m.wait) || 0)));   // as long as they'll wait
       try {
         await l.pc.setRemoteDescription({ type: 'offer', sdp: m.sdp });
         const ans = await l.pc.createAnswer();
@@ -327,8 +332,9 @@ export class MeshTransport {
     this.close(l);
     l.state = 'failed'; l.open = false; l.why = why;
     // a link that worked and dropped is redialled quickly; one that never opened backs off
-    l.tries = was ? 0 : l.tries + 1;
-    l.retryAt = this.clock() + (was ? REDIAL_MS : RETRY_MS[Math.min(RETRY_MS.length - 1, l.tries - 1)]);
+    const held = why === 'timeout' && l.slow < SLOW_TRIES && l.awake < l.wait * SLOW_SHARE;   // our page was busy, not the network
+    if (held) l.slow++; else l.tries = was ? 0 : l.tries + 1;
+    l.retryAt = this.clock() + (was || held ? REDIAL_MS : RETRY_MS[Math.min(RETRY_MS.length - 1, l.tries - 1)]);
     this.emitLinks();
     // a rider the relay no longer lists and whose link just dropped has left
     if (!this.presence.some((p) => p.id === l.id) && this.status === 'live') { this.forget(l.id); this.emitPeers(); }
@@ -361,9 +367,11 @@ export class MeshTransport {
   // per tick: pings, timeouts, redials
   pump() {
     if (!this.joined) return;
-    const now = this.clock();
+    const now = this.clock(), last = this.lastPump ?? now;
+    this.lastPump = now;
     for (const l of [...this.links.values()]) {
-      if (l.state === 'connecting' && now - l.started > CONNECT_MS) { this.fail(l, 'timeout'); continue; }
+      if (l.state === 'connecting') l.awake += Math.min(PUMP_MS, now - Math.max(last, l.started));
+      if (l.state === 'connecting' && now - l.started > l.wait) { this.fail(l, 'timeout'); continue; }
       if (l.state !== 'open') continue;
       if (l.downAt != null && now - l.downAt > DOWN_MS) { this.fail(l, 'disconnected'); continue; }
       if (!l.lastPing || now - l.lastPing >= PING_MS) {

@@ -5,8 +5,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Crew, SEND_HZ, DIRECT_HZ, DRAW_M } from '../src/crew.js';
-import { QUIET_MS as LINK_QUIET, CONNECT_MS } from '../src/net/mesh.js';
-import { rtcNet } from './fakertc.js';
+import { MeshTransport, QUIET_MS as LINK_QUIET, CONNECT_MS, RETRY_MS, REDIAL_MS, SLOW_TRIES } from '../src/net/mesh.js';
+import { rtcNet, relayHub } from './fakertc.js';
 
 const settle = async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); };
 const W = 50.1, L = -122.9;
@@ -134,4 +134,33 @@ test('a rider kept only for their direct link is dropped as soon as that link go
   // then the link closes (the tab went): gone at once
   w.net.cut('r0', 'r1');
   assert.equal(b.peers.has('r0'), false);
+});
+
+test('a friend whose map is still loading: a dial the busy page missed is tried again soon, with longer to answer', async () => {
+  // two riders' links alone, each page getting one turn every `step` ms
+  const pair = async (step, { relayLat = 0, blocked = false } = {}) => {
+    const net = rtcNet(), hub = relayHub(); let clock = 1000; hub.lat = relayLat; hub.now = clock;
+    if (blocked) net.block('r0', 'r1');
+    const ts = ['r0', 'r1'].map((id) => new MeshTransport(hub.make(), { RTC: net.rtcFor(id), clock: () => clock, auto: false, rng: () => 0, timers: { set: (f) => { f(); return 0; }, clear() {} } }));
+    for (const [i, t] of ts.entries()) await t.join('p', { id: 'r' + i });
+    await settle();
+    const run = async (ms) => { for (const end = clock + ms; clock < end;) { clock += step; net.flush(clock); hub.flush(clock); for (const t of ts) t.pump(); await settle(); } };
+    return { hub, run, link: () => ts[0].links.get('r1') };
+  };
+  // held 1.5 s at a time, and the answer takes about 13 s to come round: the first dial misses it, the next waits for it
+  const slow = await pair(1500, { relayLat: 7000 });
+  await slow.run(CONNECT_MS + 2000); assert.equal(slow.link().state, 'failed');
+  await slow.run(REDIAL_MS + 1500); assert.equal(slow.link().state, 'connecting', 'redialled after REDIAL_MS, not 15 s');
+  await slow.run(16500); assert.equal(slow.link().state, 'open');
+  assert.ok(slow.hub.rtc <= 4, `two dials at most: ${slow.hub.rtc} messages`);
+  // a page that runs freely keeps the usual schedule: 10 s, then a 15 s wait
+  const free = await pair(50, { blocked: true });
+  await free.run(CONNECT_MS + 200); assert.equal(free.link().state, 'failed');
+  await free.run(RETRY_MS[0] - 600); assert.equal(free.link().state, 'failed');
+  await free.run(1000); assert.equal(free.link().state, 'connecting');
+  // slow for good and out of reach: SLOW_TRIES quick redials, then the same schedule, so the relay isn't flooded
+  const never = await pair(1500, { blocked: true });
+  await never.run(240000);
+  assert.equal(never.link().slow, SLOW_TRIES);
+  assert.ok(never.hub.rtc >= 2 * (1 + SLOW_TRIES) && never.hub.rtc <= 2 * (1 + SLOW_TRIES + 3), `offers and answers in 4 min: ${never.hub.rtc}`);
 });
