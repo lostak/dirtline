@@ -459,7 +459,7 @@ export function trailMaterial() {
           diffuseColor.rgb *= 1.0 - ${(1 - RAIN.DARK).toFixed(2)} * wetP.x;
           if (wetP.x > 0.0) {
           float deep = tn(vec2(al * 0.19, 3.1)) * 0.62 + tn(vec2(al * 0.47, 8.7)) * 0.38, rutD = min(d1, mix(9.0, d2, wide)) / (hw * mix(0.8, 0.45, wide));
-          float lvl = puddleLevel(deep, rutD, (tn(q * 2.6) - 0.5) * 0.12 + (e2.g - 0.5) * 0.24 * near, (vec4(normalize(vNormal), 0.0) * viewMatrix).y), shoreW = ${RAIN.PUDDLE.HALF.toFixed(3)} * (1.0 + calm);
+          float lvl = puddleLevel(deep, rutD, (e1.r - 0.45) * 0.2 + (e2.g - 0.5) * 0.24 * near, (vec4(normalize(vNormal), 0.0) * viewMatrix).y), shoreW = ${RAIN.PUDDLE.HALF.toFixed(3)} * (1.0 + calm);
           tPud = wetP.x * smoothstep(${RAIN.PUDDLE.SHORE.toFixed(3)} - shoreW, ${RAIN.PUDDLE.SHORE.toFixed(3)} + shoreW, lvl) * (1.0 - smoothstep(0.75, 1.0, edge));
           diffuseColor.rgb *= 1.0 - wetP.x * ${RAIN.PUDDLE.SOAK.toFixed(2)} * smoothstep(${(RAIN.PUDDLE.SHORE - RAIN.PUDDLE.RIM).toFixed(3)}, ${RAIN.PUDDLE.SHORE.toFixed(3)}, lvl);   // soaked round it
           }
