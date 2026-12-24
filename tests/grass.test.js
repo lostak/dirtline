@@ -2,7 +2,7 @@
 // the open-meadow count and turn toward the needle-duff colour; open ground keeps its full meadow.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Grass, UNDER } from '../src/grass.js';
+import { Grass, UNDER, PATCHY, VERGE, patchy, standing } from '../src/grass.js';
 
 const fakeWorld = (canopy) => ({
   tintAt: () => [96, 120, 60],
@@ -170,7 +170,7 @@ test('a tuft is a patch of slender blades, one triangle each, that meets its nei
   assert.ok(far > 0.44 / 2 && far < 0.4 && top < 0.55, `spread ${far}, height ${top}`);
   assert.ok(low > TUFT.BLADES * 0.5 && low < TUFT.BLADES * 0.75, `${low} short blades: a sward with some standing in it`);
   // it grows out of the ground: in its own shade at the foot, sunlit at the tip, on the whole neither darker nor paler than it
-  for (const q of [tuftGeometry(), clumpGeometry()]) { const K = { count: (q.attributes.sod ? TUFT : CLUMP).BLADES * 3, getX: (i) => q.attributes.color.getX(i), getY: (i) => q.attributes.color.getY(i), getZ: (i) => q.attributes.color.getZ(i) }, L = (i) => 0.3 * K.getX(i) + 0.59 * K.getY(i) + 0.11 * K.getZ(i); let all = 0; for (let i = 0; i < K.count; i += 3) { assert.ok(L(i) > 0.68 && L(i) < 0.85 && L(i + 2) > L(i) * 1.5, `${L(i)} to ${L(i + 2)}`); all += (L(i) + L(i + 1) + L(i + 2)) / 3; } assert.ok(Math.abs(all / (K.count / 3) - 0.97) < 0.08, `mean ${all / (K.count / 3)}`); }
+  for (const q of [tuftGeometry(), clumpGeometry()]) { const K = { count: (q.attributes.sod ? TUFT : CLUMP).BLADES * 3, getX: (i) => q.attributes.color.getX(i), getY: (i) => q.attributes.color.getY(i), getZ: (i) => q.attributes.color.getZ(i) }, L = (i) => 0.3 * K.getX(i) + 0.59 * K.getY(i) + 0.11 * K.getZ(i); let all = 0; for (let i = 0; i < K.count; i += 3) { assert.ok(L(i) > 0.55 && L(i) < 0.85 && L(i + 2) > L(i) * 1.5, `${L(i)} to ${L(i + 2)}`); all += (L(i) + L(i + 1) + L(i + 2)) / 3; } assert.ok(Math.abs(all / (K.count / 3) - 0.97) < 0.08, `mean ${all / (K.count / 3)}`); }
 });
 
 // ---------- the ring beyond, and only what is in view ----------
@@ -236,7 +236,6 @@ test('the game hands the grass its camera', async () => { const { readFile } = a
 test('phones get a sward too: at least one and a half times the old tufts, for no more flowers and few triangles', () => {
   const g = grown('low'), tris = (m) => m.count * (m.geometry.index ? m.geometry.index.count : m.geometry.attributes.position.count) / 3, area = Math.PI * RINGS.low.R ** 2;
   assert.ok(1 / RINGS.low.S ** 2 > 1.5 / 0.66 ** 2 && 1 / BEYOND.low.S ** 2 > 1.5 / 1.2 ** 2);
-  assert.ok(FLOWERS.DENSE * RINGS.low.bloom / RINGS.low.S ** 2 < 1.01 * FLOWERS.DENSE / 0.66 ** 2, 'as many flowers a square metre as before');
   const all = tris(g.mesh) + tris(g.beyond.mesh); assert.ok(all < 110000, `${all} triangles all round, a quarter of them in view`); assert.ok(g.mesh.count / area > 1.5, `${(g.mesh.count / area).toFixed(2)} tufts a square metre on green ground`);
 });
 
@@ -300,4 +299,50 @@ test('its cards stand in every near tuft, cross each other, and cost the same dr
   for (let i = 0; i < ways.length; i++) for (let j = 0; j < i; j++) { const d = Math.abs(ways[i] - ways[j]) % Math.PI; assert.ok(Math.min(d, Math.PI - d) > 0.9, 'seen from any side one of them faces you'); }
   assert.ok(SOD.WIDE > RINGS.low.S * 1.5, 'neighbouring tufts run together'); assert.ok(Math.abs(0.3 * tint[0] + 0.59 * tint[1] + 0.11 * tint[2] - 1) < 0.05, 'a hue, not a shade');
   const g = tuftGeometry(), S = g.attributes.sod; let on = 0; for (let i = 0; i < S.count; i++) if (S.getZ(i) > 0.5) on++; assert.equal(on, SOD.CARDS * 6); assert.equal(S.count, g.attributes.position.count);
+});
+
+// the ground from 0 to n x n chunks of 16 m, planted with a quality's own ring
+const sown = (name, world, n = 12) => {
+  const g = new Grass({ add() {}, remove() {} }), at = []; g.q = { ...RINGS[name] }; let flowers = 0;
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { const c = g.buildChunk(world, i, j); flowers += c.fn; for (let k = 0; k < c.n; k++) at.push([c.mat[16 * k + 12], c.mat[16 * k + 14], Math.hypot(c.mat[16 * k], c.mat[16 * k + 1], c.mat[16 * k + 2])]); }
+  return { at, area: (n * 16) ** 2, flowers };
+};
+const pathAt = (X, width) => ({ nearest: (x, z, r) => (Math.abs(x - X) < width / 2 + r ? { dist: Math.abs(x - X), trail: { width, kind: 'mtb' } } : null) });
+
+test('clearings are ragged: grass thins and shortens into them, and no square of ground is left out', () => {
+  let sum = 0, full = 0, thin = 0, n = 0, jump = 0; for (let x = 0; x < 300; x += 1.3) for (let z = 0; z < 300; z += 1.3) { const v = patchy(x, z); assert.ok(v >= 0 && v <= 1); sum += v; n++; if (v > 0.99) full++; if (v < 0.01) thin++; jump = Math.max(jump, Math.abs(patchy(x + 0.1, z) - v)); }
+  assert.ok(full / n > 0.3 && thin / n > 0.02 && thin / n < 0.3, `${full / n} thick, ${thin / n} thin`); assert.ok(jump < 0.25, `thick to thin in ${0.1 / jump} m: narrower than a tuft shows as an edge`);
+  // every 4 m square of a meadow holds grass (whole squares used to be bare, in straight rows)
+  const { at, area } = sown('medium', fakeWorld(() => 0)), held = new Set(at.map(([x, z]) => Math.floor(x / 4) + ',' + Math.floor(z / 4))); let bare = 0; for (let i = 1; i < 47; i++) for (let j = 1; j < 47; j++) if (!held.has(i + ',' + j)) bare++;
+  assert.equal(bare, 0); assert.ok(Math.abs(at.length / area - 2.3) < 0.25, `${at.length / area} tufts a square metre`);
+});
+
+test('grass comes right down to a trail on both sides, thickest there and short, and none stands on the dirt', () => {
+  for (const name of ['low', 'medium', 'high']) {
+    const X = 96, W = 1.4, { at } = sown(name, { ...fakeWorld(() => 0), index: pathAt(X, W) }), long = 12 * 16;
+    const band = (a, b, side) => at.filter(([x]) => { const o = (x - X) * side; return o >= W / 2 + a && o < W / 2 + b; }), per = (l, a, b) => l.length / long / (b - a);
+    assert.equal(at.filter(([x]) => Math.abs(x - X) < W / 2 + VERGE.GAP - 1e-6).length, 0, 'on the dirt');
+    for (const side of [-1, 1]) {
+      const edge = band(VERGE.GAP, VERGE.FROM, side), out = band(5, 25, side), size = (l) => l.reduce((a, t) => a + t[2], 0) / l.length;
+      assert.ok(per(edge, VERGE.GAP, VERGE.FROM) > 1.2 * per(out, 5, 25), `${name}: ${per(edge, VERGE.GAP, VERGE.FROM)} by the dirt, ${per(out, 5, 25)} out in the open`);
+      assert.ok(size(edge) < 0.85 * size(out) && size(edge) > 0.5 * size(out), `${name}: ${size(edge)} by the dirt, ${size(out)} out`);
+    }
+  }
+});
+
+test('how grass stands by a trail: full at the dirt whatever the clearings say, their own way outside', () => {
+  const at = standing(0, VERGE.GAP, 0.5), out = standing(0, 9, 0.5), thick = standing(1, 9, 0.5);
+  assert.deepEqual(at, { verge: 0, full: 1, share: 1 }); assert.equal(out.verge, 1); assert.ok(Math.abs(out.share - PATCHY.THIN * 0.5) < 1e-9); assert.ok(Math.abs(thick.share - 0.5) < 1e-9);
+  assert.equal(standing(1, 9).share, 1, 'a ring with no share of its own plants every site');
+  let was = 1; for (let o = VERGE.GAP; o < 4; o += 0.05) { const v = standing(0.2, o, 0.5).share; assert.ok(v <= was + 1e-9 && was - v < 0.06, `no line in the grass at ${o} m`); was = v; }
+});
+
+test('a trail cut into a hillside keeps grass on its banks; ground that is steep of itself stays rock', () => {
+  const X = 48, slope = (k) => ({ ...fakeWorld(() => 0), index: pathAt(X, 1.4), normal: (x) => ({ x: 0.7, y: Math.abs(x - X) < 2 ? 0.7 : 0.95, z: 0 }), ground: (x) => 100 + (x - X) * k });
+  const near = (w) => sown('low', w, 6).at.filter(([x]) => Math.abs(x - X) < 2).length;
+  assert.ok(near(slope(0.3)) > 200, `${near(slope(0.3))} on the banks`); assert.equal(near(slope(1.2)), 0, 'a cliff');
+});
+
+test('flowers are as many as they were on every setting', () => {
+  for (const [name, want] of [['low', 0.124], ['medium', 0.205], ['high', 0.289]]) { const { flowers, area } = sown(name, fakeWorld(() => 0), 20); assert.ok(Math.abs(flowers / area / want - 1) < 0.12, `${name}: ${(flowers / area).toFixed(3)} a square metre, ${want} before`); }
 });

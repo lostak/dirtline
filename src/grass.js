@@ -14,7 +14,7 @@ import { dampen } from './rain.js';
 
 // R: radius around the camera, S: grid spacing, bloom: share of the flowers (each costs three tufts). Built in 16 m chunks that are cached, so moving only builds
 // the new chunks at the leading edge (a few per frame, on a time budget); the fade-out happens on the GPU.
-const QUALITY = { low: { R: 16, S: 0.46, wide: 1.6, bloom: 0.48 }, medium: { R: 25, S: 0.52, wide: 1.15 }, high: { R: 32, S: 0.44, wide: 1 } };
+const QUALITY = { low: { R: 16, S: 0.36, open: 0.52, wide: 1.6, bloom: 0.57 }, medium: { R: 25, S: 0.42, open: 0.7, wide: 1.15, bloom: 1 }, high: { R: 32, S: 0.4, open: 0.87, wide: 1, bloom: 1 } };
 const C = 16;
 // Beyond that ring a second one, three times as far across: a tenth as many clumps, each bigger, of fewer and broader
 // blades. From the saddle the ground out there is seen edge-on, where a photo is a flat lawn and only what stands up
@@ -30,6 +30,17 @@ const IN = 8, LAID = [QUALITY, BEYOND, YONDER];
 export const UNDER = 0.3;
 // how thick the grass stands on what the photo shows: full on green ground, thin on bare soil, a few blades among stones
 export const STAND = { veg: 1, soil: 0.7, stone: 0.16, litter: 0.6 };
+// Grass does not stand evenly: it thins to THIN of its count and SHORT of its height in ragged patches a few metres across that
+// run into each other. (It used to leave out whole 4 m squares, and beside a trail one lay there like a painted lawn.)
+export const PATCHY = { THIN: 0.4, SHORT: 0.6, FROM: -0.9, FULL: 0.35 };
+export function patchy(x, z) {
+  const v = Math.sin(x * 0.71 + 1.8 * Math.sin(z * 0.33)) + Math.sin(z * 0.79 + 1.6 * Math.sin(x * 0.27 + 2)) + 0.5 * Math.sin((x - z) * 1.31), t = Math.min(1, Math.max(0, (v - PATCHY.FROM) / (PATCHY.FULL - PATCHY.FROM)));
+  return t * t * (3 - 2 * t);
+}
+// Beside a trail it stands thick right down to the dirt, GAP m from its edge, and shorter there, where feet and tyres keep it
+// down (LOW of its size at the edge, all of it WIDE m out). Past FROM .. TO m only `open` of the sites are planted: the verge is
+// what you look down on, the meadow beyond is seen from the side and looks as full with fewer. STEEP: normal.y of the land under which none grows (rock and scree).
+export const VERGE = { GAP: 0.14, LOW: 0.55, WIDE: 1.1, FROM: 0.7, TO: 2.2 }, STEEP = 0.78;
 // ... and in dry country (juniperShare) most of the ground is bare between the shrubs
 export const STEPPE = 0.35;
 const STRAW = [1.3, 1.06, 0.55];      // dried grass, times the ground's own brightness
@@ -61,7 +72,7 @@ export const lush = (tint) => !!tint && tint[1] > tint[0] * 1.02;
 // from above on both sides. A blade's foot has the ground's own brightness, so a patch grows out of the ground instead of
 // standing on it like pins; its tip catches the light. wide: blade width factor (screens without anti-aliasing need
 // broader ones).
-export const TUFT = { BLADES: 13, R: 0.36, FOOT: 0.74, TIP: 1.6 };
+export const TUFT = { BLADES: 13, R: 0.36, FOOT: 0.62, TIP: 1.7 };
 export function tuftGeometry(wide = 1) {
   const pos = [], col = [], sod = [];
   for (let i = 0; i < TUFT.BLADES; i++) {
@@ -199,6 +210,14 @@ export function viewOf(camera) {
   return l < 0.35 || half > 1.35 ? null : { fx: fx / l, fz: fz / l, tan: Math.tan(half) };
 }
 
+// Grass `off` m from a trail's edge, where the clearings leave it `thick` (0..1): how far out of the verge it is (0 at the dirt, 1 outside),
+// how full it stands, and the share of the planting sites that hold a tuft. `open`: the ring's own share for ground away from a trail.
+export function standing(thick, off, open = 1) {
+  const clamp = (v) => Math.min(1, Math.max(0, v)), verge = clamp((off - VERGE.GAP) / VERGE.WIDE), full = Math.max(thick, 1 - verge);
+  return { verge, full, share: (PATCHY.THIN + (1 - PATCHY.THIN) * full) * (open + (1 - open) * clamp((VERGE.TO - off) / (VERGE.TO - VERGE.FROM))) };
+}
+// how level the land lies round a spot, 4 m across: normal.y
+const landNormal = (world, x, z) => { const a = world.ground(x + 2, z) - world.ground(x - 2, z), b = world.ground(x, z + 2) - world.ground(x, z - 2); return 4 / Math.hypot(a, 4, b); };
 export class Grass {
   // far: 1 the ring beyond, 2 the third (each made by the one before, which hands on whatever it is told)
   constructor(scene, far = 0) {
@@ -214,7 +233,7 @@ export class Grass {
     if (this.beyond) this.beyond.setQuality(name);
     if (!q) return;
     this.radius.value = q.R; this.geo = this.geos[name] || (this.geos[name] = (this.far ? clumpGeometry : tuftGeometry)(q.wide));
-    if (this.far) { this.near = QUALITY[name]; this.from.value = LAID[this.far - 1][name].R - IN; }
+    if (this.far) { this.from.value = LAID[this.far - 1][name].R - IN; }
     const max = Math.ceil(Math.PI * ((q.R + (q.C || C)) / q.S) ** 2 * 0.72);
     this.mesh = new THREE.InstancedMesh(this.geo, this.mat, max); this.mesh.name = ['grass', 'grass beyond', 'grass yonder'][this.far];
     this.mesh.count = 0; this.mesh.frustumCulled = false; this.mesh.castShadow = false; this.mesh.receiveShadow = false;
@@ -239,7 +258,7 @@ export class Grass {
   reset() { if (this.beyond) this.beyond.reset(); this.chunks.clear(); this.cx = this.cz = Infinity; if (this.mesh) this.mesh.count = 0; if (this.flowers) for (const fm of this.flowers) fm.count = 0; }
   // one 16 m chunk: the tufts' matrices and colours, independent of where the camera is
   buildChunk(world, ci, cj) {
-    const { S, C: size } = this.q, C = size || 16, per = this.far ? 9 * this.near.S / S : 9, m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), nv = new THREE.Vector3(), tq = new THREE.Quaternion();
+    const { S, C: size } = this.q, C = size || 16, m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), nv = new THREE.Vector3(), tq = new THREE.Quaternion();
     const p = new THREE.Vector3(), s = new THREE.Vector3(), c = new THREE.Color();
     const i0 = Math.ceil((ci * C) / S), i1 = Math.ceil(((ci + 1) * C) / S), j0 = Math.ceil((cj * C) / S), j1 = Math.ceil(((cj + 1) * C) / S);
     const mat = [], col = [], fmat = [], fcol = [], fc = new THREE.Color(), fq = new THREE.Quaternion();
@@ -250,12 +269,14 @@ export class Grass {
     const share = FLOWERS.SHARE * (lush(tint) ? 1 : FLOWERS.DRY) * (1 + (FLOWERS.STEPPE - 1) * steppe), SP = FLOWERS.SPECIES;
     for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) {
       const h1 = hash(i, j), h2 = hash(j + 7, i - 3);
-      if (h1 > 0.78 || hash(Math.floor(i / per), Math.floor(j / per)) > 0.8) continue;   // patchy, with bare clearings
-      const gx = (i + h2) * S, gz = (j + hash(i - 11, j + 5)) * S;
+      if (h1 > 0.78) continue;
+      const gx = (i + h2) * S, gz = (j + hash(i - 11, j + 5)) * S, thick = patchy(gx, gz), lot = hash(i + 19, j + 23);
       if (!world.terrain.has(gx, gz)) { incomplete = true; continue; }
-      const nr = world.normal(gx, gz); if (nr.y < 0.78) continue;     // steep ground is rock and scree
       const tr = world.index.nearest(gx, gz, 3.5, (t) => t.kind !== 'run');
-      if (tr && tr.dist < tr.trail.width / 2 + (this.far ? 0.6 : 0.35)) continue;         // the trail itself stays bare
+      const off = tr ? tr.dist - tr.trail.width / 2 : 9; if (off < (this.far ? 0.6 : VERGE.GAP)) continue;         // the trail itself stays bare
+      const { verge, full, share: stand } = standing(thick, this.far ? 9 : off, this.q.open); if (lot > stand) continue;
+      // steep ground is rock and scree: the land's own steepness, not that of the bank the trail is cut into
+      const nr = world.normal(gx, gz); if (nr.y < STEEP && !(off < 2.5 && landNormal(world, gx, gz) >= STEEP)) continue;
       if (world.features && world.features.height(gx, gz) > 0.02) continue;
       if (world.bridges && world.bridges.on(gx, gz, BRIDGE.RAMP + 0.2)) continue;     // nor up through a deck or its ramps
       if (world.wet && world.wet(gx, gz)) continue;                     // no meadow on a lake
@@ -266,9 +287,9 @@ export class Grass {
       c.setRGB(...(own || tint).map((v) => v / 255), THREE.SRGBColorSpace);
       if (own) { const w = coverOf(c.r, c.g, c.b); if (hash(i - 47, j + 83) > w.veg * STAND.veg + w.soil * STAND.soil + w.stone * STAND.stone + w.litter * STAND.litter) continue; dry = Math.max(1 - w.veg, steppe * 0.6) * 0.8; }
       if (steppe > 0 && hash(i + 61, j - 29) < steppe * (1 - STEPPE)) continue;
-      const sc = (0.75 + h1 * 0.6) * (this.q.size || 1);
+      const sc = (0.75 + h1 * 0.6) * (this.q.size || 1) * (VERGE.LOW + (1 - VERGE.LOW) * verge);
       q.setFromAxisAngle(up, h2 * 6.283).premultiply(tq.setFromUnitVectors(up, nv.set(nr.x * LEAN, 1 + (nr.y - 1) * LEAN, nr.z * LEAN).normalize()));
-      s.set(sc, sc * (0.8 + h2 * 0.6), sc); p.set(gx, world.ground(gx, gz) - 0.03, gz);
+      s.set(sc, sc * (0.8 + h2 * 0.6) * (PATCHY.SHORT + (1 - PATCHY.SHORT) * full), sc); p.set(gx, world.ground(gx, gz) - 0.03, gz);
       m.compose(p, q, s); mat.push(...m.elements);
       const v = 0.85 + h2 * 0.3;
       { const k = shadowShare(c.r * 0.3 + c.g * 0.59 + c.b * 0.11), G = SHADOWED.GRASS; if (k > 0) c.setRGB(c.r + (G[0] - c.r) * k, c.g + (G[1] - c.g) * k, c.b + (G[2] - c.b) * k); }
@@ -278,7 +299,7 @@ export class Grass {
       // that is the photo's colour: now what has to be lit to look like it, as the ground itself does (src/phototrue.js)
       col.push(...photoAlbedo([c.r, c.g, c.b]).map((u) => u * v));
       // a flower beside this tuft, in a flowering patch on open, gentle ground
-      if (!this.far && cv <= FLOWERS.OPEN && nr.y >= FLOWERS.FLAT) {
+      if (!this.far && cv <= FLOWERS.OPEN && nr.y >= FLOWERS.FLAT && off > 0.35) {
         const px = Math.floor(gx / FLOWERS.PATCH), pz = Math.floor(gz / FLOWERS.PATCH);
         if (hash(px + 101, pz - 77) < share && hash(i + 53, j + 29) < FLOWERS.DENSE * (this.q.bloom || 1)) {
           let k = Math.floor(hash(px - 5, pz + 9) * SP.length);
