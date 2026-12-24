@@ -1,5 +1,5 @@
 // Full-screen trail map: every mapped trail coloured by difficulty, lifts, and you.
-// Drag to pan, wheel or pinch to zoom, tap a trail or lift to pick it.
+// Drag to pan, wheel or pinch to zoom, tap to go there (a trail or a lift is picked first, with where on it you tapped).
 import { DIFF } from './trails.js';
 import { mapPeaks } from './peaks.js';
 import { closestOnSeg, tileRect, lonToPx, latToPx } from './geo.js';
@@ -17,7 +17,7 @@ export function pickAt(routes, lifts, x, z, maxD) {
       const c = closestOnSeg(x, z, pts[i - 1].x, pts[i - 1].z, pts[i].x, pts[i].z);
       // bike trails win ties against paths and runs
       const d2 = c.d2 * (kind === 'mtb' ? 0.6 : 1);
-      if (d2 < bd) { bd = d2; best = { item, kind }; }
+      if (d2 < bd) { bd = d2; best = { item, kind, x: c.x, z: c.z }; }
     }
   };
   for (const r of routes) test(r, r.pts, r.kind === 'lift' ? 'lift' : r.kind);
@@ -29,7 +29,7 @@ export class TrailMap {
   constructor(root, canvas, { onPick } = {}) {
     this.root = root; this.cv = canvas; this.g = canvas.getContext('2d'); this.onPick = onPick;
     this.cx = 0; this.cz = 0; this.scale = 0.25; this.ptrs = new Map(); this.sel = null; this.imgs = new Map();
-    canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.pointerId); this.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY }); });
+    canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.pointerId); if (!this.ptrs.size) this.pinched = false; this.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY }); if (this.ptrs.size > 1) this.pinched = true; });
     canvas.addEventListener('pointermove', (e) => {
       const p = this.ptrs.get(e.pointerId); if (!p) return;
       if (this.ptrs.size === 1) { this.cx -= (e.clientX - p.x) / this.scale; this.cz -= (e.clientY - p.y) / this.scale; }
@@ -42,15 +42,16 @@ export class TrailMap {
     });
     const up = (e) => {
       const p = this.ptrs.get(e.pointerId); this.ptrs.delete(e.pointerId);
-      if (p && this.ptrs.size === 0 && Math.hypot(e.clientX - p.x0, e.clientY - p.y0) < 8) this.tap(e.clientX, e.clientY);
+      if (p && this.ptrs.size === 0 && !this.pinched && Math.hypot(e.clientX - p.x0, e.clientY - p.y0) < 8) this.tap(e.clientX, e.clientY);
     };
-    canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', (e) => this.ptrs.delete(e.pointerId));
+    canvas.addEventListener('pointerup', up);   // (the last finger of a pinch is no tap)
+    canvas.addEventListener('pointercancel', (e) => this.ptrs.delete(e.pointerId));
     canvas.addEventListener('wheel', (e) => { e.preventDefault(); this.zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015)); this.draw(); }, { passive: false });
     addEventListener('resize', () => { if (this.isOpen) this.draw(); });
   }
   get isOpen() { return !this.root.classList.contains('hide'); }
-  open({ routes, lifts, trails, bike, run, frame, imagery, baked = null, ridden = null, others = [], peaks = [], fmtAlt = (m) => `${Math.round(m)} m` }) {
-    Object.assign(this, { routes, lifts, trails, bike, run, frame, imagery, baked, ridden, others, peaks, fmtAlt });
+  open({ routes, lifts, trails, bike, run, frame, imagery, baked = null, ridden = null, others = [], peaks = [], fmtAlt = (m) => `${Math.round(m)} m`, limit = 0 }) {
+    Object.assign(this, { routes, lifts, trails, bike, run, frame, imagery, baked, ridden, others, peaks, fmtAlt, limit });
     this.cx = bike.p.x; this.cz = bike.p.z; this.sel = null;
     this.root.classList.remove('hide');
     this.draw();
@@ -68,7 +69,8 @@ export class TrailMap {
     const [x, z] = this.toWorld(sx, sy);
     this.sel = pickAt(this.routes, this.lifts, x, z, 16 / this.scale);
     this.draw();
-    if (this.onPick) this.onPick(this.sel);
+    const s = this.sel, at = s && s.kind !== 'lift' ? { x: s.x, z: s.z } : { x, z };   // on a trail: on its line
+    if (this.onPick) this.onPick(s, at);
   }
   // baked spot photos (portal imagery): drawn whole, coarse first, each over its own rectangle
   bakedUnderlay(g) {
@@ -116,6 +118,8 @@ export class TrailMap {
     const px = 1 / this.scale, view = { x0: this.cx - r.width / 2 * px, x1: this.cx + r.width / 2 * px, z0: this.cz - r.height / 2 * px, z1: this.cz + r.height / 2 * px };
     // satellite underlay, dimmed so the trails read
     if (this.frame && this.imagery) this.underlay(g, view);
+    // as far as you can ride
+    if (this.limit) { g.strokeStyle = 'rgba(242,239,232,.35)'; g.lineWidth = 1.5 * px; g.setLineDash([10 * px, 8 * px]); g.beginPath(); g.arc(0, 0, this.limit, 0, 7); g.stroke(); g.setLineDash([]); }
     // 1 km grid
     g.strokeStyle = 'rgba(255,255,255,.05)'; g.lineWidth = px;
     for (let x = Math.floor(view.x0 / 1000) * 1000; x < view.x1; x += 1000) { g.beginPath(); g.moveTo(x, view.z0); g.lineTo(x, view.z1); g.stroke(); }
