@@ -207,3 +207,8 @@ test('on phones shade in the photo is turfed like the ground beside it: no band 
     const l = teal[0] * 0.3 + teal[1] * 0.59 + teal[2] * 0.11, e = teal.map((v, i) => v + (l * MEADOW.SOIL.HUE[i] - v) * MEADOW.SOIL.K); assert.ok(e[2] < e[1] && e[0] > e[1] * 0.9, `soil at ${lum}: ${e.map((v) => v.toFixed(3))}`);
   }
 });
+
+test('grass on a jump is never black, however dark the photo of its slope is', async () => {
+  const { turfLift, TURF_LEAST } = await import('../src/world.js'), lum = (c) => 0.3 * c[0] + 0.6 * c[1] + 0.1 * c[2], dark = turfLift([0.0276, 0.0233, 0.0131]);
+  assert.ok(Math.abs(lum(dark) - TURF_LEAST) < 1e-12); assert.ok(Math.abs(dark[0] / dark[1] - 0.0276 / 0.0233) < 1e-9, 'the same hue'); assert.deepEqual(turfLift([0.2, 0.2, 0.1]), [0.2, 0.2, 0.1]); assert.deepEqual(turfLift([0, 0, 0]), [0, 0, 0]);
+});

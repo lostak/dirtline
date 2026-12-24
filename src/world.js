@@ -346,6 +346,9 @@ export const JUMP = {
 export const ribAlpha = (fh) => 1 - Math.min(1, Math.max(0, (fh - JUMP.RIB[0]) / (JUMP.RIB[1] - JUMP.RIB[0])));
 // how much of a jump's side is grown over (0..1) before the patches are cut out of it; the shader has the same line
 export const turfShare = (across, h) => { const t = Math.min(1, Math.max(0, (across - JUMP.TURF[0]) / (JUMP.TURF[1] - JUMP.TURF[0]))); return t * t * (3 - 2 * t) * Math.max(0, 1 - h * JUMP.BARE); };
+// a photo taken with the slope in shadow makes its grass black, and black tufts on a pale jump look like soot: no darker than grass is
+export const TURF_LEAST = 0.075;
+export const turfLift = (c) => { const l = 0.3 * c[0] + 0.6 * c[1] + 0.1 * c[2]; return l > 1e-5 && l < TURF_LEAST ? c.map((v) => v * TURF_LEAST / l) : c; };
 // the share of the trail's stones left across a jump, off the packed line (the shader adds that, and wanders the edge)
 export const stonesLeft = (across) => { const t = Math.min(1, Math.max(0, (across - JUMP.RAKED[0]) / (JUMP.RAKED[1] - JUMP.RAKED[0]))); return 1 - (1 - JUMP.REST) * (1 - t * t * (3 - 2 * t)); };
 // the lumps, metres: none on what is ridden, nor where the side runs out into the ground
@@ -1543,7 +1546,7 @@ export class World {
     for (const s of [-r, r]) { const c = this.coverAt(f.x - f.dz * s, f.z + f.dx * s); if (c) { n++; const l = c.map((v) => srgbToLinear(v / 255)), veg = Math.max(0.6, coverOf(...l).veg), g = meadow(l, MEADOW_U.value), e = meadow(l, EARTH_U.value); for (let i = 0; i < 3; i++) o[i] += g[i] * veg + e[i] * (1 - veg); } }
     if (!n) return null;
     const cv = this.canopyAt(f.x, f.z) || 0;
-    return photoAlbedo(o.map((v) => v / n)).map((v, i) => v + (LITTER.DUFF[i] - v) * cv * LITTER.K);   // under trees: the forest floor
+    return turfLift(photoAlbedo(o.map((v) => v / n))).map((v, i) => v + (LITTER.DUFF[i] - v) * cv * LITTER.K);   // under trees: the forest floor
   }
   // paints a feature mesh's jumps in it: when it is built, and again when the photo under it comes in
   growTurf(g) {
