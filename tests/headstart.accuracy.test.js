@@ -9,6 +9,7 @@ import { thinRun } from '../src/lod.js';
 import { FEATURED } from '../src/spots.js';
 import { FUN_START } from '../src/funmaps.js';
 import { foliageLevels, foliageSteps } from '../src/foliage-paint.js';
+import { floorSteps } from '../src/floor-paint.js';
 
 test('the tiles sent for ahead are the ones the start waits on, its own first', () => {
   for (const [lat, lon] of [[50.1005, -122.9555], [-41.14, 147.77], [38.57, -109.55], [0.001, 0.001]]) {
@@ -73,6 +74,11 @@ test('the leaves are painted a piece at a time, so the ground of a return visit,
   const it = foliageSteps(), times = []; let r, t = performance.now(); do { r = it.next(); const n = performance.now(); times.push(n - t); t = n; } while (!r.done);
   const all = times.reduce((a, b) => a + b, 0); assert.ok(times.length > 25 && Math.max(...times) < all * 0.3, `${times.length} pieces, the longest ${Math.max(...times).toFixed(0)} of ${all.toFixed(0)} ms`);
   const L = foliageLevels(); r.value.forEach((l, i) => assert.deepEqual(l.data, L[i].data));
+});
+
+test('the forest floor is painted a piece at a time too', () => {
+  const it = floorSteps(), times = []; let r, t = performance.now(); do { r = it.next(); const n = performance.now(); times.push(n - t); t = n; } while (!r.done);
+  const all = times.reduce((a, b) => a + b, 0); assert.ok(times.length > 25 && Math.max(...times) < all * 0.3, `${times.length} pieces, the longest ${Math.max(...times).toFixed(0)} of ${all.toFixed(0)} ms`);
 });
 
 test('the tile worker: a ride\'s ground first, then the leaves the start waits for, then the other painting', async () => {

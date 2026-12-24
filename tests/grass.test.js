@@ -293,6 +293,14 @@ test('the low grass is painted: blades thinning to their tips, ragged above and 
   const diff = (a, b) => { let d = 0; for (let y = 0; y < H; y++) d += Math.abs(px[(y * W + a) * 4 + 3] - px[(y * W + b) * 4 + 3]); return d; }; let worst = 0; for (let x = 0; x < W - 1; x++) worst = Math.max(worst, diff(x, x + 1)); assert.ok(diff(W - 1, 0) <= worst);
 });
 
+test('from a phone the painted grass still has blades: seen at the size it is drawn there it goes from dark to light, with gaps between its fans', () => {
+  const { W, H, CUT } = SOD, px = paintSod(), k = 2, L = []; let gaps = 0, was = false;   // every dot the mean of 2 x 2: a softer copy than the one a phone picks (KEEN) beside the wheel
+  for (let y = 0; y < H * 0.5; y += k) for (let x = 0; x < W; x += k) { let l = 0, a = 0; for (let j = 0; j < k; j++) for (let i = 0; i < k; i++) { const q = ((y + j) * W + x + i) * 4; l += px[q] / 127.5; a += px[q + 3] / 255; } if (a / k / k > CUT) L.push(l / k / k); }
+  const m = L.reduce((s, v) => s + v, 0) / L.length, sd = Math.sqrt(L.reduce((s, v) => s + (v - m) ** 2, 0) / L.length); assert.ok(sd > 0.2, `${sd}`);
+  const y = Math.round(H * 0.4); for (let x = 0; x < W; x++) { const on = px[(y * W + x) * 4 + 3] >= CUT * 255; if (was && !on) gaps++; was = on; } assert.ok(gaps >= SOD.FANS, `${gaps} gaps`);
+  assert.ok(SOD.KEEN >= 0.5 && SOD.KEEN <= 1.5 && SOD_GLSL.includes(`-${SOD.KEEN.toFixed(1)} )`)); assert.ok(SOD.WIDE / SOD.SPAN / W * 3 < 0.02, 'and a blade is no wider than two centimetres');
+});
+
 test('its cards fall outwards all round, so a tuft is a tuft from the saddle too and not a star of sticks; the same draw call, two triangles each', () => {
   const { pos, at, tint } = sodCards(); assert.equal(pos.length, SOD.CARDS * 18); assert.equal(at.length, pos.length); const ways = [];
   for (let c = 0; c < SOD.CARDS; c++) {

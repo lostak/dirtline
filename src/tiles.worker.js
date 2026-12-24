@@ -15,7 +15,7 @@ import { CLOUDP, openClouds, paintVeil, sheetReader } from './cloudpaint.js';
 import { paintCards } from './farpaint.js';
 import { paintTar } from './tarpaint.js';
 import { paintRibs } from './ribs-paint.js';
-import { paintFloor } from './floor-paint.js';
+import { floorSteps } from './floor-paint.js';
 import { foliageSteps } from './foliage-paint.js';
 import { mapsOf, mapAt, clearClouds, SEEN } from './cloudless.js';
 import { meltSnow, landUnder, snowShare } from './melt.js';
@@ -55,6 +55,7 @@ let reading = 0;   // height tiles being read now
 // start waits for the leaves, so the other painters, half a second each on a phone, come after them (LATER)
 const turn = new MessageChannel(), resting = [], breath = async () => { do await new Promise((r) => { resting.push(r); turn.port2.postMessage(0); }); while (reading); };
 turn.port1.onmessage = () => resting.shift()();   // (one message each: several may rest at once)
+const piecemeal = async (it) => { let r = it.next(); while (!r.done) { await breath(); r = it.next(); } return r.value; };
 const LATER = new Set(['sward', 'rock', 'clouds', 'floor', 'ribs', 'cards', 'tar']);
 async function fetchBitmap(url, ms) {
   const ctrl = new AbortController();
@@ -118,11 +119,11 @@ self.onmessage = async (e) => {
       const img = await fetchBitmap(CLOUDP.URL, 20000), { px, side } = openClouds(sheetReader(img, (w, h) => new OffscreenCanvas(w, h))), veil = paintVeil(); img.close && img.close(); self.postMessage({ id: m.id, ok: true, px, side, veil }, [px.buffer, side.buffer, veil.buffer]);
     } else if (m.kind === 'leaves') {
       // (a piece at a time, and one kind after another: a ride's ground must not wait for them)
-      await (painting = painting.then(async () => { const it = foliageSteps(m.pines, leaves, m.desert); let r = it.next(); while (!r.done) { await breath(); r = it.next(); } leaves = r.value; }));
+      await (painting = painting.then(async () => { leaves = await piecemeal(foliageSteps(m.pines, leaves, m.desert)); }));
       const levels = leaves.map((l) => ({ ...l, data: l.data.slice() }));   // (kept: the next kind of conifer is painted over it)
       self.postMessage({ id: m.id, ok: true, levels }, levels.map((l) => l.data.buffer));
     } else if (m.kind === 'floor') {
-      const px = paintFloor(); self.postMessage({ id: m.id, ok: true, px }, [px.buffer]);
+      const px = await piecemeal(floorSteps()); self.postMessage({ id: m.id, ok: true, px }, [px.buffer]);
     } else if (m.kind === 'ribs') {
       const px = paintRibs(); self.postMessage({ id: m.id, ok: true, px }, [px.buffer]);
     } else if (m.kind === 'cards') {

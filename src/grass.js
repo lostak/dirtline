@@ -204,7 +204,7 @@ function grassMaterial(radius, flower = false, from = null) {
     if (!flower) sh.fragmentShader = sh.fragmentShader.replace('#include <alphamap_fragment>', `diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)) * vec3(${SNOW.GRASS.STRAW.map((v) => v.toFixed(2)).join(', ')}), wetP.w);\n#include <alphamap_fragment>`);
     if (!flower) { lightOnce(sh, true); hazeOnce(sh); }   // (a blade is a few pixels: one light, one haze a corner)
   };
-  m.customProgramCacheKey = () => (flower ? 'dirtline-flower3' : from ? 'dirtline-grass-beyond4' : 'dirtline-grass5');
+  m.customProgramCacheKey = () => (flower ? 'dirtline-flower3' : from ? 'dirtline-grass-beyond4' : 'dirtline-grass6');
   return m;
 }
 

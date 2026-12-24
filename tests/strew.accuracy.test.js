@@ -10,6 +10,8 @@ import { shared, fernGeometry, shrubGeometry, sprigGeometry } from '../src/folia
 const W = ({ canopy = () => 1, leafy = 0, n = { x: 0, y: 1, z: 0 }, blocked = () => false, trail = true, ground = () => 500 } = {}) => ({ canopyAt: canopy, leafyAt: () => leafy, has: () => true, ground, normal: () => n, normalY: () => n.y, blocked, trailEdge: (x, z) => (trail ? Math.abs(z) - 0.8 : Infinity) });
 const all = (w, S = 0.85, m = 6) => { const at = [], sprigs = []; for (let ci = -m; ci < m; ci++) for (let cj = -m; cj < m; cj++) { const c = strewChunk(w, ci, cj, S); for (let i = 0; i < c.n; i++) at.push([...c.at.subarray(i * 4, i * 4 + 4), c.lie[i * 4 + 3]]); for (let i = 0; i < c.sprigs.length; i += 8) sprigs.push([...c.sprigs.subarray(i, i + 8)]); } return { at, sprigs, sites: (2 * m * CHUNK / S) ** 2 }; };
 
+import { LYING } from '../src/groundcover.js';
+
 test('under trees each kind has its share; in the open nothing; leaves only under broadleaf trees', () => {
   const share = (c, leafy) => { const n = [0, 0, 0]; for (let i = 0; i < 1000; i++) { const k = pieceAt((i + 0.5) / 1000, c, leafy); if (k >= 0) n[k] += 0.001; } return n; };
   let n = share(1, 0); assert.ok(Math.abs(n[STICK] - SHARE.STICK) < 0.002 && n[LEAVES] === 0 && Math.abs(n[SPRIG] - SHARE.SPRIG) < 0.002);
@@ -36,6 +38,12 @@ test('the same floor every time, and no piece twice where squares meet', () => {
 
 test('colours: sticks and leaves are browns, every one duller than snow and lighter than coal', () => {
   for (const k of [STICK, LEAVES]) for (let t = 0; t <= 1; t += 0.1) { const [r, g, b] = colourOf(k, t); assert.ok(r > g && g > b && r < 0.35 && b > 0.02); }
+});
+
+test('a fallen leaf is as long as a leaf, and of the colours of the painted litter it lies on', () => {
+  const p = strewGeometry().attributes.leaves; for (let i = 0; i < p.count; i += 4) { const l = Math.hypot(p.getX(i + 3) - p.getX(i), p.getZ(i + 3) - p.getZ(i)), w = Math.hypot(p.getX(i + 2) - p.getX(i + 1), p.getZ(i + 2) - p.getZ(i + 1)); assert.ok(l > 0.05 && l < 0.09 && w > l * 0.35 && w < l * 0.75, `${l} x ${w}`); }
+  // no redder than the reddest leaf in the litter, nor yellower than its palest
+  const red = ([r, g]) => r / g; for (let t = 0; t <= 1; t += 0.1) { const k = red(colourOf(LEAVES, t)); assert.ok(k > red(LYING.TAN) * 0.95 && k < red(LYING.RUST) * 1.05, `${t}: ${k}`); }
 });
 
 test('shapes: a stick a metre long at size 1 and thin, leaves flat on the ground, a sprig ankle high', () => {
