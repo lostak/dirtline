@@ -1,0 +1,69 @@
+// Which broadleaf trees grow where, so that a place has its own woods and not one tree for the whole world:
+//   aspen   the Rockies from New Mexico to Montana: groves of thin, dead straight white stems with black eyes, light green
+//           on top, in a belt of the mountain under the spruce. A grove is one plant and has a sharp edge.
+//   gum     Australia: a tall smooth trunk, cream and grey where the bark has come off in strips, a rough foot, and an open
+//           crown of separate clumps
+//   birch   the North, Britain and the Alps: among the other hardwoods, one tree in so many has white bark (SHARE)
+//   maple   everywhere else: the grey-barked hardwood of src/foliage.js
+// Where the groves are: in the belt (aspenShare), in patches (groves), and the photo has a say: aspens are light and
+// smooth from above, spruces dark with black gaps (paleWoods, in the tile worker). Pure (tested); the shapes are in src/foliage.js.
+// box: south, north, west, east
+export const ASPEN = {
+  BOX: [35.4, 47.5, -114.6, -104], SHARE: 0.93, REST: 0.04,          // share of the trees that are aspens in a grove, and between groves
+  LOW: (lat) => 2050 - 90 * (lat - 39), HIGH: (lat) => 3230 - 90 * (lat - 39), BLEND: 220,   // m
+  PATCH: 105, EDGE: [0.44, 0.5],   // m across; how much grove there is (the noise it is cut from, 0 .. 1)
+  SAY: 0.35,                       // how far a pale or dark photo moves that
+};
+export const BIRCH = [
+  { box: [41.5, 52, -96, -57], share: 0.3 }, { box: [50.5, 71, -11, 32], share: 0.4 }, { box: [44.5, 50.5, 4, 25], share: 0.2 },
+  { box: [48.3, 60, -128, -114], share: 0.35 }, { box: [35.5, 46, 136, 146], share: 0.4 },
+];
+const GUMS = [-44, -10, 112, 154];
+// Tree ferns stand under the forest where it is mild and wet: Tasmania and the south-east corner of Australia, and New
+// Zealand's North Island and west coast. SHARE: of the forest's sites, inside their gullies (GULLY: as the groves are cut), TOP: m, and none higher
+export const TREE_FERNS = { BOXES: [[-43.8, -40.5, 144.5, 148.6], [-39, -37.2, 144.8, 149.5], [-41.8, -34.3, 172.4, 178.7]], SHARE: 0.34, REST: 0.07, GULLY: [0.42, 0.56], TOP: 700, WOODS: 0.45 };
+const inside = ([s, n, w, e], lat, lon) => lat >= s && lat <= n && lon >= w && lon <= e;
+export const kinAt = (lat, lon) => (inside(ASPEN.BOX, lat, lon) ? 'aspen' : inside(GUMS, lat, lon) ? 'gum' : birchAt(lat, lon) ? 'birch' : 'maple');
+export const birchAt = (lat, lon) => (BIRCH.find((b) => inside(b.box, lat, lon)) || { share: 0 }).share;
+
+export const fernsAt = (lat, lon) => TREE_FERNS.BOXES.some((b) => inside(b, lat, lon));
+const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v), ss = (a, b, v) => { const t = clamp01((v - a) / (b - a)); return t * t * (3 - 2 * t); };
+const hash = (i, j) => { let h = (i * 374761393 + j * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+const noise = (u, v) => { const i = Math.floor(u), j = Math.floor(v), f = ss(0, 1, u - i), g = ss(0, 1, v - j); return (hash(i, j) * (1 - f) + hash(i + 1, j) * f) * (1 - g) + (hash(i, j + 1) * (1 - f) + hash(i + 1, j + 1) * f) * g; };
+// 0 .. 1 at metres e east and n north, even over the land: patches PATCH across with smaller bays in their edges
+export const groves = (e, n) => { const a = noise(e / ASPEN.PATCH, n / ASPEN.PATCH), b = noise(e / ASPEN.PATCH * 2.7 + 31, n / ASPEN.PATCH * 2.7 + 7); return clamp01(0.5 + (a * 0.72 + b * 0.28 - 0.5) * 1.35); };
+// how much of a hillside at y m is the aspens' (0 .. 1)
+export const beltAt = (lat, y) => ss(0, 1, (y - ASPEN.LOW(lat)) / ASPEN.BLEND + 0.5) * ss(0, 1, (ASPEN.HIGH(lat) - y) / ASPEN.BLEND + 0.5);
+// the share of aspens among the trees at (lat, lon), y m up. pale: what the photo says, 0 (dark spruce) .. 1, null: nothing
+export function aspenShare(lat, lon, y, pale = null) {
+  const belt = beltAt(lat, y); if (!belt) return 0;
+  const own = groves(lon * 111320 * Math.cos(lat * Math.PI / 180), lat * 111320), say = pale === null ? 0 : (pale - 0.5) * 2 * ASPEN.SAY;
+  return belt * (ASPEN.REST + (ASPEN.SHARE - ASPEN.REST) * ss(...ASPEN.EDGE, own + say));
+}
+
+// the share of a wood's sites that carry a tree fern
+export const fernShare = (lat, lon, y) => (y > TREE_FERNS.TOP ? 0 : TREE_FERNS.REST + (TREE_FERNS.SHARE - TREE_FERNS.REST) * ss(...TREE_FERNS.GULLY, groves(lon * 111320 * Math.cos(lat * Math.PI / 180) + 5000, lat * 111320)));
+
+// How pale and smooth the woods in a photo (n x n RGBA) are, G x G bytes: 128 where it can't say (no woods), up to 255 for a
+// smooth light green crown roof, down to 0 for a dark one with black gaps. green(r, g, b): how much a pixel is of tree crowns
+export const PALE = { G: 256, LIGHT: [38, 64], WOODS: 0.3, REACH: 5 };
+export function paleWoods(px, n, green, G = PALE.G) {
+  if (n % G) return null;
+  const q = n / G, C = G * G, sum = new Float32Array(C), cnt = new Float32Array(C), out = new Uint8Array(C).fill(128);
+  for (let y = 0, k = 0; y < n; y++) for (let x = 0; x < n; x++, k += 4) {
+    const r = px[k], g = px[k + 1], b = px[k + 2], l = 0.299 * r + 0.587 * g + 0.114 * b;
+    // (the gaps between crowns belong to the woods: they are what makes a spruce wood dark)
+    if (l > 6 && green(r, g, b) < 0.35 && l > 26) continue;
+    const c = Math.floor(y / q) * G + Math.floor(x / q); sum[c] += l; cnt[c]++;
+  }
+  // over a (2 REACH + 1) square: a stand, not a tree
+  const S = blur(sum, G, PALE.REACH), N = blur(cnt, G, PALE.REACH), need = PALE.WOODS * q * q;
+  for (let c = 0; c < C; c++) if (N[c] >= need) out[c] = Math.round(255 * ss(...PALE.LIGHT, S[c] / N[c]));
+  return out;
+}
+function blur(a, G, k) {
+  const t = new Float32Array(G * G), o = new Float32Array(G * G), n = 2 * k + 1, c = (i) => (i < 0 ? 0 : i >= G ? G - 1 : i);
+  for (let y = 0; y < G; y++) { let s = 0; const r = y * G; for (let i = -k; i <= k; i++) s += a[r + c(i)]; for (let x = 0; x < G; x++) { t[r + x] = s / n; s += a[r + c(x + k + 1)] - a[r + c(x - k)]; } }
+  for (let x = 0; x < G; x++) { let s = 0; for (let i = -k; i <= k; i++) s += t[c(i) * G + x]; for (let y = 0; y < G; y++) { o[y * G + x] = s / n; s += t[c(y + k + 1) * G + x] - t[c(y - k) * G + x]; } }
+  return o;
+}
