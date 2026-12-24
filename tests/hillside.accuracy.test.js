@@ -44,7 +44,7 @@ test('it grows on open ground, not on woods, snow, water, asphalt or roofs', () 
 });
 
 test('it takes over where the drawn grass and the near ground\'s colour end, and goes with distance and from high above', () => {
-  assert.equal(hillShare(15), 0); assert.equal(hillShare(120), 1); assert.equal(hillShare(1200), 0); assert.equal(hillShare(120, 1), 0); assert.equal(hillShare(300, -0.2), 1);
+  assert.equal(hillShare(15), 0); assert.equal(hillShare(120), 1); assert.equal(hillShare(1500), 0); assert.ok(hillShare(1000) > 0.3, 'still there across a valley'); assert.equal(hillShare(120, 1), 0); assert.equal(hillShare(300, -0.2), 1);
   assert.ok(HILL.FROM[0] >= COVER.NEAR[0] && Math.abs(HILL.FROM[1] - COVER.NEAR[1]) <= 5, 'no pale ring between the two');
   let last = 0; for (let d = 20; d <= 100; d += 5) { assert.ok(hillShare(d) >= last); last = hillShare(d); }
 });
@@ -54,4 +54,12 @@ test('the shader does what the twins say, in the ground of every distance', () =
   const src = fs.readFileSync(new URL('../src/world.js', import.meta.url), 'utf8'), i = src.indexOf('${COVER_MAP}'), j = src.indexOf('${HILL_MAP}'); assert.ok(i > 0 && j > i && src.indexOf('${LITTER_MAP}') > j && src.indexOf('${CLIFF_MAP}') > j);
   assert.ok(/img\.data\[k \+ 1\] = Math\.round\(hill\.light\[y \* N \+ x\] \* 255\); img\.data\[k \+ 2\] = Math\.round\(hill\.shrub/.test(src));
   assert.ok(!/detailMap[^;]*\)\.(g|b)\b/.test(src.replace(/HILL_MAP/g, '')), 'nothing else reads the two channels');
+});
+
+test('across a valley the growth is bigger, so a phone still sees it, with one look-up, as bright as the photo', () => {
+  const pxM = (d) => d * 2 * Math.tan(25 * Math.PI / 180) / 412, texel = HILL.M / 256;    // m a pixel of a phone 412 wide covers; m a texel does
+  assert.ok(pxM(HILL.OVER[1]) > 1.5 * texel, 'by there the small growth is a blur'); assert.ok(pxM(600) < 1.05 * texel * HILL.BIG && pxM(HILL.TO[0]) < texel * HILL.BIG * 1.5, 'the big one is not');
+  assert.ok(HILL.OVER[0] > HILL.FROM[1] && HILL.OVER[1] < HILL.TO[0] && HILL.SHARP < 0 && HILL.SHARP > -2);
+  const far = HILL_MAP.match(/farK > 0\.0 \? texture2D\(detailMap, vWorldP\.xz \* ([\d.]+), (-[\d.]+)\)\.gb \* farK/); assert.ok(far); assert.ok(Math.abs(1 / Number(far[1]) - HILL.M * HILL.BIG) < 1 && Number(far[2]) === HILL.SHARP);
+  const near = HILL_MAP.slice(HILL_MAP.indexOf('if (farK < 1.0) {')); assert.equal((near.match(/texture2D/g) || []).length, 3); assert.equal((HILL_MAP.match(/texture2D/g) || []).length, 4); assert.ok(near.includes('grown += low * (1.0 - farK)'), 'the two hand over: together always one whole');
 });

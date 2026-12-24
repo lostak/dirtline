@@ -9,7 +9,9 @@ import { MEADOW, COVER } from './groundcover.js';
 export const HILL = {
   M: 96,                  // m: one tile of the painted growth
   FROM: [26, 68],         // m: comes in as the drawn grass goes out
-  TO: [450, 1100],        // m: and goes where the land itself is a few pixels high
+  TO: [600, 1400],        // m: and goes where the land itself is a few pixels high
+  BIG: 2.6, OVER: [190, 260],               // farther off a shrub is less than a pixel: by there (m) the same growth BIG times the size, as thickets and gullies
+  SHARP: -1.2,            // (that is seen at a slant, and a texture is blurred both ways by the way it is squeezed most: drawn out into streaks. So many mip levels back)
   K: 0.95,                // how much of the painted light and dark
   SHRUB: [0.72, 1.12, 0.38], GREEN: 0.62,   // a shrub's hue (at the ground's brightness), how much of it
   TINT: 0.9,              // of the near ground's colour correction
@@ -72,11 +74,15 @@ export const HILL_MAP = `
     float veg = RAMP(${COVER.VEG[0].toFixed(3)}, ${COVER.VEG[1].toFixed(3)}, pc.g / max(max(pc.r, pc.b), 1e-4)), over = max(lumC - ${f(MEADOW.PALE)}, 0.0) * ${f(MEADOW.PULL)};
     vec3 ground = mix(mix(pc, lumC * earthK, ${f(MEADOW.SOIL.K)}), mix(pc, lumC * meadowK, ${f(MEADOW.K)}), veg) * (lumC > ${f(MEADOW.PALE)} ? (${f(MEADOW.PALE)} + over / (1.0 + over * ${f(1 / MEADOW.ROOM)})) / lumC : 1.0);
     pc = mix(pc, ground, ${f(HILL.TINT)} * hillK);
-    // from above where it is flat, else from the side it faces: one look nearly everywhere, two or three along the seams
-    float side = RAMP(${f(HILL.SIDE[0])}, ${f(HILL.SIDE[1])}, length(wn.xz)), east = RAMP(0.44, 0.56, abs(wn.x) / (abs(wn.x) + abs(wn.z) + 1e-4)); vec2 grown = vec2(0.0);
-    if (side < 1.0) grown += texture2D(detailMap, vWorldP.xz * ${(1 / HILL.M).toFixed(6)}).gb * (1.0 - side);
-    if (side * (1.0 - east) > 0.0) grown += texture2D(detailMap, vWorldP.xy * ${(1 / HILL.M).toFixed(6)}).gb * (side * (1.0 - east));
-    if (side * east > 0.0) grown += texture2D(detailMap, vWorldP.zy * ${(1 / HILL.M).toFixed(6)}).gb * (side * east);
+    float farK = RAMP(${f(HILL.OVER[0])}, ${f(HILL.OVER[1])}, camD); vec2 grown = farK > 0.0 ? texture2D(detailMap, vWorldP.xz * ${(1 / HILL.M / HILL.BIG).toFixed(6)}, ${f(HILL.SHARP)}).gb * farK : vec2(0.0);
+    if (farK < 1.0) {
+    // near by from above where it is flat, else from the side it faces: one look nearly everywhere, two or three along the seams
+    float side = RAMP(${f(HILL.SIDE[0])}, ${f(HILL.SIDE[1])}, length(wn.xz)), east = RAMP(0.44, 0.56, abs(wn.x) / (abs(wn.x) + abs(wn.z) + 1e-4)); vec2 low = vec2(0.0);
+    if (side < 1.0) low += texture2D(detailMap, vWorldP.xz * ${(1 / HILL.M).toFixed(6)}).gb * (1.0 - side);
+    if (side * (1.0 - east) > 0.0) low += texture2D(detailMap, vWorldP.xy * ${(1 / HILL.M).toFixed(6)}).gb * (side * (1.0 - east));
+    if (side * east > 0.0) low += texture2D(detailMap, vWorldP.zy * ${(1 / HILL.M).toFixed(6)}).gb * (side * east);
+    grown += low * (1.0 - farK);
+    }
     pc *= mix(1.0, 2.0 * grown.x, ${f(HILL.K)} * hillK);
     diffuseColor.rgb = mix(pc, dot(pc, vec3(0.3, 0.59, 0.11)) * ${v3(HILL.SHRUB)}, ${f(HILL.GREEN)} * hillK * grown.y);
   }
