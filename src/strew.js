@@ -7,6 +7,7 @@ import { Understory, plantMaterial } from './understory.js';
 import { sprigGeometry } from './foliage.js';
 import { inView, viewOf, TURN } from './grass.js';
 import { juniperShare } from './climate.js';
+import { overShade } from './castshade.js';
 import { lightOnce, hazeOnce } from './leaflight.js';
 
 // R: how far the sprigs grow (m), NEAR: how far sticks and leaves lie, which are too small to make out beyond, S: planting grid (m), MAX, SPRIGS: how many are drawn at most
@@ -113,9 +114,8 @@ export class Strew {
     const q = STREW[name] || null; if (q === this.q) return; this.clear(); this.q = q; if (!q) return; this.U.value = q.R; this.near.value = q.NEAR;
     const g = strewGeometry(); for (const [k, n] of [['at', 4], ['lie', 4], ['look', 3]]) { const a = new THREE.InstancedBufferAttribute(new Float32Array(q.MAX * n), n); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, a); }
     this.mesh = new THREE.Mesh(g, strewMaterial(this.near)); this.mesh.name = 'strew'; this.mesh.frustumCulled = false; this.mesh.visible = false; g.instanceCount = 0; this.scene.add(this.mesh);
-    const im = this.sprigs = new THREE.InstancedMesh(sprigGeometry(), plantMaterial(this.U, false), q.SPRIGS); im.material.alphaToCoverage = smooth; im.name = 'sprigs';
-    // drawn just after the shade at their feet (src/groundshade.js, 1.9), as solid as before: they are so low that it would darken them too
-    im.material.transparent = true; im.material.blending = THREE.NoBlending; im.renderOrder = 1.95; im.material.forceSinglePass = true; if (!smooth) im.material.defines = { OPAQUE: '' };   // its leaves' edges must not leave holes in the canvas im.count = 0; im.frustumCulled = im.visible = false;
+    const im = this.sprigs = new THREE.InstancedMesh(sprigGeometry(), plantMaterial(this.U, false), q.SPRIGS); im.material.alphaToCoverage = smooth; im.name = 'sprigs'; overShade(im, smooth);
+    im.count = 0; im.frustumCulled = im.visible = false;
     im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.setColorAt(0, new THREE.Color(1, 1, 1)); im.instanceColor.setUsage(THREE.DynamicDrawUsage); this.scene.add(im);
   }
   static view(world) { return { ...Understory.view(world), normal: (x, z) => world.normal(x, z), leafyAt: world.leafyAt ? (x, z, y) => world.leafyAt(x, z, y) : null }; }

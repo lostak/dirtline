@@ -6,6 +6,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { Understory, UNDER, plantUnder, sageColor, shrubColor } from './understory.js';
 import { inView, viewOf, TURN } from './grass.js';
 import { juniperShare } from './climate.js';
+import { overShade } from './castshade.js';
 import { lightOnce, hazeOnce } from './leaflight.js';
 
 // R: how far they stand (m), MAX: how many are drawn at most
@@ -63,7 +64,7 @@ export class Scrub {
   // made on the first dry ground: most rides never need it
   build() {
     const g = scrubGeometry(); for (const k of ['at', 'look']) { const a = new THREE.InstancedBufferAttribute(new Float32Array(this.q.MAX * 4), 4); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, a); }
-    this.mesh = new THREE.Mesh(g, scrubMaterial(this.U)); this.mesh.name = 'scrub'; this.mesh.frustumCulled = false; this.mesh.visible = false; g.instanceCount = 0; this.scene.add(this.mesh);
+    this.mesh = new THREE.Mesh(g, scrubMaterial(this.U)); this.mesh.name = 'scrub'; overShade(this.mesh); this.mesh.frustumCulled = false; this.mesh.visible = false; g.instanceCount = 0; this.scene.add(this.mesh);
   }
   clear() { if (this.mesh) { this.scene.remove(this.mesh); this.mesh.geometry.dispose(); this.mesh.material.dispose(); this.mesh = null; } this.reset(); }
   update(world, x, z, budgetMs = 1, camera = null) {

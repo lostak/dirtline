@@ -10,6 +10,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { wind } from './world.js';
 import { BRIDGE } from './bridges.js';
 import { juniperShare } from './climate.js';
+import { overShade } from './castshade.js';
 import { coverOf } from './groundcover.js';
 import { leafLight } from './leaflight.js';
 import { inView, viewOf, TURN } from './grass.js';
@@ -168,7 +169,7 @@ export class Understory {
     const sites = Math.PI * ((q.R + C) / q.S) ** 2;
     this.meshes = [0.45, 0.4].map((share, k) => {
       const im = new THREE.InstancedMesh(this.geos[k], this.mats[k], Math.ceil(sites * share) + 32);
-      im.name = k ? 'shrubs' : 'ferns';
+      im.name = k ? 'shrubs' : 'ferns'; if (k) overShade(im, smooth);
       im.count = 0; im.frustumCulled = false; im.castShadow = false; im.receiveShadow = false;
       im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       im.setColorAt(0, new THREE.Color(1, 1, 1)); im.instanceColor.setUsage(THREE.DynamicDrawUsage);

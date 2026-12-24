@@ -189,3 +189,11 @@ export class CastShade {
     this.set.children = []; r.setRenderTarget(was); r.autoClear = auto; r.setClearColor(_k, a0);
   }
 }
+
+// What throws a shadow on the ground, plant or stone, is drawn just after those shadows (src/groundshade.js, 1.9) and as
+// solid as ever: drawn before them, whatever of it is low lay under its own shadow, and bushes were black round the foot.
+// smooth: the frame has MSAA, where the alpha of a leaf's edge is its coverage; without it an edge must not leave a hole in the canvas
+export function overShade(mesh, smooth = false) {
+  const m = mesh.material; mesh.renderOrder = 1.95; m.transparent = true; m.blending = THREE.NoBlending; m.forceSinglePass = true;
+  const d = { ...m.defines }; if (smooth) delete d.OPAQUE; else d.OPAQUE = ''; m.defines = d; return mesh;
+}

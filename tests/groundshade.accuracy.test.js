@@ -5,8 +5,9 @@ import * as THREE from '../vendor/three.module.min.js';
 import '../src/terrainshade.js';
 import { GSHADE, GroundShade, shadeMaterial } from '../src/groundshade.js';
 import { darkMaterial } from '../src/castshade.js';
-import { UNDER, BUSHY } from '../src/understory.js';
-import { TrailDetailView } from '../src/rocks.js';
+import { UNDER, BUSHY, Understory } from '../src/understory.js';
+import { Scrub } from '../src/scrub.js';
+import { TrailDetailView, rockGeometry, SEAT, seatY } from '../src/rocks.js';
 import { LIGHTS } from '../src/scene.js';
 import { Strew } from '../src/strew.js';
 
@@ -39,7 +40,19 @@ test('the ankle-high plants close by stand in their own shadow, and are drawn af
   const G = make(), P = GSHADE.SPRIG; G.update(0, 0, DAY, 1, slope, null, { chunks: new Map() }, { chunks: new Map() }, low); const L = read(G);
   assert.equal(L.length, spots.filter(([x, z]) => Math.hypot(x, z) < P.REACH + GSHADE.MOVE).length); assert.ok(L.length > 20);
   for (const s of L) { assert.ok(Math.abs(s.y - slope(s.x, s.z)) < 1e-4 && Math.abs(s.fx + 0.3) < 1e-3 && Math.abs(s.fz - 0.15) < 1e-3, 'on the slope'); assert.ok(s.leaf > 1 && s.leaf <= 2, 'told apart, for they fade nearer'); assert.ok(Math.abs(s.r - 0.7 * P.R) < 1e-6 && Math.abs(s.h - 0.7 * P.H) < 1e-6); }
-  for (const smooth of [false, true]) { const S = new Strew(new THREE.Scene()); S.setQuality(smooth ? 'high' : 'low', smooth); const m = S.sprigs.material; assert.ok(S.sprigs.renderOrder > G.mesh.renderOrder && S.sprigs.renderOrder < 2 && m.transparent && m.depthWrite && m.blending === THREE.NoBlending && m.forceSinglePass); assert.equal('OPAQUE' in (m.defines || {}), !smooth, 'whole in the canvas; with MSAA the alpha is the coverage'); }
+  const S = new Strew(new THREE.Scene()); S.setQuality('low'); assert.equal(S.sprigs.count, 0); assert.equal(S.sprigs.frustumCulled, false, 'they follow you: never judged by where they were first'); assert.equal(S.sprigs.visible, false);
+});
+
+test('all that throws one is drawn after the shadows and before tracks and riders\' shadows, solid: none lies under its own', () => {
+  const G = make();
+  for (const [q, smooth] of [['low', false], ['medium', true], ['high', true], ['low', true], ['high', false]]) {
+    const scene = new THREE.Scene(), S = new Strew(scene), U = new Understory(scene), C = new Scrub(scene), V = new TrailDetailView(new THREE.Group(), 30); S.setQuality(q, smooth); U.setQuality(q === 'low' ? 'high' : 'low', !smooth); U.setQuality(q, smooth); C.setQuality(q); C.build();
+    for (const [im, soft] of [[S.sprigs, smooth], [U.meshes[1], smooth], [C.mesh, false], [V.rocks, false]]) {
+      const m = im.material; assert.ok(im.renderOrder > G.mesh.renderOrder && im.renderOrder < 2, im.name); assert.ok(m.transparent && m.depthWrite && m.depthTest && m.forceSinglePass && m.opacity === 1); assert.equal(m.blending, THREE.NoBlending);
+      assert.equal('OPAQUE' in m.defines, !soft, 'whole in the canvas; with MSAA the alpha is the coverage'); assert.equal(im.frustumCulled, false);
+    }
+    assert.equal(U.meshes[0].renderOrder, 0, 'ferns throw none');
+  }
 });
 
 test('gathered again when you have moved on or something new stands there, not every frame; never more than there is room for', () => {
@@ -60,6 +73,14 @@ test('the stones say where they lie and how the ground falls there', () => {
   const V = new TrailDetailView(new THREE.Group(), 30); V.setIndex({ near: () => [{ kind: 'rock', x: 2, z: 3, r: 0.4, h: 0.2, yaw: 1, tone: 0.5 }, { kind: 'rock', x: 5, z: 3, r: 0.1, h: 0.02, yaw: 1, tone: 0.5 }] });
   V.update(0, 0, slope, () => null); assert.equal(V.turn, 1); assert.equal(V.lying.length, 1, 'none for a pebble'); const s = V.lying[0]; assert.ok(Math.abs(s.y - slope(2, 3)) < 1e-9 && Math.abs(s.fx + 0.3) < 1e-9 && Math.abs(s.fz - 0.15) < 1e-9 && s.r === 0.4 && s.h === 0.2);
   V.update(1, 0, slope, () => null); assert.equal(V.turn, 1);
+});
+
+test('a stone is flat below: nothing of it lies deeper than it should, and all that stands clear is as it was', () => {
+  const V = new TrailDetailView(new THREE.Group(), 30), L = THREE.ShaderLib.lambert, sh = { uniforms: {}, vertexShader: L.vertexShader, fragmentShader: L.fragmentShader }; V.rocks.material.onBeforeCompile(sh);
+  const cut = +/transformed\.y = max\(transformed\.y, ([\d.]+)\);/.exec(sh.vertexShader)[1]; assert.ok(Math.abs(cut - seatY) < 1e-3); assert.ok(sh.vertexShader.indexOf('transformed.y = max') < sh.vertexShader.indexOf('#include <project_vertex>'));
+  V.setIndex({ near: () => [{ kind: 'rock', x: 2, z: 3, r: 0.5, h: 0.3, yaw: 1, tone: 0.5 }] }); V.update(0, 0, () => 10, () => null); const m = new THREE.Matrix4(), v = new THREE.Vector3(), P = rockGeometry().attributes.position; V.rocks.getMatrixAt(0, m); let low = 99, high = 0, moved = 0;
+  for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i); const was = v.clone().applyMatrix4(m).y; v.y = Math.max(v.y, cut); v.applyMatrix4(m); low = Math.min(low, v.y); high = Math.max(high, v.y); if (was > 10) moved += Math.abs(v.y - was); }
+  assert.ok(Math.abs(low - (10 - 0.3 * SEAT.UNDER)) < 2e-3, `${low}`); assert.ok(Math.abs(high - 10.3) < 1e-6, 'as high as the bump the tyres feel'); assert.equal(moved, 0);
 });
 
 test('the shader fits the current three.js, in one pass: in two, the far side would be lit from below and the sun lost', () => {
