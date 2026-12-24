@@ -51,7 +51,7 @@ const height = (id, x, z) => { const h = LAND[id](x, z); return h > 0.35 ? h : 0
 // lat, lon: the pin, which is the middle of the land. trail: the one you start on. dry: 0 green .. 1 desert (src/climate.js)
 export const FUN = [
   { id: 'fun-airtime', land: 'airtime', name: 'Airtime Island', look: 'Jump lines', lat: 30, lon: -148.5, trail: 'First Flight', dry: 0.1, blurb: 'One long slope and four jump lines that keep getting bigger. Take the chair back up and go again.' },
-  { id: 'fun-cinder', land: 'cinder', name: 'Cinder Cone', look: 'Volcano', lat: 30, lon: -144.5, trail: 'Lava Snake', dry: 0.35, blurb: 'Drop off the crater rim of a volcano, down black ash to the beach.' },
+  { id: 'fun-cinder', land: 'cinder', name: 'Cinder Cone', look: 'Volcano', lat: 30, lon: -144.5, trail: 'Lava Snake', dry: 0.35, blurb: 'Drop off the crater rim of a volcano, down black ash toward the sea.' },
   { id: 'fun-sidewinder', land: 'sidewinder', name: 'Sidewinder Canyon', look: 'Natural halfpipe', lat: 33.5, lon: -148.5, trail: 'The Pipe', dry: 1, slab: { much: 0.3, hue: [1.5, 0.88, 0.54], light: 0.33, kind: 'sand' }, blurb: 'A two-kilometre red rock halfpipe. Swing from wall to wall all the way down.' },
   { id: 'fun-corkscrew', land: 'corkscrew', name: 'Corkscrew Peak', look: 'Berm mountain', lat: 33.5, lon: -144.5, trail: 'Berm Factory', dry: 0, blurb: 'Corner after corner of tall berms through the forest, off a peak you can circle.' },
 ].map((m) => ({ ...m, kind: 'fun', place: 'Fun map', added: '2026-12-24' }));
