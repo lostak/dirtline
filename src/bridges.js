@@ -169,7 +169,7 @@ export class Bridges {
     for (const b of this.list) {
       if (b.geo) continue;
       if (out || (b.ya == null && !resolveBridge(b, base, ground))) { pending++; continue; }
-      const pos = [], col = []; bridgeMesh(b, ground, pos, col, base); b.geo = { pos, col, nrm: flatNormals(pos) }; added = true;
+      b.geo = bridgeMesh(b, ground, base); added = true;
       if (performance.now() - t0 > budget) out = true;
     }
     if (added) this.joinLater = true;
@@ -180,16 +180,13 @@ export class Bridges {
   touch() { if (this.pending > 0) this.dirty = true; }
   join() {
     let n = 0; for (const b of this.list) if (b.geo) n += b.geo.pos.length;
-    const P = new Float32Array(n), C = new Float32Array(n), N = new Float32Array(n);
-    let o = 0; for (const b of this.list) if (b.geo) { P.set(b.geo.pos, o); C.set(b.geo.col, o); N.set(b.geo.nrm, o); o += b.geo.pos.length; }
+    const geo = new THREE.BufferGeometry(), all = {}; for (const k of ['pos', 'col', 'nrm', 'wood']) all[k] = new Float32Array(n);
+    let o = 0; for (const b of this.list) if (b.geo) { for (const k in all) all[k].set(b.geo[k], o); o += b.geo.pos.length; }
     this.drop();
     if (!n) return;
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(P, 3));
-    geo.setAttribute('color', new THREE.BufferAttribute(C, 3));
-    geo.setAttribute('normal', new THREE.BufferAttribute(N, 3));
+    for (const [name, k] of [['position', 'pos'], ['color', 'col'], ['normal', 'nrm'], ['wood', 'wood']]) geo.setAttribute(name, new THREE.BufferAttribute(all[k], 3));
     geo.computeBoundingSphere();
-    this.mesh = new THREE.Mesh(geo, this.mat ||= wettenAs(new THREE.MeshLambertMaterial({ vertexColors: true }), 'wood'));
+    this.mesh = new THREE.Mesh(geo, this.mat ||= wettenAs(bridgeMaterial(), 'wood'));
     this.mesh.name = 'bridges'; this.mesh.castShadow = true; this.mesh.receiveShadow = true;
     this.root.add(this.mesh);
   }
@@ -209,71 +206,133 @@ export function flatNormals(pos) {
   return n;
 }
 
-// A box: centre (x, y, z), u = unit direction along (x, z), half sizes along u, across, up. Outward faces;
-// faces: bit mask of which to keep (1 bottom, 2 top, 4 back, 8 front, 16 and 32 the sides).
-export const TOP_EDGES = 2 | 4 | 8;      // planks: the top and the two edges you see riding up to them
-export function box(pos, col, c, x, y, z, ux, uz, hl, hw, hh, shade = 1, faces = 63, grade = 0) {
-  const vx = -uz, vz = ux, P = [];
-  for (const sy of [-1, 1]) for (const sv of [-1, 1]) for (const su of [-1, 1]) P.push([x + ux * hl * su + vx * hw * sv, y + hh * sy + hl * su * grade, z + uz * hl * su + vz * hw * sv]);
+// What a bridge is put together from: corners, their colour, normal and `wood` (what the shader draws on them, WOODWORK):
+// [along, across, kind]; metres, but across a deck -1 .. 1.
+export const parts = () => ({ pos: [], col: [], nrm: [], wood: [] });
+export const KIND = { TIMBER: 0, DECK: 1, STONE: 2 };
+const face = (g, P, c, shade, W, N = null) => {
+  const at = g.pos.length; for (const p of P) g.pos.push(...p);
+  g.nrm.push(...(N ? N.flat() : flatNormals(g.pos.slice(at)))); for (const w of W) { g.wood.push(...w); g.col.push(c.r * shade, c.g * shade, c.b * shade); }
+};
+const two = (q) => [q[0], q[1], q[2], q[0], q[2], q[3]];
+
+// A box: centre (x, y, z), u = unit direction along (x, z), half sizes along u, across, up. Outward faces.
+export function box(g, c, x, y, z, ux, uz, hl, hw, hh, shade = 1, kind = KIND.TIMBER, grade = 0) {
+  const vx = -uz, vz = ux, P = [], M = [];
+  for (const sy of [-1, 1]) for (const sv of [-1, 1]) for (const su of [-1, 1]) { P.push([x + ux * hl * su + vx * hw * sv, y + hh * sy + hl * su * grade, z + uz * hl * su + vz * hw * sv]); M.push([hl * su, hw * sv, hh * sy]); }
   // corners: index = (sy>0)*4 + (sv>0)*2 + (su>0); faces wound counter-clockwise from outside
-  const F = [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]];
-  const L = [0.55, 1, 0.8, 0.8, 0.7, 0.9];
-  F.forEach((q, i) => {
-    if (!(faces >> i & 1)) return;
-    for (const k of [q[0], q[1], q[2], q[0], q[2], q[3]]) pos.push(...P[k]);
-    for (let j = 0; j < 6; j++) col.push(c.r * shade * L[i], c.g * shade * L[i], c.b * shade * L[i]);
-  });
+  const F = [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]], L = [0.55, 1, 0.8, 0.8, 0.7, 0.9];
+  // stones lie in level courses: along the wall, and up it
+  F.forEach((q, i) => face(g, two(q).map((k) => P[k]), c, shade * L[i], two(q).map((k) => (kind === KIND.STONE ? [i < 2 ? M[k][0] : i < 4 ? M[k][0] + 3.1 : M[k][1], i < 2 ? M[k][1] : M[k][2], kind] : [M[k][0], M[k][1] + M[k][2], kind]))));
+}
+// A round pole from A to B, r thick, with its two sawn ends (paler). Smooth normals: SIDES flats look round.
+export const SIDES = 6;
+export function pole(g, c, A, B, r, shade = 1, ends = true) {
+  const d = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], L = Math.hypot(...d), u = d.map((v) => v / L), flat = Math.hypot(u[0], u[2]);
+  const e = flat > 1e-3 ? [-u[2] / flat, 0, u[0] / flat] : [1, 0, 0], f = [e[2] * u[1] - e[1] * u[2], e[0] * u[2] - e[2] * u[0], e[1] * u[0] - e[0] * u[1]];
+  const out = (i) => { const a = (i / SIDES) * 2 * Math.PI, C = Math.cos(a), S = Math.sin(a); return [0, 1, 2].map((k) => e[k] * C + f[k] * S); }, at = (O, n) => O.map((v, k) => v + n[k] * r);
+  for (let i = 0; i < SIDES; i++) {
+    const n = out(i), m = out(i + 1), w = i * r, v = (i + 1) * r;
+    face(g, two([at(A, n), at(A, m), at(B, m), at(B, n)]), c, shade, two([[0, w, 0], [0, v, 0], [L, v, 0], [L, w, 0]]), two([n, m, m, n]));
+    if (ends && i > 0 && i < SIDES - 1) { const o = out(0); face(g, [at(A, o), at(A, m), at(A, n)], c, shade * 1.5, [[0, 0, 0], [0, 0, 0], [0, 0, 0]]); face(g, [at(B, o), at(B, n), at(B, m)], c, shade * 1.5, [[0, 0, 0], [0, 0, 0], [0, 0, 0]]); }
+  }
+}
+// Boards laid side by side along a line: row(i) = { x, y, z, a } its middle and metres along, for i = 0 .. n; half as wide as
+// hw, THICK. The boards, their gaps and ends are drawn by the shader: as separate boxes the gaps, 2.5 cm wide, made a comb of
+// flickering stripes a few metres off.
+export const THICK = 0.05;
+export function boards(g, c, row, n, ux, uz, hw) {
+  const vx = -uz, vz = ux, K = KIND.DECK, at = (r, s, dy = 0) => [r.x + vx * hw * s, r.y + dy, r.z + vz * hw * s];
+  for (let i = 0; i < n; i++) {
+    const p = row(i), q = row(i + 1);
+    face(g, two([at(p, -1), at(p, 1), at(q, 1), at(q, -1)]), c, 1, two([[p.a, -1, K], [p.a, 1, K], [q.a, 1, K], [q.a, -1, K]]));
+    face(g, two([at(p, 1, -THICK), at(p, -1, -THICK), at(q, -1, -THICK), at(q, 1, -THICK)]), c, 0.45, two([[p.a, 1, K], [p.a, -1, K], [q.a, -1, K], [q.a, 1, K]]));
+    for (const s of [-1, 1]) { const Q = [at(p, s, -THICK), at(p, s), at(q, s), at(q, s, -THICK)], W = [[p.a, s, K], [p.a, s, K], [q.a, s, K], [q.a, s, K]]; face(g, two(s < 0 ? Q : Q.reverse()), c, 0.75, two(s < 0 ? W : W.reverse())); }
+  }
 }
 
-const WOOD = new THREE.Color('#8a6a4a'), BEAM = new THREE.Color('#4f3a28'), RAIL = new THREE.Color('#7a5a3e'), STONE = new THREE.Color('#8c8a84');
+// What the shader draws on it. STEP: a board and its gap; GAP: the share of it the gap is; COURSE: m high a row of stones,
+// LONG: m a stone; MUD: how much of the way riders' tyres have browned the middle.
+export const WOODWORK = { STEP: BRIDGE.PLANK + BRIDGE.GAP, GAP: BRIDGE.GAP / (BRIDGE.PLANK + BRIDGE.GAP), COURSE: 0.21, LONG: 0.42, JOINT: 0.09, MUD: 0.45, SOIL: [0.13, 0.085, 0.05], MOSS: [0.1, 0.13, 0.05] };
+// the share of a pixel w wide (in boards) at x that is gap (JS twin of the shader's line): exact at any distance, so it never flickers
+export const gapShare = (x, w, G = WOODWORK.GAP) => { const I = (v) => Math.floor(v) * G + Math.min(v - Math.floor(v), G); return (I(x + w / 2) - I(x - w / 2)) / w; };
+export function bridgeMaterial() {
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true }), f2 = (v) => v.toFixed(3), W = WOODWORK, v3 = (v) => `vec3(${v.map(f2).join(', ')})`;
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 wood;\nvarying vec3 vWood;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWood = wood;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+      varying vec3 vWood;
+      float bh(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
+      float bn(vec2 p) { vec2 i = floor(p), f = p - i; f = f * f * (3.0 - 2.0 * f); return mix(mix(bh(i), bh(i + vec2(1, 0)), f.x), mix(bh(i + vec2(0, 1)), bh(i + vec2(1, 1)), f.x), f.y); }
+      vec2 gapI(vec2 v) { vec2 i = floor(v); return i * ${f2(W.GAP)} + min(v - i, ${f2(W.GAP)}); }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+      {
+        vec2 q = vWood.xy; vec2 pw = max(fwidth(q), vec2(1e-4));
+        if (vWood.z > 1.5) {
+          // stones laid dry, each its own grey, dark joints between them, moss in the joints
+          float row = floor(q.y / ${f2(W.COURSE)}), h = bh(vec2(row, 7.0)), sx = q.x / ${f2(W.LONG)} * (0.75 + 0.6 * h) + h * 9.0 + (bn(q * 7.0) - 0.5) * 0.16, col = floor(sx);
+          vec2 f = abs(vec2(sx - col, q.y / ${f2(W.COURSE)} + (bn(q.yx * 7.0 + 3.0) - 0.5) * 0.2 - row) - 0.5), e = pw / vec2(${f2(W.LONG)}, ${f2(W.COURSE)});
+          float joint = max(smoothstep(0.5 - ${f2(W.JOINT)} * 0.5 - e.x, 0.5, f.x), smoothstep(0.5 - ${f2(W.JOINT)} - e.y, 0.5, f.y));
+          diffuseColor.rgb *= 0.62 + 0.5 * bh(vec2(col, row)) + 0.3 * (bn(q * 23.0) - 0.5);
+          diffuseColor.rgb = mix(diffuseColor.rgb, ${v3(W.MOSS)} * 0.35, joint * 0.85);
+        } else {
+          float deck = step(0.5, vWood.z), x = q.x / ${f2(W.STEP)}, w = pw.x / ${f2(W.STEP)}, i = floor(x), near = clamp(1.5 - 2.0 * w, 0.0, 1.0) * deck, own = bh(vec2(i, 3.0));
+          // the grain runs along a pole, and across the deck along each board
+          vec2 gr = deck > 0.5 ? vec2(q.y * 1.3 + own * 31.0, q.x * 62.0) : vec2(q.x * 1.9, q.y * 48.0); float gw = deck > 0.5 ? pw.x * 62.0 : pw.y * 48.0;
+          float grain = (bn(gr) - 0.5) * clamp(1.4 - gw, 0.0, 1.0) + (bn(gr * vec2(1.7, 0.23)) - 0.5) * 0.8;
+          diffuseColor.rgb *= 1.0 + 0.42 * grain + 0.42 * near * (own - 0.5);
+          // silvered by the weather, some boards more than others
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1))) * vec3(1.08, 1.04, 1.0), 0.28 + 0.3 * near * bh(vec2(i, 11.0)));
+          if (deck > 0.5) {
+            float mud = (1.0 - smoothstep(0.15, 0.75, abs(q.y) + (bn(vec2(q.x * 1.7, q.y * 2.0)) - 0.5) * 0.7)) * (0.6 + 0.8 * bn(vec2(q.x * 9.0, q.y * 11.0)));
+            diffuseColor.rgb = mix(diffuseColor.rgb, ${v3(W.SOIL)}, ${f2(W.MUD)} * clamp(mud, 0.0, 1.0));
+            vec2 g = gapI(vec2(x + 0.5 * w, x - 0.5 * w)); diffuseColor.rgb *= 1.0 - 0.88 * (g.x - g.y) / w;
+          }
+        }
+      }`);
+  };
+  m.customProgramCacheKey = () => 'dirtline-bridge1';
+  return m;
+}
+
+const WOOD = new THREE.Color('#9c7f60'), BEAM = new THREE.Color('#4f3a28'), RAIL = new THREE.Color('#93745a'), STONE = new THREE.Color('#8c8a84');
 // beams and rails follow the deck in 1 m pieces when it arches, in one piece when it's straight
 export const pieces = (b) => (b.arch > 0.01 ? Math.max(2, Math.ceil(b.L / 1)) : 1);
+// a ramp is so many pieces, and its foot goes SINK m into the trail: level with it, the two would flicker through each other
+export const RAMPS = 4, SINK = 0.06;
 const rnd = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
-export function bridgeMesh(b, ground, pos, col, base = ground) {
-  const ux = (b.x1 - b.x0) / b.L, uz = (b.z1 - b.z0) / b.L, vx = -uz, vz = ux;
+export function bridgeMesh(b, ground, base = ground) {
+  const g = parts(), ux = (b.x1 - b.x0) / b.L, uz = (b.z1 - b.z0) / b.L, vx = -uz, vz = ux, m = pieces(b);
   const P = (t, s) => [b.x0 + ux * t * b.L + vx * s, b.z0 + uz * t * b.L + vz * s];
-  // planks across the deck, each its own shade, gaps between them
-  const step = BRIDGE.PLANK + BRIDGE.GAP, n = Math.max(1, Math.floor(b.L / step));
-  for (let i = 0; i < n; i++) {
-    const t = (i + 0.5) / n, [x, z] = P(t, 0);
-    box(pos, col, WOOD, x, deckY(b, t) - 0.025, z, ux, uz, BRIDGE.PLANK / 2, b.hw, 0.025, 0.8 + 0.35 * rnd(i + b.cx), TOP_EDGES, deckGrade(b, t));
-  }
-  // approach ramps: boards from the trail up to the deck, the same curve the wheels follow (Bridges.at)
+  // the deck, and the approach ramps: boards from the trail up to it, the same curve the wheels follow (Bridges.at)
+  const deck = (i) => { const [x, z] = P(i / m, 0); return { x, y: deckY(b, i / m), z, a: i / m * b.L }; };
+  boards(g, WOOD, deck, m, ux, uz, b.hw);
   for (const end of [0, 1]) {
-    const e = end ? b.yb : b.ya, r = Math.max(2, Math.round(BRIDGE.RAMP / step));
-    for (let i = 0; i < r; i++) {
-      const d = (i + 0.5) / r * BRIDGE.RAMP, t = end ? 1 + d / b.L : -d / b.L, [x, z] = P(t, 0);
-      const at = (d) => { const [x, z] = P(end ? 1 + d / b.L : -d / b.L, 0), g = base(x, z) ?? e - BRIDGE.DECK, k = d / BRIDGE.RAMP; return Math.max(g, e + (g - e) * k * k * (3 - 2 * k)); };
-      const y = at(d), up = (at(d + 0.05) - at(d - 0.05)) / 0.1 * (end ? 1 : -1);
-      box(pos, col, WOOD, x, y - 0.025, z, ux, uz, BRIDGE.RAMP / r / 2 - BRIDGE.GAP / 2, b.hw - 0.1, 0.025, 0.7 + 0.3 * rnd(i * 7 + end + b.cx), TOP_EDGES, up);
-    }
+    const e = end ? b.yb : b.ya, ramp = (i) => {
+      const k = i / RAMPS, d = k * BRIDGE.RAMP, [x, z] = P(end ? 1 + d / b.L : -d / b.L, 0), f = base(x, z) ?? e - BRIDGE.DECK;
+      return { x, y: Math.max(f, e + (f - e) * k * k * (3 - 2 * k)) - SINK * k * k * k, z, a: end ? b.L + d : -d };
+    };
+    boards(g, WOOD, end ? ramp : (i) => ramp(RAMPS - i), RAMPS, ux, uz, b.hw - 0.1);
   }
   // stringers under the planks, following the deck (and its arch)
-  const m = pieces(b);
   for (let i = 0; i < m; i++) {
     const t = (i + 0.5) / m;
-    for (const s of [-(b.hw - 0.25), b.hw - 0.25]) { const [x, z] = P(t, s); box(pos, col, BEAM, x, deckY(b, t) - 0.05 - 0.14, z, ux, uz, b.L / m / 2 + 0.01, 0.08, 0.14, 1, 63, deckGrade(b, t)); }
+    for (const s of [-(b.hw - 0.25), b.hw - 0.25]) { const [x, z] = P(t, s); box(g, BEAM, x, deckY(b, t) - THICK - 0.14, z, ux, uz, b.L / m / 2 + 0.01, 0.08, 0.14, 1, KIND.TIMBER, deckGrade(b, t)); }
   }
   // stone abutments at the banks, down into the ground
   for (const t of [0.04, 0.96]) {
-    const [x, z] = P(t, 0), g = ground(x, z) ?? deckY(b, t) - 0.6, top = deckY(b, t) - 0.33, bot = Math.min(g, top) - 0.4;
-    box(pos, col, STONE, x, (top + bot) / 2, z, ux, uz, 0.35, b.hw + 0.12, Math.max(0.05, (top - bot) / 2), 0.9 + 0.2 * rnd(b.cz + t));
+    const [x, z] = P(t, 0), f = ground(x, z) ?? deckY(b, t) - 0.6, top = deckY(b, t) - 0.33, bot = Math.min(f, top) - 0.4;
+    box(g, STONE, x, (top + bot) / 2, z, ux, uz, 0.35, b.hw + 0.12, Math.max(0.05, (top - bot) / 2), 0.9 + 0.2 * rnd(b.cz + t), KIND.STONE);
   }
+  // a line of poles along the deck, s across and h up, one a piece of it
+  const line = (s, h, r) => { for (let i = 0; i < m; i++) { const [A, B] = [i / m, (i + 1) / m].map((t) => { const [x, z] = P(t, s); return [x, deckY(b, t) + h, z]; }); pole(g, RAIL, A, B, r, 0.9 + 0.2 * rnd(s + h + b.cx), i === 0 || i === m - 1); } };
   if (b.L >= BRIDGE.RAIL_LEN || b.river) {
     // handrails: posts every ~1.5 m, a top rail and a mid rail, both sides
     const k = Math.max(2, Math.round(b.L / 1.5));
     for (const s of [-b.hw + 0.05, b.hw - 0.05]) {
-      for (let i = 0; i <= k; i++) { const t = i / k, [x, z] = P(t, s); box(pos, col, BEAM, x, deckY(b, t) + 0.5, z, ux, uz, 0.05, 0.05, 0.5); }
-      for (let i = 0; i < m; i++) {
-        const t = (i + 0.5) / m, [x, z] = P(t, s);
-        for (const hgt of [0.97, 0.5]) box(pos, col, RAIL, x, deckY(b, t) + hgt, z, ux, uz, b.L / m / 2 + 0.01, 0.04, 0.035, 1, 63, deckGrade(b, t));
-      }
+      for (let i = 0; i <= k; i++) { const t = i / k, [x, z] = P(t, s), y = deckY(b, t); pole(g, BEAM, [x, y - THICK, z], [x, y + 1.03, z], 0.06, 1 + 0.4 * rnd(i + s)); }
+      line(s, 0.95, 0.045); line(s, 0.5, 0.038);
     }
-  } else {
-    // wheel guards: a low log along each edge
-    for (let i = 0; i < m; i++) {
-      const t = (i + 0.5) / m;
-      for (const s of [-b.hw + 0.07, b.hw - 0.07]) { const [x, z] = P(t, s); box(pos, col, RAIL, x, deckY(b, t) + 0.06, z, ux, uz, b.L / m / 2 + 0.01, 0.07, 0.06, 1, 63, deckGrade(b, t)); }
-    }
-  }
+  } else for (const s of [-b.hw + 0.08, b.hw - 0.08]) line(s, 0.07, 0.085);   // wheel guards: a low log along each edge
+  return g;
 }
