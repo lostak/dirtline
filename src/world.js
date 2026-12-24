@@ -245,9 +245,9 @@ export function treeGeometries(pines = CONIFER.pine) {
 function spruceGeometries() {
   if (treeGeos) return treeGeos;
   return (treeGeos = {
-    coniferHero: spruce(11, 8, 7, 6, 4), broadHero: leafyTree(11, { trunkSides: 5 }),
-    conifer: spruce(8, 6, 0, 4, 3), broad: leafyTree(10, { lobes: 3, size: 1.25, trunkSides: 3, limbs: false }),
-    coniferLo: spruce(5, 5, 0, 0, 3), broadLo: leafyTree(8, { lobes: 1, size: 1.6, trunkSides: 0, limbs: false }),
+    coniferHero: spruce(11, 8, 7, 6, 4, 3, 0.54), broadHero: leafyTree(11, { trunkSides: 5 }),
+    conifer: spruce(0, 6, 0, 4, 0, 2), broad: leafyTree(10, { lobes: 3, size: 1.25, trunkSides: 3, limbs: false }),
+    coniferLo: spruce(0, 5, 0, 0, 0, 2), broadLo: leafyTree(8, { lobes: 1, size: 1.6, trunkSides: 0, limbs: false }),
     coniferFar: farConifer(), broadFar: leafyTree(0, { lobes: 1, trunkSides: 0, limbs: false }),
   });
 }
@@ -316,7 +316,7 @@ export function treeMaterial(edge = null, smooth = false) {
         #include <opaque_fragment>`);
     leafLight(sh);
   };
-  m.customProgramCacheKey = () => (edge ? 'dirtline-tree10-edge' : 'dirtline-tree10');
+  m.customProgramCacheKey = () => (edge ? 'dirtline-tree11-edge' : 'dirtline-tree11');
   return m;
 }
 
@@ -551,7 +551,7 @@ export class World {
   chooseConifer(t) {
     if (this.conifer) return;
     const b = t.bounds || (t.bounds = this.tileBounds(t)), o = this.terrain.has(0, 0) ? [0, 0] : [(b[0] + b[1]) / 2, (b[2] + b[3]) / 2];
-    this.pines = pinesAt(this.frame.lat0, this.frame.lon0, this.terrain.ground(...o)); CONIFER.pine = !!this.pines; this.conifer = CONIFER.pine ? 'pine' : 'spruce';
+    this.pines = pinesAt(this.frame.lat0, this.frame.lon0, this.terrain.ground(...o)); CONIFER.pine = !!this.pines; this.conifer = CONIFER.pine ? 'pine' : 'spruce'; foliageTexture();
     const G = treeGeometries(); if (this.forest) { this.forest.meshes[0].geometry = G.coniferHero; this.forest.meshes[2].geometry = G.conifer; }
   }
   // the share of broadleaf trees at (x, z), y m up: by region and height, and where the photo shows bare hardwoods, all but a few;
