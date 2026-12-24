@@ -39,6 +39,11 @@ export const seasonSnow = (season, lat, lon, y, d, depth) => (season === 'winter
 // ---------- GLSL (wetP.w: how much snow lies, 0 .. 1) ----------
 const f = (v) => v.toFixed(3), v3 = (a) => `vec3(${a.map(f).join(', ')})`;
 export const SNOW_WHITE = v3(SNOW.WHITE);
+// nobody rides bare-legged in the snow: where a rider's or a spectator's legs are skin (the only thing so much redder than blue
+// down there), they wear tights. c: the colour, on: a condition for it to be a leg
+export const TIGHTS = { COLOR: [0.034, 0.037, 0.046], SKIN: [1.5, 2.1] };
+export const tightsOver = ([r, , b], snow) => snow * ss(...TIGHTS.SKIN, r / Math.max(b, 0.001));
+export const LEG_WARM = (c, on = '1.0') => `${c} = mix(${c}, ${v3(TIGHTS.COLOR)}, wetP.w * ${on} * smoothstep(${TIGHTS.SKIN.map(f).join(', ')}, ${c}.r / max(${c}.b, 0.001)));`;
 // the ground and the land far off (src/world.js groundMaterial): after its albedo is known. wn: its normal, dn: its grain, camD: m away
 export const SNOW_GROUND = `
         if (wetP.w > 0.0) {

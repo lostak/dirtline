@@ -28,7 +28,7 @@ export class Dust {
     this.n = n; this.i = 0; this.water = water; this.wet = false;
     this.pos = new Float32Array(n * 3); this.vel = new Float32Array(n * 3); this.life = new Float32Array(n);
     this.alpha = new Float32Array(n); this.puff = new Float32Array(n * 3);   // puff: its own shape (0..1), how thick, how lit
-    this.grav = 0.6; this.decay = 0.9; this.up = 1; this.kind = null; this.lightAt = null;
+    this.grav = 0.6; this.decay = 0.9; this.up = 1; this.kind = null; this.lightAt = null; this.round = 0.4;
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
     g.setAttribute('alpha', new THREE.BufferAttribute(this.alpha, 1));
@@ -36,16 +36,16 @@ export class Dust {
     const f = (v) => v.toFixed(3);
     const m = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false,
-      uniforms: { color: { value: new THREE.Color('#b59873') }, high: { value: 720 }, level: { value: 1 }, clod: { value: 0 }, sheet: { value: 0 }, soil: SOIL_U },
+      uniforms: { color: { value: new THREE.Color('#b59873') }, high: { value: 720 }, level: { value: 1 }, clod: { value: 0 }, sheet: { value: 0 }, scale: { value: 1 }, pure: { value: 0 }, soil: SOIL_U },
       // high: the picture's height in pixels, so a puff is its size in metres on every screen
-      vertexShader: `attribute float alpha; attribute vec3 puff; uniform float high, clod, sheet; varying float vA; varying vec3 vP; varying float vClod;
+      vertexShader: `attribute float alpha; attribute vec3 puff; uniform float high, clod, sheet, scale; varying float vA; varying vec3 vP; varying float vClod;
         void main() { vA = alpha; vP = puff; vClod = sheet > 0.5 ? step(0.5, puff.x) : clod; vec4 mv = modelViewMatrix * vec4(position, 1.0); float z = max(-mv.z, 0.05);
-          float size = mix(mix(${f(PUFF.SIZE[0])}, ${f(PUFF.SIZE[1])}, 1.0 - alpha) * (0.7 + 0.6 * puff.x), ${f(PUFF.CLOD)} * (0.6 + 0.8 * puff.x), clod);
+          float size = mix(mix(${f(PUFF.SIZE[0])}, ${f(PUFF.SIZE[1])}, 1.0 - alpha) * (0.7 + 0.6 * puff.x) * scale, ${f(PUFF.CLOD)} * (0.6 + 0.8 * puff.x), clod);
           if (sheet > 0.5) size = vClod > 0.5 ? ${f(PUFF.DROP)} * (0.6 + 0.8 * fract(puff.x * 7.0)) : mix(${f(PUFF.SHEET[0])}, ${f(PUFF.SHEET[1])}, sqrt(1.0 - alpha)) * (0.6 + 1.2 * puff.x);
           // (thinned right in front of the eye, where one puff would fill the screen)
           vP.y *= mix(smoothstep(${f(PUFF.NEAR[0])}, ${f(PUFF.NEAR[1])}, z), 1.0, vClod);
           gl_PointSize = alpha <= 0.0 || vP.y <= 0.0 ? 0.0 : min(size * projectionMatrix[1][1] * high * 0.5 / z, 300.0); gl_Position = projectionMatrix * mv; }`,
-      fragmentShader: `uniform vec3 color, soil; uniform float level, clod, sheet; varying float vA; varying vec3 vP; varying float vClod;
+      fragmentShader: `uniform vec3 color, soil; uniform float level, clod, sheet, pure; varying float vA; varying vec3 vP; varying float vClod;
         float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
         void main() {
@@ -58,7 +58,7 @@ export class Dust {
           if (sheet > 0.5 && vClod < 0.5) a = cloud * smoothstep(0.42, 0.62, n(q * vec2(4.0, 13.0) + vP.x * 53.0) * 0.6 + w * 0.4) * vA * ${f(PUFF.THIN)};
           if (a < 0.004) discard;
           // the dirt's own colour, a little paler for being dry and in the air; lighter on top where the sky lights it
-          gl_FragColor = vec4(min(color * mix(vec3(1.0), soil, ${f(PUFF.SOIL)} * (1.0 - 0.7 * sheet)), vec3(1.0)) * ${f(PUFF.TONE)} * level * vP.z * (0.88 - 0.4 * c.y), a);
+          gl_FragColor = vec4(min(color * mix(vec3(1.0), soil, ${f(PUFF.SOIL)} * (1.0 - 0.7 * sheet) * (1.0 - pure)), vec3(1.0)) * ${f(PUFF.TONE)} * level * vP.z * (0.88 - 0.4 * c.y), a);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
@@ -69,9 +69,11 @@ export class Dust {
     this.points.onBeforeRender = (r) => { const t = r.getRenderTarget(); m.uniforms.high.value = t ? t.height : r.getDrawingBufferSize(size).y; };
     scene.add(this.points);
   }
+  // (size: times a puff of dust; tight: m round the spot it starts in; pure: none of the local dirt's colour in it)
   // k: { color, grav, life, clod } (src/rain.js DUST or MUD): dry trails puff dust; wet ones flick mud that drops fast
   setKind(k) {
     if (this.kind === k) return;
+    const U = this.points.material.uniforms; U.scale.value = k.size || 1; U.pure.value = k.pure ? 1 : 0; this.round = k.tight || 0.4;
     this.kind = k; this.grav = k.grav; this.decay = k.life; this.up = k.up; this.points.material.uniforms.color.value.set(k.color); this.points.material.uniforms.clod.value = k.clod ? 1 : 0; this.points.material.uniforms.sheet.value = k.sheet ? 1 : 0;
   }
   // how much light there is to see it by (1 by day; the scene's light level at night: no glowing dust in the dark)
@@ -81,7 +83,7 @@ export class Dust {
     const lit = count > 0 && this.lightAt ? this.lightAt(x, y, z) : 1;
     for (let k = 0; k < count; k++) {
       const i = this.i; this.i = (this.i + 1) % this.n;
-      this.pos[i * 3] = x + (Math.random() - 0.5) * 0.4; this.pos[i * 3 + 1] = y + 0.1; this.pos[i * 3 + 2] = z + (Math.random() - 0.5) * 0.4;
+      this.pos[i * 3] = x + (Math.random() - 0.5) * this.round; this.pos[i * 3 + 1] = y + 0.1; this.pos[i * 3 + 2] = z + (Math.random() - 0.5) * this.round;
       this.vel[i * 3] = (Math.random() - 0.5) * 2 * spread + vx; this.vel[i * 3 + 1] = Math.random() * 1.5 * up * this.up; this.vel[i * 3 + 2] = (Math.random() - 0.5) * 2 * spread + vz;
       this.puff[i * 3] = Math.random(); this.puff[i * 3 + 1] = thick; this.puff[i * 3 + 2] = lit;
       this.life[i] = 1;

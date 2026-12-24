@@ -1,7 +1,7 @@
 // The bike (bikeparts.js) and rider (body.js), posed every frame from the physics state.
 import { flyPose, tail } from './airpose.js';
 import * as THREE from '../vendor/three.module.min.js';
-import { V, ik, UNSEEN, buildBody, wearHollows, bodyParts, isBodyGeo, headParts, ARM, THIGH, SHIN, ANKLE as ANKLE_AT, HEEL_DROP, BONES } from './body.js';
+import { V, ik, UNSEEN, buildBody, wearHollows, wearTights, bodyParts, isBodyGeo, headParts, ARM, THIGH, SHIN, ANKLE as ANKLE_AT, HEEL_DROP, BONES } from './body.js';
 import { HIP, SHOULDER, HEAD as HEAD_AT, ELBOW, HAND, KNEE, ANKLE } from './fall.js';
 import { FOOT } from './legs.js';
 import { newGrime, wearGrime } from './grime.js';
@@ -57,7 +57,7 @@ export function buildRider({ frameColor = '#ff6a1a', jersey = '#1f6feb', helmet:
   const body = new THREE.Group(); swing.add(body);
   const two = { vertexColors: true };
   const jerseyM = plain(jersey, { roughness: 0.78, metalness: 0, ...two }), pantsM = plain('#2f343d', { roughness: 0.82, metalness: 0, ...two }), gearM = M('#ffffff', { roughness: 0.7, metalness: 0, ...two });
-  const cloth = newCloth(); wearCloth(jerseyM, cloth, true); wearCloth(pantsM, cloth); dirty(jerseyM, true); dirty(pantsM); for (const m of [jerseyM, pantsM, gearM]) wearHollows(m);   // folds, and the wind in them
+  const cloth = newCloth(); wearCloth(jerseyM, cloth, true); wearCloth(pantsM, cloth); dirty(jerseyM, true); dirty(pantsM); for (const m of [jerseyM, pantsM, gearM]) wearHollows(m); wearTights(gearM);   // folds, and the wind in them
   const skin = buildBody(BIND, { jersey: jerseyM, pants: pantsM, gear: gearM });
   const head = new THREE.Group(), H = headParts();
   const helmetM = M(helmetColor, helmetMetal ? { metalness: 0.85, roughness: 0.2, ...two } : { roughness: 0.32, ...two });

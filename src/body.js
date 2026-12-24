@@ -4,6 +4,8 @@
 // model.js works out where the joints are (landmarks) and calls pose().
 import * as THREE from '../vendor/three.module.min.js';
 import { PURE } from './cloth.js';
+import { WET_U } from './rain.js';
+import { LEG_WARM } from './winter.js';
 
 export const V = (x, y, z) => new THREE.Vector3(x, y, z);
 export const ARM = 0.31, THIGH = 0.44, SHIN = 0.42;
@@ -270,6 +272,17 @@ export function wearHollows(m) {
       reflectedLight.indirectDiffuse *= vHollow; reflectedLight.indirectSpecular *= vHollow; { float sunny = mix(1.0, vHollow, ${HOLLOW.SUN.toFixed(2)}); reflectedLight.directDiffuse *= sunny; reflectedLight.directSpecular *= sunny; }`);
   };
   m.customProgramCacheKey = () => key + '-hollow1';
+  return m;
+}
+
+// the shins' bare skin becomes tights where snow lies (src/winter.js)
+export function wearTights(m) {
+  const own = m.onBeforeCompile, key = m.customProgramCacheKey();
+  m.onBeforeCompile = (sh, r) => {
+    own.call(m, sh, r); sh.uniforms.wetP = WET_U;
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec4 wetP;').replace('#include <color_fragment>', `{ vec3 leg = vColor.rgb; ${LEG_WARM('leg')} diffuseColor.rgb *= leg; }`);
+  };
+  m.customProgramCacheKey = () => key + '-tights1';
   return m;
 }
 

@@ -9,6 +9,7 @@ import { supabaseClient } from './net/client.js';
 import { SUPABASE_URL, deviceId } from './online.js';
 import { getDirty, fallDirty, getSnowy } from './grime.js';
 import { WET } from './rain.js';
+import { BREATH } from './breath.js';
 import { buildRider, disposeRider, poseRider, jointsOf, poseFallen } from './model.js';
 import { Fall } from './fall.js';
 import { hang, HANG } from './lifts.js';
@@ -187,6 +188,7 @@ export class Together {
       u.posed = true; if (!s.lift && !s.crashed) getDirty(u.grime.value, s.air ? 0 : s.speed * dt, {}, WET[0], WET[3]);
       if (WET[3] > 0 || u.grime.value[3] > 0) { if (s.crashed && !u.fellSnow) fallDirty(u.grime.value, WET[0], WET[3]); u.fellSnow = !!s.crashed; getSnowy(u.grime.value, dt, { speed: s.speed }, WET[3], WET[1]); }
       if (o) hang(m.userData, seat.P.kind, seat.seat);
+      if (this.h.breath && !s.crashed && r.d < BREATH.FAR) this.h.breath(m, s.yaw, s.speed, dt);
       this.dirt(m, r, s, dt);
       // name tag
       let tag = this.tags.get(r.id);
