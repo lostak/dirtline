@@ -21,6 +21,7 @@ import { kinAt, birchAt, aspenShare, fernsAt, fernShare, bloomsAt, setBlooms } f
 import { leafLight } from './leaflight.js';
 import { creekMaterial } from './creek.js';
 import { BASIN, digTile } from './basin.js';
+import { SLAB, SLAB_U, SLAB_HUE, SLAB_PARS, SLAB_MAP, SLAB_TRAIL, setSlabs, slabsAt, slabAt } from './slab.js';
 import { Water, WATER, waterFromTile, tilesAround as waterTiles, SEA_GLSL } from './water.js';
 import { Buildings, buildingsFromTile } from './buildings.js';
 import { Bridges, planBridges, inTheWay, onRoads, BRIDGE, parts, timberMesh, bridgeMaterial } from './bridges.js';
@@ -133,11 +134,11 @@ export function groundMaterial(hole, cover = false, sea = null) {
   m.onBeforeCompile = (sh) => {
     sh.uniforms.detailMap = { value: detailTexture() }; sh.uniforms.swardMap = { value: swardTexture() }; sh.uniforms.ribsMap = { value: ribsTexture() };
     sh.uniforms.hole = hole || { value: new THREE.Vector4(1, 1, -1, -1) };
-    sh.uniforms.wetP = WET_U; sh.uniforms.meadowK = MEADOW_U; sh.uniforms.earthK = EARTH_U; if (sea) { sh.uniforms.uHorizon = sea.horizon; sh.uniforms.uZenith = sea.zenith; }
+    sh.uniforms.wetP = WET_U; sh.uniforms.meadowK = MEADOW_U; sh.uniforms.earthK = EARTH_U; sh.uniforms.slabK = SLAB_U; sh.uniforms.slabHue = SLAB_HUE; sh.uniforms.rockMap = { value: rockTexture() }; if (sea) { sh.uniforms.uHorizon = sea.horizon; sh.uniforms.uZenith = sea.zenith; }
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWorldP = (modelMatrix * vec4(transformed, 1.0)).xyz;')
       .replace('#include <project_vertex>', '#include <project_vertex>' + SINK_GLSL);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;\nuniform sampler2D detailMap;\nuniform sampler2D swardMap, ribsMap;\nuniform vec4 hole;\n' + (sea ? 'uniform vec3 uHorizon, uZenith;\n' + SEA_GLSL : '') + photoGlsl() + WET_PARS + COVER_PARS + CLIFF_PARS)
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;\nuniform sampler2D detailMap;\nuniform sampler2D swardMap, ribsMap, rockMap;\nuniform vec4 hole;\n' + (sea ? 'uniform vec3 uHorizon, uZenith;\n' + SEA_GLSL : '') + photoGlsl() + WET_PARS + SLAB_PARS + COVER_PARS + CLIFF_PARS)
       // only the land with a hole in it may contain a discard: without one the GPU tests depth before shading, so
       // riding ground behind a tree costs nothing
       .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>' + (hole ? '\nif (vWorldP.x > hole.x && vWorldP.x < hole.z && vWorldP.z > hole.y && vWorldP.z < hole.w) discard;' : ''))
@@ -165,7 +166,7 @@ export function groundMaterial(hole, cover = false, sea = null) {
         ${COVER_MAP}
         ${HILL_MAP}
         ${RIBS_MAP}
-        ${LITTER_MAP}
+        ${LITTER_MAP}${SLAB_MAP}
         ${CLIFF_MAP}
         // everything above works on the photo's own colours; turn them into the albedo that renders as the photo
         diffuseColor.rgb = photoTrue(diffuseColor.rgb);
@@ -177,7 +178,7 @@ export function groundMaterial(hole, cover = false, sea = null) {
       .replace('#include <lights_fragment_begin>', () => groundLights(THREE.ShaderChunk.lights_fragment_begin))
       .replace('#include <opaque_fragment>', WET_SKY + WET_SHEEN + (sea ? '\nif (atSea) outgoingLight = farSea(normalize(cameraPosition - vWorldP).y, uHorizon, uZenith);\n' : '') + '#include <opaque_fragment>');
   };
-  m.customProgramCacheKey = () => 'dirtline-ground19' + (cover ? '-cover' : '') + (hole ? '-hole' : '') + (sea ? '-sea' + sea.level : '');
+  m.customProgramCacheKey = () => 'dirtline-ground20' + (cover ? '-cover' : '') + (hole ? '-hole' : '') + (sea ? '-sea' + sea.level : '');
   return m;
 }
 
@@ -422,13 +423,13 @@ export const TURF_U = { value: 1 };   // how much turf there is to it: 1 in gree
 export function trailMaterial() {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.wetP = WET_U; sh.uniforms.soilK = SOIL_U; sh.uniforms.turfy = TURF_U; sh.uniforms.swardMap = { value: swardTexture() };
+    sh.uniforms.wetP = WET_U; sh.uniforms.soilK = SOIL_U; sh.uniforms.turfy = TURF_U; sh.uniforms.slabK = SLAB_U; sh.uniforms.slabHue = SLAB_HUE; sh.uniforms.swardMap = { value: swardTexture() };
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 trl;\nattribute vec2 way;\nvarying vec3 vTrl;\nvarying vec2 vTg;\nvarying vec2 vWay;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTrl = trl; vWay = way; vTg = (modelMatrix * vec4(transformed, 1.0)).xz;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
         varying vec3 vTrl; varying vec2 vTg; varying vec2 vWay; uniform vec3 soilK; uniform float turfy; uniform sampler2D swardMap;
         float tPud = 0.0, wetFlat = 1.0; vec2 tQ = vec2(0.0);
-        ${WET_PARS}${PUDDLE_PARS}
+        ${WET_PARS}${PUDDLE_PARS}${SLAB_PARS}
         float th(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float tn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
           return mix(mix(th(i), th(i + vec2(1, 0)), f.x), mix(th(i + vec2(0, 1)), th(i + vec2(1, 1)), f.x), f.y); }`)
@@ -479,6 +480,7 @@ export function trailMaterial() {
           tPud = wetP.x * smoothstep(${RAIN.PUDDLE.SHORE.toFixed(3)} - shoreW, ${RAIN.PUDDLE.SHORE.toFixed(3)} + shoreW, lvl) * (1.0 - smoothstep(0.75, 1.0, edge));
           diffuseColor.rgb *= 1.0 - wetP.x * ${RAIN.PUDDLE.SOAK.toFixed(2)} * smoothstep(${(RAIN.PUDDLE.SHORE - RAIN.PUDDLE.RIM).toFixed(3)}, ${RAIN.PUDDLE.SHORE.toFixed(3)}, lvl);   // soaked round it
           }
+          ${SLAB_TRAIL.replace('vSeen', 'vViewPosition')}
           ${SNOW_TRAIL}
           tQ = q;
         }`)
@@ -503,7 +505,7 @@ export function trailMaterial() {
         #include <opaque_fragment>`);
     slender(sh, SLENDER.TRAIL);
   };
-  m.customProgramCacheKey = () => 'dirtline-trail14';
+  m.customProgramCacheKey = () => 'dirtline-trail15';
   return m;
 }
 
@@ -712,7 +714,13 @@ export class World {
   }
   // m of lake water over the ground at (x, z); 0 off the lakes, on bridges, and when they are frozen
   deepAt(x, z) { if (WET[3] > ICE.BEARS) return 0; const l = this.water.lakeAt(x, z); return l ? Math.max(0, l.level + WATER.LIFT - this.terrain.height(x, z)) : 0; }
+  // bare rock at (x, z), 0 .. 1 (src/slab.js); none under snow, a built jump or a road, or in the woods
+  bareRock(x, z) { return SLAB_U.value[0] > 1 || WET[3] > 0.5 || (this.features && this.features.height(x, z) > 0.02) || this.roads.at(x, z) ? 0 : slabAt(x, z, woodsRound((a, b) => this.canopyAt(a, b), x, z) || 0); }
   surface(x, z) {
+    const s = this.under(x, z); if (s.deep !== undefined || s.road) return s;
+    return !(s.trail && s.trail.kind === 'track') && this.bareRock(x, z) > 0.5 ? { ...s, slab: true, paved: true, grip: SLAB.GRIP[SLAB_U.value[1] ? 'GRANITE' : 'SAND'], roll: SLAB.ROLL, rough: SLAB.ROUGH } : s;
+  }
+  under(x, z) {
     const l = this.water.lakeAt(x, z);
     if (l) {
       const h = this.terrain.height(x, z), top = l.level + WATER.LIFT;
@@ -842,7 +850,7 @@ export class World {
   }
   update(x, z) {
     if (this.disposed) return;
-    { const dry = juniperShare(this.dryAt(x, z)); meadowHue(dry, MEADOW_U.value); TURF_U.value = 1 - dry; }
+    { const dry = juniperShare(this.dryAt(x, z)); meadowHue(dry, MEADOW_U.value); TURF_U.value = 1 - dry; setSlabs(this.slabs === undefined ? (this.slabs = slabsAt(this.frame.lat0, this.frame.lon0)) : this.slabs); }
     const soilT = performance.now(); this.tickSoil(Math.min(0.1, (soilT - (this.soilAt || soilT)) / 1000), x, z); this.soilAt = soilT;
     // water: (re)built when its data arrives and whenever terrain tiles change while some of it still waits
     this.water.update(this.scene.fog && this.scene.fog.color);
