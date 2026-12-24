@@ -4,6 +4,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { V, ik, UNSEEN, buildBody, bodyParts, isBodyGeo, headParts, ARM, THIGH, SHIN, ANKLE as ANKLE_AT, HEEL_DROP, BONES } from './body.js';
 import { HIP, SHOULDER, HEAD as HEAD_AT, ELBOW, HAND, KNEE, ANKLE } from './fall.js';
 import { FOOT } from './legs.js';
+import { newGrime, wearGrime } from './grime.js';
 import { wearCloth, blowCloth, newCloth } from './cloth.js';
 import { bikeParts, isBikeGeo, mergeGeometries, HB0, PIVOT, BB, HUB, STAY } from './bikeparts.js';
 
@@ -32,10 +33,10 @@ function lampGeometry() {
   front.dispose(); rear.dispose();
   return (lampGeo = g);
 }
-export function buildRider({ frameColor = '#ff6a1a', jersey = '#1f6feb', helmet: helmetColor = '#f2f2f0', rims = '#9aa3ad', frameMetal = false, helmetMetal = false, ghost = false } = {}) {
+export function buildRider({ frameColor = '#ff6a1a', jersey = '#1f6feb', helmet: helmetColor = '#f2f2f0', rims = '#9aa3ad', frameMetal = false, helmetMetal = false, ghost = false, grime = newGrime() } = {}) {
   const g = new THREE.Group(), swing = new THREE.Group(); g.add(swing);   // swing: how it hangs in the air (src/airpose.js)
   const op = ghost ? { transparent: true, opacity: 0.38, depthWrite: false } : {};
-  const M = (c, extra = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.55, metalness: 0.1, ...op, ...extra });
+  const dirty = (m, back) => (ghost ? m : wearGrime(m, grime, back)), plain = (c, extra = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.55, metalness: 0.1, ...op, ...extra }), M = (c, extra) => dirty(plain(c, extra));   // (src/grime.js)
   const frameM = M(frameColor, frameMetal ? { metalness: 0.85, roughness: 0.22 } : { metalness: 0.35, roughness: 0.35 });
   const partsM = M('#ffffff', { roughness: 0.55, metalness: 0.3, vertexColors: true });   // black parts, bare metal, rubber
   const rimM = M(rims, { metalness: 0.7, roughness: 0.3 });
@@ -55,17 +56,17 @@ export function buildRider({ frameColor = '#ff6a1a', jersey = '#1f6feb', helmet:
   // rider: a skinned body (body.js), and the head on its own so the helmet camera can leave it out
   const body = new THREE.Group(); swing.add(body);
   const two = { vertexColors: true };
-  const jerseyM = M(jersey, { roughness: 0.78, metalness: 0, ...two }), pantsM = M('#2f343d', { roughness: 0.82, metalness: 0, ...two }), gearM = M('#ffffff', { roughness: 0.7, metalness: 0, ...two });
-  const cloth = newCloth(); wearCloth(jerseyM, cloth, true); wearCloth(pantsM, cloth);   // folds, and the wind in them
+  const jerseyM = plain(jersey, { roughness: 0.78, metalness: 0, ...two }), pantsM = plain('#2f343d', { roughness: 0.82, metalness: 0, ...two }), gearM = M('#ffffff', { roughness: 0.7, metalness: 0, ...two });
+  const cloth = newCloth(); wearCloth(jerseyM, cloth, true); wearCloth(pantsM, cloth); dirty(jerseyM, true); dirty(pantsM);   // folds, and the wind in them
   const skin = buildBody(BIND, { jersey: jerseyM, pants: pantsM, gear: gearM });
   const head = new THREE.Group(), H = headParts();
   const helmetM = M(helmetColor, helmetMetal ? { metalness: 0.85, roughness: 0.2, ...two } : { roughness: 0.32, ...two });
-  for (const [geo, mat] of [[H.shell, helmetM], [H.dark, gearM], [H.lens, M('#ff9f1c', { metalness: 0.3, roughness: 0.14 })]]) { const m = new THREE.Mesh(geo, mat); m.castShadow = geo !== H.lens; head.add(m); }
+  for (const [geo, mat] of [[H.shell, helmetM], [H.dark, gearM], [H.lens, plain('#ff9f1c', { metalness: 0.3, roughness: 0.14 })]]) { const m = new THREE.Mesh(geo, mat); m.castShadow = geo !== H.lens; head.add(m); }
   head.add(new THREE.Mesh(lampGeometry(), RIDER_LIGHTS));   // helmet lamp + rear light (lit at night)
   for (const m of head.children) m.userData.mat = m.material;
   body.add(...skin.meshes, ...skin.unseen, head);
 
-  g.userData = { swing, cloth, bike, wheels, crank, arms, body, skin, head, P, front, lowers, rear, seatstays, HB0, STEER_AXIS, FORK_AXIS, PIVOT };
+  g.userData = { swing, cloth, grime, bike, wheels, crank, arms, body, skin, head, P, front, lowers, rear, seatstays, HB0, STEER_AXIS, FORK_AXIS, PIVOT };
   return g;
 }
 
@@ -120,7 +121,7 @@ const FWD = new THREE.Vector3(0, 0, 1), Q1 = new THREE.Quaternion(), _v = new TH
 // air: how far off the ground (0..1) and airRef, airRoll the pitch and lean it would have without tricks: it turns about its middle (src/airpose.js Airborne).
 // crashed: a slump, for a friend too far off to be given a fall of their own (poseFallen, below)
 export function poseRider(model, { wheel = 0, crank = 0, crouch = 0, steer = 0, fwdLean = 0, whip = 0, susp = 0, suspF, suspR, steerAngle, stance = 0.4, look = 0, stand = 0, lean = 0, crashed = false, spin = 0, wind = 0, air = 0, airRef = 0, airRoll = 0, foot = null }) {
-  const u = model.userData;
+  const u = model.userData; u.grime.value[2] = model.position.y;
   flyPose(u.swing, model.rotation, lean, air, airRef, airRoll); if (air > 0 && !crashed) look += tail(lean, air, airRoll);
   const F = foot && foot.k > 0 && !crashed && !(air > 0) ? foot : null, fk = F ? F.k : 0; if (F) { u.swing.position.set(0, 0, 0); u.swing.quaternion.setFromAxisAngle(FWD, -F.side * FOOT.TILT * fk); }   // (a foot down: src/legs.js)
   if (u.cloth) blowCloth(u.cloth, wheel * HUB.rear.y, wind);
