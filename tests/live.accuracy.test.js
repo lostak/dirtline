@@ -1,7 +1,7 @@
 // Live light (src/live.js): the real sun's position, the presets it blends, and the weather it follows.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sunPosition, sunDir, sunMix, blendLights, liveLight, rainy, grey, LIVE, fetchWeather } from '../src/live.js';
+import { sunPosition, sunDir, sunMix, blendLights, liveLight, rainy, snowy, grey, LIVE, fetchWeather } from '../src/live.js';
 import { LIGHTS } from '../src/scene.js';
 
 const WH = [50.1163, -122.9574];   // Whistler village
@@ -82,7 +82,11 @@ test('weather: Open-Meteo current conditions, and nothing (clear by the clock) w
     let asked = '';
     globalThis.fetch = async (u) => { asked = u; return { ok: true, json: async () => ({ current: { weather_code: 61, cloud_cover: 88 } }) }; };
     assert.deepEqual(await fetchWeather(...WH), { code: 61, cloud: 88 });
-    assert.match(asked, /^https:\/\/api\.open-meteo\.com\/v1\/forecast\?latitude=50\.116&longitude=-122\.957&current=weather_code,cloud_cover$/);
+    assert.match(asked, /^https:\/\/api\.open-meteo\.com\/v1\/forecast\?latitude=50\.116&longitude=-122\.957&current=weather_code,cloud_cover,snow_depth$/);
+    globalThis.fetch = async () => ({ ok: true, json: async () => ({ current: { weather_code: 73, cloud_cover: 100, snow_depth: 0.42 } }) });
+    assert.deepEqual(await fetchWeather(...WH), { code: 73, cloud: 100, snow: 0.42 }); assert.ok(snowy(73) && snowy(86) && !snowy(61) && !snowy(3));
+    globalThis.fetch = async (u) => (/snow_depth/.test(u) ? { ok: false, status: 400 } : { ok: true, status: 200, json: async () => ({ current: { weather_code: 3, cloud_cover: 60 } }) });
+    assert.deepEqual(await fetchWeather(...WH), { code: 3, cloud: 60 }, 'the sky, where no snow depth is to be had');
     globalThis.fetch = async () => { throw new Error('offline'); };
     assert.equal(await fetchWeather(...WH), null);
     globalThis.fetch = async () => ({ ok: false });

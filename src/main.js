@@ -36,7 +36,8 @@ import { Post } from './post.js';
 let post = null;
 import { newGrime, getDirty, fallDirty } from './grime.js';
 import { Dust, Tracks } from './fx.js';
-import { Rain, RAIN, Drips, DRIPS, WET, WATER, tickWeather, kickup } from './rain.js';
+import { LeafFall } from './leaffall.js';
+import { Rain, RAIN, Drips, DRIPS, WET, WATER, tickWeather, kickup, setSnow, snowing } from './rain.js';
 import { Birds } from './birds.js';
 import { valleyFloor, easeFloor, setMistFloor, tickMist } from './mist.js';
 import { Grass } from './grass.js';
@@ -52,7 +53,9 @@ import { Strew } from './strew.js';
 import { setSee } from './foliage.js';
 import { Eye } from './eye.js';
 import { effectiveQuality, migrateQuality, AutoGuard, stepDown } from './gpu.js';
-import { liveLight, fetchWeather, LIVE } from './live.js';
+import { liveLight, fetchWeather, snowy, LIVE } from './live.js';
+import { seasonSnow } from './winter.js';
+import { seasonFall } from './autumn.js';
 import { Headlamp } from './night.js';
 import { PeakLabels, labelReach } from './peaks.js';
 import { Together } from './together.js';
@@ -129,19 +132,27 @@ applyTuning();
 // The ride's light: a daily's own, the chosen preset, or Live (src/live.js: the real sun over this place now, and
 // its weather). p: the place being ridden (null on the map: Live shows a clear day there). say: tell the rider.
 const live = { wx: null, wxAt: 0, wxFor: '', at: 0, asking: false };
+// the weather there, read now and every quarter hour; the light (and the snow) follow when it lands
+function askWeather(p, then = null) {
+  const key = `${p.lat.toFixed(2)},${p.lon.toFixed(2)}`, now = Date.now();
+  if (live.asking || (live.wxFor === key && now - live.wxAt <= LIVE.WEATHER)) return;
+  live.asking = true; live.wxAt = now;
+  fetchWeather(p.lat, p.lon).then((w) => { live.asking = false; live.wx = w; live.wxFor = key; if (!ride || ride.place !== p) return; snowWant = snowAt(p); if (then) then(w); });
+}
+const weatherAt = (p) => (live.wxFor === `${p.lat.toFixed(2)},${p.lon.toFixed(2)}` ? live.wx : null);
+// how much snow lies on the place being ridden (src/winter.js), by the season set; snowWant: where it is heading
+let snowWant = 0;
+const snowAt = (p) => { const w = weatherAt(p); return seasonSnow(settings.season, p.lat, p.lon, world && world.terrain.tiles.size ? world.ground(0, 0) : 0, new Date(), w && Number.isFinite(w.snow) ? w.snow : null); };
 function setLight(p, say = false) {
   if (p && p.daily) { S.setLight(dailyCondition(p.daily).light); return; }
   if (settings.light !== 'live') { S.setLight(settings.light); return; }
   if (!p) { S.setLight('day'); return; }
-  const key = `${p.lat.toFixed(2)},${p.lon.toFixed(2)}`, now = Date.now();
-  const r = liveLight(S.LIGHTS, p.lat, p.lon, now, live.wxFor === key ? live.wx : null);
+  const now = Date.now();
+  const wx = weatherAt(p), r = liveLight(S.LIGHTS, p.lat, p.lon, now, wx);
+  if (wx && snowy(wx.code) && snowWant > 0.5) r.L = { ...r.L, rain: 0.7 };   // it snows there
   S.setLight(r.name, r.L); live.at = now;
   if (say) toast(`Live light: ${r.name === 'rain' ? 'raining there now' : r.name === 'overcast' ? 'cloudy there now' : r.name === 'night' ? `night there${r.moon && r.moon.el > 0 ? `, ${moonWord(r.moon.illum)} up` : ', no moon'}: lamp on` : r.el < 0 ? 'after sunset there' : r.name === 'golden' ? 'golden hour there' : r.name === 'dusk' ? 'dusk there' : 'daylight there'}`, 3000);
-  // the weather there, read now and every quarter hour; the light follows when it lands
-  if ((live.wxFor !== key || now - live.wxAt > LIVE.WEATHER) && !live.asking) {
-    live.asking = true; live.wxAt = now;
-    fetchWeather(p.lat, p.lon).then((w) => { live.asking = false; live.wx = w; live.wxFor = key; if (ride && ride.place === p && settings.light === 'live') setLight(p, say && !!w && (rainyOrGrey(w))); });
-  }
+  askWeather(p, (w) => { if (settings.light === 'live') setLight(p, say && !!w && rainyOrGrey(w)); });
 }
 const moonWord = (k) => (k > 0.94 ? 'full moon' : k > 0.6 ? 'bright moon' : k > 0.35 ? 'half moon' : 'thin moon');
 const rainyOrGrey = (w) => w.code >= 45 || (w.cloud || 0) >= LIVE.CLOUDY[0];
@@ -183,7 +194,7 @@ const spray = new Dust(S.scene, 200), dust = new Dust(S.scene, 160, spray); spra
 spray.lightAt = dust.lightAt = (x, y, z) => { const [sun, sky] = treeShade.at(x, y, z); return 0.65 * sun + 0.35 * sky; };   // dim under the trees
 const headlamp = new Headlamp();   // the rider's helmet lamp after dark (src/night.js)
 const tracks = new Tracks(S.scene);
-const rain = new Rain(S.scene, RAIN.N.high), drips = new Drips(S.scene), looking = new THREE.Vector3();
+const rain = new Rain(S.scene, RAIN.N.high), drips = new Drips(S.scene), leafFall = new LeafFall(S.scene), looking = new THREE.Vector3();
 const birds = new Birds(S.scene);
 const lineSize = new THREE.Vector2(), birdLight = { sun: S.sun, hemi: S.hemi, fog: S.scene.fog, sunDir: S.sunDir, camera: S.camera, height: innerHeight };
 const grass = new Grass(S.scene);
@@ -430,7 +441,7 @@ async function startRide(p) {
   setTimeout(warmRider, 0);     // shapes the rider while the map data is on its way
   // a daily rides only at the day's own park, from the first daily up to today; it brings the day's light
   if (p.daily && !(dailyOpen(p.daily, dayKey()) && (dailySpot(p.daily, FEATURED) || {}).id === p.id)) p.daily = undefined;
-  setLight(p, true);
+  setLight(p, true); if (settings.season === 'live') askWeather(p);
   closeDaily();
   mode = 'loading';
   sound.wake(soundWanted());
@@ -528,7 +539,7 @@ async function startRide(p) {
     tick();
   });
   if (ride?.token !== token) return;
-  mark('gate');
+  mark('gate'); snowWant = snowAt(p); setSnow(snowWant);
   // build the world from map data (now, or when it arrives)
   const applyOsm = () => {
     if (!osm || ride?.token !== token) return;
@@ -752,7 +763,10 @@ document.querySelectorAll('[data-set]').forEach((seg) => seg.addEventListener('c
   if (k === 'light') { live.wx = null; live.wxFor = ''; setLight(ride && ride.place, true); }
   if (k === 'quality') { if (settings.quality !== 'auto') delete settings.autoCap; saveSettings(); QN = effectiveQuality(settings.quality, DEV, settings.autoCap); Q = QUALITY[QN]; resetSharp(); resize(); S.setShadows(Q.shadows); toast('Graphics change applies to the next place you ride.'); }
   if (k === 'imagery') toast('Imagery change applies to the next place you ride.');
-  if (k === 'season') toast('Season change applies to the next place you ride.');
+  if (k === 'season' && ride && world) {
+    snowWant = snowAt(ride.place); if (settings.season === 'live') askWeather(ride.place);
+    const f = seasonFall(settings.season, ride.place.lat, ride.place.lon); if ((f && f.id) !== (world.fall && world.fall.id)) toast('Leaves change colour at the next place you ride.');
+  }
   if (k === 'sound') sound.wake(soundWanted());
   if (k === 'online') together.setOnline();
 }));
@@ -1570,9 +1584,11 @@ function frameBody(now, ms, dt) {
   headlamp.update(rider.position, rider.rotation.y, (x, z) => world.height(x, z), S.lamp, dt);
   setRiderLights(S.lamp); dust.setLevel(S.level);
   S.drift(dt, !!Q.post);
+  if (WET[3] !== snowWant) setSnow(Math.abs(snowWant - WET[3]) < 0.01 ? snowWant : WET[3] + (snowWant - WET[3]) * (1 - Math.exp(-dt * 1.2)));
   tickWeather(dt); S.camera.getWorldDirection(looking); rain.update(S.camera.position, S.scene.fog.color, RAIN.N[QN] || RAIN.N.medium, RAIN.CUBE[QN] || RAIN.CUBE.medium, looking, dt);
+  leafFall.update(dt, S.camera.position, looking, world, QN);
   drips.update(dt, S.camera.position, looking, (x, z) => (world.terrain.has(x, z) ? world.top(x, z) : NaN), S.scene.fog.color, DRIPS.N[QN] || DRIPS.N.medium);
-  sound.rainLevel = WET[1]; dust.setKind(kickup(WET[0])); spray.wet = WET[0] > 0.5; tracks.setWet(WET[0]);
+  sound.rainLevel = snowing() ? 0 : WET[1]; dust.setKind(kickup(WET[0], WET[3])); spray.wet = WET[0] > 0.5; tracks.setWet(WET[0]);
   WEATHER.wet = WET[0];   // wet trails ride differently: less grip (roots and rock slabs most), more drag (bike.js)
   // the haze recedes to the far view's edge once it's in (eased: distant ranges fade up, no pop), labels follow
   hazeNow = easeEdge(hazeNow, world.hazeEdge(S.camera.position.x, S.camera.position.z), dt);

@@ -32,6 +32,7 @@ import { loadPeaks, PEAKS } from './peaks.js';
 import { photoGlsl, photoAlbedo, srgbToLinear } from './phototrue.js';
 import { RIBS_MAP } from './farslope.js';
 import { SLENDER, sidesOf, slender } from './slender.js';
+import { SNOW_GROUND, SNOW_TRAIL, SNOW_JUMP } from './winter.js';
 import { WET_U, WET_PARS, WET_SKY, WET_SHEEN, PUDDLE_PARS, RAIN, WET, puddleLevel, puddleDeep, rutSide, wettenAs } from './rain.js';
 import { MEADOW_U, EARTH_U, earthHue, meadow, coverOf, LITTER, meadowHue, COVER_PARS, COVER_MAP, GRAIN_MAP, COVER_BUMP, LITTER_K, LITTER_MAP, groundLights } from './groundcover.js';
 import { Forest, FOREST } from './forest.js';
@@ -169,12 +170,13 @@ export function groundMaterial(hole, cover = false, sea = null) {
         diffuseColor.rgb = photoTrue(diffuseColor.rgb);
         // rain: wet soil and rock are darker (the albedo), and flat ground takes a water film's sheen (below)
         diffuseColor.rgb *= 1.0 - ${(1 - RAIN.DARK).toFixed(2)} * wetP.x;
+        ${SNOW_GROUND}
         float wetFlat = smoothstep(0.7, 0.95, wn.y) * (1.0 - smoothstep(200.0, 900.0, camD));`)
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n' + COVER_BUMP)
       .replace('#include <lights_fragment_begin>', () => groundLights(THREE.ShaderChunk.lights_fragment_begin))
       .replace('#include <opaque_fragment>', WET_SKY + WET_SHEEN + (sea ? '\nif (atSea) outgoingLight = farSea(normalize(cameraPosition - vWorldP).y, uHorizon, uZenith);\n' : '') + '#include <opaque_fragment>');
   };
-  m.customProgramCacheKey = () => 'dirtline-ground18' + (cover ? '-cover' : '') + (hole ? '-hole' : '') + (sea ? '-sea' + sea.level : '');
+  m.customProgramCacheKey = () => 'dirtline-ground19' + (cover ? '-cover' : '') + (hole ? '-hole' : '') + (sea ? '-sea' + sea.level : '');
   return m;
 }
 
@@ -323,7 +325,7 @@ export function treeMaterial(edge = null, smooth = false) {
         #include <opaque_fragment>`);
     leafLight(sh);
   };
-  m.customProgramCacheKey = () => (edge ? 'dirtline-tree14-edge' : 'dirtline-tree14');
+  m.customProgramCacheKey = () => (edge ? 'dirtline-tree15-edge' : 'dirtline-tree15');
   return m;
 }
 
@@ -399,10 +401,10 @@ export function jumpMaterial() {
           // grass grown up the sides (turfShare), in the colour of the ground around, and in patches
           float grown = smoothstep(${f2(JUMP.TURF[0])}, ${f2(JUMP.TURF[1])}, vRide.x < 0.0 ? -vRide.x : vRide.x) * max(0.0, 1.0 - vDirt.w * ${f2(JUMP.BARE)}) * step(0.0005, turf.g);
           grown = smoothstep(0.42, 0.62, grown * 0.72 + (a - 0.5) * 0.5 + (e2.r - 0.5) * 0.9 + (e1.r - 0.5) * 0.5);
-          diffuseColor.rgb = mix(diffuseColor.rgb, turf * (0.45 + 1.1 * e1.r), grown);
+          diffuseColor.rgb = mix(diffuseColor.rgb, turf * (0.45 + 1.1 * e1.r), grown);${SNOW_JUMP}
         }`);
   };
-  m.customProgramCacheKey = () => 'dirtline-jump10';
+  m.customProgramCacheKey = () => 'dirtline-jump11';
   return m;
 }
 
@@ -476,6 +478,7 @@ export function trailMaterial() {
           tPud = wetP.x * smoothstep(${RAIN.PUDDLE.SHORE.toFixed(3)} - shoreW, ${RAIN.PUDDLE.SHORE.toFixed(3)} + shoreW, lvl) * (1.0 - smoothstep(0.75, 1.0, edge));
           diffuseColor.rgb *= 1.0 - wetP.x * ${RAIN.PUDDLE.SOAK.toFixed(2)} * smoothstep(${(RAIN.PUDDLE.SHORE - RAIN.PUDDLE.RIM).toFixed(3)}, ${RAIN.PUDDLE.SHORE.toFixed(3)}, lvl);   // soaked round it
           }
+          ${SNOW_TRAIL}
           tQ = q;
         }`)
       .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
@@ -499,7 +502,7 @@ export function trailMaterial() {
         #include <opaque_fragment>`);
     slender(sh, SLENDER.TRAIL);
   };
-  m.customProgramCacheKey = () => 'dirtline-trail13';
+  m.customProgramCacheKey = () => 'dirtline-trail14';
   return m;
 }
 
@@ -524,10 +527,10 @@ export class World {
     this.farHole = { value: new THREE.Vector4(1, 1, -1, -1) };
     this.center = null; this.disposed = false; SOIL_U.value.fill(1); earthHue(0, EARTH_U.value); STONE_MAP.value = rockTexture(); unseen([]);
     this.woods = frame ? regionAt(frame.lat0, frame.lon0) : null;   // which woods grow here
-    this.kin = frame ? kinAt(frame.lat0, frame.lon0) : 'maple'; KIN_U.uBirch.value = frame ? birchAt(frame.lat0, frame.lon0) : 0; CONIFER.broad = this.kin; this.fall = frame ? seasonFall(season, frame.lat0, frame.lon0) : null; setFall(this.fall); setBlooms(frame && !this.fall ? bloomsAt(frame.lat0, frame.lon0) : []);
+    this.kin = frame ? kinAt(frame.lat0, frame.lon0) : 'maple'; KIN_U.uBirch.value = frame ? birchAt(frame.lat0, frame.lon0) : 0; CONIFER.broad = this.kin; this.fall = frame ? seasonFall(season, frame.lat0, frame.lon0) : null; setFall(this.fall); setBlooms(frame && !this.fall && season !== 'winter' ? bloomsAt(frame.lat0, frame.lon0) : []);
     this.treeMat = treeMaterial(null, !!quality.post);
     this.ribbonMat = trailMaterial();
-    this.featMat = wettenAs(jumpMaterial(), 'wood'); this.woodMat = wettenAs(bridgeMaterial(), 'wood');
+    this.featMat = wettenAs(jumpMaterial(), 'wood', 0); this.woodMat = wettenAs(bridgeMaterial(), 'wood');
     this.dirtMat = wettenAs(new THREE.MeshLambertMaterial({ color: '#8a6a4a' }), 'soil');
     this.liftLines = new Lifts(this.root);
     this.signs = new Signs(this.root, { has: (x, z) => this.terrain.has(x, z), ground: (x, z) => this.terrain.ground(x, z), trail: (x, z) => this.height(x, z), clear: (x, z) => this.signRoom(x, z) });

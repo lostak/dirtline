@@ -141,7 +141,7 @@ function bloom(sh) {
         vBloom = vec4(0.0);
         #ifdef USE_INSTANCING
           { vec2 w = fract(instanceMatrix[3].xz * vec2(${f(BLOOM.PER_M, 4)})); float h = fract(dot(vec3(w, w.x * w.y), vec3(${f(BLOOM.MIX, 1)})));
-            if (instanceColor.b < 1.06) vBloom = h < uBloomA.w ? vec4(uBloomA.rgb, 1.0) : h < uBloomA.w + uBloomB.w ? vec4(uBloomB.rgb, 1.0) : vBloom; }
+            if (instanceColor.b < 1.06) vBloom = h < uBloomA.w ? vec4(uBloomA.rgb, 1.0) : h < uBloomA.w + uBloomB.w ? vec4(uBloomB.rgb, 1.0) : vBloom; vBloom.a *= 1.0 - wetP.w; }
         #endif`);
   sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vBloom;').replace('#include <normal_fragment_begin>', `
       if (vBloom.a > 0.5 && leafy > 0.5) {
@@ -167,10 +167,10 @@ export function plantMaterial(radius, fern) {
           transformed.z += cos(uWind * 1.4 + ph * 1.2) * k * 0.7;
           // grow out of the ground toward the ring's edge, so the ring never shows
           float gd = distance(instanceMatrix[3].xz, cameraPosition.xz);
-          transformed *= clamp((uR - gd) / 8.0, 0.0, 1.0) * standing(instanceMatrix[3].xyz - cameraPosition, length(instanceMatrix[0].xyz));
+          transformed *= clamp((uR - gd) / 8.0, 0.0, 1.0) * ${fern ? '(1.0 - wetP.w) * ' : ''}standing(instanceMatrix[3].xyz - cameraPosition, length(instanceMatrix[0].xyz));
         #endif`);
   };
-  m.customProgramCacheKey = () => (fern ? 'dirtline-fern7' : 'dirtline-shrub8');
+  m.customProgramCacheKey = () => (fern ? 'dirtline-fern8' : 'dirtline-shrub9');
   return m;
 }
 

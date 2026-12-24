@@ -1,4 +1,5 @@
 // Rain: drops round the camera, wet ground and trails, puddles, mud, the rain hiss (src/rain.js and its users)
+import { SNOW } from '../src/winter.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -74,7 +75,7 @@ test('ground, trails and water read the one shared weather array', async () => {
   assert.equal(w.uniforms.wetP.value, WET); assert.ok(w.fragmentShader.includes('wg += wetRings(wp)'));
   // the ground material builds a canvas texture (no DOM here): check its source instead
   const world = await src('world.js');
-  assert.ok(world.includes('sh.uniforms.wetP = WET_U;') && world.includes("diffuseColor.rgb *= 1.0 - ${(1 - RAIN.DARK).toFixed(2)} * wetP.x;\n        float wetFlat"));
+  assert.ok(world.includes('sh.uniforms.wetP = WET_U;') && world.includes("diffuseColor.rgb *= 1.0 - ${(1 - RAIN.DARK).toFixed(2)} * wetP.x;\n        ${SNOW_GROUND}\n        float wetFlat"));
   assert.ok(world.includes(".replace('#include <opaque_fragment>', WET_SKY + WET_SHEEN + (sea ?"));
   // rings only show while it rains (scaled by wetP.y)
   assert.ok(R.WET_PARS.includes('return g * wetP.y;'));
@@ -161,7 +162,7 @@ test('wet trails: mud instead of dust, deeper and longer-lasting tyre ruts, the 
   assert.equal(rainGain(0), 0); assert.ok(rainGain(1) > 0.05 && rainGain(1) < 0.2); assert.equal(rainGain(3), rainGain(1));
   assert.ok((await src('sound.js')).includes("'hub', 'rain',"), 'the rain loop is on the lease like every loop');
   const main = await src('main.js');
-  assert.ok(main.includes('sound.rainLevel = WET[1]; dust.setKind(kickup(WET[0])); spray.wet = WET[0] > 0.5; tracks.setWet(WET[0]);'));
+  assert.ok(main.includes('sound.rainLevel = snowing() ? 0 : WET[1]; dust.setKind(kickup(WET[0], WET[3])); spray.wet = WET[0] > 0.5; tracks.setWet(WET[0]);'));
 });
 
 test('everything outdoors gets wet: rocks, logs, jumps, bridges, roads and roofs, each in its own way', async () => {
@@ -176,7 +177,7 @@ test('everything outdoors gets wet: rocks, logs, jumps, bridges, roads and roofs
   assert.ok(dark > f.indexOf('diffuseColor.rgb = mix(c,') && dark < f.indexOf('#include <alphamap_fragment>'));
   assert.ok(f.indexOf('wetFlatG') < f.indexOf('#include <opaque_fragment>') && f.includes(`${WET_LOOK.asphalt[1].toFixed(2)} * wetFres(`));
   assert.equal(sh.uniforms.wetP.value, WET);
-  assert.equal(road.customProgramCacheKey(), `dl-road-3|wet${WET_LOOK.asphalt[0]}/${WET_LOOK.asphalt[1]}`, 'its own program, not shared with dry roads');
+  assert.equal(road.customProgramCacheKey(), `dl-road-3|wet${WET_LOOK.asphalt[0]}/${WET_LOOK.asphalt[1]}/${SNOW.COVER.asphalt}`, 'its own program, not shared with dry roads');
   const fac = facadeMaterial(), fs = lambert(); fac.onBeforeCompile(fs);
   assert.ok(fs.fragmentShader.includes('uniform float uLit;') && fs.fragmentShader.includes('wetP.x'), 'facade code kept, wet added');
   // plain materials: two different looks never share a program
@@ -215,7 +216,7 @@ test('grass, shrubs, ferns, sprigs, leaves and far shrubs darken in the rain wit
       assert.equal(sh.uniforms.wetP, WET_U); assert.equal(f.split('uniform vec4 wetP;').length, 2, 'declared once'); assert.ok(i > f.indexOf('diffuseColor = ') && i > f.lastIndexOf('diffuseColor.rgb = v') && i < f.indexOf('#include <opaque_fragment>'));
     }
   } finally { if (had) globalThis.document = had; else delete globalThis.document; }
-  assert.match(await src('grass.js'), /dampen\(sh\);\n {4}if \(!flower\) \{ lightOnce/);
+  assert.match(await src('grass.js'), /dampen\(sh\);\n {4}if \(!flower\) sh\.fragmentShader[^\n]*\n {4}if \(!flower\) \{ lightOnce/);
 });
 
 test('the wheels know the water you see: the same sums as the trail shader, on straight and bent trails, and none on dry, steep or built ground', async () => {

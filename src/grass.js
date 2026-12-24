@@ -10,6 +10,7 @@ import { BRIDGE } from './bridges.js';
 import { wind } from './world.js';
 import { lightOnce, hazeOnce } from './leaflight.js';
 import { SOD, SOD_GLSL, paintSod, sodCards } from './sod.js';
+import { SNOW } from './winter.js';
 import { dampen } from './rain.js';
 
 // R: radius around the camera, S: grid spacing, bloom: share of the flowers (each costs three tufts). Built in 16 m chunks that are cached, so moving only builds
@@ -187,10 +188,16 @@ function grassMaterial(radius, flower = false, from = null) {
     }
     // a flower's geometry is unit height (the instance scales it), so its sway is set for a ~12 cm nod at the head
     if (flower) sh.vertexShader = sh.vertexShader.replace('transformed.y * transformed.y * 0.9', `transformed.y * transformed.y * ${FLOWER_SWAY}`);
+    // in winter: a few dead tufts stick out of the snow, and no flowers
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform vec4 wetP;').replace('#include <begin_vertex>', `#include <begin_vertex>
+        #ifdef USE_INSTANCING
+          if (wetP.w > 0.0) { ${flower ? 'transformed *= 1.0 - wetP.w;' : `transformed *= mix(vec3(1.0), vec3(${SNOW.GRASS.THIN.toFixed(2)}, ${SNOW.GRASS.LOW.toFixed(2)}, ${SNOW.GRASS.THIN.toFixed(2)}), wetP.w) * (fract(instanceMatrix[3].x * 0.73 + instanceMatrix[3].z * 0.41) < ${SNOW.GRASS.KEEP.toFixed(2)} ? 1.0 : 1.0 - wetP.w);`} }
+        #endif`);
     dampen(sh);
+    if (!flower) sh.fragmentShader = sh.fragmentShader.replace('#include <alphamap_fragment>', `diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)) * vec3(${SNOW.GRASS.STRAW.map((v) => v.toFixed(2)).join(', ')}), wetP.w);\n#include <alphamap_fragment>`);
     if (!flower) { lightOnce(sh, true); hazeOnce(sh); }   // (a blade is a few pixels: one light, one haze a corner)
   };
-  m.customProgramCacheKey = () => (flower ? 'dirtline-flower2' : from ? 'dirtline-grass-beyond3' : 'dirtline-grass4');
+  m.customProgramCacheKey = () => (flower ? 'dirtline-flower3' : from ? 'dirtline-grass-beyond4' : 'dirtline-grass5');
   return m;
 }
 

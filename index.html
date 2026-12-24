@@ -11,6 +11,8 @@
 <link rel="modulepreload" href="vendor/three.module.min.js">
 <link rel="modulepreload" href="src/scene.js">
 <link rel="modulepreload" href="src/autumn.js">
+<link rel="modulepreload" href="src/winter.js">
+<link rel="modulepreload" href="src/leaffall.js">
 <link rel="modulepreload" href="src/body.js">
 <link rel="modulepreload" href="src/bikeparts.js">
 <link rel="modulepreload" href="src/sward.js">
@@ -890,6 +892,8 @@ body.portal { -webkit-user-select: none; user-select: none; }
   <header><h2>Settings</h2><button class="icon-btn" data-close aria-label="Close">✕</button></header>
   <div class="body">
     <div class="set"><label>Graphics<small>Auto picks for your device</small></label><div class="seg" data-set="quality"><button data-v="auto">Auto</button><button data-v="low">Low</button><button data-v="medium">Med</button><button data-v="high">High</button></div></div>
+    <div class="set"><label>Light<small>Live: the real sun, moon and weather there now</small></label><div class="seg" data-set="light"><button data-v="day">Day</button><button data-v="golden">Golden</button><button data-v="overcast">Overcast</button><button data-v="dusk">Dusk</button><button data-v="rain">Rain</button><button data-v="night">Night</button><button data-v="live">Live</button></div></div>
+    <div class="set"><label>Season<small>Live: what it is there now</small></label><div class="seg" data-set="season"><button data-v="summer">Summer</button><button data-v="fall">Fall</button><button data-v="winter">Winter</button><button data-v="live">Live</button></div></div>
     <div class="set"><label>Trail assist<small>Helps hold the line on trails</small></label><div class="seg" data-set="assist"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
     <div class="set"><label>Auto-level in the air<small>Off = you set the landing angle</small></label><div class="seg" data-set="autoLevel"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
     <div class="set"><label>Units</label><div class="seg" data-set="units"><button data-v="metric">km/h</button><button data-v="imperial">mph</button></div></div>
@@ -897,8 +901,6 @@ body.portal { -webkit-user-select: none; user-select: none; }
     <div class="set"><label>Bike and kit<small>Frames, jerseys, helmets and rims you've unlocked</small></label><button class="btn sm" id="openGarage">Garage</button></div>
     <div class="set"><label>Camera height</label><div class="seg" data-set="cam"><button data-v="low">Low</button><button data-v="mid">Medium</button><button data-v="high">High</button></div></div>
     <div class="set"><label>Place names<small>Summits, towns and lakes on the skyline</small></label><div class="seg" data-set="peaks"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
-    <div class="set"><label>Light<small>Live: the real sun, moon and weather there now</small></label><div class="seg" data-set="light"><button data-v="day">Day</button><button data-v="golden">Golden</button><button data-v="overcast">Overcast</button><button data-v="dusk">Dusk</button><button data-v="rain">Rain</button><button data-v="night">Night</button><button data-v="live">Live</button></div></div>
-    <div class="set"><label>Season<small>Live: what it is there now</small></label><div class="seg" data-set="season"><button data-v="summer">Summer</button><button data-v="fall">Fall</button><button data-v="live">Live</button></div></div>
     <div class="set"><label>Frame rate<small>FPS, 1% low, CPU time and draw calls (F3)</small></label><div class="seg" data-set="fps"><button data-v="0">Hide</button><button data-v="1">Show</button></div></div>
     <div class="set"><label>Sound</label><div class="seg" data-set="sound"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
     <div class="set"><label>Rumble<small>Controller rumble, phone buzz on hard landings</small></label><div class="seg" data-set="rumble"><button data-v="0">Off</button><button data-v="1">On</button></div></div>

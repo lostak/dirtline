@@ -36,6 +36,7 @@ export const LIVE = {
 };
 // WMO weather codes (Open-Meteo): rain, showers, drizzle, thunder -> rain; snow and fog read as overcast
 export const rainy = (code) => (code >= 51 && code <= 67) || (code >= 80 && code <= 82) || code >= 95;
+export const snowy = (code) => (code >= 71 && code <= 77) || code === 85 || code === 86;
 export const grey = (code) => code === 45 || code === 48 || (code >= 71 && code <= 77) || code === 85 || code === 86;
 
 // weights of the presets for a sun height (clear sky): { day, golden, dusk, night } summing to 1
@@ -113,9 +114,10 @@ export function liveLight(LIGHTS, lat, lon, t, weather = null) {
 export async function fetchWeather(lat, lon, ms = 5000) {
   const c = new AbortController(), timer = setTimeout(() => c.abort(), ms);
   try {
-    const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(3)}&longitude=${lon.toFixed(3)}&current=weather_code,cloud_cover`, { signal: c.signal });
+    const ask = (what) => fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(3)}&longitude=${lon.toFixed(3)}&current=${what}`, { signal: c.signal });
+    let r = await ask('weather_code,cloud_cover,snow_depth'); if (r.status === 400) r = await ask('weather_code,cloud_cover');   // (no snow known there: the sky all the same)
     if (!r.ok) return null;
     const j = await r.json(), cur = j && j.current;
-    return cur && Number.isFinite(cur.weather_code) ? { code: cur.weather_code, cloud: Number(cur.cloud_cover) || 0 } : null;
+    return cur && Number.isFinite(cur.weather_code) ? { code: cur.weather_code, cloud: Number(cur.cloud_cover) || 0, ...(Number.isFinite(cur.snow_depth) ? { snow: cur.snow_depth } : {}) } : null;
   } catch { return null; } finally { clearTimeout(timer); }
 }

@@ -13,6 +13,7 @@
 // the ground (the rider, a rock) looks up the sun's ray from its own height.
 //
 // Every lit material reads it through one hook beside the cloud and terrain shadows; treeShadeAt is the JS twin.
+import { WET } from './rain.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { SPRUCE, PINE, LEAFY, CONIFER, spruceRadius, pineRadius } from './foliage.js';
 
@@ -29,6 +30,7 @@ export const TSH = {
   MAX_RUN: 9,             // m of shadow per m of height at most (sun ~6 degrees): longer ones are clipped
   PEN: 0.0093,            // the sun's angular diameter (rad): penumbra width per m from the branch
   SOFT: 0.3,              // m: least softness of an edge (needles and leaves are not a hard silhouette)
+  BARE: 0.6,              // a broadleaf without its leaves stops so much less
   DENSE: [0.86, 0.8],     // share of the sun a crown stops: conifer, broadleaf
   TRUNK: 0.95,
   SKY: 0.5,               // share of the sky light a full canopy overhead takes away
@@ -156,7 +158,7 @@ export class OccField {
       if (p) this.capsule(p[0], p[1], p[2], p[3], q[0], q[1], r * s, w);
       p = [q[0], q[1], r * s, w];
     }
-    this.fold(this.sun, TSH.DENSE[kind] ?? TSH.DENSE[0]);
+    this.fold(this.sun, (TSH.DENSE[kind] ?? TSH.DENSE[0]) * (kind === 1 ? 1 - TSH.BARE * WET[3] : 1));
   }
   // bilinear like the texture (texel centres)
   sample(arr, x, z) {

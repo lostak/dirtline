@@ -27,16 +27,19 @@ export class Terrain {
     if (k === this.lastK) t = this.lastT; else { t = this.fast.get(k) || null; this.lastK = k; this.lastT = t; }
     return t ? t[(iy & 255) * 256 + (ix & 255)] : null;
   }
-  // bilinear height at global pixel coords (px, py)
+  // Height at global pixel coords (px, py): the very surface the ground is drawn as. Its mesh (src/grid.js) has its corners
+  // where four pixels meet, each at their mean; this is the straight run between those corners. (Between the pixels
+  // themselves it used to be up to 60 cm off the drawn ground where a height map is rough: plants hung in the air, wheels sank in.)
   atPx(px, py) {
-    const u = px - 0.5, v = py - 0.5;
-    const ix = Math.floor(u), iy = Math.floor(v), fu = u - ix, fv = v - iy;
-    const a = this.pix(ix, iy), b = this.pix(ix + 1, iy), c = this.pix(ix, iy + 1), d = this.pix(ix + 1, iy + 1);
-    if (a == null || b == null || c == null || d == null) {
-      const k = [a, b, c, d].find((q) => q != null);
-      return k ?? null;
+    const ix = Math.floor(px), iy = Math.floor(py), fu = px - ix, fv = py - iy, a = (1 - fu) / 2, c = fu / 2, d = (1 - fv) / 2, f = fv / 2, lx = ix & 255, ly = iy & 255;
+    if (lx > 0 && lx < 255 && ly > 0 && ly < 255) {
+      if (this.pix(ix, iy) === null) return null; const t = this.lastT, k = ly * 256 + lx;
+      return d * (a * t[k - 257] + 0.5 * t[k - 256] + c * t[k - 255]) + 0.5 * (a * t[k - 1] + 0.5 * t[k] + c * t[k + 1]) + f * (a * t[k + 255] + 0.5 * t[k + 256] + c * t[k + 257]);
     }
-    return (a * (1 - fu) + b * fu) * (1 - fv) + (c * (1 - fu) + d * fu) * fv;
+    // over a tile's edge: of the pixels there are
+    let sum = 0, all = 0; const X = [a, 0.5, c], Y = [d, 0.5, f];
+    for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) { const w = X[i] * Y[j], h = w > 0 ? this.pix(ix + i - 1, iy + j - 1) : null; if (h != null) { sum += w * h; all += w; } }
+    return all > 0 ? sum / all : null;
   }
   ground(x, z) {
     const f = this.frame, h = this.atPx(lonToPx(f.lon0 + x / f.kx, this.z), latToPx(f.lat0 - z / f.kz, this.z));
