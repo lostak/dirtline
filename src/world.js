@@ -39,6 +39,7 @@ import { Crags, CRAGS } from './crags.js';
 import { FARV, ringSquare, farEdge } from './farview.js';
 import { planDetail, DetailIndex, rootsToStones } from './detail.js';
 import { TrailDetailView, rockGeometry, STONE_MAP } from './rocks.js';
+import { WAY_LAY, WAY_TOP, WAY_JUMP, woodsRound, stony } from './treadface.js';
 import { TrailIndex, FeatureIndex, TreadIndex, TREAD, planFeatures, featureHeight, featureProfile, DIFF, UNRATED, pointAt } from './trails.js';
 
 // riding on a road: asphalt grips and rolls best and is smooth; gravel roads in between trail and asphalt
@@ -365,7 +366,7 @@ export function treeMaterial(edge = null, smooth = false) {
 // Built dirt (jumps, rollers, berms): a packed riding line over the middle, tyre-worn along its length; loose, blotchy soil
 // with stones in it either side; and grass from around it grown up the shovelled sides, ragged, thick at the foot and
 // thinning towards the top. Its grain is read off the world position, so it never stretches. fh: metres of built dirt at
-// the vertex; ride: [across, metres along] (src/lod.js featureGrid); color: the turf round about (turfAt; black: not known).
+// the vertex; ride: [across, metres along (src/lod.js featureGrid), how deep in the woods (src/treadface.js)]; color: the turf round about (turfAt; black: not known).
 export const JUMP = {
   COLOR: [0.16, 0.1, 0.057], FOOT: [0.02, 0.15], RIB: 0.3, SLIDE: [0.61, 0.47],
   LINE: [0.35, 0.85],      // across: packed up to the first, loose from the second
@@ -390,9 +391,9 @@ export function jumpMaterial() {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), f2 = (v) => v.toFixed(2);
   m.onBeforeCompile = (sh) => {
     sh.uniforms.detailMap = { value: detailTexture() }; sh.uniforms.soilK = SOIL_U; sh.uniforms.swardMap = { value: swardTexture() };
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float fh;\nattribute vec2 ride;\nvarying vec4 vDirt;\nvarying vec3 vRide;')
-      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvDirt = vec4(position, fh); vRide = vec3(ride, dot(normal.xz, vec2(${JUMP.SLIDE.join(', ')})) * sign(normal.y + 1e-4));`);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vDirt;\nvarying vec3 vRide;\nuniform sampler2D detailMap, swardMap;\nuniform vec3 soilK;')
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float fh;\nattribute vec3 ride;\nvarying vec4 vDirt;\nvarying vec4 vRide;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvDirt = vec4(position, fh); vRide = vec4(ride.xy, dot(normal.xz, vec2(${JUMP.SLIDE.join(', ')})) * sign(normal.y + 1e-4), ride.z);`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vDirt;\nvarying vec4 vRide;\nuniform sampler2D detailMap, swardMap;\nuniform vec3 soilK;')
       .replace('#include <color_fragment>', `
         {
           vec3 turf = vColor.rgb; diffuseColor.rgb = vec3(${JUMP.COLOR.join(', ')});
@@ -402,6 +403,7 @@ export function jumpMaterial() {
           // broad blotches, and the same painted earth as the trail (its grain at two sizes)
           float a = texture2D(detailMap, jp * 0.13).r;
           vec4 e1 = texture2D(swardMap, jp * ${(1 / SWARD.M).toFixed(4)}), e2 = texture2D(swardMap, jp * ${(TRAIL_GRAIN.BIG / SWARD.M).toFixed(4)} + 0.37);
+          float woodsy = vRide.w;${WAY_JUMP}
           float rag = e2.g * 0.25 + e1.g * 0.35 + texture2D(detailMap, jp * 5.1 + 0.7).r * 0.4;
           if (vDirt.w < mix(${JUMP.FOOT[0].toFixed(3)}, ${JUMP.FOOT[1].toFixed(3)}, smoothstep(0.3, 0.7, rag))) discard;
           // the riding line: packed smooth and a little darker, with the tyres' streaks along it
@@ -423,7 +425,7 @@ export function jumpMaterial() {
           diffuseColor.rgb = mix(diffuseColor.rgb, turf * (0.45 + 1.1 * e1.r), grown);
         }`);
   };
-  m.customProgramCacheKey = () => 'dirtline-jump7';
+  m.customProgramCacheKey = () => 'dirtline-jump8';
   return m;
 }
 
@@ -441,10 +443,10 @@ export function trailMaterial() {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.wetP = WET_U; sh.uniforms.soilK = SOIL_U; sh.uniforms.turfy = TURF_U; sh.uniforms.swardMap = { value: swardTexture() };
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 trl;\nvarying vec3 vTrl;\nvarying vec2 vTg;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTrl = trl; vTg = (modelMatrix * vec4(transformed, 1.0)).xz;');
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 trl;\nattribute vec2 way;\nvarying vec3 vTrl;\nvarying vec2 vTg;\nvarying vec2 vWay;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTrl = trl; vWay = way; vTg = (modelMatrix * vec4(transformed, 1.0)).xz;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-        varying vec3 vTrl; varying vec2 vTg; uniform vec3 soilK; uniform float turfy; uniform sampler2D swardMap;
+        varying vec3 vTrl; varying vec2 vTg; varying vec2 vWay; uniform vec3 soilK; uniform float turfy; uniform sampler2D swardMap;
         float tPud = 0.0, wetFlat = 1.0; vec2 tQ = vec2(0.0);
         ${WET_PARS}
         float th(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -461,14 +463,15 @@ export function trailMaterial() {
           // repeat down the trail, and laid as the land lies, not along the trail: the sun is painted in it; it roughens the edge too
           vec4 e1 = texture2D(swardMap, vTg * ${(1 / SWARD.M).toFixed(4)}), e2 = texture2D(swardMap, vTg * ${(TRAIL_GRAIN.BIG / SWARD.M).toFixed(4)} + 0.37);
           // ragged edge: noise eats into the fade so the trail never ends in a ruler line
-          float edge = abs(lat) / hw + (tn(q * vec2(1.7, 0.9)) - 0.5) * mix(0.45, 0.24, near), turfE = edge + ((e1.r - 0.45) * ${TRAIL_EDGE.BLADE.toFixed(2)} * (0.4 + 0.6 * turfy) * min(1.0, 0.8 / hw) + (e1.g - 0.5) * 0.12) * near;
+          float ragged = tn(q * vec2(1.7, 0.9)), blotch = tn(q * 0.8), wander = tn(vec2(al * 0.11, 3.7));
+          float edge = abs(lat) / hw + (ragged - 0.5) * mix(0.45, 0.24, near), turfE = edge + ((e1.r - 0.45) * ${TRAIL_EDGE.BLADE.toFixed(2)} * (0.4 + 0.6 * turfy) * min(1.0, 0.8 / hw) + (e1.g - 0.5) * 0.12) * near;
           float half1 = mix(${(TRAIL_EDGE.WIDE / 2).toFixed(3)}, ${(TRAIL_EDGE.CRISP / 2).toFixed(3)} * (3.0 - 2.0 * turfy), near), turfK = smoothstep(1.0 - half1, 1.0 + half1, turfE);
           // solid across the tread; the shoulder (built-up fill / cut bank) fades out toward natural ground
           float sh = max(abs(lat) - hw, 0.0) / ${TREAD.SH.toFixed(2)};
           diffuseColor.a *= 1.0 - turfK * (0.55 + 0.25 * near + (0.45 - 0.25 * near) * smoothstep(0.1, 0.85, sh + (e2.g - 0.5) * 0.4));
           diffuseColor.rgb *= 1.0 - 0.12 * smoothstep(0.0, 0.6, sh);
           // the riding line: darker, packed dirt that wanders a little
-          float wob = (tn(vec2(al * 0.11, 3.7)) - 0.5) * hw * 0.5;
+          float wob = (wander - 0.5) * hw * 0.5;
           float wide = step(1.2, hw);
           float d1 = abs(lat - wob - wide * hw * 0.45), d2 = abs(lat - wob + wide * hw * 0.45);
           float line = 1.0 - smoothstep(0.08, 0.28 + 0.1 * wide, min(d1, mix(9.0, d2, wide)));
@@ -479,11 +482,12 @@ export function trailMaterial() {
           shade *= 1.0 + line * 0.06 * sin(al * 2.6 + tn(vec2(al * 0.5, 1.0)) * 3.0) * near;
           shade *= 1.0 + (1.0 - line) * 0.12;
           // blotchy soil and its grain: ridden smooth on the line, loose beside it
-          shade *= 0.88 + 0.24 * tn(q * 0.8);
+          shade *= 0.88 + 0.24 * blotch;
+          // what it is made of here: loam and needles, sand, or stones (src/treadface.js)${WAY_LAY}
           float loose = 1.0 - ${TRAIL_GRAIN.PACKED.toFixed(2)} * line, gv = max(e1.a, e2.a * 0.7) * loose;
           shade *= 1.0 + ${TRAIL_GRAIN.K.toFixed(2)} * loose * (e1.g + e2.g - 1.0);
           float dl = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dl) * vec3(${TRAIL_GRAIN.STONE.map((v) => v.toFixed(2)).join(', ')}), gv * 0.6);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dl) * vec3(${TRAIL_GRAIN.STONE.map((v) => v.toFixed(2)).join(', ')}), gv * 0.6);${WAY_TOP}
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dl) * vec3(${TRAIL_EDGE.STRAW.map((v) => v.toFixed(2)).join(', ')}), smoothstep(0.52, 0.72, e2.r) * rim * near * (0.35 + 0.65 * turfy) * ${TRAIL_EDGE.LITTER.toFixed(2)}) * shade;
           // rain: darker wet dirt; the riding line's ruts hold puddles (patchy, along the line)
           diffuseColor.rgb *= 1.0 - ${(1 - RAIN.DARK).toFixed(2)} * wetP.x;
@@ -514,7 +518,7 @@ export function trailMaterial() {
         ${WET_SHEEN}
         #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'dirtline-trail8';
+  m.customProgramCacheKey = () => 'dirtline-trail9';
   return m;
 }
 
@@ -694,6 +698,8 @@ export class World {
   normal(x, z) { return this.terrain.normal(x, z); }
   // how much of a trail's dirt lies on a road at (x, z): all of it where the trail crosses, none 4 m past its edge
   trailDirt(x, z) { const n = this.index.nearest(x, z, 6, (t) => t.kind === 'mtb'); return n ? Math.max(0, Math.min(1, 1 - (n.dist - n.trail.width / 2) / 4)) : 0; }
+  // how much loam the ground has at (x, z), 0 .. 1: all of it deep in the woods, none in the open (src/treadface.js)
+  loamAt(x, z) { return woodsRound((a, b) => this.canopyAt(a, b), x, z) || 0; }
   surface(x, z) {
     const n = this.index.nearest(x, z, 6, (t) => t.kind !== 'run');
     const road = this.roads.at(x, z);
@@ -1042,7 +1048,7 @@ export class World {
         if (r.tint) { t.tint = r.tint; t.wooded = r.canopy ? woodedShare(r.canopy) : t.wooded || 0; unseen([...this.tiles.values()].filter((o) => o.tint)); }
         if (r.leaf !== undefined) { t.leaf = r.leaf; t.winter = r.leaf ? winterOf(r.leaf) : 0; }
         if (r.canopy) { t.canopy = r.canopy; this.rootsHere(t); }
-        if (r.cover) { t.cover = r.cover; t.soil = soilSum(r.cover); this.soilWant = null; for (const ch of t.dress || []) for (const g of ch.geo) if (g && g.feat) this.growTurf(g.feat); }
+        if (r.cover) { t.cover = r.cover; t.soil = soilSum(r.cover); this.soilWant = null; for (const ch of t.dress || []) for (const g of ch.geo) if (g) { if (g.feat) this.growTurf(g.feat); if (g.rib) this.layWay(g.rib); } }
         growClouds(this.loader); growSward(this.loader); growRock(this.loader); if (this.q.spires) growCards(this.loader);
         this.chooseConifer(t);
         t.spiresDue = !!(r.spires && r.spires.length) || !!t.spiresDue;   // on its way: the trees it stands in for never show
@@ -1522,7 +1528,7 @@ export class World {
   }
   buildDress(b, far) {
     const inside = (p) => p.x >= b[0] && p.x < b[1] && p.z >= b[2] && p.z < b[3];
-    const pos = [], col = [], idx = [], trl = [];
+    const pos = [], col = [], idx = [], trl = [], way = [];
     const dirt = new THREE.Color('#77604a'), dirtDark = new THREE.Color('#5c4633'), track = new THREE.Color('#8d7b66');
     const ground = (x, z) => this.terrain.height(x, z);   // ribbons keep a vertex where the line bends or the ground does (src/lod.js)
     const opt = far ? DRESS.ribbonFar : DRESS.ribbonNear;
@@ -1532,7 +1538,9 @@ export class World {
       const S = tr.samples;
       let run = [];
       const flush = () => {
+        const from = trl.length / 3, st = stony(tr);
         if (run.length >= 2) this.ribbon(thinRun(run, ground, { ...opt, side: tr.width / 2 + TREAD.SH }), tr, pos, col, idx, trl, tr.kind === 'track' ? track : tr.kind === 'mtb' ? dirtDark : dirt, far);
+        for (let i = from; i < trl.length / 3; i++) way.push(0, st);
         run = [];
       };
       for (let i = 0; i < S.length; i++) {
@@ -1548,6 +1556,7 @@ export class World {
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
       g.setAttribute('color', new THREE.Float32BufferAttribute(col, 4));
       g.setAttribute('trl', new THREE.Float32BufferAttribute(trl, 3));
+      g.setAttribute('way', new THREE.BufferAttribute(new Float32Array(way), 2)); g.userData.across = far ? 3 : 5; this.layWay(g);
       g.setIndex(idx); g.computeVertexNormals(); g.computeBoundingSphere();
       out.rib = g;
     }
@@ -1561,14 +1570,14 @@ export class World {
         for (let k = 0; k < gr.hs.length; k++) {
           const x = gr.xs[k], z = gr.zs[k], hgt = gr.hs[k];
           fp.push(x, this.terrain.base(x, z) + hgt + 0.04 - (hgt < 0.02 ? 0.06 : 0) + (far ? 0 : lumpAt(x, z, gr.ls[k], hgt)), z);
-          fh.push(hgt); fr.push(gr.ls[k], gr.as[k]);
+          fh.push(hgt); fr.push(gr.ls[k], gr.as[k], 0);
         }
       }
       if (fi.length) {
         const g = new THREE.BufferGeometry();
         g.setAttribute('position', new THREE.Float32BufferAttribute(fp, 3));
         g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(fp.length), 3));
-        g.setAttribute('fh', new THREE.Float32BufferAttribute(fh, 1)); g.setAttribute('ride', new THREE.Float32BufferAttribute(fr, 2));
+        g.setAttribute('fh', new THREE.Float32BufferAttribute(fh, 1)); g.setAttribute('ride', new THREE.Float32BufferAttribute(fr, 3));
         g.userData.turf = turf; this.growTurf(g);
         g.setIndex(fi); g.computeVertexNormals(); g.computeBoundingSphere();
         out.feat = g;
@@ -1586,9 +1595,19 @@ export class World {
   }
   // paints a feature mesh's jumps in it: when it is built, and again when the photo under it comes in
   growTurf(g) {
-    const C = g.attributes.color; let o = 0;
-    for (const [f, n] of g.userData.turf) { const c = this.turfAt(f); if (c) for (let i = 0; i < n; i++) C.array.set(c, (o + i) * 3); o += n; }
-    C.needsUpdate = true;
+    const C = g.attributes.color, R = g.attributes.ride; let o = 0;
+    for (const [f, n] of g.userData.turf) {
+      const c = this.turfAt(f), w = woodsRound((x, z) => this.canopyAt(x, z), f.x, f.z);
+      for (let i = o; i < o + n; i++) { if (c) C.array.set(c, i * 3); if (w !== undefined) R.array[i * 3 + 2] = w; }
+      o += n;
+    }
+    C.needsUpdate = R.needsUpdate = true;
+  }
+  // how deep in the woods each stretch of a trail mesh is (src/treadface.js): when it is built, and again when the photo comes in
+  layWay(g) {
+    const P = g.attributes.position.array, W = g.attributes.way, n = g.userData.across, mid = n >> 1, at = (x, z) => this.canopyAt(x, z);
+    for (let i = 0; i + n <= W.count; i += n) { const w = woodsRound(at, P[(i + mid) * 3], P[(i + mid) * 3 + 2]); if (w !== undefined) for (let k = 0; k < n; k++) W.array[(i + k) * 2] = w; }
+    W.needsUpdate = true;
   }
   ribbon(pts, tr, pos, col, idx, trl, color, far = false) {
     // five across: shoulder, tread edge, centre (the rut), tread edge, shoulder. The shoulders reach the

@@ -24,7 +24,9 @@ export const brakeGain = (brake, speed) => Math.min(0.42, clamp(brake, 0, 1) * M
 // sintered pads squeal most at low speed, hard on the lever
 export const squealGain = (brake, speed) => (brake > 0.55 && speed > 1.5 && speed < 9 ? (brake - 0.55) * 0.14 * Math.min(1, (speed - 1.5) / 2) : 0);
 // off-trail crunch: rocks, roots and gravel under knobby tyres
-export const crunchGain = (rough, speed, onTrail) => Math.min(0.4, (clamp(rough, 0, 1) * 0.8 + (onTrail ? 0 : 0.25)) * Math.min(1, speed / 9) * 0.45);
+export const crunchGain = (rough, speed, onTrail, loam = 0) => Math.min(0.4, (clamp(rough, 0, 1) * 0.8 + (onTrail ? 0 : 0.25)) * Math.min(1, speed / 9) * 0.45) * (1 - LOAM.HUSH * loam);
+// loam and needles in the woods (loam: 0..1, src/treadface.js): the grit goes quiet and the rumble drops to a soft, deep one
+export const LOAM = { HUSH: 0.65, DEEP: 0.35 };
 // chain slap clicks per second on rough ground (a clutch derailleur keeps it low)
 export const slapRate = (rough, speed, suspV) => clamp(rough, 0, 1) * Math.min(1, speed / 6) * 5 + Math.min(4, Math.max(0, suspV) * 3);
 // wind: quadratic with speed, airier and louder once the tyres leave the ground
@@ -168,7 +170,7 @@ export class Sound {
     if (!this.live()) return;
     const t = this.ctx.currentTime, v = b.speed || 0, ground = b.grounded && !b.crashed, air = !b.grounded && !b.crashed;
     const set = (p, val) => p.setTargetAtTime(val, t, 0.08);
-    const rough = b.rough || 0, br = b.brakeOn != null ? b.brakeOn : brake;
+    const rough = b.rough || 0, loam = this.loam || 0, br = b.brakeOn != null ? b.brakeOn : brake;
     this.oneShotT += dt; if (this.oneShotT > 0.25) { this.oneShotT = 0; this.oneShots = 0; }
     // wind
     this.hold(this.wind.g.gain, windGain(v, air));
@@ -177,8 +179,8 @@ export class Sound {
     this.hold(this.rain.g.gain, rainGain(this.rainLevel || 0));
     // tyres: a dirt rumble on the trail, a hollow roar off it, plus grit when it's rough
     this.hold(this.tyre.g.gain, ground ? Math.min(0.55, v * 0.045) * (b.onTrail ? 0.7 : 1.1) * (1 + rough * 0.3) : 0);
-    set(this.tyre.fl.frequency, (b.onTrail ? 160 + v * 10 : 300 + v * 22) + rough * 120);
-    this.hold(this.crunch.g.gain, ground ? crunchGain(rough, v, b.onTrail) : 0);
+    set(this.tyre.fl.frequency, ((b.onTrail ? 160 + v * 10 : 300 + v * 22) + rough * 120) * (1 - LOAM.DEEP * loam));
+    this.hold(this.crunch.g.gain, ground ? crunchGain(rough, v, b.onTrail, loam) : 0);
     set(this.crunch.fl.frequency, 1900 + v * 60 + rough * 900);
     this.hold(this.skid.g.gain, ground ? b.skid * Math.min(1, v / 6) * 0.35 : 0);
     // brakes
