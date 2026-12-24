@@ -4,6 +4,7 @@
 // massive: streaked by water, split by long wandering cracks that run mostly up and down, with no level lines in it.
 // Pure: strings for the ground shader (src/world.js) and JS twins for the loose rock (src/crags.js) and the tests.
 import { photoAlbedo, srgbToLinear } from './phototrue.js';
+import { MEADOW, REDLAND } from './groundcover.js';
 
 export const CLIFF = {
   FROM: 0.8, FULL: 0.62,           // up part of the ground's normal: where rock starts (37 degrees), where it is all rock (52)
@@ -21,6 +22,18 @@ export const CLIFF = {
   CRACK: [0.006, 0.012, 0.5, 0.4], // how far from a half the noise is in a crack, more per metre a pixel covers; how much darker the great and the small ones are
   RAGGED: [0.22, 0.12],            // how far the breaks and the grain push a crack off its line
   GRAIN: [0.5, 1.0],               // the ground's own grain on the wall, near by: from .. and by
+};
+// Red rock country (Sedona, Moab, Fruita): from the air its walls are streaks of scrub, haze and shadow, and the land far off is too
+// coarse to be steep, so the mesas there were green-grey dunes. There a wall is sandstone whatever the photo says, in thick
+// layers that lie level right through every mesa in sight: most of them iron-red, some of them pale buff.
+export const MESA = {
+  LAYER: 58, WAVE: 0.16,           // m thick, and how far (in layers) they rise and dip over the kilometres
+  BUFF: 0.7,                       // a layer is buff when its number is over this
+  HUES: [[1.86, 0.70, 0.36], [1.36, 0.95, 0.60]], TONE: [0.72, 0.5],   // the two colours (over their brightness); how light a layer is: from .. and by
+  BEDS: 4, BED: 0.6,               // beds in a layer, and how far they differ in tone, far off
+  K: 0.8,                          // how far the photo's own colour gives way
+  PLAIN: 1300,                     // m: past here only the great beds still show, and the wall is drawn without its chips and small beds
+  FAR: [500, 2200], EASE: 0.17,    // from here to here (m) rock starts on gentler ground: how much more the normal may point up
 };
 const f = (v) => v.toFixed(3), lumOf = (c) => 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
 // the rock's colour from the averaged photo's (linear, before photoTrue)
@@ -43,6 +56,10 @@ export function stoneColor(tint, tone) {
 export const bedShare = ([r, g]) => { const t = Math.min(1, Math.max(0, (r / Math.max(g, 1e-4) - CLIFF.RED[0]) / (CLIFF.RED[1] - CLIFF.RED[0]))); return t * t * (3 - 2 * t); };
 export const cliffShare = (up) => { const t = Math.min(1, Math.max(0, (up - CLIFF.FROM) / (CLIFF.FULL - CLIFF.FROM))); return t * t * (3 - 2 * t); };
 
+// 0 .. 1: how much of red rock country it is where the rider is, out of the hue the bare earth has there (src/groundcover.js earthHue)
+const redEarth = [MEADOW.SOIL.HUE[0] / MEADOW.SOIL.HUE[1], REDLAND[0] / REDLAND[1]];
+export const mesaShare = (hue) => Math.min(1, Math.max(0, (hue[0] / hue[1] - redEarth[0]) / (redEarth[1] - redEarth[0])));
+const v3 = (c) => `vec3(${c.map((v) => v.toFixed(3)).join(', ')})`;
 export const CLIFF_PARS = `
   vec3 rockColor(vec3 c) {
     c.b = min(c.b, c.r * ${f(CLIFF.BLUE)}); c.g = min(c.g, (c.r + c.b) * ${f(CLIFF.GREEN / 2)});
@@ -50,6 +67,12 @@ export const CLIFF_PARS = `
     return mix(c * (L / l), vec3(L), ${f(CLIFF.GREY)});
   }
   float cliffHash(float a, float b) { vec3 q = fract(vec3(a, b, a) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+  // the colour of the layer at p (m), over the rock's brightness; w: light and dark of the beds in it, seen from far off (px as below)
+  vec3 mesaLayer(vec3 p, float px, out float w) {
+    float v = p.y * ${(1 / MESA.LAYER).toFixed(5)} + ${f(MESA.WAVE)} * sin((p.x + p.z * 1.3) * 0.0013), id = floor(v), fr = v - id, h = cliffHash(id, 5.3), b = fr * ${f(MESA.BEDS)}, n = floor(b); b -= n;
+    w = 1.0 + (${f(MESA.BED)} * (fract(h * 13.7 + n * 0.618) - 0.55) - 0.4 * max(0.0, 1.0 - b * 4.0) + 0.05) * clamp(1.5 - px * ${f(2 * MESA.BEDS / MESA.LAYER)}, 0.0, 1.0);
+    return (h > ${f(MESA.BUFF)} ? ${v3(MESA.HUES[1])} : ${v3(MESA.HUES[0])}) * (${f(MESA.TONE[0])} + ${f(MESA.TONE[1])} * fract(h * 7.3));
+  }
   // beds H m thick cut into blocks about W m long: each bed's lip catches the light, its foot and the joints between the
   // blocks are in shadow, no two blocks are the same tone. px: metres a pixel covers (finer than that fades out)
   float rockBeds(vec2 p, float H, float W, float px) {
@@ -79,13 +102,18 @@ export const CLIFF_PARS = `
   }`;
 // after the photo's and the ground cover's colour; needs wn (the world normal), camD, vWorldP, dn and dfade (the grain and how much of it shows)
 export const CLIFF_MAP = `
-        float steep = ${f(CLIFF.K)} * smoothstep(${f(CLIFF.FROM)}, ${f(CLIFF.FULL)}, wn.y);
-        if (steep > 0.0) {
+        float mesa = clamp((earthK.r / earthK.g - ${f(redEarth[0])}) * ${f(1 / (redEarth[1] - redEarth[0]))}, 0.0, 1.0);
+        float steep = ${f(CLIFF.K)} * smoothstep(${f(CLIFF.FROM)}, ${f(CLIFF.FULL)}, wn.y - mesa * ${f(MESA.EASE)} * smoothstep(${f(MESA.FAR[0])}, ${f(MESA.FAR[1])}, camD));
+        if (steep > mesa * 0.05) {
           vec3 rock = rockColor(texture2D(map, vMapUv, ${CLIFF.BLUR.toFixed(1)}).rgb);
           float red = smoothstep(${f(CLIFF.RED[0])}, ${f(CLIFF.RED[1])}, rock.r / max(rock.g, 1e-4));
+          float beds = 1.0;
+          if (mesa > 0.0) { rock = mix(rock, dot(rock, vec3(0.3, 0.59, 0.11)) * mesaLayer(vWorldP, camD * 0.0016, beds), mesa * ${f(MESA.K)}); red = max(red, mesa); }
           float side = smoothstep(0.38, 0.62, abs(wn.x) / (abs(wn.x) + abs(wn.z) + 1e-4)), face = 0.0;
+          if (mesa * camD > ${f(MESA.PLAIN)}) face = beds;
+          else {
           if (side < 1.0) face += rockFace(vWorldP.xy, camD * 0.0016, red, dn) * (1.0 - side);
-          if (side > 0.0) face += rockFace(vWorldP.zy, camD * 0.0016, red, dn) * side;
+          if (side > 0.0) face += rockFace(vWorldP.zy, camD * 0.0016, red, dn) * side; }
           diffuseColor.rgb = mix(diffuseColor.rgb, rock * face * mix(1.0, ${f(CLIFF.GRAIN[0])} + dn * ${f(CLIFF.GRAIN[1])}, dfade), steep);
         }`;
 

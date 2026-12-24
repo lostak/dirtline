@@ -37,7 +37,7 @@ import { loadClimate, dryness, juniperShare } from './climate.js';
 import { Leaves, spruce, pine, leafyTree, SPRUCE, PINE, CONIFER, JUNIPER, inCrown, wearFoliage, foliageParams, foliageTexture, FOL, FOLD, SEE_GLSL, FOLD_GLSL } from './foliage.js';
 import { Crags, CRAGS } from './crags.js';
 import { FARV, ringSquare, farEdge } from './farview.js';
-import { planDetail, DetailIndex, rootsToStones } from './detail.js';
+import { planDetail, DetailIndex, rootsToStones, rootCover } from './detail.js';
 import { TrailDetailView, rockGeometry, STONE_MAP } from './rocks.js';
 import { Signs } from './signs.js';
 import { WAY_LAY, WAY_TOP, WAY_JUMP, woodsRound, stony } from './treadface.js';
@@ -148,7 +148,7 @@ export function groundMaterial(hole, cover = false, sea = null) {
         #else
         // Low, and the land far off: one look at the grain from above (the three-sided look only where it is steep), and none
         // where the growth on the hillsides has taken over from it (HILL_MAP)
-        if (wn.y < 0.8) dn = TRI(0.23); else { dfade = 1.0 - smoothstep(30.0, 110.0, camD); if (dfade > 0.0) dn = texture2D(detailMap, vWorldP.xz * 0.23).r; }
+        if (wn.y < 0.8 && camD < 1300.0) dn = TRI(0.23); else { dfade = 1.0 - smoothstep(30.0, 110.0, camD); if (dfade > 0.0) dn = texture2D(detailMap, vWorldP.xz * 0.23).r; }
         #endif
         diffuseColor.rgb *= mix(1.0, 0.7 + dn * 0.6, dfade) ;
         ${LITTER_K}
@@ -166,7 +166,7 @@ export function groundMaterial(hole, cover = false, sea = null) {
       .replace('#include <lights_fragment_begin>', () => groundLights(THREE.ShaderChunk.lights_fragment_begin))
       .replace('#include <opaque_fragment>', WET_SKY + WET_SHEEN + (sea ? '\nif (atSea) outgoingLight = farSea(normalize(cameraPosition - vWorldP).y, uHorizon, uZenith);\n' : '') + '#include <opaque_fragment>');
   };
-  m.customProgramCacheKey = () => 'dirtline-ground15' + (cover ? '-cover' : '') + (hole ? '-hole' : '') + (sea ? '-sea' + sea.level : '');
+  m.customProgramCacheKey = () => 'dirtline-ground16' + (cover ? '-cover' : '') + (hole ? '-hole' : '') + (sea ? '-sea' + sea.level : '');
   return m;
 }
 
@@ -618,7 +618,7 @@ export class World {
     if (!this.detail || !this.trails) return;
     const [x0, x1, z0, z1] = this.tileRect(t), x = (x0 + x1) / 2, z = (z0 + z1) / 2;
     const here = this.detail.near(x, z, Math.hypot(x1 - x0, z1 - z0) / 2).filter((it) => it.x >= x0 && it.x < x1 && it.z >= z0 && it.z < z1);
-    const [gone, stones] = rootsToStones(here, (px, pz) => this.canopyAt(px, pz));
+    const dry = here.length ? juniperShare(this.dryAt(x, z)) : 0, [gone, stones] = rootsToStones(here, (px, pz) => rootCover(this.canopyAt(px, pz), dry));
     if (gone.length) { this.detail.drop(gone); this.detail.add(stones); }
     if (this.rocks && here.length) this.rocks.setIndex(this.detail);   // (the ones that stay show from now on)
   }

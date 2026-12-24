@@ -2,7 +2,7 @@
 // how tall they are to the bike, and the index physics reads.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { trailTech, planTrail, planDetail, itemHeight, DetailIndex, rootBend, rootThick, rootOut, rootsToStones, ROOTED, ROOTS, ROOT_DIVE } from '../src/detail.js';
+import { trailTech, planTrail, planDetail, itemHeight, DetailIndex, rootBend, rootThick, rootOut, rootsToStones, rootCover, ROOTED, ROOTS, ROOT_DIVE } from '../src/detail.js';
 import { TestTerrain } from '../src/terrain.js';
 
 const line = (tags = {}, extra = {}) => ({ id: 'way/' + JSON.stringify(tags).length + (extra.name || ''), kind: 'mtb', width: 1.3, diff: -1, name: '', tags, pts: [{ x: 0, z: 0 }, { x: 400, z: 0 }, { x: 800, z: 300 }], len: 900, ...extra });
@@ -146,6 +146,8 @@ test('no trees, no roots: open ground gets a few stones instead; unknown ground 
   for (const s of stones) assert.ok(s.kind === 'rock' && s.r >= 0.09 && s.r <= 0.24 && s.h <= s.r * 0.5);
   assert.deepEqual(rootsToStones(items, () => undefined), [[], []]); assert.equal(rootsToStones(items, () => 0.6)[0].length, 0);
   // a forest edge at x = 100: roots stay up to REACH outside it
+  // in the desert dark scrub is not woods; a real wood still has roots there; in wet country nothing changes; what is not known stays so
+  assert.equal(rootsToStones(items, () => rootCover(0.75, 1))[0].length, roots.length); assert.equal(rootsToStones(items, () => rootCover(0.95, 1))[0].length, 0); assert.equal(rootsToStones(items, () => rootCover(0.55, 0))[0].length, 0); assert.deepEqual(rootsToStones(items, () => rootCover(undefined, 1)), [[], []]);
   const [out] = rootsToStones(items, (x) => (x < 100 ? 0.8 : 0)); assert.ok(out.every((i) => i.x > 100 + ROOTED.REACH - 0.01) && out.length); assert.ok(roots.filter((i) => i.x > 100 + ROOTED.REACH).every((i) => out.includes(i)));
   const D = new DetailIndex(items); D.drop(gone); D.add(stones); assert.equal(D.items.length, items.length - gone.length + stones.length); assert.ok(stones.every((s) => D.height(s.x, s.z) >= s.h - 1e-9), 'and the bike feels them');
 });

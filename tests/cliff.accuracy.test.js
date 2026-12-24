@@ -3,7 +3,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
-import { CLIFF, rockColor, cliffShare, CLIFF_MAP, CLIFF_PARS, unblue, unshade, SHADE_BLUE, SHADE_LIFT, UNBLUE_MAP } from '../src/cliff.js';
+import { CLIFF, rockColor, cliffShare, CLIFF_MAP, CLIFF_PARS, unblue, unshade, SHADE_BLUE, SHADE_LIFT, UNBLUE_MAP, MESA, mesaShare } from '../src/cliff.js';
+import { earthHue } from '../src/groundcover.js';
 import { srgbToLinear, photoAlbedo } from '../src/phototrue.js';
 import { cragOdds, CRAGS, Crags } from '../src/crags.js';
 globalThis.document ||= { createElement: () => ({ getContext: () => ({ createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData() {} }) }) };
@@ -39,6 +40,19 @@ test('the ground shader draws them with the same numbers, near land and far; far
   assert.ok(near.includes(UNBLUE_MAP) && !far.includes(UNBLUE_MAP));
   for (const v of [CLIFF.LUM[0], CLIFF.LUM[1], CLIFF.BLUE, CLIFF.GREY, CLIFF.GREEN / 2]) assert.ok(CLIFF_PARS.includes(v.toFixed(3)));
   for (const b of CLIFF.BEDS.flat()) assert.ok(CLIFF_PARS.includes(b.toFixed(3)));
+});
+
+test('red rock country has level layers of red and buff sandstone; nowhere else does a pixel of it show', () => {
+  // told by the hue the ground shader is given for bare earth, and by nothing else
+  assert.ok(mesaShare(earthHue(0)) < 1e-9); assert.ok(Math.abs(mesaShare(earthHue(1)) - 1) < 1e-9); let last = -1; for (let r = 0; r <= 1; r += 0.1) { const m = mesaShare(earthHue(r)); assert.ok(m > last); last = m; }
+  const k = /mesa = clamp\(\(earthK\.r \/ earthK\.g - ([\d.]+)\) \* ([\d.]+)/.exec(CLIFF_MAP); for (const r of [0, 0.3, 1]) { const h = earthHue(r); assert.ok(Math.abs(Math.min(1, Math.max(0, (h[0] / h[1] - k[1]) * k[2])) - mesaShare(h)) < 2e-3, 'the shader counts the same'); }
+  assert.ok(CLIFF_MAP.includes('if (mesa > 0.0)') && CLIFF_MAP.includes(`wn.y - mesa * ${MESA.EASE.toFixed(3)}`), 'grey walls keep their own colour and their own slope');
+  // a layer's colour is as light as the rock it is laid over, and red is red
+  for (const h of MESA.HUES) assert.ok(Math.abs(lum(h) - 1) < 0.05, `${h}: ${lum(h)}`); const [red, buff] = MESA.HUES; assert.ok(red[0] / red[1] > 2.4 && buff[0] / buff[1] < 1.5 && buff[1] > buff[2]);
+  // layers go by height alone but for a slow swell: across a mesa a kilometre wide one never runs into the next
+  const at = (x, y, z) => y / MESA.LAYER + MESA.WAVE * Math.sin((x + z * 1.3) * 0.0013); for (let x = -3000; x < 3000; x += 100) assert.ok(Math.abs(at(x, 1500, 0) - at(x + 1000, 1500, 0)) < 0.4);
+  assert.ok(CLIFF.FROM + MESA.EASE < Math.cos(12 * Math.PI / 180), 'however far off, land you could pedal up is not a wall');
+  for (const v of [MESA.WAVE, MESA.BUFF, MESA.BED, ...MESA.TONE]) assert.ok(CLIFF_PARS.includes(v.toFixed(3))); assert.ok(CLIFF_PARS.indexOf('float cliffHash') < CLIFF_PARS.indexOf('vec3 mesaLayer'));
 });
 
 test('loose rock: most on broken slopes, none on a sheer wall, and the colour of the ground it lies on', () => {
