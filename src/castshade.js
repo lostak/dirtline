@@ -61,7 +61,8 @@ const LIGHT = `
     // the helmet lamp fills a shadow in
     if (lampP.w > 0.0) {
       vec3 lampV = cP - lampP.xyz; float lampD2 = dot(lampV, lampV);
-      vSky += vec3(${LAMP.COLOR.map((v) => v.toFixed(5)).join(', ')}) * (lampP.w * lampBeam(lampV, lampD2) * max(dot(cN, -normalize((viewMatrix * vec4(lampV, 0.0)).xyz)), 0.0));
+      float lampE = lampP.w * lampBeam(lampV, lampD2) * max(dot(cN, -normalize((viewMatrix * vec4(lampV, 0.0)).xyz)), 0.0);
+      vSky += vec3(${LAMP.COLOR.map((v) => v.toFixed(5)).join(', ')}) * (lampE * lampEye(lampE));
     }
     // nearer the eye for the depth test only: it stays where it is on the screen
     vec4 cQ = projectionMatrix * vec4(mvPosition.xyz * (1.0 - PULLED / max(length(mvPosition.xyz), 1.0)), 1.0);

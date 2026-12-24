@@ -171,12 +171,13 @@ export class TrailDetailView {
   setIndex(index) { this.index = index; this.cx = this.cz = Infinity; }
   // known(x, z), when given: is it known yet whether trees grow there? A desert trail must not start out full of roots
   known = null;
+  more = null;    // (x, z, R) -> stones to draw that are not the trails' (a creek's, src/creek.js): only looked at, never ridden over
   // base(x, z): the drawn trail under the item; tint(x, z): the imagery's ground colour
   // (sRGB 0..255) or null: rocks are the local stone (red in Sedona, grey granite in Tahoe; src/cliff.js stoneColor)
   update(x, z, base, tint) {
     if (!this.index || (x - this.cx) ** 2 + (z - this.cz) ** 2 < 25) return;
     this.cx = x; this.cz = z;
-    const items = this.index.near(x, z, this.R);
+    const items = this.more ? [...this.index.near(x, z, this.R), ...this.more(x, z, this.R)] : this.index.near(x, z, this.R);
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), s = new THREE.Vector3(), c = new THREE.Color(), tip = new THREE.Quaternion();
     let nr = 0, nt = 0; const lying = [];
     for (const it of items) {

@@ -18,6 +18,8 @@ export const FOL = {
   // parts of the texture: [u0, v0, u1, v1]
   NEEDLE: [0, 0, 1, 0.5], LEAF: [0, 0.5, 0.5, 1], FERN: [0.5, 0.5, 0.75, 1], BURST: [0.75, 0.5, 1, 1],
 };
+// a broadleaf spray: CLUMPS of LEAVES at the ends of its twigs, SIZE of the spray across; a leaf is L x 2 W texels, 5 to 8 cm long times the tree's size
+export const SPRAY = { CLUMPS: 46, LEAVES: 30, SIZE: 0.17, L: 10.5, W: 2.5 };
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const hash = (i, k = 0) => { let h = (i * 374761393 + k * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 
@@ -82,16 +84,24 @@ function bough(P, x, y0, y1, half, seed) {
 }
 
 // a leafy spray: N leaves on twigs in a round card (centre cx, cy, radius R px), back to front, the inner ones darker
-function spray(P, cx, cy, R, N, leafL, leafW, seed) {
-  for (let i = 0; i < 9; i++) { const a = i * 2.399 + seed, r = R * (0.5 + 0.35 * hash(i + seed * 40, 7)); P.blade(cx, cy, cx + Math.cos(a) * r, cy + Math.sin(a) * r, 1.8, 0.8, 0.2, 0, 0.5); }
-  for (let i = 0; i < N; i++) {
-    const f = i / N, h = hash(i + seed * 1000, 8), h2 = hash(i + seed * 1000, 9), h3 = hash(i + seed * 1000, 10);
-    // the rim is lobed: clusters reach past the round, gaps bite into it
-    const a = i * 2.39996 + h * 0.7, lobe = 0.8 + 0.2 * Math.sin(a * 5 + seed * 2.1) * Math.cos(a * 2 - seed), r = R * lobe * Math.sqrt(h2) * 0.92;
-    const x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r, dir = a + (h3 - 0.5) * 2.4, L = leafL * (0.75 + h * 0.5);
-    const lum = 0.22 + 0.36 * f + 0.14 * (r / R) + (h - 0.5) * 0.16;
-    P.blade(x - Math.cos(dir) * L / 2, y - Math.sin(dir) * L / 2, x + Math.cos(dir) * L / 2, y + Math.sin(dir) * L / 2, 0, 0, lum, clamp01(f * 0.9 - 0.35 + h3 * 0.3), 0.5 + (h3 - 0.5) * 0.7, leafW * (0.8 + h2 * 0.4));
-  }
+function spray(P, cx, cy, R, seed) {
+  const { CLUMPS, LEAVES, L: leafL, W: leafW } = SPRAY, twig = (x0, y0, x1, y1, w) => P.blade(x0, y0, x1, y1, w, 0.7, 0.2, 0, 0.5);
+  // the clumps: round the spiral, the rim lobed: some reach past the round, gaps bite into it
+  const at = Array.from({ length: CLUMPS }, (_, i) => {
+    const h = hash(i + seed * 1000, 8), a = i * 2.39996 + (h - 0.5) * 0.7, lobe = 0.86 + 0.14 * Math.sin(a * 5 + seed * 2.1) * Math.cos(a * 2 - seed), r = R * lobe * Math.sqrt((i + 0.5) / CLUMPS) * 0.84;
+    return { x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r, a, r, z: hash(i + seed * 1000, 9), i };
+  }).sort((p, q) => p.z - q.z);     // (the deep ones first)
+  for (const c of at) if (c.i % 3 === 0) twig(cx, cy, c.x, c.y, 1.7);
+  at.forEach((c, o) => {
+    const f = o / (CLUMPS - 1), size = R * SPRAY.SIZE * (0.8 + 0.4 * hash(c.i + seed * 1000, 10));
+    for (let k = 0; k < LEAVES; k++) {
+      const s = c.i * 64 + k + seed * 5000, h = hash(s, 11), h2 = hash(s, 12), h3 = hash(s, 13), a = k * 2.39996 + h, r = size * Math.sqrt(1 - k / LEAVES);     // from the rim of the clump to its middle, each over the last
+      const x = c.x + Math.cos(a) * r, y = c.y + Math.sin(a) * r, dir = a + (h3 - 0.5) * 1.9, L = leafL * (0.75 + h2 * 0.5), q = k / LEAVES;
+      // lit on the outer side of its clump, the deep clumps in the shade of the others
+      const lum = 0.13 + 0.3 * f + 0.2 * q + 0.1 * Math.cos(a - c.a) * (r / size) + 0.08 * (c.r / R) + (h - 0.5) * 0.16;
+      P.blade(x - Math.cos(dir) * L / 2, y - Math.sin(dir) * L / 2, x + Math.cos(dir) * L / 2, y + Math.sin(dir) * L / 2, 0, 0, lum, clamp01(f * 0.5 + q * 0.5 - 0.35 + h3 * 0.3), 0.5 + (h3 - 0.5) * 0.7, leafW * (0.8 + h2 * 0.4));
+    }
+  });
 }
 
 // a sword fern's frond: a rib with narrow leaflets (pinnae) both sides, longest a third of the way out
@@ -149,7 +159,7 @@ export function foliageLevels() {
   for (let y = 0; y < H; y++) for (let x = 0; x < n; x++) P.px[(y * n + x) * 4] *= 0.66;   // the back row is in the front one's shade
   for (let i = 0; i < FOL.BOUGHS; i++) bough(P, (i + 0.42 + hash(i, 2) * 0.16) * w, -8, H * (0.88 + hash(i, 1) * 0.1), w * 0.52, i);
   P.wrap = false;
-  P.box = R[1]; spray(P, n * 0.25, n * 0.75, n * 0.238, 430, 18, 4.2, 1);
+  P.box = R[1]; spray(P, n * 0.25, n * 0.75, n * 0.238, 1);
   P.box = [n * 0.5, n / 2, n * 0.75, n]; frond(P, n * 0.625, n / 2 + 1, n - 4, n * 0.115, 0);
   for (const k of [0, 1]) { P.box = [n * 0.75, n * (0.5 + k * 0.25), n, n * (0.75 + k * 0.25)]; burst(P, n * 0.875, n * (0.625 + k * 0.25), n * 0.114, k); }
   bleed(P.px, n);
@@ -468,7 +478,7 @@ export function seeHole(p, S = SEE) {
 // ---------- the material's part ----------
 // m from the eye: bark detail fades out by BARK
 export const BARK = 32;
-export const LOOK = { GAIN: 2.4, TIP: [1.4, 1.22, 0.8], TURN: 1.1, EDGE_ON: [0.08, 0.3], LENS: [2.6, 5] };   // LENS: m from the camera over which a spruce's boughs come in
+export const LOOK = { GAIN: 2.4, TIP: [1.4, 1.22, 0.8], TURN: 1.1, EDGE_ON: [0.14, 0.42], LENS: [2.6, 5] };   // LENS: m from the camera over which a spruce's boughs come in
 // Up close a painted needle is a blade 3 cm wide, like a maple leaf's lobe. Where one of its texels covers more than a
 // pixel (FADE: texels a pixel, gone by the second), it splits along its own way into STRANDS a texel, SHORT as long;
 // CUT: how deep the gaps bite, LIT: from the shade between two needles to a needle's lit side.

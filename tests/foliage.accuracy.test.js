@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
-import { FOL, foliageLevels, coverOf, SPRUCE, spruceRadius, LEAFY, sphereDirs, inCrown, SEE_GLSL, WINDOW, setSee, seeHole, SEE, LOOK, NEEDLES, needleB, needleSin, wearFoliage, fernGeometry, shrubGeometry, sprigGeometry, leafyTree } from '../src/foliage.js';
+import { FOL, SPRAY, foliageLevels, coverOf, SPRUCE, spruceRadius, LEAFY, sphereDirs, inCrown, SEE_GLSL, WINDOW, setSee, seeHole, SEE, LOOK, NEEDLES, needleB, needleSin, wearFoliage, fernGeometry, shrubGeometry, sprigGeometry, leafyTree } from '../src/foliage.js';
 import { treeGeometries } from '../src/world.js';
 import { CROWN } from '../src/treeshade.js';
 
@@ -122,6 +122,16 @@ test('bark: the furrows run on over every joint of a trunk, and a spruce is dark
   assert.ok(k > 3 && k < 8, `the tips are ${k.toFixed(1)} times as light as the inside`);
 });
 
+test('a broadleaf spray: leaves of a real size, in clumps with dark between them, on twigs', () => {
+  const m = LEAFY.CARD / (FOL.LEAF[2] * FOL.SIZE), long = [0.75, 1.25].map((k) => SPRAY.L * k * m * 100), wide = SPRAY.W * 2 * m * 100;   // cm on a tree of size 1 (most are 1 to 2)
+  assert.ok(long[0] > 3.5 && long[1] < 9 && wide > 2 && wide < 4, `${long.map((v) => v.toFixed(1))} x ${wide.toFixed(1)} cm`);
+  // light and dark from clump to clump, not only leaf to leaf: means over blocks as big as a clump differ
+  const n = FOL.SIZE, px = foliageLevels()[0].data, b = 32, means = []; let lo = 255, hi = 0;
+  for (let by = 0; by < 8; by++) for (let bx = 0; bx < 8; bx++) { let s = 0, c = 0; for (let y = 0; y < b; y++) for (let x = 0; x < b; x++) { const k = ((n / 2 + by * b + y) * n + bx * b + x) * 4; if (px[k + 3] > 127) { s += px[k]; c++; lo = Math.min(lo, px[k]); hi = Math.max(hi, px[k]); } } if (c > b * b * 0.5) means.push(s / c); }
+  const M = means.reduce((p, q) => p + q, 0) / means.length, sd = Math.sqrt(means.reduce((p, q) => p + (q - M) ** 2, 0) / means.length);
+  assert.ok(means.length > 12 && sd / M > 0.06, `clumps ${(sd / M).toFixed(3)}`); assert.ok(lo < 60 && hi > 160, `${lo}-${hi}`); assert.ok(M > 85 && M < 130, `as light as before: ${M.toFixed(0)}`);
+});
+
 test('leaf sprays: unit directions, spread round the lobe', () => {
   const D = sphereDirs(11);
   for (const d of D) assert.ok(Math.abs(Math.hypot(...d) - 1) < 1e-9);
@@ -156,8 +166,8 @@ test('flat sprays and pine tufts seen edge-on thin away; needles, fronds and bar
   assert.ok(m); const [u, w, v, a, b] = m.slice(1).map(Number); assert.deepEqual([a, b], LOOK.EDGE_ON);
   const hit = (q) => q.k === 1 && (q.u < u || q.u > w) && q.v > v;
   assert.ok(verts(G.broadHero).filter((q) => q.k === 1).every(hit) && !verts(G.coniferHero).some(hit) && !verts(fernGeometry()).some(hit) && verts(treeGeometries(true).coniferHero).filter((q) => q.k === 1).every(hit));
-  // only a spray within ~10 degrees of edge-on starts to go: a crown keeps its fullness
-  assert.ok(Math.asin(a) * 57.3 < 8 && Math.asin(b) * 57.3 < 20, 'edge-on only');
+  // a solid leaf (alpha 1) is cut within ~16 degrees of edge-on, where a round spray is a strand hanging in the sky; a crown keeps its fullness
+  const cut = Math.asin(a + (b - a) * 0.5) * 57.3; assert.ok(cut > 12 && cut < 18, `cut at ${cut.toFixed(1)} degrees`);
   assert.ok(FOL.CUT > 0 && sh.fragmentShader.indexOf('turnV') < sh.fragmentShader.indexOf('seeDots(gl_FragCoord.xy)) diffuseColor.a'));
 });
 

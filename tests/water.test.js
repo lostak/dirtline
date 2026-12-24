@@ -94,22 +94,19 @@ test('Water.build: lakes at their level, rivers and creeks on the ground, waits 
   const ground = (x, z) => (x < 150 ? 500 + Math.max(0, 15 - Math.min(x, z, 100 - x, 100 - z)) : 600 - z * 0.1);
   // the river's ground isn't in yet: the lake shows, the rest waits
   w.build((x, z) => (x < 150 ? ground(x, z) : null));
-  assert.equal(w.bodies, 1); assert.equal(w.pending, 2); assert.ok(w.dirty);
-  w.build(ground);
-  assert.equal(w.bodies, 2); assert.equal(w.creeks, 1); assert.equal(w.pending, 0); assert.ok(!w.dirty);
-  assert.equal(root.children.length, 1, 'one draw call');
-  const P = root.children[0].geometry.attributes.position;
-  let lakeN = 0, riverN = 0, creekN = 0;
-  for (let i = 0; i < P.count; i++) {
+  assert.equal(w.bodies, 1); assert.equal(w.pending, 0); w.follow(250, 25, (x, z) => (x < 150 ? ground(x, z) : null), 1); assert.equal(root.children.length, 1); assert.equal(w.creeks.at.waits, 1);
+  assert.equal(w.follow(250, 25, ground, 1), false, 'not asked again before more ground came in'); assert.equal(w.follow(250, 25, ground, 2), true); w.follow(250, 25, ground, 2);
+  assert.equal(w.creeks.at.waits, 0); assert.deepEqual(root.children.map((m) => m.name).sort(), ['creeks', 'water', 'water']);
+  let lakeN = 0, riverN = 0; const water = root.children.filter((m) => m.name === 'water');
+  for (const m of water) { const P = m.geometry.attributes.position; for (let i = 0; i < P.count; i++) {
     const x = P.getX(i), y = P.getY(i), z = P.getZ(i);
     if (x <= 100) { lakeN++; assert.ok(Math.abs(y - (500 + WATER.LIFT)) < 1e-4, `lake at ${y}`); }
-    else if (x <= 210) { riverN++; assert.ok(Math.abs(y - (600 - z * 0.1 + 2 * WATER.LIFT)) < 1e-3, `river at ${y} (z ${z})`); }
-    else { creekN++; assert.ok(Math.abs(x - 300) <= 1.1 + 1e-4, `creek half width ${Math.abs(x - 300)}`); assert.ok(Math.abs(y - (600 - z * 0.1 + WATER.LIFT)) < 1e-3); }
-  }
-  assert.ok(lakeN >= 6 && riverN >= 6 && creekN >= 6, `${lakeN} ${riverN} ${creekN}`);
+    else { riverN++; assert.ok(x <= 210 && Math.abs(y - (600 - z * 0.1 + WATER.EDGE[0][2])) < 1e-3, `river at ${y} (z ${z})`); }
+  } }
+  assert.ok(lakeN >= 6 && riverN >= 6, `${lakeN} ${riverN}`);
   // every triangle faces the sky (three.js draws front faces only: a face-down lake was invisible from above)
-  const geo = root.children[0].geometry, a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
-  for (let i = 0; i < P.count; i += 3) {
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  for (const { geometry: { attributes: { position: P } } } of water) for (let i = 0; i < P.count; i += 3) {
     a.fromBufferAttribute(P, i); b.fromBufferAttribute(P, i + 1); c.fromBufferAttribute(P, i + 2);
     const n = b.sub(a).cross(c.sub(a)); assert.ok(n.y > 0, `triangle ${i / 3} faces down`);
   }
@@ -156,42 +153,17 @@ test('mirrored hills: sunlit brighter than shaded, near ones dark, far ones fade
   assert.equal(fade(0.5), 1, 'near: full ripples'); assert.equal(fade(3), 0, 'far: none'); assert.ok(fade(2) > 0 && fade(2) < 1);
 });
 
-test('creeks run downhill: flow points downstream by the ground, faster when steeper, white water on steep drops', async () => {
-  const THREE = await import('../vendor/three.module.min.js');
-  const { Water, flowOf, flowSpeed, foamShare, waterMaterial } = await import('../src/water.js');
-  // drawn downstream (OSM's convention) and drawn the wrong way: both come out pointing downhill
-  assert.deepEqual(flowOf(110, 100, 1, 0, 100), [1, 0, 0.1]);
-  assert.deepEqual(flowOf(100, 110, 1, 0, 100), [-1, -0, 0.1]);
-  // a flat stretch still drifts; steeper runs faster (sqrt of grade); 2% is calm, 20% is white water
-  assert.ok(flowSpeed(0) >= WATER.FLOW_MIN && flowSpeed(0.01) < flowSpeed(0.1) && flowSpeed(0.1) < flowSpeed(0.3));
-  assert.ok(Math.abs(flowSpeed(0.04) - WATER.FLOW_V * 0.2) < 1e-9);
-  assert.equal(foamShare(0.02), 0); assert.equal(foamShare(0.2), 1); assert.ok(foamShare(0.1) > 0.2 && foamShare(0.1) < 0.8);
-  // built: every creek corner carries its stretch's downstream direction and grade; lakes carry none
-  const root = new THREE.Group(), w = new Water(root);
-  const lake = { cls: 'lake', flat: true, outer: [[0, 0], [100, 0], [100, 100], [0, 100]], holes: [] };
-  // a creek drawn UPHILL (z 50 -> 0) on ground that falls 10% toward +z, steepening to 25% past z 30
-  const ground = (x, z) => (x < 150 ? 500 : 600 - z * 0.1 - Math.max(0, z - 30) * 0.15);
-  w.set({ polys: [lake], lines: [{ cls: 'stream', w: 2.2, pts: [[300, 50], [300, 0]] }] });
-  w.build(ground);
-  const geo = root.children[0].geometry, P = geo.attributes.position, F = geo.attributes.flow;
-  assert.equal(F.count, P.count);
-  let creek = 0, steep = 0, blend = 0;
-  for (let i = 0; i < P.count; i++) {
-    if (P.getX(i) < 150) { assert.deepEqual([F.getX(i), F.getY(i), F.getZ(i)], [0, 0, 0]); continue; }
-    creek++;
-    assert.ok(Math.abs(F.getX(i)) < 1e-9 && Math.abs(F.getY(i) - 1) < 1e-9, 'downstream is +z, whichever way it was drawn');
-    const z = P.getZ(i), g = F.getZ(i);
-    if (z < 25) assert.ok(Math.abs(g - 0.1) < 1e-6, `grade ${g} at z ${z}`);
-    if (z > 36) { assert.ok(Math.abs(g - 0.25) < 1e-6, `grade ${g} at z ${z}`); steep++; }
-    assert.ok(g >= 0.1 - 1e-6 && g <= 0.25 + 1e-6);
-    if (g > 0.11 && g < 0.24) blend++;
-  }
-  // where the creek steepens, the corners in between carry a blend (white water fades in, no hard edge)
-  assert.ok(creek >= 12 && steep >= 6 && blend >= 2, `blend ${blend}`);
-  // the shader reads the same constants
-  const m = waterMaterial({ value: 0 }), sh = { uniforms: {}, vertexShader: '#include <common>\n#include <worldpos_vertex>', fragmentShader: '#include <common>\n#include <normal_fragment_maps>\n#include <opaque_fragment>' };
-  m.onBeforeCompile(sh);
-  assert.ok(sh.vertexShader.includes('attribute vec3 flow;') && sh.fragmentShader.includes(`smoothstep(${WATER.FOAM[0].toFixed(3)}, ${WATER.FOAM[1].toFixed(3)}, vFlow.z)`));
-  assert.ok(sh.fragmentShader.includes(`${WATER.FLOW_V.toFixed(1)} * max(${(WATER.FLOW_MIN / WATER.FLOW_V).toFixed(4)}, sqrt(vFlow.z))`));
-  w.dispose();
+
+test('rivers come in cells: finer near the rider, one cell a call, together covering just the river; those out of view are not drawn', async () => {
+  const THREE = await import('../vendor/three.module.min.js'), { Water, riverCells, riverLevel, finer } = await import('../src/water.js');
+  const bend = { cls: 'river', flat: false, outer: [[0, 0], [900, 60], [1500, 700], [1470, 730], [880, 100], [0, 40]], holes: [] }, area = (T) => { let s = 0; for (let k = 0; k < T.length; k += 6) s += Math.abs((T[k + 2] - T[k]) * (T[k + 5] - T[k + 1]) - (T[k + 4] - T[k]) * (T[k + 3] - T[k + 1])) / 2; return s; };
+  const cells = riverCells([bend]), want = Math.abs(ringArea(bend.outer)); assert.ok(cells.length > 4); assert.ok(Math.abs(cells.reduce((s, c) => s + area(c.tris), 0) / want - 1) < 1e-6);
+  for (const c of cells) for (const [, e] of WATER.EDGE) { const T = finer(c.tris, e); assert.ok(Math.abs(area(T) / area(c.tris) - 1) < 1e-6); for (let k = 0; k < T.length; k += 6) for (const [p, q] of [[0, 2], [2, 4], [4, 0]]) assert.ok(Math.hypot(T[k + p] - T[k + q], T[k + p + 1] - T[k + q + 1]) <= e + 1e-6); }
+  // no flicker between two levels at a border
+  const D = WATER.EDGE[0][0]; assert.equal(riverLevel(D - 1), 0); assert.equal(riverLevel(D + 1), 1); assert.equal(riverLevel(D + 10, 0), 0); assert.equal(riverLevel(D + WATER.SLACK + 1, 0), 1); assert.equal(riverLevel(D - 1, 1), 0); assert.equal(riverLevel(1e5, 2), 2);
+  const root = new THREE.Group(), w = new Water(root); w.set({ polys: [bend], lines: [] }); let calls = 0, worst = 0; const ground = () => (calls++, 100);
+  let built = 0; while (w.follow(0, 0, ground, 1)) { built++; worst = Math.max(worst, calls); calls = 0; assert.ok(built < 100); } assert.equal(built, cells.length); assert.ok(worst < 12000, `${worst} looks at the ground at once`);
+  const count = () => w.cells.reduce((s, c) => s + c.mesh.geometry.attributes.position.count / 3, 0); assert.ok(count() < 0.4 * finer(riverCells([bend]).flatMap((c) => c.tris), 6).length / 6, 'far fewer than all of it fine');
+  for (const c of w.cells) assert.ok(c.mesh.frustumCulled && riverLevel(Math.max(0, Math.hypot(c.x, c.z) - c.r)) === c.k);
+  while (w.follow(1480, 710, ground, 1)); for (const c of w.cells) if (Math.hypot(c.x - 1480, c.z - 710) < c.r) assert.equal(c.k, 0, 'the end you rode to is fine now'); w.dispose(); assert.equal(root.children.length, 0);
 });

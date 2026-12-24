@@ -42,7 +42,8 @@ varying vec3 vLit;`), '#include <fog_vertex>', `#include <fog_vertex>
     #endif
     ${near ? `if (lampP.w > 0.0) {
       vec3 lampV = litP - lampP.xyz; float lampD2 = dot(lampV, lampV);
-      vLit += vec3(${LAMP.COLOR.map((v) => v.toFixed(5)).join(', ')}) * (lampP.w * lampBeam(lampV, lampD2) * max(dot(litN, -normalize((viewMatrix * vec4(lampV, 0.0)).xyz)), 0.0));
+      float lampE = lampP.w * lampBeam(lampV, lampD2) * max(dot(litN, -normalize((viewMatrix * vec4(lampV, 0.0)).xyz)), 0.0);
+      vLit += vec3(${LAMP.COLOR.map((v) => v.toFixed(5)).join(', ')}) * (lampE * lampEye(lampE));
     }` : ''}
     vLit *= RECIPROCAL_PI;
   }`);
