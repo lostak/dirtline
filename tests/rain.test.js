@@ -63,7 +63,7 @@ test('ground, trails and water read the one shared weather array', async () => {
   const THREE = await import('../vendor/three.module.min.js');
   const { trailMaterial } = await import('../src/world.js');
   const { waterMaterial } = await import('../src/water.js');
-  const sh = () => ({ uniforms: {}, vertexShader: '#include <common>\n#include <begin_vertex>\n#include <worldpos_vertex>', fragmentShader: '#include <common>\n#include <color_fragment>\n#include <normal_fragment_begin>\n#include <normal_fragment_maps>\n#include <opaque_fragment>' });
+  const sh = () => ({ uniforms: {}, vertexShader: '#include <common>\n#include <begin_vertex>\n#include <project_vertex>\n#include <worldpos_vertex>', fragmentShader: '#include <common>\n#include <color_fragment>\n#include <normal_fragment_begin>\n#include <normal_fragment_maps>\n#include <opaque_fragment>' });
   const t = sh(); trailMaterial().onBeforeCompile(t);
   assert.equal(t.uniforms.wetP, WET_U); assert.equal(t.uniforms.wetP.value, WET, 'by reference: a copied number would never change');
   assert.ok(t.fragmentShader.includes(`diffuseColor.rgb *= 1.0 - ${(1 - RAIN.DARK).toFixed(2)} * wetP.x;`));
@@ -135,7 +135,7 @@ test('everything outdoors gets wet: rocks, logs, jumps, bridges, roads and roofs
   assert.ok(dark > f.indexOf('diffuseColor.rgb = mix(c,') && dark < f.indexOf('#include <alphamap_fragment>'));
   assert.ok(f.indexOf('wetFlatG') < f.indexOf('#include <opaque_fragment>') && f.includes(`${WET_LOOK.asphalt[1].toFixed(2)} * wetFres(`));
   assert.equal(sh.uniforms.wetP.value, WET);
-  assert.equal(road.customProgramCacheKey(), `dl-road-2|wet${WET_LOOK.asphalt[0]}/${WET_LOOK.asphalt[1]}`, 'its own program, not shared with dry roads');
+  assert.equal(road.customProgramCacheKey(), `dl-road-3|wet${WET_LOOK.asphalt[0]}/${WET_LOOK.asphalt[1]}`, 'its own program, not shared with dry roads');
   const fac = facadeMaterial(), fs = lambert(); fac.onBeforeCompile(fs);
   assert.ok(fs.fragmentShader.includes('uniform float uLit;') && fs.fragmentShader.includes('wetP.x'), 'facade code kept, wet added');
   // plain materials: two different looks never share a program

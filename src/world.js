@@ -28,6 +28,7 @@ import { tileTemplate } from './osmtiles.js';
 import { decodeTile } from './mvt.js';
 import { loadPeaks, PEAKS } from './peaks.js';
 import { photoGlsl, photoAlbedo, srgbToLinear } from './phototrue.js';
+import { SLENDER, sidesOf, slender } from './slender.js';
 import { WET_U, WET_PARS, WET_SKY, WET_SHEEN, RAIN, wettenAs } from './rain.js';
 import { MEADOW_U, EARTH_U, earthHue, meadow, coverOf, LITTER, meadowHue, COVER_PARS, COVER_MAP, GRAIN_MAP, COVER_BUMP, LITTER_K, LITTER_MAP, groundLights } from './groundcover.js';
 import { Forest, FOREST } from './forest.js';
@@ -166,7 +167,7 @@ export function groundMaterial(hole, cover = false, sea = null) {
       .replace('#include <lights_fragment_begin>', () => groundLights(THREE.ShaderChunk.lights_fragment_begin))
       .replace('#include <opaque_fragment>', WET_SKY + WET_SHEEN + (sea ? '\nif (atSea) outgoingLight = farSea(normalize(cameraPosition - vWorldP).y, uHorizon, uZenith);\n' : '') + '#include <opaque_fragment>');
   };
-  m.customProgramCacheKey = () => 'dirtline-ground16' + (cover ? '-cover' : '') + (hole ? '-hole' : '') + (sea ? '-sea' + sea.level : '');
+  m.customProgramCacheKey = () => 'dirtline-ground17' + (cover ? '-cover' : '') + (hole ? '-hole' : '') + (sea ? '-sea' + sea.level : '');
   return m;
 }
 
@@ -318,7 +319,7 @@ export function treeMaterial(edge = null, smooth = false) {
         #include <opaque_fragment>`);
     leafLight(sh);
   };
-  m.customProgramCacheKey = () => (edge ? 'dirtline-tree11-edge' : 'dirtline-tree11');
+  m.customProgramCacheKey = () => (edge ? 'dirtline-tree12-edge' : 'dirtline-tree12');
   return m;
 }
 
@@ -422,7 +423,8 @@ export function trailMaterial() {
           // repeat down the trail, and laid as the land lies, not along the trail: the sun is painted in it; it roughens the edge too
           vec4 e1 = texture2D(swardMap, vTg * ${(1 / SWARD.M).toFixed(4)}), e2 = texture2D(swardMap, vTg * ${(TRAIL_GRAIN.BIG / SWARD.M).toFixed(4)} + 0.37);
           // ragged edge: noise eats into the fade so the trail never ends in a ruler line
-          float ragged = tn(q * vec2(1.7, 0.9)), blotch = tn(q * 0.8), wander = tn(vec2(al * 0.11, 3.7));
+          float calm = smoothstep(0.7, 2.5, fw);   // where a pixel spans several of its lumps it is their average, or a far trail falls to pieces
+          float ragged = mix(tn(q * vec2(1.7, 0.9)), 0.5, calm), blotch = mix(tn(q * 0.8), 0.5, calm), wander = tn(vec2(al * 0.11, 3.7));
           float edge = abs(lat) / hw + (ragged - 0.5) * mix(0.45, 0.24, near), turfE = edge + ((e1.r - 0.45) * ${TRAIL_EDGE.BLADE.toFixed(2)} * (0.4 + 0.6 * turfy) * min(1.0, 0.8 / hw) + (e1.g - 0.5) * 0.12) * near;
           float half1 = mix(${(TRAIL_EDGE.WIDE / 2).toFixed(3)}, ${(TRAIL_EDGE.CRISP / 2).toFixed(3)} * (3.0 - 2.0 * turfy), near), turfK = smoothstep(1.0 - half1, 1.0 + half1, turfE);
           // solid across the tread; the shoulder (built-up fill / cut bank) fades out toward natural ground
@@ -444,7 +446,7 @@ export function trailMaterial() {
           shade *= 0.88 + 0.24 * blotch;
           // what it is made of here: loam and needles, sand, or stones (src/treadface.js)${WAY_LAY}
           float loose = 1.0 - ${TRAIL_GRAIN.PACKED.toFixed(2)} * line, gv = max(e1.a, e2.a * 0.7) * loose;
-          shade *= 1.0 + ${TRAIL_GRAIN.K.toFixed(2)} * loose * (e1.g + e2.g - 1.0);
+          shade *= 1.0 + ${TRAIL_GRAIN.K.toFixed(2)} * loose * crumb * (e1.g + e2.g - 1.0);
           float dl = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dl) * vec3(${TRAIL_GRAIN.STONE.map((v) => v.toFixed(2)).join(', ')}), gv * 0.6);${WAY_TOP}
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dl) * vec3(${TRAIL_EDGE.STRAW.map((v) => v.toFixed(2)).join(', ')}), smoothstep(0.52, 0.72, e2.r) * rim * near * (0.35 + 0.65 * turfy) * ${TRAIL_EDGE.LITTER.toFixed(2)}) * shade;
@@ -476,8 +478,9 @@ export function trailMaterial() {
         }
         ${WET_SHEEN}
         #include <opaque_fragment>`);
+    slender(sh, SLENDER.TRAIL);
   };
-  m.customProgramCacheKey = () => 'dirtline-trail9';
+  m.customProgramCacheKey = () => 'dirtline-trail11';
   return m;
 }
 
@@ -1473,6 +1476,7 @@ export class World {
       g.setAttribute('color', new THREE.Float32BufferAttribute(col, 4));
       g.setAttribute('trl', new THREE.Float32BufferAttribute(trl, 3));
       g.setAttribute('way', new THREE.BufferAttribute(new Float32Array(way), 2)); g.userData.across = far ? 3 : 5; this.layWay(g);
+      this.lean(g, pos, trl);
       g.setIndex(idx); g.computeVertexNormals(); g.computeBoundingSphere();
       out.rib = g;
     }
@@ -1518,6 +1522,12 @@ export class World {
       o += n;
     }
     C.needsUpdate = R.needsUpdate = true;
+  }
+  // which way each vertex goes when the trail is drawn wider far off (src/slender.js); trails of several widths may share a mesh
+  lean(g, pos, trl) {
+    const n = g.userData.across, S = new Float32Array(pos.length / 3 * 4);
+    for (let i = 0; i < pos.length / 3; i += n) { const w = trl[(i + n - 1) * 3], share = []; for (let q = 0; q < n; q++) share.push(Math.abs(trl[(i + q) * 3]) / w); S.set(sidesOf(pos.slice(i * 3, (i + n) * 3), share), i * 4); }
+    g.setAttribute('side', new THREE.BufferAttribute(S, 4));
   }
   // how deep in the woods each stretch of a trail mesh is (src/treadface.js): when it is built, and again when the photo comes in
   layWay(g) {

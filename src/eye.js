@@ -4,8 +4,8 @@
 // to read back from the GPU, and a white rock or a dark jersey in view can't make the picture pump.
 export const EYE = {
   SUN: 0.45, SKY: 0.55,       // the two lights' shares of a clear day on open ground (as lightLevelOf)
-  POW: 0.62,                  // how much of the loss is made up (1 = all of it: shade as bright as the open)
-  MAX: 1.6,                   // the most the exposure rises
+  POW: 0.7,                   // how much of the loss is made up (1 = all of it: shade as bright as the open)
+  MAX: 1.95,                  // the most the exposure rises
   UP: 1.4, DOWN: 0.55,        // s: time to adjust (1/e) into the shade, and back into the light
   AHEAD: [0, 5, 11, 18],      // m ahead of the rider looked at
 };

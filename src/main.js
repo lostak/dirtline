@@ -42,6 +42,7 @@ import { Understory } from './understory.js';
 import { Scrub } from './scrub.js';
 import { GroundShade } from './groundshade.js';
 import { Wildlife } from './wildlife.js';
+import { LINE_PX } from './slender.js';
 import { lightSward } from './sward.js';
 import { Strew } from './strew.js';
 import { setSee } from './foliage.js';
@@ -180,7 +181,7 @@ const headlamp = new Headlamp();   // the rider's helmet lamp after dark (src/ni
 const tracks = new Tracks(S.scene);
 const rain = new Rain(S.scene, RAIN.N.high);
 const birds = new Birds(S.scene);
-const birdLight = { sun: S.sun, hemi: S.hemi, fog: S.scene.fog, sunDir: S.sunDir, camera: S.camera, height: innerHeight };
+const lineSize = new THREE.Vector2(), birdLight = { sun: S.sun, hemi: S.hemi, fog: S.scene.fog, sunDir: S.sunDir, camera: S.camera, height: innerHeight };
 const grass = new Grass(S.scene);
 const understory = new Understory(S.scene);   // ferns and shrubs on the forest floor and beside the trails
 const strew = new Strew(S.scene);             // sticks, leaves and small plants on the forest floor
@@ -1522,7 +1523,7 @@ function frameBody(now, ms, dt) {
   treeShade.on = !!Q.shade; treeShade.update(world, at.x, at.z, S.sunDir, QN);   // trees' shadows and the forest's shade
   measureRoutes();
   world.animate(dt);
-  birdLight.height = innerHeight;
+  birdLight.height = innerHeight; LINE_PX.value = S.renderer.getDrawingBufferSize(lineSize).y;
   birds.update(dt, at, (x, z) => world.shadeHeight(x, z), QN, S.light, birdLight);   // a little life in the sky
   wildlife.update(dt, world, at, together.local, S.camera);
   if (birds.calls.length || wildlife.calls.length) {

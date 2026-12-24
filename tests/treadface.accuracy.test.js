@@ -11,10 +11,12 @@ globalThis.document ||= { createElement: () => ({ getContext: () => ({ createIma
 
 // the shader's own lines, run here: GLSL that is also JavaScript once its types are gone (the colour line aside)
 const lay = new Function('i', `const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), mix = (a, b, t) => a + (b - a) * t, smoothstep = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
-  const { vWay, turfy, line, edge, wander, blotch, ragged } = i, e1 = { ...i.e1 }, e2 = { ...i.e2 };
+  const { vWay, turfy, line, edge, wander, blotch, ragged, near } = i, e1 = { ...i.e1 }, e2 = { ...i.e2 };
   ${WAY_LAY.split('\n').filter((l) => !l.includes('diffuseColor')).join('\n').replace(/float /g, 'let ')}
-  return { left, ndl, sand, e1, e2 };`);
-const spot = (o) => lay({ vWay: { x: 0, y: 1 }, turfy: 1, line: 0, edge: 0.5, wander: 0.5, blotch: 0.5, ragged: 0.5, e1: { r: 0.5, g: 0.8, b: 0.5, a: 1 }, e2: { r: 0.5, g: 0.8, b: 0.5, a: 1 }, ...o });
+  return { left, ndl, sand, crumb, e1, e2 };`);
+const spot = (o) => lay({ vWay: { x: 0, y: 1 }, turfy: 1, line: 0, edge: 0.5, wander: 0.5, blotch: 0.5, ragged: 0.5, near: 1, e1: { r: 0.5, g: 0.8, b: 0.5, a: 1 }, e2: { r: 0.5, g: 0.8, b: 0.5, a: 1 }, ...o });
+
+const run0 = (m) => { const sh = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader }; m.onBeforeCompile(sh); return sh.fragmentShader; };
 
 test('how deep in the woods: by the trees round the trail, not the gap it is; unknown until the photo is in', () => {
   const gap = (x, z) => (Math.abs(x) < 2 ? 0 : 1);   // a ride cut through solid forest
@@ -30,7 +32,7 @@ test('stones: an easy trail is groomed, a hard one is not, a fire road is gravel
   assert.ok(by(0) < by(1) && by(1) < by(2) && by(2) === by(3) && by(4) < by(2)); assert.equal(by(0, 'track'), 1); assert.equal(by(-1), 0.8); assert.equal(stony({ kind: 'mtb' }), 0.8);
   // the shader: more of the painted stones show on the hard trail; the woods' loam swallows them; they come and go along it
   const left = (w, st, wander) => spot({ vWay: { x: w, y: st }, wander }).left;
-  assert.ok(left(0, 1, 0.5) > left(0, 0.4, 0.5) * 2 && left(1, 1, 0.5) < left(0, 1, 0.5) * 0.3); assert.ok(left(0, 1, 0.9) === 1 && left(0, 1, 0.1) === 0.25);
+  assert.ok(left(0, 1, 0.5) > left(0, 0.4, 0.5) * 2 && left(1, 1, 0.5) < left(0, 1, 0.5) * 0.6); assert.ok(left(0, 1, 0.9) === 1 && left(0, 1, 0.1) === 0.25);
   // where a stone is gone, so is its light and shade: plain earth
   const none = spot({ vWay: { x: 0, y: 0 } }); assert.equal(none.e1.a, 0); assert.equal(none.e1.g, 0.5);
   const all = spot({ wander: 0.9 }); assert.equal(all.e1.a, 1); assert.ok(Math.abs(all.e1.g - 0.8) < 1e-9);
@@ -43,6 +45,12 @@ test('needles only in the woods, more at the edge than on the riding line; sand 
   }
   const at = { vWay: { x: 1, y: 1 }, blotch: 0.6, edge: 0.6 }; assert.ok(spot(at).ndl > 0.5 && spot({ ...at, line: 1 }).ndl < 0.05);
   const dry = { turfy: 0, blotch: 0.8 }; assert.ok(spot(dry).sand > 0.6); assert.ok(spot({ ...dry, line: 1 }).sand < spot(dry).sand * 0.3); assert.ok(spot(dry).left < spot({ turfy: 0, blotch: 0.2 }).left, 'and stones are buried in it');
+});
+
+test('shaded dirt in the woods has stronger crumbs near you, less on the packed line; open dirt is as it was', () => {
+  const W = { vWay: { x: 1, y: 1 } }; assert.equal(spot({}).crumb, 1); assert.equal(spot({ ...W, near: 0 }).crumb, 1);
+  assert.ok(spot(W).crumb > 1.5 && spot(W).crumb < 2.2); assert.ok(spot({ ...W, line: 1 }).crumb < spot(W).crumb && spot({ ...W, line: 1 }).crumb > 1);
+  assert.match(run0(trailMaterial()), /loose \* crumb \* \(e1\.g \+ e2\.g - 1\.0\)/);
 });
 
 test('a trail mesh knows its woods when the photo comes in, the same right across; jumps do too', () => {

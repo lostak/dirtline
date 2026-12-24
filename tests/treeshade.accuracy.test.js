@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
 import '../src/cloudshade.js';
 import { installTerrainShade } from '../src/terrainshade.js';
-import { TSH, CROWN, castPoint, OccField, GroundGrid, treeShadeAt, TreeShade, installTreeShade, TREE_TEX, TREE_R, TREE_S } from '../src/treeshade.js';
+import { TSH, CROWN, castPoint, OccField, GroundGrid, treeShadeAt, woodsOf, TreeShade, installTreeShade, TREE_TEX, TREE_R, TREE_S } from '../src/treeshade.js';
 import { SPRUCE } from '../src/foliage.js';
 
 const flat = () => 0;
@@ -112,6 +112,18 @@ test('under a crown the sky is part hidden; out in the open it is not', () => {
   const trees = []; for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) trees.push([i * 3, j * 3, 1, 0]);
   const W = field(trees, sun), [, dense] = treeShadeAt(W, G, 1.5, 0, 0, sun);
   assert.ok(dense < under, `${dense} < ${under}`);
+});
+
+test('the woods are felt between the trees as well as under them, fade over a few metres at their edge, and end', () => {
+  const trees = []; for (let x = -40; x <= 0; x += 7) for (let z = -40; z <= 40; z += 7) trees.push([x, z, 1, 0]);
+  const F = field(trees, unit(1, 1, 0)), gn = Math.ceil((F.n * F.cell) / TSH.GCELL) + 1, W = woodsOf(F, gn, F.x0, F.z0), at = (x, z) => W[Math.round((z - F.z0) / TSH.GCELL) * gn + Math.round((x - F.x0) / TSH.GCELL)];
+  const span = F.n * F.cell / 2 - 1, lim = (v) => Math.max(-span, Math.min(span, v)); let lo = 1, hi = 0; for (let x = lim(-24); x <= -10; x += 2) for (let z = -8; z <= 8; z += 2) { lo = Math.min(lo, at(x, z)); hi = Math.max(hi, at(x, z)); }
+  assert.ok(lo > 0.1 && hi - lo < lo * 0.6, `even in there: ${lo.toFixed(2)}..${hi.toFixed(2)}`);
+  let last = at(-6, 0); for (let x = -4; x <= lim(20); x += 2) { assert.ok(at(x, 0) <= last + 0.03, `${x}`); last = at(x, 0); } assert.ok(at(lim(18), 0) < 0.01, 'a meadow is a meadow');
+  // the same as summing up the long way
+  const R = TSH.WOODS, one = woodsOf(F, gn, F.x0, F.z0, 0), mean = (A, i, j) => { let s = 0, k = 0; for (let q = -R; q <= R; q++) for (let p = -R; p <= R; p++) if (i + p >= 0 && j + q >= 0 && i + p < gn && j + q < gn) { s += A[(j + q) * gn + i + p]; k++; } return s / k; };
+  const first = new Float32Array(gn * gn); for (let j = 0; j < gn; j++) for (let i = 0; i < gn; i++) first[j * gn + i] = mean(one, i, j);
+  for (const [i, j] of [[0, 0], [3, 5], [gn >> 1, gn >> 1], [gn - 1, 2]]) assert.ok(Math.abs(mean(first, i, j) - W[j * gn + i]) < 1e-4);
 });
 
 test('the sun near the horizon: no tree shadows (the land is in the mountains\' shade then)', () => {
