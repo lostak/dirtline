@@ -10,6 +10,7 @@ import { BRIDGE } from './bridges.js';
 import { wind } from './world.js';
 import { lightOnce, hazeOnce } from './leaflight.js';
 import { SOD, paintSod, sodCards } from './sod.js';
+import { dampen } from './rain.js';
 
 // R: radius around the camera, S: grid spacing, bloom: share of the flowers (each costs three tufts). Built in 16 m chunks that are cached, so moving only builds
 // the new chunks at the leading edge (a few per frame, on a time budget); the fade-out happens on the GPU.
@@ -175,9 +176,10 @@ function grassMaterial(radius, flower = false, from = null) {
     }
     // a flower's geometry is unit height (the instance scales it), so its sway is set for a ~12 cm nod at the head
     if (flower) sh.vertexShader = sh.vertexShader.replace('transformed.y * transformed.y * 0.9', `transformed.y * transformed.y * ${FLOWER_SWAY}`);
+    dampen(sh);
     if (!flower) { lightOnce(sh, true); hazeOnce(sh); }   // (a blade is a few pixels: one light, one haze a corner)
   };
-  m.customProgramCacheKey = () => (flower ? 'dirtline-flower' : from ? 'dirtline-grass-beyond2' : 'dirtline-grass2');
+  m.customProgramCacheKey = () => (flower ? 'dirtline-flower2' : from ? 'dirtline-grass-beyond3' : 'dirtline-grass3');
   return m;
 }
 

@@ -16,7 +16,15 @@ export const RAIN = {
   ALPHA: 0.26,
   DARK: 0.6,            // wet soil and rock reflect ~60% of the light dry ground does
   SHEEN: 0.14,          // the water film's sky reflection on flat wet ground, at most (Schlick, F0 0.02)
-  PUDDLE: [0.56, 0.72],   // noise band where the ruts hold standing water
+  // standing water in the ruts: SHORE: how high the hollow must stand to hold any (half of the shore's width either side),
+  // RIM: from where the dirt round it is soaked, and how much darker; BOWL: how fast a rut shallows to its sides;
+  // LEVEL: world normal.y from where the trail is too steep to where it is level enough, and how much steepness drains
+  PUDDLE: { SHORE: 0.57, HALF: 0.03, RIM: 0.17, SOAK: 0.34, BOWL: 0.36, LEVEL: [0.95, 0.99], DRAIN: 0.28 },
+  // the sky as wet things mirror it, against the haze's colour: no brighter than the sky itself is drawn (roads lay white in the rain)
+  SKY: 0.5,
+  // what a puddle mirrors: that sky (K of it), and before it the hills and trees, up
+  // to this sine of the angle above the horizon, in the open and in the woods [their feet, their tops], TREES to a radian
+  MIRROR: { K: 0.8, DARK: [0.09, 0.12, 0.08], OPEN: [0.04, 0.24], WOODS: [0.2, 0.55], TREES: 7 },
   RINGS: 1.6,           // raindrop rings per second per cell
 };
 
@@ -44,6 +52,27 @@ export const DUST = { color: '#b59873', grav: 0.6, life: 0.9, up: 1 };
 export const kickup = (wet) => (wet > 0.5 ? MUD : DUST);
 
 // ---------- GLSL ----------
+// how high the water would stand at a spot of the trail: deep: how deep the rut is there (noise, 0..1), off: how far to its side
+// (1 at its brim), rough: the dirt's own bumps (-.5 .. .5), ny: the trail's world normal.y. Water where it is over SHORE.
+export const puddleLevel = (deep, off, rough = 0, ny = 1) => { const P = RAIN.PUDDLE, t = Math.min(1, Math.max(0, (ny - P.LEVEL[0]) / (P.LEVEL[1] - P.LEVEL[0]))); return deep - off * off * P.BOWL + rough - (1 - t * t * (3 - 2 * t)) * P.DRAIN; };
+// how high the trees stand in the mirror at a heading (rad): pointed crowns side by side, no two the same height
+const wh = (x, y) => { const v = Math.sin(x * 41.3 + y * 289.1) * 43758.5453; return v - Math.floor(v); };
+export function mirrorTop(az, woods) {
+  const M = RAIN.MIRROR, u = az * M.TREES, i = Math.floor(u), f = u - i, lo = M.OPEN[0] + (M.WOODS[0] - M.OPEN[0]) * woods, hi = M.OPEN[1] + (M.WOODS[1] - M.OPEN[1]) * woods;
+  return lo + (hi - lo) * wh(i, 5) * (1 - Math.abs(2 * f - 1));
+}
+const f3 = (v) => v.toFixed(3), mx = (a, b) => `mix(${f3(a)}, ${f3(b)}, woods)`;
+export const PUDDLE_PARS = `
+float puddleLevel(float deep, float off, float rough, float ny) { return deep - off * off * ${f3(RAIN.PUDDLE.BOWL)} + rough - (1.0 - smoothstep(${RAIN.PUDDLE.LEVEL.map(f3).join(', ')}, ny)) * ${f3(RAIN.PUDDLE.DRAIN)}; }
+float mirrorTop(float az, float woods) {
+  float u = az * ${f3(RAIN.MIRROR.TREES)}, i = floor(u), f = u - i, lo = ${mx(RAIN.MIRROR.OPEN[0], RAIN.MIRROR.WOODS[0])}, hi = ${mx(RAIN.MIRROR.OPEN[1], RAIN.MIRROR.WOODS[1])};
+  return lo + (hi - lo) * wetHash(vec2(i, 5.0)) * (1.0 - abs(2.0 * f - 1.0));
+}
+// what still water shows towards r (world, unit)
+vec3 mirrored(vec3 r, float woods, vec3 sky) {
+  float top = mirrorTop(atan(r.z, r.x), woods);
+  return mix(sky * vec3(${RAIN.MIRROR.DARK.map(f3).join(', ')}), sky * ${f3(RAIN.MIRROR.K)}, smoothstep(top - 0.02, top + 0.03, r.y));
+}`;
 // declarations for a material that reads the weather; fresnel(ndv) and rings(p) helpers
 export const WET_PARS = `
 uniform vec4 wetP;
@@ -73,9 +102,9 @@ export const WET_SHEEN = `
 `;
 export const WET_SKY = `
   #ifdef USE_FOG
-  vec3 wetSky = fogColor;
+  vec3 wetSky = fogColor * ${RAIN.SKY.toFixed(2)};
   #else
-  vec3 wetSky = vec3(0.55, 0.6, 0.65);
+  vec3 wetSky = vec3(0.55, 0.6, 0.65) * ${RAIN.SKY.toFixed(2)};
   #endif
 `;
 
@@ -105,6 +134,13 @@ export function wetten(m, k = RAIN.DARK, sheen = RAIN.SHEEN) {
 // how wet things look, by surface (wet/dry albedo, sheen)
 export const WET_LOOK = { soil: [RAIN.DARK, RAIN.SHEEN], rock: [0.68, 0.2], wood: [0.62, 0.1], asphalt: [0.55, 0.45], roof: [0.75, 0.35], wall: [0.85, 0.05] };
 export const wettenAs = (m, kind) => wetten(m, ...WET_LOOK[kind]);
+// what grows by the trail is darker in the rain as the ground under it is (left dry it glowed there), a little less so: water
+// runs off a blade. No mirror: blades lie every way. For a material's own onBeforeCompile.
+export const DAMP = 0.7;
+export function dampen(sh) {
+  sh.uniforms.wetP = WET_U;
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec4 wetP;').replace('#include <alphamap_fragment>', `diffuseColor.rgb *= 1.0 - ${(1 - DAMP).toFixed(2)} * wetP.x;\n#include <alphamap_fragment>`);
+}
 
 // ---------- three.js: the rain itself ----------
 // One instanced quad per drop. The vertex shader moves each drop (time, wind), wraps it into the cube round the
