@@ -2,6 +2,7 @@
 // never on a trail, jump, lake or cliff; deterministic; cheap enough for phones.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as THREE from '../vendor/three.module.min.js';
 import { plantUnder, fernOdds, shrubOdds, heathOdds, PLANT, UNDER, C } from '../src/understory.js';
 import { fernGeometry, shrubGeometry } from '../src/foliage.js';
 
@@ -96,4 +97,16 @@ test('open slopes: shrubs in drifts, several times as many on bare soil as on gr
   assert.ok(soil > green * 3 && soil > 0.15 && soil < PLANT.HEATH, `soil ${soil.toFixed(3)}, green ${green.toFixed(3)}`);
   let lo = 1, hi = 0; for (let x = 0; x < 400; x += 4) for (let z = 0; z < 400; z += 4) { const o = heathOdds(0, 1, x, z); lo = Math.min(lo, o); hi = Math.max(hi, o); } assert.ok(lo === 0 && hi > PLANT.HEATH * 0.95);
   assert.equal(heathOdds(PLANT.HEATH_TOP, 1, 5, 5), 0); assert.ok(count(world({ trail: true, canopy: () => 0 })).pts.every((p) => Math.abs(p[1]) - 0.6 >= PLANT.TRAIL_GAP - 1e-3));
+});
+
+test('a bush in the way ducks as a whole; one beside or beyond the rider stands', async () => {
+  const { standing, DUCK, DUCK_GLSL, plantMaterial } = await import('../src/understory.js'), see = [0, -1, -5, 1];
+  assert.equal(standing([0, -1.6, -2.5], 1, see), 0, 'half way to the rider'); assert.equal(standing([0, -2, -6.5], 1, see), 1, 'in front of the rider'); assert.equal(standing([2.6, -1.6, -2.5], 1, see), 1, 'beside the way'); assert.equal(standing([0.4, -0.6, 0.3], 1, see), 0, 'at the lens');
+  assert.equal(standing([0, -1.6, -2.5], 1, [0, 0, 0, 0]), 1, 'switched off');
+  // the rider passes it: up to them it stands, then it goes down smoothly, never to flicker
+  let was = 1, low = 1; for (let z = -8; z <= -2; z += 0.05) { const v = standing([0.9, -1.8, z], 0.8, see); assert.ok(v <= was + 0.02 && was - v < 0.08, `${z}: ${was} -> ${v}`); was = v; low = Math.min(low, v); } assert.ok(low < 0.5);
+  // a big one goes sooner than a small one
+  assert.ok(standing([1.4, -1.6, -2.5], 1.4, see) < standing([1.4, -1.6, -2.5], 0.6, see));
+  for (const v of [DUCK.WIDE, DUCK.HIGH, ...DUCK.PATH, ...DUCK.ALONG, ...DUCK.LENS]) assert.ok(DUCK_GLSL.includes(v.toFixed(2)), `${v}`);
+  for (const fern of [true, false]) { const sh = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader }; plantMaterial({ value: 30 }, fern).onBeforeCompile(sh); assert.match(sh.vertexShader, /standing\(instanceMatrix\[3\]/); assert.ok(sh.uniforms.uSee); assert.ok(!/seeHole\(vFogV/.test(sh.fragmentShader), 'no dots'); }
 });

@@ -8,7 +8,7 @@ import { treeGeometries } from '../src/world.js';
 import { CROWN } from '../src/treeshade.js';
 
 const G = treeGeometries(), tris = (g) => g.attributes.position.count / 3;
-const verts = (g) => { const P = g.attributes.position, F = g.attributes.aFol; return Array.from({ length: P.count }, (_, i) => ({ x: P.getX(i), y: P.getY(i), z: P.getZ(i), u: F.getX(i), v: F.getY(i), k: F.getZ(i) })); };
+const verts = (g) => { const P = g.attributes.position, F = g.attributes.aFol, C = g.attributes.color; return Array.from({ length: P.count }, (_, i) => ({ x: P.getX(i), y: P.getY(i), z: P.getZ(i), u: F.getX(i), v: F.getY(i), k: F.getZ(i), c: [C.getX(i), C.getY(i), C.getZ(i)] })); };
 const REGIONS = { needle: FOL.NEEDLE, leaf: FOL.LEAF, fern: FOL.FERN, burst: FOL.BURST };
 
 test('texture: far away a branch keeps as much leaf as close up (no crowns thinning to twigs or filling in solid)', () => {
@@ -33,7 +33,7 @@ test('needles: each one says which way it points, and splits into strands that w
   const a = (al, st) => al + (st - 0.55) * NEEDLES.CUT; assert.ok(a(1, 0.3) > FOL.CUT && a(1, 0) < FOL.CUT && a(0, 0.8) < FOL.CUT);
   assert.ok(NEEDLES.FADE[0] >= 0.5 && NEEDLES.FADE[1] < 2.5 && NEEDLES.STRANDS / 2 * NEEDLES.FADE[1] < 1, 'gone before a strand is thinner than a pixel');
   const sh = { uniforms: {}, vertexShader: '#include <common>\n#include <begin_vertex>', fragmentShader: '#include <common>\n#include <color_fragment>\n#include <normal_fragment_begin>' }; wearFoliage(sh);
-  const at = sh.fragmentShader.indexOf('float strand'); assert.ok(at > 0 && at < sh.fragmentShader.indexOf('seeHole(vFogV) >'), 'before the window that keeps the rider in sight');
+  const at = sh.fragmentShader.indexOf('float strand'); assert.ok(at > 0 && at < sh.fragmentShader.indexOf('seeHole(vFogV, 0.0) >'), 'before the window that keeps the rider in sight');
 });
 
 test('pine tufts: painted as brushes of separate needles, lit on top, with sky between them', () => {
@@ -195,9 +195,23 @@ test('leaves are leaf green, not lime: a third to two thirds as much blue as gre
   }
 });
 
-test('a spruce\'s boughs come in with distance from the camera instead of streaking across it; bark and leaf cards stay', () => {
-  const sh = { uniforms: {}, vertexShader: '#include <common>\n#include <begin_vertex>', fragmentShader: '#include <common>\n#include <color_fragment>\n#include <normal_fragment_begin>' };
-  wearFoliage(sh); const m = sh.fragmentShader.match(/if \(leafy > 0\.5 && vFol\.y < ([\d.]+) && dot\(vFogV, vFogV\) < ([\d.]+) && smoothstep\(([\d.]+), ([\d.]+), length\(vFogV\)\)/); assert.ok(m);
-  const [y, far2, a, b] = m.slice(1).map(Number); assert.ok(Math.abs(far2 - b * b) < 0.02 && a > 2 && b < 7, 'only a tree at your shoulder'); assert.deepEqual([a, b], LOOK.LENS);
-  const leaf = (g) => verts(g).filter((q) => q.k === 1); assert.ok(leaf(G.coniferHero).every((q) => q.v < y)); assert.ok(!leaf(G.broadHero).some((q) => q.v < y) && !leaf(treeGeometries(true).coniferHero).some((q) => q.v < y));
+test('leaves in the way fold back to their trunk, whole and without dots; a spruce\'s boughs sooner, bark not at all', async () => {
+  const { folded, foldReach2, FOLD, FOLD_GLSL } = await import('../src/foliage.js'), { treeMaterial } = await import('../src/world.js');
+  const sh = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader };
+  treeMaterial().onBeforeCompile(sh); const m = sh.vertexShader.match(/if \(aFol\.z > -0\.5 && dot\(footV, footV\) < foldReach2\(\)\) transformed\.xz \*= 1\.0 - folded\(.*aFol\.z < 0\.5 \|\| aFol\.y < ([\d.]+)\) \* \(aFol\.z < 0\.5 \? ([\d.]+) : 1\.0\);/); assert.ok(m);
+  const y = +m[1], leaf = (g) => verts(g).filter((q) => q.k === 1); assert.equal(+m[2], FOLD.HEART); assert.ok(leaf(G.coniferHero).every((q) => q.v < y)); assert.ok(!leaf(G.broadHero).some((q) => q.v < y) && !leaf(treeGeometries(true).coniferHero).some((q) => q.v < y));
+  assert.match(sh.fragmentShader, /leafy < 0\.5 && .*seeDots/, 'only wood goes in dots'); for (const v of [...LOOK.LENS, FOLD.FAT, 1 - WINDOW.KEEP, 2 * FOLD.CROWN ** 2]) assert.ok(FOLD_GLSL.includes(v.toFixed(2)), `${v}`);
+  setSee({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: -5 });
+  assert.ok(Math.abs(folded([0, -0.5, -2.5], false) - 1) < 1e-6, 'in the way: all the way'); assert.equal(folded([0, -1, -8], false), 0, 'behind the rider: not'); assert.equal(folded([2.5, 0.5, -4], false), 0, 'beside them: not');
+  assert.equal(folded([0, 4, 0], false), 0); assert.ok(folded([0, 4, 0], true) > 0.2 && folded([0, 5.1, 0], true) === 0, 'a spruce: from 5 m');
+  // no jump as you ride by: a hand's breadth changes little
+  for (const needles of [false, true]) { let was = folded([0, 0.5, -2.5], needles); for (let x = 0; x < 6; x += 0.02) { const v = folded([x, 0.5, -2.5], needles); assert.ok(v <= was + 1e-9 && was - v < 0.06); was = v; } assert.equal(was, 0); }
+  // the short cut by the tree's foot never leaves out a leaf that should fold
+  for (const R of [0.5, 2, 4.5, 12, 45]) { setSee({ x: 0, y: 0, z: 0 }, { x: 0, y: -0.2 * R, z: -R }); const far = Math.sqrt(foldReach2()); for (let a = 0; a < 6.28; a += 0.05) for (const up of [-1, 0, 1, 3]) for (const [needles, r] of [[false, LEAFY.R[0] + LEAFY.CARD], [true, SPRUCE.R * 1.1]]) { const d = far - r * 1.36 + 0.01; assert.equal(folded([Math.cos(a) * d, up, Math.sin(a) * d], needles), 0, `rider ${R} m off`); } }
+  setSee({ x: 0, y: 0, z: 0 }, null); assert.equal(folded([0, 0, -1], true), 0);
+});
+
+test('under a spruce you look up at its trunk going on, not into a black box', () => {
+  const V = verts(G.coniferHero).filter((q) => q.k === 0), foot = Math.min(...V.map((q) => q.y)), low = V.filter((q) => q.y < foot + 0.01); assert.ok(low.length && low.every((q) => q.c[0] > q.c[2] && q.c[0] > 0.04), 'its foot is bark brown');
+  const r = Math.max(...low.map((q) => Math.hypot(q.x, q.z))); assert.ok(r * (1 - 0.66) > 0.1 && r * (1 - 0.66) < SPRUCE.TRUNK, `folded it is as thick as the trunk: ${(r * 0.34).toFixed(2)} m`);
 });

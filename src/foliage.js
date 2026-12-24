@@ -290,9 +290,9 @@ export const spruceRadius = (y) => (y < SPRUCE.BASE || y > SPRUCE.TOP ? 0 : SPRU
 // whorls, sides per whorl, arching boughs on the lowest `droop` whorls
 export function spruce(whorls, sides, droop, trunkSides = 4, core = 5) {
   const L = new Leaves(), { BASE, TOP, R } = SPRUCE, H = TOP - BASE;
-  const bark = lin('#85705c'), barkDark = lin('#5e4d3e'), deep = lin('#121c10'), inner = lin('#1f2f22'), outer = lin('#52664a');
+  const bark = lin('#85705c'), barkDark = lin('#5e4d3e'), heart = lin('#40362b'), inner = lin('#1f2f22'), outer = lin('#52664a');
   trunk(L, trunkSides, SPRUCE.TRUNK, BASE + 1.8, 0.13, barkDark, bark);
-  if (core) L.tube(core, 0, BASE + 1.1, 0, R * 0.2, 0, TOP - 1.2, 0, 0, deep, inner, 0.4);
+  if (core) L.tube(core, 0, BASE + 1.1, 0, R * 0.2, 0, TOP - 1.2, 0, 0, heart, inner, 0.4);   // (its foot is seen from under the tree: the trunk going on up)
   for (let i = 0; i < whorls; i++) {
     const t = i / whorls, y = BASE + H * t * (0.97 - 0.02 * t), r = Math.max(0.42, spruceRadius(y)) * (0.93 + 0.14 * hash(i, 13)), h = r * 0.62 + (H / whorls) * 0.75;
     const lift = 0.8 + 0.3 * t;                                         // the crown lightens toward the top
@@ -450,6 +450,12 @@ export const SEE_U = { value: SEE };
 export const WINDOW = { IN: 0.75, OUT: 1.5, END: [0.8, 0.98], LENS: [1.2, 2.6], KEEP: 0.06 };
 export function setSee(eye, at) { if (!at) { SEE[3] = 0; return; } SEE[0] = at.x - eye.x; SEE[1] = at.y - eye.y; SEE[2] = at.z - eye.z; SEE[3] = 1; }
 const f2 = (v) => v.toFixed(2);
+// Boughs do not go in dots: what leaves of a tree would be in the way fold back to its trunk (treeMaterial). FAT: m a corner
+// of a spray keeps clear of the window, since the leaves between two corners are in the way before the corners are.
+// CROWN: m a crown and the window round the way to the rider reach together; a tree further off than the rider and that,
+// along the ground, is left alone.
+// HEART: how much of the way the dark heart of a spruce goes.
+export const FOLD = { FAT: 0.45, CROWN: 7, HEART: 0.66 };
 // JS twin of seeReach2: squared m from the eye past which seeHole is always 0
 export const SEE_NEAR2 = Math.max(2 * WINDOW.OUT ** 2, WINDOW.LENS[1] ** 2);
 export const seeReach2 = (S = SEE) => 2 * (S[0] ** 2 + S[1] ** 2 + S[2] ** 2) + SEE_NEAR2;
@@ -458,34 +464,44 @@ export const SEE_GLSL = `
 uniform vec4 uSee;
 // nothing further than the rider and WINDOW.OUT dissolves: (s + 1.5)^2 <= 2 s^2 + 4.5, and the lens' own reach
 float seeReach2() { return 2.0 * dot(uSee.xyz, uSee.xyz) + ${f2(SEE_NEAR2)}; }
-float seeHole(vec3 p) {
+// fat: m the thing at p reaches round it
+float seeHole(vec3 p, float fat) {
   if (uSee.w < 0.5) return 0.0;
   float t = dot(p, uSee.xyz) / max(dot(uSee.xyz, uSee.xyz), 0.01);
-  float d = length(p - uSee.xyz * clamp(t, 0.0, 1.0));
+  float d = length(p - uSee.xyz * clamp(t, 0.0, 1.0)) - fat;
   float hole = (1.0 - smoothstep(${f2(WINDOW.IN)}, ${f2(WINDOW.OUT)}, d)) * (1.0 - smoothstep(${f2(WINDOW.END[0])}, ${f2(WINDOW.END[1])}, t));
-  return max(hole, 1.0 - smoothstep(${f2(WINDOW.LENS[0])}, ${f2(WINDOW.LENS[1])}, length(p))) * ${f2(1 - WINDOW.KEEP)};
+  return max(hole, 1.0 - smoothstep(${f2(WINDOW.LENS[0])}, ${f2(WINDOW.LENS[1])}, length(p) - fat)) * ${f2(1 - WINDOW.KEEP)};
 }
 float seeDots(vec2 c) { return fract(52.9829189 * fract(dot(c, vec2(0.06711056, 0.00583715)))); }`;
 const ss = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 // JS twin of seeHole
-export function seeHole(p, S = SEE) {
+export function seeHole(p, S = SEE, fat = 0) {
   if (S[3] < 0.5) return 0;
   const t = (p[0] * S[0] + p[1] * S[1] + p[2] * S[2]) / Math.max(S[0] ** 2 + S[1] ** 2 + S[2] ** 2, 0.01), k = clamp01(t);
-  const d = Math.hypot(p[0] - S[0] * k, p[1] - S[1] * k, p[2] - S[2] * k);
-  return Math.max((1 - ss(WINDOW.IN, WINDOW.OUT, d)) * (1 - ss(WINDOW.END[0], WINDOW.END[1], t)), 1 - ss(WINDOW.LENS[0], WINDOW.LENS[1], Math.hypot(...p))) * (1 - WINDOW.KEEP);
+  const d = Math.hypot(p[0] - S[0] * k, p[1] - S[1] * k, p[2] - S[2] * k) - fat;
+  return Math.max((1 - ss(WINDOW.IN, WINDOW.OUT, d)) * (1 - ss(WINDOW.END[0], WINDOW.END[1], t)), 1 - ss(WINDOW.LENS[0], WINDOW.LENS[1], Math.hypot(...p) - fat)) * (1 - WINDOW.KEEP);
 }
+
+export const LOOK = { GAIN: 2.4, TIP: [1.4, 1.22, 0.8], TURN: 1.1, EDGE_ON: [0.14, 0.42], LENS: [2.6, 5] };   // LENS: m from the camera over which a spruce's boughs come in
+// how far a corner of a tree's leaves at p (from the eye) is folded back to the trunk, 0..1. A spruce's bough goes sooner:
+// right at the camera it is a sheaf of green streaks across the sky. (JS twin of the shader's)
+export const folded = (p, needles, S = SEE) => S[3] < 0.5 ? 0 : Math.max(seeHole(p, S, FOLD.FAT) / (1 - WINDOW.KEEP), needles ? 1 - ss(...LOOK.LENS, Math.hypot(...p)) : 0);
+export const foldReach2 = (S = SEE) => 2 * (S[0] ** 2 + S[1] ** 2 + S[2] ** 2 + FOLD.CROWN ** 2);   // (R + CROWN)^2 <= 2 R^2 + 2 CROWN^2
+export const FOLD_GLSL = `
+float foldReach2() { return 2.0 * dot(uSee.xyz, uSee.xyz) + ${f2(2 * FOLD.CROWN ** 2)}; }
+float folded(vec3 p, bool needles) { return uSee.w < 0.5 ? 0.0 : max(seeHole(p, ${f2(FOLD.FAT)}) / ${f2(1 - WINDOW.KEEP)}, needles ? 1.0 - smoothstep(${LOOK.LENS.map(f2).join(', ')}, length(p)) : 0.0); }`;
 
 // ---------- the material's part ----------
 // m from the eye: bark detail fades out by BARK
 export const BARK = 32;
-export const LOOK = { GAIN: 2.4, TIP: [1.4, 1.22, 0.8], TURN: 1.1, EDGE_ON: [0.14, 0.42], LENS: [2.6, 5] };   // LENS: m from the camera over which a spruce's boughs come in
 // Up close a painted needle is a blade 3 cm wide, like a maple leaf's lobe. Where one of its texels covers more than a
 // pixel (FADE: texels a pixel, gone by the second), it splits along its own way into STRANDS a texel, SHORT as long;
 // CUT: how deep the gaps bite, LIT: from the shade between two needles to a needle's lit side.
 export const NEEDLES = { FADE: [0.95, 1.5], STRANDS: 0.85, SHORT: 0.12, CUT: 1.5, LIT: [0.4, 1.35] };
 // Cuts and colours the foliage of a lit, vertex-coloured material (call inside onBeforeCompile). Both faces of a
 // spray are lit alike, by the crown's soft normal, turned a little by the way each twig faces.
-export function wearFoliage(sh) {
+// window: false for what gets out of the way as a whole (src/understory.js)
+export function wearFoliage(sh, window = true) {
   sh.uniforms.uFol = { value: foliageTexture() }; sh.uniforms.uSee = SEE_U;
   sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aFol;\nvarying vec3 vFol;')
     .replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvFol = aFol;');
@@ -527,12 +543,10 @@ export function wearFoliage(sh) {
         }
         diffuseColor.rgb *= 0.5 + 0.95 * smoothstep(0.2, 0.8, bk);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.06, 0.085, 0.025), 0.55 * smoothstep(0.55, 0.8, bk) * (1.0 - smoothstep(0.2, 1.6, vFol.y)));
-      }
+      }${window ? `
       #ifdef USE_FOG
-        if (dot(vFogV, vFogV) < seeReach2() && seeHole(vFogV) > seeDots(gl_FragCoord.xy)) diffuseColor.a = 0.0;
-        // (a spruce's bough right at the camera is a sheaf of green streaks across the sky)
-        if (leafy > 0.5 && vFol.y < ${FOL.NEEDLE[3].toFixed(2)} && dot(vFogV, vFogV) < ${f2(LOOK.LENS[1] ** 2)} && smoothstep(${LOOK.LENS.map((v) => f2(v)).join(', ')}, length(vFogV)) <= seeDots(gl_FragCoord.xy)) diffuseColor.a = 0.0;
-      #endif`)
+        if (leafy < 0.5 && dot(vFogV, vFogV) < seeReach2() && seeHole(vFogV, 0.0) > seeDots(gl_FragCoord.xy)) diffuseColor.a = 0.0;
+      #endif` : ''}`)
     .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
       normal = normalize(vNormal);
       normal = normalize(normal + normalize(cross(normal, viewMatrix[1].xyz) + vec3(1e-5)) * (fol.b - 0.5) * ${f2(LOOK.TURN)} * leafy);`);
