@@ -3,7 +3,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { pinesAt, PINES } from '../src/woods.js';
-import { Leaves, PINE, PINETOP, SPRUCETOP, spruceRadius, foliageTexture, FOL_U, lineB, needleSin, pineRadius, SPRUCE, CONIFER, inCrown, FOL, foliageLevels } from '../src/foliage.js';
+import { Leaves, PINE, PINETOP, SPRUCETOP, spruceRadius, foliageTexture, FOL_U, lineB, needleSin, pineRadius, SPRUCE, CONIFER, inCrown, FOL, foliageLevels, coverOf, JUNIPER, LEAFY } from '../src/foliage.js';
+import * as THREE from '../vendor/three.module.min.js';
+import { spireMaterial, LEAF } from '../src/farforest.js';
 import { CROWN } from '../src/treeshade.js';
 import { spireGeometry, cardOf } from '../src/farforest.js';
 import { CARD, paintCards } from '../src/farpaint.js';
@@ -81,7 +83,7 @@ test('pines and spruces stay cheap, and take the same places', () => {
 });
 
 test('a park settles on its conifer once, before planting: the forest, the camera and the shade follow', () => {
-  const park = (lat, lon, y, has = true) => ({ frame: { lat0: lat, lon0: lon }, terrain: { has: () => has, ground: (x) => (x === 0 ? y : y + 5000) }, forest: { meshes: [{}, {}, {}, {}] }, tileBounds: () => [100, 200, 100, 200] });
+  const park = (lat, lon, y, has = true) => ({ dryAt: () => 0, frame: { lat0: lat, lon0: lon }, terrain: { has: () => has, ground: (x) => (x === 0 ? y : y + 5000) }, forest: { meshes: [{}, {}, {}, {}] }, tileBounds: () => [100, 200, 100, 200] });
   try {
     const bend = park(...spot('bend'), 1200); World.prototype.chooseConifer.call(bend, {});
     assert.ok(CONIFER.pine && bend.conifer === 'pine' && bend.pines.broad < 0.1); assert.equal(bend.forest.meshes[0].geometry, treeGeometries(true).coniferHero); assert.equal(bend.forest.meshes[2].geometry, treeGeometries(true).conifer);
@@ -142,4 +144,38 @@ test('the texture changes with the kind of conifer: only its last part, the same
   const a = foliageTexture(false); assert.equal(FOL_U.value, a); const b = foliageTexture(true); assert.ok(FOL_U.value === b && a !== b); assert.equal(foliageTexture(false), a, 'painted once');
   // a hanging needle is written as the line it lies on
   for (let q = -3.1; q < 3.1; q += 0.1) { const s = needleSin(lineB(q)), c = Math.sqrt(Math.max(0, 1 - s * s)); assert.ok(Math.abs(s * Math.cos(q) - c * Math.sin(q)) < 1e-6, `${q}`); }
+});
+
+// ---- the desert's juniper (src/foliage.js juniperTree) ----
+const DES = () => treeGeometries(false, true), cardsOf = (g) => verts(g).filter((q) => q.k === 1), barkOf = (g) => verts(g).filter((q) => q.k === -1);
+test('a juniper stands on the ground on several stems, its plumes down to the ground, inside the outline its shade and the camera go by', () => {
+  const G = DES(), S = treeGeometries(false, false); assert.equal(DES(), G, 'made once'); assert.deepEqual(Object.keys(G), Object.keys(S)); for (const k of ['coniferHero', 'conifer', 'coniferLo', 'coniferFar', 'broadFar']) assert.equal(G[k], S[k]);
+  assert.ok(tris(G.broadHero) <= tris(S.broadHero) + 10 && tris(G.broad) <= 88 && tris(G.broadLo) <= tris(S.broadLo), 'as light as the trees it stands in for');
+  // where the ground is: sunk by SINK, as src/forest.js plants it
+  assert.equal(JUNIPER.FOOT, JUNIPER.SINK); const C = cardsOf(G.broadHero), ys = C.map((q) => q.y).sort((a, b) => a - b);
+  assert.ok(ys[0] < JUNIPER.FOOT + 0.4 && ys[0] > JUNIPER.FOOT - 0.6, `lowest plume ${ys[0]}`); assert.ok(Math.abs(ys.at(-1) - (LEAFY.C[1] + LEAFY.R[1])) < 0.6, `top ${ys.at(-1)}`);
+  const out = C.filter((q) => ((q.x / (LEAFY.R[0] + 0.45)) ** 2 + (q.z / (LEAFY.R[2] + 0.45)) ** 2 + ((q.y - LEAFY.C[1]) / (LEAFY.R[1] + 0.45)) ** 2) > 1).length / C.length; assert.ok(out < 0.1, `${out} of it outside`);
+  // wider low down than up high: not a ball on a stick
+  const wide = (a, b) => Math.max(...C.filter((q) => q.y >= a && q.y < b).map((q) => Math.hypot(q.x, q.z))); assert.ok(wide(4, 6) > wide(7.8, 9) * 1.4);
+  // the stems: from under the ground at one foot, apart by their elbows
+  const B = barkOf(G.broadHero); assert.ok(Math.min(...B.map((q) => q.y)) === 0, 'and on down, for one that stands as tall as a broadleaf'); const at = (y) => B.filter((q) => Math.abs(q.y - y) < 1e-3);
+  assert.ok(Math.max(...at(JUNIPER.FOOT - 0.5).map((q) => Math.hypot(q.x, q.z))) < 0.25); for (const [x, y, z] of JUNIPER.STEMS) assert.ok(at(y).some((q) => Math.hypot(q.x - x, q.z - z) < 0.12), 'an elbow'); assert.equal(JUNIPER.STEMS.length, 4);
+});
+
+test('desert parks have scaly sprays where the leaves were and everything else as it was, however the texture came about', () => {
+  const S = foliageLevels(false), D = foliageLevels(false, S, true), D2 = foliageLevels(false, null, true), back = foliageLevels(false, D, false); for (let l = 0; l < FOL.LEVELS; l++) { assert.deepEqual(D[l].data, D2[l].data); assert.deepEqual(back[l].data, S[l].data); }
+  const n = FOL.SIZE; let same = 0, all = 0; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const k = (y * n + x) * 4, eq = S[0].data[k] === D[0].data[k] && S[0].data[k + 3] === D[0].data[k + 3]; if (x < n / 2 && y >= n / 2) { all++; same += eq; } else if (!eq) assert.fail(`${x}, ${y}`); }
+  assert.ok(same / all < 0.75, 'other leaves'); const c = coverOf(D[0].data, n, [0, n / 2, n / 2, n]); assert.ok(c > 0.27 && c < 0.45, `cover ${c}: neither bare nor a disc`);
+  const t = foliageTexture(false, true); assert.equal(FOL_U.value, t); assert.notEqual(foliageTexture(false, false), t); assert.equal(foliageTexture(false, true), t); foliageTexture(false, false);
+});
+
+test('junipers are for the driest parks alone, near and far', () => {
+  const park = (dry) => ({ dryAt: () => dry, frame: { lat0: 34.87, lon0: -111.76 }, terrain: { has: () => true, ground: () => 1300 }, forest: { meshes: [{}, {}, {}, {}] }, tileBounds: () => [0, 1, 0, 1] });
+  try {
+    for (const [dry, want] of [[1, true], [0.75, true], [0.66, false], [0.3, false], [0, false]]) {
+      const w = park(dry); World.prototype.chooseConifer.call(w, {}); assert.equal(CONIFER.desert, want, `${dry}`); const G = treeGeometries(); assert.equal(w.forest.meshes[1].geometry, G.broadHero); assert.equal(w.forest.meshes[3].geometry, G.broad); assert.equal(G.broadHero === treeGeometries(CONIFER.pine, true).broadHero, want);
+    }
+  } finally { CONIFER.pine = CONIFER.desert = false; foliageTexture(false, false); }
+  const vs = (desert) => { const L = THREE.ShaderLib.lambert, sh = { uniforms: {}, vertexShader: L.vertexShader, fragmentShader: L.fragmentShader }, m = spireMaterial({ value: [1, 1] }, desert); m.onBeforeCompile(sh); return [sh.vertexShader, m.customProgramCacheKey()]; };
+  const [a, ka] = vs(true), [b, kb] = vs(false); assert.ok(a.includes(`vec3(${LEAF.JUNIPER})`) && !b.includes(`vec3(${LEAF.JUNIPER})`)); assert.notEqual(ka, kb); assert.ok(LEAF.JUNIPER[1] / LEAF.JUNIPER[0] < 1.2, 'olive, not green');
 });

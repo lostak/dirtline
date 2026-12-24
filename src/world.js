@@ -34,7 +34,7 @@ import { Forest, FOREST } from './forest.js';
 import { CLIFF_PARS, CLIFF_MAP, UNBLUE_MAP } from './cliff.js';
 import { paintHill, HILL_MAP } from './hillside.js';
 import { loadClimate, dryness, juniperShare } from './climate.js';
-import { Leaves, spruce, pine, leafyTree, SPRUCE, PINE, CONIFER, JUNIPER, inCrown, wearFoliage, foliageParams, foliageTexture, FOL, FOLD, SEE_GLSL, FOLD_GLSL } from './foliage.js';
+import { Leaves, spruce, pine, leafyTree, juniperTree, SPRUCE, PINE, CONIFER, JUNIPER, inCrown, wearFoliage, foliageParams, foliageTexture, FOL, FOLD, SEE_GLSL, FOLD_GLSL } from './foliage.js';
 import { Crags, CRAGS } from './crags.js';
 import { FARV, ringSquare, farEdge } from './farview.js';
 import { planDetail, DetailIndex, rootsToStones, rootCover } from './detail.js';
@@ -237,7 +237,9 @@ let logGeo = null;
 function logGeometry() { return logGeo || (logGeo = new THREE.CylinderGeometry(1, 1, 1, 7, 1).rotateZ(Math.PI / 2)); }
 // The drawn trees, by detail. hero: round the rider in the forest ring (src/forest.js), arching boughs; conifer /
 // broad: the tiles' trees up to TREE_LOD.near; Lo: to TREE_LOD.far; Far: a solid spire or lump a few pixels tall.
-export function treeGeometries(pines = CONIFER.pine) {
+const desertGeos = [null, null];
+export function treeGeometries(pines = CONIFER.pine, desert = CONIFER.desert) {
+  if (desert) return (desertGeos[+pines] ||= { ...treeGeometries(pines, false), broadHero: juniperTree(8), broad: juniperTree(9, { lobes: 3, size: 1.3, stems: 3, sides: 3 }), broadLo: juniperTree(8, { lobes: 1, size: 1.6, stems: 0 }) });
   const T = spruceGeometries(); if (!pines) return T;
   // the same slots with pines in them: no more kinds, so no more draw calls
   return (pineGeos ||= { ...T, coniferHero: pine(17, 3, 11, 1, 5, 2), conifer: pine(3, 2, 0, 1.1, 3, 2), coniferLo: pine(0, 0, 0, 1, 3, 2), coniferFar: farPine() });
@@ -551,8 +553,8 @@ export class World {
   chooseConifer(t) {
     if (this.conifer) return;
     const b = t.bounds || (t.bounds = this.tileBounds(t)), o = this.terrain.has(0, 0) ? [0, 0] : [(b[0] + b[1]) / 2, (b[2] + b[3]) / 2];
-    this.pines = pinesAt(this.frame.lat0, this.frame.lon0, this.terrain.ground(...o)); CONIFER.pine = !!this.pines; this.conifer = CONIFER.pine ? 'pine' : 'spruce'; foliageTexture();
-    const G = treeGeometries(); if (this.forest) { this.forest.meshes[0].geometry = G.coniferHero; this.forest.meshes[2].geometry = G.conifer; }
+    this.pines = pinesAt(this.frame.lat0, this.frame.lon0, this.terrain.ground(...o)); CONIFER.pine = !!this.pines; CONIFER.desert = juniperShare(this.dryAt(...o)) >= JUNIPER.ONLY; this.conifer = CONIFER.pine ? 'pine' : 'spruce'; foliageTexture();
+    const G = treeGeometries(); if (this.forest) { this.forest.meshes[0].geometry = G.coniferHero; this.forest.meshes[2].geometry = G.conifer; this.forest.meshes[1].geometry = G.broadHero; this.forest.meshes[3].geometry = G.broad; }
   }
   // the share of broadleaf trees at (x, z), y m up: by region and height, and where the photo shows bare hardwoods, all but a few;
   // what stayed green beside them in such a winter photo is mostly evergreen
@@ -1038,7 +1040,7 @@ export class World {
           const y = this.terrain.ground(x, z), E = 6, sx = (this.terrain.ground(x + E, z) - y) / E, sz = (this.terrain.ground(x, z + E) - y) / E;
           return this.water.wet(x, z) || this.water.creeks.near(x, z, 0.8) || this.nearLift(x, z, 10) ? null : dries(i) < dry ? [x, y, z, true, 0.4] : [x, y, z, species(i) < this.leafyAt(x, z, y) || (CONIFER.pine && 'pine'), 1, sx, sz];
         }, o, part);
-        const m = new THREE.Mesh(g, this.spireMat ||= spireMaterial({ value: new Float32Array([this.q.spires.NEAR, this.q.spires.FADE]) }));
+        const m = new THREE.Mesh(g, this.spireMat ||= spireMaterial({ value: new Float32Array([this.q.spires.NEAR, this.q.spires.FADE]) }, CONIFER.desert));
         m.position.set(...o); m.updateMatrix(); m.matrixAutoUpdate = false; m.name = 'spires'; m.renderOrder = DRAW.spires; m.userData.b = r;
         grp.add(m); if (this.focus) this.lodSpires(t, this.focus.x, this.focus.z);
       };
