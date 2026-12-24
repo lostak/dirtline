@@ -36,6 +36,7 @@ import { Forest, FOREST } from './forest.js';
 import { CLIFF_PARS, CLIFF_MAP, UNBLUE_MAP } from './cliff.js';
 import { paintHill, HILL_MAP } from './hillside.js';
 import { loadClimate, dryness, juniperShare } from './climate.js';
+import { openness, isYoung, youngSize, fitted, letDown } from './stature.js';
 import { Leaves, spruce, pine, leafyTree, juniperTree, SPRUCE, PINE, CONIFER, JUNIPER, inCrown, wearFoliage, foliageParams, foliageTexture, FOL, FOLD, SEE_GLSL, FOLD_GLSL } from './foliage.js';
 import { Crags, CRAGS } from './crags.js';
 import { FARV, ringSquare, farEdge } from './farview.js';
@@ -537,7 +538,7 @@ export class World {
       stone: (x, z) => this.stoneAt(x, z),
       canopyAt: (x, z) => this.canopyAt(x, z),
       has: (x, z) => this.terrain.has(x, z),
-      ground: (x, z) => this.terrain.ground(x, z),
+      ground: (x, z) => this.terrain.ground(x, z), pine: () => CONIFER.pine, room: (x, z) => this.roomAt(x, z),
       clear: (x, z) => {
         const n = this.index.nearest(x, z, 5, (tr) => tr.kind !== 'run');
         if (n && n.dist < n.trail.width / 2 + 1.7) return false;
@@ -560,6 +561,8 @@ export class World {
   }
   // how dry the climate is at (x, z), 0 .. 1 (src/climate.js)
   dryAt(x, z) { return dryness(this.frame.lat0 - z / this.frame.kz, this.frame.lon0 + x / this.frame.kx); }
+  // m from (x, z) to the nearest trail's edge, 5 and more: 5
+  roomAt(x, z) { const n = this.index.nearest(x, z, 6, (t) => t.kind !== 'run'); return n ? Math.min(5, n.dist - n.trail.width / 2) : 5; }
   // on a lake, pond or river (OSM water)
   wet(x, z) { return this.water.wet(x, z) || this.water.creeks.near(x, z, 0.3) || this.buildings.inside(x, z) || this.roads.on(x, z, 0.5); }
   // spruce or pine: one kind of conifer a park, by the height at its start (or in the middle of tile t, whose photo came
@@ -1105,7 +1108,11 @@ export class World {
       if (this.wet(x, z)) continue;          // dark lakes read as canopy in the photo; no trees through roofs
       let y = this.terrain.ground(x, z), sc = arr[i * 3 + 2];
       if (dries(i) < dry) { jun[n] = sp[n] = 1; sc *= JUNIPER.SIZE; y -= JUNIPER.SINK * sc; }
-      else sp[n] = species(i) < this.leafyAt(x, z, y) ? 1 : 0;
+      else {
+        sp[n] = species(i) < this.leafyAt(x, z, y) ? 1 : 0;
+        const open = openness((a, b) => this.canopyAt(a, b), x, z), young = isYoung(open, species(i * 11 + 5)), sort = sp[n] ? 2 : CONIFER.pine ? 1 : 0, room = this.roomAt(x, z);
+        if (young) sc *= youngSize(species(i * 13 + 7)); if (!sort) sc = fitted(open, sc, room); y -= letDown(sort, young, open, sc, room);
+      }
       if (sp[n]) nb++;
       keep[n * 4] = x; keep[n * 4 + 1] = y; keep[n * 4 + 2] = z; keep[n * 4 + 3] = sc;
       t.treePts.push(x, z, y, sc);

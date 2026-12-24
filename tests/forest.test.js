@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
 import { plantChunk, broadShare, boulderOdds, Forest, FOREST, CHUNK, DEBRIS } from '../src/forest.js';
+import { STATURE, openness } from '../src/stature.js';
 import { canopyGrid } from '../src/decode.js';
 import { TrailIndex } from '../src/trails.js';
 
@@ -23,9 +24,11 @@ test('full canopy: one tree per S x S site, the stand density the quality promis
 test('canopy share sets the share of sites planted; open ground stays open', () => {
   const S = 3.5, full = trees(world(() => 1), S).length;
   assert.equal(trees(world(() => 0), S).length, 0);
-  for (const c of [0.4, 0.7]) { const r = trees(world(() => c), S).length / full; assert.ok(Math.abs(r - c) < 0.03, `canopy ${c}: ${r}`); }
+  // (and in half open woods a few young ones in the empty places)
+  const young = (c, share) => { const o = openness(() => c, 0, 0); return share + (1 - share) * STATURE.MORE * 4 * o * (1 - o); };
+  for (const c of [0.4, 0.7]) { const r = trees(world(() => c), S).length / full; assert.ok(Math.abs(r - young(c, c)) < 0.03, `canopy ${c}: ${r}`); }
   // thin cover (under 30%) is mostly open ground: half as many again
-  const r = trees(world(() => 0.2), S).length / full; assert.ok(Math.abs(r - 0.1) < 0.02, `canopy 0.2: ${r}`);
+  const r = trees(world(() => 0.2), S).length / full; assert.ok(Math.abs(r - young(0.2, 0.1)) < 0.02, `canopy 0.2: ${r}`);
 });
 
 test('no tree on or beside a trail', () => {
@@ -45,8 +48,8 @@ test('deterministic and seamless: the same trees every time, each site in exactl
   const a = plantChunk(w, 1, 1, 3.9).trees;
   // a site's jitter can carry its tree up to one spacing past the chunk's far edge, never before its start
   for (let k = 0; k < a.length; k += 5) assert.ok(a[k] >= CHUNK && a[k] < 2 * CHUNK + 3.9 && a[k + 2] >= CHUNK && a[k + 2] < 2 * CHUNK + 3.9);
-  // trees stand on the ground
-  for (let k = 0; k < a.length; k += 5) assert.equal(a[k + 1], Math.fround(1000 + 0.1 * a[k]));
+  // trees stand on the ground; young ones are let down into it as far as their lowest branches
+  for (let k = 0; k < a.length; k += 5) { const down = 1000 + 0.1 * a[k] - a[k + 1]; if (a[k + 3] >= 0.8) assert.ok(Math.abs(down) < 1e-3); else assert.ok(down > 1.7 * a[k + 3] && down < 2.95 * a[k + 3], `${down} m down at ${a[k + 3]}`); }
 });
 
 test('waits for data: a chunk without canopy or ground is incomplete and plants nothing there', () => {
@@ -76,8 +79,8 @@ test('Forest: every drawn tree is solid (in its 8 m collision cell), full detail
       const cell = f.cell(Math.floor(p.x / 8), Math.floor(p.z / 8));
       let found = false; for (let j = 0; cell && j < cell.length; j += 4) if (Math.abs(cell[j] - p.x) < 1e-3 && Math.abs(cell[j + 1] - p.z) < 1e-3) found = true;
       assert.ok(found, `tree at ${p.x},${p.z} not solid`);
-      const d = Math.hypot(p.x - 10, p.z + 5);
-      if (k < 2) { near++; assert.ok(d <= f.near + 1e-6, `full-detail tree ${d} m out`); } else assert.ok(d > f.near - 1e-6);
+      const d = Math.hypot(p.x - 10, p.z + 5), sc = Math.hypot(m.elements[0], m.elements[2]), to = f.near * Math.min(1, 0.3 + sc);   // (small ones lose their detail sooner)
+      if (k < 2) { near++; assert.ok(d <= to + 0.01, `full-detail tree ${d} m out`); } else assert.ok(d > to - 0.01);
       n++;
     }
   });
