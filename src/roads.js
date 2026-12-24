@@ -5,6 +5,7 @@
 // not roads. Riding on a road rolls fast and smooth (surface()). Built in 512 m chunks, a slice per frame;
 // chunks past DRAW from the rider are hidden (beyond that the imagery shows roads well enough).
 // The geometry helpers are pure (tested); Roads wires them to three.js.
+import { SLENDER, slender } from './slender.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { wettenAs } from './rain.js';
 import { pxToLat, pxToLon } from './geo.js';
@@ -149,7 +150,8 @@ export function roadEdges(r) {
 // look = 0..255: how far inside another road (no edge or verge there), dirt off a trail, age.
 // ground(x, z) -> height or null; near = { open(x, z, r), dirt(x, z) } -> 0..1. Returns false (nothing added) if some ground
 // isn't in.
-export const roadGeo = () => ({ pos: [], nor: [], rd: [], look: [], idx: [] });
+// side: from the middle of the strip to that edge (src/slender.js); none at a round end
+export const roadGeo = () => ({ pos: [], nor: [], rd: [], look: [], side: [], idx: [] });
 export function roadMesh(r, ground, g, near = null) {
   const E = roadEdges(r), hw = r.w / 2, V = ROAD.VERGE, k = (hw + V) / hw, flags = (r.lined ? 1 : 0) | (r.paved ? 0 : 2), s0 = E[0].s, len = E[E.length - 1].s - s0;
   // bridges: straight between the heights at their two ends
@@ -167,7 +169,8 @@ export function roadMesh(r, ground, g, near = null) {
   }
   for (const p of S) { p.l = H(p.lx, p.lz, p.s); p.r = H(p.rx, p.rz, p.s); if (p.l == null || p.r == null) return false; }
   const age = Math.round((r.age || 0) * 255), byte = (v) => Math.round(Math.min(1, Math.max(0, v)) * 255), n0 = g.pos.length / 3;
-  const put = (x, y, z, lat, s, n, f) => {
+  const put = (x, y, z, lat, s, n, f, h = null) => {
+    if (h) g.side.push(...h, 1); else g.side.push(0, 0, 0, 0);
     g.pos.push(x, y + lift, z); g.nor.push(...n); g.rd.push(lat, s, hw, f);
     // the edge asks a step inside its own tarmac, so two roads side by side don't lose theirs
     g.look.push(near && !r.bridge ? byte(near.open(x, z, r)) : 0, near && r.paved && !r.bridge ? byte(near.dirt(x, z)) : 0, age, 0);
@@ -177,7 +180,8 @@ export function roadMesh(r, ground, g, near = null) {
     let x = ay * bz - az * by, y = az * bx - ax * bz, z = ax * by - ay * bx; const L = (Math.hypot(x, y, z) || 1) * (y < 0 ? -1 : 1); return [x / L, y / L, z / L];
   });
   S.forEach((p, i) => {
-    put(p.lx, p.l, p.lz, hw + V, p.s, N[i], flags); put(p.rx, p.r, p.rz, -hw - V, p.s, N[i], flags);
+    const h = [(p.lx - p.rx) / 2, (p.l - p.r) / 2, (p.lz - p.rz) / 2];
+    put(p.lx, p.l, p.lz, hw + V, p.s, N[i], flags, h); put(p.rx, p.r, p.rz, -hw - V, p.s, N[i], flags, h.map((v) => -v));
     if (i) { const o = n0 + i * 2; g.idx.push(o - 2, o, o - 1, o - 1, o, o + 1); }
   });
   // round ends (they also close the gap where two roads meet at an angle)
@@ -254,8 +258,10 @@ export function roadMaterial() {
       .replace('#include <common>', '#include <common>\nvarying vec4 vRd; varying vec3 vLook; uniform sampler2D tarMap; uniform float yellowK; uniform vec3 soilK;')
       .replace('#include <color_fragment>', `#include <color_fragment>
       {
-        float lat = vRd.x, s = vRd.y, hw = vRd.z, fl = floor(vRd.w + 0.5), a = abs(lat);   // (flags arrive interpolated: round them)
-        float gravel = step(2.0, fl), lined = mod(fl, 2.0), open = vLook.x, age = vLook.z, fw = max(fwidth(lat), 1e-3);
+        float lat = vRd.x, s = vRd.y, hw = vRd.z, fl = floor(vRd.w + 0.5), fw = max(fwidth(lat), 1e-3);   // (flags arrive interpolated: round them)
+        // far off, where a pixel is about as wide as the road, all of it is road: whether it lands on the verge is luck, and dashes
+        float thin = smoothstep(hw * 0.35, hw * 0.8, fw), a = mix(abs(lat), min(abs(lat), hw * 0.5), thin);
+        float gravel = step(2.0, fl), lined = mod(fl, 2.0), open = vLook.x, age = vLook.z;
         vec4 t = texture2D(tarMap, vec2(s, lat) * ${(1 / TAR.M).toFixed(4)}), w = texture2D(tarMap, vec2(s, lat + age * 97.0) * ${(1 / (TAR.M * TAR.FAR)).toFixed(4)});
         float chip = t.r - 0.5, wear = w.b - 0.5;
         // where the tarmac ends: a crumbled line, straighter on the big roads
@@ -289,9 +295,11 @@ export function roadMaterial() {
         float verge = smoothstep(-0.05 - fw, 0.05 + fw, past) * (1.0 - open);
         diffuseColor.rgb = mix(c, mix(stone, soil * (1.0 + chip), smoothstep(0.55, 0.9, vLook.y)), verge);
         diffuseColor.a *= 1.0 - smoothstep(0.08, 0.42, past + chip * 0.5);
+        diffuseColor.a *= 1.0 - thin * smoothstep(0.55, 1.2, abs(lat) / (hw + ${ROAD.VERGE.toFixed(2)}));   // a soft edge, or a thin line is a staircase
       }`);
+    slender(sh, SLENDER.ROAD);
   };
-  m.customProgramCacheKey = () => 'dl-road-2';
+  m.customProgramCacheKey = () => 'dl-road-3';
   return wettenAs(m, 'asphalt');   // rain: wet asphalt darkens and mirrors the sky
 }
 
@@ -334,6 +342,7 @@ export class Roads {
         geo.setAttribute('position', new THREE.Float32BufferAttribute(g.pos, 3));
         geo.setAttribute('normal', new THREE.Float32BufferAttribute(g.nor, 3));   // lit like the slope under it
         geo.setAttribute('rd', new THREE.Float32BufferAttribute(g.rd, 4));
+        geo.setAttribute('side', new THREE.Float32BufferAttribute(g.side, 4));
         geo.setAttribute('look', new THREE.BufferAttribute(new Uint8Array(g.look), 4, true));
         geo.setIndex(g.idx);
         geo.computeBoundingSphere();
