@@ -145,7 +145,7 @@ test('mirrored hills: sunlit brighter than shaded, near ones dark, far ones fade
   m.onBeforeCompile(sh);
   const f = sh.fragmentShader;
   assert.ok(/#ifdef TERRAIN_RAY\s*hit = terrainRay\(vWP, Rf\);\s*#endif/.test(f));
-  assert.ok(f.includes(`vec3(${WATER.HILL_SHADE.join(', ')})`) && f.includes(`vec3(${WATER.HILL_LIT.join(', ')})`) && f.includes(`-${WATER.HILL_HAZE.toFixed(1)} * hit.x`));
+  assert.ok(f.includes(`vec3(${WATER.HILL_SHADE.join(', ')})`) && f.includes(`vec3(${WATER.HILL_LIT.join(', ')})`) && f.includes(`-${WATER.HILL_HAZE.toFixed(1)} * (hit.x > 0.0 ? hit.x : 900.0)`));
   assert.ok(f.includes('else if (hit.x < -1.5)'), 'no fields: the old low-ray darkening');
   // ripples finer than a pixel fade out (no moire on far water; a calm mirror for the far shore)
   assert.ok(f.includes(`fwidth(ph) * ${WATER.RIPPLE_AA.toFixed(2)}`));

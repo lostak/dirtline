@@ -158,7 +158,7 @@ test('a jump on a deck or across a creek goes; one beside them, or by a ditch in
 
 test('the world rides and draws without them, and gets them back with another plan', () => {
   const keep = jump(0, 60), drop = jump(0, 10), P = { featureList: [drop, keep], features: new FeatureIndex([drop, keep]) };
-  const w = Object.create(World.prototype); Object.assign(w, { trails: [trail([[0, -20], [0, 90]])], planned: P, featureList: P.featureList, features: P.features, terrain: {}, water: { lines: [creek([[-30, 10], [30, 10]])] }, bridges: new Bridges(new THREE.Group()), roads: new Roads(new THREE.Group()), detail: { items: [{ x: 0, z: 60 }, { x: 0, z: 80 }], near: () => [], drop(a) { this.gone = a; }, height: () => 0 } });
+  const w = Object.create(World.prototype); Object.assign(w, { trails: [trail([[0, -20], [0, 90]])], planned: P, featureList: P.featureList, features: P.features, terrain: {}, water: { lines: [creek([[-30, 10], [30, 10]])], lakeAt: () => null }, bridges: new Bridges(new THREE.Group()), roads: new Roads(new THREE.Group()), detail: { items: [{ x: 0, z: 60 }, { x: 0, z: 80 }], near: () => [], drop(a) { this.gone = a; }, height: () => 0 } });
   w.planCrossings(false); assert.deepEqual(w.featureList, [keep]); assert.equal(w.terrain.features, w.features); assert.equal(w.features.height(0, 10), 0); assert.ok(w.features.height(0, 60) > 0.3); assert.equal(P.featureList.length, 2, 'the plan itself is kept');
   w.water.lines = []; w.planCrossings(false); assert.equal(w.features, P.features); assert.equal(w.featureList, P.featureList);
   // a road takes the jump on it, and the rock

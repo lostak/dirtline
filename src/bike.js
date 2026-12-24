@@ -41,6 +41,10 @@ export function wetSurface(s, wet, snow = 0) {
   const loss = paved ? 0.1 : s.road ? 0.15 : 0.18 + 0.27 * rocky;
   return { grip: 1 - wet * loss, roll: paved ? 1 : 1 + 0.35 * wet };
 }
+// riding out into a lake: how hard water `deep` m deep holds a bike back at u m/s (m/s²). It stops one that comes in fast within a
+// few metres, and still lets a rider push on out of it
+export const wade = (deep, u) => Math.min(WADE.MOST, deep * (WADE.PUSH + WADE.DRAG * u * u));
+export const WADE = { DRAG: 1.1, PUSH: 0.4, MOST: 22 };
 // suspension: travel and sag (m), spring (1/s², ≈ 2 Hz) and damping (1/s)
 export const SUSP = { travelF: 0.16, travelR: 0.15, sag: 0.3, k: 150, c: 10, cog: 1.1 };
 // pumping: how far the rider's body moves between absorbed and extended (m), and how fast (m/s)
@@ -157,6 +161,7 @@ function groundStep(world, b, inp, dt, ev) {
     const F = Math.min(P / Math.max(Math.abs(u), 1.8), 230 + 140 * sprint);
     a += (F / MASS) * clamp((17 - u) / 4, 0, 1);
   }
+  if (s.deep > 0) a -= Math.sign(u) * wade(s.deep, u);
   const CdA = inp.tuck ? 0.36 : 0.52;
   a -= Math.sign(u) * (s.roll * wetS.roll * G * n.y + (0.5 * 1.2 * CdA * u * u) / MASS);
   u += a * dt;

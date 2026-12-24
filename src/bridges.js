@@ -178,6 +178,8 @@ export class Bridges {
   }
   // more ground came in: try the waiting bridges again
   touch() { if (this.pending > 0) this.dirty = true; }
+  // the ground in these boxes [x0, x1, z0, z1] has changed: bridges there are set down again
+  redo(boxes) { for (const b of this.list) if (boxes.some((o) => Math.max(b.x0, b.x1) > o[0] && Math.min(b.x0, b.x1) < o[1] && Math.max(b.z0, b.z1) > o[2] && Math.min(b.z0, b.z1) < o[3])) { b.geo = null; b.ya = null; this.dirty = true; } }
   join() {
     let n = 0; for (const b of this.list) if (b.geo) n += b.geo.pos.length;
     const all = {}; for (const k of ['pos', 'col', 'nrm', 'wood']) all[k] = new Float32Array(n);

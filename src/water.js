@@ -1,13 +1,15 @@
 // Lakes, ponds, rivers and creeks from OpenStreetMap (OpenFreeMap z14 vector tiles: layers `water` and
 // `waterway`). The imagery shows water as a dark smudge; here it gets a real surface: lakes and ponds flat at
-// their level (the DEM is flattened over water, so the low quarter of the ground inside the shore is the
-// surface), rivers draped down their valley, with sky reflection (fresnel), sun glints and moving ripples; creeks are
+// their level (the DEM is more or less flat over water: the low quarter of the ground inside the shore is the
+// surface, and src/basin.js digs the rest out from over it), rivers draped down their valley, with sky reflection (fresnel), sun glints and moving ripples; creeks are
 // src/creek.js. Lakes are one mesh; rivers come in cells, finer near the rider, and those out of view aren't drawn.
 // The geometry helpers are pure (tested); Water wires them to the world and three.js.
 import * as THREE from '../vendor/three.module.min.js';
 import { Creeks } from './creek.js';
 import { WET_U, WET_PARS } from './rain.js';
+import { ICE, ICE_PARS, SNOW_WHITE, v3 } from './winter.js';
 import { pxToLat, pxToLon, lonToPx, latToPx } from './geo.js';
+import { joinParts } from './basin.js';
 
 export const WATER = {
   FLAT: new Set(['lake', 'pond', 'ocean', 'basin', 'reservoir', 'swimming_pool', 'dock']),
@@ -23,6 +25,7 @@ export const WATER = {
   HILL_LIT: [0.18, 0.22, 0.16],
   RIPPLE_AA: 0.5,      // a ripple set fades from 1 to 3 radians of phase across a pixel
   HILL_HAZE: 3,
+  SMEAR: 0.12,         // how far past a hill (m a m) a mirrored ray still sees some of it
 };
 
 // signed area of a ring of [x, y] (shoelace; > 0 = clockwise in y-down tile space = an outer ring in MVT)
@@ -120,16 +123,26 @@ const inRing = (r, x, z) => {
 export const inPoly = (p, x, z) => inRing(p.outer, x, z) && !p.holes.some((h) => inRing(h, x, z));
 
 // The water level of a flat body: the low quarter of the ground sampled inside the shore every WATER.STEP m
-// (up to ~600 samples); shore vertices when it's too thin to hold a sample. null while the ground isn't in.
+// (up to ~600 samples); shore vertices when it's too thin to hold a sample. A lake cut up by the map's tiles (src/basin.js
+// joinParts) has one level. null while no ground is in, or while ground(x, z) says undefined somewhere: that is on its way.
 export function lakeLevel(p, ground) {
+  const all = [];
+  for (const q of p.parts || [p]) { const hs = shoreGround(q, ground); if (!hs) return null; for (const h of hs) all.push(h); }
+  if (!all.length) return null;
+  all.sort((a, b) => a - b);
+  return all[Math.floor((all.length - 1) * 0.25)];
+}
+function shoreGround(p, ground) {
+  const [x0, x1, z0, z1] = boxOf(p), step = Math.max(WATER.STEP, Math.sqrt(((x1 - x0) * (z1 - z0)) / 600)), hs = [];
+  for (let z = z0 + step / 2; z < z1; z += step) for (let x = x0 + step / 2; x < x1; x += step) if (inPoly(p, x, z)) { const h = ground(x, z); if (h === undefined) return null; if (h != null) hs.push(h); }
+  if (hs.length < 3) for (const [x, z] of p.outer) { const h = ground(x, z); if (h === undefined) return null; if (h != null) hs.push(h); }
+  return hs;
+}
+// [x0, x1, z0, z1] of a polygon
+export function boxOf(p) {
   let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
   for (const [x, z] of p.outer) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
-  const step = Math.max(WATER.STEP, Math.sqrt(((x1 - x0) * (z1 - z0)) / 600)), hs = [];
-  for (let z = z0 + step / 2; z < z1; z += step) for (let x = x0 + step / 2; x < x1; x += step) if (inPoly(p, x, z)) { const h = ground(x, z); if (h != null) hs.push(h); }
-  if (hs.length < 3) for (const [x, z] of p.outer) { const h = ground(x, z); if (h != null) hs.push(h); }
-  if (!hs.length) return null;
-  hs.sort((a, b) => a - b);
-  return hs[Math.floor((hs.length - 1) * 0.25)];
+  return [x0, x1, z0, z1];
 }
 
 // Triangles of a polygon (THREE.ShapeUtils), split until no edge is longer than maxEdge (so a draped surface
@@ -163,8 +176,7 @@ export class WaterIndex {
   constructor(polys, cell = 32) {
     this.cell = cell; this.map = new Map();
     for (const p of polys) {
-      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-      for (const [x, z] of p.outer) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+      const [x0, x1, z0, z1] = boxOf(p);
       for (let cx = Math.floor(x0 / cell); cx <= Math.floor(x1 / cell); cx++) for (let cz = Math.floor(z0 / cell); cz <= Math.floor(z1 / cell); cz++) {
         const k = cx * 73856093 ^ cz * 19349663;
         let a = this.map.get(k); if (!a) this.map.set(k, (a = [])); a.push(p);
@@ -212,19 +224,25 @@ export function waterMaterial(time, horizon = { value: new THREE.Color(0.66, 0.7
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvSea = sea;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
 varying vec3 vWP;
-varying float vSea;   // 1 on the sea
+varying float vSea;   // 1 on the sea, a quarter on a river, 0 on a lake
 uniform float time;
 ${WET_PARS}
-${SEA_GLSL}
+${SEA_GLSL}${ICE_PARS}
 uniform vec3 uHorizon, uZenith;
 // a ripple set's slope, faded out where it is finer than a pixel (far, grazing water): an unfiltered wave
 // aliases into moire bands there, and the average of many tiny ripples is a smooth mirror anyway
 vec2 wave(vec2 p, vec2 d, float f, float s) { float ph = dot(p, d) * f + time * s; return d * cos(ph) * f * clamp(1.5 - fwidth(ph) * ${WATER.RIPPLE_AA.toFixed(2)}, 0.0, 1.0); }`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       vec2 wp = vWP.xz;
-      vec2 wg = wave(wp, vec2(0.8, 0.6), 1.7, 1.3) * 0.035 + wave(wp, vec2(-0.5, 0.86), 3.1, 2.1) * 0.02 + wave(wp, vec2(0.95, -0.3), 5.3, 2.9) * 0.012
-        + wave(wp, vec2(0.2, -0.98), 0.45, 0.6) * 0.05;
+      // small waves from all round, none of them straight, and a breeze that ruffles one stretch more than the next
+      vec2 bent = wp + 0.4 * sin(wp.yx * vec2(0.83, 1.07) + vec2(0.0, 1.7));
+      float gust = 0.95 + 0.55 * sin(dot(wp, vec2(0.031, 0.017)) + 2.0 * sin(dot(wp, vec2(-0.012, 0.023)) + time * 0.05));
+      vec2 wg = (wave(bent, vec2(0.8, 0.6), 1.7, 1.3) * 0.017 + wave(bent, vec2(-0.5, 0.86), 3.1, 2.1) * 0.012 + wave(bent, vec2(0.95, -0.3), 5.3, 2.9) * 0.008
+        + wave(bent, vec2(-0.28, -0.96), 8.9, 3.8) * 0.005 + wave(bent, vec2(0.62, -0.78), 14.3, 4.9) * 0.0032) * gust + wave(wp, vec2(0.2, -0.98), 0.45, 0.6) * 0.03;
       wg += wetRings(wp) * 0.45;   // rain: rings where the drops land
+      // a lake in winter (src/winter.js ICE)
+      float ice = vSea < 0.1 ? wetP.w : 0.0; vec2 drift = ice > 0.0 ? iceAt(wp) : vec2(0.0); float snowed = ice * drift.x; wg *= 1.0 - ice;
+      if (ice > 0.0) { diffuseColor.rgb = mix(diffuseColor.rgb, mix(${v3(ICE.DARK)} * (0.8 + 0.4 * drift.y), ${SNOW_WHITE} * (0.8 + 0.24 * drift.y), drift.x), ice); specularStrength *= 1.0 - 0.96 * snowed; }
       vec3 nW = normalize(vec3(-wg.x, 1.0, -wg.y));
       normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);`)
       .replace('#include <opaque_fragment>', `
@@ -241,20 +259,22 @@ vec2 wave(vec2 p, vec2 d, float f, float s) { float ph = dot(p, d) * f + time * 
         #ifdef TERRAIN_RAY
         hit = terrainRay(vWP, Rf);
         #endif
-        if (hit.x > 0.0) {
-          vec3 hill = uHorizon * mix(vec3(${WATER.HILL_SHADE.join(', ')}), vec3(${WATER.HILL_LIT.join(', ')}), hit.y);
+        // (a hill's outline is soft in it: the ripples too fine to draw smear it)
+        float onHill = hit.x > 0.0 ? 1.0 : hit.x > -1.5 ? 1.0 - smoothstep(0.0, ${WATER.SMEAR.toFixed(2)}, hit.y) : 0.0;
+        if (onHill > 0.0) {
+          vec3 hill = uHorizon * mix(vec3(${WATER.HILL_SHADE.join(', ')}), vec3(${WATER.HILL_LIT.join(', ')}), hit.x > 0.0 ? hit.y : 0.5);
           #ifdef USE_FOG
           float hzEdge = hazeParams.x > 0.0 ? hazeParams.x : 14000.0;
           #else
           float hzEdge = 14000.0;
           #endif
-          sky = mix(hill, uHorizon, 1.0 - exp(-${WATER.HILL_HAZE.toFixed(1)} * hit.x / hzEdge));
+          sky = mix(sky, mix(hill, uHorizon, 1.0 - exp(-${WATER.HILL_HAZE.toFixed(1)} * (hit.x > 0.0 ? hit.x : 900.0) / hzEdge)), onHill);
         } else if (hit.x < -1.5) {
           sky = mix(mix(vec3(0.035, 0.06, 0.04), uHorizon, 0.35), sky, smoothstep(0.03, 0.2, Rf.y));
         }
-        outgoingLight = mix(outgoingLight, sky, clamp(fr * 1.15, 0.0, 0.9));
+        outgoingLight = mix(outgoingLight, sky, clamp(fr * 1.15, 0.0, 0.9) * mix(1.0, ${ICE.SHEEN.toFixed(2)} * (1.0 - drift.x), ice));
         // the sea from afar; a lake too, where the hills are not mirrored in it (Low)
-        float asSea = vSea > 0.5 ? 1.0 : hit.x < -1.5 ? ${SEA_LOOK.LAKE.toFixed(2)} : 0.0;
+        float asSea = vSea > 0.5 ? 1.0 : hit.x < -1.5 ? ${SEA_LOOK.LAKE.toFixed(2)} * (1.0 - ice) : 0.0;
         if (asSea > 0.0) outgoingLight = mix(outgoingLight, farSea(V.y, uHorizon, uZenith), asSea * smoothstep(${SEA_LOOK.FROM.toFixed(1)}, ${SEA_LOOK.FULL.toFixed(1)}, distance(cameraPosition, vWP)));
       }
       #include <opaque_fragment>`);
@@ -272,19 +292,21 @@ export class Water {
     this.polys = []; this.lines = []; this.mesh = null; this.pending = 0; this.bodies = 0; this.cells = []; this.index = null;
   }
   set(data) {
-    this.polys = data.polys.map((p) => ({ ...p, level: null, tris: null })); this.lines = data.lines; this.dirty = true;
+    this.polys = joinParts(data.polys.map((p) => ({ ...p, level: null, tris: null, box: boxOf(p) }))); this.lines = data.lines; this.dirty = true;
     this.index = new WaterIndex(this.polys); this.creeks.set(this.lines, (x, z) => this.index.wet(x, z));
     this.cells.forEach((c) => this.empty(c)); this.cells = riverCells(this.polys.filter((p) => !p.flat));
   }
   // is (x, z) on open water (a lake, pond or river polygon)? Trees, grass and scatter stay out.
   wet(x, z) { return !!this.index && this.index.wet(x, z); }
-  // (re)build the lakes whose ground is now known; cheap when nothing changed
+  // the lake (x, z) is on, once its level is known; null elsewhere, and on rivers and the sea
+  lakeAt(x, z) { const p = this.index && this.index.at(x, z); return p && p.flat && p.cls !== 'ocean' && p.level != null ? p : null; }
+  // (re)build the lakes whose ground is now known; cheap when nothing changed. Gives the ones whose level it has just found
   build(ground) {
-    if (!this.dirty) return;
+    if (!this.dirty) return []; const found = [];
     const pos = [], sea = []; let pending = 0, bodies = 0;
     for (const p of this.polys) {
       if (!p.flat) continue;
-      if (p.level == null) p.level = lakeLevel(p, ground);
+      if (p.level == null) { const l = lakeLevel(p, ground); if (l != null) for (const q of p.parts || [p]) { q.level = l; found.push(q); } }
       if (p.level == null) { pending++; continue; }
       p.tris = p.tris || triangulate(p);
       for (let k = 0; k < p.tris.length; k += 2) { pos.push(p.tris[k], p.level + WATER.LIFT, p.tris[k + 1]); sea.push(p.cls === 'ocean' ? 1 : 0); }
@@ -292,13 +314,15 @@ export class Water {
     }
     if (this.mesh) { this.root.remove(this.mesh); this.mesh.geometry.dispose(); this.mesh = null; }
     if (pos.length) this.mesh = this.lay(faceUp(pos), sea);
-    this.pending = pending; this.bodies = bodies; this.dirty = pending > 0;
+    this.pending = pending; this.bodies = bodies; this.dirty = pending > 0; return found;
   }
   lay(pos, sea) {
     const geo = new THREE.BufferGeometry(), n = pos.length / 3, up = new Float32Array(n * 3); for (let i = 1; i < up.length; i += 3) up[i] = 1;
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(up, 3)); geo.setAttribute('sea', new THREE.Float32BufferAttribute(sea || new Float32Array(n), 1));
     const m = new THREE.Mesh(geo, this.mat); m.receiveShadow = true; m.name = 'water'; this.root.add(m); return m;
   }
+  // the ground in the box [x0, x1, z0, z1] has changed: rivers there are laid anew (the old ones stay until then)
+  touch([x0, x1, z0, z1]) { for (const c of this.cells) if (c.x + c.r > x0 && c.x - c.r < x1 && c.z + c.r > z0 && c.z - c.r < z1) { c.k = -1; c.tried = -1; } }
   empty(c) { if (c.mesh) { this.root.remove(c.mesh); c.mesh.geometry.dispose(); c.mesh = null; } }
   // the rider is at (x, z): the creeks round them, and one river cell a call that wants finer or coarser triangles, or whose ground
   // wasn't in the last time (epoch: changes whenever ground comes in)
@@ -311,7 +335,7 @@ export class Water {
     }
     if (!best) return false; const c = best, [, edge, lift] = WATER.EDGE[c.want], tris = finer(c.tris, edge), pos = []; c.tried = epoch * 8 + c.want;
     for (let k = 0; k < tris.length; k += 2) { const h = ground(tris[k], tris[k + 1]); if (h == null) return false; pos.push(tris[k], h + lift, tris[k + 1]); }
-    this.empty(c); c.mesh = this.lay(faceUp(pos)); c.k = c.want; return true;
+    this.empty(c); c.mesh = this.lay(faceUp(pos), new Float32Array(pos.length / 3).fill(0.25)); c.k = c.want; return true;
   }
   // sky: the scene's haze colour at the horizon (follows the light presets), deepening to blue overhead
   update(fog) {
