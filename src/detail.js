@@ -178,7 +178,10 @@ export class DetailIndex {
 
 // Roots need trees. Where the photo shows none (share(x, z): tree cover 0..1, undefined while unknown) within REACH m of
 // a root, it goes, and small stones take the place of some: open alpine trails are rocky. Returns [gone, stones].
-export const ROOTED = { REACH: 5, SHARE: 0.5 };
+export const ROOTED = { REACH: 5, SHARE: 0.5, DRY: 0.4 };
+// tree cover as roots go by it. In dry country (1: src/climate.js juniperShare) what the photo shows dark is mostly juniper and scrub,
+// whose roots go down and not out: only real woods count there, or black strokes lay across the desert
+export const rootCover = (canopy, dry) => (canopy === undefined ? undefined : canopy * (1 - ROOTED.DRY * dry));
 export function rootsToStones(items, share) {
   const gone = [], stones = [];
   for (const it of items) {

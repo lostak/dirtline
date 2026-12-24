@@ -59,9 +59,10 @@ export function growCards(loader) {
 }
 
 // the planted trees' greens (linear albedo) by column of the sheet: spruce, broadleaf, pine; and the distance by which only the photo's colour is left
-export const LEAF = { COLOR: [[0.036, 0.062, 0.027], [0.075, 0.118, 0.036], [0.054, 0.084, 0.028]], FAR: 1400, CUT: 0.4, LIT: 2.7, BLUE: 0.6 };
+export const LEAF = { JUNIPER: [0.074, 0.080, 0.041], COLOR: [[0.036, 0.062, 0.027], [0.075, 0.118, 0.036], [0.054, 0.084, 0.028]], FAR: 1400, CUT: 0.4, LIT: 2.7, BLUE: 0.6 };
 // near: shared { value: [NEAR, FADE] } (a typed array)
-export function spireMaterial(near) {
+// desert: what is round there is a juniper (src/foliage.js JUNIPER), olive and dusty
+export function spireMaterial(near, desert = false) {
   const m = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.farfNear = near; sh.uniforms.cardMap = { value: cardTexture() };
@@ -84,7 +85,7 @@ export function spireMaterial(near) {
         // the photo's colour here, no two trees quite alike (dark between them and lighter at the tips: the card)
         // (a canopy photo is half shadow: up close the leaves' own green shows, so they match the planted trees)
         vec3 crown = photoTrue(pow(tint.rgb, vec3(2.2))); crown.b = min(crown.b, crown.g * ${LEAF.BLUE.toFixed(2)});   // (a crown in blue shade is still a green tree)
-        float kind = mod(form.z, ${CARD.COLS.toFixed(1)}); vec3 own = kind < 0.5 ? vec3(${LEAF.COLOR[0]}) : kind < 1.5 ? vec3(${LEAF.COLOR[1]}) : vec3(${LEAF.COLOR[2]});
+        float kind = mod(form.z, ${CARD.COLS.toFixed(1)}); vec3 own = kind < 0.5 ? vec3(${LEAF.COLOR[0]}) : kind < 1.5 ? vec3(${desert ? LEAF.JUNIPER : LEAF.COLOR[1]}) : vec3(${LEAF.COLOR[2]});
         vec3 leaf = mix(own, crown, smoothstep(farfNear.x, ${LEAF.FAR.toFixed(1)}, camDist) * 0.55 + 0.25);
         vSpire = leaf * (0.7 + 0.56 * fract(tint.a * 37.0));`);
     lightOnce(sh); hazeOnce(sh);
@@ -92,6 +93,6 @@ export function spireMaterial(near) {
       .replace('#include <color_fragment>', `vec4 card = texture2D(cardMap, vCard); if (card.a < ${LEAF.CUT.toFixed(2)}) discard;
         diffuseColor.rgb = vSpire * (0.2 + ${LEAF.LIT.toFixed(2)} * card.r);`);
   };
-  m.customProgramCacheKey = () => 'dirtline-spires6';
+  m.customProgramCacheKey = () => 'dirtline-spires6' + (desert ? '-desert' : '');
   return m;
 }

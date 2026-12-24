@@ -107,6 +107,28 @@ function spray(P, cx, cy, R, seed) {
   });
 }
 
+// A juniper's spray, for desert parks: no flat leaves but cords of tiny scales, forking and forking again, so the card is made of
+// short stiff twigs that all reach outward and up in dense plumes with dark gaps between them
+export const SCALES = { PLUMES: 58, CORDS: 26, SIZE: 0.2, L: 9, W: 1.25, SPREAD: 0.75 };
+function scaleSpray(P, cx, cy, R, seed) {
+  const { PLUMES, CORDS, SIZE, L, W, SPREAD } = SCALES;
+  const at = Array.from({ length: PLUMES }, (_, i) => {
+    const h = hash(i + seed * 1000, 81), a = i * golden + (h - 0.5) * 0.6, lobe = 0.84 + 0.16 * Math.sin(a * 4 + seed * 1.3) * Math.cos(a * 3 - seed), r = R * lobe * Math.sqrt((i + 0.5) / PLUMES) * 0.82;
+    return { x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r, a, r, z: hash(i + seed * 1000, 82), i };
+  }).sort((p, q) => p.z - q.z);
+  for (const c of at) if (c.i % 4 === 0) P.blade(cx, cy, c.x, c.y, 1.5, 0.7, 0.16, 0, 0.5);
+  at.forEach((c, o) => {
+    const f = o / (PLUMES - 1), size = R * SIZE * (0.8 + 0.45 * hash(c.i + seed * 1000, 83)), way = c.a + (hash(c.i + seed * 1000, 84) - 0.5) * 0.8;
+    for (let k = 0; k < CORDS; k++) {
+      // along the plume from its foot to its tip, to either side of it: the outer ones over the inner
+      const s = c.i * 64 + k + seed * 5000, h = hash(s, 85), h2 = hash(s, 86), t = k / (CORDS - 1), side = k & 1 ? 1 : -1, wide = (1 - 0.55 * t) * size * 0.62 * h, along = (t - 0.45) * size * 1.7;
+      const x = c.x + Math.cos(way) * along - Math.sin(way) * wide * side, y = c.y + Math.sin(way) * along + Math.cos(way) * wide * side, dir = way + side * SPREAD * (1 - t) * (0.5 + h2), l = L * (0.8 + 0.5 * h2);
+      const lum = 0.17 + 0.26 * f + 0.28 * t + 0.08 * (c.r / R) + (h2 - 0.5) * 0.14;
+      P.blade(x, y, x + Math.cos(dir) * l, y + Math.sin(dir) * l, W, W * 0.55, lum, clamp01(t * 0.5 + f * 0.3 - 0.35), 0.5 + (h - 0.5) * 0.5);
+    }
+  });
+}
+
 // a sword fern's frond: a rib with narrow leaflets (pinnae) both sides, longest a third of the way out
 function frond(P, x, y0, y1, half, seed) {
   const N = 30, len = y1 - y0;
@@ -206,12 +228,14 @@ function bleed(px, n, [x0, y0, x1, y1]) {
 }
 // The levels: [{ width, height, data }], each half the last, alpha scaled part by part to the cover of the first. pines: with
 // their needles in the last part, else the spruce's crown. from: the other kind's levels, so that only that part is painted
-export function foliageLevels(pines = false, from = null) {
-  const n = FOL.SIZE, P = new Paint(n), R = regions(n);
-  if (from) { P.px.set(from[0].data); const [x0, y0, x1, y1] = R[3]; for (let y = y0; y < y1; y++) P.px.fill(0, (y * n + x0) * 4, (y * n + x1) * 4); } else common(P, n, R);
+// desert: with a juniper's scaly sprays where the leaves are
+export function foliageLevels(pines = false, from = null, desert = false) {
+  const n = FOL.SIZE, P = new Paint(n), R = regions(n), parts = from ? (!!from.desert === desert ? [3] : [1, 3]) : [0, 1, 2, 3];
+  if (from) { P.px.set(from[0].data); for (const [x0, y0, x1, y1] of parts.map((i) => R[i])) for (let y = y0; y < y1; y++) P.px.fill(0, (y * n + x0) * 4, (y * n + x1) * 4); } else common(P, n, R);
+  if (parts.includes(1)) { P.box = R[1]; (desert ? scaleSpray : spray)(P, n * 0.25, n * 0.75, n * 0.238, 1); }
   P.box = R[3];
   if (pines) { P.box = [n * 0.75, n * 0.5, n, n * 0.75]; burst(P, n * 0.875, n * 0.625, n * 0.114, 0); P.box = [n * 0.75, n * 0.75, n, n]; pinetop(P, ...P.box); } else sprucetop(P, ...P.box);
-  const parts = from ? [3] : [0, 1, 2, 3]; for (const i of parts) bleed(P.px, n, R[i]);
+  for (const i of parts) bleed(P.px, n, R[i]);
   const want = R.map((r) => coverOf(P.px, n, r)), out = [{ width: n, height: n, data: P.px }];
   let src = P.px, sn = n;
   for (let l = 1; l < FOL.LEVELS; l++) {
@@ -230,9 +254,9 @@ export function foliageLevels(pines = false, from = null) {
     out.push({ width: m, height: m, data: d });
     src = plain; sn = m;
   }
-  return out;
+  return Object.assign(out, { desert });
 }
-// what every park's texture has: the boughs, the leaves and the fern
+// what every park's texture has: the boughs and the fern
 function common(P, n, R) {
   // the strip: a dim understorey of boughs (seen between the front ones), then the front row
   // near the trunk the boughs overlap into a solid dark mass, ragged where it ends
@@ -244,17 +268,16 @@ function common(P, n, R) {
   for (let y = 0; y < H; y++) for (let x = 0; x < n; x++) P.px[(y * n + x) * 4] *= 0.66;   // the back row is in the front one's shade
   for (let i = 0; i < FOL.BOUGHS; i++) bough(P, (i + 0.42 + hash(i, 2) * 0.16) * w, -8, H * (0.88 + hash(i, 1) * 0.1), w * 0.52, i);
   P.wrap = false;
-  P.box = R[1]; spray(P, n * 0.25, n * 0.75, n * 0.238, 1);
   P.box = [n * 0.5, n / 2, n * 0.75, n]; frond(P, n * 0.625, n / 2 + 1, n - 4, n * 0.115, 0);
 }
 
 // one texture for each kind of conifer, painted when a park first grows it; FOL_U is what the materials read
 const texs = {}; let painted = null;
 export const FOL_U = { value: null };
-export function foliageTexture(pines = CONIFER.pine) {
-  const key = pines ? 'pine' : 'spruce'; let tex = texs[key];
+export function foliageTexture(pines = CONIFER.pine, desert = CONIFER.desert) {
+  const key = (pines ? 'pine' : 'spruce') + (desert ? '-desert' : ''); let tex = texs[key];
   if (!tex) {
-    const L = painted = foliageLevels(pines, painted);
+    const L = painted = foliageLevels(pines, painted, desert);
     tex = texs[key] = new THREE.DataTexture(L[0].data, FOL.SIZE, FOL.SIZE, THREE.RGBAFormat, THREE.UnsignedByteType);
     tex.mipmaps = L; tex.generateMipmaps = false;
     tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter;
@@ -408,7 +431,8 @@ export function pine(tufts, cards, limbs, size = 1, trunkSides = 4, whole = 0) {
   return L.geometry();
 }
 // Which conifer grows in this park, for what only knows "conifer": the crown the camera and the shadows go by
-export const CONIFER = { pine: false };
+// desert: it is so dry here that every tree is a juniper (JUNIPER.ONLY)
+export const CONIFER = { pine: false, desert: false };
 
 // The broadleaf (alder, maple, cottonwood), scale 1: a trunk forking into limbs, each holding up its own mass of
 // leaves, so the crown is lumpy and a little lopsided like a real one. LOBES: [x, y, z, radius]; C, R: the ellipsoid
@@ -464,7 +488,33 @@ export function leafyTree(cards, { lobes = LEAFY.LOBES.length, size = 1, trunkSi
 
 // A juniper: the broadleaf tree at SIZE, sunk (SINK, of its scale) until its crown sits on the ground, so it is a low round
 // evergreen of 3 to 5 m. TINT: its duller, greyer green against the broadleaf's
-export const JUNIPER = { SIZE: 0.72, SINK: 3.6, TINT: [1.25, 1.12, 0.87] };
+// Where the climate leaves room for nothing else (ONLY: juniperShare) the broadleaf's place is taken by a tree of its own, built round the same
+// outline: several grey twisted stems that lean apart from one foot, and dense plumes in lumps down to the ground, taller than wide. FOOT: where the ground is on it
+export const JUNIPER = {
+  SIZE: 0.72, SINK: 3.6, TINT: [1.25, 1.12, 0.87], ONLY: 0.97, FOOT: 3.6,
+  LOBES: [[0.05, 7.75, 0, 0.8], [0.55, 6.85, 0.35, 0.95], [-0.6, 6.75, 0.1, 0.95], [0, 6.3, -0.75, 0.95], [1.15, 5.5, -0.3, 1], [-1.15, 5.45, -0.35, 1], [0.3, 5.3, 1.15, 1], [-0.85, 4.4, 1.0, 0.85], [0.6, 4.35, -1.25, 0.85], [1.45, 4.35, 0.75, 0.8]],
+  FEW: [[0, 7.1, 0, 1.3], [0.85, 5.3, 0.5, 1.5], [-0.85, 5.35, -0.45, 1.5]],
+  STEMS: [[0.55, 5.6, 0.2, 1], [-0.6, 5.7, 0.15, 2], [0, 5.3, -0.55, 3], [0.15, 6.2, 0.05, 0]],   // [x, y, z at the elbow, the lobe it ends in]
+};
+// cards, lobes, size as leafyTree
+export function juniperTree(cards, { lobes = JUNIPER.LOBES.length, size = 1, stems = 4, sides = 4 } = {}) {
+  const L = new Leaves(), { FOOT, STEMS, SIZE } = JUNIPER, { C, R } = LEAFY, T = JUNIPER.TINT, un = (hex) => lin(hex).map((v, i) => v / T[i]);   // (the tint is for the broadleaf's green)
+  const bark = un('#a39a8d'), barkDark = un('#6d6358'), deep = un('#363c2c'), leaf = un('#767b5b'), top = un('#a6a581');
+  const list = lobes >= JUNIPER.LOBES.length ? JUNIPER.LOBES : lobes > 1 ? JUNIPER.FEW : [[0, 6.1, 0, 2.2]];
+  if (stems) L.tube(3, 0, 0, 0, 0.17, 0, FOOT, 0, 0.15, barkDark, barkDark, 0, 0.2);   // (under the ground, but for the odd one that stands as tall as a broadleaf)
+  STEMS.slice(0, stems).forEach(([x, y, z, to], i) => {
+    const [lx, ly, lz] = list[to % list.length], r = 0.13 - i * 0.012;
+    L.tube(sides, x * 0.12, FOOT - 0.5, z * 0.12, r, x, y, z, r * 0.62, barkDark, bark, i, 0.2); L.tube(3, x, y, z, r * 0.62, lx * 0.9, ly + 0.25, lz * 0.9, 0, bark, bark, i, 0.2);
+  });
+  const tint = (p, k) => { const up = clamp01((p[1] - 4.4) / 4); return mixc(deep, mixc(leaf, top, up * up), clamp01(k)); };
+  list.forEach(([lx, ly, lz, lr], q) => sphereDirs(cards).forEach(([dx, dy, dz], i) => {
+    const j = i + q * 20, h = hash(j, 14), h2 = hash(j, 15), h3 = hash(j, 16), at = i % 3 === 1 ? 0.2 : 0.55 + 0.42 * h, tone = 0.84 + 0.32 * hash(q, 29);
+    const tx = dx + (h2 - 0.5) * 1.1, ty = dy + (h3 - 0.5) * 0.8 + 0.1, tz = dz + (h - 0.5) * 1.1, l = Math.hypot(tx, ty, tz) || 1;
+    L.card([lx + dx * lr * at, ly + dy * lr * at * 1.12, lz + dz * lr * at], [tx / l, ty / l, tz / l], LEAFY.CARD * 0.92 * size * (0.8 + h2 * 0.4), h3 * 6.28, FOL.LEAF, [(lx + C[0]) / 2, (ly + C[1] - 0.8) / 2, (lz + C[2]) / 2],
+      (p) => tint(p, (0.3 + 0.5 * (dy * 0.5 + 0.5)) * (0.35 + 0.85 * at)).map((v) => v * tone));
+  }));
+  return L.geometry();
+}
 
 // is (x, y, z), from the foot of a tree of scale 1, inside its drawn crown? Either kind's (a cell of the world's
 // tree grid doesn't say which): the spruce's cone with its ragged tips (or the park's pines), or the broadleaf's round crown.
