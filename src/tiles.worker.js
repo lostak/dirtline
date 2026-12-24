@@ -12,6 +12,7 @@ import { paintRock } from './rock-paint.js';
 import { paintPuffs, paintVeil } from './cloudpaint.js';
 import { paintCards } from './farpaint.js';
 import { paintTar } from './tarpaint.js';
+import { paintRibs } from './ribs-paint.js';
 import { meltSnow, landUnder, snowShare } from './melt.js';
 import { tileKey, pxToLat } from './geo.js';
 import { bakedImage, drawCuts, fetchTimeout } from './loader.js';
@@ -93,6 +94,8 @@ self.onmessage = async (e) => {
       const px = paintRock(); self.postMessage({ id: m.id, ok: true, px }, [px.buffer]);
     } else if (m.kind === 'clouds') {
       const px = paintPuffs(), veil = paintVeil(); self.postMessage({ id: m.id, ok: true, px, veil }, [px.buffer, veil.buffer]);
+    } else if (m.kind === 'ribs') {
+      const px = paintRibs(); self.postMessage({ id: m.id, ok: true, px }, [px.buffer]);
     } else if (m.kind === 'cards') {
       const px = paintCards(); self.postMessage({ id: m.id, ok: true, px }, [px.buffer]);
     } else if (m.kind === 'tar') {
