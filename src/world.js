@@ -16,7 +16,7 @@ import { SWARD } from './sward-paint.js';
 import { TERRAIN_URL, IMAGERY, tileUrl, fetchTimeout } from './loader.js';
 import { cutsFor, tileBox } from './baked.js';
 import { leafyShare, regionAt, winterOf, pinesAt } from './woods.js';
-import { kinAt, birchAt, aspenShare, fernsAt, fernShare } from './kin.js';
+import { kinAt, birchAt, aspenShare, fernsAt, fernShare, bloomsAt, setBlooms } from './kin.js';
 import { leafLight } from './leaflight.js';
 import { creekMaterial } from './creek.js';
 import { Water, waterFromTile, tilesAround as waterTiles, SEA_GLSL } from './water.js';
@@ -515,7 +515,7 @@ export class World {
     this.farHole = { value: new THREE.Vector4(1, 1, -1, -1) };
     this.center = null; this.disposed = false; SOIL_U.value.fill(1); earthHue(0, EARTH_U.value); STONE_MAP.value = rockTexture(); unseen([]);
     this.woods = frame ? regionAt(frame.lat0, frame.lon0) : null;   // which woods grow here
-    this.kin = frame ? kinAt(frame.lat0, frame.lon0) : 'maple'; KIN_U.uBirch.value = frame ? birchAt(frame.lat0, frame.lon0) : 0; CONIFER.broad = this.kin;
+    this.kin = frame ? kinAt(frame.lat0, frame.lon0) : 'maple'; KIN_U.uBirch.value = frame ? birchAt(frame.lat0, frame.lon0) : 0; CONIFER.broad = this.kin; setBlooms(frame ? bloomsAt(frame.lat0, frame.lon0) : []);
     this.treeMat = treeMaterial(null, !!quality.post);
     this.ribbonMat = trailMaterial();
     this.featMat = wettenAs(jumpMaterial(), 'wood'); this.woodMat = wettenAs(bridgeMaterial(), 'wood');

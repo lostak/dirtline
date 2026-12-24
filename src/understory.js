@@ -10,6 +10,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { wind } from './world.js';
 import { BRIDGE } from './bridges.js';
 import { juniperShare } from './climate.js';
+import { BLOOM, bloomAt } from './kin.js';
 import { overShade } from './castshade.js';
 import { coverOf } from './groundcover.js';
 import { leafLight } from './leaflight.js';
@@ -66,6 +67,9 @@ export function heathOdds(c, dry, x, z) {
 }
 
 export const shrubColor = (tone, o = []) => { o[0] = 0.8 + tone * 0.4; o[1] = 0.85 + tone * 0.3; o[2] = 0.75 + (1 - tone) * 0.3; return o; };
+// A shrub's own shape, by a draw 0 .. 1: some shoot up, some are round, some creep along the ground: [draw below this, width, height]
+export const HABIT = [[0.3, 0.8, 1.28], [0.62, 1, 1], [1.01, 1.3, 0.62]];
+export const habitOf = (yaw, x, z) => { const u = (yaw * 7.13) % 1, b = bloomAt(x, z); return b >= 0 && BLOOM.LOW[b] ? HABIT[2] : HABIT.find(([k]) => u < k); };
 export const BUSHY = 1.45;   // the shrub's leaves thin out toward its edge, so one a metre wide on paper looks far smaller
 // what the shrub's green is multiplied by in dry country: silver-green sagebrush, with darker blackbrush and saltbush among it
 export function sageColor(tone, o = []) {
@@ -130,11 +134,29 @@ float standing(vec3 p, float s) {
   return min(max(smoothstep(${DUCK.PATH.map((v) => v.toFixed(2)).join(', ')}, d), smoothstep(${DUCK.ALONG.map((v) => v.toFixed(2)).join(', ')}, t)), smoothstep(${DUCK.LENS.map((v) => v.toFixed(2)).join(', ')}, length(p) - r));
 }`;
 
+// flowers in clusters at the ends of the leafy sprays
+function bloom(sh) {
+  sh.uniforms.uBloomA = BLOOM.A; sh.uniforms.uBloomB = BLOOM.B; const f = (a, d) => a.map((v) => v.toFixed(d)).join(', ');
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform vec4 uBloomA, uBloomB;\nvarying vec4 vBloom;').replace('#include <begin_vertex>', `#include <begin_vertex>
+        vBloom = vec4(0.0);
+        #ifdef USE_INSTANCING
+          { vec2 w = fract(instanceMatrix[3].xz * vec2(${f(BLOOM.PER_M, 4)})); float h = fract(dot(vec3(w, w.x * w.y), vec3(${f(BLOOM.MIX, 1)})));
+            if (instanceColor.b < 1.06) vBloom = h < uBloomA.w ? vec4(uBloomA.rgb, 1.0) : h < uBloomA.w + uBloomB.w ? vec4(uBloomB.rgb, 1.0) : vBloom; }
+        #endif`);
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vBloom;').replace('#include <normal_fragment_begin>', `
+      if (vBloom.a > 0.5 && leafy > 0.5) {
+        // (the young leaves in the middle of each clump are its flowers: the texture has them already, at every distance)
+        float on = smoothstep(${f(BLOOM.TIPS, 2)}, fol.g) * (0.35 + 0.65 * smoothstep(0.02, 0.12, vColor.g));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vBloom.rgb * (0.4 + 0.9 * fol.r), on);
+      }
+      #include <normal_fragment_begin>`);
+}
 export function plantMaterial(radius, fern) {
   const m = new THREE.MeshLambertMaterial(foliageParams(false));
   m.onBeforeCompile = (sh) => {
     wearFoliage(sh, false); leafLight(sh); dampen(sh);
     sh.uniforms.uWind = wind; sh.uniforms.uR = radius;
+    if (!fern) bloom(sh);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWind;\nuniform float uR;' + DUCK_GLSL)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         #ifdef USE_INSTANCING
@@ -148,7 +170,7 @@ export function plantMaterial(radius, fern) {
           transformed *= clamp((uR - gd) / 8.0, 0.0, 1.0) * standing(instanceMatrix[3].xyz - cameraPosition, length(instanceMatrix[0].xyz));
         #endif`);
   };
-  m.customProgramCacheKey = () => (fern ? 'dirtline-fern6' : 'dirtline-shrub6');
+  m.customProgramCacheKey = () => (fern ? 'dirtline-fern6' : 'dirtline-shrub7');
   return m;
 }
 
@@ -224,7 +246,8 @@ export class Understory {
           const px = a[i], pz = a[i + 2]; if ((px - x) ** 2 + (pz - z) ** 2 > R2 || (view && !inView(px - x, pz - z, 5.5, view))) continue;
           const sage = k && a[i + 5] >= 1, tone = a[i + 5] % 1, sc = a[i + 3] * (sage ? BUSHY : 1);
           q.setFromAxisAngle(up, a[i + 4]);
-          s.set(sc, sc * (k ? 0.75 + tone * 0.5 : 0.85 + tone * 0.3), sc); p.set(px, a[i + 1] - (k ? 0.08 : 0.02), pz);
+          const [, wide, high] = k && !sage ? habitOf(a[i + 4], px, pz) : HABIT[1];
+          s.set(sc * wide, sc * high * (k ? 0.75 + tone * 0.5 : 0.85 + tone * 0.3), sc * wide); p.set(px, a[i + 1] - (k ? 0.08 : 0.02), pz);
           m.compose(p, q, s); im.setMatrixAt(n[k], m);
           // ferns: lusher or a little yellowed; shrubs: a range of greens (salal dark, huckleberry and alder light)
           if (sage) col.setRGB(...sageColor(tone));

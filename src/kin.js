@@ -22,6 +22,32 @@ const GUMS = [-44, -10, 112, 154];
 // Tree ferns stand under the forest where it is mild and wet: Tasmania and the south-east corner of Australia, and New
 // Zealand's North Island and west coast. SHARE: of the forest's sites, inside their gullies (GULLY: as the groves are cut), TOP: m, and none higher
 export const TREE_FERNS = { BOXES: [[-43.8, -40.5, 144.5, 148.6], [-39, -37.2, 144.8, 149.5], [-41.8, -34.3, 172.4, 178.7]], SHARE: 0.34, REST: 0.07, GULLY: [0.42, 0.56], TOP: 700, WOODS: 0.45 };
+// What the bushes beside the trail are in flower with, where a place is known for it: [colour, share of them, 'low': only ever a cushion on the ground] each. The first
+// box that fits. (The desert's sagebrush never is.)
+export const BLOOMS = [
+  { id: 'rhododendron', box: [33.5, 39.8, -84.8, -78], of: [['#c9729f', 0.34], ['#efe6ea', 0.12]] },           // southern Appalachians: and mountain laurel
+  { id: 'meadowsweet', box: [40.5, 49, -80, -64], of: [['#e8dde0', 0.16], ['#c8779c', 0.08]] },                 // New England, Quebec: and sheep laurel
+  { id: 'gorse', box: [49.8, 59, -11, 2], of: [['#eebb12', 0.36], ['#a868b0', 0.24, 'low']] },                         // Britain and Ireland: and heather
+  { id: 'broom', box: [36, 44.5, -10, 12], of: [['#ecc21a', 0.26], ['#ece3ee', 0.12]] },                        // Mediterranean: and rock rose
+  { id: 'alpenrose', box: [44.5, 48, 5.5, 16], of: [['#cc3f63', 0.3, 'low']] },                                        // Alps
+  { id: 'wattle', box: [-44, -28, 140, 154], of: [['#efc62b', 0.24], ['#eeeae0', 0.14]] },                      // south-east Australia: and tea tree
+  { id: 'manuka', box: [-47.5, -34, 166, 179], of: [['#efeae6', 0.26], ['#ecc21a', 0.12]] },                    // New Zealand: and broom
+  { id: 'spirea', box: [44, 56, -128, -114], of: [['#c9688f', 0.14], ['#ece8df', 0.1]] },                       // Pacific Northwest, British Columbia: and thimbleberry
+  { id: 'cinquefoil', box: [35.4, 47.5, -114.6, -104], of: [['#ecc83a', 0.17], ['#d98aa6', 0.09]] },            // Rockies: and wild rose
+  { id: 'whitethorn', box: [35, 41.5, -122.6, -118], of: [['#b9a9d8', 0.14], ['#e5c33f', 0.1]] },               // Sierra Nevada: and rabbitbrush
+];
+// The two blooms of where we are, as the shrubs' material reads them (r, g, b linear, share), and which of them the shrub at
+// (x, z) carries: 0 or 1, or -1, none. The shader asks the same. TIPS: how young a painted leaf must be to be a flower; FAR: how much of
+// a flowering bush is flower, from a way off
+export const BLOOM = { A: { value: new Float32Array(4) }, B: { value: new Float32Array(4) }, PER_M: [0.0971, 0.1213], MIX: [23.7, 13.9, 29], TIPS: [0.36, 0.6], FAR: 0.34, LOW: [false, false] };
+export function setBlooms(of) {
+  [BLOOM.A, BLOOM.B].forEach((u, i) => { const [hex, share] = of[i] || ['#000000', 0]; for (let c = 0; c < 3; c++) { const v = parseInt(hex.slice(1 + c * 2, 3 + c * 2), 16) / 255; u.value[c] = v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; } u.value[3] = share; BLOOM.LOW[i] = !!(of[i] && of[i][2]); });
+}
+export function bloomAt(x, z) {
+  const fr = (v) => v - Math.floor(v), u = fr(x * BLOOM.PER_M[0]), v = fr(z * BLOOM.PER_M[1]), h = fr(u * BLOOM.MIX[0] + v * BLOOM.MIX[1] + u * v * BLOOM.MIX[2]), a = BLOOM.A.value[3];
+  return h < a ? 0 : h < a + BLOOM.B.value[3] ? 1 : -1;
+}
+export const bloomsAt = (lat, lon) => (BLOOMS.find((b) => inside(b.box, lat, lon)) || { of: [] }).of;
 const inside = ([s, n, w, e], lat, lon) => lat >= s && lat <= n && lon >= w && lon <= e;
 export const kinAt = (lat, lon) => (inside(ASPEN.BOX, lat, lon) ? 'aspen' : inside(GUMS, lat, lon) ? 'gum' : birchAt(lat, lon) ? 'birch' : 'maple');
 export const birchAt = (lat, lon) => (BIRCH.find((b) => inside(b.box, lat, lon)) || { share: 0 }).share;
