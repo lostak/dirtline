@@ -1581,7 +1581,7 @@ function frameBody(now, ms, dt) {
 }
 // named summits on the skyline (Settings > Peak names)
 const peakLine = (ele, d) => (ele != null ? `${fmtAlt(ele)} · ${fmtLen(d)}` : fmtLen(d));
-const PEAK_AVOID = ['hudTL', 'hudTR', 'runBox', 'speedo', 'mini', 'toast', 'prompt', 'result', 'watchBar', 'groupBanner'];
+const PEAK_AVOID = ['hudTL', 'hudTR', 'runBox', 'speedo', 'mini', 'toast', 'prompt', 'result', 'watchBar', 'groupBanner', 'bikeBox'];
 let peakAvoid = [], peakAvoidT = 0;
 function peakFrame() {
   peakLabels.on = settings.peaks !== '0' && !!world && !(replay && replay.shoot);

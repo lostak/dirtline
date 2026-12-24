@@ -3,6 +3,7 @@
 // invite code. Riders send where they are as lat/lon + altitude, so two riders whose games were
 // started from different points still line up. Pure module: no DOM, no three.js.
 import { MeshTransport, linkTone, linkLabel } from './net/mesh.js';
+import { BIKE, Game, cleanGame } from './bikegame.js';
 import { TRICKS, TrickSession, packTrick, unpackTrick, worthTelling, trickWords } from './tricks.js';
 
 export const SEND_HZ = 6;            // while moving with someone close enough to draw you (free realtime quota: keep it lean)
@@ -242,6 +243,7 @@ export class Crew {
     this.peers = new Map();          // id → { id, name, frame, jersey, interp, offset }
     this.feed = [];                  // { name, text, kind, at }
     this.tricks = new TrickSession(); // points for what everyone here landed (src/tricks.js)
+    this.bike = null;                // a game of B-I-K-E: { s: how it stands, host: who runs it, ends, heard: clock times, game: Game when we run it }
     this.group = null;               // { key, name, at, by, byId, results: Map id → { name, time } , joined }
     this.cell = null; this.crew = null; this.room = null; this.t = null;
     this.lastSend = 0; this.lastMoved = 0; this.joining = null;
@@ -347,7 +349,7 @@ export class Crew {
     if (t.onStatus) t.onStatus((st) => { if (this.t === t) this.setStatus(st); });
   }
   async setCrew(code, lat, lon) {
-    const was = this.crew; this.crew = code && validInvite(code) ? code : null; if (this.crew !== was) this.tricks.clear();   // other riders: a new session
+    const was = this.crew; this.crew = code && validInvite(code) ? code : null; if (this.crew !== was) { this.quitBike(); this.tricks.clear(); }   // other riders: a new session
     if (lat != null) this.cell = cellOf(lat, lon);
     this.group = null;
     await this.switchTo(roomFor({ cell: this.cell, crew: this.crew }));
@@ -392,7 +394,7 @@ export class Crew {
     this.t = null; this.room = null; this.status = 'off';
     if (this.peers.size) { this.known = new Set(this.peers.keys()); this.knownUntil = this.clock() + 15000; this.peers.clear(); this.onChange('peers'); }
   }
-  leave() { this.tricks.clear(); this.leaveRoom(); this.cell = null; this.group = null; }
+  leave() { this.quitBike(); this.tricks.clear(); this.leaveRoom(); this.cell = null; this.group = null; }
   // who we are, for a rider whose presence list hasn't got us (see 'who')
   card() { const m = this.me; return { name: m.name, frame: m.frame, jersey: m.jersey, helmet: m.helmet, rims: m.rims }; }
   ask(id) {
@@ -490,9 +492,12 @@ export class Crew {
       const text = SAYINGS[m.i];
       if (Number.isInteger(m.i) && text) { this.addFeed({ name, text: `“${text}”`, kind: 'say', id: from }); this.onChange('say', { id: from, name, text }); }
     } else if (m.type === 'trick') {
-      const ev = unpackTrick(m.k), now = this.clock(); if (!ev || !p || now - (p.trickAt ?? -1e9) < TRICKS.GAP / 2 || !this.together(p)) return;
-      p.trickAt = now; const got = this.tricks.add(from, name, ev, m.n), text = trickWords(ev);
+      const ev = unpackTrick(m.k), now = this.clock(); if (!ev || !p || now - (p.trickAt ?? -1e9) < TRICKS.GAP / 2) return;
+      p.trickAt = now; this.landBike(from, ev); if (!this.together(p)) return;
+      const got = this.tricks.add(from, name, ev, m.n), text = trickWords(ev);
       this.addFeed({ name, text: `landed ${text}, +${got.points}`, kind: 'trick', id: from }); this.onChange('trick', { id: from, name, text, ...got });
+    } else if (m.type === 'bike') {
+      this.hearBike(m, from, p);
     } else if (m.type === 'vc') {            // voice (src/net/voice.js): private crews only
       if (this.crew) this.onChange('voice', { from, m });
     } else if (m.type === 'react') {
@@ -565,14 +570,48 @@ export class Crew {
   together(p) { if (this.crew) return true; const s = this.lastState, l = p.interp && p.interp.latest; return !s || !l || geoDist(s.lat, s.lon, l.lat, l.lon) <= DRAW_M; }
   // You landed something (src/bike.js 'land'): it counts, and the others see it, when someone is riding with you
   trick(ev) {
-    if (!worthTelling(ev) || ![...this.peers.values()].some((p) => this.together(p))) return null;
+    const inGame = this.inBike(); if (!worthTelling(ev) || !(inGame || [...this.peers.values()].some((p) => this.together(p)))) return null;
     const now = this.clock(), got = this.tricks.add(this.me.id, this.me.name, ev);
-    if (now - (this.lastTrick ?? -1e9) >= TRICKS.GAP) { this.lastTrick = now; this.send({ type: 'trick', k: packTrick(ev), n: got.row.total }); }   // (your count goes along, so one not sent isn't lost)
+    if (now - (this.lastTrick ?? -1e9) >= TRICKS.GAP * (inGame ? 0.6 : 1)) { this.lastTrick = now; this.send({ type: 'trick', k: packTrick(ev), n: got.row.total }); }   // (your count goes along, so one not sent isn't lost)
     this.addFeed({ name: this.me.name, text: `landed ${trickWords(ev)}, +${got.points}`, kind: 'trick', self: true });
-    return got;
+    this.landBike(this.me.id, ev); return got;
   }
   // everyone here who has landed something, most points first
   trickBoard() { return this.tricks.standings().filter((r) => r.id === this.me.id || this.peers.has(r.id)).map((r) => ({ ...r, you: r.id === this.me.id })); }
+  // ---------- a game of B-I-K-E (src/bikegame.js) ----------
+  inBike() { const b = this.bike; return !!b && b.s.ph !== 'over' && b.s.p.some((r) => r[0] === this.me.id); }
+  callBike() {
+    if (this.bike && this.bike.s.ph !== 'over') return null;
+    const now = this.clock(), game = new Game(Math.random().toString(36).slice(2, 10) || 'game', this.me.id, now);
+    this.bike = { game, host: this.me.id, told: -1e9 }; this.tellBike(now); return this.bike;
+  }
+  joinBike() { const b = this.bike; if (b && !b.game && b.s.ph === 'lobby') { b.asked = true; this.send({ type: 'bike', j: b.s.id }, b.host); } }
+  // out of the game; whoever runs it ends it for all
+  quitBike() {
+    const b = this.bike; if (!b) return; this.bike = null; this.shut = b.s.id;
+    if (b.s.ph !== 'over') { if (b.game) { b.game.over(this.clock()); b.game.win = null; this.send({ type: 'bike', s: b.game.tell(this.clock()) }); } else this.send({ type: 'bike', q: b.s.id }, b.host); }
+    this.onChange('bike', { was: b.s, s: null });
+  }
+  tellBike(now) { const b = this.bike, s = b.game.tell(now); b.told = now; this.send({ type: 'bike', s }); this.standBike(s, now); }
+  standBike(s, now) { const b = this.bike, was = b.s; b.s = s; b.ends = now + s.left; b.heard = now; if (!was || was.n !== s.n) this.onChange('bike', { was, s }); }
+  landBike(id, ev) { const b = this.bike, now = this.clock(); if (b && b.game && b.game.land(id, ev, now)) this.tellBike(now); }
+  hearBike(m, from, p) {
+    const now = this.clock(), b = this.bike;
+    if (b && b.game) { if (m.j === b.s.id ? b.game.join(from, now) : m.q === b.s.id && b.game.quit(from, now)) this.tellBike(now); return; }
+    const s = cleanGame(m.s); if (!s || !p) return;
+    if (b && b.s.ph !== 'over' && (b.s.id !== s.id || b.host !== from || s.n < b.s.n)) return;     // one game at a time, told by the one who runs it
+    if (!b || b.s.id !== s.id) { if (s.ph === 'over' || s.id === this.shut || !this.together(p)) return; this.bike = { host: from }; }   // (a game you closed stays closed)
+    this.standBike(s, now);
+  }
+  // now and then (a few times a second), also while the tab is hidden
+  tickBike() {
+    const b = this.bike, now = this.clock(); if (!b) return;
+    if (b.game) {
+      let changed = false; for (const id of [...b.game.p.keys()]) if (id !== this.me.id && !this.peers.has(id)) changed = b.game.quit(id, now) || changed;
+      if (b.game.tick(now) || changed || (b.s.ph !== 'over' && now - b.told >= BIKE.TELL)) this.tellBike(now);
+    }
+    if (b.s.ph === 'over' ? now > b.ends : !b.game && now - b.heard > BIKE.LOST) { this.bike = null; this.onChange('bike', { was: b.s, s: null, lost: b.s.ph !== 'over' }); }
+  }
   react(e) { if (!REACTIONS.includes(e)) return; this.addFeed({ name: this.me.name, text: e, kind: 'react', self: true }); this.send({ type: 'react', e }); }
 
   // Group runs: anyone calls one on a trail; the gate drops for everyone at the same wall-clock time.
