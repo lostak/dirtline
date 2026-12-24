@@ -4,11 +4,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import * as THREE from '../vendor/three.module.min.js';
-import { SOIL, SOIL_U, EASE, soilSum, dirtTint, easeSoil } from '../src/soil.js';
+import { SOIL, SOIL_U, EASE, soilSum, dirtTint, redRock, redStone, easeSoil } from '../src/soil.js';
 import { srgbToLinear } from '../src/phototrue.js';
 import { groundMaterial, trailMaterial, jumpMaterial, sinkAt, SINK, TRAIL_GRAIN, TRAIL_EDGE, TURF_U } from '../src/world.js';
 import { paintSward, SWARD } from '../src/sward-paint.js';
-import { COVER_MAP } from '../src/groundcover.js';
+import { COVER_MAP, MEADOW, earthHue } from '../src/groundcover.js';
 
 globalThis.document ||= { createElement: () => ({ getContext: () => ({ createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData() {} }) }) };
 const grid = (...parts) => Uint8Array.from(parts.flatMap(([c, n]) => Array.from({ length: n }, () => c).flat()));
@@ -101,4 +101,15 @@ test('no mustard trails: the less red the dirt, the greyer it is; red country ke
   for (const c of [[170, 140, 74], [150, 120, 60], [186, 150, 90], TAN, RED]) for (const dry of [0, 1]) { const [r, g, b] = own(c, dry), most = SOIL.TAN[0] + Math.max(0, r / g - SOIL.LOAM) * SOIL.TAN[1]; assert.ok(g / b < most + 1e-6, `${c}: green over blue ${(g / b).toFixed(2)}`); }
   // (a yellow photo: capped; Moab's red: as deep as the photo has it, within the share it is taken over by)
   const y = own([170, 140, 74]); assert.ok(y[1] / y[2] < 2.6, (y[1] / y[2]).toFixed(2)); const r = own(RED); assert.ok(r[0] / r[2] > 3, (r[0] / r[2]).toFixed(2));
+});
+
+test('red rock country: only where the earth in the photos is truly red and the country dry; then dirt, ground and stones go red, each as light as it was', () => {
+  // the open ground's sums as the game reads them from the photos round each park (Dec 2026): [r g b weight | earth's | cells]
+  const at = { sedona: [6448, 4878, 2658, 39646, 4453, 3069, 1612, 25666, 49158], moab: [13812, 10673, 6406, 36871, 9768, 7047, 4154, 22824, 49158], fruita: [10666, 9892, 6524, 31839, 1184, 1002, 650, 2934, 43696], angelfire: [6719, 5742, 2592, 36624, 2629, 2046, 894, 12192, 49158], bend: [3337, 3129, 2034, 20871, 450, 354, 229, 2405, 49158] };
+  const red = (k, dry) => redRock([at[k]], dry); assert.ok(red('sedona', 1) > 0.95 && red('moab', 1) > 0.5, `${red('sedona', 1)} ${red('moab', 1)}`);
+  for (const k of ['fruita', 'angelfire', 'bend']) assert.equal(red(k, 1), 0, `${k} is tan`); assert.equal(red('sedona', 0), 0, 'red clay in green country keeps its own way (RICH)'); assert.equal(redRock([], 1), 0);
+  const d = dirt(dirtTint([at.sedona], 1)), t = dirt(dirtTint([at.fruita], 1)); assert.ok(d[0] / d[1] > 2.2 && d[0] / d[1] < 3.2, `iron red: ${(d[0] / d[1]).toFixed(2)}`); assert.ok(t[0] / t[1] < 1.7);
+  assert.ok(lum(d) >= SOIL.LUM[0] && lum(d) <= SOIL.DRY.LIGHT);
+  assert.deepEqual(earthHue(0), MEADOW.SOIL.HUE); for (const r of [0, 0.5, 1]) { const h = earthHue(r); assert.ok(Math.abs(lum(h) - 1) < 0.04, `hue ${r} keeps the brightness: ${lum(h)}`); } assert.ok(earthHue(1)[0] / earthHue(1)[1] > 2.5);
+  const lin = (c) => c.map((v) => srgbToLinear(v / 255)), s = [128, 99, 71], r = redStone(s, 1); assert.ok(Math.abs(lum(lin(r)) - lum(lin(s))) < 0.004 && lin(r)[0] / lin(r)[1] > 2); assert.equal(redStone(s, 0), s); assert.equal(redStone(null, 1), null);
 });

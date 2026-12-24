@@ -60,7 +60,7 @@ export function growth([r, g, b]) {
 export const hillShare = (dist, down = 0) => ramp(HILL.FROM[0], HILL.FROM[1], dist) * (1 - ramp(HILL.TO[0], HILL.TO[1], dist)) * (1 - ramp(HILL.LEVEL[0], HILL.LEVEL[1], Math.abs(down)));
 
 const f = (v) => v.toFixed(3), v3 = (a) => `vec3(${a.map(f).join(', ')})`;
-// after the near ground's colour (COVER_MAP), before the cliffs; needs detailMap, vWorldP, wn, camD, meadowK
+// after the near ground's colour (COVER_MAP), before the cliffs; needs detailMap, vWorldP, wn, camD, meadowK, earthK
 export const HILL_MAP = `
   #define RAMP(a, b, x) clamp(((x) - (a)) / ((b) - (a)), 0.0, 1.0)
   float hillK = RAMP(${f(HILL.FROM[0])}, ${f(HILL.FROM[1])}, camD) * (1.0 - RAMP(${f(HILL.TO[0])}, ${f(HILL.TO[1])}, camD));
@@ -70,7 +70,7 @@ export const HILL_MAP = `
     float warm = RAMP(${f(HILL.WARM[0])}, ${f(HILL.WARM[1])}, pc.r / max(pc.b, 1e-4)), bright = RAMP(${f(HILL.PALE[0])}, ${f(HILL.PALE[1])}, lumC);
     hillK *= RAMP(${f(HILL.LUM[0])}, ${f(HILL.LUM[1])}, lumC) * warm * max(RAMP(${f(HILL.SAT[0])}, ${f(HILL.SAT[1])}, (mxC - min(pc.r, min(pc.g, pc.b))) / max(mxC, 1e-4)), ${f(HILL.BURNT)} * bright);
     float veg = RAMP(${COVER.VEG[0].toFixed(3)}, ${COVER.VEG[1].toFixed(3)}, pc.g / max(max(pc.r, pc.b), 1e-4)), over = max(lumC - ${f(MEADOW.PALE)}, 0.0) * ${f(MEADOW.PULL)};
-    vec3 ground = mix(mix(pc, lumC * ${v3(MEADOW.SOIL.HUE)}, ${f(MEADOW.SOIL.K)}), mix(pc, lumC * meadowK, ${f(MEADOW.K)}), veg) * (lumC > ${f(MEADOW.PALE)} ? (${f(MEADOW.PALE)} + over / (1.0 + over * ${f(1 / MEADOW.ROOM)})) / lumC : 1.0);
+    vec3 ground = mix(mix(pc, lumC * earthK, ${f(MEADOW.SOIL.K)}), mix(pc, lumC * meadowK, ${f(MEADOW.K)}), veg) * (lumC > ${f(MEADOW.PALE)} ? (${f(MEADOW.PALE)} + over / (1.0 + over * ${f(1 / MEADOW.ROOM)})) / lumC : 1.0);
     pc = mix(pc, ground, ${f(HILL.TINT)} * hillK);
     // from above where it is flat, else from the side it faces: one look nearly everywhere, two or three along the seams
     float side = RAMP(${f(HILL.SIDE[0])}, ${f(HILL.SIDE[1])}, length(wn.xz)), east = RAMP(0.44, 0.56, abs(wn.x) / (abs(wn.x) + abs(wn.z) + 1e-4)); vec2 grown = vec2(0.0);

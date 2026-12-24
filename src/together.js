@@ -15,6 +15,7 @@ import { FIND, bearing, outOfView, lost, layOut } from './finder.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const MARK_M = 60;        // tyre tracks of other riders are laid within this
 const TAG_M = 450;        // name tags out to here (a crew's: as far as they are drawn)
 
 const VOICE_SAYS = { talking: '🎙 Talking', on: '🎙 Voice on', muted: 'Muted', calling: 'Connecting voice…', failed: 'Voice could not connect' };
@@ -95,9 +96,19 @@ export class Together {
     if (k === 'feed' && d && (d.kind === 'join') && !this.quietUntil) this.h.toast(`${d.name} is riding here`, 2200);
     if (k === 'feed' && this.h.isOpen('crew')) this.renderFeed();
     if (k === 'react') this.bubble(d.id, d.e);
+    // what a friend just landed: over their head or on their arrow (not a line for one you can't see: that would be all day)
+    if (k === 'trick') { this.bubble(d.id, `${d.text} +${d.points}`, true); this.trickLead(d, `${d.name} takes the trick lead`); if (this.h.isOpen('crew')) this.renderTricks(); }
     if (k === 'say' && this.h.ping) this.h.ping();
     if (k === 'say' && !this.bubble(d.id, d.text, true)) this.h.toast(`${d.name}: ${d.text}`, 2600);   // (over their head or on their arrow, or else as a line)
     if (k === 'group') { this.renderBanner(); if (this.h.isOpen('crew')) this.renderPanel(); if (this.onGroup) this.onGroup(); }
+  }
+
+  // your own landing: points when someone rides with you (null otherwise)
+  landed(ev) { const got = this.crew && this.on ? this.crew.trick(ev) : null; if (got) { this.trickLead(got, 'You take the trick lead'); if (this.h.isOpen('crew')) this.renderTricks(); } return got; }
+  trickLead(got, words) { if (got.lead) this.h.toast(`${words}: ${got.row.total.toLocaleString('en-US')} to ${got.from.total.toLocaleString('en-US')}`, 2600); }
+  renderTricks() {
+    const rows = this.crew ? this.crew.trickBoard() : [], el = $('crewTricks'); el.classList.toggle('hide', !rows.length);
+    el.innerHTML = rows.length ? `<h3>Trick session</h3>` + rows.slice(0, 5).map((r, i) => `<div class="tr${r.you ? ' me' : ''}"><b>${i + 1}</b><span>${esc(r.you ? 'You' : r.name)}<small>best: ${esc(r.best.words)}</small></span><em>${r.total.toLocaleString('en-US')}</em></div>`).join('') : '';
   }
 
   // standing where a friend stands (you both just started here): roll aside, unless you ride off first. Called between the
@@ -206,9 +217,11 @@ export class Together {
   // on a crash. Only close by (< 150 m), where you'd see it.
   dirt(m, r, s, dt) {
     const u = m.userData, emit = this.h.dust;
-    if (!emit || r.d > 150) { u.wasAir = s.air; u.wasCrash = s.crashed; return; }
+    if (!emit || r.d > 150) { if (this.h.unmark) this.h.unmark(r.id); u.wasAir = s.air; u.wasCrash = s.crashed; return; }
     const fx = -Math.sin(s.yaw), fz = -Math.cos(s.yaw), ground = !s.air && !s.lift;
     if (s.speed > 3 && this.h.kick) this.h.kick(r.x, s.y, r.z, fx, fz, { speed: s.speed, grounded: ground, crashed: s.crashed, skid: s.skid }, dt);
+    // and their tyre tracks, where you would see them
+    if (this.h.mark) { if (ground && !s.crashed && s.speed > 1.5 && r.d < MARK_M) this.h.mark(r.id, r.x, r.z, s.yaw, s.skid || 0); else this.h.unmark(r.id); }
     if (u.wasAir && ground && s.speed > 4) emit(r.x, s.y, r.z, 8, 1.6, 0.8);
     if (s.crashed && !u.wasCrash) emit(r.x, s.y, r.z, 24, 2.2, 1.2);
     u.wasAir = s.air; u.wasCrash = s.crashed;
@@ -418,6 +431,7 @@ export class Together {
     const route = this.h.currentRoute();
     $('crewGroupGo').disabled = !route || !c.joined;
     $('crewGroupGo').textContent = route ? `Group run: ${route.name}` : 'Group run (ride near a trail first)';
+    this.renderTricks();
     const list = this.local.slice();
     for (const p of c.peers.values()) if (!list.some((x) => x.id === p.id)) list.push({ id: p.id, name: p.name, d: Infinity });
     // Patch the list in place: presence updates arrive every second or two, and rebuilding the rows

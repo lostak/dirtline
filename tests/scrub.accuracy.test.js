@@ -53,7 +53,8 @@ test('a shrub: a closed leafy outline about as wide as it is high, dark at the f
 });
 
 test('a dusty trail is nearly as light as the ground beside it; damp country keeps its dark earth', () => {
-  const lum = (r, g, b) => 0.3 * r + 0.59 * g + 0.11 * b, sums = [[60, 42, 26, 200, 60, 42, 26, 200, 400]], tone = (dry) => { const t = dirtTint(sums, dry); return SOIL.REF.map((v, i) => v * t[i]); }, wet = tone(0), dry = tone(1);
+  // (tan earth: red rock is tests/soil.accuracy.test.js)
+  const lum = (r, g, b) => 0.3 * r + 0.59 * g + 0.11 * b, sums = [[60, 47, 29, 200, 60, 47, 29, 200, 400]], tone = (dry) => { const t = dirtTint(sums, dry); return SOIL.REF.map((v, i) => v * t[i]); }, wet = tone(0), dry = tone(1);
   assert.deepEqual(dirtTint(sums), dirtTint(sums, 0)); const r = lum(...dry) / lum(...wet); assert.ok(r > 1.3 && r < 2, `${r}`); assert.ok(lum(...tone(0.5)) > lum(...wet) && lum(...tone(0.5)) < lum(...dry)); assert.ok(dry[0] > dry[1] && dry[1] > dry[2]); assert.ok(dry[0] / dry[1] <= wet[0] / wet[1] + 1e-9, 'no pinker than damp earth');
   assert.deepEqual(dirtTint([], 1), [1, 1, 1]);
 });

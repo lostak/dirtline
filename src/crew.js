@@ -3,6 +3,7 @@
 // invite code. Riders send where they are as lat/lon + altitude, so two riders whose games were
 // started from different points still line up. Pure module: no DOM, no three.js.
 import { MeshTransport, linkTone, linkLabel } from './net/mesh.js';
+import { TRICKS, TrickSession, packTrick, unpackTrick, worthTelling, trickWords } from './tricks.js';
 
 export const SEND_HZ = 6;            // while moving with someone close enough to draw you (free realtime quota: keep it lean)
 export const FAR_HZ = 2;             // moving, but everyone else is too far away to draw you: a map dot is enough
@@ -240,6 +241,7 @@ export class Crew {
     this.onChange = opts.onChange || (() => {});
     this.peers = new Map();          // id → { id, name, frame, jersey, interp, offset }
     this.feed = [];                  // { name, text, kind, at }
+    this.tricks = new TrickSession(); // points for what everyone here landed (src/tricks.js)
     this.group = null;               // { key, name, at, by, byId, results: Map id → { name, time } , joined }
     this.cell = null; this.crew = null; this.room = null; this.t = null;
     this.lastSend = 0; this.lastMoved = 0; this.joining = null;
@@ -345,7 +347,7 @@ export class Crew {
     if (t.onStatus) t.onStatus((st) => { if (this.t === t) this.setStatus(st); });
   }
   async setCrew(code, lat, lon) {
-    this.crew = code && validInvite(code) ? code : null;
+    const was = this.crew; this.crew = code && validInvite(code) ? code : null; if (this.crew !== was) this.tricks.clear();   // other riders: a new session
     if (lat != null) this.cell = cellOf(lat, lon);
     this.group = null;
     await this.switchTo(roomFor({ cell: this.cell, crew: this.crew }));
@@ -390,7 +392,7 @@ export class Crew {
     this.t = null; this.room = null; this.status = 'off';
     if (this.peers.size) { this.known = new Set(this.peers.keys()); this.knownUntil = this.clock() + 15000; this.peers.clear(); this.onChange('peers'); }
   }
-  leave() { this.leaveRoom(); this.cell = null; this.group = null; }
+  leave() { this.tricks.clear(); this.leaveRoom(); this.cell = null; this.group = null; }
   // who we are, for a rider whose presence list hasn't got us (see 'who')
   card() { const m = this.me; return { name: m.name, frame: m.frame, jersey: m.jersey, helmet: m.helmet, rims: m.rims }; }
   ask(id) {
@@ -487,6 +489,10 @@ export class Crew {
     } else if (m.type === 'say') {
       const text = SAYINGS[m.i];
       if (Number.isInteger(m.i) && text) { this.addFeed({ name, text: `“${text}”`, kind: 'say', id: from }); this.onChange('say', { id: from, name, text }); }
+    } else if (m.type === 'trick') {
+      const ev = unpackTrick(m.k), now = this.clock(); if (!ev || !p || now - (p.trickAt ?? -1e9) < TRICKS.GAP / 2 || !this.together(p)) return;
+      p.trickAt = now; const got = this.tricks.add(from, name, ev, m.n), text = trickWords(ev);
+      this.addFeed({ name, text: `landed ${text}, +${got.points}`, kind: 'trick', id: from }); this.onChange('trick', { id: from, name, text, ...got });
     } else if (m.type === 'vc') {            // voice (src/net/voice.js): private crews only
       if (this.crew) this.onChange('voice', { from, m });
     } else if (m.type === 'react') {
@@ -555,6 +561,18 @@ export class Crew {
     this.send({ type: 'say', i });
     return SAYINGS[i];
   }
+  // riding with this one: the same private crew, or near enough to be seen
+  together(p) { if (this.crew) return true; const s = this.lastState, l = p.interp && p.interp.latest; return !s || !l || geoDist(s.lat, s.lon, l.lat, l.lon) <= DRAW_M; }
+  // You landed something (src/bike.js 'land'): it counts, and the others see it, when someone is riding with you
+  trick(ev) {
+    if (!worthTelling(ev) || ![...this.peers.values()].some((p) => this.together(p))) return null;
+    const now = this.clock(), got = this.tricks.add(this.me.id, this.me.name, ev);
+    if (now - (this.lastTrick ?? -1e9) >= TRICKS.GAP) { this.lastTrick = now; this.send({ type: 'trick', k: packTrick(ev), n: got.row.total }); }   // (your count goes along, so one not sent isn't lost)
+    this.addFeed({ name: this.me.name, text: `landed ${trickWords(ev)}, +${got.points}`, kind: 'trick', self: true });
+    return got;
+  }
+  // everyone here who has landed something, most points first
+  trickBoard() { return this.tricks.standings().filter((r) => r.id === this.me.id || this.peers.has(r.id)).map((r) => ({ ...r, you: r.id === this.me.id })); }
   react(e) { if (!REACTIONS.includes(e)) return; this.addFeed({ name: this.me.name, text: e, kind: 'react', self: true }); this.send({ type: 'react', e }); }
 
   // Group runs: anyone calls one on a trail; the gate drops for everyone at the same wall-clock time.

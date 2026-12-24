@@ -2,7 +2,7 @@
 // photo shows round here (red in Moab and Sedona, pale on alpine gravel, brown loam in a forest) instead of one brown
 // everywhere. One colour for the surroundings, eased as you travel, so no trail changes colour along a seam.
 import { coverOf } from './groundcover.js';
-import { photoAlbedo, srgbToLinear } from './phototrue.js';
+import { photoAlbedo, srgbToLinear, linearToSrgb } from './phototrue.js';
 
 const LUM = ([r, g, b]) => 0.3 * r + 0.59 * g + 0.11 * b, clamp = (v) => Math.min(1, Math.max(0, v)), smooth = ([a, b], v) => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t); };
 export const SOIL = {
@@ -16,6 +16,9 @@ export const SOIL = {
   TAN: [1.9, 2.4],                 // the most green over blue (linear) of dirt no redder than LOAM, and how much more for every bit it is redder: real yellow-brown earth is greyish, only red earth is deep in colour
   SHARE: [0.02, 0.15],             // of the open ground that is bare: too little to go by .. enough
   EARTH: [0.005, 0.06],            // of the open ground that is earth: too little to take a hue from .. enough
+  // red rock country: from the air, dust, haze and grey-green scrub wash the red out of it. In dry country earth this much
+  // redder than green (linear) .. this much is iron-red underfoot: K of the way to HUE (over its brightness)
+  ROCK: { RED: [1.3, 1.46], K: 0.62, HUE: [2.0, 0.63, 0.28], STONE: 0.7 },
   K: 0.9, HUE: 0.75,               // how far lightness and hue go to the local ones at most
 };
 export const EASE = 4;             // s
@@ -34,10 +37,13 @@ export function soilSum(cover, step = 3) {
   }
   return o;
 }
+export const add = (sums) => { const t = new Array(9).fill(0); for (const s of sums) for (let i = 0; i < 9; i++) t[i] += s[i]; return t; };
+// how much of red rock country this is, 0 .. 1
+export const redRock = (sums, dry) => { const t = add(sums); return t[7] ? smooth(SOIL.ROCK.RED, t[4] / t[5]) * smooth(SOIL.EARTH, t[7] / t[8]) * clamp(dry) : 0; };
 // what to multiply the trails' brown by, from the sums of the tiles around: as light as the bare ground here (less DAMP),
 // with the hue of its earth. dry: 0 .. 1 (src/climate.js juniperShare)
 export function dirtTint(sums, dry = 0) {
-  const t = new Array(9).fill(0); for (const s of sums) for (let i = 0; i < 9; i++) t[i] += s[i];
+  const t = add(sums), red = redRock(sums, dry) * SOIL.ROCK.K;
   if (!t[3]) return [1, 1, 1];
   const ref = LUM(SOIL.REF), own = photoAlbedo([0, 1, 2].map((i) => t[i] / t[3])), mix = (a, b) => a + (b - a) * dry, rich = mix(SOIL.RICH, SOIL.DRY.RICH);
   const light = Math.min(mix(SOIL.LUM[1], SOIL.DRY.LIGHT), Math.max(SOIL.LUM[0], LUM(own) * mix(SOIL.DAMP, SOIL.DRY.DAMP)));
@@ -46,6 +52,12 @@ export function dirtTint(sums, dry = 0) {
   if (q > 0) { const e = photoAlbedo([0, 1, 2].map((i) => t[4 + i] / t[7])), l = LUM(e); for (let i = 0; i < 3; i++) hue[i] += (Math.max(0.15, 1 + (e[i] / l - 1) * rich) - hue[i]) * q; }
   if (q > 0) hue[1] = Math.min(hue[1], hue[0] / mix(SOIL.LOAM, SOIL.DRY.LOAM));
   if (q > 0) hue[2] = Math.max(hue[2], hue[1] / (SOIL.TAN[0] + Math.max(0, hue[0] / hue[1] - SOIL.LOAM) * SOIL.TAN[1]));
+  for (let i = 0; i < 3; i++) hue[i] += (SOIL.ROCK.HUE[i] - hue[i]) * red;
   const fit = L / LUM(hue); return hue.map((v, i) => v * fit / SOIL.REF[i]);
+}
+// a stone's colour there (sRGB bytes, as the photo has the ground): sandstone, as light as it was
+export function redStone(c, red) {
+  if (!c || !(red > 0)) return c;
+  const l = [c[0], c[1], c[2]].map((v) => srgbToLinear(v / 255)), L = LUM(l), k = red * SOIL.ROCK.STONE; return l.map((v, i) => Math.min(255, 255 * linearToSrgb(v + (L * SOIL.ROCK.HUE[i] - v) * k)));
 }
 export function easeSoil(want, dt, u = SOIL_U.value) { const k = 1 - Math.exp(-dt / EASE); for (let i = 0; i < 3; i++) u[i] += (want[i] - u[i]) * k; }

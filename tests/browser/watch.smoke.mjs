@@ -49,6 +49,21 @@ try {
       return bad;
     });
     assert.deepEqual(find, [], view); console.log(`friend arrows and quick chat ok on ${view}`);
+    // the trick session in the Riders panel: every row inside the panel and the screen, a long name and a long trick cut short, not wrapped
+    const board = await page.evaluate(() => {
+      const { together: T } = window.__dirtline, bad = [], rows = [['LoamyFox42LongName', '3x Backflip + 1080 + Whip + Scrub', 12450], ['You', 'Whip', 9900], ['Bo', '1.2 s air', 120]].map(([name, words, total], i) => ({ id: String(i), name, you: i === 1, total, best: { words } }));
+      T.crew = { trickBoard: () => rows }; document.getElementById('crew').classList.add('some'); document.getElementById('crewList').innerHTML = '<div class="trow crow"><span class="dot"></span><span class="nm">LoamyFox42LongName<br><small class="muted">120 ft away · Direct</small></span><button class="btn sm">Watch</button></div>'.repeat(2); if (!T.h.isOpen('crew')) { const p = T.renderPanel; T.renderPanel = () => {}; T.h.togglePanel('crew'); T.renderPanel = p; } T.renderTricks();
+      const box = document.getElementById('crew').getBoundingClientRect(), el = [...document.querySelectorAll('#crewTricks .tr')]; if (el.length !== 3) bad.push(`${el.length} rows`);
+      document.querySelector('#crewTricks').scrollIntoView({ block: 'end' });
+      for (const r of el) { const b = r.getBoundingClientRect(), e = r.querySelector('em').getBoundingClientRect(); if (b.left < box.left || b.right > box.right || e.right > innerWidth || b.height > 48 || b.height < 30) bad.push(`${Math.round(b.left)}-${Math.round(b.right)} x ${Math.round(b.height)} in ${Math.round(box.left)}-${Math.round(box.right)}`); }
+      // and every button of the panel can be brought into view, clear of its title
+      for (const q of ['#crewGroupGo', '#crewSay button:last-child', '#crewJoin', '#crewList .btn']) { const e = document.querySelector(q); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(), hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2); if (r.bottom > box.bottom + 1 || r.top < box.top || !(hit === e || e.contains(hit))) bad.push(`${q} out of reach: ${Math.round(r.top)}-${Math.round(r.bottom)} in ${Math.round(box.top)}-${Math.round(box.bottom)}`); }
+      if (el[0].querySelector('em').textContent !== '12,450' || !el[1].classList.contains('me')) bad.push(el[0].textContent);
+      return bad;
+    });
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-${view}.png` });
+    await page.evaluate(() => { window.__dirtline.together.crew = null; });
+    assert.deepEqual(board, [], view); console.log(`trick session ok on ${view}`);
     await ctx.close();
   }
   assert.deepEqual(errors, []);

@@ -41,10 +41,14 @@ const paleGlsl = (l, { PALE, PULL, ROOM }) => `(${PALE.toFixed(3)} + max(${l} - 
 // where the rider is, for the ground shader (a typed array: src/phototrue.js notes on uniforms)
 export const meadowHue = (dry, o = []) => { for (let i = 0; i < 3; i++) o[i] = MEADOW.HUE[i] + (MEADOW.STEPPE[i] - MEADOW.HUE[i]) * dry; return o; };
 export const MEADOW_U = { value: new Float32Array(MEADOW.HUE) };
+// ... and the warm earth is red in red rock country (src/soil.js redRock). EARTH_U: the hue where the rider is
+export const REDLAND = [2.0, 0.63, 0.25];
+export const earthHue = (red, o = []) => { for (let i = 0; i < 3; i++) o[i] = MEADOW.SOIL.HUE[i] + (REDLAND[i] - MEADOW.SOIL.HUE[i]) * red; return o; };
+export const EARTH_U = { value: new Float32Array(MEADOW.SOIL.HUE) };
 export const meadow = ([r, g, b], hue = MEADOW.HUE) => { const l = r * 0.3 + g * 0.59 + b * 0.11; const p = paleOf(l); return [r, g, b].map((v, i) => p * (v + (l * hue[i] - v) * MEADOW.K)); };
 const c3 = (a) => `vec3(${a.map((v) => v.toFixed(3)).join(', ')})`;
 export const COVER_PARS = `
-  uniform vec3 meadowK;
+  uniform vec3 meadowK; uniform vec3 earthK;
 float gcH = 0.0; vec2 gcTree = vec2(1.0);
 `;
 // one look at the painted grain (src/sward-paint.js) per pixel, shared by every surface below; gone by FAR
@@ -94,7 +98,7 @@ export const COVER_MAP = `
     }
     // soil: crumbly, with small clods
     if (soil > 0.0) {
-      cov += SOIL_C(pale * mix(pc, lumC * ${c3(MEADOW.SOIL.HUE)}, ${MEADOW.SOIL.K.toFixed(2)}), pale * lumC) * soil; ch += (sw.g * 0.014 + sw.a * 0.012) * soil;
+      cov += SOIL_C(pale * mix(pc, lumC * earthK, ${MEADOW.SOIL.K.toFixed(2)}), pale * lumC) * soil; ch += (sw.g * 0.014 + sw.a * 0.012) * soil;
     }
     diffuseColor.rgb = mix(diffuseColor.rgb, cov, cfade);
     gcH = ch * cfade;
@@ -106,7 +110,7 @@ export const COVER_MAP = `
     vec3 pc = diffuseColor.rgb;
     float lumC = dot(pc, vec3(0.3, 0.59, 0.11)), pale = lumC > ${MEADOW.PALE.toFixed(3)} ? ${paleGlsl('lumC', MEADOW)} : 1.0;
     float veg = smoothstep(${COVER.VEG[0].toFixed(3)}, ${COVER.VEG[1].toFixed(3)}, pc.g / max(max(pc.r, pc.b), 1e-4));
-    vec3 near = mix(SOIL_C(mix(pc, lumC * ${c3(MEADOW.SOIL.HUE)}, ${MEADOW.SOIL.K.toFixed(2)}), lumC), GRASS_C(mix(pc, lumC * meadowK, ${MEADOW.K.toFixed(2)})), veg);
+    vec3 near = mix(SOIL_C(mix(pc, lumC * earthK, ${MEADOW.SOIL.K.toFixed(2)}), lumC), GRASS_C(mix(pc, lumC * meadowK, ${MEADOW.K.toFixed(2)})), veg);
     // (shade in the photo, too: left as it was, a shadow not dark enough for the forest floor below lay there bare and teal)
     diffuseColor.rgb = mix(pc, pale * near, mfade);
   }
