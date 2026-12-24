@@ -9,7 +9,7 @@ import { COVER_G } from './decode.js';
 import { FARF, spireBlocks } from './spires.js';
 import { coastal, SEA } from './heights.js';
 import { spireGeometry, spireMaterial, growCards } from './farforest.js';
-import { SOIL_U, soilSum, dirtTint, easeSoil } from './soil.js';
+import { SOIL_U, soilSum, dirtTint, redRock, redStone, easeSoil } from './soil.js';
 import { growClouds } from './clouds.js';
 import { swardTexture, setGrain, growSward, rockTexture, growRock } from './sward.js';
 import { SWARD } from './sward-paint.js';
@@ -28,7 +28,7 @@ import { decodeTile } from './mvt.js';
 import { loadPeaks, PEAKS } from './peaks.js';
 import { photoGlsl, photoAlbedo, srgbToLinear } from './phototrue.js';
 import { WET_U, WET_PARS, WET_SKY, WET_SHEEN, RAIN, wettenAs } from './rain.js';
-import { MEADOW_U, MEADOW, meadow, coverOf, LITTER, meadowHue, COVER_PARS, COVER_MAP, GRAIN_MAP, COVER_BUMP, LITTER_K, LITTER_MAP, groundLights } from './groundcover.js';
+import { MEADOW_U, EARTH_U, earthHue, meadow, coverOf, LITTER, meadowHue, COVER_PARS, COVER_MAP, GRAIN_MAP, COVER_BUMP, LITTER_K, LITTER_MAP, groundLights } from './groundcover.js';
 import { Forest, FOREST } from './forest.js';
 import { CLIFF_PARS, CLIFF_MAP, UNBLUE_MAP } from './cliff.js';
 import { paintHill, HILL_MAP } from './hillside.js';
@@ -121,7 +121,7 @@ export function groundMaterial(hole, cover = false, sea = null) {
   m.onBeforeCompile = (sh) => {
     sh.uniforms.detailMap = { value: detailTexture() }; sh.uniforms.swardMap = { value: swardTexture() };
     sh.uniforms.hole = hole || { value: new THREE.Vector4(1, 1, -1, -1) };
-    sh.uniforms.wetP = WET_U; sh.uniforms.meadowK = MEADOW_U; if (sea) { sh.uniforms.uHorizon = sea.horizon; sh.uniforms.uZenith = sea.zenith; }
+    sh.uniforms.wetP = WET_U; sh.uniforms.meadowK = MEADOW_U; sh.uniforms.earthK = EARTH_U; if (sea) { sh.uniforms.uHorizon = sea.horizon; sh.uniforms.uZenith = sea.zenith; }
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWorldP = (modelMatrix * vec4(transformed, 1.0)).xyz;')
       .replace('#include <project_vertex>', '#include <project_vertex>' + SINK_GLSL);
@@ -522,7 +522,7 @@ export class World {
     this.far = new Map(); this.fstore = new Terrain(frame, FARV.Z); this.fcenter = null;
     this.farRoot = new THREE.Group(); this.farRoot.visible = false;
     this.farHole = { value: new THREE.Vector4(1, 1, -1, -1) };
-    this.center = null; this.disposed = false; SOIL_U.value.fill(1); STONE_MAP.value = rockTexture(); unseen([]);
+    this.center = null; this.disposed = false; SOIL_U.value.fill(1); earthHue(0, EARTH_U.value); STONE_MAP.value = rockTexture(); unseen([]);
     this.woods = frame ? regionAt(frame.lat0, frame.lon0) : null;   // which woods grow here
     this.treeMat = treeMaterial(null, !!quality.post);
     this.ribbonMat = trailMaterial();
@@ -671,7 +671,7 @@ export class World {
 
   // open-ground colour of the imagery under (x, z): undefined before its imagery loaded, null if no open ground
   // the photo's open ground under a stone, for its colour (src/cliff.js stoneColor); null until it is in
-  stoneAt(x, z) { return this.coverAt(x, z) || this.tintAt(x, z) || null; }
+  stoneAt(x, z) { return redStone(this.coverAt(x, z) || this.tintAt(x, z) || null, this.soilWant ? this.soilWant.red : 0); }
   tintAt(x, z) { const c = tileAt(this.frame, Z, x, z), t = this.tiles.get(tileKey(Z, c.tx, c.ty)); return !t || t.k < 0 ? undefined : t.tint || null; }
   height(x, z) { return this.terrain.height(x, z); }
   ground(x, z) { return this.terrain.ground(x, z); }
@@ -773,9 +773,9 @@ export class World {
     if (!this.soilWant || this.soilWant.c !== c) {
       const sums = []; for (const t of this.tiles.values()) if (t.soil && Math.max(Math.abs(t.tx - c.tx), Math.abs(t.ty - c.ty)) <= 1) sums.push(t.soil);
       if (!sums.length) return;
-      this.soilWant = { c, k: dirtTint(sums, juniperShare(this.dryAt(x, z))) };
+      const dry = juniperShare(this.dryAt(x, z)), red = redRock(sums, dry); this.soilWant = { c, red, k: dirtTint(sums, dry), earth: earthHue(red) };
     }
-    if (this.soilSeen) easeSoil(this.soilWant.k, dt); else { SOIL_U.value.set(this.soilWant.k); this.soilSeen = true; }
+    if (this.soilSeen) { easeSoil(this.soilWant.k, dt); easeSoil(this.soilWant.earth, dt, EARTH_U.value); } else { SOIL_U.value.set(this.soilWant.k); EARTH_U.value.set(this.soilWant.earth); this.soilSeen = true; }
   }
   update(x, z) {
     if (this.disposed) return;
@@ -1555,7 +1555,7 @@ export class World {
   // the colour of the ground round a jump, as the ground draws it (linear albedo); null: its photo isn't here yet
   turfAt(f) {
     const o = [0, 0, 0], r = f.halfW + 2; let n = 0;
-    for (const s of [-r, r]) { const c = this.coverAt(f.x - f.dz * s, f.z + f.dx * s); if (c) { n++; const l = c.map((v) => srgbToLinear(v / 255)), veg = Math.max(0.6, coverOf(...l).veg), g = meadow(l, MEADOW_U.value), e = meadow(l, MEADOW.SOIL.HUE); for (let i = 0; i < 3; i++) o[i] += g[i] * veg + e[i] * (1 - veg); } }
+    for (const s of [-r, r]) { const c = this.coverAt(f.x - f.dz * s, f.z + f.dx * s); if (c) { n++; const l = c.map((v) => srgbToLinear(v / 255)), veg = Math.max(0.6, coverOf(...l).veg), g = meadow(l, MEADOW_U.value), e = meadow(l, EARTH_U.value); for (let i = 0; i < 3; i++) o[i] += g[i] * veg + e[i] * (1 - veg); } }
     if (!n) return null;
     const cv = this.canopyAt(f.x, f.z) || 0;
     return photoAlbedo(o.map((v) => v / n)).map((v, i) => v + (LITTER.DUFF[i] - v) * cv * LITTER.K);   // under trees: the forest floor
