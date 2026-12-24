@@ -2,6 +2,7 @@
 // the same ones: cows on the Alps' open pastures, sheep in New Zealand and Britain, wild horses in the Australian Alps, deer
 // at the edge of the woods everywhere else and between the junipers in the desert. They graze, lift their heads and watch you
 // come, and the shy ones run, away from you and round water, houses and trees. The bodies are src/beasts.js.
+import { WET } from './rain.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { BEASTS, beastMesh } from './beasts.js';
 import { shadeMaterial } from './groundshade.js';
@@ -49,7 +50,7 @@ export function landOf(world) {
     edge, shut, ground: (x, z) => world.ground(x, z), has: (x, z) => world.terrain.has(x, z), canopy: (x, z) => world.canopyAt(x, z),
     fits: (K, x, z) => { if (!world.terrain.has(x, z)) return null; const c = world.canopyAt(x, z); if (c === undefined) return null; return c <= K.wood && world.normal(x, z).y >= K.flat && edge(x, z, K.off + 6) >= K.off && !shut(x, z); },
     // how much of the ground is something that grows, not bare rock, 0..1 (dry grass and bare soil look alike from above)
-    green: (x, z) => { const o = world.coverAt(x, z); if (!o) return 0.5; const w = coverOf(...o.map((v) => ((v / 255 + 0.055) / 1.055) ** 2.4)); return 1 - w.stone; },
+    green: (x, z) => { const o = world.coverAt(x, z); if (!o) return 0.5; const w = coverOf(...o.map((v) => ((v / 255 + 0.055) / 1.055) ** 2.4)); return (1 - w.stone) * (1 - WET[3]); },   // (in winter the herds are in their barns, and only the deer are out)
     dry: (x, z) => (world.dryAt ? world.dryAt(x, z) : 0),
   };
 }

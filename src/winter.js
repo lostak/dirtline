@@ -44,7 +44,9 @@ export const SNOW_GROUND = `
         if (wetP.w > 0.0) {
           float snowT = (1.0 - smoothstep(${f(SNOW.TREES[0])}, ${f(SNOW.TREES[1])}, dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)))) * smoothstep(60.0, 260.0, camD);
           float snowK = wetP.w * smoothstep(${f(SNOW.STEEP[0])}, ${f(SNOW.STEEP[1])}, wn.y + (dn - 0.5) * 0.3) * (1.0 - 0.72 * snowT) * (1.0 - ${f(SNOW.WOODS)} * duffK * smoothstep(0.4, 0.6, dn));
-          diffuseColor.rgb = mix(diffuseColor.rgb * (1.0 - 0.25 * wetP.w), ${SNOW_WHITE} * (0.9 + 0.2 * dn), snowK);
+          // (what lies under it still shows a little: hollows, stones and tussocks, or a far hillside is a blank sheet)
+          float under = clamp(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)) * 5.0, 0.0, 1.0);
+          diffuseColor.rgb = mix(diffuseColor.rgb * (1.0 - 0.25 * wetP.w), ${SNOW_WHITE} * (0.72 + 0.2 * dn + 0.26 * under), snowK);
         }`;
 // the trail: brown in the line, white to its sides. edge: 0 .. 1 across it, line: how much ridden, r: a rag of noise 0 .. 1
 export const SNOW_TRAIL = `

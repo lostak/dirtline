@@ -24,12 +24,18 @@ const WHEELBASE = 1.18;
 const HOLD = 0.6;           // of its weight, times the grip: how hard a rider holds the bike who would roll backwards
 export const WHEEL_R = 0.37;
 export const TUNING = { assist: 1, autoLevel: 1 };
-// The weather under the tyres: wet 0 (dry) .. 1 (soaked). main.js sets it from the light preset (rain.js WET[0]).
-export const WEATHER = { wet: 0 };
+// The weather under the tyres: wet 0 (dry) .. 1 (soaked). main.js sets it from the light preset (rain.js WET[0]); snow 0 .. 1 likewise.
+export const WEATHER = { wet: 0, snow: 0 };
 // What water does to a surface (s: world.surface's answer): a grip factor and a rolling-resistance factor.
 // Wet packed dirt keeps ~82% of its grip, wet pavement ~90%; roots and rock slabs on a trail go slick
 // (down to ~55% on a full rock garden), and mud drags (+35% rolling resistance off pavement).
-export function wetSurface(s, wet) {
+// Snow: the ridden line is damp and patted, a little slicker; beside it the tyres plough: less grip and a lot more drag.
+export const SNOWED = { LINE: 0.1, OFF: 0.24, PAVED: 0.14, DRAG: 0.15, PLOUGH: 1.2 };
+export function wetSurface(s, wet, snow = 0) {
+  if (snow > 0) {
+    const w = wetSurface(s, wet), off = !s.onTrail && !s.road, loss = snow * (s.paved ? SNOWED.PAVED : off ? SNOWED.OFF : SNOWED.LINE);
+    return { grip: Math.min(w.grip, 1 - loss), roll: Math.max(w.roll, 1 + snow * (s.paved ? 0 : off ? SNOWED.PLOUGH : SNOWED.DRAG)) };
+  }
   if (!(wet > 0)) return { grip: 1, roll: 1 };
   const paved = !!s.paved, rocky = s.onTrail ? Math.max(0, (s.rough || 0) - 0.2) / 0.8 : 0;
   const loss = paved ? 0.1 : s.road ? 0.15 : 0.18 + 0.27 * rocky;
@@ -139,7 +145,7 @@ function groundStep(world, b, inp, dt, ev) {
   const r = norm(cross(f, n));
   let u = dot(b.v, f), w = dot(b.v, r);
   const load = clamp(b.load, 0.25, 2.2);
-  const wetS = wetSurface(s, WEATHER.wet);
+  const wetS = wetSurface(s, WEATHER.wet, WEATHER.snow);
   const grip = s.grip * wetS.grip * clamp(n.y * 1.15, 0.3, 1);
   const u0 = u;
 

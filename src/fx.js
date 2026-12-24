@@ -118,6 +118,12 @@ export class Dust {
 // One ring buffer of flat quads in a single draw call; marks fade out over `fade` seconds.
 // pressed, damp soil: darker than any trail (the ribbon's darkest is #5c4633, a jump JUMP.COLOR in src/world.js)
 export const TRACK = [0.06, 0.038, 0.022];
+// in snow: beside the line it is a trough of packed snow, in its own shade, wider and there for minutes
+export const SNOW_TRACK = { COLOR: [0.36, 0.42, 0.53], ALPHA: 0.75, EDGE: 0.36, WIDE: 1.5, FADE: 240 };
+// does a tyre leave a print here? s: world.surface's answer
+// (inSnow: is it snow that is pressed, the shoulders of the trail included, not the bare line?)
+export const inSnow = (s, snow = 0) => snow > 0.5 && !s.paved && (!s.onTrail || (!!s.trail && s.dist > s.trail.width * SNOW_TRACK.EDGE));
+export const prints = (s, skid = 0, snow = 0) => !!s.onTrail || skid > 0.3 || (snow > 0.5 && !s.paved);
 // The print across (u: -1..1 from edge to edge) and along (v: metres): KNOB m from one row of knobs to the next, a pair
 // each side of the middle, staggered, and the shoulder knobs outside them. skid smears the rows into one streak.
 export const PRINT = { KNOB: 0.055, W: 0.045 };
@@ -128,6 +134,7 @@ const PRINT_GLSL = `
   float knob = smoothstep(0.3 - fw, 0.5 + fw, f) * (1.0 - (1.0 - smoothstep(0.02, 0.1 + soft, abs(a - 0.5))) * 0.8);
   // too far off to tell the knobs apart: their mean. Skidding: no knobs, a scraped streak
   knob = mix(knob, 0.55, smoothstep(0.35, 0.9, fw)); knob = mix(knob, 0.8, clamp(skid * 1.4, 0.0, 1.0));
+  if (vColor.b > 0.3) knob = 0.42 + 0.3 * knob;   // snow: the whole tyre sinks in, the knobs only deeper
   diffuseColor.a *= body * knob * 1.6;
 `;
 export class Tracks {
@@ -135,7 +142,7 @@ export class Tracks {
     this.n = n; this.i = 0; this.fade = fade; this.pens = new Map(); this.t = 0; this.base = 0.2;   // pens: rider -> where their tyre was, and how far it has run
     this.mark = new Float32Array(n * 4 * 3);   // across (-1..1), metres along, skid
     this.pos = new Float32Array(n * 4 * 3); this.col = new Float32Array(n * 4 * 4);
-    this.born = new Float32Array(n).fill(-1e9); this.strength = new Float32Array(n);
+    this.born = new Float32Array(n).fill(-1e9); this.strength = new Float32Array(n); this.white = new Uint8Array(n);   // white: pressed into snow
     const idx = new Uint32Array(n * 6);
     for (let k = 0; k < n; k++) idx.set([k * 4, k * 4 + 2, k * 4 + 1, k * 4 + 1, k * 4 + 2, k * 4 + 3], k * 6);
     const g = new THREE.BufferGeometry();
@@ -150,7 +157,7 @@ export class Tracks {
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 mark;\nvarying vec3 vMark;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvMark = mark;');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vMark;').replace('#include <color_fragment>', `#include <color_fragment>\n{${PRINT_GLSL}}`);
     };
-    m.customProgramCacheKey = () => 'dirtline-track2';
+    m.customProgramCacheKey = () => 'dirtline-track3';
     this.mesh = new THREE.Mesh(g, m);
     this.mesh.frustumCulled = false; this.mesh.renderOrder = 2;
     scene.add(this.mesh);
@@ -158,19 +165,20 @@ export class Tracks {
   reset() { this.born.fill(-1e9); this.col.fill(0); this.pens.clear(); this.mesh.geometry.attributes.color.needsUpdate = true; }
   // x,z: rear contact patch; h(x,z): ground height there; s: 0..1 mark strength (skid = 1)
   // who: whose tyre (yours, or a friend's id: each its own line)
-  lay(x, z, h, s, width = PRINT.W, who = 'you') {
+  // snow: it is snow it rolls through, not the bare line
+  lay(x, z, h, s, width = PRINT.W, who = 'you', snow = false) {
     const L = this.pens.get(who);
     if (!L || Math.hypot(x - L.x, z - L.z) > 3) { this.pens.set(who, { x, z, run: L ? L.run : 0 }); return; }   // first point or a teleport/jump
     const d = Math.hypot(x - L.x, z - L.z);
     if (d < 0.35) return;
-    const nx = -(z - L.z) / d, nz = (x - L.x) / d, w = width * (1 + s * 0.6);
+    const nx = -(z - L.z) / d, nz = (x - L.x) / d, w = width * (1 + s * 0.6) * (snow ? SNOW_TRACK.WIDE : 1);
     const k = this.i; this.i = (this.i + 1) % this.n;
     const P = [[L.x + nx * w, L.z + nz * w], [L.x - nx * w, L.z - nz * w], [x + nx * w, z + nz * w], [x - nx * w, z - nz * w]];
     P.forEach(([px, pz], j) => this.pos.set([px, h(px, pz) + 0.13, pz], (k * 4 + j) * 3));
     // the knobs carry on from one piece to the next
     const v0 = L.run, v1 = v0 + d;
     this.mark.set([1, v0, s, -1, v0, s, 1, v1, s, -1, v1, s], k * 12);
-    this.born[k] = this.t; this.strength[k] = s;
+    this.born[k] = this.t; this.strength[k] = s; this.white[k] = snow ? 1 : 0;
     L.x = x; L.z = z; L.run = v1 % (PRINT.KNOB * 1000);
     this.mesh.geometry.attributes.position.needsUpdate = true; this.mesh.geometry.attributes.mark.needsUpdate = true;
   }
@@ -183,8 +191,9 @@ export class Tracks {
     this.tick = 0; this.lastI = this.i;
     for (let k = 0; k < this.n; k++) {
       const age = this.t - this.born[k];
-      const a = age > this.fade ? 0 : (this.base + this.strength[k] * 0.42) * (1 - age / this.fade);
-      for (let j = 0; j < 4; j++) this.col.set([...TRACK, a], (k * 4 + j) * 4);
+      const snow = this.white[k], fade = snow ? SNOW_TRACK.FADE : this.fade, c = snow ? SNOW_TRACK.COLOR : TRACK;
+      const a = age > fade ? 0 : ((snow ? SNOW_TRACK.ALPHA : this.base) + this.strength[k] * 0.42) * (1 - age / fade);
+      for (let j = 0, o = k * 16; j < 4; j++, o += 4) { this.col[o] = c[0]; this.col[o + 1] = c[1]; this.col[o + 2] = c[2]; this.col[o + 3] = a; }
     }
     this.mesh.geometry.attributes.color.needsUpdate = true;
   }
