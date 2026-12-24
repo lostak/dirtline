@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BASIN, coverOfLake, reachOf, digLake, digTile, joinParts } from '../src/basin.js';
+import { BASIN, coverOfLake, reachOf, digLake, digTile, joinParts, shoreCells, SHORE } from '../src/basin.js';
 import { makeFrame, tileAt, tileRect, latToPx, lonToPx, rng } from '../src/geo.js';
 import { Terrain } from '../src/terrain.js';
 import { lakeLevel, boxOf, inPoly, Water, WATER } from '../src/water.js';
@@ -120,4 +120,37 @@ test('ice is for lakes alone: the shader freezes neither rivers nor the sea, and
   assert.ok(sh.fragmentShader.includes('float ice = vSea < 0.1 ? wetP.w : 0.0;'));
   assert.ok((await readFile(new URL('../src/water.js', import.meta.url), 'utf8')).includes('fill(0.25)'), 'rivers say so');
   assert.ok(SNOW.COVER.log > 0.8 && (await readFile(new URL('../src/forest.js', import.meta.url), 'utf8')).includes("'wood', SNOW.COVER.log"));
+});
+
+test('the shallows end where the land comes out of the water, know how deep it is, and reach only round the rider', () => {
+  const H = rough(31), lake = { outer: ring(MX, MZ, 180, 50, 0.1), holes: [], level: 98.5 }, T = new Terrain(frame, Z); T.setTile(at.tx, at.ty, H); const d = digLake(H, lake, frame, Z, at.tx, at.ty); T.setPixels(at.tx, at.ty, d.idx, d.h);
+  const S = shoreCells([lake], T, MX, MZ, 0.06), top = lake.level + 0.06; assert.ok(S.pos.length > 900 && S.pos.length / 3 === S.deep.length / 2 && S.pos.length % 9 === 0 && S.damp.length % 12 === 0);
+  for (let k = 0; k < S.pos.length / 3; k++) {
+    const x = S.pos[k * 3], z = S.pos[k * 3 + 2], deep = S.deep[k * 2]; assert.ok(Math.abs(S.pos[k * 3 + 1] - top) < 1e-3);
+    // (cut corners lie on the drawn mesh's own triangles; atPx bends a hair between the corners)
+    assert.ok(deep > -1e-3 && Math.abs(top - T.ground(x, z) - deep) < 0.45, `${deep} m deep, the ground says ${top - T.ground(x, z)}`); assert.ok(S.deep[k * 2 + 1] >= 0);
+  }
+  let rim = 0; for (let k = 0; k < S.deep.length; k += 2) if (S.deep[k] < 1e-6) rim++; assert.ok(rim > 100, 'it runs out to nothing');
+  for (let k = 0; k < S.damp.length; k += 4) { const [, y, , wet] = S.damp.slice(k, k + 4); assert.ok(y >= top - 1e-3 && y <= top + SHORE.DAMP + 1e-3 && wet >= -1e-3 && wet <= 1.001); assert.ok(Math.abs(wet - (1 - (y - top) / SHORE.DAMP)) < 1e-3); }
+  const part = shoreCells([lake], T, MX + 180, MZ, 0.06, 60); assert.ok(part.pos.length < S.pos.length / 2 && part.pos.length > 0);
+  for (let k = 0; k < part.pos.length; k += 3) assert.ok(Math.abs(part.pos[k] - MX - 180) < 60 + 2 * PX);
+  assert.equal(shoreCells([lake], T, MX + 2000, MZ, 0.06).pos.length, 0);
+});
+
+test('one cell on a plain slope: the water covers just the part of it that lies low', () => {
+  const H = new Float32Array(65536).map((_, k) => 100 + ((k & 255) - 128) * 0.1), T = new Terrain(frame, Z); T.setTile(at.tx, at.ty, H);
+  const lake = { outer: [[X0 + 40, MZ - 200], [MX, MZ - 200], [MX, MZ + 200], [X0 + 40, MZ + 200]], holes: [], level: 100 }, S = shoreCells([lake], T, MX, MZ, 0, 100);
+  // corner i lies at 100 + (i - 0.5 - 128) * 0.1: the water ends at i = 128.5
+  let far = -Infinity; for (let k = 0; k < S.pos.length; k += 3) far = Math.max(far, S.pos[k]); assert.ok(Math.abs(far - (X0 + 128.5 * (X1 - X0) / 256)) < 0.05, `${far - MX}`);
+  for (let k = 1; k < S.deep.length; k += 2) assert.ok(Math.abs(S.deep[k] - 0.1 / PX) < 0.002, `falls ${S.deep[k]}`);
+});
+
+test('the shallows are laid once, again after a ride or new ground, and cleared away', () => {
+  const T = new Terrain(frame, Z), group = new Set(), W = new Water({ add: (m) => group.add(m), remove: (m) => group.delete(m) }), H = rough(41); T.setTile(at.tx, at.ty, H);
+  W.set({ polys: [{ cls: 'lake', flat: true, outer: ring(MX, MZ, 150), holes: [] }], lines: [] }); W.build((x, z) => T.ground(x, z)); const l = W.polys[0], d = digLake(H.slice(), l, frame, Z, at.tx, at.ty); T.setPixels(at.tx, at.ty, d.idx, d.h);
+  assert.equal(W.shallows(MX, MZ, T), true); const names = () => [...group].map((m) => m.name).sort(); assert.deepEqual(names(), ['damp', 'water', 'water']);
+  assert.equal(W.shallows(MX + 20, MZ, T), false); assert.equal(W.shallows(MX + SHORE.STEP + 1, MZ, T), true); T.epoch++; assert.equal(W.shallows(MX + SHORE.STEP + 1, MZ, T), true); assert.deepEqual(names(), ['damp', 'water', 'water']);
+  assert.equal(W.shallows(MX + 3000, MZ, T), true); assert.deepEqual(names(), ['water']);
+  // what stands by the water: nothing where the ground lies under it, just outside the map's shore; and it is dry land further off
+  assert.ok(W.drowned(MX + 153, MZ, l.level - 0.2)); assert.ok(!W.drowned(MX + 153, MZ, l.level + 0.4)); assert.ok(!W.drowned(MX + 190, MZ, l.level - 0.2)); W.dispose(); assert.equal(group.size, 0);
 });

@@ -578,7 +578,7 @@ export class World {
   // m from (x, z) to the nearest trail's edge, 5 and more: 5
   roomAt(x, z) { const n = this.index.nearest(x, z, 6, (t) => t.kind !== 'run'); return n ? Math.min(5, n.dist - n.trail.width / 2) : 5; }
   // on a lake, pond or river (OSM water)
-  wet(x, z) { return this.water.wet(x, z) || this.water.creeks.near(x, z, 0.3) || this.buildings.inside(x, z) || this.roads.on(x, z, 0.5); }
+  wet(x, z) { return this.water.wet(x, z) || this.water.drowned(x, z, this.terrain.ground(x, z)) || this.water.creeks.near(x, z, 0.3) || this.buildings.inside(x, z) || this.roads.on(x, z, 0.5); }
   // spruce or pine: one kind of conifer a park, by the height at its start (or in the middle of tile t, whose photo came
   // first), settled before a tree is planted
   chooseConifer(t) {
@@ -848,6 +848,7 @@ export class World {
     this.water.update(this.scene.fog && this.scene.fog.color);
     const g = this.groundOrNull ||= (wx, wz) => (this.terrain.has(wx, wz) ? this.terrain.ground(wx, wz) : null);
     this.water.follow(x, z, g, this.terrain.epoch);
+    if (!this.toDig.size) this.water.shallows(x, z, this.terrain);
     if ((this.water.dirty || this.buildings.dirty || this.bridges.pending > 0 || this.roads.pending > 0) && this.terrain.epoch !== this.waterEpoch) {
       this.waterEpoch = this.terrain.epoch;
       if (this.water.dirty) this.dig(this.water.build((wx, wz) => (this.terrain.has(wx, wz) ? this.terrain.ground(wx, wz) : this.coming(wx, wz) ? undefined : null)));

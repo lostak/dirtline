@@ -6,7 +6,7 @@ import { lonToPx, latToPx, pxToLon, pxToLat } from './geo.js';
 
 export const BASIN = {
   DEEP: 1.0, SHORE: 0.35,      // m under the water: the bed, and the last pixel before the shore
-  LIP: 0.12, SLOPE: 0.42,      // the shore over the water (m), and how steeply the banks may rise from there
+  LIP: 0.3, SLOPE: 0.42,       // the shore over the water (m), and how steeply the banks may rise from there
   REACH: 28, CUT: 4,           // m from the water that banks are cut, and at most how much is taken off there (none at REACH)
   KEEP: [3, 0.6, 20],          // m from a trail's edge that nothing changes; past that, so many metres down for each further off; from there on free
   MIN: 0.3,                    // share of a height pixel that must be water for it to be bed
@@ -101,4 +101,36 @@ export function joinParts(polys) {
   });
   const of = new Map(); polys.forEach((p, i) => { const r = root(i); if (!of.has(r)) of.set(r, []); of.get(r).push(p); p.parts = of.get(r); });
   return polys;
+}
+
+// The shallows: the height cells round (x, z) where a lake's water meets the ground, as triangles at the water's height, cut
+// off where the land comes out of it (so the water ends there, not along the map's outline). Two numbers a corner: how deep it is
+// there (m), and how fast the bottom falls round there (m a m). The ground is drawn from the same corners (src/grid.js), so both are right
+export const SHORE = { R: 260, STEP: 60, DEEP: 1, OUT: 2.5, DAMP: 0.16 };   // m round the rider; m they ride before it is laid anew; depth it goes down to; pixels past the map's shore; m over the water that the land is damp
+// Gives { pos, deep, damp }; damp: the strip of wet land over it, draped on the ground, [x, y, z, how wet 0 .. 1] a corner
+export function shoreCells(lakes, terrain, x, z, lift, R = SHORE.R) {
+  const pos = [], deep = [], damp = [], f = terrain.frame, Zm = terrain.z, m = 1 / terrain.pxPerM, [px, py] = terrain.toPx(x, z), n = Math.ceil(R / m), xs = (gx) => (pxToLon(gx, Zm) - f.lon0) * f.kx, zs = (gy) => -(pxToLat(gy, Zm) - f.lat0) * f.kz;
+  for (const l of lakes) {
+    const pad = Math.ceil(SHORE.OUT), C = coverOfLake(l, f, Zm, [Math.floor(px) - n, Math.floor(py) - n, Math.ceil(px) + n, Math.ceil(py) + n], pad); if (!C) continue;
+    const near = reachOf(C.cover, C.w, C.h), W = C.w + 1, D = new Float32Array(W * (C.h + 1)).fill(NaN), y = l.level + lift;
+    const at = (i, j) => { const k = j * W + i; if (D[k] !== D[k]) { const h = terrain.atPx(C.x0 + i, C.y0 + j); D[k] = h == null ? -99 : y - h; } return D[k]; };
+    // (a corner's own, not a triangle's, so what goes by it has no seams)
+    const rim = (i, j) => at(Math.min(C.w, Math.max(0, i)), Math.min(C.h, Math.max(0, j))), fall = (i, j) => Math.hypot(rim(i + 1, j) - rim(i - 1, j), rim(i, j + 1) - rim(i, j - 1)) / (2 * m);
+    for (let j = 0; j < C.h; j++) for (let i = 0; i < C.w; i++) {
+      if (near[j * C.w + i] > SHORE.OUT) continue;
+      const a = at(i, j), b = at(i + 1, j), c = at(i, j + 1), d = at(i + 1, j + 1); if (Math.max(a, b, c, d) <= -SHORE.DAMP || Math.min(a, b, c, d) >= SHORE.DEEP) continue;
+      const fa = fall(i, j), fb = fall(i + 1, j), fc = fall(i, j + 1), fd = fall(i + 1, j + 1), x0 = xs(C.x0 + i), x1 = xs(C.x0 + i + 1), z0 = zs(C.y0 + j), z1 = zs(C.y0 + j + 1);
+      for (const T of [[[x0, z0, a, fa], [x0, z1, c, fc], [x1, z0, b, fb]], [[x1, z0, b, fb], [x0, z1, c, fc], [x1, z1, d, fd]]]) {
+        const P = over(T, 0); for (let k = 2; k < P.length; k++) for (const p of [P[0], P[k - 1], P[k]]) { pos.push(p[0], y, p[1]); deep.push(p[2], p[3]); }
+        // (the land's side: turned over, what is under the water is what is cut off)
+        const Q = over(over(T, -SHORE.DAMP).map((p) => [p[0], p[1], -p[2], p[3]]), 0); for (let k = 2; k < Q.length; k++) for (const p of [Q[0], Q[k - 1], Q[k]]) damp.push(p[0], y + p[2], p[1], 1 - p[2] / SHORE.DAMP);
+      }
+    }
+  }
+  return { pos, deep, damp };
+}
+// the part of a polygon of [x, z, v, w] where v is more than `min`
+function over(T, min) {
+  const P = []; for (let k = 0; k < T.length; k++) { const p = T[k], q = T[(k + 1) % T.length]; if (p[2] > min) P.push(p); if (p[2] > min !== q[2] > min) { const t = (p[2] - min) / (p[2] - q[2]); P.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, min, p[3] + (q[3] - p[3]) * t]); } }
+  return P;
 }
