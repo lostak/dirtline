@@ -160,12 +160,14 @@ export function cutHole(geo, hole) {
   geo.setDrawRange(0, k);
   return k / 3;
 }
-// triangle indices for a featureGrid, offset by base; cells flat at all four corners stay under the ground
-export function featureCells(g, base, out = []) {
+// triangle indices for a featureGrid, offset by base; cells flat at all four corners stay under the ground. hid(k): is its
+// corner k under planks (src/woodjump.js)? A cell with all four there is left out
+export function featureCells(g, base, out = [], hid = null) {
   const { na, nb, hs, under } = g;
   for (let j = 0; j < nb - 1; j++) for (let i = 0; i < na - 1; i++) {
     const o = j * na + i;
     if (hs[o] < 0.02 && hs[o + 1] < 0.02 && hs[o + na] < 0.02 && hs[o + na + 1] < 0.02) continue;
+    if (hid && hid(o) && hid(o + 1) && hid(o + na) && hid(o + na + 1)) continue;
     const a = base + o, b = a + 1, c = a + na, d = c + 1; if (under) out.push(a, b, c, b, d, c); else out.push(a, c, b, b, c, d);
   }
   return out;

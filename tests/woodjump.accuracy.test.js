@@ -1,8 +1,9 @@
 // Wooden jumps: which they are, where the planks lie, and that what is drawn is what the tyres ride on.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { WOOD, woodKind, planFeatures, featureHeight, featureProfile } from '../src/trails.js';
-import { featureGrid } from '../src/lod.js';
+import { WOOD, TREAD, TreadIndex, FeatureIndex, woodKind, planFeatures, featureHeight, featureProfile } from '../src/trails.js';
+import { TestTerrain } from '../src/terrain.js';
+import { featureGrid, featureCells } from '../src/lod.js';
 import { parts, WOODWORK, KIND, timberMesh } from '../src/bridges.js';
 import { LADDER, planked, dropOf, onPlanks, sunkAt, woodJump } from '../src/woodjump.js';
 import { kick } from '../src/fx.js';
@@ -25,9 +26,9 @@ test('being wood moves nothing: the jumps stand where they stood, as high and as
   const pts = Array.from({ length: 200 }, (_, i) => ({ x: Math.sin(i / 30) * 40, z: -i * 10 })); let len = 0; for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z);
   let seen = 0;
   for (let i = 0; i < 12; i++) {
-    const F = planFeatures([{ id: 'w' + i, kind: 'mtb', gravity: true, diff: 2, len, pts }]); assert.ok(F.length > 8); let k = 0;
+    const F = planFeatures([{ id: 'w' + i, kind: 'mtb', gravity: true, diff: 2, len, pts, width: 1.4 }]); assert.ok(F.length > 8); let k = 0;
     for (const f of F) { if (f.kind !== 'table') { assert.ok(!f.wood); continue; } assert.equal(f.wood, woodKind('w' + i, k++)); if (f.wood) seen++;
-      for (let a = -f.len / 2; a <= f.len / 2; a += 0.3) for (const b of [0, 0.7, -1.39]) { const [x, z] = spot(f, a, b), d = { ...f, wood: 0 }; assert.equal(featureHeight(f, x, z), featureHeight(d, x, z), 'what is ridden is the same'); } }
+      for (let a = -f.len / 2; a <= f.len / 2; a += 0.3) for (const b of [0, 0.7, -1.39]) { const [x, z] = spot(f, a, b), d = { ...f, wood: 0 }, more = featureHeight(f, x, z) - featureHeight(d, x, z); near(more, featureHeight(d, x, z) > 0.3 && f.wood && Math.abs(b) < 0.7 ? 0.07 * (1 - (b / 0.7) ** 2) : 0, featureHeight(d, x, z) > 0.3 ? 1e-9 : f.wood ? 0.07 : 0, 'as high, but for the rut'); } }
   }
   assert.ok(seen > 20);
 });
@@ -69,6 +70,20 @@ test('what is drawn is what is ridden: planks within 7 cm of the tyres, right si
     for (let k = 0; k < gr.hs.length; k++) { const s = sunkAt(span, gr.as[k], gr.ls[k], gr.hs[k]), under = Math.abs(gr.ls[k]) <= 1.001 && gr.as[k] > span[0] && gr.as[k] < span[1]; if (!under && (gr.as[k] < span[0] - 0.02 || gr.as[k] > span[1] + 0.02 || Math.abs(gr.ls[k]) > 1.01)) assert.equal(s, 0); if (under && gr.hs[k] > 0.3) assert.equal(s, LADDER.SUNK); }
   }
   assert.equal(sunkAt(null, 0, 0, 1), 0);
+  // dirt nobody can see isn't drawn: only cells wholly under the planks are left out
+  const f = jump(1), g = featureGrid(f, false, featureProfile, featureHeight), span = planked(f), hid = (k) => Math.abs(g.ls[k]) < 1.001 && g.as[k] >= span[0] && g.as[k] <= span[1], all = featureCells(g, 0), T = featureCells(g, 0, [], hid), left = new Set();
+  for (let i = 0; i < T.length; i += 6) left.add(T.slice(i, i + 6).join()); let gone = 0;
+  for (let i = 0; i < all.length; i += 6) if (!left.has(all.slice(i, i + 6).join())) { gone++; assert.ok(all.slice(i, i + 6).every(hid)); }
+  assert.ok(gone > 10 && T.length === all.length - gone * 6);
+});
+
+test('planks lie straight across the rut under them, and the tyres ride them there', () => {
+  const line = { id: 'x', kind: 'mtb', width: 1.4, pts: [{ x: 0, z: 0 }, { x: 0, z: -60 }] }, T = new TestTerrain((x, z) => 300 + 0.15 * z), f = { ...jump(1), x: 0, z: -30, dx: 0, dz: -1, rut: { half: 0.7, deep: TREAD.RUT.mtb } };
+  T.tread = new TreadIndex([line]); T.features = new FeatureIndex([f]);
+  assert.ok(T.base(0.69, -30) - T.base(0, -30) > 0.06, 'a rut');
+  for (let a = -4; a <= 4; a += 0.5) { const H = [-0.65, -0.3, 0, 0.3, 0.65].map((b) => T.height(b, -30 - a)); assert.ok(Math.max(...H) - Math.min(...H) < 0.004, `level across at ${a}`); }
+  const m = woodJump(parts(), f, featureGrid(f, false, featureProfile, featureHeight).as.slice(0, 20), (x, z) => T.base(x, z), featureProfile, true);
+  for (let i = 0; i < m.pos.length; i += 3) if (m.nrm[i + 1] > 0.5) assert.ok(Math.abs(m.pos[i]) > 1.3);
 });
 
 test('its logs and posts: only up close, clear of the way over, posts down into the ground', () => {

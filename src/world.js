@@ -1517,7 +1517,7 @@ export class World {
       for (const f of fl) {
         const gr = featureGrid(f, far, featureProfile, featureHeight), span = f.wood ? planked(f, dropOf(f, base)) : null;
         if (span) woodJump(timber ||= parts(), f, gr.as.slice(0, gr.na), base, featureProfile, far);
-        featureCells(gr, fp.length / 3, fi); turf.push([f, gr.hs.length]);
+        featureCells(gr, fp.length / 3, fi, span && ((k) => Math.abs(gr.ls[k]) < 1.001 && gr.as[k] >= span[0] && gr.as[k] <= span[1])); turf.push([f, gr.hs.length]);
         for (let k = 0; k < gr.hs.length; k++) {
           const x = gr.xs[k], z = gr.zs[k], hgt = gr.hs[k];
           fp.push(x, this.terrain.base(x, z) + hgt + 0.04 - (hgt < 0.02 ? 0.06 : 0) + (far ? 0 : lumpAt(x, z, gr.ls[k], hgt)) - sunkAt(span, gr.as[k], gr.ls[k], hgt), z);

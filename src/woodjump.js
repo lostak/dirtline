@@ -3,6 +3,7 @@
 // The way over is the dirt tabletop's own (src/trails.js featureProfile, woodKind: which are wood); this says where the
 // planks lie, and puts them together from the same timber as the bridges.
 import * as THREE from '../vendor/three.module.min.js';
+import { rutFill } from './trails.js';
 import { pole, KIND, THICK } from './bridges.js';
 
 export const LADDER = {
@@ -39,7 +40,7 @@ const rnd = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return 
 export function woodJump(g, f, cols, base, profile, far = false) {
   const span = planked(f, dropOf(f, base)); if (!span) return g;
   const [p, q] = span, A = [p, ...cols.filter((a) => a > p + 0.05 && a < q - 0.05), q], S = far ? [-1, 1] : [-1, 0, 1], w = f.halfW;
-  const at = (a, s, up = 0) => { const x = f.x + f.dx * a - f.dz * s * w, z = f.z + f.dz * a + f.dx * s * w; return [x, base(x, z) + profile(f, a) + up, z]; };
+  const at = (a, s, up = 0) => { const x = f.x + f.dx * a - f.dz * s * w, z = f.z + f.dz * a + f.dx * s * w; const h = profile(f, a); return [x, base(x, z) + h + rutFill(f, h, s * w) + up, z]; };
   const put = (P, W, shade) => {
     const [a, b, c] = P, u = [0, 1, 2].map((i) => b[i] - a[i]), v = [0, 1, 2].map((i) => c[i] - a[i]);
     let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; const L = Math.hypot(...n) || 1; n = n.map((k) => k / L);
