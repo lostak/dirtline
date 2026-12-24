@@ -36,7 +36,7 @@ export function drift(x, z) {
 }
 // their colours, linear: sticks from wet bark to weathered grey, leaves from tan to rust
 export function colourOf(kind, t, o = []) {
-  if (kind === STICK) { o[0] = 0.085 + 0.12 * t; o[1] = 0.062 + 0.105 * t; o[2] = 0.042 + 0.088 * t; } else { o[0] = 0.3 - 0.1 * t; o[1] = 0.19 - 0.11 * t; o[2] = 0.075 - 0.045 * t; }
+  if (kind === STICK) { o[0] = 0.085 + 0.12 * t; o[1] = 0.062 + 0.105 * t; o[2] = 0.042 + 0.088 * t; } else { o[0] = 0.27 - 0.11 * t; o[1] = 0.18 - 0.1 * t; o[2] = 0.092 - 0.054 * t; }
   return o;
 }
 // One square's pieces: at [x, y, z, size], lie [normal x, normal z, yaw, kind], look [r, g, b]; and its sprigs, [x, y, z, size,
@@ -71,7 +71,7 @@ export function strewGeometry() {
   for (let i = 0; i < 3; i++) { quad(0, J[i], J[i + 1], [0, 0, W[i]]); quad(0, J[i], J[i + 1], [0, W[i], 0]); }
   quad(0, J[1], [0.08, 0.1, -0.22], [0, 0.004, 0.008]); quad(0, J[2], [0.36, 0.12, 0.2], [0, 0.004, 0.008]);
   for (let i = 0; i < BLADES; i++) {
-    const a = i * 2.4 + 0.5, r = 0.1 + 0.26 * hash(i, 1, 7), y = hash(i, 2, 7) * 6.283; leaf(1, [Math.cos(a) * r, 0.012, Math.sin(a) * r], y, 0.085 + 0.035 * hash(i, 3, 7), 0.026, 0.01 + 0.03 * hash(i, 4, 7));
+    const a = i * 2.4 + 0.5, r = 0.1 + 0.26 * hash(i, 1, 7), y = hash(i, 2, 7) * 6.283; leaf(1, [Math.cos(a) * r, 0.012, Math.sin(a) * r], y, 0.058 + 0.026 * hash(i, 3, 7), 0.019, 0.01 + 0.03 * hash(i, 4, 7));
   }
   for (let i = 0; i < BLADES; i++) { const v = i * 4; idx.push(v, v + 1, v + 2, v + 2, v + 1, v + 3); const l = 0.8 + 0.4 * hash(i, 9, 7); shade.push(l * 0.55, l, l * 0.85, l * 1.25); }
   const g = new THREE.InstancedBufferGeometry(); g.setIndex(idx); g.setAttribute('shade', new THREE.Float32BufferAttribute(shade, 1));

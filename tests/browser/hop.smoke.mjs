@@ -21,19 +21,20 @@ async function run(view) {
   await p.evaluate(() => { document.getElementById('tutSkip')?.click(); });
 
   // ---- pause, same speed after ----
-  const roll = (air) => p.evaluate((up) => { const b = window.__dirtline.bike, y = b.yaw; b.crashed = 0; b.v = { x: -Math.sin(y) * 8, y: up ? 2 : b.v.y, z: -Math.cos(y) * 8 }; if (up) { b.p.y += 6; b.grounded = false; b.air = { t: 0.1, y0: b.p.y, spin: 0, flip: 0, whip: 0, vy: 2, top: b.p.y, ...(b.air || {}) }; } }, air);
+  // rolling (or in the air), and in the same moment something opens: a frame in between would brake or land the bike first
+  const rollInto = (id, air = false) => p.evaluate(([id, up]) => { const b = window.__dirtline.bike, y = b.yaw; b.crashed = 0; b.v = { x: -Math.sin(y) * 8, y: up ? 2 : b.v.y, z: -Math.cos(y) * 8 }; if (up) { b.p.y += 6; b.grounded = false; b.air = { t: 0.1, y0: b.p.y, spin: 0, flip: 0, whip: 0, vy: 2, top: b.p.y, ...(b.air || {}) }; }
+    document.getElementById(id).click(); return { p: { ...b.p }, v: { ...b.v }, t: window.__dirtline.ride.run.t, grounded: b.grounded }; }, [id, air]);
   const same = (a, b, what) => { for (const k of ['x', 'y', 'z']) { assert.equal(b.p[k], a.p[k], `${view}: ${what} holds you in place`); assert.equal(b.v[k], a.v[k], `${view}: ${what} keeps your speed`); } assert.equal(b.t, a.t, `${view}: ${what} stops the clock`); assert.equal(b.grounded, a.grounded); };
   const opens = [['the map', 'mini'], ['Trails', 'bTrails'], ['Rider', 'bProf'], ['Settings', 'bSettings'], ['Riders', 'bCrew']];
   for (const [what, id] of opens) {
     if (await p.evaluate((q) => !window.__shown(document.getElementById(q)), id)) continue;
-    await roll(false);
-    const at = await p.evaluate((q) => { document.getElementById(q).click(); const b = window.__dirtline.bike; return { p: { ...b.p }, v: { ...b.v }, t: window.__dirtline.ride.run.t, grounded: b.grounded }; }, id);
+    const at = await rollInto(id);
     assert.ok(Math.hypot(at.v.x, at.v.z) > 7.5); await settle(); await p.waitForTimeout(300); const held = await me(); assert.ok(held.still, `${view}: ${what} is open`); same(at, held, what);
     const on = await p.evaluate(() => new Promise((ok) => { const d = window.__dirtline, b = d.bike, n = b.stats.dist; if (d.openPanel) document.querySelector(`#${d.openPanel} [data-close]`).click(); else document.getElementById('tmClose').click(); const f = () => (b.stats.dist > n || b.crashed ? ok({ v: Math.hypot(b.v.x, b.v.z), crashed: b.crashed }) : requestAnimationFrame(f)); f(); }));
     assert.ok(!on.crashed && on.v > 6.8, `${view}: after ${what} you ride on at ${on.v.toFixed(1)} m/s`); await ready();
   }
   // (in the air: up there, and still up there)
-  await roll(true); const up = await p.evaluate(() => { document.getElementById('mini').click(); const b = window.__dirtline.bike; return { p: { ...b.p }, v: { ...b.v }, t: window.__dirtline.ride.run.t, grounded: b.grounded }; });
+  const up = await rollInto('mini', true);
   assert.equal(up.grounded, false); await settle(); await p.waitForTimeout(300); same(up, await me(), 'the map in the air');
 
   // ---- the map ----

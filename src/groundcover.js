@@ -54,7 +54,7 @@ float gcH = 0.0; vec2 gcTree = vec2(1.0);
 `;
 // What lies there (src/floor-paint.js): needles, or leaves where the trees round the rider are broad-leaved (FLOOR_U: that
 // share, and the colour of the leaves), in drifts of their own where both grow. K: how strongly the paint shows
-export const LYING = { K: 1.75, WHOLE: 0.78, FAR: [30, 75], PATCH: 0.7, BARE: [0.3, 0.52], TAN: [0.245, 0.15, 0.075], RUST: [0.2, 0.092, 0.042], GUM: [0.21, 0.155, 0.105], TWIG: [0.2, 0.17, 0.135] };
+export const LYING = { K: 1.75, WHOLE: 0.78, FAR: [30, 75], PATCH: 0.7, BARE: [0.3, 0.52], TAN: [0.235, 0.155, 0.088], RUST: [0.2, 0.092, 0.042], GUM: [0.21, 0.155, 0.105], TWIG: [0.2, 0.17, 0.135] };
 // Dirt seen at a glancing angle (down a steep trail, most of all) was washed out into streaks: the texture's softer copies
 // are picked by how far apart two pixels are the long way. This leans back towards the short way, by as much as MOST copies
 // (more would glitter as you ride). p: metres on the ground; costs no look-up, unlike filtering the texture along the view

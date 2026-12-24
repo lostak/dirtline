@@ -24,6 +24,13 @@ test('the painted floor keeps the colour, tiles, and still shows from some way o
   assert.deepEqual(paintFloor(), px, 'the same every time');
 });
 
+test('the leaves are of a leaf\'s size, of many tones, and none so pale that a heap of them is one flat patch', () => {
+  const G = ch(1); assert.ok(G.filter((v) => v > 0.997).length / G.length < 0.005, 'nothing burnt out'); const s = [...G].sort((a, b) => a - b); assert.ok(s[N * N * 0.1 | 0] < 0.36 && s[N * N * 0.9 | 0] > 0.68, `${s[N * N * 0.1 | 0]} to ${s[N * N * 0.9 | 0]}`);
+  // how far one has to go for another tone: two spots a leaf apart have no more to do with each other than any two, two dots do
+  const d = (k) => { let t = 0, n = 0; for (let y = 0; y < N; y += 3) for (let x = 0; x < N - k; x += 3) { t += Math.abs(G[y * N + x] - G[y * N + x + k]); n++; } return t / n; }, cm = FLOOR.M / N * 100, leaf = d(Math.round(5 / cm)), any = d(Math.round(60 / cm));
+  assert.ok(d(1) < any * 0.65, `${d(1)} of ${any}`); assert.ok(leaf > any * 0.8, `5 cm on: ${leaf} of ${any}`);
+});
+
 test('leaves lie under broad-leaved trees, needles under conifers, in drifts of their own where both grow', () => {
   assert.equal(leavesLie(0, 0.6), 0); assert.equal(leavesLie(1, 0.4), 1); assert.ok(leavesLie(0.5, 0.75) > 0.9 && leavesLie(0.5, 0.25) < 0.1);
   const U = new Float32Array([0, 0, 0, 0]); floorOf(() => 0.9, 0, 0, false, U); assert.ok(Math.abs(U[0] - 0.9) < 1e-6, 'another place: at once'); assert.ok(Math.abs(U[1] - LYING.TAN[0]) < 1e-6);
