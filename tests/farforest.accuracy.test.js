@@ -1,6 +1,7 @@
 // The far forest (src/spires.js, src/farforest.js): trees where the photo shows canopy, in its colours, facing you.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { findSpires, spireThick, spireBlocks, FARF } from '../src/spires.js';
 import { spireGeometry, spireHeight, cardOf, cardTexture, growCards, spireMaterial, LEAF } from '../src/farforest.js';
 import { CARD, paintCards } from '../src/farpaint.js';
@@ -65,6 +66,10 @@ test('the painted trees: crowns with sky round them, pointed spruces, lighter to
     assert.ok(step / n > 0.045, `cell ${cell}: ${(step / n).toFixed(3)} from spot to spot`);
   }
   assert.deepEqual(paintCards(), px, 'the same every time');
+  // the drawn card stops short of its top edge: the feet of the row above in the sheet showed there, a dash over every tree
+  assert.match(readFileSync(new URL('../src/farforest.js', import.meta.url), 'utf8'), /up \* \$\{CARD\.HIGH\.toFixed\(4\)\}/);
+  for (const cell of used) { const y = CARD.HIGH * N - 0.5, y0 = Math.floor(y), f = y - y0, row = Math.floor(cell / CARD.COLS) * N, a = (x, j) => { const J = Math.min(row + j, N * CARD.ROWS - 1); return px[(J * WW + (cell % CARD.COLS) * N + x) * 4 + 3] / 255; };
+    for (let x = 0; x < N; x++) assert.ok(a(x, y0) * (1 - f) + a(x, y0 + 1) * f < 0.05, `cell ${cell} at ${x}`); }
 });
 
 test('the cards are painted by the tile worker once, and nothing is drawn before they come', async () => {
