@@ -18,6 +18,7 @@ export const LIFT = {
   NEAR: 85, FAR: 1400,   // m: carriers in full up to here, as a few faces up to there
   HALL: 700,          // m2: a mapped building up to this big at a lift's end is its station
   WHEELS: 130,        // m: a tower's wheels are drawn up to here
+  STATION: 150,       // m: and what a station shows up close
   RIDERS: 0.45,       // share of the chairs going up that carry someone
   JOIN: 6,            // s: a friend who got on within that is caught up with, and you share their chair
   LOST: 40,           // m: a friend further than that from every carrier here gets one of their own
@@ -186,6 +187,55 @@ export function wheels(kind) {
   for (const x of [-LIFT[kind].half, LIFT[kind].half]) { S.box(x, 0.14, 0, 0.05, 0.07, 1.25 * big, DARK); for (const z of [-1, -0.34, 0.34, 1]) S.tube([x - 0.05, -0.09, z * big], [x + 0.05, -0.09, z * big], 0.13, 0.13, 7, '#1d2023', true); }
   return S;
 }
+// What a station shows up close, drawn only near you. above: round the rope (at the origin): the wheel's spokes, the row of tyres that takes the
+// carriers off the rope and hands them back, the beams, the hood's ribs and window bars. z runs into the line from its end, as in liftBody
+export function above(kind) {
+  const S = new Shape(), h = LIFT[kind].half, big = size(kind), d = hall(kind);
+  for (let k = 0; k < 6; k++) { const a = k * Math.PI / 6, c = Math.cos(a), s = Math.sin(a); S.quad([c * h - s * 0.1, -0.12, s * h + c * 0.1], [c * h + s * 0.1, -0.12, s * h - c * 0.1], [-c * h + s * 0.1, -0.12, -s * h - c * 0.1], [-c * h - s * 0.1, -0.12, -s * h + c * 0.1], STEEL); }
+  S.tube([0, -0.5 * big, 0], [0, 0.4, 0], 0.32 * big, 0.32 * big, 8, DARK, true);
+  if (kind === 'drag') return S;
+  const hx = h + 1.1, tall = 1.5 * big, y0 = 0.35, mid = d * 0.35, hz = d + 1.6;
+  for (const x of [-h, h]) {
+    S.box(x, 0.3, mid + 0.6, 0.09, 0.12, hz - 1.2, STEEL);
+    for (let z = 0.4; z < mid + hz - 1; z += 0.62) S.tube([x - 0.07, 0.16, z], [x + 0.07, 0.16, z], 0.2, 0.2, 7, '#1d2023', true);
+  }
+  for (const z of [-hz * 0.62, 0, hz * 0.62]) S.box(0, y0 - 0.02, mid + z, hx * 0.9, 0.11, 0.09, '#596067');
+  // ribs over the hood, bars between its panes, the edge the rain runs off
+  const skin = [[0, 0.97], [tall * 0.3, 1], [tall * 0.66, 1], [tall * 0.86, 0.95], [tall, 0.86]], n = Math.round(hz * 2 / 1.5);
+  for (let i = 0; i <= n; i++) {
+    const t = (i / n * 2 - 1) * (hz - 0.95); for (const s of [-1, 1]) for (let k = 1; k < skin.length; k++) { const [a, p] = skin[k - 1], [b, q] = skin[k], P = (y, f, e) => [s * (hx * f + 0.018), y0 + y, mid + t * f + e * s], c = k === 2 ? DARK : '#aeb3b6'; S.quad(P(a, p, 0.03), P(a, p, -0.03), P(b, q, -0.03), P(b, q, 0.03), c); }
+  }
+  for (const s of [-1, 1]) for (const x of [-hx * 0.5, 0, hx * 0.5]) S.quad([x - 0.03 * s, y0 + tall * 0.3, mid - s * -(hz + 0.018)], [x + 0.03 * s, y0 + tall * 0.3, mid - s * -(hz + 0.018)], [x + 0.03 * s, y0 + tall * 0.66, mid - s * -(hz + 0.018)], [x - 0.03 * s, y0 + tall * 0.66, mid - s * -(hz + 0.018)], DARK);
+  for (const x of [-hx - 0.04, hx + 0.04]) S.box(x, y0 + tall * 0.29, mid, 0.05, 0.05, hz - 0.8, PALE);
+  return S;
+}
+// floor: on the ground (at the origin): the mat and the lines on it, the stop button, and the operator's cabin of boards; where you get on (not
+// top) lanes to queue in and a board. All of it clear of where the carriers swing round the wheel: `h` + 1.2 m from the middle
+export function floor(kind, top = false) {
+  const S = new Shape(), h = LIFT[kind].half, d = hall(kind); if (kind === 'drag') return S;
+  const hx = h + 1.1, RAIL = '#b9bec2', YELLOW = '#d9a21f', y = 0.16, x0 = -hx - 0.7 * size(kind), post = hx + (kind === 'car' ? 0.95 : 0.35);
+  // you come in from the side; the rope goes up at -h at the bottom, and comes in at h at the top
+  if (!top) {
+    for (const z of [-0.5, 0.65, 1.8]) { for (let k = 0; k < 4; k++) S.tube([x0 - k * 1.25, -0.9, z], [x0 - k * 1.25, 1.1, z], 0.03, 0.03, 5, RAIL); for (const q of [0.6, 1.08]) S.tube([x0 - 3.75, q, z], [x0, q, z], 0.028, 0.028, 5, RAIL); }
+    S.box(x0 - 0.3, 0.8, -1.3, 0.04, 1.7, 0.04, STEEL).box(x0 - 0.3, 2.1, -1.3, 0.5, 0.36, 0.03, TINT).box(x0 - 0.3, 2.1, -1.34, 0.4, 0.05, 0.012, STRIPE).box(x0 - 0.3, 1.95, -1.34, 0.28, 0.035, 0.012, STRIPE);
+  }
+  const m = top ? h : -h; S.box(m, y, 0.2, 1.05, 0.012, 0.06, YELLOW).box(m, y, 1.5, 1.05, 0.012, 0.06, '#b8352c').box(m, y - 0.004, 0.85, 1.05, 0.012, 0.58, '#3a3d40');
+  // stripes on the leg, the control post
+  for (const q of [0.45, 0.85, 1.25]) S.box(0, q, -0.6, 0.352, 0.1, 0.512, q === 0.85 ? '#2a2d30' : YELLOW);
+  S.box(post, 0.75, 1.9, 0.07, 0.62, 0.07, STEEL).box(post, 1.42, 1.9, 0.2, 0.16, 0.12, YELLOW).tube([post - 0.22, 1.42, 1.9], [post - 0.16, 1.42, 1.9], 0.07, 0.07, 8, '#b8352c', true);
+  // the cabin: boards, corner posts, window frames, a door, eaves, a step, a lamp
+  const cx = hx + 2.6, cz = 1.5, W = 1.3, D = 1.6, BOARD = '#7d6247', TRIM = '#e4e1d8', f = 0.02;
+  for (const s of [-1, 1]) {
+    for (let k = 0; k < 11; k++) { const q = 0.12 + k * 0.23; S.box(cx + s * (W + f), q, cz, 0.022, 0.108, D, k % 2 ? BOARD : '#765b41'); S.box(cx, q, cz + s * (D + f), W, 0.108, 0.022, k % 2 ? BOARD : '#765b41'); }
+    for (const e of [-1, 1]) S.box(cx + s * W, 1.3, cz + e * D, 0.07, 1.3, 0.07, TRIM);
+    S.box(cx + s * (W + 0.045), 1.7, cz, 0.02, 0.5, 1.22, TRIM).box(cx + s * (W + 0.055), 1.7, cz, 0.02, 0.42, 1.12, GLASS).box(cx + s * (W + 0.062), 1.7, cz, 0.02, 0.42, 0.03, TRIM);
+  }
+  S.box(cx, 1.7, cz + D + 0.045, 0.8, 0.5, 0.02, TRIM).box(cx, 1.7, cz + D + 0.055, 0.72, 0.42, 0.02, GLASS);
+  S.box(cx - 0.35, 1.08, cz - D - 0.045, 0.48, 1.04, 0.02, TRIM).box(cx - 0.35, 1.05, cz - D - 0.06, 0.41, 0.98, 0.02, TINT).box(cx - 0.35, 1.5, cz - D - 0.07, 0.24, 0.32, 0.02, GLASS).box(cx - 0.35, 0.05, cz - D - 0.4, 0.6, 0.06, 0.35, CONCRETE).box(cx + 0.4, 2.05, cz - D - 0.1, 0.07, 0.1, 0.07, DARK);
+  S.quad([cx - 1.75, 2.62, cz - 2.05], [cx - 1.75, 2.62, cz + 2.05], [cx, 3.25, cz + 2.05], [cx, 3.25, cz - 2.05], '#4b5052').quad([cx + 1.75, 2.62, cz + 2.05], [cx + 1.75, 2.62, cz - 2.05], [cx, 3.25, cz - 2.05], [cx, 3.25, cz + 2.05], '#4b5052');
+  for (const s of [-1, 1]) { const z = cz + s * 1.62, P = [[cx - 1.3, 2.6, z], [cx + 1.3, 2.6, z], [cx, 3.2, z]]; for (const p of s > 0 ? P : [P[1], P[0], P[2]]) S.v(p, BOARD); }
+  return S;
+}
 // everything of a lift that stands still
 export function liftBody(P) {
   const S = new Shape(), K = LIFT[P.kind], h = K.half, big = size(P.kind);
@@ -210,7 +260,7 @@ export function liftBody(P) {
       const f = S.m; S.m = [t.x + t.dx * s * d * 0.35, t.g, t.z + t.dz * s * d * 0.35, f[3], f[4]];
       S.loft(hx, d + 1.6, 0.8, [[y0 + tall, 0.86, PALE], [y0 + tall * 0.86, 0.95, PALE], [y0 + tall * 0.66, 1, GLASS, TINT], [y0 + tall * 0.3, 1, TINT], [y0, 0.97, DARK]]);
       S.m = f;
-      S.box(hx + 2.6, 1.3 - deep / 2, 1.5, 1.3, 1.3 + deep / 2, 1.6, PALE).box(hx + 2.6, 1.65, 1.5, 1.33, 0.42, 1.2, GLASS).box(hx + 2.6, 2.7, 1.5, 1.6, 0.1, 1.9, TINT);
+      S.box(hx + 2.6, 1.3 - deep / 2, 1.5, 1.3, 1.3 + deep / 2, 1.6, '#66503a').box(hx + 2.6, 2.7, 1.5, 1.6, 0.1, 1.9, '#4b5052');
     }
   });
   return S.geometry(P.tint);
@@ -280,7 +330,7 @@ export class Lifts {
   // room for n more of a shape in its instanced mesh, made or grown as needed
   set(name) {
     let s = this.sets.get(name); if (s) return s;
-    const far = name.endsWith('far'), kind = name.split(' ')[0], geo = (kind === 'rider' ? sitter(far) : name.endsWith('wheels') ? wheels(kind) : carrier(kind, far)).geometry();
+    const far = name.endsWith('far'), kind = name.split(' ')[0], geo = (kind === 'rider' ? sitter(far) : name.endsWith('wheels') ? wheels(kind) : name.endsWith('above') ? above(kind) : name.endsWith('floor') ? floor(kind) : name.endsWith('landing') ? floor(kind, true) : carrier(kind, far)).geometry();
     s = { geo, mat: this[far ? 'farMat' : 'nearMat'] ||= carrierMaterial(far), im: null, cap: 0, n: 0 }; this.sets.set(name, s); this.grow(s, far ? 256 : 24); return s;
   }
   grow(s, cap) {
@@ -354,6 +404,7 @@ export class Lifts {
     for (const P of this.lines.values()) {
       const mine = this.me && this.me.P === P ? this.me.slot : -1, on = this.seat(P, dt);
       if (Math.hypot(P.c[0] - x, P.c[1] - z) - P.c[2] > LIFT.FAR) continue;
+      for (const i of [0, P.towers.length - 1]) { const t = P.towers[i], s = i ? -1 : 1; if (Math.hypot(t.x - x, t.z - z) < LIFT.STATION) { this.put(`${P.kind} above`, t.x, t.y, t.z, t.dx * s, t.dz * s, P.color); this.put(`${P.kind} ${i ? 'landing' : 'floor'}`, t.x, t.g, t.z, t.dx * s, t.dz * s, P.color); } }
       for (let i = 1; i < P.towers.length - 1; i++) { const t = P.towers[i]; if (Math.hypot(t.x - x, t.z - z) < LIFT.WHEELS) this.put(`${P.kind} wheels`, t.x, t.y, t.z, t.dx, t.dz, P.color, t.tip); }
       const L = P.loop, gap = L.len / P.n, off = P.off, first = Math.floor(off / gap); let from = 0;
       for (let i = 0; i < P.n; i++) {

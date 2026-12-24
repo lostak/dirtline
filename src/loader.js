@@ -9,6 +9,7 @@ import { paintCards } from './farpaint.js';
 import { paintTar } from './tarpaint.js';
 import { paintRibs } from './ribs-paint.js';
 import { paintFloor } from './floor-paint.js';
+import { paintCoats, paintBays } from './facade-paint.js';
 import { foliageLevels } from './foliage-paint.js';
 import { decodePng } from './png.js';
 import { loadHeights } from './heights.js';
@@ -127,6 +128,7 @@ async function mainThread(job) {
   if (job.kind === 'cards') return { ok: true, px: paintCards() };
   if (job.kind === 'leaves') return { ok: true, levels: foliageLevels(job.pines, null, job.desert) };
   if (job.kind === 'floor') return { ok: true, px: paintFloor() };
+  if (job.kind === 'facades') return { ok: true, coats: paintCoats(), bays: paintBays() };
   if (job.kind === 'ribs') return { ok: true, px: paintRibs() };
   if (job.kind === 'tar') return { ok: true, px: paintTar() };
   if (job.kind === 'height') {

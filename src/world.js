@@ -23,7 +23,8 @@ import { creekMaterial } from './creek.js';
 import { BASIN, digTile } from './basin.js';
 import { SLAB, SLAB_U, SLAB_HUE, SLAB_PARS, SLAB_MAP, SLAB_TRAIL, setSlabs, slabsAt, slabAt, bedrock } from './slab.js';
 import { Water, WATER, waterFromTile, tilesAround as waterTiles, SEA_GLSL } from './water.js';
-import { Buildings, buildingsFromTile } from './buildings.js';
+import { Buildings, buildingsFromTile, growFacades } from './buildings.js';
+import { placeAt } from './house-style.js';
 import { Bridges, planBridges, inTheWay, onRoads, BRIDGE, parts, timberMesh, bridgeMaterial } from './bridges.js';
 import { Lifts, isStation } from './lifts.js';
 import { FirstLook, LOOK } from './firstlook.js';
@@ -554,7 +555,7 @@ export class World {
     this.firstLook = new FirstLook((z, x, y, wanted) => this.loadLook(z, x, y, wanted), (t, tex) => { const m = t.mesh.material, old = m.map; m.map = tex; if (old !== placeholder) old.dispose(); });
     this.stats = { tiles: 0, trees: 0 };
     this.detail = null;
-    this.water = new Water(this.root, (u) => creekMaterial({ ...u, detail: detailTexture(), sward: swardTexture() })); this.buildings = new Buildings(this.root); this.bridges = new Bridges(this.root); this.roads = new Roads(this.root); this.roads.dirtAt = (x, z) => this.trailDirt(x, z); this.waterEpoch = -1;
+    this.water = new Water(this.root, (u) => creekMaterial({ ...u, detail: detailTexture(), sward: swardTexture() })); this.buildings = new Buildings(this.root, frame ? placeAt(frame.lat0, frame.lon0) : null); this.bridges = new Bridges(this.root); this.roads = new Roads(this.root); this.roads.dirtAt = (x, z) => this.trailDirt(x, z); this.waterEpoch = -1;
     this.terrain.bridges = this.bridges;
     this.terrain.ice = (x, z) => { if (!(WET[3] > ICE.BEARS)) return null; const l = this.water.lakeAt(x, z); return l && l.level + WATER.LIFT; };
     this.toDig = new Set(); this.dugTiles = new Set();
@@ -888,6 +889,7 @@ export class World {
     if (this.toDig.size) { /* next frame */ } else if (this.buildings.queue.length) this.buildings.build(g, BUILD_MS);
     else if (this.bridges.dirty) this.bridges.build(this.baseOrNull ||= (wx, wz) => (this.terrain.has(wx, wz) ? this.terrain.base(wx, wz) : null), g, BUILD_MS);
     else if (this.roads.dirty) this.roads.build(g, BUILD_MS);
+    else this.buildings.dress.update(x, z, 1.5);
     this.roads.update(x, z);
     (this.focus ||= { x: 0, z: 0 }).x = x; this.focus.z = z;
     let ranDress = false;
@@ -1735,7 +1737,7 @@ export class World {
   setHouses() {
     if (!this.houses) return;
     const keep = this.houses.filter((b) => !isStation(this.lifts, b.outer)), key = keep.map((b) => b.id).join(); if (key === this.houseKey) return;
-    this.houseKey = key; this.buildings.set(keep); this.waterEpoch = -1;
+    this.houseKey = key; this.buildings.set(keep); this.waterEpoch = -1; if (keep.length) growFacades(this.loader, (fn) => this.upload(UPLOAD.image(1), fn));
   }
 
   // ---- lifts (src/lifts.js) ----

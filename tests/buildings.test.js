@@ -3,11 +3,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
-import { buildingsFromTile, buildingMesh, Buildings, BUILDING, offsetRing, rectOf, seesAll, facadeMaterial, minRect, convex } from '../src/buildings.js';
+import { buildingsFromTile, buildingMesh, Buildings, BUILDING, offsetRing, rectOf, seesAll, facadeMaterial, minRect, convex, mesh, guessHeight, facadeGeometry, LIT } from '../src/buildings.js';
+import { placeAt } from '../src/house-style.js';
 import { ringArea } from '../src/water.js';
 import { makeFrame, lonToPx, latToPx } from '../src/geo.js';
 
 const sq = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]];
+const ALPS = placeAt(46.5, 10.1), WEST = placeAt(50.1, -122.9);
 const tri = (pos, k) => { const a = new THREE.Vector3(pos[k], pos[k + 1], pos[k + 2]), b = new THREE.Vector3(pos[k + 3], pos[k + 4], pos[k + 5]), c = new THREE.Vector3(pos[k + 6], pos[k + 7], pos[k + 8]); return { a, b, c, n: b.clone().sub(a).cross(c.clone().sub(a)), m: a.clone().add(b).add(c).divideScalar(3) }; };
 
 test('buildingsFromTile: heights, defaults, tiny sheds and lifted parts out, each building once', () => {
@@ -17,102 +19,97 @@ test('buildingsFromTile: heights, defaults, tiny sheds and lifted parts out, eac
     { type: 3, tags: { render_height: 14 }, geom: [sq(100, 100, 140, 140)] },            // ~15 m square lodge
     { type: 3, tags: { colour: 'Brown' }, geom: [sq(300, 300, 330, 320)] },                 // no height: default
     { type: 3, tags: {}, geom: [sq(500, 500, 504, 504)] },                                // 1.5 m shed: out
+    { type: 3, tags: { render_height: 5 }, geom: [sq(900, 900, 930, 920)] },              // what the map says where nobody knows
     { type: 3, tags: { render_height: 9, render_min_height: 5 }, geom: [sq(700, 700, 760, 760)] }, // walkway
     { type: 3, tags: {}, geom: [sq(-30, 200, 20, 240)] },                                 // starts in the buffer: neighbour's
   ] } };
   const b = buildingsFromTile(layers, z, tx, ty, frame);
-  assert.equal(b.length, 2);
-  assert.equal(b[0].h, 14); assert.equal(b[1].h, BUILDING.DEFAULT_H); assert.equal(b[1].colour, 'brown'); assert.equal(b[0].colour, null);
+  assert.equal(b.length, 3); assert.deepEqual(b.map((q) => q.known), [true, false, false]);
+  assert.equal(b[0].h, 14); for (const q of b.slice(1)) assert.equal(q.h, guessHeight(q.id, Math.abs(ringArea(q.outer)))); assert.equal(b[1].colour, 'brown'); assert.equal(b[0].colour, null);
   const m = 40075016.7 * Math.cos(lat * Math.PI / 180) / 2 ** z / 4096;               // metres per tile unit
   assert.ok(Math.abs(Math.abs(ringArea(b[0].outer)) / (40 * m) ** 2 - 1) < 0.02, 'footprint area in m²');
 });
 
 const inRing = (r, x, z) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const [xi, zi] = r[i], [xj, zj] = r[j]; if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) c = !c; } return c; };
-// checks shared by every roof kind: walls face out and stay between the sunk base and the wall top, roofs face
-// the sky, colours and facade data line up with the vertices; returns the roof's horizontal area and top
-function check(b, base, kind) {
-  const pos = [], col = [], fac = [];
-  assert.equal(buildingMesh(b, base, pos, col, undefined, fac), kind);
-  assert.equal(pos.length, col.length); assert.equal(fac.length, pos.length / 3 * 4);
-  let roofArea = 0, walls = 0, maxY = -Infinity, wallTop = -Infinity;
-  for (let k = 0; k < pos.length; k += 9) {
-    const t = tri(pos, k); maxY = Math.max(maxY, t.a.y, t.b.y, t.c.y);
-    const f = fac.slice(k / 9 * 12, k / 9 * 12 + 12);
-    if (Math.abs(t.n.y) < 1e-9) {
-      walls++;
-      const nn = t.n.clone().normalize();
-      assert.equal(inRing(b.outer, t.m.x + nn.x * 0.05, t.m.z + nn.z * 0.05), false, 'wall faces out');
+const house = (o) => ({ holes: [], known: true, colour: null, ...o });
+// checks shared by every roof kind: walls face out and stay between the sunk base and the roof, roofs face the sky, what the shader
+// is told lines up with the corners. Returns the walls' and the roof's area seen from the side and from above, and the top
+function check(b, base, place = WEST) {
+  const M = mesh(), kind = buildingMesh(b, base, M, place), n = M.pos.length / 3, r = { kind, M, roofs: 0, walls: 0, maxY: -Infinity, eave: Infinity, S: b.style };
+  for (const k of ['col', 'acc', 'fac', 'sty', 'win']) assert.equal(M[k].length, n * 4, k);
+  for (const k of ['col', 'acc', 'sty', 'win']) for (const v of M[k]) assert.ok(Number.isInteger(v) && v >= 0 && v <= 255, `${k} ${v} fits a byte`);
+  for (let k = 0; k < M.pos.length; k += 9) {
+    const t = tri(M.pos, k), o = k / 3 * 4, f = M.fac.slice(o, o + 12), up = t.n.clone().normalize().y; r.maxY = Math.max(r.maxY, t.a.y, t.b.y, t.c.y);
+    if (Math.abs(up) < 1e-6) {
+      r.walls += t.n.length() / 2; const q = t.n.clone().normalize(); assert.equal(inRing(b.outer, t.m.x + q.x * 0.05, t.m.z + q.z * 0.05), false, 'wall faces out'); assert.equal(inRing(b.outer, t.m.x - q.x * 0.05, t.m.z - q.z * 0.05), true);
       assert.ok(Math.min(t.a.y, t.b.y, t.c.y) >= base - BUILDING.SINK - 1e-9);
-      if (Math.abs(t.a.y - t.b.y) > 1 || Math.abs(t.b.y - t.c.y) > 1) wallTop = Math.max(wallTop, Math.min(Math.max(t.a.y, t.b.y), Math.max(t.b.y, t.c.y)));
-      assert.ok(f[3] > 0 && f[7] > 0 && f[11] > 0, 'facade data on walls');
-      for (let j = 0; j < 12; j += 4) { assert.ok(Math.abs(f[j]) <= f[j + 3] + 1e-9, 'along-wall within the wall'); assert.equal(f[j + 2], b.h); }
-      for (const [v, j] of [[t.a, 0], [t.b, 4], [t.c, 8]]) assert.ok(Math.abs(v.y - base - f[j + 1]) < 1e-6, 'height above base');
-    } else {
-      assert.ok(t.n.y > 0, 'roof faces the sky'); roofArea += t.n.y / 2;
-      assert.ok(f[3] === 0 && f[7] === 0 && f[11] === 0, 'no windows on roofs');
-    }
+      const gable = f[3] < 0 || t.a.y >= b.top - 1e-9 && t.b.y >= b.top - 1e-9; for (const [v, j] of [[t.a, 0], [t.b, 4], [t.c, 8]]) assert.ok(Math.abs(v.y - (gable ? b.top : base) - f[j + 1]) < 1e-6, 'metres up');
+      assert.ok(Math.abs(Math.hypot(t.b.x - t.a.x, t.b.z - t.a.z) - Math.abs(f[4] - f[0])) < 1e-6, 'metres along');
+    } else { assert.ok(up > 0, 'roof faces the sky'); r.roofs += t.n.y / 2; r.eave = Math.min(r.eave, t.a.y, t.b.y, t.c.y); assert.equal(M.win[o + 3], 0, 'no windows on roofs'); assert.equal(M.col[o + 3], 0); }
   }
-  return { walls, roofArea, maxY, wallTop };
+  return r;
 }
 
-test('buildingMesh: chalets get gable or hip roofs with eaves, sized from the footprint', () => {
-  const w = 10, d = 8, h = 6, base = 100, O = BUILDING.EAVE, seen = new Set();
-  for (let id = 1; id < 40; id++) for (const outer of [[[0, 0], [w, 0], [w, d], [0, d]], [[0, 0], [0, d], [w, d], [w, 0]]]) {
-    const pos = [], col = []; const k = buildingMesh({ outer, h, id }, base, pos, col);
-    seen.add(k);
-    const r = check({ outer, h, id }, base, k);
-    const pitch = k === 'gable' ? BUILDING.GABLE_PITCH : BUILDING.PITCH;
-    assert.ok(Math.abs(r.roofArea - (w + 2 * O) * (d + 2 * O)) < 1e-6, `${k} roof covers the walls and the eaves: ${r.roofArea}`);
-    assert.ok(Math.abs(r.maxY - (base + h + d / 2 * pitch)) < 1e-9, `${k} ridge at half the width x pitch: ${r.maxY}`);
-    assert.equal(r.walls, k === 'gable' ? 10 : 8, 'four walls (+ two gable ends)');
-    // eaves: the roof plane meets the wall line exactly at the roofline
-    let eave = Infinity; for (let i = pos.length - (k === 'gable' ? 36 : 54); i < pos.length; i += 3) eave = Math.min(eave, pos[i + 1]);
-    assert.ok(Math.abs(eave - (base + h - O * pitch)) < 1e-9, `${k} eave ${eave}`);
+test('houses get gable or hip roofs, sized from the footprint, the eaves and the pitch of the place', () => {
+  const w = 10, d = 8, h = 6, base = 100, seen = new Set();
+  for (const place of [ALPS, WEST, placeAt(57, -5), placeAt(44.2, 8.3)]) for (let id = 1; id < 30; id++) for (const outer of [[[0, 0], [w, 0], [w, d], [0, d]], [[0, 0], [0, d], [w, d], [w, 0]]]) {
+    const b = house({ outer, h, id, known: false }), r = check(b, base, place), { eave: O, pitch: p } = r.S, along = r.kind === 'gable' ? O * 0.8 : O; seen.add(r.kind);
+    assert.ok(Math.abs(r.roofs - (w + 2 * along) * (d + 2 * O)) < 1e-6, `${r.kind} roof covers the walls and the eaves: ${r.roofs}`);
+    assert.ok(Math.abs(b.top - base - h) < 1e-9 && Math.abs(r.maxY - (b.top + d / 2 * p)) < 1e-9, `${r.kind} ridge at half the width x pitch: ${r.maxY}`); assert.equal(b.roofY, r.maxY);
+    assert.ok(Math.abs(r.eave - (b.top - O * p)) < 1e-9, `the roof meets the wall line at the wall's top: ${r.eave}`);
+    assert.ok(Math.abs(r.walls - (2 * (w + d) * (h + BUILDING.SINK) + (r.kind === 'gable' ? d * d / 2 * p : 0))) < 1e-6, 'four walls (and two gable ends), nothing twice');
   }
   assert.deepEqual([...seen].sort(), ['gable', 'hip'], 'both roof styles appear');
 });
 
-test('buildingMesh: odd small shapes get a pyramid roof, big halls a flat roof behind a parapet', () => {
-  const bay = [[0, 0], [10, 0], [12, 4], [10, 8], [0, 8]];                        // bay front: 92% of its rectangle
-  assert.ok(['gable', 'hip'].includes(buildingMesh({ outer: bay, h: 6, id: 3 }, 0, [], [])), 'roofed as its rectangle');
-  const hex = Array.from({ length: 6 }, (_, i) => [6 * Math.cos(i * Math.PI / 3), 6 * Math.sin(i * Math.PI / 3)]);   // 94 m², 75% of its rectangle
-  for (const outer of [hex, [...hex].reverse()]) {
-    const r = check({ outer, h: 6, id: 3 }, 50, 'pyramid');
-    assert.ok(Math.abs(r.roofArea - Math.abs(ringArea(offsetRing(outer, BUILDING.EAVE)))) < 1e-6, `pyramid roof ${r.roofArea}`);
-    assert.equal(r.walls, 12);
+test('a height from the map is the whole house, roof and all; on a slope the uphill side still stands a storey out of the ground', () => {
+  const outer = [[0, 0], [12, 0], [12, 9], [0, 9]];
+  for (let id = 1; id < 30; id++) { const b = house({ outer, h: 9, id }), r = check(b, 0, ALPS); assert.ok(r.maxY > 7.5 && r.maxY < 10.2, `9 m on the map, ${r.maxY.toFixed(1)} m here`); }
+  const b = house({ outer, h: 3, id: 5 }), M = mesh(); buildingMesh(b, 100, M, WEST, [100, 100, 104, 104]); assert.ok(b.top >= 104 + 2.3 - 1e-9);
+  assert.deepEqual(b.front.map((p) => p[1]), [0, 0], 'the door is on the side where the ground is low');
+});
+
+test('L, T and cross shaped houses: a roof to each wing, that cross, over all of the house and no hole into it', () => {
+  const L = [[0, 0], [14, 0], [14, 6], [6, 6], [6, 14], [0, 14]], T = [[0, 0], [16, 0], [16, 6], [11, 6], [11, 13], [5, 13], [5, 6], [0, 6]], cross = [[4, 0], [8, 0], [8, 4], [12, 4], [12, 8], [8, 8], [8, 12], [4, 12], [4, 8], [0, 8], [0, 4], [4, 4]];
+  assert.equal(seesAll(L), false); assert.equal(seesAll(cross), true); assert.equal(convex(L), false); assert.equal(convex(cross), false); const a = 0.4, turned = L.map(([x, z]) => [x * Math.cos(a) - z * Math.sin(a), x * Math.sin(a) + z * Math.cos(a)]);
+  for (const outer of [L, [...L].reverse(), turned, T, cross]) for (let id = 1; id < 8; id++) {
+    const b = house({ outer, h: 6, id }), r = check(b, 50, ALPS); assert.ok(r.kind === 'gable' || r.kind === 'hip'); assert.equal(b.wings.length, 2, 'two wings');
+    // seen from above, every spot of the house lies under a roof that is above its walls' top (or the ceiling just under it)
+    const roofs = []; for (let k = 0; k < r.M.pos.length; k += 9) { const t = tri(r.M.pos, k); if (t.n.y > 1e-6) roofs.push(t); }
+    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const [x, z] of outer) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+    for (let x = x0 + 0.23; x < x1; x += 0.7) for (let z = z0 + 0.31; z < z1; z += 0.7) {
+      if (!inRing(outer, x, z)) continue; let y = -1; for (const t of roofs) if (inRing([[t.a.x, t.a.z], [t.b.x, t.b.z], [t.c.x, t.c.z]], x, z)) y = Math.max(y, t.a.y - ((x - t.a.x) * t.n.x + (z - t.a.z) * t.n.z) / t.n.y);
+      assert.ok(y > b.top - 0.06, `a roof over ${x.toFixed(1)}, ${z.toFixed(1)}: ${y}`);
+    }
   }
-  // an L-shaped house: a roof fanned from its middle would fold over itself, so it is flat
-  const L = [[0, 0], [12, 0], [12, 5], [5, 5], [5, 12], [0, 12]];
-  assert.equal(seesAll(L), false); assert.equal(seesAll(bay), true); assert.equal(convex(L), false); assert.equal(convex(bay), true);
-  const l = check({ outer: L, h: 6, id: 3 }, 50, 'flat');
-  assert.ok(Math.abs(l.roofArea - 95) < 1e-6, `L roof ${l.roofArea}`);
-  // star-shaped but not convex (a cross): its eaves could fold, so flat too
-  const cross = [[4, 0], [8, 0], [8, 4], [12, 4], [12, 8], [8, 8], [8, 12], [4, 12], [4, 8], [0, 8], [0, 4], [4, 4]];
-  assert.equal(seesAll(cross), true); assert.equal(convex(cross), false);
-  check({ outer: cross, h: 6, id: 3 }, 50, 'flat');
-  const hall = [[0, 0], [40, 0], [40, 25], [0, 25]];
-  const r = check({ outer: hall, h: 15, id: 4 }, 0, 'flat');
-  assert.ok(Math.abs(r.roofArea - 1000) < 1e-6, 'flat roof = footprint');
-  assert.ok(Math.abs(r.maxY - (15 + BUILDING.PARAPET)) < 1e-9, 'parapet above the roof');
-  const big = check({ outer: [[0, 0], [30, 0], [30, 25], [0, 25]], h: 8, id: 5 }, 0, 'flat');  // 750 m²: too big to pitch
-  assert.ok(big.roofArea > 0);
+});
+
+test('round and big ones: a pyramid roof on small odd shapes, a flat one behind a parapet on halls and towers', () => {
+  const hex = Array.from({ length: 6 }, (_, i) => [6 * Math.cos(i * Math.PI / 3), 6 * Math.sin(i * Math.PI / 3)]);   // 94 m2
+  for (const outer of [hex, [...hex].reverse()]) { const r = check(house({ outer, h: 6, id: 3 }), 50); assert.equal(r.kind, 'pyramid'); assert.ok(Math.abs(r.roofs - Math.abs(ringArea(offsetRing(outer, r.S.eave)))) < 1e-6, `pyramid roof ${r.roofs}`); }
+  const hall = check(house({ outer: [[0, 0], [50, 0], [50, 40], [0, 40]], h: 9, id: 4 }), 0); assert.equal(hall.kind, 'flat'); assert.ok(Math.abs(hall.roofs - 2000) < 1e-6, 'flat roof = footprint'); assert.ok(Math.abs(hall.maxY - (9 + BUILDING.PARAPET)) < 1e-9, 'parapet above the roof');
+  assert.equal(check(house({ outer: [[0, 0], [20, 0], [20, 15], [0, 15]], h: 40, id: 4 }), 0).kind, 'flat', 'nor a pitched roof on a tower');
 });
 
 test('notched house: pitched roof over its smallest rectangle, roof faces never overlap', () => {
-  // 12 x 8 with a 2 x 1 entry notch: fills 97.9% of its rectangle
-  const N = [[0, 0], [5, 0], [5, 1], [7, 1], [7, 0], [12, 0], [12, 8], [0, 8]];
-  const m = minRect(N);
+  const N = [[0, 0], [5, 0], [5, 1], [7, 1], [7, 0], [12, 0], [12, 8], [0, 8]], m = minRect(N);   // fills 97.9% of its rectangle
   assert.ok(Math.abs(m.area - 96) < 1e-9 && Math.abs(m.hl - 6) < 1e-9 && Math.abs(m.hw - 4) < 1e-9);
-  for (let id = 1; id < 12; id++) {
-    const pos = [], col = [], k = buildingMesh({ outer: N, h: 6, id }, 0, pos, col);
-    assert.ok(k === 'gable' || k === 'hip', k);
-    const r = check({ outer: N, h: 6, id }, 0, k);
-    assert.ok(Math.abs(r.roofArea - (12 + 2 * BUILDING.EAVE) * (8 + 2 * BUILDING.EAVE)) < 1e-6, `roof area = rectangle + eaves exactly (no overlaps): ${r.roofArea}`);
+  for (let id = 1; id < 12; id++) { const b = house({ outer: N, h: 6, id }), M = mesh(), k = buildingMesh(b, 0, M, WEST); assert.ok(k === 'gable' || k === 'hip', k); assert.equal(b.wings.length, 1); let a = 0; for (let i = 0; i < M.pos.length; i += 9) a += Math.max(0, tri(M.pos, i).n.y / 2); assert.ok(Math.abs(a - (12 + 2 * b.style.eave * (k === 'gable' ? 0.8 : 1)) * (8 + 2 * b.style.eave)) < 1e-6, `rectangle + eaves exactly: ${a}`); }
+});
+
+test('windows: each wall is shared out evenly, none runs over a corner, one door to a house, in its front', () => {
+  for (let id = 1; id < 60; id++) for (const [w, d] of [[7, 6], [10, 8], [22, 11], [31, 18]]) {
+    const outer = [[0, 0], [w, 0], [w, d], [0, d]], b = house({ outer, h: 6, id, known: false }), M = mesh(); buildingMesh(b, 0, M, ALPS); const doors = new Set();
+    for (let v = 0; v < M.pos.length / 3; v++) { const n = M.win[v * 4 + 3], k = M.fac[v * 4 + 2], door = M.win[v * 4]; if (!n || M.fac[v * 4 + 3] < 0) continue; const len = Math.max(...[0, 1, 2].map((q) => Math.abs(M.fac[(v - v % 3 + q) * 4]))) * 2; assert.ok(n / k <= len - 2 * BUILDING.EDGE + 1.2, `${n} windows ${(n / k).toFixed(1)} m on ${len} m`); assert.ok(1 / k >= BUILDING.BAY[0] - 1e-9 && 1 / k <= BUILDING.BAY[1] + 1e-9); if (door < 255) { assert.ok(door < n); const y = M.pos[v * 3 + 2], x = M.pos[v * 3]; doors.add(`${door}`); assert.ok(b.front.some((p) => Math.abs(p[0] - x) + Math.abs(p[1] - y) < 1e-9)); } }
+    assert.equal(doors.size, 1, 'one door');
   }
-  // a footprint filling < FILL of its rectangle is not roofed as one
-  const T = [[0, 0], [12, 0], [12, 3], [8, 3], [8, 8], [4, 8], [4, 3], [0, 3]];
-  assert.ok(Math.abs(ringArea(T)) / minRect(T).area < BUILDING.FILL);
-  assert.equal(buildingMesh({ outer: T, h: 6, id: 1 }, 0, [], []), 'flat');
+});
+
+test('the mesh handed to the GPU: the same corners, normals and colours, 48 bytes each', () => {
+  const b = house({ outer: [[0, 0], [10, 0], [10, 8], [0, 8]], h: 6, id: 3 }), M = mesh(); buildingMesh(b, 0, M, WEST); const g = facadeGeometry(M), n = M.pos.length / 3; let bytes = 0;
+  for (const k in g.attributes) { const a = g.attributes[k]; assert.equal(a.count, n, k); bytes += a.array.BYTES_PER_ELEMENT * a.itemSize; } assert.equal(bytes, 48);
+  for (let i = 0; i < n; i += 3) { const t = tri(M.pos, i * 3).n.normalize(); assert.ok(Math.abs(g.attributes.normal.getX(i) - t.x) < 0.02 && Math.abs(g.attributes.normal.getY(i) - t.y) < 0.02); }
+  for (let i = 0; i < M.sty.length; i++) assert.equal(g.attributes.sty.array[i], M.sty[i]);
 });
 
 test('offsetRing and rectOf: eaves push every wall out by the same distance; rectangles found by their corners', () => {
@@ -145,10 +142,10 @@ test('Buildings: sits on the lowest ground under it, waits for ground, inside() 
   B.dispose(); assert.equal(root.children.length, 0);
 });
 
-test('Buildings: big villages are built a slice per frame within the budget, each 2 km chunk its own mesh', () => {
+test('Buildings: big villages are built a slice per frame within the budget, each 1 km chunk its own mesh', () => {
   const root = new THREE.Group(), B = new Buildings(root), list = [];
-  for (let i = 0; i < 60; i++) for (let j = 0; j < 60; j++) list.push({ outer: [[i * 30 + 1500, j * 30], [i * 30 + 1510, j * 30], [i * 30 + 1510, j * 30 + 8], [i * 30 + 1500, j * 30 + 8]], holes: [], h: 6, id: i * 100 + j });
-  B.set(list);                                                                    // 1.8 km square across x = 2048: 2 chunks
+  for (let i = 0; i < 60; i++) for (let j = 0; j < 60; j++) list.push({ outer: [[i * 15 + 600, j * 15], [i * 15 + 610, j * 15], [i * 15 + 610, j * 15 + 8], [i * 15 + 600, j * 15 + 8]], holes: [], h: 6, id: i * 100 + j });
+  B.set(list);                                                                    // 900 m square across x = 1024: 2 chunks
   assert.equal(B.chunks.size, 2); assert.equal(B.pending, 3600);
   B.build(() => 0, 0);                                                            // zero budget: 16 buildings, no mesh yet
   assert.equal(root.children.length, 0); assert.equal(B.queue[0].work.i, 16); assert.ok(B.dirty);
@@ -165,12 +162,13 @@ test('Buildings: big villages are built a slice per frame within the budget, eac
   B.build(() => 0); assert.equal(B.count, 10);
 });
 
-test('facadeMaterial: every shader hook lands in three.js Lambert (windows, siding, sky in the glass)', () => {
-  const m = facadeMaterial(), sh = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader };
+test('facadeMaterial: every shader hook lands in three.js Lambert (coats, windows, sky in the glass)', () => {
+  const m = facadeMaterial(), L = THREE.ShaderLib.lambert, sh = { uniforms: {}, vertexShader: L.vertexShader, fragmentShader: L.fragmentShader };
   m.onBeforeCompile(sh);
-  assert.match(sh.vertexShader, /attribute vec4 fac;[\s\S]*vFac = fac;/);
-  assert.match(sh.fragmentShader, /varying vec4 vFac;[\s\S]*uniform float uLit;[\s\S]*float bWin = 0\.0, lamp = 0\.0;[\s\S]*totalEmissiveRadiance \+= vec3\(0\.1, 0\.13, 0\.17\) \* bWin[\s\S]*vec3\(1\.0, 0\.56, 0\.22\) \* lamp/);
-  assert.equal(m.side, THREE.DoubleSide, 'eaves seen from below');
+  assert.match(sh.vertexShader, /attribute vec4 fac, col, acc, sty, win;[\s\S]*vFac = fac;/);
+  for (const q of [/uniform mediump sampler2DArray coatMap, bayMap;/, /texture\(coatMap/, /texture\(bayMap/, /diffuseColor\.rgb = wall;/, /totalEmissiveRadiance \+= vec3\(1\.0, 0\.56, 0\.22\) \* lamp/, /outgoingLight \+= bGlass/]) assert.match(sh.fragmentShader, q);
+  assert.ok(!/\bsin\(/.test(sh.fragmentShader.slice(sh.fragmentShader.indexOf('vec2 coat'), sh.fragmentShader.indexOf('diffuseColor.rgb = wall')).replace(/\/\/.*/g, '')), 'no sin() hashes');
+  assert.equal(m.side, THREE.FrontSide, 'every piece is wound to look outwards: the far walls of a house are not painted');
 });
 
 test('lit windows: none by day, some at golden hour or under cloud, about half at dusk; the facade reads the shared light', async () => {
@@ -178,13 +176,13 @@ test('lit windows: none by day, some at golden hour or under cloud, about half a
   const m = facadeMaterial(), sh = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader };
   m.onBeforeCompile(sh);
   assert.equal(sh.uniforms.uLit, windowLight, 'one shared uniform: a light change reaches every facade at once');
-  // the share of windows lit is step(rnd, 0.55 * uLit) over a uniform hash: check that share in JS
   // the shader's hash, in JS (float32 like the GPU), over a wall's worth of windows on many walls
   const f = Math.fround, fr = (x) => f(x - Math.floor(x));
-  const hash = (cx, cy) => { let a = fr(f(cx * 0.1031)), b = fr(f(cy * 0.1031)), c = fr(f(cx * 0.1031)); const d = f(a * f(b + 33.33) + b * f(c + 33.33) + c * f(a + 33.33)); a = f(a + d); b = f(b + d); c = f(c + d); return fr(f(f(a + b) * c)); };
-  const lit = (u) => { let n = 0, N = 0; for (let w = 0; w < 40; w++) for (let r = 0; r < 4; r++) for (let c = -6; c < 6; c++) { N++; if (hash(c + Math.floor(w * 7 * 1.73 + 0.5), r + Math.floor(w * 3.11 + 0.5)) < 0.55 * u) n++; } return n / N; };
+  const hash = (cx, cy, z) => { let a = fr(f(f(cx + z) * f(0.1031))), b = fr(f(f(cy + f(z * f(0.37))) * f(0.1031))), c = a; const d = f(a * f(b + 33.33) + b * f(c + 33.33) + c * f(a + 33.33)); a = f(a + d); b = f(b + d); c = f(c + d); return fr(f(f(a + b) * c)); };
+  const lit = (u) => { let n = 0, N = 0; for (let w = 0; w < 40; w++) for (let r = 0; r < 4; r++) for (let c = -6; c < 6; c++) { N++; if (hash(c + 6, r, w * 6 + 3) < LIT * u) n++; } return n / N; };
   assert.equal(lit(0), 0);
-  assert.ok(Math.abs(lit(1) - 0.55) < 0.04, `dusk: ${lit(1)}`);
+  assert.match(sh.fragmentShader, new RegExp(`step\\(${LIT.toFixed(2)} \\* uLit, rnd\\)`));
+  assert.ok(Math.abs(lit(1) - LIT) < 0.04, `dusk: ${lit(1)}`);
   assert.ok(lit(0.3) > 0.1 && lit(0.3) < 0.22);
   // the presets carry it, and setLight applies it
   assert.equal(typeof createScene, 'function');
@@ -198,7 +196,7 @@ test('Buildings: the camera sees walls and roofs as solid; a rider runs into wal
   B.build(() => 100);
   assert.equal(B.block(5, 103, 4), true, 'inside the walls');
   assert.equal(B.block(5, house.roofY - 0.1, 4), true, 'under the ridge');
-  assert.ok(house.roofY > 106 && house.roofY <= 106 + 4 * Math.max(BUILDING.PITCH, BUILDING.GABLE_PITCH) + 1e-9, `ridge ${house.roofY}`);
+  assert.ok(house.roofY > 106 && house.roofY <= 106 + 4 * house.style.pitch + 1e-9, `ridge ${house.roofY}`);
   assert.equal(B.block(5, house.roofY + 1, 4), false, 'above the roof');
   assert.equal(B.block(12, 103, 4), false, 'beside it');
   assert.equal(B.hit(5, 101, 4), true, 'rider at wall height');

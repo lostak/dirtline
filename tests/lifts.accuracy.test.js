@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
-import { LIFT, liftKind, planLift, ropeAt, liftBody, isStation, carrier, sitter, Lifts, rideSpeed, hang, LookRound, LOOK } from '../src/lifts.js';
+import { LIFT, liftKind, planLift, ropeAt, liftBody, isStation, carrier, sitter, Lifts, rideSpeed, hang, LookRound, LOOK, above, floor } from '../src/lifts.js';
 
 // a hillside with humps up to 5 m
 const hill = (x, z) => 900 - z * 0.25 + Math.sin(z / 23) * 2.5 + Math.cos(x / 17 + z / 41) * 2.5;
@@ -202,4 +202,21 @@ test('looking round: the view follows the finger, stays put while held, and swin
   L.drag(-300, 0); const y = L.yaw; for (let i = 0; i < 600; i++) L.tick(1 / 60); assert.equal(L.yaw, y, 'held'); L.held = false;
   for (let i = 0; i < 60; i++) L.tick(1 / 60); assert.equal(L.yaw, y, 'a moment'); let was = y; for (let i = 0; i < 400; i++) { L.tick(1 / 60); assert.ok(L.yaw <= was && was - L.yaw < 0.06, 'no jump'); was = L.yaw; } assert.ok(Math.abs(L.yaw) < 0.01 && Math.abs(L.pitch) < 0.01);
   L.drag(9000, 0); assert.ok(Math.abs(L.yaw) <= Math.PI, 'the short way back');
+});
+
+test('stations up close: drawn at both ends only near you, faces outwards, clear of the chairs that swing round the wheel', () => {
+  for (const kind of ['chair', 'cabin', 'car']) {
+    const K = LIFT[kind], h = K.half, reach = kind === 'car' ? 1.8 : 1.2;
+    for (const [S, y0] of [[above(kind), 0], [floor(kind), K.low], [floor(kind, true), K.low]]) {
+      assert.ok(S.pos.length / 9 < 1500, `${S.pos.length / 9} faces`); let low = 0;
+      for (let k = 0; k < S.pos.length; k += 9) {
+        const [x, y, z] = [0, 1, 2].map((i) => (S.pos[k + i] + S.pos[k + 3 + i] + S.pos[k + 6 + i]) / 3), under = y - y0;   // metres from the rope
+        const from = z > 0 ? Math.abs(Math.abs(x) - h) : Math.abs(Math.hypot(x, z) - h); if (from < reach && under < -0.45 && under > -K.hang) low++;
+      }
+      assert.equal(low, 0, `${kind}: ${low} faces in the way of what hangs there`);
+    }
+  }
+  const root = new THREE.Group(), L = new Lifts(root), g = (x) => x * 0.2, P = L.add({ id: 7, type: 'chair_lift', pts: [{ x: 0, z: 0 }, { x: 900, z: 0 }], len: 900 }, g), n = (k) => (L.sets.get('chair ' + k) || { n: 0 }).n;
+  L.update(0.02, 0, 30); assert.deepEqual([n('above'), n('floor'), n('landing')], [1, 1, 0]); L.update(0.02, 450, 0); assert.equal(n('above') + n('floor') + n('landing'), 0); L.update(0.02, 880, 10); assert.deepEqual([n('above'), n('floor'), n('landing')], [1, 0, 1]);
+  const m = L.sets.get('chair above').im.instanceMatrix.array, t = P.towers[P.towers.length - 1]; assert.ok(Math.abs(m[12] - t.x) < 1e-3 && Math.abs(m[13] - t.y) < 1e-3 && m[8] < -0.99, 'at the rope, looking back down the line');
 });

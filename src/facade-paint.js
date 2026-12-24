@@ -1,0 +1,101 @@
+// What houses are covered with, painted in code once (no download) in the tile worker, for src/buildings.js to wear:
+//   coats  walls and roofs, each a tiling square of COAT.M metres. R: light (a half: as it is), G: how much of it is the other
+//          stuff there (mortar between stones and bricks, lichen on slates)
+//   bays   windows and doors, each in the piece of wall that belongs to it: one storey high, about 3 m wide. R: light (a half:
+//          as it is; on the wall round it, the shade the frame throws), G: glass, B: painted in the house's own second colour (shutters, door
+//          leaves) and not in its frames' colour, A: anything but wall
+// Both come as layers of one texture: a wall looks up one of each, so it can have any window without a branch.
+// (Kept apart from three.js: the worker runs it.)
+export const COAT = { N: 256, M: 2, PLASTER: 0, SIDING: 1, BOARDS: 2, STONE: 3, LOGS: 4, BRICK: 5, SLATE: 6, TILES: 7, SEAM: 8, IRON: 9, GRAVEL: 10, COUNT: 11 };
+export const BAY = { N: 256, W: 3, H: 2.8, SHUTTERS: 0, CASEMENT: 1, FRENCH: 2, PAIR: 3, PICTURE: 4, SASH: 5, SMALL: 6, DOOR: 7, GARAGE: 8, SHOP: 9, BARN: 10, COUNT: 11 };
+const hash = (i, k = 0) => { let h = (Math.imul(i, 374761393) + Math.imul(k, 668265263)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+const mod = (a, n) => ((a % n) + n) % n, clamp = (v) => (v < 0 ? 0 : v > 1 ? 1 : v), sm = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+// value noise on a torus: px, py lattice cells across
+function noise(u, v, px, py, seed) {
+  const x = u * px, y = v * py, xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi, sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy), at = (a, b) => hash(mod(a, px) + mod(b, py) * 997, seed);
+  return (at(xi, yi) * (1 - sx) + at(xi + 1, yi) * sx) * (1 - sy) + (at(xi, yi + 1) * (1 - sx) + at(xi + 1, yi + 1) * sx) * sy;
+}
+// A course of boards, slates or tiles: n to the square; f 0 (its lower edge) .. 1 (its upper), k which one. Light from above: each
+// laps over the one below it, so its lower edge stands out and the top of the next lies in its shade
+const COATS = {
+  [COAT.PLASTER]: (u, v) => [0.5 + 0.05 * (noise(u, v, 6, 6, 1) - 0.5) + 0.07 * (noise(u, v, 90, 90, 2) - 0.5) + 0.05 * (noise(u, v, 24, 24, 3) - 0.5), 0],
+  [COAT.SIDING]: (u, v) => { const n = 12, k = Math.floor(v * n), f = v * n - k, tone = 0.95 + 0.1 * hash(k, 4) + 0.06 * (noise(u, v, 5, 192, 5) - 0.5), end = Math.abs(mod(u - hash(k, 6), 1)) < 0.004 ? 0.75 : 1; return [0.5 * tone * end * (f < 0.1 ? 1.06 : f > 0.86 ? 0.62 + 0.3 * (1 - f) : 1), 0]; },
+  [COAT.BOARDS]: (u, v) => { const n = 14, k = Math.floor(u * n), f = u * n - k, tone = 0.82 + 0.36 * hash(k, 7) + 0.28 * (noise(u, v, 168, 5, 8) - 0.5), knot = hash(k, 9) < 0.5 ? sm(0.05, 0.02, Math.hypot(f - 0.5, (v - hash(k, 10)) * 9)) : 0; return [0.5 * tone * (f < 0.07 || f > 0.95 ? 0.42 : 1) * (1 - 0.4 * knot), 0]; },
+  [COAT.LOGS]: (u, v) => { const n = 8, k = Math.floor(v * n), f = v * n - k, tone = 0.86 + 0.28 * hash(k, 11) + 0.2 * (noise(u, v, 4, 128, 12) - 0.5), round = 0.45 + 0.75 * Math.sqrt(clamp(1 - (f * 2 - 1.12) ** 2)); return [0.5 * tone * round, f < 0.07 ? 0.7 : 0]; },
+  [COAT.BRICK]: (u, v) => { const n = 26, m = 9, k = Math.floor(v * n), f = v * n - k, x = u * m + (k & 1) * 0.5, j = Math.floor(x), g = x - j, mortar = f < 0.14 || g < 0.05 ? 1 : 0; return [0.5 * (mortar ? 0.92 : 0.78 + 0.44 * hash(k * 31 + mod(j, m), 13)) * (f > 0.88 ? 0.86 : 1), mortar]; },
+  [COAT.SLATE]: (u, v) => { const n = 14, m = 9, k = Math.floor(v * n), f = v * n - k, x = u * m + hash(k, 14) * 0.6 + (k & 1) * 0.5, j = Math.floor(x), g = x - j, t = 0.76 + 0.44 * hash(k * 57 + mod(j, m), 15) + 0.14 * (noise(u, v, 60, 60, 16) - 0.5); return [0.5 * t * (f < 0.12 ? 1.14 : f > 0.84 ? 0.5 : 1) * (g < 0.06 ? 0.66 : 1), 0.3 * sm(0.5, 0.95, noise(u, v, 14, 14, 17) * 0.6 + noise(u, v, 50, 50, 27) * 0.5)]; },
+  [COAT.TILES]: (u, v) => { const n = 7, m = 9, k = Math.floor(v * n), f = v * n - k, x = u * m, j = Math.floor(x), g = x - j, wave = 0.68 + 0.5 * Math.sin(Math.PI * g) ** 0.7, t = 0.8 + 0.38 * hash(k * 91 + mod(j, m), 18); return [0.5 * t * wave * (f < 0.1 ? 1.12 : f > 0.86 ? 0.55 : 1), 0.3 * sm(0.5, 0.95, noise(u, v, 12, 12, 19) * 0.6 + noise(u, v, 44, 44, 28) * 0.5)]; },
+  [COAT.SEAM]: (u, v) => { const n = 4, f = u * n - Math.floor(u * n), t = 0.97 + 0.06 * hash(Math.floor(u * n), 20) + 0.08 * (noise(u, v, 8, 3, 21) - 0.5); return [0.5 * t * (f < 0.05 ? 1.35 : f < 0.12 ? 0.6 : 1), 0]; },
+  [COAT.IRON]: (u, v) => { const lap = v < 0.012 ? 0.6 : 1; return [0.5 * lap * (0.98 + 0.26 * Math.sin(u * 26 * 2 * Math.PI) + 0.2 * (noise(u, v, 7, 5, 22) - 0.5)), 0.3 * sm(0.6, 1, noise(u, v, 9, 6, 23))]; },
+  [COAT.GRAVEL]: (u, v) => [0.5 * (0.8 + 0.4 * noise(u, v, 128, 128, 24)) * (0.94 + 0.12 * noise(u, v, 5, 5, 25)), 0.4 * noise(u, v, 7, 7, 26)],
+};
+// rubble: stones set close, each with a tone of its own, rounded, in mortar
+function paintStone(put, N) {
+  const n = 11, P = []; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) P.push([(x + 0.15 + 0.7 * hash(y * n + x, 31) + (y & 1) * 0.5) / n, (y + 0.2 + 0.6 * hash(y * n + x, 32)) / n]);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const u = (i + 0.5) / N, v = (j + 0.5) / N, cy = Math.floor(v * n), cx = Math.floor(u * n); let a = 9, b = 9, best = 0, up = 0;
+    for (let y = cy - 1; y <= cy + 1; y++) for (let x = cx - 2; x <= cx + 1; x++) {
+      const k = mod(y, n) * n + mod(x, n), dx = u - (P[k][0] + Math.floor(x / n)), dy = v - (P[k][1] + Math.floor(y / n)), d = Math.hypot(dx * 0.72, dy) * n; if (d < a) { b = a; a = d; best = k; up = dy * n; } else if (d < b) b = d;
+    }
+    const gap = b - a, mortar = sm(0.13, 0.05, gap); put(i, j, 0.5 * (mortar > 0.5 ? 0.8 : (0.7 + 0.55 * hash(best, 33)) * (0.86 + 0.3 * sm(0.05, 0.3, gap)) * (1 + 0.25 * up)) * (0.94 + 0.12 * noise(u, v, 80, 80, 34)), mortar);
+  }
+}
+export function* coatSteps(N = COAT.N) {
+  const px = new Uint8Array(N * N * 2 * COAT.COUNT), b = (v) => Math.round(clamp(v) * 255);
+  for (let l = 0; l < COAT.COUNT; l++) {
+    yield; const o = l * N * N * 2, put = (i, j, r, g) => { px[o + (j * N + i) * 2] = b(r); px[o + (j * N + i) * 2 + 1] = b(g); };
+    if (l === COAT.STONE) paintStone(put, N); else for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const [r, g] = COATS[l]((i + 0.5) / N, (j + 0.5) / N); put(i, j, r, g); }
+    // every coat averages a half: a wall keeps its colour
+    let s = 0; for (let i = 0; i < N * N; i++) s += px[o + i * 2]; const k = 127.5 / (s / N / N); for (let i = 0; i < N * N; i++) px[o + i * 2] = Math.min(255, Math.round(px[o + i * 2] * k));
+  }
+  return px;
+}
+
+// ---------- windows and doors: rectangles in metres, x from the middle of the bay, y up from its floor ----------
+const FRAME = 0, LEAF = 1;
+// one opening: glass between bars. w x h, y0 its foot; cols, rows of panes; f: the frame's width; bar: the bars'
+function opening(P, x, y0, w, h, cols, rows, { f = 0.08, bar = 0.035, trim = 0, sill = true, drawn = 0.3 } = {}) {
+  if (trim) P.box(x, y0 + h / 2, w + 2 * trim, h + 2 * trim, FRAME, 0.52);
+  P.shade(x, y0 + h / 2, w + 2 * trim, h + 2 * trim);
+  P.box(x, y0 + h / 2, w, h, FRAME, 0.5);
+  const iw = w - 2 * f, ih = h - 2 * f; P.glass(x, y0 + h / 2, iw, ih, drawn);
+  for (let c = 1; c < cols; c++) P.box(x - iw / 2 + iw * c / cols, y0 + h / 2, bar, ih, FRAME, 0.47);
+  for (let r = 1; r < rows; r++) P.box(x, y0 + f + ih * r / rows, iw, bar, FRAME, 0.47);
+  if (sill) P.box(x, y0 - trim - 0.04, w + 2 * trim + 0.14, 0.08, FRAME, 0.56);
+}
+const leaf = (P, x, y, w, h, slats) => { P.box(x, y, w, h, LEAF, 0.5); if (slats) for (let q = -h / 2 + 0.12; q < h / 2 - 0.08; q += 0.075) P.box(x, y + q, w - 0.12, 0.03, LEAF, 0.36); else P.box(x, y, w - 0.18, h - 0.2, LEAF, 0.45); };
+const BAYS = {
+  [BAY.SHUTTERS]: (P) => { opening(P, 0, 0.92, 1.0, 1.25, 2, 2); for (const s of [-1, 1]) leaf(P, s * 0.79, 1.545, 0.52, 1.3, true); },
+  [BAY.CASEMENT]: (P) => opening(P, 0, 0.9, 1.5, 1.3, 2, 1, { bar: 0.1, trim: 0.09 }),
+  [BAY.FRENCH]: (P) => opening(P, 0, 0.08, 1.7, 2.15, 2, 1, { bar: 0.13, sill: false, drawn: 0.5 }),
+  [BAY.PAIR]: (P) => { for (const s of [-1, 1]) opening(P, s * 0.5, 0.82, 0.84, 1.45, 1, 2, { f: 0.055, bar: 0.07, trim: 0.09 }); },
+  [BAY.PICTURE]: (P) => { opening(P, 0, 0.72, 2.3, 1.55, 1, 1, { f: 0.07, sill: true }); for (const s of [-1, 1]) P.box(s * 0.62, 1.495, 0.07, 1.42, FRAME, 0.47); },
+  [BAY.SASH]: (P) => opening(P, 0, 0.78, 1.0, 1.6, 2, 4, { f: 0.06, bar: 0.03, trim: 0.13 }),
+  [BAY.SMALL]: (P) => opening(P, 0, 1.25, 0.75, 0.7, 2, 1),
+  [BAY.DOOR]: (P) => { P.shade(0, 1.12, 1.3, 2.3); P.box(0, 1.14, 1.26, 2.28, FRAME, 0.52); P.box(0, 1.04, 1.0, 2.08, LEAF, 0.5); for (const y of [0.45, 1.05]) P.box(0, y, 0.7, 0.46, LEAF, 0.4); P.glass(0, 1.68, 0.66, 0.5, 0); P.box(0.38, 1.02, 0.05, 0.16, FRAME, 0.3); P.box(0.92, 1.95, 0.13, 0.24, FRAME, 0.2); P.box(0, 0.03, 1.6, 0.12, FRAME, 0.36); },
+  [BAY.GARAGE]: (P) => { P.shade(0, 1.12, 2.56, 2.26); P.box(0, 1.14, 2.6, 2.28, FRAME, 0.52); for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) { P.box(-0.9 + c * 0.6, 0.29 + r * 0.54, 0.59, 0.53, FRAME, 0.44); if (r === 3) P.glass(-0.9 + c * 0.6, 0.29 + r * 0.54, 0.44, 0.3, 0); else P.box(-0.9 + c * 0.6, 0.29 + r * 0.54, 0.44, 0.36, FRAME, 0.48); } },
+  [BAY.SHOP]: (P) => { P.shade(0, 1.4, 2.9, 2.6); P.box(0, 1.32, 2.84, 2.64, FRAME, 0.42); P.glass(-0.45, 1.25, 1.7, 1.8, 0); P.glass(0.93, 1.16, 0.8, 2.0, 0); P.box(0.93, 0.95, 0.8, 0.05, FRAME, 0.42); P.box(0, 2.42, 2.84, 0.42, LEAF, 0.5); P.box(0, 2.2, 2.84, 0.05, LEAF, 0.3); },
+  [BAY.BARN]: (P) => { P.shade(0, 1.15, 2.3, 2.3); P.box(0, 1.15, 2.3, 2.3, LEAF, 0.42); for (const s of [-1, 1]) { for (let k = 0; k < 6; k++) P.box(s * (0.12 + k * 0.185), 1.15, 0.16, 2.24, LEAF, 0.44 + 0.12 * hash(k + (s > 0 ? 9 : 0), 41)); for (const y of [0.3, 1.15, 2.0]) P.box(s * 0.57, y, 1.08, 0.13, LEAF, 0.56); } P.box(0, 1.15, 0.02, 2.3, LEAF, 0.15); },
+};
+export function* baySteps(N = BAY.N) {
+  const px = new Uint8Array(N * N * 4 * BAY.COUNT), W = BAY.W, H = BAY.H;
+  for (let l = 0; l < BAY.COUNT; l++) {
+    yield; const F = new Float32Array(N * N * 4); for (let i = 0; i < N * N; i++) F[i * 4] = 0.5;
+    // paint(k: how much of the dot, X, Y in metres) over a box, with soft edges a dot wide
+    const over = (x, y, w, h, fn) => {
+      const i0 = Math.max(0, Math.floor((x - w / 2 + W / 2) / W * N - 1)), i1 = Math.min(N - 1, Math.ceil((x + w / 2 + W / 2) / W * N + 1)), j0 = Math.max(0, Math.floor((y - h / 2) / H * N - 1)), j1 = Math.min(N - 1, Math.ceil((y + h / 2) / H * N + 1));
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const X = (i + 0.5) / N * W - W / 2, Y = (j + 0.5) / N * H, k = clamp((w / 2 - Math.abs(X - x)) / W * N + 0.5) * clamp((h / 2 - Math.abs(Y - y)) / H * N + 0.5); if (k > 0) fn((j * N + i) * 4, k, X, Y); }
+    };
+    const P = {
+      box: (x, y, w, h, what, v) => over(x, y, w, h, (o, k, X, Y) => { const edge = Y > y + h / 2 - 0.02 ? 0.06 : Y < y - h / 2 + 0.02 ? -0.08 : 0; F[o] += (v + edge - F[o]) * k; F[o + 1] *= 1 - k; F[o + 2] += (what - F[o + 2]) * k; F[o + 3] = Math.max(F[o + 3], k); }),
+      // glass lies back from the frame, which shades its top; behind it: curtains to both sides, a room getting darker upwards
+      glass: (x, y, w, h, drawn) => over(x, y, w, h, (o, k, X, Y) => { const s = Math.abs(X - x) / (w / 2), top = (y + h / 2 - Y), curtain = drawn && s > 1 - drawn * 1.1 ? 0.62 + 0.13 * Math.sin(X * 70) : 0.34 - 0.1 * (Y - y + h / 2) / h, v = curtain * (0.45 + 0.55 * sm(0, 0.14, top)); F[o] += (v - F[o]) * k; F[o + 1] += (1 - F[o + 1]) * k; F[o + 2] *= 1 - k; F[o + 3] = Math.max(F[o + 3], k); }),
+      // the shade an opening and its frame throw down on the wall, and the damp streaks under a sill
+      shade: (x, y, w, h) => over(x + 0.03, y - 0.09, w + 0.16, h + 0.18, (o, k, X, Y) => { const d = Math.min(w / 2 + 0.08 - Math.abs(X - x - 0.03), 0.12) / 0.12, low = clamp((Y - (y - h / 2 - 0.18)) / 0.12); F[o] *= 1 - 0.34 * k * clamp(d) * low * (1 - F[o + 3]); }),
+    };
+    BAYS[l](P); const o = l * N * N * 4; for (let i = 0; i < F.length; i++) px[o + i] = Math.round(clamp(F[i]) * 255);
+  }
+  return px;
+}
+const run = (it) => { let r; do r = it.next(); while (!r.done); return r.value; };
+export const paintCoats = (N) => run(coatSteps(N)), paintBays = (N) => run(baySteps(N));
