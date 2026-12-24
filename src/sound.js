@@ -9,8 +9,9 @@
 // - bindPage() suspends the AudioContext when the page is hidden, loses focus or is frozen, and
 //   closes it when the page is unloaded.
 import { brookGain, cricketGain, cricketLoop } from './ambience.js';
+import { WOODWORK } from './bridges.js';
 export const LEASE = 0.35;
-const LOOPS = ['wind', 'tyre', 'crunch', 'skid', 'brake', 'squeal', 'hub', 'rain'];
+const LOOPS = ['wind', 'tyre', 'crunch', 'skid', 'brake', 'squeal', 'hub', 'rain', 'boards'];
 
 // ---- the numbers behind the sounds (pure, tested) ----
 export const WHEEL_R = 0.37;       // m, a 29" wheel with a 2.4" tyre
@@ -25,6 +26,11 @@ export const brakeGain = (brake, speed) => Math.min(0.42, clamp(brake, 0, 1) * M
 export const squealGain = (brake, speed) => (brake > 0.55 && speed > 1.5 && speed < 9 ? (brake - 0.55) * 0.14 * Math.min(1, (speed - 1.5) / 2) : 0);
 // off-trail crunch: rocks, roots and gravel under knobby tyres
 export const crunchGain = (rough, speed, onTrail, loam = 0) => Math.min(0.4, (clamp(rough, 0, 1) * 0.8 + (onTrail ? 0 : 0.25)) * Math.min(1, speed / 9) * 0.45) * (1 - LOAM.HUSH * loam);
+// planks (a bridge, a wooden jump): a hollow rattle, one knock a board (WOODWORK.STEP m apart) under each tyre, so its pitch is your
+// speed; no grit, and less of the dirt's rumble
+export const BOARDS = { HUSH: 0.6, LOUD: 0.2, FULL: 10 };
+export const boardRate = (speed) => Math.max(0, speed) / WOODWORK.STEP;
+export const boardGain = (speed) => BOARDS.LOUD * Math.min(1, Math.max(0, speed) / BOARDS.FULL);
 // loam and needles in the woods (loam: 0..1, src/treadface.js): the grit goes quiet and the rumble drops to a soft, deep one
 export const LOAM = { HUSH: 0.65, DEEP: 0.35 };
 // chain slap clicks per second on rough ground (a clutch derailleur keeps it low)
@@ -41,6 +47,7 @@ export const CALL = {
   finch: { vol: 0.06, len: 0.05 },    // flight chirps: quick 5 kHz down-sweeps, three to five
   bell: { vol: 0.07, len: 0.5 },      // a cowbell: a dull clonk of beaten iron, its overtones not in tune
   bleat: { vol: 0.07, len: 0.75 },    // a sheep's 'baa': a low, nasal note that shakes nine times a second
+  cheer: { vol: 0.1, len: 1.7 },      // somebody by the trail: a cowbell shaken hard, and a whoop over it
   REF: 25,
 };
 export const callGain = (kind, d) => (CALL[kind] ? CALL[kind].vol * Math.min(1, CALL.REF / Math.max(1, d)) : 0);
@@ -81,6 +88,7 @@ export class Sound {
     this.squeal = tone('sine', 2900, 'bandpass', 2900, 8);
     this.hub = tone('square', 120, 'highpass', 1800, 0.7);   // ratchet buzz: a square wave's upper harmonics
     this.rain = src(grit, 'bandpass', 3200, 0.35);
+    this.boards = tone('sawtooth', 50, 'bandpass', 330, 1.1);   // (a phone's speaker has nothing below 200 Hz: it is heard by its overtones)
     this.noiseBuf = noise; this.gritBuf = grit; this.mates = []; this.creek = this.chirps = null;
   }
   // one more bike to listen to: tyres and freewheel, placed left or right. Built when somebody first rides near
@@ -172,7 +180,7 @@ export class Sound {
     if (!this.live()) return;
     const t = this.ctx.currentTime, v = b.speed || 0, ground = b.grounded && !b.crashed, air = !b.grounded && !b.crashed;
     const set = (p, val) => p.setTargetAtTime(val, t, 0.08);
-    const rough = b.rough || 0, loam = this.loam || 0, br = b.brakeOn != null ? b.brakeOn : brake;
+    const wood = ground && !!this.planks, rough = wood ? 0 : b.rough || 0, loam = this.loam || 0, br = b.brakeOn != null ? b.brakeOn : brake;
     this.oneShotT += dt; if (this.oneShotT > 0.25) { this.oneShotT = 0; this.oneShots = 0; }
     // wind
     this.hold(this.wind.g.gain, windGain(v, air));
@@ -180,9 +188,10 @@ export class Sound {
     // rain (main sets rainLevel from the weather)
     this.hold(this.rain.g.gain, rainGain(this.rainLevel || 0));
     // tyres: a dirt rumble on the trail, a hollow roar off it, plus grit when it's rough
-    this.hold(this.tyre.g.gain, ground ? Math.min(0.55, v * 0.045) * (b.onTrail ? 0.7 : 1.1) * (1 + rough * 0.3) : 0);
+    this.hold(this.tyre.g.gain, ground ? Math.min(0.55, v * 0.045) * (b.onTrail ? 0.7 : 1.1) * (1 + rough * 0.3) * (wood ? 1 - BOARDS.HUSH : 1) : 0);
     set(this.tyre.fl.frequency, ((b.onTrail ? 160 + v * 10 : 300 + v * 22) + rough * 120) * (1 - LOAM.DEEP * loam));
-    this.hold(this.crunch.g.gain, ground ? crunchGain(rough, v, b.onTrail, loam) : 0);
+    this.hold(this.crunch.g.gain, ground && !wood ? crunchGain(rough, v, b.onTrail, loam) : 0);
+    this.hold(this.boards.g.gain, wood ? boardGain(v) : 0); if (wood) set(this.boards.o.frequency, boardRate(v));
     set(this.crunch.fl.frequency, 1900 + v * 60 + rough * 900);
     this.hold(this.skid.g.gain, ground ? b.skid * Math.min(1, v / 6) * 0.35 : 0);
     // brakes
@@ -293,6 +302,11 @@ export class Sound {
       // each cow's own bell (n), struck a little harder or softer
       const f = [430, 505, 560, 640, 720][((n % 5) + 5) % 5], L = CALL.bell.len, hit = vol * (0.6 + 0.4 * Math.random());
       for (const [k, v, l] of [[1, 1, 1], [1.52, 0.6, 0.7], [2.71, 0.35, 0.4]]) tone('triangle', f * k, f * k * 0.995, t, L * l, f * k, 1, hit * v); rasp(t, 0.03, 2400, hit * 0.4); end = t + L;
+    } else if (kind === 'cheer') {
+      const L = CALL.cheer.len, f = [610, 700, 790][n % 3], hits = 11, v = 1 + (n % 7) * 0.09;
+      for (let i = 0; i < hits; i++) { const at = t + (i + 0.2 * Math.random()) * L / hits, hit = vol * (i % 2 ? 0.45 : 0.7) * (1 - 0.5 * i / hits); tone('triangle', f, f * 0.996, at, 0.22, f, 1, hit); tone('triangle', f * 1.52, f * 1.51, at, 0.14, f * 1.52, 1, hit * 0.6); }
+      // 'wooo': up, held, and down again, a voice's two overtones
+      for (const [bp, q, k] of [[520 * v, 3, 1], [1050 * v, 4, 0.4]]) { tone('sawtooth', 260 * v, 470 * v, t + 0.05, 0.32, bp, q, vol * k); tone('sawtooth', 470 * v, 330 * v, t + 0.3, 0.75, bp, q, vol * k); } end = t + L;
     } else if (kind === 'bleat') {
       const L = CALL.bleat.len, k = 1 + (n % 5) * 0.07, beats = 6; for (let i = 0; i < beats; i++) tone('sawtooth', 330 * k * (1 - i * 0.012), 300 * k * (1 - i * 0.012), t + i * L / beats, L / beats * 0.95, 950, 2.2, vol * (i ? 1 - i * 0.1 : 0.7)); end = t + L;
     } else {

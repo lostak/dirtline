@@ -239,7 +239,21 @@ export function featureHeight(f, x, z) {
   const p = featureProfile(f, a);
   if (!p) return 0;
   const fall = b <= f.halfW ? 1 : 1 - (b - f.halfW) / 1.6;
+  if (f.wood) return p * fall * fall + rutFill(f, p, b);   // soil thrown up against planks (src/woodjump.js): steep by them, long at the foot
   return p * fall * fall * (3 - 2 * fall);
+}
+
+// planks lie straight across the rut the tyres wore under them: how much that fills in, b m off the middle, where the jump is p high
+export function rutFill(f, p, b) { if (!f.rut) return 0; const u = b / f.rut.half; return u * u < 1 ? f.rut.deep * (1 - u * u) * Math.min(1, p / 0.3) : 0; }
+
+// Some tabletops are built of wood (src/woodjump.js). TRAILS: the share of gravity trails somebody built any on; SHARE: of the
+// tabletops on those; LIP: the share of them with only their take-off planked, the rest being dirt
+export const WOOD = { TRAILS: 0.6, SHARE: 0.6, LIP: 0.45 };
+// is the k-th tabletop of a trail wood? 0: dirt; 1: planked from end to end; 2: only its take-off. By the trail's own name,
+// so every rider sees the same ones
+export function woodKind(trail, k) {
+  const u = (s) => rng(hashStr(`${trail}/${s}`))();
+  return u('wood') >= WOOD.TRAILS || u(k) >= WOOD.SHARE ? 0 : u(k + 'lip') < WOOD.LIP ? 2 : 1;
 }
 
 // Place features along bike trails, seeded by trail id so a trail always gets the same line.
@@ -261,7 +275,7 @@ export function planFeatures(trails) {
     if (t.kind !== 'mtb' || t.len < 60) continue;
     const r = rng(hashStr(t.id));
     const gravity = t.gravity || t.diff >= 2;
-    let s = 25 + r() * 30;
+    let s = 25 + r() * 30, tables = 0;
     while (s < t.len - 25) {
       const p = pointAt(t.pts, s);
       // skip tight corners: compare direction a few metres either side
@@ -272,7 +286,7 @@ export function planFeatures(trails) {
         const f = table
           ? { kind: 'table', h: 1.1 + r() * 0.8, ramp: 3.4 + r() * 1.2, len: 0, halfW: 1.4 }
           : { kind: 'roller', h: 0.35 + r() * 0.35, len: 5 + r() * 3, halfW: 1.1 };
-        if (table) f.len = 2 * f.ramp + 2.5 + r() * 3;
+        if (table) { f.len = 2 * f.ramp + 2.5 + r() * 3; f.wood = woodKind(t.id, tables++); if (f.wood) f.rut = { half: t.width / 2, deep: TREAD.RUT[t.kind] }; }
         Object.assign(f, { x: p.x, z: p.z, dx: p.dx, dz: p.dz, trail: t.id });
         put(f);
         s += f.len + (gravity ? 35 + r() * 50 : 60 + r() * 90);

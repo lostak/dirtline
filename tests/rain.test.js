@@ -118,7 +118,7 @@ test('wet trails: mud instead of dust, deeper and longer-lasting tyre ruts, the 
   assert.ok(tr.base > dry[0] && tr.fade > dry[1] * 2); tr.setWet(0); assert.deepEqual([tr.base, tr.fade], dry);
   const { rainGain } = await import('../src/sound.js');
   assert.equal(rainGain(0), 0); assert.ok(rainGain(1) > 0.05 && rainGain(1) < 0.2); assert.equal(rainGain(3), rainGain(1));
-  assert.ok((await src('sound.js')).includes("'hub', 'rain']"), 'the rain loop is on the lease like every loop');
+  assert.ok((await src('sound.js')).includes("'hub', 'rain',"), 'the rain loop is on the lease like every loop');
   const main = await src('main.js');
   assert.ok(main.includes('sound.rainLevel = WET[1]; dust.setKind(kickup(WET[0])); spray.wet = WET[0] > 0.5; tracks.setWet(WET[0]);'));
 });

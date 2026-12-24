@@ -1,0 +1,70 @@
+// Wooden jumps. A bike park mixes them in with its dirt ones: a kicker of planks between two logs, on posts, with the
+// soil shovelled up against its sides; some are planked from end to end, others only on the take-off, with a dirt landing.
+// The way over is the dirt tabletop's own (src/trails.js featureProfile, woodKind: which are wood); this says where the
+// planks lie, and puts them together from the same timber as the bridges.
+import * as THREE from '../vendor/three.module.min.js';
+import { rutFill } from './trails.js';
+import { pole, KIND, THICK } from './bridges.js';
+
+export const LADDER = {
+  FOOT: 0.12,                // m: the planks come out of the trail where the ramp is this high
+  UP: 0.06,                  // m the planks lie above where the dirt would be drawn (0.04 up): the tyres' own height, near enough
+  SUNK: 0.14,                // m the dirt is drawn lower under them
+  LOG: 0.075, POST: 0.085, EVERY: 1.7,   // m thick; m between posts
+  STAND: 0.45,               // m high from where it has posts
+};
+// the m along it (0: its middle, + the way the trail was mapped) from a ramp's foot to where it is h high
+const foot = (f, h) => f.len / 2 - f.ramp * Math.sqrt(Math.min(1, h / f.h));
+// where its planks lie: [from, to] in m along it. drop: how much lower the land is at its far end than at its near one:
+// riders come down the hill, so that says which ramp they take off from
+export function planked(f, drop = 0) {
+  if (!f.wood) return null;
+  const a = foot(f, LADDER.FOOT), lip = f.len / 2 - f.ramp;
+  return f.wood === 1 ? [-a, a] : drop >= 0 ? [-a, -lip] : [lip, a];
+}
+export const dropOf = (f, base) => base(f.x - f.dx * f.len / 2, f.z - f.dz * f.len / 2) - base(f.x + f.dx * f.len / 2, f.z + f.dz * f.len / 2);
+// are the tyres on its planks at (x, z)?
+export function onPlanks(f, x, z, base) {
+  if (!f.wood) return false;
+  const rx = x - f.x, rz = z - f.z, a = rx * f.dx + rz * f.dz, b = rz * f.dx - rx * f.dz;
+  if (Math.abs(b) > f.halfW || Math.abs(a) > f.len / 2) return false;
+  const [p, q] = planked(f, f.wood === 2 ? dropOf(f, base) : 0); return a >= p && a <= q;
+}
+// how far the dirt is drawn below its own height at (a along, l across in half widths) under the planks
+export const sunkAt = (span, a, l, hgt) => (span && Math.abs(l) < 1.001 && a > span[0] - 0.01 && a < span[1] + 0.01 ? Math.min(LADDER.SUNK, Math.max(0, hgt - 0.05)) : 0);
+
+const PLANK = new THREE.Color('#a98c69'), LOG = new THREE.Color('#7d6049'), POST = new THREE.Color('#5d4632');
+const rnd = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+// Its timber, added to g (bridges.js parts). cols: the m along it that its own mesh has columns at (src/lod.js featureGrid),
+// so planks and dirt bend at the same places. base(x, z): the trail under it, profile: featureProfile. far: only the planks
+export function woodJump(g, f, cols, base, profile, far = false) {
+  const span = planked(f, dropOf(f, base)); if (!span) return g;
+  const [p, q] = span, A = [p, ...cols.filter((a) => a > p + 0.05 && a < q - 0.05), q], S = far ? [-1, 1] : [-1, 0, 1], w = f.halfW;
+  const at = (a, s, up = 0) => { const x = f.x + f.dx * a - f.dz * s * w, z = f.z + f.dz * a + f.dx * s * w; const h = profile(f, a); return [x, base(x, z) + h + rutFill(f, h, s * w) + up, z]; };
+  const put = (P, W, shade) => {
+    const [a, b, c] = P, u = [0, 1, 2].map((i) => b[i] - a[i]), v = [0, 1, 2].map((i) => c[i] - a[i]);
+    let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; const L = Math.hypot(...n) || 1; n = n.map((k) => k / L);
+    for (const i of [0, 1, 2, 0, 2, 3]) { g.pos.push(...P[i]); g.nrm.push(...n); g.col.push(PLANK.r * shade, PLANK.g * shade, PLANK.b * shade); g.wood.push(...W[i], KIND.DECK); }
+  };
+  for (let i = 0; i + 1 < A.length; i++) for (let j = 0; j + 1 < S.length; j++) {
+    const [a, b] = [A[i], A[i + 1]], [s, t] = [S[j], S[j + 1]];
+    put([at(a, s, LADDER.UP), at(a, t, LADDER.UP), at(b, t, LADDER.UP), at(b, s, LADDER.UP)], [[a, s], [a, t], [b, t], [b, s]], 1);
+  }
+  // the sawn ends of the planks, down to the dirt they stand on
+  for (const s of [-1, 1]) for (let i = 0; i + 1 < A.length; i++) {
+    const [a, b] = s > 0 ? [A[i + 1], A[i]] : [A[i], A[i + 1]], D = LADDER.UP - LADDER.SUNK;
+    put([at(b, s, LADDER.UP), at(b, s, D), at(a, s, D), at(a, s, LADDER.UP)], [[b, s], [b, s], [a, s], [a, s]], 0.6);
+  }
+  if (far) return g;
+  // a log along either edge, and posts under them where it stands high
+  for (const s of [-1, 1]) {
+    const e = s * (1 + LADDER.LOG * 0.6 / w), up = LADDER.UP - THICK * 0.2;
+    for (let i = 0; i + 1 < A.length; i++) pole(g, LOG, at(A[i], e, up), at(A[i + 1], e, up), LADDER.LOG, 0.9 + 0.25 * rnd(f.x + s), i === 0 || i + 2 === A.length);
+    const n = Math.max(1, Math.round((q - p) / LADDER.EVERY)), o = s * (1 + (LADDER.LOG + LADDER.POST) * 1.1 / w);
+    for (let i = 0; i <= n; i++) {
+      const a = p + (q - p) * i / n, h = profile(f, a); if (h < LADDER.STAND) continue;
+      pole(g, POST, at(a, o, -h - 0.3), at(a, o, 0.1 + 0.07 * rnd(i + s + f.z)), LADDER.POST, 0.9 + 0.4 * rnd(i * 3 + s + f.x));
+    }
+  }
+  return g;
+}

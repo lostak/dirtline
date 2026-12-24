@@ -180,13 +180,11 @@ export class Bridges {
   touch() { if (this.pending > 0) this.dirty = true; }
   join() {
     let n = 0; for (const b of this.list) if (b.geo) n += b.geo.pos.length;
-    const geo = new THREE.BufferGeometry(), all = {}; for (const k of ['pos', 'col', 'nrm', 'wood']) all[k] = new Float32Array(n);
+    const all = {}; for (const k of ['pos', 'col', 'nrm', 'wood']) all[k] = new Float32Array(n);
     let o = 0; for (const b of this.list) if (b.geo) { for (const k in all) all[k].set(b.geo[k], o); o += b.geo.pos.length; }
     this.drop();
     if (!n) return;
-    for (const [name, k] of [['position', 'pos'], ['color', 'col'], ['normal', 'nrm'], ['wood', 'wood']]) geo.setAttribute(name, new THREE.BufferAttribute(all[k], 3));
-    geo.computeBoundingSphere();
-    this.mesh = new THREE.Mesh(geo, this.mat ||= wettenAs(bridgeMaterial(), 'wood'));
+    this.mesh = new THREE.Mesh(timberMesh(all), this.mat ||= wettenAs(bridgeMaterial(), 'wood'));
     this.mesh.name = 'bridges'; this.mesh.castShadow = true; this.mesh.receiveShadow = true;
     this.root.add(this.mesh);
   }
@@ -209,6 +207,11 @@ export function flatNormals(pos) {
 // What a bridge is put together from: corners, their colour, normal and `wood` (what the shader draws on them, WOODWORK):
 // [along, across, kind]; metres, but across a deck -1 .. 1.
 export const parts = () => ({ pos: [], col: [], nrm: [], wood: [] });
+export function timberMesh(all) {
+  const geo = new THREE.BufferGeometry();
+  for (const [name, k] of [['position', 'pos'], ['color', 'col'], ['normal', 'nrm'], ['wood', 'wood']]) geo.setAttribute(name, new THREE.BufferAttribute(all[k] instanceof Float32Array ? all[k] : new Float32Array(all[k]), 3));
+  geo.computeBoundingSphere(); return geo;
+}
 export const KIND = { TIMBER: 0, DECK: 1, STONE: 2 };
 const face = (g, P, c, shade, W, N = null) => {
   const at = g.pos.length; for (const p of P) g.pos.push(...p);
@@ -279,7 +282,7 @@ export function bridgeMaterial() {
           float deck = step(0.5, vWood.z), x = q.x / ${f2(W.STEP)}, w = pw.x / ${f2(W.STEP)}, i = floor(x), near = clamp(1.5 - 2.0 * w, 0.0, 1.0) * deck, own = bh(vec2(i, 3.0));
           // the grain runs along a pole, and across the deck along each board
           vec2 gr = deck > 0.5 ? vec2(q.y * 1.3 + own * 31.0, q.x * 62.0) : vec2(q.x * 1.9, q.y * 48.0); float gw = deck > 0.5 ? pw.x * 62.0 : pw.y * 48.0;
-          float grain = (bn(gr) - 0.5) * clamp(1.4 - gw, 0.0, 1.0) + (bn(gr * vec2(1.7, 0.23)) - 0.5) * 0.8;
+          float grain = (bn(gr * vec2(1.7, 0.23)) - 0.5) * 0.8; if (gw < 1.4) grain += (bn(gr) - 0.5) * min(1.4 - gw, 1.0);
           diffuseColor.rgb *= 1.0 + 0.42 * grain + 0.42 * near * (own - 0.5);
           // silvered by the weather, some boards more than others
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1))) * vec3(1.08, 1.04, 1.0), 0.28 + 0.3 * near * bh(vec2(i, 11.0)));
@@ -291,7 +294,7 @@ export function bridgeMaterial() {
         }
       }`);
   };
-  m.customProgramCacheKey = () => 'dirtline-bridge1';
+  m.customProgramCacheKey = () => 'dirtline-bridge2';
   return m;
 }
 
