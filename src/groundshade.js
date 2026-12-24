@@ -5,7 +5,8 @@
 // (darkMaterial, src/castshade.js).
 import * as THREE from '../vendor/three.module.min.js';
 import { darkMaterial, CAST } from './castshade.js';
-import { UNDER, BUSHY } from './understory.js';
+import { UNDER, BUSHY, DUCK_GLSL } from './understory.js';
+import { SEE_U } from './foliage.js';
 import { PULL } from './rocks.js';
 
 // R: how far from the eye (m), MAX: how many at most
@@ -26,9 +27,9 @@ const MAIN = `
   float d = length(vec2(vSpot.x - t, vSpot.y)) + rag;
   hit = vFar.x * (1.0 - smoothstep(vSpot.w > 0.0 ? 0.62 : 0.82, 1.0, d));
   sky = 1.0 - ${f(GSHADE.SKY)} * vFar.y * (1.0 - smoothstep(0.5, ${f(GSHADE.WIDE)}, length(vSpot.xy)));`;
-export const shadeMaterial = (U) => darkMaterial('dirtline-gshade2', U, {
+export const shadeMaterial = (U) => darkMaterial('dirtline-gshade3', U, {
   // spot: x, y, z, half width; tilt: how the ground falls per m along x and z, the height that throws, 0 stone / 0..1 leafy / 1..2 a sprig
-  pars: 'attribute vec4 spot, tilt; uniform vec4 gSun; uniform vec2 gFar; varying vec4 vSpot; varying vec2 vFar;',
+  pars: 'attribute vec4 spot, tilt; uniform vec4 gSun; uniform vec2 gFar; varying vec4 vSpot; varying vec2 vFar;' + DUCK_GLSL,
   // as much nearer the eye as the stones are: a stone's foot still stands before its shadow
   pull: `min(${f(PULL[2])}, ${f(PULL[0], 3)} + ${f(PULL[1], 4)} * dot(mvPosition.xyz, mvPosition.xyz))`,
   normal: 'vec3 objectNormal = normalize(vec3(tilt.x, 1.0, tilt.y));',
@@ -40,11 +41,12 @@ export const shadeMaterial = (U) => darkMaterial('dirtline-gshade2', U, {
     vec3 transformed = vec3(spot.x + off.x, spot.y - dot(tilt.xy, off), spot.z + off.y);
     vec2 far = tilt.w > 1.0 ? vec2(${f(GSHADE.SPRIG.REACH)}, ${f(GSHADE.SPRIG.FADE)}) : gFar;
     float gone = 1.0 - smoothstep(far.x - far.y, far.x, distance(cameraPosition.xz, spot.xz));
+    if (tilt.w > 0.0) gone *= standing(spot.xyz - cameraPosition, spot.w * (tilt.w > 1.0 ? ${f(1 / GSHADE.SPRIG.R)} : ${f(1 / GSHADE.SHRUB.R)}));   // a plant that sinks out of the camera's way takes its shadow along
     vSpot = vec4(al / spot.w, ac / spot.w, len / spot.w, tilt.w); vFar = vec2(gSun.w * gone, gone);`,
 }, { pars: 'varying vec4 vSpot; varying vec2 vFar;', main: MAIN });
 
 export class GroundShade {
-  constructor(scene) { this.scene = scene; this.q = null; this.mesh = null; this.U = { gSun: { value: new THREE.Vector4() }, gFar: { value: new THREE.Vector2() } }; this.cx = this.cz = Infinity; this.seen = ''; }
+  constructor(scene) { this.scene = scene; this.q = null; this.mesh = null; this.U = { gSun: { value: new THREE.Vector4() }, gFar: { value: new THREE.Vector2() }, uSee: SEE_U }; this.cx = this.cz = Infinity; this.seen = ''; }
   setQuality(name) {
     const q = GSHADE[name] || null; if (q === this.q) return;
     if (this.mesh) { this.scene.remove(this.mesh); this.mesh.geometry.dispose(); this.mesh.material.dispose(); this.mesh = null; }
