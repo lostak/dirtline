@@ -57,3 +57,26 @@ export function ghostMotion(g, t, step = 0.1, at) {
   const T = Math.min(t, w) + w, dx = b.x - a.x, dz = b.z - a.z, run = Math.hypot(dx, dz), speed = b.done ? 0 : Math.hypot(run, b.y - a.y) / T, dy = Math.atan2(Math.sin(b.yaw - a.yaw), Math.cos(b.yaw - a.yaw)), turn = speed > 1 ? -dy / T : 0;
   return { speed, pitch: run > 0.2 ? clamp(Math.atan2(b.y - a.y, run), -0.9, 0.9) : 0, turn, lean: clamp(Math.atan(speed * turn / G), -0.75, 0.75) };
 }
+
+// Standing still. Nobody balances on two pedals at the top of a trail: a foot goes down, on the higher side of the slope, the
+// bike leans over to it and the rider stands over the bar. With the first push it is back on its pedal.
+export const FOOT = {
+  STILL: 0.45, GO: 0.9, WAIT: 0.25,       // m/s: slower than this for WAIT s and it goes down; faster and it comes up
+  DOWN: 0.45, UP: 0.28,                    // s it takes
+  OUT: 0.27, AT: 0.04, REACH: [-0.08, 0.2],   // m from the bike: to the side and back; how much lower or higher the ground may be there
+  TILT: 0.13,                              // rad the bike leans over to it
+};
+export class FootDown {
+  constructor() { this.t = 0; this.w = 0; this.k = 0; this.side = -1; this.y = 0; }
+  // one frame. at: { x, y, z, yaw } of the bike, height(x, z): the ground. Returns itself: k 0 (riding) .. 1 (standing), side (1 right), y (the ground there, over the wheels')
+  step(dt, { speed = 0, pedal = false, grounded = true, crashed = false }, at, height) {
+    if (crashed || !grounded) { this.t = this.k = this.w = 0; return this; }
+    const still = !pedal && speed < (this.k > 0 ? FOOT.GO : FOOT.STILL); this.t = still ? this.t + dt : 0;
+    if (still && this.t < FOOT.WAIT && !this.w) return this;
+    const cx = Math.cos(at.yaw), cz = -Math.sin(at.yaw), h = (side) => { const x = side * FOOT.OUT; return height(at.x + cx * x + Math.sin(at.yaw) * FOOT.AT, at.z + cz * x + Math.cos(at.yaw) * FOOT.AT) - at.y; };
+    if (still && !this.w) { const l = h(-1), r = h(1); this.side = r > l + 0.03 ? 1 : -1; this.y = clamp(this.side > 0 ? r : l, ...FOOT.REACH); }
+    this.w = clamp((this.w || 0) + (still ? dt / FOOT.DOWN : -dt / FOOT.UP), 0, 1); this.k = smooth(0, 1, this.w);
+    if (still) this.y += (clamp(h(this.side), ...FOOT.REACH) - this.y) * (1 - Math.exp(-dt * 10));
+    return this;
+  }
+}

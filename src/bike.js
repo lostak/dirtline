@@ -21,6 +21,7 @@
 export const G = 9.81;
 const MASS = 95;          // rider + bike, kg
 const WHEELBASE = 1.18;
+const HOLD = 0.6;           // of its weight, times the grip: how hard a rider holds the bike who would roll backwards
 export const WHEEL_R = 0.37;
 export const TUNING = { assist: 1, autoLevel: 1 };
 // The weather under the tyres: wet 0 (dry) .. 1 (soaked). main.js sets it from the light preset (rain.js WET[0]).
@@ -153,6 +154,8 @@ function groundStep(world, b, inp, dt, ev) {
   const CdA = inp.tuck ? 0.36 : 0.52;
   a -= Math.sign(u) * (s.roll * wetS.roll * G * n.y + (0.5 * 1.2 * CdA * u * u) / MASS);
   u += a * dt;
+  // nobody rolls down a hill backwards: a rider who runs out of speed on a climb holds the bike on its brakes (as well as the tyres can)
+  if (u < 0) u = Math.min(0, u + HOLD * G * grip * Math.min(load, 1.4) * dt);
   // pumping: the rider's body between absorbed (0) and extended (1); extending under load > 1 and absorbing
   // under load < 1 is work done on the bike (energy m·g·(load−1)·dh per step), so timing gains speed
   // pushing: extend; just let go: soak up the next crest (absorbed), then back to neutral

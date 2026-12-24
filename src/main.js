@@ -22,7 +22,7 @@ import { HudFold } from './hudfold.js';
 import { keepTaps } from './taps.js';
 import { ChaseRig, HelmetRig, helmLens, lineOfSight } from './camrig.js';
 import { Airborne } from './airpose.js';
-import { Legs, Pedalling, ghostMotion } from './legs.js';
+import { Legs, Pedalling, FootDown, ghostMotion } from './legs.js';
 import { mergeRoutes, listRoutes, routeStats, Run, Records, fmtTime, ghostAt, encodeGhost, decodeGhost, medalTimes, medalFor, MEDALS } from './runs.js';
 import { Globe } from './globe.js';
 import { FEATURED, findFeatured } from './spots.js';
@@ -1258,11 +1258,12 @@ function replayFrame(dt, now) {
   const r = replay, f = r.f;
   if (r.player.playing && f.speed > 3) { const d = forwardOf(f.yaw); dust.ride(f.x, f.y, f.z, d.x, d.z, footing(f.x, f.z, { speed: f.speed, grounded: f.y - world.height(f.x, f.z) < 0.3, crashed: f.crash }), dt * r.player.speed); }
   dust.update(dt); tracks.update(dt);
-  rider.position.set(f.x, f.y, f.z);
+  rider.position.set(f.x, f.y + world.sit(r, f.x, f.z, 0), f.z);
   rider.rotation.order = 'YXZ';
   const fell = f.crash && falls.get(f.fall);
+  r.foot ||= new FootDown(); r.foot.step(r.player.playing ? dt * r.player.speed : 0, { speed: f.speed, grounded: f.y - world.height(f.x, f.z) < 0.15, crashed: f.crash > 0 }, { x: f.x, y: rider.position.y, z: f.z, yaw: f.yaw }, (x, z) => world.top(x, z));
   rider.rotation.set(f.pitch, f.yaw, f.crash ? -1.3 * Math.min(1, f.spin) : -f.lean);
-  poseRider(rider, { wheel: f.wheel, crank: f.crank, crouch: f.crouch, steer: f.steer, susp: f.susp, suspF: f.sf, suspR: f.sr, steerAngle: f.da, stance: f.stance, look: f.look, stand: f.stand, lean: f.lean, crashed: f.crash > 0, spin: f.spin, fwdLean: f.fwd, wind: f.speed, air: f.air, airRef: f.ref, airRoll: f.roll });
+  poseRider(rider, { foot: r.foot, wheel: f.wheel, crank: f.crank, crouch: f.crouch, steer: f.steer, susp: f.susp, suspF: f.sf, suspR: f.sr, steerAngle: f.da, stance: f.stance, look: f.look, stand: f.stand, lean: f.lean, crashed: f.crash > 0, spin: f.spin, fwdLean: f.fwd, wind: f.speed, air: f.air, airRef: f.ref, airRoll: f.roll });
   if (fell) poseFallen(rider, trackAt(fell.track, f.ft), fell.o, f.ft, f.wheel);
   setFirstPerson(rider, false);
   ghostModel.visible = false;
@@ -1440,9 +1441,9 @@ const tshade = new TerrainShade(S.renderer);
 const treeShade = new TreeShade(S.renderer), castShade = new CastShade(S.renderer, S.scene);
 // your shadow and your friends' (src/castshade.js), nearest first
 function riderShadows() {
-  const all = [{ model: rider, crashed: replay ? replay.f.crash : bike.crashed > 0 }];
-  if (!replay) for (const r of together.local || []) { const m = together.models.get(r.id); if (m && m.visible) all.push({ model: m, crashed: !!r.s.crashed }); }
-  if (passer && passer.model) all.push({ model: passer.model, crashed: false });
+  const all = [{ model: rider, crashed: replay ? replay.f.crash : bike.crashed > 0, seat: (replay || ride).seat }];
+  if (!replay) for (const r of together.local || []) { const m = together.models.get(r.id); if (m && m.visible) all.push({ model: m, crashed: !!r.s.crashed, seat: m.userData.seat }); }
+  if (passer && passer.model) all.push({ model: passer.model, crashed: false, seat: passer.seat });
   castShade.on = !!Q.shade; castShade.update(all, S.camera.position, S.sunDir, S.sharp, (x, z) => world.height(x, z), !Q.shadows);
 }
 function frame() {
@@ -1647,13 +1648,14 @@ function riderFrame(dt, now) {
   tracks.update(dt);
 
   // pose the rider
-  rider.position.set(bike.p.x, bike.p.y, bike.p.z);
+  rider.position.set(bike.p.x, bike.p.y + (ride.lift ? ride.seat = 0 : world.sit(ride, bike.p.x, bike.p.z, dt)), bike.p.z);
   rider.rotation.order = 'YXZ';
   if (bike.crashed) stepTumble(dt); else tumble = null;
   rider.rotation.set(bike.pitch, bike.yaw, -bike.lean);
   ride.legs ||= new Legs(); ride.crank = ride.legs.step(dt, { pedal: inp.pedal > 0, speed: bike.speed, sprint: inp.sprint, lean: bike.lean, grounded: bike.grounded, crashed: bike.crashed > 0 });
   riderPose(bike, dt); airborne.step(dt, !bike.grounded && !bike.crashed, drawPitch(bike), bike.lean);
-  poseRider(rider, { wheel: bike.wheel, crank: ride.crank, crouch: Math.max(bike.charge, bike.grounded ? pose.absorb : 0.25), steer: bike.steer, ...pose, lean: bike.lean, fwdLean: inp.lean, wind: bike.speed, air: airborne.k, airRef: airborne.ref, airRoll: airborne.roll });
+  ride.foot ||= new FootDown(); if (ride.lift) ride.foot = new FootDown(); else ride.foot.step(dt, { speed: bike.speed, pedal: inp.pedal > 0, grounded: bike.grounded, crashed: bike.crashed > 0 }, { x: bike.p.x, y: rider.position.y, z: bike.p.z, yaw: bike.yaw }, (x, z) => world.top(x, z));
+  poseRider(rider, { foot: ride.foot, wheel: bike.wheel, crank: ride.crank, crouch: Math.max(bike.charge, bike.grounded ? pose.absorb : 0.25), steer: bike.steer, ...pose, lean: bike.lean, fwdLean: inp.lean, wind: bike.speed, air: airborne.k, airRef: airborne.ref, airRoll: airborne.roll });
   if (tumble) poseFallen(rider, tumble.p, tumble.o, tumble.t, bike.wheel);
   if (ride.lift && ride.lift.kind) hangBike(ride.lift.kind);
   together.update(dt, now);
@@ -1666,7 +1668,7 @@ function riderFrame(dt, now) {
     if (g) {   // it rides its line: nose up and down with it, leaning into the turns, pedalling where that took pedalling (src/legs.js)
       const m = ghostMotion(line, ride.run.t, every, ghostAt), u = ghostModel.userData; if (u.run !== ride.run) { u.run = ride.run; u.legs = new Legs(); u.eye = new Pedalling(); u.wheel = 0; }
       u.wheel += m.speed / WHEEL_R * dt; const crank = u.legs.step(dt, { pedal: u.eye.see(dt, m.speed, m.pitch), speed: m.speed, lean: m.lean });
-      ghostModel.position.set(g.x, g.y, g.z); ghostModel.rotation.set(m.pitch, g.yaw, -m.lean, 'YXZ'); poseRider(ghostModel, { wheel: u.wheel, crank, lean: m.lean, look: clamp(m.turn * 0.3, -0.5, 0.5), wind: m.speed });
+      ghostModel.position.set(g.x, g.y + world.sit(u, g.x, g.z, dt), g.z); ghostModel.rotation.set(m.pitch, g.yaw, -m.lean, 'YXZ'); poseRider(ghostModel, { wheel: u.wheel, crank, lean: m.lean, look: clamp(m.turn * 0.3, -0.5, 0.5), wind: m.speed });
     }
   } else ghostModel.visible = false;
 

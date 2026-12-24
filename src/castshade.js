@@ -153,8 +153,9 @@ export class CastShade {
     if (!due.length) { if (this.tick++ % 2 === 0) due.push(0); else if (L.length > 1) { this.turn = this.turn % (L.length - 1) + 1; due.push(this.turn); } }
     this.cells.length = L.length; if (due.length) this.picture(due, L, sun);
   }
-  lay(s, { model, crashed }, sun, low, ground) {
-    const p = model.position, P = patchOf(p, sun, ground), R = crashed ? CAST.R_CRASH : CAST.R, wide = CAST.WIDE + R - CAST.R, half = Math.min(P.half + R - CAST.R, CAST.LONG + 1), { position, normal, castAt, underAt } = this.attr;
+  // seat: m the ground is drawn over what the wheels ride on there (src/world.js seat): one figure for the patch, not one a corner
+  lay(s, { model, crashed, seat = 0 }, sun, low, land) {
+    const ground = seat ? (x, z) => land(x, z) + seat : land, p = model.position, P = patchOf(p, sun, ground), R = crashed ? CAST.R_CRASH : CAST.R, wide = CAST.WIDE + R - CAST.R, half = Math.min(P.half + R - CAST.R, CAST.LONG + 1), { position, normal, castAt, underAt } = this.attr;
     const yaw = model.rotation.y, fx = -Math.sin(yaw), fz = -Math.cos(yaw), air = 1 - sstep(0.05, CAST.UNDER_H, p.y - ground(p.x, p.z)), dl = 2 * half / (ALONG - 1), dw = 2 * wide / (ACROSS - 1), base = s * NV;
     _c.set(p.x, p.y + CAST.MID, p.z);
     for (let j = 0; j < ALONG; j++) for (let i = 0; i < ACROSS; i++) {

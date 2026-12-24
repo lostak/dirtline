@@ -3,6 +3,7 @@ import { flyPose, tail } from './airpose.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { V, ik, UNSEEN, buildBody, bodyParts, isBodyGeo, headParts, ARM, THIGH, SHIN, ANKLE as ANKLE_AT, HEEL_DROP, BONES } from './body.js';
 import { HIP, SHOULDER, HEAD as HEAD_AT, ELBOW, HAND, KNEE, ANKLE } from './fall.js';
+import { FOOT } from './legs.js';
 import { wearCloth, blowCloth, newCloth } from './cloth.js';
 import { bikeParts, isBikeGeo, mergeGeometries, HB0, PIVOT, BB, HUB, STAY } from './bikeparts.js';
 
@@ -114,13 +115,14 @@ export function warmRider() { bodyParts(BIND); headParts(); bikeParts(); }
 // suspF / suspR: fork and shock compression relative to sag (m; + = compressed), when known; else both = susp.
 // steerAngle: the front wheel's real steering angle (rad, right +). stance: pumping body, 0 absorbed .. 1
 // extended (0.4 neutral). look: head turn into the corner (rad, right +). stand: 0..1 out of the saddle.
-const Q1 = new THREE.Quaternion(), _v = new THREE.Vector3(), _w = new THREE.Vector3();
+const FWD = new THREE.Vector3(0, 0, 1), Q1 = new THREE.Quaternion(), _v = new THREE.Vector3(), _w = new THREE.Vector3();
 // wind: the speed through the air (m/s), for the clothes.
 // air: how far off the ground (0..1) and airRef, airRoll the pitch and lean it would have without tricks: it turns about its middle (src/airpose.js Airborne).
 // crashed: a slump, for a friend too far off to be given a fall of their own (poseFallen, below)
-export function poseRider(model, { wheel = 0, crank = 0, crouch = 0, steer = 0, fwdLean = 0, whip = 0, susp = 0, suspF, suspR, steerAngle, stance = 0.4, look = 0, stand = 0, lean = 0, crashed = false, spin = 0, wind = 0, air = 0, airRef = 0, airRoll = 0 }) {
+export function poseRider(model, { wheel = 0, crank = 0, crouch = 0, steer = 0, fwdLean = 0, whip = 0, susp = 0, suspF, suspR, steerAngle, stance = 0.4, look = 0, stand = 0, lean = 0, crashed = false, spin = 0, wind = 0, air = 0, airRef = 0, airRoll = 0, foot = null }) {
   const u = model.userData;
   flyPose(u.swing, model.rotation, lean, air, airRef, airRoll); if (air > 0 && !crashed) look += tail(lean, air, airRoll);
+  const F = foot && foot.k > 0 && !crashed && !(air > 0) ? foot : null, fk = F ? F.k : 0; if (F) { u.swing.position.set(0, 0, 0); u.swing.quaternion.setFromAxisAngle(FWD, -F.side * FOOT.TILT * fk); }   // (a foot down: src/legs.js)
   if (u.cloth) blowCloth(u.cloth, wheel * HUB.rear.y, wind);
   const dF = suspF ?? susp, dR = suspR ?? susp;
   const delta = steerAngle ?? steer * 0.35;
@@ -156,11 +158,16 @@ export function poseRider(model, { wheel = 0, crank = 0, crouch = 0, steer = 0, 
   // in a turn the bike leans more than the rider: the upper body stays a third more upright than the bike
   hip.x = -lean * 0.12;
   const chest = V(-lean * 0.4, hip.y + 0.32 - c * 0.08, hip.z - 0.42 + fwdLean * -0.08);
+  const feet = pedals.map(ankleOver);
+  if (F) {
+    hip.lerp(_v.set(F.side * 0.05, 0.945, 0), fk); chest.lerp(_v.set(F.side * 0.01, 1.375, -0.2), fk);
+    const i = SIDE.indexOf(F.side), to = ankleOver(V(F.side * FOOT.OUT, F.y, FOOT.AT), i).sub(_v.set(0, drop, 0)).applyQuaternion(Q1.copy(u.swing.quaternion).invert()), up = Math.sin(Math.PI * fk) * 0.07; feet[i].lerp(to, fk).add(_v.set(F.side * up * 0.8, up, 0));
+  }
   const neck = chest.clone().add(V(0, 0.14, -0.06));
   u.head.position.copy(neck).add(V(0, HEAD[0], HEAD[1]));
   u.head.rotation.set(-0.35 + c * 0.2, -look, 0);
   Q1.setFromAxisAngle(u.STEER_AXIS, -delta);    // the grips turn with the bars
-  u.skin.pose(limbs({ hip, chest, up: V(0, 1, 0), back: V(0, 0.4, 1) }, same, pedals.map(ankleOver),
+  u.skin.pose(limbs({ hip, chest, up: V(0, 1, 0), back: V(0, 0.4, 1) }, same, feet,
     SIDE.map((s) => ({ at: V(GRIP[0] * s, GRIP[1], GRIP[2]).sub(u.HB0).applyQuaternion(Q1).add(u.HB0), bar: V(1, 0, 0).applyQuaternion(Q1) })), FEET));
   u.body.visible = true;
   // the body rides the frame

@@ -2,7 +2,7 @@
 // corners, lean into them, leave the lips of jumps when they are fast enough, and pull over to let you by when you have caught up.
 // They ride by themselves on your phone and nothing is sent; with friends about, or against a ghost, there is nobody. Local is pure; Locals draws them.
 import { pointAt, progressAlong } from './trails.js';
-import { Legs, Pedalling } from './legs.js';
+import { Legs, Pedalling, FootDown } from './legs.js';
 import { Airborne } from './airpose.js';
 
 export const LOCALS = {
@@ -88,22 +88,23 @@ export class Locals {
       this.wait -= dt; if (this.wait > 0) return null; this.wait = 1.5;   // (look again a little later if there is no place now)
       const near = world.index.nearest(you.x, you.z, 4, (t) => t.kind === 'mtb'), run = near && runs.find((r) => r.kind === 'mtb' && r.len > L.LEFT + L.AHEAD[0] && r.pts && r.name === near.trail.name && progressAlong(r, you.x, you.z).dist < 1.5); if (!run) return null;
       const s = comesOut(run, progressAlong(run, you.x, you.z).at, (x, z) => !seen(x, world.ground(x, z) + 1, z), Math.random()); if (s == null) return null;
-      this.one = new Local({ pts: run.pts, len: run.len }, s, Math.random()); this.kit = [0, 0, 0].map(() => Math.floor(Math.random() * this.h.kits)); this.spin = { wheel: 0, legs: new Legs(), eye: new Pedalling(), fly: new Airborne() };
+      this.one = new Local({ pts: run.pts, len: run.len }, s, Math.random()); this.kit = [0, 0, 0].map(() => Math.floor(Math.random() * this.h.kits)); this.spin = { wheel: 0, legs: new Legs(), eye: new Pedalling(), fly: new Airborne(), foot: new FootDown() };
     }
     const o = this.one, q = progressAlong(o.run, you.x, you.z), d = Math.hypot(o.x - you.x, o.z - you.z); you.s = q.dist < 4 ? q.at : null;
     o.step(Math.min(dt, 0.05), (x, z) => world.height(x, z), you);
     const shows = seen(o.x, o.y + 1, o.z);
     if (!alone || d > L.GONE || (!shows && (o.done || d > L.LOST && (you.s == null || you.s > o.s)))) { this.clear(); this.wait = between(L.AGAIN, Math.random()); return null; }
-    const S = this.spin, crank = S.legs.step(dt, { pedal: S.eye.see(dt, o.v, o.pitch, !o.air), speed: o.v, lean: o.lean, grounded: !o.air }), fly = S.fly.step(dt, o.air > 0.05, o.pitch, o.lean); S.wheel += o.v / 0.36 * dt;
+    const S = this.spin, y = o.y + (world.sit ? world.sit(S, o.x, o.z, dt) : 0), crank = S.legs.step(dt, { pedal: S.eye.see(dt, o.v, o.pitch, !o.air), speed: o.v, lean: o.lean, grounded: !o.air }), fly = S.fly.step(dt, o.air > 0.05, o.pitch, o.lean); S.wheel += o.v / 0.36 * dt;
     // up close they are as whole as you are; further off one light shape does (src/crowd.js draws it)
     const far = Math.hypot(o.x - eye.x, o.z - eye.z) > L.NEAR + (this.model && this.model.visible ? 2 : -2);
     if (far) { if (this.model) this.model.visible = false; } else {
       if (!this.model) { this.model = this.h.build(this.kit); this.h.scene.add(this.model); }
-      const m = this.model; m.visible = shows; m.position.set(o.x, o.y, o.z); m.rotation.set(o.pitch, o.yaw, -o.lean, 'YXZ');
-      if (shows) this.h.pose(m, { wheel: S.wheel, crank, crouch: o.crouch, steer: clamp(o.k * 4, -1, 1), susp: o.susp, lean: o.lean, look: clamp(o.k * o.v * 0.35, -0.5, 0.5), wind: o.v, air: fly.k, airRef: fly.ref, airRoll: fly.roll });
+      const m = this.model; m.visible = shows; m.position.set(o.x, y, o.z); m.rotation.set(o.pitch, o.yaw, -o.lean, 'YXZ');
+      S.foot.step(dt, { speed: o.v, pedal: false, grounded: !o.air }, { x: o.x, y, z: o.z, yaw: o.yaw }, (x, z) => (world.top ? world.top(x, z) : world.height(x, z)));
+      if (shows) this.h.pose(m, { foot: S.foot, wheel: S.wheel, crank, crouch: o.crouch, steer: clamp(o.k * 4, -1, 1), susp: o.susp, lean: o.lean, look: clamp(o.k * o.v * 0.35, -0.5, 0.5), wind: o.v, air: fly.k, airRef: fly.ref, airRoll: fly.roll });
     }
     const f = { x: -Math.sin(o.yaw), z: -Math.cos(o.yaw) };
     if (d < 90) { this.h.kick(o.x, o.y, o.z, f.x, f.z, { speed: o.v, grounded: !o.air }, dt); if (o.landed > 2) this.h.dust(o.x, o.y, o.z, Math.min(8, Math.round(o.landed * 2)), 1, 0.5); if (!o.air && o.v > 1.5) this.h.mark('local', o.x, o.z, o.yaw, 0); else this.h.unmark('local'); }
-    return { x: o.x, y: o.y, z: o.z, d, speed: o.v, air: o.air, model: far ? null : this.model, far: far && shows ? { pose: 'ride', x: o.x, y: o.y, z: o.z, yaw: o.yaw, right: 0, back: -Math.tan(o.pitch), lean: Math.tan(o.lean), look: 0, cheer: clamp(o.crouch * 1.4, 0, 1), kit: this.kit, u: 0.5 } : null };
+    return { x: o.x, y: o.y, z: o.z, d, speed: o.v, air: o.air, seat: S.seat, model: far ? null : this.model, far: far && shows ? { pose: 'ride', x: o.x, y, z: o.z, yaw: o.yaw, right: 0, back: -Math.tan(o.pitch), lean: Math.tan(o.lean), look: 0, cheer: clamp(o.crouch * 1.4, 0, 1), kit: this.kit, u: 0.5 } : null };
   }
 }

@@ -12,6 +12,7 @@ import { stoneColor } from './cliff.js';
 import { juniperShare } from './climate.js';
 import { JUNIPER } from './foliage.js';
 import { leafyShare } from './woods.js';
+import { openness, isYoung, seedling, youngSize, fitted, letDown } from './stature.js';
 
 export const CHUNK = 32;
 // R: ring radius (m) around the rider, S: planting grid (m; one site per S x S, jittered).
@@ -38,7 +39,8 @@ export const boulderOdds = (slope) => DEBRIS.BOULDER + DEBRIS.BOULDER_STEEP * Ma
 // Trees for chunk (ci, cj): [x, y, z, scale, kind, ...] (kind 0 conifer, 1 broadleaf, 2 juniper: y is then under the
 // ground, src/foliage.js JUNIPER), and whether any site
 // still lacked data (canopy or ground not loaded yet: build again later).
-// w: { canopyAt(x, z) -> 0..1 | undefined, clear(x, z) -> bool (no trail / lift / jump there),
+// (y is lower than the ground for a tree with branches down to it: src/stature.js)
+// w: { canopyAt(x, z) -> 0..1 | undefined, room(x, z) -> m to the nearest trail's edge (optional), pine() -> are the conifers pines, clear(x, z) -> bool (no trail / lift / jump there),
 //      has(x, z) -> ground loaded, ground(x, z), dryAt(x, z) -> 0..1 (src/climate.js; optional) }
 export function plantChunk(w, ci, cj, S, C = CHUNK) {
   const out = [], debris = [];
@@ -51,14 +53,18 @@ export function plantChunk(w, ci, cj, S, C = CHUNK) {
     if (c === undefined || !w.has(x, z)) { incomplete = true; continue; }
     debrisAt(w, i, j, x, z, c, debris, dry);
     // canopy share decides how many sites carry a tree; under ~30% cover it's open ground with a few
-    if (hash(i, j, 3) >= (c < 0.3 ? c * 0.5 : c)) continue;
+    const empty = hash(i, j, 3) >= (c < 0.3 ? c * 0.5 : c), open = dry < 1 ? openness(w.canopyAt, x, z) : 0;
+    if (empty && !seedling(open, hash(i, j, 14))) continue;
     if (!w.clear(x, z)) continue;
     const y = w.ground(x, z), h = hash(i, j, 4);
+    if (empty && dry > 0) continue;
     if (hash(i, j, 12) < dry) { const s = (0.8 + h * 0.55) * JUNIPER.SIZE; out.push(x, y - JUNIPER.SINK * s, z, s, 2); continue; }
     const leafy = w.leafyAt ? w.leafyAt(x, z, y) : broadShare(y), broad = hash(i, j, 5) < leafy, grown = broad ? hardwood(leafy) : 0;
     // hardwoods stand further apart than spruces, under wider crowns
     if (hash(i, j, 13) < HARDWOOD.FEWER * grown) continue;
-    out.push(x, y, z, (0.8 + h * 0.55) * (1 + (HARDWOOD.WIDER - 1) * grown), broad ? 1 : 0);
+    const young = empty || isYoung(open, hash(i, j, 15)), sort = broad ? 2 : w.pine && w.pine() ? 1 : 0, room = w.room ? w.room(x, z) : Infinity; let s = (0.8 + h * 0.55) * (1 + (HARDWOOD.WIDER - 1) * grown) * (young ? youngSize(hash(i, j, 16)) : 1);
+    if (!sort) s = fitted(open, s, room);
+    out.push(x, y - letDown(sort, young, open, s, room), z, s, broad ? 1 : 0);
   }
   return { trees: new Float32Array(out), debris: new Float32Array(debris), incomplete };
 }
@@ -152,7 +158,7 @@ export class Forest {
       for (let k = 0; k < a.length; k += 5) {
         const x = a[k], y = a[k + 1], z = a[k + 2], sc = a[k + 3], h = (x * 12.9898 + z * 78.233) % 1;
         const jun = a[k + 4] === 2, sort = a[k + 4] ? 1 : 0;
-        const kind = sort + ((x - this.cx) ** 2 + (z - this.cz) ** 2 > this.near * this.near ? 2 : 0), im = this.meshes[kind];
+        const near = this.near * Math.min(1, 0.3 + sc), kind = sort + ((x - this.cx) ** 2 + (z - this.cz) ** 2 > near * near ? 2 : 0)   /* (a small tree's detail is lost sooner) */, im = this.meshes[kind];
         if (n[kind] >= im.instanceMatrix.count) continue;
         q.setFromAxisAngle(up, (x * 2.399 + z * 1.13) % 6.283);
         s.set(sc, sc * (0.9 + Math.abs(h) * 0.25), sc); p.set(x, y - 0.3, z);

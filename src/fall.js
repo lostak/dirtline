@@ -67,21 +67,21 @@ export class Fall {
     const p = this.p; a *= 3; j *= 3; b *= 3; const d = ((p[j] - (p[a] + p[b]) / 2) * x + (p[j + 1] - (p[a + 1] + p[b + 1]) / 2) * y + (p[j + 2] - (p[a + 2] + p[b + 2]) / 2) * z) * s; if (d >= 0.02) return;
     const m = (0.02 - d) * s * 0.4; p[j] += x * m; p[j + 1] += y * m; p[j + 2] += z * m; for (const e of [a, b]) { p[e] -= x * m * 0.5; p[e + 1] -= y * m * 0.5; p[e + 2] -= z * m * 0.5; }
   }
-  // world: { height(x, z), trunk(x, y, z, r) -> null or { x, z: which way out (a unit), deep } }
+  // world: { height(x, z) or top(x, z), trunk(x, y, z, r) -> null or { x, z: which way out (a unit), deep } }
   step(world, dt) {
     this.acc += Math.min(dt, 0.1); const h = 1 / FALL.HZ;
     while (this.acc >= h - 1e-9) { this.acc -= h; this.tick(world, h); }
   }
   tick(world, h) {
-    const { p, was, v, n, touch, o } = this, drag = 1 - FALL.DRAG * h, E = 0.12;
+    const high = world.top ? (x, z) => world.top(x, z) : (x, z) => world.height(x, z), { p, was, v, n, touch, o } = this, drag = 1 - FALL.DRAG * h, E = 0.12;
     for (let i = 0; i < POINTS; i++) { const k = i * 3; v[k] *= drag; v[k + 1] = v[k + 1] * drag - FALL.G * h; v[k + 2] *= drag; was[k] = p[k]; was[k + 1] = p[k + 1]; was[k + 2] = p[k + 2]; p[k] += v[k] * h; p[k + 1] += v[k + 1] * h; p[k + 2] += v[k + 2] * h; }
     // the ground under each joint, as a slope, for this tick; and how far a wheel's axle stays from it, by how it lies
     let ax = p[45] - p[48], ay = p[46] - p[49], az = p[47] - p[50]; { const L = Math.hypot(ax, ay, az) || 1; ax /= L; ay /= L; az /= L; }
     const G = this.g ||= new Float64Array(POINTS * 4);   // n.x, n.y, n.z, how high the plane is at the joint
     for (let i = 0; i < POINTS; i++) {
-      const k = i * 3, q = i * 4, x = p[k] + o[0], z = p[k + 2] + o[2], y = world.height(x, z) - o[1]; touch[i] = 0;
+      const k = i * 3, q = i * 4, x = p[k] + o[0], z = p[k + 2] + o[2], y = high(x, z) - o[1]; touch[i] = 0;
       if (p[k + 1] - y > 1.2) { G[q + 3] = 1e9; continue; }
-      const sx = (world.height(x + E, z) - o[1] - y) / E, sz = (world.height(x, z + E) - o[1] - y) / E, L = 1 / Math.hypot(sx, 1, sz); G[q] = -sx * L; G[q + 1] = L; G[q + 2] = -sz * L;
+      const sx = (high(x + E, z) - o[1] - y) / E, sz = (high(x, z + E) - o[1] - y) / E, L = 1 / Math.hypot(sx, 1, sz); G[q] = -sx * L; G[q + 1] = L; G[q + 2] = -sz * L;
       const a = ax * G[q] + ay * L + az * G[q + 2], r = i === BIKE.F || i === BIKE.R ? FALL.FLAT + (FALL.WHEEL - FALL.FLAT) * Math.sqrt(Math.max(0, 1 - a * a)) : RADIUS[i];
       G[q + 3] = r + G[q] * p[k] + L * y + G[q + 2] * p[k + 2];   // plane: n . p >= this
     }

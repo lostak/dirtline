@@ -281,7 +281,7 @@ test('far grass is lit once a corner, and by the helmet lamp as well', () => {
 });
 
 // ---------- the painted sward between the blades ----------
-import { SOD, paintSod, sodCards } from '../src/sod.js';
+import { SOD, SOD_GLSL, paintSod, sodCards, sodTop } from '../src/sod.js';
 
 test('the low grass is painted: blades thinning to their tips, ragged above and below, as bright as the ground on the whole', () => {
   const { W, H, CUT } = SOD, px = paintSod(), full = (y) => { let n = 0; for (let x = 0; x < W; x++) if (px[(y * W + x) * 4 + 3] >= CUT * 255) n++; return n / W; };
@@ -293,12 +293,30 @@ test('the low grass is painted: blades thinning to their tips, ragged above and 
   const diff = (a, b) => { let d = 0; for (let y = 0; y < H; y++) d += Math.abs(px[(y * W + a) * 4 + 3] - px[(y * W + b) * 4 + 3]); return d; }; let worst = 0; for (let x = 0; x < W - 1; x++) worst = Math.max(worst, diff(x, x + 1)); assert.ok(diff(W - 1, 0) <= worst);
 });
 
-test('its cards stand in every near tuft, cross each other, and cost the same draw call and two triangles each', () => {
+test('its cards fall outwards all round, so a tuft is a tuft from the saddle too and not a star of sticks; the same draw call, two triangles each', () => {
   const { pos, at, tint } = sodCards(); assert.equal(pos.length, SOD.CARDS * 18); assert.equal(at.length, pos.length); const ways = [];
-  for (let c = 0; c < SOD.CARDS; c++) { const v = (i) => pos.slice((c * 6 + i) * 3, (c * 6 + i) * 3 + 3), a = v(0), b = v(1), t = v(2); ways.push(Math.atan2(b[2] - a[2], b[0] - a[0])); assert.ok(Math.abs(Math.hypot(b[0] - a[0], b[2] - a[2]) - SOD.WIDE) < 1e-6 && a[1] === 0 && t[1] > 0.1 && t[1] <= SOD.HIGH); }
-  for (let i = 0; i < ways.length; i++) for (let j = 0; j < i; j++) { const d = Math.abs(ways[i] - ways[j]) % Math.PI; assert.ok(Math.min(d, Math.PI - d) > 0.9, 'seen from any side one of them faces you'); }
+  for (let c = 0; c < SOD.CARDS; c++) {
+    const v = (i) => pos.slice((c * 6 + i) * 3, (c * 6 + i) * 3 + 3), [a, b, t, , , u] = [0, 1, 2, 3, 4, 5].map(v), foot = [(a[0] + b[0]) / 2, (a[2] + b[2]) / 2], top = [(t[0] + u[0]) / 2, (t[2] + u[2]) / 2], out = Math.hypot(top[0] - foot[0], top[1] - foot[1]);
+    ways.push(Math.atan2(top[1] - foot[1], top[0] - foot[0])); assert.ok(Math.abs(Math.hypot(t[0] - u[0], t[2] - u[2]) - SOD.WIDE) < 1e-6 && a[1] === 0 && t[1] > 0.1 && t[1] <= SOD.HIGH * 1.1);
+    assert.ok(out > t[1] && out < 3 * t[1], 'lying over, neither flat nor upright'); assert.ok(Math.hypot(...top) > Math.hypot(...foot), 'outwards');
+  }
+  for (let i = 0; i < ways.length; i++) for (let j = 0; j < i; j++) { const d = Math.abs(ways[i] - ways[j]) % (2 * Math.PI); assert.ok(Math.min(d, 2 * Math.PI - d) > 1.9, 'evenly round the middle'); }
+  // looked down on at 25 to 90 degrees, from any side, it fills a good part of the round it stands in (crossed upright cards: a tenth, from above)
+  const T = []; for (let i = 0; i < pos.length; i += 9) T.push([0, 3, 6].map((k) => pos.slice(i + k, i + k + 3)));
+  for (const down of [25, 45, 90]) for (let yaw = 0; yaw < 6; yaw += 0.7) {
+    const e = down * Math.PI / 180, P = T.map((t) => t.map(([x, y, z]) => { const X = x * Math.cos(yaw) - z * Math.sin(yaw), Z = x * Math.sin(yaw) + z * Math.cos(yaw); return [X, y * Math.cos(e) - Z * Math.sin(e)]; })), side = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]); let hit = 0, all = 0;
+    for (let x = -0.36; x <= 0.36; x += 0.04) for (let z = -0.36; z <= 0.36; z += 0.04) { if (x * x + z * z > 0.13) continue; all++; const p = [x, -z * Math.sin(e)]; if (P.some((t) => { const s = [0, 1, 2].map((k) => side(t[k], t[(k + 1) % 3], p)); return s.every((v) => v >= 0) || s.every((v) => v <= 0); })) hit++; }
+    assert.ok(hit / all > 0.5, `${down} degrees down, turned ${yaw.toFixed(1)}: ${hit / all}`);
+  }
   assert.ok(SOD.WIDE > RINGS.low.S * 1.5, 'neighbouring tufts run together'); assert.ok(Math.abs(0.3 * tint[0] + 0.59 * tint[1] + 0.11 * tint[2] - 1) < 0.05, 'a hue, not a shade');
   const g = tuftGeometry(), S = g.attributes.sod; let on = 0; for (let i = 0; i < S.count; i++) if (S.getZ(i) > 0.5) on++; assert.equal(on, SOD.CARDS * 6); assert.equal(S.count, g.attributes.position.count);
+});
+
+test('a card has no square ends: its grass is low there and grows towards the middle, the same sum in the shader', () => {
+  assert.equal(sodTop(1), SOD.END); assert.equal(sodTop(-1), SOD.END); assert.equal(sodTop(0), 1); let was = 0; for (let s = -1; s <= 0; s += 0.05) { const h = sodTop(s); assert.ok(h >= was && Math.abs(h - sodTop(-s)) < 1e-9); was = h; }
+  assert.deepEqual([...new Set(sodCards().at.filter((_, i) => i % 3 === 2))].sort(), [1, 3], 'from one end to the other');
+  const js = SOD_GLSL.split(';')[0].replace('float st =', 'const st =').replaceAll('clamp(', 'clamp(').replaceAll('abs(', 'Math.abs('), sv = new Function('vSod', 'clamp', `${js}; return sv;`);
+  for (const s of [-1, -0.6, -0.1, 0.3, 0.9]) for (const y of [0.1, 0.5, 1]) assert.ok(Math.abs(sv({ y, z: 2 + s }, (v, a, b) => Math.min(b, Math.max(a, v))) - y / sodTop(s)) < 0.01);
 });
 
 // the ground from 0 to n x n chunks of 16 m, planted with a quality's own ring
