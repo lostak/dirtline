@@ -32,7 +32,7 @@ export const PLANT = {
   TRAIL_STRIP: 3.5,
   TRAIL_GAP: 0.65,       // m past a trail's edge kept clear (the tread and its shoulder)
   SAGE: 0.6,             // dry country instead: share of open sites with a sagebrush, in drifts, thinning out under trees
-  HEATH: 0.6, HEATH_TOP: 0.3,   // open ground elsewhere: share of sites with a shrub on dry, bare slopes, in drifts (LUSH of that on green meadow); canopy over which there is none
+  HEATH: 0.6, STRAY: 0.3, HEATH_TOP: 0.3,   // open ground elsewhere: share of sites with a shrub on dry, bare slopes, in drifts (STRAY of that between them, LUSH of it on green meadow); canopy over which there is none
   LUSH: 0.22,
   FLAT: 0.55,            // normal.y under this: too steep (scree, cliffs)
 };
@@ -63,7 +63,7 @@ export function sageOdds(c, x, z) {
 export function heathOdds(c, dry, x, z) {
   if (c >= PLANT.HEATH_TOP) return 0;
   const v = Math.sin(x * 0.071 + 1.9 * Math.sin(z * 0.033)) + Math.sin(z * 0.083 + 1.6 * Math.sin(x * 0.041)) + 0.5 * Math.sin((x - z) * 0.21);
-  return PLANT.HEATH * clamp01((v + 0.2) / 1.1) * (PLANT.LUSH + (1 - PLANT.LUSH) * dry) * (1 - c / PLANT.HEATH_TOP);
+  return PLANT.HEATH * Math.max(PLANT.STRAY, clamp01((v + 0.2) / 1.1)) * (PLANT.LUSH + (1 - PLANT.LUSH) * dry) * (1 - c / PLANT.HEATH_TOP);
 }
 
 export const shrubColor = (tone, o = []) => { o[0] = 0.8 + tone * 0.4; o[1] = 0.85 + tone * 0.3; o[2] = 0.75 + (1 - tone) * 0.3; return o; };

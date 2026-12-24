@@ -2,7 +2,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { setWeather } from './rain.js';
 import { setClouds, driftClouds } from './cloudshade.js';
-import { CLOUD_SKY_GLSL, CLOUD_U, fadeClouds } from './clouds.js';
+import { CLOUD_SKY_GLSL, CLOUD_U, SKYC, fadeClouds } from './clouds.js';
 import { MIST, MIST_P, MIST_GLSL, setMist } from './mist.js';
 import { installTerrainShade } from './terrainshade.js';
 installTerrainShade();   // after the cloud shadows: it hooks in beside them
@@ -199,13 +199,16 @@ export function createScene(canvas, { antialias = true } = {}) {
       ${MOON_GLSL}
       ${CLOUD_SKY_GLSL}
       void main(){ vec3 d = normalize(vDir); float h = max(d.y, 0.0); vec3 az = skyAz(d, sun);
-        vec3 c = skyClear(h, hor, zen, mid) * az;
+        vec3 c = hor;
+        if (cloud < ${SKYC.DECK[1].toFixed(2)}) {   // (under a closed lid of cloud nothing of this shows)
+        c = skyClear(h, hor, zen, mid) * az;
         float s = max(dot(d, sun), 0.0);
         // the sun (a bright disc and its glow), or at night the moon: small, sharp, cool white, a faint halo
         if (disc > 0.0 && night < 1.0) c += disc * (1.0 - night) * (vec3(1.0,0.85,0.6) * pow(s, 900.0) * 6.0 + ${SUN_GLOW});
         // the Milky Way (clouds drift over it; the stars themselves are points: src/stars.js)
         if (stars > 0.0 && d.y > 0.0) c += stars * milkyWay(d) * vec3(0.75, 0.82, 1.0) * (0.5 + veil(d.xz * 7.0));
         if (disc > 0.0 && night > 0.0) c = moonOver(c, d, sun, phase, disc * night);
+        }
         c = cloudOver(c, d, sun, hor + mid, zen + mid, az, cloud, night, time);
         if (d.y < 0.0) c = mix(hor, hor * 0.8, min(1.0, -d.y * 4.0)) * az;
         // the post pass tone-maps and sRGB-encodes everything; the sky was tuned as display colour, so hand it over

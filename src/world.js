@@ -36,7 +36,7 @@ import { photoGlsl, photoAlbedo, srgbToLinear } from './phototrue.js';
 import { RIBS_MAP } from './farslope.js';
 import { SLENDER, sidesOf, slender } from './slender.js';
 import { SNOW_GROUND, SNOW_TRAIL, SNOW_JUMP, ICE, iceSnow } from './winter.js';
-import { WET_U, WET_PARS, WET_SKY, WET_SHEEN, PUDDLE_PARS, RAIN, WET, puddleLevel, puddleDeep, rutSide, wettenAs } from './rain.js';
+import { WET_U, WET_PARS, WET_SKY, WET_SHEEN, PUDDLE_PARS, RAIN, WET, puddleLevel, puddleDeep, puddleBend, rutSide, wettenAs } from './rain.js';
 import { MEADOW_U, EARTH_U, earthHue, meadow, coverOf, LITTER, meadowHue, COVER_PARS, COVER_MAP, GRAIN_MAP, COVER_BUMP, LITTER_K, LITTER_MAP, FLOOR_U, floorOf, groundLights, KEEN } from './groundcover.js';
 import { Forest, FOREST } from './forest.js';
 import { CLIFF_PARS, CLIFF_MAP, UNBLUE_MAP } from './cliff.js';
@@ -284,8 +284,10 @@ export const wind = { value: 0 };
 // through needles and leaves is). Taken from the sun as it reaches the crown, so shadowed trees don't glow.
 // glow = sun x leaf colour x TINT x K x back^POW x (EDGE + (1 - EDGE) x (1 - |n.v|)^2), back = cos(view, sun) behind the
 // crown: mostly at the crown's rim, so a backlit tree stays a dark mass with a bright edge
-export const TREE_GLOW = { POW: 5, K: 0.5, EDGE: 0.15, TINT: [1.1, 1.25, 0.55] };
-export const treeGlow = (back, ndv) => TREE_GLOW.K * Math.pow(Math.min(1, Math.max(0, back)), TREE_GLOW.POW) * (TREE_GLOW.EDGE + (1 - TREE_GLOW.EDGE) * (1 - Math.abs(ndv)) ** 2);
+// needle: a spruce against a low sun is near black with a fine bright rim: NEEDLE of the glow, and that only where the crown turns away
+// from the eye, (1 - |n.v|)^4. (With the leaves' glow it stood there golden all over, like a larch in October.)
+export const TREE_GLOW = { POW: 5, K: 0.5, EDGE: 0.15, TINT: [1.1, 1.25, 0.55], NEEDLE: 0.6 };
+export const treeGlow = (back, ndv, needle = false) => { const g = (1 - Math.abs(ndv)) ** 2; return TREE_GLOW.K * Math.pow(Math.min(1, Math.max(0, back)), TREE_GLOW.POW) * (needle ? TREE_GLOW.NEEDLE * g * g : TREE_GLOW.EDGE + (1 - TREE_GLOW.EDGE) * g); };
 // Light down through the crown: a leaf lets about as much light through as it throws back, yellower, so from below a
 // crown is a lit green roof, not a black lump. What falls on the far side of the leaves (away from the crown's normal)
 // comes through: SUN of the sun's light (every shadow on it kept), SKY of the sky's.
@@ -319,16 +321,17 @@ export function treeMaterial(edge = null, smooth = false) {
         #endif`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n        vec3 tTrans = vec3(0.0), tThru = vec3(0.0);\n        float tPow5(float v) { float w = v * v; return w * w * v; }   // (TREE_GLOW.POW)')
       .replace('#include <lights_fragment_begin>', () => glowLights(THREE.ShaderChunk.lights_fragment_begin))
-      .replace('#include <opaque_fragment>', `outgoingLight += tTrans * diffuseColor.rgb * vec3(${TREE_GLOW.TINT.map((v) => v.toFixed(2)).join(', ')}) * ${TREE_GLOW.K.toFixed(2)} * leafy
-          * (${TREE_GLOW.EDGE.toFixed(2)} + ${(1 - TREE_GLOW.EDGE).toFixed(2)} * (1.0 - abs(dot(normal, geometryViewDir))) * (1.0 - abs(dot(normal, geometryViewDir))));
+      .replace('#include <opaque_fragment>', `bool needly = vFol.y < ${FOL.NEEDLE[3].toFixed(2)} || vFol.x > ${FOL.BURST[0].toFixed(2)}; float rimG = 1.0 - abs(dot(normal, geometryViewDir)); rimG *= rimG;
+        outgoingLight += tTrans * diffuseColor.rgb * vec3(${TREE_GLOW.TINT.map((v) => v.toFixed(2)).join(', ')}) * ${TREE_GLOW.K.toFixed(2)} * leafy
+          * (needly ? ${TREE_GLOW.NEEDLE.toFixed(2)} * rimG * rimG : ${TREE_GLOW.EDGE.toFixed(2)} + ${(1 - TREE_GLOW.EDGE).toFixed(2)} * rimG);
         #if NUM_HEMI_LIGHTS > 0
           tThru = tThru * ${LEAF_THRU.SUN.toFixed(2)} + hemisphereLights[0].skyColor * treeSS.y * ${LEAF_THRU.SKY.toFixed(2)} * (0.5 - 0.5 * dot(normal, hemisphereLights[0].direction));
-          outgoingLight += tThru * diffuseColor.rgb * vec3(${LEAF_THRU.TINT.map((v) => v.toFixed(2)).join(', ')}) * RECIPROCAL_PI * leafy * (vFol.y < ${FOL.NEEDLE[3].toFixed(2)} || vFol.x > ${FOL.BURST[0].toFixed(2)} ? ${LEAF_THRU.NEEDLE.toFixed(2)} : 1.0);
+          outgoingLight += tThru * diffuseColor.rgb * vec3(${LEAF_THRU.TINT.map((v) => v.toFixed(2)).join(', ')}) * RECIPROCAL_PI * leafy * (needly ? ${LEAF_THRU.NEEDLE.toFixed(2)} : 1.0);
         #endif
         #include <opaque_fragment>`);
     leafLight(sh);
   };
-  m.customProgramCacheKey = () => (edge ? 'dirtline-tree15-edge' : 'dirtline-tree15');
+  m.customProgramCacheKey = () => (edge ? 'dirtline-tree16-edge' : 'dirtline-tree16');
   return m;
 }
 
@@ -485,7 +488,7 @@ export function trailMaterial() {
           diffuseColor.rgb *= 1.0 - ${(1 - RAIN.DARK).toFixed(2)} * wetP.x;
           if (wetP.x > 0.0) {
           float deep = puddleDeep(al), rutD = min(d1, mix(9.0, d2, wide)) / (hw * mix(0.8, 0.45, wide));
-          float lvl = puddleLevel(deep, rutD, (e1.r - 0.45) * 0.2 + (e2.g - 0.5) * 0.24 * near, (vec4(normalize(vNormal), 0.0) * viewMatrix).y), shoreW = ${RAIN.PUDDLE.HALF.toFixed(3)} * (1.0 + calm);
+          float lvl = puddleLevel(deep, rutD, (e1.r - 0.45) * 0.2 + (e2.g - 0.5) * 0.24 * near + puddleBend(q), (vec4(normalize(vNormal), 0.0) * viewMatrix).y), shoreW = ${RAIN.PUDDLE.HALF.toFixed(3)} * (1.0 + calm);
           tPud = wetP.x * smoothstep(${RAIN.PUDDLE.SHORE.toFixed(3)} - shoreW, ${RAIN.PUDDLE.SHORE.toFixed(3)} + shoreW, lvl) * (1.0 - smoothstep(0.75, 1.0, edge));
           diffuseColor.rgb *= 1.0 - wetP.x * ${RAIN.PUDDLE.SOAK.toFixed(2)} * smoothstep(${(RAIN.PUDDLE.SHORE - RAIN.PUDDLE.RIM).toFixed(3)}, ${RAIN.PUDDLE.SHORE.toFixed(3)}, lvl);   // soaked round it
           }
@@ -514,7 +517,7 @@ export function trailMaterial() {
         #include <opaque_fragment>`);
     slender(sh, SLENDER.TRAIL);
   };
-  m.customProgramCacheKey = () => 'dirtline-trail16';
+  m.customProgramCacheKey = () => 'dirtline-trail17';
   return m;
 }
 
@@ -1684,7 +1687,7 @@ export class World {
       if (q < d) { d = q; at = i; u = k; }
     }
     const a = S[at - 1], b = S[at], L = Math.hypot(b.x - a.x, b.z - a.z) || 1, dx = (b.x - a.x) / L, dz = (b.z - a.z) / L, g = (this.height(x + dx, z + dz) - this.height(x - dx, z - dz)) / 2;
-    const over = puddleLevel(puddleDeep(a.s + (b.s - a.s) * u), rutSide((z - a.z) * dx - (x - a.x) * dz, hw), 0, 1 / Math.hypot(1, g)) - RAIN.PUDDLE.SHORE;
+    const al = a.s + (b.s - a.s) * u, lat = (z - a.z) * dx - (x - a.x) * dz, over = puddleLevel(puddleDeep(al), rutSide(lat, hw), puddleBend(lat, al), 1 / Math.hypot(1, g)) - RAIN.PUDDLE.SHORE;
     return Math.min(1, Math.max(0, over / 0.12));
   }
   lean(g, pos, trl) {

@@ -276,12 +276,14 @@ export class Grass {
     const p = new THREE.Vector3(), s = new THREE.Vector3(), c = new THREE.Color();
     const i0 = Math.ceil((ci * C) / S), i1 = Math.ceil(((ci + 1) * C) / S), j0 = Math.ceil((cj * C) / S), j1 = Math.ceil(((cj + 1) * C) / S);
     const mat = [], col = [], fmat = [], fcol = [], fc = new THREE.Color(), fq = new THREE.Quaternion();
-    let incomplete = false, tint = world.tintAt(ci * C + C / 2, cj * C + C / 2);
+    // wait: a spot whose own colour is not in yet (the photo came without it first: a hill far off, then the ground you ride). Its grass has
+    // the whole tile's colour until then, which can be as green as the fields beyond on a brown, cleared hill
+    let incomplete = false, wait = null, tint = world.tintAt(ci * C + C / 2, cj * C + C / 2);
     if (tint === undefined) { incomplete = true; tint = false; }
     // a tile that is woods nearly all over has no open ground to take a colour from: what the photo shows right here, then
     // (such tiles had no grass at all, along the trails neither)
     if (tint === null && world.coverAt) tint = seenHere(world, ci * C + C / 2, cj * C + C / 2, C / 3);
-    if (!grassy(tint)) return { mat: new Float32Array(0), col: new Float32Array(0), n: 0, fmat: new Float32Array(0), fcol: new Float32Array(0), fn: 0, incomplete, at: performance.now() };
+    if (!grassy(tint)) return { mat: new Float32Array(0), col: new Float32Array(0), n: 0, fmat: new Float32Array(0), fcol: new Float32Array(0), fn: 0, incomplete, wait: null, at: performance.now() };
     const steppe = world.dryAt ? juniperShare(world.dryAt(ci * C + C / 2, cj * C + C / 2)) : 0, hue = meadowHue(steppe);
     const share = FLOWERS.SHARE * (lush(tint) ? 1 : FLOWERS.DRY) * (1 + (FLOWERS.STEPPE - 1) * steppe), SP = FLOWERS.SPECIES;
     for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) {
@@ -301,7 +303,7 @@ export class Grass {
       const cv = (world.canopyAt && world.canopyAt(gx, gz)) || 0;
       if (cv > 0 && hash(i + 31, j - 17) < cv * (1 - underTrees(this.far ? 9 : off))) continue;
       // the ground's own colour here: how thick the grass is, and what colour
-      const own = world.coverAt && world.coverAt(gx, gz); let dry = 0;
+      const own = world.coverAt && world.coverAt(gx, gz); let dry = 0; if (own === undefined && !wait) wait = [gx, gz];
       c.setRGB(...(own || tint).map((v) => v / 255), THREE.SRGBColorSpace);
       if (own) { const w = coverOf(c.r, c.g, c.b); if (hash(i - 47, j + 83) > w.veg * STAND.veg + w.soil * STAND.soil + w.stone * STAND.stone + w.litter * STAND.litter) continue; dry = Math.max(1 - w.veg, steppe * 0.6) * 0.8; }
       if (steppe > 0 && hash(i + 61, j - 29) < steppe * (1 - STEPPE)) continue;
@@ -330,7 +332,7 @@ export class Grass {
         }
       }
     }
-    return { mat: new Float32Array(mat), col: new Float32Array(col), n: col.length / 3, fmat: new Float32Array(fmat), fcol: new Float32Array(fcol), fn: fcol.length / 4, incomplete, at: performance.now() };
+    return { mat: new Float32Array(mat), col: new Float32Array(col), n: col.length / 3, fmat: new Float32Array(fmat), fcol: new Float32Array(fcol), fn: fcol.length / 4, incomplete, wait, at: performance.now() };
   }
   // world: needs ground, normal, tintAt, terrain.has, index, features. (x, z): where the camera is.
   // camera: tufts behind it are not drawn (all of them are without one).
@@ -348,7 +350,7 @@ export class Grass {
     for (const [, ci, cj] of want) {
       const key = ci * 100003 + cj;
       const ch = this.chunks.get(key);
-      if (ch && !(ch.incomplete && t0 - ch.at > 1500)) continue;
+      if (ch && !(ch.incomplete && t0 - ch.at > 1500) && !(ch.wait && world.coverAt && world.coverAt(...ch.wait))) continue;
       if (performance.now() - t0 > budgetMs) break;                     // the rest next frame
       this.chunks.set(key, this.buildChunk(world, ci, cj)); this.dirty = true;
     }

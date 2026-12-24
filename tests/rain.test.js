@@ -195,7 +195,7 @@ test('everything outdoors gets wet: rocks, logs, jumps, bridges, roads and roofs
 test('puddles stand in the deep of a rut on level trail, seldom where it falls away, and mirror trees before a sky no brighter than the real one', async () => {
   const { puddleLevel, mirrorTop, PUDDLE_PARS, WET_SKY } = R, P = RAIN.PUDDLE, M = RAIN.MIRROR, wet = (...a) => puddleLevel(...a) > P.SHORE;
   const grade = (g) => 1 / Math.hypot(1, g);   // world normal.y on a trail that falls g m a metre
-  assert.ok(wet(0.7, 0) && !wet(0.5, 0), 'deep ruts hold water, shallow ones do not'); assert.ok(!wet(0.9, 1), 'never up to the brim of the rut');
+  assert.ok(!wet(0.95, 0, 0, grade(0.35)), 'not even the deepest rut holds any on a steep fall'); assert.ok(wet(0.7, 0) && !wet(0.5, 0), 'deep ruts hold water, shallow ones do not'); assert.ok(!wet(0.9, 1), 'never up to the brim of the rut');
   for (let d = 0.5; d < 1; d += 0.05) for (let o = 0; o < 1; o += 0.1) assert.ok(puddleLevel(d, o + 0.1) < puddleLevel(d, o) && puddleLevel(d + 0.05, o) > puddleLevel(d, o));
   // how much of the line is under water by grade
   const share = (g) => { let k = 0; for (let i = 0; i < 20000; i++) { const d = R.puddleDeep(i * 0.05); assert.ok(d > 0 && d < 1); if (wet(d, 0, 0, grade(g))) k++; } return k / 20000; };
@@ -220,7 +220,7 @@ test('grass, shrubs, ferns, sprigs, leaves and far shrubs darken in the rain wit
 });
 
 test('the wheels know the water you see: the same sums as the trail shader, on straight and bent trails, and none on dry, steep or built ground', async () => {
-  const { World } = await import('../src/world.js'), { TrailIndex } = await import('../src/trails.js'), { puddleDeep, rutSide, puddleLevel, PUDDLE_PARS } = R, was = [...WET];
+  const { World } = await import('../src/world.js'), { TrailIndex } = await import('../src/trails.js'), { puddleDeep, puddleBend, rutSide, puddleLevel, PUDDLE_PARS } = R, was = [...WET];
   // a trail round a bend, sampled every 1.5 m as areaSteps does
   const line = (width) => { const pts = Array.from({ length: 401 }, (_, i) => ({ x: 80 * Math.sin(i / 400 * 2.4), z: 80 - 80 * Math.cos(i / 400 * 2.4) })), t = { kind: 'mtb', width, pts, samples: [] }; let s = 0; pts.forEach((p, i) => { if (i) s += Math.hypot(p.x - pts[i - 1].x, p.z - pts[i - 1].z); if (i % 3 === 0) t.samples.push({ ...p, s }); }); return t; };
   const world = (t, slope = 0, built = 0) => ({ index: new TrailIndex([t]), deepAt: () => 0, features: { height: () => built }, height: (x, z) => slope * 80 * Math.atan2(x, 80 - z) }), at = (w, x, z) => World.prototype.poolAt.call(w, x, z);
@@ -230,7 +230,7 @@ test('the wheels know the water you see: the same sums as the trail shader, on s
       const t = line(width), w = world(t), hw = width / 2, S = t.samples; let wet = 0, n = 0;
       for (let i = 2; i < S.length - 2; i++) for (const lat of [-0.8, -0.45, -0.2, 0, 0.2, 0.45, 0.8]) {
         const a = S[i - 1], b = S[i + 1], L = Math.hypot(b.x - a.x, b.z - a.z), dx = (b.x - a.x) / L, dz = (b.z - a.z) / L, l = lat * hw, got = at(w, S[i].x - dz * l, S[i].z + dx * l);
-        const want = Math.min(1, Math.max(0, (puddleLevel(puddleDeep(S[i].s), rutSide(l, hw)) - RAIN.PUDDLE.SHORE) / 0.12)); assert.ok(Math.abs(got - want) < 0.06, `${got} for ${want} at ${S[i].s.toFixed(1)} m, ${l.toFixed(2)} to the side`); n++; if (got > 0) wet++;
+        const want = Math.min(1, Math.max(0, (puddleLevel(puddleDeep(S[i].s), rutSide(l, hw), puddleBend(l, S[i].s)) - RAIN.PUDDLE.SHORE) / 0.12)); assert.ok(Math.abs(got - want) < 0.06, `${got} for ${want} at ${S[i].s.toFixed(1)} m, ${l.toFixed(2)} to the side`); n++; if (got > 0) wet++;
       }
       assert.ok(wet > n * 0.08 && wet < n * 0.5, `${wet} of ${n}`);
       assert.ok(S.every((p) => at(world(t, 0, 0.5), p.x, p.z) === 0), 'none on a jump'); assert.ok(at(w, S[20].x + 40, S[20].z + 40) === 0, 'none off the trail');
@@ -241,5 +241,8 @@ test('the wheels know the water you see: the same sums as the trail shader, on s
   } finally { WET.set(was); }
   // the shader's own words for how deep a rut is, run here
   const body = PUDDLE_PARS.match(/float puddleDeep\(float al\) \{ return ([^;]+); \}/)[1], glsl = new Function('al', 'sin', `return ${body}`); for (let al = 0; al < 4000; al += 7.3) assert.ok(Math.abs(glsl(al, Math.sin) - puddleDeep(al)) < 1e-9);
-  const code = await src('world.js'); assert.match(code, /rutD = min\(d1, mix\(9\.0, d2, wide\)\) \/ \(hw \* mix\(0\.8, 0\.45, wide\)\)/); assert.match(code, /float deep = puddleDeep\(al\)/);
+  // ... and for how its outline bends: no puddle is an oval, yet none grows or shrinks by it on the whole
+  const bent = PUDDLE_PARS.match(/float puddleBend\(vec2 q\) \{ return ([^;]+); \}/)[1].replace(/q\.x/g, 'x').replace(/q\.y/g, 'y'), bend = new Function('x', 'y', 'sin', `return ${bent}`); let sum = 0, big = 0, k = 0;
+  for (let al = 0; al < 400; al += 0.31) for (let lat = -1.5; lat <= 1.5; lat += 0.25) { const v = puddleBend(lat, al); assert.ok(Math.abs(bend(lat, al, Math.sin) - v) < 1e-9); sum += v; big = Math.max(big, Math.abs(v)); k++; } assert.ok(Math.abs(sum / k) < 0.01 && big > 0.08 && big < 0.17, `${sum / k} ${big}`);
+  const code = await src('world.js'); assert.match(code, /\+ puddleBend\(q\), \(vec4/); assert.match(code, /rutD = min\(d1, mix\(9\.0, d2, wide\)\) \/ \(hw \* mix\(0\.8, 0\.45, wide\)\)/); assert.match(code, /float deep = puddleDeep\(al\)/);
 });

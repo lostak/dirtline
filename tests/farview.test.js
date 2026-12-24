@@ -171,7 +171,7 @@ test('sky round the horizon: warm toward a low sun, cool and darker away, a pink
   const g12 = skyAz(at(golden, Math.PI, 0.12), golden); assert.ok(g12[0] < g12[2], 'no belt before dusk (sun at 11°)');
   // one function, used by both: the sky multiplies its gradient, the haze its colour, by the same skyAz
   assert.ok(THREE.ShaderChunk.fog_pars_fragment.includes(SKY_AZ_GLSL));
-  assert.ok(src.includes('${SKY_AZ_GLSL}') && src.includes('vec3 c = skyClear(h, hor, zen, mid) * az;') && THREE.ShaderChunk.fog_fragment.includes('hzColor = skyClear(max(hzD.y, 0.0), hazeHor, hazeZen, hazeMid) * hzAz + hzGlow'));
+  assert.ok(src.includes('${SKY_AZ_GLSL}') && src.includes(' c = skyClear(h, hor, zen, mid) * az;') && THREE.ShaderChunk.fog_fragment.includes('hzColor = skyClear(max(hzD.y, 0.0), hazeHor, hazeZen, hazeMid) * hzAz + hzGlow'));
 });
 
 test('sky colours: the horizon is the haze colour, and every preset reads as a real sky once tone-mapped', async () => {

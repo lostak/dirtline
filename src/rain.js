@@ -24,8 +24,9 @@ export const RAIN = {
   SHEEN: 0.14,          // the water film's sky reflection on flat wet ground, at most (Schlick, F0 0.02)
   // standing water in the ruts: SHORE: how high the hollow must stand to hold any (half of the shore's width either side),
   // RIM: from where the dirt round it is soaked, and how much darker; BOWL: how fast a rut shallows to its sides;
+  // BEND: how far its outline strays from an oval (a height, like the dirt's bumps; this one shows from far off too);
   // LEVEL: world normal.y from where the trail is too steep to where it is level enough, and how much steepness drains
-  PUDDLE: { SHORE: 0.57, HALF: 0.03, RIM: 0.17, SOAK: 0.34, BOWL: 0.36, LEVEL: [0.95, 0.99], DRAIN: 0.28 },
+  PUDDLE: { SHORE: 0.57, HALF: 0.03, RIM: 0.17, SOAK: 0.34, BOWL: 0.36, LEVEL: [0.965, 0.996], DRAIN: 0.4, BEND: 0.1 },
   // the sky as wet things mirror it, against the haze's colour: no brighter than the sky itself is drawn (roads lay white in the rain)
   SKY: 0.5,
   // what a puddle mirrors: that sky (K of it), and before it the hills and trees, up
@@ -76,6 +77,8 @@ export const rutSide = (lat, hw) => (hw >= 1.2 ? Math.abs(Math.abs(lat) - hw * 0
 // how high the water would stand at a spot of the trail: deep: how deep the rut is there (noise, 0..1), off: how far to its side
 // (1 at its brim), rough: the dirt's own bumps (-.5 .. .5), ny: the trail's world normal.y. Water where it is over SHORE.
 export const puddleLevel = (deep, off, rough = 0, ny = 1) => { const P = RAIN.PUDDLE, t = Math.min(1, Math.max(0, (ny - P.LEVEL[0]) / (P.LEVEL[1] - P.LEVEL[0]))); return deep - off * off * P.BOWL + rough - (1 - t * t * (3 - 2 * t)) * P.DRAIN; };
+// how far a puddle's outline strays from an oval at (lat across, al along the trail): a height, about -BEND to BEND
+export const puddleBend = (lat, al) => RAIN.PUDDLE.BEND * (Math.sin(lat * 2.3 + al * 1.1) * Math.sin(al * 2.7 - lat * 1.3) + 0.6 * Math.sin(lat * 5.3 - al * 3.1) * Math.sin(al * 4.7 + lat * 2.1));
 // how high the trees stand in the mirror at a heading (rad): pointed crowns side by side, no two the same height
 const wh = (x, y) => { const v = Math.sin(x * 41.3 + y * 289.1) * 43758.5453; return v - Math.floor(v); };
 export function mirrorTop(az, woods) {
@@ -86,6 +89,7 @@ const f3 = (v) => v.toFixed(3), mx = (a, b) => `mix(${f3(a)}, ${f3(b)}, woods)`;
 export const PUDDLE_PARS = `
 float puddleDeep(float al) { return 0.45 + 0.29 * sin(al * 0.43 + 1.7 * sin(al * 0.13)) + 0.15 * sin(al * 1.13 + 1.3 * sin(al * 0.31)); }
 float puddleLevel(float deep, float off, float rough, float ny) { return deep - off * off * ${f3(RAIN.PUDDLE.BOWL)} + rough - (1.0 - smoothstep(${RAIN.PUDDLE.LEVEL.map(f3).join(', ')}, ny)) * ${f3(RAIN.PUDDLE.DRAIN)}; }
+float puddleBend(vec2 q) { return ${f3(RAIN.PUDDLE.BEND)} * (sin(q.x * 2.3 + q.y * 1.1) * sin(q.y * 2.7 - q.x * 1.3) + 0.6 * sin(q.x * 5.3 - q.y * 3.1) * sin(q.y * 4.7 + q.x * 2.1)); }
 float mirrorTop(float az, float woods) {
   float u = az * ${f3(RAIN.MIRROR.TREES)}, i = floor(u), f = u - i, lo = ${mx(RAIN.MIRROR.OPEN[0], RAIN.MIRROR.WOODS[0])}, hi = ${mx(RAIN.MIRROR.OPEN[1], RAIN.MIRROR.WOODS[1])};
   return lo + (hi - lo) * wetHash(vec2(i, 5.0)) * (1.0 - abs(2.0 * f - 1.0));

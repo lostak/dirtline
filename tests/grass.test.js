@@ -364,3 +364,15 @@ test('a trail cut into a hillside keeps grass on its banks; ground that is steep
 test('flowers are as many as they were on every setting', () => {
   for (const [name, want] of [['low', 0.124], ['medium', 0.205], ['high', 0.289]]) { const { flowers, area } = sown(name, fakeWorld(() => 0), 20); assert.ok(Math.abs(flowers / area / want - 1) < 0.12, `${name}: ${(flowers / area).toFixed(3)} a square metre, ${want} before`); }
 });
+
+test('grass takes the colour of the ground under it as soon as that is known, not the whole tile\'s for good', () => {
+  // the tile is green on the whole (woods and fields); the hill you ride is cleared and brown. Its photo comes first, its ground's colours later
+  const brown = [128, 118, 92]; let here; const world = { ...fakeWorld(() => 0), tintAt: () => [84, 118, 58], coverAt: () => here, terrain: { has: () => true } };
+  const g = new Grass({ add() {}, remove() {} }); g.setQuality('low'); const lay = () => { for (let i = 0; i < 400; i++) g.update(world, 8, 8, 50); };
+  const mean = (r) => { let R = 0, G = 0; for (const c of r.chunks.values()) for (let i = 0; i < c.n; i++) { R += c.col[i * 3]; G += c.col[i * 3 + 1]; } return R / G; }, rings = [g, g.beyond, g.beyond.beyond];
+  lay(); const before = rings.map(mean); here = brown; lay(); const after = rings.map(mean);
+  const fresh = new Grass({ add() {}, remove() {} }); fresh.setQuality('low'); for (let i = 0; i < 400; i++) fresh.update(world, 8, 8, 50); const right = [fresh, fresh.beyond, fresh.beyond.beyond].map(mean);
+  rings.forEach((_, i) => { assert.ok(before[i] < 0.95, `ring ${i} was green: ${before[i]}`); assert.ok(Math.abs(after[i] - right[i]) < 1e-9, `ring ${i}: ${after[i]}, planted now it is ${right[i]}`); assert.ok(after[i] > before[i] + 0.1); });
+  // and once it is known, nothing is laid again
+  let built = 0; const make = Grass.prototype.buildChunk; Grass.prototype.buildChunk = function (...a) { built++; return make.apply(this, a); }; lay(); Grass.prototype.buildChunk = make; assert.equal(built, 0);
+});
