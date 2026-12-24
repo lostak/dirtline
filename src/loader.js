@@ -15,8 +15,9 @@ import { loadHeights } from './heights.js';
 import { paintFun } from './funmaps.js';
 
 export const TERRAIN_URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
+// sky: there are clouds in some of the sharp photos, and none in the coarse ones (src/cloudless.js)
 export const IMAGERY = {
-  esri: { url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', max: 18, label: 'Esri World Imagery', attribution: 'Imagery © Esri, Maxar, Earthstar Geographics' },
+  esri: { url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', max: 18, sky: true, label: 'Esri World Imagery', attribution: 'Imagery © Esri, Maxar, Earthstar Geographics' },
   s2: { url: 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2020_3857/default/g/{z}/{y}/{x}.jpg', max: 14, label: 'Sentinel-2 cloudless (EOX)', attribution: 'Sentinel-2 cloudless by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2020)' },
   // commercially clean imagery baked by scripts/bake-imagery.mjs and shipped with the game (portal builds): national
   // orthophotos where they are open, Copernicus Sentinel-2 elsewhere; a few photos per spot, listed in one index and
