@@ -129,7 +129,7 @@ export class Creeks {
     this.lines = []; this.at = null;
     for (const l of lines) if (l.w > 0) { let run = []; for (const p of stations(l.pts)) if (wet(p[0], p[1])) { if (run.length) run.push(p); if (run.length > 1) this.lines.push({ w: l.w, P: run }); run = []; } else run.push(p); if (run.length > 1) this.lines.push({ w: l.w, P: run }); }
     // cells of 32 m with the stations in each, for near()
-    this.grid = new Map(); this.lines.forEach((l) => l.P.forEach((p) => { const k = Math.floor(p[0] / 32) * 73856093 ^ Math.floor(p[1] / 32) * 19349663; let a = this.grid.get(k); if (!a) this.grid.set(k, (a = [])); a.push(p[0], p[1], l.w); }));
+    this.grid = new Map(); this.cells = new Map(); this.lines.forEach((l) => l.P.forEach((p) => { const k = Math.floor(p[0] / 32) * 73856093 ^ Math.floor(p[1] / 32) * 19349663; let a = this.grid.get(k); if (!a) this.grid.set(k, (a = [])); a.push(p[0], p[1], l.w); let c = this.cells.get(k); if (!c) this.cells.set(k, (c = [])); c.push([p, l.w]); }));
   }
   // is (x, z) in a creek's water (or within `m` of it)? Trees and shrubs keep out.
   near(x, z, m = 0) {
@@ -138,6 +138,14 @@ export class Creeks {
       const a = this.grid.get(i * 73856093 ^ j * 19349663); if (a) for (let k = 0; k < a.length; k += 3) { const r = a[k + 2] / 2 + m, dx = a[k] - x, dz = a[k + 1] - z; if (dx * dx + dz * dz < r * r + (CREEK.STEP / 2) ** 2) return true; }
     }
     return false;
+  }
+  // the pieces of them within R m, with the grade each has there: { x, z, w, g }; the ones whose ground isn't in are left out
+  around(x, z, R, ground) {
+    const out = []; if (!this.grid) return out;
+    for (let i = Math.floor((x - R) / 32); i <= Math.floor((x + R) / 32); i++) for (let j = Math.floor((z - R) / 32); j <= Math.floor((z + R) / 32); j++) for (const [p, w] of this.cells.get(i * 73856093 ^ j * 19349663) || []) {
+      if ((p[0] - x) ** 2 + (p[1] - z) ** 2 > R * R) continue; const s = CREEK.STEP, a = ground(p[0] - p[2] * s, p[1] - p[3] * s), b = ground(p[0] + p[2] * s, p[1] + p[3] * s); if (a != null && b != null) out.push({ x: p[0], z: p[1], w, g: (a - b) / (2 * s) });
+    }
+    return out;
   }
   // the stones within R m; free(x, z): may one lie there (not where a trail goes through)?
   stones(x, z, R, free) {

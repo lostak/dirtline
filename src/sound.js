@@ -8,6 +8,7 @@
 //   the loops fade out by themselves without needing the page's code to run again.
 // - bindPage() suspends the AudioContext when the page is hidden, loses focus or is frozen, and
 //   closes it when the page is unloaded.
+import { brookGain, cricketGain, cricketLoop } from './ambience.js';
 export const LEASE = 0.35;
 const LOOPS = ['wind', 'tyre', 'crunch', 'skid', 'brake', 'squeal', 'hub', 'rain'];
 
@@ -76,7 +77,7 @@ export class Sound {
     this.squeal = tone('sine', 2900, 'bandpass', 2900, 8);
     this.hub = tone('square', 120, 'highpass', 1800, 0.7);   // ratchet buzz: a square wave's upper harmonics
     this.rain = src(grit, 'bandpass', 3200, 0.35);
-    this.noiseBuf = noise; this.gritBuf = grit; this.mates = [];
+    this.noiseBuf = noise; this.gritBuf = grit; this.mates = []; this.creek = this.chirps = null;
   }
   // one more bike to listen to: tyres and freewheel, placed left or right. Built when somebody first rides near
   mate() {
@@ -100,6 +101,30 @@ export class Sound {
       this.hold(m.tyre.gain, friendTyre(r)); this.hold(m.hub.gain, friendHub(r));
     }
   }
+  // The creek near you: a murmur (a low band of noise that gurgles) and, where it drops, a brighter rush over it, from its own side.
+  // b: { loud, rush, pan } (src/ambience.js) or null. Every frame, like the rest; built when the first one is near
+  brook(b) {
+    if (!this.live() || (!b && !this.creek)) return;
+    const c = this.ctx, t = c.currentTime;
+    if (!this.creek) {
+      const out = c.createStereoPanner ? c.createStereoPanner() : c.createGain(), band = (buf, f, q, off) => { const s = c.createBufferSource(), fl = c.createBiquadFilter(), g = c.createGain(); s.buffer = buf; s.loop = true; fl.type = 'bandpass'; fl.frequency.value = f; fl.Q.value = q; g.gain.value = 0; s.connect(fl).connect(g).connect(out); s.start(0, off); return { fl, g }; };
+      this.creek = { out, low: band(this.noiseBuf, 520, 0.8, 0.3), high: band(this.noiseBuf, 2300, 0.5, 1.1) }; out.connect(this.master);
+      // it gurgles: three slow wobbles that never line up, on the murmur's pitch
+      for (const [f, by] of [[1.37, 90], [3.1, 70], [7.3, 45]]) { const o = c.createOscillator(), g = c.createGain(); o.frequency.value = f; g.gain.value = by; o.connect(g).connect(this.creek.low.fl.frequency); o.start(); }
+    }
+    const { out, low, high } = this.creek, v = b ? brookGain(b.loud) : 0;
+    if (b && out.pan) out.pan.setTargetAtTime(clamp(b.pan || 0, -1, 1) * 0.8, t, 0.15);
+    this.hold(low.g.gain, v); this.hold(high.g.gain, b ? v * (0.25 + 1.1 * b.rush) : 0);
+  }
+  // crickets in the grass after dark. dark: 0..1. Built the first time it is
+  crickets(dark) {
+    if (!this.live()) return; const v = cricketGain(dark, this.rainLevel || 0); if (!v && !this.chirps) return;
+    if (!this.chirps) {
+      const c = this.ctx, d = cricketLoop(c.sampleRate), buf = c.createBuffer(1, d.length, c.sampleRate), s = c.createBufferSource(), g = c.createGain(); buf.getChannelData(0).set(d);
+      s.buffer = buf; s.loop = true; g.gain.value = 0; s.connect(g).connect(this.master); s.start(); this.chirps = g;
+    }
+    this.hold(this.chirps.gain, v);
+  }
   // two soft notes: a friend said something
   ping() {
     if (!this.shot()) return;
@@ -114,7 +139,7 @@ export class Sound {
     p.setTargetAtTime(val, t, 0.08);
     p.setTargetAtTime(0, t + LEASE, 0.06);               // dead man's switch, run by the audio thread
   }
-  idle() { if (!this.ctx) return; for (const k of LOOPS) this.hold(this[k].g.gain, 0); for (const m of this.mates) { this.hold(m.tyre.gain, 0); this.hold(m.hub.gain, 0); } }
+  idle() { if (!this.ctx) return; for (const k of LOOPS) this.hold(this[k].g.gain, 0); for (const m of this.mates) { this.hold(m.tyre.gain, 0); this.hold(m.hub.gain, 0); } if (this.creek) { this.hold(this.creek.low.g.gain, 0); this.hold(this.creek.high.g.gain, 0); } if (this.chirps) this.hold(this.chirps.gain, 0); }
 
   // ---- page lifecycle ----
   suspend() { const c = this.ctx; if (c && c.state === 'running' && c.suspend) c.suspend().catch(() => {}); }
@@ -123,7 +148,7 @@ export class Sound {
   rouse() { this.asleep = false; this.resumeCtx(); }
   shut() {
     this.asleep = true; this.idle();
-    const c = this.ctx; this.ctx = null; this.master = null; this.mates = [];
+    const c = this.ctx; this.ctx = null; this.master = null; this.mates = []; this.creek = this.chirps = null;
     if (c && c.state !== 'closed' && c.close) c.close().catch(() => {});
   }
   bindPage(win = window, doc = win.document) {
