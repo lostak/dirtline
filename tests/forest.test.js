@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
-import { plantChunk, broadShare, boulderOdds, Forest, FOREST, CHUNK, DEBRIS } from '../src/forest.js';
+import { plantChunk, broadShare, boulderOdds, Forest, FOREST, LONE, CHUNK, DEBRIS } from '../src/forest.js';
 import { STATURE, openness } from '../src/stature.js';
 import { canopyGrid } from '../src/decode.js';
 import { TrailIndex } from '../src/trails.js';
@@ -85,7 +85,7 @@ test('Forest: every drawn tree is solid (in its 8 m collision cell), full detail
     }
   });
   assert.equal(n, f.count); assert.equal(near, f.nearCount);
-  assert.equal(root.children.length, 6, 'four tree draw calls + logs + boulders');
+  assert.equal(root.children.length, 8, 'four tree draw calls, two for lone trees further out, logs, boulders');
   assert.ok(f.logs > 0 && f.boulders > 0, `${f.logs} logs, ${f.boulders} boulders`);
   // debris colours are sRGB stone and bark, as dark as the trail rocks (they rendered near-white when set as linear)
   const c = new THREE.Color();
@@ -153,4 +153,21 @@ test('no log or boulder on a trail: a log never crosses the tread anywhere along
     for (let f = -1; f <= 1; f += 0.5 / L) { const px = x + Math.cos(yaw) * L / 2 * f, pz = z - Math.sin(yaw) * L / 2 * f; assert.ok(!onTread(px, pz), `log crosses the trail at ${px.toFixed(1)},${pz.toFixed(1)}`); }
   }
   assert.ok(logs > 50, `${logs} logs checked`);
+});
+
+test('trees that stand alone are drawn far out on open ground, each once, and every shadow has its tree', () => {
+  const geo = new THREE.BoxGeometry(1, 1, 1), geos = { conifer: geo, broad: geo, coniferHero: geo, broadHero: geo, log: geo, boulder: geo }, build = (c, q, edges = []) => { const f = new Forest(new THREE.Group(), world(c), q, geos, (e) => { edges.push(e); return new THREE.MeshBasicMaterial(); }); f.edges = edges; return f; };
+  const at = (im) => { const m = new THREE.Matrix4(), out = []; for (let i = 0; i < im.count; i++) { im.getMatrixAt(i, m); out.push([m.elements[12], m.elements[14]]); } return out; };
+  const q = FOREST.low, f = build(() => 0.12, q); f.update(0, 0, 1e9); const ring = f.meshes.flatMap(at), lone = f.lone.flatMap(at), key = ([x, z]) => `${x.toFixed(2)},${z.toFixed(2)}`;
+  assert.ok(lone.length > 60 && lone.length < q.N * 2, `${lone.length}`); assert.equal(new Set([...ring, ...lone].map(key)).size, ring.length + lone.length, 'none twice');
+  // every site's tree out to L, wherever it is
+  const want = trees(world(() => 0.12), q.S, 12).filter(([x, , z]) => Math.hypot(x, z) < q.L); const have = new Set([...ring, ...lone].map(key)); for (const [x, , z] of want) assert.ok(have.has(key([x, z])), `missing ${x},${z}`);
+  // the ring's lone trees are never among those that shrink at its edge, not even 8 m of riding later; the far ones grow at L
+  assert.equal(f.edges[0].value.x, q.R); for (const [x, z] of ring) assert.ok(Math.hypot(x, z) + 8 <= q.R - f.edges[0].value.y + 1e-6); assert.deepEqual([f.edges[1].value.x, f.edges[1].value.y], [q.L, LONE.FADE]); assert.equal(f.edges[1].center, f.edges[0].center);
+  let n = 0; f.eachTree(-1e4, 1e4, -1e4, 1e4, (x, y, z) => { n++; assert.ok(have.has(key([x, z]))); }); assert.equal(n, have.size);
+  // the woods have none (they are the ring's and the far forest's), and more than there is room for end nearer
+  const w = build(() => 1, q); w.update(0, 0, 1e9); assert.equal(w.lone[0].count + w.lone[1].count, 0);
+  const full = build(() => 0.12, { ...q, N: 20 }); full.update(0, 0, 1e9); assert.ok(full.edges[1].value.x < q.L && full.edges[1].value.x >= q.R && full.lone.every((im) => im.count <= 20));
+  // arriving piece by piece: the same in the end
+  const slow = build(() => 0.12, q); for (let k = 0; k < 4000; k++) slow.update(0, 0, 0.02); slow.atL = -1e9; slow.update(0, 0, 1e9); slow.dirtyL = true; slow.atL = -1e9; slow.update(0, 0, 0); assert.deepEqual(slow.lone.flatMap(at).map(key).sort(), lone.map(key).sort());
 });

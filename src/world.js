@@ -582,7 +582,7 @@ export class World {
     if (this.conifer) return;
     const b = t.bounds || (t.bounds = this.tileBounds(t)), o = this.terrain.has(0, 0) ? [0, 0] : [(b[0] + b[1]) / 2, (b[2] + b[3]) / 2];
     this.pines = pinesAt(this.frame.lat0, this.frame.lon0, this.terrain.ground(...o)); CONIFER.pine = !!this.pines; CONIFER.desert = juniperShare(this.dryAt(...o)) >= JUNIPER.ONLY; this.conifer = CONIFER.pine ? 'pine' : 'spruce'; foliageTexture();
-    const G = treeGeometries(); if (this.forest) { this.forest.meshes[0].geometry = G.coniferHero; this.forest.meshes[2].geometry = G.conifer; this.forest.meshes[1].geometry = G.broadHero; this.forest.meshes[3].geometry = G.broad; }
+    const G = treeGeometries(); if (this.forest) { this.forest.meshes[0].geometry = G.coniferHero; this.forest.meshes[2].geometry = G.conifer; this.forest.meshes[1].geometry = G.broadHero; this.forest.meshes[3].geometry = G.broad; (this.forest.lone || []).forEach((im, k) => { im.geometry = k ? G.broad : G.conifer; }); }
   }
   // the share of broadleaf trees at (x, z), y m up: by region and height, and where the photo shows bare hardwoods, all but a few;
   // what stayed green beside them in such a winter photo is mostly evergreen
@@ -1211,7 +1211,7 @@ export class World {
     }
     if (this.forest) this.forest.eachTree(x0, x1, z0, z1, fn);
   }
-  treeCount() { return this.stats.trees + (this.forest ? this.forest.count : 0); }
+  treeCount() { return this.stats.trees + (this.forest ? this.forest.count + this.forest.lone[0].count + this.forest.lone[1].count : 0); }
   nearLift(x, z, d) {
     for (const l of this.lifts) for (let i = 1; i < l.pts.length; i++) {
       const a = l.pts[i - 1], b = l.pts[i], dx = b.x - a.x, dz = b.z - a.z, L = dx * dx + dz * dz;
