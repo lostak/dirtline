@@ -3,14 +3,15 @@ import { SOIL_U } from './soil.js';
 import * as THREE from '../vendor/three.module.min.js';
 
 // How much dirt the rear tyre throws, in puffs a second, and how thick (0..1) each is. A skid throws a lot; loose ground
-// off the trail some; a dry trail smokes a little once you are moving, more the faster you go (a wet one flicks mud).
-export const KICK = { SKID: 70, OFF: 16, TRAIL: 34, FROM: 5, FULL: 14, THIN: 0.6, DRAG: 0.3 };
-export function kick({ speed, grounded = true, crashed = false, skid = 0, onTrail = true, paved = false }) {
+// off the trail some; a dry trail smokes a little once you are moving, more the faster you go (a wet one flicks mud). Loam in the
+// woods (loam: 0..1, src/treadface.js) is damp and full of roots: it hardly smokes, and a skid tears less out of it.
+export const KICK = { SKID: 70, OFF: 16, TRAIL: 34, FROM: 5, FULL: 14, THIN: 0.6, DRAG: 0.3, LOAM: 0.8, TEAR: 0.35 };
+export function kick({ speed, grounded = true, crashed = false, skid = 0, onTrail = true, paved = false, loam = 0 }) {
   if (!grounded || crashed || speed <= 3) return { rate: 0, thick: 0 };
-  if (skid > 0.3) return paved ? { rate: KICK.SKID * 0.3, thick: 0.3 } : { rate: KICK.SKID, thick: 1 };   // (rubber smoke on tarmac)
+  if (skid > 0.3) return paved ? { rate: KICK.SKID * 0.3, thick: 0.3 } : { rate: KICK.SKID * (1 - KICK.TEAR * loam), thick: 1 };   // (rubber smoke on tarmac)
   if (paved) return { rate: 0, thick: 0 };
-  if (!onTrail) return speed > 9 ? { rate: KICK.OFF, thick: 0.8 } : { rate: 0, thick: 0 };
-  return { rate: KICK.TRAIL * Math.min(1, Math.max(0, (speed - KICK.FROM) / (KICK.FULL - KICK.FROM))), thick: KICK.THIN };
+  if (!onTrail) return speed > 9 ? { rate: KICK.OFF * (1 - KICK.LOAM * loam), thick: 0.8 } : { rate: 0, thick: 0 };
+  return { rate: KICK.TRAIL * (1 - KICK.LOAM * loam) * Math.min(1, Math.max(0, (speed - KICK.FROM) / (KICK.FULL - KICK.FROM))), thick: KICK.THIN };
 }
 // how many puffs this frame: a rate a second whatever the frame rate, the part of a puff left to chance
 export const puffs = (rate, dt, chance = Math.random()) => Math.floor(rate * dt + chance);

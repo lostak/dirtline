@@ -174,7 +174,7 @@ test('a jump is ridden down the middle and grown over at the sides: where each v
 test('the turf on a jump is the ground round it, and comes in with the photo', async () => {
   const { World } = await import('../src/world.js'), { meadow, LITTER } = await import('../src/groundcover.js'), { photoAlbedo, srgbToLinear } = await import('../src/phototrue.js'), THREE = await import('../vendor/three.module.min.js');
   const grass = [92, 118, 60], w = Object.create(World.prototype); let photo = null, wood = 0; w.coverAt = () => photo; w.canopyAt = () => wood;
-  const a = { x: 0, z: 0, dx: 1, dz: 0, halfW: 1.4 }, b = { ...a, x: 50 }, g = new THREE.BufferGeometry(); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(15), 3)); g.userData.turf = [[a, 2], [b, 3]];
+  const a = { x: 0, z: 0, dx: 1, dz: 0, halfW: 1.4 }, b = { ...a, x: 50 }, g = new THREE.BufferGeometry(); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(15), 3)); g.setAttribute('ride', new THREE.BufferAttribute(new Float32Array(15), 3)); g.userData.turf = [[a, 2], [b, 3]];
   w.growTurf(g); assert.ok(g.attributes.color.array.every((v) => v === 0), 'bare until the photo is in');
   photo = grass; w.growTurf(g); const want = photoAlbedo(meadow(grass.map((v) => srgbToLinear(v / 255)))), C = g.attributes.color;
   for (let i = 0; i < 5; i++) for (let k = 0; k < 3; k++) assert.ok(Math.abs(C.array[i * 3 + k] - want[k]) < 1e-3, `${C.array.slice(0, 3)} ${want}`); assert.ok(want[1] > want[0] && want[0] > want[2]);
