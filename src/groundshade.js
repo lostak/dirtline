@@ -10,10 +10,11 @@ import { PULL } from './rocks.js';
 
 // R: how far from the eye (m), MAX: how many at most
 export const GSHADE = {
-  low: { R: 55, MAX: 700 }, medium: { R: 75, MAX: 1400 }, high: { R: 95, MAX: 2400 },
+  low: { R: 55, MAX: 1000 }, medium: { R: 75, MAX: 1800 }, high: { R: 95, MAX: 2900 },
   FADE: 14,                    // m: they fade out over the last of the way
   RUN: 4,                      // m of shadow per m of height at most
   SHRUB: { R: 0.56, H: 0.6 },  // a shrub of size 1: its shadow's half width, and how high the middle of its crown is
+  SPRIG: { R: 0.34, H: 0.1, REACH: 13, FADE: 5 },   // the ankle-high plants, of size 1: only those close by, where they looked stuck on
   SKY: 0.55, WIDE: 1.6,        // share of the sky's light hidden right under it, and how far round it that reaches (half widths)
   MOVE: 3,                     // m the eye travels before they are gathered again
 };
@@ -25,8 +26,8 @@ const MAIN = `
   float d = length(vec2(vSpot.x - t, vSpot.y)) + rag;
   hit = vFar.x * (1.0 - smoothstep(vSpot.w > 0.0 ? 0.62 : 0.82, 1.0, d));
   sky = 1.0 - ${f(GSHADE.SKY)} * vFar.y * (1.0 - smoothstep(0.5, ${f(GSHADE.WIDE)}, length(vSpot.xy)));`;
-export const shadeMaterial = (U) => darkMaterial('dirtline-gshade1', U, {
-  // spot: x, y, z, half width; tilt: how the ground falls per m along x and z, the height that throws, 0 stone / 0..1 leafy
+export const shadeMaterial = (U) => darkMaterial('dirtline-gshade2', U, {
+  // spot: x, y, z, half width; tilt: how the ground falls per m along x and z, the height that throws, 0 stone / 0..1 leafy / 1..2 a sprig
   pars: 'attribute vec4 spot, tilt; uniform vec4 gSun; uniform vec2 gFar; varying vec4 vSpot; varying vec2 vFar;',
   // as much nearer the eye as the stones are: a stone's foot still stands before its shadow
   pull: `min(${f(PULL[2])}, ${f(PULL[0], 3)} + ${f(PULL[1], 4)} * dot(mvPosition.xyz, mvPosition.xyz))`,
@@ -37,7 +38,8 @@ export const shadeMaterial = (U) => darkMaterial('dirtline-gshade1', U, {
     float edge = spot.w * ${f(GSHADE.WIDE)}, al = mix(-edge, len + edge, position.y), ac = position.x * edge;
     vec2 off = -gSun.xy * al + vec2(-gSun.y, gSun.x) * ac;
     vec3 transformed = vec3(spot.x + off.x, spot.y - dot(tilt.xy, off), spot.z + off.y);
-    float gone = 1.0 - smoothstep(gFar.x - gFar.y, gFar.x, distance(cameraPosition.xz, spot.xz));
+    vec2 far = tilt.w > 1.0 ? vec2(${f(GSHADE.SPRIG.REACH)}, ${f(GSHADE.SPRIG.FADE)}) : gFar;
+    float gone = 1.0 - smoothstep(far.x - far.y, far.x, distance(cameraPosition.xz, spot.xz));
     vSpot = vec4(al / spot.w, ac / spot.w, len / spot.w, tilt.w); vFar = vec2(gSun.w * gone, gone);`,
 }, { pars: 'varying vec4 vSpot; varying vec2 vFar;', main: MAIN });
 
@@ -54,12 +56,13 @@ export class GroundShade {
   }
   reset() { this.cx = this.cz = Infinity; this.seen = ''; if (this.mesh) this.mesh.geometry.instanceCount = 0; }
   // stones: src/rocks.js TrailDetailView; near: the shrubs round the rider (src/understory.js), far: those past them (src/scrub.js)
-  update(x, z, sun, sharp, ground, stones, near, far) {
+  // low: the ankle-high plants (src/strew.js)
+  update(x, z, sun, sharp, ground, stones, near, far, low = null) {
     if (!this.mesh) return;
     const l = Math.hypot(sun.x, sun.z) || 1, up = Math.max(0, Math.min(1, (sun.y - CAST.SUN[0]) / (CAST.SUN[1] - CAST.SUN[0])));
     this.U.gSun.value.set(sun.x / l, sun.z / l, Math.min(GSHADE.RUN, l / Math.max(0.05, sun.y)), up * sharp);
     // gathered again when the eye has moved on, or something came up that was not there
-    const seen = `${stones ? stones.turn : 0},${near.chunks.size},${far.chunks.size}`;
+    const seen = `${stones ? stones.turn : 0},${near.chunks.size},${far.chunks.size},${low ? low.chunks.size : 0}`;
     if ((x - this.cx) ** 2 + (z - this.cz) ** 2 < GSHADE.MOVE ** 2 && seen === this.seen) return;
     this.cx = x; this.cz = z; this.seen = seen;
     const { R, MAX } = this.q, S = this.mesh.geometry.attributes.spot, T = this.mesh.geometry.attributes.tilt, mid = Math.min(UNDER[this.name].R - 4, R); let n = 0;
@@ -74,6 +77,9 @@ export class GroundShade {
         if (lie[j] !== lie[j]) { const y = ground(px, pz); lie[j] = (y - ground(px + 0.6, pz)) / 0.6; lie[j + 1] = (y - ground(px, pz + 0.6)) / 0.6; }
         const sc = A[i + 3] * (w === 6 && A[i + 5] >= 1 ? BUSHY : 1); put(px, A[i + 1] + (w === 4 ? 0.08 : 0), pz, sc * GSHADE.SHRUB.R, lie[j], lie[j + 1], sc * GSHADE.SHRUB.H, 0.05 + 0.95 * Math.abs((px * 0.37 + pz * 0.71) % 1));
       }
+    }
+    const G = GSHADE.SPRIG, reach = G.REACH + GSHADE.MOVE; if (low) for (const ch of low.chunks.values()) for (let i = 0, A = ch.sprigs; i < A.length; i += 8) {
+      const px = A[i], pz = A[i + 2], s = A[i + 3], ny = Math.sqrt(Math.max(0.1, 1 - A[i + 4] ** 2 - A[i + 5] ** 2)); if ((px - x) ** 2 + (pz - z) ** 2 < reach * reach) put(px, A[i + 1], pz, s * G.R, A[i + 4] / ny, A[i + 5] / ny, s * G.H, 1.05 + 0.95 * A[i + 7]);
     }
     this.mesh.geometry.instanceCount = n; this.mesh.visible = n > 0; S.needsUpdate = T.needsUpdate = true;
   }

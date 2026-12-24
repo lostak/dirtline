@@ -8,6 +8,7 @@ import { darkMaterial } from '../src/castshade.js';
 import { UNDER, BUSHY } from '../src/understory.js';
 import { TrailDetailView } from '../src/rocks.js';
 import { LIGHTS } from '../src/scene.js';
+import { Strew } from '../src/strew.js';
 
 const DAY = new THREE.Vector3(...LIGHTS.day.dir).normalize(), slope = (x, z) => 0.3 * x - 0.15 * z;
 // shrubs on a 4 m grid, as the undergrowth (six numbers each) and as the shrubs past it (four each) keep them
@@ -30,6 +31,15 @@ test('every stone and every shrub within reach has one shadow, at its foot, and 
     assert.ok(G.mesh.visible && G.mesh.geometry.index.count === 6, 'two triangles each');
   }
   const G = make(); G.update(0, 0, DAY, 1, slope, null, near(1), far()); const L = read(G), inner = L.filter((s) => Math.hypot(s.x, s.z) < UNDER.low.R - 4); assert.ok(inner.every((s) => Math.abs(s.r - 0.8 * BUSHY * GSHADE.SHRUB.R) < 1e-5), 'sagebrush is drawn wider');
+});
+
+test('the ankle-high plants close by stand in their own shadow, and are drawn after it, solid, so it never darkens them', () => {
+  // eight numbers each, as src/strew.js keeps them, on ground that falls as `slope` does
+  const l = Math.hypot(0.3, 1, 0.15), sprigs = spots.flatMap(([x, z], i) => [x, slope(x, z), z, 0.7, -0.3 / l, 0.15 / l, 1, (i % 10) / 10]), low = { chunks: new Map([[1, { sprigs: new Float32Array(sprigs) }]]) };
+  const G = make(), P = GSHADE.SPRIG; G.update(0, 0, DAY, 1, slope, null, { chunks: new Map() }, { chunks: new Map() }, low); const L = read(G);
+  assert.equal(L.length, spots.filter(([x, z]) => Math.hypot(x, z) < P.REACH + GSHADE.MOVE).length); assert.ok(L.length > 20);
+  for (const s of L) { assert.ok(Math.abs(s.y - slope(s.x, s.z)) < 1e-4 && Math.abs(s.fx + 0.3) < 1e-3 && Math.abs(s.fz - 0.15) < 1e-3, 'on the slope'); assert.ok(s.leaf > 1 && s.leaf <= 2, 'told apart, for they fade nearer'); assert.ok(Math.abs(s.r - 0.7 * P.R) < 1e-6 && Math.abs(s.h - 0.7 * P.H) < 1e-6); }
+  for (const smooth of [false, true]) { const S = new Strew(new THREE.Scene()); S.setQuality(smooth ? 'high' : 'low', smooth); const m = S.sprigs.material; assert.ok(S.sprigs.renderOrder > G.mesh.renderOrder && S.sprigs.renderOrder < 2 && m.transparent && m.depthWrite && m.blending === THREE.NoBlending && m.forceSinglePass); assert.equal('OPAQUE' in (m.defines || {}), !smooth, 'whole in the canvas; with MSAA the alpha is the coverage'); }
 });
 
 test('gathered again when you have moved on or something new stands there, not every frame; never more than there is room for', () => {
