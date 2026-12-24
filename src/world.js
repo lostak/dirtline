@@ -718,6 +718,8 @@ export class World {
   bareRock(x, z) { return SLAB_U.value[0] > 1 || WET[3] > 0.5 || (this.features && this.features.height(x, z) > 0.02) || this.roads.at(x, z) ? 0 : slabAt(x, z, woodsRound((a, b) => this.canopyAt(a, b), x, z) || 0); }
   surface(x, z) {
     const s = this.under(x, z); if (s.deep !== undefined || s.road) return s;
+    // off the trail in a river: its water lies this much over the ground you ride on
+    if (!s.onTrail && this.water.inRiver(x, z)) return { ...s, grip: 0.7, deep: WATER.EDGE[0][2] };
     return !(s.trail && s.trail.kind === 'track') && this.bareRock(x, z) > 0.5 ? { ...s, slab: true, paved: true, grip: SLAB.GRIP[SLAB_U.value[1] ? 'GRANITE' : 'SAND'], roll: SLAB.ROLL, rough: SLAB.ROUGH } : s;
   }
   under(x, z) {

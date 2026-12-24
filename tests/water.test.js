@@ -167,3 +167,26 @@ test('rivers come in cells: finer near the rider, one cell a call, together cove
   for (const c of w.cells) assert.ok(c.mesh.frustumCulled && riverLevel(Math.max(0, Math.hypot(c.x, c.z) - c.r)) === c.k);
   while (w.follow(1480, 710, ground, 1)); for (const c of w.cells) if (Math.hypot(c.x - 1480, c.z - 710) < c.r) assert.equal(c.k, 0, 'the end you rode to is fine now'); w.dispose(); assert.equal(root.children.length, 0);
 });
+
+test('a river close by gets shallows along its banks and a damp strip on the land, but none where the map only cuts it', async () => {
+  const THREE = await import('../vendor/three.module.min.js'), { Water } = await import('../src/water.js');
+  // a river running at a slant, 40 m wide, in two pieces: the map's tiles cut it along x = 0
+  const Z = (x) => x * 0.3, piece = (a, b) => ({ cls: 'river', flat: false, outer: [[a, Z(a)], [b, Z(b)], [b, Z(b) + 40], [a, Z(a) + 40]], holes: [] });
+  const root = new THREE.Group(), w = new Water(root), ground = (x, z) => 50 + x * 0.01; w.set({ polys: [piece(-150, 0), piece(0, 150)], lines: [] });
+  for (let i = 0; i < 100 && w.follow(0, 20, ground, 1); i++);
+  const side = Math.cos(Math.atan(0.3)), off = (x, z) => Math.min(Math.abs(z - Z(x)), Math.abs(z - Z(x) - 40)) * side;   // m to the nearer bank
+  let n = 0, mid = 0; for (const c of w.cells) {
+    const p = c.mesh.geometry.attributes.position, d = c.mesh.geometry.attributes.deep;
+    for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i); if (Math.abs(x) > 140) continue; n++; assert.ok(Math.abs(d.getX(i) - off(x, z) * WATER.FALL) < 1e-3, `${x},${z}: ${d.getX(i)}`); if (Math.abs(x) < 0.01) mid = Math.max(mid, d.getX(i)); }
+  }
+  assert.ok(n > 500); assert.ok(mid > 12 * WATER.FALL, 'the cut across the river is not a bank: it is deep there');
+  let area = 0; for (const c of w.cells) if (c.land && c.land.mesh) {
+    const p = c.land.mesh.geometry.attributes.position, wet = c.land.mesh.geometry.attributes.wet;
+    for (let i = 0; i < p.count; i += 3) { const [A, B, C] = [0, 1, 2].map((k) => [p.getX(i + k), p.getY(i + k), p.getZ(i + k)]), up = (B[2] - A[2]) * (C[0] - A[0]) - (B[0] - A[0]) * (C[2] - A[2]); assert.ok(up > 0, 'its drawn side looks up'); area += up / 2; }
+    for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i), out = z < Z(x) + 20 ? (Z(x) - z) * side : (z - Z(x) - 40) * side; assert.ok(out < WATER.WET + 0.01 && out > -2.3); assert.ok(Math.abs(p.getY(i) - ground(x, z) - 0.02) < 1e-3, 'on the ground'); assert.equal(wet.getX(i) > 0.99, out < 0.01, 'wet at the water, dry at its upper edge'); }
+  }
+  // both banks once, never twice: the cells share them out
+  const long = 2 * 300 / side; assert.ok(Math.abs(area / (long * (WATER.WET + 2.2)) - 1) < 0.02, `${area} of ${long * (WATER.WET + 2.2)}`);
+  // ridden away: coarse again, and the strip goes too
+  for (let i = 0; i < 100 && w.follow(0, 5000, ground, 2); i++); assert.ok(w.cells.every((c) => !c.land || !c.land.mesh)); w.dispose(); assert.equal(root.children.length, 0);
+});

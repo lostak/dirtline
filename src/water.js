@@ -16,8 +16,9 @@ export const WATER = {
   WIDTH: { river: 7, canal: 5, stream: 2.2, drain: 1.2, ditch: 1 },   // waterway line widths (m)
   OVER: 0.012,         // the shallows lie this far over the rest of a lake
   // the bottom where you see it: its colour, how fast it goes with the depth (1/m), and how far out the water laps at the land (m),
-  // how much darker the land is that it has wet; how far (m) the water's edge wanders, and the silt it leaves there
-  BED: [0.17, 0.145, 0.1], MURK: 2.6, LAP: 0.22, DAMP: 0.5, RAG: 1.5, SILT: [0.075, 0.062, 0.036],
+  // how much darker the land is that it has wet; how far (m) the water's edge wanders, and the silt it leaves there; a river's bed falls so much a m from its
+  // bank (nobody has measured it), and its banks are wet so far up (m)
+  BED: [0.17, 0.145, 0.1], MURK: 2.6, LAP: 0.22, DAMP: 0.5, RAG: 1.5, FALL: 0.16, WET: 1.8, SILT: [0.075, 0.062, 0.036],
   LIFT: 0.06,          // surface above the level it was measured at, so the ground never shows through
   STEP: 6,             // sampling step for lake levels (m)
   // rivers: cells of CELL m; up to EDGE[k][0] m from the rider no triangle's edge is longer than EDGE[k][1] m, and the surface is laid
@@ -336,12 +337,13 @@ export class Water {
   set(data) {
     this.polys = joinParts(data.polys.map((p) => ({ ...p, level: null, tris: null, box: boxOf(p) }))); this.lines = data.lines; this.dirty = true;
     this.index = new WaterIndex(this.polys); this.creeks.set(this.lines, (x, z) => this.index.wet(x, z));
-    this.cells.forEach((c) => this.empty(c)); this.cells = riverCells(this.polys.filter((p) => !p.flat));
+    this.cells.forEach((c) => { this.empty(c); if (c.land) this.empty(c.land); }); this.cells = riverCells(this.polys.filter((p) => !p.flat));
   }
   // is (x, z) on open water (a lake, pond or river polygon)? Trees, grass and scatter stay out.
   wet(x, z) { return !!this.index && this.index.wet(x, z); }
   // the lake (x, z) is on, once its level is known; null elsewhere, and on rivers and the sea
   lakeAt(x, z) { const p = this.index && this.index.at(x, z); return p && p.flat && p.cls !== 'ocean' && p.level != null ? p : null; }
+  inRiver(x, z) { const p = this.index && this.index.at(x, z); return !!p && !p.flat; }
   // is a lake within d m of (x, z), and the ground there (h m) under its water? The water ends where the land comes out of it
   drowned(x, z, h, d = 14) {
     if (!this.index) return false;
@@ -371,11 +373,27 @@ export class Water {
     s.x = x; s.z = z; s.key = key; this.empty(s); this.empty(this.damp ||= { mesh: null });
     const R = SHORE.R, by = this.polys.filter((p) => p.flat && p.cls !== 'ocean' && p.level != null && p.box[0] < x + R && p.box[1] > x - R && p.box[2] < z + R && p.box[3] > z - R); if (!by.length) return true;
     const { pos, deep, damp } = shoreCells(by, terrain, x, z, WATER.LIFT + WATER.OVER); if (pos.length) s.mesh = this.lay(pos, null, deep);
-    if (damp.length) {
-      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(damp.filter((_, i) => i % 4 < 3), 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(damp.length / 4 * 3).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3)); g.setAttribute('wet', new THREE.Float32BufferAttribute(damp.filter((_, i) => i % 4 === 3), 1));
-      const m = this.damp.mesh = new THREE.Mesh(g, this.dampMat ||= dampMaterial()); m.name = 'damp'; m.receiveShadow = true; m.renderOrder = 0.5; m.matrixAutoUpdate = false; this.root.add(m);
-    }
+    if (damp.length) this.damp.mesh = this.wetLand(damp);
     return true;
+  }
+  // the damp strip by the water: [x, y, z, how wet 0 .. 1] a corner
+  wetLand(damp) {
+    const g = new THREE.BufferGeometry(), n = damp.length / 4, pos = new Float32Array(n * 3), up = new Float32Array(n * 3), wet = new Float32Array(n);
+    for (let i = 0; i < n; i++) { pos[i * 3] = damp[i * 4]; pos[i * 3 + 1] = damp[i * 4 + 1]; pos[i * 3 + 2] = damp[i * 4 + 2]; up[i * 3 + 1] = 1; wet[i] = damp[i * 4 + 3]; }
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(up, 3)); g.setAttribute('wet', new THREE.BufferAttribute(wet, 1));
+    const m = new THREE.Mesh(g, this.dampMat ||= dampMaterial()); m.name = 'damp'; m.receiveShadow = true; m.renderOrder = 0.5; m.matrixAutoUpdate = false; this.root.add(m); return m;
+  }
+  // a river cell's banks: the stretches [ax, az, bx, bz, and the way out of the water] of the map's outline in it, but not where
+  // the map's tiles cut it or where one piece of water runs on into the next. Worked out once, when a rider first comes near
+  banks(c) {
+    if (c.banks) return c.banks; const out = c.banks = [], R = c.r + 12, by = new Set(); for (const o of this.cells) if (Math.hypot(o.x - c.x, o.z - c.z) < R + o.r) for (const p of o.polys) by.add(p);
+    for (const p of by) for (const ring of [p.outer, ...p.holes]) for (let i = 0; i < ring.length; i++) {
+      const a = ring[i], b = ring[(i + 1) % ring.length], dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz); if (L < 0.05 || segD2(c.x, c.z, a[0], a[1], b[0], b[1]) > R * R) continue;
+      if (L > 0.5 && (Math.abs(dx) < 0.02 || Math.abs(dz) < 0.02)) continue;
+      const mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2, nx = -dz / L, nz = dx / L, l = this.wet(mx + nx * 0.4, mz + nz * 0.4), r = this.wet(mx - nx * 0.4, mz - nz * 0.4);
+      if (l !== r) out.push([a[0], a[1], b[0], b[1], l ? -nx : nx, l ? -nz : nz]);
+    }
+    return out;
   }
   lay(pos, sea, deep) {
     const geo = new THREE.BufferGeometry(), n = pos.length / 3, up = new Float32Array(n * 3); for (let i = 1; i < up.length; i += 3) up[i] = 1;
@@ -396,15 +414,31 @@ export class Water {
       if ((k !== c.k || !c.mesh) && c.tried !== epoch * 8 + k && d < bd) { bd = d; best = c; }
     }
     if (!best) return false; const c = best, [, edge, lift] = WATER.EDGE[c.want], tris = finer(c.tris, edge), pos = []; c.tried = epoch * 8 + c.want;
-    for (let k = 0; k < tris.length; k += 2) { const h = ground(tris[k], tris[k + 1]); if (h == null) return false; pos.push(tris[k], h + lift, tris[k + 1]); }
-    this.empty(c); c.mesh = this.lay(faceUp(pos), new Float32Array(pos.length / 3).fill(0.25)); c.k = c.want; return true;
+    // most corners are shared by several triangles: each is worked out once
+    const seen = new Map(), once = (x, z, f) => { const key = x + ',' + z; let v = seen.get(key); if (v === undefined) seen.set(key, (v = f(x, z))); return v; };
+    for (let k = 0; k < tris.length; k += 2) { const h = once(tris[k], tris[k + 1], ground); if (h == null) return false; pos.push(tris[k], h + lift, tris[k + 1]); }
+    faceUp(pos); const near = c.want === 0 && this.banks(c); let deep = null; this.empty(c); this.empty(c.land ||= { mesh: null });
+    if (near && near.length) {
+      // close by a river has shallows too: as deep as it is far from its banks (WATER.FALL m a m)
+      deep = new Float32Array(pos.length / 3 * 2); const F = WATER.FALL, damp = [], W = WATER.WET;
+      // each piece of bank belongs to one cell, the one it lies deepest in, so no strip is laid twice
+      const by = this.cells.filter((o) => o !== c && Math.hypot(o.x - c.x, o.z - c.z) < c.r + o.r + 12), mine = (x, z) => { const d = Math.hypot(c.x - x, c.z - z) - c.r; return d < 12 && !by.some((o) => { const e = Math.hypot(o.x - x, o.z - z) - o.r; return e < d || (e === d && this.cells.indexOf(o) < this.cells.indexOf(c)); }); };
+      const off = (x, z) => { let d2 = 900; for (const e of near) { const q = segD2(x, z, e[0], e[1], e[2], e[3]); if (q < d2) d2 = q; } return Math.sqrt(d2) * F; }; seen.clear();
+      for (let k = 0; k < pos.length / 3; k++) { deep[k * 2] = once(pos[k * 3], pos[k * 3 + 2], off); deep[k * 2 + 1] = F; }
+      for (const [ax, az, bx, bz, nx, nz] of near) {
+        const n = Math.ceil(Math.hypot(bx - ax, bz - az) / 6), P = (t, w) => { const x = ax + (bx - ax) * t + nx * w, z = az + (bz - az) * t + nz * w, h = ground(x, z); return h == null ? null : [x, h + 0.02, z, 1 - Math.max(0, w) / W]; };
+        for (let i = 0; i < n; i++) { const m = (i + 0.5) / n; if (!mine(ax + (bx - ax) * m, az + (bz - az) * m)) continue; const q = [P(i / n, -2.2), P((i + 1) / n, -2.2), P((i + 1) / n, W), P(i / n, W)]; if (q.includes(null)) continue; const T = [q[0], q[1], q[2], q[0], q[2], q[3]], up = (q[1][2] - q[0][2]) * (q[2][0] - q[0][0]) - (q[1][0] - q[0][0]) * (q[2][2] - q[0][2]) > 0; for (const v of up ? T : T.reverse()) damp.push(...v); }
+      }
+      if (damp.length) c.land.mesh = this.wetLand(damp);
+    }
+    c.mesh = this.lay(pos, new Float32Array(pos.length / 3).fill(0.25), deep); c.k = c.want; return true;
   }
   // sky: the scene's haze colour at the horizon (follows the light presets), deepening to blue overhead
   update(fog) {
     this.time.value = performance.now() / 1000;
     if (fog) { this.horizon.value.copy(fog); this.zenith.value.setRGB(fog.r * 0.42, fog.g * 0.6, fog.b * 0.95); }
   }
-  dispose() { if (this.mesh) { this.root.remove(this.mesh); this.mesh.geometry.dispose(); } this.cells.forEach((c) => this.empty(c)); this.cells = []; if (this.shore) { this.empty(this.shore); this.empty(this.damp); } if (this.dampMat) this.dampMat.dispose(); this.creeks.dispose(); this.mat.dispose(); this.mesh = null; }
+  dispose() { if (this.mesh) { this.root.remove(this.mesh); this.mesh.geometry.dispose(); } this.cells.forEach((c) => { this.empty(c); if (c.land) this.empty(c.land); }); this.cells = []; if (this.shore) { this.empty(this.shore); this.empty(this.damp); } if (this.dampMat) this.dampMat.dispose(); this.creeks.dispose(); this.mat.dispose(); this.mesh = null; }
 }
 // how fine a river cell d m away wants to be (an index into WATER.EDGE); one that is k already stays so for SLACK m more
 export function riverLevel(d, k = -1) { const at = WATER.EDGE.findIndex(([m]) => d <= m); return k >= 0 && at > k && d <= WATER.EDGE[k][0] + WATER.SLACK ? k : at; }
@@ -413,11 +447,11 @@ export function riverCells(polys) {
   const at = new Map();
   for (const p of polys) {
     const T = triangulate(p, WATER.COARSE);
-    for (let k = 0; k < T.length; k += 6) { const key = Math.floor((T[k] + T[k + 2] + T[k + 4]) / 3 / WATER.CELL) + ',' + Math.floor((T[k + 1] + T[k + 3] + T[k + 5]) / 3 / WATER.CELL); let c = at.get(key); if (!c) at.set(key, (c = [])); for (let i = 0; i < 6; i++) c.push(T[k + i]); }
+    for (let k = 0; k < T.length; k += 6) { const key = Math.floor((T[k] + T[k + 2] + T[k + 4]) / 3 / WATER.CELL) + ',' + Math.floor((T[k + 1] + T[k + 3] + T[k + 5]) / 3 / WATER.CELL); let c = at.get(key); if (!c) at.set(key, (c = { tris: [], polys: new Set() })); c.polys.add(p); for (let i = 0; i < 6; i++) c.tris.push(T[k + i]); }
   }
-  return [...at.values()].map((tris) => {
+  return [...at.values()].map(({ tris, polys }) => {
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (let k = 0; k < tris.length; k += 2) { x0 = Math.min(x0, tris[k]); x1 = Math.max(x1, tris[k]); z0 = Math.min(z0, tris[k + 1]); z1 = Math.max(z1, tris[k + 1]); }
-    return { x: (x0 + x1) / 2, z: (z0 + z1) / 2, r: Math.hypot(x1 - x0, z1 - z0) / 2, tris, k: -1, want: 0, tried: -1, mesh: null };
+    return { x: (x0 + x1) / 2, z: (z0 + z1) / 2, r: Math.hypot(x1 - x0, z1 - z0) / 2, tris, polys, k: -1, want: 0, tried: -1, mesh: null };
   });
 }
 
