@@ -36,6 +36,7 @@ import { Post } from './post.js';
 let post = null;
 import { newGrime, getDirty, fallDirty } from './grime.js';
 import { Dust, Tracks } from './fx.js';
+import { LeafFall } from './leaffall.js';
 import { Rain, RAIN, Drips, DRIPS, WET, WATER, tickWeather, kickup } from './rain.js';
 import { Birds } from './birds.js';
 import { valleyFloor, easeFloor, setMistFloor, tickMist } from './mist.js';
@@ -183,7 +184,7 @@ const spray = new Dust(S.scene, 200), dust = new Dust(S.scene, 160, spray); spra
 spray.lightAt = dust.lightAt = (x, y, z) => { const [sun, sky] = treeShade.at(x, y, z); return 0.65 * sun + 0.35 * sky; };   // dim under the trees
 const headlamp = new Headlamp();   // the rider's helmet lamp after dark (src/night.js)
 const tracks = new Tracks(S.scene);
-const rain = new Rain(S.scene, RAIN.N.high), drips = new Drips(S.scene), looking = new THREE.Vector3();
+const rain = new Rain(S.scene, RAIN.N.high), drips = new Drips(S.scene), leafFall = new LeafFall(S.scene), looking = new THREE.Vector3();
 const birds = new Birds(S.scene);
 const lineSize = new THREE.Vector2(), birdLight = { sun: S.sun, hemi: S.hemi, fog: S.scene.fog, sunDir: S.sunDir, camera: S.camera, height: innerHeight };
 const grass = new Grass(S.scene);
@@ -1571,6 +1572,7 @@ function frameBody(now, ms, dt) {
   setRiderLights(S.lamp); dust.setLevel(S.level);
   S.drift(dt, !!Q.post);
   tickWeather(dt); S.camera.getWorldDirection(looking); rain.update(S.camera.position, S.scene.fog.color, RAIN.N[QN] || RAIN.N.medium, RAIN.CUBE[QN] || RAIN.CUBE.medium, looking, dt);
+  leafFall.update(dt, S.camera.position, looking, world, QN);
   drips.update(dt, S.camera.position, looking, (x, z) => (world.terrain.has(x, z) ? world.top(x, z) : NaN), S.scene.fog.color, DRIPS.N[QN] || DRIPS.N.medium);
   sound.rainLevel = WET[1]; dust.setKind(kickup(WET[0])); spray.wet = WET[0] > 0.5; tracks.setWet(WET[0]);
   WEATHER.wet = WET[0];   // wet trails ride differently: less grip (roots and rock slabs most), more drag (bike.js)
