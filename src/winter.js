@@ -7,10 +7,12 @@ export const SNOW = {
   WHITE: [0.655, 0.70, 0.77],            // linear albedo: bright, with the eye (src/eye.js) where it is
   PACKED: 0.8,                           // ridden snow, against that
   STEEP: [0.5, 0.72],                    // world normal.y from which it holds .. lies everywhere
-  TRAIL: { MID: 0.3, EDGE: 1.05, SOFT: 0.16, WET: 0.72 },   // share of the riding line and of the shoulders under it; how soft its patches end; the dirt between is damp
+  TRAIL: { MID: 0.22, EDGE: 1.05, SOFT: 0.16, WET: 0.72 },   // share of the riding line and of the shoulders under it; how soft its patches end; the dirt between is damp
   WOODS: 0.3,                            // less of it on the ground under thick crowns
   TREES: [0.035, 0.085],                 // a photo this dark, far away, is forest: it shows through
   NEEDLES: 0.72, FAR: 0.5, TWIG: [0.085, 0.07, 0.06], TWIGS: 17,   // most of a bough's upper side; bare twigs, and how many cross a crown's card
+  HAZE: 2.0,                             // twigs thinner than a pixel, drawn a pixel wide: paler by this
+  LIFT: [14, 42, 0.5],                   // m off, from where a spruce is a few upright cards .. and nothing else, and how much more of them the snow takes for that
   GRASS: { KEEP: 0.24, LOW: 0.72, THIN: 0.62, STRAW: [1.28, 1.06, 0.74] },   // share of the tufts that stick out, how high and wide of what they were
   COVER: { soil: 0.8, rock: 0.62, wood: 0.5, asphalt: 0.22, roof: 0.96, wall: 0.1 },   // share of a flat top under it
   LINE: { AT45: 150, PER_DEG: 160, MILD: 1300, LEAST: 500 },   // m: how low it lies in midwinter at 45 degrees, for each degree further north, and how much higher by a mild sea or in the desert, never under LEAST there
@@ -39,17 +41,24 @@ export const seasonSnow = (season, lat, lon, y, d, depth) => (season === 'winter
 // ---------- GLSL (wetP.w: how much snow lies, 0 .. 1) ----------
 const f = (v) => v.toFixed(3), v3 = (a) => `vec3(${a.map(f).join(', ')})`;
 export const SNOW_WHITE = v3(SNOW.WHITE);
+// nobody rides bare-legged in the snow: where a rider's or a spectator's legs are skin (the only thing so much redder than blue
+// down there), they wear tights. c: the colour, on: a condition for it to be a leg
+export const TIGHTS = { COLOR: [0.034, 0.037, 0.046], SKIN: [1.5, 2.1] };
+export const tightsOver = ([r, , b], snow) => snow * ss(...TIGHTS.SKIN, r / Math.max(b, 0.001));
+export const LEG_WARM = (c, on = '1.0') => `${c} = mix(${c}, ${v3(TIGHTS.COLOR)}, wetP.w * ${on} * smoothstep(${TIGHTS.SKIN.map(f).join(', ')}, ${c}.r / max(${c}.b, 0.001)));`;
 // the ground and the land far off (src/world.js groundMaterial): after its albedo is known. wn: its normal, dn: its grain, camD: m away
 export const SNOW_GROUND = `
         if (wetP.w > 0.0) {
           float snowT = (1.0 - smoothstep(${f(SNOW.TREES[0])}, ${f(SNOW.TREES[1])}, dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)))) * smoothstep(60.0, 260.0, camD);
           float snowK = wetP.w * smoothstep(${f(SNOW.STEEP[0])}, ${f(SNOW.STEEP[1])}, wn.y + (dn - 0.5) * 0.3) * (1.0 - 0.72 * snowT) * (1.0 - ${f(SNOW.WOODS)} * duffK * smoothstep(0.4, 0.6, dn));
-          diffuseColor.rgb = mix(diffuseColor.rgb * (1.0 - 0.25 * wetP.w), ${SNOW_WHITE} * (0.9 + 0.2 * dn), snowK);
+          // (what lies under it still shows a little: hollows, stones and tussocks, or a far hillside is a blank sheet)
+          float under = clamp(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)) * 5.0, 0.0, 1.0);
+          diffuseColor.rgb = mix(diffuseColor.rgb * (1.0 - 0.25 * wetP.w), ${SNOW_WHITE} * (0.72 + 0.2 * dn + 0.26 * under), snowK);
         }`;
 // the trail: brown in the line, white to its sides. edge: 0 .. 1 across it, line: how much ridden, r: a rag of noise 0 .. 1
 export const SNOW_TRAIL = `
           if (wetP.w > 0.0) {
-            float want = mix(${f(SNOW.TRAIL.MID)}, ${f(SNOW.TRAIL.EDGE)}, smoothstep(0.3, 0.95, edge)) * (1.0 - 0.6 * line), rag = blotch * 0.55 + (e2.g * 0.6 + e1.g * 0.4) * 0.45;
+            float want = mix(${f(SNOW.TRAIL.MID)}, ${f(SNOW.TRAIL.EDGE)}, smoothstep(0.3, 0.95, edge)) * (1.0 - 0.6 * line), rag = blotch * 0.4 + (e2.g * 0.6 + e1.g * 0.4) * 0.6;
             float snowK = wetP.w * smoothstep(1.0 - want - ${f(SNOW.TRAIL.SOFT)}, 1.0 - want + ${f(SNOW.TRAIL.SOFT)}, (rag - 0.5) * 1.7 + 0.5);
             diffuseColor.rgb = mix(diffuseColor.rgb * mix(1.0, ${f(SNOW.TRAIL.WET)}, wetP.w), ${SNOW_WHITE} * ${f(SNOW.PACKED)} * (0.85 + 0.3 * e1.g), snowK);
           }`;

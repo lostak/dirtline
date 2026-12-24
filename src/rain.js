@@ -64,7 +64,7 @@ export const DUST = { color: '#b59873', grav: 0.6, life: 0.9, up: 1 };
 // and out of a puddle comes water: pale, thrown wide and up, gone at once
 export const WATER = { color: '#a3adb1', grav: 10, life: 1.6, up: 2.2, sheet: true };
 // and off a snowy trail a puff of powder
-export const POWDER = { color: '#e6ecf4', grav: 2.2, life: 1.1, up: 1.3 };
+export const POWDER = { color: '#e6ecf4', grav: 2.2, life: 1.1, up: 1.3, pure: true };
 export const kickup = (wet, snow = 0) => (snow > 0.5 ? POWDER : wet > 0.5 ? MUD : DUST);
 
 // ---------- GLSL ----------

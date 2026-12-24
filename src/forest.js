@@ -20,7 +20,10 @@ export const CHUNK = 32;
 export const FERN_SIZE = 0.5;
 // R: ring radius (m) around the rider, S: planting grid (m; one site per S x S, jittered).
 // A full-canopy cell gets one tree per site: S 3.5 m = ~800 stems/ha, a dense conifer stand.
-export const FOREST = { low: { R: 55, S: 4.4 }, medium: { R: 85, S: 3.9 }, high: { R: 115, S: 3.5 } };
+// Where trees stand by themselves, in the open, nothing further out would show them, and one after another they would come up
+// out of the ground at R. So those (LONE.OPEN: src/stature.js openness) are drawn out to L, N of them at most.
+export const FOREST = { low: { R: 55, S: 4.4, L: 170, N: 320 }, medium: { R: 85, S: 3.9, L: 230, N: 600 }, high: { R: 115, S: 3.5, L: 300, N: 1000 } };
+export const LONE = { OPEN: 0.25, FADE: 35 };   // m over which they grow, at L
 
 const hash = (i, j, k = 0) => { let h = (i * 374761393 + j * 668265263 + k * 2246822519) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 // broadleaf trees mix in lower down (valleys), conifers own the high slopes (same rule as the tile trees)
@@ -46,7 +49,7 @@ export const boulderOdds = (slope) => DEBRIS.BOULDER + DEBRIS.BOULDER_STEEP * Ma
 // w: { canopyAt(x, z) -> 0..1 | undefined, room(x, z) -> m to the nearest trail's edge (optional), pine() -> are the conifers pines, clear(x, z) -> bool (no trail / lift / jump there),
 //      has(x, z) -> ground loaded, ground(x, z), dryAt(x, z) -> 0..1 (src/climate.js; optional) }
 export function plantChunk(w, ci, cj, S, C = CHUNK) {
-  const out = [], debris = [];
+  const out = [], debris = [], lone = [];
   let incomplete = false;
   const dry = w.dryAt ? juniperShare(w.dryAt((ci + 0.5) * C, (cj + 0.5) * C)) : 0;
   const i0 = Math.ceil((ci * C) / S), i1 = Math.ceil(((ci + 1) * C) / S), j0 = Math.ceil((cj * C) / S), j1 = Math.ceil(((cj + 1) * C) / S);
@@ -59,18 +62,19 @@ export function plantChunk(w, ci, cj, S, C = CHUNK) {
     const empty = hash(i, j, 3) >= (c < 0.3 ? c * 0.5 : c), open = dry < 1 ? openness(w.canopyAt, x, z) : 0;
     if (empty && !seedling(open, hash(i, j, 14))) continue;
     if (!w.clear(x, z)) continue;
+    const alone = (dry < 1 ? open : openness(w.canopyAt, x, z)) >= LONE.OPEN ? 1 : 0;
     const y = w.ground(x, z), h = hash(i, j, 4);
     if (empty && dry > 0) continue;
-    if (hash(i, j, 12) < dry) { const s = (0.8 + h * 0.55) * JUNIPER.SIZE; out.push(x, y - JUNIPER.SINK * s, z, s, 2); continue; }
-    if (w.fernAt && !empty && c >= TREE_FERNS.WOODS && hash(i, j, 17) < w.fernAt(x, z, y)) { out.push(x, y, z, 0.6 + h * 0.65, 3); continue; }
+    if (hash(i, j, 12) < dry) { const s = (0.8 + h * 0.55) * JUNIPER.SIZE; out.push(x, y - JUNIPER.SINK * s, z, s, 2); lone.push(alone); continue; }
+    if (w.fernAt && !empty && c >= TREE_FERNS.WOODS && hash(i, j, 17) < w.fernAt(x, z, y)) { out.push(x, y, z, 0.6 + h * 0.65, 3); lone.push(0); continue; }
     const leafy = w.leafyAt ? w.leafyAt(x, z, y) : broadShare(y), broad = hash(i, j, 5) < leafy, grown = broad && !w.slim ? hardwood(leafy) : 0;
     // hardwoods stand further apart than spruces, under wider crowns (but not aspens: slim)
     if (hash(i, j, 13) < HARDWOOD.FEWER * grown) continue;
     const young = empty || isYoung(open, hash(i, j, 15)), sort = broad ? 2 : w.pine && w.pine() ? 1 : 0, room = w.room ? w.room(x, z) : Infinity; let s = (0.8 + h * 0.55) * (1 + (HARDWOOD.WIDER - 1) * grown) * (young ? youngSize(hash(i, j, 16)) : 1);
     if (!sort) s = fitted(open, s, room);
-    out.push(x, y - letDown(sort, young, open, s, room), z, s, broad ? 1 : 0);
+    out.push(x, y - letDown(sort, young, open, s, room), z, s, broad ? 1 : 0); lone.push(alone);
   }
-  return { trees: new Float32Array(out), debris: new Float32Array(debris), incomplete };
+  return { trees: new Float32Array(out), lone: Uint8Array.from(lone), debris: new Float32Array(debris), incomplete };
 }
 // debris on site (i, j): pushes [x, y, z, kind (0 log, 1 boulder), size (log radius / boulder radius), yaw,
 // pitch (logs: along their length; boulders: 0), length (logs; boulders 0)]
@@ -92,13 +96,25 @@ function debrisAt(w, i, j, x, z, c, out, dry = 0) {
   }
 }
 
+// tree i of a mesh: at (x, y, z), sc big, turned and shaded its own way. sort: as in plantChunk; gum: the local broadleaves' tint
+const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _up = new THREE.Vector3(0, 1, 0), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color();
+function put(im, i, x, y, z, sc, sort, gum) {
+  const h = Math.abs((x * 12.9898 + z * 78.233) % 1), v = 0.82 + h * 0.26, fern = sort === 3;
+  _q.setFromAxisAngle(_up, (x * 2.399 + z * 1.13) % 6.283); _s.set(sc, sc * (0.9 + h * 0.25), sc); _p.set(x, y - (fern ? 0.05 : 0.3), z);
+  im.setMatrixAt(i, _m.compose(_p, _q, _s));
+  _c.setRGB(v, v * 0.98, v * (sort && !fern ? 0.9 : 1)); if (sort === 2) _c.setRGB(v * JUNIPER.TINT[0], v * JUNIPER.TINT[1], v * JUNIPER.TINT[2]); else if (sort === 1 && gum) _c.setRGB(_c.r * gum[0], _c.g * gum[1], _c.b * gum[2]);
+  im.setColorAt(i, _c);
+}
+
 export class Forest {
   // w: as plantChunk, plus treeGeos { conifer, broad, coniferLo, broadLo } and an edge-fading tree material maker
   constructor(root, w, quality, geos, makeMaterial) {
     this.root = root; this.w = w; this.q = quality;
     this.chunks = new Map(); this.grid = new Map(); this.dirty = false; this.cx = Infinity; this.cz = Infinity;
     this.edge = { value: new THREE.Vector2(quality.R, 14), center: { value: new THREE.Vector2() } };
-    const mat = makeMaterial(this.edge);
+    this.edgeL = { value: new THREE.Vector2(quality.L, LONE.FADE), center: this.edge.center };
+    this.inner = Math.max(quality.R * 0.5, quality.R - 14 - 8);   // m: nearer than this a lone tree is one of the ring's (before those shrink, 8 m of riding later)
+    const mat = makeMaterial(this.edge), matL = makeMaterial(this.edgeL);
     const max = Math.ceil((Math.PI * (quality.R + CHUNK) ** 2) / (quality.S * quality.S));
     // full-detail trees within NEAR of the rider, the light versions (a third of the triangles) beyond
     this.near = quality.R * 0.5;
@@ -110,6 +126,14 @@ export class Forest {
       im.setColorAt(0, new THREE.Color(1, 1, 1)); im.instanceColor.setUsage(THREE.DynamicDrawUsage);
       im.renderOrder = -0.9 + k * 0.01;   // first of all, the nearest ones ahead (src/world.js DRAW)
       root.add(im);
+      return im;
+    });
+    this.lone = [geos.conifer, geos.broad].map((g, k) => {
+      const im = new THREE.InstancedMesh(g, matL, quality.N);
+      im.count = 0; im.frustumCulled = false; im.castShadow = false; im.receiveShadow = false;
+      im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      im.setColorAt(0, new THREE.Color(1, 1, 1)); im.instanceColor.setUsage(THREE.DynamicDrawUsage);
+      im.renderOrder = -0.86 + k * 0.01; root.add(im);
       return im;
     });
     // tree ferns, where they grow
@@ -130,51 +154,46 @@ export class Forest {
   }
   // Call every frame with the rider's position. Builds a few chunks within budgetMs.
   update(x, z, budgetMs = 2) {
-    const t0 = performance.now(), { R, S } = this.q, reach = R + CHUNK * 0.75;
+    const t0 = performance.now(), { R, S, L } = this.q, reach = R + CHUNK * 0.75, reachL = L + CHUNK * 0.75;
     this.edge.center.value.set(x, z);
-    const ci0 = Math.floor((x - reach) / CHUNK), ci1 = Math.floor((x + reach) / CHUNK), cj0 = Math.floor((z - reach) / CHUNK), cj1 = Math.floor((z + reach) / CHUNK);
-    const want = [];
+    const ci0 = Math.floor((x - reachL) / CHUNK), ci1 = Math.floor((x + reachL) / CHUNK), cj0 = Math.floor((z - reachL) / CHUNK), cj1 = Math.floor((z + reachL) / CHUNK);
+    const all = [];
     for (let cj = cj0; cj <= cj1; cj++) for (let ci = ci0; ci <= ci1; ci++) {
       const d = Math.hypot(ci * CHUNK + CHUNK / 2 - x, cj * CHUNK + CHUNK / 2 - z);
-      if (d < reach) want.push([d, ci, cj]);
+      if (d < reachL) all.push([d, ci, cj]);
     }
-    want.sort((a, b) => a[0] - b[0]);
-    for (const [, ci, cj] of want) {
+    all.sort((a, b) => a[0] - b[0]);
+    for (const [d, ci, cj] of all) {
       const key = ci * 100003 + cj, ch = this.chunks.get(key);
       if (ch && !(ch.incomplete && t0 - ch.at > 1500)) continue;
       if (performance.now() - t0 > budgetMs) break;
       const p = plantChunk(this.w, ci, cj, S);
-      this.chunks.set(key, { ...p, at: performance.now() }); this.dirty = true;
+      this.chunks.set(key, { ...p, at: performance.now() }); if (d < reach) this.dirty = true; else if (p.lone.includes(1)) this.dirtyL = true;
     }
-    if (!this.dirty && (x - this.cx) ** 2 + (z - this.cz) ** 2 < 64) return;
-    this.cx = x; this.cz = z; this.dirty = false;
-    this.rebuild(want);
-    if (this.chunks.size > want.length * 3) for (const [key] of this.chunks) {
+    const still = !this.dirty && (x - this.cx) ** 2 + (z - this.cz) ** 2 < 64;
+    if (still && !(this.dirtyL && t0 - this.atL > 250)) return;
+    if (!still) { this.cx = x; this.cz = z; this.dirty = false; this.rebuild(all.filter((c) => c[0] < reach)); }
+    this.dirtyL = false; this.atL = t0; this.rebuildLone(all);
+    if (this.chunks.size > all.length * 2) for (const [key] of this.chunks) {
       const ci = Math.round(key / 100003), cj = key - ci * 100003;
-      if (Math.hypot(ci * CHUNK - x, cj * CHUNK - z) > reach * 2) this.chunks.delete(key);
+      if (Math.hypot(ci * CHUNK - x, cj * CHUNK - z) > reachL * 1.5) this.chunks.delete(key);
     }
   }
   rebuild(want) {
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), s = new THREE.Vector3(), col = new THREE.Color();
-    const n = [0, 0, 0, 0, 0], drawn = [], gum = this.w.tint, bare = this.w.dryAt ? juniperShare(this.w.dryAt(this.cx, this.cz)) : 0;
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(), col = new THREE.Color();
+    const n = [0, 0, 0, 0, 0], drawn = [], bare = this.w.dryAt ? juniperShare(this.w.dryAt(this.cx, this.cz)) : 0;
     this.grid.clear();
     for (const [, ci, cj] of want) {
       const ch = this.chunks.get(ci * 100003 + cj); if (!ch) continue;
       const a = ch.trees;
       for (let k = 0; k < a.length; k += 5) {
-        const x = a[k], y = a[k + 1], z = a[k + 2], sc = a[k + 3], h = (x * 12.9898 + z * 78.233) % 1;
+        const x = a[k], y = a[k + 1], z = a[k + 2], sc = a[k + 3];
+        if (ch.lone[k / 5] && (x - this.cx) ** 2 + (z - this.cz) ** 2 > this.inner ** 2) { this.solid(x, z, y, sc); continue; }   // (drawn by rebuildLone)
         const jun = a[k + 4] === 2, fern = a[k + 4] === 3, sort = a[k + 4] ? 1 : 0;
         const near = this.near * Math.min(1, 0.3 + sc), kind = fern ? 4 : sort + ((x - this.cx) ** 2 + (z - this.cz) ** 2 > near * near ? 2 : 0)   /* (a small tree's detail is lost sooner) */, im = this.meshes[kind];
         if (n[kind] >= im.instanceMatrix.count) continue;
-        q.setFromAxisAngle(up, (x * 2.399 + z * 1.13) % 6.283);
-        s.set(sc, sc * (0.9 + Math.abs(h) * 0.25), sc); p.set(x, y - (fern ? 0.05 : 0.3), z);
-        m.compose(p, q, s); im.setMatrixAt(n[kind], m);
-        const v = 0.82 + Math.abs(h) * 0.26;
-        col.setRGB(v, v * 0.98, v * (kind & 1 ? 0.9 : 1)); if (jun) col.setRGB(v * JUNIPER.TINT[0], v * JUNIPER.TINT[1], v * JUNIPER.TINT[2]); else if (sort && gum && !fern) col.setRGB(col.r * gum[0], col.g * gum[1], col.b * gum[2]);
-        im.setColorAt(n[kind], col);
-        const size = fern ? sc * FERN_SIZE : sc; n[kind]++; drawn.push(x, y, z, size, sort);
-        const gk = Math.floor(x / 8) * 73856093 ^ Math.floor(z / 8) * 19349663;
-        let arr = this.grid.get(gk); if (!arr) this.grid.set(gk, (arr = [])); arr.push(x, z, y, size);
+        put(im, n[kind]++, x, y, z, sc, a[k + 4], this.w.tint);
+        const size = fern ? sc * FERN_SIZE : sc; drawn.push(x, y, z, size, sort); this.solid(x, z, y, size);
       }
     }
     this.meshes.forEach((im, kind) => { im.count = n[kind]; im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true; });
@@ -206,17 +225,39 @@ export class Forest {
     this.logs = nd[0]; this.boulders = nd[1];
     this.count = n[0] + n[1] + n[2] + n[3]; this.nearCount = n[0] + n[1];
   }
+  // whoever stands alone further out than the ring reaches, the nearest first
+  rebuildLone(all) {
+    const n = [0, 0], drawn = [], L2 = (this.q.L + 8) ** 2; let out = Infinity;
+    for (const [d, ci, cj] of all) {
+      const ch = this.chunks.get(ci * 100003 + cj); if (!ch) continue;
+      for (let k = 0, i = 0; k < ch.trees.length; k += 5, i++) {
+        if (!ch.lone[i]) continue;
+        const a = ch.trees, x = a[k], z = a[k + 2], d2 = (x - this.cx) ** 2 + (z - this.cz) ** 2; if (d2 <= this.inner ** 2 || d2 > L2) continue;
+        const sort = a[k + 4] ? 1 : 0, im = this.lone[sort]; if (n[sort] >= im.instanceMatrix.count) { out = Math.min(out, d - CHUNK); continue; }
+        put(im, n[sort]++, x, a[k + 1], z, a[k + 3], a[k + 4], this.w.tint); drawn.push(x, a[k + 1], z, a[k + 3], sort);
+      }
+    }
+    this.edgeL.value.x = Math.max(this.q.R, Math.min(this.q.L, out));   // (more of them than there is room for: they end nearer, just as softly)
+    this.lone.forEach((im, k) => { im.count = n[k]; im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true; });
+    this.loneDrawn = new Float32Array(drawn);
+  }
+  // a tree you can ride into (its 8 m cell)
+  solid(x, z, y, size) {
+    const gk = Math.floor(x / 8) * 73856093 ^ Math.floor(z / 8) * 19349663;
+    let arr = this.grid.get(gk); if (!arr) this.grid.set(gk, (arr = [])); arr.push(x, z, y, size);
+  }
   // every drawn tree in the box: fn(x, y, z, scale, kind) (for the tree shadows)
   eachTree(x0, x1, z0, z1, fn) {
-    const a = this.drawn; if (!a) return;
-    for (let k = 0; k < a.length; k += 5) { const x = a[k], z = a[k + 2]; if (x >= x0 && x <= x1 && z >= z0 && z <= z1) fn(x, a[k + 1], z, a[k + 3], a[k + 4]); }
+    // (of the ring's, those that show: they shrink away at R, and a shadow out there would lie on its own)
+    const c = this.edge.center.value, R2 = (this.q.R - 3) ** 2;
+    for (const a of [this.drawn, this.loneDrawn]) if (a) for (let k = 0; k < a.length; k += 5) { const x = a[k], z = a[k + 2]; if (x >= x0 && x <= x1 && z >= z0 && z <= z1 && (a !== this.drawn || (x - c.x) ** 2 + (z - c.y) ** 2 < R2)) fn(x, a[k + 1], z, a[k + 3], a[k + 4]); }
   }
   // trees in the 8 m cell holding (x, z): [x, z, y, scale, ...] or undefined (same layout as World.treeGrid)
   cell(cx, cz) { return this.grid.get(cx * 73856093 ^ cz * 19349663); }
-  reset() { this.chunks.clear(); this.grid.clear(); this.drawn = null; this.cx = this.cz = Infinity; for (const im of [...this.meshes, ...this.debris]) im.count = 0; this.count = this.logs = this.boulders = 0; }
+  reset() { this.chunks.clear(); this.grid.clear(); this.drawn = this.loneDrawn = null; this.cx = this.cz = Infinity; for (const im of [...this.meshes, ...this.lone, ...this.debris]) im.count = 0; this.count = this.logs = this.boulders = 0; }
   dispose() {
-    for (const im of [...this.meshes, ...this.debris]) { this.root.remove(im); im.dispose(); }
-    this.meshes[0].material.dispose(); for (const im of this.debris) im.material.dispose();
+    for (const im of [...this.meshes, ...this.lone, ...this.debris]) { this.root.remove(im); im.dispose(); }
+    this.meshes[0].material.dispose(); this.lone[0].material.dispose(); for (const im of this.debris) im.material.dispose();
     this.reset();
   }
 }

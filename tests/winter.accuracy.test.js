@@ -5,6 +5,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as THREE from '../vendor/three.module.min.js';
 import { SNOW, SNOW_ON, SNOW_GROUND, SNOW_TRAIL, SNOW_JUMP, deepWinter, snowLine, snowThere, seasonSnow } from '../src/winter.js';
+import { creakGain, SNOWY } from '../src/sound.js';
+import { GRIME, newGrime, getDirty, fallDirty, getSnowy } from '../src/grime.js';
+import { Tracks, SNOW_TRACK, TRACK, prints, inSnow } from '../src/fx.js';
+import { wetSurface, SNOWED } from '../src/bike.js';
+import { landOf } from '../src/wildlife.js';
 import { WET, WET_U, setSnow, setWeather, snowing, kickup, POWDER, MUD, DUST, wettenAs, dampen, Rain, Drips, RAIN } from '../src/rain.js';
 
 const spot = (id) => { const j = JSON.parse(readFileSync(new URL(`../data/spots/${id}.json`, import.meta.url))); return [j.lat, j.lon]; }, on = (m, d) => new Date(2026, m - 1, d);
@@ -43,4 +48,29 @@ test('the riding line stays brown and the shoulders are white, so you see where 
   const cover = (edge, line) => { const want = (T.MID + (T.EDGE - T.MID) * ss(0.3, 0.95, edge)) * (1 - 0.6 * line); let s = 0; for (let k = 0; k <= 100; k++) s += ss(1 - want - T.SOFT, 1 - want + T.SOFT, k / 100); return s / 101; };
   assert.ok(cover(0, 1) < 0.3, `${cover(0, 1)}`); assert.ok(cover(1, 0) > 0.92); assert.ok(cover(0.5, 0) > cover(0, 1));
   assert.ok(SNOW.WHITE.every((v) => v > 0.6 && v < 0.85) && SNOW.WHITE[2] > SNOW.WHITE[0]);
+});
+test('snow creaks under the tyres, more beside the line than on it, and never without snow; herds are in their barns', () => {
+  assert.equal(creakGain(0, 10, false), 0); assert.equal(creakGain(1, 0, false), 0); assert.ok(creakGain(1, 8, false) > creakGain(1, 8, true) && creakGain(1, 8, true) > 0); assert.equal(creakGain(1, 30, false), SNOWY.CREAK);
+  const land = landOf({ coverAt: () => [70, 90, 50] }); setSnow(0); assert.ok(land.green(0, 0) > 0.55); setSnow(1); assert.equal(land.green(0, 0), 0); setSnow(0);
+});
+test('tyres print the snow beside the trail, in snow colours, and the prints outlast those in dirt', () => {
+  assert.ok(prints({ onTrail: true }) && !prints({}) && prints({}, 0.5)); assert.ok(prints({}, 0, 1) && !prints({ paved: true }, 0, 1), 'a cleared road shows none');
+  const on = (dist) => ({ onTrail: true, dist, trail: { width: 2 } }); assert.ok(inSnow({}, 1) && !inSnow({}, 0) && !inSnow({ paved: true }, 1) && !inSnow(on(0.2), 1) && inSnow(on(0.9), 1), 'the bare line stays brown');
+  const t = new Tracks({ add() {} }, 8, 30), up = () => 0; for (const [who, snow] of [['a', false], ['b', true]]) { t.lay(0, 0, up, 0, undefined, who, snow); t.lay(0, 1, up, 0, undefined, who, snow); }
+  t.update(0.3); const c = (k) => [...t.col.slice(k * 16, k * 16 + 4)], is = (a, b) => b.forEach((v, i) => assert.ok(Math.abs(a[i] - v) < 1e-6)); is(c(0), TRACK); is(c(1), SNOW_TRACK.COLOR); assert.ok(c(1)[3] > c(0)[3]);
+  const wide = (k) => Math.abs(t.pos[k * 12] - t.pos[k * 12 + 3]); assert.ok(Math.abs(wide(1) / wide(0) - SNOW_TRACK.WIDE) < 1e-6);
+  t.update(100); assert.equal(c(0)[3], 0); assert.ok(c(1)[3] > SNOW_TRACK.ALPHA * 0.5); t.update(SNOW_TRACK.FADE); assert.equal(c(1)[3], 0);
+});
+test('snow on the rider: a tumble cakes them in it, riding shakes it off, falling snow keeps a little on, and no dust', () => {
+  const v = newGrime().value; getDirty(v, 5000, {}, 0, 1); assert.equal(v[0], 0); assert.ok(v[1] > 0 && v[1] < 1); const off = newGrime().value; getDirty(off, 5000, { onTrail: false }, 0, 1); assert.equal(off[1], 0);
+  const f = fallDirty(newGrime().value, 0, 1); assert.equal(f[0], 0); assert.ok(Math.abs(f[3] - GRIME.SNOW.CRASH) < 1e-6);
+  const run = (v, secs, o, lies, fall, dt = 0.05) => { for (let k = 0; k < secs / dt; k++) getSnowy(v, dt, o, lies, fall); return v[3]; };
+  const from = () => { const v = newGrime().value; v[3] = 0.75; return v; }; assert.ok(run(from(), 30, { speed: 8 }, 1, 0) < 0.1); assert.ok(run(from(), 30, { speed: 0 }, 1, 0) > 0.5, 'it stays on while you sit');
+  assert.ok(Math.abs(run(newGrime().value, 300, { speed: 8 }, 1, 1) - GRIME.SNOW.FALLING) < 0.01); assert.equal(run(from(), 300, { speed: 8 }, 0, 0), 0, 'gone where no snow lies');
+  assert.ok(Math.abs(run(from(), 10, { speed: 8 }, 1, 0, 0.1) - run(from(), 10, { speed: 8 }, 1, 0, 0.016)) < 0.01, 'whatever the frame rate');
+});
+test('grip in snow: the line keeps most of it, deep snow beside it drags, and no snow changes nothing', () => {
+  const on = { onTrail: true, rough: 0 }, off = { onTrail: false }, road = { road: 'residential', paved: true }; for (const s of [on, off, road]) for (const w of [0, 0.5, 1]) assert.deepEqual(wetSurface(s, w, 0), wetSurface(s, w));
+  assert.ok(Math.abs(wetSurface(on, 0, 1).grip - (1 - SNOWED.LINE)) < 1e-9); assert.ok(wetSurface(off, 0, 1).grip < wetSurface(on, 0, 1).grip); assert.ok(Math.abs(wetSurface(off, 0, 1).roll - 1 - SNOWED.PLOUGH) < 1e-9); assert.equal(wetSurface(road, 0, 1).roll, 1);
+  for (const s of [on, off, road]) assert.ok(wetSurface(s, 1, 1).grip <= wetSurface(s, 1).grip && wetSurface(s, 0, 0.5).grip > wetSurface(s, 0, 1).grip);
 });

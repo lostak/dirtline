@@ -12,6 +12,8 @@ import { lightOnce, hazeOnce } from './leaflight.js';
 import { inView, viewOf } from './grass.js';
 import { shadeMaterial } from './groundshade.js';
 import { landOf } from './wildlife.js';
+import { WET_U } from './rain.js';
+import { LEG_WARM } from './winter.js';
 
 export const CROWD = {
   low: { R: 130, NEAR: 16, MAX: 6 }, medium: { R: 180, NEAR: 32, MAX: 10 }, high: { R: 240, NEAR: 45, MAX: 16 },   // m drawn to, m in full detail, how many at once
@@ -93,21 +95,22 @@ const f3 = (v) => v.toFixed(3);
 export function folkMaterial(U, neck) {
   const m = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.crowdT = U;
+    sh.uniforms.crowdT = U; sh.uniforms.wetP = WET_U;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
-      attribute vec3 cheer, cheerNormal, hue; attribute vec2 part; attribute vec4 at, pose; attribute vec4 lie; attribute vec3 kitA, kitB, kitC; uniform float crowdT; varying vec3 vHue;`)
+      attribute vec3 cheer, cheerNormal, hue; attribute vec2 part; attribute vec4 at, pose; attribute vec4 lie; attribute vec3 kitA, kitB, kitC; uniform float crowdT; uniform vec4 wetP; varying vec3 vHue;`)
       .replace('#include <beginnormal_vertex>', `
         float hop = lie.w == 0.0 ? pose.w : 0.0, t = crowdT * 9.0 + lie.z * 6.28, up = pose.w - hop * (0.07 - 0.07 * sin(t * 1.7)); vec3 q = mix(position, cheer, up), objectNormal = normalize(mix(normal, cheerNormal, up) + vec3(0.0, 1e-4, 0.0));
         if (part.y > 0.5) { float c = cos(pose.z), s = sin(pose.z); mat2 r = mat2(c, -s, s, c); vec2 o = mix(vec2(${f3(neck[0][0])}, ${f3(neck[0][1])}), vec2(${f3(neck[1][0])}, ${f3(neck[1][1])}), up); q.xz = o + r * (q.xz - o); objectNormal.xz = r * objectNormal.xz; }
         q.y += 0.035 * hop * abs(sin(t * 0.8)) * step(0.35, q.y);
         q.y += lie.x * q.x + lie.y * q.z; q.x += lie.w * q.y;
         vHue = hue * (part.x < 0.5 ? vec3(1.0) : part.x < 1.5 ? kitA : part.x < 2.5 ? kitB : kitC);
+        if (part.x < 0.5 && part.y < 0.5 && position.y < 0.95) { ${LEG_WARM('vHue')} }
         objectNormal = vec3(objectNormal.x * pose.y + objectNormal.z * pose.x, objectNormal.y, objectNormal.z * pose.y - objectNormal.x * pose.x);`)
       .replace('#include <begin_vertex>', 'vec3 transformed = at.xyz + vec3(q.x * pose.y + q.z * pose.x, q.y, q.z * pose.y - q.x * pose.x) * at.w;');
     lightOnce(sh, true); hazeOnce(sh);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vHue;').replace('#include <color_fragment>', 'diffuseColor.rgb = vHue;');
   };
-  m.customProgramCacheKey = () => `dirtline-crowd2-${neck.flat().map(f3).join()}`;
+  m.customProgramCacheKey = () => `dirtline-crowd3-${neck.flat().map(f3).join()}`;
   return m;
 }
 export const PER = { at: 4, pose: 4, lie: 4, kitA: 3, kitB: 3, kitC: 3 };

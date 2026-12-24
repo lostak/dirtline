@@ -34,8 +34,9 @@ import { Tutorial } from './tutorial.js';
 import { ResScaler, FrameStats, ceilOf } from './perf.js';
 import { Post } from './post.js';
 let post = null;
-import { newGrime, getDirty, fallDirty } from './grime.js';
-import { Dust, Tracks } from './fx.js';
+import { steam, STEAM } from './breath.js';
+import { newGrime, getDirty, fallDirty, getSnowy } from './grime.js';
+import { Dust, Tracks, prints, inSnow } from './fx.js';
 import { LeafFall } from './leaffall.js';
 import { Rain, RAIN, Drips, DRIPS, WET, WATER, tickWeather, kickup, setSnow, snowing } from './rain.js';
 import { Birds } from './birds.js';
@@ -191,6 +192,9 @@ const records = new Records();
 // records follow a trail's name, so they survive switching between map sources (ids differ)
 const routeKey = (r) => (r.name ? `${r.kind}:${r.name.toLowerCase()}` : r.id);
 const spray = new Dust(S.scene, 200), dust = new Dust(S.scene, 160, spray); spray.setKind(WATER); spray.points.name = 'spray'; spray.points.visible = false;
+const air = new Dust(S.scene, 90); air.setKind(STEAM); air.points.name = 'breath'; air.points.visible = false;   // breath in the cold (src/breath.js)
+const chin = new THREE.Vector3(), breath = (m, yaw, speed, dt) => steam(air, m.userData, () => m.userData.head.getWorldPosition(chin), yaw, speed, dt, WET[3]);
+function airs(dt) { if (!(air.points.visible = (air.alive = (air.alive || 0) - dt) > 0)) return; air.update(dt); }
 spray.lightAt = dust.lightAt = (x, y, z) => { const [sun, sky] = treeShade.at(x, y, z); return 0.65 * sun + 0.35 * sky; };   // dim under the trees
 const headlamp = new Headlamp();   // the rider's helmet lamp after dark (src/night.js)
 const tracks = new Tracks(S.scene);
@@ -1284,6 +1288,7 @@ function replayFrame(dt, now) {
   if (fell) poseFallen(rider, trackAt(fell.track, f.ft), fell.o, f.ft, f.wheel);
   setFirstPerson(rider, false);
   ghostModel.visible = false;
+  if (r.player.playing && !(f.crash > 0)) breath(rider, f.yaw, f.speed, dt * r.player.speed); airs(dt);
   together.update(dt, now);
   const k = camAt(r.cam, r.clip, r.player.t, (x, z) => world.height(x, z), r.free);
   rpEye.set(k.eye.x, k.eye.y, k.eye.z); rpLook.set(k.look.x, k.look.y, k.look.z);
@@ -1565,7 +1570,7 @@ function frameBody(now, ms, dt) {
   }
   // the creek beside the trail, from its own side; crickets after dark
   { const cp = S.camera.position, e = S.camera.matrixWorld.elements; brookT -= dt; if (brookT <= 0) { brookT = BROOK.EVERY; brook = soundWanted() ? brookAt(world.water.creeks.around(cp.x, cp.z, BROOK.REACH, (x, z) => (world.terrain.has(x, z) ? world.terrain.ground(x, z) : null)), cp.x, cp.z) : null; }
-    if (brook) brook.pan = brookPan(brook, cp.x, cp.z, e[0], e[2]); sound.brook(brook); sound.crickets(S.lamp); }
+    if (brook) brook.pan = brookPan(brook, cp.x, cp.z, e[0], e[2]); sound.brook(brook); sound.crickets(S.lamp * (1 - WET[3])); }
   grass.update(world, S.camera.position.x, S.camera.position.z, 2.5, S.camera);
   understory.update(world, S.camera.position.x, S.camera.position.z, 1.5, S.camera); scrub.update(world, S.camera.position.x, S.camera.position.z, 1, S.camera); strew.update(world, S.camera.position.x, S.camera.position.z, 1, S.camera);
   if (world) lightSward(S.sunDir, S.sharp, world.loader);   // the ground's grain has the sun painted in
@@ -1582,14 +1587,14 @@ function frameBody(now, ms, dt) {
   S.follow(at);
   // after dark: the helmet lamp lights the trail ahead; every rider's lamp and rear light glow
   headlamp.update(rider.position, rider.rotation.y, (x, z) => world.height(x, z), S.lamp, dt);
-  setRiderLights(S.lamp); dust.setLevel(S.level);
+  setRiderLights(S.lamp); dust.setLevel(S.level); air.setLevel(S.level);
   S.drift(dt, !!Q.post);
   if (WET[3] !== snowWant) setSnow(Math.abs(snowWant - WET[3]) < 0.01 ? snowWant : WET[3] + (snowWant - WET[3]) * (1 - Math.exp(-dt * 1.2)));
   tickWeather(dt); S.camera.getWorldDirection(looking); rain.update(S.camera.position, S.scene.fog.color, RAIN.N[QN] || RAIN.N.medium, RAIN.CUBE[QN] || RAIN.CUBE.medium, looking, dt);
   leafFall.update(dt, S.camera.position, looking, world, QN);
   drips.update(dt, S.camera.position, looking, (x, z) => (world.terrain.has(x, z) ? world.top(x, z) : NaN), S.scene.fog.color, DRIPS.N[QN] || DRIPS.N.medium);
-  sound.rainLevel = snowing() ? 0 : WET[1]; dust.setKind(kickup(WET[0], WET[3])); spray.wet = WET[0] > 0.5; tracks.setWet(WET[0]);
-  WEATHER.wet = WET[0];   // wet trails ride differently: less grip (roots and rock slabs most), more drag (bike.js)
+  sound.snow = WET[3]; sound.rainLevel = snowing() ? 0 : WET[1]; dust.setKind(kickup(WET[0], WET[3])); spray.wet = WET[0] > 0.5; tracks.setWet(WET[0]);
+  WEATHER.wet = WET[0]; WEATHER.snow = WET[3];   // wet trails ride differently: less grip (roots and rock slabs most), more drag (bike.js)
   // the haze recedes to the far view's edge once it's in (eased: distant ranges fade up, no pop), labels follow
   hazeNow = easeEdge(hazeNow, world.hazeEdge(S.camera.position.x, S.camera.position.z), dt);
   setHazeEdge(hazeNow); peakLabels.reach = labelReach(hazeNow);
@@ -1655,11 +1660,17 @@ function peakFrame() {
 // your own dirt: it stays on when you change your clothes, and a new place starts clean
 let grimeT = 0;
 function grimy(dt) {
+  if (WET[3] > 0 || grime.value[3] > 0) getSnowy(grime.value, dt, { speed: ride.lift ? 0 : bike.speed, grounded: bike.grounded, onTrail: ride.lift || bike.onTrail }, WET[3], WET[1]);
   if (ride.lift) return; ride.dirtM = (ride.dirtM || 0) + (bike.grounded && !bike.crashed ? bike.speed * dt : 0);
-  if (bike.crashed && !ride.fellDirty) fallDirty(grime.value, WET[0]); ride.fellDirty = !!bike.crashed;
-  if ((grimeT += dt) < 0.2) return; grimeT = 0; if (ride.dirtM > 0) getDirty(grime.value, ride.dirtM, footing(bike.p.x, bike.p.z, bike), WET[0]); ride.dirtM = 0;
+  if (bike.crashed && !ride.fellDirty) fallDirty(grime.value, WET[0], WET[3]); ride.fellDirty = !!bike.crashed;
+  if ((grimeT += dt) < 0.2) return; grimeT = 0; if (ride.dirtM > 0) getDirty(grime.value, ride.dirtM, footing(bike.p.x, bike.p.z, bike), WET[0], WET[3]); ride.dirtM = 0;
 }
 function footing(x, z, o) { const s = world.surface(x, z); s.paved ||= world.onWood(x, z); return { speed: o.speed, grounded: o.grounded, crashed: !!o.crashed, skid: o.skid || 0, onTrail: !!s.onTrail, paved: !!s.paved, loam: s.paved ? 0 : world.loamAt(x, z), pool: s.paved || !s.onTrail ? 0 : world.poolAt(x, z) }; }
+// a rider's rear tyre at work: who is a friend's id, or undefined for you
+function print(who, x, z, yaw, skid) {
+  const s = world.surface(x, z); if (!prints(s, skid, WET[3]) || world.onWood(x, z)) { tracks.lift(who); return; }
+  const f = forwardOf(yaw); tracks.lay(x - f.x * 0.6, z - f.z * 0.6, (px, pz) => world.height(px, pz), skid, undefined, who, inSnow(s, WET[3]));
+}
 let splashT = 0;   // s until the next slap of water is heard
 // riding: dust, tyre tracks, the rider's pose, the ghost and the camera follow the live bike
 function riderFrame(dt, now) {
@@ -1669,10 +1680,8 @@ function riderFrame(dt, now) {
     if (o.pool > 0 && o.grounded && !o.crashed && !splashT) { sound.splash(o.pool * Math.min(1, bike.speed / 10)); splashT = 0.16; }
   }
   grimy(dt);
-  dust.update(dt);
-  if (bike.grounded && !bike.crashed && bike.speed > 1.5 && (bike.onTrail || bike.skid > 0.3) && !world.onWood(bike.p.x, bike.p.z)) {
-    const f = forwardOf(bike.yaw); tracks.lay(bike.p.x - f.x * 0.6, bike.p.z - f.z * 0.6, (x, z) => world.height(x, z), bike.skid);
-  } else tracks.lift();
+  dust.update(dt); if (!bike.crashed) breath(rider, bike.yaw, bike.speed, dt); airs(dt);
+  if (bike.grounded && !bike.crashed && bike.speed > 1.5) print(undefined, bike.p.x, bike.p.z, bike.yaw, bike.skid); else tracks.lift();
   tracks.update(dt);
 
   // pose the rider
@@ -1888,14 +1897,14 @@ const together = new Together({
   // onto the same chair as a friend who is riding up (seat: src/lifts.js hail)
   joinLift: (seat) => { const l = ride && ride.lifts && ride.lifts.find((x) => x.id === seat.P.id); if (!l || bike.crashed) return false; closeReplay(); offLift(); recorder.cut(true); camInit = true; ride.hold = false; rideLift(l, seat); return true; },
   isOpen: (id) => openPanel === id, togglePanel,
-  dust: (x, y, z, n, size, life) => dust.emit(x, y, z, n, size, life), thuds, kick: (x, y, z, fx, fz, o, dt) => dust.ride(x, y, z, fx, fz, footing(x, z, o), dt), fwdLean: () => inp.lean,
-  mark: (id, x, z, yaw, skid) => { const f = forwardOf(yaw), s = world.surface(x, z); if ((s.onTrail || skid > 0.3) && !world.onWood(x, z)) tracks.lay(x - f.x * 0.6, z - f.z * 0.6, (px, pz) => world.height(px, pz), skid, undefined, id); else tracks.lift(id); }, unmark: (id) => tracks.lift(id),
+  breath, dust: (x, y, z, n, size, life) => dust.emit(x, y, z, n, size, life), thuds, kick: (x, y, z, fx, fz, o, dt) => dust.ride(x, y, z, fx, fz, footing(x, z, o), dt), fwdLean: () => inp.lean,
+  mark: print, unmark: (id) => tracks.lift(id),
   input: () => inp, camReset: () => { camInit = true; },
   ...(PORTAL ? { link: (q) => gameLink(q), onCrew: (code) => portalSdk.room(code) } : {}),
 });
 // another rider on the trail when nobody else is there (src/locals.js), where they are now, and what is heard of them
 const kitLook = (k) => ({ jersey: CROWD.KITS[k[0]], frameColor: CROWD.KITS[k[1]], helmet: CROWD.KITS[k[2]] }), seenAt = new THREE.Vector3();
-const locals = new Locals({ scene: S.scene, kits: CROWD.KITS.length, build: (k) => buildRider({ ...kitLook(k), grime: newGrime(0.35 + 0.1 * (k % 4), WET[0] * 0.6) }), pose: poseRider, drop: (m) => { S.scene.remove(m); disposeRider(m); }, dust: together.h.dust, kick: together.h.kick, mark: together.h.mark, unmark: together.h.unmark });
+const locals = new Locals({ scene: S.scene, kits: CROWD.KITS.length, build: (k) => buildRider({ ...kitLook(k), grime: newGrime(0.35 + 0.1 * (k % 4), WET[0] * 0.6) }), pose: poseRider, drop: (m) => { S.scene.remove(m); disposeRider(m); }, breath, dust: together.h.dust, kick: together.h.kick, mark: together.h.mark, unmark: together.h.unmark });
 let passer = null, passerHeard = [], heardNow = false;
 const inPicture = (x, y, z) => { seenAt.set(x, y, z).project(S.camera); return seenAt.z < 1 && Math.abs(seenAt.x) < 1.15 && Math.abs(seenAt.y) < 1.15; };
 function checkGroupWin() {

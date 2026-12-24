@@ -101,7 +101,7 @@ export class Locals {
       if (!this.model) { this.model = this.h.build(this.kit); this.h.scene.add(this.model); }
       const m = this.model; m.visible = shows; m.position.set(o.x, y, o.z); m.rotation.set(o.pitch, o.yaw, -o.lean, 'YXZ');
       S.foot.step(dt, { speed: o.v, pedal: false, grounded: !o.air }, { x: o.x, y, z: o.z, yaw: o.yaw }, (x, z) => (world.top ? world.top(x, z) : world.height(x, z)));
-      if (shows) this.h.pose(m, { foot: S.foot, wheel: S.wheel, crank, crouch: o.crouch, steer: clamp(o.k * 4, -1, 1), susp: o.susp, lean: o.lean, look: clamp(o.k * o.v * 0.35, -0.5, 0.5), wind: o.v, air: fly.k, airRef: fly.ref, airRoll: fly.roll });
+      if (shows) this.h.pose(m, { foot: S.foot, wheel: S.wheel, crank, crouch: o.crouch, steer: clamp(o.k * 4, -1, 1), susp: o.susp, lean: o.lean, look: clamp(o.k * o.v * 0.35, -0.5, 0.5), wind: o.v, air: fly.k, airRef: fly.ref, airRoll: fly.roll }); if (shows && this.h.breath) this.h.breath(m, o.yaw, o.v, dt);
     }
     const f = { x: -Math.sin(o.yaw), z: -Math.cos(o.yaw) };
     if (d < 90) { this.h.kick(o.x, o.y, o.z, f.x, f.z, { speed: o.v, grounded: !o.air }, dt); if (o.landed > 2) this.h.dust(o.x, o.y, o.z, Math.min(8, Math.round(o.landed * 2)), 1, 0.5); if (!o.air && o.v > 1.5) this.h.mark('local', o.x, o.z, o.yaw, 0); else this.h.unmark('local'); }

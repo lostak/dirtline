@@ -719,11 +719,11 @@ export function wearFoliage(sh, window = true) {
     .replace('#include <begin_vertex>', `#include <begin_vertex>
       vFol = aFol; vFall = vec3(-1.0); vSnow = 0.0;
       // in winter: snow on the upper side of a bough and in the forks (> 0), and leaves are gone but for the twigs (-1)
-      if (wetP.w > 0.0) { vec3 up = objectNormal;
+      if (wetP.w > 0.0) { vec3 up = objectNormal; float lift = 0.0;   // (a few big cards stand for a tree further off, and they stand upright)
         #ifdef USE_INSTANCING
-          up = mat3(instanceMatrix) * up;
+          up = mat3(instanceMatrix) * up; lift = ${f2(SNOW.LIFT[2])} * smoothstep(${SNOW.LIFT.slice(0, 2).map((v) => v.toFixed(1)).join(', ')}, distance(instanceMatrix[3].xyz, cameraPosition));
         #endif
-        vSnow = wetP.w * (aFol.z > 0.5 && aFol.y > ${FOL.NEEDLE[3].toFixed(2)} && aFol.x < ${FOL.BURST[0].toFixed(2)}${window ? '' : ' && length(instanceMatrix[1]) < ' + FALL.UPRIGHT.toFixed(2) + ' * length(instanceMatrix[0])'} ? -1.0 : smoothstep(-0.2, 0.9, normalize(up).y)); }
+        vSnow = wetP.w * (aFol.z > 0.5 && aFol.y > ${FOL.NEEDLE[3].toFixed(2)} && aFol.x < ${FOL.BURST[0].toFixed(2)}${window ? '' : ' && length(instanceMatrix[1]) < ' + FALL.UPRIGHT.toFixed(2) + ' * length(instanceMatrix[0])'} ? -1.0 : smoothstep(-0.2, 0.9, normalize(up).y + lift) + lift * 0.4); }
       #ifdef USE_INSTANCING
         #ifdef USE_INSTANCING_COLOR
           // in fall: which colour has this one turned? (src/autumn.js; junipers and sagebrush, known by their tint, never do)
@@ -748,7 +748,7 @@ export function wearFoliage(sh, window = true) {
         vec2 tp = vFol.xy * ${SNOW.TWIGS.toFixed(1)}; float tn1 = 0.5 + 0.5 * sin(tp.y * 1.9 + 2.0 * sin(tp.x * 0.7)), tn2 = 0.5 + 0.5 * sin(tp.x * 1.7 + 2.0 * sin(tp.y * 0.8 + 1.0)); vec2 tq = vec2(tp.x + tp.y * 0.3 + tn1 * 1.4, tp.y * 0.9 - tp.x * 0.75 + tn2 * 1.6), tw = fwidth(tq);
         float coarse = tw.x > 0.22 ? 0.5 : 1.0; tq *= coarse; tw *= coarse; vec2 tl = abs(fract(tq) - 0.5);
         float twig = max(step(tl.x, max(0.05, tw.x * 0.5)), step(tl.y, max(0.035, tw.y * 0.42)) * step(0.5, tn1)) * (1.0 - step(0.45, max(tw.x, tw.y)));
-        diffuseColor.rgb = mix(diffuseColor.rgb, ${v3(SNOW.TWIG)} * (0.75 + 0.6 * fol.r), -vSnow); diffuseColor.a *= mix(1.0, twig, -vSnow); if (vSnow < -0.5) leafy = 0.0; }
+        diffuseColor.rgb = mix(diffuseColor.rgb, ${v3(SNOW.TWIG)} * (0.75 + 0.6 * fol.r) * mix(1.0, ${f2(SNOW.HAZE)}, smoothstep(0.12, 0.34, max(tw.x, tw.y) / coarse)), -vSnow); diffuseColor.a *= mix(1.0, twig, -vSnow); if (vSnow < -0.5) leafy = 0.0; }
       else if (vSnow > 0.0 && leafy > 0.5) diffuseColor.rgb = mix(diffuseColor.rgb, ${v3(SNOW.WHITE)}, ${f2(SNOW.NEEDLES)} * smoothstep(0.42, 0.95, vSnow * (0.3 + 0.95 * fol.r + 0.35 * fol.g)));
       if (leafy > 0.5 && (vFol.y < ${FOL.NEEDLE[3].toFixed(2)} || vFol.x > ${FOL.BURST[0].toFixed(2)})) {
         vec2 folP = vFol.xy * ${FOL.SIZE.toFixed(1)}, folW = fwidth(folP); float fineN = dot(folW, folW);

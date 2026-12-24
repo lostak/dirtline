@@ -1,7 +1,8 @@
 // A bike and its rider get dirty: a dry trail lays a film of dust on them, thickest low down and on what faces up, and a
 // wet one or a puddle throws mud: spots all over the frame, the shoes and shins, and up the rider's back where the rear
 // wheel flings it. In the colour of the local dirt (src/soil.js). It builds up with the metres ridden, each rider's own,
-// worked out on every phone for itself: nothing is sent. The sums are here (tested), and the material's part.
+// worked out on every phone for itself: nothing is sent. In winter there is no dust, a little mud off the damp line, and snow
+// that sticks to you: some while it falls, a lot after a tumble, shaken off again in half a minute's riding. The sums are here (tested), and the material's part.
 import { SOIL_U } from './soil.js';
 
 export const GRIME = {
@@ -14,20 +15,28 @@ export const GRIME = {
   HIGH: [0.25, 1.25], LEAST: 0.16, // m above the ground: all of it below the first, down to LEAST of it from the second up
   BACK: 0.75,                      // on the rider's back
   SPOT: 36,                        // spots per metre
+  SNOW: { DAMP: 0.35, CRASH: 0.75, FALLING: 0.34, OFF: 0.2, ON: 30, SHAKE: 14, STILL: 90, WHITE: [0.7, 0.75, 0.82] },   // how muddy a snowy trail's line is; snow on you after a fall, in falling snow, off the trail; s to gather it, to shake it off riding, and at a standstill
   DRY: [0.33, 0.205, 0.112], MUD: [0.098, 0.057, 0.031],   // linear, times the place's soil
 };
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v), ss = (a, b, v) => { const t = clamp01((v - a) / (b - a)); return t * t * (3 - 2 * t); };
-export const newGrime = (dust = 0, mud = 0) => ({ value: new Float32Array([dust, mud, 0, 0]) });   // dust, mud: 0 clean .. 1; the ground's height under the rider (m)
-// m metres further. o: as src/fx.js kick's (grounded, onTrail, paved, loam, pool); wet: how soaked the trail is, 0 .. 1
-export function getDirty(v, m, { grounded = true, onTrail = true, paved = false, loam = 0, pool = 0 } = {}, wet = 0) {
+export const newGrime = (dust = 0, mud = 0) => ({ value: new Float32Array([dust, mud, 0, 0]) });   // dust, mud: 0 clean .. 1; the ground's height under the rider (m); snow 0 .. 1
+// m metres further. o: as src/fx.js kick's (grounded, onTrail, paved, loam, pool); wet: how soaked the trail is, snow: how much lies there, 0 .. 1
+export function getDirty(v, m, { grounded = true, onTrail = true, paved = false, loam = 0, pool = 0 } = {}, wet = 0, snow = 0) {
+  wet = Math.max(wet, GRIME.SNOW.DAMP * snow);
   if (wet > 0) v[0] *= Math.exp(-m * wet / GRIME.WASH);
   if (!grounded || !(m > 0)) return v;
   const k = m * (paved ? GRIME.PAVED : onTrail ? 1 : GRIME.OFF);
-  v[0] += (1 - v[0]) * (1 - Math.exp(-k * (1 - wet) * (1 - GRIME.LOAM * loam) * (pool > 0 ? 0 : 1) / GRIME.DUST_M));
-  v[1] += (1 - v[1]) * (1 - Math.exp(-(k * wet + (pool > 0 ? m * GRIME.POOL * pool : 0)) / GRIME.MUD_M));
+  v[0] += (1 - v[0]) * (1 - Math.exp(-k * (1 - wet) * (1 - GRIME.LOAM * loam) * (1 - snow) * (pool > 0 ? 0 : 1) / GRIME.DUST_M));
+  v[1] += (1 - v[1]) * (1 - Math.exp(-(k * wet * (onTrail ? 1 : 1 - snow) + (pool > 0 ? m * GRIME.POOL * pool : 0)) / GRIME.MUD_M));
   return v;
 }
-export function fallDirty(v, wet = 0) { const i = wet > 0.4 ? 1 : 0; v[i] += (1 - v[i]) * GRIME.CRASH; return v; }
+export function fallDirty(v, wet = 0, snow = 0) { const i = wet > 0.4 ? 1 : 0; v[i] += (1 - v[i]) * GRIME.CRASH * (1 - snow); v[3] += (1 - v[3]) * GRIME.SNOW.CRASH * snow; return v; }
+// the snow on a rider, dt s later. lies: how much lies there; falling: how hard it snows, 0 .. 1
+export function getSnowy(v, dt, { speed = 0, grounded = true, onTrail = true, paved = false } = {}, lies = 0, falling = 0) {
+  const S = GRIME.SNOW, want = lies * (S.FALLING * Math.min(1, falling) + (grounded && !onTrail && !paved ? S.OFF * Math.min(1, speed / 6) : 0));
+  v[3] += (want - v[3]) * (1 - Math.exp(-dt / (want > v[3] ? S.ON : S.STILL + (S.SHAKE - S.STILL) * Math.min(1, speed / 5)))); if (v[3] < 0.004 && !want) v[3] = 0;
+  return v;
+}
 // how much of it lands h m above the ground (JS twin of the shader's)
 export const landsAt = (h) => 1 - (1 - GRIME.LEAST) * ss(...GRIME.HIGH, h);
 
@@ -59,8 +68,14 @@ export function wearGrime(m, grime, back = false) {
         }
         roughnessFactor = mix(roughnessFactor, 0.92, min(1.0, film * 1.2)); metalnessFactor *= 1.0 - min(1.0, film * 1.1);
       }
+      // snow: first on what faces up, then in clumps all over
+      if (uGrime.w > 0.01) {
+        float up = dot(normal, viewMatrix[1].xyz), clump = grN(vGrime.xyz * 11.0 + 3.0) * 0.62 + grN(vGrime.xyz * 37.0) * 0.38;
+        float snowK = smoothstep(-0.07, 0.07, clump + 0.26 * up - (0.98 - 0.56 * uGrime.w));
+        diffuseColor.rgb = mix(diffuseColor.rgb, ${v3(GRIME.SNOW.WHITE)}, 0.95 * snowK); roughnessFactor = mix(roughnessFactor, 0.95, snowK); metalnessFactor *= 1.0 - snowK;
+      }
       #include <lights_physical_fragment>`);
   };
-  m.customProgramCacheKey = () => key + '-grime1' + (back ? 'b' : '');
+  m.customProgramCacheKey = () => key + '-grime2' + (back ? 'b' : '');
   return m;
 }

@@ -28,7 +28,7 @@ export class Dust {
     this.n = n; this.i = 0; this.water = water; this.wet = false;
     this.pos = new Float32Array(n * 3); this.vel = new Float32Array(n * 3); this.life = new Float32Array(n);
     this.alpha = new Float32Array(n); this.puff = new Float32Array(n * 3);   // puff: its own shape (0..1), how thick, how lit
-    this.grav = 0.6; this.decay = 0.9; this.up = 1; this.kind = null; this.lightAt = null;
+    this.grav = 0.6; this.decay = 0.9; this.up = 1; this.kind = null; this.lightAt = null; this.round = 0.4;
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
     g.setAttribute('alpha', new THREE.BufferAttribute(this.alpha, 1));
@@ -36,16 +36,16 @@ export class Dust {
     const f = (v) => v.toFixed(3);
     const m = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false,
-      uniforms: { color: { value: new THREE.Color('#b59873') }, high: { value: 720 }, level: { value: 1 }, clod: { value: 0 }, sheet: { value: 0 }, soil: SOIL_U },
+      uniforms: { color: { value: new THREE.Color('#b59873') }, high: { value: 720 }, level: { value: 1 }, clod: { value: 0 }, sheet: { value: 0 }, scale: { value: 1 }, pure: { value: 0 }, soil: SOIL_U },
       // high: the picture's height in pixels, so a puff is its size in metres on every screen
-      vertexShader: `attribute float alpha; attribute vec3 puff; uniform float high, clod, sheet; varying float vA; varying vec3 vP; varying float vClod;
+      vertexShader: `attribute float alpha; attribute vec3 puff; uniform float high, clod, sheet, scale; varying float vA; varying vec3 vP; varying float vClod;
         void main() { vA = alpha; vP = puff; vClod = sheet > 0.5 ? step(0.5, puff.x) : clod; vec4 mv = modelViewMatrix * vec4(position, 1.0); float z = max(-mv.z, 0.05);
-          float size = mix(mix(${f(PUFF.SIZE[0])}, ${f(PUFF.SIZE[1])}, 1.0 - alpha) * (0.7 + 0.6 * puff.x), ${f(PUFF.CLOD)} * (0.6 + 0.8 * puff.x), clod);
+          float size = mix(mix(${f(PUFF.SIZE[0])}, ${f(PUFF.SIZE[1])}, 1.0 - alpha) * (0.7 + 0.6 * puff.x) * scale, ${f(PUFF.CLOD)} * (0.6 + 0.8 * puff.x), clod);
           if (sheet > 0.5) size = vClod > 0.5 ? ${f(PUFF.DROP)} * (0.6 + 0.8 * fract(puff.x * 7.0)) : mix(${f(PUFF.SHEET[0])}, ${f(PUFF.SHEET[1])}, sqrt(1.0 - alpha)) * (0.6 + 1.2 * puff.x);
           // (thinned right in front of the eye, where one puff would fill the screen)
           vP.y *= mix(smoothstep(${f(PUFF.NEAR[0])}, ${f(PUFF.NEAR[1])}, z), 1.0, vClod);
           gl_PointSize = alpha <= 0.0 || vP.y <= 0.0 ? 0.0 : min(size * projectionMatrix[1][1] * high * 0.5 / z, 300.0); gl_Position = projectionMatrix * mv; }`,
-      fragmentShader: `uniform vec3 color, soil; uniform float level, clod, sheet; varying float vA; varying vec3 vP; varying float vClod;
+      fragmentShader: `uniform vec3 color, soil; uniform float level, clod, sheet, pure; varying float vA; varying vec3 vP; varying float vClod;
         float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
         void main() {
@@ -58,7 +58,7 @@ export class Dust {
           if (sheet > 0.5 && vClod < 0.5) a = cloud * smoothstep(0.42, 0.62, n(q * vec2(4.0, 13.0) + vP.x * 53.0) * 0.6 + w * 0.4) * vA * ${f(PUFF.THIN)};
           if (a < 0.004) discard;
           // the dirt's own colour, a little paler for being dry and in the air; lighter on top where the sky lights it
-          gl_FragColor = vec4(min(color * mix(vec3(1.0), soil, ${f(PUFF.SOIL)} * (1.0 - 0.7 * sheet)), vec3(1.0)) * ${f(PUFF.TONE)} * level * vP.z * (0.88 - 0.4 * c.y), a);
+          gl_FragColor = vec4(min(color * mix(vec3(1.0), soil, ${f(PUFF.SOIL)} * (1.0 - 0.7 * sheet) * (1.0 - pure)), vec3(1.0)) * ${f(PUFF.TONE)} * level * vP.z * (0.88 - 0.4 * c.y), a);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
@@ -69,9 +69,11 @@ export class Dust {
     this.points.onBeforeRender = (r) => { const t = r.getRenderTarget(); m.uniforms.high.value = t ? t.height : r.getDrawingBufferSize(size).y; };
     scene.add(this.points);
   }
+  // (size: times a puff of dust; tight: m round the spot it starts in; pure: none of the local dirt's colour in it)
   // k: { color, grav, life, clod } (src/rain.js DUST or MUD): dry trails puff dust; wet ones flick mud that drops fast
   setKind(k) {
     if (this.kind === k) return;
+    const U = this.points.material.uniforms; U.scale.value = k.size || 1; U.pure.value = k.pure ? 1 : 0; this.round = k.tight || 0.4;
     this.kind = k; this.grav = k.grav; this.decay = k.life; this.up = k.up; this.points.material.uniforms.color.value.set(k.color); this.points.material.uniforms.clod.value = k.clod ? 1 : 0; this.points.material.uniforms.sheet.value = k.sheet ? 1 : 0;
   }
   // how much light there is to see it by (1 by day; the scene's light level at night: no glowing dust in the dark)
@@ -81,7 +83,7 @@ export class Dust {
     const lit = count > 0 && this.lightAt ? this.lightAt(x, y, z) : 1;
     for (let k = 0; k < count; k++) {
       const i = this.i; this.i = (this.i + 1) % this.n;
-      this.pos[i * 3] = x + (Math.random() - 0.5) * 0.4; this.pos[i * 3 + 1] = y + 0.1; this.pos[i * 3 + 2] = z + (Math.random() - 0.5) * 0.4;
+      this.pos[i * 3] = x + (Math.random() - 0.5) * this.round; this.pos[i * 3 + 1] = y + 0.1; this.pos[i * 3 + 2] = z + (Math.random() - 0.5) * this.round;
       this.vel[i * 3] = (Math.random() - 0.5) * 2 * spread + vx; this.vel[i * 3 + 1] = Math.random() * 1.5 * up * this.up; this.vel[i * 3 + 2] = (Math.random() - 0.5) * 2 * spread + vz;
       this.puff[i * 3] = Math.random(); this.puff[i * 3 + 1] = thick; this.puff[i * 3 + 2] = lit;
       this.life[i] = 1;
@@ -118,6 +120,12 @@ export class Dust {
 // One ring buffer of flat quads in a single draw call; marks fade out over `fade` seconds.
 // pressed, damp soil: darker than any trail (the ribbon's darkest is #5c4633, a jump JUMP.COLOR in src/world.js)
 export const TRACK = [0.06, 0.038, 0.022];
+// in snow: beside the line it is a trough of packed snow, in its own shade, wider and there for minutes
+export const SNOW_TRACK = { COLOR: [0.36, 0.42, 0.53], ALPHA: 0.75, EDGE: 0.36, WIDE: 1.5, FADE: 240 };
+// does a tyre leave a print here? s: world.surface's answer
+// (inSnow: is it snow that is pressed, the shoulders of the trail included, not the bare line?)
+export const inSnow = (s, snow = 0) => snow > 0.5 && !s.paved && (!s.onTrail || (!!s.trail && s.dist > s.trail.width * SNOW_TRACK.EDGE));
+export const prints = (s, skid = 0, snow = 0) => !!s.onTrail || skid > 0.3 || (snow > 0.5 && !s.paved);
 // The print across (u: -1..1 from edge to edge) and along (v: metres): KNOB m from one row of knobs to the next, a pair
 // each side of the middle, staggered, and the shoulder knobs outside them. skid smears the rows into one streak.
 export const PRINT = { KNOB: 0.055, W: 0.045 };
@@ -128,6 +136,7 @@ const PRINT_GLSL = `
   float knob = smoothstep(0.3 - fw, 0.5 + fw, f) * (1.0 - (1.0 - smoothstep(0.02, 0.1 + soft, abs(a - 0.5))) * 0.8);
   // too far off to tell the knobs apart: their mean. Skidding: no knobs, a scraped streak
   knob = mix(knob, 0.55, smoothstep(0.35, 0.9, fw)); knob = mix(knob, 0.8, clamp(skid * 1.4, 0.0, 1.0));
+  if (vColor.b > 0.3) knob = 0.42 + 0.3 * knob;   // snow: the whole tyre sinks in, the knobs only deeper
   diffuseColor.a *= body * knob * 1.6;
 `;
 export class Tracks {
@@ -135,7 +144,7 @@ export class Tracks {
     this.n = n; this.i = 0; this.fade = fade; this.pens = new Map(); this.t = 0; this.base = 0.2;   // pens: rider -> where their tyre was, and how far it has run
     this.mark = new Float32Array(n * 4 * 3);   // across (-1..1), metres along, skid
     this.pos = new Float32Array(n * 4 * 3); this.col = new Float32Array(n * 4 * 4);
-    this.born = new Float32Array(n).fill(-1e9); this.strength = new Float32Array(n);
+    this.born = new Float32Array(n).fill(-1e9); this.strength = new Float32Array(n); this.white = new Uint8Array(n);   // white: pressed into snow
     const idx = new Uint32Array(n * 6);
     for (let k = 0; k < n; k++) idx.set([k * 4, k * 4 + 2, k * 4 + 1, k * 4 + 1, k * 4 + 2, k * 4 + 3], k * 6);
     const g = new THREE.BufferGeometry();
@@ -150,7 +159,7 @@ export class Tracks {
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 mark;\nvarying vec3 vMark;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvMark = mark;');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vMark;').replace('#include <color_fragment>', `#include <color_fragment>\n{${PRINT_GLSL}}`);
     };
-    m.customProgramCacheKey = () => 'dirtline-track2';
+    m.customProgramCacheKey = () => 'dirtline-track3';
     this.mesh = new THREE.Mesh(g, m);
     this.mesh.frustumCulled = false; this.mesh.renderOrder = 2;
     scene.add(this.mesh);
@@ -158,19 +167,20 @@ export class Tracks {
   reset() { this.born.fill(-1e9); this.col.fill(0); this.pens.clear(); this.mesh.geometry.attributes.color.needsUpdate = true; }
   // x,z: rear contact patch; h(x,z): ground height there; s: 0..1 mark strength (skid = 1)
   // who: whose tyre (yours, or a friend's id: each its own line)
-  lay(x, z, h, s, width = PRINT.W, who = 'you') {
+  // snow: it is snow it rolls through, not the bare line
+  lay(x, z, h, s, width = PRINT.W, who = 'you', snow = false) {
     const L = this.pens.get(who);
     if (!L || Math.hypot(x - L.x, z - L.z) > 3) { this.pens.set(who, { x, z, run: L ? L.run : 0 }); return; }   // first point or a teleport/jump
     const d = Math.hypot(x - L.x, z - L.z);
     if (d < 0.35) return;
-    const nx = -(z - L.z) / d, nz = (x - L.x) / d, w = width * (1 + s * 0.6);
+    const nx = -(z - L.z) / d, nz = (x - L.x) / d, w = width * (1 + s * 0.6) * (snow ? SNOW_TRACK.WIDE : 1);
     const k = this.i; this.i = (this.i + 1) % this.n;
     const P = [[L.x + nx * w, L.z + nz * w], [L.x - nx * w, L.z - nz * w], [x + nx * w, z + nz * w], [x - nx * w, z - nz * w]];
     P.forEach(([px, pz], j) => this.pos.set([px, h(px, pz) + 0.13, pz], (k * 4 + j) * 3));
     // the knobs carry on from one piece to the next
     const v0 = L.run, v1 = v0 + d;
     this.mark.set([1, v0, s, -1, v0, s, 1, v1, s, -1, v1, s], k * 12);
-    this.born[k] = this.t; this.strength[k] = s;
+    this.born[k] = this.t; this.strength[k] = s; this.white[k] = snow ? 1 : 0;
     L.x = x; L.z = z; L.run = v1 % (PRINT.KNOB * 1000);
     this.mesh.geometry.attributes.position.needsUpdate = true; this.mesh.geometry.attributes.mark.needsUpdate = true;
   }
@@ -183,8 +193,9 @@ export class Tracks {
     this.tick = 0; this.lastI = this.i;
     for (let k = 0; k < this.n; k++) {
       const age = this.t - this.born[k];
-      const a = age > this.fade ? 0 : (this.base + this.strength[k] * 0.42) * (1 - age / this.fade);
-      for (let j = 0; j < 4; j++) this.col.set([...TRACK, a], (k * 4 + j) * 4);
+      const snow = this.white[k], fade = snow ? SNOW_TRACK.FADE : this.fade, c = snow ? SNOW_TRACK.COLOR : TRACK;
+      const a = age > fade ? 0 : ((snow ? SNOW_TRACK.ALPHA : this.base) + this.strength[k] * 0.42) * (1 - age / fade);
+      for (let j = 0, o = k * 16; j < 4; j++, o += 4) { this.col[o] = c[0]; this.col[o + 1] = c[1]; this.col[o + 2] = c[2]; this.col[o + 3] = a; }
     }
     this.mesh.geometry.attributes.color.needsUpdate = true;
   }
