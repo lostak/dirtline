@@ -1109,7 +1109,7 @@ export class World {
     }
     const urls = [];
     for (let dy = 0; dy < n; dy++) for (let dx = 0; dx < n; dx++) urls.push([tileUrl(this.imagery.url, zi, tx * n + dx, ty * n + dy), dx, dy]);
-    return { urls, n, size, at: [z, tx, ty], fall: this.fall && this.fall.id };
+    return { urls, n, size, at: [z, tx, ty], sky: this.imagery.sky ? this.imagery.url : undefined, fall: this.fall && this.fall.id };
   }
   // woods can stand leafless in the photo here (src/woods.js): the worker asks the map where they are. Not for the coarse
   // tiles far off: there it is only a hill's colour
