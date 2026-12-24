@@ -114,8 +114,9 @@ test('planning two real parks gives the same berms, jumps, rocks, roots, samples
   // fingerprints of the plan made by the code before the speed-up (Dec 19), numbers rounded to 1e-6. The parks are frozen
   // copies from that day: data/spots is re-baked weekly, and new map data is not a planning change
   // (Dec 22: new fingerprints for bent, branching roots, then for thinner ones that go only partway; berms, jumps, samples and tread were checked to be the same as before.
-  // Dec 24: roots bend less and wander more; the same check. A side root that lands on a jump is left out with its random draws, so a few items after it move)
-  const want = { whistler: '2b3471713517404207fd9a2c1cec8862b1cdf5d0', bigsky: '72c010bb5958f41c0f59dc398b531021456d98f5' };
+  // Dec 24: roots bend less and wander more; the same check. A side root that lands on a jump is left out with its random draws, so a few items after it move.
+  // Later that day: soil against a wooden jump ends a hand sooner than a dirt one's shoulder did: 65 of Whistler's 49,227 stones and roots by them moved, Big Sky's none)
+  const want = { whistler: '1500b02e7ed36a72d51b8fb780c89d4114a43f41', bigsky: '72c010bb5958f41c0f59dc398b531021456d98f5' };
   const r6 = (v) => (typeof v === 'number' ? Math.round(v * 1e6) / 1e6 : v);
   const flat = (f) => Object.fromEntries(Object.entries(f).map(([k, v]) => [k, r6(v)]));
   for (const spot of Object.keys(want)) {
