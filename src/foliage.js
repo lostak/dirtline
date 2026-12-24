@@ -16,7 +16,8 @@ export const FOL = {
   BOUGHS: 5,                  // boughs across the strip
   CUT: 0.5,                   // alpha under this is cut away
   // parts of the texture: [u0, v0, u1, v1]
-  NEEDLE: [0, 0, 1, 0.5], LEAF: [0, 0.5, 0.5, 1], FERN: [0.5, 0.5, 0.75, 1], BURST: [0.75, 0.5, 1, 1],
+  NEEDLE: [0, 0, 1, 0.5], LEAF: [0, 0.5, 0.5, 1], FERN: [0.5, 0.5, 0.75, 1], BURST: [0.75, 0.5, 1, 1],   // (a park of spruces has the spruce's crown there, a park of pines two halves: tufts, and a crown)
+  PINE: [0.75, 0.75, 1, 1],
 };
 // a broadleaf spray: CLUMPS of LEAVES at the ends of its twigs, SIZE of the spray across; a leaf is L x 2 W texels, 5 to 8 cm long times the tree's size
 export const SPRAY = { CLUMPS: 46, LEAVES: 30, SIZE: 0.17, L: 10.5, W: 2.5 };
@@ -51,6 +52,8 @@ class Paint {
 
 // the way a needle painted at angle a off the bough's stem points, as its B (its sideways share), and back: sin a
 export const needleB = (a) => 0.5 + 0.45 * Math.sin(a), needleSin = (b) => (b - 0.5) / 0.45;
+// a needle that hangs lies along the same line as one that rises the other way
+export const lineB = (a) => needleB(Math.cos(a) < 0 ? a + Math.PI : a);
 // a spruce bough: a stem from the trunk (y0) to its tip (y1) with side twigs, each a row of needles both sides
 function bough(P, x, y0, y1, half, seed) {
   const len = y1 - y0, TW = 13;
@@ -131,7 +134,7 @@ function burst(P, cx, cy, R, seed) {
     for (let j = 0; j < M; j++) {
       // all round, those hanging under it first; lit where they point up
       const u = (j + h(i * 60 + j, 42)) / M, a = Math.PI + (j % 2 ? 1 : -1) * u * Math.PI, L = r * (0.75 + 0.45 * h(i * 60 + j, 43)), up = Math.cos(a);
-      P.blade(x, y, x + Math.sin(a) * L, y + up * L * 0.85, 1.2, 0.5, 0.25 + 0.14 * k + 0.15 * up + 0.12 * (own - 0.5) + 0.14 * (h(i * 60 + j, 46) - 0.5), clamp01(k * 0.35 + up * 0.35 - 0.1), 0.5 + 0.35 * Math.sin(a));
+      P.blade(x, y, x + Math.sin(a) * L, y + up * L * 0.85, 1.2, 0.5, 0.25 + 0.14 * k + 0.15 * up + 0.12 * (own - 0.5) + 0.14 * (h(i * 60 + j, 46) - 0.5), clamp01(k * 0.35 + up * 0.35 - 0.1), lineB(a));
     }
   });
 }
@@ -152,8 +155,41 @@ function pinetop(P, x0, y0, x1, y1) {
   heads.forEach(([x, y, own, far], i) => {
     const r = r0 * (0.85 + 0.45 * own);
     for (let j = 0; j < M; j++) { const a = Math.PI + (j % 2 ? 1 : -1) * ((j + hash(i * 40 + j, 67)) / M) * Math.PI, L = r * (0.45 + 0.95 * hash(i * 40 + j, 68)), up = Math.cos(a);
-      P.blade(x, y, x + Math.sin(a) * L * 1.15, y + up * L * 0.7, 0.9, 0.4, 0.25 + 0.17 * up + 0.12 * far + 0.14 * (own - 0.5), clamp01(up * 0.4 + 0.05), 0.5 + 0.35 * Math.sin(a)); }
+      P.blade(x, y, x + Math.sin(a) * L * 1.15, y + up * L * 0.7, 0.9, 0.4, 0.25 + 0.17 * up + 0.12 * far + 0.14 * (own - 0.5), clamp01(up * 0.4 + 0.05), lineB(a)); }
   });
+}
+
+// a whole spruce's crown, for its top and for one further off, in the box x0 .. x1, y0 .. y1 (its foot to its tip): tiers of
+// limbs all round, seen from the side. Each droops away from the stem and lifts its tip, and its twigs hang off it like a
+// curtain; at the top they are short and reach up to a bare shoot. TIERS of LIMBS, each of TWIGS; WIDE: the outline's
+// half width at the foot, of half the box; SHAPE: the card's [half width at the foot, height of its shoulder, half width there, at the tip]
+export const SPRUCETOP = { TIERS: 21, LIMBS: 8, TWIGS: 9, WIDE: 0.86, EDGE: 3, FOOT: 0.17, SHAPE: [1, 0.5, 0.62, 0.17] };
+export const FROND = 5;   // needles a side on a hanging twig
+function sprucetop(P, x0, y0, x1, y1) {
+  const { TIERS: N, LIMBS: M, TWIGS: K, WIDE, EDGE, FOOT } = SPRUCETOP, cx = (x0 + x1) / 2, H = y1 - y0 - 2 * EDGE, W = ((x1 - x0) / 2 - EDGE) * WIDE, b = y0 + EDGE, { BASE, TOP, R } = SPRUCE;
+  P.blade(cx, b + H * 0.05, cx, b + H * 0.93, 3.2, 0.9, 0.1, 0, 0.5); P.blade(cx, b + H * 0.93, cx, b + H * 0.99, 1.3, 0.7, 0.3, 0.5, 0.5);
+  for (let i = 0; i < N; i++) {
+    const t = (i + 0.2) / N, tall = Math.pow(t, 0.9), up = tall * tall, r = Math.max(0.07, spruceRadius(BASE + (TOP - BASE) * tall) / R) * W * (0.86 + 0.24 * hash(i, 90)), y = b + H * (FOOT + (0.965 - FOOT) * tall);
+    // those behind the stem first, then the sides, then those that come towards you
+    const limbs = Array.from({ length: M }, (_, m) => { const a = ((m + hash(i * 11 + m, 91) * 0.9) / M) * Math.PI * 2; return { x: Math.sin(a), z: Math.cos(a), h: hash(i * 11 + m, 92), m }; }).sort((p, q) => p.z - q.z);
+    for (const { x, z, h, m } of limbs) {
+      const s0 = i * 500 + m * 40, len = r * (0.66 + 0.44 * h) * (hash(i * 11 + m, 93) < 0.15 ? 0.6 : 1), y1 = y + (hash(s0, 96) - 0.5) * H * 0.022, fall = r * (0.62 - 1.15 * up) * (0.75 + 0.5 * hash(s0, 97)) + (z > 0 ? z * r * 0.3 * (1 - up) : 0), dim = 0.55 + 0.45 * clamp01(z * 0.6 + 0.6);
+      const at = (q) => [cx + x * len * q, y1 - fall * (q - 0.3 * q * q * q)];   // (the tip lifts again)
+      P.blade(cx, y1, ...at(0.85), 1.1, 0.6, 0.12, 0, 0.5);
+      for (let k = 0; k < K; k++) {
+        const q = (k + 0.7) / K, s = s0 + k, [px, py] = at(q), j = hash(s, 94), side = x < 0 ? -1 : 1, last = k === K - 1;
+        // a twig: hanging off the limb and a little outwards, longest in its middle; the last one is the limb's own tip
+        const a = last ? side * (1.95 - 1.2 * up) * Math.min(1, 0.4 + Math.abs(x)) : Math.PI - side * (0.25 + 0.55 * Math.abs(x) * q + 0.7 * up) + (j - 0.5) * 0.9, L = (last ? 0.24 + 0.2 * up : 0.12 + 0.2 * Math.sin(Math.PI * Math.min(1, q + 0.15))) * (r * 0.62 + H * 0.022) * (0.75 + 0.6 * j), dx = Math.sin(a), dy = Math.cos(a);
+        // (what hangs near the stem is in the shade of the tier above)
+        const lit = dim * (0.14 + 0.37 * q * (0.35 + 0.65 * j) * (1 - 0.2 * up)), young = clamp01(q * 1.1 - 0.78 + 0.25 * j) * (z > -0.3 ? 1 : 0.4);
+        P.blade(px, py, px + dx * L, py + dy * L, 1, 0.45, lit * 0.7, 0, 0.5 + 0.3 * dx);
+        for (let n = 0; n < FROND; n++) for (const e of [-1, 1]) {
+          const u = (n + 0.5) / FROND, nl = (2.7 + 1.7 * j) * (1 - 0.4 * u) * (1 - 0.55 * t), na = a + e * (0.6 + 0.35 * hash(s * 7 + n, 95)), bx = px + dx * L * u, by = py + dy * L * u;
+          P.blade(bx, by, bx + Math.sin(na) * nl, by + Math.cos(na) * nl, 0.75 - 0.2 * t, 0.3, lit * (0.8 + 0.4 * u), young * (0.5 + u), lineB(na));
+        }
+      }
+    }
+  }
 }
 
 const regions = (n) => [FOL.NEEDLE, FOL.LEAF, FOL.FERN, FOL.BURST].map(([u0, v0, u1, v1]) => [Math.round(u0 * n), Math.round(v0 * n), Math.round(u1 * n), Math.round(v1 * n)]);
@@ -163,14 +199,41 @@ export function coverOf(px, n, [x0, y0, x1, y1], k = 1) {
   return c / ((x1 - x0) * (y1 - y0));
 }
 // fill the cut-away texels with the colour of the foliage near them, so filtering never drags in black edges
-function bleed(px, n) {
-  const T = new Float64Array(3); let m = 0;
-  for (let i = 0; i < n * n; i++) if (px[i * 4 + 3] > 127) { T[0] += px[i * 4]; T[1] += px[i * 4 + 1]; T[2] += px[i * 4 + 2]; m++; }
-  for (let i = 0; i < n * n; i++) if (px[i * 4 + 3] < 8 && m) for (let c = 0; c < 3; c++) px[i * 4 + c] = T[c] / m;
+function bleed(px, n, [x0, y0, x1, y1]) {
+  const T = new Float64Array(3); let m = 0; const each = (f) => { for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) f((y * n + x) * 4); };
+  each((i) => { if (px[i + 3] > 127) { T[0] += px[i]; T[1] += px[i + 1]; T[2] += px[i + 2]; m++; } });
+  each((i) => { if (px[i + 3] < 8 && m) for (let c = 0; c < 3; c++) px[i + c] = T[c] / m; });
 }
-// The levels: [{ width, height, data }], each half the last, alpha scaled part by part to the cover of the first.
-export function foliageLevels() {
+// The levels: [{ width, height, data }], each half the last, alpha scaled part by part to the cover of the first. pines: with
+// their needles in the last part, else the spruce's crown. from: the other kind's levels, so that only that part is painted
+export function foliageLevels(pines = false, from = null) {
   const n = FOL.SIZE, P = new Paint(n), R = regions(n);
+  if (from) { P.px.set(from[0].data); const [x0, y0, x1, y1] = R[3]; for (let y = y0; y < y1; y++) P.px.fill(0, (y * n + x0) * 4, (y * n + x1) * 4); } else common(P, n, R);
+  P.box = R[3];
+  if (pines) { P.box = [n * 0.75, n * 0.5, n, n * 0.75]; burst(P, n * 0.875, n * 0.625, n * 0.114, 0); P.box = [n * 0.75, n * 0.75, n, n]; pinetop(P, ...P.box); } else sprucetop(P, ...P.box);
+  const parts = from ? [3] : [0, 1, 2, 3]; for (const i of parts) bleed(P.px, n, R[i]);
+  const want = R.map((r) => coverOf(P.px, n, r)), out = [{ width: n, height: n, data: P.px }];
+  let src = P.px, sn = n;
+  for (let l = 1; l < FOL.LEVELS; l++) {
+    const m = sn >> 1, d = from ? from[l].data.slice() : new Uint8Array(m * m * 4), plain = new Uint8Array(m * m * 4), rs = regions(m);
+    for (const i of parts) {
+      const [x0, y0, x1, y1] = rs[i];
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+        const k = (y * m + x) * 4; let a = 0, r = 0, g = 0, b = 0;
+        for (let q = 0; q < 4; q++) { const s = ((y * 2 + (q >> 1)) * sn + x * 2 + (q & 1)) * 4, A = src[s + 3] + 1; a += src[s + 3]; r += src[s] * A; g += src[s + 1] * A; b += src[s + 2] * A; }
+        const A = a + 4; plain[k] = d[k] = r / A; plain[k + 1] = d[k + 1] = g / A; plain[k + 2] = d[k + 2] = b / A; plain[k + 3] = d[k + 3] = a / 4;
+      }
+      // the next level is averaged from the plain alpha; this one is drawn with its cover put right
+      let lo = 0.25, hi = 8; for (let k = 0; k < 14; k++) { const mid = (lo + hi) / 2; if (coverOf(d, m, rs[i], mid) < want[i]) lo = mid; else hi = mid; }
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const k = (y * m + x) * 4 + 3; d[k] = Math.min(255, d[k] * hi); }
+    }
+    out.push({ width: m, height: m, data: d });
+    src = plain; sn = m;
+  }
+  return out;
+}
+// what every park's texture has: the boughs, the leaves and the fern
+function common(P, n, R) {
   // the strip: a dim understorey of boughs (seen between the front ones), then the front row
   // near the trunk the boughs overlap into a solid dark mass, ragged where it ends
   P.box = R[0]; P.wrap = true;
@@ -183,40 +246,22 @@ export function foliageLevels() {
   P.wrap = false;
   P.box = R[1]; spray(P, n * 0.25, n * 0.75, n * 0.238, 1);
   P.box = [n * 0.5, n / 2, n * 0.75, n]; frond(P, n * 0.625, n / 2 + 1, n - 4, n * 0.115, 0);
-  P.box = [n * 0.75, n * 0.5, n, n * 0.75]; burst(P, n * 0.875, n * 0.625, n * 0.114, 0);
-  P.box = [n * 0.75, n * 0.75, n, n]; pinetop(P, ...P.box);
-  bleed(P.px, n);
-  const want = R.map((r) => coverOf(P.px, n, r)), out = [{ width: n, height: n, data: P.px }];
-  let src = P.px, sn = n;
-  for (let l = 1; l < FOL.LEVELS; l++) {
-    const m = sn >> 1, d = new Uint8Array(m * m * 4);
-    for (let y = 0; y < m; y++) for (let x = 0; x < m; x++) {
-      const k = (y * m + x) * 4; let a = 0, r = 0, g = 0, b = 0;
-      for (let q = 0; q < 4; q++) { const s = ((y * 2 + (q >> 1)) * sn + x * 2 + (q & 1)) * 4, A = src[s + 3] + 1; a += src[s + 3]; r += src[s] * A; g += src[s + 1] * A; b += src[s + 2] * A; }
-      const A = a + 4; d[k] = r / A; d[k + 1] = g / A; d[k + 2] = b / A; d[k + 3] = a / 4;
-    }
-    // the next level is averaged from the plain alpha; this one is drawn with its cover put right
-    const plain = d.slice();
-    regions(m).forEach((r, i) => {
-      let lo = 0.25, hi = 8; for (let k = 0; k < 14; k++) { const mid = (lo + hi) / 2; if (coverOf(d, m, r, mid) < want[i]) lo = mid; else hi = mid; }
-      for (let y = r[1]; y < r[3]; y++) for (let x = r[0]; x < r[2]; x++) { const k = (y * m + x) * 4 + 3; d[k] = Math.min(255, d[k] * hi); }
-    });
-    out.push({ width: m, height: m, data: d });
-    src = plain; sn = m;
-  }
-  return out;
 }
 
-let tex = null;
-export function foliageTexture() {
-  if (tex) return tex;
-  const L = foliageLevels();
-  tex = new THREE.DataTexture(L[0].data, FOL.SIZE, FOL.SIZE, THREE.RGBAFormat, THREE.UnsignedByteType);
-  tex.mipmaps = L; tex.generateMipmaps = false;
-  tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter;
-  tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.anisotropy = 4; tex.colorSpace = THREE.NoColorSpace; tex.needsUpdate = true;
-  return tex;
+// one texture for each kind of conifer, painted when a park first grows it; FOL_U is what the materials read
+const texs = {}; let painted = null;
+export const FOL_U = { value: null };
+export function foliageTexture(pines = CONIFER.pine) {
+  const key = pines ? 'pine' : 'spruce'; let tex = texs[key];
+  if (!tex) {
+    const L = painted = foliageLevels(pines, painted);
+    tex = texs[key] = new THREE.DataTexture(L[0].data, FOL.SIZE, FOL.SIZE, THREE.RGBAFormat, THREE.UnsignedByteType);
+    tex.mipmaps = L; tex.generateMipmaps = false;
+    tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter;
+    tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.anisotropy = 4; tex.colorSpace = THREE.NoColorSpace; tex.needsUpdate = true;
+  }
+  return (FOL_U.value = tex);
 }
 
 // ---------- geometry ----------
@@ -276,14 +321,15 @@ export class Leaves {
       for (const k2 of [0, 1, 2, 0, 2, 3]) this.v(...V[k2]);
     }
   }
-  // a pine's whole crown (pinetop), y0 to y1 and r out: n upright cards crossing near its stem, lit as the round thing it is.
-  // From KINK up they narrow to TIP, as it does: the empty corners would cost a phone as much as the needles
-  crown(n, y0, y1, r, turn, inner, outer, seed) {
-    const U = FOL.BURST, m = 0.004, v0 = (U[1] + U[3]) / 2 + m, v1 = U[3] - m, um = (U[0] + U[2]) / 2, uw = (U[2] - U[0]) / 2 - m, { KINK, TIP } = PINETOP;
+  // a whole crown (pinetop, sprucetop), y0 to y1 and r out: n upright cards crossing near its stem, lit as the round thing it is.
+  // SHAPE [w0, KINK, w1, w2]: they narrow as it does, the empty corners would cost a phone as much as the needles. part, from:
+  // its part of the texture, and how far up that the cards start (a tree's top only)
+  crown(n, y0, y1, r, turn, inner, outer, seed, part, [w0, KINK, w1, TIP], from = 0) {
+    const U = part, m = 0.004, v0 = U[1] + m, v1 = U[3] - m, um = (U[0] + U[2]) / 2, uw = (U[2] - U[0]) / 2 - m, past = from >= KINK, low = past ? w1 + (TIP - w1) * (from - KINK) / (1 - KINK) : w0 + (w1 - w0) * from / KINK;
     for (let k = 0; k < n; k++) {
       const a = turn + (k / n) * Math.PI, ca = Math.cos(a), sa = Math.sin(a), off = (hash(seed + k, 71) - 0.5) * 0.16 * r, flip = k % 2 ? -1 : 1;
-      const V = [[-1, 0], [1, 0], [1, KINK], [-1, KINK], [TIP, 1], [-TIP, 1]].map(([i, j]) => { const s = i * r; return [[ca * s - sa * off, y0 + (y1 - y0) * j, sa * s + ca * off], [ca * i * 0.8, 0.45 + j * 0.6, sa * i * 0.8], mixc(inner, outer, j), [um + uw * i * flip, v0 + (v1 - v0) * j, 1]]; });
-      for (const q of [0, 1, 2, 0, 2, 3, 3, 2, 4, 3, 4, 5]) this.v(...V[q]);
+      const V = [[-low, from], [low, from], ...(past ? [] : [[w1, KINK], [-w1, KINK]]), [TIP, 1], [-TIP, 1]].map(([i, j]) => { const s = i * r; return [[ca * s - sa * off, y0 + (y1 - y0) * j, sa * s + ca * off], [ca * i * 0.8, 0.45 + j * 0.6, sa * i * 0.8], mixc(inner, outer, j), [um + uw * i * flip, v0 + (v1 - v0) * j, 1]]; });
+      for (const q of past ? [0, 1, 2, 0, 2, 3] : [0, 1, 2, 0, 2, 3, 3, 2, 4, 3, 4, 5]) this.v(...V[q]);
     }
   }
   // a leaf card: a square of side s centred at c facing d (unit), spun by `spin`; lit as part of the crown round
@@ -320,13 +366,15 @@ function trunk(L, n, r0, h, r1, dark, light) {
 // crown of overlapping whorls. radius(y): the crown's outline; the camera, the peak labels and the shadows use it too.
 export const SPRUCE = { BASE: 2.2, TOP: 12.6, R: 2.05, POW: 0.8, TRUNK: 0.2 };
 export const spruceRadius = (y) => (y < SPRUCE.BASE || y > SPRUCE.TOP ? 0 : SPRUCE.R * Math.pow(1 - (y - SPRUCE.BASE) / (SPRUCE.TOP - SPRUCE.BASE), SPRUCE.POW));
-// whorls, sides per whorl, arching boughs on the lowest `droop` whorls
-export function spruce(whorls, sides, droop, trunkSides = 4, core = 5) {
+// whorls, sides per whorl, arching boughs on the lowest `droop` whorls. whole: so many cards of the painted crown, from `from` of
+// the way up it, take the place of the whorls there; stacked whorls against the sky look like paper cones
+export function spruce(whorls, sides, droop, trunkSides = 4, core = 5, whole = 0, from = 0) {
   const L = new Leaves(), { BASE, TOP, R } = SPRUCE, H = TOP - BASE;
   const bark = lin('#85705c'), barkDark = lin('#5e4d3e'), heart = lin('#40362b'), inner = lin('#1f2f22'), outer = lin('#52664a');
-  trunk(L, trunkSides, SPRUCE.TRUNK, BASE + 1.8, 0.13, barkDark, bark);
-  if (core) L.tube(core, 0, BASE + 1.1, 0, R * 0.2, 0, TOP - 1.2, 0, 0, heart, inner, 0.4);   // (its foot is seen from under the tree: the trunk going on up)
-  for (let i = 0; i < whorls; i++) {
+  trunk(L, trunkSides, SPRUCE.TRUNK, BASE + (whorls ? 1.8 : 0.7), whorls ? 0.13 : 0.16, barkDark, bark);   // (no whorls to hide its end: it stops where the painted boughs are thick)
+  if (core) L.tube(core, 0, BASE + 1.1, 0, R * 0.2, 0, whole ? BASE + H * (from + 0.1) : TOP - 1.2, 0, 0, heart, inner, 0.4);   // (its foot is seen from under the tree: the trunk going on up)
+  if (whole) L.crown(whole, BASE - 0.75, TOP, R * 1.1, 0.5, mixc(inner, outer, 0.6), outer, 5, FOL.BURST, SPRUCETOP.SHAPE, from);
+  for (let i = 0; i < whorls && (!whole || i / whorls < from + 0.12); i++) {
     const t = i / whorls, y = BASE + H * t * (0.97 - 0.02 * t), r = Math.max(0.42, spruceRadius(y)) * (0.93 + 0.14 * hash(i, 13)), h = r * 0.62 + (H / whorls) * 0.75;
     const lift = 0.8 + 0.3 * t;                                         // the crown lightens toward the top
     L.skirt(Math.max(4, t > 0.7 ? sides - 2 : sides), Math.min(TOP, y + h), y, r, t > 0.6 ? 1 : 2, i * golden, inner.map((v) => v * lift), outer.map((v) => v * lift), i, i < droop ? 0.16 : 0);
@@ -348,7 +396,7 @@ export function pine(tufts, cards, limbs, size = 1, trunkSides = 4, whole = 0) {
   const shade = lin('#2e2a20'), under = lin('#80654f'), into = BASE + H * 0.08, up = BASE + H * 0.45, rAt = PINE.TRUNK + (0.13 - PINE.TRUNK) * into / up;
   trunk(L, trunkSides, PINE.TRUNK, into, rAt, barkDark, under); if (trunkSides) L.tube(Math.min(trunkSides, 4), 0, into, 0, rAt, 0, up, 0, 0.13, under, shade, 0, PINE.TRUNK);
   if (trunkSides) L.tube(3, 0, BASE + H * 0.45, 0, 0.13, 0, TOP - 0.7, 0, 0, shade, shade, 0.3, PINE.TRUNK);
-  if (whole) L.crown(whole, BASE - 0.55, TOP, PINE.R * 1.12, 0.4, inner.map((v) => v * 0.85), outer.map((v) => v * 1.1), 3);
+  if (whole) L.crown(whole, BASE - 0.55, TOP, PINE.R * 1.12, 0.4, inner.map((v) => v * 0.85), outer.map((v) => v * 1.1), 3, FOL.PINE, [1, PINETOP.KINK, 1, PINETOP.TIP]);
   for (let i = 0; i < tufts; i++) {
     // the last one is the tip, the others spiral up, every third close to the trunk; flat clouds of needles, wider than high
     const last = i === tufts - 1 && (!whole || limbs > 0), t = (i + 0.35) / tufts, r = (0.68 + 0.4 * hash(i, 33)) * size * (last ? 0.8 : 1.1 - 0.35 * t), h = r * (last ? 0.95 : 0.64 + 0.24 * hash(i, 45));
@@ -539,7 +587,7 @@ export const NEEDLES = { FADE: [0.95, 1.5], STRANDS: 0.85, SHORT: 0.12, CUT: 1.5
 // spray are lit alike, by the crown's soft normal, turned a little by the way each twig faces.
 // window: false for what gets out of the way as a whole (src/understory.js)
 export function wearFoliage(sh, window = true) {
-  sh.uniforms.uFol = { value: foliageTexture() }; sh.uniforms.uSee = SEE_U;
+  foliageTexture(); sh.uniforms.uFol = FOL_U; sh.uniforms.uSee = SEE_U;
   sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aFol;\nvarying vec3 vFol;')
     .replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvFol = aFol;');
   sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
@@ -550,14 +598,14 @@ export function wearFoliage(sh, window = true) {
       fol = texture2D(uFol, vFol.xy); leafy = step(0.5, vFol.z);
       diffuseColor.rgb *= mix(vec3(1.0), fol.r * ${f2(LOOK.GAIN)} * mix(vec3(1.0), vec3(${LOOK.TIP.map(f2).join(', ')}), fol.g), leafy);
       diffuseColor.a = mix(1.0, fol.a, leafy);
-      if (leafy > 0.5 && vFol.y < ${FOL.NEEDLE[3].toFixed(2)}) {
+      if (leafy > 0.5 && (vFol.y < ${FOL.NEEDLE[3].toFixed(2)} || vFol.x > ${FOL.BURST[0].toFixed(2)})) {
         vec2 folP = vFol.xy * ${FOL.SIZE.toFixed(1)}, folW = fwidth(folP); float fineN = dot(folW, folW);
         if (fineN < ${f2(NEEDLES.FADE[1] ** 2)}) {
           fineN = 1.0 - smoothstep(${NEEDLES.FADE.map((v) => f2(v * v)).join(', ')}, fineN);
           // (the needle under this texel, unblended: its neighbour points another way)
           float sn = clamp((texelFetch(uFol, ivec2(fract(vFol.xy) * ${FOL.SIZE.toFixed(1)}), 0).b - 0.5) / 0.45, -1.0, 1.0), cn = sqrt(1.0 - sn * sn);
           float strand = smoothstep(0.2, 0.75, fvn(vec2((folP.x * cn - folP.y * sn) * ${f2(NEEDLES.STRANDS)}, (folP.x * sn + folP.y * cn) * ${f2(NEEDLES.SHORT)})));
-          diffuseColor.a = clamp(diffuseColor.a + (strand - 0.55) * ${f2(NEEDLES.CUT)} * fineN, 0.0, 1.0);
+          diffuseColor.a = clamp(diffuseColor.a + (strand - 0.55) * ${f2(NEEDLES.CUT)} * fineN * (vFol.y < ${FOL.NEEDLE[3].toFixed(2)} ? 1.0 : 0.6 * fol.a), 0.0, 1.0);   // (a crown has the open sky round it)
           diffuseColor.rgb *= mix(1.0, mix(${NEEDLES.LIT.map(f2).join(', ')}, strand), fineN);
         }
       }

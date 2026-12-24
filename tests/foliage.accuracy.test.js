@@ -12,7 +12,7 @@ const verts = (g) => { const P = g.attributes.position, F = g.attributes.aFol, C
 const REGIONS = { needle: FOL.NEEDLE, leaf: FOL.LEAF, fern: FOL.FERN, burst: FOL.BURST };
 
 test('texture: far away a branch keeps as much leaf as close up (no crowns thinning to twigs or filling in solid)', () => {
-  const L = foliageLevels();
+  for (const L of [foliageLevels(), foliageLevels(true)]) {
   assert.equal(L.length, FOL.LEVELS);
   L.forEach((l, i) => assert.equal(l.width, FOL.SIZE >> i));
   for (const [name, r] of Object.entries(REGIONS)) {
@@ -20,6 +20,7 @@ test('texture: far away a branch keeps as much leaf as close up (no crowns thinn
     assert.ok(c[0] > 0.2 && c[0] < 0.95, `${name}: ${c[0].toFixed(2)} covered`);
     // down to 16 px a side (level 5) the cut-out covers the same share
     for (let i = 1; i <= 4; i++) assert.ok(Math.abs(c[i] - c[0]) < 0.08, `${name} level ${i}: ${c[i].toFixed(3)} vs ${c[0].toFixed(3)}`);
+  }
   }
 });
 
@@ -37,7 +38,7 @@ test('needles: each one says which way it points, and splits into strands that w
 });
 
 test('pine tufts: painted as brushes of separate needles, lit on top, with sky between them', () => {
-  const px = foliageLevels()[0].data, n = FOL.SIZE, [x0, y0, x1, y1] = FOL.BURST.map((v) => v * n), at = (x, y) => (y * n + x) * 4;
+  const px = foliageLevels(true)[0].data, n = FOL.SIZE, [x0, y0, x1, y1] = FOL.BURST.map((v) => v * n), at = (x, y) => (y * n + x) * 4;
   for (const c of [0]) {   // (the upper half is a whole crown: tests/pines.accuracy.test.js)
     const lo = y0 + c * (y1 - y0) / 2, hi = lo + (y1 - y0) / 2; let runs = 0, top = 0, tn = 0, low = 0, ln = 0, edge = 0;
     for (let y = lo; y < hi; y++) for (let x = x0; x < x1; x++) {
@@ -159,13 +160,13 @@ test('keeping the rider in sight: branches in the way dissolve, the forest besid
   for (const v of [WINDOW.IN, WINDOW.OUT, ...WINDOW.END, ...WINDOW.LENS, 1 - WINDOW.KEEP]) assert.ok(SEE_GLSL.includes(v.toFixed(2)), `${v}`);
 });
 
-test('flat sprays and pine tufts seen edge-on thin away; needles, fronds and bark never do', () => {
+test('flat sprays, pine tufts and painted crowns seen edge-on thin away; boughs, fronds and bark never do', () => {
   const sh = { uniforms: {}, vertexShader: '#include <common>\n#include <begin_vertex>', fragmentShader: '#include <common>\n#include <color_fragment>\n#include <normal_fragment_begin>' };
   wearFoliage(sh);
   const m = sh.fragmentShader.match(/if \(leafy > 0\.5 && \(vFol\.x < ([\d.]+) \|\| vFol\.x > ([\d.]+)\) && vFol\.y > ([\d.]+)\) \{[^}]*diffuseColor\.a \*= smoothstep\(([\d.]+), ([\d.]+), turnV\)/);
   assert.ok(m); const [u, w, v, a, b] = m.slice(1).map(Number); assert.deepEqual([a, b], LOOK.EDGE_ON);
   const hit = (q) => q.k === 1 && (q.u < u || q.u > w) && q.v > v;
-  assert.ok(verts(G.broadHero).filter((q) => q.k === 1).every(hit) && !verts(G.coniferHero).some(hit) && !verts(fernGeometry()).some(hit) && verts(treeGeometries(true).coniferHero).filter((q) => q.k === 1).every(hit));
+  assert.ok(verts(G.broadHero).filter((q) => q.k === 1).every(hit) && !verts(G.coniferHero).some((q) => hit(q) && q.v < 0.7) && verts(G.conifer).filter((q) => q.k === 1).every(hit) && !verts(fernGeometry()).some(hit) && verts(treeGeometries(true).coniferHero).filter((q) => q.k === 1).every(hit));
   // a solid leaf (alpha 1) is cut within ~16 degrees of edge-on, where a round spray is a strand hanging in the sky; a crown keeps its fullness
   const cut = Math.asin(a + (b - a) * 0.5) * 57.3; assert.ok(cut > 12 && cut < 18, `cut at ${cut.toFixed(1)} degrees`);
   assert.ok(FOL.CUT > 0 && sh.fragmentShader.indexOf('turnV') < sh.fragmentShader.indexOf('seeDots(gl_FragCoord.xy)) diffuseColor.a'));
@@ -199,7 +200,7 @@ test('leaves in the way fold back to their trunk, whole and without dots; a spru
   const { folded, foldReach2, FOLD, FOLD_GLSL } = await import('../src/foliage.js'), { treeMaterial } = await import('../src/world.js');
   const sh = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader };
   treeMaterial().onBeforeCompile(sh); const m = sh.vertexShader.match(/if \(aFol\.z > -0\.5 && dot\(footV, footV\) < foldReach2\(\)\) transformed\.xz \*= 1\.0 - folded\(.*aFol\.z < 0\.5 \|\| aFol\.y < ([\d.]+)\) \* \(aFol\.z < 0\.5 \? ([\d.]+) : 1\.0\);/); assert.ok(m);
-  const y = +m[1], leaf = (g) => verts(g).filter((q) => q.k === 1); assert.equal(+m[2], FOLD.HEART); assert.ok(leaf(G.coniferHero).every((q) => q.v < y)); assert.ok(!leaf(G.broadHero).some((q) => q.v < y) && !leaf(treeGeometries(true).coniferHero).some((q) => q.v < y));
+  const y = +m[1], leaf = (g) => verts(g).filter((q) => q.k === 1); assert.equal(+m[2], FOLD.HEART); assert.ok(leaf(G.coniferHero).every((q) => q.v < y || q.y > 6), 'boughs up to well over your head'); assert.ok(!leaf(G.broadHero).some((q) => q.v < y) && !leaf(treeGeometries(true).coniferHero).some((q) => q.v < y));
   assert.match(sh.fragmentShader, /leafy < 0\.5 && .*seeDots/, 'only wood goes in dots'); for (const v of [...LOOK.LENS, FOLD.FAT, 1 - WINDOW.KEEP, 2 * FOLD.CROWN ** 2]) assert.ok(FOLD_GLSL.includes(v.toFixed(2)), `${v}`);
   setSee({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: -5 });
   assert.ok(Math.abs(folded([0, -0.5, -2.5], false) - 1) < 1e-6, 'in the way: all the way'); assert.equal(folded([0, -1, -8], false), 0, 'behind the rider: not'); assert.equal(folded([2.5, 0.5, -4], false), 0, 'beside them: not');

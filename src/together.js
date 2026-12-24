@@ -9,6 +9,7 @@ import { supabaseClient } from './net/client.js';
 import { SUPABASE_URL, deviceId } from './online.js';
 import { buildRider, disposeRider, poseRider } from './model.js';
 import { hang, HANG } from './lifts.js';
+import { Airborne } from './airpose.js';
 import { Legs, Pedalling, lookIn } from './legs.js';
 import { aside, rollTo, ELBOW } from './elbow.js';
 import { Kits } from './kits.js';
@@ -155,7 +156,7 @@ export class Together {
       if (!m || m.userData.look !== look) {
         if (m) { this.h.scene.remove(m); disposeRider(m); }
         m = buildRider(this.h.look(r));
-        m.userData.look = look; m.userData.spin = { wheel: 0, legs: new Legs(), eye: new Pedalling() };
+        m.userData.look = look; m.userData.spin = { wheel: 0, legs: new Legs(), eye: new Pedalling(), fly: new Airborne() };
         this.h.scene.add(m); this.models.set(r.id, m);
       }
       const s = r.s, world = this.h.getWorld();
@@ -172,8 +173,8 @@ export class Together {
       m.rotation.set(s.pitch, s.yaw, s.crashed ? -1.3 * Math.min(1, s.spin || 1) : -s.lean);
       const sp = m.userData.spin;
       sp.wheel += (s.speed / 0.36) * dt;
-      const pedal = sp.eye.see(dt, s.speed, s.pitch || 0, !s.air && !s.lift), crank = sp.legs.step(dt, { pedal, speed: s.speed, lean: s.lean || 0, grounded: !s.air, crashed: !!s.crashed });
-      poseRider(m, { wheel: sp.wheel, crank, crouch: s.crouch, steer: s.steer, susp: s.susp, crashed: s.crashed, spin: s.spin, fwdLean: s.fwd, wind: s.speed, lean: s.crashed ? 0 : s.lean || 0, look: s.air || s.crashed ? 0 : lookIn(s.speed, s.lean || 0) });
+      const pedal = sp.eye.see(dt, s.speed, s.pitch || 0, !s.air && !s.lift), crank = sp.legs.step(dt, { pedal, speed: s.speed, lean: s.lean || 0, grounded: !s.air, crashed: !!s.crashed }), fly = sp.fly.step(dt, !!s.air && !s.lift && !s.crashed, s.pitch || 0, s.lean || 0);
+      poseRider(m, { wheel: sp.wheel, crank, crouch: s.crouch, steer: s.steer, susp: s.susp, crashed: s.crashed, spin: s.spin, fwdLean: s.fwd, wind: s.speed, lean: s.crashed ? 0 : s.lean || 0, look: s.air || s.crashed ? 0 : lookIn(s.speed, s.lean || 0), air: fly.k, airRef: fly.ref, airRoll: fly.roll });
       if (o) hang(m.userData, seat.P.kind, seat.seat);
       this.dirt(m, r, s, dt);
       // name tag

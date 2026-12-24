@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { pinesAt, PINES } from '../src/woods.js';
-import { Leaves, PINE, PINETOP, pineRadius, SPRUCE, CONIFER, inCrown, FOL, foliageLevels } from '../src/foliage.js';
+import { Leaves, PINE, PINETOP, SPRUCETOP, spruceRadius, foliageTexture, FOL_U, lineB, needleSin, pineRadius, SPRUCE, CONIFER, inCrown, FOL, foliageLevels } from '../src/foliage.js';
 import { CROWN } from '../src/treeshade.js';
 import { spireGeometry, cardOf } from '../src/farforest.js';
 import { CARD, paintCards } from '../src/farpaint.js';
@@ -43,7 +43,7 @@ test('the pine: a long bare trunk, an open round-headed crown, inside its outlin
     assert.ok(top[0] > 9.5 && top[2] < 10.5 && top[2] - top[0] > 0.01, `tuft ${i}: ${top.map((v) => v.toFixed(2))}`);
   }
   // an open crown: seen from the side, sky shows through it and the trunk shows between the clouds of needles
-  const P = verts(G.coniferHero).filter((q) => q.k === 1), px = foliageLevels()[0].data, N = 60, H = PINE.TOP - PINE.BASE;
+  const P = verts(G.coniferHero).filter((q) => q.k === 1), px = foliageLevels(true)[0].data, N = 60, H = PINE.TOP - PINE.BASE;
   for (const turn of [0, 1, 2]) {
     const co = Math.cos(turn), si = Math.sin(turn), X = (q) => q.x * co + q.z * si; let in_ = 0, on = 0;
     for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
@@ -59,7 +59,7 @@ test('the pine: a long bare trunk, an open round-headed crown, inside its outlin
 });
 
 test('a pine further off is its whole crown painted on a card: the outline of the near one, ragged, and never without its trunk', () => {
-  const G = treeGeometries(true), n = FOL.SIZE, px = foliageLevels()[0].data, [x0, , x1, y1] = FOL.BURST.map((v) => v * n), y0 = (FOL.BURST[1] + FOL.BURST[3]) / 2 * n, on = (x, y) => px[(y * n + x) * 4 + 3] > 127;
+  const G = treeGeometries(true), n = FOL.SIZE, px = foliageLevels(true)[0].data, [x0, , x1, y1] = FOL.BURST.map((v) => v * n), y0 = (FOL.BURST[1] + FOL.BURST[3]) / 2 * n, on = (x, y) => px[(y * n + x) * 4 + 3] > 127;
   for (const k of ['coniferHero', 'conifer', 'coniferLo']) {
     const V = verts(G[k]), C = V.filter((q) => q.k === 1 && q.v * n > y0), T = V.filter((q) => q.k < 0); assert.ok(C.length >= 24 && C.length % 12 === 0, `${k}: two cards or more, of four triangles`); assert.ok(Math.min(...T.map((q) => q.y)) < 0.05 && Math.max(...T.map((q) => q.y)) > PINE.BASE + 1, `${k}: a trunk from the ground into the crown`);
     // from any side one of the cards is seen well open
@@ -73,9 +73,9 @@ test('a pine further off is its whole crown painted on a card: the outline of th
   for (let x = x0; x < x1; x++) assert.ok(!on(x, y0) && !on(x, y1 - 1)); for (let y = y0; y < y1; y++) assert.ok(!on(x0, y) && !on(x1 - 1, y));
 });
 
-test('pines cost no more than the spruces they replace, and take their places', () => {
+test('pines and spruces stay cheap, and take the same places', () => {
   const S = treeGeometries(false), P = treeGeometries(true);
-  for (const k of ['coniferHero', 'conifer', 'coniferLo']) assert.ok(tris(P[k]) <= tris(S[k]), `${k}: ${tris(P[k])} triangles, spruce ${tris(S[k])}`);
+  for (const [k, max] of [['coniferHero', 220], ['conifer', 40], ['coniferLo', 25]]) for (const T of [S, P]) assert.ok(tris(T[k]) <= max, `${k}: ${tris(T[k])} triangles`);
   assert.ok(tris(P.coniferFar) <= 6); assert.deepEqual(Object.keys(P), Object.keys(S)); for (const k of ['broadHero', 'broad', 'broadLo', 'broadFar']) assert.equal(P[k], S[k]);
   assert.equal(treeGeometries(true), P, 'made once');
 });
@@ -116,4 +116,30 @@ test('a pine keeps to its leaf budget (what a phone pays for is painted area, no
   // no two brushes alike: a crown of the same flat cushion over and over read as topiary
   const g = pine(19, 3, 0, 1.04, 0), p = g.attributes.position.array, tall = []; for (let i = 0; i < 18; i++) { let lo = 1e9, hi = -1e9, l = 1e9, r = -1e9; for (let v = i * 18; v < i * 18 + 18; v++) { lo = Math.min(lo, p[v * 3 + 1]); hi = Math.max(hi, p[v * 3 + 1]); l = Math.min(l, p[v * 3]); r = Math.max(r, p[v * 3]); } tall.push((hi - lo) / (r - l)); }
   assert.ok(Math.max(...tall) > Math.min(...tall) * 1.35, tall.map((v) => v.toFixed(2)).join(' '));
+});
+
+test('a spruce further off, and the top of a near one, is a painted crown: a ragged spire inside its outline, not stacked cones', () => {
+  const G = treeGeometries(false), n = FOL.SIZE, px = foliageLevels(false)[0].data, [x0, y0, x1, y1] = FOL.BURST.map((v) => v * n), on = (x, y) => px[(y * n + x) * 4 + 3] > 127, [w0, KINK, w1, TIP] = SPRUCETOP.SHAPE;
+  for (const k of ['conifer', 'coniferLo']) {
+    const V = verts(G[k]), C = V.filter((q) => q.k === 1); assert.ok(C.length >= 24 && C.length % 12 === 0 && C.every((q) => q.v > 0.5), `${k}: nothing but cards`);
+    const faces = []; for (let i = 0; i < C.length; i += 12) { const [a, b] = [C[i], C[i + 1]], l = Math.hypot(b.x - a.x, b.z - a.z); faces.push([-(b.z - a.z) / l, (b.x - a.x) / l]); } for (let a = 0; a < 3.2; a += 0.1) assert.ok(Math.max(...faces.map(([x, z]) => Math.abs(x * Math.cos(a) + z * Math.sin(a)))) > 0.7);
+    const lo = Math.min(...C.map((q) => q.y)), hi = Math.max(...C.map((q) => q.y)), R = Math.max(...C.map((q) => Math.hypot(q.x, q.z))); let worst = 0, all = 0, cut = 0; const wide = [];
+    for (let y = y0; y < y1; y++) { const j = (y - y0) / (y1 - y0), h = lo + j * (hi - lo), edge = j < KINK ? w0 + (w1 - w0) * j / KINK : w1 + (TIP - w1) * (j - KINK) / (1 - KINK); let w = 0; for (let x = x0; x < x1; x++) if (on(x, y)) { const o = Math.abs((x + 0.5 - (x0 + x1) / 2) / (x1 - x0) * 2); all++; if (o > edge) cut++; w = Math.max(w, o * R); } wide.push([h, w]); if (h > SPRUCE.BASE) worst = Math.max(worst, w - spruceRadius(Math.min(h, SPRUCE.TOP - 0.3))); }
+    assert.ok(worst < 0.5, `${worst.toFixed(2)} m outside`); assert.ok(cut / all < 0.015, `${(cut / all * 100).toFixed(1)}% of the needles lost with the empty corners`);
+    // slim at the top, wide at the foot, and its edge goes in and out all the way: eight stacked cones turn 16 times
+    const at = (a, b) => { const v = wide.filter(([h]) => h > a && h < b).map(([, w]) => w); return v.reduce((t, w) => t + w, 0) / v.length; }; assert.ok(at(11, 12) < 0.55 && at(3, 5) > 1.1 && at(3, 5) < SPRUCE.R, `${at(11, 12).toFixed(2)} m, ${at(3, 5).toFixed(2)} m`);
+    let turns = 0; for (let i = 2; i < wide.length; i++) if ((wide[i][1] - wide[i - 1][1]) * (wide[i - 1][1] - wide[i - 2][1]) < 0) turns++; assert.ok(turns > 25, `${turns} turns`);
+  }
+  for (let x = x0; x < x1; x++) assert.ok(!on(x, y0) && !on(x, y1 - 1)); for (let y = y0; y < y1; y++) assert.ok(!on(x0, y) && !on(x1 - 1, y));
+  // the near one: whorls you can look up into, and no whorl where it stands against the sky
+  const H = verts(G.coniferHero).filter((q) => q.k === 1), whorls = H.filter((q) => q.v < 0.5), top = H.filter((q) => q.v > 0.5);
+  assert.ok(Math.max(...whorls.map((q) => q.y)) < SPRUCE.TOP - 2 && Math.max(...top.map((q) => q.y)) > SPRUCE.TOP - 0.1 && Math.min(...top.map((q) => q.y)) < Math.max(...whorls.map((q) => q.y)) - 1, 'the two overlap');
+});
+
+test('the texture changes with the kind of conifer: only its last part, the same however it came to be painted', () => {
+  const S = foliageLevels(false), P = foliageLevels(true, S), P2 = foliageLevels(true); for (let l = 0; l < FOL.LEVELS; l++) assert.deepEqual(P[l].data, P2[l].data, `level ${l}`);
+  for (let l = 0; l < 5; l++) { const m = S[l].width; for (let y = 0; y < m; y++) for (let x = 0; x < m; x++) { if (x >= m * 0.75 && y >= m / 2) continue; const k = (y * m + x) * 4; if (S[l].data[k] !== P[l].data[k] || S[l].data[k + 3] !== P[l].data[k + 3]) assert.fail(`level ${l} at ${x}, ${y}`); } }
+  const a = foliageTexture(false); assert.equal(FOL_U.value, a); const b = foliageTexture(true); assert.ok(FOL_U.value === b && a !== b); assert.equal(foliageTexture(false), a, 'painted once');
+  // a hanging needle is written as the line it lies on
+  for (let q = -3.1; q < 3.1; q += 0.1) { const s = needleSin(lineB(q)), c = Math.sqrt(Math.max(0, 1 - s * s)); assert.ok(Math.abs(s * Math.cos(q) - c * Math.sin(q)) < 1e-6, `${q}`); }
 });

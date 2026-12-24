@@ -20,6 +20,7 @@ import { buildRider, disposeRider, warmRider, setFirstPerson, poseRider, crashEa
 import { HudFold } from './hudfold.js';
 import { keepTaps } from './taps.js';
 import { ChaseRig, HelmetRig, HELM, lineOfSight } from './camrig.js';
+import { Airborne } from './airpose.js';
 import { Legs, Pedalling, ghostMotion } from './legs.js';
 import { mergeRoutes, listRoutes, routeStats, Run, Records, fmtTime, ghostAt, encodeGhost, decodeGhost, medalTimes, medalFor, MEDALS } from './runs.js';
 import { Globe } from './globe.js';
@@ -1169,7 +1170,7 @@ function updateCamera(dt) {
 const recorder = new Recorder({ hz: 30, keep: 600 });
 const QUIET = { speed: 0, grounded: true, crashed: 0, skid: 0, onTrail: true };
 let replay = null;
-const rec = {};
+const rec = {}, airborne = new Airborne();
 function recState() {
   const b = bike;
   rec.x = b.p.x; rec.y = b.p.y; rec.z = b.p.z; rec.yaw = drawYaw(b); rec.pitch = drawPitch(b); rec.lean = b.lean; rec.steer = b.steer; rec.susp = b.susp;
@@ -1177,7 +1178,7 @@ function recState() {
   rec.speed = b.speed; rec.fwd = inp.lean;
   const th = b.crashed && tumble ? tumble.local : null;
   rec.tx = th ? th.x : 0; rec.ty = th ? th.y : 0; rec.tz = th ? th.z : 0; rec.ta = th ? th.a : 0;
-  rec.sf = pose.suspF; rec.sr = pose.suspR; rec.da = pose.steerAngle; rec.stance = pose.stance; rec.look = pose.look; rec.stand = pose.stand;
+  rec.sf = pose.suspF; rec.sr = pose.suspR; rec.da = pose.steerAngle; rec.stance = pose.stance; rec.look = pose.look; rec.stand = pose.stand; rec.air = airborne.k; rec.ref = airborne.ref; rec.roll = airborne.roll;
   return rec;
 }
 function openReplay(ofRun) {
@@ -1257,7 +1258,7 @@ function replayFrame(dt, now) {
   const ce = thrown ? 1 - crashEase(f.spin) : 1;
   if (thrown) thrown.side = f.lean < 0 ? -1 : 1;
   rider.rotation.set(f.pitch * ce, f.yaw, thrown ? -f.lean * ce : f.crash ? -1.3 * Math.min(1, f.spin) : -f.lean);
-  poseRider(rider, { wheel: f.wheel, crank: f.crank, crouch: f.crouch, steer: f.steer, susp: f.susp, suspF: f.sf, suspR: f.sr, steerAngle: f.da, stance: f.stance, look: f.look, stand: f.stand, lean: f.lean, crashed: f.crash > 0, spin: f.spin, fwdLean: f.fwd, thrown, wind: f.speed });
+  poseRider(rider, { wheel: f.wheel, crank: f.crank, crouch: f.crouch, steer: f.steer, susp: f.susp, suspF: f.sf, suspR: f.sr, steerAngle: f.da, stance: f.stance, look: f.look, stand: f.stand, lean: f.lean, crashed: f.crash > 0, spin: f.spin, fwdLean: f.fwd, thrown, wind: f.speed, air: f.air, airRef: f.ref, airRoll: f.roll });
   setFirstPerson(rider, false);
   ghostModel.visible = false;
   together.update(dt, now);
@@ -1631,8 +1632,8 @@ function riderFrame(dt, now) {
   }
   else { tumble = null; rider.rotation.set(bike.pitch, bike.yaw, -bike.lean); }
   ride.legs ||= new Legs(); ride.crank = ride.legs.step(dt, { pedal: inp.pedal > 0, speed: bike.speed, sprint: inp.sprint, lean: bike.lean, grounded: bike.grounded, crashed: bike.crashed > 0 });
-  riderPose(bike, dt);
-  poseRider(rider, { wheel: bike.wheel, crank: ride.crank, crouch: Math.max(bike.charge, bike.grounded ? pose.absorb : 0.25), steer: bike.steer, ...pose, lean: bike.lean, crashed: bike.crashed > 0, spin: bike.crashSpin, fwdLean: inp.lean, thrown: tumble && tumble.local, wind: bike.speed });
+  riderPose(bike, dt); airborne.step(dt, !bike.grounded && !bike.crashed, drawPitch(bike), bike.lean);
+  poseRider(rider, { wheel: bike.wheel, crank: ride.crank, crouch: Math.max(bike.charge, bike.grounded ? pose.absorb : 0.25), steer: bike.steer, ...pose, lean: bike.lean, crashed: bike.crashed > 0, spin: bike.crashSpin, fwdLean: inp.lean, thrown: tumble && tumble.local, wind: bike.speed, air: airborne.k, airRef: airborne.ref, airRoll: airborne.roll });
   if (ride.lift && ride.lift.kind) hangBike(ride.lift.kind);
   together.update(dt, now);
   trackProgress(dt, now);
