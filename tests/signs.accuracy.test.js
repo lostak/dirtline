@@ -72,6 +72,8 @@ test('two trails that meet round a corner, or not quite, are rounded off there; 
   const T = (...p) => { const pts = p.map(([x, z]) => ({ x, z })); return { kind: 'mtb', width: 1.2, pts, samples: pts.map((q, i) => ({ ...q, s: i * 10 })) }; }, a = T([0, 0], [0, 10]), b = T([0, 10], [0, 20]), c = T([0, 20], [10, 20]), d = T([10.6, 20], [20, 20]);
   const w = Object.create(World.prototype); w.index = new TrailIndex([a, b, c, d]); w.terrain = { built: () => 0 }; w.trailY = () => 3;
   assert.deepEqual([a, b, c, d].map((t) => [w.roundEnd(t, 0), w.roundEnd(t, 1)]), [[false, false], [false, true], [true, true], [true, false]]);
+  // straight on: each reaches over the joint, also when the map leaves a gap of some centimetres
+  const g = T([0, 0], [0, 10]), h = T([0.02, 10.12], [0.8, 20]); w.index = new TrailIndex([g, h]); assert.equal(w.roundEnd(g, 1), false); const reach = [[g, 1], [h, 0]].map(([t, end]) => { const pos = []; w.ribbon(t.samples, t, pos, [], [], [], { r: 1, g: 1, b: 1 }); const z = pos.filter((_, i) => i % 3 === 2); return end ? Math.min(...z.slice(-5)) : Math.max(...z.slice(-5)); }); assert.ok(reach[0] > 10.6 && reach[1] < 9.6, reach.join()); w.index = new TrailIndex([a, b, c, d]);
   for (const far of [false, true]) for (const [t, end] of [[b, 1], [c, 0], [c, 1]]) {
     const n = far ? 3 : 5, pos = [], col = [], idx = [], trl = []; w.ribbon(t.samples, t, pos, col, idx, trl, { r: 1, g: 1, b: 1 }, far); const e = t.pts[end ? 1 : 0], o = t.pts[end ? 0 : 1], L = Math.hypot(e.x - o.x, e.z - o.z), dx = (e.x - o.x) / L, dz = (e.z - o.z) / L; let past = 0;
     assert.equal(pos.length / 3 % n, 0, 'whole rows'); assert.equal(trl.length, pos.length); assert.equal(col.length / 4, pos.length / 3); assert.ok(Math.max(...idx) < pos.length / 3);

@@ -365,6 +365,7 @@ export const TREAD = {
   OUT: 0.04,     // outslope kept across the tread (4%)
   LMAX: 0.3,     // most fill on the downhill edge (m); steeper sidehills keep a little more cross-slope
   SH: 1.1,       // shoulder from the tread edge back to natural ground (m)
+  LAP: 0.7,      // where two trails meet end to end, each runs this far on over the joint, fading (m)
   RUT: { mtb: 0.07, path: 0.05, track: 0 },
 };
 export const treadKinds = (t) => t.kind !== 'run';

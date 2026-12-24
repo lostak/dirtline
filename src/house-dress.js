@@ -5,6 +5,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { COAT, BAY } from './facade-paint.js';
 import { lot } from './house-style.js';
+import { BOARD, awningOf, boardSpot, firstDeck } from './shopfront.js';
 
 export const DRESS = {
   CELL: 80, R: { low: 170, medium: 260, high: 360 }, KEEP: 1.35,   // m: how near; let go this many times as far off
@@ -66,13 +67,20 @@ export function dress(b, M, piece) {
     const [A, B] = b.side, L = Math.hypot(B[0] - A[0], B[1] - A[1]), u = [(B[0] - A[0]) / L, (B[1] - A[1]) / L], out = [-u[1], u[0]], n = Math.min(L - 1, 2 + 2.6 * lot(b.id, 27)), s0 = 0.5 + (L - 1 - n) * lot(b.id, 28), P = (s, o) => [A[0] + u[0] * s + out[0] * o, A[1] + u[1] * s + out[1] * o], h = 0.72 + 0.16 * lot(b.id, 29);
     box([P(s0, 0.5), P(s0 + n, 0.5), P(s0 + n, 0.04), P(s0, 0.04)], b.base - 0.5, b.base + h, { colour: '#a5825a', coat: COAT.STONE }, false); box([P(s0 - 0.1, 0.62), P(s0 + n + 0.1, 0.62), P(s0 + n + 0.1, 0), P(s0 - 0.1, 0)], b.base + h, b.base + h + 0.05, { colour: '#6e6252', coat: COAT.BOARDS });
   }
+  // the cross on a church's tower
+  if (b.tip) { const [x, y, z] = b.tip, { u, v } = b.wings[0], k = { colour: '#c9a45c', coat: COAT.PLASTER }, s = 0.05; box(plan([x, z], u, v, s, s), y - 0.2, y + 1.5, k); box(plan([x, z], v, [-v[1], v[0]], 0.42, s), y + 0.95, y + 1.05, k, true, true); }
+  // striped cloth over the shops' windows
+  for (const t of b.trades || []) {
+    const s = boardSpot(b, t), a = awningOf(b, t, s); if (!a) continue; const A = BOARD.AWNING, n = Math.max(2, Math.round(2 * a.half / A.STRIPE)) | 1, at = (p, o, y) => [s.x + s.ux * p + s.nx * (o - BOARD.THICK / 2 - 0.01), y, s.z + s.uz * p + s.nz * (o - BOARD.THICK / 2 - 0.01)];
+    for (let i = 0; i < n; i++) { const p = -a.half + 2 * a.half * i / n, q = -a.half + 2 * a.half * (i + 1) / n, c = { colour: i & 1 ? '#ece6d8' : a.colour, coat: COAT.PLASTER }, W = [at(p, 0, a.y), at(q, 0, a.y), at(q, A.DEEP, a.y - A.DROP), at(p, A.DEEP, a.y - A.DROP)], H = [at(p, A.DEEP, a.y - A.DROP - A.HEM), at(q, A.DEEP, a.y - A.DROP - A.HEM)]; facing([0, 1, 0], ...W, c, 0.46, 1.3); facing(DOWN, ...W, c, 0.46, 1.3); facing([s.nx, 0, s.nz], H[0], H[1], W[2], W[3], c, 0.46, 0.2); facing([-s.nx, 0, -s.nz], H[0], H[1], W[2], W[3], c, 0.46, 0.2); }
+  }
   if (!b.front) return M;
   // the wall with the door: from A to B, out: the way it looks
   const [A, B] = b.front, L = Math.hypot(B[0] - A[0], B[1] - A[1]), u = [(B[0] - A[0]) / L, (B[1] - A[1]) / L], out = [-u[1], u[0]], y0 = b.base;
   const along = (s, o) => [A[0] + u[0] * s + out[0] * o, A[1] + u[1] * s + out[1] * o], plank = (s0, s1, o0, o1) => [along(s0, o1), along(s1, o1), along(s1, o0), along(s0, o0)];
-  if (S.balcony && b.roof !== 'pyramid' && L > 4.5) {
+  const deck = firstDeck(b); if (deck) {
     const D = Math.min(DRESS.DEEP, Math.max(0.9, S.eave + 0.25)), s0 = L > 14 ? 0.5 : L * 0.07, s1 = L - s0, solid = name === 'chalet';
-    for (let k = 1; k < Math.min(S.storeys, 6); k++) {
+    for (let k = deck; k < Math.min(S.storeys, 6); k++) {
       const y = y0 + k * S.floor; if (y + 1.8 > b.top + (b.wings ? 1 : 0)) break; box(plank(s0, s1, 0, D), y - DRESS.SLAB, y, boards, true, true);
       if (solid) { const R = { colour: boards.colour, coat: COAT.BOARDS }, h = DRESS.RAIL * 0.86; for (const P of [plank(s0, s1, D - 0.06, D), plank(s0, s0 + 0.06, 0, D), plank(s1 - 0.06, s1, 0, D)]) box(P, y + 0.08, y + h, R); }
       else { for (const h of [0.35, 0.65]) box(plank(s0, s1, D - 0.04, D), y + h, y + h + 0.05, wood); for (let q = 0, n = Math.max(2, Math.round((s1 - s0) / 1.8)); q <= n; q++) { const s = s0 + (s1 - s0 - 0.1) * q / n; box(plank(s, s + 0.1, D - 0.1, D), y, y + DRESS.RAIL, wood); } }
@@ -80,8 +88,8 @@ export function dress(b, M, piece) {
       if (solid && !S.hall) box(plank(s0 + 0.2, s1 - 0.2, D + 0.05, D + 0.2), y + DRESS.RAIL - 0.14, y + DRESS.RAIL + 0.06, { colour: lot(b.id, 26) < 0.6 ? '#8a3a3a' : '#4f6034', coat: COAT.STONE });   // geraniums
     }
     // posts to the ground, where it reaches out far
-    if (!solid) for (const s of [s0, s1 - 0.16]) box(plank(s, s + 0.16, D - 0.16, D), y0 - 1.5, y0 + S.floor - DRESS.SLAB, wood);
-  } else if (!S.hut && L > 2.6) {
+    if (!solid && deck === 1) for (const s of [s0, s1 - 0.16]) box(plank(s, s + 0.16, D - 0.16, D), y0 - 1.5, y0 + S.floor - DRESS.SLAB, wood);
+  } else if (!S.hut && L > 2.6 && !(b.trades && b.trades.some((t) => t.i === b.wall && t.kind !== 'inn'))) {
     // a little roof on two brackets over the door, and a step
     const n = Math.max(1, Math.round((L - 0.7) / 3.1)), k = 1 / Math.max(2.5, Math.min(3.9, (L - 0.7) / n)), s = L / 2 + (Math.floor((S.seed / 251) * n) + 0.5 - n / 2) / k, y = y0 + 2.42;
     const Q = (a, o, h) => { const p = along(s + a, o); return [p[0], h, p[1]]; }, R = { colour: S.roofColour, coat: S.roof }; quad(Q(-0.95, 1.1, y), Q(0.95, 1.1, y), Q(0.95, 0, y + 0.45), Q(-0.95, 0, y + 0.45), R, 1.9, 1.2); quad(Q(-0.95, 1.1, y - 0.12), Q(0.95, 1.1, y - 0.12), Q(0.95, 1.1, y), Q(-0.95, 1.1, y), wood, 1.9, 0.12); quad(Q(0.95, 1.1, y - 0.12), Q(-0.95, 1.1, y - 0.12), Q(-0.95, 0, y + 0.33), Q(0.95, 0, y + 0.33), boards, 1.2, 1.9);
