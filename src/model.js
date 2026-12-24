@@ -1,7 +1,8 @@
 // The bike (bikeparts.js) and rider (body.js), posed every frame from the physics state.
 import { flyPose, tail } from './airpose.js';
 import * as THREE from '../vendor/three.module.min.js';
-import { V, ik, UNSEEN, buildBody, bodyParts, isBodyGeo, headParts, ARM, THIGH, SHIN, ANKLE, HEEL_DROP } from './body.js';
+import { V, ik, UNSEEN, buildBody, bodyParts, isBodyGeo, headParts, ARM, THIGH, SHIN, ANKLE as ANKLE_AT, HEEL_DROP, BONES } from './body.js';
+import { HIP, SHOULDER, HEAD as HEAD_AT, ELBOW, HAND, KNEE, ANKLE } from './fall.js';
 import { wearCloth, blowCloth, newCloth } from './cloth.js';
 import { bikeParts, isBikeGeo, mergeGeometries, HB0, PIVOT, BB, HUB, STAY } from './bikeparts.js';
 
@@ -83,7 +84,7 @@ function limbs(j, R, pedals, grips, feet) {
   return j;
 }
 const footQ = (s) => new THREE.Quaternion().setFromEuler(new THREE.Euler(HEEL_DROP, -0.12 * s, 0, 'YXZ'));
-const FEET = SIDE.map(footQ), ankleOver = (p, i) => p.add(V(...ANKLE).applyQuaternion(FEET[i]));
+const FEET = SIDE.map(footQ), ankleOver = (p, i) => p.add(V(...ANKLE_AT).applyQuaternion(FEET[i]));
 const HEAD = [0.1, -0.055];   // the head's centre from the top of the spine
 const GRIP = [0.34, 1.036, -0.45];
 const same = (x, y, z) => V(x, y, z);
@@ -116,14 +117,11 @@ export function warmRider() { bodyParts(BIND); headParts(); bikeParts(); }
 const Q1 = new THREE.Quaternion(), _v = new THREE.Vector3(), _w = new THREE.Vector3();
 // wind: the speed through the air (m/s), for the clothes.
 // air: how far off the ground (0..1) and airRef, airRoll the pitch and lean it would have without tricks: it turns about its middle (src/airpose.js Airborne).
-// thrown: in a crash, the rider's hips {x, y, z} in the model's own frame and the tumble angle a: the rider is
-// thrown clear and tumbles while the bike goes down on its side (crashed without thrown: the old slump).
-const QT = new THREE.Quaternion(), ET = new THREE.Euler();
-export function poseRider(model, { wheel = 0, crank = 0, crouch = 0, steer = 0, fwdLean = 0, whip = 0, susp = 0, suspF, suspR, steerAngle, stance = 0.4, look = 0, stand = 0, lean = 0, crashed = false, spin = 0, thrown = null, wind = 0, air = 0, airRef = 0, airRoll = 0 }) {
+// crashed: a slump, for a friend too far off to be given a fall of their own (poseFallen, below)
+export function poseRider(model, { wheel = 0, crank = 0, crouch = 0, steer = 0, fwdLean = 0, whip = 0, susp = 0, suspF, suspR, steerAngle, stance = 0.4, look = 0, stand = 0, lean = 0, crashed = false, spin = 0, wind = 0, air = 0, airRef = 0, airRoll = 0 }) {
   const u = model.userData;
   flyPose(u.swing, model.rotation, lean, air, airRef, airRoll); if (air > 0 && !crashed) look += tail(lean, air, airRoll);
   if (u.cloth) blowCloth(u.cloth, wheel * HUB.rear.y, wind);
-  if (crashed && thrown) return poseThrown(u, wheel, spin, thrown);
   const dF = suspF ?? susp, dR = suspR ?? susp;
   const delta = steerAngle ?? steer * 0.35;
   // front end turns about the steering axis, the lowers slide up the fork, the rear swings on its pivot
@@ -170,21 +168,39 @@ export function poseRider(model, { wheel = 0, crank = 0, crouch = 0, steer = 0, 
   if (crashed) { u.body.rotation.set(spin * 0.7, 0, spin * 0.4); u.body.position.set(0, 0.2, -0.4); } else u.body.position.set(0, drop, 0);
 }
 
-// a crash: the bike lies down on its side, the rider tumbles clear of it, arms out, knees in
-// 0 → 1 over the first ~0.35 s of a crash (crashSpin 0 → 2): the bike goes down on the side it leaned to and the
-// pitch and lean it had ease out over the same time, so nothing in a crash snaps
-export const crashEase = (spin) => { const q = Math.min(1, Math.max(0, spin / 2)); return q * q * (3 - 2 * q); };
-function poseThrown(u, wheel, spin, t) {
-  u.front.quaternion.setFromAxisAngle(u.STEER_AXIS, 0.5);
-  u.lowers.position.set(0, 0, 0); u.rear.rotation.x = 0;
-  for (const w of u.wheels) w.rotation.x = -wheel;
-  u.bike.position.set(0, 0, 0); u.bike.rotation.set(0, 0, -1.45 * (t.side || 1) * crashEase(spin));
+// how far the front wheel has fallen to one side, 0 -> 1 over the first third of a second of a crash
+const flop = (t) => { const q = Math.min(1, Math.max(0, t * 3)); return q * q * (3 - 2 * q); };
+
+// ---- a crash (src/fall.js) ----
+// Five points of the bike, in its own frame: the axles, the bar ends, the saddle
+const FRAME = [HUB.front, HUB.rear, V(GRIP[0], GRIP[1], GRIP[2]), V(-GRIP[0], GRIP[1], GRIP[2]), V(0, 0.93, 0.27)];
+const WHERE = ['thigh0', 'thigh1', 'up0', 'up1', null, 'lo0', 'lo1', 'hand0', 'hand1', 'shin0', 'shin1', 'foot0', 'foot1'].map((n) => n && BONES.indexOf(n));
+// where a rider's joints and bike are now, in the world, x y z each: what a fall starts from
+export function jointsOf(model) {
+  const u = model.userData, out = []; model.updateMatrixWorld(true);
+  for (const b of WHERE) (b == null ? _v.copy(u.head.position) : _v.setFromMatrixPosition(u.skin.skeleton.bones[b].matrixWorld)).applyMatrix4(u.body.matrixWorld).toArray(out, out.length);
+  for (const q of FRAME) _v.copy(q).applyMatrix4(u.bike.matrixWorld).toArray(out, out.length);
+  u.steered = u.front.quaternion.clone(); return out;
+}
+const _x = V(), _y = V(), _z = V(), _m = new THREE.Matrix4(), QT = new THREE.Quaternion(), QH = new THREE.Quaternion();
+const axes = (x, along) => { _x.copy(x).normalize(); _z.copy(along).addScaledVector(_x, -along.dot(_x)).normalize(); _y.crossVectors(_z, _x); return _m.makeBasis(_x, _y, _z); };
+const MID = FRAME.reduce((a, q) => a.add(q), V()).multiplyScalar(0.2), BACKQ = new THREE.Quaternion().setFromRotationMatrix(axes(FRAME[2].clone().sub(FRAME[3]), FRAME[1].clone().sub(FRAME[0]))).invert(), HEAD_UP = V(0, 0.24, -0.115).normalize();
+// Draw the rider and bike from the points p of a fall (x y z each, from the fall's own origin o), t seconds in. The model stands
+// midway between the two, on no slope and turned no way: every joint is given.
+export function poseFallen(model, p, o, t, wheel = 0) {
+  const u = model.userData, at = (i) => V(p[i * 3], p[i * 3 + 1], p[i * 3 + 2]), mid = at(0).add(at(1)).multiplyScalar(0.25).add(at(13).add(at(14)).multiplyScalar(0.25)), J = (i) => at(i).sub(mid);
+  model.position.set(o[0] + mid.x, o[1] + mid.y, o[2] + mid.z); model.rotation.set(0, 0, 0); u.swing.position.set(0, 0, 0); u.swing.quaternion.identity();
+  // the bike: turned as its bar and its axles are
+  const B = [13, 14, 15, 16, 17].map(J), c = B.reduce((a, q) => a.add(q), V()).multiplyScalar(0.2);
+  u.bike.quaternion.setFromRotationMatrix(axes(B[2].clone().sub(B[3]), B[1].clone().sub(B[0]))).multiply(BACKQ); u.bike.position.copy(c).sub(_v.copy(MID).applyQuaternion(u.bike.quaternion));
+  u.front.quaternion.copy(u.steered || QT.identity()).slerp(QH.setFromAxisAngle(u.STEER_AXIS, 0.5), flop(t)); u.lowers.position.set(0, 0, 0); u.rear.rotation.x = 0; for (const w of u.wheels) w.rotation.x = -wheel;
+  for (const ss of u.seatstays) place(ss.t, V(ss.x, STAY.top.y, STAY.top.z), V(ss.x, HUB.rear.y, HUB.rear.z));
+  // the rider: hips and shoulders give the trunk, the rest hangs from them
+  const hip = J(HIP).add(J(HIP + 1)).multiplyScalar(0.5), sh = J(SHOULDER).add(J(SHOULDER + 1)).multiplyScalar(0.5), up = sh.clone().sub(hip).normalize(), across = J(SHOULDER).sub(J(SHOULDER + 1)).add(J(HIP)).sub(J(HIP + 1)).normalize(), back = V().crossVectors(across, up).normalize();
+  const R = (x, y, z) => V().addScaledVector(across, x).addScaledVector(up, y).addScaledVector(back, z), chest = sh.sub(R(0, 0.015, 0)), bow = (a, j, b, s) => { const m = a.clone().add(b).multiplyScalar(0.5), d = j.clone().sub(m), l = b.clone().sub(a).normalize(); d.addScaledVector(l, -d.dot(l)); return d.lengthSq() > 4e-4 ? d.normalize() : R(0, 0.1, s); };
+  const legs = SIDE.map((s, i) => { const h = J(HIP + i), knee = J(KNEE + i), ankle = J(ANKLE + i), side = bow(h, knee, ankle, -1); _y.copy(knee).sub(ankle).normalize(); _z.copy(side).multiplyScalar(-1).addScaledVector(_y, side.dot(_y)).normalize(); _x.crossVectors(_y, _z); return { h, knee, ankle, side, foot: new THREE.Quaternion().setFromRotationMatrix(_m.makeBasis(_x, _y, _z)) }; });
+  const arms = SIDE.map((s, i) => { const a = J(SHOULDER + i), el = J(ELBOW + i), grip = J(HAND + i); return { sh: a, el, grip, side: bow(a, el, grip, 1), bar: across.clone().addScaledVector(up, 0.25 * s) }; });
+  u.skin.pose({ hip, chest, up, back: R(0, 0.4, 1), legs, arms });
+  const head = J(HEAD_AT); u.head.position.copy(head); u.head.quaternion.setFromRotationMatrix(_m.makeBasis(across, up, back)).premultiply(QT.setFromUnitVectors(R(HEAD_UP.x, HEAD_UP.y, HEAD_UP.z).normalize(), head.sub(chest).normalize()));
   u.body.visible = true; u.body.position.set(0, 0, 0); u.body.rotation.set(0, 0, 0);
-  QT.setFromEuler(ET.set(t.a, 0, t.a * 0.35));
-  const R = (x, y, z) => V(x, y, z).applyQuaternion(QT);
-  const hip = V(t.x, t.y, t.z), chest = hip.clone().add(R(0, 0.34, -0.22)), neck = chest.clone().add(R(0, 0.14, -0.06));
-  u.head.position.copy(neck).add(R(0, HEAD[0], HEAD[1]));
-  u.head.quaternion.copy(QT).multiply(new THREE.Quaternion().setFromEuler(ET.set(-0.2, 0, 0)));
-  u.skin.pose(limbs({ hip, chest, up: R(0, 1, 0), back: R(0, 0.4, 1) }, R, SIDE.map((s) => hip.clone().add(R(0.2 * s, -0.55, -0.4))),
-    SIDE.map((s) => ({ at: chest.clone().add(R(0.42 * s, -0.1, -0.36)), bar: R(1, 0, 0) })), FEET.map((q) => QT.clone().multiply(q))));
 }
