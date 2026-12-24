@@ -129,11 +129,13 @@ export function baseFov(aspect) {
 }
 
 // Light presets: sun direction/colour/strength, sky, fog density, sky-light, exposure.
+// mid: display colour added half way up a low sun's sky. Gold mixed straight into blue comes out mauve; a real evening sky
+// goes through cream and pale turquoise.
 // mist: valley mist [density at its floor (1/m), thickness (m)] (src/mist.js): none on a clear day, light at golden
 // hour and dusk (cooling air), more under cloud, most in rain (visibility in it ~1 km).
 export const LIGHTS = {
   day: { dir: [-0.45, 0.62, 0.64], sun: '#fff1dc', si: 1.55, zen: '#3a5e9d', hor: '#c9d7e0', fog: 0.000045, hs: '#dfe9f3', hg: '#5b5040', hi: 1.25, exp: 1.05, cloud: 0.55, lit: 0, rays: 0.22, disc: 1 },
-  golden: { dir: [-0.78, 0.2, 0.6], sun: '#ffb26b', si: 1.9, zen: '#405683', hor: '#eaa276', fog: 0.00006, hs: '#ffd9b3', hg: '#4a3a2c', hi: 0.95, exp: 1.12, cloud: 0.45, lit: 0.3, rays: 0.6, mist: [0.0009, 90], disc: 1 },
+  golden: { dir: [-0.78, 0.2, 0.6], sun: '#ffae5c', si: 4, zen: '#3f6399', hor: '#f7b56e', mid: [0.04, 0.09, 0.09], fog: 0.00006, hs: '#d9d3d6', hg: '#7d5c3a', hi: 1.35, exp: 1.2, cloud: 0.45, lit: 0.3, rays: 0.6, mist: [0.0009, 90], disc: 1 },
   overcast: { dir: [-0.3, 0.85, 0.42], sun: '#e8eef2', si: 0.55, zen: '#8d9aa6', hor: '#c4ccd2', fog: 0.00011, hs: '#e6ecf0', hg: '#5d5a52', hi: 1.75, exp: 1.0, cloud: 1.0, lit: 0.2, mist: [0.0016, 110], disc: 1 },
   // rain: low cloud, flat light, short visibility, wet ground and falling rain (wet/rain: see src/rain.js)
   rain: { dir: [-0.25, 0.9, 0.35], sun: '#d9e0e6', si: 0.32, zen: '#68747f', hor: '#a1a9b0', fog: 0.00024, hs: '#cdd5dc', hg: '#45433e', hi: 1.6, exp: 1.05, cloud: 1.0, lit: 0.45, wet: 1, rain: 1, mist: [0.003, 140], disc: 1 },
@@ -163,13 +165,13 @@ export function createScene(canvas, { antialias = true } = {}) {
   const horizon = new THREE.Color('#c9d7e0'), zenith = new THREE.Color('#3a5e9d');
   const sky = new THREE.Mesh(new THREE.SphereGeometry(50000, 32, 16), new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { zenith: { value: zenith }, horizon: { value: horizon }, sun: { value: sunDir }, cloud: { value: 0.55 }, time: { value: 0 }, post: { value: 0 }, disc: { value: 1 }, night: { value: 0 }, stars: { value: 0 }, phase: { value: new THREE.Vector2(1, 1) }, ...CLOUD_U },
+    uniforms: { zenith: { value: zenith }, horizon: { value: horizon }, sun: { value: sunDir }, cloud: { value: 0.55 }, time: { value: 0 }, post: { value: 0 }, disc: { value: 1 }, night: { value: 0 }, stars: { value: 0 }, phase: { value: new THREE.Vector2(1, 1) }, mid: { value: new THREE.Vector3() }, ...CLOUD_U },
     // the sky composes in display colour; the uniforms are linear (three converts the preset hex codes), so take them
     // back to display first, here at the corners, once. (They were once used as is, and squaring the gamma made every
     // saturated sky garish: a pure red dusk with a black zenith, and a horizon that didn't match the haze.)
     vertexShader: 'uniform vec3 zenith; uniform vec3 horizon; varying vec3 vDir; varying vec3 hor; varying vec3 zen; void main(){ hor = pow(max(horizon, 0.0), vec3(1.0 / 2.2)); zen = pow(max(zenith, 0.0), vec3(1.0 / 2.2)); vDir = normalize(position); vec4 p = modelViewMatrix * vec4(position,1.0); gl_Position = projectionMatrix * p; gl_Position.z = gl_Position.w; }',
     // gradient sky, sun disc + soft glow, and drifting clouds (src/clouds.js)
-    fragmentShader: `uniform vec3 sun; uniform float cloud; uniform float time; uniform float post; uniform float disc; uniform float night; uniform float stars; uniform vec2 phase; varying vec3 vDir; varying vec3 hor; varying vec3 zen;
+    fragmentShader: `uniform vec3 sun; uniform float cloud; uniform float time; uniform float post; uniform float disc; uniform float night; uniform float stars; uniform vec2 phase; uniform vec3 mid; varying vec3 vDir; varying vec3 hor; varying vec3 zen;
       float h1(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h1(i), h1(i + vec2(1.0, 0.0)), f.x), mix(h1(i + vec2(0.0, 1.0)), h1(i + vec2(1.0, 1.0)), f.x), f.y); }
       ${SKY_AZ_GLSL}
@@ -177,14 +179,14 @@ export function createScene(canvas, { antialias = true } = {}) {
       ${MOON_GLSL}
       ${CLOUD_SKY_GLSL}
       void main(){ vec3 d = normalize(vDir); float h = max(d.y, 0.0); vec3 az = skyAz(d, sun);
-        vec3 c = mix(hor, zen, pow(h, 0.55)) * az;
+        float up = pow(h, 0.55); vec3 c = (mix(hor, zen, up) + mid * (4.0 * up * (1.0 - up))) * az;
         float s = max(dot(d, sun), 0.0);
         // the sun (a bright disc and its glow), or at night the moon: small, sharp, cool white, a faint halo
         if (disc > 0.0 && night < 1.0) c += disc * (1.0 - night) * (vec3(1.0,0.85,0.6) * pow(s, 900.0) * 6.0 + ${SUN_GLOW});
         // the stars and the Milky Way (clouds drift over them)
         if (stars > 0.0 && d.y > 0.0) c += stars * (starField(d, time) + milkyWay(d) * vec3(0.75, 0.82, 1.0) * (0.5 + veil(d.xz * 7.0)));
         if (disc > 0.0 && night > 0.0) c = moonOver(c, d, sun, phase, disc * night);
-        c = cloudOver(c, d, sun, hor, zen, az, cloud, night, time);
+        c = cloudOver(c, d, sun, hor + mid, zen + mid, az, cloud, night, time);
         if (d.y < 0.0) c = mix(hor, hor * 0.8, min(1.0, -d.y * 4.0)) * az;
         // the post pass tone-maps and sRGB-encodes everything; the sky was tuned as display colour, so hand it over
         // in the same linear space as the rest of the frame (the 1.18 offsets the tone curve's dimming)
@@ -267,7 +269,7 @@ export function createScene(canvas, { antialias = true } = {}) {
     setMist(...(L.mist || [0, 100]));
     RAYS[0] = L.rays || 0;
     const u = sky.material.uniforms;
-    u.disc.value = L.disc ?? 1; u.night.value = L.night || 0; u.stars.value = L.stars || 0; u.phase.value.set(...(L.phase || [1, 1]));
+    u.disc.value = L.disc ?? 1; u.night.value = L.night || 0; u.stars.value = L.stars || 0; u.phase.value.set(...(L.phase || [1, 1])); u.mid.value.set(...(L.mid || [0, 0, 0]));
     HAZE_SUN[3] = (L.disc ?? 1) * (1 - 0.85 * (L.night || 0));   // the haze's glow round a low sun; barely any round the moon
     lampLevel = L.lamp || 0; if (!lampLevel) LAMP_P[3] = 0;
     lightLevel = lightLevelOf(L);
