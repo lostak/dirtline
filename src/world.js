@@ -1720,6 +1720,14 @@ export class World {
     const last = (t) => t.pts[t.pts.length - 1], by = (a, b) => Math.hypot(a.x - b.x, a.z - b.z) < R, p = end ? last(tr) : tr.pts[0], tip = (t) => by(p, t.pts[0]) || by(p, last(t)), near = (is) => !!this.index.nearest(p.x, p.z, R, (t) => t !== tr && t.kind !== 'run' && is(t));
     return l[end] = !by(p, end ? tr.pts[0] : last(tr)) && (near((t) => !tip(t)) || !near(tip));
   }
+  // where a trail meets another's end round a corner, or not quite: rounded off there, or a square corner sticks out of the bend and
+  // a wedge of grass shows in it. No need where one runs straight on into the other
+  roundEnd(tr, end) {
+    const l = tr.rounds ||= [null, null]; if (l[end] != null) return l[end]; if (this.looseEnd(tr, end)) return l[end] = false;
+    const way = (t, e) => { const P = t.pts, a = e ? P[P.length - 1] : P[0], b = e ? P[P.length - 2] : P[1], L = Math.hypot(a.x - b.x, a.z - b.z) || 1; return { x: a.x, z: a.z, dx: (a.x - b.x) / L, dz: (a.z - b.z) / L }; }, p = way(tr, end);   // out of the trail
+    const on = (t) => [0, 1].some((e) => { if (t === tr && e === end) return false; const q = way(t, e); return Math.hypot(q.x - p.x, q.z - p.z) < 0.15 && q.dx * p.dx + q.dz * p.dz < -0.97; });
+    return l[end] = !(on(tr) || this.index.nearest(p.x, p.z, 1.2, (t) => t !== tr && t.kind !== 'run' && on(t)));
+  }
   ribbon(pts, tr, pos, col, idx, trl, color, far = false) {
     // five across: shoulder, tread edge, centre (the rut), tread edge, shoulder. The shoulders reach the
     // natural ground (TREAD.SH past the edge), so the benched tread and its fill read as one surface.
@@ -1740,6 +1748,16 @@ export class World {
         trl.push(w, p.s || 0, half);
       }
       if (i) { for (let q = 0; q < nw - 1; q++) { const a0 = base + (i - 1) * nw + q, a1 = a0 + 1, b0 = a0 + nw, b1 = b0 + 1; idx.push(a0, a1, b0, a1, b1, b0); } }
+    }
+    // a round end: three more rows, each turned 30 degrees further until both sides meet (rows of nw, as lean() and layWay() take them)
+    const S = tr.samples; if (S && pts.length > 1) for (const end of [0, 1]) {
+      const p = end ? pts[pts.length - 1] : pts[0], o = end ? pts[pts.length - 2] : pts[1]; if (p !== (end ? S[S.length - 1] : S[0]) || !this.roundEnd(tr, end)) continue;
+      const L = Math.hypot(p.x - o.x, p.z - o.z) || 1, k = end ? 1 : -1, dx = (p.x - o.x) / L * k, dz = (p.z - o.z) / L * k; let last = end ? base + (pts.length - 1) * nw : base;
+      for (const t of [Math.PI / 6, Math.PI / 3, Math.PI / 2]) {
+        const c = Math.cos(t), n = Math.sin(t) * k, row = pos.length / 3;
+        for (const w of W) { const f = Math.abs(w) * n, x = p.x - dz * w * c + dx * f, z = p.z + dx * w * c + dz * f, fh = this.terrain.built(x, z); pos.push(x, this.trailY(x, z, fh), z); col.push(color.r, color.g, color.b, 0.92 * ribAlpha(fh)); trl.push(w, (p.s || 0) + f, half); }
+        for (let q = 0; q < nw - 1; q++) { const a0 = (end ? last : row) + q, a1 = a0 + 1, b0 = (end ? row : last) + q, b1 = b0 + 1; idx.push(a0, a1, b0, a1, b1, b0); } last = row;
+      }
     }
   }
 
