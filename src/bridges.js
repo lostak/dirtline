@@ -87,11 +87,11 @@ export function onRoads(features, roads, built, step = 0.8) {
   const out = [];
   for (const f of features) {
     const R = f.len / 2 + f.halfW + 2;
-    if (!roads.at(f.x, f.z, R)) continue;
+    const r0 = roads.at(f.x, f.z, R); if (!r0 || r0.yard) continue;   // (a yard keeps to the jumps, not they to it)
     let hit = false;
     for (let x = f.x - R; x <= f.x + R && !hit; x += step) for (let z = f.z - R; z <= f.z + R; z += step) {
       if (!((x - f.x) ** 2 + (z - f.z) ** 2 <= R * R)) continue;
-      const r = roads.at(x, z, 0.3); if (r && !r.bridge && built(f, x, z) > 0.03) { hit = true; break; }
+      const r = roads.at(x, z, 0.3); if (r && !r.bridge && !r.yard && built(f, x, z) > 0.03) { hit = true; break; }
     }
     if (hit) out.push(f);
   }

@@ -562,7 +562,7 @@ async function startRide(p) {
     if (!osm || ride?.token !== token) return;
     applyArea();
     ride.listed = listRoutes(ride.routes, (x, z) => world.ground(x, z), (x, z) => world.terrain.has(x, z));
-    crowd.meet(ride.listed); world.setSigns(ride.listed, (r) => (r.statsOk && r.len ? `${fmtLen(r.len)}  ·  ${fmtAlt(r.drop)} DOWN` : r.len ? fmtLen(r.len) : ''));
+    crowd.meet(ride.listed); world.setSigns(ride.listed, (r) => (r.statsOk && r.len ? `${fmtLen(r.len)}  ·  ${fmtAlt(r.drop)} DOWN` : r.len ? fmtLen(r.len) : ''), ride.place.name);
     renderTrails();
   };
   upgradeOsm = (x, src) => {

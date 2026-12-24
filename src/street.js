@@ -121,7 +121,7 @@ export class Street {
   update(x, z, budget = 1) {
     const L = this.o.roads.list; if (!L.length) return; const t0 = performance.now(), lit = windowLight.value > 0.02; let fresh = false;
     if (!this.near || this.of !== L || Math.hypot(this.near.x - x, this.near.z - z) > 60) {
-      if (this.of !== L) this.reset(); this.of = L; const a = []; for (const r of L) { const m = r.pts[r.pts.length >> 1], d = Math.hypot(m[0] - x, m[1] - z); if (d < STREET.PLAN + ROAD.PIECE / 2) a.push([d, r]); } a.sort((p, q) => p[0] - q[0]); this.near = { x, z, a: a.map((p) => p[1]), i: 0 };
+      if (this.of !== L) this.reset(); this.of = L; const a = []; for (const r of L) { if (r.yard) continue; const m = r.pts[r.pts.length >> 1], d = Math.hypot(m[0] - x, m[1] - z); if (d < STREET.PLAN + ROAD.PIECE / 2) a.push([d, r]); } a.sort((p, q) => p[0] - q[0]); this.near = { x, z, a: a.map((p) => p[1]), i: 0 };
     }
     const n = this.near; while (n.i < n.a.length && performance.now() - t0 < budget) { const r = n.a[n.i++]; if (this.plans.has(r)) continue; const p = this.plan(r); if (p) { this.plans.set(r, p); if (p.cars.length || p.lamps.length) fresh = true; } }
     if (n.i >= n.a.length && !(this.wait > 0)) { this.wait = 90; if (n.a.some((r) => !this.plans.has(r))) n.i = 0; } else if (n.i >= n.a.length) this.wait--;   // (ground still coming in: asked again a little later)

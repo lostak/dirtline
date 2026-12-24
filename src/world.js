@@ -26,6 +26,7 @@ import { Water, WATER, waterFromTile, tilesAround as waterTiles, SEA_GLSL } from
 import { Buildings, buildingsFromTile, growFacades } from './buildings.js';
 import { placeAt } from './house-style.js';
 import { Street } from './street.js';
+import { Bases, BASE } from './base.js';
 import { Bridges, planBridges, inTheWay, onRoads, BRIDGE, parts, timberMesh, bridgeMaterial } from './bridges.js';
 import { Lifts, isStation } from './lifts.js';
 import { FirstLook, LOOK } from './firstlook.js';
@@ -564,6 +565,11 @@ export class World {
       other: (x, z, r, w) => this.roads.index.at(x, z, w, r.id, true),
       free: (x, z, w) => { const n = this.index.nearest(x, z, w + 5, (t) => t.kind !== 'run'); if (n && n.dist < n.trail.width / 2 + w + 0.6 || Math.hypot(x, z) < 9 || this.nearLift(x, z, 7) || this.water.wet(x, z) || this.water.creeks.near(x, z, 1)) return false; for (const [a, b] of [[0, 0], [w, w], [w, -w], [-w, w], [-w, -w]]) if (this.buildings.inside(x + a, z + b)) return false; return true; },
     });
+    // the yards at the lifts' feet (src/base.js): room there is where nothing of the map or the trails is
+    this.bases = new Bases(this.root, {
+      ground: (x, z) => (this.terrain.has(x, z) ? this.terrain.ground(x, z) : null), far: (x, z) => this.shadeHeight(x, z), yard: (id, roads) => { this.roads.yard(id, roads); this.waterEpoch = -1; const f = this.focus, [px, pz] = roads[0].pts[0]; if (f && Math.hypot(px - f.x, pz - f.z) < 160 && this.onWater) this.onWater(); },
+      free: (x, z, r) => { const n = this.index.nearest(x, z, r + 5, (t) => t.kind !== 'run'); if (n && n.dist < n.trail.width / 2 + r + 0.5 || (this.features && this.features.height(x, z) > 0.02) || this.nearLift(x, z, r + 1) || !this.liftFoot(x, z)) return false; for (const [a, b] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]]) { const q = this.roads.at(x + a, z + b); if ((q && !q.yard) || this.water.wet(x + a, z + b) || this.water.creeks.near(x + a, z + b, 0.3) || this.buildings.inside(x + a, z + b)) return false; } return true; },
+    });
     this.terrain.ice = (x, z) => { if (!(WET[3] > ICE.BEARS)) return null; const l = this.water.lakeAt(x, z); return l && l.level + WATER.LIFT; };
     this.toDig = new Set(); this.dugTiles = new Set();
     this.rocks = quality.rocksR ? new TrailDetailView(this.root, quality.rocksR) : null;
@@ -580,7 +586,7 @@ export class World {
       clear: (x, z) => {
         const n = this.index.nearest(x, z, 5, (tr) => tr.kind !== 'run');
         if (n && n.dist < n.trail.width / 2 + 1.7) return false;
-        return !this.nearLift(x, z, 10) && !(this.features && this.features.height(x, z) > 0.01) && !this.wet(x, z);
+        return !this.nearLift(x, z, 10) && !this.liftFoot(x, z) && !(this.features && this.features.height(x, z) > 0.01) && !this.wet(x, z);
       },
     }, quality.forest, { ...treeGeometries(), treeFern: treeFernGeometry(), log: logGeometry(), boulder: rockGeometry() }, (edge) => treeMaterial(edge, !!quality.post)) : null;
     // rock breaking out of the steep faces around the rider (src/crags.js); none in forest (where the imagery
@@ -591,7 +597,7 @@ export class World {
       clear: (x, z) => {
         const n = this.index.nearest(x, z, 12, (tr) => tr.kind !== 'run');
         if (n && n.dist < n.trail.width / 2 + 6) return false;
-        return !this.nearLift(x, z, 10) && !(this.features && this.features.height(x, z) > 0.01) && !this.wet(x, z);
+        return !this.nearLift(x, z, 10) && !this.liftFoot(x, z) && !(this.features && this.features.height(x, z) > 0.01) && !this.wet(x, z);
       },
       open: (x, z) => { const c = this.canopyAt(x, z); return c === undefined || c < 0.45; },
       colorAt: (x, z) => this.coverAt(x, z),
@@ -604,6 +610,7 @@ export class World {
   // m from (x, z) to the nearest trail's edge, 5 and more: 5
   roomAt(x, z) { const n = this.index.nearest(x, z, 6, (t) => t.kind !== 'run'); return n ? Math.min(5, n.dist - n.trail.width / 2) : 5; }
   // on a lake, pond or river (OSM water)
+  yardAt(x, z) { const r = this.roads.at(x, z); return !!r && !!r.yard; }
   wet(x, z) { return this.water.wet(x, z) || this.water.drowned(x, z, this.terrain.ground(x, z)) || this.water.creeks.near(x, z, 0.3) || this.buildings.inside(x, z) || this.roads.on(x, z, 0.5); }
   // spruce or pine: one kind of conifer a park, by the height at its start (or in the middle of tile t, whose photo came
   // first), settled before a tree is planted
@@ -654,7 +661,7 @@ export class World {
     }
     this.roads.redo();
     // rocks and roots under a deck come out (the deck carries the trail there), and on a road
-    const off = this.roads.index ? this.detail.items.filter((it) => { const r = this.roads.at(it.x, it.z); return r && !r.bridge; }) : [];
+    const off = this.roads.index ? this.detail.items.filter((it) => { const r = this.roads.mapped(it.x, it.z); return r && !r.bridge; }) : [];
     if (!list.length && !gone.length && !off.length) return;
     for (const b of list) for (const it of this.detail.near(b.cx, b.cz, b.L / 2 + BRIDGE.RAMP + 3)) if (this.bridges.on(it.x, it.z, 1.5)) off.push(it);
     this.detail.drop(off);
@@ -713,7 +720,7 @@ export class World {
     // re-dress tiles that are already up, and re-mesh them around the new trails
     this.trailsVer = (this.trailsVer || 0) + 1;
     for (const t of this.tiles.values()) if (t.mesh) { this.dressTile(t); this.queueBuild(t); }
-    this.liftLines.clear(); this.setHouses();
+    this.liftLines.clear(); this.bases.clear(); this.setHouses();
     this.buildLifts();
     if (this.forest) this.forest.reset();
     if (this.crags) this.crags.reset();
@@ -783,6 +790,7 @@ export class World {
   treeHit(x, y, z) {
     if (this.buildings && this.buildings.hit(x, y, z)) return 'wall';
     if (this.street && this.street.hit(x, y, z)) return 'car';
+    const o = this.bases && this.bases.hit(x, y, z); if (o) return o;
     const cx = Math.floor(x / 8), cz = Math.floor(z / 8);
     for (let src = 0; src < 2; src++) {
       const a = src ? this.forest && this.forest.cell(cx, cz) : this.treeGrid.get(cx * 73856093 ^ cz * 19349663);
@@ -937,9 +945,10 @@ export class World {
       this.lastImgCheck = now;
       this.checkImagery(now);
     }
+    this.bases.tick();
     if (!this.lastSignCull || now - this.lastSignCull > 500) {
       this.lastSignCull = now;
-      this.signs.update(x, z);
+      this.signs.update(x, z); if (this.roads.index) this.bases.update(x, z);
       this.lodDress(x, z);
       ranDress = true;
       // adaptive terrain follows the rider: re-mesh a tile once the rider has moved a quarter of the way closer
@@ -1197,7 +1206,7 @@ export class World {
         const g = spireGeometry(raw, (u, v, i) => {
           const x = b[0] + (b[1] - b[0]) * u, z = b[2] + (b[3] - b[2]) * v;
           const y = this.terrain.ground(x, z), E = 6, sx = (this.terrain.ground(x + E, z) - y) / E, sz = (this.terrain.ground(x, z + E) - y) / E;
-          return this.water.wet(x, z) || this.water.creeks.near(x, z, 0.8) || this.nearLift(x, z, 10) ? null : dries(i) < dry ? [x, y, z, true, 0.4] : [x, y, z, species(i) < this.leafyAt(x, z, y) || (CONIFER.pine && 'pine'), 1, sx, sz];
+          return this.water.wet(x, z) || this.water.creeks.near(x, z, 0.8) || this.nearLift(x, z, 10) || this.liftFoot(x, z) ? null : dries(i) < dry ? [x, y, z, true, 0.4] : [x, y, z, species(i) < this.leafyAt(x, z, y) || (CONIFER.pine && 'pine'), 1, sx, sz];
         }, o, part);
         const m = new THREE.Mesh(g, this.spireMat ||= spireMaterial({ value: new Float32Array([this.q.spires.NEAR, this.q.spires.FADE]) }, CONIFER.desert));
         m.position.set(...o); m.updateMatrix(); m.matrixAutoUpdate = false; m.name = 'spires'; m.renderOrder = DRAW.spires; m.userData.b = r;
@@ -1225,7 +1234,7 @@ export class World {
       // keep trails, lift lines and jumps clear
       const near = this.index.nearest(x, z, 4.5, (tr) => tr.kind !== 'run');
       if (near && near.dist < near.trail.width / 2 + 1.8) continue;
-      if (this.nearLift(x, z, 10)) continue;
+      if (this.nearLift(x, z, 10) || this.liftFoot(x, z)) continue;
       if (this.wet(x, z)) continue;          // dark lakes read as canopy in the photo; no trees through roofs
       let y = this.terrain.ground(x, z), sc = arr[i * 3 + 2];
       if (dries(i) < dry) { jun[n] = sp[n] = 1; sc *= JUNIPER.SIZE; y -= JUNIPER.SINK * sc; }
@@ -1310,6 +1319,9 @@ export class World {
     if (this.forest) this.forest.eachTree(x0, x1, z0, z1, fn);
   }
   treeCount() { return this.stats.trees + (this.forest ? this.forest.count + this.forest.lone[0].count + this.forest.lone[1].count : 0); }
+  // round the ends of a lift that takes bikes: no trees, no crags, room for its yard (src/base.js). (Told by the map alone, so it
+  // is the same for everybody)
+  liftFoot(x, z, d = BASE.ROOM) { for (const l of this.lifts) if (l.rideable) for (const p of [l.pts[0], l.pts[l.pts.length - 1]]) if ((p.x - x) ** 2 + (p.z - z) ** 2 < d * d) return true; return false; }
   nearLift(x, z, d) {
     for (const l of this.lifts) for (let i = 1; i < l.pts.length; i++) {
       const a = l.pts[i - 1], b = l.pts[i], dx = b.x - a.x, dz = b.z - a.z, L = dx * dx + dz * dz;
@@ -1520,13 +1532,13 @@ export class World {
   }
 
   // ---- what stands along the trails: a board at the head of each named one, and the gates of a timed run (src/signs.js) ----
-  setSigns(routes, facts) { this.signs.set(routes, facts); }
+  setSigns(routes, facts, name = '') { this.signs.set(routes, facts); this.bases.info = () => ({ trails: routes.filter((r) => r.kind === 'mtb'), lifts: this.lifts.filter((l) => l.rideable), name }); }
   refreshSigns(routes) { this.signs.refresh(routes); }
   setRun(route) { if (route !== this.signRun) { this.signRun = route; this.signs.run(route); } }
   // room for a sign: no trail, jump, road, water, building, lift or tree trunk there
   signRoom(x, z) {
     const n = this.index.nearest(x, z, 5, (t) => t.kind !== 'run');
-    return !(n && n.dist < n.trail.width / 2 + 0.2) && !(this.features && this.features.height(x, z) > 0.02) && !this.wet(x, z) && !this.roads.at(x, z) && !this.nearLift(x, z, 6) && !this.trunkNear(x, z, 0.9);
+    return !(n && n.dist < n.trail.width / 2 + 0.2) && !(this.features && this.features.height(x, z) > 0.02) && !(this.yardAt(x, z) ? this.water.wet(x, z) || this.buildings.inside(x, z) : this.wet(x, z)) && !this.roads.mapped(x, z) && !this.nearLift(x, z, 6) && !this.trunkNear(x, z, 0.9);
   }
 
   // ---- trail ribbons and jumps on a tile ----
@@ -1770,7 +1782,7 @@ export class World {
 
   // ---- lifts (src/lifts.js) ----
   buildLifts() {
-    for (const l of this.lifts) if (!this.liftLines.has(l.id) && l.pts.every((p) => this.terrain.has(p.x, p.z))) this.liftLines.add(l, (x, z) => this.terrain.ground(x, z));
+    for (const l of this.lifts) if (!this.liftLines.has(l.id) && l.pts.every((p) => this.terrain.has(p.x, p.z))) { const P = this.liftLines.add(l, (x, z) => this.terrain.ground(x, z)); if (l.rideable) this.bases.add(P); }
   }
   animate(dt) {
     wind.value += dt;
@@ -1779,7 +1791,7 @@ export class World {
 
   dispose() {
     this.disposed = true;
-    this.water.dispose(); this.buildings.dispose(); this.bridges.dispose(); this.roads.dispose(); this.street.dispose(); this.liftLines.dispose(); this.signs.dispose();
+    this.water.dispose(); this.buildings.dispose(); this.bridges.dispose(); this.roads.dispose(); this.street.dispose(); this.bases.dispose(); this.liftLines.dispose(); this.signs.dispose();
     if (this.forest) this.forest.dispose();
     if (this.crags) this.crags.dispose();
     if (this.rocks) this.rocks.dispose();

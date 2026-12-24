@@ -3,6 +3,8 @@
 // gondola cabins, a cable car's two big ones, or the bars of a drag lift. They go up one side, round the wheel and down the
 // other. planLift is pure; Lifts draws all lifts' carriers with a handful of draw calls and moves only the ones in sight.
 import * as THREE from '../vendor/three.module.min.js';
+import { wettenAs } from './rain.js';
+import { tarTexture } from './roads.js';
 
 const TINTS = ['#b3372e', '#2b5f8f', '#2f3338', '#3d7a4e', '#c98a2b', '#44525e'];
 export const LIFT = {
@@ -179,7 +181,7 @@ export function isStation(lifts, outer) {
   }
   return false;
 }
-const hall = (kind) => (kind === 'car' ? 5 : kind === 'cabin' ? 6 : kind === 'drag' ? 1.6 : 4.2);   // m: half a station's length, about
+export const hall = (kind) => (kind === 'car' ? 5 : kind === 'cabin' ? 6 : kind === 'drag' ? 1.6 : 4.2);   // m: half a station's length, about
 const size = (kind) => (kind === 'car' ? 1.6 : kind === 'drag' ? 0.6 : 1);
 // the wheels the rope runs over at a tower, both sides, the rope at the origin
 export function wheels(kind) {
@@ -290,6 +292,23 @@ export function ropeMaterial(high) {
   m.customProgramCacheKey = () => 'dl-rope-1';
   return m;
 }
+// what stands still: concrete with the marks of its boards, runs of rust and rain down it, and paint gone dull in the weather
+export function bodyMaterial() {
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true });
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.tarMap = { value: tarTexture() };
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt; varying vec3 vUp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = (modelMatrix * vec4(position, 1.0)).xyz; vUp = normal;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt; varying vec3 vUp; uniform sampler2D tarMap;').replace('#include <color_fragment>', `#include <color_fragment>
+      {
+        float flat1 = step(0.7, abs(vUp.y)), along = abs(vUp.x) > abs(vUp.z) ? vAt.z : vAt.x, conc = 1.0 - smoothstep(0.02, 0.06, distance(vColor.rgb, vec3(${new THREE.Color(CONCRETE).toArray().map((v) => v.toFixed(4)).join()})));
+        vec2 q = mix(vec2(along, vAt.y), vAt.xz, flat1); vec4 a = texture2D(tarMap, q * 0.31), b = texture2D(tarMap, q * 0.047 + 0.3), run = texture2D(tarMap, vec2(along * 0.9, vAt.y * 0.035));
+        float fw = max(fwidth(vAt.y), 1e-3), board = (1.0 - flat1) * (1.0 - smoothstep(0.012, 0.012 + fw, abs(fract(vAt.y * 2.0) - 0.5) * 0.5)) * clamp(0.03 / fw, 0.0, 1.0);
+        float k = 1.0 + (a.r - 0.5) * 0.55 * conc + (b.b - 0.5) * (0.35 + 0.4 * conc); k *= 1.0 - (1.0 - flat1) * smoothstep(0.52, 0.8, run.b) * (0.16 + 0.2 * conc); k *= 1.0 - conc * (0.35 * board + 0.4 * a.g * flat1);
+        diffuseColor.rgb *= k * mix(vec3(1.0), vec3(1.02, 1.0, 0.95), conc);
+      }`);
+  };
+  m.customProgramCacheKey = () => 'dl-liftbody-2'; return wettenAs(m, 'roof');
+}
 // vertex colours, and the instance's colour only where a shape is TINT
 export function carrierMaterial(far) {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, side: far ? THREE.DoubleSide : THREE.FrontSide });
@@ -320,7 +339,7 @@ export class Lifts {
   has(id) { return this.lines.has(id); }
   line(id) { return this.lines.get(id) || null; }
   add(l, ground) {
-    const P = planLift(l, ground), body = new THREE.Mesh(liftBody(P), this.bodyMat ||= new THREE.MeshLambertMaterial({ vertexColors: true })), rope = new THREE.Mesh(ropeGeometry(P.loop), this.ropeMat ||= ropeMaterial(this.high));
+    const P = planLift(l, ground), body = new THREE.Mesh(liftBody(P), this.bodyMat ||= bodyMaterial()), rope = new THREE.Mesh(ropeGeometry(P.loop), this.ropeMat ||= ropeMaterial(this.high));
     body.name = 'lift'; rope.name = 'rope'; rope.renderOrder = 1.5;
     rope.onBeforeRender = (r) => { const t = r.getRenderTarget(); this.high.value = t ? t.height : r.getDrawingBufferSize(this.size ||= new THREE.Vector2()).y; };
     this.root.add(body, rope); P.meshes = [body, rope]; P.color = new THREE.Color(P.tint); P.long = l.len; P.seed = hash(P.id); P.off = P.seed * P.loop.len / P.n; P.v = LIFT[P.kind].v;

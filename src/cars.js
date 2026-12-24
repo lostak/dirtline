@@ -53,14 +53,18 @@ export function carBlock(kind) {
   box(w, w, T[0], N[0], T[0], N[0] - 0.25, 0.3, y, TINT, bed ? DARK : TINT); box(w * 0.95, r, a, b, kind === 'van' ? T[0] : a + (bed ? 0.05 : 0.35), b - 0.55, y, H, C, TINT); return { S, skin: 0 };
 }
 // two bikes on the back of it, drawn only near and only on some; the second colour is theirs
+// a bike seen from the side: along x (d: 1 or -1, its front), its axles at (y, z)
+export function bikeOn(S, x0, y, z0, d, col) {
+  const P = (x, h) => [x0 + x * d, y + h, z0], wheel = (x) => { const r = 0.35, n = 12; for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2, b = (i + 1) / n * Math.PI * 2; S.tube([x + Math.cos(a) * r, y + Math.sin(a) * r, z0], [x + Math.cos(b) * r, y + Math.sin(b) * r, z0], 0.028, 0.028, 4, RUBBER); } S.box(x, y, z0, 0.03, 0.03, 0.05, CHROME); };
+  wheel(x0 - 0.6 * d); wheel(x0 + 0.6 * d); for (const [a, b, r] of [[P(-0.6, 0), P(-0.1, -0.02), 0.018], [P(-0.1, -0.02), P(0.32, 0.36), 0.032], [P(-0.22, 0.36), P(0.33, 0.44), 0.026], [P(-0.1, -0.02), P(-0.24, 0.5), 0.022], [P(-0.6, 0), P(-0.2, 0.3), 0.018]]) S.tube(a, b, r, r, 5, col); S.tube(P(0.6, 0), P(0.31, 0.55), 0.024, 0.024, 5, DARK).tube([x0 + 0.31 * d, y + 0.6, z0 - 0.2], [x0 + 0.31 * d, y + 0.6, z0 + 0.2], 0.014, 0.014, 4, DARK).box(x0 - 0.26 * d, y + 0.56, z0, 0.12, 0.025, 0.05, DARK);
+}
 export function bikesShape(kind) {
-  const C = CARS[kind], S = new Shape(), wheel = (x, y, z) => { const r = 0.35, n = 12; for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2, b = (i + 1) / n * Math.PI * 2; S.tube([x + Math.cos(a) * r, y + Math.sin(a) * r, z], [x + Math.cos(b) * r, y + Math.sin(b) * r, z], 0.028, 0.028, 4, RUBBER); } S.box(x, y, z, 0.03, 0.03, 0.05, CHROME); };
-  const bike = (z, y, d, col) => { const P = (x, h) => [x * d, y + h, z]; wheel(-0.6 * d, y, z); wheel(0.6 * d, y, z); for (const [a, b, r] of [[P(-0.6, 0), P(-0.1, -0.02), 0.018], [P(-0.1, -0.02), P(0.32, 0.36), 0.032], [P(-0.22, 0.36), P(0.33, 0.44), 0.026], [P(-0.1, -0.02), P(-0.24, 0.5), 0.022], [P(-0.6, 0), P(-0.2, 0.3), 0.018]]) S.tube(a, b, r, r, 5, col); S.tube(P(0.6, 0), P(0.31, 0.55), 0.024, 0.024, 5, DARK).tube([0.31 * d, y + 0.6, z - 0.2], [0.31 * d, y + 0.6, z + 0.2], 0.014, 0.014, 4, DARK).box(-0.26 * d, y + 0.56, z, 0.12, 0.025, 0.05, DARK); };
+  const C = CARS[kind], S = new Shape();
   if (kind === 'pickup') { // over the tailgate: the front wheels hang outside
     for (const [x, col] of [[-0.45, TINT], [0.12, '#d8d5cc'], [0.6, '#2c6e8f']]) { const z0 = C.at[0][0], P = (z, y) => [x, y, z]; const w2 = (z, y) => { const r = 0.35, n = 12; for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2, b = (i + 1) / n * Math.PI * 2; S.tube([x, y + Math.sin(a) * r, z + Math.cos(a) * r], [x, y + Math.sin(b) * r, z + Math.cos(b) * r], 0.028, 0.028, 4, RUBBER); } }; w2(z0 - 0.28, 0.9); w2(z0 + 0.9, 1.12); S.tube(P(z0 - 0.28, 0.9), P(z0 + 0.08, 1.42), 0.026, 0.026, 5, DARK).tube(P(z0 + 0.08, 1.36), P(z0 + 0.42, 1.08), 0.03, 0.03, 5, col).tube(P(z0 + 0.08, 1.4), P(z0 + 0.6, 1.4), 0.026, 0.026, 5, col).tube(P(z0 + 0.42, 1.08), P(z0 + 0.62, 1.56), 0.022, 0.022, 5, col).tube(P(z0 + 0.9, 1.12), P(z0 + 0.42, 1.08), 0.018, 0.018, 5, col).tube([x - 0.32, 1.5, z0 + 0.06], [x + 0.32, 1.5, z0 + 0.06], 0.014, 0.014, 4, DARK); }
     S.box(0, 1.12, C.at[0][0] - 0.03, 0.85, 0.16, 0.035, '#26292b'); return { S, skin: 0 };
   }
-  const z = C.at[0][0]; S.box(0, 0.45, z - 0.35, 0.04, 0.04, 0.4, DARK); for (const q of [-0.26, -0.56]) S.box(0, 0.52, z + q, 0.75, 0.025, 0.05, DARK); bike(z - 0.26, 0.9, 1, TINT); bike(z - 0.56, 0.92, -1, '#c9c4b8'); return { S, skin: 0 };
+  const z = C.at[0][0]; S.box(0, 0.45, z - 0.35, 0.04, 0.04, 0.4, DARK); for (const q of [-0.26, -0.56]) S.box(0, 0.52, z + q, 0.75, 0.025, 0.05, DARK); bikeOn(S, 0, 0.9, z - 0.26, 1, TINT); bikeOn(S, 0, 0.92, z - 0.56, -1, '#c9c4b8'); return { S, skin: 0 };
 }
 // Shape -> geometry with soft edges: corners share a normal with the faces round them that turn less than `crease`
 export function softGeometry({ S, skin = Infinity }, crease = 0.8) {
