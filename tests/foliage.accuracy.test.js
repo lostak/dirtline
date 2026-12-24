@@ -184,3 +184,10 @@ test('leaves are leaf green, not lime: a third to two thirds as much blue as gre
     assert.ok(s[2] / s[1] > 0.33 && s[2] / s[1] < 0.67, `${name}: blue ${(s[2] / s[1]).toFixed(2)} of green`); assert.ok(s[0] < s[1] * 0.85, `${name}: red ${(s[0] / s[1]).toFixed(2)}`);
   }
 });
+
+test('a spruce\'s boughs come in with distance from the camera instead of streaking across it; bark and leaf cards stay', () => {
+  const sh = { uniforms: {}, vertexShader: '#include <common>\n#include <begin_vertex>', fragmentShader: '#include <common>\n#include <color_fragment>\n#include <normal_fragment_begin>' };
+  wearFoliage(sh); const m = sh.fragmentShader.match(/if \(leafy > 0\.5 && vFol\.y < ([\d.]+) && dot\(vFogV, vFogV\) < ([\d.]+) && smoothstep\(([\d.]+), ([\d.]+), length\(vFogV\)\)/); assert.ok(m);
+  const [y, far2, a, b] = m.slice(1).map(Number); assert.ok(Math.abs(far2 - b * b) < 0.02 && a > 2 && b < 7, 'only a tree at your shoulder'); assert.deepEqual([a, b], LOOK.LENS);
+  const leaf = (g) => verts(g).filter((q) => q.k === 1); assert.ok(leaf(G.coniferHero).every((q) => q.v < y)); assert.ok(!leaf(G.broadHero).some((q) => q.v < y) && !leaf(treeGeometries(true).coniferHero).some((q) => q.v < y));
+});

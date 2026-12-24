@@ -2,10 +2,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { findSpires, spireThick, spireBlocks, FARF } from '../src/spires.js';
-import { spireGeometry, spireHeight, cardOf, cardTexture, growCards, spireMaterial } from '../src/farforest.js';
+import { spireGeometry, spireHeight, cardOf, cardTexture, growCards, spireMaterial, LEAF } from '../src/farforest.js';
 import { CARD, paintCards } from '../src/farpaint.js';
 import { QUALITY, DRAW, World, leafyShare } from '../src/world.js';
 import { FOREST } from '../src/forest.js';
+import { spruce, pine, leafyTree } from '../src/foliage.js';
 
 const W = 512, photo = (paint) => { const px = new Uint8ClampedArray(W * W * 4); for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) px.set([...paint(x, y), 255], (y * W + x) * 4); return px; };
 const WOOD = [38, 58, 34], MEADOW = [140, 160, 96], ROCK = [150, 146, 140];
@@ -123,4 +124,13 @@ test('the shader patches land in the current three.js chunks', async () => {
   spireMaterial({ value: new Float32Array([200, 90]) }).onBeforeCompile(sh);
   for (const s of ['attribute vec4 tint, form', 'smoothstep(farfNear.x', '1.0 - lean.z * smoothstep(600.0, 850.0, camDist)', 'photoTrue(pow(tint.rgb', 'vSpire = leaf']) assert.ok(sh.vertexShader.includes(s), s);
   assert.ok(sh.fragmentShader.includes('discard;') && sh.fragmentShader.includes('diffuseColor.rgb = vSpire * ('));
+});
+
+test('the far trees wear the near ones\' greens: dark spruce, olive pine, lighter broadleaf, so nothing brightens where they hand over', () => {
+  const mean = (g) => { const c = g.attributes.color, f = g.attributes.aFol, m = [0, 0, 0]; let n = 0; for (let i = 0; i < c.count; i++) if (f.getZ(i) > 0.5) { m[0] += c.getX(i); m[1] += c.getY(i); m[2] += c.getZ(i); n++; } return m.map((v) => v / n); };
+  const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2], near = [spruce(9, 7, 2), leafyTree(9), pine(12, 3, 4)].map(mean);
+  LEAF.COLOR.forEach((c, k) => { const r = lum(c) / lum(near[k]); assert.ok(r > 0.6 && r < 1.45, `kind ${k}: ${r.toFixed(2)} of the near trees' own green`); assert.ok(c[1] > c[0] && c[0] > c[2], 'a green'); });
+  assert.ok(lum(LEAF.COLOR[0]) < 0.8 * lum(LEAF.COLOR[2]) && lum(LEAF.COLOR[2]) < 0.8 * lum(LEAF.COLOR[1]));
+  // which green goes by the column of the card's cell
+  for (const [k, name] of [[0, 'spruce'], [1, 'leafy'], [2, 'pine']]) for (const [cell] of CARD[name]) assert.equal(cell % CARD.COLS, k);
 });

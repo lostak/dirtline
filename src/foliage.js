@@ -468,7 +468,7 @@ export function seeHole(p, S = SEE) {
 // ---------- the material's part ----------
 // m from the eye: bark detail fades out by BARK
 export const BARK = 32;
-export const LOOK = { GAIN: 2.4, TIP: [1.4, 1.22, 0.8], TURN: 1.1, EDGE_ON: [0.08, 0.3] };
+export const LOOK = { GAIN: 2.4, TIP: [1.4, 1.22, 0.8], TURN: 1.1, EDGE_ON: [0.08, 0.3], LENS: [2.6, 5] };   // LENS: m from the camera over which a spruce's boughs come in
 // Up close a painted needle is a blade 3 cm wide, like a maple leaf's lobe. Where one of its texels covers more than a
 // pixel (FADE: texels a pixel, gone by the second), it splits along its own way into STRANDS a texel, SHORT as long;
 // CUT: how deep the gaps bite, LIT: from the shade between two needles to a needle's lit side.
@@ -520,6 +520,8 @@ export function wearFoliage(sh) {
       }
       #ifdef USE_FOG
         if (dot(vFogV, vFogV) < seeReach2() && seeHole(vFogV) > seeDots(gl_FragCoord.xy)) diffuseColor.a = 0.0;
+        // (a spruce's bough right at the camera is a sheaf of green streaks across the sky)
+        if (leafy > 0.5 && vFol.y < ${FOL.NEEDLE[3].toFixed(2)} && dot(vFogV, vFogV) < ${f2(LOOK.LENS[1] ** 2)} && smoothstep(${LOOK.LENS.map((v) => f2(v)).join(', ')}, length(vFogV)) <= seeDots(gl_FragCoord.xy)) diffuseColor.a = 0.0;
       #endif`)
     .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
       normal = normalize(vNormal);
