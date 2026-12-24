@@ -1,6 +1,6 @@
 // Dirtline: UI, input, camera and the game loop.
 import * as THREE from '../vendor/three.module.min.js';
-import { baseFov, createScene, setHazeEdge, setHazeBase, HAZE, HAZE_EDGE } from './scene.js';
+import { baseFov, createScene, setHazeEdge, setHazeBase, setHazePost, HAZE, HAZE_EDGE } from './scene.js';
 import { easeEdge } from './farview.js';
 import { TerrainShade } from './terrainshade.js';
 import { TreeShade } from './treeshade.js';
@@ -1562,7 +1562,7 @@ function frameBody(now, ms, dt) {
   peakFrame();
   const shooting = replay && replay.shoot;
   if (shooting) { S.renderer.setPixelRatio(photoScale(innerWidth, innerHeight, devicePixelRatio)); S.renderer.setSize(innerWidth, innerHeight, false); }
-  S.sky.material.uniforms.post.value = Q.post ? 1 : 0;
+  S.sky.material.uniforms.post.value = Q.post ? 1 : 0; setHazePost(Q.post);
   if (shooting || ++frameNo % renderEvery === 0) {
     riderShadows();
     if (Q.post) {

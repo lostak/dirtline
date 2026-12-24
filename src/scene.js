@@ -22,8 +22,10 @@ export const HAZE_EDGE = 14000;
 // H: scale height (m). VALLEY: the haze's reference level sits this far under the ride's start (the valley floor,
 // roughly): at the eye the air is exp(-(eye - base) / H) as thick, within A_LO..A_HI, so a summit view is clearer
 // than one from the valley. LO/HI clamp the sight line's own climb/drop factor.
-export const HAZE = { H: 2000, VALLEY: 1000, A_LO: 0.5, A_HI: 1.6, LO: 0.2, HI: 2.5 };
-// edge (m), scale height (m), base height (m; 0 = none: eye-level air everywhere), unused
+// KEEP: how much of a mountain always comes through where it stands above the horizon (sine KEEP_UP[0] .. [1] over it), so a
+// range at the edge is a faint blue shape on the sky. Flat land goes in the haze altogether, or its end would be a line.
+export const HAZE = { H: 2000, VALLEY: 1000, A_LO: 0.5, A_HI: 1.6, LO: 0.2, HI: 2.5, KEEP: 0.14, KEEP_UP: [0.004, 0.035] };
+// edge (m), scale height (m), base height (m; 0 = none: eye-level air everywhere), 1 when the post pass encodes the frame
 export const HAZE_P = new Float32Array([HAZE_EDGE, HAZE.H, 0, 0]);
 // how many windows are lit (0 bright day .. 1 dusk): building facades read it (src/buildings.js)
 export const windowLight = { value: 0 };
@@ -54,6 +56,17 @@ vec3 skyAz(vec3 d, vec3 sn) {
   float belt = smoothstep(${SKY_AZ.BELT[0].toFixed(3)}, ${SKY_AZ.BELT[1].toFixed(3)}, d.y) * (1.0 - smoothstep(${SKY_AZ.BELT[2].toFixed(3)}, ${SKY_AZ.BELT[3].toFixed(3)}, d.y)) * max(-c, 0.0);
   return m * mix(vec3(1.0), ${v3(SKY_AZ.PINK)}, dusk * belt * ${SKY_AZ.BELT_K.toFixed(3)});
 }`;
+// The clear sky before the sun's glow and the clouds, in display colour: from the horizon's colour to the zenith's, with `mid`
+// added half way. The haze takes this colour too, in the direction it is looked through: with the horizon's pale colour all the
+// way up, mountains a few degrees high were a white slab in front of a blue sky. JS twin: skyClear().
+export const SKY_UP = 0.55;
+export const SKY_CLEAR_GLSL = `
+vec3 skyClear(float h, vec3 hor, vec3 zen, vec3 mid) { float up = pow(h, ${SKY_UP}); return mix(hor, zen, up) + mid * (4.0 * up * (1.0 - up)); }`;
+export const skyClear = (h, hor, zen, mid = [0, 0, 0]) => { const up = h ** SKY_UP; return [0, 1, 2].map((k) => hor[k] + (zen[k] - hor[k]) * up + mid[k] * 4 * up * (1 - up)); };
+// the same three colours for the haze, set with the light (display colour, rgb)
+export const HAZE_HOR = new Float32Array(3), HAZE_ZEN = new Float32Array(3), HAZE_MID = new Float32Array(3);
+// (the 1.18 offsets the post pass's tone curve, which dims it)
+export const SKY_POST = 1.18;
 const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 // JS twin of skyAz: d, sn unit [x, y, z]; returns the [r, g, b] multiplier
 export function skyAz(d, sn) {
@@ -69,17 +82,18 @@ if (!THREE.ShaderChunk.fog_vertex.includes('vFogV')) {
   THREE.ShaderChunk.fog_pars_vertex += '\n#ifdef USE_FOG\n\tvarying vec3 vFogV;\n#endif';
   // the vertex's offset from the eye in world axes (view matrix is rigid: R^T of the view-space position)
   THREE.ShaderChunk.fog_vertex += '\n#ifdef USE_FOG\n\tvFogV = ( vec4( mvPosition.xyz, 0.0 ) * viewMatrix ).xyz;\n#endif';
-  THREE.ShaderChunk.fog_pars_fragment += '\n#ifdef USE_FOG\n\tvarying vec3 vFogV;\n\tuniform vec4 hazeParams;\n\tuniform vec4 hazeSun;\n' + SKY_AZ_GLSL + MIST_GLSL + '\n#endif';
+  THREE.ShaderChunk.fog_pars_fragment += '\n#ifdef USE_FOG\n\tvarying vec3 vFogV;\n\tuniform vec4 hazeParams;\n\tuniform vec4 hazeSun;\n\tuniform vec3 hazeHor;\n\tuniform vec3 hazeZen;\n\tuniform vec3 hazeMid;\n' + SKY_AZ_GLSL + SKY_CLEAR_GLSL + MIST_GLSL + '\n#endif';
   for (const k of ['basic', 'lambert', 'phong', 'standard', 'physical', 'toon', 'matcap', 'points', 'sprite', 'dashed']) {
     if (!THREE.ShaderLib[k]) continue;
     THREE.ShaderLib[k].uniforms.hazeParams = { value: HAZE_P }; THREE.ShaderLib[k].uniforms.hazeSun = { value: HAZE_SUN }; THREE.ShaderLib[k].uniforms.mistP = { value: MIST_P };
+    THREE.ShaderLib[k].uniforms.hazeHor = { value: HAZE_HOR }; THREE.ShaderLib[k].uniforms.hazeZen = { value: HAZE_ZEN }; THREE.ShaderLib[k].uniforms.hazeMid = { value: HAZE_MID };
   }
 }
 // draw order: the sky (and the far view) after every solid thing in front of it; SPLIT: the near scene's share of the depth range
 const LAST = 0.9, SPLIT = 0.95;
 export const HAZE_SEEN = 0.0013;   // shares of haze or mist too thin to see are not worked out
 THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
-  vec3 hzColor = fogColor;
+  vec3 hzColor = fogColor, hzMist = fogColor;
   #ifdef FOG_EXP2
     float hzEdge = hazeParams.x > 0.0 ? hazeParams.x : ${HAZE_EDGE}.0;
     float hzK = hazeParams.y > 0.0 ? vFogV.y / hazeParams.y : 0.0;
@@ -88,18 +102,21 @@ THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
     if (hazeParams.z != 0.0) hzF *= clamp(exp((hazeParams.z - cameraPosition.y) / hazeParams.y), ${HAZE.A_LO.toFixed(2)}, ${HAZE.A_HI.toFixed(2)});
     float fogFactor = 1.0 - exp(-fogDensity * 1.9 * vFogDepth * hzF);
     fogFactor = max(fogFactor * 0.92, smoothstep(hzEdge * 0.62, hzEdge, vFogDepth));
+    vec3 hzD = normalize(vFogV);
+    fogFactor = min(fogFactor, 1.0 - ${HAZE.KEEP.toFixed(2)} * smoothstep(${HAZE.KEEP_UP[0].toFixed(3)}, ${HAZE.KEEP_UP[1].toFixed(3)}, hzD.y));
     // valley mist (src/mist.js): a brighter layer pooled in the low ground
     float mistK = 1.0 - exp(-mistDepth(cameraPosition, vFogV));
     // near the eye the air is clear (under a third of one display step): most of a forest's pixels stop here
     if (max(fogFactor, mistK) > ${HAZE_SEEN}) {
-      // the haze lit by the sun behind it: the sky's glow, added the way the sky adds it (in display colour)
-      if (hazeSun.w > 0.0) {
-        vec3 hzD = normalize(vFogV);
-        float s = max(dot(hzD, hazeSun.xyz), 0.0);
-        hzColor = pow(pow(max(fogColor, 0.0), vec3(1.0 / 2.2)) * skyAz(hzD, hazeSun.xyz) + hazeSun.w * ${SUN_GLOW}, vec3(2.2));
-      }
+      // the sky it is seen against, made up the way the sky makes it (in display colour), with the sun's glow. The mist keeps
+      // the horizon's colour: it is white of itself
+      float s = max(dot(hzD, hazeSun.xyz), 0.0);
+      vec3 hzAz = skyAz(hzD, hazeSun.xyz), hzGlow = hazeSun.w * ${SUN_GLOW};
+      hzColor = skyClear(max(hzD.y, 0.0), hazeHor, hazeZen, hazeMid) * hzAz + hzGlow; hzMist = hazeHor * hzAz + hzGlow;
+      // on a phone this is the colour on the screen; with the post pass the frame is still linear light here, as the sky's is
+      if (hazeParams.w > 0.5) { hzColor = pow(hzColor, vec3(2.2)) * ${SKY_POST.toFixed(2)}; hzMist = pow(hzMist, vec3(2.2)) * ${SKY_POST.toFixed(2)}; }
       gl_FragColor.rgb = mix(gl_FragColor.rgb, hzColor, fogFactor);
-      gl_FragColor.rgb = mix(gl_FragColor.rgb, hzColor * ${MIST.GLOW.toFixed(2)}, mistK);
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, hzMist * ${MIST.GLOW.toFixed(2)}, mistK);
     }
   #else
     gl_FragColor.rgb = mix(gl_FragColor.rgb, hzColor, smoothstep(fogNear, fogFar, vFogDepth));
@@ -113,10 +130,12 @@ export function hazeAt(depth, dh, density, edge = HAZE_EDGE, above = null, H = H
   f = Math.min(HAZE.HI, Math.max(HAZE.LO, f));
   if (above != null) f *= Math.min(HAZE.A_HI, Math.max(HAZE.A_LO, Math.exp(-above / H)));
   const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-  return Math.max((1 - Math.exp(-density * 1.9 * depth * f)) * 0.92, ss(edge * 0.62, edge, depth));
+  return Math.min(1 - HAZE.KEEP * ss(...HAZE.KEEP_UP, dh / Math.hypot(depth, dh)), Math.max((1 - Math.exp(-density * 1.9 * depth * f)) * 0.92, ss(edge * 0.62, edge, depth)));
 }
 // the haze edge, eased by the caller (src/farview.js easeEdge)
 export function setHazeEdge(m) { HAZE_P[0] = m; }
+// whether a post pass encodes the frame (Medium and High), or it goes straight to the screen (Low)
+export function setHazePost(on) { HAZE_P[3] = on ? 1 : 0; }
 // the haze's reference level for this place (0: none). Kept off exactly 0 so a sea-level base still counts.
 export function setHazeBase(h) { HAZE_P[2] = h == null ? 0 : h || 0.01; }
 
@@ -174,12 +193,12 @@ export function createScene(canvas, { antialias = true } = {}) {
     fragmentShader: `uniform vec3 sun; uniform float cloud; uniform float time; uniform float post; uniform float disc; uniform float night; uniform float stars; uniform vec2 phase; uniform vec3 mid; varying vec3 vDir; varying vec3 hor; varying vec3 zen;
       float h1(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h1(i), h1(i + vec2(1.0, 0.0)), f.x), mix(h1(i + vec2(0.0, 1.0)), h1(i + vec2(1.0, 1.0)), f.x), f.y); }
-      ${SKY_AZ_GLSL}
+      ${SKY_AZ_GLSL}${SKY_CLEAR_GLSL}
       ${STAR_GLSL}
       ${MOON_GLSL}
       ${CLOUD_SKY_GLSL}
       void main(){ vec3 d = normalize(vDir); float h = max(d.y, 0.0); vec3 az = skyAz(d, sun);
-        float up = pow(h, 0.55); vec3 c = (mix(hor, zen, up) + mid * (4.0 * up * (1.0 - up))) * az;
+        vec3 c = skyClear(h, hor, zen, mid) * az;
         float s = max(dot(d, sun), 0.0);
         // the sun (a bright disc and its glow), or at night the moon: small, sharp, cool white, a faint halo
         if (disc > 0.0 && night < 1.0) c += disc * (1.0 - night) * (vec3(1.0,0.85,0.6) * pow(s, 900.0) * 6.0 + ${SUN_GLOW});
@@ -189,8 +208,8 @@ export function createScene(canvas, { antialias = true } = {}) {
         c = cloudOver(c, d, sun, hor + mid, zen + mid, az, cloud, night, time);
         if (d.y < 0.0) c = mix(hor, hor * 0.8, min(1.0, -d.y * 4.0)) * az;
         // the post pass tone-maps and sRGB-encodes everything; the sky was tuned as display colour, so hand it over
-        // in the same linear space as the rest of the frame (the 1.18 offsets the tone curve's dimming)
-        if (post > 0.5) c = pow(max(c, 0.0), vec3(2.2)) * 1.18;
+        // in the same linear space as the rest of the frame
+        if (post > 0.5) c = pow(max(c, 0.0), vec3(2.2)) * ${SKY_POST.toFixed(2)};
         gl_FragColor = vec4(c, 1.0); }`,
   }));
   sky.frustumCulled = false; sky.renderOrder = LAST;   // its clouds and stars cost a lot per pixel: only where nothing stands before it
@@ -260,6 +279,8 @@ export function createScene(canvas, { antialias = true } = {}) {
     sun.color.set(L.sun); sun.intensity = L.si;
     zenith.set(L.zen); horizon.set(L.hor);
     scene.fog.color.set(L.hor); scene.fog.density = L.fog; scene.background.set(L.hor);
+    for (const [to, from] of [[HAZE_HOR, horizon], [HAZE_ZEN, zenith]]) { to[0] = from.r ** (1 / 2.2); to[1] = from.g ** (1 / 2.2); to[2] = from.b ** (1 / 2.2); }
+    HAZE_MID.set(L.mid || [0, 0, 0]);
     hemi.color.set(L.hs); hemi.groundColor.set(L.hg); hemi.intensity = L.hi;
     baseExp = L.exp; renderer.toneMappingExposure = baseExp * eyeK;
     sky.material.uniforms.cloud.value = L.cloud ?? 0.5;
