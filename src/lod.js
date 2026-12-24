@@ -36,6 +36,27 @@ export function thinRun(pts, height, { maxStep = 4.5, maxTurn = 0.06, maxRise = 
   return out;
 }
 
+// A trail's ribbon gives way to a jump between two heights (`rib`, m) of its built dirt. With points metres apart that fade reached
+// back over the flat run-up, and grass showed through the dirt there: so a point is put in where the fade begins and where
+// it is done, on either side of a jump. line: [{ x, z, s? }], built(x, z) -> metres of built dirt; step: m between looks.
+export function atFeet(line, built, [from, to], step = 0.4) {
+  const zone = (h) => (h <= from ? 0 : h < to ? 1 : 2), out = line.slice(0, 1);
+  for (let i = 1; i < line.length; i++) {
+    const a = line[i - 1], b = line[i], L = Math.hypot(b.x - a.x, b.z - a.z), n = Math.max(1, Math.ceil(L / step)), S = a.s !== undefined && b.s !== undefined;
+    const at = (t) => built(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t), put = (t) => { const q = out[out.length - 1], x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t; if (Math.hypot(x - q.x, z - q.z) > 0.03 && Math.hypot(x - b.x, z - b.z) > 0.03) out.push(S ? { x, z, s: a.s + (b.s - a.s) * t } : { x, z }); };
+    let t0 = 0, z0 = zone(at(0));
+    for (let k = 1; k <= n; k++) {
+      const t1 = k / n, z1 = zone(at(t1));
+      // from the ground up (or down again): the edge of each zone passed on the way, to a few cm
+      const edges = z0 === z1 ? [] : z0 < z1 ? [0, 1].filter((e) => e >= z0 && e < z1) : [1, 0].filter((e) => e >= z1 && e < z0);
+      for (const e of edges) { let lo = t0, hi = t1; for (let q = 0; q < 6; q++) { const m = (lo + hi) / 2; if ((zone(at(m)) > e) === (z1 > z0)) hi = m; else lo = m; } put(z1 > z0 ? (e ? hi : lo) : (e ? lo : hi)); }
+      t0 = t1; z0 = z1;
+    }
+    out.push(b);
+  }
+  return out;
+}
+
 // Thin a sampled 1D profile: indices 0..n-1 of samples at positions a(i) with heights h(i). Keeps a sample where
 // skipping it would leave any skipped sample more than tol metres off the straight line between kept ones, and
 // at least every maxStep metres; always keeps both ends. Returns the kept indices in order.

@@ -1,6 +1,6 @@
 // The streamed world: terrain tiles (heights, imagery, trees, trail ribbons, jumps) around the rider,
 // a low-detail backdrop of the surrounding mountains, and lifts. Physics queries go through here too.
-import { thinRun, DRESS, rectDist, chunkRects, featureGrid, featureCells, cutHole } from './lod.js';
+import { thinRun, atFeet, DRESS, rectDist, chunkRects, featureGrid, featureCells, cutHole } from './lod.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { tileAt, tilesAround, pxToLat, pxToLon, lonToPx, latToPx, tileKey, hashStr } from './geo.js';
 import { Terrain } from './terrain.js';
@@ -328,7 +328,7 @@ export function treeMaterial(edge = null, smooth = false) {
 // thinning towards the top. Its grain is read off the world position, so it never stretches. fh: metres of built dirt at
 // the vertex; ride: [across, metres along (src/lod.js featureGrid), how deep in the woods (src/treadface.js)]; color: the turf round about (turfAt; black: not known).
 export const JUMP = {
-  COLOR: [0.16, 0.1, 0.057], FOOT: [0.02, 0.15], RIB: 0.3, SLIDE: [0.61, 0.47],
+  COLOR: [0.16, 0.1, 0.057], FOOT: [0.02, 0.15], RIB: [0.15, 0.32], SLIDE: [0.61, 0.47],
   LINE: [0.35, 0.85],      // across: packed up to the first, loose from the second
   PACK: 0.55,              // how much of the grain is ridden away on the line
   RAKED: [0.8, 1.3],       // across: stones raked out up to the first (REST of them left), as many as in the trail from the second
@@ -338,6 +338,8 @@ export const JUMP = {
   BARE: 0.5,               // and how much thinner it gets with each metre of height
   LUMP: 0.09,              // m: how lumpy the shovelled sides are
 };
+// how much of the trail's own dirt lies on this much built dirt (m)
+export const ribAlpha = (fh) => 1 - Math.min(1, Math.max(0, (fh - JUMP.RIB[0]) / (JUMP.RIB[1] - JUMP.RIB[0])));
 // how much of a jump's side is grown over (0..1) before the patches are cut out of it; the shader has the same line
 export const turfShare = (across, h) => { const t = Math.min(1, Math.max(0, (across - JUMP.TURF[0]) / (JUMP.TURF[1] - JUMP.TURF[0]))); return t * t * (3 - 2 * t) * Math.max(0, 1 - h * JUMP.BARE); };
 // the share of the trail's stones left across a jump, off the packed line (the shader adds that, and wanders the edge)
@@ -1458,6 +1460,7 @@ export class World {
         let line = run.length >= 2 ? thinRun(run, ground, { ...opt, side: tr.width / 2 + TREAD.SH }) : null, m = S.length - 1;
         // a loose end of a trail comes out of the ground (or the trail it leaves) over its first sample's length
         if (line && m > 2) { if (line[0] === S[0] && line[1] !== S[1] && this.looseEnd(tr, 0)) line.splice(1, 0, S[1]); if (line[line.length - 1] === S[m] && line[line.length - 2] !== S[m - 1] && this.looseEnd(tr, 1)) line.splice(-1, 0, S[m - 1]); }
+        if (line && !far) line = atFeet(line, (x, z) => this.features.height(x, z), JUMP.RIB);
         if (line) this.ribbon(line, tr, pos, col, idx, trl, tr.kind === 'track' ? track : tr.kind === 'mtb' ? dirtDark : dirt, far);
         for (let i = from; i < trl.length / 3; i++) way.push(0, st);
         run = [];
@@ -1555,9 +1558,10 @@ export class World {
         const x = p.x - dz * w, z = p.z + dx * w;
         const fh = this.features.height(x, z);
         pos.push(x, this.trailY(x, z, fh), z);
-        // on a jump or berm the built dirt is the trail: the ribbon fades out up its first JUMP.RIB metres, or
+        // on a jump or berm the built dirt is the trail: the ribbon fades out between JUMP.RIB metres of it (the jump's own
+        // dirt has closed by then: before, grass showed through both, a row of flecks across the riding line), or
         // the two surfaces would cut through each other in hard-edged patches
-        col.push(color.r, color.g, color.b, 0.92 * (1 - Math.min(1, fh / JUMP.RIB)) * up);
+        col.push(color.r, color.g, color.b, 0.92 * ribAlpha(fh) * up);
         trl.push(w, p.s || 0, half);
       }
       if (i) { for (let q = 0; q < nw - 1; q++) { const a0 = base + (i - 1) * nw + q, a1 = a0 + 1, b0 = a0 + nw, b1 = b0 + 1; idx.push(a0, a1, b0, a1, b1, b0); } }

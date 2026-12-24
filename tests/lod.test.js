@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { thinRun } from '../src/lod.js';
+import { thinRun, atFeet } from '../src/lod.js';
 
 const line = (n, step, f = () => 0) => Array.from({ length: n }, (_, i) => ({ x: 0, z: -i * step, s: i * step, ...f(i) }));
 
@@ -157,4 +157,15 @@ test('trees: full within 400 m, light to 1 km, a spire beyond; each step at most
     assert.ok(Math.abs(hf / hn - 1) < 0.25, `height ${hf.toFixed(1)} vs ${hn.toFixed(1)}`);
     assert.ok(Math.abs(wf / wn - 1) < 0.35, `width ${wf.toFixed(1)} vs ${wn.toFixed(1)}`);
   }
+});
+
+test('a ribbon stays whole up to the foot of a jump, and is gone where its first dirt is up', () => {
+  // a jump from 10 to 16 m along: up to 1.2 m over 3 m, down again
+  const built = (x, z) => Math.max(0, 1.2 - Math.abs(z - 13) * 0.4), rib = [0.15, 0.32], line = [0, 4.5, 9, 13.5, 18, 22].map((z) => ({ x: 0, z, s: z + 100 })), out = atFeet(line, built, rib);
+  const alpha = (h) => 1 - Math.min(1, Math.max(0, (h - rib[0]) / (rib[1] - rib[0]))), drawn = (L, z) => { let i = 1; while (L[i].z < z) i++; const a = L[i - 1], b = L[i], t = (z - a.z) / (b.z - a.z); return alpha(built(0, a.z)) * (1 - t) + alpha(built(0, b.z)) * t; };
+  assert.ok(drawn(line, 9.9) < 0.85, 'as it was: see-through before the jump');
+  for (let z = 0; z <= 22; z += 0.1) assert.ok(Math.abs(drawn(out, z) - alpha(built(0, z))) < 0.09, `${z.toFixed(1)}: ${drawn(out, z).toFixed(2)} for ${alpha(built(0, z)).toFixed(2)}`);
+  assert.equal(out.length, line.length + 4); for (let i = 1; i < out.length; i++) assert.ok(out[i].z > out[i - 1].z + 0.02 && Math.abs(out[i].s - out[i].z - 100) < 1e-9); for (const p of line) assert.ok(out.includes(p), 'its own points stay');
+  // a roller that lies wholly between two points is found too; flat ground gets nothing
+  assert.equal(atFeet([{ x: 0, z: 0 }, { x: 0, z: 20 }], built, rib).length, 6); assert.deepEqual(atFeet(line, () => 0, rib), line);
 });
