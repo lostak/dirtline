@@ -712,6 +712,21 @@ export class World {
     return false;
   }
 
+  // a trunk or a wall in the way of something r thick at (x, y, z), moving by (vx, vz): which way is out of it, and how deep in
+  // it is (src/fall.js). Its real bark, where treeHit leaves room for a rider
+  trunk(x, y, z, r, vx = 0, vz = 0) {
+    if (this.buildings && this.buildings.hit(x, y, z)) { const L = Math.hypot(vx, vz); return L > 0.05 ? { x: -vx / L, z: -vz / L, deep: L / 60 } : null; }
+    const cx = Math.floor(x / 8), cz = Math.floor(z / 8);
+    for (let src = 0; src < 2; src++) {
+      const a = src ? this.forest && this.forest.cell(cx, cz) : this.treeGrid.get(cx * 73856093 ^ cz * 19349663);
+      for (let i = 0; a && i < a.length; i += 4) {
+        const dx = x - a[i], dz = z - a[i + 1], R = SPRUCE.TRUNK * a[i + 3] + r, d = Math.hypot(dx, dz);
+        if (d < R && y < a[i + 2] + SPRUCE.TOP * 0.95 * a[i + 3]) return d > 1e-3 ? { x: dx / d, z: dz / d, deep: R - d } : { x: 1, z: 0, deep: R };
+      }
+    }
+    return null;
+  }
+
   // is a tree's foot within r of (x, z)?
   trunkNear(x, z, r) {
     for (const src of [0, 1]) for (let i = Math.floor((x - r) / 8); i <= Math.floor((x + r) / 8); i++) for (let j = Math.floor((z - r) / 8); j <= Math.floor((z + r) / 8); j++) {

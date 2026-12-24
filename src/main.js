@@ -16,7 +16,8 @@ import { World, QUALITY, areaSteps, warmGround } from './world.js';
 import { rideSpeed, hang, HANG, LookRound } from './lifts.js';
 import { areaQuery, parseArea, DIFF } from './trails.js';
 import { WHEEL_R, newBike, step, placeBike, forwardOf, TUNING, SUSP, blendPose, drawYaw, drawPitch, WEATHER } from './bike.js';
-import { buildRider, disposeRider, warmRider, setFirstPerson, poseRider, crashEase, setRiderLights } from './model.js';
+import { buildRider, disposeRider, warmRider, setFirstPerson, poseRider, jointsOf, poseFallen, setRiderLights } from './model.js';
+import { Fall, trackAt, heart } from './fall.js';
 import { HudFold } from './hudfold.js';
 import { keepTaps } from './taps.js';
 import { ChaseRig, HelmetRig, helmLens, lineOfSight } from './camrig.js';
@@ -1149,8 +1150,7 @@ function updateCamera(dt) {
   const hs = Math.hypot(b.v.x, b.v.z);
   const H = CAM_HEIGHT[settings.cam] || CAM_HEIGHT.mid;
   // in a crash, frame the rider tumbling away as well as the bike
-  const P = !w && b.crashed && tumble ? { x: (b.p.x + tumble.p.x) / 2, y: (b.p.y + tumble.p.y - 0.98) / 2, z: (b.p.z + tumble.p.z) / 2 } : null;
-  const spread = P ? Math.min(6, Math.hypot(tumble.p.x - b.p.x, tumble.p.z - b.p.z) * 0.5) : 0;
+  const T = !w && b.crashed && tumble ? heart(tumble.p, tumble.o) : null, P = T && { x: T.x, y: T.y - 0.5, z: T.z }, spread = T ? Math.min(6, T.apart * 0.5) : 0;
   const v = rig.update(dt, { p: b.p, v: b.v, yaw: b.yaw, grounded: b.grounded, airT: b.air ? b.air.t : 0, crashed: b.crashed > 0, yawRate: b.yawRate, lean: b.lean, P, spread, H }, camEnv);
   // trail chatter: a gentle shake from the suspension that moves the eye and the look point together (the
   // view's angle never jitters); slow enough to read at any frame rate
@@ -1179,8 +1179,8 @@ function recState() {
   rec.x = b.p.x; rec.y = b.p.y; rec.z = b.p.z; rec.yaw = drawYaw(b); rec.pitch = drawPitch(b); rec.lean = b.lean; rec.steer = b.steer; rec.susp = b.susp;
   rec.crouch = Math.max(b.charge, b.grounded ? pose.absorb : 0.25); rec.wheel = b.wheel; rec.crank = ride.crank || 0; rec.crash = b.crashed > 0 ? 1 : 0; rec.spin = b.crashSpin;
   rec.speed = b.speed; rec.fwd = inp.lean;
-  const th = b.crashed && tumble ? tumble.local : null;
-  rec.tx = th ? th.x : 0; rec.ty = th ? th.y : 0; rec.tz = th ? th.z : 0; rec.ta = th ? th.a : 0;
+  if (b.crashed && !tumble) startTumble(b);
+  rec.fall = b.crashed && tumble ? tumble.id : 0; rec.ft = rec.fall ? tumble.t : 0;
   rec.sf = pose.suspF; rec.sr = pose.suspR; rec.da = pose.steerAngle; rec.stance = pose.stance; rec.look = pose.look; rec.stand = pose.stand; rec.air = airborne.k; rec.ref = airborne.ref; rec.roll = airborne.roll;
   return rec;
 }
@@ -1257,16 +1257,19 @@ function replayFrame(dt, now) {
   dust.update(dt); tracks.update(dt);
   rider.position.set(f.x, f.y, f.z);
   rider.rotation.order = 'YXZ';
-  const thrown = f.crash && (f.ty || f.tx || f.tz) ? { x: f.tx, y: f.ty, z: f.tz, a: f.ta } : null;
-  const ce = thrown ? 1 - crashEase(f.spin) : 1;
-  if (thrown) thrown.side = f.lean < 0 ? -1 : 1;
-  rider.rotation.set(f.pitch * ce, f.yaw, thrown ? -f.lean * ce : f.crash ? -1.3 * Math.min(1, f.spin) : -f.lean);
-  poseRider(rider, { wheel: f.wheel, crank: f.crank, crouch: f.crouch, steer: f.steer, susp: f.susp, suspF: f.sf, suspR: f.sr, steerAngle: f.da, stance: f.stance, look: f.look, stand: f.stand, lean: f.lean, crashed: f.crash > 0, spin: f.spin, fwdLean: f.fwd, thrown, wind: f.speed, air: f.air, airRef: f.ref, airRoll: f.roll });
+  const fell = f.crash && falls.get(f.fall);
+  rider.rotation.set(f.pitch, f.yaw, f.crash ? -1.3 * Math.min(1, f.spin) : -f.lean);
+  poseRider(rider, { wheel: f.wheel, crank: f.crank, crouch: f.crouch, steer: f.steer, susp: f.susp, suspF: f.sf, suspR: f.sr, steerAngle: f.da, stance: f.stance, look: f.look, stand: f.stand, lean: f.lean, crashed: f.crash > 0, spin: f.spin, fwdLean: f.fwd, wind: f.speed, air: f.air, airRef: f.ref, airRoll: f.roll });
+  if (fell) poseFallen(rider, trackAt(fell.track, f.ft), fell.o, f.ft, f.wheel);
   setFirstPerson(rider, false);
   ghostModel.visible = false;
   together.update(dt, now);
   const k = camAt(r.cam, r.clip, r.player.t, (x, z) => world.height(x, z), r.free);
   rpEye.set(k.eye.x, k.eye.y, k.eye.z); rpLook.set(k.look.x, k.look.y, k.look.z);
+  if (fell) {   // the recording knows where the bike came down; the camera goes along with the rider
+    const h = heart(trackAt(fell.track, f.ft), fell.o, 0.85), q = Math.min(1, f.ft * 2.5), x = (h.x - f.x) * q, y = (h.y - f.y - 0.7) * q, z = (h.z - f.z) * q;
+    rpEye.sub(rpLook).multiplyScalar(1 + 0.2 * q * Math.min(4, h.apart)); rpLook.x += x; rpLook.y += y; rpLook.z += z; rpEye.add(rpLook); rpEye.y = Math.max(rpEye.y, world.height(rpEye.x, rpEye.z) + 0.9);
+  }
   if (k.kind !== 'free' && !f.crash) clearSight(rpLook, rpEye);
   S.camera.position.copy(rpEye); S.camera.lookAt(rpLook);
   const fov = baseFov(innerWidth / innerHeight) + (k.kind === 'drone' ? -6 : k.kind === 'trailside' ? -10 : 0);
@@ -1632,17 +1635,12 @@ function riderFrame(dt, now) {
   // pose the rider
   rider.position.set(bike.p.x, bike.p.y, bike.p.z);
   rider.rotation.order = 'YXZ';
-  if (bike.crashed) {
-    stepTumble(dt);
-    // the bike's pitch and lean at the moment of the crash ease out over 0.35 s (the bike then goes down on
-    // the side it was leaning to), so nothing snaps upright
-    const e = 1 - crashEase(bike.crashSpin);
-    rider.rotation.set(bike.pitch * e, bike.yaw, -bike.lean * e);
-  }
-  else { tumble = null; rider.rotation.set(bike.pitch, bike.yaw, -bike.lean); }
+  if (bike.crashed) stepTumble(dt); else tumble = null;
+  rider.rotation.set(bike.pitch, bike.yaw, -bike.lean);
   ride.legs ||= new Legs(); ride.crank = ride.legs.step(dt, { pedal: inp.pedal > 0, speed: bike.speed, sprint: inp.sprint, lean: bike.lean, grounded: bike.grounded, crashed: bike.crashed > 0 });
   riderPose(bike, dt); airborne.step(dt, !bike.grounded && !bike.crashed, drawPitch(bike), bike.lean);
-  poseRider(rider, { wheel: bike.wheel, crank: ride.crank, crouch: Math.max(bike.charge, bike.grounded ? pose.absorb : 0.25), steer: bike.steer, ...pose, lean: bike.lean, crashed: bike.crashed > 0, spin: bike.crashSpin, fwdLean: inp.lean, thrown: tumble && tumble.local, wind: bike.speed, air: airborne.k, airRef: airborne.ref, airRoll: airborne.roll });
+  poseRider(rider, { wheel: bike.wheel, crank: ride.crank, crouch: Math.max(bike.charge, bike.grounded ? pose.absorb : 0.25), steer: bike.steer, ...pose, lean: bike.lean, fwdLean: inp.lean, wind: bike.speed, air: airborne.k, airRef: airborne.ref, airRoll: airborne.roll });
+  if (tumble) poseFallen(rider, tumble.p, tumble.o, tumble.t, bike.wheel);
   if (ride.lift && ride.lift.kind) hangBike(ride.lift.kind);
   together.update(dt, now);
   trackProgress(dt, now);
@@ -1661,29 +1659,19 @@ function riderFrame(dt, now) {
   setFirstPerson(rider, camMode === 1 && !bike.crashed && !together.watch);
   updateCamera(dt);
 }
-// a crash throws the rider clear: the hips fly on from the bike's speed with a little lift, bounce and slide
-// to a stop on the ground, tumbling all the way, while the bike goes down and slides on its own
-let tumble = null;
+// a crash (src/fall.js): rider and bike fall each their own way from the pose they were last drawn in. The last KEPT falls stay,
+// for the replays.
+let tumble = null, fallNo = 0; const falls = new Map(), KEPT = 60;
 function startTumble(b) {
-  const hs = Math.hypot(b.v.x, b.v.z);
-  tumble = { t: 0, p: { x: b.p.x, y: b.p.y + 0.98, z: b.p.z }, v: { x: b.v.x * 0.9, y: Math.max(b.v.y, 0) * 0.6 + 1.2 + hs * 0.06, z: b.v.z * 0.9 }, a: 0, av: 3 + hs * 0.45, local: { x: 0, y: 0.98, z: 0.2, a: 0, side: b.lean < 0 ? -1 : 1 } };
+  tumble = new Fall(jointsOf(rider), b.v, b.lean < 0 ? -1 : 1); tumble.id = ++fallNo;
+  falls.set(tumble.id, { track: tumble.track, o: tumble.o }); if (falls.size > KEPT) falls.delete(falls.keys().next().value);
 }
 function stepTumble(dt) {
   if (!tumble) startTumble(bike);
-  const T = tumble, g = world.height(T.p.x, T.p.z) + 0.22;
-  T.t += dt;
-  T.v.y -= 9.81 * dt;
-  T.p.x += T.v.x * dt; T.p.y += T.v.y * dt; T.p.z += T.v.z * dt;
-  if (T.p.y < g) {
-    T.p.y = g;
-    if (T.v.y < -1.5) { T.v.y = -T.v.y * 0.3; T.av *= 0.7; } else T.v.y = 0;
-    const k = Math.exp(-2.6 * dt); T.v.x *= k; T.v.z *= k; T.av *= Math.exp(-2 * dt);
-  }
-  T.a += T.av * dt;
-  // into the bike's frame (rider group: at the bike, turned by its yaw only)
-  const dx = T.p.x - bike.p.x, dz = T.p.z - bike.p.z, c = Math.cos(bike.yaw), s = Math.sin(bike.yaw);
-  T.local = { x: dx * c - dz * s, y: T.p.y - bike.p.y, z: dx * s + dz * c, a: T.a };
+  tumble.step(world, dt); thuds(tumble, 1);
 }
+// where a body or a bike comes down it knocks up dust, and is heard (near: 1 for you, less for a friend further off)
+function thuds(fall, near) { for (const k of fall.heard()) { dust.emit(k.x, k.y, k.z, Math.min(10, Math.round(k.speed * 1.6)), 1.1, 0.6); if (near > 0.05) sound.thud(k.speed * near, k.bike); } }
 // the rider's pose beyond the bike's attitude: suspension travel, the front wheel's real steering angle,
 // pumping, standing to sprint and looking into the turn (also recorded for replays)
 const pose = { suspF: 0, suspR: 0, steerAngle: 0, stance: 0.4, look: 0, stand: 0, absorb: 0, absorbV: 0 };
@@ -1856,7 +1844,7 @@ const together = new Together({
   // onto the same chair as a friend who is riding up (seat: src/lifts.js hail)
   joinLift: (seat) => { const l = ride && ride.lifts && ride.lifts.find((x) => x.id === seat.P.id); if (!l || bike.crashed) return false; closeReplay(); offLift(); recorder.cut(true); camInit = true; ride.hold = false; rideLift(l, seat); return true; },
   isOpen: (id) => openPanel === id, togglePanel,
-  dust: (x, y, z, n, size, life) => dust.emit(x, y, z, n, size, life), kick: (x, y, z, fx, fz, o, dt) => dust.ride(x, y, z, fx, fz, footing(x, z, o), dt), fwdLean: () => inp.lean,
+  dust: (x, y, z, n, size, life) => dust.emit(x, y, z, n, size, life), thuds, kick: (x, y, z, fx, fz, o, dt) => dust.ride(x, y, z, fx, fz, footing(x, z, o), dt), fwdLean: () => inp.lean,
   mark: (id, x, z, yaw, skid) => { const f = forwardOf(yaw), s = world.surface(x, z); if (s.onTrail || skid > 0.3) tracks.lay(x - f.x * 0.6, z - f.z * 0.6, (px, pz) => world.height(px, pz), skid, undefined, id); else tracks.lift(id); }, unmark: (id) => tracks.lift(id),
   input: () => inp, camReset: () => { camInit = true; },
   ...(PORTAL ? { link: (q) => gameLink(q), onCrew: (code) => portalSdk.room(code) } : {}),
@@ -1886,4 +1874,4 @@ if (!qs.get('at') && PORTAL && PORTAL.land) {
   if (Number.isFinite(lat) && Number.isFinite(lon)) startRide({ ...(f || {}), name: qs.get('n') || (f && f.name) || 'Trails', lat, lon, trail: qs.get('t') || undefined, challenge, crew: (qs.get('crew') || '').toUpperCase() || undefined, daily: /^\d{4}-\d\d-\d\d$/.test(qs.get('d') || '') ? qs.get('d') : undefined });
   else showPicker();
 } else showPicker();
-window.__dirtline = { dust, strew, groundShade, wildlife, castShade, get frameNow() { return lastFrame; }, screenRatio: () => Math.min(devicePixelRatio || 1, Q.dpr * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; QN = effectiveQuality(q, DEV, settings.autoCap); Q = QUALITY[QN]; resize(); }, get quality() { return QN; }, dev: DEV, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage, peakLabels, tshade, treeShade, understory, birds, scaler };
+window.__dirtline = { get tumble() { return tumble; }, dust, strew, groundShade, wildlife, castShade, get frameNow() { return lastFrame; }, screenRatio: () => Math.min(devicePixelRatio || 1, Q.dpr * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; QN = effectiveQuality(q, DEV, settings.autoCap); Q = QUALITY[QN]; resize(); }, get quality() { return QN; }, dev: DEV, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage, peakLabels, tshade, treeShade, understory, birds, scaler };

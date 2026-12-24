@@ -7,7 +7,8 @@ import { Crew, REACTIONS, SAYINGS, DRAW_M, MAX_SHOWN, makeInvite, cleanInvite, v
 import { LocalTransport, SupabaseTransport } from './net/transport.js';
 import { supabaseClient } from './net/client.js';
 import { SUPABASE_URL, deviceId } from './online.js';
-import { buildRider, disposeRider, poseRider } from './model.js';
+import { buildRider, disposeRider, poseRider, jointsOf, poseFallen } from './model.js';
+import { Fall } from './fall.js';
 import { hang, HANG } from './lifts.js';
 import { Airborne } from './airpose.js';
 import { Legs, Pedalling, lookIn } from './legs.js';
@@ -18,6 +19,7 @@ import { FIND, bearing, outOfView, lost, layOut } from './finder.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const FALL_M = 120;       // a friend's crash is worked out joint by joint within this
 const MARK_M = 60;        // tyre tracks of other riders are laid within this
 const TAG_M = 450;        // name tags out to here (a crew's: as far as they are drawn)
 
@@ -167,6 +169,9 @@ export class Together {
       // on a lift: on a chair of the one that stands here, their bike hung beside it
       const seat = s.lift && world && world.liftLines ? world.liftLines.hail(r.id, r.x, r.z, () => this.h.look(r).jersey, (s.lag || 0) / 1000) : null, o = seat && seat.o;
       if (o) { r.seat = seat; r.x = o.x; r.z = o.z; r.d = Math.hypot(r.x - bike.p.x, r.z - bike.p.z); s.y = o.y - HANG; s.yaw = Math.atan2(-o.dx, -o.dz); s.pitch = s.lean = 0; m.userData.fit = 0; }
+      // a crash near enough to see: they fall over your own ground, from the pose they were last seen in (src/fall.js)
+      const u = m.userData;
+      if (!s.crashed) { u.fall = null; u.ran = s.speed; } else if (!u.fall && u.posed && !u.wasCrash && world && r.d < FALL_M) { const v = Math.max(u.ran || 0, s.speed); u.fall = new Fall(jointsOf(m), { x: -Math.sin(s.yaw) * v, y: 0, z: -Math.cos(s.yaw) * v }, s.lean < 0 ? -1 : 1); }
       m.position.set(r.x, s.y, r.z);
       m.rotation.order = 'YXZ';
       // the same pose the local rider gets: crash tumble, steering, suspension, body fore/aft
@@ -175,6 +180,8 @@ export class Together {
       sp.wheel += (s.speed / 0.36) * dt;
       const pedal = sp.eye.see(dt, s.speed, s.pitch || 0, !s.air && !s.lift), crank = sp.legs.step(dt, { pedal, speed: s.speed, lean: s.lean || 0, grounded: !s.air, crashed: !!s.crashed }), fly = sp.fly.step(dt, !!s.air && !s.lift && !s.crashed, s.pitch || 0, s.lean || 0);
       poseRider(m, { wheel: sp.wheel, crank, crouch: s.crouch, steer: s.steer, susp: s.susp, crashed: s.crashed, spin: s.spin, fwdLean: s.fwd, wind: s.speed, lean: s.crashed ? 0 : s.lean || 0, look: s.air || s.crashed ? 0 : lookIn(s.speed, s.lean || 0), air: fly.k, airRef: fly.ref, airRoll: fly.roll });
+      if (u.fall) { u.fall.step(world, dt); poseFallen(m, u.fall.p, u.fall.o, u.fall.t, sp.wheel); if (this.h.thuds) this.h.thuds(u.fall, Math.max(0, 1 - r.d / 60)); }
+      u.posed = true;
       if (o) hang(m.userData, seat.P.kind, seat.seat);
       this.dirt(m, r, s, dt);
       // name tag
