@@ -1,5 +1,6 @@
 // The streamed world: terrain tiles (heights, imagery, trees, trail ribbons, jumps) around the rider,
 // a low-detail backdrop of the surrounding mountains, and lifts. Physics queries go through here too.
+import { seasonFall, setFall } from './autumn.js';
 import { thinRun, atFeet, DRESS, rectDist, chunkRects, featureGrid, featureCells, cutHole } from './lod.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { tileAt, tilesAround, pxToLat, pxToLon, lonToPx, latToPx, tileKey, hashStr } from './geo.js';
@@ -322,7 +323,7 @@ export function treeMaterial(edge = null, smooth = false) {
         #include <opaque_fragment>`);
     leafLight(sh);
   };
-  m.customProgramCacheKey = () => (edge ? 'dirtline-tree13-edge' : 'dirtline-tree13');
+  m.customProgramCacheKey = () => (edge ? 'dirtline-tree14-edge' : 'dirtline-tree14');
   return m;
 }
 
@@ -504,7 +505,7 @@ export function trailMaterial() {
 
 // ---------- the world ----------
 export class World {
-  constructor(scene, frame, loader, { quality = QUALITY.medium, imagery = 'esri', maxAniso = 8, baked = null } = {}) {
+  constructor(scene, frame, loader, { quality = QUALITY.medium, imagery = 'esri', season = 'summer', maxAniso = 8, baked = null } = {}) {
     this.scene = scene; this.frame = frame; this.loader = loader; this.q = quality; this.imagery = IMAGERY[imagery] || IMAGERY.esri;
     this.baked = this.imagery.baked ? baked || [] : null;   // baked spot photos (src/baked.js) instead of tile URLs
     this.maxAniso = maxAniso;
@@ -523,7 +524,7 @@ export class World {
     this.farHole = { value: new THREE.Vector4(1, 1, -1, -1) };
     this.center = null; this.disposed = false; SOIL_U.value.fill(1); earthHue(0, EARTH_U.value); STONE_MAP.value = rockTexture(); unseen([]);
     this.woods = frame ? regionAt(frame.lat0, frame.lon0) : null;   // which woods grow here
-    this.kin = frame ? kinAt(frame.lat0, frame.lon0) : 'maple'; KIN_U.uBirch.value = frame ? birchAt(frame.lat0, frame.lon0) : 0; CONIFER.broad = this.kin; setBlooms(frame ? bloomsAt(frame.lat0, frame.lon0) : []);
+    this.kin = frame ? kinAt(frame.lat0, frame.lon0) : 'maple'; KIN_U.uBirch.value = frame ? birchAt(frame.lat0, frame.lon0) : 0; CONIFER.broad = this.kin; this.fall = frame ? seasonFall(season, frame.lat0, frame.lon0) : null; setFall(this.fall); setBlooms(frame && !this.fall ? bloomsAt(frame.lat0, frame.lon0) : []);
     this.treeMat = treeMaterial(null, !!quality.post);
     this.ribbonMat = trailMaterial();
     this.featMat = wettenAs(jumpMaterial(), 'wood'); this.woodMat = wettenAs(bridgeMaterial(), 'wood');
@@ -1018,11 +1019,11 @@ export class World {
     const n = 2 ** (zi - z);
     if (this.baked) {
       const { cuts } = cutsFor(this.baked, tileBox(z, tx, ty), size);
-      return cuts.length ? { baked: cuts, n, size, at: [z, tx, ty] } : null;
+      return cuts.length ? { baked: cuts, n, size, at: [z, tx, ty], fall: this.fall && this.fall.id } : null;
     }
     const urls = [];
     for (let dy = 0; dy < n; dy++) for (let dx = 0; dx < n; dx++) urls.push([tileUrl(this.imagery.url, zi, tx * n + dx, ty * n + dy), dx, dy]);
-    return { urls, n, size, at: [z, tx, ty] };
+    return { urls, n, size, at: [z, tx, ty], fall: this.fall && this.fall.id };
   }
   // woods can stand leafless in the photo here (src/woods.js): the worker asks the map where they are. Not for the coarse
   // tiles far off: there it is only a hill's colour

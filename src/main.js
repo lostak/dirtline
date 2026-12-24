@@ -110,7 +110,7 @@ if (PORTAL) { await portalUp.catch(() => false); portalSdk.mirror(localStorage);
 const DEV = { touch: isTouch, memory: navigator.deviceMemory, cores: navigator.hardwareConcurrency, screenMin: Math.min(screen.width, screen.height), renderer: '' };
 // a first ride on this device: a kit of their own, kept for next time
 if (!localStorage.getItem('dirtline:settings')) localStorage.setItem('dirtline:settings', JSON.stringify(starterKit()));
-const settings = Object.assign({ frame: 'orange', jersey: 'blue', quality: 'auto', assist: '1', autoLevel: '1', units: /US|LR|MM/.test(navigator.language || '') ? 'imperial' : 'metric', imagery: 'esri', sound: '1', rumble: '1', fps: '0', tutDone: '', online: '1', rider: '', light: 'day', cam: 'mid', peaks: '1', helmet: 'white', rims: 'alloy' },
+const settings = Object.assign({ frame: 'orange', jersey: 'blue', quality: 'auto', assist: '1', autoLevel: '1', units: /US|LR|MM/.test(navigator.language || '') ? 'imperial' : 'metric', imagery: 'esri', sound: '1', rumble: '1', fps: '0', tutDone: '', online: '1', rider: '', light: 'day', season: 'live', cam: 'mid', peaks: '1', helmet: 'white', rims: 'alloy' },
   migrateQuality(JSON.parse(localStorage.getItem('dirtline:settings') || '{}'), DEV));
 let riderRenamed = false;   // the player typed a name this session
 const namedBefore = !!settings.rider && NAME_RE.test(settings.rider);
@@ -447,7 +447,7 @@ async function startRide(p) {
   hazeNow = HAZE_EDGE; setHazeEdge(HAZE_EDGE); setHazeBase(null); mistFloor = null; mistWant = null; mistT = 0;   // a new place starts with the near haze until its far view is in
   const baked = bakedIdx ? bakedList(await bakedIdx, IMAGERY[settings.imagery].baked) : null;
   if (baked) { const c = creditsAt(baked, p.lat, p.lon, 64000); if (c.length) $('creditOpen').textContent = `Imagery: ${c.map((a) => a.replace(/^Imagery:\s*/, '')).join('; ')}`; }
-  world = new World(S.scene, frame, loader, { quality: Q, imagery: settings.imagery, maxAniso: S.renderer.capabilities.getMaxAnisotropy(), baked });
+  world = new World(S.scene, frame, loader, { quality: Q, imagery: settings.imagery, season: settings.season, maxAniso: S.renderer.capabilities.getMaxAnisotropy(), baked });
   world.dressBudget = 12;   // nothing to keep smooth behind the loading screen
   autoGuard.reset();
   grass.setQuality(QN); grass.reset(); understory.setQuality(QN, !!Q.post); understory.reset(); scrub.setQuality(QN); scrub.reset(); groundShade.setQuality(QN); groundShade.reset(); wildlife.setQuality(QN); wildlife.reset(); crowd.setQuality(QN); crowd.reset(); locals.reset(); strew.setQuality(QN, !!Q.post); strew.reset(); eye.reset(); tracks.reset(); recorder.reset();
@@ -752,6 +752,7 @@ document.querySelectorAll('[data-set]').forEach((seg) => seg.addEventListener('c
   if (k === 'light') { live.wx = null; live.wxFor = ''; setLight(ride && ride.place, true); }
   if (k === 'quality') { if (settings.quality !== 'auto') delete settings.autoCap; saveSettings(); QN = effectiveQuality(settings.quality, DEV, settings.autoCap); Q = QUALITY[QN]; resetSharp(); resize(); S.setShadows(Q.shadows); toast('Graphics change applies to the next place you ride.'); }
   if (k === 'imagery') toast('Imagery change applies to the next place you ride.');
+  if (k === 'season') toast('Season change applies to the next place you ride.');
   if (k === 'sound') sound.wake(soundWanted());
   if (k === 'online') together.setOnline();
 }));

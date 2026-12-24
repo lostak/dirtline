@@ -2,6 +2,7 @@
 // and past them a desert was bare, smooth ground: seen edge-on from the saddle a photo is one flat colour, and what makes a
 // steppe is the shrubs dotting it as far as you can see. The same shrubs stand here, on the same spots, as small leafy
 // outlines turned to the camera: each comes up as the full one goes down. One draw call; light and haze at the corners.
+import { FALL, turnedAt, turnLeaf } from './autumn.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { Understory, UNDER, plantUnder, sageColor, shrubColor, habitOf } from './understory.js';
 import { inView, viewOf, TURN } from './grass.js';
@@ -58,7 +59,7 @@ export function scrubChunk(w, ci, cj, S) {
   for (let i = 0; i < n; i++) {
     const j = order[i], [x, y, z, sc, yaw, t] = shrubs.subarray(j * 6, j * 6 + 6); if (t >= 1) sageColor(t % 1, c); else shrubColor(t, c);
     // (its own shape and flowers, as the full one has them)
-    const [, wide, high] = t >= 1 ? [0, 1, 1] : habitOf(yaw, x, z), size = sc * high, b = t >= 1 ? -1 : bloomAt(x, z), B = b < 0 ? null : (b ? BLOOM.B : BLOOM.A).value, k = B ? BLOOM.FAR : 0, own = (v, j) => LEAVES[j] * c[j] * (1 - k) + v * 0.6 * k;
+    const [, wide, high] = t >= 1 ? [0, 1, 1] : habitOf(yaw, x, z), size = sc * high, b = t >= 1 ? -1 : bloomAt(x, z), B = b < 0 ? null : (b ? BLOOM.B : BLOOM.A).value, k = B ? BLOOM.FAR : 0, leaf = turnLeaf(LEAVES.map((v, j) => v * c[j]), t >= 1 || high > wide * FALL.UPRIGHT ? null : turnedAt(x, z, true)), own = (v, j) => leaf[j] * (1 - k) + v * 0.6 * k;
     at.set([x, y - 0.08, z, i < far ? -size : size], i * 4); look.set([own(B ? B[0] : 0, 0), own(B ? B[1] : 0, 1), own(B ? B[2] : 0, 2), (yaw > Math.PI ? 1 : -1) * wide / high], i * 4);
   }
   return { at, look, n, far, incomplete, mx: (ci + 0.5) * CHUNK, mz: (cj + 0.5) * CHUNK };
