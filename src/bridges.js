@@ -6,6 +6,7 @@
 // planBridges / deck geometry are pure (tested); Bridges wires them to three.js.
 import * as THREE from '../vendor/three.module.min.js';
 import { wettenAs } from './rain.js';
+import { ballOf, castNear } from './nearcast.js';
 
 export const BRIDGE = {
   MIN_CREEK: 2,          // m: narrower waterways (ditches, drains) run through a culvert
@@ -17,7 +18,7 @@ export const BRIDGE = {
   RAIL_LEN: 6,           // m: bridges this long (and river bridges) get handrails
   PLANK: 0.16, GAP: 0.025,
   MERGE: 6,              // m: crossings this close (two trails on one line, a wiggling creek) share a bridge
-  CELL: 16,
+  CELL: 16, JOIN: 400,
 };
 const SKIP = new Set(['run', 'aerialway', 'lift']);
 const ck = (cx, cz) => cx * 73856093 ^ cz * 19349663;
@@ -121,7 +122,7 @@ const local = (b, x, z) => {
 };
 
 export class Bridges {
-  constructor(root) { this.root = root; this.list = []; this.grid = new Map(); this.mesh = null; this.dirty = false; this.pending = 0; }
+  constructor(root) { this.root = root; this.list = []; this.grid = new Map(); this.meshes = new Map(); this.dirty = false; this.pending = 0; }
   set(list) {
     this.drop(); this.list = list; this.grid = new Map(); this.dirty = list.length > 0; this.pending = list.length;
     const C = BRIDGE.CELL, R = BRIDGE.RAMP + 1;
@@ -180,17 +181,22 @@ export class Bridges {
   touch() { if (this.pending > 0) this.dirty = true; }
   // the ground in these boxes [x0, x1, z0, z1] has changed: bridges there are set down again
   redo(boxes) { for (const b of this.list) if (boxes.some((o) => Math.max(b.x0, b.x1) > o[0] && Math.min(b.x0, b.x1) < o[1] && Math.max(b.z0, b.z1) > o[2] && Math.min(b.z0, b.z1) < o[3])) { b.geo = null; b.ya = null; this.dirty = true; } }
+  // One mesh for each square of BRIDGE.JOIN metres, so that what is behind the rider or far down the hill is not drawn; a square
+  // whose bridges are the same as before keeps its mesh.
   join() {
-    let n = 0; for (const b of this.list) if (b.geo) n += b.geo.pos.length;
-    const all = {}; for (const k of ['pos', 'col', 'nrm', 'wood']) all[k] = new Float32Array(n);
-    let o = 0; for (const b of this.list) if (b.geo) { for (const k in all) all[k].set(b.geo[k], o); o += b.geo.pos.length; }
-    this.drop();
-    if (!n) return;
-    this.mesh = new THREE.Mesh(timberMesh(all), this.mat ||= wettenAs(bridgeMaterial(), 'wood'));
-    this.mesh.name = 'bridges'; this.mesh.castShadow = true; this.mesh.receiveShadow = true;
-    this.root.add(this.mesh);
+    const at = new Map();
+    for (const b of this.list) if (b.geo) { const k = ck(Math.floor((b.x0 + b.x1) / 2 / BRIDGE.JOIN), Math.floor((b.z0 + b.z1) / 2 / BRIDGE.JOIN)); let a = at.get(k); if (!a) at.set(k, (a = [])); a.push(b.geo); }
+    for (const [k, m] of this.meshes) { const a = at.get(k); if (a && a.length === m.userData.of.length && a.every((g, i) => g === m.userData.of[i])) at.delete(k); else this.lose(k, m); }
+    for (const [k, of] of at) {
+      const n = of.reduce((s, g) => s + g.pos.length, 0), all = {}, cast = []; for (const f of ['pos', 'col', 'nrm', 'wood']) all[f] = new Float32Array(n);
+      let o = 0; for (const g of of) { for (const f in all) all[f].set(g[f], o); cast.push({ start: o / 3, count: g.pos.length / 3, ...ballOf(g.pos, 0, g.pos.length / 3) }); o += g.pos.length; }
+      const m = castNear(new THREE.Mesh(timberMesh(all), this.mat ||= wettenAs(bridgeMaterial(), 'wood')));
+      m.geometry.userData.parts = cast; m.userData.of = of; m.name = 'bridges'; m.castShadow = true; m.receiveShadow = true;
+      this.meshes.set(k, m); this.root.add(m);
+    }
   }
-  drop() { if (this.mesh) { this.root.remove(this.mesh); this.mesh.geometry.dispose(); this.mesh = null; } }
+  lose(k, m) { this.root.remove(m); m.geometry.dispose(); this.meshes.delete(k); }
+  drop() { for (const [k, m] of this.meshes) this.lose(k, m); }
   dispose() { this.drop(); if (this.mat) this.mat.dispose(); }
 }
 

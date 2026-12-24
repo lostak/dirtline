@@ -2,7 +2,8 @@
 // keep to the screen's beat, back within a few frames where they don't, softer only where that helps.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ResScaler, SHARP, ceilOf } from '../src/perf.js';
+import { ResScaler, SHARP, START, ceilOf, keptScale, startScale } from '../src/perf.js';
+import { ROUND, UPSCALE, cubicWeights } from '../src/post.js';
 import { QUALITY } from '../src/world.js';
 
 // a device: base ms a frame plus px ms at scale 1 for its pixels, shown on the screen's next beat
@@ -62,4 +63,47 @@ test('what a device found too much is remembered for its quality and a week', ()
   const n = { q: 'low', ceil: 1.392, day: 100 };
   assert.equal(ceilOf(n, 'low', 103), 1.392); assert.equal(ceilOf(n, 'medium', 103), Infinity); assert.equal(ceilOf(n, 'low', 100 + SHARP.DAYS), Infinity); assert.equal(ceilOf(undefined, 'low', 1), Infinity); assert.equal(ceilOf(n, 'low', 99), Infinity);
   for (const q of ['low', 'medium']) assert.ok(QUALITY[q].sharp > QUALITY[q].dpr && QUALITY[q].sharp <= 2.2); assert.equal(QUALITY.high.sharp, undefined);
+});
+
+test('a ride on High begins at a picture the device can draw, and climbs to the full one where it can', () => {
+  // phones and screens as they are: CSS size, pixel ratio on High (dpr 2 at most)
+  const phone = startScale(412, 915, 2, true), small = startScale(360, 640, 2, true), pc = startScale(1920, 1080, 1, false), retina = startScale(1512, 982, 2, false), big = startScale(3840, 2160, 1, false);
+  assert.ok(Math.abs(412 * 915 * 4 * phone ** 2 - START.TOUCH * 1e6) < 1); assert.equal(small, 1); assert.equal(pc, 1); assert.ok(retina < 0.6 + 0.01 && retina >= START.LEAST); assert.equal(big, START.LEAST);
+  const s = new ResScaler({ min: 0.5 }); s.reset(Infinity, phone); assert.equal(s.scale, phone);
+  const log = run(s, { base: 4, px: 8 }, 40); assert.equal(s.scale, 1); assert.equal(log.late, 0);
+});
+
+test('a phone that takes 45 ms for High at full size keeps 60 frames a second within three seconds, and stays there', () => {
+  const s = new ResScaler({ min: 0.5 }); s.reset(Infinity, startScale(412, 915, 2, true));
+  run(s, { base: 4, px: 41 }, 3); const settled = s.scale, log = run(s, { base: 4, px: 41 }, 120);
+  assert.ok(settled < 0.6 && settled >= 0.5, `at ${settled}`); assert.ok(log.late / log.frames < 0.02, `${log.late} late of ${log.frames}`);
+});
+
+test('an ordinary computer with one pixel to the CSS pixel can go softer too, and half-late frames are slow frames', () => {
+  const s = new ResScaler({ min: 0.5 }); let k = 0; for (let i = 0; i < 400 && s.scale === 1; i++) s.sample(k++ % 3 ? 1000 / 60 : 2000 / 60);   // every third frame late: 22 ms on average
+  assert.ok(s.scale < 1, 'steps down'); assert.ok(k < 200, `after ${k} frames`);
+});
+
+test('where a ride settled is where the next begins, for a week and that quality, never at the very floor', () => {
+  const n = { q: 'high', scale: 0.72, day: 50 };
+  assert.equal(keptScale(n, 'high', 52), 0.72); assert.equal(keptScale(n, 'medium', 52), 0); assert.equal(keptScale(n, 'high', 57), 0); assert.equal(keptScale(undefined, 'high', 52), 0); assert.equal(keptScale({ ...n, scale: 0.5 }, 'high', 50), START.LEAST);
+  // held at 30 by the phone and begun softer: found out all the same, and full again
+  const s = new ResScaler({ min: 0.5 }); s.reset(Infinity, START.LEAST); run(s, { base: 3, px: 4, beat: 1000 / 30 }, 30); assert.equal(s.scale, 1); assert.ok(s.futile);
+});
+
+test('the sharpened upscale: weights add up, a pixel on a pixel is that pixel, a slope stays a slope, and the shader has the same numbers', async () => {
+  for (let f = 0; f < 1; f += 0.05) {
+    const w = cubicWeights(f); assert.ok(Math.abs(w[0] + w[1] + w[2] + w[3] - 1) < 1e-12);
+    const back = cubicWeights(1 - f); for (let k = 0; k < 4; k++) assert.ok(Math.abs(w[k] - back[3 - k]) < 1e-12, 'the same from either side');
+  }
+  assert.deepEqual(cubicWeights(0).map((x) => +x.toFixed(9) + 0), [0, 1, 0, 0]);
+  assert.ok(cubicWeights(0.5)[1] > cubicWeights(0.5, 0.5)[1] && cubicWeights(0.5)[0] < 0, 'crisper than Catmull-Rom');
+  // the shader's factored forms
+  const a = UPSCALE.TENSION; for (const f of [0.1, 0.37, 0.8]) [f * (-a + f * (2 * a - a * f)), 1 + f * f * (a - 3 + (2 - a) * f), f * (a + f * (3 - 2 * a + (a - 2) * f)), f * f * a * (f - 1)].forEach((x, k) => assert.ok(Math.abs(x - cubicWeights(f)[k]) < 1e-12));
+});
+
+test('what the small picture format cuts off is given back: no colour drifts, blue no more than red', () => {
+  // (one half step over the mean of 1/v for v spread evenly over 1..2, which is where a float's fraction lies)
+  const cut = (v, bits) => { const e = 2 ** Math.floor(Math.log2(v)); return Math.floor(v / e * 2 ** bits) / 2 ** bits * e; };
+  [6, 6, 5].forEach((bits, k) => { let was = 0, now = 0, n = 0; for (let v = 0.0301; v < 4; v *= 1.00137) { was += cut(v, bits) / v - 1; now += cut(v, bits) * ROUND[k] / v - 1; n++; } assert.ok(was / n < -0.004); assert.ok(Math.abs(now / n) < 0.0008, `${bits} bits: ${(now / n).toFixed(5)}`); });
 });

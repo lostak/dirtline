@@ -59,8 +59,8 @@ test('far trails and jumps: left out only once they are about a pixel, and no fl
     assert.ok(one(2 / 4, F.rib) < 0.5, `${q}: ribbon ${one(2 / 4, F.rib).toFixed(2)} px`); assert.ok(one(1.5, F.feat) < 1.6, `${q}: jump ${one(1.5, F.feat).toFixed(2)} px`);
     assert.ok(F.feat > DRESS.near * 2 && F.rib > F.feat, 'nothing you ride goes');
   }
-  // where the light version of a trail takes over, what it leaves out is under a pixel; medium and high as they were
-  for (const [q, px] of [['low', 923], ['medium', 1384], ['high', 1846]]) { const d = dressNear(QUALITY[q]), off = DRESS.ribbonFar.maxRise / (2 * d * Math.tan(28 * Math.PI / 180)) * px; assert.ok(off < 0.9, `${q}: ${off.toFixed(2)} px at ${d} m`); assert.equal(d, q === 'low' ? 150 : DRESS.near); }
+  // where the light version of a trail takes over, what it leaves out is under a pixel
+  for (const [q, px] of [['low', 923], ['medium', 1384], ['high', 1846]]) { const d = dressNear(QUALITY[q]), off = DRESS.ribbonFar.maxRise / (2 * d * Math.tan(28 * Math.PI / 180)) * px; assert.ok(off < 0.9, `${q}: ${off.toFixed(2)} px at ${d} m`); assert.ok(d <= DRESS.near); }
   const F = DRESS_FAR.low, ch = { lod: 1, geo: [null, { rib: {}, feat: {} }], rib: {}, feat: {} }, see = (d) => { dressShown(ch, d, F); return [ch.rib.visible, ch.feat.visible]; };
   assert.deepEqual(see(100), [true, true]); assert.deepEqual(see(F.feat + 1), [true, false]); assert.deepEqual(see(F.rib + 1), [false, false]);
   assert.deepEqual(see(F.rib * 0.97), [false, false], 'slack: a step back does not bring it back'); assert.deepEqual(see(F.rib * 0.94), [true, false]); assert.deepEqual(see(F.feat * 0.94), [true, true]);

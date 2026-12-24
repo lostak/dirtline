@@ -35,7 +35,7 @@ import { BROOK, brookAt, brookPan } from './ambience.js';
 import { describeLanding } from './tricks.js';
 import { Pad, merge as mergeInput, rumbleFor, phoneBuzz } from './pad.js';
 import { Tutorial } from './tutorial.js';
-import { ResScaler, FrameStats, ceilOf } from './perf.js';
+import { ResScaler, startScale, keptScale, FrameStats, ceilOf } from './perf.js';
 import { Post } from './post.js';
 let post = null;
 import { steam, STEAM } from './breath.js';
@@ -164,20 +164,29 @@ function setLight(p, say = false) {
 const moonWord = (k) => (k > 0.94 ? 'full moon' : k > 0.6 ? 'bright moon' : k > 0.35 ? 'half moon' : 'thin moon');
 const rainyOrGrey = (w) => w.code >= 45 || (w.cloud || 0) >= LIVE.CLOUDY[0];
 // ---------- renderer ----------
-const S = createScene($('c'), { antialias: !isTouch });
+// (Medium and High smooth their edges in the post pass's own picture: the screen's needs none)
+const S = createScene($('c'), { antialias: !isTouch && !QUALITY[effectiveQuality(settings.quality, DEV, settings.autoCap)]?.post });
 setLight(null);
 try { const gl = S.renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info'); DEV.renderer = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || ''); } catch { /* no name: an unknown GPU */ }
 // QN: the quality in force (the chosen one, or Auto's pick for this device); Q: its settings
 let QN = effectiveQuality(settings.quality, DEV, settings.autoCap);
 let Q = QUALITY[QN] || QUALITY.medium;
 const autoGuard = new AutoGuard();
-const scaler = new ResScaler({ min: 0.55 });
+const scaler = new ResScaler({ min: 0.5 });
 const today = () => Math.floor(Date.now() / 864e5);
 // a quick phone draws finer than its quality asks for (Q.sharp: up to how many pixels a CSS pixel), never finer than its screen
-const resetSharp = () => { scaler.reset(ceilOf(settings.sharp, QN, today())); scaler.max = Math.max(1, Math.min(devicePixelRatio || 1, Q.sharp || Q.dpr) / Q.dpr); };
+// own: pixels drawn for a CSS pixel at scale 1. With the post pass the screen's canvas keeps its size (most) and the scene is drawn at fewer pixels
+// and sharpened up to it (src/post.js); without it the canvas itself changes size
+const own = () => Math.min(devicePixelRatio || 1, Q.dpr), most = () => Math.min(devicePixelRatio || 1, Q.sharp || Q.dpr);
+// how many pixels a CSS pixel the scene is drawn at in this frame
+const drawnAt = () => (replay && replay.shoot ? photoScale(innerWidth, innerHeight, devicePixelRatio) : Math.min(most(), own() * scaler.scale));
+const resetSharp = () => { scaler.min = Q.post ? 0.5 : 0.55; scaler.max = Math.max(1, most() / own()); scaler.reset(ceilOf(settings.sharp, QN, today()), Q.post ? keptScale(settings.res, QN, today()) || startScale(innerWidth, innerHeight, own(), isTouch) : 1); };
+// what this device settled on is where its next ride begins
+// (unless the picture's size turned out not to be what's slow)
+const keepRes = () => { const scale = Math.min(1, scaler.scale); if (!Q.post) return; if (scaler.futile) delete settings.res; else settings.res = { q: QN, scale, day: today() }; saveSettings(); };
 scaler.onCeil = (ceil) => { settings.sharp = { q: QN, ceil, day: today() }; saveSettings(); };
 resetSharp();
-const resize = () => S.resize(Q.dpr * scaler.scale);
+const resize = () => S.resize(Q.post ? most() : own() * scaler.scale);
 addEventListener('resize', () => { resize(); globe && globe.resize(); });
 resize();
 S.setShadows(Q.shadows);
@@ -206,7 +215,7 @@ const headlamp = new Headlamp();   // the rider's helmet lamp after dark (src/ni
 const tracks = new Tracks(S.scene);
 const rain = new Rain(S.scene, RAIN.N.high), drips = new Drips(S.scene), leafFall = new LeafFall(S.scene), looking = new THREE.Vector3();
 const birds = new Birds(S.scene);
-const lineSize = new THREE.Vector2(), birdLight = { sun: S.sun, hemi: S.hemi, fog: S.scene.fog, sunDir: S.sunDir, camera: S.camera, height: innerHeight };
+const birdLight = { sun: S.sun, hemi: S.hemi, fog: S.scene.fog, sunDir: S.sunDir, camera: S.camera, height: innerHeight };
 const grass = new Grass(S.scene);
 const understory = new Understory(S.scene);   // ferns and shrubs on the forest floor and beside the trails
 const strew = new Strew(S.scene);             // sticks, leaves and small plants on the forest floor
@@ -1547,7 +1556,7 @@ function blendOut() {
 let photoFrame = false;   // the frame after a photo carries the photo's own (2x) render: not a slow GPU
 let brook = null, brookT = 0;   // the creek you hear (src/ambience.js), looked for a few times a second
 function frameBody(now, ms, dt) {
-  const s = photoFrame ? null : scaler.sample(ms); if (s) resize();
+  const s = photoFrame ? null : scaler.sample(ms); if (s) { if (!Q.post) resize(); keepRes(); }
   // Auto's safety net: smooth beats pretty. Frames slow even at the scaler's floor: a step down from the next ride
   // (not for a screen that is merely held at 30 frames a second: neither the pixels nor the processor are what's slow)
   if (!photoFrame && !replay && settings.quality === 'auto' && QN !== 'low' && autoGuard.sample(scaler.futile && stats.cpuMs() < 12 ? 16.7 : ms, scaler.scale <= scaler.min || scaler.futile)) {
@@ -1599,7 +1608,7 @@ function frameBody(now, ms, dt) {
   treeShade.on = !!Q.shade; treeShade.update(world, at.x, at.z, S.sunDir, QN);   // trees' shadows and the forest's shade
   measureRoutes();
   world.animate(dt);
-  birdLight.height = innerHeight; LINE_PX.value = S.renderer.getDrawingBufferSize(lineSize).y;
+  birdLight.height = innerHeight; S.ratio = drawnAt(); LINE_PX.value = innerHeight * S.ratio;
   birds.update(dt, at, (x, z) => world.shadeHeight(x, z), QN, S.light, birdLight);   // a little life in the sky
   wildlife.update(dt, world, at, together.local, S.camera);
   for (const r of together.local) aloft.set(r.id, r.s.air && !r.s.lift ? (aloft.get(r.id) || 0) + dt : 0);
@@ -1659,6 +1668,7 @@ function frameBody(now, ms, dt) {
       // speed blur from ~40 km/h, full by ~85 km/h; none in replays' slow motion or photos
       const want = replay || still || !bike || bike.crashed ? 0 : clamp((bike.speed - 11) / 13, 0, 1) * 0.7;
       post.blur += (want - post.blur) * Math.min(1, dt * 4);
+      post.scale = shooting ? 1 : drawnAt() / most();
       post.render(S.scene, S.camera, S.sunDir, (t) => S.draw(t, world && world.farRoot));
     }
     else S.draw(null, world && world.farRoot);
@@ -1981,4 +1991,4 @@ if (!qs.get('at') && PORTAL && PORTAL.land) {
   if (Number.isFinite(lat) && Number.isFinite(lon)) startRide({ ...(f || {}), name: qs.get('n') || (f && f.name) || 'Trails', lat, lon, trail: qs.get('t') || (f && f.trail) || undefined, challenge, crew: (qs.get('crew') || '').toUpperCase() || undefined, daily: /^\d{4}-\d\d-\d\d$/.test(qs.get('d') || '') ? qs.get('d') : undefined });
   else showPicker();
 } else showPicker();
-window.__dirtline = { tmap, paused, get tumble() { return tumble; }, dust, strew, groundShade, wildlife, crowd, locals, castShade, get frameNow() { return lastFrame; }, screenRatio: () => Math.min(devicePixelRatio || 1, Q.dpr * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; QN = effectiveQuality(q, DEV, settings.autoCap); Q = QUALITY[QN]; resize(); }, get quality() { return QN; }, dev: DEV, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage, peakLabels, tshade, treeShade, understory, birds, scaler };
+window.__dirtline = { get post() { return post; }, drawScene: (t) => S.draw(t, world && world.farRoot), stage: S, tmap, paused, get tumble() { return tumble; }, dust, strew, groundShade, wildlife, crowd, locals, castShade, get frameNow() { return lastFrame; }, screenRatio: () => (Q.post ? most() : own() * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; QN = effectiveQuality(q, DEV, settings.autoCap); Q = QUALITY[QN]; resize(); }, get quality() { return QN; }, dev: DEV, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage, peakLabels, tshade, treeShade, understory, birds, scaler };
