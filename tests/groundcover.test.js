@@ -80,6 +80,11 @@ test('meadow and forest floor: greener and no paler near the rider, brown under 
   assert.equal(litterShare(1), 0); assert.equal(litterShare(LITTER.FROM), 0);
   assert.ok(Math.abs(litterShare(LITTER.FULL) - LITTER.K) < 1e-12 && Math.abs(litterShare(0) - LITTER.K) < 1e-12);
   for (let s = 0; s < 1; s += 0.05) assert.ok(litterShare(s) >= litterShare(s + 0.05));
+  // between the trees, no crown overhead: the more trees round about the more litter, in patches; none out in a meadow
+  assert.equal(litterShare(1, 0, 1), 0); assert.equal(litterShare(1, 0.02, 0.5), 0); assert.ok(Math.abs(litterShare(1, 0.6) - LITTER.K) < 1e-12);
+  for (let w = 0; w < 1; w += 0.05) assert.ok(litterShare(1, w + 0.05) >= litterShare(1, w) && litterShare(0.8, w) >= litterShare(1, w));
+  assert.ok(litterShare(1, 0.27, 0.8) > litterShare(1, 0.27, 0.2) + 0.2);
+  assert.ok(LITTER_K.includes(`${LITTER.K.toFixed(2)} * smoothstep(${LITTER.WOODS.map((v) => v.toFixed(2)).join(', ')}, tsWoods + (dn - 0.5) * ${LITTER.PATCH.toFixed(2)})`));
   assert.ok(LITTER_K.includes(`gcTree = treeShade(vWorldP)`) && LITTER_K.includes(`${LITTER.K.toFixed(2)} * smoothstep(${LITTER.FROM.toFixed(2)}, ${LITTER.FULL.toFixed(2)}, gcTree.y)`));
   // the light loop reuses that look-up (once a pixel, not twice), and both of its uses are still there
   await import('../src/treeshade.js').then((m) => (m.installTreeShade ? import('../src/scene.js') : null));

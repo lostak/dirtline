@@ -7,7 +7,9 @@ export const WAY = {
   R: 5, WOODS: [0.16, 0.55],       // tree cover round the trail (mean over a ring this wide, m): from open .. in the woods
   // how stony by difficulty (src/trails.js DIFF): an easy trail is groomed, a pro line is shaped by machine, a hard one is left as it is
   STONY: { '-1': 0.8, 0: 0.4, 1: 0.65, 2: 1, 3: 1, 4: 0.5 }, TRACK: 1,
-  LOAM: { TINT: [0.78, 0.7, 0.62], STONES: 0.8 },                         // the woods' dirt against the open one, and how many stones it swallows
+  // the woods' dirt against the open one, how many stones it swallows, and how much more its crumbs stand out: there is no sun
+  // on it to draw them, and without them shaded dirt is a dark smear under the wheels
+  LOAM: { TINT: [0.98, 0.87, 0.75], STONES: 0.5, CRUMB: 0.9, LINE: 0.5 },
   NEEDLES: { LAY: [0.42, 0.72], K: 0.62, HUE: [1.95, 1.4, 0.82], EDGE: 0.42, LINE: 0.5 },   // where they lie: more at the edge, swept off the line
   SAND: { LAY: [0.46, 0.64], K: 0.85, LIGHT: 0.2, RIPPLE: 0.05 },
 };
@@ -24,7 +26,7 @@ export const stony = (tr) => (tr.kind === 'track' ? WAY.TRACK : WAY.STONY[tr.dif
 
 const f = (v) => v.toFixed(3), v3 = (a) => `vec3(${a.map(f).join(', ')})`;
 // before the grain is laid on: needs edge, line, near, turfy, e1, e2 and the three noises the trail has anyway (`wander`: 9 m along
-// it, `blotch`: a metre or so, `ragged`: half that). Noise is what costs here, so this adds none. Sets `left` (stones), `ndl`, `sand`
+// it, `blotch`: a metre or so, `ragged`: half that). Noise is what costs here, so this adds none. Sets `left` (stones), `ndl`, `sand`, `crumb` (how much stronger the grain is)
 export const WAY_LAY = `
           float woodsy = vWay.x;
           float left = clamp(vWay.y * (1.0 - ${f(WAY.LOAM.STONES)} * woodsy) * (0.25 + 1.1 * smoothstep(0.25, 0.75, wander)), 0.0, 1.0);
@@ -34,7 +36,8 @@ export const WAY_LAY = `
           left *= 1.0 - sand;
           e1.g = mix(e1.g, 0.5, e1.a * (1.0 - left)); e2.g = mix(e2.g, 0.5, e2.a * (1.0 - left)); e1.a *= left; e2.a *= left;
           e1.g = mix(e1.g, 0.5, 0.7 * sand); e2.g = mix(e2.g, 0.5, 0.7 * sand);
-          diffuseColor.rgb *= mix(vec3(1.0), ${v3(WAY.LOAM.TINT)}, woodsy);`;
+          diffuseColor.rgb *= mix(vec3(1.0), ${v3(WAY.LOAM.TINT)}, woodsy);
+          float crumb = 1.0 + ${f(WAY.LOAM.CRUMB)} * woodsy * near * (1.0 - ${f(WAY.LOAM.LINE)} * line);`;
 // after it: the needles on top, the sand's own light and its ripples
 export const WAY_TOP = `
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dl) * ${v3(WAY.NEEDLES.HUE)} * mix(1.0, 0.45 + 1.1 * e1.r, near), ndl * mix(0.45, smoothstep(0.38, 0.62, e1.r), near) * ${f(WAY.NEEDLES.K)});

@@ -36,6 +36,7 @@ export const TSH = {
   FLECK_FAR: 40, FLECK_MEAN: 0.13,   // m from the eye the flecks are drawn to, and the share they let through on average
   H_FADE: [2.5, 5],       // m above the ground: the field shades up to here, fading out (crowns and roofs are above it)
   FLECK: 0.6,             // share of a crown's shade a sun fleck takes back
+  WOODS: 2,               // cells of the ground grid the woods are felt over, each way and twice (about 8 m): how deep in them a spot lies
   EDGE: 0.08,             // share of the field's width at its rim over which it fades out
 };
 
@@ -166,6 +167,23 @@ export class OccField {
   }
 }
 
+// How deep in the woods each spot of the ground grid lies: the crowns' cover (the field's sky channel) round it, 0..1. Between
+// the trees no crown hangs overhead, yet the needles and leaves lie there too (src/groundcover.js LITTER).
+export function woodsOf(F, gn, x0, z0, R = TSH.WOODS) {
+  const m = Math.round(TSH.GCELL / F.cell), n = F.n; let a = new Float32Array(gn * gn);
+  for (let j = 0; j < gn; j++) for (let i = 0; i < gn; i++) {   // the mean of the texels round the sample
+    const ci = Math.round((x0 + i * TSH.GCELL - F.x0) / F.cell), cj = Math.round((z0 + j * TSH.GCELL - F.z0) / F.cell); let s = 0, k = 0;
+    for (let q = Math.max(0, cj - m / 2); q < Math.min(n, cj + m / 2); q++) for (let p = Math.max(0, ci - m / 2); p < Math.min(n, ci + m / 2); p++) { s += F.sky[q * n + p]; k++; }
+    a[j * gn + i] = k ? s / k : 0;
+  }
+  for (const [du, dv] of [[1, gn], [gn, 1], [1, gn], [gn, 1]]) {   // a running mean along the rows, along the columns, and again
+    const b = new Float32Array(gn * gn);
+    for (let v = 0; v < gn; v++) { let s = 0, k = 0; for (let u = 0; u < gn + R; u++) { if (u < gn) { s += a[v * dv + u * du]; k++; } if (u > 2 * R) { s -= a[v * dv + (u - 2 * R - 1) * du]; k--; } if (u >= R) b[v * dv + (u - R) * du] = s / k; } }
+    a = b;
+  }
+  return a;
+}
+
 // How much sun and sky reach (x, y, z): [sun 0..1, sky 0..1]. JS twin of the shader's treeShade (no flecks:
 // fleck = 0 gives the crowns' full shade). sunDir: unit toward the sun.
 export function treeShadeAt(f, grid, x, y, z, sunDir, fleck = 0) {
@@ -181,7 +199,7 @@ export function treeShadeAt(f, grid, x, y, z, sunDir, fleck = 0) {
   return [1 - so * (1 - TSH.FLECK * fleck) * k, 1 - TSH.SKY * sk * k];
 }
 
-// ---- the GLSL side: an RG8 occlusion texture (sun, sky) and an R16F ground texture, shared by every material ----
+// ---- the GLSL side: an RG8 occlusion texture (sun, sky) and an RG16F ground texture (height, woods), shared by every material ----
 export const TREE_GLSL = `
 uniform sampler2D tTreeOcc; uniform sampler2D tTreeGround;
 uniform vec4 treeR;     // occ: x0, z0, 1 / width, on (0 / 1)
@@ -190,6 +208,7 @@ uniform vec4 treeS;     // sun run: dx, dz (m of ground per m of height), time (
 float tsHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float tsNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(tsHash(i), tsHash(i + vec2(1.0, 0.0)), f.x), mix(tsHash(i + vec2(0.0, 1.0)), tsHash(i + vec2(1.0, 1.0)), f.x), f.y); }
+float tsWoods = 0.0;    // how deep in the woods the last spot looked up lies (woodsOf)
 // (sun, sky) reaching wp: 1 = open
 vec2 treeShade(vec3 wp) {
   if (treeR.w <= 0.0) return vec2(1.0);
@@ -197,7 +216,8 @@ vec2 treeShade(vec3 wp) {
   float sp = treeS.w;
   if (u.x <= 0.0 || u.y <= 0.0 || u.x >= sp || u.y >= sp) return vec2(1.0);
   float edge = smoothstep(0.0, ${TSH.EDGE.toFixed(3)}, min(min(u.x, u.y), min(sp - u.x, sp - u.y)) / sp);
-  float h = max(wp.y - texture2D(tTreeGround, (wp.xz - treeG.xy) * treeG.z).r - treeG.w, 0.0);
+  vec2 gr = texture2D(tTreeGround, (wp.xz - treeG.xy) * treeG.z).rg; tsWoods = gr.g * edge;
+  float h = max(wp.y - gr.r - treeG.w, 0.0);
   float k = edge * (1.0 - smoothstep(${TSH.H_FADE[0].toFixed(2)}, ${TSH.H_FADE[1].toFixed(2)}, h));
   if (k <= 0.0) return vec2(1.0);
   vec2 g = wp.xz - h * treeS.xy;   // the ground spot whose sun ray passes through this point
@@ -220,7 +240,7 @@ function occTex(n) {
   return t;
 }
 function groundTex(n) {
-  const t = new THREE.DataTexture(new Uint16Array(n * n), n, n, THREE.RedFormat, THREE.HalfFloatType);
+  const t = new THREE.DataTexture(new Uint16Array(n * n * 2), n, n, THREE.RGFormat, THREE.HalfFloatType);
   t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearFilter; t.generateMipmaps = false;
   t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.needsUpdate = true;
   return t;
@@ -312,8 +332,9 @@ export class TreeShade {
       // pack: occlusion to bytes, ground to half floats (relative to base)
       const occ = new Uint8Array(NMAX * NMAX * 2);
       for (let j = 0; j < n; j++) { for (let i = 0, a = j * n, b = j * NMAX; i < n; i++) { occ[2 * (b + i)] = Math.round(F.sun[a + i] * 255); occ[2 * (b + i) + 1] = Math.round(F.sky[a + i] * 255); } if (j % 16 === 15) yield; }
-      const gh = new Uint16Array(GN * GN);
-      for (let j = 0; j < gn; j++) { for (let i = 0; i < gn; i++) gh[j * GN + i] = THREE.DataUtils.toHalfFloat(Math.max(-60000, Math.min(60000, G.h[j * gn + i] - base))); if (j % 32 === 31) yield; }
+      const woods = woodsOf(F, gn, x0, z0); yield;
+      const gh = new Uint16Array(GN * GN * 2);
+      for (let j = 0; j < gn; j++) { for (let i = 0; i < gn; i++) { gh[2 * (j * GN + i)] = THREE.DataUtils.toHalfFloat(Math.max(-60000, Math.min(60000, G.h[j * gn + i] - base))); gh[2 * (j * GN + i) + 1] = THREE.DataUtils.toHalfFloat(woods[j * gn + i]); } if (j % 32 === 31) yield; }
       F.tmp = null; F.touched = null;
       self.pending = { F, G, base, occ, gh, cx: x, cz: z, run, sun: s };
     })();

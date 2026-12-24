@@ -167,7 +167,7 @@ export function groundMaterial(hole, cover = false, sea = null) {
       .replace('#include <lights_fragment_begin>', () => groundLights(THREE.ShaderChunk.lights_fragment_begin))
       .replace('#include <opaque_fragment>', WET_SKY + WET_SHEEN + (sea ? '\nif (atSea) outgoingLight = farSea(normalize(cameraPosition - vWorldP).y, uHorizon, uZenith);\n' : '') + '#include <opaque_fragment>');
   };
-  m.customProgramCacheKey = () => 'dirtline-ground16' + (cover ? '-cover' : '') + (hole ? '-hole' : '') + (sea ? '-sea' + sea.level : '');
+  m.customProgramCacheKey = () => 'dirtline-ground17' + (cover ? '-cover' : '') + (hole ? '-hole' : '') + (sea ? '-sea' + sea.level : '');
   return m;
 }
 
@@ -446,7 +446,7 @@ export function trailMaterial() {
           shade *= 0.88 + 0.24 * blotch;
           // what it is made of here: loam and needles, sand, or stones (src/treadface.js)${WAY_LAY}
           float loose = 1.0 - ${TRAIL_GRAIN.PACKED.toFixed(2)} * line, gv = max(e1.a, e2.a * 0.7) * loose;
-          shade *= 1.0 + ${TRAIL_GRAIN.K.toFixed(2)} * loose * (e1.g + e2.g - 1.0);
+          shade *= 1.0 + ${TRAIL_GRAIN.K.toFixed(2)} * loose * crumb * (e1.g + e2.g - 1.0);
           float dl = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dl) * vec3(${TRAIL_GRAIN.STONE.map((v) => v.toFixed(2)).join(', ')}), gv * 0.6);${WAY_TOP}
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dl) * vec3(${TRAIL_EDGE.STRAW.map((v) => v.toFixed(2)).join(', ')}), smoothstep(0.52, 0.72, e2.r) * rim * near * (0.35 + 0.65 * turfy) * ${TRAIL_EDGE.LITTER.toFixed(2)}) * shade;
@@ -480,7 +480,7 @@ export function trailMaterial() {
         #include <opaque_fragment>`);
     slender(sh, SLENDER.TRAIL);
   };
-  m.customProgramCacheKey = () => 'dirtline-trail10';
+  m.customProgramCacheKey = () => 'dirtline-trail11';
   return m;
 }
 
