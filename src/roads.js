@@ -219,6 +219,12 @@ export class RoadIndex {
         }
     }
   }
+  // every road within margin m of (x, z)
+  near(x, z, margin) {
+    const out = new Set(), C = this.cell; for (let i = Math.floor((x - margin) / C); i <= Math.floor((x + margin) / C); i++) for (let j = Math.floor((z - margin) / C); j <= Math.floor((z + margin) / C); j++) for (const s of this.map.get(ck(i, j)) || []) {
+      if (out.has(s.r)) continue; const dx = s.bx - s.ax, dz = s.bz - s.az, t = Math.max(0, Math.min(1, ((x - s.ax) * dx + (z - s.az) * dz) / (dx * dx + dz * dz || 1))), ex = x - s.ax - dx * t, ez = z - s.az - dz * t, h = s.r.w / 2 + margin; if (ex * ex + ez * ez <= h * h) out.add(s.r);
+    } return [...out];
+  }
   // (skip: a road's own id, to ask about the others)
   // lane: only where one drives (not a car park's bays, not a lift's yard)
   at(x, z, margin = 0, skip = -1, lane = false) {
@@ -281,7 +287,7 @@ export function roadMaterial() {
         // tyres polish two bands in each lane, oil drips between them
         float lane = hw > 2.4 ? abs(a - hw * 0.5) : a, band = 1.0 - smoothstep(0.25, 0.6, abs(lane - 0.75));
         c *= (1.0 + chip * 1.1) * (1.0 + 0.1 * band - 0.1 * (1.0 - smoothstep(0.1, 0.5, lane)));
-        c *= 1.0 - 0.7 * w.g * old;
+        c *= 1.0 - 0.62 * mix(smoothstep(0.3, 0.72, w.g), w.g, smoothstep(0.015, 0.06, fw)) * old;   // (close up a crack is a thin line, not a smudge)
         // paint, chipped where the road is worn
         if (lined > 0.5) {
           float two = yellowK * step(3.9, hw), mid = abs(a - 0.13 * two), cover = clamp(0.15 / (fw * 2.5), 0.0, 1.0);   // far away a 15 cm line is under a pixel: fade it to its coverage instead of sparkling
@@ -320,7 +326,7 @@ export function roadMaterial() {
       }`);
     slender(sh, SLENDER.ROAD);
   };
-  m.customProgramCacheKey = () => 'dl-road-5';
+  m.customProgramCacheKey = () => 'dl-road-6';
   return wettenAs(m, 'asphalt');   // rain: wet asphalt darkens and mirrors the sky
 }
 

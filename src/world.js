@@ -28,11 +28,12 @@ import { placeAt } from './house-style.js';
 import { Street } from './street.js';
 import { tradesFromTile, placeTrades, windOf } from './trades.js';
 import { Eaves } from './eaves.js';
+import { PAVE_U, Pavements } from './pavement.js';
 import { Bases, BASE, TERRACE, planTerraces } from './base.js';
 import { Bridges, planBridges, inTheWay, onRoads, BRIDGE, parts, timberMesh, bridgeMaterial } from './bridges.js';
 import { Lifts, isStation } from './lifts.js';
 import { FirstLook, LOOK } from './firstlook.js';
-import { Roads, roadsFromTile, ROAD_U, yellowLines, growTar } from './roads.js';
+import { ROAD, Roads, roadsFromTile, ROAD_U, yellowLines, growTar } from './roads.js';
 import { tileTemplate } from './osmtiles.js';
 import { decodeTile } from './mvt.js';
 import { loadPeaks, PEAKS } from './peaks.js';
@@ -568,9 +569,15 @@ export class World {
       free: (x, z, w) => { const n = this.index.nearest(x, z, w + 5, (t) => t.kind !== 'run'); if (n && n.dist < n.trail.width / 2 + w + 0.6 || Math.hypot(x, z) < 9 || this.nearLift(x, z, 7) || this.tableNear(x, z, w + 1.7) || this.water.wet(x, z) || this.water.creeks.near(x, z, 1)) return false; for (const [a, b] of [[0, 0], [w, w], [w, -w], [-w, w], [-w, -w]]) if (this.buildings.inside(x + a, z + b)) return false; return true; },
     });
     // the yards at the lifts' feet (src/base.js): room there is where nothing of the map or the trails is
+    // pavements beside the roads in the towns: where no house, other road, trail or water is
+    this.pave = new Pavements(this.root, {
+      house: (x, z) => this.buildings.inside(x, z),
+      roads: this.roads, yard: (x, z) => this.buildings.yard(x, z), ground: (x, z) => (this.terrain.has(x, z) ? this.terrain.ground(x, z) : null),
+      free: (x, z, r) => { const q = this.roads.index.at(x, z, 0.15, r.id); if (q && !q.yard || this.buildings.inside(x, z) || this.water.wet(x, z) || this.water.creeks.near(x, z, 0.5) || Math.hypot(x, z) < 6) return false; const n = this.index.nearest(x, z, 6, (t) => t.kind !== 'run'); return !(n && n.dist < n.trail.width / 2 + 0.5); },
+    });
     this.eaves = new Eaves(this.root, (b) => this.buildings.dress.has(b));   // snow, icicles, lights and smoke on the houses, in winter
     this.bases = new Bases(this.root, {
-      ground: (x, z) => (this.terrain.has(x, z) ? this.terrain.ground(x, z) : null), far: (x, z) => this.shadeHeight(x, z), yard: (id, roads) => { this.roads.yard(id, roads); this.waterEpoch = -1; const f = this.focus, [px, pz] = roads[0].pts[0]; if (f && Math.hypot(px - f.x, pz - f.z) < 160 && this.onWater) this.onWater(); },
+      step: (x, z) => this.pave.at(x, z), ground: (x, z) => (this.terrain.has(x, z) ? this.terrain.ground(x, z) : null), far: (x, z) => this.shadeHeight(x, z), yard: (id, roads) => { this.roads.yard(id, roads); this.waterEpoch = -1; const f = this.focus, [px, pz] = roads[0].pts[0]; if (f && Math.hypot(px - f.x, pz - f.z) < 160 && this.onWater) this.onWater(); },
       free: (x, z, r) => { const n = this.index.nearest(x, z, r + 5, (t) => t.kind !== 'run'); if (n && n.dist < n.trail.width / 2 + r + 0.5 || (this.features && this.features.height(x, z) > 0.02) || this.nearLift(x, z, r + 1) || !this.liftFoot(x, z)) return false; for (const [a, b] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]]) { const q = this.roads.at(x + a, z + b); if ((q && !q.yard) || this.water.wet(x + a, z + b) || this.water.creeks.near(x + a, z + b, 0.3) || this.buildings.inside(x + a, z + b)) return false; } return true; },
     });
     this.terrain.ice = (x, z) => { if (!(WET[3] > ICE.BEARS)) return null; const l = this.water.lakeAt(x, z); return l && l.level + WATER.LIFT; };
@@ -614,7 +621,7 @@ export class World {
   roomAt(x, z) { const n = this.index.nearest(x, z, 6, (t) => t.kind !== 'run'); return n ? Math.min(5, n.dist - n.trail.width / 2) : 5; }
   // on a lake, pond or river (OSM water)
   yardAt(x, z) { const r = this.roads.at(x, z); return !!r && !!r.yard; }
-  wet(x, z) { return this.water.wet(x, z) || this.water.drowned(x, z, this.terrain.ground(x, z)) || this.water.creeks.near(x, z, 0.3) || this.buildings.inside(x, z) || this.roads.on(x, z, 0.5); }
+  wet(x, z) { return this.water.wet(x, z) || this.water.drowned(x, z, this.terrain.ground(x, z)) || this.water.creeks.near(x, z, 0.3) || this.buildings.inside(x, z) || this.roads.on(x, z, 0.5) || this.pave.at(x, z) > 0; }
   // spruce or pine: one kind of conifer a park, by the height at its start (or in the middle of tile t, whose photo came
   // first), settled before a tree is planted
   chooseConifer(t) {
@@ -687,6 +694,7 @@ export class World {
   // rides or walks there is drawn so much higher (top: the ground as it shows), or their wheels were in it to the rims. A knob's depth less: SINK
   seat(x, z) {
     if (this.bridges.on(x, z, 0)) return 0;
+    const r = this.roads.index && this.roads.index.at(x, z), road = Math.max(this.pave.at(x, z), r && !r.bridge ? ROAD.LIFT + (r.rank || 0) : 0); if (road) return road - SEAT.SINK;   // on the tarmac or up on the pavement
     const n = this.index && this.index.nearest(x, z, 4, (t) => t.kind !== 'run' && t.samples), e = n ? Math.min(1, (n.trail.width / 2 + TREAD.SH + SEAT.FADE - n.dist) / SEAT.FADE) : 0, fh = this.terrain.built(x, z);
     if (this.onWood(x, z)) return LADDER.UP - SEAT.SINK;
     return e > 0 ? Math.max(0, this.trailY(x, z, fh) - this.terrain.base(x, z) - fh - SEAT.SINK) * e : 0;
@@ -723,7 +731,7 @@ export class World {
     // re-dress tiles that are already up, and re-mesh them around the new trails
     this.trailsVer = (this.trailsVer || 0) + 1;
     for (const t of this.tiles.values()) if (t.mesh) { this.dressTile(t); this.queueBuild(t); }
-    this.liftLines.clear(); this.bases.clear(); this.setHouses(); if (this.houses && this.buildings.index) this.setTables();
+    this.liftLines.clear(); this.bases.clear(); this.setHouses(); if (this.houses && this.buildings.index) { this.setTables(); this.pave.set(this.buildings.list); }
     this.buildLifts();
     if (this.forest) this.forest.reset();
     if (this.crags) this.crags.reset();
@@ -852,6 +860,7 @@ export class World {
       if (this.disposed) return;
       this.water.set({ polys, lines }); this.houses = untangle(houses); this.setHouses(); ROAD_U.yellow.value = yellowLines(lon) ? 1 : 0; this.roads.set(roads); this.waterEpoch = -1;
       if (trades.length && this.buildings.index) { placeTrades(trades, (x, z) => this.buildings.index.at(x, z), (x, z) => !!this.roads.mapped(x, z, 1)); this.buildings.boards.set(this.buildings.list); this.setTables(); }
+      PAVE_U.slabs.value = yellowLines(lon) || lat < 0 ? 1 : 0; this.pave.set(this.buildings.list);
       if (roads.length) growTar(this.loader);
       this.planCrossings(true);
       // what was planted before the water was known comes out of the lakes
@@ -912,7 +921,7 @@ export class World {
     else if (this.bridges.dirty) this.bridges.build(this.baseOrNull ||= (wx, wz) => (this.terrain.has(wx, wz) ? this.terrain.base(wx, wz) : null), g, BUILD_MS);
     else if (this.roads.dirty) this.roads.build(g, BUILD_MS);
     else this.buildings.dress.update(x, z, 1.5);
-    this.roads.update(x, z); this.street.update(x, z);
+    this.roads.update(x, z); this.street.update(x, z); this.pave.update(x, z); this.pave.tick();
     (this.focus ||= { x: 0, z: 0 }).x = x; this.focus.z = z;
     let ranDress = false;
     const c = tileAt(this.frame, Z, x, z);
@@ -1807,7 +1816,7 @@ export class World {
 
   dispose() {
     this.disposed = true;
-    this.water.dispose(); this.buildings.dispose(); this.bridges.dispose(); this.roads.dispose(); this.street.dispose(); this.bases.dispose(); this.eaves.dispose(); this.liftLines.dispose(); this.signs.dispose();
+    this.water.dispose(); this.buildings.dispose(); this.bridges.dispose(); this.roads.dispose(); this.street.dispose(); this.pave.dispose(); this.bases.dispose(); this.eaves.dispose(); this.liftLines.dispose(); this.signs.dispose();
     if (this.forest) this.forest.dispose();
     if (this.crags) this.crags.dispose();
     if (this.rocks) this.rocks.dispose();

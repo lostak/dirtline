@@ -8,6 +8,7 @@ import { BONES, THIGH, SHIN } from '../src/body.js';
 import { newBike, step, placeBike } from '../src/bike.js';
 import { TestTerrain } from '../src/terrain.js';
 import { TrailIndex, TreadIndex, FeatureIndex } from '../src/trails.js';
+import { ROAD, RoadIndex } from '../src/roads.js';
 import { World, SEAT, RIBBON_LIFT } from '../src/world.js';
 import { ChaseRig } from '../src/camrig.js';
 
@@ -68,7 +69,7 @@ test('the camera stays behind a bike that slides backwards', () => {
 test('wheels stand on the trail as it is drawn: less than 2 cm in it, on every slope, and nothing changes off the trail', () => {
   const line = { id: 'x', kind: 'mtb', width: 1.4, pts: [{ x: 0, z: 0 }, { x: 0, z: -60 }], samples: [{ x: 0, z: 0 }, { x: 0, z: -60 }] };
   for (const askew of [0, 0.3, -0.5]) {
-    const T = new TestTerrain((x, z) => 200 + 0.1 * z + askew * x); T.tread = new TreadIndex([line]); T.features = new FeatureIndex([]); const w = Object.assign(Object.create(World.prototype), { terrain: T, index: new TrailIndex([line]), features: T.features, bridges: { on: () => false } });
+    const T = new TestTerrain((x, z) => 200 + 0.1 * z + askew * x); T.tread = new TreadIndex([line]); T.features = new FeatureIndex([]); const w = Object.assign(Object.create(World.prototype), { terrain: T, index: new TrailIndex([line]), features: T.features, bridges: { on: () => false }, roads: { index: null }, pave: { at: () => 0 } });
     let was = null, deep = 0; for (let x = -4; x <= 4; x += 0.05) {
       const s = w.seat(x, -30), drawn = w.trailY(x, -30, 0), ride = T.height(x, -30); assert.ok(s >= 0 && s < 0.5); near(w.top(x, -30), ride + s, 1e-9);
       if (Math.abs(x) < 0.7 + 1) near(drawn - (ride + s), SEAT.SINK, 1e-9, `at ${x}`); if (Math.abs(x) > 2.2) assert.equal(s, 0); if (was !== null) assert.ok(Math.abs(s - was) < 0.06, 'no step'); was = s; deep = Math.max(deep, s);
@@ -76,5 +77,7 @@ test('wheels stand on the trail as it is drawn: less than 2 cm in it, on every s
     assert.ok(deep >= RIBBON_LIFT - SEAT.SINK - 1e-9, `${deep}`); if (!askew) near(w.seat(0, -30), 0.07 + RIBBON_LIFT + 0.01 - SEAT.SINK, 1e-6, 'the rut, and the dirt over it');
     // a model follows it smoothly, and at once when it is put somewhere
     const st = {}; near(w.sit(st, 0, -30, DT), w.seat(0, -30), 1e-9); const a = st.seat, b = w.sit(st, 4, -30, DT); assert.ok(b > a * 0.7 && b < a); for (let i = 0; i < 60; i++) w.sit(st, 4, -30, DT); near(st.seat, 0, 1e-3);
+    // on a road, and up on the pavement beside it
+    w.roads = { index: new RoadIndex([{ w: 6, rank: 6 * ROAD.RANK, pts: [[-20, -30], [-20, 30]] }]) }; w.pave = { at: (x) => (x < -23 && x > -25 ? 0.25 : 0) }; near(w.seat(-20, 0), ROAD.LIFT + 6 * ROAD.RANK - SEAT.SINK, 1e-9); near(w.seat(-24, 0), 0.25 - SEAT.SINK, 1e-9); assert.equal(w.seat(-26, 0), 0); near(w.top(-24, 0), T.height(-24, 0) + 0.25 - SEAT.SINK, 1e-9);
   }
 });
