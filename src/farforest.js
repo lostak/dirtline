@@ -79,7 +79,8 @@ export function spireMaterial(near) {
       .replace('#include <begin_vertex>', `vec3 transformed = position + across * side * tall + vec3(0.0, top * tall - 1.0, 0.0);
         // its foot follows the hillside, or one corner of a wide stand would hang in the air
         transformed.y += dot(lean.xy / ${LEAN.toFixed(1)}, across.xz) * side * tall;
-        vCard = (vec2(mod(form.z, ${CARD.COLS.toFixed(1)}), floor(form.z / ${CARD.COLS.toFixed(1)})) + vec2(form.w * 0.5 + 0.5, up)) / vec2(${CARD.COLS.toFixed(1)}, ${CARD.ROWS.toFixed(1)});
+        // (not quite to the card's top edge: the feet of the trees on the next row showed there, a dash over every tree)
+        vCard = (vec2(mod(form.z, ${CARD.COLS.toFixed(1)}), floor(form.z / ${CARD.COLS.toFixed(1)})) + vec2(form.w * 0.5 + 0.5, up * ${CARD.HIGH.toFixed(4)})) / vec2(${CARD.COLS.toFixed(1)}, ${CARD.ROWS.toFixed(1)});
         // the photo's colour here, no two trees quite alike (dark between them and lighter at the tips: the card)
         // (a canopy photo is half shadow: up close the leaves' own green shows, so they match the planted trees)
         vec3 crown = photoTrue(pow(tint.rgb, vec3(2.2))); crown.b = min(crown.b, crown.g * ${LEAF.BLUE.toFixed(2)});   // (a crown in blue shade is still a green tree)
@@ -91,6 +92,6 @@ export function spireMaterial(near) {
       .replace('#include <color_fragment>', `vec4 card = texture2D(cardMap, vCard); if (card.a < ${LEAF.CUT.toFixed(2)}) discard;
         diffuseColor.rgb = vSpire * (0.2 + ${LEAF.LIT.toFixed(2)} * card.r);`);
   };
-  m.customProgramCacheKey = () => 'dirtline-spires5';
+  m.customProgramCacheKey = () => 'dirtline-spires6';
   return m;
 }

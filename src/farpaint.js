@@ -4,6 +4,7 @@
 export const CARD = {
   PX: 128, COLS: 4, ROWS: 2,                 // the sheet: one card a cell, first row trees on their own, second row stands
   EDGE: 4,                                  // px of sky round a card, so its neighbours don't bleed in as it shrinks
+  HIGH: 1 - 3 / 128,                       // how far up a cell the drawn card reaches: within that sky
   // cell of the sheet, half width (of the card's height) for each kind: [on its own, a stand]
   spruce: [[0, 0.24], [4, 0.52]], leafy: [[1, 0.46], [5, 0.62]], pine: [[2, 0.2], [6, 0.5]],
 };

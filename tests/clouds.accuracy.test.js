@@ -47,6 +47,11 @@ test('clouds: no seam where the strip meets itself, none at its upper end, and a
   }
 });
 
+test('clouds: due south, where the angle jumps by a full turn, the noise that shapes the heaps goes on without a cut', () => {
+  const [, turn] = CLOUD_SKY_GLSL.match(/atan\(d\.x, d\.z\) \* ([\d.]+)/), [, k, lod] = CLOUD_SKY_GLSL.match(/textureLod\(tVeil, uv \* vec2\(([\d.]+), [\d.]+\), ([\d.]+)\)/), jump = 2 * Math.PI * turn * k;
+  assert.ok(Math.abs(jump - Math.round(jump)) < 0.002 && jump > 5, `${jump} tiles round the sky`); assert.equal(+lod, 0, 'and no blurred copy is read there'); assert.ok(!/texture2D\(tVeil, (uv|q)/.test(CLOUD_SKY_GLSL));
+});
+
 test('clouds: the shader finds the strip where it was painted: an angle up the sky, nearly exactly', () => {
   const m = CLOUD_SKY_GLSL.match(/d\.y \* \(1\.0 \+ d\.y \* d\.y \* \(([\d.]+) \+ ([\d.]+) \* d\.y \* d\.y\)\)/).slice(1).map(Number);
   for (let a = 0; a <= UP; a += 0.02) { const y = Math.sin(a), g = y * (1 + y * y * (m[0] + m[1] * y * y)); assert.ok(Math.abs(g - a) < 0.012, `${a.toFixed(2)}: ${g.toFixed(3)}`); }

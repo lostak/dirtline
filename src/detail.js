@@ -74,7 +74,7 @@ export function planTrail(t, avoid = () => false) {
       let len = t.width + 0.8 + r() * 1.2; const side = r() < 0.5 ? -1 : 1;             // which side the tree is on
       // about half of them give out partway across, on the tree's side (which half: from gap, so no other draw moves)
       if (gap * 7.31 % 1 < ROOTS.SHORT) { len *= 0.5; off -= side * half * 0.6; x = p.x + nx * off; z = p.z + nz * off; }
-      const girth = r(), root = { kind: 'root', x, z, dx: ax * side, dz: az * side, len, th: ROOTS.TH[0] + girth * girth * ROOTS.TH[1] * (0.5 + tech), bow: (r() - 0.5) * 1.1, wave: (r() - 0.5) * 0.4, thin: 0.6, tone: r() };
+      const girth = r(), root = { kind: 'root', x, z, dx: ax * side, dz: az * side, len, th: ROOTS.TH[0] + girth * girth * ROOTS.TH[1] * (0.5 + tech), bow: (r() - 0.5) * 0.6, wave: (r() - 0.5) * 0.5, thin: 0.6, tone: r() };
       out.push(root);
       for (let k = r() < 0.6 ? 1 : r() < 0.5 ? 2 : 0; k > 0; k--) {
         const at = -0.32 + r() * 0.4, a = (r() < 0.5 ? -1 : 1) * (0.4 + r() * 0.5), c = Math.cos(a), n = Math.sin(a), l = 0.5 + r() * 0.7, o = rootBend(root, at);
@@ -105,7 +105,7 @@ export const rootBend = (it, t) => (it.bow || 0) * 4 * t * t + (it.wave || 0) * 
 export const rootThick = (it, t) => 1 - (it.thin || 0) * t;
 // A trail's roots are worn into it: most are thin, half reach only partway over, and each comes and goes along its
 // length, a stretch of it under the dirt every WAVE metres or so. How much of it stands clear at t: 0 (buried) .. 1.
-export const ROOTS = { TH: [0.032, 0.075], SHORT: 0.45, WAVE: 1.7, OUT: 0.62, SWING: 0.8 };
+export const ROOTS = { TH: [0.034, 0.062], SHORT: 0.45, WAVE: 1.7, OUT: 0.62, SWING: 0.8 };
 export const rootOut = (it, t) => Math.min(1, Math.max(0, ROOTS.OUT + ROOTS.SWING * Math.sin(t * it.len * 6.2832 / ROOTS.WAVE + ((it.bow || 0) + (it.wave || 0)) / it.th)));
 export const ROOT_DIVE = 0.4;   // m: at each end a root goes down into the soil over this length
 
@@ -178,7 +178,7 @@ export class DetailIndex {
 
 // Roots need trees. Where the photo shows none (share(x, z): tree cover 0..1, undefined while unknown) within REACH m of
 // a root, it goes, and small stones take the place of some: open alpine trails are rocky. Returns [gone, stones].
-export const ROOTED = { REACH: 5, SHARE: 0.3 };
+export const ROOTED = { REACH: 5, SHARE: 0.5 };
 export function rootsToStones(items, share) {
   const gone = [], stones = [];
   for (const it of items) {

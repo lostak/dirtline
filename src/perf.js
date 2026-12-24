@@ -1,37 +1,79 @@
-// Dynamic resolution: lower the render scale when frames run slow, raise it back when there is
-// headroom. Pure (no DOM), so it can be tested. Feed it the real frame time each frame.
+// Dynamic resolution: fewer pixels when frames run slow, back when there is headroom, and, on a device that holds its
+// full frame rate with ease, more than the quality asks for, a step at a time: a phone at the quality's own resolution
+// shows two or three of its pixels for every one drawn. Pure (no DOM), so it can be tested. Feed it each frame's real length.
+export const SHARP = {
+  STEP: 1.18,                  // how much finer each step above 1 is
+  EASY: 5,                     // s at the full frame rate, hardly a frame late, before a step up is tried
+  TRIAL: 4,                    // s a new step is on trial
+  LATE: 1.5,                   // a frame is late when it takes this many times the screen's own beat
+  FAIL: 0.15, DROP: 0.3,       // share of late frames (over the last 20 or so) that ends a trial at once, or, later on, takes a step back
+  WAIT: 60,                    // s before the step that was too much is tried again; after TRIES it never is
+  TRIES: 2,
+  DAYS: 7,                     // how long the device remembers it
+};
 export class ResScaler {
-  constructor({ min = 0.5, slowMs = 24, fastMs = 18.5, downAfter = 1, upAfter = 6 } = {}) {
-    Object.assign(this, { min, slowMs, fastMs, downAfter, upAfter });
-    this.scale = 1;      // multiplier on the quality's pixel ratio cap
-    this.ema = 16.7;
-    this.slowT = 0; this.fastT = 0;
-    this.strikes = 0;    // times a raise was followed by a quick drop: stop raising after 2
-    this.sinceUp = 99;
+  // max: how far above the quality's own resolution it may go (sharper)
+  constructor({ min = 0.5, max = 1, slowMs = 24, fastMs = 18.5, downAfter = 1, upAfter = 6 } = {}) {
+    Object.assign(this, { min, max, slowMs, fastMs, downAfter, upAfter });
+    this.beat = 16.7;          // the screen's own frame length: 16.7, or 8.3 on a 120 Hz screen
+    this.reset();
   }
   // returns the new scale when it changes, else null
   sample(ms) {
     if (!(ms > 0) || ms > 250) return null;      // tab switch or a stall: ignore
     const dt = ms / 1000;
     this.ema += (ms - this.ema) * 0.08;
-    this.sinceUp += dt;
+    this.beat = Math.min(16.7, Math.max(6, this.ema < this.beat ? this.ema : this.beat + (this.ema - this.beat) * 0.004));
+    this.late += ((ms > this.beat * SHARP.LATE ? 1 : 0) - this.late) * 0.05;
+    this.sinceUp += dt; this.wait = Math.max(0, this.wait - dt); this.held = Math.max(0, this.held - dt);
+    if (this.futile && !this.held && Math.abs(this.ema / this.futileAt - 1) < 0.1) this.held = 5;   // still just as it was when fewer pixels didn't help
     this.slowT = this.ema > this.slowMs ? this.slowT + dt : 0;
     this.fastT = this.ema < this.fastMs ? this.fastT + dt : 0;
-    if (this.slowT > this.downAfter && this.scale > this.min) {
+    this.easyT = this.ema < this.beat * 1.06 && this.late < 0.04 ? this.easyT + dt : 0;
+    if (this.scale > 1) {
+      // the extra sharpness is a luxury: it goes at the first sign that the frames pay for it
+      if (this.late > (this.sinceUp < SHARP.TRIAL ? SHARP.FAIL : SHARP.DROP)) return this.back();
+    }
+    if (this.slowT > this.downAfter && this.scale > this.min && !this.held) {
       if (this.sinceUp < 3) this.strikes++;
-      this.scale = Math.max(this.min, +(this.scale * 0.85).toFixed(3));
-      this.slowT = 0; this.fastT = 0; this.ema = (this.ema + this.fastMs) / 2;
+      if (!this.slowAt) this.slowAt = this.ema;
+      this.set(Math.max(this.min, this.scale * 0.85)); this.ema = (this.ema + this.fastMs) / 2;
       return this.scale;
     }
+    // At the floor, and not a bit faster than before: it isn't the pixels. The screen is held at 30 frames a second (a
+    // phone saving power) or the processor is the slow one, and a blurred picture helps with neither.
+    if (this.slowAt && this.scale <= this.min && this.slowT > 2.5) {
+      if (this.ema > this.slowAt * 0.94) { this.held = 5; this.futile = true; this.futileAt = this.ema; this.slowAt = 0; this.set(1); return this.scale; }
+      this.slowAt = 0;
+    }
+    if (this.fastT > 2) { this.slowAt = 0; this.futile = false; }
     if (this.fastT > this.upAfter && this.scale < 1 && this.strikes < 2) {
-      this.scale = Math.min(1, +(this.scale * 1.12).toFixed(3));
-      this.fastT = 0; this.sinceUp = 0;
+      this.set(Math.min(1, this.scale * 1.12)); this.sinceUp = 0;
+      return this.scale;
+    }
+    const next = Math.min(this.max, +(this.scale * SHARP.STEP).toFixed(3));
+    if (this.scale >= 1 && next > this.scale * 1.03 && this.easyT > SHARP.EASY && !this.wait && !this.strikes && next < this.ceil) {
+      this.set(next); this.sinceUp = 0;
       return this.scale;
     }
     return null;
   }
-  reset() { this.scale = 1; this.slowT = this.fastT = 0; this.strikes = 0; this.ema = 16.7; this.sinceUp = 99; }
+  set(v) { this.scale = +v.toFixed(3); this.slowT = this.fastT = this.easyT = 0; }
+  // one step back from a resolution that was too much
+  back() {
+    this.tries = this.failed === this.scale ? this.tries + 1 : 1; this.failed = this.scale; this.wait = SHARP.WAIT;
+    if (this.tries >= SHARP.TRIES) { this.ceil = this.scale; if (this.onCeil) this.onCeil(this.ceil); }
+    this.set(Math.max(1, this.scale / SHARP.STEP)); this.late = 0; this.ema = this.beat; this.sinceUp = 99;
+    return this.scale;
+  }
+  // ceil: the scale that is known to be too much for this device
+  reset(ceil = Infinity) {
+    this.scale = 1; this.slowT = this.fastT = this.easyT = 0; this.strikes = 0; this.ema = 16.7; this.sinceUp = 99;
+    this.late = this.wait = this.held = this.slowAt = this.tries = this.failed = this.futileAt = 0; this.futile = false; this.ceil = ceil;
+  }
 }
+// What the device remembers of it: too much at quality q, found on a day (days since 1970). For ceil: none, or not this one's
+export const ceilOf = (note, q, day) => (note && note.q === q && note.ceil > 1 && day - note.day >= 0 && day - note.day < SHARP.DAYS ? note.ceil : Infinity);
 
 // Frame statistics for the performance overlay (F3) and the perf tests: frames per second over the last
 // second, the 1% low (the FPS of the slowest 1% of frames in the window, averaged), and the game's own CPU time per
