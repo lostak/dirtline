@@ -8,6 +8,7 @@ import { bikeOn } from './cars.js';
 import { wettenAs, WET_U } from './rain.js';
 import { hashStr, rng } from './geo.js';
 
+export const TERRACE = { OUT: 3.15, EACH: 3.5, MOST: 3, R: 1.5, CELL: 60, SHOW: 110, DROP: 140, SLOPE: 0.2 };   // m: tables before a café: how far from its wall, wall for each, how many
 export const BASE = {
   ROOM: 19.5,                       // m round a lift's ends that trees stay out of (World.liftFoot); everything keeps inside
   SHOW: 230, DROP: 290,             // m: put up within, let go of beyond
@@ -49,6 +50,21 @@ export function planBase(P, ground, free) {
   for (const [pose, place] of FOLK) { const [lx, lz, yaw] = place(X, Z), [x, z] = at(lx + u() - 0.5, lz + u() - 0.5), k = [u(), u(), u()], v = u(); if (clear(x, z, 0.7)) out.folk.push({ x, z, yaw: yaw0 + yaw, pose, by: P.id, base: true, u: v, kit: k.map((q) => Math.floor(q * 10)) }); }
   return out;
 }
+
+// tables outside the cafés: trades as src/trades.js placed them; spot(b, t) -> { x, z, nx, nz, ux, uz }: where on its wall one is; free(x, z, r).
+// From the map alone. Returns squares { id, x, z, spots: [{ x, z, yaw, tint }] }
+export function planTerraces(houses, spot, free) {
+  const cells = new Map(), T = TERRACE; for (const b of houses) for (const t of b.trades || []) {
+    if (t.kind !== 'food' || t.room < T.EACH) continue; const s = spot(b, t), n = Math.min(T.MOST, Math.floor(t.room / T.EACH)), u = rng(hashStr(`${t.id}/${t.name}`));
+    for (let i = 0; i < n; i++) {
+      const a = (i - (n - 1) / 2) * T.EACH, x = s.x + s.ux * a + s.nx * T.OUT, z = s.z + s.uz * a + s.nz * T.OUT, turn = (u() - 0.5) * 0.24; if (!free(x, z, T.R)) continue;
+      const k = Math.floor(x / T.CELL) + ',' + Math.floor(z / T.CELL); let c = cells.get(k); if (!c) cells.set(k, (c = { id: 'terrace/' + k, x: (Math.floor(x / T.CELL) + 0.5) * T.CELL, z: (Math.floor(z / T.CELL) + 0.5) * T.CELL, spots: [] }));
+      if (c.spots.every((o) => Math.hypot(o.x - x, o.z - z) > 2 * T.R)) c.spots.push({ x, z, yaw: Math.atan2(s.nx, s.nz) + turn, id: t.id });
+    }
+  }
+  return [...cells.values()];
+}
+const CLOTH = ['#b3392e', '#2f6a4a', '#c98a2b', '#27507a', '#8a3a4a'];
 
 // ---------- shapes: their foot at 0, their front to +z ----------
 const WOOD = '#8a6c4b', WOOD2 = '#7c6041', LOG = '#7a5a3b', STEEL = '#8f969c', DARK = '#2b2f33', CREAM = '#ebe5d6';
@@ -133,12 +149,17 @@ export function baseMaterial() {
 }
 export class Bases {
   // at: { ground(x, z) -> height or null, free(x, z, r), yard(id, roads) }; info() -> { trails, lifts, name } for the boards
-  constructor(root, at) { this.root = root; this.at = at; this.list = []; this.waiting = []; this.mat = null; this.folk = []; this.work = null; this.info = null; }
+  constructor(root, at) { this.root = root; this.at = at; this.list = []; this.waiting = []; this.mat = null; this.folk = []; this.work = null; this.info = null; this.squares = []; }
+  terraces(squares) { for (const B of this.list) if (B.show) this.down(B); this.list = this.list.filter((B) => !B.show); this.squares = [...squares]; }
   add(P) { this.waiting.push(P); }
   update(x, z) {
     // laid out once the ground round it is in
     for (let i = this.waiting.length - 1; i >= 0; i--) { const P = this.waiting[i], t = P.towers[0]; if (Math.hypot(t.x - x, t.z - z) > 900) continue; const B = planBase(P, this.at.ground, this.at.free); if (B === undefined) continue; this.waiting.splice(i, 1); if (!B || !B.yard.length) continue; this.list.push(B); this.at.yard(B.id, B.yard); if (B.folk.length) this.folk = [...this.folk, ...B.folk]; break; }
-    for (const B of this.list) { const d = Math.hypot(B.x - x, B.z - z); if (B.mesh && d > BASE.DROP) this.down(B); else if (!B.mesh && d < BASE.SHOW && B.things.length && !this.work) { this.up(B); break; } }   // (one board is painted at a time)
+    for (let i = this.squares.length - 1; i >= 0; i--) {
+      const c = this.squares[i]; if (Math.hypot(c.x - x, c.z - z) > TERRACE.DROP + 60) continue; const things = [], y = this.at.ground(c.x, c.z); let all = y != null; if (all) for (const o of c.spots) { const h = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].map(([a, b]) => this.at.ground(o.x + a, o.z + b)); if (h.some((v) => v == null)) { all = false; break; } if (Math.max(Math.abs(h[1] - h[2]), Math.abs(h[3] - h[4])) / 2 < TERRACE.SLOPE) things.push({ kind: 'table', what: 'a café table', r: TERRACE.R, x: o.x, z: o.z, y: h[0], yaw: o.yaw, h: 1.1, seed: o.id }); }
+      if (!all) continue; this.squares.splice(i, 1); if (things.length) this.list.push({ id: c.id, x: c.x, y, z: c.z, tint: CLOTH[things[0].seed % CLOTH.length], things, folk: [], yard: [], show: TERRACE.SHOW, drop: TERRACE.DROP });
+    }
+    for (const B of this.list) { const d = Math.hypot(B.x - x, B.z - z); if (B.mesh && d > (B.drop || BASE.DROP)) this.down(B); else if (!B.mesh && d < (B.show || BASE.SHOW) && B.things.length && !this.work) { this.up(B); break; } }   // (one board is painted at a time)
   }
   // a piece of the work a frame (one thing that stands there, a strip of the map), so nobody riding up to it feels a jolt
   tick() { const w = this.work; if (w && w.it.next().done && this.work === w) this.work = null; }
@@ -157,6 +178,6 @@ export class Bases {
       if (y > o.y + o.h || y < o.y - 1) continue; const dx = x - o.x, dz = z - o.z, c = Math.cos(o.yaw), s = Math.sin(o.yaw), a = Math.abs(dx * c - dz * s), b = Math.abs(dx * s + dz * c), [w, d] = o.kind === 'table' ? [0.95, 0.85] : o.kind === 'rack' ? [2.1, 0.6] : o.kind === 'board' ? [BASE.BOARD[0] / 2 + 0.2, 0.15] : [0.12, 0.12]; if (a < w && b < d) return o.what; } }
     return null;
   }
-  clear() { for (const B of this.list) this.down(B); this.list = []; this.waiting = []; this.folk = []; this.work = null; }
+  clear() { for (const B of this.list) this.down(B); this.list = []; this.waiting = []; this.squares = []; this.folk = []; this.work = null; }
   dispose() { this.clear(); if (this.mat) this.mat.dispose(); }
 }

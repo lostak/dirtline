@@ -57,7 +57,7 @@ test('houses get gable or hip roofs, sized from the footprint, the eaves and the
     assert.ok(Math.abs(r.roofs - (w + 2 * along) * (d + 2 * O)) < 1e-6, `${r.kind} roof covers the walls and the eaves: ${r.roofs}`);
     assert.ok(Math.abs(b.top - base - h) < 1e-9 && Math.abs(r.maxY - (b.top + d / 2 * p)) < 1e-9, `${r.kind} ridge at half the width x pitch: ${r.maxY}`); assert.equal(b.roofY, r.maxY);
     assert.ok(Math.abs(r.eave - (b.top - O * p)) < 1e-9, `the roof meets the wall line at the wall's top: ${r.eave}`);
-    assert.ok(Math.abs(r.walls - (2 * (w + d) * (h + BUILDING.SINK) + (r.kind === 'gable' ? d * d / 2 * p : 0))) < 1e-6, 'four walls (and two gable ends), nothing twice');
+    assert.ok(Math.abs(r.walls - (2 * (w + d) * (h + BUILDING.SINK) + (r.kind === 'gable' ? d * (d / 2 * p + BUILDING.TUCK) : 0))) < 1e-6, 'four walls (and two gable ends), nothing twice');
   }
   assert.deepEqual([...seen].sort(), ['gable', 'hip'], 'both roof styles appear');
 });

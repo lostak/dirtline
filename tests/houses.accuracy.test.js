@@ -22,7 +22,7 @@ test('every coat keeps the wall its colour (it averages a half), and tiles witho
 
 test('every bay is plain wall at its edges, and holds the glass and the doors it should', () => {
   const share = (l, ch, from = 0, to = 1) => { let s = 0, n = 0; for (let j = Math.floor(from * N); j < to * N; j++) for (let i = 0; i < N; i++) { s += bays[(l * N * N + j * N + i) * 4 + ch] / 255; n++; } return s / n * BAY.W * BAY.H * (to - from); };   // m2
-  for (let l = 0; l < BAY.COUNT; l++) for (let k = 0; k < N; k++) for (const [i, j] of [[0, k], [N - 1, k], [k, N - 1]]) { const o = (l * N * N + j * N + i) * 4; assert.equal(bays[o + 3], 0, `bay ${l} runs over its edge`); assert.ok(Math.abs(bays[o] - 127.5) < (l === BAY.SHOP ? 30 : 2), 'nor its shade'); }
+  for (let l = 0; l < BAY.COUNT; l++) for (let k = 0; k < N; k++) for (const [i, j] of [[0, k], [N - 1, k], [k, N - 1]]) { const o = (l * N * N + j * N + i) * 4; assert.equal(bays[o + 3], 0, `bay ${l} runs over its edge`); assert.ok(Math.abs(bays[o] - 127.5) < (l === BAY.SHOP || l === BAY.CAFE ? 30 : 2), 'nor its shade'); }
   const glass = (l) => share(l, 1); for (const l of [BAY.SHUTTERS, BAY.CASEMENT, BAY.FRENCH, BAY.PAIR, BAY.PICTURE, BAY.SASH]) assert.ok(glass(l) > 0.6 && glass(l) < 3.4, `window ${l}: ${glass(l).toFixed(2)} m2`);
   assert.ok(glass(BAY.PICTURE) > 1.7 * glass(BAY.SASH) && glass(BAY.SMALL) < 0.5 && glass(BAY.BARN) < 0.1 && glass(BAY.SHOP) > 3);
   assert.ok(share(BAY.SHUTTERS, 2) > 1 && share(BAY.DOOR, 2) > 1.4 && share(BAY.BARN, 2) > 4 && share(BAY.CASEMENT, 2) < 0.05, 'shutters and doors in the second colour');

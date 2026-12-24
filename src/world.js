@@ -26,7 +26,8 @@ import { Water, WATER, waterFromTile, tilesAround as waterTiles, SEA_GLSL } from
 import { Buildings, buildingsFromTile, growFacades } from './buildings.js';
 import { placeAt } from './house-style.js';
 import { Street } from './street.js';
-import { Bases, BASE } from './base.js';
+import { tradesFromTile, placeTrades, windOf } from './trades.js';
+import { Bases, BASE, TERRACE, planTerraces } from './base.js';
 import { Bridges, planBridges, inTheWay, onRoads, BRIDGE, parts, timberMesh, bridgeMaterial } from './bridges.js';
 import { Lifts, isStation } from './lifts.js';
 import { FirstLook, LOOK } from './firstlook.js';
@@ -563,7 +564,7 @@ export class World {
     this.street = new Street(this.root, {
       roads: this.roads, region: frame ? placeAt(frame.lat0, frame.lon0).name : 'west', yard: (x, z) => this.buildings.yard(x, z), ground: (x, z) => (this.terrain.has(x, z) ? this.terrain.ground(x, z) : null),
       other: (x, z, r, w) => this.roads.index.at(x, z, w, r.id, true),
-      free: (x, z, w) => { const n = this.index.nearest(x, z, w + 5, (t) => t.kind !== 'run'); if (n && n.dist < n.trail.width / 2 + w + 0.6 || Math.hypot(x, z) < 9 || this.nearLift(x, z, 7) || this.water.wet(x, z) || this.water.creeks.near(x, z, 1)) return false; for (const [a, b] of [[0, 0], [w, w], [w, -w], [-w, w], [-w, -w]]) if (this.buildings.inside(x + a, z + b)) return false; return true; },
+      free: (x, z, w) => { const n = this.index.nearest(x, z, w + 5, (t) => t.kind !== 'run'); if (n && n.dist < n.trail.width / 2 + w + 0.6 || Math.hypot(x, z) < 9 || this.nearLift(x, z, 7) || this.tableNear(x, z, w + 1.7) || this.water.wet(x, z) || this.water.creeks.near(x, z, 1)) return false; for (const [a, b] of [[0, 0], [w, w], [w, -w], [-w, w], [-w, -w]]) if (this.buildings.inside(x + a, z + b)) return false; return true; },
     });
     // the yards at the lifts' feet (src/base.js): room there is where nothing of the map or the trails is
     this.bases = new Bases(this.root, {
@@ -586,7 +587,7 @@ export class World {
       clear: (x, z) => {
         const n = this.index.nearest(x, z, 5, (tr) => tr.kind !== 'run');
         if (n && n.dist < n.trail.width / 2 + 1.7) return false;
-        return !this.nearLift(x, z, 10) && !this.liftFoot(x, z) && !(this.features && this.features.height(x, z) > 0.01) && !this.wet(x, z);
+        return !this.nearLift(x, z, 10) && !this.liftFoot(x, z) && !this.tableNear(x, z) && !(this.features && this.features.height(x, z) > 0.01) && !this.wet(x, z);
       },
     }, quality.forest, { ...treeGeometries(), treeFern: treeFernGeometry(), log: logGeometry(), boulder: rockGeometry() }, (edge) => treeMaterial(edge, !!quality.post)) : null;
     // rock breaking out of the steep faces around the rider (src/crags.js); none in forest (where the imagery
@@ -597,7 +598,7 @@ export class World {
       clear: (x, z) => {
         const n = this.index.nearest(x, z, 12, (tr) => tr.kind !== 'run');
         if (n && n.dist < n.trail.width / 2 + 6) return false;
-        return !this.nearLift(x, z, 10) && !this.liftFoot(x, z) && !(this.features && this.features.height(x, z) > 0.01) && !this.wet(x, z);
+        return !this.nearLift(x, z, 10) && !this.liftFoot(x, z) && !this.tableNear(x, z) && !(this.features && this.features.height(x, z) > 0.01) && !this.wet(x, z);
       },
       open: (x, z) => { const c = this.canopyAt(x, z); return c === undefined || c < 0.45; },
       colorAt: (x, z) => this.coverAt(x, z),
@@ -720,7 +721,7 @@ export class World {
     // re-dress tiles that are already up, and re-mesh them around the new trails
     this.trailsVer = (this.trailsVer || 0) + 1;
     for (const t of this.tiles.values()) if (t.mesh) { this.dressTile(t); this.queueBuild(t); }
-    this.liftLines.clear(); this.bases.clear(); this.setHouses();
+    this.liftLines.clear(); this.bases.clear(); this.setHouses(); if (this.houses && this.buildings.index) this.setTables();
     this.buildLifts();
     if (this.forest) this.forest.reset();
     if (this.crags) this.crags.reset();
@@ -836,18 +837,19 @@ export class World {
   // they fail.
   async loadWater(lat, lon, radius = 3000) {
     try {
-      const tpl = this.fun ? '' : await tileTemplate(), polys = [], lines = [], houses = [], roads = [], want = new Set(['water', 'waterway', 'building', 'transportation']);
+      const tpl = this.fun ? '' : await tileTemplate(), polys = [], lines = [], houses = [], roads = [], trades = [], want = new Set(['water', 'waterway', 'building', 'transportation', 'poi']);
       await Promise.all((this.fun ? [] : waterTiles(lat, lon, radius)).map(async (t) => {
         try {
           const r = await fetchTimeout(tpl.replace('{z}', t.z).replace('{x}', t.x).replace('{y}', t.y), {}, 15000);
           if (!r.ok || this.disposed) return;
           const layers = decodeTile(new Uint8Array(await r.arrayBuffer()), want), w = waterFromTile(layers, t.z, t.x, t.y, this.frame);
-          polys.push(...w.polys); lines.push(...w.lines); houses.push(...buildingsFromTile(layers, t.z, t.x, t.y, this.frame)); roads.push(...roadsFromTile(layers, t.z, t.x, t.y, this.frame));
+          polys.push(...w.polys); lines.push(...w.lines); houses.push(...buildingsFromTile(layers, t.z, t.x, t.y, this.frame)); roads.push(...roadsFromTile(layers, t.z, t.x, t.y, this.frame)); trades.push(...tradesFromTile(layers, t.z, t.x, t.y, this.frame));
         } catch { /* one tile missing: the rest still shows */ }
       }));
       await loadClimate();
       if (this.disposed) return;
       this.water.set({ polys, lines }); this.houses = houses; this.setHouses(); ROAD_U.yellow.value = yellowLines(lon) ? 1 : 0; this.roads.set(roads); this.waterEpoch = -1;
+      if (trades.length && this.buildings.index) { placeTrades(trades, (x, z) => this.buildings.index.at(x, z), (x, z) => !!this.roads.mapped(x, z, 1)); this.buildings.boards.set(this.buildings.list); this.setTables(); }
       if (roads.length) growTar(this.loader);
       this.planCrossings(true);
       // what was planted before the water was known comes out of the lakes
@@ -945,10 +947,10 @@ export class World {
       this.lastImgCheck = now;
       this.checkImagery(now);
     }
-    this.bases.tick();
+    this.bases.tick(); this.buildings.boards.tick();
     if (!this.lastSignCull || now - this.lastSignCull > 500) {
       this.lastSignCull = now;
-      this.signs.update(x, z); if (this.roads.index) this.bases.update(x, z);
+      this.signs.update(x, z); this.buildings.boards.update(x, z); if (this.roads.index) this.bases.update(x, z);
       this.lodDress(x, z);
       ranDress = true;
       // adaptive terrain follows the rider: re-mesh a tile once the rider has moved a quarter of the way closer
@@ -1206,7 +1208,7 @@ export class World {
         const g = spireGeometry(raw, (u, v, i) => {
           const x = b[0] + (b[1] - b[0]) * u, z = b[2] + (b[3] - b[2]) * v;
           const y = this.terrain.ground(x, z), E = 6, sx = (this.terrain.ground(x + E, z) - y) / E, sz = (this.terrain.ground(x, z + E) - y) / E;
-          return this.water.wet(x, z) || this.water.creeks.near(x, z, 0.8) || this.nearLift(x, z, 10) || this.liftFoot(x, z) ? null : dries(i) < dry ? [x, y, z, true, 0.4] : [x, y, z, species(i) < this.leafyAt(x, z, y) || (CONIFER.pine && 'pine'), 1, sx, sz];
+          return this.water.wet(x, z) || this.water.creeks.near(x, z, 0.8) || this.nearLift(x, z, 10) || this.liftFoot(x, z) || this.tableNear(x, z) ? null : dries(i) < dry ? [x, y, z, true, 0.4] : [x, y, z, species(i) < this.leafyAt(x, z, y) || (CONIFER.pine && 'pine'), 1, sx, sz];
         }, o, part);
         const m = new THREE.Mesh(g, this.spireMat ||= spireMaterial({ value: new Float32Array([this.q.spires.NEAR, this.q.spires.FADE]) }, CONIFER.desert));
         m.position.set(...o); m.updateMatrix(); m.matrixAutoUpdate = false; m.name = 'spires'; m.renderOrder = DRAW.spires; m.userData.b = r;
@@ -1234,7 +1236,7 @@ export class World {
       // keep trails, lift lines and jumps clear
       const near = this.index.nearest(x, z, 4.5, (tr) => tr.kind !== 'run');
       if (near && near.dist < near.trail.width / 2 + 1.8) continue;
-      if (this.nearLift(x, z, 10) || this.liftFoot(x, z)) continue;
+      if (this.nearLift(x, z, 10) || this.liftFoot(x, z) || this.tableNear(x, z)) continue;
       if (this.wet(x, z)) continue;          // dark lakes read as canopy in the photo; no trees through roofs
       let y = this.terrain.ground(x, z), sc = arr[i * 3 + 2];
       if (dries(i) < dry) { jun[n] = sp[n] = 1; sc *= JUNIPER.SIZE; y -= JUNIPER.SINK * sc; }
@@ -1321,6 +1323,16 @@ export class World {
   treeCount() { return this.stats.trees + (this.forest ? this.forest.count + this.forest.lone[0].count + this.forest.lone[1].count : 0); }
   // round the ends of a lift that takes bikes: no trees, no crags, room for its yard (src/base.js). (Told by the map alone, so it
   // is the same for everybody)
+  // tables before the cafés (src/base.js), where they stand in nobody's way; no tree grows there
+  setTables() {
+    const at = (b, t) => { const r = windOf(b), A = r[t.i], B = r[(t.i + 1) % r.length], L = Math.hypot(B[0] - A[0], B[1] - A[1]), ux = (B[0] - A[0]) / L, uz = (B[1] - A[1]) / L, s = L / 2 + t.s; return { x: A[0] + ux * s, z: A[1] + uz * s, nx: -uz, nz: ux, ux, uz }; };
+    const free = (x, z, r) => { const n = this.index.nearest(x, z, r + 5, (t) => t.kind !== 'run'); if (n && n.dist < n.trail.width / 2 + r + 0.8 || Math.hypot(x, z) < 9 || this.nearLift(x, z, r + 1) || this.liftFoot(x, z)) return false; for (const [a, b] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]]) if (this.roads.mapped(x + a, z + b, 0.3) || this.water.wet(x + a, z + b) || this.water.creeks.near(x + a, z + b, 0.3) || this.buildings.inside(x + a, z + b)) return false; return true; };
+    const squares = planTerraces(this.buildings.list, at, free); this.tables = new Map(squares.map((c) => [c.id, c.spots])); this.bases.terraces(squares);
+  }
+  tableNear(x, z, d = 2.6) {
+    if (!this.tables || !this.tables.size) return false; const C = TERRACE.CELL, i0 = Math.floor((x - d) / C), i1 = Math.floor((x + d) / C), j0 = Math.floor((z - d) / C), j1 = Math.floor((z + d) / C);
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const l = this.tables.get(`terrace/${i},${j}`); if (l) for (const o of l) if ((o.x - x) ** 2 + (o.z - z) ** 2 < d * d) return true; } return false;
+  }
   liftFoot(x, z, d = BASE.ROOM) { for (const l of this.lifts) if (l.rideable) for (const p of [l.pts[0], l.pts[l.pts.length - 1]]) if ((p.x - x) ** 2 + (p.z - z) ** 2 < d * d) return true; return false; }
   nearLift(x, z, d) {
     for (const l of this.lifts) for (let i = 1; i < l.pts.length; i++) {
@@ -1761,13 +1773,15 @@ export class World {
       }
       if (i) { for (let q = 0; q < nw - 1; q++) { const a0 = base + (i - 1) * nw + q, a1 = a0 + 1, b0 = a0 + nw, b1 = b0 + 1; idx.push(a0, a1, b0, a1, b1, b0); } }
     }
+    // where it only meets another's end: a little further, over the joint and fading (the two may lie some centimetres apart on the map,
+    // and grass showed through as a line across the trail)
     // a round end: three more rows, each turned 30 degrees further until both sides meet (rows of nw, as lean() and layWay() take them)
     const S = tr.samples; if (S && pts.length > 1) for (const end of [0, 1]) {
-      const p = end ? pts[pts.length - 1] : pts[0], o = end ? pts[pts.length - 2] : pts[1]; if (p !== (end ? S[S.length - 1] : S[0]) || !this.roundEnd(tr, end)) continue;
+      const p = end ? pts[pts.length - 1] : pts[0], o = end ? pts[pts.length - 2] : pts[1]; if (p !== (end ? S[S.length - 1] : S[0]) || this.looseEnd(tr, end)) continue; const round = this.roundEnd(tr, end);
       const L = Math.hypot(p.x - o.x, p.z - o.z) || 1, k = end ? 1 : -1, dx = (p.x - o.x) / L * k, dz = (p.z - o.z) / L * k; let last = end ? base + (pts.length - 1) * nw : base;
-      for (const t of [Math.PI / 6, Math.PI / 3, Math.PI / 2]) {
+      for (const t of round ? [Math.PI / 6, Math.PI / 3, Math.PI / 2] : [0]) {
         const c = Math.cos(t), n = Math.sin(t) * k, row = pos.length / 3;
-        for (const w of W) { const f = Math.abs(w) * n, x = p.x - dz * w * c + dx * f, z = p.z + dx * w * c + dz * f, fh = this.terrain.built(x, z); pos.push(x, this.trailY(x, z, fh), z); col.push(color.r, color.g, color.b, 0.92 * ribAlpha(fh)); trl.push(w, (p.s || 0) + f, half); }
+        for (const w of W) { const f = round ? Math.abs(w) * n : TREAD.LAP * k, x = p.x - dz * w * c + dx * f, z = p.z + dx * w * c + dz * f, fh = this.terrain.built(x, z); pos.push(x, this.trailY(x, z, fh), z); col.push(color.r, color.g, color.b, round ? 0.92 * ribAlpha(fh) : 0); trl.push(w, (p.s || 0) + f, half); }
         for (let q = 0; q < nw - 1; q++) { const a0 = (end ? last : row) + q, a1 = a0 + 1, b0 = (end ? row : last) + q, b1 = b0 + 1; idx.push(a0, a1, b0, a1, b1, b0); } last = row;
       }
     }
