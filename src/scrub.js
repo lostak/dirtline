@@ -42,10 +42,10 @@ export function scrubMaterial(U) {
         if (at.w < 0.0) size *= 1.0 + ${(BIG - 1).toFixed(2)} * smoothstep(scrubR.y * 0.6, scrubR.y * 1.3, camD);
         vec3 transformed = at.xyz + (across * position.x * look.a + vec3(0.0, position.y, 0.0)) * size;
         vScrub = look.rgb * shade;`);
-    dampen(sh); lightOnce(sh, true); hazeOnce(sh);
+    dampen(sh, 0.6); lightOnce(sh, true); hazeOnce(sh);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vScrub;').replace('#include <color_fragment>', 'diffuseColor.rgb = vScrub;');
   };
-  m.customProgramCacheKey = () => 'dirtline-scrub4';
+  m.customProgramCacheKey = () => 'dirtline-scrub5';
   return m;
 }
 // how the full shrub's leaves come out on the whole (linear), before its own tint

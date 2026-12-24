@@ -3,6 +3,7 @@
 // soft patch on the ground: a leafy or stony round, drawn out away from the sun by its height, and darker close under it
 // where the sky is hidden too. One draw call, two triangles each; the light and the colours are those of the riders' shadows
 // (darkMaterial, src/castshade.js).
+import { WET } from './rain.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { darkMaterial, CAST } from './castshade.js';
 import { UNDER, BUSHY, DUCK_GLSL } from './understory.js';
@@ -64,7 +65,7 @@ export class GroundShade {
   update(x, z, sun, sharp, ground, stones, near, far, low = null) {
     if (!this.mesh) return;
     const l = Math.hypot(sun.x, sun.z) || 1, up = Math.max(0, Math.min(1, (sun.y - CAST.SUN[0]) / (CAST.SUN[1] - CAST.SUN[0])));
-    this.U.gSun.value.set(sun.x / l, sun.z / l, Math.min(GSHADE.RUN, l / Math.max(0.05, sun.y)), up * sharp);
+    this.U.gSun.value.set(sun.x / l, sun.z / l, Math.min(GSHADE.RUN, l / Math.max(0.05, sun.y)), up * sharp * (1 - 0.55 * WET[3]));   // (bare twigs under snow keep little of the sun off)
     // gathered again when the eye has moved on, or something came up that was not there
     const seen = `${stones ? stones.turn : 0},${near.chunks.size},${far.close ?? far.chunks.size},${low ? low.chunks.size : 0}`;
     if ((x - this.cx) ** 2 + (z - this.cz) ** 2 < GSHADE.MOVE ** 2 && seen === this.seen) return;

@@ -4,6 +4,7 @@
 // WET is one Float32Array shared by reference with every material that reads it (a ShaderLib-style
 // { value: number } would be copied into each material when it compiles and never change again).
 import * as THREE from '../vendor/three.module.min.js';
+import { SNOW, SNOW_ON, SNOW_WHITE } from './winter.js';
 
 export const RAIN = {
   BOX: 34,              // m: the cube of rain kept round the camera
@@ -30,12 +31,18 @@ export const RAIN = {
   // what a puddle mirrors: that sky (K of it), and before it the hills and trees, up
   // to this sine of the angle above the horizon, in the open and in the woods [their feet, their tops], TREES to a radian
   MIRROR: { K: 0.8, DARK: [0.09, 0.12, 0.08], OPEN: [0.04, 0.24], WOODS: [0.2, 0.55], TREES: 7 },
+  // snow: how fast a flake sinks and how far it sways (m), half its width (m, and in pixels at least), how solid it looks
+  FLAKE: { FALL: 1.25, SWAY: 0.35, SIZE: 0.016, PIXEL: 1.5, ALPHA: 0.85 },
   RINGS: 1.6,           // raindrop rings per second per cell
 };
 
-export const WET = new Float32Array([0, 0, 0, 0]);      // [wetness 0..1, rain 0..1, time (s), 0]
+export const WET = new Float32Array([0, 0, 0, 0]);      // [wetness 0..1, rain 0..1, time (s), snow on the ground 0..1]
 export const WET_U = { value: WET };
-export function setWeather(wet = 0, rain = 0) { WET[0] = wet; WET[1] = rain; }
+const asked = [0, 0];
+// (where snow lies what falls is snow: nothing gets wet)
+export function setWeather(wet = 0, rain = 0) { asked[0] = wet; asked[1] = rain; WET[0] = wet * (1 - WET[3]); WET[1] = rain; }
+export function setSnow(k = 0) { WET[3] = k; setWeather(...asked); }
+export const snowing = () => WET[1] > 0 && WET[3] > 0.5;
 export function tickWeather(dt) { WET[2] = (WET[2] + dt) % 600; }   // kept small: float precision in the shaders
 
 // ---------- the numbers (pure; JS twins of the shaders, tested) ----------
@@ -56,7 +63,9 @@ export const MUD = { color: '#43362a', grav: 7, life: 1.6, up: 2.2, clod: true }
 export const DUST = { color: '#b59873', grav: 0.6, life: 0.9, up: 1 };
 // and out of a puddle comes water: pale, thrown wide and up, gone at once
 export const WATER = { color: '#a3adb1', grav: 10, life: 1.6, up: 2.2, sheet: true };
-export const kickup = (wet) => (wet > 0.5 ? MUD : DUST);
+// and off a snowy trail a puff of powder
+export const POWDER = { color: '#e6ecf4', grav: 2.2, life: 1.1, up: 1.3 };
+export const kickup = (wet, snow = 0) => (snow > 0.5 ? POWDER : wet > 0.5 ? MUD : DUST);
 
 // ---------- GLSL ----------
 // how deep the rut is al metres along a trail, 0..1: sines, not the shaders' usual noise, for that comes out differently on a
@@ -124,7 +133,7 @@ export const WET_SKY = `
 // Make any lit material get wet: darker albedo (k: wet/dry albedo, 1 = no change) and a water film that mirrors
 // the sky on its flatter faces (sheen: strength; smooth asphalt and roofs shine more than soil). Chains onto
 // the material's own onBeforeCompile and keeps its program key apart.
-export function wetten(m, k = RAIN.DARK, sheen = RAIN.SHEEN) {
+export function wetten(m, k = RAIN.DARK, sheen = RAIN.SHEEN, snow = 0) {
   const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey;
   const base = prevKey && prevKey !== THREE.Material.prototype.customProgramCacheKey ? prevKey.call(m) : prev ? prev.toString() : '';
   m.onBeforeCompile = (sh, r) => {
@@ -132,7 +141,7 @@ export function wetten(m, k = RAIN.DARK, sheen = RAIN.SHEEN) {
     (sh.uniforms = sh.uniforms || {}).wetP = WET_U;
     // darkened after the material's own colour code (which may set diffuseColor outright after color_fragment)
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + WET_PARS)
-      .replace('#include <alphamap_fragment>', `diffuseColor.rgb *= 1.0 - ${(1 - k).toFixed(2)} * wetP.x;\n  #include <alphamap_fragment>`)
+      .replace('#include <alphamap_fragment>', `diffuseColor.rgb *= 1.0 - ${(1 - k).toFixed(2)} * wetP.x;${snow ? SNOW_ON(snow) : ''}\n  #include <alphamap_fragment>`)
       .replace('#include <opaque_fragment>', WET_SKY + `
   if (wetP.x > 0.0) {
     float wetFlatG = smoothstep(0.7, 0.95, (vec4(normal, 0.0) * viewMatrix).y);
@@ -140,19 +149,20 @@ export function wetten(m, k = RAIN.DARK, sheen = RAIN.SHEEN) {
   }
   #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => `${base}|wet${k}/${sheen}`;
+  m.customProgramCacheKey = () => `${base}|wet${k}/${sheen}/${snow}`;
   m.userData.wet = { k, sheen };
   return m;
 }
 // how wet things look, by surface (wet/dry albedo, sheen)
 export const WET_LOOK = { soil: [RAIN.DARK, RAIN.SHEEN], rock: [0.68, 0.2], wood: [0.62, 0.1], asphalt: [0.55, 0.45], roof: [0.75, 0.35], wall: [0.85, 0.05] };
-export const wettenAs = (m, kind) => wetten(m, ...WET_LOOK[kind]);
+export const wettenAs = (m, kind, snow = SNOW.COVER[kind]) => wetten(m, ...WET_LOOK[kind], snow);
 // what grows by the trail is darker in the rain as the ground under it is (left dry it glowed there), a little less so: water
 // runs off a blade. No mirror: blades lie every way. For a material's own onBeforeCompile.
 export const DAMP = 0.7;
-export function dampen(sh) {
+// snow: how white it is where snow lies
+export function dampen(sh, snow = 0) {
   sh.uniforms.wetP = WET_U;
-  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec4 wetP;').replace('#include <alphamap_fragment>', `diffuseColor.rgb *= 1.0 - ${(1 - DAMP).toFixed(2)} * wetP.x;\n#include <alphamap_fragment>`);
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec4 wetP;').replace('#include <alphamap_fragment>', `diffuseColor.rgb *= 1.0 - ${(1 - DAMP).toFixed(2)} * wetP.x;${snow ? `\ndiffuseColor.rgb = mix(diffuseColor.rgb, ${SNOW_WHITE}, wetP.w * ${snow.toFixed(2)});` : ''}\n#include <alphamap_fragment>`);
 }
 
 // ---------- three.js: the rain itself ----------
@@ -175,11 +185,18 @@ export class Rain {
       transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide,   // a streak faces either way
       uniforms: { wetP: WET_U, camP: { value: this.cam }, move: { value: this.move }, box: this.box, high: { value: 720 }, color: { value: new THREE.Color(0.75, 0.78, 0.82) } },
       vertexShader: `
-        uniform vec4 wetP; uniform vec3 camP, move; uniform float box, high; attribute vec4 seed; varying float vA;
+        uniform vec4 wetP; uniform vec3 camP, move; uniform float box, high; attribute vec4 seed; varying float vA; varying vec2 vFl;
         void main() {
           vec3 vel = vec3(${RAIN.WIND[0].toFixed(2)}, ${(-RAIN.FALL).toFixed(2)}, ${RAIN.WIND[1].toFixed(2)}) * (0.85 + seed.w * 0.3);
           vec3 p = seed.xyz * box + vel * wetP.z;
           p = camP + mod(p - camP + box * 0.5, box) - box * 0.5;
+          vFl = vec2(-1.0);
+          if (wetP.w > 0.5) {   // a snowflake: round, sinking and swaying
+            vec3 fl = seed.xyz * box + vec3(${(RAIN.WIND[0] * 0.5).toFixed(2)}, ${(-RAIN.FLAKE.FALL).toFixed(2)}, ${(RAIN.WIND[1] * 0.5).toFixed(2)}) * (0.75 + 0.5 * seed.w) * wetP.z + ${RAIN.FLAKE.SWAY.toFixed(2)} * vec3(sin(wetP.z * 1.3 + seed.w * 40.0), 0.0, cos(wetP.z * 1.1 + seed.w * 60.0));
+            fl = camP + mod(fl - camP + box * 0.5, box) - box * 0.5; float fd = distance(fl, cameraPosition), fs = max(${RAIN.FLAKE.SIZE.toFixed(4)} * (0.7 + 0.6 * seed.x), fd * ${(2 * RAIN.FLAKE.PIXEL).toFixed(2)} / (projectionMatrix[1][1] * high));
+            vA = ${RAIN.FLAKE.ALPHA.toFixed(2)} * step(seed.w, wetP.y) * smoothstep(${RAIN.NEAR[0].toFixed(1)}, ${RAIN.NEAR[1].toFixed(1)}, fd) * (1.0 - smoothstep(box * 0.5, box * 0.8, fd)); vFl = vec2(position.x, position.y * 2.0 - 1.0);
+            vec4 fv = viewMatrix * vec4(fl, 1.0); fv.xy += vFl * fs * 1.25; vFl *= 1.25; gl_Position = vA > 0.0 ? projectionMatrix * fv : vec4(2.0, 2.0, 2.0, 1.0); return;
+          }
           vec3 toCam = cameraPosition - p; float d = length(toCam);
           // (past a moving camera a drop falls slantwise: towards it)
           vec3 seen = vel - move; float own = ${RAIN.WIDTH.toFixed(4)} * (1.0 + d * 0.02), wide = max(own, d * ${(2 * RAIN.PIXEL).toFixed(3)} / (projectionMatrix[1][1] * high));
@@ -189,7 +206,7 @@ export class Rain {
             * max(own / wide, ${RAIN.FAINT.toFixed(2)}) * (1.0 - smoothstep(box * 0.5, box * 0.8, d)) * (0.4 + 0.6 * position.y);
           gl_Position = vA > 0.0 ? projectionMatrix * viewMatrix * vec4(wp, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
         }`,
-      fragmentShader: 'uniform vec3 color; varying float vA; void main() { gl_FragColor = vec4(color, vA);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}',
+      fragmentShader: 'uniform vec3 color; uniform vec4 wetP; varying float vA; varying vec2 vFl; void main() { gl_FragColor = wetP.w > 0.5 ? vec4(mix(color, vec3(1.0), 0.45), vA * (1.0 - smoothstep(0.55, 1.2, length(vFl)))) : vec4(color, vA);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}',
     });
     this.mesh = new THREE.Mesh(g, this.mat);
     this.mesh.frustumCulled = false; this.mesh.renderOrder = 3; this.mesh.visible = false; this.mesh.name = 'rain';
@@ -239,7 +256,7 @@ export class Drips {
   }
   // p, look: the camera; ground(x, z): what the drops fall on (NaN: nothing there yet); sky: the haze's colour
   update(dt, p, look, ground, sky, n = this.n) {
-    const on = WET[1] > 0; this.points.visible = on; if (!on) return; n = Math.min(n, this.n); this.points.geometry.setDrawRange(0, n);
+    const on = WET[1] > 0 && !snowing(); this.points.visible = on; if (!on) return; n = Math.min(n, this.n); this.points.geometry.setDrawRange(0, n);
     const l = Math.hypot(look.x, look.z) || 1, fx = look.x / l, fz = look.z / l;
     for (let i = 0; i < n; i++) {
       if ((this.age[i] += dt) < DRIPS.LIFE) continue;

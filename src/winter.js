@@ -1,0 +1,71 @@
+// Winter: snow on the ground, on the trail's shoulders, in the spruces, on rocks, jumps and roofs; bare broadleaf trees; dead
+// grass standing through it. All of it is a few lines in the shaders the land already has, switched on by one number (the
+// fourth of WET, src/rain.js), so it can come and go at any time and costs nothing in summer. Where the season is Live, the
+// snow that lies there today decides (Open-Meteo's snow depth), and until that is known, the time of year and the height.
+// Pure (tested); knows nothing of three.js.
+export const SNOW = {
+  WHITE: [0.655, 0.70, 0.77],            // linear albedo: bright, with the eye (src/eye.js) where it is
+  PACKED: 0.8,                           // ridden snow, against that
+  STEEP: [0.5, 0.72],                    // world normal.y from which it holds .. lies everywhere
+  TRAIL: { MID: 0.3, EDGE: 1.05, SOFT: 0.16, WET: 0.72 },   // share of the riding line and of the shoulders under it; how soft its patches end; the dirt between is damp
+  WOODS: 0.3,                            // less of it on the ground under thick crowns
+  TREES: [0.035, 0.085],                 // a photo this dark, far away, is forest: it shows through
+  NEEDLES: 0.72, FAR: 0.5, TWIG: [0.085, 0.07, 0.06], TWIGS: 17,   // most of a bough's upper side; bare twigs, and how many cross a crown's card
+  GRASS: { KEEP: 0.24, LOW: 0.72, THIN: 0.62, STRAW: [1.28, 1.06, 0.74] },   // share of the tufts that stick out, how high and wide of what they were
+  COVER: { soil: 0.8, rock: 0.62, wood: 0.5, asphalt: 0.22, roof: 0.96, wall: 0.1 },   // share of a flat top under it
+  LINE: { AT45: 150, PER_DEG: 160, MILD: 1300, LEAST: 500 },   // m: how low it lies in midwinter at 45 degrees, for each degree further north, and how much higher by a mild sea or in the desert, never under LEAST there
+  DEPTH: [0.01, 0.06],                   // m of real snow: from where any is drawn .. all of it
+};
+// mild sea air (the Pacific coast, Britain, Ireland, New Zealand, coastal Norway, Liguria) and the desert of the Colorado Plateau: [S, N, W, E]
+export const MILD = [[41, 56, -130, -121.2], [49, 61, -11, 2], [-48, -34, 166, 179], [58, 71, 4, 9], [43, 44.6, 7, 9.6], [34, 39.4, -114, -108.6]];
+const ss = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+// how deep in winter it is there, 0 .. 1: full from mid December to the end of February, none from May to October (half a year on in the south)
+export function deepWinter(lat, d = new Date()) {
+  const day = (Date.UTC(2001, d.getMonth(), d.getDate()) - Date.UTC(2001, 0, 20)) / 864e5, off = Math.abs((((day + (lat < 0 ? 182.5 : 0)) % 365) + 547.5) % 365 - 182.5);   // days from the coldest of the year
+  return 1 - ss(35, 95, off);
+}
+export function snowLine(lat, lon) {
+  const L = SNOW.LINE, own = L.AT45 - (Math.abs(lat) - 45) * L.PER_DEG;
+  return MILD.some(([s, n, w, e]) => lat >= s && lat <= n && lon >= w && lon <= e) ? Math.max(L.LEAST, own + L.MILD) : own;
+}
+// how much snow lies there, 0 .. 1. y: m above the sea; depth: m of it measured, or null
+export function snowThere(lat, lon, y, d = new Date(), depth = null) {
+  if (Number.isFinite(depth)) return ss(...SNOW.DEPTH, depth);
+  const w = deepWinter(lat, d); return w <= 0 ? 0 : ss(0, 150, y - snowLine(lat, lon) - (1 - w) * 2200);
+}
+// season: the setting
+export const seasonSnow = (season, lat, lon, y, d, depth) => (season === 'winter' ? 1 : season === 'live' ? snowThere(lat, lon, y, d, depth) : 0);
+
+// ---------- GLSL (wetP.w: how much snow lies, 0 .. 1) ----------
+const f = (v) => v.toFixed(3), v3 = (a) => `vec3(${a.map(f).join(', ')})`;
+export const SNOW_WHITE = v3(SNOW.WHITE);
+// the ground and the land far off (src/world.js groundMaterial): after its albedo is known. wn: its normal, dn: its grain, camD: m away
+export const SNOW_GROUND = `
+        if (wetP.w > 0.0) {
+          float snowT = (1.0 - smoothstep(${f(SNOW.TREES[0])}, ${f(SNOW.TREES[1])}, dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)))) * smoothstep(60.0, 260.0, camD);
+          float snowK = wetP.w * smoothstep(${f(SNOW.STEEP[0])}, ${f(SNOW.STEEP[1])}, wn.y + (dn - 0.5) * 0.3) * (1.0 - 0.72 * snowT) * (1.0 - ${f(SNOW.WOODS)} * duffK * smoothstep(0.4, 0.6, dn));
+          diffuseColor.rgb = mix(diffuseColor.rgb * (1.0 - 0.25 * wetP.w), ${SNOW_WHITE} * (0.9 + 0.2 * dn), snowK);
+        }`;
+// the trail: brown in the line, white to its sides. edge: 0 .. 1 across it, line: how much ridden, r: a rag of noise 0 .. 1
+export const SNOW_TRAIL = `
+          if (wetP.w > 0.0) {
+            float want = mix(${f(SNOW.TRAIL.MID)}, ${f(SNOW.TRAIL.EDGE)}, smoothstep(0.3, 0.95, edge)) * (1.0 - 0.6 * line), rag = blotch * 0.55 + (e2.g * 0.6 + e1.g * 0.4) * 0.45;
+            float snowK = wetP.w * smoothstep(1.0 - want - ${f(SNOW.TRAIL.SOFT)}, 1.0 - want + ${f(SNOW.TRAIL.SOFT)}, (rag - 0.5) * 1.7 + 0.5);
+            diffuseColor.rgb = mix(diffuseColor.rgb * mix(1.0, ${f(SNOW.TRAIL.WET)}, wetP.w), ${SNOW_WHITE} * ${f(SNOW.PACKED)} * (0.85 + 0.3 * e1.g), snowK);
+          }`;
+// a jump: its sides are white, what is ridden is patted snow with the dirt coming through
+export const SNOW_JUMP = `
+          if (wetP.w > 0.0) {
+            float want = mix(${f(SNOW.TRAIL.MID)}, ${f(SNOW.TRAIL.EDGE)}, smoothstep(0.35, 1.0, abs(vRide.x))) * (1.0 - 0.5 * line);
+            float snowK = wetP.w * smoothstep(1.0 - want - ${f(SNOW.TRAIL.SOFT)}, 1.0 - want + ${f(SNOW.TRAIL.SOFT)}, (a * 0.5 + rag * 0.5 - 0.5) * 1.7 + 0.5);
+            diffuseColor.rgb = mix(diffuseColor.rgb * mix(1.0, ${f(SNOW.TRAIL.WET)}, wetP.w), ${SNOW_WHITE} * ${f(SNOW.PACKED)} * (0.85 + 0.3 * e1.g), snowK);
+          }`;
+// what lies on top of anything else that is lit (src/rain.js wetten): share k of a flat top, in patches
+export const SNOW_ON = (k) => `
+          if (wetP.w > 0.0) {
+            vec3 snowP = (vec4(-vViewPosition, 0.0) * viewMatrix).xyz + cameraPosition; vec2 sq = snowP.xz * 1.7, si = floor(sq), sf = sq - si; sf = sf * sf * (3.0 - 2.0 * sf);
+            #define SNH(o) fract((si.x + o.x) * 0.3713 + (si.y + o.y) * 0.7197 + fract((si.x + o.x) * (si.y + o.y) * 0.1931))
+            float sn = mix(mix(SNH(vec2(0.0)), SNH(vec2(1.0, 0.0)), sf.x), mix(SNH(vec2(0.0, 1.0)), SNH(vec2(1.0)), sf.x), sf.y);
+            float snUp = (vec4(normalize(vNormal), 0.0) * viewMatrix).y;
+            diffuseColor.rgb = mix(diffuseColor.rgb, ${SNOW_WHITE}, wetP.w * smoothstep(0.35, 0.75, snUp) * smoothstep(${f(1 - k - 0.14)}, ${f(1 - k + 0.14)}, sn));
+          }`;

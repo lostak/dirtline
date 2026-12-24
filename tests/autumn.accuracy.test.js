@@ -88,6 +88,6 @@ test('more leaves lie on the ground in fall, in the colours of the trees', () =>
 
 test('the setting is there to pick, defaults to Live, and reaches the park', () => {
   const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8'), row = read('index.html').match(/data-set="season">(.*?)<\/div>/)[1];
-  assert.deepEqual([...row.matchAll(/data-v="(\w+)"/g)].map((m) => m[1]), ['summer', 'fall', 'live']);
+  assert.deepEqual([...row.matchAll(/data-v="(\w+)"/g)].map((m) => m[1]), ['summer', 'fall', 'winter', 'live']);
   assert.match(read('src/main.js'), /season: 'live'/); assert.match(read('src/main.js'), /new World\([^\n]*season: settings\.season/);
 });

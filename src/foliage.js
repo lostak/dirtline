@@ -9,6 +9,8 @@
 // is turned sideways (0.5 = flat on; on the needle strip, the way each needle points: needleB), A cut-out. Mip levels keep each part's cover the same as up close, so far
 // trees stay as full as near ones (plain mip-mapping thins cut-out foliage away with distance).
 // All of the shape is in the cut-out, so a tree needs fewer triangles than the solid ones did.
+import { SNOW } from './winter.js';
+import { WET_U } from './rain.js';
 import { FALL, FALL_GLSL, TURN_GLSL, wearFall } from './autumn.js';
 import * as THREE from '../vendor/three.module.min.js';
 
@@ -712,10 +714,16 @@ export const SMOOTH_BARK = `
 // spray are lit alike, by the crown's soft normal, turned a little by the way each twig faces.
 // window: false for what gets out of the way as a whole (src/understory.js)
 export function wearFoliage(sh, window = true) {
-  foliageTexture(); sh.uniforms.uFol = FOL_U; sh.uniforms.uSee = SEE_U; sh.uniforms.uBirch = KIN_U.uBirch; wearFall(sh, !window);
-  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aFol;\nvarying vec3 vFol, vFall;\nuniform float uBirch;' + FALL_GLSL)
+  foliageTexture(); sh.uniforms.uFol = FOL_U; sh.uniforms.uSee = SEE_U; sh.uniforms.uBirch = KIN_U.uBirch; wearFall(sh, !window); sh.uniforms.wetP = WET_U;
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aFol;\nvarying vec3 vFol, vFall;\nvarying float vSnow;\nuniform float uBirch;\nuniform vec4 wetP;' + FALL_GLSL)
     .replace('#include <begin_vertex>', `#include <begin_vertex>
-      vFol = aFol; vFall = vec3(-1.0);
+      vFol = aFol; vFall = vec3(-1.0); vSnow = 0.0;
+      // in winter: snow on the upper side of a bough and in the forks (> 0), and leaves are gone but for the twigs (-1)
+      if (wetP.w > 0.0) { vec3 up = objectNormal;
+        #ifdef USE_INSTANCING
+          up = mat3(instanceMatrix) * up;
+        #endif
+        vSnow = wetP.w * (aFol.z > 0.5 && aFol.y > ${FOL.NEEDLE[3].toFixed(2)} && aFol.x < ${FOL.BURST[0].toFixed(2)}${window ? '' : ' && length(instanceMatrix[1]) < ' + FALL.UPRIGHT.toFixed(2) + ' * length(instanceMatrix[0])'} ? -1.0 : smoothstep(-0.2, 0.9, normalize(up).y)); }
       #ifdef USE_INSTANCING
         #ifdef USE_INSTANCING_COLOR
           // in fall: which colour has this one turned? (src/autumn.js; junipers and sagebrush, known by their tint, never do)
@@ -725,7 +733,7 @@ export function wearFoliage(sh, window = true) {
         if (aFol.z < -2.5 && aFol.z > -3.5) { vec2 w = fract(instanceMatrix[3].xz * vec2(${BIRCH_DRAW.PER_M.map((v) => v.toFixed(4)).join(', ')})); vFol.z = fract(dot(vec3(w, w.x * w.y), vec3(${BIRCH_DRAW.MIX.map((v) => v.toFixed(1)).join(', ')}))) < uBirch ? -2.0 : -1.0; }
       #endif`);
   sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec3 vFol, vFall; uniform sampler2D uFol; vec4 fol; float leafy;
+      varying vec3 vFol, vFall; varying float vSnow; uniform sampler2D uFol; vec4 fol; float leafy;
       ${TURN_GLSL}
       float fvh(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
       float fvn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(fvh(i), fvh(i + vec2(1, 0)), f.x), mix(fvh(i + vec2(0, 1)), fvh(i + vec2(1, 1)), f.x), f.y); }` + SEE_GLSL)
@@ -734,6 +742,14 @@ export function wearFoliage(sh, window = true) {
       diffuseColor.rgb *= mix(vec3(1.0), fol.r * ${f2(LOOK.GAIN)} * mix(vec3(1.0), vec3(${LOOK.TIP.map(f2).join(', ')}), fol.g), leafy);
       if (leafy > 0.5) diffuseColor.rgb = turnLeaf(diffuseColor.rgb, vFall);
       diffuseColor.a = mix(1.0, fol.a, leafy);
+      if (vSnow < 0.0) { 
+        // twigs: crooked lines fanning out along the spray, side twigs between them; none thinner than half a pixel, and where
+        // they stand closer than a few pixels every other one is left out (a haze of dots is what it would be)
+        vec2 tp = vFol.xy * ${SNOW.TWIGS.toFixed(1)}; float tn1 = 0.5 + 0.5 * sin(tp.y * 1.9 + 2.0 * sin(tp.x * 0.7)), tn2 = 0.5 + 0.5 * sin(tp.x * 1.7 + 2.0 * sin(tp.y * 0.8 + 1.0)); vec2 tq = vec2(tp.x + tp.y * 0.3 + tn1 * 1.4, tp.y * 0.9 - tp.x * 0.75 + tn2 * 1.6), tw = fwidth(tq);
+        float coarse = tw.x > 0.22 ? 0.5 : 1.0; tq *= coarse; tw *= coarse; vec2 tl = abs(fract(tq) - 0.5);
+        float twig = max(step(tl.x, max(0.05, tw.x * 0.5)), step(tl.y, max(0.035, tw.y * 0.42)) * step(0.5, tn1)) * (1.0 - step(0.45, max(tw.x, tw.y)));
+        diffuseColor.rgb = mix(diffuseColor.rgb, ${v3(SNOW.TWIG)} * (0.75 + 0.6 * fol.r), -vSnow); diffuseColor.a *= mix(1.0, twig, -vSnow); if (vSnow < -0.5) leafy = 0.0; }
+      else if (vSnow > 0.0 && leafy > 0.5) diffuseColor.rgb = mix(diffuseColor.rgb, ${v3(SNOW.WHITE)}, ${f2(SNOW.NEEDLES)} * smoothstep(0.42, 0.95, vSnow * (0.3 + 0.95 * fol.r + 0.35 * fol.g)));
       if (leafy > 0.5 && (vFol.y < ${FOL.NEEDLE[3].toFixed(2)} || vFol.x > ${FOL.BURST[0].toFixed(2)})) {
         vec2 folP = vFol.xy * ${FOL.SIZE.toFixed(1)}, folW = fwidth(folP); float fineN = dot(folW, folW);
         if (fineN < ${f2(NEEDLES.FADE[1] ** 2)}) {

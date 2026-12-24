@@ -82,7 +82,7 @@ test('weather: Open-Meteo current conditions, and nothing (clear by the clock) w
     let asked = '';
     globalThis.fetch = async (u) => { asked = u; return { ok: true, json: async () => ({ current: { weather_code: 61, cloud_cover: 88 } }) }; };
     assert.deepEqual(await fetchWeather(...WH), { code: 61, cloud: 88 });
-    assert.match(asked, /^https:\/\/api\.open-meteo\.com\/v1\/forecast\?latitude=50\.116&longitude=-122\.957&current=weather_code,cloud_cover$/);
+    assert.match(asked, /^https:\/\/api\.open-meteo\.com\/v1\/forecast\?latitude=50\.116&longitude=-122\.957&current=weather_code,cloud_cover,snow_depth$/);
     globalThis.fetch = async () => { throw new Error('offline'); };
     assert.equal(await fetchWeather(...WH), null);
     globalThis.fetch = async () => ({ ok: false });

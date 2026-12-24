@@ -9,7 +9,7 @@ import { inView, viewOf, TURN } from './grass.js';
 import { juniperShare } from './climate.js';
 import { overShade } from './castshade.js';
 import { lightOnce, hazeOnce } from './leaflight.js';
-import { dampen } from './rain.js';
+import { dampen, WET } from './rain.js';
 import { FALL, FALL_U, fallenAt } from './autumn.js';
 
 // R: how far the sprigs grow (m), NEAR: how far sticks and leaves lie, which are too small to make out beyond, S: planting grid (m), MAX, SPRIGS: how many are drawn at most
@@ -124,6 +124,7 @@ export class Strew {
   static view(world) { return { ...Understory.view(world), normal: (x, z) => world.normal(x, z), leafyAt: world.leafyAt ? (x, z, y) => world.leafyAt(x, z, y) : null }; }
   update(world, x, z, budgetMs = 1, camera = null) {
     if (!this.q || !world || !world.index) return;
+    if (WET[3] > 0.5) { if (this.mesh.visible || this.chunks.size) this.reset(); return; }   // (under the snow)
     if (world.dryAt && juniperShare(world.dryAt(x, z)) > 0.5) { if (this.chunks.size) this.reset(); return; }
     const t0 = performance.now(), { R, NEAR, S, MAX, SPRIGS } = this.q, K = CHUNK, reach = R + K * 0.75, want = [];
     for (let cj = Math.floor((z - reach) / K); cj <= Math.floor((z + reach) / K); cj++) for (let ci = Math.floor((x - reach) / K); ci <= Math.floor((x + reach) / K); ci++) {
