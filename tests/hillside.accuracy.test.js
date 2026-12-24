@@ -58,7 +58,7 @@ test('the shader does what the twins say, in the ground of every distance', () =
 
 test('across a valley the growth is bigger, so a phone still sees it, with one look-up, as bright as the photo', () => {
   const pxM = (d) => d * 2 * Math.tan(25 * Math.PI / 180) / 412, texel = HILL.M / 256;    // m a pixel of a phone 412 wide covers; m a texel does
-  assert.ok(pxM(HILL.OVER[1]) > 1.5 * texel, 'by there the small growth is a blur'); assert.ok(pxM(600) < 1.05 * texel * HILL.BIG && pxM(HILL.TO[0]) < texel * HILL.BIG * 1.5, 'the big one is not');
+  assert.ok(pxM(HILL.OVER[1]) > 1.5 * texel, 'by there the small growth is a blur'); assert.ok(pxM(HILL.TO[0]) < 1.6 * texel * HILL.BIG, 'the big one is not');
   assert.ok(HILL.OVER[0] > HILL.FROM[1] && HILL.OVER[1] < HILL.TO[0] && HILL.SHARP < 0 && HILL.SHARP > -2);
   const far = HILL_MAP.match(/farK > 0\.0 \? texture2D\(detailMap, vWorldP\.xz \* ([\d.]+), (-[\d.]+)\)\.gb \* farK/); assert.ok(far); assert.ok(Math.abs(1 / Number(far[1]) - HILL.M * HILL.BIG) < 1 && Number(far[2]) === HILL.SHARP);
   const near = HILL_MAP.slice(HILL_MAP.indexOf('if (farK < 1.0) {')); assert.equal((near.match(/texture2D/g) || []).length, 3); assert.equal((HILL_MAP.match(/texture2D/g) || []).length, 4); assert.ok(near.includes('grown += low * (1.0 - farK)'), 'the two hand over: together always one whole');

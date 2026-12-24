@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
-import { CLIFF, rockColor, cliffShare, CLIFF_MAP, CLIFF_PARS, unblue, SHADE_BLUE, UNBLUE_MAP } from '../src/cliff.js';
+import { CLIFF, rockColor, cliffShare, CLIFF_MAP, CLIFF_PARS, unblue, unshade, SHADE_BLUE, SHADE_LIFT, UNBLUE_MAP } from '../src/cliff.js';
 import { srgbToLinear, photoAlbedo } from '../src/phototrue.js';
 import { cragOdds, CRAGS, Crags } from '../src/crags.js';
 globalThis.document ||= { createElement: () => ({ getContext: () => ({ createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData() {} }) }) };
@@ -46,4 +46,14 @@ test('loose rock: most on broken slopes, none on a sheer wall, and the colour of
   const paint = (rgb) => { const w = { has: () => true, ground: (x) => x * 1.35, clear: () => true, open: () => true, colorAt: () => rgb }, c = new Crags(new THREE.Group(), w, CRAGS.low); for (let i = 0; i < 400 && c.count < 30; i++) c.update(0, i * 1e-3, 50); assert.ok(c.count >= 30); const a = c.meshes.find((m) => m.count > 5).instanceColor.array; return [a[0], a[1], a[2]]; };
   const red = paint([196, 130, 92]), want = photoAlbedo(rockColor(lin(196, 130, 92))), plain = paint(undefined);
   assert.ok(Math.abs(red[0] / red[1] - want[0] / want[1]) < 1e-3 && Math.abs(red[2] / red[1] - want[2] / want[1]) < 1e-3); assert.ok(Math.max(...plain) / Math.min(...plain) < 1.35, `grey until the photo is in: ${plain}`);
+});
+
+test('ground the photo shows in a hill\'s black shade comes up; lit ground, leaves and the land far off keep the photo', () => {
+  const L = (c) => 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2], black = lin(26, 24, 22), up = unshade(black);
+  assert.ok(L(up) > 3 * L(black) && L(up) < SHADE_LIFT.L, `${L(black)} -> ${L(up)}`); for (let i = 0; i < 3; i++) assert.ok(Math.abs(up[i] / L(up) - black[i] / L(black)) < 1e-9, 'its hue stays');
+  for (const c of [lin(150, 110, 80), lin(96, 122, 62), lin(190, 196, 215)]) assert.deepEqual(unshade(c), c);
+  const wood = lin(30, 44, 24); assert.ok(L(unshade(wood)) < 1.02 * L(wood), 'woods stay dark'); assert.deepEqual(unshade(black, 2500), black);
+  // brighter in the photo is never darker on the ground, and nothing jumps
+  let last = 0; for (let v = 1; v < 120; v += 0.5) { const l = L(unshade(lin(v, v * 0.95, v * 0.85))); assert.ok(l >= last && l - last < 0.006, `${v}`); last = l; }
+  for (const v of [SHADE_LIFT.L, SHADE_LIFT.POW, SHADE_LIFT.GAIN, SHADE_LIFT.LEAF[0], SHADE_LIFT.FAR[0]]) assert.ok(UNBLUE_MAP.includes(v.toFixed(3)));
 });

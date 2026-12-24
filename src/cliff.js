@@ -96,6 +96,17 @@ export function unblue([r, g, b]) {
   const t = Math.min(1, Math.max(0, (SHADE_BLUE.DARK[1] - lumOf([r, g, b])) / (SHADE_BLUE.DARK[1] - SHADE_BLUE.DARK[0]))), most = Math.max(r, g) * SHADE_BLUE.LEFT;
   return b > most ? [r + (b - most) * 0.35 * t, g + (b - most) * 0.2 * t, b + (most - b) * t] : [r, g, b];
 }
+// And a slope that lay in the hill's own shade when the photo was taken is next to black in it, even now that the sun is on it.
+// That comes up part of the way (POW of what is missing up to L, at most GAIN times); leaves are dark by themselves: LEAF, green over red.
+// Past FAR m it is the photo's own again, as in the land beyond the tiles.
+export const SHADE_LIFT = { L: 0.09, POW: 0.72, GAIN: 5.5, LEAF: [1.12, 1.4], FAR: [1200, 2200] };
+export function unshade([r, g, b], d = 0) {
+  const S = SHADE_LIFT, l = lumOf([r, g, b]), ramp = (a, z, x) => Math.min(1, Math.max(0, (x - a) / (z - a))); if (l >= S.L) return [r, g, b];
+  const k = 1 + (Math.min(S.GAIN, (S.L / Math.max(l, 1e-4)) ** S.POW) - 1) * (1 - ramp(...S.LEAF, g / Math.max(r, 1e-4))) * (1 - ramp(...S.FAR, d)); return [r * k, g * k, b * k];
+}
 export const UNBLUE_MAP = `
         { vec3 pc = diffuseColor.rgb; float most = max(pc.r, pc.g) * ${f(SHADE_BLUE.LEFT)}, over = max(0.0, pc.b - most) * clamp((${f(SHADE_BLUE.DARK[1])} - dot(pc, vec3(0.3, 0.59, 0.11))) / ${f(SHADE_BLUE.DARK[1] - SHADE_BLUE.DARK[0])}, 0.0, 1.0);
-          diffuseColor.rgb += over * vec3(0.35, 0.2, -1.0); }`;
+          diffuseColor.rgb += over * vec3(0.35, 0.2, -1.0);
+          pc = diffuseColor.rgb; float sl = dot(pc, vec3(0.3, 0.59, 0.11));
+          if (sl < ${f(SHADE_LIFT.L)}) diffuseColor.rgb *= 1.0 + (min(${f(SHADE_LIFT.GAIN)}, pow(${f(SHADE_LIFT.L)} / max(sl, 1e-4), ${f(SHADE_LIFT.POW)})) - 1.0)
+            * (1.0 - clamp((pc.g / max(pc.r, 1e-4) - ${f(SHADE_LIFT.LEAF[0])}) / ${f(SHADE_LIFT.LEAF[1] - SHADE_LIFT.LEAF[0])}, 0.0, 1.0)) * (1.0 - clamp((distance(vWorldP, cameraPosition) - ${f(SHADE_LIFT.FAR[0])}) / ${f(SHADE_LIFT.FAR[1] - SHADE_LIFT.FAR[0])}, 0.0, 1.0)); }`;
