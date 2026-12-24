@@ -39,6 +39,7 @@ import { Crags, CRAGS } from './crags.js';
 import { FARV, ringSquare, farEdge } from './farview.js';
 import { planDetail, DetailIndex, rootsToStones } from './detail.js';
 import { TrailDetailView, rockGeometry, STONE_MAP } from './rocks.js';
+import { Signs } from './signs.js';
 import { WAY_LAY, WAY_TOP, WAY_JUMP, woodsRound, stony } from './treadface.js';
 import { TrailIndex, FeatureIndex, TreadIndex, TREAD, planFeatures, featureHeight, featureProfile, DIFF, UNRATED, pointAt } from './trails.js';
 
@@ -182,52 +183,8 @@ function gridGeometry(arr) {
 }
 export function tileGeometry(frame, store, z, tx, ty, seg, drop = 0) { return gridGeometry(buildGrid(frame, store, z, tx, ty, seg, drop)); }
 
-function mergeGeoms(list) {
-  // list of non-indexed geometries with position/normal/color
-  let n = 0; for (const g of list) n += g.attributes.position.count;
-  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3);
-  let o = 0;
-  for (const g of list) {
-    pos.set(g.attributes.position.array, o * 3); nor.set(g.attributes.normal.array, o * 3); col.set(g.attributes.color.array, o * 3);
-    o += g.attributes.position.count;
-  }
-  const out = new THREE.BufferGeometry();
-  out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
-  out.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  return out;
-}
-function colored(g, hex) {
-  g = g.index ? g.toNonIndexed() : g; g.computeVertexNormals();
-  const c = new THREE.Color(hex), n = g.attributes.position.count, a = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) { const shade = 0.85 + 0.15 * (g.attributes.position.getY(i) > 0 ? 1 : 0); a[i * 3] = c.r * shade; a[i * 3 + 1] = c.g * shade; a[i * 3 + 2] = c.b * shade; }
-  g.setAttribute('color', new THREE.BufferAttribute(a, 3));
-  return g;
-}
-// Many small static parts (lift towers, stations, sign posts) baked into one vertex-coloured mesh:
-// one draw call instead of hundreds. parts: [geometry, hex colour, x, y, z, rotY]
-const _m4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _up = new THREE.Vector3(0, 1, 0), _one = new THREE.Vector3(1, 1, 1);
-function bake(parts) {
-  const list = [];
-  for (const [geo, hex, x, y, z, ry = 0] of parts) {
-    const g = (geo.index ? geo.toNonIndexed() : geo.clone());
-    g.applyMatrix4(_m4.compose(new THREE.Vector3(x, y, z), _q.setFromAxisAngle(_up, ry), _one));
-    const c = new THREE.Color(hex), n = g.attributes.position.count, a = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; }
-    g.setAttribute('color', new THREE.BufferAttribute(a, 3));
-    list.push(g);
-  }
-  const out = mergeGeoms(list);
-  for (const g of list) g.dispose();
-  out.computeBoundingSphere();
-  return out;
-}
-let bakedMat = null;
-const bakedMaterial = () => bakedMat || (bakedMat = new THREE.MeshLambertMaterial({ vertexColors: true }));
-
 // ---------- trees (their shapes and needle and leaf texture: src/foliage.js) ----------
 // tree detail by distance from the rider to the tree's chunk (metres)
-export const SIGN_BUILD = 700;
 
 // The part of World.setArea that needs no ground: lookups, planned berms and jumps, tread, resampled trails.
 // startRide works it out while the ground is still downloading (~0.6 s of a slowed phone's main thread).
@@ -548,6 +505,7 @@ export class World {
     this.featMat = wettenAs(jumpMaterial(), 'wood');
     this.dirtMat = wettenAs(new THREE.MeshLambertMaterial({ color: '#8a6a4a' }), 'soil');
     this.liftLines = new Lifts(this.root);
+    this.signs = new Signs(this.root, { has: (x, z) => this.terrain.has(x, z), ground: (x, z) => this.terrain.ground(x, z), trail: (x, z) => this.height(x, z), clear: (x, z) => this.signRoom(x, z) });
     this.firstLook = new FirstLook((z, x, y, wanted) => this.loadLook(z, x, y, wanted), (t, tex) => { const m = t.mesh.material, old = m.map; m.map = tex; if (old !== placeholder) old.dispose(); });
     this.stats = { tiles: 0, trees: 0 };
     this.detail = null;
@@ -743,6 +701,15 @@ export class World {
     return false;
   }
 
+  // is a tree's foot within r of (x, z)?
+  trunkNear(x, z, r) {
+    for (const src of [0, 1]) for (let i = Math.floor((x - r) / 8); i <= Math.floor((x + r) / 8); i++) for (let j = Math.floor((z - r) / 8); j <= Math.floor((z + r) / 8); j++) {
+      const a = src ? this.forest && this.forest.cell(i, j) : this.treeGrid.get(i * 73856093 ^ j * 19349663);
+      for (let k = 0; a && k < a.length; k += 4) if (Math.hypot(a[k] - x, a[k + 1] - z) < r) return true;
+    }
+    return false;
+  }
+
   // ---- streaming ----
   ringParams(ring) {
     const q = this.q, i = Math.min(ring, 3);
@@ -854,11 +821,9 @@ export class World {
       this.lastImgCheck = now;
       this.checkImagery(now);
     }
-    // trailhead signs are only readable up close: hide far ones (each is two draw calls)
     if (!this.lastSignCull || now - this.lastSignCull > 500) {
       this.lastSignCull = now;
-      this.buildSigns();
-      for (const sg of this.signs || []) if (sg.mesh) sg.mesh.visible = (sg.x - x) ** 2 + (sg.z - z) ** 2 < 450 * 450;
+      this.signs.update(x, z);
       this.lodDress(x, z);
       ranDress = true;
       // adaptive terrain follows the rider: re-mesh a tile once the rider has moved a quarter of the way closer
@@ -1389,66 +1354,14 @@ export class World {
     return this.farRoot.visible && this.fcenter ? farEdge(this.frame, this.fcenter, x, z) : FARV.EDGE_MIN;
   }
 
-  // ---- trailhead signs (difficulty symbol + name), placed at the top of each listed trail ----
-  setSigns(routes) {
-    for (const g of this.signMeshes || []) { this.root.remove(g); }
-    this.signMeshes = [];
-    this.signs = routes.filter((r) => r.kind === 'mtb' || r.kind === 'run').slice(0, 80).map((r) => {
-      const a = r.pts[0], b = r.pts[Math.min(r.pts.length - 1, 2)];
-      const dx = b.x - a.x, dz = b.z - a.z, L = Math.hypot(dx, dz) || 1;
-      // stand it just beside the trail, facing riders coming in
-      return { r, x: a.x - (dz / L) * 2.2, z: a.z + (dx / L) * 2.2, yaw: Math.atan2(dx, dz), built: false };
-    });
-    this.buildSigns();
-  }
-  // a route's rating changed (estimated once its terrain loaded): repaint its sign
-  refreshSigns(routes) {
-    const set = new Set(routes);
-    for (const sg of this.signs || []) if (set.has(sg.r) && sg.built) {
-      this.root.remove(sg.mesh); sg.mesh.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material && o.material.map) o.material.map.dispose(); });
-      this.signMeshes = this.signMeshes.filter((m) => m !== sg.mesh); sg.mesh = null; sg.built = false;
-    }
-    this.buildSigns();
-  }
-  // signs are painted (a canvas each) only within SIGN_BUILD of the rider; the 500 ms pass paints the rest
-  // as the rider gets near (all 80 at once cost ~0.1 s of a phone's load). They show inside 450 m.
-  buildSigns() {
-    const f = this.focus;
-    for (const sg of this.signs || []) {
-      if (sg.built || !this.terrain.has(sg.x, sg.z)) continue;
-      if (f && (sg.x - f.x) ** 2 + (sg.z - f.z) ** 2 > SIGN_BUILD * SIGN_BUILD) continue;
-      sg.built = true;
-      const cv = document.createElement('canvas'); cv.width = 512; cv.height = 192;
-      const g = cv.getContext('2d');
-      g.fillStyle = '#2b1d12'; g.fillRect(0, 0, 512, 192);
-      g.fillStyle = '#4a3322'; g.fillRect(8, 8, 496, 176);
-      const d = sg.r.diff, cx = 86, cy = 96;
-      g.save(); g.translate(cx, cy);
-      if (d === 0) { g.fillStyle = '#36c46a'; g.beginPath(); g.arc(0, 0, 48, 0, 7); g.fill(); }
-      else if (d === 1) { g.fillStyle = '#3b8cff'; g.fillRect(-44, -44, 88, 88); }
-      else if (d >= 2) {
-        const n = d === 3 ? 2 : 1;
-        for (let i = 0; i < n; i++) { g.save(); g.translate((i - (n - 1) / 2) * 50, 0); g.rotate(Math.PI / 4); g.fillStyle = d === 4 ? '#ff7a2f' : '#0d0f12'; g.strokeStyle = '#fff'; g.lineWidth = 5; g.fillRect(-30, -30, 60, 60); g.strokeRect(-30, -30, 60, 60); g.restore(); }
-      } else { g.fillStyle = '#c9a27a'; g.fillRect(-44, -10, 88, 20); }
-      g.restore();
-      g.fillStyle = '#f2efe8'; g.font = '700 46px "Barlow Condensed", Arial Narrow, sans-serif'; g.textBaseline = 'middle';
-      let name = sg.r.name; while (g.measureText(name).width > 330 && name.length > 4) name = name.slice(0, -2);
-      if (name !== sg.r.name) name += '…';
-      g.fillText(name, 160, 80);
-      g.font = '600 26px Inter, Arial, sans-serif'; g.fillStyle = '#d9c7b0';
-      g.fillText(sg.r.kind === 'run' ? 'SKI RUN' : (['EASY', 'INTERMEDIATE', 'DIFFICULT', 'EXPERT', 'PRO LINE'][d] || 'TRAIL') + (sg.r.diffEst ? ' · BY SLOPE' : ''), 160, 130);
-      const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
-      const grp = new THREE.Group();
-      // posts and the plain back plank in one mesh; printed face on the front only (no mirrored text)
-      const postG = new THREE.BoxGeometry(0.1, 2.0, 0.1), backG = new THREE.BoxGeometry(1.96, 0.76, 0.05);
-      grp.add(new THREE.Mesh(bake([[postG, '#3d2a1b', -0.75, 1.0, 0], [postG, '#3d2a1b', 0.75, 1.0, 0], [backG, '#3d2a1b', 0, 1.7, 0.03]]), bakedMaterial()));
-      postG.dispose(); backG.dispose();
-      const board = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 0.71), new THREE.MeshLambertMaterial({ map: tex }));
-      board.position.set(0, 1.7, 0.06); grp.add(board);
-      grp.position.set(sg.x, this.terrain.ground(sg.x, sg.z) - 0.05, sg.z);
-      grp.rotation.y = sg.yaw + Math.PI;
-      this.root.add(grp); this.signMeshes.push(grp); sg.mesh = grp;
-    }
+  // ---- what stands along the trails: a board at the head of each named one, and the gates of a timed run (src/signs.js) ----
+  setSigns(routes, facts) { this.signs.set(routes, facts); }
+  refreshSigns(routes) { this.signs.refresh(routes); }
+  setRun(route) { if (route !== this.signRun) { this.signRun = route; this.signs.run(route); } }
+  // room for a sign: no trail, jump, road, water, building, lift or tree trunk there
+  signRoom(x, z) {
+    const n = this.index.nearest(x, z, 5, (t) => t.kind !== 'run');
+    return !(n && n.dist < n.trail.width / 2 + 0.2) && !(this.features && this.features.height(x, z) > 0.02) && !this.wet(x, z) && !this.roads.at(x, z) && !this.nearLift(x, z, 6) && !this.trunkNear(x, z, 0.9);
   }
 
   // ---- trail ribbons and jumps on a tile ----
@@ -1467,9 +1380,7 @@ export class World {
     // once cost ~0.8 s of main thread on a throttled phone when the trails came in, Dec 18)
     t.dress = chunkRects([x0, x1, z0, z1]).map((b) => ({ b, geo: [null, null], built: [false, false], lod: -1, rib: null, feat: null }));
     this.dressWant = true;
-    // lifts and signs that touch this tile can go up now
-    this.buildLifts();
-    this.buildSigns();
+    this.buildLifts();   // those that touch this tile can go up now
   }
   undressTile(t) {
     for (const ch of t.dress || []) {
@@ -1539,7 +1450,10 @@ export class World {
       let run = [];
       const flush = () => {
         const from = trl.length / 3, st = stony(tr);
-        if (run.length >= 2) this.ribbon(thinRun(run, ground, { ...opt, side: tr.width / 2 + TREAD.SH }), tr, pos, col, idx, trl, tr.kind === 'track' ? track : tr.kind === 'mtb' ? dirtDark : dirt, far);
+        let line = run.length >= 2 ? thinRun(run, ground, { ...opt, side: tr.width / 2 + TREAD.SH }) : null, m = S.length - 1;
+        // a loose end of a trail comes out of the ground (or the trail it leaves) over its first sample's length
+        if (line && m > 2) { if (line[0] === S[0] && line[1] !== S[1] && this.looseEnd(tr, 0)) line.splice(1, 0, S[1]); if (line[line.length - 1] === S[m] && line[line.length - 2] !== S[m - 1] && this.looseEnd(tr, 1)) line.splice(-1, 0, S[m - 1]); }
+        if (line) this.ribbon(line, tr, pos, col, idx, trl, tr.kind === 'track' ? track : tr.kind === 'mtb' ? dirtDark : dirt, far);
         for (let i = from; i < trl.length / 3; i++) way.push(0, st);
         run = [];
       };
@@ -1609,6 +1523,13 @@ export class World {
     for (let i = 0; i + n <= W.count; i += n) { const w = woodsRound(at, P[(i + mid) * 3], P[(i + mid) * 3 + 2]); if (w !== undefined) for (let k = 0; k < n; k++) W.array[(i + k) * 2] = w; }
     W.needsUpdate = true;
   }
+  // may a trail's dirt fade out at its beginning (end 0) or end (1)? On open ground, and on a trail that runs on through
+  // there (its dirt is under it); not where it only meets another's end: the two are one trail, and it would gape
+  looseEnd(tr, end) {
+    const l = tr.loose ||= [null, null], R = 1.2; if (l[end] != null) return l[end];
+    const last = (t) => t.pts[t.pts.length - 1], by = (a, b) => Math.hypot(a.x - b.x, a.z - b.z) < R, p = end ? last(tr) : tr.pts[0], tip = (t) => by(p, t.pts[0]) || by(p, last(t)), near = (is) => !!this.index.nearest(p.x, p.z, R, (t) => t !== tr && t.kind !== 'run' && is(t));
+    return l[end] = !by(p, end ? tr.pts[0] : last(tr)) && (near((t) => !tip(t)) || !near(tip));
+  }
   ribbon(pts, tr, pos, col, idx, trl, color, far = false) {
     // five across: shoulder, tread edge, centre (the rut), tread edge, shoulder. The shoulders reach the
     // natural ground (TREAD.SH past the edge), so the benched tread and its fill read as one surface.
@@ -1617,14 +1538,14 @@ export class World {
     for (let i = 0; i < pts.length; i++) {
       const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
       let dx = b.x - a.x, dz = b.z - a.z; const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
-      const p = pts[i];
+      const p = pts[i], S = tr.samples, up = S && ((p === S[0] && this.looseEnd(tr, 0)) || (p === S[S.length - 1] && this.looseEnd(tr, 1))) ? 0 : 1;
       for (const w of W) {
         const x = p.x - dz * w, z = p.z + dx * w;
         const fh = this.features.height(x, z);
         pos.push(x, this.trailY(x, z, fh), z);
         // on a jump or berm the built dirt is the trail: the ribbon fades out up its first JUMP.RIB metres, or
         // the two surfaces would cut through each other in hard-edged patches
-        col.push(color.r, color.g, color.b, 0.92 * (1 - Math.min(1, fh / JUMP.RIB)));
+        col.push(color.r, color.g, color.b, 0.92 * (1 - Math.min(1, fh / JUMP.RIB)) * up);
         trl.push(w, p.s || 0, half);
       }
       if (i) { for (let q = 0; q < nw - 1; q++) { const a0 = base + (i - 1) * nw + q, a1 = a0 + 1, b0 = a0 + nw, b1 = b0 + 1; idx.push(a0, a1, b0, a1, b1, b0); } }
@@ -1649,7 +1570,7 @@ export class World {
 
   dispose() {
     this.disposed = true;
-    this.water.dispose(); this.buildings.dispose(); this.bridges.dispose(); this.roads.dispose(); this.liftLines.dispose();
+    this.water.dispose(); this.buildings.dispose(); this.bridges.dispose(); this.roads.dispose(); this.liftLines.dispose(); this.signs.dispose();
     if (this.forest) this.forest.dispose();
     if (this.crags) this.crags.dispose();
     if (this.rocks) this.rocks.dispose();

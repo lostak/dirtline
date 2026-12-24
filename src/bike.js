@@ -21,7 +21,7 @@
 export const G = 9.81;
 const MASS = 95;          // rider + bike, kg
 const WHEELBASE = 1.18;
-const WHEEL_R = 0.37;
+export const WHEEL_R = 0.37;
 export const TUNING = { assist: 1, autoLevel: 1 };
 // The weather under the tyres: wet 0 (dry) .. 1 (soaked). main.js sets it from the light preset (rain.js WET[0]).
 export const WEATHER = { wet: 0 };
