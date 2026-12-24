@@ -178,7 +178,7 @@ test('sky colours: the horizon is the haze colour, and every preset reads as a r
   const src = await (await import('node:fs/promises')).readFile(new URL('../src/scene.js', import.meta.url), 'utf8');
   // the sky takes its (linear) uniforms back to display colour before composing, then the post path re-linearises
   // with the 1.18 lift: so at the horizon it hands on 1.18 x the fog colour, the same hue as the haze
-  assert.ok(src.includes('vec3 hor = pow(max(horizon, 0.0), vec3(1.0 / 2.2)), zen = pow(max(zenith, 0.0), vec3(1.0 / 2.2));'));
+  assert.ok(src.includes('hor = pow(max(horizon, 0.0), vec3(1.0 / 2.2)); zen = pow(max(zenith, 0.0), vec3(1.0 / 2.2));'));   // (at the corners)
   assert.ok(src.includes('if (post > 0.5) c = pow(max(c, 0.0), vec3(2.2)) * 1.18;'));
   // what the screen shows: post grade (saturation 1.12), three's ACES filmic at the preset's exposure, sRGB
   const IN = [[0.59719, 0.35458, 0.04823], [0.076, 0.90834, 0.01566], [0.0284, 0.13383, 0.83777]];

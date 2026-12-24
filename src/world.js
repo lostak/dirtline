@@ -10,6 +10,7 @@ import { FARF, spireBlocks } from './spires.js';
 import { coastal, SEA } from './heights.js';
 import { spireGeometry, spireMaterial, growCards } from './farforest.js';
 import { SOIL_U, soilSum, dirtTint, easeSoil } from './soil.js';
+import { growClouds } from './clouds.js';
 import { swardTexture, setGrain, growSward, rockTexture, growRock } from './sward.js';
 import { SWARD } from './sward-paint.js';
 import { TERRAIN_URL, IMAGERY, tileUrl, fetchTimeout } from './loader.js';
@@ -1018,7 +1019,7 @@ export class World {
         if (r.leaf !== undefined) { t.leaf = r.leaf; t.winter = r.leaf ? winterOf(r.leaf) : 0; }
         if (r.canopy) { t.canopy = r.canopy; this.rootsHere(t); }
         if (r.cover) { t.cover = r.cover; t.soil = soilSum(r.cover); this.soilWant = null; for (const ch of t.dress || []) for (const g of ch.geo) if (g && g.feat) this.growTurf(g.feat); }
-        growSward(this.loader); growRock(this.loader); if (this.q.spires) growCards(this.loader);
+        growClouds(this.loader); growSward(this.loader); growRock(this.loader); if (this.q.spires) growCards(this.loader);
         this.chooseConifer(t);
         t.spiresDue = !!(r.spires && r.spires.length) || !!t.spiresDue;   // on its way: the trees it stands in for never show
         if (r.trees && r.trees.length) this.plantTrees(t, r.trees);
