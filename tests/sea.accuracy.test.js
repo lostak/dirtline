@@ -51,10 +51,10 @@ test('land shaders draw the sea only where the tile takes it in, each variant co
   const a = patched(back), b = patched(inland); assert.equal(a.uniforms.uHorizon, horizon); assert.ok(a.fragmentShader.includes('vWorldP.y - -4.0') && a.fragmentShader.includes('if (atSea) outgoingLight = farSea(')); assert.ok(!b.fragmentShader.includes('farSea') && !b.uniforms.uHorizon, 'inland nothing is added');
 });
 
-test('the sea near you is marked for the same look, a lake and a creek are not', () => {
+test('the sea near you is marked for the same look, a lake is not', () => {
   const sq = (x) => [[x, 0], [x + 50, 0], [x + 50, 50], [x, 50]], w = new Water(new THREE.Group());
   w.set({ polys: [{ cls: 'ocean', flat: true, outer: sq(0), holes: [] }, { cls: 'lake', flat: true, outer: sq(100), holes: [] }], lines: [] }); w.build(() => 0);
-  const P = w.mesh.geometry.attributes.position, F = w.mesh.geometry.attributes.flow; let sea = 0, lake = 0;
-  for (let i = 0; i < P.count; i++) { if (P.getX(i) <= 50) { assert.equal(F.getZ(i), -1); sea++; } else { assert.equal(F.getZ(i), 0); lake++; } assert.ok(!F.getX(i) && !F.getY(i)); }
-  assert.ok(sea >= 6 && lake >= 6); const sh = patched(waterMaterial({ value: 0 })); assert.ok(sh.fragmentShader.includes('vFlow.z < -0.5 ? 1.0'));
+  const P = w.mesh.geometry.attributes.position, F = w.mesh.geometry.attributes.sea; let sea = 0, lake = 0;
+  for (let i = 0; i < P.count; i++) { if (P.getX(i) <= 50) { assert.equal(F.getX(i), 1); sea++; } else { assert.equal(F.getX(i), 0); lake++; } }
+  assert.ok(sea >= 6 && lake >= 6); const sh = patched(waterMaterial({ value: 0 })); assert.ok(sh.fragmentShader.includes('vSea > 0.5 ? 1.0'));
 });
