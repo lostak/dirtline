@@ -287,6 +287,7 @@ export class Grass {
       if (world.features && world.features.height(gx, gz) > 0.02) continue;
       if (world.bridges && world.bridges.on(gx, gz, BRIDGE.RAMP + 0.2)) continue;     // nor up through a deck or its ramps
       if (world.wet && world.wet(gx, gz)) continue;                     // no meadow on a lake
+      if (world.bareRock && world.bareRock(gx, gz) > 0.35) continue;    // nor on bare rock
       const cv = (world.canopyAt && world.canopyAt(gx, gz)) || 0;
       if (cv > 0 && hash(i + 31, j - 17) < cv * (1 - UNDER)) continue;
       // the ground's own colour here: how thick the grass is, and what colour
