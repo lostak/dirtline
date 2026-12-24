@@ -3,7 +3,7 @@
 // past or take off in front of them, with a cowbell. Where they stand comes from the trails' own names, so friends on the same
 // mountain see the same people. The bodies are the game's own rider, baked light (scripts/bake-folk.mjs, src/folk.js).
 import * as THREE from '../vendor/three.module.min.js';
-import { POSES, unpackFolk } from './folk.js';
+import { POSES, RIDE, unpackFolk } from './folk.js';
 import { pointAt } from './trails.js';
 import { dropOf } from './woodjump.js';
 import { hashStr, rng } from './geo.js';
@@ -26,7 +26,7 @@ export const CROWD = {
   CHEER: 2.2, AGAIN: 6,             // s it lasts, and before the same person does it again
   APART: 1.25,                      // m: someone steps back when a wheel comes this near
   KITS: ['#c8372d', '#2f6fd0', '#e2a72e', '#3a8f5c', '#7a4bb0', '#d9d6cc', '#22262e', '#e0672b', '#3aa3a8', '#c44f86'],
-  SHADE: { astride: [[0, 0, 0.23, 1.55], [0, -0.42, 0.1, 0.8], [0, 0.42, 0.1, 0.75]], film: [[0, 0, 0.22, 1.7], [0.94, 0.66, 0.5, 0.16]], sit: [[0, 0.05, 0.25, 0.75], [-0.9, 0.37, 0.5, 0.16]] },   // per pose, what throws the shadow: right, back, half width, height
+  SHADE: { astride: [[0, 0, 0.23, 1.55], [0, -0.42, 0.1, 0.8], [0, 0.42, 0.1, 0.75]], film: [[0, 0, 0.22, 1.7], [0.94, 0.66, 0.5, 0.16]], sit: [[0, 0.05, 0.25, 0.75], [-0.9, 0.37, 0.5, 0.16]], ride: [[0, 0.05, 0.22, 1.5], [0, -0.42, 0.1, 0.8], [0, 0.42, 0.1, 0.75]] },   // per pose, what throws the shadow: right, back, half width, height
 };
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), angle = (a) => Math.atan2(Math.sin(a), Math.cos(a)), between = ([a, b], t) => Math.round(a + (b - a) * t);
 
@@ -88,29 +88,29 @@ export function watch(p, riders, dt) {
 }
 
 const f3 = (v) => v.toFixed(3);
-// at: x, y, z, size. pose: which way they face (sin, cos), look, cheer. lie: the rise of the ground to their right and behind them, their own place in time.
+// at: x, y, z, size. pose: which way they face (sin, cos), look, cheer. lie: the rise of the ground to their right and behind them, their own place in time, how far over they lean.
 // Two shapes a corner, and the shader goes from one to the other; the head turns about the neck
 export function folkMaterial(U, neck) {
   const m = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.crowdT = U;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
-      attribute vec3 cheer, cheerNormal, hue; attribute vec2 part; attribute vec4 at, pose; attribute vec3 lie, kitA, kitB, kitC; uniform float crowdT; varying vec3 vHue;`)
+      attribute vec3 cheer, cheerNormal, hue; attribute vec2 part; attribute vec4 at, pose; attribute vec4 lie; attribute vec3 kitA, kitB, kitC; uniform float crowdT; varying vec3 vHue;`)
       .replace('#include <beginnormal_vertex>', `
-        float t = crowdT * 9.0 + lie.z * 6.28, up = pose.w * (0.93 + 0.07 * sin(t * 1.7)); vec3 q = mix(position, cheer, up), objectNormal = normalize(mix(normal, cheerNormal, up) + vec3(0.0, 1e-4, 0.0));
+        float hop = lie.w == 0.0 ? pose.w : 0.0, t = crowdT * 9.0 + lie.z * 6.28, up = pose.w - hop * (0.07 - 0.07 * sin(t * 1.7)); vec3 q = mix(position, cheer, up), objectNormal = normalize(mix(normal, cheerNormal, up) + vec3(0.0, 1e-4, 0.0));
         if (part.y > 0.5) { float c = cos(pose.z), s = sin(pose.z); mat2 r = mat2(c, -s, s, c); vec2 o = mix(vec2(${f3(neck[0][0])}, ${f3(neck[0][1])}), vec2(${f3(neck[1][0])}, ${f3(neck[1][1])}), up); q.xz = o + r * (q.xz - o); objectNormal.xz = r * objectNormal.xz; }
-        q.y += 0.035 * pose.w * abs(sin(t * 0.8)) * step(0.35, q.y);
-        q.y += lie.x * q.x + lie.y * q.z;
+        q.y += 0.035 * hop * abs(sin(t * 0.8)) * step(0.35, q.y);
+        q.y += lie.x * q.x + lie.y * q.z; q.x += lie.w * q.y;
         vHue = hue * (part.x < 0.5 ? vec3(1.0) : part.x < 1.5 ? kitA : part.x < 2.5 ? kitB : kitC);
         objectNormal = vec3(objectNormal.x * pose.y + objectNormal.z * pose.x, objectNormal.y, objectNormal.z * pose.y - objectNormal.x * pose.x);`)
       .replace('#include <begin_vertex>', 'vec3 transformed = at.xyz + vec3(q.x * pose.y + q.z * pose.x, q.y, q.z * pose.y - q.x * pose.x) * at.w;');
     lightOnce(sh, true); hazeOnce(sh);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vHue;').replace('#include <color_fragment>', 'diffuseColor.rgb = vHue;');
   };
-  m.customProgramCacheKey = () => `dirtline-crowd1-${neck.flat().map(f3).join()}`;
+  m.customProgramCacheKey = () => `dirtline-crowd2-${neck.flat().map(f3).join()}`;
   return m;
 }
-export const PER = { at: 4, pose: 4, lie: 3, kitA: 3, kitB: 3, kitC: 3 };
+export const PER = { at: 4, pose: 4, lie: 4, kitA: 3, kitB: 3, kitC: 3 };
 // the middle of the head, seen from above, at rest and cheering
 export function neckOf(g) { const o = [[0, 0], [0, 0]]; let n = 0; for (let i = 0; i < g.n; i++) if (g.part[i * 4 + 1]) { n++; for (const [k, P] of [[0, g.position], [1, g.cheer]]) { o[k][0] += P[i * 3]; o[k][1] += P[i * 3 + 2]; } } return o.map((v) => v.map((x) => x / (n || 1))); }
 function folkMesh(g, U, max, name) {
@@ -133,15 +133,16 @@ export class Crowd {
   reset() { this.plan = this.runs = null; this.world = null; this.near = []; this.cx = Infinity; this.calls.length = 0; this.count = 0; for (const m of this.meshes) if (m) m.visible = false; if (this.shade) this.shade.visible = false; }
   setQuality(name) { const q = CROWD[name] && CROWD[name].R ? CROWD[name] : null; if (q === this.q) return; this.q = q; for (const m of this.meshes) if (m) this.drop(m); this.meshes = []; if (this.shade) this.drop(this.shade); this.shade = null; if (q) this.U.gFar.value.set(q.R, CROWD.FADE); }
   drop(m) { this.scene.remove(m); m.geometry.dispose(); m.material.dispose(); }
-  mesh(i) { let m = this.meshes[i]; if (!m) { m = this.meshes[i] = folkMesh(folk[i], this.T, this.q.MAX, `crowd ${POSES[i % POSES.length]}`); this.scene.add(m); } return m; }
+  mesh(i) { let m = this.meshes[i]; if (!m) { m = this.meshes[i] = folkMesh(folk[i], this.T, this.q.MAX, `crowd ${i === RIDE ? 'ride' : POSES[i % POSES.length]}`); this.scene.add(m); } return m; }
   shadows() {
     if (this.shade) return this.shade;
     const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, -1, 1, 0, 1, 1, 0], 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(4).fill([0, 1, 0]).flat(), 3)); g.setIndex([0, 1, 2, 2, 1, 3]);
     for (const k of ['spot', 'tilt']) { const a = new THREE.InstancedBufferAttribute(new Float32Array(this.q.MAX * 12), 4); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, a); }
     const m = this.shade = new THREE.Mesh(g, shadeMaterial(this.U)); m.name = 'crowd shade'; m.frustumCulled = false; m.matrixAutoUpdate = false; m.renderOrder = 1.9; this.scene.add(m); return m;
   }
-  // at: who is followed { x, z }; riders: whom they watch (watch, above); camera: only who may show in its view is drawn
-  update(dt, world, at, riders, camera = null) {
+  // at: who is followed { x, z }; riders: whom they watch (watch, above); camera: only who may show in its view is drawn; passing: somebody
+  // riding by far off (src/locals.js), drawn along with them
+  update(dt, world, at, riders, camera = null, passing = null) {
     this.calls.length = 0; if (!this.q || !this.on || !world || !world.index || !world.featureList || !this.runs) return;
     if (!folk) { loadFolk(); return; }
     this.T.value = (this.T.value + dt) % 1000; const { R, NEAR, MAX } = this.q;
@@ -159,13 +160,14 @@ export class Crowd {
       if (watch(p, riders, Math.min(dt, 0.1))) this.calls.push({ kind: 'cheer', x: p.x, y: world.ground(p.x, p.z) + 1.5, z: p.z, n: Math.floor(p.u * 97) });
       const dx = p.x - ex, dz = p.z - ez, d = Math.hypot(dx, dz); if (d >= R || (view && !inView(dx, dz, 2.2, view))) continue; put.push([d, p]);
     }
+    if (passing) put.push([Math.hypot(passing.x - ex, passing.z - ez), passing]);
     if (put.length > MAX) { put.sort((a, b) => a[0] - b[0]); put.length = MAX; }
     let shades = 0; this.count = put.length;
     for (const [d, p] of put) {
-      const k = POSES.indexOf(p.pose) + (d < NEAR ? 0 : POSES.length), G = this.mesh(k).geometry.attributes, i = n[k] = n[k] || 0; n[k]++;
-      if (p.y === undefined || p.moved) { const e = 0.9, g = (x, z) => world.drawnGround(x, z) ?? world.ground(x, z), c = Math.cos(p.yaw), s = Math.sin(p.yaw); p.y = g(p.x, p.z); p.right = clamp((g(p.x + c * e, p.z - s * e) - g(p.x - c * e, p.z + s * e)) / (2 * e), -0.6, 0.6); p.back = clamp((g(p.x + s * e, p.z + c * e) - g(p.x - s * e, p.z - c * e)) / (2 * e), -0.6, 0.6); }
+      const k = p.pose === 'ride' ? RIDE : POSES.indexOf(p.pose) + (d < NEAR ? 0 : POSES.length), G = this.mesh(k).geometry.attributes, i = n[k] = n[k] || 0; n[k]++;
+      if (p.y === undefined || (p.moved && !p.lean)) { const e = 0.9, g = (x, z) => world.drawnGround(x, z) ?? world.ground(x, z), c = Math.cos(p.yaw), s = Math.sin(p.yaw); p.y = g(p.x, p.z); p.right = clamp((g(p.x + c * e, p.z - s * e) - g(p.x - c * e, p.z + s * e)) / (2 * e), -0.6, 0.6); p.back = clamp((g(p.x + s * e, p.z + c * e) - g(p.x - s * e, p.z - c * e)) / (2 * e), -0.6, 0.6); }
       const s = Math.sin(p.yaw), c = Math.cos(p.yaw), size = clamp((R - d) / CROWD.FADE, 0, 1) * (0.95 + 0.09 * p.u);
-      G.at.setXYZW(i, p.x, p.y, p.z, size); G.pose.setXYZW(i, s, c, p.look, p.cheer); G.lie.setXYZ(i, p.right, p.back, p.u);
+      G.at.setXYZW(i, p.x, p.y, p.z, size); G.pose.setXYZW(i, s, c, p.look, p.cheer); G.lie.setXYZW(i, p.right, p.back, p.u, p.lean || 0);
       G.kitA.setXYZ(i, ...this.kits[p.kit[0]]); G.kitB.setXYZ(i, ...this.kits[p.kit[1]]); G.kitC.setXYZ(i, ...this.kits[p.kit[2]]);
       // the rise of the ground in the world's own x and z, for the shadow
       const gx = p.right * c + p.back * s, gz = -p.right * s + p.back * c, S = this.shadows().geometry.attributes;

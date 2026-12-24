@@ -884,7 +884,7 @@ export class World {
     for (let i = 0; i < nUp && this.uploadQueue.length && performance.now() - t0 < this.dressBudget + 5; i++) this.nextUpload()();
     if (this.forest) this.forest.update(x, z, performance.now() - t0 < 6 ? 2 : 0.5);
     if (this.crags) this.crags.update(x, z, performance.now() - t0 < 6 ? 1 : 0.3);
-    if (this.rocks) this.rocks.update(x, z, (px, pz) => this.trailY(px, pz, this.features.height(px, pz)), (px, pz) => this.stoneAt(px, pz));
+    if (this.rocks) this.rocks.update(x, z, (px, pz) => this.trailY(px, pz, this.terrain.built(px, pz)), (px, pz) => this.stoneAt(px, pz));
     this.updateHole();
   }
   requestHeights(t, check = false) {
@@ -1516,13 +1516,13 @@ export class World {
     // jumps, rollers and berms whose centre is in this chunk (src/lod.js featureGrid: polar grids for berms)
     const fl = (this.featureList || []).filter((f) => inside(f));
     if (fl.length) {
-      const fp = [], fi = [], fh = [], fr = [], turf = [], base = (x, z) => this.terrain.base(x, z); let timber = null;
+      const fp = [], fi = [], fh = [], fr = [], turf = [], base = (x, z) => this.terrain.base(x, z), epoch = this.terrain.epoch || 0; let timber = null;
       for (const f of fl) {
         const gr = featureGrid(f, far, featureProfile, featureHeight), span = f.wood ? planked(f, dropOf(f, base)) : null;
-        if (span) woodJump(timber ||= parts(), f, gr.as.slice(0, gr.na), base, featureProfile, far);
+        if (span) woodJump(timber ||= parts(), f, gr.as.slice(0, gr.na), base, (x, z) => featureHeight(f, x, z, base, epoch), far);
         featureCells(gr, fp.length / 3, fi, span && ((k) => Math.abs(gr.ls[k]) < 1.001 && gr.as[k] >= span[0] && gr.as[k] <= span[1])); turf.push([f, gr.hs.length]);
         for (let k = 0; k < gr.hs.length; k++) {
-          const x = gr.xs[k], z = gr.zs[k], hgt = gr.hs[k];
+          const x = gr.xs[k], z = gr.zs[k], hgt = span ? featureHeight(f, x, z, base, epoch) : gr.hs[k];
           fp.push(x, this.terrain.base(x, z) + hgt + 0.04 - (hgt < 0.02 ? 0.06 : 0) + (far ? 0 : lumpAt(x, z, gr.ls[k], hgt)) - sunkAt(span, gr.as[k], gr.ls[k], hgt), z);
           fh.push(hgt); fr.push(gr.ls[k], gr.as[k], 0);
         }
@@ -1602,7 +1602,7 @@ export class World {
       const p = pts[i], S = tr.samples, up = S && ((p === S[0] && this.looseEnd(tr, 0)) || (p === S[S.length - 1] && this.looseEnd(tr, 1))) ? 0 : 1;
       for (const w of W) {
         const x = p.x - dz * w, z = p.z + dx * w;
-        const fh = this.features.height(x, z);
+        const fh = this.terrain.built(x, z);
         pos.push(x, this.trailY(x, z, fh), z);
         // on a jump or berm the built dirt is the trail: the ribbon fades out between JUMP.RIB metres of it (the jump's own
         // dirt has closed by then: before, grass showed through both, a row of flecks across the riding line), or

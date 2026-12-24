@@ -1,6 +1,6 @@
 // The people beside the trails, as scripts/bake-folk.mjs baked them from the game's own rider: read from data/folk.bin, one light mesh
 // a pose, each with two shapes: at rest, and cheering. Pure packing and unpacking here; src/crowd.js draws them.
-export const POSES = ['astride', 'film', 'sit'];
+export const POSES = ['astride', 'film', 'sit'], RIDE = POSES.length * 2;   // RIDE: after those, somebody riding (upright, and crouched)
 export const STRIDE = 24, MM = 1 / 1024;   // bytes a corner; m a step of a position
 // a corner: position (3 x int16), cheering position (3 x int16), normal, cheering normal (3 x int8 each), colour (3 x uint8, square root),
 // what it is: tint (0 its own colour, 1 jersey, 2 bike, 3 helmet) + 4 for the head
@@ -19,7 +19,7 @@ export function packFolk(folk) {
   }
   return new Uint8Array(buf);
 }
-// -> [{ n, position, cheer, normal, cheerNormal, color, part, index }], one per pose, then the same again with fewer corners, for far off
+// -> [{ n, position, cheer, normal, cheerNormal, color, part, index }], one per pose, then the same again with fewer corners, for far off, then somebody riding
 export function unpackFolk(buf) {
   const d = new DataView(buf); let o = 4;
   return Array.from({ length: d.getUint32(0, true) }, () => {

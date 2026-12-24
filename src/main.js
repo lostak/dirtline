@@ -43,7 +43,8 @@ import { Understory } from './understory.js';
 import { Scrub } from './scrub.js';
 import { GroundShade } from './groundshade.js';
 import { Wildlife } from './wildlife.js';
-import { Crowd } from './crowd.js';
+import { Crowd, CROWD } from './crowd.js';
+import { Locals } from './locals.js';
 import { LINE_PX } from './slender.js';
 import { lightSward } from './sward.js';
 import { Strew } from './strew.js';
@@ -447,7 +448,7 @@ async function startRide(p) {
   world = new World(S.scene, frame, loader, { quality: Q, imagery: settings.imagery, maxAniso: S.renderer.capabilities.getMaxAnisotropy(), baked });
   world.dressBudget = 12;   // nothing to keep smooth behind the loading screen
   autoGuard.reset();
-  grass.setQuality(QN); grass.reset(); understory.setQuality(QN, !!Q.post); understory.reset(); scrub.setQuality(QN); scrub.reset(); groundShade.setQuality(QN); groundShade.reset(); wildlife.setQuality(QN); wildlife.reset(); crowd.setQuality(QN); crowd.reset(); strew.setQuality(QN, !!Q.post); strew.reset(); eye.reset(); tracks.reset(); recorder.reset();
+  grass.setQuality(QN); grass.reset(); understory.setQuality(QN, !!Q.post); understory.reset(); scrub.setQuality(QN); scrub.reset(); groundShade.setQuality(QN); groundShade.reset(); wildlife.setQuality(QN); wildlife.reset(); crowd.setQuality(QN); crowd.reset(); locals.reset(); strew.setQuality(QN, !!Q.post); strew.reset(); eye.reset(); tracks.reset(); recorder.reset();
   const token = {}; ride = { token, place: p, frame, routes: [], listed: [], run: null, lift: null, cam: 0, startAlt: 0, placeKey: `${p.lat.toFixed(3)},${p.lon.toFixed(3)}` };
   world.update(0, 0);   // the start's ground is asked for now
   world.onWater = () => { grass.reset(); understory.reset(); scrub.reset(); strew.reset(); };          // tufts planted before the lakes were known come out of them
@@ -631,7 +632,7 @@ function exitRide() {
   peakLabels.set([]);
   ride = null;
   if (world) { world.dispose(); world = null; } birds.hide();
-  grass.reset(); understory.reset(); scrub.reset(); groundShade.reset(); wildlife.reset(); crowd.reset(); strew.reset(); tracks.reset();
+  grass.reset(); understory.reset(); scrub.reset(); groundShade.reset(); wildlife.reset(); crowd.reset(); locals.reset(); strew.reset(); tracks.reset();
   if (rider) rider.visible = false;
   if (ghostModel) ghostModel.visible = false;
   $('runBox').classList.add('hide'); $('prompt').classList.add('hide'); $('tut').classList.add('hide');
@@ -1441,6 +1442,7 @@ const treeShade = new TreeShade(S.renderer), castShade = new CastShade(S.rendere
 function riderShadows() {
   const all = [{ model: rider, crashed: replay ? replay.f.crash : bike.crashed > 0 }];
   if (!replay) for (const r of together.local || []) { const m = together.models.get(r.id); if (m && m.visible) all.push({ model: m, crashed: !!r.s.crashed }); }
+  if (passer && passer.model) all.push({ model: passer.model, crashed: false });
   castShade.on = !!Q.shade; castShade.update(all, S.camera.position, S.sunDir, S.sharp, (x, z) => world.height(x, z), !Q.shadows);
 }
 function frame() {
@@ -1533,8 +1535,12 @@ function frameBody(now, ms, dt) {
   wildlife.update(dt, world, at, together.local, S.camera);
   for (const r of together.local) aloft.set(r.id, r.s.air && !r.s.lift ? (aloft.get(r.id) || 0) + dt : 0);
   if (replay) aloft.set('replay', replay.f.y - world.height(replay.f.x, replay.f.z) > 0.35 ? (aloft.get('replay') || 0) + dt : 0);
+  // somebody else on the trail, when you ride alone
+  const run = ride && ride.run, alone = !replay && !together.local.some((r) => r.d < 400) && !(run && run.rival) && !(run && run.state === 'running' && run.ghostData), cam = S.camera.position;
+  passer = locals.update(dt, world, ride && ride.listed, { x: bike.p.x, z: bike.p.z, speed: bike.speed, lift: !!(ride && ride.lift) }, alone, inPicture, cam);
+  if (passer && passer.d < 60) { const e = S.camera.matrixWorld.elements, dx = passer.x - cam.x, dz = passer.z - cam.z, d = Math.hypot(dx, dz) || 1; passerHeard = [{ id: 'local', d: Math.max(1, d - 4), pan: (dx * e[0] + dz * e[2]) / d, speed: passer.speed, air: passer.air > 0 }]; } else passerHeard = [];
   const lifted = ride && ride.lift, you = replay ? { x: replay.f.x, z: replay.f.z, speed: replay.f.speed, air: aloft.get('replay') } : { x: bike.p.x, z: bike.p.z, speed: lifted ? 0 : bike.speed, air: bike.air && !lifted ? bike.air.t : 0 };
-  crowd.update(dt, world, at, [you, ...together.local.map((r) => ({ x: r.x, z: r.z, speed: r.s.lift ? 0 : r.s.speed, air: aloft.get(r.id) }))], S.camera);
+  crowd.update(dt, world, at, [you, ...together.local.map((r) => ({ x: r.x, z: r.z, speed: r.s.lift ? 0 : r.s.speed, air: aloft.get(r.id) })), ...(passer ? [passer] : [])], S.camera, passer && passer.far);
   if (birds.calls.length || wildlife.calls.length || crowd.calls.length) {
     const e = S.camera.matrixWorld.elements, cp = S.camera.position;   // e[0..2]: the camera's right
     for (const c of [...birds.calls, ...wildlife.calls, ...crowd.calls]) { const dx = c.x - cp.x, dy = c.y - cp.y, dz = c.z - cp.z, d = Math.hypot(dx, dy, dz) || 1; sound.call(c.kind, d, (dx * e[0] + dy * e[1] + dz * e[2]) / d, c.n); }
@@ -1548,8 +1554,10 @@ function frameBody(now, ms, dt) {
   groundShade.update(S.camera.position.x, S.camera.position.z, S.sunDir, S.sharp, (x, z) => world.ground(x, z), world.rocks, understory, scrub, strew);
   if (!replay) { const go = bike.speed > 0.5; sound.planks = go && bike.grounded && world.onWood(bike.p.x, bike.p.z); sound.loam = go && !sound.planks ? world.loamAt(bike.p.x, bike.p.z) : 0; }
   sound.update(dt, replay ? QUIET : bike, !replay && !!ride.legs && ride.legs.turning, replay ? 0 : inp.brake);
+  heardNow = false;
   if (replay) replayFrame(dt, now);
   else riderFrame(dt, now);
+  if (!heardNow) sound.friends(passerHeard);   // (nobody online: src/together.js has nothing to say)
   // branches between the camera and who it follows dissolve (src/foliage.js)
   { const w = replay ? null : together.watchTarget(), p = w ? w.p : replay ? replay.f : bike.p; seeAt.set(p.x, p.y + 0.9, p.z); setSee(S.camera.position, seeAt); }
   { const y = replay ? replay.f.yaw : bike.yaw; S.setEye(eye.update(dt, eyeAt, at.x, at.z, -Math.sin(y), -Math.cos(y), Math.max(0, 1 - S.lamp))); }
@@ -1845,7 +1853,7 @@ const together = new Together({
   currentRoute,
   rideRoute: (route, at) => { if (!ride) return; closeReplay(); ride.groupAt = { key: routeKey(route), at }; if (ride.run) { ride.run = null; } teleportToRoute(route); },
   // a jump to another rider ends a timed run (riding on from there would finish it in no time)
-  duck: (on) => sound.duck(on), hear: (riders) => sound.friends(riders), ping: () => sound.ping(),
+  duck: (on) => sound.duck(on), hear: (riders) => { heardNow = true; sound.friends([...riders, ...passerHeard]); }, ping: () => sound.ping(),
   teleport: (x, z, yaw) => { closeReplay(); offLift(); if (ride && ride.run) { ride.run = null; $('runBox').classList.add('hide'); ghostModel.visible = false; } placeBike(world, bike, x, z, yaw || 0); recorder.cut(true); camInit = true; waitForGround(() => { placeBike(world, bike, x, z, yaw || 0); ride.hold = false; hideToast(); }); },
   // onto the same chair as a friend who is riding up (seat: src/lifts.js hail)
   joinLift: (seat) => { const l = ride && ride.lifts && ride.lifts.find((x) => x.id === seat.P.id); if (!l || bike.crashed) return false; closeReplay(); offLift(); recorder.cut(true); camInit = true; ride.hold = false; rideLift(l, seat); return true; },
@@ -1855,6 +1863,11 @@ const together = new Together({
   input: () => inp, camReset: () => { camInit = true; },
   ...(PORTAL ? { link: (q) => gameLink(q), onCrew: (code) => portalSdk.room(code) } : {}),
 });
+// another rider on the trail when nobody else is there (src/locals.js), where they are now, and what is heard of them
+const kitLook = (k) => ({ jersey: CROWD.KITS[k[0]], frameColor: CROWD.KITS[k[1]], helmet: CROWD.KITS[k[2]] }), seenAt = new THREE.Vector3();
+const locals = new Locals({ scene: S.scene, kits: CROWD.KITS.length, build: (k) => buildRider(kitLook(k)), pose: poseRider, drop: (m) => { S.scene.remove(m); disposeRider(m); }, dust: together.h.dust, kick: together.h.kick, mark: together.h.mark, unmark: together.h.unmark });
+let passer = null, passerHeard = [], heardNow = false;
+const inPicture = (x, y, z) => { seenAt.set(x, y, z).project(S.camera); return seenAt.z < 1 && Math.abs(seenAt.x) < 1.15 && Math.abs(seenAt.y) < 1.15; };
 function checkGroupWin() {
   const g = together.crew && together.crew.group, rows = together.crew ? together.crew.standings() : [];
   if (g && !g.winCredited && rows.length >= 2 && rows[0].you) { g.winCredited = true; progress.stats.groupWins++; progress.dirty = true; award(progress.check()); }
@@ -1880,4 +1893,4 @@ if (!qs.get('at') && PORTAL && PORTAL.land) {
   if (Number.isFinite(lat) && Number.isFinite(lon)) startRide({ ...(f || {}), name: qs.get('n') || (f && f.name) || 'Trails', lat, lon, trail: qs.get('t') || undefined, challenge, crew: (qs.get('crew') || '').toUpperCase() || undefined, daily: /^\d{4}-\d\d-\d\d$/.test(qs.get('d') || '') ? qs.get('d') : undefined });
   else showPicker();
 } else showPicker();
-window.__dirtline = { get tumble() { return tumble; }, dust, strew, groundShade, wildlife, crowd, castShade, get frameNow() { return lastFrame; }, screenRatio: () => Math.min(devicePixelRatio || 1, Q.dpr * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; QN = effectiveQuality(q, DEV, settings.autoCap); Q = QUALITY[QN]; resize(); }, get quality() { return QN; }, dev: DEV, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage, peakLabels, tshade, treeShade, understory, birds, scaler };
+window.__dirtline = { get tumble() { return tumble; }, dust, strew, groundShade, wildlife, crowd, locals, castShade, get frameNow() { return lastFrame; }, screenRatio: () => Math.min(devicePixelRatio || 1, Q.dpr * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; QN = effectiveQuality(q, DEV, settings.autoCap); Q = QUALITY[QN]; resize(); }, get quality() { return QN; }, dev: DEV, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage, peakLabels, tshade, treeShade, understory, birds, scaler };

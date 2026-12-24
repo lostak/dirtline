@@ -3,7 +3,7 @@
 // The way over is the dirt tabletop's own (src/trails.js featureProfile, woodKind: which are wood); this says where the
 // planks lie, and puts them together from the same timber as the bridges.
 import * as THREE from '../vendor/three.module.min.js';
-import { rutFill } from './trails.js';
+import { featureProfile } from './trails.js';
 import { pole, KIND, THICK } from './bridges.js';
 
 export const LADDER = {
@@ -36,11 +36,13 @@ export const sunkAt = (span, a, l, hgt) => (span && Math.abs(l) < 1.001 && a > s
 const PLANK = new THREE.Color('#a98c69'), LOG = new THREE.Color('#7d6049'), POST = new THREE.Color('#5d4632');
 const rnd = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
 // Its timber, added to g (bridges.js parts). cols: the m along it that its own mesh has columns at (src/lod.js featureGrid),
-// so planks and dirt bend at the same places. base(x, z): the trail under it, profile: featureProfile. far: only the planks
-export function woodJump(g, f, cols, base, profile, far = false) {
+// so planks and dirt bend at the same places. base(x, z): the trail under it, rise(x, z): how high the jump
+// is over that (featureHeight). far: only the planks
+export function woodJump(g, f, cols, base, rise, far = false) {
   const span = planked(f, dropOf(f, base)); if (!span) return g;
-  const [p, q] = span, A = [p, ...cols.filter((a) => a > p + 0.05 && a < q - 0.05), q], S = far ? [-1, 1] : [-1, 0, 1], w = f.halfW;
-  const at = (a, s, up = 0) => { const x = f.x + f.dx * a - f.dz * s * w, z = f.z + f.dz * a + f.dx * s * w; const h = profile(f, a); return [x, base(x, z) + h + rutFill(f, h, s * w) + up, z]; };
+  const [p, q] = span, A = [p, ...cols.filter((a) => a > p + 0.05 && a < q - 0.05), q], S = [-1, 1], w = f.halfW;
+  // (beside it, as high as its edge)
+  const spot = (a, s) => [f.x + f.dx * a - f.dz * s * w, f.z + f.dz * a + f.dx * s * w], at = (a, s, up = 0) => { const [x, z] = spot(a, s), [u, v] = spot(a, Math.max(-0.9999, Math.min(0.9999, s))); return [x, base(u, v) + rise(u, v) + up, z]; };
   const put = (P, W, shade) => {
     const [a, b, c] = P, u = [0, 1, 2].map((i) => b[i] - a[i]), v = [0, 1, 2].map((i) => c[i] - a[i]);
     let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; const L = Math.hypot(...n) || 1; n = n.map((k) => k / L);
@@ -62,8 +64,8 @@ export function woodJump(g, f, cols, base, profile, far = false) {
     for (let i = 0; i + 1 < A.length; i++) pole(g, LOG, at(A[i], e, up), at(A[i + 1], e, up), LADDER.LOG, 0.9 + 0.25 * rnd(f.x + s), i === 0 || i + 2 === A.length);
     const n = Math.max(1, Math.round((q - p) / LADDER.EVERY)), o = s * (1 + (LADDER.LOG + LADDER.POST) * 1.1 / w);
     for (let i = 0; i <= n; i++) {
-      const a = p + (q - p) * i / n, h = profile(f, a); if (h < LADDER.STAND) continue;
-      pole(g, POST, at(a, o, -h - 0.3), at(a, o, 0.1 + 0.07 * rnd(i + s + f.z)), LADDER.POST, 0.9 + 0.4 * rnd(i * 3 + s + f.x));
+      const a = p + (q - p) * i / n, foot = at(a, o); if (featureProfile(f, a) < LADDER.STAND) continue;
+      foot[1] = Math.min(foot[1], base(foot[0], foot[2])) - 0.3; pole(g, POST, foot, at(a, o, 0.1 + 0.07 * rnd(i + s + f.z)), LADDER.POST, 0.9 + 0.4 * rnd(i * 3 + s + f.x));
     }
   }
   return g;

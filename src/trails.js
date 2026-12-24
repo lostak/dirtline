@@ -231,20 +231,40 @@ export function circleThrough(a, b, c) {
   return { x, z, R: Math.hypot(a.x - x, a.z - z) };
 }
 
-export function featureHeight(f, x, z) {
+// base: the ground it stands on, so that a wooden one lies straight across it (without it: as over level ground); epoch: changes with it
+export function featureHeight(f, x, z, base = null, epoch = 0) {
   if (f.kind === 'berm') return bermHeight(f, x, z);
   const rx = x - f.x, rz = z - f.z;
-  const a = rx * f.dx + rz * f.dz, b = Math.abs(-rx * f.dz + rz * f.dx);
+  const a = rx * f.dx + rz * f.dz, c = -rx * f.dz + rz * f.dx, b = Math.abs(c);
   if (b > f.halfW + 1.6) return 0;
   const p = featureProfile(f, a);
   if (!p) return 0;
   const fall = b <= f.halfW ? 1 : 1 - (b - f.halfW) / 1.6;
-  if (f.wood) return p * fall * fall + rutFill(f, p, b);   // soil thrown up against planks (src/woodjump.js): steep by them, long at the foot
+  if (f.wood) return Math.max(0, (p + (base ? deckLevel(f, a, c, p, base, epoch) : 0)) * fall * fall);   // soil thrown up against planks (src/woodjump.js): steep by them, long at the foot
   return p * fall * fall * (3 - 2 * fall);
 }
 
-// planks lie straight across the rut the tyres wore under them: how much that fills in, b m off the middle, where the jump is p high
-export function rutFill(f, p, b) { if (!f.rut) return 0; const u = b / f.rut.half; return u * u < 1 ? f.rut.deep * (1 - u * u) * Math.min(1, p / 0.3) : 0; }
+// A deck of planks is straight from side to side, whatever the ground does under it: the bench cut for the trail, its rut, the hillside. It
+// follows the slope across at the foot of a ramp, and higher up it is built nearly level: LEVEL of the slope is taken out, all of that
+// from FULL m up. STEP: m along it between two looks at the ground
+export const DECK = { STEP: 0.5, LEVEL: 0.75, FULL: 0.6, FOOT: 0.12 };
+export function deckOf(f, base, epoch = 0) {
+  if (f.deck && f.deck.epoch === epoch) return f.deck;
+  const n = Math.ceil(f.len / DECK.STEP) + 1, w = f.halfW; let mid = new Float64Array(n), roll = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const a = f.len * (i / (n - 1) - 0.5), at = (b) => base(f.x + f.dx * a - f.dz * b, f.z + f.dz * a + f.dx * b), l = at(-w), r = at(w), m = (l + r) / 2, k = (r - l) / 2; let over = 0;
+    for (const b of [-0.7, 0, 0.7]) over = Math.max(over, at(b) - m - k * b / w);   // (no ground comes through it)
+    mid[i] = m + over; roll[i] = k * (1 - DECK.LEVEL * Math.min(1, featureProfile(f, a) / DECK.FULL));
+  }
+  const soft = (v) => v.map((x, i) => (v[Math.max(0, i - 1)] + 2 * x + v[Math.min(n - 1, i + 1)]) / 4);
+  f.deck = { epoch, mid: soft(mid), roll: soft(roll) }; return f.deck;
+}
+// how much higher than the ground and the jump's own height p the deck is, a m along and b across; beyond its edges as at the edge
+function deckLevel(f, a, b, p, base, epoch) {
+  const d = deckOf(f, base, epoch), w = f.halfW, n = d.mid.length, u = Math.min(n - 1.001, Math.max(0, (a / f.len + 0.5) * (n - 1))), i = Math.floor(u), t = u - i, e = Math.max(-w, Math.min(w, b));
+  const y = d.mid[i] * (1 - t) + d.mid[i + 1] * t + (d.roll[i] * (1 - t) + d.roll[i + 1] * t) * e / w;
+  return (y - base(f.x + f.dx * a - f.dz * e, f.z + f.dz * a + f.dx * e)) * Math.min(1, p / DECK.FOOT);
+}
 
 // Some tabletops are built of wood (src/woodjump.js). TRAILS: the share of gravity trails somebody built any on; SHARE: of the
 // tabletops on those; LIP: the share of them with only their take-off planked, the rest being dirt
@@ -286,7 +306,7 @@ export function planFeatures(trails) {
         const f = table
           ? { kind: 'table', h: 1.1 + r() * 0.8, ramp: 3.4 + r() * 1.2, len: 0, halfW: 1.4 }
           : { kind: 'roller', h: 0.35 + r() * 0.35, len: 5 + r() * 3, halfW: 1.1 };
-        if (table) { f.len = 2 * f.ramp + 2.5 + r() * 3; f.wood = woodKind(t.id, tables++); if (f.wood) f.rut = { half: t.width / 2, deep: TREAD.RUT[t.kind] }; }
+        if (table) { f.len = 2 * f.ramp + 2.5 + r() * 3; f.wood = woodKind(t.id, tables++); }
         Object.assign(f, { x: p.x, z: p.z, dx: p.dx, dz: p.dz, trail: t.id });
         put(f);
         s += f.len + (gravity ? 35 + r() * 50 : 60 + r() * 90);
@@ -326,11 +346,11 @@ export class FeatureIndex {
   }
   // the features that may reach (x, z)
   at(x, z) { return this.map.get(Math.floor(x / this.cell) * 73856093 ^ Math.floor(z / this.cell) * 19349663) || []; }
-  height(x, z) {
+  height(x, z, base = null, epoch = 0) {
     const a = this.map.get(Math.floor(x / this.cell) * 73856093 ^ Math.floor(z / this.cell) * 19349663);
     if (!a) return 0;
     let h = 0;
-    for (const f of a) { const v = featureHeight(f, x, z); if (v > h) h = v; }
+    for (const f of a) { const v = featureHeight(f, x, z, base, epoch); if (v > h) h = v; }
     return h;
   }
 }
