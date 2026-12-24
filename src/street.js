@@ -45,7 +45,7 @@ export function planStreet(r, at, region = 'west') {
     // a drive that ends at a house: a car stands at its end
     for (const e of [0, 1]) { if (len < 9 || (e ? r.post : r.pre)) continue; const p = on(e ? len - 0.4 : 0.4, 0); if (at.yard(p.x, p.z) < 2 || !at.free(p.x, p.z, 1.2, r)) continue; const o = on(e ? len - 2.6 : 2.6, 0), q = seedOf(o.x, o.z), s = lot(q, 16) < 0.7 === !!e ? 1 : -1; if (lot(q, 17) < STREET.DRIVE && at.free(o.x, o.z, 1.6, r)) cars.push(car(o.x, o.z, yaw(o.dx * s, o.dz * s), region)); }
   } else if ((r.cls === 'minor' || r.cls === 'tertiary') && r.w >= 5) {
-    const [step, share] = STREET.KERB; for (let s = 9; s < len - 9; s += step) for (const sd of [1, -1]) { const o = on(s, sd * (r.w / 2 - 0.55)), q = seedOf(o.x, o.z); if (lot(q, 18) > share || at.yard(o.x, o.z) < 2 || !at.free(o.x, o.z, 2.2, r)) continue; const c = car(o.x, o.z, yaw(o.dx * sd, o.dz * sd), region); cars.push(c); }
+    const [step, share] = STREET.KERB; for (let s = 9; s < len - 9; s += step) for (const sd of [1, -1]) { const o = on(s, sd * (r.w / 2 - 0.95)), q = seedOf(o.x, o.z); if (lot(q, 18) > share || at.yard(o.x, o.z) < 2 || !at.free(o.x, o.z, 2.2, r)) continue; const c = car(o.x, o.z, yaw(o.dx * sd, o.dz * sd), region); cars.push(c); }
   }
   if (!r.lot && r.cls !== 'service' && r.cls !== 'motorway' && !(r.cls === 'trunk')) {
     const { EVERY } = STREET.LAMP, s0 = r.s0 || 0, sd = lot(r.id | 0, 19) < 0.5 ? 1 : -1;
