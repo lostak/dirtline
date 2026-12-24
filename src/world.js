@@ -365,12 +365,17 @@ export const JUMP = {
   COLOR: [0.16, 0.1, 0.057], FOOT: [0.02, 0.15], RIB: 0.3, SLIDE: [0.61, 0.47],
   LINE: [0.35, 0.85],      // across: packed up to the first, loose from the second
   PACK: 0.55,              // how much of the grain is ridden away on the line
+  RAKED: [0.8, 1.3],       // across: stones raked out up to the first (REST of them left), as many as in the trail from the second
+  REST: 0.12,
+  PAT: [0.46, 0.3, 0.2],   // the face is patted down with a shovel: a pat's length along and across (of the half width), and how much their tones differ
   TURF: [0.9, 1.35],       // across: from where grass grows on the sides .. thick
   BARE: 0.5,               // and how much thinner it gets with each metre of height
   LUMP: 0.09,              // m: how lumpy the shovelled sides are
 };
 // how much of a jump's side is grown over (0..1) before the patches are cut out of it; the shader has the same line
 export const turfShare = (across, h) => { const t = Math.min(1, Math.max(0, (across - JUMP.TURF[0]) / (JUMP.TURF[1] - JUMP.TURF[0]))); return t * t * (3 - 2 * t) * Math.max(0, 1 - h * JUMP.BARE); };
+// the share of the trail's stones left across a jump, off the packed line (the shader adds that, and wanders the edge)
+export const stonesLeft = (across) => { const t = Math.min(1, Math.max(0, (across - JUMP.RAKED[0]) / (JUMP.RAKED[1] - JUMP.RAKED[0]))); return 1 - (1 - JUMP.REST) * (1 - t * t * (3 - 2 * t)); };
 // the lumps, metres: none on what is ridden, nor where the side runs out into the ground
 export const lumpAt = (x, z, across, h) => { const k = Math.min(1, Math.max(0, (Math.abs(across) - 1) * 4)) * Math.min(1, h * 4); return k && k * JUMP.LUMP * (Math.sin(x * 2.9 + z * 1.7) * Math.sin(z * 3.7 - x * 1.3) + 0.5 * Math.sin(x * 6.1 - z * 5.3)) / 1.5; };
 // where on the flat dirt texture a spot of a jump reads: it slides with height (SLIDE), always away from the way the
@@ -398,7 +403,12 @@ export function jumpMaterial() {
           float line = 1.0 - smoothstep(${f2(JUMP.LINE[0])}, ${f2(JUMP.LINE[1])}, abs(vRide.x) + (a - 0.5) * 0.5);
           float streak = texture2D(detailMap, vec2(vRide.x * 0.9, vRide.y * 0.05)).r;
           float loose = 1.0 - ${f2(JUMP.PACK)} * line;
-          diffuseColor.rgb *= (0.2 + 0.42 * a + 0.6 + 0.6 * loose * (e1.g + e2.g - 1.0)) * mix(vec3(1.0), vec3(1.25, 1.3, 1.38), max(e1.a, e2.a * 0.7) * 0.6 * loose);
+          // what is ridden was raked and patted down with the back of a shovel: no stones, smooth flat pats, the edge of each catching the light
+          float raked = 1.0 - smoothstep(${f2(JUMP.RAKED[0])}, ${f2(JUMP.RAKED[1])}, abs(vRide.x) + (a - 0.5) * 0.4), stony = loose * (1.0 - ${f2(1 - JUMP.REST)} * raked);
+          vec2 pt = vRide.yx / vec2(${f2(JUMP.PAT[0])}, ${f2(JUMP.PAT[1])}); pt.x += 0.37 * floor(pt.y + (e2.r - 0.5) * 0.3); pt += (vec2(a, e2.g) - 0.5) * 1.1; vec2 pi = floor(pt), pf = pt - pi;
+          float tone = fract(sin(dot(pi, vec2(41.3, 289.1))) * 43758.5453) - 0.5, rim = smoothstep(0.8, 0.94, pf.x) - smoothstep(0.94, 1.0, pf.x) * 1.8 - smoothstep(0.12, 0.0, pf.x) * 0.8 - 0.6 * smoothstep(0.88, 1.0, pf.y);
+          float pats = raked * (1.0 - 0.6 * line) * clamp(1.6 - 5.0 * fwidth(vRide.y), 0.0, 1.0);
+          diffuseColor.rgb *= (0.8 + 0.42 * a + 0.6 * stony * (e1.g + e2.g - 1.0) + 0.16 * raked * (rag - 0.5) + pats * ${f2(JUMP.PAT[2])} * (tone + 0.55 * rim)) * mix(vec3(1.0), vec3(1.25, 1.3, 1.38), max(e1.a, e2.a * 0.7) * 0.6 * stony);
           diffuseColor.rgb *= 1.0 + line * (0.5 * (streak - 0.5) - 0.1);
           // damp, darker soil low down, dried paler on top
           diffuseColor.rgb *= mix(0.78, 1.1, smoothstep(0.1, 1.1, vDirt.w));
@@ -408,7 +418,7 @@ export function jumpMaterial() {
           diffuseColor.rgb = mix(diffuseColor.rgb, turf * (0.45 + 1.1 * e1.r), grown);
         }`);
   };
-  m.customProgramCacheKey = () => 'dirtline-jump6';
+  m.customProgramCacheKey = () => 'dirtline-jump7';
   return m;
 }
 

@@ -127,6 +127,9 @@ test('dirt jumps: dug from the trail\'s own soil, every vertex knows its height,
   try { jumpMaterial().onBeforeCompile(sh); } finally { if (had) globalThis.document = had; else delete globalThis.document; }
   assert.ok(src.includes("fh.push(hgt)") && src.includes("setAttribute('fh'"));
   assert.ok(sh.vertexShader.includes('vDirt = vec4(position, fh)') && sh.fragmentShader.includes('discard'));
+  // the ridden face is raked: next to no stones out to most of its width, all of them on the shovelled sides; and patted flat, softer on the tyres' line
+  const { stonesLeft } = await import('../src/world.js'); assert.ok(stonesLeft(0) < 0.2 && stonesLeft(0.8) < 0.2 && stonesLeft(1.3) === 1 && stonesLeft(2) === 1); for (let x = 0; x < 2; x += 0.05) assert.ok(stonesLeft(x + 0.05) >= stonesLeft(x) && stonesLeft(x + 0.05) - stonesLeft(x) < 0.2);
+  assert.ok(sh.fragmentShader.includes(`smoothstep(${JUMP.RAKED[0].toFixed(2)}, ${JUMP.RAKED[1].toFixed(2)}, abs(vRide.x)`) && sh.fragmentShader.includes(`(1.0 - ${(1 - JUMP.REST).toFixed(2)} * raked)`)); assert.ok(JUMP.PAT[0] > 0.25 && JUMP.PAT[0] < 0.7 && JUMP.PAT[2] <= 0.25, 'a shovel, not a brick wall');
   assert.ok(JUMP.FOOT[1] <= 0.25, 'only the last hand of height: the lip and landing are never cut');
 });
 
