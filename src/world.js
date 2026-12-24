@@ -20,7 +20,7 @@ import { leafLight } from './leaflight.js';
 import { creekMaterial } from './creek.js';
 import { Water, waterFromTile, tilesAround as waterTiles, SEA_GLSL } from './water.js';
 import { Buildings, buildingsFromTile } from './buildings.js';
-import { Bridges, planBridges, inTheWay, onRoads, BRIDGE } from './bridges.js';
+import { Bridges, planBridges, inTheWay, onRoads, BRIDGE, parts, timberMesh, bridgeMaterial } from './bridges.js';
 import { Lifts, isStation } from './lifts.js';
 import { FirstLook, LOOK } from './firstlook.js';
 import { Roads, roadsFromTile, ROAD_U, yellowLines, growTar } from './roads.js';
@@ -43,6 +43,7 @@ import { planDetail, DetailIndex, rootsToStones, rootCover } from './detail.js';
 import { TrailDetailView, rockGeometry, STONE_MAP } from './rocks.js';
 import { Signs } from './signs.js';
 import { WAY_LAY, WAY_TOP, WAY_JUMP, woodsRound, stony } from './treadface.js';
+import { woodJump, planked, dropOf, sunkAt, onPlanks } from './woodjump.js';
 import { TrailIndex, FeatureIndex, TreadIndex, TREAD, planFeatures, featureHeight, featureProfile, DIFF, UNRATED, pointAt } from './trails.js';
 
 // riding on a road: asphalt grips and rolls best and is smooth; gravel roads in between trail and asphalt
@@ -61,6 +62,7 @@ export const DRESS_FAR = { low: { rib: 1300, feat: 900 }, medium: { rib: 1900, f
 export function dressShown(ch, d, far) {
   ch.hid ||= { rib: false, feat: false };
   for (const k of ['rib', 'feat']) { ch.hid[k] = d > far[k] * (ch.hid[k] ? 0.95 : 1); if (ch[k]) ch[k].visible = !ch.hid[k] && ch.lod >= 0 && !!ch.geo[ch.lod][k]; }
+  if (ch.wood) ch.wood.visible = !ch.hid.feat && ch.lod >= 0 && !!ch.geo[ch.lod].wood;
 }
 // a chunk of a tile's own trees, d m from the rider: drawn until the far forest that stands in for it is at full height
 // (spires: that is there, or about to be)
@@ -513,7 +515,7 @@ export class World {
     this.woods = frame ? regionAt(frame.lat0, frame.lon0) : null;   // which woods grow here
     this.treeMat = treeMaterial(null, !!quality.post);
     this.ribbonMat = trailMaterial();
-    this.featMat = wettenAs(jumpMaterial(), 'wood');
+    this.featMat = wettenAs(jumpMaterial(), 'wood'); this.woodMat = wettenAs(bridgeMaterial(), 'wood');
     this.dirtMat = wettenAs(new THREE.MeshLambertMaterial({ color: '#8a6a4a' }), 'soil');
     this.liftLines = new Lifts(this.root);
     this.signs = new Signs(this.root, { has: (x, z) => this.terrain.has(x, z), ground: (x, z) => this.terrain.ground(x, z), trail: (x, z) => this.height(x, z), clear: (x, z) => this.signRoom(x, z) });
@@ -669,6 +671,12 @@ export class World {
   trailDirt(x, z) { const n = this.index.nearest(x, z, 6, (t) => t.kind === 'mtb'); return n ? Math.max(0, Math.min(1, 1 - (n.dist - n.trail.width / 2) / 4)) : 0; }
   // how much loam the ground has at (x, z), 0 .. 1: all of it deep in the woods, none in the open (src/treadface.js)
   loamAt(x, z) { return woodsRound((a, b) => this.canopyAt(a, b), x, z) || 0; }
+  // are the tyres on planks at (x, z): a bridge's deck, or a wooden jump?
+  onWood(x, z) {
+    if (this.bridges.on(x, z, 0)) return true;
+    for (const f of this.features ? this.features.at(x, z) : []) if (f.wood && onPlanks(f, x, z, (a, b) => this.terrain.base(a, b))) return true;
+    return false;
+  }
   surface(x, z) {
     const n = this.index.nearest(x, z, 6, (t) => t.kind !== 'run');
     const road = this.roads.at(x, z);
@@ -1404,14 +1412,14 @@ export class World {
     const [x0, x1, z0, z1] = this.tileRect(t);
     // chunks are built by lodDress, nearest first, a few milliseconds a frame (a tile's 4 chunks built at
     // once cost ~0.8 s of main thread on a throttled phone when the trails came in, Dec 18)
-    t.dress = chunkRects([x0, x1, z0, z1]).map((b) => ({ b, geo: [null, null], built: [false, false], lod: -1, rib: null, feat: null }));
+    t.dress = chunkRects([x0, x1, z0, z1]).map((b) => ({ b, geo: [null, null], built: [false, false], lod: -1, rib: null, feat: null, wood: null }));
     this.dressWant = true;
     this.buildLifts();   // those that touch this tile can go up now
   }
   undressTile(t) {
     for (const ch of t.dress || []) {
-      for (const m of [ch.rib, ch.feat]) if (m) this.root.remove(m);
-      for (const g of ch.geo) if (g) { if (g.rib) g.rib.dispose(); if (g.feat) g.feat.dispose(); }
+      for (const m of [ch.rib, ch.feat, ch.wood]) if (m) this.root.remove(m);
+      for (const g of ch.geo) if (g) { for (const k of ['rib', 'feat', 'wood']) if (g[k]) g[k].dispose(); }
     }
     t.dress = null;
   }
@@ -1421,14 +1429,14 @@ export class World {
     if (!ch.built[lod]) { ch.geo[lod] = this.buildDress(ch.b, lod === 1); ch.built[lod] = true; }
     ch.lod = lod;
     const g = ch.geo[lod];
-    for (const [k, mat, order] of [['rib', this.ribbonMat, 1], ['feat', this.featMat, 0]]) {
+    for (const [k, mat, order] of [['rib', this.ribbonMat, 1], ['feat', this.featMat, 0], ['wood', this.woodMat, 0]]) {
       if (g[k]) {
         if (!ch[k]) {
           ch[k] = new THREE.Mesh(g[k], mat); ch[k].renderOrder = order; ch[k].matrixAutoUpdate = false;
-          ch[k].receiveShadow = this.q.shadows; if (k === 'feat') ch[k].castShadow = this.q.shadows;
+          ch[k].receiveShadow = this.q.shadows; if (k !== 'rib') ch[k].castShadow = this.q.shadows;
           this.root.add(ch[k]);
         } else ch[k].geometry = g[k];
-        ch[k].visible = !(ch.hid && ch.hid[k]);
+        ch[k].visible = !(ch.hid && ch.hid[k === 'wood' ? 'feat' : k]);
       } else if (ch[k]) ch[k].visible = false;
     }
   }
@@ -1491,7 +1499,7 @@ export class World {
       }
       flush();
     }
-    const out = { rib: null, feat: null };
+    const out = { rib: null, feat: null, wood: null };
     if (idx.length) {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -1505,13 +1513,14 @@ export class World {
     // jumps, rollers and berms whose centre is in this chunk (src/lod.js featureGrid: polar grids for berms)
     const fl = (this.featureList || []).filter((f) => inside(f));
     if (fl.length) {
-      const fp = [], fi = [], fh = [], fr = [], turf = [];
+      const fp = [], fi = [], fh = [], fr = [], turf = [], base = (x, z) => this.terrain.base(x, z); let timber = null;
       for (const f of fl) {
-        const gr = featureGrid(f, far, featureProfile, featureHeight);
+        const gr = featureGrid(f, far, featureProfile, featureHeight), span = f.wood ? planked(f, dropOf(f, base)) : null;
+        if (span) woodJump(timber ||= parts(), f, gr.as.slice(0, gr.na), base, featureProfile, far);
         featureCells(gr, fp.length / 3, fi); turf.push([f, gr.hs.length]);
         for (let k = 0; k < gr.hs.length; k++) {
           const x = gr.xs[k], z = gr.zs[k], hgt = gr.hs[k];
-          fp.push(x, this.terrain.base(x, z) + hgt + 0.04 - (hgt < 0.02 ? 0.06 : 0) + (far ? 0 : lumpAt(x, z, gr.ls[k], hgt)), z);
+          fp.push(x, this.terrain.base(x, z) + hgt + 0.04 - (hgt < 0.02 ? 0.06 : 0) + (far ? 0 : lumpAt(x, z, gr.ls[k], hgt)) - sunkAt(span, gr.as[k], gr.ls[k], hgt), z);
           fh.push(hgt); fr.push(gr.ls[k], gr.as[k], 0);
         }
       }
@@ -1524,6 +1533,7 @@ export class World {
         g.setIndex(fi); g.computeVertexNormals(); g.computeBoundingSphere();
         out.feat = g;
       }
+      if (timber) out.wood = timberMesh(timber);
     }
     return out;
   }

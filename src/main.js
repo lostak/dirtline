@@ -1540,7 +1540,7 @@ function frameBody(now, ms, dt) {
   understory.update(world, S.camera.position.x, S.camera.position.z, 1.5, S.camera); scrub.update(world, S.camera.position.x, S.camera.position.z, 1, S.camera); strew.update(world, S.camera.position.x, S.camera.position.z, 1, S.camera);
   if (world) lightSward(S.sunDir, S.sharp, world.loader);   // the ground's grain has the sun painted in
   groundShade.update(S.camera.position.x, S.camera.position.z, S.sunDir, S.sharp, (x, z) => world.ground(x, z), world.rocks, understory, scrub, strew);
-  if (!replay) sound.loam = bike.speed > 0.5 ? world.loamAt(bike.p.x, bike.p.z) : 0;
+  if (!replay) { const go = bike.speed > 0.5; sound.planks = go && bike.grounded && world.onWood(bike.p.x, bike.p.z); sound.loam = go && !sound.planks ? world.loamAt(bike.p.x, bike.p.z) : 0; }
   sound.update(dt, replay ? QUIET : bike, !replay && !!ride.legs && ride.legs.turning, replay ? 0 : inp.brake);
   if (replay) replayFrame(dt, now);
   else riderFrame(dt, now);
@@ -1616,8 +1616,8 @@ function peakFrame() {
   }
   peakLabels.update(S.camera, (x, z) => world.drawnGround(x, z), innerWidth, innerHeight, peakLine, isTouch || innerWidth < 700, (x, y, z) => world.treeBlock(x, y, z), peakAvoid);
 }
-// what the tyres are on, for the dirt they throw up
-function footing(x, z, o) { const s = world.surface(x, z); return { speed: o.speed, grounded: o.grounded, crashed: !!o.crashed, skid: o.skid || 0, onTrail: !!s.onTrail, paved: !!s.paved, loam: s.paved ? 0 : world.loamAt(x, z), pool: s.paved || !s.onTrail ? 0 : world.poolAt(x, z) }; }
+// what the tyres are on, for the dirt they throw up (planks are as clean as tarmac)
+function footing(x, z, o) { const s = world.surface(x, z); s.paved ||= world.onWood(x, z); return { speed: o.speed, grounded: o.grounded, crashed: !!o.crashed, skid: o.skid || 0, onTrail: !!s.onTrail, paved: !!s.paved, loam: s.paved ? 0 : world.loamAt(x, z), pool: s.paved || !s.onTrail ? 0 : world.poolAt(x, z) }; }
 let splashT = 0;   // s until the next slap of water is heard
 // riding: dust, tyre tracks, the rider's pose, the ghost and the camera follow the live bike
 function riderFrame(dt, now) {
@@ -1627,7 +1627,7 @@ function riderFrame(dt, now) {
     if (o.pool > 0 && o.grounded && !o.crashed && !splashT) { sound.splash(o.pool * Math.min(1, bike.speed / 10)); splashT = 0.16; }
   }
   dust.update(dt);
-  if (bike.grounded && !bike.crashed && bike.speed > 1.5 && (bike.onTrail || bike.skid > 0.3)) {
+  if (bike.grounded && !bike.crashed && bike.speed > 1.5 && (bike.onTrail || bike.skid > 0.3) && !world.onWood(bike.p.x, bike.p.z)) {
     const f = forwardOf(bike.yaw); tracks.lay(bike.p.x - f.x * 0.6, bike.p.z - f.z * 0.6, (x, z) => world.height(x, z), bike.skid);
   } else tracks.lift();
   tracks.update(dt);
@@ -1845,7 +1845,7 @@ const together = new Together({
   joinLift: (seat) => { const l = ride && ride.lifts && ride.lifts.find((x) => x.id === seat.P.id); if (!l || bike.crashed) return false; closeReplay(); offLift(); recorder.cut(true); camInit = true; ride.hold = false; rideLift(l, seat); return true; },
   isOpen: (id) => openPanel === id, togglePanel,
   dust: (x, y, z, n, size, life) => dust.emit(x, y, z, n, size, life), thuds, kick: (x, y, z, fx, fz, o, dt) => dust.ride(x, y, z, fx, fz, footing(x, z, o), dt), fwdLean: () => inp.lean,
-  mark: (id, x, z, yaw, skid) => { const f = forwardOf(yaw), s = world.surface(x, z); if (s.onTrail || skid > 0.3) tracks.lay(x - f.x * 0.6, z - f.z * 0.6, (px, pz) => world.height(px, pz), skid, undefined, id); else tracks.lift(id); }, unmark: (id) => tracks.lift(id),
+  mark: (id, x, z, yaw, skid) => { const f = forwardOf(yaw), s = world.surface(x, z); if ((s.onTrail || skid > 0.3) && !world.onWood(x, z)) tracks.lay(x - f.x * 0.6, z - f.z * 0.6, (px, pz) => world.height(px, pz), skid, undefined, id); else tracks.lift(id); }, unmark: (id) => tracks.lift(id),
   input: () => inp, camReset: () => { camInit = true; },
   ...(PORTAL ? { link: (q) => gameLink(q), onCrew: (code) => portalSdk.room(code) } : {}),
 });

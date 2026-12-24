@@ -180,13 +180,11 @@ export class Bridges {
   touch() { if (this.pending > 0) this.dirty = true; }
   join() {
     let n = 0; for (const b of this.list) if (b.geo) n += b.geo.pos.length;
-    const geo = new THREE.BufferGeometry(), all = {}; for (const k of ['pos', 'col', 'nrm', 'wood']) all[k] = new Float32Array(n);
+    const all = {}; for (const k of ['pos', 'col', 'nrm', 'wood']) all[k] = new Float32Array(n);
     let o = 0; for (const b of this.list) if (b.geo) { for (const k in all) all[k].set(b.geo[k], o); o += b.geo.pos.length; }
     this.drop();
     if (!n) return;
-    for (const [name, k] of [['position', 'pos'], ['color', 'col'], ['normal', 'nrm'], ['wood', 'wood']]) geo.setAttribute(name, new THREE.BufferAttribute(all[k], 3));
-    geo.computeBoundingSphere();
-    this.mesh = new THREE.Mesh(geo, this.mat ||= wettenAs(bridgeMaterial(), 'wood'));
+    this.mesh = new THREE.Mesh(timberMesh(all), this.mat ||= wettenAs(bridgeMaterial(), 'wood'));
     this.mesh.name = 'bridges'; this.mesh.castShadow = true; this.mesh.receiveShadow = true;
     this.root.add(this.mesh);
   }
@@ -209,6 +207,11 @@ export function flatNormals(pos) {
 // What a bridge is put together from: corners, their colour, normal and `wood` (what the shader draws on them, WOODWORK):
 // [along, across, kind]; metres, but across a deck -1 .. 1.
 export const parts = () => ({ pos: [], col: [], nrm: [], wood: [] });
+export function timberMesh(all) {
+  const geo = new THREE.BufferGeometry();
+  for (const [name, k] of [['position', 'pos'], ['color', 'col'], ['normal', 'nrm'], ['wood', 'wood']]) geo.setAttribute(name, new THREE.BufferAttribute(all[k] instanceof Float32Array ? all[k] : new Float32Array(all[k]), 3));
+  geo.computeBoundingSphere(); return geo;
+}
 export const KIND = { TIMBER: 0, DECK: 1, STONE: 2 };
 const face = (g, P, c, shade, W, N = null) => {
   const at = g.pos.length; for (const p of P) g.pos.push(...p);

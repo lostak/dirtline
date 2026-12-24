@@ -125,7 +125,7 @@ test('planning two real parks gives the same berms, jumps, rocks, roots, samples
     const area = parseArea(e, makeFrame(lat / n, lon / n));
     for (const s of areaSteps(area)) s();
     const P = area.prepared;
-    const out = { feat: P.featureList.map(flat), detail: P.detail.items.map(flat), samples: area.trails.map((t) => (t.samples || []).map((p) => [r6(p.x), r6(p.z), r6(p.s)])),
+    const out = { feat: P.featureList.map(({ wood, ...f }) => flat(f))   /* (which are planked: tests/woodjump.accuracy.test.js) */, detail: P.detail.items.map(flat), samples: area.trails.map((t) => (t.samples || []).map((p) => [r6(p.x), r6(p.z), r6(p.s)])),
       boxes: area.trails.map((t) => (t.box || []).map(r6)), segs: P.tread.segs.length, cells: P.tread.map.size };
     assert.equal(createHash('sha1').update(JSON.stringify(out)).digest('hex'), want[spot], spot);
     // berms keep 14 m from every feature placed before them
