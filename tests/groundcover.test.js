@@ -129,7 +129,7 @@ test('dirt jumps: dug from the trail\'s own soil, every vertex knows its height,
   const src = await readFile(new URL('../src/world.js', import.meta.url), 'utf8');
   const cx = new Proxy({}, { get: (t, k) => (k in t ? t[k] : (...a) => (/ImageData$/.test(k) ? { data: new Uint8ClampedArray(256 * 256 * 4) } : { addColorStop() {} })), set: (t, k, v) => ((t[k] = v), true) });
   const had = globalThis.document; globalThis.document = { createElement: () => ({ getContext: () => cx }) };
-  try { jumpMaterial().onBeforeCompile(sh); } finally { if (had) globalThis.document = had; else delete globalThis.document; }
+  try { const m = jumpMaterial(); assert.equal(m.side, THREE.FrontSide, 'its dark underside is never seen'); assert.equal(m.shadowSide, THREE.DoubleSide); m.onBeforeCompile(sh); } finally { if (had) globalThis.document = had; else delete globalThis.document; }
   assert.ok(src.includes("fh.push(hgt)") && src.includes("setAttribute('fh'"));
   assert.ok(sh.vertexShader.includes('vDirt = vec4(position, fh)') && sh.fragmentShader.includes('discard'));
   // the ridden face is raked: next to no stones out to most of its width, all of them on the shovelled sides; and patted flat, softer on the tyres' line
@@ -190,11 +190,12 @@ test('the trail ribbon hands over to the built dirt: solid on the ground, gone b
   const { World, JUMP } = await import('../src/world.js');
   const w = Object.create(World.prototype);
   w.terrain = { base: () => 10, ground: () => 10 }; w.features = { height: (x) => Math.max(0, x) };   // a ramp rising along +x
-  const pts = [-1, 0, JUMP.RIB / 2, JUMP.RIB, 1].map((x) => ({ x, z: 0, s: x })), col = [];
+  const [from, to] = JUMP.RIB; assert.ok(from >= JUMP.FOOT[1], 'not before the ragged foot of the jump is whole dirt: grass showed through both');
+  const pts = [-1, 0, from, (from + to) / 2, to, 1].map((x) => ({ x, z: 0, s: x })), col = [];
   for (const far of [false, true]) {
     col.length = 0; w.ribbon(pts, { width: 1.2 }, [], col, [], [], { r: 1, g: 1, b: 1 }, far);
     const n = col.length / 4 / pts.length, a = pts.map((_, i) => col[i * n * 4 + 3]);
-    [0.92, 0.92, 0.46, 0, 0].forEach((v, i) => assert.ok(Math.abs(a[i] - v) < 1e-6, `at ${pts[i].x}: ${a[i]}`));
+    [0.92, 0.92, 0.92, 0.46, 0, 0].forEach((v, i) => assert.ok(Math.abs(a[i] - v) < 1e-6, `at ${pts[i].x}: ${a[i]}`));
   }
 });
 

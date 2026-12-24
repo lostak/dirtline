@@ -8,6 +8,7 @@ import { darkMaterial, CAST } from './castshade.js';
 import { UNDER, BUSHY, DUCK_GLSL } from './understory.js';
 import { SEE_U } from './foliage.js';
 import { PULL } from './rocks.js';
+import { sprigWide } from './strew.js';
 
 // R: how far from the eye (m), MAX: how many at most
 export const GSHADE = {
@@ -15,7 +16,7 @@ export const GSHADE = {
   FADE: 14,                    // m: they fade out over the last of the way
   RUN: 4,                      // m of shadow per m of height at most
   SHRUB: { R: 0.56, H: 0.6 },  // a shrub of size 1: its shadow's half width, and how high the middle of its crown is
-  SPRIG: { R: 0.34, H: 0.1, REACH: 13, FADE: 5 },   // the ankle-high plants, of size 1: only those close by, where they looked stuck on
+  SPRIG: { R: 0.25, H: 0.1, REACH: 13, FADE: 5 },   // the ankle-high plants, of size 1: only those close by, where they looked stuck on
   SKY: 0.55, WIDE: 1.6,        // share of the sky's light hidden right under it, and how far round it that reaches (half widths)
   MOVE: 3,                     // m the eye travels before they are gathered again
 };
@@ -82,7 +83,7 @@ export class GroundShade {
       }
     }
     const G = GSHADE.SPRIG, reach = G.REACH + GSHADE.MOVE; if (low) for (const ch of low.chunks.values()) for (let i = 0, A = ch.sprigs; i < A.length; i += 8) {
-      const px = A[i], pz = A[i + 2], s = A[i + 3], ny = Math.sqrt(Math.max(0.1, 1 - A[i + 4] ** 2 - A[i + 5] ** 2)); if ((px - x) ** 2 + (pz - z) ** 2 < reach * reach) put(px, A[i + 1], pz, s * G.R, A[i + 4] / ny, A[i + 5] / ny, s * G.H, 1.05 + 0.95 * A[i + 7]);
+      const px = A[i], pz = A[i + 2], s = A[i + 3], ny = Math.sqrt(Math.max(0.1, 1 - A[i + 4] ** 2 - A[i + 5] ** 2)); if ((px - x) ** 2 + (pz - z) ** 2 < reach * reach) put(px, A[i + 1], pz, sprigWide(s, A[i + 7]) * G.R, A[i + 4] / ny, A[i + 5] / ny, s * G.H, 1.05 + 0.95 * A[i + 7]);
     }
     this.mesh.geometry.instanceCount = n; this.mesh.visible = n > 0; S.needsUpdate = T.needsUpdate = true;
   }

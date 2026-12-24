@@ -171,6 +171,9 @@ test('the drawn root: only its upper side, facing up and out and fading into the
   const half = 1.3 * Math.sqrt(1 - Math.sqrt(0.5)); const wide = Number(ROOT_GLSL.match(/\(0\.7 \+ 0\.3 \* in_\) \* ([\d.]+)/)[1]); assert.ok(Math.abs(wide * ROOT_LOOK.EDGE - half) < 0.01, `drawn ${wide}, felt ${half.toFixed(2)}`);
   // no outline: the sides run out under the dirt, and there the paint has faded away
   const last = ROOT_LOOK.PROFILE.at(-1), fade = ROOT_BARK.match(/smoothstep\(0\.55, ([\d.]+), w\)/)[1]; assert.ok(last[1] < 0 && last[0] > +fade && ROOT_LOOK.PROFILE[0][0] === -last[0]);
+  // its side is bark in shade, not a black line; and where a pixel takes in a third of its width it is one plain colour with no dark rim
+  const n = (re) => { const m = ROOT_BARK.match(re); assert.ok(m, String(re)); return m.slice(1).map(Number); }, [side] = n(/mix\(mix\(([\d.]+), 1\.0, smoothstep\(0\.0, 0\.55, up\)\)/), [, b1] = n(/blur = smoothstep\(([\d.]+), ([\d.]+), fwidth\(vRoot\.y\)\)/), [mean] = n(/worn \* 0\.6\), ([\d.]+), blur\)/);
+  assert.ok(side >= 0.55 && side < 0.8 && mean >= side && mean <= 1 && b1 <= 2 / 3 + 1e-9, `${side} ${b1} ${mean}`); assert.match(ROOT_BARK, /float damp = .* \* \(1\.0 - blur\);/);
   const V = new TrailDetailView({ add() {} }, 20); assert.ok(V.roots.material.transparent && !V.roots.material.depthWrite && V.roots.renderOrder > 1.1 && V.roots.renderOrder < 1.9, 'over trails and roads, under the shadows');
   assert.ok(G.index.count / 3 <= 320, `${G.index.count / 3} triangles`);
   // the feeders start on the root and stay within its length

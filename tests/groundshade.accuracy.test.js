@@ -10,7 +10,7 @@ import { UNDER, BUSHY, DUCK_GLSL, Understory } from '../src/understory.js';
 import { Scrub } from '../src/scrub.js';
 import { TrailDetailView, rockGeometry, SEAT, seatY } from '../src/rocks.js';
 import { LIGHTS } from '../src/scene.js';
-import { Strew } from '../src/strew.js';
+import { sprigWide, Strew } from '../src/strew.js';
 
 const DAY = new THREE.Vector3(...LIGHTS.day.dir).normalize(), slope = (x, z) => 0.3 * x - 0.15 * z;
 // shrubs on a 4 m grid, as the undergrowth (six numbers each) and as the shrubs past it (four each) keep them
@@ -40,7 +40,11 @@ test('the ankle-high plants close by stand in their own shadow, and are drawn af
   const l = Math.hypot(0.3, 1, 0.15), sprigs = spots.flatMap(([x, z], i) => [x, slope(x, z), z, 0.7, -0.3 / l, 0.15 / l, 1, (i % 10) / 10]), low = { chunks: new Map([[1, { sprigs: new Float32Array(sprigs) }]]) };
   const G = make(), P = GSHADE.SPRIG; G.update(0, 0, DAY, 1, slope, null, { chunks: new Map() }, { chunks: new Map() }, low); const L = read(G);
   assert.equal(L.length, spots.filter(([x, z]) => Math.hypot(x, z) < P.REACH + GSHADE.MOVE).length); assert.ok(L.length > 20);
-  for (const s of L) { assert.ok(Math.abs(s.y - slope(s.x, s.z)) < 1e-4 && Math.abs(s.fx + 0.3) < 1e-3 && Math.abs(s.fz - 0.15) < 1e-3, 'on the slope'); assert.ok(s.leaf > 1 && s.leaf <= 2, 'told apart, for they fade nearer'); assert.ok(Math.abs(s.r - 0.7 * P.R) < 1e-6 && Math.abs(s.h - 0.7 * P.H) < 1e-6); }
+  for (const s of L) { assert.ok(Math.abs(s.y - slope(s.x, s.z)) < 1e-4 && Math.abs(s.fx + 0.3) < 1e-3 && Math.abs(s.fz - 0.15) < 1e-3, 'on the slope'); assert.ok(s.leaf > 1 && s.leaf <= 2, 'told apart, for they fade nearer'); assert.ok(Math.abs(s.h - 0.7 * P.H) < 1e-6); }
+  // the shadow is as wide as the plant is drawn, which is also what the plant ducks by: told another size, one shrank and not the other
+  const drawn = new Map(spots.map(([x, z], i) => [`${x.toFixed(3)},${z.toFixed(3)}`, sprigWide(0.7, (i % 10) / 10)])), widths = new Set();
+  for (const s of L) { const w = drawn.get(`${s.x.toFixed(3)},${s.z.toFixed(3)}`); assert.ok(Math.abs(s.r - w * P.R) < 1e-6, `${s.r} for a plant ${w} wide`); widths.add(s.r.toFixed(3)); }
+  assert.ok(widths.size > 5);
   const S = new Strew(new THREE.Scene()); S.setQuality('low'); assert.equal(S.sprigs.count, 0); assert.equal(S.sprigs.frustumCulled, false, 'they follow you: never judged by where they were first'); assert.equal(S.sprigs.visible, false);
 });
 

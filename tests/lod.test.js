@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { thinRun } from '../src/lod.js';
+import { thinRun, atFeet } from '../src/lod.js';
 
 const line = (n, step, f = () => 0) => Array.from({ length: n }, (_, i) => ({ x: 0, z: -i * step, s: i * step, ...f(i) }));
 
@@ -129,6 +129,17 @@ test('tabletop mesh: full version within 2 cm of the true shape (the lip is exac
   for (const g of [near, far]) assert.ok(Math.max(...g.hs) > TABLE.h - 1e-6);
 });
 
+test('every triangle of a jump or a berm faces up, whichever way it lies: only that side is drawn', () => {
+  for (const f of [BERM, { ...BERM, a0: 3.5, x: 9 * Math.cos(3.5), z: 9 * Math.sin(3.5) }, TABLE, { ...TABLE, dx: -0.6, dz: 0.8 }]) for (const far of [false, true]) {
+    const g = featureGrid(f, far, featureProfile, featureHeight), T = featureCells(g, 0); let flat = 0; assert.ok(T.length > 60);
+    for (let i = 0; i < T.length; i += 3) {
+      const [a, b, c] = T.slice(i, i + 3), up = (g.zs[b] - g.zs[a]) * (g.xs[c] - g.xs[a]) - (g.xs[b] - g.xs[a]) * (g.zs[c] - g.zs[a]);
+      assert.ok(up > -1e-9, `${f.kind} ${far ? 'far' : 'near'}: triangle ${i / 3} faces down`); if (up < 1e-9) flat++;
+    }
+    assert.ok(flat < T.length / 3 * 0.1, `${flat} of no width`);
+  }
+});
+
 test('a tile splits into DRESS.chunks² chunks that tile it exactly; rectDist is 0 inside and straight-line outside', () => {
   const b = [-800, 800, -790, 790], cs = chunkRects(b);
   assert.equal(cs.length, DRESS.chunks ** 2);
@@ -157,4 +168,15 @@ test('trees: full within 400 m, light to 1 km, a spire beyond; each step at most
     assert.ok(Math.abs(hf / hn - 1) < 0.25, `height ${hf.toFixed(1)} vs ${hn.toFixed(1)}`);
     assert.ok(Math.abs(wf / wn - 1) < 0.35, `width ${wf.toFixed(1)} vs ${wn.toFixed(1)}`);
   }
+});
+
+test('a ribbon stays whole up to the foot of a jump, and is gone where its first dirt is up', () => {
+  // a jump from 10 to 16 m along: up to 1.2 m over 3 m, down again
+  const built = (x, z) => Math.max(0, 1.2 - Math.abs(z - 13) * 0.4), rib = [0.15, 0.32], line = [0, 4.5, 9, 13.5, 18, 22].map((z) => ({ x: 0, z, s: z + 100 })), out = atFeet(line, built, rib);
+  const alpha = (h) => 1 - Math.min(1, Math.max(0, (h - rib[0]) / (rib[1] - rib[0]))), drawn = (L, z) => { let i = 1; while (L[i].z < z) i++; const a = L[i - 1], b = L[i], t = (z - a.z) / (b.z - a.z); return alpha(built(0, a.z)) * (1 - t) + alpha(built(0, b.z)) * t; };
+  assert.ok(drawn(line, 9.9) < 0.85, 'as it was: see-through before the jump');
+  for (let z = 0; z <= 22; z += 0.1) assert.ok(Math.abs(drawn(out, z) - alpha(built(0, z))) < 0.09, `${z.toFixed(1)}: ${drawn(out, z).toFixed(2)} for ${alpha(built(0, z)).toFixed(2)}`);
+  assert.equal(out.length, line.length + 4); for (let i = 1; i < out.length; i++) assert.ok(out[i].z > out[i - 1].z + 0.02 && Math.abs(out[i].s - out[i].z - 100) < 1e-9); for (const p of line) assert.ok(out.includes(p), 'its own points stay');
+  // a roller that lies wholly between two points is found too; flat ground gets nothing
+  assert.equal(atFeet([{ x: 0, z: 0 }, { x: 0, z: 20 }], built, rib).length, 6); assert.deepEqual(atFeet(line, () => 0, rib), line);
 });

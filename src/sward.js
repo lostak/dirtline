@@ -2,6 +2,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { SWARD, NOON } from './sward-paint.js';
 import { ROCK } from './rock-paint.js';
+import { RIBSHEET } from './ribs-paint.js';
 
 // The texture starts plain (a half everywhere: the photo as it is) and the tile worker paints it once the ride is under
 // way, so it costs the loading screen nothing.
@@ -22,6 +23,12 @@ export function growRock(loader) {
   if (asked) return; asked = true;
   loader.request({ kind: 'rock', urgent: true }).then((r) => { if (r.ok) { const t = rockTexture(); t.image.data = r.px; t.needsUpdate = true; } else asked = false; });
 }
+// ... and the ribs and gullies of the mountains across the valley (src/ribs-paint.js)
+let ribs = null, ribsAsked = false;
+export function growRibs(loader) {
+  if (ribsAsked) return; ribsAsked = true;
+  loader.request({ kind: 'ribs', urgent: true }).then((r) => { if (r.ok) { const t = ribsTexture(); t.image.data = r.px; t.needsUpdate = true; } else ribsAsked = false; });
+}
 function plain(N, alpha, green) {
   const px = new Uint8Array(N * N * 4).fill(128); for (let i = 0; i < px.length; i += 4) { px[i + 1] = green; px[i + 3] = alpha; }
   const t = new THREE.DataTexture(px, N, N);
@@ -29,5 +36,6 @@ function plain(N, alpha, green) {
   t.generateMipmaps = true; t.anisotropy = 1; t.colorSpace = THREE.NoColorSpace; t.needsUpdate = true;
   return t;
 }
+export const ribsTexture = () => (ribs ||= plain(RIBSHEET.N, 255, 128));
 export const rockTexture = () => (rock ||= plain(ROCK.SIZE, 255, 0));
 export const swardTexture = () => (tex ||= plain(SWARD.SIZE, 0, 128));

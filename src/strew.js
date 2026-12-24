@@ -101,9 +101,10 @@ const MAT = new THREE.Matrix4(), TONE = new THREE.Color(), Q = new THREE.Quatern
 // a sprig's place, leaning with the slope it grows on, spread low (LOW .. HIGH of its height) and wide, each its own way
 // (WIDE), so a patch is a ragged carpet and not a row of balls; and its green: bilberry dark, clover light, some turning red
 export const SPREAD = { LOW: 0.5, HIGH: 0.95, WIDE: 0.95 };
+export const sprigWide = (s, t) => s * (0.9 + SPREAD.WIDE * ((t * 7.3) % 1));   // what it ducks by (understory.js), and its shadow with it
 function sprigAt(a, i, m, col) {
   const s = a[i + 3], t = a[i + 7]; N.set(a[i + 4], Math.sqrt(Math.max(0, 1 - a[i + 4] ** 2 - a[i + 5] ** 2)), a[i + 5]); Q.setFromUnitVectors(UP, N).multiply(Q2.setFromAxisAngle(UP, a[i + 6]));
-  m.compose(P0.set(a[i], a[i + 1] - 0.02, a[i + 2]), Q, SC.set(s * (0.9 + SPREAD.WIDE * ((t * 7.3) % 1)), s * (SPREAD.LOW + (SPREAD.HIGH - SPREAD.LOW) * ((t * 3.1) % 1)), s * (0.9 + SPREAD.WIDE * ((t * 13.7) % 1)))); if (t > 0.93) col.setRGB(1.35, 0.68, 0.62); else col.setRGB(0.62 + 0.4 * t, 0.64 + 0.3 * t, 0.62 + 0.2 * t);
+  m.compose(P0.set(a[i], a[i + 1] - 0.02, a[i + 2]), Q, SC.set(sprigWide(s, t), s * (SPREAD.LOW + (SPREAD.HIGH - SPREAD.LOW) * ((t * 3.1) % 1)), s * (0.9 + SPREAD.WIDE * ((t * 13.7) % 1)))); if (t > 0.93) col.setRGB(1.35, 0.68, 0.62); else col.setRGB(0.62 + 0.4 * t, 0.64 + 0.3 * t, 0.62 + 0.2 * t);
 }
 
 export class Strew {
