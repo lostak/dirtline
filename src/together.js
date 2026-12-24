@@ -125,7 +125,7 @@ export class Together {
   // bike's own steps, because update() below sees it at the pose it is drawn in.
   elbow(dt, now) {
     const ride = this.h.getRide(), bike = this.h.getBike(), world = this.h.getWorld(), p = bike.p;
-    if (!this.crew || !world || ride.lift || ride.hold || this.watch || bike.crashed > 0 || !bike.grounded || bike.speed > ELBOW.STILL) { this.roll = null; if (bike.speed > ELBOW.STILL) this.rolls = 0; return; }
+    if (!this.crew || !world || ride.lift || ride.hold || ride.still || this.watch || bike.crashed > 0 || !bike.grounded || bike.speed > ELBOW.STILL) { this.roll = null; if (bike.speed > ELBOW.STILL) this.rolls = 0; return; }
     if (!this.roll && this.local.length && (this.rolls || 0) < ELBOW.TRIES && now - (this.elbowT || 0) > 400) {
       this.elbowT = now;
       this.roll = aside({ id: this.crew.me.id, x: p.x, z: p.z, yaw: bike.yaw, speed: bike.speed }, this.local.filter((r) => !r.s.lift).map((r) => ({ id: r.id, x: r.x, z: r.z, speed: r.s.speed })), (x, z) => world.height(x, z));
@@ -144,7 +144,7 @@ export class Together {
     const fr = ride.frame, g = fr.toGeo(bike.p.x, bike.p.z);
     if (now - this.placeT > 2000) { this.placeT = now; crew.place(g.lat, g.lon).catch(() => {}); }
     const run = ride.run && ride.run.state === 'running' ? ride.run : null, race = run ? this.raceMe(run) : null;
-    crew.tick({ lat: g.lat, lon: g.lon, y: bike.p.y, yaw: bike.yaw, speed: bike.speed, pitch: bike.pitch, lean: bike.lean, crashed: bike.crashed > 0, air: !bike.grounded, lift: !!ride.lift, run: !!run, race, crouch: Math.max(bike.charge || 0, bike.grounded ? 0 : 0.25),
+    crew.tick({ lat: g.lat, lon: g.lon, y: bike.p.y, yaw: bike.yaw, speed: ride.still ? 0 : bike.speed, pitch: bike.pitch, lean: bike.lean, crashed: bike.crashed > 0, air: !bike.grounded, lift: !!ride.lift, run: !!run, race, crouch: Math.max(bike.charge || 0, bike.grounded ? 0 : 0.25),
       steer: bike.steer, susp: bike.susp, spin: bike.crashSpin, fwd: this.h.fwdLean ? this.h.fwdLean() : 0, skid: bike.skid });
     // remote riders, nearest first
     const rs = crew.riders(now).map((r) => { const l = fr.toLocal(r.s.lat, r.s.lon); return { ...r, x: l.x, z: l.z, d: Math.hypot(l.x - bike.p.x, l.z - bike.p.z) }; }).sort((a, b) => a.d - b.d);

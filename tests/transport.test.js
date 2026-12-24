@@ -59,6 +59,15 @@ test('LocalTransport: addressed messages reach only their rider; own echoes are 
   } finally { x.leave(); }
 });
 
+test('LocalTransport: a tab that stalled itself drops nobody until it has read what was waiting', async () => {
+  const x = rig(2);
+  try {
+    await x.join(); const t = x.ts[0], now = performance.now(); clearInterval(t.beat);
+    for (const p of t.peers.values()) p.seen = now - 6000;      // 6 s without a word, while this tab stood still
+    t.pulseAt = now - 6000; t.pulse(now); assert.deepEqual(x.peers[0], ['p1:P1'], 'kept: the silence was ours');
+    t.pulse(now + 1500); assert.deepEqual(x.peers[0], [], 'still not a word a beat later: gone');
+  } finally { x.leave(); }
+});
 test('LocalTransport: bye removes a rider; silence for more than 5 s reaps one', async () => {
   // seen is on the monotonic clock (performance.now), so a wall-clock change or a frozen Date can't reap or keep riders
   const x = rig(3);

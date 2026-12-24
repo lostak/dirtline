@@ -59,6 +59,7 @@
 <link rel="modulepreload" href="src/online.js">
 <link rel="modulepreload" href="src/keys.js">
 <link rel="modulepreload" href="src/trailmap.js">
+<link rel="modulepreload" href="src/hop.js">
 <link rel="modulepreload" href="src/lod.js">
 <link rel="modulepreload" href="src/terrain.js">
 <link rel="modulepreload" href="src/rtin.js">
@@ -318,9 +319,11 @@ body.touch #map .maplibregl-ctrl-group button{width:44px;height:44px}
 #tmap .tmkey .lk{display:inline-block;width:14px;height:2px;background:#cfd6dd}
 #tmPick{position:absolute;right:calc(12px + var(--sar));bottom:calc(12px + var(--sab));width:min(320px,calc(100vw - 24px));padding:14px 16px;display:grid;gap:6px}
 #tmPick .tmn{display:flex;align-items:center;gap:8px;font:700 22px "Barlow Condensed","Arial Narrow",sans-serif}
-#tmPick .btn{margin-top:4px}
+#tmPick .tmgo{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px}#tmPick .btn{white-space:nowrap;padding-left:8px;padding-right:8px}
+#tmap .tmpast{display:none;font-size:13px;color:#ffb98a}#tmap.past .tmpast{display:inline-block}#tmap.past .tmhead .muted{display:none}#tmap .muted i{font-style:normal}body.touch #tmap .mk,body:not(.touch) #tmap .tk{display:none}
 #mini{cursor:pointer}
-@media (max-width:640px){#tmap .tmhead .muted{display:none}#tmap .tmkey{bottom:auto;top:calc(76px + var(--sat))}}
+@media (max-width:640px){#tmap .tmhead .muted{display:block;font-size:12.5px;line-height:1.3}#tmap .tmkey{bottom:auto;top:calc(106px + var(--sat))}}
+@media (orientation:landscape) and (max-height:500px){#tmap .tmkey{max-width:calc(100vw - 356px - var(--sal) - var(--sar))}}
 #mini canvas{width:100%;height:100%;display:block}
 #toast{position:absolute;left:50%;top:calc(80px + var(--sat));transform:translateX(-50%);padding:8px 14px;font-size:14px;transition:opacity .3s}
 #result{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);padding:22px 26px;text-align:center;width:min(440px,92vw)}
@@ -866,9 +869,9 @@ body.portal { -webkit-user-select: none; user-select: none; }
 
 <div id="tmap" class="hide">
   <canvas id="tmapC"></canvas>
-  <div class="tmhead glass"><div><b>Trail map</b><span class="muted">Drag to move, scroll or pinch to zoom, tap a trail or lift</span></div><button class="icon-btn" id="tmClose" aria-label="Close map">✕</button></div>
+  <div class="tmhead glass"><div><b>Trail map</b><span class="muted">Tap anywhere to go there. Drag to move, <i class="mk">scroll</i><i class="tk">pinch</i> to zoom.</span><span class="tmpast">That is past the edge of the riding area. Tap inside the dashed line.</span></div><button class="icon-btn" id="tmClose" aria-label="Close map">✕</button></div>
   <div class="tmkey glass"><span><i class="dif d0"></i>Easy</span><span><i class="dif d1"></i>Intermediate</span><span><i class="dif d2"></i>Difficult</span><span><i class="dif d3"></i>Expert</span><span><i class="dif dn"></i>Unrated</span><span><i class="lk"></i>Lift</span><span style="color:#9be38c">✓ Ridden</span></div>
-  <div id="tmPick" class="glass hide"><div class="tmn"><span id="tmIcon"></span><b id="tmName"></b></div><div id="tmMeta" class="muted"></div><button class="btn go" id="tmRide">Ride it</button></div>
+  <div id="tmPick" class="glass hide"><div class="tmn"><span id="tmIcon"></span><b id="tmName"></b></div><div id="tmMeta" class="muted"></div><div class="tmgo"><button class="btn go" id="tmRide">Ride it</button><button class="btn" id="tmHop">Teleport here</button></div></div>
 </div>
 
 <aside id="trails" class="panel glass hide">
@@ -930,7 +933,7 @@ body.portal { -webkit-user-select: none; user-select: none; }
       <kbd>J</kbd><span>On the ground: pump (hold into dips and compressions, let go over bumps) · in the air: whip (let go before you land)</span>
       <kbd>Shift</kbd><span>Sprint · <kbd>Ctrl</kbd> tuck</span>
       <kbd>E</kbd><span>Ride the lift</span>
-      <kbd>T</kbd><span>Trails and lifts · <kbd>M</kbd> trail map · <kbd>P</kbd> riders · <kbd>B</kbd> rider progress · <kbd>R</kbd> restart run</span>
+      <kbd>T</kbd><span>Trails and lifts · <kbd>M</kbd> trail map (click a point to teleport there) · <kbd>P</kbd> riders · <kbd>B</kbd> rider progress · <kbd>R</kbd> restart run</span>
       <kbd>C</kbd><span>Camera · <kbd>Esc</kbd> map · <kbd>F3</kbd> frame rate</span>
       <kbd>N</kbd><span>Mute or unmute your microphone (private crews, once voice is on)</span>
       <kbd>1 – 6</kbd><span>Quick chat to riders nearby: Follow me · Wait up · Race you down? · Nice line! · Lift? · Watch this</span>

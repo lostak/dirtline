@@ -6,6 +6,7 @@
 // SupabaseTransport uses Supabase Realtime (presence for who's here, broadcast for messages).
 // Same shape as Kickline's crew transport, so the two games stay easy to keep in step.
 
+const BEAT_MS = 1500;
 export class LocalTransport {
   constructor() { this.kind = 'local'; this.handlers = []; this.peerHandlers = []; this.peers = new Map(); this.ch = null; }
   async join(room, me, o = {}) {
@@ -13,7 +14,14 @@ export class LocalTransport {
     this.ch = new BroadcastChannel('dirtline-' + room);
     this.ch.onmessage = (e) => this.receive(e.data);
     if (!this.listening) this.post({ type: 'hello', me });
-    this.beat = setInterval(() => { if (!this.listening) this.post({ type: 'hello', me: this.me, quiet: true }); this.reap(); }, 1500);
+    this.pulseAt = performance.now(); this.beat = setInterval(() => this.pulse(), BEAT_MS);
+  }
+  // A tab that stood still itself (a long load, a busy machine) has its friends' messages waiting unread: their silence is
+  // ours, so nobody is dropped until the next beat, when they have been read
+  pulse(now = performance.now()) {
+    const stalled = now - this.pulseAt > BEAT_MS * 2; this.pulseAt = now;
+    if (!this.listening) this.post({ type: 'hello', me: this.me, quiet: true });
+    if (!stalled) this.reap();
   }
   listen(on) { if (on === this.listening) return; this.listening = on; this.post(on ? { type: 'bye' } : { type: 'hello', me: this.me }); }
   post(msg) { if (this.ch) this.ch.postMessage({ ...msg, from: this.me.id }); }
