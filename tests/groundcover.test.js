@@ -125,6 +125,8 @@ test('burnt-out photo ground: never lighter than real soil or gravel near the ri
 test('dirt jumps: dug from the trail\'s own soil, every vertex knows its height, thin edges crumble away', async () => {
   const { JUMP, jumpMaterial } = await import('../src/world.js');
   const [r, g, b] = JUMP.COLOR; assert.ok(r > g && g > b && r < 0.3, 'dark, brown');
+  // no paler than the trail it stands on: between the ribbon's ridden dirt and its loose edges (a jump used to glow orange on a brown trail)
+  const deep = new THREE.Color('#5c4633'), pale = new THREE.Color('#77604a'); ['r', 'g', 'b'].forEach((k, i) => assert.ok(JUMP.COLOR[i] > deep[k] && JUMP.COLOR[i] < (deep[k] + pale[k]) / 2, k));
   const sh = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader };
   const src = await readFile(new URL('../src/world.js', import.meta.url), 'utf8');
   const cx = new Proxy({}, { get: (t, k) => (k in t ? t[k] : (...a) => (/ImageData$/.test(k) ? { data: new Uint8ClampedArray(256 * 256 * 4) } : { addColorStop() {} })), set: (t, k, v) => ((t[k] = v), true) });

@@ -92,10 +92,51 @@ test('the rain mesh: one draw call, drops by quality, hidden when dry, shader us
   r.update(new THREE.Vector3(), null, 1e9); assert.equal(r.mesh.geometry.instanceCount, RAIN.N.high, 'never more than it holds');
   assert.ok(RAIN.N.low < RAIN.N.medium && RAIN.N.medium < RAIN.N.high && RAIN.N.high <= 8000);
   const vs = r.mat.vertexShader;
-  assert.ok(vs.includes(`float box = ${RAIN.BOX.toFixed(1)};`) && vs.includes(`${(-RAIN.FALL).toFixed(2)}`) && vs.includes('(0.85 + seed.w * 0.3)'));
+  assert.ok(vs.includes('uniform float box, high;') && vs.includes(`${(-RAIN.FALL).toFixed(2)}`) && vs.includes('(0.85 + seed.w * 0.3)'));
   assert.ok(vs.includes('p = camP + mod(p - camP + box * 0.5, box) - box * 0.5;'), 'same wrap as dropAt');
   assert.ok(vs.includes('step(seed.w, wetP.y)'), 'lighter rain draws fewer drops');
   r.dispose(); setWeather(0, 0);
+});
+
+test('rain on a phone: as thick as on a big screen, never thinner than a pixel, and it comes at you when you ride into it', async () => {
+  const THREE = await import('../vendor/three.module.min.js');
+  // fewer drops, but in a smaller cube: at least as many in each cubic metre
+  const thick = (q) => RAIN.N[q] / RAIN.CUBE[q] ** 3; assert.ok(thick('low') >= thick('medium') && thick('medium') >= thick('high') && RAIN.CUBE.low >= 12);
+  // the cube sits before the camera, which stays inside it, and what is at its far end has faded out by then
+  assert.ok(RAIN.AHEAD > 0.2 && RAIN.AHEAD < 0.45 && 0.5 + RAIN.AHEAD >= 0.8);
+  const r = new R.Rain(new THREE.Scene(), RAIN.N.high), vs = r.mat.vertexShader; setWeather(1, 1);
+  assert.ok(vs.includes('smoothstep(box * 0.5, box * 0.8, d)'));
+  r.update(new THREE.Vector3(10, 5, 0), null, RAIN.N.low, RAIN.CUBE.low, new THREE.Vector3(0, 0, -1)); assert.equal(r.box.value, RAIN.CUBE.low);
+  assert.ok(Math.abs(r.cam.z + RAIN.CUBE.low * RAIN.AHEAD) < 1e-6 && r.cam.x === 10);
+  // the width in pixels, worked as the shader does: from right before the lens to the far end, on a small picture and a large one
+  assert.ok(vs.includes(`wide = max(own, d * ${(2 * RAIN.PIXEL).toFixed(3)} / (projectionMatrix[1][1] * high))`));
+  for (const high of [500, 900, 2000]) for (const f of [0.9, 1.4]) for (let d = 1; d < 25; d += 1) {
+    const own = RAIN.WIDTH * (1 + d * 0.02), wide = Math.max(own, d * 2 * RAIN.PIXEL / (f * high)), px = 2 * wide * f * high / (2 * d);
+    assert.ok(px >= 2 * RAIN.PIXEL - 1e-6, `${px} px at ${d} m`);
+  }
+  // standing still a streak falls almost straight; at speed it leans towards you, by no more than MOVE allows
+  const still = R.streakOf(), fast = R.streakOf([0, 0, -12]), mad = R.streakOf([0, 0, -50]);
+  assert.ok(Math.abs(still[1]) > 3 * Math.hypot(still[0], still[2])); assert.ok(fast[2] > 0.4 && fast[2] > still[2]); assert.ok(Math.abs(mad[2] - R.streakOf([0, 0, -RAIN.MOVE])[2]) < 1e-9);
+  assert.ok(vs.includes('vec3 seen = vel - move') && vs.includes(`wp = p - seen * ${RAIN.SHUTTER.toFixed(3)}`));
+  // how fast the camera goes is found from where it was: 10 m/s settles at 10, and a jump to another place is no speed
+  const p = new THREE.Vector3(); r.update(p, null, 10, 15, null, 1 / 60); for (let i = 0; i < 120; i++) { p.z -= 10 / 60; r.update(p, null, 10, 15, null, 1 / 60); }
+  assert.ok(Math.abs(r.move.z + 10) < 0.1, `${r.move.z}`); const was = r.move.z; p.x += 3000; r.update(p, null, 10, 15, null, 1 / 60); assert.ok(Math.abs(r.move.x) < 1e-6 && Math.abs(r.move.z) < Math.abs(was));
+  r.dispose(); setWeather(0, 0);
+});
+
+test('drops hit the ground before you: on it, in view, gone in a moment, and none when it is dry', async () => {
+  const THREE = await import('../vendor/three.module.min.js'), { DRIPS, dripAt } = R;
+  let close = 0; for (let i = 0; i < 1000; i++) { const [a, b] = dripAt(i / 1000, (i * 0.618) % 1); assert.ok(a >= DRIPS.NEAR && a <= DRIPS.FAR && Math.abs(b) <= a * DRIPS.WIDE + 1e-9); if (a < (DRIPS.NEAR + DRIPS.FAR) / 2) close++; }
+  assert.ok(close > 550, 'more of them close by, where they can be seen');
+  const s = new THREE.Scene(), D = new R.Drips(s), at = new THREE.Vector3(100, 52, -40), look = new THREE.Vector3(0, -0.4, -0.9), hill = (x, z) => 50 + 0.1 * (x - 100) - 0.05 * (z + 40);
+  setWeather(0, 0); D.update(0.016, at, look, hill, null); assert.equal(D.points.visible, false);
+  setWeather(1, 1); for (let i = 0; i < 60; i++) D.update(1 / 60, at, look, hill, null, DRIPS.N.low);
+  assert.equal(D.points.visible, true); assert.equal(D.points.geometry.drawRange.count, DRIPS.N.low);
+  let ages = new Set(); for (let i = 0; i < DRIPS.N.low; i++) { const [x, y, z] = [0, 1, 2].map((k) => D.pos[i * 3 + k]); assert.ok(Math.abs(y - hill(x, z) - 0.02) < 1e-3, `on the ground: ${y - hill(x, z)}`); assert.ok(z < at.z - 1, 'ahead'); assert.ok(D.age[i] >= 0 && D.age[i] < DRIPS.LIFE + 1e-6); ages.add(Math.floor(D.age[i] / DRIPS.LIFE * 5)); }
+  assert.ok(ages.size >= 4, 'not all at once');
+  // where the ground is not loaded yet nothing lands
+  for (let i = 0; i < 30; i++) D.update(1 / 60, at, look, () => NaN, null, DRIPS.N.low); for (let i = 0; i < DRIPS.N.low; i++) assert.ok(D.pos[i * 3 + 1] > 1e5);
+  assert.ok(DRIPS.N.low <= 100 && DRIPS.N.high <= 300); setWeather(0, 0);
 });
 
 test('wet trails: mud instead of dust, deeper and longer-lasting tyre ruts, the rain hiss', async () => {
