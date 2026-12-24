@@ -105,9 +105,11 @@ export function dress(b, M, piece) {
 
 export class HouseDress {
   // make(M): a geometry of it; piece: how a flat piece is added; mat: the houses' material
-  constructor(root, mat, { make, piece, mesh }) { Object.assign(this, { root, mat, make, piece, mesh }); this.cells = new Map(); this.R = DRESS.R.low; }
+  constructor(root, mat, { make, piece, mesh }) { Object.assign(this, { root, mat, make, piece, mesh }); this.cells = new Map(); this.R = DRESS.R.low; this.made = 0; }   // made: squares built so far
   setQuality(name) { this.R = DRESS.R[name] || DRESS.R.low; }
   set(list) { this.clear(); for (const b of list) { const k = Math.floor(b.outer[0][0] / DRESS.CELL) + ',' + Math.floor(b.outer[0][1] / DRESS.CELL); let c = this.cells.get(k); if (!c) this.cells.set(k, (c = { k, bs: [], mesh: null, work: null, stale: true, x: (Math.floor(b.outer[0][0] / DRESS.CELL) + 0.5) * DRESS.CELL, z: (Math.floor(b.outer[0][1] / DRESS.CELL) + 0.5) * DRESS.CELL })); b.cell = c; c.bs.push(b); } }
+  // does it have its eaves and the rest up?
+  has(b) { return !!b.cell && !b.cell.stale; }
   // these houses have been built (again)
   renew(bs) { for (const b of bs) if (b.cell) { b.cell.stale = true; b.cell.work = null; } }
   // the rider is at (x, z); ms to spend. The nearest square first
@@ -116,7 +118,7 @@ export class HouseDress {
     for (const c of this.cells.values()) { const d = Math.hypot(c.x - x, c.z - z); if (c.mesh && d > this.R * DRESS.KEEP) { this.drop(c); c.stale = true; } if (c.stale && d < this.R && d < near && c.bs.some((b) => b.style)) { near = d; next = c; } }
     if (!next) return false; const w = next.work ||= { i: 0, M: this.mesh() };
     while (w.i < next.bs.length) { const b = next.bs[w.i++]; if (b.style && b.base !== undefined) dress(b, w.M, this.piece); if (performance.now() - t0 > budget) return true; }
-    this.drop(next); next.work = null; next.stale = false; if (w.M.pos.length) { const m = next.mesh = new THREE.Mesh(this.make(w.M), this.mat); m.name = 'housedress'; m.receiveShadow = true; this.root.add(m); }
+    this.drop(next); next.work = null; next.stale = false; this.made++; if (w.M.pos.length) { const m = next.mesh = new THREE.Mesh(this.make(w.M), this.mat); m.name = 'housedress'; m.receiveShadow = true; this.root.add(m); }
     return true;
   }
   drop(c) { if (c.mesh) { this.root.remove(c.mesh); c.mesh.geometry.dispose(); c.mesh = null; } }

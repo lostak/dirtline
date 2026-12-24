@@ -127,15 +127,16 @@ export function smokeGeometry(list) {
 }
 
 export class Eaves {
-  constructor(root) { this.root = root; this.list = []; this.mesh = this.smoke = this.mat = this.fumes = null; this.work = null; this.here = null; this.setQuality('low'); }
+  // ready(b): has the house the edge of its roof up, for things to hang on?
+  constructor(root, ready = () => true) { this.root = root; this.ready = ready; this.list = []; this.mesh = this.smoke = this.mat = this.fumes = null; this.work = null; this.here = null; this.setQuality('low'); }
   setQuality(name) { const q = EAVES.R[name] ? name : 'low'; if (q !== this.q) { this.q = q; this.here = null; } }
   set(list) { this.drop(); this.list = list; }
-  // the rider is at (x, z). n: how many houses have been built (more of them: look again)
+  // the rider is at (x, z). n: how much has been built (more: look again)
   update(x, z, n = 0) {
     if (WET[3] < EAVES.ON || !this.list.length) { if (this.mesh || this.smoke || this.work) this.drop(); return; }
     if (this.work || this.here && Math.hypot(x - this.here[0], z - this.here[1]) < EAVES.MOVE && n === this.here[2]) return;
     this.here = [x, z, n]; const R = EAVES.R[this.q], F = EAVES.SMOKE.R[this.q], near = [], fires = [];
-    for (const b of this.list) { const d = Math.hypot(b.outer[0][0] - x, b.outer[0][1] - z); if (d < F && b.style) { if (d < R) near.push(b); if (burns(b)) fires.push([d, b]); } }
+    for (const b of this.list) { const d = Math.hypot(b.outer[0][0] - x, b.outer[0][1] - z); if (d < F && b.style) { if (d < R && this.ready(b)) near.push(b); if (burns(b)) fires.push([d, b]); } }
     fires.sort((p, q) => p[0] - q[0]); this.work = this.make(near, fires.slice(0, EAVES.SMOKE.N[this.q]).map((f) => f[1]));
   }
   // a few houses a frame

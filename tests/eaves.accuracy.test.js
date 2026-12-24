@@ -48,6 +48,7 @@ test('in the world: only in snow, only near you, made a bit a frame, made anew w
   const list = []; for (let i = 0; i < 80; i++) { const b = box(i * 97 + 1, (i % 10) * 30, Math.floor(i / 10) * 30); buildingMesh(b, 100, mesh(), PLACES[1]); list.push(b); } const root = new THREE.Group(), E = new Eaves(root), run = () => { let n = 0; while (E.work) { E.tick(); n++; } return n; };
   E.set(list); setSnow(0); E.update(0, 0, 80); assert.ok(!E.work); setSnow(1); E.update(0, 0, 80); assert.ok(E.work); assert.ok(run() >= 3); assert.deepEqual(root.children.map((c) => c.name).sort(), ['eaves', 'smoke']); const near = E.mesh.geometry.index.count, g = E.mesh.geometry; E.mesh.geometry.computeBoundingBox(); assert.ok(g.boundingBox.max.x < EAVES.R.low + 20 && g.boundingBox.max.x > 90);
   E.update(5, 0, 80); assert.ok(!E.work, 'a few metres change nothing'); E.update(5, 0, 81); assert.ok(E.work); run(); E.update(150, 100, 81); run(); assert.ok(E.mesh.geometry.index.count > near); assert.equal(root.children.length, 2); assert.ok(E.smoke.geometry.instanceCount <= EAVES.SMOKE.N.low * EAVES.SMOKE.PUFFS);
+  E.ready = () => false; E.update(150, 100, 82); run(); assert.ok(!E.mesh && E.smoke, 'nothing hangs on a roof whose edge is not up yet'); E.ready = () => true; E.update(150, 100, 83); run(); assert.ok(E.mesh);
   setSnow(0); E.update(150, 100, 81); assert.equal(root.children.length, 0); setSnow(1); E.update(9000, 0, 81); run(); assert.equal(root.children.length, 0); E.update(0, 0, 81); E.dispose(); assert.ok(!E.work && !root.children.length); setSnow(0);
 });
 

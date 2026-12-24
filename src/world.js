@@ -568,7 +568,7 @@ export class World {
       free: (x, z, w) => { const n = this.index.nearest(x, z, w + 5, (t) => t.kind !== 'run'); if (n && n.dist < n.trail.width / 2 + w + 0.6 || Math.hypot(x, z) < 9 || this.nearLift(x, z, 7) || this.tableNear(x, z, w + 1.7) || this.water.wet(x, z) || this.water.creeks.near(x, z, 1)) return false; for (const [a, b] of [[0, 0], [w, w], [w, -w], [-w, w], [-w, -w]]) if (this.buildings.inside(x + a, z + b)) return false; return true; },
     });
     // the yards at the lifts' feet (src/base.js): room there is where nothing of the map or the trails is
-    this.eaves = new Eaves(this.root);   // snow, icicles, lights and smoke on the houses, in winter
+    this.eaves = new Eaves(this.root, (b) => this.buildings.dress.has(b));   // snow, icicles, lights and smoke on the houses, in winter
     this.bases = new Bases(this.root, {
       ground: (x, z) => (this.terrain.has(x, z) ? this.terrain.ground(x, z) : null), far: (x, z) => this.shadeHeight(x, z), yard: (id, roads) => { this.roads.yard(id, roads); this.waterEpoch = -1; const f = this.focus, [px, pz] = roads[0].pts[0]; if (f && Math.hypot(px - f.x, pz - f.z) < 160 && this.onWater) this.onWater(); },
       free: (x, z, r) => { const n = this.index.nearest(x, z, r + 5, (t) => t.kind !== 'run'); if (n && n.dist < n.trail.width / 2 + r + 0.5 || (this.features && this.features.height(x, z) > 0.02) || this.nearLift(x, z, r + 1) || !this.liftFoot(x, z)) return false; for (const [a, b] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]]) { const q = this.roads.at(x + a, z + b); if ((q && !q.yard) || this.water.wet(x + a, z + b) || this.water.creeks.near(x + a, z + b, 0.3) || this.buildings.inside(x + a, z + b)) return false; } return true; },
@@ -952,7 +952,7 @@ export class World {
     this.bases.tick(); this.buildings.boards.tick(); this.eaves.tick();
     if (!this.lastSignCull || now - this.lastSignCull > 500) {
       this.lastSignCull = now;
-      this.signs.update(x, z); this.buildings.boards.update(x, z); this.eaves.update(x, z, this.buildings.count); if (this.roads.index) this.bases.update(x, z);
+      this.signs.update(x, z); this.buildings.boards.update(x, z); this.eaves.update(x, z, this.buildings.count + this.buildings.dress.made); if (this.roads.index) this.bases.update(x, z);
       this.lodDress(x, z);
       ranDress = true;
       // adaptive terrain follows the rider: re-mesh a tile once the rider has moved a quarter of the way closer
