@@ -21,7 +21,7 @@ import { kinAt, birchAt, aspenShare, fernsAt, fernShare, mossAt, bloomsAt, setBl
 import { leafLight } from './leaflight.js';
 import { creekMaterial } from './creek.js';
 import { BASIN, digTile } from './basin.js';
-import { SLAB, SLAB_U, SLAB_HUE, SLAB_PARS, SLAB_MAP, SLAB_TRAIL, setSlabs, slabsAt, slabAt } from './slab.js';
+import { SLAB, SLAB_U, SLAB_HUE, SLAB_PARS, SLAB_MAP, SLAB_TRAIL, setSlabs, slabsAt, slabAt, bedrock } from './slab.js';
 import { Water, WATER, waterFromTile, tilesAround as waterTiles, SEA_GLSL } from './water.js';
 import { Buildings, buildingsFromTile } from './buildings.js';
 import { Bridges, planBridges, inTheWay, onRoads, BRIDGE, parts, timberMesh, bridgeMaterial } from './bridges.js';
@@ -138,7 +138,7 @@ export function groundMaterial(hole, cover = false, sea = null) {
   m.onBeforeCompile = (sh) => {
     sh.uniforms.detailMap = { value: detailTexture() }; sh.uniforms.swardMap = { value: swardTexture() }; sh.uniforms.ribsMap = { value: ribsTexture() };
     sh.uniforms.hole = hole || { value: new THREE.Vector4(1, 1, -1, -1) };
-    sh.uniforms.wetP = WET_U; sh.uniforms.meadowK = MEADOW_U; sh.uniforms.earthK = EARTH_U; sh.uniforms.slabK = SLAB_U; sh.uniforms.slabHue = SLAB_HUE; sh.uniforms.rockMap = { value: rockTexture() }; sh.uniforms.floorMap = { value: floorTexture() }; sh.uniforms.floorK = FLOOR_U; if (sea) { sh.uniforms.uHorizon = sea.horizon; sh.uniforms.uZenith = sea.zenith; }
+    sh.uniforms.wetP = WET_U; sh.uniforms.meadowK = MEADOW_U; sh.uniforms.earthK = EARTH_U; sh.uniforms.slabK = SLAB_U; sh.uniforms.slabHue = SLAB_HUE; sh.uniforms.bedMap = bedrock.U; sh.uniforms.rockMap = { value: rockTexture() }; sh.uniforms.floorMap = { value: floorTexture() }; sh.uniforms.floorK = FLOOR_U; if (sea) { sh.uniforms.uHorizon = sea.horizon; sh.uniforms.uZenith = sea.zenith; }
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWorldP = (modelMatrix * vec4(transformed, 1.0)).xyz;')
       .replace('#include <project_vertex>', '#include <project_vertex>' + SINK_GLSL);
@@ -182,7 +182,7 @@ export function groundMaterial(hole, cover = false, sea = null) {
       .replace('#include <lights_fragment_begin>', () => groundLights(THREE.ShaderChunk.lights_fragment_begin))
       .replace('#include <opaque_fragment>', WET_SKY + WET_SHEEN + (sea ? '\nif (atSea) outgoingLight = farSea(normalize(cameraPosition - vWorldP).y, uHorizon, uZenith);\n' : '') + '#include <opaque_fragment>');
   };
-  m.customProgramCacheKey = () => 'dirtline-ground21' + (cover ? '-cover' : '') + (hole ? '-hole' : '') + (sea ? '-sea' + sea.level : '');
+  m.customProgramCacheKey = () => 'dirtline-ground22' + (cover ? '-cover' : '') + (hole ? '-hole' : '') + (sea ? '-sea' + sea.level : '');
   return m;
 }
 
@@ -432,7 +432,7 @@ export const TURF_U = { value: 1 };   // how much turf there is to it: 1 in gree
 export function trailMaterial() {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.wetP = WET_U; sh.uniforms.soilK = SOIL_U; sh.uniforms.turfy = TURF_U; sh.uniforms.slabK = SLAB_U; sh.uniforms.slabHue = SLAB_HUE; sh.uniforms.swardMap = { value: swardTexture() };
+    sh.uniforms.wetP = WET_U; sh.uniforms.soilK = SOIL_U; sh.uniforms.turfy = TURF_U; sh.uniforms.slabK = SLAB_U; sh.uniforms.slabHue = SLAB_HUE; sh.uniforms.bedMap = bedrock.U; sh.uniforms.swardMap = { value: swardTexture() };
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 trl;\nattribute vec2 way;\nvarying vec3 vTrl;\nvarying vec2 vTg;\nvarying vec2 vWay;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTrl = trl; vWay = way; vTg = (modelMatrix * vec4(transformed, 1.0)).xz;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
@@ -514,7 +514,7 @@ export function trailMaterial() {
         #include <opaque_fragment>`);
     slender(sh, SLENDER.TRAIL);
   };
-  m.customProgramCacheKey = () => 'dirtline-trail15';
+  m.customProgramCacheKey = () => 'dirtline-trail16';
   return m;
 }
 
@@ -870,6 +870,7 @@ export class World {
     // water: (re)built when its data arrives and whenever terrain tiles change while some of it still waits
     this.water.update(this.scene.fog && this.scene.fog.color);
     const g = this.groundOrNull ||= (wx, wz) => (this.terrain.has(wx, wz) ? this.terrain.ground(wx, wz) : null);
+    bedrock.update(x, z, g, this.photoAt ||= (wx, wz) => this.coverAt(wx, wz) || this.tintAt(wx, wz) || null);
     this.water.follow(x, z, g, this.terrain.epoch);
     if (!this.toDig.size) this.water.shallows(x, z, this.terrain);
     if ((this.water.dirty || this.buildings.dirty || this.bridges.pending > 0 || this.roads.pending > 0) && this.terrain.epoch !== this.waterEpoch) {
