@@ -105,7 +105,7 @@ test('trail map tap: nearest within range, bike trails win close calls, only rid
   // 7 m to the path (49) beats 10 m to the bike trail (60)
   assert.equal(pickAt([mtb, path], [], -1, -50, 20).item, path);
   assert.equal(pickAt([mtb, path], [chair, tbar], 2, -50, 20).item, mtb, 'a T-bar you cannot ride is never picked');
-  assert.deepEqual(pickAt([mtb], [chair], 29, -50, 20), { item: chair, kind: 'lift' });
+  assert.deepEqual(pickAt([mtb], [chair], 29, -50, 20), { item: chair, kind: 'lift', x: 30, z: -50 });
   assert.equal(pickAt([mtb, path], [], 100, -50, 20), null, 'nothing within range');
   assert.equal(pickAt([{ kind: 'lift', pts: line(0) }], [], 1, -50, 5).kind, 'lift');
 });
