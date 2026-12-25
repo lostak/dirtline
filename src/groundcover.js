@@ -31,7 +31,7 @@ export function coverOf(r, g, b) {
 // the way to a warm earth, and what is brighter than PALE is pulled PULL of the way back down to it, less and less of
 // it getting through: never more than ROOM above it. A cleared hillside or a clay bank is burnt out in the photo, which
 // read as ground up to four times lighter than paper; soil and grass now reflect about a third at most, gravel a half.
-export const MEADOW = { K: 0.68, SHADE: 0.94, HUE: [0.96, 1.16, 0.42], STEPPE: [1.22, 1.05, 0.56], SOIL: { K: 0.55, HUE: [1.34, 0.96, 0.6] }, PALE: 0.12, PULL: 0.5, ROOM: 0.24 };
+export const MEADOW = { K: 0.68, SHADE: 0.94, HUE: [0.96, 1.15, 0.51], STEPPE: [1.22, 1.05, 0.56], SOIL: { K: 0.55, HUE: [1.34, 0.96, 0.6] }, PALE: 0.12, PULL: 0.5, ROOM: 0.24 };
 // what a brightness is multiplied by for that
 export const paleOf = (l, { PALE, PULL, ROOM } = MEADOW) => { if (!(l > PALE)) return 1; const x = (l - PALE) * PULL; return (PALE + x / (1 + x / ROOM)) / l; };
 // Pale rock and gravel the same way, but lighter. Snow (bluer than it is red) stays white; a pixel burnt out altogether counts as
@@ -64,7 +64,7 @@ export const GLANCE = { SHARE: 0.55, MOST: 0.9 };
 export const keenAt = (long, short) => -Math.min(GLANCE.MOST, Math.max(0, GLANCE.SHARE * Math.log2(Math.max(long, 1e-6) / Math.max(short, 1e-6))));
 export const KEEN = (p) => `-min(${GLANCE.MOST.toFixed(2)}, ${GLANCE.SHARE.toFixed(2)} * abs(log2(max(length(dFdy(${p})), 1e-5) / max(length(dFdx(${p})), 1e-5))))`;
 // one look at the painted grain (src/sward-paint.js) per pixel, shared by every surface below; gone by FAR
-export const GRAIN = { FROM: 20, FAR: 60, K: 1.4, STRAW: [1.32, 1.08, 0.52], GREEN: [0.72, 1.1, 0.6], DRY: [1.36, 0.98, 0.66], THIN: 0.55, CLUMP: 0.3 };
+export const GRAIN = { FROM: 20, FAR: 60, K: 1.4, STRAW: [1.32, 1.08, 0.52], GREEN: [0.72, 1.09, 0.68], DRY: [1.34, 0.98, 0.72], THIN: 0.55, CLUMP: 0.3 };
 const grain = (ch) => `(${(1 - GRAIN.K / 2).toFixed(2)} + ${GRAIN.K.toFixed(2)} * sw.${ch})`;     // averages 1
 export const GRAIN_MAP = `
   float keen = ${KEEN('vWorldP.xz')};
