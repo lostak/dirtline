@@ -179,7 +179,7 @@ test('a jump is ridden down the middle and grown over at the sides: where each v
     b.xs.forEach((x, k) => { const out = Math.hypot(x, b.zs[k]) - B.R; if (out > 0) assert.ok(Math.abs(out / B.w - b.ls[k]) < 1e-9); });
   }
   // no grass where it is ridden, thick at the foot of the sides, thinner higher up
-  for (const h of [0, 0.5, 1.5]) assert.equal(turfShare(JUMP.TURF[0], h), 0); assert.equal(turfShare(2, 0), 1); assert.ok(turfShare(2, 1) < turfShare(2, 0.3) && turfShare(2, 2.5) === 0);
+  for (const h of [0, 0.5, 1.5]) assert.equal(turfShare(JUMP.TURF[0], h), 0); assert.equal(turfShare(2, 0), 1); assert.ok(turfShare(2, 1) < turfShare(2, 0.3) && turfShare(2, 1 / JUMP.BARE) === 0);
   // lumps: never on the ridden part (the wheels roll on the smooth shape) nor at the foot, small on the sides, and there
   let most = 0; for (let i = 0; i < 4000; i++) { const x = i * 0.37, z = i * 0.71; assert.ok(!lumpAt(x, z, (i % 21) / 10 - 1, 1) && !lumpAt(x, z, 2, 0)); most = Math.max(most, Math.abs(lumpAt(x, z, 2, 1))); } assert.ok(most > JUMP.LUMP * 0.5 && most <= JUMP.LUMP, `${most}`);
 });
@@ -219,4 +219,17 @@ test('on phones shade in the photo is turfed like the ground beside it: no band 
 test('grass on a jump is never black, however dark the photo of its slope is', async () => {
   const { turfLift, TURF_LEAST } = await import('../src/world.js'), lum = (c) => 0.3 * c[0] + 0.6 * c[1] + 0.1 * c[2], dark = turfLift([0.0276, 0.0233, 0.0131]);
   assert.ok(Math.abs(lum(dark) - TURF_LEAST) < 1e-12); assert.ok(Math.abs(dark[0] / dark[1] - 0.0276 / 0.0233) < 1e-9, 'the same hue'); assert.deepEqual(turfLift([0.2, 0.2, 0.1]), [0.2, 0.2, 0.1]); assert.deepEqual(turfLift([0, 0, 0]), [0, 0, 0]);
+});
+
+test('a jump is as wide in dirt as the trail over it, widest at the lip, and grass stands on its sides alone', async () => {
+  const { dirtWide, JUMP } = await import('../src/world.js'), { belowLip, grownSide, featureHeight, featureProfile, FeatureIndex } = await import('../src/trails.js');
+  const T = { kind: 'table', x: 100, z: -40, dx: 0.6, dz: 0.8, len: 12, ramp: 4, h: 1.5, halfW: 1.4 }, R = { ...T, kind: 'roller', x: 300, len: 6, h: 0.6, halfW: 1.1 }, B = { kind: 'berm', cx: 500, cz: 0, R: 12, a0: 0, len: 14, w: 1.3, h: 1.2, halfW: 3.8, x: 512, z: 0 };
+  // the lip: where the profile stops rising, on both ends
+  for (const s of [-1, 1]) { assert.ok(Math.abs(belowLip(T, s * 2)) < 1e-9 && featureProfile(T, s * 1.99) === 1.5 && featureProfile(T, s * 2.1) < 1.5); assert.ok(belowLip(T, 0) < 0 && Math.abs(belowLip(T, s * 6) - 4) < 1e-9, 'its foot a ramp away'); }
+  assert.ok(belowLip(R, 0) > JUMP.NARROW[3], 'a roller is as wide as its trail all over');
+  const [foot, top] = dirtWide(T, { width: 1.3 }); assert.ok(foot * T.halfW > 0.65 && foot * T.halfW < 0.9 && top > foot && top <= 1); assert.deepEqual(dirtWide(T, { width: 4 }), [1, 1]); assert.deepEqual(dirtWide(B, { width: 1.3 }), [1, 1]);
+  // grass: anywhere beside them, on their sides, never where somebody rides or lands, nor against planks
+  const ix = new FeatureIndex([T, R, B]); let sides = 0;
+  for (const f of [T, R]) for (let a = -7; a <= 7; a += 0.25) for (let b = -4; b <= 4; b += 0.1) { const x = f.x + f.dx * a - f.dz * b, z = f.z + f.dz * a + f.dx * b, up = featureHeight(f, x, z) > 0.02; if (up && Math.abs(b) <= f.halfW) assert.ok(!ix.grown(x, z), `${a} ${b}`); if (!up) assert.ok(ix.grown(x, z)); if (up && ix.grown(x, z)) sides++; }
+  assert.ok(sides > 100); assert.ok(!ix.grown(512, 0) && !ix.grown(513.2, 0) && ix.grown(513.9, 0), 'a berm: only down the back of its wall'); assert.ok(!grownSide({ ...T, wood: 1 }, 100 - 0.8 * 2, -40 + 0.6 * 2));
 });

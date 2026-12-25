@@ -63,10 +63,10 @@ export const SNOW_TRAIL = `
             float snowK = wetP.w * smoothstep(1.0 - want - ${f(SNOW.TRAIL.SOFT)}, 1.0 - want + ${f(SNOW.TRAIL.SOFT)}, (rag - 0.5) * 1.7 + 0.5);
             diffuseColor.rgb = mix(diffuseColor.rgb * mix(1.0, ${f(SNOW.TRAIL.WET)}, wetP.w), ${SNOW_WHITE} * ${f(SNOW.PACKED)} * (0.85 + 0.3 * e1.g), snowK);
           }`;
-// a jump: its sides are white, what is ridden is patted snow with the dirt coming through
+// a jump: its sides are white, what is ridden is patted snow with the dirt coming through (side: how far across, as wide as its dirt is there)
 export const SNOW_JUMP = `
           if (wetP.w > 0.0) {
-            float want = mix(${f(SNOW.TRAIL.MID)}, ${f(SNOW.TRAIL.EDGE)}, smoothstep(0.35, 1.0, abs(vRide.x))) * (1.0 - 0.5 * line);
+            float want = mix(${f(SNOW.TRAIL.MID)}, ${f(SNOW.TRAIL.EDGE)}, smoothstep(0.35, 0.95, side)) * (1.0 - 0.5 * line);
             float snowK = wetP.w * smoothstep(1.0 - want - ${f(SNOW.TRAIL.SOFT)}, 1.0 - want + ${f(SNOW.TRAIL.SOFT)}, (a * 0.5 + rag * 0.5 - 0.5) * 1.7 + 0.5);
             diffuseColor.rgb = mix(diffuseColor.rgb * mix(1.0, ${f(SNOW.TRAIL.WET)}, wetP.w), ${SNOW_WHITE} * ${f(SNOW.PACKED)} * (0.85 + 0.3 * e1.g), snowK);
           }`;
