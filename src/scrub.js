@@ -89,9 +89,10 @@ export class Scrub {
     }
     want.sort((a, b) => a[0] - b[0]); }
     const want = this.want; let w = null;
+    let begun = false;
     for (const [d, ci, cj] of want) {
       const key = ci * 100003 + cj, ch = this.chunks.get(key); if (ch && !(ch.incomplete && t0 - ch.t > 1500)) continue;
-      if (performance.now() - t0 > budgetMs) break;
+      if (begun && performance.now() - t0 > budgetMs) break; begun = true;   // (something every frame, however slow the phone)
       w ||= Understory.view(world); this.chunks.set(key, { ...scrubChunk(w, ci, cj, this.S), t: performance.now() }); this.dirty = true; if (d < CLOSE) this.close++;
     }
     const view = camera && viewOf(camera), was = this.view, turned = !view !== !was || (view && (view.fx * was.fx + view.fz * was.fz < Math.cos(TURN) || view.tan > was.tan * 1.02));

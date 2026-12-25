@@ -163,10 +163,11 @@ export class Forest {
       if (d < reachL) all.push([d, ci, cj]);
     }
     all.sort((a, b) => a[0] - b[0]);
+    let begun = false;
     for (const [d, ci, cj] of all) {
       const key = ci * 100003 + cj, ch = this.chunks.get(key);
       if (ch && !(ch.incomplete && t0 - ch.at > 1500)) continue;
-      if (performance.now() - t0 > budgetMs) break;
+      if (begun && performance.now() - t0 > budgetMs) break; begun = true;   // (something every frame, however slow the phone)
       const p = plantChunk(this.w, ci, cj, S);
       this.chunks.set(key, { ...p, at: performance.now() }); if (d < reach) this.dirty = true; else if (p.lone.includes(1)) this.dirtyL = true;
     }

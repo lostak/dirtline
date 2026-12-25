@@ -229,10 +229,11 @@ export class Understory {
     }
     want.sort((a, b) => a[0] - b[0]);
     let w = null;
+    let begun = false;
     for (const [, ci, cj] of want) {
       const key = ci * 100003 + cj, ch = this.chunks.get(key);
       if (ch && !(ch.incomplete && t0 - ch.at > 1500)) continue;
-      if (performance.now() - t0 > budgetMs) break;
+      if (begun && performance.now() - t0 > budgetMs) break; begun = true;   // (something every frame, however slow the phone)
       w = w || Understory.view(world);
       this.chunks.set(key, { ...plantUnder(w, ci, cj, S), at: performance.now() }); this.dirty = true; this.turn++;
     }
