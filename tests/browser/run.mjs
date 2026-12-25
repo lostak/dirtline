@@ -1,0 +1,22 @@
+// The browser checks, one after another: npm run test:browser. On GitHub they are shared out over machines (PART=1/2), as all of them on
+// one take longer than a job may. A new check goes in the list, with about how many seconds it takes there.
+import { spawnSync } from 'node:child_process';
+import { readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+export const CHECKS = { boot: 25, rows: 15, garage: 40, phone: 120, replay: 140, duo: 100, race: 105, liftpal: 28, voice: 31, daily: 48, watch: 13, phototrue: 14, sky: 5, post: 62, pad: 62, sw: 5, fun: 30, hop: 51, portal: 26, load: 50, perf: 200 };
+// shares: the longest first, each to whoever has the least to do; in the list's order within a share
+export function shares(n) {
+  const out = Array.from({ length: n }, () => ({ t: 0, of: [] }));
+  for (const [k, t] of Object.entries(CHECKS).sort((a, b) => b[1] - a[1])) { const s = out.reduce((a, b) => (b.t < a.t ? b : a)); s.t += t; s.of.push(k); }
+  return out.map((s) => Object.keys(CHECKS).filter((k) => s.of.includes(k)));
+}
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const dir = fileURLToPath(new URL('.', import.meta.url)), there = readdirSync(dir).filter((f) => f.endsWith('.smoke.mjs')).map((f) => f.slice(0, -10)), left = there.filter((k) => !(k in CHECKS));
+  if (left.length) { console.error(`not in the list of ${import.meta.url}: ${left.join(', ')}`); process.exit(1); }
+  const [i, n] = (process.env.PART || '1/1').split('/').map(Number);
+  for (const k of shares(n)[i - 1]) {
+    const t = Date.now(), r = spawnSync(process.execPath, [`${dir}${k}.smoke.mjs`], { stdio: 'inherit' }); console.log(`${k}: ${r.status === 0 ? 'passed' : 'FAILED'} in ${Math.round((Date.now() - t) / 1000)} s`);
+    if (r.status !== 0) process.exit(1);
+  }
+}
