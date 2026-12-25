@@ -636,7 +636,7 @@ async function startRide(p) {
   if (ride?.token !== token) return;
   mark('near');
   // every graphics program of the first picture, built while the loading screen is up (src/ready.js)
-  if (Q.post && !post) post = new Post(S.renderer);
+  if (Q.post && !post) post = new Post(S.renderer, { ao: !!Q.ao });
   await ready.all([...S.passes(Q.post ? post.rt : null, world.farRoot), ...(Q.post ? post.passes() : [])], (k) => stage('Lighting the trail', 0.94 + 0.06 * k)).catch(() => {});
   if (ride?.token !== token) return;
   mark('programs');
@@ -1740,7 +1740,7 @@ function frameBody(now, ms, dt) {
   if (shooting) { S.renderer.setPixelRatio(photoScale(innerWidth, innerHeight, devicePixelRatio)); S.renderer.setSize(innerWidth, innerHeight, false); }
   S.sky.material.uniforms.post.value = Q.post ? 1 : 0; setHazePost(Q.post, S.renderer.toneMappingExposure, S.eye);
   if (shooting || ++frameNo % renderEvery === 0) {
-    riderShadows(); if (Q.post && !post) post = new Post(S.renderer);
+    riderShadows(); if (Q.post && !post) post = new Post(S.renderer, { ao: !!Q.ao });
     if (!shooting) ready.look(S.scene, S.camera, Q.post ? post.rt : null, vital);
     if (Q.post) {
       // speed blur from ~40 km/h, full by ~85 km/h; none in replays' slow motion or photos

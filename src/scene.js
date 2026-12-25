@@ -12,6 +12,10 @@ installTreeShade(); installHouseShade();      // after the terrain shadows: tree
 import { installLamp, LAMP_P, MOON_GLSL } from './night.js';
 import { starsFor, showStars, turnStars, MILKY_U, MILKY_GLSL } from './stars.js';
 installLamp();           // the helmet lamp at night, on every lit material
+import { SKY_L, SKYLIGHT, aim, fitLight, installSkyLight } from './skylight.js';
+import { installSoftShadow } from './softshade.js';
+installSoftShadow();     // the shadow map's edges widen with the way from what throws them
+installSkyLight();       // the sky's light by which way a surface faces, and the sky mirrored in what shines
 import { FARV } from './farview.js';
 import { SKYFIT } from './atmosphere.js';
 import { SKY_F, SKY_GLSL, Skies, means } from './sky.js';
@@ -56,7 +60,7 @@ if (!THREE.ShaderChunk.fog_vertex.includes('vFogV')) {
   }
 }
 // draw order: the sky (and the far view) after every solid thing in front of it; SPLIT: the near scene's share of the depth range
-const LAST = 0.9, SPLIT = 0.95;
+const LAST = 0.9; export const SPLIT = 0.95;
 export const HAZE_SEEN = 0.0013;   // shares of haze or mist too thin to see are not worked out
 THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
   #ifdef FOG_EXP2
@@ -110,7 +114,7 @@ export function setHazeEdge(m) { HAZE_P[0] = m; }
 // forest and an evening lose its gold
 export const SKY_HELD = 0.7;
 let skyK = 1;   // the light's own `sky` (LIGHTS), set by setLight
-export function setHazePost(on, exposure = 1.05, eye = 1) { const held = skyK * eye ** -SKY_HELD; HAZE_P[3] = on ? -held : exposure * held; }
+export function setHazePost(on, exposure = 1.05, eye = 1) { const held = skyK * eye ** -SKY_HELD; HAZE_P[3] = on ? -held : exposure * held; SKY_L[21] = LOOK.SKY * held; }
 // the haze's reference level for this place (0: none). Kept off exactly 0 so a sea-level base still counts.
 export function setHazeBase(h) { HAZE_P[2] = h == null ? 0 : h || 0.01; }
 
@@ -205,7 +209,7 @@ export function createScene(canvas, { antialias = true } = {}) {
   const sun = new THREE.DirectionalLight('#fff1dc', 1.55);
   sun.position.copy(sunDir).multiplyScalar(80);
   sun.shadow.mapSize.set(1024, 1024);
-  const sc = sun.shadow.camera; sc.left = -14; sc.right = 14; sc.top = 14; sc.bottom = -14; sc.near = 1; sc.far = 200;
+  const sc = sun.shadow.camera; sc.left = -14; sc.right = 14; sc.top = 14; sc.bottom = -14; sc.near = 1; sc.far = 200; sun.shadow.radius = 2;   // (SOFT's box; radius 2: soft)
   sun.shadow.bias = -0.0008; sun.shadow.normalBias = 0.04;
   scene.add(sun, sun.target);
 
@@ -215,6 +219,7 @@ export function createScene(canvas, { antialias = true } = {}) {
   // and the far view the rest. The far view is drawn from inside the main scene's pass, by a gate object after its
   // last solid thing and before its first see-through one: in a forest most of it is behind trees and never shaded.
   const farScene = new THREE.Scene(); farScene.fog = scene.fog;
+  farScene.onBeforeRender = scene.onBeforeRender = (r, s, cam) => aim(cam.matrixWorldInverse.elements);
   const farCam = new THREE.PerspectiveCamera(64, 1, FARV.NEAR, FARV.FAR);
   farCam.matrixAutoUpdate = false; farCam.matrixWorldAutoUpdate = false;
   const farSky = new THREE.Mesh(sky.geometry, sky.material); farSky.frustumCulled = false; farSky.renderOrder = LAST;
@@ -259,6 +264,8 @@ export function createScene(canvas, { antialias = true } = {}) {
   function lightLand() { const k = 1 + (landUp - 1) * landK; sun.intensity = light0[0] * k; hemi.intensity = light0[1] * k; }
   // the sky's colours where one has to do for all of it: the clouds', the water's, the fog's
   const skies = new Skies(); let skyT = 0;
+  let litT = 0; const lin3 = (c) => [c.r, c.g, c.b];
+  function lightSky() { fitLight(SKY_F, lin3(hemi.color), lin3(hemi.groundColor), Math.min(1, cloudSky), skies.clear(skies.L)); }
   function skyNow() { const { hor, zen, mid } = means(SKY_F), lin = (c, v) => c.setRGB(...v.map((x) => x ** 2.2)); lin(horizon, hor); lin(zenith, zen); scene.fog.color.copy(horizon); scene.background.copy(horizon); sky.material.uniforms.mid.value.set(...mid); }
   // name: a preset; custom: a preset-like object (Live light, src/live.js) with name the nearest preset
   function setLight(name, custom = null) {
@@ -273,7 +280,7 @@ export function createScene(canvas, { antialias = true } = {}) {
     lightLand();
     baseExp = L.exp; renderer.toneMappingExposure = baseExp * eyeK;
     sky.material.uniforms.cloud.value = L.cloud ?? 0.5;
-    cloudSky = L.cloud ?? 0.5; setClouds(cloudSky, cloudsOn);
+    cloudSky = L.cloud ?? 0.5; setClouds(cloudSky, cloudsOn); lightSky();
     windowLight.value = L.lit || 0; nightTime.value = L.night || 0;
     setWeather(L.wet || 0, L.rain || 0);
     setMist(...(L.mist || [0, 100]));
@@ -299,7 +306,7 @@ export function createScene(canvas, { antialias = true } = {}) {
     setShadows(on) { renderer.shadowMap.enabled = on; sun.castShadow = on; },
     // cloud shadows drift with the wind; on: the quality has them (not on Low)
     drift(dt, on) { if (on !== cloudsOn) { cloudsOn = on; setClouds(cloudSky, on); } driftClouds(dt); },
-    follow(p) { const now = performance.now(), dt = Math.min(0.1, (now - skyT) / 1000); skyT = now; if (skies.tick(dt, p.y, () => performance.now())) skyNow(); fadeClouds(); sky.material.uniforms.time.value = performance.now() / 1000; sky.position.set(p.x, 0, p.z); showStars(sky.material.uniforms, sky.position, sunDir, this.ratio || renderer.getPixelRatio()); sun.target.position.set(p.x, p.y, p.z); sun.position.set(p.x + sunDir.x * 80, p.y + sunDir.y * 80, p.z + sunDir.z * 80); },
+    follow(p) { const now = performance.now(), dt = Math.min(0.1, (now - skyT) / 1000); skyT = now; if (skies.tick(dt, p.y, () => performance.now())) { skyNow(); if ((litT += dt) > SKYLIGHT.EVERY) { litT = 0; lightSky(); } } fadeClouds(); sky.material.uniforms.time.value = performance.now() / 1000; sky.position.set(p.x, 0, p.z); showStars(sky.material.uniforms, sky.position, sunDir, this.ratio || renderer.getPixelRatio()); sun.target.position.set(p.x, p.y, p.z); sun.position.set(p.x + sunDir.x * 80, p.y + sunDir.y * 80, p.z + sunDir.z * 80); },
     resize(dprCap) {
       const w = innerWidth, h = innerHeight;
       renderer.setPixelRatio(Math.min(devicePixelRatio || 1, dprCap));

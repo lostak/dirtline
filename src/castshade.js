@@ -11,6 +11,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { castPoint } from './treeshade.js';
 import { LAMP } from './night.js';
+import { PICTURE_GLSL, edgeOf } from './softshade.js';
 
 export const CAST = {
   CELL: 128, SIDE: 2,         // px of a rider's picture, and how many there are a side: you and the three nearest
@@ -26,6 +27,9 @@ export const CAST = {
   CURVE: 1.6,                 // the tone curve's slope at the brightness of sunlit ground (ACES, src/scene.js)
   PULL: 0.22,                 // m nearer the eye the patch counts for depth: the drawn ground is up to 5 cm off
 };
+// how far the light had to go past what throws the shadow here (m), for ground w along the sun's ray from the rider's middle: 0 at the wheels, the way from the helmet at its
+// shadow's far end, and all of it longer in the air (up: the sine of the sun's height)
+export const wayPast = (w, up) => Math.max(0, -w - CAST.MID * up) / Math.max(0.35, 1 - up * up);
 const { SIDE, ALONG, ACROSS } = CAST, SLOTS = SIDE * SIDE, NV = ALONG * ACROSS;
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v), sstep = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 
@@ -94,10 +98,10 @@ void main() {
   m.customProgramCacheKey = () => key;
   return m;
 }
-export const patchMaterial = (map) => darkMaterial('dirtline-cast2', { castMap: { value: map } },
-  { pars: 'attribute vec4 castAt, underAt; varying vec4 vCast; varying vec4 vUnder;', after: 'vCast = castAt; vUnder = underAt;' },
-  { pars: 'uniform sampler2D castMap; varying vec4 vCast; varying vec4 vUnder;', main: `vec2 c = abs(vCast.xy);
-  if (max(c.x, c.y) < 0.985) hit = vCast.w * texture2D(castMap, (vec2(mod(vCast.z, ${SIDE.toFixed(1)}), floor(vCast.z / ${SIDE.toFixed(1)} + 0.001)) + vCast.xy * 0.5 + 0.5) / ${SIDE.toFixed(1)}).r;
+export const patchMaterial = (map) => darkMaterial('dirtline-cast3', { castMap: { value: map } },
+  { pars: 'attribute vec4 castAt, underAt; attribute float edgeAt; varying vec4 vCast; varying vec4 vUnder; varying float vEdge;', after: 'vCast = castAt; vUnder = underAt; vEdge = edgeAt;' },
+  { pars: `uniform sampler2D castMap; varying vec4 vCast; varying vec4 vUnder; varying float vEdge;${PICTURE_GLSL}`, main: `vec2 c = abs(vCast.xy);
+  if (max(c.x, c.y) < 0.985) hit = vCast.w * softPicture(castMap, vec2(mod(vCast.z, ${SIDE.toFixed(1)}), floor(vCast.z / ${SIDE.toFixed(1)} + 0.001)), vCast.xy, vEdge, ${SIDE.toFixed(1)});
   sky = 1.0 - vUnder.z * exp(-dot(vUnder.xy, vUnder.xy)) * vUnder.w;` });
 
 // A shape for a picture this small: corners within a GRAIN of each other become one and what collapses is left out. It has
@@ -130,7 +134,7 @@ export class CastShade {
     this.set = new THREE.Scene(); this.set.matrixWorldAutoUpdate = false; this.set.overrideMaterial = new THREE.MeshBasicMaterial({ color: '#ffffff', side: THREE.DoubleSide, fog: false, toneMapped: false, depthTest: false, depthWrite: false });
     this.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); this.cam.matrixAutoUpdate = this.cam.matrixWorldAutoUpdate = false;
     const g = new THREE.BufferGeometry(), idx = []; this.attr = {};
-    for (const [k, s] of [['position', 3], ['normal', 3], ['castAt', 4], ['underAt', 4]]) { const a = this.attr[k] = new THREE.BufferAttribute(new Float32Array(SLOTS * NV * s), s); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, a); }
+    for (const [k, s] of [['position', 3], ['normal', 3], ['castAt', 4], ['underAt', 4], ['edgeAt', 1]]) { const a = this.attr[k] = new THREE.BufferAttribute(new Float32Array(SLOTS * NV * s), s); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, a); }
     for (let s = 0; s < SLOTS; s++) for (let j = 0; j < ALONG - 1; j++) for (let i = 0; i < ACROSS - 1; i++) { const k = s * NV + j * ACROSS + i; idx.push(k, k + ACROSS, k + 1, k + 1, k + ACROSS, k + ACROSS + 1); }
     g.setIndex(idx); g.setDrawRange(0, 0);
     const m = this.mesh = new THREE.Mesh(g, patchMaterial(this.rt.texture)); m.name = 'rider shadows'; m.frustumCulled = false; m.renderOrder = 2.1; m.matrixAutoUpdate = false; m.visible = false;   // (after the tyre tracks: they lie in it too)
@@ -155,7 +159,7 @@ export class CastShade {
   }
   // seat: m the ground is drawn over what the wheels ride on there (src/world.js seat): one figure for the patch, not one a corner
   lay(s, { model, crashed, seat = 0 }, sun, low, land) {
-    const ground = seat ? (x, z) => land(x, z) + seat : land, p = model.position, P = patchOf(p, sun, ground), R = crashed ? CAST.R_CRASH : CAST.R, wide = CAST.WIDE + R - CAST.R, half = Math.min(P.half + R - CAST.R, CAST.LONG + 1), { position, normal, castAt, underAt } = this.attr;
+    const ground = seat ? (x, z) => land(x, z) + seat : land, p = model.position, P = patchOf(p, sun, ground), R = crashed ? CAST.R_CRASH : CAST.R, wide = CAST.WIDE + R - CAST.R, half = Math.min(P.half + R - CAST.R, CAST.LONG + 1), { position, normal, castAt, underAt, edgeAt } = this.attr;
     const yaw = model.rotation.y, fx = -Math.sin(yaw), fz = -Math.cos(yaw), air = 1 - sstep(0.05, CAST.UNDER_H, p.y - ground(p.x, p.z)), dl = 2 * half / (ALONG - 1), dw = 2 * wide / (ACROSS - 1), base = s * NV;
     _c.set(p.x, p.y + CAST.MID, p.z);
     for (let j = 0; j < ALONG; j++) for (let i = 0; i < ACROSS; i++) {
@@ -163,6 +167,7 @@ export class CastShade {
       position.setXYZ(k, x, y, z);
       // toward the sun past the rider the same ray goes on upward: no shadow on a bank up there. Faint at a long shadow's end
       const w = rx * sun.x + ry * sun.y + rz * sun.z, on = w > R ? 0 : j > ALONG - 4 && half >= CAST.LONG ? (ALONG - 1 - j) / 3 : 1;
+      edgeAt.setX(k, edgeOf(wayPast(w, sun.y)) / R);
       castAt.setXYZW(k, (rx * _r.x + rz * _r.z) / R, (rx * _u.x + ry * _u.y + rz * _u.z) / R, s, low * on);
       const fwd = rx * fx + rz * fz, side = rx * -fz + rz * fx;
       underAt.setXYZW(k, side / 0.3, fwd / 0.75, CAST.UNDER * air, i === 0 || j === 0 || i === ACROSS - 1 || j === ALONG - 1 ? 0 : 1);

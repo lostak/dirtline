@@ -33,7 +33,7 @@ test('the grade: greys stay grey but for a cool shade and a warm light, colours 
 
 test('done once: by the pass after the scene on Medium and High, and on Low by each material, in the one curve', () => {
   const C = THREE.ShaderChunk.tonemapping_pars_fragment; assert.ok(/#ifdef GRADED\s+vec3 CustomToneMapping\( vec3 color \) \{ return ACESFilmicToneMapping\( color \); \}\s+#else/.test(C)); assert.equal(TONE, THREE.CustomToneMapping); assert.ok(!C.includes('gradeOf')); for (const v of ONE.FIT) assert.ok(C.includes(v.toFixed(6)));
-  const post = src('post.js'); assert.ok(post.includes('defines: { GRADED: 1 }')); assert.equal(post.split('gradeOf(').length, 2); assert.ok(post.includes('${GRADE_GLSL}')); assert.ok(src('scene.js').includes('renderer.toneMapping = TONE;'));
+  const post = src('post.js'); assert.ok(post.includes('defines: { GRADED: 1,')); assert.equal(post.split('gradeOf(').length, 2); assert.ok(post.includes('${GRADE_GLSL}')); assert.ok(src('scene.js').includes('renderer.toneMapping = TONE;'));
 });
 
 test('the one curve of Low: the land in the colours Medium has, in light and shade, and never darker for more light', () => {
