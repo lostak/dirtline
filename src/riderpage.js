@@ -81,7 +81,7 @@ export function profileModel(card, who = {}, imperial = false) {
       ['Perfect landings', n0(st.perfects)],
       ['Personal bests', n0(st.bests)],
       ['Daily trails', n0(st.daily)],
-      ['Group runs', `${n0(st.groupRuns)}${st.groupWins ? ` · ${n0(st.groupWins)} won` : ''}`],
+      ['Races', `${n0(st.races)}${st.raceWins ? ` · ${n0(st.raceWins)} won` : ''}`], ['Group runs', `${n0(st.groupRuns)}${st.groupWins ? ` · ${n0(st.groupWins)} won` : ''}`],
     ],
     medals: card.medals,
     pbs: (card.pbs || []).map((r) => ({ name: r.name, time: fmtRun(r.secs), when: r.at ? new Date(r.at).toISOString().slice(0, 10) : '' })),

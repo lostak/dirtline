@@ -475,7 +475,7 @@ export class Crew {
         if (this.group.byId === from && !this.group.joined) this.group.at = at;   // a repeat from the caller: same run
         return;
       }
-      this.group = { key, name: String(m.name || 'Trail').slice(0, 60), at, by: name, byId: from, results: new Map(), joined: false };
+      this.group = { key, name: String(m.name || 'Trail').slice(0, 60), at, by: name, byId: from, results: new Map(), joined: false, field: cleanField(m.f) };
       this.onChange('group');
     } else if (m.type === 'fin') {
       const g = this.group, time = Number(m.time);
@@ -547,7 +547,7 @@ export class Crew {
   reannounce(to) {
     const g = this.group; if (!g || this.groupOver()) return;
     const now = this.now();
-    if (g.byId === this.me.id && now < g.at + 20000) this.send({ type: 'group', key: g.key, name: g.name, at: g.at, in: g.at - now }, to);
+    if (g.byId === this.me.id && now < g.at + 20000) this.send({ type: 'group', key: g.key, name: g.name, at: g.at, in: g.at - now, f: g.field || undefined }, to);
     const mine = g.results.get(this.me.id);
     if (mine) this.send(finMsg(g.key, mine), to);
   }
@@ -615,10 +615,11 @@ export class Crew {
   react(e) { if (!REACTIONS.includes(e)) return; this.addFeed({ name: this.me.name, text: e, kind: 'react', self: true }); this.send({ type: 'react', e }); }
 
   // Group runs: anyone calls one on a trail; the gate drops for everyone at the same wall-clock time.
-  callGroup(key, name, lead = GROUP_LEAD) {
+  // field: riders to race besides (src/field.js drawField's n, ref and seed), or null
+  callGroup(key, name, lead = GROUP_LEAD, field = null) {
     const at = this.now() + lead;
-    this.group = { key, name, at, by: this.me.name, byId: this.me.id, results: new Map(), joined: true, mine: true };
-    this.send({ type: 'group', key, name, at, in: lead });
+    this.group = { key, name, at, by: this.me.name, byId: this.me.id, results: new Map(), joined: true, mine: true, field: cleanField(field) };
+    this.send({ type: 'group', key, name, at, in: lead, f: this.group.field || undefined });
     this.onChange('group');
     return this.group;
   }
@@ -696,6 +697,11 @@ export function timeAt(hist, at) {
   return a[1] + (b[1] - a[1]) * ((at - a[0]) / ((b[0] - a[0]) || 1));
 }
 
+// The riders a group run brings along, as they come over the wire: how many, the trail's reference time (s), and the number they are drawn from
+export function cleanField(f) {
+  if (!f || typeof f !== 'object') return null; const n = Math.round(Number(f.n)), ref = Math.round(Number(f.ref) * 100) / 100;
+  return n >= 1 && n <= 8 && ref > 5 && ref < 3600 ? { n, ref, seed: String(f.seed ?? '').slice(0, 24) } : null;
+}
 // When a group run's gate drops, on our clock. The call carries the start on the caller's wall clock
 // (at) and how long until then (in). Phone and PC clocks are usually within a fraction of a second, so
 // at is used when it agrees with in; a device whose clock is off would otherwise start the race early or

@@ -31,7 +31,7 @@ auto-level in the air can be turned off for full control. Trees are solid.
 
 ## Progress and gear
 
-Lifetime stats (distance, vertical, airtime, top speed, trails, places, tricks), 31 achievements across runs,
+Lifetime stats (distance, vertical, airtime, top speed, trails, places, tricks), 41 achievements across runs,
 trails, vertical, air, tricks, lifts, places, skill and riding together, and rider levels from XP. Achievements and
 levels unlock gear in the **Garage** (B): frames (incl. raw alloy, gold, chrome), jerseys, helmets and rims.
 Saved in this browser; shaped to sync to an account once sign-in lands.
@@ -90,6 +90,7 @@ Static site, no build step (ES modules). GitHub Pages serves the repo root.
 - `src/replay.js` recording, playback, replay cameras, photo names and captions (pure, tested)
 - `src/daily.js` daily trail, light, log, calendar and share text · `src/dailyview.js` the Daily panel and result strip (pure, tested)
 - `src/progress.js` stats, achievements, levels, gear (pure, tested) · `src/profile.js` Rider panel and unlock toasts
+- `src/field.js` riders to race: who, their times and plans, places and gaps (pure, tested), and drawing them
 - `src/crew.js` rooms, crews, rider state, group runs (pure, tested) · `src/together.js` other riders in the game · `src/net/` realtime transport + shared Supabase client
 - `src/globe.js` MapLibre globe picker · `src/spots.js` featured parks · `src/funmaps.js` made-up maps · `src/main.js` UI, input, camera, loop
 
@@ -101,6 +102,10 @@ npm run serve     # http://localhost:8080
 Mobile performance: tiles decode in a worker, meshes build within a 5 ms per-frame budget, one texture upload per
 frame, every network call has a timeout, and the ride starts as soon as the ground under you is ready.
 
+
+### Races
+
+Any bike trail of 200 m or more can be raced: **Race five riders** in the Trails panel (or on a result card) puts five riders on the grid in front of you, and the timer shows your place and the gaps as you go. `src/field.js` works out each rider's whole run before the gate drops, from the same pace model as the medal times and a seed: two of them a little quicker than your best on that trail and three slower, or spread round the medals where you have no time yet, and none faster than the trail can be ridden. Everything they do on the way (room to the side, tucking in behind, flying the jumps) is for the eye only and never changes their time. In a **group run** the call carries the seed, so everybody races the same riders, metre for metre, without a message sent about them (off in Settings: Racers in your group runs). A replay of a race shows them too. Only the nearest are drawn in full (two on Low); the others use the light shape of the people by the trail.
 
 ### Trail medals
 

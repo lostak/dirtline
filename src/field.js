@@ -1,0 +1,147 @@
+// A race down any trail: a field of riders sets off with you at the gate, and there is a place to win. Nobody has to be online for it.
+// How each of them goes is worked out before the gate drops, from the trail's own shape (src/runs.js pace) and a number both games know:
+// friends in a group run race the same riders, metre for metre, without a word sent about them. Only how they get out of each other's way
+// and how they fly is worked out on the spot, for the eye. Pure but for Field, which puts them in the picture (figures: src/locals.js).
+import { pace } from './runs.js';
+import { bend, Figure, lineAt, Local } from './locals.js';
+import { progressAlong } from './trails.js';
+import { hashStr, rng } from './geo.js';
+
+export const FIELD = {
+  N: 5, WITH: 3,                     // riders in a race you ride alone; at least so many beside friends (together N + 1, you all included)
+  LEN: 200,                          // m: shorter trails are over before a race is on
+  GRID: [2.6, 1.9, 0.62],            // m from the gate to the last row, between rows, and to the side: you start behind them
+  REACT: [0.12, 0.5], OFF: 3.4,      // s before they move; m/s² off the line
+  BEST: [0.955, 0.985, 1.015, 1.06, 1.13],   // their times against your best on this trail
+  REF: [1.1, 1.22, 1.35, 1.5, 1.7],  // and against the trail's reference time, when you have none (gold is 1.1, silver 1.3, bronze 1.65)
+  FLOOR: 1.02, JIT: 0.012,           // nobody is faster than this times the reference; how much a time is off its mark, either way
+  STYLE: 0.07, WAVE: 70,             // how much quicker or slower than their mean they are here and there, over so many m
+  LANE: 0.42, ROOM: 0.95, NEXT: 3.2, TAIL: 7, WIDE: 1.5, SLIDE: 1.7,   // m off the line they ride; m to the side they leave whoever is within so many m along, and whom they follow within so many when that is you: your camera rides there; m off it at most; m/s sideways
+  END: 15,                           // m before the trail's end where the clock stops (src/runs.js Run)
+  WHOLE: { low: 2, medium: 3, high: 5 }, NEAR: { low: 14, medium: 20, high: 28 },   // how many are drawn whole, within so many m
+  LENS: 1.6,                         // m from the camera within which nobody is drawn: they would fill the screen
+  ASLEEP: 160, TAG: 90,              // m out of the picture where only their time runs; name tags to here
+  LINGER: 25,                        // s they are about after you have finished
+  NAMES: ['Juno', 'Moss', 'Rocco', 'Pip', 'Sable', 'Otis', 'Wren', 'Knox', 'Tilly', 'Bruno', 'Maple', 'Fitz', 'Indie', 'Gus', 'Lark', 'Dash', 'Olive', 'Remy', 'Birdie', 'Ziggy', 'Hazel', 'Nico', 'Poppy', 'Tank'],
+};
+const F = FIELD, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), between = ([a, b], t) => a + (b - a) * t;
+
+// which trails can be raced on
+export const canRace = (route) => !!route && route.kind === 'mtb' && route.len >= F.LEN && route.pts.length > 2;
+
+// Who rides, and what time each is to do: [{ id, name, kit, time, seed }], the fastest first. ref: the trail's reference time; best: yours,
+// or 0; kits: how many colours there are. The same seed, count and ref give the same field
+export function drawField({ seed, n = F.N, ref, best = 0, kits = 10 }) {
+  const r = rng(hashStr(String(seed))), names = [...F.NAMES], base = best > 0 ? F.BEST : F.REF, of = best > 0 ? best : ref, out = [];
+  for (let i = 0; i < n; i++) {
+    const q = n > 1 ? i / (n - 1) * (base.length - 1) : 1, a = Math.floor(q), k = base[a] + ((base[a + 1] ?? base[a]) - base[a]) * (q - a);
+    out.push({ id: `field:${i}`, name: names.splice(Math.floor(r() * names.length), 1)[0], kit: [0, 0, 0].map(() => Math.floor(r() * kits)), time: Math.max(ref * F.FLOOR * (1 + 0.01 * i), of * k * (1 + (r() * 2 - 1) * F.JIT)), seed: Math.floor(r() * 1e9) });
+  }
+  return out.sort((x, y) => x.time - y.time);
+}
+
+// When somebody is where: the reference rider's pace, theirs in how it goes up and down, so that they cross the line in just their time.
+// P: src/runs.js pace; from: m along where they stand at the start; len: the trail's length
+export class Plan {
+  constructor(P, len, who, from) {
+    const r = rng(who.seed), a = r() * 6.28, b = r() * 6.28, end = len - F.END; this.wait = between(F.REACT, r()); this.from = from; this.end = end; this.time = who.time;
+    const at = [from], v = []; for (const s of P.at) if (s > from + 0.5 && s < end - 0.5) at.push(s); at.push(end);
+    let j = 0; for (const s of at) { while (j + 2 < P.at.length && P.at[j + 1] < s) j++; const t = clamp((s - P.at[j]) / ((P.at[j + 1] - P.at[j]) || 1), 0, 1); v.push(Math.max(1.5, P.v[j] + (P.v[j + 1] - P.v[j]) * t) * (1 + F.STYLE * (0.6 * Math.sin(s / F.WAVE * 6.28 + a) + 0.4 * Math.sin(s / F.WAVE * 2.3 + b)))); }
+    // off the line as hard as they can, and all the rest scaled until the time is right
+    const run = (k) => { const T = [0], V = at.map((s, i) => Math.min(v[i] * k, Math.sqrt(2 * F.OFF * (s - from) + 0.04))); for (let i = 1; i < at.length; i++) T.push(T[i - 1] + 2 * (at[i] - at[i - 1]) / (V[i] + V[i - 1])); return [T, V]; };
+    let lo = 0.2, hi = 5; for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (run(m)[0][at.length - 1] > who.time - this.wait) lo = m; else hi = m; }
+    this.at = at; [this.t, this.v] = run(hi); this.i = 0;
+    // over the line and on the brakes before the trail is out
+    const v1 = this.v[at.length - 1]; this.brake = Math.max(4, v1 * v1 / (2 * (F.END - 3)));
+  }
+  // where they are t seconds after the gate: { s: m along, v: m/s }
+  when(t) {
+    t -= this.wait; const T = this.t, n = T.length; if (t <= 0) return { s: this.from, v: 0 };
+    if (t >= T[n - 1]) { const v = this.v[n - 1], d = Math.min(t - T[n - 1], v / this.brake); return { s: this.end + v * d - this.brake * d * d / 2, v: v - this.brake * d }; }
+    let i = this.i; if (!(T[i] <= t)) i = 0; while (T[i + 1] <= t) i++; this.i = i;
+    const d = t - T[i], a = (this.v[i + 1] - this.v[i]) / (T[i + 1] - T[i]); return { s: this.at[i] + this.v[i] * d + a * d * d / 2, v: this.v[i] + a * d };
+  }
+  // s after the gate when they come by there; null: past the line
+  by(s) {
+    const A = this.at, n = A.length; if (s <= this.from) return 0; if (s > this.end) return null;
+    let lo = 0, hi = n - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (A[m] <= s) lo = m; else hi = m; }
+    const v = this.v[lo], a = (this.v[hi] ** 2 - v * v) / (2 * (A[hi] - A[lo])), d = s - A[lo]; return this.wait + this.t[lo] + 2 * d / (v + Math.sqrt(Math.max(0, v * v + 2 * a * d)));
+  }
+}
+
+// One of them on the trail: where the plan says, giving others room to the side
+export class Racer extends Local {
+  constructor(run, plan, who, i) {
+    super(run, plan.from, 0.5); this.plan = plan; this.who = who; this.lane = (i % 2 ? 1 : -1) * F.LANE * (0.5 + 0.5 * ((who.seed >> 3) % 100) / 100); this.side = this.grid = (i % 2 ? 1 : -1) * F.GRID[2]; this.v = 0; this.clock = 0; this.others = []; this.wide = Math.max(0.7, Math.min(F.WIDE, (run.width || 1.4) / 2 + 0.7));
+  }
+  // others: [{ s, side, v }] whoever rides near, you among them
+  go(dt) {
+    const p = this.plan.when(this.clock), pts = this.run.pts; this.s = p.s; this.v = p.v; const k0 = bend(pts, p.s); this.k += (k0 - this.k) * Math.min(1, dt * 7);
+    let want = this.clock <= this.plan.wait ? this.grid : this.lane, near = F.NEXT;
+    for (const o of this.others) {   // past the nearest of them, on the side they are on already
+      const g = Math.abs(o.s - p.s) * (o.you && o.s > p.s ? F.NEXT / F.TAIL : 1); if (g >= near || Math.abs(this.side - o.side) >= F.ROOM && Math.abs(want - o.side) >= F.ROOM) continue;
+      near = g; const to = this.side === o.side ? (this.lane > 0 ? 1 : -1) : Math.sign(this.side - o.side); want = o.side + to * F.ROOM; if (Math.abs(want) > this.wide) want = o.side - to * F.ROOM;
+    }
+    want = clamp(want, -this.wide, this.wide); const most = F.SLIDE * Math.min(1, p.v / 2.5) * dt; if (!this.air) this.side += clamp(want - this.side, -most, most);
+  }
+}
+
+// your log of where you were lags up to 2 m behind you: between its last entry and now, as straight as can be
+const sinceLog = ({ hist, at, t }, s) => { const h = hist && hist[hist.length - 1]; return h && at > h[0] ? h[1] + (t - h[1]) * (s - h[0]) / (at - h[0]) : null; };
+
+// How it stands. me: { name?, at: m along, t: run clock, hist: [[m, s] ...] (src/crew.js raceLog), done, time }; plans: [{ id, name, plan }]; clock: s since the gate.
+// Rows as src/crew.js race() gives them, without places
+export function fieldRows(racers, clock, me, timeAt) {
+  return racers.map(({ who, plan }) => {
+    const row = { id: who.id, name: who.name, bot: true }; if (clock >= who.time) return { ...row, done: true, time: who.time, gap: null };
+    const at = plan.when(clock).s, by = at >= me.at ? plan.by(me.at) : null, mine = at >= me.at ? null : timeAt(me.hist, at) ?? sinceLog(me, at);
+    return { ...row, at, t: clock, gap: at >= me.at ? (by == null ? null : -(me.t - by)) : mine == null ? null : clock - mine };
+  });
+}
+// everybody in order: those at the bottom by time, then who is furthest down; each with a place
+export function inOrder(rows) {
+  return [...rows].sort((a, b) => (a.done && b.done ? a.time - b.time : a.done ? -1 : b.done ? 1 : b.at - a.at)).map((r, i) => ({ ...r, place: i + 1 }));
+}
+export const nth = (n) => `${n}${n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
+
+export class Field {
+  // h: as for src/locals.js Locals, and tags: where the name tags go (or null)
+  constructor(h) { this.h = h; this.list = []; this.out = []; this.route = this.said = null; this.clock = 0; }
+  get on() { return this.list.length > 0; }
+  get who() { return this.said; }
+  // A race down this trail. who: drawField's; height(x, z): the lie of the land
+  meet(route, who, height) {
+    this.clear(); const P = pace(route.pts, height), run = { pts: route.pts, len: route.len, width: route.width }, rows = Math.ceil(who.length / 2); this.route = route; this.said = who; this.clock = 0;
+    this.list = who.map((w, i) => { const plan = new Plan(P, route.len, w, F.GRID[0] + (rows - 1 - Math.floor(i / 2)) * F.GRID[1]), fig = new Figure(this.h, w.kit, w.id); return { who: w, plan, fig, o: new Racer(run, plan, w, i), tag: null }; });
+  }
+  clear() { for (const r of this.list) { r.fig.drop(); if (r.tag) r.tag.remove(); } this.list = []; this.out = []; this.route = this.said = null; }
+  // out of the picture for now
+  hide() { this.out = []; for (const r of this.list) { if (r.fig.model) r.fig.model.visible = false; if (r.tag) r.tag.style.display = 'none'; r.o.y = null; } }
+  // clock: s since the gate (0 before it); you: { x, z, speed }; quality: low, medium, high; seen(x, y, z): would it show in the picture?
+  update(dt, world, clock, you, quality, seen, camera) {
+    if (!this.on || !world) return this.out = []; const eye = camera.position, L = this.list, back = clock < this.clock - 0.5; this.clock = clock;
+    const q = progressAlong(this.route, you.x, you.z), p = lineAt(this.route.pts, q.at), me = q.dist < 6 ? { s: q.at, side: (you.x - p.x) * -p.dz + (you.z - p.z) * p.dx, v: you.speed, you: true } : null;
+    for (const r of L) { const w = r.plan.when(clock); r.s = w.s; }
+    const out = [];
+    for (const r of L) {
+      const o = r.o, a = lineAt(this.route.pts, r.s), d = Math.hypot(a.x - you.x, a.z - you.z), h = o.y ?? world.height(a.x, a.z), shows = seen(a.x, h + 1, a.z) && Math.hypot(a.x - eye.x, a.z - eye.z) > F.LENS; r.d = d; r.eye = Math.hypot(a.x - eye.x, a.z - eye.z);
+      if (back || (d > F.ASLEEP && !shows)) { o.y = null; o.air = 0; if (r.fig.model) r.fig.model.visible = false; o.s = r.s; if (!back) { r.shows = false; continue; } }
+      o.clock = clock; o.others = L.filter((x) => x !== r).map((x) => ({ s: x.s, side: x.o.side, v: x.o.v })); if (me) o.others.push(me);
+      o.step(Math.min(dt, 0.05), (x, z) => world.height(x, z)); r.shows = shows; out.push(r);
+    }
+    // the nearest few in the picture are whole; the others the light shape
+    const whole = new Set(out.filter((r) => r.shows && r.eye < (F.NEAR[quality] || F.NEAR.low) + (r.fig.model && r.fig.model.visible ? 2 : -2)).sort((a, b) => a.eye - b.eye).slice(0, F.WHOLE[quality] || F.WHOLE.low));
+    this.out = out.map((r) => { const far = r.fig.draw(r.o, world, dt, r.shows, whole.has(r), r.d), o = r.o; return { id: r.who.id, x: o.x, y: r.fig.y, z: o.z, d: r.d, speed: o.v, air: o.air, seat: r.fig.spin.seat, model: whole.has(r) ? r.fig.model : null, far, r }; });
+    return this.out;
+  }
+  // over their heads: place and name. places: Map id → place; put(tag, x, y, z, d): sets it in the picture (or hides it)
+  tags(places, put) {
+    const up = new Map(this.out.map((o) => [o.id, o]));
+    for (const r of [...this.list].sort((a, b) => a.d - b.d)) {
+      const o = up.get(r.who.id), on = !!o && r.shows && o.d < F.TAG; if (!on) { if (r.tag) r.tag.style.display = 'none'; continue; }
+      if (!r.tag) { r.tag = document.createElement('div'); r.tag.className = 'rtag bot'; r.tag.innerHTML = '<b><small></small></b>'; r.tag.firstChild.append(r.who.name); this.h.tags.appendChild(r.tag); }
+      const n = String(places.get(r.who.id) || ''), sm = r.tag.querySelector('small'); if (sm.textContent !== n) sm.textContent = n; put(r.tag, o.x, o.y + 2.2, o.z, o.d);
+    }
+  }
+  dots() { return this.list.map((r) => { const p = lineAt(this.route.pts, r.s ?? r.plan.from); return { x: p.x, z: p.z }; }); }
+}

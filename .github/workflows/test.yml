@@ -1,6 +1,7 @@
 name: Test
 on:
   push:
+    branches: [main]
   pull_request:
 concurrency:
   group: test-${{ github.ref }}
@@ -17,7 +18,22 @@ jobs:
         with: { node-version: 22 }
       - name: Unit, accuracy and smoke tests
         run: npm test
+  # boots the real page offline; all of it on one machine took longer than a job may (tests/browser/run.mjs shares it out)
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
+    env:
+      TZ: UTC
+      PART: ${{ matrix.part }}/2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
       - name: Install headless Chromium
         run: npm install --no-save --no-audit --no-fund playwright@1.63.0 && npx playwright install --with-deps chromium
-      - name: Browser smoke test (boots the real page offline)
+      - name: Browser smoke test
         run: npm run test:browser
