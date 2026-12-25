@@ -6,6 +6,7 @@ import { HIP, SHOULDER, HEAD as HEAD_AT, ELBOW, HAND, KNEE, ANKLE } from './fall
 import { FOOT } from './legs.js';
 import { newGrime, wearGrime } from './grime.js';
 import { wearCloth, blowCloth, newCloth } from './cloth.js';
+import { joinPieces, coatMaterial, oneBike } from './onebike.js';
 import { bikeParts, isBikeGeo, mergeGeometries, HB0, PIVOT, BB, HUB, STAY } from './bikeparts.js';
 
 // stretch a unit-long part (along y) between a and b
@@ -21,7 +22,7 @@ export const RIDER_LIGHTS = new THREE.MeshBasicMaterial({ vertexColors: true });
 export const LIGHT_GLOW = { OFF: 0.35, ON: 3.4 };
 export function setRiderLights(k) { RIDER_LIGHTS.color.setScalar(LIGHT_GLOW.OFF + (LIGHT_GLOW.ON - LIGHT_GLOW.OFF) * Math.max(0, Math.min(1, k))); }
 setRiderLights(0);
-let lampGeo = null;
+let lampGeo = null, bikeGeo = null;
 function lampGeometry() {
   if (lampGeo) return lampGeo;
   const front = new THREE.BoxGeometry(0.05, 0.034, 0.075); front.translate(0, 0.152, -0.05);
@@ -37,21 +38,21 @@ export function buildRider({ frameColor = '#ff6a1a', jersey = '#1f6feb', helmet:
   const g = new THREE.Group(), swing = new THREE.Group(); g.add(swing);   // swing: how it hangs in the air (src/airpose.js)
   const op = ghost ? { transparent: true, opacity: 0.38, depthWrite: false } : {};
   const dirty = (m, back) => (ghost ? m : wearGrime(m, grime, back)), plain = (c, extra = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.55, metalness: 0.1, ...op, ...extra }), M = (c, extra) => dirty(plain(c, extra));   // (src/grime.js)
-  const frameM = M(frameColor, frameMetal ? { metalness: 0.85, roughness: 0.22 } : { metalness: 0.35, roughness: 0.35 });
-  const partsM = plain('#ffffff', { roughness: 0.55, metalness: 0.3, vertexColors: true }); if (!ghost) wearGrime(partsM, grime, false, true);   // black parts, bare metal, rubber
-  const rimM = M(rims, { metalness: 0.7, roughness: 0.3 });
+  // paint, black parts and bare metal, rims
+  const bikeM = coatMaterial({ frame: { color: frameColor, ...(frameMetal ? { metalness: 0.85, roughness: 0.22 } : { metalness: 0.35, roughness: 0.35 }) }, parts: { color: '#ffffff', roughness: 0.55, metalness: 0.3 }, rim: { color: rims, metalness: 0.7, roughness: 0.3 } }, op); if (!ghost) wearGrime(bikeM, grime, false, true);
 
   // moving parts: the front end turns about the head tube and its lowers slide up the stanchions; the rear
-  // wheel swings on the main pivot by the BB. Shapes are shared by all riders, colours are this rider's.
-  const parts = bikeParts(), mats = { frame: frameM, parts: partsM, rim: rimM };
+  // wheel swings on the main pivot by the BB. The shape is shared by all riders, colours are this rider's.
+  const parts = bikeParts(), joints = [], pieces = [];
   const STEER_AXIS = V(0, 0.16, 0.04).normalize(), FORK_AXIS = V(0, 0.43, 0.12).normalize();
-  const mesh = (geo, mat) => { const m = new THREE.Mesh(geo, mat); m.castShadow = true; return m; };
-  const group = (set, parent, at) => { const o = new THREE.Group(); if (at) o.position.copy(at); for (const [k, geo] of Object.entries(set)) o.add(mesh(geo, mats[k])); parent.add(o); return o; };
+  const joint = (o, set) => { for (const [coat, geo] of Object.entries(set)) pieces.push({ geo, coat, joint: joints.length }); joints.push(o); return o; };   // (drawn as one skin over these: src/onebike.js)
+  const group = (set, parent, at) => { const o = new THREE.Group(); if (at) o.position.copy(at); parent.add(o); return joint(o, set); };
   const bike = group(parts.bike, swing), front = group(parts.front, bike, HB0), lowers = group(parts.lowers, front), rear = group(parts.rear, bike, PIVOT);
   const wheels = [[rear, HUB.rear, PIVOT], [lowers, HUB.front, HB0]].map(([parent, at, o], i) => group(parts.wheels[i], parent, at.clone().sub(o)));
-  const seatstays = [-STAY.x, STAY.x].map((x) => { const t = mesh(parts.stay, frameM); bike.add(t); return { t, x }; });
+  const seatstays = [-STAY.x, STAY.x].map((x) => { const t = joint(new THREE.Object3D(), { frame: parts.stay }); bike.add(t); return { t, x }; });
   const crank = group(parts.crank, bike, BB), P = { BB };
-  const arms = [1, -1].map((side) => { const a = mesh(parts.arm, partsM), pedal = mesh(parts.pedal, partsM); crank.add(a, pedal); return { a, side, pedal }; });
+  const arms = [1, -1].map((side) => { const a = joint(new THREE.Object3D(), { parts: parts.arm }), pedal = joint(new THREE.Object3D(), { parts: parts.pedal }); crank.add(a, pedal); return { a, side, pedal }; });
+  const whole = oneBike(bikeGeo ||= joinPieces(pieces), bikeM, joints); swing.add(whole);
 
   // rider: a skinned body (body.js), and the head on its own so the helmet camera can leave it out
   const body = new THREE.Group(); swing.add(body);
@@ -67,7 +68,7 @@ export function buildRider({ frameColor = '#ff6a1a', jersey = '#1f6feb', helmet:
   for (const m of head.children) m.userData.mat = m.material;
   body.add(...skin.meshes, ...skin.unseen, head);
 
-  g.userData = { swing, cloth, grime, bike, wheels, crank, arms, body, skin, head, P, front, lowers, rear, seatstays, HB0, STEER_AXIS, FORK_AXIS, PIVOT };
+  g.userData = { swing, cloth, grime, bike, whole, wheels, crank, arms, body, skin, head, P, front, lowers, rear, seatstays, HB0, STEER_AXIS, FORK_AXIS, PIVOT };
   return g;
 }
 
@@ -96,10 +97,10 @@ const BIND = limbs({ hip: V(0, 0.98, 0.2), chest: V(0, 1.3, -0.22), up: V(0, 1, 
   SIDE.map((s, i) => ankleOver(V(0.15 * s, 0.36, 0.06), i)), SIDE.map((s) => ({ at: V(GRIP[0] * s, GRIP[1], GRIP[2]), bar: V(1, 0, 0) })), FEET);
 
 // A rider that is replaced or leaves gives back what was its own; the clothes, helmet, tyres and lamp are shared by all.
-const isShared = (g) => g === lampGeo || isBodyGeo(g) || isBikeGeo(g);
+const isShared = (g) => g === lampGeo || g === bikeGeo || isBodyGeo(g) || isBikeGeo(g);
 export function disposeRider(g) {
   g.traverse((o) => { if (!o.isMesh) return; if (!isShared(o.geometry)) o.geometry.dispose(); const m = o.userData.mat || o.material; if (m !== RIDER_LIGHTS && m !== UNSEEN) m.dispose(); });
-  g.userData.skin.skeleton.dispose();
+  g.userData.skin.skeleton.dispose(); g.userData.whole.skeleton.dispose();
 }
 
 // Seen from the rider's own helmet: arms, gloves, legs and bike stay in the picture, head, torso and pack do not (they
@@ -111,7 +112,7 @@ export function setFirstPerson(g, on) {
 }
 
 // Build the shared shapes ahead of the first rider, in a quiet moment while the map data is still on its way.
-export const warmRider = [() => bodyParts(BIND), headParts, bikeParts];
+export const warmRider = [() => bodyParts(BIND), headParts, bikeParts, () => disposeRider(buildRider())];
 
 // Pose the model from bike state. crankAngle: radians; crouch 0..1 (hop preload / landing); lean/whip handled by the caller's group rotation.
 // suspF / suspR: fork and shock compression relative to sag (m; + = compressed), when known; else both = susp.
@@ -140,7 +141,7 @@ export function poseRider(model, { wheel = 0, crank = 0, crouch = 0, steer = 0, 
   for (const ss of u.seatstays) place(ss.t, V(ss.x, STAY.top.y, STAY.top.z), V(ss.x, hub.y, hub.z));
   // the frame (and the rider on it) sinks by the mean travel and pitches by the difference
   const drop = -(dF + dR) / 2, fp = (dR - dF) / 1.18;
-  u.bike.position.set(0, drop, 0); u.bike.rotation.set(fp, 0, 0);
+  u.bike.position.set(0, drop, 0); u.bike.rotation.set(fp, 0, 0); u.whole.boundingSphere.center.copy(u.bike.position);
   for (const w of u.wheels) w.rotation.x = -wheel;
   u.crank.rotation.x = -crank;
   const pedals = [];
@@ -210,7 +211,7 @@ export function poseFallen(model, p, o, t, wheel = 0) {
   model.position.set(o[0] + mid.x, o[1] + mid.y, o[2] + mid.z); model.rotation.set(0, 0, 0); u.swing.position.set(0, 0, 0); u.swing.quaternion.identity();
   // the bike: turned as its bar and its axles are
   const B = [13, 14, 15, 16, 17].map(J), c = B.reduce((a, q) => a.add(q), V()).multiplyScalar(0.2);
-  u.bike.quaternion.setFromRotationMatrix(axes(B[2].clone().sub(B[3]), B[1].clone().sub(B[0]))).multiply(BACKQ); u.bike.position.copy(c).sub(_v.copy(MID).applyQuaternion(u.bike.quaternion));
+  u.bike.quaternion.setFromRotationMatrix(axes(B[2].clone().sub(B[3]), B[1].clone().sub(B[0]))).multiply(BACKQ); u.bike.position.copy(c).sub(_v.copy(MID).applyQuaternion(u.bike.quaternion)); u.whole.boundingSphere.center.copy(u.bike.position);
   u.front.quaternion.copy(u.steered || QT.identity()).slerp(QH.setFromAxisAngle(u.STEER_AXIS, 0.5), flop(t)); u.lowers.position.set(0, 0, 0); u.rear.rotation.x = 0; for (const w of u.wheels) w.rotation.x = -wheel;
   for (const ss of u.seatstays) place(ss.t, V(ss.x, STAY.top.y, STAY.top.z), V(ss.x, HUB.rear.y, HUB.rear.z));
   // the rider: hips and shoulders give the trunk, the rest hangs from them

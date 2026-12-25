@@ -28,7 +28,7 @@ const mats = (g) => { const s = new Set(); g.traverse((o) => o.isMesh && s.add(o
 const built = (m) => { const sh = { uniforms: {}, vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader }; m.onBeforeCompile(sh, null); return sh; };
 test('every rider wears their own, on the clothes and on the bike; a ghost and the goggles stay clean', () => {
   const mine = newGrime(0.3, 0.1), a = buildRider({ grime: mine }), b = buildRider(), g = buildRider({ ghost: true }); assert.equal(a.userData.grime, mine); assert.notEqual(a.userData.grime.value, b.userData.grime.value);
-  const worn = mats(a).filter((m) => m.customProgramCacheKey().includes('-grime')); assert.ok(worn.length >= 7, `${worn.length} materials`); assert.equal(mats(g).filter((m) => m.customProgramCacheKey().includes('-grime')).length, 0);
+  const worn = mats(a).filter((m) => m.customProgramCacheKey().includes('-grime')); assert.ok(worn.length === 5, `${worn.length} materials`); assert.equal(mats(g).filter((m) => m.customProgramCacheKey().includes('-grime')).length, 0);
   for (const m of worn) {
     const sh = built(m); assert.equal(sh.uniforms.uGrime, mine); assert.equal(sh.fragmentShader.split('uGrime.x + uGrime.y > 0.01').length, 2, 'once'); assert.equal(sh.vertexShader.split('vGrime = vec4').length, 2);
     assert.ok(sh.fragmentShader.indexOf('uGrime.x + uGrime.y') < sh.fragmentShader.indexOf('#include <lights_physical_fragment>') && sh.fragmentShader.indexOf('uGrime.x + uGrime.y') > sh.fragmentShader.indexOf('#include <metalnessmap_fragment>'), 'over the paint, before the light');

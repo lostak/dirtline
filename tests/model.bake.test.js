@@ -5,7 +5,7 @@ import { buildRider } from '../src/model.js';
 
 const colours = (root) => {
   const out = new Map();
-  root.traverse((o) => { if (o.isMesh) { const h = '#' + o.material.color.getHexString(); out.set(h, (out.get(h) || 0) + 1); } });
+  root.traverse((o) => { if (o.isMesh) { for (const c of o.material.userData.coats ? o.material.userData.coats.uCoat.value : [o.material.color]) { const h = '#' + c.getHexString(); out.set(h, (out.get(h) || 0) + 1); } } });
   return out;
 };
 
@@ -13,11 +13,9 @@ test('garage colours all show: frame, jersey, helmet and rims, on the built ride
   const pick = { frameColor: '#123456', jersey: '#abcdef', helmet: '#fedcba', rims: '#ff0011' };
   const c = colours(buildRider(pick));
   for (const [k, v] of Object.entries(pick)) assert.ok(c.has(v), `${k} ${v} missing`);
-  // both wheels carry the rim colour (one merged mesh each, at least)
-  assert.ok(c.get('#ff0011') >= 2, 'rim colour on both wheels');
 });
 
-test('a rider stays at or under 34 meshes', () => {
+test('a rider stays at or under 12 meshes', () => {
   let n = 0; buildRider().traverse((o) => { if (o.isMesh) n++; });
-  assert.ok(n <= 34, `rider has ${n} meshes`);
+  assert.ok(n <= 12, `rider has ${n} meshes`);
 });

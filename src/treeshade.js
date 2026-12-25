@@ -15,6 +15,7 @@
 // Every lit material reads it through one hook beside the cloud and terrain shadows; treeShadeAt is the JS twin.
 import { WET } from './rain.js';
 import * as THREE from '../vendor/three.module.min.js';
+import { habitOf, wideAt } from './stature.js';
 import { SPRUCE, PINE, LEAFY, CONIFER, spruceRadius, pineRadius } from './foliage.js';
 
 export const TSH = {
@@ -142,6 +143,7 @@ export class OccField {
     const C = CROWN[kind === 0 && CONIFER.pine ? 2 : kind] || CROWN[0];
     // sky: the crown seen from straight below, a soft disc of its widest radius
     let rmax = 0; for (const [, r] of C.disc) if (r > rmax) rmax = r;
+    const own = habitOf(x, z); rmax *= own.wide;   // as slim as it is drawn
     this.capsule(x, z, rmax * s, 1.2, x, z, rmax * s, 1.2);
     this.fold(this.sky, TSH.SKY_DENSE);
     if (!(sun.y > TSH.MIN_SUN)) return;
@@ -155,9 +157,9 @@ export class OccField {
     this.fold(this.sun, TSH.TRUNK);
     let p = null;
     for (const [h, r] of C.disc) {
-      const q = cast(h), w = soft(q[2]);
-      if (p) this.capsule(p[0], p[1], p[2], p[3], q[0], q[1], r * s, w);
-      p = [q[0], q[1], r * s, w];
+      const q = cast(h), w = soft(q[2]), rs = r * s * wideAt(own, h);
+      if (p) this.capsule(p[0], p[1], p[2], p[3], q[0], q[1], rs, w);
+      p = [q[0], q[1], rs, w];
     }
     this.fold(this.sun, (TSH.DENSE[kind] ?? TSH.DENSE[0]) * (kind === 1 ? 1 - TSH.BARE * WET[3] : 1));
   }

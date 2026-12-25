@@ -14,6 +14,7 @@ export const BRIDGE = {
   MIN_LEN: 4, MAX_LEN: 30,
   CLEAR: 0.5, CLEAR_RIVER: 1.4,   // m from the creek bed to the deck's underside, at least
   DECK: 0.22,            // m: deck top above the trail at its ends (planks on stringers)
+  SEEN: 800,             // m: from further than this (and 12 m more for each m of its size) one is under a pixel high
   RAMP: 1.4,             // m: approach ramps from the trail onto the deck
   RAIL_LEN: 6,           // m: bridges this long (and river bridges) get handrails
   PLANK: 0.16, GAP: 0.025,
@@ -191,10 +192,12 @@ export class Bridges {
       const n = of.reduce((s, g) => s + g.pos.length, 0), all = {}, cast = []; for (const f of ['pos', 'col', 'nrm', 'wood']) all[f] = new Float32Array(n);
       let o = 0; for (const g of of) { for (const f in all) all[f].set(g[f], o); cast.push({ start: o / 3, count: g.pos.length / 3, ...ballOf(g.pos, 0, g.pos.length / 3) }); o += g.pos.length; }
       const m = castNear(new THREE.Mesh(timberMesh(all), this.mat ||= wettenAs(bridgeMaterial(), 'wood')));
-      m.geometry.userData.parts = cast; m.userData.of = of; m.name = 'bridges'; m.castShadow = true; m.receiveShadow = true;
+      m.geometry.userData.parts = cast; m.userData.of = of; m.userData.far = BRIDGE.SEEN + 12 * Math.max(...cast.map((c) => c.r)); m.name = 'bridges'; m.castShadow = true; m.receiveShadow = true;
       this.meshes.set(k, m); this.root.add(m);
     }
   }
+  // those too far away to make out are not drawn: a longer one is seen from further off
+  look(x, z) { for (const m of this.meshes.values()) { const s = m.geometry.boundingSphere, d = Math.hypot(s.center.x - x, s.center.z - z) - s.radius; m.visible = d < m.userData.far * (m.visible ? 1.04 : 1); } }
   lose(k, m) { this.root.remove(m); m.geometry.dispose(); this.meshes.delete(k); }
   drop() { for (const [k, m] of this.meshes) this.lose(k, m); }
   dispose() { this.drop(); if (this.mat) this.mat.dispose(); }

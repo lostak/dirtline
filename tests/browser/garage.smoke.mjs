@@ -50,7 +50,7 @@ try {
       return { open: G.isOpen(), running: G.running, meshes, bad, top, sx: (v.x + 1) / 2 * W, sy: (1 - v.y) / 2 * H, fr };
     });
     assert.ok(g.open && g.running, `${name}: the garage opens and draws`);
-    assert.ok(g.meshes > 20 && g.bad === 0, `${name}: bike and rider have real positions (${g.meshes} parts, ${g.bad} NaN)`);
+    assert.ok(g.meshes >= 8 && g.bad === 0, `${name}: bike and rider have real positions (${g.meshes} parts, ${g.bad} NaN)`);
     assert.ok(g.top > 1.4 && g.top < 2.4, `${name}: the rider sits on the bike on the plinth (top ${g.top.toFixed(2)} m)`);
     assert.ok(g.sx > g.fr.x && g.sx < g.fr.x + g.fr.w && g.sy > g.fr.y && g.sy < g.fr.y + g.fr.h, `${name}: the bike is in view`);
     // saved setups: save, change the frame, put setup 1 back on
