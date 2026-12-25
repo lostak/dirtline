@@ -63,8 +63,8 @@ test('LocalTransport: a tab that stalled itself drops nobody until it has read w
   const x = rig(2);
   try {
     await x.join(); const t = x.ts[0], now = performance.now(); clearInterval(t.beat);
-    for (const p of t.peers.values()) p.seen = now - 6000;      // 6 s without a word, while this tab stood still
-    t.pulseAt = now - 6000; t.pulse(now); assert.deepEqual(x.peers[0], ['p1:P1'], 'kept: the silence was ours');
+    for (const p of t.peers.values()) p.seen = now - GONE_MS - 1000;      // too long without a word, while this tab stood still
+    t.pulseAt = now - GONE_MS - 1000; t.pulse(now); assert.deepEqual(x.peers[0], ['p1:P1'], 'kept: the silence was ours');
     t.pulse(now + 1500); assert.deepEqual(x.peers[0], [], 'still not a word a beat later: gone');
   } finally { x.leave(); }
 });
