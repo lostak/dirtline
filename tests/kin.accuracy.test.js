@@ -60,15 +60,18 @@ test('their shapes: own bark, crowns inside their outline, about as many triangl
 test('tree ferns: a trunk under a wheel of arching fronds', () => {
   const V = verts(treeFernGeometry()), T = TREE_FERN, bark = V.filter((q) => q.k < -0.5), top = Math.max(...bark.map((q) => q.y)); assert.ok(Math.abs(top - T.TALL) < 0.01 && V.length / 3 < 260, `${V.length / 3} triangles`);
   const F = V.filter((q) => q.k === 1), wide = Math.max(...F.map((q) => Math.hypot(q.x, q.z))), high = Math.max(...F.map((q) => q.y)); assert.ok(wide > 1.9 && wide < 3.1, `${wide}`); assert.ok(high > T.TALL + 0.6 && high < T.TALL + 2);
+  const G = verts(treeFernGeometry(true)), g = G.filter((q) => q.k === 1), w2 = Math.max(...g.map((q) => Math.hypot(q.x, q.z))); assert.ok(G.length < V.length * 0.3, `${G.length / 3} of ${V.length / 3}`); assert.ok(Math.abs(w2 / wide - 1) < 0.15 && Math.abs(Math.max(...g.map((q) => q.y)) - high) < 0.7, 'the same tree from far off');
   // the outermost tips hang lower than the fronds' backs
   const mid = F.filter((q) => { const r = Math.hypot(q.x, q.z); return r > 0.9 && r < 1.5 && q.y > T.TALL; }), out = F.filter((q) => Math.hypot(q.x, q.z) > wide * 0.85); assert.ok(out.reduce((s, q) => s + q.y, 0) / out.length < mid.reduce((s, q) => s + q.y, 0) / mid.length);
   assert.ok(F.some((q) => q.y < T.TALL - 0.8 && Math.hypot(q.x, q.z) < 1.1), 'dead ones hang down by the trunk');
 });
 test('tree ferns stand in woods only, in their share, and not where nobody has them', () => {
   const [lat, lon] = spot('derby'), world = (c, more = {}) => ({ canopyAt: () => c, clear: () => true, has: () => true, ground: () => 300, leafyAt: () => 1, ...more }), S = 3.9;
-  const fernAt = (x, z, y) => fernShare(lat - z / 111320, lon + x / 81000, y), count = (w) => { let n = 0, all = 0, want = 0; for (let i = -10; i < 10; i++) for (let j = -10; j < 10; j++) { const a = plantChunk(w, i, j, S).trees; for (let k = 0; k < a.length; k += 5) { all++; if (a[k + 4] === 3) { n++; assert.ok(a[k + 3] >= 0.6 && a[k + 3] <= 1.26); assert.equal(a[k + 1], 300); } } if (w.fernAt) want += w.fernAt((i + 0.5) * CHUNK, (j + 0.5) * CHUNK, 300) * (CHUNK / S) ** 2; } return [n, all, want]; };
-  const [n, , want] = count(world(1, { fernAt })); assert.ok(Math.abs(n / want - 1) < 0.12, `${n} of ${want.toFixed(0)}`);
-  assert.equal(count(world(1))[0], 0); assert.equal(count(world(0.35, { fernAt }))[0], 0, 'not in thin woods'); assert.equal(fernShare(lat, lon, TREE_FERNS.TOP + 1), 0);
+  const fernAt = (x, z, y) => fernShare(lat - z / 111320, lon + x / 81000, y), count = (w) => { let n = 0, all = 0, want = 0; for (let i = -10; i < 10; i++) for (let j = -10; j < 10; j++) { const a = plantChunk(w, i, j, S).trees; for (let k = 0; k < a.length; k += 5) { all++; if (a[k + 4] === 3) { n++; assert.ok(a[k + 3] >= TREE_FERNS.LOW.SIZE[0] - 1e-6 && a[k + 3] <= 1.26); if (w.room) assert.ok(a[k + 3] >= 0.76 || a[k + 3] * TREE_FERN.LEN * 0.85 <= w.room(), 'a small one keeps its fronds off the trail'); assert.equal(a[k + 1], 300); } } if (w.fernAt) want += w.fernAt((i + 0.5) * CHUNK, (j + 0.5) * CHUNK, 300) * (CHUNK / S) ** 2; } return [n, all, want]; };
+  const [n, , want] = count(world(1, { fernAt })); const both = want * (1 + TREE_FERNS.LOW.SHARE); assert.ok(Math.abs(n / both - 1) < 0.12, `${n} of ${both.toFixed(0)}: the tall and the young`);
+  assert.ok(count(world(1, { fernAt, room: () => 1.7 }))[0] < n * 0.95); assert.ok(n < 20 ** 2 * (CHUNK / S) ** 2 * TREE_FERNS.SHARE * (1 + TREE_FERNS.LOW.SHARE) * 0.8, 'there is room for them');
+  { const at = spot('rotorua'), dry = Math.min(...Array.from({ length: 60 }, (_, i) => fernShare(at[0] + i * 0.004, at[1] + i * 0.003, 300))); assert.ok(dry >= 0.2, 'New Zealand: between the gullies too'); }
+  assert.equal(count(world(1))[0], 0); assert.equal(count(world(0.2, { fernAt }))[0], 0, 'not in thin woods'); assert.equal(fernShare(lat, lon, TREE_FERNS.TOP + 1), 0);
   // aspens stand as close as spruces do, other hardwoods further apart
   const aspens = count(world(1, { slim: true }))[1], maples = count(world(1))[1]; assert.ok(maples / aspens > 0.55 && maples / aspens < 0.72, `${maples / aspens}`); assert.ok(aspens / ((20 * CHUNK / S) ** 2) > 0.97);
 });

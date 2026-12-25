@@ -13,7 +13,7 @@ import { logMaterial, bed, LOG, MOSS_U } from './deadwood.js';
 import { stoneLook, lie } from './rocks.js';
 import { stoneColor } from './cliff.js';
 import { juniperShare } from './climate.js';
-import { JUNIPER } from './foliage.js';
+import { JUNIPER, TREE_FERN } from './foliage.js';
 import { leafyShare } from './woods.js';
 import { TREE_FERNS, MOSS as MOSSY } from './kin.js';
 import { openness, isYoung, seedling, youngSize, outgrown, fitted, letDown, uneven, roomFor } from './stature.js';
@@ -22,7 +22,7 @@ import { inView, viewOf, TURN } from './inview.js';
 
 export const CHUNK = 32;
 // a tree fern's shadow, and the room its trunk takes, are a broadleaf tree's of this size
-export const FERN_SIZE = 0.5;
+export const FERN_SIZE = 0.5, FERN_NEAR = 26;   // m: nearer than this a tree fern has all of its fronds
 // R: ring radius (m) around the rider, S: planting grid (m; one site per S x S, jittered).
 // A full-canopy cell gets one tree per site: S 3.5 m = ~800 stems/ha, a dense conifer stand.
 // Where trees stand by themselves, in the open, nothing further out would show them, and one after another they would come up
@@ -62,7 +62,7 @@ export function plantChunk(w, ci, cj, S, C = CHUNK) {
     const x = (i + 0.1 + hash(i, j, 1) * 0.8) * S, z = (j + 0.1 + hash(i, j, 2) * 0.8) * S;
     const c = w.canopyAt(x, z);
     if (c === undefined || !w.has(x, z)) { incomplete = true; continue; }
-    debrisAt(w, i, j, x, z, c, debris, dry);
+    debrisAt(w, i, j, x, z, c, debris, dry); if (w.fernAt) underFerns(w, i, j, S, out, lone);
     // canopy share decides how many sites carry a tree; under ~30% cover it's open ground with a few
     const empty = hash(i, j, 3) >= (c < 0.3 ? c * 0.5 : c), open = dry < 1 ? openness(w.canopyAt, x, z) : 0;
     if (empty && !seedling(open, hash(i, j, 14))) continue;
@@ -82,6 +82,15 @@ export function plantChunk(w, ci, cj, S, C = CHUNK) {
     out.push(x, y - Math.max(letDown(sort, young, open, s, room), uneven(sort, hash(i, j, 18), s, room)), z, s, broad ? 1 : 0); lone.push(alone);
   }
   return { trees: new Float32Array(out), lone: Uint8Array.from(lone), debris: new Float32Array(debris), incomplete };
+}
+// young and small tree ferns under the trees and along the trail, wherever the forest has a site: most of what is green at eye height there.
+// Only one tall enough to ride under holds its fronds out over the trail
+function underFerns(w, i, j, S, out, lone) {
+  const { SHARE, FROM, SIZE } = TREE_FERNS.LOW, r = hash(i, j, 21); if (r >= TREE_FERNS.SHARE * SHARE) return;
+  const x = (i + hash(i, j, 22)) * S, z = (j + hash(i, j, 23)) * S, c = w.canopyAt(x, z); if (!(c >= FROM) || !w.has(x, z)) return;
+  const y = w.ground(x, z); if (r >= w.fernAt(x, z, y) * SHARE || !w.clear(x, z)) return;
+  const h = hash(i, j, 24), s = SIZE[0] + (SIZE[1] - SIZE[0]) * h, room = w.room ? w.room(x, z) : Infinity; if (s < 0.85 && TREE_FERN.LEN * s * 0.85 > room) return;
+  out.push(x, y, z, s, 3); lone.push(0);
 }
 // debris on site (i, j): pushes [x, y, z, kind (0 log, 1 boulder), size (log radius / boulder radius), yaw,
 // pitch (logs: along their length; boulders: 0), length (logs; boulders 0)]
@@ -164,7 +173,7 @@ export class Forest {
       return im;
     });
     // tree ferns, where they grow
-    if (w.fernAt) { const im = new THREE.InstancedMesh(geos.treeFern, mat, Math.ceil(max * TREE_FERNS.SHARE)); im.count = 0; im.frustumCulled = im.castShadow = im.receiveShadow = false; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.setColorAt(0, new THREE.Color(1, 1, 1)); im.renderOrder = -0.86; root.add(im); this.meshes.push(im); }
+    if (w.fernAt) for (const g of [geos.treeFern, geos.treeFernFar || geos.treeFern]) { const im = new THREE.InstancedMesh(g, mat, Math.ceil((g === geos.treeFern ? Math.min(max, (2 * (FERN_NEAR + CHUNK) / quality.S) ** 2) : max) * TREE_FERNS.SHARE * (1 + TREE_FERNS.LOW.SHARE) * 0.8)); im.count = 0; im.frustumCulled = im.castShadow = im.receiveShadow = false; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.setColorAt(0, new THREE.Color(1, 1, 1)); im.renderOrder = -0.86; root.add(im); this.meshes.push(im); }
     this.snags = geos.snag ? new THREE.InstancedMesh(geos.snag, mat, Math.ceil(max * (w.snags || 0) * 1.6) + 16) : null;
     if (this.snags) { const im = this.snags; im.count = 0; im.frustumCulled = im.castShadow = im.receiveShadow = false; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.setColorAt(0, new THREE.Color(1, 1, 1)); im.instanceColor.setUsage(THREE.DynamicDrawUsage); im.renderOrder = -0.87; root.add(im); }
     // forest-floor debris: logs (src/deadwood.js) and boulders (the trail rocks' shape, grey)
@@ -220,7 +229,7 @@ export class Forest {
   }
   rebuild(want) {
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(), col = new THREE.Color();
-    const n = [0, 0, 0, 0, 0], drawn = [], bare = this.w.dryAt ? juniperShare(this.w.dryAt(this.cx, this.cz)) : 0, mossy = (this.w.mossy ?? MOSSY.REST) * (1 - bare);
+    const n = [0, 0, 0, 0, 0, 0], drawn = [], bare = this.w.dryAt ? juniperShare(this.w.dryAt(this.cx, this.cz)) : 0, mossy = (this.w.mossy ?? MOSSY.REST) * (1 - bare);
     MOSS_U.value = mossy; this.lying = []; this.turn++;
     this.grid.clear(); let dead = 0;
     for (const [, ci, cj] of want) {
@@ -231,7 +240,7 @@ export class Forest {
         if (ch.lone[k / 5] && (x - this.cx) ** 2 + (z - this.cz) ** 2 > this.inner ** 2) { this.solid(x, z, y, sc); continue; }   // (drawn by rebuildLone)
         if (a[k + 4] === 4) { this.solid(x, z, y, sc); if (this.snags && dead < this.snags.instanceMatrix.count) put(this.snags, dead++, x, y, z, sc, 4); continue; }   // (it gives no shade to speak of)
         const jun = a[k + 4] === 2, fern = a[k + 4] === 3, sort = a[k + 4] ? 1 : 0;
-        const near = this.near * Math.min(1, 0.3 + sc), kind = fern ? 4 : sort + ((x - this.cx) ** 2 + (z - this.cz) ** 2 > near * near ? 2 : 0)   /* (a small tree's detail is lost sooner) */, im = this.meshes[kind];
+        const near = this.near * Math.min(1, 0.3 + sc), kind = fern ? ((x - this.cx) ** 2 + (z - this.cz) ** 2 > (FERN_NEAR * Math.min(1, 0.4 + sc)) ** 2 ? 5 : 4) : sort + ((x - this.cx) ** 2 + (z - this.cz) ** 2 > near * near ? 2 : 0)   /* (a small tree's detail is lost sooner) */, im = this.meshes[kind];
         if (n[kind] >= im.instanceMatrix.count) continue;
         put(im, n[kind]++, x, y, z, sc, a[k + 4], this.w.tint, (this.w.snags || 0) * SNAG.DYING);
         const size = fern ? sc * FERN_SIZE : sc; drawn.push(x, y, z, size, sort); this.solid(x, z, y, size);

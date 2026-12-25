@@ -30,9 +30,10 @@ export const stony = (tr) => (tr.kind === 'track' ? WAY.TRACK : WAY.STONY[tr.dif
 const f = (v) => v.toFixed(3), v3 = (a) => `vec3(${a.map(f).join(', ')})`;
 // (needs wetP) how dry it lies here: 1 out in the open on a dry day
 export const WAY_OPEN = (woodsy) => `(1.0 - ${woodsy}) * (1.0 - wetP.x) * (1.0 - wetP.w)`;
-export const WAY_DUST = (open, line) => `{ float dK = ${open}, dL = ${line}; diffuseColor.rgb *= 1.0 + dK * (${f(WAY.DUST.ALL)} + ${f(WAY.DUST.LINE)} * dL); diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)) * ${v3(WAY.DUST.HUE)}, dK * (${f(WAY.DUST.K)} + ${f(WAY.DUST.KLINE)} * dL)); }`;
+export const WAY_DUST = (open, line) => `{ float dK = ${open}, dL = ${line}; diffuseColor.rgb *= 1.0 + dK * (${f(WAY.DUST.ALL)} + ${f(WAY.DUST.LINE)} * dL); diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)) * ${v3(WAY.DUST.HUE)} * soilK / max(dot(soilK * ${v3(WAY.DUST.HUE)}, vec3(0.3, 0.59, 0.11)), 0.05), dK * (${f(WAY.DUST.K)} + ${f(WAY.DUST.KLINE)} * dL)); }`;
 // JS twin: dirt c (linear rgb) lying this open (0..1), this much on the line (0..1)
-export const dusted = (c, open, line) => { const D = WAY.DUST, k = 1 + open * (D.ALL + D.LINE * line), q = c.map((v) => v * k), l = 0.3 * q[0] + 0.59 * q[1] + 0.11 * q[2], m = open * (D.K + D.KLINE * line); return q.map((v, i) => v + (l * D.HUE[i] - v) * m); };
+// soil: the ground's own tint (src/soil.js); red ground dries to red dust
+export const dusted = (c, open, line, soil = [1, 1, 1]) => { const D = WAY.DUST, hue = D.HUE.map((v, i) => v * soil[i]), lh = Math.max(0.05, 0.3 * hue[0] + 0.59 * hue[1] + 0.11 * hue[2]), k = 1 + open * (D.ALL + D.LINE * line), q = c.map((v) => v * k), l = 0.3 * q[0] + 0.59 * q[1] + 0.11 * q[2], m = open * (D.K + D.KLINE * line); return q.map((v, i) => v + (l * hue[i] / lh - v) * m); };
 // before the grain is laid on: needs edge, line, near, turfy, e1, e2 and the three noises the trail has anyway (`wander`: 9 m along
 // it, `blotch`: a metre or so, `ragged`: half that). Noise is what costs here, so this adds none. Sets `left` (stones), `ndl`, `sand`, `crumb` (how much stronger the grain is)
 export const WAY_LAY = `
