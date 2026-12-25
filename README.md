@@ -23,7 +23,8 @@ The portal build starts new players on Airtime Island.
 | Hop | hold Space to load, release to pop | hold HOP, release |
 | High five, wave | G puts a hand up; more signs in the Riders panel | chat button, 🙌 or 👋 |
 | Manual | hold J and pull S; W and S balance, let go of J to set it down | hold PUMP and pull the pad down; up and down balance |
-| In the air | W/S nose down/up, A/D spin, J whip | pad + WHIP |
+| In the air | W/S nose down/up, A/D spin, J whip | pad + TRICK |
+| Tricks in the air | tap J: barspin; A or D and tap J: tailwhip; W and hold J: superman; S and hold J: no-hander (all in Rider, Tricks) | the same with the pad and TRICK |
 | Lift | E at the bottom station, E again to skip to the top; drag to look around | tap the prompt, then Skip to top; drag to look around |
 | Trails, map, riders, camera | T, M, P, C (Esc: back to the globe) | buttons top right |
 | Replay and photo | V (in a replay: Space, ← →, C, F) | replay button top right |
@@ -33,7 +34,7 @@ auto-level in the air can be turned off for full control. Trees are solid.
 
 ## Progress and gear
 
-Lifetime stats (distance, vertical, airtime, top speed, trails, places, tricks), 51 achievements across runs,
+Lifetime stats (distance, vertical, airtime, top speed, trails, places, tricks), 55 achievements across runs,
 trails, vertical, air, tricks, lifts, places, skill and riding together, and rider levels from XP. Achievements and
 levels unlock gear in the **Garage** (B): frames (incl. raw alloy, gold, chrome), jerseys, helmets and rims.
 Saved in this browser; shaped to sync to an account once sign-in lands.

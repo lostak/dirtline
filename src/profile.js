@@ -1,6 +1,7 @@
 // The Rider panel (level, achievements, garage, stats) and the unlock toasts. Drawing only:
 // progress.js keeps the numbers.
 import { ACH, GEAR, GEAR_KINDS } from './progress.js';
+import { BOOK } from './tricks.js';
 import { dailyStreak, dayKey } from './daily.js';
 
 // The record strip at the top of the Garage: daily trail streak and medals held (Dec 18 2026).
@@ -54,6 +55,9 @@ export class Profile {
         const head = a.group !== group ? `<div class="sec">${esc((group = a.group))}</div>` : '';
         return `${head}<div class="ach${done ? ' done' : ''}"><span class="medal">${done ? '★' : ''}</span><span class="nm">${esc(a.name)}<br><small>${esc(a.desc)}</small>${done ? '' : `<span class="abar"><i style="width:${(100 * v / a.goal).toFixed(1)}%"></i></span><small class="muted">${this.fmt(v, a.fmt)} / ${this.fmt(a.goal, a.fmt)}</small>`}</span>${gear.length ? `<span class="rw" title="Unlocks ${esc(GEAR_KINDS[gear[0].kind])}: ${esc(gear[0].name)}"><i style="background:${gear[0].color}"></i>${esc(gear[0].name)}</span>` : `<span class="rw xpv">+${a.xp}</span>`}</div>`;
       }).join('');
+    } else if (this.tab === 'tricks') {
+      el.innerHTML = '<div class="sec">In the air</div>' + BOOK.map((t) => { const n = p.stats[t.stat] || 0; return `${t.secs ? '<div class="sec">On one wheel</div>' : ''}<div class="ach tk${n ? ' done' : ''}"><span class="medal">${n ? '★' : ''}</span><span class="nm">${t.name}<small>${this.h.touch ? t.touch : t.key}</small></span><span class="rw">${n ? (t.secs ? `best ${n.toFixed(1)} s` : `${Math.floor(n).toLocaleString()} landed`) : `${t.points} pts${t.secs ? ' a second' : ''}`}</span></div>`; }).join('')
+        + '<p class="muted hint">Different tricks in one jump are worth more together, and so are jumps and manuals in one line.</p>';
     } else if (this.tab === 'gear') {
       const r = garageRecord(p);
       el.innerHTML = `<div class="record"><button class="rdaily" data-daily title="Daily calendar and your results"><span class="rgo">Calendar ›</span><small>Daily streak</small><b>${r.current ? '🔥 ' : ''}${esc(r.streak)}</b><small>${esc(r.sub)}</small></button><div aria-label="Medals: ${esc(r.medalText)}"><small>Medals</small><b class="mc"><span class="m3">${r.medals.gold}</span><span class="m2">${r.medals.silver}</span><span class="m1">${r.medals.bronze}</span></b><small>${esc(r.medalSub)}</small></div></div>` + Object.entries(GEAR).map(([kind, list]) => `<div class="sec">${GEAR_KINDS[kind]}</div><div class="swatches">${list.map((g) => {
@@ -64,7 +68,7 @@ export class Profile {
       const s = p.stats;
       const tiles = [['Distance', this.fmt(s.dist, 'km')], ['Descended', this.fmt(s.vert, 'm')], ['Airtime', this.fmt(s.air, 's')], ['Top speed', this.fmt(s.topSpeed, 'kmh')],
         ['Timed runs', s.runs], ['Trails ridden', p.trails.size], ['Places', p.places.size], ['Lifts', s.lifts],
-        ['Flips', s.flips], ['360s', s.spins], ['Whips', s.whips], ['Longest manual', `${(s.bigManual || 0).toFixed(1)} s`], ['Perfect landings', s.perfects],
+        ['Flips', s.flips], ['360s', s.spins], ['Whips', s.whips], ['Barspins', s.barspins], ['Tailwhips', s.tailwhips], ['No-handers', s.nohanders], ['Supermans', s.supermans], ['Longest manual', `${(s.bigManual || 0).toFixed(1)} s`], ['Perfect landings', s.perfects],
         ['Personal bests', s.bests], ['Daily trails', s.daily], ['Races', `${s.races || 0}${s.raceWins ? ` · ${s.raceWins} won` : ''}`], ['Longest train', this.fmt(s.trainBest || 0, 'm')], ['Enduros', `${s.enduros || 0}${s.enduroWins ? ` · ${s.enduroWins} won` : ''}`], ['Group runs', `${s.groupRuns}${s.groupWins ? ` · ${s.groupWins} won` : ''}`], ['Biggest air', this.fmt(s.bigAir, 's')], ['Places cleaned out', s.cleared], ['Trail medals', `${p.value('golds')} gold · ${p.value('silvers') - p.value('golds')} silver · ${p.value('medals') - p.value('silvers')} bronze`]];
       el.innerHTML = `<div class="tiles">${tiles.map(([k, v]) => `<div class="tile"><small>${k}</small><b>${typeof v === 'number' ? v.toLocaleString() : v}</b></div>`).join('')}</div>`;
     }

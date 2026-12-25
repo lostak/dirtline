@@ -16,9 +16,10 @@
 //   dips and compressions (load > 1) and absorbing over crests (load < 1) turns your legs into speed, like
 //   on a real pump track. On flat ground it gains nothing.
 // - Air: spins and flips wind up and down with the rider's inertia instead of starting instantly, and a
-//   trick key still held from the ground (pumping a lip) does not whip until it's pressed again.
+//   trick key still held from the ground (pumping a lip) does not whip until it's pressed again. Tricks with hands and feet: src/style.js.
 
 import { MANUAL, leaveManual, stepManual, string } from './manual.js';
+import { newStyle, airLeft, airStyle, landStyle, groundStyle, styled, STYLE_KEYS } from './style.js';
 
 export const G = 9.81;
 const MASS = 95;          // rider + bike, kg
@@ -72,7 +73,7 @@ export function newBike(x, y, z, yaw = 0) {
     // suspension (m, m/s; + = compressing), ground under each wheel, normal load, pumping stance (0 absorbed .. 1 extended)
     suspF: SUSP.travelF * SUSP.sag, suspR: SUSP.travelR * SUSP.sag, suspVF: 0, suspVR: 0, gF: null, gR: null, vgF: 0, vgR: 0,
     load: 1, stance: 0.4, pumpT: 0, pumping: false, brakeOn: 0, rough: 0, roll: 0, yawRate: 0,
-    up: 0, upV: 0, man: null, line: 0, rolled: 0,   // the front wheel in the air (rad) in a manual, and the line it is part of (src/manual.js)
+    up: 0, upV: 0, man: null, line: 0, rolled: 0, sty: newStyle(),   // the front wheel in the air (rad) in a manual, and the line it is part of (src/manual.js)
     stats: { airtime: 0, maxSpeed: 0, dist: 0 },
   };
 }
@@ -119,6 +120,7 @@ function easeOffsets(b, dt) {
 export function step(world, b, inp, dt) {
   const ev = [];
   easeOffsets(b, dt);
+  b.sty ||= newStyle(); if (b.grounded) groundStyle(b.sty, dt);
   if (b.crashed > 0) {
     b.crashed -= dt;
     b.crashSpin += dt * 6 * Math.max(0.2, b.crashed / 2);
@@ -337,25 +339,25 @@ function airStep(world, b, inp, dt, ev) {
   b.p.x += b.v.x * dt; b.p.y += b.v.y * dt; b.p.z += b.v.z * dt;
   A.maxY = Math.max(A.maxY, b.p.y);
 
-  // spin (A/D), pitch (W/S, + = nose down), whip (trick)
+  // spin (A/D), pitch (W/S, + = nose down), whip (trick), and the tricks that take the stick for themselves (src/style.js)
+  const T = airStyle(A, b.sty, inp, dt, () => airLeft(world, b.p, b.v)), tip = T.lean, way = Math.atan2(-b.v.x, -b.v.z), steer = T.steer ?? (TUNING.autoLevel > 0 && Math.hypot(b.v.x, b.v.z) > 1.5 ? clamp(wrap(b.yaw - way) * 1.5, -1, 1) : 0);
   // the body winds a spin up and down (≈ 0.12 s) rather than snapping to full rate
   const scrubbing = A.scrub && A.t < SCRUB_T && Math.sign(inp.steer) === A.scrub;
-  A.spinV = (A.spinV || 0) + ((scrubbing ? 0 : inp.steer * 4.6) - (A.spinV || 0)) * Math.min(1, dt * 8);
+  A.spinV = (A.spinV || 0) + ((scrubbing ? 0 : steer * 4.6) - (A.spinV || 0)) * Math.min(1, dt * 8);
   const spinRate = A.spinV;
   b.yaw = wrap(b.yaw - spinRate * dt);
   A.spin += spinRate * dt;
   const hs = Math.hypot(b.v.x, b.v.z);
   const traj = Math.atan2(b.v.y, Math.max(0.1, hs));         // nose-up angle of the flight path
-  let pr = -inp.lean * 3.4;
-  if (Math.abs(inp.lean) < 0.1 && TUNING.autoLevel > 0) pr = clamp(wrap(traj * 0.85 - b.pitch) * 2.2, -1.6, 1.6) * TUNING.autoLevel;
+  let pr = -tip * 3.4;
+  if (Math.abs(tip) < 0.1 && TUNING.autoLevel > 0) pr = clamp(wrap(traj * 0.85 - b.pitch) * 2.2, -1.6, 1.6) * TUNING.autoLevel;
   A.pitchV += (pr - A.pitchV) * Math.min(1, dt * 8);
   b.pitch += A.pitchV * dt;
   A.flip += A.pitchV * dt;
-  if (A.lock && !inp.trick) A.lock = false;              // a key held from pumping the lip: press again to whip
-  const wt = inp.trick && !A.lock ? 1.15 : 0;
+  const wt = T.whip ? 1.15 : 0;
   // which way it lies over: the way you steer, or else the way you came off the lip leaning; it keeps to it until it is back
   if (wt && A.whip < 0.05) A.side = Math.abs(inp.steer) > 0.25 ? Math.sign(inp.steer) : Math.abs(b.lean) > 0.05 ? Math.sign(b.lean) : A.side || 1;
-  A.whip += (wt - A.whip) * Math.min(1, dt * (inp.trick ? 5 : 7));
+  A.whip += (wt - A.whip) * Math.min(1, dt * (wt ? 5 : 7));
   A.whipMax = Math.max(A.whipMax, A.whip);
   const lay = A.scrub ? A.scrub * 1.05 * Math.max(0, 1 - A.t / (SCRUB_T * 2)) : 0;   // scrub: bike laid over, then back up
   { const LW = 13; b.leanV = (b.leanV || 0) + (LW * LW * (A.whip * (A.side || 1) + lay - b.lean) - 2 * LW * (b.leanV || 0)) * dt; b.lean += b.leanV * dt; }
@@ -380,11 +382,12 @@ function land(world, b, h, ev) {
   const spins = Math.round(Math.abs(A.spin) / (2 * Math.PI));
   const flips = Math.round(Math.abs(A.flip) / (2 * Math.PI));
   const trick = { airtime: A.t, height: A.maxY - Math.min(A.y0, h), spins, flips, flipDir: Math.sign(A.flip), whip: A.whipMax > 0.8, hop: A.hop, scrub: !!A.scrub };
+  const loose = landStyle(A, b.sty); Object.assign(trick, styled(A));
   b.p.y = h;
   b.grounded = true;
   b.air = null;
-  if (pitchErr > 0.8 || yawErr > 1.05 || A.whip > 0.5 || impact > 11) {
-    const why = impact > 11 ? 'Too hard a landing' : A.whip > 0.5 ? 'Still whipped' : yawErr > 1.05 ? 'Landed sideways' : pitchErr > 0 && wrap(b.pitch - groundPitch) > 0 ? 'Looped out' : 'Went over the bars';
+  if (pitchErr > 0.8 || yawErr > 1.05 || A.whip > 0.5 || loose || impact > 11) {
+    const why = impact > 11 ? 'Too hard a landing' : A.whip > 0.5 ? 'Still whipped' : loose ? loose : yawErr > 1.05 ? 'Landed sideways' : pitchErr > 0 && wrap(b.pitch - groundPitch) > 0 ? 'Looped out' : 'Went over the bars';
     crash(b, ev, why, impact);
     return;
   }
@@ -405,7 +408,7 @@ function land(world, b, h, ev) {
 }
 
 export function crash(b, ev, why, impact = 0) {
-  b.crashed = 2.0; b.crashSpin = 0; b.grounded = true; b.air = null; b.charge = 0; b.hopHeld = false; b.pumping = false; b.brakeOn = 0; b.man = null; b.up = b.upV = 0;
+  b.crashed = 2.0; b.crashSpin = 0; b.grounded = true; b.air = null; b.charge = 0; b.hopHeld = false; b.pumping = false; b.brakeOn = 0; b.man = null; b.up = b.upV = 0; b.sty = newStyle();
   ev.push({ type: 'crash', why, impact });
 }
 
@@ -427,7 +430,7 @@ export function respawn(world, b) {
 function settle(b) {
   b.suspF = SUSP.travelF * SUSP.sag; b.suspR = SUSP.travelR * SUSP.sag; b.suspVF = b.suspVR = 0; b.gF = b.gR = null; b.vgF = b.vgR = 0;
   b.load = 1; b.vyPrev = null; b.stance = 0.4; b.pumpT = 0; b.pumping = false; b.brakeOn = 0; b.yawRate = 0; b.yawOff = b.yawOffV = 0; b.pitchOff = b.pitchOffV = 0; b.leanV = 0;
-  b.up = b.upV = 0; b.man = null; b.line = 0; b.rolled = 0; b.manPitch = undefined;
+  b.up = b.upV = 0; b.man = null; b.line = 0; b.rolled = 0; b.manPitch = undefined; b.sty = newStyle();
 }
 
 // Place the bike at (x, z) facing yaw, at rest.
@@ -465,12 +468,12 @@ function suspend(world, b, inp, dt, ev) {
 // Render interpolation: the pose to draw a fraction k (0..1) of the way from the previous physics step to the
 // current one (positions and wheel spin linearly, angles the short way round). Returns false and leaves out
 // alone when the two are more than `jump` metres apart (a respawn or a teleport: draw the new spot as is).
-export const POSE_KEYS = ['x', 'y', 'z', 'yaw', 'pitch', 'lean', 'wheel', 'up'];
+export const POSE_KEYS = ['x', 'y', 'z', 'yaw', 'pitch', 'lean', 'wheel', 'up', ...STYLE_KEYS];
 export function blendPose(prev, cur, k, out, jump = 3) {
   if (!(k > 0 && k < 1) || Number.isNaN(prev.x) || Math.hypot(cur.x - prev.x, cur.y - prev.y, cur.z - prev.z) > jump) return false;
   for (const key of POSE_KEYS) {
     const from = prev[key] || 0, d = (cur[key] || 0) - from;
-    out[key] = from + (key === 'yaw' || key === 'pitch' ? wrap(d) : d) * k;
+    out[key] = from + (key === 'yaw' || key === 'pitch' || key === 'bars' || key === 'tail' ? wrap(d) : d) * k;
   }
   return true;
 }

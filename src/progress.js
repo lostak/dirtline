@@ -71,6 +71,10 @@ export const ACH = [
   A('flip2', 'Tricks', 'Double trouble', 'Land a double flip', 'doubleFlips', 1, 500),
   A('spin1', 'Tricks', 'Three-sixty', 'Land a 360', 'spins', 1, 200),
   A('whip10', 'Tricks', 'Whip it', 'Land 10 whips', 'whips', 10, 200),
+  A('bar1', 'Tricks', 'Bus driver', 'Land a barspin', 'barspins', 1, 200),
+  A('tail1', 'Tricks', 'Tail chaser', 'Land a tailwhip', 'tailwhips', 1, 300),
+  A('noh1', 'Tricks', 'Look, no hands', 'Land a no-hander', 'nohanders', 1, 200),
+  A('super1', 'Tricks', 'Cape not included', 'Land a superman', 'supermans', 1, 250),
   A('manual1', 'Tricks', 'Front wheel up', 'Hold a manual for 2 s', 'bigManual', 2, 150, 's'),
   A('manual2', 'Tricks', 'Balance act', 'Hold a manual for 8 s', 'bigManual', 8, 500, 's'),
   A('line1', 'Tricks', 'All in one line', 'String 5 jumps and manuals together', 'bigLine', 5, 400),
@@ -110,12 +114,12 @@ export function levelOf(xp) {
   return { level: L, into: xp - levelXp(L), need: levelXp(L + 1) - levelXp(L) };
 }
 
-const STATS = { dist: 0, vert: 0, air: 0, bigAir: 0, topSpeed: 0, runs: 0, perfects: 0, flips: 0, doubleFlips: 0, spins: 0, whips: 0, bigManual: 0, bigLine: 0, fives: 0, lifts: 0, expert: 0, cleanRuns: 0, bests: 0, rodeWith: 0, groupRuns: 0, groupWins: 0, cleared: 0, daily: 0, races: 0, racePodiums: 0, raceWins: 0, enduros: 0, enduroWins: 0, trains: 0, trainBest: 0, trainMost: 0, trainJumps: 0, trainPoints: 0 };
+const STATS = { dist: 0, vert: 0, air: 0, bigAir: 0, topSpeed: 0, runs: 0, perfects: 0, flips: 0, doubleFlips: 0, spins: 0, whips: 0, barspins: 0, tailwhips: 0, supermans: 0, nohanders: 0, bigManual: 0, bigLine: 0, fives: 0, lifts: 0, expert: 0, cleanRuns: 0, bests: 0, rodeWith: 0, groupRuns: 0, groupWins: 0, cleared: 0, daily: 0, races: 0, racePodiums: 0, raceWins: 0, enduros: 0, enduroWins: 0, trains: 0, trainBest: 0, trainMost: 0, trainJumps: 0, trainPoints: 0 };
 
 // XP from the counts alone (the profile page computes a public rider's level the same way)
 export function xpFrom({ stats = {}, trails = 0, places = 0, medals = {}, unlocked = [] }) {
   const s = { ...STATS, ...stats };
-  let xp = s.dist / 100 + s.vert / 10 + s.air * 2 + s.runs * 40 + trails * 30 + places * 60 + s.perfects * 5 + (s.flips + s.spins) * 20 + s.whips * 5 + s.lifts * 10 + s.trainPoints / 20;
+  let xp = s.dist / 100 + s.vert / 10 + s.air * 2 + s.runs * 40 + trails * 30 + places * 60 + s.perfects * 5 + (s.flips + s.spins + s.tailwhips) * 20 + (s.barspins + s.supermans + s.nohanders) * 10 + s.whips * 5 + s.lifts * 10 + s.trainPoints / 20;
   xp += (medals.bronze || 0) * 20 + (medals.silver || 0) * 40 + (medals.gold || 0) * 80;
   const done = new Set(unlocked);
   for (const a of ACH) if (done.has(a.id)) xp += a.xp;
@@ -267,6 +271,7 @@ export class Progress {
     if (ev.quality === 'perfect') s.perfects++;
     if (ev.flips) { s.flips += ev.flips; if (ev.flips >= 2) s.doubleFlips++; }
     if (ev.spins) s.spins += ev.spins;
+    s.barspins += ev.bars || 0; s.tailwhips += ev.tails || 0; if (ev.sup) s.supermans++; if (ev.noh) s.nohanders++;
     if (ev.whip) s.whips++; if (ev.link != null) s.bigLine = Math.max(s.bigLine, ev.link + 1);
     this.dirty = true;
     return this.check();

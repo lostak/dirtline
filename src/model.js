@@ -4,6 +4,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { V, ik, UNSEEN, buildBody, wearHollows, wearTights, bodyParts, isBodyGeo, headParts, ARM, THIGH, SHIN, ANKLE as ANKLE_AT, HEEL_DROP, BONES } from './body.js';
 import { HIP, SHOULDER, HEAD as HEAD_AT, ELBOW, HAND, KNEE, ANKLE } from './fall.js';
 import { FOOT } from './legs.js';
+import { off } from './style.js';
 import { newGrime, wearGrime } from './grime.js';
 import { wearCloth, blowCloth, newCloth } from './cloth.js';
 import { YOU, person } from './person.js';
@@ -125,7 +126,7 @@ const FWD = new THREE.Vector3(0, 0, 1), Q1 = new THREE.Quaternion(), _v = new TH
 // wind: the speed through the air (m/s), for the clothes.
 // air: how far off the ground (0..1) and airRef, airRoll the pitch and lean it would have without tricks: it turns about its middle (src/airpose.js Airborne).
 // crashed: a slump, for a friend too far off to be given a fall of their own (poseFallen, below)
-export function poseRider(model, { wheel = 0, crank = 0, crouch = 0, steer = 0, fwdLean = 0, whip = 0, susp = 0, suspF, suspR, steerAngle, stance = 0.4, look = 0, stand = 0, lean = 0, crashed = false, spin = 0, wind = 0, air = 0, airRef = 0, airRoll = 0, foot = null, up = 0, sign = null }) {
+export function poseRider(model, { wheel = 0, crank = 0, crouch = 0, steer = 0, fwdLean = 0, whip = 0, susp = 0, suspF, suspR, steerAngle, stance = 0.4, look = 0, stand = 0, lean = 0, crashed = false, spin = 0, wind = 0, air = 0, airRef = 0, airRoll = 0, foot = null, up = 0, sign = null, style = null }) {
   const u = model.userData; u.grime.value[2] = model.position.y;
   flyPose(u.swing, model.rotation, lean, air, airRef, airRoll); if (air > 0 && !crashed) look += tail(lean, air, airRoll);
   const F = foot && foot.k > 0 && !crashed && !(air > 0) ? foot : null, fk = F ? F.k : 0; if (F) { u.swing.position.set(0, 0, 0); u.swing.quaternion.setFromAxisAngle(FWD, -F.side * FOOT.TILT * fk); }   // (a foot down: src/legs.js)
@@ -133,9 +134,9 @@ export function poseRider(model, { wheel = 0, crank = 0, crouch = 0, steer = 0, 
   const man = crashed ? 0 : Math.min(1, up / 0.6); if (up > 0 && !crashed && !(air > 0.5)) { u.swing.quaternion.setFromAxisAngle(_w.set(1, 0, 0), up); u.swing.position.copy(HUB.rear).setY(0).sub(_v.copy(HUB.rear).setY(0).applyQuaternion(u.swing.quaternion)); }
   if (u.cloth) blowCloth(u.cloth, wheel * HUB.rear.y, wind);
   const dF = suspF ?? susp, dR = suspR ?? susp;
-  const delta = steerAngle ?? steer * 0.35;
+  const delta = steerAngle ?? steer * 0.35, Y = style && !crashed && (style.bars || style.tail || style.sup > 0.002 || style.noh > 0.002) ? style : null;   // (a trick with the hands or feet: src/style.js)
   // front end turns about the steering axis, the lowers slide up the fork, the rear swings on its pivot
-  u.front.quaternion.setFromAxisAngle(u.STEER_AXIS, -delta);
+  u.front.quaternion.setFromAxisAngle(u.STEER_AXIS, -delta - (Y ? Y.bars - Y.tail : 0));
   u.lowers.position.copy(u.FORK_AXIS).multiplyScalar(dF / u.FORK_AXIS.y + 0.0);
   u.rear.rotation.x = -Math.asin(Math.max(-0.5, Math.min(0.5, dR / 0.47)));
   // seat stays follow the rear hub from the rocker
@@ -143,7 +144,7 @@ export function poseRider(model, { wheel = 0, crank = 0, crouch = 0, steer = 0, 
   for (const ss of u.seatstays) place(ss.t, V(ss.x, STAY.top.y, STAY.top.z), V(ss.x, hub.y, hub.z));
   // the frame (and the rider on it) sinks by the mean travel and pitches by the difference
   const drop = -(dF + dR) / 2, fp = (dR - dF) / 1.18;
-  u.bike.position.set(0, drop, 0); u.bike.rotation.set(fp, 0, 0); u.whole.boundingSphere.center.copy(u.bike.position);
+  u.bike.position.set(0, drop, 0); u.bike.rotation.set(fp, 0, 0); if (Y && Y.tail) swingRound(u, Y.tail); u.whole.boundingSphere.center.copy(u.bike.position);
   for (const w of u.wheels) w.rotation.x = -wheel;
   u.crank.rotation.x = -crank;
   const pedals = [];
@@ -182,11 +183,38 @@ export function poseRider(model, { wheel = 0, crank = 0, crouch = 0, steer = 0, 
     const g = grips[SIDE.indexOf(sign.hand)], [x, y, z] = sign.at; g.at.lerp(_v.set(chest.x + 0.185 * sign.hand + x, chest.y + 0.015 + y, chest.z + z), sign.k); g.bar.applyAxisAngle(_w.set(0, 1, 0), -sign.turn * sign.hand * sign.k); g.open = sign.open * sign.k;
     if (sign.look) u.head.rotation.y -= sign.look * sign.k * 0.7;
   }
-  u.skin.pose(limbs({ hip, chest, up: V(0, 1, 0), back: V(0, 0.4, 1) }, same, feet, grips, FEET));
+  const trunk = V(0, 1, 0), soles = Y ? stylePose(u, Y, hip, chest, trunk, feet, grips) : FEET;
+  u.skin.pose(limbs({ hip, chest, up: trunk, back: V(0, 0.4, 1) }, same, feet, grips, soles));
   u.body.visible = true;
   // the body rides the frame
   u.body.rotation.set(fp, 0, 0);
   if (crashed) { u.body.rotation.set(spin * 0.7, 0, spin * 0.4); u.body.position.set(0, 0.2, -0.4); } else u.body.position.set(0, drop, 0);
+}
+
+// a tailwhip: the bike goes round the steering axis under the rider, whose hands keep the bars and the front wheel where they are
+function swingRound(u, a) {
+  Q1.setFromAxisAngle(u.STEER_AXIS, -a); u.bike.position.add(_v.copy(u.HB0).sub(_w.copy(u.HB0).applyQuaternion(Q1))); u.bike.quaternion.premultiply(Q1);
+}
+// tricks with the hands and the feet: moves what is given (the joints, before the limbs are fitted), and returns how the feet are turned
+const LAID = new THREE.Quaternion().setFromEuler(new THREE.Euler(-1.25, 0, 0)), SOLES = FEET.map((q) => q.clone());
+function stylePose(u, Y, hip, chest, trunk, feet, grips) {
+  const hands = Math.max(off(Y.bars), 0), tuck = off(Y.tail), sup = Math.min(1, Y.sup), noh = Math.min(1, Y.noh); u.head.position.sub(chest);
+  if (tuck > 0) {   // up and over it, the legs folded clear of the frame that comes round
+    hip.lerp(_v.set(0, 1.2, 0.2), tuck); chest.lerp(_v.set(0, 1.5, -0.2), tuck);
+    feet.forEach((f, i) => f.lerp(_v.set(0.13 * SIDE[i], 1.0, 0.4), tuck));
+  }
+  if (sup > 0) {    // laid out behind the bars, arms and legs straight
+    chest.lerp(_v.set(0, 1.25, 0.07), sup); hip.lerp(_v.set(0, 1.32, 0.59), sup); trunk.lerp(_v.set(0, 0.05, -1), sup).normalize();
+    feet.forEach((f, i) => f.lerp(_v.set(0.17 * SIDE[i], 1.42, 1.42), sup));
+  }
+  if (noh > 0) { chest.y -= 0.06 * noh; chest.z -= 0.05 * noh; }
+  u.head.position.add(chest); u.head.position.y -= 0.07 * sup; u.head.position.z -= 0.07 * sup;
+  grips.forEach((g, i) => {
+    const s = SIDE[i];
+    if (hands > 0) { g.at.lerp(_v.set(0.3 * s, 1.27, -0.4), hands); g.bar.lerp(_w.set(1, 0, 0), hands).normalize(); g.open = hands * 0.9; }
+    if (noh > 0) { g.at.lerp(_v.set(chest.x + 0.76 * s, chest.y + 0.12, chest.z + 0.1), noh); g.bar.applyAxisAngle(_w.set(0, 1, 0), -1.5 * s * noh); g.open = noh; }
+  });
+  SOLES.forEach((q, i) => q.copy(FEET[i]).slerp(QT.copy(LAID).multiply(FEET[i]), sup)); return SOLES;
 }
 
 // how far the front wheel has fallen to one side, 0 -> 1 over the first third of a second of a crash

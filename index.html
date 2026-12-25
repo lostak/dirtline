@@ -80,6 +80,7 @@
 <link rel="modulepreload" href="src/slab.js">
 <link rel="modulepreload" href="src/creek.js">
 <link rel="modulepreload" href="src/airpose.js">
+<link rel="modulepreload" href="src/style.js">
 <link rel="modulepreload" href="src/ambience.js">
 <link rel="modulepreload" href="src/buildings.js">
 <link rel="modulepreload" href="src/bridges.js">
@@ -675,7 +676,7 @@ body.lifting.touch #prompt{bottom:calc(22px + var(--sab))}
 #list .card p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;line-height:17px;max-height:34px}
 .trow{height:62px;box-sizing:border-box;overflow:hidden}.trow .mt{flex:none}
 .lb li{height:36px;min-height:0!important;box-sizing:border-box;overflow:hidden}
-#profBody .ach{height:82px;box-sizing:border-box;overflow:hidden}#profBody .ach .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#profBody .ach .nm small{display:inline}
+#profBody .ach{height:82px;box-sizing:border-box;overflow:hidden}#profBody .ach .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#profBody .ach .nm small{display:inline}#profBody .tk{height:auto;min-height:58px}#profBody .tk .nm{white-space:normal}#profBody .tk .nm small{display:block;line-height:1.35;margin-top:2px}
 /* Garage record strip: daily streak + medals */
 :is(#profBody,#dailyBody) .record{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:4px 0 6px}:is(#profBody,#dailyBody) .record>:is(div,button){text-align:left;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.05);border:1px solid var(--line);display:grid;gap:2px;min-width:0}
 :is(#profBody,#dailyBody) .record small{font-size:11.5px;color:var(--dim)}:is(#profBody,#dailyBody) .record b{font:700 18px "Barlow Condensed","Arial Narrow",sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -927,9 +928,9 @@ body.portal { -webkit-user-select: none; user-select: none; }
 </div>
 
 <div id="touch" class="hide">
-  <div id="stick"><div id="knob"></div><span class="lbl" style="top:8px;left:50%;transform:translateX(-50%)">PEDAL</span><span class="lbl" id="padLow" style="bottom:8px;left:50%;transform:translateX(-50%)">BRAKE</span></div>
+  <div id="stick"><div id="knob"></div><span class="lbl" id="padHigh" style="top:8px;left:50%;transform:translateX(-50%)">PEDAL</span><span class="lbl" id="padLow" style="bottom:8px;left:50%;transform:translateX(-50%)">BRAKE</span></div>
   <button class="tbtn" id="bHop">HOP</button>
-  <button class="tbtn" id="bTrick" title="Pump on the ground, whip in the air">PUMP<br><small>WHIP</small></button>
+  <button class="tbtn" id="bTrick" title="Pump on the ground, tricks in the air">PUMP<br><small>TRICK</small></button>
   <button class="tbtn" id="bBrake">BRAKE</button>
   <button class="tbtn" id="bTuck">TUCK</button>
 </div>
@@ -978,7 +979,7 @@ body.portal { -webkit-user-select: none; user-select: none; }
   <header><h2>Rider</h2><span class="hbtns"><button class="btn sm" id="profPage" type="button">Profile</button><button class="btn sm" id="profGarage" type="button">3D garage</button><button class="icon-btn" data-close aria-label="Close">✕</button></span></header>
   <div id="profLevel" class="proflevel"></div>
   <div id="profAcct" class="acct hide"></div>
-  <div class="tabs" id="profTabs"><button class="on" data-k="ach">Achievements</button><button data-k="gear">Garage</button><button data-k="stats">Stats</button></div>
+  <div class="tabs" id="profTabs"><button class="on" data-k="ach">Achievements</button><button data-k="tricks">Tricks</button><button data-k="gear">Garage</button><button data-k="stats">Stats</button></div>
   <div class="body" id="profBody"></div>
   <div id="profHint" class="glass"></div>
 </aside>
