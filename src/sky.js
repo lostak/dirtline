@@ -58,7 +58,8 @@ export class Skies {
     F[36] = l > 1e-4 ? L.dir[0] / l : 1; F[37] = l > 1e-4 ? L.dir[2] / l : 0; F[38] = k * inShade(L.air ? L.air[0] : 90); F.set(hazeTint(L.fog, 1 - 0.5 * (L.night || 0)), 39); F.set(this.glow || AIRY.GLOW, 42);
   }
   *fitJob() {
-    const L = this.L, key = this.key(), s = sunFor(L.dir, L.air[0]), r = yield* fitting(this.air, s, this.up, L.air[1]); if (this.L !== L) return;
+    const L = this.L; if (!L.air) return;   // (the weather closed in while the air was being worked out)
+    const key = this.key(), s = sunFor(L.dir, L.air[0]), r = yield* fitting(this.air, s, this.up, L.air[1]); if (this.L !== L) return;
     const sun = this.air.sun(s, this.up), top = Math.max(...sun, 1e-6); this.glow = sunlit(sun); this.fit = r.F; this.done = key; this.mix();
   }
   key() { return this.L && this.L.air ? `${this.L.air.map((v) => v.toFixed(2)).join()} ${this.L.dir.map((v) => v.toFixed(3)).join()} ${this.up}` : ''; }
