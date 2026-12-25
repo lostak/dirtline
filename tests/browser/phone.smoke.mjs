@@ -356,10 +356,10 @@ try {
       return out;
     });
     checks++; for (const c of clash) gap(view, 'layout', c);
-    await page.evaluate(() => document.getElementById('chatBtn').classList.remove('hide'));   // (there while somebody is near)
     for (const sel of new Set(Object.values(TOUCH_FOR))) {
       if (sel === '#promptGo') continue;   // shows at a lift: checked below
-      const b = await page.evaluate((s) => window.__probe(s), sel); ok(!b.length, view, `${sel} (touch way for a hotkey)`, b.join('; '));
+      // the chat button is there while somebody is near. Shown in the same breath as it is looked at: the game hides it again when the connection's state changes
+      const b = await page.evaluate((s) => { if (s === '#chatBtn') document.querySelector(s).classList.remove('hide'); return window.__probe(s); }, sel); ok(!b.length, view, `${sel} (touch way for a hotkey)`, b.join('; '));
     }
     await mic(false); await page.evaluate(() => document.getElementById('chatBtn').classList.add('hide'));
 

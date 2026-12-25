@@ -27,6 +27,7 @@ import { Water, WATER, waterFromTile, tilesAround as waterTiles, SEA_GLSL } from
 import { Buildings, buildingsFromTile, growFacades, untangle, doorOf } from './buildings.js';
 import { placeAt } from './house-style.js';
 import { Street } from './street.js';
+import { leftHand } from './traffic.js';
 import { tradesFromTile, placeTrades, windOf } from './trades.js';
 import { Eaves } from './eaves.js';
 import { PAVE_U, Pavements } from './pavement.js';
@@ -594,8 +595,8 @@ export class World {
     this.terrain.bridges = this.bridges;
     // parked cars and street lamps, clear of houses, trails, lifts, water and every other road's lane
     this.street = new Street(this.root, {
-      roads: this.roads, region: frame ? placeAt(frame.lat0, frame.lon0).name : 'west', yard: (x, z) => this.buildings.yard(x, z), ground: (x, z) => (this.terrain.has(x, z) ? this.terrain.ground(x, z) : null),
-      other: (x, z, r, w, s) => this.roads.index.at(x, z, w, r.id, true, s),
+      roads: this.roads, left: !!frame && leftHand(frame.lat0, frame.lon0), region: frame ? placeAt(frame.lat0, frame.lon0).name : 'west', yard: (x, z) => this.buildings.yard(x, z), ground: (x, z) => (this.terrain.has(x, z) ? this.terrain.ground(x, z) : null),
+      other: (x, z, r, w, s) => this.roads.index.at(x, z, w, r.id, true, s), inside: (x, z) => this.buildings.inside(x, z), house: (x, z) => (this.buildings.index ? this.buildings.index.at(x, z) : null), town: (x, z) => (this.pave ? this.pave.town(x, z) : 0),
       free: (x, z, w) => { const n = this.index.nearest(x, z, w + 5, (t) => t.kind !== 'run'); if (n && n.dist < n.trail.width / 2 + w + 0.6 || Math.hypot(x, z) < 9 || this.nearLift(x, z, 7) || this.tableNear(x, z, w + 1.7) || this.water.wet(x, z) || this.water.creeks.near(x, z, 1)) return false; for (const [a, b] of [[0, 0], [w, w], [w, -w], [-w, w], [-w, -w]]) if (this.buildings.inside(x + a, z + b)) return false; return true; },
     });
     // the yards at the lifts' feet (src/base.js): room there is where nothing of the map or the trails is
@@ -826,7 +827,7 @@ export class World {
   // is (x, y, z) inside a building, or a tree's crown as drawn? (whatever must not show through the branches;
   // checks the neighbouring cells too, crowns are wide). The camera only minds buildings (sightBlock): branches
   // in its way dissolve (src/foliage.js SEE) instead of shoving it about.
-  sightBlock(x, y, z) { return !!this.buildings && this.buildings.block(x, y, z) || !!this.street && this.street.hit(x, y, z, 1.15); }
+  sightBlock(x, y, z) { return !!this.buildings && this.buildings.block(x, y, z) || !!this.street && (this.street.hit(x, y, z, 1.15) || !!this.street.traffic.hit(x, y, z, 1.15)); }
   treeBlock(x, y, z) {
     if (this.sightBlock(x, y, z)) return true;
     const cx = Math.floor(x / 8), cz = Math.floor(z / 8);
@@ -840,7 +841,7 @@ export class World {
   // truthy when the rider runs into a trunk, or 'wall' for a building
   treeHit(x, y, z) {
     if (this.buildings && this.buildings.hit(x, y, z)) return 'wall';
-    if (this.street && this.street.hit(x, y, z)) return 'car';
+    if (this.street && this.street.hit(x, y, z)) return 'car'; if (this.street && this.street.traffic.hit(x, y, z)) return 'moving car'; if (this.street && this.street.post(x, y, z)) return 'pole';
     const o = this.bases && this.bases.hit(x, y, z) || this.gardens && this.gardens.hit(x, y, z); if (o) return o;
     const cx = Math.floor(x / 8), cz = Math.floor(z / 8);
     for (let src = 0; src < 2; src++) {
@@ -857,7 +858,8 @@ export class World {
   // a trunk or a wall in the way of something r thick at (x, y, z), moving by (vx, vz): which way is out of it, and how deep in
   // it is (src/fall.js). Its real bark, where treeHit leaves room for a rider
   trunk(x, y, z, r, vx = 0, vz = 0) {
-    if (this.buildings && this.buildings.hit(x, y, z) || this.street && this.street.hit(x, y, z)) { const L = Math.hypot(vx, vz); return L > 0.05 ? { x: -vx / L, z: -vz / L, deep: L / 60 } : null; }
+    if (this.buildings && this.buildings.hit(x, y, z) || this.street && (this.street.hit(x, y, z) || this.street.traffic.hit(x, y, z))) { const L = Math.hypot(vx, vz); return L > 0.05 ? { x: -vx / L, z: -vz / L, deep: L / 60 } : null; }
+    const c = this.street && this.street.post(x, y, z, r); if (c) { const dx = x - c.x, dz = z - c.z, d = Math.hypot(dx, dz); return d > 1e-3 ? { x: dx / d, z: dz / d, deep: c.r + r - d } : { x: 1, z: 0, deep: r }; }
     const cx = Math.floor(x / 8), cz = Math.floor(z / 8);
     for (let src = 0; src < 2; src++) {
       const a = src ? this.forest && this.forest.cell(cx, cz) : this.treeGrid.get(cx * 73856093 ^ cz * 19349663);
@@ -888,14 +890,16 @@ export class World {
   async loadWater(lat, lon, radius = 3000) {
     try {
       const tpl = this.fun ? '' : await tileTemplate(), polys = [], lines = [], houses = [], roads = [], trades = [], want = new Set(['water', 'waterway', 'building', 'transportation', 'poi']);
-      await Promise.all((this.fun ? [] : waterTiles(lat, lon, radius)).map(async (t) => {
+      const got = await Promise.all((this.fun ? [] : waterTiles(lat, lon, radius)).map(async (t) => {
         try {
           const r = await fetchTimeout(tpl.replace('{z}', t.z).replace('{x}', t.x).replace('{y}', t.y), {}, 15000);
           if (!r.ok || this.disposed) return;
           const layers = decodeTile(new Uint8Array(await r.arrayBuffer()), want), w = waterFromTile(layers, t.z, t.x, t.y, this.frame);
-          polys.push(...w.polys); lines.push(...w.lines); houses.push(...buildingsFromTile(layers, t.z, t.x, t.y, this.frame)); roads.push(...roadsFromTile(layers, t.z, t.x, t.y, this.frame)); trades.push(...tradesFromTile(layers, t.z, t.x, t.y, this.frame));
+          return { w, houses: buildingsFromTile(layers, t.z, t.x, t.y, this.frame), roads: roadsFromTile(layers, t.z, t.x, t.y, this.frame), trades: tradesFromTile(layers, t.z, t.x, t.y, this.frame) };
         } catch { /* one tile missing: the rest still shows */ }
       }));
+      // (in the tiles' order, not in the one they came in: roads get their number by it, and what stands along them goes by that number)
+      for (const g of got) if (g) { polys.push(...g.w.polys); lines.push(...g.w.lines); houses.push(...g.houses); roads.push(...g.roads); trades.push(...g.trades); }
       await loadClimate();
       if (this.disposed) return;
       this.water.set({ polys, lines }); this.houses = untangle(houses); this.setHouses(); ROAD_U.yellow.value = yellowLines(lon) ? 1 : 0; this.roads.set(roads); this.waterEpoch = -1;
