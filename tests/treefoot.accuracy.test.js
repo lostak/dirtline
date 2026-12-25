@@ -1,0 +1,68 @@
+// The foot of a tree (src/treefoot.js): does it fit the trunk, lie on the ground whatever the slope, and does the trunk end there?
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from '../vendor/three.module.min.js';
+import { FOOT, footPoints, footGeometry, girth, setFoot, STANDS_GLSL, STANDS_READ } from '../src/treefoot.js';
+import { SPRUCE, PINE, KINDS, spruce, pine, leafyTree, barkOf, FLARE } from '../src/foliage.js';
+import { Forest, FOREST } from '../src/forest.js';
+import { treeMaterial, treeGeometries } from '../src/world.js';
+import { habitOf, wideAt } from '../src/stature.js';
+
+const near = (a, b, d, m) => assert.ok(Math.abs(a - b) <= d, `${m || ''} ${a} / ${b}`);
+
+test('the shape: out of the trunk, wider all the way down, five roots to the ground and nothing under it', () => {
+  const P = footPoints(), R = P.map((row) => row.map((p) => Math.hypot(p[0], p[2]))), n = P[0].length; assert.equal(n, 20); assert.ok(R[0].every((r) => r < 0.17 * 0.95), 'its top ring lies inside the trunk');
+  for (let j = 1; j < P.length; j++) for (let k = 0; k < n; k++) { assert.ok(R[j][k] >= R[j - 1][k] - 1e-9 && P[j][k][1] <= P[j - 1][k][1] + 1e-9, `${j} ${k}`); assert.ok(P[j][k][1] >= 0); }
+  assert.ok(Math.max(...P.at(-1).map((p) => p[1])) < 0.02, 'it ends on the ground'); const last = R.at(-1); let tips = 0; for (let k = 0; k < n; k++) if (last[k] > last[(k + 1) % n] && last[k] > last[(k + n - 1) % n]) tips++; assert.equal(tips, 5); assert.ok(Math.max(...last) < 0.9 && Math.max(...last) > 0.6);
+});
+
+test('every surface looks up and out, in the colour and the bark of its own trunk, for few triangles', () => {
+  for (const sort of ['spruce', 'pine', 'maple', 'birch', 'aspen', 'gum']) {
+    const g = footGeometry(sort), P = g.attributes.position, N = g.attributes.normal, F = g.attributes.aFol, C = g.attributes.color; assert.ok(g.index.count / 3 <= 160, `${g.index.count / 3}`);
+    for (let i = 0; i < P.count; i++) { assert.ok(N.getY(i) >= 0 && N.getX(i) * P.getX(i) + N.getZ(i) * P.getZ(i) + N.getY(i) * Math.hypot(P.getX(i), P.getZ(i)) > 0, `${sort} ${i}`); assert.equal(F.getZ(i), barkOf(sort).id); }
+    let top = 0; for (let i = 0; i < P.count; i++) if (P.getY(i) > P.getY(top)) top = i; barkOf(sort).up.forEach((c, k) => near([C.getX(top), C.getY(top), C.getZ(top)][k], c, 1e-3));
+  }
+});
+
+test('girth is how thick the drawn trunk is', () => {
+  const at = (g, y) => { const P = g.attributes.position, F = g.attributes.aFol, I = g.index; let r = 0; for (let t = 0; t < (I ? I.count : P.count); t += 3) for (let e = 0; e < 3; e++) { const v = (k) => (I ? I.getX(t + k) : t + k), a = v(e), b = v((e + 1) % 3); if (F.getZ(a) > -0.5 || (P.getY(a) - y) * (P.getY(b) - y) >= 0) continue; const f = (y - P.getY(a)) / (P.getY(b) - P.getY(a)), q = Math.hypot(P.getX(a) + (P.getX(b) - P.getX(a)) * f, P.getZ(a) + (P.getZ(b) - P.getZ(a)) * f); if (Math.hypot(P.getX(a), P.getZ(a)) < 0.3 && Math.hypot(P.getX(b), P.getZ(b)) < 0.3) r = Math.max(r, q); } return r; };
+  for (const y of [0.6, 1.2, 1.9]) { near(girth('spruce', y), at(spruce(11, 8, 7, 6, 4, 3, 0.54), y), 0.012, 'spruce'); near(girth('pine', y), at(pine(17, 3, 11, 1, 5, 2), y), 0.012, 'pine'); for (const kind of Object.keys(KINDS)) near(girth(kind, y), at(leafyTree(11, { trunkSides: 5, kind }), y), 0.012, kind); }
+  assert.equal(girth('spruce', 0), SPRUCE.TRUNK); assert.equal(girth('pine', -1), PINE.TRUNK);
+});
+
+test('laid on a slope every end of it touches the ground, turned any way', () => {
+  const m = new THREE.Matrix4(), v = new THREE.Vector3(), a = new Float32Array(16), ends = footPoints().at(-1);
+  for (const [sx, sz] of [[0, 0], [0.4, 0], [-0.3, 0.5], [0.1, -0.9]]) for (const turn of [0, 1, 2.7, 5]) {
+    setFoot(a, 0, 10, 50, -20, sx, sz, 0.2, turn, 1); assert.equal(a[3], 1, 'known as a foot'); a[3] = 0; m.fromArray(a);
+    for (const p of ends) { v.set(...p).applyMatrix4(m); near(v.y, 50 + (v.x - 10) * sx + (v.z + 20) * sz, 0.02, `${sx} ${sz} ${turn}`); near(Math.hypot(v.x - 10, v.z + 20), Math.hypot(p[0], p[2]) * 0.2 / 0.17, 1e-4); }
+  }
+  setFoot(a, 0, 0, 0, 0, 4, 0, 0.17, 0, 1); near(a[1], FOOT.STEEP, 1e-6, 'no steeper than it can follow');
+});
+
+// a wood on a hillside, laid out by the forest itself
+const box = new THREE.BoxGeometry(1, 1, 1), hill = (x, z) => 100 + 0.3 * x - 0.2 * z;
+const build = (feet, q = FOREST.medium) => { const f = new Forest(new THREE.Group(), { canopyAt: () => 0.9, clear: () => true, has: () => true, ground: hill, pine: () => false }, q, { ...treeGeometries(false), log: box, boulder: box, feet }, () => new THREE.MeshBasicMaterial()); for (let k = 0; k < 60; k++) f.update(0, 0, 50); f.look(null); return f; };
+test('every tree near you has a foot on the ground and a trunk that ends there; those further off, and saplings, have none', () => {
+  const f = build(['spruce', 'maple']), R = f.feetR; assert.equal(R, FOOT.NEAR.medium); assert.equal(build(['spruce', 'maple'], FOREST.low).feetR, FOOT.NEAR.low); assert.equal(build(undefined).feet.length, 0);
+  let feet = 0, trees = 0;
+  for (const im of f.feet) for (let i = 0; i < im.count; i++) { const M = im.instanceMatrix.array, o = i * 16, x = M[o + 12], z = M[o + 14]; assert.ok(Math.hypot(x, z) <= R + 1e-3); near(M[o + 13], hill(x, z), 1e-3); assert.equal(M[o + 3], 1); feet++; }
+  for (const [k, im] of f.meshes.entries()) for (let i = 0; i < im.count; i++) {
+    const M = im.instanceMatrix.array, o = i * 16, x = M[o + 12], z = M[o + 14], sc = Math.hypot(M[o], M[o + 2]), inside = Math.hypot(x, z) <= R && sc >= FOOT.LEAST; assert.equal(M[o + 3], 0); if (!inside) { assert.equal(M[o + 7], 0); continue; }
+    trees++; const end = M[o + 13] + M[o + 7] * M[o + 5]; if (M[o + 7] > 0.002) { assert.ok(end <= hill(x, z) + 1e-3 && end > hill(x, z) - 0.25, `${end - hill(x, z)}`); }
+    // and as thick as this very tree is there
+    const j = [...Array(f.feet[k & 1].count).keys()].find((q) => Math.hypot(f.feet[k & 1].instanceMatrix.array[q * 16 + 12] - x, f.feet[k & 1].instanceMatrix.array[q * 16 + 14] - z) < 1e-3); assert.ok(j !== undefined, 'its own foot');
+    const F = f.feet[k & 1].instanceMatrix.array, r = Math.hypot(F[j * 16], F[j * 16 + 2]) * 0.17, up = (hill(x, z) - M[o + 13]) / M[o + 5]; near(r, girth(k & 1 ? 'maple' : 'spruce', up) * wideAt(habitOf(x, z), up) * sc, 2e-3);
+    for (let c = 0; c < 3; c++) assert.equal(f.feet[k & 1].instanceColor.array[j * 3 + c], im.instanceColor.array[i * 3 + c], 'and its own shade');
+  }
+  assert.equal(feet, trees); assert.ok(feet > 60, `${feet}`);
+});
+
+test('other trees after all: their feet change with them, junipers have none', () => {
+  const f = build(['spruce', 'maple']); f.sorts('pine', null); assert.equal(f.feet[0].sort, 'pine'); assert.equal(f.feet[1].visible, false); f.dirty = true; f.update(0, 0, 50); f.look(null); assert.equal(f.feet[1].count, 0); assert.ok(f.feet[0].count > 10);
+});
+
+test('the shader: the tags in the last row never reach a position, a trunk stops at its mark, a foot is not bent', () => {
+  const L = THREE.ShaderLib.lambert, sh = { uniforms: {}, vertexShader: L.vertexShader, fragmentShader: L.fragmentShader }; treeMaterial({ value: new THREE.Vector2(85, 14), center: { value: new THREE.Vector2() } }).onBeforeCompile(sh); const V = sh.vertexShader;
+  assert.ok(V.includes(STANDS_GLSL) && V.indexOf(STANDS_GLSL) < V.indexOf('instanceMatrix', V.indexOf(STANDS_GLSL) + STANDS_GLSL.length), 'before anything uses it');
+  assert.ok(/plainMatrix\[0\]\.w = 0\.0; plainMatrix\[1\]\.w = 0\.0;/.test(STANDS_GLSL) && STANDS_GLSL.includes('#define instanceMatrix plainMatrix\n') && V.includes('void main() {' + STANDS_READ)); assert.ok(V.includes('if (stands.x < 0.5) transformed = habit(')); assert.ok(V.includes('transformed.y = max(transformed.y, stands.y)') && V.includes(`transformed.xz /= ${FLARE.toFixed(2)}`));
+});

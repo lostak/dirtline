@@ -69,9 +69,9 @@ export function stoneLook(m, size = 1) {
     float lich = far.g * ${f(K.LICHEN)} * smoothstep(-0.3, 0.05, fine);
     diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)) * vec3(1.42, 1.46, 1.24), lich);
     float foot = 1.0 - smoothstep(-0.05, ${f(K.DIRT[0])}, vStone.z - fine * 0.5);
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${SOIL.REF.map((v) => v.toFixed(4)).join(', ')}) * soilK, foot * ${f(K.DIRT[1])}); }`);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${SOIL.REF.map((v) => v.toFixed(4)).join(', ')}) * soilK, foot * ${f(K.DIRT[1])} * (1.0 - wetP.w)); }`);   // (in winter there is snow at its foot, not mud)
   };
-  const key = m.customProgramCacheKey; m.customProgramCacheKey = () => key.call(m) + '-rock' + size;
+  const key = m.customProgramCacheKey; m.customProgramCacheKey = () => key.call(m) + '-rock2' + size;
   return m;
 }
 // A root: only what shows of it, a strip along x (thick end at -x) with a crest and sides that run out flat over the dirt,
@@ -155,12 +155,13 @@ export const PULL = [0.06, 0.003, 1.5];
 export const pullAt = (d) => Math.min(PULL[2], PULL[0] + PULL[1] * d * d);
 // But off the trail nothing else is, and the buried half of a stone came out through the grass as a ball of mud. So a stone
 // is flat below: all of it that lies deeper than UNDER of its height is drawn at that depth (its middle is SUNK of the height it stands under the ground)
-export const SEAT = { SUNK: 0.6, TALL: 1.6, UNDER: 0.05 };
+// and drawn in to TUCK of its width: at its full width it stuck out all round as a flat brim of mud, clearest in the snow
+export const SEAT = { SUNK: 0.6, TALL: 1.6, UNDER: 0.05, TUCK: 0.76 };
 export const seatY = (SEAT.SUNK - SEAT.UNDER) / SEAT.TALL;   // in the shape's own measure
-const seated = (m) => {
+export const seated = (m, at = seatY) => {
   const was = m.onBeforeCompile, key = m.customProgramCacheKey;
-  m.onBeforeCompile = (sh, r) => { was.call(m, sh, r); sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', `transformed.y = max(transformed.y, ${seatY.toFixed(3)});\n#include <project_vertex>`); };
-  m.customProgramCacheKey = () => key.call(m) + '-seat'; return m;
+  m.onBeforeCompile = (sh, r) => { was.call(m, sh, r); sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', `if (transformed.y < ${at.toFixed(3)}) transformed = vec3(transformed.x * ${SEAT.TUCK.toFixed(2)}, ${at.toFixed(3)}, transformed.z * ${SEAT.TUCK.toFixed(2)});\n#include <project_vertex>`); };
+  m.customProgramCacheKey = () => key.call(m) + '-seat2' + at.toFixed(2); return m;
 };
 const nearer = (m) => {
   const was = m.onBeforeCompile, key = m.customProgramCacheKey;

@@ -82,10 +82,16 @@ test('the stones say where they lie and how the ground falls there', () => {
 
 test('a stone is flat below: nothing of it lies deeper than it should, and all that stands clear is as it was', () => {
   const V = new TrailDetailView(new THREE.Group(), 30), L = THREE.ShaderLib.lambert, sh = { uniforms: {}, vertexShader: L.vertexShader, fragmentShader: L.fragmentShader }; V.rocks.material.onBeforeCompile(sh);
-  const cut = +/transformed\.y = max\(transformed\.y, ([\d.]+)\);/.exec(sh.vertexShader)[1]; assert.ok(Math.abs(cut - seatY) < 1e-3); assert.ok(sh.vertexShader.indexOf('transformed.y = max') < sh.vertexShader.indexOf('#include <project_vertex>'));
+  const [, at, tx, to, tz] = /if \(transformed\.y < ([\d.]+)\) transformed = vec3\(transformed\.x \* ([\d.]+), ([\d.]+), transformed\.z \* ([\d.]+)\);/.exec(sh.vertexShader), cut = +at; assert.ok(Math.abs(cut - seatY) < 1e-3 && to === at && tx === tz && +tx === SEAT.TUCK); assert.ok(sh.vertexShader.indexOf('transformed = vec3(transformed.x *') < sh.vertexShader.indexOf('#include <project_vertex>'));
   V.setIndex({ near: () => [{ kind: 'rock', x: 2, z: 3, r: 0.5, h: 0.3, yaw: 1, tone: 0.5 }] }); V.update(0, 0, () => 10, () => null); const m = new THREE.Matrix4(), v = new THREE.Vector3(), P = rockGeometry().attributes.position; V.rocks.getMatrixAt(0, m); let low = 99, high = 0, moved = 0;
   for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i); const was = v.clone().applyMatrix4(m).y; v.y = Math.max(v.y, cut); v.applyMatrix4(m); low = Math.min(low, v.y); high = Math.max(high, v.y); if (was > 10) moved += Math.abs(v.y - was); }
   assert.ok(Math.abs(low - (10 - 0.3 * SEAT.UNDER)) < 2e-3, `${low}`); assert.ok(Math.abs(high - 10.3) < 1e-6, 'as high as the bump the tyres feel'); assert.equal(moved, 0);
+  // no brim: a corner under the ground is drawn in to within the line where the stone comes out of it (along each edge that goes through the ground)
+  let edges = 0; const y = (i) => P.getY(i), r = (i, f = 1) => Math.hypot(P.getX(i), P.getZ(i)) * f; for (let t = 0; t < P.count; t += 3) for (let e = 0; e < 3; e++) {
+    let a = t + e, b = t + (e + 1) % 3; if (y(a) > y(b)) [a, b] = [b, a]; if (y(a) >= cut || y(b) < cut) continue; const f = (cut - y(a)) / (y(b) - y(a)), line = Math.hypot(P.getX(a) + (P.getX(b) - P.getX(a)) * f, P.getZ(a) + (P.getZ(b) - P.getZ(a)) * f);
+    edges++; assert.ok(r(a, SEAT.TUCK) < line * 1.03, `${r(a, SEAT.TUCK)} under ${line}`);
+  }
+  assert.ok(edges > 20, `${edges}`);
 });
 
 test('the shader fits the current three.js, in one pass: in two, the far side would be lit from below and the sun lost', () => {
