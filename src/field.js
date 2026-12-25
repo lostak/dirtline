@@ -112,7 +112,7 @@ export class Field {
   constructor(h) { this.h = h; this.list = []; this.out = []; this.route = this.said = null; this.clock = 0; }
   get on() { return this.list.length > 0; }
   get who() { return this.said; }
-  // A race down this trail. who: drawField's; height(x, z): the lie of the land
+  // A race down this trail. who: drawField's; height(x, z, s): how high it is there, s m along (src/runs.js fallsAs: the same on every phone)
   meet(route, who, height) {
     this.clear(); const P = pace(route.pts, height), run = { pts: route.pts, len: route.len, width: route.width }, rows = Math.ceil(who.length / 2); this.route = route; this.said = who; this.clock = 0;
     this.list = who.map((w, i) => { const plan = new Plan(P, route.len, w, F.GRID[0] + (rows - 1 - Math.floor(i / 2)) * F.GRID[1]), fig = new Figure(this.h, w.kit, w.id); return { who: w, plan, fig, o: new Racer(run, plan, w, i), tag: null }; });

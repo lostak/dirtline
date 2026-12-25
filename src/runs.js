@@ -40,10 +40,15 @@ export function mergeRoutes(trails, tol = 4) {
 // The routes worth listing: bike trails first, then ski runs, then long paths.
 // hasAt (optional) says whether terrain is loaded at a point; routes measured before their terrain
 // arrived keep statsOk = false and can be measured again later with routeStats.
-export function listRoutes(routes, heightAt, hasAt) {
-  const out = routes.filter((r) => (r.kind === 'mtb' && r.len > 120) || (r.kind === 'run' && r.len > 250) || (r.kind === 'path' && r.len > 500));
+// drops (optional): how far each one falls, measured beforehand (scripts/spot-drops.mjs). It is what every phone goes by where
+// all must agree (fall), and stands in for the drop of a trail whose ground isn't here yet
+export const listable = (r) => (r.kind === 'mtb' && r.len > 120) || (r.kind === 'run' && r.len > 250) || (r.kind === 'path' && r.len > 500);
+export function listRoutes(routes, heightAt, hasAt, drops) {
+  const out = routes.filter(listable);
   for (const r of out) {
+    const fall = drops && drops[r.id]; if (Number.isFinite(fall)) r.fall = Math.abs(fall);
     if (heightAt && routeStats(r, heightAt, hasAt)) continue;
+    if (Number.isFinite(fall)) { if (fall < -2) r.pts = r.pts.slice().reverse(); r.drop = r.fall; continue; }
     const a = r.pts[0], b = r.pts[r.pts.length - 1];
     const ha = heightAt ? heightAt(a.x, a.z) : 0, hb = heightAt ? heightAt(b.x, b.z) : 0;
     if (hb > ha + 2) { r.pts = r.pts.slice().reverse(); r.drop = hb - ha; } else r.drop = ha - hb;
@@ -52,11 +57,27 @@ export function listRoutes(routes, heightAt, hasAt) {
   return out.sort((x, y) => rank[x.kind] - rank[y.kind] || (y.drop || 0) - (x.drop || 0));
 }
 
+// The bike trail a ride starts on: the best of those near the pin, and the same for everybody. Its first metres have to lie on the
+// ground every phone waits for (onStart: src/headstart.js's nine tiles), and it goes by the drop that came with the park's trails, or
+// else one measured on that ground alone. Which other ground is in by then is a matter of how fast it came: going by that, two
+// friends with one link started on trails 2 km apart, and a drop guessed from half a trail beat the measured ones
+export const START_NEAR = 2600;   // m
+export function startRoute(listed, onStart = () => true) {
+  const drop = (r) => r.fall ?? r.drop, near = listed.filter((r) => r.kind === 'mtb' && drop(r) > 20 && Math.hypot(r.pts[0].x, r.pts[0].z) < START_NEAR);
+  const sure = near.filter((r) => (Number.isFinite(r.fall) ? onStart(r.pts[0].x, r.pts[0].z) : r.statsOk && r.pts.every((p) => onStart(p.x, p.z))));
+  // (nobody rated it: by how steep it is on the whole, its steepest 50 m taken for twice that: they are only known once all its
+  // ground is here)
+  const hard = (r) => (r.diff >= 0 && !r.diffEst ? r.diff : gradeOf(160 * drop(r) / (r.len || 1)));
+  const score = (r) => [200, 300, 150][hard(r)] || 50, id = (r) => String(r.id), all = (r) => score(r) + Math.min(400, drop(r)) + Math.min(200, r.len / 8) + (r.gravity ? 150 : 0);
+  return (sure.length ? sure : near).sort((a, b) => all(b) - all(a) || (id(a) < id(b) ? -1 : 1))[0] || null;
+}
+
 // Measure a route on the terrain: orient it downhill, its drop, average grade and steepest sustained
 // grade (over ~50 m), and, for bike trails nobody rated, an estimated difficulty. False if terrain is missing.
 // The estimate blends average and steepest grade (calibrated on Whistler's rated trails: EZ Does It
 // green, B-Line / Crank It Up blue, Million Dollar black, Ride Don't Slide double black).
 export const GRADE_STEPS = [13.5, 25, 34];   // score = avg % + 0.3 x steepest %
+const gradeOf = (v) => GRADE_STEPS.filter((g) => v >= g).length;   // 0 green ... 3 double black
 export function routeStats(r, heightAt, hasAt) {
   const S = sampleAlong(r.pts, 25);
   if (hasAt && S.some((p) => !hasAt(p.x, p.z))) return false;
@@ -70,7 +91,7 @@ export function routeStats(r, heightAt, hasAt) {
   r.grade = r.len > 0 ? r.drop / r.len : 0;
   if (r.kind === 'mtb' && (r.diff < 0 || r.diffEst)) {
     const score = r.grade * 100 + 0.3 * steep * 100;
-    r.diff = score < GRADE_STEPS[0] ? 0 : score < GRADE_STEPS[1] ? 1 : score < GRADE_STEPS[2] ? 2 : 3;
+    r.diff = gradeOf(score);
     r.diffEst = true;
   }
   r.statsOk = true;
@@ -187,10 +208,33 @@ export function decodeGhost(str) {
 export const MEDAL_PACE = { gold: 1.1, silver: 1.3, bronze: 1.65 };
 export const MEDALS = ['', 'bronze', 'silver', 'gold'];
 // How that rider goes, point by point: { at: m along, v: m/s there, t: s from the top to the bottom }
+// How a trail falls, in a few numbers: the drop from each of its even steps to the next, in dm. A phone that has not all of its land yet
+// would work out another pace than the next one, so whoever calls a race sends this along (src/field.js, src/crew.js cleanField).
+// hasAt: is the land there loaded? Where it is not, the trail goes down evenly from what is known on one side to the other, and with
+// nothing beyond by its mean grade: fall (m, start over end) where that is known
+export const LIE = { STEP: 60, MAX: 48, MOST: 3000 };
+export function lieOf(pts, heightAt, hasAt = null, fall = null) {
+  let len = 0; for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z);
+  const n = Math.max(1, Math.min(LIE.MAX, Math.round(len / LIE.STEP))), S = sampleAlong(pts, len / n), last = pts[pts.length - 1];
+  const h = Array.from({ length: n + 1 }, (_, i) => { const p = i === n ? last : S[i] || last; return !hasAt || hasAt(p.x, p.z) ? heightAt(p.x, p.z) : null; });
+  const known = h.map((v, i) => (v == null ? -1 : i)).filter((i) => i >= 0), a = known[0], b = known[known.length - 1];
+  const mean = Number.isFinite(fall) ? fall / n : b > a ? (h[a] - h[b]) / (b - a) : 0;
+  if (!known.length) return new Array(n).fill(Math.round(mean * 10));
+  for (let i = 0; i <= n; i++) if (h[i] == null) {
+    if (i < a) h[i] = h[a] + mean * (a - i); else if (i > b) h[i] = h[b] - mean * (i - b);
+    else { let j = i; while (h[j] == null) j++; h[i] = h[i - 1] + (h[j] - h[i - 1]) / (j - i + 1); }
+  }
+  return h.slice(1).map((v, i) => Math.max(-LIE.MOST, Math.min(LIE.MOST, Math.round((h[i] - v) * 10))) || 0);
+}
+// heights along a trail as pace() asks for them, from its lie; len: how long it is, m
+export function fallsAs(lie, len) {
+  const n = lie.length, h = [0]; for (const d of lie) h.push(h[h.length - 1] - d / 10);
+  return (x, z, s) => { const q = Math.max(0, Math.min(n, s / len * n)), i = Math.min(n - 1, Math.floor(q)); return h[i] + (h[i + 1] - h[i]) * (q - i); };
+}
 export function pace(pts, heightAt, { step = 5, grip = 1.05, roll = 0.014, CdA = 0.36, mass = 95, power = 330, vmax = 14, corner = 0.6 } = {}) {
   const S = sampleAlong(pts, step), at = [0];
   if (S.length < 3) return { at, v: [0], t: 0 };
-  const n = S.length, ds = [], h = S.map((p) => heightAt(p.x, p.z)), cap = new Array(n).fill(Infinity);
+  const n = S.length, ds = [], h = S.map((p, i) => heightAt(p.x, p.z, i * step)), cap = new Array(n).fill(Infinity);
   for (let i = 0; i + 1 < n; i++) ds.push(Math.max(0.5, Math.hypot(S[i + 1].x - S[i].x, S[i + 1].z - S[i].z)));
   // corner speed limit from the turn over ~3 samples either side (smooths out map wiggle)
   const latA = grip * 9.81 * 0.95 * 1.12 * corner;

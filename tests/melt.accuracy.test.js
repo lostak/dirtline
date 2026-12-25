@@ -55,7 +55,7 @@ test('white roofs, quarries and low warm country are left alone', () => {
 test('the worker melts before anything else reads the photo, with that tile\'s own heights', async () => {
   const src = async (f) => readFile(new URL(`../src/${f}`, import.meta.url), 'utf8'), w = await src('tiles.worker.js');
   const m = w.indexOf('meltSnow(px, N, land,'); assert.ok(m > 0);
-  for (const later of ['findTrees(px', 'canopyGrid(px', 'coverGrid(px', 'findSpires(px', 'groundTint(px', 'transferToImageBitmap()']) assert.ok(w.indexOf(later) > m, later);
+  for (const later of ['findTrees(px', 'canopyGrid(px', 'coverGrid(px', 'findSpires(px', 'groundTint(px', 'createImageBitmap(shot']) assert.ok(w.indexOf(later) > m, later);
   const { World } = await import('../src/world.js');
   const job = World.prototype.imageryJob.call({ imagery: { url: 'https://p.test/{z}/{y}/{x}' } }, 14, 4879, 5984, 15, 512); assert.deepEqual(job.at, [14, 4879, 5984]);
   assert.equal((await src('world.js')).match(/at: \[z, tx, ty\]/g).length, 3, 'baked photos and fun maps too');

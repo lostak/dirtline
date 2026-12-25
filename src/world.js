@@ -561,6 +561,7 @@ export class World {
     this.baked = this.imagery.baked ? baked || [] : null;   // baked spot photos (src/baked.js) instead of tile URLs
     this.maxAniso = maxAniso;
     setGrain(this.q.cover ? Math.min(4, this.maxAniso) : 1);
+    this.waited = false;    // the loading screen is up: what isn't needed for the first metres comes after it
     this.dressBudget = 3;   // ms a frame for new trail dressing (startRide raises it while the loading screen is up)
     this.terrain = new Terrain(frame, Z);
     this.tiles = new Map(); this.buildQueue = []; this.uploadQueue = [];
@@ -608,6 +609,7 @@ export class World {
     // (a path to a door may pass closer to things than a hedge)
     Object.assign(this.gardens.o, { door: doorOf, way: (x, z) => { if (Math.hypot(x, z) < 6 || this.roads.index.at(x, z, 0.05) || this.buildings.inside(x, z) || this.nearLift(x, z, 2) || this.tableNear(x, z, 0.4) || this.water.wet(x, z) || this.water.creeks.near(x, z, 0.4)) return false; const n = this.index.nearest(x, z, 6, (t) => t.kind !== 'run'); return !(n && n.dist < n.trail.width / 2 + 0.8); } });
     this.buildings.roads = () => { const I = this.roads.index; return I && ((x, z, r) => I.near(x, z, r)); };
+    this.gardens.o.snow = () => WET[3] > 0.5; this.gardens.o.up = (b) => this.buildings.dress.has(b);
     this.buildings.dress.extra = (b, M, piece) => this.gardens.build(b, M, piece);
     this.eaves = new Eaves(this.root, (b) => this.buildings.dress.has(b));   // snow, icicles, lights and smoke on the houses, in winter
     this.bases = new Bases(this.root, {
@@ -630,7 +632,7 @@ export class World {
       clear: (x, z) => {
         const n = this.index.nearest(x, z, 5, (tr) => tr.kind !== 'run');
         if (n && n.dist < n.trail.width / 2 + 1.7) return false;
-        return !this.nearLift(x, z, 10) && !this.liftFoot(x, z) && !this.tableNear(x, z) && !(this.features && this.features.height(x, z) > 0.01) && !this.wet(x, z);
+        return !this.nearLift(x, z, 10) && !this.liftFoot(x, z) && !this.tableNear(x, z) && !(this.features && this.features.height(x, z) > 0.01) && !this.wet(x, z) && !(this.gardens && this.gardens.on(x, z, 0.9));
       },
     }, quality.forest, { ...treeGeometries(), treeFern: treeFernGeometry(), log: logGeometry(), boulder: rockGeometry() }, (edge) => treeMaterial(edge, !!quality.post)) : null;
     // rock breaking out of the steep faces around the rider (src/crags.js); none in forest (where the imagery
@@ -766,7 +768,7 @@ export class World {
     this.trailsVer = (this.trailsVer || 0) + 1;
     for (const t of this.tiles.values()) if (t.mesh) { this.dressTile(t); this.queueBuild(t); }
     this.liftLines.clear(); this.bases.clear(); this.setHouses(); if (this.houses && this.buildings.index) { this.setTables(); this.pave.set(this.buildings.list); this.gardens.set(this.buildings.list); this.buildings.dress.renew(this.buildings.list); }
-    this.buildLifts();
+    this.liftsDue = true;
     if (this.forest) this.forest.reset();
     if (this.crags) this.crags.reset();
   }
@@ -992,10 +994,13 @@ export class World {
       this.lastImgCheck = now;
       this.checkImagery(now);
     }
+    if (this.liftsDue && !this.waited) this.raiseLift(x, z);
     this.bases.tick(); this.buildings.boards.tick(); this.eaves.tick();
     if (!this.lastSignCull || now - this.lastSignCull > 500) {
       this.lastSignCull = now;
-      this.signs.update(x, z); this.buildings.boards.update(x, z); this.eaves.update(x, z, this.buildings.count + this.buildings.dress.made); if (this.roads.index) this.bases.update(x, z);
+      { const snow = WET[3] > 0.5; if (this.snowy !== undefined && snow !== this.snowy) this.buildings.dress.renew(this.buildings.list); this.snowy = snow; }   // (the washing comes in: src/outside.js)
+      if (!this.waited || !this.signs.list.some((s) => s.mesh)) this.signs.update(x, z);   // (the start's own is there from the first)
+      if (!this.waited) this.buildings.boards.update(x, z); this.eaves.update(x, z, this.buildings.count + this.buildings.dress.made); if (this.roads.index) this.bases.update(x, z);
       this.lodDress(x, z); this.featDetail(x, z);
       ranDress = true;
       // adaptive terrain follows the rider: re-mesh a tile once the rider has moved a quarter of the way closer
@@ -1290,7 +1295,7 @@ export class World {
       const near = this.index.nearest(x, z, 4.5, (tr) => tr.kind !== 'run');
       if (near && near.dist < near.trail.width / 2 + 1.8) continue;
       if (this.nearLift(x, z, 10) || this.liftFoot(x, z) || this.tableNear(x, z)) continue;
-      if (this.wet(x, z)) continue;          // dark lakes read as canopy in the photo; no trees through roofs
+      if (this.wet(x, z) || this.gardens.on(x, z, 0.9)) continue;          // dark lakes read as canopy in the photo; no trees through roofs
       let y = this.terrain.ground(x, z), sc = arr[i * 3 + 2];
       if (dries(i) < dry) { jun[n] = sp[n] = 1; sc *= JUNIPER.SIZE; y -= JUNIPER.SINK * sc; }
       else {
@@ -1446,6 +1451,8 @@ export class World {
     for (const t of this.tiles.values()) { if (t.ring > 1) continue; n++; if (t.state === 'ready') done++; }
     return n ? done / n : 0;
   }
+  // is (x, z) on the ground a ride waits for before it starts: the pin's tile and the eight round it?
+  onStart(x, z) { const o = tileAt(this.frame, Z, 0, 0), t = tileAt(this.frame, Z, x, z); return Math.max(Math.abs(t.tx - o.tx), Math.abs(t.ty - o.ty)) < 2; }
   // every tile within r metres of (x, z) has its ground built: the rider can start here
   nearReady(x, z, r = 250) {
     const a = tileAt(this.frame, Z, x - r, z - r), b = tileAt(this.frame, Z, x + r, z + r);
@@ -1622,7 +1629,7 @@ export class World {
     // once cost ~0.8 s of main thread on a throttled phone when the trails came in, Dec 18)
     t.dress = chunkRects([x0, x1, z0, z1]).map((b) => ({ b, geo: [null, null], built: [false, false], lod: -1, rib: null, feat: null, wood: null }));
     this.dressWant = true;
-    this.buildLifts();   // those that touch this tile can go up now
+    this.liftsDue = true;   // those that touch this tile can go up now
   }
   undressTile(t) {
     for (const ch of t.dress || []) {
@@ -1856,8 +1863,12 @@ export class World {
   }
 
   // ---- lifts (src/lifts.js) ----
-  buildLifts() {
-    for (const l of this.lifts) if (!this.liftLines.has(l.id) && l.pts.every((p) => this.terrain.has(p.x, p.z))) { const P = this.liftLines.add(l, (x, z) => this.terrain.ground(x, z)); if (l.rideable) this.bases.add(P); }
+  // The lifts whose ground is all here go up, one a frame, the nearest to (x, z) first. Not behind the loading screen: a big park
+  // has dozens, and on a slow phone the start waited a quarter of a second for them. Says whether one went up
+  raiseLift(x, z) {
+    let next = null, best = Infinity;
+    for (const l of this.lifts) { if (this.liftLines.has(l.id) || !l.pts.every((p) => this.terrain.has(p.x, p.z))) continue; let d = Infinity; for (const p of l.pts) d = Math.min(d, (p.x - x) ** 2 + (p.z - z) ** 2); if (d < best) { best = d; next = l; } }
+    this.liftsDue = !!next; if (!next) return false; const P = this.liftLines.add(next, (a, b) => this.terrain.ground(a, b)); if (next.rideable) this.bases.add(P); return true;
   }
   animate(dt) {
     wind.value += dt;

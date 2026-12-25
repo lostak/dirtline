@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FIELD as F, Field, Plan, Racer, canRace, drawField, fieldRows, inOrder, nth } from '../src/field.js';
-import { pace, refTime, MEDAL_PACE } from '../src/runs.js';
+import { LIE, fallsAs, lieOf, pace, refTime, MEDAL_PACE } from '../src/runs.js';
 import { lineAt } from '../src/locals.js';
 import { FeatureIndex, planFeatures } from '../src/trails.js';
 import { cleanField, raceLog, timeAt } from '../src/crew.js';
@@ -70,9 +70,27 @@ test('how it stands: places by who is furthest down, gaps in seconds that come t
   assert.deepEqual([1, 2, 3, 4, 11, 12, 13, 21, 22, 103, 111].map(nth), ['1st', '2nd', '3rd', '4th', '11th', '12th', '13th', '21st', '22nd', '103rd', '111th']);
 });
 
+test('how a trail falls, in a few numbers: right where the land is there, a fair guess where it is not', () => {
+  const run = trail(1.1, 150), H = (x, z) => 500 + z * 0.14 + 6 * Math.sin(z / 90), at = (s) => { const p = lineAt(run.pts, s); return H(p.x, p.z); }, top = at(0);
+  const lie = lieOf(run.pts, H), h = fallsAs(lie, run.len); assert.equal(lie.length, Math.round(run.len / LIE.STEP)); assert.ok(lie.every(Number.isInteger));
+  for (let s = 0; s <= run.len; s += 13) near(h(0, 0, s), at(s) - top, 1.5, `height ${s} m along`);
+  near(h(0, 0, run.len), at(run.len) - top, 0.5, 'the whole of it');
+  near(refTime(run.pts, h), refTime(run.pts, H), refTime(run.pts, H) * 0.02, 'as quick down it');
+  // land that has come only here and there; the heights elsewhere are nonsense, as they are in the game
+  const fall = top - at(run.len), some = (from, to) => { const z0 = lineAt(run.pts, from).z, z1 = lineAt(run.pts, to).z, has = (x, z) => z <= z0 && z >= z1; return fallsAs(lieOf(run.pts, (x, z) => (has(x, z) ? H(x, z) : -4000), has, fall), run.len); };
+  for (const [from, to] of [[0, 400], [300, 700], [600, run.len]]) { const g = some(from, to); near(-g(0, 0, run.len), fall, 14, `from ${from} to ${to}`); let was = 1; for (let s = 0; s <= run.len; s += 60) { const y = g(0, 0, s); assert.ok(was - y < 25, 'no cliffs'); was = y; } }
+  const none = lieOf(run.pts, () => 0, () => false, fall), flat = lieOf(run.pts, () => 0, () => false); near(none.reduce((a, b) => a + b, 0) / 10, fall, 1); assert.ok(flat.every((d) => d === 0));
+  const long = { pts: trail(0.2, 1500).pts }; assert.equal(lieOf(long.pts, H).length, LIE.MAX);
+});
+
 test('friends race the same riders: what the call carries gives both the same field, metre for metre, at any frame rate', () => {
   const run = trail(1.1, 150), wire = cleanField(JSON.parse(JSON.stringify(cleanField({ n: 4, ref: 87.654321, seed: 'k3x9' })))); assert.deepEqual(wire, { n: 4, ref: 87.65, seed: 'k3x9' });
   const [a, b] = [0, 1].map(() => field(run, wire)); assert.equal(a.length, 4); for (let t = 0; t < 120; t += 7.3) a.forEach((r, i) => assert.deepEqual(r.plan.when(t), b[i].plan.when(t)));
+  // one phone has all of its land, the other none of it yet: the call says how the trail falls
+  const full = hill(run, false), call = cleanField(JSON.parse(JSON.stringify(cleanField({ ...wire, lie: lieOf(run.pts, full) })))), scene = { add() {}, remove() {} }, on = (ground, has) => { const f = new Field({ scene, tags: null }); f.meet(run, drawField(call), fallsAs(call.lie || lieOf(run.pts, ground, has), run.len)); return f.list; };
+  const [here, there] = [on(full, () => true), on(() => 0, () => false)]; for (let t = 0; t < 120; t += 3.1) here.forEach((r, i) => assert.deepEqual(r.plan.when(t), there[i].plan.when(t)));
+  const own = [full, () => 0].map((H) => new Plan(pace(run.pts, H), run.len, a[0].who, 5)); assert.ok(Math.abs(own[0].when(20).s - own[1].when(20).s) > 3, 'which it would not be by the land alone');
+  for (const lie of ['1,2', [], ['3'], [NaN], [1e9], new Array(LIE.MAX + 1).fill(1)]) assert.deepEqual(cleanField({ ...wire, lie }), wire);
   const ride = (hz) => { const H = hill(run), o = new Racer(run, new Plan(pace(run.pts, hill(run, false)), run.len, a[0].who, 5), a[0].who, 0); for (let i = 1; i <= 30 * hz; i++) { o.clock = i / hz; o.step(1 / hz, H); } return o; }, s = ride(15), f = ride(120); near(s.s, f.s, 1e-6); near(s.x, f.x, 0.25); near(s.z, f.z, 0.25);
   for (const bad of [null, 5, {}, { n: 0, ref: 60 }, { n: 99, ref: 60 }, { n: 3, ref: 0 }, { n: 3, ref: 'x' }, { n: NaN, ref: 60 }]) assert.equal(cleanField(bad), null);
   assert.equal(cleanField({ n: 3, ref: 60, seed: 'x'.repeat(500) }).seed.length, 24);

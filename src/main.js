@@ -27,7 +27,7 @@ import { ChaseRig, HelmetRig, helmLens, lineOfSight } from './camrig.js';
 import { Airborne } from './airpose.js';
 import { Legs, Pedalling, FootDown, ghostMotion } from './legs.js';
 import { clockText } from './gate.js';
-import { mergeRoutes, listRoutes, routeStats, Run, Records, fmtTime, ghostAt, encodeGhost, decodeGhost, medalTimes, medalFor, refTime, MEDALS } from './runs.js';
+import { mergeRoutes, listRoutes, routeStats, startRoute, Run, Records, fmtTime, ghostAt, encodeGhost, decodeGhost, medalTimes, medalFor, refTime, lieOf, fallsAs, MEDALS } from './runs.js';
 import { Globe } from './globe.js';
 import { FEATURED, findFeatured } from './spots.js';
 import { FUN, FUN_START, findFun, funAt, funArea } from './funmaps.js';
@@ -487,7 +487,7 @@ async function startRide(p) {
   const baked = bakedIdx ? bakedList(await bakedIdx, IMAGERY[settings.imagery].baked) : null;
   if (baked && !funAt(p.lat, p.lon)) { const c = creditsAt(baked, p.lat, p.lon, 64000); if (c.length) $('creditOpen').textContent = `Imagery: ${c.map((a) => a.replace(/^Imagery:\s*/, '')).join('; ')}`; }
   world = new World(S.scene, frame, loader, { quality: Q, imagery: settings.imagery, season: settings.season, maxAniso: S.renderer.capabilities.getMaxAnisotropy(), baked });
-  world.dressBudget = 12;   // nothing to keep smooth behind the loading screen
+  world.waited = true; world.dressBudget = 12;   // nothing to keep smooth behind the loading screen
   autoGuard.reset();
   grass.setQuality(QN); grass.reset(); understory.setQuality(QN, !!Q.post); understory.reset(); scrub.setQuality(QN); scrub.reset(); groundShade.setQuality(QN); groundShade.reset(); wildlife.setQuality(QN); wildlife.reset(); crowd.setQuality(QN); crowd.reset(); locals.reset(); strew.setQuality(QN, !!Q.post); strew.reset(); world.buildings.dress.setQuality(QN); world.buildings.boards.setQuality(QN); world.eaves.setQuality(QN); world.pave.setQuality(QN); world.street.setQuality(QN); eye.reset(); tracks.reset(); recorder.reset();
   const token = {}; ride = { token, place: p, frame, routes: [], listed: [], run: null, lift: null, cam: 0, startAlt: 0, placeKey: `${p.lat.toFixed(3)},${p.lon.toFixed(3)}` };
@@ -574,7 +574,7 @@ async function startRide(p) {
   const applyOsm = () => {
     if (!osm || ride?.token !== token) return;
     applyArea();
-    ride.listed = listRoutes(ride.routes, (x, z) => world.ground(x, z), (x, z) => world.terrain.has(x, z));
+    ride.listed = listRoutes(ride.routes, (x, z) => world.ground(x, z), (x, z) => world.terrain.has(x, z), osm.drops);
     crowd.meet(ride.listed); world.setSigns(ride.listed, (r) => (r.statsOk && r.len ? `${fmtLen(r.len)}  ·  ${fmtAlt(r.drop)} DOWN` : r.len ? fmtLen(r.len) : ''), ride.place.name);
     renderTrails();
   };
@@ -631,7 +631,7 @@ async function startRide(p) {
   camInit = true;
   // compile everything once now, so the first seconds of riding don't hitch
   try { S.renderer.compile(S.scene, S.camera); } catch { /* fine */ }
-  world.dressBudget = 3;
+  world.waited = false; world.dressBudget = 3;
   mark('riding'); world.growSky();
   sw.check(4000);   // once the ride has settled: are the game's files still current?
   if (start.route) prepareRun(start.route, !!p.challenge);
@@ -644,7 +644,6 @@ const crewCode = (p) => (together.crew && together.crew.crew) || (/^[A-Z0-9]{6}$
 
 // Where to start: a named trail from the link, else the best bike trail near the pin, else the pin.
 function pickStart(p) {
-  const near = (r) => Math.hypot(r.pts[0].x, r.pts[0].z) < 2600;
   let route = null;
   if (p.daily) {
     ride.dailyRoute = dailyRoute(p.daily, ride.listed); route = ride.dailyRoute;
@@ -654,9 +653,7 @@ function pickStart(p) {
   }
   if (!route && p.trail) route = ride.listed.find((r) => r.id === p.trail || r.name === p.trail) || null;
   if (!route) {
-    const bikeT = ride.listed.filter((r) => r.kind === 'mtb' && near(r) && r.drop > 20);
-    bikeT.sort((a, b) => score(b) - score(a));
-    route = bikeT[0] || null;
+    route = startRoute(ride.listed, (x, z) => world.onStart(x, z));
   }
   if (route) {
     const a = route.pts[0], b = route.pts[Math.min(route.pts.length - 1, 3)];
@@ -666,7 +663,6 @@ function pickStart(p) {
   const n = world.normal(0, 0);
   return { x: 0, z: 0, yaw: Math.atan2(-n.x, -n.z) };
 }
-const score = (r) => (r.diff === 1 ? 300 : r.diff === 0 ? 200 : r.diff === 2 ? 150 : 50) + Math.min(400, r.drop) + Math.min(200, r.len / 8) + (r.gravity ? 150 : 0);
 
 function exitRide() {
   closeReplay();
@@ -883,11 +879,12 @@ function prepareRun(r, countdown) {
   updateTrailChip();
 }
 // Riders to race (src/field.js): when you asked for a race, or the friend who called the group run did; everybody in it gets the same
-const refOf = (r) => { const m = medalsOf(r); return m ? m.ref : refTime(r.pts, (x, z) => world.ground(x, z)); };
+// what they need to know of the trail: its reference time and how it falls
+const lieOn = (r) => { const lie = lieOf(r.pts, (x, z) => world.ground(x, z), (x, z) => world.terrain.has(x, z), r.fall), m = medalsOf(r); return { ref: m ? m.ref : refTime(r.pts, fallsAs(lie, r.len)), lie }; };
 function setRace(run, grp, countdown) {
-  field.clear(); run.race = null; showPlace(null); $('runBox').classList.remove('racing'); const r = run.route, g = grp && together.crew && together.crew.group, st = countdown && stages.at(r) ? stages : null, f = grp ? g && g.key === grp.key && g.field : st ? st.field : countdown && settings.race === '1' && !run.daily && !run.rival ? { n: FIELD.N, ref: refOf(r), seed: Math.random().toString(36).slice(2, 12) } : null;
+  field.clear(); run.race = null; showPlace(null); $('runBox').classList.remove('racing'); const r = run.route, g = grp && together.crew && together.crew.group, st = countdown && stages.at(r) ? stages : null, f = grp ? g && g.key === grp.key && g.field : st ? st.field : countdown && settings.race === '1' && !run.daily && !run.rival ? { n: FIELD.N, ...lieOn(r), seed: Math.random().toString(36).slice(2, 12) } : null;
   if (!f || !canRace(r) || !(f.ref > 5)) return;
-  run.race = drawField({ ...f, best: grp || (st && st.crewed) ? 0 : run.best, kits: CROWD.KITS.length, stage: st ? st.e.i : null }); field.meet(r, run.race, (x, z) => world.ground(x, z)); run.ghostData = null; $('runBox').classList.add('racing'); showPlace({ place: run.race.length + 1 }, run.race.length + 1);
+  run.race = drawField({ ...f, best: grp || (st && st.crewed) ? 0 : run.best, kits: CROWD.KITS.length, stage: st ? st.e.i : null }); field.meet(r, run.race, fallsAs(f.lie || lieOn(r).lie, r.len)); run.ghostData = null; $('runBox').classList.add('racing'); showPlace({ place: run.race.length + 1 }, run.race.length + 1);
 }
 // a timed run starts: the recording marks the gate, so the run's replay is exactly as long as its time
 function startRun(run) { run.start(); recorder.mark(recState()); run.recFrom = recorder.t; }
@@ -1670,7 +1667,7 @@ function frameBody(now, ms, dt) {
   grass.update(world, S.camera.position.x, S.camera.position.z, 2.5, S.camera);
   understory.update(world, S.camera.position.x, S.camera.position.z, 1.5, S.camera); scrub.update(world, S.camera.position.x, S.camera.position.z, 1, S.camera); strew.update(world, S.camera.position.x, S.camera.position.z, 1, S.camera);
   if (world) lightSward(S.sunDir, S.sharp, world.loader);   // the ground's grain has the sun painted in
-  groundShade.update(S.camera.position.x, S.camera.position.z, S.sunDir, S.sharp, (x, z) => world.ground(x, z), world.rocks, understory, scrub, strew, world.forest);
+  groundShade.update(S.camera.position.x, S.camera.position.z, S.sunDir, S.sharp, (x, z) => world.ground(x, z), world.rocks, understory, scrub, strew, world.forest, world.gardens.shade(S.camera.position.x, S.camera.position.z, performance.now()));
   if (!replay) { const go = bike.speed > 0.5 && !still; sound.planks = go && bike.grounded && world.onWood(bike.p.x, bike.p.z); sound.loam = go && !sound.planks ? world.loamAt(bike.p.x, bike.p.z) : 0; }
   sound.update(dt, replay || still ? QUIET : bike, !replay && !still && !!ride.legs && ride.legs.turning, replay || still ? 0 : inp.brake);
   heardNow = false;
@@ -1998,7 +1995,7 @@ const together = new Together({
   // onto the same chair as a friend who is riding up (seat: src/lifts.js hail)
   joinLift: (seat) => { const l = ride && ride.lifts && ride.lifts.find((x) => x.id === seat.P.id); if (!l || bike.crashed) return false; closeReplay(); offLift(); recorder.cut(true); camInit = true; ride.hold = false; rideLift(l, seat); return true; },
   // riders to race besides, when you call a group run: enough to make a race of it
-  raceField: (route, riders) => (settings.field === '1' && canRace(route) ? { n: Math.max(FIELD.WITH, FIELD.N + 1 - riders), ref: refOf(route), seed: Math.random().toString(36).slice(2, 12) } : null),
+  raceField: (route, riders) => (settings.field === '1' && canRace(route) ? { n: Math.max(FIELD.WITH, FIELD.N + 1 - riders), ...lieOn(route), seed: Math.random().toString(36).slice(2, 12) } : null),
   enduro: (route) => stages.start(route, true),
   isOpen: (id) => openPanel === id, togglePanel,
   breath, dust: (x, y, z, n, size, life) => dust.emit(x, y, z, n, size, life), thuds, kick: (x, y, z, fx, fz, o, dt) => dust.ride(x, y, z, fx, fz, footing(x, z, o), dt), fwdLean: () => inp.lean,
@@ -2010,7 +2007,7 @@ const together = new Together({
 // several stages in a row (src/stages.js)
 const stages = new Stages({
   crew: () => together.crew, routes: () => (ride ? ride.listed : []), routeKey, routeForKey: together.h.routeForKey, toast, fmtTime, pause: adBreak,
-  fieldFor: (route, riders, seed) => { const f = riders ? together.h.raceField(route, riders) : canRace(route) ? { n: FIELD.N, ref: refOf(route) } : null; return f && { ...f, seed }; },
+  fieldFor: (route, riders, seed) => { const f = riders ? together.h.raceField(route, riders) : canRace(route) ? { n: FIELD.N, ...lieOn(route) } : null; return f && { ...f, seed }; },
   ride: (route, at) => { if (!ride) return; if (at) together.h.rideRoute(route, at); else { closeReplay(); closeOver(); teleportToRoute(route); } },
 });
 // another rider on the trail when nobody else is there (src/locals.js), where they are now, and what is heard of them

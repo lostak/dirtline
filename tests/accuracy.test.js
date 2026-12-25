@@ -45,7 +45,9 @@ test('daily trail: only named descents ≥ 600 m long and ≥ 60 m drop; the lon
   assert.equal(dailyRoute('2026-12-18', routes).len, 1400);
   for (let i = 0; i < 60; i++) assert.ok(['A-Line', 'Crank It Up', 'Dirt Merchant'].includes(dailyRoute('d' + i, routes).name));
   assert.equal(dailyRoute('2026-12-18', [R('Edge', 600, 60)]).name, 'Edge', 'boundaries are inclusive');
-  assert.equal(dailyRoute('2026-12-18', [R('Edge', 599, 60), R('Edge2', 600, 59)]), null);
+  assert.equal(dailyRoute('2026-12-18', [R('Edge', 599, 60), R('Edge2', 600, 59)]).name, 'Edge2', 'no such descent: the best there is');
+  assert.equal(dailyRoute('2026-12-18', [R('Edge', 599, 60), R('Edge', 600, 60), R('Low', 900, 59)]).name, 'Edge', 'never while there is one');
+  assert.equal(dailyRoute('2026-12-18', [R('Edge', 249, 60), R('Edge2', 600, 11.9)]), null);
 });
 
 test('daily day key is the UTC date; the countdown hits 0 exactly at UTC midnight', () => {

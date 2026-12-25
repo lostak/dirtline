@@ -229,3 +229,14 @@ test('two houses in one place: the same one twice is left out, a tower stays wit
   assert.ok(!out.find((b) => b.id === 1).deck); const low = at(8, 100, 0, 14, 12, 7), block = at(9, 102, 0, 9, 11, 16), two = untangle([low, block]), base = two.find((b) => b.id === 8); assert.ok(base.deck && !two.find((b) => b.id === 9).deck && !low.deck);
   const roofed = (b) => { const M = mesh(); return buildingMesh({ ...b }, 0, M); }; assert.equal(roofed(base), 'flat'); assert.notEqual(roofed(low), 'flat');
 });
+
+test('no wall comes through the roof, and no gable leaves a gap, where a house on the map is not quite square', () => {
+  const skew = [[[0, 0], [12, 0.35], [12, 9], [0, 8.7]], [[0, 0], [6, -0.3], [12, 0], [12, 9], [0, 9]], [[0, 0], [14, 0.2], [14, 6], [6.2, 6], [6, 14], [0, 13.8]]]; let slopes = 0, was = 0;
+  for (const place of [ALPS, WEST]) for (const outer of skew) for (let id = 1; id < 24; id++) {
+    const b = house({ outer, h: 6, id }), M = mesh(); buildingMesh(b, 0, M, place); if (!b.wings || b.roof === 'flat') continue; const p = b.style.pitch, O = b.style.eave, at = (x, z) => { let y = -Infinity; for (const g of b.wings) { const X = x - g.c[0], Z = z - g.c[1], a = Math.abs(X * g.u[0] + Z * g.u[1]), w = Math.abs(X * g.v[0] + Z * g.v[1]), over = b.roof === 'gable' ? a <= g.hl + O * 0.8 : a <= g.hl + O; if (over && w <= g.hw + O) y = Math.max(y, b.top + (b.roof === 'gable' ? g.hw - w : Math.min(g.hw - w, g.hl - a)) * p); } return y; };
+    slopes++; outer.forEach(([x, z], i) => { const [X, Z] = outer[(i + 1) % outer.length]; for (let k = 0; k <= 10; k++) { const qx = x + (X - x) * k / 10, qz = z + (Z - z) * k / 10; if (at(qx, qz) < b.top - 0.02) was++; } });
+    for (let i = 0; i < M.pos.length; i += 9) { const T = [0, 3, 6].map((k) => M.pos.slice(i + k, i + k + 3)), e = T[1].map((v, k) => v - T[0][k]), f = T[2].map((v, k) => v - T[0][k]); if (Math.abs(e[2] * f[0] - e[0] * f[2]) > 1e-4) continue;   // (upright ones: the walls)
+      for (const [a, c] of [[0, 1], [1, 2], [2, 0]]) for (let k = 0; k <= 4; k++) { const q = T[a].map((v, j) => v + (T[c][j] - v) * k / 4), y = at(q[0], q[2]); assert.ok(q[1] <= y + 0.004, `${b.roof} ${id}: a wall ${(q[1] - y).toFixed(3)} m over the roof`); } }
+  }
+  assert.ok(slopes > 60 && was > 100, `${slopes} roofs, ${was} spots where a wall as high as before came through`);
+});

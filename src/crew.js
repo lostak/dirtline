@@ -5,6 +5,7 @@
 import { MeshTransport, linkTone, linkLabel } from './net/mesh.js';
 import { BIKE, Game, cleanGame } from './bikegame.js';
 import { cleanEnduro } from './enduro.js';
+import { LIE } from './runs.js';
 import { TRICKS, TrickSession, packTrick, unpackTrick, worthTelling, trickWords } from './tricks.js';
 
 export const SEND_HZ = 6;            // while moving with someone close enough to draw you (free realtime quota: keep it lean)
@@ -711,10 +712,12 @@ export function timeAt(hist, at) {
   return a[1] + (b[1] - a[1]) * ((at - a[0]) / ((b[0] - a[0]) || 1));
 }
 
-// The riders a group run brings along, as they come over the wire: how many, the trail's reference time (s), and the number they are drawn from
+// The riders a group run brings along, as they come over the wire: how many, the trail's reference time (s), the number they are drawn from,
+// and how the trail falls (src/runs.js lieOf), so that they go down it alike on a phone that is still loading its land
+const cleanLie = (l) => Array.isArray(l) && l.length >= 1 && l.length <= LIE.MAX && l.every((v) => typeof v === 'number' && Math.abs(v) <= LIE.MOST);
 export function cleanField(f) {
   if (!f || typeof f !== 'object') return null; const n = Math.round(Number(f.n)), ref = Math.round(Number(f.ref) * 100) / 100;
-  return n >= 1 && n <= 8 && ref > 5 && ref < 3600 ? { n, ref, seed: String(f.seed ?? '').slice(0, 24) } : null;
+  return n >= 1 && n <= 8 && ref > 5 && ref < 3600 ? { n, ref, seed: String(f.seed ?? '').slice(0, 24), ...(cleanLie(f.lie) && { lie: f.lie.map(Math.round) }) } : null;
 }
 // how long a call has lain about before it was read, ms: its ride-clock time (c) against the quickest trip of the caller's own positions
 export function layFor(m, p, clock) { const c = Number(m.c), ahead = p && p.interp ? p.interp.ahead : null, lay = Number.isFinite(c) && ahead != null ? clock - c - ahead : 0; return lay > 0 && lay < LAY ? lay : 0; }
