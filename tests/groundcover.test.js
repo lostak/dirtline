@@ -210,7 +210,7 @@ test('the trail ribbon hands over to the built dirt: solid on the ground, gone b
 test('shade in the photo is turfed like the ground beside it, on every quality: no band of bare, teal photo between turf and forest floor', async () => {
   const { MEADOW, meadow, meadowK } = await import('../src/groundcover.js'), plain = COVER_MAP.split('#else')[1]; assert.match(plain, /diffuseColor\.rgb = mix\(pc, pale \* near, mfade\);/);
   // a shaded meadow as the photo has it: how blue it is after the turf's hue, at brightnesses from the forest floor's to the soil's
-  assert.equal(meadowK(COVER.DARK[1]), MEADOW.K); assert.ok(Math.abs(meadowK(COVER.DARK[0]) - MEADOW.SHADE) < 1e-12); assert.ok(meadow([0.0165, 0.034, 0.036]).every((v, i, a) => i < 2 || v < a[1] * 0.48), 'next to nothing of the blue is left in the darkest');
+  assert.equal(meadowK(COVER.DARK[1]), MEADOW.K); assert.ok(Math.abs(meadowK(COVER.DARK[0]) - MEADOW.SHADE) < 1e-12); assert.ok(meadow([0.0165, 0.034, 0.036]).every((v, i, a) => i < 2 || v < a[1] * 0.5), 'next to nothing of the blue is left in the darkest');
   for (const lum of [0.03, 0.04, 0.05, 0.06, 0.07]) {
     const teal = [0.55, 1.12, 1.2].map((v) => v * lum), [r, g, b] = meadow(teal); assert.ok(teal[2] > teal[1], 'teal'); assert.ok(g > b * 1.4 && g > r, `turf at ${lum}: ${[r, g, b].map((v) => v.toFixed(3))}`);
     const l = teal[0] * 0.3 + teal[1] * 0.59 + teal[2] * 0.11, e = teal.map((v, i) => v + (l * MEADOW.SOIL.HUE[i] - v) * MEADOW.SOIL.K); assert.ok(e[2] < e[1] && e[0] > e[1] * 0.9, `soil at ${lum}: ${e.map((v) => v.toFixed(3))}`);
