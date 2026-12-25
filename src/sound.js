@@ -60,6 +60,9 @@ export const FRIENDS = { MAX: 2, REF: 5, FAR: 60, TYRE: 0.42, HUB: 0.05, COAST: 
 export const friendGain = (d) => (d >= FRIENDS.FAR ? 0 : Math.min(1, FRIENDS.REF / Math.max(1, d)) * Math.min(1, (FRIENDS.FAR - d) / 20));
 export const friendTyre = (r) => (r.air || r.crashed ? 0 : Math.min(1, (r.speed || 0) / 12 + Math.min(1, r.skid || 0) * 0.5) * FRIENDS.TYRE * friendGain(r.d));
 export const friendHub = (r) => (r.crashed || !(r.speed > FRIENDS.COAST) ? 0 : FRIENDS.HUB * friendGain(r.d));
+// a car going by: tyres by its speed, an engine you hear only close up
+export const CARS_HEARD = { FAR: 90, REF: 7, ROAD: 0.34, HUM: 0.16 };
+export const carGain = (c) => { if (!c || c.d >= CARS_HEARD.FAR) return { road: 0, hum: 0 }; const k = Math.min(1, CARS_HEARD.REF / Math.max(1, c.d)) * Math.min(1, (CARS_HEARD.FAR - c.d) / 30); return { road: CARS_HEARD.ROAD * k * Math.min(1, c.v / 14), hum: CARS_HEARD.HUM * k * (0.45 + 0.55 * Math.min(1, c.pull || 0)) }; };
 export class Sound {
   constructor() { this.ctx = null; this.on = true; this.level = 0.9; this.asleep = false; this.tick = 0; this.slapT = 0; this.thunkCool = 0; this.oneShots = 0; this.oneShotT = 0; this.mates = []; }
   // a friend is talking (src/net/voice.js): the ride goes quieter under their voice, and comes back when they stop
@@ -92,7 +95,7 @@ export class Sound {
     this.hub = tone('square', 120, 'highpass', 1800, 0.7);   // ratchet buzz: a square wave's upper harmonics
     this.rain = src(grit, 'bandpass', 3200, 0.35);
     this.boards = tone('sawtooth', 50, 'bandpass', 330, 1.1);   // (a phone's speaker has nothing below 200 Hz: it is heard by its overtones)
-    this.noiseBuf = noise; this.gritBuf = grit; this.mates = []; this.creek = this.chirps = null;
+    this.noiseBuf = noise; this.gritBuf = grit; this.mates = []; this.creek = this.chirps = this.motor = null;
   }
   // one more bike to listen to: tyres and freewheel, placed left or right. Built when somebody first rides near
   mate() {
@@ -115,6 +118,22 @@ export class Sound {
       m.tone.frequency.setTargetAtTime(300 + (r.speed || 0) * 26 + Math.min(1, r.skid || 0) * 900, t, 0.08); m.buzz.frequency.setTargetAtTime(Math.max(BUZZ_HZ, hubRate(r.speed || 0)), t, 0.08);
       this.hold(m.tyre.gain, friendTyre(r)); this.hold(m.hub.gain, friendHub(r));
     }
+  }
+  // The car that goes by nearest to you: its tyres on the road, brighter the faster, and under it the engine. c: { d (m), pan, v (m/s), pull: 0..1 } or null
+  car(c) {
+    if (!this.live() || (!c && !this.motor)) return; const x = this.ctx, t = x.currentTime;
+    if (!this.motor) {
+      const out = x.createStereoPanner ? x.createStereoPanner() : x.createGain(), n = x.createBufferSource(), nf = x.createBiquadFilter(), ng = x.createGain(), o = x.createOscillator(), of = x.createBiquadFilter(), og = x.createGain();
+      n.buffer = this.noiseBuf; n.loop = true; nf.type = 'bandpass'; nf.Q.value = 0.4; ng.gain.value = 0; n.connect(nf).connect(ng).connect(out); n.start(0, 0.5); o.type = 'sawtooth'; o.frequency.value = 45; of.type = 'lowpass'; of.frequency.value = 170; og.gain.value = 0; o.connect(of).connect(og).connect(out); o.start(); out.connect(this.master); this.motor = { out, road: ng, tone: nf, hum: og, engine: o };
+    }
+    const { out, road, tone, hum, engine } = this.motor, g = carGain(c); if (c) { if (out.pan) out.pan.setTargetAtTime(clamp(c.pan || 0, -1, 1) * 0.85, t, 0.08); tone.frequency.setTargetAtTime(420 + c.v * 38, t, 0.1); engine.frequency.setTargetAtTime(34 + (c.v % 6.5) * 5 + c.v * 1.1, t, 0.12); }
+    this.hold(road.gain, g.road); this.hold(hum.gain, g.hum);
+  }
+  // two notes at once, short: somebody would like to get by
+  hoot(d = 5, pan = 0) {
+    if (!this.shot()) return; const c = this.ctx, t = c.currentTime, g = c.createGain(), p = c.createStereoPanner ? c.createStereoPanner() : c.createGain(), v = 0.13 * Math.min(1, 8 / Math.max(1, d)); if (p.pan) p.pan.value = clamp(pan, -1, 1) * 0.8;
+    g.gain.setValueAtTime(0, t); for (const [a, b] of [[0, 0.13], [0.22, 0.5]]) { g.gain.setTargetAtTime(v, t + a, 0.008); g.gain.setTargetAtTime(0, t + b, 0.02); } g.connect(p).connect(this.master);
+    [415, 523].forEach((f) => { const o = c.createOscillator(), l = c.createBiquadFilter(); o.type = 'square'; o.frequency.value = f; l.type = 'lowpass'; l.frequency.value = 1900; o.connect(l).connect(g); o.start(t); o.stop(t + 0.7); });
   }
   // The creek near you: a murmur (a low band of noise that gurgles) and, where it drops, a brighter rush over it, from its own side.
   // b: { loud, rush, pan } (src/ambience.js) or null. Every frame, like the rest; built when the first one is near
@@ -154,7 +173,7 @@ export class Sound {
     p.setTargetAtTime(val, t, 0.08);
     p.setTargetAtTime(0, t + LEASE, 0.06);               // dead man's switch, run by the audio thread
   }
-  idle() { if (!this.ctx) return; for (const k of LOOPS) this.hold(this[k].g.gain, 0); for (const m of this.mates) { this.hold(m.tyre.gain, 0); this.hold(m.hub.gain, 0); } if (this.creek) { this.hold(this.creek.low.g.gain, 0); this.hold(this.creek.high.g.gain, 0); } if (this.chirps) this.hold(this.chirps.gain, 0); }
+  idle() { if (!this.ctx) return; for (const k of LOOPS) this.hold(this[k].g.gain, 0); for (const m of this.mates) { this.hold(m.tyre.gain, 0); this.hold(m.hub.gain, 0); } if (this.creek) { this.hold(this.creek.low.g.gain, 0); this.hold(this.creek.high.g.gain, 0); } if (this.chirps) this.hold(this.chirps.gain, 0); if (this.motor) { this.hold(this.motor.road.gain, 0); this.hold(this.motor.hum.gain, 0); } }
 
   // ---- page lifecycle ----
   suspend() { const c = this.ctx; if (c && c.state === 'running' && c.suspend) c.suspend().catch(() => {}); }
@@ -163,7 +182,7 @@ export class Sound {
   rouse() { this.asleep = false; this.resumeCtx(); }
   shut() {
     this.asleep = true; this.idle();
-    const c = this.ctx; this.ctx = null; this.master = null; this.mates = []; this.creek = this.chirps = null;
+    const c = this.ctx; this.ctx = null; this.master = null; this.mates = []; this.creek = this.chirps = this.motor = null;
     if (c && c.state !== 'closed' && c.close) c.close().catch(() => {});
   }
   bindPage(win = window, doc = win.document) {

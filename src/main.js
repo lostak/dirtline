@@ -1598,6 +1598,9 @@ function blendOut() {
   blended = false;
   bike.p.x = realS.x; bike.p.y = realS.y; bike.p.z = realS.z; bike.yaw = realS.yaw; bike.pitch = realS.pitch; bike.lean = realS.lean; bike.wheel = realS.wheel; bike.up = realS.up;
 }
+// everybody a car has to stop for, and the time since the last frame also while the ride stands still
+let roadT = 0; const realDt = (now) => { const d = roadT ? Math.min(0.25, Math.max(0, (now - roadT) / 1000)) : 0; roadT = now; return d; };
+const onRoad = (at) => { const a = replay || ride.lift ? [] : [{ x: bike.p.x, z: bike.p.z, vx: bike.v.x, vz: bike.v.z, me: true }]; for (const r of together.local) if (!r.s.lift) a.push({ x: r.x, z: r.z, vx: 0, vz: 0 }); for (const p of passers) a.push({ x: p.x, z: p.z }); return a; };
 let photoFrame = false;   // the frame after a photo carries the photo's own (2x) render: not a slow GPU
 let brook = null, brookT = 0;   // the creek you hear (src/ambience.js), looked for a few times a second
 function frameBody(now, ms, dt) {
@@ -1648,6 +1651,7 @@ function frameBody(now, ms, dt) {
   if (!replay && !ride.lift && !ride.hold) blendIn(acc / DT);
   const at = replay ? replay.f : bike.p;
   world.update(at.x, at.z);
+  if (world.street) world.street.drive(realDt(now), Date.now() / 1000, at.x, at.z, onRoad(at));   // (they go on behind an open panel, as your friends see them)
   tshade.on = !!Q.shade; tshade.update(world, at.x, at.z, S.sunDir);   // mountains' shadows over the land
   if (settings.light === 'live' && ride && !ride.place.daily && Date.now() - live.at > LIVE.REFRESH) setLight(ride.place);   // the sun moves on
   treeShade.on = !!Q.shade; treeShade.update(world, at.x, at.z, S.sunDir, QN); houseShade.on = treeShade.on; houseShade.update(world, at.x, at.z, S.sunDir);   // trees' shadows and the forest's shade
@@ -1684,6 +1688,7 @@ function frameBody(now, ms, dt) {
   heardNow = false;
   if (replay) replayFrame(dt, now);
   else riderFrame(dt, now, still);
+  { const T = world.street && world.street.traffic, e = S.camera.matrixWorld.elements, c = S.camera.position, pan = (o) => { const dx = o.x - c.x, dz = o.z - c.z; return (dx * e[0] + dz * e[2]) / (Math.hypot(dx, dz) || 1); }; let n = null, d = Infinity; if (T && !still && !replay) for (const o of T.cars) { const v = Math.hypot(o.x - at.x, o.z - at.z); if (v < d) { d = v; n = o; } } sound.car(n && d < 90 ? { d: Math.max(1, d - 2), pan: pan(n), v: n.v || 0, pull: n.rate < 1 && !n.braking ? 1 : 0.3 } : null); if (n && T.hoot) sound.hoot(Math.hypot(T.hoot.x - at.x, T.hoot.z - at.z), pan(T.hoot)); }
   if (!heardNow) sound.friends(passerHeard);   // (nobody online: src/together.js has nothing to say)
   // branches between the camera and who it follows dissolve (src/foliage.js)
   { const w = replay ? null : together.watchTarget(), p = w ? w.p : replay ? replay.f : bike.p; seeAt.set(p.x, p.y + 0.9, p.z); setSee(S.camera.position, seeAt); }

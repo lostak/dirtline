@@ -72,7 +72,7 @@ test('its gravel: under the roads of the map, kept when the map comes again, and
 
 test('the riders there stand where the base put them; you are told what you hit', () => {
   const land = { has: () => true, canopy: () => 0, shut: () => true, trunk: () => true, edge: () => 0, road: () => true }; assert.equal(roomFor({ x: 0, z: 0, base: true }, land, () => 1), true); assert.equal(roomFor({ x: 0, z: 0 }, land, () => 1), false); assert.equal(roomFor({ x: 0, z: 0, base: true }, { ...land, canopy: () => undefined }, () => 1), undefined);
-  for (const [hit, say] of [['a picnic table', 'Hit a picnic table'], [true, 'Hit a tree'], ['wall', 'Hit a wall'], ['car', 'Hit a parked car']]) {
+  for (const [hit, say] of [['a picnic table', 'Hit a picnic table'], [true, 'Hit a tree'], ['wall', 'Hit a wall'], ['car', 'Hit a parked car'], ['pole', 'Hit a pole']]) {
     const w = { height: () => 0, normal: () => ({ x: 0, y: 1, z: 0 }), surface: () => ({ grip: 1, roll: 0.01, onTrail: false, dir: null, dist: 9 }), treeHit: () => hit }, b = newBike(0, 0, 0, 0); const ev = step(w, b, { throttle: 0, brake: 0, steer: 0, lean: 0 }, 1 / 60); assert.ok(b.crashed, say); assert.ok(JSON.stringify([ev, b]).includes(say), say);
   }
 });

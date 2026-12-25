@@ -9,6 +9,8 @@ import { ROAD } from './roads.js';
 import { lot } from './house-style.js';
 import { CARS, carShape, carBlock, bikesShape, softGeometry } from './cars.js';
 import { Shape, carrierMaterial } from './lifts.js';
+import { Traffic, lightsGeometry, lightsMaterial } from './traffic.js';
+import { POLES, planPoles, poleShape, joinPoles, dropAt, hooks, Wires } from './poles.js';
 
 export const STREET = {
   PLAN: 640,                         // m: roads this near are planned
@@ -21,11 +23,12 @@ export const STREET = {
 const COLOURS = ['#e4e4e0', '#d9dad8', '#24272a', '#1d1f22', '#5b6066', '#868c91', '#a9aeb2', '#2f4a63', '#1f3a5a', '#7a2320', '#8f2f26', '#3d4a3a', '#6b6048', '#b5a88c', '#c56a2a', '#3f6f7a'];
 const BIKES = ['#d8662a', '#2a8f7a', '#c9c02f', '#8a2f8a', '#2f6fd8', '#d83a3a'];
 const seedOf = (x, z) => (Math.round(x * 4) * 73856093 ^ Math.round(z * 4) * 19349663) | 0;
-// one car: where, and which. region: 'west' and the like (src/house-style.js): pickups stand in America, vans anywhere
-function car(x, z, yaw, region) {
-  const s = seedOf(x, z), r = lot(s, 1), us = region === 'west' || region === 'east' || region === 'desert', kind = r < (us ? 0.22 : 0.5) ? 'hatch' : r < (us ? 0.6 : 0.82) ? 'wagon' : r < (us ? 0.9 : 0.85) ? 'pickup' : 'van';
-  return { x, z, yaw, kind, tint: kind === 'van' && lot(s, 2) < 0.6 ? COLOURS[0] : COLOURS[Math.floor(lot(s, 3) * COLOURS.length)], bikes: CARS[kind].bikes && lot(s, 4) < 0.45 ? BIKES[Math.floor(lot(s, 5) * BIKES.length)] : null };
+// which car, its paint and the bikes on it, by a number. region: 'west' and the like (src/house-style.js): pickups stand in America, vans anywhere
+function carLook(s, region) {
+  const r = lot(s, 1), us = region === 'west' || region === 'east' || region === 'desert', kind = r < (us ? 0.22 : 0.5) ? 'hatch' : r < (us ? 0.6 : 0.82) ? 'wagon' : r < (us ? 0.9 : 0.85) ? 'pickup' : 'van';
+  return { kind, tint: kind === 'van' && lot(s, 2) < 0.6 ? COLOURS[0] : COLOURS[Math.floor(lot(s, 3) * COLOURS.length)], bikes: CARS[kind].bikes && lot(s, 4) < 0.45 ? BIKES[Math.floor(lot(s, 5) * BIKES.length)] : null };
 }
+const car = (x, z, yaw, region) => ({ x, z, yaw, ...carLook(seedOf(x, z), region) });
 // What stands along one road r (a piece as layRoads makes them) -> { cars, lamps: [{ x, z, dx, dz: towards the road }] }.
 // at: { yard(x, z) -> 0..2 (Buildings.yard), free(x, z, r, road) -> is there room for something r m round, off other roads, houses and trails }
 export function planStreet(r, at, region = 'west') {
@@ -45,7 +48,7 @@ export function planStreet(r, at, region = 'west') {
     // a drive that ends at a house: a car stands at its end
     for (const e of [0, 1]) { if (len < 9 || (e ? r.post : r.pre)) continue; const p = on(e ? len - 0.4 : 0.4, 0); if (at.yard(p.x, p.z) < 2 || !at.free(p.x, p.z, 1.2, r, (r.s0 || 0) + (e ? len : 0))) continue; const o = on(e ? len - 2.6 : 2.6, 0), q = seedOf(o.x, o.z), s = lot(q, 16) < 0.7 === !!e ? 1 : -1; if (lot(q, 17) < STREET.DRIVE && at.free(o.x, o.z, 1.6, r, (r.s0 || 0) + (e ? len : 0))) cars.push(car(o.x, o.z, yaw(o.dx * s, o.dz * s), region)); }
   } else if ((r.cls === 'minor' || r.cls === 'tertiary') && r.w >= 5) {
-    const [step, share] = STREET.KERB; for (let s = 9; s < len - 9; s += step) for (const sd of [1, -1]) { const o = on(s, sd * (r.w / 2 - 0.95)), q = seedOf(o.x, o.z); if (lot(q, 18) > share || at.yard(o.x, o.z) < 2 || !at.free(o.x, o.z, 2.2, r, (r.s0 || 0) + s)) continue; const c = car(o.x, o.z, yaw(o.dx * sd, o.dz * sd), region); cars.push(c); }
+    const [step, share] = STREET.KERB, last = [-99, -99]; for (let s = 9; s < len - 9; s += step) for (const sd of [1, -1]) { if (s - last[sd > 0 ? 1 : 0] < 13) continue; const o = on(s, sd * (r.w / 2 - 0.95)), q = seedOf(o.x, o.z); if (lot(q, 18) > share || at.yard(o.x, o.z) < 2 || !at.free(o.x, o.z, 2.2, r, (r.s0 || 0) + s)) continue; const c = car(o.x, o.z, yaw(o.dx * sd * (at.left ? -1 : 1), o.dz * sd * (at.left ? -1 : 1)), region); last[sd > 0 ? 0 : 1] = s; cars.push(c); }
   }
   if (!r.lot && r.cls !== 'service' && r.cls !== 'motorway' && !(r.cls === 'trunk')) {
     const { EVERY } = STREET.LAMP, s0 = r.s0 || 0, sd = lot(r.id | 0, 19) < 0.5 ? 1 : -1;
@@ -85,17 +88,23 @@ function underMaterial() {
 const CELL = 8, ck = (a, b) => a * 73856093 ^ b * 19349663;
 export class Street {
   // o: { ground(x, z) -> m or null, at(x, z, skip) -> another road there, roads: Roads, free(x, z, r): no house, trail, lift or water, yard(x, z), region }
-  constructor(root, o) { this.root = root; this.o = o; this.sets = new Map(); this.q = 'low'; this.reset(); }
+  constructor(root, o) { this.root = root; this.o = o; this.sets = new Map(); this.q = 'low'; this.wires = new Wires(root); this.traffic = new Traffic({ roads: o.roads, ground: o.ground, yard: o.yard, left: o.left, look: (s) => carLook(s, o.region), parked: (x, z, r) => this.parked(x, z, r) }); this.reset(); }
   setQuality(name) { this.q = STREET.NEAR[name] ? name : 'low'; this.last = null; }
-  reset() { this.plans = new Map(); this.grid = new Map(); this.last = null; for (const s of this.sets.values()) { s.im.count = 0; s.im.visible = false; } }
+  reset() { this.plans = new Map(); this.grid = new Map(); this.poles = new Map(); this.posts = new Map(); this.wires.begin(); this.wires.end(); this.traffic.reset(); this.last = null; for (const s of this.sets.values()) { s.im.count = 0; s.im.visible = false; } }
   // room for a car at (x, z) that no other has taken
   taken(x, z, r) { const i = Math.floor(x / CELL), j = Math.floor(z / CELL); for (let a = i - 1; a <= i + 1; a++) for (let b = j - 1; b <= j + 1; b++) for (const c of this.grid.get(ck(a, b)) || []) if (Math.hypot(c.x - x, c.z - z) < r) return true; return false; }
   // the plan of road piece r; null while its ground is not in
   plan(r) {
     const o = this.o, G = o.ground, m = r.pts[r.pts.length >> 1]; if (G(...r.pts[0]) == null || G(...m) == null || G(...r.pts[r.pts.length - 1]) == null) return null;
-    const free = (x, z, w, road, s) => { const n = o.other(x, z, road, w, s); return !n && o.free(x, z, w); }, p = planStreet(r, { yard: o.yard, free }, o.region), keep = [];
+    const free = (x, z, w, road, s) => { const n = o.other(x, z, road, w, s); return !n && o.free(x, z, w); }, p = planStreet(r, { yard: o.yard, free, left: o.left }, o.region), keep = [];
+    // (all of its ground first: half a plan would leave cars behind that the next try finds in its way)
+    for (const c of p.cars) { const C = CARS[c.kind], a = Math.sin(c.yaw), b = Math.cos(c.yaw); for (const [u, v] of [[C.L * 0.3, 0], [-C.L * 0.3, 0], [0, C.W / 2], [0, -C.W / 2]]) if (G(c.x + a * u + b * v, c.z + b * u - a * v) == null) return null; }
+    const poles = []; for (const l of planPoles(r, { yard: o.yard, town: o.town, free }, o.region)) {
+      l.y = G(l.x, l.z); if (l.y == null) return null; poles.push(l);
+      l.m = new THREE.Matrix4().makeBasis(new THREE.Vector3(-l.dz, 0, l.dx), new THREE.Vector3(0, 1, 0), new THREE.Vector3(-l.dx, 0, -l.dz)).setPosition(l.x, l.y, l.z); l.age = new THREE.Color().setScalar(0.72 + 0.4 * lot((r.id | 0) + l.k * 13, 83));
+    }
     for (const c of p.cars) {
-      const C = CARS[c.kind], sx = Math.sin(c.yaw), cz = Math.cos(c.yaw), h = (a, b) => G(c.x + sx * a + cz * b, c.z + cz * a - sx * b), f = h(C.L * 0.3, 0), b = h(-C.L * 0.3, 0), l = h(0, C.W / 2), q = h(0, -C.W / 2); if (f == null || b == null || l == null || q == null) return null;
+      const C = CARS[c.kind], sx = Math.sin(c.yaw), cz = Math.cos(c.yaw), h = (a, b) => G(c.x + sx * a + cz * b, c.z + cz * a - sx * b), f = h(C.L * 0.3, 0), b = h(-C.L * 0.3, 0), l = h(0, C.W / 2), q = h(0, -C.W / 2);
       const s = (f - b) / (C.L * 0.6), t = (l - q) / C.W; if (Math.abs(s) > STREET.SLOPE || Math.abs(t) > STREET.SLOPE || this.taken(c.x, c.z, r.lot ? 2.1 : 5.2)) continue;
       // stands on its wheels: forwards F, to its left side X, up U
       const F = new THREE.Vector3(sx, s, cz).normalize(), X = new THREE.Vector3(cz, t, -sx), U = new THREE.Vector3().crossVectors(F, X).normalize(); X.crossVectors(U, F);
@@ -103,14 +112,18 @@ export class Street {
       const k = ck(Math.floor(c.x / CELL), Math.floor(c.z / CELL)); let a = this.grid.get(k); if (!a) this.grid.set(k, (a = [])); a.push(c);
     }
     for (const l of p.lamps) { const y = G(l.x, l.z); l.y = y; const g = G(l.x + l.dx * 1.4, l.z + l.dz * 1.4), a = [G(l.x + 2, l.z), G(l.x - 2, l.z), G(l.x, l.z + 2), G(l.x, l.z - 2)]; if (y == null || g == null || a.some((v) => v == null)) { l.y = null; continue; } l.m = new THREE.Matrix4().makeBasis(new THREE.Vector3(l.dz, 0, -l.dx), new THREE.Vector3(0, 1, 0), new THREE.Vector3(l.dx, 0, l.dz)).setPosition(l.x, y, l.z); l.head = new THREE.Matrix4().makeTranslation(l.x + l.dx * (STREET.LAMP.ARM + 0.14), y + STREET.LAMP.H + 0.06, l.z + l.dz * (STREET.LAMP.ARM + 0.14)); const R = 7.5; l.pool = new THREE.Matrix4().set(R, 0, 0, l.x + l.dx * 1.4, R * (a[0] - a[1]) / 4, 1, R * (a[2] - a[3]) / 4, g + 0.16, 0, 0, R, l.z + l.dz * 1.4, 0, 0, 0, 1); }
-    return { cars: keep, lamps: p.lamps.filter((l) => l.y != null) };
+    for (const l of poles) this.poles.set(`${l.id}:${l.k}`, l);
+    const lamps = p.lamps.filter((l) => l.y != null); for (const [L, r, tall] of [[poles, 0.15, POLES.H], [lamps, 0.08, STREET.LAMP.H]]) for (const l of L) { const k = ck(Math.floor(l.x / CELL), Math.floor(l.z / CELL)); let a = this.posts.get(k); if (!a) this.posts.set(k, (a = [])); a.push({ x: l.x, y: l.y, z: l.z, r, tall }); }
+    return { cars: keep, lamps, poles };
   }
   set(name) {
     let s = this.sets.get(name); if (s) return s; const [k, how] = name.split(' '); let geo, mat;
-    if (k === 'under') { geo = new THREE.PlaneGeometry(2.8, 5.6); mat = this.underMat ||= underMaterial(); mat.side = THREE.DoubleSide; }
+    if (k === 'lights') { geo = lightsGeometry(); mat = this.beamMat ||= lightsMaterial(windowLight); }
+    else if (k === 'under') { geo = new THREE.PlaneGeometry(2.8, 5.6); mat = this.underMat ||= underMaterial(); mat.side = THREE.DoubleSide; }
+    else if (k === 'pole') { geo = poleShape(how === 'can', how === 'far').geometry(); mat = this.lampMat ||= wettenAs(carrierMaterial(false), 'roof'); }
     else if (k === 'lamp') { geo = how ? new THREE.CircleGeometry(1, how === 'pool' ? 20 : 12) : lampShape().geometry(); mat = how ? (this[how + 'Mat'] ||= lightMaterial(how === 'pool')) : (this.lampMat ||= wettenAs(carrierMaterial(false), 'roof')); }
     else { geo = softGeometry(how === 'bikes' ? bikesShape(k) : how === 'block' ? carBlock(k) : carShape(k, how === 'far')); mat = this.carMat ||= carMaterial(); }
-    s = { geo, mat, im: null, cap: 0, n: 0, tint: k !== 'under' && !(k === 'lamp' && how), near: !how || how === 'bikes', order: k === 'under' ? 1.89 : how === 'pool' ? 1.96 : how === 'glow' ? 2.6 : 0 }; this.sets.set(name, s); this.grow(s, 16); return s;
+    s = { geo, mat, im: null, cap: 0, n: 0, mv: 0, tint: k !== 'under' && k !== 'lights' && !(k === 'lamp' && how), near: !how || how === 'bikes' || how === 'can', order: k === 'under' ? 1.89 : how === 'pool' ? 1.96 : how === 'glow' || k === 'lights' ? 2.6 : 0 }; this.sets.set(name, s); this.grow(s, 16); return s;
   }
   grow(s, cap) {
     const old = s.im, im = new THREE.InstancedMesh(s.geo, s.mat, cap); im.frustumCulled = false; im.name = 'street'; im.renderOrder = s.order; im.castShadow = im.receiveShadow = s.tint && s.near; if (s.tint) im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
@@ -123,7 +136,7 @@ export class Street {
     if (!this.near || this.of !== L || Math.hypot(this.near.x - x, this.near.z - z) > 60) {
       if (this.of !== L) this.reset(); this.of = L; const a = []; for (const r of L) { if (r.yard) continue; const m = r.pts[r.pts.length >> 1], d = Math.hypot(m[0] - x, m[1] - z); if (d < STREET.PLAN + ROAD.PIECE / 2) a.push([d, r]); } a.sort((p, q) => p[0] - q[0]); this.near = { x, z, a: a.map((p) => p[1]), i: 0 };
     }
-    const n = this.near; while (n.i < n.a.length && performance.now() - t0 < budget) { const r = n.a[n.i++]; if (this.plans.has(r)) continue; const p = this.plan(r); if (p) { this.plans.set(r, p); if (p.cars.length || p.lamps.length) fresh = true; } }
+    const n = this.near; while (n.i < n.a.length && performance.now() - t0 < budget) { const r = n.a[n.i++]; if (this.plans.has(r)) continue; const p = this.plan(r); if (p) { this.plans.set(r, p); if (p.cars.length || p.lamps.length || p.poles.length) fresh = true; } }
     if (n.i >= n.a.length && !(this.wait > 0)) { this.wait = 90; if (n.a.some((r) => !this.plans.has(r))) n.i = 0; } else if (n.i >= n.a.length) this.wait--;   // (ground still coming in: asked again a little later)
     if (this.last && !fresh && lit === this.lit && Math.hypot(this.last.x - x, this.last.z - z) < STREET.MOVE || fresh && this.last && n.i < n.a.length && (this.hold = (this.hold || 0) + 1) % 20) return;
     this.last = { x, z }; this.lit = lit; for (const s of this.sets.values()) s.n = 0; const near = STREET.NEAR[this.q], far = STREET.FAR[this.q], white = new THREE.Color(1, 1, 1);
@@ -132,8 +145,38 @@ export class Street {
       for (const c of p.cars) { const d = Math.hypot(c.x - x, c.z - z); if (d > far) continue; this.put(d < near ? c.kind : c.kind + (d < near * STREET.BLOCK ? ' far' : ' block'), c.m, c.color); if (d < 180) this.put('under', c.m); if (c.bike && d < near) this.put(c.kind + ' bikes', c.m, c.bike); }
       for (const l of p.lamps) { const d = Math.hypot(l.x - x, l.z - z); if (d > STREET.LAMPS) continue; this.put('lamp', l.m, white); if (lit) { this.put('lamp glow', l.head); if (d < STREET.POOLS) this.put('lamp pool', l.pool); } }
     }
+    this.hang(x, z, n.a, white);
     for (const s of this.sets.values()) { s.im.count = s.n; s.im.visible = s.n > 0; if (s.n) { s.im.instanceMatrix.needsUpdate = true; if (s.tint) s.im.instanceColor.needsUpdate = true; } }
   }
+  // the poles near you, the wires from each to the next, and one to the house it stands by
+  hang(x, z, near, white) {
+    const R = POLES.R[this.q], W = POLES.WIRES[this.q], of = (id, k) => this.poles.get(`${id}:${k}`), inside = this.o.inside || (() => false); let look = 6; this.wires.begin();   // (houses are looked for from a few poles at a time)
+    for (const r of near) { const p = this.plans.get(r); if (!p) continue; for (const l of p.poles) {
+      const d = Math.hypot(l.x - x, l.z - z); if (d > R) continue; this.put(d < POLES.NEAR[this.q] ? (l.can ? 'pole can' : 'pole') : 'pole far', l.m, l.age); if (d > W) continue;
+      const q = (l.next ||= joinPoles(l, of, inside)); if (q) { const a = hooks(l), b = hooks(q); a.forEach((h, i) => this.wires.put(h, b[i])); }
+      if (l.wall === undefined && this.o.house && look-- > 0) l.wall = dropAt(l, this.o.house);
+      if (l.wall && !l.drop && l.wall.b.top != null) l.drop = [l.wall.x, Math.min(l.wall.b.top - 0.35, l.y + POLES.LOW - 0.2), l.wall.z];
+      if (l.drop) this.wires.put(hooks(l)[3], l.drop);
+    } }
+    this.wires.end(); if (look < 0) this.last = null;   // the rest with the next frame
+  }
+  // the pole or lamp post within r of (x, y, z), or null
+  post(x, y, z, r = 0.38) {
+    const i = Math.floor(x / CELL), j = Math.floor(z / CELL); for (let a = i - 1; a <= i + 1; a++) for (let b = j - 1; b <= j + 1; b++) for (const c of this.posts.get(ck(a, b)) || []) if (Math.hypot(x - c.x, z - c.z) < r + c.r && y > c.y - 0.5 && y < c.y + c.tall) return c;
+    return null;
+  }
+  // Every frame: the cars on the move, after the parked ones in the same draw calls. t: s on the wall's clock; riders: see Traffic.update
+  drive(dt, t, x, z, riders) {
+    const lit = windowLight.value > 0.02, near = STREET.NEAR[this.q], cars = this.traffic.update(dt, t, x, z, riders, this.q), used = this.used ||= new Set(), was = [...used]; used.clear(); if (!cars.length && !was.length) return;
+    for (const s of this.sets.values()) s.mv = 0;
+    const put = (name, m, c) => { const s = this.set(name), i = s.n + s.mv; if (i >= s.cap) this.grow(s, s.cap * 2); m.toArray(s.im.instanceMatrix.array, i * 16); if (s.tint) c.toArray(s.im.instanceColor.array, i * 3); s.mv++; used.add(s); };
+    for (const c of cars) {
+      c.color ||= new THREE.Color(c.tint); if (c.bikes && !c.bike) c.bike = new THREE.Color(c.bikes); const d = Math.hypot(c.x - x, c.z - z); put(d < near ? c.kind : c.kind + (d < near * STREET.BLOCK ? ' far' : ' block'), c.m, c.color); if (d < 180) put('under', c.m); if (c.bike && d < near * STREET.BLOCK) put(c.kind + ' bikes', c.m, c.bike); if (lit) put('lights', c.m);
+    }
+    for (const s of new Set([...was, ...used])) { s.im.count = s.n + s.mv; s.im.visible = s.im.count > 0; s.im.instanceMatrix.needsUpdate = true; if (s.tint) s.im.instanceColor.needsUpdate = true; }
+  }
+  // the car standing with its middle within r of (x, z), or null
+  parked(x, z, r) { const i = Math.floor(x / CELL), j = Math.floor(z / CELL); for (let a = i - 1; a <= i + 1; a++) for (let b = j - 1; b <= j + 1; b++) for (const c of this.grid.get(ck(a, b)) || []) if (Math.hypot(c.x - x, c.z - z) < r) return c; return null; }
   // does a rider at (x, y, z) run into a parked car? (tall: up to its roof, for the camera's line of sight)
   hit(x, y, z, tall = 0.8) {
     const i = Math.floor(x / CELL), j = Math.floor(z / CELL);
@@ -142,5 +185,5 @@ export class Street {
     }
     return false;
   }
-  dispose() { for (const s of this.sets.values()) { this.root.remove(s.im); s.im.dispose(); s.geo.dispose(); } this.sets.clear(); for (const m of ['carMat', 'lampMat', 'poolMat', 'glowMat', 'underMat']) if (this[m]) this[m].dispose(); }
+  dispose() { this.wires.dispose(); for (const s of this.sets.values()) { this.root.remove(s.im); s.im.dispose(); s.geo.dispose(); } this.sets.clear(); for (const m of ['carMat', 'lampMat', 'poolMat', 'glowMat', 'underMat', 'beamMat']) if (this[m]) this[m].dispose(); }
 }
