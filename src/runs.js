@@ -186,9 +186,10 @@ export function decodeGhost(str) {
 // reference (silver); gold needs tucking, clean lines and no crashes.
 export const MEDAL_PACE = { gold: 1.1, silver: 1.3, bronze: 1.65 };
 export const MEDALS = ['', 'bronze', 'silver', 'gold'];
-export function refTime(pts, heightAt, { step = 5, grip = 1.05, roll = 0.014, CdA = 0.36, mass = 95, power = 330, vmax = 14, corner = 0.6 } = {}) {
-  const S = sampleAlong(pts, step);
-  if (S.length < 3) return 0;
+// How that rider goes, point by point: { at: m along, v: m/s there, t: s from the top to the bottom }
+export function pace(pts, heightAt, { step = 5, grip = 1.05, roll = 0.014, CdA = 0.36, mass = 95, power = 330, vmax = 14, corner = 0.6 } = {}) {
+  const S = sampleAlong(pts, step), at = [0];
+  if (S.length < 3) return { at, v: [0], t: 0 };
   const n = S.length, ds = [], h = S.map((p) => heightAt(p.x, p.z)), cap = new Array(n).fill(Infinity);
   for (let i = 0; i + 1 < n; i++) ds.push(Math.max(0.5, Math.hypot(S[i + 1].x - S[i].x, S[i + 1].z - S[i].z)));
   // corner speed limit from the turn over ~3 samples either side (smooths out map wiggle)
@@ -210,9 +211,10 @@ export function refTime(pts, heightAt, { step = 5, grip = 1.05, roll = 0.014, Cd
   }
   for (let i = n - 2; i >= 0; i--) v[i] = Math.min(v[i], Math.sqrt(v[i + 1] * v[i + 1] + 2 * 0.78 * 9.81 * grip * ds[i]));
   let t = 0;
-  for (let i = 0; i + 1 < n; i++) t += ds[i] / Math.max(1, (v[i] + v[i + 1]) / 2);
-  return t;
+  for (let i = 0; i + 1 < n; i++) { t += ds[i] / Math.max(1, (v[i] + v[i + 1]) / 2); at.push(at[i] + ds[i]); }
+  return { at, v, t };
 }
+export const refTime = (pts, heightAt, how) => pace(pts, heightAt, how).t;
 // Target times for a route (cached on it once its terrain was measured). Rounded to tenths so they read well.
 export function medalTimes(route, heightAt) {
   if (route.medals && route.medals.ok) return route.medals;

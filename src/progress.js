@@ -82,6 +82,10 @@ export const ACH = [
   A('gold10', 'Medals', 'Golden touch', 'Earn gold on 10 trails', 'golds', 10, 800),
   A('daily1', 'Daily', 'Daily rider', 'Finish 3 daily trails', 'daily', 3, 200),
   A('daily2', 'Daily', 'Habit forming', 'Finish 10 daily trails', 'daily', 10, 500),
+  A('race1', 'Racing', 'Mass start', 'Finish a race', 'races', 1, 100),
+  A('race2', 'Racing', 'Podium', 'Finish a race in the top three', 'racePodiums', 1, 200),
+  A('race3', 'Racing', 'First across the line', 'Win a race', 'raceWins', 1, 300),
+  A('race4', 'Racing', 'Race winner', 'Win 10 races', 'raceWins', 10, 800),
   A('crew1', 'Together', 'Riding buddies', 'Ride with another rider nearby for a minute', 'rodeWith', 60, 200, 's'),
   A('group1', 'Together', 'Gate drop', 'Finish a group run', 'groupRuns', 1, 200),
   A('groupwin', 'Together', 'Podium top step', 'Win a group run against at least one rider', 'groupWins', 1, 400),
@@ -95,7 +99,7 @@ export function levelOf(xp) {
   return { level: L, into: xp - levelXp(L), need: levelXp(L + 1) - levelXp(L) };
 }
 
-const STATS = { dist: 0, vert: 0, air: 0, bigAir: 0, topSpeed: 0, runs: 0, perfects: 0, flips: 0, doubleFlips: 0, spins: 0, whips: 0, lifts: 0, expert: 0, cleanRuns: 0, bests: 0, rodeWith: 0, groupRuns: 0, groupWins: 0, cleared: 0, daily: 0 };
+const STATS = { dist: 0, vert: 0, air: 0, bigAir: 0, topSpeed: 0, runs: 0, perfects: 0, flips: 0, doubleFlips: 0, spins: 0, whips: 0, lifts: 0, expert: 0, cleanRuns: 0, bests: 0, rodeWith: 0, groupRuns: 0, groupWins: 0, cleared: 0, daily: 0, races: 0, racePodiums: 0, raceWins: 0 };
 
 // XP from the counts alone (the profile page computes a public rider's level the same way)
 export function xpFrom({ stats = {}, trails = 0, places = 0, medals = {}, unlocked = [] }) {
@@ -274,6 +278,8 @@ export class Progress {
     return this.check();
   }
   together(dt) { this.stats.rodeWith += dt; this.dirty = true; }
+  // a race with a field of riders (src/field.js): your place, of how many
+  raced(place, of) { const s = this.stats; s.races++; if (of > 3 && place <= 3) s.racePodiums++; if (of > 1 && place === 1) s.raceWins++; this.dirty = true; return this.check(); }
   group(won) { this.stats.groupRuns++; if (won) this.stats.groupWins++; this.dirty = true; return this.check(); }
 
   // ---- gear ----

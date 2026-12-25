@@ -267,9 +267,14 @@ try {
   const board = (P) => P.page.evaluate(() => [...document.querySelectorAll('#runRace .rr')].map((r) => r.textContent));
   const [ba, bb] = await Promise.all([board(A), board(B)]);
   console.log('race on A:', ba, 'on B:', bb);
-  assert.equal(ba.length, 2); assert.equal(bb.length, 2);
-  assert.match(ba[0], /^1You/); assert.match(ba[1], /^2Bravo\+\d+\.\d s$/);
-  assert.match(bb[0], /^1Alpha−\d+\.\d s$/); assert.match(bb[1], /^2You2\/2$/);
+  // four riders race with them: the same on both phones, name for name and metre for metre, and friends and riders are placed together
+  assert.match(ba[0], /^1You1\/6$/); assert.match(ba[1], /^2Bravo\+\d+\.\d s$/);
+  assert.match(bb[0], /^1Alpha−\d+\.\d s$/); assert.match(bb[1], /^2You2\/6$/);
+  const fieldOf = (P) => P.page.evaluate(() => { const f = window.__dirtline.field; return { on: f.on, riders: f.list.map(({ who, plan }) => [who.name, who.kit, who.time, [1, 5, 20, 60].map((t) => plan.when(t).s)]), rows: f.list.length }; });
+  const [fa, fb] = await Promise.all([fieldOf(A), fieldOf(B)]);
+  console.log('field on both:', fa.riders.map((r) => `${r[0]} ${r[2].toFixed(2)}`).join(', '));
+  assert.ok(fa.on && fb.on); assert.equal(fa.riders.length, 4);
+  fa.riders.forEach((r, i) => { const q = fb.riders[i]; assert.equal(r[0], q[0]); assert.deepEqual(r[1], q[1]); assert.ok(Math.abs(r[2] - q[2]) < 0.05, 'the same time'); r[3].forEach((x, k) => assert.ok(Math.abs(x - q[3][k]) < 0.5, `${r[0]} at the same place: ${x} vs ${q[3][k]}`)); });
   // 10 vs 7 m/s from the same gate: at B's position (7t) A was there at 0.7t, so A leads B by 0.3t seconds
   const gapB = Number(/−(\d+\.\d)/.exec(bb[0])[1]), want = 0.3 * endB.t;
   assert.ok(Math.abs(gapB - want) < 1.0, `B sees A ${gapB} s ahead, expected about ${want.toFixed(1)}`);
@@ -303,7 +308,9 @@ try {
   await B.page.waitForSelector('#resGroup [data-gr]', { timeout: 10000 });
   const rows = await B.page.evaluate(() => [...document.querySelectorAll('#resGroup li')].map((l) => l.textContent));
   console.log('group result on B:', rows);
-  assert.match(rows[0], /^1Alpha.*Race$/); assert.match(rows[1], /^2You/);
+  const placed = rows.map((r) => /^(\d+)(\D+?)\d+:\d/.exec(r)).map((m) => [+m[1], m[2].trim()]);   // friends, riders and you in one list, in order
+  assert.deepEqual(placed.map((p) => p[0]), placed.map((_, i) => i + 1)); assert.equal(placed.length, 6);
+  const placeOf = (n) => placed.findIndex((p) => p[1] === n); assert.ok(placeOf('Alpha') >= 0 && placeOf('Alpha') < placeOf('You')); assert.match(rows[placeOf('Alpha')], /Race$/); assert.equal(rows.filter((r) => /Race$/.test(r)).length, 1, 'only a friend has a line to race');
   const sentLine = await A.page.evaluate(() => { const d = window.__dirtline, g = d.ride.lastRun.ghost, f = d.ride.frame; return [0, Math.floor(g.length / 8) - 1].map((i) => f.toGeo(g[i * 8], g[i * 8 + 2])); });
   await B.page.click('#resGroup [data-gr]');
   await B.page.waitForFunction(() => { const r = window.__dirtline.ride.run; return r && r.rival && r.state === 'ready'; }, null, { timeout: 20000 });

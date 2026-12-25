@@ -18,6 +18,7 @@ import { Legs, Pedalling, FootDown, lookIn } from './legs.js';
 import { aside, rollTo, ELBOW } from './elbow.js';
 import { Kits } from './kits.js';
 import { BIKE, gameWords, gameNews, letters } from './bikegame.js';
+import { inOrder } from './field.js';
 import { FIND, bearing, outOfView, lost, layOut } from './finder.js';
 
 const $ = (id) => document.getElementById(id);
@@ -143,7 +144,7 @@ export class Together {
     if (this.watch) this.watchTick();
     const fr = ride.frame, g = fr.toGeo(bike.p.x, bike.p.z);
     if (now - this.placeT > 2000) { this.placeT = now; crew.place(g.lat, g.lon).catch(() => {}); }
-    const run = ride.run && ride.run.state === 'running' ? ride.run : null, race = run ? this.raceMe(run) : null;
+    const run = ride.run && ride.run.state === 'running' ? ride.run : null, solo = !(ride.run && ride.run.race), race = run ? this.raceMe(run) : null;
     crew.tick({ lat: g.lat, lon: g.lon, y: bike.p.y, yaw: bike.yaw, speed: ride.still ? 0 : bike.speed, pitch: bike.pitch, lean: bike.lean, crashed: bike.crashed > 0, air: !bike.grounded, lift: !!ride.lift, run: !!run, race, crouch: Math.max(bike.charge || 0, bike.grounded ? 0 : 0.25),
       steer: bike.steer, susp: bike.susp, spin: bike.crashSpin, fwd: this.h.fwdLean ? this.h.fwdLean() : 0, skid: bike.skid });
     // remote riders, nearest first
@@ -209,8 +210,8 @@ export class Together {
     if (this.h.hear) this.h.hear(out.filter((r) => !r.s.away && !r.s.lift).map((r) => ({ id: r.id, d: r.ear, pan: r.pan, speed: r.s.speed, air: r.s.air, crashed: r.s.crashed, skid: r.s.skid })).sort((a, b) => a.d - b.d));
     this.showArrows(this.watch ? [] : lost(out, !!crew.crew, DRAW_M), now);
     // group run countdown banner and the live race order
-    if (crew.group && now - this.listT > 250) { this.listT = now; this.renderBanner(); this.renderRace(run, now); }
-    else if (!crew.group && this.raceShown) this.renderRace(null, now);
+    if (crew.group && now - this.listT > 250) { this.listT = now; this.renderBanner(); if (solo) this.renderRace(run, now); }
+    else if (!crew.group && solo && this.raceShown) this.renderRace(null, now);
   }
   // this rider's own timed run: its tag, progress and clock, logged so others' gaps can be measured
   raceMe(run) {
@@ -219,17 +220,18 @@ export class Together {
     raceLog(this.myRace, race);
     return race;
   }
-  // During a group run you're riding: where everyone is, nearest the finish first, with time gaps.
-  renderRace(run, now) {
+  // During a group run you're riding, or a race (field: src/field.js fieldRows): where everyone is, nearest the finish first, with
+  // time gaps. All the rows, in order
+  renderRace(run, now, field = []) {
     const el = $('runRace'), g = this.crew && this.crew.group;
-    const mine = this.myRace && this.myRace.race, on = !!(run && g && g.joined && g.key === this.h.routeKey(run.route) && mine);
-    if (!on) { if (this.raceShown) { el.classList.add('hide'); el.innerHTML = ''; this.raceShown = false; } return; }
-    const rows = this.crew.race({ at: run.at, t: run.t, hist: mine.hist }, now);
-    if (rows.length < 2) { el.classList.add('hide'); this.raceShown = false; return; }
+    const mine = this.myRace && this.myRace.race, group = !!(run && g && g.joined && g.key === this.h.routeKey(run.route)), on = !!(run && mine && (group || field.length));
+    if (!on) { if (this.raceShown) { el.classList.add('hide'); el.innerHTML = ''; this.raceShown = false; } return []; }
+    const me = { at: run.at, t: run.t, hist: mine.hist }, rows = inOrder([...(group ? this.crew.race(me, now) : [{ id: this.crew ? this.crew.me.id : 'you', name: 'You', you: true, at: me.at, t: me.t, gap: 0 }]), ...field]);
+    if (rows.length < 2) { el.classList.add('hide'); this.raceShown = false; return rows; }
     // you and the riders either side of you; the leader always
     const i = rows.findIndex((r) => r.you), keep = rows.filter((r, k) => k === 0 || Math.abs(k - i) <= 1 || (i === 0 && k <= 2));
     el.innerHTML = keep.map((r) => `<div class="rr${r.you ? ' me' : ''}"><b>${r.place}</b><span>${esc(r.you ? 'You' : r.name)}</span><em>${r.done ? this.h.fmtTime(r.time) : r.you ? `${r.place}/${rows.length}` : r.gap == null ? '' : `${r.gap < 0 ? '−' : '+'}${Math.abs(r.gap).toFixed(1)} s`}</em></div>`).join('');
-    el.classList.remove('hide'); this.raceShown = true;
+    el.classList.remove('hide'); this.raceShown = true; return rows;
   }
   // Dust from other riders, like your own (src/fx.js kick): skids, loose ground, a dry trail at speed, a puff on landing, a burst
   // on a crash. Only close by (< 150 m), where you'd see it.
@@ -515,7 +517,7 @@ export class Together {
   // ---------- group runs ----------
   callGroup() {
     const route = this.h.currentRoute(); if (!route || !this.crew) return;
-    const g = this.crew.callGroup(this.h.routeKey(route), route.name || 'Trail');
+    const g = this.crew.callGroup(this.h.routeKey(route), route.name || 'Trail', undefined, this.h.raceField ? this.h.raceField(route, 1 + this.crew.peers.size) : null);
     if (this.h.isOpen('crew')) this.h.togglePanel('crew');   // out of the way of the countdown (never opens it)
     this.h.rideRoute(route, g.at);
   }
@@ -544,9 +546,10 @@ export class Together {
     const g = this.crew && this.crew.group, r = g && g.results.get(id);
     return r && r.ghost && id !== this.crew.me.id ? { key: g.key, name: r.name, time: r.time, ghost: r.ghost } : null;
   }
-  standingsHtml() {
-    const rows = this.crew ? this.crew.standings() : [];
+  // race: src/main.js raceOrder, everybody in a race with a field of riders
+  standingsHtml(race = null) {
+    const rows = race || (this.crew ? this.crew.standings() : []);
     if (!rows.length) return '';
-    return `<p class="lbh">Group run</p><ol class="lb">${rows.map((r, i) => `<li class="${r.you ? 'me' : ''}"><span class="n">${i + 1}</span><span class="who">${esc(r.you ? 'You' : r.name)}</span><span class="t">${this.h.fmtTime(r.time)}</span>${!r.you && r.ghost ? `<button class="btn sm" data-gr="${esc(r.id)}" title="Ride this trail against ${esc(r.name)}'s line">Race</button>` : ''}</li>`).join('')}</ol>`;
+    return `<p class="lbh">${race ? 'Race' : 'Group run'}</p><ol class="lb">${rows.map((r, i) => `<li class="${r.you ? 'me' : ''}"><span class="n">${i + 1}</span><span class="who">${esc(r.you ? 'You' : r.name)}</span><span class="t">${this.h.fmtTime(r.time)}</span>${!r.you && r.ghost ? `<button class="btn sm" data-gr="${esc(r.id)}" title="Ride this trail against ${esc(r.name)}'s line">Race</button>` : ''}</li>`).join('')}</ol>`;
   }
 }

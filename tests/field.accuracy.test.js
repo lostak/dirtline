@@ -1,0 +1,98 @@
+// The riders you race (src/field.js): they do the times they are on for, ride like people, leave each other and you room, are the same
+// for everybody in a group run, and the order and gaps shown are the true ones.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { FIELD as F, Field, Plan, Racer, canRace, drawField, fieldRows, inOrder, nth } from '../src/field.js';
+import { pace, refTime, MEDAL_PACE } from '../src/runs.js';
+import { lineAt } from '../src/locals.js';
+import { FeatureIndex, planFeatures } from '../src/trails.js';
+import { cleanField, raceLog, timeAt } from '../src/crew.js';
+import { Progress } from '../src/progress.js';
+
+const near = (a, b, e, m) => assert.ok(Math.abs(a - b) <= e, `${m || ''} ${a} vs ${b}`), STEP = 1 / 60;
+const trail = (wind = 1.1, n = 120) => { const pts = []; let x = 0, z = 0; for (let i = 0; i < n; i++) { pts.push({ x, z }); const h = Math.sin(i * 0.35) * wind; x += Math.sin(h) * 7; z -= Math.cos(h) * 7; } return { id: 'q', name: 'Q', kind: 'mtb', gravity: true, diff: 2, width: 1.4, pts, len: (n - 1) * 7 }; };
+const hill = (run, jumps = true) => { const I = new FeatureIndex(jumps ? planFeatures([run]) : []); return (x, z) => 500 + z * 0.14 + I.height(x, z); };
+const field = (run, o = {}) => { const H = hill(run, false), who = drawField({ seed: 'a', ref: refTime(run.pts, H), ...o }), P = pace(run.pts, H); return who.map((w, i) => ({ who: w, plan: new Plan(P, run.len, w, F.GRID[0] + (2 - Math.floor(i / 2)) * F.GRID[1]) })); };
+
+test('who rides: the same field from the same number, times round your best or the medals, nobody faster than a rider can be', () => {
+  const a = drawField({ seed: 'x', ref: 100 }), b = drawField({ seed: 'x', ref: 100 }), c = drawField({ seed: 'y', ref: 100 });
+  assert.deepEqual(a, b); assert.notDeepEqual(a, c); assert.equal(a.length, F.N); assert.equal(new Set(a.map((r) => r.name)).size, F.N);
+  for (let i = 1; i < a.length; i++) assert.ok(a[i].time >= a[i - 1].time);
+  near(a[0].time / 100, MEDAL_PACE.gold, 0.02, 'the winner is a gold rider'); assert.ok(a.at(-1).time > 100 * MEDAL_PACE.bronze * 0.98);
+  const best = drawField({ seed: 'x', ref: 100, best: 150 }); assert.ok(best.filter((r) => r.time < 150).length === 2, 'two quicker than your best, three slower'); assert.ok(best.every((r) => Math.abs(r.time / 150 - 1) < 0.15));
+  for (const n of [1, 3, 8]) { const f = drawField({ seed: 3, n, ref: 100, best: 60 }); assert.equal(f.length, n); assert.ok(f.every((r) => r.time >= 100 * F.FLOOR), 'a best nobody could ride is not chased'); }
+});
+
+test('each crosses the line in just their time, never backwards, no harder on pedals or brakes than a rider can, and stops before the trail ends', () => {
+  const run = trail(1.3, 150);
+  for (const best of [0, 115]) for (const { who, plan } of field(run, { best })) {
+    assert.equal(plan.when(0).s, plan.from); assert.equal(plan.when(plan.wait * 0.9).v, 0); near(plan.when(who.time).s, run.len - F.END, 0.02, 'at the line'); assert.ok(plan.when(who.time - 0.2).s < run.len - F.END);
+    let was = plan.when(0), hard = 0; for (let t = 0; t < who.time + 8; t += 0.05) { const p = plan.when(t); assert.ok(p.s >= was.s - 1e-9 && p.v >= 0 && p.v < 20, `${p.v} m/s`); near(p.s - was.s, (p.v + was.v) / 2 * 0.05, 0.02, 'as far as the speed says'); hard = Math.max(hard, (p.v - was.v) / 0.05); was = p; }
+    assert.ok(hard < 6, `${hard} m/s²`); assert.ok(was.v < 1e-6 && was.s < run.len && was.s > run.len - F.END + 2, `stops at ${was.s} of ${run.len}`);
+    for (const s of [plan.from + 1, 60, 200, 500, run.len - F.END]) near(plan.when(plan.by(s)).s, s, 0.02, 'when they come by there'); assert.equal(plan.by(run.len), null);
+  }
+});
+
+test('slower where the trail turns, and everybody in their own way', () => {
+  const pts = []; for (let i = 0; i <= 60; i++) pts.push({ x: 0, z: -5 * i }); for (let i = 1; i <= 12; i++) pts.push({ x: 7 - 7 * Math.cos(i * Math.PI / 12), z: -300 - 7 * Math.sin(i * Math.PI / 12) }); for (let i = 1; i <= 40; i++) pts.push({ x: 14, z: -300 + 5 * i });
+  const run = { pts, len: 300 + 7 * Math.PI + 200, kind: 'mtb', width: 1.4 }, L = field(run);
+  for (const { plan } of L) { const v = (s) => plan.when(plan.by(s)).v; assert.ok(v(310) < v(260) * 0.75, `${v(310)} in the hairpin, ${v(260)} before it`); }
+  const ratio = (s) => { const [a, b] = [L[0], L[1]].map(({ plan }) => plan.when(plan.by(s)).v); return a / b; }; assert.ok(Math.abs(ratio(120) - ratio(155)) > 0.01, 'stronger here, weaker there');
+});
+
+test('together on the trail: near the line, no sideways snap, nobody through anybody, and off the ground only over jumps', () => {
+  const run = trail(1.1, 150), H = hill(run), L = field(run).map((r, i) => ({ ...r, o: new Racer(run, r.plan, r.who, i) })); let close = 0, through = 0, flights = 0;
+  for (let t = 0; t < 60; t += STEP) {
+    for (const r of L) r.s = r.plan.when(t).s;
+    for (const r of L) { const o = r.o, side = o.side, y = o.y; o.clock = t; o.others = L.filter((x) => x !== r).map((x) => ({ s: x.s, side: x.o.side, v: x.o.v })); o.step(STEP, H); const p = lineAt(run.pts, o.s); near(Math.hypot(o.x - p.x, o.z - p.z), Math.abs(o.side), 1e-6); near(o.s, r.s, 1e-9); assert.ok(Math.abs(o.side) <= o.wide + 1e-9); assert.ok(Math.abs(o.side - side) <= F.SLIDE * STEP + 1e-9); if (y != null) assert.ok(Math.abs(o.y - y) < 0.35); assert.ok(o.y - H(o.x, o.z) > -0.2 && o.air < 2); if (o.air > 0.3) flights++; }
+    for (let i = 0; i < L.length; i++) for (let j = 0; j < i; j++) if (Math.abs(L[i].s - L[j].s) < 1.4) { close++; if (Math.abs(L[i].o.side - L[j].o.side) < 0.5) through++; }
+  }
+  assert.ok(close > 60, `${close} times side by side`); assert.ok(through < close * 0.06, `${through} of ${close} through one another`); assert.ok(flights > 30);
+});
+
+test('they leave you room: you come through from behind, and one who rides behind you keeps out of your camera', () => {
+  const run = trail(0.3, 150), H = hill(run, false), [r] = field(run, { n: 1 }), o = new Racer(run, r.plan, r.who, 0); let met = null;
+  const you = { s: 0, side: o.lane * 0.8, v: 10, you: true }; let gap = -9;
+  for (let t = 5; t < 40; t += STEP) { gap += 0.6 * STEP; you.s = r.plan.when(t).s + gap; o.clock = t; o.others = [you]; o.step(STEP, H); if (Math.abs(gap) < 0.05) met = Math.abs(o.side - you.side); if (gap > 4 && gap < 6) assert.ok(Math.abs(o.side - you.side) > F.ROOM - 0.02, `${o.side - you.side} m beside your line, ${gap} m behind you`); }
+  assert.ok(met > F.ROOM - 0.02, `${met} m between you as you pass`);
+});
+
+test('how it stands: places by who is furthest down, gaps in seconds that come true, times once they are in', () => {
+  const run = trail(1.1, 150), L = field(run), h = {}, mine = L[2].plan, at = (t) => mine.when(Math.max(0, t - 0.4)).s; let checked = 0;   // you: a shadow of the third, 0.4 s down
+  const end = L[2].who.time + 0.4, seen = []; for (let t = 0; t < end; t += STEP) { raceLog(h, { tag: 1, at: at(t), t }); if (Math.round(t / STEP) % 300 === 299) seen.push([t, fieldRows(L, t, { at: at(t), t, hist: h.race.hist }, timeAt)]); }
+  for (const [t, rows] of seen) {
+    const all = inOrder([{ id: 'you', you: true, at: at(t), t }, ...rows]); assert.deepEqual(all.map((r) => r.place), all.map((_, i) => i + 1));
+    for (const r of rows) { const { plan, who } = L.find((x) => x.who.id === r.id); assert.ok(r.bot); if (r.done) { assert.ok(t >= who.time && r.time === who.time && all.indexOf(all.find((x) => x.id === r.id)) < all.findIndex((x) => x.you)); continue; }
+      near(r.at, plan.when(t).s, 1e-9); if (r.at >= at(t)) { near(r.gap, plan.by(at(t)) - t, 1e-6, 'ahead'); assert.ok(r.gap <= 0); } else { near(r.gap, t - (L[2].plan.by(r.at) + 0.4), 0.1, 'behind'); assert.ok(r.gap >= 0); } checked++; }
+    near(rows[2].done ? -0.4 : rows[2].gap, -0.4, 0.15, 'the one you follow'); }
+  assert.ok(checked > 20);
+  const late = fieldRows(L, 999, { at: 3, t: 999, hist: h.race.hist }, timeAt); assert.ok(late.every((r) => r.done)); assert.equal(inOrder([{ id: 'you', done: true, time: L[1].who.time + 0.01 }, ...late]).find((r) => r.id === 'you').place, 3);
+  assert.deepEqual([1, 2, 3, 4, 11, 12, 13, 21, 22, 103, 111].map(nth), ['1st', '2nd', '3rd', '4th', '11th', '12th', '13th', '21st', '22nd', '103rd', '111th']);
+});
+
+test('friends race the same riders: what the call carries gives both the same field, metre for metre, at any frame rate', () => {
+  const run = trail(1.1, 150), wire = cleanField(JSON.parse(JSON.stringify(cleanField({ n: 4, ref: 87.654321, seed: 'k3x9' })))); assert.deepEqual(wire, { n: 4, ref: 87.65, seed: 'k3x9' });
+  const [a, b] = [0, 1].map(() => field(run, wire)); assert.equal(a.length, 4); for (let t = 0; t < 120; t += 7.3) a.forEach((r, i) => assert.deepEqual(r.plan.when(t), b[i].plan.when(t)));
+  const ride = (hz) => { const H = hill(run), o = new Racer(run, new Plan(pace(run.pts, hill(run, false)), run.len, a[0].who, 5), a[0].who, 0); for (let i = 1; i <= 30 * hz; i++) { o.clock = i / hz; o.step(1 / hz, H); } return o; }, s = ride(15), f = ride(120); near(s.s, f.s, 1e-6); near(s.x, f.x, 0.25); near(s.z, f.z, 0.25);
+  for (const bad of [null, 5, {}, { n: 0, ref: 60 }, { n: 99, ref: 60 }, { n: 3, ref: 0 }, { n: 3, ref: 'x' }, { n: NaN, ref: 60 }]) assert.equal(cleanField(bad), null);
+  assert.equal(cleanField({ n: 3, ref: 60, seed: 'x'.repeat(500) }).seed.length, 24);
+  assert.ok(canRace(run)); assert.ok(!canRace({ ...run, len: 120 }) && !canRace({ ...run, kind: 'run' }) && !canRace(null));
+});
+
+test('in the picture: only the nearest few whole, the rest as light shapes, nothing left behind when it is over', () => {
+  const run = trail(0.6, 150), log = { built: 0, dropped: 0, unmarks: 0 }, v = () => ({ set(...a) { this.at = a; } }), H = hill(run), world = { height: H }, tags = [];
+  const f = new Field({ scene: { add() {} }, build: () => { log.built++; return { visible: true, position: v(), rotation: v() }; }, pose() {}, drop: () => log.dropped++, dust() {}, kick() {}, mark() {}, unmark: () => log.unmarks++ });
+  assert.equal(f.on, false); assert.deepEqual(f.update(STEP, null, 0, { x: 0, z: 0, speed: 0 }, 'low', () => true, { position: { x: 0, z: 0 } }), []);
+  f.meet(run, drawField({ seed: 1, ref: 80 }), hill(run, false)); let wholes = 0, fars = 0, most = 0;
+  for (const q of ['low', 'high']) for (let t = 0; t < 30; t += STEP) { const p = lineAt(run.pts, f.list[4].plan.when(t).s - 1), out = f.update(STEP, world, t, { x: p.x, z: p.z, speed: 8 }, q, () => true, { position: { x: p.x - p.dx * 5, z: p.z - p.dz * 5 } }); const w = out.filter((o) => o.model).length; most = Math.max(most, w); assert.ok(w <= F.WHOLE[q], `${w} whole on ${q}`); for (const o of out) { assert.equal(!!o.model, !o.far, 'one of the two'); if (o.model) wholes++; else fars++; } assert.ok(f.list.filter((r) => r.fig.model && r.fig.model.visible).length === w); }
+  assert.ok(wholes > 100 && fars > 100 && most > F.WHOLE.low);
+  assert.equal(f.dots().length, F.N); f.hide(); assert.ok(f.list.every((r) => !r.fig.model || !r.fig.model.visible)); assert.ok(f.on, 'a replay may still want them');
+  // out of sight and far away: nobody is worked out
+  f.update(STEP, world, 60, { x: 5000, z: 5000, speed: 0 }, 'low', () => false, { position: { x: 5000, z: 5000 } }); assert.equal(f.out.length, 0);
+  f.clear(); assert.equal(f.on, false); assert.equal(log.built, log.dropped); assert.ok(log.built > 0 && log.unmarks > 0);
+});
+
+test('a race counts: raced, on the podium, won', () => {
+  const p = new Progress({ getItem: () => null, setItem() {} }); p.raced(4, 6); assert.deepEqual([p.stats.races, p.stats.racePodiums, p.stats.raceWins], [1, 0, 0]); p.raced(3, 6); p.raced(1, 6); p.raced(2, 2); assert.deepEqual([p.stats.races, p.stats.racePodiums, p.stats.raceWins], [4, 2, 1]);
+  for (const id of ['race1', 'race2', 'race3']) assert.ok(p.unlocked[id], id); assert.ok(!p.unlocked.race4);
+});

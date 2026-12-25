@@ -40,9 +40,9 @@ export class Local {
     const { pts, len } = this.run; for (let d = 0; d <= L.SEE; d += 3) { const k = Math.abs(bend(pts, this.s + d)); v = Math.min(v, Math.sqrt(L.GRIP / Math.max(k, 1e-3) + 2 * L.BRAKE * d)); }
     return Math.min(v, Math.sqrt(2 * L.BRAKE * Math.max(0, len - 3 - this.s)));
   }
-  // you: { x, z, speed, s: m along the same trail, or null }; height(x, z): what the tyres ride on
-  step(dt, height, you = null) {
-    this.t += dt; const pts = this.run.pts, len = this.run.len;
+  // how far on, how fast and how far to the side: s, v, k, side
+  go(dt, you) {
+    const pts = this.run.pts;
     // somebody on their wheel: over to the side and off the gas, until they are well past
     const gap = you && you.s != null ? this.s - you.s : NaN;
     if (gap > 0 && gap < L.WHEEL && you.speed > 1) this.want = this.away; else if (!(gap < 1.5 && gap > -L.PAST)) this.want = 0;
@@ -51,6 +51,10 @@ export class Local {
     if (!this.air) this.v = Math.max(0, this.v + clamp(v - this.v, -L.BRAKE * 1.6 * dt, L.PUSH * dt));
     this.s += this.v * dt; const k0 = bend(pts, this.s); this.k += (k0 - this.k) * Math.min(1, dt * 7);
     this.side += clamp(this.want * L.ASIDE - this.side, -L.OVER * dt, L.OVER * dt) * (this.air ? 0 : 1);
+  }
+  // you: { x, z, speed, s: m along the same trail, or null }; height(x, z): what the tyres ride on
+  step(dt, height, you = null) {
+    this.t += dt; this.go(dt, you); const pts = this.run.pts, len = this.run.len;
     const p = lineAt(pts, this.s), x0 = this.x, z0 = this.z; this.x = p.x - p.dz * this.side; this.z = p.z + p.dx * this.side;
     const ran = Math.hypot(this.x - x0, this.z - z0), yaw = ran > 0.01 ? Math.atan2(-(this.x - x0), -(this.z - z0)) : this.yaw; this.yaw += angle(yaw - this.yaw) * Math.min(1, dt * 12); this.yaw = angle(this.yaw);
     // both wheels on the ground, or off a lip and down again
@@ -75,11 +79,33 @@ export function comesOut(run, s, hidden, r = 0.5) {
   return null;
 }
 
+// One of them as you see them: up close as whole as you are, further off one light shape does (src/crowd.js draws it)
+export class Figure {
+  // h: as for Locals. kit: three numbers of CROWD.KITS. id: whose tyre tracks they are
+  constructor(h, kit, id = 'local') { this.h = h; this.kit = kit; this.id = id; this.model = null; this.spin = { wheel: 0, legs: new Legs(), eye: new Pedalling(), fly: new Airborne(), foot: new FootDown() }; }
+  drop() { if (this.model) { this.h.drop(this.model); this.model = null; } if (this.h.unmark) this.h.unmark(this.id); }
+  // o: a Local after its step; shows: in the picture; whole: near enough for the whole of them; d: m from you. What src/crowd.js is to draw, or null
+  draw(o, world, dt, shows, whole, d) {
+    const S = this.spin, y = o.y + (world.sit ? world.sit(S, o.x, o.z, dt) : 0), crank = S.legs.step(dt, { pedal: S.eye.see(dt, o.v, o.pitch, !o.air), speed: o.v, lean: o.lean, grounded: !o.air }), fly = S.fly.step(dt, o.air > 0.05, o.pitch, o.lean); S.wheel += o.v / 0.36 * dt; this.y = y;
+    if (!whole) { if (this.model) this.model.visible = false; } else {
+      if (!this.model) { this.model = this.h.build(this.kit); this.h.scene.add(this.model); }
+      const m = this.model; m.visible = shows; m.position.set(o.x, y, o.z); m.rotation.set(o.pitch, o.yaw, -o.lean, 'YXZ');
+      S.foot.step(dt, { speed: o.v, pedal: false, grounded: !o.air }, { x: o.x, y, z: o.z, yaw: o.yaw }, (x, z) => (world.top ? world.top(x, z) : world.height(x, z)));
+      if (shows) this.h.pose(m, { foot: S.foot, wheel: S.wheel, crank, crouch: o.crouch, steer: clamp(o.k * 4, -1, 1), susp: o.susp, lean: o.lean, look: clamp(o.k * o.v * 0.35, -0.5, 0.5), wind: o.v, air: fly.k, airRef: fly.ref, airRoll: fly.roll }); if (shows && this.h.breath) this.h.breath(m, o.yaw, o.v, dt);
+    }
+    const f = { x: -Math.sin(o.yaw), z: -Math.cos(o.yaw) };
+    if (d < 90) { this.h.kick(o.x, o.y, o.z, f.x, f.z, { speed: o.v, grounded: !o.air }, dt); if (o.landed > 2) this.h.dust(o.x, o.y, o.z, Math.min(8, Math.round(o.landed * 2)), 1, 0.5); if (!o.air && o.v > 1.5) this.h.mark(this.id, o.x, o.z, o.yaw, 0); else this.h.unmark(this.id); }
+    return !whole && shows ? { pose: 'ride', x: o.x, y, z: o.z, yaw: o.yaw, right: 0, back: -Math.tan(o.pitch), lean: Math.tan(o.lean), look: 0, cheer: clamp(o.crouch * 1.4, 0, 1), kit: this.kit, u: 0.5 } : null;
+  }
+}
+
 export class Locals {
   // h: { scene, build(look), pose(model, ...), drop(model), kits: how many colours there are (src/crowd.js KITS), dust, kick, mark, unmark }
   constructor(h) { this.h = h; this.one = null; this.on = true; this.reset(); }
   reset() { this.clear(); this.wait = between(L.FIRST, Math.random()); this.run = null; this.look = 0; }
-  clear() { if (this.model) { this.h.drop(this.model); this.model = null; } if (this.one && this.h.unmark) this.h.unmark('local'); this.one = null; }
+  clear() { if (this.fig) this.fig.drop(); this.fig = this.one = null; }
+  get model() { return this.fig ? this.fig.model : null; }
+  get kit() { return this.fig ? this.fig.kit : null; }
   // runs: the trails there are; you: { x, z, speed, lift }; alone: nobody else to ride with, nor a ghost; seen(x, y, z): would it show in the picture?
   update(dt, world, runs, you, alone, seen, eye) {
     if (!this.on || !world || !runs) return null;
@@ -88,23 +114,13 @@ export class Locals {
       this.wait -= dt; if (this.wait > 0) return null; this.wait = 1.5;   // (look again a little later if there is no place now)
       const near = world.index.nearest(you.x, you.z, 4, (t) => t.kind === 'mtb'), run = near && runs.find((r) => r.kind === 'mtb' && r.len > L.LEFT + L.AHEAD[0] && r.pts && r.name === near.trail.name && progressAlong(r, you.x, you.z).dist < 1.5); if (!run) return null;
       const s = comesOut(run, progressAlong(run, you.x, you.z).at, (x, z) => !seen(x, world.ground(x, z) + 1, z), Math.random()); if (s == null) return null;
-      this.one = new Local({ pts: run.pts, len: run.len }, s, Math.random()); this.kit = [0, 0, 0].map(() => Math.floor(Math.random() * this.h.kits)); this.spin = { wheel: 0, legs: new Legs(), eye: new Pedalling(), fly: new Airborne(), foot: new FootDown() };
+      this.one = new Local({ pts: run.pts, len: run.len }, s, Math.random()); this.fig = new Figure(this.h, [0, 0, 0].map(() => Math.floor(Math.random() * this.h.kits)));
     }
     const o = this.one, q = progressAlong(o.run, you.x, you.z), d = Math.hypot(o.x - you.x, o.z - you.z); you.s = q.dist < 4 ? q.at : null;
     o.step(Math.min(dt, 0.05), (x, z) => world.height(x, z), you);
     const shows = seen(o.x, o.y + 1, o.z);
     if (!alone || d > L.GONE || (!shows && (o.done || d > L.LOST && (you.s == null || you.s > o.s)))) { this.clear(); this.wait = between(L.AGAIN, Math.random()); return null; }
-    const S = this.spin, y = o.y + (world.sit ? world.sit(S, o.x, o.z, dt) : 0), crank = S.legs.step(dt, { pedal: S.eye.see(dt, o.v, o.pitch, !o.air), speed: o.v, lean: o.lean, grounded: !o.air }), fly = S.fly.step(dt, o.air > 0.05, o.pitch, o.lean); S.wheel += o.v / 0.36 * dt;
-    // up close they are as whole as you are; further off one light shape does (src/crowd.js draws it)
-    const far = Math.hypot(o.x - eye.x, o.z - eye.z) > L.NEAR + (this.model && this.model.visible ? 2 : -2);
-    if (far) { if (this.model) this.model.visible = false; } else {
-      if (!this.model) { this.model = this.h.build(this.kit); this.h.scene.add(this.model); }
-      const m = this.model; m.visible = shows; m.position.set(o.x, y, o.z); m.rotation.set(o.pitch, o.yaw, -o.lean, 'YXZ');
-      S.foot.step(dt, { speed: o.v, pedal: false, grounded: !o.air }, { x: o.x, y, z: o.z, yaw: o.yaw }, (x, z) => (world.top ? world.top(x, z) : world.height(x, z)));
-      if (shows) this.h.pose(m, { foot: S.foot, wheel: S.wheel, crank, crouch: o.crouch, steer: clamp(o.k * 4, -1, 1), susp: o.susp, lean: o.lean, look: clamp(o.k * o.v * 0.35, -0.5, 0.5), wind: o.v, air: fly.k, airRef: fly.ref, airRoll: fly.roll }); if (shows && this.h.breath) this.h.breath(m, o.yaw, o.v, dt);
-    }
-    const f = { x: -Math.sin(o.yaw), z: -Math.cos(o.yaw) };
-    if (d < 90) { this.h.kick(o.x, o.y, o.z, f.x, f.z, { speed: o.v, grounded: !o.air }, dt); if (o.landed > 2) this.h.dust(o.x, o.y, o.z, Math.min(8, Math.round(o.landed * 2)), 1, 0.5); if (!o.air && o.v > 1.5) this.h.mark('local', o.x, o.z, o.yaw, 0); else this.h.unmark('local'); }
-    return { x: o.x, y: o.y, z: o.z, d, speed: o.v, air: o.air, seat: S.seat, model: far ? null : this.model, far: far && shows ? { pose: 'ride', x: o.x, y, z: o.z, yaw: o.yaw, right: 0, back: -Math.tan(o.pitch), lean: Math.tan(o.lean), look: 0, cheer: clamp(o.crouch * 1.4, 0, 1), kit: this.kit, u: 0.5 } : null };
+    const near = Math.hypot(o.x - eye.x, o.z - eye.z) <= L.NEAR + (this.model && this.model.visible ? 2 : -2), far = this.fig.draw(o, world, dt, shows, near, d);
+    return { x: o.x, y: o.y, z: o.z, d, speed: o.v, air: o.air, seat: this.fig.spin.seat, model: near ? this.model : null, far };
   }
 }

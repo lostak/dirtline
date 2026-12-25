@@ -22,6 +22,7 @@ export const CROWD = {
   LEN: 150,                         // m: shorter trails have nobody
   OFF: 1.35, SIDE: 0.9,             // m from a trail's edge to who waits there, and from the foot of a jump's bank to who watches it
   FLAT: 0.82, ROOM: 1.5,            // how level the ground (its normal's y), m to the nearest trunk
+  PASSING: 8,                       // riders going by, over and above those
   FADE: 14, STEP: 20,               // m over which they come up far off; m ridden before who is near is gone through again
   LOOK: 45, TURN: 1.2,              // m from which they follow you with their eyes; how far a head turns (rad)
   AIR: [26, 0.25], PASS: [11, 7],   // cheering: this near when you have been in the air so long (m, s); passing this near this fast (m, m/s)
@@ -136,16 +137,16 @@ export class Crowd {
   reset() { this.plan = this.runs = null; this.world = null; this.near = []; this.cx = Infinity; this.calls.length = 0; this.count = 0; for (const m of this.meshes) if (m) m.visible = false; if (this.shade) this.shade.visible = false; }
   setQuality(name) { const q = CROWD[name] && CROWD[name].R ? CROWD[name] : null; if (q === this.q) return; this.q = q; for (const m of this.meshes) if (m) this.drop(m); this.meshes = []; if (this.shade) this.drop(this.shade); this.shade = null; if (q) this.U.gFar.value.set(q.R, CROWD.FADE); }
   drop(m) { this.scene.remove(m); m.geometry.dispose(); m.material.dispose(); }
-  mesh(i) { let m = this.meshes[i]; if (!m) { m = this.meshes[i] = folkMesh(folk[i], this.T, this.q.MAX, `crowd ${i === RIDE ? 'ride' : POSES[i % POSES.length]}`); this.scene.add(m); } return m; }
+  mesh(i) { let m = this.meshes[i]; if (!m) { m = this.meshes[i] = folkMesh(folk[i], this.T, this.q.MAX + CROWD.PASSING, `crowd ${i === RIDE ? 'ride' : POSES[i % POSES.length]}`); this.scene.add(m); } return m; }
   shadows() {
     if (this.shade) return this.shade;
     const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, -1, 1, 0, 1, 1, 0], 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(4).fill([0, 1, 0]).flat(), 3)); g.setIndex([0, 1, 2, 2, 1, 3]);
-    for (const k of ['spot', 'tilt']) { const a = new THREE.InstancedBufferAttribute(new Float32Array(this.q.MAX * 12), 4); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, a); }
+    for (const k of ['spot', 'tilt']) { const a = new THREE.InstancedBufferAttribute(new Float32Array((this.q.MAX + CROWD.PASSING) * 12), 4); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, a); }
     const m = this.shade = new THREE.Mesh(g, shadeMaterial(this.U)); m.name = 'crowd shade'; m.frustumCulled = false; m.matrixAutoUpdate = false; m.renderOrder = 1.9; this.scene.add(m); return m;
   }
-  // at: who is followed { x, z }; riders: whom they watch (watch, above); camera: only who may show in its view is drawn; passing: somebody
-  // riding by far off (src/locals.js), drawn along with them
-  update(dt, world, at, riders, camera = null, passing = null) {
+  // at: who is followed { x, z }; riders: whom they watch (watch, above); camera: only who may show in its view is drawn; passing: who
+  // rides by far off (src/locals.js, src/field.js), drawn along with them
+  update(dt, world, at, riders, camera = null, passing = []) {
     this.calls.length = 0; if (!this.q || !this.on || !world || !world.index || !world.featureList || !this.runs) return;
     if (!folk) { loadFolk(); return; }
     this.T.value = (this.T.value + dt) % 1000; const { R, NEAR, MAX } = this.q;
@@ -163,8 +164,8 @@ export class Crowd {
       if (watch(p, riders, Math.min(dt, 0.1))) this.calls.push({ kind: 'cheer', x: p.x, y: world.ground(p.x, p.z) + 1.5, z: p.z, n: Math.floor(p.u * 97) });
       const dx = p.x - ex, dz = p.z - ez, d = Math.hypot(dx, dz); if (d >= R || (view && !inView(dx, dz, 2.2, view))) continue; put.push([d, p]);
     }
-    if (passing) put.push([Math.hypot(passing.x - ex, passing.z - ez), passing]);
     if (put.length > MAX) { put.sort((a, b) => a[0] - b[0]); put.length = MAX; }
+    for (const p of passing.slice(0, CROWD.PASSING)) { const d = Math.hypot(p.x - ex, p.z - ez); if (d < R) put.push([d, p]); }
     let shades = 0; this.count = put.length;
     for (const [d, p] of put) {
       const k = p.pose === 'ride' ? RIDE : POSES.indexOf(p.pose) + (d < NEAR ? 0 : POSES.length), G = this.mesh(k).geometry.attributes, i = n[k] = n[k] || 0; n[k]++;

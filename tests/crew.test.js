@@ -138,3 +138,13 @@ test('a failed join closes its channel and a retry of the same room joins', asyn
   await a.place(50.1, -122.9);
   assert.ok(a.room && a.t);
 });
+
+test('a group run carries the field its riders race: the same to everybody, also to one who comes late, and nonsense is dropped', async () => {
+  const mk = hub(); let now = 1e12; const o = { now: () => now, later: () => {} }, W2 = 50.15, L2 = -122.95;
+  const a = new Crew(mk, { id: 'a', name: 'Alpha' }, o), b = new Crew(mk, { id: 'b', name: 'Bravo' }, o); await a.place(W2, L2); await b.place(W2, L2);
+  const f = { n: 3, ref: 91.237, seed: 'q7' }; a.callGroup('mtb:a-line', 'A-Line', undefined, f);
+  assert.deepEqual(a.group.field, b.group.field); assert.deepEqual(b.group.field, { n: 3, ref: 91.24, seed: 'q7' });
+  const c = new Crew(mk, { id: 'c', name: 'Cass' }, o); await c.place(W2, L2); if (c.group) assert.deepEqual(c.group.field, a.group.field);
+  now += 2e6; a.callGroup('mtb:a-line', 'A-Line'); assert.equal(b.group.field, null, 'called without a field');
+  now += 2e6; a.callGroup('mtb:a-line', 'A-Line', undefined, { n: 5000, ref: 90, seed: 'x' }); assert.equal(b.group.field, null);
+});
