@@ -39,7 +39,7 @@ test('built: inside its own ground, down to the grass, every face looking outwar
     const o = { kind, x: 50, z: -20, u: [Math.cos(0.4), Math.sin(0.4)], id }, M = mesh(); buildThing(o, 10, S, M, piece); const p = M.pos, T = OUTSIDE[kind]; let lo = Infinity, hi = -Infinity, far = 0;
     for (let i = 0; i < p.length; i += 3) { lo = Math.min(lo, p[i + 1]); hi = Math.max(hi, p[i + 1]); far = Math.max(far, Math.hypot(p[i] - 50, p[i + 2] + 20)); assert.ok(p.slice(i, i + 3).every(Number.isFinite)); }
     assert.ok(Math.abs(lo - 10 + KEEP.DEEP) < 1e-6, `${kind}: feet in the ground, ${lo}`); assert.ok(hi > 10 + T.H - 0.2 && hi < 12.6, `${kind}: ${hi - 10} m high`); assert.ok(far < T.R + 0.25, `${kind}: ${far.toFixed(2)} m out`); assert.ok(p.length / 9 < 330, `${kind}: ${p.length / 9} triangles`);
-    assert.ok(facadeGeometry(M).attributes.position.count === p.length / 3);
+    assert.ok(facadeGeometry(M).index.count === p.length / 3);
   }
   // a shed is closed: its walls and roof look away from its middle
   const M = mesh(); buildThing({ kind: 'shed', x: 0, z: 0, u: [1, 0], id: 4 }, 0, S, M, piece); const p = M.pos; let out = 0, all = 0; for (let i = 0; i < p.length; i += 9) { const [a, b, c] = [0, 3, 6].map((k) => p.slice(i + k, i + k + 3)), e = b.map((v, k) => v - a[k]), f = c.map((v, k) => v - a[k]), n = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]], m = a.map((v, k) => (v + b[k] + c[k]) / 3); if (Math.hypot(...n) < 1e-6) continue; all++; if (n[0] * m[0] + n[1] * (m[1] - 1) + n[2] * m[2] > 0) out++; } assert.ok(out >= all - 4, `${out} of ${all}`);   // (the roof's underside looks down)

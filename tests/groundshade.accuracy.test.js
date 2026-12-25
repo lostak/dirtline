@@ -30,7 +30,7 @@ test('every stone and every shrub within reach has one shadow, at its foot, and 
       assert.ok(Math.abs(s.y - slope(s.x, s.z)) < 1e-4, 'on the ground'); assert.ok(Math.abs(s.fx + 0.3) < 1e-3 && Math.abs(s.fz - 0.15) < 1e-3, `lying on it: ${s.fx} ${s.fz}`);
       assert.ok(s.leaf > 0 && s.leaf <= 1); assert.ok(Math.abs(s.r - 0.8 * GSHADE.SHRUB.R) < 1e-6);
     }
-    assert.ok(G.mesh.visible && G.mesh.geometry.index.count === 6, 'two triangles each');
+    assert.ok(G.mesh.visible && G.mesh.geometry.index.count === 18, "six triangles each");
   }
   const G = make(); G.update(0, 0, DAY, 1, slope, null, near(1), far()); const L = read(G), inner = L.filter((s) => Math.hypot(s.x, s.z) < UNDER.low.R - 4); assert.ok(inner.every((s) => Math.abs(s.r - 0.8 * BUSHY * GSHADE.SHRUB.R) < 1e-5), 'sagebrush is drawn wider');
 });

@@ -51,7 +51,8 @@ import { CLIFF_PARS, CLIFF_MAP, UNBLUE_MAP } from './cliff.js';
 import { paintHill, HILL_MAP } from './hillside.js';
 import { loadClimate, dryness, juniperShare } from './climate.js';
 import { openness, isYoung, youngSize, fitted, letDown, uneven } from './stature.js';
-import { Leaves, spruce, pine, leafyTree, juniperTree, SPRUCE, PINE, CONIFER, JUNIPER, KIN_U, treeFernGeometry, inCrown, wearFoliage, foliageParams, foliageTexture, leavesOut, paintBy, FOL, FOLD, SEE_GLSL, FOLD_GLSL } from './foliage.js';
+import { snagGeometry, snagShare } from './snag.js';
+import { Leaves, spruce, pine, leafyTree, juniperTree, SPRUCE, PINE, CONIFER, JUNIPER, KIN_U, treeFernGeometry, shared, inCrown, wearFoliage, foliageParams, foliageTexture, leavesOut, paintBy, FOL, FOLD, SEE_GLSL, FOLD_GLSL } from './foliage.js';
 import { Crags, CRAGS } from './crags.js';
 import { FARV, ringSquare, farEdge } from './farview.js';
 import { planDetail, DetailIndex, rootsToStones, rootCover } from './detail.js';
@@ -275,19 +276,20 @@ export const treeGeo = (G, kind, d0, k = 1, d = d0 / k) => (kind ? (d < TREE_LOD
 let treeGeos = null, pineGeos = null;
 // The drawn trees, by detail. hero: round the rider in the forest ring (src/forest.js), arching boughs; conifer /
 // broad: the tiles' trees up to TREE_LOD.near; Lo: to TREE_LOD.far; Far: a solid spire or lump a few pixels tall.
-const desertGeos = [null, null], broadGeos = {};
+// each corner is worked out once, however many triangles meet at it (the leaves' light and shade are worked out per corner)
+const desertGeos = [null, null], broadGeos = {}, once = (G) => { for (const g of Object.values(G)) shared(g); return G; };
 export function treeGeometries(pines = CONIFER.pine, desert = CONIFER.desert, broad = CONIFER.broad) {
-  if (desert) return (desertGeos[+pines] ||= { ...treeGeometries(pines, false, 'maple'), broadHero: juniperTree(8), broad: juniperTree(9, { lobes: 3, size: 1.3, stems: 3, sides: 3 }), broadLo: juniperTree(8, { lobes: 1, size: 1.6, stems: 0 }) });
+  if (desert) return (desertGeos[+pines] ||= once({ ...treeGeometries(pines, false, 'maple'), broadHero: juniperTree(8), broad: juniperTree(9, { lobes: 3, size: 1.3, stems: 3, sides: 3 }), broadLo: juniperTree(8, { lobes: 1, size: 1.6, stems: 0 }) }));
   // the same slots with other trees in them: no more kinds, so no more draw calls
   return (broadGeos[broad + pines] ||= { ...(pines ? pineGeometries() : spruceGeometries()), ...leafyGeometries(broad) });
 }
 // (a thin white stem is what tells an aspen from far off: it keeps its trunk longer. Its small crown needs fewer sprays)
-const leafyGeometries = (kind) => (broadGeos[kind] ||= {
+const leafyGeometries = (kind) => (broadGeos[kind] ||= once({
   broadHero: leafyTree(11, { trunkSides: 5, kind }), broad: leafyTree(kind === 'aspen' ? 6 : 9, { lobes: 3, size: kind === 'aspen' ? 1.45 : 1.25, trunkSides: 3, limbs: false, kind }),
   broadLo: leafyTree(kind === 'aspen' ? 6 : 8, { lobes: 1, size: kind === 'aspen' ? 1.8 : 1.6, trunkSides: kind === 'aspen' || kind === 'gum' ? 3 : 0, limbs: false, kind }), broadFar: leafyTree(0, { lobes: 1, trunkSides: 0, limbs: false, kind }),
-});
-const pineGeometries = () => (pineGeos ||= { coniferHero: pine(17, 3, 11, 1, 5, 2), conifer: pine(3, 2, 0, 1.1, 3, 2), coniferLo: pine(0, 0, 0, 1, 3, 2), coniferFar: farPine() });
-const spruceGeometries = () => (treeGeos ||= { coniferHero: spruce(11, 8, 7, 6, 4, 3, 0.54), conifer: spruce(0, 6, 0, 4, 0, 2), coniferLo: spruce(0, 5, 0, 0, 0, 2), coniferFar: farConifer() });
+}));
+const pineGeometries = () => (pineGeos ||= once({ coniferHero: pine(17, 3, 11, 1, 5, 2), conifer: pine(3, 2, 0, 1.1, 3, 2), coniferLo: pine(0, 0, 0, 1, 3, 2), coniferFar: farPine() }));
+const spruceGeometries = () => (treeGeos ||= once({ coniferHero: spruce(11, 8, 7, 6, 4, 3, 0.54), conifer: spruce(0, 6, 0, 4, 0, 2), coniferLo: spruce(0, 5, 0, 0, 0, 2), coniferFar: farConifer() }));
 function farConifer() {
   const L = new Leaves(), g = new THREE.Color('#2c4226');
   L.tube(4, 0, SPRUCE.BASE, 0, SPRUCE.R * 0.85, 0, SPRUCE.TOP, 0, 0, [g.r * 0.7, g.g * 0.7, g.b * 0.7], [g.r, g.g, g.b]);
@@ -627,7 +629,7 @@ export class World {
     loadClimate();                       // asked for before the first tile arrives; loadWater replants if it came late
     this.forest = quality.forest ? new Forest(this.root, {
       dryAt: (x, z) => this.dryAt(x, z), leafyAt: (x, z, y) => this.leafyAt(x, z, y), tint: this.woods && this.woods.tint, mossy: frame ? mossAt(frame.lat0, frame.lon0) : undefined,
-      stone: (x, z) => this.stoneAt(x, z),
+      stone: (x, z) => this.stoneAt(x, z), snags: frame ? snagShare(frame.lat0, frame.lon0) : 0,
       canopyAt: (x, z) => this.canopyAt(x, z),
       has: (x, z) => this.terrain.has(x, z),
       ground: (x, z) => this.terrain.ground(x, z), pine: () => CONIFER.pine, slim: this.kin === 'aspen', fernAt: frame && fernsAt(frame.lat0, frame.lon0) ? (x, z, y) => fernShare(frame.lat0 - z / frame.kz, frame.lon0 + x / frame.kx, y) : null, room: (x, z) => this.roomAt(x, z),
@@ -636,7 +638,7 @@ export class World {
         if (n && n.dist < n.trail.width / 2 + 1.7) return false;
         return !this.nearLift(x, z, 10) && !this.liftFoot(x, z) && !this.tableNear(x, z) && !(this.features && this.features.height(x, z) > 0.01) && !this.wet(x, z) && !(this.gardens && this.gardens.on(x, z, 0.9));
       },
-    }, quality.forest, { ...treeGeometries(), treeFern: treeFernGeometry(), log: logGeometry(), boulder: rockGeometry() }, (edge) => treeMaterial(edge, !!quality.post)) : null;
+    }, quality.forest, { ...treeGeometries(), treeFern: shared(treeFernGeometry()), snag: snagGeometry(), log: logGeometry(), boulder: rockGeometry() }, (edge) => treeMaterial(edge, !!quality.post)) : null;
     // rock breaking out of the steep faces around the rider (src/crags.js); none in forest (where the imagery
     // shows canopy), on water, roads or buildings, or within a few metres of a trail, lift or jump
     this.crags = quality.crags ? new Crags(this.root, {
@@ -1380,7 +1382,7 @@ export class World {
     }
     if (this.forest) this.forest.eachTree(x0, x1, z0, z1, fn);
   }
-  treeCount() { return this.stats.trees + (this.forest ? this.forest.count + this.forest.lone[0].count + this.forest.lone[1].count : 0); }
+  treeCount() { return this.stats.trees + (this.forest ? this.forest.count + this.forest.lone[0].full.n + this.forest.lone[1].full.n : 0); }
   // round the ends of a lift that takes bikes: no trees, no crags, room for its yard (src/base.js). (Told by the map alone, so it
   // is the same for everybody)
   // tables before the cafés (src/base.js), where they stand in nobody's way; no tree grows there

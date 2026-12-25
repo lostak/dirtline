@@ -132,6 +132,9 @@
 <link rel="modulepreload" href="src/eye.js">
 <link rel="modulepreload" href="src/foliage.js">
 <link rel="modulepreload" href="src/forest.js">
+<link rel="modulepreload" href="src/inview.js">
+<link rel="modulepreload" href="src/snag.js">
+<link rel="modulepreload" href="src/spot.js">
 <link rel="modulepreload" href="src/detail.js">
 <link rel="modulepreload" href="src/rocks.js">
 <link rel="modulepreload" href="src/world.js">
@@ -358,7 +361,7 @@ body.touch #map .maplibregl-ctrl-group button{width:44px;height:44px}
 #tmap .tmkey .lk{display:inline-block;width:14px;height:2px;background:#cfd6dd}
 #tmPick{position:absolute;right:calc(12px + var(--sar));bottom:calc(12px + var(--sab));width:min(320px,calc(100vw - 24px));padding:14px 16px;display:grid;gap:6px}
 #tmPick .tmn{display:flex;align-items:center;gap:8px;font:700 22px "Barlow Condensed","Arial Narrow",sans-serif}
-#tmPick .tmgo{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px}#tmPick .btn{white-space:nowrap;padding-left:8px;padding-right:8px}
+#tmPick .tmgo{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px}#tmSpot{grid-column:1/-1}#tmPick .btn{white-space:nowrap;padding-left:8px;padding-right:8px}
 #tmap .tmpast{display:none;font-size:13px;color:#ffb98a}#tmap.past .tmpast{display:inline-block}#tmap.past .tmhead .muted{display:none}#tmap .muted i{font-style:normal}body.touch #tmap .mk,body:not(.touch) #tmap .tk{display:none}
 #mini{cursor:pointer}
 @media (max-width:640px){#tmap .tmhead .muted{display:block;font-size:12.5px;line-height:1.3}#tmap .tmkey{bottom:auto;top:calc(106px + var(--sat))}}
@@ -525,6 +528,7 @@ body.touch #chatPop:not(.hide){position:absolute;display:grid;grid-template-colu
 body.watching #chatBtn,body.watching #chatPop{display:none!important}
 body.touch #chatBtn:not(.hide)~#micBtn{margin-left:52px}
 .rtag.talk b{background:#9be38c;color:#0c1411}
+.rtag.spot b{background:rgba(8,14,12,.72);border-bottom:2px solid currentColor}
 .rtag i{font-style:normal;font-size:22px;line-height:1;opacity:0;transform:translateY(6px);transition:opacity .2s,transform .2s;order:-1}
 .rtag.react i{opacity:1;transform:none}
 .rtag i.say{font:700 12.5px Inter,sans-serif;padding:3px 8px;border-radius:9px;background:#fff;color:#0c1411;white-space:nowrap}
@@ -932,7 +936,7 @@ body.portal { -webkit-user-select: none; user-select: none; }
   <canvas id="tmapC"></canvas>
   <div class="tmhead glass"><div><b>Trail map</b><span class="muted">Tap anywhere to go there. Drag to move, <i class="mk">scroll</i><i class="tk">pinch</i> to zoom.</span><span class="tmpast">That is past the edge of the riding area. Tap inside the dashed line.</span></div><button class="icon-btn" id="tmClose" aria-label="Close map">✕</button></div>
   <div class="tmkey glass"><span><i class="dif d0"></i>Easy</span><span><i class="dif d1"></i>Intermediate</span><span><i class="dif d2"></i>Difficult</span><span><i class="dif d3"></i>Expert</span><span><i class="dif dn"></i>Unrated</span><span><i class="lk"></i>Lift</span><span style="color:#9be38c">✓ Ridden</span></div>
-  <div id="tmPick" class="glass hide"><div class="tmn"><span id="tmIcon"></span><b id="tmName"></b></div><div id="tmMeta" class="muted"></div><div class="tmgo"><button class="btn go" id="tmRide">Ride it</button><button class="btn" id="tmHop">Teleport here</button></div></div>
+  <div id="tmPick" class="glass hide"><div class="tmn"><span id="tmIcon"></span><b id="tmName"></b></div><div id="tmMeta" class="muted"></div><div class="tmgo"><button class="btn go" id="tmRide">Ride it</button><button class="btn" id="tmHop">Teleport here</button><button class="btn hide" id="tmSpot">Mark for friends</button></div></div>
 </div>
 
 <aside id="trails" class="panel glass hide">
@@ -1001,6 +1005,7 @@ body.portal { -webkit-user-select: none; user-select: none; }
       <kbd>C</kbd><span>Camera · <kbd>Esc</kbd> map · <kbd>F3</kbd> frame rate</span>
       <kbd>N</kbd><span>Mute or unmute your microphone (private crews, once voice is on)</span>
       <kbd>G</kbd><span>Put a hand up: side by side with a friend who does the same, that is a high five</span>
+      <kbd>X</kbd><span>Mark the jump ahead (or where you stand) for the riders with you · on the trail map: hold a spot</span>
       <kbd>1 – 6</kbd><span>Quick chat to riders nearby: Follow me · Wait up · Race you down? · Nice line! · Lift? · Watch this</span>
       <kbd>V</kbd><span>Replay the last 30 s (or your run, from its result) · in a replay: <kbd>Space</kbd> pause, <kbd>← →</kbd> skip, <kbd>C</kbd> camera, <kbd>F</kbd> photo</span>
       <kbd>Controller</kbd><span>Left stick steer (in the air: spin, nose up/down) · <kbd>RT</kbd> pedal · <kbd>LT</kbd> or <kbd>B</kbd> brake · <kbd>A</kbd> hop · <kbd>X</kbd> whip · <kbd>RB</kbd> sprint · <kbd>LB</kbd> tuck · <kbd>Y</kbd> camera · <kbd>View</kbd> replay</span>

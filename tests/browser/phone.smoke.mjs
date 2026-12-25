@@ -33,7 +33,7 @@ const TOUCH_FOR = {
   Space: '#bHop', KeyJ: '#bTrick',
   ShiftLeft: '#stick', ShiftRight: '#stick',          // sprint: push the pad all the way up (checked below)
   ControlLeft: '#bTuck', ControlRight: '#bTuck',      // tuck: hold TUCK
-  KeyM: '#mini', KeyT: '#bTrails', KeyB: '#bProf', KeyP: '#bCrew', KeyC: '#bCam', KeyG: '#chatBtn',
+  KeyM: '#mini', KeyT: '#bTrails', KeyB: '#bProf', KeyP: '#bCrew', KeyC: '#bCam', KeyG: '#chatBtn', KeyX: '#chatBtn',
   KeyE: '#promptGo',                                  // ride the lift; on the lift the same button skips it (checked below)
   KeyR: '#bTrails',                                   // restart the run: tap the trail in Trails (the same teleport), or Ride it again on the result card
   KeyN: '#micBtn',                                    // mute (the microphone button, on screen while voice is on)

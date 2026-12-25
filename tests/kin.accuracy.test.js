@@ -44,7 +44,7 @@ test('the photo has a say: smooth pale woods are aspens, dark woods with black g
 test('birches: their share of the trees, wherever they stand', () => {
   for (const share of [0.2, 0.4]) for (const o of [0, -4000, 9000]) { let n = 0; for (let i = 0; i < 90; i++) for (let j = 0; j < 90; j++) if (isBirch(o + i * 4.4 + ((i * 7 + j * 3) % 11) * 0.3, o * 0.7 + j * 4.4 + ((i * 5 + j * 13) % 7) * 0.4, share)) n++; assert.ok(Math.abs(n / 8100 - share) < 0.03, `${n / 8100} of ${share} at ${o}`); }
 });
-const verts = (g) => { const p = g.attributes.position, f = g.attributes.aFol, out = []; for (let i = 0; i < p.count; i++) out.push({ x: p.getX(i), y: p.getY(i), z: p.getZ(i), k: f.getZ(i) }); return out; };
+const verts = (g) => { if (g.index) g = g.toNonIndexed(); const p = g.attributes.position, f = g.attributes.aFol, out = []; for (let i = 0; i < p.count; i++) out.push({ x: p.getX(i), y: p.getY(i), z: p.getZ(i), k: f.getZ(i) }); return out; };
 test('their shapes: own bark, crowns inside their outline, about as many triangles as the maple', () => {
   const M = treeGeometries(false, false, 'maple');
   for (const [kind, bark] of [['aspen', -2], ['gum', -4], ['birch', -3]]) {

@@ -9,7 +9,7 @@ import { PRINT, printed, ink, wearCloth, newCloth, CUT, PURE, yoke } from '../sr
 import { GEAR } from '../src/progress.js';
 
 const r = buildRider(), [jersey, pants, gear] = r.userData.skin.meshes.map((m) => m.geometry), bone = (n) => new THREE.Vector3().setFromMatrixPosition(r.userData.skin.skeleton.bones[BONES.indexOf(n)].matrixWorld);
-const verts = (g) => { const P = g.attributes.position, C = g.attributes.color; return Array.from({ length: P.count }, (_, i) => ({ p: new THREE.Vector3().fromBufferAttribute(P, i), c: [C.getX(i), C.getY(i), C.getZ(i)] })); };
+const verts = (g) => { if (g.index) g = g.toNonIndexed(); const P = g.attributes.position, C = g.attributes.color; return Array.from({ length: P.count }, (_, i) => ({ p: new THREE.Vector3().fromBufferAttribute(P, i), c: [C.getX(i), C.getY(i), C.getZ(i)] })); };
 const lum = (c) => c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11, lin = (hex) => { const c = new THREE.Color(hex); return [c.r, c.g, c.b]; };
 
 test('legs, from the top: shorts to the knee, a dark pad over it, bare calf, light sock into the shoe', () => {

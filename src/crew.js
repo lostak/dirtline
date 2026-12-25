@@ -6,6 +6,7 @@ import { MeshTransport, linkTone, linkLabel } from './net/mesh.js';
 import { BIKE, Game, cleanGame } from './bikegame.js';
 import { cleanEnduro } from './enduro.js';
 import { LIE } from './runs.js';
+import { SPOT, cleanSpot, spotWords } from './spot.js';
 import { TRICKS, TrickSession, packTrick, unpackTrick, worthTelling, trickWords } from './tricks.js';
 
 export const SEND_HZ = 6;            // while moving with someone close enough to draw you (free realtime quota: keep it lean)
@@ -504,6 +505,9 @@ export class Crew {
       p.trickAt = now; this.landBike(from, ev); if (!this.together(p)) return;
       const got = this.tricks.add(from, name, ev, m.n), text = trickWords(ev);
       this.addFeed({ name, text: `landed ${text}, +${got.points}`, kind: 'trick', id: from }); this.onChange('trick', { id: from, name, text, ...got });
+    } else if (m.type === 'spot') {         // somebody points a spot out (src/spot.js)
+      const s = cleanSpot(m), me = this.lastState; if (!s || !p || (me && geoDist(me.lat, me.lon, s.lat, s.lon) > (this.crew ? SPOT.MAX : SPOT.PUBLIC_M))) return;
+      this.onChange('spot', { id: from, name, ...s });
     } else if (m.type === 'bike') {
       this.hearBike(m, from, p);
     } else if (m.type === 'vc') {            // voice (src/net/voice.js): private crews only
@@ -573,6 +577,12 @@ export class Crew {
     this.addFeed({ name: this.me.name, text: `“${SAYINGS[i]}”`, kind: 'say', self: true });
     this.send({ type: 'say', i });
     return SAYINGS[i];
+  }
+  // Point a spot out to the others: true when it went
+  spot(s) {
+    const c = cleanSpot(s), now = this.clock(); if (!c || (this.lastSpot != null && now - this.lastSpot < SPOT.EVERY)) return false;
+    this.lastSpot = now; this.addFeed({ name: this.me.name, text: spotWords('', c.k).trim(), kind: 'spot', self: true });
+    this.send({ type: 'spot', lat: +c.lat.toFixed(6), lon: +c.lon.toFixed(6), k: c.k }); return true;
   }
   // riding with this one: the same private crew, or near enough to be seen
   together(p) { if (this.crew) return true; const s = this.lastState, l = p.interp && p.interp.latest; return !s || !l || geoDist(s.lat, s.lon, l.lat, l.lon) <= DRAW_M; }

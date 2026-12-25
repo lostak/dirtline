@@ -105,11 +105,17 @@ test('windows: each wall is shared out evenly, none runs over a corner, one door
   }
 });
 
-test('the mesh handed to the GPU: the same corners, normals and colours, 48 bytes each', () => {
-  const b = house({ outer: [[0, 0], [10, 0], [10, 8], [0, 8]], h: 6, id: 3 }), M = mesh(); buildingMesh(b, 0, M, WEST); const g = facadeGeometry(M), n = M.pos.length / 3; let bytes = 0;
-  for (const k in g.attributes) { const a = g.attributes[k]; assert.equal(a.count, n, k); bytes += a.array.BYTES_PER_ELEMENT * a.itemSize; } assert.equal(bytes, 48);
-  for (let i = 0; i < n; i += 3) { const t = tri(M.pos, i * 3).n.normalize(); assert.ok(Math.abs(g.attributes.normal.getX(i) - t.x) < 0.02 && Math.abs(g.attributes.normal.getY(i) - t.y) < 0.02); }
-  for (let i = 0; i < M.sty.length; i++) assert.equal(g.attributes.sty.array[i], M.sty[i]);
+test('the mesh handed to the GPU: the same corners, normals and colours in the same order, 48 bytes each, shared where two triangles are one flat piece', () => {
+  for (const [id, outer] of [[3, [[0, 0], [10, 0], [10, 8], [0, 8]]], [77, [[0, 0], [30, 0], [30, 12], [12, 12], [12, 40], [0, 40]]], [9, [[0, 0], [9, 1], [12, 8], [6, 12], [-1, 7]]]]) {
+    const b = house({ outer, h: 6 + id % 7, id }), M = mesh(); buildingMesh(b, 0, M, WEST); const g = facadeGeometry(M), n = M.pos.length / 3, m = g.attributes.position.count; let bytes = 0;
+    for (const k in g.attributes) { const a = g.attributes[k]; assert.equal(a.count, m, k); bytes += a.array.BYTES_PER_ELEMENT * a.itemSize; } assert.equal(bytes, 48);
+    assert.equal(g.index.count, n); assert.ok(m < n * 0.85, `${m} corners for ${n}`);
+    for (let i = 0; i < n; i++) {
+      const v = g.index.getX(i), t = tri(M.pos, (i - i % 3) * 3).n.normalize(), N = g.attributes.normal; assert.ok(v < m);
+      assert.ok(Math.abs(N.getX(v) - t.x) < 0.02 && Math.abs(N.getY(v) - t.y) < 0.02 && Math.abs(N.getZ(v) - t.z) < 0.02);
+      for (let k = 0; k < 3; k++) assert.equal(g.attributes.position.array[v * 3 + k], Math.fround(M.pos[i * 3 + k])); for (const a of ['fac', 'col', 'acc', 'sty', 'win']) for (let k = 0; k < 4; k++) assert.equal(g.attributes[a].array[v * 4 + k], a === 'fac' ? Math.fround(M.fac[i * 4 + k]) : M[a][i * 4 + k], a);
+    }
+  }
 });
 
 test('offsetRing and rectOf: eaves push every wall out by the same distance; rectangles found by their corners', () => {
@@ -255,7 +261,7 @@ test('a room behind each pane: its walls stand where the look through the glass 
   near(hit(at, [0, -1, 0.2], size), [0.5, 0, 0.28 / ROOM.DEEP]);      // from above: the floor
   for (let i = 0; i < 400; i++) { const a = i * 0.7, b = Math.sin(i) * 1.2, d = [Math.cos(a) * Math.cos(b), Math.sin(b), Math.abs(Math.sin(a) * Math.cos(b)) + 0.02], h = hit([(i % 29) / 29 * 3, (i % 23) / 23 * 2.8, 0], d, size); for (const v of h) assert.ok(v > -1e-6 && v < 1 + 1e-6, 'the look never leaves the room'); assert.ok(h.some((v) => v < 1e-6 || v > 1 - 1e-6)); }
   // right along the wall as seen from outside is where the metres along it (fac.x) count up
-  const M = mesh(), b = { id: 5, h: 6, outer: [[0, 0], [12, 0], [12, 8], [0, 8]], holes: [] }; buildingMesh(b, 0, M, placeAt(46.5, 10.1)); const g = facadeGeometry(M), P = g.attributes.position, N = g.attributes.normal, F = g.attributes.fac; let seen = 0;
+  const M = mesh(), b = { id: 5, h: 6, outer: [[0, 0], [12, 0], [12, 8], [0, 8]], holes: [] }; buildingMesh(b, 0, M, placeAt(46.5, 10.1)); const g = facadeGeometry(M).toNonIndexed(), P = g.attributes.position, N = g.attributes.normal, F = g.attributes.fac; let seen = 0;
   for (let i = 0; i < P.count; i += 3) { if (Math.abs(N.getY(i)) > 0.01 || !(M.win[i * 4 + 3] > 0)) continue; const n = [N.getX(i), N.getZ(i)], right = [n[1], -n[0]]; for (const [j, k] of [[i, i + 1], [i + 1, i + 2]]) { const along = (P.getX(k) - P.getX(j)) * right[0] + (P.getZ(k) - P.getZ(j)) * right[1]; assert.ok(Math.abs(along - (F.getX(k) - F.getX(j))) < 0.08, `${along} of ${F.getX(k) - F.getX(j)}`); } seen++; }
   assert.ok(seen >= 8);
 });
