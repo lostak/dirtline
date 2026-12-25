@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
 import { plantChunk, broadShare, boulderOdds, Forest, FOREST, LONE, CHUNK, DEBRIS } from '../src/forest.js';
+import { SPRUCE } from '../src/foliage.js';
 import { STATURE, openness } from '../src/stature.js';
 import { canopyGrid } from '../src/decode.js';
 import { TrailIndex } from '../src/trails.js';
@@ -170,4 +171,51 @@ test('trees that stand alone are drawn far out on open ground, each once, and ev
   const full = build(() => 0.12, { ...q, N: 20 }); full.update(0, 0, 1e9); assert.ok(full.edges[1].value.x < q.L && full.edges[1].value.x >= q.R && full.lone.every((im) => im.count <= 20));
   // arriving piece by piece: the same in the end
   const slow = build(() => 0.12, q); for (let k = 0; k < 4000; k++) slow.update(0, 0, 0.02); slow.atL = -1e9; slow.update(0, 0, 1e9); slow.dirtyL = true; slow.atL = -1e9; slow.update(0, 0, 0); assert.deepEqual(slow.lone.flatMap(at).map(key).sort(), lone.map(key).sort());
+});
+
+test('only the trees and logs the camera can see are drawn, with room to turn and ride before they are picked again; shadows and trunks stay all round', () => {
+  const spots = (im, full) => { const out = [], a = full ? im.full.mat : im.instanceMatrix.array, n = full ? im.full.n : im.count; for (let i = 0; i < n; i++) out.push([a[i * 16 + 12], a[i * 16 + 13], a[i * 16 + 14]]); return out; };
+  const cam = (x, z, yaw, o = {}) => { const c = new THREE.PerspectiveCamera(o.fov || 70, o.aspect || 2, 0.1, 3000); c.rotation.set(o.pitch || 0, yaw, o.lean || 0, 'YXZ'); const [, y] = [0, w0.ground(x, z) + 2.2]; c.position.set(x, y, z); c.updateMatrixWorld(); c.matrixWorldInverse.copy(c.matrixWorld).invert(); return c; };
+  const w0 = world((x, z) => (Math.sin(x / 40) * Math.cos(z / 30) > 0 ? 0.9 : 0.15)), geo = new THREE.BoxGeometry(1, 1, 1), geos = { conifer: geo, broad: geo, coniferHero: geo, broadHero: geo, log: geo, boulder: geo };
+  const f = new Forest(new THREE.Group(), w0, FOREST.high, geos, () => new THREE.MeshBasicMaterial()); for (let k = 0; k < 5; k++) f.update(4, 0, 1e9);
+  const all = f.layers().map((im) => spots(im, true)), total = all.flat().length; assert.ok(total > 1500, `${total}`); assert.deepEqual(f.layers().map((im) => im.count), all.map((a) => a.length));   // no camera yet: everything
+  const drawn = f.drawn.length, solid = f.grid.size, v = new THREE.Vector3();
+  for (const o of [{}, { aspect: 0.46, fov: 75 }, { pitch: -0.4 }, { pitch: 0.3, lean: 0.3 }, { aspect: 16 / 9, pitch: -0.25, lean: -0.4 }]) for (const yaw of [0, 1.3, -2.4]) {
+    f.look(null); f.look(cam(0, 0, yaw, o)); assert.ok(f.view); const have = f.layers().map((im) => new Set(spots(im).map(String))), share = have.reduce((a, s) => a + s.size, 0) / total; assert.ok(share > 0.08 && share < 0.62, `${(share * 100).toFixed(0)}% drawn`);
+    // turned a little and ridden on, nothing on the screen is missing: neither its trunk nor a bough 4 m to a side
+    for (const [dx, dz, turn] of [[0, 0, 0], [2, 1.5, 0.13], [-1.5, 2, -0.13]]) { const c = cam(dx, dz, yaw + turn, o), view = f.view, n = f.meshes[0].count; f.look(c); assert.equal(f.view, view); assert.equal(f.meshes[0].count, n);
+      all.forEach((spotsOf, k) => { for (const p of spotsOf) if (!have[k].has(String(p))) for (const [ax, az] of [[0, 0], [4, 0], [-4, 0], [0, 4], [0, -4]]) for (const up of [0, 5, 14]) { v.set(p[0] + ax, p[1] + up, p[2] + az).project(c); assert.ok(!(v.z < 1 && v.z > -1 && Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1), `missing at ${p}`); } }); }
+    f.look(cam(0, 0, yaw + 1.2, o)); assert.ok(f.layers().some((im, k) => spots(im).some((p) => !have[k].has(String(p)))), 'picked again after a turn');
+  }
+  assert.equal(f.drawn.length, drawn); assert.equal(f.grid.size, solid);
+  f.look(cam(0, 0, 0, { pitch: -1.5 })); assert.equal(f.view, null); assert.equal(f.layers().reduce((a, im) => a + im.count, 0), total);   // straight down: all round
+  // the whole of each tree goes with it: matrix and colour of the same one
+  f.look(cam(0, 0, 0.5)); for (const im of f.layers()) { const by = new Map(spots(im, true).map((p, i) => [String(p), i])); spots(im).forEach((p, i) => { const j = by.get(String(p)); assert.deepEqual([...im.instanceMatrix.array.slice(i * 16, i * 16 + 16), ...im.instanceColor.array.slice(i * 3, i * 3 + 3)], [...im.full.mat.slice(j * 16, j * 16 + 16), ...im.full.col.slice(j * 3, j * 3 + 3)]); }); }
+});
+
+test('the game shows the forest its camera', async () => { const { readFile } = await import('node:fs/promises'); assert.ok((await readFile(new URL('../src/main.js', import.meta.url), 'utf8')).includes('world.forest.look(S.camera)')); });
+
+test('some conifers in the woods died standing: about as many as the place has, never by a trail, in the open or among broadleaf trees, and you can hit them', async () => {
+  const { SNAG, snagShare, snagGeometry } = await import('../src/snag.js');
+  assert.equal(snagShare(39.5, -106), 0.1); assert.equal(snagShare(50.1, -122.9), 0.07); assert.equal(snagShare(47.4, 12.7), SNAG.SHARE);   // Colorado, British Columbia, the Alps
+  const kinds = (w) => { const t = trees(w, 3.5, 8).map((a) => a[4]); return [t.filter((k) => k === 4).length, t.length]; }, woods = { ...world(() => 0.95), leafyAt: () => 0 };
+  for (const share of [0.035, 0.1]) { const [n, all] = kinds({ ...woods, snags: share }); assert.ok(all > 3000 && Math.abs(n / all - share) < share * 0.35, `${n} of ${all}`); }
+  assert.equal(kinds(woods)[0], 0); assert.equal(kinds({ ...woods, leafyAt: () => 1, snags: 0.1 })[0], 0); assert.equal(kinds({ ...woods, canopyAt: () => 0.2, snags: 0.1 })[0], 0);
+  // everybody else stands where they stood without them
+  const at = (w) => trees(w, 3.5, 8).filter((a) => a[4] !== 4).map(([x, , z]) => `${x},${z}`), whole = new Set(at(woods)); for (const k of at({ ...woods, snags: 0.1 })) assert.ok(whole.has(k));
+  const g = snagGeometry(); g.computeBoundingBox(); const b = g.boundingBox; assert.ok(g.index.count / 3 <= 100 && b.min.y <= -0.3 && b.max.y > SNAG.TALL && b.max.y < SPRUCE.TOP && Math.max(b.max.x, -b.min.x, b.max.z, -b.min.z) < 1.6);
+  const geo = new THREE.BoxGeometry(1, 1, 1), geos = { conifer: geo, broad: geo, coniferHero: geo, broadHero: geo, log: geo, boulder: geo, snag: g };
+  const f = new Forest(new THREE.Group(), { ...woods, snags: 0.1 }, FOREST.medium, geos, () => new THREE.MeshBasicMaterial()); f.update(0, 0, 1e9);
+  assert.ok(f.snags.count > 60 && f.snags.count < f.snags.instanceMatrix.count); const m = new THREE.Matrix4();
+  for (let i = 0; i < f.snags.count; i++) { f.snags.getMatrixAt(i, m); const [x, y, z] = [m.elements[12], m.elements[13], m.elements[14]]; assert.ok(Math.abs(y - woods.ground(x, z)) < 0.01, 'stands on the ground'); const c = f.cell(Math.floor(x / 8), Math.floor(z / 8)); assert.ok(c.some((v, k) => k % 4 === 0 && Math.abs(v - x) < 1e-3 && Math.abs(c[k + 1] - z) < 1e-3), 'solid'); }
+  f.reset(); assert.ok(f.layers().every((im) => im.count === 0)); f.look(null); assert.ok(f.layers().every((im) => im.count === 0), 'a new place starts empty');
+});
+
+test('no two conifers quite the same green, a few of them rust red where many die', () => {
+  const geo = new THREE.BoxGeometry(1, 1, 1), geos = { conifer: geo, broad: geo, coniferHero: geo, broadHero: geo, log: geo, boulder: geo }, c = new THREE.Color();
+  const hues = (o) => { const f = new Forest(new THREE.Group(), { ...world(() => 0.95), ...o }, FOREST.medium, geos, () => new THREE.MeshBasicMaterial()); f.update(0, 0, 1e9); return [0, 2].flatMap((k) => { const out = []; for (let i = 0; i < f.meshes[k].count; i++) { f.meshes[k].getColorAt(i, c); out.push(c.r / c.b); } return out; }); };
+  const alive = hues({ leafyAt: () => 0 }), lo = Math.min(...alive), hi = Math.max(...alive); assert.ok(lo > 0.84 && lo < 0.9 && hi > 1.1 && hi < 1.17, `${lo} .. ${hi}`);
+  const dying = hues({ leafyAt: () => 0, snags: 0.1 }).filter((v) => v > 3).length / alive.length; assert.ok(dying > 0.015 && dying < 0.045, `${dying}`);
+  // leaves know by the blue in their tint that they may turn in the fall (src/foliage.js): it stays above the junipers'
+  const f = new Forest(new THREE.Group(), { ...world(() => 0.95), leafyAt: () => 1 }, FOREST.medium, geos, () => new THREE.MeshBasicMaterial()); f.update(0, 0, 1e9); for (let i = 0; i < f.meshes[1].count; i++) { f.meshes[1].getColorAt(i, c); assert.ok(c.b > c.r * 0.79); }
 });

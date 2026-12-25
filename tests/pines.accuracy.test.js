@@ -12,8 +12,8 @@ import { CARD, paintCards } from '../src/farpaint.js';
 const { treeGeometries, World } = await import('../src/world.js');
 
 const spot = (id) => { const j = JSON.parse(readFileSync(new URL(`../data/spots/${id}.json`, import.meta.url))); return [j.lat, j.lon]; };
-const verts = (g) => { const p = g.attributes.position.array, f = g.attributes.aFol.array, n = g.attributes.normal.array, o = []; for (let i = 0; i < p.length / 3; i++) o.push({ x: p[i * 3], y: p[i * 3 + 1], z: p[i * 3 + 2], u: f[i * 3], v: f[i * 3 + 1], k: f[i * 3 + 2], ny: n[i * 3 + 1] }); return o; };
-const tris = (g) => g.attributes.position.count / 3;
+const verts = (g) => { if (g.index) g = g.toNonIndexed(); const p = g.attributes.position.array, f = g.attributes.aFol.array, n = g.attributes.normal.array, o = []; for (let i = 0; i < p.length / 3; i++) o.push({ x: p[i * 3], y: p[i * 3 + 1], z: p[i * 3 + 2], u: f[i * 3], v: f[i * 3 + 1], k: f[i * 3 + 2], ny: n[i * 3 + 1] }); return o; };
+const tris = (g) => (g.index || g.attributes.position).count / 3;
 
 test('each park has the conifer that grows there', () => {
   // [park, height of its start (m), read from the game]

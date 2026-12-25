@@ -20,6 +20,7 @@ import { aside, rollTo, ELBOW } from './elbow.js';
 import { Kits } from './kits.js';
 import { BIKE, gameWords, gameNews, letters } from './bikegame.js';
 import { inOrder } from './field.js';
+import { SPOT, Spots, pointAt, spotWords, makeShaft, tintShaft, dropShaft, shaftWide } from './spot.js';
 import { FIND, bearing, outOfView, lost, layOut } from './finder.js';
 
 const $ = (id) => document.getElementById(id);
@@ -37,6 +38,7 @@ export class Together {
     this.h = h; this.models = new Map(); this.tags = new Map(); this.crew = null; this.ready = false;
     this.v = new THREE.Vector3(); this.placeT = 0; this.listT = 0; this.local = [];
     this.arrows = new Map(); this.said = new Map(); this.zoneT = 0;   // out-of-view friends (src/finder.js); what each rider just said
+    this.spots = new Spots(); this.shafts = new Map(); this.marks = [];   // spots pointed out (src/spot.js): their shafts of light, and those in reach, nearest first
     this.sign = new Gesture(); this.met = new Map();   // your own hand off the bar (src/gesture.js), and when you last met whose
     this.voice = new Voice({
       me: () => this.me().id, peers: () => (this.crew ? [...this.crew.peers.keys()] : []), allowed: () => !!(this.crew && this.crew.joined && this.crew.crew),
@@ -92,7 +94,7 @@ export class Together {
     for (const m of this.models.values()) { this.h.scene.remove(m); disposeRider(m); }
     this.models.clear();
     for (const t of this.tags.values()) t.remove();
-    this.tags.clear(); this.said.clear(); this.showArrows([], 0); this.openChat(false);
+    this.tags.clear(); this.said.clear(); this.spots.clear(); this.showSpots(0); this.showArrows([], 0); this.openChat(false);
     this.stopWatch(); this.renderBike();
     this.local = [];
     $('groupBanner').classList.add('hide');
@@ -109,6 +111,7 @@ export class Together {
     if (k === 'feed' && this.h.isOpen('crew')) this.renderFeed();
     if (k === 'react') { this.bubble(d.id, d.e); this.theySign(d.id, SENT[d.e]); }
     if (k === 'say') this.theySign(d.id, SAID[d.i]);
+    if (k === 'spot' && this.spots.put(d.id, d.name, { lat: d.lat, lon: d.lon, k: d.k }, performance.now())) { this.theySign(d.id, 'point'); this.h.toast(spotWords(d.name, d.k), 2600); if (this.h.ping) this.h.ping(); }
     // what a friend just landed: over their head or on their arrow (not a line for one you can't see: that would be all day)
     if (k === 'trick') { this.bubble(d.id, `${d.text} +${d.points}`, true); this.trickLead(d, `${d.name} takes the trick lead`); if (this.h.isOpen('crew')) this.renderTricks(); }
     if (k === 'bike') this.bikeNews(d);
@@ -212,7 +215,7 @@ export class Together {
     for (const [id, m] of this.models) if (!seen.has(id)) { if (!crew.peers.has(id)) { this.h.scene.remove(m); disposeRider(m); this.models.delete(id); } else m.visible = false; }
     for (const [id, t] of this.tags) if (!seen.has(id)) { if (!crew.peers.has(id)) { t.remove(); this.tags.delete(id); } else t.style.display = 'none'; }
     if (this.h.hear) this.h.hear(out.filter((r) => !r.s.away && !r.s.lift).map((r) => ({ id: r.id, d: r.ear, pan: r.pan, speed: r.s.speed, air: r.s.air, crashed: r.s.crashed, skid: r.s.skid })).sort((a, b) => a.d - b.d));
-    this.showArrows(this.watch ? [] : lost(out, !!crew.crew, DRAW_M), now);
+    this.showArrows(this.watch ? [] : [...lost(out, !!crew.crew, DRAW_M), ...this.showSpots(now)], now);
     // group run countdown banner and the live race order
     if (crew.group && now - this.listT > 250) { this.listT = now; this.renderBanner(); if (solo) this.renderRace(run, now); }
     else if (!crew.group && solo && this.raceShown) this.renderRace(null, now);
@@ -293,8 +296,38 @@ export class Together {
     $('wbNext').classList.toggle('hide', this.local.filter((x) => x.d <= DRAW_M).length < 2);
   }
   // riders in this frame's coordinates, for the minimap and trail map
-  dots() { return this.local.map((r) => ({ x: r.x, z: r.z, name: r.name, color: this.h.colors.jersey[r.jersey] || '#1f6feb' })); }
+  dots() { return this.local.map((r) => ({ x: r.x, z: r.z, name: r.name, color: this.h.colors.jersey[r.jersey] || '#1f6feb' })).concat(this.marks.map((m) => ({ x: m.x, z: m.z, name: m.own ? 'Your mark' : `${m.name}'s mark`, color: m.color, mark: true }))); }
 
+  // Point a spot out: the next jump in front of you, or where you stand; at: a place on the map
+  pointOut(at = null) {
+    const ride = this.h.getRide(), bike = this.h.getBike(), world = this.h.getWorld(), c = this.crew; if (!ride || !bike || !world || !this.on || !c || !c.joined) return false;
+    const s = at ? { x: at.x, z: at.z, k: 0 } : pointAt({ x: bike.p.x, z: bike.p.z, yaw: bike.yaw }, world.features.list), g = ride.frame.toGeo(s.x, s.z);
+    if (!c.spot({ lat: g.lat, lon: g.lon, k: s.k })) return false;
+    this.spots.put('me', this.h.settings.rider || 'You', { lat: g.lat, lon: g.lon, k: s.k, own: true }, performance.now());
+    const n = c.peers.size; this.sign.start('point'); this.h.toast(n ? `Marked ${SPOT.WORDS[s.k]} for ${n === 1 ? this.nameOf([...c.peers.keys()][0]) : `${n} riders`}` : `Marked ${SPOT.WORDS[s.k]}. Friends who ride here see it.`, 2200);
+    return true;
+  }
+  // the marks' shafts of light and names; -> arrows to the one nearest out of view
+  showSpots(now) {
+    const ride = this.h.getRide(), bike = this.h.getBike(), world = this.h.getWorld(), cam = this.h.camera, W = innerWidth, H = innerHeight, arrows = [];
+    if (this.crew) for (const id of [...this.spots.map.keys()]) if (id !== 'me' && !this.crew.peers.has(id)) this.spots.drop(id);
+    this.marks = ride && bike && world && this.spots.map.size ? this.spots.tick(now, bike.p.x, bike.p.z, (m) => ride.frame.toLocal(m.lat, m.lon)) : [];
+    const keep = new Set(this.marks.map((m) => m.id));
+    for (const [id, s] of this.shafts) if (!keep.has(id)) { dropShaft(s.mesh); s.tag.remove(); this.shafts.delete(id); }
+    for (const m of this.marks) {
+      const r = this.local.find((q) => q.id === m.id); m.jersey = m.own ? this.h.settings.jersey : r ? r.jersey : m.jersey; m.color = this.h.colors.jersey[m.jersey] || '#1f6feb';
+      let s = this.shafts.get(m.id);
+      if (!s) { s = { mesh: makeShaft(m.color), tag: document.createElement('div') }; s.tag.className = 'rtag spot'; s.tag.innerHTML = '<b><span></span><small></small></b>'; $('tags').appendChild(s.tag); this.h.scene.add(s.mesh); this.shafts.set(m.id, s); }
+      const y = world.height(m.x, m.z), up = Number.isFinite(y) ? y : bike.p.y, wide = shaftWide(m.d), [name, far] = s.tag.firstChild.children, words = `◆ ${m.own ? 'Your mark' : m.name}`, away = this.h.fmtNear(m.d);
+      tintShaft(s.mesh, m.color, m.left); s.mesh.position.set(m.x, up, m.z); s.mesh.scale.set(wide, Math.max(1, wide * 0.7), wide);
+      if (name.textContent !== words) name.textContent = words; if (far.textContent !== away && now - (s.t || 0) > 250) { s.t = now; far.textContent = away; }
+      this.v.set(m.x, up + 1, m.z).applyMatrix4(cam.matrixWorldInverse); const way = bearing(this.v.x, this.v.z), depth = -this.v.z;
+      this.v.set(m.x, up + 3.2, m.z).project(cam); const off = outOfView(this.v.x, depth, this.arrows.has(`spot:${m.id}`)), vis = !off && !this.watch && Math.abs(this.v.y) < 1.1;
+      s.tag.style.display = vis ? '' : 'none'; if (vis) s.tag.style.transform = `translate(${(this.v.x * 0.5 + 0.5) * W}px, ${(-this.v.y * 0.5 + 0.5) * H}px) translate(-50%, -100%)`;
+      if (off && !m.own && !arrows.length) arrows.push({ id: `spot:${m.id}`, name: `${m.name}'s mark`, d: m.d, way, jersey: m.jersey });
+    }
+    return arrows;
+  }
   // riders: those out of view, each with its way (src/finder.js)
   showArrows(riders, now) {
     if (riders.length && (!this.zone || now - this.zoneT > 1000)) { this.zoneT = now; const b = $('findZone').getBoundingClientRect(); this.zone = { l: b.left, t: Math.min(b.top, b.bottom - 40), r: b.right, b: b.bottom }; }
@@ -358,11 +391,11 @@ export class Together {
       this.h.teleport(r.x - fx * 9, r.z - fz * 9, r.s.yaw);
     };
     // phones: the same words and reactions from a button on the ride itself (a keyboard has 1 to 6)
-    $('chatPop').innerHTML = SAYINGS.map((t, i) => `<button data-i="${i}">${esc(t)}</button>`).join('') + `<div>${REACTIONS.map((e) => `<button data-e="${e}" aria-label="React ${e}">${e}</button>`).join('')}</div>`;
+    $('chatPop').innerHTML = SAYINGS.map((t, i) => `<button data-i="${i}">${esc(t)}</button>`).join('') + `<div><button data-spot="1" aria-label="Mark the jump ahead for the others">📍</button>${REACTIONS.map((e) => `<button data-e="${e}" aria-label="React ${e}">${e}</button>`).join('')}</div>`;
     $('chatBtn').onclick = () => this.beside && !(this.crew && this.crew.peers && this.crew.peers.size) ? this.signal('🙌') : this.openChat($('chatPop').classList.contains('hide'));
     $('chatPop').onclick = (e) => {
       const b = e.target.closest('button'); if (!b || !this.crew) return;
-      if (b.dataset.e) this.signal(b.dataset.e); else this.say(Number(b.dataset.i));
+      if (b.dataset.spot) this.pointOut(); else if (b.dataset.e) this.signal(b.dataset.e); else this.say(Number(b.dataset.i));
       this.openChat(false);
     };
     $('crewVoice').onclick = () => (this.voice.state === 'off' ? this.startVoice() : this.voice.stop());

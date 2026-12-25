@@ -57,6 +57,13 @@ try {
   }
   console.log('side by side, told apart');
 
+  // A marks the ground 40 m off: B hears who did, sees a shaft of light standing on B's own ground there and the name over it, and it is on B's map
+  { const want = await A.page.evaluate(() => { const d = window.__dirtline, b = d.bike.p, at = { x: b.x + 28, z: b.z - 28 }; if (!d.together.pointOut(at)) throw new Error('not marked'); return at; });
+    await B.page.bringToFront(); await B.page.waitForFunction(() => window.__dirtline.together.marks.length === 1, null, { timeout: 8000 }); await B.page.waitForTimeout(500);
+    const got = await B.page.evaluate(() => { const d = window.__dirtline, t = d.together, m = t.marks[0], s = [...t.shafts.values()][0], p = s.mesh.position; return { x: p.x, z: p.z, off: Math.abs(p.y - d.world.height(p.x, p.z)), name: s.tag.textContent, dots: t.dots().filter((q) => q.mark).map((q) => q.name), arrow: t.arrows.has(`spot:${m.id}`), tag: s.tag.style.display !== 'none', drawn: s.mesh.parent === t.h.scene }; });
+    assert.ok(Math.hypot(got.x - want.x, got.z - want.z) < 0.5 && got.off < 0.05 && got.drawn, JSON.stringify([want, got])); assert.match(got.name, /^◆ Alpha/); assert.deepEqual(got.dots, ["Alpha's mark"]); assert.ok(got.arrow !== got.tag, 'over the spot, or an arrow to it');
+    await B.page.evaluate(() => window.__dirtline.together.spots.clear()); await A.page.evaluate(() => window.__dirtline.together.spots.clear()); console.log('a spot marked for the other one'); }
+
   // A rides a steady 10 m/s curve (the bike driven directly, physics held, so the truth is exact and
   // software GL's slow frames don't matter); log A's true position and B's drawing of A, per frame
   await A.page.bringToFront();

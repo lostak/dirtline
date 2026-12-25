@@ -290,6 +290,7 @@ addEventListener('keydown', (e) => {
   if (/^Digit[1-6]$/.test(e.code) && together.on) together.say(Number(e.code.slice(5)) - 1);   // quick chat
   if (e.code === 'KeyP' && together.on) { togglePanel('crew'); if (openPanel === 'crew') together.renderPanel(); }
   if (e.code === 'KeyC') cycleCam();
+  if (e.code === 'KeyX' && together.on) together.pointOut();   // look at that: the next jump, marked for the others
   if (e.code === 'KeyG') together.signal('🙌');   // a hand up: a high five, for whoever rides up beside you
   if (e.code === 'F3') { e.preventDefault(); settings.fps = settings.fps === '1' ? '0' : '1'; saveSettings(); renderSettings(); }
   if (e.code === 'KeyE' && !e.repeat) liftKey();
@@ -1067,8 +1068,11 @@ const tmap = new TrailMap($('tmap'), $('tmapC'), { onPick: (sel, at) => {
   $('tmRide').textContent = lift ? 'Take this lift' : 'Ride it';
   $('tmRide').onclick = () => { toggleMap(); if (lift) goToLift(it); else rideTrail(it); };
   $('tmHop').onclick = () => hopFromMap(at.x, at.z);
+  $('tmSpot').classList.toggle('hide', !together.on); $('tmSpot').onclick = () => markOnMap(at.x, at.z);
   $('tmPick').classList.remove('hide');
-} });
+}, onHold: (at) => markOnMap(at.x, at.z) });
+// a spot on the map, held or picked: marked for everybody riding with you
+function markOnMap(x, z) { if (together.pointOut({ x, z })) { $('tmPick').classList.add('hide'); tmap.others = together.dots(); tmap.draw(); } }
 function toggleMap() {
   if (!ride || mode !== 'ride') return;
   if (tmap.isOpen) { tmap.close(); return; }
@@ -1191,7 +1195,7 @@ function drawMini() {
   for (const l of world.lifts) line(l.pts);
   if (ride.run) { mg.strokeStyle = '#ffb347'; mg.lineWidth = 5 / scale; mg.globalAlpha = 0.7; line(ride.run.route.pts); mg.globalAlpha = 1; }
   if (!replay && field.on) for (const d of field.dots()) { mg.fillStyle = '#ffd35c'; mg.beginPath(); mg.arc(d.x, d.z, 4.5 / scale, 0, 7); mg.fill(); }
-  for (const d of together.dots()) { mg.fillStyle = d.color; mg.strokeStyle = '#fff'; mg.lineWidth = 2 / scale; mg.beginPath(); mg.arc(d.x, d.z, 6 / scale, 0, 7); mg.fill(); mg.stroke(); }
+  for (const d of together.dots()) { mg.fillStyle = d.color; mg.strokeStyle = '#fff'; mg.lineWidth = 2 / scale; mg.beginPath(); if (d.mark) { const r = 9 / scale; mg.moveTo(d.x, d.z - r); mg.lineTo(d.x + r, d.z); mg.lineTo(d.x, d.z + r); mg.lineTo(d.x - r, d.z); mg.closePath(); } else mg.arc(d.x, d.z, 6 / scale, 0, 7); mg.fill(); mg.stroke(); }
   mg.restore();
   // rider arrow (always pointing up)
   mg.fillStyle = '#ff7a2f'; mg.strokeStyle = '#0c1411'; mg.lineWidth = 3;
@@ -1670,6 +1674,7 @@ function frameBody(now, ms, dt) {
   // the creek beside the trail, from its own side; crickets after dark
   { const cp = S.camera.position, e = S.camera.matrixWorld.elements; brookT -= dt; if (brookT <= 0) { brookT = BROOK.EVERY; brook = soundWanted() ? brookAt(world.water.creeks.around(cp.x, cp.z, BROOK.REACH, (x, z) => (world.terrain.has(x, z) ? world.terrain.ground(x, z) : null)), cp.x, cp.z) : null; }
     if (brook) brook.pan = brookPan(brook, cp.x, cp.z, e[0], e[2]); sound.brook(brook); sound.crickets(S.lamp * (1 - WET[3])); }
+  if (world.forest) world.forest.look(S.camera);
   grass.update(world, S.camera.position.x, S.camera.position.z, 2.5, S.camera);
   understory.update(world, S.camera.position.x, S.camera.position.z, 1.5, S.camera); scrub.update(world, S.camera.position.x, S.camera.position.z, 1, S.camera); strew.update(world, S.camera.position.x, S.camera.position.z, 1, S.camera);
   if (world) lightSward(S.sunDir, S.sharp, world.loader);   // the ground's grain has the sun painted in

@@ -25,13 +25,14 @@ export function pickAt(routes, lifts, x, z, maxD) {
   return best;
 }
 
+const HOLD = 550;
 export class TrailMap {
-  constructor(root, canvas, { onPick } = {}) {
-    this.root = root; this.cv = canvas; this.g = canvas.getContext('2d'); this.onPick = onPick;
+  constructor(root, canvas, { onPick, onHold } = {}) {
+    this.root = root; this.cv = canvas; this.g = canvas.getContext('2d'); this.onPick = onPick; this.onHold = onHold; this.holdT = 0; this.held = false;   // (HOLD ms on one spot, without moving: not a tap)
     this.cx = 0; this.cz = 0; this.scale = 0.25; this.ptrs = new Map(); this.sel = null; this.imgs = new Map();
-    canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.pointerId); if (!this.ptrs.size) this.pinched = false; this.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY }); if (this.ptrs.size > 1) this.pinched = true; });
+    canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.pointerId); if (!this.ptrs.size) this.pinched = false; this.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY }); if (this.ptrs.size > 1) this.pinched = true; clearTimeout(this.holdT); this.held = false; if (this.onHold && this.ptrs.size === 1) this.holdT = setTimeout(() => { this.held = true; const [x, z] = this.toWorld(e.clientX, e.clientY); this.onHold({ x, z }); }, HOLD); });
     canvas.addEventListener('pointermove', (e) => {
-      const p = this.ptrs.get(e.pointerId); if (!p) return;
+      const p = this.ptrs.get(e.pointerId); if (!p) return; if (Math.hypot(e.clientX - p.x0, e.clientY - p.y0) >= 8) clearTimeout(this.holdT);
       if (this.ptrs.size === 1) { this.cx -= (e.clientX - p.x) / this.scale; this.cz -= (e.clientY - p.y) / this.scale; }
       else if (this.ptrs.size === 2) {
         const [a, b] = [...this.ptrs.values()], other = a === p ? b : a;
@@ -41,11 +42,11 @@ export class TrailMap {
       p.x = e.clientX; p.y = e.clientY; this.draw();
     });
     const up = (e) => {
-      const p = this.ptrs.get(e.pointerId); this.ptrs.delete(e.pointerId);
-      if (p && this.ptrs.size === 0 && !this.pinched && Math.hypot(e.clientX - p.x0, e.clientY - p.y0) < 8) this.tap(e.clientX, e.clientY);
+      const p = this.ptrs.get(e.pointerId); this.ptrs.delete(e.pointerId); clearTimeout(this.holdT);
+      if (p && !this.held && this.ptrs.size === 0 && !this.pinched && Math.hypot(e.clientX - p.x0, e.clientY - p.y0) < 8) this.tap(e.clientX, e.clientY);
     };
     canvas.addEventListener('pointerup', up);   // (the last finger of a pinch is no tap)
-    canvas.addEventListener('pointercancel', (e) => this.ptrs.delete(e.pointerId));
+    canvas.addEventListener('pointercancel', (e) => { clearTimeout(this.holdT); this.ptrs.delete(e.pointerId); });
     canvas.addEventListener('wheel', (e) => { e.preventDefault(); this.zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015)); this.draw(); }, { passive: false });
     addEventListener('resize', () => { if (this.isOpen) this.draw(); });
   }
@@ -182,7 +183,7 @@ export class TrailMap {
     for (const o of this.others || []) {
       const [ox, oy] = this.toScreen(o.x, o.z);
       if (ox < -20 || oy < -20 || ox > r.width + 20 || oy > r.height + 20) continue;
-      g.fillStyle = o.color; g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.arc(ox, oy, 6, 0, 7); g.fill(); g.stroke();
+      g.fillStyle = o.color; g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); if (o.mark) { g.moveTo(ox, oy - 9); g.lineTo(ox + 9, oy); g.lineTo(ox, oy + 9); g.lineTo(ox - 9, oy); g.closePath(); } else g.arc(ox, oy, 6, 0, 7); g.fill(); g.stroke();
       g.lineWidth = 3; g.strokeStyle = 'rgba(8,14,12,.85)'; g.strokeText(o.name, ox + 10, oy); g.fillStyle = '#fff'; g.fillText(o.name, ox + 10, oy);
     }
     // you

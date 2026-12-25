@@ -12,6 +12,8 @@ import { lightOnce, hazeOnce } from './leaflight.js';
 import { SOD, SOD_GLSL, paintSod, sodCards } from './sod.js';
 import { SNOW } from './winter.js';
 import { dampen } from './rain.js';
+import { inView, viewOf, TURN } from './inview.js';
+export { inView, viewOf, TURN };
 
 // R: radius around the camera, S: grid spacing, bloom: share of the flowers (each costs three tufts). Built in 16 m chunks that are cached, so moving only builds
 // the new chunks at the leading edge (a few per frame, on a time budget); the fade-out happens on the GPU.
@@ -210,20 +212,6 @@ function grassMaterial(radius, flower = false, from = null) {
 }
 
 const hash = (i, j) => { let h = (i * 374761393 + j * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
-
-// Is a square of ground (centre dx, dz from the camera, half its diagonal r) in view? view: { fx, fz (the way the camera
-// faces, level, unit), tan (of half its sideways view) }. TURN leaves room to turn before the tufts are laid out again.
-export const TURN = 0.14;    // rad: about 8 degrees
-export function inView(dx, dz, r, view) {
-  const on = dx * view.fx + dz * view.fz + r, off = Math.abs(dx * view.fz - dz * view.fx);
-  return on > 0 && off <= on * view.tan + r;
-}
-export function viewOf(camera) {
-  const e = camera.matrixWorld.elements, fx = -e[8], fz = -e[10], l = Math.hypot(fx, fz);
-  const half = Math.atan(Math.tan(camera.fov * Math.PI / 360) / (camera.zoom || 1) * camera.aspect) + TURN * 1.5;
-  // looking almost straight up or down, or very wide: everything round about may show
-  return l < 0.35 || half > 1.35 ? null : { fx: fx / l, fz: fz / l, tan: Math.tan(half) };
-}
 
 // Grass `off` m from a trail's edge, where the clearings leave it `thick` (0..1): how far out of the verge it is (0 at the dirt, 1 outside),
 // how full it stands, and the share of the planting sites that hold a tuft. `open`: the ring's own share for ground away from a trail.

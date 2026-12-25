@@ -1,7 +1,7 @@
 // The shadows of what stands beside the trail: rocks and shrubs, near enough to see one. The shadow map does not know them on
 // any setting and the tree shade is too coarse for them, so they looked like cut-outs set down on the ground. Each gets a
 // soft patch on the ground: a leafy or stony round, drawn out away from the sun by its height, and darker close under it
-// where the sky is hidden too. One draw call, two triangles each; the light and the colours are those of the riders' shadows
+// where the sky is hidden too. One draw call, six triangles each; the light and the colours are those of the riders' shadows
 // (darkMaterial, src/castshade.js).
 import { WET } from './rain.js';
 import * as THREE from '../vendor/three.module.min.js';
@@ -26,14 +26,18 @@ const MAIN = `
   // from its foot to where the top of it falls: how far this spot is from that line, in half widths
   // (along a log, vSpot.w below 0: the half of its length: the same all the way to its ends)
   float side = vSpot.w < 0.0 ? max(0.0, abs(vSpot.y) + vSpot.w) : vSpot.y;
-  float t = clamp(vSpot.x, min(0.25, vSpot.z), vSpot.z), a = atan(side, vSpot.x - t);
-  float rag = vSpot.w > 0.0 ? 0.1 * sin(a * 5.0 + vSpot.w * 40.0) + 0.07 * sin(a * 11.0 + vSpot.w * 90.0) : 0.0;
-  float d = length(vec2(vSpot.x - t, side)) + rag;
+  vec2 r = vec2(vSpot.x - clamp(vSpot.x, min(0.25, vSpot.z), vSpot.z), side); float d = length(r);
+  // a leafy one has a ragged edge: five waves round it and eleven. The angle is never worked out: turning by it five times over is three products,
+  // where atan() and two sin() for every dot under every plant were a tenth of a frame
+  if (vSpot.w > 0.0) {
+    vec2 z = r / max(d, 1e-4), z2 = vec2(z.x * z.x - z.y * z.y, 2.0 * z.x * z.y), z4 = vec2(z2.x * z2.x - z2.y * z2.y, 2.0 * z2.x * z2.y), z5 = vec2(z4.x * z.x - z4.y * z.y, z4.x * z.y + z4.y * z.x), z6 = vec2(z5.x * z.x - z5.y * z.y, z5.x * z.y + z5.y * z.x);
+    d += 0.1 * dot(z5, vRag.xy) + 0.07 * dot(vec2(z5.x * z6.x - z5.y * z6.y, z5.x * z6.y + z5.y * z6.x), vRag.zw);
+  }
   hit = vFar.x * (1.0 - smoothstep(vSpot.w > 0.0 ? 0.62 : 0.82, 1.0, d));
   sky = 1.0 - ${f(GSHADE.SKY)} * vFar.y * (1.0 - smoothstep(0.5, ${f(GSHADE.WIDE)}, length(vec2(vSpot.x, side))));`;
-export const shadeMaterial = (U) => darkMaterial('dirtline-gshade5', U, {
+export const shadeMaterial = (U) => darkMaterial('dirtline-gshade6', U, {
   // spot: x, y, z, half width; tilt: how the ground falls per m along x and z, the height that throws, 0 stone / 0..1 leafy / 1..2 a sprig / below 0 a log (logTilt)
-  pars: 'attribute vec4 spot, tilt; uniform vec4 gSun; uniform vec2 gFar; varying vec4 vSpot; varying vec2 vFar;' + DUCK_GLSL,
+  pars: 'attribute vec4 spot, tilt; uniform vec4 gSun; uniform vec2 gFar; varying vec4 vSpot, vRag; varying vec2 vFar;' + DUCK_GLSL,
   // as much nearer the eye as the stones are: a stone's foot still stands before its shadow
   pull: `min(${f(PULL[2])}, ${f(PULL[0], 3)} + ${f(PULL[1], 4)} * dot(mvPosition.xyz, mvPosition.xyz))`,
   normal: 'vec3 objectNormal = normalize(vec3(tilt.x, 1.0, tilt.y));',
@@ -41,19 +45,25 @@ export const shadeMaterial = (U) => darkMaterial('dirtline-gshade5', U, {
     // away from the sun the ground falls off and the shadow runs on, or rises and cuts it short
     float up = tilt.w > 0.0 ? standing(spot.xyz - cameraPosition, spot.w * (tilt.w > 1.0 ? ${f(1 / GSHADE.SPRIG.R)} : ${f(1 / GSHADE.SHRUB.R)})) : 1.0, wide = spot.w * max(up, 0.05);   // a plant that sinks out of the camera's way takes its shadow along
     float down = dot(tilt.xy, -gSun.xy), len = tilt.z * up * gSun.z / clamp(1.0 - gSun.z * down, 0.35, 2.5);
-    float edge = wide * ${f(GSHADE.WIDE)}, al = mix(-edge, len + edge, position.y), ac = position.x * edge;
+    float edge = wide * ${f(GSHADE.WIDE)}, al = position.y * len + position.z * edge, ac = position.x * edge;
     vec2 off = -gSun.xy * al + vec2(-gSun.y, gSun.x) * ac; float kindS = tilt.w;
     if (tilt.w < 0.0) {
       // a log lies along its own line: its shadow is as long as it is, and falls square to it, the less the nearer the sun is to that line
       float code = -tilt.w - 1.0, half_ = floor(code) * 0.05, yawS = fract(code) * 3.14159265; vec2 ax = vec2(cos(yawS), -sin(yawS)), sq = vec2(-ax.y, ax.x); float to = -dot(gSun.xy, sq); if (to < 0.0) { sq = -sq; to = -to; }
-      len *= to; al = mix(-edge, len + edge, position.y); ac = position.x * (half_ + edge); if (dot(vec2(-gSun.y, gSun.x), ax) < 0.0) ax = -ax; off = sq * al + ax * ac; kindS = -half_ / wide;
+      len *= to; al = position.y * len + position.z * edge; ac = position.x * edge + sign(position.x) * half_; if (dot(vec2(-gSun.y, gSun.x), ax) < 0.0) ax = -ax; off = sq * al + ax * ac; kindS = -half_ / wide;
     }
     vec3 transformed = vec3(spot.x + off.x, spot.y - dot(tilt.xy, off), spot.z + off.y);
     vec2 far = tilt.w > 1.0 ? vec2(${f(GSHADE.SPRIG.REACH)}, ${f(GSHADE.SPRIG.FADE)}) : gFar;
     float gone = 1.0 - smoothstep(far.x - far.y, far.x, distance(cameraPosition.xz, spot.xz));
     gone *= min(1.0, up * 1.5);
-    vSpot = vec4(al / wide, ac / wide, len / wide, kindS); vFar = vec2(gSun.w * gone, gone);`,
-}, { pars: 'varying vec4 vSpot; varying vec2 vFar;', main: MAIN });
+    vSpot = vec4(al / wide, ac / wide, len / wide, kindS); vFar = vec2(gSun.w * gone, gone);
+    vRag = vec4(sin(vSpot.w * 40.0), cos(vSpot.w * 40.0), sin(vSpot.w * 90.0), cos(vSpot.w * 90.0));`,
+}, { pars: 'varying vec4 vSpot, vRag; varying vec2 vFar;', main: MAIN });
+
+// A patch: half an octagon round its foot and half round where its top falls, as nothing is drawn in a square's corners.
+// x: across, y: 0 at the foot, 1 at the far end, z: along from there; x and z in half widths of what is drawn
+const K = Math.SQRT2 - 1;
+export const PATCH = [-1, 0, -K, -K, 0, -1, K, 0, -1, 1, 0, -K, 1, 1, K, K, 1, 1, -K, 1, 1, -1, 1, K];
 
 // a log's half length in steps of 5 cm and its heading (0..pi), in the one number there is room for: -1 - steps - share of pi
 export const logTilt = (long, yaw) => -1 - Math.round(long * 10) - Math.min(0.999, Math.max(0, yaw / Math.PI));
@@ -64,7 +74,7 @@ export class GroundShade {
     const q = GSHADE[name] || null; if (q === this.q) return;
     if (this.mesh) { this.scene.remove(this.mesh); this.mesh.geometry.dispose(); this.mesh.material.dispose(); this.mesh = null; }
     this.q = q; this.name = name; this.reset(); if (!q) return;
-    const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, -1, 1, 0, 1, 1, 0], 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0], 3)); g.setIndex([0, 1, 2, 2, 1, 3]);
+    const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(PATCH, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(PATCH.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3)); g.setIndex([0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 5, 0, 5, 6, 0, 6, 7]);
     for (const k of ['spot', 'tilt']) { const a = new THREE.InstancedBufferAttribute(new Float32Array(q.MAX * 4), 4); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, a); }
     g.instanceCount = 0; const m = this.mesh = new THREE.Mesh(g, shadeMaterial(this.U)); m.name = 'ground shade'; m.frustumCulled = false; m.matrixAutoUpdate = false; m.renderOrder = 1.9; this.scene.add(m);   // (before the tyre tracks)
     this.U.gFar.value.set(q.R, GSHADE.FADE);

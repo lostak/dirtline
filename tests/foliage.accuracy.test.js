@@ -8,7 +8,7 @@ import { treeGeometries } from '../src/world.js';
 import { CROWN } from '../src/treeshade.js';
 
 const G = treeGeometries(), tris = (g) => g.attributes.position.count / 3;
-const verts = (g) => { const P = g.attributes.position, F = g.attributes.aFol, C = g.attributes.color; return Array.from({ length: P.count }, (_, i) => ({ x: P.getX(i), y: P.getY(i), z: P.getZ(i), u: F.getX(i), v: F.getY(i), k: F.getZ(i), c: [C.getX(i), C.getY(i), C.getZ(i)] })); };
+const verts = (g) => { if (g.index) g = g.toNonIndexed(); const P = g.attributes.position, F = g.attributes.aFol, C = g.attributes.color; return Array.from({ length: P.count }, (_, i) => ({ x: P.getX(i), y: P.getY(i), z: P.getZ(i), u: F.getX(i), v: F.getY(i), k: F.getZ(i), c: [C.getX(i), C.getY(i), C.getZ(i)] })); };
 const REGIONS = { needle: FOL.NEEDLE, leaf: FOL.LEAF, fern: FOL.FERN, burst: FOL.BURST };
 
 test('texture: far away a branch keeps as much leaf as close up (no crowns thinning to twigs or filling in solid)', () => {
@@ -117,7 +117,7 @@ test('bark: the furrows run on over every joint of a trunk, and a spruce is dark
     const seam = [...at.values()].filter((u) => Math.max(...u) - Math.min(...u) > 1e-3);
     assert.ok(seam.length <= 1, `${name} at ${y}: ${seam.length} corners break the pattern (one may: where it closes round the back)`);
   }
-  const g = G.coniferHero, c = g.attributes.color, light = (i) => 0.2126 * c.getX(i) + 0.7152 * c.getY(i) + 0.0722 * c.getZ(i), inn = [], out = [];
+  const g = G.coniferHero.toNonIndexed(), c = g.attributes.color, light = (i) => 0.2126 * c.getX(i) + 0.7152 * c.getY(i) + 0.0722 * c.getZ(i), inn = [], out = [];
   verts(g).forEach((q, i) => { if (q.k === 1) (Math.hypot(q.x, q.z) < 0.1 ? inn : Math.hypot(q.x, q.z) > 0.8 ? out : []).push(light(i)); if (q.k === 1) assert.ok(c.getY(i) > c.getX(i) && c.getX(i) > c.getZ(i) * 0.8, 'green, neither yellow nor blue'); });
   const mean = (a) => a.reduce((t, v) => t + v, 0) / a.length, k = mean(out) / mean(inn);
   assert.ok(k > 3 && k < 8, `the tips are ${k.toFixed(1)} times as light as the inside`);

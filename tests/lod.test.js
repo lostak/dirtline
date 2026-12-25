@@ -169,7 +169,7 @@ test('a tile splits into DRESS.chunks² chunks that tile it exactly; rectDist is
 // ---- trees: three levels of detail by distance to the tree's chunk ----
 import { TREE_LOD, treeGeo, treeGeometries } from '../src/world.js';
 test('trees: full within 400 m, light to 1 km, a spire beyond; each step at most half the triangles of the last', () => {
-  const G = treeGeometries(), tri = (g) => g.attributes.position.count / 3;
+  const G = treeGeometries(), tri = (g) => (g.index || g.attributes.position).count / 3;
   for (const kind of [0, 1]) {
     const [n, m, f] = [10, TREE_LOD.near + 1, TREE_LOD.far + 1].map((d) => treeGeo(G, kind, d));
     assert.ok(n !== m && m !== f, 'three distinct versions');
@@ -191,4 +191,10 @@ test('a ribbon stays whole up to the foot of a jump, and is gone where its first
   assert.equal(out.length, line.length + 4); for (let i = 1; i < out.length; i++) assert.ok(out[i].z > out[i - 1].z + 0.02 && Math.abs(out[i].s - out[i].z - 100) < 1e-9); for (const p of line) assert.ok(out.includes(p), 'its own points stay');
   // a roller that lies wholly between two points is found too; flat ground gets nothing
   assert.equal(atFeet([{ x: 0, z: 0 }, { x: 0, z: 20 }], built, rib).length, 6); assert.deepEqual(atFeet(line, () => 0, rib), line);
+});
+test('a corner that several triangles of a tree meet at is worked out once, and the triangles are the same', () => {
+  for (const [pines, desert] of [[false, false], [true, false], [false, true]]) for (const [k, g] of Object.entries(treeGeometries(pines, desert))) {
+    const n = g.attributes.position.count; assert.ok(g.index && g.index.count % 3 === 0 && Math.max(...g.index.array) === n - 1, k); assert.ok(n <= g.index.count * (/Far/.test(k) ? 0.8 : 0.67), `${k}: ${n} corners for ${g.index.count}`);
+  }
+  assert.ok(treeGeometries(false).coniferHero.attributes.position.count <= 240 && treeGeometries(false).coniferHero.index.count === 630);
 });
