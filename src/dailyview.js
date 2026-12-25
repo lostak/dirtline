@@ -7,6 +7,13 @@ const MEDAL = ['', 'Bronze', 'Silver', 'Gold'];
 const days = (n) => `${n} day${n === 1 ? '' : 's'}`;
 const pct = (p) => `${p.toFixed(p >= 100 ? 0 : 1)}%`;
 
+// the streak on the front page's daily card; hoursLeft = whole hours until the next daily
+export function streakNote(st, hoursLeft) {
+  if (!st || !st.current) return '';
+  const left = hoursLeft < 1 ? 'under an hour' : hoursLeft < 6 ? `${hoursLeft} h` : '';
+  return `🔥 ${days(st.current)}${st.doneToday ? '' : left ? `, ${left} left to keep it` : ', ride today to keep it'}`;
+}
+
 // what one day was for you, in words
 export function dayResult(e, fmt) {
   if (!e) return '';

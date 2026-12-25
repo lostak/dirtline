@@ -4,9 +4,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   dayKey, dailySpot, dailyNumber, dailyOpen, dailyCondition, CONDITIONS, logDaily, cleanDailyLog, mergeDailyLog, pace,
-  recentDailies, paceVsPrevious, monthGrid, shiftMonth, monthOf, fmtDay, fmtMonth, addDays, dailyShareText, DAILY_EPOCH,
+  recentDailies, paceVsPrevious, monthGrid, shiftMonth, monthOf, fmtDay, fmtMonth, addDays, dailyShareText, DAILY_EPOCH, dailyStreak,
 } from '../src/daily.js';
-import { dailyPanelHtml, dailyResultHtml, dayResult, barOf } from '../src/dailyview.js';
+import { dailyPanelHtml, dailyResultHtml, dayResult, barOf, streakNote } from '../src/dailyview.js';
 import { Progress } from '../src/progress.js';
 import { FEATURED } from '../src/spots.js';
 import { fmtTime } from '../src/runs.js';
@@ -185,4 +185,17 @@ test('the result card strip: first run, a new best, practice, and a week of squa
   assert.match(late, /Practice on Daily #2 · Sat Dec 12 · best 1:10\.00/);
   assert.doesNotMatch(late, /gold pace/);
   assert.equal(dayKey(new Date('2026-12-18T23:59:59Z')), '2026-12-18');
+});
+
+test('the daily card: a streak today hasn\'t kept yet says so, and how long is left near the end', () => {
+  const at = (log, h) => streakNote(dailyStreak(log, '2026-12-25'), h);
+  const kept = ['2026-12-23', '2026-12-24', '2026-12-25'], open = kept.slice(0, 2);
+  assert.equal(at(kept, 2), '🔥 3 days');
+  assert.equal(at(open, 14), '🔥 2 days, ride today to keep it');
+  assert.equal(at(open, 6), '🔥 2 days, ride today to keep it');
+  assert.equal(at(open, 5), '🔥 2 days, 5 h left to keep it');
+  assert.equal(at(open, 0), '🔥 2 days, under an hour left to keep it');
+  assert.equal(at(['2026-12-24'], 14), '🔥 1 day, ride today to keep it');
+  assert.equal(at(['2026-12-22', '2026-12-23'], 14), '', 'a streak that is already gone');
+  assert.equal(at([], 14), '');
 });
