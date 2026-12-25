@@ -8,11 +8,28 @@ on:
     branches: [main]
     paths: ['src/**', 'index.html', 'vendor/**', 'data/**', 'scripts/portal-build.mjs', 'scripts/fetch-imagery.mjs', '.github/workflows/portal.yml']
   workflow_dispatch:
+    inputs:
+      media: { description: 'Commit that holds new covers and videos (lostak/pc-setup portal-pack makes them): puts those on the release, builds nothing', required: false, default: '' }
 permissions:
   contents: write
 concurrency: { group: portal, cancel-in-progress: true }
 jobs:
+  media:
+    if: inputs.media != '' && inputs.media != null
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env: { GH_TOKEN: '${{ github.token }}', MEDIA: '${{ inputs.media }}', GAME: dirtline }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check them and put them on the portal release
+        run: |
+          mkdir /tmp/media && git fetch -q --depth 1 origin "$MEDIA" && git archive FETCH_HEAD | tar x -C /tmp/media && cd /tmp/media
+          want="cover-landscape-1920x1080.png cover-portrait-800x1200.png cover-square-800x800.png $GAME-landscape.mp4 $GAME-portrait.mp4"
+          for f in $want; do test -s "$f"; test "$(stat -c %s "$f")" -lt 50000000; done
+          ls -l $want
+          gh release upload portal $want --clobber --repo "$GITHUB_REPOSITORY"
   portal:
+    if: inputs.media == '' || inputs.media == null
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env: { GH_TOKEN: '${{ github.token }}', TZ: UTC }
