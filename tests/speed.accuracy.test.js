@@ -39,7 +39,7 @@ test('light on the far forest: worked out at the corners, clouds and mountains i
 test('haze on the far forest: run at the corners from clear black, it leaves what the pixels need to match the haze everywhere else', () => {
   const sh = lambert(); hazeOnce(sh); const steps = [...sh.vertexShader.matchAll(/vHaze = vec4\(mix\(vHaze\.rgb, ([^,]*), (.*)\), vHaze\.a \* \(1\.0 - \((.*)\)\)\);/g)];
   assert.ok(steps.length >= 2); for (const [, , k, k2] of steps) assert.equal(k, k2);
-  assert.ok(!sh.vertexShader.includes('gl_FragColor') && sh.fragmentShader.includes('gl_FragColor.rgb = gl_FragColor.rgb * vHaze.a + vHaze.rgb;'));
+  assert.ok(!sh.vertexShader.includes('gl_FragColor') && sh.fragmentShader.includes('gl_FragColor.rgb = hazeShown(hazeLit(gl_FragColor.rgb) * vHaze.a + vHaze.rgb);'));
   // the same sums: haze, then mist, over a colour, against the two numbers applied to it afterwards
   const mix = (a, b, k) => a + (b - a) * k; for (const [c, h, f, g, m] of [[0.2, 0.7, 0.3, 0.9, 0.1], [0.9, 0.1, 0.8, 0.4, 0.6]]) assert.ok(Math.abs(mix(mix(c, h, f), g, m) - (c * (1 - f) * (1 - m) + mix(mix(0, h, f), g, m))) < 1e-12);
   const gone = lambert(); gone.vertexShader = ''; assert.throws(() => hazeOnce(gone), /not in the shader/);

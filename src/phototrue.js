@@ -19,6 +19,7 @@ function inv3(M) {
   const rows = [[A, -(q * x - r * w), q * u - r * t], [B, p * x - r * v, -(p * u - r * s)], [C, -(p * w - q * v), p * t - q * s]].map((row) => row.map((e) => e / det));
   return [[rows[0][0], rows[1][0], rows[2][0]], [rows[0][1], rows[1][1], rows[2][1]], [rows[0][2], rows[1][2], rows[2][2]]];
 }
+export { IN as ACES_IN, OUT as ACES_OUT };
 const IN_INV = inv3(IN), OUT_INV = inv3(OUT);
 const fit = (v) => (v * (v + 0.0245786) - 0.000090537) / (v * (0.983729 * v + 0.4329510) + 0.238081);
 // inverse of the fit: (1 - 0.983729y)v² + (0.0245786 - 0.432951y)v - (0.000090537 + 0.238081y) = 0
