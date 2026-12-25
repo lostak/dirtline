@@ -52,6 +52,7 @@ import { valleyFloor, easeFloor, setMistFloor, tickMist } from './mist.js';
 import { Grass } from './grass.js';
 import { Understory } from './understory.js';
 import { Scrub } from './scrub.js';
+import { Desert } from './desert.js';
 import { GroundShade } from './groundshade.js';
 import { Wildlife } from './wildlife.js';
 import { Crowd, CROWD } from './crowd.js';
@@ -233,6 +234,7 @@ const groundShade = new GroundShade(S.scene);   // rocks' and shrubs' shadows
 const wildlife = new Wildlife(S.scene, groundShade.U.gSun);   // deer, cows, sheep, horses
 const walkers = new Walkers(S.scene, groundShade.U.gSun);   // people on foot in the villages
 const crowd = new Crowd(S.scene, groundShade.U.gSun), aloft = new Map();   // people by the trails; how long each friend has been in the air (s)
+const desert = new Desert(S.scene);           // yucca and cactus in the American Southwest
 const scrub = new Scrub(S.scene);             // sagebrush out to the horizon in dry country
 const peakLabels = new PeakLabels($('peaks'));   // named summits on the skyline
 const COLORS = Object.fromEntries(Object.entries(GEAR).map(([k, list]) => [k, Object.fromEntries(list.map((g) => [g.id, g.color]))]));
@@ -502,10 +504,10 @@ async function startRide(p) {
   world = new World(S.scene, frame, loader, { quality: Q, imagery: settings.imagery, season: settings.season, maxAniso: S.renderer.capabilities.getMaxAnisotropy(), baked });
   world.waited = true; world.dressBudget = 12;   // nothing to keep smooth behind the loading screen
   autoGuard.reset();
-  grass.setQuality(QN); grass.reset(); understory.setQuality(QN, !!Q.post); understory.reset(); scrub.setQuality(QN); scrub.reset(); groundShade.setQuality(QN); groundShade.reset(); wildlife.setQuality(QN); wildlife.reset(); crowd.setQuality(QN); crowd.reset(); walkers.setQuality(QN); walkers.reset(); locals.reset(); strew.setQuality(QN, !!Q.post); strew.reset(); world.buildings.dress.setQuality(QN); world.buildings.boards.setQuality(QN); world.eaves.setQuality(QN); world.pave.setQuality(QN); world.street.setQuality(QN); eye.reset(); tracks.reset(); recorder.reset();
+  grass.setQuality(QN); grass.reset(); understory.setQuality(QN, !!Q.post); understory.reset(); scrub.setQuality(QN); scrub.reset(); desert.setQuality(QN); desert.reset(); groundShade.setQuality(QN); groundShade.reset(); wildlife.setQuality(QN); wildlife.reset(); crowd.setQuality(QN); crowd.reset(); walkers.setQuality(QN); walkers.reset(); locals.reset(); strew.setQuality(QN, !!Q.post); strew.reset(); world.buildings.dress.setQuality(QN); world.buildings.boards.setQuality(QN); world.eaves.setQuality(QN); world.pave.setQuality(QN); world.street.setQuality(QN); eye.reset(); tracks.reset(); recorder.reset();
   const token = {}; ride = { token, place: p, frame, routes: [], listed: [], run: null, lift: null, cam: 0, startAlt: 0, placeKey: `${p.lat.toFixed(3)},${p.lon.toFixed(3)}` };
   world.update(0, 0);   // the start's ground is asked for now
-  world.onWater = () => { grass.reset(); understory.reset(); scrub.reset(); strew.reset(); };          // tufts planted before the lakes were known come out of them
+  world.onWater = () => { grass.reset(); understory.reset(); scrub.reset(); desert.reset(); strew.reset(); };          // tufts planted before the lakes were known come out of them
   world.loadWater(p.lat, p.lon);
   peakLabels.set([]);
   world.loadPeaks(p.lat, p.lon).then((pk) => { if (ride && ride.token === token) peakLabels.set(pk); });
@@ -688,7 +690,7 @@ function exitRide() {
   peakLabels.set([]);
   ride = null;
   if (world) { world.dispose(); world = null; } birds.hide();
-  grass.reset(); understory.reset(); scrub.reset(); groundShade.reset(); wildlife.reset(); crowd.reset(); walkers.reset(); locals.reset(); field.clear(); strew.reset(); tracks.reset();
+  grass.reset(); understory.reset(); scrub.reset(); desert.reset(); groundShade.reset(); wildlife.reset(); crowd.reset(); walkers.reset(); locals.reset(); field.clear(); strew.reset(); tracks.reset();
   if (rider) rider.visible = false;
   if (ghostModel) ghostModel.visible = false;
   $('runBox').classList.add('hide'); $('prompt').classList.add('hide'); $('tut').classList.add('hide');
@@ -1692,9 +1694,9 @@ function frameBody(now, ms, dt) {
   S.camera.updateMatrixWorld(); lookThrough(S.camera, replay || camMode || ride.lift ? null : (together.watchTarget() || bike).p);   // (nothing parked hides you: src/seethrough.js)
   if (world.forest) world.forest.look(S.camera);
   grass.update(world, S.camera.position.x, S.camera.position.z, 2.5, S.camera);
-  understory.update(world, S.camera.position.x, S.camera.position.z, 1.5, S.camera); scrub.update(world, S.camera.position.x, S.camera.position.z, 1, S.camera); strew.update(world, S.camera.position.x, S.camera.position.z, 1, S.camera);
+  understory.update(world, S.camera.position.x, S.camera.position.z, 1.5, S.camera); scrub.update(world, S.camera.position.x, S.camera.position.z, 1, S.camera); desert.update(world, S.camera.position.x, S.camera.position.z, 0.7, S.camera); strew.update(world, S.camera.position.x, S.camera.position.z, 1, S.camera);
   if (world) lightSward(S.sunDir, S.sharp, world.loader);   // the ground's grain has the sun painted in
-  groundShade.update(S.camera.position.x, S.camera.position.z, S.sunDir, S.sharp, (x, z) => world.ground(x, z), world.rocks, understory, scrub, strew, world.forest, world.gardens.shade(S.camera.position.x, S.camera.position.z, performance.now()));
+  groundShade.update(S.camera.position.x, S.camera.position.z, S.sunDir, S.sharp, (x, z) => world.ground(x, z), world.rocks, understory, scrub, strew, world.forest, world.gardens.shade(S.camera.position.x, S.camera.position.z, performance.now()), desert);
   if (!replay) { const go = bike.speed > 0.5 && !still; sound.planks = go && bike.grounded && world.onWood(bike.p.x, bike.p.z); sound.loam = go && !sound.planks ? world.loamAt(bike.p.x, bike.p.z) : 0; }
   sound.update(dt, replay || still ? QUIET : bike, !replay && !still && !!ride.legs && ride.legs.turning, replay || still ? 0 : inp.brake);
   heardNow = false;
@@ -2122,4 +2124,4 @@ if (!qs.get('at') && PORTAL && PORTAL.land) {
   if (Number.isFinite(lat) && Number.isFinite(lon)) startRide({ ...(f || {}), name: qs.get('n') || (f && f.name) || 'Trails', lat, lon, trail: qs.get('t') || (f && f.trail) || undefined, challenge, crew: (qs.get('crew') || '').toUpperCase() || undefined, daily: /^\d{4}-\d\d-\d\d$/.test(qs.get('d') || '') ? qs.get('d') : undefined });
   else showPicker();
 } else showPicker();
-window.__dirtline = { ready, get post() { return post; }, houseShade, drawScene: (t) => S.draw(t, world && world.farRoot), stage: S, tmap, paused, get tumble() { return tumble; }, dust, strew, groundShade, wildlife, crowd, walkers, locals, field, stages, train, castShade, get frameNow() { return lastFrame; }, screenRatio: () => (Q.post ? most() : own() * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; QN = effectiveQuality(q, DEV, settings.autoCap); Q = QUALITY[QN]; resize(); }, get quality() { return QN; }, dev: DEV, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage, peakLabels, tshade, treeShade, understory, birds, scaler };
+window.__dirtline = { ready, desert, get post() { return post; }, houseShade, drawScene: (t) => S.draw(t, world && world.farRoot), stage: S, tmap, paused, get tumble() { return tumble; }, dust, strew, groundShade, wildlife, crowd, walkers, locals, field, stages, train, castShade, get frameNow() { return lastFrame; }, screenRatio: () => (Q.post ? most() : own() * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; QN = effectiveQuality(q, DEV, settings.autoCap); Q = QUALITY[QN]; resize(); }, get quality() { return QN; }, dev: DEV, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage, peakLabels, tshade, treeShade, understory, birds, scaler };

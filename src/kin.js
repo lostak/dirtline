@@ -20,8 +20,9 @@ export const BIRCH = [
 ];
 const GUMS = [-44, -10, 112, 154];
 // Tree ferns stand under the forest where it is mild and wet: Tasmania and the south-east corner of Australia, and New
-// Zealand's North Island and west coast. SHARE: of the forest's sites, inside their gullies (GULLY: as the groves are cut), TOP: m, and none higher
-export const TREE_FERNS = { BOXES: [[-43.8, -40.5, 144.5, 148.6], [-39, -37.2, 144.8, 149.5], [-41.8, -34.3, 172.4, 178.7]], SHARE: 0.34, REST: 0.07, GULLY: [0.42, 0.56], TOP: 700, WOODS: 0.45 };
+// Zealand's North Island and west coast. SHARE: of the forest's sites, inside their gullies (GULLY: as the groves are cut), TOP: m, and none higher.
+// [south, north, west, east, the share between the gullies]. LOW: and of the smaller ones under the trees, over the share there, from canopy LOW.FROM on
+export const TREE_FERNS = { BOXES: [[-43.8, -40.5, 144.5, 148.6, 0.07], [-39, -37.2, 144.8, 149.5, 0.07], [-41.8, -34.3, 172.4, 178.7, 0.2]], SHARE: 0.34, LOW: { SHARE: 1.7, FROM: 0.25, SIZE: [0.3, 0.95] }, GULLY: [0.42, 0.56], TOP: 700, WOODS: 0.45 };
 // What the bushes beside the trail are in flower with, where a place is known for it: [colour, share of them, 'low': only ever a cushion on the ground] each. The first
 // box that fits. (The desert's sagebrush never is.)
 export const BLOOMS = [
@@ -31,6 +32,7 @@ export const BLOOMS = [
   { id: 'broom', box: [36, 44.5, -10, 12], of: [['#ecc21a', 0.26], ['#ece3ee', 0.12]] },                        // Mediterranean: and rock rose
   { id: 'alpenrose', box: [44.5, 48, 5.5, 16], of: [['#cc3f63', 0.3, 'low']] },                                        // Alps
   { id: 'wattle', box: [-44, -28, 140, 154], of: [['#efc62b', 0.24], ['#eeeae0', 0.14]] },                      // south-east Australia: and tea tree
+  { id: 'kanuka', box: [-41.8, -34, 172.4, 179], of: [['#efeae6', 0.1], ['#ecc21a', 0.03]] },                    // New Zealand's North Island: green, most of it
   { id: 'manuka', box: [-47.5, -34, 166, 179], of: [['#efeae6', 0.26], ['#ecc21a', 0.12]] },                    // New Zealand: and broom
   { id: 'spirea', box: [44, 56, -128, -114], of: [['#c9688f', 0.14], ['#ece8df', 0.1]] },                       // Pacific Northwest, British Columbia: and thimbleberry
   { id: 'cinquefoil', box: [35.4, 47.5, -114.6, -104], of: [['#ecc83a', 0.17], ['#d98aa6', 0.09]] },            // Rockies: and wild rose
@@ -72,7 +74,7 @@ export function aspenShare(lat, lon, y, pale = null) {
 }
 
 // the share of a wood's sites that carry a tree fern
-export const fernShare = (lat, lon, y) => (y > TREE_FERNS.TOP ? 0 : TREE_FERNS.REST + (TREE_FERNS.SHARE - TREE_FERNS.REST) * ss(...TREE_FERNS.GULLY, groves(lon * 111320 * Math.cos(lat * Math.PI / 180) + 5000, lat * 111320)));
+export const fernShare = (lat, lon, y, rest = (TREE_FERNS.BOXES.find((b) => inside(b, lat, lon)) || [0, 0, 0, 0, 0])[4]) => (y > TREE_FERNS.TOP ? 0 : rest + (TREE_FERNS.SHARE - rest) * ss(...TREE_FERNS.GULLY, groves(lon * 111320 * Math.cos(lat * Math.PI / 180) + 5000, lat * 111320)));
 
 // How pale and smooth the woods in a photo (n x n RGBA) are, G x G bytes: 128 where it can't say (no woods), up to 255 for a
 // smooth light green crown roof, down to 0 for a dark one with black gaps. green(r, g, b): how much a pixel is of tree crowns

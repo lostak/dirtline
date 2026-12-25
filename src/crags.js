@@ -9,6 +9,7 @@ import { wettenAs } from './rain.js';
 import { rockColor } from './cliff.js';
 import { stoneLook, wornNormals, faceWays } from './rocks.js';
 import { photoAlbedo, srgbToLinear } from './phototrue.js';
+import { SOIL } from './soil.js';
 
 export const CRAGS = {
   CHUNK: 96,          // m
@@ -19,10 +20,17 @@ export const CRAGS = {
   ODDS: 0.42,         // share of sites with a crag at FULL
   MIN: 2.2, MAX: 8,   // m: rock radius range (steeper faces carry the bigger blocks)
   NEAR: 220,          // m: full rocks inside this, light ones beyond
+  RED: 0.17, HUE: 0.72, // no red block is darker than this, linear, and how far it takes the sandstone's own hue
   low: { R: 260 }, medium: { R: 450 }, high: { R: 650 },
 };
 
 const hash = (i, j, k = 0) => { let h = (i * 374761393 + j * 668265263 + k * 2246822519) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+// a block's colour, linear: the wall's own (src/cliff.js), some lighter than others; where the wall is red sandstone (own.red, 0 .. 1) so is what
+// broke off it, however grey its shadow looks from the air. own: sRGB bytes
+export const cragColor = (own, tone) => {
+  const c = photoAlbedo(rockColor(own.map((u) => srgbToLinear(u / 255)))), l = 0.95 + tone * 0.4, k = (own.red || 0) * CRAGS.HUE, L = Math.max(CRAGS.RED, 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]);
+  return c.map((v, i) => (v + (L * SOIL.ROCK.HUE[i] - v) * k) * l);
+};
 const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 // how likely a site carries a crag, by slope
 export const cragOdds = (slope) => CRAGS.ODDS * smooth((slope - CRAGS.STEEP) / (CRAGS.FULL - CRAGS.STEEP)) * (1 - smooth((slope - CRAGS.WALL[0]) / (CRAGS.WALL[1] - CRAGS.WALL[0])));
@@ -129,7 +137,7 @@ export class Crags {
         const own = this.w.colorAt && this.w.colorAt(x, z);
         const v = 0.36 + t * 0.2, warm = ((x * 0.013 + z * 0.007) % 1 + 1) % 1;
         col.setRGB(v * (0.97 + warm * 0.08), v * (0.96 + warm * 0.02), v * (0.95 - warm * 0.06), THREE.SRGBColorSpace);
-        if (own) { const c = photoAlbedo(rockColor(own.map((u) => srgbToLinear(u / 255)))), l = 0.95 + t * 0.4; col.setRGB(c[0] * l, c[1] * l, c[2] * l); }
+        if (own) col.setRGB(...cragColor(own, t));
         im.setColorAt(n[lod], col); n[lod]++;
       }
     }

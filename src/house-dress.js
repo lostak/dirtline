@@ -1,7 +1,7 @@
 // What a house has besides walls and a roof, for the houses near you: the roof's own thickness and the boards under it, chimneys, balconies,
 // dormers, a step and a little roof at the door. In squares of CELL metres, one mesh each, wearing the houses' own
 // paint (src/buildings.js); a square is built a few houses a frame as you come near and let go when you are well past.
-// dress(b, M) is pure (tested): it adds one built house's things to M.
+// dress(b, M) is pure (tested): it adds one built house's things to M, the smallest to N, which is drawn from NEAR m only.
 import * as THREE from '../vendor/three.module.min.js';
 import { COAT, BAY } from './facade-paint.js';
 import { lot } from './house-style.js';
@@ -9,12 +9,14 @@ import { offsetRing } from './outline.js';
 import { ringArea } from './water.js';
 import { onRoof } from './rooftop.js';
 import { BOARD, awningOf, boardSpot, firstDeck } from './shopfront.js';
+import { trim, flowers, dormered } from './house-trim.js';
 
 export const DRESS = {
   CELL: 80, R: { low: 170, medium: 260, high: 360 }, KEEP: 1.35,   // m: how near; let go this many times as far off
   THICK: 0.24,                                   // m: a roof's edge
   CHIMNEY: [0.62, 0.95], OVER: 0.9,              // m: its sides, and how far it stands above the ridge
   DEEP: 1.25, RAIL: 1.0, SLAB: 0.16,             // a balcony, m
+  NEAR: { low: 70, medium: 95, high: 120 },      // m: from its square's middle, the smallest things show
   CLOSE: 130,                                   // m: a square this near gets twice the time
   GUTTER: [0.11, 0.1, 0.045],                    // m: how far it stands out, how deep, half a downpipe
   CORNICE: [[0.34, 0.16], [0.2, 0.2], [0.07, 0.28]], COPING: [[0.07, 0.14]],   // m: a flat roof's edge, from the top down: how far out, how high
@@ -27,11 +29,12 @@ export function chimneyAt(b) {
   const S = b.style, g = b.wings && b.wings[0]; if (!g || !S.chimney) return null; const { c: [cx, cz], u, v, hl, hw } = g;
   const a = (lot(b.id, 21) - 0.5) * 1.1 * Math.max(0, b.roof === 'gable' ? hl : hl - hw), w = (lot(b.id, 22) < 0.5 ? -1 : 1) * hw * 0.22, c = [cx + u[0] * a + v[0] * w, cz + u[1] * a + v[1] * w], y = g.ridge + DRESS.OVER * (0.7 + 0.5 * lot(b.id, 23)); return { c, y, top: [c[0], y + 0.34, c[1]] };
 }
-export function dress(b, M, piece) {
+export function dress(b, M, piece, N = M) {
   const S = b.style; if (!S || !b.wings && b.roof !== 'flat') return M; const name = S.eave > 0.9 ? 'chalet' : 'house', dark = S.frame < 0.5, WOOD = name === 'chalet' ? '#6b4d33' : dark ? '#4a3a2c' : '#d8d4c8';
-  const flat = (P, F, o) => piece(M, S, P, F, o), quad = (A, B, C, D, o, w = 1, h = 1) => flat([A, B, C, A, C, D], [[0, 0], [w, 0], [w, h], [0, 0], [w, h], [0, h]], o);
+  const tools = (M) => { const flat = (P, F, o) => piece(M, S, P, F, o), quad = (A, B, C, D, o, w = 1, h = 1, x = 0) => flat([A, B, C, A, C, D], [[x, 0], [x + w, 0], [x + w, h], [x, 0], [x + w, h], [x, h]], o);
   // the same, turned to look along way [x, y, z]
-  const facing = (way, A, B, C, D, o, w, h) => { const e = [0, 1, 2].map((i) => B[i] - A[i]), f = [0, 1, 2].map((i) => C[i] - A[i]); (e[1] * f[2] - e[2] * f[1]) * way[0] + (e[2] * f[0] - e[0] * f[2]) * way[1] + (e[0] * f[1] - e[1] * f[0]) * way[2] < 0 ? quad(B, A, D, C, o, w, h) : quad(A, B, C, D, o, w, h); };
+  const facing = (way, A, B, C, D, o, w, h, x) => { const e = [0, 1, 2].map((i) => B[i] - A[i]), f = [0, 1, 2].map((i) => C[i] - A[i]); (e[1] * f[2] - e[2] * f[1]) * way[0] + (e[2] * f[0] - e[0] * f[2]) * way[1] + (e[0] * f[1] - e[1] * f[0]) * way[2] < 0 ? quad(B, A, D, C, o, w, h, x) : quad(A, B, C, D, o, w, h, x); };
+  return { flat, quad, facing }; }, { flat, quad, facing } = tools(M);
   // a box standing on a plan of four corners [x, z], wound as the walls are; lid: its top, floor: its underside too
   const box = (P, y0, y1, o, lid = true, floor = false) => {
     for (let i = 0; i < 4; i++) { const [a, c] = [P[i], P[(i + 1) % 4]], L = Math.hypot(c[0] - a[0], c[1] - a[1]); quad([a[0], y0, a[1]], [c[0], y0, c[1]], [c[0], y1, c[1]], [a[0], y1, a[1]], o, L, y1 - y0); }
@@ -66,7 +69,7 @@ export function dress(b, M, piece) {
         box(plan(c, u, v, z, x), g.ridge - hw * 0.22 * p - 0.5, y1, coat, false); box(plan(c, u, v, z + 0.08, x + 0.08), y1, y1 + 0.12, { colour: '#5a5752', coat: COAT.PLASTER }, true, true); box(plan(c, u, v, z * 0.55, x * 0.5), y1 + 0.12, y1 + 0.34, { colour: '#6a3f30', coat: COAT.PLASTER });
       }
       // dormers: a window and a little gable of its own out of each long slope
-      const D = DRESS.DORMER, room = gable ? hl - 1 : hl - hw * 0.8; if (!S.hut && p > 0.4 && hw * p > 2.3 && room > 1.6 && lot(b.id, 24) < (S.hall ? 0.75 : 0.34)) {
+      const D = DRESS.DORMER, room = gable ? hl - 1 : hl - hw * 0.8; if (dormered(b)) {
         const n = Math.max(1, Math.min(8, Math.floor(2 * room / D.EVERY))), foot = hw * 0.62, y0 = g.ridge - foot * p, y1 = y0 + D.H, back = Math.max(0.05, foot - D.H / p), top = y1 + D.ROOF * D.W / 2, deep = Math.max(0, foot - (top - y0) / p), d = D.W / 2;
         for (const sd of [1, -1]) for (let i = 0; i < n; i++) {
           const a = ((i + 0.5) / n * 2 - 1) * room, q = (o, w, y) => at(a + o * sd, sd * w, y), F = { colour: S.colour, coat: S.coat };
@@ -93,6 +96,7 @@ export function dress(b, M, piece) {
       else { box(at(o.a, o.w), t, t + o.h, { colour: '#8b8f90', coat: COAT.PLASTER }, false); box(at(o.a + 0.07, o.w + 0.07), t + o.h, t + o.h + 0.07, { colour: '#6d7172', coat: COAT.PLASTER }, true, true); }
     }
   }
+  b.deck0 = firstDeck(b); trim(b, { flat, quad, facing, wood }, { ...(N === M ? { flat, quad, facing } : tools(N)), wood });
   // firewood stacked against another wall, under its windows, with a board over it
   if (S.wood && b.side) {
     const [A, B] = b.side, L = Math.hypot(B[0] - A[0], B[1] - A[1]), u = [(B[0] - A[0]) / L, (B[1] - A[1]) / L], out = [-u[1], u[0]], n = Math.min(L - 1, 2 + 2.6 * lot(b.id, 27)), s0 = 0.5 + (L - 1 - n) * lot(b.id, 28), P = (s, o) => [A[0] + u[0] * s + out[0] * o, A[1] + u[1] * s + out[1] * o], h = 0.72 + 0.16 * lot(b.id, 29);
@@ -116,7 +120,7 @@ export function dress(b, M, piece) {
       if (solid) { const R = { colour: boards.colour, coat: COAT.BOARDS }, h = DRESS.RAIL * 0.86; for (const P of [plank(s0, s1, D - 0.06, D), plank(s0, s0 + 0.06, 0, D), plank(s1 - 0.06, s1, 0, D)]) box(P, y + 0.08, y + h, R); }
       else { for (const h of [0.35, 0.65]) box(plank(s0, s1, D - 0.04, D), y + h, y + h + 0.05, wood); for (let q = 0, n = Math.max(2, Math.round((s1 - s0) / 1.8)); q <= n; q++) { const s = s0 + (s1 - s0 - 0.1) * q / n; box(plank(s, s + 0.1, D - 0.1, D), y, y + DRESS.RAIL, wood); } }
       box(plank(s0 - 0.03, s1 + 0.03, D - 0.12, D + 0.05), y + DRESS.RAIL - 0.09, y + DRESS.RAIL, wood); for (const e of [s0, s1 - 0.1]) box(plank(e, e + 0.1, 0, D), y + DRESS.RAIL - 0.09, y + DRESS.RAIL, wood);
-      if (solid && !S.hall) box(plank(s0 + 0.2, s1 - 0.2, D + 0.04, D + 0.24), y + DRESS.RAIL - 0.2, y + DRESS.RAIL + 0.1, { colour: lot(b.id, 26) < 0.6 ? '#a83a36' : '#56702f', coat: COAT.LEAVES });   // geraniums
+      if (solid && (!S.hall || S.flowers)) flowers((s, o) => along(s, D + 0.05 + o), s0 + 0.2, s1 - 0.2, y + DRESS.RAIL - 0.02, b.id + k * 53, wood, { quad, facing });   // geraniums
     }
     // posts to the ground, where it reaches out far
     if (!solid && deck === 1) for (const s of [s0, s1 - 0.16]) box(plank(s, s + 0.16, D - 0.16, D), y0 - 1.5, y0 + S.floor - DRESS.SLAB, wood);
@@ -131,9 +135,9 @@ export function dress(b, M, piece) {
 
 export class HouseDress {
   // make(M): a geometry of it; piece: how a flat piece is added; mat: the houses' material
-  constructor(root, mat, { make, piece, mesh }) { Object.assign(this, { root, mat, make, piece, mesh }); this.cells = new Map(); this.R = DRESS.R.low; this.made = 0; }   // made: squares built so far
+  constructor(root, mat, { make, piece, mesh }) { Object.assign(this, { root, mat, make, piece, mesh }); this.cells = new Map(); this.R = DRESS.R.low; this.N = DRESS.NEAR.low; this.made = 0; }   // made: squares built so far
   // extra(b, M, piece): what else stands with a house (src/gardens.js)
-  setQuality(name) { this.R = DRESS.R[name] || DRESS.R.low; }
+  setQuality(name) { this.R = DRESS.R[name] || DRESS.R.low; this.N = DRESS.NEAR[name] || DRESS.NEAR.low; }
   set(list) { this.clear(); for (const b of list) { const k = Math.floor(b.outer[0][0] / DRESS.CELL) + ',' + Math.floor(b.outer[0][1] / DRESS.CELL); let c = this.cells.get(k); if (!c) this.cells.set(k, (c = { k, bs: [], mesh: null, work: null, stale: true, x: (Math.floor(b.outer[0][0] / DRESS.CELL) + 0.5) * DRESS.CELL, z: (Math.floor(b.outer[0][1] / DRESS.CELL) + 0.5) * DRESS.CELL })); b.cell = c; c.bs.push(b); } }
   // does it have its eaves and the rest up?
   has(b) { return !!b.cell && !b.cell.stale; }
@@ -142,13 +146,14 @@ export class HouseDress {
   // the rider is at (x, z); ms to spend. The nearest square first
   update(x, z, budget = 1) {
     const t0 = performance.now(); let next = null, near = Infinity;
-    for (const c of this.cells.values()) { const d = Math.hypot(c.x - x, c.z - z); if (c.mesh && d > this.R * DRESS.KEEP) { this.drop(c); c.stale = true; } if (c.stale && d < this.R && d < near && c.bs.some((b) => b.style)) { near = d; next = c; } }
+    for (const c of this.cells.values()) { const d = Math.hypot(c.x - x, c.z - z); if (c.fine) c.fine.visible = d < this.N; if (c.mesh && d > this.R * DRESS.KEEP) { this.drop(c); c.stale = true; } if (c.stale && d < this.R && d < near && c.bs.some((b) => b.style)) { near = d; next = c; } }
     if (!next) return false; if (near < DRESS.CLOSE) budget *= 2;   // (what you ride past comes first)
-    const w = next.work ||= { i: 0, M: this.mesh() };
-    while (w.i < next.bs.length) { const b = next.bs[w.i++]; if (b.style && b.base !== undefined) { dress(b, w.M, this.piece); if (this.extra) this.extra(b, w.M, this.piece); } if (performance.now() - t0 > budget) return true; }
+    const w = next.work ||= { i: 0, M: this.mesh(), N: this.mesh() };
+    while (w.i < next.bs.length) { const b = next.bs[w.i++]; if (b.style && b.base !== undefined) { dress(b, w.M, this.piece, w.N); if (this.extra) this.extra(b, w.M, this.piece); } if (performance.now() - t0 > budget) return true; }
     this.drop(next); next.work = null; next.stale = false; this.made++; if (w.M.pos.length) { const m = next.mesh = new THREE.Mesh(this.make(w.M), this.mat); m.name = 'housedress'; m.receiveShadow = true; this.root.add(m); }
+    if (w.N.pos.length) { const m = next.fine = new THREE.Mesh(this.make(w.N), this.mat); m.name = 'housetrim'; m.receiveShadow = true; m.visible = near < this.N; this.root.add(m); }
     return true;
   }
-  drop(c) { if (c.mesh) { this.root.remove(c.mesh); c.mesh.geometry.dispose(); c.mesh = null; } }
+  drop(c) { for (const k of ['mesh', 'fine']) if (c[k]) { this.root.remove(c[k]); c[k].geometry.dispose(); c[k] = null; } }
   clear() { for (const c of this.cells.values()) { this.drop(c); for (const b of c.bs) b.cell = null; } this.cells.clear(); }
 }

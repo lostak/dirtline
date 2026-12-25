@@ -407,10 +407,10 @@ export const jumpUV = (x, y, z, nx, nz) => { const [a, b] = JUMP.SLIDE, s = nx *
 export function jumpMaterial() {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, shadowSide: THREE.DoubleSide }), f2 = (v) => v.toFixed(2);
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.detailMap = { value: detailTexture() }; sh.uniforms.soilK = SOIL_U; sh.uniforms.swardMap = { value: swardTexture() };
+    sh.uniforms.detailMap = { value: detailTexture() }; sh.uniforms.soilK = SOIL_U; sh.uniforms.turfy = TURF_U; sh.uniforms.swardMap = { value: swardTexture() };
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float fh;\nattribute vec3 ride;\nattribute vec3 lip;\nvarying vec3 vLips;\nvarying vec4 vDirt;\nvarying vec4 vRide;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>\nvLips = lip; vDirt = vec4(position, fh); vRide = vec4(ride.xy, dot(normal.xz, vec2(${JUMP.SLIDE.join(', ')})) * sign(normal.y + 1e-4), ride.z);`);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vLips;\nvarying vec4 vDirt;\nvarying vec4 vRide;\nuniform sampler2D detailMap, swardMap;\nuniform vec3 soilK;')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vLips;\nvarying vec4 vDirt;\nvarying vec4 vRide;\nuniform sampler2D detailMap, swardMap;\nuniform vec3 soilK;\nuniform float turfy;')
       .replace('#include <color_fragment>', `
         {
           float vLip = vLips.x; vec3 turf = vColor.rgb; diffuseColor.rgb = vec3(${JUMP.COLOR.join(', ')});
@@ -450,12 +450,12 @@ export function jumpMaterial() {
           diffuseColor.rgb *= mix(0.84, 1.06, smoothstep(0.1, 1.1, vDirt.w));
           // grass grown up the sides (turfShare), in the colour of the ground around, and in patches
           float side = abs(vRide.x) / mix(vLips.z, vLips.y, smoothstep(${f2(JUMP.NARROW[2])}, ${f2(JUMP.NARROW[3])}, vLip));
-          float grown = smoothstep(${f2(JUMP.TURF[0])}, ${f2(JUMP.TURF[1])}, side) * max(0.0, 1.0 - vDirt.w * ${f2(JUMP.BARE)}) * step(0.0005, turf.g);
+          float grown = smoothstep(${f2(JUMP.TURF[0])}, ${f2(JUMP.TURF[1])}, side) * max(0.0, 1.0 - vDirt.w * ${f2(JUMP.BARE)}) * step(0.0005, turf.g) * (0.3 + 0.7 * turfy);   // (hardly any in dry country)
           grown = smoothstep(0.42, 0.62, grown * 0.72 + (a - 0.5) * 0.5 + (e2.r - 0.5) * 0.9 + (e1.r - 0.5) * 0.5);
           diffuseColor.rgb = mix(diffuseColor.rgb, turf * (0.45 + 1.1 * e1.r), grown);${SNOW_JUMP}
         }`);
   };
-  m.customProgramCacheKey = () => 'dirtline-jump15';
+  m.customProgramCacheKey = () => 'dirtline-jump16';
   return m;
 }
 
@@ -555,7 +555,7 @@ export function trailMaterial() {
         #include <opaque_fragment>`);
     slender(sh, SLENDER.TRAIL);
   };
-  m.customProgramCacheKey = () => 'dirtline-trail18';
+  m.customProgramCacheKey = () => 'dirtline-trail19';
   return m;
 }
 
@@ -630,18 +630,19 @@ export class World {
     if (this.rocks) this.rocks.known = (x, z) => this.canopyAt(x, z) !== undefined || !!(this.tileOver(x, z) || {}).imgNone;
     // the forest ring around the rider, at the stand density the imagery shows (src/forest.js)
     loadClimate();                       // asked for before the first tile arrives; loadWater replants if it came late
+    this.ferny = !!frame && fernsAt(frame.lat0, frame.lon0);
     this.forest = quality.forest ? new Forest(this.root, {
       dryAt: (x, z) => this.dryAt(x, z), leafyAt: (x, z, y) => this.leafyAt(x, z, y), tint: this.woods && this.woods.tint, mossy: frame ? mossAt(frame.lat0, frame.lon0) : undefined,
       stone: (x, z) => this.stoneAt(x, z), snags: frame ? snagShare(frame.lat0, frame.lon0) : 0,
       canopyAt: (x, z) => this.canopyAt(x, z),
       has: (x, z) => this.terrain.has(x, z),
-      ground: (x, z) => this.terrain.ground(x, z), pine: () => CONIFER.pine, slim: this.kin === 'aspen', fernAt: frame && fernsAt(frame.lat0, frame.lon0) ? (x, z, y) => fernShare(frame.lat0 - z / frame.kz, frame.lon0 + x / frame.kx, y) : null, room: (x, z) => this.roomAt(x, z),
+      ground: (x, z) => this.terrain.ground(x, z), pine: () => CONIFER.pine, slim: this.kin === 'aspen', fernAt: this.ferny ? (x, z, y) => fernShare(frame.lat0 - z / frame.kz, frame.lon0 + x / frame.kx, y) : null, room: (x, z) => this.roomAt(x, z),
       clear: (x, z) => {
         const n = this.index.nearest(x, z, 5, (tr) => tr.kind !== 'run');
         if (n && n.dist < n.trail.width / 2 + 1.7) return false;
         return !this.nearLift(x, z, 10) && !this.liftFoot(x, z) && !this.tableNear(x, z) && !(this.features && this.features.height(x, z) > 0.01) && !this.wet(x, z) && !(this.gardens && this.gardens.on(x, z, 0.9));
       },
-    }, quality.forest, { ...treeGeometries(), treeFern: shared(treeFernGeometry()), snag: snagGeometry(), log: logGeometry(), boulder: rockGeometry() }, (edge) => treeMaterial(edge, !!quality.post)) : null;
+    }, quality.forest, { ...treeGeometries(), treeFern: shared(treeFernGeometry()), treeFernFar: shared(treeFernGeometry(true)), snag: snagGeometry(), log: logGeometry(), boulder: rockGeometry() }, (edge) => treeMaterial(edge, !!quality.post)) : null;
     // rock breaking out of the steep faces around the rider (src/crags.js); none in forest (where the imagery
     // shows canopy), on water, roads or buildings, or within a few metres of a trail, lift or jump
     this.crags = quality.crags ? new Crags(this.root, {
@@ -653,7 +654,7 @@ export class World {
         return !this.nearLift(x, z, 10) && !this.liftFoot(x, z) && !this.tableNear(x, z) && !(this.features && this.features.height(x, z) > 0.01) && !this.wet(x, z);
       },
       open: (x, z) => { const c = this.canopyAt(x, z); return c === undefined || c < 0.45; },
-      colorAt: (x, z) => this.coverAt(x, z),
+      colorAt: (x, z) => this.stoneAt(x, z),
     }, quality.crags) : null;
   }
   // how dry the climate is at (x, z), 0 .. 1 (src/climate.js)

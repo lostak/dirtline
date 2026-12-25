@@ -74,6 +74,13 @@ test('deterministic: the same chunk plants the same plants (no shuffling when re
   assert.equal(n.size, tot, 'no fern planted twice by neighbouring chunks');
 });
 
+test('rain forest (New Zealand\'s North Island, Tasmania): more ferns, and most of the bushes by the trail are ferns too', () => {
+  const w = (lush, c) => ({ lush, canopyAt: () => c, has: () => true, ground: () => 300, normalY: () => 1, trailEdge: () => 2, blocked: () => false });
+  const n = (l, c) => { let f = 0, s = 0; for (let i = 0; i < 20; i++) for (let j = 0; j < 20; j++) { const o = plantUnder(w(l, c), i, j, 2.1); f += o.ferns.length / 6; s += o.shrubs.length / 6; } return [f, s, (20 * C / 2.1) ** 2]; };
+  const [f0, s0] = n(false, 0.5), [f1, s1] = n(true, 0.5), [full, , all] = n(true, 1); assert.ok(f1 > f0 * 1.8 && s1 < s0 * 0.5, `${[f0, s0, f1, s1]}`);
+  assert.ok(Math.abs((f1 + s1) / (f0 + s0) - 1) < 0.2, 'about as many plants as elsewhere'); assert.ok(full / all <= 0.95);
+});
+
 test('cheap enough for phones: triangles per plant and the worst-case ring on each quality', () => {
   const f = fernGeometry().attributes.position.count / 3, s = shrubGeometry().attributes.position.count / 3;
   assert.ok(f <= 90 && s <= 90, `fern ${f}, shrub ${s} tris`);

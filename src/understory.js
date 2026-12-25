@@ -37,6 +37,7 @@ export const PLANT = {
   SAGE: 0.6,             // dry country instead: share of open sites with a sagebrush, in drifts, thinning out under trees
   HEATH: 0.6, STRAY: 0.3, HEATH_TOP: 0.3,   // open ground elsewhere: share of sites with a shrub on dry, bare slopes, in drifts (STRAY of that between them, LUSH of it on green meadow); canopy over which there is none
   LUSH: 0.22,
+  LUSH_FERN: 1.4, LUSH_BUSH: 0.6,      // in rain forest (w.lush): ferns against elsewhere, and the share of the bushes that is ferns too
   FLAT: 0.55,            // normal.y under this: too steep (scree, cliffs)
 };
 const hash = (i, j, k = 0) => { let h = (i * 374761393 + j * 668265263 + k * 2246822519) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
@@ -96,7 +97,7 @@ export function plantUnder(w, ci, cj, S, size = C, only = false) {
     if (c === undefined || !w.has(x, z)) { incomplete = true; continue; }
     const r = hash(i, j, 23), arid = hash(i, j, 27) < dry; if (only && (arid ? r >= PLANT.SAGE : c >= PLANT.HEATH_TOP || r >= PLANT.HEATH)) continue;
     const y = w.ground(x, z);
-    const pf = arid ? 0 : fernOdds(c, y);
+    const pf = arid ? 0 : Math.min(0.85, fernOdds(c, y) * (w.lush ? PLANT.LUSH_FERN : 1));
     let kind = -1, pe = null, heath = false;
     if (arid) { if (r < sageOdds(c, x, z)) kind = 1; }
     else if (r < pf) { if (only) continue; kind = 0; }
@@ -106,7 +107,7 @@ export function plantUnder(w, ci, cj, S, size = C, only = false) {
       if (c > 0.08) pe = w.trailEdge(x, z);
       if (r < pf + shrubOdds(c, pe ?? Infinity)) kind = 1;
     }
-    if (kind < 0) continue;
+    if (kind < 0) continue; if (w.lush && kind === 1 && !arid && !heath && hash(i, j, 28) < PLANT.LUSH_BUSH) kind = 0;
     if (pe === null) pe = w.trailEdge(x, z);
     if (pe < PLANT.TRAIL_GAP) continue;                     // the trail and its shoulder stay clear
     if (w.normalY(x, z) < PLANT.FLAT || w.blocked(x, z)) continue;
@@ -193,7 +194,7 @@ export class Understory {
     for (const m of this.mats) if (m.alphaToCoverage !== smooth) { m.alphaToCoverage = smooth; m.needsUpdate = true; }
     this.radius.value = q.R;
     const sites = Math.PI * ((q.R + C) / q.S) ** 2;
-    this.meshes = [0.45, 0.4].map((share, k) => {
+    this.meshes = [0.62, 0.4].map((share, k) => {
       const im = new THREE.InstancedMesh(this.geos[k], this.mats[k], Math.ceil(sites * share) + 32);
       im.name = k ? 'shrubs' : 'ferns'; if (k) overShade(im, smooth);
       im.count = 0; im.frustumCulled = false; im.castShadow = false; im.receiveShadow = false;
@@ -208,7 +209,7 @@ export class Understory {
   // the planting interface over the world
   static view(world) {
     return {
-      canopyAt: (x, z) => world.canopyAt(x, z), dryAt: world.dryAt ? (x, z) => world.dryAt(x, z) : null,
+      lush: !!world.ferny, canopyAt: (x, z) => world.canopyAt(x, z), dryAt: world.dryAt ? (x, z) => world.dryAt(x, z) : null,
       bareAt: (x, z) => { const o = world.coverAt && world.coverAt(x, z); if (!o) return 0; const w = coverOf(...o.map((v) => ((v / 255 + 0.055) / 1.055) ** 2.4)); return Math.min(1, w.soil + w.litter * 0.5 + w.stone * 0.3); },
       has: (x, z) => world.terrain.has(x, z),
       ground: (x, z) => world.ground(x, z),

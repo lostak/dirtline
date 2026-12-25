@@ -353,9 +353,11 @@ export function fernGeometry() {
 // A tree fern (Tasmania's gullies, New Zealand's forests), scale 1: a shaggy brown trunk as tall as TALL (m) under a wheel of long fronds
 // that arch out and down, the youngest still standing up in its middle, and a skirt of last year's dead ones hanging below
 export const TREE_FERN = { TALL: 2.3, TRUNK: 0.13, FRONDS: 17, SEG: 4, LEN: 2.6, WIDTH: 0.4, YOUNG: 3, DEAD: 4, SUNK: 0.35 };
-export function treeFernGeometry() {
-  const T = TREE_FERN, L = new Leaves(), base = lin('#32491f'), tip = lin('#6b8743'), dry = [lin('#4a3826'), lin('#806444')], m = 0.004, U = FOL.FERN;
-  L.tube(5, 0, -T.SUNK, 0, T.TRUNK * 1.5, 0, 0.7, 0, T.TRUNK, lin('#5b4836'), lin('#7a6248'), 0, 0.16); L.tube(5, 0, 0.7, 0, T.TRUNK, 0, T.TALL, 0, T.TRUNK * 1.15, lin('#7a6248'), lin('#5e4a34'), 0, 0.16);
+// far: the same from a way off, a quarter of the triangles: half the fronds, wider, in two pieces each
+export function treeFernGeometry(far = false) {
+  const T = far ? { ...TREE_FERN, FRONDS: 9, SEG: 2, WIDTH: TREE_FERN.WIDTH * 1.45, YOUNG: 0, DEAD: 1 } : TREE_FERN, L = new Leaves(), base = lin('#32491f'), tip = lin('#6b8743'), dry = [lin('#4a3826'), lin('#806444')], m = 0.004, U = FOL.FERN;
+  if (far) L.tube(3, 0, -T.SUNK, 0, T.TRUNK * 1.3, 0, T.TALL, 0, T.TRUNK * 1.15, lin('#6a5540'), lin('#5e4a34'), 0, 0.16);
+  else L.tube(5, 0, -T.SUNK, 0, T.TRUNK * 1.5, 0, 0.7, 0, T.TRUNK, lin('#5b4836'), lin('#7a6248'), 0, 0.16), L.tube(5, 0, 0.7, 0, T.TRUNK, 0, T.TALL, 0, T.TRUNK * 1.15, lin('#7a6248'), lin('#5e4a34'), 0, 0.16);
   const N = T.FRONDS + T.YOUNG + T.DEAD;
   for (let f = 0; f < N; f++) {
     const young = f >= T.FRONDS && f < T.FRONDS + T.YOUNG, dead = f >= T.FRONDS + T.YOUNG, a = f * golden, ca = Math.cos(a), sa = Math.sin(a), h = hash(f, 121), h2 = hash(f, 122);
