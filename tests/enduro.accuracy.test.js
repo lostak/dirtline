@@ -18,6 +18,7 @@ test('stages: near, alike, each trail once, the hardest last; short, flat, namel
   assert.deepEqual(names(pickStages(a, all, key)), ['A', 'Near', 'Hard']); assert.deepEqual(names(pickStages(a, [...all].reverse(), key)), ['A', 'Near', 'Hard'], 'however the list is ordered');
   assert.equal(pickStages(a, all, key, 5).length, 4); assert.deepEqual(names(pickStages(a, [a], key)), ['A']);
   assert.ok(isStage(T('New', 0, 900, 1, { drop: undefined })) && isStage(T('Not measured yet', 0, 900, 1, { drop: 0, statsOk: false })) && !isStage(null) && !isStage(all[5]));
+  assert.ok(!isStage(T('Known to be flat', 0, 900, 1, { drop: 100, fall: 4 })) && isStage(T('Known to fall', 0, 900, 1, { drop: 0, fall: 90 })), 'the drop that came with the park counts first: the same on every phone');
 });
 
 test('times: the first one counts, the lowest total leads, a missed stage is the slowest there and half a minute', () => {

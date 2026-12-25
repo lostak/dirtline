@@ -30,10 +30,10 @@ try {
   for (const P of [A, B]) await P.page.waitForFunction(() => { const c = window.__dirtline.together.crew; return c && c.joined && c.peers.size === 1; }, null, { timeout: 20000 });
   const rooms = await Promise.all([A, B].map((P) => P.page.evaluate(() => window.__dirtline.together.crew.room)));
   assert.equal(rooms[0], rooms[1]); assert.match(rooms[0], /^pub-/);
-  // the Whistler pin is 55 m from the 50.1° N cell line: both also listen to the cell south of it, and
+  // the Whistler pin is 55 m from the 50.1° N cell line: both also listen to the cell on the other side of it, and
   // still count each other once
   const ears = await Promise.all([A, B].map((P) => P.page.evaluate(() => [...window.__dirtline.together.crew.ears.keys()])));
-  assert.deepEqual(ears, [['pub-500_-1230'], ['pub-500_-1230']]);
+  const over = { 'pub-501_-1230': 'pub-500_-1230', 'pub-500_-1230': 'pub-501_-1230' }[rooms[0]]; assert.deepEqual(ears, [[over], [over]]);
   for (const P of [A, B]) assert.equal(await P.page.evaluate(() => window.__dirtline.together.crew.peers.size), 1);
   console.log('both riders in', rooms[0], 'listening to', ears[0][0]);
   // the two tabs link peer to peer (real WebRTC between the tabs; the room is only the signalling path)
@@ -279,10 +279,11 @@ try {
   // four riders race with them: the same on both phones, name for name and metre for metre, and friends and riders are placed together
   assert.match(ba[0], /^1You1\/6$/); assert.match(ba[1], /^2Bravo\+\d+\.\d s$/);
   assert.match(bb[0], /^1Alpha−\d+\.\d s$/); assert.match(bb[1], /^2You2\/6$/);
-  const fieldOf = (P) => P.page.evaluate(() => { const f = window.__dirtline.field; return { on: f.on, riders: f.list.map(({ who, plan }) => [who.name, who.kit, who.time, [1, 5, 20, 60].map((t) => plan.when(t).s)]), rows: f.list.length }; });
+  const fieldOf = (P) => P.page.evaluate(() => { const f = window.__dirtline.field; return { on: f.on, riders: f.list.map(({ who, plan }) => [who.name, who.kit, who.time, [1, 5, 20, 60].map((t) => plan.when(t).s)]), rows: f.list.length, route: [f.route.pts.length, f.route.len, f.route.pts.slice(0, 4).map((p) => [p.x, p.z])], lie: (window.__dirtline.together.crew.group.field || {}).lie, P: f.list[0].plan.at.slice(0, 6).concat(f.list[0].plan.v.slice(0, 6)), wait: f.list.map((r) => r.plan.wait) }; });
   const [fa, fb] = await Promise.all([fieldOf(A), fieldOf(B)]);
   console.log('field on both:', fa.riders.map((r) => `${r[0]} ${r[2].toFixed(2)}`).join(', '));
   assert.ok(fa.on && fb.on); assert.equal(fa.riders.length, 4);
+  if (JSON.stringify([fa.route, fa.lie, fa.wait]) !== JSON.stringify([fb.route, fb.lie, fb.wait])) console.log('the trail on A:', JSON.stringify([fa.route, fa.lie, fa.wait, fa.P]).slice(0, 900), '\non B:', JSON.stringify([fb.route, fb.lie, fb.wait, fb.P]).slice(0, 900));
   fa.riders.forEach((r, i) => { const q = fb.riders[i]; assert.equal(r[0], q[0]); assert.deepEqual(r[1], q[1]); assert.ok(Math.abs(r[2] - q[2]) < 0.05, 'the same time'); r[3].forEach((x, k) => assert.ok(Math.abs(x - q[3][k]) < 0.5, `${r[0]} at the same place: ${x} vs ${q[3][k]}`)); });
   // 10 vs 7 m/s from the same gate: at B's position (7t) A was there at 0.7t, so A leads B by 0.3t seconds
   const gapB = Number(/−(\d+\.\d)/.exec(bb[0])[1]), want = 0.3 * endB.t;

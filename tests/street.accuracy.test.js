@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
+import { BODY, carBody } from '../src/carbody.js';
 import { CARS, KINDS, carShape, carBlock, bikesShape, softGeometry } from '../src/cars.js';
 import { STREET, planStreet, Street, carMaterial, lampShape } from '../src/street.js';
 import { ROAD, layRoads, RoadIndex, roadMesh, roadGeo, roadMaterial } from '../src/roads.js';
@@ -21,6 +22,21 @@ test('four kinds of car, real sizes, lighter the further off they are', () => {
   }
   // the skin looks outwards: from a car's middle every painted side faces away
   const { S, skin } = carShape('hatch'); let out = 0, all = 0; for (let i = 0; i < skin * 3; i += 9) { const p = S.pos.slice(i, i + 9), a = [p[3] - p[0], p[4] - p[1], p[5] - p[2]], b = [p[6] - p[0], p[7] - p[1], p[8] - p[2]], n = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], m = [(p[0] + p[3] + p[6]) / 3, (p[1] + p[4] + p[7]) / 3 - 0.7, (p[2] + p[5] + p[8]) / 3 * 0.4]; if (Math.hypot(...n) < 1e-7) continue; all++; if (n[0] * m[0] + n[1] * m[1] + n[2] * m[2] > 0) out++; } assert.ok(out / all > 0.97, `${out} of ${all}`);
+});
+
+test('the car you stand beside: the same car, all of it; its arches clear of the wheels, its lamps and glass where they belong', () => {
+  const size = (P) => { const lo = [9, 9, 9], hi = [-9, -9, -9]; P.forEach((v, i) => { lo[i % 3] = Math.min(lo[i % 3], v); hi[i % 3] = Math.max(hi[i % 3], v); }); return [lo, hi]; };
+  for (const k of KINDS) {
+    const C = CARS[k], { S, skin } = carBody(k), n = S.pos.length / 9, [a0, a1] = size(S.pos), [b0, b1] = size(carShape(k).S.pos); assert.ok(n > 1800 && n < BODY.LIMIT, `${k}: ${n} triangles`); assert.ok(S.pos.every(Number.isFinite));
+    for (let i = 0; i < 3; i++) assert.ok(Math.abs(a0[i] - b0[i]) < 0.1 && Math.abs(a1[i] - b1[i]) < 0.1, `${k} is as big as from further off: ${a0} ${a1} / ${b0} ${b1}`); assert.ok(Math.abs(a0[1]) < 0.012, 'on the ground');
+    // no paint inside a wheel's own circle, and every painted side looks away from the middle
+    let out = 0, all = 0; const seen = {}; for (let i = 0; i < skin; i += 3) { const p = S.pos.slice(i * 3, i * 3 + 9), m = [0, 1, 2].map((j) => (p[j] + p[j + 3] + p[j + 6]) / 3), col = S.col[i]; if (col === '#0c0d0e') continue; seen[col] = [Math.min(seen[col]?.[0] ?? 9, m[1]), Math.max(seen[col]?.[1] ?? -9, m[1])];
+      if (Math.abs(m[0]) > C.W / 2 - 0.2 && m[1] > 0.06) for (const z of C.axles) assert.ok(Math.hypot(m[1] - C.wheel, m[2] - z) > C.wheel, `${k}: body in the wheel at ${m}`);
+      const u = [p[3] - p[0], p[4] - p[1], p[5] - p[2]], v = [p[6] - p[0], p[7] - p[1], p[8] - p[2]], q = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; if (Math.hypot(...q) < 1e-6) continue; all++; if (q[0] * m[0] + q[1] * (m[1] - 0.7) + q[2] * m[2] * 0.4 > 0) out++; }
+    assert.ok(out / all > 0.96, `${k}: ${out} of ${all} look out`); assert.ok(seen['#1c242b'][0] > 0.8, 'glass over the doors'); assert.ok(seen['#dfe3e2'][0] > 0.45 && seen['#dfe3e2'][1] < 1.2 && seen['#8f1512'][1] < 1.4, 'lamps at their height');
+    // mirrored: what is on one side is on the other
+    let x = 0; for (let i = 0; i < skin * 3; i += 3) x += S.pos[i]; assert.ok(Math.abs(x) / skin < 1e-3, `${x}`);
+  }
 });
 
 test('a car park: every car stands in the middle of a painted bay, across the lane, none in the lane; some are full, some are not', () => {
@@ -77,4 +93,16 @@ test('gardens: within 9 m of a house, its street within 26 m, nothing beyond, an
   const b = (x, z) => ({ outer: [[x, z], [x + 10, z], [x + 10, z + 8], [x, z + 8]], h: 6, holes: [], id: x * 7 + z }), Y = new Buildings(new THREE.Group()); assert.equal(Y.yard(0, 0), 0); Y.set([b(0, 0), b(300, 40)]); const [r2, r1] = BUILDING.YARD, c = BUILDING.YARD_CELL;
   assert.equal(Y.yard(5, 4), 2); assert.equal(Y.yard(5, 8 + r2 - 1), 2); assert.equal(Y.yard(5, 8 + r2 + c + 1), 1); assert.equal(Y.yard(5, 8 + r1 + c + 1), 0); assert.equal(Y.yard(150, 20), 0); assert.equal(Y.yard(304, 44), 2); assert.equal(Y.yard(-900, 9000), 0); assert.equal(yardsOf([]), null);
   const many = Array.from({ length: 6000 }, (_, i) => b((i % 80) * 60, Math.floor(i / 80) * 60)), t = performance.now(); yardsOf(many); assert.ok(performance.now() - t < 150);
+});
+
+test('a car throws the shadow of a plainer one: only that goes through the shadow pass, and it has the same outline', async () => {
+  const { withPlain, castPlain } = await import('../src/nearcast.js'), { carBody } = await import('../src/carbody.js'), { carShape, softGeometry, KINDS } = await import('../src/cars.js');
+  for (const k of KINDS) for (const body of [carShape(k), carBody(k)]) {
+    const own = softGeometry(body), n = own.attributes.position.count, was = own.attributes.position.array.slice(), plain = softGeometry(carShape(k, true)), m = plain.attributes.position.count, g = withPlain(own, plain), mesh = castPlain(new THREE.InstancedMesh(g, null, 1));
+    assert.deepEqual([g.drawRange.start, g.drawRange.count], [0, n]); mesh.onBeforeShadow(null, mesh, null, null, g); assert.deepEqual([g.drawRange.start, g.drawRange.count], [n, m]); assert.ok(m * 2 < n, `${m} for ${n}`); mesh.onAfterShadow(null, mesh, null, null, g); assert.deepEqual([g.drawRange.start, g.drawRange.count], [0, n]);
+    const P = g.attributes.position; assert.equal(P.count, n + m); assert.deepEqual(P.array.slice(0, n * 3), was); assert.deepEqual(P.array.slice(n * 3), plain.attributes.position.array);
+    for (const a of Object.values(g.attributes)) assert.equal(a.count, n + m);
+    const box = (a, b) => { const B = new THREE.Box3(), v = new THREE.Vector3(); for (let i = a; i < b; i++) B.expandByPoint(v.fromBufferAttribute(P, i)); return B; }, A = box(0, n), S = box(n, n + m);
+    assert.ok(Math.abs(A.max.y - S.max.y) < 0.26 && Math.abs(A.min.y - S.min.y) < 0.08 && Math.abs(A.max.z - S.max.z) < 0.12 && Math.abs(A.min.z - S.min.z) < 0.12 && Math.abs(A.max.x - S.max.x) < 0.2, `${k}: ${JSON.stringify([A, S])}`);
+  }
 });

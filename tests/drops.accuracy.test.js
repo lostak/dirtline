@@ -6,7 +6,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { parseArea } from '../src/trails.js';
 import { areaSteps } from '../src/world.js';
 import { makeFrame, tileAt } from '../src/geo.js';
-import { mergeRoutes, listRoutes, listable } from '../src/runs.js';
+import { mergeRoutes, listRoutes, listable, routeStats } from '../src/runs.js';
 import { dailyRoute, dailySpot } from '../src/daily.js';
 import { FEATURED } from '../src/spots.js';
 import { dropsOf } from '../scripts/spot-drops.mjs';
@@ -59,4 +59,14 @@ test('there is a daily at every park, and a proper descent wherever the map has 
     if (!big) small++;
   }
   assert.ok(small >= 1 && small <= 4, `${small} parks have to do with less`);
+});
+
+test('every trail runs the same way on every phone, whatever ground is in, and never turns round later', () => {
+  const j = read('whistler'), frame = makeFrame(j.lat, j.lon), o = tileAt(frame, 14, 0, 0), hill = (x, z) => 1500 - z * 0.2 + x * 0.1, tops = [], L = [];   // (a made-up slope that runs against many of the real ones)
+  for (const ring of [0, 1, 2, 9]) {
+    const has = (x, z) => { const t = tileAt(frame, 14, x, z); return Math.max(Math.abs(t.tx - o.tx), Math.abs(t.ty - o.ty)) <= ring; }, list = listRoutes(routesOf(j, frame), (x, z) => (has(x, z) ? hill(x, z) : 0), has, j.drops);
+    tops.push(new Map(list.map((r) => [r.id, r.pts[0]]))); L.push(list);
+  }
+  const sure = L[0].filter((r) => r.fall > 2); assert.ok(sure.length > 100); for (const r of sure) for (const t of tops) assert.deepEqual(t.get(r.id), tops[0].get(r.id), r.name);
+  let against = 0; for (const r of sure) { const top = r.pts[0]; assert.ok(routeStats(r, hill) && r.statsOk); assert.equal(r.pts[0], top); if (hill(r.pts.at(-1).x, r.pts.at(-1).z) > hill(top.x, top.z) + 2) against++; } assert.ok(against > 20, `${against} would have turned round`);
 });

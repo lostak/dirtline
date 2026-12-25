@@ -284,14 +284,20 @@ export function wearHollows(m) {
   return m;
 }
 
-// the shins' bare skin becomes tights where snow lies (src/winter.js)
-export function wearTights(m) {
+// what is of the rider's own in the gear, all in one drawing: the tone of the skin (as SKIN is painted), socks and hair (HAIR), and
+// the shins' bare skin becomes tights where snow lies (src/winter.js). who: { skin, sock, hair }, colours (src/person.js)
+const HAIR = [0.9, 0.1, 0.9];
+export function wearTights(m, who = {}) {
+  const lin = (c, by, or) => { const o = c ? new THREE.Color(c) : null; return { value: o ? new THREE.Vector3(o.r / by[0], o.g / by[1], o.b / by[2]) : new THREE.Vector3(...or) }; }, U = { whoSkin: lin(who.skin, SKIN, PLAIN), whoSock: lin(who.sock, SOCK, PLAIN), whoHair: lin(who.hair, PLAIN, [0.02, 0.015, 0.01]) };
   const own = m.onBeforeCompile, key = m.customProgramCacheKey();
   m.onBeforeCompile = (sh, r) => {
-    own.call(m, sh, r); sh.uniforms.wetP = WET_U;
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec4 wetP;').replace('#include <color_fragment>', `{ vec3 leg = vColor.rgb; ${LEG_WARM('leg')} diffuseColor.rgb *= leg; }`);
+    own.call(m, sh, r); sh.uniforms.wetP = WET_U; Object.assign(sh.uniforms, U);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec4 wetP;\nuniform vec3 whoSkin, whoSock, whoHair;').replace('#include <color_fragment>', `{ vec3 leg = vColor.rgb; ${LEG_WARM('leg')}
+      // (skin is the one thing so much redder than blue, socks the one so pale, hair the one with no green)
+      float bare = smoothstep(2.1, 2.6, leg.r / max(leg.b, 0.001)), sock = smoothstep(0.53, 0.59, leg.g), hair = step(leg.g * 4.0, leg.b);
+      leg *= mix(vec3(1.0), whoSkin, bare) * mix(vec3(1.0), whoSock, sock); if (hair > 0.5) leg = whoHair * (0.75 + 0.5 * leg.r); diffuseColor.rgb *= leg; }`);
   };
-  m.customProgramCacheKey = () => key + '-tights1';
+  m.customProgramCacheKey = () => key + '-tights2';
   return m;
 }
 
@@ -373,6 +379,14 @@ export function headParts() {
   // under the rim, at the neck, it is dark; and under the peak
   const bars = [[V(0, 0.02, 0), V(0, 0.02, 0), 0.13], [V(-0.06, 0.09, -0.19), V(0.06, 0.09, -0.19), 0.045], [V(-0.1, -0.24, 0.1), V(0.1, -0.24, 0.1), 0.09]];
   const done = (s) => { const g = hollow(s.geometry(), bars); g.deleteAttribute('skinIndex'); g.deleteAttribute('skinWeight'); return g; };
-  return (head = { shell: done(shell), dark: done(dark), lens: done(lens) });
+  const bald = done(dark);
+  // long hair, out from under the shell and down the back: LOCKS of it side by side, each a little longer or shorter
+  for (const [x, out, end] of [[0, 0.004, 0.3], [-0.03, 0, 0.27], [0.03, 0, 0.28], [-0.016, 0.008, 0.25], [0.017, 0.007, 0.23]]) {
+    const c = new THREE.CatmullRomCurve3([V(x * 1.3, -0.075, 0.1), V(x * 1.25, -0.115, 0.135 + out), V(x, -0.165, 0.18 + out), V(x * 0.8, -0.115 - end * 0.5, 0.17 + end * 0.35 + out), V(x * 0.4, -0.115 - end * 0.72, 0.17 + end * 0.62 + out)]), rs = [];
+    for (let k = 0; k <= 9; k++) { const t = k / 9, p = c.getPoint(t), g = c.getTangent(t), up = V(0, 1, 0).cross(g).cross(g).normalize().negate(), w = 0.02 * (0.75 + 0.5 * Math.sin(t * 2.6)) * (k === 9 ? 0.25 : 1), l = 0.9 + 0.3 * Math.sin(k * 2.1 + x * 90);
+      rs.push(ring(7, (q) => dark.vert(p.clone().add(V(Math.cos(q) * w, 0, 0)).addScaledVector(up, Math.sin(q) * w * 0.62), [HAIR[0] * l, HAIR[1] * l, HAIR[2] * l], W))); }
+    dark.tube(rs);
+  }
+  return (head = { shell: done(shell), dark: bald, long: done(dark), lens: done(lens) });
 }
 export const isBodyGeo = (g) => !!((shared && Object.values(shared.geo).includes(g)) || (head && Object.values(head).includes(g)));

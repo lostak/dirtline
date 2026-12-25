@@ -46,7 +46,7 @@ test('Account.sync: signed out does nothing', async () => {
 test('Account.sync(pull): merges the account copy, trusts only valid names and gear you now own, pushes the result', async () => {
   const remote = {
     rider: 'Remote Rider',
-    gear: { frame: 'mint', jersey: 'no-such-jersey', helmet: 'gold' },
+    gear: { you: '2z3', frame: 'mint', jersey: 'no-such-jersey', helmet: 'gold' },
     progress: { stats: { runs: 3, dist: 25000 }, trails: ['t1', 't2'], places: ['p1'], medals: { t1: 3 }, unlocked: {} },
   };
   const { a, progress, settings, calls } = setup({ remote });
@@ -71,7 +71,7 @@ test('Account.sync(pull): merges the account copy, trusts only valid names and g
   const [row] = upserts(a);
   assert.equal(row.user_id, 'user-1');
   assert.equal(row.rider, 'Remote Rider');
-  assert.deepEqual(row.gear, { frame: 'mint', jersey: 'blue', helmet: 'white', rims: 'black' });
+  assert.deepEqual(row.gear, { frame: 'mint', jersey: 'blue', helmet: 'white', rims: 'black', you: '203000' }); assert.equal(settings.you, '203000', 'who is under the helmet comes along, cleaned');
   assert.deepEqual(row.progress, progress.toJSON());
   assert.match(row.updated_at, /^\d{4}-\d\d-\d\dT/);
   assert.ok(a.lastSync > 0);

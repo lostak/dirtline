@@ -2,12 +2,14 @@
 // lamps, lit when the windows are. Every game puts the same ones in the same places (they go by the road, not by chance), and
 // a parked car is as solid as it looks. A road's own are planned when you first come near it, a few roads a frame; what is drawn
 // changes only as you move. planStreet is pure (tested); Street wires it to the world and three.js.
+import { withPlain, castPlain } from './nearcast.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { wettenAs } from './rain.js';
 import { windowLight } from './scene.js';
 import { ROAD } from './roads.js';
 import { lot } from './house-style.js';
 import { CARS, carShape, carBlock, bikesShape, softGeometry } from './cars.js';
+import { carBody } from './carbody.js';
 import { Shape, carrierMaterial } from './lifts.js';
 import { SEE_U, SEE_PARS, SEE_MAP } from './seethrough.js';
 import { Traffic, lightsGeometry, lightsMaterial } from './traffic.js';
@@ -15,7 +17,7 @@ import { POLES, planPoles, poleShape, joinPoles, dropAt, hooks, Wires } from './
 
 export const STREET = {
   PLAN: 640,                         // m: roads this near are planned
-  NEAR: { low: 28, medium: 55, high: 90 }, FAR: { low: 380, medium: 600, high: 900 }, BLOCK: 2.3, LAMPS: 420, POOLS: 130,   // m: how far each is drawn (BLOCK times NEAR on, a car is a block)
+  NEAR: { low: 28, medium: 55, high: 90 }, FAR: { low: 380, medium: 600, high: 900 }, CLOSE: { low: 11, medium: 14, high: 17 }, BLOCK: 2.3, LAMPS: 420, POOLS: 130,   // m: how far each is drawn (within CLOSE with every detail: src/carbody.js; BLOCK times NEAR on, a car is a block)
   MOVE: 10,                          // m you move before it is sorted anew
   FULL: [0.25, 0.85],                // how full car parks are
   KERB: [7.5, 0.17], DRIVE: 0.6,     // a car every so many m of village street, at this chance; the share of drives with one at their end
@@ -90,7 +92,7 @@ function underMaterial() {
 const CELL = 8, ck = (a, b) => a * 73856093 ^ b * 19349663;
 export class Street {
   // o: { ground(x, z) -> m or null, at(x, z, skip) -> another road there, roads: Roads, free(x, z, r): no house, trail, lift or water, yard(x, z), region }
-  constructor(root, o) { this.root = root; this.o = o; this.sets = new Map(); this.q = 'low'; this.wires = new Wires(root); this.traffic = new Traffic({ roads: o.roads, ground: o.ground, yard: o.yard, left: o.left, look: (s) => carLook(s, o.region), parked: (x, z, r) => this.parked(x, z, r) }); this.reset(); }
+  constructor(root, o) { this.root = root; this.o = o; this.sets = new Map(); this.q = 'low'; this.made = new Map(); this.wires = new Wires(root); this.traffic = new Traffic({ roads: o.roads, ground: o.ground, yard: o.yard, left: o.left, look: (s) => carLook(s, o.region), parked: (x, z, r) => this.parked(x, z, r) }); this.reset(); }
   setQuality(name) { this.q = STREET.NEAR[name] ? name : 'low'; this.last = null; }
   reset() { this.plans = new Map(); this.grid = new Map(); this.poles = new Map(); this.posts = new Map(); this.wires.begin(); this.wires.end(); this.traffic.reset(); this.last = null; for (const s of this.sets.values()) { s.im.count = 0; s.im.visible = false; } }
   // room for a car at (x, z) that no other has taken
@@ -124,17 +126,23 @@ export class Street {
     else if (k === 'under') { geo = new THREE.PlaneGeometry(2.8, 5.6); mat = this.underMat ||= underMaterial(); mat.side = THREE.DoubleSide; }
     else if (k === 'pole') { geo = poleShape(how === 'can', how === 'far').geometry(); mat = this.lampMat ||= wettenAs(carrierMaterial(false), 'roof'); }
     else if (k === 'lamp') { geo = how ? new THREE.CircleGeometry(1, how === 'pool' ? 20 : 12) : lampShape().geometry(); mat = how ? (this[how + 'Mat'] ||= lightMaterial(how === 'pool')) : (this.lampMat ||= wettenAs(carrierMaterial(false), 'roof')); }
-    else { geo = softGeometry(how === 'bikes' ? bikesShape(k) : how === 'block' ? carBlock(k) : carShape(k, how === 'far')); mat = !how || how === 'bikes' ? (this.nearMat ||= carMaterial(true)) : (this.carMat ||= carMaterial()); }
-    s = { geo, mat, im: null, cap: 0, n: 0, mv: 0, tint: k !== 'under' && k !== 'lights' && !(k === 'lamp' && how), near: !how || how === 'bikes' || how === 'can', order: k === 'under' ? 1.89 : how === 'pool' ? 1.96 : how === 'glow' || k === 'lights' ? 2.6 : 0 }; this.sets.set(name, s); this.grow(s, 16); return s;
+    else { geo = how === 'close' ? this.made.get(k).geo : softGeometry(how === 'bikes' ? bikesShape(k) : how === 'block' ? carBlock(k) : carShape(k, how === 'far')); if (!how || how === 'close') withPlain(geo, softGeometry(carShape(k, true))); mat = !how || how === 'bikes' || how === 'close' ? (this.nearMat ||= carMaterial(true)) : (this.carMat ||= carMaterial()); }
+    s = { geo, mat, im: null, cap: 0, n: 0, mv: 0, tint: k !== 'under' && k !== 'lights' && !(k === 'lamp' && how), near: !how || how === 'bikes' || how === 'close' || how === 'can', order: k === 'under' ? 1.89 : how === 'pool' ? 1.96 : how === 'glow' || k === 'lights' ? 2.6 : 0 }; this.sets.set(name, s); this.grow(s, 16); return s;
   }
   grow(s, cap) {
-    const old = s.im, im = new THREE.InstancedMesh(s.geo, s.mat, cap); im.frustumCulled = false; im.name = 'street'; im.renderOrder = s.order; im.castShadow = im.receiveShadow = s.tint && s.near; if (s.tint) im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
+    const old = s.im, im = new THREE.InstancedMesh(s.geo, s.mat, cap); im.frustumCulled = false; im.name = 'street'; im.renderOrder = s.order; im.castShadow = im.receiveShadow = s.tint && s.near; castPlain(im); if (s.tint) im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
     if (old) { im.instanceMatrix.array.set(old.instanceMatrix.array); if (s.tint) im.instanceColor.array.set(old.instanceColor.array); this.root.remove(old); old.dispose(); } s.im = im; s.cap = cap; this.root.add(im);
+  }
+  // how car c is drawn from d m away
+  look(c, d) { const near = STREET.NEAR[this.q], close = STREET.CLOSE[this.q]; if (d < close * 4 && !this.made.has(c.kind)) this.made.set(c.kind, null); return d < close && this.made.get(c.kind)?.done ? c.kind + ' close' : d < near ? c.kind : c.kind + (d < near * STREET.BLOCK ? ' far' : ' block'); }
+  // The detailed bodies are worked out once each, when the first of a kind comes in sight: a step every few frames, or the picture would halt
+  make() {
+    if ((this.beat = (this.beat || 0) + 1) % 4) return; for (const [k, m] of this.made) { if (!m) { this.made.set(k, { body: carBody(k) }); return; } if (!m.done) { m.geo = softGeometry(m.body); m.body = null; m.done = true; this.last = null; return; } }
   }
   put(name, m, c) { const s = this.set(name); if (s.n >= s.cap) this.grow(s, s.cap * 2); m.toArray(s.im.instanceMatrix.array, s.n * 16); if (s.tint) c.toArray(s.im.instanceColor.array, s.n * 3); s.n++; }
   // the rider is at (x, z); ms to spend on planning. Nearest roads first
   update(x, z, budget = 1) {
-    const L = this.o.roads.list; if (!L.length) return; const t0 = performance.now(), lit = windowLight.value > 0.02; let fresh = false;
+    const L = this.o.roads.list; if (!L.length) return; this.make(); const t0 = performance.now(), lit = windowLight.value > 0.02; let fresh = false;
     if (!this.near || this.of !== L || Math.hypot(this.near.x - x, this.near.z - z) > 60) {
       if (this.of !== L) this.reset(); this.of = L; const a = []; for (const r of L) { if (r.yard) continue; const m = r.pts[r.pts.length >> 1], d = Math.hypot(m[0] - x, m[1] - z); if (d < STREET.PLAN + ROAD.PIECE / 2) a.push([d, r]); } a.sort((p, q) => p[0] - q[0]); this.near = { x, z, a: a.map((p) => p[1]), i: 0 };
     }
@@ -144,7 +152,7 @@ export class Street {
     this.last = { x, z }; this.lit = lit; for (const s of this.sets.values()) s.n = 0; const near = STREET.NEAR[this.q], far = STREET.FAR[this.q], white = new THREE.Color(1, 1, 1);
     for (const r of n.a) {
       const p = this.plans.get(r); if (!p) continue;
-      for (const c of p.cars) { const d = Math.hypot(c.x - x, c.z - z); if (d > far) continue; this.put(d < near ? c.kind : c.kind + (d < near * STREET.BLOCK ? ' far' : ' block'), c.m, c.color); if (d < 180) this.put('under', c.m); if (c.bike && d < near) this.put(c.kind + ' bikes', c.m, c.bike); }
+      for (const c of p.cars) { const d = Math.hypot(c.x - x, c.z - z); if (d > far) continue; this.put(this.look(c, d), c.m, c.color); if (d < 180) this.put('under', c.m); if (c.bike && d < near) this.put(c.kind + ' bikes', c.m, c.bike); }
       for (const l of p.lamps) { const d = Math.hypot(l.x - x, l.z - z); if (d > STREET.LAMPS) continue; this.put('lamp', l.m, white); if (lit) { this.put('lamp glow', l.head); if (d < STREET.POOLS) this.put('lamp pool', l.pool); } }
     }
     this.hang(x, z, n.a, white);
@@ -173,7 +181,7 @@ export class Street {
     for (const s of this.sets.values()) s.mv = 0;
     const put = (name, m, c) => { const s = this.set(name), i = s.n + s.mv; if (i >= s.cap) this.grow(s, s.cap * 2); m.toArray(s.im.instanceMatrix.array, i * 16); if (s.tint) c.toArray(s.im.instanceColor.array, i * 3); s.mv++; used.add(s); };
     for (const c of cars) {
-      c.color ||= new THREE.Color(c.tint); if (c.bikes && !c.bike) c.bike = new THREE.Color(c.bikes); const d = Math.hypot(c.x - x, c.z - z); put(d < near ? c.kind : c.kind + (d < near * STREET.BLOCK ? ' far' : ' block'), c.m, c.color); if (d < 180) put('under', c.m); if (c.bike && d < near * STREET.BLOCK) put(c.kind + ' bikes', c.m, c.bike); if (lit) put('lights', c.m);
+      c.color ||= new THREE.Color(c.tint); if (c.bikes && !c.bike) c.bike = new THREE.Color(c.bikes); const d = Math.hypot(c.x - x, c.z - z); put(this.look(c, d), c.m, c.color); if (d < 180) put('under', c.m); if (c.bike && d < near * STREET.BLOCK) put(c.kind + ' bikes', c.m, c.bike); if (lit) put('lights', c.m);
     }
     for (const s of new Set([...was, ...used])) { s.im.count = s.n + s.mv; s.im.visible = s.im.count > 0; s.im.instanceMatrix.needsUpdate = true; if (s.tint) s.im.instanceColor.needsUpdate = true; }
   }
@@ -187,5 +195,5 @@ export class Street {
     }
     return false;
   }
-  dispose() { this.wires.dispose(); for (const s of this.sets.values()) { this.root.remove(s.im); s.im.dispose(); s.geo.dispose(); } this.sets.clear(); for (const m of ['carMat', 'nearMat', 'lampMat', 'poolMat', 'glowMat', 'underMat', 'beamMat']) if (this[m]) this[m].dispose(); }
+  dispose() { this.wires.dispose(); this.made.clear(); for (const s of this.sets.values()) { this.root.remove(s.im); s.im.dispose(); s.geo.dispose(); } this.sets.clear(); for (const m of ['carMat', 'nearMat', 'lampMat', 'poolMat', 'glowMat', 'underMat', 'beamMat']) if (this[m]) this[m].dispose(); }
 }

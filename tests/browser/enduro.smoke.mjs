@@ -37,7 +37,7 @@ async function alone(view) {
   await page.evaluate(() => document.getElementById('bTrails').click());
   await page.waitForFunction(() => window.__shown(document.getElementById('raceMode')) && document.querySelector('#trailList .trow[data-r]'), null, { timeout: 20000 });
   await probe(page, view, '#raceMode [data-v="0"]', '#raceMode [data-v="1"]', '#raceMode [data-v="2"]'); await page.tap('#raceMode [data-v="2"]'); assert.match(await page.textContent('#raceSay'), /Three trails/); await shot('panel');
-  await page.evaluate(() => { const L = window.__dirtline.ride.listed, r = [...document.querySelectorAll('#trailList .trow[data-r]')].find((e) => { const t = L[e.dataset.r]; return t.kind === 'mtb' && t.name && t.len > 500 && t.len < 3000 && !(t.statsOk && t.drop < 25); }); r.click(); });
+  await page.evaluate(() => { const L = window.__dirtline.ride.listed, r = [...document.querySelectorAll('#trailList .trow[data-r]')].find((e) => { const t = L[e.dataset.r]; return t.kind === 'mtb' && t.name && t.len > 500 && t.len < 3000 && !((t.fall ?? (t.statsOk ? t.drop : 25)) < 25); }); r.click(); });
   const totals = new Map(), trails = []; let faces = null;
   for (let i = 0; i < 3; i++) {
     await atGate(page); const g = await page.evaluate(() => { const d = window.__dirtline; return { i: d.stages.e.i, n: d.stages.e.stages.length, trail: d.ride.run.route.name, who: d.field.list.map((r) => [r.who.id, r.who.name, String(r.who.kit), r.who.time]), info: document.getElementById('runInfo').textContent, up: document.getElementById('result').classList.contains('hide'), bar: document.getElementById('stageBar').classList.contains('hide') }; });
@@ -65,7 +65,7 @@ async function together() {
   await B.page.evaluate(() => window.__dirtline.together.crew.rename('Bravo', {}));
   for (const p of both) await p.waitForFunction(() => window.__dirtline.together.crew && window.__dirtline.together.crew.peers.size === 1, null, { timeout: 30000 });
   // a trail that goes down: which ones are listed first depends on whose land was there first
-  assert.ok(await A.page.evaluate(() => { const d = window.__dirtline, r = d.ride.listed.find((t) => t.kind === 'mtb' && t.name && t.len > 700 && t.len < 2500 && !(t.statsOk && t.drop < 25)); return d.stages.start(r, true); }));
+  assert.ok(await A.page.evaluate(() => { const d = window.__dirtline, r = d.ride.listed.find((t) => t.kind === 'mtb' && t.name && t.len > 700 && t.len < 2500 && !((t.fall ?? (t.statsOk ? t.drop : 25)) < 25)); return d.stages.start(r, true); }));
   await B.page.waitForFunction(() => window.__shown(document.getElementById('groupBanner')), null, { timeout: 20000 }); assert.match(await B.page.textContent('#gbText'), /enduro/); await B.page.click('#gbJoin');
   for (let i = 0; i < 2; i++) {
     for (const p of both) await atGate(p); const st = await Promise.all(both.map((p) => p.evaluate(() => { const d = window.__dirtline; return { i: d.stages.e.i, trail: d.ride.run.route.name, at: d.together.crew.group.at, who: d.field.list.map((r) => [r.who.name, r.who.time]) }; })));

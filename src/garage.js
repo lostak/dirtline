@@ -10,6 +10,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { buildRider, disposeRider, poseRider } from './model.js';
 import { ink, PRINT, CUT } from './cloth.js';
+import { YOU, PARTS, person, withPart } from './person.js';
 import { POSES, HEADING, OPEN_YAW, poseById, poseXform, LIGHTS, lightById, targetFor, fitDist, orbitPos, clampOrbit, snapSize, shotFov, photoFree, stampLayout, stampLines, photoName } from './photomode.js';
 import { GEAR, GEAR_KINDS, ACH, gearItem, PRESET_N } from './progress.js';
 
@@ -26,12 +27,14 @@ const WALLS = {
 export const KINDS = Object.keys(GEAR_KINDS);          // frame, jersey, helmet, rims
 export const STATIONS = [
   { id: 'bike', name: 'Bike' },
+  { id: 'you', name: 'Rider' },          // who rides it: you stand by the bike for this too
   { id: 'frame', name: 'Frames', wall: 'back', u: 0, y: 2.2, cols: 4, rows: 0, du: 0.82, dy: 0.66, size: [0.74, 0.46] },
   { id: 'jersey', name: 'Jerseys', wall: 'left', u: -2.3, y: 1.7, cols: 7, rows: 0, du: 0.74, dy: 1.05, size: [0.72, 0.8] },
   { id: 'helmet', name: 'Helmets', wall: 'left', u: 2.6, y: 1.6, cols: 5, rows: 0, du: 0.46, dy: 0.6, size: [0.34, 0.26] },
   { id: 'rims', name: 'Rims', wall: 'right', u: -2.2, y: 1.85, cols: 3, rows: 0, du: 0.6, dy: 0.64, size: [0.48, 0.48] },
   { id: 'trophy', name: 'Trophies', wall: 'front', u: -3.2, y: 1.6, cols: 12, rows: 0, du: 0.34, dy: 0.55, size: [0.2, 0.32] },
 ];
+const byBike = (id) => id === 'bike' || id === 'you';
 export const stationById = (id) => STATIONS.find((s) => s.id === id);
 export const keyOf = (kind, id) => `${kind}:${id}`;
 
@@ -264,6 +267,8 @@ export const yokeGeo = () => {
   const sh = new THREE.Shape(); sh.moveTo(-0.075, 0.37); sh.quadraticCurveTo(0, 0.31, 0.075, 0.37); sh.lineTo(0.2, 0.34); sh.lineTo(0.27, 0.255); sh.lineTo(0.2, 0.2); sh.lineTo(0, 0.2 - 0.2 * CUT.DIP); sh.lineTo(-0.2, 0.2); sh.lineTo(-0.27, 0.255); sh.lineTo(-0.2, 0.34); sh.lineTo(-0.075, 0.37);
   const g = new THREE.ExtrudeGeometry(sh, { depth: 0.044, bevelEnabled: true, bevelThickness: 0.025, bevelSize: 0.019, bevelSegments: 3, curveSegments: 8 }); g.translate(0, 0, -0.022); return g.index ? g.toNonIndexed() : g;
 };
+// what a jersey's print looks like, small: a CSS background for each of YOU.print, in that order (src/cloth.js wearCloth)
+export const printCss = (n, dye, print) => [`repeating-linear-gradient(160deg,${dye} 0 6px,${print} 6px 9px)`, `repeating-linear-gradient(0deg,${dye} 0 5px,${print} 5px 8px)`, `linear-gradient(135deg,${dye} 0 40%,${print} 40% 62%,${dye} 62%)`, `linear-gradient(90deg,${dye} 0 48%,${print} 48% 54%,${deepOf(dye)} 54%)`, dye, `linear-gradient(180deg,${dye} 25%,${print})`][n];
 export const deepOf = (hex) => '#' + new THREE.Color(hex).multiplyScalar(CUT.DEEP).getHexString();
 // its print, as worn (src/cloth.js PRINT): two stripes rising from the middle to the flanks, a hoop round each sleeve
 export const printGeo = () => {
@@ -517,11 +522,11 @@ export class Garage {
   }
   viewFor(id) {
     const fr = this.freeRect(), v = { aspect: fr.w / fr.h, vfov: this.camera.fov, frac: fr.h / fr.H };
-    return id === 'bike' ? BIKE_VIEW(v) : fitView(stationBox(id, this.lay), v);
+    return byBike(id) ? BIKE_VIEW(v) : fitView(stationBox(id, this.lay), v);
   }
   go(id, snap = false) {
     this.station = id;
-    if (id !== 'bike') this.aim = lampOver(stationBox(id, this.lay));
+    if (!byBike(id)) this.aim = lampOver(stationBox(id, this.lay));
     const v = this.viewFor(id);
     const dir = new THREE.Vector3(v.look[0] - v.pos[0], v.look[1] - v.pos[1], v.look[2] - v.pos[2]).normalize();
     const to = { pos: new THREE.Vector3(...v.pos), yaw: Math.atan2(-dir.x, -dir.z), pitch: Math.asin(dir.y) };
@@ -566,7 +571,7 @@ export class Garage {
         const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY;
         drag.moved += Math.abs(dx) + Math.abs(dy);
         if (drag.moved <= 6) return;
-        if (drag.touch) { if (this.station === 'bike') this.spinUser += dx * 0.012; }
+        if (drag.touch) { if (byBike(this.station)) this.spinUser += dx * 0.012; }
         else { this.glide = null; this.cam.yaw -= dx * 0.0045; this.cam.pitch = Math.max(-1.1, Math.min(0.9, this.cam.pitch - dy * 0.0045)); }
       } else if (e.pointerType === 'mouse') this.hoverAt(e.clientX, e.clientY);
     });
@@ -576,8 +581,8 @@ export class Garage {
       if (this.photo) { drag = null; return; }
       const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy, quick = performance.now() - drag.t < 450;
       if (drag.moved <= 6) this.tapAt(e.clientX, e.clientY);
-      else if (drag.touch && this.station !== 'bike' && quick && Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.4) this.step(dx < 0 ? 1 : -1);
-      else if (drag.touch && this.station === 'bike' && quick && Math.abs(dy) > 70 && Math.abs(dy) > Math.abs(dx) * 1.4) this.step(dy < 0 ? 1 : -1);
+      else if (drag.touch && !byBike(this.station) && quick && Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.4) this.step(dx < 0 ? 1 : -1);
+      else if (drag.touch && byBike(this.station) && quick && Math.abs(dy) > 70 && Math.abs(dy) > Math.abs(dx) * 1.4) this.step(dy < 0 ? 1 : -1);
       drag = null;
     });
     c.addEventListener('pointercancel', (e) => { drag = null; pts.delete(e.pointerId); this.pinch = 0; });
@@ -607,6 +612,7 @@ export class Garage {
     this.root.querySelector('#gStations').addEventListener('click', (e) => { const b = e.target.closest('[data-st]'); if (b) { this.sel = null; this.go(b.dataset.st); this.renderPanel(); } });
     this.root.querySelector('#gPanel').addEventListener('click', (e) => {
       const b = e.target.closest('[data-pick]'); if (b) { this.select(b.dataset.pick); return; }
+      const y = e.target.closest('[data-you]'); if (y) { const [k, n] = y.dataset.you.split(':'), at = y.closest('#gPanel').scrollTop; this.h.equip('you', withPart(this.h.look().you, k, +n)); this.setRider(this.h.look()); this.renderPanel(); this.root.querySelector('#gPanel').scrollTop = at; return; }
       const w = e.target.closest('[data-wear]'); if (w) { this.wearPreset(+w.dataset.wear); return; }
       const sv = e.target.closest('[data-psave]'); if (sv) { if (this.h.progress.savePreset(+sv.dataset.psave, this.h.look())) { this.h.onChange?.(); this.renderPanel(); } return; }
       const cl = e.target.closest('[data-pclear]'); if (cl) { if (this.h.progress.clearPreset(+cl.dataset.pclear)) { this.h.onChange?.(); this.renderPanel(); } return; }
@@ -653,6 +659,11 @@ export class Garage {
   }
   bunnyhop() { if (!this.hop) this.hop = { t: 0 }; }
 
+  // ---- who rides it: skin, hair, print, shorts, goggles, socks (src/person.js), all free ----
+  youHTML() {
+    const look = this.h.look(), one = person(look.you), dye = gearItem('jersey', look.jersey).color, print = inkOf(dye);
+    return `<h3>You</h3><p>All free. Friends see you like this too.</p>${PARTS.map((k) => `<div class="gyou"><span>${YOU[k].name}<b>${esc(YOU[k].all[one[k]].name)}</b></span><div role="radiogroup" aria-label="${YOU[k].name}">${YOU[k].all.map((o, i) => `<button type="button" role="radio" aria-checked="${one[k] === i}" data-you="${k}:${i}" title="${esc(o.name)}" aria-label="${esc(o.name)}"><i style="background:${k === 'print' ? printCss(i, dye, print) : o.color || 'repeating-linear-gradient(135deg,#0000 0 5px,#fff5 5px 7px)'}"></i></button>`).join('')}</div></div>`).join('')}`;
+  }
   // ---- saved setups: one tap puts a whole bike setup on ----
   presetsHTML() {
     const p = this.h.progress, on = p.matchPreset(this.h.look()), cells = [];
@@ -755,6 +766,8 @@ export class Garage {
     let html = '';
     if (this.station === 'bike') {
       html = `<h3>Your bike</h3><p>${owned} of ${total} kit unlocked · tap a wall to shop it</p><div class="gfit">${KINDS.map((k) => { const g = gearItem(k, look[k]); return `<button data-go="${k}"><i style="${sw(g)}"></i><span>${GEAR_KINDS[k]}</span><b>${esc(g.name)}</b></button>`; }).join('')}</div>` + this.presetsHTML();
+    } else if (this.station === 'you') {
+      html = this.youHTML();
     } else if (this.station === 'trophy') {
       const a = this.sel && ACH.find((x) => x.id === this.sel), done = Object.keys(p.unlocked).filter((k) => ACH.some((x) => x.id === k)).length;
       html = `<h3>Trophies · ${done} of ${ACH.length}</h3>` + (a ? infoAch(a, p) : '<p>Every achievement puts a trophy in the case.</p>')
@@ -828,7 +841,7 @@ export class Garage {
     // x-ray: fade the bike out when it stands between you and the wall you look at
     if (!this.fadeMats) { this.fadeMats = []; R.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (!this.fadeMats.includes(m)) this.fadeMats.push(m); }); }
     const fw = new THREE.Vector3(0, 0, -1).applyEuler(this.camera.rotation);
-    const want = this.station !== 'bike' && bikeBlocks([C.pos.x, 0, C.pos.z], [C.pos.x + fw.x * 9, 0, C.pos.z + fw.z * 9]) ? 0.14 : 1;
+    const want = !byBike(this.station) && bikeBlocks([C.pos.x, 0, C.pos.z], [C.pos.x + fw.x * 9, 0, C.pos.z + fw.z * 9]) ? 0.14 : 1;
     if (Math.abs(this.fade - want) > 0.001) {
       this.fade += (want - this.fade) * Math.min(1, dt * 8); if (Math.abs(this.fade - want) < 0.01) this.fade = want;
       const tr = this.fade < 0.999;
