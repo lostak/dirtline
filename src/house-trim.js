@@ -3,6 +3,7 @@
 // Laid out from the built house alone; added to its mesh by src/house-dress.js. Pure (tests/housetrim.accuracy.test.js).
 import { COAT, BAY } from './facade-paint.js';
 import { lot } from './house-style.js';
+import { PLAN, bayOf } from './facade-plan.js';
 
 export const TRIM = {
   CORNER: [0.13, 0.025], BAND: [0.17, 0.04],      // m: a corner's boards, how wide and how far out; the band's height and how far out
@@ -13,7 +14,7 @@ export const TRIM = {
 };
 // under which windows a box can hang: [half its width, where its top is, m over the storey's floor]
 const SILL = { [BAY.SHUTTERS]: [0.52, 0.86], [BAY.CASEMENT]: [0.8, 0.75], [BAY.PAIR]: [0.98, 0.67], [BAY.SASH]: [0.6, 0.59], [BAY.PICTURE]: [1.12, 0.66], [BAY.SMALL]: [0.38, 1.19] };
-// which window there is in column i, row j of a wall: the odd one or the plain one (as the shader in src/buildings.js draws them)
+// a number of its own for every window of every house, 0..1: what hangs in it and when its light is on (as the shader in src/buildings.js has it)
 export function oddOne(seed, i, j) { const m = (v) => ((v % 251) + 251) % 251, a = m(seed + i * 37 + j * 101), b = m(a * a + i * 11 + j * 5 + 527); return (m(b * b + a * 29) + 0.5) / 251; }
 // every window a box can hang under: { x, z, y: the box's top, ux, uz: along the wall, nx, nz: out of it, half }
 export function sillsOf(b) {
@@ -23,7 +24,7 @@ export function sillsOf(b) {
     for (let j = 0; j < S.storeys; j++) {
       if (j === 0 && (taken.has(i) || (front && S.garage)) || (front && b.deck0 && j >= b.deck0 - 1)) continue;   // (a balcony hangs there, or right over it)
       for (let c = 0; c < w.n; c++) {
-        if (j === 0 && c === door) continue; const kind = j === 0 ? S.ground : oddOne(S.seed, c, j) < 0.24 ? S.other : S.upper, sill = SILL[kind]; if (!sill) continue;
+        if (j === 0 && c === door) continue; const what = bayOf(b.plans ? b.plans[i] : PLAN.NONE, S.seed, front ? door : 255, c, j, S.ground < BAY.GARAGE); if (what > PLAN.OTHER) continue; const kind = j === 0 ? S.ground : what === PLAN.OTHER ? S.other : S.upper, sill = SILL[kind]; if (!sill) continue;
         const s = L / 2 + (c + 0.5 - w.n / 2) / w.k, y = b.base + j * S.floor + sill[1] * S.floor / BAY.H, half = sill[0] / (w.k * BAY.W), ground = G ? G[i] + (G[(i + 1) % n] - G[i]) * s / L : b.base;
         if (y - ground < TRIM.BOX.CLEAR || y + 1 > b.top) continue; out.push({ x: A[0] + u[0] * s, z: A[1] + u[1] * s, y, ux: u[0], uz: u[1], nx: -u[1], nz: u[0], half, i, j, c });
       }

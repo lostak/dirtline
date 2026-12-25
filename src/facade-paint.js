@@ -6,6 +6,7 @@
 //          leaves) and not in its frames' colour, A: anything but wall
 // Both come as layers of one texture: a wall looks up one of each, so it can have any window without a branch.
 // (Kept apart from three.js: the worker runs it.)
+import { PLAN, PLANS, planLayer } from './facade-plan.js';
 export const COAT = { N: 256, M: 2, PLASTER: 0, SIDING: 1, BOARDS: 2, STONE: 3, LOGS: 4, BRICK: 5, SLATE: 6, TILES: 7, SEAM: 8, IRON: 9, GRAVEL: 10, LEAVES: 11, FLOWERS: 12, LAWN: 13, COUNT: 14 };
 export const BAY = { N: 256, W: 3, H: 2.8, SHUTTERS: 0, CASEMENT: 1, FRENCH: 2, PAIR: 3, PICTURE: 4, SASH: 5, SMALL: 6, DOOR: 7, GARAGE: 8, SHOP: 9, BARN: 10, CAFE: 11, COUNT: 12 };
 const hash = (i, k = 0) => { let h = (Math.imul(i, 374761393) + Math.imul(k, 668265263)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
@@ -102,7 +103,7 @@ const BAYS = {
   [BAY.BARN]: (P) => { P.shade(0, 1.15, 2.3, 2.3); P.box(0, 1.15, 2.3, 2.3, LEAF, 0.42); for (const s of [-1, 1]) { for (let k = 0; k < 6; k++) P.box(s * (0.12 + k * 0.185), 1.15, 0.16, 2.24, LEAF, 0.44 + 0.12 * hash(k + (s > 0 ? 9 : 0), 41)); for (const y of [0.3, 1.15, 2.0]) P.box(s * 0.57, y, 1.08, 0.13, LEAF, 0.56); } P.box(0, 1.15, 0.02, 2.3, LEAF, 0.15); },
 };
 export function* baySteps(N = BAY.N) {
-  const px = new Uint8Array(N * N * 4 * BAY.COUNT), W = BAY.W, H = BAY.H;
+  const px = new Uint8Array(N * N * 4 * (BAY.COUNT + 1)), W = BAY.W, H = BAY.H; if (N >= PLANS.length * PLAN.H) planLayer(px, BAY.COUNT * N * N * 4, N);   // (the last layer is no picture: which bay has which)
   for (let l = 0; l < BAY.COUNT; l++) {
     yield; const F = new Float32Array(N * N * 4); for (let i = 0; i < N * N; i++) F[i * 4] = 0.5;
     // paint(k: how much of the dot, X, Y in metres) over a box, with soft edges a dot wide
