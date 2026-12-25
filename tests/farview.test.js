@@ -126,8 +126,8 @@ test('sun glow: the haze toward the sun brightens exactly as the sky round the s
   const src = await (await import('node:fs/promises')).readFile(new URL('../src/scene.js', import.meta.url), 'utf8');
   assert.ok(src.includes('pow(s, 900.0) * 6.0 + ${SUN_GLOW}'), 'the sky adds SUN_GLOW');
   assert.ok(THREE.ShaderChunk.fog_fragment.includes(SUN_GLOW), 'the haze adds the same');
-  assert.ok(THREE.ShaderChunk.fog_fragment.includes('hazeSun.w * ' + SUN_GLOW) && src.includes('${SKY_AZ_GLSL}${SKY_CLEAR_GLSL}'), 'by the same rule');
-  assert.ok(THREE.ShaderChunk.fog_fragment.includes('mix(gl_FragColor.rgb, hazeLit(hzColor), fogFactor)'), 'only through the haze: near ground keeps its colour');
+  assert.ok(THREE.ShaderChunk.fog_fragment.includes('hazeSun.w * ' + SUN_GLOW) && SUN_GLOW.startsWith('skyF[14] * '), 'by the same rule, in the sun\'s own colour');
+  assert.ok(THREE.ShaderChunk.fog_fragment.includes('mix(gl_FragColor.rgb, hazeLit(hzColor), hzC)'), 'only through the haze: near ground keeps its colour');
   for (const k of ['lambert', 'basic', 'standard']) {
     const u = THREE.UniformsUtils.clone(THREE.ShaderLib[k].uniforms);
     assert.equal(u.hazeSun.value, HAZE_SUN); assert.equal(u.hazeParams.value, HAZE_P);
@@ -139,47 +139,29 @@ test('sun glow: the haze toward the sun brightens exactly as the sky round the s
   assert.equal(glow(0), 0); assert.equal(glow(-0.5), 0);
 });
 
-test('sky round the horizon: warm toward a low sun, cool and darker away, a pink belt at dusk; the haze matches the sky', async () => {
+test('sky round the horizon: warm toward a low sun, cool away from it, the same all round by a high one; the haze matches the sky', async () => {
   const THREE = await import('../vendor/three.module.min.js');
-  const { skyAz, SKY_AZ_GLSL } = await import('../src/scene.js');
+  const { skyClear, READY, SKY_F, SKY_GLSL, AIRY } = await import('../src/sky.js'), { LIGHTS } = await import('../src/scene.js');
   const src = await (await import('node:fs/promises')).readFile(new URL('../src/scene.js', import.meta.url), 'utf8');
-  const unit = (v) => { const l = Math.hypot(...v); return v.map((x) => x / l); };
-  const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-  const at = (sun, az, el) => { const h = Math.hypot(sun[0], sun[2]), sx = sun[0] / h, sz = sun[2] / h, c = Math.cos(az), s = Math.sin(az), ce = Math.cos(el);
-    return [(sx * c - sz * s) * ce, Math.sin(el), (sx * s + sz * c) * ce]; };   // az: radians round from the sun's azimuth
-  const day = unit([-0.45, 0.62, 0.64]), golden = unit([-0.78, 0.2, 0.6]), dusk = unit([0.7, 0.07, 0.7]);
-  // a high sun: the same sky all the way round
-  for (const az of [0, 1, 2, 3]) assert.deepEqual(skyAz(at(day, az, 0.02), day), [1, 1, 1]);
-  // golden hour at the horizon: toward the sun warmer (red up, blue down), away cooler and darker
-  const to = skyAz(at(golden, 0, 0.01), golden), away = skyAz(at(golden, Math.PI, 0.01), golden);
-  assert.ok(to[0] > 1.05 && to[2] < 0.95, `toward ${to.map((v) => v.toFixed(2))}`);
-  assert.ok(away[2] > away[0] + 0.1 && lum(away) < 0.92, `away ${away.map((v) => v.toFixed(2))}`);
-  // the whole sky away from a low sun is cooler, less so higher up, and the zenith is untouched (every azimuth
-  // meets there: no seam); the change fades smoothly with height and azimuth
-  const mid = skyAz(at(golden, Math.PI, 0.6), golden);
-  assert.ok(mid[2] > mid[0] && mid[2] - mid[0] < away[2] - away[0], `cooler up the sky, less than at the horizon ${mid.map((v) => v.toFixed(2))}`);
-  assert.ok(Math.max(...skyAz(at(golden, Math.PI, Math.PI / 2 - 1e-4), golden).map((v) => Math.abs(v - 1))) < 1e-3, 'zenith');
-  for (let az = 0; az < 6.3; az += 0.05) for (let el = 0; el < 0.5; el += 0.02) {
-    const a = skyAz(at(golden, az, el), golden), b = skyAz(at(golden, az + 0.05, el + 0.02), golden);
-    assert.ok(Math.max(...a.map((v, k) => Math.abs(v - b[k]))) < 0.03, `smooth at ${az.toFixed(2)},${el.toFixed(2)}`);
+  const sky = (n, az, el) => { const L = LIGHTS[n].dir, h = Math.hypot(L[0], L[2]), F = [...READY[n].slice(0, 36), L[0] / h, L[2] / h], c = Math.cos(az), s = Math.sin(az), ce = Math.cos(el); return skyClear([(F[36] * c - F[37] * s) * ce, Math.sin(el), (F[36] * s + F[37] * c) * ce], F); };
+  const warm = (c) => c[0] / Math.max(0.01, c[2]);
+  for (const n of ['golden', 'dusk']) { const to = sky(n, 0, 0.06), away = sky(n, Math.PI, 0.06), up = sky(n, 0, Math.PI / 2); assert.ok(warm(to) > 1.1 && warm(to) > warm(up) * 1.5, `${n}: toward the sun ${to.map((v) => v.toFixed(2))}`); assert.ok(up[2] > up[0] * 1.15, `${n}: blue overhead`); assert.ok(Math.max(...to) > Math.max(...away), `${n}: darker away from it`); }
+  assert.ok(warm(sky('day', 0, 0.1)) < 1 && warm(sky('day', Math.PI, 0.1)) < 1, 'no colour of evening by day');
+  for (const n of Object.keys(READY)) for (let az = 0; az < 6.3; az += 0.1) for (let el = 0; el < 1.5; el += 0.05) {
+    const a = sky(n, az, el), b = sky(n, az + 0.05, el + 0.02); assert.ok(a.every((v) => Number.isFinite(v) && v < 1.8), `${n} ${a}`); if (el > 0.02) assert.ok(Math.max(...a.map((v, k) => Math.abs(v - b[k]))) < 0.09, `${n}: smooth at ${az.toFixed(2)},${el.toFixed(2)}`);
   }
-  // dusk: away from the sun the earth's shadow (cool) right at the horizon, the pink belt ~7° above it
-  const shadow = skyAz(at(dusk, Math.PI, 0.0), dusk), belt = skyAz(at(dusk, Math.PI, 0.12), dusk);
-  assert.ok(shadow[2] > shadow[0], 'earth shadow: blue');
-  assert.ok(belt[0] > belt[1] * 1.08 && belt[0] / belt[2] > shadow[0] / shadow[2] + 0.15, `belt pink ${belt.map((v) => v.toFixed(2))}`);
-  assert.ok(belt[0] > belt[2], 'rose over the blue shadow');
-  const g12 = skyAz(at(golden, Math.PI, 0.12), golden); assert.ok(g12[0] < g12[2], 'no belt before dusk (sun at 11°)');
-  // one function, used by both: the sky multiplies its gradient, the haze its colour, by the same skyAz
-  assert.ok(THREE.ShaderChunk.fog_pars_fragment.includes(SKY_AZ_GLSL));
-  assert.ok(src.includes('${SKY_AZ_GLSL}') && src.includes(' c = skyClear(h, hor, zen, mid) * az;') && THREE.ShaderChunk.fog_fragment.includes('hzColor = skyClear(max(hzD.y, 0.0), hazeHor, hazeZen, hazeMid) * hzAz + hzGlow'));
+  assert.ok(Math.max(...sky('golden', 0, Math.PI / 2 - 1e-6).map((v, k) => Math.abs(v - sky('golden', 2, Math.PI / 2 - 1e-6)[k]))) < 1e-3, 'every way meets overhead: no seam');
+  // one function, used by both, from the same numbers handed to every material by reference
+  assert.ok(THREE.ShaderChunk.fog_pars_fragment.includes(SKY_GLSL) && src.includes('vec3 c = skyClear(d), az =') && THREE.ShaderChunk.fog_fragment.includes('hzColor = skyClear(vec3('));
+  for (const k of ['lambert', 'basic', 'standard']) assert.equal(THREE.UniformsUtils.clone(THREE.ShaderLib[k].uniforms).skyF.value, SKY_F);
+  assert.ok(AIRY.SLICE <= 2, 'worked out a little a frame');
 });
 
 test('sky colours: the horizon is the haze colour, and every preset reads as a real sky once tone-mapped', async () => {
   const THREE = await import('../vendor/three.module.min.js');
   const { LIGHTS } = await import('../src/scene.js');
   const src = await (await import('node:fs/promises')).readFile(new URL('../src/scene.js', import.meta.url), 'utf8');
-  // the sky takes its (linear) uniforms back to display colour before composing, then the post path re-linearises
-  // with the 1.18 lift: so at the horizon it hands on 1.18 x the fog colour, and the haze with it
+  // the sky's uniforms are linear and it is mixed in display colour, then the post path makes it linear again with the 1.18 lift
   assert.ok(src.includes('hor = pow(max(horizon, 0.0), vec3(1.0 / 2.2)); zen = pow(max(zenith, 0.0), vec3(1.0 / 2.2));'));   // (at the corners)
   assert.ok(src.includes('c = hazeParams.w > 0.0 ? skyShown(c, hazeParams.w) : pow(max(c, 0.0), vec3(2.2)) * (${SKY_POST.toFixed(2)} * -hazeParams.w);'));
   // what the screen shows: post grade (saturation 1.12), three's ACES filmic at the preset's exposure, sRGB
@@ -220,17 +202,14 @@ test('sky colours: the horizon is the haze colour, and every preset reads as a r
 
 test('haze takes the colour of the sky behind it: no pale slab in front of a blue sky, by any light', async () => {
   const THREE = await import('../vendor/three.module.min.js');
-  const { LIGHTS, skyClear, SKY_CLEAR_GLSL, SKY_POST, HAZE_HOR, HAZE_ZEN, HAZE_MID } = await import('../src/scene.js');
+  const { LIGHTS, SKY_POST } = await import('../src/scene.js'), { plainSky, skyFitAt } = await import('../src/atmosphere.js');
   const src = await (await import('node:fs/promises')).readFile(new URL('../src/scene.js', import.meta.url), 'utf8'), fog = THREE.ShaderChunk.fog_fragment, rgb = (c) => { const k = new THREE.Color(c); return [k.r, k.g, k.b].map((v) => v ** (1 / 2.2)); };
   for (const [name, L] of Object.entries(LIGHTS)) {
-    const hor = rgb(L.hor), zen = rgb(L.zen), at = (h) => skyClear(h, hor, zen, L.mid);
+    const hor = rgb(L.hor), zen = rgb(L.zen), at = (h) => skyFitAt(plainSky(hor, zen, L.mid), [Math.sqrt(1 - h * h), h, 0], [1, 0, 0]);
     for (let k = 0; k < 3; k++) { assert.ok(Math.abs(at(0)[k] - hor[k]) < 1e-9, `${name}: the horizon's own colour at the horizon`); assert.ok(Math.abs(at(1)[k] - zen[k]) < 1e-9, `${name}: the zenith's overhead`); }
   }
   // a range 4 degrees up on a clear day: the haze used to be a good deal brighter than the sky there
-  const D = LIGHTS.day, hor = rgb(D.hor), sky = skyClear(Math.sin(4 / 57.3), hor, rgb(D.zen)), L = (c) => 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]; assert.ok(L(hor) - L(sky) > 0.06, `${L(hor)} against ${L(sky)}`);
-  // one formula for both, from the same three colours, handed to every material by reference; and in the space the frame is in
-  assert.ok(THREE.ShaderChunk.fog_pars_fragment.includes(SKY_CLEAR_GLSL)); assert.ok(src.includes('[[HAZE_HOR, horizon], [HAZE_ZEN, zenith]]') && src.includes('HAZE_MID.set(L.mid || [0, 0, 0])'));
-  for (const k of ['lambert', 'basic', 'standard']) { const u = THREE.UniformsUtils.clone(THREE.ShaderLib[k].uniforms); assert.ok(u.hazeHor.value === HAZE_HOR && u.hazeZen.value === HAZE_ZEN && u.hazeMid.value === HAZE_MID); }
+  const D = LIGHTS.day, hor = rgb(D.hor), sky = skyFitAt(plainSky(hor, rgb(D.zen)), [Math.cos(4 / 57.3), Math.sin(4 / 57.3), 0], [1, 0, 0]), L = (c) => 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]; assert.ok(L(hor) - L(sky) > 0.06, `${L(hor)} against ${L(sky)}`);
   assert.ok(fog.includes('if (hazeParams.w > 0.0) { hzColor = skyShown(hzColor, hazeParams.w);') && fog.includes(`else { hzColor = pow(hzColor, vec3(2.2)) * (${SKY_POST.toFixed(2)} * -hazeParams.w);`), 'as the sky hands it over');
   const main = await (await import('node:fs/promises')).readFile(new URL('../src/main.js', import.meta.url), 'utf8'); assert.ok(main.includes('uniforms.post.value = Q.post ? 1 : 0; setHazePost(Q.post, S.renderer.toneMappingExposure, S.eye);'), 'sky and haze are told together');
   assert.ok(!/pow\(max\(fogColor/.test(fog), "three hands fogColor over in the screen's own space on Low: it is not taken through the curve again");

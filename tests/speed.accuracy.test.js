@@ -37,7 +37,7 @@ test('light on the far forest: worked out at the corners, clouds and mountains i
 });
 
 test('haze on the far forest: run at the corners from clear black, it leaves what the pixels need to match the haze everywhere else', () => {
-  const sh = lambert(); hazeOnce(sh); const steps = [...sh.vertexShader.matchAll(/vHaze = vec4\(mix\(vHaze\.rgb, ([^,]*), (.*)\), vHaze\.a \* \(1\.0 - \((.*)\)\)\);/g)];
+  const sh = lambert(); hazeOnce(sh); const steps = [...sh.vertexShader.matchAll(/vHaze = vec4\(mix\(vHaze\.rgb, ([^,]*), (.*)\), vHaze\.a \* \(1\.0 - dot\(vec3\((.*)\), vec3\(0\.3333\)\)\)\);/g)];
   assert.ok(steps.length >= 2); for (const [, , k, k2] of steps) assert.equal(k, k2);
   assert.ok(!sh.vertexShader.includes('gl_FragColor') && sh.fragmentShader.includes('gl_FragColor.rgb = hazeShown(hazeLit(gl_FragColor.rgb) * vHaze.a + vHaze.rgb);'));
   // the same sums: haze, then mist, over a colour, against the two numbers applied to it afterwards

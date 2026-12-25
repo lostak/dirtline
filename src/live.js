@@ -102,6 +102,8 @@ export function liveLight(LIGHTS, lat, lon, t, weather = null) {
   if (ow > 0) parts = [...parts.map(([P, w]) => [P, w * (1 - ow)]), [LIGHTS.overcast, ow]];
   const L = blendLights(parts);
   L.dir = dir;
+  // the clear sky's colours are those of the sun where it is (src/sky.js), down to some way under the horizon
+  L.airK = parts.reduce((s, [P, w]) => s + (P.air ? w : 0), 0); if (L.airK > 0) L.air = [Math.max(-4, el), L.air[1] / L.airK]; else delete L.air;
   // at night: the lamp and the night sky don't dim under cloud (only the moon and stars hide)
   if (nw > 0) { L.phase = night.phase || [1, 1]; L.lamp = (night.lamp || 0) * nw; L.night = (night.night || 0) * nw; L.stars = (night.stars || 0) * nw * (1 - oc); L.disc = (L.disc ?? 0) * (1 - oc); if (oc > 0) L.si *= 1 - oc * 0.8; }
   // no rain or wet ground unless it's raining (presets without them count as 0)
