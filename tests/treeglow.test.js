@@ -40,7 +40,7 @@ test('tree glow: taken from the sun inside the light loop, after every shade, on
   assert.ok(sh.fragmentShader.includes('float rimG = 1.0 - abs(dot(normal, geometryViewDir)); rimG *= rimG;') && sh.fragmentShader.includes(`(needly ? ${TREE_GLOW.NEEDLE.toFixed(2)} * rimG * rimG : ${TREE_GLOW.EDGE.toFixed(2)} + ${(1 - TREE_GLOW.EDGE).toFixed(2)} * rimG)`));
   assert.ok(TREE_GLOW.POW === 5 && sh.fragmentShader.includes('float w = v * v; return w * w * v;'), 'the shader\'s fifth power is the one treeGlow uses');
   assert.ok(sh.fragmentShader.indexOf('outgoingLight += tTrans') < sh.fragmentShader.indexOf('#include <opaque_fragment>'));
-  assert.equal(m.customProgramCacheKey(), 'dirtline-tree18');
+  assert.equal(m.customProgramCacheKey(), 'dirtline-tree20');
 });
 
 test('light through the crown: the sun with every shade on it, never the helmet lamp, and no more than a leaf lets through', () => {
