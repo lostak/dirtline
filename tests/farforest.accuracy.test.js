@@ -118,16 +118,18 @@ test('the tiles round the rider: planted close enough to hide the hillside, in b
 test('a near tile stands block by block: out of view a block is skipped, far off only the trees that stay are drawn, replaced as a whole', () => {
   const n = 96, raw = findSpires(photo(() => WOOD), W, W, n, 5), queue = [], root = new Set();
   const w = Object.assign(Object.create(World.prototype), { q: { spires: FARF.low }, root: { add: (o) => root.add(o), remove: (o) => root.delete(o) }, terrain: { ground: () => 5 }, water: { wet: () => false, creeks: { near: () => false } }, nearLift: () => false, liftFoot: () => false, dryAt: () => 0, leafyAt: () => 0.5, upload: (pri, fn) => queue.push(fn), focus: { x: 100, z: 100 } });
-  const t = { ring: 0, key: 'a', bounds: [0, 1600, 0, 1600] }; w.standSpires(t, raw, n); assert.equal(queue.length, 15, 'one block a turn'); queue.splice(0).forEach((f) => f());
+  const t = { ring: 0, key: 'a', bounds: [0, 1600, 0, 1600] }; w.standSpires(t, raw, n); const drain = () => { let k = 0; while (queue.length) { queue.shift()(); k++; } return k; }; assert.ok(t.spires.children.length < 2 && queue.length >= 15, 'one block a turn, or less of one'); assert.ok(drain() >= 15);
   const m = t.spires.children; assert.equal(m.length, 16); assert.equal(t.spireN, n); assert.equal(root.size, 1);
   assert.equal(m.reduce((c, o) => c + o.geometry.index.count, 0), n * n * 6);
   for (const o of m) {
     const g = o.geometry, s = g.boundingSphere, b = o.userData.b; assert.ok(s.radius < 400 && Math.abs(s.center.x + o.position.x - (b[0] + b[1]) / 2) < 60, 'bounds of its own block');
     assert.equal(g.drawRange.count, Math.hypot(Math.max(0, b[0] - 100), Math.max(0, b[2] - 100)) > FARF.THIN[1] ? g.userData.stay * 6 : Infinity);
   }
-  assert.ok(m.some((o) => o.geometry.drawRange.count < Infinity)); w.lodSpires(t, 1500, 1500); assert.equal(m[15].geometry.drawRange.count, Infinity); assert.ok(m[0].geometry.drawRange.count < Infinity);
+  // (which block is up first is not told: one that did not fit its turn goes on after the others)
+  const over = (x, z) => m.find(({ userData: { b } }) => x > b[0] && x < b[1] && z > b[2] && z < b[3]).geometry.drawRange.count;
+  assert.ok(m.some((o) => o.geometry.drawRange.count < Infinity)); w.lodSpires(t, 1500, 1500); assert.equal(over(1500, 1500), Infinity); assert.ok(over(100, 100) < Infinity);
   // planted again before the first planting is through: the old blocks never show
-  w.standSpires(t, raw, n); const old = queue.splice(0); w.standSpires(t, raw.slice(0, 600), 46); assert.equal(queue.length, 0, 'a far tile: one piece'); old.forEach((f) => f());
+  w.standSpires(t, raw, n); const old = queue.splice(0); w.standSpires(t, raw.slice(0, 600), 46); old.forEach((f) => f()); drain();   // (a far tile: one piece)
   assert.equal(t.spires.children.length, 1); assert.equal(root.size, 1); w.dropSpires(t); assert.equal(root.size, 0); assert.equal(t.spires, null);
 });
 

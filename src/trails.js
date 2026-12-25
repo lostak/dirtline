@@ -149,16 +149,33 @@ export class TrailIndex {
 
 // Distance along a trail of the projection of (x, z): used for run progress.
 export function progressAlong(trail, x, z) {
-  let best = Infinity, at = 0, acc = 0;
-  for (let i = 1; i < trail.pts.length; i++) {
-    const a = trail.pts[i - 1], b = trail.pts[i];
-    const L = Math.hypot(b.x - a.x, b.z - a.z);
-    const q = closestOnSeg(x, z, a.x, a.z, b.x, b.z);
-    if (q.d2 < best) { best = q.d2; at = acc + q.t * L; }
-    acc += L;
+  // (asked every frame, of trails with thousands of points: the running lengths are kept and nothing is made on the way)
+  const pts = trail.pts, c = cumOf(pts).a; let best = Infinity, at = 0, a = pts[0];
+  for (let i = 1; i < pts.length; i++) {
+    const b = pts[i], dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz; let t = l2 > 0 ? ((x - a.x) * dx + (z - a.z) * dz) / l2 : 0; t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const ex = x - a.x - dx * t, ez = z - a.z - dz * t, d2 = ex * ex + ez * ez; if (d2 < best) { best = d2; at = c[i - 1] + t * (c[i] - c[i - 1]); } a = b;
   }
   return { at, dist: Math.sqrt(best) };
 }
+
+// The stretches of a line within r of (x, z), as [first point, last point] pairs in `out`: what the small map has to draw.
+// By boxes of STRETCH points, made once a line: a park has 60 000 points, the circle a few hundred.
+const STRETCH = 24, BOXES = new WeakMap();
+export function stretchesNear(pts, x, z, r, out = []) {
+  let B = BOXES.get(pts); out.length = 0;
+  if (!B || B.n !== pts.length) {
+    B = { n: pts.length, b: [] };
+    for (let i = 0; i < pts.length - 1; i += STRETCH) { let a = Infinity, b = -Infinity, c = Infinity, d = -Infinity; for (let k = i; k <= Math.min(i + STRETCH, pts.length - 1); k++) { const p = pts[k]; a = Math.min(a, p.x); b = Math.max(b, p.x); c = Math.min(c, p.z); d = Math.max(d, p.z); } B.b.push(a, b, c, d); }
+    BOXES.set(pts, B);
+  }
+  for (let k = 0; k < B.b.length; k += 4) {
+    if (x < B.b[k] - r || x > B.b[k + 1] + r || z < B.b[k + 2] - r || z > B.b[k + 3] + r) continue;
+    const i = k / 4 * STRETCH, e = Math.min(i + STRETCH, pts.length - 1); if (out.length && out[out.length - 1] === i) out[out.length - 1] = e; else out.push(i, e);
+  }
+  return out;
+}
+// how far along the line its point i is
+export const alongAt = (pts, i) => cumOf(pts).a[i];
 
 // Point and direction at arc length s along a polyline. The running lengths are kept per polyline (checked
 // against its length and last point), so a walk along a trail is a binary search a step, not a scan from

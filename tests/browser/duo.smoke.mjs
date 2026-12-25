@@ -122,9 +122,11 @@ try {
   const lagM = win.map((p) => { const a = ta.reduce((b, q) => (Math.abs(q.t - p.t) < Math.abs(b.t - p.t) ? q : b)); return Math.hypot(a.x - p.x, a.z - p.z); });
   const meanLag = lagM.reduce((s, d) => s + d, 0) / lagM.length;
   // A can only send once per frame it draws, so the budget is three of A's frames plus 350 ms of slack
-  // (on a real PC at 60 fps: about 0.4 s; software GL here runs a few fps)
-  const frameA = (ta[ta.length - 1].t - ta[0].t) / (ta.length - 1) / 1000, budget = vA * (3 * Math.max(frameA, 1 / 6) + 0.35);
-  console.log(`A at ${(1 / frameA).toFixed(1)} fps; B draws A on average ${meanLag.toFixed(1)} m behind (budget ${budget.toFixed(1)} m)`);
+  // (on a real PC at 60 fps: about 0.4 s; software GL here runs a few fps). And B reads what came in between its own frames, so
+  // messages are late by as much as its long ones take (the drawn ones, one in eight): 40 ms on a fast machine, most of a second on a slow runner
+  const gapsB = win.slice(1).map((p, i) => (p.t - win[i].t) / 1000).sort((a, b) => a - b), longB = gapsB[Math.floor(gapsB.length * 0.95)];
+  const frameA = (ta[ta.length - 1].t - ta[0].t) / (ta.length - 1) / 1000, budget = vA * (3 * Math.max(frameA, 1 / 6) + 0.35 + longB);
+  console.log(`A at ${(1 / frameA).toFixed(1)} fps; B draws A on average ${meanLag.toFixed(1)} m behind (budget ${budget.toFixed(1)} m, B's long frames ${(longB * 1000).toFixed(0)} ms)`);
   assert.ok(meanLag < budget, `drawn ${meanLag.toFixed(1)} m behind`);
   // the full pose came across: B draws A steering into the curve, suspension loaded
   const pose = await B.page.evaluate(() => { const r = window.__dirtline.together.local[0]; return r && { steer: r.s.steer, susp: r.s.susp }; });

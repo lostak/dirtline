@@ -232,3 +232,16 @@ test('bark: furrows on the trunks near you, none where a pixel spans most of the
   const px = 2 * Math.tan(28 * Math.PI / 180) / 784, of = (d, r) => px * d * FURROW.A * LEAFY.FORK.R[0] / r;
   assert.ok(of(12, LEAFY.FORK.R[0]) < FURROW.FADE[0], 'all of it on a trunk 12 m off'); assert.ok(of(20, 0.045) > FURROW.FADE[1], 'none on a limb 9 cm thick 20 m off'); assert.ok(FURROW.FADE[1] < 1 && BARK > 20);
 });
+
+test('limbs go dark into the crown: from a little way off a wood is not a row of pale forks, and its leaves end raggedly', async () => {
+  const { KINDS, leafyTree: tree } = await import('../src/foliage.js'), lum = (q) => 0.2126 * q.c[0] + 0.7152 * q.c[1] + 0.0722 * q.c[2];
+  const all = (g) => { const p = g.attributes.position, c = g.attributes.color, f = g.attributes.aFol; return Array.from({ length: p.count }, (_, i) => ({ y: p.getY(i), c: [c.getX(i), c.getY(i), c.getZ(i)], bark: f.getZ(i) < -0.5 })); };
+  for (const [kind, K] of Object.entries(KINDS)) for (const [name, g] of [['near', tree(11, { trunkSides: 5, kind })], ['a little way off', tree(9, { lobes: 3, size: 1.25, trunkSides: 3, limbs: false, kind })]]) {
+    const V = all(g), bark = V.filter((q) => q.bark), mean = (l) => l.reduce((s, q) => s + lum(q), 0) / l.length, foot = mean(bark.filter((q) => q.y < 0.6)), end = mean(bark.filter((q) => q.y > K.C[1] - 0.4)), fork = mean(bark.filter((q) => Math.abs(q.y - K.FORK.Y) < 0.02));
+    assert.ok(end < foot * 0.6 && fork < foot * 1.25, `${kind}, ${name}: ${foot.toFixed(3)} at the foot, ${fork.toFixed(3)} where it forks, ${end.toFixed(3)} at the ends`);
+    assert.ok(K.FORK.R[0] / (K.C[1] + K.R[1]) < 0.021, `${kind}: not a post`);
+  }
+  // the lowest leaves of the three lobes: not level with each other
+  const g = tree(9, { lobes: 3, size: 1.25, trunkSides: 3, limbs: false }), low = LEAFY.FEW.map(([x, , z]) => { const p = g.attributes.position, f = g.attributes.aFol; let m = Infinity; for (let i = 0; i < p.count; i++) if (f.getZ(i) > 0.5 && Math.hypot(p.getX(i) - x, p.getZ(i) - z) < 0.7) m = Math.min(m, p.getY(i)); return m; });
+  assert.ok(Math.max(...low) - Math.min(...low) > 0.15 && Math.min(...low) < 4 && Math.min(...low) > 2, low.map((v) => v.toFixed(2)).join());
+});

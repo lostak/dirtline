@@ -15,6 +15,7 @@ export const GRIME = {
   HIGH: [0.25, 1.25], LEAST: 0.16, // m above the ground: all of it below the first, down to LEAST of it from the second up
   BACK: 0.75,                      // on the rider's back
   SPOT: 36,                        // spots per metre
+  TREAD: [40, 0.4, 1.2],           // a tyre's tread is full of it this many times sooner than the rest is; the dust's and the mud's brightness there
   SNOW: { DAMP: 0.35, CRASH: 0.75, FALLING: 0.34, OFF: 0.2, ON: 30, SHAKE: 14, STILL: 90, WHITE: [0.7, 0.75, 0.82] },   // how muddy a snowy trail's line is; snow on you after a fall, in falling snow, off the trail; s to gather it, to shake it off riding, and at a standstill
   DRY: [0.33, 0.205, 0.112], MUD: [0.098, 0.057, 0.031],   // linear, times the place's soil
 };
@@ -40,15 +41,16 @@ export function getSnowy(v, dt, { speed = 0, grounded = true, onTrail = true, pa
 // how much of it lands h m above the ground (JS twin of the shader's)
 export const landsAt = (h) => 1 - (1 - GRIME.LEAST) * ss(...GRIME.HIGH, h);
 
-// The material's part, over whatever else it does. back: the piece is the rider's jersey (its own z runs backwards)
-export function wearGrime(m, grime, back = false) {
+// The material's part, over whatever else it does. back: the piece is the rider's jersey (its own z runs backwards); tyres: it has
+// tyres on it (an attribute, tread: src/bikeparts.js)
+export function wearGrime(m, grime, back = false, tyres = false) {
   const own = m.onBeforeCompile, key = m.customProgramCacheKey(), f = (v) => v.toFixed(3), v3 = (a) => `vec3(${a.map((v) => v.toFixed(4)).join(', ')})`;
   m.onBeforeCompile = (sh, r) => {
     own.call(m, sh, r); sh.uniforms.uGrime = grime; sh.uniforms.uSoil = SOIL_U;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform vec4 uGrime;\nvarying vec4 vGrime;')
-      .replace('#include <project_vertex>', '#include <project_vertex>\n\tvGrime = vec4(position, (modelMatrix * vec4(transformed, 1.0)).y - uGrime.z);');
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\nuniform vec4 uGrime;\nvarying vec4 vGrime;${tyres ? '\nattribute float tread; varying float vTread;' : ''}`)
+      .replace('#include <project_vertex>', '#include <project_vertex>\n\tvGrime = vec4(position, (modelMatrix * vec4(transformed, 1.0)).y - uGrime.z);' + (tyres ? '\n\tvTread = tread;' : ''));
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-      uniform vec4 uGrime; uniform vec3 uSoil; varying vec4 vGrime;
+      uniform vec4 uGrime; uniform vec3 uSoil; varying vec4 vGrime; ${tyres ? 'varying float vTread;' : ''}
       float grH(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
       float grN(vec3 p) { vec3 i = floor(p), q = fract(p); q = q * q * (3.0 - 2.0 * q);
         return mix(mix(mix(grH(i), grH(i + vec3(1, 0, 0)), q.x), mix(grH(i + vec3(0, 1, 0)), grH(i + vec3(1, 1, 0)), q.x), q.y),
@@ -66,6 +68,10 @@ export function wearGrime(m, grime, back = false) {
           float mud = smoothstep(-0.05 - px * 0.5, 0.05 + px * 0.5, b * 0.7 + a * 0.3 - (0.86 - 0.62 * most)) * min(1.0, most * 6.0);
           diffuseColor.rgb = mix(diffuseColor.rgb, ${v3(GRIME.MUD)} * uSoil * (0.8 + 0.5 * a), 0.94 * mud); film = max(film, mud);
         }
+        ${tyres ? `if (vTread > 0.0) {   // the tread is the colour of the trail before long
+          float t = vTread * min(1.0, (uGrime.x + uGrime.y) * ${f(GRIME.TREAD[0])}) * (0.7 + 0.6 * a), wetK = uGrime.y / (uGrime.x + uGrime.y);
+          diffuseColor.rgb = mix(diffuseColor.rgb, mix(${v3(GRIME.DRY)} * ${f(GRIME.TREAD[1])}, ${v3(GRIME.MUD)} * ${f(GRIME.TREAD[2])}, wetK) * uSoil, min(0.82, t)); film = max(film, t);
+        }` : ''}
         roughnessFactor = mix(roughnessFactor, 0.92, min(1.0, film * 1.2)); metalnessFactor *= 1.0 - min(1.0, film * 1.1);
       }
       // snow: first on what faces up, then in clumps all over
@@ -76,6 +82,6 @@ export function wearGrime(m, grime, back = false) {
       }
       #include <lights_physical_fragment>`);
   };
-  m.customProgramCacheKey = () => key + '-grime2' + (back ? 'b' : '');
+  m.customProgramCacheKey = () => key + '-grime3' + (back ? 'b' : '') + (tyres ? 't' : '');
   return m;
 }

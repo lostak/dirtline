@@ -15,7 +15,7 @@ import { juniperShare } from './climate.js';
 import { JUNIPER } from './foliage.js';
 import { leafyShare } from './woods.js';
 import { TREE_FERNS, MOSS as MOSSY } from './kin.js';
-import { openness, isYoung, seedling, youngSize, fitted, letDown } from './stature.js';
+import { openness, isYoung, seedling, youngSize, fitted, letDown, uneven } from './stature.js';
 
 export const CHUNK = 32;
 // a tree fern's shadow, and the room its trunk takes, are a broadleaf tree's of this size
@@ -74,7 +74,7 @@ export function plantChunk(w, ci, cj, S, C = CHUNK) {
     if (hash(i, j, 13) < HARDWOOD.FEWER * grown) continue;
     const young = empty || isYoung(open, hash(i, j, 15)), sort = broad ? 2 : w.pine && w.pine() ? 1 : 0, room = w.room ? w.room(x, z) : Infinity; let s = (0.8 + h * 0.55) * (1 + (HARDWOOD.WIDER - 1) * grown) * (young ? youngSize(hash(i, j, 16)) : 1);
     if (!sort) s = fitted(open, s, room);
-    out.push(x, y - letDown(sort, young, open, s, room), z, s, broad ? 1 : 0); lone.push(alone);
+    out.push(x, y - Math.max(letDown(sort, young, open, s, room), uneven(sort, hash(i, j, 18), s, room)), z, s, broad ? 1 : 0); lone.push(alone);
   }
   return { trees: new Float32Array(out), lone: Uint8Array.from(lone), debris: new Float32Array(debris), incomplete };
 }

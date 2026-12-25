@@ -17,7 +17,7 @@ import { TrailMap } from './trailmap.js';
 import { landing } from './hop.js';
 import { World, QUALITY, areaSteps, warmGround } from './world.js';
 import { rideSpeed, hang, HANG, LookRound } from './lifts.js';
-import { areaQuery, parseArea, DIFF } from './trails.js';
+import { areaQuery, parseArea, DIFF, stretchesNear, alongAt } from './trails.js';
 import { WHEEL_R, newBike, step, placeBike, forwardOf, TUNING, SUSP, blendPose, drawYaw, drawPitch, WEATHER } from './bike.js';
 import { buildRider, disposeRider, warmRider, setFirstPerson, poseRider, jointsOf, poseFallen, setRiderLights } from './model.js';
 import { Fall, trackAt, heart } from './fall.js';
@@ -1165,6 +1165,7 @@ function updateTrailChip() {
 // ---------- minimap ----------
 const mini = $('miniC'), mg = mini.getContext('2d');
 let miniT = 0;
+const SEEN = [];
 function drawMini() {
   const W = mini.width, R = W / 2, scale = 0.55;   // px per metre (in canvas px)
   mg.clearRect(0, 0, W, W);
@@ -1174,18 +1175,18 @@ function drawMini() {
   mg.translate(R, R); mg.rotate(bike.yaw); mg.scale(scale, scale); mg.translate(-bike.p.x, -bike.p.z);
   const range = R / scale + 30;
   const cols = { mtb: null, path: 'rgba(214,190,160,.55)', track: 'rgba(200,200,200,.4)', run: 'rgba(255,255,255,.22)' };
+  // (only the stretches inside the circle: src/trails.js; dash: the dashes go on from where the line got to, so they stand still on the map)
+  const line = (pts, dash = false) => { stretchesNear(pts, bike.p.x, bike.p.z, range, SEEN); for (let k = 0; k < SEEN.length; k += 2) { if (dash) mg.lineDashOffset = alongAt(pts, SEEN[k]); mg.beginPath(); for (let i = SEEN[k]; i <= SEEN[k + 1]; i++) mg.lineTo(pts[i].x, pts[i].z); mg.stroke(); } };
   for (const t of world.trails) {
-    const p0 = t.pts[0];
-    if (Math.abs(p0.x - bike.p.x) > range + t.len && Math.abs(p0.z - bike.p.z) > range + t.len) continue;
     mg.strokeStyle = t.kind === 'mtb' ? (t.diff >= 0 ? (t.diff >= 2 ? (t.diff === 4 ? '#ff7a2f' : '#f2efe8') : DIFF[t.diff].color) : '#d9b38c') : cols[t.kind];
     mg.lineWidth = (t.kind === 'mtb' ? 3.2 : t.kind === 'run' ? 6 : 2) / scale;
-    if (t.kind === 'mtb' && t.diff >= 2 && t.diff < 4) mg.setLineDash([7 / scale, 4 / scale]); else mg.setLineDash([]);
-    mg.beginPath(); t.pts.forEach((p, i) => (i ? mg.lineTo(p.x, p.z) : mg.moveTo(p.x, p.z))); mg.stroke();
+    const dash = t.kind === 'mtb' && t.diff >= 2 && t.diff < 4; mg.setLineDash(dash ? [7 / scale, 4 / scale] : []);
+    line(t.pts, dash);
   }
-  mg.setLineDash([]);
+  mg.setLineDash([]); mg.lineDashOffset = 0;
   mg.strokeStyle = '#cfd6dd'; mg.lineWidth = 1.6 / scale;
-  for (const l of world.lifts) { mg.beginPath(); l.pts.forEach((p, i) => (i ? mg.lineTo(p.x, p.z) : mg.moveTo(p.x, p.z))); mg.stroke(); }
-  if (ride.run) { mg.strokeStyle = '#ffb347'; mg.lineWidth = 5 / scale; mg.globalAlpha = 0.7; mg.beginPath(); ride.run.route.pts.forEach((p, i) => (i ? mg.lineTo(p.x, p.z) : mg.moveTo(p.x, p.z))); mg.stroke(); mg.globalAlpha = 1; }
+  for (const l of world.lifts) line(l.pts);
+  if (ride.run) { mg.strokeStyle = '#ffb347'; mg.lineWidth = 5 / scale; mg.globalAlpha = 0.7; line(ride.run.route.pts); mg.globalAlpha = 1; }
   if (!replay && field.on) for (const d of field.dots()) { mg.fillStyle = '#ffd35c'; mg.beginPath(); mg.arc(d.x, d.z, 4.5 / scale, 0, 7); mg.fill(); }
   for (const d of together.dots()) { mg.fillStyle = d.color; mg.strokeStyle = '#fff'; mg.lineWidth = 2 / scale; mg.beginPath(); mg.arc(d.x, d.z, 6 / scale, 0, 7); mg.fill(); mg.stroke(); }
   mg.restore();

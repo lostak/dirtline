@@ -45,7 +45,7 @@ export class Terrain {
     const f = this.frame, h = this.atPx(lonToPx(f.lon0 + x / f.kx, this.z), latToPx(f.lat0 - z / f.kz, this.z));
     return h == null ? this.fallback : h;
   }
-  has(x, z) { const [px, py] = this.toPx(x, z); return this.tiles.has(tileKey(this.z, Math.floor(px / 256), Math.floor(py / 256))); }
+  has(x, z) { const f = this.frame; return this.pix(Math.floor(lonToPx(f.lon0 + x / f.kx, this.z)), Math.floor(latToPx(f.lat0 - z / f.kz, this.z))) !== null; }
   // other heights for some of a tile's pixels (lake beds, src/basin.js)
   setPixels(tx, ty, idx, h) { const t = this.fast.get(tx * 65536 + ty); if (!t) return; for (let i = 0; i < idx.length; i++) t[idx[i]] = h[i]; this.epoch++; }
   // natural ground with the trails' treads built into it (benched, outsloped, rutted)

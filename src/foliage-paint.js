@@ -16,13 +16,13 @@ const hash = (i, k = 0) => { let h = (i * 374761393 + k * 668265263) | 0; h = Ma
 
 // The spruce, scale 1: a bare lower trunk (the shaded lower branches of a forest tree die off), then a slim
 // crown of overlapping whorls. radius(y): the crown's outline; the camera, the peak labels and the shadows use it too.
-export const SPRUCE = { BASE: 2.2, TOP: 12.6, R: 2.05, POW: 0.8, TRUNK: 0.2 };
+export const SPRUCE = { BASE: 2.2, TOP: 12.6, R: 2.05, POW: 0.8, TRUNK: 0.17 };
 export const spruceRadius = (y) => (y < SPRUCE.BASE || y > SPRUCE.TOP ? 0 : SPRUCE.R * Math.pow(1 - (y - SPRUCE.BASE) / (SPRUCE.TOP - SPRUCE.BASE), SPRUCE.POW));
 
 // The pine (ponderosa, Jeffrey, stone, radiata), as tall as the spruce at scale 1: a long bare trunk with orange plates of
 // bark, then an open crown of needle tufts at the ends of a few heavy limbs, widest in its upper half and round on top.
 // SHAPE: the outline's radius from BASE to TOP, as shares of R
-export const PINE = { BASE: 4.7, TOP: 12.6, R: 2.15, TRUNK: 0.23, SHAPE: [0.62, 0.95, 1, 0.86, 0.5, 0.12] };
+export const PINE = { BASE: 4.7, TOP: 12.6, R: 2.15, TRUNK: 0.19, SHAPE: [0.62, 0.95, 1, 0.86, 0.5, 0.12] };
 export const pineRadius = (y) => { if (y < PINE.BASE || y > PINE.TOP) return 0; const t = (y - PINE.BASE) / (PINE.TOP - PINE.BASE) * (PINE.SHAPE.length - 1), i = Math.min(PINE.SHAPE.length - 2, Math.floor(t)); return PINE.R * (PINE.SHAPE[i] + (PINE.SHAPE[i + 1] - PINE.SHAPE[i]) * (t - i)); };
 
 // A painter over an RGBA byte image: tapered strokes and leaves, each over what was there. wrap: the strip's

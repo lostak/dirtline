@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
 import { GRIME, newGrime, getDirty, fallDirty, landsAt, wearGrime } from '../src/grime.js';
 import { buildRider, poseRider } from '../src/model.js';
+import { bikeParts, PAINT, TYRE } from '../src/bikeparts.js';
 
 const ride = (m, step, o, wet, from = [0, 0]) => { const v = newGrime(...from).value; for (let k = 0; k < m / step; k++) getDirty(v, step, o, wet); return v; };
 const near = (a, b, e, t) => assert.ok(Math.abs(a - b) < e, `${t}: ${a} for ${b}`), two = 1 - Math.exp(-1);
@@ -36,4 +37,13 @@ test('every rider wears their own, on the clothes and on the bike; a ghost and t
   const jersey = worn.filter((m) => built(m).fragmentShader.includes('abs(vGrime.x)')); assert.equal(jersey.length, 1); assert.ok(built(jersey[0]).fragmentShader.includes('vCloth')); const names = new Map(); for (const m of worn) { const k = m.customProgramCacheKey(), t = built(m).fragmentShader; assert.ok(!names.has(k) || names.get(k) === t, k); names.set(k, t); }
   a.position.y = 812.5; poseRider(a, {}); assert.equal(mine.value[2], 812.5, 'heights are from the ground under the rider');
   const plain = wearGrime(new THREE.MeshStandardMaterial(), newGrime()); assert.notEqual(plain.customProgramCacheKey(), new THREE.MeshStandardMaterial().customProgramCacheKey());
+});
+test('the tyres take the trail\'s colour first: packed between the knobs, worn off their tops, less down the sides, and only on the tyres', () => {
+  const { parts } = bikeParts().wheels[0], P = parts.attributes.position, T = parts.attributes.tread, C = parts.attributes.color, rubber = new THREE.Color(PAINT.tyre); assert.equal(T.count, P.count); let crown = 0, tops = 0, sides = 0;
+  for (let i = 0; i < P.count; i++) {
+    const out = Math.hypot(P.getY(i), P.getZ(i)) - TYRE.R, x = P.getX(i), lift = Math.hypot(out, x) - TYRE.r, tyre = Math.abs(C.getX(i) - rubber.r) < 1e-6 && Math.abs(C.getZ(i) - rubber.b) < 1e-6; if (!tyre) { assert.equal(T.getX(i), 0); continue; } assert.ok(T.getX(i) > 0);
+    if (lift > 0.006) { tops++; assert.ok(T.getX(i) < 0.5); } else if (out > 0.03) { crown++; assert.equal(T.getX(i), 1); } else if (out < -0.01) { sides++; assert.ok(T.getX(i) < 0.5); }
+  } assert.ok(crown > 100 && tops > 300 && sides > 100, `${crown} ${tops} ${sides}`);
+  const g = newGrime(), a = buildRider({ grime: g }), m = mats(a).filter((q) => q.customProgramCacheKey().endsWith('-grime3t')); assert.equal(m.length, 1); const sh = built(m[0]); assert.ok(sh.vertexShader.includes('vTread = tread;') && sh.fragmentShader.includes('if (vTread > 0.0)')); a.traverse((o) => { if (o.isMesh && o.material === m[0]) assert.ok(o.geometry.attributes.tread, 'every piece it is on has it'); });
+  const v = ride(40, 0.5, {}, 0); assert.ok((v[0] + v[1]) * GRIME.TREAD[0] > 0.95, 'after 40 m'); assert.ok(landsAt(0.3) * v[0] < 0.05, 'when the frame has hardly any');
 });

@@ -382,5 +382,5 @@ test('grass takes the colour of the ground under it as soon as that is known, no
   const fresh = new Grass({ add() {}, remove() {} }); fresh.setQuality('low'); for (let i = 0; i < 400; i++) fresh.update(world, 8, 8, 50); const right = [fresh, fresh.beyond, fresh.beyond.beyond].map(mean);
   rings.forEach((_, i) => { assert.ok(before[i] < 0.95, `ring ${i} was green: ${before[i]}`); assert.ok(Math.abs(after[i] - right[i]) < 1e-9, `ring ${i}: ${after[i]}, planted now it is ${right[i]}`); assert.ok(after[i] > before[i] + 0.1); });
   // and once it is known, nothing is laid again
-  let built = 0; const make = Grass.prototype.buildChunk; Grass.prototype.buildChunk = function (...a) { built++; return make.apply(this, a); }; lay(); Grass.prototype.buildChunk = make; assert.equal(built, 0);
+  let built = 0; const make = Grass.prototype.planting; Grass.prototype.planting = function (...a) { built++; return make.apply(this, a); }; lay(); Grass.prototype.planting = make; assert.equal(built, 0);
 });

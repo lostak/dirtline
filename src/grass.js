@@ -270,9 +270,11 @@ export class Grass {
     if (this.flowers) { for (const fm of this.flowers) { this.scene.remove(fm); fm.dispose(); } this.flowers = null; }
     this.reset();
   }
-  reset() { if (this.beyond) this.beyond.reset(); this.chunks.clear(); this.cx = this.cz = Infinity; if (this.mesh) this.mesh.count = 0; if (this.flowers) for (const fm of this.flowers) fm.count = 0; }
+  reset() { if (this.beyond) this.beyond.reset(); this.chunks.clear(); this.job = null; this.cx = this.cz = Infinity; if (this.mesh) this.mesh.count = 0; if (this.flowers) for (const fm of this.flowers) fm.count = 0; }
   // one 16 m chunk: the tufts' matrices and colours, independent of where the camera is
-  buildChunk(world, ci, cj) {
+  // (planting: the same, a row of tufts at a time, for update)
+  buildChunk(world, ci, cj) { const job = this.planting(world, ci, cj); let r; while (!(r = job.next()).done); return r.value; }
+  *planting(world, ci, cj) {
     const { S, C: size } = this.q, C = size || 16, m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), nv = new THREE.Vector3(), tq = new THREE.Quaternion();
     const p = new THREE.Vector3(), s = new THREE.Vector3(), c = new THREE.Color();
     const i0 = Math.ceil((ci * C) / S), i1 = Math.ceil(((ci + 1) * C) / S), j0 = Math.ceil((cj * C) / S), j1 = Math.ceil(((cj + 1) * C) / S);
@@ -287,7 +289,7 @@ export class Grass {
     if (!grassy(tint)) return { mat: new Float32Array(0), col: new Float32Array(0), n: 0, fmat: new Float32Array(0), fcol: new Float32Array(0), fn: 0, incomplete, wait: null, at: performance.now() };
     const steppe = world.dryAt ? juniperShare(world.dryAt(ci * C + C / 2, cj * C + C / 2)) : 0, hue = meadowHue(steppe);
     const share = FLOWERS.SHARE * (lush(tint) ? 1 : FLOWERS.DRY) * (1 + (FLOWERS.STEPPE - 1) * steppe), SP = FLOWERS.SPECIES;
-    for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) {
+    for (let j = j0; j < j1; j++) { if (j > j0) yield; for (let i = i0; i < i1; i++) {
       const h1 = hash(i, j), h2 = hash(j + 7, i - 3);
       if (h1 > 0.78) continue;
       const gx = (i + h2) * S, gz = (j + hash(i - 11, j + 5)) * S, thick = patchy(gx, gz), lot = hash(i + 19, j + 23);
@@ -295,6 +297,9 @@ export class Grass {
       const tr = world.index.nearest(gx, gz, 3.5, (t) => t.kind !== 'run');
       const off = tr ? tr.dist - tr.trail.width / 2 : 9; if (off < (this.far ? 0.6 : VERGE.GAP)) continue;         // the trail itself stays bare
       const { verge, full, share: stand } = standing(thick, this.far ? 9 : off, this.q.open); if (lot > stand) continue;
+      // (what is quick to ask comes first: under dense crowns most spots end here)
+      const cv = (world.canopyAt && world.canopyAt(gx, gz)) || 0;
+      if (cv > 0 && hash(i + 31, j - 17) < cv * (1 - underTrees(this.far ? 9 : off))) continue;
       // steep ground is rock and scree: the land's own steepness, not that of the bank the trail is cut into
       const nr = world.normal(gx, gz); if (nr.y < STEEP && !(off < 2.5 && landNormal(world, gx, gz) >= STEEP)) continue;
       if (world.features && !world.features.grown(gx, gz)) continue;     // (jumps have it on their sides)
@@ -302,8 +307,6 @@ export class Grass {
       if (world.wet && world.wet(gx, gz)) continue;                     // no meadow on a lake
       if (world.bareRock && world.bareRock(gx, gz) > 0.35) continue;    // nor on bare rock
       const mown = !!world.mown && world.mown(gx, gz); if (mown && hash(i - 83, j + 41) > LAWN.LEFT) continue;   // a lawn: a tuft left standing here and there
-      const cv = (world.canopyAt && world.canopyAt(gx, gz)) || 0;
-      if (cv > 0 && hash(i + 31, j - 17) < cv * (1 - underTrees(this.far ? 9 : off))) continue;
       // the ground's own colour here: how thick the grass is, and what colour
       const own = world.coverAt && world.coverAt(gx, gz); let dry = 0; if (own === undefined && !wait) wait = [gx, gz];
       c.setRGB(...(own || tint).map((v) => v / 255), THREE.SRGBColorSpace);
@@ -333,7 +336,7 @@ export class Grass {
           fc.set(sp[1]).multiplyScalar(0.9 + h1 * 0.2); fcol.push(fc.r, fc.g, fc.b, k);
         }
       }
-    }
+    } }
     return { mat: new Float32Array(mat), col: new Float32Array(col), n: col.length / 3, fmat: new Float32Array(fmat), fcol: new Float32Array(fcol), fn: fcol.length / 4, incomplete, wait, at: performance.now() };
   }
   // world: needs ground, normal, tintAt, terrain.has, index, features. (x, z): where the camera is.
@@ -349,12 +352,17 @@ export class Grass {
       if (d < reach) want.push([d, ci, cj]);
     }
     want.sort((a, b) => a[0] - b[0]);
-    for (const [, ci, cj] of want) {
+    const on = this.job && want.find(([, ci, cj]) => ci * 100003 + cj === this.job.key);   // what is begun is finished first
+    for (const [, ci, cj] of on ? [on, ...want] : want) {
       const key = ci * 100003 + cj;
       const ch = this.chunks.get(key);
       if (ch && !(ch.incomplete && t0 - ch.at > 1500) && !(ch.wait && world.coverAt && world.coverAt(...ch.wait))) continue;
       if (performance.now() - t0 > budgetMs) break;                     // the rest next frame
-      this.chunks.set(key, this.buildChunk(world, ci, cj)); this.dirty = true;
+      // begun, and gone on with next frame where it does not fit: a whole square in one go is a hitch
+      if (!this.job || this.job.key !== key || this.job.world !== world) this.job = { key, world, it: this.planting(world, ci, cj) };
+      let r; while (!(r = this.job.it.next()).done && performance.now() - t0 <= budgetMs);
+      if (!r.done) break;
+      this.job = null; this.chunks.set(key, r.value); this.dirty = true;
     }
     const view = camera && viewOf(camera), was = this.view;
     const turned = !view !== !was || (view && (view.fx * was.fx + view.fz * was.fz < Math.cos(TURN) || view.tan > was.tan * 1.02));
