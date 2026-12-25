@@ -209,7 +209,8 @@
 <link rel="modulepreload" href="src/fall.js">
 <link rel="modulepreload" href="src/main.js">
 <!-- the tile worker starts up beside the game's files, not after them: once those run, the page is too busy to help it (src/loader.js) -->
-<script>try { window.tileWorker = new Worker('src/tiles.worker.js', { type: 'module' }); } catch (e) { /* the loader copes */ }</script>
+<script>performance.setResourceTimingBufferSize && performance.setResourceTimingBufferSize(3000);   /* the browser remembers 250 files, the game has 200 of its own: src/swclient.js asks for updates by that list */
+try { window.tileWorker = new Worker('src/tiles.worker.js', { type: 'module' }); } catch (e) { /* the loader copes */ }</script>
 <link rel="stylesheet" href="vendor/maplibre-gl.css">
 <link rel="stylesheet" href="vendor/fonts/fonts.css">
 <style>
