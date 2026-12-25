@@ -322,6 +322,16 @@ try {
     return { name: r.name, time: r.time, off, hidden: document.getElementById('result').classList.contains('hide') };
   }, sentLine);
   console.log('B races A\'s ghost:', JSON.stringify(rival));
+  // side by side, both put a hand up (G): each sees the other's arm go up, the hands meet, and both are told, once
+  const here = await A.page.evaluate(() => { const b = window.__dirtline.bike; b.v.x = b.v.y = b.v.z = 0; return { x: b.p.x, z: b.p.z, yaw: b.yaw }; });
+  for (const [P, side] of [[A, 0], [B, 1.5]]) await P.page.evaluate(({ x, z, yaw, side }) => { const d = window.__dirtline, X = x + Math.cos(yaw) * side, Z = z - Math.sin(yaw) * side; d.together.h.teleport(X, Z, yaw); const hold = () => { if (window.__stay === false) return; d.bike.p.x = X; d.bike.p.z = Z; d.bike.v.x = d.bike.v.z = 0; requestAnimationFrame(hold); }; window.__stay = true; hold(); }, { ...here, side });
+  for (const P of [A, B]) await P.page.waitForFunction(() => { const r = window.__dirtline.together.local[0]; return r && r.d < 2.2 && r.s.speed < 0.5; }, null, { timeout: 15000 });
+  const fives = (P) => P.page.evaluate(() => window.__dirtline.together.met.size); assert.deepEqual([await fives(A), await fives(B)], [0, 0], 'not without the hands');
+  for (const P of [A, B]) await P.page.evaluate(() => { window.__hand = 0; const d = window.__dirtline, m = [...d.together.models.values()][0], see = () => { const p = m.userData.spin.sign.pose; if (p) window.__hand = Math.max(window.__hand, p.k); if (window.__stay !== false) requestAnimationFrame(see); }; see(); });
+  for (const P of [A, B]) { await P.page.bringToFront(); await P.page.keyboard.press('KeyG'); }
+  for (const P of [A, B]) await P.page.waitForFunction(() => window.__dirtline.together.met.size === 1 && document.querySelector('#pop h3').textContent === 'High five' && window.__hand > 0.9, null, { timeout: 15000 });
+  if (process.env.SHOT) { await A.page.waitForTimeout(150); await A.page.screenshot({ path: process.env.SHOT }); }
+  for (const P of [A, B]) await P.page.evaluate(() => { window.__stay = false; }); console.log('a high five, seen from both sides');
   assert.equal(rival.name, 'Alpha'); assert.ok(Math.abs(rival.time - finA.t) < 0.01, 'their group time');
   assert.ok(rival.off.every((m) => m < 0.5), `ghost on A's line (${rival.off.map((m) => m.toFixed(2))} m)`);
   assert.ok(rival.hidden, 'result card closed');

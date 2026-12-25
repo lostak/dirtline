@@ -4,6 +4,7 @@
 import { pointAt, progressAlong } from './trails.js';
 import { Legs, Pedalling, FootDown } from './legs.js';
 import { Airborne } from './airpose.js';
+import { GESTURE, Gesture } from './gesture.js';
 
 export const LOCALS = {
   AHEAD: [65, 130], OPEN: 105,       // m along the trail they set off in front of you: out of your sight, or else at least so far
@@ -82,7 +83,7 @@ export function comesOut(run, s, hidden, r = 0.5) {
 // One of them as you see them: up close as whole as you are, further off one light shape does (src/crowd.js draws it)
 export class Figure {
   // h: as for Locals. kit: three numbers of CROWD.KITS. id: whose tyre tracks they are
-  constructor(h, kit, id = 'local') { this.h = h; this.kit = kit; this.id = id; this.model = null; this.spin = { wheel: 0, legs: new Legs(), eye: new Pedalling(), fly: new Airborne(), foot: new FootDown() }; }
+  constructor(h, kit, id = 'local') { this.h = h; this.kit = kit; this.id = id; this.model = null; this.spin = { wheel: 0, legs: new Legs(), eye: new Pedalling(), fly: new Airborne(), foot: new FootDown(), sign: new Gesture() }; }
   drop() { if (this.model) { this.h.drop(this.model); this.model = null; } if (this.h.unmark) this.h.unmark(this.id); }
   // o: a Local after its step; shows: in the picture; whole: near enough for the whole of them; d: m from you. What src/crowd.js is to draw, or null
   draw(o, world, dt, shows, whole, d) {
@@ -91,7 +92,7 @@ export class Figure {
       if (!this.model) { this.model = this.h.build(this.kit); this.h.scene.add(this.model); }
       const m = this.model; m.visible = shows; m.position.set(o.x, y, o.z); m.rotation.set(o.pitch, o.yaw, -o.lean, 'YXZ');
       S.foot.step(dt, { speed: o.v, pedal: false, grounded: !o.air }, { x: o.x, y, z: o.z, yaw: o.yaw }, (x, z) => (world.top ? world.top(x, z) : world.height(x, z)));
-      if (shows) this.h.pose(m, { foot: S.foot, wheel: S.wheel, crank, crouch: o.crouch, steer: clamp(o.k * 4, -1, 1), susp: o.susp, lean: o.lean, look: clamp(o.k * o.v * 0.35, -0.5, 0.5), wind: o.v, air: fly.k, airRef: fly.ref, airRoll: fly.roll }); if (shows && this.h.breath) this.h.breath(m, o.yaw, o.v, dt);
+      if (shows) this.h.pose(m, { foot: S.foot, wheel: S.wheel, crank, crouch: o.crouch, steer: clamp(o.k * 4, -1, 1), susp: o.susp, lean: o.lean, look: clamp(o.k * o.v * 0.35, -0.5, 0.5), wind: o.v, air: fly.k, airRef: fly.ref, airRoll: fly.roll, sign: S.sign.step(dt, o.air > 0.05).pose }); if (shows && this.h.breath) this.h.breath(m, o.yaw, o.v, dt);
     }
     const f = { x: -Math.sin(o.yaw), z: -Math.cos(o.yaw) };
     if (d < 90) { this.h.kick(o.x, o.y, o.z, f.x, f.z, { speed: o.v, grounded: !o.air }, dt); if (o.landed > 2) this.h.dust(o.x, o.y, o.z, Math.min(8, Math.round(o.landed * 2)), 1, 0.5); if (!o.air && o.v > 1.5) this.h.mark(this.id, o.x, o.z, o.yaw, 0); else this.h.unmark(this.id); }
@@ -119,6 +120,8 @@ export class Locals {
     const o = this.one, q = progressAlong(o.run, you.x, you.z), d = Math.hypot(o.x - you.x, o.z - you.z); you.s = q.dist < 4 ? q.at : null;
     o.step(Math.min(dt, 0.05), (x, z) => world.height(x, z), you);
     const shows = seen(o.x, o.y + 1, o.z);
+    // they greet you when you come by, once, and answer a wave of yours
+    if (d < GESTURE.HELLO && shows && !o.air && (!o.hello || (you.waves && !o.back))) { if (you.waves) o.back = true; o.hello = true; this.fig.spin.sign.start(you.waves ? 'wave' : 'hi', (you.x - o.x) * Math.cos(o.yaw) - (you.z - o.z) * Math.sin(o.yaw) >= 0 ? 1 : -1); }
     if (!alone || d > L.GONE || (!shows && (o.done || d > L.LOST && (you.s == null || you.s > o.s)))) { this.clear(); this.wait = between(L.AGAIN, Math.random()); return null; }
     const near = Math.hypot(o.x - eye.x, o.z - eye.z) <= L.NEAR + (this.model && this.model.visible ? 2 : -2), far = this.fig.draw(o, world, dt, shows, near, d);
     return { x: o.x, y: o.y, z: o.z, d, speed: o.v, yaw: o.yaw, air: o.air, seat: this.fig.spin.seat, model: near ? this.model : null, far };

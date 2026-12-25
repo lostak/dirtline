@@ -290,6 +290,7 @@ addEventListener('keydown', (e) => {
   if (/^Digit[1-6]$/.test(e.code) && together.on) together.say(Number(e.code.slice(5)) - 1);   // quick chat
   if (e.code === 'KeyP' && together.on) { togglePanel('crew'); if (openPanel === 'crew') together.renderPanel(); }
   if (e.code === 'KeyC') cycleCam();
+  if (e.code === 'KeyG') together.signal('🙌');   // a hand up: a high five, for whoever rides up beside you
   if (e.code === 'F3') { e.preventDefault(); settings.fps = settings.fps === '1' ? '0' : '1'; saveSettings(); renderSettings(); }
   if (e.code === 'KeyE' && !e.repeat) liftKey();
   if (e.code === 'KeyR') restartRun();
@@ -350,7 +351,7 @@ function padActions(gp) {
     const off = () => { touch[key] = false; el.classList.remove('on'); };
     el.addEventListener('pointerdown', on); el.addEventListener('pointerup', off); el.addEventListener('pointercancel', off); el.addEventListener('pointerleave', off);
   };
-  hold($('bHop'), 'hop'); hold($('bTrick'), 'trick'); hold($('bBrake'), 'brake'); hold($('bTuck'), 'tuck');
+  hold($('bHop'), 'hop'); hold($('bTrick'), 'trick'); for (const n of ['pointerdown', 'pointerup', 'pointercancel', 'pointerleave']) $('bTrick').addEventListener(n, () => { $('padLow').textContent = touch.trick ? 'MANUAL' : 'BRAKE'; });   // (with PUMP held, pulling back is a manual) hold($('bBrake'), 'brake'); hold($('bTuck'), 'tuck');
   // on a lift, a drag on the view looks round (src/lifts.js LookRound)
   let at = null; const drop = (e) => { if (at && e.pointerId === at.id) { at = null; liftLook.held = false; } };
   $('c').addEventListener('pointerdown', (e) => { if (at || !ride || !(ride.lift || (together.watch && together.liftView)) || replay) return; at = { id: e.pointerId, x: e.clientX, y: e.clientY }; liftLook.held = true; });
@@ -915,7 +916,7 @@ function finishRun(res) {
     if (order && !grp) $('resKind').textContent = place === 1 ? 'Race won' : `${nth(place)} of ${order.length}`;
     const named = ride.listed.filter((x) => x.kind === 'mtb' && x.name);
     if (!run.route.statsOk) routeStats(run.route, (x, z) => world.ground(x, z), (x, z) => world.terrain.has(x, z));
-    const md = medalsOf(run.route), medal = medalFor(run.t, md), had = progress.medalOf(trailId(run.route));
+    const md = medalsOf(run.route), medal = medalFor(run.t, md), had = progress.medalOf(trailId(run.route)); if (place === 1 || medal > had || beat) together.sign.start('fist', 1);   // your rider is pleased with that
     $('resMedal').innerHTML = !md ? '' : medal
       ? `<div class="medal m${medal}">${medalDot(medal)}<b>${MEDAL_NAME[medal]}${medal > had ? (had ? ' · upgraded' : ' · new medal') : ''}</b>${medal < 3 ? `<small>${MEDAL_NAME[medal + 1]} is ${fmtTime(md[MEDALS[medal + 1]])} · ${(run.t - md[MEDALS[medal + 1]]).toFixed(1)} s to find</small>` : '<small>Top medal on this trail</small>'}</div>`
       : `<div class="medal m0"><b>No medal yet</b><small>Bronze is ${fmtTime(md.bronze)} · ${(run.t - md.bronze).toFixed(1)} s to find</small></div>`;
@@ -1653,7 +1654,7 @@ function frameBody(now, ms, dt) {
   if (replay) aloft.set('replay', replay.f.y - world.height(replay.f.x, replay.f.z) > 0.35 ? (aloft.get('replay') || 0) + dt : 0);
   // somebody else on the trail, when you ride alone
   const run = ride && ride.run, alone = !replay && !field.on && !together.local.some((r) => r.d < 400) && !(run && run.rival) && !(run && run.state === 'running' && run.ghostData), cam = S.camera.position;
-  passer = locals.update(dt, world, ride && ride.listed, { x: bike.p.x, z: bike.p.z, speed: bike.speed, lift: !!(ride && ride.lift) }, alone, inPicture, cam);
+  passer = locals.update(dt, world, ride && ride.listed, { x: bike.p.x, z: bike.p.z, speed: bike.speed, lift: !!(ride && ride.lift), waves: together.sign.kind === 'wave' || together.sign.kind === 'five' }, alone, inPicture, cam);
   if (passer && passer.d < 60) { const e = S.camera.matrixWorld.elements, dx = passer.x - cam.x, dz = passer.z - cam.z, d = Math.hypot(dx, dz) || 1; passerHeard = [{ id: 'local', d: Math.max(1, d - 4), pan: (dx * e[0] + dz * e[2]) / d, speed: passer.speed, air: passer.air > 0 }]; } else passerHeard = [];
   passers = passer ? [passer] : []; if (field.on) raceFrame(dt, now, at, still);
   if (stages.on && now - stageT > 250) { stageT = now; stages.tick(!$('result').classList.contains('hide'), !!ride.run && ride.run.state !== 'done'); }
@@ -1793,7 +1794,8 @@ function riderFrame(dt, now, still = false) {
   ride.legs ||= new Legs(); if (!still) ride.crank = ride.legs.step(dt, { pedal: inp.pedal > 0, speed: bike.speed, sprint: inp.sprint, lean: bike.lean, grounded: bike.grounded, crashed: bike.crashed > 0 });
   if (!still) riderPose(bike, dt); if (!still) airborne.step(dt, !bike.grounded && !bike.crashed, drawPitch(bike), bike.lean);
   ride.foot ||= new FootDown(); if (ride.lift) ride.foot = new FootDown(); else if (!still) ride.foot.step(dt, { speed: bike.speed, pedal: inp.pedal > 0, grounded: bike.grounded, crashed: bike.crashed > 0 }, { x: bike.p.x, y: rider.position.y, z: bike.p.z, yaw: bike.yaw }, (x, z) => world.top(x, z));
-  poseRider(rider, { foot: ride.foot, wheel: bike.wheel, crank: ride.crank, crouch: Math.max(bike.charge, bike.grounded ? pose.absorb : 0.25), steer: bike.steer, ...pose, lean: bike.lean, fwdLean: bike.up > 0 ? 0 : inp.lean, wind: bike.speed, air: airborne.k, airRef: airborne.ref, airRoll: airborne.roll, up: bike.up });
+  if (!still) together.hands(dt, bike);
+  poseRider(rider, { foot: ride.foot, wheel: bike.wheel, crank: ride.crank, crouch: Math.max(bike.charge, bike.grounded ? pose.absorb : 0.25), steer: bike.steer, ...pose, lean: bike.lean, fwdLean: bike.up > 0 ? 0 : inp.lean, wind: bike.speed, air: airborne.k, airRef: airborne.ref, airRoll: airborne.roll, up: bike.up, sign: together.sign.pose });
   drawBalance(!replay && !ride.lift);
   if (tumble) poseFallen(rider, tumble.p, tumble.o, tumble.t, bike.wheel);
   if (ride.lift && ride.lift.kind) hangBike(ride.lift.kind);
@@ -2015,6 +2017,7 @@ const together = new Together({
   raceField: (route, riders) => (settings.field === '1' && canRace(route) ? { n: Math.max(FIELD.WITH, FIELD.N + 1 - riders), ...lieOn(route), seed: Math.random().toString(36).slice(2, 12) } : null),
   enduro: (route) => stages.start(route, true),
   isOpen: (id) => openPanel === id, togglePanel,
+  five: (name) => { sound.clap(); pop('High five', esc(name), 'best'); award(progress.five()); if (navigator.vibrate) try { navigator.vibrate(30); } catch { /* not allowed */ } },
   breath, dust: (x, y, z, n, size, life) => dust.emit(x, y, z, n, size, life), thuds, kick: (x, y, z, fx, fz, o, dt) => dust.ride(x, y, z, fx, fz, footing(x, z, o), dt), fwdLean: () => (bike && bike.up > 0 ? 0 : inp.lean),
   inTrain: (id) => !!train.on && train.on.ids.has(id),
   mark: print, unmark: (id) => tracks.lift(id),

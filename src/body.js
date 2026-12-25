@@ -11,7 +11,7 @@ export const V = (x, y, z) => new THREE.Vector3(x, y, z);
 export const ARM = 0.31, THIGH = 0.44, SHIN = 0.42;
 // where the ankle sits over the pedal axle: the ball of the foot is on the pedal, so the ankle is above and behind it
 export const ANKLE = [0, 0.125, 0.085], HEEL_DROP = 0.13;
-export const BONES = ['pelvis', 'chest', 'up0', 'lo0', 'hand0', 'up1', 'lo1', 'hand1', 'thigh0', 'shin0', 'foot0', 'thigh1', 'shin1', 'foot1'];
+export const BONES = ['pelvis', 'chest', 'up0', 'lo0', 'hand0', 'up1', 'lo1', 'hand1', 'thigh0', 'shin0', 'foot0', 'thigh1', 'shin1', 'foot1', 'fa0', 'fb0', 'fc0', 'fa1', 'fb1', 'fc1'];   // (f: the three joints of the fingers)
 const B = Object.fromEntries(BONES.map((n, i) => [n, i]));
 const X = V(1, 0, 0), clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -36,6 +36,15 @@ function frame(m, o, dir, out, k = 1) {
 }
 // j: { hip, chest, up, right, back, arms: [{ sh, el, grip, side, bar }], legs: [{ h, knee, ankle, side, foot (quaternion) }] }
 const _d = V(), _e = V();
+// the fingers lie round the grip from angle FROM to TO about the bar, R from it: three joints, FALL apart. Opened, each phalanx points on along the hand
+const FINGER = { FROM: 0.1, TO: 3.5, R: 0.0275 }, FALL = (FINGER.TO - FINGER.FROM) / 3, _j = new THREE.Matrix4(), _k = new THREE.Matrix4();
+function fingers(out, i, open) {
+  let on = out[B['hand' + i]]; const by = open * FALL;
+  for (let n = 0; n < 3; n++) {
+    const m = out[B['fa' + i] + n].copy(on); on = m; if (!open) continue; const q = FINGER.FROM + n * FALL, y = Math.sin(q) * FINGER.R, z = Math.cos(q) * FINGER.R, a = n ? by : by / 2;
+    m.multiply(_j.makeRotationX(a).setPosition(0, y, z)).multiply(_k.makeTranslation(0, -y, -z));
+  }
+}
 export function boneMatrices(j, out) {
   const spine = _d.subVectors(j.chest, j.hip), L = spine.length();
   _e.copy(spine).normalize().add(j.up);
@@ -47,7 +56,7 @@ export function boneMatrices(j, out) {
     frame(out[B['lo' + i]], a.el, lo, a.side, k);
     // the hand holds the bar: its x is the bar, its y points on along the forearm
     _n.copy(a.bar); _t.copy(lo).addScaledVector(_n, -lo.dot(_n)).normalize(); _b.crossVectors(_n, _t);
-    out[B['hand' + i]].makeBasis(_n, _t, _b).setPosition(a.grip);
+    out[B['hand' + i]].makeBasis(_n, _t, _b).setPosition(a.grip); fingers(out, i, a.open || 0);
   });
   j.legs.forEach((l, i) => {
     frame(out[B['thigh' + i]], l.h, _e.subVectors(l.knee, l.h), l.side, l.knee.distanceTo(l.h) / THIGH);
@@ -177,9 +186,9 @@ function build(j) {
     for (const [y, z, w, d] of [[-0.105, 0.012, 0.03, 0.024], [-0.08, 0.018, 0.034, 0.024], [-0.05, 0.026, 0.042, 0.02], [-0.015, 0.033, 0.046, 0.016], [0.012, 0.03, 0.045, 0.014], [0.026, 0.02, 0.04, 0.01]])
       rs.push(ring(10, (q) => gear.vert(H(Math.cos(q) * w, y, z * up3 + Math.sin(q) * d), y > -0.09 && Math.sin(q) * up3 > 0.4 ? GREY : DARK, y < -0.09 ? mix2(lo, hand, 0.5) : hw)));
     gear.tube(rs);
-    const curl = (x, a0, a1, r, R) => { const fr = []; for (let k = 0; k <= 6; k++) { const q = a0 + (a1 - a0) * k / 6, rr = r * (k === 6 ? 0.55 : 1);
-      fr.push(ring(6, (p) => { const o = R + Math.cos(p) * rr; return gear.vert(H(x + Math.sin(p) * rr, Math.sin(q) * o, Math.cos(q) * o * up3), DARK, hw); })); } gear.tube(fr); };
-    for (let k = 0; k < 4; k++) curl(-0.032 + k * 0.0215, 0.1, 3.5, 0.0112, 0.0275);
+    const curl = (x, a0, a1, r, R, wt = () => hw) => { const fr = []; for (let k = 0; k <= 6; k++) { const q = a0 + (a1 - a0) * k / 6, rr = r * (k === 6 ? 0.55 : 1);
+      fr.push(ring(6, (p) => { const o = R + Math.cos(p) * rr; return gear.vert(H(x + Math.sin(p) * rr, Math.sin(q) * o, Math.cos(q) * o * up3), DARK, wt(k)); })); } gear.tube(fr); };
+    for (let k = 0; k < 4; k++) curl(-0.032 + k * 0.0215, FINGER.FROM, FINGER.TO, 0.0112, FINGER.R, (n) => { const f = B['fa' + i]; return !n ? hw : n === 6 ? [[f + 2, 1]] : n % 2 ? [[f + (n >> 1), 1]] : mix2(f + n / 2 - 1, f + n / 2, 0.5); });
     curl(-0.047 * sg, -0.7, -3.4, 0.0118, 0.0265);
   });
   // ----- legs -----

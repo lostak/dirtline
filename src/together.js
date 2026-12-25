@@ -3,6 +3,7 @@
 // itself is crew.js; this file only draws and wires buttons. main.js hands in what it owns.
 import { Voice, canTalk, micError } from './net/voice.js';
 import * as THREE from '../vendor/three.module.min.js';
+import { GESTURE, Gesture, SAID, SENT, meet } from './gesture.js';
 import { Crew, REACTIONS, SAYINGS, DRAW_M, MAX_SHOWN, makeInvite, cleanInvite, validInvite, groundFit, raceTag, raceLog } from './crew.js';
 import { LocalTransport, SupabaseTransport } from './net/transport.js';
 import { supabaseClient } from './net/client.js';
@@ -36,6 +37,7 @@ export class Together {
     this.h = h; this.models = new Map(); this.tags = new Map(); this.crew = null; this.ready = false;
     this.v = new THREE.Vector3(); this.placeT = 0; this.listT = 0; this.local = [];
     this.arrows = new Map(); this.said = new Map(); this.zoneT = 0;   // out-of-view friends (src/finder.js); what each rider just said
+    this.sign = new Gesture(); this.met = new Map();   // your own hand off the bar (src/gesture.js), and when you last met whose
     this.voice = new Voice({
       me: () => this.me().id, peers: () => (this.crew ? [...this.crew.peers.keys()] : []), allowed: () => !!(this.crew && this.crew.joined && this.crew.crew),
       send: (m, to) => this.crew && this.crew.send(m, to), onChange: () => this.renderVoice(), onEnd: (why) => this.h.toast(why, 3500),
@@ -105,7 +107,8 @@ export class Together {
     if (k === 'links' && this.h.isOpen('crew')) this.renderPanel();
     if (k === 'feed' && d && (d.kind === 'join') && !this.quietUntil) this.h.toast(`${d.name} is riding here`, 2200);
     if (k === 'feed' && this.h.isOpen('crew')) this.renderFeed();
-    if (k === 'react') this.bubble(d.id, d.e);
+    if (k === 'react') { this.bubble(d.id, d.e); this.theySign(d.id, SENT[d.e]); }
+    if (k === 'say') this.theySign(d.id, SAID[d.i]);
     // what a friend just landed: over their head or on their arrow (not a line for one you can't see: that would be all day)
     if (k === 'trick') { this.bubble(d.id, `${d.text} +${d.points}`, true); this.trickLead(d, `${d.name} takes the trick lead`); if (this.h.isOpen('crew')) this.renderTricks(); }
     if (k === 'bike') this.bikeNews(d);
@@ -114,6 +117,7 @@ export class Together {
     if (k === 'group') { this.renderBanner(); if (this.h.isOpen('crew')) this.renderPanel(); if (this.onGroup) this.onGroup(); }
   }
 
+  theySign(id, kind) { const m = this.models.get(id); if (m && kind) m.userData.spin.sign.start(kind); }
   // your own landing: points when someone rides with you (null otherwise)
   landed(ev) { const got = this.crew && this.on ? this.crew.trick(ev) : null; if (got) { this.trickLead(got, 'You take the trick lead'); if (this.h.isOpen('crew')) this.renderTricks(); } return got; }
   trickLead(got, words) { if (got.lead) this.h.toast(`${words}: ${got.row.total.toLocaleString('en-US')} to ${got.from.total.toLocaleString('en-US')}`, 2600); }
@@ -162,7 +166,7 @@ export class Together {
       if (!m || m.userData.look !== look) {
         if (m) { this.h.scene.remove(m); disposeRider(m); }
         m = buildRider(this.h.look(r));
-        m.userData.look = look; m.userData.spin = { wheel: 0, legs: new Legs(), eye: new Pedalling(), fly: new Airborne() };
+        m.userData.look = look; m.userData.spin = { wheel: 0, legs: new Legs(), eye: new Pedalling(), fly: new Airborne(), sign: new Gesture() };
         this.h.scene.add(m); this.models.set(r.id, m);
       }
       const s = r.s, world = this.h.getWorld();
@@ -184,7 +188,7 @@ export class Together {
       sp.wheel += (s.speed / 0.36) * dt;
       const pedal = sp.eye.see(dt, s.speed, s.pitch || 0, !s.air && !s.lift), crank = sp.legs.step(dt, { pedal, speed: s.speed, lean: s.lean || 0, grounded: !s.air, crashed: !!s.crashed }), fly = sp.fly.step(dt, !!s.air && !s.lift && !s.crashed, s.pitch || 0, s.lean || 0);
       sp.foot ||= new FootDown(); if (s.lift || !world) sp.foot = new FootDown(); else sp.foot.step(dt, { speed: s.speed, pedal, grounded: !s.air, crashed: !!s.crashed }, { x: r.x, y: m.position.y, z: r.z, yaw: s.yaw }, (x, z) => world.top(x, z));
-      poseRider(m, { foot: sp.foot, wheel: sp.wheel, crank, crouch: s.crouch, steer: s.steer, susp: s.susp, crashed: s.crashed, spin: s.spin, fwdLean: s.fwd, wind: s.speed, lean: s.crashed ? 0 : s.lean || 0, look: s.air || s.crashed ? 0 : lookIn(s.speed, s.lean || 0), air: fly.k, airRef: fly.ref, airRoll: fly.roll, up: s.air ? 0 : s.up });
+      poseRider(m, { foot: sp.foot, wheel: sp.wheel, crank, crouch: s.crouch, steer: s.steer, susp: s.susp, crashed: s.crashed, spin: s.spin, fwdLean: s.fwd, wind: s.speed, lean: s.crashed ? 0 : s.lean || 0, look: s.air || s.crashed ? 0 : lookIn(s.speed, s.lean || 0), air: fly.k, airRef: fly.ref, airRoll: fly.roll, up: s.air ? 0 : s.up, sign: sp.sign.step(dt, s.crashed || s.air || s.up > 0.1).pose });
       if (u.fall) { u.fall.step(world, dt); poseFallen(m, u.fall.p, u.fall.o, u.fall.t, sp.wheel); if (this.h.thuds) this.h.thuds(u.fall, Math.max(0, 1 - r.d / 60)); }
       u.posed = true; if (!s.lift && !s.crashed) getDirty(u.grime.value, s.air ? 0 : s.speed * dt, {}, WET[0], WET[3]);
       if (WET[3] > 0 || u.grime.value[3] > 0) { if (s.crashed && !u.fellSnow) fallDirty(u.grime.value, WET[0], WET[3]); u.fellSnow = !!s.crashed; getSnowy(u.grime.value, dt, { speed: s.speed }, WET[3], WET[1]); }
@@ -342,7 +346,7 @@ export class Together {
     $('crewReact').innerHTML = REACTIONS.map((e) => `<button class="rx" data-e="${e}" aria-label="React ${e}">${e}</button>`).join('');
     $('crewSay').innerHTML = SAYINGS.map((t, i) => `<button class="sx" data-i="${i}" title="Key ${i + 1}">${esc(t)}</button>`).join('');
     $('crewSay').onclick = (e) => { const b = e.target.closest('.sx'); if (b) this.say(Number(b.dataset.i)); };
-    $('crewReact').onclick = (e) => { const b = e.target.closest('.rx'); if (b && this.crew) { this.crew.react(b.dataset.e); this.h.toast(`You: ${b.dataset.e}`, 1200); } };
+    $('crewReact').onclick = (e) => { const b = e.target.closest('.rx'); if (b && this.crew) { this.signal(b.dataset.e); } };
     $('crewList').onclick = (e) => {
       const w = e.target.closest('[data-watch]'); if (w) { this.startWatch(w.dataset.watch); return; }
       const b = e.target.closest('[data-to]'); if (!b) return;
@@ -358,7 +362,7 @@ export class Together {
     $('chatBtn').onclick = () => this.openChat($('chatPop').classList.contains('hide'));
     $('chatPop').onclick = (e) => {
       const b = e.target.closest('button'); if (!b || !this.crew) return;
-      if (b.dataset.e) { this.crew.react(b.dataset.e); this.h.toast(`You: ${b.dataset.e}`, 1200); } else this.say(Number(b.dataset.i));
+      if (b.dataset.e) this.signal(b.dataset.e); else this.say(Number(b.dataset.i));
       this.openChat(false);
     };
     $('crewVoice').onclick = () => (this.voice.state === 'off' ? this.startVoice() : this.voice.stop());
@@ -393,10 +397,24 @@ export class Together {
     if (this.h.duck) this.h.duck(talk.length > 0);
     if (this.h.isOpen('crew')) this.renderPanel();
   }
+  // a sign to the others: over your head on their screens, and your rider's hand does it
+  signal(e) {
+    if (SENT[e]) this.sign.start(SENT[e]); const n = this.crew && this.on ? this.crew.peers.size : 0; if (n) this.crew.react(e);
+    const near = SENT[e] === 'five' && this.local.find((r) => r.d < 60); this.h.toast(near && near.d > GESTURE.NEAR ? `${e} Roll up beside ${near.name} for a high five` : n ? `You: ${e}` : e, 1500);
+  }
+  // hands: every rider's gesture goes on, and two of them side by side meet
+  hands(dt, me) {
+    const you = { gesture: this.sign, x: me.p.x, z: me.p.z, yaw: me.yaw, speed: me.speed }, now = performance.now(); this.sign.step(dt, me.crashed > 0 || !me.grounded || !!me.man);
+    for (const r of this.local) {
+      const m = this.models.get(r.id), g = m && m.userData.spin.sign; if (!g) continue; const h = meet(you, { gesture: g, x: r.x, z: r.z, yaw: r.s.yaw, speed: r.s.speed });
+      if (!h || now - (this.met.get(r.id) ?? -1e9) < GESTURE.REST * 1000) continue;
+      this.met.set(r.id, now); const up = m.position.y - me.p.y; this.sign.start('slap', h[0], r.d, up); g.start('slap', h[1], r.d, -up); if (this.h.five) this.h.five(r.name);
+    }
+  }
   say(i) {
     if (!this.crew || !this.crew.joined) return;
     const text = this.crew.say(i);
-    if (text) this.h.toast(`You: ${text}`, 1500);
+    if (text) { this.h.toast(`You: ${text}`, 1500); if (SAID[i]) this.sign.start(SAID[i]); }
   }
   async joinCode(v) {
     const code = cleanInvite(v), r = this.h.getRide();

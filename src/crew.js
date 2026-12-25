@@ -22,7 +22,7 @@ export const AWAY_KEEP = 10 * 60000; // a rider who switched apps stays parked o
 export const QUIET_MS = 12000;       // a rider who stops sending (and didn't say they were away) is hidden after this
 export const LAY = 10000;             // ms a call can have lain about before it is read
 export const CLOCK_TRUST = 2000;     // a group-run start time from a clock this close to ours is used as is
-export const REACTIONS = ['🔥', '🤙', '👏', '😮', '💀', '🙌'];
+export const REACTIONS = ['🔥', '🙌', '👋', '🤙', '👏', '😮', '💀'];
 // Quick chat: a fixed set (keys 1-6 while riding, or the Riders panel), so there's nothing to moderate.
 // Only the number goes over the wire.
 export const SAYINGS = ['Follow me', 'Wait up', 'Race you down?', 'Nice line!', 'Lift?', 'Watch this'];
@@ -498,7 +498,7 @@ export class Crew {
       this.onChange('group');
     } else if (m.type === 'say') {
       const text = SAYINGS[m.i];
-      if (Number.isInteger(m.i) && text) { this.addFeed({ name, text: `“${text}”`, kind: 'say', id: from }); this.onChange('say', { id: from, name, text }); }
+      if (Number.isInteger(m.i) && text) { this.addFeed({ name, text: `“${text}”`, kind: 'say', id: from }); this.onChange('say', { id: from, name, text, i: m.i }); }
     } else if (m.type === 'trick') {
       const ev = unpackTrick(m.k, m.l), now = this.clock(); if (!ev || !p || now - (p.trickAt ?? -1e9) < TRICKS.GAP / 2) return;
       p.trickAt = now; this.landBike(from, ev); if (!this.together(p)) return;

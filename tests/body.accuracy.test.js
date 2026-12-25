@@ -31,7 +31,7 @@ test('hands stay on the grips however the bars turn: the grip runs through the m
       const s = i ? -1 : 1, c = V(0.34 * s, 1.03, -0.45).sub(u.HB0).applyQuaternion(q).add(u.HB0), bar = V(1, 0, 0).applyQuaternion(q);
       assert.ok(at(r, 'hand' + i).distanceTo(c) < 0.012, `hand ${i} is ${at(r, 'hand' + i).distanceTo(c)} m off the grip`);
       // the fingers: every glove point near the bar is outside the 17.5 mm grip and some reach round its far side
-      const pts = gear.filter((_, k) => I.getX(k) === BONES.indexOf('hand' + i) && W.getX(k) === 1).map((v) => v.clone().sub(c)).filter((v) => Math.abs(v.dot(bar)) < 0.045).map((v) => v.addScaledVector(bar, -v.dot(bar)));
+      const pts = gear.filter((_, k) => ['hand', 'fa', 'fb', 'fc'].some((n) => I.getX(k) === BONES.indexOf(n + i)) && W.getX(k) >= 0.5 && BONES[I.getY(k)] !== 'lo' + i).map((v) => v.clone().sub(c)).filter((v) => Math.abs(v.dot(bar)) < 0.045).map((v) => v.addScaledVector(bar, -v.dot(bar)));
       const near = pts.filter((v) => v.length() < 0.05);
       assert.ok(near.length > 60, 'a closed hand');
       assert.ok(near.every((v) => v.length() > 0.008), 'no finger through the bar');
