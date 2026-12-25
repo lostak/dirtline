@@ -20,10 +20,15 @@ export const cardOf = (kind, thick) => CARD[kind === 'pine' ? 'pine' : kind ? 'l
 // spots: findSpires' numbers; place(u, v, i) -> [x, y, z, kind (leafy: true, spruce: false, or 'pine'), size (1), slope east, slope
 // south (0)] in the world, or null where no tree may stand; o: the mesh's origin. A tree smaller than 1 stands on its own.
 // block: only these, { ids, stay } of spireBlocks; the geometry's userData.stay is how many of its cards stay far off
-export function spireGeometry(spots, place, o, block = null) {
-  const at = [], box = new THREE.Box3(), v = new THREE.Vector3();
-  const N = block ? block.ids.length : spots.length / 6; let stay = 0;
-  for (let k = 0; k < N; k++) { const i = block ? block.ids[k] : k, thin = block && k >= block.stay, p = place(spots[i * 6] / 65535, spots[i * 6 + 1] / 65535, i); if (p) { at.push([i, p, thin ? 1 : 0]); if (!thin) stay++; } }
+// (placeSpires: where they stand, a few at a time -> { at, stay }, for spireGeometry's last argument)
+export function* placeSpires(spots, place, block = null) {
+  const at = [], N = block ? block.ids.length : spots.length / 6; let stay = 0;
+  for (let k = 0; k < N; k++) { if (k && k % 32 === 0) yield; const i = block ? block.ids[k] : k, thin = block && k >= block.stay, p = place(spots[i * 6] / 65535, spots[i * 6 + 1] / 65535, i); if (p) { at.push([i, p, thin ? 1 : 0]); if (!thin) stay++; } }
+  return { at, stay };
+}
+export function spireGeometry(spots, place, o, block = null, placed = null) {
+  if (!placed) { const job = placeSpires(spots, place, block); let r; while (!(r = job.next()).done); placed = r.value; }
+  const { at, stay } = placed, box = new THREE.Box3(), v = new THREE.Vector3();
   const nv = at.length * 4, pos = new Float32Array(nv * 3), tint = new Uint8Array(nv * 4), form = new Int8Array(nv * 4), lean = new Int8Array(nv * 4), idx = new (nv > 65535 ? Uint32Array : Uint16Array)(at.length * 6);
   const byte = (x) => Math.max(-127, Math.min(127, Math.round(x)));
   at.forEach(([i, p, thin], n) => {

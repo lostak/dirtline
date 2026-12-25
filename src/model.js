@@ -38,7 +38,7 @@ export function buildRider({ frameColor = '#ff6a1a', jersey = '#1f6feb', helmet:
   const op = ghost ? { transparent: true, opacity: 0.38, depthWrite: false } : {};
   const dirty = (m, back) => (ghost ? m : wearGrime(m, grime, back)), plain = (c, extra = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.55, metalness: 0.1, ...op, ...extra }), M = (c, extra) => dirty(plain(c, extra));   // (src/grime.js)
   const frameM = M(frameColor, frameMetal ? { metalness: 0.85, roughness: 0.22 } : { metalness: 0.35, roughness: 0.35 });
-  const partsM = M('#ffffff', { roughness: 0.55, metalness: 0.3, vertexColors: true });   // black parts, bare metal, rubber
+  const partsM = plain('#ffffff', { roughness: 0.55, metalness: 0.3, vertexColors: true }); if (!ghost) wearGrime(partsM, grime, false, true);   // black parts, bare metal, rubber
   const rimM = M(rims, { metalness: 0.7, roughness: 0.3 });
 
   // moving parts: the front end turns about the head tube and its lowers slide up the stanchions; the rear

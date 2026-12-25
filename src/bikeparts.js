@@ -28,7 +28,7 @@ export function mergeGeometries(gs) {
     v += n;
   }
   const out = new THREE.BufferGeometry();
-  if (gs[0].attributes.color) out.setAttribute('color', new THREE.BufferAttribute(Float32Array.from(gs.flatMap((g) => Array.from(g.attributes.color.array))), 3));
+  for (const [k, w] of [['color', 3], ['tread', 1]]) if (gs[0].attributes[k]) out.setAttribute(k, new THREE.BufferAttribute(Float32Array.from(gs.flatMap((g) => Array.from(g.attributes[k].array))), w));
   out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
   out.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
@@ -38,11 +38,15 @@ export function mergeGeometries(gs) {
 }
 
 // Black parts, bare metal and rubber share one material: their colour is in the vertices
-export const PAINT = { black: '#16181d', alloy: '#8b939d', tyre: '#1b1b1d' };
+export const PAINT = { black: '#16181d', alloy: '#8b939d', tyre: '#262628' };
 function painted(g, name) {
   const c = new THREE.Color(PAINT[name]), n = g.attributes.position.count, a = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) a.set([c.r, c.g, c.b], i * 3);
-  g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g;
+  g.setAttribute('color', new THREE.BufferAttribute(a, 3)); g.setAttribute('tread', new THREE.BufferAttribute(name === 'tyre' ? treadOf(g) : new Float32Array(n), 1)); return g;
+}
+// how well dirt holds on to a tyre there, 0 .. 1: packed between the knobs, worn off their tops, less down the sides (src/grime.js)
+function treadOf(g) {
+  const p = g.attributes.position, a = new Float32Array(p.count); for (let i = 0; i < a.length; i++) { const out = Math.hypot(p.getY(i), p.getZ(i)) - TYRE.R, x = p.getX(i), lift = Math.hypot(out, x) - TYRE.r, v = Math.abs(Math.atan2(x, out)); a[i] = lift > TYRE.KNOB / 2 ? 0.3 : v < 1.25 ? 1 : 0.3; } return a;
 }
 // { black: [...], alloy: [...], frame: [...] } -> { parts, frame }: one shape a material
 function byMaterial(set) {

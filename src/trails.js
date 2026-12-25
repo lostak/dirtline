@@ -149,13 +149,11 @@ export class TrailIndex {
 
 // Distance along a trail of the projection of (x, z): used for run progress.
 export function progressAlong(trail, x, z) {
-  let best = Infinity, at = 0, acc = 0;
-  for (let i = 1; i < trail.pts.length; i++) {
-    const a = trail.pts[i - 1], b = trail.pts[i];
-    const L = Math.hypot(b.x - a.x, b.z - a.z);
-    const q = closestOnSeg(x, z, a.x, a.z, b.x, b.z);
-    if (q.d2 < best) { best = q.d2; at = acc + q.t * L; }
-    acc += L;
+  // (asked every frame, of trails with thousands of points: the running lengths are kept and nothing is made on the way)
+  const pts = trail.pts, c = cumOf(pts).a; let best = Infinity, at = 0, a = pts[0];
+  for (let i = 1; i < pts.length; i++) {
+    const b = pts[i], dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz; let t = l2 > 0 ? ((x - a.x) * dx + (z - a.z) * dz) / l2 : 0; t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const ex = x - a.x - dx * t, ez = z - a.z - dz * t, d2 = ex * ex + ez * ez; if (d2 < best) { best = d2; at = c[i - 1] + t * (c[i] - c[i - 1]); } a = b;
   }
   return { at, dist: Math.sqrt(best) };
 }

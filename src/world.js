@@ -10,7 +10,7 @@ import { buildGrid, buildAdaptive } from './grid.js';
 import { COVER_G } from './decode.js';
 import { FARF, spireBlocks } from './spires.js';
 import { coastal, SEA } from './heights.js';
-import { spireGeometry, spireMaterial, growCards } from './farforest.js';
+import { spireGeometry, placeSpires, spireMaterial, growCards } from './farforest.js';
 import { SOIL_U, soilSum, dirtTint, redRock, redStone, easeSoil } from './soil.js';
 import { growClouds } from './clouds.js';
 import { swardTexture, setGrain, growSward, rockTexture, growRock, ribsTexture, growRibs, floorTexture, growFloor } from './sward.js';
@@ -144,6 +144,9 @@ export const woodedShare = (canopy) => { let n = 0, s = 0; for (let i = 0; i < c
 // and a triangle can stand some 15 cm proud of them. So the ground tests its depth as if it lay a little further away along
 // the line of sight (metres, by distance): whatever lies on it wins the near-tie, while a crest still hides what is
 // more than a few steps behind it. Only the depth moves, not the picture.
+const SPIRE_MS = 1.2;   // ms a turn for placing the far forest
+// round a lift's line: [x0, x1, z0, z1], kept with its points
+const LIFT_BOX = new WeakMap(), liftBox = (pts) => { let a = Infinity, b = -Infinity, c = Infinity, d = -Infinity; for (const p of pts) { a = Math.min(a, p.x); b = Math.max(b, p.x); c = Math.min(c, p.z); d = Math.max(d, p.z); } const B = [a, b, c, d]; LIFT_BOX.set(pts, B); return B; };
 export const SINK = { NEAR: 0.35, PER_M: 0.1, MAX: 4 };
 export const sinkAt = (d) => Math.min(SINK.MAX, SINK.NEAR + SINK.PER_M * d);
 const SINK_GLSL = `
@@ -1247,14 +1250,19 @@ export class World {
       const stand = () => {
         if (t.spires !== grp) return;
         const r = rects[c], o = [(r[0] + r[1]) / 2, this.terrain.ground((r[0] + r[1]) / 2, (r[2] + r[3]) / 2), (r[2] + r[3]) / 2];
-        const g = spireGeometry(raw, (u, v, i) => {
+        const job = placeSpires(raw, (u, v, i) => {
           const x = b[0] + (b[1] - b[0]) * u, z = b[2] + (b[3] - b[2]) * v;
           const y = this.terrain.ground(x, z), E = 6, sx = (this.terrain.ground(x + E, z) - y) / E, sz = (this.terrain.ground(x, z + E) - y) / E;
           return this.water.wet(x, z) || this.water.creeks.near(x, z, 0.8) || this.nearLift(x, z, 10) || this.liftFoot(x, z) || this.tableNear(x, z) ? null : dries(i) < dry ? [x, y, z, true, 0.4] : [x, y, z, species(i) < this.leafyAt(x, z, y) || (CONIFER.pine && 'pine'), 1, sx, sz];
-        }, o, part);
+        }, part);
+        // a block has a thousand of them and more: a little a turn, or that one frame is a hitch
+        const some = () => {
+        if (t.spires !== grp) return; const t0 = performance.now(); let r1; while (!(r1 = job.next()).done) if (performance.now() - t0 > SPIRE_MS) { this.upload(() => UPLOAD.image(t.ring) + 2, some); return; }
+        const g = spireGeometry(raw, null, o, null, r1.value);
         const m = new THREE.Mesh(g, this.spireMat ||= spireMaterial({ value: new Float32Array([this.q.spires.NEAR, this.q.spires.FADE]) }, CONIFER.desert));
         m.position.set(...o); m.updateMatrix(); m.matrixAutoUpdate = false; m.name = 'spires'; m.renderOrder = DRAW.spires; m.userData.b = r;
         grp.add(m); if (this.focus) this.lodSpires(t, this.focus.x, this.focus.z);
+        }; some();
       };
       if (c) this.upload(() => UPLOAD.image(t.ring) + 2, stand); else stand();
     });
@@ -1377,11 +1385,11 @@ export class World {
   }
   liftFoot(x, z, d = BASE.ROOM) { for (const l of this.lifts) if (l.rideable) for (const p of [l.pts[0], l.pts[l.pts.length - 1]]) if ((p.x - x) ** 2 + (p.z - z) ** 2 < d * d) return true; return false; }
   nearLift(x, z, d) {
-    for (const l of this.lifts) for (let i = 1; i < l.pts.length; i++) {
+    for (const l of this.lifts) { const B = LIFT_BOX.get(l.pts) || liftBox(l.pts); if (x < B[0] - d || x > B[1] + d || z < B[2] - d || z > B[3] + d) continue; for (let i = 1; i < l.pts.length; i++) {
       const a = l.pts[i - 1], b = l.pts[i], dx = b.x - a.x, dz = b.z - a.z, L = dx * dx + dz * dz;
       let t = L ? ((x - a.x) * dx + (z - a.z) * dz) / L : 0; t = Math.max(0, Math.min(1, t));
       if ((x - a.x - dx * t) ** 2 + (z - a.z - dz * t) ** 2 < d * d) return true;
-    }
+    } }
     return false;
   }
   dropTile(t) {
