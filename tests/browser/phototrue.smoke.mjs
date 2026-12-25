@@ -14,7 +14,7 @@ const SWATCHES = {
 };
 // how far a channel may land from the photo (0..255). The post pass grades colour on purpose (a touch more
 // saturation, warm highlights, cool shadows, vignette), so it gets a little more room.
-const TOL = { plain: 9, post: 16 };
+const TOL = { plain: 17, post: 16 };   // both have the grade (src/look.js): Low's is near enough the same
 
 const PAGE = `<!doctype html><html><body style="margin:0;background:#000"><canvas id="c" width="160" height="120"></canvas>
 <script type="module">

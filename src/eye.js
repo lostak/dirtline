@@ -30,3 +30,25 @@ export class Eye {
     return this.k;
   }
 }
+
+// The other half of what a camera does: pale ground (sand, bare rock, snow) needs less light than woods and meadows. How light the land
+// round the rider is comes from its own photo and the snow on it, one place a frame, so it goes slowly and nothing on the screen moves it.
+export const METER = {
+  Y: [0.1, 0.42],             // the ground's own lightness (0..1, linear) from which it needs less light, and at which it needs none
+  R: 45, N: 9,                // m round the rider looked at, and in how many places
+  T: 3,                       // s to adjust (1/e)
+};
+export const landNeed = (y) => { const t = Math.min(1, Math.max(0, (y - METER.Y[0]) / (METER.Y[1] - METER.Y[0]))); return 1 - t * t * (3 - 2 * t); };
+export class Meter {
+  constructor() { this.reset(); }
+  reset() { this.k = 1; this.i = 0; this.seen = new Array(METER.N).fill(null); this.cut = true; }
+  // at(x, z): the ground's lightness there, or undefined while its photo isn't in
+  update(dt, at, x, z) {
+    const n = METER.N, first = this.cut ? n : 1;
+    for (let q = 0; q < first; q++) { const i = this.i++ % n, a = i * 2.39996, r = METER.R * Math.sqrt(i / (n - 1)), y = at(x + Math.cos(a) * r, z + Math.sin(a) * r); if (y !== undefined) this.seen[i] = y; }
+    let s = 0, c = 0; for (const y of this.seen) if (y !== null) { s += y; c++; }
+    if (!c) return this.k;
+    const want = landNeed(s / c); if (this.cut) { this.k = want; this.cut = false; } else this.k += (want - this.k) * (1 - Math.exp(-dt / METER.T));
+    return this.k;
+  }
+}

@@ -1,7 +1,7 @@
 // Live group-race standings: who's ahead on the trail right now, and by how many seconds.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Crew, encodeState, decodeState, raceTag, raceLog, timeAt } from '../src/crew.js';
+import { Crew, encodeState, decodeState, raceTag, raceLog, soonAt, timeAt } from '../src/crew.js';
 
 function hub() {
   const rooms = new Map();
@@ -87,4 +87,11 @@ test('finishers rank first by time; riders on another trail or gone quiet are le
   a.receive({ type: 's', d: encodeState({ lat: W, lon: L, y: 1, yaw: 0, run: true, race: { tag: raceTag(KEY), at: 50, t: 5 } }, clock) }, 'd');
   assert.equal(a.race({ at: 200, t: 20, hist: ha.race.hist }, clock).length, 3);
   assert.equal(a.race({ at: 200, t: 20, hist: ha.race.hist }, clock + 6000).length, 2, 'quiet for over 5 s: dropped from the order');
+});
+
+test('a friend\'s last word is a moment old: they are placed where they have got to since', () => {
+  const p = {}; for (let t = 0; t <= 10 + 1e-9; t += 0.1) raceLog(p, { tag: 1, at: 7 * t, t }); const r = p.race;
+  assert.ok(Math.abs(soonAt(r, 10) - 70) < 1e-6); assert.ok(Math.abs(soonAt(r, 10.8) - 75.6) < 0.05, `${soonAt(r, 10.8)}`); assert.ok(Math.abs(soonAt(r, 60) - 80.5) < 0.1, 'not for ever: they may have crashed'); assert.ok(Math.abs(soonAt(r, 9) - 70) < 1e-6, 'never back');
+  const s = {}; raceLog(s, { tag: 1, at: 0, t: 0 }); assert.equal(soonAt(s.race, 1), 0, 'nothing known of how they go');
+  for (let t = 10; t <= 13; t += 0.1) raceLog(p, { tag: 1, at: 70, t }); const v = soonAt(p.race, 13.5); assert.ok(v < 71.6, `stopped: ${v}`);
 });

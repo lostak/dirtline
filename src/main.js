@@ -58,7 +58,7 @@ import { LINE_PX } from './slender.js';
 import { lightSward } from './sward.js';
 import { Strew } from './strew.js';
 import { setSee } from './foliage.js';
-import { Eye } from './eye.js';
+import { Eye, Meter } from './eye.js';
 import { effectiveQuality, migrateQuality, AutoGuard, stepDown } from './gpu.js';
 import { tonight } from './stars.js';
 import { liveLight, fetchWeather, snowy, LIVE } from './live.js';
@@ -567,7 +567,7 @@ async function startRide(p) {
     tick();
   });
   if (ride?.token !== token) return;
-  mark('gate'); snowWant = snowAt(p); setSnow(snowWant);
+  mark('gate'); snowWant = snowAt(p); setSnow(snowWant);  meter.reset(); eye.reset();
   // build the world from map data (now, or when it arrives)
   const applyOsm = () => {
     if (!osm || ride?.token !== token) return;
@@ -1353,7 +1353,7 @@ function renderReplay() {
   document.querySelectorAll('#rpCam button').forEach((x) => x.classList.toggle('on', x.dataset.v === r.cam));
   $('rpHint').classList.toggle('hide', r.cam !== 'free' || r.shotOpen);
 }
-const seeAt = new THREE.Vector3(), eye = new Eye(), eyeAt = (x, z) => { const y = world.height(x, z), [sun, sky] = treeShade.at(x, y, z); return [sun * houseShade.at(x, y, z), sky]; };
+const seeAt = new THREE.Vector3(), eye = new Eye(), meter = new Meter(), landAt = (x, z) => { const c = world.coverAt(x, z), snow = WET[3]; if (!c) return snow > 0.9 ? snow : undefined; const y = 0.2126 * (c[0] / 255) ** 2.2 + 0.7152 * (c[1] / 255) ** 2.2 + 0.0722 * (c[2] / 255) ** 2.2; return y + (0.8 - y) * snow; }, eyeAt = (x, z) => { const y = world.height(x, z), [sun, sky] = treeShade.at(x, y, z); return [sun * houseShade.at(x, y, z), sky]; };
 const rpEye = new THREE.Vector3(), rpLook = new THREE.Vector3();
 function replayFrame(dt, now) {
   const r = replay, f = r.f;
@@ -1665,7 +1665,7 @@ function frameBody(now, ms, dt) {
   if (!heardNow) sound.friends(passerHeard);   // (nobody online: src/together.js has nothing to say)
   // branches between the camera and who it follows dissolve (src/foliage.js)
   { const w = replay ? null : together.watchTarget(), p = w ? w.p : replay ? replay.f : bike.p; seeAt.set(p.x, p.y + 0.9, p.z); setSee(S.camera.position, seeAt); }
-  { const y = replay ? replay.f.yaw : bike.yaw; S.setEye(eye.update(dt, eyeAt, at.x, at.z, -Math.sin(y), -Math.cos(y), Math.max(0, 1 - S.lamp))); }
+  { const y = replay ? replay.f.yaw : bike.yaw; S.setEye(eye.update(dt, eyeAt, at.x, at.z, -Math.sin(y), -Math.cos(y), Math.max(0, 1 - S.lamp))); S.setLand(meter.update(dt, landAt, at.x, at.z)); }
   S.follow(at);
   // after dark: the helmet lamp lights the trail ahead; every rider's lamp and rear light glow
   headlamp.update(rider.position, rider.rotation.y, (x, z) => world.height(x, z), S.lamp, dt);
@@ -1687,7 +1687,7 @@ function frameBody(now, ms, dt) {
   peakFrame();
   const shooting = replay && replay.shoot;
   if (shooting) { S.renderer.setPixelRatio(photoScale(innerWidth, innerHeight, devicePixelRatio)); S.renderer.setSize(innerWidth, innerHeight, false); }
-  S.sky.material.uniforms.post.value = Q.post ? 1 : 0; setHazePost(Q.post);
+  S.sky.material.uniforms.post.value = Q.post ? 1 : 0; setHazePost(Q.post, S.renderer.toneMappingExposure, S.eye);
   if (shooting || ++frameNo % renderEvery === 0) {
     riderShadows();
     if (Q.post) {

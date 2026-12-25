@@ -8,6 +8,7 @@ import { CLOUD_GLSL } from './cloudshade.js';
 import { TERRAIN_GLSL } from './terrainshade.js';
 import { TREE_GLSL } from './treeshade.js';
 import { LAMP } from './night.js';
+import { HAZE_LIT_GLSL } from './look.js';
 
 const swap = (s, a, b) => { if (!(a instanceof RegExp ? a.test(s) : s.includes(a))) throw new Error(`leaf light: ${a} is not in the shader any more`); return s.replace(a, b); };
 export function leafLight(sh) {
@@ -55,8 +56,9 @@ varying vec3 vLit;`), '#include <fog_vertex>', `#include <fog_vertex>
 // The same for the haze between it and the eye (src/scene.js): over a tree a few pixels wide it is one haze. The chunk's
 // own lines, run at the corners from clear black, leave what the haze adds and how much of the tree still comes through.
 export function hazeOnce(sh) {
-  const run = THREE.ShaderChunk.fog_fragment.replace(/gl_FragColor\.rgb = mix\(gl_FragColor\.rgb, ([^,]*), (.*)\);/g, (m, c, k) => `vHaze = vec4(mix(vHaze.rgb, ${c}, ${k}), vHaze.a * (1.0 - (${k})));`);
+  let run = THREE.ShaderChunk.fog_fragment.replace(/gl_FragColor\.rgb = mix\(gl_FragColor\.rgb, ([^,]*), (.*)\);/g, (m, c, k) => `vHaze = vec4(mix(vHaze.rgb, ${c}, ${k}), vHaze.a * (1.0 - (${k})));`);
+  run = run.replace(/ *gl_FragColor\.rgb = haze(Lit|Shown)\(gl_FragColor\.rgb\);\n/g, '');
   if (run.includes('gl_FragColor') || !run.includes('vHaze')) throw new Error('haze once: the haze is worked out in another way now');
   sh.vertexShader = swap(swap(sh.vertexShader, '#include <fog_pars_vertex>', () => THREE.ShaderChunk.fog_pars_fragment.replace(/\bvarying /g, '') + '\nvarying vec4 vHaze;'), '#include <fog_vertex>', () => `#include <fog_vertex>\n  vHaze = vec4(0.0, 0.0, 0.0, 1.0);\n  {\n${run}\n  }`);
-  sh.fragmentShader = swap(swap(sh.fragmentShader, '#include <fog_pars_fragment>', 'varying vec4 vHaze;'), '#include <fog_fragment>', 'gl_FragColor.rgb = gl_FragColor.rgb * vHaze.a + vHaze.rgb;');
+  sh.fragmentShader = swap(swap(sh.fragmentShader, '#include <fog_pars_fragment>', () => `varying vec4 vHaze;\nuniform vec4 hazeParams;${HAZE_LIT_GLSL}`), '#include <fog_fragment>', 'gl_FragColor.rgb = hazeShown(hazeLit(gl_FragColor.rgb) * vHaze.a + vHaze.rgb);');
 }

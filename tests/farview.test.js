@@ -127,7 +127,7 @@ test('sun glow: the haze toward the sun brightens exactly as the sky round the s
   assert.ok(src.includes('pow(s, 900.0) * 6.0 + ${SUN_GLOW}'), 'the sky adds SUN_GLOW');
   assert.ok(THREE.ShaderChunk.fog_fragment.includes(SUN_GLOW), 'the haze adds the same');
   assert.ok(THREE.ShaderChunk.fog_fragment.includes('hazeSun.w * ' + SUN_GLOW) && src.includes('${SKY_AZ_GLSL}${SKY_CLEAR_GLSL}'), 'by the same rule');
-  assert.ok(THREE.ShaderChunk.fog_fragment.includes('mix(gl_FragColor.rgb, hzColor, fogFactor)'), 'only through the haze: near ground keeps its colour');
+  assert.ok(THREE.ShaderChunk.fog_fragment.includes('mix(gl_FragColor.rgb, hazeLit(hzColor), fogFactor)'), 'only through the haze: near ground keeps its colour');
   for (const k of ['lambert', 'basic', 'standard']) {
     const u = THREE.UniformsUtils.clone(THREE.ShaderLib[k].uniforms);
     assert.equal(u.hazeSun.value, HAZE_SUN); assert.equal(u.hazeParams.value, HAZE_P);
@@ -181,7 +181,7 @@ test('sky colours: the horizon is the haze colour, and every preset reads as a r
   // the sky takes its (linear) uniforms back to display colour before composing, then the post path re-linearises
   // with the 1.18 lift: so at the horizon it hands on 1.18 x the fog colour, and the haze with it
   assert.ok(src.includes('hor = pow(max(horizon, 0.0), vec3(1.0 / 2.2)); zen = pow(max(zenith, 0.0), vec3(1.0 / 2.2));'));   // (at the corners)
-  assert.ok(src.includes('if (post > 0.5) c = pow(max(c, 0.0), vec3(2.2)) * ${SKY_POST.toFixed(2)};'));
+  assert.ok(src.includes('c = hazeParams.w > 0.0 ? skyShown(c, hazeParams.w) : pow(max(c, 0.0), vec3(2.2)) * (${SKY_POST.toFixed(2)} * -hazeParams.w);'));
   // what the screen shows: post grade (saturation 1.12), three's ACES filmic at the preset's exposure, sRGB
   const IN = [[0.59719, 0.35458, 0.04823], [0.076, 0.90834, 0.01566], [0.0284, 0.13383, 0.83777]];
   const OUT = [[1.60475, -0.53108, -0.07367], [-0.10208, 1.10813, -0.00605], [-0.00327, -0.07276, 1.07602]];
@@ -231,7 +231,7 @@ test('haze takes the colour of the sky behind it: no pale slab in front of a blu
   // one formula for both, from the same three colours, handed to every material by reference; and in the space the frame is in
   assert.ok(THREE.ShaderChunk.fog_pars_fragment.includes(SKY_CLEAR_GLSL)); assert.ok(src.includes('[[HAZE_HOR, horizon], [HAZE_ZEN, zenith]]') && src.includes('HAZE_MID.set(L.mid || [0, 0, 0])'));
   for (const k of ['lambert', 'basic', 'standard']) { const u = THREE.UniformsUtils.clone(THREE.ShaderLib[k].uniforms); assert.ok(u.hazeHor.value === HAZE_HOR && u.hazeZen.value === HAZE_ZEN && u.hazeMid.value === HAZE_MID); }
-  assert.ok(fog.includes(`if (hazeParams.w > 0.5) { hzColor = pow(hzColor, vec3(2.2)) * ${SKY_POST.toFixed(2)};`) && src.includes("vec3(2.2)) * ${SKY_POST.toFixed(2)};\n        gl_FragColor"), 'as the sky hands it over');
-  const main = await (await import('node:fs/promises')).readFile(new URL('../src/main.js', import.meta.url), 'utf8'); assert.ok(main.includes('uniforms.post.value = Q.post ? 1 : 0; setHazePost(Q.post);'), 'sky and haze are told together');
+  assert.ok(fog.includes('if (hazeParams.w > 0.0) { hzColor = skyShown(hzColor, hazeParams.w);') && fog.includes(`else { hzColor = pow(hzColor, vec3(2.2)) * (${SKY_POST.toFixed(2)} * -hazeParams.w);`), 'as the sky hands it over');
+  const main = await (await import('node:fs/promises')).readFile(new URL('../src/main.js', import.meta.url), 'utf8'); assert.ok(main.includes('uniforms.post.value = Q.post ? 1 : 0; setHazePost(Q.post, S.renderer.toneMappingExposure, S.eye);'), 'sky and haze are told together');
   assert.ok(!/pow\(max\(fogColor/.test(fog), "three hands fogColor over in the screen's own space on Low: it is not taken through the curve again");
 });

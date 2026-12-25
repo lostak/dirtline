@@ -5,6 +5,7 @@
 // The scene renders into a half-float target with MSAA; tone mapping and sRGB happen here. Light shafts: below.
 import * as THREE from '../vendor/three.module.min.js';
 import { RAYS } from './scene.js';
+import { GRADE_GLSL } from './look.js';
 
 // Light shafts (god rays): a quarter-size pass marches from each pixel toward the sun's spot on screen and adds up
 // how much open, bright sky it crosses (the frame itself is the occluder: trees, ridges and the rider block it),
@@ -63,7 +64,7 @@ export class Post {
     // GPU time on a desktop, with not one pixel changed; measured in Kickline, same target)
     this.rt.resolveDepthBuffer = false; this.rt.resolveStencilBuffer = false;
     this.mat = new THREE.ShaderMaterial({
-      toneMapped: true, depthTest: false, depthWrite: false,
+      toneMapped: true, depthTest: false, depthWrite: false, defines: { GRADED: 1 },
       uniforms: { tScene: { value: this.rt.texture }, res: { value: new THREE.Vector3(1, 1, 1) }, blur: { value: 0 }, sun: { value: new THREE.Vector3(0, 0, -1) }, aspect: { value: 1 }, glare: { value: new THREE.Color(1, 0.9, 0.75) }, tShafts: { value: null }, rays: { value: 0 } },
       // (how open the sky is at the sun's spot is the same for the whole picture: read at its corners, not for every pixel)
       vertexShader: `uniform sampler2D tScene; uniform vec3 sun; varying vec2 vUv; varying float vOpen;
@@ -73,7 +74,7 @@ export class Post {
         }`,
       fragmentShader: `uniform sampler2D tScene; uniform vec3 res; uniform float blur; uniform vec3 sun; uniform float aspect; uniform vec3 glare; varying vec2 vUv; varying float vOpen;
         uniform sampler2D tShafts; uniform float rays;
-        ${UP_GLSL}
+        ${UP_GLSL}${GRADE_GLSL}
         void main() {
           vec3 c = sceneAt(vUv)${this.small ? ` * vec3(${ROUND.map((v) => v.toFixed(5)).join(', ')})` : ''};
           // light shafts, before the grade so they take its warmth
@@ -88,10 +89,7 @@ export class Post {
               c = acc / 5.0;
             }
           }
-          float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-          c = mix(vec3(l), c, 1.12);                                        // a little more colour
-          c *= mix(vec3(0.96, 0.99, 1.05), vec3(1.04, 1.01, 0.95), smoothstep(0.05, 0.6, l));   // cool shadows, warm light
-          c = max(c, 0.0); c = c * c * (3.0 - 2.0 * min(c, 1.0)) * 0.12 + c * 0.88;           // gentle S-curve
+          c = gradeOf(c);   // (src/look.js)
           // sun glare: sun.xy is its spot in uv, sun.z > 0 when it is in front of the camera
           if (sun.z > 0.0) {
             vec2 d = (vUv - sun.xy) * vec2(aspect, 1.0);

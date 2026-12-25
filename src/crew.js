@@ -646,10 +646,11 @@ export class Crew {
       const fin = g.results.get(p.id), r = p.race;
       if (fin) { rows.push({ id: p.id, name: p.name, done: true, time: fin.time, gap: null }); continue; }
       if (!r || r.tag !== tag || now - p.recv > 5000) continue;
-      const last = r.now;
+      const last = r.now, at = soonAt(r, me.t);   // (their last word is a moment old, you and the riders you race are not)
       // ahead: how much earlier they passed the spot you're at now; behind: how much later they'll reach yours
       const gap = last[0] >= me.at ? -(me.t - timeAt(r.hist, me.at)) : timeAt(me.hist, last[0]) == null ? null : last[1] - timeAt(me.hist, last[0]);
-      rows.push({ id: p.id, name: p.name, at: last[0], t: last[1], gap: gap == null ? null : Math.round(gap * 10) / 10 });
+      const over = (last[0] >= me.at) !== (at >= me.at);   // level with you by now
+      rows.push({ id: p.id, name: p.name, at, t: last[1], gap: over ? 0 : gap == null ? null : Math.round(gap * 10) / 10 });
     }
     const mine = g.results.get(this.me.id);
     if (mine) Object.assign(rows[0], { done: true, time: mine.time });
@@ -688,6 +689,11 @@ export function raceLog(p, race) {
   return r;
 }
 // Run clock when the rider first reached `at` metres (null if they haven't yet)
+// how far along they are by t s of the race, going on as they last went (for 1.5 s at the most)
+export function soonAt({ hist, now }, t) {
+  const h = hist, a = h[Math.max(0, h.length - 4)], dt = now[1] - a[1], v = dt > 0.2 ? Math.min(25, Math.max(0, (now[0] - a[0]) / dt)) : 0;
+  return now[0] + v * Math.min(1.5, Math.max(0, t - now[1]));
+}
 export function timeAt(hist, at) {
   if (!hist || !hist.length || at > hist[hist.length - 1][0]) return null;
   if (at <= hist[0][0]) return hist[0][1] * (hist[0][0] ? at / hist[0][0] : 0);

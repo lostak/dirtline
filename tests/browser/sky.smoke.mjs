@@ -12,6 +12,8 @@ import * as THREE from '/vendor/three.module.min.js';
 import { createScene } from '/src/scene.js';
 import { Loader } from '/src/loader.js';
 import { CLOUD_U, growClouds, fadeClouds } from '/src/clouds.js';
+import { Post } from '/src/post.js';
+import { setHazePost } from '/src/scene.js';
 import { loadStars, skyTurn, turned, equatorial } from '/src/stars.js';
 const S = createScene(document.getElementById('c'), { antialias: false }), N = 160;
 S.renderer.setPixelRatio(1); S.renderer.setSize(N, N, false); S.camera.aspect = 1; S.camera.fov = 8; S.camera.updateProjectionMatrix();
@@ -21,10 +23,19 @@ window.texels = (list) => list.map(([x, y]) => [...CLOUD_U.tPuff.value.image.dat
 window.cover = () => { const d = CLOUD_U.tPuff.value.image.data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 127) n++; return n / (d.length / 4); };
 // what is drawn looking along d: the middle's mean colour, and the brightest pixel (its place, 0..1 across and up)
 window.look = (d, light) => {
-  S.setLight(light.name, light.over ? { ...S.LIGHTS[light.name], ...light.over } : null); S.camera.position.set(0, 0, 0); S.follow({ x: 0, y: 0, z: 0 }); S.sky.material.uniforms.time.value = 0; S.camera.lookAt(...d); S.camera.updateMatrixWorld(); S.renderer.render(S.scene, S.camera);
+  S.setLight(light.name, light.over ? { ...S.LIGHTS[light.name], ...light.over } : null); S.camera.position.set(0, 0, 0); setHazePost(false, S.renderer.toneMappingExposure); S.follow({ x: 0, y: 0, z: 0 }); S.sky.material.uniforms.time.value = 0; S.camera.lookAt(...d); S.camera.updateMatrixWorld(); S.renderer.render(S.scene, S.camera);
   const gl = S.renderer.getContext(), px = new Uint8Array(N * N * 4); gl.readPixels(0, 0, N, N, gl.RGBA, gl.UNSIGNED_BYTE, px);
   const m = [0, 0, 0]; let best = -1, at = 0; for (let i = 0; i < N * N; i++) { const x = i % N, y = (i - x) / N, v = px[i * 4] + px[i * 4 + 1] + px[i * 4 + 2]; if (v > best) { best = v; at = i; } if (Math.abs(x - N / 2) < 20 && Math.abs(y - N / 2) < 20) for (let c = 0; c < 3; c++) m[c] += px[i * 4 + c]; }
   return { mean: m.map((v) => v / 39 / 39), best: best / 3, at: [at % N / N, Math.floor(at / N) / N] };
+};
+// the same sky and a lit, hazy wall under it, as Medium draws them (through the pass after the scene) and as Low does (straight to the screen): [r, g, b] in a grid of places
+const wall = new THREE.Mesh(new THREE.PlaneGeometry(4000, 400), new THREE.MeshLambertMaterial({ color: '#8a7a5c' })), post = new Post(S.renderer); wall.position.set(0, -100, -2500);
+window.twice = (name) => {
+  S.setLight(name); S.setEye(1.2); S.scene.add(wall); S.camera.position.set(0, 0, 0); S.camera.fov = 40; S.camera.updateProjectionMatrix(); S.follow({ x: 0, y: 0, z: 0 }); S.sky.material.uniforms.time.value = 0; S.camera.lookAt(0, 0.1, -1); S.camera.updateMatrixWorld();
+  const gl = S.renderer.getContext(), out = [];
+  for (const on of [true, false]) { S.sky.material.uniforms.post.value = on ? 1 : 0; setHazePost(on, S.renderer.toneMappingExposure, S.eye); post.mat.uniforms.sun.value.set(0, 0, 0); if (on) post.render(S.scene, S.camera, S.sunDir); else { S.renderer.setRenderTarget(null); S.renderer.render(S.scene, S.camera); }
+    const px = new Uint8Array(N * N * 4), at = []; gl.readPixels(0, 0, N, N, gl.RGBA, gl.UNSIGNED_BYTE, px); for (let y = 20; y < N - 20; y += 12) for (let x = 56; x < N - 50; x += 12) at.push([...px.slice((y * N + x) * 4, (y * N + x) * 4 + 3), y / N]); out.push(at); }
+  S.scene.remove(wall); S.camera.fov = 8; S.camera.updateProjectionMatrix(); S.setEye(1); return out;
 };
 window.star = (ra, dec, lat, lon, t) => { S.turnStars(lat, lon, t); return turned(skyTurn(lat, lon, t), equatorial(ra, dec)); };
 window.ready = true;
@@ -51,5 +62,10 @@ try {
   const s = await page.evaluate(() => window.star(101.287, -16.716, 34.87, -111.76, Date.parse('2026-12-25T06:00:00Z'))), clear = { name: 'night', over: { cloud: 0, disc: 0 } };
   const star = await page.evaluate(([d, l]) => window.look(d, l), [s, clear]), none = await page.evaluate(([d, l]) => window.look(d, l), [s, { name: 'night', over: { cloud: 1, disc: 0, stars: 0 } }]);
   console.log('Sirius', JSON.stringify({ el: +(Math.asin(s[1]) * 57.2958).toFixed(1), star, none: none.best })); assert.ok(s[1] > 0.5); assert.ok(Math.abs(star.at[0] - 0.5) < 0.02 && Math.abs(star.at[1] - 0.5) < 0.02 && star.best > 150 && star.best > none.best * 2, 'Sirius where it stands');
+  // Low and Medium: the same picture. (The middle of it, where the vignette has not begun; haze lies over the wall in another order, so the wall may be a little off)
+  for (const name of ['day', 'golden', 'overcast', 'dusk', 'night']) {
+    const [m, l] = await page.evaluate((n) => window.twice(n), name), off = m.map((c, i) => Math.max(...[0, 1, 2].map((k) => Math.abs(c[k] - l[i][k])))), sky = off.filter((_, i) => m[i][3] > 0.62), land = off.filter((_, i) => m[i][3] < 0.3), mean = (a) => a.reduce((x, y) => x + y) / a.length;
+    console.log(`Low against Medium, ${name}: sky ${mean(sky).toFixed(1)}, land ${mean(land).toFixed(1)} of 255`, JSON.stringify(m.map((c, i) => [c[3].toFixed(2), c.slice(0, 3).join(), l[i].slice(0, 3).join()].join(" ")).filter((_, i) => i % 5 === 2))); assert.ok(sky.length > 8 && land.length > 4); assert.ok(mean(sky) < 7, `${name} sky ${mean(sky)}`); assert.ok(mean(land) < 14, `${name} land ${mean(land)}`);
+  }
   assert.deepEqual(errors, []); console.log('sky ok');
 } finally { await browser.close(); srv.close(); }
