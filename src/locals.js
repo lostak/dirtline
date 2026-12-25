@@ -4,6 +4,7 @@
 import { pointAt, progressAlong } from './trails.js';
 import { Legs, Pedalling, FootDown } from './legs.js';
 import { Airborne } from './airpose.js';
+import { StyleView, airLeft, showOff } from './style.js';
 import { GESTURE, Gesture } from './gesture.js';
 
 export const LOCALS = {
@@ -83,7 +84,7 @@ export function comesOut(run, s, hidden, r = 0.5) {
 // One of them as you see them: up close as whole as you are, further off one light shape does (src/crowd.js draws it)
 export class Figure {
   // h: as for Locals. kit: three numbers of CROWD.KITS. id: whose tyre tracks they are
-  constructor(h, kit, id = 'local') { this.h = h; this.kit = kit; this.id = id; this.model = null; this.spin = { wheel: 0, legs: new Legs(), eye: new Pedalling(), fly: new Airborne(), foot: new FootDown(), sign: new Gesture() }; }
+  constructor(h, kit, id = 'local') { this.h = h; this.kit = kit; this.id = id; this.model = null; this.spin = { wheel: 0, legs: new Legs(), eye: new Pedalling(), fly: new Airborne(), foot: new FootDown(), sign: new Gesture(), style: new StyleView(), show: null, jumps: 0 }; }
   drop() { if (this.model) { this.h.drop(this.model); this.model = null; } if (this.h.unmark) this.h.unmark(this.id); }
   // o: a Local after its step; shows: in the picture; whole: near enough for the whole of them; d: m from you. What src/crowd.js is to draw, or null
   draw(o, world, dt, shows, whole, d) {
@@ -92,7 +93,10 @@ export class Figure {
       if (!this.model) { this.model = this.h.build(this.kit); this.h.scene.add(this.model); }
       const m = this.model; m.visible = shows; m.position.set(o.x, y, o.z); m.rotation.set(o.pitch, o.yaw, -o.lean, 'YXZ');
       S.foot.step(dt, { speed: o.v, pedal: false, grounded: !o.air }, { x: o.x, y, z: o.z, yaw: o.yaw }, (x, z) => (world.top ? world.top(x, z) : world.height(x, z)));
-      if (shows) this.h.pose(m, { foot: S.foot, wheel: S.wheel, crank, crouch: o.crouch, steer: clamp(o.k * 4, -1, 1), susp: o.susp, lean: o.lean, look: clamp(o.k * o.v * 0.35, -0.5, 0.5), wind: o.v, air: fly.k, airRef: fly.ref, airRoll: fly.roll, sign: S.sign.step(dt, o.air > 0.05).pose }); if (shows && this.h.breath) this.h.breath(m, o.yaw, o.v, dt);
+      // off a lip: a trick, now and then (src/style.js)
+      if (!(o.air > 0.02)) S.show = null; else if (S.show === null) { const r = Math.abs(Math.sin(++S.jumps * 12.9898 + this.kit[0] * 7.1 + this.kit[1] * 3.3)) * 91.7 % 1; S.show = showOff(airLeft(world, { x: o.x, y: o.y, z: o.z }, { x: -Math.sin(o.yaw) * o.v, y: o.vy, z: -Math.cos(o.yaw) * o.v }, L.G), r) || false; }
+      const style = S.style.step(dt, S.show ? S.show(o.air) : 0);
+      if (shows) this.h.pose(m, { style, foot: S.foot, wheel: S.wheel, crank, crouch: o.crouch, steer: clamp(o.k * 4, -1, 1), susp: o.susp, lean: o.lean, look: clamp(o.k * o.v * 0.35, -0.5, 0.5), wind: o.v, air: fly.k, airRef: fly.ref, airRoll: fly.roll, sign: S.sign.step(dt, o.air > 0.05).pose }); if (shows && this.h.breath) this.h.breath(m, o.yaw, o.v, dt);
     }
     const f = { x: -Math.sin(o.yaw), z: -Math.cos(o.yaw) };
     if (d < 90) { this.h.kick(o.x, o.y, o.z, f.x, f.z, { speed: o.v, grounded: !o.air }, dt); if (o.landed > 2) this.h.dust(o.x, o.y, o.z, Math.min(8, Math.round(o.landed * 2)), 1, 0.5); if (!o.air && o.v > 1.5) this.h.mark(this.id, o.x, o.z, o.yaw, 0); else this.h.unmark(this.id); }

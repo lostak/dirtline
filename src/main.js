@@ -35,7 +35,8 @@ import { FEATURED, findFeatured } from './spots.js';
 import { FUN, FUN_START, findFun, funAt, funArea } from './funmaps.js';
 import { Sound } from './sound.js';
 import { BROOK, brookAt, brookPan } from './ambience.js';
-import { TRICKS, describeLanding } from './tricks.js';
+import { TRICKS, BOOK, describeLanding, trickWords, trickPoints, worthTelling } from './tricks.js';
+import { STYLE_KEYS, packStyle } from './style.js';
 import { Pad, merge as mergeInput, rumbleFor, phoneBuzz } from './pad.js';
 import { Tutorial } from './tutorial.js';
 import { ResScaler, startScale, keptScale, FrameStats, ceilOf } from './perf.js';
@@ -85,7 +86,7 @@ import { dayKey, dailySpot, dailyRoute, dailyBoard, msToNextDay, dailyCondition,
 import { dailyPanelHtml, dailyResultHtml, streakNote } from './dailyview.js';
 import { startSW } from './swclient.js';
 import { portalName, portalFromPage, PortalSdk, loadSdk } from './portal.js';
-import { Recorder, Player, camAt, CAMS, CAM_NAME, photoScale, photoName, photoCaption, fmtClock } from './replay.js';
+import { Recorder, MARKS, marksOf, markAt, Player, camAt, CAMS, CAM_NAME, photoScale, photoName, photoCaption, fmtClock } from './replay.js';
 
 const $ = (id) => document.getElementById(id);
 // load timeline: performance marks dl:* (tests/browser/load.smoke.mjs reads them; F3 shows the last ride's)
@@ -271,7 +272,7 @@ addEventListener('keydown', (e) => {
   if (r.act === 'submit') { submitFor(e.target); return; }
   if (r.act === 'close' && r.field) { e.target.blur(); if (replay) replayBack(); else if (tmap.isOpen) toggleMap(); else if (openPanel) togglePanel(openPanel); else if (dailyIsOpen()) closeDaily(); return; }
   if (r.act === 'text') return;
-  keys.add(e.code);
+  keys.add(e.code); if (e.code === 'KeyJ' && !e.repeat) tapped = true;
   if (r.act === 'held') return;
   if (mode !== 'ride') { if (e.code === 'Escape' && dailyIsOpen()) closeDaily(); return; }
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
@@ -307,6 +308,7 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
+let tapped = false;   // the trick key went down since the last frame: a tap can be over before anyone looks
 function readInput() {
   const k = (c) => keys.has(c);
   const up = k('KeyW') || k('ArrowUp'), down = k('KeyS') || k('ArrowDown');
@@ -314,7 +316,8 @@ function readInput() {
   let steer = (right ? 1 : 0) - (left ? 1 : 0), fwd = (up ? 1 : 0) - (down ? 1 : 0);
   if (isTouch && (touch.x || touch.y)) { steer = touch.x; fwd = -touch.y; }
   // PUMP held and pulling back, or the front wheel up already: that is your weight on the bike, not the brake or the pedals (src/manual.js)
-  const gp = pad.poll(), trick = k('KeyJ') || touch.trick, man = !!bike && bike.grounded && (bike.up > 0 || !!bike.man || (bike.speed > MANUAL.SLOW && (trick || (gp && gp.trick)) && Math.min(fwd, gp ? gp.fwd : 0) < -MANUAL.PULL));
+  const gp = pad.poll(), trick = k('KeyJ') || touch.trick || tapped, man = !!bike && bike.grounded && (bike.up > 0 || !!bike.man || (bike.speed > MANUAL.SLOW && (trick || (gp && gp.trick)) && Math.min(fwd, gp ? gp.fwd : 0) < -MANUAL.PULL));
+  tapped = false;
   // keyboard / touch and a controller together: the biggest push on each axis wins
   const kb = { steer, fwd, pedal: man ? 0 : Math.max(0, fwd), brake: Math.max(0, man ? 0 : -fwd, touch.brake ? 1 : 0),
     hop: k('Space') || touch.hop, trick,
@@ -356,13 +359,13 @@ function padActions(gp) {
   const end = (e) => { if (e.pointerId !== id) return; id = null; knob.style.transform = ''; touch.x = touch.y = 0; touch.sprint = false; };
   stick.addEventListener('pointerup', end); stick.addEventListener('pointercancel', end);
   const hold = (el, key) => {
-    const on = (e) => { e.preventDefault(); touch[key] = true; el.classList.add('on'); sound.wake(soundWanted()); };
+    const on = (e) => { e.preventDefault(); touch[key] = true; if (key === 'trick') tapped = true; el.classList.add('on'); sound.wake(soundWanted()); };
     const off = () => { touch[key] = false; el.classList.remove('on'); };
     el.addEventListener('pointerdown', on); el.addEventListener('pointerup', off); el.addEventListener('pointercancel', off); el.addEventListener('pointerleave', off);
   };
   hold($('bHop'), 'hop'); hold($('bTrick'), 'trick'); hold($('bBrake'), 'brake'); hold($('bTuck'), 'tuck');
-  // with PUMP held, pulling the pad back is a manual
-  for (const n of ['pointerdown', 'pointerup', 'pointercancel', 'pointerleave']) $('bTrick').addEventListener(n, () => { $('padLow').textContent = touch.trick ? 'MANUAL' : 'BRAKE'; });
+  // with PUMP held, pulling the pad back is a manual; in the air the pad says which trick
+  for (const n of ['pointerdown', 'pointerup', 'pointercancel', 'pointerleave']) $('bTrick').addEventListener(n, () => { const up = !!bike && !bike.grounded; $('padLow').textContent = !touch.trick ? 'BRAKE' : up ? 'NO HANDS' : 'MANUAL'; $('padHigh').textContent = touch.trick && up ? 'SUPERMAN' : 'PEDAL'; });
   // on a lift, a drag on the view looks round (src/lifts.js LookRound)
   let at = null; const drop = (e) => { if (at && e.pointerId === at.id) { at = null; liftLook.held = false; } };
   $('c').addEventListener('pointerdown', (e) => { if (at || !ride || !(ride.lift || (together.watch && together.liftView)) || replay) return; at = { id: e.pointerId, x: e.clientX, y: e.clientY }; liftLook.held = true; });
@@ -466,6 +469,7 @@ const TIPS = [
   'Bike trails carry more speed than grass. Stay on the dirt.',
   'Ride a lift with E when you are at the bottom station.',
   'Whip with J in the air, but straighten out before you touch down.',
+  'Tap J in the air for a barspin, with A or D held for a tailwhip. All the tricks are in the Rider panel.',
   'Manual: hold J (PUMP) and pull back to lift the front wheel, then keep it balanced. Jumps and manuals in one go count for more.',
   'Brake hard with the bars turned to slide the rear round a tight corner.',
   'Pump for free speed: hold J (PUMP) as you drop into a dip or a berm, let go as the ground rises. Berms hold far more speed than flat turns.',
@@ -1316,7 +1320,7 @@ function recState() {
   rec.speed = b.speed; rec.fwd = b.up > 0 ? 0 : inp.lean;
   if (b.crashed && !tumble) startTumble(b);
   rec.fall = b.crashed && tumble ? tumble.id : 0; rec.ft = rec.fall ? tumble.t : 0;
-  rec.sf = pose.suspF; rec.sr = pose.suspR; rec.da = pose.steerAngle; rec.stance = pose.stance; rec.look = pose.look; rec.stand = pose.stand; rec.up = b.up; rec.air = airborne.k; rec.ref = airborne.ref; rec.roll = airborne.roll;
+  rec.sf = pose.suspF; rec.sr = pose.suspR; rec.da = pose.steerAngle; rec.stance = pose.stance; rec.look = pose.look; rec.stand = pose.stand; rec.up = b.up; rec.air = airborne.k; rec.ref = airborne.ref; rec.roll = airborne.roll; for (const k of STYLE_KEYS) rec[k] = b.sty[k];
   return rec;
 }
 function openReplay(ofRun) {
@@ -1335,6 +1339,8 @@ function openReplay(ofRun) {
   ghostModel.visible = false; tracks.lift();
   $('rpKind').textContent = run ? 'Run replay' : 'Instant replay';
   $('rpLabel').textContent = run ? `${run.route.name || 'Trail'} · ${fmtTime(run.time)}` : `${ride.place.name} · last ${Math.max(1, Math.round(clip.duration))} s`;
+  replay.marks = marksOf(clip); replay.going = null;
+  $('rpMarks').innerHTML = replay.marks.map((m, i) => `<button data-i="${i}"${m.best ? ' class="best"' : ''} title="Watch it again, slowly"><small>${m.best ? '★ ' : ''}${fmtClock(m.t).replace(/\.\d$/, '')}</small>${esc(m.words)}</button>`).join(''); $('rpMarks').scrollLeft = 0;
   $('rpSeek').max = clip.duration; $('rpSeek').step = 'any';
   $('rpUnit').textContent = settings.units === 'imperial' ? 'MPH' : 'KM/H';
   $('replay').classList.remove('hide', 'shooting');
@@ -1357,6 +1363,12 @@ function closeReplay() {
 function replayBack() { if (replay && replay.shotOpen) closeShot(); else closeReplay(); }
 function replayToggle() { if (replay) { replay.player.toggle(); renderReplay(); } }
 function replaySeek(t) { if (!replay) return; replay.player.seek(t); replay.f = replay.clip.sample(replay.player.t); renderReplay(); }
+// one of your tricks again, slowly and from the side; after it the replay goes on as it was, unless you have changed something meanwhile
+function replayMark(i) {
+  const r = replay, m = r && r.marks[i]; if (!m || r.shotOpen) return;
+  const was = r.going ? r.going.was : { speed: r.player.speed, cam: r.cam }; r.player.seek(m.at); r.player.setSpeed(0.5); r.player.playing = true; if (r.cam === 'auto') r.cam = 'side';
+  r.going = { until: m.t + MARKS.AFTER, was, speed: 0.5, cam: r.cam, from: m.at }; r.f = r.clip.sample(r.player.t); renderReplay();
+}
 function setReplayCam(c) {
   if (!replay || !CAMS.includes(c)) return;
   if (c === 'free' && replay.cam !== 'free') {
@@ -1371,6 +1383,7 @@ function setReplayCam(c) {
 function stepReplay(dt) {
   const r = replay;
   if (!r.scrub) r.player.tick(dt);
+  const g = r.going; if (g && (r.player.t > g.until || r.player.t < g.from || r.player.ended)) { if (r.player.speed === g.speed) r.player.setSpeed(g.was.speed); if (r.cam === g.cam) r.cam = g.was.cam; r.going = null; }
   r.f = r.clip.sample(r.player.t);
 }
 function renderReplay() {
@@ -1382,7 +1395,9 @@ function renderReplay() {
   $('rpSpeed').textContent = Math.round((r.f ? r.f.speed : 0) * (settings.units === 'imperial' ? 2.23694 : 3.6));
   document.querySelectorAll('#rpRate button').forEach((x) => x.classList.toggle('on', +x.dataset.v === P.speed));
   document.querySelectorAll('#rpCam button').forEach((x) => x.classList.toggle('on', x.dataset.v === r.cam));
-  $('rpHint').classList.toggle('hide', r.cam !== 'free' || r.shotOpen);
+  const said = r.shotOpen ? null : markAt(r.clip, P.t), text = said ? `${esc(said.words)}<small>${said.secs.toFixed(1)} s · ${said.points.toLocaleString()} points</small>` : ''; if (text && r.said !== text) $('rpSaid').innerHTML = text; r.said = text; $('rpSaid').classList.toggle('on', !!text);
+  document.querySelectorAll('#rpMarks button').forEach((x) => { const m = r.marks[+x.dataset.i]; x.classList.toggle('on', !!said && said.t === m.t); });
+  $('rpHint').classList.toggle('hide', r.cam !== 'free' || r.shotOpen || !!text);
 }
 const seeAt = new THREE.Vector3(), eye = new Eye(), meter = new Meter(), landAt = (x, z) => { const c = world.coverAt(x, z), snow = WET[3]; if (!c) return snow > 0.9 ? snow : undefined; const y = 0.2126 * (c[0] / 255) ** 2.2 + 0.7152 * (c[1] / 255) ** 2.2 + 0.0722 * (c[2] / 255) ** 2.2; return y + (0.8 - y) * snow; }, eyeAt = (x, z) => { const y = world.height(x, z), [sun, sky] = treeShade.at(x, y, z); return [sun * houseShade.at(x, y, z), sky]; };
 const rpEye = new THREE.Vector3(), rpLook = new THREE.Vector3();
@@ -1395,7 +1410,7 @@ function replayFrame(dt, now) {
   const fell = f.crash && falls.get(f.fall);
   r.foot ||= new FootDown(); r.foot.step(r.player.playing ? dt * r.player.speed : 0, { speed: f.speed, grounded: f.y - world.height(f.x, f.z) < 0.15, crashed: f.crash > 0 }, { x: f.x, y: rider.position.y, z: f.z, yaw: f.yaw }, (x, z) => world.top(x, z));
   rider.rotation.set(f.pitch, f.yaw, f.crash ? -1.3 * Math.min(1, f.spin) : -f.lean);
-  poseRider(rider, { foot: r.foot, wheel: f.wheel, crank: f.crank, crouch: f.crouch, steer: f.steer, susp: f.susp, suspF: f.sf, suspR: f.sr, steerAngle: f.da, stance: f.stance, look: f.look, stand: f.stand, lean: f.lean, crashed: f.crash > 0, spin: f.spin, fwdLean: f.fwd, wind: f.speed, air: f.air, airRef: f.ref, airRoll: f.roll, up: f.up });
+  poseRider(rider, { foot: r.foot, wheel: f.wheel, crank: f.crank, crouch: f.crouch, steer: f.steer, susp: f.susp, suspF: f.sf, suspR: f.sr, steerAngle: f.da, stance: f.stance, look: f.look, stand: f.stand, lean: f.lean, crashed: f.crash > 0, spin: f.spin, fwdLean: f.fwd, wind: f.speed, air: f.air, airRef: f.ref, airRoll: f.roll, up: f.up, style: f });
   if (fell) poseFallen(rider, trackAt(fell.track, f.ft), fell.o, f.ft, f.wheel);
   setFirstPerson(rider, false);
   ghostModel.visible = false;
@@ -1428,7 +1443,7 @@ function capturePhoto() {
   const run = r.run, f = r.f;
   r.photo = {
     raw, cap: settings.photoCap !== '0', name: photoName(ride.place.name, run ? run.route.name : '', new Date()),
-    caption: photoCaption({ trail: run ? run.route.name : '', place: ride.place.name, speed: f.speed, imperial: settings.units === 'imperial', clock: run ? fmtTime(Math.min(run.time, r.player.t)) : '' }),
+    caption: photoCaption({ trail: run ? run.route.name : '', place: ride.place.name, speed: f.speed, imperial: settings.units === 'imperial', clock: run ? fmtTime(Math.min(run.time, r.player.t)) : '', trick: (markAt(r.clip, r.player.t) || {}).words || '' }),
   };
   r.shotOpen = true;
   $('replay').classList.add('shooting');
@@ -1480,6 +1495,7 @@ $('bReplay').onclick = () => openReplay(!$('result').classList.contains('hide'))
 $('resReplay').onclick = () => openReplay(true);
 $('rpClose').onclick = closeReplay;
 $('rpPlay').onclick = replayToggle;
+$('rpMarks').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) replayMark(+b.dataset.i); });
 $('rpShot').onclick = takePhoto;
 $('rpSeek').addEventListener('pointerdown', () => { if (replay) replay.scrub = true; });
 $('rpSeek').addEventListener('input', (e) => { if (replay) { replay.player.seek(+e.target.value); replay.f = replay.clip.sample(replay.player.t); renderReplay(); } });
@@ -1597,18 +1613,18 @@ function frame() {
 // visual pose (bike.js drawYaw/drawPitch: a landing's heading and pitch ease in) between the last two steps.
 const prevS = { x: NaN }, realS = {}, drawS = {}, curS = {};
 let blended = false;
-function snap(o) { o.x = bike.p.x; o.y = bike.p.y; o.z = bike.p.z; o.yaw = bike.yaw; o.pitch = bike.pitch; o.lean = bike.lean; o.wheel = bike.wheel; o.up = bike.up; }
+function snap(o) { o.x = bike.p.x; o.y = bike.p.y; o.z = bike.p.z; o.yaw = bike.yaw; o.pitch = bike.pitch; o.lean = bike.lean; o.wheel = bike.wheel; o.up = bike.up; for (const k of STYLE_KEYS) o[k] = bike.sty[k]; }
 function vsnap(o) { snap(o); o.yaw = drawYaw(bike); o.pitch = drawPitch(bike); }
 function blendIn(k) {
   snap(realS); vsnap(curS);
   const d = blendPose(prevS, curS, k, drawS) ? drawS : curS;        // blendPose refuses across a respawn or teleport
-  bike.p.x = d.x; bike.p.y = d.y; bike.p.z = d.z; bike.yaw = d.yaw; bike.pitch = d.pitch; bike.lean = d.lean; bike.wheel = d.wheel; bike.up = d.up;
+  bike.p.x = d.x; bike.p.y = d.y; bike.p.z = d.z; bike.yaw = d.yaw; bike.pitch = d.pitch; bike.lean = d.lean; bike.wheel = d.wheel; bike.up = d.up; for (const k of STYLE_KEYS) bike.sty[k] = d[k];
   blended = true;
 }
 function blendOut() {
   if (!blended) return;
   blended = false;
-  bike.p.x = realS.x; bike.p.y = realS.y; bike.p.z = realS.z; bike.yaw = realS.yaw; bike.pitch = realS.pitch; bike.lean = realS.lean; bike.wheel = realS.wheel; bike.up = realS.up;
+  bike.p.x = realS.x; bike.p.y = realS.y; bike.p.z = realS.z; bike.yaw = realS.yaw; bike.pitch = realS.pitch; bike.lean = realS.lean; bike.wheel = realS.wheel; bike.up = realS.up; for (const k of STYLE_KEYS) bike.sty[k] = realS[k];
 }
 // everybody a car has to stop for, and the time since the last frame also while the ride stands still
 let roadT = 0; const realDt = (now) => { const d = roadT ? Math.min(0.25, Math.max(0, (now - roadT) / 1000)) : 0; roadT = now; return d; };
@@ -1821,7 +1837,7 @@ function riderFrame(dt, now, still = false) {
   if (!still) riderPose(bike, dt); if (!still) airborne.step(dt, !bike.grounded && !bike.crashed, drawPitch(bike), bike.lean);
   ride.foot ||= new FootDown(); if (ride.lift) ride.foot = new FootDown(); else if (!still) ride.foot.step(dt, { speed: bike.speed, pedal: inp.pedal > 0, grounded: bike.grounded, crashed: bike.crashed > 0 }, { x: bike.p.x, y: rider.position.y, z: bike.p.z, yaw: bike.yaw }, (x, z) => world.top(x, z));
   if (!still) together.hands(dt, bike, field.on ? null : passer);
-  poseRider(rider, { foot: ride.foot, wheel: bike.wheel, crank: ride.crank, crouch: Math.max(bike.charge, bike.grounded ? pose.absorb : 0.25), steer: bike.steer, ...pose, lean: bike.lean, fwdLean: bike.up > 0 ? 0 : inp.lean, wind: bike.speed, air: airborne.k, airRef: airborne.ref, airRoll: airborne.roll, up: bike.up, sign: together.sign.pose });
+  poseRider(rider, { foot: ride.foot, wheel: bike.wheel, crank: ride.crank, crouch: Math.max(bike.charge, bike.grounded ? pose.absorb : 0.25), steer: bike.steer, ...pose, lean: bike.lean, fwdLean: bike.up > 0 ? 0 : inp.lean, wind: bike.speed, air: airborne.k, airRef: airborne.ref, airRoll: airborne.roll, up: bike.up, sign: together.sign.pose, style: bike.sty });
   drawBalance(!replay && !ride.lift);
   if (tumble) poseFallen(rider, tumble.p, tumble.o, tumble.t, bike.wheel);
   if (ride.lift && ride.lift.kind) hangBike(ride.lift.kind);
@@ -1877,6 +1893,13 @@ function drawBalance(show) {
   el.children[1].style.transform = `translateY(${((1 - Math.min(1, bike.up / BAL.TOP)) * BAL.H).toFixed(1)}px)`; el.classList.toggle('edge', bike.up > BAL.TOP * 0.86 || (m.t > 0.7 && bike.up < BAL.TOP * 0.14));
   const t = m.t >= MANUAL.COUNT ? m.t.toFixed(1) : ''; if (t !== balT) el.lastChild.textContent = balT = t;
 }
+// a trick you have not landed yet, after a jump that had the time for it: a word on how, now and then, and never while you race
+let tipAt = 0;
+function trickTip(ev) {
+  const now = performance.now(), told = +settings.tricktips || 0; if (ev.airtime < 0.8 || told >= 8 || now - tipAt < 60000 || (tut && !tut.done) || ride.run || describeLanding(ev).length) return;
+  const t = BOOK.find((b) => ['whips', 'barspins', 'nohanders', 'tailwhips', 'supermans'].includes(b.stat) && !progress.stats[b.stat]); if (!t) return;
+  tipAt = now; settings.tricktips = String(told + 1); saveSettings(); toast(`${t.name}: ${(isTouch ? t.touch : t.key).replace(/<[^>]+>/g, '')}`, 5000);
+}
 const lineSaid = (ev) => (ev.link >= 2 ? ` · line of ${ev.link + 1}` : '');
 function onEvent(ev) {
   tutEvent(ev);
@@ -1886,13 +1909,15 @@ function onEvent(ev) {
     sound.thud(ev.impact);
     award(progress.landed(ev));
     if (ev.impact > 3) dust.emit(bike.p.x, bike.p.y, bike.p.z, Math.min(18, Math.round(ev.impact * 2)), 1.6, 0.8);
+    if (worthTelling(ev)) recorder.note(ev.airtime, trickWords(ev), trickPoints(ev));
     const tricks = describeLanding(ev), told = together.landed(ev);   // (told: its points, when someone rides with you)
     if (tricks.length || ev.airtime > 0.7) {
       const q = ev.quality === 'perfect' ? 'Perfect' : ev.quality === 'clean' ? 'Clean' : 'Sketchy';
       pop(tricks.length ? tricks.join(' + ') : q, `${ev.airtime.toFixed(1)} s air · ${ev.height.toFixed(1)} m · ${q}${lineSaid(ev)}${told ? ` · +${told.points}` : ''}`, ev.quality === 'sketchy' ? 'bad' : '');
     }
+    if (ev.quality !== 'sketchy') trickTip(ev);
   } else if (ev.type === 'manual') {
-    award(progress.manual(ev)); const told = together.landed(ev);
+    if (worthTelling(ev)) recorder.note(ev.time, trickWords(ev), trickPoints(ev)); award(progress.manual(ev)); const told = together.landed(ev);
     if (ev.time >= TRICKS.MANUAL) pop('Manual', `${ev.time.toFixed(1)} s · ${fmtAlt(ev.dist)}${lineSaid(ev)}${told ? ` · +${told.points}` : ''}`);
   } else if (ev.type === 'crash') {
     if (ride && ride.run) ride.run.crashed = true;
@@ -1924,7 +1949,7 @@ function equip(kind, id) {
   together.rename();
   account.sync(false);
 }
-const profile = new Profile({ progress, settings, equip, imperial: () => settings.units === 'imperial', openDaily: () => openDaily() });
+const profile = new Profile({ progress, settings, equip, touch: isTouch, imperial: () => settings.units === 'imperial', openDaily: () => openDaily() });
 profile.onShow = () => sound.chime(true);
 $('bProf').onclick = () => { togglePanel('prof'); if (openPanel === 'prof') profile.render(); };
 // ---------- the 3D garage (src/garage.js) and the rider profile page (src/riderpage.js) ----------

@@ -7,11 +7,12 @@
 // teleport to a trail, the top of a lift): playback never slides the rider between the two sides of a cut.
 // sf/sr: fork/shock travel vs sag, da: front wheel steering angle, stance: pumping body, look: head turn, stand: out of the saddle,
 // air/ref/roll: turning about its middle in the air (src/airpose.js),
-// up: the front wheel in the air in a manual (src/manual.js), fall/ft: in a crash, which one it is (0: none) and how many seconds in (the falls themselves are kept by main.js)
-export const FIELDS = ['x', 'y', 'z', 'yaw', 'pitch', 'lean', 'steer', 'susp', 'crouch', 'wheel', 'crank', 'crash', 'spin', 'speed', 'fwd', 'sf', 'sr', 'da', 'stance', 'look', 'stand', 'air', 'ref', 'roll', 'fall', 'ft', 'up', 'cut'];
+// up: the front wheel in the air in a manual (src/manual.js), fall/ft: in a crash, which one it is (0: none) and how many seconds in (the falls themselves are kept by main.js),
+// bars/tail/sup/noh: tricks with the hands and feet (src/style.js)
+export const FIELDS = ['x', 'y', 'z', 'yaw', 'pitch', 'lean', 'steer', 'susp', 'crouch', 'wheel', 'crank', 'crash', 'spin', 'speed', 'fwd', 'sf', 'sr', 'da', 'stance', 'look', 'stand', 'air', 'ref', 'roll', 'fall', 'ft', 'up', 'bars', 'tail', 'sup', 'noh', 'cut'];
 const N = FIELDS.length;
 const I = Object.fromEntries(FIELDS.map((f, i) => [f, i]));
-const ANGLES = new Set([I.yaw, I.pitch, I.lean]);   // wrap the short way round
+const ANGLES = new Set([I.yaw, I.pitch, I.lean, I.bars, I.tail]);   // wrap the short way round
 const STEP = new Set([I.crash, I.cut, I.fall]);             // flags: no blending
 const JUMP = 15;                                      // metres between two frames that can't be riding (1/30 s)
 
@@ -29,9 +30,10 @@ export class Recorder {
     this.t = 0; this.acc = 0;
     this.pendingCut = 1;              // the first frame ever starts a segment
     this.hardAt = 0;                  // the last hard cut: instant replays start after it
+    this.marks = [];                  // what you landed: { t, secs, words, points }, in order (note)
   }
   // a new place: forget everything (positions are in that place's own frame)
-  reset() { this.n = 0; this.head = 0; this.acc = 0; this.pendingCut = 1; this.hardAt = this.t; }
+  reset() { this.marks = []; this.n = 0; this.head = 0; this.acc = 0; this.pendingCut = 1; this.hardAt = this.t; }
   get start() { return this.n ? this.ts[(this.head - this.n + this.cap) % this.cap] : this.t; }
   get end() { return this.n ? this.ts[(this.head - 1 + this.cap) % this.cap] : this.t; }
   // dt seconds of riding have passed; s = the bike's state after them. Keeps one frame every 1/hz s.
@@ -44,6 +46,8 @@ export class Recorder {
   mark(s) { if (!this.n || this.end < this.t) this.push(s); }
   // the next frame is a jump: hard = you went somewhere else (a teleport, a lift); soft = a respawn
   cut(hard = false) { this.pendingCut = 1; if (hard) this.hardAt = this.t + 1e-6; }
+  // something worth finding again has just happened: a landing, secs after it began
+  note(secs, words, points) { while (this.marks.length && this.marks[0].t < this.start) this.marks.shift(); this.marks.push({ t: this.t, secs, words, points }); }
   push(s) {
     const o = this.head * N, d = this.d;
     for (let k = 0; k < N - 1; k++) d[o + k] = +s[FIELDS[k]] || 0;
@@ -68,7 +72,7 @@ export class Recorder {
     const t0 = idx.length ? this.ts[idx[0]] : 0;
     idx.forEach((i, j) => { ts[j] = this.ts[i] - t0; d.set(this.d.subarray(i * N, i * N + N), j * N); });
     if (idx.length) d[I.cut] = 1;
-    return new Clip(ts, d, label);
+    const end = idx.length ? this.ts[idx[idx.length - 1]] : 0; return new Clip(ts, d, label, this.marks.filter((m) => m.t - m.secs >= t0 - 0.1 && m.t <= end + 0.1).map((m) => ({ ...m, t: Math.min(m.t, end) - t0 })));
   }
   // the last `secs` seconds since you last went somewhere else
   recent(secs = 30, label = '') { return this.clip(Math.max(this.t - secs, this.hardAt), this.t, label); }
@@ -76,8 +80,8 @@ export class Recorder {
 
 // A recorded stretch of riding, from t = 0 to duration.
 export class Clip {
-  constructor(ts, d, label = '') {
-    this.ts = ts; this.d = d; this.label = label;
+  constructor(ts, d, label = '', marks = []) {
+    this.ts = ts; this.d = d; this.label = label; this.marks = marks;
     this.cuts = [];   // frame indices that start a stretch
     for (let i = 0; i < ts.length; i++) if (i === 0 || d[i * N + I.cut]) this.cuts.push(i);
   }
@@ -128,6 +132,15 @@ export class Clip {
     return { x: -Math.sin(f.yaw), z: -Math.cos(f.yaw) };
   }
 }
+
+// The tricks to put in front of whoever watches: the best MARKS.MOST of them, in the order they came, the best one of all starred.
+// at: where to look from (a moment before it began). now: the one being done, or just landed, at t
+export const MARKS = { MOST: 12, BEFORE: 0.6, AFTER: 1.6 };
+export function marksOf(clip) {
+  const best = [...clip.marks].sort((a, b) => b.points - a.points || a.t - b.t).slice(0, MARKS.MOST);
+  return best.map((m) => ({ ...m, best: m === best[0], at: Math.max(0, m.t - m.secs - MARKS.BEFORE) })).sort((a, b) => a.t - b.t);
+}
+export const markAt = (clip, t) => { let on = null; for (const m of clip.marks) if (t >= m.t - m.secs * 0.5 && t <= m.t + MARKS.AFTER) on = m; return on; };
 
 // Playback: play / pause, slow motion, seek. Stops (paused) at the end; play from the end starts over.
 export const SPEEDS = [0.25, 0.5, 1, 2];
@@ -216,9 +229,9 @@ export function photoName(place, trail, date = new Date()) {
   return `${parts.join('-')}-${date.getFullYear()}${p2(date.getMonth() + 1)}${p2(date.getDate())}-${p2(date.getHours())}${p2(date.getMinutes())}${p2(date.getSeconds())}.png`;
 }
 // The caption on a photo: the trail (or the place) big, then the place, the speed and the run clock.
-export function photoCaption({ trail = '', place = '', speed = 0, imperial = false, clock = '' } = {}) {
+export function photoCaption({ trail = '', place = '', speed = 0, imperial = false, clock = '', trick = '' } = {}) {
   const v = Math.round(speed * (imperial ? 2.23694 : 3.6));
-  const line = [trail ? place : '', `${v} ${imperial ? 'mph' : 'km/h'}`, clock].filter(Boolean).join(' · ');
+  const line = [trick, trail ? place : '', `${v} ${imperial ? 'mph' : 'km/h'}`, clock].filter(Boolean).join(' · ');
   return { title: trail || place || 'Dirtline', line };
 }
 // replay clock: 0:07.4

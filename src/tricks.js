@@ -3,17 +3,22 @@
 import { LINE } from './manual.js';
 export const TRICKS = {
   AIR: 1,                                                          // s: a jump this long is worth telling without a trick in it
-  POINTS: { flip: 400, spin: 250, whip: 150, scrub: 120, air: 100 },   // air: a second
+  POINTS: { flip: 400, spin: 250, whip: 150, scrub: 120, tail: 350, bars: 200, sup: 250, noh: 180, air: 100 },   // air: a second
   MANUAL: 1.5, LINE: 0.25,                                         // s: a manual worth telling (its points: air's, a second); each thing before it in one line (src/manual.js) makes it worth this much more
   COMBO: 0.25,                                                     // each further kind of trick in one jump makes all of it worth this much more
   QUALITY: ['sketchy', 'clean', 'perfect'], WORTH: [0.5, 1, 1.5],
   GAP: 1500,                                                       // ms between two tellings
   MAX: 1e7,
 };
+const times = (n) => (n > 1 ? `${n}x ` : '');
 export function describeLanding(ev) {
   const parts = []; if (ev.type === 'manual' || ev.manual) return ['Manual'];
   if (ev.flips) parts.push(`${ev.flips > 1 ? ev.flips + 'x ' : ''}${ev.flipDir > 0 ? 'Frontflip' : 'Backflip'}`);
   if (ev.spins) parts.push(`${ev.spins * 360}`);
+  if (ev.tails) parts.push(`${times(ev.tails)}Tailwhip`);
+  if (ev.bars) parts.push(`${times(ev.bars)}Barspin`);
+  if (ev.sup) parts.push('Superman');
+  if (ev.noh) parts.push('No-hander');
   if (ev.whip) parts.push('Whip');
   if (ev.scrub) parts.push('Scrub');
   return parts;
@@ -25,19 +30,31 @@ export const worthTelling = (ev) => (ev.type === 'manual' || ev.manual ? secs(ev
 export const lineWorth = (link) => 1 + TRICKS.LINE * Math.max(0, Math.min(LINE.MOST, link || 0));
 export function trickPoints(ev) {
   const P = TRICKS.POINTS, n = describeLanding(ev).length; if (ev.type === 'manual' || ev.manual) return Math.round(secs(ev) * P.air * lineWorth(ev.link) / 10) * 10;
-  const raw = (ev.flips || 0) * P.flip + (ev.spins || 0) * P.spin + (ev.whip ? P.whip : 0) + (ev.scrub ? P.scrub : 0) + (ev.airtime || 0) * P.air;
+  const raw = (ev.flips || 0) * P.flip + (ev.spins || 0) * P.spin + (ev.whip ? P.whip : 0) + (ev.scrub ? P.scrub : 0) + (ev.tails || 0) * P.tail + (ev.bars || 0) * P.bars + (ev.sup ? P.sup : 0) + (ev.noh ? P.noh : 0) + (ev.airtime || 0) * P.air;
   return Math.round(raw * (1 + TRICKS.COMBO * Math.max(0, n - 1)) * (TRICKS.WORTH[TRICKS.QUALITY.indexOf(ev.quality)] ?? 1) * lineWorth(ev.link) / 10) * 10;
 }
-// [full spins, flips (front +, back -), whip 1 | scrub 2 | manual 4, tenths of a second in the air (or on one wheel), how it was landed]
-export const packTrick = (ev) => ev.type === 'manual' || ev.manual ? [0, 0, 4, Math.min(200, Math.round(secs(ev) * 10)), 1] : [ev.spins || 0, (ev.flips || 0) * (ev.flipDir > 0 ? 1 : -1) || 0, (ev.whip ? 1 : 0) | (ev.scrub ? 2 : 0), Math.round((ev.airtime || 0) * 10), Math.max(0, TRICKS.QUALITY.indexOf(ev.quality))];
+// [full spins, flips (front +, back -), whip 1 | scrub 2 | manual 4 | barspins 8, 16 | tailwhips 32, 64 | superman 128 | no-hander 256, tenths of a second in the air (or on one wheel), how it was landed]
+export const packTrick = (ev) => ev.type === 'manual' || ev.manual ? [0, 0, 4, Math.min(200, Math.round(secs(ev) * 10)), 1] : [ev.spins || 0, (ev.flips || 0) * (ev.flipDir > 0 ? 1 : -1) || 0, (ev.whip ? 1 : 0) | (ev.scrub ? 2 : 0) | (ev.bars || 0) << 3 | (ev.tails || 0) << 5 | (ev.sup ? 128 : 0) | (ev.noh ? 256 : 0), Math.round((ev.airtime || 0) * 10), Math.max(0, TRICKS.QUALITY.indexOf(ev.quality))];
 // what came in, or null when it is not something a rider can do
-const LIMITS = [[0, 9], [-9, 9], [0, 4], [0, 200], [0, 2]];
+const LIMITS = [[0, 9], [-9, 9], [0, 511], [0, 200], [0, 2]];
 export function unpackTrick(k, link = 0) {
   if (!Array.isArray(k) || k.length !== 5 || !k.every((v, i) => Number.isInteger(v) && v >= LIMITS[i][0] && v <= LIMITS[i][1])) return null;
   const line = Number.isInteger(link) && link > 0 ? { link: Math.min(LINE.MOST, link) } : {}; if (k[2] === 4) { const m = { manual: true, airtime: k[3] / 10, quality: 'clean', ...line }; return !k[0] && !k[1] && worthTelling(m) ? m : null; }
-  const ev = { ...line, spins: k[0], flips: Math.abs(k[1]), flipDir: Math.sign(k[1]), whip: !!(k[2] & 1), scrub: !!(k[2] & 2), airtime: k[3] / 10, quality: TRICKS.QUALITY[k[4]] };
+  if (k[2] & 4) return null;   // (on one wheel and in the air at once)
+  const ev = { ...line, spins: k[0], flips: Math.abs(k[1]), flipDir: Math.sign(k[1]), whip: !!(k[2] & 1), scrub: !!(k[2] & 2), bars: k[2] >> 3 & 3, tails: k[2] >> 5 & 3, sup: !!(k[2] & 128), noh: !!(k[2] & 256), airtime: k[3] / 10, quality: TRICKS.QUALITY[k[4]] };
   return worthTelling(ev) ? ev : null;
 }
+// The trick book (the Rider panel): what there is to do in the air and on one wheel, how, and where it is counted (src/progress.js)
+export const BOOK = [
+  { name: 'Whip', stat: 'whips', points: TRICKS.POINTS.whip, key: 'Hold <kbd>J</kbd> in the air, let go before you land. <kbd>A</kbd> or <kbd>D</kbd> picks the side.', touch: 'Hold <b>TRICK</b> in the air, let go before you land. The pad picks the side.' },
+  { name: 'Barspin', stat: 'barspins', points: TRICKS.POINTS.bars, key: 'Tap <kbd>J</kbd> in the air.', touch: 'Tap <b>TRICK</b> in the air.' },
+  { name: 'Tailwhip', stat: 'tailwhips', points: TRICKS.POINTS.tail, key: 'Hold <kbd>A</kbd> or <kbd>D</kbd> and tap <kbd>J</kbd>.', touch: 'Pad to one side and tap <b>TRICK</b>.' },
+  { name: 'No-hander', stat: 'nohanders', points: TRICKS.POINTS.noh, key: 'Pull <kbd>S</kbd> and hold <kbd>J</kbd>. Hands back before you land.', touch: 'Pad down and hold <b>TRICK</b>. Hands back before you land.' },
+  { name: 'Superman', stat: 'supermans', points: TRICKS.POINTS.sup, key: 'Push <kbd>W</kbd> and hold <kbd>J</kbd>. Feet back before you land.', touch: 'Pad up and hold <b>TRICK</b>. Feet back before you land.' },
+  { name: 'Backflip and frontflip', stat: 'flips', points: TRICKS.POINTS.flip, key: 'Hold <kbd>S</kbd> or <kbd>W</kbd> in the air until you are round.', touch: 'Hold the pad down or up in the air until you are round.' },
+  { name: '360', stat: 'spins', points: TRICKS.POINTS.spin, key: 'Hold <kbd>A</kbd> or <kbd>D</kbd> in the air until you are round.', touch: 'Hold the pad to one side in the air until you are round.' },
+  { name: 'Manual', stat: 'bigManual', secs: true, points: TRICKS.POINTS.air, key: 'On the ground: hold <kbd>J</kbd> and pull <kbd>S</kbd>, then balance.', touch: 'On the ground: hold <b>PUMP</b> and pull the pad down, then balance.' },
+];
 // The session: id -> { name, total, best: { words, points } }. add() returns the row, and whether it just took the lead from someone
 export class TrickSession {
   constructor() { this.rows = new Map(); }

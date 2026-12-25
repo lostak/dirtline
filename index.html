@@ -80,6 +80,7 @@
 <link rel="modulepreload" href="src/slab.js">
 <link rel="modulepreload" href="src/creek.js">
 <link rel="modulepreload" href="src/airpose.js">
+<link rel="modulepreload" href="src/style.js">
 <link rel="modulepreload" href="src/ambience.js">
 <link rel="modulepreload" href="src/buildings.js">
 <link rel="modulepreload" href="src/bridges.js">
@@ -675,7 +676,7 @@ body.lifting.touch #prompt{bottom:calc(22px + var(--sab))}
 #list .card p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;line-height:17px;max-height:34px}
 .trow{height:62px;box-sizing:border-box;overflow:hidden}.trow .mt{flex:none}
 .lb li{height:36px;min-height:0!important;box-sizing:border-box;overflow:hidden}
-#profBody .ach{height:82px;box-sizing:border-box;overflow:hidden}#profBody .ach .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#profBody .ach .nm small{display:inline}
+#profBody .ach{height:82px;box-sizing:border-box;overflow:hidden}#profBody .ach .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#profBody .ach .nm small{display:inline}#profBody .tk{height:auto;min-height:58px}#profBody .tk .nm{white-space:normal}#profBody .tk .nm small{display:block;line-height:1.35;margin-top:2px}
 /* Garage record strip: daily streak + medals */
 :is(#profBody,#dailyBody) .record{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:4px 0 6px}:is(#profBody,#dailyBody) .record>:is(div,button){text-align:left;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.05);border:1px solid var(--line);display:grid;gap:2px;min-width:0}
 :is(#profBody,#dailyBody) .record small{font-size:11.5px;color:var(--dim)}:is(#profBody,#dailyBody) .record b{font:700 18px "Barlow Condensed","Arial Narrow",sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -734,6 +735,8 @@ body.lifting.touch #prompt{bottom:calc(22px + var(--sab))}
 #rpSpd b{font:800 30px/1 "Barlow Condensed","Arial Narrow",Inter,sans-serif;min-width:2ch;text-align:right}
 #rpSpd small{font:700 11px Inter,sans-serif;color:var(--dim);letter-spacing:.08em}
 #rpHint{position:absolute;left:50%;top:calc(80px + var(--sat));transform:translateX(-50%);padding:6px 12px;font-size:12.5px;white-space:nowrap;pointer-events:none}
+#rpSaid{position:absolute;left:50%;top:calc(78px + var(--sat));transform:translateX(-50%);max-width:calc(100vw - 24px);text-align:center;pointer-events:none;font:700 24px/1.1 "Barlow Condensed","Arial Narrow",Inter,sans-serif;text-shadow:0 2px 10px rgba(0,0,0,.6),0 0 2px rgba(0,0,0,.6);opacity:0;transition:opacity .18s}#rpSaid.on{opacity:1}#rpSaid small{display:block;font:600 13px Inter,sans-serif;margin-top:3px}
+#rpMarks{overflow-x:auto;gap:6px;scrollbar-width:none;touch-action:pan-x}#rpMarks::-webkit-scrollbar{display:none}#rpMarks:empty{display:none}#rpMarks button{flex:none;min-height:38px;padding:4px 12px;border-radius:999px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.07);color:inherit;font:600 13px Inter,sans-serif;cursor:pointer;white-space:nowrap}#rpMarks button small{color:var(--dim);font-weight:500;margin-right:6px;font-variant-numeric:tabular-nums}#rpMarks button.best{border-color:var(--acc2)}#rpMarks button.on{background:var(--acc);color:#1a0d04;border-color:transparent}#rpMarks button.on small{color:inherit}
 #rpBar{position:absolute;left:calc(12px + var(--sal));right:calc(12px + var(--sar));bottom:calc(12px + var(--sab));max-width:760px;margin:0 auto;padding:8px 12px;display:grid;gap:6px}
 .rprow{display:flex;align-items:center;gap:10px}
 .rpopts{flex-wrap:wrap;justify-content:space-between;gap:6px 10px}
@@ -743,7 +746,7 @@ body.lifting.touch #prompt{bottom:calc(22px + var(--sab))}
 #rpPlay svg{width:22px;height:22px}
 #rpPlay.playing .ip,#rpPlay:not(.playing) .ipz{display:none}
 #rpShot{gap:6px}
-#replay.shooting #rpTop,#replay.shooting #rpBar{display:none}
+#replay.shooting #rpTop,#replay.shooting #rpBar,#replay.shooting #rpSaid{display:none}
 #shot{position:absolute;left:50%;top:calc(50% + (var(--sat) - var(--sab)) / 2);transform:translate(-50%,-50%);width:min(760px,calc(100vw - 24px - var(--sal) - var(--sar)));max-height:calc(100% - var(--sat) - var(--sab) - 24px);display:flex;flex-direction:column;gap:10px;padding:12px;z-index:2}
 #shot .shotimg{min-height:0;display:grid;place-items:center}
 #shot img{display:block;max-width:100%;max-height:calc(100vh - var(--sat) - var(--sab) - 110px);border-radius:10px;box-shadow:0 8px 30px rgba(0,0,0,.45)}
@@ -927,9 +930,9 @@ body.portal { -webkit-user-select: none; user-select: none; }
 </div>
 
 <div id="touch" class="hide">
-  <div id="stick"><div id="knob"></div><span class="lbl" style="top:8px;left:50%;transform:translateX(-50%)">PEDAL</span><span class="lbl" id="padLow" style="bottom:8px;left:50%;transform:translateX(-50%)">BRAKE</span></div>
+  <div id="stick"><div id="knob"></div><span class="lbl" id="padHigh" style="top:8px;left:50%;transform:translateX(-50%)">PEDAL</span><span class="lbl" id="padLow" style="bottom:8px;left:50%;transform:translateX(-50%)">BRAKE</span></div>
   <button class="tbtn" id="bHop">HOP</button>
-  <button class="tbtn" id="bTrick" title="Pump on the ground, whip in the air">PUMP<br><small>WHIP</small></button>
+  <button class="tbtn" id="bTrick" title="Pump on the ground, tricks in the air">PUMP<br><small>TRICK</small></button>
   <button class="tbtn" id="bBrake">BRAKE</button>
   <button class="tbtn" id="bTuck">TUCK</button>
 </div>
@@ -937,7 +940,9 @@ body.portal { -webkit-user-select: none; user-select: none; }
 <div id="replay" class="hide">
   <div id="rpTop" class="glass"><div class="rpl"><small id="rpKind">Replay</small><b id="rpLabel">Last 30 seconds</b></div><div id="rpSpd" class="num"><b id="rpSpeed">0</b><small id="rpUnit">KM/H</small></div><button class="icon-btn" id="rpClose" title="Back to riding (Esc)" aria-label="Close the replay">✕</button></div>
   <div id="rpHint" class="glass hide">Drag to look around · scroll or pinch to zoom</div>
+  <div id="rpSaid" aria-live="polite"></div>
   <div id="rpBar" class="glass">
+    <div class="rprow" id="rpMarks" aria-label="Your tricks"></div>
     <div class="rprow"><button class="icon-btn" id="rpPlay" title="Play / pause (Space)" aria-label="Pause"><svg class="ip" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></svg><svg class="ipz" viewBox="0 0 24 24"><path d="M7 5h4v14H7zM13 5h4v14h-4z" fill="currentColor"/></svg></button><input type="range" id="rpSeek" min="0" max="1" step="0.001" value="0" aria-label="Replay position"><span id="rpTime" class="num">0:00.0 / 0:00.0</span></div>
     <div class="rprow rpopts"><div class="seg" id="rpRate" aria-label="Playback speed"><button data-v="0.25">¼×</button><button data-v="0.5">½×</button><button data-v="1" class="on">1×</button><button data-v="2">2×</button></div><div class="seg" id="rpCam" aria-label="Camera"><button data-v="auto" class="on">Auto</button><button data-v="chase">Chase</button><button data-v="side">Side</button><button data-v="trailside">Trail</button><button data-v="drone">Drone</button><button data-v="free">Free</button></div><button class="btn go sm" id="rpShot" title="Take a photo (F)"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Photo</button></div>
   </div>
@@ -978,7 +983,7 @@ body.portal { -webkit-user-select: none; user-select: none; }
   <header><h2>Rider</h2><span class="hbtns"><button class="btn sm" id="profPage" type="button">Profile</button><button class="btn sm" id="profGarage" type="button">3D garage</button><button class="icon-btn" data-close aria-label="Close">✕</button></span></header>
   <div id="profLevel" class="proflevel"></div>
   <div id="profAcct" class="acct hide"></div>
-  <div class="tabs" id="profTabs"><button class="on" data-k="ach">Achievements</button><button data-k="gear">Garage</button><button data-k="stats">Stats</button></div>
+  <div class="tabs" id="profTabs"><button class="on" data-k="ach">Achievements</button><button data-k="tricks">Tricks</button><button data-k="gear">Garage</button><button data-k="stats">Stats</button></div>
   <div class="body" id="profBody"></div>
   <div id="profHint" class="glass"></div>
 </aside>

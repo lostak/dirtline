@@ -3,7 +3,7 @@
 // ground and the director repeats the same shot for the same moment, photo names and captions read right.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Recorder, Clip, Player, FIELDS, SPEEDS, CAMS, camAt, shotAt, SHOT_LEN, photoScale, photoName, photoCaption, fmtClock } from '../src/replay.js';
+import { Recorder, Clip, MARKS, marksOf, markAt, Player, FIELDS, SPEEDS, CAMS, camAt, shotAt, SHOT_LEN, photoScale, photoName, photoCaption, fmtClock } from '../src/replay.js';
 
 const close = (a, b, eps = 1e-4, msg = '') => assert.ok(Math.abs(a - b) <= eps, `${msg} ${a} vs ${b}`);
 // a bike rolling north (-z) at v m/s, starting at z0
@@ -174,4 +174,17 @@ test('photos: size, file name and caption', () => {
   assert.deepEqual(photoCaption({ trail: 'A-Line', place: 'Whistler', speed: 12.5, clock: '1:02.3' }), { title: 'A-Line', line: 'Whistler · 45 km/h · 1:02.3' });
   assert.deepEqual(photoCaption({ place: 'Whistler', speed: 12.5, imperial: true }), { title: 'Whistler', line: '28 mph' });
   assert.equal(fmtClock(0), '0:00.0'); assert.equal(fmtClock(7.46), '0:07.4'); assert.equal(fmtClock(61.99), '1:01.9'); assert.equal(fmtClock(600), '10:00.0');
+});
+
+test('tricks are marked where they were landed, in the last 30 seconds as in a whole run, the best one starred', () => {
+  const r = new Recorder({ hz: 30, keep: 20 }), at = {}; let x = 0;
+  for (let i = 1; i <= 30 * 60; i++) { r.tick(1 / 30, { x: (x += 0.2) }); const t = i / 30; if (t % 5 === 0) { at[t] = x; r.note(1, `trick ${t}`, t === 45 ? 900 : t); } }
+  assert.ok(r.marks.length <= 6, `it forgets with the recording: ${r.marks.length}`);
+  const c = r.clip(r.t - 17, r.t); assert.deepEqual(c.marks.map((m) => m.words), ['trick 45', 'trick 50', 'trick 55', 'trick 60']);
+  for (const m of c.marks) close(c.sample(m.t).x, at[+m.words.slice(6)], 0.02);
+  const list = marksOf(c); assert.deepEqual(list.map((m) => m.best), [true, false, false, false]); close(list[1].at, list[1].t - 1 - MARKS.BEFORE, 1e-9);
+  assert.equal(markAt(c, list[1].t - 0.2).words, 'trick 50'); assert.equal(markAt(c, list[1].t + 1).words, 'trick 50'); assert.equal(markAt(c, list[1].t + 3), null);
+  assert.equal(r.clip(r.t - 15.5, r.t).marks.length, 3, 'one that began before the clip does is left out');
+  for (let k = 0; k < 40; k++) r.note(0.01, 'x', 1000 + k); assert.equal(marksOf(r.clip()).length, MARKS.MOST); r.reset(); assert.equal(r.marks.length, 0);
+  assert.equal(photoCaption({ trail: 'A-Line', place: 'Whistler', speed: 10, trick: 'Tailwhip' }).line, 'Tailwhip · Whistler · 36 km/h');
 });

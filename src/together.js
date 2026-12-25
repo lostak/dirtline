@@ -15,6 +15,7 @@ import { buildRider, disposeRider, poseRider, jointsOf, poseFallen } from './mod
 import { Fall } from './fall.js';
 import { hang, HANG } from './lifts.js';
 import { Airborne } from './airpose.js';
+import { StyleView, packStyle } from './style.js';
 import { Legs, Pedalling, FootDown, lookIn } from './legs.js';
 import { aside, rollTo, ELBOW } from './elbow.js';
 import { Kits } from './kits.js';
@@ -153,7 +154,7 @@ export class Together {
     if (now - this.placeT > 2000) { this.placeT = now; crew.place(g.lat, g.lon).catch(() => {}); }
     const run = ride.run && ride.run.state === 'running' ? ride.run : null, solo = !(ride.run && ride.run.race), race = run ? this.raceMe(run) : null;
     crew.tick({ lat: g.lat, lon: g.lon, y: bike.p.y, yaw: bike.yaw, speed: ride.still ? 0 : bike.speed, pitch: bike.pitch, lean: bike.lean, crashed: bike.crashed > 0, air: !bike.grounded, lift: !!ride.lift, run: !!run, race, crouch: Math.max(bike.charge || 0, bike.grounded ? 0 : 0.25),
-      steer: bike.steer, susp: bike.susp, spin: bike.crashSpin, fwd: this.h.fwdLean ? this.h.fwdLean() : 0, skid: bike.skid, up: bike.up });
+      steer: bike.steer, susp: bike.susp, spin: bike.crashSpin, fwd: this.h.fwdLean ? this.h.fwdLean() : 0, skid: bike.skid, up: bike.up, style: packStyle(bike.sty) });
     // remote riders, nearest first
     const rs = crew.riders(now).map((r) => { const l = fr.toLocal(r.s.lat, r.s.lon); return { ...r, x: l.x, z: l.z, d: Math.hypot(l.x - bike.p.x, l.z - bike.p.z) }; }).sort((a, b) => a.d - b.d);
     this.local = rs;
@@ -169,7 +170,7 @@ export class Together {
       if (!m || m.userData.look !== look) {
         if (m) { this.h.scene.remove(m); disposeRider(m); }
         m = buildRider(this.h.look(r));
-        m.userData.look = look; m.userData.spin = { wheel: 0, legs: new Legs(), eye: new Pedalling(), fly: new Airborne(), sign: new Gesture() };
+        m.userData.look = look; m.userData.spin = { wheel: 0, legs: new Legs(), eye: new Pedalling(), fly: new Airborne(), sign: new Gesture(), style: new StyleView() };
         this.h.scene.add(m); this.models.set(r.id, m);
       }
       const s = r.s, world = this.h.getWorld();
@@ -191,7 +192,7 @@ export class Together {
       sp.wheel += (s.speed / 0.36) * dt;
       const pedal = sp.eye.see(dt, s.speed, s.pitch || 0, !s.air && !s.lift), crank = sp.legs.step(dt, { pedal, speed: s.speed, lean: s.lean || 0, grounded: !s.air, crashed: !!s.crashed }), fly = sp.fly.step(dt, !!s.air && !s.lift && !s.crashed, s.pitch || 0, s.lean || 0);
       sp.foot ||= new FootDown(); if (s.lift || !world) sp.foot = new FootDown(); else sp.foot.step(dt, { speed: s.speed, pedal, grounded: !s.air, crashed: !!s.crashed }, { x: r.x, y: m.position.y, z: r.z, yaw: s.yaw }, (x, z) => world.top(x, z));
-      poseRider(m, { foot: sp.foot, wheel: sp.wheel, crank, crouch: s.crouch, steer: s.steer, susp: s.susp, crashed: s.crashed, spin: s.spin, fwdLean: s.fwd, wind: s.speed, lean: s.crashed ? 0 : s.lean || 0, look: s.air || s.crashed ? 0 : lookIn(s.speed, s.lean || 0), air: fly.k, airRef: fly.ref, airRoll: fly.roll, up: s.air ? 0 : s.up, sign: sp.sign.step(dt, s.crashed || s.air || s.up > 0.1).pose });
+      poseRider(m, { foot: sp.foot, wheel: sp.wheel, crank, crouch: s.crouch, steer: s.steer, susp: s.susp, crashed: s.crashed, spin: s.spin, fwdLean: s.fwd, wind: s.speed, lean: s.crashed ? 0 : s.lean || 0, look: s.air || s.crashed ? 0 : lookIn(s.speed, s.lean || 0), air: fly.k, airRef: fly.ref, airRoll: fly.roll, up: s.air ? 0 : s.up, sign: sp.sign.step(dt, s.crashed || s.air || s.up > 0.1).pose, style: sp.style.step(dt, s.crashed ? 0 : s.style) });
       if (u.fall) { u.fall.step(world, dt); poseFallen(m, u.fall.p, u.fall.o, u.fall.t, sp.wheel); if (this.h.thuds) this.h.thuds(u.fall, Math.max(0, 1 - r.d / 60)); }
       u.posed = true; if (!s.lift && !s.crashed) getDirty(u.grime.value, s.air ? 0 : s.speed * dt, {}, WET[0], WET[3]);
       if (WET[3] > 0 || u.grime.value[3] > 0) { if (s.crashed && !u.fellSnow) fallDirty(u.grime.value, WET[0], WET[3]); u.fellSnow = !!s.crashed; getSnowy(u.grime.value, dt, { speed: s.speed }, WET[3], WET[1]); }

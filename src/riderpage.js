@@ -78,6 +78,7 @@ export function profileModel(card, who = {}, imperial = false) {
       ['Flips', n0(st.flips)],
       ['360s', n0(st.spins)],
       ['Whips', n0(st.whips)],
+      ['Barspins', n0(st.barspins)], ['Tailwhips', n0(st.tailwhips)], ['No-handers', n0(st.nohanders)], ['Supermans', n0(st.supermans)],
       ['Perfect landings', n0(st.perfects)],
       ['Personal bests', n0(st.bests)],
       ['Daily trails', n0(st.daily)],

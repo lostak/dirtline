@@ -152,6 +152,10 @@ try {
   await B.page.waitForFunction(() => { const t = window.__dirtline.together, id = [...t.crew.peers.keys()][0], s = t.said.get(id); return s && s.text === 'Backflip + Whip +840'; }, null, { timeout: 10000 });
   assert.deepEqual(await B.page.evaluate(() => window.__dirtline.together.crew.trickBoard().map((r) => [r.you, r.total, r.best.words])), [[false, 840, 'Backflip + Whip']]);
   console.log('a trick reached B, with its points');
+  // and B sees one happen: A (whose own ride is held still here) stretched out behind the bike on B's screen, and back on it afterwards
+  const sup = (v) => A.page.evaluate((v) => { window.__dirtline.bike.sty.sup = v; }, v); await sup(1);
+  const supOnB = (f) => B.page.waitForFunction(f, null, { timeout: 15000, polling: 'raf' }); await supOnB(() => [...window.__dirtline.together.models.values()].some((m) => m.userData.spin.style.y.sup > 0.6)); await sup(0); await supOnB(() => [...window.__dirtline.together.models.values()].every((m) => m.userData.spin.style.y.sup < 0.05));
+  console.log('B saw a superman');
   // a game of B-I-K-E: A calls it from the panel, B taps Join, A lands a trick, B matches it; then A's next one gets B a letter
   const bikeOf = (P, f) => P.page.waitForFunction(f, null, { timeout: 40000, polling: 200 }), land = (P, o) => P.page.evaluate((o) => { window.__dirtline.together.landed({ flips: 0, flipDir: 0, spins: 0, whip: false, scrub: false, airtime: 1.2, quality: 'clean', ...o }); }, o);
   await A.page.waitForFunction(() => { const c = window.__dirtline.together.crew; return [...c.peers.values()].some((p) => c.together(p)); }, null, { timeout: 10000 });
