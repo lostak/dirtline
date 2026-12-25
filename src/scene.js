@@ -242,7 +242,7 @@ export function createScene(canvas, { antialias = true } = {}) {
     renderer.setRenderTarget(target);
     if (!farRoot || !farRoot.visible || !farRoot.children.length) { renderer.render(scene, camera); return false; }
     if (farRoot.parent !== farScene) farScene.add(farRoot);
-    camera.updateMatrixWorld();
+    camera.updateMatrixWorld(); if (farRoot.userData.aim) farRoot.userData.aim(camera);
     farCam.matrixWorld.copy(camera.matrixWorld); farCam.matrixWorldInverse.copy(camera.matrixWorldInverse);
     if (farCam.fov !== camera.fov || farCam.aspect !== camera.aspect || farCam.zoom !== camera.zoom || farCam.view !== camera.view) {
       farCam.fov = camera.fov; farCam.aspect = camera.aspect; farCam.zoom = camera.zoom; farCam.view = camera.view; farCam.updateProjectionMatrix();

@@ -8,6 +8,7 @@ import { buildingMesh, facadeGeometry, mesh, piece } from '../src/buildings.js';
 import { dress, chimneyAt } from '../src/house-dress.js';
 import { PLACES, placeAt, houseStyle } from '../src/house-style.js';
 import { COAT, BAY, paintBays } from '../src/facade-paint.js';
+import { PLAN, bayOf } from '../src/facade-plan.js';
 
 const ALPS = placeAt(46, 10), EAST = placeAt(44, -72), SOUTH = placeAt(-45, 168), HILLS = placeAt(51, 8);
 const box = (id, w = 12, d = 8, h = 5.7) => ({ outer: [[0, 0], [w, 0], [w, d], [0, d]], holes: [], h, known: false, colour: null, id });
@@ -24,7 +25,7 @@ test('which window is the odd one: the same worked out in a phone\'s short numbe
 test('a box hangs right under the window that is painted there, as wide as it, and never in front of the glass', () => {
   const N = 256, bays = paintBays(N), at = (l, x, y) => { const i = Math.floor((x / BAY.W + 0.5) * N), j = Math.floor(y / BAY.H * N), o = (l * N * N + j * N + i) * 4; return [bays[o + 1], bays[o + 3]]; }; let seen = new Set();
   for (const p of PLACES) for (const b of many(p, 60)) for (const s of sillsOf(b)) {
-    const S = b.style, kind = s.j === 0 ? S.ground : oddOne(S.seed, s.c, s.j) < 0.24 ? S.other : S.upper, w = b.bays(s.i), y = (s.y - b.base - s.j * S.floor) / S.floor * BAY.H, half = s.half * w.k * BAY.W; seen.add(kind);
+    const S = b.style, what = bayOf(b.plans[s.i], S.seed, s.i === b.face ? Math.floor(S.seed / 251 * b.bays(s.i).n) : 255, s.c, s.j, S.ground < BAY.GARAGE), kind = s.j === 0 ? S.ground : what ? S.other : S.upper, w = b.bays(s.i), y = (s.y - b.base - s.j * S.floor) / S.floor * BAY.H, half = s.half * w.k * BAY.W; seen.add(kind); assert.ok(what <= PLAN.OTHER, 'no flowers under a stairwell, a balcony door or on bare wall');
     assert.ok(at(kind, 0, y - 0.03)[0] < 128, 'no glass at its top'); const mid = kind === BAY.PAIR ? 0.5 : 0; assert.ok(at(kind, mid, y + 0.32)[0] > 100 || at(kind, mid + 0.1, y + 0.32)[0] > 100, `kind ${kind}: the glass begins just over it`);
     let wide = 0; for (let x = 0; x < 1.45; x += 0.01) if (at(kind, x, y + 0.36)[0] > 100) wide = x; assert.ok(half > wide - 0.12 && half < wide + 0.35, `kind ${kind}: half ${half.toFixed(2)}, glass to ${wide.toFixed(2)}`);
   }

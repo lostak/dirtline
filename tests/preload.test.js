@@ -30,3 +30,8 @@ test('every statically imported module is preloaded, and nothing else', () => {
   assert.equal(pre[0], 'vendor/three.module.min.js', 'the biggest file starts first');
   assert.equal(new Set(pre).size, pre.length, 'no duplicates');
 });
+
+test('the browser is told to remember all the files it loads: the update check goes by that list (250 is what it keeps by itself)', () => {
+  const html = readFileSync(resolve(ROOT, 'index.html'), 'utf8'), n = Number((html.match(/setResourceTimingBufferSize\((\d+)\)/) || [])[1]), files = (html.match(/rel="modulepreload"/g) || []).length;
+  assert.ok(n >= files + 1000, `${n} for ${files} files and the land's tiles`); assert.ok(html.indexOf('setResourceTimingBufferSize') < html.indexOf('src="src/main.js"'));
+});

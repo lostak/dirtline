@@ -64,3 +64,9 @@ test('bloom: only what is brighter than its surroundings spreads, softly, and a 
   // (all its pictures together: how many of the frame's pixels are filled)
   let fill = 0; for (let i = 0; i < BLOOM.LEVELS; i++) fill += 1 / (BLOOM.FIRST * 2 ** i) ** 2 * (i < BLOOM.LEVELS - 1 ? 2 : 1); assert.ok(fill < 0.17, `${fill}`);
 });
+
+test('the weather may close in while the air is still being worked out, and open again: no harm, and the colours come', () => {
+  const S = new Skies(), clear = { ...LIGHTS.day, dir: [0.4, 0.7, 0.5] }, grey = { ...LIGHTS.overcast, dir: [0.4, 0.7, 0.5] }, c = [0.5, 0.6, 0.7]; assert.ok(clear.air && !grey.air); let t = 0; const now = () => (t += 1);
+  S.set(clear, c, c, c); S.tick(0.016, 0, now); assert.ok(S.job, 'at work'); S.set(grey, c, c, c); for (let i = 0; i < 20000 && S.job; i++) S.tick(0.016, 0, now); assert.equal(S.job, null); assert.equal(S.fit, null, 'a grey sky keeps its own colours');
+  S.set(clear, c, c, c); for (let i = 0; i < 20000 && S.done !== S.key(); i++) S.tick(0.016, 0, now); assert.equal(S.done, S.key()); assert.ok(S.fit && S.fit.every(Number.isFinite));
+});

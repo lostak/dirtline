@@ -14,7 +14,8 @@ import { HouseDress } from './house-dress.js';
 import { houseStyle, placeAt, lot, HUT, HALL } from './house-style.js';
 import { offsetRing } from './outline.js';
 export { offsetRing };
-import { Boards } from './shopfront.js';
+import { Boards, firstDeck } from './shopfront.js';
+import { PLAN, PLANS, planFor } from './facade-plan.js';
 import { streetOf, faces as towards } from './doorway.js';
 
 export const BUILDING = {
@@ -167,14 +168,14 @@ export function wingsOf(r) {
 //   acc  the second colour (shutters, doors), and how light the frames are
 //   fac  metres along the wall from its middle, metres up from the house's floor, windows a metre, a storey's height (negative: a gable's top)
 //   sty  coat; windows upstairs, the odd ones among them, and downstairs
-//   win  which bay is the door (255: none), its kind, the house's lot, how many bays there are (0: a roof, a blank wall)
+//   win  which bay is the door (255: none), its kind and 16 times the wall's plan (src/facade-plan.js), the house's lot, how many bays there are (0: a roof, a blank wall)
 export const mesh = () => ({ pos: [], col: [], acc: [], fac: [], sty: [], win: [] });
 const TONE = new Map(), C0 = new THREE.Color();
 const tone = (hex) => { let t = TONE.get(hex); if (!t) { C0.set(hex[0] === '~' ? hex.slice(1) : hex); const l = C0.r * 0.3 + C0.g * 0.59 + C0.b * 0.11, k = hex[0] === '#' ? 1 : 0.34; t = [C0.r, C0.g, C0.b].map((v) => Math.round(Math.sqrt(Math.max(0.012, Math.min(0.75, l + (v - l) * k) * (k < 1 ? 0.8 : 1))) * 255)); TONE.set(hex, t); } return t; };   // (~: a colour from the map; "red" is no paint)
 // one flat piece: P [[x, y, z] ...] in triangles, F [along, up] for each corner; look: { colour, coat, k, floor, storeys, door, garage, n, row }
-export function piece(M, S, P, F, { colour, coat, accent = S.accent, k = 0, floor = 2.8, storeys = 0, door = 255, kind = S.door, n = 0, upper = S.upper, other = S.other, ground = S.ground }) {
+export function piece(M, S, P, F, { colour, coat, accent = S.accent, k = 0, floor = 2.8, storeys = 0, door = 255, kind = S.door, n = 0, upper = S.upper, other = S.other, ground = S.ground, plan = PLAN.NONE }) {
   const c = tone(colour), a = tone(accent), f = Math.round(S.frame * 255);
-  for (let i = 0; i < P.length; i++) { M.pos.push(P[i][0], P[i][1], P[i][2]); M.col.push(c[0], c[1], c[2], storeys); M.acc.push(a[0], a[1], a[2], f); M.fac.push(F[i][0], F[i][1], k, floor); M.sty.push(coat, upper, other, ground); M.win.push(door, kind, S.seed, n); }
+  for (let i = 0; i < P.length; i++) { M.pos.push(P[i][0], P[i][1], P[i][2]); M.col.push(c[0], c[1], c[2], storeys); M.acc.push(a[0], a[1], a[2], f); M.fac.push(F[i][0], F[i][1], k, floor); M.sty.push(coat, upper, other, ground); M.win.push(door, kind + 16 * plan, S.seed, n); }
 }
 // how a wall L metres long is shared out among its windows: { n, k (of them a metre) }
 export function baysOf(L, hut = false) { const [lo, hi] = BUILDING.BAY, w = L - 2 * BUILDING.EDGE; if (w < 1.7) return { n: 0, k: 0 }; const n = hut ? 1 : Math.max(1, Math.round(w / 3.1)); return { n, k: 1 / Math.max(lo, Math.min(hi, w / n)) }; }
@@ -198,9 +199,11 @@ export function buildingMesh(b, base, M, place = placeAt(50, -120), low = null) 
   // the door: in a wall wide enough, the freest of the ground, towards the house's road, then the longest
   const len = r.map((p, i) => Math.hypot(r[(i + 1) % n][0] - p[0], r[(i + 1) % n][1] - p[1])); let front = -1, best = Infinity; for (let i = 0; i < n; i++) { if (len[i] < 2.4) continue; const up = G ? (G[i] + G[(i + 1) % n]) / 2 - base : 0, v = up * 3 - Math.min(len[i], 12) * 0.25 - towards(b.street, r[i], r[(i + 1) % n], up); if (v < best) { best = v; front = i; } }
   if (b.trades) front = b.wall; const shops = new Map(); for (const t of b.trades || []) if (t.kind !== 'inn') shops.set(t.i, t.kind === 'food' && shops.get(t.i) !== BAY.SHOP ? BAY.CAFE : BAY.SHOP);   // (its guests come in where its name is)
+  const deck = front >= 0 && firstDeck({ id: b.id, outer: b.outer, trades: b.trades, wall: b.wall, base, top, style: S, roof: kind, wings: kind === 'gable' || kind === 'hip' ? wings : null, front: [r[front], r[(front + 1) % n]] }) === 1;
+  b.plans = r.map((_, i) => (S.hut || b.church ? PLAN.NONE : planFor(S.seed, i, baysOf(len[i]).n, i === front, deck && i === front)));
   for (let i = 0; i < n; i++) {
     const [ax, az] = r[i], [bx, bz] = r[(i + 1) % n], L = len[i], hl = L / 2; if (L < 0.01) continue; const w = baysOf(L, S.hut), at = i === front && w.n ? Math.floor((S.seed / 251) * w.n) : 255;
-    const look = { k: w.k, n: w.n, floor: S.floor, storeys: S.storeys, door: at, ...(shops.has(i) ? { ground: shops.get(i), kind: shops.get(i) } : null) }, wall = (y0, y1, o) => { const [p, q] = ends(ax, az, bx, bz).map((y) => Math.min(y, y1 ?? y)); piece(M, S, [[ax, base + y0, az], [bx, base + y0, bz], [bx, base + q, bz], [ax, base + y0, az], [bx, base + q, bz], [ax, base + p, az]], [[-hl, y0], [hl, y0], [hl, q], [-hl, y0], [hl, q], [-hl, p]], { ...look, ...o }); };
+    const look = { k: w.k, n: w.n, floor: S.floor, storeys: S.storeys, door: at, plan: b.plans[i], ...(shops.has(i) ? { ground: shops.get(i), kind: shops.get(i) } : null) }, wall = (y0, y1, o) => { const [p, q] = ends(ax, az, bx, bz).map((y) => Math.min(y, y1 ?? y)); piece(M, S, [[ax, base + y0, az], [bx, base + y0, bz], [bx, base + q, bz], [ax, base + y0, az], [bx, base + q, bz], [ax, base + p, az]], [[-hl, y0], [hl, y0], [hl, q], [-hl, y0], [hl, q], [-hl, p]], { ...look, ...o }); };
     // a garage beside the door, where the wall has room for one
     if (at < 255 && S.garage && w.n > 1) wall(-BUILDING.SINK, S.floor, { colour: S.base ? S.base[1] : S.colour, coat: S.base ? S.base[0] : S.coat, ground: BAY.GARAGE });
     else wall(-BUILDING.SINK, S.base ? S.floor : undefined, { colour: S.base ? S.base[1] : S.colour, coat: S.base ? S.base[0] : S.coat });
@@ -257,14 +260,14 @@ const faces = (p) => (p[5] - p[2]) * (p[6] - p[0]) - (p[3] - p[0]) * (p[8] - p[2
 
 // ---------- the paint (src/facade-paint.js), asked for once there is a house to wear it ----------
 const layers = (N, n, format, px) => { const t = new THREE.DataArrayTexture(px, N, N, n); t.format = format; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.colorSpace = THREE.NoColorSpace; t.unpackAlignment = 1; t.needsUpdate = true; return t; };
-export const FACADE_U = { coats: { value: layers(1, COAT.COUNT, THREE.RGFormat, new Uint8Array(COAT.COUNT * 2).map((_, i) => (i & 1 ? 0 : 128))) }, bays: { value: layers(1, BAY.COUNT, THREE.RGBAFormat, new Uint8Array(BAY.COUNT * 4).map((_, i) => (i & 3 ? 0 : 128))) } };
+export const FACADE_U = { coats: { value: layers(1, COAT.COUNT, THREE.RGFormat, new Uint8Array(COAT.COUNT * 2).map((_, i) => (i & 1 ? 0 : 128))) }, bays: { value: layers(1, BAY.COUNT + 1, THREE.RGBAFormat, new Uint8Array(BAY.COUNT * 4 + 4).map((_, i) => (i & 3 || i >> 2 === BAY.COUNT ? 0 : 128))) } };
 let asked = false;
 // up(fn): when to hand a texture over (one a frame: src/world.js)
 export function growFacades(loader, up = (fn) => fn()) {
   if (asked) return; asked = true;
   loader.request({ kind: 'facades', urgent: true }).then((r) => {
     if (!r.ok) { asked = false; return; } const put = (u, t) => up(() => { u.value.dispose(); u.value = t; });
-    put(FACADE_U.coats, layers(COAT.N, COAT.COUNT, THREE.RGFormat, r.coats)); put(FACADE_U.bays, layers(BAY.N, BAY.COUNT, THREE.RGBAFormat, r.bays));
+    put(FACADE_U.coats, layers(COAT.N, COAT.COUNT, THREE.RGFormat, r.coats)); put(FACADE_U.bays, layers(BAY.N, BAY.COUNT + 1, THREE.RGBAFormat, r.bays));
   });
 }
 
@@ -300,13 +303,20 @@ export function facadeMaterial() {
       if (vSty.x > ${COAT.FLOWERS - 0.5}) wall = mix(wall, vec3(0.62, 0.66, 0.72), wetP.w * smoothstep(0.3, 0.55, coat.r + 0.12));   // (it lies on the leaves instead)
       if (vWin.w > 0.5 || vCol.a > 0.5) {
         float fh = abs(vFac.w); vec2 q = vec2(vFac.x * vFac.z + vWin.w * 0.5, vFac.y / fh), cell = floor(q);
+        // which window: the wall's plan says (src/facade-plan.js bayOf)
+        float plan = floor(vWin.y / 16.0), role = 0.0, c0 = cell.x - (vWin.x > 254.0 ? 0.0 : vWin.x), own = 1.0 - step(0.5, abs(cell.x - vWin.x));
+        if (plan < ${PLANS.length}.0 && cell.y > -0.5 && (cell.y > 0.5 || vSty.w < ${BAY.GARAGE}.0)) {
+          float x = mod((mod(vWin.z + 0.5, 2.0) > 1.0 ? -c0 : c0) + ${PLAN.DOOR}.5, ${PLAN.W}.0), y = cell.y < ${PLAN.H - 0.5} ? cell.y : ${PLAN.H - 2}.0 + mod(cell.y + 0.5, 2.0);
+          role = floor(texelFetch(bayMap, ivec3(int(x), int(plan * ${PLAN.H}.0 + y + 0.01), ${BAY.COUNT}), 0).r * 255.0 + 0.5);
+          if (role == ${PLAN.STAIR}.0 && !(cell.y < 0.5 && own > 0.5)) { q.y -= ${PLAN.HALF}; cell.y = floor(q.y); }   // (on the landing)
+        }
         // a window, told apart from the same one on another house, the same on every phone: whole numbers all the way (as src/house-trim.js oddOne has it)
         #define M251(v) floor(mod((v) + 0.5, 251.0))
         float h1 = M251(vWin.z + cell.x * 37.0 + cell.y * 101.0 + 2510.0), h2 = M251(h1 * h1 + cell.x * 11.0 + cell.y * 5.0 + 527.0), rnd = (h2 + 0.5) / 251.0, odd = (M251(h2 * h2 + h1 * 29.0) + 0.5) / 251.0;
-        float down = 1.0 - step(0.5, cell.y), door = down * (1.0 - step(0.5, abs(cell.x - vWin.x))), kind = mix(odd < 0.24 ? vSty.z : vSty.y, vSty.w, down); kind = mix(kind, vWin.y, door);
+        float down = 1.0 - step(0.5, cell.y), door = down * (1.0 - step(0.5, abs(cell.x - vWin.x))), kind = role == ${PLAN.STAIR}.0 ? ${BAY.SMALL}.0 : role == ${PLAN.FRENCH}.0 ? ${BAY.FRENCH}.0 : down > 0.5 ? vSty.w : role == ${PLAN.OTHER}.0 ? vSty.z : vSty.y; kind = mix(kind, mod(vWin.y, 16.0), door);
         vec4 b = texture(bayMap, vec3(q, floor(kind + 0.5)));
         if (q.y - cell.y > 1.0 - clamp(fwidth(q.y), 0.006, 0.3)) b = vec4(0.5, 0.0, 0.0, 0.0);   // (no sill of the next one up: the picture repeats)
-        float in1 = step(0.0, q.x) * step(q.x, vWin.w) * step(0.0, q.y) * step(q.y, vCol.a); b = mix(vec4(0.5, 0.0, 0.0, 0.0), b, in1);
+        float in1 = step(0.0, q.x) * step(q.x, vWin.w) * step(0.0, q.y) * step(q.y, vCol.a) * (role == ${PLAN.BLANK}.0 && door < 0.5 ? 0.0 : 1.0); b = mix(vec4(0.5, 0.0, 0.0, 0.0), b, in1);
         vec3 frame = mix(vec3(0.055, 0.035, 0.022), vec3(0.78, 0.76, 0.71), vAcc.a), pane = vec3(0.1, 0.115, 0.13); bGlass = b.g * b.a; bOdd = vec2(rnd, odd) - 0.5;
         float far = length(vViewPosition), lit = 0.0, shop = in1 * (step(abs(kind - ${BAY.SHOP}.0), 0.2) + step(abs(kind - ${BAY.CAFE}.0), 0.2)); vec3 goods = vAcc.rgb;
         if (bGlass > 0.02 && far < ${ROOM.FAR.toFixed(1)}) {
@@ -346,7 +356,7 @@ export function facadeMaterial() {
       }
       #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'dl-facade-9';
+  m.customProgramCacheKey = () => 'dl-facade-10';
   return wettenAs(m, 'roof');   // rain: darker walls, roofs shine
 }
 // M as a geometry: small numbers in bytes, and a wall's or a roof's two triangles share the two corners they have in common. (A village

@@ -5,6 +5,7 @@ import { Terrain } from './terrain.js';
 import { buildGrid, buildAdaptive } from './grid.js';
 const gridCaches = new Map();   // per tile: heights + RTIN error map, reused while the rider moves
 import { decodePng } from './png.js';
+import { clipPicture } from './clipmap.js';
 import { loadHeights } from './heights.js';
 import { paintFun } from './funmaps.js';
 import { findSpires } from './spires.js';
@@ -117,6 +118,8 @@ self.onmessage = async (e) => {
         g = buildAdaptive(m.frame, st, m.z, m.tx, m.ty, m.seg, m.drop || 0, { ...m.lod, cache });
       } else g = buildGrid(m.frame, st, m.z, m.tx, m.ty, m.seg, m.drop || 0);
       self.postMessage({ id: m.id, ok: true, ...g }, [g.pos.buffer, g.nor.buffer, g.uv.buffer, g.idx.buffer]);
+    } else if (m.kind === 'clip') {
+      const p = clipPicture(m.frame, storeFor(m.z), m.z, m.tx, m.ty); self.postMessage({ id: m.id, ok: true, ...p }, [p.px.buffer, p.tops.buffer]);
     } else if (m.kind === 'sward') {
       const px = paintSward(undefined, undefined, undefined, m.light); self.postMessage({ id: m.id, ok: true, px }, [px.buffer]);
     } else if (m.kind === 'rock') {
