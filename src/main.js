@@ -27,7 +27,7 @@ import { ChaseRig, HelmetRig, helmLens, lineOfSight } from './camrig.js';
 import { Airborne } from './airpose.js';
 import { Legs, Pedalling, FootDown, ghostMotion } from './legs.js';
 import { clockText } from './gate.js';
-import { mergeRoutes, listRoutes, routeStats, startRoute, Run, Records, fmtTime, ghostAt, encodeGhost, decodeGhost, medalTimes, medalFor, refTime, MEDALS } from './runs.js';
+import { mergeRoutes, listRoutes, routeStats, startRoute, Run, Records, fmtTime, ghostAt, encodeGhost, decodeGhost, medalTimes, medalFor, refTime, lieOf, fallsAs, MEDALS } from './runs.js';
 import { Globe } from './globe.js';
 import { FEATURED, findFeatured } from './spots.js';
 import { FUN, FUN_START, findFun, funAt, funArea } from './funmaps.js';
@@ -879,11 +879,12 @@ function prepareRun(r, countdown) {
   updateTrailChip();
 }
 // Riders to race (src/field.js): when you asked for a race, or the friend who called the group run did; everybody in it gets the same
-const refOf = (r) => { const m = medalsOf(r); return m ? m.ref : refTime(r.pts, (x, z) => world.ground(x, z)); };
+// what they need to know of the trail: its reference time and how it falls
+const lieOn = (r) => { const lie = lieOf(r.pts, (x, z) => world.ground(x, z), (x, z) => world.terrain.has(x, z), r.fall), m = medalsOf(r); return { ref: m ? m.ref : refTime(r.pts, fallsAs(lie, r.len)), lie }; };
 function setRace(run, grp, countdown) {
-  field.clear(); run.race = null; showPlace(null); $('runBox').classList.remove('racing'); const r = run.route, g = grp && together.crew && together.crew.group, st = countdown && stages.at(r) ? stages : null, f = grp ? g && g.key === grp.key && g.field : st ? st.field : countdown && settings.race === '1' && !run.daily && !run.rival ? { n: FIELD.N, ref: refOf(r), seed: Math.random().toString(36).slice(2, 12) } : null;
+  field.clear(); run.race = null; showPlace(null); $('runBox').classList.remove('racing'); const r = run.route, g = grp && together.crew && together.crew.group, st = countdown && stages.at(r) ? stages : null, f = grp ? g && g.key === grp.key && g.field : st ? st.field : countdown && settings.race === '1' && !run.daily && !run.rival ? { n: FIELD.N, ...lieOn(r), seed: Math.random().toString(36).slice(2, 12) } : null;
   if (!f || !canRace(r) || !(f.ref > 5)) return;
-  run.race = drawField({ ...f, best: grp || (st && st.crewed) ? 0 : run.best, kits: CROWD.KITS.length, stage: st ? st.e.i : null }); field.meet(r, run.race, (x, z) => world.ground(x, z)); run.ghostData = null; $('runBox').classList.add('racing'); showPlace({ place: run.race.length + 1 }, run.race.length + 1);
+  run.race = drawField({ ...f, best: grp || (st && st.crewed) ? 0 : run.best, kits: CROWD.KITS.length, stage: st ? st.e.i : null }); field.meet(r, run.race, fallsAs(f.lie || lieOn(r).lie, r.len)); run.ghostData = null; $('runBox').classList.add('racing'); showPlace({ place: run.race.length + 1 }, run.race.length + 1);
 }
 // a timed run starts: the recording marks the gate, so the run's replay is exactly as long as its time
 function startRun(run) { run.start(); recorder.mark(recState()); run.recFrom = recorder.t; }
@@ -1994,7 +1995,7 @@ const together = new Together({
   // onto the same chair as a friend who is riding up (seat: src/lifts.js hail)
   joinLift: (seat) => { const l = ride && ride.lifts && ride.lifts.find((x) => x.id === seat.P.id); if (!l || bike.crashed) return false; closeReplay(); offLift(); recorder.cut(true); camInit = true; ride.hold = false; rideLift(l, seat); return true; },
   // riders to race besides, when you call a group run: enough to make a race of it
-  raceField: (route, riders) => (settings.field === '1' && canRace(route) ? { n: Math.max(FIELD.WITH, FIELD.N + 1 - riders), ref: refOf(route), seed: Math.random().toString(36).slice(2, 12) } : null),
+  raceField: (route, riders) => (settings.field === '1' && canRace(route) ? { n: Math.max(FIELD.WITH, FIELD.N + 1 - riders), ...lieOn(route), seed: Math.random().toString(36).slice(2, 12) } : null),
   enduro: (route) => stages.start(route, true),
   isOpen: (id) => openPanel === id, togglePanel,
   breath, dust: (x, y, z, n, size, life) => dust.emit(x, y, z, n, size, life), thuds, kick: (x, y, z, fx, fz, o, dt) => dust.ride(x, y, z, fx, fz, footing(x, z, o), dt), fwdLean: () => inp.lean,
@@ -2006,7 +2007,7 @@ const together = new Together({
 // several stages in a row (src/stages.js)
 const stages = new Stages({
   crew: () => together.crew, routes: () => (ride ? ride.listed : []), routeKey, routeForKey: together.h.routeForKey, toast, fmtTime, pause: adBreak,
-  fieldFor: (route, riders, seed) => { const f = riders ? together.h.raceField(route, riders) : canRace(route) ? { n: FIELD.N, ref: refOf(route) } : null; return f && { ...f, seed }; },
+  fieldFor: (route, riders, seed) => { const f = riders ? together.h.raceField(route, riders) : canRace(route) ? { n: FIELD.N, ...lieOn(route) } : null; return f && { ...f, seed }; },
   ride: (route, at) => { if (!ride) return; if (at) together.h.rideRoute(route, at); else { closeReplay(); closeOver(); teleportToRoute(route); } },
 });
 // another rider on the trail when nobody else is there (src/locals.js), where they are now, and what is heard of them

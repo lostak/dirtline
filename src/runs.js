@@ -208,10 +208,33 @@ export function decodeGhost(str) {
 export const MEDAL_PACE = { gold: 1.1, silver: 1.3, bronze: 1.65 };
 export const MEDALS = ['', 'bronze', 'silver', 'gold'];
 // How that rider goes, point by point: { at: m along, v: m/s there, t: s from the top to the bottom }
+// How a trail falls, in a few numbers: the drop from each of its even steps to the next, in dm. A phone that has not all of its land yet
+// would work out another pace than the next one, so whoever calls a race sends this along (src/field.js, src/crew.js cleanField).
+// hasAt: is the land there loaded? Where it is not, the trail goes down evenly from what is known on one side to the other, and with
+// nothing beyond by its mean grade: fall (m, start over end) where that is known
+export const LIE = { STEP: 60, MAX: 48, MOST: 3000 };
+export function lieOf(pts, heightAt, hasAt = null, fall = null) {
+  let len = 0; for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z);
+  const n = Math.max(1, Math.min(LIE.MAX, Math.round(len / LIE.STEP))), S = sampleAlong(pts, len / n), last = pts[pts.length - 1];
+  const h = Array.from({ length: n + 1 }, (_, i) => { const p = i === n ? last : S[i] || last; return !hasAt || hasAt(p.x, p.z) ? heightAt(p.x, p.z) : null; });
+  const known = h.map((v, i) => (v == null ? -1 : i)).filter((i) => i >= 0), a = known[0], b = known[known.length - 1];
+  const mean = Number.isFinite(fall) ? fall / n : b > a ? (h[a] - h[b]) / (b - a) : 0;
+  if (!known.length) return new Array(n).fill(Math.round(mean * 10));
+  for (let i = 0; i <= n; i++) if (h[i] == null) {
+    if (i < a) h[i] = h[a] + mean * (a - i); else if (i > b) h[i] = h[b] - mean * (i - b);
+    else { let j = i; while (h[j] == null) j++; h[i] = h[i - 1] + (h[j] - h[i - 1]) / (j - i + 1); }
+  }
+  return h.slice(1).map((v, i) => Math.max(-LIE.MOST, Math.min(LIE.MOST, Math.round((h[i] - v) * 10))) || 0);
+}
+// heights along a trail as pace() asks for them, from its lie; len: how long it is, m
+export function fallsAs(lie, len) {
+  const n = lie.length, h = [0]; for (const d of lie) h.push(h[h.length - 1] - d / 10);
+  return (x, z, s) => { const q = Math.max(0, Math.min(n, s / len * n)), i = Math.min(n - 1, Math.floor(q)); return h[i] + (h[i + 1] - h[i]) * (q - i); };
+}
 export function pace(pts, heightAt, { step = 5, grip = 1.05, roll = 0.014, CdA = 0.36, mass = 95, power = 330, vmax = 14, corner = 0.6 } = {}) {
   const S = sampleAlong(pts, step), at = [0];
   if (S.length < 3) return { at, v: [0], t: 0 };
-  const n = S.length, ds = [], h = S.map((p) => heightAt(p.x, p.z)), cap = new Array(n).fill(Infinity);
+  const n = S.length, ds = [], h = S.map((p, i) => heightAt(p.x, p.z, i * step)), cap = new Array(n).fill(Infinity);
   for (let i = 0; i + 1 < n; i++) ds.push(Math.max(0.5, Math.hypot(S[i + 1].x - S[i].x, S[i + 1].z - S[i].z)));
   // corner speed limit from the turn over ~3 samples either side (smooths out map wiggle)
   const latA = grip * 9.81 * 0.95 * 1.12 * corner;
