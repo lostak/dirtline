@@ -24,6 +24,11 @@ const WHEELBASE = 1.18;
 const HOLD = 0.6;           // of its weight, times the grip: how hard a rider holds the bike who would roll backwards
 export const WHEEL_R = 0.37;
 export const TUNING = { assist: 1, autoLevel: 1 };
+// Out of speed on a climb, a take-off ramp say, you push the bike up it at a walk: V m/s, reached at so many m/s² per m/s short of it.
+export const WALK = { V: 1.2, PUSH: 5 };
+// Trail assist: how fast it turns you onto the trail's way (1/s of the angle), how soon it takes hold and lets go (1/s), and between
+// how much steering of your own it gives way
+export const ASSIST = { TURN: 2.2, EASE: 9, GIVE: [0.12, 0.4] };
 // The weather under the tyres: wet 0 (dry) .. 1 (soaked). main.js sets it from the light preset (rain.js WET[0]); snow 0 .. 1 likewise.
 export const WEATHER = { wet: 0, snow: 0 };
 // What water does to a surface (s: world.surface's answer): a grip factor and a rolling-resistance factor.
@@ -164,6 +169,7 @@ function groundStep(world, b, inp, dt, ev) {
   if (s.deep > 0) a -= Math.sign(u) * wade(s.deep, u);
   const CdA = inp.tuck ? 0.36 : 0.52;
   a -= Math.sign(u) * (s.roll * wetS.roll * G * n.y + (0.5 * 1.2 * CdA * u * u) / MASS);
+  if (inp.pedal > 0.3 && u > -0.5 && u < WALK.V && f.y > 0.05) a = Math.max(a, (WALK.V - u) * WALK.PUSH);
   u += a * dt;
   // nobody rolls down a hill backwards: a rider who runs out of speed on a climb holds the bike on its brakes (as well as the tyres can)
   if (u < 0) u = Math.min(0, u + HOLD * G * grip * Math.min(load, 1.4) * dt);
@@ -212,19 +218,21 @@ function groundStep(world, b, inp, dt, ev) {
     b.skid = Math.min(1, b.skid + dt * 3);
   }
   // trail assist: gently hold the line when you aren't steering hard
-  if (TUNING.assist > 0 && s.dir && s.dist < 5 && Math.abs(inp.steer) < 0.35 && spd > 1.5) {
+  let help = 0; const mine = clamp((Math.abs(inp.steer) - ASSIST.GIVE[0]) / (ASSIST.GIVE[1] - ASSIST.GIVE[0]), 0, 1);
+  if (TUNING.assist > 0 && s.dir && s.dist < 5 && mine < 1 && spd > 1.5) {
     let dx = s.dir.x, dz = s.dir.z;
     if (dx * flat.x + dz * flat.z < 0) { dx = -dx; dz = -dz; }
     const err = Math.atan2(flat.x * dz - flat.z * dx, flat.x * dx + flat.z * dz); // + = trail bends right
     if (Math.abs(err) < 0.7) {
-      yawRate += err * 2.2 * TUNING.assist;
+      help = err * ASSIST.TURN * TUNING.assist * (1 - mine);
       // and drift back toward the centre line
       if (s.dist > 0.6 && s.cx != null) {
         const tx = s.cx - b.p.x, tz = s.cz - b.p.z, L = Math.hypot(tx, tz) || 1;
-        w += ((tx * r.x + tz * r.z) / L) * Math.min(1.5, s.dist) * 0.9 * dt * TUNING.assist;
+        w += ((tx * r.x + tz * r.z) / L) * Math.min(1.5, s.dist) * 0.9 * dt * TUNING.assist * (1 - mine);
       }
     }
   }
+  b.help = (b.help || 0) + (help - (b.help || 0)) * Math.min(1, dt * ASSIST.EASE); yawRate += b.help;   // (eased: it came and went with a jerk)
   b.yaw = wrap(b.yaw - yawRate * dt);
   b.yawRate = yawRate;
   // brake slide: hard on the brakes with the bars turned locks the rear and swings it out, so the bike pivots

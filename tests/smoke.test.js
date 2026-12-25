@@ -83,4 +83,5 @@ test('smoke: the run is deterministic', () => {
 });
 
 // Pinned from the current physics and medal tuning: change them only with a deliberate retune.
-const PINNED = { steps: 6827, time: '0:56.89', medals: { gold: 58.6, silver: 69.2, bronze: 87.8 }, medal: 'gold', landings: 7, xp: 746 };
+// (Dec 25: trail assist eases in and out and follows a smooth line, src/bike.js ASSIST: 0:56.89 before)
+const PINNED = { steps: 6729, time: '0:56.07', medals: { gold: 58.6, silver: 69.2, bronze: 87.8 }, medal: 'gold', landings: 6, xp: 739 };

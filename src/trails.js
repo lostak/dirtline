@@ -137,6 +137,12 @@ export class TrailIndex {
         best = { trail: t, seg: i, t: q.t, dist: Math.sqrt(q.d2), x: q.x, z: q.z, dir: { x: (b.x - a.x) / L, z: (b.z - a.z) / L } };
       }
     }
+    // which way it goes there: that of the stretch in its middle, turning evenly into the next one's (from one stretch to the next it jumped)
+    if (best) {
+      const P = best.trail.pts, i = best.seg, k = best.t < 0.5 ? i - 1 : i + 1, w = Math.abs(best.t - 0.5); if (k > 0 && k < P.length && w > 0) {
+        const a = P[k - 1], b = P[k], L = Math.hypot(b.x - a.x, b.z - a.z), d = best.dir; if (L > 0) { const x = d.x * (1 - w) + (b.x - a.x) / L * w, z = d.z * (1 - w) + (b.z - a.z) / L * w, m = Math.hypot(x, z); if (m > 0.2) best.dir = { x: x / m, z: z / m }; }
+      }
+    }
     return best;
   }
 }
@@ -342,6 +348,26 @@ export function planFeatures(trails) {
     }
   }
   return out;
+}
+
+// What is built on one trail and stands in the way of another: a trail that starts on it, or crosses it where it climbs more
+// than RISE m for every m along (a banked wall from behind, a jump from the side). Nobody would build there. trails: with their samples
+export const WAY = { RISE: 0.3, START: 0.12, FROM: 6 };
+export function blocking(trails, index) {
+  const bad = new Set();
+  for (const t of trails) {
+    const S = t.samples; if (t.kind === 'run' || !S) continue; let was = null, L = 0;
+    for (let i = 0; i < S.length; i++) {
+      const p = S[i], near = index.at(p.x, p.z); if (i) L = Math.hypot(p.x - S[i - 1].x, p.z - S[i - 1].z); let now = null;
+      for (const f of near) {
+        if (f.trail === t.id || bad.has(f)) continue; const R = f.len / 2 + f.halfW + 2, dx = p.x - f.x, dz = p.z - f.z; if (dx * dx + dz * dz > R * R) continue;
+        const h = featureHeight(f, p.x, p.z); (now ||= new Map()).set(f, h); const h0 = was ? was.get(f) ?? 0 : 0;
+        if ((t.kind === 'mtb' && p.s < WAY.FROM && h > WAY.START) || (i && Math.abs(h - h0) > WAY.RISE * L)) bad.add(f);
+      }
+      was = now;
+    }
+  }
+  return bad;
 }
 
 export class FeatureIndex {
