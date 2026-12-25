@@ -1,12 +1,12 @@
 // What houses are covered with, painted in code once (no download) in the tile worker, for src/buildings.js to wear:
 //   coats  walls and roofs, each a tiling square of COAT.M metres. R: light (a half: as it is), G: how much of it is the other
-//          stuff there (mortar between stones and bricks, lichen on slates)
+//          stuff there (mortar between stones and bricks, lichen on slates; blossoms among the leaves, in the piece's second colour)
 //   bays   windows and doors, each in the piece of wall that belongs to it: one storey high, about 3 m wide. R: light (a half:
 //          as it is; on the wall round it, the shade the frame throws), G: glass, B: painted in the house's own second colour (shutters, door
 //          leaves) and not in its frames' colour, A: anything but wall
 // Both come as layers of one texture: a wall looks up one of each, so it can have any window without a branch.
 // (Kept apart from three.js: the worker runs it.)
-export const COAT = { N: 256, M: 2, PLASTER: 0, SIDING: 1, BOARDS: 2, STONE: 3, LOGS: 4, BRICK: 5, SLATE: 6, TILES: 7, SEAM: 8, IRON: 9, GRAVEL: 10, LEAVES: 11, COUNT: 12 };
+export const COAT = { N: 256, M: 2, PLASTER: 0, SIDING: 1, BOARDS: 2, STONE: 3, LOGS: 4, BRICK: 5, SLATE: 6, TILES: 7, SEAM: 8, IRON: 9, GRAVEL: 10, LEAVES: 11, FLOWERS: 12, COUNT: 13 };
 export const BAY = { N: 256, W: 3, H: 2.8, SHUTTERS: 0, CASEMENT: 1, FRENCH: 2, PAIR: 3, PICTURE: 4, SASH: 5, SMALL: 6, DOOR: 7, GARAGE: 8, SHOP: 9, BARN: 10, CAFE: 11, COUNT: 12 };
 const hash = (i, k = 0) => { let h = (Math.imul(i, 374761393) + Math.imul(k, 668265263)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 const mod = (a, n) => ((a % n) + n) % n, clamp = (v) => (v < 0 ? 0 : v > 1 ? 1 : v), sm = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -29,6 +29,11 @@ const COATS = {
   [COAT.IRON]: (u, v) => { const lap = v < 0.012 ? 0.6 : 1; return [0.5 * lap * (0.98 + 0.26 * Math.sin(u * 26 * 2 * Math.PI) + 0.2 * (noise(u, v, 7, 5, 22) - 0.5)), 0.3 * sm(0.6, 1, noise(u, v, 9, 6, 23))]; },
   // a clipped hedge: small leaves in clumps, dark where one looks in between them
   [COAT.LEAVES]: (u, v) => { const n = 40, x = u * n, y = v * n, i = Math.floor(x), j = Math.floor(y); let best = 0; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const k = mod(i + a, n) + mod(j + b, n) * n, t = hash(k, 61) * 6.283, dx = x - i - a - hash(k, 62), dy = y - j - b - hash(k, 63), p = dx * Math.cos(t) + dy * Math.sin(t), q = dy * Math.cos(t) - dx * Math.sin(t), d = Math.hypot(p, q * 2.1); if (d < 0.85) best = Math.max(best, (0.55 + 0.75 * hash(k, 64)) * (1 - 0.35 * d)); } return [0.5 * Math.max(0.36, best) * (0.6 + 0.8 * noise(u, v, 9, 9, 65)), 0]; },
+  // geraniums in a box: small leaves, and round heads of blossom
+  [COAT.FLOWERS]: (u, v) => {
+    const spots = (n, seed, share, r0) => { const x = u * n, y = v * n, i = Math.floor(x), j = Math.floor(y); let best = 0; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const k = mod(i + a, n) + mod(j + b, n) * n; if (hash(k, seed) > share) continue; const d = Math.hypot(x - i - a - hash(k, seed + 1), y - j - b - hash(k, seed + 2)) / (r0 * (0.75 + 0.5 * hash(k, seed + 3))); best = Math.max(best, 1 - d); } return best; };
+    const leaf = spots(44, 71, 1, 0.72), head = spots(18, 76, 0.76, 0.68), g = sm(0, 0.12, head); return [0.5 * (g > 0.5 ? 1.25 + 0.45 * head + 0.4 * (hash(Math.floor(u * 170) + 997 * Math.floor(v * 170), 81) - 0.5) : 0.4 + 0.9 * Math.max(0, leaf)), g];
+  },
   [COAT.GRAVEL]: (u, v) => [0.5 * (0.8 + 0.4 * noise(u, v, 128, 128, 24)) * (0.94 + 0.12 * noise(u, v, 5, 5, 25)), 0.4 * noise(u, v, 7, 7, 26)],
 };
 // rubble: stones set close, each with a tone of its own, rounded, in mortar

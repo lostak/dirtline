@@ -1,0 +1,84 @@
+// Flower boxes, corner boards, roof windows and solar panels (src/house-trim.js): each where a real one is, on every phone the same.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { TRIM, oddOne, sillsOf, onSlopes, dormered } from '../src/house-trim.js';
+import { buildingMesh, mesh, piece } from '../src/buildings.js';
+import { dress, chimneyAt } from '../src/house-dress.js';
+import { PLACES, placeAt, houseStyle } from '../src/house-style.js';
+import { COAT, BAY, paintBays } from '../src/facade-paint.js';
+
+const ALPS = placeAt(46, 10), EAST = placeAt(44, -72), SOUTH = placeAt(-45, 168), HILLS = placeAt(51, 8);
+const box = (id, w = 12, d = 8, h = 5.7) => ({ outer: [[0, 0], [w, 0], [w, d], [0, d]], holes: [], h, known: false, colour: null, id });
+const built = (place, id, o = {}, low) => { const b = { ...box(id, o.w, o.d, o.h), ...o }; buildingMesh(b, 100, mesh(), place, low); return b; };
+const many = (place, n, o, low) => Array.from({ length: n }, (_, i) => built(place, (i + 1) * 7919, o, low));
+
+test('which window is the odd one: the same worked out in a phone\'s short numbers, and as the shader has it', async () => {
+  const f = Math.fround, m = (v) => Math.floor(f(f(v + 0.5) - f(251 * Math.floor(f(f(v + 0.5) / 251))))); let odd = 0, n = 0;
+  for (let s = 0; s < 251; s++) for (let i = 0; i < 12; i++) for (let j = 0; j < 7; j++) { const a = m(f(s + i * 37 + j * 101 + 2510)), b = m(f(a * a + i * 11 + j * 5 + 527)), c = f(f(m(f(b * b + a * 29)) + 0.5) / 251); assert.ok(Math.abs(c - oddOne(s, i, j)) < 1e-6, `${[s, i, j]}`); n++; if (c < 0.24) odd++; }
+  assert.ok(Math.abs(odd / n - 0.24) < 0.03, `${odd / n}`);
+  const src = await readFile(new URL('../src/buildings.js', import.meta.url), 'utf8'); for (const t of ['M251(vWin.z + cell.x * 37.0 + cell.y * 101.0 + 2510.0)', 'M251(h1 * h1 + cell.x * 11.0 + cell.y * 5.0 + 527.0)', 'M251(h2 * h2 + h1 * 29.0)']) assert.ok(src.includes(t), t);
+});
+
+test('a box hangs right under the window that is painted there, as wide as it, and never in front of the glass', () => {
+  const N = 256, bays = paintBays(N), at = (l, x, y) => { const i = Math.floor((x / BAY.W + 0.5) * N), j = Math.floor(y / BAY.H * N), o = (l * N * N + j * N + i) * 4; return [bays[o + 1], bays[o + 3]]; }; let seen = new Set();
+  for (const p of PLACES) for (const b of many(p, 60)) for (const s of sillsOf(b)) {
+    const S = b.style, kind = s.j === 0 ? S.ground : oddOne(S.seed, s.c, s.j) < 0.24 ? S.other : S.upper, w = b.bays(s.i), y = (s.y - b.base - s.j * S.floor) / S.floor * BAY.H, half = s.half * w.k * BAY.W; seen.add(kind);
+    assert.ok(at(kind, 0, y - 0.03)[0] < 128, 'no glass at its top'); const mid = kind === BAY.PAIR ? 0.5 : 0; assert.ok(at(kind, mid, y + 0.32)[0] > 100 || at(kind, mid + 0.1, y + 0.32)[0] > 100, `kind ${kind}: the glass begins just over it`);
+    let wide = 0; for (let x = 0; x < 1.45; x += 0.01) if (at(kind, x, y + 0.36)[0] > 100) wide = x; assert.ok(half > wide - 0.12 && half < wide + 0.35, `kind ${kind}: half ${half.toFixed(2)}, glass to ${wide.toFixed(2)}`);
+  }
+  assert.ok(seen.size >= 5, [...seen].join());
+});
+
+test('boxes: on the outside of the wall, clear of the ground, none over the door, in a garage, a shop or behind a balcony', () => {
+  let n = 0; for (const b of many(ALPS, 80)) for (const s of sillsOf(b)) {
+    n++; assert.ok(Math.min(Math.abs(s.x), Math.abs(s.x - 12), Math.abs(s.z), Math.abs(s.z - 8)) < 1e-6); const x = s.x + s.nx, z = s.z + s.nz; assert.ok(x < 0 || x > 12 || z < 0 || z > 8, 'looks out'); assert.ok(s.half < 1.6 && s.y > b.base && s.y < b.top);
+    if (s.i === b.face) { assert.ok(!(s.j === 0 && b.style.garage)); if (b.deck0) assert.ok(s.j < b.deck0 - 1); if (s.j === 0) assert.notEqual(s.c, Math.floor(b.style.seed / 251 * b.bays(s.i).n)); }
+  }
+  assert.ok(n > 300);
+  for (const b of many(ALPS, 40, {}, [103, 103, 100, 100])) for (const s of sillsOf(b)) if (s.z < 0.01) assert.ok(s.y >= 103.49, 'not in the hill behind the house');
+  const shop = built(ALPS, 71, { trades: [{ i: 1, kind: 'shop' }], wall: 1 }); assert.ok(!sillsOf(shop).some((s) => s.i === 1 && s.j === 0)); assert.equal(sillsOf(built(ALPS, 5, { w: 6, d: 5, h: 2.5 })).length, 0, 'nor on a shed');
+});
+
+test('corner boards at a clapboard house\'s outer corners only', () => {
+  const L = [[0, 0], [14, 0], [14, 8], [8, 8], [8, 16], [0, 16]]; let seen = 0;
+  for (let i = 1; i < 60; i++) for (const outer of [L, box(1).outer]) {
+    const b = { ...box(i * 7919), outer }; buildingMesh(b, 100, mesh(), EAST); if (b.style.coat !== COAT.SIDING) continue; const at = new Set(); const S = b.style; b.style = { ...S, flowers: false, base: null, balcony: false };
+    dress(b, {}, (M, s, P, F, o) => { if (o.colour !== (S.frame > 0.5 ? '#dcd8cc' : '#3a2d22')) return; for (const [x, , z] of P) for (const [k, c] of outer.entries()) if (Math.hypot(x - c[0], z - c[1]) < 0.04) at.add(k); }); seen++; assert.deepEqual([...at].sort(), outer === L ? [0, 1, 2, 4, 5] : [0, 1, 2, 3], `${S.frame}`);
+  }
+  assert.ok(seen > 40);
+});
+
+test('panels lie on the sunny slope and windows on the roof: inside its edges, clear of the chimney, never with dormers', () => {
+  let panels = 0, lights = 0;
+  for (const [place, sun] of [[HILLS, 1], [SOUTH, -1], [ALPS, 1]]) for (const b of many(place, 400)) {
+    const L = onSlopes(b), S = b.style; if (dormered(b)) assert.equal(L.length, 0); if (!S.solar && !S.rooflight) assert.equal(L.length, 0); if (!L.length) continue; const g = b.wings[0], k = Math.hypot(1, S.pitch), c = chimneyAt(b);
+    for (const q of L) {
+      assert.ok(q.w - q.H / 2 / k > 0.2 && q.w + q.H / 2 / k < g.hw, 'between ridge and eaves'); assert.ok(Math.abs(q.a) + q.W / 2 < (b.roof === 'gable' ? g.hl : g.hl - g.hw * 0.5));
+      if (q.kind === 'panel') { panels++; assert.ok(g.v[1] * q.sd * sun > 0, 'towards the sun'); } else lights++;
+      if (c) { const x = (c.c[0] - g.c[0]) * g.u[0] + (c.c[1] - g.c[1]) * g.u[1]; assert.ok(Math.abs(q.a - x) > q.W / 2 + 0.3, 'not through the chimney'); }
+    }
+    for (let i = 0; i < L.length; i++) for (let j = 0; j < i; j++) if (L[i].sd === L[j].sd) assert.ok(Math.abs(L[i].a - L[j].a) >= (L[i].W + L[j].W) / 2 - 1e-6 || Math.abs(L[i].w - L[j].w) * k >= (L[i].H + L[j].H) / 2 - 1e-6, 'side by side');
+  }
+  assert.ok(panels > 300 && lights > 60, `${panels} ${lights}`);
+});
+
+test('each country has its share of them; a whole chalet\'s things stay cheap', () => {
+  for (const p of PLACES) { const n = { flowers: 0, solar: 0, rooflight: 0 }; for (let i = 0; i < 4000; i++) { const s = houseStyle(p, i * 4099 + 17, 120, 5.7); for (const k in n) n[k] += s[k] / 4000; } for (const k in n) assert.ok(Math.abs(n[k] - (p[k] || 0)) < 0.03, `${p.name} ${k} ${n[k].toFixed(2)}`); }
+  let most = 0, all = 0, n = 0; for (const b of many(ALPS, 120)) { const M = mesh(); dress(b, M, piece); most = Math.max(most, M.pos.length / 9); all += M.pos.length / 9; n++; } assert.ok(most < 1500 && all / n < 750, `${most} at most, ${(all / n).toFixed(0)} triangles a house`);
+  assert.ok(TRIM.BOX.CLEAR > 0.3);
+});
+
+test('a wall that no wing\'s roof reaches has an edge along its top', () => {
+  // a long house with a small bay the wings leave out
+  const outer = [[0, 0], [30, 0], [30, 9], [18, 9], [18, 13], [16.6, 13], [16.6, 9], [0, 9]]; let bare = 0;
+  for (let i = 1; i < 20; i++) { const b = { ...box(i * 7919), outer }; buildingMesh(b, 100, mesh(), ALPS); if (!b.wings) continue; const S = b.style, out = b.ring.map(([x, z]) => !b.wings.some((g) => { const X = x - g.c[0], Z = z - g.c[1]; return Math.abs(X * g.u[0] + Z * g.u[1]) <= g.hl + S.eave * 0.8 && Math.abs(X * g.v[0] + Z * g.v[1]) <= g.hw + S.eave; })); b.bare.forEach((v, k) => { if (Math.abs(b.ring[k][1] - 13) < 0.01) { assert.equal(v, out[k]); if (v) bare++; } }); }
+  assert.ok(bare > 0);
+});
+
+test('the smallest things are their own mesh, shown from close by only, and gone with the rest', async () => {
+  const { HouseDress, DRESS } = await import('../src/house-dress.js'), { facadeGeometry } = await import('../src/buildings.js'), THREE = await import('../vendor/three.module.min.js');
+  const root = new THREE.Group(), H = new HouseDress(root, null, { make: facadeGeometry, piece, mesh }); H.setQuality('high'); const b = many(ALPS, 60).find((q) => q.style.flowers && sillsOf(q).length > 6); H.set([b]);
+  const go = (d) => { for (let i = 0; i < 5; i++) H.update(DRESS.CELL / 2 + d, DRESS.CELL / 2, 50); return ['housedress', 'housetrim'].map((n) => { const m = root.children.find((c) => c.name === n); return !!m && m.visible; }); };
+  assert.deepEqual(go(20), [true, true]); assert.deepEqual(go(DRESS.NEAR.high + 10), [true, false]); assert.deepEqual(go(30), [true, true]); assert.deepEqual(go(DRESS.R.high * DRESS.KEEP + 20), [false, false]); assert.equal(root.children.length, 0);
+});

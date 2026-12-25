@@ -172,7 +172,7 @@ export const mesh = () => ({ pos: [], col: [], acc: [], fac: [], sty: [], win: [
 const TONE = new Map(), C0 = new THREE.Color();
 const tone = (hex) => { let t = TONE.get(hex); if (!t) { C0.set(hex[0] === '~' ? hex.slice(1) : hex); const l = C0.r * 0.3 + C0.g * 0.59 + C0.b * 0.11, k = hex[0] === '#' ? 1 : 0.34; t = [C0.r, C0.g, C0.b].map((v) => Math.round(Math.sqrt(Math.max(0.012, Math.min(0.75, l + (v - l) * k) * (k < 1 ? 0.8 : 1))) * 255)); TONE.set(hex, t); } return t; };   // (~: a colour from the map; "red" is no paint)
 // one flat piece: P [[x, y, z] ...] in triangles, F [along, up] for each corner; look: { colour, coat, k, floor, storeys, door, garage, n, row }
-export function piece(M, S, P, F, { colour, coat, k = 0, floor = 2.8, storeys = 0, door = 255, kind = S.door, n = 0, upper = S.upper, other = S.other, ground = S.ground }) {
+export function piece(M, S, P, F, { colour, coat, accent = S.accent, k = 0, floor = 2.8, storeys = 0, door = 255, kind = S.door, n = 0, upper = S.upper, other = S.other, ground = S.ground }) {
   const c = tone(colour), a = tone(S.accent), f = Math.round(S.frame * 255);
   for (let i = 0; i < P.length; i++) { M.pos.push(P[i][0], P[i][1], P[i][2]); M.col.push(c[0], c[1], c[2], storeys); M.acc.push(a[0], a[1], a[2], f); M.fac.push(F[i][0], F[i][1], k, floor); M.sty.push(coat, upper, other, ground); M.win.push(door, kind, S.seed, n); }
 }
@@ -193,7 +193,7 @@ export function buildingMesh(b, base, M, place = placeAt(50, -120), low = null) 
   const kind = pitched && wings ? (S.gable ? 'gable' : 'hip') : pitched && area <= BUILDING.HIP_MAX_AREA && convex(r) ? 'pyramid' : 'flat', wtop = kind === 'flat' ? top + (S.hut ? 0.1 : BUILDING.PARAPET) : top;
   // a wall ends under the roof: where the outline stands out a little past the box its roof is laid over, the slope is already below
   // the walls' top there, and they came through it as a dark slit along the tiles
-  const under = (x, z) => { if (kind !== 'gable' && kind !== 'hip') return wtop - base; let y = -Infinity; for (const g of wings) { const X = x - g.c[0], Z = z - g.c[1], a = g.hl - Math.abs(X * g.u[0] + Z * g.u[1]), w = g.hw - Math.abs(X * g.v[0] + Z * g.v[1]), d = kind === 'hip' ? Math.min(a, w) : w; if (Math.min(a, w) > -S.eave) y = Math.max(y, d * S.pitch); } return y > -0.001 || y === -Infinity ? h : h + y - BUILDING.UNDER; };
+  const open = new Set(), under = (x, z) => { if (kind !== 'gable' && kind !== 'hip') return wtop - base; let y = -Infinity; for (const g of wings) { const X = x - g.c[0], Z = z - g.c[1], a = g.hl - Math.abs(X * g.u[0] + Z * g.u[1]), w = g.hw - Math.abs(X * g.v[0] + Z * g.v[1]), d = kind === 'hip' ? Math.min(a, w) : w; if (w > -S.eave && a > (kind === 'gable' ? 0.02 - S.eave * 0.8 : -S.eave)) y = Math.max(y, d * S.pitch); } open.add(y === -Infinity ? x + ',' + z : ''); return y > -0.001 || y === -Infinity ? h : h + y - BUILDING.UNDER; };
   const ends = (ax, az, bx, bz) => { const p = under(ax, az), q = under(bx, bz); let d = 0; for (let k = 1; k < 8; k++) d = Math.max(d, p + (q - p) * k / 8 - under(ax + (bx - ax) * k / 8, az + (bz - az) * k / 8)); return [p - d, q - d]; };   // (where two wings meet the roof can dip between the corners)
   // the door: in a wall wide enough, the freest of the ground, towards the house's road, then the longest
   const len = r.map((p, i) => Math.hypot(r[(i + 1) % n][0] - p[0], r[(i + 1) % n][1] - p[1])); let front = -1, best = Infinity; for (let i = 0; i < n; i++) { if (len[i] < 2.4) continue; const up = G ? (G[i] + G[(i + 1) % n]) / 2 - base : 0, v = up * 3 - Math.min(len[i], 12) * 0.25 - towards(b.street, r[i], r[(i + 1) % n], up); if (v < best) { best = v; front = i; } }
@@ -231,7 +231,8 @@ export function buildingMesh(b, base, M, place = placeAt(50, -120), low = null) 
   b.tip = b.tower = null; if (b.church) steeple(b, wings, base, top, (P, F, o) => piece(M, S, P, F, o), S, place);
   // a flat roof; and under several wings' roofs a ceiling, so no gap between them looks into the house
   if (kind === 'flat' || (wings && wings.length > 1)) { const t = triangulate({ outer: b.outer, holes: b.holes || [] }), flat = kind === 'flat' ? top : top - 0.05; for (let j = 0; j < t.length; j += 6) { const T = [0, 2, 4].map((q) => [t[j + q], flat, t[j + q + 1]]), F = T.map((q) => [q[0], q[2]]), was = [R.coat, R.colour]; if (kind === 'flat') { R.coat = COAT.GRAVEL; R.colour = S.hut ? S.roofColour : '#6e6b66'; } roof(T, F); [R.coat, R.colour] = was; } }
-  b.base = base; b.top = top; b.rim = wtop; b.low = G; b.roofY = high; b.style = S; b.wings = kind === 'gable' || kind === 'hip' ? wings : null; b.roof = kind; b.front = front < 0 ? null : [r[front], r[(front + 1) % n]]; const side = front < 0 ? -1 : len.findIndex((l, i) => i !== front && l > 4.6 && (!G || G[i] + G[(i + 1) % n] - 2 * base < 1.6)); b.side = side < 0 ? null : [r[side], r[(side + 1) % n]];   // kept on the building for the camera, the bike and what is built on it up close
+  b.base = base; b.top = top; b.rim = wtop; b.low = G; b.roofY = high; b.style = S; b.wings = kind === 'gable' || kind === 'hip' ? wings : null; b.roof = kind; b.front = front < 0 ? null : [r[front], r[(front + 1) % n]]; b.ring = r; b.face = front; b.bare = r.map(([x, z]) => open.has(x + ',' + z));   // (bare: no wing's roof reaches that corner)
+   b.ends = r.map((p, i) => ends(...p, ...r[(i + 1) % n]).map((y) => base + y)); b.bays = (i) => baysOf(len[i], S.hut); const side = front < 0 ? -1 : len.findIndex((l, i) => i !== front && l > 4.6 && (!G || G[i] + G[(i + 1) % n] - 2 * base < 1.6)); b.side = side < 0 ? null : [r[side], r[(side + 1) % n]];   // kept on the building for the camera, the bike and what is built on it up close
   return kind;
 }
 // a house's style, and what its trade makes of it: a shop has no garage and no firewood; a church has tall windows and nothing else
@@ -295,11 +296,12 @@ export function facadeMaterial() {
       .replace('#include <common>', `#include <common>\n${V('in')}\nuniform float uLit; uniform mediump sampler2DArray coatMap, bayMap; float bGlass = 0.0, lamp = 0.0; vec2 bOdd = vec2(0.0); vec3 bLamp = vec3(1.0);\n${MIRROR_GLSL}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
       vec2 coat = texture(coatMap, vec3(vFac.xy * ${(1 / COAT.M).toFixed(3)}, vSty.x)).rg;
-      vec3 wall = mix(vCol.rgb, vec3(0.34, 0.32, 0.28) * (0.4 + dot(vCol.rgb, vec3(0.7))), coat.g) * coat.r * 2.0;
+      vec3 wall = mix(vCol.rgb, vSty.x > ${COAT.FLOWERS - 0.5} ? mix(vAcc.rgb, vCol.rgb, wetP.w) : vec3(0.34, 0.32, 0.28) * (0.4 + dot(vCol.rgb, vec3(0.7))), coat.g) * coat.r * 2.0;   // (no blossom under snow)
       if (vWin.w > 0.5 || vCol.a > 0.5) {
         float fh = abs(vFac.w); vec2 q = vec2(vFac.x * vFac.z + vWin.w * 0.5, vFac.y / fh), cell = floor(q);
-        // a window, told apart from the same one on another house; whole numbers only, and no sin() (big arguments turn to noise on GPUs)
-        vec3 h3 = fract(vec3(cell.xyx + vec3(vWin.z, vWin.z * 0.37, vWin.z)) * 0.1031); h3 += dot(h3, h3.yzx + 33.33); float rnd = fract((h3.x + h3.y) * h3.z), odd = fract(rnd * 17.0);
+        // a window, told apart from the same one on another house, the same on every phone: whole numbers all the way (as src/house-trim.js oddOne has it)
+        #define M251(v) floor(mod((v) + 0.5, 251.0))
+        float h1 = M251(vWin.z + cell.x * 37.0 + cell.y * 101.0 + 2510.0), h2 = M251(h1 * h1 + cell.x * 11.0 + cell.y * 5.0 + 527.0), rnd = (h2 + 0.5) / 251.0, odd = (M251(h2 * h2 + h1 * 29.0) + 0.5) / 251.0;
         float down = 1.0 - step(0.5, cell.y), door = down * (1.0 - step(0.5, abs(cell.x - vWin.x))), kind = mix(odd < 0.24 ? vSty.z : vSty.y, vSty.w, down); kind = mix(kind, vWin.y, door);
         vec4 b = texture(bayMap, vec3(q, floor(kind + 0.5)));
         if (q.y - cell.y > 1.0 - clamp(fwidth(q.y), 0.006, 0.3)) b = vec4(0.5, 0.0, 0.0, 0.0);   // (no sill of the next one up: the picture repeats)
@@ -343,7 +345,7 @@ export function facadeMaterial() {
       }
       #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'dl-facade-6';
+  m.customProgramCacheKey = () => 'dl-facade-8';
   return wettenAs(m, 'roof');   // rain: darker walls, roofs shine
 }
 // M as a geometry: small numbers in bytes, and a wall's or a roof's two triangles share the two corners they have in common. (A village
