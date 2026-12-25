@@ -12,6 +12,7 @@ import { buildRider, disposeRider, poseRider } from './model.js';
 import { ink, PRINT, CUT } from './cloth.js';
 import { YOU, PARTS, person, withPart } from './person.js';
 import { bikeCards } from './bikes.js';
+import { indoors } from './skylight.js';
 import { POSES, HEADING, OPEN_YAW, poseById, poseXform, LIGHTS, lightById, targetFor, fitDist, orbitPos, clampOrbit, snapSize, shotFov, photoFree, stampLayout, stampLines, photoName } from './photomode.js';
 import { GEAR, GEAR_KINDS, ACH, gearItem, PRESET_N } from './progress.js';
 
@@ -361,7 +362,7 @@ export class Garage {
     r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.05;
     r.shadowMap.enabled = true; r.shadowMap.type = coarse ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     this.pr = Math.min(window.devicePixelRatio || 1, coarse ? 1.6 : 2); r.setPixelRatio(this.pr);
-    const S = this.scene = new THREE.Scene();
+    const S = this.scene = new THREE.Scene(); indoors(S);
     S.background = new THREE.Color('#9cc3e0');
     this.camera = new THREE.PerspectiveCamera(55, 1, 0.05, 120); this.camera.rotation.order = 'YXZ';
     const std = (o) => new THREE.MeshStandardMaterial(o);

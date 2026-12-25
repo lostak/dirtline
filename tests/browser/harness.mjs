@@ -13,6 +13,16 @@ export const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const require = createRequire(import.meta.url);
 export let chromium;
 try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require(process.env.PLAYWRIGHT_PATH || '/opt/node-tools/node_modules/playwright')); }
+// A shader that does not compile draws nothing: whole forests were gone and every check still passed. Now any page of any check that
+// reports one makes that check fail, however it ends.
+const broken = new Set();
+export const shaderBroken = (text) => /WebGLProgram: Shader Error/.test(text);
+process.on('exit', () => { if (broken.size) { console.error(`A shader did not compile, so something was not drawn:\n${[...broken].join('\n')}`); process.exitCode = 1; } });
+const listen = (page) => page.on('console', (m) => { if (shaderBroken(m.text())) broken.add(m.text().slice(0, 500)); });
+{
+  const launch = chromium.launch.bind(chromium);
+  chromium = { launch: async (o) => { const b = await launch(o); for (const k of ['newContext', 'newPage']) { const make = b[k].bind(b); b[k] = async (...a) => { const got = await make(...a); if (k === 'newPage') listen(got); else got.on('page', listen); return got; }; } return b; } };
+}
 
 function crc32(buf) { let c, crc = 0xffffffff; for (let n = 0; n < buf.length; n++) { c = (crc ^ buf[n]) & 0xff; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; crc = (crc >>> 8) ^ c; } return (crc ^ 0xffffffff) >>> 0; }
 function chunk(type, data) { const b = Buffer.alloc(12 + data.length); b.writeUInt32BE(data.length, 0); b.write(type, 4, 'ascii'); data.copy(b, 8); b.writeUInt32BE(crc32(b.subarray(4, 8 + data.length)), 8 + data.length); return b; }
