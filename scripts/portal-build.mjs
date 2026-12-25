@@ -52,7 +52,7 @@ export function initialFiles(files, sizes) {
   const groups = {};
   for (const f of files) { const m = PHOTO.exec(f); if (m) groups[m[1]] = (groups[m[1]] || 0) + sizes[f]; }
   const heavy = Object.keys(groups).sort((a, b) => groups[b] - groups[a])[0];
-  return files.filter((f) => f === 'index.html' || f === 'data/climate.bin' || f === 'data/folk.bin' || (f.startsWith('src/') && f.endsWith('.js')) || f === 'vendor/three.module.min.js' || f === 'vendor/supabase.js' || f === 'vendor/fonts/fonts.css' || /^vendor\/fonts\/.*-latin-(\d+-normal|wght-normal)\.woff2$/.test(f) || f === spots[0]
+  return files.filter((f) => f === 'index.html' || f === 'data/climate.bin' || f === 'data/folk.bin' || f === 'data/slope.bin' || (f.startsWith('src/') && f.endsWith('.js')) || f === 'vendor/three.module.min.js' || f === 'vendor/supabase.js' || f === 'vendor/fonts/fonts.css' || /^vendor\/fonts\/.*-latin-(\d+-normal|wght-normal)\.woff2$/.test(f) || f === spots[0]
     || f === 'data/imagery/index.json' || (heavy && (PHOTO.exec(f) || [])[1] === heavy));
 }
 

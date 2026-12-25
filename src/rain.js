@@ -3,6 +3,7 @@
 //
 // WET is one Float32Array shared by reference with every material that reads it (a ShaderLib-style
 // { value: number } would be copied into each material when it compiles and never change again).
+import { setSnowLight } from './subsurface.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { SNOW, SNOW_ON, SNOW_WHITE } from './winter.js';
 
@@ -42,7 +43,7 @@ export const WET_U = { value: WET };
 const asked = [0, 0];
 // (where snow lies what falls is snow: nothing gets wet)
 export function setWeather(wet = 0, rain = 0) { asked[0] = wet; asked[1] = rain; WET[0] = wet * (1 - WET[3]); WET[1] = rain; }
-export function setSnow(k = 0) { WET[3] = k; setWeather(...asked); }
+export function setSnow(k = 0) { WET[3] = k; setSnowLight(k); setWeather(...asked); }
 export const snowing = () => WET[1] > 0 && WET[3] > 0.5;
 export function tickWeather(dt) { WET[2] = (WET[2] + dt) % 600; }   // kept small: float precision in the shaders
 

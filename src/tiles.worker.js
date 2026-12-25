@@ -42,7 +42,8 @@ function woodsOf([z, x, y]) {
 // a small picture's pixels, for the clouds
 const pixelsOf = async (url) => { const N = SEEN.N, buf = await getTile(url, 8000), p = await pixelsIn(buf); if (fits(p, N)) { if (p.w === N) return p.px; const px = new Uint8ClampedArray(N * N * 4); lay(px, N, p, 0, 0, N); return px; } const b = await createImageBitmap(new Blob([buf])), g = new OffscreenCanvas(N, N).getContext('2d', { willReadFrequently: true }); g.drawImage(b, 0, 0, N, N); b.close && b.close(); return g.getImageData(0, 0, N, N).data; };
 let leaves = null;
-let folds = null;   // the folds of mountainsides, painted when the first one is there (src/gullies.js)
+let folds = null;   // the folds of mountainsides, asked for when the first one is there (src/gullies.js)
+const cutSlope = async () => { try { const r = await fetch(new URL('../data/slope.bin', import.meta.url)); return paintFolds(r.ok ? new Int8Array(await r.arrayBuffer()) : null); } catch { return paintFolds(); } };
 const foldsAt = new Map();   // and per tile, how they lie there
 const inLeaf = (r, g, b) => treeAt(r, g, b) > 0.35;
 
@@ -180,7 +181,7 @@ self.onmessage = async (e) => {
       if (m.at) liftShadows(px, N, 40075016.7 * Math.cos(pxToLat((m.at[2] + 0.5) * 256, m.at[0]) * Math.PI / 180) / 2 ** m.at[0] / N);
       if (land && !m.fun && m.at[0] >= 13) {   // (kept: a tile's photo sharpens a few times)
         const F = Math.min(512, N), key = tileKey(...m.at); let had = foldsAt.get(key);
-        if (!had || had.land !== land || had.F !== F) { had = { land, F, folds: await piecemeal(foldsOf(land, 40075016.7 * Math.cos(lat * Math.PI / 180) / 2 ** m.at[0] / 256, m.at[1], m.at[2], F, folds ||= paintFolds())) }; foldsAt.delete(key); foldsAt.set(key, had); if (foldsAt.size > 40) foldsAt.delete(foldsAt.keys().next().value); }
+        if (!had || had.land !== land || had.F !== F) { had = { land, F, folds: await piecemeal(foldsOf(land, 40075016.7 * Math.cos(lat * Math.PI / 180) / 2 ** m.at[0] / 256, m.at[1], m.at[2], F, await (folds ||= cutSlope()))) }; foldsAt.delete(key); foldsAt.set(key, had); if (foldsAt.size > 40) foldsAt.delete(foldsAt.keys().next().value); }
         if (had.folds) await piecemeal(layFolds(px, N, had.folds, F));
       }
       for (let k = 3; k < px.length; k += 4) px[k] = 255;   // (markFields' notes are not part of the picture)
