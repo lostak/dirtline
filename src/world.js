@@ -93,6 +93,8 @@ export function dressShown(ch, d, far) {
 }
 // a chunk of a tile's own trees, d m from the rider: drawn until the far forest that stands in for it is at full height
 // (spires: that is there, or about to be)
+// a tile is a quarter wider in Carolina than at Whistler: more planting cells there, or its woods would be thinner
+export const closeCells = (S, lat) => Math.round(S.CLOSE * Math.max(1, Math.cos(lat * Math.PI / 180) / Math.cos(50 * Math.PI / 180)) / FARF.BLOCKS) * FARF.BLOCKS;
 export const treesShown = (d, spires, S) => !spires || d < S.NEAR + S.FADE;
 export const QUALITY = {
   // seg: grid per ring (2^k; the mesh itself is adaptive, src/rtin.js). tol: metres off the true ground allowed
@@ -1204,7 +1206,7 @@ export class World {
     if (zi > this.imagery.max) return;
     const job = this.imageryJob(Z, t.tx, t.ty, zi, 256 * n);
     if (!job) { t.imgNone = true; return; }
-    const wantTrees = t.ring <= this.q.treeRings && !t.trees, spireN = this.q.spires ? (t.ring <= 1 ? this.q.spires.CLOSE : this.q.spires.N) : 0;
+    const wantTrees = t.ring <= this.q.treeRings && !t.trees, spireN = this.q.spires ? (t.ring <= 1 ? closeCells(this.q.spires, this.frame.lat0) : this.q.spires.N) : 0;
     const mpp = (2 * Math.PI * 6378137 * Math.cos(this.frame.lat0 * Math.PI / 180)) / (256 * 2 ** zi);
     t.imgPending = true;
     this.loader.request({

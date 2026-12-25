@@ -164,8 +164,8 @@ self.onmessage = async (e) => {
       // (a first look comes sooner: from the heights there are. Without any, one with snow in it is not shown)
       const under = !land && m.look ? landUnder(stores, m.at) : null; if (m.look && !land && !under && snowShare(px, N) > 0.02) { self.postMessage({ id: m.id, ok: false, error: 'snow' }); return; }
       const lat = m.at && pxToLat((m.at[2] + 0.5) * 256, m.at[0]), melted = land ? meltSnow(px, N, land, lat) : under && meltSnow(px, N, under, lat, 32);
-      const aspens = m.woods && m.woods.id === 'aspen', leaf = aspens ? undefined : m.woods ? leafOut(px, N, await onMap, REGIONS.find((r) => r.id === m.woods.id), inLeaf) : undefined;
-      markFields(px, N, [await onMap, 1], [leaf, 128]);   // (from here on px is only read for what grows where)
+      const region = m.woods && REGIONS.find((r) => r.id === m.woods.id), aspens = m.woods && m.woods.id === 'aspen', leaf = aspens ? undefined : m.woods ? leafOut(px, N, await onMap, region, inLeaf) : undefined;
+      markFields(px, N, [await onMap, 1], [leaf, 128], ...(region && region.photo ? [inLeaf] : []));   // (from here on px is only read for what grows where)
       const woodsPale = aspens ? paleWoods(px, N, inLeaf) : undefined;
       if (m.trees) { trees = findTrees(px, N, N, m.trees.spacing, m.trees.max, m.trees.seed); canopy = canopyGrid(px, N, N, 256); cover = coverGrid(px, N, N); }
       const spires = m.spires ? findSpires(px, N, N, m.spires.n, m.spires.seed) : null;

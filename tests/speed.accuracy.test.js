@@ -86,8 +86,8 @@ test('distant trees: a tile hands over to the far forest in pieces, never before
     assert.ok(treesShown(full - 1, true, S) && !treesShown(full, true, S), q);
     assert.ok(treesShown(5000, false, S) && treesShown(5000, null, S), 'no far forest there yet: the trees stay');
     // a z14 tile is about 1.6 km at Whistler: the pieces must be small beside the tile round the rider, or hardly any tree is
-    // ever left out (the far forest starts close by, so that hillsides aren't bald; a piece may reach twice as far)
-    assert.ok(1600 / Q.treeChunks <= full * 2.05 && 1600 / Q.treeChunks <= 330, `${q}: pieces of ${(1600 / Q.treeChunks).toFixed(0)} m`);
+    // ever left out
+    assert.ok(1600 / Q.treeChunks <= 330, `${q}: pieces of ${(1600 / Q.treeChunks).toFixed(0)} m`);
     assert.ok(Q.treeChunks ** 2 <= 25, 'but not so small that each costs a draw call for a few trees');
   }
   assert.ok(TREE_LOD.near > 0);

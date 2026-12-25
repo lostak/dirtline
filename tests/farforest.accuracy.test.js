@@ -88,11 +88,19 @@ test('the cards are painted by the tile worker once, and nothing is drawn before
 
 test('it takes over past the planted forest, before the ground, on every quality, within a phone\'s triangle budget', () => {
   for (const q of ['low', 'medium', 'high']) {
-    const S = QUALITY[q].spires; assert.ok(S.NEAR > FOREST[q].R * 1.5, `${q}: starts beyond the planted ring`);
+    const S = QUALITY[q].spires; assert.ok(S.NEAR >= FOREST[q].R && S.NEAR <= FOREST[q].R * 1.1, `${q}: starts about where the planted ring ends: later leaves a bare belt on every hillside (Pisgah, Rotorua)`);
     const tiles = (2 * QUALITY[q].radius + 1) ** 2; assert.ok(tiles * S.N * S.N * 2 < { low: 110e3, medium: 270e3, high: 730e3 }[q], `${q}: at most ${tiles * S.N * S.N * 2} triangles if everything were wooded`);
   }
   assert.ok(DRAW.spires < DRAW.ground && DRAW.spires > DRAW.trees(1e9));
   assert.equal(leafyShare(1500), 0); assert.equal(leafyShare(200), 0.5); assert.ok(Math.abs(leafyShare(1000) - 0.5) < 0.01);
+});
+
+test('woods as thick in Carolina as at Whistler, though a map tile is a quarter wider there', async () => {
+  const { closeCells } = await import('../src/world.js'), width = (lat) => 40075016.7 * Math.cos(lat * Math.PI / 180) / 2 ** 14;
+  for (const q of ['low', 'medium', 'high']) {
+    const S = FARF[q], cell = (lat) => width(lat) / closeCells(S, lat); for (const lat of [-45, -38, 35.3, 38.6, 47.4]) { assert.equal(closeCells(S, lat) % FARF.BLOCKS, 0); assert.ok(Math.abs(cell(lat) / cell(50) - 1) < 0.04, `${q} at ${lat}: ${cell(lat).toFixed(1)} m`); }
+    assert.equal(closeCells(S, 57), S.CLOSE, 'never fewer');
+  }
 });
 
 test('the tiles round the rider: planted close enough to hide the hillside, in blocks that thin out evenly far off', () => {
