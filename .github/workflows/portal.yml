@@ -1,0 +1,40 @@
+name: Portal build (CrazyGames)
+# Builds the game-portal version (scripts/portal-build.mjs) with the open aerial photos, plays it in a browser with a
+# fake SDK, then puts the upload-ready zip on the "portal" release, so the newest one is always at
+# https://github.com/lostak/dirtline/releases/download/portal/dirtline-crazygames.zip
+# (the covers and videos on that release are made by hand: lostak/pc-setup portal-pack)
+on:
+  push:
+    branches: [main]
+    paths: ['src/**', 'index.html', 'vendor/**', 'data/**', 'scripts/portal-build.mjs', 'scripts/fetch-imagery.mjs', '.github/workflows/portal.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: { group: portal, cancel-in-progress: true }
+jobs:
+  portal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env: { GH_TOKEN: '${{ github.token }}', TZ: UTC }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Baked photos of the spots
+        run: node scripts/fetch-imagery.mjs
+      - name: Build (fails past the portal's limits, or without photos)
+        run: |
+          node scripts/portal-build.mjs dist/crazygames | tee /tmp/report.json
+          node -e "const r=JSON.parse(require('fs').readFileSync('/tmp/report.json'));if(!r.ok||r.photos<100){console.error('not ready to upload',r);process.exit(1)}"
+          node -e "require('fs').writeFileSync('dist/crazygames/build.json',JSON.stringify({commit:process.env.GITHUB_SHA,built:new Date().toISOString()}))"
+      - name: Plays with a fake SDK
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@1.63.0 && npx playwright install --with-deps chromium
+          node tests/browser/portal.smoke.mjs
+      - name: Zip and upload to the portal release
+        run: |
+          (cd dist/crazygames && zip -qr ../../dirtline-crazygames.zip .)
+          ls -l dirtline-crazygames.zip; unzip -l dirtline-crazygames.zip | grep -E ' index.html$'
+          gh release view portal >/dev/null 2>&1 || gh release create portal --prerelease --title "Dirtline for game portals" --notes "Upload-ready CrazyGames build."
+          gh release upload portal dirtline-crazygames.zip --clobber
+          gh release edit portal --notes "Upload-ready CrazyGames build of $(git rev-parse --short HEAD) ($(date -u +%Y-%m-%d)). index.html at the top, relative paths only."
