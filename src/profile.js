@@ -1,6 +1,7 @@
 // The Rider panel (level, achievements, garage, stats) and the unlock toasts. Drawing only:
 // progress.js keeps the numbers.
 import { ACH, GEAR, GEAR_KINDS } from './progress.js';
+import { bikeCards } from './bikes.js';
 import { BOOK } from './tricks.js';
 import { dailyStreak, dayKey } from './daily.js';
 
@@ -23,6 +24,7 @@ export class Profile {
     document.querySelectorAll('#profTabs button').forEach((b) => b.addEventListener('click', () => { this.tab = b.dataset.k; this.render(); }));
     $('profBody').addEventListener('click', (e) => {
       if (e.target.closest('[data-daily]')) { if (this.h.openDaily) this.h.openDaily(); return; }
+      const bk = e.target.closest('[data-bike]'); if (bk) { this.h.equip('bike', bk.dataset.bike); this.render(); return; }
       const b = e.target.closest('[data-gear]'); if (!b) return;
       const [kind, id] = b.dataset.gear.split(':');
       if (!this.h.progress.has(kind, id)) { this.toastLocked(this.h.progress.how(kind, id)); return; }
@@ -60,7 +62,7 @@ export class Profile {
         + '<p class="muted hint">Different tricks in one jump are worth more together, and so are jumps and manuals in one line.</p>';
     } else if (this.tab === 'gear') {
       const r = garageRecord(p);
-      el.innerHTML = `<div class="record"><button class="rdaily" data-daily title="Daily calendar and your results"><span class="rgo">Calendar ›</span><small>Daily streak</small><b>${r.current ? '🔥 ' : ''}${esc(r.streak)}</b><small>${esc(r.sub)}</small></button><div aria-label="Medals: ${esc(r.medalText)}"><small>Medals</small><b class="mc"><span class="m3">${r.medals.gold}</span><span class="m2">${r.medals.silver}</span><span class="m1">${r.medals.bronze}</span></b><small>${esc(r.medalSub)}</small></div></div>` + Object.entries(GEAR).map(([kind, list]) => `<div class="sec">${GEAR_KINDS[kind]}</div><div class="swatches">${list.map((g) => {
+      el.innerHTML = `<div class="record"><button class="rdaily" data-daily title="Daily calendar and your results"><span class="rgo">Calendar ›</span><small>Daily streak</small><b>${r.current ? '🔥 ' : ''}${esc(r.streak)}</b><small>${esc(r.sub)}</small></button><div aria-label="Medals: ${esc(r.medalText)}"><small>Medals</small><b class="mc"><span class="m3">${r.medals.gold}</span><span class="m2">${r.medals.silver}</span><span class="m1">${r.medals.bronze}</span></b><small>${esc(r.medalSub)}</small></div></div><div class="sec">Bike</div>${bikeCards(this.h.settings.bike)}` + Object.entries(GEAR).map(([kind, list]) => `<div class="sec">${GEAR_KINDS[kind]}</div><div class="swatches">${list.map((g) => {
         const has = p.has(kind, g.id), on = this.h.settings[kind] === g.id;
         return `<button class="sw${on ? ' on' : ''}${has ? '' : ' locked'}" data-gear="${kind}:${g.id}" title="${esc(has ? g.name : `${g.name}: ${p.how(kind, g.id)}`)}"><i style="background:${g.color}${g.metal ? ';background-image:linear-gradient(135deg,rgba(255,255,255,.55),rgba(255,255,255,0) 55%)' : ''}"></i><span>${esc(g.name)}</span>${has ? '' : '<em>🔒</em>'}</button>`;
       }).join('')}</div>`).join('') + '<p class="muted hint">Locked gear unlocks with achievements and rider levels. Tap a locked one to see how.</p>';
@@ -68,7 +70,7 @@ export class Profile {
       const s = p.stats;
       const tiles = [['Distance', this.fmt(s.dist, 'km')], ['Descended', this.fmt(s.vert, 'm')], ['Airtime', this.fmt(s.air, 's')], ['Top speed', this.fmt(s.topSpeed, 'kmh')],
         ['Timed runs', s.runs], ['Trails ridden', p.trails.size], ['Places', p.places.size], ['Lifts', s.lifts],
-        ['Flips', s.flips], ['360s', s.spins], ['Whips', s.whips], ['Barspins', s.barspins], ['Tailwhips', s.tailwhips], ['No-handers', s.nohanders], ['Supermans', s.supermans], ['Longest manual', `${(s.bigManual || 0).toFixed(1)} s`], ['Perfect landings', s.perfects],
+        ['Flips', s.flips], ['360s', s.spins], ['Whips', s.whips], ['Barspins', s.barspins], ['Tailwhips', s.tailwhips], ['No-handers', s.nohanders], ['Supermans', s.supermans], ['Longest manual', `${(s.bigManual || 0).toFixed(1)} s`], ['Best trick jam', (s.jamBest || 0).toLocaleString('en-US')], ['Perfect landings', s.perfects],
         ['Personal bests', s.bests], ['Daily trails', s.daily], ['Races', `${s.races || 0}${s.raceWins ? ` · ${s.raceWins} won` : ''}`], ['Longest train', this.fmt(s.trainBest || 0, 'm')], ['Enduros', `${s.enduros || 0}${s.enduroWins ? ` · ${s.enduroWins} won` : ''}`], ['Group runs', `${s.groupRuns}${s.groupWins ? ` · ${s.groupWins} won` : ''}`], ['Biggest air', this.fmt(s.bigAir, 's')], ['Places cleaned out', s.cleared], ['Trail medals', `${p.value('golds')} gold · ${p.value('silvers') - p.value('golds')} silver · ${p.value('medals') - p.value('silvers')} bronze`]];
       el.innerHTML = `<div class="tiles">${tiles.map(([k, v]) => `<div class="tile"><small>${k}</small><b>${typeof v === 'number' ? v.toLocaleString() : v}</b></div>`).join('')}</div>`;
     }

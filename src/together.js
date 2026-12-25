@@ -20,6 +20,7 @@ import { Legs, Pedalling, FootDown, lookIn } from './legs.js';
 import { aside, rollTo, ELBOW } from './elbow.js';
 import { Kits } from './kits.js';
 import { BIKE, gameWords, gameNews, letters } from './bikegame.js';
+import { jamWords, jamNews } from './jam.js';
 import { inOrder } from './field.js';
 import { SPOT, Spots, pointAt, spotWords, makeShaft, tintShaft, dropShaft, shaftWide } from './spot.js';
 import { FIND, bearing, outOfView, lost, layOut } from './finder.js';
@@ -63,7 +64,7 @@ export class Together {
     const s = this.h.settings;
     let id = deviceId();
     if (this.localOnly) { id = sessionStorage.getItem('dirtline:tab') || crypto.randomUUID(); sessionStorage.setItem('dirtline:tab', id); }
-    return { id, name: s.rider, frame: s.frame, jersey: s.jersey, helmet: s.helmet, rims: s.rims, you: s.you };
+    return { id, name: s.rider, frame: s.frame, jersey: s.jersey, helmet: s.helmet, rims: s.rims, you: s.you, bike: s.bike };
   }
   transport() { return () => (this.client && !this.localOnly ? new SupabaseTransport(this.client) : new LocalTransport()); }
 
@@ -101,7 +102,7 @@ export class Together {
     $('groupBanner').classList.add('hide');
   }
   setOnline() { const r = this.h.getRide(); if (this.on && r) this.start(r.place); else this.stop(); this.renderButton(); }
-  rename() { const s = this.h.settings; if (this.crew) this.crew.rename(s.rider, { frame: s.frame, jersey: s.jersey, helmet: s.helmet, rims: s.rims, you: s.you }); }
+  rename() { const s = this.h.settings; if (this.crew) this.crew.rename(s.rider, { frame: s.frame, jersey: s.jersey, helmet: s.helmet, rims: s.rims, you: s.you, bike: s.bike }); }
 
   changed(k, d) {
     if (k === 'voice') { this.voice.receive(d.m, d.from); return; }
@@ -166,7 +167,7 @@ export class Together {
       if (r.d > DRAW_M || i >= MAX_SHOWN) return;
       seen.add(r.id);
       let m = this.models.get(r.id);
-      const look = `${r.frame}|${r.jersey}|${r.helmet}|${r.rims}|${r.you || ''}`;
+      const look = `${r.frame}|${r.jersey}|${r.helmet}|${r.rims}|${r.you || ''}|${r.bike || ''}`;
       if (!m || m.userData.look !== look) {
         if (m) { this.h.scene.remove(m); disposeRider(m); }
         m = buildRider(this.h.look(r));
@@ -406,7 +407,7 @@ export class Together {
     $('wbNext').onclick = () => this.nextWatch();
     $('wbRide').onclick = () => this.stopWatch();
     $('gbJoin').onclick = () => this.joinGroup();
-    $('crewBike').onclick = () => { const c = this.crew; if (!c) return; if (c.inBike()) c.quitBike(); else if (c.bike && c.bike.s.ph === 'lobby') c.joinBike(); else c.callBike(); if (this.h.isOpen('crew')) this.h.togglePanel('crew'); };
+    for (const [id, kind] of [['crewBike', 'bike'], ['crewJam', 'jam']]) $(id).onclick = () => { const c = this.crew; if (!c) return; if (c.inBike()) c.quitBike(); else if (c.canJoin()) c.joinBike(); else c.callBike(kind); if (this.h.isOpen('crew')) this.h.togglePanel('crew'); };
     $('bkJoin').onclick = () => { if (this.crew) this.crew.joinBike(); this.renderBike(); };
     $('bkQuit').onclick = () => { if (this.crew) this.crew.quitBike(); };
     $('gbClose').onclick = () => { if (this.crew && this.crew.group) this.crew.group.dismissed = true; $('groupBanner').classList.add('hide'); };
@@ -510,8 +511,10 @@ export class Together {
     $('crewGroupGo').disabled = !route || !c.joined;
     $('crewEnduro').disabled = !route || !c.joined;
     $('crewGroupGo').textContent = route ? `Group run: ${route.name}` : 'Group run (ride near a trail first)';
-    const bike = c.bike && c.bike.s.ph !== 'over' ? c.bike.s : null; $('crewBike').textContent = c.inBike() ? 'Leave the game' : bike && bike.ph === 'lobby' ? 'Join the game of B-I-K-E' : 'Play B-I-K-E';
-    $('crewBike').disabled = !c.joined || (!!bike && !c.inBike() && bike.ph !== 'lobby') || (!bike && ![...c.peers.values()].some((p) => c.together(p)));
+    const on = c.bike && c.bike.s.ph !== 'over' ? c.gameKind() : null, state = (kind, leave, join, call) => (on !== kind ? call : c.inBike() ? leave : c.canJoin() ? join : call);
+    $('crewBike').textContent = state('bike', 'Leave the game', 'Join the game of B-I-K-E', 'Play B-I-K-E'); $('crewJam').textContent = state('jam', 'Leave the jam', 'Join the trick jam', 'Trick jam, 90 s');
+    $('crewJam').disabled = !!on && (on !== 'jam' || !(c.inBike() || c.canJoin()));
+    $('crewBike').disabled = !c.joined || (!!on && (on !== 'bike' || !(c.inBike() || c.canJoin()))) || (!on && ![...c.peers.values()].some((p) => c.together(p)));
     this.renderTricks();
     const list = this.local.slice();
     for (const p of c.peers.values()) if (!list.some((x) => x.id === p.id)) list.push({ id: p.id, name: p.name, d: Infinity });
@@ -548,26 +551,34 @@ export class Together {
     $('crewFeed').innerHTML = f.map((x) => `<div><b>${esc(x.self ? 'You' : x.name)}</b> ${esc(x.text)}</div>`).join('');
   }
 
-  // ---------- a game of B-I-K-E ----------
+  // ---------- a game of B-I-K-E, or a trick jam ----------
   riderName(id) { return this.crew && id === this.crew.me.id ? 'You' : this.nameOf(id); }
   bikeNews({ was, s, lost }) {
-    this.renderBike(); if (this.h.isOpen('crew')) this.renderPanel(); if (lost) this.h.toast('The game of B-I-K-E ended: its caller left.', 3000); if (!s) return;
+    const jam = (s || was).k === 'jam'; if (jam && s && jamNews(was, s, this.crew.me.id) === 'go') this.jamBest = this.h.jamBest ? this.h.jamBest() : 0;   // (what there is to beat, as it was before this one)
+    this.renderBike(); if (this.h.isOpen('crew')) this.renderPanel(); if (lost) this.h.toast(`The ${jam ? 'trick jam' : 'game of B-I-K-E'} ended: its caller left.`, 3000); if (!s) return; if (jam) return this.jamNews(was, s);
     const me = this.crew.me.id, n = gameNews(was, s, me), mine = s.p.find((r) => r[0] === me);
     if ((n || (!was && !mine)) && this.h.ping) this.h.ping();
     if (n === 'letter') this.h.toast(`You take a letter: ${letters(mine[1]).split('').join('-')}`, 2600);
     if (n === 'out') this.h.toast('B-I-K-E: you are out. Good riding!', 3000);
     if (n === 'win') this.h.toast('You win the game of B-I-K-E!', 4000);
-    if (n === 'turn' || n === 'call' || n === 'matched') { const el = $('bikeBox'); el.classList.remove('hot'); void el.offsetWidth; el.classList.add('hot'); }
+    if (n === 'turn' || n === 'call' || n === 'matched') this.heat();
   }
+  jamNews(was, s) {
+    const me = this.crew.me.id, n = jamNews(was, s, me), at = s.p.findIndex((r) => r[0] === me);
+    if ((n && n !== 'better') || (!was && at < 0)) { if (this.h.ping) this.h.ping(); }
+    if (n) this.heat();
+    if ((n === 'win' || n === 'end') && this.h.jammed) this.h.jammed(s.p[at][1], n === 'win', s.p.length === 1);
+  }
+  heat() { const el = $('bikeBox'); el.classList.remove('hot'); void el.offsetWidth; el.classList.add('hot'); }
   renderBike() {
     const c = this.crew, b = c && c.bike, el = $('bikeBox'); document.body.classList.toggle('bikegame', !!b); el.classList.toggle('hide', !b); if (!b) { this.bikeSig = ''; return; }
-    const s = b.s, me = c.me.id, mine = s.p.some((r) => r[0] === me), left = Math.max(0, Math.ceil((b.ends - c.clock()) / 1000)), clock = s.ph === 'over' ? '' : `${left}`;
+    const s = b.s, me = c.me.id, mine = s.p.some((r) => r[0] === me), left = Math.max(0, Math.ceil((b.ends - c.clock()) / 1000)), clock = s.ph === 'over' ? '' : `${left}`, jam = s.k === 'jam', join = jam ? c.canJoin() : !mine && s.ph === 'lobby';
     if ($('bkLeft').textContent !== clock) $('bkLeft').textContent = clock; $('bkLeft').classList.toggle('low', left <= 10 && s.ph !== 'lobby');
-    const words = gameWords(s, me, (id) => this.riderName(id)), rows = [...s.p].sort((x, y) => (y[0] === me) - (x[0] === me) || x[1] - y[1]).slice(0, 4), sig = JSON.stringify([words, rows, s.ph, s.turn, mine, b.asked, rows.map((r) => this.riderName(r[0]))]);
+    const name = (id) => this.riderName(id), words = jam ? jamWords(s, me, name, b.ends - c.clock(), this.jamBest) : gameWords(s, me, name), rows = (jam ? s.p.map((r, i) => [...r, i + 1]).filter((r, i) => i < 3 || r[0] === me) : [...s.p].sort((x, y) => (y[0] === me) - (x[0] === me) || x[1] - y[1])).slice(0, 4), sig = JSON.stringify([words, rows, s.ph, s.turn, mine, join, b.asked, rows.map((r) => this.riderName(r[0]))]);
     if (sig === this.bikeSig) return; this.bikeSig = sig;
     $('bkText').textContent = words.replace('B-I-K-E', 'B\u2011I\u2011K\u2011E');   // (never broken over two lines)
-    $('bkRiders').innerHTML = s.ph === 'lobby' ? '' : rows.map((r) => `<span class="${r[0] === s.turn ? 'turn' : ''}${r[1] >= BIKE.WORD.length ? ' out' : ''}"><b>${esc(this.riderName(r[0]))}</b>${[...BIKE.WORD].map((l, i) => `<i${i < r[1] ? ' class="on"' : ''}>${l}</i>`).join('')}${s.ph === 'match' && r[2] ? '<em>✓</em>' : ''}</span>`).join('');
-    $('bkJoin').classList.toggle('hide', mine || s.ph !== 'lobby'); $('bkJoin').textContent = b.asked ? 'Joining…' : 'Join'; $('bkQuit').setAttribute('aria-label', mine ? 'Leave the game' : 'Close');
+    $('bkRiders').innerHTML = s.ph === 'lobby' ? '' : jam ? rows.map((r) => `<span class="jam${r[0] === me ? ' turn' : ''}"><small>${r[3]}</small><b>${esc(this.riderName(r[0]))}</b><strong>${r[1].toLocaleString('en-US')}</strong></span>`).join('') : rows.map((r) => `<span class="${r[0] === s.turn ? 'turn' : ''}${r[1] >= BIKE.WORD.length ? ' out' : ''}"><b>${esc(this.riderName(r[0]))}</b>${[...BIKE.WORD].map((l, i) => `<i${i < r[1] ? ' class="on"' : ''}>${l}</i>`).join('')}${s.ph === 'match' && r[2] ? '<em>✓</em>' : ''}</span>`).join('');
+    $('bkJoin').classList.toggle('hide', !join); $('bkJoin').textContent = b.asked ? 'Joining…' : 'Join'; $('bkQuit').setAttribute('aria-label', mine ? 'Leave the game' : 'Close');
   }
 
   // ---------- group runs ----------

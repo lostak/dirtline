@@ -20,9 +20,9 @@ export function rest(crank, lean = 0) {
 export class Legs {
   constructor(crank = Math.PI / 2) { this.crank = crank; this.rate = 0; this.level = null; this.turning = false; }
   // one frame; pedal: the rider is pushing. Returns the crank angle (rad, forward +)
-  step(dt, { pedal = false, speed = 0, sprint = false, lean = 0, grounded = true, crashed = false }) {
+  step(dt, { pedal = false, speed = 0, sprint = false, lean = 0, grounded = true, crashed = false, top = LEGS.SPIN_OUT }) {
     if (crashed) { this.rate = 0; this.level = null; this.turning = false; return this.crank; }
-    this.turning = !!pedal && grounded && speed < LEGS.SPIN_OUT;
+    this.turning = !!pedal && grounded && speed < top;
     if (this.turning) {
       this.level = null; this.rate = Math.max(0, this.rate) + (cadence(speed, sprint) - Math.max(0, this.rate)) * (1 - Math.exp(-dt / LEGS.START)); this.crank += this.rate * dt;
     } else {

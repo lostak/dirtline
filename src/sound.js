@@ -64,6 +64,17 @@ export const friendHub = (r) => (r.crashed || !(r.speed > FRIENDS.COAST) ? 0 : F
 // a car going by: tyres by its speed, an engine you hear only close up
 export const CARS_HEARD = { FAR: 90, REF: 7, ROAD: 0.34, HUM: 0.16 };
 export const carGain = (c) => { if (!c || c.d >= CARS_HEARD.FAR) return { road: 0, hum: 0 }; const k = Math.min(1, CARS_HEARD.REF / Math.max(1, c.d)) * Math.min(1, (CARS_HEARD.FAR - c.d) / 30); return { road: CARS_HEARD.ROAD * k * Math.min(1, c.v / 14), hum: CARS_HEARD.HUM * k * (0.45 + 0.55 * Math.min(1, c.pull || 0)) }; };
+// what a rider's tricks sound like now, from how they stood a frame ago: { play: names, now }
+export const HANDS_OFF = 0.35;
+export function trickSounds(was, y) {
+  const o = y && y.spin, now = { spin: o || null, kind: o ? o.kind : null, out: !!y && Math.max(y.sup, y.noh) > HANDS_OFF }, play = [], w = was || { spin: null, out: false };
+  if (!y) return { play, now };                                      // (in a heap: nothing is caught)
+  if (w.spin && w.spin !== o) play.push(`caught ${w.kind}`);
+  if (o && w.spin !== o) play.push(o.kind);
+  if (now.out !== w.out) play.push(now.out ? 'out' : 'back');
+  return { play, now };
+}
+
 export class Sound {
   constructor() { this.ctx = null; this.on = true; this.level = 0.9; this.asleep = false; this.tick = 0; this.slapT = 0; this.thunkCool = 0; this.oneShots = 0; this.oneShotT = 0; this.mates = []; }
   // a friend is talking (src/net/voice.js): the ride goes quieter under their voice, and comes back when they stop
@@ -198,6 +209,26 @@ export class Sound {
     if (doc.hidden) this.asleep = true;
     return this;
   }
+  // your own hands and feet over a jump (src/style.js): the swish of what goes round, the clack of catching it, the flap of a
+  // jersey stretched out, the hands back on the grips
+  tricks(y) {
+    const go = trickSounds(this.trick, y); this.trick = go.now; for (const k of go.play) {
+      if (k === 'bars') { this.sweep(0.16, 900, 2600, 0.36); this.burst(0.05, 5200, 4, 0.2); }
+      if (k === 'tail') { this.sweep(0.2, 420, 1500, 0.52); this.burst(0.04, 3600, 3, 0.34); }
+      if (k === 'caught bars') { this.burst(0.3, 1500, 1.4, 0.045); this.thunk(0.25); }
+      if (k === 'caught tail') { this.burst(0.34, 950, 1.2, 0.06); this.thunk(0.55); }
+      if (k === 'out') { this.sweep(0.12, 700, 420, 0.4); }
+      if (k === 'back') { this.burst(0.2, 1300, 1.2, 0.05); this.thunk(0.2); }
+    }
+  }
+  // air being cut: a band of noise that swells and slides from one pitch to another
+  sweep(vol, from, to, len) {
+    if (!this.shot()) return;
+    const c = this.ctx, s = c.createBufferSource(), fl = c.createBiquadFilter(), g = c.createGain(), t = c.currentTime;
+    s.buffer = this.noiseBuf; fl.type = 'bandpass'; fl.Q.value = 1.1; fl.frequency.setValueAtTime(from, t); fl.frequency.exponentialRampToValueAtTime(to, t + len * 0.55); fl.frequency.exponentialRampToValueAtTime(from, t + len);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + len * 0.45); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    s.connect(fl).connect(g).connect(this.master); s.start(t, Math.random()); s.stop(t + len + 0.02);
+  }
   // b: the bike; pedal: legs turning the cranks; brake: the lever (0..1) when the bike doesn't report it
   update(dt, b, pedal, brake = 0) {
     if (!this.live()) return;
@@ -205,6 +236,7 @@ export class Sound {
     const set = (p, val) => p.setTargetAtTime(val, t, 0.08);
     const wood = ground && !!this.planks, rough = wood ? 0 : b.rough || 0, snow = wood ? 0 : this.snow || 0, loam = Math.max(this.loam || 0, SNOWY.DULL * snow), br = b.brakeOn != null ? b.brakeOn : brake;
     this.oneShotT += dt; if (this.oneShotT > 0.25) { this.oneShotT = 0; this.oneShots = 0; }
+    if (b.sty) this.tricks(b.crashed ? null : b.sty);
     // wind
     this.hold(this.wind.g.gain, windGain(v, air));
     set(this.wind.fl.frequency, (air ? 520 : 300) + v * (air ? 55 : 40));

@@ -2,6 +2,7 @@
 // on every device and moves this browser's leaderboard times onto the account. Everything still works
 // signed out. The button appears by itself once Google is switched on in the Supabase project.
 import { cleanYou } from './person.js';
+import { cleanBike } from './bikes.js';
 import { supabaseClient } from './net/client.js';
 import { SUPABASE_URL, SUPABASE_ANON_KEY, deviceId, NAME_RE } from './online.js';
 
@@ -66,11 +67,11 @@ export class Account {
         if (data) {
           got = p.merge(data.progress);
           if (data.rider && NAME_RE.test(data.rider)) s.rider = data.rider;
-          for (const [k, v] of Object.entries(data.gear || {})) if (p.has(k, v)) s[k] = v; else if (k === 'you') s.you = cleanYou(v);
+          for (const [k, v] of Object.entries(data.gear || {})) if (p.has(k, v)) s[k] = v; else if (k === 'you') s.you = cleanYou(v); else if (k === 'bike') s.bike = cleanBike(v);
           this.h.saveSettings(); p.save(true);
         }
       }
-      const row = { user_id: this.user.id, rider: NAME_RE.test(s.rider) ? s.rider : null, gear: { frame: s.frame, jersey: s.jersey, helmet: s.helmet, rims: s.rims, you: cleanYou(s.you) }, progress: p.toJSON(), updated_at: new Date().toISOString() };
+      const row = { user_id: this.user.id, rider: NAME_RE.test(s.rider) ? s.rider : null, gear: { frame: s.frame, jersey: s.jersey, helmet: s.helmet, rims: s.rims, you: cleanYou(s.you), bike: cleanBike(s.bike) }, progress: p.toJSON(), updated_at: new Date().toISOString() };
       const { error } = await this.client.from('dirtline_profiles').upsert(row);
       if (!error) this.lastSync = Date.now();
       return got;

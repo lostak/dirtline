@@ -53,6 +53,17 @@ try {
     assert.ok(g.meshes >= 8 && g.bad === 0, `${name}: bike and rider have real positions (${g.meshes} parts, ${g.bad} NaN)`);
     assert.ok(g.top > 1.4 && g.top < 2.4, `${name}: the rider sits on the bike on the plinth (top ${g.top.toFixed(2)} m)`);
     assert.ok(g.sx > g.fr.x && g.sx < g.fr.x + g.fr.w && g.sy > g.fr.y && g.sy < g.fr.y + g.fr.h, `${name}: the bike is in view`);
+    // which bike: three to tap, big enough, inside the panel; the one you tap stands there, is ridden and is kept
+    const bikes = await page.evaluate(() => {
+      const D = window.__dirtline, G = D.garage, P = document.querySelector('#gPanel'), out = []; document.querySelector('#gStations [data-st="bike"]').click();
+      for (const k of ['dh', 'jump', 'trail']) {
+        const b = P.querySelector(`[data-bike="${k}"]`); b.scrollIntoView({ block: 'nearest' }); const r = b.getBoundingClientRect(), p = P.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); b.click();
+        const box = P.querySelector('.bikes').getBoundingClientRect(); out.push([k, r.height >= 44 && r.width >= 80 && r.left >= p.left && r.right <= p.right && box.right <= p.right && (hit === b || b.contains(hit)), G.rider.userData.kind, D.bike ? D.bike.kind : k, JSON.parse(localStorage.getItem('dirtline:settings')).bike, P.querySelector('[data-bike][aria-checked="true"]').dataset.bike]);
+      }
+      return out;
+    });
+    assert.deepEqual(bikes, ['dh', 'jump', 'trail'].map((k) => [k, true, k, k, k, k]), `${name}: the three bikes`);
+    if (process.env.SHOTS) { await page.evaluate(() => { document.querySelector('[data-bike="dh"]').click(); document.querySelector('#gPanel').scrollTop = 0; }); await page.waitForTimeout(1500); await page.screenshot({ path: `${process.env.SHOTS}-${name}.png` }); await page.evaluate(() => document.querySelector('[data-bike="trail"]').click()); }
     // who rides it: every part of the rider can be changed with a thumb, shows on the rider and is kept
     const who = await page.evaluate(() => {
       const G = window.__dirtline.garage, $ = (q) => document.querySelector(q), P = $('#gPanel'), out = { small: 0, out: 0, codes: [] }; $('#gStations [data-st="you"]').click();

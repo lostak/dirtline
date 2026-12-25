@@ -50,19 +50,23 @@ try {
     });
     assert.deepEqual(find, [], view); console.log(`friend arrows and quick chat ok on ${view}`);
     // a game of B-I-K-E, at each stage, with long names and a long trick, during a timed run: on screen, off every control, its buttons big enough
-    for (const ph of ['lobby', 'set', 'match', 'over']) {
+    for (const ph of ['lobby', 'set', 'match', 'over', 'jam lobby', 'jam jam', 'jam over']) {
       const bad = await page.evaluate((ph) => {
         const { together: T } = window.__dirtline, $ = (id) => document.getElementById(id), bad = [], names = { b: 'LoamyFox42Long', c: 'PowderPanda77', d: 'BermBandit' };
         T.nameOf = (id) => names[id]; $('runBox').classList.remove('hide'); T.bikeSig = ''; const p = [['b', 0, 1], ['c', 2, 0], ['d', 4, 0]]; if (ph !== 'lobby') p.push(['me', 1, 0]);
-        T.crew = { me: { id: 'me' }, clock: () => 0, tickBike() {}, bike: { ends: 38000, s: { id: 'g', ph, turn: ph === 'set' || ph === 'match' ? 'b' : null, call: ph === 'match' ? [3, -3, 3, 24, 1] : null, win: ph === 'over' ? 'b' : null, p } } }; T.renderBike();
+        T.crew = { me: { id: 'me' }, clock: () => 0, tickBike() {}, bike: { ends: 38000, s: { id: 'g', ph, turn: ph === 'set' || ph === 'match' ? 'b' : null, call: ph === 'match' ? [3, -3, 3, 24, 1] : null, win: ph === 'over' ? 'b' : null, p } } }; 
+        const jam = ph.startsWith('jam '); if (jam) { const s = T.crew.bike.s; ph = s.ph = ph.slice(4); s.k = 'jam'; s.call = s.turn = null; s.left = 38000; s.p = [['b', 12450, 3], ['c', 9900, 3], ['d', 4120, 3]]; if (ph !== 'lobby') s.p.push(['me', 1200, 2]); T.crew.gameKind = () => 'jam'; T.crew.canJoin = () => ph === 'lobby'; }
+        T.renderBike();
         const box = $('bikeBox'); for (const e of document.querySelectorAll('#hud button, #hud .glass, #mini, #touch > *, #speedo')) if (!box.contains(e) && !e.contains(box) && window.__shown(e) && window.__overlap(e, box)) bad.push(window.__name(e));
         bad.push(...window.__probe('#bkText'), ...window.__probe('#bkQuit')); if (ph === 'lobby') bad.push(...window.__probe('#bkJoin')); else if (window.__shown($('bkJoin'))) bad.push('join, too late');
         if (document.body.classList.contains('touch')) for (const b of box.querySelectorAll('button')) { const r = b.getBoundingClientRect(); if (window.__shown(b) && (r.height < 40 || r.width < 40)) bad.push(`${b.id} ${r.width}x${r.height}`); }
         const r = box.getBoundingClientRect(); if (r.left < 0 || r.right > innerWidth || r.height > 132) bad.push(`${Math.round(r.left)}-${Math.round(r.right)} x ${Math.round(r.height)}`);
+        for (const e of box.querySelectorAll('.jam strong')) if (window.__shown(e) && e.getBoundingClientRect().right > r.right - 2) bad.push(`points past the edge: ${e.textContent}`);
+        if (jam && ph !== 'lobby' && JSON.stringify([...box.querySelectorAll('#bkRiders span')].filter(window.__shown).map((e) => e.innerText.replace(/\s+/g, ' ').trim())) !== JSON.stringify(['1 LoamyFox42Long 12,450', '2 PowderPanda77 9,900', ...(innerWidth < innerHeight ? [] : ['3 BermBandit 4,120']), '4 You 1,200'])) bad.push([...box.querySelectorAll('#bkRiders span')].map((e) => e.innerText).join('|'));
         if (ph === 'match' && !(box.querySelectorAll('#bkRiders span').length === 4 && box.querySelector('#bkRiders span b').textContent === 'You' && box.querySelector('#bkRiders span').querySelectorAll('i.on').length === 1)) bad.push('letters wrong');
         return bad;
       }, ph);
-      if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}-${view}-${ph}.png` });
+      if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}-${view}-${ph.replace(' ', '')}.png` });
       assert.deepEqual(bad, [], `${view} ${ph}`);
     }
     await page.evaluate(() => { const T = window.__dirtline.together; T.crew = null; delete T.nameOf; T.renderBike(); document.getElementById('runBox').classList.add('hide'); }); console.log(`a game of B-I-K-E ok on ${view}`);

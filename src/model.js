@@ -8,6 +8,7 @@ import { off } from './style.js';
 import { newGrime, wearGrime } from './grime.js';
 import { wearCloth, blowCloth, newCloth } from './cloth.js';
 import { YOU, person } from './person.js';
+import { bikeOf } from './bikes.js';
 import { joinPieces, coatMaterial, oneBike } from './onebike.js';
 import { bikeParts, isBikeGeo, mergeGeometries, HB0, PIVOT, BB, HUB, STAY } from './bikeparts.js';
 
@@ -24,7 +25,7 @@ export const RIDER_LIGHTS = new THREE.MeshBasicMaterial({ vertexColors: true });
 export const LIGHT_GLOW = { OFF: 0.35, ON: 3.4 };
 export function setRiderLights(k) { RIDER_LIGHTS.color.setScalar(LIGHT_GLOW.OFF + (LIGHT_GLOW.ON - LIGHT_GLOW.OFF) * Math.max(0, Math.min(1, k))); }
 setRiderLights(0);
-let lampGeo = null, bikeGeo = null;
+let lampGeo = null; const bikeGeo = {};   // (one a kind: src/bikes.js)
 function lampGeometry() {
   if (lampGeo) return lampGeo;
   const front = new THREE.BoxGeometry(0.05, 0.034, 0.075); front.translate(0, 0.152, -0.05);
@@ -36,7 +37,7 @@ function lampGeometry() {
   front.dispose(); rear.dispose();
   return (lampGeo = g);
 }
-export function buildRider({ frameColor = '#ff6a1a', jersey = '#1f6feb', helmet: helmetColor = '#f2f2f0', rims = '#9aa3ad', frameMetal = false, helmetMetal = false, ghost = false, grime = newGrime(), you = '' } = {}) {
+export function buildRider({ frameColor = '#ff6a1a', jersey = '#1f6feb', helmet: helmetColor = '#f2f2f0', rims = '#9aa3ad', frameMetal = false, helmetMetal = false, ghost = false, grime = newGrime(), you = '', bike: kind = 'trail' } = {}) {
   const one = person(you), its = (k) => YOU[k].all[one[k]].color;   // (src/person.js)
   const g = new THREE.Group(), swing = new THREE.Group(); g.add(swing);   // swing: how it hangs in the air (src/airpose.js)
   const op = ghost ? { transparent: true, opacity: 0.38, depthWrite: false } : {};
@@ -46,16 +47,16 @@ export function buildRider({ frameColor = '#ff6a1a', jersey = '#1f6feb', helmet:
 
   // moving parts: the front end turns about the head tube and its lowers slide up the stanchions; the rear
   // wheel swings on the main pivot by the BB. The shape is shared by all riders, colours are this rider's.
-  const parts = bikeParts(), joints = [], pieces = [];
+  const parts = bikeParts(kind), joints = [], pieces = [];
   const STEER_AXIS = V(0, 0.16, 0.04).normalize(), FORK_AXIS = V(0, 0.43, 0.12).normalize();
   const joint = (o, set) => { for (const [coat, geo] of Object.entries(set)) pieces.push({ geo, coat, joint: joints.length }); joints.push(o); return o; };   // (drawn as one skin over these: src/onebike.js)
   const group = (set, parent, at) => { const o = new THREE.Group(); if (at) o.position.copy(at); parent.add(o); return joint(o, set); };
   const bike = group(parts.bike, swing), front = group(parts.front, bike, HB0), lowers = group(parts.lowers, front), rear = group(parts.rear, bike, PIVOT);
   const wheels = [[rear, HUB.rear, PIVOT], [lowers, HUB.front, HB0]].map(([parent, at, o], i) => group(parts.wheels[i], parent, at.clone().sub(o)));
-  const seatstays = [-STAY.x, STAY.x].map((x) => { const t = joint(new THREE.Object3D(), { frame: parts.stay }); bike.add(t); return { t, x }; });
+  const seatstays = [-STAY.x, STAY.x].map((x) => { const t = joint(new THREE.Object3D(), parts.stays ? { frame: parts.stay } : {}); bike.add(t); return { t, x }; });
   const crank = group(parts.crank, bike, BB), P = { BB };
   const arms = [1, -1].map((side) => { const a = joint(new THREE.Object3D(), { parts: parts.arm }), pedal = joint(new THREE.Object3D(), { parts: parts.pedal }); crank.add(a, pedal); return { a, side, pedal }; });
-  const whole = oneBike(bikeGeo ||= joinPieces(pieces), bikeM, joints); swing.add(whole);
+  const whole = oneBike(bikeGeo[kind] ||= joinPieces(pieces), bikeM, joints); swing.add(whole);
 
   // rider: a skinned body (body.js), and the head on its own so the helmet camera can leave it out
   const body = new THREE.Group(); swing.add(body);
@@ -71,7 +72,7 @@ export function buildRider({ frameColor = '#ff6a1a', jersey = '#1f6feb', helmet:
   for (const m of head.children) m.userData.mat = m.material;
   body.add(...skin.meshes, ...skin.unseen, head);
 
-  g.userData = { swing, cloth, grime, bike, whole, wheels, crank, arms, body, skin, head, P, front, lowers, rear, seatstays, HB0, STEER_AXIS, FORK_AXIS, PIVOT };
+  g.userData = { swing, cloth, grime, bike, whole, wheels, crank, arms, body, skin, head, P, front, lowers, rear, seatstays, HB0, STEER_AXIS, FORK_AXIS, PIVOT, kind, stiff: !bikeOf(kind).rear };
   return g;
 }
 
@@ -100,7 +101,7 @@ const BIND = limbs({ hip: V(0, 0.98, 0.2), chest: V(0, 1.3, -0.22), up: V(0, 1, 
   SIDE.map((s, i) => ankleOver(V(0.15 * s, 0.36, 0.06), i)), SIDE.map((s) => ({ at: V(GRIP[0] * s, GRIP[1], GRIP[2]), bar: V(1, 0, 0) })), FEET);
 
 // A rider that is replaced or leaves gives back what was its own; the clothes, helmet, tyres and lamp are shared by all.
-const isShared = (g) => g === lampGeo || g === bikeGeo || isBodyGeo(g) || isBikeGeo(g);
+const isShared = (g) => g === lampGeo || Object.values(bikeGeo).includes(g) || isBodyGeo(g) || isBikeGeo(g);
 export function disposeRider(g) {
   g.traverse((o) => { if (!o.isMesh) return; if (!isShared(o.geometry)) o.geometry.dispose(); const m = o.userData.mat || o.material; if (m !== RIDER_LIGHTS && m !== UNSEEN) m.dispose(); });
   g.userData.skin.skeleton.dispose(); g.userData.whole.skeleton.dispose();
@@ -133,7 +134,7 @@ export function poseRider(model, { wheel = 0, crank = 0, crouch = 0, steer = 0, 
   // a manual (src/manual.js): the bike turns up about its rear wheel, the rider hangs back off it with straight arms and looks ahead
   const man = crashed ? 0 : Math.min(1, up / 0.6); if (up > 0 && !crashed && !(air > 0.5)) { u.swing.quaternion.setFromAxisAngle(_w.set(1, 0, 0), up); u.swing.position.copy(HUB.rear).setY(0).sub(_v.copy(HUB.rear).setY(0).applyQuaternion(u.swing.quaternion)); }
   if (u.cloth) blowCloth(u.cloth, wheel * HUB.rear.y, wind);
-  const dF = suspF ?? susp, dR = suspR ?? susp;
+  const dF = suspF ?? susp, dR = u.stiff ? 0 : suspR ?? susp;
   const delta = steerAngle ?? steer * 0.35, Y = style && !crashed && (style.bars || style.tail || style.sup > 0.002 || style.noh > 0.002) ? style : null;   // (a trick with the hands or feet: src/style.js)
   // front end turns about the steering axis, the lowers slide up the fork, the rear swings on its pivot
   u.front.quaternion.setFromAxisAngle(u.STEER_AXIS, -delta - (Y ? Y.bars - Y.tail : 0));
