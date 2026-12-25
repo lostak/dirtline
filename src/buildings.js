@@ -320,7 +320,7 @@ export function facadeMaterial() {
           if (shop > 0.5) { vec2 g2 = floor(vec2((q.x - cell.x) * 17.0, (q.y - cell.y) * 5.5)); float hue = fract((g2.x * 0.37 + g2.y * 0.53 + cell.x * 0.29 + vWin.z * 0.071) * 1.618); goods = 0.16 + 0.36 * clamp(abs(fract(hue + vec3(0.0, 0.67, 0.33)) * 6.0 - 3.0) - 1.0, 0.0, 1.0) * vec3(1.0, 0.85, 0.8); }
         }
         vec3 part = mix(mix(frame, mix(vAcc.rgb, goods, shop * smoothstep(0.1, 0.3, b.g)), b.b), pane, b.g);
-        wall = mix(wall, part, b.a) * b.r * 2.0; bLamp = mix(vec3(1.0), min(part * vec3(4.4, 5.2, 7.0), 1.15), lit * smoothstep(0.05, 0.3, b.g));   // (a lamp lights the things in the room, each in its own colour)
+        wall = mix(wall, part, b.a) * b.r * 2.0; bLamp = mix(vec3(1.0), min(part * vec3(3.1, 3.7, 5.0), 0.85), lit * smoothstep(0.05, 0.3, b.g));   // (a lamp lights the things in the room, each in its own colour)
         rnd *= 1.0 - 0.6 * shop;   // shops leave theirs on
         lamp = (1.0 - step(${LIT.toFixed(2)} * uLit, rnd)) * (0.55 + 0.45 * odd) * bGlass * (0.35 + 1.6 * b.r) + 0.05 * shop * bGlass;   // evenings: some rooms have their lights on (none at all by day)
         // shade under the eaves, and the damp and dirt at a wall's foot
