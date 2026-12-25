@@ -150,6 +150,11 @@ export const woodedShare = (canopy) => { let n = 0, s = 0; for (let i = 0; i < c
 // the line of sight (metres, by distance): whatever lies on it wins the near-tie, while a crest still hides what is
 // more than a few steps behind it. Only the depth moves, not the picture.
 const SLICE = { SHARE: 0.1, MOST: 60, PURSE: 5, OF: 0.3, LEAST: 0.4 };   // of a frame's time, for one kind of work; all of it together: ms, or this share of a slow machine's frame; and what each gets even so
+// brings the nearest of the pieces waiting to be built to the front -> how far it is, m. A piece begun is finished first, unless one is much nearer
+export function nearFirst(Q, x, z, at) {
+  let best = -1, D = Infinity; for (let i = 0; i < Q.length; i++) { const c = Q[i], p = at(c), d = Math.hypot(p[0] - x, p[1] - z) - (c.work ? 60 : 0); if (d < D) { D = d; best = i; } }
+  if (best > 0) Q.unshift(Q.splice(best, 1)[0]); return D;
+}
 const SPIRE_MS = 1.2;   // ms a turn for placing the far forest, and for planting a tile's trees
 // round a lift's line: [x0, x1, z0, z1], kept with its points
 const LIFT_BOX = new WeakMap(), liftBox = (pts) => { let a = Infinity, b = -Infinity, c = Infinity, d = -Infinity; for (const p of pts) { a = Math.min(a, p.x); b = Math.max(b, p.x); c = Math.min(c, p.z); d = Math.max(d, p.z); } const B = [a, b, c, d]; LIFT_BOX.set(pts, B); return B; };
@@ -597,9 +602,10 @@ export class World {
     this.water = new Water(this.root, (u) => creekMaterial({ ...u, detail: detailTexture(), sward: swardTexture() })); this.buildings = new Buildings(this.root, frame ? placeAt(frame.lat0, frame.lon0) : null); this.bridges = new Bridges(this.root); this.roads = new Roads(this.root); this.roads.dirtAt = (x, z) => this.trailDirt(x, z); this.waterEpoch = -1;
     this.terrain.bridges = this.bridges;
     // parked cars and street lamps, clear of houses, trails, lifts, water and every other road's lane
-    this.street = new Street(this.root, {
+    const W = this; this.street = new Street(this.root, {
       roads: this.roads, left: !!frame && leftHand(frame.lat0, frame.lon0), region: frame ? placeAt(frame.lat0, frame.lon0).name : 'west', yard: (x, z) => this.buildings.yard(x, z), ground: (x, z) => (this.terrain.has(x, z) ? this.terrain.ground(x, z) : null),
-      other: (x, z, r, w, s) => this.roads.index.at(x, z, w, r.id, true, s), inside: (x, z) => this.buildings.inside(x, z), house: (x, z) => (this.buildings.index ? this.buildings.index.at(x, z) : null), town: (x, z) => (this.pave ? this.pave.town(x, z) : 0),
+      other: (x, z, r, w, s) => this.roads.index.at(x, z, w, r.id, true, s), inside: (x, z) => this.buildings.inside(x, z), house: (x, z) => (this.buildings.index ? this.buildings.index.at(x, z) : null), town: (x, z) => (this.pave ? this.pave.town(x, z) : 0), deck: function* (x, z) { yield* W.pave.surveyed(x, z); return W.pave.at(x, z); },
+      door: (x, z) => { const b = this.buildings.index && this.buildings.index.at(x, z), d = b && doorOf(b); return !!d && Math.hypot(d.x - x, d.z - z) < 1.5; },
       free: (x, z, w) => { const n = this.index.nearest(x, z, w + 5, (t) => t.kind !== 'run'); if (n && n.dist < n.trail.width / 2 + w + 0.6 || Math.hypot(x, z) < 9 || this.nearLift(x, z, 7) || this.tableNear(x, z, w + 1.7) || this.water.wet(x, z) || this.water.creeks.near(x, z, 1)) return false; for (const [a, b] of [[0, 0], [w, w], [w, -w], [-w, w], [-w, -w]]) if (this.buildings.inside(x + a, z + b)) return false; return true; },
     });
     // the yards at the lifts' feet (src/base.js): room there is where nothing of the map or the trails is
@@ -860,7 +866,7 @@ export class World {
   // truthy when the rider runs into a trunk, or 'wall' for a building
   treeHit(x, y, z) {
     if (this.buildings && this.buildings.hit(x, y, z)) return 'wall';
-    if (this.street && this.street.hit(x, y, z)) return 'car'; if (this.street && this.street.traffic.hit(x, y, z)) return 'moving car'; if (this.street && this.street.post(x, y, z)) return 'pole';
+    if (this.street && this.street.hit(x, y, z)) return 'car'; if (this.street && this.street.traffic.hit(x, y, z)) return 'moving car'; const c = this.street && this.street.post(x, y, z); if (c) return c.what || 'pole';
     const o = this.bases && this.bases.hit(x, y, z) || this.gardens && this.gardens.hit(x, y, z); if (o) return o;
     const cx = Math.floor(x / 8), cz = Math.floor(z / 8);
     for (let src = 0; src < 2; src++) {
@@ -991,9 +997,12 @@ export class World {
     // (once the lakes round about are dug: they stand by them)
     // (and turn about with the trails: a frame has one or the other)
     this.turn = !this.turn; const dress = !!this.dressWant && !this.waited && this.turn;
-    if (this.toDig.size || dress) { /* next frame */ } else if (this.buildings.queue.length) this.buildings.build(g, this.slice(BUILD_MS));
+    // The nearest of each first; bridges, then the roads round about you (they lie on the decks), and only then the houses
+    const byRoad = nearFirst(this.roads.queue, x, z, (c) => [c.x, c.z]) < ROAD.CHUNK; nearFirst(this.buildings.queue, x, z, (c) => [Math.max(c.box[0], Math.min(c.box[1], x)), Math.max(c.box[2], Math.min(c.box[3], z))]);
+    if (this.toDig.size || dress) { /* next frame */ }
     else if (this.bridges.dirty) this.bridges.build(this.baseOrNull ||= (wx, wz) => (this.terrain.has(wx, wz) ? this.terrain.base(wx, wz) : null), g, this.slice(BUILD_MS));
-    else if (this.roads.dirty) this.roads.build(g, this.slice(BUILD_MS));
+    else if (this.roads.dirty && (byRoad || !this.buildings.queue.length)) this.roads.build(g, this.slice(BUILD_MS));
+    else if (this.buildings.queue.length) this.buildings.build(g, this.slice(BUILD_MS));
     else this.buildings.dress.update(x, z, 1.5);
     this.bridges.look(x, z); this.roads.update(x, z); this.street.update(x, z); this.pave.update(x, z); this.pave.tick();
     (this.focus ||= { x: 0, z: 0 }).x = x; this.focus.z = z;
