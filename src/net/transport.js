@@ -6,7 +6,9 @@
 // SupabaseTransport uses Supabase Realtime (presence for who's here, broadcast for messages).
 // Same shape as Kickline's crew transport, so the two games stay easy to keep in step.
 
-const BEAT_MS = 1500;
+// GONE_MS: silent for so long, a tab has gone without a word (one that closes says so). One still loading on a slow machine can stand
+// still for six seconds: at five it was dropped and taken up again
+export const BEAT_MS = 1500, GONE_MS = 15000;
 export class LocalTransport {
   constructor() { this.kind = 'local'; this.handlers = []; this.peerHandlers = []; this.peers = new Map(); this.ch = null; }
   async join(room, me, o = {}) {
@@ -40,7 +42,7 @@ export class LocalTransport {
     const p = this.peers.get(m.from); if (p) p.seen = performance.now();
     for (const h of this.handlers) h(m, m.from);
   }
-  reap() { let ch = false; for (const [id, p] of this.peers) if (performance.now() - p.seen > 5000) { this.peers.delete(id); ch = true; } if (ch) this.emitPeers(); }
+  reap() { let ch = false; for (const [id, p] of this.peers) if (performance.now() - p.seen > GONE_MS) { this.peers.delete(id); ch = true; } if (ch) this.emitPeers(); }
   emitPeers() { const list = [...this.peers.values()]; for (const h of this.peerHandlers) h(list); }
   onMessage(fn) { this.handlers.push(fn); }
   onPeers(fn) { this.peerHandlers.push(fn); }
