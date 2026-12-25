@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
-import { CLIFF, rockColor, cliffShare, CLIFF_MAP, CLIFF_PARS, unblue, unshade, SHADE_BLUE, SHADE_LIFT, UNBLUE_MAP, MESA, mesaShare } from '../src/cliff.js';
+import { CLIFF, rockColor, cliffShare, CLIFF_MAP, CLIFF_PARS, unblue, unshade, SHADE_BLUE, SHADE_LIFT, UNBLUE_MAP, MESA, mesaShare, stoneColor, STONE } from '../src/cliff.js';
 import { earthHue } from '../src/groundcover.js';
 import { srgbToLinear, photoAlbedo } from '../src/phototrue.js';
 import { cragOdds, CRAGS, Crags } from '../src/crags.js';
@@ -46,7 +46,7 @@ test('red rock country has level layers of red and buff sandstone; nowhere else 
   // told by the hue the ground shader is given for bare earth, and by nothing else
   assert.ok(mesaShare(earthHue(0)) < 1e-9); assert.ok(Math.abs(mesaShare(earthHue(1)) - 1) < 1e-9); let last = -1; for (let r = 0; r <= 1; r += 0.1) { const m = mesaShare(earthHue(r)); assert.ok(m > last); last = m; }
   const k = /mesa = clamp\(\(earthK\.r \/ earthK\.g - ([\d.]+)\) \* ([\d.]+)/.exec(CLIFF_MAP); for (const r of [0, 0.3, 1]) { const h = earthHue(r); assert.ok(Math.abs(Math.min(1, Math.max(0, (h[0] / h[1] - k[1]) * k[2])) - mesaShare(h)) < 2e-3, 'the shader counts the same'); }
-  assert.ok(CLIFF_MAP.includes('if (mesa > 0.0)') && CLIFF_MAP.includes(`wn.y - mesa * ${MESA.EASE.toFixed(3)}`), 'grey walls keep their own colour and their own slope');
+  assert.ok(CLIFF_MAP.includes('if (mesa > 0.0)') && CLIFF_MAP.includes(`wn.y - mesa * max(${MESA.EASE.toFixed(3)}`), 'grey walls keep their own colour and their own slope');
   // a layer's colour is as light as the rock it is laid over, and red is red
   for (const h of MESA.HUES) assert.ok(Math.abs(lum(h) - 1) < 0.05, `${h}: ${lum(h)}`); const [red, buff] = MESA.HUES; assert.ok(red[0] / red[1] > 2.4 && buff[0] / buff[1] < 1.5 && buff[1] > buff[2]);
   // layers go by height alone but for a slow swell: across a mesa a kilometre wide one never runs into the next
@@ -70,4 +70,25 @@ test('ground the photo shows in a hill\'s black shade comes up; lit ground, leav
   // brighter in the photo is never darker on the ground, and nothing jumps
   let last = 0; for (let v = 1; v < 120; v += 0.5) { const l = L(unshade(lin(v, v * 0.95, v * 0.85))); assert.ok(l >= last && l - last < 0.006, `${v}`); last = l; }
   for (const v of [SHADE_LIFT.L, SHADE_LIFT.POW, SHADE_LIFT.GAIN, SHADE_LIFT.LEAF[0], SHADE_LIFT.FAR[0]]) assert.ok(UNBLUE_MAP.includes(v.toFixed(3)));
+});
+
+test('a butte: hard beds stand as cliffs, scrub grows on the soft ones between; level land and the ground at your wheels never turn to rock', () => {
+  const sm = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); }, up = (deg) => Math.cos(deg * Math.PI / 180);
+  const hard = (fr) => sm(MESA.HARD[0], MESA.HARD[1], fr) * (1 - sm(MESA.HARD[2], 1, fr)), ledge = (fr) => -MESA.STAND[1] + (MESA.STAND[0] + MESA.STAND[1]) * hard(fr);
+  const rock = (deg, fr) => { const l = ledge(fr); return sm(CLIFF.FROM, CLIFF.FULL + MESA.SHEER * Math.max(l, 0), up(deg) - l); };
+  assert.ok(rock(36, 0.7) > 0.8, 'a slope of 36 degrees is a cliff in a hard bed'); assert.equal(rock(36, 0.1), 0, 'and scrub in a soft one');
+  for (const fr of [0, 0.3, 0.5, 0.7, 0.97]) { assert.equal(rock(14, fr), 0, 'land you could pedal up is no wall'); assert.ok(rock(65, fr) > 0.9, 'a sheer face is rock all the way up'); }
+  const share = Array.from({ length: 200 }, (_, i) => hard(i / 200)).reduce((a, b) => a + b) / 200; assert.ok(share > 0.4 && share < 0.65, `${share} of it is hard`);
+  assert.ok(Math.abs(hard(0) - hard(0.9999)) < 1e-3, 'no seam where one bed ends and the next begins');
+  assert.ok(MESA.NIGH[0] >= 40 && CLIFF_MAP.includes(`camD > ${MESA.NIGH[0].toFixed(3)}`)); assert.ok(CLIFF_MAP.includes('mesa > 0.05 &&'), 'nowhere else is a pixel asked for it');
+  for (const v of [MESA.LEDGE, MESA.RAGGED, ...MESA.HARD, MESA.STAND[0], -MESA.STAND[1]]) assert.ok(CLIFF_PARS.includes(v.toFixed(3)));
+  assert.ok(CLIFF_MAP.includes(`${CLIFF.FULL.toFixed(3)} + ${MESA.SHEER.toFixed(3)} * max(ledge, 0.0)`));
+});
+
+test('stones lie in the colour of the rock they broke from: iron-red in Sedona and Moab, also before the photo is in; elsewhere as they were', async () => {
+  const { redStone } = await import('../src/soil.js'), { slabsAt } = await import('../src/slab.js'), rg = (c) => c[0] / c[1];
+  for (const tint of [null, [142, 102, 71], [187, 153, 123], [100, 110, 70]]) for (const tone of [0.1, 0.9]) { const c = stoneColor(redStone(tint, 1), tone); assert.ok(rg(c) > 1.8 && c[1] > c[2], `${tint}: ${c}`); assert.ok(lum(c) >= STONE.LUM[0] - 1e-9 && lum(c) <= STONE.LUM[1] + 1e-9); }
+  assert.equal(redStone(null, 0), null); const t = [142, 102, 71]; assert.equal(redStone(t, 0), t); assert.ok(rg(stoneColor(t, 0.5)) < 1.6); assert.ok(rg(stoneColor(null, 0.5)) < 1.1);
+  let last = 0; for (let r = 0; r <= 1; r += 0.1) { const q = rg(stoneColor(redStone(t, r), 0.5)); assert.ok(q >= last - 1e-6); last = q; }
+  assert.equal(slabsAt(34.8697, -111.761).red, 1); assert.ok(slabsAt(38.57, -109.4).red > 0.6); assert.equal(slabsAt(50.1, -122.95).red, undefined);
 });

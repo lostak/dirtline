@@ -43,7 +43,7 @@ const paleGlsl = (l, { PALE, PULL, ROOM }) => `(${PALE.toFixed(3)} + max(${l} - 
 export const meadowHue = (dry, o = []) => { for (let i = 0; i < 3; i++) o[i] = MEADOW.HUE[i] + (MEADOW.STEPPE[i] - MEADOW.HUE[i]) * dry; return o; };
 export const MEADOW_U = { value: new Float32Array(MEADOW.HUE) };
 // ... and the warm earth is red in red rock country (src/soil.js redRock). EARTH_U: the hue where the rider is
-export const REDLAND = [2.0, 0.63, 0.25];
+export const REDLAND = [2.0, 0.63, 0.25], REDSTONE = 0.8;   // and how far the gravel lying on it is as red as the earth
 export const earthHue = (red, o = []) => { for (let i = 0; i < 3; i++) o[i] = MEADOW.SOIL.HUE[i] + (REDLAND[i] - MEADOW.SOIL.HUE[i]) * red; return o; };
 export const EARTH_U = { value: new Float32Array(MEADOW.SOIL.HUE) };
 // (a shadow in the photo is as blue as the sky that lit it, and the drawn trees throw their own: of its tint next to nothing is kept, SHADE)
@@ -74,8 +74,9 @@ export const GRAIN_MAP = `
   // grass: lit blades over dark roots, green and sun-dried ones
   // (and in clumps a hand to a step wide, which still show where single blades are too fine to)
   #define GRASS_C(c) ((c) * ${grain('r')} * mix(${(1 - GRAIN.CLUMP).toFixed(2)}, ${(1 + GRAIN.CLUMP).toFixed(2)}, smoothstep(0.32, 0.66, dn)) * mix(${c3(GRAIN.GREEN)}, ${c3(GRAIN.DRY)}, clamp(sw.b * 0.7 + dn * 0.6 - 0.15, 0.0, 1.0)))
-  // open soil: crumbs and gravel, with thin dry grass over it in patches
-  #define SOIL_C(c, l) mix(mix((c) * ${grain('g')}, vec3((l) * 1.15) * ${grain('g')}, sw.a * 0.6), (l) * ${c3(GRAIN.STRAW)} * ${grain('r')}, ${GRAIN.THIN.toFixed(2)} * smoothstep(0.42, 0.68, sw.r * 0.5 + dn * 0.55 - 0.02))
+  // open soil: crumbs and gravel, with thin dry grass over it in patches; the gravel is as red as the rock is there
+  #define PEBBLE_C(c, l) mix(vec3((l) * 1.15), (c) * 1.15, ${REDSTONE.toFixed(2)} * clamp((earthK.r / earthK.g - ${(MEADOW.SOIL.HUE[0] / MEADOW.SOIL.HUE[1]).toFixed(3)}) * ${(1 / (REDLAND[0] / REDLAND[1] - MEADOW.SOIL.HUE[0] / MEADOW.SOIL.HUE[1])).toFixed(3)}, 0.0, 1.0))
+  #define SOIL_C(c, l) mix(mix((c) * ${grain('g')}, PEBBLE_C(c, l) * ${grain('g')}, sw.a * 0.6), (l) * ${c3(GRAIN.STRAW)} * ${grain('r')}, ${GRAIN.THIN.toFixed(2)} * smoothstep(0.42, 0.68, sw.r * 0.5 + dn * 0.55 - 0.02))
 `;
 export const COVER_MAP = `
   #ifdef GROUND_COVER

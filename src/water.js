@@ -9,6 +9,7 @@ import { Creeks } from './creek.js';
 import { WET_U, WET_PARS } from './rain.js';
 import { ICE, ICE_PARS, SNOW_WHITE, v3 } from './winter.js';
 import { pxToLat, pxToLon, lonToPx, latToPx, segD2 } from './geo.js';
+import { POOL, isPool, onRim, poolMaterial, poolMesh } from './pools.js';
 import { joinParts, shoreCells, SHORE } from './basin.js';
 
 export const WATER = {
@@ -181,7 +182,7 @@ export class WaterIndex {
   constructor(polys, cell = 32) {
     this.cell = cell; this.map = new Map();
     for (const p of polys) {
-      const [x0, x1, z0, z1] = boxOf(p);
+      const e = isPool(p) ? POOL.RIM * 2 : 0, [x0, x1, z0, z1] = boxOf(p).map((v, i) => v + (i % 2 ? e : -e));
       for (let cx = Math.floor(x0 / cell); cx <= Math.floor(x1 / cell); cx++) for (let cz = Math.floor(z0 / cell); cz <= Math.floor(z1 / cell); cz++) {
         const k = cx * 73856093 ^ cz * 19349663;
         let a = this.map.get(k); if (!a) this.map.set(k, (a = [])); a.push(p);
@@ -340,30 +341,33 @@ export class Water {
     this.cells.forEach((c) => { this.empty(c); if (c.land) this.empty(c.land); }); this.cells = riverCells(this.polys.filter((p) => !p.flat));
   }
   // is (x, z) on open water (a lake, pond or river polygon)? Trees, grass and scatter stay out.
-  wet(x, z) { return !!this.index && this.index.wet(x, z); }
+  // (nor do they stand on the stone round a pool)
+  wet(x, z) { return !!this.index && (this.index.wet(x, z) || this.index.near(x, z).some((p) => isPool(p) && onRim(p, x, z))); }
   // the lake (x, z) is on, once its level is known; null elsewhere, and on rivers and the sea
   lakeAt(x, z) { const p = this.index && this.index.at(x, z); return p && p.flat && p.cls !== 'ocean' && p.level != null ? p : null; }
   inRiver(x, z) { const p = this.index && this.index.at(x, z); return !!p && !p.flat; }
   // is a lake within d m of (x, z), and the ground there (h m) under its water? The water ends where the land comes out of it
   drowned(x, z, h, d = 14) {
     if (!this.index) return false;
-    for (const p of this.index.near(x, z)) if (p.flat && p.level != null && p.cls !== 'ocean' && h < p.level + WATER.LIFT + 0.03 && h > p.level - 3 && [p.outer, ...p.holes].some((r) => r.some((a, i) => { const b = r[(i + 1) % r.length]; return segD2(x, z, a[0], a[1], b[0], b[1]) < d * d; }))) return true;
+    for (const p of this.index.near(x, z)) if (p.flat && !isPool(p) && p.level != null && p.cls !== 'ocean' && h < p.level + WATER.LIFT + 0.03 && h > p.level - 3 && [p.outer, ...p.holes].some((r) => r.some((a, i) => { const b = r[(i + 1) % r.length]; return segD2(x, z, a[0], a[1], b[0], b[1]) < d * d; }))) return true;
     return false;
   }
   // (re)build the lakes whose ground is now known; cheap when nothing changed. Gives the ones whose level it has just found
   build(ground) {
     if (!this.dirty) return []; const found = [];
-    const pos = [], sea = []; let pending = 0, bodies = 0;
+    const pos = [], sea = [], pools = []; let pending = 0, bodies = 0;
     for (const p of this.polys) {
       if (!p.flat) continue;
       if (p.level == null) { const l = lakeLevel(p, ground); if (l != null) for (const q of p.parts || [p]) { q.level = l; found.push(q); } }
       if (p.level == null) { pending++; continue; }
+      bodies++; if (isPool(p)) { pools.push(p); continue; }
       p.tris = p.tris || triangulate(p);
       for (let k = 0; k < p.tris.length; k += 2) { pos.push(p.tris[k], p.level + WATER.LIFT, p.tris[k + 1]); sea.push(p.cls === 'ocean' ? 1 : 0); }
-      bodies++;
     }
     if (this.mesh) { this.root.remove(this.mesh); this.mesh.geometry.dispose(); this.mesh = null; }
     if (pos.length) this.mesh = this.lay(faceUp(pos), sea);
+    if (this.pools) { this.root.remove(this.pools); this.pools.geometry.dispose(); this.pools = null; }
+    if (pools.length && (this.pools = poolMesh(pools, ground, this.poolMat ||= poolMaterial(this.time)))) this.root.add(this.pools);
     this.pending = pending; this.bodies = bodies; this.dirty = pending > 0; return found;
   }
   // the shallows of the lakes round the rider at (x, z), laid anew when they have moved on or the ground has changed
@@ -371,7 +375,7 @@ export class Water {
     const s = this.shore ||= { x: Infinity, z: 0, key: '', mesh: null }, key = `${terrain.epoch}/${this.bodies}`;
     if (Math.hypot(x - s.x, z - s.z) < SHORE.STEP && key === s.key) return false;
     s.x = x; s.z = z; s.key = key; this.empty(s); this.empty(this.damp ||= { mesh: null });
-    const R = SHORE.R, by = this.polys.filter((p) => p.flat && p.cls !== 'ocean' && p.level != null && p.box[0] < x + R && p.box[1] > x - R && p.box[2] < z + R && p.box[3] > z - R); if (!by.length) return true;
+    const R = SHORE.R, by = this.polys.filter((p) => p.flat && p.cls !== 'ocean' && !isPool(p) && p.level != null && p.box[0] < x + R && p.box[1] > x - R && p.box[2] < z + R && p.box[3] > z - R); if (!by.length) return true;
     const { pos, deep, damp } = shoreCells(by, terrain, x, z, WATER.LIFT + WATER.OVER); if (pos.length) s.mesh = this.lay(pos, null, deep);
     if (damp.length) this.damp.mesh = this.wetLand(damp);
     return true;
@@ -438,7 +442,7 @@ export class Water {
     this.time.value = performance.now() / 1000;
     if (fog) { this.horizon.value.copy(fog); this.zenith.value.setRGB(fog.r * 0.42, fog.g * 0.6, fog.b * 0.95); }
   }
-  dispose() { if (this.mesh) { this.root.remove(this.mesh); this.mesh.geometry.dispose(); } this.cells.forEach((c) => { this.empty(c); if (c.land) this.empty(c.land); }); this.cells = []; if (this.shore) { this.empty(this.shore); this.empty(this.damp); } if (this.dampMat) this.dampMat.dispose(); this.creeks.dispose(); this.mat.dispose(); this.mesh = null; }
+  dispose() { for (const m of [this.mesh, this.pools]) if (m) { this.root.remove(m); m.geometry.dispose(); } this.pools = null; if (this.poolMat) this.poolMat.dispose(); this.cells.forEach((c) => { this.empty(c); if (c.land) this.empty(c.land); }); this.cells = []; if (this.shore) { this.empty(this.shore); this.empty(this.damp); } if (this.dampMat) this.dampMat.dispose(); this.creeks.dispose(); this.mat.dispose(); this.mesh = null; }
 }
 // how fine a river cell d m away wants to be (an index into WATER.EDGE); one that is k already stays so for SLACK m more
 export function riverLevel(d, k = -1) { const at = WATER.EDGE.findIndex(([m]) => d <= m); return k >= 0 && at > k && d <= WATER.EDGE[k][0] + WATER.SLACK ? k : at; }
