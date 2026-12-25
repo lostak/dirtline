@@ -51,7 +51,7 @@ import { Forest, FOREST } from './forest.js';
 import { CLIFF_PARS, CLIFF_MAP, UNBLUE_MAP } from './cliff.js';
 import { paintHill, HILL_MAP } from './hillside.js';
 import { loadClimate, dryness, juniperShare } from './climate.js';
-import { openness, isYoung, youngSize, fitted, letDown, uneven } from './stature.js';
+import { openness, isYoung, youngSize, fitted, letDown, uneven, roomFor, HABIT_GLSL } from './stature.js';
 import { snagGeometry, snagShare } from './snag.js';
 import { Leaves, spruce, pine, leafyTree, juniperTree, SPRUCE, PINE, CONIFER, JUNIPER, KIN_U, treeFernGeometry, shared, inCrown, wearFoliage, foliageParams, foliageTexture, leavesOut, paintBy, FOL, FOLD, SEE_GLSL, FOLD_GLSL } from './foliage.js';
 import { Crags, CRAGS } from './crags.js';
@@ -334,10 +334,11 @@ export function treeMaterial(edge = null, smooth = false) {
     wearFoliage(sh);
     sh.uniforms.uWind = wind;
     if (edge) { sh.uniforms.uEdge = edge; sh.uniforms.uCenter = edge.center; }
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWind;' + SEE_GLSL + FOLD_GLSL + (edge ? '\nuniform vec2 uEdge;\nuniform vec2 uCenter;' : ''))
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWind;' + SEE_GLSL + FOLD_GLSL + HABIT_GLSL + (edge ? '\nuniform vec2 uEdge;\nuniform vec2 uCenter;' : ''))
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         #ifdef USE_INSTANCING
           float ph = instanceMatrix[3].x * 0.21 + instanceMatrix[3].z * 0.17;
+          transformed = habit(transformed, instanceMatrix[3].xz, step(${FOL.NEEDLE[3].toFixed(2)}, aFol.y) * step(0.5, aFol.z));   // (src/stature.js: no two alike)
           float bend = max(0.0, transformed.y - 1.2) * 0.012;
           transformed.x += sin(uWind * 1.3 + ph) * bend * (1.0 + 0.4 * sin(uWind * 3.1 + ph * 2.0));
           transformed.z += cos(uWind * 1.1 + ph * 1.3) * bend * 0.7;
@@ -359,7 +360,7 @@ export function treeMaterial(edge = null, smooth = false) {
         #include <opaque_fragment>`);
     leafLight(sh);
   };
-  m.customProgramCacheKey = () => (edge ? 'dirtline-tree17-edge' : 'dirtline-tree17');
+  m.customProgramCacheKey = () => (edge ? 'dirtline-tree18-edge' : 'dirtline-tree18');
   return m;
 }
 
@@ -965,7 +966,7 @@ export class World {
     else if (this.bridges.dirty) this.bridges.build(this.baseOrNull ||= (wx, wz) => (this.terrain.has(wx, wz) ? this.terrain.base(wx, wz) : null), g, BUILD_MS);
     else if (this.roads.dirty) this.roads.build(g, BUILD_MS);
     else this.buildings.dress.update(x, z, 1.5);
-    this.roads.update(x, z); this.street.update(x, z); this.pave.update(x, z); this.pave.tick();
+    this.bridges.look(x, z); this.roads.update(x, z); this.street.update(x, z); this.pave.update(x, z); this.pave.tick();
     (this.focus ||= { x: 0, z: 0 }).x = x; this.focus.z = z;
     let ranDress = false;
     const c = tileAt(this.frame, Z, x, z);
@@ -1308,7 +1309,7 @@ export class World {
       if (dries(i) < dry) { jun[n] = sp[n] = 1; sc *= JUNIPER.SIZE; y -= JUNIPER.SINK * sc; }
       else {
         sp[n] = species(i) < this.leafyAt(x, z, y) ? 1 : 0;
-        const open = openness((a, b) => this.canopyAt(a, b), x, z), young = isYoung(open, species(i * 11 + 5)), sort = sp[n] ? 2 : CONIFER.pine ? 1 : 0, room = this.roomAt(x, z);
+        const open = openness((a, b) => this.canopyAt(a, b), x, z), young = isYoung(open, species(i * 11 + 5)), sort = sp[n] ? 2 : CONIFER.pine ? 1 : 0, room = roomFor(this.roomAt(x, z), x, z);
         if (young) sc *= youngSize(species(i * 13 + 7)); if (!sort) sc = fitted(open, sc, room); y -= Math.max(letDown(sort, young, open, sc, room), uneven(sort, species(i * 17 + 3), sc, room));
       }
       if (sp[n]) nb++;

@@ -136,7 +136,7 @@ try {
   // between two visits (Dec 23: even reading the main file took longer, from the cache), so a slow one is tried again:
   // a game that is slower from the cache is slower every time.
   let best = second.marks.riding, gate = second.marks.gate, last = second.page;
-  for (let i = 0; i < 3 && (gate >= M.gate || best >= M.riding * 1.1); i++) { await last.close(); const v = await visit(ctx, log); last = v.page; console.log('cached visit again', JSON.stringify(v.marks)); best = Math.min(best, v.marks.riding); gate = Math.min(gate, v.marks.gate); }
+  for (let i = 0; i < 3 && (gate >= M.gate || best >= M.riding * 1.1); i++) { await last.close(); /* its graphics are still being cleared away for a moment, and the next page would wait for that */ await new Promise((r) => setTimeout(r, 2500)); const v = await visit(ctx, log); last = v.page; console.log('cached visit again', JSON.stringify(v.marks)); best = Math.min(best, v.marks.riding); gate = Math.min(gate, v.marks.gate); }
   assert.ok(gate < M.gate, `start ground and trails in sooner (${gate} vs ${M.gate} ms)`);
   assert.ok(best < M.riding * 1.1, `riding no later (${best} vs ${M.riding} ms)`);
   await ctx.close();

@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
 import '../src/cloudshade.js';
+import { habitOf, wideAt } from '../src/stature.js';
 import { installTerrainShade } from '../src/terrainshade.js';
 import { TSH, CROWN, castPoint, OccField, GroundGrid, treeShadeAt, woodsOf, TreeShade, installTreeShade, TREE_TEX, TREE_R, TREE_S } from '../src/treeshade.js';
 import { SPRUCE } from '../src/foliage.js';
@@ -42,12 +43,12 @@ test('a conifer at high sun: shade pooled under the crown, its edge at the crown
   const F = field([[0, 0, 1, 0]], unit(0, 1, 0));
   const at = (x, z) => F.sample(F.sun, x, z);
   assert.ok(at(0.25, 0.25) > 0.85, `under the trunk ${at(0.25, 0.25)}`);
-  assert.ok(at(1.5, 0.25) > 0.8, `under the crown ${at(1.5, 0.25)}`);
-  const R = CROWN[0].disc[0][1];   // widest whorl
+  const [h, r] = CROWN[0].disc[0], R = r * wideAt(habitOf(0, 0), h), in1 = R * 0.6;   // widest whorl, of the tree that stands here
+  assert.ok(at(in1, 0.25) > 0.8, `under the crown ${at(in1, 0.25)}`);
   assert.ok(at(R + 0.6, 0.25) < 0.1, `just past the crown ${at(R + 0.6, 0.25)}`);
   assert.equal(at(8, 8), 0);
   // a crown passes some light through: never fully black
-  assert.ok(at(1.5, 0.25) <= TSH.DENSE[0] + 0.001);
+  assert.ok(at(in1, 0.25) <= TSH.DENSE[0] + 0.001);
 });
 
 test('the shadow falls away from the sun and is as long as the tree x the sun\'s run', () => {
@@ -108,9 +109,9 @@ test('under a crown the sky is part hidden; out in the open it is not', () => {
   const [, under] = treeShadeAt(F, G, 0.25, 0, 0.25, sun), [, open] = treeShadeAt(F, G, 12, 0, 12, sun);
   assert.ok(Math.abs(under - (1 - TSH.SKY * TSH.SKY_DENSE)) < 0.03, `under ${under}`);
   assert.equal(open, 1);
-  // a forest (crowns 3.5 m apart) hides more sky than one tree
-  const trees = []; for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) trees.push([i * 3, j * 3, 1, 0]);
-  const W = field(trees, sun), [, dense] = treeShadeAt(W, G, 1.5, 0, 0, sun);
+  // a forest (crowns 2.6 m apart) hides more sky than one tree
+  const trees = []; for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) trees.push([i * 2.6, j * 2.6, 1, 0]);
+  const W = field(trees, sun), [, dense] = treeShadeAt(W, G, 1.3, 0, 0, sun);
   assert.ok(dense < under, `${dense} < ${under}`);
 });
 

@@ -105,7 +105,7 @@ export const patchMaterial = (map) => darkMaterial('dirtline-cast2', { castMap: 
 const plain = new WeakMap();
 export function plainShape(geo) {
   let g = plain.get(geo); if (g !== undefined) return g || geo;
-  const P = geo.attributes.position, idx = geo.index && geo.index.array, n = idx ? idx.length : P.count; g = null;
+  const P = geo.attributes.position, idx = geo.index && (geo.userData.full ? geo.index.array.subarray(0, geo.userData.full) : geo.index.array), n = idx ? idx.length : P.count; g = null;
   if (idx && n >= CAST.FEW * 3) {
     const seen = new Map(), to = new Uint32Array(P.count), out = [], had = new Set(), box = new THREE.Box3().setFromBufferAttribute(P), d = box.max.clone().sub(box.min);
     const grain = Math.min(CAST.GRAIN, 0.45 * Math.min(d.x, d.y, d.z)), q = (v) => Math.round(v / grain);   // (a pedal must not vanish)

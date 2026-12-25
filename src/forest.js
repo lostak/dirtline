@@ -15,7 +15,7 @@ import { juniperShare } from './climate.js';
 import { JUNIPER } from './foliage.js';
 import { leafyShare } from './woods.js';
 import { TREE_FERNS, MOSS as MOSSY } from './kin.js';
-import { openness, isYoung, seedling, youngSize, fitted, letDown, uneven } from './stature.js';
+import { openness, isYoung, seedling, youngSize, outgrown, fitted, letDown, uneven, roomFor } from './stature.js';
 import { SNAG } from './snag.js';
 import { inView, viewOf, TURN } from './inview.js';
 
@@ -74,7 +74,7 @@ export function plantChunk(w, ci, cj, S, C = CHUNK) {
     const leafy = w.leafyAt ? w.leafyAt(x, z, y) : broadShare(y), broad = hash(i, j, 5) < leafy, grown = broad && !w.slim ? hardwood(leafy) : 0;
     // hardwoods stand further apart than spruces, under wider crowns (but not aspens: slim)
     if (hash(i, j, 13) < HARDWOOD.FEWER * grown) continue;
-    const young = empty || isYoung(open, hash(i, j, 15)), sort = broad ? 2 : w.pine && w.pine() ? 1 : 0, room = w.room ? w.room(x, z) : Infinity; let s = (0.8 + h * 0.55) * (1 + (HARDWOOD.WIDER - 1) * grown) * (young ? youngSize(hash(i, j, 16)) : 1);
+    const young = empty || isYoung(open, hash(i, j, 15)), sort = broad ? 2 : w.pine && w.pine() ? 1 : 0, room = w.room ? roomFor(w.room(x, z), x, z) : Infinity; let s = (0.8 + h * 0.55) * (1 + (HARDWOOD.WIDER - 1) * grown) * (young ? youngSize(hash(i, j, 16)) : sort < 2 ? outgrown(h) : 1);
     if (!sort) s = fitted(open, s, room);
     // a conifer in the woods, dead on its feet: a pole with its top gone (src/snag.js)
     if (sort < 2 && !young && w.snags && c >= SNAG.WOODS && !alone && hash(i, j, 19) < w.snags) { out.push(x, y, z, 0.62 + 0.62 * hash(i, j, 20), 4); lone.push(0); continue; }

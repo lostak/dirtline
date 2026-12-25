@@ -179,3 +179,9 @@ test('a bridge down a slope is a slope, not a staircase: every plank meets the n
     assert.ok(at.size >= pieces(B) + 1 + 2 * RAMPS);
   }
 });
+
+test('a bridge too far off to make out is not drawn; a longer one is seen from further; nothing flickers at the edge', () => {
+  const make = (w) => { const br = new Bridges(new THREE.Group()); br.set(planBridges([trail([[0, -60], [0, 60]])], [creek([[-30, 0], [30, 0]], w)])); br.build(() => 100, () => 100); return br; }, br = make(4), m = [...br.meshes.values()][0], far = m.userData.far, r = m.geometry.boundingSphere.radius;
+  assert.ok(far > BRIDGE.SEEN && far < 1400, `${far}`); br.look(0, 0); assert.ok(m.visible); br.look(far - 5, 0); assert.ok(m.visible); br.look(far * 1.04 + r + 5, 0); assert.ok(!m.visible); br.look(far + r + 10, 0); assert.ok(!m.visible, 'still hidden a little nearer'); br.look(far - 5, 0); assert.ok(m.visible); br.look(far + r + 10, 0); assert.ok(m.visible, 'still shown a little further');
+  const long = [...make(14).meshes.values()][0].userData.far; assert.ok(long > far + 30, `${long} against ${far}`);
+});

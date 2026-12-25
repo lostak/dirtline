@@ -48,8 +48,8 @@ test('it is one bike: grips under the hands, stays from the rocker to the hub, t
 });
 
 test('riders share the shapes and keep their own colours; a rider that leaves takes no shape with it', () => {
-  const a = buildRider({ frameColor: '#ff0000' }), b = buildRider({ frameColor: '#00ff00' }), bikes = (r) => { const s = []; r.userData.bike.traverse((o) => { if (o.isMesh) s.push(o); }); return s; };
-  const A = bikes(a), C = bikes(b); assert.equal(A.length, C.length); A.forEach((m, i) => { assert.equal(m.geometry, C[i].geometry); assert.notEqual(m.material, C[i].material); assert.ok(isBikeGeo(m.geometry)); });
+  const a = buildRider({ frameColor: '#ff0000' }), b = buildRider({ frameColor: '#00ff00' }), bikes = (r) => { r.userData.bike.traverse((o) => assert.ok(!o.isMesh, 'only joints')); return [r.userData.whole]; };
+  const A = bikes(a), C = bikes(b); assert.equal(A.length, C.length); A.forEach((m, i) => { assert.equal(m.geometry, C[i].geometry); assert.notEqual(m.material, C[i].material); }); assert.equal(A.length, 1, 'the whole bike in one mesh'); assert.ok(isBikeGeo(bikeParts().stay));
   let gone = 0; for (const m of A) m.geometry.addEventListener('dispose', () => gone++); disposeRider(a); assert.equal(gone, 0);
-  let tris = 0; b.traverse((o) => { if (o.isMesh) tris += o.geometry.index ? o.geometry.index.count / 3 : o.geometry.attributes.position.count / 3; }); assert.ok(tris < 34000, `${tris} triangles a rider`);
+  let tris = 0; b.traverse((o) => { if (o.isMesh) tris += o.geometry.userData.full ? o.geometry.userData.full / 3 : o.geometry.index ? o.geometry.index.count / 3 : o.geometry.attributes.position.count / 3; }); assert.ok(tris < 34000, `${tris} triangles a rider`);
 });
