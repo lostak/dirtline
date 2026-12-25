@@ -1,35 +1,41 @@
 // What you just did in the air, in words, in points, and in five small numbers for the others riding with you
 // (src/crew.js). Pure: no DOM. Only numbers go over the wire, never text, so there is nothing to moderate.
+import { LINE } from './manual.js';
 export const TRICKS = {
   AIR: 1,                                                          // s: a jump this long is worth telling without a trick in it
   POINTS: { flip: 400, spin: 250, whip: 150, scrub: 120, air: 100 },   // air: a second
+  MANUAL: 1.5, LINE: 0.25,                                         // s: a manual worth telling (its points: air's, a second); each thing before it in one line (src/manual.js) makes it worth this much more
   COMBO: 0.25,                                                     // each further kind of trick in one jump makes all of it worth this much more
   QUALITY: ['sketchy', 'clean', 'perfect'], WORTH: [0.5, 1, 1.5],
   GAP: 1500,                                                       // ms between two tellings
   MAX: 1e7,
 };
 export function describeLanding(ev) {
-  const parts = [];
+  const parts = []; if (ev.type === 'manual' || ev.manual) return ['Manual'];
   if (ev.flips) parts.push(`${ev.flips > 1 ? ev.flips + 'x ' : ''}${ev.flipDir > 0 ? 'Frontflip' : 'Backflip'}`);
   if (ev.spins) parts.push(`${ev.spins * 360}`);
   if (ev.whip) parts.push('Whip');
   if (ev.scrub) parts.push('Scrub');
   return parts;
 }
-export const trickWords = (ev) => describeLanding(ev).join(' + ') || `${ev.airtime.toFixed(1)} s air`;
-export const worthTelling = (ev) => describeLanding(ev).length > 0 || (ev.airtime >= TRICKS.AIR && ev.quality !== 'sketchy');
+const secs = (ev) => ev.time ?? ev.airtime ?? 0;
+export const trickWords = (ev) => (ev.type === 'manual' || ev.manual ? `Manual ${secs(ev).toFixed(1)} s` : describeLanding(ev).join(' + ')) || `${ev.airtime.toFixed(1)} s air`;
+export const worthTelling = (ev) => (ev.type === 'manual' || ev.manual ? secs(ev) >= TRICKS.MANUAL : describeLanding(ev).length > 0 || (ev.airtime >= TRICKS.AIR && ev.quality !== 'sketchy'));
+// what a line is worth to the things in it: link of them came before this one
+export const lineWorth = (link) => 1 + TRICKS.LINE * Math.max(0, Math.min(LINE.MOST, link || 0));
 export function trickPoints(ev) {
-  const P = TRICKS.POINTS, n = describeLanding(ev).length;
+  const P = TRICKS.POINTS, n = describeLanding(ev).length; if (ev.type === 'manual' || ev.manual) return Math.round(secs(ev) * P.air * lineWorth(ev.link) / 10) * 10;
   const raw = (ev.flips || 0) * P.flip + (ev.spins || 0) * P.spin + (ev.whip ? P.whip : 0) + (ev.scrub ? P.scrub : 0) + (ev.airtime || 0) * P.air;
-  return Math.round(raw * (1 + TRICKS.COMBO * Math.max(0, n - 1)) * (TRICKS.WORTH[TRICKS.QUALITY.indexOf(ev.quality)] ?? 1) / 10) * 10;
+  return Math.round(raw * (1 + TRICKS.COMBO * Math.max(0, n - 1)) * (TRICKS.WORTH[TRICKS.QUALITY.indexOf(ev.quality)] ?? 1) * lineWorth(ev.link) / 10) * 10;
 }
-// [full spins, flips (front +, back -), whip 1 | scrub 2, tenths of a second in the air, how it was landed]
-export const packTrick = (ev) => [ev.spins || 0, (ev.flips || 0) * (ev.flipDir > 0 ? 1 : -1) || 0, (ev.whip ? 1 : 0) | (ev.scrub ? 2 : 0), Math.round((ev.airtime || 0) * 10), Math.max(0, TRICKS.QUALITY.indexOf(ev.quality))];
+// [full spins, flips (front +, back -), whip 1 | scrub 2 | manual 4, tenths of a second in the air (or on one wheel), how it was landed]
+export const packTrick = (ev) => ev.type === 'manual' || ev.manual ? [0, 0, 4, Math.min(200, Math.round(secs(ev) * 10)), 1] : [ev.spins || 0, (ev.flips || 0) * (ev.flipDir > 0 ? 1 : -1) || 0, (ev.whip ? 1 : 0) | (ev.scrub ? 2 : 0), Math.round((ev.airtime || 0) * 10), Math.max(0, TRICKS.QUALITY.indexOf(ev.quality))];
 // what came in, or null when it is not something a rider can do
-const LIMITS = [[0, 9], [-9, 9], [0, 3], [0, 200], [0, 2]];
-export function unpackTrick(k) {
+const LIMITS = [[0, 9], [-9, 9], [0, 4], [0, 200], [0, 2]];
+export function unpackTrick(k, link = 0) {
   if (!Array.isArray(k) || k.length !== 5 || !k.every((v, i) => Number.isInteger(v) && v >= LIMITS[i][0] && v <= LIMITS[i][1])) return null;
-  const ev = { spins: k[0], flips: Math.abs(k[1]), flipDir: Math.sign(k[1]), whip: !!(k[2] & 1), scrub: !!(k[2] & 2), airtime: k[3] / 10, quality: TRICKS.QUALITY[k[4]] };
+  const line = Number.isInteger(link) && link > 0 ? { link: Math.min(LINE.MOST, link) } : {}; if (k[2] === 4) { const m = { manual: true, airtime: k[3] / 10, quality: 'clean', ...line }; return !k[0] && !k[1] && worthTelling(m) ? m : null; }
+  const ev = { ...line, spins: k[0], flips: Math.abs(k[1]), flipDir: Math.sign(k[1]), whip: !!(k[2] & 1), scrub: !!(k[2] & 2), airtime: k[3] / 10, quality: TRICKS.QUALITY[k[4]] };
   return worthTelling(ev) ? ev : null;
 }
 // The session: id -> { name, total, best: { words, points } }. add() returns the row, and whether it just took the lead from someone

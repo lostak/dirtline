@@ -41,6 +41,7 @@
 <link rel="modulepreload" href="src/rock-paint.js">
 <link rel="modulepreload" href="src/cloudpaint.js">
 <link rel="modulepreload" href="src/tricks.js">
+<link rel="modulepreload" href="src/manual.js">
 <link rel="modulepreload" href="src/clouds.js">
 <link rel="modulepreload" href="src/stars.js">
 <link rel="modulepreload" href="src/rain.js">
@@ -327,6 +328,13 @@ body.touch #map .maplibregl-ctrl-group button{width:44px;height:44px}
 @keyframes medalIn{from{transform:scale(.6);opacity:0}to{transform:none;opacity:1}}
 #runBar{height:4px;margin-top:6px;border-radius:4px;background:rgba(255,255,255,.1);overflow:hidden}
 #runBar i{display:block;height:100%;width:0;background:var(--acc)}
+/* the balance of a manual: the light band is where it balances */
+#bal{position:absolute;left:calc(50% + 78px);top:50%;width:8px;height:112px;margin-top:-56px;border-radius:5px;background:rgba(8,14,11,.55);box-shadow:0 0 0 1.5px rgba(255,255,255,.3);pointer-events:none;opacity:0;transition:opacity .2s}
+#bal.on{opacity:1}
+#bal b{position:absolute;left:0;right:0;border-radius:4px;background:rgba(155,227,140,.75)}
+#bal i{position:absolute;left:-6px;right:-6px;top:0;height:4px;margin-top:-2px;border-radius:2px;background:#fff;box-shadow:0 1px 5px rgba(0,0,0,.7);will-change:transform}
+#bal.edge i{background:#ff6b5b}
+#bal small{position:absolute;left:18px;top:50%;transform:translateY(-50%);font:800 24px "Barlow Condensed","Arial Narrow",sans-serif;text-shadow:0 2px 8px rgba(0,0,0,.7);white-space:nowrap}
 #pop{position:absolute;top:30%;left:50%;transform:translate(-50%,-50%);text-align:center;pointer-events:none;transition:opacity .4s,transform .4s;opacity:0}
 #pop.on{opacity:1;transform:translate(-50%,-60%)}
 #pop h3{font:800 46px "Barlow Condensed","Arial Narrow",sans-serif;text-transform:uppercase;text-shadow:0 3px 18px rgba(0,0,0,.6)}
@@ -873,6 +881,7 @@ body.portal { -webkit-user-select: none; user-select: none; }
   </div>
   <div id="runBox" class="glass hide"><div id="runTop"><div id="runPlace" class="hide"><b></b><i></i></div><div id="runTime">0:00.00</div></div><div id="runInfo"></div><div id="runMedals"></div><div id="runBar"><i></i></div><div id="runRace" class="hide" aria-live="off"></div></div>
   <div id="pop"><h3></h3><div></div></div>
+  <div id="bal" aria-hidden="true"><b></b><i></i><small></small></div>
   <div id="prompt" class="glass hide"><span id="promptText"></span><button class="btn go sm" id="promptGo"><span id="promptDo">Ride lift</span> <kbd>E</kbd></button></div>
   <div id="speedo" class="glass">
     <div><div id="speed" class="num">0</div><div id="speedUnit">KM/H</div></div>

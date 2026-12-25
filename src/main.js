@@ -19,6 +19,7 @@ import { World, QUALITY, areaSteps, warmGround } from './world.js';
 import { rideSpeed, hang, HANG, LookRound } from './lifts.js';
 import { areaQuery, parseArea, DIFF, stretchesNear, alongAt } from './trails.js';
 import { WHEEL_R, newBike, step, placeBike, forwardOf, TUNING, SUSP, blendPose, drawYaw, drawPitch, WEATHER } from './bike.js';
+import { MANUAL } from './manual.js';
 import { buildRider, disposeRider, warmRider, setFirstPerson, poseRider, jointsOf, poseFallen, setRiderLights } from './model.js';
 import { Fall, trackAt, heart } from './fall.js';
 import { HudFold } from './hudfold.js';
@@ -33,7 +34,7 @@ import { FEATURED, findFeatured } from './spots.js';
 import { FUN, FUN_START, findFun, funAt, funArea } from './funmaps.js';
 import { Sound } from './sound.js';
 import { BROOK, brookAt, brookPan } from './ambience.js';
-import { describeLanding } from './tricks.js';
+import { TRICKS, describeLanding } from './tricks.js';
 import { Pad, merge as mergeInput, rumbleFor, phoneBuzz } from './pad.js';
 import { Tutorial } from './tutorial.js';
 import { ResScaler, startScale, keptScale, FrameStats, ceilOf } from './perf.js';
@@ -302,19 +303,20 @@ function readInput() {
   const left = k('KeyA') || k('ArrowLeft'), right = k('KeyD') || k('ArrowRight');
   let steer = (right ? 1 : 0) - (left ? 1 : 0), fwd = (up ? 1 : 0) - (down ? 1 : 0);
   if (isTouch && (touch.x || touch.y)) { steer = touch.x; fwd = -touch.y; }
+  // PUMP held and pulling back, or the front wheel up already: that is your weight on the bike, not the brake or the pedals (src/manual.js)
+  const gp = pad.poll(), trick = k('KeyJ') || touch.trick, man = !!bike && bike.grounded && (bike.up > 0 || !!bike.man || (bike.speed > MANUAL.SLOW && (trick || (gp && gp.trick)) && Math.min(fwd, gp ? gp.fwd : 0) < -MANUAL.PULL));
   // keyboard / touch and a controller together: the biggest push on each axis wins
-  const kb = { steer, fwd, pedal: Math.max(0, fwd), brake: Math.max(0, -fwd, touch.brake ? 1 : 0),
-    hop: k('Space') || touch.hop, trick: k('KeyJ') || touch.trick,
+  const kb = { steer, fwd, pedal: man ? 0 : Math.max(0, fwd), brake: Math.max(0, man ? 0 : -fwd, touch.brake ? 1 : 0),
+    hop: k('Space') || touch.hop, trick,
     sprint: k('ShiftLeft') || k('ShiftRight') || touch.sprint,   // touch: the pad pushed all the way up
     tuck: k('ControlLeft') || k('ControlRight') || touch.tuck };   // touch: hold TUCK
-  const gp = pad.poll();
   if (gp) padActions(gp);
   const m = mergeInput(kb, gp);
   const air = bike && !bike.grounded;
   inp.steer = clamp(m.steer, -1, 1);
   inp.pedal = air ? 0 : clamp(m.pedal, 0, 1);
   inp.brake = air ? 0 : clamp(m.brake, 0, 1);
-  inp.lean = air ? clamp(m.fwd, -1, 1) : 0;
+  inp.lean = air || man ? clamp(m.fwd, -1, 1) : 0;
   inp.hop = m.hop; inp.trick = m.trick; inp.sprint = m.sprint; inp.tuck = m.tuck;
   return inp;
 }
@@ -452,6 +454,7 @@ const TIPS = [
   'Bike trails carry more speed than grass. Stay on the dirt.',
   'Ride a lift with E when you are at the bottom station.',
   'Whip with J in the air, but straighten out before you touch down.',
+  'Manual: hold J (PUMP) and pull back to lift the front wheel, then keep it balanced. Jumps and manuals in one go count for more.',
   'Brake hard with the bars turned to slide the rear round a tight corner.',
   'Pump for free speed: hold J (PUMP) as you drop into a dip or a berm, let go as the ground rises. Berms hold far more speed than flat turns.',
   'Trees hurt. Shortcuts through the forest end in the dirt.',
@@ -1291,10 +1294,10 @@ function recState() {
   const b = bike;
   rec.x = b.p.x; rec.y = b.p.y; rec.z = b.p.z; rec.yaw = drawYaw(b); rec.pitch = drawPitch(b); rec.lean = b.lean; rec.steer = b.steer; rec.susp = b.susp;
   rec.crouch = Math.max(b.charge, b.grounded ? pose.absorb : 0.25); rec.wheel = b.wheel; rec.crank = ride.crank || 0; rec.crash = b.crashed > 0 ? 1 : 0; rec.spin = b.crashSpin;
-  rec.speed = b.speed; rec.fwd = inp.lean;
+  rec.speed = b.speed; rec.fwd = b.up > 0 ? 0 : inp.lean;
   if (b.crashed && !tumble) startTumble(b);
   rec.fall = b.crashed && tumble ? tumble.id : 0; rec.ft = rec.fall ? tumble.t : 0;
-  rec.sf = pose.suspF; rec.sr = pose.suspR; rec.da = pose.steerAngle; rec.stance = pose.stance; rec.look = pose.look; rec.stand = pose.stand; rec.air = airborne.k; rec.ref = airborne.ref; rec.roll = airborne.roll;
+  rec.sf = pose.suspF; rec.sr = pose.suspR; rec.da = pose.steerAngle; rec.stance = pose.stance; rec.look = pose.look; rec.stand = pose.stand; rec.up = b.up; rec.air = airborne.k; rec.ref = airborne.ref; rec.roll = airborne.roll;
   return rec;
 }
 function openReplay(ofRun) {
@@ -1373,7 +1376,7 @@ function replayFrame(dt, now) {
   const fell = f.crash && falls.get(f.fall);
   r.foot ||= new FootDown(); r.foot.step(r.player.playing ? dt * r.player.speed : 0, { speed: f.speed, grounded: f.y - world.height(f.x, f.z) < 0.15, crashed: f.crash > 0 }, { x: f.x, y: rider.position.y, z: f.z, yaw: f.yaw }, (x, z) => world.top(x, z));
   rider.rotation.set(f.pitch, f.yaw, f.crash ? -1.3 * Math.min(1, f.spin) : -f.lean);
-  poseRider(rider, { foot: r.foot, wheel: f.wheel, crank: f.crank, crouch: f.crouch, steer: f.steer, susp: f.susp, suspF: f.sf, suspR: f.sr, steerAngle: f.da, stance: f.stance, look: f.look, stand: f.stand, lean: f.lean, crashed: f.crash > 0, spin: f.spin, fwdLean: f.fwd, wind: f.speed, air: f.air, airRef: f.ref, airRoll: f.roll });
+  poseRider(rider, { foot: r.foot, wheel: f.wheel, crank: f.crank, crouch: f.crouch, steer: f.steer, susp: f.susp, suspF: f.sf, suspR: f.sr, steerAngle: f.da, stance: f.stance, look: f.look, stand: f.stand, lean: f.lean, crashed: f.crash > 0, spin: f.spin, fwdLean: f.fwd, wind: f.speed, air: f.air, airRef: f.ref, airRoll: f.roll, up: f.up });
   if (fell) poseFallen(rider, trackAt(fell.track, f.ft), fell.o, f.ft, f.wheel);
   setFirstPerson(rider, false);
   ghostModel.visible = false;
@@ -1575,18 +1578,18 @@ function frame() {
 // visual pose (bike.js drawYaw/drawPitch: a landing's heading and pitch ease in) between the last two steps.
 const prevS = { x: NaN }, realS = {}, drawS = {}, curS = {};
 let blended = false;
-function snap(o) { o.x = bike.p.x; o.y = bike.p.y; o.z = bike.p.z; o.yaw = bike.yaw; o.pitch = bike.pitch; o.lean = bike.lean; o.wheel = bike.wheel; }
+function snap(o) { o.x = bike.p.x; o.y = bike.p.y; o.z = bike.p.z; o.yaw = bike.yaw; o.pitch = bike.pitch; o.lean = bike.lean; o.wheel = bike.wheel; o.up = bike.up; }
 function vsnap(o) { snap(o); o.yaw = drawYaw(bike); o.pitch = drawPitch(bike); }
 function blendIn(k) {
   snap(realS); vsnap(curS);
   const d = blendPose(prevS, curS, k, drawS) ? drawS : curS;        // blendPose refuses across a respawn or teleport
-  bike.p.x = d.x; bike.p.y = d.y; bike.p.z = d.z; bike.yaw = d.yaw; bike.pitch = d.pitch; bike.lean = d.lean; bike.wheel = d.wheel;
+  bike.p.x = d.x; bike.p.y = d.y; bike.p.z = d.z; bike.yaw = d.yaw; bike.pitch = d.pitch; bike.lean = d.lean; bike.wheel = d.wheel; bike.up = d.up;
   blended = true;
 }
 function blendOut() {
   if (!blended) return;
   blended = false;
-  bike.p.x = realS.x; bike.p.y = realS.y; bike.p.z = realS.z; bike.yaw = realS.yaw; bike.pitch = realS.pitch; bike.lean = realS.lean; bike.wheel = realS.wheel;
+  bike.p.x = realS.x; bike.p.y = realS.y; bike.p.z = realS.z; bike.yaw = realS.yaw; bike.pitch = realS.pitch; bike.lean = realS.lean; bike.wheel = realS.wheel; bike.up = realS.up;
 }
 let photoFrame = false;   // the frame after a photo carries the photo's own (2x) render: not a slow GPU
 let brook = null, brookT = 0;   // the creek you hear (src/ambience.js), looked for a few times a second
@@ -1790,7 +1793,8 @@ function riderFrame(dt, now, still = false) {
   ride.legs ||= new Legs(); if (!still) ride.crank = ride.legs.step(dt, { pedal: inp.pedal > 0, speed: bike.speed, sprint: inp.sprint, lean: bike.lean, grounded: bike.grounded, crashed: bike.crashed > 0 });
   if (!still) riderPose(bike, dt); if (!still) airborne.step(dt, !bike.grounded && !bike.crashed, drawPitch(bike), bike.lean);
   ride.foot ||= new FootDown(); if (ride.lift) ride.foot = new FootDown(); else if (!still) ride.foot.step(dt, { speed: bike.speed, pedal: inp.pedal > 0, grounded: bike.grounded, crashed: bike.crashed > 0 }, { x: bike.p.x, y: rider.position.y, z: bike.p.z, yaw: bike.yaw }, (x, z) => world.top(x, z));
-  poseRider(rider, { foot: ride.foot, wheel: bike.wheel, crank: ride.crank, crouch: Math.max(bike.charge, bike.grounded ? pose.absorb : 0.25), steer: bike.steer, ...pose, lean: bike.lean, fwdLean: inp.lean, wind: bike.speed, air: airborne.k, airRef: airborne.ref, airRoll: airborne.roll });
+  poseRider(rider, { foot: ride.foot, wheel: bike.wheel, crank: ride.crank, crouch: Math.max(bike.charge, bike.grounded ? pose.absorb : 0.25), steer: bike.steer, ...pose, lean: bike.lean, fwdLean: bike.up > 0 ? 0 : inp.lean, wind: bike.speed, air: airborne.k, airRef: airborne.ref, airRoll: airborne.roll, up: bike.up });
+  drawBalance(!replay && !ride.lift);
   if (tumble) poseFallen(rider, tumble.p, tumble.o, tumble.t, bike.wheel);
   if (ride.lift && ride.lift.kind) hangBike(ride.lift.kind);
   together.update(dt, now);
@@ -1836,6 +1840,16 @@ function riderPose(b, dt) {
   // legs soak up a landing: a quick knee bend that springs back (kicked in onEvent)
   pose.absorbV += (-pose.absorb * 90 - pose.absorbV * 13) * dt; pose.absorb = clamp(pose.absorb + pose.absorbV * dt, 0, 1);
 }
+// how many things you have strung together, from the third on
+const BAL = { H: 112, TOP: MANUAL.OVER, ZONE: 0.13 }; let balOn = false, balT = '';
+// the needle beside you while the front wheel is up
+function drawBalance(show) {
+  const el = $('bal'), m = bike && bike.man, on = !!(show && m && m.t > 0.12); if (on !== balOn) { balOn = on; el.classList.toggle('on', on); if (on) { const at = 1 - MANUAL.AT / BAL.TOP; el.firstChild.style.top = `${((at - BAL.ZONE) * 100).toFixed(1)}%`; el.firstChild.style.height = `${(BAL.ZONE * 200).toFixed(1)}%`; } }
+  if (!on) return;
+  el.children[1].style.transform = `translateY(${((1 - Math.min(1, bike.up / BAL.TOP)) * BAL.H).toFixed(1)}px)`; el.classList.toggle('edge', bike.up > BAL.TOP * 0.86 || (m.t > 0.7 && bike.up < BAL.TOP * 0.14));
+  const t = m.t >= MANUAL.COUNT ? m.t.toFixed(1) : ''; if (t !== balT) el.lastChild.textContent = balT = t;
+}
+const lineSaid = (ev) => (ev.link >= 2 ? ` · line of ${ev.link + 1}` : '');
 function onEvent(ev) {
   tutEvent(ev);
   if (ev.type === 'land') {
@@ -1847,8 +1861,11 @@ function onEvent(ev) {
     const tricks = describeLanding(ev), told = together.landed(ev);   // (told: its points, when someone rides with you)
     if (tricks.length || ev.airtime > 0.7) {
       const q = ev.quality === 'perfect' ? 'Perfect' : ev.quality === 'clean' ? 'Clean' : 'Sketchy';
-      pop(tricks.length ? tricks.join(' + ') : q, `${ev.airtime.toFixed(1)} s air · ${ev.height.toFixed(1)} m · ${q}${told ? ` · +${told.points}` : ''}`, ev.quality === 'sketchy' ? 'bad' : '');
+      pop(tricks.length ? tricks.join(' + ') : q, `${ev.airtime.toFixed(1)} s air · ${ev.height.toFixed(1)} m · ${q}${lineSaid(ev)}${told ? ` · +${told.points}` : ''}`, ev.quality === 'sketchy' ? 'bad' : '');
     }
+  } else if (ev.type === 'manual') {
+    award(progress.manual(ev)); const told = together.landed(ev);
+    if (ev.time >= TRICKS.MANUAL) pop('Manual', `${ev.time.toFixed(1)} s · ${fmtAlt(ev.dist)}${lineSaid(ev)}${told ? ` · +${told.points}` : ''}`);
   } else if (ev.type === 'crash') {
     if (ride && ride.run) ride.run.crashed = true;
     sound.thud(6);
@@ -1998,7 +2015,7 @@ const together = new Together({
   raceField: (route, riders) => (settings.field === '1' && canRace(route) ? { n: Math.max(FIELD.WITH, FIELD.N + 1 - riders), ...lieOn(route), seed: Math.random().toString(36).slice(2, 12) } : null),
   enduro: (route) => stages.start(route, true),
   isOpen: (id) => openPanel === id, togglePanel,
-  breath, dust: (x, y, z, n, size, life) => dust.emit(x, y, z, n, size, life), thuds, kick: (x, y, z, fx, fz, o, dt) => dust.ride(x, y, z, fx, fz, footing(x, z, o), dt), fwdLean: () => inp.lean,
+  breath, dust: (x, y, z, n, size, life) => dust.emit(x, y, z, n, size, life), thuds, kick: (x, y, z, fx, fz, o, dt) => dust.ride(x, y, z, fx, fz, footing(x, z, o), dt), fwdLean: () => (bike && bike.up > 0 ? 0 : inp.lean),
   inTrain: (id) => !!train.on && train.on.ids.has(id),
   mark: print, unmark: (id) => tracks.lift(id),
   input: () => inp, camReset: () => { camInit = true; },

@@ -64,7 +64,7 @@ export class Profile {
       const s = p.stats;
       const tiles = [['Distance', this.fmt(s.dist, 'km')], ['Descended', this.fmt(s.vert, 'm')], ['Airtime', this.fmt(s.air, 's')], ['Top speed', this.fmt(s.topSpeed, 'kmh')],
         ['Timed runs', s.runs], ['Trails ridden', p.trails.size], ['Places', p.places.size], ['Lifts', s.lifts],
-        ['Flips', s.flips], ['360s', s.spins], ['Whips', s.whips], ['Perfect landings', s.perfects],
+        ['Flips', s.flips], ['360s', s.spins], ['Whips', s.whips], ['Longest manual', `${(s.bigManual || 0).toFixed(1)} s`], ['Perfect landings', s.perfects],
         ['Personal bests', s.bests], ['Daily trails', s.daily], ['Races', `${s.races || 0}${s.raceWins ? ` · ${s.raceWins} won` : ''}`], ['Longest train', this.fmt(s.trainBest || 0, 'm')], ['Enduros', `${s.enduros || 0}${s.enduroWins ? ` · ${s.enduroWins} won` : ''}`], ['Group runs', `${s.groupRuns}${s.groupWins ? ` · ${s.groupWins} won` : ''}`], ['Biggest air', this.fmt(s.bigAir, 's')], ['Places cleaned out', s.cleared], ['Trail medals', `${p.value('golds')} gold · ${p.value('silvers') - p.value('golds')} silver · ${p.value('medals') - p.value('silvers')} bronze`]];
       el.innerHTML = `<div class="tiles">${tiles.map(([k, v]) => `<div class="tile"><small>${k}</small><b>${typeof v === 'number' ? v.toLocaleString() : v}</b></div>`).join('')}</div>`;
     }

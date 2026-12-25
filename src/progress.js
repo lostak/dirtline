@@ -70,6 +70,9 @@ export const ACH = [
   A('flip2', 'Tricks', 'Double trouble', 'Land a double flip', 'doubleFlips', 1, 500),
   A('spin1', 'Tricks', 'Three-sixty', 'Land a 360', 'spins', 1, 200),
   A('whip10', 'Tricks', 'Whip it', 'Land 10 whips', 'whips', 10, 200),
+  A('manual1', 'Tricks', 'Front wheel up', 'Hold a manual for 2 s', 'bigManual', 2, 150, 's'),
+  A('manual2', 'Tricks', 'Balance act', 'Hold a manual for 8 s', 'bigManual', 8, 500, 's'),
+  A('line1', 'Tricks', 'All in one line', 'String 5 jumps and manuals together', 'bigLine', 5, 400),
   A('lifts1', 'Lifts', 'Lift rat', 'Ride 10 lifts up', 'lifts', 10, 150),
   A('places1', 'Places', 'Road trip', 'Ride at 3 different places', 'places', 3, 150),
   A('places2', 'Places', 'Globetrotter', 'Ride at 10 different places', 'places', 10, 500),
@@ -105,7 +108,7 @@ export function levelOf(xp) {
   return { level: L, into: xp - levelXp(L), need: levelXp(L + 1) - levelXp(L) };
 }
 
-const STATS = { dist: 0, vert: 0, air: 0, bigAir: 0, topSpeed: 0, runs: 0, perfects: 0, flips: 0, doubleFlips: 0, spins: 0, whips: 0, lifts: 0, expert: 0, cleanRuns: 0, bests: 0, rodeWith: 0, groupRuns: 0, groupWins: 0, cleared: 0, daily: 0, races: 0, racePodiums: 0, raceWins: 0, enduros: 0, enduroWins: 0, trains: 0, trainBest: 0, trainMost: 0, trainJumps: 0, trainPoints: 0 };
+const STATS = { dist: 0, vert: 0, air: 0, bigAir: 0, topSpeed: 0, runs: 0, perfects: 0, flips: 0, doubleFlips: 0, spins: 0, whips: 0, bigManual: 0, bigLine: 0, lifts: 0, expert: 0, cleanRuns: 0, bests: 0, rodeWith: 0, groupRuns: 0, groupWins: 0, cleared: 0, daily: 0, races: 0, racePodiums: 0, raceWins: 0, enduros: 0, enduroWins: 0, trains: 0, trainBest: 0, trainMost: 0, trainJumps: 0, trainPoints: 0 };
 
 // XP from the counts alone (the profile page computes a public rider's level the same way)
 export function xpFrom({ stats = {}, trails = 0, places = 0, medals = {}, unlocked = [] }) {
@@ -262,10 +265,12 @@ export class Progress {
     if (ev.quality === 'perfect') s.perfects++;
     if (ev.flips) { s.flips += ev.flips; if (ev.flips >= 2) s.doubleFlips++; }
     if (ev.spins) s.spins += ev.spins;
-    if (ev.whip) s.whips++;
+    if (ev.whip) s.whips++; if (ev.link != null) s.bigLine = Math.max(s.bigLine, ev.link + 1);
     this.dirty = true;
     return this.check();
   }
+  // the front wheel is down again after a manual (src/manual.js)
+  manual(ev) { const s = this.stats; s.bigManual = Math.max(s.bigManual, ev.time || 0); if (ev.link != null) s.bigLine = Math.max(s.bigLine, ev.link + 1); this.dirty = true; return this.check(); }
   lift() { this.stats.lifts++; this.dirty = true; return this.check(); }
   place(key) { if (!this.places.has(key)) { this.places.add(key); this.dirty = true; } return this.check(); }
   // a finished timed run. trailKey identifies the trail across visits; placeTrails = every named

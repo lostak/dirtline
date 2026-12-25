@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-export const CHECKS = { boot: 25, rows: 15, garage: 40, phone: 120, replay: 140, duo: 100, race: 105, enduro: 110, train: 25, liftpal: 28, voice: 31, daily: 48, watch: 13, phototrue: 14, sky: 5, post: 62, pad: 62, sw: 5, fun: 30, hop: 51, portal: 26, load: 50, pixels: 5, perf: 200 };
+export const CHECKS = { boot: 25, rows: 15, garage: 40, phone: 120, replay: 140, duo: 100, race: 105, enduro: 110, train: 25, liftpal: 28, voice: 31, daily: 48, watch: 13, phototrue: 14, sky: 5, post: 62, pad: 62, sw: 5, fun: 30, hop: 51, portal: 26, load: 50, pixels: 5, manual: 20, perf: 200 };
 // shares: the longest first, each to whoever has the least to do; in the list's order within a share
 export function shares(n) {
   const out = Array.from({ length: n }, () => ({ t: 0, of: [] }));

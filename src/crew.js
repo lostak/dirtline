@@ -65,13 +65,14 @@ const M_LAT = 111320;                 // metres per degree of latitude
 const r1 = (v) => Math.round(v * 10) / 10, r2 = (v) => Math.round(v * 100) / 100, r3 = (v) => Math.round(v * 1000) / 1000;
 const r7 = (v) => Math.round(v * 1e7) / 1e7;
 // One rider's state, ~80 bytes of JSON: [t, lat, lon, alt, yaw, speed, pitch, lean, flags, crouch]
-// then the finer pose [steer, suspension, crash spin, body lean fore/aft, skid] as one small array, and
+// then the finer pose [steer, suspension, crash spin, body lean fore/aft, skid, and in a manual how far the front is up] as one
+// small array, and
 // during a timed run [run route tag, metres along the route, run clock s] for live race standings.
 export const F_CRASH = 1, F_AIR = 2, F_LIFT = 4, F_RUN = 8, F_AWAY = 16;
 export function encodeState(s, t) {
   return [Math.round(t), r7(s.lat), r7(s.lon), r2(s.y), r3(s.yaw), r1(s.speed || 0), r2(s.pitch || 0), r2(s.lean || 0),
     (s.crashed ? F_CRASH : 0) | (s.air ? F_AIR : 0) | (s.lift ? F_LIFT : 0) | (s.run ? F_RUN : 0) | (s.away ? F_AWAY : 0), r2(s.crouch || 0)]
-    .concat([[r2(s.steer || 0), r2(s.susp || 0), r2(s.spin || 0), r2(s.fwd || 0), r1(s.skid || 0)]], s.run && s.race ? [s.race.tag, r1(s.race.at), r2(s.race.t)] : []);
+    .concat([[r2(s.steer || 0), r2(s.susp || 0), r2(s.spin || 0), r2(s.fwd || 0), r1(s.skid || 0), ...(s.up > 0.02 ? [r2(s.up)] : [])]], s.run && s.race ? [s.race.tag, r1(s.race.at), r2(s.race.t)] : []);
 }
 // a short tag for a route key, so race states don't carry the whole key
 export function raceTag(key) { let h = 2166136261; for (let i = 0; i < key.length; i++) { h ^= key.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0) % 1e6; }
@@ -83,7 +84,7 @@ export function decodeState(a) {
   if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
   const race = (fl & F_RUN) && [tag, at, rt].every(Number.isFinite) && at >= 0 && rt >= 0 && rt < 3600 ? { tag, at, t: rt } : null;
   return { t, lat, lon, y, yaw, speed, pitch, lean, crashed: !!(fl & F_CRASH), air: !!(fl & F_AIR), lift: !!(fl & F_LIFT), run: !!(fl & F_RUN), away: !!(fl & F_AWAY), crouch: crouch || 0, race,
-    steer: cl(f[0], 1.5), susp: cl(f[1], 0.5), spin: cl(f[2], 50), fwd: cl(f[3], 1), skid: cl(f[4], 5) };
+    steer: cl(f[0], 1.5), susp: cl(f[1], 0.5), spin: cl(f[2], 50), fwd: cl(f[3], 1), skid: cl(f[4], 5), up: Math.max(0, cl(f[5] || 0, 1.2)) };
 }
 
 const lerp = (a, b, k) => a + (b - a) * k;
@@ -184,7 +185,7 @@ export class Interp {
     // yaw: unwrap the four around p1 so the curve never spins the long way round
     const y1 = p1.yaw, y0 = y1 - wrap(y1 - p0.yaw), y2 = y1 + wrap(p2.yaw - y1), y3 = y2 + wrap(p3.yaw - p2.yaw);
     o.yaw = herm(y1, y2, (y2 - y0) / ((p2.t - p0.t) || 1), (y3 - y1) / ((p3.t - p1.t) || 1), dt, k);
-    for (const key of ['pitch', 'lean', 'crouch', 'steer', 'susp', 'spin', 'fwd', 'skid']) o[key] = lerp(p1[key] || 0, p2[key] || 0, k);
+    for (const key of ['pitch', 'lean', 'crouch', 'steer', 'susp', 'spin', 'fwd', 'skid', 'up']) o[key] = lerp(p1[key] || 0, p2[key] || 0, k);
     return o;
   }
   // The pose to draw at local time now.
@@ -499,7 +500,7 @@ export class Crew {
       const text = SAYINGS[m.i];
       if (Number.isInteger(m.i) && text) { this.addFeed({ name, text: `“${text}”`, kind: 'say', id: from }); this.onChange('say', { id: from, name, text }); }
     } else if (m.type === 'trick') {
-      const ev = unpackTrick(m.k), now = this.clock(); if (!ev || !p || now - (p.trickAt ?? -1e9) < TRICKS.GAP / 2) return;
+      const ev = unpackTrick(m.k, m.l), now = this.clock(); if (!ev || !p || now - (p.trickAt ?? -1e9) < TRICKS.GAP / 2) return;
       p.trickAt = now; this.landBike(from, ev); if (!this.together(p)) return;
       const got = this.tricks.add(from, name, ev, m.n), text = trickWords(ev);
       this.addFeed({ name, text: `landed ${text}, +${got.points}`, kind: 'trick', id: from }); this.onChange('trick', { id: from, name, text, ...got });
@@ -579,7 +580,7 @@ export class Crew {
   trick(ev) {
     const inGame = this.inBike(); if (!worthTelling(ev) || !(inGame || [...this.peers.values()].some((p) => this.together(p)))) return null;
     const now = this.clock(), got = this.tricks.add(this.me.id, this.me.name, ev);
-    if (now - (this.lastTrick ?? -1e9) >= TRICKS.GAP * (inGame ? 0.6 : 1)) { this.lastTrick = now; this.send({ type: 'trick', k: packTrick(ev), n: got.row.total }); }   // (your count goes along, so one not sent isn't lost)
+    if (now - (this.lastTrick ?? -1e9) >= TRICKS.GAP * (inGame ? 0.6 : 1)) { this.lastTrick = now; this.send({ type: 'trick', k: packTrick(ev), n: got.row.total, l: ev.link || undefined }); }   // (your count goes along, so one not sent isn't lost)
     this.addFeed({ name: this.me.name, text: `landed ${trickWords(ev)}, +${got.points}`, kind: 'trick', self: true });
     this.landBike(this.me.id, ev); return got;
   }

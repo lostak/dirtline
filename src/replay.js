@@ -7,8 +7,8 @@
 // teleport to a trail, the top of a lift): playback never slides the rider between the two sides of a cut.
 // sf/sr: fork/shock travel vs sag, da: front wheel steering angle, stance: pumping body, look: head turn, stand: out of the saddle,
 // air/ref/roll: turning about its middle in the air (src/airpose.js),
-// fall/ft: in a crash, which one it is (0: none) and how many seconds in (the falls themselves are kept by main.js)
-export const FIELDS = ['x', 'y', 'z', 'yaw', 'pitch', 'lean', 'steer', 'susp', 'crouch', 'wheel', 'crank', 'crash', 'spin', 'speed', 'fwd', 'sf', 'sr', 'da', 'stance', 'look', 'stand', 'air', 'ref', 'roll', 'fall', 'ft', 'cut'];
+// up: the front wheel in the air in a manual (src/manual.js), fall/ft: in a crash, which one it is (0: none) and how many seconds in (the falls themselves are kept by main.js)
+export const FIELDS = ['x', 'y', 'z', 'yaw', 'pitch', 'lean', 'steer', 'susp', 'crouch', 'wheel', 'crank', 'crash', 'spin', 'speed', 'fwd', 'sf', 'sr', 'da', 'stance', 'look', 'stand', 'air', 'ref', 'roll', 'fall', 'ft', 'up', 'cut'];
 const N = FIELDS.length;
 const I = Object.fromEntries(FIELDS.map((f, i) => [f, i]));
 const ANGLES = new Set([I.yaw, I.pitch, I.lean]);   // wrap the short way round

@@ -8,7 +8,7 @@ import { packTrick, unpackTrick, trickWords, describeLanding } from './tricks.js
 export const BIKE = {
   WORD: 'BIKE', MAX: 8,                          // riders in a game
   LOBBY: 15000, SET: 45000, MATCH: 45000,        // ms: to join, to set a trick, to match it
-  AIR: 0.9,                                      // a plain jump is matched by this much of its time in the air
+  AIR: 0.9,                                      // a plain jump, or a manual, is matched by this much of its time
   IDLE: 2,                                       // so many times round without anyone setting a trick: nobody is playing
   TELL: 2500, LOST: 12000, SHOW: 9000,           // ms: how often it is told again; unheard for so long it is gone; how long the end stands
 };
@@ -17,7 +17,8 @@ export const letters = (n) => BIKE.WORD.slice(0, n);
 
 // does this landing match the trick that was set? The same things in it, or more; how it was landed doesn't matter
 export function matches(call, ev) {
-  const c = unpackTrick(call); if (!c || !ev) return false;
+  const c = unpackTrick(call); if (!c || !ev) return false; const man = ev.type === 'manual' || !!ev.manual;
+  if (c.manual || man) return !!c.manual && man && (ev.time ?? ev.airtime) >= c.airtime * BIKE.AIR;
   if (!describeLanding(c).length) return (ev.airtime || 0) >= c.airtime * BIKE.AIR;
   return (!c.flips || ((ev.flips || 0) >= c.flips && ev.flipDir === c.flipDir)) && (ev.spins || 0) >= c.spins && (!c.whip || !!ev.whip) && (!c.scrub || !!ev.scrub);
 }
