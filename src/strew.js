@@ -110,7 +110,7 @@ function sprigAt(a, i, m, col) {
 }
 
 export class Strew {
-  constructor(scene) { this.scene = scene; this.q = null; this.U = { value: 24 }; this.near = { value: 17 }; this.mesh = this.sprigs = null; this.chunks = new Map(); this.reset(); }
+  constructor(scene) { this.scene = scene; this.q = null; this.U = { value: 24 }; this.near = { value: 17 }; this.mesh = this.sprigs = null; this.chunks = new Map(); this.turn = 0; this.reset(); }
   reset() { this.chunks.clear(); this.cx = this.cz = Infinity; this.dirty = false; this.view = null; if (this.mesh) { this.mesh.geometry.instanceCount = 0; this.mesh.visible = this.sprigs.visible = false; this.sprigs.count = 0; } }
   clear() { if (this.mesh) { this.scene.remove(this.mesh, this.sprigs); this.sprigs.geometry.dispose(); this.sprigs.material.dispose(); this.sprigs.dispose(); this.mesh.geometry.dispose(); this.mesh.material.dispose(); this.mesh = this.sprigs = null; } this.reset(); }
   setQuality(name, smooth = false) {
@@ -134,7 +134,7 @@ export class Strew {
     for (const [, ci, cj] of want) {
       const key = ci * 100003 + cj, ch = this.chunks.get(key); if (ch && !(ch.incomplete && t0 - ch.t > 1500)) continue;
       if (performance.now() - t0 > budgetMs) break;
-      w ||= Strew.view(world); this.chunks.set(key, { ...strewChunk(w, ci, cj, S), t: performance.now() }); this.dirty = true;
+      w ||= Strew.view(world); this.chunks.set(key, { ...strewChunk(w, ci, cj, S), t: performance.now() }); this.dirty = true; this.turn++;
     }
     const view = camera && viewOf(camera), was = this.view, turned = !view !== !was || (view && (view.fx * was.fx + view.fz * was.fz < Math.cos(TURN) || view.tan > was.tan * 1.02));
     if (!this.dirty && !turned && (x - this.cx) ** 2 + (z - this.cz) ** 2 < 4) return;

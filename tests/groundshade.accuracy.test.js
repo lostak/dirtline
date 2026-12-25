@@ -97,3 +97,10 @@ test('the shader fits the current three.js, in one pass: in two, the far side wo
   const V = sh.vertexShader; for (const l of ['len = tilt.z * up * gSun.z', 'float edge = wide * ', 'vSpot = vec4(al / wide, ac / wide, len / wide, kindS)', 'gone *= min(1.0, up *']) assert.ok(V.includes(l), l); assert.equal(V.match(/spot\.w/g).length, 2);
   assert.throws(() => darkMaterial('x', {}, { pars: '' }, { pars: '', main: '' }).onBeforeCompile({ uniforms: {}, vertexShader: '', fragmentShader: '' }), /not in the shader/);
 });
+
+test('a square planted anew has its shadows anew, though there are as many squares as before', () => {
+  const G = make(), at = (x) => new Map([[1, { shrubs: new Float32Array([x, 0, 3, 1, 0, 0.5]), mx: 0, mz: 0 }]]), U = { chunks: at(2), turn: 1 }, none = { chunks: new Map(), close: 0 };
+  const go = () => { G.update(0, 0, DAY, 1, () => 0, null, U, none); return Array.from({ length: G.mesh.geometry.instanceCount }, (_, i) => G.mesh.geometry.attributes.spot.getX(i)); };
+  assert.deepEqual(go(), [2]); U.chunks = at(-4); U.turn = 2; assert.deepEqual(go(), [-4]); U.chunks = new Map([[1, { shrubs: new Float32Array(0), mx: 0, mz: 0 }]]); U.turn = 3; assert.deepEqual(go(), [], 'no bush, no shadow');
+  const S = new Strew(new THREE.Scene()), W = new Understory(new THREE.Scene()); assert.equal(S.turn, 0); assert.equal(W.turn, 0);
+});

@@ -90,7 +90,7 @@ export function dress(b, M, piece) {
       if (solid) { const R = { colour: boards.colour, coat: COAT.BOARDS }, h = DRESS.RAIL * 0.86; for (const P of [plank(s0, s1, D - 0.06, D), plank(s0, s0 + 0.06, 0, D), plank(s1 - 0.06, s1, 0, D)]) box(P, y + 0.08, y + h, R); }
       else { for (const h of [0.35, 0.65]) box(plank(s0, s1, D - 0.04, D), y + h, y + h + 0.05, wood); for (let q = 0, n = Math.max(2, Math.round((s1 - s0) / 1.8)); q <= n; q++) { const s = s0 + (s1 - s0 - 0.1) * q / n; box(plank(s, s + 0.1, D - 0.1, D), y, y + DRESS.RAIL, wood); } }
       box(plank(s0 - 0.03, s1 + 0.03, D - 0.12, D + 0.05), y + DRESS.RAIL - 0.09, y + DRESS.RAIL, wood); for (const e of [s0, s1 - 0.1]) box(plank(e, e + 0.1, 0, D), y + DRESS.RAIL - 0.09, y + DRESS.RAIL, wood);
-      if (solid && !S.hall) box(plank(s0 + 0.2, s1 - 0.2, D + 0.05, D + 0.2), y + DRESS.RAIL - 0.14, y + DRESS.RAIL + 0.06, { colour: lot(b.id, 26) < 0.6 ? '#8a3a3a' : '#4f6034', coat: COAT.STONE });   // geraniums
+      if (solid && !S.hall) box(plank(s0 + 0.2, s1 - 0.2, D + 0.04, D + 0.24), y + DRESS.RAIL - 0.2, y + DRESS.RAIL + 0.1, { colour: lot(b.id, 26) < 0.6 ? '#a83a36' : '#56702f', coat: COAT.LEAVES });   // geraniums
     }
     // posts to the ground, where it reaches out far
     if (!solid && deck === 1) for (const s of [s0, s1 - 0.16]) box(plank(s, s + 0.16, D - 0.16, D), y0 - 1.5, y0 + S.floor - DRESS.SLAB, wood);
@@ -106,6 +106,7 @@ export function dress(b, M, piece) {
 export class HouseDress {
   // make(M): a geometry of it; piece: how a flat piece is added; mat: the houses' material
   constructor(root, mat, { make, piece, mesh }) { Object.assign(this, { root, mat, make, piece, mesh }); this.cells = new Map(); this.R = DRESS.R.low; this.made = 0; }   // made: squares built so far
+  // extra(b, M, piece): what else stands with a house (src/gardens.js)
   setQuality(name) { this.R = DRESS.R[name] || DRESS.R.low; }
   set(list) { this.clear(); for (const b of list) { const k = Math.floor(b.outer[0][0] / DRESS.CELL) + ',' + Math.floor(b.outer[0][1] / DRESS.CELL); let c = this.cells.get(k); if (!c) this.cells.set(k, (c = { k, bs: [], mesh: null, work: null, stale: true, x: (Math.floor(b.outer[0][0] / DRESS.CELL) + 0.5) * DRESS.CELL, z: (Math.floor(b.outer[0][1] / DRESS.CELL) + 0.5) * DRESS.CELL })); b.cell = c; c.bs.push(b); } }
   // does it have its eaves and the rest up?
@@ -117,7 +118,7 @@ export class HouseDress {
     const t0 = performance.now(); let next = null, near = Infinity;
     for (const c of this.cells.values()) { const d = Math.hypot(c.x - x, c.z - z); if (c.mesh && d > this.R * DRESS.KEEP) { this.drop(c); c.stale = true; } if (c.stale && d < this.R && d < near && c.bs.some((b) => b.style)) { near = d; next = c; } }
     if (!next) return false; const w = next.work ||= { i: 0, M: this.mesh() };
-    while (w.i < next.bs.length) { const b = next.bs[w.i++]; if (b.style && b.base !== undefined) dress(b, w.M, this.piece); if (performance.now() - t0 > budget) return true; }
+    while (w.i < next.bs.length) { const b = next.bs[w.i++]; if (b.style && b.base !== undefined) { dress(b, w.M, this.piece); if (this.extra) this.extra(b, w.M, this.piece); } if (performance.now() - t0 > budget) return true; }
     this.drop(next); next.work = null; next.stale = false; this.made++; if (w.M.pos.length) { const m = next.mesh = new THREE.Mesh(this.make(w.M), this.mat); m.name = 'housedress'; m.receiveShadow = true; this.root.add(m); }
     return true;
   }
