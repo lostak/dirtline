@@ -12,6 +12,7 @@ import { buildRider, disposeRider, poseRider } from './model.js';
 import { ink, PRINT, CUT } from './cloth.js';
 import { YOU, PARTS, person, withPart } from './person.js';
 import { bikeCards } from './bikes.js';
+import { say } from './controls.js';
 import { indoors } from './skylight.js';
 import { POSES, HEADING, OPEN_YAW, poseById, poseXform, LIGHTS, lightById, targetFor, fitDist, orbitPos, clampOrbit, snapSize, shotFov, photoFree, stampLayout, stampLines, photoName } from './photomode.js';
 import { GEAR, GEAR_KINDS, ACH, gearItem, PRESET_N } from './progress.js';
@@ -328,7 +329,7 @@ export class Garage {
     this.root.classList.remove('hide');
     this.station = station;
     const hint = this.root.querySelector('#gHint');
-    if (hint) hint.textContent = this.h.coarse ? 'Flick for the next wall · drag to spin your bike · tap kit to try it on' : 'WASD walk · drag to look · click kit to fit it · PgUp/PgDn next wall';
+    if (hint) hint.textContent = say('garage', this.h.coarse);
     this.renderStations(); this.renderPanel();
     this.resize();
     this.go(station, true);
@@ -721,7 +722,7 @@ export class Garage {
     const el = this.root.querySelector('#gPhotoBar'); if (!el) return;
     el.innerHTML = `<div class="gp-row" role="toolbar" aria-label="Pose">${POSES.map((p) => `<button type="button" data-pose="${p.id}" class="${p.id === this.pose ? 'on' : ''}">${esc(p.name)}</button>`).join('')}</div>
       <div class="gp-row" role="toolbar" aria-label="Light">${LIGHTS.map((l) => `<button type="button" data-light="${l.id}" class="${l.id === (this.light || 'day') ? 'on' : ''}">${esc(l.name)}</button>`).join('')}</div>
-      <div class="gp-act"><button class="btn" id="gpExit" type="button">Back</button><span>${this.h.coarse ? 'Drag to orbit · pinch to zoom' : 'Drag to orbit · scroll to zoom'}</span><button class="btn go" id="gpSnap" type="button">Take photo</button></div>`;
+      <div class="gp-act"><button class="btn" id="gpExit" type="button">Back</button><span>${say('garageShot', this.h.coarse)}</span><button class="btn go" id="gpSnap" type="button">Take photo</button></div>`;
   }
   snap() {
     const r = this.renderer, cam = this.camera, fr = this.freeRect(), sz = snapSize(fr.w, fr.h, 2560);
@@ -768,7 +769,7 @@ export class Garage {
     const total = KINDS.reduce((n, k) => n + GEAR[k].length, 0), owned = KINDS.reduce((n, k) => n + GEAR[k].filter((g) => p.has(k, g.id)).length, 0);
     let html = '';
     if (this.station === 'bike') {
-      html = `<h3>Your bike</h3>${bikeCards(look.bike)}<p>${owned} of ${total} kit unlocked · tap a wall to shop it</p><div class="gfit">${KINDS.map((k) => { const g = gearItem(k, look[k]); return `<button data-go="${k}"><i style="${sw(g)}"></i><span>${GEAR_KINDS[k]}</span><b>${esc(g.name)}</b></button>`; }).join('')}</div>` + this.presetsHTML();
+      html = `<h3>Your bike</h3>${bikeCards(look.bike)}<p>${owned} of ${total} kit unlocked · ${say('shopWall', this.h.coarse)}</p><div class="gfit">${KINDS.map((k) => { const g = gearItem(k, look[k]); return `<button data-go="${k}"><i style="${sw(g)}"></i><span>${GEAR_KINDS[k]}</span><b>${esc(g.name)}</b></button>`; }).join('')}</div>` + this.presetsHTML();
     } else if (this.station === 'you') {
       html = this.youHTML();
     } else if (this.station === 'trophy') {
@@ -778,7 +779,7 @@ export class Garage {
     } else {
       const k = this.station, list = GEAR[k];
       const selG = this.sel && this.sel.startsWith(k + ':') ? gearItem(k, this.sel.split(':')[1]) : gearItem(k, look[k]);
-      html = `<h3>${stationById(k).name}</h3>${infoGear(k, selG, p, look)}<div class="gitems">${list.map((g) => { const ok = p.has(k, g.id), on = look[k] === g.id; return `<button data-pick="${k}:${g.id}" class="${on ? 'on' : ''}${ok ? '' : ' locked'}${this.sel === keyOf(k, g.id) ? ' sel' : ''}" title="${esc(g.name)}"><i style="${sw(g)}"></i><span>${esc(g.name)}</span><small>${on ? 'On' : ok ? '' : '🔒'}</small></button>`; }).join('')}</div>`;
+      html = `<h3>${stationById(k).name}</h3>${infoGear(k, selG, p, look, this.h.coarse)}<div class="gitems">${list.map((g) => { const ok = p.has(k, g.id), on = look[k] === g.id; return `<button data-pick="${k}:${g.id}" class="${on ? 'on' : ''}${ok ? '' : ' locked'}${this.sel === keyOf(k, g.id) ? ' sel' : ''}" title="${esc(g.name)}"><i style="${sw(g)}"></i><span>${esc(g.name)}</span><small>${on ? 'On' : ok ? '' : '🔒'}</small></button>`; }).join('')}</div>`;
     }
     el.innerHTML = html;
   }
@@ -857,9 +858,9 @@ export class Garage {
 const WALK_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft']);
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sw = (g) => `background:${esc(g.color)}${g.metal ? ';background-image:linear-gradient(135deg,rgba(255,255,255,.55),rgba(255,255,255,0) 55%)' : ''}`;
-function infoGear(kind, g, p, look) {
+function infoGear(kind, g, p, look, touch) {
   const li = lockInfo(kind, g, p), on = look[kind] === g.id;
-  return `<div class="ginfo${li.locked ? ' locked' : ''}"><i style="${sw(g)}"></i><div><b>${esc(g.name)}</b><span>${on ? 'On your bike' : li.locked ? esc(li.text) : 'Tap to fit it'}</span>${li.locked ? `<small>${esc(li.sub || '')}</small><em><u style="width:${Math.round(100 * (li.pct || 0))}%"></u></em><small>Previewing on your rider</small>` : ''}</div></div>`;
+  return `<div class="ginfo${li.locked ? ' locked' : ''}"><i style="${sw(g)}"></i><div><b>${esc(g.name)}</b><span>${on ? 'On your bike' : li.locked ? esc(li.text) : say('fitIt', touch)}</span>${li.locked ? `<small>${esc(li.sub || '')}</small><em><u style="width:${Math.round(100 * (li.pct || 0))}%"></u></em><small>Previewing on your rider</small>` : ''}</div></div>`;
 }
 function infoAch(a, p) {
   const done = !!p.unlocked[a.id], v = Math.min(a.goal, p.value(a.stat));

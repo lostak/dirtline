@@ -151,7 +151,7 @@ export function compareHTML(c, name) {
     + (c.trails.length ? `<div class="sec">Head to head · trails you've both timed</div><ol class="pf-list pf-h2h">${c.trails.map((t) => `<li class="${t.win}"><b>${esc(t.fa)}</b><span>${esc(t.name)}<small>${t.win === 'me' ? `You're ${esc(t.gap.slice(1))} faster` : t.win === 'them' ? `${esc(name)} is ${esc(t.gap.slice(1))} faster` : 'Dead heat'}</small></span><b>${esc(t.fb)}</b></li>`).join('')}</ol>` : '');
 }
 export function followingHTML(names) {
-  return `<div class="sec">Following · ${names.length}</div>${names.length ? `<div class="pf-follow">${names.map((n) => `<button type="button" data-rider="${esc(n)}">${esc(n)}</button>`).join('')}</div>` : '<p class="muted">Follow riders from their page to keep them one tap away.</p>'}`;
+  return `<div class="sec">Following · ${names.length}</div>${names.length ? `<div class="pf-follow">${names.map((n) => `<button type="button" data-rider="${esc(n)}">${esc(n)}</button>`).join('')}</div>` : '<p class="muted">Follow riders from their page and they are listed here.</p>'}`;
 }
 
 // profile links: ?rider=NAME (rider names: 3 to 16 of letters, digits, space, _ and -)
