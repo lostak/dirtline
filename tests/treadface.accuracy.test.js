@@ -1,4 +1,5 @@
 // What a trail is made of (src/treadface.js): loam and needles in the woods, sand in dry country, stones by difficulty.
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
@@ -81,4 +82,12 @@ test('loam under the tyres: little dust, a skid tears less, the grit goes quiet'
   assert.ok(Math.abs(at({ loam: 1 }) - at({}) * (1 - KICK.LOAM)) < 1e-9); assert.ok(at({ loam: 1, skid: 1 }) > at({ skid: 1 }) / 2 && at({ loam: 1, skid: 1 }) < at({ skid: 1 }));
   assert.equal(at({ loam: 0 }), at({}));
   assert.ok(Math.abs(crunchGain(0.5, 9, true, 1) - crunchGain(0.5, 9, true) * (1 - LOAM.HUSH)) < 1e-12); assert.equal(crunchGain(0.5, 9, true, 0), crunchGain(0.5, 9, true));
+});
+
+test('a trail dries to pale dust in the sun, palest on the line, and is damp loam under trees, in rain and under snow', async () => {
+  const { WAY, WAY_OPEN, WAY_DUST, dusted } = await import('../src/treadface.js'), lum = (c) => 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2], red = (c) => c[0] / c[2], brown = [0.107, 0.0612, 0.0331], close = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 1e-9);
+  assert.ok(close(dusted(brown, 0, 1), brown), 'not in the woods'); const side = dusted(brown, 1, 0), line = dusted(brown, 1, 1);
+  assert.ok(lum(side) > lum(brown) * 1.3 && lum(line) > lum(side) * 1.2 && lum(line) < 0.16, `${[brown, side, line].map(lum)}`); assert.ok(red(line) < red(side) && red(side) < red(brown) && line[0] > line[1] && line[1] > line[2], 'greyer, still earth');
+  const rust = [0.2, 0.08, 0.035]; assert.ok(red(dusted(rust, 1, 1)) < red(rust) * 0.6, 'no orange glow'); assert.ok(Math.abs(lum(WAY.DUST.HUE) - 1) < 0.03, 'a hue, no light of its own');
+  const g = WAY_DUST(WAY_OPEN('w'), 'l'); assert.ok(g.includes('(1.0 - w) * (1.0 - wetP.x) * (1.0 - wetP.w)')); const w = await readFile(new URL('../src/world.js', import.meta.url), 'utf8'); assert.equal((w.match(/\$\{WAY_DUST\(/g) || []).length, 2, 'the trail and the jumps on it');
 });

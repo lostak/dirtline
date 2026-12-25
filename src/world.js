@@ -57,7 +57,7 @@ import { FARV, ringSquare, farEdge } from './farview.js';
 import { planDetail, DetailIndex, rootsToStones, rootCover } from './detail.js';
 import { TrailDetailView, rockGeometry, STONE_MAP } from './rocks.js';
 import { Signs } from './signs.js';
-import { WAY_LAY, WAY_TOP, WAY_JUMP, woodsRound, stony } from './treadface.js';
+import { WAY_LAY, WAY_TOP, WAY_JUMP, WAY_OPEN, WAY_DUST, woodsRound, stony } from './treadface.js';
 import { LADDER, woodJump, planked, dropOf, sunkAt, onPlanks } from './woodjump.js';
 import { logGeometry } from './deadwood.js';
 import { TrailIndex, FeatureIndex, TreadIndex, TREAD, planFeatures, featureHeight, featureProfile, belowLip, DIFF, UNRATED, pointAt } from './trails.js';
@@ -434,6 +434,7 @@ export function jumpMaterial() {
             diffuseColor.rgb *= 1.0 - close * smoothstep(0.04, 0.3, vDirt.w) * ${f2(JUMP.TYRES[1])} * (smoothstep(1.15, 0.85, way) * mix(0.45, 1.1, knob) - 0.35 * (smoothstep(1.0, 1.3, way) - smoothstep(1.3, 1.9, way))) * (0.55 + 0.9 * e2.g);
           }
           float lipK = raked * (0.6 + 0.8 * rag); diffuseColor.rgb *= 1.0 + lipK * (${f2(JUMP.LIP[1])} * smoothstep(-${f2(JUMP.LIP[0])}, -0.05, vLip) * smoothstep(0.06, -0.02, vLip) - ${f2(JUMP.LIP[3])} * smoothstep(0.0, 0.07, vLip) * smoothstep(${f2(JUMP.LIP[2])}, 0.07, vLip));
+          ${WAY_DUST(WAY_OPEN('woodsy'), 'line * (0.6 + 0.8 * a)')}
           // damp, darker soil low down, dried paler on top
           diffuseColor.rgb *= mix(0.84, 1.06, smoothstep(0.1, 1.1, vDirt.w));
           // grass grown up the sides (turfShare), in the colour of the ground around, and in patches
@@ -443,7 +444,7 @@ export function jumpMaterial() {
           diffuseColor.rgb = mix(diffuseColor.rgb, turf * (0.45 + 1.1 * e1.r), grown);${SNOW_JUMP}
         }`);
   };
-  m.customProgramCacheKey = () => 'dirtline-jump14';
+  m.customProgramCacheKey = () => 'dirtline-jump15';
   return m;
 }
 
@@ -509,6 +510,7 @@ export function trailMaterial() {
           float dl = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dl) * vec3(${TRAIL_GRAIN.STONE.map((v) => v.toFixed(2)).join(', ')}), gv * 0.6);${WAY_TOP}
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dl) * vec3(${TRAIL_EDGE.STRAW.map((v) => v.toFixed(2)).join(', ')}), smoothstep(0.52, 0.72, e2.r) * rim * near * (0.35 + 0.65 * turfy) * ${TRAIL_EDGE.LITTER.toFixed(2)}) * shade;
+          ${WAY_DUST(WAY_OPEN('vWay.x') + ' * turfy', 'line * (0.6 + 0.8 * blotch)')}
           // rain: darker wet dirt; the riding line's ruts hold puddles (patchy, along the line)
           diffuseColor.rgb *= 1.0 - ${(1 - RAIN.DARK).toFixed(2)} * wetP.x;
           if (wetP.x > 0.0) {
@@ -542,7 +544,7 @@ export function trailMaterial() {
         #include <opaque_fragment>`);
     slender(sh, SLENDER.TRAIL);
   };
-  m.customProgramCacheKey = () => 'dirtline-trail17';
+  m.customProgramCacheKey = () => 'dirtline-trail18';
   return m;
 }
 
