@@ -292,12 +292,13 @@ export function wearTights(m, who = {}) {
   const own = m.onBeforeCompile, key = m.customProgramCacheKey();
   m.onBeforeCompile = (sh, r) => {
     own.call(m, sh, r); sh.uniforms.wetP = WET_U; Object.assign(sh.uniforms, U);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec4 wetP;\nuniform vec3 whoSkin, whoSock, whoHair;').replace('#include <color_fragment>', `{ vec3 leg = vColor.rgb; ${LEG_WARM('leg')}
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec4 wetP;\nuniform vec3 whoSkin, whoSock, whoHair;\nfloat skinK = 0.0;   // (src/subsurface.js)').replace('#include <color_fragment>', `{ vec3 leg = vColor.rgb; ${LEG_WARM('leg')}
       // (skin is the one thing so much redder than blue, socks the one so pale, hair the one with no green)
-      float bare = smoothstep(2.1, 2.6, leg.r / max(leg.b, 0.001)), sock = smoothstep(0.53, 0.59, leg.g), hair = step(leg.g * 4.0, leg.b);
+      float bare = smoothstep(2.1, 2.6, leg.r / max(leg.b, 0.001)), sock = smoothstep(0.53, 0.59, leg.g), hair = step(leg.g * 4.0, leg.b); skinK = bare;
       leg *= mix(vec3(1.0), whoSkin, bare) * mix(vec3(1.0), whoSock, sock); if (hair > 0.5) leg = whoHair * (0.75 + 0.5 * leg.r); diffuseColor.rgb *= leg; }`);
   };
-  m.customProgramCacheKey = () => key + '-tights2';
+  m.defines = { ...m.defines, SKIN: '' };
+  m.customProgramCacheKey = () => key + '-tights3';
   return m;
 }
 

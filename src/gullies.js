@@ -1,7 +1,7 @@
 // The folds of a mountainside. The height map knows a point every seven metres and is smoothed at that, and the photo of a slope half
 // a kilometre off is a pale blur, so an open hillside came out as smooth as a dune. Water has cut every real one: runnels go
 // down the fall line, side by side, joining as they go, damp and dark, with drier ribs between them, and here and there the slope has
-// slipped into small steps. They are painted once on a square whose way down is known (paintFolds), and laid on the photo of
+// slipped into small steps. They are cut by simulated rain, once, into a square whose way down is known (scripts/bake-erosion.mjs, data/slope.bin), and laid on the photo of
 // every tile in the worker, turned to the slope under each patch of it, small ones and big ones. That costs nothing to draw. Only
 // on open ground that is steep enough, meadow and scree: woods and water keep their picture, and what grows near the rider
 // goes over it as before. Pure.
@@ -16,6 +16,7 @@ export const GULLY = {
   SLOPE: [0.12, 0.34],       // rise over run: from none to all of it
   DEEP: 0.36, SUN: 0.5,      // of the photo's brightness: from rib to runnel; how much of the light on their sides
   GREEN: 0.05,               // a runnel is greener by this
+  CUT: 0.0105,               // a step of the baked square, against the painted ones
   SPAN: 6,                   // height pixels each way that the slope is taken over
 };
 const G = GULLY, clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v), ramp = ([a, b], v) => { const q = clamp01((v - a) / (b - a)); return q * q * (3 - 2 * q); };
@@ -24,9 +25,10 @@ const noise = (u, v, a, b, s) => { const X = u * a, Y = v * b, i = Math.floor(X)
   return (at(i, j) * (1 - p) + at(i + 1, j) * p) * (1 - q) + (at(i, j + 1) * (1 - p) + at(i + 1, j + 1) * p) * q; };
 
 // the square: x across the slope, y down it, both ways without a seam. Levels like a texture's, each half the size: how high (mean 0), and its slope across and down
-export function paintFolds(n = G.N) {
-  const h = new Float32Array(n * n);
-  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+// cut: data/slope.bin, a byte each; without it (it did not come) the folds are painted
+export function paintFolds(cut = null, n = G.N) {
+  const h = new Float32Array(n * n); if (cut && cut.length === n * n) for (let i = 0; i < h.length; i++) h[i] = cut[i] * G.CUT;
+  else for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
     const u = x / n, v = y / n, wind = 0.035 * (noise(u, v, 4, 5, 1) - 0.5) + 0.014 * (noise(u, v, 9, 13, 2) - 0.5); let s = 0;
     G.RIBS.forEach(([a, b, k], i) => { const r = Math.abs(noise(u + wind, v, a, b, 3 + i) - 0.5) * 2; s += k * Math.min(1, r * 2.6) ** 0.75; });   // (sharp at the bottom, round on top)
     const w = v * G.STEPS + 4 * noise(u, v, 7, 5, 7), saw = w - Math.floor(w); s += G.STEP * noise(u, v, 5, 5, 8) * 2 * (saw < 0.8 ? saw / 0.8 : (1 - saw) / 0.2);

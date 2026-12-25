@@ -1,9 +1,12 @@
 // The folds water cuts into open mountainsides (src/gullies.js): down the slope, only where there is one, and the picture stays as light as it was.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { SLOPE, slope } from '../scripts/bake-erosion.mjs';
+import { erode } from '../src/erosion.js';
 import { GULLY, paintFolds, foldsOf, layFolds } from '../src/gullies.js';
 
-const levels = paintFolds(), M = 6.6, F = 256;
+const baked = new Int8Array(readFileSync(new URL('../data/slope.bin', import.meta.url))), levels = paintFolds(baked), M = 6.6, F = 256;
 const run = (g) => { let r = g.next(), n = 0; while (!r.done) { r = g.next(); n++; } return { folds: r.value, pauses: n }; };
 const land = (f, tx = 0, ty = 0) => { const h = new Float32Array(65536); for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) h[y * 256 + x] = f(x + tx * 256, y + ty * 256); return h; };
 const photo = (n, c) => { const px = new Uint8ClampedArray(n * n * 4); for (let i = 0; i < px.length; i += 4) { px[i] = c[0]; px[i + 1] = c[1]; px[i + 2] = c[2]; px[i + 3] = 255; } return px; };
@@ -19,12 +22,13 @@ test('the painted square joins on itself, both ways, on every level', () => {
   }
 });
 
+// (runnels that join on their way down lie some way off the straight line)
 test('the folds run down the slope, whichever way it faces', () => {
   for (const [name, f, along, across] of [
     ['north to south', (x, y) => 3000 - y * M * 0.45, [0, 3], [3, 0]], ['west to east', (x) => 3000 - x * M * 0.45, [3, 0], [0, 3]],
     ['to the south-east', (x, y) => 3000 - (x + y) * M * 0.32, [2, 2], [2, -2]], ['to the south-west', (x, y) => 3000 + (x - y) * M * 0.32, [2, -2], [2, 2]]]) {
     const { folds } = run(foldsOf(land(f), M, 40, 50, F, levels)), a = change(folds, F, ...(name === 'to the south-west' ? [-2, 2] : along)), b = change(folds, F, ...across);
-    assert.ok(b > a * 1.8, `${name}: ${a.toFixed(1)} down the slope, ${b.toFixed(1)} across it`);
+    assert.ok(b > a * 1.2, `${name}: ${a.toFixed(1)} down the slope, ${b.toFixed(1)} across it`);
   }
 });
 
@@ -59,5 +63,17 @@ test('woods and water keep their picture; scree gets the folds too', () => {
 });
 
 test('the same tile twice is the same', () => {
-  const h = land((x, y) => 3000 - y * M * 0.4 + 30 * Math.sin(x / 30)); assert.deepEqual(run(foldsOf(h, M, 5, 6, 128, levels)).folds, run(foldsOf(h, M, 5, 6, 128, paintFolds())).folds);
+  const h = land((x, y) => 3000 - y * M * 0.4 + 30 * Math.sin(x / 30)); assert.deepEqual(run(foldsOf(h, M, 5, 6, 128, levels)).folds, run(foldsOf(h, M, 5, 6, 128, paintFolds(baked))).folds);
+});
+
+test('the square is cut by rain: the file is what the simulation makes, its gullies join on the way down and hold silt, and rain moves soil without making any', () => {
+  const again = slope(); let off = 0; for (let i = 0; i < baked.length; i++) off = Math.max(off, Math.abs(again[i] - baked[i])); assert.ok(baked.length === SLOPE.N ** 2 && off <= 1, `${off}`);
+  // water let run over it from everywhere (two laps, as the square joins) gathers: a few places carry most of it
+  const n = SLOPE.N, w = new Float32Array(n * n).fill(1); for (let lap = 0; lap < 2; lap++) for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const d = ((y + 1) % n) * n, to = [x, (x + 1) % n, (x + n - 1) % n].reduce((a, b) => (baked[d + b] < baked[d + a] ? b : a)); if (!lap || y < n - 1) w[d + to] += w[y * n + x] * 0.97; }
+  const s = [...w].sort((a, b) => b - a), all = s.reduce((a, b) => a + b), top = s.slice(0, s.length / 20).reduce((a, b) => a + b); assert.ok(top > all * 0.4, `a twentieth of the ground carries ${(100 * top / all).toFixed(0)} % of the water`);
+  // the simulation itself: on a closed square what is taken somewhere lies somewhere else
+  const m = 64, g = Float32Array.from({ length: m * m }, (_, i) => Math.sin(i % m / m * 6.2832 * 3) + Math.cos(Math.floor(i / m) / m * 6.2832 * 2)), sum = (a) => a.reduce((p, q) => p + q, 0), was = sum(g), from = g.slice(); erode(g, m, m, 1, { seed: 3, wrap: true, tilt: [0, -0.3], carry: 2, take: 0.05, pull: 0.1 });
+  assert.ok(Math.abs(sum(g) - was) < 0.02 * m, `${sum(g) - was}`); assert.ok(g.some((v, i) => Math.abs(v - from[i]) > 0.05)); assert.ok(g.every(Number.isFinite));
+  // it did not come: painted ones
+  assert.ok(paintFolds(null)[0].h.some((v) => v !== 0) && paintFolds(new Int8Array(5))[0].h.some((v) => v !== 0));
 });

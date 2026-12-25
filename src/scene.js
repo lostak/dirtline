@@ -15,6 +15,8 @@ installLamp();           // the helmet lamp at night, on every lit material
 import { SKY_L, SKYLIGHT, aim, fitLight, installSkyLight } from './skylight.js';
 import { installSoftShadow } from './softshade.js';
 installSoftShadow();     // the shadow map's edges widen with the way from what throws them
+import { installSubsurface } from './subsurface.js';
+installSubsurface();     // sunlight under the skin and in the snow
 installSkyLight();       // the sky's light by which way a surface faces, and the sky mirrored in what shines
 import { FARV } from './farview.js';
 import { SKYFIT } from './atmosphere.js';
