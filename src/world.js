@@ -62,6 +62,7 @@ import { Signs } from './signs.js';
 import { WAY_LAY, WAY_TOP, WAY_JUMP, WAY_OPEN, WAY_DUST, woodsRound, stony } from './treadface.js';
 import { LADDER, woodJump, planked, dropOf, sunkAt, onPlanks } from './woodjump.js';
 import { logGeometry } from './deadwood.js';
+import { Still } from './still.js';
 import { TrailIndex, FeatureIndex, TreadIndex, TREAD, planFeatures, featureHeight, featureProfile, belowLip, DIFF, UNRATED, pointAt, blocking } from './trails.js';
 
 // riding on a road: asphalt grips and rolls best and is smooth; gravel roads in between trail and asphalt
@@ -148,7 +149,12 @@ export const woodedShare = (canopy) => { let n = 0, s = 0; for (let i = 0; i < c
 // and a triangle can stand some 15 cm proud of them. So the ground tests its depth as if it lay a little further away along
 // the line of sight (metres, by distance): whatever lies on it wins the near-tie, while a crest still hides what is
 // more than a few steps behind it. Only the depth moves, not the picture.
-const SLICE = { SHARE: 0.1, MOST: 60 };
+const SLICE = { SHARE: 0.1, MOST: 60, PURSE: 5, OF: 0.3, ALL: 300, LEAST: 0.4 };   // of a frame's time, for one kind of work, and at most so many ms; all of it together: ms, or this share of a slow machine's frame, at most ALL; and what each gets even so
+// brings the nearest of the pieces waiting to be built to the front -> how far it is, m. A piece begun is finished first, unless one is much nearer
+export function nearFirst(Q, x, z, at) {
+  let best = -1, D = Infinity; for (let i = 0; i < Q.length; i++) { const c = Q[i], p = at(c), d = Math.hypot(p[0] - x, p[1] - z) - (c.work ? 60 : 0); if (d < D) { D = d; best = i; } }
+  if (best > 0) Q.unshift(Q.splice(best, 1)[0]); return D;
+}
 const SPIRE_MS = 1.2;   // ms a turn for placing the far forest, and for planting a tile's trees
 // round a lift's line: [x0, x1, z0, z1], kept with its points
 const LIFT_BOX = new WeakMap(), liftBox = (pts) => { let a = Infinity, b = -Infinity, c = Infinity, d = -Infinity; for (const p of pts) { a = Math.min(a, p.x); b = Math.max(b, p.x); c = Math.min(c, p.z); d = Math.max(d, p.z); } const B = [a, b, c, d]; LIFT_BOX.set(pts, B); return B; };
@@ -596,9 +602,10 @@ export class World {
     this.water = new Water(this.root, (u) => creekMaterial({ ...u, detail: detailTexture(), sward: swardTexture() })); this.buildings = new Buildings(this.root, frame ? placeAt(frame.lat0, frame.lon0) : null); this.bridges = new Bridges(this.root); this.roads = new Roads(this.root); this.roads.dirtAt = (x, z) => this.trailDirt(x, z); this.waterEpoch = -1;
     this.terrain.bridges = this.bridges;
     // parked cars and street lamps, clear of houses, trails, lifts, water and every other road's lane
-    this.street = new Street(this.root, {
+    const W = this; this.street = new Street(this.root, {
       roads: this.roads, left: !!frame && leftHand(frame.lat0, frame.lon0), region: frame ? placeAt(frame.lat0, frame.lon0).name : 'west', yard: (x, z) => this.buildings.yard(x, z), ground: (x, z) => (this.terrain.has(x, z) ? this.terrain.ground(x, z) : null),
-      other: (x, z, r, w, s) => this.roads.index.at(x, z, w, r.id, true, s), inside: (x, z) => this.buildings.inside(x, z), house: (x, z) => (this.buildings.index ? this.buildings.index.at(x, z) : null), town: (x, z) => (this.pave ? this.pave.town(x, z) : 0),
+      other: (x, z, r, w, s) => this.roads.index.at(x, z, w, r.id, true, s), inside: (x, z) => this.buildings.inside(x, z), house: (x, z) => (this.buildings.index ? this.buildings.index.at(x, z) : null), town: (x, z) => (this.pave ? this.pave.town(x, z) : 0), deck: function* (x, z) { yield* W.pave.surveyed(x, z); return W.pave.at(x, z); },
+      door: (x, z) => { const b = this.buildings.index && this.buildings.index.at(x, z), d = b && doorOf(b); return !!d && Math.hypot(d.x - x, d.z - z) < 1.5; },
       free: (x, z, w) => { const n = this.index.nearest(x, z, w + 5, (t) => t.kind !== 'run'); if (n && n.dist < n.trail.width / 2 + w + 0.6 || Math.hypot(x, z) < 9 || this.nearLift(x, z, 7) || this.tableNear(x, z, w + 1.7) || this.water.wet(x, z) || this.water.creeks.near(x, z, 1)) return false; for (const [a, b] of [[0, 0], [w, w], [w, -w], [-w, w], [-w, -w]]) if (this.buildings.inside(x + a, z + b)) return false; return true; },
     });
     // the yards at the lifts' feet (src/base.js): room there is where nothing of the map or the trails is
@@ -752,7 +759,7 @@ export class World {
   rootsSoon(t) {
     const job = t.rooting = this.rooting(t), D = this.detail, some = () => {
       if (t.rooting !== job || this.detail !== D || this.tiles.get(t.key) !== t) return;
-      const t0 = performance.now(); let s; do s = job.next(); while (!s.done && performance.now() - t0 < this.slice(SPIRE_MS));
+      const t0 = performance.now(), ms = this.slice(SPIRE_MS); let s; do s = job.next(); while (!s.done && performance.now() - t0 < ms);
       if (s.done) t.rooting = null; else this.upload(() => UPLOAD.image(t.ring), some);
     };
     this.upload(() => UPLOAD.image(t.ring), some);
@@ -859,7 +866,7 @@ export class World {
   // truthy when the rider runs into a trunk, or 'wall' for a building
   treeHit(x, y, z) {
     if (this.buildings && this.buildings.hit(x, y, z)) return 'wall';
-    if (this.street && this.street.hit(x, y, z)) return 'car'; if (this.street && this.street.traffic.hit(x, y, z)) return 'moving car'; if (this.street && this.street.post(x, y, z)) return 'pole';
+    if (this.street && this.street.hit(x, y, z)) return 'car'; if (this.street && this.street.traffic.hit(x, y, z)) return 'moving car'; const c = this.street && this.street.post(x, y, z); if (c) return c.what || 'pole';
     const o = this.bases && this.bases.hit(x, y, z) || this.gardens && this.gardens.hit(x, y, z); if (o) return o;
     const cx = Math.floor(x / 8), cz = Math.floor(z / 8);
     for (let src = 0; src < 2; src++) {
@@ -961,10 +968,15 @@ export class World {
   }
   // what is built while you ride gets some ms of every frame. On a phone that draws few frames, that many times a second would be next to
   // nothing (62 stretches of trail took minutes at one frame a second): there it gets this share of the time instead
-  slice(ms) { return Math.max(ms, Math.min(SLICE.MOST, this.frameMs * SLICE.SHARE)); }
+  // ms this piece of work may take now. Everything built while riding (houses, roads, trails, ground, trees, boulders) pays out of one purse a
+  // frame: each on its own had been modest, but in the first seconds, with all of them at it, a frame took three times as long as later on
+  slice(ms) {
+    const want = Math.max(ms, Math.min(SLICE.MOST, this.frameMs * SLICE.SHARE)); if (this.began === undefined || this.waited || this.dressBudget > 3) return want;   // (behind the loading screen it is what is waited for)
+    return Math.min(want, Math.max(SLICE.LEAST, Math.max(SLICE.PURSE, Math.min(SLICE.ALL, this.frameMs * SLICE.OF)) - (performance.now() - this.began)));
+  }
   update(x, z) {
     if (this.disposed) return;
-    { const now = performance.now(); if (this.lastUp) this.frameMs += (Math.min(1000, now - this.lastUp) - this.frameMs) * 0.1; this.lastUp = now; }
+    { const now = this.began = performance.now(); if (this.lastUp) this.frameMs += (Math.min(1000, now - this.lastUp) - this.frameMs) * 0.1; this.lastUp = now; }
     if (!(this.floorIn-- > 0) && this.leafyAt) { this.floorIn = 20; floorOf((a, b) => this.leafyAt(a, b, this.ground(a, b) || 0) || 0, x, z, this.kin === 'gum'); }
     { const dry = juniperShare(this.dryAt(x, z)); meadowHue(dry, MEADOW_U.value); TURF_U.value = 1 - dry; this.redLand(); setSlabs(this.slabs); }
     const soilT = performance.now(); this.tickSoil(Math.min(0.1, (soilT - (this.soilAt || soilT)) / 1000), x, z); this.soilAt = soilT;
@@ -983,9 +995,14 @@ export class World {
     this.digSome();
     // one of buildings / bridges / roads builds a few ms a frame: big villages never stall
     // (once the lakes round about are dug: they stand by them)
-    if (this.toDig.size) { /* next frame */ } else if (this.buildings.queue.length) this.buildings.build(g, this.slice(BUILD_MS));
+    // (and turn about with the trails: a frame has one or the other)
+    this.turn = !this.turn; const dress = !!this.dressWant && !this.waited && this.turn;
+    // The nearest of each first; bridges, then the roads round about you (they lie on the decks), and only then the houses
+    const byRoad = nearFirst(this.roads.queue, x, z, (c) => [c.x, c.z]) < ROAD.CHUNK; nearFirst(this.buildings.queue, x, z, (c) => [Math.max(c.box[0], Math.min(c.box[1], x)), Math.max(c.box[2], Math.min(c.box[3], z))]);
+    if (this.toDig.size || dress) { /* next frame */ }
     else if (this.bridges.dirty) this.bridges.build(this.baseOrNull ||= (wx, wz) => (this.terrain.has(wx, wz) ? this.terrain.base(wx, wz) : null), g, this.slice(BUILD_MS));
-    else if (this.roads.dirty) this.roads.build(g, this.slice(BUILD_MS));
+    else if (this.roads.dirty && (byRoad || !this.buildings.queue.length)) this.roads.build(g, this.slice(BUILD_MS));
+    else if (this.buildings.queue.length) this.buildings.build(g, this.slice(BUILD_MS));
     else this.buildings.dress.update(x, z, 1.5);
     this.bridges.look(x, z); this.roads.update(x, z); this.street.update(x, z); this.pave.update(x, z); this.pave.tick();
     (this.focus ||= { x: 0, z: 0 }).x = x; this.focus.z = z;
@@ -1043,19 +1060,19 @@ export class World {
       // trees, per chunk of a tile: full detail near the rider, a light version further out, a spire far away
       for (const t of this.tiles.values()) { this.lodTrees(t, x, z); this.lodSpires(t, x, z); }
     }
-    if (this.dressWant && !ranDress) this.lodDress(x, z);
+    if (this.dressWant && !ranDress && (dress || this.waited || !(this.buildings.queue.length || this.bridges.dirty || this.roads.dirty))) this.lodDress(x, z);
     // build a little each frame: never more than ~5 ms of mesh work
-    const t0 = performance.now();
+    const t0 = performance.now(), most = this.slice(5);
     this.buildQueue.sort((a, b) => a.ring - b.ring);
-    while (this.buildQueue.length && performance.now() - t0 < 5) this.buildTile(this.buildQueue.shift());
+    while (this.buildQueue.length && performance.now() - t0 < most) this.buildTile(this.buildQueue.shift());
     // uploads to the GPU, most wanted first (ground meshes nearest the rider, then imagery, then the backdrop):
     // two a frame while riding, more behind the loading screen
     const nUp = this.dressBudget > 3 ? 8 : 2;
-    for (let i = 0; i < nUp && this.uploadQueue.length && performance.now() - t0 < this.dressBudget + 5; i++) this.nextUpload()();
-    if (this.forest) this.forest.update(x, z, performance.now() - t0 < 6 ? 2 : 0.5);
-    if (this.crags) this.crags.update(x, z, performance.now() - t0 < 6 ? 1 : 0.3);
+    for (let i = 0; i < nUp && this.uploadQueue.length && (!i || this.slice(3) > 1); i++) this.nextUpload()();
+    if (this.forest) this.forest.update(x, z, Math.min(2, this.slice(2)));
+    if (this.crags) this.crags.update(x, z, Math.min(1, this.slice(1)));
     if (this.rocks) this.rocks.update(x, z, (px, pz) => this.trailY(px, pz, this.terrain.built(px, pz)), (px, pz) => this.stoneAt(px, pz));
-    this.updateHole();
+    this.updateHole(); this.began = undefined;
   }
   requestHeights(t, check = false) {
     t.state = 'loading'; t.checked = check;
@@ -1278,7 +1295,7 @@ export class World {
   // the upload queue: each is skipped while it is out of view, and thinned far off (lodSpires)
   standSpires(t, raw, n = t.spireN) {
     this.dropSpires(t); t.spireRaw = raw; t.spireN = n;
-    const b = t.bounds || (t.bounds = this.tileBounds(t)), grp = t.spires = new THREE.Group(), close = n >= this.q.spires.CLOSE, k = close ? FARF.BLOCKS : 1, rects = chunkRects(b, k), parts = close ? spireBlocks(raw, n, k) : [null];
+    const b = t.bounds || (t.bounds = this.tileBounds(t)), grp = t.spires = new Still(), close = n >= this.q.spires.CLOSE, k = close ? FARF.BLOCKS : 1, rects = chunkRects(b, k), parts = close ? spireBlocks(raw, n, k) : [null];
     const dry = juniperShare(this.dryAt((b[0] + b[1]) / 2, (b[2] + b[3]) / 2)); this.root.add(grp);
     parts.forEach((part, c) => {
       if (part && !part.ids.length) return;
@@ -1293,8 +1310,8 @@ export class World {
         // a block has a thousand of them and more: a little a turn, or that one frame is a hitch
         const some = () => {
           if (t.spires !== grp) return;
-          const t0 = performance.now(); let s;
-          while (!(s = job.next()).done) if (performance.now() - t0 > this.slice(SPIRE_MS)) { this.upload(() => UPLOAD.image(t.ring) + 2, some); return; }
+          const t0 = performance.now(), ms = this.slice(SPIRE_MS); let s;
+          while (!(s = job.next()).done) if (performance.now() - t0 > ms) { this.upload(() => UPLOAD.image(t.ring) + 2, some); return; }
           const g = spireGeometry(raw, null, o, null, s.value);
           const m = new THREE.Mesh(g, this.spireMat ||= spireMaterial({ value: new Float32Array([this.q.spires.NEAR, this.q.spires.FADE]) }, CONIFER.desert));
           m.position.set(...o); m.updateMatrix(); m.matrixAutoUpdate = false; m.name = 'spires'; m.renderOrder = DRAW.spires; m.userData.b = r;
@@ -1317,7 +1334,7 @@ export class World {
     t.treeRaw = arr; const job = t.planting = this.planting(t, arr);
     const some = () => {
       if (t.planting !== job || this.tiles.get(t.key) !== t) return;
-      const t0 = performance.now(); let s; do s = job.next(); while (!s.done && performance.now() - t0 < this.slice(SPIRE_MS));
+      const t0 = performance.now(), ms = this.slice(SPIRE_MS); let s; do s = job.next(); while (!s.done && performance.now() - t0 < ms);
       if (s.done) t.planting = null; else this.upload(() => UPLOAD.image(t.ring), some);
     };
     this.upload(() => UPLOAD.image(t.ring), some);
@@ -1355,7 +1372,7 @@ export class World {
     }
     // one instanced mesh per species per chunk of the tile: each chunk picks its own detail and is culled
     // on its own when it's off screen
-    const grp = new THREE.Group(), col = new THREE.Color(), gum = this.woods && this.woods.tint;
+    const grp = new Still(), col = new THREE.Color(), gum = this.woods && this.woods.tint;
     const b = t.bounds || (t.bounds = this.tileBounds(t)), NC = this.q.treeChunks || TREE_LOD.chunks, rects = chunkRects(b, NC), ch = new Uint8Array(n);
     for (let i = 0; i < n; i++) {
       const fx = (keep[i * 4] - b[0]) / (b[1] - b[0]), fz = (keep[i * 4 + 2] - b[2]) / (b[3] - b[2]);
@@ -1394,13 +1411,14 @@ export class World {
   // 500 ms pass, and at once for what has just been planted (or every piece would be drawn until the next pass)
   lodTrees(t, x, z) {
     if (!t.trees) return;
-    const G = treeGeometries();
+    const G = treeGeometries(); let any = false;
     for (const im of t.trees.children) {
       const d = rectDist(im.userData.b, x, z), g = treeGeo(G, im.userData.kind, d, this.q.treeLod);
       im.renderOrder = DRAW.trees(d);
-      im.visible = treesShown(d, t.spires || t.spiresDue, this.q.spires);
+      im.visible = treesShown(d, t.spires || t.spiresDue, this.q.spires); any ||= im.visible;
       if (im.geometry !== g) im.geometry = g;
     }
+    t.trees.visible = any;   // (a tile whose trees are all beyond that isn't gone through)
   }
   indexTrees(t) {
     const a = t.treePts; if (!a) return;

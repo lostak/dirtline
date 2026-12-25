@@ -1,6 +1,6 @@
 // Trails, ski runs and lifts from OpenStreetMap (Overpass JSON), in the local frame.
 // Pure module: parsing, difficulty, a spatial index for "nearest trail", and trail features (jumps, rollers).
-import { closestOnSeg, segD2, hashStr, rng } from './geo.js';
+import { segD2, hashStr, rng } from './geo.js';
 import { bendAll } from './bends.js';
 
 export const DIFF = [
@@ -117,26 +117,25 @@ export class TrailIndex {
   }
   // nearest trail segment within maxD metres: { trail, seg, t, dist, dir:{x,z} } or null
   nearest(x, z, maxD = 15, filter = null) {
-    const c = this.cell, r = Math.ceil(maxD / c);
-    const cx0 = Math.floor(x / c), cz0 = Math.floor(z / c);
-    let best = null, bestScore = Infinity;
+    // (a stretch lies in every square its box touches, so the squares within maxD hold all there is. Asked for every tree, tuft and stone:
+    // it looks at the squares it must, one or two mostly, and builds nothing before it is sure)
+    const c = this.cell, xa = Math.floor((x - maxD) / c), xb = Math.floor((x + maxD) / c), za = Math.floor((z - maxD) / c), zb = Math.floor((z + maxD) / c);
+    let best = null, bT = null, bI = 0, bU = 0, bD = 0, bestScore = Infinity;
     const max2 = maxD * maxD;
-    for (let cx = cx0 - r; cx <= cx0 + r; cx++) for (let cz = cz0 - r; cz <= cz0 + r; cz++) {
+    for (let cx = xa; cx <= xb; cx++) for (let cz = za; cz <= zb; cz++) {
       const arr = this.map.get(cx * 73856093 ^ cz * 19349663); if (!arr) continue;
       for (let k = 0; k < arr.length; k += 2) {
-        const t = this.trails[arr[k]], i = arr[k + 1];
-        if (filter && !filter(t)) continue;
-        const a = t.pts[i - 1], b = t.pts[i];
-        const q = closestOnSeg(x, z, a.x, a.z, b.x, b.z);
-        if (q.d2 > max2) continue;
+        const t = this.trails[arr[k]], i = arr[k + 1], a = t.pts[i - 1], b = t.pts[i], dx = b.x - a.x, dz = b.z - a.z, L2 = dx * dx + dz * dz;
+        let u = L2 > 0 ? ((x - a.x) * dx + (z - a.z) * dz) / L2 : 0; u = u < 0 ? 0 : u > 1 ? 1 : u;
+        const ex = x - (a.x + dx * u), ez = z - (a.z + dz * u), d2 = ex * ex + ez * ez; if (d2 > max2 || (d2 + 1) * 0.6 > bestScore) continue;
         // prefer bike trails when two are about equally close
-        const score = (q.d2 + 1) * (t.kind === 'mtb' ? 0.6 : t.kind === 'run' ? 1.5 : 1);
-        if (score >= bestScore) continue;
-        bestScore = score;
-        const L = Math.hypot(b.x - a.x, b.z - a.z) || 1;
-        best = { trail: t, seg: i, t: q.t, dist: Math.sqrt(q.d2), x: q.x, z: q.z, dir: { x: (b.x - a.x) / L, z: (b.z - a.z) / L } };
+        const score = (d2 + 1) * (t.kind === 'mtb' ? 0.6 : t.kind === 'run' ? 1.5 : 1);
+        if (score > bestScore || (filter && !filter(t))) continue;
+        if (score === bestScore && (arr[k] > bT || (arr[k] === bT && i >= bI))) continue;   // (at the corner of two stretches: the earlier one, wherever you ask from)
+        bestScore = score; bT = arr[k]; bI = i; bU = u; bD = d2;
       }
     }
+    if (bT !== null) { const t = this.trails[bT], a = t.pts[bI - 1], b = t.pts[bI], L = Math.hypot(b.x - a.x, b.z - a.z) || 1; best = { trail: t, seg: bI, t: bU, dist: Math.sqrt(bD), x: a.x + (b.x - a.x) * bU, z: a.z + (b.z - a.z) * bU, dir: { x: (b.x - a.x) / L, z: (b.z - a.z) / L } }; }
     // which way it goes there: that of the stretch in its middle, turning evenly into the next one's (from one stretch to the next it jumped)
     if (best) {
       const P = best.trail.pts, i = best.seg, k = best.t < 0.5 ? i - 1 : i + 1, w = Math.abs(best.t - 0.5); if (k > 0 && k < P.length && w > 0) {
