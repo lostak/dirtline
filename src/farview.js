@@ -2,16 +2,13 @@
 // 14 km. A 3x3 ring of z9 terrain tiles (each ~50 km across at 50° N) is drawn in its own pass before the main
 // scene, with its own camera (near plane 1 km, so depth precision holds out to 250 km), then the depth buffer is
 // cleared and the nearer world draws over it. The nearer backdrop (3x3 z11 tiles) covers the middle and the far
-// ring discards that square. Its mesh is adaptive (RTIN) with a tolerance that grows with distance (~1.5 px at
-// 1080p). It is meshed under the backdrop too, within 30 m (only ~10% more triangles), so the hole can follow
-// the backdrop as the rider moves without ever exposing a coarse patch.
+// ring discards that square. Its land is drawn as geometry clipmaps (src/clipmap.js): nested squares of one small grid
+// round the rider, never a mesh of its own, so the hole can follow the backdrop as the rider moves.
 import { pxToLat, pxToLon } from './geo.js';
 
 export const FARV = {
   Z: 9,              // far ring zoom
   BZ: 11,            // the nearer backdrop's zoom (its 3x3 square is the far ring's hole)
-  TOL: 30,           // m: mesh tolerance floor
-  PER_M: 0.002,      // m per m of distance: ~1.5 px at 1080p and a 56° view (it is all behind haze); ~77k triangles at Whistler
   INSET: 300,        // m: the hole is this much smaller than the backdrop square, so the two overlap (no gap)
   EDGE_MIN: 14000,   // m: haze edge with no far view (scene.js HAZE_EDGE)
   EDGE_MAX: 70000,   // m: farthest the haze ever lets you see

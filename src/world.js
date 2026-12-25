@@ -57,6 +57,8 @@ import { STANDS_GLSL, STANDS_READ } from './treefoot.js';
 import { FLARE, Leaves, spruce, pine, leafyTree, juniperTree, SPRUCE, PINE, CONIFER, JUNIPER, KIN_U, treeFernGeometry, shared, inCrown, wearFoliage, foliageParams, foliageTexture, leavesOut, paintBy, FOL, FOLD, SEE_GLSL, FOLD_GLSL } from './foliage.js';
 import { Crags, CRAGS } from './crags.js';
 import { FARV, ringSquare, farEdge } from './farview.js';
+import { CLIP, clipPicture, clipShader, middles, skyline, tileFit, wedge } from './clipmap.js';
+import { ClipTile } from './clipland.js';
 import { planDetail, DetailIndex, rootsToStones, rootCover } from './detail.js';
 import { TrailDetailView, rockGeometry, STONE_MAP } from './rocks.js';
 import { Signs } from './signs.js';
@@ -165,7 +167,8 @@ const SINK_GLSL = `
   { float gd = length(mvPosition.xyz), gs = min(${SINK.MAX.toFixed(1)}, ${SINK.NEAR.toFixed(2)} + ${SINK.PER_M.toFixed(2)} * gd); gl_Position.z -= projectionMatrix[3][2] * gs / (gd + gs); }`;
 // sea: { level, horizon, zenith } where the far land takes in the sea: what is level at that height to the centimetre
 // (or a little lower, and blue in the photo: shallows) is open water (src/water.js farSea), out to the horizon
-export function groundMaterial(hole, cover = false, sea = null) {
+// clip: the uniforms of a far tile whose points look up their heights (src/clipmap.js)
+export function groundMaterial(hole, cover = false, sea = null, clip = null) {
   const m = new THREE.MeshLambertMaterial({ map: placeholder });
   if (cover) m.defines = { GROUND_COVER: '' };
   m.userData.hole = hole || null; m.userData.vital = true;
@@ -173,6 +176,7 @@ export function groundMaterial(hole, cover = false, sea = null) {
     sh.uniforms.detailMap = { value: detailTexture() }; sh.uniforms.swardMap = { value: swardTexture() }; sh.uniforms.ribsMap = { value: ribsTexture() };
     sh.uniforms.hole = hole || { value: new THREE.Vector4(1, 1, -1, -1) };
     sh.uniforms.wetP = WET_U; sh.uniforms.meadowK = MEADOW_U; sh.uniforms.earthK = EARTH_U; sh.uniforms.slabK = SLAB_U; sh.uniforms.slabHue = SLAB_HUE; sh.uniforms.bedMap = bedrock.U; sh.uniforms.rockMap = { value: rockTexture() }; sh.uniforms.floorMap = { value: floorTexture() }; sh.uniforms.floorK = FLOOR_U; if (sea) { sh.uniforms.uHorizon = sea.horizon; sh.uniforms.uZenith = sea.zenith; }
+    if (clip) { Object.assign(sh.uniforms, clip); sh.vertexShader = clipShader(sh.vertexShader); }
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWorldP = (modelMatrix * vec4(transformed, 1.0)).xyz;')
       .replace('#include <project_vertex>', '#include <project_vertex>' + SINK_GLSL);
@@ -216,7 +220,7 @@ export function groundMaterial(hole, cover = false, sea = null) {
       .replace('#include <lights_fragment_begin>', () => groundLights(THREE.ShaderChunk.lights_fragment_begin))
       .replace('#include <opaque_fragment>', WET_SKY + WET_SHEEN + (sea ? '\nif (atSea) outgoingLight = farSea(normalize(cameraPosition - vWorldP).y, uHorizon, uZenith);\n' : '') + '#include <opaque_fragment>');
   };
-  m.customProgramCacheKey = () => 'dirtline-ground24' + (cover ? '-cover' : '') + (hole ? '-hole' : '') + (sea ? '-sea' + sea.level : '');
+  m.customProgramCacheKey = () => 'dirtline-ground24' + (cover ? '-cover' : '') + (hole ? '-hole' : '') + (sea ? '-sea' + sea.level : '') + (clip ? '-clip' : '');
   return m;
 }
 
@@ -588,7 +592,7 @@ export class World {
     this.backdrop = new Map(); this.bstore = new Terrain(frame, BZ); this.bcenter = null;
     // far view (src/farview.js): drawn in scene.js's first pass, so it lives outside root
     this.far = new Map(); this.fstore = new Terrain(frame, FARV.Z); this.fcenter = null;
-    this.farRoot = new THREE.Group(); this.farRoot.visible = false;
+    this.farRoot = new THREE.Group(); this.farRoot.visible = false; this.farRoot.userData.aim = (cam) => this.aimFar(cam); this.farView = null;
     this.farHole = { value: new THREE.Vector4(1, 1, -1, -1) };
     this.center = null; this.disposed = false; SOIL_U.value.fill(1); earthHue(0, EARTH_U.value); STONE_MAP.value = rockTexture(); unseen([]);
     this.woods = frame ? regionAt(frame.lat0, frame.lon0) : null;   // which woods grow here
@@ -1591,7 +1595,7 @@ export class World {
 
   // ---- far view: the mountains out to 50-75 km (src/farview.js) ----
   updateFar(x, z) {
-    const c = tileAt(this.frame, FARV.Z, x, z);
+    const c = tileAt(this.frame, FARV.Z, x, z); this.farAt = [x, z]; this.layFar();
     if (this.fcenter && c.tx === this.fcenter.tx && c.ty === this.fcenter.ty) return;
     this.fcenter = c;
     const want = new Set(tilesAround(c.tx, c.ty, 1).map((w) => tileKey(FARV.Z, w.tx, w.ty)));
@@ -1599,48 +1603,56 @@ export class World {
     for (const w of tilesAround(c.tx, c.ty, 1)) {
       const key = tileKey(FARV.Z, w.tx, w.ty);
       if (this.far.has(key)) continue;
-      const b = { key, tx: w.tx, ty: w.ty, mesh: null };
+      const b = { key, tx: w.tx, ty: w.ty, mesh: null, clip: null };
       this.far.set(key, b);
       // last in line: everything nearer loads first
-      this.loader.request({ kind: 'height', keep: true, z: FARV.Z, tx: w.tx, ty: w.ty, url: tileUrl(TERRAIN_URL, FARV.Z, w.tx, w.ty), priority: 45 + w.ring }).then(async (r) => {
-        if (this.disposed || this.far.get(key) !== b || !r.ok) return;
-        this.fstore.setTile(w.tx, w.ty, r.heights);
-        // tolerance grows from the rider's spot (in this tile's grid)
-        const f = this.frame, fp = this.focus || { x, z }, g = f.toGeo(fp.x, fp.z);
-        const lod = { fx: lonToPx(g.lon, FARV.Z) - w.tx * 256, fy: latToPx(g.lat, FARV.Z) - w.ty * 256, floor: FARV.TOL, perM: FARV.PER_M };
-        const arr = this.loader.worker
-          ? await this.loader.request({ kind: 'mesh', z: FARV.Z, tx: w.tx, ty: w.ty, seg: 256, drop: 0, lod, frame: { lat0: f.lat0, lon0: f.lon0, kx: f.kx, kz: f.kz }, priority: 46 })
-          : { ok: true, ...buildAdaptive(f, this.fstore, FARV.Z, w.tx, w.ty, 256, 0, lod) };
-        if (this.disposed || this.far.get(key) !== b || !arr.ok) return;
-        this.upload(46, () => {
-          b.mesh = new THREE.Mesh(gridGeometry(arr), groundMaterial(this.farHole, false, this.seaAt(0)));
-          cutHole(b.mesh.geometry, this.farHole.value);
-          b.mesh.matrixAutoUpdate = false;
-          this.farRoot.add(b.mesh);
-          this.refreshFar();
-          const zi = Math.min(FARV.Z + this.q.far, this.imagery.max), n = 2 ** (zi - FARV.Z), job = this.imageryJob(FARV.Z, w.tx, w.ty, zi, 256 * n);
-          if (!job) return;
-          const getImg = (tries = 0) => this.loader.request({ kind: 'image', ...job, woods: this.woodsJob(BZ), priority: 47 }).then((ri) => {
-            if (this.disposed || this.far.get(key) !== b) return;
-            if ((!ri.ok || ri.partial) && tries < 4) setTimeout(() => getImg(tries + 1), 3000 * 2 ** tries);
-            if (!ri.ok) return;
-            this.upload(47, () => {
-              if (this.far.get(key) !== b) return;
-              const tex = ri.bitmap instanceof HTMLCanvasElement ? new THREE.CanvasTexture(ri.bitmap) : new THREE.Texture(ri.bitmap);
-              tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.needsUpdate = true;
-              const old = b.mesh.material.map;
-              b.mesh.material.map = tex; b.mesh.material.needsUpdate = !old || old === placeholder;
-              if (old && old !== placeholder) old.dispose();
-            });
-          });
-          getImg();
+      b.got = this.loader.request({ kind: 'height', keep: true, z: FARV.Z, tx: w.tx, ty: w.ty, url: tileUrl(TERRAIN_URL, FARV.Z, w.tx, w.ty), priority: 45 + w.ring }).then((r) => { if (!r.ok || this.disposed || this.far.get(key) !== b) return; b.ok = true; this.fstore.setTile(w.tx, w.ty, r.heights); });
+    }
+    // once all have their heights (their edges' come from both sides): a picture of each, from which its points take them (src/clipmap.js). A tile that had one before gets it anew
+    const all = [...this.far.values()]; Promise.all(all.map((b) => b.got)).then(() => { if (this.fcenter === c) for (const b of all) if (b.ok) this.clipFar(b); });
+  }
+  async clipFar(b) {
+    const { key, tx, ty } = b, f = this.frame, gone = () => this.disposed || this.far.get(key) !== b, pic = this.loader.worker ? await this.loader.request({ kind: 'clip', z: FARV.Z, tx, ty, frame: { lat0: f.lat0, lon0: f.lon0, kx: f.kx, kz: f.kz }, priority: 46 }) : { ok: true, ...clipPicture(f, this.fstore, FARV.Z, tx, ty) };
+    if (gone() || !pic.ok) return;
+    this.upload(46, () => {
+      if (gone()) return; if (b.clip) { b.clip.set(pic); return; }
+      b.clip = new ClipTile(tx, ty, tileFit(f, FARV.Z, tx, ty), pic, (U) => groundMaterial(this.farHole, false, this.seaAt(0), U)); b.mesh = b.clip.mesh; this.layFar(true);
+      this.farRoot.add(b.mesh); this.refreshFar();
+      const zi = Math.min(FARV.Z + this.q.far, this.imagery.max), n = 2 ** (zi - FARV.Z), job = this.imageryJob(FARV.Z, tx, ty, zi, 256 * n);
+      if (!job) return;
+      const getImg = (tries = 0) => this.loader.request({ kind: 'image', ...job, woods: this.woodsJob(BZ), priority: 47 }).then((ri) => {
+        if (gone()) return;
+        if ((!ri.ok || ri.partial) && tries < 4) setTimeout(() => getImg(tries + 1), 3000 * 2 ** tries);
+        if (!ri.ok) return;
+        this.upload(47, () => {
+          if (gone()) return;
+          const tex = ri.bitmap instanceof HTMLCanvasElement ? new THREE.CanvasTexture(ri.bitmap) : new THREE.Texture(ri.bitmap);
+          tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.needsUpdate = true;
+          const old = b.mesh.material.map;
+          b.mesh.material.map = tex; b.mesh.material.needsUpdate = !old || old === placeholder;
+          if (old && old !== placeholder) old.dispose();
         });
       });
-    }
+      getImg();
+    });
+  }
+  // the squares round the rider: laid out again when he has gone on by a patch, looks another way, or the hole has moved
+  layFar(anew = false) {
+    if (!this.farAt) return; const [x, y] = this.fstore.toPx(...this.farAt), at = middles(x, y).join() + '|' + this.farView + '|' + (this.farSky ? this.farSky.n : 0); if (!anew && at === this.farLaid) return; this.farLaid = at;
+    const h = this.farHole.value, hole = h.x < h.z ? [...this.fstore.toPx(h.x, h.y), ...this.fstore.toPx(h.z, h.w)] : null; for (const b of this.far.values()) if (b.clip) b.clip.lay(x, y, hole, this.farView, this.farSky);
+  }
+  // before each picture (src/scene.js draw): only the patches this camera can see
+  aimFar(cam) {
+    // the nearer mountains' skyline from here, a little a frame. Gone on or up too far since: without it until it is there
+    const p = cam.matrixWorld.elements, [x, y, z] = [p[12], p[13], p[14]], K = CLIP.SKY, S = this.farSky, off = (o) => Math.max(Math.hypot(x - o.at[0], z - o.at[2]) / K.MOVED, Math.abs(y - o.at[1]) / K.UP), epoch = this.bstore.epoch;
+    if (S && (off(S) > 2 || S.epoch !== epoch)) this.farSky = null; if (this.skyJob && (off(this.skyJob) > 1 || this.skyJob.epoch !== epoch)) this.skyJob = null;
+    if (!this.skyJob && (!this.farSky || off(this.farSky) > 1)) { const h = this.farHole.value; this.skyJob = { at: [x, y, z], epoch, it: skyline((a, b) => (this.bstore.has(a, b) ? this.bstore.ground(a, b) : null), x, z, y, Math.max(0, Math.min(x - h.x, h.z - x, z - h.y, h.w - z))) }; }
+    if (this.skyJob) { const t0 = performance.now(); let q; do q = this.skyJob.it.next(); while (!q.done && performance.now() - t0 < 0.4); if (q.done) { const at = this.skyJob.at, [px, py] = this.fstore.toPx(at[0], at[2]); this.farSky = { at, epoch, line: q.value, eye: at[1], x: px, y: py, mpp: 1 / this.fstore.pxPerM, n: this.skyN = (this.skyN || 0) + 1 }; this.skyJob = null; } }
+    const e = cam.projectionMatrixInverse.elements; this.farView = wedge(cam.matrixWorld.elements, e[0] + Math.abs(e[12]), e[5] + Math.abs(e[13])); this.layFar();
   }
   dropFar(key, b) {
     this.far.delete(key); this.loader.forget(FARV.Z, b.tx, b.ty); this.fstore.dropTile && this.fstore.dropTile(b.tx, b.ty);
-    if (b.mesh) { this.farRoot.remove(b.mesh); b.mesh.geometry.dispose(); b.mesh.material.map && b.mesh.material.map.dispose(); b.mesh.material.dispose(); }
+    if (b.mesh) { this.farRoot.remove(b.mesh); b.clip.dispose(); b.mesh.material.map && b.mesh.material.map.dispose(); b.mesh.material.dispose(); }
     this.refreshFar();
   }
   // The far ring shows once a nearer backdrop square is complete (it hides the ring's middle) and some of the
@@ -1649,7 +1661,7 @@ export class World {
   refreshFar() {
     const c = this.bcenter;
     const full = !!c && !!this.q.far && tilesAround(c.tx, c.ty, 1).every((w) => { const b = this.backdrop.get(tileKey(BZ, w.tx, w.ty)); return b && b.mesh; });
-    if (full) { const s = ringSquare(this.frame, c, BZ, FARV.INSET); const h = this.farHole.value, same = h.x === s.x0 && h.y === s.z0 && h.z === s.x1 && h.w === s.z1; h.set(s.x0, s.z0, s.x1, s.z1); this.farHoleSet = true; if (!same) for (const b of this.far.values()) if (b.mesh) cutHole(b.mesh.geometry, h); }
+    if (full) { const s = ringSquare(this.frame, c, BZ, FARV.INSET); const h = this.farHole.value, same = h.x === s.x0 && h.y === s.z0 && h.z === s.x1 && h.w === s.z1; h.set(s.x0, s.z0, s.x1, s.z1); this.farHoleSet = true; if (!same) this.layFar(true); }
     this.farRoot.visible = !!this.farHoleSet && this.farRoot.children.length > 0;
   }
   // terrain shadows (src/terrainshade.js): the best ground height known at (x, z), riding tiles first

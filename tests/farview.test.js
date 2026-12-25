@@ -3,6 +3,7 @@
 // spends nothing under the nearer backdrop.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+const TOL = 30, PER_M = 0.002;   // (src/rtin.js: metres a mesh may be off, and more for each metre it is away)
 import { FARV, ringSquare, farEdge, easeEdge } from '../src/farview.js';
 import { makeFrame, tileAt, tileRect, lonToPx, latToPx } from '../src/geo.js';
 import { buildAdaptive } from '../src/grid.js';
@@ -79,16 +80,16 @@ function worstOutside(g, skip) {
 }
 
 test('far mesh: within tolerance everywhere (no skipped middle, so the hole can move), coarser with distance', () => {
-  const flat = buildAdaptive(frame, store, z, ftx, fty, 256, 0, { fx: 128, fy: 128, floor: FARV.TOL, perM: 0 });
+  const flat = buildAdaptive(frame, store, z, ftx, fty, 256, 0, { fx: 128, fy: 128, floor: TOL, perM: 0 });
   const a = worstOutside(flat, null);
-  assert.ok(a.worst <= FARV.TOL + 1e-3, `off by ${a.worst.toFixed(1)} m`);
+  assert.ok(a.worst <= TOL + 1e-3, `off by ${a.worst.toFixed(1)} m`);
   assert.equal(a.covered, 257 * 257, 'every grid point covered');
   assert.ok(flat.idx.length / 3 < 2 * 256 * 256 * 0.25, `${flat.idx.length / 3} triangles vs ${2 * 256 * 256} at full detail`);
   // with distance: a point d metres out may be off by floor + perM x d, never more
-  const far = buildAdaptive(frame, store, z, ftx, fty, 256, 0, { fx: 0, fy: 0, floor: FARV.TOL, perM: FARV.PER_M });
+  const far = buildAdaptive(frame, store, z, ftx, fty, 256, 0, { fx: 0, fy: 0, floor: TOL, perM: PER_M });
   assert.ok(far.idx.length < flat.idx.length, 'coarser away from the rider');
   const mpp = (40075016 * Math.cos((lat * Math.PI) / 180)) / (256 * 2 ** z);
-  assert.ok(worstOutside(far, null).worst <= FARV.TOL + FARV.PER_M * 256 * Math.SQRT2 * mpp + 1e-3);
+  assert.ok(worstOutside(far, null).worst <= TOL + PER_M * 256 * Math.SQRT2 * mpp + 1e-3);
 });
 
 test('haze: the old look at eye level, thinner on a sight line climbing to a summit, thicker down into a valley', () => {
