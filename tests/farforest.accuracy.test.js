@@ -125,7 +125,9 @@ test('a near tile stands block by block: out of view a block is skipped, far off
     const g = o.geometry, s = g.boundingSphere, b = o.userData.b; assert.ok(s.radius < 400 && Math.abs(s.center.x + o.position.x - (b[0] + b[1]) / 2) < 60, 'bounds of its own block');
     assert.equal(g.drawRange.count, Math.hypot(Math.max(0, b[0] - 100), Math.max(0, b[2] - 100)) > FARF.THIN[1] ? g.userData.stay * 6 : Infinity);
   }
-  assert.ok(m.some((o) => o.geometry.drawRange.count < Infinity)); w.lodSpires(t, 1500, 1500); assert.equal(m[15].geometry.drawRange.count, Infinity); assert.ok(m[0].geometry.drawRange.count < Infinity);
+  // (which block is up first is not told: one that did not fit its turn goes on after the others)
+  const over = (x, z) => m.find(({ userData: { b } }) => x > b[0] && x < b[1] && z > b[2] && z < b[3]).geometry.drawRange.count;
+  assert.ok(m.some((o) => o.geometry.drawRange.count < Infinity)); w.lodSpires(t, 1500, 1500); assert.equal(over(1500, 1500), Infinity); assert.ok(over(100, 100) < Infinity);
   // planted again before the first planting is through: the old blocks never show
   w.standSpires(t, raw, n); const old = queue.splice(0); w.standSpires(t, raw.slice(0, 600), 46); old.forEach((f) => f()); drain();   // (a far tile: one piece)
   assert.equal(t.spires.children.length, 1); assert.equal(root.size, 1); w.dropSpires(t); assert.equal(root.size, 0); assert.equal(t.spires, null);
