@@ -37,8 +37,8 @@ test('at every featured park: by the drops that came with it, a start on that gr
     const s = JSON.parse(readFileSync(new URL(`../data/spots/${f.id}.json`, import.meta.url), 'utf8')), F = makeFrame(s.lat, s.lon), o = tileAt(F, 14, 0, 0), on = (x, z) => World.prototype.onStart.call({ frame: F }, x, z), picks = [];
     for (const ring of [0, 1, 2, 9]) {
       const has = (x, z) => { const t = tileAt(F, 14, x, z); return Math.max(Math.abs(t.tx - o.tx), Math.abs(t.ty - o.ty)) <= ring; }, L = listRoutes(mergeRoutes(parseArea(s.elements, F).trails), (x, z) => (has(x, z) ? hill(x, z) : 0), has, s.drops);
-      // (the made-up ground here may run the other way than the real one: each trail is put the way its real drop goes)
-      const raw = new Map(mergeRoutes(parseArea(s.elements, F).trails).map((r) => [r.id, r.pts])); for (const r of L) { const p = raw.get(r.id); r.pts = s.drops[r.id] < -2 ? p.slice().reverse() : p; }
+      // (the made-up ground here may run the other way than the real one: each trail goes the way of its real drop all the same)
+      const raw = new Map(mergeRoutes(parseArea(s.elements, F).trails).map((r) => [r.id, r.pts])); for (const r of L) if (r.fall > 2) assert.deepEqual(r.pts[0], raw.get(r.id).at(s.drops[r.id] < 0 ? -1 : 0), r.name);
       const r = startRoute(L, on); picks.push(r && r.id); if (ring === 0 && r) { n++; assert.ok(r.fall > 20 && on(r.pts[0].x, r.pts[0].z), `${f.id}: ${r.name}`); if (startRoute(L).id === r.id) best++; }
     }
     assert.equal(new Set(picks).size, 1, `${f.id}: ${picks}`);

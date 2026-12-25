@@ -46,9 +46,11 @@ export const listable = (r) => (r.kind === 'mtb' && r.len > 120) || (r.kind === 
 export function listRoutes(routes, heightAt, hasAt, drops) {
   const out = routes.filter(listable);
   for (const r of out) {
-    const fall = drops && drops[r.id]; if (Number.isFinite(fall)) r.fall = Math.abs(fall);
+    const fall = drops && drops[r.id];
+    // (which way is down is settled by it, once: a phone with less of the ground in would otherwise ride the trail the other way round)
+    if (Number.isFinite(fall)) { r.fall = Math.abs(fall); if (r.fall > 2 && !r.set) { if (fall < 0) r.pts = r.pts.slice().reverse(); r.set = true; } }
     if (heightAt && routeStats(r, heightAt, hasAt)) continue;
-    if (Number.isFinite(fall)) { if (fall < -2) r.pts = r.pts.slice().reverse(); r.drop = r.fall; continue; }
+    if (Number.isFinite(fall)) { r.drop = r.fall; continue; }
     const a = r.pts[0], b = r.pts[r.pts.length - 1];
     const ha = heightAt ? heightAt(a.x, a.z) : 0, hb = heightAt ? heightAt(b.x, b.z) : 0;
     if (hb > ha + 2) { r.pts = r.pts.slice().reverse(); r.drop = hb - ha; } else r.drop = ha - hb;
@@ -82,7 +84,7 @@ export function routeStats(r, heightAt, hasAt) {
   const S = sampleAlong(r.pts, 25);
   if (hasAt && S.some((p) => !hasAt(p.x, p.z))) return false;
   let h = S.map((p) => heightAt(p.x, p.z));
-  if (h[h.length - 1] > h[0] + 2) { r.pts = r.pts.slice().reverse(); h = h.reverse(); }
+  if (!r.set && h[h.length - 1] > h[0] + 2) { r.pts = r.pts.slice().reverse(); h = h.reverse(); }
   r.drop = Math.max(0, h[0] - h[h.length - 1]);
   let steep = 0;
   for (let i = 2; i < h.length; i++) steep = Math.max(steep, (h[i - 2] - h[i]) / 50);
