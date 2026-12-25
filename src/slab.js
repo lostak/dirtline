@@ -14,11 +14,12 @@ export const SLAB = {
   GRIP: { SAND: 1.16, GRANITE: 1.1 }, ROLL: 0.011, ROUGH: 0.12,
 };
 // [S, N, W, E], how much of the ground (0 .. 1), the stone's colour against its own brightness, how bright, and what it is. The first
-// that a place lies in. DASH: the white dashes painted on the rock at Moab, which show the way where there is no trail to see
+// that a place lies in. DASH: the white dashes painted on the rock at Moab, which show the way where there is no trail to see. red: how red the land
+// is at least (0 .. 1), whatever the photo makes of it (src/soil.js redRock)
 export const PLACES = [
-  { box: [38.3, 39.0, -110.1, -109.1], much: 0.46, hue: [1.48, 0.89, 0.55], light: 0.33, kind: 'sand', dash: true },   // Moab
-  { box: [34.6, 35.1, -112.1, -111.5], much: 0.36, hue: [1.55, 0.86, 0.56], light: 0.27, kind: 'sand' },              // Sedona
-  { box: [36.6, 37.6, -113.8, -112.6], much: 0.4, hue: [1.5, 0.88, 0.54], light: 0.33, kind: 'sand' },               // St George, Hurricane
+  { box: [38.3, 39.0, -110.1, -109.1], much: 0.46, hue: [1.48, 0.89, 0.55], light: 0.33, kind: 'sand', red: 0.75, dash: true },   // Moab
+  { box: [34.6, 35.1, -112.1, -111.5], much: 0.36, hue: [1.55, 0.86, 0.56], light: 0.27, kind: 'sand', red: 1 },             // Sedona
+  { box: [36.6, 37.6, -113.8, -112.6], much: 0.4, hue: [1.5, 0.88, 0.54], light: 0.33, kind: 'sand', red: 0.8 },               // St George, Hurricane
   { box: [38.9, 39.4, -109.2, -108.4], much: 0.2, hue: [1.18, 0.98, 0.76], light: 0.36, kind: 'sand' },               // Fruita
   { box: [49.25, 50.3, -123.6, -122.6], much: 0.22, hue: [1.02, 1.0, 0.96], light: 0.34, kind: 'granite' },             // the North Shore, Squamish, Whistler
   { box: [38.6, 39.6, -120.5, -119.7], much: 0.26, hue: [1.05, 1.0, 0.92], light: 0.4, kind: 'granite' },             // Tahoe

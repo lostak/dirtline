@@ -111,5 +111,5 @@ test('red rock country: only where the earth in the photos is truly red and the 
   const d = dirt(dirtTint([at.sedona], 1)), t = dirt(dirtTint([at.fruita], 1)); assert.ok(d[0] / d[1] > 2.2 && d[0] / d[1] < 3.2, `iron red: ${(d[0] / d[1]).toFixed(2)}`); assert.ok(t[0] / t[1] < 1.7);
   assert.ok(lum(d) >= SOIL.LUM[0] && lum(d) <= SOIL.DRY.LIGHT);
   assert.deepEqual(earthHue(0), MEADOW.SOIL.HUE); for (const r of [0, 0.5, 1]) { const h = earthHue(r); assert.ok(Math.abs(lum(h) - 1) < 0.04, `hue ${r} keeps the brightness: ${lum(h)}`); } assert.ok(earthHue(1)[0] / earthHue(1)[1] > 2.5);
-  const lin = (c) => c.map((v) => srgbToLinear(v / 255)), s = [128, 99, 71], r = redStone(s, 1); assert.ok(Math.abs(lum(lin(r)) - lum(lin(s))) < 0.004 && lin(r)[0] / lin(r)[1] > 2); assert.equal(redStone(s, 0), s); assert.equal(redStone(null, 1), null);
+  const lin = (c) => c.map((v) => srgbToLinear(v / 255)), s = [128, 99, 71], r = redStone(s, 1); assert.ok(Math.abs(lum(lin(r)) - lum(lin(s))) < 0.004 && lin(r)[0] / lin(r)[1] > 2); assert.equal(redStone(s, 0), s); assert.equal(redStone(null, 0.2), null); { const p = redStone(null, 1); assert.ok(lin(p)[0] / lin(p)[1] > 2, "a stone in Sedona is red before the photo is in"); }
 });

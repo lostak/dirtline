@@ -208,7 +208,7 @@ export function groundMaterial(hole, cover = false, sea = null) {
       .replace('#include <lights_fragment_begin>', () => groundLights(THREE.ShaderChunk.lights_fragment_begin))
       .replace('#include <opaque_fragment>', WET_SKY + WET_SHEEN + (sea ? '\nif (atSea) outgoingLight = farSea(normalize(cameraPosition - vWorldP).y, uHorizon, uZenith);\n' : '') + '#include <opaque_fragment>');
   };
-  m.customProgramCacheKey = () => 'dirtline-ground23' + (cover ? '-cover' : '') + (hole ? '-hole' : '') + (sea ? '-sea' + sea.level : '');
+  m.customProgramCacheKey = () => 'dirtline-ground24' + (cover ? '-cover' : '') + (hole ? '-hole' : '') + (sea ? '-sea' + sea.level : '');
   return m;
 }
 
@@ -780,8 +780,10 @@ export class World {
   }
 
   // open-ground colour of the imagery under (x, z): undefined before its imagery loaded, null if no open ground
+  // how red the rock is known to be round here (src/slab.js PLACES)
+  redLand() { if (this.slabs === undefined) this.slabs = this.fun ? this.fun.slab || null : slabsAt(this.frame.lat0, this.frame.lon0); return (this.slabs && this.slabs.red) || 0; }
   // the photo's open ground under a stone, for its colour (src/cliff.js stoneColor); null until it is in
-  stoneAt(x, z) { return redStone(this.coverAt(x, z) || this.tintAt(x, z) || null, this.soilWant ? this.soilWant.red : 0); }
+  stoneAt(x, z) { return redStone(this.coverAt(x, z) || this.tintAt(x, z) || null, this.soilWant ? this.soilWant.red : this.redLand()); }
   tintAt(x, z) { const c = tileAt(this.frame, Z, x, z), t = this.tiles.get(tileKey(Z, c.tx, c.ty)); return !t || t.k < 0 ? undefined : t.tint || null; }
   height(x, z) { return this.terrain.height(x, z); }
   ground(x, z) { return this.terrain.ground(x, z); }
@@ -938,14 +940,14 @@ export class World {
     if (!this.soilWant || this.soilWant.c !== c) {
       const sums = []; for (const t of this.tiles.values()) if (t.soil && Math.max(Math.abs(t.tx - c.tx), Math.abs(t.ty - c.ty)) <= 1) sums.push(t.soil);
       if (!sums.length) return;
-      const dry = juniperShare(this.dryAt(x, z)), red = redRock(sums, dry); this.soilWant = { c, red, k: dirtTint(sums, dry), earth: earthHue(red) };
+      const dry = juniperShare(this.dryAt(x, z)), least = this.redLand(), red = redRock(sums, dry, least); this.soilWant = { c, red, k: dirtTint(sums, dry, least), earth: earthHue(red) };
     }
     if (this.soilSeen) { easeSoil(this.soilWant.k, dt); easeSoil(this.soilWant.earth, dt, EARTH_U.value); } else { SOIL_U.value.set(this.soilWant.k); EARTH_U.value.set(this.soilWant.earth); this.soilSeen = true; }
   }
   update(x, z) {
     if (this.disposed) return;
     if (!(this.floorIn-- > 0) && this.leafyAt) { this.floorIn = 20; floorOf((a, b) => this.leafyAt(a, b, this.ground(a, b) || 0) || 0, x, z, this.kin === 'gum'); }
-    { const dry = juniperShare(this.dryAt(x, z)); meadowHue(dry, MEADOW_U.value); TURF_U.value = 1 - dry; setSlabs(this.slabs === undefined ? (this.slabs = this.fun ? this.fun.slab || null : slabsAt(this.frame.lat0, this.frame.lon0)) : this.slabs); }
+    { const dry = juniperShare(this.dryAt(x, z)); meadowHue(dry, MEADOW_U.value); TURF_U.value = 1 - dry; this.redLand(); setSlabs(this.slabs); }
     const soilT = performance.now(); this.tickSoil(Math.min(0.1, (soilT - (this.soilAt || soilT)) / 1000), x, z); this.soilAt = soilT;
     // water: (re)built when its data arrives and whenever terrain tiles change while some of it still waits
     this.water.update(this.scene.fog && this.scene.fog.color);

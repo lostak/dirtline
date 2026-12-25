@@ -31,9 +31,12 @@ export const MESA = {
   BUFF: 0.7,                       // a layer is buff when its number is over this
   HUES: [[1.86, 0.70, 0.36], [1.36, 0.95, 0.60]], TONE: [0.72, 0.5],   // the two colours (over their brightness); how light a layer is: from .. and by
   BEDS: 4, BED: 0.6,               // beds in a layer, and how far they differ in tone, far off
-  K: 0.8,                          // how far the photo's own colour gives way
+  K: 0.8, LIGHT: [0.27, 0.6],      // how far the photo's own colour gives way; how light the stone is, and how far that goes over the photo's shade
   PLAIN: 1300,                     // m: past here only the great beds still show, and the wall is drawn without its chips and small beds
   FAR: [500, 2200], EASE: 0.17,    // from here to here (m) rock starts on gentler ground: how much more the normal may point up
+  // hard beds and soft ones take turns up a butte: the hard ones stand as cliffs, on the soft ones scrub grows on the rubble between
+  LEDGE: 2, HARD: [0.36, 0.46, 0.94], RAGGED: 0.5,     // of each to a layer; from where in it (0 .. 1) to where it is hard; how far their edges wander
+  STAND: [0.16, 0.06], SHEER: 0.5, NIGH: [45, 170],    // how much gentler the ground is that a hard one still makes a cliff of, how much steeper a soft one; how sharply it begins; m from the camera: none .. all of it
 };
 const f = (v) => v.toFixed(3), lumOf = (c) => 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
 // the rock's colour from the averaged photo's (linear, before photoTrue)
@@ -43,14 +46,14 @@ export function rockColor([r, g, b]) {
   return [r, g, b].map((v) => v * k + (L - v * k) * CLIFF.GREY);
 }
 // Loose stone (the trail's own, boulders in the woods): the colour of the local rock, linear, before photoTrue. tint: the
-// open ground of the photo there, sRGB bytes, or null until it is in; tone 0..1: some stones are darker than others
+// open ground of the photo there, sRGB bytes, or null until it is in (its .red: how much of it is iron-red sandstone, src/soil.js redStone); tone 0..1: some stones are darker than others
 export const STONE = { GREY: [0.36, 0.2], LOCAL: 0.7, LIGHT: 0.75, LUM: [0.075, 0.27] };
 export function stoneColor(tint, tone) {
   const v = STONE.GREY[0] + tone * STONE.GREY[1], out = [v, v * 0.97, v * 0.93].map(srgbToLinear);        // weathered grey
   if (!tint) return out;
-  const own = lumOf(out), c = photoAlbedo(rockColor(tint.map((u) => srgbToLinear(u / 255)))), l = lumOf(c);
+  const own = lumOf(out), c = photoAlbedo(rockColor(tint.map((u) => srgbToLinear(u / 255)))), l = lumOf(c), T = tint.map((u) => srgbToLinear(u / 255)), tl = Math.max(1e-4, lumOf(T)), k = tint.red || 0;
   const L = Math.min(STONE.LUM[1], Math.max(STONE.LUM[0], own + (l * (0.7 + 0.5 * tone) - own) * STONE.LIGHT));
-  return out.map((g, i) => L * (g / own + (c[i] / l - g / own) * STONE.LOCAL));
+  return out.map((g, i) => L * (g / own + (c[i] / l + (T[i] / tl - c[i] / l) * k - g / own) * (STONE.LOCAL + (0.92 - STONE.LOCAL) * k)));
 }
 // how much of a wall of this colour (rockColor's) is bedded sandstone rather than massive rock
 export const bedShare = ([r, g]) => { const t = Math.min(1, Math.max(0, (r / Math.max(g, 1e-4) - CLIFF.RED[0]) / (CLIFF.RED[1] - CLIFF.RED[0]))); return t * t * (3 - 2 * t); };
@@ -72,6 +75,11 @@ export const CLIFF_PARS = `
     float v = p.y * ${(1 / MESA.LAYER).toFixed(5)} + ${f(MESA.WAVE)} * sin((p.x + p.z * 1.3) * 0.0013), id = floor(v), fr = v - id, h = cliffHash(id, 5.3), b = fr * ${f(MESA.BEDS)}, n = floor(b); b -= n;
     w = 1.0 + (${f(MESA.BED)} * (fract(h * 13.7 + n * 0.618) - 0.55) - 0.4 * max(0.0, 1.0 - b * 4.0) + 0.05) * clamp(1.5 - px * ${f(2 * MESA.BEDS / MESA.LAYER)}, 0.0, 1.0);
     return (h > ${f(MESA.BUFF)} ? ${v3(MESA.HUES[1])} : ${v3(MESA.HUES[0])}) * (${f(MESA.TONE[0])} + ${f(MESA.TONE[1])} * fract(h * 7.3));
+  }
+  // how much gentler (> 0) or steeper (< 0) the ground has to be here to be a cliff. n: noise, for the edges
+  float mesaLedge(vec3 p, float n) {
+    float fr = fract((p.y * ${(1 / MESA.LAYER).toFixed(5)} + ${f(MESA.WAVE)} * sin((p.x + p.z * 1.3) * 0.0013)) * ${f(MESA.LEDGE)} + (n - 0.5) * ${f(MESA.RAGGED)});
+    return mix(${f(-MESA.STAND[1])}, ${f(MESA.STAND[0])}, smoothstep(${f(MESA.HARD[0])}, ${f(MESA.HARD[1])}, fr) * (1.0 - smoothstep(${f(MESA.HARD[2])}, 1.0, fr)));
   }
   // beds H m thick cut into blocks about W m long: each bed's lip catches the light, its foot and the joints between the
   // blocks are in shadow, no two blocks are the same tone. px: metres a pixel covers (finer than that fades out)
@@ -103,12 +111,14 @@ export const CLIFF_PARS = `
 // after the photo's and the ground cover's colour; needs wn (the world normal), camD, vWorldP, dn and dfade (the grain and how much of it shows)
 export const CLIFF_MAP = `
         float mesa = clamp((earthK.r / earthK.g - ${f(redEarth[0])}) * ${f(1 / (redEarth[1] - redEarth[0]))}, 0.0, 1.0);
-        float steep = ${f(CLIFF.K)} * smoothstep(${f(CLIFF.FROM)}, ${f(CLIFF.FULL)}, wn.y - mesa * ${f(MESA.EASE)} * smoothstep(${f(MESA.FAR[0])}, ${f(MESA.FAR[1])}, camD));
+        float ledge = 0.0;
+        if (mesa > 0.05 && wn.y < 0.985 && camD > ${f(MESA.NIGH[0])}) ledge = mesaLedge(vWorldP, texture2D(detailMap, vWorldP.xz * 0.009 + vWorldP.y * 0.003).r) * smoothstep(${f(MESA.NIGH[0])}, ${f(MESA.NIGH[1])}, camD);
+        float steep = ${f(CLIFF.K)} * smoothstep(${f(CLIFF.FROM)}, ${f(CLIFF.FULL)} + ${f(MESA.SHEER)} * max(ledge, 0.0), wn.y - mesa * max(${f(MESA.EASE)} * smoothstep(${f(MESA.FAR[0])}, ${f(MESA.FAR[1])}, camD) * step(0.0, ledge), ledge));
         if (steep > mesa * 0.05) {
           vec3 rock = rockColor(texture2D(map, vMapUv, ${CLIFF.BLUR.toFixed(1)}).rgb);
           float red = smoothstep(${f(CLIFF.RED[0])}, ${f(CLIFF.RED[1])}, rock.r / max(rock.g, 1e-4));
           float beds = 1.0;
-          if (mesa > 0.0) { rock = mix(rock, dot(rock, vec3(0.3, 0.59, 0.11)) * mesaLayer(vWorldP, camD * 0.0016, beds), mesa * ${f(MESA.K)}); red = max(red, mesa); }
+          if (mesa > 0.0) { rock = mix(rock, mix(dot(rock, vec3(0.3, 0.59, 0.11)), ${f(MESA.LIGHT[0])}, ${f(MESA.LIGHT[1])}) * mesaLayer(vWorldP, camD * 0.0016, beds), mesa * ${f(MESA.K)}); red = max(red, mesa); }
           float side = smoothstep(0.38, 0.62, abs(wn.x) / (abs(wn.x) + abs(wn.z) + 1e-4)), face = 0.0;
           if (mesa * camD > ${f(MESA.PLAIN)}) face = beds;
           else {

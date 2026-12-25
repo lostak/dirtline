@@ -9,6 +9,7 @@ import { ROAD } from './roads.js';
 import { lot } from './house-style.js';
 import { CARS, carShape, carBlock, bikesShape, softGeometry } from './cars.js';
 import { Shape, carrierMaterial } from './lifts.js';
+import { SEE_U, SEE_PARS, SEE_MAP } from './seethrough.js';
 import { Traffic, lightsGeometry, lightsMaterial } from './traffic.js';
 import { POLES, planPoles, poleShape, joinPoles, dropAt, hooks, Wires } from './poles.js';
 
@@ -58,10 +59,11 @@ export function planStreet(r, at, region = 'west') {
 }
 
 // Paint that mirrors the sky at a flat angle, glass more so
-export function carMaterial() {
+// near: one that may stand between the camera and you (src/seethrough.js); the others can do without the test
+export function carMaterial(near = false) {
   const m = carrierMaterial(false), base = m.onBeforeCompile;
   m.onBeforeCompile = (sh, r) => {
-    base(sh, r); sh.vertexShader = sh.vertexShader.replace('attribute float tinted;', 'attribute float tinted; varying float vGloss;').replace('#include <color_vertex>', '#include <color_vertex>').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGloss = mix(step(color.r + color.g + color.b, 0.07) * step(color.r * 1.8, color.b), 0.5, tinted);   // (glass is the only dark blue)');
+    base(sh, r); if (near) { sh.uniforms.seeU = SEE_U; sh.fragmentShader = SEE_PARS + sh.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>' + SEE_MAP); } sh.vertexShader = sh.vertexShader.replace('attribute float tinted;', 'attribute float tinted; varying float vGloss;').replace('#include <color_vertex>', '#include <color_vertex>').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGloss = mix(step(color.r + color.g + color.b, 0.07) * step(color.r * 1.8, color.b), 0.5, tinted);   // (glass is the only dark blue)');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vGloss;').replace('#include <opaque_fragment>', `
       #ifdef USE_FOG
       { vec3 toEye = normalize(vViewPosition), rv = reflect(-toEye, normal); float up = (vec4(rv, 0.0) * viewMatrix).y, flat1 = 1.0 - clamp(dot(normal, toEye), 0.0, 1.0), fr = 0.05 + mix(0.75 * flat1, 0.6 * flat1 * flat1, smoothstep(0.6, 0.9, vGloss)) * flat1 * flat1;   // (a windscreen is dark until you look along it)
@@ -69,7 +71,7 @@ export function carMaterial() {
       #endif
       #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'dl-car-2'; return wettenAs(m, 'roof');
+  m.customProgramCacheKey = () => 'dl-car-3' + (near ? '-near' : ''); return wettenAs(m, 'roof');
 }
 export function lampShape() { const { H, ARM } = STREET.LAMP, S = new Shape(), C = '#4a5054'; S.tube([0, -0.6, 0], [0, 0.8, 0], 0.085, 0.075, 8, C).tube([0, 0.8, 0], [0, H, 0], 0.05, 0.038, 7, C).tube([0, H - 0.02, -0.02], [0, H + 0.12, ARM], 0.032, 0.028, 6, C); return S.box(0, H + 0.13, ARM + 0.12, 0.11, 0.045, 0.24, C).box(0, H + 0.08, ARM + 0.14, 0.085, 0.012, 0.19, '#f4ead0'); }
 // the light of a lamp: a glow round its head and a pool on the ground, both only as strong as the windows' light
@@ -122,7 +124,7 @@ export class Street {
     else if (k === 'under') { geo = new THREE.PlaneGeometry(2.8, 5.6); mat = this.underMat ||= underMaterial(); mat.side = THREE.DoubleSide; }
     else if (k === 'pole') { geo = poleShape(how === 'can', how === 'far').geometry(); mat = this.lampMat ||= wettenAs(carrierMaterial(false), 'roof'); }
     else if (k === 'lamp') { geo = how ? new THREE.CircleGeometry(1, how === 'pool' ? 20 : 12) : lampShape().geometry(); mat = how ? (this[how + 'Mat'] ||= lightMaterial(how === 'pool')) : (this.lampMat ||= wettenAs(carrierMaterial(false), 'roof')); }
-    else { geo = softGeometry(how === 'bikes' ? bikesShape(k) : how === 'block' ? carBlock(k) : carShape(k, how === 'far')); mat = this.carMat ||= carMaterial(); }
+    else { geo = softGeometry(how === 'bikes' ? bikesShape(k) : how === 'block' ? carBlock(k) : carShape(k, how === 'far')); mat = !how || how === 'bikes' ? (this.nearMat ||= carMaterial(true)) : (this.carMat ||= carMaterial()); }
     s = { geo, mat, im: null, cap: 0, n: 0, mv: 0, tint: k !== 'under' && k !== 'lights' && !(k === 'lamp' && how), near: !how || how === 'bikes' || how === 'can', order: k === 'under' ? 1.89 : how === 'pool' ? 1.96 : how === 'glow' || k === 'lights' ? 2.6 : 0 }; this.sets.set(name, s); this.grow(s, 16); return s;
   }
   grow(s, cap) {
@@ -185,5 +187,5 @@ export class Street {
     }
     return false;
   }
-  dispose() { this.wires.dispose(); for (const s of this.sets.values()) { this.root.remove(s.im); s.im.dispose(); s.geo.dispose(); } this.sets.clear(); for (const m of ['carMat', 'lampMat', 'poolMat', 'glowMat', 'underMat', 'beamMat']) if (this[m]) this[m].dispose(); }
+  dispose() { this.wires.dispose(); for (const s of this.sets.values()) { this.root.remove(s.im); s.im.dispose(); s.geo.dispose(); } this.sets.clear(); for (const m of ['carMat', 'nearMat', 'lampMat', 'poolMat', 'glowMat', 'underMat', 'beamMat']) if (this[m]) this[m].dispose(); }
 }

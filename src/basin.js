@@ -103,6 +103,17 @@ export function joinParts(polys) {
   return polys;
 }
 
+// Cells outside a lake (C: coverOfLake, near: reachOf it) that are low enough to be wet, and from where the water would run on out past
+// SHORE.OUT: 1 each, and so are the cells on the shore beside them (there the map's own outline is where the water ends)
+export function spillOf(C, near, low) {
+  const { w, h, cover } = C, out = new Uint8Array(w * h), Q = []; let any = false;
+  for (let k = 0; k < out.length; k++) if (!cover[k] && near[k] > SHORE.OUT - 1 && near[k] <= SHORE.OUT && low(k % w, Math.floor(k / w))) { out[k] = 1; Q.push(k); any = true; }
+  const by = (k, f) => { const i = k % w, j = (k - i) / w; for (let b = Math.max(0, j - 1); b <= Math.min(h - 1, j + 1); b++) for (let a = Math.max(0, i - 1); a <= Math.min(w - 1, i + 1); a++) f(b * w + a, a, b); };
+  while (Q.length) by(Q.pop(), (n, a, b) => { if (!out[n] && !cover[n] && near[n] <= SHORE.OUT && low(a, b)) { out[n] = 1; Q.push(n); } });
+  if (any) for (let k = 0; k < out.length; k++) if (out[k] === 1) by(k, (n) => { if (cover[n] && cover[n] < 9 && !out[n]) out[n] = 2; });
+  return out;
+}
+
 // The shallows: the height cells round (x, z) where a lake's water meets the ground, as triangles at the water's height, cut
 // off where the land comes out of it (so the water ends there, not along the map's outline). Two numbers a corner: how deep it is
 // there (m), and how fast the bottom falls round there (m a m). The ground is drawn from the same corners (src/grid.js), so both are right
@@ -116,8 +127,10 @@ export function shoreCells(lakes, terrain, x, z, lift, R = SHORE.R) {
     const at = (i, j) => { const k = j * W + i; if (D[k] !== D[k]) { const h = terrain.atPx(C.x0 + i, C.y0 + j); D[k] = h == null ? -99 : y - h; } return D[k]; };
     // (a corner's own, not a triangle's, so what goes by it has no seams)
     const rim = (i, j) => at(Math.min(C.w, Math.max(0, i)), Math.min(C.h, Math.max(0, j))), fall = (i, j) => Math.hypot(rim(i + 1, j) - rim(i - 1, j), rim(i, j + 1) - rim(i, j - 1)) / (2 * m);
+    // Land past the shore that is lower than the water and falls on away from it stays dry: only what the land holds in is water
+    const spill = spillOf(C, near, (i, j) => Math.max(at(i, j), at(i + 1, j), at(i, j + 1), at(i + 1, j + 1)) > 0);
     for (let j = 0; j < C.h; j++) for (let i = 0; i < C.w; i++) {
-      if (near[j * C.w + i] > SHORE.OUT) continue;
+      if (near[j * C.w + i] > SHORE.OUT || spill[j * C.w + i]) continue;
       const a = at(i, j), b = at(i + 1, j), c = at(i, j + 1), d = at(i + 1, j + 1); if (Math.max(a, b, c, d) <= -SHORE.DAMP || Math.min(a, b, c, d) >= SHORE.DEEP) continue;
       const fa = fall(i, j), fb = fall(i + 1, j), fc = fall(i, j + 1), fd = fall(i + 1, j + 1), x0 = xs(C.x0 + i), x1 = xs(C.x0 + i + 1), z0 = zs(C.y0 + j), z1 = zs(C.y0 + j + 1);
       for (const T of [[[x0, z0, a, fa], [x0, z1, c, fc], [x1, z0, b, fb]], [[x1, z0, b, fb], [x0, z1, c, fc], [x1, z1, d, fd]]]) {
