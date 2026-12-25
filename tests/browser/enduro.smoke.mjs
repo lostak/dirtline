@@ -75,7 +75,8 @@ async function together() {
     const T = await Promise.all(both.map((p) => p.evaluate(() => window.__dirtline.stages.table().map((r) => [r.id, r.total, r.place])))); assert.deepEqual(T[0], T[1]); assert.ok(T[0].length >= 5);
     assert.equal(await B.page.evaluate(() => document.getElementById('resNext').disabled), true, 'only the caller goes on');
     // everybody is down: the next stage comes by itself a little later
-    if (!i) for (const p of both) await p.evaluate(() => { const t = Date.now(), t0 = performance.now(); Date.now = () => t + (performance.now() - t0) * 4; });
+    // (time goes four times as fast, by one clock for both: two that differ by more than CLOCK_TRUST would drop the gate by the time left instead)
+    if (!i) { const from = await A.page.evaluate(() => [Date.now(), performance.timeOrigin + performance.now()]); for (const p of both) await p.evaluate(([t, t0]) => { Date.now = () => t + (performance.timeOrigin + performance.now() - t0) * 4; }, from); }
   }
   await A.page.evaluate(() => window.__dirtline.stages.quit()); console.log('together: two stages, the same table on both'); await A.ctx.close();
 }
