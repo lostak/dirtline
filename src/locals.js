@@ -121,9 +121,9 @@ export class Locals {
     o.step(Math.min(dt, 0.05), (x, z) => world.height(x, z), you);
     const shows = seen(o.x, o.y + 1, o.z);
     // they greet you when you come by, once, and answer a wave of yours
-    if (d < GESTURE.HELLO && shows && !o.air && (!o.hello || (you.waves && !o.back))) { if (you.waves) o.back = true; o.hello = true; this.fig.spin.sign.start(you.waves ? 'wave' : 'hi', (you.x - o.x) * Math.cos(o.yaw) - (you.z - o.z) * Math.sin(o.yaw) >= 0 ? 1 : -1); }
+    if (d < (you.waves ? GESTURE.HAIL : GESTURE.HELLO) && shows && !o.air && (!o.hello || (you.waves && this.fig.spin.sign.kind !== 'slap' && o.back !== you.waves))) { o.back = you.waves; o.hello = true; this.fig.spin.sign.start(you.waves || 'hi', (you.x - o.x) * Math.cos(o.yaw) - (you.z - o.z) * Math.sin(o.yaw) >= 0 ? 1 : -1); }
     if (!alone || d > L.GONE || (!shows && (o.done || d > L.LOST && (you.s == null || you.s > o.s)))) { this.clear(); this.wait = between(L.AGAIN, Math.random()); return null; }
     const near = Math.hypot(o.x - eye.x, o.z - eye.z) <= L.NEAR + (this.model && this.model.visible ? 2 : -2), far = this.fig.draw(o, world, dt, shows, near, d);
-    return { x: o.x, y: o.y, z: o.z, d, speed: o.v, yaw: o.yaw, air: o.air, seat: this.fig.spin.seat, model: near ? this.model : null, far };
+    return { x: o.x, y: o.y, z: o.z, d, speed: o.v, yaw: o.yaw, air: o.air, seat: this.fig.spin.seat, sign: this.fig.spin.sign, id: 'local', model: near ? this.model : null, far };
   }
 }

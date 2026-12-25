@@ -7,6 +7,7 @@ export const GESTURE = {
   HALF: 0.185, LEAN: 0.22,      // m from the middle of a rider to a shoulder; how far they lean over to reach a hand
   LAST: { hi: 1.1, wave: 1.7, five: 4, slap: 0.75, shaka: 1.8, fist: 1.5, point: 1.7, stop: 2 },   // s
   NEAR: 2.2, REST: 5,           // m between two riders whose hands meet; s before the same two do it again
+  HAIL: 40,                     // m: you can wave to somebody met on the trail from so far
   HELLO: 15,                    // m: somebody on the trail greets you so near
 };
 const G = GESTURE, smooth = (t) => { const q = Math.min(1, Math.max(0, t)); return q * q * (3 - 2 * q); };

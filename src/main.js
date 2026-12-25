@@ -351,7 +351,9 @@ function padActions(gp) {
     const off = () => { touch[key] = false; el.classList.remove('on'); };
     el.addEventListener('pointerdown', on); el.addEventListener('pointerup', off); el.addEventListener('pointercancel', off); el.addEventListener('pointerleave', off);
   };
-  hold($('bHop'), 'hop'); hold($('bTrick'), 'trick'); for (const n of ['pointerdown', 'pointerup', 'pointercancel', 'pointerleave']) $('bTrick').addEventListener(n, () => { $('padLow').textContent = touch.trick ? 'MANUAL' : 'BRAKE'; });   // (with PUMP held, pulling back is a manual) hold($('bBrake'), 'brake'); hold($('bTuck'), 'tuck');
+  hold($('bHop'), 'hop'); hold($('bTrick'), 'trick'); hold($('bBrake'), 'brake'); hold($('bTuck'), 'tuck');
+  // with PUMP held, pulling the pad back is a manual
+  for (const n of ['pointerdown', 'pointerup', 'pointercancel', 'pointerleave']) $('bTrick').addEventListener(n, () => { $('padLow').textContent = touch.trick ? 'MANUAL' : 'BRAKE'; });
   // on a lift, a drag on the view looks round (src/lifts.js LookRound)
   let at = null; const drop = (e) => { if (at && e.pointerId === at.id) { at = null; liftLook.held = false; } };
   $('c').addEventListener('pointerdown', (e) => { if (at || !ride || !(ride.lift || (together.watch && together.liftView)) || replay) return; at = { id: e.pointerId, x: e.clientX, y: e.clientY }; liftLook.held = true; });
@@ -1654,7 +1656,7 @@ function frameBody(now, ms, dt) {
   if (replay) aloft.set('replay', replay.f.y - world.height(replay.f.x, replay.f.z) > 0.35 ? (aloft.get('replay') || 0) + dt : 0);
   // somebody else on the trail, when you ride alone
   const run = ride && ride.run, alone = !replay && !field.on && !together.local.some((r) => r.d < 400) && !(run && run.rival) && !(run && run.state === 'running' && run.ghostData), cam = S.camera.position;
-  passer = locals.update(dt, world, ride && ride.listed, { x: bike.p.x, z: bike.p.z, speed: bike.speed, lift: !!(ride && ride.lift), waves: together.sign.kind === 'wave' || together.sign.kind === 'five' }, alone, inPicture, cam);
+  passer = locals.update(dt, world, ride && ride.listed, { x: bike.p.x, z: bike.p.z, speed: bike.speed, lift: !!(ride && ride.lift), waves: together.sign.kind === 'wave' || together.sign.kind === 'five' ? together.sign.kind : null }, alone, inPicture, cam);
   if (passer && passer.d < 60) { const e = S.camera.matrixWorld.elements, dx = passer.x - cam.x, dz = passer.z - cam.z, d = Math.hypot(dx, dz) || 1; passerHeard = [{ id: 'local', d: Math.max(1, d - 4), pan: (dx * e[0] + dz * e[2]) / d, speed: passer.speed, air: passer.air > 0 }]; } else passerHeard = [];
   passers = passer ? [passer] : []; if (field.on) raceFrame(dt, now, at, still);
   if (stages.on && now - stageT > 250) { stageT = now; stages.tick(!$('result').classList.contains('hide'), !!ride.run && ride.run.state !== 'done'); }
@@ -1794,7 +1796,7 @@ function riderFrame(dt, now, still = false) {
   ride.legs ||= new Legs(); if (!still) ride.crank = ride.legs.step(dt, { pedal: inp.pedal > 0, speed: bike.speed, sprint: inp.sprint, lean: bike.lean, grounded: bike.grounded, crashed: bike.crashed > 0 });
   if (!still) riderPose(bike, dt); if (!still) airborne.step(dt, !bike.grounded && !bike.crashed, drawPitch(bike), bike.lean);
   ride.foot ||= new FootDown(); if (ride.lift) ride.foot = new FootDown(); else if (!still) ride.foot.step(dt, { speed: bike.speed, pedal: inp.pedal > 0, grounded: bike.grounded, crashed: bike.crashed > 0 }, { x: bike.p.x, y: rider.position.y, z: bike.p.z, yaw: bike.yaw }, (x, z) => world.top(x, z));
-  if (!still) together.hands(dt, bike);
+  if (!still) together.hands(dt, bike, field.on ? null : passer);
   poseRider(rider, { foot: ride.foot, wheel: bike.wheel, crank: ride.crank, crouch: Math.max(bike.charge, bike.grounded ? pose.absorb : 0.25), steer: bike.steer, ...pose, lean: bike.lean, fwdLean: bike.up > 0 ? 0 : inp.lean, wind: bike.speed, air: airborne.k, airRef: airborne.ref, airRoll: airborne.roll, up: bike.up, sign: together.sign.pose });
   drawBalance(!replay && !ride.lift);
   if (tumble) poseFallen(rider, tumble.p, tumble.o, tumble.t, bike.wheel);

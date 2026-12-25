@@ -359,7 +359,7 @@ export class Together {
     };
     // phones: the same words and reactions from a button on the ride itself (a keyboard has 1 to 6)
     $('chatPop').innerHTML = SAYINGS.map((t, i) => `<button data-i="${i}">${esc(t)}</button>`).join('') + `<div>${REACTIONS.map((e) => `<button data-e="${e}" aria-label="React ${e}">${e}</button>`).join('')}</div>`;
-    $('chatBtn').onclick = () => this.openChat($('chatPop').classList.contains('hide'));
+    $('chatBtn').onclick = () => this.beside && !(this.crew && this.crew.peers && this.crew.peers.size) ? this.signal('🙌') : this.openChat($('chatPop').classList.contains('hide'));
     $('chatPop').onclick = (e) => {
       const b = e.target.closest('button'); if (!b || !this.crew) return;
       if (b.dataset.e) this.signal(b.dataset.e); else this.say(Number(b.dataset.i));
@@ -399,16 +399,18 @@ export class Together {
   }
   // a sign to the others: over your head on their screens, and your rider's hand does it
   signal(e) {
-    if (SENT[e]) this.sign.start(SENT[e]); const n = this.crew && this.on ? this.crew.peers.size : 0; if (n) this.crew.react(e);
+    if (SENT[e]) this.sign.start(SENT[e]); const n = this.crew && this.on ? this.crew.peers.size : 0; if (this.crew) this.crew.react(e);
     const near = SENT[e] === 'five' && this.local.find((r) => r.d < 60); this.h.toast(near && near.d > GESTURE.NEAR ? `${e} Roll up beside ${near.name} for a high five` : n ? `You: ${e}` : e, 1500);
   }
   // hands: every rider's gesture goes on, and two of them side by side meet
-  hands(dt, me) {
+  // beside: somebody met on the trail (src/locals.js), who is on this phone only
+  hands(dt, me, beside = null) {
+    const near = !!beside && beside.d < GESTURE.HAIL; if (near !== this.beside) { this.beside = near; this.renderButton(); }
     const you = { gesture: this.sign, x: me.p.x, z: me.p.z, yaw: me.yaw, speed: me.speed }, now = performance.now(); this.sign.step(dt, me.crashed > 0 || !me.grounded || !!me.man);
-    for (const r of this.local) {
-      const m = this.models.get(r.id), g = m && m.userData.spin.sign; if (!g) continue; const h = meet(you, { gesture: g, x: r.x, z: r.z, yaw: r.s.yaw, speed: r.s.speed });
+    for (const r of near ? [...this.local, beside] : this.local) {
+      const s = r.s || r, m = r.s ? this.models.get(r.id) : r.model, g = r.s ? m && m.userData.spin.sign : m && r.sign; if (!g) continue; const h = meet(you, { gesture: g, x: r.x, z: r.z, yaw: s.yaw, speed: s.speed });
       if (!h || now - (this.met.get(r.id) ?? -1e9) < GESTURE.REST * 1000) continue;
-      this.met.set(r.id, now); const up = m.position.y - me.p.y; this.sign.start('slap', h[0], r.d, up); g.start('slap', h[1], r.d, -up); if (this.h.five) this.h.five(r.name);
+      this.met.set(r.id, now); const up = m.position.y - me.p.y; this.sign.start('slap', h[0], r.d, up); g.start('slap', h[1], r.d, -up); if (this.h.five) this.h.five(r.name || 'Up high');
     }
   }
   say(i) {
@@ -453,7 +455,7 @@ export class Together {
     $('bCrew').classList.toggle('hide', !this.on);
     $('crewN').textContent = n ? String(n) : '';
     $('crewN').classList.toggle('hide', !n);
-    $('chatBtn').classList.toggle('hide', !this.on || !n); if (!this.on || !n) this.openChat(false);
+    $('chatBtn').classList.toggle('hide', !(this.on && n) && !this.beside); if (!this.on || !n) this.openChat(false);
     $('bCrew').classList.toggle('crew', !!(this.crew && this.crew.crew));
     const recon = !!(this.crew && this.crew.status === 'reconnecting');
     $('bCrew').classList.toggle('recon', recon);

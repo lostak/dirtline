@@ -83,9 +83,9 @@ test('drawn whole up close and as one light shape further off, never both, nothi
 });
 
 test('somebody you ride up to greets you, once, and waves back when you wave', () => {
-  const run = trail(1.1, 400), w = world(run), [, l] = rig(), up = l.update.bind(l), said = []; let waves = false, one = null, was = null; l.wait = 0; l.update = (dt, ww, runs, you, ...a) => up(dt, ww, runs, { ...you, waves }, ...a);
+  const run = trail(1.1, 400), w = world(run), [, l] = rig(), up = l.update.bind(l), said = []; let waves = null, one = null, was = null; l.wait = 0; l.update = (dt, ww, runs, you, ...a) => up(dt, ww, runs, { ...you, waves }, ...a);
   ride(l, w, run, { secs: 200, v: 10.5 }, (o) => {
-    if (!o) return one ? false : undefined; one ||= l.one; const g = l.fig.spin.sign; if (g.kind && (!was || g.t < was)) said.push([g.kind, o.d]); was = g.kind ? g.t : null; if (said.length === 1 && !g.kind) waves = true;
+    if (!o) return one ? false : undefined; one ||= l.one; const g = l.fig.spin.sign; if (g.kind && (!was || g.t < was)) said.push([g.kind, o.d]); was = g.kind ? g.t : null; if (said.length === 1 && !g.kind) waves = 'wave';
   });
   assert.deepEqual(said.map((x) => x[0]), ['hi', 'wave']); assert.ok(said[0][1] <= GESTURE.HELLO + 0.5 && said[0][1] > 3, `greeted at ${said[0][1].toFixed(1)} m`);
 });

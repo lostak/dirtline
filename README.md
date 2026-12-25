@@ -33,7 +33,7 @@ auto-level in the air can be turned off for full control. Trees are solid.
 
 ## Progress and gear
 
-Lifetime stats (distance, vertical, airtime, top speed, trails, places, tricks), 45 achievements across runs,
+Lifetime stats (distance, vertical, airtime, top speed, trails, places, tricks), 51 achievements across runs,
 trails, vertical, air, tricks, lifts, places, skill and riding together, and rider levels from XP. Achievements and
 levels unlock gear in the **Garage** (B): frames (incl. raw alloy, gold, chrome), jerseys, helmets and rims.
 Saved in this browser; shaped to sync to an account once sign-in lands.
