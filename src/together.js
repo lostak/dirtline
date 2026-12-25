@@ -196,7 +196,7 @@ export class Together {
       if (!tag) { tag = document.createElement('div'); tag.className = 'rtag'; $('tags').appendChild(tag); this.tags.set(r.id, tag); }
       if (tag.dataset.name !== r.name) { tag.dataset.name = r.name; tag.innerHTML = `<b>${esc(r.name)}<small></small></b><i></i>`; }
       if (slow) { const sm = tag.querySelector('small'), far = r.d > FIND.NEAR ? this.h.fmtNear(r.d) : ''; if (sm.textContent !== far) sm.textContent = far; }
-      tag.classList.toggle('away', !!s.away); tag.classList.toggle('talk', this.voice.of(r.id) === 'talking');
+      tag.classList.toggle('away', !!s.away); tag.classList.toggle('talk', this.voice.of(r.id) === 'talking'); tag.classList.toggle('train', !!this.h.inTrain && this.h.inTrain(r.id));
       this.v.set(r.x, s.y + 1, r.z).applyMatrix4(cam.matrixWorldInverse);
       const way = bearing(this.v.x, this.v.z), depth = -this.v.z, ear = this.v.length();   // (heard from the camera: it rides a few metres behind you)
       this.v.set(r.x, s.y + 2.3, r.z).project(cam);

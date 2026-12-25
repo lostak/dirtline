@@ -13,6 +13,7 @@ import { COAT, BAY } from './facade-paint.js';
 import { HouseDress } from './house-dress.js';
 import { houseStyle, placeAt, lot, HUT, HALL } from './house-style.js';
 import { Boards } from './shopfront.js';
+import { streetOf, faces as towards } from './doorway.js';
 
 export const BUILDING = {
   INSIDE: 80, APART: 0.12,   // %: a house this much inside another is the same one; m: else its walls stand this far off the other's
@@ -187,6 +188,8 @@ export function piece(M, S, P, F, { colour, coat, k = 0, floor = 2.8, storeys = 
 // how a wall L metres long is shared out among its windows: { n, k (of them a metre) }
 export function baysOf(L, hut = false) { const [lo, hi] = BUILDING.BAY, w = L - 2 * BUILDING.EDGE; if (w < 1.7) return { n: 0, k: 0 }; const n = hut ? 1 : Math.max(1, Math.round(w / 3.1)); return { n, k: 1 / Math.max(lo, Math.min(hi, w / n)) }; }
 
+// where a built house's door is: { x, z, on the wall, nx, nz: the way it looks } or null
+export function doorOf(b) { if (!b.front || !b.style) return null; const [A, B] = b.front, L = Math.hypot(B[0] - A[0], B[1] - A[1]), w = baysOf(L, b.style.hut); if (!w.n) return null; const u = [(B[0] - A[0]) / L, (B[1] - A[1]) / L], s = L / 2 + (Math.floor((b.style.seed / 251) * w.n) + 0.5 - w.n / 2) / w.k; return { x: A[0] + u[0] * s, z: A[1] + u[1] * s, nx: -u[1], nz: u[0] }; }
 // One building into M: walls from (base - SINK) up to the eaves, then the roof. place: how people build there (src/house-style.js); low: for each
 // corner of its outline how high the ground is there (the door goes where the wall is free of it). Returns the roof kind: 'gable' or 'hip' (one to each wing), 'pyramid' or 'flat'.
 export function buildingMesh(b, base, M, place = placeAt(50, -120), low = null) {
@@ -197,8 +200,8 @@ export function buildingMesh(b, base, M, place = placeAt(50, -120), low = null) 
   const clear = G ? Math.max(...G) - base + 2.3 : 0, first = styleOf(place, b, area, b.h), pitched = !first.flat && !b.deck && area <= BUILDING.PITCHED_MAX_AREA && b.h <= place.tall, rise = pitched && wings ? Math.max(...wings.map((w) => w.hw)) * first.pitch : 0;
   const h = Math.max(b.known ? Math.max(b.h - rise * 0.8, b.h * 0.6, 2.4) : b.h, clear), S = styleOf(place, b, area, h), top = base + h, bot = base - BUILDING.SINK;
   const kind = pitched && wings ? (S.gable ? 'gable' : 'hip') : pitched && area <= BUILDING.HIP_MAX_AREA && convex(r) ? 'pyramid' : 'flat', wtop = kind === 'flat' ? top + (S.hut ? 0.1 : BUILDING.PARAPET) : top;
-  // the door: in a wall wide enough, the freest of the ground, then the longest
-  const len = r.map((p, i) => Math.hypot(r[(i + 1) % n][0] - p[0], r[(i + 1) % n][1] - p[1])); let front = -1, best = Infinity; for (let i = 0; i < n; i++) { if (len[i] < 2.4) continue; const v = (G ? (G[i] + G[(i + 1) % n]) / 2 - base : 0) * 3 - Math.min(len[i], 12) * 0.25; if (v < best) { best = v; front = i; } }
+  // the door: in a wall wide enough, the freest of the ground, towards the house's road, then the longest
+  const len = r.map((p, i) => Math.hypot(r[(i + 1) % n][0] - p[0], r[(i + 1) % n][1] - p[1])); let front = -1, best = Infinity; for (let i = 0; i < n; i++) { if (len[i] < 2.4) continue; const up = G ? (G[i] + G[(i + 1) % n]) / 2 - base : 0, v = up * 3 - Math.min(len[i], 12) * 0.25 - towards(b.street, r[i], r[(i + 1) % n], up); if (v < best) { best = v; front = i; } }
   if (b.trades) front = b.wall; const shops = new Map(); for (const t of b.trades || []) if (t.kind !== 'inn') shops.set(t.i, t.kind === 'food' && shops.get(t.i) !== BAY.SHOP ? BAY.CAFE : BAY.SHOP);   // (its guests come in where its name is)
   for (let i = 0; i < n; i++) {
     const [ax, az] = r[i], [bx, bz] = r[(i + 1) % n], L = len[i], hl = L / 2; if (L < 0.01) continue; const w = baysOf(L, S.hut), at = i === front && w.n ? Math.floor((S.seed / 251) * w.n) : 255;
@@ -375,7 +378,7 @@ export class Buildings {
       const c = this.queue[0];
       const w = c.work ||= { i: 0, M: mesh(), pending: 0, built: 0 };
       while (w.i < c.bs.length) {
-        const b = c.bs[w.i++];
+        const b = c.bs[w.i++], near = this.roads && this.roads(); if (near) b.street = streetOf(b, near);
         let base = Infinity; const low = [];
         for (const [x, z] of b.outer) { const h = ground(x, z); if (h == null) { base = null; break; } low.push(h); if (h < base) base = h; }
         if (base == null) { w.pending++; b.roofY = b.top = b.base = undefined; }

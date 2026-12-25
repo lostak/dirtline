@@ -115,8 +115,9 @@ test('planning two real parks gives the same berms, jumps, rocks, roots, samples
   // copies from that day: data/spots is re-baked weekly, and new map data is not a planning change
   // (Dec 22: new fingerprints for bent, branching roots, then for thinner ones that go only partway; berms, jumps, samples and tread were checked to be the same as before.
   // Dec 24: roots bend less and wander more; the same check. A side root that lands on a jump is left out with its random draws, so a few items after it move.
-  // Dec 25: the trails run in curves (src/bends.js, tests/bends.accuracy.test.js); the planning itself is as it was, on those lines)
-  const want = { whistler: 'd69c3a2070d0723a16ec010024587370d8791ab9', bigsky: '829458f3ec99845bf84aba43e6a983ea25fb6bce' };
+  // Dec 25: the trails run in curves (src/bends.js, tests/bends.accuracy.test.js); the planning itself is as it was, on those lines;
+  // then without what stands in another trail's way, tests/flow.accuracy.test.js)
+  const want = { whistler: 'aaaf9d2339b52f982abcc6308ed272077209fc34', bigsky: 'dc4975b9a1710a84cb24ffd0894127b0a4aa6d82' };
   const r6 = (v) => (typeof v === 'number' ? Math.round(v * 1e6) / 1e6 : v);
   const flat = (f) => Object.fromEntries(Object.entries(f).map(([k, v]) => [k, r6(v)]));
   for (const spot of Object.keys(want)) {

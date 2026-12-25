@@ -121,6 +121,6 @@ export class Locals {
     const shows = seen(o.x, o.y + 1, o.z);
     if (!alone || d > L.GONE || (!shows && (o.done || d > L.LOST && (you.s == null || you.s > o.s)))) { this.clear(); this.wait = between(L.AGAIN, Math.random()); return null; }
     const near = Math.hypot(o.x - eye.x, o.z - eye.z) <= L.NEAR + (this.model && this.model.visible ? 2 : -2), far = this.fig.draw(o, world, dt, shows, near, d);
-    return { x: o.x, y: o.y, z: o.z, d, speed: o.v, air: o.air, seat: this.fig.spin.seat, model: near ? this.model : null, far };
+    return { x: o.x, y: o.y, z: o.z, d, speed: o.v, yaw: o.yaw, air: o.air, seat: this.fig.spin.seat, model: near ? this.model : null, far };
   }
 }

@@ -24,7 +24,7 @@ import { creekMaterial } from './creek.js';
 import { BASIN, digTile } from './basin.js';
 import { SLAB, SLAB_U, SLAB_HUE, SLAB_PARS, SLAB_MAP, SLAB_TRAIL, setSlabs, slabsAt, slabAt, bedrock } from './slab.js';
 import { Water, WATER, waterFromTile, tilesAround as waterTiles, SEA_GLSL } from './water.js';
-import { Buildings, buildingsFromTile, growFacades, untangle } from './buildings.js';
+import { Buildings, buildingsFromTile, growFacades, untangle, doorOf } from './buildings.js';
 import { placeAt } from './house-style.js';
 import { Street } from './street.js';
 import { tradesFromTile, placeTrades, windOf } from './trades.js';
@@ -60,7 +60,7 @@ import { Signs } from './signs.js';
 import { WAY_LAY, WAY_TOP, WAY_JUMP, WAY_OPEN, WAY_DUST, woodsRound, stony } from './treadface.js';
 import { LADDER, woodJump, planked, dropOf, sunkAt, onPlanks } from './woodjump.js';
 import { logGeometry } from './deadwood.js';
-import { TrailIndex, FeatureIndex, TreadIndex, TREAD, planFeatures, featureHeight, featureProfile, belowLip, DIFF, UNRATED, pointAt } from './trails.js';
+import { TrailIndex, FeatureIndex, TreadIndex, TREAD, planFeatures, featureHeight, featureProfile, belowLip, DIFF, UNRATED, pointAt, blocking } from './trails.js';
 
 // riding on a road: asphalt grips and rolls best and is smooth; gravel roads in between trail and asphalt
 export const roadSurface = (r, n) => ({ onTrail: false, road: r.cls, paved: !!r.paved, grip: r.paved ? 1.12 : 0.98, roll: r.paved ? 0.008 : 0.016, rough: r.paved ? 0.02 : 0.3, dir: n ? n.dir : null, dist: n ? n.dist : 99, cx: n && n.x, cz: n && n.z, trail: n && n.trail });
@@ -244,6 +244,7 @@ export function areaSteps(area) {
     },
     () => { P.index = new TrailIndex(trails); },
     () => { P.featureList = planFeatures(trails); P.features = new FeatureIndex(P.featureList); },
+    () => { const bad = blocking(trails, P.features); if (bad.size) P.features = new FeatureIndex(P.featureList = P.featureList.filter((f) => !bad.has(f))); },
     () => { P.detail = new DetailIndex(planDetail(trails, (x, z) => P.features.height(x, z) > 0.02)); },
     () => { P.tread = new TreadIndex(trails); area.prepared = P; },
   ];
@@ -601,6 +602,9 @@ export class World {
       region: frame ? placeAt(frame.lat0, frame.lon0).name : 'west', roads: () => this.roads.index, town: (x, z) => this.pave.town(x, z), ground: (x, z) => (this.terrain.has(x, z) ? this.terrain.ground(x, z) : null),
       free: (x, z) => { if (Math.hypot(x, z) < 12 || this.roads.index.at(x, z, 0.8) || this.buildings.inside(x, z) || this.nearLift(x, z, 5) || this.tableNear(x, z, 1.5) || this.water.wet(x, z) || this.water.creeks.near(x, z, 0.8)) return false; const n = this.index.nearest(x, z, 9, (t) => t.kind !== 'run'); return !(n && n.dist < n.trail.width / 2 + 2.2); },
     });
+    // (a path to a door may pass closer to things than a hedge)
+    Object.assign(this.gardens.o, { door: doorOf, way: (x, z) => { if (Math.hypot(x, z) < 6 || this.roads.index.at(x, z, 0.05) || this.buildings.inside(x, z) || this.nearLift(x, z, 2) || this.tableNear(x, z, 0.4) || this.water.wet(x, z) || this.water.creeks.near(x, z, 0.4)) return false; const n = this.index.nearest(x, z, 6, (t) => t.kind !== 'run'); return !(n && n.dist < n.trail.width / 2 + 0.8); } });
+    this.buildings.roads = () => { const I = this.roads.index; return I && ((x, z, r) => I.near(x, z, r)); };
     this.buildings.dress.extra = (b, M, piece) => this.gardens.build(b, M, piece);
     this.eaves = new Eaves(this.root, (b) => this.buildings.dress.has(b));   // snow, icicles, lights and smoke on the houses, in winter
     this.bases = new Bases(this.root, {
@@ -648,7 +652,7 @@ export class World {
   roomAt(x, z) { const n = this.index.nearest(x, z, 6, (t) => t.kind !== 'run'); return n ? Math.min(5, n.dist - n.trail.width / 2) : 5; }
   // on a lake, pond or river (OSM water)
   yardAt(x, z) { const r = this.roads.at(x, z); return !!r && !!r.yard; }
-  wet(x, z) { return this.water.wet(x, z) || this.water.drowned(x, z, this.terrain.ground(x, z)) || this.water.creeks.near(x, z, 0.3) || this.buildings.inside(x, z) || this.roads.on(x, z, 0.5) || this.pave.at(x, z) > 0; }
+  wet(x, z) { return this.water.wet(x, z) || this.water.drowned(x, z, this.terrain.ground(x, z)) || this.water.creeks.near(x, z, 0.3) || this.buildings.inside(x, z) || this.roads.on(x, z, 0.5) || this.pave.at(x, z) > 0 || this.gardens.on(x, z); }
   // spruce or pine: one kind of conifer a park, by the height at its start (or in the middle of tile t, whose photo came
   // first), settled before a tree is planted
   chooseConifer(t) {
