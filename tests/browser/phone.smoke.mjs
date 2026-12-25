@@ -12,6 +12,7 @@
 //    Every panel fits inside the safe area (long content scrolls) and closes by tap; the touch
 //    controls show while riding and cover neither the HUD buttons nor the HUD; every desktop hotkey has
 //    a touch way (or is in ALLOW below, with the reason). No page errors.
+//    Nothing written anywhere in the page, shown or waiting in a closed panel, names a key or a mouse.
 // Run: npm run test:browser
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -19,6 +20,7 @@ import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import zlib from 'node:zlib';
+import { offPhone, phoneLines } from '../devicewords.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const require = createRequire(import.meta.url);
@@ -179,7 +181,7 @@ async function boot(browser, view, url, errors) {
 const riding = (page) => page.waitForFunction(() => window.__dirtline.bike && !document.getElementById('hud').classList.contains('hide'), null, { timeout: 60000 });
 
 const sig = (page) => page.evaluate(() => window.__sig());
-const effect = (a, b) => ({ mode: b.mode, replay: b.replay, panel: b.panel, cam: b.cam !== a.cam, map: b.map, result: b.result, tab: b.tab, popup: b.popup, toast: b.toast, pick: b.pick !== a.pick ? b.pick : '' });
+const effect = (a, b) => ({ mode: b.mode, replay: b.replay, panel: b.panel, cam: b.cam !== a.cam, map: b.map, result: b.result, tab: b.tab, popup: b.popup, toast: b.toast, pick: b.pick === a.pick ? '' : /^Pick a featured park/.test(b.pick) ? 'its own line' : b.pick });
 
 // visible controls under a root, each with a selector that finds it again
 const controlsOf = (page, root) => page.evaluate((root) => {
@@ -215,7 +217,7 @@ async function act(page, sel, how, wait = 350) {
   await page.evaluate(() => window.__reset());
   const a = await sig(page);
   await press(page, sel, how);
-  await page.waitForTimeout(wait);
+  await page.waitForTimeout(wait); if (how === 'tap') await words(page, 'phone', sel);
   return effect(a, await sig(page));
 }
 
@@ -227,12 +229,21 @@ const gap = (view, what, why) => gaps.push(`${view}: ${what}: ${why}`);
 const ok = (cond, view, what, why) => { checks++; if (!cond) gap(view, what, why); return cond; };
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
+// no line in the page names a key or a mouse (tests/devicewords.mjs). Keys on buttons are there for a keyboard, and not drawn here.
+const read = new Set();
+async function words(page, view, at) {
+  if (view === 'desktop') return;
+  const l = await page.evaluate(phoneLines, '.btn kbd,#pickHint a');
+  for (const x of l) if (!read.has(x.text)) { read.add(x.text); checks++; const b = offPhone(x.text); if (b) gap(view, `${x.at} (${at})`, `says "${b}" on a phone: ${x.text.slice(0, 140)}`); }
+  const keys = await page.evaluate(() => [...document.querySelectorAll('.btn kbd')].filter((e) => window.__shown(e)).map((e) => window.__name(e.parentElement))); ok(!keys.length, view, at, `a key is drawn on ${keys}`);
+}
+
 // every control under `root` reachable
 async function reach(page, view, root, what = root) {
   const list = await controlsOf(page, root);
   const bad = await page.evaluate((root) => [...document.querySelectorAll(`${root} button, ${root} input, ${root} select, ${root} textarea, ${root} a[href]`)]
     .filter((e) => window.__shown(e)).map((e) => [window.__name(e), window.__probe(e)]).filter(([, b]) => b.length), root);
-  checks += list.length;
+  checks += list.length; await words(page, view, what);
   for (const [n, b] of bad) gap(view, `${what} ${n}`, b.join('; '));
   return list;
 }
@@ -558,6 +569,7 @@ try {
     await page.evaluate(() => document.getElementById('loading').classList.add('hide'));
     await ctx.close();
   }
+  ok(read.size > 200, 'phone', 'words', `read only ${read.size} lines`);
   for (const e of errors) gap('page', 'error', e);
 } finally {
   await browser.close();
@@ -567,4 +579,4 @@ if (gaps.length) {
   console.error(`phone parity: ${gaps.length} gap(s)\n  ` + gaps.join('\n  '));
   process.exit(1);
 }
-console.log(`phone parity ok: ${checks} checks at 1280x800, 412x923 and 923x412`);
+console.log(`phone parity ok: ${checks} checks at 1280x800, 412x923 and 923x412, ${read.size} lines read`);

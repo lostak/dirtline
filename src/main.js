@@ -13,6 +13,7 @@ import { bakedList, creditsAt } from './baked.js';
 import { loadAreaFromTiles } from './osmtiles.js';
 import { Board, riderName, NAME_RE, LEADERBOARDS_LIVE, packGhost, unpackGhost } from './online.js';
 import { route, submitFor, allowMenu } from './keys.js';
+import { say as saidHere, tip, TIPS, dress as sayPage, helpHTML } from './controls.js';
 import { TrailMap } from './trailmap.js';
 import { landing } from './hop.js';
 import { World, QUALITY, areaSteps, warmGround } from './world.js';
@@ -121,6 +122,10 @@ async function fetchJson(url, ms) { const c = new AbortController(); const t = s
 const FREE_R = 6500;       // free-ride limit
 const isTouch = matchMedia('(pointer:coarse)').matches || 'ontouchstart' in window;
 document.body.classList.toggle('touch', isTouch);
+// every tip, title and help line the way this device works (src/controls.js)
+const tell = (id) => saidHere(id, isTouch);
+const showHelp = (pad = !isTouch) => { $('keyRows').innerHTML = helpHTML(isTouch, pad); };
+sayPage(document, isTouch); showHelp();
 keepTaps(document);   // a tap right after a drag, or with the other thumb while you steer, still presses the button
 
 // ---------- settings ----------
@@ -207,8 +212,8 @@ loader.parallel = isTouch ? 4 : 6;
 const sound = new Sound().bindPage();
 // game controllers: polled every frame; rumble and phone buzz on landings, crashes and bottom-outs
 const pad = new Pad();
-addEventListener('gamepadconnected', () => { toast('Controller connected', 1800); sound.wake(soundWanted()); });
-addEventListener('gamepaddisconnected', () => { if (!pad.current()) toast('Controller disconnected', 1800); });
+addEventListener('gamepadconnected', () => { toast('Controller connected', 1800); showHelp(true); sound.wake(soundWanted()); });
+addEventListener('gamepaddisconnected', () => { if (!pad.current()) { toast('Controller disconnected', 1800); showHelp(); } });
 function feel(ev) {
   sound.event(ev);
   if (settings.rumble !== '1') return;
@@ -392,7 +397,7 @@ function showPicker() {
     // MapLibre (~280 KB gzipped) is only for this globe: a ride link never loads it (index.html starts it
     // early for the picker)
     globeP ||= mapLibre().then(() => {
-      if (!globe) globe = new Globe($('map'), { portal: PORTAL, onRide: (p) => startRide(p), onStatus: toastPick, onList: (l) => { inView = l; if (tab === 'nearby') renderList(); } });
+      if (!globe) globe = new Globe($('map'), { portal: PORTAL, north: tell('mapNorth'), onRide: (p) => startRide(p), onStatus: toastPick, onList: (l) => { inView = l; if (tab === 'nearby') renderList(); } });
     });
   } else globe.resize();
 }
@@ -454,28 +459,16 @@ $('nearMe').addEventListener('click', () => {
     const { latitude: lat, longitude: lon } = pos.coords;
     results = globe.nearest(lat, lon);
     const rt = document.querySelector('[data-tab="results"]'); rt.textContent = 'Near you'; rt.classList.remove('hide'); rt.click();
-    if (!results.length) $('list').innerHTML = '<p class="muted" style="padding:12px">No mapped bike parks within 400 km. Zoom in anywhere near you and click the map to ride the trails there.</p>';
+    if (!results.length) $('list').innerHTML = `<p class="muted" style="padding:12px">${tell('nearNone')}</p>`;
     globe.fly(lat, lon, results.length ? 8 : 11);
   }, () => { toastPick('Could not get your location. Search for a town instead.'); renderList(); }, { timeout: 12000, maximumAge: 600000 });
 });
 let pickToastT = 0;
-function toastPick(t) { const h = $('pickHint'); h.textContent = t; h.classList.remove('hide'); h.classList.add('on'); clearTimeout(pickToastT); pickToastT = setTimeout(() => { h.classList.remove('on'); h.textContent = 'Pick a featured park, any ski area pin, or zoom in anywhere and click to ride the trails there.'; }, 4000); }
+function toastPick(t) { const h = $('pickHint'); h.textContent = t; h.classList.remove('hide'); h.classList.add('on'); clearTimeout(pickToastT); pickToastT = setTimeout(() => { h.classList.remove('on'); h.textContent = tell('pick'); }, 4000); }
 renderList();
 
 // ---------- a ride ----------
 let ride = null, bike = null, rider = null, ghostModel = null, world = null;
-const TIPS = [
-  'Pump the suspension: hold Space as you roll up a jump lip and let go at the top for extra pop.',
-  'Match the landing: in the air, W tips the nose down and S lifts it.',
-  'Bike trails carry more speed than grass. Stay on the dirt.',
-  'Ride a lift with E when you are at the bottom station.',
-  'Whip with J in the air, but straighten out before you touch down.',
-  'Tap J in the air for a barspin, with A or D held for a tailwhip. All the tricks are in the Rider panel.',
-  'Manual: hold J (PUMP) and pull back to lift the front wheel, then keep it balanced. Jumps and manuals in one go count for more.',
-  'Brake hard with the bars turned to slide the rear round a tight corner.',
-  'Pump for free speed: hold J (PUMP) as you drop into a dip or a berm, let go as the ground rises. Berms hold far more speed than flat turns.',
-  'Trees hurt. Shortcuts through the forest end in the dirt.',
-];
 
 const grime = newGrime();   // the dirt on you and your bike (src/grime.js)
 let starts = 0;
@@ -495,7 +488,7 @@ async function startRide(p) {
   $('rail').classList.add('hide'); $('pickHint').classList.add('hide');
   $('loading').classList.remove('hide'); $('rideNow').classList.add('hide');
   $('loadName').textContent = p.name; $('loadSub').textContent = p.place || '';
-  $('loadTip').textContent = TIPS[Math.floor(Math.random() * TIPS.length)];
+  $('loadTip').textContent = tip(Math.floor(Math.random() * TIPS.length), isTouch);
   const stage = (t, f) => { $('loadStage').textContent = t; if (f != null) $('loadBar').style.width = `${Math.round(f * 100)}%`; };
   stage('Laying out the mountain', 0.05);
   history.replaceState(null, '', `?at=${p.lat.toFixed(5)},${p.lon.toFixed(5)}&n=${encodeURIComponent(p.name)}${p.id ? `&s=${p.id}` : ''}${p.trail ? `&t=${encodeURIComponent(p.trail)}` : ''}${crewCode(p) ? `&crew=${crewCode(p)}` : ''}${p.daily ? `&d=${p.daily}` : ''}`);
@@ -852,8 +845,8 @@ function hopTo(x, z, yaw = 0, find = null) {
   put({ x, z, yaw });
   waitForGround(() => {
     const at = find ? find() : { x, z, yaw };
-    if (at) { put(at); if (ran) toast(isTouch ? 'Run off. Start it again from Trails.' : 'Run off. Press R to start it again.', 3000); return; }
-    put(from); waitForGround(() => { put(from); toast('No room to stand there. Tap somewhere more open.', 3000); });
+    if (at) { put(at); if (ran) toast(tell('runOff'), 3000); return; }
+    put(from); waitForGround(() => { put(from); toast(tell('noRoom'), 3000); });
   }, 'Loading the ground…');
 }
 // a tap on the trail map: the nearest place there you can stand on
@@ -955,7 +948,7 @@ function finishRun(res) {
     ride.lastGroup = grp ? routeKey(run.route) : null;
     showBoard(run);
     sound.chime(beat !== false);
-  } else { pop('Off course', 'The run timer stopped. Press R to try again.', 'bad'); sound.chime(false); }
+  } else { pop('Off course', tell('offCourse'), 'bad'); sound.chime(false); }
   if (run.race) ride.raceOut = FIELD.LINGER;
   setTimeout(() => { if (ride && ride.run === run) { ride.run = null; $('runBox').classList.add('hide'); ghostModel.visible = false; } }, 3500);
 }
@@ -1145,7 +1138,7 @@ function liftStep(dt) {
     placeBike(world, bike, x, z, Math.hypot(n.x, n.z) > 0.05 ? Math.atan2(n.x, n.z) + Math.PI : Math.atan2(-dx, -dz));
     ride.lift = null; world.liftLines.leave(); camInit = true; ride.prevY = null; recorder.cut(true);
     award(progress.lift());
-    toast('Top of the lift. Press T for the trails from here.', 3500);
+    toast(tell('liftTop'), 3500);
     return;
   }
   bike.v = { x: 0, y: 0, z: 0 }; bike.pitch = 0; bike.lean = 0; L.kind = seat && seat.kind;
@@ -2055,6 +2048,7 @@ function currentRoute() {
   return best || (ride.lastRun && ride.lastRun.route) || null;
 }
 const together = new Together({
+  touch: isTouch,
   scene: S.scene, camera: S.camera, colors: COLORS, look: lookOf, settings, freeJerseys: GEAR.jersey.filter((g) => g.free).map((g) => g.id),
   getRide: () => ride, getBike: () => bike, getWorld: () => world,
   toast, fmtNear, fmtTime, routeKey,

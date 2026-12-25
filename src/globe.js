@@ -25,7 +25,7 @@ export async function loadIndex(url) {
 }
 
 export class Globe {
-  constructor(el, { onRide, onStatus, onList, portal = null }) {
+  constructor(el, { onRide, onStatus, onList, portal = null, north = '' }) {
     this.portal = portal; this.onRide = onRide; this.onStatus = onStatus || (() => {}); this.onList = onList || (() => {});
     this.resorts = []; this.networks = [];
     const ml = window.maplibregl;
@@ -52,6 +52,7 @@ export class Globe {
             { id: 'resorts', type: 'circle', source: 'resorts', filter: ['!', ['has', 'point_count']], paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 3, 3.5, 14, 8], 'circle-color': ['case', ['>', ['get', 'bike'], 0], '#ff7a2f', '#ffffff'], 'circle-stroke-color': '#0c1411', 'circle-stroke-width': 1.5 } },
           ],
         },
+        locale: north ? { 'NavigationControl.ResetBearing': north } : {},   // the compass says what it does the way this device works
         center: [-100, 42], zoom: 2.2, pitch: 0, maxPitch: 80, attributionControl: { compact: true },
         pixelRatio: Math.min(devicePixelRatio || 1, 2), fadeDuration: 0,
       });

@@ -4,6 +4,7 @@ import { ACH, GEAR, GEAR_KINDS } from './progress.js';
 import { bikeCards } from './bikes.js';
 import { BOOK } from './tricks.js';
 import { dailyStreak, dayKey } from './daily.js';
+import { say } from './controls.js';
 
 // The record strip at the top of the Garage: daily trail streak and medals held (Dec 18 2026).
 export function garageRecord(p, today = dayKey()) {
@@ -65,7 +66,7 @@ export class Profile {
       el.innerHTML = `<div class="record"><button class="rdaily" data-daily title="Daily calendar and your results"><span class="rgo">Calendar ›</span><small>Daily streak</small><b>${r.current ? '🔥 ' : ''}${esc(r.streak)}</b><small>${esc(r.sub)}</small></button><div aria-label="Medals: ${esc(r.medalText)}"><small>Medals</small><b class="mc"><span class="m3">${r.medals.gold}</span><span class="m2">${r.medals.silver}</span><span class="m1">${r.medals.bronze}</span></b><small>${esc(r.medalSub)}</small></div></div><div class="sec">Bike</div>${bikeCards(this.h.settings.bike)}` + Object.entries(GEAR).map(([kind, list]) => `<div class="sec">${GEAR_KINDS[kind]}</div><div class="swatches">${list.map((g) => {
         const has = p.has(kind, g.id), on = this.h.settings[kind] === g.id;
         return `<button class="sw${on ? ' on' : ''}${has ? '' : ' locked'}" data-gear="${kind}:${g.id}" title="${esc(has ? g.name : `${g.name}: ${p.how(kind, g.id)}`)}"><i style="background:${g.color}${g.metal ? ';background-image:linear-gradient(135deg,rgba(255,255,255,.55),rgba(255,255,255,0) 55%)' : ''}"></i><span>${esc(g.name)}</span>${has ? '' : '<em>🔒</em>'}</button>`;
-      }).join('')}</div>`).join('') + '<p class="muted hint">Locked gear unlocks with achievements and rider levels. Tap a locked one to see how.</p>';
+      }).join('')}</div>`).join('') + `<p class="muted hint">${say('lockedGear', this.h.touch)}</p>`;
     } else {
       const s = p.stats;
       const tiles = [['Distance', this.fmt(s.dist, 'km')], ['Descended', this.fmt(s.vert, 'm')], ['Airtime', this.fmt(s.air, 's')], ['Top speed', this.fmt(s.topSpeed, 'kmh')],

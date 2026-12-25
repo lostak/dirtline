@@ -23,6 +23,7 @@ import { BIKE, gameWords, gameNews, letters } from './bikegame.js';
 import { jamWords, jamNews } from './jam.js';
 import { inOrder } from './field.js';
 import { SPOT, Spots, pointAt, spotWords, makeShaft, tintShaft, dropShaft, shaftWide } from './spot.js';
+import { say, titled } from './controls.js';
 import { FIND, bearing, outOfView, lost, layOut } from './finder.js';
 
 const $ = (id) => document.getElementById(id);
@@ -379,7 +380,7 @@ export class Together {
     $('crewJoin').onclick = () => this.joinCode($('crewCode').value);
     // Enter in the code box presses Join crew (keys.js submitFor), so no separate Enter handler here
     $('crewReact').innerHTML = REACTIONS.map((e) => `<button class="rx" data-e="${e}" aria-label="React ${e}">${e}</button>`).join('');
-    $('crewSay').innerHTML = SAYINGS.map((t, i) => `<button class="sx" data-i="${i}" title="Key ${i + 1}">${esc(t)}</button>`).join('');
+    $('crewSay').innerHTML = SAYINGS.map((t, i) => `<button class="sx" data-i="${i}"${this.h.touch ? '' : ` title="Key ${i + 1}"`}>${esc(t)}</button>`).join('');
     $('crewSay').onclick = (e) => { const b = e.target.closest('.sx'); if (b) this.say(Number(b.dataset.i)); };
     $('crewReact').onclick = (e) => { const b = e.target.closest('.rx'); if (b && this.crew) { this.signal(b.dataset.e); } };
     $('crewList').onclick = (e) => {
@@ -417,7 +418,7 @@ export class Together {
     if (on) this.chatT = setTimeout(() => this.openChat(false), 6000);   // (left open by mistake: out of the way again)
   }
   async startVoice() {
-    try { if (await this.voice.start()) this.h.toast('Voice is on. Tap the microphone to mute.', 2600); } catch (e) { this.h.toast(micError(e), 4500); }
+    try { if (await this.voice.start()) this.h.toast(say('voiceOn', this.h.touch), 2600); } catch (e) { this.h.toast(micError(e), 4500); }
   }
   // the microphone on the HUD (only while voice is on), the button in the Riders panel, and who is talking
   renderVoice() {
@@ -494,7 +495,7 @@ export class Together {
     $('bCrew').classList.toggle('crew', !!(this.crew && this.crew.crew));
     const recon = !!(this.crew && this.crew.status === 'reconnecting');
     $('bCrew').classList.toggle('recon', recon);
-    $('bCrew').title = recon ? 'Riders here (P): reconnecting…' : 'Riders here (P)';
+    $('bCrew').title = titled(recon ? 'Riders here (P): reconnecting…' : 'Riders here (P)', this.h.touch);
   }
   renderPanel() {
     if (!this.crew) { $('crewRoom').textContent = this.on ? 'Connecting…' : 'Online is off in Settings.'; return; }
