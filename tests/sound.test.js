@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { FakeCtx, fakePage, installGlobals } from './fakeaudio.js';
 installGlobals();
-const { Sound, LEASE, hubRate, brakeGain, squealGain, crunchGain, windGain, slapRate, POE, WHEEL_R, BUZZ_HZ, FRIENDS, friendGain, friendTyre, friendHub } = await import('../src/sound.js');
+const { Sound, LEASE, hubRate, brakeGain, squealGain, crunchGain, windGain, slapRate, POE, WHEEL_R, BUZZ_HZ, FRIENDS, friendGain, friendTyre, friendHub, trickSounds } = await import('../src/sound.js');
 
 const bike = (speed = 12, extra = {}) => ({ speed, grounded: true, crashed: false, onTrail: true, skid: 0, ...extra });
 function riding() {
@@ -244,4 +244,14 @@ test('cowbells and bleats (src/wildlife.js): each cow its own bell, short, and t
   assert.equal(notes.size, 5);
   const o = c.oscs.length, len = s.call('bleat', 20, 0, 1); assert.ok(Math.abs(len - CALL.bleat.len) < 1e-9 && c.oscs.length - o === 6, 'it shakes'); assert.ok(callGain('bell', 130) < CALL.bell.vol * 0.2);
   const b = c.oscs.length, bl = s.call('bark', 12, 0, 3); assert.equal(c.oscs.length - b, 3, 'three barks'); assert.ok(bl > CALL.bark.len * 3 && bl < 1.5); const b2 = c.oscs.length; s.call('bark', 12, 0, 1); assert.equal(c.oscs.length - b2, 2, 'or two'); assert.ok(callGain('bark', 60) < CALL.bark.vol * 0.5);
+});
+
+test('a trick sounds when it starts and when it is caught, once each; nothing is caught in a crash', () => {
+  const y = (o) => ({ spin: null, sup: 0, noh: 0, ...o }), bars = { kind: 'bars', t: 0 }, tail = { kind: 'tail', t: 0 }; let now = null; const step = (v) => { const r = trickSounds(now, v); now = r.now; return r.play; };
+  assert.deepEqual(step(y()), []); assert.deepEqual(step(y({ spin: bars })), ['bars']); assert.deepEqual(step(y({ spin: bars })), []); assert.deepEqual(step(y({ spin: tail })), ['caught bars', 'tail']); assert.deepEqual(step(y()), ['caught tail']); assert.deepEqual(step(y()), []);
+  assert.deepEqual(step(y({ sup: 0.2 })), []); assert.deepEqual(step(y({ sup: 0.9 })), ['out']); assert.deepEqual(step(y({ sup: 0.5 })), []); assert.deepEqual(step(y({ sup: 0.1 })), ['back']);
+  step(y({ spin: bars })); assert.deepEqual(step(null), []); assert.deepEqual(step(y()), []);
+  // and it is really played
+  const { s, c } = riding(); const air = bike(12, { grounded: false, sty: y() }); frames(s, c, 0.2, air); const n = c.sources.length; air.sty = y({ spin: bars }); frames(s, c, 0.3, air); assert.equal(c.sources.length, n + 2); air.sty = y(); frames(s, c, 0.1, air); assert.equal(c.sources.length, n + 3);
+  for (const x of c.sources.slice(n)) assert.ok(x.stopped > x.started && x.stopped - x.started < 0.6);
 });

@@ -169,6 +169,14 @@ try {
   await bikeOf(B, () => window.__dirtline.together.crew.bike.s.p.some((r) => r[1] === 1)); assert.deepEqual(await Promise.all([A, B].map((P) => P.page.evaluate(() => [...document.querySelectorAll('#bkRiders span')].map((e) => [e.querySelector('b').textContent, e.querySelectorAll('i.on').length])))), [[['You', 1], ['Bravo', 0]], [['You', 0], ['Alpha', 1]]]);
   await A.page.evaluate(() => document.getElementById('bkQuit').click()); await bikeOf(B, () => document.getElementById('bkText').textContent === 'Game over'); assert.ok(await A.page.evaluate(() => document.getElementById('bikeBox').classList.contains('hide')));
   console.log('a game of B-I-K-E: called, joined, matched, a letter');
+  // a trick jam after it: called from the panel, joined with a tap, both read the same points, and it goes into the winner's numbers
+  await B.page.evaluate(() => document.getElementById('bkQuit').click()); await B.page.waitForTimeout(1700); await A.page.evaluate(() => { const d = window.__dirtline; if (!d.together.h.isOpen('crew')) document.getElementById('bCrew').click(); document.getElementById('crewJam').click(); });
+  await bikeOf(B, () => /calls a trick jam/.test(document.getElementById('bkText').textContent) && !document.getElementById('bkJoin').classList.contains('hide')); await B.page.evaluate(() => document.getElementById('bkJoin').click());
+  await bikeOf(A, () => document.getElementById('bkText').textContent === 'Trick jam: 2 riders are in'); const ends = () => A.page.evaluate(() => { const c = window.__dirtline.together.crew, g = c.bike.game; g.ends = c.clock() - 3000; }); await ends();
+  await bikeOf(B, () => document.getElementById('bkText').textContent === 'Go! Your best 3 tricks count'); await land(A, { flips: 1, flipDir: -1 }); await bikeOf(B, () => / behind Alpha$/.test(document.getElementById('bkText').textContent)); await land(B, { flips: 2, flipDir: -1, bars: 1 });
+  await bikeOf(A, () => / behind Bravo$/.test(document.getElementById('bkText').textContent)); const scores = (P) => P.page.evaluate(() => [...document.querySelectorAll('#bkRiders strong')].map((e) => e.textContent)); assert.deepEqual(await scores(A), await scores(B)); await ends();
+  await bikeOf(B, () => /^You win with /.test(document.getElementById('bkText').textContent)); await bikeOf(A, () => /^Bravo wins with /.test(document.getElementById('bkText').textContent)); assert.deepEqual(await Promise.all([A, B].map((P) => P.page.evaluate(() => window.__dirtline.progress.stats.jamWins))), [0, 1]); await A.page.evaluate(() => document.getElementById('bkQuit').click()); await B.page.evaluate(() => document.getElementById('bkQuit').click());
+  console.log('a trick jam: called, joined, scored, won');
 
   // B watches A from the Riders panel: the camera goes to A; touching the controls brings it back
   await B.page.bringToFront();
