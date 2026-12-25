@@ -35,6 +35,7 @@ export const TSH = {
   TRUNK: 0.95,
   SKY: 0.5,               // share of the sky light a full canopy overhead takes away
   SKY_DENSE: 0.75,        // one crown's share of the sky it hides (overlapping crowns hide more)
+  WALL: 0.95, WALL_R: 2.8, WALL_H: 6,   // a house hides part of the sky from the ground at its foot (as a share, like a crown's): this much right by the wall, none so many m from it; and how high a wall must be for all of that
   FLECK_FAR: 40, FLECK_MEAN: 0.13,   // m from the eye the flecks are drawn to, and the share they let through on average
   H_FADE: [2.5, 5],       // m above the ground: the field shades up to here, fading out (crowns and roofs are above it)
   FLECK: 0.6,             // share of a crown's shade a sun fleck takes back
@@ -159,6 +160,19 @@ export class OccField {
       p = [q[0], q[1], r * s, w];
     }
     this.fold(this.sun, (TSH.DENSE[kind] ?? TSH.DENSE[0]) * (kind === 1 ? 1 - TSH.BARE * WET[3] : 1));
+  }
+  // the foot of a house (r: its outline, high: m to its eaves): less sky the nearer the wall. Without it houses seem to float on their lawns
+  foot(r, high) {
+    const { n, cell, x0, z0, tmp } = this, R = TSH.WALL_R, dense = TSH.WALL * Math.min(1, high / TSH.WALL_H);
+    for (let e = 0; e < r.length; e++) {
+      const [ax, az] = r[e], [bx, bz] = r[(e + 1) % r.length], ex = bx - ax, ez = bz - az, i2 = 1 / (ex * ex + ez * ez || 1);
+      const i0 = Math.max(0, Math.floor((Math.min(ax, bx) - R - x0) / cell)), i1 = Math.min(n - 1, Math.ceil((Math.max(ax, bx) + R - x0) / cell)), j0 = Math.max(0, Math.floor((Math.min(az, bz) - R - z0) / cell)), j1 = Math.min(n - 1, Math.ceil((Math.max(az, bz) + R - z0) / cell));
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const px = x0 + (i + 0.5) * cell - ax, pz = z0 + (j + 0.5) * cell - az, t = clamp01((px * ex + pz * ez) * i2), d = Math.hypot(px - ex * t, pz - ez * t); if (d >= R) continue;
+        const v = (1 - d / R) ** 2, k = j * n + i; if (tmp[k] === 0) { if (this.nt >= this.touched.length) continue; this.touched[this.nt++] = k; } if (v > tmp[k]) tmp[k] = v;
+      }
+    }
+    this.fold(this.sky, dense);
   }
   // bilinear like the texture (texel centres)
   sample(arr, x, z) {
@@ -295,7 +309,8 @@ export class TreeShade {
     if (!this.job) {
       const moved = !f || Math.max(Math.abs(x - f.cx), Math.abs(z - f.cz)) > w * TSH.MOVE;
       const count = world.treeCount ? world.treeCount() : 0;
-      const grew = now - (this.doneAt || 0) > TSH.WAIT && Math.abs(count - (this.count || 0)) > Math.max(20, (this.count || 0) * TSH.GROW);
+      const built = world.buildings ? world.buildings.built || 0 : 0, grew = now - (this.doneAt || 0) > TSH.WAIT && (built !== this.built || Math.abs(count - (this.count || 0)) > Math.max(20, (this.count || 0) * TSH.GROW));
+      if (moved || grew) this.built = built;
       if (moved || grew || this.sunKey !== sunKey || this.world !== world || this.n !== n) {
         const lead = Math.min(w * 0.25, Math.hypot(this.vx, this.vz) * TSH.LEAD), sp = Math.hypot(this.vx, this.vz) || 1;
         this.start(world, x + (this.vx / sp) * lead, z + (this.vz / sp) * lead, sun, sunKey, n, count);
@@ -333,10 +348,13 @@ export class TreeShade {
       const ground = (px, pz) => G.at(px, pz);
       for (let q = 0; q < trees.length; q += 5) { F.stamp(trees[q], trees[q + 1], trees[q + 2], trees[q + 3], trees[q + 4], s, ground); yield; }
       TREE_STATS.trees = trees.length / 5;
+      const woods = woodsOf(F, gn, x0, z0); yield;
+      // (the woods are known by now: a house's foot is no forest floor)
+      const near = world.buildings && world.buildings.list || []; let seen = 0;
+      for (const b of near) { if ((++seen & 511) === 0) yield; if (b.top == null) continue; const [bx, bz] = b.outer[0]; if (bx < x0 - 60 || bx > x0 + w + 60 || bz < z0 - 60 || bz > z0 + w + 60) continue; F.foot(b.outer, b.top - b.base); yield; }
       // pack: occlusion to bytes, ground to half floats (relative to base)
       const occ = new Uint8Array(NMAX * NMAX * 2);
       for (let j = 0; j < n; j++) { for (let i = 0, a = j * n, b = j * NMAX; i < n; i++) { occ[2 * (b + i)] = Math.round(F.sun[a + i] * 255); occ[2 * (b + i) + 1] = Math.round(F.sky[a + i] * 255); } if (j % 16 === 15) yield; }
-      const woods = woodsOf(F, gn, x0, z0); yield;
       const gh = new Uint16Array(GN * GN * 2);
       for (let j = 0; j < gn; j++) { for (let i = 0; i < gn; i++) { gh[2 * (j * GN + i)] = THREE.DataUtils.toHalfFloat(Math.max(-60000, Math.min(60000, G.h[j * gn + i] - base))); gh[2 * (j * GN + i) + 1] = THREE.DataUtils.toHalfFloat(woods[j * gn + i]); } if (j % 32 === 31) yield; }
       F.tmp = null; F.touched = null;

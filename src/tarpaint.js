@@ -5,7 +5,7 @@
 //   B  how worn it is, in soft blotches, averaging a half
 //   A  where it was dug up and patched
 // It repeats without a seam. (Kept apart from three.js: the tile worker runs it.)
-export const TAR = { SIZE: 512, M: 2.8, FAR: 7, CHIPS: 15000 };   // M: metres one tile covers close up; FAR: times wider the second look
+export const TAR = { SIZE: 512, M: 1.25, FAR: 15.7, GRAVEL: 2.8, CHIPS: 15000 };   // M: metres one tile covers close up (chips of 4 to 12 mm); FAR: times wider the second look; GRAVEL: M on a gravel road, whose stones are bigger
 const hash = (i, k = 0) => { let h = (i * 374761393 + k * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 function noise(x, y, per, seed) {
   const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi, sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);

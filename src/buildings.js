@@ -23,6 +23,7 @@ export const BUILDING = {
   HIP_MAX_AREA: 260,     // m²: other house-sized footprints (round, bay fronts) get a pyramid roof
   CHUNK: 1024,            // m: one mesh per chunk, culled and (re)built on its own
   FILL: 0.9,             // a footprint filling this much of its smallest rectangle is roofed as that rectangle
+  DECK: 0.2,             // the share of a house under taller ones from which it has a flat roof (a church's tower takes less)
   PARAPET: 0.7,          // m flat-roof walls rise above the roof
   SINK: 0.6,             // walls start this far below the lowest ground under the footprint
   YARD: [9, 26], YARD_CELL: 5,   // m: how far a house's garden and its street reach (Buildings.yard)
@@ -58,20 +59,21 @@ export function buildingsFromTile(layers, z, tx, ty, frame) {
 }
 
 // The map has some houses twice, or a house and its parts one in the other: walls in the same place flicker. Of two, the smaller one is
-// left out where the bigger one holds nearly all of it and is as high; else it is drawn in a hand's breadth, so no wall lies on a wall
+// left out where the bigger one holds nearly all of it and is as high; else it is drawn in a hand's breadth, so no wall lies on a wall.
+// Where taller ones stand on a good part of a house, that is the block's lower floors: a flat roof (deck), or its gable cuts through them
 export function untangle(list) {
-  const C = 40, cells = new Map(), all = list.map((b) => { let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const [x, z] of b.outer) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); } return { b, x0, x1, z0, z1, a: Math.abs(ringArea(b.outer)), out: false, tuck: false }; });
+  const C = 40, cells = new Map(), all = list.map((b) => { let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const [x, z] of b.outer) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); } return { b, x0, x1, z0, z1, a: Math.abs(ringArea(b.outer)), out: false, tuck: false, over: 0 }; });
   all.sort((p, q) => q.a - p.a || p.b.id - q.b.id);   // the biggest first, whatever order the tiles come in
   for (const s of all) {
     const seen = new Set(), i0 = Math.floor(s.x0 / C), i1 = Math.floor(s.x1 / C), j0 = Math.floor(s.z0 / C), j1 = Math.floor(s.z1 / C);
     look: for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) for (const o of cells.get(i * 8192 + j) || []) {
       if (seen.has(o) || Math.min(s.x1, o.x1) - Math.max(s.x0, o.x0) < 0.5 || Math.min(s.z1, o.z1) - Math.max(s.z0, o.z0) < 0.5) continue; seen.add(o);
       if (!meet(s.b.outer, o)) continue; let n = 0, both = 0; for (const step of [0.2, 0.1]) { n = both = 0; for (let u = step / 2; u < 1; u += step) for (let v = step / 2; v < 1; v += step) { const x = s.x0 + (s.x1 - s.x0) * u, z = s.z0 + (s.z1 - s.z0) * v; if (!within(s.b.outer, x, z)) continue; n++; if (within(o.b.outer, x, z)) both++; } if (!both) break; }   // (a coarse look first)
-      if (both * 100 > n * BUILDING.INSIDE && s.b.h <= o.b.h + 1) { s.out = true; break look; } if (both * 25 > n) s.tuck = true;
+      if (both * 100 > n * BUILDING.INSIDE && s.b.h <= o.b.h + 1) { s.out = true; break look; } if (both * 25 > n) s.tuck = true; if (s.b.h > o.b.h + 1) o.over += s.a * both / n;
     }
     if (s.out) continue; for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const k = i * 8192 + j, c = cells.get(k); if (c) c.push(s); else cells.set(k, [s]); }
   }
-  const how = new Map(all.map((s) => [s.b, s])); return list.filter((b) => !how.get(b).out).map((b) => (how.get(b).tuck ? { ...b, outer: offsetRing(b.outer, -BUILDING.APART) } : b));
+  const how = new Map(all.map((s) => [s.b, s])); return list.filter((b) => !how.get(b).out).map((b) => { const s = how.get(b), deck = s.over > BUILDING.DECK * s.a; return s.tuck || deck ? { ...b, deck, outer: s.tuck ? offsetRing(b.outer, -BUILDING.APART) : b.outer } : b; });
 }
 // quick: has the outline a corner, an edge's middle or its middle in the house o (or the other way round)?
 const meet = (r, o) => { let cx = 0, cz = 0; for (let i = 0; i < r.length; i++) { const [a, b] = r[i], [d, e] = r[(i + 1) % r.length], x = (a + d) / 2, z = (b + e) / 2; cx += a / r.length; cz += b / r.length; if ((a > o.x0 && a < o.x1 && b > o.z0 && b < o.z1 && within(o.b.outer, a, b)) || (x > o.x0 && x < o.x1 && z > o.z0 && z < o.z1 && within(o.b.outer, x, z))) return true; } return within(o.b.outer, cx, cz) || o.b.outer.some(([x, z]) => within(r, x, z)); };
@@ -192,7 +194,7 @@ export function buildingMesh(b, base, M, place = placeAt(50, -120), low = null) 
   const turn = ringArea(b.outer) > 0, r = turn ? [...b.outer].reverse() : b.outer, n = r.length, area = Math.abs(ringArea(r)), G = low && (turn ? [...low].reverse() : low);
   const rect = rectOf(r) || ((m) => (m && area / m.area >= BUILDING.FILL ? m : null))(minRect(r)), wings = rect ? [rect] : n <= 40 ? wingsOf(r) : null;
   // on a slope the uphill side still stands a storey out of the ground. A height from the map is that of the whole house, roof and all
-  const clear = G ? Math.max(...G) - base + 2.3 : 0, first = styleOf(place, b, area, b.h), pitched = !first.flat && area <= BUILDING.PITCHED_MAX_AREA && b.h <= place.tall, rise = pitched && wings ? Math.max(...wings.map((w) => w.hw)) * first.pitch : 0;
+  const clear = G ? Math.max(...G) - base + 2.3 : 0, first = styleOf(place, b, area, b.h), pitched = !first.flat && !b.deck && area <= BUILDING.PITCHED_MAX_AREA && b.h <= place.tall, rise = pitched && wings ? Math.max(...wings.map((w) => w.hw)) * first.pitch : 0;
   const h = Math.max(b.known ? Math.max(b.h - rise * 0.8, b.h * 0.6, 2.4) : b.h, clear), S = styleOf(place, b, area, h), top = base + h, bot = base - BUILDING.SINK;
   const kind = pitched && wings ? (S.gable ? 'gable' : 'hip') : pitched && area <= BUILDING.HIP_MAX_AREA && convex(r) ? 'pyramid' : 'flat', wtop = kind === 'flat' ? top + (S.hut ? 0.1 : BUILDING.PARAPET) : top;
   // the door: in a wall wide enough, the freest of the ground, then the longest
@@ -298,7 +300,9 @@ export function facadeMaterial() {
       }
       diffuseColor.rgb = wall;`)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1.0, 0.56, 0.22) * lamp * 0.95;')
-      .replace('#include <opaque_fragment>', `if (bGlass > 0.02) {
+      // splashed and grimy just above the ground outside, wherever the house's floor is (the tree shade has read how high that ground lies)
+      .replace('#include <opaque_fragment>', `if (tsGround > -9e4 && vFac.w > 0.0) outgoingLight *= 1.0 - vec3(0.3, 0.33, 0.37) * exp(-2.6 * max((vec4(-vViewPosition - viewMatrix[3].xyz, 0.0) * viewMatrix).y - tsGround, 0.0));
+      if (bGlass > 0.02) {
         // the pane: what it mirrors, the sky above or the dark hillside below
         vec3 toEye = normalize(vViewPosition), rv = reflect(-toEye, normal); float up = (vec4(rv, 0.0) * viewMatrix).y, fr = 0.16 + 0.7 * pow(1.0 - abs(dot(normal, toEye)), 3.0);
         #ifdef USE_FOG
@@ -307,7 +311,7 @@ export function facadeMaterial() {
       }
       #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'dl-facade-4';
+  m.customProgramCacheKey = () => 'dl-facade-5';
   return wettenAs(m, 'roof');   // rain: darker walls, roofs shine
 }
 // M as a geometry: small numbers in bytes

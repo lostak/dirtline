@@ -225,4 +225,7 @@ test('two houses in one place: the same one twice is left out, a tower stays wit
   const all = [part, tower, hall, copy, next, porch, far], out = untangle(all), ids = (l) => l.map((b) => b.id).sort().join(); assert.equal(ids(out), '1,4,5,6,7'); assert.equal(ids(untangle([...all].reverse())), ids(out)); for (const b of [hall, next, far]) assert.ok(out.includes(b), 'as it was');
   const t = out.find((b) => b.id === 4); for (const [x, z] of t.outer) assert.ok(x > 0.1 && z > 0.1 && x < 5.9 && z < 5.9 && x > 0 && z > 0, 'inside its own outline'); assert.equal(t.h, 22); assert.ok(Math.abs(ringArea(t.outer)) > 32);
   const p = out.find((b) => b.id === 6); assert.ok(p !== porch && Math.abs(p.outer[0][0] - 25 - BUILDING.APART) < 1e-9); assert.equal(untangle([]).length, 0);
+  // a church keeps its roof under a small tower; the low house a tall block stands on gets a flat one, and nothing of it is higher than its walls
+  assert.ok(!out.find((b) => b.id === 1).deck); const low = at(8, 100, 0, 14, 12, 7), block = at(9, 102, 0, 9, 11, 16), two = untangle([low, block]), base = two.find((b) => b.id === 8); assert.ok(base.deck && !two.find((b) => b.id === 9).deck && !low.deck);
+  const roofed = (b) => { const M = mesh(); return buildingMesh({ ...b }, 0, M); }; assert.equal(roofed(base), 'flat'); assert.notEqual(roofed(low), 'flat');
 });

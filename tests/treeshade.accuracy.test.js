@@ -219,3 +219,15 @@ test('driver: a rider travelling gets the next field centred ahead (it is ready 
   while (ts.job) ts.update(w, 5000, 0, sun, 'high', (now += 16));
   assert.ok(Math.abs(ts.field.x0 + (n * TSH.CELL) / 2 - 5000) < 4);
 });
+
+test('a house hides the sky from the ground at its foot, less the further off, and more the higher it is; the woods know nothing of it', () => {
+  const box = (x, z, w, d) => [[x, z], [x + w, z], [x + w, z + d], [x, z + d]], F = new OccField(128, 0.5, -32, -32), at = (x, z) => F.sample(F.sky, x, z); F.foot(box(-6, -5, 12, 10), 9);
+  assert.ok(at(0, 5.3) > 0.55 && at(0, 5.3) <= TSH.WALL, `${at(0, 5.3)}`); let was = 1; for (let d = 0.3; d < TSH.WALL_R; d += 0.5) { const v = at(0, 5 + d); assert.ok(v < was, `${d}`); was = v; } assert.ok(at(0, 5 + TSH.WALL_R + 0.5) === 0 && at(20, 20) === 0);
+  assert.ok(Math.abs(at(6.8, 0) - at(-6.8, 0)) < 1e-3, 'the same on both sides'); assert.ok(F.tmp.every((v) => v === 0) && F.sun.every((v) => v === 0), 'its shadow is another matter (src/houseshade.js)');
+  const L = new OccField(128, 0.5, -32, -32); L.foot(box(-6, -5, 12, 10), 2); assert.ok(L.sample(L.sky, 0, 5.3) < at(0, 5.3) * 0.5, 'a shed');
+  // through the driver: the ground's sky dims by the wall, how deep in the woods it lies stays none, and it is done again when a house is built
+  const T = new TreeShade(null), world = { ground: () => 0, eachTree: () => {}, treeCount: () => 0, buildings: { built: 1, list: [{ outer: box(-6, -5, 12, 10), base: 0, top: 7 }] } }, sun = { x: 0.5, y: 0.7, z: 0.5 };
+  let now = 0; const run = () => { for (let i = 0; i < 4000; i++) { T.update(world, 0, 0, sun, 'low', (now += 16)); if (!T.job) break; } }; run(); const b1 = T.at(0, 0, 5.4)[1]; assert.ok(b1 < 0.75 && T.at(0, 0, 12)[1] === 1);
+  const gh = TREE_TEX.ground.image.data; let woods = 0; for (let i = 1; i < gh.length / 2; i += 2) woods = Math.max(woods, gh[i]); assert.equal(woods, 0);
+  assert.equal(T.at(14, 0, 0)[1], 1); world.buildings.list.push({ outer: box(15, -5, 8, 10), base: 0, top: 7 }, { outer: box(200, 0, 5, 5) }); world.buildings.built = 2; now += TSH.WAIT + 100; T.update(world, 0, 0, sun, 'low', now); run(); assert.ok(T.at(14.6, 0, 0)[1] < 0.75);
+});

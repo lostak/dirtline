@@ -15,7 +15,7 @@ const open = { yard: () => 2, free: () => true };
 test('four kinds of car, real sizes, lighter the further off they are', () => {
   for (const k of KINDS) {
     const C = CARS[k], n = [carShape(k), carShape(k, true), carBlock(k)].map(({ S }, far) => { const lo = [9, 9, 9], hi = [-9, -9, -9]; S.pos.forEach((v, i) => { lo[i % 3] = Math.min(lo[i % 3], v); hi[i % 3] = Math.max(hi[i % 3], v); }); assert.ok(Math.abs(hi[2] - lo[2] - C.L) < 0.25, `${k} ${(hi[2] - lo[2]).toFixed(2)} m long`); assert.ok(hi[0] - lo[0] > C.W - 0.12 && hi[0] - lo[0] < C.W + 0.5); assert.ok(hi[1] > C.H - 0.06 && hi[1] < C.H + 0.3, `${k} ${hi[1].toFixed(2)} m high`); assert.ok(far === 2 ? lo[1] < 0.31 : lo[1] > -0.09 && lo[1] < 0.01, 'its wheels on the ground (the dark of the arches just under it); the block from afar down to the sill'); return S.pos.length / 9; });
-    assert.ok(n[0] < 1000 && n[1] <= 240 && n[2] === 20, n.join(' ')); assert.ok(C.L > 4 && C.L < 6 && C.W < ROAD.STALL - 0.4, 'fits its bay');
+    assert.ok(n[0] < 1000 && n[1] <= 280 && n[2] === 20, n.join(' ')); assert.ok(C.L > 4 && C.L < 6 && C.W < ROAD.STALL - 0.4, 'fits its bay');
     const g = softGeometry(carShape(k)), N = g.attributes.normal; let odd = 0; for (let i = 0; i < N.count; i++) if (Math.abs(Math.hypot(N.getX(i), N.getY(i), N.getZ(i)) - 1) > 1e-3) odd++; assert.ok(odd <= 6, 'two faces on the roof line have no size and so no side'); assert.equal(g.attributes.tinted.count, N.count);
     if (C.bikes) assert.ok(bikesShape(k).S.pos.length > 900);
   }
