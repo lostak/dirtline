@@ -149,7 +149,7 @@ export const woodedShare = (canopy) => { let n = 0, s = 0; for (let i = 0; i < c
 // and a triangle can stand some 15 cm proud of them. So the ground tests its depth as if it lay a little further away along
 // the line of sight (metres, by distance): whatever lies on it wins the near-tie, while a crest still hides what is
 // more than a few steps behind it. Only the depth moves, not the picture.
-const SLICE = { SHARE: 0.1, MOST: 60, PURSE: 5, OF: 0.3, LEAST: 0.4 };   // of a frame's time, for one kind of work; all of it together: ms, or this share of a slow machine's frame; and what each gets even so
+const SLICE = { SHARE: 0.1, MOST: 60, PURSE: 5, OF: 0.3, ALL: 300, LEAST: 0.4 };   // of a frame's time, for one kind of work, and at most so many ms; all of it together: ms, or this share of a slow machine's frame, at most ALL; and what each gets even so
 // brings the nearest of the pieces waiting to be built to the front -> how far it is, m. A piece begun is finished first, unless one is much nearer
 export function nearFirst(Q, x, z, at) {
   let best = -1, D = Infinity; for (let i = 0; i < Q.length; i++) { const c = Q[i], p = at(c), d = Math.hypot(p[0] - x, p[1] - z) - (c.work ? 60 : 0); if (d < D) { D = d; best = i; } }
@@ -972,7 +972,7 @@ export class World {
   // frame: each on its own had been modest, but in the first seconds, with all of them at it, a frame took three times as long as later on
   slice(ms) {
     const want = Math.max(ms, Math.min(SLICE.MOST, this.frameMs * SLICE.SHARE)); if (this.began === undefined || this.waited || this.dressBudget > 3) return want;   // (behind the loading screen it is what is waited for)
-    return Math.min(want, Math.max(SLICE.LEAST, Math.max(SLICE.PURSE, Math.min(SLICE.MOST, this.frameMs * SLICE.OF)) - (performance.now() - this.began)));
+    return Math.min(want, Math.max(SLICE.LEAST, Math.max(SLICE.PURSE, Math.min(SLICE.ALL, this.frameMs * SLICE.OF)) - (performance.now() - this.began)));
   }
   update(x, z) {
     if (this.disposed) return;

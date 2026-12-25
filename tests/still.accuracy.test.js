@@ -5,6 +5,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { Still } from '../src/still.js';
 import { TrailIndex } from '../src/trails.js';
 import { closestOnSeg } from '../src/geo.js';
+import { World } from '../src/world.js';
 
 test('a still group puts everything where a plain one would, whatever moves or comes in later', () => {
   const make = (G) => { const root = new THREE.Group(), g = new G(), kids = []; root.add(g); const more = (i) => { const o = new THREE.Object3D(); o.position.set(i * 3, 1, -i); o.rotation.y = i; const c = new THREE.Object3D(); c.position.x = 2; o.add(c); g.add(o); kids.push(o, c); }; more(1); more(2); return { root, g, kids, more }; };
@@ -34,4 +35,11 @@ test('the nearest trail is the one a look at every stretch finds', () => {
 test('at a corner of a trail the same stretch is named from every side', () => {
   const ix = new TrailIndex([{ pts: [{ x: 19, z: 0 }, { x: 20, z: 0 }, { x: 20, z: 1 }], kind: 'mtb', width: 2 }]);
   for (const D of [3, 15, 30]) { const n = ix.nearest(22, -2, D); assert.equal(n.seg, 1); assert.equal(n.t, 1); }
+});
+// (Dec 25: with 60 ms for all of them a machine that draws one picture a second took twice as long to its first trees)
+test('one purse for all the work of a frame, and a slow machine is not starved by it', () => {
+  const slice = (frameMs, spent, ms = 3, o = {}) => World.prototype.slice.call({ frameMs, began: performance.now() - spent, dressBudget: 3, ...o }, ms);
+  assert.ok(Math.abs(slice(16, 0) - 3) < 0.1); assert.ok(slice(16, 4) < 1.1); assert.equal(slice(16, 50), 0.4, 'the purse is empty: a little even so');
+  for (const spent of [0, 60, 120, 180, 235]) assert.ok(slice(1000, spent) > 59, `at one frame a second the ${spent / 60 + 1}. kind of work still gets its 60 ms`); assert.equal(slice(1000, 400), 0.4);
+  assert.equal(slice(16, 50, 3, { waited: true }), 3, 'behind the loading screen nobody waits');
 });
