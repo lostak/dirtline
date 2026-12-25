@@ -12,6 +12,8 @@ import { ringArea, triangulate, WaterIndex, faceUp } from './water.js';
 import { COAT, BAY } from './facade-paint.js';
 import { HouseDress } from './house-dress.js';
 import { houseStyle, placeAt, lot, HUT, HALL } from './house-style.js';
+import { offsetRing } from './outline.js';
+export { offsetRing };
 import { Boards } from './shopfront.js';
 import { streetOf, faces as towards } from './doorway.js';
 
@@ -140,18 +142,6 @@ export function seesAll(r) {
   return true;
 }
 
-// The ring pushed out by d metres (mitred corners, capped on sharp ones): roof eaves.
-export function offsetRing(r, d) {
-  const s = ringArea(r) > 0 ? 1 : -1, n = r.length, out = [];
-  const nrm = (a, b) => { const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [s * (b[1] - a[1]) / L, -s * (b[0] - a[0]) / L]; };
-  for (let i = 0; i < n; i++) {
-    const p = r[(i + n - 1) % n], q = r[i], nx = r[(i + 1) % n], n1 = nrm(p, q), n2 = nrm(q, nx);
-    const k = Math.min(2, 1 / Math.max(0.5, (1 + n1[0] * n2[0] + n1[1] * n2[1]) / 2));
-    out.push([q[0] + (n1[0] + n2[0]) / 2 * d * k, q[1] + (n1[1] + n2[1]) / 2 * d * k]);
-  }
-  return out;
-}
-
 // The wings of a house whose corners are (nearly) square: the biggest rectangles its outline holds, each right through it, so an L
 // has two that cross. [{ c, u, v, hl, hw }] as rectOf gives, the biggest first; null when it is no such house.
 export function wingsOf(r) {
@@ -241,7 +231,7 @@ export function buildingMesh(b, base, M, place = placeAt(50, -120), low = null) 
   b.tip = b.tower = null; if (b.church) steeple(b, wings, base, top, (P, F, o) => piece(M, S, P, F, o), S, place);
   // a flat roof; and under several wings' roofs a ceiling, so no gap between them looks into the house
   if (kind === 'flat' || (wings && wings.length > 1)) { const t = triangulate({ outer: b.outer, holes: b.holes || [] }), flat = kind === 'flat' ? top : top - 0.05; for (let j = 0; j < t.length; j += 6) { const T = [0, 2, 4].map((q) => [t[j + q], flat, t[j + q + 1]]), F = T.map((q) => [q[0], q[2]]), was = [R.coat, R.colour]; if (kind === 'flat') { R.coat = COAT.GRAVEL; R.colour = S.hut ? S.roofColour : '#6e6b66'; } roof(T, F); [R.coat, R.colour] = was; } }
-  b.base = base; b.top = top; b.low = G; b.roofY = high; b.style = S; b.wings = kind === 'gable' || kind === 'hip' ? wings : null; b.roof = kind; b.front = front < 0 ? null : [r[front], r[(front + 1) % n]]; const side = front < 0 ? -1 : len.findIndex((l, i) => i !== front && l > 4.6 && (!G || G[i] + G[(i + 1) % n] - 2 * base < 1.6)); b.side = side < 0 ? null : [r[side], r[(side + 1) % n]];   // kept on the building for the camera, the bike and what is built on it up close
+  b.base = base; b.top = top; b.rim = wtop; b.low = G; b.roofY = high; b.style = S; b.wings = kind === 'gable' || kind === 'hip' ? wings : null; b.roof = kind; b.front = front < 0 ? null : [r[front], r[(front + 1) % n]]; const side = front < 0 ? -1 : len.findIndex((l, i) => i !== front && l > 4.6 && (!G || G[i] + G[(i + 1) % n] - 2 * base < 1.6)); b.side = side < 0 ? null : [r[side], r[(side + 1) % n]];   // kept on the building for the camera, the bike and what is built on it up close
   return kind;
 }
 // a house's style, and what its trade makes of it: a shop has no garage and no firewood; a church has tall windows and nothing else

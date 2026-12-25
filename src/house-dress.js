@@ -5,6 +5,9 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { COAT, BAY } from './facade-paint.js';
 import { lot } from './house-style.js';
+import { offsetRing } from './outline.js';
+import { ringArea } from './water.js';
+import { onRoof } from './rooftop.js';
 import { BOARD, awningOf, boardSpot, firstDeck } from './shopfront.js';
 
 export const DRESS = {
@@ -14,6 +17,7 @@ export const DRESS = {
   DEEP: 1.25, RAIL: 1.0, SLAB: 0.16,             // a balcony, m
   CLOSE: 130,                                   // m: a square this near gets twice the time
   GUTTER: [0.11, 0.1, 0.045],                    // m: how far it stands out, how deep, half a downpipe
+  CORNICE: [[0.34, 0.16], [0.2, 0.2], [0.07, 0.28]], COPING: [[0.07, 0.14]],   // m: a flat roof's edge, from the top down: how far out, how high
   DORMER: { W: 1.9, H: 1.55, ROOF: 0.62, EVERY: 5.2 },
 };
 
@@ -73,9 +77,21 @@ export function dress(b, M, piece) {
         }
       }
     });
-  } else if (S.hall && b.outer.length <= 12) {   // on a flat roof: a plant room and the like, not a bare table
-    let x = 0, z = 0; for (const p of b.outer) { x += p[0] / b.outer.length; z += p[1] / b.outer.length; } const a = lot(b.id, 25) * 3, u = [Math.cos(a), Math.sin(a)]; if (b.outer.length === 4) { const L = Math.hypot(b.outer[1][0] - b.outer[0][0], b.outer[1][1] - b.outer[0][1]) || 1; u[0] = (b.outer[1][0] - b.outer[0][0]) / L; u[1] = (b.outer[1][1] - b.outer[0][1]) / L; }
-    box(plan([x, z], u, [-u[1], u[0]], 2.4, 1.7), b.top, b.top + 2.3, { colour: '#8d8b86', coat: COAT.PLASTER });
+  } else if (!S.hut && b.outer.length <= 60) {
+    // a flat roof's edge: a cornice in an old street, a strip of metal on the rest; its inner side, down to the roof
+    const old = !S.hall && lot(b.id, 25) < 0.65, C = old ? DRESS.CORNICE : DRESS.COPING, y1 = b.rim + 0.03, trim = old ? { colour: dark && name === 'chalet' ? '#5b4636' : '#cfcabc', coat: COAT.PLASTER } : { colour: '#74787a', coat: COAT.PLASTER }, self = { colour: S.colour, coat: S.coat }, O = b.outer, n = O.length, s = ringArea(O) > 0 ? 1 : -1;
+    const ring = (d) => offsetRing(O, d), band = (A, B, ya, yb, o, way) => { for (let i = 0; i < n; i++) { const j = (i + 1) % n, L = Math.hypot(O[j][0] - O[i][0], O[j][1] - O[i][1]); if (L < 0.05) continue; const nx = s * (O[j][1] - O[i][1]) / L, nz = -s * (O[j][0] - O[i][0]) / L; facing(way ? [nx * way, 0, nz * way] : [0, yb, 0], [A[i][0], ya, A[i][1]], [A[j][0], ya, A[j][1]], [B[j][0], way ? yb : ya, B[j][1]], [B[i][0], way ? yb : ya, B[i][1]], o, L, way ? yb - ya : 0.3); } };
+    let y = y1; const wall = ring(0), inner = ring(-0.3); band(ring(C[0][0]), inner, y1, 1, trim, 0); band(inner, inner, b.top, y1, self, -1);
+    for (const [d, h] of C) { const q = ring(d); band(q, q, y - h, y, trim, 1); band(q, wall, y - h, -1, trim, 0); y -= h; }
+    // a course of stone between the shops' floor and those above
+    if (old && S.storeys > 1 && !(b.trades && b.trades.length)) { const q = ring(0.07), h = b.base + S.floor; band(q, q, h - 0.09, h + 0.07, trim, 1); band(q, wall, h + 0.07, 1, trim, 0); band(q, wall, h - 0.09, -1, trim, 0); }
+    for (const o of onRoof(b)) {
+      const v = [-o.u[1], o.u[0]], at = (a, w) => plan([o.x, o.z], o.u, v, a, w), t = b.top;
+      if (o.kind === 'stairs') { box(at(o.a, o.w), t, t + o.h, S.hall ? { colour: '#8d8b86', coat: COAT.PLASTER } : self, false); box(at(o.a + 0.12, o.w + 0.12), t + o.h, t + o.h + 0.12, trim, true, true); }
+      else if (o.kind === 'cooler') { box(at(o.a, o.w), t + 0.18, t + o.h, { colour: '#a9adac', coat: COAT.PLASTER }, true, true); box(at(o.a * 0.86, o.w * 0.5), t, t + 0.18, { colour: '#4d4f50', coat: COAT.PLASTER }, false); box(at(Math.min(o.a, o.w) * 0.72, Math.min(o.a, o.w) * 0.72), t + o.h, t + o.h + 0.05, { colour: '#2c2f31', coat: COAT.PLASTER }); }
+      else if (o.kind === 'light') { box(at(o.a, o.w), t, t + o.h, trim); box(at(o.a - 0.09, o.w - 0.09), t + o.h, t + o.h + 0.03, { colour: '#3d4d59', coat: COAT.PLASTER }); }
+      else { box(at(o.a, o.w), t, t + o.h, { colour: '#8b8f90', coat: COAT.PLASTER }, false); box(at(o.a + 0.07, o.w + 0.07), t + o.h, t + o.h + 0.07, { colour: '#6d7172', coat: COAT.PLASTER }, true, true); }
+    }
   }
   // firewood stacked against another wall, under its windows, with a board over it
   if (S.wood && b.side) {
