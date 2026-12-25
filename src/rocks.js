@@ -69,9 +69,9 @@ export function stoneLook(m, size = 1) {
     float lich = far.g * ${f(K.LICHEN)} * smoothstep(-0.3, 0.05, fine);
     diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)) * vec3(1.42, 1.46, 1.24), lich);
     float foot = 1.0 - smoothstep(-0.05, ${f(K.DIRT[0])}, vStone.z - fine * 0.5);
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${SOIL.REF.map((v) => v.toFixed(4)).join(', ')}) * soilK, foot * ${f(K.DIRT[1])}); }`);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${SOIL.REF.map((v) => v.toFixed(4)).join(', ')}) * soilK, foot * ${f(K.DIRT[1])} * (1.0 - wetP.w)); }`);   // (in winter there is snow at its foot, not mud)
   };
-  const key = m.customProgramCacheKey; m.customProgramCacheKey = () => key.call(m) + '-rock' + size;
+  const key = m.customProgramCacheKey; m.customProgramCacheKey = () => key.call(m) + '-rock2' + size;
   return m;
 }
 // A root: only what shows of it, a strip along x (thick end at -x) with a crest and sides that run out flat over the dirt,
@@ -154,14 +154,19 @@ float rtN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
 export const PULL = [0.06, 0.003, 1.5];
 export const pullAt = (d) => Math.min(PULL[2], PULL[0] + PULL[1] * d * d);
 // But off the trail nothing else is, and the buried half of a stone came out through the grass as a ball of mud. So a stone
-// is flat below: all of it that lies deeper than UNDER of its height is drawn at that depth (its middle is SUNK of the height it stands under the ground)
+// ends just under the ground: it is cut off flat UNDER of its height below it (its middle is SUNK of the height it stands under the ground)
 export const SEAT = { SUNK: 0.6, TALL: 1.6, UNDER: 0.05 };
 export const seatY = (SEAT.SUNK - SEAT.UNDER) / SEAT.TALL;   // in the shape's own measure
-const seated = (m) => {
-  const was = m.onBeforeCompile, key = m.customProgramCacheKey;
-  m.onBeforeCompile = (sh, r) => { was.call(m, sh, r); sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', `transformed.y = max(transformed.y, ${seatY.toFixed(3)});\n#include <project_vertex>`); };
-  m.customProgramCacheKey = () => key.call(m) + '-seat'; return m;
-};
+// the shape g without all of it below y = at: the triangles that go through it are cut where they do, so the stone's sides run on straight into the ground
+export function cutBelow(g, at) {
+  const P = g.attributes.position, names = Object.keys(g.attributes), out = {}; for (const n of names) out[n] = [];
+  const put = (n, a, b, t) => { const A = g.attributes[n], k = A.itemSize; for (let c = 0; c < k; c++) out[n].push(A.array[a * k + c] * (1 - t) + A.array[b * k + c] * t); };
+  for (let i = 0; i < P.count; i += 3) {
+    const ring = []; for (let e = 0; e < 3; e++) { const a = i + e, b = i + (e + 1) % 3, ya = P.getY(a) - at, yb = P.getY(b) - at; if (ya >= 0) ring.push([a, a, 0]); if (ya * yb < 0) ring.push(a < b ? [a, b, ya / (ya - yb)] : [b, a, yb / (yb - ya)]); }
+    for (let k = 1; k < ring.length - 1; k++) for (const r of [ring[0], ring[k], ring[k + 1]]) for (const n of names) put(n, ...r);
+  }
+  const c = new THREE.BufferGeometry(); for (const n of names) c.setAttribute(n, new THREE.BufferAttribute(new g.attributes[n].array.constructor(out[n]), g.attributes[n].itemSize, g.attributes[n].normalized)); return c;
+}
 const nearer = (m) => {
   const was = m.onBeforeCompile, key = m.customProgramCacheKey;
   m.onBeforeCompile = (sh, r) => { was.call(m, sh, r); sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
@@ -178,8 +183,8 @@ export class TrailDetailView {
   // R: draw radius around the rider (m)
   constructor(root, R) {
     this.root = root; this.R = R; this.cx = Infinity; this.cz = Infinity; this.index = null;
-    const mat = nearer(seated(stoneLook(wettenAs(new THREE.MeshLambertMaterial({ vertexColors: true }), 'rock'))));
-    this.rocks = new THREE.InstancedMesh(rockGeometry(), mat, 4000);
+    const mat = nearer(stoneLook(wettenAs(new THREE.MeshLambertMaterial({ vertexColors: true }), 'rock')));
+    this.rocks = new THREE.InstancedMesh(cutBelow(rockGeometry(), seatY), mat, 4000);
     this.roots = new THREE.InstancedMesh(rootGeometry(), nearer(rootMaterial()), 2500);
     this.shape = new THREE.InstancedBufferAttribute(new Float32Array(2500 * 4), 4); this.shape.setUsage(THREE.DynamicDrawUsage); this.roots.geometry.setAttribute('aRoot', this.shape);
     this.curve = new THREE.InstancedBufferAttribute(new Float32Array(2500), 1); this.curve.setUsage(THREE.DynamicDrawUsage); this.roots.geometry.setAttribute('aRootY', this.curve);

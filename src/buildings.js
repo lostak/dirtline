@@ -173,7 +173,7 @@ const TONE = new Map(), C0 = new THREE.Color();
 const tone = (hex) => { let t = TONE.get(hex); if (!t) { C0.set(hex[0] === '~' ? hex.slice(1) : hex); const l = C0.r * 0.3 + C0.g * 0.59 + C0.b * 0.11, k = hex[0] === '#' ? 1 : 0.34; t = [C0.r, C0.g, C0.b].map((v) => Math.round(Math.sqrt(Math.max(0.012, Math.min(0.75, l + (v - l) * k) * (k < 1 ? 0.8 : 1))) * 255)); TONE.set(hex, t); } return t; };   // (~: a colour from the map; "red" is no paint)
 // one flat piece: P [[x, y, z] ...] in triangles, F [along, up] for each corner; look: { colour, coat, k, floor, storeys, door, garage, n, row }
 export function piece(M, S, P, F, { colour, coat, accent = S.accent, k = 0, floor = 2.8, storeys = 0, door = 255, kind = S.door, n = 0, upper = S.upper, other = S.other, ground = S.ground }) {
-  const c = tone(colour), a = tone(S.accent), f = Math.round(S.frame * 255);
+  const c = tone(colour), a = tone(accent), f = Math.round(S.frame * 255);
   for (let i = 0; i < P.length; i++) { M.pos.push(P[i][0], P[i][1], P[i][2]); M.col.push(c[0], c[1], c[2], storeys); M.acc.push(a[0], a[1], a[2], f); M.fac.push(F[i][0], F[i][1], k, floor); M.sty.push(coat, upper, other, ground); M.win.push(door, kind, S.seed, n); }
 }
 // how a wall L metres long is shared out among its windows: { n, k (of them a metre) }
@@ -297,6 +297,7 @@ export function facadeMaterial() {
       .replace('#include <color_fragment>', `#include <color_fragment>
       vec2 coat = texture(coatMap, vec3(vFac.xy * ${(1 / COAT.M).toFixed(3)}, vSty.x)).rg;
       vec3 wall = mix(vCol.rgb, vSty.x > ${COAT.FLOWERS - 0.5} ? mix(vAcc.rgb, vCol.rgb, wetP.w) : vec3(0.34, 0.32, 0.28) * (0.4 + dot(vCol.rgb, vec3(0.7))), coat.g) * coat.r * 2.0;   // (no blossom under snow)
+      if (vSty.x > ${COAT.FLOWERS - 0.5}) wall = mix(wall, vec3(0.62, 0.66, 0.72), wetP.w * smoothstep(0.3, 0.55, coat.r + 0.12));   // (it lies on the leaves instead)
       if (vWin.w > 0.5 || vCol.a > 0.5) {
         float fh = abs(vFac.w); vec2 q = vec2(vFac.x * vFac.z + vWin.w * 0.5, vFac.y / fh), cell = floor(q);
         // a window, told apart from the same one on another house, the same on every phone: whole numbers all the way (as src/house-trim.js oddOne has it)
@@ -345,7 +346,7 @@ export function facadeMaterial() {
       }
       #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'dl-facade-8';
+  m.customProgramCacheKey = () => 'dl-facade-9';
   return wettenAs(m, 'roof');   // rain: darker walls, roofs shine
 }
 // M as a geometry: small numbers in bytes, and a wall's or a roof's two triangles share the two corners they have in common. (A village

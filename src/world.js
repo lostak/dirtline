@@ -53,7 +53,8 @@ import { paintHill, HILL_MAP } from './hillside.js';
 import { loadClimate, dryness, juniperShare } from './climate.js';
 import { openness, isYoung, youngSize, fitted, letDown, uneven, roomFor, HABIT_GLSL } from './stature.js';
 import { snagGeometry, snagShare } from './snag.js';
-import { Leaves, spruce, pine, leafyTree, juniperTree, SPRUCE, PINE, CONIFER, JUNIPER, KIN_U, treeFernGeometry, shared, inCrown, wearFoliage, foliageParams, foliageTexture, leavesOut, paintBy, FOL, FOLD, SEE_GLSL, FOLD_GLSL } from './foliage.js';
+import { STANDS_GLSL, STANDS_READ } from './treefoot.js';
+import { FLARE, Leaves, spruce, pine, leafyTree, juniperTree, SPRUCE, PINE, CONIFER, JUNIPER, KIN_U, treeFernGeometry, shared, inCrown, wearFoliage, foliageParams, foliageTexture, leavesOut, paintBy, FOL, FOLD, SEE_GLSL, FOLD_GLSL } from './foliage.js';
 import { Crags, CRAGS } from './crags.js';
 import { FARV, ringSquare, farEdge } from './farview.js';
 import { planDetail, DetailIndex, rootsToStones, rootCover } from './detail.js';
@@ -341,11 +342,13 @@ export function treeMaterial(edge = null, smooth = false) {
     wearFoliage(sh);
     sh.uniforms.uWind = wind;
     if (edge) { sh.uniforms.uEdge = edge; sh.uniforms.uCenter = edge.center; }
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWind;' + SEE_GLSL + FOLD_GLSL + HABIT_GLSL + (edge ? '\nuniform vec2 uEdge;\nuniform vec2 uCenter;' : ''))
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWind;' + STANDS_GLSL + SEE_GLSL + FOLD_GLSL + HABIT_GLSL + (edge ? '\nuniform vec2 uEdge;\nuniform vec2 uCenter;' : ''))
+      .replace('void main() {', 'void main() {' + STANDS_READ)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         #ifdef USE_INSTANCING
           float ph = instanceMatrix[3].x * 0.21 + instanceMatrix[3].z * 0.17;
-          transformed = habit(transformed, instanceMatrix[3].xz, step(${FOL.NEEDLE[3].toFixed(2)}, aFol.y) * step(0.5, aFol.z));   // (src/stature.js: no two alike)
+          if (stands.x < 0.5) transformed = habit(transformed, instanceMatrix[3].xz, step(${FOL.NEEDLE[3].toFixed(2)}, aFol.y) * step(0.5, aFol.z));   // (src/stature.js: no two alike)
+          if (stands.y > 0.0 && aFol.z < -0.5) { if (transformed.y < -0.05) transformed.xz /= ${FLARE.toFixed(2)}; transformed.y = max(transformed.y, stands.y); }   // (a trunk ends where the ground is, and its own wide foot is not wanted)
           float bend = max(0.0, transformed.y - 1.2) * 0.012;
           transformed.x += sin(uWind * 1.3 + ph) * bend * (1.0 + 0.4 * sin(uWind * 3.1 + ph * 2.0));
           transformed.z += cos(uWind * 1.1 + ph * 1.3) * bend * 0.7;
@@ -367,7 +370,7 @@ export function treeMaterial(edge = null, smooth = false) {
         #include <opaque_fragment>`);
     leafLight(sh);
   };
-  m.customProgramCacheKey = () => (edge ? 'dirtline-tree18-edge' : 'dirtline-tree18');
+  m.customProgramCacheKey = () => (edge ? 'dirtline-tree20-edge' : 'dirtline-tree20');
   return m;
 }
 
@@ -649,7 +652,7 @@ export class World {
         if (n && n.dist < n.trail.width / 2 + 1.7) return false;
         return !this.nearLift(x, z, 10) && !this.liftFoot(x, z) && !this.tableNear(x, z) && !(this.features && this.features.height(x, z) > 0.01) && !this.wet(x, z) && !(this.gardens && this.gardens.on(x, z, 0.9));
       },
-    }, quality.forest, { ...treeGeometries(), treeFern: shared(treeFernGeometry()), treeFernFar: shared(treeFernGeometry(true)), snag: snagGeometry(), log: logGeometry(), boulder: rockGeometry() }, (edge) => treeMaterial(edge, !!quality.post)) : null;
+    }, quality.forest, { ...treeGeometries(), treeFern: shared(treeFernGeometry()), treeFernFar: shared(treeFernGeometry(true)), snag: snagGeometry(), log: logGeometry(), boulder: rockGeometry(), feet: this.treeSorts() }, (edge) => treeMaterial(edge, !!quality.post)) : null;
     // rock breaking out of the steep faces around the rider (src/crags.js); none in forest (where the imagery
     // shows canopy), on water, roads or buildings, or within a few metres of a trail, lift or jump
     this.crags = quality.crags ? new Crags(this.root, {
@@ -668,17 +671,20 @@ export class World {
   dryAt(x, z) { return this.fun ? this.fun.dry : dryness(this.frame.lat0 - z / this.frame.kz, this.frame.lon0 + x / this.frame.kx); }
   // a house's garden: the grass there is mown and little grows wild
   mown(x, z) { return this.buildings.yard(x, z) > 1; }
+  lawn(x, z) { return !!this.gardens && this.gardens.mown(x, z); }
   // m from (x, z) to the nearest trail's edge, 5 and more: 5
   roomAt(x, z) { const n = this.index.nearest(x, z, 6, (t) => t.kind !== 'run'); return n ? Math.min(5, n.dist - n.trail.width / 2) : 5; }
   // on a lake, pond or river (OSM water)
   yardAt(x, z) { const r = this.roads.at(x, z); return !!r && !!r.yard; }
   wet(x, z) { return this.water.wet(x, z) || this.water.drowned(x, z, this.terrain.ground(x, z)) || this.water.creeks.near(x, z, 0.3) || this.buildings.inside(x, z) || this.roads.on(x, z, 0.5) || this.pave.at(x, z) > 0 || this.gardens.on(x, z); }
+  // whose feet the trees round you stand on (src/treefoot.js): the conifers', the broadleaves' (none where these are junipers)
+  treeSorts() { return [CONIFER.pine ? 'pine' : 'spruce', CONIFER.desert ? null : CONIFER.broad]; }
   // spruce or pine: one kind of conifer a park, by the height at its start (or in the middle of tile t, whose photo came
   // first), settled before a tree is planted
   chooseConifer(t) {
     if (this.conifer) return;
     const b = t.bounds || (t.bounds = this.tileBounds(t)), o = this.terrain.has(0, 0) ? [0, 0] : [(b[0] + b[1]) / 2, (b[2] + b[3]) / 2];
-    this.pines = pinesAt(this.frame.lat0, this.frame.lon0, this.terrain.ground(...o)); CONIFER.pine = !!this.pines; CONIFER.desert = juniperShare(this.dryAt(...o)) >= JUNIPER.ONLY; this.conifer = CONIFER.pine ? 'pine' : 'spruce'; foliageTexture();
+    this.pines = pinesAt(this.frame.lat0, this.frame.lon0, this.terrain.ground(...o)); CONIFER.pine = !!this.pines; CONIFER.desert = juniperShare(this.dryAt(...o)) >= JUNIPER.ONLY; this.conifer = CONIFER.pine ? 'pine' : 'spruce'; foliageTexture(); if (this.forest && this.forest.sorts) this.forest.sorts(...this.treeSorts());
     const G = treeGeometries(); if (this.forest) { this.forest.meshes[0].geometry = G.coniferHero; this.forest.meshes[2].geometry = G.conifer; this.forest.meshes[1].geometry = G.broadHero; this.forest.meshes[3].geometry = G.broad; (this.forest.lone || []).forEach((im, k) => { im.geometry = k ? G.broad : G.conifer; }); }
   }
   // the share of broadleaf trees at (x, z), y m up: by region and height, and where the photo shows bare hardwoods, all but a few;

@@ -135,10 +135,17 @@ const mixc = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a
 const golden = Math.PI * (3 - Math.sqrt(5));
 
 // a trunk h m tall, r0 -> r1; with enough sides to show it, flared at the roots
+export const FLARE = 1.75;
 function trunk(L, n, r0, h, r1, dark, light) {
   if (!n) return;
   if (n < 5) { L.tube(n, 0, 0, 0, r0, 0, h, 0, r1, dark, light, 0, r0); return; }
-  L.tube(n, 0, -0.1, 0, r0 * 1.75, 0, 0.55, 0, r0, dark, dark, 0, r0); L.tube(n, 0, 0.55, 0, r0, 0, h, 0, r1, dark, light, 0, r0);
+  L.tube(n, 0, -0.1, 0, r0 * FLARE, 0, 0.55, 0, r0, dark, dark, 0, r0); L.tube(n, 0, 0.55, 0, r0, 0, h, 0, r1, dark, light, 0, r0);
+}
+
+// a trunk's bark: how the shader knows it, and its colour at the foot and some way up. sort: 'spruce', 'pine' or a broadleaf (KINDS)
+export function barkOf(sort) {
+  if (sort === 'spruce' || sort === 'pine') { const [a, b] = sort === 'pine' ? ['#6c5649', '#80654f'] : ['#5e4d3e', '#85705c'], f = lin(a); return { id: -1, foot: f, up: mixc(f, lin(b), 0.12) }; }
+  const K = KINDS[sort], [bark, dark] = K.PAINT.map(lin); return { id: K.BARK, foot: mixc(dark, bark, 0.25), up: mixc(dark, bark, 0.4) };
 }
 
 // whorls, sides per whorl, arching boughs on the lowest `droop` whorls. whole: so many cards of the painted crown, from `from` of

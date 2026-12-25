@@ -10,15 +10,16 @@ import { sent } from './sent.js';
 import { wettenAs } from './rain.js';
 import { overShade } from './castshade.js';
 import { logMaterial, bed, LOG, MOSS_U } from './deadwood.js';
-import { stoneLook, lie } from './rocks.js';
+import { stoneLook, cutBelow, lie } from './rocks.js';
 import { stoneColor } from './cliff.js';
 import { juniperShare } from './climate.js';
 import { JUNIPER, TREE_FERN } from './foliage.js';
 import { leafyShare } from './woods.js';
 import { TREE_FERNS, MOSS as MOSSY } from './kin.js';
-import { openness, isYoung, seedling, youngSize, outgrown, fitted, letDown, uneven, roomFor } from './stature.js';
+import { openness, isYoung, seedling, youngSize, outgrown, fitted, letDown, uneven, roomFor, habitOf, wideAt } from './stature.js';
 import { SNAG } from './snag.js';
 import { inView, viewOf, TURN } from './inview.js';
+import { FOOT, footOf, girth, setFoot } from './treefoot.js';
 
 export const CHUNK = 32;
 // a tree fern's shadow, and the room its trunk takes, are a broadleaf tree's of this size
@@ -40,7 +41,7 @@ export const broadShare = (y) => leafyShare(y);   // (where nothing better is kn
 // Forest-floor debris on the same sites: fallen logs under canopy (LOG per site at full cover, lying where the
 // ground is clear end to end) and boulders, scattered everywhere but piling up on steep ground (scree slopes
 // and outcrops, where the slope passes STEEP).
-export const DEBRIS = { LOG: 0.05, LOG_MIN_CANOPY: 0.4, BOULDER: 0.012, BOULDER_STEEP: 0.2, STEEP: 0.5 };
+export const DEBRIS = { LOG: 0.05, LOG_MIN_CANOPY: 0.4, BOULDER: 0.012, BOULDER_STEEP: 0.2, STEEP: 0.5, SUNK: 0.5 };   // SUNK: how much of a boulder is in the ground (of its height above and below the middle)
 // ground slope (rise per metre) at (x, z)
 const slopeAt = (w, x, z) => Math.hypot(w.ground(x + 1, z) - w.ground(x - 1, z), w.ground(x, z + 1) - w.ground(x, z - 1)) / 2;
 // forest-floor moss on boulders (linear)
@@ -177,19 +178,36 @@ export class Forest {
     this.snags = geos.snag ? new THREE.InstancedMesh(geos.snag, mat, Math.ceil(max * (w.snags || 0) * 1.6) + 16) : null;
     if (this.snags) { const im = this.snags; im.count = 0; im.frustumCulled = im.castShadow = im.receiveShadow = false; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.setColorAt(0, new THREE.Color(1, 1, 1)); im.instanceColor.setUsage(THREE.DynamicDrawUsage); im.renderOrder = -0.87; root.add(im); }
     // forest-floor debris: logs (src/deadwood.js) and boulders (the trail rocks' shape, grey)
-    const dmat = stoneLook(wettenAs(new THREE.MeshLambertMaterial({ vertexColors: true }), 'rock'), 3);
+    const dmat = stoneLook(wettenAs(new THREE.MeshLambertMaterial({ vertexColors: true }), 'rock'), 3), stone = cutBelow(geos.boulder, DEBRIS.SUNK - 0.04);   // (nothing of it under the ground: that still shows, see SINK in src/world.js)
     const sites = max;
-    this.debris = [[geos.log, logMaterial(), Math.ceil(sites * DEBRIS.LOG * 0.6) + 16], [geos.boulder, dmat, Math.ceil(sites * (DEBRIS.BOULDER + DEBRIS.BOULDER_STEEP) * 0.5) + 16]].map(([g, m, cap]) => {
+    this.debris = [[geos.log, logMaterial(), Math.ceil(sites * DEBRIS.LOG * 0.6) + 16], [stone, dmat, Math.ceil(sites * (DEBRIS.BOULDER + DEBRIS.BOULDER_STEEP) * 0.5) + 16]].map(([g, m, cap]) => {
       const im = new THREE.InstancedMesh(g, m, cap);
       im.count = 0; im.frustumCulled = false; im.castShadow = false; im.receiveShadow = false;
       im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       im.setColorAt(0, new THREE.Color(1, 1, 1)); im.instanceColor.setUsage(THREE.DynamicDrawUsage);
       root.add(im); return overShade(im);   // (their shadows on the ground: src/groundshade.js)
     });
+    // the roots at the foot of those near you (src/treefoot.js)
+    this.feetR = geos.feet ? FOOT.NEAR[quality.R > 100 ? 'high' : quality.R > 60 ? 'medium' : 'low'] : 0; this.feet = (geos.feet || []).map((sort, k) => {
+      const im = new THREE.InstancedMesh(footOf(sort || 'maple'), mat, Math.ceil(Math.PI * (this.feetR / quality.S) ** 2) + 8); im.sort = sort; im.visible = !!sort; im.count = 0; im.frustumCulled = im.castShadow = im.receiveShadow = false;
+      im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.setColorAt(0, new THREE.Color(1, 1, 1)); im.instanceColor.setUsage(THREE.DynamicDrawUsage); im.renderOrder = -0.895 + k * 0.001; root.add(im); return im;
+    });
     for (const im of this.layers()) keepFull(im);
     this.count = 0; this.logs = 0; this.boulders = 0; this.lying = []; this.turn = 0; this.view = null; this.eye = [0, 0]; this.fresh = false;
   }
-  layers() { return [...this.meshes, ...this.lone, ...this.debris, ...(this.snags ? [this.snags] : [])]; }
+  layers() { return [...this.meshes, ...this.lone, ...this.debris, ...(this.snags ? [this.snags] : []), ...this.feet]; }
+  // other trees grow here after all: their feet too
+  sorts(conifer, broad) { [conifer, broad].forEach((sort, k) => { const im = this.feet[k]; if (!im) return; im.sort = sort; im.visible = !!sort; if (sort) im.geometry = footOf(sort); }); }
+  // tree i of a chunk, the n-th of its kind that is drawn (put): how the ground lies there is worked out once
+  foot(ch, i, x, y, z, sc, k, from, n) {
+    const im = this.feet[k]; if (!im || !im.sort || sc < FOOT.LEAST || im.full.n >= im.instanceMatrix.count || (x - this.cx) ** 2 + (z - this.cz) ** 2 > this.feetR ** 2) return;
+    const g = ch.stands ||= new Float32Array(ch.trees.length / 5 * 3).fill(NaN), j = i * 3;
+    if (g[j] !== g[j]) { const G = this.w.ground, d = FOOT.SPAN; g[j] = G(x, z); g[j + 1] = (G(x + d, z) - G(x - d, z)) / (2 * d); g[j + 2] = (G(x, z + d) - G(x, z - d)) / (2 * d); }
+    const at = im.full.n++, high = from.full.mat[n * 16 + 5], up = (g[j] - y + 0.3) / high, turn = (x * 5.31 + z * 2.17) % 6.283, r = girth(im.sort, up) * wideAt(habitOf(x, z), up) * sc;
+    setFoot(im.full.mat, at * 16, x, g[j], z, g[j + 1], g[j + 2], r, turn, 0.75 + 0.35 * Math.min(1.4, sc));
+    from.full.mat[n * 16 + 7] = Math.max(0.001, up - r * (0.3 + 1.2 * Math.min(FOOT.STEEP, Math.hypot(g[j + 1], g[j + 2]))) / high);   // (its trunk ends there, on the side where the ground is lowest: STANDS_GLSL)
+    im.full.col.set(from.full.col.subarray(n * 3, n * 3 + 3), at * 3);
+  }
   // Call every frame once the camera stands: of all that stands round the rider only what it can see is drawn. A crown is worth
   // hundreds of corners, and two thirds of them are behind you. Without a camera: everything.
   look(camera) {
@@ -231,7 +249,7 @@ export class Forest {
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(), col = new THREE.Color();
     const n = [0, 0, 0, 0, 0, 0], drawn = [], bare = this.w.dryAt ? juniperShare(this.w.dryAt(this.cx, this.cz)) : 0, mossy = (this.w.mossy ?? MOSSY.REST) * (1 - bare);
     MOSS_U.value = mossy; this.lying = []; this.turn++;
-    this.grid.clear(); let dead = 0;
+    this.grid.clear(); let dead = 0; for (const im of this.feet) im.full.n = 0;
     for (const [, ci, cj] of want) {
       const ch = this.chunks.get(ci * 100003 + cj); if (!ch) continue;
       const a = ch.trees;
@@ -242,13 +260,13 @@ export class Forest {
         const jun = a[k + 4] === 2, fern = a[k + 4] === 3, sort = a[k + 4] ? 1 : 0;
         const near = this.near * Math.min(1, 0.3 + sc), kind = fern ? ((x - this.cx) ** 2 + (z - this.cz) ** 2 > (FERN_NEAR * Math.min(1, 0.4 + sc)) ** 2 ? 5 : 4) : sort + ((x - this.cx) ** 2 + (z - this.cz) ** 2 > near * near ? 2 : 0)   /* (a small tree's detail is lost sooner) */, im = this.meshes[kind];
         if (n[kind] >= im.instanceMatrix.count) continue;
-        put(im, n[kind]++, x, y, z, sc, a[k + 4], this.w.tint, (this.w.snags || 0) * SNAG.DYING);
+        put(im, n[kind]++, x, y, z, sc, a[k + 4], this.w.tint, (this.w.snags || 0) * SNAG.DYING); if (a[k + 4] < 2) this.foot(ch, k / 5, x, y, z, sc, sort, im, n[kind] - 1);
         const size = fern ? sc * FERN_SIZE : sc; drawn.push(x, y, z, size, sort); this.solid(x, z, y, size);
       }
     }
     this.meshes.forEach((im, kind) => { im.full.n = n[kind]; }); if (this.snags) this.snags.full.n = dead;
     this.drawn = new Float32Array(drawn);
-    // debris: logs half sunk along their slope, boulders two-fifths buried; both fade out by the ring's edge
+    // debris: logs half sunk along their slope, boulders sunk by SUNK; both fade out by the ring's edge
     const e = new THREE.Euler(0, 0, 0, 'YXZ'), tip = new THREE.Quaternion(), nd = [0, 0], R2 = this.q.R * this.q.R;
     for (const [, ci, cj] of want) {
       const ch = this.chunks.get(ci * 100003 + cj); if (!ch || !ch.debris) continue;
@@ -267,7 +285,7 @@ export class Forest {
           col.setRGB(0.3 + t * 0.08, 0.22 + t * 0.05, 0.15 + t * 0.03, THREE.SRGBColorSpace);   // weathered bark
         } else {
           e.set(0, a[k + 5], 0); q.setFromEuler(e); q.premultiply(lie(tip, y - this.w.ground(x + size * 0.7, z), y - this.w.ground(x, z + size * 0.7), size * 0.7));
-          s.set(size * 1.1, size * (0.55 + t * 0.35), size * (0.65 + t * 0.4)); p.set(x, y - size * 0.4, z);
+          s.set(size * 1.1, size * (0.55 + t * 0.35), size * (0.65 + t * 0.4)); p.set(x, y - s.y * DEBRIS.SUNK, z);
           // the local stone like the trail rocks, some of it mossy on the forest floor
           col.setRGB(...stoneColor(this.w.stone ? this.w.stone(x, z) : null, t));
           const moss = ((x * 7.13 + z * 3.31) % 1 + 1) % 1; if (moss < 0.55 * mossy) col.lerp(MOSS, 0.45 * (1 - moss / 0.55));   // none in dry country

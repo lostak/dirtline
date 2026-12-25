@@ -4,6 +4,7 @@
 import { COAT } from './facade-paint.js';
 import { lot } from './house-style.js';
 import { planPath, buildPath, pathLook, streetOf, DOORWAY } from './doorway.js';
+import { LAWNS, lawnFor, planLawn, buildLawn, inside } from './lawns.js';
 import { OUTSIDE, planOutside, footing, buildThing, atWall } from './outside.js';
 
 export const GARDEN = {
@@ -38,7 +39,11 @@ function cut(S, n, d, tag) {
 // the garden of house b -> null or { kind .. colour, runs: [[[x, z] ...] ...], front: per run, whether it is towards the road }
 // at: { region, houses(x, z, r) -> [b], roads(x, z, r) -> [road], free(x, z) }
 export function planGarden(b, at) {
-  const G = gardenOf(b, at.region); if (!G) return null; const R = rectOf(b), room = GARDEN.ROOM[0] + GARDEN.ROOM[1] * lot(b.id, 63), H = cornersOf(R), reach = Math.hypot(R.hl, R.hw) + room * 1.5; let S = cornersOf(R, room).map((p) => ({ p, tag: null }));
+  const G = gardenOf(b, at.region), T = G && landOf(b, at); return T ? fence(b, at, G, T) : null;
+}
+// the land of house b: { S: its corners { p, tag: what the edge from there on borders on }, way: towards the road, door: it stands right at the road }, or null
+export function landOf(b, at, wide = GARDEN.ROOM) {
+  const R = rectOf(b), room = wide[0] + wide[1] * lot(b.id, 63), H = cornersOf(R), reach = Math.hypot(R.hl, R.hw) + room * 1.5; let S = cornersOf(R, room).map((p) => ({ p, tag: null }));
   // the land ends at a line; where that is less than CLOSE from the house nothing stands on it (two such sides at most)
   let open = 0, door = false; const side = (n, d, tag) => { const tight = H.some((p) => p[0] * n[0] + p[1] * n[1] - d < GARDEN.CLOSE); if (tight && tag === 'road') door = true; if (tight && ++open > 2) return false; S = cut(S, n, d, tight ? 'open' : tag); return S.length > 2; };
   let way = null, least = Infinity;
@@ -52,6 +57,10 @@ export function planGarden(b, at) {
     if (o === b) continue; const Q = rectOf(o), T = cornersOf(Q); let gap = -Infinity, n = null, d = 0; for (const w of [R.u, R.v, Q.u, Q.v]) { const p = H.map((q) => q[0] * w[0] + q[1] * w[1]), q = T.map((q) => q[0] * w[0] + q[1] * w[1]), g1 = Math.min(...p) - Math.max(...q), g2 = Math.min(...q) - Math.max(...p); if (g1 > gap) { gap = g1; n = w; d = Math.max(...q) + g1 / 2; } if (g2 > gap) { gap = g2; n = [-w[0], -w[1]]; d = -(Math.min(...q) - g2 / 2); } }
     if (!side(n, d, o)) return null;
   }
+  return { S, way, door };
+}
+function fence(b, at, G, { S, way, door }) {
+  const R = b.rect;
   // the gate: in the side that looks at the road, nearest the house's middle; without a road, in the longest
   const edges = S.map((s, i) => { const q = S[(i + 1) % S.length].p, dx = q[0] - s.p[0], dz = q[1] - s.p[1], L = Math.hypot(dx, dz); return { a: s.p, b: q, L, dx: dx / (L || 1), dz: dz / (L || 1), tag: s.tag }; }), sgn = Math.sign(edges.reduce((s, e) => s + (e.a[0] - R.c[0]) * (e.b[1] - R.c[1]) - (e.a[1] - R.c[1]) * (e.b[0] - R.c[0]), 0)) || 1;
   let gate = null, best = -Infinity; for (const e of edges) { const looks = way ? (e.dz * way[0] - e.dx * way[1]) * sgn * 20 : 0, v = Math.min(e.L, GARDEN.GATE + 3) + looks; if (e.tag !== 'open' && e.L > GARDEN.GATE + 0.8 && v > best) { best = v; gate = e; } } if (door) gate = null; else if (!gate) return null;   // (a house right at the street needs none)
@@ -63,7 +72,7 @@ export function planGarden(b, at) {
     if (run && face !== f && G.kind === 'pickets') stop(); face = (run && face) || f; const spans = e === gate ? [[0, g - GARDEN.GATE / 2], [g + GARDEN.GATE / 2, e.L]] : [[0, e.L]];
     for (const [s0, s1] of spans) { if (s0 > 0) stop(); const m = Math.max(1, Math.round((s1 - s0) / GARDEN.STEP)); for (let i = 0; i <= m; i++) { const s = s0 + (s1 - s0) * i / m, p = [e.a[0] + e.dx * s, e.a[1] + e.dz * s]; if (!at.free(p[0], p[1])) { stop(); face = f; continue; } if (!run) run = [p]; else { const q = run[run.length - 1]; if (Math.hypot(p[0] - q[0], p[1] - q[1]) > 0.05) run.push(p); } } }
   }
-  stop(); return runs.length ? { ...G, runs, front, gate: gate ? [gate.a[0] + gate.dx * g, gate.a[1] + gate.dz * g] : null } : null;
+  stop(); return runs.length ? { ...G, runs, front, land: S, gate: gate ? [gate.a[0] + gate.dx * g, gate.a[1] + gate.dz * g] : null } : null;
 }
 // a garden into M, as src/buildings.js piece takes it. Returns how many bits stand there
 export function buildGarden(g, S, M, piece, ground) {
@@ -90,10 +99,12 @@ export function buildGarden(g, S, M, piece, ground) {
 export class Gardens {
   // o: { region, roads: RoadIndex or null (a function), free(x, z), ground(x, z), town(x, z) }
   constructor(o) { this.o = o; this.set([]); }
-  set(houses) { const C = 40; this.plans = new Map(); this.kept = new Map(); this.cells = new Map(); this.ways = new Map(); this.grid = new Map(); for (const b of houses) { b.rect = null; b.path = undefined; const c = rectOf(b).c, k = Math.floor(c[0] / C) * 65536 + Math.floor(c[1] / C); let a = this.grid.get(k); if (!a) this.grid.set(k, (a = [])); a.push(b); } this.any = houses.length > 0; }
+  set(houses) { const C = 40; this.plans = new Map(); this.kept = new Map(); this.cells = new Map(); this.ways = new Map(); this.lawns = new Map(); this.turf = new Map(); this.grid = new Map(); for (const b of houses) { b.rect = null; b.path = undefined; const c = rectOf(b).c, k = Math.floor(c[0] / C) * 65536 + Math.floor(c[1] / C); let a = this.grid.get(k); if (!a) this.grid.set(k, (a = [])); a.push(b); } this.any = houses.length > 0; }
   houses(x, z, r) { const C = 40, out = []; for (let i = Math.floor((x - r) / C); i <= Math.floor((x + r) / C); i++) for (let j = Math.floor((z - r) / C); j <= Math.floor((z + r) / C); j++) for (const b of this.grid.get(i * 65536 + j) || []) if (Math.hypot(b.rect.c[0] - x, b.rect.c[1] - z) < r + Math.max(b.rect.hl, b.rect.hw)) out.push(b); return out; }
+  // what the plans ask of the map
+  at() { const I = this.o.roads(); return { region: this.o.region, houses: (x, z, r) => this.houses(x, z, r), roads: (x, z, r) => I.near(x, z, r).filter((q) => !q.yard), free: this.o.free }; }
   plan(b) {
-    if (this.plans.has(b)) return this.plans.get(b); const I = this.o.roads(); let g = null; if (I && b.rect && this.o.town(b.rect.c[0], b.rect.c[1]) < 2) g = planGarden(b, { region: this.o.region, houses: (x, z, r) => this.houses(x, z, r), roads: (x, z, r) => I.near(x, z, r).filter((q) => !q.yard), free: this.o.free });
+    if (this.plans.has(b)) return this.plans.get(b); const I = this.o.roads(); let g = null; if (I && b.rect && this.o.town(b.rect.c[0], b.rect.c[1]) < 2) g = planGarden(b, this.at());
     this.plans.set(b, g); return g;
   }
   // what they keep outside (src/outside.js): the things of one house; and those that stand near (x, z)
@@ -111,7 +122,14 @@ export class Gardens {
   }
   build(b, M, piece) {
     for (const o of this.things(b)) { const y = this.stands(o); if (y != null) buildThing(o, y, b.style, M, piece, !!this.o.snow && this.o.snow()); }
-    if (this.o.door && b.style && b.base !== undefined) for (const o of atWall(b, this.o.door(b), this.o.region, this.o.ground)) buildThing(o, o.y, b.style, M, piece); const g = this.plan(b), p = this.path(b); if (p) buildPath(p, pathLook(b.id, this.o.region), b.style, M, piece, this.o.ground); return g ? buildGarden(g, b.style, M, piece, this.o.ground) : 0; }
+    if (this.o.door && b.style && b.base !== undefined) for (const o of atWall(b, this.o.door(b), this.o.region, this.o.ground)) buildThing(o, o.y, b.style, M, piece); const g = this.plan(b), p = this.path(b); if (p) buildPath(p, pathLook(b.id, this.o.region), b.style, M, piece, this.o.ground); const l = !(this.o.snow && this.o.snow()) && this.lawn(b); if (l) buildLawn(l, b.rect, b.style, M, piece, this.o.ground); return g ? buildGarden(g, b.style, M, piece, this.o.ground) : 0; }
+  // the lawn round a house, or null
+  lawn(b) { let l = this.lawns.get(b); if (l === undefined && this.o.roads()) { let T = null; if (lawnFor(b, b.rect, this.o.region) && this.o.town(...b.rect.c) < 2) { const g = this.plan(b); T = g ? g.land : landOf(b, this.at(), LAWNS.ROOM); } this.lawns.set(b, (l = T ? planLawn(b, T.map ? T.map((s) => s.p) : T.S.map((s) => s.p), b.rect, { region: this.o.region, free: this.o.free }) : null)); } return l || null; }
+  // is (x, z) on one? (nothing wild grows there)
+  mown(x, z) {
+    if (!this.any || !this.o.roads()) return false; const C = 8, i = Math.floor(x / C), j = Math.floor(z / C), k = i * 65536 + j; let a = this.turf.get(k); if (!a) { const cx = (i + 0.5) * C, cz = (j + 0.5) * C; this.turf.set(k, (a = this.houses(cx, cz, C * 0.71 + LAWNS.ROOM[0] + LAWNS.ROOM[1] + 4).map((b) => this.lawn(b)).filter(Boolean))); }
+    for (const l of a) if (inside(l.shape, x, z)) return true; return false;
+  }
   // the path from a built house's door to its road, as a run of points, or null
   path(b) {
     if (b.path !== undefined) return b.path; const I = this.o.roads(), d = this.o.door && this.o.door(b), R = b.rect; if (!I || !R || b.base === undefined) return null; const a = 4 * R.hl * R.hw; b.path = null;
@@ -123,6 +141,7 @@ export class Gardens {
   *surveyed(x, z) {
     if (!this.any || !this.o.roads()) return; const C = 8, i = Math.floor(x / C), j = Math.floor(z / C); if (this.ways.has(i * 65536 + j)) return; const cx = (i + 0.5) * C, cz = (j + 0.5) * C;
     for (const b of this.houses(cx, cz, DOORWAY.LONGEST)) if (b.path === undefined && b.base !== undefined) { this.plan(b); yield; this.path(b); yield; }
+    for (const b of this.houses(cx, cz, C * 0.71 + LAWNS.ROOM[0] + LAWNS.ROOM[1] + 4)) if (!this.lawns.has(b)) { this.lawn(b); yield; }
     for (const b of this.houses(cx, cz, C * 0.71 + 23.5)) if (!this.kept.has(b)) { for (const q of this.houses(b.rect.c[0], b.rect.c[1], 34)) if (!this.plans.has(q)) { this.plan(q); yield; } this.things(b); yield; }
   }
   // is (x, z) on such a path, or where something stands on the ground? (nothing grows there; room: m a tree keeps from any of them)

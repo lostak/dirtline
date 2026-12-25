@@ -6,7 +6,7 @@
 //          leaves) and not in its frames' colour, A: anything but wall
 // Both come as layers of one texture: a wall looks up one of each, so it can have any window without a branch.
 // (Kept apart from three.js: the worker runs it.)
-export const COAT = { N: 256, M: 2, PLASTER: 0, SIDING: 1, BOARDS: 2, STONE: 3, LOGS: 4, BRICK: 5, SLATE: 6, TILES: 7, SEAM: 8, IRON: 9, GRAVEL: 10, LEAVES: 11, FLOWERS: 12, COUNT: 13 };
+export const COAT = { N: 256, M: 2, PLASTER: 0, SIDING: 1, BOARDS: 2, STONE: 3, LOGS: 4, BRICK: 5, SLATE: 6, TILES: 7, SEAM: 8, IRON: 9, GRAVEL: 10, LEAVES: 11, FLOWERS: 12, LAWN: 13, COUNT: 14 };
 export const BAY = { N: 256, W: 3, H: 2.8, SHUTTERS: 0, CASEMENT: 1, FRENCH: 2, PAIR: 3, PICTURE: 4, SASH: 5, SMALL: 6, DOOR: 7, GARAGE: 8, SHOP: 9, BARN: 10, CAFE: 11, COUNT: 12 };
 const hash = (i, k = 0) => { let h = (Math.imul(i, 374761393) + Math.imul(k, 668265263)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 const mod = (a, n) => ((a % n) + n) % n, clamp = (v) => (v < 0 ? 0 : v > 1 ? 1 : v), sm = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -32,8 +32,11 @@ const COATS = {
   // geraniums in a box: small leaves, and round heads of blossom
   [COAT.FLOWERS]: (u, v) => {
     const spots = (n, seed, share, r0) => { const x = u * n, y = v * n, i = Math.floor(x), j = Math.floor(y); let best = 0; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const k = mod(i + a, n) + mod(j + b, n) * n; if (hash(k, seed) > share) continue; const d = Math.hypot(x - i - a - hash(k, seed + 1), y - j - b - hash(k, seed + 2)) / (r0 * (0.75 + 0.5 * hash(k, seed + 3))); best = Math.max(best, 1 - d); } return best; };
-    const leaf = spots(44, 71, 1, 0.72), head = spots(18, 76, 0.76, 0.68), g = sm(0, 0.12, head); return [0.5 * (g > 0.5 ? 1.25 + 0.45 * head + 0.4 * (hash(Math.floor(u * 170) + 997 * Math.floor(v * 170), 81) - 0.5) : 0.4 + 0.9 * Math.max(0, leaf)), g];
+    // (a head is 5 cm across. Three times that they ran together into the blotches of a soldier's coat)
+    const leaf = spots(62, 71, 1, 0.8), deep = noise(u, v, 13, 13, 83), head = spots(37, 76, 0.2 + 0.5 * sm(0.35, 0.65, noise(u, v, 9, 9, 84)), 0.52), g = sm(0, 0.12, head); return [0.5 * (g > 0.5 ? 1.2 + 0.5 * head + 0.5 * (hash(Math.floor(u * 190) + 997 * Math.floor(v * 190), 81) - 0.5) : (0.3 + 0.95 * Math.max(0, leaf)) * (0.65 + 0.7 * deep)), g];
   },
+  // a mown lawn (src/lawns.js): short blades, clumps, and the stripes of the mower, there and back, a metre each
+  [COAT.LAWN]: (u, v) => [0.5 * (0.55 + 0.9 * noise(u, v, 100, 128, 91)) * (0.86 + 0.28 * noise(u, v, 21, 16, 92)), sm(0.44, 0.56, Math.abs(v * 2 - 1) + 0.09 * (noise(u, v, 16, 40, 93) - 0.5)) * (0.7 + 0.3 * noise(u, v, 9, 9, 94))],
   [COAT.GRAVEL]: (u, v) => [0.5 * (0.8 + 0.4 * noise(u, v, 128, 128, 24)) * (0.94 + 0.12 * noise(u, v, 5, 5, 25)), 0.4 * noise(u, v, 7, 7, 26)],
 };
 // rubble: stones set close, each with a tone of its own, rounded, in mortar
