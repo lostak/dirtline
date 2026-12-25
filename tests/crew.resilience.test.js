@@ -2,7 +2,7 @@
 // group run, broadcasts lost, and devices whose clocks disagree.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Crew, groupStart, HEAL_MS, QUIET_MS, AWAY_KEEP, CLOCK_TRUST, GHOST_MAX, cleanGhost } from '../src/crew.js';
+import { Crew, groupStart, layFor, Interp, HEAL_MS, QUIET_MS, AWAY_KEEP, CLOCK_TRUST, GHOST_MAX, cleanGhost } from '../src/crew.js';
 import { packGhost, unpackGhost } from '../src/online.js';
 import { makeFrame } from '../src/geo.js';
 import { ghostAt } from '../src/runs.js';
@@ -43,6 +43,10 @@ test('group start time: a good clock is used as is; a wrong clock falls back to 
   assert.equal(groupStart({ at: now - 30000, in: -30000 }, now), null);
   assert.equal(groupStart({ in: 'soon' }, now), null);
   assert.equal(groupStart({}, now), null);
+  // read 3 s after it came (the phone was loading): how long it lay about is known from the caller's positions, so the gate still drops for both at once
+  const I = new Interp(); assert.equal(I.ahead, null); [120, 60, 900, 75, 2300].forEach((lag, i) => I.push({ t: 1000 + i * 200, lat: 50, lon: -122, y: 0, yaw: 0 }, 1000 + i * 200 + 5000 + lag)); assert.equal(I.ahead, 5060, 'the quickest trip');
+  const p = { interp: I }; assert.equal(layFor({ c: 2000 }, p, 2000 + 5060 + 3000), 3000); assert.equal(layFor({}, p, 9000), 0, 'an older game says nothing of it'); assert.equal(layFor({ c: 2000 }, null, 9000), 0); assert.equal(layFor({ c: 2000 }, p, 2000 + 5060 + 40000), 0, 'nonsense'); assert.equal(layFor({ c: 2000 }, p, 7000), 0);
+  assert.equal(groupStart({ at: now + 12000, in: 15000 }, now, 3000), now + 12000); assert.equal(groupStart({ at: now + 12000 - 90000, in: 15000 }, now, 3000), now + 12000, 'and with a clock that is wrong');
 });
 
 test('late to a group run: the caller fills you in, with the countdown still right', async () => {

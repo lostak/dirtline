@@ -91,6 +91,10 @@ export const ACH = [
   A('crew1', 'Together', 'Riding buddies', 'Ride with another rider nearby for a minute', 'rodeWith', 60, 200, 's'),
   A('group1', 'Together', 'Gate drop', 'Finish a group run', 'groupRuns', 1, 200),
   A('groupwin', 'Together', 'Podium top step', 'Win a group run against at least one rider', 'groupWins', 1, 400),
+  A('train1', 'Together', 'On the wheel', 'Ride 300 m in a train: close behind another rider, or one behind you', 'trainBest', 300, 150, 'm'),
+  A('train2', 'Together', 'Long haul', 'Ride 2 km in one train', 'trainBest', 2000, 500, 'm'),
+  A('train3', 'Together', 'Party train', 'Ride in a train of four', 'trainMost', 4, 400),
+  A('train4', 'Together', 'In sync', 'Take 25 jumps together in a train', 'trainJumps', 25, 300),
 ];
 
 // XP needed to reach level L: 0, 300, 900, 1800, 3000 ... (grows gently)
@@ -101,12 +105,12 @@ export function levelOf(xp) {
   return { level: L, into: xp - levelXp(L), need: levelXp(L + 1) - levelXp(L) };
 }
 
-const STATS = { dist: 0, vert: 0, air: 0, bigAir: 0, topSpeed: 0, runs: 0, perfects: 0, flips: 0, doubleFlips: 0, spins: 0, whips: 0, lifts: 0, expert: 0, cleanRuns: 0, bests: 0, rodeWith: 0, groupRuns: 0, groupWins: 0, cleared: 0, daily: 0, races: 0, racePodiums: 0, raceWins: 0, enduros: 0, enduroWins: 0 };
+const STATS = { dist: 0, vert: 0, air: 0, bigAir: 0, topSpeed: 0, runs: 0, perfects: 0, flips: 0, doubleFlips: 0, spins: 0, whips: 0, lifts: 0, expert: 0, cleanRuns: 0, bests: 0, rodeWith: 0, groupRuns: 0, groupWins: 0, cleared: 0, daily: 0, races: 0, racePodiums: 0, raceWins: 0, enduros: 0, enduroWins: 0, trains: 0, trainBest: 0, trainMost: 0, trainJumps: 0, trainPoints: 0 };
 
 // XP from the counts alone (the profile page computes a public rider's level the same way)
 export function xpFrom({ stats = {}, trails = 0, places = 0, medals = {}, unlocked = [] }) {
   const s = { ...STATS, ...stats };
-  let xp = s.dist / 100 + s.vert / 10 + s.air * 2 + s.runs * 40 + trails * 30 + places * 60 + s.perfects * 5 + (s.flips + s.spins) * 20 + s.whips * 5 + s.lifts * 10;
+  let xp = s.dist / 100 + s.vert / 10 + s.air * 2 + s.runs * 40 + trails * 30 + places * 60 + s.perfects * 5 + (s.flips + s.spins) * 20 + s.whips * 5 + s.lifts * 10 + s.trainPoints / 20;
   xp += (medals.bronze || 0) * 20 + (medals.silver || 0) * 40 + (medals.gold || 0) * 80;
   const done = new Set(unlocked);
   for (const a of ACH) if (done.has(a.id)) xp += a.xp;
@@ -282,6 +286,8 @@ export class Progress {
   together(dt) { this.stats.rodeWith += dt; this.dirty = true; }
   // a race with a field of riders (src/field.js): your place, of how many
   raced(place, of) { const s = this.stats; s.races++; if (of > 3 && place <= 3) s.racePodiums++; if (of > 1 && place === 1) s.raceWins++; this.dirty = true; return this.check(); }
+  // a train that is over (src/train.js): was it your longest?
+  trained(T) { const s = this.stats, best = s.trains > 0 && T.m > s.trainBest; s.trains++; s.trainBest = Math.max(s.trainBest, T.m); s.trainMost = Math.max(s.trainMost, T.most); s.trainJumps += T.jumps; s.trainPoints += T.points; this.dirty = true; return best; }
   // an enduro ridden to its end (src/enduro.js)
   enduro(place, of) { const s = this.stats; s.enduros++; if (of > 1 && place === 1) s.enduroWins++; this.dirty = true; return this.check(); }
   group(won) { this.stats.groupRuns++; if (won) this.stats.groupWins++; this.dirty = true; return this.check(); }

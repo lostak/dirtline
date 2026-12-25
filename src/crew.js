@@ -19,6 +19,7 @@ export const GROUP_LEAD = 15000;     // ms between calling a group run and the g
 export const HEAL_MS = 20000;        // a room that has been reconnecting this long is rebuilt from scratch
 export const AWAY_KEEP = 10 * 60000; // a rider who switched apps stays parked on the mountain this long
 export const QUIET_MS = 12000;       // a rider who stops sending (and didn't say they were away) is hidden after this
+export const LAY = 10000;             // ms a call can have lain about before it is read
 export const CLOCK_TRUST = 2000;     // a group-run start time from a clock this close to ours is used as is
 export const REACTIONS = ['🔥', '🤙', '👏', '😮', '💀', '🙌'];
 // Quick chat: a fixed set (keys 1-6 while riding, or the Riders panel), so there's nothing to moderate.
@@ -114,10 +115,12 @@ export const STALL = { LONE: 120, AGAIN: 10000, BURST: 150 };
 const BUF = 32;
 export class Interp {
   constructor() {
-    this.buf = []; this.off = null; this.lastAt = 0; this.gap = 1000 / 6; this.wob = 40;
+    this.buf = []; this.trips = []; this.off = null; this.lastAt = 0; this.gap = 1000 / 6; this.wob = 40;
     this.stall = null; this.before = null;               // the last two stalls { at (first snapshot of it), w }
     this.rt = null; this.lastNow = 0; this.err = { x: 0, y: 0, z: 0, yaw: 0 }; this.o = null;
   }
+  // how far our clock is ahead of the sender's, ms: the quickest of the last few trips; null: not enough heard yet
+  get ahead() { return this.trips.length < 4 ? null : Math.min(...this.trips); }
   // Snapshot t is on the sender's clock; at is when it arrived on ours (defaults to t: same clock).
   push(s, at = s.t) {
     const b = this.buf, last = b[b.length - 1];
@@ -127,7 +130,7 @@ export class Interp {
     // where the rider was being drawn just before this snapshot changed the path
     const pre = this.rt != null && b.length ? this.raw(this.rt) : null;
     // clock: the quickest trip seen so far marks the two clocks' offset; let it creep so drift is followed
-    const tr = at - s.t;
+    const tr = at - s.t; this.trips.push(tr); if (this.trips.length > BUF) this.trips.shift();
     if (this.off == null) this.off = tr;
     else { this.off = Math.min(tr, this.off + Math.max(0, at - this.lastAt) * 0.0005); }
     const w = tr - this.off;                              // how late this one was, ms
@@ -469,7 +472,7 @@ export class Crew {
         this.onChange('peers');
       }
     } else if (m.type === 'group') {
-      const at = groupStart(m, this.now()); if (at == null || typeof m.key !== 'string') return;
+      const at = groupStart(m, this.now(), layFor(m, p, this.clock())); if (at == null || typeof m.key !== 'string') return;
       const key = m.key.slice(0, 120);
       if (this.group && !this.groupOver()) {
         const e = cleanEnduro(m.e), was = this.group.enduro;     // the next stage of the enduro you are in: on to it
@@ -550,7 +553,7 @@ export class Crew {
   reannounce(to) {
     const g = this.group; if (!g || this.groupOver()) return;
     const now = this.now();
-    if (g.byId === this.me.id && now < g.at + 20000) this.send({ type: 'group', key: g.key, name: g.name, at: g.at, in: g.at - now, f: g.field || undefined, e: g.enduro || undefined }, to);
+    if (g.byId === this.me.id && now < g.at + 20000) this.send({ type: 'group', key: g.key, name: g.name, at: g.at, in: g.at - now, c: Math.round(this.clock()), f: g.field || undefined, e: g.enduro || undefined }, to);
     const mine = g.results.get(this.me.id);
     if (mine) this.send(finMsg(g.key, mine), to);
   }
@@ -623,7 +626,7 @@ export class Crew {
   callGroup(key, name, lead = GROUP_LEAD, field = null, enduro = null) {
     const at = this.now() + lead;
     this.group = { key, name, at, by: this.me.name, byId: this.me.id, results: new Map(), joined: true, mine: true, field: cleanField(field), enduro: cleanEnduro(enduro) };
-    this.send({ type: 'group', key, name, at, in: lead, f: this.group.field || undefined, e: this.group.enduro || undefined });
+    this.send({ type: 'group', key, name, at, in: lead, c: Math.round(this.clock()), f: this.group.field || undefined, e: this.group.enduro || undefined });
     this.onChange('group');
     return this.group;
   }
@@ -713,13 +716,16 @@ export function cleanField(f) {
   if (!f || typeof f !== 'object') return null; const n = Math.round(Number(f.n)), ref = Math.round(Number(f.ref) * 100) / 100;
   return n >= 1 && n <= 8 && ref > 5 && ref < 3600 ? { n, ref, seed: String(f.seed ?? '').slice(0, 24) } : null;
 }
+// how long a call has lain about before it was read, ms: its ride-clock time (c) against the quickest trip of the caller's own positions
+export function layFor(m, p, clock) { const c = Number(m.c), ahead = p && p.interp ? p.interp.ahead : null, lay = Number.isFinite(c) && ahead != null ? clock - c - ahead : 0; return lay > 0 && lay < LAY ? lay : 0; }
 // When a group run's gate drops, on our clock. The call carries the start on the caller's wall clock
 // (at) and how long until then (in). Phone and PC clocks are usually within a fraction of a second, so
 // at is used when it agrees with in; a device whose clock is off would otherwise start the race early or
-// never, so then in (counted from when the call arrived) wins. Returns null for a stale or bogus call.
-export function groupStart(m, now) {
+// never, so then in (counted from when the call arrived) wins. That is late by as long as the call lay about while a phone
+// was busy loading the next trail: lay (layFor) is taken off it. Returns null for a stale or bogus call.
+export function groupStart(m, now, lay = 0) {
   const at = Number(m.at), inMs = Number(m.in);
-  let t = Number.isFinite(inMs) && inMs > -20000 && inMs < 60000 ? now + inMs : null;
+  let t = Number.isFinite(inMs) && inMs > -20000 && inMs < 60000 ? now + inMs - lay : null;
   if (Number.isFinite(at) && (t == null ? at > now - 2000 && at < now + 60000 : Math.abs(at - t) <= CLOCK_TRUST)) t = at;
   if (t == null || t < now - 20000 || t > now + 60000) return null;
   return t;
