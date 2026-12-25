@@ -305,9 +305,7 @@ export function facadeMaterial() {
         if (q.y - cell.y > 1.0 - clamp(fwidth(q.y), 0.006, 0.3)) b = vec4(0.5, 0.0, 0.0, 0.0);   // (no sill of the next one up: the picture repeats)
         float in1 = step(0.0, q.x) * step(q.x, vWin.w) * step(0.0, q.y) * step(q.y, vCol.a); b = mix(vec4(0.5, 0.0, 0.0, 0.0), b, in1);
         vec3 frame = mix(vec3(0.055, 0.035, 0.022), vec3(0.78, 0.76, 0.71), vAcc.a), pane = vec3(0.1, 0.115, 0.13); bGlass = b.g * b.a; bOdd = vec2(rnd, odd) - 0.5;
-        float far = length(vViewPosition), lit = 0.0, shop = in1 * (step(abs(kind - ${BAY.SHOP}.0), 0.2) + step(abs(kind - ${BAY.CAFE}.0), 0.2));
-        // what is on its shelves comes in colours
-        vec2 g2 = floor(vec2((q.x - cell.x) * 17.0, (q.y - cell.y) * 5.5)); float hue = fract((g2.x * 0.37 + g2.y * 0.53 + cell.x * 0.29 + vWin.z * 0.071) * 1.618); vec3 goods = 0.16 + 0.36 * clamp(abs(fract(hue + vec3(0.0, 0.67, 0.33)) * 6.0 - 3.0) - 1.0, 0.0, 1.0) * vec3(1.0, 0.85, 0.8);
+        float far = length(vViewPosition), lit = 0.0, shop = in1 * (step(abs(kind - ${BAY.SHOP}.0), 0.2) + step(abs(kind - ${BAY.CAFE}.0), 0.2)); vec3 goods = vAcc.rgb;
         if (bGlass > 0.02 && far < ${ROOM.FAR.toFixed(1)}) {
           // a room behind the glass: which of its walls the look through this dot of the pane ends on
           vec3 N = normalize(vNormal), Y = viewMatrix[1].xyz, look = -vViewPosition / far, d = vec3(dot(look, cross(Y, N)), dot(look, Y), max(-dot(look, N), 0.02)), size = vec3(1.0 / vFac.z, fh, ${ROOM.DEEP.toFixed(1)} + odd), at = vec3((q - cell) * size.xy, 0.0);
@@ -318,6 +316,8 @@ export function facadeMaterial() {
           if (t != t3.y) room = mix(room, vec3(0.055, 0.045, 0.04), step(h.y, 0.2 + 0.22 * fract(rnd * 7.0)) * step(0.3, fract(h.x * 1.4 + h.z * 1.7 + rnd * 5.0)));
           float gone = smoothstep(${ROOM.FADE.toFixed(1)}, ${ROOM.FAR.toFixed(1)}, far), day = 2.1 - 1.5 * h.z; lit = 1.0 - gone;
           pane = mix(mix(room * day, pane, gone), pane, smoothstep(0.38, 0.52, b.r));   // (a curtain hangs in front of it)
+          // what is on a shop's shelves comes in colours
+          if (shop > 0.5) { vec2 g2 = floor(vec2((q.x - cell.x) * 17.0, (q.y - cell.y) * 5.5)); float hue = fract((g2.x * 0.37 + g2.y * 0.53 + cell.x * 0.29 + vWin.z * 0.071) * 1.618); goods = 0.16 + 0.36 * clamp(abs(fract(hue + vec3(0.0, 0.67, 0.33)) * 6.0 - 3.0) - 1.0, 0.0, 1.0) * vec3(1.0, 0.85, 0.8); }
         }
         vec3 part = mix(mix(frame, mix(vAcc.rgb, goods, shop * smoothstep(0.1, 0.3, b.g)), b.b), pane, b.g);
         wall = mix(wall, part, b.a) * b.r * 2.0; bLamp = mix(vec3(1.0), min(part * vec3(4.4, 5.2, 7.0), 1.15), lit * smoothstep(0.05, 0.3, b.g));   // (a lamp lights the things in the room, each in its own colour)
