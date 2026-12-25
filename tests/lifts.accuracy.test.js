@@ -220,3 +220,12 @@ test('stations up close: drawn at both ends only near you, faces outwards, clear
   L.update(0.02, 0, 30); assert.deepEqual([n('above'), n('floor'), n('landing')], [1, 1, 0]); L.update(0.02, 450, 0); assert.equal(n('above') + n('floor') + n('landing'), 0); L.update(0.02, 880, 10); assert.deepEqual([n('above'), n('floor'), n('landing')], [1, 0, 1]);
   const m = L.sets.get('chair above').im.instanceMatrix.array, t = P.towers[P.towers.length - 1]; assert.ok(Math.abs(m[12] - t.x) < 1e-3 && Math.abs(m[13] - t.y) < 1e-3 && m[8] < -0.99, 'at the rope, looking back down the line');
 });
+
+test('lifts go up one a frame, the nearest first, once their ground is here and the loading screen is gone', async () => {
+  const { World } = await import('../src/world.js'), L = (id, x, rideable = true) => ({ id, rideable, pts: [{ x, z: 0 }, { x, z: 900 }] });
+  const up = [], bases = [], here = new Set([500, -200, 1500]), w = { lifts: [L('a', 1500), L('b', 500, false), L('c', -200), L('d', 50)], terrain: { has: (x) => here.has(x), ground: () => 5 }, liftLines: { has: (id) => up.includes(id), add: (l, g) => { assert.equal(g(0, 0), 5); up.push(l.id); return l.id; } }, bases: { add: (P) => bases.push(P) } };
+  const go = () => World.prototype.raiseLift.call(w, 0, 0); for (const n of [1, 2, 3]) { assert.equal(go(), true); assert.equal(up.length, n); assert.equal(w.liftsDue, true); }
+  assert.deepEqual(up, ['c', 'b', 'a']); assert.deepEqual(bases, ['c', 'a']); assert.equal(go(), false); assert.equal(w.liftsDue, false, 'd waits for its ground'); here.add(50); assert.equal(go(), true); assert.deepEqual(up, ['c', 'b', 'a', 'd']);
+  const { readFileSync } = await import('node:fs'), src = readFileSync(new URL('../src/world.js', import.meta.url), 'utf8'), main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+  assert.match(src, /if \(this\.liftsDue && !this\.waited\) this\.raiseLift\(x, z\);/); assert.ok(main.indexOf('world.waited = true') < main.indexOf("mark('near')") && main.indexOf('world.waited = false') < main.indexOf("mark('riding')") && main.indexOf('world.waited = false') > main.indexOf("mark('near')"));
+});

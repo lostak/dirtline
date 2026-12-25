@@ -85,7 +85,7 @@ test('it is only sent for where it is needed, and without it the photo stays as 
 test('the tile worker does it before anything reads the photo, for the one imagery with clouds in it', () => {
   assert.deepEqual(Object.keys(IMAGERY).filter((k) => IMAGERY[k].sky), ['esri']);
   const w = fs.readFileSync(new URL('../src/tiles.worker.js', import.meta.url), 'utf8'), a = w.indexOf('clearClouds(px'); assert.ok(a > 0 && a < w.indexOf('meltSnow(px') && a < w.indexOf('findTrees(px') && a < w.indexOf('groundTint(px'));
-  assert.ok(/if \(cleared \|\| melted \|\| leaf\) g\.putImageData/.test(w)); assert.ok(/Promise\.race\(\[map, late\]\)/.test(w), 'a slow line does not hold the ground up');
+  assert.ok(/createImageBitmap\(shot/.test(w), 'the picture is made of the pixels it cleared'); assert.ok(/Promise\.race\(\[map, late\]\)/.test(w), 'a slow line does not hold the ground up');
   // several painters may rest at once: each has its own turn
   const [, line] = /const turn = new MessageChannel\(\), resting = \[\], (breath = .*;)\n/.exec(w), [, wake] = /(turn\.port1\.onmessage = .*?;)/.exec(w);
   const run = new Function('MessageChannel', `let reading = 0; const turn = new MessageChannel(), resting = [], ${line}\n${wake} return { rest: Promise.all([breath(), breath(), breath()]), turn };`)(MessageChannel);

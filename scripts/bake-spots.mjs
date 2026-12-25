@@ -5,6 +5,7 @@ import { writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { FEATURED } from '../src/spots.js';
 import { areaQuery } from '../src/trails.js';
 import { loadAreaFromTiles } from '../src/osmtiles.js';
+import { dropsOf } from './spot-drops.mjs';
 import { readFileSync } from 'node:fs';
 
 const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
@@ -62,8 +63,8 @@ async function main() {
       try { j = await loadAreaFromTiles(f.lat, f.lon, 5000); source = 'openfreemap'; } catch (e) { console.log('  tiles', e.message); j = null; }
     }
     if (j && j.elements && j.elements.length) {
-      const s = slim(j);
-      writeFileSync(file, JSON.stringify({ v: 1, id: f.id, lat: f.lat, lon: f.lon, radius: 5000, source, built: new Date().toISOString().slice(0, 10), attribution: '© OpenStreetMap contributors, ODbL' + (source === 'openfreemap' ? '; tiles by OpenFreeMap / OpenMapTiles' : ''), ...s }));
+      const s = slim(j); let drops; try { drops = await dropsOf({ lat: f.lat, lon: f.lon, ...s }); } catch (e) { console.log('  drops', e.message); }   // (without them the game measures for itself)
+      writeFileSync(file, JSON.stringify({ v: 1, id: f.id, lat: f.lat, lon: f.lon, radius: 5000, source, built: new Date().toISOString().slice(0, 10), attribution: '© OpenStreetMap contributors, ODbL' + (source === 'openfreemap' ? '; tiles by OpenFreeMap / OpenMapTiles' : ''), ...(drops ? { drops } : null), ...s }));
       console.log(f.id, s.elements.length, 'elements from', source); ok++;
     } else { console.log(f.id, 'FAILED', prev ? '(kept old file)' : ''); fail++; }
     await new Promise((s) => setTimeout(s, 4000));

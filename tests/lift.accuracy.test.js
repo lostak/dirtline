@@ -37,7 +37,7 @@ test('a neighbour\'s photo meets it without a step: both sides of a tile edge ar
 test('the worker lifts them last: after trees, woods, fields and colours have been read', async () => {
   const w = await readFile(new URL('../src/tiles.worker.js', import.meta.url), 'utf8'), i = w.indexOf('liftShadows(px');
   for (const f of ['meltSnow(px', 'leafOut(px', 'markFields(px', 'findTrees(px', 'canopyGrid(px', 'coverGrid(px', 'findSpires(px', 'groundTint(px']) assert.ok(w.indexOf(f) > 0 && w.indexOf(f) < i, f);
-  assert.ok(i < w.indexOf('putImageData(shot, 0, 0)', i) && w.indexOf('putImageData(shot, 0, 0)', i) < w.indexOf('transferToImageBitmap'));
+  assert.ok(i < w.indexOf('createImageBitmap(shot'));
 });
 
 test('scattered trees stand on their own crowns; a full wood has one a cell as before; bare ground has none', () => {

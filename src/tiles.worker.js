@@ -22,6 +22,7 @@ import { mapsOf, mapAt, clearClouds, SEEN } from './cloudless.js';
 import { meltSnow, landUnder, snowShare } from './melt.js';
 import { tileKey, pxToLat, pxToLon } from './geo.js';
 import { bakedImage, drawCuts, fetchTimeout, tileUrl } from './loader.js';
+import { pixelsIn, fits, lay, fill } from './pixels.js';
 import { liftShadows } from './lift.js';
 import { paleWoods } from './kin.js';
 import { REGIONS, woodMask, leafOut } from './woods.js';
@@ -38,7 +39,7 @@ function woodsOf([z, x, y]) {
   return p;
 }
 // a small picture's pixels, for the clouds
-const pixelsOf = (url) => fetchBitmap(url, 8000).then((b) => { const N = SEEN.N, g = new OffscreenCanvas(N, N).getContext('2d', { willReadFrequently: true }); g.drawImage(b, 0, 0, N, N); b.close && b.close(); return g.getImageData(0, 0, N, N).data; });
+const pixelsOf = async (url) => { const N = SEEN.N, buf = await getTile(url, 8000), p = await pixelsIn(buf); if (fits(p, N)) { if (p.w === N) return p.px; const px = new Uint8ClampedArray(N * N * 4); lay(px, N, p, 0, 0, N); return px; } const b = await createImageBitmap(new Blob([buf])), g = new OffscreenCanvas(N, N).getContext('2d', { willReadFrequently: true }); g.drawImage(b, 0, 0, N, N); b.close && b.close(); return g.getImageData(0, 0, N, N).data; };
 let leaves = null;
 const inLeaf = (r, g, b) => treeAt(r, g, b) > 0.35;
 
@@ -140,18 +141,22 @@ self.onmessage = async (e) => {
       const st = stores.get(m.z); if (st) st.setPixels(m.tx, m.ty, m.idx, m.h);
       gridCaches.delete(`${m.z}/${m.tx}/${m.ty}`);
     } else if (m.kind === 'image') {
-      const N = m.size, cv = new OffscreenCanvas(N, N), g = cv.getContext('2d', { willReadFrequently: true });
-      g.fillStyle = '#56603f'; g.fillRect(0, 0, N, N);
+      // the photo, put together from its tiles. On a canvas only where that can't be helped (src/pixels.js)
+      const N = m.size; let cv = null, g = null, shot = null;
+      const canvas = () => { if (g) return g; cv = new OffscreenCanvas(N, N); g = cv.getContext('2d', { willReadFrequently: true }); g.fillStyle = '#56603f'; g.fillRect(0, 0, N, N); return g; };
       const step = N / m.n, onMap = m.woods && m.woods.map ? woodsOf(m.at) : null, clouds = m.sky ? mapsOf(m.at).map((w) => [w, mapAt(w, (z, x, y) => pixelsOf(tileUrl(m.sky, z, x, y)), breath)]) : [];   // (asked for beside the photo, not after it)
       let ok = 0;
-      if (m.fun) { const made = g.createImageData(N, N); paintFun(made.data, N, m.at); g.putImageData(made, 0, 0); ok = 1; }
-      else if (m.baked) ok = await drawCuts(g, m.baked, (url) => bakedImage(url, fetchBitmap));
-      else await Promise.all(m.urls.map(([url, dx, dy]) => fetchBitmap(url, 12000)
-        .then((b) => { g.drawImage(b, dx * step, dy * step, step, step); b.close && b.close(); ok++; })
-        .catch(() => {})));
+      if (m.fun) { shot = new ImageData(N, N); paintFun(shot.data, N, m.at); ok = 1; }
+      else if (m.baked) ok = await drawCuts(canvas(), m.baked, (url) => bakedImage(url, fetchBitmap));
+      else {
+        const got = await Promise.all(m.urls.map(async ([url]) => { try { const buf = await getTile(url, 12000), p = await pixelsIn(buf); return fits(p, step) ? p : createImageBitmap(new Blob([buf])).catch(() => null); } catch { return null; } }));
+        ok = got.filter(Boolean).length;
+        if (got.every((p) => !p || p.px)) { shot = new ImageData(N, N); fill(shot.data, 0x56, 0x60, 0x3f); got.forEach((p, i) => p && lay(shot.data, N, p, m.urls[i][1] * step, m.urls[i][2] * step, step)); }
+        else got.forEach((b, i) => { if (!b) return; const x = m.urls[i][1] * step, y = m.urls[i][2] * step; if (b.px) { const part = new ImageData(step, step); lay(part.data, step, b, 0, 0, step); canvas().putImageData(part, x, y); } else { canvas().drawImage(b, x, y, step, step); b.close && b.close(); } });
+      }
       if (!ok) { self.postMessage({ id: m.id, ok: false, error: 'no imagery' }); return; }
       let trees = new Float32Array(0), tint = null, canopy = null, cover = null;
-      const shot = g.getImageData(0, 0, N, N), px = shot.data; let cleared = 0;
+      if (!shot) shot = g.getImageData(0, 0, N, N); const px = shot.data; let cleared = 0;
       // (a slow line must not hold the ground up: then the clouds stay in)
       if (clouds.length) { const late = new Promise((r) => setTimeout(r, 6000, null)); for (const [w, map] of clouds) cleared += clearClouds(px, N, await Promise.race([map, late]), w); }
       // (its heights are always here first: src/world.js asks for the photo once the ground stands)
@@ -160,7 +165,6 @@ self.onmessage = async (e) => {
       const under = !land && m.look ? landUnder(stores, m.at) : null; if (m.look && !land && !under && snowShare(px, N) > 0.02) { self.postMessage({ id: m.id, ok: false, error: 'snow' }); return; }
       const lat = m.at && pxToLat((m.at[2] + 0.5) * 256, m.at[0]), melted = land ? meltSnow(px, N, land, lat) : under && meltSnow(px, N, under, lat, 32);
       const aspens = m.woods && m.woods.id === 'aspen', leaf = aspens ? undefined : m.woods ? leafOut(px, N, await onMap, REGIONS.find((r) => r.id === m.woods.id), inLeaf) : undefined;
-      if (cleared || melted || leaf) g.putImageData(shot, 0, 0);
       markFields(px, N, [await onMap, 1], [leaf, 128]);   // (from here on px is only read for what grows where)
       const woodsPale = aspens ? paleWoods(px, N, inLeaf) : undefined;
       if (m.trees) { trees = findTrees(px, N, N, m.trees.spacing, m.trees.max, m.trees.seed); canopy = canopyGrid(px, N, N, 256); cover = coverGrid(px, N, N); }
@@ -170,8 +174,9 @@ self.onmessage = async (e) => {
         const [z, x, y] = m.at, box = [pxToLat(y * 256, z), pxToLat(y * 256 + 256, z), pxToLon(x * 256, z), pxToLon(x * 256 + 256, z)], mpp = 40075016.7 * Math.cos(box[0] * Math.PI / 180) / 2 ** z / N;
         paintAutumn(px, N, m.fall, turningShare(m.fall, box, land || under || null, woodsPale, leaf || null), mpp, x * N, y * N, treeAt);
       }
-      if (m.at) { liftShadows(px, N, 40075016.7 * Math.cos(pxToLat((m.at[2] + 0.5) * 256, m.at[0]) * Math.PI / 180) / 2 ** m.at[0] / N); g.putImageData(shot, 0, 0); }
-      const bitmap = cv.transferToImageBitmap(), pale = aspens ? woodsPale : leaf;
+      if (m.at) liftShadows(px, N, 40075016.7 * Math.cos(pxToLat((m.at[2] + 0.5) * 256, m.at[0]) * Math.PI / 180) / 2 ** m.at[0] / N);
+      for (let k = 3; k < px.length; k += 4) px[k] = 255;   // (markFields' notes are not part of the picture)
+      const bitmap = await createImageBitmap(shot, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }), pale = aspens ? woodsPale : leaf;
       self.postMessage({ id: m.id, ok: true, bitmap, trees, tint, canopy, cover, spires, leaf: pale, partial: !m.baked && !m.fun && ok < m.urls.length }, [bitmap, trees.buffer, canopy, cover, spires, pale].filter(Boolean).map((b) => b.buffer || b));
     }
   } catch (err) {

@@ -40,10 +40,15 @@ export function mergeRoutes(trails, tol = 4) {
 // The routes worth listing: bike trails first, then ski runs, then long paths.
 // hasAt (optional) says whether terrain is loaded at a point; routes measured before their terrain
 // arrived keep statsOk = false and can be measured again later with routeStats.
-export function listRoutes(routes, heightAt, hasAt) {
-  const out = routes.filter((r) => (r.kind === 'mtb' && r.len > 120) || (r.kind === 'run' && r.len > 250) || (r.kind === 'path' && r.len > 500));
+// drops (optional): how far each one falls, measured beforehand (scripts/spot-drops.mjs). It is what every phone goes by where
+// all must agree (fall), and stands in for the drop of a trail whose ground isn't here yet
+export const listable = (r) => (r.kind === 'mtb' && r.len > 120) || (r.kind === 'run' && r.len > 250) || (r.kind === 'path' && r.len > 500);
+export function listRoutes(routes, heightAt, hasAt, drops) {
+  const out = routes.filter(listable);
   for (const r of out) {
+    const fall = drops && drops[r.id]; if (Number.isFinite(fall)) r.fall = Math.abs(fall);
     if (heightAt && routeStats(r, heightAt, hasAt)) continue;
+    if (Number.isFinite(fall)) { if (fall < -2) r.pts = r.pts.slice().reverse(); r.drop = r.fall; continue; }
     const a = r.pts[0], b = r.pts[r.pts.length - 1];
     const ha = heightAt ? heightAt(a.x, a.z) : 0, hb = heightAt ? heightAt(b.x, b.z) : 0;
     if (hb > ha + 2) { r.pts = r.pts.slice().reverse(); r.drop = hb - ha; } else r.drop = ha - hb;
@@ -52,11 +57,27 @@ export function listRoutes(routes, heightAt, hasAt) {
   return out.sort((x, y) => rank[x.kind] - rank[y.kind] || (y.drop || 0) - (x.drop || 0));
 }
 
+// The bike trail a ride starts on: the best of those near the pin, and the same for everybody. Its first metres have to lie on the
+// ground every phone waits for (onStart: src/headstart.js's nine tiles), and it goes by the drop that came with the park's trails, or
+// else one measured on that ground alone. Which other ground is in by then is a matter of how fast it came: going by that, two
+// friends with one link started on trails 2 km apart, and a drop guessed from half a trail beat the measured ones
+export const START_NEAR = 2600;   // m
+export function startRoute(listed, onStart = () => true) {
+  const drop = (r) => r.fall ?? r.drop, near = listed.filter((r) => r.kind === 'mtb' && drop(r) > 20 && Math.hypot(r.pts[0].x, r.pts[0].z) < START_NEAR);
+  const sure = near.filter((r) => (Number.isFinite(r.fall) ? onStart(r.pts[0].x, r.pts[0].z) : r.statsOk && r.pts.every((p) => onStart(p.x, p.z))));
+  // (nobody rated it: by how steep it is on the whole, its steepest 50 m taken for twice that: they are only known once all its
+  // ground is here)
+  const hard = (r) => (r.diff >= 0 && !r.diffEst ? r.diff : gradeOf(160 * drop(r) / (r.len || 1)));
+  const score = (r) => [200, 300, 150][hard(r)] || 50, id = (r) => String(r.id), all = (r) => score(r) + Math.min(400, drop(r)) + Math.min(200, r.len / 8) + (r.gravity ? 150 : 0);
+  return (sure.length ? sure : near).sort((a, b) => all(b) - all(a) || (id(a) < id(b) ? -1 : 1))[0] || null;
+}
+
 // Measure a route on the terrain: orient it downhill, its drop, average grade and steepest sustained
 // grade (over ~50 m), and, for bike trails nobody rated, an estimated difficulty. False if terrain is missing.
 // The estimate blends average and steepest grade (calibrated on Whistler's rated trails: EZ Does It
 // green, B-Line / Crank It Up blue, Million Dollar black, Ride Don't Slide double black).
 export const GRADE_STEPS = [13.5, 25, 34];   // score = avg % + 0.3 x steepest %
+const gradeOf = (v) => GRADE_STEPS.filter((g) => v >= g).length;   // 0 green ... 3 double black
 export function routeStats(r, heightAt, hasAt) {
   const S = sampleAlong(r.pts, 25);
   if (hasAt && S.some((p) => !hasAt(p.x, p.z))) return false;
@@ -70,7 +91,7 @@ export function routeStats(r, heightAt, hasAt) {
   r.grade = r.len > 0 ? r.drop / r.len : 0;
   if (r.kind === 'mtb' && (r.diff < 0 || r.diffEst)) {
     const score = r.grade * 100 + 0.3 * steep * 100;
-    r.diff = score < GRADE_STEPS[0] ? 0 : score < GRADE_STEPS[1] ? 1 : score < GRADE_STEPS[2] ? 2 : 3;
+    r.diff = gradeOf(score);
     r.diffEst = true;
   }
   r.statsOk = true;

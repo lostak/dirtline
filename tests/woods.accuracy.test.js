@@ -73,6 +73,6 @@ test('hardwoods stand further apart than spruces and mixed woods are as they wer
 
 test('the worker paints before anything reads the photo, asks the map beside it, and says where', async () => {
   const src = (f) => readFile(new URL(`../src/${f}`, import.meta.url), 'utf8'), w = await src('tiles.worker.js'), m = await src('world.js');
-  const o = ['onMap = ', 'await Promise.all(m.urls', 'meltSnow(px', 'leafOut(px', 'putImageData(shot', 'findTrees(px', 'canopyGrid(px', 'findSpires(px', 'groundTint(px'].map((s) => w.indexOf(s)); assert.ok(o.every((v, i) => v > 0 && (!i || v > o[i - 1])), `${o}`);
+  const o = ['onMap = ', 'await Promise.all(m.urls', 'meltSnow(px', 'leafOut(px', 'findTrees(px', 'canopyGrid(px', 'findSpires(px', 'groundTint(px', 'createImageBitmap(shot'].map((s) => w.indexOf(s)); assert.ok(o.every((v, i) => v > 0 && (!i || v > o[i - 1])), `${o}`);
   assert.equal((m.match(/woods: this\.woodsJob\(/g) || []).length, 4, 'near tiles, their first look, mid distance and far view'); assert.ok(m.includes('t.leaf = r.leaf'));
 });

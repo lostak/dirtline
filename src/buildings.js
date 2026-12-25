@@ -17,6 +17,7 @@ import { streetOf, faces as towards } from './doorway.js';
 
 export const BUILDING = {
   INSIDE: 80, APART: 0.12,   // %: a house this much inside another is the same one; m: else its walls stand this far off the other's
+  UNDER: 0.02,           // m: a wall ends this much under its roof
   TUCK: 0.08,            // m: a gable starts this much below the wall's top, a hair behind it (no crack between the two)
   MIN_AREA: 12,          // m²: smaller footprints are sheds the imagery already shows
   UNKNOWN_H: 5,          // m: what the map tiles say where nobody has said how high it is (most of them in the mountains)
@@ -200,16 +201,20 @@ export function buildingMesh(b, base, M, place = placeAt(50, -120), low = null) 
   const clear = G ? Math.max(...G) - base + 2.3 : 0, first = styleOf(place, b, area, b.h), pitched = !first.flat && !b.deck && area <= BUILDING.PITCHED_MAX_AREA && b.h <= place.tall, rise = pitched && wings ? Math.max(...wings.map((w) => w.hw)) * first.pitch : 0;
   const h = Math.max(b.known ? Math.max(b.h - rise * 0.8, b.h * 0.6, 2.4) : b.h, clear), S = styleOf(place, b, area, h), top = base + h, bot = base - BUILDING.SINK;
   const kind = pitched && wings ? (S.gable ? 'gable' : 'hip') : pitched && area <= BUILDING.HIP_MAX_AREA && convex(r) ? 'pyramid' : 'flat', wtop = kind === 'flat' ? top + (S.hut ? 0.1 : BUILDING.PARAPET) : top;
+  // a wall ends under the roof: where the outline stands out a little past the box its roof is laid over, the slope is already below
+  // the walls' top there, and they came through it as a dark slit along the tiles
+  const under = (x, z) => { if (kind !== 'gable' && kind !== 'hip') return wtop - base; let y = -Infinity; for (const g of wings) { const X = x - g.c[0], Z = z - g.c[1], a = g.hl - Math.abs(X * g.u[0] + Z * g.u[1]), w = g.hw - Math.abs(X * g.v[0] + Z * g.v[1]), d = kind === 'hip' ? Math.min(a, w) : w; if (Math.min(a, w) > -S.eave) y = Math.max(y, d * S.pitch); } return y > -0.001 || y === -Infinity ? h : h + y - BUILDING.UNDER; };
+  const ends = (ax, az, bx, bz) => { const p = under(ax, az), q = under(bx, bz); let d = 0; for (let k = 1; k < 8; k++) d = Math.max(d, p + (q - p) * k / 8 - under(ax + (bx - ax) * k / 8, az + (bz - az) * k / 8)); return [p - d, q - d]; };   // (where two wings meet the roof can dip between the corners)
   // the door: in a wall wide enough, the freest of the ground, towards the house's road, then the longest
   const len = r.map((p, i) => Math.hypot(r[(i + 1) % n][0] - p[0], r[(i + 1) % n][1] - p[1])); let front = -1, best = Infinity; for (let i = 0; i < n; i++) { if (len[i] < 2.4) continue; const up = G ? (G[i] + G[(i + 1) % n]) / 2 - base : 0, v = up * 3 - Math.min(len[i], 12) * 0.25 - towards(b.street, r[i], r[(i + 1) % n], up); if (v < best) { best = v; front = i; } }
   if (b.trades) front = b.wall; const shops = new Map(); for (const t of b.trades || []) if (t.kind !== 'inn') shops.set(t.i, t.kind === 'food' && shops.get(t.i) !== BAY.SHOP ? BAY.CAFE : BAY.SHOP);   // (its guests come in where its name is)
   for (let i = 0; i < n; i++) {
     const [ax, az] = r[i], [bx, bz] = r[(i + 1) % n], L = len[i], hl = L / 2; if (L < 0.01) continue; const w = baysOf(L, S.hut), at = i === front && w.n ? Math.floor((S.seed / 251) * w.n) : 255;
-    const look = { k: w.k, n: w.n, floor: S.floor, storeys: S.storeys, door: at, ...(shops.has(i) ? { ground: shops.get(i), kind: shops.get(i) } : null) }, wall = (y0, y1, o) => piece(M, S, [[ax, base + y0, az], [bx, base + y0, bz], [bx, base + y1, bz], [ax, base + y0, az], [bx, base + y1, bz], [ax, base + y1, az]], [[-hl, y0], [hl, y0], [hl, y1], [-hl, y0], [hl, y1], [-hl, y1]], { ...look, ...o });
+    const look = { k: w.k, n: w.n, floor: S.floor, storeys: S.storeys, door: at, ...(shops.has(i) ? { ground: shops.get(i), kind: shops.get(i) } : null) }, wall = (y0, y1, o) => { const [p, q] = ends(ax, az, bx, bz).map((y) => Math.min(y, y1 ?? y)); piece(M, S, [[ax, base + y0, az], [bx, base + y0, bz], [bx, base + q, bz], [ax, base + y0, az], [bx, base + q, bz], [ax, base + p, az]], [[-hl, y0], [hl, y0], [hl, q], [-hl, y0], [hl, q], [-hl, p]], { ...look, ...o }); };
     // a garage beside the door, where the wall has room for one
     if (at < 255 && S.garage && w.n > 1) wall(-BUILDING.SINK, S.floor, { colour: S.base ? S.base[1] : S.colour, coat: S.base ? S.base[0] : S.coat, ground: BAY.GARAGE });
-    else wall(-BUILDING.SINK, S.base ? S.floor : wtop - base, { colour: S.base ? S.base[1] : S.colour, coat: S.base ? S.base[0] : S.coat });
-    if (S.base || (at < 255 && S.garage && w.n > 1)) wall(S.floor, wtop - base, { colour: S.colour, coat: S.coat });
+    else wall(-BUILDING.SINK, S.base ? S.floor : undefined, { colour: S.base ? S.base[1] : S.colour, coat: S.base ? S.base[0] : S.coat });
+    if (S.floor < wtop - base - 0.1 && (S.base || (at < 255 && S.garage && w.n > 1))) wall(S.floor, undefined, { colour: S.colour, coat: S.coat });
   }
   const R = { colour: S.roofColour, coat: S.roof }, roof = (T, F) => { const p = T.flat(); if (faces(p) < 0) { T = [T[0], T[2], T[1]]; F = [F[0], F[2], F[1]]; } piece(M, S, T, F, R); }, quad = (A, B, C, D, a, b1, c, d) => { roof([A, B, C], [a, b1, c]); roof([A, C, D], [a, c, d]); };
   let high = wtop;
@@ -217,8 +222,10 @@ export function buildingMesh(b, base, M, place = placeAt(50, -120), low = null) 
     for (const g of wings) {
       const { c: [cx, cz], u, v, hl, hw } = g, p = S.pitch, O = S.eave, eave = top - O * p, ridge = top + hw * p, HL = hl + (kind === 'gable' ? O * 0.8 : O), HW = hw + O, up = Math.hypot(1, p) * HW, at = (a, w, y) => [cx + u[0] * a + v[0] * w, y, cz + u[1] * a + v[1] * w]; high = Math.max(high, ridge); g.ridge = ridge;
       if (kind === 'gable') {
-        const w = hw * p > 2 && hw > 1.9 && !S.hut ? { n: 1, k: 1 / 3 } : { n: 0, k: 0 };
-        for (const e of [1, -1]) piece(M, S, [at(e * (hl - 0.02), e * hw, top - BUILDING.TUCK), at(e * (hl - 0.02), -e * hw, top - BUILDING.TUCK), at(e * (hl - 0.02), 0, ridge)], [[-hw, -BUILDING.TUCK], [hw, -BUILDING.TUCK], [0, hw * p]], { colour: S.colour, coat: S.coat, ...w, floor: -2.5, storeys: 1, ground: hw * p > 2.9 ? S.upper : BAY.SMALL });
+        const w = hw * p > 2 && hw > 1.9 && !S.hut ? { n: 1, k: 1 / 3 } : { n: 0, k: 0 }, gap = h - Math.min(...r.map(([x, z]) => under(x, z))), face = { colour: S.colour, coat: S.coat, ...w, floor: -2.5, storeys: 1, ground: hw * p > 2.9 ? S.upper : BAY.SMALL };
+        // (where the walls end lower, the gable goes down behind them)
+        if (gap > 0.01) for (const e of [1, -1]) { const y = top - gap - BUILDING.TUCK, q = top - BUILDING.TUCK, A = at(e * (hl - 0.02), e * hw, y), B = at(e * (hl - 0.02), -e * hw, y), C = at(e * (hl - 0.02), -e * hw, q), D = at(e * (hl - 0.02), e * hw, q), f = (w0, v0) => [w0, v0 - top]; piece(M, S, [A, B, C, A, C, D], [f(-hw, y), f(hw, y), f(hw, q), f(-hw, y), f(hw, q), f(-hw, q)], face); }
+        for (const e of [1, -1]) piece(M, S, [at(e * (hl - 0.02), e * hw, top - BUILDING.TUCK), at(e * (hl - 0.02), -e * hw, top - BUILDING.TUCK), at(e * (hl - 0.02), 0, ridge)], [[-hw, -BUILDING.TUCK], [hw, -BUILDING.TUCK], [0, hw * p]], face);
         for (const sd of [1, -1]) quad(at(-HL, sd * HW, eave), at(HL, sd * HW, eave), at(HL, 0, ridge), at(-HL, 0, ridge), [-HL, 0], [HL, 0], [HL, up], [-HL, up]);
       } else {
         const q = Math.max(0, HL - HW); for (const sd of [1, -1]) quad(at(-HL, sd * HW, eave), at(HL, sd * HW, eave), at(q, 0, ridge), at(-q, 0, ridge), [-HL, 0], [HL, 0], [q, up], [-q, up]);

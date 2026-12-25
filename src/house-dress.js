@@ -12,6 +12,8 @@ export const DRESS = {
   THICK: 0.24,                                   // m: a roof's edge
   CHIMNEY: [0.62, 0.95], OVER: 0.9,              // m: its sides, and how far it stands above the ridge
   DEEP: 1.25, RAIL: 1.0, SLAB: 0.16,             // a balcony, m
+  CLOSE: 130,                                   // m: a square this near gets twice the time
+  GUTTER: [0.11, 0.1, 0.045],                    // m: how far it stands out, how deep, half a downpipe
   DORMER: { W: 1.9, H: 1.55, ROOF: 0.62, EVERY: 5.2 },
 };
 
@@ -45,6 +47,14 @@ export function dress(b, M, piece) {
       for (const e of [1, -1]) {
         if (gable) for (const sd of [1, -1]) { const A = at(e * HL, sd * HW, eave), R = at(e * HL, 0, g.ridge), i = e * (hl - 0.05); facing([u[0] * e, 0, u[1] * e], [A[0], A[1] - T, A[2]], [R[0], R[1] - T, R[2]], R, A, wood, HW, T); facing(DOWN, at(e * HL, sd * HW, eave - T), at(i, sd * HW, eave - T), at(i, 0, g.ridge - T), at(e * HL, 0, g.ridge - T), boards, 1.6, HW); }
         else { facing([u[0] * e, 0, u[1] * e], at(e * HL, e * HW, eave - T), at(e * HL, -e * HW, eave - T), at(e * HL, -e * HW, eave), at(e * HL, e * HW, eave), wood, 2 * HW, T); const w = hw - 0.1, l = HL - (HW - w), y = eave - T + (HW - w) * p; facing(DOWN, at(e * HL, e * HW, eave - T), at(e * l, e * w, y), at(e * l, -e * w, y), at(e * HL, -e * HW, eave - T), boards, 1.6, 2 * HW); }
+      }
+      // a gutter along the eaves, and a pipe down the corner from it (not where the door's wall has its balcony)
+      const [G, Gd, Pr] = DRESS.GUTTER, metal = { colour: S.hall ? '#6f7476' : name === 'chalet' ? '#7a5138' : dark ? '#4c4a47' : '#c9c7bf', coat: COAT.PLASTER }; if (!S.hut && !b.church) for (const sd of [1, -1]) {
+        const w0 = sd * (HW + 0.004), w1 = sd * (HW + G), y = eave - 0.03, E = HL - 0.05; facing([v[0] * sd, 0, v[1] * sd], at(-E, w1, y - Gd), at(E, w1, y - Gd), at(E, w1, y), at(-E, w1, y), metal, 2 * E, Gd); facing(DOWN, at(-E, w0, y - Gd), at(E, w0, y - Gd), at(E, w1, y - Gd), at(-E, w1, y - Gd), metal, 2 * E, G); for (const e of [1, -1]) facing([u[0] * e, 0, u[1] * e], at(e * E, w0, y - Gd), at(e * E, w1, y - Gd), at(e * E, w1, y), at(e * E, w0, y), metal, G, Gd);
+        const e = lot(b.id, 41 + k) < 0.5 ? 1 : -1, a = e * (hl - 0.16), wall = sd * (hw + Pr + 0.02), p = [cx + u[0] * a + v[0] * wall, cz + u[1] * a + v[1] * wall]; if (k && b.wings.some((q, j) => j !== k && Math.abs((p[0] - q.c[0]) * q.u[0] + (p[1] - q.c[1]) * q.u[1]) < q.hl + 0.1 && Math.abs((p[0] - q.c[0]) * q.v[0] + (p[1] - q.c[1]) * q.v[1]) < q.hw + 0.1)) continue;
+        const low = eave - 0.42; box(plan(p, u, v, Pr, Pr), b.base - 0.8, low, metal, false);   // and back under the eaves to its gutter
+        for (const [x0, x1] of [[-Pr, -Pr], [Pr, Pr]]) facing([u[0] * Math.sign(x0), 0, u[1] * Math.sign(x0)], at(a + x0, wall - sd * Pr, low - 0.05), at(a + x1, wall + sd * Pr, low - 0.05), at(a + x1, w1, y - Gd), at(a + x0, w1 - sd * 0.08, y - Gd), metal, 0.1, 0.5);
+        facing([v[0] * sd, -0.3, v[1] * sd], at(a - Pr, wall + sd * Pr, low - 0.05), at(a + Pr, wall + sd * Pr, low - 0.05), at(a + Pr, w1, y - Gd), at(a - Pr, w1, y - Gd), metal, 0.1, 0.5);
       }
       if (k) return;
       if (S.chimney) {
@@ -117,7 +127,8 @@ export class HouseDress {
   update(x, z, budget = 1) {
     const t0 = performance.now(); let next = null, near = Infinity;
     for (const c of this.cells.values()) { const d = Math.hypot(c.x - x, c.z - z); if (c.mesh && d > this.R * DRESS.KEEP) { this.drop(c); c.stale = true; } if (c.stale && d < this.R && d < near && c.bs.some((b) => b.style)) { near = d; next = c; } }
-    if (!next) return false; const w = next.work ||= { i: 0, M: this.mesh() };
+    if (!next) return false; if (near < DRESS.CLOSE) budget *= 2;   // (what you ride past comes first)
+    const w = next.work ||= { i: 0, M: this.mesh() };
     while (w.i < next.bs.length) { const b = next.bs[w.i++]; if (b.style && b.base !== undefined) { dress(b, w.M, this.piece); if (this.extra) this.extra(b, w.M, this.piece); } if (performance.now() - t0 > budget) return true; }
     this.drop(next); next.work = null; next.stale = false; this.made++; if (w.M.pos.length) { const m = next.mesh = new THREE.Mesh(this.make(w.M), this.mat); m.name = 'housedress'; m.receiveShadow = true; this.root.add(m); }
     return true;
