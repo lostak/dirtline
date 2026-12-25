@@ -51,7 +51,7 @@ vec3 cloudOver(vec3 c, vec3 d, vec3 sn, vec3 hor, vec3 zen, vec3 az, float cloud
   float s = max(dot(d, sn), 0.0), deck = smoothstep(${SKYC.DECK.map(f).join(', ')}, cloud);
   vec3 grey = deck > 0.0 ? deckOver(d, sn, hor, zen, az, s, time) : c;
   if (deck >= 1.0) return grey;
-  vec3 lit = mix(hor * 1.08, vec3(1.0, 0.96, 0.9), 0.55 + 0.45 * s * s * s) * az;   // clouds away from a low sun: cooler too
+  vec3 lit = mix(hor * 1.08, skyF[14], 0.55 + 0.45 * s * s * s) * mix(vec3(1.0), az, 0.5);   // clouds away from a low sun: cooler too
   lit *= 1.0 - night * 0.82;                                                         // at night: dark shapes on the stars
   // thin high cloud
   float n = veil(d.xz / (d.y + 0.12) * 0.9 + vec2(time * 0.004, time * 0.002));

@@ -4,8 +4,10 @@
 // blur at the edges of the view when you're flying (post.blur, 0..1, set by the game from your speed).
 // The scene renders into a half-float target with MSAA; tone mapping and sRGB happen here. Light shafts: below.
 import * as THREE from '../vendor/three.module.min.js';
-import { RAYS } from './scene.js';
+import { RAYS, windowLight, nightTime } from './scene.js';
 import { GRADE_GLSL } from './look.js';
+import { SKY_F } from './sky.js';
+import { Bloom, BLOOM } from './bloom.js';
 
 // Light shafts (god rays): a quarter-size pass marches from each pixel toward the sun's spot on screen and adds up
 // how much open, bright sky it crosses (the frame itself is the occluder: trees, ridges and the rider block it),
@@ -65,7 +67,7 @@ export class Post {
     this.rt.resolveDepthBuffer = false; this.rt.resolveStencilBuffer = false;
     this.mat = new THREE.ShaderMaterial({
       toneMapped: true, depthTest: false, depthWrite: false, defines: { GRADED: 1 },
-      uniforms: { tScene: { value: this.rt.texture }, res: { value: new THREE.Vector3(1, 1, 1) }, blur: { value: 0 }, sun: { value: new THREE.Vector3(0, 0, -1) }, aspect: { value: 1 }, glare: { value: new THREE.Color(1, 0.9, 0.75) }, tShafts: { value: null }, rays: { value: 0 } },
+      uniforms: { tScene: { value: this.rt.texture }, res: { value: new THREE.Vector3(1, 1, 1) }, blur: { value: 0 }, sun: { value: new THREE.Vector3(0, 0, -1) }, aspect: { value: 1 }, glare: { value: new THREE.Color(1, 0.9, 0.75) }, tShafts: { value: null }, rays: { value: 0 }, tBloom: { value: null }, bloom: { value: 0 } },
       // (how open the sky is at the sun's spot is the same for the whole picture: read at its corners, not for every pixel)
       vertexShader: `uniform sampler2D tScene; uniform vec3 sun; varying vec2 vUv; varying float vOpen;
         void main() {
@@ -73,12 +75,13 @@ export class Post {
           if (sun.z > 0.0) { vec3 sky = vec3(0.0); for (int i = 0; i < 5; i++) { vec2 o = vec2(float(i - 2) * 0.006, float((i * 3) % 5 - 2) * 0.006); sky += textureLod(tScene, clamp(sun.xy + o, 0.001, 0.999), 0.0).rgb; } vOpen = smoothstep(0.9, 2.2, dot(sky / 5.0, vec3(0.333))); }
         }`,
       fragmentShader: `uniform sampler2D tScene; uniform vec3 res; uniform float blur; uniform vec3 sun; uniform float aspect; uniform vec3 glare; varying vec2 vUv; varying float vOpen;
-        uniform sampler2D tShafts; uniform float rays;
+        uniform sampler2D tShafts; uniform float rays; uniform sampler2D tBloom; uniform float bloom;
         ${UP_GLSL}${GRADE_GLSL}
         void main() {
           vec3 c = sceneAt(vUv)${this.small ? ` * vec3(${ROUND.map((v) => v.toFixed(5)).join(', ')})` : ''};
           // light shafts, before the grade so they take its warmth
           if (rays > 0.0 && sun.z > 0.0) c += glare * texture2D(tShafts, vUv).r * rays * sun.z * ${SHAFTS.GAIN.toFixed(2)};
+          if (bloom > 0.0) c += texture2D(tBloom, vUv).rgb * bloom;   // (src/bloom.js)
           // speed blur: at pace the edges of the view streak toward the centre; the middle stays sharp
           if (blur > 0.001) {
             vec2 toC = (vec2(0.5) - vUv);
@@ -115,11 +118,15 @@ export class Post {
       fragmentShader: SHAFT_FRAG,
     });
     this.mat.uniforms.tShafts.value = this.shaftRT.texture;
+    this.bloom = new Bloom(this.rt.texture); this.mat.uniforms.tBloom.value = this.bloom.texture;
+    this.square = (m, to, add = false) => { const was = this.r.autoClear; if (add) this.r.autoClear = false; this.quad.material = m; this.r.setRenderTarget(to); this.r.render(this.scene, this.cam); this.quad.material = this.mat; this.r.autoClear = was; };
   }
   // its own pictures, for their programs to be built beforehand (src/ready.js)
-  passes() { const s = new THREE.Scene(); s.add(new THREE.Mesh(this.quad.geometry, this.shaftMat)); return [[this.scene, this.cam, null], [s, this.cam, this.shaftRT]]; }
+  passes() { const s = new THREE.Scene(); for (const m of [this.shaftMat, ...this.bloom.mats()]) s.add(new THREE.Mesh(this.quad.geometry, m)); return [[this.scene, this.cam, null], [s, this.cam, this.shaftRT]]; }
   // shafts are drawn this frame: the preset has them and the sun is ahead
   shaftsOn() { return RAYS[0] > 0 && this.mat.uniforms.sun.value.z > 0; }
+  // how much of it blooms: as many lamps and windows are lit
+  glows() { const [a, b] = BLOOM.FROM; return Math.min(1, Math.max(0, (windowLight.value - a) / (b - a))); }
   set blur(v) { this.mat.uniforms.blur.value = v; }
   get blur() { return this.mat.uniforms.blur.value; }
   // draw(target): how the frame is drawn (scene.js draw: the far view, then the scene); default one plain pass
@@ -133,6 +140,7 @@ export class Post {
     const p = this.v.copy(sunDir).multiplyScalar(1000).add(camera.position).project(camera);
     const fwd = camera.getWorldDirection(new THREE.Vector3()).dot(sunDir);
     this.mat.uniforms.sun.value.set(p.x * 0.5 + 0.5, p.y * 0.5 + 0.5, fwd > 0 && p.z < 1 ? Math.min(1, fwd * 1.5) : 0);
+    this.mat.uniforms.glare.value.setRGB(SKY_F[42] ** 1.5, SKY_F[43] ** 1.5, SKY_F[44] ** 1.5);   // (the sun's own colour, as linear light)
     this.mat.uniforms.aspect.value = this.size.x / this.size.y;
     if (draw) draw(this.rt); else { r.setRenderTarget(this.rt); r.render(scene, camera); }
     this.mat.uniforms.rays.value = this.shaftsOn() ? RAYS[0] : 0;
@@ -142,7 +150,9 @@ export class Post {
       this.quad.material = this.shaftMat; r.setRenderTarget(this.shaftRT); r.render(this.scene, this.cam);
       this.quad.material = this.mat;
     }
+    const glow = this.glows(), ex = r.toneMappingExposure; this.mat.uniforms.bloom.value = glow * BLOOM.GAIN / ex;
+    if (glow > 0) this.bloom.render(this.square, W, H, ex, nightTime.value);
     r.setRenderTarget(null); r.render(this.scene, this.cam);
   }
-  dispose() { this.rt.dispose(); this.shaftRT.dispose(); this.mat.dispose(); this.shaftMat.dispose(); this.quad.geometry.dispose(); }
+  dispose() { this.rt.dispose(); this.shaftRT.dispose(); this.mat.dispose(); this.shaftMat.dispose(); this.bloom.dispose(); this.quad.geometry.dispose(); }
 }

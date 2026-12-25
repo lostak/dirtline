@@ -5,7 +5,9 @@ import { readFileSync } from 'node:fs';
 import * as THREE from '../vendor/three.module.min.js';
 import { LOOK, ONE, POW22, SKY_SHOWN_GLSL, TONE, grade, shownOnLow, skyShown } from '../src/look.js';
 import { ACES_IN, ACES_OUT, aces, linearToSrgb } from '../src/phototrue.js';
-import { HAZE_P, LIGHTS, SKY_HELD, setHazePost, skyClear } from '../src/scene.js';
+import { HAZE_P, LIGHTS, SKY_HELD, setHazePost } from '../src/scene.js';
+import { plainSky, skyFitAt } from '../src/atmosphere.js';
+import { READY } from '../src/sky.js';
 
 const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255), src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
 const mul = (M, v) => [0, 1, 2].map((r) => M[0][r] * v[0] + M[1][r] * v[1] + M[2][r] * v[2]);
@@ -18,7 +20,7 @@ function short(c, e) {
 
 test('the sky on Low: the powers worked out by hand land on the same colour, by every light, from the horizon to overhead', () => {
   let worst = 0;
-  for (const [name, L] of Object.entries(LIGHTS)) for (const eye of [1, 1.5, 1.95]) for (let h = 0; h <= 1; h += 0.05) { const c = skyClear(h, hex(L.hor), hex(L.zen), L.mid), a = short(c, L.exp * eye), b = skyShown(c, L.exp * eye); a.forEach((v, i) => { const d = Math.abs(v - b[i]) * 255; worst = Math.max(worst, d); assert.ok(d < (L.night ? 6 : 4), `${name} ${h.toFixed(2)}: ${d}`); }); }
+  for (const [name, L] of Object.entries(LIGHTS)) for (const eye of [1, 1.5, 1.95]) for (let h = 0; h <= 1; h += 0.05) { for (const F of [plainSky(hex(L.hor), hex(L.zen), L.mid), READY[name]]) if (F) { const c = skyFitAt(F, [Math.sqrt(1 - h * h), h, 0], [1, 0, 0]), a = short(c, L.exp * eye), b = skyShown(c, L.exp * eye); a.forEach((v, i) => { const d = Math.abs(v - b[i]) * 255; worst = Math.max(worst, d); assert.ok(d < (L.night ? 6 : 4), `${name} ${h.toFixed(2)}: ${d}`); }); } }
   assert.ok(worst > 0); let last = 0; for (let v = 0; v <= 3; v += 0.02) { const y = short([v, v, v], 1.05)[1]; assert.ok(y >= last - 1e-3, 'a brighter cloud is never drawn darker'); last = y; } assert.ok(last > 0.94, 'white at the sun');
   for (const v of POW22) assert.ok(SKY_SHOWN_GLSL.includes(v.toFixed(4)));
 });
