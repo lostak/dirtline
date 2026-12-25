@@ -3,6 +3,7 @@
 // a parked car is as solid as it looks. A road's own are planned when you first come near it, a few roads a frame; what is drawn
 // changes only as you move. planStreet is pure (tested); Street wires it to the world and three.js.
 import { withPlain, castPlain } from './nearcast.js';
+import { sent } from './sent.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { wettenAs } from './rain.js';
 import { windowLight } from './scene.js';
@@ -156,7 +157,7 @@ export class Street {
       for (const l of p.lamps) { const d = Math.hypot(l.x - x, l.z - z); if (d > STREET.LAMPS) continue; this.put('lamp', l.m, white); if (lit) { this.put('lamp glow', l.head); if (d < STREET.POOLS) this.put('lamp pool', l.pool); } }
     }
     this.hang(x, z, n.a, white);
-    for (const s of this.sets.values()) { s.im.count = s.n; s.im.visible = s.n > 0; if (s.n) { s.im.instanceMatrix.needsUpdate = true; if (s.tint) s.im.instanceColor.needsUpdate = true; } }
+    for (const s of this.sets.values()) { s.im.count = s.n; s.im.visible = s.n > 0; sent(s.n, s.im.instanceMatrix); if (s.tint) sent(s.n, s.im.instanceColor); }
   }
   // the poles near you, the wires from each to the next, and one to the house it stands by
   hang(x, z, near, white) {
@@ -183,7 +184,7 @@ export class Street {
     for (const c of cars) {
       c.color ||= new THREE.Color(c.tint); if (c.bikes && !c.bike) c.bike = new THREE.Color(c.bikes); const d = Math.hypot(c.x - x, c.z - z); put(this.look(c, d), c.m, c.color); if (d < 180) put('under', c.m); if (c.bike && d < near * STREET.BLOCK) put(c.kind + ' bikes', c.m, c.bike); if (lit) put('lights', c.m);
     }
-    for (const s of new Set([...was, ...used])) { s.im.count = s.n + s.mv; s.im.visible = s.im.count > 0; s.im.instanceMatrix.needsUpdate = true; if (s.tint) s.im.instanceColor.needsUpdate = true; }
+    for (const s of new Set([...was, ...used])) { s.im.count = s.n + s.mv; s.im.visible = s.im.count > 0; sent(s.im.count, s.im.instanceMatrix); if (s.tint) sent(s.im.count, s.im.instanceColor); }
   }
   // the car standing with its middle within r of (x, z), or null
   parked(x, z, r) { const i = Math.floor(x / CELL), j = Math.floor(z / CELL); for (let a = i - 1; a <= i + 1; a++) for (let b = j - 1; b <= j + 1; b++) for (const c of this.grid.get(ck(a, b)) || []) if (Math.hypot(c.x - x, c.z - z) < r) return c; return null; }

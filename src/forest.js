@@ -6,6 +6,7 @@
 // Full-detail trees near the rider, the light versions past half the ring.
 // plantChunk is pure (tested); Forest wires it to the world and three.js.
 import * as THREE from '../vendor/three.module.min.js';
+import { sent } from './sent.js';
 import { wettenAs } from './rain.js';
 import { overShade } from './castshade.js';
 import { logMaterial, bed, LOG, MOSS_U } from './deadwood.js';
@@ -129,7 +130,7 @@ function pick(im, x, z, view) {
     K.array[k * 3] = col[i * 3]; K.array[k * 3 + 1] = col[i * 3 + 1]; K.array[k * 3 + 2] = col[i * 3 + 2]; k++;
   }
   im.count = k; if (!k) return;
-  M.clearUpdateRanges(); M.addUpdateRange(0, k * 16); M.needsUpdate = true; K.clearUpdateRanges(); K.addUpdateRange(0, k * 3); K.needsUpdate = true;
+  sent(k, M, K);
 }
 
 export class Forest {

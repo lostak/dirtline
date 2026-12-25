@@ -153,10 +153,10 @@ test('Buildings: big villages are built a slice per frame within the budget, eac
   for (let i = 0; i < 60; i++) for (let j = 0; j < 60; j++) list.push({ outer: [[i * 15 + 600, j * 15], [i * 15 + 610, j * 15], [i * 15 + 610, j * 15 + 8], [i * 15 + 600, j * 15 + 8]], holes: [], h: 6, id: i * 100 + j });
   B.set(list);                                                                    // 900 m square across x = 1024: 2 chunks
   assert.equal(B.chunks.size, 2); assert.equal(B.pending, 3600);
-  B.build(() => 0, 0);                                                            // zero budget: 16 buildings, no mesh yet
-  assert.equal(root.children.length, 0); assert.equal(B.queue[0].work.i, 16); assert.ok(B.dirty);
+  B.build(() => 0, 0);                                                            // zero budget: two buildings, no mesh yet
+  assert.equal(root.children.length, 0); assert.equal(B.queue[0].work.i, 2); assert.ok(B.dirty);
   let calls = 1; while (B.queue.length) { B.build(() => 0, 0); calls++; }
-  assert.ok(calls >= 3600 / 16, `sliced: ${calls} calls`);
+  assert.ok(calls >= 3600 / 2, `sliced: ${calls} calls`);
   assert.equal(B.count, 3600); assert.equal(B.pending, 0); assert.ok(!B.dirty);
   assert.equal(root.children.length, 2);
   B.touch(); assert.equal(B.queue.length, 0, 'finished chunks are not redone');

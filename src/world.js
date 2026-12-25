@@ -2,7 +2,7 @@
 // a low-detail backdrop of the surrounding mountains, and lifts. Physics queries go through here too.
 import { seasonFall, setFall } from './autumn.js';
 import { ballOf, castNear } from './nearcast.js';
-import { thinRun, atFeet, DRESS, rectDist, chunkRects, featureGrid, featureCells, coarsePick, cutHole } from './lod.js';
+import { thinning, atFeet, DRESS, rectDist, chunkRects, featureGrid, featureCells, coarsePick, cutHole } from './lod.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { tileAt, tilesAround, pxToLat, pxToLon, lonToPx, latToPx, tileKey, hashStr } from './geo.js';
 import { Terrain } from './terrain.js';
@@ -148,7 +148,8 @@ export const woodedShare = (canopy) => { let n = 0, s = 0; for (let i = 0; i < c
 // and a triangle can stand some 15 cm proud of them. So the ground tests its depth as if it lay a little further away along
 // the line of sight (metres, by distance): whatever lies on it wins the near-tie, while a crest still hides what is
 // more than a few steps behind it. Only the depth moves, not the picture.
-const SPIRE_MS = 1.2;   // ms a turn for placing the far forest
+const SLICE = { SHARE: 0.1, MOST: 60 };
+const SPIRE_MS = 1.2;   // ms a turn for placing the far forest, and for planting a tile's trees
 // round a lift's line: [x0, x1, z0, z1], kept with its points
 const LIFT_BOX = new WeakMap(), liftBox = (pts) => { let a = Infinity, b = -Infinity, c = Infinity, d = -Infinity; for (const p of pts) { a = Math.min(a, p.x); b = Math.max(b, p.x); c = Math.min(c, p.z); d = Math.max(d, p.z); } const B = [a, b, c, d]; LIFT_BOX.set(pts, B); return B; };
 export const SINK = { NEAR: 0.35, PER_M: 0.1, MAX: 4 };
@@ -160,7 +161,7 @@ const SINK_GLSL = `
 export function groundMaterial(hole, cover = false, sea = null) {
   const m = new THREE.MeshLambertMaterial({ map: placeholder });
   if (cover) m.defines = { GROUND_COVER: '' };
-  m.userData.hole = hole || null;
+  m.userData.hole = hole || null; m.userData.vital = true;
   m.onBeforeCompile = (sh) => {
     sh.uniforms.detailMap = { value: detailTexture() }; sh.uniforms.swardMap = { value: swardTexture() }; sh.uniforms.ribsMap = { value: ribsTexture() };
     sh.uniforms.hole = hole || { value: new THREE.Vector4(1, 1, -1, -1) };
@@ -568,7 +569,7 @@ export class World {
     this.maxAniso = maxAniso;
     setGrain(this.q.cover ? Math.min(4, this.maxAniso) : 1);
     this.waited = false;    // the loading screen is up: what isn't needed for the first metres comes after it
-    this.dressBudget = 3;   // ms a frame for new trail dressing (startRide raises it while the loading screen is up)
+    this.frameMs = 16; this.dressBudget = 3;   // ms a frame for new trail dressing (startRide raises it while the loading screen is up)
     this.terrain = new Terrain(frame, Z);
     this.tiles = new Map(); this.buildQueue = []; this.uploadQueue = [];
     this.root = new THREE.Group(); scene.add(this.root);
@@ -716,7 +717,7 @@ export class World {
     const off = this.roads.index ? this.detail.items.filter((it) => { const r = this.roads.mapped(it.x, it.z); return r && !r.bridge; }) : [];
     if (!list.length && !gone.length && !off.length) return;
     for (const b of list) for (const it of this.detail.near(b.cx, b.cz, b.L / 2 + BRIDGE.RAMP + 3)) if (this.bridges.on(it.x, it.z, 1.5)) off.push(it);
-    this.detail.drop(off);
+    this.detail.drop(off); for (const t of this.tiles ? this.tiles.values() : []) if (t.rooting) this.rootsSoon(t);   // (one that was half way might turn a root on this road into a stone)
     if (this.rocks && off.length) this.rocks.setIndex(this.detail);
     if (redress) {
       // only the tiles a deck touches: their ribbons stop at it (a full redress would stall a frame)
@@ -745,11 +746,24 @@ export class World {
   // the same for a model that moves, without a step where the ground has one. st: what remembers it (st.seat)
   sit(st, x, z, dt) { const want = this.seat(x, z); return st.seat = st.seat == null || dt <= 0 ? want : st.seat + (want - st.seat) * (1 - Math.exp(-dt * SEAT.EASE)); }
   // a tile's photo is in: its trails keep their roots only where it shows trees
-  rootsHere(t) {
+  rootsHere(t) { const job = this.rooting(t); while (!job.next().done); }
+  // (a tile has thousands of roots and stones: a sixty-fourth of it at a time while one rides)
+  rootsSoon(t) {
+    const job = t.rooting = this.rooting(t), D = this.detail, some = () => {
+      if (t.rooting !== job || this.detail !== D || this.tiles.get(t.key) !== t) return;
+      const t0 = performance.now(); let s; do s = job.next(); while (!s.done && performance.now() - t0 < this.slice(SPIRE_MS));
+      if (s.done) t.rooting = null; else this.upload(() => UPLOAD.image(t.ring), some);
+    };
+    this.upload(() => UPLOAD.image(t.ring), some);
+  }
+  *rooting(t) {
     if (!this.detail || !this.trails) return;
-    const [x0, x1, z0, z1] = this.tileRect(t), x = (x0 + x1) / 2, z = (z0 + z1) / 2;
-    const here = this.detail.near(x, z, Math.hypot(x1 - x0, z1 - z0) / 2).filter((it) => it.x >= x0 && it.x < x1 && it.z >= z0 && it.z < z1);
-    const dry = here.length ? juniperShare(this.dryAt(x, z)) : 0, [gone, stones] = rootsToStones(here, (px, pz) => rootCover(this.canopyAt(px, pz), dry));
+    const [x0, x1, z0, z1] = this.tileRect(t), dry = juniperShare(this.dryAt((x0 + x1) / 2, (z0 + z1) / 2)), N = 8, w = (x1 - x0) / N, d = (z1 - z0) / N, gone = [], stones = [], here = [];
+    for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+      const a = x0 + i * w, c = z0 + j * d, b = i === N - 1 ? x1 : x0 + (i + 1) * w, e = j === N - 1 ? z1 : z0 + (j + 1) * d;
+      const part = this.detail.near((a + b) / 2, (c + e) / 2, Math.hypot(w, d) / 2 + 0.01).filter((it) => it.x >= a && it.x < b && it.z >= c && it.z < e); if (!part.length) continue; here.push(part.length);
+      const [g, s] = rootsToStones(part, (px, pz) => rootCover(this.canopyAt(px, pz), dry)); gone.push(...g); stones.push(...s); yield;
+    }
     if (gone.length) { this.detail.drop(gone); this.detail.add(stones); }
     if (this.rocks && here.length) this.rocks.setIndex(this.detail);   // (the ones that stay show from now on)
   }
@@ -911,7 +925,7 @@ export class World {
       if (roads.length) growTar(this.loader);
       this.planCrossings(true);
       // what was planted before the water was known comes out of the lakes
-      for (const t of this.tiles.values()) if (t.trees && t.treeRaw) this.plantTrees(t, t.treeRaw);
+      for (const t of this.tiles.values()) if (t.treeRaw) this.plantSoon(t, t.treeRaw);
       for (const t of this.tiles.values()) if (t.spires) this.standSpires(t, t.spireRaw);
       if (this.forest) this.forest.reset();
       if (this.crags) this.crags.reset();
@@ -944,8 +958,12 @@ export class World {
     }
     if (this.soilSeen) { easeSoil(this.soilWant.k, dt); easeSoil(this.soilWant.earth, dt, EARTH_U.value); } else { SOIL_U.value.set(this.soilWant.k); EARTH_U.value.set(this.soilWant.earth); this.soilSeen = true; }
   }
+  // what is built while you ride gets some ms of every frame. On a phone that draws few frames, that many times a second would be next to
+  // nothing (62 stretches of trail took minutes at one frame a second): there it gets this share of the time instead
+  slice(ms) { return Math.max(ms, Math.min(SLICE.MOST, this.frameMs * SLICE.SHARE)); }
   update(x, z) {
     if (this.disposed) return;
+    { const now = performance.now(); if (this.lastUp) this.frameMs += (Math.min(1000, now - this.lastUp) - this.frameMs) * 0.1; this.lastUp = now; }
     if (!(this.floorIn-- > 0) && this.leafyAt) { this.floorIn = 20; floorOf((a, b) => this.leafyAt(a, b, this.ground(a, b) || 0) || 0, x, z, this.kin === 'gum'); }
     { const dry = juniperShare(this.dryAt(x, z)); meadowHue(dry, MEADOW_U.value); TURF_U.value = 1 - dry; this.redLand(); setSlabs(this.slabs); }
     const soilT = performance.now(); this.tickSoil(Math.min(0.1, (soilT - (this.soilAt || soilT)) / 1000), x, z); this.soilAt = soilT;
@@ -964,9 +982,9 @@ export class World {
     this.digSome();
     // one of buildings / bridges / roads builds a few ms a frame: big villages never stall
     // (once the lakes round about are dug: they stand by them)
-    if (this.toDig.size) { /* next frame */ } else if (this.buildings.queue.length) this.buildings.build(g, BUILD_MS);
-    else if (this.bridges.dirty) this.bridges.build(this.baseOrNull ||= (wx, wz) => (this.terrain.has(wx, wz) ? this.terrain.base(wx, wz) : null), g, BUILD_MS);
-    else if (this.roads.dirty) this.roads.build(g, BUILD_MS);
+    if (this.toDig.size) { /* next frame */ } else if (this.buildings.queue.length) this.buildings.build(g, this.slice(BUILD_MS));
+    else if (this.bridges.dirty) this.bridges.build(this.baseOrNull ||= (wx, wz) => (this.terrain.has(wx, wz) ? this.terrain.base(wx, wz) : null), g, this.slice(BUILD_MS));
+    else if (this.roads.dirty) this.roads.build(g, this.slice(BUILD_MS));
     else this.buildings.dress.update(x, z, 1.5);
     this.bridges.look(x, z); this.roads.update(x, z); this.street.update(x, z); this.pave.update(x, z); this.pave.tick();
     (this.focus ||= { x: 0, z: 0 }).x = x; this.focus.z = z;
@@ -1147,7 +1165,7 @@ export class World {
     for (const t of this.dugTiles) {
       if (this.tiles.get(t.key) !== t) continue;
       this.water.touch(t.bounds); if (t.dress) this.dressTile(t);
-      if (t.trees && t.treeRaw) this.plantTrees(t, t.treeRaw);
+      if (t.treeRaw) this.plantSoon(t, t.treeRaw);
       if (t.spires) this.standSpires(t, t.spireRaw);
     }
     const m = BASIN.REACH, boxes = []; for (const t of this.dugTiles) for (const { box: b } of this.lakesBy(t)) boxes.push([b[0] - m, b[1] + m, b[2] - m, b[3] + m]);
@@ -1215,7 +1233,7 @@ export class World {
     if (zi > this.imagery.max) return;
     const job = this.imageryJob(Z, t.tx, t.ty, zi, 256 * n);
     if (!job) { t.imgNone = true; return; }
-    const wantTrees = t.ring <= this.q.treeRings && !t.trees, spireN = this.q.spires ? (t.ring <= 1 ? closeCells(this.q.spires, this.frame.lat0) : this.q.spires.N) : 0;
+    const wantTrees = t.ring <= this.q.treeRings && !t.trees && !t.planting, spireN = this.q.spires ? (t.ring <= 1 ? closeCells(this.q.spires, this.frame.lat0) : this.q.spires.N) : 0;
     const mpp = (2 * Math.PI * 6378137 * Math.cos(this.frame.lat0 * Math.PI / 180)) / (256 * 2 ** zi);
     t.imgPending = true;
     this.loader.request({
@@ -1245,12 +1263,12 @@ export class World {
         t.k = k;
         if (r.tint) { t.tint = r.tint; t.wooded = r.canopy ? woodedShare(r.canopy) : t.wooded || 0; unseen([...this.tiles.values()].filter((o) => o.tint)); }
         if (r.leaf !== undefined) { t.leaf = r.leaf; t.winter = r.leaf ? winterOf(r.leaf) : 0; }
-        if (r.canopy) { t.canopy = r.canopy; this.rootsHere(t); }
+        if (r.canopy) { t.canopy = r.canopy; this.rootsSoon(t); }
         if (r.cover) { t.cover = r.cover; t.soil = soilSum(r.cover); this.soilWant = null; for (const ch of t.dress || []) for (const g of ch.geo) if (g) { if (g.feat) this.growTurf(g.feat); if (g.rib) this.layWay(g.rib); } }
         growSward(this.loader); growRock(this.loader); growRibs(this.loader); growFloor(this.loader); if (this.q.spires) growCards(this.loader);
         this.chooseConifer(t);
         t.spiresDue = !!(r.spires && r.spires.length) || !!t.spiresDue;   // on its way: the trees it stands in for never show
-        if (r.trees && r.trees.length) this.plantTrees(t, r.trees);
+        if (r.trees && r.trees.length) this.plantSoon(t, r.trees);
         if (r.spires && r.spires.length) this.upload(() => UPLOAD.image(t.ring) + 2, () => { if (this.tiles.get(t.key) === t) this.standSpires(t, r.spires, spireN); });
       });
     });
@@ -1275,7 +1293,7 @@ export class World {
         const some = () => {
           if (t.spires !== grp) return;
           const t0 = performance.now(); let s;
-          while (!(s = job.next()).done) if (performance.now() - t0 > SPIRE_MS) { this.upload(() => UPLOAD.image(t.ring) + 2, some); return; }
+          while (!(s = job.next()).done) if (performance.now() - t0 > this.slice(SPIRE_MS)) { this.upload(() => UPLOAD.image(t.ring) + 2, some); return; }
           const g = spireGeometry(raw, null, o, null, s.value);
           const m = new THREE.Mesh(g, this.spireMat ||= spireMaterial({ value: new Float32Array([this.q.spires.NEAR, this.q.spires.FADE]) }, CONIFER.desert));
           m.position.set(...o); m.updateMatrix(); m.matrixAutoUpdate = false; m.name = 'spires'; m.renderOrder = DRAW.spires; m.userData.b = r;
@@ -1291,21 +1309,36 @@ export class World {
   lodSpires(t, x, z) {
     if (t.spires) for (const m of t.spires.children) m.geometry.setDrawRange(0, rectDist(m.userData.b, x, z) > FARF.THIN[1] ? m.geometry.userData.stay * 6 : Infinity);
   }
-  plantTrees(t, arr) {
-    if (t.trees) { this.root.remove(t.trees); for (const c of t.trees.children) c.dispose(); this.unindexTrees(t); this.stats.trees -= t.treeN || 0; }
+  // a tile's trees all at once, or a little a turn of the upload queue: a tile has two thousand, and in a village each asks
+  // about the gardens and pavements round it. Until the new ones are all planted the old ones stand
+  plantTrees(t, arr) { t.planting = null; const job = this.planting(t, arr); while (!job.next().done); }
+  plantSoon(t, arr) {
+    t.treeRaw = arr; const job = t.planting = this.planting(t, arr);
+    const some = () => {
+      if (t.planting !== job || this.tiles.get(t.key) !== t) return;
+      const t0 = performance.now(); let s; do s = job.next(); while (!s.done && performance.now() - t0 < this.slice(SPIRE_MS));
+      if (s.done) t.planting = null; else this.upload(() => UPLOAD.image(t.ring), some);
+    };
+    this.upload(() => UPLOAD.image(t.ring), some);
+  }
+  // what is planned round (x, z) before wet() can tell: the gardens and pavements, one at a time
+  *surveyed(x, z) { yield* this.pave.surveyed(x, z); yield* this.gardens.surveyed(x, z); }
+  *planting(t, arr) {
     t.treeRaw = arr;
     const count = arr.length / 3, m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
     const G = treeGeometries();
     // two species: broadleaf trees mix in lower down (valleys), conifers own the high slopes
     const sp = new Uint8Array(count), keep = new Float32Array(count * 4), jun = new Uint8Array(count), tb = t.bounds || (t.bounds = this.tileBounds(t)), dry = juniperShare(this.dryAt((tb[0] + tb[1]) / 2, (tb[2] + tb[3]) / 2));
-    let n = 0, nb = 0; t.treePts = [];
+    let n = 0, nb = 0; const pts = [];
     for (let i = 0; i < count; i++) {
+      if (i) yield;
       const px = t.tx * 256 + arr[i * 3] * 256, py = t.ty * 256 + arr[i * 3 + 1] * 256;
       const x = (pxToLon(px, Z) - this.frame.lon0) * this.frame.kx, z = -(pxToLat(py, Z) - this.frame.lat0) * this.frame.kz;
       // keep trails, lift lines and jumps clear
       const near = this.index.nearest(x, z, 4.5, (tr) => tr.kind !== 'run');
       if (near && near.dist < near.trail.width / 2 + 1.8) continue;
       if (this.nearLift(x, z, 10) || this.liftFoot(x, z) || this.tableNear(x, z)) continue;
+      yield* this.surveyed(x, z);
       if (this.wet(x, z) || this.gardens.on(x, z, 0.9)) continue;          // dark lakes read as canopy in the photo; no trees through roofs
       let y = this.terrain.ground(x, z), sc = arr[i * 3 + 2];
       if (dries(i) < dry) { jun[n] = sp[n] = 1; sc *= JUNIPER.SIZE; y -= JUNIPER.SINK * sc; }
@@ -1316,7 +1349,7 @@ export class World {
       }
       if (sp[n]) nb++;
       keep[n * 4] = x; keep[n * 4 + 1] = y; keep[n * 4 + 2] = z; keep[n * 4 + 3] = sc;
-      t.treePts.push(x, z, y, sc);
+      pts.push(x, z, y, sc);
       n++;
     }
     // one instanced mesh per species per chunk of the tile: each chunk picks its own detail and is culled
@@ -1344,12 +1377,14 @@ export class World {
         col.setRGB(v * w, v * (0.96 + ((i * 3) % 4) * 0.025), v * (kind ? 0.9 : 1)); if (jun[i]) col.setRGB(v * JUNIPER.TINT[0], v * JUNIPER.TINT[1], v * JUNIPER.TINT[2]); else if (kind && gum) col.setRGB(col.r * gum[0], col.g * gum[1], col.b * gum[2]); im.setColorAt(k, col);
         k++;
       }
-      im.castShadow = false; im.receiveShadow = false;
+      im.castShadow = false; im.receiveShadow = false; yield;
       im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true;
       im.computeBoundingSphere();
       grp.add(im);
     }
-    this.root.add(grp); t.trees = grp; t.treeKind = sp.slice(0, n);
+    yield;
+    if (t.trees) { this.root.remove(t.trees); for (const c of t.trees.children) c.dispose(); this.unindexTrees(t); this.stats.trees -= t.treeN || 0; }
+    this.root.add(grp); t.trees = grp; t.treeKind = sp.slice(0, n); t.treePts = pts;
     if (F) this.lodTrees(t, F.x, F.z);
     this.indexTrees(t);
     this.stats.trees += n; t.treeN = n;
@@ -1652,7 +1687,6 @@ export class World {
   // show chunk ch at lod 0 (full) or 1 (far), building that version the first time
   setDressLod(ch, lod) {
     if (ch.lod === lod) return;
-    if (!ch.built[lod]) { ch.geo[lod] = this.buildDress(ch.b, lod === 1); ch.built[lod] = true; }
     ch.lod = lod;
     const g = ch.geo[lod];
     for (const [k, mat, order] of [['rib', this.ribbonMat, 1], ['feat', this.featMat, 0], ['wood', this.woodMat, 0]]) {
@@ -1667,9 +1701,15 @@ export class World {
     }
   }
   // chunks near the rider get their full dressing, the rest the far version: versions already built swap
-  // at once, new ones are built nearest first within budgetMs (at least one a call). Runs every frame while
-  // anything is missing (dressWant) and in the 500 ms pass.
-  lodDress(x, z, budgetMs = this.dressBudget) {
+  // at once, new ones are built nearest first, budgetMs a call (one that isn't done goes on in the next). Runs every
+  // frame while anything is missing (dressWant) and in the 500 ms pass.
+  // works on a chunk's version until `until` (performance.now()), one step at least; true: it is built
+  dressWork(ch, lod, until) {
+    if (!ch.job || ch.job.lod !== lod) ch.job = { lod, steps: this.dressing(ch.b, lod === 1) };
+    let s; do s = ch.job.steps.next(); while (!s.done && performance.now() < until);
+    if (!s.done) return false; ch.job = null; ch.geo[lod] = s.value; return ch.built[lod] = true;
+  }
+  lodDress(x, z, budgetMs = this.waited ? 60 : this.slice(this.dressBudget)) {   // (60: behind the loading screen the trail at the start is what is waited for)
     const t0 = performance.now(), want = [];
     for (const t of this.tiles.values()) for (const ch of t.dress || []) {
       const d = rectDist(ch.b, x, z), lod = d < dressNear(this.q) ? 0 : 1;
@@ -1683,9 +1723,9 @@ export class World {
         if (builds && performance.now() - t0 > budgetMs) { left = true; continue; }
         // while riding, the far versions trickle in (one per 50 ms): a backlog of them right after the start
         // must not cost a build every frame; the full versions near the rider never wait
-        if (lod === 1 && budgetMs <= 3 && t0 - (this.lastFarBuild || -1e9) < 50) { left = true; continue; }
+        if (lod === 1 && !this.waited && this.dressBudget <= 3 && !ch.job && t0 - (this.lastFarBuild || -1e9) < 50) { left = true; continue; }
         if (lod === 1) this.lastFarBuild = t0;
-        builds++;
+        builds++; if (!this.dressWork(ch, lod, t0 + budgetMs)) { left = true; continue; }
       }
       this.setDressLod(ch, lod);
     }
@@ -1701,7 +1741,7 @@ export class World {
     for (const t of this.tiles.values()) for (const ch of t.dress || []) if (ch.lod < 0 && rectDist(ch.b, x, z) < r) return false;
     return true;
   }
-  buildDress(b, far) {
+  *dressing(b, far) {
     const inside = (p) => p.x >= b[0] && p.x < b[1] && p.z >= b[2] && p.z < b[3];
     const pos = [], col = [], idx = [], trl = [], way = [];
     const dirt = new THREE.Color('#77604a'), dirtDark = new THREE.Color('#5c4633'), track = new THREE.Color('#8d7b66');
@@ -1712,22 +1752,23 @@ export class World {
       if (tr.box && (tr.box[1] < b[0] || tr.box[0] >= b[1] || tr.box[3] < b[2] || tr.box[2] >= b[3])) continue;
       const S = tr.samples;
       let run = [];
-      const flush = () => {
+      const flush = function* () {
         const from = trl.length / 3, st = stony(tr);
-        let line = run.length >= 2 ? thinRun(run, ground, { ...opt, side: tr.width / 2 + TREAD.SH }) : null, m = S.length - 1;
+        let line = run.length >= 2 ? yield* thinning(run, ground, { ...opt, side: tr.width / 2 + TREAD.SH }) : null, m = S.length - 1;
         // a loose end of a trail comes out of the ground (or the trail it leaves) over its first sample's length
         if (line && m > 2) { if (line[0] === S[0] && line[1] !== S[1] && this.looseEnd(tr, 0)) line.splice(1, 0, S[1]); if (line[line.length - 1] === S[m] && line[line.length - 2] !== S[m - 1] && this.looseEnd(tr, 1)) line.splice(-1, 0, S[m - 1]); }
-        if (line && !far) line = atFeet(line, (x, z) => this.features.height(x, z), JUMP.RIB);
-        if (line) this.ribbon(line, tr, pos, col, idx, trl, tr.kind === 'track' ? track : tr.kind === 'mtb' ? dirtDark : dirt, far);
+        if (line && !far) { yield; line = atFeet(line, (x, z) => this.features.height(x, z), JUMP.RIB); yield; }
+        if (line) yield* this.ribboning(line, tr, pos, col, idx, trl, tr.kind === 'track' ? track : tr.kind === 'mtb' ? dirtDark : dirt, far);
         for (let i = from; i < trl.length / 3; i++) way.push(0, st);
         run = [];
-      };
+      }.bind(this);
       for (let i = 0; i < S.length; i++) {
-        if (this.bridges.on(S[i].x, S[i].z, 0)) { if (run.length) flush(); continue; }   // the deck is the trail here
+        if (this.bridges.on(S[i].x, S[i].z, 0)) { if (run.length) yield* flush(); continue; }   // the deck is the trail here
         if (inside(S[i])) { if (!run.length && i > 0) run.push(S[i - 1]); run.push(S[i]); }
-        else if (run.length) { run.push(S[i]); flush(); }
+        else if (run.length) { run.push(S[i]); yield* flush(); }
+        if (!(i & 63)) yield;
       }
-      flush();
+      yield* flush();
     }
     const out = { rib: null, feat: null, wood: null };
     if (idx.length) {
@@ -1736,9 +1777,9 @@ export class World {
       g.setAttribute('color', new THREE.Float32BufferAttribute(col, 4));
       g.setAttribute('trl', new THREE.Float32BufferAttribute(trl, 3));
       g.setAttribute('way', new THREE.BufferAttribute(new Float32Array(way), 2)); g.userData.across = far ? 3 : 5; this.layWay(g);
-      this.lean(g, pos, trl);
+      yield; this.lean(g, pos, trl); yield;
       g.setIndex(idx); g.computeVertexNormals(); g.computeBoundingSphere();
-      out.rib = g;
+      out.rib = g; yield;
     }
     // jumps, rollers and berms whose centre is in this chunk (src/lod.js featureGrid: polar grids for berms)
     const fl = (this.featureList || []).filter((f) => inside(f));
@@ -1757,15 +1798,16 @@ export class World {
           fh.push(hgt); fr.push(gr.ls[k], gr.as[k], 0); fd.push(belowLip(f, gr.as[k]), foot, top);
         }
         if (fi.length > i0) cast.push({ start: i0, count: fi.length - i0, ...ballOf(fp, v0, fp.length / 3), fine: Uint32Array.from(fi.slice(i0)), rough: far ? null : Uint32Array.from(featureCells(gr, v0, [], hid, coarsePick(gr))), off: false });
+        yield;
       }
       if (fi.length) {
         const g = new THREE.BufferGeometry();
         g.setAttribute('position', new THREE.Float32BufferAttribute(fp, 3));
         g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(fp.length), 3));
         g.setAttribute('fh', new THREE.Float32BufferAttribute(fh, 1)); g.setAttribute('ride', new THREE.Float32BufferAttribute(fr, 3)); g.setAttribute('lip', new THREE.Float32BufferAttribute(fd, 3));
-        g.userData.turf = turf; g.userData.parts = cast; this.growTurf(g);
+        g.userData.turf = turf; g.userData.parts = cast; this.growTurf(g); yield;
         g.setIndex(fi); g.computeVertexNormals(); g.computeBoundingSphere();
-        out.feat = g;
+        out.feat = g; yield;
       }
       if (timber) { out.wood = timberMesh(timber); out.wood.userData.parts = beams; }
     }
@@ -1831,7 +1873,8 @@ export class World {
     const on = (t) => [0, 1].some((e) => { if (t === tr && e === end) return false; const q = way(t, e); return Math.hypot(q.x - p.x, q.z - p.z) < 0.15 && q.dx * p.dx + q.dz * p.dz < -0.97; });
     return l[end] = !(on(tr) || this.index.nearest(p.x, p.z, 1.2, (t) => t !== tr && t.kind !== 'run' && on(t)));
   }
-  ribbon(pts, tr, pos, col, idx, trl, color, far = false) {
+  ribbon(...a) { for (const _ of this.ribboning(...a)); }
+  *ribboning(pts, tr, pos, col, idx, trl, color, far = false) {
     // five across: shoulder, tread edge, centre (the rut), tread edge, shoulder. The shoulders reach the
     // natural ground (TREAD.SH past the edge), so the benched tread and its fill read as one surface.
     // Far away three do (shoulder, centre, shoulder): the shader draws the edges from trl either way.
@@ -1851,6 +1894,7 @@ export class World {
         trl.push(w, p.s || 0, half);
       }
       if (i) { for (let q = 0; q < nw - 1; q++) { const a0 = base + (i - 1) * nw + q, a1 = a0 + 1, b0 = a0 + nw, b1 = b0 + 1; idx.push(a0, a1, b0, a1, b1, b0); } }
+      yield;
     }
     // where it only meets another's end: a little further, over the joint and fading (the two may lie some centimetres apart on the map,
     // and grass showed through as a line across the trail)

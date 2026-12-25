@@ -4,6 +4,7 @@
 // half-buried, slope-tilted rock, more of them the steeper it gets: two instanced draws (full and light rocks),
 // built a chunk at a time within a frame budget. plantCrags is pure (tested); Crags wires it to three.js.
 import * as THREE from '../vendor/three.module.min.js';
+import { sent } from './sent.js';
 import { wettenAs } from './rain.js';
 import { rockColor } from './cliff.js';
 import { stoneLook, wornNormals, faceWays } from './rocks.js';
@@ -132,7 +133,7 @@ export class Crags {
         im.setColorAt(n[lod], col); n[lod]++;
       }
     }
-    this.meshes.forEach((im, k) => { im.count = n[k]; im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true; });
+    this.meshes.forEach((im, k) => { im.count = n[k]; sent(n[k], im.instanceMatrix, im.instanceColor); });
     this.count = n[0] + n[1];
   }
   reset() { this.chunks.clear(); this.cx = this.cz = Infinity; for (const im of this.meshes) im.count = 0; this.count = 0; }

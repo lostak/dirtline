@@ -468,13 +468,15 @@ export function treadHeight(ground, a, b, half, rut, x, z) {
 // interpolated centreline within millimetres of the exact one
 export const STATION = 2;
 
-// Grid of trail segments (cell 8 m, each registered where its tread or shoulder reaches). Per segment it
+// Grid of trail segments (cell 8 m, each registered where its tread or shoulder reaches; a cell is filled the first time it is
+// asked about, from squares of BLOCK of them: an area has 50 000 cells, and a ride goes through a few hundred). Per segment it
 // keeps the centreline's natural ground and cross slope sampled every STATION m, filled the first time the
 // segment is asked about and again whenever the terrain changes (epoch), so a height query costs one ground
 // read instead of four per nearby segment: physics, ribbons and scatter all ask it constantly.
+const BLOCK = 8 /* 2 ** 3 */, NONE = [], cellKey = (cx, cz) => (cx & 32767) << 15 | (cz & 32767);   // (no two cells within 260 km share one)
 export class TreadIndex {
   constructor(trails, cell = 8) {
-    this.cell = cell; this.map = new Map(); this.segs = []; this.o = { h: 0, r: 0 };
+    const big = cell * BLOCK; this.cell = cell; this.map = new Map(); this.blocks = new Map(); this.last = -1; this.near = null; this.segs = []; this.o = { h: 0, r: 0 };
     for (const t of trails) {
       if (!treadKinds(t) || !t.pts || t.pts.length < 2) continue;
       const half = t.width / 2, rut = TREAD.RUT[t.kind] ?? 0, R = half + TREAD.SH;
@@ -482,17 +484,18 @@ export class TreadIndex {
         const a = t.pts[i - 1], b = t.pts[i], si = this.segs.length;
         const dx = b.x - a.x, dz = b.z - a.z, L = Math.sqrt(dx * dx + dz * dz) || 1, n = Math.max(1, Math.ceil(L / STATION));
         this.segs.push({ ax: a.x, az: a.z, L, ux: dx / L, uz: dz / L, half, rut, R, n, st: null, ep: NaN });
-        const x0 = Math.floor((Math.min(a.x, b.x) - R) / cell), x1 = Math.floor((Math.max(a.x, b.x) + R) / cell);
-        const z0 = Math.floor((Math.min(a.z, b.z) - R) / cell), z1 = Math.floor((Math.max(a.z, b.z) + R) / cell);
-        for (let cx = x0; cx <= x1; cx++) for (let cz = z0; cz <= z1; cz++) {
-          // skip cells the segment's reach doesn't touch (long diagonal segments)
-          const mx = (cx + 0.5) * cell, mz = (cz + 0.5) * cell;
-          if (segD2(mx, mz, a.x, a.z, b.x, b.z) > (R + TREAD.SH + cell * 0.7072) ** 2) continue;
-          const k = cx * 73856093 ^ cz * 19349663;
-          let arr = this.map.get(k); if (!arr) this.map.set(k, (arr = [])); arr.push(si);
-        }
+        const x0 = Math.floor((Math.min(a.x, b.x) - R) / big), x1 = Math.floor((Math.max(a.x, b.x) + R) / big);
+        const z0 = Math.floor((Math.min(a.z, b.z) - R) / big), z1 = Math.floor((Math.max(a.z, b.z) + R) / big);
+        for (let cx = x0; cx <= x1; cx++) for (let cz = z0; cz <= z1; cz++) { const k = cellKey(cx, cz), arr = this.blocks.get(k); if (arr) arr.push(si); else this.blocks.set(k, [si]); }
       }
     }
+  }
+  // the segments that reach one cell, those of its block looked through
+  at(cx, cz) {
+    const b = cellKey(cx >> 3, cz >> 3); if (b !== this.last) { this.last = b; this.near = this.blocks.get(b); }   // (one asks for much the same place again and again)
+    const near = this.near; if (!near) return NONE; const k = cellKey(cx, cz), had = this.map.get(k); if (had) return had; const mx = (cx + 0.5) * this.cell, mz = (cz + 0.5) * this.cell; let out = NONE;
+    for (const i of near) { const s = this.segs[i]; if (segD2(mx, mz, s.ax, s.az, s.ax + s.ux * s.L, s.az + s.uz * s.L) <= (s.R + TREAD.SH + this.cell * 0.7072) ** 2) { if (out === NONE) out = []; out.push(i); } }
+    this.map.set(k, out); return out;
   }
   // sample segment s's centreline: natural ground and cross slope at each station
   fill(s, ground, epoch) {
@@ -509,8 +512,8 @@ export class TreadIndex {
   // mesh can't show through), less the deepest rut there. Highest and deepest keep it continuous where
   // trails cross or a corner's two segments overlap. epoch: bump it when the ground under the trails changes.
   height(ground, x, z, epoch = 0) {
-    const arr = this.map.get(Math.floor(x / this.cell) * 73856093 ^ Math.floor(z / this.cell) * 19349663);
-    if (!arr) return ground(x, z);
+    const arr = this.at(Math.floor(x / this.cell), Math.floor(z / this.cell));
+    if (!arr.length) return ground(x, z);
     const o = this.o;
     let h = -Infinity, r = 0, nat = NaN;
     for (let i = 0; i < arr.length; i++) {

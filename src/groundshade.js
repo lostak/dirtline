@@ -4,6 +4,7 @@
 // where the sky is hidden too. One draw call, six triangles each; the light and the colours are those of the riders' shadows
 // (darkMaterial, src/castshade.js).
 import { WET } from './rain.js';
+import { sent } from './sent.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { darkMaterial, CAST } from './castshade.js';
 import { UNDER, BUSHY, DUCK_GLSL } from './understory.js';
@@ -109,6 +110,6 @@ export class GroundShade {
     const G = GSHADE.SPRIG, reach = G.REACH + GSHADE.MOVE; if (low) for (const ch of low.chunks.values()) for (let i = 0, A = ch.sprigs; i < A.length; i += 8) {
       const px = A[i], pz = A[i + 2], s = A[i + 3], ny = Math.sqrt(Math.max(0.1, 1 - A[i + 4] ** 2 - A[i + 5] ** 2)); if ((px - x) ** 2 + (pz - z) ** 2 < reach * reach) put(px, A[i + 1], pz, sprigWide(s, A[i + 7]) * G.R, A[i + 4] / ny, A[i + 5] / ny, s * G.H, 1.05 + 0.95 * A[i + 7]);
     }
-    this.mesh.geometry.instanceCount = n; this.mesh.visible = n > 0; S.needsUpdate = T.needsUpdate = true;
+    this.mesh.geometry.instanceCount = n; this.mesh.visible = n > 0; sent(n, S, T);
   }
 }

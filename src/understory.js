@@ -7,6 +7,7 @@
 // two instanced draw calls, swaying in the wind and growing out of the ground at the ring's edge (no popping).
 // On every quality, phones included (a smaller ring on Low). plantUnder is pure (tested).
 import * as THREE from '../vendor/three.module.min.js';
+import { sent } from './sent.js';
 import { wind } from './world.js';
 import { BRIDGE } from './bridges.js';
 import { juniperShare } from './climate.js';
@@ -261,7 +262,7 @@ export class Understory {
         }
       }
     }
-    this.meshes.forEach((im, k) => { im.count = n[k]; im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true; });
+    this.meshes.forEach((im, k) => { im.count = n[k]; sent(n[k], im.instanceMatrix, im.instanceColor); });
     this.counts = n;
     if (this.chunks.size > want.length * 3) for (const [key] of this.chunks) {
       const ci = Math.round(key / 100003), cj = key - ci * 100003;

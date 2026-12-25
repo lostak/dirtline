@@ -119,6 +119,12 @@ export class Gardens {
     b.path = planPath({ door: [d.x, d.z, d.nx, d.nz], corners: cornersOf(R, DOORWAY.ROUND), gate: g && g.gate, roads: I.near(d.x, d.z, DOORWAY.LONGEST), free: this.o.way || this.o.free, inside: (x, z) => { const X = x - R.c[0], Z = z - R.c[1]; return Math.abs(X * R.u[0] + Z * R.u[1]) < R.hl + 0.4 && Math.abs(X * R.v[0] + Z * R.v[1]) < R.hw + 0.4; } });
     return b.path;
   }
+  // before on(x, z) is asked: everything planned there, one house at a time (each takes a while, and there may be twenty)
+  *surveyed(x, z) {
+    if (!this.any || !this.o.roads()) return; const C = 8, i = Math.floor(x / C), j = Math.floor(z / C); if (this.ways.has(i * 65536 + j)) return; const cx = (i + 0.5) * C, cz = (j + 0.5) * C;
+    for (const b of this.houses(cx, cz, DOORWAY.LONGEST)) if (b.path === undefined && b.base !== undefined) { this.plan(b); yield; this.path(b); yield; }
+    for (const b of this.houses(cx, cz, C * 0.71 + 23.5)) if (!this.kept.has(b)) { for (const q of this.houses(b.rect.c[0], b.rect.c[1], 34)) if (!this.plans.has(q)) { this.plan(q); yield; } this.things(b); yield; }
+  }
   // is (x, z) on such a path, or where something stands on the ground? (nothing grows there; room: m a tree keeps from any of them)
   on(x, z, room = 0) {
     if (!this.any) return false; const C = 8, i = Math.floor(x / C), j = Math.floor(z / C), k = i * 65536 + j; let a = this.ways.get(k);

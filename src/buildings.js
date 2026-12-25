@@ -348,19 +348,22 @@ export function facadeMaterial() {
 }
 // M as a geometry: small numbers in bytes, and a wall's or a roof's two triangles share the two corners they have in common. (A village
 // is 100 000 triangles in one view: that is a third less to work out in every frame, and to keep.)
-export function facadeGeometry(M) {
+export function facadeGeometry(M) { const job = facading(M); let s; while (!(s = job.next()).done); return s.value; }
+// the same a few hundred corners at a time (building a village must not hold up a frame)
+export function* facading(M) {
   const P = M.pos, F = M.fac, n = P.length / 3, keep = new Uint32Array(n), nor = new Int8Array(n * 4), idx = n > 65535 ? new Uint32Array(n) : new Uint16Array(n); let m = 0, last = -1;   // (last: where the triangle before this one began, if its corners are still free to share)
   const same = (a, b) => { for (let k = 0; k < 3; k++) if (P[a * 3 + k] !== P[b * 3 + k]) return false; for (let k = 0; k < 4; k++) if (F[a * 4 + k] !== F[b * 4 + k] || M.col[a * 4 + k] !== M.col[b * 4 + k] || M.sty[a * 4 + k] !== M.sty[b * 4 + k] || M.win[a * 4 + k] !== M.win[b * 4 + k] || M.acc[a * 4 + k] !== M.acc[b * 4 + k]) return false; return true; };
   for (let i = 0; i < n; i += 3) {
+    if (i % 1536 === 1533) yield;
     const o = i * 3, ax = P[o + 3] - P[o], ay = P[o + 4] - P[o + 1], az = P[o + 5] - P[o + 2], bx = P[o + 6] - P[o], by = P[o + 7] - P[o + 1], bz = P[o + 8] - P[o + 2]; let x = ay * bz - az * by, y = az * bx - ax * bz, z = ax * by - ay * bx;
     const l = 127 / (Math.hypot(x, y, z) || 1); x = Math.round(x * l); y = Math.round(y * l); z = Math.round(z * l); const put = (v) => { keep[m] = v; nor[m * 4] = x; nor[m * 4 + 1] = y; nor[m * 4 + 2] = z; return m++; };
     // [A, B, C], [A, C, D] lying in one plane
     if (last >= 0 && same(i, last) && same(i + 1, last + 2)) { const q = idx[last] * 4; if (Math.abs(nor[q] - x) < 2 && Math.abs(nor[q + 1] - y) < 2 && Math.abs(nor[q + 2] - z) < 2) { idx[i] = idx[last]; idx[i + 1] = idx[last + 2]; idx[i + 2] = put(i + 2); last = -1; continue; } }
     for (let k = 0; k < 3; k++) idx[i + k] = put(i + k); last = i;
   }
-  const g = new THREE.BufferGeometry(), take = (from, w, A) => { for (let i = 0; i < m; i++) for (let k = 0, o = keep[i] * w; k < w; k++) A[i * w + k] = from[o + k]; return A; };
-  g.setIndex(new THREE.BufferAttribute(idx, 1)); g.setAttribute('position', new THREE.BufferAttribute(take(P, 3, new Float32Array(m * 3)), 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor.slice(0, m * 4), 4, true)); g.setAttribute('fac', new THREE.BufferAttribute(take(F, 4, new Float32Array(m * 4)), 4));
-  for (const [k, norm] of [['col', true], ['acc', true], ['sty', false], ['win', false]]) g.setAttribute(k, new THREE.BufferAttribute(take(M[k], 4, new Uint8Array(m * 4)), 4, norm));
+  const g = new THREE.BufferGeometry(), take = function* (from, w, A) { for (let i = 0; i < m; i++) { if ((i & 4095) === 4095) yield; for (let k = 0, o = keep[i] * w; k < w; k++) A[i * w + k] = from[o + k]; } return A; };
+  g.setIndex(new THREE.BufferAttribute(idx, 1)); g.setAttribute('position', new THREE.BufferAttribute(yield* take(P, 3, new Float32Array(m * 3)), 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor.slice(0, m * 4), 4, true)); g.setAttribute('fac', new THREE.BufferAttribute(yield* take(F, 4, new Float32Array(m * 4)), 4));
+  for (const [k, norm] of [['col', true], ['acc', true], ['sty', false], ['win', false]]) g.setAttribute(k, new THREE.BufferAttribute(yield* take(M[k], 4, new Uint8Array(m * 4)), 4, norm));
   g.computeBoundingSphere(); return g;
 }
 
@@ -388,8 +391,8 @@ export class Buildings {
     this.index = new WaterIndex(this.list, 16); this.dress.set(this.list);
     for (const b of this.list) {
       const k = Math.floor(b.outer[0][0] / BUILDING.CHUNK) + ',' + Math.floor(b.outer[0][1] / BUILDING.CHUNK);
-      let c = this.chunks.get(k); if (!c) this.chunks.set(k, (c = { bs: [], mesh: null, built: 0, pending: 0, queued: false }));
-      c.bs.push(b);
+      let c = this.chunks.get(k); if (!c) this.chunks.set(k, (c = { bs: [], mesh: null, built: 0, pending: 0, queued: false, box: [Infinity, -Infinity, Infinity, -Infinity] }));
+      c.bs.push(b); const B = c.box, [x, z] = b.outer[0]; if (x < B[0]) B[0] = x; if (x > B[1]) B[1] = x; if (z < B[2]) B[2] = z; if (z > B[3]) B[3] = z;
     }
     for (const c of this.chunks.values()) this.enqueue(c);
     this.tally(); this.yards = yardsOf(this.list); this.boards.set(this.list);
@@ -401,7 +404,7 @@ export class Buildings {
   // more ground came in: redo the chunks still waiting for some
   touch() { for (const c of this.chunks.values()) if (c.pending > 0 || !c.mesh && c.bs.length) this.enqueue(c); }
   // the ground in these boxes [x0, x1, z0, z1] has changed: their chunks are built anew
-  redo(boxes) { for (const c of this.chunks.values()) if (c.bs.some((b) => inBoxes(boxes, b.outer[0][0], b.outer[0][1]))) { c.work = null; this.enqueue(c); } }
+  redo(boxes) { for (const c of this.chunks.values()) { const B = c.box, by = boxes.filter((o) => o[0] <= B[1] && o[1] >= B[0] && o[2] <= B[3] && o[3] >= B[2]); if (by.length && c.bs.some((b) => inBoxes(by, b.outer[0][0], b.outer[0][1]))) { c.work = null; this.enqueue(c); } } }
   tally() { let n = 0, p = 0; for (const c of this.chunks.values()) { n += c.built; p += c.pending; } this.count = n; this.pending = p + this.queue.reduce((a, c) => a + (c.built + c.pending ? 0 : c.bs.length), 0); }
   // is (x, z) inside a building's footprint? Trees and grass stay out.
   inside(x, z) { return !!this.index && this.index.wet(x, z); }
@@ -422,13 +425,14 @@ export class Buildings {
         for (const [x, z] of b.outer) { const h = ground(x, z); if (h == null) { base = null; break; } low.push(h); if (h < base) base = h; }
         if (base == null) { w.pending++; b.roofY = b.top = b.base = undefined; }
         else { buildingMesh(b, base, w.M, this.place, low); w.built++; }
-        if ((w.i & 15) === 0 && performance.now() - t0 > budget) { this.tally(); return; }
+        if ((w.i & 1) === 0 && performance.now() - t0 > budget) { this.tally(); return; }
       }
+      // (the old mesh stands until the new one is whole)
+      if (w.M.pos.length && !w.geo) { w.job ||= facading(w.M); let s; do s = w.job.next(); while (!s.done && performance.now() - t0 < budget); if (!s.done) { this.tally(); return; } w.geo = s.value; }
       this.queue.shift(); c.queued = false; c.work = null;
       if (c.mesh) { this.root.remove(c.mesh); c.mesh.geometry.dispose(); c.mesh = null; }
-      if (w.M.pos.length) {
-        const geo = facadeGeometry(w.M);
-        c.mesh = new THREE.Mesh(geo, this.mat); c.mesh.name = 'buildings'; c.mesh.castShadow = true; c.mesh.receiveShadow = true;
+      if (w.geo) {
+        c.mesh = new THREE.Mesh(w.geo, this.mat); c.mesh.name = 'buildings'; c.mesh.castShadow = true; c.mesh.receiveShadow = true;
         this.root.add(c.mesh);
       }
       c.built = w.built; c.pending = w.pending; this.built++; this.dress.renew(c.bs);

@@ -175,7 +175,7 @@ export class Bridges {
       if (performance.now() - t0 > budget) out = true;
     }
     if (added) this.joinLater = true;
-    if (!out && this.joinLater) { this.joinLater = false; this.join(); }   // join once this pass is all done
+    if (!out && this.joinLater) { out = !this.join(t0 + budget); this.joinLater = out; }   // join once this pass is all done
     this.pending = pending; this.dirty = out;                      // out of time: carry on next call; else wait for touch()
   }
   // more ground came in: try the waiting bridges again
@@ -183,18 +183,21 @@ export class Bridges {
   // the ground in these boxes [x0, x1, z0, z1] has changed: bridges there are set down again
   redo(boxes) { for (const b of this.list) if (boxes.some((o) => Math.max(b.x0, b.x1) > o[0] && Math.min(b.x0, b.x1) < o[1] && Math.max(b.z0, b.z1) > o[2] && Math.min(b.z0, b.z1) < o[3])) { b.geo = null; b.ya = null; this.dirty = true; } }
   // One mesh for each square of BRIDGE.JOIN metres, so that what is behind the rider or far down the hill is not drawn; a square
-  // whose bridges are the same as before keeps its mesh.
-  join() {
+  // whose bridges are the same as before keeps its mesh. One square a call at least, until `until`; true: all of them are done
+  join(until = Infinity) {
     const at = new Map();
     for (const b of this.list) if (b.geo) { const k = ck(Math.floor((b.x0 + b.x1) / 2 / BRIDGE.JOIN), Math.floor((b.z0 + b.z1) / 2 / BRIDGE.JOIN)); let a = at.get(k); if (!a) at.set(k, (a = [])); a.push(b.geo); }
-    for (const [k, m] of this.meshes) { const a = at.get(k); if (a && a.length === m.userData.of.length && a.every((g, i) => g === m.userData.of[i])) at.delete(k); else this.lose(k, m); }
+    for (const [k, m] of this.meshes) { const a = at.get(k); if (a && a.length === m.userData.of.length && a.every((g, i) => g === m.userData.of[i])) at.delete(k); else if (!a) this.lose(k, m); }
+    let some = false;
     for (const [k, of] of at) {
+      if (some && performance.now() > until) return false; some = true; const old = this.meshes.get(k); if (old) this.lose(k, old);
       const n = of.reduce((s, g) => s + g.pos.length, 0), all = {}, cast = []; for (const f of ['pos', 'col', 'nrm', 'wood']) all[f] = new Float32Array(n);
       let o = 0; for (const g of of) { for (const f in all) all[f].set(g[f], o); cast.push({ start: o / 3, count: g.pos.length / 3, ...ballOf(g.pos, 0, g.pos.length / 3) }); o += g.pos.length; }
       const m = castNear(new THREE.Mesh(timberMesh(all), this.mat ||= wettenAs(bridgeMaterial(), 'wood')));
       m.geometry.userData.parts = cast; m.userData.of = of; m.userData.far = BRIDGE.SEEN + 12 * Math.max(...cast.map((c) => c.r)); m.name = 'bridges'; m.castShadow = true; m.receiveShadow = true;
       this.meshes.set(k, m); this.root.add(m);
     }
+    return true;
   }
   // those too far away to make out are not drawn: a longer one is seen from further off
   look(x, z) { for (const m of this.meshes.values()) { const s = m.geometry.boundingSphere, d = Math.hypot(s.center.x - x, s.center.z - z) - s.radius; m.visible = d < m.userData.far * (m.visible ? 1.04 : 1); } }

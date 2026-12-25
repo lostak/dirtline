@@ -116,6 +116,8 @@ export class Post {
     });
     this.mat.uniforms.tShafts.value = this.shaftRT.texture;
   }
+  // its own pictures, for their programs to be built beforehand (src/ready.js)
+  passes() { const s = new THREE.Scene(); s.add(new THREE.Mesh(this.quad.geometry, this.shaftMat)); return [[this.scene, this.cam, null], [s, this.cam, this.shaftRT]]; }
   // shafts are drawn this frame: the preset has them and the sun is ahead
   shaftsOn() { return RAYS[0] > 0 && this.mat.uniforms.sun.value.z > 0; }
   set blur(v) { this.mat.uniforms.blur.value = v; }
