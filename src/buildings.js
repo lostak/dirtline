@@ -391,8 +391,8 @@ export class Buildings {
     this.index = new WaterIndex(this.list, 16); this.dress.set(this.list);
     for (const b of this.list) {
       const k = Math.floor(b.outer[0][0] / BUILDING.CHUNK) + ',' + Math.floor(b.outer[0][1] / BUILDING.CHUNK);
-      let c = this.chunks.get(k); if (!c) this.chunks.set(k, (c = { bs: [], mesh: null, built: 0, pending: 0, queued: false }));
-      c.bs.push(b);
+      let c = this.chunks.get(k); if (!c) this.chunks.set(k, (c = { bs: [], mesh: null, built: 0, pending: 0, queued: false, box: [Infinity, -Infinity, Infinity, -Infinity] }));
+      c.bs.push(b); const B = c.box, [x, z] = b.outer[0]; if (x < B[0]) B[0] = x; if (x > B[1]) B[1] = x; if (z < B[2]) B[2] = z; if (z > B[3]) B[3] = z;
     }
     for (const c of this.chunks.values()) this.enqueue(c);
     this.tally(); this.yards = yardsOf(this.list); this.boards.set(this.list);
@@ -404,7 +404,7 @@ export class Buildings {
   // more ground came in: redo the chunks still waiting for some
   touch() { for (const c of this.chunks.values()) if (c.pending > 0 || !c.mesh && c.bs.length) this.enqueue(c); }
   // the ground in these boxes [x0, x1, z0, z1] has changed: their chunks are built anew
-  redo(boxes) { for (const c of this.chunks.values()) if (c.bs.some((b) => inBoxes(boxes, b.outer[0][0], b.outer[0][1]))) { c.work = null; this.enqueue(c); } }
+  redo(boxes) { for (const c of this.chunks.values()) { const B = c.box, by = boxes.filter((o) => o[0] <= B[1] && o[1] >= B[0] && o[2] <= B[3] && o[3] >= B[2]); if (by.length && c.bs.some((b) => inBoxes(by, b.outer[0][0], b.outer[0][1]))) { c.work = null; this.enqueue(c); } } }
   tally() { let n = 0, p = 0; for (const c of this.chunks.values()) { n += c.built; p += c.pending; } this.count = n; this.pending = p + this.queue.reduce((a, c) => a + (c.built + c.pending ? 0 : c.bs.length), 0); }
   // is (x, z) inside a building's footprint? Trees and grass stay out.
   inside(x, z) { return !!this.index && this.index.wet(x, z); }

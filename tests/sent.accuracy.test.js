@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
 import { sent } from '../src/sent.js';
 import { thinRun, thinning } from '../src/lod.js';
-import { facadeGeometry, facading, mesh, buildingMesh } from '../src/buildings.js';
+import { DetailIndex, rootsToStones } from '../src/detail.js';
+import { facadeGeometry, facading, mesh, buildingMesh, Buildings } from '../src/buildings.js';
 import { Bridges } from '../src/bridges.js';
 import { Gardens } from '../src/gardens.js';
 import { pxToLat, pxToLon, segD2 } from '../src/geo.js';
@@ -64,4 +65,23 @@ test('the trails\' grid: a cell knows every stretch that reaches it, is only fil
   assert.ok(hits > 100); const n = I.map.size; I.at(90000 / 8, 3); I.height(() => 5, 80000, 80000); assert.equal(I.map.size, n);
   // height: the same wherever one asks from, however often
   const g = (x, z) => 100 + x * 0.1 + Math.sin(z / 20); const J = new TreadIndex(T); for (let k = 0; k < 500; k++) { const p = T[k % 14].pts[k % 60]; assert.equal(I.height(g, p.x + 1, p.z), J.height(g, p.x + 1, p.z)); }
+});
+
+test('roots turned to stones square by square: the same ones as in one go, once a tile, and none forgotten', () => {
+  let s = 5; const r = () => (s = (s * 16807) % 2147483647) / 2147483647, items = Array.from({ length: 4000 }, () => ({ kind: r() < 0.7 ? 'root' : 'rock', x: (r() - 0.5) * 2600, z: (r() - 0.5) * 2600, dx: 1, dz: 0, len: 1, th: 0.05, r: 0.2, tone: r() }));
+  const make = () => { const w = Object.create(World.prototype), t = { key: 'a', tx: 8000, ty: 6000, ring: 0 }; Object.assign(w, { frame: { lat0: pxToLat(6000.5 * 256, 14), lon0: pxToLon(8000.5 * 256, 14), kx: 81000, kz: 111000 }, trails: [], detail: new DetailIndex(items.map((o) => ({ ...o }))), tiles: new Map([['a', t]]), uploadQueue: [], dryAt: () => 0, canopyAt: (x, z) => (Math.sin(x / 90) + Math.cos(z / 70) > 0 ? 0.9 : 0.1), rocks: null }); return { w, t }; };
+  const a = make(), b = make(), list = (w) => w.detail.items.map((o) => [o.kind, o.x.toFixed(3), o.z.toFixed(3)].join()).sort(); a.w.rootsHere(a.t); b.w.rootsSoon(b.t); assert.equal(b.w.detail.items.length, 4000); while (b.w.uploadQueue.length) b.w.nextUpload()();
+  assert.deepEqual(list(b.w), list(a.w)); const [x0, x1, z0, z1] = a.w.tileRect(a.t), was = items.filter((o) => o.x >= x0 && o.x < x1 && o.z >= z0 && o.z < z1), [gone, stones] = rootsToStones(was, a.w.canopyAt);
+  assert.ok(gone.length > 200 && stones.length > 50); assert.equal(a.w.detail.items.length, 4000 - gone.length + stones.length);
+});
+
+test('houses set down again: only the squares that hold one in a box', () => {
+  const B = new Buildings(new THREE.Group()), h = (id, x, z) => ({ id, h: 5, holes: [], outer: [[x, z], [x + 8, z], [x + 8, z + 8], [x, z + 8]] }); B.set([h(1, 10, 10), h(2, 500, 700), h(3, 3000, 10), h(4, 3000, 900)]); B.build(() => 0); assert.equal(B.queue.length, 0); const n = B.chunks.size; assert.ok(n > 1);
+  B.redo([[200, 300, 200, 300]]); assert.equal(B.queue.length, 0, 'between two houses'); B.redo([[2990, 3010, 0, 20], [200, 210, 0, 5]]); assert.equal(B.queue.length, 1); assert.ok(B.queue[0].bs.some((b) => b.id === 3)); B.redo([[-1e4, 1e4, -1e4, 1e4]]); assert.equal(B.queue.length, n);
+});
+
+test('a phone that draws few frames still gets things built: a share of its time, not a few ms a frame', () => {
+  const w = Object.create(World.prototype), at = (ms) => { w.frameMs = ms; return w.slice(3); }; assert.equal(at(16), 3); assert.equal(at(30), 3); assert.ok(at(100) >= 8 && at(100) <= 15); assert.ok(at(1000) >= 50 && at(1000) <= 80);
+  // 60 stretches of trail of 0.3 s each, one frame a second: seconds for each, where 3 ms a frame would take minutes
+  assert.ok(300 / at(1000) < 8);
 });

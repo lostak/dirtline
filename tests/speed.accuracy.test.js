@@ -71,7 +71,7 @@ test('far trails and jumps: left out only once they are about a pixel, and no fl
 
 test('far trails and jumps: not built until they are wanted, and all there again as you ride up', () => {
   const built = [], mk = (x) => ({ b: [x, x + 100, 0, 100], lod: -1, geo: [], built: [] });
-  const w = { q: { dressFar: DRESS_FAR.low }, dressBudget: 1e9, tiles: new Map([['a', { dress: [mk(50), mk(1000), mk(3000)] }]]), dressWork: () => true,
+  const w = { q: { dressFar: DRESS_FAR.low }, dressBudget: 1e9, tiles: new Map([['a', { dress: [mk(50), mk(1000), mk(3000)] }]]), dressWork: () => true, slice: (ms) => ms,
     setDressLod(ch, lod) { built.push(ch.b[0]); ch.lod = lod; ch.built[lod] = true; ch.geo[lod] = { rib: {}, feat: {} }; ch.rib ||= {}; ch.feat ||= {}; for (const k of ['rib', 'feat']) ch[k].visible = !(ch.hid && ch.hid[k]); } };
   const go = (x) => World.prototype.lodDress.call(w, x, 50);
   go(0); assert.deepEqual(built, [50, 1000]);

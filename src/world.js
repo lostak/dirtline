@@ -148,6 +148,7 @@ export const woodedShare = (canopy) => { let n = 0, s = 0; for (let i = 0; i < c
 // and a triangle can stand some 15 cm proud of them. So the ground tests its depth as if it lay a little further away along
 // the line of sight (metres, by distance): whatever lies on it wins the near-tie, while a crest still hides what is
 // more than a few steps behind it. Only the depth moves, not the picture.
+const SLICE = { SHARE: 0.1, MOST: 60 };
 const SPIRE_MS = 1.2;   // ms a turn for placing the far forest, and for planting a tile's trees
 // round a lift's line: [x0, x1, z0, z1], kept with its points
 const LIFT_BOX = new WeakMap(), liftBox = (pts) => { let a = Infinity, b = -Infinity, c = Infinity, d = -Infinity; for (const p of pts) { a = Math.min(a, p.x); b = Math.max(b, p.x); c = Math.min(c, p.z); d = Math.max(d, p.z); } const B = [a, b, c, d]; LIFT_BOX.set(pts, B); return B; };
@@ -568,7 +569,7 @@ export class World {
     this.maxAniso = maxAniso;
     setGrain(this.q.cover ? Math.min(4, this.maxAniso) : 1);
     this.waited = false;    // the loading screen is up: what isn't needed for the first metres comes after it
-    this.dressBudget = 3;   // ms a frame for new trail dressing (startRide raises it while the loading screen is up)
+    this.frameMs = 16; this.dressBudget = 3;   // ms a frame for new trail dressing (startRide raises it while the loading screen is up)
     this.terrain = new Terrain(frame, Z);
     this.tiles = new Map(); this.buildQueue = []; this.uploadQueue = [];
     this.root = new THREE.Group(); scene.add(this.root);
@@ -716,7 +717,7 @@ export class World {
     const off = this.roads.index ? this.detail.items.filter((it) => { const r = this.roads.mapped(it.x, it.z); return r && !r.bridge; }) : [];
     if (!list.length && !gone.length && !off.length) return;
     for (const b of list) for (const it of this.detail.near(b.cx, b.cz, b.L / 2 + BRIDGE.RAMP + 3)) if (this.bridges.on(it.x, it.z, 1.5)) off.push(it);
-    this.detail.drop(off);
+    this.detail.drop(off); for (const t of this.tiles ? this.tiles.values() : []) if (t.rooting) this.rootsSoon(t);   // (one that was half way might turn a root on this road into a stone)
     if (this.rocks && off.length) this.rocks.setIndex(this.detail);
     if (redress) {
       // only the tiles a deck touches: their ribbons stop at it (a full redress would stall a frame)
@@ -745,11 +746,24 @@ export class World {
   // the same for a model that moves, without a step where the ground has one. st: what remembers it (st.seat)
   sit(st, x, z, dt) { const want = this.seat(x, z); return st.seat = st.seat == null || dt <= 0 ? want : st.seat + (want - st.seat) * (1 - Math.exp(-dt * SEAT.EASE)); }
   // a tile's photo is in: its trails keep their roots only where it shows trees
-  rootsHere(t) {
+  rootsHere(t) { const job = this.rooting(t); while (!job.next().done); }
+  // (a tile has thousands of roots and stones: a sixty-fourth of it at a time while one rides)
+  rootsSoon(t) {
+    const job = t.rooting = this.rooting(t), D = this.detail, some = () => {
+      if (t.rooting !== job || this.detail !== D || this.tiles.get(t.key) !== t) return;
+      const t0 = performance.now(); let s; do s = job.next(); while (!s.done && performance.now() - t0 < this.slice(SPIRE_MS));
+      if (s.done) t.rooting = null; else this.upload(() => UPLOAD.image(t.ring), some);
+    };
+    this.upload(() => UPLOAD.image(t.ring), some);
+  }
+  *rooting(t) {
     if (!this.detail || !this.trails) return;
-    const [x0, x1, z0, z1] = this.tileRect(t), x = (x0 + x1) / 2, z = (z0 + z1) / 2;
-    const here = this.detail.near(x, z, Math.hypot(x1 - x0, z1 - z0) / 2).filter((it) => it.x >= x0 && it.x < x1 && it.z >= z0 && it.z < z1);
-    const dry = here.length ? juniperShare(this.dryAt(x, z)) : 0, [gone, stones] = rootsToStones(here, (px, pz) => rootCover(this.canopyAt(px, pz), dry));
+    const [x0, x1, z0, z1] = this.tileRect(t), dry = juniperShare(this.dryAt((x0 + x1) / 2, (z0 + z1) / 2)), N = 8, w = (x1 - x0) / N, d = (z1 - z0) / N, gone = [], stones = [], here = [];
+    for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+      const a = x0 + i * w, c = z0 + j * d, b = i === N - 1 ? x1 : x0 + (i + 1) * w, e = j === N - 1 ? z1 : z0 + (j + 1) * d;
+      const part = this.detail.near((a + b) / 2, (c + e) / 2, Math.hypot(w, d) / 2 + 0.01).filter((it) => it.x >= a && it.x < b && it.z >= c && it.z < e); if (!part.length) continue; here.push(part.length);
+      const [g, s] = rootsToStones(part, (px, pz) => rootCover(this.canopyAt(px, pz), dry)); gone.push(...g); stones.push(...s); yield;
+    }
     if (gone.length) { this.detail.drop(gone); this.detail.add(stones); }
     if (this.rocks && here.length) this.rocks.setIndex(this.detail);   // (the ones that stay show from now on)
   }
@@ -944,8 +958,12 @@ export class World {
     }
     if (this.soilSeen) { easeSoil(this.soilWant.k, dt); easeSoil(this.soilWant.earth, dt, EARTH_U.value); } else { SOIL_U.value.set(this.soilWant.k); EARTH_U.value.set(this.soilWant.earth); this.soilSeen = true; }
   }
+  // what is built while you ride gets some ms of every frame. On a phone that draws few frames, that many times a second would be next to
+  // nothing (62 stretches of trail took minutes at one frame a second): there it gets this share of the time instead
+  slice(ms) { return Math.max(ms, Math.min(SLICE.MOST, this.frameMs * SLICE.SHARE)); }
   update(x, z) {
     if (this.disposed) return;
+    { const now = performance.now(); if (this.lastUp) this.frameMs += (Math.min(1000, now - this.lastUp) - this.frameMs) * 0.1; this.lastUp = now; }
     if (!(this.floorIn-- > 0) && this.leafyAt) { this.floorIn = 20; floorOf((a, b) => this.leafyAt(a, b, this.ground(a, b) || 0) || 0, x, z, this.kin === 'gum'); }
     { const dry = juniperShare(this.dryAt(x, z)); meadowHue(dry, MEADOW_U.value); TURF_U.value = 1 - dry; this.redLand(); setSlabs(this.slabs); }
     const soilT = performance.now(); this.tickSoil(Math.min(0.1, (soilT - (this.soilAt || soilT)) / 1000), x, z); this.soilAt = soilT;
@@ -964,9 +982,9 @@ export class World {
     this.digSome();
     // one of buildings / bridges / roads builds a few ms a frame: big villages never stall
     // (once the lakes round about are dug: they stand by them)
-    if (this.toDig.size) { /* next frame */ } else if (this.buildings.queue.length) this.buildings.build(g, BUILD_MS);
-    else if (this.bridges.dirty) this.bridges.build(this.baseOrNull ||= (wx, wz) => (this.terrain.has(wx, wz) ? this.terrain.base(wx, wz) : null), g, BUILD_MS);
-    else if (this.roads.dirty) this.roads.build(g, BUILD_MS);
+    if (this.toDig.size) { /* next frame */ } else if (this.buildings.queue.length) this.buildings.build(g, this.slice(BUILD_MS));
+    else if (this.bridges.dirty) this.bridges.build(this.baseOrNull ||= (wx, wz) => (this.terrain.has(wx, wz) ? this.terrain.base(wx, wz) : null), g, this.slice(BUILD_MS));
+    else if (this.roads.dirty) this.roads.build(g, this.slice(BUILD_MS));
     else this.buildings.dress.update(x, z, 1.5);
     this.bridges.look(x, z); this.roads.update(x, z); this.street.update(x, z); this.pave.update(x, z); this.pave.tick();
     (this.focus ||= { x: 0, z: 0 }).x = x; this.focus.z = z;
@@ -1245,7 +1263,7 @@ export class World {
         t.k = k;
         if (r.tint) { t.tint = r.tint; t.wooded = r.canopy ? woodedShare(r.canopy) : t.wooded || 0; unseen([...this.tiles.values()].filter((o) => o.tint)); }
         if (r.leaf !== undefined) { t.leaf = r.leaf; t.winter = r.leaf ? winterOf(r.leaf) : 0; }
-        if (r.canopy) { t.canopy = r.canopy; this.rootsHere(t); }
+        if (r.canopy) { t.canopy = r.canopy; this.rootsSoon(t); }
         if (r.cover) { t.cover = r.cover; t.soil = soilSum(r.cover); this.soilWant = null; for (const ch of t.dress || []) for (const g of ch.geo) if (g) { if (g.feat) this.growTurf(g.feat); if (g.rib) this.layWay(g.rib); } }
         growSward(this.loader); growRock(this.loader); growRibs(this.loader); growFloor(this.loader); if (this.q.spires) growCards(this.loader);
         this.chooseConifer(t);
@@ -1275,7 +1293,7 @@ export class World {
         const some = () => {
           if (t.spires !== grp) return;
           const t0 = performance.now(); let s;
-          while (!(s = job.next()).done) if (performance.now() - t0 > SPIRE_MS) { this.upload(() => UPLOAD.image(t.ring) + 2, some); return; }
+          while (!(s = job.next()).done) if (performance.now() - t0 > this.slice(SPIRE_MS)) { this.upload(() => UPLOAD.image(t.ring) + 2, some); return; }
           const g = spireGeometry(raw, null, o, null, s.value);
           const m = new THREE.Mesh(g, this.spireMat ||= spireMaterial({ value: new Float32Array([this.q.spires.NEAR, this.q.spires.FADE]) }, CONIFER.desert));
           m.position.set(...o); m.updateMatrix(); m.matrixAutoUpdate = false; m.name = 'spires'; m.renderOrder = DRAW.spires; m.userData.b = r;
@@ -1298,7 +1316,7 @@ export class World {
     t.treeRaw = arr; const job = t.planting = this.planting(t, arr);
     const some = () => {
       if (t.planting !== job || this.tiles.get(t.key) !== t) return;
-      const t0 = performance.now(); let s; do s = job.next(); while (!s.done && performance.now() - t0 < SPIRE_MS);
+      const t0 = performance.now(); let s; do s = job.next(); while (!s.done && performance.now() - t0 < this.slice(SPIRE_MS));
       if (s.done) t.planting = null; else this.upload(() => UPLOAD.image(t.ring), some);
     };
     this.upload(() => UPLOAD.image(t.ring), some);
@@ -1691,7 +1709,7 @@ export class World {
     let s; do s = ch.job.steps.next(); while (!s.done && performance.now() < until);
     if (!s.done) return false; ch.job = null; ch.geo[lod] = s.value; return ch.built[lod] = true;
   }
-  lodDress(x, z, budgetMs = this.waited ? 60 : this.dressBudget) {   // (60: behind the loading screen the trail at the start is what is waited for)
+  lodDress(x, z, budgetMs = this.waited ? 60 : this.slice(this.dressBudget)) {   // (60: behind the loading screen the trail at the start is what is waited for)
     const t0 = performance.now(), want = [];
     for (const t of this.tiles.values()) for (const ch of t.dress || []) {
       const d = rectDist(ch.b, x, z), lod = d < dressNear(this.q) ? 0 : 1;
@@ -1705,7 +1723,7 @@ export class World {
         if (builds && performance.now() - t0 > budgetMs) { left = true; continue; }
         // while riding, the far versions trickle in (one per 50 ms): a backlog of them right after the start
         // must not cost a build every frame; the full versions near the rider never wait
-        if (lod === 1 && budgetMs <= 3 && !ch.job && t0 - (this.lastFarBuild || -1e9) < 50) { left = true; continue; }
+        if (lod === 1 && !this.waited && this.dressBudget <= 3 && !ch.job && t0 - (this.lastFarBuild || -1e9) < 50) { left = true; continue; }
         if (lod === 1) this.lastFarBuild = t0;
         builds++; if (!this.dressWork(ch, lod, t0 + budgetMs)) { left = true; continue; }
       }
