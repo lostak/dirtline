@@ -14,7 +14,7 @@ export const ENDURO = {
 const N = ENDURO;
 
 // may this trail be a stage? (its drop, where it isn't known yet, doesn't count against it)
-export const isStage = (r) => !!r && r.kind === 'mtb' && !!r.name && r.pts.length > 2 && r.len >= N.LEN[0] && r.len <= N.LEN[1] && !(r.drop < N.DROP);
+export const isStage = (r) => !!r && r.kind === 'mtb' && !!r.name && r.pts.length > 2 && r.len >= N.LEN[0] && r.len <= N.LEN[1] && !(r.statsOk && r.drop < N.DROP);   // (how far down is not known before its land has come)
 
 // The stages after the first: trails near it, of its kind of difficulty and length, the hardest going last. key(r) names a trail
 export function pickStages(first, routes, key, n = N.STAGES) {

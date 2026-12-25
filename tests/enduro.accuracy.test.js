@@ -10,14 +10,14 @@ import { parseArea } from '../src/trails.js';
 import { listRoutes, mergeRoutes } from '../src/runs.js';
 import { makeFrame } from '../src/geo.js';
 
-const T = (name, x, len, diff = 1, more = {}) => ({ name, kind: 'mtb', diff, len, drop: 100, pts: [{ x, z: 0 }, { x, z: len / 2 }, { x, z: len }], ...more }), key = (r) => `${r.kind}:${r.name.toLowerCase()}`;
+const T = (name, x, len, diff = 1, more = {}) => ({ name, kind: 'mtb', diff, len, drop: 100, statsOk: true, pts: [{ x, z: 0 }, { x, z: len / 2 }, { x, z: len }], ...more }), key = (r) => `${r.kind}:${r.name.toLowerCase()}`;
 const names = (L) => L.map((r) => r.name);
 
 test('stages: near, alike, each trail once, the hardest last; short, flat, nameless ones and ski runs never', () => {
   const a = T('A', 0, 1500), all = [a, T('Far', 9000, 1500), T('Near', 100, 1400), T('Hard', 200, 1600, 2), T('Pro', 50, 1500, 4), T('Tiny', 10, 200), T('Flat', 10, 1500, 1, { drop: 4 }), T('', 10, 1500), T('Ski', 10, 1500, 1, { kind: 'run' }), T('a', 20, 1500)];
   assert.deepEqual(names(pickStages(a, all, key)), ['A', 'Near', 'Hard']); assert.deepEqual(names(pickStages(a, [...all].reverse(), key)), ['A', 'Near', 'Hard'], 'however the list is ordered');
   assert.equal(pickStages(a, all, key, 5).length, 4); assert.deepEqual(names(pickStages(a, [a], key)), ['A']);
-  assert.ok(isStage(T('New', 0, 900, 1, { drop: undefined })) && !isStage(null) && !isStage(all[5]));
+  assert.ok(isStage(T('New', 0, 900, 1, { drop: undefined })) && isStage(T('Not measured yet', 0, 900, 1, { drop: 0, statsOk: false })) && !isStage(null) && !isStage(all[5]));
 });
 
 test('times: the first one counts, the lowest total leads, a missed stage is the slowest there and half a minute', () => {
