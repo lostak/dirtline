@@ -12,6 +12,14 @@ test('grass, soil and dryness each average a half, so the ground keeps the photo
   const stones = stat(3).mean; assert.ok(stones > 0.03 && stones < 0.2, `gravel covers ${(stones * 100).toFixed(1)}%`);
 });
 
+test('grass still has its tufts where single blades are too fine to see: some way ahead, and on a small screen', () => {
+  // the picture made smaller, as the graphics chip does: 32 pixels to the tile, 7.5 cm each
+  const small = (c, of = px) => { const k = N / 32, o = []; for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) { let s = 0; for (let j = 0; j < k; j++) for (let i = 0; i < k; i++) s += of[((y * k + j) * N + x * k + i) * 4 + c]; o.push(s / k / k / 255); } return o; };
+  const g = small(0), dry = small(2), sd = (a) => Math.sqrt(a.reduce((s, v) => s + (v - 0.5) ** 2, 0) / a.length); assert.ok(sd(g) > 0.07, `light and dark: ${sd(g).toFixed(3)}`);
+  // the tufts are green and what lies between them has dried
+  const hi = g.map((v, i) => [v, dry[i]]).sort((a, b) => a[0] - b[0]), mean = (l) => l.reduce((s, v) => s + v[1], 0) / l.length; assert.ok(mean(hi.slice(0, 256)) > mean(hi.slice(-256)) + 0.08, `${mean(hi.slice(0, 256)).toFixed(2)} between, ${mean(hi.slice(-256)).toFixed(2)} in them`);
+});
+
 test('the tile repeats without a seam: across its edge the picture changes no more than inside it', () => {
   for (const c of [0, 1]) {
     const at = (x, y) => px[(y * N + x) * 4 + c]; let edge = 0, inside = 0;

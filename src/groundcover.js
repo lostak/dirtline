@@ -31,7 +31,7 @@ export function coverOf(r, g, b) {
 // the way to a warm earth, and what is brighter than PALE is pulled PULL of the way back down to it, less and less of
 // it getting through: never more than ROOM above it. A cleared hillside or a clay bank is burnt out in the photo, which
 // read as ground up to four times lighter than paper; soil and grass now reflect about a third at most, gravel a half.
-export const MEADOW = { K: 0.68, HUE: [0.96, 1.16, 0.42], STEPPE: [1.22, 1.05, 0.56], SOIL: { K: 0.55, HUE: [1.34, 0.96, 0.6] }, PALE: 0.12, PULL: 0.5, ROOM: 0.24 };
+export const MEADOW = { K: 0.68, SHADE: 0.94, HUE: [0.96, 1.16, 0.42], STEPPE: [1.22, 1.05, 0.56], SOIL: { K: 0.55, HUE: [1.34, 0.96, 0.6] }, PALE: 0.12, PULL: 0.5, ROOM: 0.24 };
 // what a brightness is multiplied by for that
 export const paleOf = (l, { PALE, PULL, ROOM } = MEADOW) => { if (!(l > PALE)) return 1; const x = (l - PALE) * PULL; return (PALE + x / (1 + x / ROOM)) / l; };
 // Pale rock and gravel the same way, but lighter. Snow (bluer than it is red) stays white; a pixel burnt out altogether counts as
@@ -46,7 +46,9 @@ export const MEADOW_U = { value: new Float32Array(MEADOW.HUE) };
 export const REDLAND = [2.0, 0.63, 0.25];
 export const earthHue = (red, o = []) => { for (let i = 0; i < 3; i++) o[i] = MEADOW.SOIL.HUE[i] + (REDLAND[i] - MEADOW.SOIL.HUE[i]) * red; return o; };
 export const EARTH_U = { value: new Float32Array(MEADOW.SOIL.HUE) };
-export const meadow = ([r, g, b], hue = MEADOW.HUE) => { const l = r * 0.3 + g * 0.59 + b * 0.11; const p = paleOf(l); return [r, g, b].map((v, i) => p * (v + (l * hue[i] - v) * MEADOW.K)); };
+// (a shadow in the photo is as blue as the sky that lit it, and the drawn trees throw their own: of its tint next to nothing is kept, SHADE)
+export const meadowK = (l, k = MEADOW.K) => k + (MEADOW.SHADE - k) * sm(COVER.DARK[1], COVER.DARK[0], l);
+export const meadow = ([r, g, b], hue = MEADOW.HUE) => { const l = r * 0.3 + g * 0.59 + b * 0.11, p = paleOf(l), k = meadowK(l); return [r, g, b].map((v, i) => p * (v + (l * hue[i] - v) * k)); };
 const c3 = (a) => `vec3(${a.map((v) => v.toFixed(3)).join(', ')})`;
 export const COVER_PARS = `
   uniform vec3 meadowK; uniform vec3 earthK; uniform vec4 floorK;
@@ -62,7 +64,7 @@ export const GLANCE = { SHARE: 0.55, MOST: 0.9 };
 export const keenAt = (long, short) => -Math.min(GLANCE.MOST, Math.max(0, GLANCE.SHARE * Math.log2(Math.max(long, 1e-6) / Math.max(short, 1e-6))));
 export const KEEN = (p) => `-min(${GLANCE.MOST.toFixed(2)}, ${GLANCE.SHARE.toFixed(2)} * abs(log2(max(length(dFdy(${p})), 1e-5) / max(length(dFdx(${p})), 1e-5))))`;
 // one look at the painted grain (src/sward-paint.js) per pixel, shared by every surface below; gone by FAR
-export const GRAIN = { FROM: 20, FAR: 60, K: 1.4, STRAW: [1.32, 1.08, 0.52], GREEN: [0.8, 1.04, 0.86], DRY: [1.2, 1.03, 0.78], THIN: 0.55, CLUMP: 0.3 };
+export const GRAIN = { FROM: 20, FAR: 60, K: 1.4, STRAW: [1.32, 1.08, 0.52], GREEN: [0.72, 1.1, 0.6], DRY: [1.36, 0.98, 0.66], THIN: 0.55, CLUMP: 0.3 };
 const grain = (ch) => `(${(1 - GRAIN.K / 2).toFixed(2)} + ${GRAIN.K.toFixed(2)} * sw.${ch})`;     // averages 1
 export const GRAIN_MAP = `
   float keen = ${KEEN('vWorldP.xz')};
@@ -81,10 +83,11 @@ export const COVER_MAP = `
   if (cfade > 0.0) {
     vec3 pc = diffuseColor.rgb;
     float lumC = dot(pc, vec3(0.3, 0.59, 0.11)), mxC = max(pc.r, max(pc.g, pc.b)), satC = mxC > 0.0 ? (mxC - min(pc.r, min(pc.g, pc.b))) / mxC : 0.0;
-    float litter = smoothstep(${COVER.DARK[1].toFixed(3)}, ${COVER.DARK[0].toFixed(3)}, lumC);
-    float veg = (1.0 - litter) * smoothstep(${COVER.VEG[0].toFixed(3)}, ${COVER.VEG[1].toFixed(3)}, pc.g / max(max(pc.r, pc.b), 1e-4));
-    float stone = (1.0 - litter) * (1.0 - veg) * smoothstep(${COVER.STONE[0].toFixed(3)}, ${COVER.STONE[1].toFixed(3)}, lumC) * (1.0 - smoothstep(${(COVER.SAT * 0.6).toFixed(3)}, ${COVER.SAT.toFixed(3)}, satC));
-    float soil = max(0.0, 1.0 - veg - stone - litter);
+    // (dark is no surface of its own here: it is grass or earth in the shade, and forest floor where duffK says so)
+    float dark = smoothstep(${COVER.DARK[1].toFixed(3)}, ${COVER.DARK[0].toFixed(3)}, lumC);
+    float veg = smoothstep(${COVER.VEG[0].toFixed(3)}, ${COVER.VEG[1].toFixed(3)}, pc.g / max(max(pc.r, pc.b), 1e-4));
+    float stone = (1.0 - veg) * smoothstep(${COVER.STONE[0].toFixed(3)}, ${COVER.STONE[1].toFixed(3)}, lumC) * (1.0 - smoothstep(${(COVER.SAT * 0.6).toFixed(3)}, ${COVER.SAT.toFixed(3)}, satC));
+    float soil = max(0.0, 1.0 - veg - stone);
     vec2 gp = vWorldP.xz;
     // each surface is worked out only where the photo shows some of it: most spots are one or two of the four
     vec3 cov = vec3(0.0); float ch = 0.0;
@@ -92,7 +95,7 @@ export const COVER_MAP = `
     // grass
     if (veg > 0.0) {
       // (the photo's pale, blue-grey haze taken off: a meadow at your wheels is green to straw)
-      vec3 gpc = pale * mix(pc, lumC * meadowK, ${MEADOW.K.toFixed(2)});
+      vec3 gpc = pale * mix(pc, lumC * meadowK, mix(${MEADOW.K.toFixed(2)}, ${MEADOW.SHADE.toFixed(2)}, dark));
       cov += GRASS_C(gpc) * veg; ch += sw.r * 0.03 * veg;
     }
     // stone: the painted gravel at two sizes, so the stones never line up; paler and greyer than the dust between
@@ -103,28 +106,22 @@ export const COVER_MAP = `
       vec3 stoneC = pc * worn * (0.5 + grit) * mix(vec3(1.0, 0.95, 0.86), vec3(1.14, 1.12, 1.08), peb);
       cov += stoneC * stone; ch += (peb * 0.03 + grit * 0.01) * stone;
     }
-    // forest floor: needles and twigs, a fine warm speckle
-    if (litter > 0.0) {
-      float sp = texture2D(detailMap, gp * 3.7).r, sp2 = texture2D(detailMap, gp * vec2(9.0, 1.4)).r;
-      vec3 litC = pc * (0.55 + sp * 0.55 + sp2 * 0.3) * vec3(1.07, 0.98, 0.88);
-      cov += litC * litter; ch += (sp * 0.008 + sp2 * 0.006) * litter;
-    }
     // soil: crumbly, with small clods
     if (soil > 0.0) {
-      cov += SOIL_C(pale * mix(pc, lumC * earthK, ${MEADOW.SOIL.K.toFixed(2)}), pale * lumC) * soil; ch += (sw.g * 0.014 + sw.a * 0.012) * soil;
+      cov += SOIL_C(pale * mix(pc, lumC * earthK, mix(${MEADOW.SOIL.K.toFixed(2)}, ${MEADOW.SHADE.toFixed(2)}, dark)), pale * lumC) * soil; ch += (sw.g * 0.014 + sw.a * 0.012) * soil;
     }
     diffuseColor.rgb = mix(diffuseColor.rgb, cov, cfade);
     gcH = ch * cfade;
   }
   #else
-  // Low: the same colours and grain, without stone, bump and the photo-dark litter
+  // Low: the same colours and grain, without stone and bump
   float mfade = (1.0 - smoothstep(${COVER.NEAR[0].toFixed(1)}, ${COVER.NEAR[1].toFixed(1)}, camD)) * (1.0 - smoothstep(0.5, 0.8, duffK));   // (not under the forest floor)
   if (mfade > 0.0) {
     vec3 pc = diffuseColor.rgb;
     float lumC = dot(pc, vec3(0.3, 0.59, 0.11)), pale = lumC > ${MEADOW.PALE.toFixed(3)} ? ${paleGlsl('lumC', MEADOW)} : 1.0;
     float veg = smoothstep(${COVER.VEG[0].toFixed(3)}, ${COVER.VEG[1].toFixed(3)}, pc.g / max(max(pc.r, pc.b), 1e-4));
-    vec3 near = mix(SOIL_C(mix(pc, lumC * earthK, ${MEADOW.SOIL.K.toFixed(2)}), lumC), GRASS_C(mix(pc, lumC * meadowK, ${MEADOW.K.toFixed(2)})), veg);
-    // (shade in the photo, too: left as it was, a shadow not dark enough for the forest floor below lay there bare and teal)
+    float dark = smoothstep(${COVER.DARK[1].toFixed(3)}, ${COVER.DARK[0].toFixed(3)}, lumC);
+    vec3 near = mix(SOIL_C(mix(pc, lumC * earthK, mix(${MEADOW.SOIL.K.toFixed(2)}, ${MEADOW.SHADE.toFixed(2)}, dark)), lumC), GRASS_C(mix(pc, lumC * meadowK, mix(${MEADOW.K.toFixed(2)}, ${MEADOW.SHADE.toFixed(2)}, dark))), veg);
     diffuseColor.rgb = mix(pc, pale * near, mfade);
   }
   #endif
@@ -132,7 +129,7 @@ export const COVER_MAP = `
 // Under the trees the ground is forest floor: brown needles and leaf mould with moss on it, whatever the photo of the
 // canopy above (or the pale, washed-out ground beside it) says. How much: the share of the sky the crowns there hide
 // (treeShade, src/treeshade.js), so it follows the drawn trees, on every quality.
-export const LITTER = { FROM: 0.97, FULL: 0.74, K: 0.82, DUFF: [0.115, 0.075, 0.043], DRY: [0.215, 0.132, 0.068], MOSS: [0.075, 0.105, 0.03],
+export const LITTER = { FROM: 0.97, FULL: 0.74, K: 0.82, DUFF: [0.115, 0.075, 0.043], DRY: [0.215, 0.132, 0.068], MOSS: [0.045, 0.062, 0.014], TIPS: [0.2, 0.235, 0.05], PILE: 2.7,
   WOODS: [0.12, 0.42], PATCH: 0.3 };   // between the trees too: from this much cover round about to that (src/treeshade.js woodsOf), in patches
 export const litterShare = (sky, woods = 0, dn = 0.5) => LITTER.K * Math.max(1 - sm(LITTER.FULL, LITTER.FROM, sky), woods > 0 ? sm(...LITTER.WOODS, woods + (dn - 0.5) * LITTER.PATCH) : 0);
 // Where the photo is darker than any soil (LUM: nothing of it left at the first, FULL by the second) it shows a crown or a
@@ -167,7 +164,12 @@ export const LITTER_MAP = `
       float lies = mix(fl.r, fl.g, leaf);
       vec3 duff = mix(mix(${c3(LITTER.DUFF)}, ${c3(LITTER.DRY)}, smoothstep(0.3, 0.7, dn * 0.5 + fl.r * 0.5)), mix(floorK.yzw, ${c3(LYING.RUST)}, fl.b * 0.8), leaf) * (${(1 - LYING.K / 2).toFixed(2)} + ${LYING.K.toFixed(2)} * lies);
       // moss keeps to the damp patches, and there to where little lies on it
-      duff = mix(duff, ${c3(LITTER.MOSS)} * (0.3 + 2.0 * dn * (0.4 + fl.r)), 0.85 * smoothstep(0.52, 0.4, dn) * smoothstep(${LYING.BARE[1].toFixed(2)}, ${LYING.BARE[0].toFixed(2)}, lies));
+      // (a pile of fine shoots, dark at the foot and bright at the tips: the grass blades again, PILE times as small)
+      float moss = 0.9 * smoothstep(0.52, 0.4, dn) * smoothstep(${LYING.BARE[1].toFixed(2)}, ${LYING.BARE[0].toFixed(2)}, lies);
+      if (moss > 0.02) {
+        float pile = flf > 0.0 ? mix(0.5, texture2D(swardMap, vWorldP.xz * ${(LITTER.PILE / SWARD.M).toFixed(5)} + 0.2, keen).r, flf) : 0.5;
+        duff = mix(duff, mix(${c3(LITTER.MOSS)}, ${c3(LITTER.TIPS)}, pile * pile * (0.6 + dn)), moss);
+      }
       diffuseColor.rgb = mix(diffuseColor.rgb, mix(duff, ${c3(LYING.TWIG)}, fl.a * 0.6), duffK);
     }
   }
