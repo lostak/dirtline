@@ -39,17 +39,17 @@ export function planStreet(r, at, region = 'west') {
     const full = STREET.FULL[0] + (STREET.FULL[1] - STREET.FULL[0]) * lot(id, 11), W = ROAD.STALL, s0 = r.s0 || 0;
     for (let k = Math.ceil((s0 + 1) / W); (k + 0.5) * W < s0 + len - 1; k++) for (const sd of [1, -1]) {
       const o = on((k + 0.5) * W - s0, sd * (ROAD.AISLE / 2 + ROAD.BAY / 2 - 0.1)), q = seedOf(o.x, o.z); if (lot(q, 12) > full) continue;
-      const out = lot(q, 13) < 0.25 ? -1 : 1, c = car(o.x, o.z, yaw(-o.dz * sd * out, o.dx * sd * out) + (lot(q, 14) - 0.5) * 0.07, region); if (c.kind === 'van' && lot(q, 15) < 0.5) c.kind = 'wagon'; if (at.free(o.x, o.z, 1.5, r)) cars.push(c);
+      const out = lot(q, 13) < 0.25 ? -1 : 1, c = car(o.x, o.z, yaw(-o.dz * sd * out, o.dx * sd * out) + (lot(q, 14) - 0.5) * 0.07, region); if (c.kind === 'van' && lot(q, 15) < 0.5) c.kind = 'wagon'; if (at.free(o.x, o.z, 1.5, r, (k + 0.5) * W)) cars.push(c);
     }
   } else if (r.cls === 'service') {
     // a drive that ends at a house: a car stands at its end
-    for (const e of [0, 1]) { if (len < 9 || (e ? r.post : r.pre)) continue; const p = on(e ? len - 0.4 : 0.4, 0); if (at.yard(p.x, p.z) < 2 || !at.free(p.x, p.z, 1.2, r)) continue; const o = on(e ? len - 2.6 : 2.6, 0), q = seedOf(o.x, o.z), s = lot(q, 16) < 0.7 === !!e ? 1 : -1; if (lot(q, 17) < STREET.DRIVE && at.free(o.x, o.z, 1.6, r)) cars.push(car(o.x, o.z, yaw(o.dx * s, o.dz * s), region)); }
+    for (const e of [0, 1]) { if (len < 9 || (e ? r.post : r.pre)) continue; const p = on(e ? len - 0.4 : 0.4, 0); if (at.yard(p.x, p.z) < 2 || !at.free(p.x, p.z, 1.2, r, (r.s0 || 0) + (e ? len : 0))) continue; const o = on(e ? len - 2.6 : 2.6, 0), q = seedOf(o.x, o.z), s = lot(q, 16) < 0.7 === !!e ? 1 : -1; if (lot(q, 17) < STREET.DRIVE && at.free(o.x, o.z, 1.6, r, (r.s0 || 0) + (e ? len : 0))) cars.push(car(o.x, o.z, yaw(o.dx * s, o.dz * s), region)); }
   } else if ((r.cls === 'minor' || r.cls === 'tertiary') && r.w >= 5) {
-    const [step, share] = STREET.KERB; for (let s = 9; s < len - 9; s += step) for (const sd of [1, -1]) { const o = on(s, sd * (r.w / 2 - 0.95)), q = seedOf(o.x, o.z); if (lot(q, 18) > share || at.yard(o.x, o.z) < 2 || !at.free(o.x, o.z, 2.2, r)) continue; const c = car(o.x, o.z, yaw(o.dx * sd, o.dz * sd), region); cars.push(c); }
+    const [step, share] = STREET.KERB; for (let s = 9; s < len - 9; s += step) for (const sd of [1, -1]) { const o = on(s, sd * (r.w / 2 - 0.95)), q = seedOf(o.x, o.z); if (lot(q, 18) > share || at.yard(o.x, o.z) < 2 || !at.free(o.x, o.z, 2.2, r, (r.s0 || 0) + s)) continue; const c = car(o.x, o.z, yaw(o.dx * sd, o.dz * sd), region); cars.push(c); }
   }
   if (!r.lot && r.cls !== 'service' && r.cls !== 'motorway' && !(r.cls === 'trunk')) {
     const { EVERY } = STREET.LAMP, s0 = r.s0 || 0, sd = lot(r.id | 0, 19) < 0.5 ? 1 : -1;
-    for (let k = Math.ceil((s0 + 4) / EVERY); k * EVERY < s0 + len - 2; k++) { const o = on(k * EVERY - s0, sd * (r.w / 2 + 0.9)); if (at.yard(o.x, o.z) && at.free(o.x, o.z, 0.5, r)) lamps.push({ x: o.x, z: o.z, dx: o.dz * sd, dz: -o.dx * sd }); }
+    for (let k = Math.ceil((s0 + 4) / EVERY); k * EVERY < s0 + len - 2; k++) { const o = on(k * EVERY - s0, sd * (r.w / 2 + 0.9)); if (at.yard(o.x, o.z) && at.free(o.x, o.z, 0.5, r, k * EVERY)) lamps.push({ x: o.x, z: o.z, dx: o.dz * sd, dz: -o.dx * sd }); }
   }
   return { cars, lamps };
 }
@@ -93,7 +93,7 @@ export class Street {
   // the plan of road piece r; null while its ground is not in
   plan(r) {
     const o = this.o, G = o.ground, m = r.pts[r.pts.length >> 1]; if (G(...r.pts[0]) == null || G(...m) == null || G(...r.pts[r.pts.length - 1]) == null) return null;
-    const free = (x, z, w, road) => { const n = o.other(x, z, road, w); return !n && o.free(x, z, w); }, p = planStreet(r, { yard: o.yard, free }, o.region), keep = [];
+    const free = (x, z, w, road, s) => { const n = o.other(x, z, road, w, s); return !n && o.free(x, z, w); }, p = planStreet(r, { yard: o.yard, free }, o.region), keep = [];
     for (const c of p.cars) {
       const C = CARS[c.kind], sx = Math.sin(c.yaw), cz = Math.cos(c.yaw), h = (a, b) => G(c.x + sx * a + cz * b, c.z + cz * a - sx * b), f = h(C.L * 0.3, 0), b = h(-C.L * 0.3, 0), l = h(0, C.W / 2), q = h(0, -C.W / 2); if (f == null || b == null || l == null || q == null) return null;
       const s = (f - b) / (C.L * 0.6), t = (l - q) / C.W; if (Math.abs(s) > STREET.SLOPE || Math.abs(t) > STREET.SLOPE || this.taken(c.x, c.z, r.lot ? 2.1 : 5.2)) continue;

@@ -12,22 +12,24 @@ function noise(x, y, per, seed) {
   const at = (a, b) => hash((((a % per) + per) % per) * 57 + (((b % per) + per) % per) * 1013, seed);
   return (at(xi, yi) * (1 - sx) + at(xi + 1, yi) * sx) * (1 - sy) + (at(xi, yi + 1) * (1 - sx) + at(xi + 1, yi + 1) * sx) * sy;
 }
-export function paintTar(N = TAR.SIZE, chips = TAR.CHIPS) {
+// A bit at a time: a phone's worker reads the ground's heights in between.
+export function* tarSteps(N = TAR.SIZE, chips = TAR.CHIPS) {
   const n2 = N * N, u = N / 512, w = (v) => ((v % N) + N) % N, R = new Float32Array(n2), G = new Float32Array(n2), B = new Float32Array(n2), A = new Float32Array(n2);
-  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+  for (let y = 0; y < N; y++) { if (y % 64 === 63) yield; for (let x = 0; x < N; x++) {
     const i = y * N + x, a = x / N, b = y / N;
     R[i] = 0.32 + 0.16 * noise(a * 128, b * 128, 128, 1);
     B[i] = 0.55 * noise(a * 4, b * 4, 4, 2) + 0.3 * noise(a * 11, b * 11, 11, 3) + 0.15 * noise(a * 40, b * 40, 40, 4);
-  }
+  } }
   // chips of stone, some pale, some dark
   for (let k = 0; k < chips; k++) {
+    if (k % 5000 === 0) yield;
     const x = hash(k, 11) * N, y = hash(k, 12) * N, r = (0.9 + 1.5 * hash(k, 13) ** 2) * u, lum = 0.35 + 0.5 * hash(k, 14), e = Math.ceil(r + 1);
     for (let dy = -e; dy <= e; dy++) for (let dx = -e; dx <= e; dx++) {
       const c = Math.min(1, Math.max(0, r - Math.hypot(dx, dy) + 0.5)); if (c > 0) { const i = w(Math.floor(y) + dy) * N + w(Math.floor(x) + dx); R[i] += (lum - R[i]) * c; }
     }
   }
   // a crack's dot at (x, y), wide px across
-  const dot = (x, y, wide, v) => {
+  yield; const dot = (x, y, wide, v) => {
     const e = Math.ceil(wide + 1), xi = Math.floor(x), yi = Math.floor(y);
     for (let dy = -e; dy <= e; dy++) for (let dx = -e; dx <= e; dx++) { const c = v * Math.min(1, Math.max(0, wide / 2 - Math.hypot(xi + dx + 0.5 - x, yi + dy + 0.5 - y) + 0.6)), i = w(yi + dy) * N + w(xi + dx); if (c > G[i]) G[i] = c; }
   };
@@ -44,7 +46,7 @@ export function paintTar(N = TAR.SIZE, chips = TAR.CHIPS) {
   // crazed: cells of a couple of hands' width, their edges cracked
   for (const [cx, cy, r] of [[0.24, 0.3, 0.1], [0.7, 0.78, 0.075]]) {
     const pts = []; for (let k = 0; k < 190; k++) pts.push([(cx + (hash(k, cx * 100 | 0) - 0.5) * r * 2.6) * N, (cy + (hash(k, cy * 100 | 0) - 0.5) * r * 2.6) * N]);
-    const e = Math.ceil(r * N);
+    yield; const e = Math.ceil(r * N);
     for (let dy = -e; dy <= e; dy++) for (let dx = -e; dx <= e; dx++) {
       const f = 1 - Math.hypot(dx, dy) / e; if (f <= 0) continue;
       const x = Math.floor(cx * N) + dx, y = Math.floor(cy * N) + dy; let a = 1e9, b = 1e9;
@@ -56,7 +58,7 @@ export function paintTar(N = TAR.SIZE, chips = TAR.CHIPS) {
   for (const [x0, y0, x1, y1] of [[0.52, 0.12, 0.78, 0.27], [0.06, 0.62, 0.2, 0.86], [0.86, 0.5, 0.95, 0.58]]) for (let y = Math.floor(y0 * N); y < y1 * N; y++) for (let x = Math.floor(x0 * N); x < x1 * N; x++) {
     const i = y * N + x, d = Math.min(x - x0 * N, x1 * N - x, y - y0 * N, y1 * N - y); A[i] = Math.min(1, Math.max(0, d)); G[i] = d < 2.2 * u ? 0.7 : 0;
   }
-  const out = new Uint8Array(n2 * 4);
+  yield; const out = new Uint8Array(n2 * 4);
   [[R, 0], [B, 2]].forEach(([F, c]) => {   // these average a half after clipping
     let shift = 0; for (let k = 0; k < 6; k++) { let s = 0; for (let i = 0; i < n2; i++) s += Math.min(1, Math.max(0, F[i] + shift)); shift += 0.5 - s / n2; }
     for (let i = 0; i < n2; i++) out[i * 4 + c] = Math.round(Math.min(1, Math.max(0, F[i] + shift)) * 255);
@@ -64,3 +66,4 @@ export function paintTar(N = TAR.SIZE, chips = TAR.CHIPS) {
   for (let i = 0; i < n2; i++) { out[i * 4 + 1] = Math.round(G[i] * 255); out[i * 4 + 3] = Math.round(A[i] * 255); }
   return out;
 }
+export function paintTar(N, chips) { const it = tarSteps(N, chips); let r; do r = it.next(); while (!r.done); return r.value; }

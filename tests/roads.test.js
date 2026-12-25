@@ -134,7 +134,7 @@ test('the painted tarmac: chips and wear average a half, thin cracks, a few patc
   assert.ok(Math.abs(mean[0] - 0.5) < 0.01 && Math.abs(mean[2] - 0.5) < 0.01, `${mean}`); assert.ok(mean[1] > 0.004 && mean[1] < 0.05 && mean[3] > 0.02 && mean[3] < 0.15, `${mean}`);
   for (const c of [0, 2]) { let seam = 0, inside = 0; for (let y = 0; y < N; y++) { seam += Math.abs(px[(y * N + N - 1) * 4 + c] - px[y * N * 4 + c]); inside += Math.abs(px[(y * N + 200) * 4 + c] - px[(y * N + 201) * 4 + c]); } assert.ok(seam < inside * 1.6 + N * 2, `${seam} ${inside}`); }
   const t = tarTexture(); assert.ok(t.image.data[0] === 128 && t.image.data[1] === 0, 'plain until then');
-  const jobs = [], answers = [{ ok: false }, { ok: true, px }], loader = { request: (j) => { jobs.push(j.kind); return Promise.resolve(answers[jobs.length - 1]); } };
+  const jobs = [], answers = [{ ok: false }, { ok: true, px }], loader = { request: (j) => { jobs.push(j.kind); assert.ok(j.urgent, 'it does not queue behind the photos'); return Promise.resolve(answers[jobs.length - 1]); } };
   for (let i = 0; i < 3; i++) { growTar(loader); await new Promise((r) => setTimeout(r)); }
   assert.deepEqual(jobs, ['tar', 'tar'], 'asked again only after a failure'); assert.equal(tarTexture().image.data, px);
 });
@@ -177,4 +177,18 @@ test('roadMaterial: shader hooks land in three.js Lambert', () => {
   assert.match(sh.vertexShader, /attribute vec4 rd;[\s\S]*vRd = rd;/);
   assert.match(sh.fragmentShader, /varying vec4 vRd;[\s\S]*diffuseColor\.rgb = mix\(c,/); assert.ok(sh.uniforms.tarMap.value.isTexture && m.transparent);
   assert.ok(m.polygonOffset);
+});
+
+test('a road that comes back round to itself: a roundabout and the street into it, mapped as one line, have no kerb of stones and no paint across each other', () => {
+  // in from the west, once round, and out again to the east
+  const pts = []; for (let x = -60; x < -10; x += 5) pts.push([x, 0]); for (let a = 180; a <= 540; a += 15) pts.push([Math.cos(a / 57.29578) * 10, Math.sin(a / 57.29578) * 10]);
+  const list = layRoads([{ cls: 'secondary', w: 8, paved: true, bridge: false, lined: true, pts }]), ix = new RoadIndex(list), id = list[0].id, last = list[list.length - 1], len = last.s0 + last.pts.reduce((a, p, i) => a + (i ? Math.hypot(p[0] - last.pts[i - 1][0], p[1] - last.pts[i - 1][1]) : 0), 0);
+  assert.equal(ix.at(-10, 0, 0.1, id), null, 'without saying where it asks from, a road is no other road to itself');
+  assert.ok(ix.at(-10, 0, 0.1, id, false, len), 'its end lies on its own beginning'); assert.equal(ix.at(-40, 1, 0.1, id, false, 20), null, 'the bit it is on is not another road'); assert.equal(ix.at(-40, 0, 0.1, id, false, 26), null);
+  // the round end of its last piece lies on tarmac all along its rim: open there, so no verge is drawn
+  const g = roadGeo(); assert.ok(roadMesh(last, () => 0, g, { open: (x, z, r, s) => (ix.at(x, z, 0.1, r.id, false, s) ? 1 : 0), dirt: () => 0 })); let on = 0, all = 0;
+  for (let i = 0; i < g.pos.length / 3; i++) { const x = g.pos[i * 3], z = g.pos[i * 3 + 2]; if (Math.hypot(x + 10, z) > 4.9 || Math.abs(z) > 3.5 || Math.hypot(x, z) < 6) continue;   // (not on the island)
+    all++; on += g.look[i * 4] > 0 ? 1 : 0; } assert.ok(all >= 3 && on === all, `${on} of ${all}`);
+  // a street going straight is as it was
+  const st = layRoads([{ cls: 'minor', w: 5, paved: true, bridge: false, lined: false, pts: [[0, 0], [200, 0]] }]), j = new RoadIndex(st); for (let x = 1; x < 200; x += 7) for (const z of [-2, 0, 2]) assert.equal(j.at(x, z, 0.1, st[0].id, false, x), null);
 });

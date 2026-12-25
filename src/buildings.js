@@ -280,6 +280,19 @@ export function growFacades(loader, up = (fn) => fn()) {
 // Lambert wearing that paint: a wall looks up its coat, and the window or door of the bay it is in; which one, the wall says (sty, win).
 // Glass mirrors the sky. One-sided: every piece is wound to look outwards (tested), and a house's far walls cost nothing.
 export const LIT = 0.55;   // the share of windows with a light on at dusk
+// Behind the glass, up to FAR metres away (fading out from FADE on), a room about DEEP metres deep; a pane hangs up to TILT / 2 off true, and
+// flashes (FLASH times the sun's light) where it mirrors the sun this nearly (SUN, as cosines).
+export const ROOM = { DEEP: 2.8, FADE: 26, FAR: 40, TILT: 0.05, FLASH: 2.2, SUN: [0.9965, 0.9995], ACROSS: 22 };
+// What a pane shows of the way it looks (r), from a point `along` its wall and `up` it: trees and roofs ACROSS metres off, which slide by as
+// you do, the sky over them, pale low down, with clouds in it. Zigzags instead of noise: no sin() of big numbers.
+const MIRROR_GLSL = `float zig(float x) { return abs(fract(x) - 0.5) * 2.0; }
+vec3 mirrored(vec3 r, float along, float up) {
+  float flat1 = max(length(r.xz), 0.05), s = along + ${ROOM.ACROSS.toFixed(1)} * (r.x + r.z) / flat1, h = up + ${ROOM.ACROSS.toFixed(1)} * r.y / flat1;
+  float top = 4.0 + 5.0 * zig(s * 0.043) * zig(s * 0.017 + 0.3) + 2.2 * zig(s * 0.19) + 0.7 * zig(s * 0.83);
+  vec2 c = r.xz / (max(r.y, 0.0) + 0.35); float cloud = smoothstep(0.45, 0.8, zig(c.x * 0.7 + 0.35 * zig(c.y * 0.9)) * 0.6 + zig(c.y * 0.8 + 0.3 * zig(c.x * 1.3)) * 0.4);
+  vec3 sky = mix(mix(vec3(0.78, 0.86, 0.96), vec3(0.42, 0.58, 0.92), smoothstep(0.05, 0.6, r.y)), vec3(1.0, 0.99, 0.97), cloud * 0.7);
+  return mix(vec3(0.1, 0.12, 0.09), sky, smoothstep(top - 0.4, top + 0.4, h));
+}`;
 export function facadeMaterial() {
   const m = new THREE.MeshLambertMaterial({ side: THREE.FrontSide, shadowSide: THREE.BackSide });
   m.onBeforeCompile = (sh) => {
@@ -289,7 +302,7 @@ export function facadeMaterial() {
       .replace('#include <common>', `#include <common>\nattribute vec4 fac, col, acc, sty, win;\n${V('out')}`)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFac = fac; vCol = vec4(col.rgb * col.rgb, col.a * 255.0); vAcc = vec4(acc.rgb * acc.rgb, acc.a); vSty = sty; vWin = win;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\n${V('in')}\nuniform float uLit; uniform mediump sampler2DArray coatMap, bayMap; float bGlass = 0.0, lamp = 0.0;`)
+      .replace('#include <common>', `#include <common>\n${V('in')}\nuniform float uLit; uniform mediump sampler2DArray coatMap, bayMap; float bGlass = 0.0, lamp = 0.0; vec2 bOdd = vec2(0.0); vec3 bLamp = vec3(1.0);\n${MIRROR_GLSL}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
       vec2 coat = texture(coatMap, vec3(vFac.xy * ${(1 / COAT.M).toFixed(3)}, vSty.x)).rg;
       vec3 wall = mix(vCol.rgb, vec3(0.34, 0.32, 0.28) * (0.4 + dot(vCol.rgb, vec3(0.7))), coat.g) * coat.r * 2.0;
@@ -301,27 +314,46 @@ export function facadeMaterial() {
         vec4 b = texture(bayMap, vec3(q, floor(kind + 0.5)));
         if (q.y - cell.y > 1.0 - clamp(fwidth(q.y), 0.006, 0.3)) b = vec4(0.5, 0.0, 0.0, 0.0);   // (no sill of the next one up: the picture repeats)
         float in1 = step(0.0, q.x) * step(q.x, vWin.w) * step(0.0, q.y) * step(q.y, vCol.a); b = mix(vec4(0.5, 0.0, 0.0, 0.0), b, in1);
-        vec3 frame = mix(vec3(0.055, 0.035, 0.022), vec3(0.78, 0.76, 0.71), vAcc.a), part = mix(mix(frame, vAcc.rgb, b.b), vec3(0.1, 0.115, 0.13), b.g);
-        wall = mix(wall, part, b.a) * b.r * 2.0; bGlass = b.g * b.a;
-        rnd *= 1.0 - 0.6 * in1 * (step(abs(kind - ${BAY.SHOP}.0), 0.2) + step(abs(kind - ${BAY.CAFE}.0), 0.2));   // shops leave theirs on
-        lamp = (1.0 - step(${LIT.toFixed(2)} * uLit, rnd)) * (0.55 + 0.45 * odd) * bGlass * (0.35 + 1.6 * b.r);   // evenings: some rooms have their lights on (none at all by day)
+        vec3 frame = mix(vec3(0.055, 0.035, 0.022), vec3(0.78, 0.76, 0.71), vAcc.a), pane = vec3(0.1, 0.115, 0.13); bGlass = b.g * b.a; bOdd = vec2(rnd, odd) - 0.5;
+        float far = length(vViewPosition), lit = 0.0, shop = in1 * (step(abs(kind - ${BAY.SHOP}.0), 0.2) + step(abs(kind - ${BAY.CAFE}.0), 0.2));
+        // what is on its shelves comes in colours
+        vec2 g2 = floor(vec2((q.x - cell.x) * 17.0, (q.y - cell.y) * 5.5)); float hue = fract((g2.x * 0.37 + g2.y * 0.53 + cell.x * 0.29 + vWin.z * 0.071) * 1.618); vec3 goods = 0.16 + 0.36 * clamp(abs(fract(hue + vec3(0.0, 0.67, 0.33)) * 6.0 - 3.0) - 1.0, 0.0, 1.0) * vec3(1.0, 0.85, 0.8);
+        if (bGlass > 0.02 && far < ${ROOM.FAR.toFixed(1)}) {
+          // a room behind the glass: which of its walls the look through this dot of the pane ends on
+          vec3 N = normalize(vNormal), Y = viewMatrix[1].xyz, look = -vViewPosition / far, d = vec3(dot(look, cross(Y, N)), dot(look, Y), max(-dot(look, N), 0.02)), size = vec3(1.0 / vFac.z, fh, ${ROOM.DEEP.toFixed(1)} + odd), at = vec3((q - cell) * size.xy, 0.0);
+          vec3 t3 = (step(0.0, d) * size - at) / (d + vec3(equal(d, vec3(0.0))) * 1e-4); float t = min(t3.x, min(t3.y, t3.z)); vec3 h = (at + d * t) / size;
+          vec3 paper = mix(vec3(0.2, 0.19, 0.17), mix(vec3(0.2, 0.15, 0.11), vec3(0.12, 0.16, 0.17), rnd), odd), room = t == t3.y ? (d.y > 0.0 ? vec3(0.23) : vec3(0.1, 0.065, 0.04)) : paper;
+          // on the wall at the back a picture or a doorway, and something standing along the walls
+          if (t == t3.z) { vec2 a = abs(h.xy - vec2(0.3 + 0.4 * rnd, odd < 0.5 ? 0.62 : 0.38)); room *= 1.0 - 0.6 * step(a.x, odd < 0.5 ? 0.13 : 0.16) * step(a.y, odd < 0.5 ? 0.11 : 0.38); }
+          if (t != t3.y) room = mix(room, vec3(0.055, 0.045, 0.04), step(h.y, 0.2 + 0.22 * fract(rnd * 7.0)) * step(0.3, fract(h.x * 1.4 + h.z * 1.7 + rnd * 5.0)));
+          float gone = smoothstep(${ROOM.FADE.toFixed(1)}, ${ROOM.FAR.toFixed(1)}, far), day = 2.1 - 1.5 * h.z; lit = 1.0 - gone;
+          pane = mix(mix(room * day, pane, gone), pane, smoothstep(0.38, 0.52, b.r));   // (a curtain hangs in front of it)
+        }
+        vec3 part = mix(mix(frame, mix(vAcc.rgb, goods, shop * smoothstep(0.1, 0.3, b.g)), b.b), pane, b.g);
+        wall = mix(wall, part, b.a) * b.r * 2.0; bLamp = mix(vec3(1.0), min(part * vec3(4.4, 5.2, 7.0), 1.15), lit * smoothstep(0.05, 0.3, b.g));   // (a lamp lights the things in the room, each in its own colour)
+        rnd *= 1.0 - 0.6 * shop;   // shops leave theirs on
+        lamp = (1.0 - step(${LIT.toFixed(2)} * uLit, rnd)) * (0.55 + 0.45 * odd) * bGlass * (0.35 + 1.6 * b.r) + 0.05 * shop * bGlass;   // evenings: some rooms have their lights on (none at all by day)
         // shade under the eaves, and the damp and dirt at a wall's foot
         if (vFac.w > 0.0) wall *= (1.0 - 0.42 * exp(-max(vCol.a * fh - vFac.y, 0.0) * 1.7)) * mix(0.68, 1.0, smoothstep(-0.3, 0.8, vFac.y));
       }
       diffuseColor.rgb = wall;`)
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1.0, 0.56, 0.22) * lamp * 0.95;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1.0, 0.56, 0.22) * lamp * 0.95 * bLamp;')
       // splashed and grimy just above the ground outside, wherever the house's floor is (the tree shade has read how high that ground lies)
       .replace('#include <opaque_fragment>', `if (tsGround > -9e4 && vFac.w > 0.0) outgoingLight *= 1.0 - vec3(0.3, 0.33, 0.37) * exp(-2.6 * max((vec4(-vViewPosition - viewMatrix[3].xyz, 0.0) * viewMatrix).y - tsGround, 0.0));
       if (bGlass > 0.02) {
-        // the pane: what it mirrors, the sky above or the dark hillside below
-        vec3 toEye = normalize(vViewPosition), rv = reflect(-toEye, normal); float up = (vec4(rv, 0.0) * viewMatrix).y, fr = 0.16 + 0.7 * pow(1.0 - abs(dot(normal, toEye)), 3.0);
+        // the pane: what it mirrors. No two hang quite alike, so each shows its own piece of the sky and of what stands across the way
+        vec3 toEye = normalize(vViewPosition), T = cross(viewMatrix[1].xyz, normal), rv = reflect(-toEye, normalize(normal + T * bOdd.x * ${ROOM.TILT} + viewMatrix[1].xyz * bOdd.y * ${ROOM.TILT})), rw = (vec4(rv, 0.0) * viewMatrix).xyz;
+        float fr = 0.12 + 0.74 * pow(1.0 - abs(dot(normal, toEye)), 3.0);
         #ifdef USE_FOG
-          outgoingLight += bGlass * fr * fogColor * mix(vec3(0.12, 0.14, 0.12), vec3(0.62, 0.74, 0.95), smoothstep(-0.02, 0.3, up));
+          outgoingLight += bGlass * fr * fogColor * mirrored(rw, dot((vec4(-vViewPosition - viewMatrix[3].xyz, 0.0) * viewMatrix).xyz, (vec4(T, 0.0) * viewMatrix).xyz), vFac.y);
+        #endif
+        #if NUM_DIR_LIGHTS > 0
+          outgoingLight += directionalLights[0].color * treeSS.x * bGlass * ${ROOM.FLASH} * smoothstep(${ROOM.SUN[0]}, ${ROOM.SUN[1]}, dot(rv, directionalLights[0].direction));
         #endif
       }
       #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'dl-facade-5';
+  m.customProgramCacheKey = () => 'dl-facade-6';
   return wettenAs(m, 'roof');   // rain: darker walls, roofs shine
 }
 // M as a geometry: small numbers in bytes

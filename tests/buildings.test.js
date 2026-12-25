@@ -240,3 +240,22 @@ test('no wall comes through the roof, and no gable leaves a gap, where a house o
   }
   assert.ok(slopes > 60 && was > 100, `${slopes} roofs, ${was} spots where a wall as high as before came through`);
 });
+
+test('a room behind each pane: its walls stand where the look through the glass says, and it is left out far away', async () => {
+  const { ROOM } = await import('../src/buildings.js'), m = facadeMaterial(), sh = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader };
+  m.onBeforeCompile(sh); const f = sh.fragmentShader;
+  assert.ok(f.includes(`if (bGlass > 0.02 && far < ${ROOM.FAR.toFixed(1)})`), 'only where there is glass, and near'); assert.ok(ROOM.FADE < ROOM.FAR);
+  // the shader's way through the room, in JS: from a dot on the pane along d to the first wall
+  assert.ok(f.includes('vec3 t3 = (step(0.0, d) * size - at) / (d + vec3(equal(d, vec3(0.0))) * 1e-4)'));
+  const hit = (at, d, size) => { const t3 = d.map((v, i) => ((v >= 0 ? size[i] : 0) - at[i]) / (v || 1e-4)), t = Math.min(...t3); return at.map((v, i) => (v + d[i] * t) / size[i]); };
+  const size = [3, 2.8, ROOM.DEEP], at = [1.5, 1.4, 0];
+  const near = (a, b) => a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) < 1e-3, `${a} for ${b}`));
+  near(hit(at, [0, 0, 1], size), [0.5, 0.5, 1]);                      // straight in: the middle of the back wall
+  near(hit(at, [0, 1, 0.2], size), [0.5, 1, 0.28 / ROOM.DEEP]);       // from below: the ceiling, close to the window
+  near(hit(at, [0, -1, 0.2], size), [0.5, 0, 0.28 / ROOM.DEEP]);      // from above: the floor
+  for (let i = 0; i < 400; i++) { const a = i * 0.7, b = Math.sin(i) * 1.2, d = [Math.cos(a) * Math.cos(b), Math.sin(b), Math.abs(Math.sin(a) * Math.cos(b)) + 0.02], h = hit([(i % 29) / 29 * 3, (i % 23) / 23 * 2.8, 0], d, size); for (const v of h) assert.ok(v > -1e-6 && v < 1 + 1e-6, 'the look never leaves the room'); assert.ok(h.some((v) => v < 1e-6 || v > 1 - 1e-6)); }
+  // right along the wall as seen from outside is where the metres along it (fac.x) count up
+  const M = mesh(), b = { id: 5, h: 6, outer: [[0, 0], [12, 0], [12, 8], [0, 8]], holes: [] }; buildingMesh(b, 0, M, placeAt(46.5, 10.1)); const g = facadeGeometry(M), P = g.attributes.position, N = g.attributes.normal, F = g.attributes.fac; let seen = 0;
+  for (let i = 0; i < P.count; i += 3) { if (Math.abs(N.getY(i)) > 0.01 || !(M.win[i * 4 + 3] > 0)) continue; const n = [N.getX(i), N.getZ(i)], right = [n[1], -n[0]]; for (const [j, k] of [[i, i + 1], [i + 1, i + 2]]) { const along = (P.getX(k) - P.getX(j)) * right[0] + (P.getZ(k) - P.getZ(j)) * right[1]; assert.ok(Math.abs(along - (F.getX(k) - F.getX(j))) < 0.08, `${along} of ${F.getX(k) - F.getX(j)}`); } seen++; }
+  assert.ok(seen >= 8);
+});
