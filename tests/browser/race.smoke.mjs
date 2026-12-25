@@ -28,9 +28,10 @@ async function race(view) {
   await page.waitForFunction(() => { const r = window.__dirtline.ride.run; return r && r.state === 'running' && r.t > 1.5; }, null, { timeout: 40000 }).catch(() => {});
   const seen = await page.evaluate(() => new Promise((ok) => {
     const d = window.__dirtline, b = d.bike, run = d.ride.run, pts = run.route.pts, cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z));
-    const end = cum[cum.length - 1], out = [], t0 = performance.now(); let s = 0, n = 0;
+    const end = cum[cum.length - 1], out = [], t0 = performance.now(); let s = 0, n = 0, frames = 0;
+    // (about 200 pictures from the gate to the bottom, however long the machine takes for each: at three a second a minute was not enough)
     const tick = () => {
-      if (run.state === 'done' || performance.now() - t0 > 60000) { ok({ state: run.state, out, t: run.t, times: d.field.list.map((r) => [r.who.name, r.who.time]) }); return; }
+      frames++; if (run.state === 'done' || performance.now() - t0 > 180000) { ok({ state: run.state, frames, took: Math.round(performance.now() - t0), out, t: run.t, times: d.field.list.map((r) => [r.who.name, r.who.time]) }); return; }
       if (run.state === 'running' && run.t > 9) {
         // past them one by one, however slow the machine draws, and then quickly to the bottom
         const all = d.field.list.map((r) => r.plan.when(run.t).s), last = Math.min(...all) - 3, first = Math.max(...all) + 5, go = ++n / 48; s = Math.min(end, go < 1 ? Math.max(s, last + (first - last) * go) : s + end / 60);
@@ -41,10 +42,10 @@ async function race(view) {
       requestAnimationFrame(tick);
     }; tick();
   }));
-  assert.equal(seen.state, 'done', `${view}: at the bottom`);
+  assert.equal(seen.state, 'done', `${view}: at the bottom (${seen.frames} pictures in ${seen.took} ms, ${seen.t} s on the clock)`);
   const early = seen.out.filter((o) => o[0] < 9), wrong = seen.out.filter((o, i) => i > 3 && o[3] !== o[2] && !seen.out.slice(Math.max(0, i - 12), i + 1).some((q) => q[2] === o[3]));   // (the place is written a few times a second)
   assert.ok(early.length && early.at(-1)[2] === 6, 'they set off without you'); assert.equal(wrong.length, 0, `${view}: ${JSON.stringify(wrong.slice(0, 4))}`); assert.ok(new Set(seen.out.map((o) => o[3])).size >= 3 && seen.out.at(-1)[3] === 1, 'past them, to the front');
-  console.log(`${view}: ${trail}, places shown ${[...new Set(seen.out.map((o) => o[3]))].join(' ')}, ${seen.t.toFixed(2)} s`);
+  console.log(`${view}: ${trail}, places shown ${[...new Set(seen.out.map((o) => o[3]))].join(' ')}, ${seen.t.toFixed(2)} s, ${seen.frames} pictures in ${seen.took} ms`);
   await page.waitForFunction(() => window.__shown(document.getElementById('result')) && document.querySelector('#resGroup li'), null, { timeout: 20000 }); await page.waitForTimeout(400); await shot('result');
   const rows = await page.evaluate(() => [...document.querySelectorAll('#resGroup li')].map((l) => [l.querySelector('.n').textContent, l.querySelector('.who').textContent.trim(), l.querySelector('.t').textContent, l.classList.contains('me')]));
   assert.equal(rows.length, 6); assert.deepEqual(rows.map((r) => +r[0]), [1, 2, 3, 4, 5, 6]); for (let i = 1; i < 6; i++) assert.ok(secs(rows[i][2]) >= secs(rows[i - 1][2]));
