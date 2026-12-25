@@ -134,9 +134,10 @@ export class Strew {
     }
     want.sort((a, b) => a[0] - b[0]); let w = null;
     const on = this.job && want.find(([, ci, cj]) => ci * 100003 + cj === this.job.key);   // what is begun is finished first
+    let begun = false;
     for (const [, ci, cj] of on ? [on, ...want] : want) {
       const key = ci * 100003 + cj, ch = this.chunks.get(key); if (ch && !(ch.incomplete && t0 - ch.t > 1500)) continue;
-      if (performance.now() - t0 > budgetMs) break;
+      if (begun && performance.now() - t0 > budgetMs) break; begun = true;   // (something every frame, however slow the phone)
       if (!this.job || this.job.key !== key || this.job.world !== world) this.job = { key, world, it: strewing(w ||= Strew.view(world), ci, cj, S) };
       let r; while (!(r = this.job.it.next()).done && performance.now() - t0 <= budgetMs); if (!r.done) break;   // (the rest of it next frame)
       this.job = null; this.chunks.set(key, { ...r.value, t: performance.now() }); this.dirty = true; this.turn++;

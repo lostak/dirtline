@@ -80,9 +80,9 @@ function limbs(j, R, pedals, grips, feet) {
     return { h, knee: joint, ankle, side, foot: feet[i] };
   });
   j.arms = SIDE.map((s, i) => {
-    const sh = j.chest.clone().add(R(0.185 * s, 0.015, 0)), { at, bar } = grips[i];
+    const sh = j.chest.clone().add(R(0.185 * s, 0.015, 0)), { at, bar, open } = grips[i];
     const { joint, side } = ik(sh, at, ARM, ARM, R(0.75 * s, -0.45, 0.35).normalize());
-    return { sh, el: joint, grip: at, side, bar };
+    return { sh, el: joint, grip: at, side, bar, open };
   });
   return j;
 }
@@ -117,14 +117,17 @@ export const warmRider = [() => bodyParts(BIND), headParts, bikeParts];
 // suspF / suspR: fork and shock compression relative to sag (m; + = compressed), when known; else both = susp.
 // steerAngle: the front wheel's real steering angle (rad, right +). stance: pumping body, 0 absorbed .. 1
 // extended (0.4 neutral). look: head turn into the corner (rad, right +). stand: 0..1 out of the saddle.
+const MANUAL_POSE = { BACK: 0.31, LOW: 0.14, FOLD: 0, HEAD: 0.75 };   // m the hips go back and down; of the angle: what the back bends forward again, and the head
 const FWD = new THREE.Vector3(0, 0, 1), Q1 = new THREE.Quaternion(), _v = new THREE.Vector3(), _w = new THREE.Vector3();
 // wind: the speed through the air (m/s), for the clothes.
 // air: how far off the ground (0..1) and airRef, airRoll the pitch and lean it would have without tricks: it turns about its middle (src/airpose.js Airborne).
 // crashed: a slump, for a friend too far off to be given a fall of their own (poseFallen, below)
-export function poseRider(model, { wheel = 0, crank = 0, crouch = 0, steer = 0, fwdLean = 0, whip = 0, susp = 0, suspF, suspR, steerAngle, stance = 0.4, look = 0, stand = 0, lean = 0, crashed = false, spin = 0, wind = 0, air = 0, airRef = 0, airRoll = 0, foot = null }) {
+export function poseRider(model, { wheel = 0, crank = 0, crouch = 0, steer = 0, fwdLean = 0, whip = 0, susp = 0, suspF, suspR, steerAngle, stance = 0.4, look = 0, stand = 0, lean = 0, crashed = false, spin = 0, wind = 0, air = 0, airRef = 0, airRoll = 0, foot = null, up = 0, sign = null }) {
   const u = model.userData; u.grime.value[2] = model.position.y;
   flyPose(u.swing, model.rotation, lean, air, airRef, airRoll); if (air > 0 && !crashed) look += tail(lean, air, airRoll);
   const F = foot && foot.k > 0 && !crashed && !(air > 0) ? foot : null, fk = F ? F.k : 0; if (F) { u.swing.position.set(0, 0, 0); u.swing.quaternion.setFromAxisAngle(FWD, -F.side * FOOT.TILT * fk); }   // (a foot down: src/legs.js)
+  // a manual (src/manual.js): the bike turns up about its rear wheel, the rider hangs back off it with straight arms and looks ahead
+  const man = crashed ? 0 : Math.min(1, up / 0.6); if (up > 0 && !crashed && !(air > 0.5)) { u.swing.quaternion.setFromAxisAngle(_w.set(1, 0, 0), up); u.swing.position.copy(HUB.rear).setY(0).sub(_v.copy(HUB.rear).setY(0).applyQuaternion(u.swing.quaternion)); }
   if (u.cloth) blowCloth(u.cloth, wheel * HUB.rear.y, wind);
   const dF = suspF ?? susp, dR = suspR ?? susp;
   const delta = steerAngle ?? steer * 0.35;
@@ -160,6 +163,8 @@ export function poseRider(model, { wheel = 0, crank = 0, crouch = 0, steer = 0, 
   // in a turn the bike leans more than the rider: the upper body stays a third more upright than the bike
   hip.x = -lean * 0.12;
   const chest = V(-lean * 0.4, hip.y + 0.32 - c * 0.08, hip.z - 0.42 + fwdLean * -0.08);
+  if (man > 0) { hip.y -= MANUAL_POSE.LOW * man; hip.z += MANUAL_POSE.BACK * man; chest.set(chest.x, 0.32 - c * 0.08, -0.42).applyAxisAngle(_w.set(1, 0, 0), -up * MANUAL_POSE.FOLD).add(_v.set(0, hip.y, hip.z)); }
+  if (sign && sign.lean && !crashed) { chest.x += sign.lean * sign.hand * sign.k; hip.x += sign.lean * sign.hand * sign.k * 0.4; }   // over to whoever holds a hand out
   const feet = pedals.map(ankleOver);
   if (F) {
     hip.lerp(_v.set(F.side * 0.05, 0.945, 0), fk); chest.lerp(_v.set(F.side * 0.01, 1.375, -0.2), fk);
@@ -167,10 +172,14 @@ export function poseRider(model, { wheel = 0, crank = 0, crouch = 0, steer = 0, 
   }
   const neck = chest.clone().add(V(0, 0.14, -0.06));
   u.head.position.copy(neck).add(V(0, HEAD[0], HEAD[1]));
-  u.head.rotation.set(-0.35 + c * 0.2, -look, 0);
+  u.head.rotation.set(-0.35 + c * 0.2 - up * MANUAL_POSE.HEAD * (man > 0 ? 1 : 0), -look, 0);
   Q1.setFromAxisAngle(u.STEER_AXIS, -delta);    // the grips turn with the bars
-  u.skin.pose(limbs({ hip, chest, up: V(0, 1, 0), back: V(0, 0.4, 1) }, same, feet,
-    SIDE.map((s) => ({ at: V(GRIP[0] * s, GRIP[1], GRIP[2]).sub(u.HB0).applyQuaternion(Q1).add(u.HB0), bar: V(1, 0, 0).applyQuaternion(Q1) })), FEET));
+  const grips = SIDE.map((s) => ({ at: V(GRIP[0] * s, GRIP[1], GRIP[2]).sub(u.HB0).applyQuaternion(Q1).add(u.HB0), bar: V(1, 0, 0).applyQuaternion(Q1) }));
+  if (sign && !crashed) {   // a hand off the bar (src/gesture.js), and a look at whoever it is for
+    const g = grips[SIDE.indexOf(sign.hand)], [x, y, z] = sign.at; g.at.lerp(_v.set(chest.x + 0.185 * sign.hand + x, chest.y + 0.015 + y, chest.z + z), sign.k); g.bar.applyAxisAngle(_w.set(0, 1, 0), -sign.turn * sign.hand * sign.k); g.open = sign.open * sign.k;
+    if (sign.look) u.head.rotation.y -= sign.look * sign.k * 0.7;
+  }
+  u.skin.pose(limbs({ hip, chest, up: V(0, 1, 0), back: V(0, 0.4, 1) }, same, feet, grips, FEET));
   u.body.visible = true;
   // the body rides the frame
   u.body.rotation.set(fp, 0, 0);

@@ -6,6 +6,8 @@ import { placeSpires, spireGeometry } from '../src/farforest.js';
 import { progressAlong, stretchesNear, alongAt } from '../src/trails.js';
 import { Grass } from '../src/grass.js';
 import { Strew, strewChunk } from '../src/strew.js';
+import { Understory } from '../src/understory.js';
+import { Scrub } from '../src/scrub.js';
 import { Terrain } from '../src/terrain.js';
 import { World } from '../src/world.js';
 
@@ -72,6 +74,14 @@ test('what lies on the forest floor: the same bits whether laid in one go or in 
   assert.ok(s.chunks.size >= 12 && frames > s.chunks.size * 2, `${s.chunks.size} squares in ${frames} frames`); let bits = 0;
   for (const [key, ch] of s.chunks) { const ci = Math.round(key / 100003), cj = key - ci * 100003, one = strewChunk(Strew.view(w), ci, cj, s.q.S); assert.deepEqual([...ch.at], [...one.at]); assert.deepEqual([...ch.sprigs], [...one.sprigs]); bits += one.n + one.sprigs.length / 8; }
   assert.ok(bits > 50, `${bits}`);
+});
+
+test('a phone so slow that only looking takes all the time there is still gets its plants, a little every frame', () => {
+  const was = performance.now; let t = 0; performance.now = () => (t += 5);
+  try {
+    const none = { add() {}, remove() {} }, w = { ...meadow, canopyAt: () => 0.9, wet: () => false, nearLift: () => false, liftFoot: () => false, tableNear: () => false, leafyAt: () => 0.4, dryAt: null };
+    for (const what of [new Strew(none), new Understory(none), new Scrub(none)]) { what.setQuality('medium'); let n = 0; for (; n < 4000 && what.chunks.size < 3; n++) what.update(what instanceof Scrub ? { ...w, dryAt: () => 0.9 } : w, 4, 4, 1); assert.ok(what.chunks.size >= 3, `${what.constructor.name}: ${what.chunks.size} squares in ${n} frames`); }
+  } finally { performance.now = was; }
 });
 
 test('the height map says where it has ground', () => {

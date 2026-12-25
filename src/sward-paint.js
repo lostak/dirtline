@@ -10,7 +10,8 @@
 // other, and throws its shadow. So the ground has relief up close that costs the frame nothing; when the sun moves, the
 // tile worker paints it again (src/sward.js). Up in the texture is +z in the world, right is +x, and so whoever lays it
 // on the ground must not turn it, or the light comes from the wrong side.
-export const SWARD = { SIZE: 512, M: 2.4, BLADES: 9000, STONES: 520 };   // M: metres one tile covers
+export const SWARD = { SIZE: 512, M: 2.4, BLADES: 9000, STONES: 520, HEAP: 1.1, STRAW: [0.15, 0.6] };   // M: metres one tile covers; HEAP: how much lighter the turf
+// is in its tufts, a hand wide, than between them (which still shows where single blades are too fine to); STRAW: the share of dry blades in a tuft, and how many more between
 // STONE: how much of a pebble stands out (of its radius), CRUMBS: how many crumbs of earth to a stone, CLOD: [20 cm, 5 cm, 2 cm lumps], BLADE: the turf's depth, TUFT: and how much
 // higher it stands in tufts (all m);
 // SUN: the share of a clear day's light that comes straight from it, LOW: how low it may stand for the paint (its tangent),
@@ -31,16 +32,16 @@ function matter(N, blades, stones) {
   const n2 = N * N, R = new Float32Array(n2), G = new Float32Array(n2), B = new Float32Array(n2), A = new Float32Array(n2), HG = new Float32Array(n2), HS = new Float32Array(n2), TU = new Float32Array(n2), w = (v) => ((v % N) + N) % N, u = N / 512, [c1, c2, c3] = RELIEF.CLOD, M = SWARD.M / N;
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     const i = y * N + x, a = x / N, b = y / N, n1 = noise(a * 12, b * 12, 12, 2), n2 = noise(a * 48, b * 48, 48, 3), n3 = noise(a * 128, b * 128, 128, 4);
-    R[i] = 0.12 + 0.1 * noise(a * 64, b * 64, 64, 1); B[i] = 0.35; TU[i] = noise(a * 9, b * 9, 9, 6) * 0.45 + noise(a * 22, b * 22, 22, 7) * 0.55; HG[i] = RELIEF.TUFT * TU[i];
+    R[i] = 0.12 + 0.1 * noise(a * 64, b * 64, 64, 1); B[i] = 0.35; { const t = noise(a * 9, b * 9, 9, 6) * 0.4 + noise(a * 20, b * 20, 20, 7) * 0.6, q = Math.min(1, Math.max(0, (t - 0.28) / 0.44)); TU[i] = q * q * (3 - 2 * q); } HG[i] = RELIEF.TUFT * TU[i];
     G[i] = 0.12 + 0.12 * n1 + 0.14 * n2 + 0.14 * n3; HS[i] = c1 * n1 + c2 * n2 + c3 * n3;
   }
   // blades, the lower ones first: each brightens from its shaded root to its tip
   for (let k = 0; k < blades; k++) {
     let x = hash(k, 11) * N, y = hash(k, 12) * N;
     const over = k / blades, comb = noise(x / N * 4, y / N * 4, 4, 5) * 4.5, turn = (hash(k, 13) - 0.5) * 3.4, len = (13 + hash(k, 14) * 20) * u;
-    let q = comb + turn; const tall = TU[w(Math.floor(y)) * N + w(Math.floor(x))], bend = (hash(k, 15) - 0.5) * 0.06, lum = 0.2 + 0.42 * over + 0.24 * hash(k, 16), dry = hash(k, 17) < 0.4 ? 0.75 + 0.25 * hash(k, 18) : 0.3 * hash(k, 18);
+    let q = comb + turn; const tall = TU[w(Math.floor(y)) * N + w(Math.floor(x))], bend = (hash(k, 15) - 0.5) * 0.06, lum = 0.2 + 0.42 * over + 0.24 * hash(k, 16), dry = hash(k, 17) < SWARD.STRAW[0] + SWARD.STRAW[1] * (1 - tall) ? 0.75 + 0.25 * hash(k, 18) : 0.3 * hash(k, 18);
     for (let s = 0; s < len; s++) {
-      const t = s / len, wide = (1.15 - t * 0.75) * u, v = lum * (0.5 + 0.75 * t) * (0.7 + 0.6 * tall), high = RELIEF.BLADE * (0.25 + 0.45 * over + 1.2 * t * (1 - t)), xi = Math.floor(x), yi = Math.floor(y);
+      const t = s / len, wide = (1.35 - t * 0.8) * u, v = lum * (0.5 + 0.75 * t) * (1 - SWARD.HEAP / 2 + SWARD.HEAP * tall), high = RELIEF.BLADE * (0.25 + 0.45 * over + 1.2 * t * (1 - t)), xi = Math.floor(x), yi = Math.floor(y);
       for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) {
         const cx = xi + dx, cy = yi + dy, c = Math.min(1, Math.max(0, wide - Math.hypot(cx - x, cy - y) + 0.45)); if (c <= 0) continue;
         const i = w(cy) * N + w(cx); R[i] += (v - R[i]) * c; B[i] += (dry - B[i]) * c; HG[i] += (high + RELIEF.TUFT * TU[i] - HG[i]) * c;

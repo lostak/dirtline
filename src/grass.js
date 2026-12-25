@@ -353,11 +353,12 @@ export class Grass {
     }
     want.sort((a, b) => a[0] - b[0]);
     const on = this.job && want.find(([, ci, cj]) => ci * 100003 + cj === this.job.key);   // what is begun is finished first
+    let begun = false;
     for (const [, ci, cj] of on ? [on, ...want] : want) {
       const key = ci * 100003 + cj;
       const ch = this.chunks.get(key);
       if (ch && !(ch.incomplete && t0 - ch.at > 1500) && !(ch.wait && world.coverAt && world.coverAt(...ch.wait))) continue;
-      if (performance.now() - t0 > budgetMs) break;                     // the rest next frame
+      if (begun && performance.now() - t0 > budgetMs) break; begun = true;   // the rest next frame, but something every frame, however slow the phone
       // begun, and gone on with next frame where it does not fit: a whole square in one go is a hitch
       if (!this.job || this.job.key !== key || this.job.world !== world) this.job = { key, world, it: this.planting(world, ci, cj) };
       let r; while (!(r = this.job.it.next()).done && performance.now() - t0 <= budgetMs);

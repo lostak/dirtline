@@ -91,10 +91,11 @@ export class Crags {
       if (d < reach) want.push([d, ci, cj]);
     }
     want.sort((a, b) => a[0] - b[0]);
+    let begun = false;
     for (const [, ci, cj] of want) {
       const key = ci * 100003 + cj, ch = this.chunks.get(key);
       if (ch && !(ch.incomplete && t0 - ch.at > 2000)) continue;
-      if (performance.now() - t0 > budgetMs) break;
+      if (begun && performance.now() - t0 > budgetMs) break; begun = true;   // (something every frame, however slow the phone)
       this.chunks.set(key, { ...plantCrags(this.w, ci, cj), at: performance.now() }); this.dirty = true;
     }
     if (!this.dirty && (x - this.cx) ** 2 + (z - this.cz) ** 2 < 900) return;

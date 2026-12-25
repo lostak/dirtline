@@ -33,7 +33,7 @@ const TOUCH_FOR = {
   Space: '#bHop', KeyJ: '#bTrick',
   ShiftLeft: '#stick', ShiftRight: '#stick',          // sprint: push the pad all the way up (checked below)
   ControlLeft: '#bTuck', ControlRight: '#bTuck',      // tuck: hold TUCK
-  KeyM: '#mini', KeyT: '#bTrails', KeyB: '#bProf', KeyP: '#bCrew', KeyC: '#bCam',
+  KeyM: '#mini', KeyT: '#bTrails', KeyB: '#bProf', KeyP: '#bCrew', KeyC: '#bCam', KeyG: '#chatBtn',
   KeyE: '#promptGo',                                  // ride the lift; on the lift the same button skips it (checked below)
   KeyR: '#bTrails',                                   // restart the run: tap the trail in Trails (the same teleport), or Ride it again on the result card
   KeyN: '#micBtn',                                    // mute (the microphone button, on screen while voice is on)
@@ -356,11 +356,12 @@ try {
       return out;
     });
     checks++; for (const c of clash) gap(view, 'layout', c);
+    await page.evaluate(() => document.getElementById('chatBtn').classList.remove('hide'));   // (there while somebody is near)
     for (const sel of new Set(Object.values(TOUCH_FOR))) {
       if (sel === '#promptGo') continue;   // shows at a lift: checked below
       const b = await page.evaluate((s) => window.__probe(s), sel); ok(!b.length, view, `${sel} (touch way for a hotkey)`, b.join('; '));
     }
-    await mic(false);
+    await mic(false); await page.evaluate(() => document.getElementById('chatBtn').classList.add('hide'));
 
     // every HUD button and the minimap: reachable, and a tap does what the desktop click does
     const hud = await controlsOf(page, '#hudTR');

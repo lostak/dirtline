@@ -6,9 +6,9 @@ import { OPEN } from './fields.js';
 // rider, NEAR: m from the camera where they start to stand, FADE: over how many m they grow to full height (past NEAR + FADE
 // the tiles' own trees are left out: treesShown in src/world.js)
 export const FARF = {
-  low: { N: 46, CLOSE: 96, NEAR: 110, FADE: 50 }, medium: { N: 72, CLOSE: 112, NEAR: 150, FADE: 60 }, high: { N: 86, CLOSE: 128, NEAR: 200, FADE: 80 },
+  low: { N: 46, CLOSE: 96, NEAR: 60, FADE: 28 }, medium: { N: 72, CLOSE: 112, NEAR: 86, FADE: 42 }, high: { N: 86, CLOSE: 128, NEAR: 116, FADE: 50 },
   BLOCKS: 4,                   // a near tile's cards are drawn in BLOCKS x BLOCKS pieces, those out of view not at all
-  THIN: [600, 850],            // m: over which three of a near tile's four trees sink away: the rest is as thick as the tiles beyond
+  THIN: [450, 650],            // m: over which three of a near tile's four trees sink away: the rest is as thick as the tiles beyond
   H: [12, 20],                 // height range (m); how wide they are: CARD in src/farpaint.js
   STAND: 0.6,                  // how thick the woods must be (spireThick) for a stand of trees instead of one
   MIN: 0.3,                    // canopy under this: no tree

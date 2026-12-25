@@ -8,8 +8,8 @@ import { findSpires } from '../src/spires.js';
 
 const G = FIELD.G, rnd = (s) => { let a = s >>> 0; return () => { a = (Math.imul(a, 1664525) + 1013904223) >>> 0; return a / 4294967296; }; };
 // a photo n px wide, painted cell by cell (256 across): kind(i, j) -> 'crop' (one tone, 3% uneven), 'wood' (crowns and
-// shadows, 12% uneven), 'hedge' (dark, a few cells wide) or 'soil'
-const TONE = { crop: [50, 78, 44, 0.03], wood: [44, 60, 34, 0.13], hedge: [28, 40, 24, 0.13], soil: [150, 128, 100, 0.03] };
+// shadows, 12% uneven), 'hedge' (dark, a few cells wide), 'soil', 'soft' (a forest in a blurred photo), 'lull' (a spot in it with no crown to be seen) or 'lawn'
+const TONE = { crop: [50, 78, 44, 0.03], wood: [44, 60, 34, 0.13], hedge: [28, 40, 24, 0.13], soil: [150, 128, 100, 0.03], soft: [44, 60, 34, 0.06], lull: [44, 60, 34, 0.03], lawn: [58, 84, 42, 0.03] };
 function photo(kind, n = 512, seed = 7) {
   const px = new Uint8ClampedArray(n * n * 4), r = rnd(seed), q = n / G, v = new Float32Array(G * G); for (let c = 0; c < v.length; c++) v[c] = (r() + r() + r() - 1.5) * 2;   // (spread 1)
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const a = Math.floor(i / q), b = Math.floor(j / q), [R, g, B, u] = TONE[kind(a, b)], f = 1 + u * v[b * G + a], k = (j * n + i) * 4; px[k] = R * f; px[k + 1] = g * f; px[k + 2] = B * f; px[k + 3] = 255; }
@@ -40,6 +40,14 @@ test('a smooth gap between crowns is not a field; one 80 m across is', () => {
   const rim = smoothGround(photo((i) => (i < 12 ? 'crop' : 'wood')), 512); let on = 0; for (let j = 0; j < G; j++) on += rim[j * G]; assert.ok(on > G * 0.95, `${on} of ${G}`);
 });
 
+test('a blurred photo of a forest is no meadow, in the eastern US, where the map leaves woods out; fields stay fields', () => {
+  const tree = (r, g, b) => canopy(r, g, b) > 0.35, at = (i, j, x, y, r) => Math.hypot(i - x, j - y) < r, lulls = (i, j) => at(i, j, 60, 60, 16) || at(i, j, 180, 190, 25), byRoad = (i, j) => i > 60 && i < 100 && j > 150 && j < 240;
+  const hill = (i, j) => (i > 101 && i < 105 ? 'soil' : lulls(i, j) || byRoad(i, j) ? 'lull' : at(i, j, 200, 60, 22) ? 'lawn' : 'soft');
+  const was = smoothGround(photo(hill), 512), now = smoothGround(photo(hill), 512, tree);
+  assert.ok(share(was, lulls) > 0.9, 'smooth enough to be taken for fields'); assert.ok(share(now, lulls) < 0.02, `${share(now, lulls)}`); assert.ok(share(now, (i, j) => byRoad(i, j) && i > 64 && i < 96) < 0.1, 'beside a road too'); assert.ok(share(now, (i, j) => at(i, j, 200, 60, 18)) > 0.9, 'a lawn in it is still one');
+  for (const kind of [half, (i, j) => (i % 60 < 4 ? 'hedge' : 'crop'), (i, j) => (at(i, j, 128, 128, 40) ? 'crop' : 'wood'), (i, j) => (at(i, j, 128, 128, 40) ? 'lull' : 'wood')]) assert.deepEqual([...smoothGround(photo(kind), 512, tree)], [...smoothGround(photo(kind), 512)]);
+});
+
 test('what the map or the winter woods call a wood is one, however smooth', () => {
   const map = new Uint8Array(G * G), bare = new Uint8Array(G * G); for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) { map[j * G + i] = j < 60 ? 1 : 0; bare[j * G + i] = j > 200 ? 200 : 90; }
   const M = smoothGround(photo(() => 'crop'), 512, [map, 1], [bare, 128]);
@@ -66,6 +74,6 @@ test('bright, black and odd-sized photos', () => {
 
 test('both ways a photo is read mark the fields, after the picture itself has been taken', async () => {
   const src = (f) => readFile(new URL(`../src/${f}`, import.meta.url), 'utf8'), w = await src('tiles.worker.js'), l = await src('loader.js');
-  assert.ok(w.indexOf('putImageData') < w.indexOf('markFields(px') && w.indexOf('markFields(px') < w.indexOf('findTrees(px') && w.indexOf('markFields(px') > 0);
+  assert.ok(w.indexOf('putImageData') < w.indexOf('markFields(px') && w.indexOf('markFields(px') < w.indexOf('findTrees(px') && w.indexOf('markFields(px') > 0); assert.match(w, /markFields\(px, N, .*region\.photo \? \[inLeaf\]/);
   assert.ok(l.indexOf('markFields(px') > 0 && l.indexOf('markFields(px') < l.indexOf('findTrees(px'));
 });

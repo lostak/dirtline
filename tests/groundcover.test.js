@@ -31,22 +31,22 @@ test('cover: the photo colour says what the ground is', () => {
   assert.ok(coverOf(...lin('#5e7a3c')).veg > 0.9 && coverOf(...lin('#3a332b')).litter > 0.9 && coverOf(...lin('#b4b0aa')).stone > 0.8);
 });
 
-test('cover: the shader uses the same thresholds and order as coverOf, near the rider only', () => {
+test('cover: the shader uses the same thresholds as coverOf, near the rider only; the dark is grass or earth in the shade', () => {
   const f = (n) => n.toFixed(3);
-  assert.ok(COVER_MAP.includes(`float litter = smoothstep(${f(COVER.DARK[1])}, ${f(COVER.DARK[0])}, lumC);`));
-  assert.ok(COVER_MAP.includes(`float veg = (1.0 - litter) * smoothstep(${f(COVER.VEG[0])}, ${f(COVER.VEG[1])}, pc.g / max(max(pc.r, pc.b), 1e-4));`));
+  assert.ok(COVER_MAP.includes(`float dark = smoothstep(${f(COVER.DARK[1])}, ${f(COVER.DARK[0])}, lumC);`));
+  assert.ok(COVER_MAP.includes(`float veg = smoothstep(${f(COVER.VEG[0])}, ${f(COVER.VEG[1])}, pc.g / max(max(pc.r, pc.b), 1e-4));`));
   assert.ok(COVER_MAP.includes(`smoothstep(${f(COVER.STONE[0])}, ${f(COVER.STONE[1])}, lumC) * (1.0 - smoothstep(${f(COVER.SAT * 0.6)}, ${f(COVER.SAT)}, satC))`));
   assert.ok(COVER_MAP.includes(`1.0 - smoothstep(${COVER.NEAR[0].toFixed(1)}, ${COVER.NEAR[1].toFixed(1)}, camD)`));
   assert.ok(COVER.NEAR[0] < COVER.NEAR[1] && COVER.NEAR[1] <= 80, 'detail only where the photo is coarser than the screen');
   // the photo's brightness is kept on average: every grain multiplier averages 1 (its texture channel averages a half,
-  // tests/sward.accuracy.test.js), and litter's centres near 1 for mid noise
+  // tests/sward.accuracy.test.js)
   assert.ok(Math.abs((1 - GRAIN.K / 2) + GRAIN.K * 0.5 - 1) < 1e-12);
   for (const ch of ['r', 'g']) assert.ok(GRAIN_MAP.includes(`(${(1 - GRAIN.K / 2).toFixed(2)} + ${GRAIN.K.toFixed(2)} * sw.${ch})`));
   const lum = ([r, g, b]) => r * 0.3 + g * 0.59 + b * 0.11, mid = GRAIN.GREEN.map((v, i) => (v + GRAIN.DRY[i]) / 2);
   assert.ok(Math.abs(lum(mid) - 1) < 0.03, `green and dry blades average the ground's brightness: ${lum(mid)}`);
   assert.ok(Math.abs(lum(GRAIN.STRAW) - 1) < 0.15);
   assert.ok(COVER_MAP.split('GRASS_C(').length === 3 && COVER_MAP.split('SOIL_C(').length === 3, 'both on every quality, Low too');
-  assert.ok(COVER_MAP.includes('vec3 litC = pc * (0.55 + sp * 0.55 + sp2 * 0.3)'));
+  assert.ok(!/litter|detailMap/.test(COVER_MAP), 'no surface of its own for the dark, and no look-ups for it');
   // all of it behind the define, and the bump's derivatives outside any branch
   assert.ok(COVER_MAP.trim().startsWith('#ifdef GROUND_COVER') && COVER_BUMP.trim().startsWith('#ifdef GROUND_COVER'));
   assert.ok(!/if\s*\(/.test(COVER_BUMP), 'dFdx/dFdy in uniform control flow');
@@ -92,7 +92,7 @@ test('meadow and forest floor: greener and no paler near the rider, brown under 
   assert.ok(chunk.includes('treeSS = treeShade(') && !out.includes('treeShade(') && out.includes('vec2 treeSS = gcTree;') && out.includes('treeSS.x') && out.includes('treeSS.y'));
   // the same true colours on every quality: with and without the fine detail
   const [fine, plain] = COVER_MAP.split('#else');
-  for (const half of [fine, plain]) assert.ok(half.includes(`${MEADOW.K.toFixed(2)})`) && half.includes(`${MEADOW.SOIL.K.toFixed(2)})`) && half.includes(`max(lumC - ${MEADOW.PALE.toFixed(3)}, 0.0) * ${MEADOW.PULL.toFixed(2)} / (1.0 +`));
+  for (const half of [fine, plain]) assert.ok(half.includes(`meadowK, mix(${MEADOW.K.toFixed(2)}, ${MEADOW.SHADE.toFixed(2)}, dark))`) && half.includes(`earthK, mix(${MEADOW.SOIL.K.toFixed(2)}, ${MEADOW.SHADE.toFixed(2)}, dark))`) && half.includes(`max(lumC - ${MEADOW.PALE.toFixed(3)}, 0.0) * ${MEADOW.PULL.toFixed(2)} / (1.0 +`));
 });
 
 test('burnt-out photo ground: never lighter than real soil or gravel near the rider, snow stays white, the shader the same', async () => {
@@ -207,9 +207,10 @@ test('the trail ribbon hands over to the built dirt: solid on the ground, gone b
   }
 });
 
-test('on phones shade in the photo is turfed like the ground beside it: no band of bare, teal photo between turf and forest floor', async () => {
-  const { MEADOW, meadow } = await import('../src/groundcover.js'), plain = COVER_MAP.split('#else')[1]; assert.match(plain, /diffuseColor\.rgb = mix\(pc, pale \* near, mfade\);/);
+test('shade in the photo is turfed like the ground beside it, on every quality: no band of bare, teal photo between turf and forest floor', async () => {
+  const { MEADOW, meadow, meadowK } = await import('../src/groundcover.js'), plain = COVER_MAP.split('#else')[1]; assert.match(plain, /diffuseColor\.rgb = mix\(pc, pale \* near, mfade\);/);
   // a shaded meadow as the photo has it: how blue it is after the turf's hue, at brightnesses from the forest floor's to the soil's
+  assert.equal(meadowK(COVER.DARK[1]), MEADOW.K); assert.ok(Math.abs(meadowK(COVER.DARK[0]) - MEADOW.SHADE) < 1e-12); assert.ok(meadow([0.0165, 0.034, 0.036]).every((v, i, a) => i < 2 || v < a[1] * 0.5), 'next to nothing of the blue is left in the darkest');
   for (const lum of [0.03, 0.04, 0.05, 0.06, 0.07]) {
     const teal = [0.55, 1.12, 1.2].map((v) => v * lum), [r, g, b] = meadow(teal); assert.ok(teal[2] > teal[1], 'teal'); assert.ok(g > b * 1.4 && g > r, `turf at ${lum}: ${[r, g, b].map((v) => v.toFixed(3))}`);
     const l = teal[0] * 0.3 + teal[1] * 0.59 + teal[2] * 0.11, e = teal.map((v, i) => v + (l * MEADOW.SOIL.HUE[i] - v) * MEADOW.SOIL.K); assert.ok(e[2] < e[1] && e[0] > e[1] * 0.9, `soil at ${lum}: ${e.map((v) => v.toFixed(3))}`);
