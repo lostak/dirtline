@@ -9,6 +9,7 @@ import { tarTexture } from './roads.js';
 
 const TINTS = ['#b3372e', '#2b5f8f', '#2f3338', '#3d7a4e', '#c98a2b', '#44525e'];
 export const LIFT = {
+  SETTLE: 800,   // ms after the last lift has come that the ropes are put together
   // H: rope over the ground at a tower; low: over the ground in the stations; hang: rope to the lowest part; gap: m between carriers;
   // half: rope to the middle of the line; clear: m kept under the lowest part between towers
   chair: { H: 9, low: 3.6, hang: 3.05, gap: 30, half: 2.7, clear: 2.5, v: 4.5 },
@@ -343,7 +344,7 @@ export class Lifts {
     const P = planLift(l, ground), body = new THREE.Mesh(liftBody(P), this.bodyMat ||= bodyMaterial()), rope = new THREE.Mesh(ropeGeometry(P.loop), this.ropeMat ||= ropeMaterial(this.high));
     body.name = 'lift'; rope.name = 'rope'; rope.renderOrder = 1.5;
     rope.onBeforeRender = (r) => { const t = r.getRenderTarget(); this.high.value = t ? t.height : r.getDrawingBufferSize(this.size ||= new THREE.Vector2()).y; };
-    this.root.add(body, rope); P.meshes = [body, rope]; P.color = new THREE.Color(P.tint); P.long = l.len; P.seed = hash(P.id); P.off = P.seed * P.loop.len / P.n; P.v = LIFT[P.kind].v;
+    this.root.add(body, rope); this.ropeAt = performance.now(); P.meshes = [body, rope]; P.color = new THREE.Color(P.tint); P.long = l.len; P.seed = hash(P.id); P.off = P.seed * P.loop.len / P.n; P.v = LIFT[P.kind].v;
     const c = body.geometry.boundingSphere; P.c = [c.center.x, c.center.z, c.radius];
     this.lines.set(l.id, P); return P;
   }
@@ -416,10 +417,18 @@ export class Lifts {
     for (const g of on) { g.seat = mine && this.me.slot === g.slot ? 1 : 0; for (const h of on) { if (h === g) break; if (h.slot === g.slot && g.slot >= 0) g.seat++; } }
     return on;
   }
+  // all the ropes in one draw, once no more lifts are coming: a park has two dozen, each a few hundred corners
+  bundle(now = performance.now()) {
+    if (!this.ropeAt || now - this.ropeAt < LIFT.SETTLE) return; this.ropeAt = 0; const all = [...this.lines.values()]; if (all.length < 2) return;
+    if (this.ropes) { this.root.remove(this.ropes); this.ropes.geometry.dispose(); }
+    const G = all.map((P) => P.meshes[1].geometry), g = new THREE.BufferGeometry(), idx = []; let n = 0; for (const a of G) { for (const i of a.index.array) idx.push(i + n); n += a.attributes.position.count; }
+    for (const k of ['position', 'dir', 'side']) { const size = G[0].attributes[k].itemSize, out = new Float32Array(n * size); let o = 0; for (const a of G) { out.set(a.attributes[k].array, o); o += a.attributes[k].array.length; } g.setAttribute(k, new THREE.BufferAttribute(out, size)); }
+    g.setIndex(idx); g.computeBoundingSphere(); const m = this.ropes = new THREE.Mesh(g, this.ropeMat); m.name = 'rope'; m.renderOrder = 1.5; m.onBeforeRender = all[0].meshes[1].onBeforeRender; this.root.add(m); for (const P of all) P.meshes[1].visible = false;
+  }
   leave() { if (this.me) this.me.P.v = LIFT[this.me.P.kind].v; this.me = null; }
   // moves everything on by dt; (x, z): where you are
   update(dt, x, z) {
-    for (const s of this.sets.values()) s.n = 0;
+    this.bundle(); for (const s of this.sets.values()) s.n = 0;
     const o = this.o;
     for (const P of this.lines.values()) {
       const mine = this.me && this.me.P === P ? this.me.slot : -1, on = this.seat(P, dt);
@@ -448,6 +457,7 @@ export class Lifts {
   }
   clear() {
     for (const P of this.lines.values()) for (const m of P.meshes) { this.root.remove(m); m.geometry.dispose(); }
+    if (this.ropes) { this.root.remove(this.ropes); this.ropes.geometry.dispose(); this.ropes = null; } this.ropeAt = 0;
     this.lines.clear(); this.guests.clear(); this.me = null; for (const s of this.sets.values()) { s.n = 0; s.im.count = 0; }
   }
   dispose() { this.clear(); for (const s of this.sets.values()) { this.root.remove(s.im); s.im.dispose(); s.geo.dispose(); } this.sets.clear(); for (const m of ['ropeMat', 'bodyMat', 'farMat', 'nearMat']) if (this[m]) this[m].dispose(); }
