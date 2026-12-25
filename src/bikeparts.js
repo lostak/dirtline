@@ -1,5 +1,5 @@
-// The bike's shapes: a full-suspension trail bike with moulded tubes that swell and taper into each other, instead of
-// plain cylinders. Everything rigid within a moving part (frame, front end, fork lowers, rear triangle, each wheel,
+// The bikes' shapes (src/bikes.js says how they ride): a full-suspension trail bike with moulded tubes that swell and taper into
+// each other, a downhill bike with a crown above and below the head tube and a number plate, and a dirt jumper with no shock at all. Everything rigid within a moving part (frame, front end, fork lowers, rear triangle, each wheel,
 // cranks) is merged per material, built once and shared by every rider; model.js gives it colours and poses it.
 // Metres; forward is -z, the drivetrain is on +x. Shapes are placed on the bike at rest and shifted to the origin their
 // part turns about.
@@ -9,6 +9,8 @@ const V = (x, y, z) => new THREE.Vector3(x, y, z);
 export const HB0 = V(0, 0.8, -0.47), PIVOT = V(0, 0.36, 0.12), BB = V(0, 0.33, 0.1), HUB = { rear: V(0, 0.37, 0.59), front: V(0, 0.37, -0.59) };
 export const STAY = { x: 0.066, top: V(0, 0.62, 0.3) };        // the seat stays: posed between the rocker and the rear hub
 export const TYRE = { R: 0.335, r: 0.043, KNOB: 0.008 };       // to the knobs' tops: R + r + KNOB
+// the same height for every bike: fatter and knobblier for downhill, nearly bald on a dirt jumper
+export const TYRES = { trail: TYRE, dh: { R: 0.331, r: 0.0465, KNOB: 0.0085 }, jump: { R: 0.341, r: 0.0415, KNOB: 0.0035 } };
 export const CHAIN_X = 0.08;
 
 // A few big buffers instead of many small ones (fewer draw calls)
@@ -38,20 +40,21 @@ export function mergeGeometries(gs) {
 }
 
 // Black parts, bare metal and rubber share one material: their colour is in the vertices
-export const PAINT = { black: '#16181d', alloy: '#8b939d', tyre: '#262628' };
-function painted(g, name) {
-  const c = new THREE.Color(PAINT[name]), n = g.attributes.position.count, a = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) a.set([c.r, c.g, c.b], i * 3);
-  g.setAttribute('color', new THREE.BufferAttribute(a, 3)); g.setAttribute('tread', new THREE.BufferAttribute(name === 'tyre' ? treadOf(g) : new Float32Array(n), 1)); return g;
+export const PAINT = { black: '#16181d', alloy: '#8b939d', tyre: '#262628', gum: '#94683c', plate: '#eceae2' };
+function painted(g, name, T = TYRE) {
+  const c = new THREE.Color(PAINT[name]), wall = new THREE.Color(PAINT.gum), n = g.attributes.position.count, a = new Float32Array(n * 3), P = g.attributes.position;
+  // (a dirt jumper's tyres have tan side walls)
+  for (let i = 0; i < n; i++) { const q = name === 'tyre' && T === TYRES.jump && Math.hypot(P.getY(i), P.getZ(i)) < T.R + T.r * 0.45 ? wall : c; a.set([q.r, q.g, q.b], i * 3); }
+  g.setAttribute('color', new THREE.BufferAttribute(a, 3)); g.setAttribute('tread', new THREE.BufferAttribute(name === 'tyre' ? treadOf(g, T) : new Float32Array(n), 1)); return g;
 }
 // how well dirt holds on to a tyre there, 0 .. 1: packed between the knobs, worn off their tops, less down the sides (src/grime.js)
-function treadOf(g) {
-  const p = g.attributes.position, a = new Float32Array(p.count); for (let i = 0; i < a.length; i++) { const out = Math.hypot(p.getY(i), p.getZ(i)) - TYRE.R, x = p.getX(i), lift = Math.hypot(out, x) - TYRE.r, v = Math.abs(Math.atan2(x, out)); a[i] = lift > TYRE.KNOB / 2 ? 0.3 : v < 1.25 ? 1 : 0.3; } return a;
+function treadOf(g, T) {
+  const p = g.attributes.position, a = new Float32Array(p.count); for (let i = 0; i < a.length; i++) { const out = Math.hypot(p.getY(i), p.getZ(i)) - T.R, x = p.getX(i), lift = Math.hypot(out, x) - T.r, v = Math.abs(Math.atan2(x, out)); a[i] = lift > T.KNOB / 2 ? 0.3 : v < 1.25 ? 1 : 0.3; } return a;
 }
 // { black: [...], alloy: [...], frame: [...] } -> { parts, frame }: one shape a material
-function byMaterial(set) {
+function byMaterial(set, T) {
   const out = {}, parts = [];
-  for (const [k, gs] of Object.entries(set)) { const g = mergeGeometries(gs); if (PAINT[k]) parts.push(painted(g, k)); else out[k] = g; }
+  for (const [k, gs] of Object.entries(set)) { const g = mergeGeometries(gs); if (PAINT[k]) parts.push(painted(g, k, T)); else out[k] = g; }
   if (parts.length) out.parts = mergeGeometries(parts);
   return out;
 }
@@ -99,13 +102,13 @@ function plate(x, r0, r1, t, seg, teeth = 0, inner = true) {
 }
 
 // tyre: a round casing with separate knobs, pairs down the middle and a block on each shoulder, a half step apart
-function tyre() {
-  const casing = new THREE.TorusGeometry(TYRE.R, TYRE.r, 8, 36).rotateY(Math.PI / 2), N = 38, pos = [], idx = [];
+function tyre(T) {
+  const casing = new THREE.TorusGeometry(T.R, T.r, 8, 36).rotateY(Math.PI / 2), N = 38, pos = [], idx = [];
   const knob = (a, v, wide, long) => {   // a: round the wheel, v: across the tread from its middle
     const c = [];
-    for (const [lift, k] of [[-0.004, 1.15], [TYRE.KNOB, 0.85]]) for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
-      const A = a + i * long * k / (2 * TYRE.R), W = v + j * wide * k / (2 * TYRE.r), R = TYRE.R + Math.cos(W) * (TYRE.r + lift);
-      c.push([Math.sin(W) * (TYRE.r + lift), Math.cos(A) * R, Math.sin(A) * R]);
+    for (const [lift, k] of [[-0.004, 1.15], [T.KNOB, 0.85]]) for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      const A = a + i * long * k / (2 * T.R), W = v + j * wide * k / (2 * T.r), R = T.R + Math.cos(W) * (T.r + lift);
+      c.push([Math.sin(W) * (T.r + lift), Math.cos(A) * R, Math.sin(A) * R]);
     }
     for (const f of [[4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]]) { const p = pos.length / 3; for (const q of f) pos.push(...c[q]); idx.push(p, p + 1, p + 2, p, p + 2, p + 3); }
   };
@@ -114,7 +117,7 @@ function tyre() {
   return mergeGeometries([casing, g]);
 }
 // spokes, rim, hub, disc (and the gears at the back), about the wheel's own centre
-function wheel(back) {
+function wheel(back, kind) {
   const spokes = [];
   for (let i = 0; i < 28; i++) { const q = i * Math.PI / 14, h = q + (i % 4 < 2 ? 0.9 : -0.9), s = i % 2 ? 1 : -1; spokes.push(rod(V(0.03 * s, Math.cos(h) * 0.026, Math.sin(h) * 0.026), V(0.004 * s, Math.cos(q) * 0.29, Math.sin(q) * 0.29), 0.0022, { n: 3 })); }
   const rim = new THREE.LatheGeometry([[0.283, -0.004], [0.291, -0.016], [0.306, -0.0165], [0.306, 0.0165], [0.291, 0.016], [0.283, 0.004], [0.283, -0.004]].map(([x, y]) => new THREE.Vector2(x, y)), 36).toNonIndexed().rotateZ(Math.PI / 2);
@@ -122,40 +125,56 @@ function wheel(back) {
   const black = [plate(-0.055, 0.028, 0.04, 0.006, 12)];
   for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3, b = a + 0.5; black.push(rod(V(-0.055, Math.cos(a) * 0.035, Math.sin(a) * 0.035), V(-0.055, Math.cos(b) * 0.074, Math.sin(b) * 0.074), 0.0035, { n: 4 })); }
   const alloy = [plate(-0.055, 0.072, 0.095, 0.003, 28), rod(V(-0.064, 0, 0), V(0.064, 0, 0), 0.016), rod(V(-0.04, 0, 0), V(-0.024, 0, 0), 0.03, { n: 12 }), rod(V(0.024, 0, 0), V(0.036, 0, 0), 0.03, { n: 12 })];
-  if (back) for (let k = 0; k < 6; k++) alloy.push(plate(0.044 + k * 0.0062, 0.018, 0.078 - k * 0.0098, 0.0028, 0, 24 - k * 3, !k));
-  return byMaterial({ rim: [rim, ...spokes], alloy, black, tyre: [tyre()] });
+  if (back) for (let k = 0; k < (kind === 'jump' ? 1 : 6); k++) alloy.push(kind === 'jump' ? plate(CHAIN_X, 0.018, 0.042, 0.004, 0, 13) : plate(0.044 + k * 0.0062, 0.018, 0.078 - k * 0.0098, 0.0028, 0, 24 - k * 3, !k));
+  return byMaterial({ rim: [rim, ...spokes], alloy, black, tyre: [tyre(TYRES[kind])] }, TYRES[kind]);
 }
 
-function build() {
+function build(kind = 'trail') {
+  const dh = kind === 'dh', jump = kind === 'jump', k = dh ? 1.16 : 1;
   const P = { bike: {}, front: {}, lowers: {}, rear: {} };
   const put = (part, mat, ...gs) => (P[part][mat] ||= []).push(...gs);
   // ---- frame: a boxy down tube that fills out into the bottom bracket, a slim top tube dropping to the seat tube
-  put('bike', 'frame',
-    loft([[V(0, 0.335, 0.085), 0.044, 0.04], [V(0, 0.42, -0.02), 0.036, 0.036], [V(0, 0.63, -0.232), 0.03, 0.029], [V(0, 0.8, -0.412), 0.028, 0.036], [V(0, 0.846, -0.458), 0.025, 0.04]], { n: 12, box: 0.72 }),
-    loft([[V(0, 0.7, 0.2), 0.017, 0.017], [V(0, 0.745, 0.06), 0.021, 0.016], [V(0, 0.83, -0.2), 0.023, 0.019], [V(0, 0.905, -0.39), 0.024, 0.029], [V(0, 0.92, -0.44), 0.022, 0.034]], { n: 12, box: 0.78 }),
-    loft([[V(0, 0.34, 0.1), 0.034, 0.036], [V(0, 0.45, 0.13), 0.023, 0.026], [V(0, 0.6, 0.175), 0.02, 0.022], [V(0, 0.735, 0.218), 0.0195, 0.0195]], { n: 12 }),
-    loft([[V(0, 0.625, 0.17), 0.009, 0.013], [V(0, 0.69, 0.12), 0.009, 0.011], [V(0, 0.738, 0.045), 0.01, 0.014]], { n: 8 }),
-    loft([[V(0, 0.79, -0.4725), 0.033, 0.033], [V(0, 0.83, -0.4625), 0.03, 0.031], [V(0, 0.9, -0.445), 0.026, 0.027], [V(0, 0.955, -0.4313), 0.029, 0.029]], { n: 14 }),
-    rod(V(-0.046, 0.33, 0.1), V(0.046, 0.33, 0.1), 0.031, { n: 14 }));
-  put('bike', 'black',
-    rod(V(0, 0.779, -0.4753), V(0, 0.791, -0.4723), 0.036, { n: 14 }), rod(V(0, 0.954, -0.4315), V(0, 0.964, -0.429), 0.031, { n: 14, r2: 0.024 }),   // headset cups
-    loft([[V(0, 0.352, 0.02), 0.03, 0.012], [V(0, 0.41, -0.056), 0.03, 0.01], [V(0, 0.5, -0.157), 0.024, 0.008]], { n: 8, box: 0.75 }),            // rock guard under the down tube
-    // shock: from the rocker down to the down tube, ahead of the seat tube
-    rod(V(0, 0.6, 0.082), V(0, 0.545, 0.052), 0.013), rod(V(0, 0.55, 0.055), V(0, 0.463, 0.007), 0.0185, { n: 10 }), loft([[V(0, 0.52, 0.076), 0.011, 0.011], [V(0, 0.45, 0.038), 0.011, 0.011]], { n: 8 }),
-    loft([[V(0, 0.415, 0.0), 0.014, 0.03], [V(0, 0.466, 0.008), 0.014, 0.012]], { n: 6 }));
-  put('bike', 'alloy',
-    rod(V(0, 0.722, 0.214), V(0, 0.742, 0.2205), 0.0235, { n: 12 }), rod(V(0, 0.74, 0.2195), V(0, 0.795, 0.237), 0.0145),                       // seat clamp, dropper post
-    ...[1, -1].map((s) => loft([[V(0.026 * s, 0.603, 0.08), 0.004, 0.012], [V(0.031 * s, 0.606, 0.18), 0.005, 0.019], [V((STAY.x - 0.012) * s, 0.62, 0.3), 0.005, 0.011]], { n: 8, box: 0.7 })),   // rocker link
-    rod(V(-0.034, 0.603, 0.08), V(0.034, 0.603, 0.08), 0.007), rod(V(-0.038, 0.606, 0.18), V(0.038, 0.606, 0.18), 0.009), rod(V(-STAY.x - 0.006, 0.62, 0.3), V(-STAY.x + 0.016, 0.62, 0.3), 0.008), rod(V(STAY.x - 0.016, 0.62, 0.3), V(STAY.x + 0.006, 0.62, 0.3), 0.008));
-  { // the shock's coil
-    const a = V(0, 0.592, 0.078), d = V(0, -0.122, -0.0668), n = V(0, -0.48, 0.877), pts = [];
-    for (let i = 0; i <= 60; i++) { const q = i / 60 * Math.PI * 12, p = a.clone().addScaledVector(d, i / 60); p.x += Math.cos(q) * 0.028; p.addScaledVector(n, Math.sin(q) * 0.028); pts.push(p); }
-    put('bike', 'rim', new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 54, 0.005, 3));
+  if (jump) {
+    // ---- a dirt jumper's frame: slim round tubes, the top one falling away to a low seat, stays from there to the hub and nothing that moves
+    put('bike', 'frame',
+      loft([[V(0, 0.335, 0.085), 0.027, 0.026], [V(0, 0.5, -0.1), 0.0225, 0.0225], [V(0, 0.72, -0.335), 0.0215, 0.022], [V(0, 0.838, -0.455), 0.022, 0.03]], { n: 12 }),
+      loft([[V(0, 0.655, 0.195), 0.0165, 0.0165], [V(0, 0.735, -0.02), 0.0185, 0.0175], [V(0, 0.85, -0.28), 0.0185, 0.018], [V(0, 0.92, -0.44), 0.019, 0.024]], { n: 12 }),
+      loft([[V(0, 0.34, 0.1), 0.024, 0.024], [V(0, 0.5, 0.147), 0.0185, 0.0185], [V(0, 0.695, 0.206), 0.018, 0.018]], { n: 12 }),
+      loft([[V(0, 0.77, -0.375), 0.006, 0.02], [V(0, 0.81, -0.36), 0.006, 0.026], [V(0, 0.865, -0.33), 0.006, 0.02]], { n: 6 }),
+      loft([[V(0, 0.79, -0.4725), 0.031, 0.031], [V(0, 0.87, -0.4525), 0.0245, 0.0255], [V(0, 0.955, -0.4313), 0.028, 0.028]], { n: 14 }), rod(V(-0.046, 0.33, 0.1), V(0.046, 0.33, 0.1), 0.028, { n: 14 }),
+      ...[1, -1].map((s) => loft([[V(0.012 * s, 0.655, 0.2), 0.009, 0.011], [V(0.05 * s, 0.6, 0.27), 0.0085, 0.0095], [V(0.066 * s, 0.5, 0.41), 0.0075, 0.009], [V(0.07 * s, 0.385, 0.585), 0.007, 0.014]], { n: 8, steps: 2 })));
+    put('bike', 'black',
+      rod(V(0, 0.779, -0.4753), V(0, 0.791, -0.4723), 0.036, { n: 14 }), rod(V(0, 0.954, -0.4315), V(0, 0.964, -0.429), 0.031, { n: 14, r2: 0.024 }));   // headset cups
+    put('bike', 'alloy', rod(V(0, 0.682, 0.202), V(0, 0.702, 0.208), 0.0225, { n: 12 }), rod(V(0, 0.7, 0.2075), V(0, 0.795, 0.237), 0.0135));   // seat clamp, post
+  } else {
+    put('bike', 'frame',
+      loft([[V(0, 0.335, 0.085), 0.044 * k, 0.04 * k], [V(0, 0.42, -0.02), 0.036 * k, 0.036 * k], [V(0, 0.63, -0.232), 0.03 * k, 0.029 * k], [V(0, 0.8, -0.412), 0.028, 0.036], [V(0, 0.846, -0.458), 0.025, 0.04]], { n: 12, box: 0.72 }),
+      loft([[V(0, 0.7, 0.2), 0.017, 0.017], [V(0, 0.745, 0.06), 0.021, 0.016], [V(0, 0.83, -0.2), 0.023, 0.019], [V(0, 0.905, -0.39), 0.024, 0.029], [V(0, 0.92, -0.44), 0.022, 0.034]], { n: 12, box: 0.78 }),
+      loft([[V(0, 0.34, 0.1), 0.034, 0.036], [V(0, 0.45, 0.13), 0.023, 0.026], [V(0, 0.6, 0.175), 0.02, 0.022], [V(0, 0.735, 0.218), 0.0195, 0.0195]], { n: 12 }),
+      loft([[V(0, 0.625, 0.17), 0.009, 0.013], [V(0, 0.69, 0.12), 0.009, 0.011], [V(0, 0.738, 0.045), 0.01, 0.014]], { n: 8 }),
+      loft([[V(0, 0.79, -0.4725), 0.033, 0.033], [V(0, 0.83, -0.4625), 0.03, 0.031], [V(0, 0.9, -0.445), 0.026, 0.027], [V(0, 0.955, -0.4313), 0.029, 0.029]], { n: 14 }),
+      rod(V(-0.046, 0.33, 0.1), V(0.046, 0.33, 0.1), 0.031, { n: 14 }));
+    put('bike', 'black',
+      rod(V(0, 0.779, -0.4753), V(0, 0.791, -0.4723), 0.036, { n: 14 }), rod(V(0, 0.954, -0.4315), V(0, 0.964, -0.429), 0.031, { n: 14, r2: 0.024 }),   // headset cups
+      loft([[V(0, 0.352, 0.02), 0.03, 0.012], [V(0, 0.41, -0.056), 0.03, 0.01], [V(0, 0.5, -0.157), 0.024, 0.008]], { n: 8, box: 0.75 }),            // rock guard under the down tube
+      // shock: from the rocker down to the down tube, ahead of the seat tube
+      rod(V(0, 0.6, 0.082), V(0, 0.545, 0.052), 0.013), rod(V(0, 0.55, 0.055), V(0, 0.463, 0.007), 0.0185, { n: 10 }), loft([[V(0, 0.52, 0.076), 0.011, 0.011], [V(0, 0.45, 0.038), 0.011, 0.011]], { n: 8 }),
+      loft([[V(0, 0.415, 0.0), 0.014, 0.03], [V(0, 0.466, 0.008), 0.014, 0.012]], { n: 6 }));
+    put('bike', 'alloy',
+      rod(V(0, 0.722, 0.214), V(0, 0.742, 0.2205), 0.0235, { n: 12 }), rod(V(0, 0.74, 0.2195), V(0, 0.795, 0.237), 0.0145),                       // seat clamp, dropper post
+      ...[1, -1].map((s) => loft([[V(0.026 * s, 0.603, 0.08), 0.004, 0.012], [V(0.031 * s, 0.606, 0.18), 0.005, 0.019], [V((STAY.x - 0.012) * s, 0.62, 0.3), 0.005, 0.011]], { n: 8, box: 0.7 })),   // rocker link
+      rod(V(-0.034, 0.603, 0.08), V(0.034, 0.603, 0.08), 0.007), rod(V(-0.038, 0.606, 0.18), V(0.038, 0.606, 0.18), 0.009), rod(V(-STAY.x - 0.006, 0.62, 0.3), V(-STAY.x + 0.016, 0.62, 0.3), 0.008), rod(V(STAY.x - 0.016, 0.62, 0.3), V(STAY.x + 0.006, 0.62, 0.3), 0.008));
+    { // the shock's coil
+      const R = dh ? 0.034 : 0.028, a = V(0, 0.592, 0.078), d = V(0, -0.122, -0.0668), n = V(0, -0.48, 0.877), pts = [];
+      for (let i = 0; i <= 60; i++) { const q = i / 60 * Math.PI * 12, p = a.clone().addScaledVector(d, i / 60); p.x += Math.cos(q) * R; p.addScaledVector(n, Math.sin(q) * R); pts.push(p); }
+      put('bike', 'rim', new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 54, dh ? 0.0068 : 0.005, 3));
+    }
   }
   { // saddle: a broad tail, a slim nose dipping at the tip, on two rails
     const g = new THREE.CapsuleGeometry(0.03, 0.2, 5, 12).rotateX(Math.PI / 2), S = g.attributes.position;
     for (let i = 0; i < S.count; i++) { const k = Math.min(1, Math.max(0, (S.getZ(i) + 0.02) / 0.13)); S.setXYZ(i, S.getX(i) * (0.8 + 1.7 * k * k * (3 - 2 * k)), Math.max(-0.02, S.getY(i)) * 0.8 + 0.01 * k - 0.012 * Math.max(0, -S.getZ(i) * 9 - 0.4) + 0.012, S.getZ(i)); }
     g.computeVertexNormals(); for (let i = 0, N = g.attributes.normal; i < N.count; i++) if (!N.getX(i) && !N.getY(i) && !N.getZ(i)) N.setY(i, -1);   // the flat underside
+    if (jump) g.scale(0.86, 1, 0.8).rotateX(0.3);   // small, and nose up out of the way
     put('bike', 'black', g.translate(0, 0.8, 0.25));
     for (const s of [1, -1]) put('bike', 'alloy', loft([[V(0.012 * s, 0.802, 0.15), 0.0035, 0.0035], [V(0.021 * s, 0.794, 0.21), 0.0035, 0.0035], [V(0.021 * s, 0.794, 0.27), 0.0035, 0.0035], [V(0.026 * s, 0.808, 0.33), 0.0035, 0.0035]], { n: 5, steps: 2 }));
   }
@@ -172,10 +191,19 @@ function build() {
     put('front', 'alloy', loft([[V(0.25 * s, 1.02, -0.49), 0.006, 0.004], [V(0.29 * s, 1.01, -0.511), 0.007, 0.0035], [V(0.345 * s, 1.006, -0.513), 0.006, 0.0035]], { across: V(0, 1, 0), n: 6, steps: 2 }));       // lever
     put('front', 'black', loft([[V(0.2 * s, 1.034, -0.478), 0.0026, 0.0026], [V(0.12 * s, 1.025, -0.52), 0.0026, 0.0026], [V(0.04 * s, 0.95, -0.525), 0.0026, 0.0026], [V(0.036 * s, 0.85, -0.485), 0.0026, 0.0026]], { across: V(0, 1, 0.3).normalize(), n: 5 }));   // hose
   }
+  if (dh) {
+    // the second crown, above the head tube, with the legs running up through it; a number plate in front of the bars
+    put('front', 'black', loft([[V(-0.088, 0.968, -0.424), 0.021, 0.013], [V(-0.045, 0.975, -0.43), 0.018, 0.013], [V(0, 0.977, -0.43), 0.027, 0.013], [V(0.045, 0.975, -0.43), 0.018, 0.013], [V(0.088, 0.968, -0.424), 0.021, 0.013]], { across: V(0, 0, 1), n: 10, steps: 2, box: 0.8 }));
+    for (const s of [1, -1]) put('front', 'alloy', rod(V(0.065 * s, 0.775, -0.4775), V(0.065 * s, 0.992, -0.417), 0.0185, { n: 12 }));
+    const board = (w, h, d, y, z) => box(w, h, d, V(0, y, z), -0.27);
+    put('front', 'plate', board(0.19, 0.15, 0.004, 0.945, -0.532), board(0.15, 0.022, 0.004, 0.862, -0.508)); put('front', 'frame', board(0.19, 0.034, 0.003, 1.0005, -0.5505), board(0.15, 0.007, 0.003, 0.86, -0.5105));
+    for (const s of [1, -1]) put('front', 'black', rod(V(0.075 * s, 1.0, -0.541), V(0.07 * s, 1.018, -0.474), 0.0035, { n: 5 }));
+  }
   // ---- fork lowers: tapered legs with a brace that arches over the tyre
   for (const s of [1, -1]) put('lowers', 'black',
-    loft([[V(0.065 * s, 0.61, -0.524), 0.0245, 0.0245], [V(0.065 * s, 0.56, -0.538), 0.026, 0.027], [V(0.067 * s, 0.44, -0.5715), 0.02, 0.022], [V(0.067 * s, 0.37, -0.59), 0.016, 0.022], [V(0.067 * s, 0.35, -0.595), 0.012, 0.014]], { n: 12, steps: 2 }));
+    loft([...(jump ? [[V(0.065 * s, 0.68, -0.504), 0.0235, 0.0235]] : [[V(0.065 * s, 0.61, -0.524), 0.0245 * k, 0.0245 * k]]), [V(0.065 * s, 0.56, -0.538), 0.026 * k, 0.027 * k], [V(0.067 * s, 0.44, -0.5715), 0.02 * k, 0.022 * k], [V(0.067 * s, 0.37, -0.59), 0.016, 0.022], [V(0.067 * s, 0.35, -0.595), 0.012, 0.014]], { n: 12, steps: 2 }));
   put('lowers', 'black', loft([[V(-0.066, 0.6, -0.54), 0.02, 0.011], [V(-0.069, 0.68, -0.553), 0.016, 0.009], [V(-0.045, 0.757, -0.55), 0.015, 0.009], [V(0, 0.778, -0.548), 0.017, 0.009], [V(0.045, 0.757, -0.55), 0.015, 0.009], [V(0.069, 0.68, -0.553), 0.016, 0.009], [V(0.066, 0.6, -0.54), 0.02, 0.011]], { across: V(0, 0, 1), n: 8 }));
+  if (dh) put('lowers', 'black', loft([[V(0, 0.71, -0.36), 0.03, 0.003], [V(0, 0.775, -0.47), 0.036, 0.003], [V(0, 0.79, -0.56), 0.038, 0.003], [V(0, 0.77, -0.68), 0.034, 0.003], [V(0, 0.735, -0.75), 0.02, 0.003]], { n: 8 }));   // mudguard
   put('lowers', 'black', box(0.028, 0.06, 0.036, V(-0.066, 0.455, -0.535), 0.25));
   put('lowers', 'alloy', rod(V(-0.082, 0.37, -0.59), V(0.082, 0.37, -0.59), 0.009));
   // ---- rear triangle: chain stays spread round the tyre, dropouts, brake, derailleur, chain
@@ -183,10 +211,10 @@ function build() {
   put('rear', 'frame', rod(V(-0.047, 0.36, 0.12), V(0.047, 0.36, 0.12), 0.02, { n: 12 }));
   put('rear', 'alloy', rod(V(-0.053, 0.36, 0.12), V(0.053, 0.36, 0.12), 0.011), rod(V(-0.082, 0.37, 0.59), V(0.084, 0.37, 0.59), 0.008));
   put('rear', 'black', box(0.028, 0.034, 0.06, V(-0.066, 0.44, 0.545), -0.6));
-  put('rear', 'black', loft([[V(0.084, 0.36, 0.615), 0.008, 0.016], [V(0.088, 0.318, 0.635), 0.01, 0.015]], { n: 6 }), loft([[V(CHAIN_X, 0.318, 0.63), 0.007, 0.012], [V(CHAIN_X, 0.225, 0.605), 0.007, 0.012]], { n: 6, box: 0.7 }),
+  if (!jump) put('rear', 'black', loft([[V(0.084, 0.36, 0.615), 0.008, 0.016], [V(0.088, 0.318, 0.635), 0.01, 0.015]], { n: 6 }), loft([[V(CHAIN_X, 0.318, 0.63), 0.007, 0.012], [V(CHAIN_X, 0.225, 0.605), 0.007, 0.012]], { n: 6, box: 0.7 }),
     ...[[0.312, 0.627], [0.232, 0.607]].map(([y, z]) => plate(CHAIN_X, 0.003, 0.02, 0.008, 0, 11).translate(0, y, z)));
   const run = (pts) => loft(pts.map(([y, z]) => [V(CHAIN_X, y, z), 0.0035, 0.0048]), { n: 4, steps: 1, box: 0.7 });
-  put('rear', 'black', run([[0.418, 0.1], [0.424, 0.59]]), run([[0.243, 0.1], [0.214, 0.6]]));
+  if (jump) put('rear', 'black', run([[0.418, 0.1], [0.411, 0.59]]), run([[0.243, 0.1], [0.329, 0.59]])); else put('rear', 'black', run([[0.418, 0.1], [0.424, 0.59]]), run([[0.243, 0.1], [0.214, 0.6]]));
   // ---- cranks: a toothed ring on a four-arm spider (the arms are posed)
   const crank = byMaterial({ alloy: [plate(CHAIN_X, 0.072, 0.09, 0.0035, 0, 32), rod(V(-0.082, 0, 0), V(0.09, 0, 0), 0.0145, { n: 10 })],
     black: [0, 1, 2, 3].map((i) => { const a = i * Math.PI / 2 + 0.4; return loft([[V(CHAIN_X, 0, 0), 0.0035, 0.014], [V(CHAIN_X, Math.cos(a) * 0.076, Math.sin(a) * 0.076), 0.0025, 0.0055]], { n: 6 }); }) });
@@ -202,14 +230,13 @@ function build() {
     for (const z of [-0.044, 0.044]) gs.push(box(0.1, 0.016, 0.014, V(0, 0, z))); for (const x of [-0.044, 0, 0.044]) gs.push(box(0.013, 0.012, 0.09, V(x, 0, 0)));
     for (const x of [-0.042, -0.014, 0.014, 0.042]) for (const z of [-0.045, 0.045]) gs.push(box(0.004, 0.028, 0.004, V(x, 0, z)));
     out.pedal = painted(mergeGeometries(gs), 'black'); }
-  out.crank = crank; out.wheels = [wheel(true), wheel(false)];
+  out.crank = crank; out.wheels = [wheel(true, kind), wheel(false, kind)]; out.stays = !jump;   // (a dirt jumper's are part of its frame)
   return out;
 }
 
-let parts = null, all = null;
-export const bikeParts = () => parts || (parts = build());
-export function isBikeGeo(g) {
-  if (!parts) return false;
-  if (!all) { all = new Set(); const walk = (o) => (o.isBufferGeometry ? all.add(o) : Object.values(o).forEach(walk)); walk(parts); }
-  return all.has(g);
+const parts = {}, all = new Set();
+export function bikeParts(kind = 'trail') {
+  if (parts[kind]) return parts[kind];
+  const walk = (o) => { if (o.isBufferGeometry) all.add(o); else if (typeof o === 'object') Object.values(o).forEach(walk); }; walk(parts[kind] = build(kind)); return parts[kind];
 }
+export const isBikeGeo = (g) => all.has(g);

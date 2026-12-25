@@ -18,7 +18,7 @@ import { landing } from './hop.js';
 import { World, QUALITY, areaSteps, warmGround } from './world.js';
 import { rideSpeed, hang, HANG, LookRound } from './lifts.js';
 import { areaQuery, parseArea, DIFF, stretchesNear, alongAt } from './trails.js';
-import { WHEEL_R, newBike, step, placeBike, forwardOf, TUNING, SUSP, blendPose, drawYaw, drawPitch, WEATHER } from './bike.js';
+import { WHEEL_R, newBike, step, placeBike, forwardOf, TUNING, sagOf, blendPose, drawYaw, drawPitch, WEATHER } from './bike.js';
 import { MANUAL } from './manual.js';
 import { buildRider, disposeRider, warmRider, setFirstPerson, poseRider, jointsOf, poseFallen, setRiderLights } from './model.js';
 import { Fall, trackAt, heart } from './fall.js';
@@ -76,6 +76,7 @@ import { Headlamp } from './night.js';
 import { PeakLabels, labelReach } from './peaks.js';
 import { Together } from './together.js';
 import { cleanYou, numbered } from './person.js';
+import { cleanBike, bikeOf } from './bikes.js';
 import { Progress, GEAR, gearItem, starterKit } from './progress.js';
 import { Profile } from './profile.js';
 import { Garage } from './garage.js';
@@ -242,7 +243,7 @@ const COLORS = Object.fromEntries(Object.entries(GEAR).map(([k, list]) => [k, Ob
 // rider progress: achievements, levels, gear. Gear you haven't unlocked (old settings) falls back to the default.
 const progress = new Progress();
 for (const kind of Object.keys(GEAR)) if (!progress.has(kind, settings[kind])) settings[kind] = GEAR[kind][0].id;
-const lookOf = (o) => ({ frameColor: gearItem('frame', o.frame).color, frameMetal: !!gearItem('frame', o.frame).metal, jersey: gearItem('jersey', o.jersey).color, helmet: gearItem('helmet', o.helmet).color, helmetMetal: !!gearItem('helmet', o.helmet).metal, rims: gearItem('rims', o.rims).color, you: o.you });
+const lookOf = (o) => ({ frameColor: gearItem('frame', o.frame).color, frameMetal: !!gearItem('frame', o.frame).metal, jersey: gearItem('jersey', o.jersey).color, helmet: gearItem('helmet', o.helmet).color, helmetMetal: !!gearItem('helmet', o.helmet).metal, rims: gearItem('rims', o.rims).color, you: o.you, bike: cleanBike(o.bike) });
 
 // ---------- input ----------
 const keys = new Set();
@@ -622,7 +623,7 @@ async function startRide(p) {
   if (osm) applyOsm();
   else osmP.then(() => { if (osm) applyOsm(); else { toast('Trail map servers are busy. Retrying in the background, ride on.', 5000); retry(0); } });
   // the rider
-  if (!bike) bike = newBike(0, 0, 0);
+  if (!bike) bike = newBike(0, 0, 0, 0, cleanBike(settings.bike));
   if (!rider) { rider = buildRider({ ...lookOf(settings), grime }); S.scene.add(rider); castShade.warm(rider); }
   if (!ghostModel) { ghostModel = buildRider({ ghost: true, frameColor: '#9fd0ff', jersey: '#9fd0ff' }); ghostModel.visible = false; S.scene.add(ghostModel); }
   rider.visible = true;
@@ -1833,7 +1834,7 @@ function riderFrame(dt, now, still = false) {
   rider.rotation.order = 'YXZ';
   if (!bike.crashed) tumble = null; else if (!still) stepTumble(dt);
   rider.rotation.set(bike.pitch, bike.yaw, -bike.lean);
-  ride.legs ||= new Legs(); if (!still) ride.crank = ride.legs.step(dt, { pedal: inp.pedal > 0, speed: bike.speed, sprint: inp.sprint, lean: bike.lean, grounded: bike.grounded, crashed: bike.crashed > 0 });
+  ride.legs ||= new Legs(); if (!still) ride.crank = ride.legs.step(dt, { pedal: inp.pedal > 0, speed: bike.speed, sprint: inp.sprint, lean: bike.lean, grounded: bike.grounded, crashed: bike.crashed > 0, top: bikeOf(bike.kind).top });
   if (!still) riderPose(bike, dt); if (!still) airborne.step(dt, !bike.grounded && !bike.crashed, drawPitch(bike), bike.lean);
   ride.foot ||= new FootDown(); if (ride.lift) ride.foot = new FootDown(); else if (!still) ride.foot.step(dt, { speed: bike.speed, pedal: inp.pedal > 0, grounded: bike.grounded, crashed: bike.crashed > 0 }, { x: bike.p.x, y: rider.position.y, z: bike.p.z, yaw: bike.yaw }, (x, z) => world.top(x, z));
   if (!still) together.hands(dt, bike, field.on ? null : passer);
@@ -1875,7 +1876,7 @@ function thuds(fall, near) { for (const k of fall.heard()) { dust.emit(k.x, k.y,
 // pumping, standing to sprint and looking into the turn (also recorded for replays)
 const pose = { suspF: 0, suspR: 0, steerAngle: 0, stance: 0.4, look: 0, stand: 0, absorb: 0, absorbV: 0 };
 function riderPose(b, dt) {
-  pose.suspF = b.suspF - SUSP.travelF * SUSP.sag; pose.suspR = b.suspR - SUSP.travelR * SUSP.sag;
+  const [sagF, sagR] = sagOf(b); pose.suspF = b.suspF - sagF; pose.suspR = b.suspR - sagR;
   const hs = Math.hypot(b.v.x, b.v.z);
   pose.steerAngle = b.grounded && !b.crashed ? b.steer * (0.6 - 0.48 * clamp(hs / 15, 0, 1)) : b.steer * 0.12;
   pose.stance = b.stance;
@@ -1942,10 +1943,11 @@ $('bShare').onclick = async () => {
 };
 
 // ---------- rider progress ----------
+function dress() { if (rider) { const vis = rider.visible; S.scene.remove(rider); disposeRider(rider); rider = buildRider({ ...lookOf(settings), grime }); rider.visible = vis; S.scene.add(rider); } if (bike) bike.kind = cleanBike(settings.bike); }
 function equip(kind, id) {
-  if (kind !== 'you' && !progress.has(kind, id)) return;   // (you: who is under the helmet, src/person.js)
-  settings[kind] = id; saveSettings();
-  if (rider) { const vis = rider.visible; S.scene.remove(rider); disposeRider(rider); rider = buildRider({ ...lookOf(settings), grime }); rider.visible = vis; S.scene.add(rider); }
+  if (kind !== 'you' && kind !== 'bike' && !progress.has(kind, id)) return;   // (you: who is under the helmet, src/person.js; bike: src/bikes.js)
+  if (kind === 'bike' && ride && ride.run && id !== cleanBike(settings.bike)) { ride.run = null; toast('New bike: ride back to the gate for a new run.', 3200); }   // (a run is ridden on one bike)
+  settings[kind] = id; saveSettings(); dress();
   together.rename();
   account.sync(false);
 }
@@ -1953,7 +1955,7 @@ const profile = new Profile({ progress, settings, equip, touch: isTouch, imperia
 profile.onShow = () => sound.chime(true);
 $('bProf').onclick = () => { togglePanel('prof'); if (openPanel === 'prof') profile.render(); };
 // ---------- the 3D garage (src/garage.js) and the rider profile page (src/riderpage.js) ----------
-const kitIds = () => ({ frame: gearItem('frame', settings.frame).id, jersey: gearItem('jersey', settings.jersey).id, helmet: gearItem('helmet', settings.helmet).id, rims: gearItem('rims', settings.rims).id, you: cleanYou(settings.you) });
+const kitIds = () => ({ frame: gearItem('frame', settings.frame).id, jersey: gearItem('jersey', settings.jersey).id, helmet: gearItem('helmet', settings.helmet).id, rims: gearItem('rims', settings.rims).id, you: cleanYou(settings.you), bike: cleanBike(settings.bike) });
 const garage = new Garage($('garage'), {
   progress, coarse: isTouch, look: kitIds, lookOf: (ids) => lookOf(ids), equip: (k, id) => equip(k, id),
   onChange: () => { progress.save(true); account.sync(false); },
@@ -2015,7 +2017,7 @@ $('rpShare').onclick = async () => {
 { const rq = parseRiderParam(location.search); if (rq) setTimeout(() => openRiderPage(rq), 600); }
 profile.badge();
 // accounts (Continue with Google): progress, gear and name follow you to every device
-const account = new Account({ progress, settings, saveSettings, onChange: renderAccount, award: (l) => award(l), onSynced: () => { if (rider) { const vis = rider.visible; S.scene.remove(rider); disposeRider(rider); rider = buildRider({ ...lookOf(settings), grime }); rider.visible = vis; S.scene.add(rider); } together.rename(); profile.badge(); } });
+const account = new Account({ progress, settings, saveSettings, onChange: renderAccount, award: (l) => award(l), onSynced: () => { dress(); together.rename(); profile.badge(); } });
 function renderAccount() {
   const el = $('profAcct'), on = account.google || account.user;
   el.classList.toggle('hide', !on);
@@ -2084,7 +2086,7 @@ const stages = new Stages({
   ride: (route, at) => { if (!ride) return; if (at) together.h.rideRoute(route, at); else { closeReplay(); closeOver(); teleportToRoute(route); } },
 });
 // another rider on the trail when nobody else is there (src/locals.js), where they are now, and what is heard of them
-const kitLook = (k) => ({ jersey: CROWD.KITS[k[0]], frameColor: CROWD.KITS[k[1]], helmet: CROWD.KITS[k[2]], you: numbered(k[0] * 100 + k[1] * 10 + k[2]) }), seenAt = new THREE.Vector3();
+const kitLook = (k) => ({ jersey: CROWD.KITS[k[0]], frameColor: CROWD.KITS[k[1]], helmet: CROWD.KITS[k[2]], you: numbered(k[0] * 100 + k[1] * 10 + k[2]), bike: ['trail', 'dh', 'trail', 'trail', 'jump'][(k[0] * 3 + k[1] + k[2]) % 5] }), seenAt = new THREE.Vector3();
 const locals = new Locals({ scene: S.scene, kits: CROWD.KITS.length, build: (k) => buildRider({ ...kitLook(k), grime: newGrime(0.35 + 0.1 * ((k[0] + k[1]) % 4), WET[0] * 0.6) }), pose: poseRider, drop: (m) => { S.scene.remove(m); disposeRider(m); }, breath, dust: together.h.dust, kick: together.h.kick, mark: together.h.mark, unmark: together.h.unmark });
 // riding as a train, with friends or whoever else is on the trail (src/train.js)
 const train = new Train(); let trainT = 0, trainHit = 0;

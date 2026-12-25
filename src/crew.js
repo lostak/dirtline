@@ -6,6 +6,7 @@ import { MeshTransport, linkTone, linkLabel } from './net/mesh.js';
 import { BIKE, Game, cleanGame } from './bikegame.js';
 import { Jam, cleanJam, canJoinJam } from './jam.js';
 import { cleanYou } from './person.js';
+import { cleanBike } from './bikes.js';
 import { cleanEnduro } from './enduro.js';
 import { LIE } from './runs.js';
 import { SPOT, cleanSpot, spotWords } from './spot.js';
@@ -406,7 +407,7 @@ export class Crew {
   }
   leave() { this.quitBike(); this.tricks.clear(); this.leaveRoom(); this.cell = null; this.group = null; }
   // who we are, for a rider whose presence list hasn't got us (see 'who')
-  card() { const m = this.me; return { name: m.name, frame: m.frame, jersey: m.jersey, helmet: m.helmet, rims: m.rims, you: m.you }; }
+  card() { const m = this.me; return { name: m.name, frame: m.frame, jersey: m.jersey, helmet: m.helmet, rims: m.rims, you: m.you, bike: m.bike }; }
   ask(id) {
     const now = this.clock();
     if (this.asked.get(id) > now) return;
@@ -440,7 +441,7 @@ export class Crew {
     for (const p of list) {
       if (!p || !p.id) continue;
       const cur = this.peers.get(p.id);
-      const look = { frame: String(p.frame || ''), jersey: String(p.jersey || ''), helmet: String(p.helmet || ''), rims: String(p.rims || ''), you: cleanYou(p.you) };
+      const look = { frame: String(p.frame || ''), jersey: String(p.jersey || ''), helmet: String(p.helmet || ''), rims: String(p.rims || ''), you: cleanYou(p.you), bike: cleanBike(p.bike) };
       if (!cur) {
         this.peers.set(p.id, { id: p.id, name: String(p.name || 'Rider').slice(0, 16), ...look, interp: new Interp() });
         fresh.push(p.id);
@@ -473,7 +474,7 @@ export class Crew {
     } else if (m.type === 'me') {
       const c = m.me || {};
       if (p && typeof c.name === 'string' && c.name) {
-        Object.assign(p, { name: c.name.slice(0, 16), frame: str(c.frame), jersey: str(c.jersey), helmet: str(c.helmet), rims: str(c.rims), you: cleanYou(c.you), named: true });
+        Object.assign(p, { name: c.name.slice(0, 16), frame: str(c.frame), jersey: str(c.jersey), helmet: str(c.helmet), rims: str(c.rims), you: cleanYou(c.you), bike: cleanBike(c.bike), named: true });
         const g = this.group; if (g) { if (g.byId === from) g.by = p.name; const r = g.results.get(from); if (r) r.name = p.name; }
         this.onChange('peers');
       }
@@ -698,7 +699,7 @@ export class Crew {
       }
       const st = p.interp.sample(now);
       if (st) st.away = last.away;
-      if (st) out.push({ id: p.id, name: p.name, frame: p.frame, jersey: p.jersey, helmet: p.helmet, rims: p.rims, you: p.you, s: st });
+      if (st) out.push({ id: p.id, name: p.name, frame: p.frame, jersey: p.jersey, helmet: p.helmet, rims: p.rims, you: p.you, bike: p.bike, s: st });
     }
     return out;
   }

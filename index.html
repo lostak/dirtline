@@ -169,6 +169,7 @@
 <link rel="modulepreload" href="src/grass.js">
 <link rel="modulepreload" href="src/bikegame.js">
 <link rel="modulepreload" href="src/jam.js">
+<link rel="modulepreload" href="src/bikes.js">
 <link rel="modulepreload" href="src/crew.js">
 <link rel="modulepreload" href="src/net/transport.js">
 <link rel="modulepreload" href="src/net/mesh.js">
@@ -806,6 +807,8 @@ body.touch #gStick{display:block}body.touch #gHint{display:none}
 }
 /* saved setups */
 .gsec{font:800 11px Inter,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);margin:14px 0 6px}
+.bikes{display:grid;gap:5px;padding:0 4px 8px;font-size:12.5px}.bikes>div{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.bikes button{min-height:46px;padding:4px 6px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.05);color:var(--ink);font:600 13px/1.15 Inter,sans-serif;cursor:pointer}.bikes button[aria-checked=true]{border-color:var(--acc);background:rgba(255,122,47,.18)}
+.bikes p{margin:3px 0;color:var(--dim);line-height:1.35}.bikes span{display:flex;justify-content:space-between;align-items:center}.bikes u{text-decoration:none;color:var(--dim)}.bikes i{display:flex;gap:3px}.bikes s{width:20px;height:5px;border-radius:3px;background:rgba(255,255,255,.14)}.bikes s.on{background:var(--acc)}
 .gyou{display:grid;gap:4px;padding:6px 0}.gyou>span{display:flex;justify-content:space-between;font-size:12px;color:var(--dim)}.gyou b{color:var(--ink);font-weight:700}.gyou>div{display:grid;grid-template-columns:repeat(6,1fr);gap:5px}
 .gyou button{display:grid;place-items:center;min-height:44px;padding:0;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.05);cursor:pointer}.gyou button[aria-checked=true]{border-color:var(--acc);background:rgba(255,122,47,.18)}.gyou i{width:26px;height:26px;border-radius:50%;border:1px solid rgba(255,255,255,.35)}
 .gpres{display:grid;grid-template-columns:1fr 1fr;gap:6px}

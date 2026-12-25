@@ -3,6 +3,7 @@
 // shaped as one JSON blob so it can sync to an account later.
 
 import { draw } from './person.js';
+import { BIKE_IDS } from './bikes.js';
 import { logDaily, cleanDailyLog, mergeDailyLog } from './daily.js';
 // Gear. `free` items are always there; the rest unlock with an achievement or a rider level.
 export const GEAR = {
@@ -139,7 +140,9 @@ export function cleanFit(ids) {
   if (!ids || typeof ids !== 'object') return null;
   const out = {};
   for (const k of KINDS()) if ((GEAR[k] || []).some((g) => g.id === ids[k])) out[k] = ids[k];
-  return Object.keys(out).length ? out : null;
+  if (!Object.keys(out).length) return null;
+  if (BIKE_IDS.includes(ids.bike)) out.bike = ids.bike;   // (and which bike it all hangs on: src/bikes.js)
+  return out;
 }
 // slot by slot: the setup saved (or cleared, { ids: null, t }) last wins; no trailing empties
 export function mergePresets(a, b) {
@@ -339,7 +342,7 @@ export class Progress {
   presetPlan(i) {
     const p = this.preset(i), out = { put: [], locked: [] };
     if (!p) return out;
-    for (const [k, id] of Object.entries(p.ids)) (this.has(k, id) ? out.put : out.locked).push([k, id]);
+    for (const [k, id] of Object.entries(p.ids)) (k === 'bike' || this.has(k, id) ? out.put : out.locked).push([k, id]);
     return out;
   }
   matchPreset(ids) {

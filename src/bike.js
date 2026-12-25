@@ -15,10 +15,12 @@
 // - Pumping: hold TRICK on the ground to push the bike down; let go to let it come back up. Pushing into
 //   dips and compressions (load > 1) and absorbing over crests (load < 1) turns your legs into speed, like
 //   on a real pump track. On flat ground it gains nothing.
+// - Which bike (b.kind, src/bikes.js): K below is what it does better or worse than the trail bike, whose numbers these are.
 // - Air: spins and flips wind up and down with the rider's inertia instead of starting instantly, and a
 //   trick key still held from the ground (pumping a lip) does not whip until it's pressed again. Tricks with hands and feet: src/style.js.
 
 import { MANUAL, leaveManual, stepManual, string } from './manual.js';
+import { bikeOf, rollOf, gripOf } from './bikes.js';
 import { newStyle, airLeft, airStyle, landStyle, groundStyle, styled, STYLE_KEYS } from './style.js';
 
 export const G = 9.81;
@@ -65,13 +67,14 @@ const norm = (a) => { const L = Math.hypot(a.x, a.y, a.z) || 1; return { x: a.x 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
-export function newBike(x, y, z, yaw = 0) {
-  return {
+export function newBike(x, y, z, yaw = 0, kind = 'trail') {
+  const K = bikeOf(kind); return {
+    kind,
     p: { x, y, z }, v: { x: 0, y: 0, z: 0 }, yaw, grounded: true, air: null,
     pitch: 0, lean: 0, steer: 0, wheel: 0, susp: 0, charge: 0, hopHeld: false, aLong: 0, vyPrev: null,
     crashed: 0, crashSpin: 0, skid: 0, speed: 0, onTrail: false, safe: [], safeT: 0,
     // suspension (m, m/s; + = compressing), ground under each wheel, normal load, pumping stance (0 absorbed .. 1 extended)
-    suspF: SUSP.travelF * SUSP.sag, suspR: SUSP.travelR * SUSP.sag, suspVF: 0, suspVR: 0, gF: null, gR: null, vgF: 0, vgR: 0,
+    suspF: K.front * SUSP.sag, suspR: K.rear * SUSP.sag, suspVF: 0, suspVR: 0, gF: null, gR: null, vgF: 0, vgR: 0,
     load: 1, stance: 0.4, pumpT: 0, pumping: false, brakeOn: 0, rough: 0, roll: 0, yawRate: 0,
     up: 0, upV: 0, man: null, line: 0, rolled: 0, sty: newStyle(),   // the front wheel in the air (rad) in a manual, and the line it is part of (src/manual.js)
     stats: { airtime: 0, maxSpeed: 0, dist: 0 },
@@ -89,7 +92,8 @@ export function chatter(s, amp) {
 // one quarter-car: a sprung frame over a wheel that follows the ground. vg = the ground's vertical speed under
 // the wheel this step, prev = last step's; eq = where the spring wants to sit (sag × load, dive/squat).
 function spring(b, which, vg, prev, eq, dt, ev) {
-  const T = which === 'F' ? SUSP.travelF : SUSP.travelR;
+  const K = bikeOf(b.kind), T = which === 'F' ? K.front : K.rear;
+  if (!T) { b['susp' + which] = 0; b['suspV' + which] = Math.abs(clamp(vg - prev, -3, 3)); return; }   // no spring at that end: what comes up through it goes into the frame
   let x = b['susp' + which], v = b['suspV' + which];
   v += clamp(vg - prev, -3, 3);                      // the ground accelerates the wheel into the frame
   v -= (SUSP.k * (x - eq) + SUSP.c * v) * dt;
@@ -151,7 +155,7 @@ export function step(world, b, inp, dt) {
 }
 
 function groundStep(world, b, inp, dt, ev) {
-  const n = world.normal(b.p.x, b.p.z);
+  const n = world.normal(b.p.x, b.p.z), K = bikeOf(b.kind);
   const s = world.surface ? world.surface(b.p.x, b.p.z) : { grip: 1, roll: 0.012, onTrail: false, dir: null };
   b.onTrail = !!s.onTrail;
   b.rough = clamp((s.onTrail ? 0.15 : 0.6) + (s.rough || 0) + (n.y < 0.85 ? (0.85 - n.y) * 2 : 0), 0, 1);
@@ -161,7 +165,7 @@ function groundStep(world, b, inp, dt, ev) {
   let u = dot(b.v, f), w = dot(b.v, r);
   const load = clamp(b.load, 0.25, 2.2);
   const wetS = wetSurface(s, WEATHER.wet, WEATHER.snow);
-  const grip = s.grip * wetS.grip * clamp(n.y * 1.15, 0.3, 1);
+  const grip = s.grip * wetS.grip * gripOf(K, b.rough) * clamp(n.y * 1.15, 0.3, 1);
   const u0 = u;
   if (stepManual(b, inp, u, dt, ev, TUNING.autoLevel) === 'loop') { crash(b, ev, 'Looped out', 0.4); return; }
   const front = Math.min(1, b.up / 0.3);   // how far the front wheel is out of it
@@ -169,14 +173,14 @@ function groundStep(world, b, inp, dt, ev) {
   // --- longitudinal ---
   let a = -G * f.y;                                         // gravity along the slope
   const sprint = inp.sprint ? 1 : 0;
-  if (inp.pedal > 0 && u < 17) {
-    const P = (330 + 420 * sprint) * inp.pedal;
+  if (inp.pedal > 0 && u < K.top) {
+    const P = (330 + 420 * sprint) * inp.pedal * K.power;
     const F = Math.min(P / Math.max(Math.abs(u), 1.8), 230 + 140 * sprint);
-    a += (F / MASS) * clamp((17 - u) / 4, 0, 1);
+    a += (F / MASS) * clamp((K.top - u) / 4, 0, 1);
   }
   if (s.deep > 0) a -= Math.sign(u) * wade(s.deep, u);
   const CdA = inp.tuck ? 0.36 : 0.52;
-  a -= Math.sign(u) * (s.roll * wetS.roll * G * n.y + (0.5 * 1.2 * CdA * u * u) / MASS);
+  a -= Math.sign(u) * (s.roll * wetS.roll * rollOf(K, b.rough) * G * n.y + (0.5 * 1.2 * CdA * u * u) / MASS);
   if (inp.pedal > 0.3 && u > -0.5 && u < WALK.V && f.y > 0.05) a = Math.max(a, (WALK.V - u) * WALK.PUSH);
   u += a * dt;
   // nobody rolls down a hill backwards: a rider who runs out of speed on a climb holds the bike on its brakes (as well as the tyres can)
@@ -190,22 +194,22 @@ function groundStep(world, b, inp, dt, ev) {
   b.stance += ds;
   b.pumping = !!inp.trick && !b.man;
   if (Math.abs(u) > 1 && ds !== 0 && b.charge === 0) {
-    const dE = MASS * G * (load - 1) * ds * PUMP.stroke;
+    const dE = MASS * G * (load - 1) * ds * PUMP.stroke * K.pump;
     u += Math.sign(u) * dE / (MASS * Math.abs(u));
   }
   b.brakeOn = 0;
   if (inp.brake > 0) {
     b.brakeOn = Math.abs(u) > 0.3 ? inp.brake : 0;
-    const dec = inp.brake * (1 - 0.5 * front) * 0.78 * G * grip * Math.min(load, 1.4) * dt;
+    const dec = inp.brake * (1 - 0.5 * front) * 0.78 * K.brake * G * grip * Math.min(load, 1.4) * dt;
     u = Math.abs(u) <= dec ? 0 : u - Math.sign(u) * dec;
     if (Math.abs(u) > 4 && inp.brake > 0.8 && grip * load < 0.9) b.skid = Math.min(1, b.skid + dt * 4);
   }
   b.aLong = (u - u0) / dt + G * f.y;                       // tyre force only (not gravity): brake dive, pedal squat
 
   // --- steering (kinematic bicycle, limited by tyre grip) ---
-  b.steer += (inp.steer - b.steer) * Math.min(1, dt * 7);
+  b.steer += (inp.steer - b.steer) * Math.min(1, dt * 7 * K.quick);
   const spd = Math.abs(u);
-  const maxDelta = (0.6 - 0.48 * clamp(spd / 15, 0, 1)) * (1 - (1 - MANUAL.STEER) * front);
+  const maxDelta = K.turn * (0.6 - 0.48 * clamp(spd / 15, 0, 1)) * (1 - (1 - MANUAL.STEER) * front);
   let yawRate = (u * Math.tan(b.steer * maxDelta)) / WHEELBASE;   // right-positive
   if (spd < 0.6) yawRate = b.steer * 1.2;                        // walk-turn at a standstill
   const berm = s.onTrail ? 1.12 : 1;
@@ -268,7 +272,7 @@ function groundStep(world, b, inp, dt, ev) {
   if (inp.hop) { b.charge = Math.min(1, b.charge + dt * 2.4); b.hopHeld = true; }
   else if (b.hopHeld) {
     b.hopHeld = false;
-    const pop = (2.0 + 1.8 * b.charge) * (1 + (MANUAL.HOP - 1) * front);
+    const pop = K.hop * (2.0 + 1.8 * b.charge) * (1 + (MANUAL.HOP - 1) * front);
     b.charge = 0;
     b.v.x += n.x * pop; b.v.y += n.y * pop; b.v.z += n.z * pop;
     takeoff(b, ev, true);
@@ -329,7 +333,7 @@ function takeoff(b, ev, hop, inp = null) {
 }
 
 function airStep(world, b, inp, dt, ev) {
-  const A = b.air;
+  const A = b.air, K = bikeOf(b.kind);
   A.t += dt;
   b.stats.airtime += dt;
   b.v.y -= G * dt;
@@ -343,13 +347,13 @@ function airStep(world, b, inp, dt, ev) {
   const T = airStyle(A, b.sty, inp, dt, () => airLeft(world, b.p, b.v)), tip = T.lean, way = Math.atan2(-b.v.x, -b.v.z), steer = T.steer ?? (TUNING.autoLevel > 0 && Math.hypot(b.v.x, b.v.z) > 1.5 ? clamp(wrap(b.yaw - way) * 1.5, -1, 1) : 0);
   // the body winds a spin up and down (≈ 0.12 s) rather than snapping to full rate
   const scrubbing = A.scrub && A.t < SCRUB_T && Math.sign(inp.steer) === A.scrub;
-  A.spinV = (A.spinV || 0) + ((scrubbing ? 0 : steer * 4.6) - (A.spinV || 0)) * Math.min(1, dt * 8);
+  A.spinV = (A.spinV || 0) + ((scrubbing ? 0 : steer * 4.6 * K.spin) - (A.spinV || 0)) * Math.min(1, dt * 8);
   const spinRate = A.spinV;
   b.yaw = wrap(b.yaw - spinRate * dt);
   A.spin += spinRate * dt;
   const hs = Math.hypot(b.v.x, b.v.z);
   const traj = Math.atan2(b.v.y, Math.max(0.1, hs));         // nose-up angle of the flight path
-  let pr = -tip * 3.4;
+  let pr = -tip * 3.4 * K.flip;
   if (Math.abs(tip) < 0.1 && TUNING.autoLevel > 0) pr = clamp(wrap(traj * 0.85 - b.pitch) * 2.2, -1.6, 1.6) * TUNING.autoLevel;
   A.pitchV += (pr - A.pitchV) * Math.min(1, dt * 8);
   b.pitch += A.pitchV * dt;
@@ -369,7 +373,7 @@ function airStep(world, b, inp, dt, ev) {
 }
 
 function land(world, b, h, ev) {
-  const A = b.air;
+  const A = b.air, { hard } = bikeOf(b.kind);
   const n = world.normal(b.p.x, b.p.z);
   const flat = forwardOf(b.yaw);
   const f = norm({ x: flat.x - n.x * dot(flat, n), y: flat.y - n.y * dot(flat, n), z: flat.z - n.z * dot(flat, n) });
@@ -386,14 +390,14 @@ function land(world, b, h, ev) {
   b.p.y = h;
   b.grounded = true;
   b.air = null;
-  if (pitchErr > 0.8 || yawErr > 1.05 || A.whip > 0.5 || loose || impact > 11) {
-    const why = impact > 11 ? 'Too hard a landing' : A.whip > 0.5 ? 'Still whipped' : loose ? loose : yawErr > 1.05 ? 'Landed sideways' : pitchErr > 0 && wrap(b.pitch - groundPitch) > 0 ? 'Looped out' : 'Went over the bars';
+  if (pitchErr > 0.8 || yawErr > 1.05 || A.whip > 0.5 || loose || impact > hard) {
+    const why = impact > hard ? 'Too hard a landing' : A.whip > 0.5 ? 'Still whipped' : loose ? loose : yawErr > 1.05 ? 'Landed sideways' : pitchErr > 0 && wrap(b.pitch - groundPitch) > 0 ? 'Looped out' : 'Went over the bars';
     crash(b, ev, why, impact);
     return;
   }
   const vn = dot(b.v, n);
   b.v = { x: b.v.x - n.x * vn, y: b.v.y - n.y * vn, z: b.v.z - n.z * vn };
-  const quality = pitchErr < 0.22 && yawErr < 0.3 && impact < 6.5 ? 'perfect' : pitchErr < 0.45 && impact < 8.5 ? 'clean' : 'sketchy';
+  const quality = pitchErr < 0.22 && yawErr < 0.3 && impact < 6.5 * hard / 11 ? 'perfect' : pitchErr < 0.45 && impact < 8.5 * hard / 11 ? 'clean' : 'sketchy';
   const keep = quality === 'perfect' ? 1.0 : quality === 'clean' ? 0.94 : 0.8;
   b.v.x *= keep; b.v.y *= keep; b.v.z *= keep;
   // the heading joins the direction of travel (physics: at once; on screen: over ~0.2 s via yawOff, so the rider
@@ -428,7 +432,7 @@ export function respawn(world, b) {
   settle(b);
 }
 function settle(b) {
-  b.suspF = SUSP.travelF * SUSP.sag; b.suspR = SUSP.travelR * SUSP.sag; b.suspVF = b.suspVR = 0; b.gF = b.gR = null; b.vgF = b.vgR = 0;
+  const K = bikeOf(b.kind); b.suspF = K.front * SUSP.sag; b.suspR = K.rear * SUSP.sag; b.suspVF = b.suspVR = 0; b.gF = b.gR = null; b.vgF = b.vgR = 0;
   b.load = 1; b.vyPrev = null; b.stance = 0.4; b.pumpT = 0; b.pumping = false; b.brakeOn = 0; b.yawRate = 0; b.yawOff = b.yawOffV = 0; b.pitchOff = b.pitchOffV = 0; b.leanV = 0;
   b.up = b.upV = 0; b.man = null; b.line = 0; b.rolled = 0; b.manPitch = undefined; b.sty = newStyle();
 }
@@ -440,9 +444,12 @@ export function placeBike(world, b, x, z, yaw) {
   settle(b);
 }
 
+// how far each end sits in its travel with the rider on it (m)
+export const sagOf = (b) => { const K = bikeOf(b.kind); return [K.front * SUSP.sag, K.rear * SUSP.sag]; };
+
 // the suspension, after the bike has moved: each wheel's spring is driven by the ground under it
 function suspend(world, b, inp, dt, ev) {
-  const sagF = SUSP.travelF * SUSP.sag, sagR = SUSP.travelR * SUSP.sag;
+  const [sagF, sagR] = sagOf(b);
   if (!b.grounded || b.crashed) {
     // airborne the wheels hang and the springs top out; crashed, they settle
     b.gF = b.gR = null; b.vgF = b.vgR = 0;
