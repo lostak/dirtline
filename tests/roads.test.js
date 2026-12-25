@@ -129,6 +129,7 @@ test('no jump is built on a road; one beside it or under its bridge stays', () =
 });
 
 test('the painted tarmac: chips and wear average a half, thin cracks, a few patches, no seam where it repeats; painted once', async () => {
+  { const mm = 1000 * TAR.M / TAR.SIZE; assert.ok(mm * 2 * 0.9 > 3 && mm * 2 * 2.4 < 14, 'chips the size of road stone, 4 to 12 mm'); assert.ok(TAR.GRAVEL > TAR.M * 2); assert.ok(Math.abs(TAR.M * TAR.FAR - 19.6) < 0.1, 'cracks and patches as long as they were'); }
   const N = TAR.SIZE, px = paintTar(), mean = [0, 0, 0, 0]; assert.equal(px.length, N * N * 4); for (let i = 0; i < px.length; i++) mean[i % 4] += px[i] / 255 / N / N;
   assert.ok(Math.abs(mean[0] - 0.5) < 0.01 && Math.abs(mean[2] - 0.5) < 0.01, `${mean}`); assert.ok(mean[1] > 0.004 && mean[1] < 0.05 && mean[3] > 0.02 && mean[3] < 0.15, `${mean}`);
   for (const c of [0, 2]) { let seam = 0, inside = 0; for (let y = 0; y < N; y++) { seam += Math.abs(px[(y * N + N - 1) * 4 + c] - px[y * N * 4 + c]); inside += Math.abs(px[(y * N + 200) * 4 + c] - px[(y * N + 201) * 4 + c]); } assert.ok(seam < inside * 1.6 + N * 2, `${seam} ${inside}`); }

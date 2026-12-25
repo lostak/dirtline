@@ -277,7 +277,7 @@ export function roadMaterial() {
         // far off, where a pixel is about as wide as the road, all of it is road: whether it lands on the verge is luck, and dashes
         float thin = smoothstep(hw * 0.35, hw * 0.8, fw), a = mix(abs(lat), min(abs(lat), hw * 0.5), thin);
         float gravel = step(2.0, fl), lined = mod(fl, 2.0), open = vLook.x, age = vLook.z;
-        vec4 t = texture2D(tarMap, vTar * ${(1 / TAR.M).toFixed(4)}), w = texture2D(tarMap, (vTar + vec2(0.0, age * 97.0)) * ${(1 / (TAR.M * TAR.FAR)).toFixed(4)});
+        vec4 t = texture2D(tarMap, vTar * (gravel > 0.5 ? ${(1 / TAR.GRAVEL).toFixed(4)} : ${(1 / TAR.M).toFixed(4)})), w = texture2D(tarMap, (vTar + vec2(0.0, age * 97.0)) * ${(1 / (TAR.M * TAR.FAR)).toFixed(4)});
         float chip = t.r - 0.5, wear = w.b - 0.5;
         // where the tarmac ends: a crumbled line, straighter on the big roads
         float past = a - hw + (0.1 + wear * 0.9 + chip * 0.35) * (1.0 - 0.75 * lined) + gravel * 0.12;
@@ -286,7 +286,8 @@ export function roadMaterial() {
         c = mix(c, vec3(0.095, 0.095, 0.1), w.a * old * 0.7);
         // tyres polish two bands in each lane, oil drips between them
         float lane = hw > 2.4 ? abs(a - hw * 0.5) : a, band = 1.0 - smoothstep(0.25, 0.6, abs(lane - 0.75));
-        c *= (1.0 + chip * 1.1) * (1.0 + 0.1 * band - 0.1 * (1.0 - smoothstep(0.1, 0.5, lane)));
+        c *= (1.0 + chip * 0.8) * (1.0 + 0.13 * band - 0.13 * (1.0 - smoothstep(0.1, 0.5, lane))) * (1.0 + 0.16 * (w.r - 0.5) * (0.4 + old));
+        c = mix(c, vec3(0.27, 0.235, 0.19) * (1.0 + chip), 0.42 * smoothstep(-0.75, -0.05, past + wear * 0.5) * (1.0 - open));   // blotched with age, and dusty where no wheel sweeps it
         c *= 1.0 - 0.62 * mix(smoothstep(0.3, 0.72, w.g), w.g, smoothstep(0.015, 0.06, fw)) * old;   // (close up a crack is a thin line, not a smudge)
         // paint, chipped where the road is worn
         if (lined > 0.5) {
@@ -326,7 +327,7 @@ export function roadMaterial() {
       }`);
     slender(sh, SLENDER.ROAD);
   };
-  m.customProgramCacheKey = () => 'dl-road-6';
+  m.customProgramCacheKey = () => 'dl-road-7';
   return wettenAs(m, 'asphalt');   // rain: wet asphalt darkens and mirrors the sky
 }
 

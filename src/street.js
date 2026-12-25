@@ -61,12 +61,12 @@ export function carMaterial() {
     base(sh, r); sh.vertexShader = sh.vertexShader.replace('attribute float tinted;', 'attribute float tinted; varying float vGloss;').replace('#include <color_vertex>', '#include <color_vertex>').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGloss = mix(step(color.r + color.g + color.b, 0.07) * step(color.r * 1.8, color.b), 0.5, tinted);   // (glass is the only dark blue)');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vGloss;').replace('#include <opaque_fragment>', `
       #ifdef USE_FOG
-      { vec3 toEye = normalize(vViewPosition), rv = reflect(-toEye, normal); float up = (vec4(rv, 0.0) * viewMatrix).y, fr = 0.05 + 0.75 * pow(1.0 - clamp(dot(normal, toEye), 0.0, 1.0), 3.0);
+      { vec3 toEye = normalize(vViewPosition), rv = reflect(-toEye, normal); float up = (vec4(rv, 0.0) * viewMatrix).y, flat1 = 1.0 - clamp(dot(normal, toEye), 0.0, 1.0), fr = 0.05 + mix(0.75 * flat1, 0.6 * flat1 * flat1, smoothstep(0.6, 0.9, vGloss)) * flat1 * flat1;   // (a windscreen is dark until you look along it)
         outgoingLight += vGloss * (fr + 0.04 * vGloss) * fogColor * mix(vec3(0.08, 0.09, 0.07), vec3(0.75, 0.86, 1.05), smoothstep(-0.05, 0.25, up)); }
       #endif
       #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'dl-car-1'; return wettenAs(m, 'roof');
+  m.customProgramCacheKey = () => 'dl-car-2'; return wettenAs(m, 'roof');
 }
 export function lampShape() { const { H, ARM } = STREET.LAMP, S = new Shape(), C = '#4a5054'; S.tube([0, -0.6, 0], [0, 0.8, 0], 0.085, 0.075, 8, C).tube([0, 0.8, 0], [0, H, 0], 0.05, 0.038, 7, C).tube([0, H - 0.02, -0.02], [0, H + 0.12, ARM], 0.032, 0.028, 6, C); return S.box(0, H + 0.13, ARM + 0.12, 0.11, 0.045, 0.24, C).box(0, H + 0.08, ARM + 0.14, 0.085, 0.012, 0.19, '#f4ead0'); }
 // the light of a lamp: a glow round its head and a pool on the ground, both only as strong as the windows' light

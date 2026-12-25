@@ -92,7 +92,7 @@ export function paveMaterial() {
       .replace('#include <color_fragment>', `#include <color_fragment>
       {
         vec4 t = texture2D(tarMap, (vPv.xy + vec2(0.0, vUp)) * 0.31), w = texture2D(tarMap, vPv.xy * 0.043); float chip = t.r - 0.5, wear = w.b - 0.5;
-        vec2 px = fwidth(vPv.xy); float kerb = 1.0 - smoothstep(${f(PAVE.EDGE)}, ${f(PAVE.EDGE)} + px.y, vPv.y);
+        vec2 px = max(fwidth(vPv.xy), vec2(1e-4)); float kerb = 1.0 - smoothstep(${f(PAVE.EDGE)}, ${f(PAVE.EDGE)} + px.y, vPv.y);
         // stones laid in courses, every other one half a stone on; or one slab as long as it is wide
         vec2 size = mix(vec2(0.2, 0.1), vec2(1.5, 3.0), slabs), q = (vPv.xy - vec2(0.0, ${f(PAVE.EDGE)})) / size; float row = floor(q.y); q.x += 0.5 * mod(row, 2.0) * (1.0 - slabs);
         float gap = max(joint(q.x, 0.035 * mix(1.0, 0.25, slabs), px.x / size.x), joint(q.y, 0.07 * (1.0 - slabs) + 0.0001, px.y / size.y));
@@ -108,7 +108,7 @@ export function paveMaterial() {
         diffuseColor.rgb = c;
       }`);
   };
-  m.customProgramCacheKey = () => 'dl-pave-2'; return wettenAs(m, 'asphalt', 0.4);
+  m.customProgramCacheKey = () => 'dl-pave-3'; return wettenAs(m, 'asphalt', 0.4);
 }
 export class Pavements {
   // o: { roads: Roads, ground(x, z) -> m or null, yard(x, z), free(x, z, road), house(x, z) }

@@ -297,7 +297,7 @@ export class Grass {
       const { verge, full, share: stand } = standing(thick, this.far ? 9 : off, this.q.open); if (lot > stand) continue;
       // steep ground is rock and scree: the land's own steepness, not that of the bank the trail is cut into
       const nr = world.normal(gx, gz); if (nr.y < STEEP && !(off < 2.5 && landNormal(world, gx, gz) >= STEEP)) continue;
-      if (world.features && world.features.height(gx, gz) > 0.02) continue;
+      if (world.features && !world.features.grown(gx, gz)) continue;     // (jumps have it on their sides)
       if (world.bridges && world.bridges.on(gx, gz, BRIDGE.RAMP + 0.2)) continue;     // nor up through a deck or its ramps
       if (world.wet && world.wet(gx, gz)) continue;                     // no meadow on a lake
       if (world.bareRock && world.bareRock(gx, gz) > 0.35) continue;    // nor on bare rock

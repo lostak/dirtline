@@ -60,7 +60,7 @@ import { Signs } from './signs.js';
 import { WAY_LAY, WAY_TOP, WAY_JUMP, woodsRound, stony } from './treadface.js';
 import { LADDER, woodJump, planked, dropOf, sunkAt, onPlanks } from './woodjump.js';
 import { logGeometry } from './deadwood.js';
-import { TrailIndex, FeatureIndex, TreadIndex, TREAD, planFeatures, featureHeight, featureProfile, DIFF, UNRATED, pointAt } from './trails.js';
+import { TrailIndex, FeatureIndex, TreadIndex, TREAD, planFeatures, featureHeight, featureProfile, belowLip, DIFF, UNRATED, pointAt } from './trails.js';
 
 // riding on a road: asphalt grips and rolls best and is smooth; gravel roads in between trail and asphalt
 export const roadSurface = (r, n) => ({ onTrail: false, road: r.cls, paved: !!r.paved, grip: r.paved ? 1.12 : 0.98, roll: r.paved ? 0.008 : 0.016, rough: r.paved ? 0.02 : 0.3, dir: n ? n.dir : null, dist: n ? n.dist : 99, cx: n && n.x, cz: n && n.z, trail: n && n.trail });
@@ -368,12 +368,16 @@ export const JUMP = {
   GRIT: [2.9, 0.7, 0.28],  // the packed face up close: the earth's grain again at a third the size, how strong, and how much of its small gravel shows
   TYRES: [0.021, 0.3],    // the lines riders have worn over it: a tyre's half width (of the jump's half width), and how much darker they are
   WORN: [[-0.1, 0.09, 0.55, 0], [0.16, 0.13, 0.38, 1.7], [-0.02, 0.2, 0.21, 4]],   // each line's way over it: across = first + second * sin(metres along * third + fourth)
-  TURF: [0.9, 1.35],       // across: from where grass grows on the sides .. thick
-  BARE: 0.5,               // and how much thinner it gets with each metre of height
+  TURF: [0.92, 1.2],       // across: from where grass grows on the sides .. thick
+  BARE: 0.16,              // and how much thinner it gets with each metre of height
+  NARROW: [0.12, 0.6, 0.3, 2.6], // its dirt starts as wide as the trail and widens to the lip: m wider than the trail on each side at the foot and at the lip, and from how far below the lip (m) .. to where
+  LIP: [0.42, 0.3, 0.3, 0.2],  // the lip, worn to pale dust: m back from it, how much lighter; the edge of shade under it: m, how much darker
   LUMP: 0.09,              // m: how lumpy the shovelled sides are
 };
 // how much of the trail's own dirt lies on this much built dirt (m)
 export const ribAlpha = (fh) => 1 - Math.min(1, Math.max(0, (fh - JUMP.RIB[0]) / (JUMP.RIB[1] - JUMP.RIB[0])));
+// how far across a jump its bare dirt goes, at its foot and at its lip (of its half width): a little more than the trail over it. Berms are all ridden
+export const dirtWide = (f, tr) => (f.kind === 'berm' || !tr ? [1, 1] : JUMP.NARROW.slice(0, 2).map((m) => Math.min(1, (tr.width / 2 + m) / f.halfW)));
 // how much of a jump's side is grown over (0..1) before the patches are cut out of it; the shader has the same line
 export const turfShare = (across, h) => { const t = Math.min(1, Math.max(0, (across - JUMP.TURF[0]) / (JUMP.TURF[1] - JUMP.TURF[0]))); return t * t * (3 - 2 * t) * Math.max(0, 1 - h * JUMP.BARE); };
 // a photo taken with the slope in shadow makes its grass black, and black tufts on a pale jump look like soot: no darker than grass is
@@ -393,12 +397,12 @@ export function jumpMaterial() {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, shadowSide: THREE.DoubleSide }), f2 = (v) => v.toFixed(2);
   m.onBeforeCompile = (sh) => {
     sh.uniforms.detailMap = { value: detailTexture() }; sh.uniforms.soilK = SOIL_U; sh.uniforms.swardMap = { value: swardTexture() };
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float fh;\nattribute vec3 ride;\nvarying vec4 vDirt;\nvarying vec4 vRide;')
-      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvDirt = vec4(position, fh); vRide = vec4(ride.xy, dot(normal.xz, vec2(${JUMP.SLIDE.join(', ')})) * sign(normal.y + 1e-4), ride.z);`);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vDirt;\nvarying vec4 vRide;\nuniform sampler2D detailMap, swardMap;\nuniform vec3 soilK;')
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float fh;\nattribute vec3 ride;\nattribute vec3 lip;\nvarying vec3 vLips;\nvarying vec4 vDirt;\nvarying vec4 vRide;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvLips = lip; vDirt = vec4(position, fh); vRide = vec4(ride.xy, dot(normal.xz, vec2(${JUMP.SLIDE.join(', ')})) * sign(normal.y + 1e-4), ride.z);`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vLips;\nvarying vec4 vDirt;\nvarying vec4 vRide;\nuniform sampler2D detailMap, swardMap;\nuniform vec3 soilK;')
       .replace('#include <color_fragment>', `
         {
-          vec3 turf = vColor.rgb; diffuseColor.rgb = vec3(${JUMP.COLOR.join(', ')});
+          float vLip = vLips.x; vec3 turf = vColor.rgb; diffuseColor.rgb = vec3(${JUMP.COLOR.join(', ')});
           diffuseColor.rgb *= soilK;
           // which way the texture slides with height (jumpUV); the change-over wanders a little, lost among the stones
           vec2 jp = vDirt.xz + vDirt.y * vec2(${JUMP.SLIDE.join(', ')}) * (vRide.z + sin(vDirt.x * 7.1 + vDirt.z * 3.3) * sin(vDirt.z * 9.7 - vDirt.x * 4.1) * 0.08 > 0.0 ? -1.0 : 1.0);
@@ -429,15 +433,17 @@ export function jumpMaterial() {
             float way = min(abs(w1), min(abs(w2), abs(w3))) / ${JUMP.TYRES[0].toFixed(3)}, knob = step(0.5, fract(vRide.y * 13.0 + step(0.0, w1) * 0.5));
             diffuseColor.rgb *= 1.0 - close * smoothstep(0.04, 0.3, vDirt.w) * ${f2(JUMP.TYRES[1])} * (smoothstep(1.15, 0.85, way) * mix(0.45, 1.1, knob) - 0.35 * (smoothstep(1.0, 1.3, way) - smoothstep(1.3, 1.9, way))) * (0.55 + 0.9 * e2.g);
           }
+          float lipK = raked * (0.6 + 0.8 * rag); diffuseColor.rgb *= 1.0 + lipK * (${f2(JUMP.LIP[1])} * smoothstep(-${f2(JUMP.LIP[0])}, -0.05, vLip) * smoothstep(0.06, -0.02, vLip) - ${f2(JUMP.LIP[3])} * smoothstep(0.0, 0.07, vLip) * smoothstep(${f2(JUMP.LIP[2])}, 0.07, vLip));
           // damp, darker soil low down, dried paler on top
           diffuseColor.rgb *= mix(0.84, 1.06, smoothstep(0.1, 1.1, vDirt.w));
           // grass grown up the sides (turfShare), in the colour of the ground around, and in patches
-          float grown = smoothstep(${f2(JUMP.TURF[0])}, ${f2(JUMP.TURF[1])}, vRide.x < 0.0 ? -vRide.x : vRide.x) * max(0.0, 1.0 - vDirt.w * ${f2(JUMP.BARE)}) * step(0.0005, turf.g);
+          float side = abs(vRide.x) / mix(vLips.z, vLips.y, smoothstep(${f2(JUMP.NARROW[2])}, ${f2(JUMP.NARROW[3])}, vLip));
+          float grown = smoothstep(${f2(JUMP.TURF[0])}, ${f2(JUMP.TURF[1])}, side) * max(0.0, 1.0 - vDirt.w * ${f2(JUMP.BARE)}) * step(0.0005, turf.g);
           grown = smoothstep(0.42, 0.62, grown * 0.72 + (a - 0.5) * 0.5 + (e2.r - 0.5) * 0.9 + (e1.r - 0.5) * 0.5);
           diffuseColor.rgb = mix(diffuseColor.rgb, turf * (0.45 + 1.1 * e1.r), grown);${SNOW_JUMP}
         }`);
   };
-  m.customProgramCacheKey = () => 'dirtline-jump12';
+  m.customProgramCacheKey = () => 'dirtline-jump14';
   return m;
 }
 
@@ -1702,9 +1708,10 @@ export class World {
     // jumps, rollers and berms whose centre is in this chunk (src/lod.js featureGrid: polar grids for berms)
     const fl = (this.featureList || []).filter((f) => inside(f));
     if (fl.length) {
-      const fp = [], fi = [], fh = [], fr = [], turf = [], cast = [], beams = [], base = (x, z) => this.terrain.base(x, z), epoch = this.terrain.epoch || 0; let timber = null;
+      const fp = [], fi = [], fh = [], fr = [], fd = [], turf = [], cast = [], beams = [], base = (x, z) => this.terrain.base(x, z), epoch = this.terrain.epoch || 0; let timber = null;
       for (const f of fl) {
         const gr = featureGrid(f, far, featureProfile, featureHeight), span = f.wood ? planked(f, dropOf(f, base)) : null;
+        const [foot, top] = dirtWide(f, this.trails.find((t) => t.id === f.trail));
         const i0 = fi.length, v0 = fp.length / 3, w0 = timber ? timber.pos.length / 3 : 0;
         if (span) { woodJump(timber ||= parts(), f, gr.as.slice(0, gr.na), base, (x, z) => featureHeight(f, x, z, base, epoch), far); const w1 = timber.pos.length / 3; if (w1 > w0) beams.push({ start: w0, count: w1 - w0, ...ballOf(timber.pos, w0, w1) }); }
         const hid = span && ((k) => Math.abs(gr.ls[k]) < 1.001 && gr.as[k] >= span[0] && gr.as[k] <= span[1]);
@@ -1712,7 +1719,7 @@ export class World {
         for (let k = 0; k < gr.hs.length; k++) {
           const x = gr.xs[k], z = gr.zs[k], hgt = span ? featureHeight(f, x, z, base, epoch) : gr.hs[k];
           fp.push(x, this.terrain.base(x, z) + hgt + 0.04 - (hgt < 0.02 ? 0.06 : 0) + (far ? 0 : lumpAt(x, z, gr.ls[k], hgt)) - sunkAt(span, gr.as[k], gr.ls[k], hgt), z);
-          fh.push(hgt); fr.push(gr.ls[k], gr.as[k], 0);
+          fh.push(hgt); fr.push(gr.ls[k], gr.as[k], 0); fd.push(belowLip(f, gr.as[k]), foot, top);
         }
         if (fi.length > i0) cast.push({ start: i0, count: fi.length - i0, ...ballOf(fp, v0, fp.length / 3), fine: Uint32Array.from(fi.slice(i0)), rough: far ? null : Uint32Array.from(featureCells(gr, v0, [], hid, coarsePick(gr))), off: false });
       }
@@ -1720,7 +1727,7 @@ export class World {
         const g = new THREE.BufferGeometry();
         g.setAttribute('position', new THREE.Float32BufferAttribute(fp, 3));
         g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(fp.length), 3));
-        g.setAttribute('fh', new THREE.Float32BufferAttribute(fh, 1)); g.setAttribute('ride', new THREE.Float32BufferAttribute(fr, 3));
+        g.setAttribute('fh', new THREE.Float32BufferAttribute(fh, 1)); g.setAttribute('ride', new THREE.Float32BufferAttribute(fr, 3)); g.setAttribute('lip', new THREE.Float32BufferAttribute(fd, 3));
         g.userData.turf = turf; g.userData.parts = cast; this.growTurf(g);
         g.setIndex(fi); g.computeVertexNormals(); g.computeBoundingSphere();
         out.feat = g;

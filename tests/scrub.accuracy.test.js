@@ -9,7 +9,7 @@ import { Grass, STEPPE } from '../src/grass.js';
 import { dirtTint, SOIL } from '../src/soil.js';
 
 const view = (dry = 1, o = {}) => ({ canopyAt: () => 0, dryAt: () => dry, has: () => true, ground: (x, z) => 900 + x * 0.1, normalY: () => 1, trailEdge: (x) => Math.abs(x) - 0.8, blocked: (x, z) => x > 40 && x < 60, ...o });
-const world = (dry = 1) => ({ dryAt: () => dry, canopyAt: () => 0, terrain: { has: () => true }, ground: (x) => 900 + x * 0.1, normal: () => ({ x: 0, y: 1, z: 0 }), index: { nearest: (x, z, r) => (Math.abs(x) < r ? { dist: Math.abs(x), trail: { width: 1.6 } } : null) }, features: { height: () => 0 }, wet: () => false, nearLift: () => false, bridges: null, tintAt: () => [150, 130, 95], coverAt: () => [150, 130, 95] });
+const world = (dry = 1) => ({ dryAt: () => dry, canopyAt: () => 0, terrain: { has: () => true }, ground: (x) => 900 + x * 0.1, normal: () => ({ x: 0, y: 1, z: 0 }), index: { nearest: (x, z, r) => (Math.abs(x) < r ? { dist: Math.abs(x), trail: { width: 1.6 } } : null) }, features: { height: () => 0, grown: () => true }, wet: () => false, nearLift: () => false, bridges: null, tintAt: () => [150, 130, 95], coverAt: () => [150, 130, 95] });
 const list = (a, n) => { const o = new Set(); for (let i = 0; i < a.length; i += n) o.add(`${a[i].toFixed(2)} ${a[i + 2].toFixed(2)}`); return o; };
 
 test('the far shrubs are the near ones: the same spots, sizes and colours, on the ground, off the trail', () => {

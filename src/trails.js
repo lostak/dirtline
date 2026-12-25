@@ -206,6 +206,16 @@ export function featureProfile(f, a) {
   const t = (f.len - u) / ramp; return f.h * t * t;
 }
 
+// how far below the lip of a tabletop's take-off (or its landing's) a spot along it is, m: less than 0 on its deck. Rollers and berms have none: far below it, all of them
+export const belowLip = (f, a) => (f.kind === 'table' ? Math.abs(a) - (f.len / 2 - f.ramp) : 9);
+// is (x, z) on the side of a built one that grass has grown up on, clear of what is ridden? (planks have bare soil thrown up against them)
+export const GROWN = { FROM: 1.2, BERM: 0.35 };
+export function grownSide(f, x, z) {
+  if (f.wood) return false;
+  if (f.kind === 'berm') return Math.hypot(x - f.cx, z - f.cz) - f.R > f.w + GROWN.BERM;
+  return Math.abs(-(x - f.x) * f.dz + (z - f.z) * f.dx) > f.halfW * GROWN.FROM;
+}
+
 // Berm: a banked wall on the outside of a corner, following the corner's circle (centre cx,cz, radius R).
 // Height rises across the trail toward the outside, tops out just past the trail edge, then falls away.
 export function bermHeight(f, x, z) {
@@ -346,6 +356,8 @@ export class FeatureIndex {
   }
   // the features that may reach (x, z)
   at(x, z) { return this.map.get(Math.floor(x / this.cell) * 73856093 ^ Math.floor(z / this.cell) * 19349663) || []; }
+  // may grass stand at (x, z)? Beside them, and on their grown sides
+  grown(x, z) { for (const f of this.at(x, z)) if (featureHeight(f, x, z) > 0.02 && !grownSide(f, x, z)) return false; return true; }
   height(x, z, base = null, epoch = 0) {
     const a = this.map.get(Math.floor(x / this.cell) * 73856093 ^ Math.floor(z / this.cell) * 19349663);
     if (!a) return 0;
