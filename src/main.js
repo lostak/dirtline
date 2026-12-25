@@ -79,7 +79,7 @@ import { cardFrom, profileModel, profileHTML, localBests, parseRiderParam, rider
 import { Account } from './account.js';
 import { cellOf, timeAt } from './crew.js';
 import { dayKey, dailySpot, dailyRoute, dailyBoard, msToNextDay, dailyCondition, dailyOpen, dailyNumber, dailyShareText, dailyStreak, monthOf, fmtDay } from './daily.js';
-import { dailyPanelHtml, dailyResultHtml } from './dailyview.js';
+import { dailyPanelHtml, dailyResultHtml, streakNote } from './dailyview.js';
 import { startSW } from './swclient.js';
 import { portalName, portalFromPage, PortalSdk, loadSdk } from './portal.js';
 import { Recorder, Player, camAt, CAMS, CAM_NAME, photoScale, photoName, photoCaption, fmtClock } from './replay.js';
@@ -410,7 +410,7 @@ function dailyCard() {
   const day = dayKey(), spot = dailySpot(day, FEATURED); if (!spot) return '';
   const h = Math.floor(msToNextDay() / 3600000), mine = progress.dailyLog[day], done = progress.dailyDone === day, cond = dailyCondition(day);
   const st = dailyStreak(progress.dailyDays, day);
-  return `<div class="daily"><small>Daily #${dailyNumber(day)} · new in ${h ? h + ' h' : 'under an hour'}</small><b>${esc(spot.name)}</b><span class="muted">${cond.icon} ${esc(cond.name)} · ${mine && mine.t ? `your best ${fmtTime(mine.t)}` : done ? 'you have a time in' : 'one trail, one leaderboard for every rider'}${st.current ? ` · 🔥 ${st.current}` : ''}</span><span class="drow"><button class="btn go sm" id="dailyGo">${done ? 'Ride it again' : "Ride today's trail"}</button><button class="btn sm" id="dailyCal" aria-label="Daily calendar and your results">Calendar</button></span></div>`;
+  return `<div class="daily"><small>Daily #${dailyNumber(day)} · new in ${h ? h + ' h' : 'under an hour'}</small><b>${esc(spot.name)}</b><span class="muted">${cond.icon} ${esc(cond.name)} · ${mine && mine.t ? `your best ${fmtTime(mine.t)}` : done ? 'you have a time in' : 'one trail, one leaderboard for every rider'}${st.current ? ` · ${streakNote(st, h)}` : ''}</span><span class="drow"><button class="btn go sm" id="dailyGo">${done ? 'Ride it again' : "Ride today's trail"}</button><button class="btn sm" id="dailyCal" aria-label="Daily calendar and your results">Calendar</button></span></div>`;
 }
 function renderList() {
   const l = currentList();
