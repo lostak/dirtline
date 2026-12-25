@@ -19,7 +19,7 @@ import { TERRAIN_URL, IMAGERY, FUN_IMAGERY, tileUrl, fetchTimeout } from './load
 import { cutsFor, tileBox } from './baked.js';
 import { leafyShare, regionAt, winterOf, pinesAt } from './woods.js';
 import { kinAt, birchAt, aspenShare, fernsAt, fernShare, mossAt, bloomsAt, setBlooms } from './kin.js';
-import { leafLight } from './leaflight.js';
+import { leafLight, hazeOnce } from './leaflight.js';
 import { creekMaterial } from './creek.js';
 import { BASIN, digTile } from './basin.js';
 import { SLAB, SLAB_U, SLAB_HUE, SLAB_PARS, SLAB_MAP, SLAB_TRAIL, setSlabs, slabsAt, slabAt, bedrock } from './slab.js';
@@ -105,7 +105,7 @@ export const QUALITY = {
   // near the rider, and per metre of distance beyond (0.0012 ≈ 1 px at 1080p and a 56° view)
   low: { treeLod: 0.4, radius: 2, seg: [256, 128, 32, 16], tol: [0.05, 0.0028], treeChunks: 5, img: [2, 1, 0, 0], treeRings: 1, treeMax: 1400, treeSpacing: 9, shadows: false, dpr: 1.0, sharp: 1.65, aniso: 4, backdrop: 1, shade: true, far: 0, forest: FOREST.low, spires: FARF.low, crags: CRAGS.low, rocksR: 30, dressFar: DRESS_FAR.low, dressNear: DRESS_NEAR_LOW, featNear: FEAT_NEAR.low },
   medium: { treeLod: 0.6, radius: 2, seg: [256, 256, 64, 32], tol: [0.045, 0.0018], img: [2, 2, 1, 0], treeRings: 1, treeChunks: 5, treeMax: 2600, treeSpacing: 7.5, shadows: false, dpr: 1.5, sharp: 2.1, aniso: 8, backdrop: 1, shade: true, far: 1, post: true, cover: true, forest: FOREST.medium, spires: FARF.medium, crags: CRAGS.medium, rocksR: 45, dressFar: DRESS_FAR.medium, dressNear: DRESS_NEAR.medium, featNear: FEAT_NEAR.medium },
-  high: { radius: 3, seg: [256, 256, 64, 32], tol: [0.04, 0.0012], img: [3, 2, 1, 0], treeRings: 1, treeChunks: 5, treeMax: 4500, treeSpacing: 6.5, shadows: true, dpr: 2, aniso: 8, backdrop: 1, shade: true, far: 2, post: true, cover: true, forest: FOREST.high, spires: FARF.high, crags: CRAGS.high, rocksR: 65, dressFar: DRESS_FAR.high, dressNear: DRESS_NEAR.high, featNear: FEAT_NEAR.high },
+  high: { radius: 3, seg: [256, 256, 64, 32], tol: [0.04, 0.0012], img: [3, 2, 1, 0], treeRings: 1, treeChunks: 5, treeMax: 4500, treeSpacing: 6.5, shadows: true, ao: true, dpr: 2, aniso: 8, backdrop: 1, shade: true, far: 2, post: true, cover: true, forest: FOREST.high, spires: FARF.high, crags: CRAGS.high, rocksR: 65, dressFar: DRESS_FAR.high, dressNear: DRESS_NEAR.high, featNear: FEAT_NEAR.high },
 };
 
 // ---------- shared materials ----------
@@ -368,9 +368,9 @@ export function treeMaterial(edge = null, smooth = false) {
           outgoingLight += tThru * diffuseColor.rgb * vec3(${LEAF_THRU.TINT.map((v) => v.toFixed(2)).join(', ')}) * RECIPROCAL_PI * leafy * (needly ? ${LEAF_THRU.NEEDLE.toFixed(2)} : 1.0);
         #endif
         #include <opaque_fragment>`);
-    leafLight(sh);
+    leafLight(sh); hazeOnce(sh, true);
   };
-  m.customProgramCacheKey = () => (edge ? 'dirtline-tree20-edge' : 'dirtline-tree20');
+  m.customProgramCacheKey = () => (edge ? 'dirtline-tree21-edge' : 'dirtline-tree21');
   return m;
 }
 

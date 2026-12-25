@@ -14,7 +14,7 @@ import { juniperShare } from './climate.js';
 import { BLOOM, bloomAt } from './kin.js';
 import { overShade } from './castshade.js';
 import { coverOf } from './groundcover.js';
-import { leafLight } from './leaflight.js';
+import { leafLight, hazeOnce } from './leaflight.js';
 import { dampen } from './rain.js';
 import { inView, viewOf, TURN } from './grass.js';
 import { lot } from './house-style.js';
@@ -158,7 +158,7 @@ function bloom(sh) {
 export function plantMaterial(radius, fern) {
   const m = new THREE.MeshLambertMaterial(foliageParams(false));
   m.onBeforeCompile = (sh) => {
-    wearFoliage(sh, false); leafLight(sh); dampen(sh);
+    wearFoliage(sh, false); leafLight(sh); hazeOnce(sh, true); dampen(sh);
     sh.uniforms.uWind = wind; sh.uniforms.uR = radius;
     if (!fern) bloom(sh);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWind;\nuniform float uR;' + DUCK_GLSL)
@@ -174,7 +174,7 @@ export function plantMaterial(radius, fern) {
           transformed *= clamp((uR - gd) / 8.0, 0.0, 1.0) * ${fern ? '(1.0 - wetP.w) * ' : ''}standing(instanceMatrix[3].xyz - cameraPosition, length(instanceMatrix[0].xyz));
         #endif`);
   };
-  m.customProgramCacheKey = () => (fern ? 'dirtline-fern8' : 'dirtline-shrub9');
+  m.customProgramCacheKey = () => (fern ? 'dirtline-fern9' : 'dirtline-shrub10');
   return m;
 }
 
