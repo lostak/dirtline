@@ -19,6 +19,7 @@ export const ROAD = {
   AISLE: 5.5, BAY: 4.9, STALL: 2.55,   // m: a parking aisle's lane (service=parking_aisle), and on both sides of it the bays, so deep and so wide
   LIFT: 0.1,             // m above the ground
   STEP: 3,               // m between height samples along a road
+  SELF: 6,               // a road this much more than its width further along is another road to itself
   VERGE: 0.5,            // m of loose stones beyond the tarmac, thinning into the ground
   RANK: 0.004,           // m a metre of width: where roads cross, the wider lies on top
   JOIN: 1, TURN: 1.4,    // m apart and radians of turn at which two ends are still one road going on
@@ -149,7 +150,7 @@ export function roadEdges(r) {
 // One road's strip into g { pos, nor, rd, look, idx }, reaching VERGE past the tarmac on both sides, with a round end where
 // the road ends. Per vertex rd = metres from the centre line, metres along, half width, flags (1 = painted lines, 2 = gravel);
 // look = 0..255: how far inside another road (no edge or verge there), dirt off a trail, age.
-// ground(x, z) -> height or null; near = { open(x, z, r), dirt(x, z) } -> 0..1. Returns false (nothing added) if some ground
+// ground(x, z) -> height or null; near = { open(x, z, r, s), dirt(x, z) } -> 0..1. Returns false (nothing added) if some ground
 // isn't in.
 // side: from the middle of the strip to that edge (src/slender.js), and 1. Elsewhere 0, 0, 0 and the metres off the centre line
 // again, signed: round an end rd says the same all along the rim, and the tarmac's grain would be smeared and mirrored there
@@ -175,7 +176,7 @@ export function roadMesh(r, ground, g, near = null) {
     if (h) g.side.push(...h, 1); else g.side.push(0, 0, 0, off);
     g.pos.push(x, y + lift, z); g.nor.push(...n); g.rd.push(lat, s, hw, f);
     // the edge asks a step inside its own tarmac, so two roads side by side don't lose theirs
-    g.look.push(near && !r.bridge ? byte(near.open(x, z, r)) : 0, near && r.paved && !r.bridge ? byte(near.dirt(x, z)) : 0, age, r.lot && r.paved ? 255 : 0);
+    g.look.push(near && !r.bridge ? byte(near.open(x, z, r, s)) : 0, near && r.paved && !r.bridge ? byte(near.dirt(x, z)) : 0, age, r.lot && r.paved ? 255 : 0);
   };
   const N = S.map((p, i) => {   // the lie of the strip there: along it x across it
     const u = S[Math.max(0, i - 1)], v = S[Math.min(S.length - 1, i + 1)], ax = v.x - u.x, az = v.z - u.z, ay = (v.l + v.r - u.l - u.r) / 2, bx = p.lx - p.rx, bz = p.lz - p.rz, by = p.l - p.r;
@@ -211,8 +212,8 @@ export class RoadIndex {
     for (const r of roads) this.add(r);
   }
   add(r) {
-    const { cell } = this; for (let i = 1; i < r.pts.length; i++) {
-      const [ax, az] = r.pts[i - 1], [bx, bz] = r.pts[i], seg = { ax, az, bx, bz, r }, h = r.w / 2;
+    const { cell } = this; for (let i = 1, s = r.s0 || 0; i < r.pts.length; i++) {
+      const [ax, az] = r.pts[i - 1], [bx, bz] = r.pts[i], l = Math.hypot(bx - ax, bz - az), seg = { ax, az, bx, bz, r, s, l }, h = r.w / 2; s += l;
       for (let cx = Math.floor((Math.min(ax, bx) - h) / cell); cx <= Math.floor((Math.max(ax, bx) + h) / cell); cx++)
         for (let cz = Math.floor((Math.min(az, bz) - h) / cell); cz <= Math.floor((Math.max(az, bz) + h) / cell); cz++) {
           const k = ck(cx, cz); let a = this.map.get(k); if (!a) this.map.set(k, (a = [])); a.push(seg);
@@ -226,13 +227,15 @@ export class RoadIndex {
     } return [...out];
   }
   // (skip: a road's own id, to ask about the others)
-  // lane: only where one drives (not a car park's bays, not a lift's yard)
-  at(x, z, margin = 0, skip = -1, lane = false) {
+  // lane: only where one drives (not a car park's bays, not a lift's yard). s: how far along itself the road that asks is there; then it
+  // meets itself too, where it comes back round: a road goes into a roundabout and out again as one line on the map
+  at(x, z, margin = 0, skip = -1, lane = false, s0 = null) {
     const a = this.map.get(ck(Math.floor(x / this.cell), Math.floor(z / this.cell)));
     if (a) for (const s of a) {
-      if (s.r.id === skip || lane && s.r.yard) continue;
+      if (s.r.id === skip && s0 === null || lane && s.r.yard) continue;
       const dx = s.bx - s.ax, dz = s.bz - s.az, L2 = dx * dx + dz * dz || 1;
-      const t = Math.max(0, Math.min(1, ((x - s.ax) * dx + (z - s.az) * dz) / L2)), ex = x - s.ax - dx * t, ez = z - s.az - dz * t, h = (lane && s.r.lot ? ROAD.AISLE : s.r.w) / 2 + margin;
+      const t = Math.max(0, Math.min(1, ((x - s.ax) * dx + (z - s.az) * dz) / L2)); if (s.r.id === skip && Math.abs(s.s + s.l * t - s0) < s.r.w + ROAD.SELF) continue;
+      const ex = x - s.ax - dx * t, ez = z - s.az - dz * t, h = (lane && s.r.lot ? ROAD.AISLE : s.r.w) / 2 + margin;
       if (ex * ex + ez * ez <= h * h) return s.r;
     }
     return null;
@@ -250,8 +253,8 @@ export function tarTexture() {
   return tar;
 }
 export function growTar(loader) {
-  if (asked) return; asked = true;
-  loader.request({ kind: 'tar' }).then((r) => { if (r.ok) { const t = tarTexture(); t.image.data = r.px; t.needsUpdate = true; } else asked = false; });
+  if (asked) return; asked = true;   // (urgent: it goes to the worker at once instead of after every photo, 10 s into a ride through a village)
+  loader.request({ kind: 'tar', urgent: true }).then((r) => { if (r.ok) { const t = tarTexture(); t.image.data = r.px; t.needsUpdate = true; } else asked = false; });
 }
 // Centre lines are yellow all over the Americas and white nearly everywhere else.
 export const yellowLines = (lon) => lon < -30 && lon > -170;
@@ -367,7 +370,7 @@ export class Roads {
   touch() { for (const c of this.chunks.values()) if (c.pending > 0 && !c.queued) { c.queued = true; this.queue.push(c); } }
   // a slice of chunk builds within budget ms; ground(x, z) -> height or null
   build(ground, budget = Infinity) {
-    const t0 = performance.now(), near = { open: (x, z, r) => (this.index.at(x, z, 0.1, r.id) ? 1 : 0), dirt: (x, z) => (this.dirtAt ? this.dirtAt(x, z) : 0) };
+    const t0 = performance.now(), near = { open: (x, z, r, s) => (this.index.at(x, z, 0.1, r.id, false, s) ? 1 : 0), dirt: (x, z) => (this.dirtAt ? this.dirtAt(x, z) : 0) };
     while (this.queue.length) {
       const c = this.queue.shift(); c.queued = false;
       const g = roadGeo();

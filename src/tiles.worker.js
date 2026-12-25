@@ -13,7 +13,7 @@ import { paintSward } from './sward-paint.js';
 import { paintRock } from './rock-paint.js';
 import { CLOUDP, openClouds, paintVeil, sheetReader } from './cloudpaint.js';
 import { paintCards } from './farpaint.js';
-import { paintTar } from './tarpaint.js';
+import { tarSteps } from './tarpaint.js';
 import { paintRibs } from './ribs-paint.js';
 import { floorSteps } from './floor-paint.js';
 import { coatSteps, baySteps } from './facade-paint.js';
@@ -133,7 +133,7 @@ self.onmessage = async (e) => {
     } else if (m.kind === 'cards') {
       const px = paintCards(); self.postMessage({ id: m.id, ok: true, px }, [px.buffer]);
     } else if (m.kind === 'tar') {
-      const px = paintTar(); self.postMessage({ id: m.id, ok: true, px }, [px.buffer]);
+      const px = await piecemeal(tarSteps()); self.postMessage({ id: m.id, ok: true, px }, [px.buffer]);
     } else if (m.kind === 'forget') {
       const st = stores.get(m.z); if (st) st.dropTile(m.tx, m.ty);
       gridCaches.delete(`${m.z}/${m.tx}/${m.ty}`);

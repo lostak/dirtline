@@ -7,6 +7,7 @@ import { COAT, BAY, paintCoats, paintBays, coatSteps, baySteps } from '../src/fa
 import { PLACES, placeAt, houseStyle, lot, HUT, HALL } from '../src/house-style.js';
 import { buildingMesh, mesh, piece, facadeGeometry } from '../src/buildings.js';
 import { dress, HouseDress, DRESS } from '../src/house-dress.js';
+import { onRoof } from '../src/rooftop.js';
 import * as THREE from '../vendor/three.module.min.js';
 
 const N = 128, coats = paintCoats(N), bays = paintBays(N);
@@ -82,4 +83,18 @@ test('only near you: built a few houses a frame, let go again when you leave, bu
   D.set(list); let n = 0; while (D.update(500, 500, 0)) n++; const near = root.children.length; assert.ok(n > 100, `${n} small steps`); let far = 0; for (const c of D.cells.values()) { const d = Math.hypot(c.x - 500, c.z - 500); assert.equal(!!c.mesh, d < DRESS.R.low); if (!c.mesh) far++; } assert.ok(near > 5 && far > near);
   D.renew(list); assert.ok(D.update(500, 500, 0)); while (D.update(500, 500, 9)); assert.equal(root.children.length, near); D.update(5000, 500, 9); assert.equal(root.children.length, 0, 'all let go'); assert.equal(D.update(5000, 500, 9), false);
   D.clear(); assert.equal(D.cells.size, 0);
+});
+
+test('a flat roof: a cornice round its edge that shows its face from below and above, and things on it that stand clear of the edge and of each other', () => {
+  const flatHouse = (id, w, d, h, extra = {}) => { const b = { ...box(id, w, d, h), known: true, ...extra }, W = mesh(); buildingMesh(b, 0, W, placeAt(50, -120)); return b; }, n = { stairs: 0, cooler: 0, light: 0, vent: 0 }; let bare = 0;
+  for (let i = 1; i < 60; i++) for (const [w, d, h, ell] of [[34, 48, 15, 0], [18, 14, 12, 0], [30, 30, 12, 1]]) {
+    const b = flatHouse(i * 7919, w, d, h, ell ? { outer: [[0, 0], [w, 0], [w, 12], [12, 12], [12, d], [0, d]] } : {}); if (b.roof !== 'flat') continue; const L = onRoof(b); assert.deepEqual(onRoof(b), L, 'the same for everybody'); if (!L.length) bare++;
+    L.forEach((o, k) => { n[o.kind]++; const v = [-o.u[1], o.u[0]]; for (const [p, q] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { const x = o.x + o.u[0] * o.a * p + v[0] * o.w * q, z = o.z + o.u[1] * o.a * p + v[1] * o.w * q; assert.ok(x > 0.5 && z > 0.5 && x < w - 0.5 && z < d - 0.5 && !(ell && x > 11.5 && z > 11.5), `${o.kind} at ${x.toFixed(1)}, ${z.toFixed(1)}`); } for (const e of L.slice(k + 1)) assert.ok(Math.hypot(o.x - e.x, o.z - e.z) > Math.max(o.a, o.w) + Math.min(e.a, e.w)); });
+    const M = mesh(); dress(b, M, piece); let far = 0, up = -Infinity; for (let k = 0; k < M.pos.length; k += 3) { if (M.pos[k + 1] > b.top - 0.6 && M.pos[k + 1] < b.rim + 0.1) far = Math.max(far, -M.pos[k], -M.pos[k + 2]); up = Math.max(up, M.pos[k + 1]); }
+    assert.ok(far > 0.05 && far < 0.4, `the edge stands out ${far.toFixed(2)} m`); assert.ok(up < b.top + 2.6);
+    // every piece of the edge looks away from the wall it is on, up, down, or in over the roof
+    if (ell) continue; for (let k = 0; k < M.pos.length; k += 9) { const p = M.pos.slice(k, k + 9), a = [p[3] - p[0], p[4] - p[1], p[5] - p[2]], c = [p[6] - p[0], p[7] - p[1], p[8] - p[2]], nx = a[1] * c[2] - a[2] * c[1], nz = a[0] * c[1] - a[1] * c[0]; const xs = [p[0], p[3], p[6]]; if (Math.max(...xs) < -0.05 && Math.min(p[1], p[4], p[7]) > b.top && Math.max(...xs) - Math.min(...xs) < 1e-6) assert.ok(nx < 0, 'the west side looks west'); void nz; }
+  }
+  assert.ok(n.stairs > 40 && n.cooler > 200 && n.light > 120 && n.vent > 200, JSON.stringify(n)); assert.ok(bare < 6, `${bare} bare`);
+  const low = flatHouse(5, 34, 48, 15); low.deck = true; assert.equal(onRoof(low).length, 0, 'nothing on a roof another house stands over');
 });

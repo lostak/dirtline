@@ -33,10 +33,10 @@ export function* planning(r, at) {
       const ox = p.ox * sd, oz = p.oz * sd, o = { x: p.x + ox * hw, z: p.z + oz * hw, ox, oz, s: p.s, w: 0, k: 1, blocked: false }, X = (d) => p.x + ox * (hw + d), Z = (d) => p.z + oz * (hw + d), town = at.town(o.x, o.z), W = PAVE.WIDE[0];
       // the inside of a bend too tight for it
       if (i) { const q = S[i - 1], ax = p.x + ox * (hw + W) - q.x - q.ox * sd * (hw + W), az = p.z + oz * (hw + W) - q.z - q.oz * sd * (hw + W); if (ax * (p.x - q.x) + az * (p.z - q.z) <= 0) { o.blocked = true; return o; } }
-      if (!at.free(X(0.12), Z(0.12), r)) { o.blocked = true; return o; } for (const w of PAVE.WIDE) if (at.free(X(w), Z(w), r) && at.free(X(w * 0.55), Z(w * 0.55), r)) { o.fit = w; break; } if (!o.fit) { o.blocked = true; return o; }
+      if (!at.free(X(0.12), Z(0.12), r, p.s)) { o.blocked = true; return o; } for (const w of PAVE.WIDE) if (at.free(X(w), Z(w), r, p.s) && at.free(X(w * 0.55), Z(w * 0.55), r, p.s)) { o.fit = w; break; } if (!o.fit) { o.blocked = true; return o; }
       if (town && (town > 1 || r.cls !== 'minor' || sd === one) && at.yard(X(1), Z(1)) > (r.cls === 'minor' && town < 2 ? 1 : 0)) o.w = o.fit;
       // in the middle of the town: up to the wall of the house, where nothing else is in between
-      if (o.w && town > 1 && at.house) for (let d = W; d <= PAVE.FRONT; d += 0.5) { if (at.house(X(d), Z(d))) { o.front = d + 0.1; break; } if (!at.free(X(d), Z(d), r)) break; o.open = d; }
+      if (o.w && town > 1 && at.house) for (let d = W; d <= PAVE.FRONT; d += 0.5) { if (at.house(X(d), Z(d))) { o.front = d + 0.1; break; } if (!at.free(X(d), Z(d), r, p.s)) break; o.open = d; }
       return o;
     };
     for (let i = 0; i < S.length; i++) { L.push(look(S[i], i)); if (i % 6 === 5) yield; }

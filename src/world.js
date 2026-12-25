@@ -593,7 +593,7 @@ export class World {
     // parked cars and street lamps, clear of houses, trails, lifts, water and every other road's lane
     this.street = new Street(this.root, {
       roads: this.roads, region: frame ? placeAt(frame.lat0, frame.lon0).name : 'west', yard: (x, z) => this.buildings.yard(x, z), ground: (x, z) => (this.terrain.has(x, z) ? this.terrain.ground(x, z) : null),
-      other: (x, z, r, w) => this.roads.index.at(x, z, w, r.id, true),
+      other: (x, z, r, w, s) => this.roads.index.at(x, z, w, r.id, true, s),
       free: (x, z, w) => { const n = this.index.nearest(x, z, w + 5, (t) => t.kind !== 'run'); if (n && n.dist < n.trail.width / 2 + w + 0.6 || Math.hypot(x, z) < 9 || this.nearLift(x, z, 7) || this.tableNear(x, z, w + 1.7) || this.water.wet(x, z) || this.water.creeks.near(x, z, 1)) return false; for (const [a, b] of [[0, 0], [w, w], [w, -w], [-w, w], [-w, -w]]) if (this.buildings.inside(x + a, z + b)) return false; return true; },
     });
     // the yards at the lifts' feet (src/base.js): room there is where nothing of the map or the trails is
@@ -601,7 +601,7 @@ export class World {
     this.pave = new Pavements(this.root, {
       house: (x, z) => this.buildings.inside(x, z),
       roads: this.roads, yard: (x, z) => this.buildings.yard(x, z), ground: (x, z) => (this.terrain.has(x, z) ? this.terrain.ground(x, z) : null),
-      free: (x, z, r) => { const q = this.roads.index.at(x, z, 0.15, r.id); if (q && !q.yard || this.buildings.inside(x, z) || this.water.wet(x, z) || this.water.creeks.near(x, z, 0.5) || Math.hypot(x, z) < 6) return false; const n = this.index.nearest(x, z, 6, (t) => t.kind !== 'run'); return !(n && n.dist < n.trail.width / 2 + 0.5); },
+      free: (x, z, r, s) => { const q = this.roads.index.at(x, z, 0.15, r.id, false, s); if (q && !q.yard || this.buildings.inside(x, z) || this.water.wet(x, z) || this.water.creeks.near(x, z, 0.5) || Math.hypot(x, z) < 6) return false; const n = this.index.nearest(x, z, 6, (t) => t.kind !== 'run'); return !(n && n.dist < n.trail.width / 2 + 0.5); },
     });
     // hedges, walls and fences round the houses' gardens, open where a road, a trail, water or a lift comes through
     this.gardens = new Gardens({

@@ -117,7 +117,7 @@ export function waterFromTile(layers, z, tx, ty, frame) {
   return { polys, lines };
 }
 
-const inRing = (r, x, z) => {
+export const inRing = (r, x, z) => {
   let ins = false;
   for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
     const a = r[i], b = r[j];
