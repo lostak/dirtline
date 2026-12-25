@@ -14,6 +14,7 @@ export const FIELD = {
   REACT: [0.12, 0.5], OFF: 3.4,      // s before they move; m/s² off the line
   BEST: [0.955, 0.985, 1.015, 1.06, 1.13],   // their times against your best on this trail
   REF: [1.1, 1.22, 1.35, 1.5, 1.7],  // and against the trail's reference time, when you have none (gold is 1.1, silver 1.3, bronze 1.65)
+  FORM: 0.09,                        // on one stage of an enduro they do better or worse than that by up to so much (src/enduro.js)
   FLOOR: 1.02, JIT: 0.012,           // nobody is faster than this times the reference; how much a time is off its mark, either way
   STYLE: 0.07, WAVE: 70,             // how much quicker or slower than their mean they are here and there, over so many m
   LANE: 0.42, ROOM: 0.95, NEXT: 3.2, TAIL: 7, WIDE: 1.5, SLIDE: 1.7,   // m off the line they ride; m to the side they leave whoever is within so many m along, and whom they follow within so many when that is you: your camera rides there; m off it at most; m/s sideways
@@ -30,13 +31,15 @@ const F = FIELD, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), between = ([a
 export const canRace = (route) => !!route && route.kind === 'mtb' && route.len >= F.LEN && route.pts.length > 2;
 
 // Who rides, and what time each is to do: [{ id, name, kit, time, seed }], the fastest first. ref: the trail's reference time; best: yours,
-// or 0; kits: how many colours there are. The same seed, count and ref give the same field
-export function drawField({ seed, n = F.N, ref, best = 0, kits = 10 }) {
+// or 0; kits: how many colours there are; stage: which one of an enduro, where the same riders have better and worse days. The same seed,
+// count, ref and stage give the same field
+export function drawField({ seed, n = F.N, ref, best = 0, kits = 10, stage = null }) {
   const r = rng(hashStr(String(seed))), names = [...F.NAMES], base = best > 0 ? F.BEST : F.REF, of = best > 0 ? best : ref, out = [];
   for (let i = 0; i < n; i++) {
     const q = n > 1 ? i / (n - 1) * (base.length - 1) : 1, a = Math.floor(q), k = base[a] + ((base[a + 1] ?? base[a]) - base[a]) * (q - a);
     out.push({ id: `field:${i}`, name: names.splice(Math.floor(r() * names.length), 1)[0], kit: [0, 0, 0].map(() => Math.floor(r() * kits)), time: Math.max(ref * F.FLOOR * (1 + 0.01 * i), of * k * (1 + (r() * 2 - 1) * F.JIT)), seed: Math.floor(r() * 1e9) });
   }
+  if (stage != null) { const day = rng(hashStr(`${seed}/${stage}`)); out.forEach((w, i) => { w.time = Math.max(ref * F.FLOOR * (1 + 0.01 * i), w.time * (1 + (day() * 2 - 1) * F.FORM)); w.seed = Math.floor(day() * 1e9); }); }
   return out.sort((x, y) => x.time - y.time);
 }
 

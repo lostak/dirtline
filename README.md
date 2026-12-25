@@ -90,6 +90,8 @@ Static site, no build step (ES modules). GitHub Pages serves the repo root.
 - `src/replay.js` recording, playback, replay cameras, photo names and captions (pure, tested)
 - `src/daily.js` daily trail, light, log, calendar and share text · `src/dailyview.js` the Daily panel and result strip (pure, tested)
 - `src/progress.js` stats, achievements, levels, gear (pure, tested) · `src/profile.js` Rider panel and unlock toasts
+- `src/bends.js` trails as curves through the map's points
+- `src/enduro.js` an enduro's stages, times and table (pure, tested); `src/stages.js` runs one in the game
 - `src/field.js` riders to race: who, their times and plans, places and gaps (pure, tested), and drawing them
 - `src/crew.js` rooms, crews, rider state, group runs (pure, tested) · `src/together.js` other riders in the game · `src/net/` realtime transport + shared Supabase client
 - `src/globe.js` MapLibre globe picker · `src/spots.js` featured parks · `src/funmaps.js` made-up maps · `src/main.js` UI, input, camera, loop
@@ -105,7 +107,9 @@ frame, every network call has a timeout, and the ride starts as soon as the grou
 
 ### Races
 
-Any bike trail of 200 m or more can be raced: **Race five riders** in the Trails panel (or on a result card) puts five riders on the grid in front of you, and the timer shows your place and the gaps as you go. `src/field.js` works out each rider's whole run before the gate drops, from the same pace model as the medal times and a seed: two of them a little quicker than your best on that trail and three slower, or spread round the medals where you have no time yet, and none faster than the trail can be ridden. Everything they do on the way (room to the side, tucking in behind, flying the jumps) is for the eye only and never changes their time. In a **group run** the call carries the seed, so everybody races the same riders, metre for metre, without a message sent about them (off in Settings: Racers in your group runs). A replay of a race shows them too. Only the nearest are drawn in full (two on Low); the others use the light shape of the people by the trail.
+Any bike trail of 200 m or more can be raced: **Race** in the Trails panel (or on a result card) puts five riders on the grid in front of you, and the timer shows your place and the gaps as you go. `src/field.js` works out each rider's whole run before the gate drops, from the same pace model as the medal times and a seed: two of them a little quicker than your best on that trail and three slower, or spread round the medals where you have no time yet, and none faster than the trail can be ridden. Everything they do on the way (room to the side, tucking in behind, flying the jumps) is for the eye only and never changes their time. In a **group run** the call carries the seed, so everybody races the same riders, metre for metre, without a message sent about them (off in Settings: Racers in your group runs). A replay of a race shows them too. Only the nearest are drawn in full (two on Low); the others use the light shape of the people by the trail.
+
+**Enduro** in the same place makes the trail you pick the first of three timed stages, all against the same riders; the lowest total time wins. In the Riders panel **Enduro, 3 stages** asks everybody in the room along.
 
 ### Trail medals
 

@@ -57,6 +57,9 @@
 <link rel="modulepreload" href="src/mvt.js">
 <link rel="modulepreload" href="src/osmtiles.js">
 <link rel="modulepreload" href="src/treadface.js">
+<link rel="modulepreload" href="src/bends.js">
+<link rel="modulepreload" href="src/enduro.js">
+<link rel="modulepreload" href="src/stages.js">
 <link rel="modulepreload" href="src/trails.js">
 <link rel="modulepreload" href="src/runs.js">
 <link rel="modulepreload" href="src/online.js">
@@ -364,6 +367,8 @@ body.touch #map .maplibregl-ctrl-group button{width:44px;height:44px}
 #resGroup:not(:empty){margin:10px 0 12px}#resGroup .lb{gap:3px}#resGroup .lb li{min-height:30px;height:30px;padding:2px 10px;text-align:left}
 #resGroup li:nth-child(1) .n{color:#ffd35c}
 @media (pointer:coarse){body.touch:has(#result:not(.hide)) #touch{visibility:hidden}}   /* the thumbs' buttons lay over the card's own */
+#resGroup .up{color:#7ddc8a}#resGroup .dn{color:#ff9a8a}#resGroup .gp{color:var(--dim);font-size:12px}
+#result.stage #resChallenge,#result.stage #resAgain,#result.stage #resRace{display:none}   /* between two stages the way on is the next one */
 #result .row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:14px}
 #count{position:absolute;inset:0;display:grid;place-items:center;font:800 140px "Barlow Condensed","Arial Narrow",sans-serif;text-shadow:0 6px 30px rgba(0,0,0,.6);pointer-events:none}
 
@@ -375,7 +380,7 @@ body.touch #map .maplibregl-ctrl-group button{width:44px;height:44px}
 .tfilter{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:0 12px 8px}
 .tfilter input{flex:1 1 150px;min-width:0;height:36px;border-radius:10px;border:1px solid var(--line);background:rgba(0,0,0,.25);color:var(--ink);padding:0 10px;font:inherit;user-select:text;-webkit-user-select:text}
 .tfilter .seg button{padding:0 9px;font-size:12.5px}
-.rmode{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:0 12px 8px}
+.rmode{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:0 12px 6px}#raceSay{margin:0;padding:0 14px 8px;font-size:12.5px}
 .rmode button{height:38px;border-radius:10px;border:1px solid var(--line);background:rgba(0,0,0,.25);color:var(--dim);font:600 13px Inter,sans-serif}
 .rmode button.on{border-color:#ffd35c;color:#ffd35c;background:rgba(255,211,92,.12)}
 .tprog{display:flex;align-items:center;gap:10px;padding:0 12px 8px;font-size:12.5px;color:var(--dim)}
@@ -509,8 +514,9 @@ body.touch #chatBtn:not(.hide)~#micBtn{margin-left:52px}
 .rtag i{font-style:normal;font-size:22px;line-height:1;opacity:0;transform:translateY(6px);transition:opacity .2s,transform .2s;order:-1}
 .rtag.react i{opacity:1;transform:none}
 .rtag i.say{font:700 12.5px Inter,sans-serif;padding:3px 8px;border-radius:9px;background:#fff;color:#0c1411;white-space:nowrap}
-#groupBanner{position:absolute;left:50%;top:calc(76px + var(--sat));transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:8px 8px 8px 14px;font-size:13.5px;max-width:calc(100vw - 24px);z-index:6}
-#groupBanner b{color:var(--ink)}
+#groupBanner,#stageBar{position:absolute;left:50%;top:calc(76px + var(--sat));transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:8px 8px 8px 14px;font-size:13.5px;max-width:calc(100vw - 24px);z-index:6}
+#achToast.on ~ #groupBanner,#achToast.on ~ #stageBar{top:calc(174px + var(--sat))}   /* not under what you just earned */
+#groupBanner b,#stageBar b{color:var(--ink)}
 /* a game of B-I-K-E: what to do now and the seconds left, then everyone's letters */
 #bikeBox{position:absolute;left:50%;top:calc(124px + var(--sat));transform:translateX(-50%);width:max-content;max-width:min(380px,calc(100vw - 24px));padding:6px 6px 6px 12px;font-size:13.5px;line-height:1.3;z-index:6}
 .bkTop{display:flex;align-items:center;gap:8px}#bkText{flex:1 1 auto;color:var(--ink);font-weight:600}#bkLeft{font:700 22px "Barlow Condensed","Arial Narrow",sans-serif;min-width:24px;text-align:right;color:var(--acc2)}#bkLeft.low{color:#ff7a52}
@@ -518,7 +524,7 @@ body.touch #chatBtn:not(.hide)~#micBtn{margin-left:52px}
 #bkRiders{display:flex;flex-wrap:wrap;gap:2px 12px}#bkRiders:empty{display:none}#bkRiders span{display:inline-flex;align-items:baseline;gap:3px;color:var(--dim)}#bkRiders b{font-weight:600;max-width:86px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-right:2px}#bkRiders .turn b{color:var(--acc2)}#bkRiders .out{opacity:.5}
 #bkRiders i{font:700 15px "Barlow Condensed","Arial Narrow",sans-serif;opacity:.28}#bkRiders i.on{opacity:1;color:#ff7a52}#bkRiders em{font-style:normal;color:#9be38c}
 #bikeBox.hot{animation:bkhot .7s ease-out}@keyframes bkhot{0%{box-shadow:0 0 0 0 rgba(255,179,71,.9)}100%{box-shadow:0 0 0 16px rgba(255,179,71,0)}}
-body.bikegame #toast,body.bikegame #groupBanner{top:calc(236px + var(--sat))}
+body.bikegame #toast,body.bikegame #groupBanner,body.bikegame #stageBar{top:calc(236px + var(--sat))}
 #watchBar{position:absolute;left:50%;bottom:calc(18px + var(--sab));transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:8px 8px 8px 14px;font-size:13.5px;max-width:calc(100vw - 24px);z-index:6;white-space:nowrap}
 #watchBar b{color:var(--ink)}
 /* phones: the top is full of HUD, so a two-line card in the clear middle-left (portrait) or between the
@@ -603,7 +609,7 @@ body.lifting.touch #prompt{bottom:calc(22px + var(--sab))}
   body.touch.bikegame #runBox{top:calc(191px + var(--sat));padding:1px 12px}body.touch.bikegame #runBox>:not(#runTop){display:none}
   body.touch #bkRiders{display:grid;grid-template-columns:1fr 1fr}body.touch #bkRiders b{max-width:54px}
   body.bikegame #toast{top:auto}
-  body.bikegame #groupBanner{top:calc(232px + var(--sat))}
+  body.bikegame #groupBanner,body.bikegame #stageBar{top:calc(232px + var(--sat))}
   #toast{top:auto;bottom:calc(260px + var(--sab));max-width:calc(100vw - 24px)}
 }
 @media (orientation:landscape) and (max-height:500px){
@@ -617,10 +623,11 @@ body.lifting.touch #prompt{bottom:calc(22px + var(--sab))}
   #runTime{font-size:28px}
   #tut{top:auto;bottom:calc(84px + var(--sab));width:min(420px,46vw)}
   body.touch #runBox{top:calc(76px + var(--sat))}
-  body.touch.bikegame #toast,body.touch.bikegame #groupBanner{top:calc(160px + var(--sat))}
+  body.touch.bikegame #toast,body.touch.bikegame #groupBanner,body.touch.bikegame #stageBar{top:calc(160px + var(--sat))}
   body.touch #bikeBox{top:calc(56px + var(--sat));max-width:330px}body.touch.bikegame #runBox{top:calc(10px + var(--sat));min-width:0;padding:1px 12px}body.touch.bikegame #runBox>:not(#runTop){display:none}
   #result{top:calc(50% + (var(--sat) - var(--sab)) / 2);max-height:calc(100% - var(--sat) - var(--sab) - 16px);overflow:auto;padding:14px 22px}
   #result h3{font-size:48px}
+  #result.stage .row{position:sticky;bottom:-14px;margin:8px -22px -14px;padding:8px 22px 10px;background:rgba(24,30,26,.94);flex-wrap:nowrap}#result.stage .row .btn{padding:0 14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#result.stage .row .btn:not(#resNext){flex:0 0 auto}#result.stage kbd,#result.stage #resMedal{display:none}   /* the way on, without scrolling for it */
   #stick{width:130px;height:130px}
   #bHop{width:80px;height:80px}
 }
@@ -865,7 +872,7 @@ body.portal { -webkit-user-select: none; user-select: none; }
   <div id="mini" class="glass"><canvas id="miniC" width="340" height="340"></canvas></div>
   <div id="toast" class="glass hide"></div>
   <div id="result" class="glass hide"><div class="rk" id="resKind">Finished</div><h3 id="resTime">0:00.00</h3><div id="resSub" class="muted"></div><div id="resMedal"></div><div id="resDaily"></div><div id="resGroup"></div><div id="resBoard"></div>
-    <div class="row"><button class="btn go" id="resChallenge">Challenge a friend</button><button class="btn" id="resAgain">Ride it again <kbd>R</kbd></button><button class="btn hide" id="resRace">Race this trail</button><button class="btn" id="resReplay">Watch replay <kbd>V</kbd></button><button class="btn hide" id="resDailyCal">Calendar</button><button class="btn" id="resClose">Close</button></div></div>
+    <div class="row"><button class="btn go hide" id="resNext"></button><button class="btn go" id="resChallenge">Challenge a friend</button><button class="btn" id="resAgain">Ride it again <kbd>R</kbd></button><button class="btn hide" id="resRace">Race this trail</button><button class="btn" id="resReplay">Watch replay <kbd>V</kbd></button><button class="btn hide" id="resDailyCal">Calendar</button><button class="btn" id="resClose">Close</button></div></div>
   <div id="count" class="hide"></div>
   <div id="peaks" aria-hidden="true"></div>
   <div id="tags"><div id="findZone"></div></div>
@@ -873,6 +880,7 @@ body.portal { -webkit-user-select: none; user-select: none; }
   <div id="watchBar" class="glass hide"><span id="wbText"></span><button class="btn sm" id="wbNext">Next rider</button><button class="btn go sm" id="wbRide">Back to riding</button></div>
   <div id="bikeBox" class="glass hide" role="status"><div class="bkTop"><span id="bkText"></span><b id="bkLeft"></b><button class="btn go sm" id="bkJoin">Join</button><button class="btn sm" id="bkQuit" aria-label="Leave the game">✕</button></div><div id="bkRiders"></div></div>
   <div id="groupBanner" class="glass hide"><span id="gbText"></span><button class="btn go sm" id="gbJoin">Join</button><button class="btn sm" id="gbClose" aria-label="Dismiss">✕</button></div>
+  <div id="stageBar" class="glass hide" role="status"><span id="sbText"></span><button class="btn go sm" id="sbGo">Ride</button><button class="btn sm" id="sbClose" aria-label="Leave the enduro">✕</button></div>
   <div id="tut" class="glass hide"><div class="n" id="tutN">1/6</div><div class="t" id="tutT"></div><button class="btn sm" id="tutSkip">Skip</button></div>
 </div>
 
@@ -907,7 +915,8 @@ body.portal { -webkit-user-select: none; user-select: none; }
 <aside id="trails" class="panel glass hide">
   <header><h2>Trails &amp; lifts</h2><button class="icon-btn" data-close aria-label="Close">✕</button></header>
   <div class="tabs" id="trailTabs"><button class="on" data-k="mtb">Bike trails</button><button data-k="run">Ski runs</button><button data-k="path">Paths</button><button data-k="lift">Lifts</button></div>
-  <div class="rmode" id="raceMode" role="group" aria-label="How to ride a trail"><button data-v="0">Against the clock</button><button data-v="1">Race five riders</button></div>
+  <div class="rmode" id="raceMode" role="group" aria-label="How to ride a trail"><button data-v="0">Time trial</button><button data-v="1">Race</button><button data-v="2">Enduro</button></div>
+  <p id="raceSay" class="muted"></p>
   <div class="tfilter"><input id="trailQ" placeholder="Filter by name" autocomplete="off" spellcheck="false" enterkeyhint="search"><div class="seg" id="trailSort"><button data-v="near" class="on">Near</button><button data-v="drop">Drop</button><button data-v="diff">Easy first</button><button data-v="new" title="Trails you have not ridden yet, nearest first">To ride</button></div></div>
   <div id="trailProg" class="tprog hide"></div>
   <div class="body" id="trailList"></div>
@@ -918,7 +927,7 @@ body.portal { -webkit-user-select: none; user-select: none; }
   <p id="crewRoom" class="muted crewroom"></p>
   <div class="crewbtns"><button class="btn go sm" id="crewNew">Start a private crew</button><button class="btn go sm hide" id="crewInvite">Invite friends</button><button class="btn sm hide" id="crewLeave">Back to public</button></div>
   <div class="tfilter"><input id="crewCode" placeholder="Crew code" maxlength="8" autocomplete="off" spellcheck="false" enterkeyhint="go"><button class="btn sm" id="crewJoin">Join crew</button></div>
-  <div class="crewbtns"><button class="btn sm" id="crewGroupGo">Group run</button><button class="btn sm" id="crewBike" title="One lands a trick, the others match it or take a letter">Play B-I-K-E</button><button class="btn go sm hide" id="crewVoice">Talk to your crew</button></div>
+  <div class="crewbtns"><button class="btn sm" id="crewGroupGo">Group run</button><button class="btn sm" id="crewEnduro" title="Three trails, one after the other: the lowest total time wins">Enduro, 3 stages</button><button class="btn sm" id="crewBike" title="One lands a trick, the others match it or take a letter">Play B-I-K-E</button><button class="btn go sm hide" id="crewVoice">Talk to your crew</button></div>
   <div id="crewReact" class="reacts"></div>
   <div id="crewSay" class="says"></div>
   <div class="body"><div id="crewList"></div><div id="crewTricks" class="tricks hide"></div><div id="crewFeed" class="feed muted"></div></div>

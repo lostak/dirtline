@@ -364,6 +364,7 @@ export class Together {
     $('crewVoice').onclick = () => (this.voice.state === 'off' ? this.startVoice() : this.voice.stop());
     $('micBtn').onclick = () => this.voice.setMuted(!this.voice.muted);
     $('crewGroupGo').onclick = () => this.callGroup();
+    $('crewEnduro').onclick = () => { const r = this.h.currentRoute(); if (r && this.crew && this.h.enduro(r) && this.h.isOpen('crew')) this.h.togglePanel('crew'); };
     $('wbNext').onclick = () => this.nextWatch();
     $('wbRide').onclick = () => this.stopWatch();
     $('gbJoin').onclick = () => this.joinGroup();
@@ -453,6 +454,7 @@ export class Together {
     $('crewVoice').classList.toggle('hide', !c.crew || !canTalk());
     const route = this.h.currentRoute();
     $('crewGroupGo').disabled = !route || !c.joined;
+    $('crewEnduro').disabled = !route || !c.joined;
     $('crewGroupGo').textContent = route ? `Group run: ${route.name}` : 'Group run (ride near a trail first)';
     const bike = c.bike && c.bike.s.ph !== 'over' ? c.bike.s : null; $('crewBike').textContent = c.inBike() ? 'Leave the game' : bike && bike.ph === 'lobby' ? 'Join the game of B-I-K-E' : 'Play B-I-K-E';
     $('crewBike').disabled = !c.joined || (!!bike && !c.inBike() && bike.ph !== 'lobby') || (!bike && ![...c.peers.values()].some((p) => c.together(p)));
@@ -525,14 +527,14 @@ export class Together {
     const g = this.crew && this.crew.group; if (!g) return;
     const route = this.h.routeForKey(g.key);
     if (!route) { this.h.toast(`${g.name} isn't on your map here.`); return; }
-    g.joined = true; $('groupBanner').classList.add('hide');
+    g.joined = true; $('groupBanner').classList.add('hide'); if (this.onGroup) this.onGroup();
     this.h.rideRoute(route, g.at);
   }
   renderBanner() {
     const g = this.crew && this.crew.group, el = $('groupBanner');
     if (!g || g.mine || g.joined || g.dismissed || Date.now() > g.at + 20000) { el.classList.add('hide'); return; }
     const left = Math.ceil((g.at - Date.now()) / 1000);
-    $('gbText').innerHTML = `<b>${esc(g.by)}</b> called a group run on <b>${esc(g.name)}</b> · ${left > 0 ? `gate drops in ${left} s` : 'riding now'}`;
+    $('gbText').innerHTML = `<b>${esc(g.by)}</b> ${g.enduro ? `called an enduro${g.enduro.i ? '' : ' that starts'} on` : 'called a group run on'} <b>${esc(g.name)}</b> · ${left > 0 ? `gate drops in ${left} s` : 'riding now'}`;
     el.classList.remove('hide');
   }
   // after a finished run: the group standings, or null if this run wasn't part of one

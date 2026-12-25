@@ -4,6 +4,7 @@
 // started from different points still line up. Pure module: no DOM, no three.js.
 import { MeshTransport, linkTone, linkLabel } from './net/mesh.js';
 import { BIKE, Game, cleanGame } from './bikegame.js';
+import { cleanEnduro } from './enduro.js';
 import { TRICKS, TrickSession, packTrick, unpackTrick, worthTelling, trickWords } from './tricks.js';
 
 export const SEND_HZ = 6;            // while moving with someone close enough to draw you (free realtime quota: keep it lean)
@@ -471,11 +472,13 @@ export class Crew {
       const at = groupStart(m, this.now()); if (at == null || typeof m.key !== 'string') return;
       const key = m.key.slice(0, 120);
       if (this.group && !this.groupOver()) {
+        const e = cleanEnduro(m.e), was = this.group.enduro;     // the next stage of the enduro you are in: on to it
+        if (e && was && e.id === was.id && e.i > was.i && this.group.byId === from) { this.group = this.heardGroup(m, key, at, name, from, this.group.joined); this.onChange('group'); return; }
         if (this.group.key !== key) return;                    // one at a time
         if (this.group.byId === from && !this.group.joined) this.group.at = at;   // a repeat from the caller: same run
         return;
       }
-      this.group = { key, name: String(m.name || 'Trail').slice(0, 60), at, by: name, byId: from, results: new Map(), joined: false, field: cleanField(m.f) };
+      this.group = this.heardGroup(m, key, at, name, from, false);
       this.onChange('group');
     } else if (m.type === 'fin') {
       const g = this.group, time = Number(m.time);
@@ -547,7 +550,7 @@ export class Crew {
   reannounce(to) {
     const g = this.group; if (!g || this.groupOver()) return;
     const now = this.now();
-    if (g.byId === this.me.id && now < g.at + 20000) this.send({ type: 'group', key: g.key, name: g.name, at: g.at, in: g.at - now, f: g.field || undefined }, to);
+    if (g.byId === this.me.id && now < g.at + 20000) this.send({ type: 'group', key: g.key, name: g.name, at: g.at, in: g.at - now, f: g.field || undefined, e: g.enduro || undefined }, to);
     const mine = g.results.get(this.me.id);
     if (mine) this.send(finMsg(g.key, mine), to);
   }
@@ -616,13 +619,15 @@ export class Crew {
 
   // Group runs: anyone calls one on a trail; the gate drops for everyone at the same wall-clock time.
   // field: riders to race besides (src/field.js drawField's n, ref and seed), or null
-  callGroup(key, name, lead = GROUP_LEAD, field = null) {
+  // enduro: which stage of what this is (src/enduro.js wire), or null
+  callGroup(key, name, lead = GROUP_LEAD, field = null, enduro = null) {
     const at = this.now() + lead;
-    this.group = { key, name, at, by: this.me.name, byId: this.me.id, results: new Map(), joined: true, mine: true, field: cleanField(field) };
-    this.send({ type: 'group', key, name, at, in: lead, f: this.group.field || undefined });
+    this.group = { key, name, at, by: this.me.name, byId: this.me.id, results: new Map(), joined: true, mine: true, field: cleanField(field), enduro: cleanEnduro(enduro) };
+    this.send({ type: 'group', key, name, at, in: lead, f: this.group.field || undefined, e: this.group.enduro || undefined });
     this.onChange('group');
     return this.group;
   }
+  heardGroup(m, key, at, by, byId, joined) { return { key, name: String(m.name || 'Trail').slice(0, 60), at, by, byId, results: new Map(), joined, field: cleanField(m.f), enduro: cleanEnduro(m.e) }; }
   groupOver() { const g = this.group; return !g || this.now() > g.at + 15 * 60000; }
   // ghost: the run's line, packed (see online.js packGhost) so crew mates can race it; optional
   finish(key, time, ghost) {

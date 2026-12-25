@@ -53,6 +53,7 @@ import { GroundShade } from './groundshade.js';
 import { Wildlife } from './wildlife.js';
 import { Crowd, CROWD } from './crowd.js';
 import { Locals } from './locals.js';
+import { Stages } from './stages.js';
 import { Field, FIELD, canRace, drawField, fieldRows, inOrder, nth } from './field.js';
 import { LINE_PX } from './slender.js';
 import { lightSward } from './sward.js';
@@ -669,7 +670,7 @@ const score = (r) => (r.diff === 1 ? 300 : r.diff === 0 ? 200 : r.diff === 2 ? 1
 function exitRide() {
   closeReplay();
   if (ride) ride.token = null; document.body.classList.remove('lifting');
-  together.stop();
+  together.stop(); stages.quit();
   peakLabels.set([]);
   ride = null;
   if (world) { world.dispose(); world = null; } birds.hide();
@@ -771,7 +772,7 @@ $('trailList').addEventListener('click', (e) => {
   if (b.dataset.lift != null) { const l = ride.lifts.filter((x) => x.rideable)[Number(b.dataset.lift)]; togglePanel('trails'); goToLift(l); return; }
   const r = ride.listed[Number(b.dataset.r)];
   togglePanel('trails');
-  if (r) teleportToRoute(r);
+  if (r) rideTrail(r);
 });
 
 // ---------- settings panel ----------
@@ -805,6 +806,8 @@ document.querySelectorAll('[data-set]').forEach((seg) => seg.addEventListener('c
 $('replayTut').onclick = () => { togglePanel('settings'); startTutorial(); };
 
 // ---------- runs ----------
+// a trail picked from a list or the map: a run down it, or the first stage of an enduro
+function rideTrail(r) { if (settings.race === '2' && stages.start(r)) return; teleportToRoute(r); }
 function teleportToRoute(r) {
   closeReplay();
   const a = r.pts[0], b = r.pts[Math.min(r.pts.length - 1, 3)];
@@ -853,6 +856,7 @@ function waitForGround(done, say = 'Loading the trail…') {
   check();
 }
 function prepareRun(r, countdown) {
+  if (countdown && stages.on && (stages.over || !stages.at(r))) stages.quit();   // another trail, or once more down the last: that enduro is done with
   const run = new Run(r); ride.again = null;
   run.daily = ride.dailyRoute && routeKey(ride.dailyRoute) === routeKey(r) ? ride.place.daily : null;
   run.late = !!run.daily && run.daily !== dayKey();   // a past daily rides as practice: no streak, no daily board
@@ -866,7 +870,7 @@ function prepareRun(r, countdown) {
   $('result').classList.add('hide');
   $('runBox').classList.remove('hide');
   $('runTime').textContent = '0:00.00';
-  const info = (rec) => `${run.daily ? `<b class="dly">DAILY #${dailyNumber(run.daily)}${run.late ? ' · PRACTICE' : ''}</b> ` : ''}${difIcon(r.diff, r.diffEst)} ${esc(r.name)} · ${fmtLen(r.len)}${run.race && !grp ? ` · race of ${run.race.length + 1}` : run.rival ? ` · beat ${run.rival.name ? esc(run.rival.name) + ' ' : ''}${fmtTime(run.rival.time)}` : run.best ? ` · best ${fmtTime(run.best)}` : ''}${rec && !run.rival ? ` · record ${fmtTime(rec.secs)}` : ''}`;
+  const info = (rec) => `${run.daily ? `<b class="dly">DAILY #${dailyNumber(run.daily)}${run.late ? ' · PRACTICE' : ''}</b> ` : ''}${difIcon(r.diff, r.diffEst)} ${esc(r.name)} · ${fmtLen(r.len)}${stages.at(r) ? ` · stage ${stages.e.i + 1} of ${stages.e.stages.length}` : run.race && !grp ? ` · race of ${run.race.length + 1}` : run.rival ? ` · beat ${run.rival.name ? esc(run.rival.name) + ' ' : ''}${fmtTime(run.rival.time)}` : run.best ? ` · best ${fmtTime(run.best)}` : ''}${rec && !run.rival ? ` · record ${fmtTime(rec.secs)}` : ''}`;
   $('runInfo').innerHTML = info(null);
   renderRunMedals(run);
   // the trail record, when the leaderboard answers
@@ -880,13 +884,16 @@ function prepareRun(r, countdown) {
 // Riders to race (src/field.js): when you asked for a race, or the friend who called the group run did; everybody in it gets the same
 const refOf = (r) => { const m = medalsOf(r); return m ? m.ref : refTime(r.pts, (x, z) => world.ground(x, z)); };
 function setRace(run, grp, countdown) {
-  field.clear(); run.race = null; showPlace(null); $('runBox').classList.remove('racing'); const r = run.route, g = grp && together.crew && together.crew.group, f = grp ? g && g.key === grp.key && g.field : countdown && settings.race === '1' && !run.daily && !run.rival ? { n: FIELD.N, ref: refOf(r), seed: Math.random().toString(36).slice(2, 12) } : null;
+  field.clear(); run.race = null; showPlace(null); $('runBox').classList.remove('racing'); const r = run.route, g = grp && together.crew && together.crew.group, st = countdown && stages.at(r) ? stages : null, f = grp ? g && g.key === grp.key && g.field : st ? st.field : countdown && settings.race === '1' && !run.daily && !run.rival ? { n: FIELD.N, ref: refOf(r), seed: Math.random().toString(36).slice(2, 12) } : null;
   if (!f || !canRace(r) || !(f.ref > 5)) return;
-  run.race = drawField({ ...f, best: grp ? 0 : run.best, kits: CROWD.KITS.length }); field.meet(r, run.race, (x, z) => world.ground(x, z)); run.ghostData = null; $('runBox').classList.add('racing'); showPlace({ place: run.race.length + 1 }, run.race.length + 1);
+  run.race = drawField({ ...f, best: grp || (st && st.crewed) ? 0 : run.best, kits: CROWD.KITS.length, stage: st ? st.e.i : null }); field.meet(r, run.race, (x, z) => world.ground(x, z)); run.ghostData = null; $('runBox').classList.add('racing'); showPlace({ place: run.race.length + 1 }, run.race.length + 1);
 }
 // a timed run starts: the recording marks the gate, so the run's replay is exactly as long as its time
 function startRun(run) { run.start(); recorder.mark(recState()); run.recFrom = recorder.t; }
-function restartRun() { const r = ride && (ride.run ? ride.run.route : ride.again || (ride.lastRun && ride.lastRun.route)); if (r) teleportToRoute(r); }
+function restartRun() {
+  if (ride && stages.on && !stages.over && stages.done === stages.e.i && (!ride.run || ride.run.state === 'done')) { stages.next(); return; }   // this stage is ridden: on to the next
+  const r = ride && (ride.run ? ride.run.route : ride.again || (ride.lastRun && ride.lastRun.route)); if (r) teleportToRoute(r);
+}
 function finishRun(res) {
   const run = ride.run;
   if (res === 'finished') {
@@ -903,6 +910,7 @@ function finishRun(res) {
     ride.lastRun = { route: run.route, time: run.t, ghost: run.ghost.slice(), clip: recorder.clip(run.recFrom, recorder.t), daily: run.daily || null };
     const grp = together.finish(run.route, run.t, run.ghost.length ? packGhost(ride.frame, run.ghost) : null);
     const order = run.race ? raceOrder(run) : null, place = order && order.find((x) => x.you).place; ride.lastRun.race = run.race;
+    const staged = stages.finish(run.route, run.t, settings.rider, run.race);
     if (order && !grp) $('resKind').textContent = place === 1 ? 'Race won' : `${nth(place)} of ${order.length}`;
     const named = ride.listed.filter((x) => x.kind === 'mtb' && x.name);
     if (!run.route.statsOk) routeStats(run.route, (x, z) => world.ground(x, z), (x, z) => world.terrain.has(x, z));
@@ -919,8 +927,9 @@ function finishRun(res) {
     award(progress.finished({ daily: !!run.daily && !run.late, trailKey: trailId(run.route), diff: run.route.diff, clean: !run.crashed, best: r.best && r.prev > 0, placeKey: cellOf(ride.place.lat, ride.place.lon), placeTrails: [...new Set(named.map(trailId))], medal }));
     if (grp) { award(progress.group(false)); checkGroupWin(); }
     if (order) award(progress.raced(place, order.length));
-    $('resGroup').innerHTML = grp || order ? together.standingsHtml(order) : '';
-    $('resRace').classList.toggle('hide', !canRace(run.route) || !!run.daily); $('resRace').textContent = run.race && !grp ? 'Against the clock' : 'Race this trail';
+    if (staged) { $('resKind').textContent = stages.over || !place ? stages.title() : `${stages.title()} · ${nth(place)} here`; if (stages.over) award(progress.enduro(stages.place().place, stages.e.riders.size)); stages.tick(true, false); }
+    $('resGroup').innerHTML = staged ? stages.html() : grp || order ? together.standingsHtml(order) : '';
+    $('resRace').classList.toggle('hide', !canRace(run.route) || !!run.daily); $('resRace').textContent = staged ? 'Another enduro' : run.race && !grp ? 'Against the clock' : 'Race this trail';
     ride.lastGroup = grp ? routeKey(run.route) : null;
     showBoard(run);
     sound.chime(beat !== false);
@@ -1017,8 +1026,9 @@ function raceOrder(run) {
   return inOrder([{ id: 'you', name: 'You', you: true, done: true, time: run.t }, ...friends.map((x) => ({ ...x, done: true })), ...run.race.map((w) => ({ id: w.id, name: w.name, bot: true, done: true, time: w.time }))]);
 }
 // the same trail the other way: a race, or you and the clock
-$('resRace').onclick = () => { if (!ride || !ride.lastRun) return; settings.race = ride.lastRun.race && settings.race === '1' ? '0' : '1'; saveSettings(); renderRaceMode(); $('result').classList.add('hide'); const r = ride.lastRun.route; adBreak(() => { if (ride) teleportToRoute(r); }); };
-const renderRaceMode = () => $('raceMode').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === settings.race));
+$('resRace').onclick = () => { if (!ride || !ride.lastRun) return; if (stages.over) { const r = ride.lastRun.route, on = stages.crewed; $('result').classList.add('hide'); adBreak(() => { if (ride) stages.start(r, on); }); return; } settings.race = ride.lastRun.race && settings.race === '1' ? '0' : '1'; saveSettings(); renderRaceMode(); $('result').classList.add('hide'); const r = ride.lastRun.route; adBreak(() => { if (ride) teleportToRoute(r); }); };
+const RACE_SAYS = ['You, the clock and your best line.', 'Five riders set off with you.', 'Three trails, one after the other, against five riders. The lowest total time wins.'];
+const renderRaceMode = () => { $('raceSay').textContent = RACE_SAYS[settings.race] || RACE_SAYS[0]; $('raceMode').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === settings.race)); };
 $('raceMode').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; settings.race = b.dataset.v; saveSettings(); renderRaceMode(); };
 renderRaceMode();
 // leaving the result card is the natural break for a portal's ad (never mid-run)
@@ -1051,7 +1061,7 @@ const tmap = new TrailMap($('tmap'), $('tmapC'), { onPick: (sel, at) => {
   $('tmName').textContent = it.name || (lift ? 'Lift' : 'Trail');
   $('tmMeta').textContent = lift ? `${fmtLen(it.len)} lift · ride it up` : `${fmtLen(it.len)} · ↓${fmtAlt(it.drop || 0)} · ${fmtAway(Math.hypot(it.pts[0].x - bike.p.x, it.pts[0].z - bike.p.z))}${it.diffEst ? ' · rated by slope' : ''}`;
   $('tmRide').textContent = lift ? 'Take this lift' : 'Ride it';
-  $('tmRide').onclick = () => { toggleMap(); if (lift) goToLift(it); else teleportToRoute(it); };
+  $('tmRide').onclick = () => { toggleMap(); if (lift) goToLift(it); else rideTrail(it); };
   $('tmHop').onclick = () => hopFromMap(at.x, at.z);
   $('tmPick').classList.remove('hide');
 } });
@@ -1644,6 +1654,7 @@ function frameBody(now, ms, dt) {
   passer = locals.update(dt, world, ride && ride.listed, { x: bike.p.x, z: bike.p.z, speed: bike.speed, lift: !!(ride && ride.lift) }, alone, inPicture, cam);
   if (passer && passer.d < 60) { const e = S.camera.matrixWorld.elements, dx = passer.x - cam.x, dz = passer.z - cam.z, d = Math.hypot(dx, dz) || 1; passerHeard = [{ id: 'local', d: Math.max(1, d - 4), pan: (dx * e[0] + dz * e[2]) / d, speed: passer.speed, air: passer.air > 0 }]; } else passerHeard = [];
   passers = passer ? [passer] : []; if (field.on) raceFrame(dt, now, at, still);
+  if (stages.on && now - stageT > 250) { stageT = now; stages.tick(!$('result').classList.contains('hide'), !!ride.run && ride.run.state !== 'done'); }
   const lifted = ride && ride.lift, you = replay ? { x: replay.f.x, z: replay.f.z, speed: replay.f.speed, air: aloft.get('replay') } : { x: bike.p.x, z: bike.p.z, speed: lifted || still ? 0 : bike.speed, air: bike.air && !lifted ? bike.air.t : 0 };
   crowd.update(dt, world, at, [you, ...together.local.map((r) => ({ x: r.x, z: r.z, speed: r.s.lift ? 0 : r.s.speed, air: aloft.get(r.id) })), ...passers], S.camera, passers.map((p) => p.far).filter(Boolean));
   if (birds.calls.length || wildlife.calls.length || crowd.calls.length) {
@@ -1985,11 +1996,18 @@ const together = new Together({
   joinLift: (seat) => { const l = ride && ride.lifts && ride.lifts.find((x) => x.id === seat.P.id); if (!l || bike.crashed) return false; closeReplay(); offLift(); recorder.cut(true); camInit = true; ride.hold = false; rideLift(l, seat); return true; },
   // riders to race besides, when you call a group run: enough to make a race of it
   raceField: (route, riders) => (settings.field === '1' && canRace(route) ? { n: Math.max(FIELD.WITH, FIELD.N + 1 - riders), ref: refOf(route), seed: Math.random().toString(36).slice(2, 12) } : null),
+  enduro: (route) => stages.start(route, true),
   isOpen: (id) => openPanel === id, togglePanel,
   breath, dust: (x, y, z, n, size, life) => dust.emit(x, y, z, n, size, life), thuds, kick: (x, y, z, fx, fz, o, dt) => dust.ride(x, y, z, fx, fz, footing(x, z, o), dt), fwdLean: () => inp.lean,
   mark: print, unmark: (id) => tracks.lift(id),
   input: () => inp, camReset: () => { camInit = true; },
   ...(PORTAL ? { link: (q) => gameLink(q), onCrew: (code) => portalSdk.room(code) } : {}),
+});
+// several stages in a row (src/stages.js)
+const stages = new Stages({
+  crew: () => together.crew, routes: () => (ride ? ride.listed : []), routeKey, routeForKey: together.h.routeForKey, toast, fmtTime, pause: adBreak,
+  fieldFor: (route, riders, seed) => { const f = riders ? together.h.raceField(route, riders) : canRace(route) ? { n: FIELD.N, ref: refOf(route) } : null; return f && { ...f, seed }; },
+  ride: (route, at) => { if (!ride) return; if (at) together.h.rideRoute(route, at); else { closeReplay(); closeOver(); teleportToRoute(route); } },
 });
 // another rider on the trail when nobody else is there (src/locals.js), where they are now, and what is heard of them
 const kitLook = (k) => ({ jersey: CROWD.KITS[k[0]], frameColor: CROWD.KITS[k[1]], helmet: CROWD.KITS[k[2]] }), seenAt = new THREE.Vector3();
@@ -2006,7 +2024,7 @@ function showPlace(me, of) {
   if (n) { el.firstChild.textContent = nth(n); el.lastChild.textContent = `/${of}`; el.classList.remove('up', 'down'); void el.offsetWidth; if (placeWas) el.classList.add(n < placeWas ? 'up' : 'down'); }
   placeWas = n;
 }
-let raceClock = 0, raceT = 0, racePlaces = new Map();
+let stageT = 0, raceClock = 0, raceT = 0, racePlaces = new Map();
 function raceFrame(dt, now, at, still) {
   const run = ride && ride.run && ride.run.race ? ride.run : null;
   // once you are down they ride on for a while; a replay of the race has them where they were
@@ -2025,7 +2043,9 @@ function checkGroupWin() {
   if (g && !g.winCredited && rows.length >= 2 && rows[0].you) { g.winCredited = true; progress.stats.groupWins++; progress.dirty = true; award(progress.check()); }
 }
 together.onGroup = () => {
-  checkGroupWin(); if (ride && ride.lastGroup && !$('result').classList.contains('hide')) $('resGroup').innerHTML = together.standingsHtml(); };
+  checkGroupWin(); stages.heard(); if (!ride || $('result').classList.contains('hide')) return;
+  if (stages.on && stages.done >= 0) $('resGroup').innerHTML = stages.html(); else if (ride.lastGroup) $('resGroup').innerHTML = together.standingsHtml();
+};
 
 // ---------- boot ----------
 document.addEventListener('visibilitychange', () => { if (document.hidden) keys.clear(); });
@@ -2044,4 +2064,4 @@ if (!qs.get('at') && PORTAL && PORTAL.land) {
   if (Number.isFinite(lat) && Number.isFinite(lon)) startRide({ ...(f || {}), name: qs.get('n') || (f && f.name) || 'Trails', lat, lon, trail: qs.get('t') || (f && f.trail) || undefined, challenge, crew: (qs.get('crew') || '').toUpperCase() || undefined, daily: /^\d{4}-\d\d-\d\d$/.test(qs.get('d') || '') ? qs.get('d') : undefined });
   else showPicker();
 } else showPicker();
-window.__dirtline = { get post() { return post; }, houseShade, drawScene: (t) => S.draw(t, world && world.farRoot), stage: S, tmap, paused, get tumble() { return tumble; }, dust, strew, groundShade, wildlife, crowd, locals, field, castShade, get frameNow() { return lastFrame; }, screenRatio: () => (Q.post ? most() : own() * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; QN = effectiveQuality(q, DEV, settings.autoCap); Q = QUALITY[QN]; resize(); }, get quality() { return QN; }, dev: DEV, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage, peakLabels, tshade, treeShade, understory, birds, scaler };
+window.__dirtline = { get post() { return post; }, houseShade, drawScene: (t) => S.draw(t, world && world.farRoot), stage: S, tmap, paused, get tumble() { return tumble; }, dust, strew, groundShade, wildlife, crowd, locals, field, stages, castShade, get frameNow() { return lastFrame; }, screenRatio: () => (Q.post ? most() : own() * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; QN = effectiveQuality(q, DEV, settings.autoCap); Q = QUALITY[QN]; resize(); }, get quality() { return QN; }, dev: DEV, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage, peakLabels, tshade, treeShade, understory, birds, scaler };

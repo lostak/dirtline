@@ -1,6 +1,7 @@
 // Trails, ski runs and lifts from OpenStreetMap (Overpass JSON), in the local frame.
 // Pure module: parsing, difficulty, a spatial index for "nearest trail", and trail features (jumps, rollers).
 import { closestOnSeg, segD2, hashStr, rng } from './geo.js';
+import { bendAll } from './bends.js';
 
 export const DIFF = [
   { id: 0, label: 'Easy', color: '#36c46a' },
@@ -89,6 +90,7 @@ export function parseArea(elements, frame) {
       for (const m of el.members || []) if (m.type === 'way' && m.geometry) addWay(m.ref, { highway: 'path' }, m.geometry, el.tags);
     }
   }
+  for (const t of bendAll(trails)) t.len = polyLen(t.pts);
   return { trails, lifts };
 }
 
@@ -98,7 +100,7 @@ export function polyLen(pts) { let L = 0; for (let i = 1; i < pts.length; i++) L
 
 // Grid index over trail segments for nearest-trail queries.
 export class TrailIndex {
-  constructor(trails, cell = 40) {
+  constructor(trails, cell = 20) {
     this.cell = cell; this.trails = trails; this.map = new Map();
     trails.forEach((t, ti) => {
       for (let i = 1; i < t.pts.length; i++) {
