@@ -3,7 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { TRIM, oddOne, sillsOf, onSlopes, dormered } from '../src/house-trim.js';
-import { buildingMesh, mesh, piece } from '../src/buildings.js';
+import * as THREE from '../vendor/three.module.min.js';
+import { buildingMesh, facadeGeometry, mesh, piece } from '../src/buildings.js';
 import { dress, chimneyAt } from '../src/house-dress.js';
 import { PLACES, placeAt, houseStyle } from '../src/house-style.js';
 import { COAT, BAY, paintBays } from '../src/facade-paint.js';
@@ -81,4 +82,11 @@ test('the smallest things are their own mesh, shown from close by only, and gone
   const root = new THREE.Group(), H = new HouseDress(root, null, { make: facadeGeometry, piece, mesh }); H.setQuality('high'); const b = many(ALPS, 60).find((q) => q.style.flowers && sillsOf(q).length > 6); H.set([b]);
   const go = (d) => { for (let i = 0; i < 5; i++) H.update(DRESS.CELL / 2 + d, DRESS.CELL / 2, 50); return ['housedress', 'housetrim'].map((n) => { const m = root.children.find((c) => c.name === n); return !!m && m.visible; }); };
   assert.deepEqual(go(20), [true, true]); assert.deepEqual(go(DRESS.NEAR.high + 10), [true, false]); assert.deepEqual(go(30), [true, true]); assert.deepEqual(go(DRESS.R.high * DRESS.KEEP + 20), [false, false]); assert.equal(root.children.length, 0);
+});
+
+test('the blossoms have a colour of their own, not the shutters\'', () => {
+  const hex = (c) => { const k = new THREE.Color(c); return [k.r, k.g, k.b].map((v) => Math.round(Math.sqrt(Math.max(0.012, Math.min(0.75, v))) * 255)); }, own = TRIM.FLOWERS.map(hex); let seen = 0;
+  for (const b of many(ALPS, 40)) { if (!b.style.flowers) continue; const M = mesh(); dress(b, M, piece); const g = facadeGeometry(M), A = g.attributes.acc, S = g.attributes.sty;
+    for (let i = 0; i < A.count; i++) { if (S.getX(i) !== COAT.FLOWERS) continue; const c = [0, 1, 2].map((k) => (A.normalized ? Math.round(A.getComponent(i, k) * 255) : A.getComponent(i, k))); assert.ok(own.some((o) => o.every((v, k) => Math.abs(v - c[k]) < 3)), `${c}`); seen++; } }
+  assert.ok(seen > 500, `${seen}`);
 });

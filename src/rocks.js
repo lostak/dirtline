@@ -154,15 +154,19 @@ float rtN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
 export const PULL = [0.06, 0.003, 1.5];
 export const pullAt = (d) => Math.min(PULL[2], PULL[0] + PULL[1] * d * d);
 // But off the trail nothing else is, and the buried half of a stone came out through the grass as a ball of mud. So a stone
-// is flat below: all of it that lies deeper than UNDER of its height is drawn at that depth (its middle is SUNK of the height it stands under the ground)
-// and drawn in to TUCK of its width: at its full width it stuck out all round as a flat brim of mud, clearest in the snow
-export const SEAT = { SUNK: 0.6, TALL: 1.6, UNDER: 0.05, TUCK: 0.76 };
+// ends just under the ground: it is cut off flat UNDER of its height below it (its middle is SUNK of the height it stands under the ground)
+export const SEAT = { SUNK: 0.6, TALL: 1.6, UNDER: 0.05 };
 export const seatY = (SEAT.SUNK - SEAT.UNDER) / SEAT.TALL;   // in the shape's own measure
-export const seated = (m, at = seatY) => {
-  const was = m.onBeforeCompile, key = m.customProgramCacheKey;
-  m.onBeforeCompile = (sh, r) => { was.call(m, sh, r); sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', `if (transformed.y < ${at.toFixed(3)}) transformed = vec3(transformed.x * ${SEAT.TUCK.toFixed(2)}, ${at.toFixed(3)}, transformed.z * ${SEAT.TUCK.toFixed(2)});\n#include <project_vertex>`); };
-  m.customProgramCacheKey = () => key.call(m) + '-seat2' + at.toFixed(2); return m;
-};
+// the shape g without all of it below y = at: the triangles that go through it are cut where they do, so the stone's sides run on straight into the ground
+export function cutBelow(g, at) {
+  const P = g.attributes.position, names = Object.keys(g.attributes), out = {}; for (const n of names) out[n] = [];
+  const put = (n, a, b, t) => { const A = g.attributes[n], k = A.itemSize; for (let c = 0; c < k; c++) out[n].push(A.array[a * k + c] * (1 - t) + A.array[b * k + c] * t); };
+  for (let i = 0; i < P.count; i += 3) {
+    const ring = []; for (let e = 0; e < 3; e++) { const a = i + e, b = i + (e + 1) % 3, ya = P.getY(a) - at, yb = P.getY(b) - at; if (ya >= 0) ring.push([a, a, 0]); if (ya * yb < 0) ring.push(a < b ? [a, b, ya / (ya - yb)] : [b, a, yb / (yb - ya)]); }
+    for (let k = 1; k < ring.length - 1; k++) for (const r of [ring[0], ring[k], ring[k + 1]]) for (const n of names) put(n, ...r);
+  }
+  const c = new THREE.BufferGeometry(); for (const n of names) c.setAttribute(n, new THREE.BufferAttribute(new g.attributes[n].array.constructor(out[n]), g.attributes[n].itemSize, g.attributes[n].normalized)); return c;
+}
 const nearer = (m) => {
   const was = m.onBeforeCompile, key = m.customProgramCacheKey;
   m.onBeforeCompile = (sh, r) => { was.call(m, sh, r); sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
@@ -179,8 +183,8 @@ export class TrailDetailView {
   // R: draw radius around the rider (m)
   constructor(root, R) {
     this.root = root; this.R = R; this.cx = Infinity; this.cz = Infinity; this.index = null;
-    const mat = nearer(seated(stoneLook(wettenAs(new THREE.MeshLambertMaterial({ vertexColors: true }), 'rock'))));
-    this.rocks = new THREE.InstancedMesh(rockGeometry(), mat, 4000);
+    const mat = nearer(stoneLook(wettenAs(new THREE.MeshLambertMaterial({ vertexColors: true }), 'rock')));
+    this.rocks = new THREE.InstancedMesh(cutBelow(rockGeometry(), seatY), mat, 4000);
     this.roots = new THREE.InstancedMesh(rootGeometry(), nearer(rootMaterial()), 2500);
     this.shape = new THREE.InstancedBufferAttribute(new Float32Array(2500 * 4), 4); this.shape.setUsage(THREE.DynamicDrawUsage); this.roots.geometry.setAttribute('aRoot', this.shape);
     this.curve = new THREE.InstancedBufferAttribute(new Float32Array(2500), 1); this.curve.setUsage(THREE.DynamicDrawUsage); this.roots.geometry.setAttribute('aRootY', this.curve);

@@ -8,7 +8,8 @@ export const TRIM = {
   CORNER: [0.13, 0.025], BAND: [0.17, 0.04],      // m: a corner's boards, how wide and how far out; the band's height and how far out
   BOX: { DEEP: 0.2, HIGH: 0.17, OFF: 0.02, CLEAR: 0.5, PIECE: 0.42 },   // m: a flower box under a sill; how far its sill is above the ground outside at least; one bunch
   PANEL: { W: 1.02, H: 1.68, GAP: 0.03, UP: 0.09, ROWS: 2, MOST: 7 }, ROOFLIGHT: { W: 0.86, H: 1.2, UP: 0.07, EVERY: 4.2 },
-  FLOWERS: ['#ff5a48', '#ff5a48', '#ff86a4', '#d9d5c8', '#c490e0', '#ffa050'], GREEN: '#86a65a',
+  FLOWERS: ['#f8443c', '#f8443c', '#ff86a4', '#d9d5c8', '#c490e0', '#ffa050'], GREEN: '#6f8f4a',
+  TUFT: { PER: [2, 1], R: [0.03, 0.045], OUT: 0.025, FROM: 0.35, LEAF: ['#7f9c50', '#5d7d3e'] },   // of a bunch: how many blossoms and how many leaves stand out of it, m: how big, how far; how high up it they begin
 };
 // under which windows a box can hang: [half its width, where its top is, m over the storey's floor]
 const SILL = { [BAY.SHUTTERS]: [0.52, 0.86], [BAY.CASEMENT]: [0.8, 0.75], [BAY.PAIR]: [0.98, 0.67], [BAY.SASH]: [0.6, 0.59], [BAY.PICTURE]: [1.12, 0.66], [BAY.SMALL]: [0.38, 1.19] };
@@ -39,10 +40,17 @@ export function flowers(P, s0, s1, y, id, wood, { facing, quad }) {
   const m = Math.max(2, Math.round(W / (W > 3 ? PIECE * 1.8 : PIECE))), up = (i) => 0.13 + 0.15 * lot(id + i * 7919, 92), low = (i) => 0.05 + 0.13 * lot(id + i * 7919, 93), o = (i) => far + 0.03 + 0.07 * lot(id + i * 7919, 94), s = (i) => s0 - 0.03 + (W + 0.06) * i / m;
   let q = 0; for (let i = 0; i < m; i++, q += W / m) {
     // up from the wall to the bunch's back, over its top, and hanging down in front
-    const a = [at(s(i), o(i), y - low(i)), at(s(i + 1), o(i + 1), y - low(i + 1))], t = [at(s(i), DEEP * 0.62, y + up(i)), at(s(i + 1), DEEP * 0.62, y + up(i + 1))], k = [at(s(i), 0, y + up(i) * 0.6), at(s(i + 1), 0, y + up(i + 1) * 0.6)];
+    const a = [at(s(i), o(i), y - low(i)), at(s(i + 1), o(i + 1), y - low(i + 1))], t = [at(s(i), far, y + up(i)), at(s(i + 1), far, y + up(i + 1))], k = [at(s(i), 0, y + up(i) * 0.6), at(s(i + 1), 0, y + up(i + 1) * 0.6)];
     facing(out, a[0], a[1], t[1], t[0], F, W / m, 0.4, q); facing([n[0] * 0.2, 1, n[1] * 0.2], t[0], t[1], k[1], k[0], F, W / m, 0.2, q);
   }
-  for (const [e, i] of [[-1, 0], [1, m]]) facing([u[0] * e, 0.1, u[1] * e], at(s(i), 0, y), at(s(i), o(i), y - low(i)), at(s(i), DEEP * 0.62, y + up(i)), at(s(i), 0, y + up(i) * 0.6), F, 0.2, 0.3);
+  // blossoms and leaves that stand out of it, most of them along the top: without them it was a sausage with a pattern on it
+  const T = TRIM.TUFT, bud = { colour: F.accent, coat: COAT.PLASTER }, leaf = T.LEAF.map((colour) => ({ colour, coat: COAT.PLASTER })), all = m * (T.PER[0] + T.PER[1]);
+  for (let i = 0; i < all; i++) {
+    const h = (k) => lot(id + i * 6007 + 31, k), c = Math.min(m - 1e-3, h(41) * m), j = Math.floor(c), f = c - j, L = (g) => g(j) + (g(j + 1) - g(j)) * f, flower = i % (T.PER[0] + T.PER[1]) < T.PER[0], t = T.FROM + (1.04 - T.FROM) * Math.sqrt(h(42)), r = T.R[0] + (T.R[1] - T.R[0]) * h(43);
+    const y0 = y - L(low) + (L(low) + L(up)) * t, o0 = L(o) + (far - L(o)) * t + T.OUT, s1 = s0 - 0.03 + (W + 0.06) * c / m, turn = h(44) * (flower ? 1.57 : 0.9) + (flower ? 0 : 0.35), C = Math.cos(turn) * r, N = Math.sin(turn) * r, back = -0.45, w = flower ? 1 : 0.55;
+    const P4 = [[C * w, N * w], [-N, C], [-C * w, -N * w], [N, -C]].map(([a, b]) => at(s1 + a, o0 + b * back, y0 + b * 0.9)); facing(out, ...P4, flower ? bud : leaf[i & 1], r, r);
+  }
+  for (const [e, i] of [[-1, 0], [1, m]]) facing([u[0] * e, 0.1, u[1] * e], at(s(i), 0, y), at(s(i), o(i), y - low(i)), at(s(i), far, y + up(i)), at(s(i), 0, y + up(i) * 0.6), F, 0.2, 0.3);
 }
 
 // the panels and windows on the roof's slopes: [{ kind: 'panel' | 'light', wing, sd: which slope, a, w: its middle, m along and out from the ridge, W, H (up the slope) }]

@@ -671,6 +671,7 @@ export class World {
   dryAt(x, z) { return this.fun ? this.fun.dry : dryness(this.frame.lat0 - z / this.frame.kz, this.frame.lon0 + x / this.frame.kx); }
   // a house's garden: the grass there is mown and little grows wild
   mown(x, z) { return this.buildings.yard(x, z) > 1; }
+  lawn(x, z) { return !!this.gardens && this.gardens.mown(x, z); }
   // m from (x, z) to the nearest trail's edge, 5 and more: 5
   roomAt(x, z) { const n = this.index.nearest(x, z, 6, (t) => t.kind !== 'run'); return n ? Math.min(5, n.dist - n.trail.width / 2) : 5; }
   // on a lake, pond or river (OSM water)

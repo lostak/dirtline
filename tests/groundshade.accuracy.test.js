@@ -8,7 +8,7 @@ import { darkMaterial } from '../src/castshade.js';
 import { SEE_U } from '../src/foliage.js';
 import { UNDER, BUSHY, DUCK_GLSL, Understory } from '../src/understory.js';
 import { Scrub } from '../src/scrub.js';
-import { TrailDetailView, rockGeometry, SEAT, seatY } from '../src/rocks.js';
+import { TrailDetailView, rockGeometry, cutBelow, SEAT, seatY } from '../src/rocks.js';
 import { LIGHTS } from '../src/scene.js';
 import { sprigWide, Strew } from '../src/strew.js';
 
@@ -80,18 +80,17 @@ test('the stones say where they lie and how the ground falls there', () => {
   V.update(1, 0, slope, () => null); assert.equal(V.turn, 1);
 });
 
-test('a stone is flat below: nothing of it lies deeper than it should, and all that stands clear is as it was', () => {
-  const V = new TrailDetailView(new THREE.Group(), 30), L = THREE.ShaderLib.lambert, sh = { uniforms: {}, vertexShader: L.vertexShader, fragmentShader: L.fragmentShader }; V.rocks.material.onBeforeCompile(sh);
-  const [, at, tx, to, tz] = /if \(transformed\.y < ([\d.]+)\) transformed = vec3\(transformed\.x \* ([\d.]+), ([\d.]+), transformed\.z \* ([\d.]+)\);/.exec(sh.vertexShader), cut = +at; assert.ok(Math.abs(cut - seatY) < 1e-3 && to === at && tx === tz && +tx === SEAT.TUCK); assert.ok(sh.vertexShader.indexOf('transformed = vec3(transformed.x *') < sh.vertexShader.indexOf('#include <project_vertex>'));
-  V.setIndex({ near: () => [{ kind: 'rock', x: 2, z: 3, r: 0.5, h: 0.3, yaw: 1, tone: 0.5 }] }); V.update(0, 0, () => 10, () => null); const m = new THREE.Matrix4(), v = new THREE.Vector3(), P = rockGeometry().attributes.position; V.rocks.getMatrixAt(0, m); let low = 99, high = 0, moved = 0;
-  for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i); const was = v.clone().applyMatrix4(m).y; v.y = Math.max(v.y, cut); v.applyMatrix4(m); low = Math.min(low, v.y); high = Math.max(high, v.y); if (was > 10) moved += Math.abs(v.y - was); }
-  assert.ok(Math.abs(low - (10 - 0.3 * SEAT.UNDER)) < 2e-3, `${low}`); assert.ok(Math.abs(high - 10.3) < 1e-6, 'as high as the bump the tyres feel'); assert.equal(moved, 0);
-  // no brim: a corner under the ground is drawn in to within the line where the stone comes out of it (along each edge that goes through the ground)
-  let edges = 0; const y = (i) => P.getY(i), r = (i, f = 1) => Math.hypot(P.getX(i), P.getZ(i)) * f; for (let t = 0; t < P.count; t += 3) for (let e = 0; e < 3; e++) {
-    let a = t + e, b = t + (e + 1) % 3; if (y(a) > y(b)) [a, b] = [b, a]; if (y(a) >= cut || y(b) < cut) continue; const f = (cut - y(a)) / (y(b) - y(a)), line = Math.hypot(P.getX(a) + (P.getX(b) - P.getX(a)) * f, P.getZ(a) + (P.getZ(b) - P.getZ(a)) * f);
-    edges++; assert.ok(r(a, SEAT.TUCK) < line * 1.03, `${r(a, SEAT.TUCK)} under ${line}`);
+test('a stone ends just under the ground, its sides run straight into it, and all that stands clear is as it was', () => {
+  const whole = rockGeometry(), W = whole.attributes.position; for (const cut of [seatY, 0.46]) {
+    const g = cutBelow(whole, cut), P = g.attributes.position, near = (a, b) => Math.abs(a - b) < 1e-6; assert.deepEqual(Object.keys(g.attributes).sort(), Object.keys(whole.attributes).sort()); for (const n in g.attributes) assert.equal(g.attributes[n].count, P.count);
+    const above = (Q, y) => { const out = new Set(); for (let i = 0; i < Q.count; i++) if (Q.getY(i) > y) out.add([Q.getX(i), Q.getY(i), Q.getZ(i)].map((v) => v.toFixed(5)).join()); return out; }; assert.deepEqual(above(P, cut + 1e-6), above(W, cut + 1e-6)); let line = 0;
+    for (let i = 0; i < P.count; i++) { assert.ok(P.getY(i) >= cut - 1e-6); if (!near(P.getY(i), cut)) continue; line++; const x = P.getX(i), z = P.getZ(i);   // it lies on one of the stone's own edges
+      let on = false; for (let t = 0; t < W.count && !on; t += 3) for (let e = 0; e < 3; e++) { const a = t + e, b = t + (e + 1) % 3, f = (cut - W.getY(a)) / (W.getY(b) - W.getY(a)); if (f >= 0 && f <= 1 && Math.abs(W.getX(a) + (W.getX(b) - W.getX(a)) * f - x) < 1e-5 && Math.abs(W.getZ(a) + (W.getZ(b) - W.getZ(a)) * f - z) < 1e-5) { on = true; break; } } assert.ok(on, `${x} ${z}`); }
+    assert.ok(line > 20 && P.count < W.count, `${line} ${P.count} of ${W.count}`);
+    const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3(); let out = 0, all = 0; for (let i = 0; i < P.count; i += 3) { A.fromBufferAttribute(P, i); B.fromBufferAttribute(P, i + 1).sub(A); C.fromBufferAttribute(P, i + 2).sub(A); const k = B.cross(C); if (k.length() < 1e-9) continue; all++; if (k.dot(A) > 0) out++; } assert.equal(out, all, 'every face still looks outwards');
   }
-  assert.ok(edges > 20, `${edges}`);
+  const V = new TrailDetailView(new THREE.Group(), 30); V.setIndex({ near: () => [{ kind: 'rock', x: 2, z: 3, r: 0.5, h: 0.3, yaw: 1, tone: 0.5 }] }); V.update(0, 0, () => 10, () => null); const m = new THREE.Matrix4(), v = new THREE.Vector3(), Q = V.rocks.geometry.attributes.position; V.rocks.getMatrixAt(0, m); let low = 99, high = 0;
+  for (let i = 0; i < Q.count; i++) { v.fromBufferAttribute(Q, i).applyMatrix4(m); low = Math.min(low, v.y); high = Math.max(high, v.y); } assert.ok(Math.abs(low - (10 - 0.3 * SEAT.UNDER)) < 2e-3, `${low}`); assert.ok(Math.abs(high - 10.3) < 1e-6, 'as high as the bump the tyres feel');
 });
 
 test('the shader fits the current three.js, in one pass: in two, the far side would be lit from below and the sun lost', () => {

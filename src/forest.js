@@ -10,7 +10,7 @@ import { sent } from './sent.js';
 import { wettenAs } from './rain.js';
 import { overShade } from './castshade.js';
 import { logMaterial, bed, LOG, MOSS_U } from './deadwood.js';
-import { stoneLook, seated, lie } from './rocks.js';
+import { stoneLook, cutBelow, lie } from './rocks.js';
 import { stoneColor } from './cliff.js';
 import { juniperShare } from './climate.js';
 import { JUNIPER, TREE_FERN } from './foliage.js';
@@ -178,9 +178,9 @@ export class Forest {
     this.snags = geos.snag ? new THREE.InstancedMesh(geos.snag, mat, Math.ceil(max * (w.snags || 0) * 1.6) + 16) : null;
     if (this.snags) { const im = this.snags; im.count = 0; im.frustumCulled = im.castShadow = im.receiveShadow = false; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.setColorAt(0, new THREE.Color(1, 1, 1)); im.instanceColor.setUsage(THREE.DynamicDrawUsage); im.renderOrder = -0.87; root.add(im); }
     // forest-floor debris: logs (src/deadwood.js) and boulders (the trail rocks' shape, grey)
-    const dmat = seated(stoneLook(wettenAs(new THREE.MeshLambertMaterial({ vertexColors: true }), 'rock'), 3), DEBRIS.SUNK - 0.04);   // (nothing of it under the ground: that still shows, see SINK in src/world.js)
+    const dmat = stoneLook(wettenAs(new THREE.MeshLambertMaterial({ vertexColors: true }), 'rock'), 3), stone = cutBelow(geos.boulder, DEBRIS.SUNK - 0.04);   // (nothing of it under the ground: that still shows, see SINK in src/world.js)
     const sites = max;
-    this.debris = [[geos.log, logMaterial(), Math.ceil(sites * DEBRIS.LOG * 0.6) + 16], [geos.boulder, dmat, Math.ceil(sites * (DEBRIS.BOULDER + DEBRIS.BOULDER_STEEP) * 0.5) + 16]].map(([g, m, cap]) => {
+    this.debris = [[geos.log, logMaterial(), Math.ceil(sites * DEBRIS.LOG * 0.6) + 16], [stone, dmat, Math.ceil(sites * (DEBRIS.BOULDER + DEBRIS.BOULDER_STEEP) * 0.5) + 16]].map(([g, m, cap]) => {
       const im = new THREE.InstancedMesh(g, m, cap);
       im.count = 0; im.frustumCulled = false; im.castShadow = false; im.receiveShadow = false;
       im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
