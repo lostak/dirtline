@@ -226,7 +226,7 @@ export function buildingMesh(b, base, M, place = placeAt(50, -120), low = null) 
     const e = offsetRing(r, S.eave), up = Math.max(1.2, half * S.pitch), eave = top - S.eave * up / half; high = top + up;
     for (let i = 0; i < n; i++) { const [ax, az] = e[i], [bx, bz] = e[(i + 1) % n], L = Math.hypot(bx - ax, bz - az) / 2; roof([[ax, eave, az], [bx, eave, bz], [cx, high, cz]], [[-L, 0], [L, 0], [0, Math.hypot(up, half)]]); }
   }
-  b.tip = null; if (b.church) steeple(b, wings, base, top, (P, F, o) => piece(M, S, P, F, o), S, place);
+  b.tip = b.tower = null; if (b.church) steeple(b, wings, base, top, (P, F, o) => piece(M, S, P, F, o), S, place);
   // a flat roof; and under several wings' roofs a ceiling, so no gap between them looks into the house
   if (kind === 'flat' || (wings && wings.length > 1)) { const t = triangulate({ outer: b.outer, holes: b.holes || [] }), flat = kind === 'flat' ? top : top - 0.05; for (let j = 0; j < t.length; j += 6) { const T = [0, 2, 4].map((q) => [t[j + q], flat, t[j + q + 1]]), F = T.map((q) => [q[0], q[2]]), was = [R.coat, R.colour]; if (kind === 'flat') { R.coat = COAT.GRAVEL; R.colour = S.hut ? S.roofColour : '#6e6b66'; } roof(T, F); [R.coat, R.colour] = was; } }
   b.base = base; b.top = top; b.low = G; b.roofY = high; b.style = S; b.wings = kind === 'gable' || kind === 'hip' ? wings : null; b.roof = kind; b.front = front < 0 ? null : [r[front], r[(front + 1) % n]]; const side = front < 0 ? -1 : len.findIndex((l, i) => i !== front && l > 4.6 && (!G || G[i] + G[(i + 1) % n] - 2 * base < 1.6)); b.side = side < 0 ? null : [r[side], r[(side + 1) % n]];   // kept on the building for the camera, the bike and what is built on it up close
@@ -248,7 +248,7 @@ function steeple(b, wings, base, top, put, S, place) {
     side(y0, y1 - bell, {}); side(y1 - bell, y1, { k: 0.5 / half, n: 1, storeys: 1, floor: -bell, ground: BAY.BARN });
     const C = Q[i], D = Q[(i + 1) % 4]; put([[C[0], y1 - 0.05, C[1]], [D[0], y1 - 0.05, D[1]], [x, tip, z]], [[-half, 0], [half, 0], [0, tall]], roof);
   }
-  b.tip = [x, tip, z];
+  b.tip = [x, tip, z]; b.tower = { foot: P, y1, tip: b.tip };
 }
 const faces = (p) => (p[5] - p[2]) * (p[6] - p[0]) - (p[3] - p[0]) * (p[8] - p[2]);   // y of (B - A) x (C - A): does it look at the sky?
 
@@ -332,7 +332,7 @@ export const inBoxes = (boxes, x, z) => boxes.some((b) => x > b[0] && x < b[1] &
 // a few milliseconds per frame at most, resuming where it stopped, so a big village never stalls a frame.
 export class Buildings {
   constructor(root, place = null) {
-    this.root = root; this.place = place || undefined; this.list = []; this.chunks = new Map(); this.queue = []; this.count = 0; this.pending = 0; this.index = null;
+    this.root = root; this.place = place || undefined; this.list = []; this.chunks = new Map(); this.queue = []; this.count = 0; this.pending = 0; this.built = 0; this.index = null;
     this.mat = facadeMaterial(); this.dress = new HouseDress(root, this.mat, { make: facadeGeometry, piece, mesh }); this.boards = new Boards(root);   // (what they wear up close)
   }
   set(list) {
@@ -385,7 +385,7 @@ export class Buildings {
         c.mesh = new THREE.Mesh(geo, this.mat); c.mesh.name = 'buildings'; c.mesh.castShadow = true; c.mesh.receiveShadow = true;
         this.root.add(c.mesh);
       }
-      c.built = w.built; c.pending = w.pending; this.dress.renew(c.bs);
+      c.built = w.built; c.pending = w.pending; this.built++; this.dress.renew(c.bs);
       if (performance.now() - t0 > budget) break;
     }
     this.tally();
