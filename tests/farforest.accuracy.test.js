@@ -144,7 +144,7 @@ test('a near tile stands block by block: out of view a block is skipped, far off
 test('the shader patches land in the current three.js chunks', async () => {
   const THREE = await import('../vendor/three.module.min.js'), L = THREE.ShaderLib.lambert, sh = { uniforms: {}, vertexShader: L.vertexShader, fragmentShader: L.fragmentShader };
   spireMaterial({ value: new Float32Array([200, 90]) }).onBeforeCompile(sh);
-  for (const s of ['attribute vec4 tint, form', 'smoothstep(farfNear.x', '1.0 - lean.z * smoothstep(600.0, 850.0, camDist)', 'photoTrue(pow(tint.rgb', 'vSpire = leaf']) assert.ok(sh.vertexShader.includes(s), s);
+  for (const s of ['attribute vec4 tint, form', 'smoothstep(farfNear.x', '1.0 - lean.z * smoothstep(450.0, 650.0, camDist)', 'photoTrue(pow(tint.rgb', 'vSpire = leaf']) assert.ok(sh.vertexShader.includes(s), s);
   assert.ok(sh.fragmentShader.includes('discard;') && sh.fragmentShader.includes('diffuseColor.rgb = vSpire * ('));
 });
 
