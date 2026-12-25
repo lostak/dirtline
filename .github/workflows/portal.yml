@@ -12,7 +12,7 @@ on:
       media: { description: 'Commit that holds new covers and videos (lostak/pc-setup portal-pack makes them): puts those on the release, builds nothing', required: false, default: '' }
 permissions:
   contents: write
-concurrency: { group: portal, cancel-in-progress: true }
+concurrency: { group: "portal-${{ inputs.media && 'media' || 'build' }}", cancel-in-progress: true }   # new covers never cancel a zip being built
 jobs:
   media:
     if: inputs.media != '' && inputs.media != null
