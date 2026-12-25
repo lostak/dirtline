@@ -87,6 +87,8 @@
 <link rel="modulepreload" href="src/walkers.js">
 <link rel="modulepreload" href="src/seethrough.js">
 <link rel="modulepreload" href="src/pools.js">
+<link rel="modulepreload" href="src/carbody.js">
+<link rel="modulepreload" href="src/person.js">
 <link rel="modulepreload" href="src/walkbody.js">
 <link rel="modulepreload" href="src/locals.js">
 <link rel="modulepreload" href="src/folk.js">
@@ -792,6 +794,8 @@ body.touch #gStick{display:block}body.touch #gHint{display:none}
 }
 /* saved setups */
 .gsec{font:800 11px Inter,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);margin:14px 0 6px}
+.gyou{display:grid;gap:4px;padding:6px 0}.gyou>span{display:flex;justify-content:space-between;font-size:12px;color:var(--dim)}.gyou b{color:var(--ink);font-weight:700}.gyou>div{display:grid;grid-template-columns:repeat(6,1fr);gap:5px}
+.gyou button{display:grid;place-items:center;min-height:44px;padding:0;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.05);cursor:pointer}.gyou button[aria-checked=true]{border-color:var(--acc);background:rgba(255,122,47,.18)}.gyou i{width:26px;height:26px;border-radius:50%;border:1px solid rgba(255,255,255,.35)}
 .gpres{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 .gpre{display:grid;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.05);overflow:hidden}.gpre.on{border-color:var(--acc);background:rgba(255,122,47,.1)}.gpre.empty{border-style:dashed}
 .gpre>button{display:grid;gap:3px;justify-items:start;padding:8px 10px;background:none;border:0;color:var(--ink);font:600 12px Inter,sans-serif;cursor:pointer;text-align:left;min-height:56px;min-width:0}

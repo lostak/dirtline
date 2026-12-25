@@ -29,27 +29,37 @@ export const yoke = ([x, y]) => y - (CUT.TOP - CUT.DIP * Math.max(0, 0.2 - Math.
 // (dark on a pale jersey)
 export const ink = ([r, g, b]) => (r * 0.3 + g * 0.59 + b * 0.11 > PRINT.PALE ? PRINT.DARK : PRINT.WHITE);
 export const printed = ([x, y, z]) => { const s = (y - PRINT.HIP[0]) * PRINT.SPINE[0] + (z - PRINT.HIP[1]) * PRINT.SPINE[1] - Math.abs(x) * PRINT.UP; return Math.abs(x) < 0.2 && PRINT.AT.some((a) => s > a && s < a + PRINT.WIDE); };
-export function wearCloth(m, cloth, print = false) {
+// what else a jersey can have on it (src/person.js YOU.print, in that order): the chevrons above; hoops round the body; a sash from hip
+// to shoulder; one half in the deeper shade; nothing; fading into the print's white towards the hem
+export const KITS = { HOOP: [0.03, 0.075, 0.03], SASH: [0.13, 0.9, 0.06], SEAM: 0.008, FADE: [-0.02, 0.17] };   // hoops from, every, wide; the sash's middle, slope, width (m up the back)
+export function wearCloth(m, cloth, print = false, kit = 0) {
+  const uKit = { value: kit };
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.clothW = cloth;
+    sh.uniforms.clothW = cloth; if (print) sh.uniforms.uKit = uKit;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vCloth;${RIPPLE}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n\tvCloth = position; transformed += normal * (clothRipple(position) * clothW.y * ${f(CLOTH.FLAP)});`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec3 vCloth;${RIPPLE}
+      varying vec3 vCloth;${RIPPLE}${print ? '\n      uniform float uKit;' : ''}
       float clH(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
       float clN(vec3 p) { vec3 i = floor(p), q = fract(p); q = q * q * (3.0 - 2.0 * q);
         return mix(mix(mix(clH(i), clH(i + vec3(1, 0, 0)), q.x), mix(clH(i + vec3(0, 1, 0)), clH(i + vec3(1, 1, 0)), q.x), q.y),
           mix(mix(clH(i + vec3(0, 0, 1)), clH(i + vec3(1, 0, 1)), q.x), mix(clH(i + vec3(0, 1, 1)), clH(i + vec3(1, 1, 1)), q.x), q.y), q.z); }
       float clFold = 0.85;`)
       .replace('#include <color_fragment>', `
-      { float white = clamp(vColor.r - 1.0, 0.0, 1.0) * ${print ? '1.0' : '0.0'};
+      { float white = clamp(vColor.r - 1.0, 0.0, 1.0) * ${print ? 'step(0.5, abs(uKit - 4.0))' : '0.0'}${print ? ', dark2 = 0.0' : ''};
         ${print ? `if (abs(vCloth.x) < 0.2) { float s = dot(vCloth.yz - vec2(${PRINT.HIP.map(f).join(', ')}), vec2(${PRINT.SPINE.map(f).join(', ')})) - abs(vCloth.x) * ${f(PRINT.UP)}, w = max(fwidth(s), 1e-4);
-          ${PRINT.AT.map((a) => `white = max(white, clamp((${f(PRINT.WIDE / 2)} - abs(s - ${f(a + PRINT.WIDE / 2)})) / w + 0.5, 0.0, 1.0));`).join(' ')} }
-          { float seam = vCloth.y - (${f(CUT.TOP)} - ${f(CUT.DIP)} * max(0.0, 0.2 - abs(vCloth.x))), sw = max(fwidth(seam), 1e-4), cut = step(vColor.b, 1.5), over = cut * clamp(seam / sw + 0.5, 0.0, 1.0);
-            white = max(white * (1.0 - over), clamp((${f(CUT.PIPE / 2)} - abs(seam)) / sw + 0.5, 0.0, 1.0) * min(1.0, ${f(CUT.PIPE)} / sw) * cut);
+          if (uKit < 0.5) { ${PRINT.AT.map((a) => `white = max(white, clamp((${f(PRINT.WIDE / 2)} - abs(s - ${f(a + PRINT.WIDE / 2)})) / w + 0.5, 0.0, 1.0));`).join(' ')} }
+          else { float up = s + abs(vCloth.x) * ${f(PRINT.UP)}, uw = max(fwidth(up), 1e-4);
+            if (uKit < 1.5) white = max(white, clamp((${f(KITS.HOOP[2] / 2)} - abs(mod(up - ${f(KITS.HOOP[0])}, ${f(KITS.HOOP[1])}) - ${f(KITS.HOOP[2] / 2)})) / uw + 0.5, 0.0, 1.0) * min(1.0, ${f(KITS.HOOP[2])} / uw) * step(${f(KITS.HOOP[0] - 0.004)}, up));
+            else if (uKit < 2.5) { float a = up - ${f(KITS.SASH[0])} - vCloth.x * ${f(KITS.SASH[1])}; white = max(white, clamp((${f(KITS.SASH[2] / 2)} - abs(a)) / max(fwidth(a), 1e-4) + 0.5, 0.0, 1.0)); }
+            else if (uKit < 3.5) white = max(white, clamp((${f(KITS.SEAM / 2)} - abs(vCloth.x)) / max(fwidth(vCloth.x), 1e-4) + 0.5, 0.0, 1.0));
+            else if (uKit > 4.5) white = max(white, 0.9 - 0.9 * smoothstep(${KITS.FADE.map(f).join(', ')}, up)); } }
+          if (abs(uKit - 3.0) < 0.5) dark2 = clamp(vCloth.x / max(fwidth(vCloth.x), 1e-4) + 0.5, 0.0, 1.0);
+          { float seam = vCloth.y - (${f(CUT.TOP)} - ${f(CUT.DIP)} * max(0.0, 0.2 - abs(vCloth.x))), sw = max(fwidth(seam), 1e-4), cut = step(vColor.b, 1.5), over = cut * max(clamp(seam / sw + 0.5, 0.0, 1.0), dark2);
+            white = max(white * (1.0 - cut * clamp(seam / sw + 0.5, 0.0, 1.0)), clamp((${f(CUT.PIPE / 2)} - abs(seam)) / sw + 0.5, 0.0, 1.0) * min(1.0, ${f(CUT.PIPE)} / sw) * cut);
             vec3 kp = fract(floor(vCloth * ${f(CUT.KNIT)}) * 0.1031); kp += dot(kp, kp.zyx + 31.32); float knit = fract((kp.x + kp.y) * kp.z) - 0.5;
             diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11))), ${f(CUT.GREYED)}) * mix(1.0, ${f(CUT.DEEP)}, over) * mix(${f(CUT.HEM)}, 1.0, smoothstep(${CUT.FADE.map(f).join(', ')}, vCloth.y)) * (1.0 + 0.16 * knit * clamp(1.6 - sw * 220.0, 0.0, 1.0)); }` : ''}
-        diffuseColor.rgb = mix(diffuseColor.rgb * ${print ? 'min(vColor.rgb, 1.0)' : 'vColor.rgb'}, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)) > ${f(PRINT.PALE)} ? ${f(PRINT.DARK)} : ${f(PRINT.WHITE)}), white); }`)
+        diffuseColor.rgb = mix(${print ? 'diffuseColor.rgb * min(vColor.rgb, 1.0)' : 'min(diffuseColor.rgb * vColor.rgb, vec3(0.72))'}, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)) > ${f(PRINT.PALE)} ? ${f(PRINT.DARK)} : ${f(PRINT.WHITE)}), white); }`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       {
         // (gone once a pixel is wider than a fold: a rider far down the trail is plain)
@@ -71,7 +81,7 @@ export function wearCloth(m, cloth, print = false) {
       // (less light down between the folds)
       .replace('#include <opaque_fragment>', 'outgoingLight *= 0.53 + 0.55 * clFold;\n#include <opaque_fragment>');
   };
-  m.customProgramCacheKey = () => 'dirtline-cloth3' + (print ? '-print' : '');
+  m.customProgramCacheKey = () => 'dirtline-cloth4' + (print ? '-print' : '');
   return m;
 }
 // each frame: metres ridden (any start) and the speed through the air

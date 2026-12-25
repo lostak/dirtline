@@ -62,7 +62,7 @@ export class Together {
     const s = this.h.settings;
     let id = deviceId();
     if (this.localOnly) { id = sessionStorage.getItem('dirtline:tab') || crypto.randomUUID(); sessionStorage.setItem('dirtline:tab', id); }
-    return { id, name: s.rider, frame: s.frame, jersey: s.jersey, helmet: s.helmet, rims: s.rims };
+    return { id, name: s.rider, frame: s.frame, jersey: s.jersey, helmet: s.helmet, rims: s.rims, you: s.you };
   }
   transport() { return () => (this.client && !this.localOnly ? new SupabaseTransport(this.client) : new LocalTransport()); }
 
@@ -100,7 +100,7 @@ export class Together {
     $('groupBanner').classList.add('hide');
   }
   setOnline() { const r = this.h.getRide(); if (this.on && r) this.start(r.place); else this.stop(); this.renderButton(); }
-  rename() { const s = this.h.settings; if (this.crew) this.crew.rename(s.rider, { frame: s.frame, jersey: s.jersey, helmet: s.helmet, rims: s.rims }); }
+  rename() { const s = this.h.settings; if (this.crew) this.crew.rename(s.rider, { frame: s.frame, jersey: s.jersey, helmet: s.helmet, rims: s.rims, you: s.you }); }
 
   changed(k, d) {
     if (k === 'voice') { this.voice.receive(d.m, d.from); return; }
@@ -165,7 +165,7 @@ export class Together {
       if (r.d > DRAW_M || i >= MAX_SHOWN) return;
       seen.add(r.id);
       let m = this.models.get(r.id);
-      const look = `${r.frame}|${r.jersey}|${r.helmet}|${r.rims}`;
+      const look = `${r.frame}|${r.jersey}|${r.helmet}|${r.rims}|${r.you || ''}`;
       if (!m || m.userData.look !== look) {
         if (m) { this.h.scene.remove(m); disposeRider(m); }
         m = buildRider(this.h.look(r));

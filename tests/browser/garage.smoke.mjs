@@ -53,6 +53,19 @@ try {
     assert.ok(g.meshes >= 8 && g.bad === 0, `${name}: bike and rider have real positions (${g.meshes} parts, ${g.bad} NaN)`);
     assert.ok(g.top > 1.4 && g.top < 2.4, `${name}: the rider sits on the bike on the plinth (top ${g.top.toFixed(2)} m)`);
     assert.ok(g.sx > g.fr.x && g.sx < g.fr.x + g.fr.w && g.sy > g.fr.y && g.sy < g.fr.y + g.fr.h, `${name}: the bike is in view`);
+    // who rides it: every part of the rider can be changed with a thumb, shows on the rider and is kept
+    const who = await page.evaluate(() => {
+      const G = window.__dirtline.garage, $ = (q) => document.querySelector(q), P = $('#gPanel'), out = { small: 0, out: 0, codes: [] }; $('#gStations [data-st="you"]').click();
+      const mat = (i) => G.rider.userData.skin.meshes[i].material, was = G.rider;
+      for (const b of P.querySelectorAll('[data-you]')) { const r = b.getBoundingClientRect(), p = P.getBoundingClientRect(); if (r.height < 44 || r.width < 36) out.small++; if (r.left < p.left || r.right > p.right) out.out++; }
+      out.n = P.querySelectorAll('[data-you]').length;
+      for (const k of ['skin:4', 'hair:3', 'print:1', 'shorts:4', 'lens:1', 'socks:2']) { const b = P.querySelector(`[data-you="${k}"]`); b.scrollIntoView({ block: 'nearest' }); b.click(); out.codes.push(JSON.parse(localStorage.getItem('dirtline:settings')).you); }
+      return { ...out, shorts: '#' + mat(1).color.getHexString(), fresh: G.rider !== was, on: P.querySelectorAll('[data-you][aria-checked="true"]').length, station: G.station, top: P.scrollTop };
+    });
+    assert.deepEqual([who.small, who.out, who.n, who.on, who.station, who.fresh], [0, 0, 36, 6, 'you', true], `${name}: ${JSON.stringify(who)}`);
+    assert.deepEqual(who.codes, ['400000', '430000', '431000', '431400', '431410', '431412'], `${name}: kept`); assert.equal(who.shorts, '#6e2b26', `${name}: the shorts on the rider`);
+    if (process.env.SHOT) { await page.waitForTimeout(1200); await page.screenshot({ path: `${process.env.SHOT}-${name}.png` }); }
+    await page.evaluate(() => document.querySelector('#gStations [data-st="bike"]').click());
     // saved setups: save, change the frame, put setup 1 back on
     const fit = await page.evaluate(() => {
       const G = window.__dirtline.garage, p = G.h.progress, $ = (q) => document.querySelector(q);

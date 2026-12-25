@@ -2,6 +2,7 @@
 // main.js feeds it what happens on the bike and shows what it returns. Saved in localStorage now;
 // shaped as one JSON blob so it can sync to an account later.
 
+import { draw } from './person.js';
 import { logDaily, cleanDailyLog, mergeDailyLog } from './daily.js';
 // Gear. `free` items are always there; the rest unlock with an achievement or a rider level.
 export const GEAR = {
@@ -40,7 +41,7 @@ export const GEAR = {
 // never the frame's own colour
 export function starterKit(rnd = Math.random) {
   const free = (kind, not) => { const L = GEAR[kind].filter((g) => g.free && g.id !== not); return L[Math.min(L.length - 1, Math.floor(rnd() * L.length))].id; };
-  const frame = free('frame'); return { frame, jersey: free('jersey', frame), helmet: free('helmet') };
+  const frame = free('frame'); return { frame, jersey: free('jersey', frame), helmet: free('helmet'), you: draw(rnd) };
 }
 export const GEAR_KINDS = { frame: 'Frame', jersey: 'Jersey', helmet: 'Helmet', rims: 'Rims' };
 export const gearItem = (kind, id) => (GEAR[kind] || []).find((g) => g.id === id) || (GEAR[kind] || [])[0];

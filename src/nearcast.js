@@ -21,6 +21,18 @@ export function ballOf(pos, from, to) {
   for (let i = from * 3; i < to * 3; i += 3) r = Math.max(r, Math.hypot(pos[i] - c[0], pos[i + 1] - c[1], pos[i + 2] - c[2]));
   return { x: c[0], y: c[1], z: c[2], r: r + 0.01 };
 }
+// A shape that throws the shadow of a plainer one: the plain one's corners stand behind its own in the same buffers, drawn in the shadow pass
+// alone. Both without an index and with the same attributes. castPlain: the mesh it is drawn by
+export function withPlain(g, plain) {
+  const n = g.attributes.position.count, m = plain.attributes.position.count;
+  for (const [k, a] of Object.entries(g.attributes)) { const b = plain.attributes[k], out = new a.array.constructor((n + m) * a.itemSize); out.set(a.array.subarray(0, n * a.itemSize)); out.set(b.array.subarray(0, m * a.itemSize), n * a.itemSize); g.setAttribute(k, new a.constructor(out, a.itemSize, a.normalized)); }
+  g.setDrawRange(0, n); g.userData.cast = [n, m]; return g;
+}
+export function castPlain(mesh) {
+  mesh.onBeforeShadow = (r, o, cam, sun, geo) => { const c = geo.userData.cast; if (c) geo.setDrawRange(...c); };
+  mesh.onAfterShadow = (r, o, cam, sun, geo) => { const c = geo.userData.cast; if (c) geo.setDrawRange(0, c[0]); };
+  return mesh;
+}
 // (the mesh stands at the origin, unturned, as those chunks do; three.js calls these round the shadow pass alone)
 export function castNear(mesh) {
   let s = 0, n = Infinity;
