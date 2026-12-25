@@ -48,7 +48,9 @@ export function drawField({ seed, n = F.N, ref, best = 0, kits = 10, stage = nul
 export class Plan {
   constructor(P, len, who, from) {
     const r = rng(who.seed), a = r() * 6.28, b = r() * 6.28, end = len - F.END; this.wait = between(F.REACT, r()); this.from = from; this.end = end; this.time = who.time;
-    const at = [from], v = []; for (const s of P.at) if (s > from + 0.5 && s < end - 0.5) at.push(s); at.push(end);
+    // (the pace's points lie 5 m apart: no row of the grid may stand just at the limit from one, or a rounding error decides whether it counts,
+    // and the same rider sets off half a metre apart on two phones)
+    const at = [from], v = []; for (const s of P.at) if (s > from + 0.25 && s < end - 0.5) at.push(s); at.push(end);
     let j = 0; for (const s of at) { while (j + 2 < P.at.length && P.at[j + 1] < s) j++; const t = clamp((s - P.at[j]) / ((P.at[j + 1] - P.at[j]) || 1), 0, 1); v.push(Math.max(1.5, P.v[j] + (P.v[j + 1] - P.v[j]) * t) * (1 + F.STYLE * (0.6 * Math.sin(s / F.WAVE * 6.28 + a) + 0.4 * Math.sin(s / F.WAVE * 2.3 + b)))); }
     // off the line as hard as they can, and all the rest scaled until the time is right
     const run = (k) => { const T = [0], V = at.map((s, i) => Math.min(v[i] * k, Math.sqrt(2 * F.OFF * (s - from) + 0.04))); for (let i = 1; i < at.length; i++) T.push(T[i - 1] + 2 * (at[i] - at[i - 1]) / (V[i] + V[i - 1])); return [T, V]; };

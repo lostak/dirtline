@@ -243,4 +243,5 @@ test('cowbells and bleats (src/wildlife.js): each cow its own bell, short, and t
   for (let n = 0; n < 5; n++) { const o = c.oscs.length, len = s.call('bell', 30, 0.2, n), L = c.oscs.slice(o); assert.ok(Math.abs(len - CALL.bell.len) < 1e-9); assert.equal(L.length, 3); notes.add(L[0].frequency.at(c.currentTime)); assert.ok(L.every((q) => q.stopped <= c.currentTime + len + 0.05)); assert.ok(Math.abs(L[1].frequency.at(c.currentTime) / L[0].frequency.at(c.currentTime) - 2) > 0.3, 'beaten iron, no octaves'); }
   assert.equal(notes.size, 5);
   const o = c.oscs.length, len = s.call('bleat', 20, 0, 1); assert.ok(Math.abs(len - CALL.bleat.len) < 1e-9 && c.oscs.length - o === 6, 'it shakes'); assert.ok(callGain('bell', 130) < CALL.bell.vol * 0.2);
+  const b = c.oscs.length, bl = s.call('bark', 12, 0, 3); assert.equal(c.oscs.length - b, 3, 'three barks'); assert.ok(bl > CALL.bark.len * 3 && bl < 1.5); const b2 = c.oscs.length; s.call('bark', 12, 0, 1); assert.equal(c.oscs.length - b2, 2, 'or two'); assert.ok(callGain('bark', 60) < CALL.bark.vol * 0.5);
 });

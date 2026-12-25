@@ -51,6 +51,7 @@ export const CALL = {
   bell: { vol: 0.07, len: 0.5 },      // a cowbell: a dull clonk of beaten iron, its overtones not in tune
   bleat: { vol: 0.07, len: 0.75 },    // a sheep's 'baa': a low, nasal note that shakes nine times a second
   cheer: { vol: 0.1, len: 1.7 },      // somebody by the trail: a cowbell shaken hard, and a whoop over it
+  bark: { vol: 0.11, len: 0.13 },     // a dog: short, rough and falling; n: how big it is, and how often
   REF: 25,
 };
 export const callGain = (kind, d) => (CALL[kind] ? CALL[kind].vol * Math.min(1, CALL.REF / Math.max(1, d)) : 0);
@@ -331,6 +332,8 @@ export class Sound {
       for (let i = 0; i < hits; i++) { const at = t + (i + 0.2 * Math.random()) * L / hits, hit = vol * (i % 2 ? 0.45 : 0.7) * (1 - 0.5 * i / hits); tone('triangle', f, f * 0.996, at, 0.22, f, 1, hit); tone('triangle', f * 1.52, f * 1.51, at, 0.14, f * 1.52, 1, hit * 0.6); }
       // 'wooo': up, held, and down again, a voice's two overtones
       for (const [bp, q, k] of [[520 * v, 3, 1], [1050 * v, 4, 0.4]]) { tone('sawtooth', 260 * v, 470 * v, t + 0.05, 0.32, bp, q, vol * k); tone('sawtooth', 470 * v, 330 * v, t + 0.3, 0.75, bp, q, vol * k); } end = t + L;
+    } else if (kind === 'bark') {
+      const L = CALL.bark.len, k = 1.5 - 0.17 * (n % 5); for (let i = 0; i < 2 + (n % 3 === 0); i++) { const at = t + i * 0.27 + (i > 1 ? 0.12 : 0); tone('sawtooth', 620 * k, 270 * k, at, L, 780 * k, 1.6, vol); rasp(at, L * 0.8, 1300 * k, vol * 0.7); end = at + L; }
     } else if (kind === 'bleat') {
       const L = CALL.bleat.len, k = 1 + (n % 5) * 0.07, beats = 6; for (let i = 0; i < beats; i++) tone('sawtooth', 330 * k * (1 - i * 0.012), 300 * k * (1 - i * 0.012), t + i * L / beats, L / beats * 0.95, 950, 2.2, vol * (i ? 1 - i * 0.1 : 0.7)); end = t + L;
     } else {

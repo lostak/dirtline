@@ -114,3 +114,14 @@ test('a race counts: raced, on the podium, won', () => {
   const p = new Progress({ getItem: () => null, setItem() {} }); p.raced(4, 6); assert.deepEqual([p.stats.races, p.stats.racePodiums, p.stats.raceWins], [1, 0, 0]); p.raced(3, 6); p.raced(1, 6); p.raced(2, 2); assert.deepEqual([p.stats.races, p.stats.racePodiums, p.stats.raceWins], [4, 2, 1]);
   for (const id of ['race1', 'race2', 'race3']) assert.ok(p.unlocked[id], id); assert.ok(!p.unlocked.race4);
 });
+
+test('the same riders on two phones whose maps differ by a rounding error', () => {
+  const N = F.N; let worst = 0;
+  for (let q = 0; q < 60; q++) {
+    const pts = []; let x = 0, z = 0, a = q; for (let i = 0; i < 120; i++) { pts.push({ x, z }); a += Math.sin(i * q) * 0.15; x += Math.cos(a) * 7; z += Math.sin(a) * 7; }
+    const falls = (_, __, s) => -0.09 * s, len = 119 * 7, who = drawField({ seed: q, n: N, ref: 60 }), P = pace(pts, falls), rows = Math.ceil(N / 2);
+    for (const e of [30, 0.9, 0.03]) { const Q = pace(pts.map((p) => ({ x: p.x + e, z: p.z - e / 3 })), falls);
+      who.forEach((w, i) => { const from = F.GRID[0] + (rows - 1 - Math.floor(i / 2)) * F.GRID[1], A = new Plan(P, len, w, from), B = new Plan(Q, len, w, from); for (let t = 0; t < 70; t += 0.25) worst = Math.max(worst, Math.abs(A.when(t).s - B.when(t).s)); }); }
+  }
+  assert.ok(worst < 0.01, `${worst} m apart`);
+});
