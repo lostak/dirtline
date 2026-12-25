@@ -3,6 +3,7 @@
 // gondola cabins, a cable car's two big ones, or the bars of a drag lift. They go up one side, round the wheel and down the
 // other. planLift is pure; Lifts draws all lifts' carriers with a handful of draw calls and moves only the ones in sight.
 import * as THREE from '../vendor/three.module.min.js';
+import { sent } from './sent.js';
 import { wettenAs } from './rain.js';
 import { tarTexture } from './roads.js';
 
@@ -438,7 +439,7 @@ export class Lifts {
       }
       for (const g of on) if (g.slot < 0) { ropeAt(L, g.at, o); this.put(P.kind, o.x, o.y, o.z, o.dx, o.dz, P.color); this.sit(g, o, x, z); }
     }
-    for (const s of this.sets.values()) { s.im.count = s.n; s.im.visible = s.n > 0; if (s.n) { s.im.instanceMatrix.needsUpdate = true; s.im.instanceColor.needsUpdate = true; } }
+    for (const s of this.sets.values()) { s.im.count = s.n; s.im.visible = s.n > 0; sent(s.n, s.im.instanceMatrix, s.im.instanceColor); }
   }
   // friend g on the carrier at o, on a seat of their own
   sit(g, o, x, z) {

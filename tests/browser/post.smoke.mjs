@@ -10,6 +10,7 @@ const PAGE = `<!doctype html><html><body style="margin:0;background:#000"><canva
 import * as THREE from '/vendor/three.module.min.js';
 import { createScene } from '/src/scene.js';
 import { Post } from '/src/post.js';
+import { Ready } from '/src/ready.js';
 const S = createScene(document.getElementById('c'), { antialias: false });
 S.renderer.setPixelRatio(1); S.renderer.setSize(320, 200, false);
 S.camera.aspect = 320 / 200; S.camera.updateProjectionMatrix();
@@ -33,6 +34,16 @@ window.shot = (resolve) => {
   post.rt.dispose();
   return { px: Array.from(px), flags };
 };
+// programs built beforehand (src/ready.js): how many the real renderer still makes while it draws
+window.built = async () => {
+  const S2 = createScene(document.createElement('canvas'), { antialias: false }), gl = S2.renderer.getContext(), link = gl.linkProgram.bind(gl); let n = 0; gl.linkProgram = (p) => { n++; link(p); };
+  S2.renderer.setSize(64, 40, false); S2.setShadows(false); const make = (m) => { const o = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), m); S2.scene.add(o); return o; };
+  make(new THREE.MeshLambertMaterial({ color: 'red' })); make(new THREE.MeshStandardMaterial({ color: 'blue' })).position.x = 3; S2.camera.position.set(0, 1, 9); S2.camera.updateMatrixWorld();
+  const post = new Post(S2.renderer), ready = new Ready(S2.renderer), far = new THREE.Group(); far.add(new THREE.Mesh(new THREE.BoxGeometry(900, 200, 9), new THREE.MeshLambertMaterial({ color: 'green' }))); far.children[0].position.z = -5000; S2.scene.add(far);
+  const draw = () => { const was = n; ready.look(S2.scene, S2.camera, post.rt); post.render(S2.scene, S2.camera, S2.sunDir, (t) => S2.draw(t, far)); return n - was; };
+  await ready.all([...S2.passes(post.rt, far), ...post.passes()]); const all = n, first = draw(), again = draw(), late = make(new THREE.MeshPhongMaterial({ color: 'white' })); ready.look(S2.scene, S2.camera, post.rt); const started = n, hid = late.layers.mask;
+  for (let i = 0; i < 200 && !late.layers.mask; i++) { await new Promise((ok) => setTimeout(ok, 10)); ready.look(S2.scene, S2.camera, post.rt); } const shown = late.layers.mask, was = n; draw(); return { all, first, again, hid, shown, started: started - all - first - again, drawn: n - was };
+};
 window.ready = true;
 </script></body></html>`;
 
@@ -54,5 +65,7 @@ try {
   for (let i = 0; i < on.px.length; i++) { if (on.px[i] !== off.px[i]) diff++; if (i % 4 !== 3 && off.px[i] > 8) lit++; }
   assert.ok(lit > 320 * 200, 'the frame actually drew something');
   assert.equal(diff, 0, `${diff} channel values changed`);
+  const b = await page.evaluate(() => window.built()); assert.ok(b.all >= 6, JSON.stringify(b)); assert.ok(b.first === 0 && b.again === 0, `drawing builds nothing any more: ${JSON.stringify(b)}`);
+  assert.deepEqual([b.hid, b.shown, b.started, b.drawn], [0, 1, 1, 0], `a newcomer waits out of sight, built once: ${JSON.stringify(b)}`); console.log('programs:', JSON.stringify(b));
   console.log('post pass: depth/stencil resolve skipped, 0 pixels changed');
 } finally { await browser.close(); srv.close(); }

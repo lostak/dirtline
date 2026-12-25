@@ -5,7 +5,9 @@
 // least every maxStep metres (the terrain is ~6 m per height sample, so a ribbon vertex every few metres still
 // hugs it). Always keeps the first and the last point. pts: [{x, z, s?}], height(x, z) -> m.
 // side: also check the ground that far either side of the line (a ribbon's shoulders), in metres.
-export function thinRun(pts, height, { maxStep = 4.5, maxTurn = 0.06, maxRise = 0.05, side = 0 } = {}) {
+export function thinRun(pts, height, opt) { const job = thinning(pts, height, opt); let s; while (!(s = job.next()).done); return s.value; }
+// the same a point at a time, for whoever has a frame to keep (src/world.js dressing)
+export function* thinning(pts, height, { maxStep = 4.5, maxTurn = 0.06, maxRise = 0.05, side = 0 } = {}) {
   if (pts.length <= 2) return pts.slice();
   const out = [pts[0]], line = new Float64Array(pts.length).fill(NaN), on = (j) => (line[j] === line[j] ? line[j] : (line[j] = height(pts[j].x, pts[j].z)));   // (heights on the line itself are asked for over and over)
   let k = 0;                                   // index of the last kept point
@@ -31,6 +33,7 @@ export function thinRun(pts, height, { maxStep = 4.5, maxTurn = 0.06, maxRise = 
       }
     }
     if (keep) { out.push(p); k = i; }
+    yield;
   }
   out.push(pts[pts.length - 1]);
   return out;

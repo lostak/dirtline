@@ -266,6 +266,8 @@ export function createScene(canvas, { antialias = true } = {}) {
     gl.depthRange(SPLIT, 1); renderer.render(farScene, farCam); gl.depthRange(0, SPLIT);
   };
   scene.add(gate);
+  // what is drawn into target, for its programs to be built beforehand (src/ready.js)
+  function passes(target, farRoot) { if (farRoot && farRoot.parent !== farScene) farScene.add(farRoot); return [[scene, camera, target], [farScene, farCam, target]]; }
   // draw the frame into target (null: the screen). farRoot: the world's far ring (drawn only when it's ready)
   function draw(target, farRoot) {
     renderer.setRenderTarget(target);
@@ -321,7 +323,7 @@ export function createScene(canvas, { antialias = true } = {}) {
   }
 
   return {
-    renderer, scene, camera, sky, sun, sunDir, hemi, setLight, turnStars, LIGHTS, draw, farScene, farCam,
+    renderer, scene, camera, sky, sun, sunDir, hemi, setLight, turnStars, LIGHTS, draw, passes, farScene, farCam,
     // the eye's adjustment to the shade (src/eye.js), on top of the preset's exposure
     setEye(k) { eyeK = k; renderer.toneMappingExposure = baseExp * k; },
     get eye() { return eyeK; },

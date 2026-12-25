@@ -124,6 +124,11 @@ export class Pavements {
     this.cells.set(k, a); return a;
   }
   *planned(r) { if (!this.plans.has(r)) { const P = this.plans, p = yield* planning(r, { town: this.town, yard: this.o.yard, free: this.o.free, house: this.o.house }); if (P === this.plans) P.set(r, p); } return this.plans.get(r) || []; }
+  // before at(x, z) is asked: every pavement planned that may reach it, a little at a time
+  *surveyed(x, z) {
+    const C = PAVE.CELL, i = Math.floor(x / C), j = Math.floor(z / C), I = this.o.roads.index, cx = (i + 0.5) * C, cz = (j + 0.5) * C; if (this.cells.has(i * 65536 + j) || !I || !this.town(cx, cz)) return;
+    for (const r of I.near(cx, cz, C * 0.71 + PAVE.FRONT + 0.5)) if (PAVE.CLASSES.has(r.cls) && !r.yard) yield* this.planned(r);
+  }
   // m over the ground that the pavement at (x, z) is drawn, or 0
   at(x, z) { for (const [a, b] of this.near(x, z)) { const y = deckAt(a, b, x, z, this.o.ground); if (y != null) return Math.max(0.03, y - this.o.ground(x, z)); } return 0; }
   update(x, z) {

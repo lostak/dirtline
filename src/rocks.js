@@ -1,6 +1,7 @@
 // Draws the trail's rocks and roots (src/detail.js) near the rider: two instanced draw calls, refilled as
 // the rider moves. Each sits on the surface the tyres touch, so what you see is what the bike rides over.
 import * as THREE from '../vendor/three.module.min.js';
+import { sent } from './sent.js';
 import { wettenAs } from './rain.js';
 import { ROOT_DIVE, ROOTS } from './detail.js';
 import { SOIL, SOIL_U } from './soil.js';
@@ -224,7 +225,7 @@ export class TrailDetailView {
       }
     }
     this.rocks.count = nr; this.roots.count = nt;
-    this.rocks.instanceMatrix.needsUpdate = true; this.rocks.instanceColor.needsUpdate = true; this.roots.instanceMatrix.needsUpdate = this.shape.needsUpdate = this.curve.needsUpdate = true; if (this.roots.instanceColor) this.roots.instanceColor.needsUpdate = true;
+    if (nr) sent(nr, this.rocks.instanceMatrix, this.rocks.instanceColor); if (nt) sent(nt, this.roots.instanceMatrix, this.shape, this.curve, this.roots.instanceColor);
     this.shown = nr + nt; this.lying = lying; this.turn++;
   }
   dispose() { for (const im of [this.rocks, this.roots]) { this.root.remove(im); im.geometry.dispose(); im.material.dispose(); im.dispose(); } }

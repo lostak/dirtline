@@ -152,7 +152,7 @@ test('RoadIndex and Roads: on/at within the width, chunks built a slice at a tim
   const root = new THREE.Group(), R = new Roads(root);
   R.set([a, b]);
   assert.equal(R.chunks.size, 2); assert.equal(R.pending, 2);
-  R.build(() => 0, 0); assert.equal(root.children.length, 1); assert.ok(R.dirty);
+  R.build(() => 0, 0); assert.equal(root.children.length, 0, 'no more than one road a call'); R.build(() => 0, 0); assert.equal(root.children.length, 1); assert.ok(R.dirty);
   R.build((x) => (x < 1000 ? 0 : null)); assert.equal(R.count, 1); assert.equal(R.pending, 1);
   R.touch(); R.build(() => 0); assert.equal(R.count, 2); assert.equal(R.pending, 0);
   R.update(0, 0);

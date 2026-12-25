@@ -3,6 +3,7 @@
 // Real ones keep it a forest floor as far as you can make them out: above all the low leafy carpet, which stands up at the
 // flat angle the saddle sees the ground from. Two draw calls, light at the corners, on every quality. strewChunk is pure (tested).
 import * as THREE from '../vendor/three.module.min.js';
+import { sent } from './sent.js';
 import { Understory, plantMaterial } from './understory.js';
 import { sprigGeometry } from './foliage.js';
 import { inView, viewOf, TURN } from './grass.js';
@@ -157,7 +158,7 @@ export class Strew {
         sprigAt(ch.sprigs, i, MAT, TONE); im.setMatrixAt(k, MAT); im.setColorAt(k++, TONE);
       }
     }
-    g.instanceCount = n; this.mesh.visible = n > 0; im.count = k; im.visible = k > 0; im.instanceMatrix.needsUpdate = im.instanceColor.needsUpdate = true; A.at.needsUpdate = A.lie.needsUpdate = A.look.needsUpdate = true;
+    g.instanceCount = n; this.mesh.visible = n > 0; im.count = k; im.visible = k > 0; sent(k, im.instanceMatrix, im.instanceColor); sent(n, A.at, A.lie, A.look);
     if (this.chunks.size > want.length * 3) for (const key of this.chunks.keys()) { const ci = Math.round(key / 100003), cj = key - ci * 100003; if (Math.hypot(ci * K - x, cj * K - z) > reach * 2) this.chunks.delete(key); }
   }
 }

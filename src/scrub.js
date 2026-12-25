@@ -3,6 +3,7 @@
 // steppe is the shrubs dotting it as far as you can see. The same shrubs stand here, on the same spots, as small leafy
 // outlines turned to the camera: each comes up as the full one goes down. One draw call; light and haze at the corners.
 import { FALL, turnedAt, turnLeaf } from './autumn.js';
+import { sent } from './sent.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { Understory, UNDER, plantUnder, sageColor, shrubColor, habitOf } from './understory.js';
 import { inView, viewOf, TURN } from './grass.js';
@@ -106,7 +107,7 @@ export class Scrub {
         A.array.set(ch.at.subarray(i * 4, i * 4 + 4), n * 4); L.array.set(ch.look.subarray(i * 4, i * 4 + 4), n * 4); n++;
       }
     }
-    g.instanceCount = n; this.mesh.visible = n > 0; A.needsUpdate = L.needsUpdate = true;
+    g.instanceCount = n; this.mesh.visible = n > 0; sent(n, A, L);
     if (this.chunks.size > want.length * 3) for (const key of this.chunks.keys()) { const ci = Math.round(key / 100003), cj = key - ci * 100003; if (Math.hypot(ci * K - x, cj * K - z) > reach * 2) this.chunks.delete(key); }
   }
 }

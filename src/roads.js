@@ -353,7 +353,7 @@ export class Roads {
     let c = this.chunks.get(k); if (!c) this.chunks.set(k, (c = { rs: [], mesh: null, built: 0, pending: 0, queued: false, x: (Math.floor(m[0] / ROAD.CHUNK) + 0.5) * ROAD.CHUNK, z: (Math.floor(m[1] / ROAD.CHUNK) + 0.5) * ROAD.CHUNK }));
     c.rs.push(r); return c;
   }
-  again(c) { c.rs.sort((a, b) => a.bridge - b.bridge || !!b.yard - !!a.yard || a.w - b.w); if (!c.queued) { c.queued = true; this.queue.push(c); } }
+  again(c) { c.work = null; c.rs.sort((a, b) => a.bridge - b.bridge || !!b.yard - !!a.yard || a.w - b.w); if (!c.queued) { c.queued = true; this.queue.push(c); } }
   // gravel that is not on the map (src/base.js: the yard at the foot of a lift), under every road that is. Kept when the map comes again
   yard(id, roads) {
     if (id != null) { if (this.yards.has(id)) return; this.yards.set(id, roads); }
@@ -366,16 +366,15 @@ export class Roads {
   mapped(x, z, margin = 0) { const r = this.index && this.index.at(x, z, margin); return r && !r.yard ? r : null; }
   at(x, z) { return this.index ? this.index.at(x, z) : null; }
   // the trails changed: their dirt lies elsewhere now
-  redo() { for (const c of this.chunks.values()) if (!c.queued) { c.queued = true; this.queue.push(c); } }
+  redo() { for (const c of this.chunks.values()) if ((c.work = null, !c.queued)) { c.queued = true; this.queue.push(c); } }
   touch() { for (const c of this.chunks.values()) if (c.pending > 0 && !c.queued) { c.queued = true; this.queue.push(c); } }
-  // a slice of chunk builds within budget ms; ground(x, z) -> height or null
+  // a slice of the building, `budget` ms of it (it goes on road by road where it stopped; a chunk's old mesh stands until then); ground(x, z) -> height or null
   build(ground, budget = Infinity) {
     const t0 = performance.now(), near = { open: (x, z, r, s) => (this.index.at(x, z, 0.1, r.id, false, s) ? 1 : 0), dirt: (x, z) => (this.dirtAt ? this.dirtAt(x, z) : 0) };
     while (this.queue.length) {
-      const c = this.queue.shift(); c.queued = false;
-      const g = roadGeo();
-      let built = 0, pending = 0;
-      for (const r of c.rs) if (roadMesh(r, ground, g, near)) built++; else pending++;
+      const c = this.queue[0], w = c.work ||= { i: 0, g: roadGeo(), built: 0, pending: 0 }, { g } = w;
+      while (w.i < c.rs.length) { if (roadMesh(c.rs[w.i++], ground, g, near)) w.built++; else w.pending++; if (performance.now() - t0 > budget) return; }
+      this.queue.shift(); c.queued = false; c.work = null;
       if (c.mesh) { this.root.remove(c.mesh); c.mesh.geometry.dispose(); c.mesh = null; }
       if (g.idx.length) {
         const geo = new THREE.BufferGeometry();
@@ -389,7 +388,7 @@ export class Roads {
         c.mesh = new THREE.Mesh(geo, this.mat); c.mesh.name = 'roads'; c.mesh.receiveShadow = true; c.mesh.renderOrder = 1.1;   // over the trails (1): tarmac covers the dirt
         this.root.add(c.mesh);
       }
-      c.built = built; c.pending = pending;
+      c.built = w.built; c.pending = w.pending;
       if (performance.now() - t0 > budget) break;
     }
     let b = 0, p = 0; for (const c of this.chunks.values()) { b += c.built; p += c.built + c.pending ? c.pending : c.rs.length; }

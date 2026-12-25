@@ -2,6 +2,7 @@
 // (one draw call) gives the ground texture and movement. Tinted from the imagery's own open-ground
 // colour per tile, and left out on trails, jumps, steep rock, desert and snow. Rebuilt as you move.
 import * as THREE from '../vendor/three.module.min.js';
+import { sent } from './sent.js';
 import { grassy } from './decode.js';
 import { meadow, meadowHue, coverOf, shadowShare, SHADOWED } from './groundcover.js';
 import { juniperShare } from './climate.js';
@@ -372,7 +373,7 @@ export class Grass {
       }
     }
     im.count = n;
-    im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true;
+    sent(n, im.instanceMatrix, im.instanceColor);
     // flowers, each into its shape's mesh (fcol: rgb and the species index)
     if (this.flowers) {
       const F = this.flowers, count = F.map(() => 0), shape = FLOWERS.SPECIES.map((sp) => FLOWERS.SHAPES.indexOf(sp[3]));
@@ -386,7 +387,7 @@ export class Grass {
           count[o]++;
         }
       }
-      F.forEach((fm, o) => { fm.count = count[o]; fm.instanceMatrix.needsUpdate = true; fm.instanceColor.needsUpdate = true; });
+      F.forEach((fm, o) => { fm.count = count[o]; sent(count[o], fm.instanceMatrix, fm.instanceColor); });
     }
     // forget chunks well behind us
     if (this.chunks.size > want.length * 3) for (const [key] of this.chunks) {

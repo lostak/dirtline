@@ -2,6 +2,7 @@
 // America's, they are half the picture of a street. In the middle of a town, and nearly everywhere in Germany, they lie under the ground.
 // Every game puts up the same ones (they go by the road alone). planPoles, joinPoles and dropAt are pure (tested); src/street.js draws them.
 import * as THREE from '../vendor/three.module.min.js';
+import { sent } from './sent.js';
 import { lot } from './house-style.js';
 import { Shape } from './lifts.js';
 import { LINE_PX } from './slender.js';
@@ -94,6 +95,6 @@ export class Wires {
   put(a, b) {
     if (this.n >= this.cap) this.grow(this.cap * 2); const { wa, wb } = this.mesh.geometry.attributes, i = this.n++; wa.array.set(a, i * 3); wb.array.set(b, i * 4); wb.array[i * 4 + 3] = Math.hypot(b[0] - a[0], b[2] - a[2]) * POLES.SAG;
   }
-  end() { const m = this.mesh, g = m.geometry; g.instanceCount = this.n; m.visible = this.n > 0; for (const k of ['wa', 'wb']) g.attributes[k].needsUpdate = true; }
+  end() { const m = this.mesh, g = m.geometry; g.instanceCount = this.n; m.visible = this.n > 0; sent(this.n, g.attributes.wa, g.attributes.wb); }
   dispose() { this.root.remove(this.mesh); this.mesh.geometry.dispose(); this.mat.dispose(); }
 }

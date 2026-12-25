@@ -116,8 +116,9 @@ test('planning two real parks gives the same berms, jumps, rocks, roots, samples
   // (Dec 22: new fingerprints for bent, branching roots, then for thinner ones that go only partway; berms, jumps, samples and tread were checked to be the same as before.
   // Dec 24: roots bend less and wander more; the same check. A side root that lands on a jump is left out with its random draws, so a few items after it move.
   // Dec 25: the trails run in curves (src/bends.js, tests/bends.accuracy.test.js); the planning itself is as it was, on those lines;
-  // then without what stands in another trail's way, tests/flow.accuracy.test.js)
-  const want = { whistler: 'aaaf9d2339b52f982abcc6308ed272077209fc34', bigsky: 'dc4975b9a1710a84cb24ffd0894127b0a4aa6d82' };
+  // then without what stands in another trail's way, tests/flow.accuracy.test.js;
+  // and without counting the tread's cells, which are filled as they are asked for since: tests/sent.accuracy.test.js)
+  const want = { whistler: 'e7c9deb5f9d89b986266231e496a6ba0ff427216', bigsky: 'b8f48f1de7aa90db27ce58d6705cc53d55caaabd' };
   const r6 = (v) => (typeof v === 'number' ? Math.round(v * 1e6) / 1e6 : v);
   const flat = (f) => Object.fromEntries(Object.entries(f).map(([k, v]) => [k, r6(v)]));
   for (const spot of Object.keys(want)) {
@@ -128,7 +129,7 @@ test('planning two real parks gives the same berms, jumps, rocks, roots, samples
     for (const s of areaSteps(area)) s();
     const P = area.prepared;
     const out = { feat: P.featureList.map(({ wood, ...f }) => flat(f))   /* (which are planked: tests/woodjump.accuracy.test.js) */, detail: P.detail.items.map(flat), samples: area.trails.map((t) => (t.samples || []).map((p) => [r6(p.x), r6(p.z), r6(p.s)])),
-      boxes: area.trails.map((t) => (t.box || []).map(r6)), segs: P.tread.segs.length, cells: P.tread.map.size };
+      boxes: area.trails.map((t) => (t.box || []).map(r6)), segs: P.tread.segs.length };
     assert.equal(createHash('sha1').update(JSON.stringify(out)).digest('hex'), want[spot], spot);
     // berms keep 14 m from every feature placed before them
     const L = P.featureList;
