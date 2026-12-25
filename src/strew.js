@@ -41,12 +41,14 @@ export function colourOf(kind, t, o = []) {
 }
 // One square's pieces: at [x, y, z, size], lie [normal x, normal z, yaw, kind], look [r, g, b]; and its sprigs, [x, y, z, size,
 // normal x, normal z, yaw, tone]. w as in src/understory.js
-export function strewChunk(w, ci, cj, S, size = CHUNK) {
+// (strewing: the same, a row at a time, for update)
+export function strewChunk(w, ci, cj, S, size = CHUNK) { const job = strewing(w, ci, cj, S, size); let r; while (!(r = job.next()).done); return r.value; }
+export function* strewing(w, ci, cj, S, size = CHUNK) {
   const at = [], lie = [], look = [], sprigs = [], c3 = [], L = FALL_U.ON.value[0] ? FALL.LITTER : { MORE: 1, SIZE: 1, IN: SHARE.LEAF_IN }; let incomplete = false;
   // how wooded a spot is: under the crowns, or between them (a trail opens a gap in the photo, not in the woods)
   const woods = (x, z) => { let c = w.canopyAt(x, z); if (c === undefined) return c; for (const [dx, dz] of AROUND) c = Math.max(c, 0.8 * (w.canopyAt(x + dx, z + dz) || 0)); return c; };
   const i0 = Math.ceil((ci * size) / S), i1 = Math.ceil(((ci + 1) * size) / S), j0 = Math.ceil((cj * size) / S), j1 = Math.ceil(((cj + 1) * size) / S);
-  for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) {
+  for (let j = j0; j < j1; j++) { if (j > j0) yield; for (let i = i0; i < i1; i++) {
     const x = (i + hash(i, j, 61)) * S, z = (j + hash(i, j, 62)) * S, c = woods(x, z);
     if (c === undefined || !w.has(x, z)) { incomplete = true; continue; }
     const r = hash(i, j, 63); if (c < SHARE.FROM) continue;
@@ -57,7 +59,7 @@ export function strewChunk(w, ci, cj, S, size = CHUNK) {
     const n = w.normal(x, z); if (n.y < SHARE.STEEP || w.blocked(x, z)) continue;
     if (kind === SPRIG) { sprigs.push(x, y, z, s, n.x, n.z, hash(i, j, 65) * 6.283, hash(i, j, 66)); continue; }
     at.push(x, y, z, s); lie.push(n.x, n.z, hash(i, j, 65) * 6.283, kind); const tone = hash(i, j, 66); look.push(...((kind === LEAVES && fallenAt(x, z, tone)) || colourOf(kind, tone, c3)));
-  }
+  } }
   return { at: new Float32Array(at), lie: new Float32Array(lie), look: new Float32Array(look), n: at.length / 4, sprigs: new Float32Array(sprigs), incomplete };
 }
 
@@ -111,7 +113,7 @@ function sprigAt(a, i, m, col) {
 
 export class Strew {
   constructor(scene) { this.scene = scene; this.q = null; this.U = { value: 24 }; this.near = { value: 17 }; this.mesh = this.sprigs = null; this.chunks = new Map(); this.turn = 0; this.reset(); }
-  reset() { this.chunks.clear(); this.cx = this.cz = Infinity; this.dirty = false; this.view = null; if (this.mesh) { this.mesh.geometry.instanceCount = 0; this.mesh.visible = this.sprigs.visible = false; this.sprigs.count = 0; } }
+  reset() { this.chunks.clear(); this.job = null; this.cx = this.cz = Infinity; this.dirty = false; this.view = null; if (this.mesh) { this.mesh.geometry.instanceCount = 0; this.mesh.visible = this.sprigs.visible = false; this.sprigs.count = 0; } }
   clear() { if (this.mesh) { this.scene.remove(this.mesh, this.sprigs); this.sprigs.geometry.dispose(); this.sprigs.material.dispose(); this.sprigs.dispose(); this.mesh.geometry.dispose(); this.mesh.material.dispose(); this.mesh = this.sprigs = null; } this.reset(); }
   setQuality(name, smooth = false) {
     const q = STREW[name] || null; if (q === this.q) return; this.clear(); this.q = q; if (!q) return; this.U.value = q.R; this.near.value = q.NEAR;
@@ -131,10 +133,13 @@ export class Strew {
       const d = Math.hypot(ci * K + K / 2 - x, cj * K + K / 2 - z); if (d < reach) want.push([d, ci, cj]);
     }
     want.sort((a, b) => a[0] - b[0]); let w = null;
-    for (const [, ci, cj] of want) {
+    const on = this.job && want.find(([, ci, cj]) => ci * 100003 + cj === this.job.key);   // what is begun is finished first
+    for (const [, ci, cj] of on ? [on, ...want] : want) {
       const key = ci * 100003 + cj, ch = this.chunks.get(key); if (ch && !(ch.incomplete && t0 - ch.t > 1500)) continue;
       if (performance.now() - t0 > budgetMs) break;
-      w ||= Strew.view(world); this.chunks.set(key, { ...strewChunk(w, ci, cj, S), t: performance.now() }); this.dirty = true; this.turn++;
+      if (!this.job || this.job.key !== key || this.job.world !== world) this.job = { key, world, it: strewing(w ||= Strew.view(world), ci, cj, S) };
+      let r; while (!(r = this.job.it.next()).done && performance.now() - t0 <= budgetMs); if (!r.done) break;   // (the rest of it next frame)
+      this.job = null; this.chunks.set(key, { ...r.value, t: performance.now() }); this.dirty = true; this.turn++;
     }
     const view = camera && viewOf(camera), was = this.view, turned = !view !== !was || (view && (view.fx * was.fx + view.fz * was.fz < Math.cos(TURN) || view.tan > was.tan * 1.02));
     if (!this.dirty && !turned && (x - this.cx) ** 2 + (z - this.cz) ** 2 < 4) return;

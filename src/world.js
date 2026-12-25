@@ -50,7 +50,7 @@ import { Forest, FOREST } from './forest.js';
 import { CLIFF_PARS, CLIFF_MAP, UNBLUE_MAP } from './cliff.js';
 import { paintHill, HILL_MAP } from './hillside.js';
 import { loadClimate, dryness, juniperShare } from './climate.js';
-import { openness, isYoung, youngSize, fitted, letDown } from './stature.js';
+import { openness, isYoung, youngSize, fitted, letDown, uneven } from './stature.js';
 import { Leaves, spruce, pine, leafyTree, juniperTree, SPRUCE, PINE, CONIFER, JUNIPER, KIN_U, treeFernGeometry, inCrown, wearFoliage, foliageParams, foliageTexture, leavesOut, paintBy, FOL, FOLD, SEE_GLSL, FOLD_GLSL } from './foliage.js';
 import { Crags, CRAGS } from './crags.js';
 import { FARV, ringSquare, farEdge } from './farview.js';
@@ -281,7 +281,7 @@ export function treeGeometries(pines = CONIFER.pine, desert = CONIFER.desert, br
 }
 // (a thin white stem is what tells an aspen from far off: it keeps its trunk longer. Its small crown needs fewer sprays)
 const leafyGeometries = (kind) => (broadGeos[kind] ||= {
-  broadHero: leafyTree(11, { trunkSides: 5, kind }), broad: leafyTree(kind === 'aspen' ? 7 : 10, { lobes: 3, size: kind === 'aspen' ? 1.45 : 1.25, trunkSides: 3, limbs: false, kind }),
+  broadHero: leafyTree(11, { trunkSides: 5, kind }), broad: leafyTree(kind === 'aspen' ? 6 : 9, { lobes: 3, size: kind === 'aspen' ? 1.45 : 1.25, trunkSides: 3, limbs: false, kind }),
   broadLo: leafyTree(kind === 'aspen' ? 6 : 8, { lobes: 1, size: kind === 'aspen' ? 1.8 : 1.6, trunkSides: kind === 'aspen' || kind === 'gum' ? 3 : 0, limbs: false, kind }), broadFar: leafyTree(0, { lobes: 1, trunkSides: 0, limbs: false, kind }),
 });
 const pineGeometries = () => (pineGeos ||= { coniferHero: pine(17, 3, 11, 1, 5, 2), conifer: pine(3, 2, 0, 1.1, 3, 2), coniferLo: pine(0, 0, 0, 1, 3, 2), coniferFar: farPine() });
@@ -354,7 +354,7 @@ export function treeMaterial(edge = null, smooth = false) {
         #include <opaque_fragment>`);
     leafLight(sh);
   };
-  m.customProgramCacheKey = () => (edge ? 'dirtline-tree16-edge' : 'dirtline-tree16');
+  m.customProgramCacheKey = () => (edge ? 'dirtline-tree17-edge' : 'dirtline-tree17');
   return m;
 }
 
@@ -676,7 +676,7 @@ export class World {
   tileOver(x, z) { const c = tileAt(this.frame, Z, x, z); return this.tiles.get(tileKey(Z, c.tx, c.ty)); }
   canopyAt(x, z) {
     const [px, py] = this.terrain.toPx(x, z), tx = Math.floor(px / 256), ty = Math.floor(py / 256);
-    const t = this.tiles.get(tileKey(Z, tx, ty));
+    let t = this.overT; if (!t || t.tx !== tx || t.ty !== ty || this.tiles.get(t.key) !== t) t = this.overT = this.tiles.get(tileKey(Z, tx, ty));   // (asked thousands of times over, nearly always of the same tile)
     if (!t || !t.canopy) return undefined;
     return t.canopy[Math.floor(py - ty * 256) * 256 + Math.floor(px - tx * 256)] / 255;
   }
@@ -1257,12 +1257,15 @@ export class World {
         }, part);
         // a block has a thousand of them and more: a little a turn, or that one frame is a hitch
         const some = () => {
-        if (t.spires !== grp) return; const t0 = performance.now(); let r1; while (!(r1 = job.next()).done) if (performance.now() - t0 > SPIRE_MS) { this.upload(() => UPLOAD.image(t.ring) + 2, some); return; }
-        const g = spireGeometry(raw, null, o, null, r1.value);
-        const m = new THREE.Mesh(g, this.spireMat ||= spireMaterial({ value: new Float32Array([this.q.spires.NEAR, this.q.spires.FADE]) }, CONIFER.desert));
-        m.position.set(...o); m.updateMatrix(); m.matrixAutoUpdate = false; m.name = 'spires'; m.renderOrder = DRAW.spires; m.userData.b = r;
-        grp.add(m); if (this.focus) this.lodSpires(t, this.focus.x, this.focus.z);
-        }; some();
+          if (t.spires !== grp) return;
+          const t0 = performance.now(); let s;
+          while (!(s = job.next()).done) if (performance.now() - t0 > SPIRE_MS) { this.upload(() => UPLOAD.image(t.ring) + 2, some); return; }
+          const g = spireGeometry(raw, null, o, null, s.value);
+          const m = new THREE.Mesh(g, this.spireMat ||= spireMaterial({ value: new Float32Array([this.q.spires.NEAR, this.q.spires.FADE]) }, CONIFER.desert));
+          m.position.set(...o); m.updateMatrix(); m.matrixAutoUpdate = false; m.name = 'spires'; m.renderOrder = DRAW.spires; m.userData.b = r;
+          grp.add(m); if (this.focus) this.lodSpires(t, this.focus.x, this.focus.z);
+        };
+        some();
       };
       if (c) this.upload(() => UPLOAD.image(t.ring) + 2, stand); else stand();
     });
@@ -1293,7 +1296,7 @@ export class World {
       else {
         sp[n] = species(i) < this.leafyAt(x, z, y) ? 1 : 0;
         const open = openness((a, b) => this.canopyAt(a, b), x, z), young = isYoung(open, species(i * 11 + 5)), sort = sp[n] ? 2 : CONIFER.pine ? 1 : 0, room = this.roomAt(x, z);
-        if (young) sc *= youngSize(species(i * 13 + 7)); if (!sort) sc = fitted(open, sc, room); y -= letDown(sort, young, open, sc, room);
+        if (young) sc *= youngSize(species(i * 13 + 7)); if (!sort) sc = fitted(open, sc, room); y -= Math.max(letDown(sort, young, open, sc, room), uneven(sort, species(i * 17 + 3), sc, room));
       }
       if (sp[n]) nb++;
       keep[n * 4] = x; keep[n * 4 + 1] = y; keep[n * 4 + 2] = z; keep[n * 4 + 3] = sc;

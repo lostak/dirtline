@@ -1,7 +1,7 @@
 // How trees grow up where they stand: low branches in the open and none in the woods, never over a trail; young ones between the old.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { STATURE as T, openness, isYoung, seedling, youngSize, fitted, letDown } from '../src/stature.js';
+import { STATURE as T, openness, isYoung, seedling, youngSize, fitted, letDown, uneven } from '../src/stature.js';
 import { plantChunk, CHUNK } from '../src/forest.js';
 import { SPRUCE, PINE, LEAFY } from '../src/foliage.js';
 import { treeGeometries } from '../src/world.js';
@@ -51,4 +51,9 @@ test('young trees: the share there should be, more of them in the light, many sm
 
 test('no junipers\' land, no canopy yet: nothing extra is planted', () => {
   assert.equal(all(world(() => undefined), 4.4, 2).length, 0); const dry = all(world((x) => (x > 0 ? 1 : 0), { dryAt: () => 1 })); assert.ok(dry.length && dry.every((t) => t.kind === 2 && t.x > -1e-6));
+});
+
+test('in the woods the crowns do not all begin at one height, and none hangs into the trail for it', () => {
+  for (const sort of [1, 2]) { const d = Array.from({ length: 50 }, (_, i) => uneven(sort, i / 49, 1.2)); assert.equal(d[0], 0); near(d[49], T.UNEVEN * 1.2, 1e-9); assert.ok(d.every((v, i) => !i || v > d[i - 1])); }
+  assert.equal(uneven(0, 1, 1.2), 0, 'a spruce is green to the ground already'); assert.equal(uneven(2, 1, 1.2, 1.2 * T.CROWN + T.CUT[0]), 0, 'nor one whose crown is over the trail'); assert.ok(T.UNEVEN < PINE.BASE / 3);
 });

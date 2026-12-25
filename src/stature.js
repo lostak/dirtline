@@ -10,6 +10,7 @@ export const STATURE = {
   LOW: [[1.75, 1.75], [3.9, 1.3], [2.9, 0.7]],
   CROWN: 2.1, CUT: [-0.1, 0.5], LEAST: 0.5,      // m, half as wide as a crown at scale 1; from how far between crown and trail its low branches are left .. all of them; how much smaller one is that has little room
   YOUNG: [0.1, 0.34], SIZE: [0.15, 0.52],       // the share of young trees, in the woods .. in the open; how big they are beside the others
+  UNEVEN: 1.5,
   MORE: 0.07,                                   // at the edge of the woods: this share of the empty places has a young one as well
 };
 const T = STATURE, clamp01 = (v) => Math.min(1, Math.max(0, v)), smooth = (a, b, v) => { const t = clamp01((v - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -24,6 +25,8 @@ export function openness(canopyAt, x, z) {
 export const isYoung = (open, h) => h < T.YOUNG[0] + (T.YOUNG[1] - T.YOUNG[0]) * open;
 // does a young one stand in an empty place?
 export const seedling = (open, h) => h < T.MORE * 4 * open * (1 - open);
+// m, at scale 1, a tree in the woods stands lower than the next, h: 0..1: crowns that all begin at one height look like a shelf. (Not spruces: theirs reach the ground)
+export const uneven = (sort, h, s, room = Infinity) => (sort ? T.UNEVEN * h * s * smooth(T.CUT[0], T.CUT[1], room - T.CROWN * s) : 0);
 // how big a young tree is beside a grown one, h: 0..1; small ones are the most common
 export const youngSize = (h) => T.SIZE[0] + (T.SIZE[1] - T.SIZE[0]) * Math.pow(h, 1.4);
 // a spruce in the open with a trail beside it: no wider than there is room for, down to LEAST of its size s

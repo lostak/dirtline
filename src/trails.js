@@ -158,6 +158,25 @@ export function progressAlong(trail, x, z) {
   return { at, dist: Math.sqrt(best) };
 }
 
+// The stretches of a line within r of (x, z), as [first point, last point] pairs in `out`: what the small map has to draw.
+// By boxes of STRETCH points, made once a line: a park has 60 000 points, the circle a few hundred.
+const STRETCH = 24, BOXES = new WeakMap();
+export function stretchesNear(pts, x, z, r, out = []) {
+  let B = BOXES.get(pts); out.length = 0;
+  if (!B || B.n !== pts.length) {
+    B = { n: pts.length, b: [] };
+    for (let i = 0; i < pts.length - 1; i += STRETCH) { let a = Infinity, b = -Infinity, c = Infinity, d = -Infinity; for (let k = i; k <= Math.min(i + STRETCH, pts.length - 1); k++) { const p = pts[k]; a = Math.min(a, p.x); b = Math.max(b, p.x); c = Math.min(c, p.z); d = Math.max(d, p.z); } B.b.push(a, b, c, d); }
+    BOXES.set(pts, B);
+  }
+  for (let k = 0; k < B.b.length; k += 4) {
+    if (x < B.b[k] - r || x > B.b[k + 1] + r || z < B.b[k + 2] - r || z > B.b[k + 3] + r) continue;
+    const i = k / 4 * STRETCH, e = Math.min(i + STRETCH, pts.length - 1); if (out.length && out[out.length - 1] === i) out[out.length - 1] = e; else out.push(i, e);
+  }
+  return out;
+}
+// how far along the line its point i is
+export const alongAt = (pts, i) => cumOf(pts).a[i];
+
 // Point and direction at arc length s along a polyline. The running lengths are kept per polyline (checked
 // against its length and last point), so a walk along a trail is a binary search a step, not a scan from
 // the start: planFeatures was quadratic and cost ~0.3 s of a phone's load (Dec 18). Same numbers as a scan.

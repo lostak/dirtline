@@ -161,7 +161,7 @@ export function spruce(whorls, sides, droop, trunkSides = 4, core = 5, whole = 0
 // whole: so many cards of the whole crown painted on one, for a tree further off (with a few tufts round it, or none)
 export function pine(tufts, cards, limbs, size = 1, trunkSides = 4, whole = 0) {
   const L = new Leaves(), { BASE, TOP } = PINE, H = TOP - BASE, heart = [0, BASE + H * 0.35, 0];
-  const bark = lin('#ab8a70'), barkDark = lin('#735646'), inner = lin('#33452b'), outer = lin('#61764a');
+  const bark = lin('#a78b75'), barkDark = lin('#6c5649'), inner = lin('#33452b'), outer = lin('#61764a');
   // (in the shade of its own crown the trunk goes dark: lit to its end it looks sawn off there)
   const shade = lin('#2e2a20'), under = lin('#80654f'), into = BASE + H * 0.08, up = BASE + H * 0.45, rAt = PINE.TRUNK + (0.13 - PINE.TRUNK) * into / up;
   trunk(L, trunkSides, PINE.TRUNK, into, rAt, barkDark, under); if (trunkSides) L.tube(Math.min(trunkSides, 4), 0, into, 0, rAt, 0, up, 0, 0.13, under, shade, 0, PINE.TRUNK);
@@ -189,7 +189,7 @@ export const LEAFY = {
   LOBES: [[0.1, 7.6, -0.1, 1.05], [1.15, 6.35, 0.35, 1.1], [-0.95, 6.6, 0.75, 1.0], [-0.35, 6.1, -1.2, 1.1], [0.35, 5.0, 1.2, 0.95], [-1.25, 4.9, -0.2, 0.9], [0.95, 4.95, -0.85, 0.85]],
   FEW: [[0.1, 7.3, 0, 1.35], [1.0, 5.7, 0.55, 1.45], [-0.95, 5.8, -0.4, 1.45]],   // a little way off: fewer, bigger, over the same outline
   // where it forks: the trunk's radius at the foot and at height Y, and [lobe, height it leaves the trunk] of each limb
-  FORK: { Y: 2.9, R: [0.2, 0.135], LIMBS: [[5, 2.75], [4, 3.05], [1, 3.4], [3, 3.75], [2, 4.05]] },
+  FORK: { Y: 2.9, R: [0.165, 0.105], LIMBS: [[5, 2.75], [4, 3.05], [1, 3.4], [3, 3.75], [2, 4.05]] },
   ONE: [0, 6.1, 0, 2.2], BARK: -1, PAINT: ['#a09585', '#75695b', '#2a3627', '#506547', '#71845f'],   // bark at the crown and at the foot, leaves deep inside, outside, on top (greyer than they come out: a warm sun and the light through the leaves turn them yellow)
 };
 // The others that grow in some places (src/kin.js), built the same way
@@ -197,12 +197,12 @@ export const LEAFY = {
 export const ASPENS = { ...LEAFY, C: [0, 6.75, 0], R: [1.75, 2.75, 1.75], CARD: 1.2, BARK: -2, PAINT: ['#d2cfc2', '#c6c3b6', '#313d26', '#627745', '#87985a'],
   LOBES: [[0.05, 8.55, 0, 0.75], [0.5, 7.6, 0.25, 0.85], [-0.5, 7.45, -0.2, 0.85], [0.1, 6.75, -0.6, 0.9], [0.55, 6.05, 0.4, 0.85], [-0.6, 5.95, 0.35, 0.85], [0.1, 5.05, -0.15, 0.75]],
   FEW: [[0.05, 8.1, 0, 1.05], [0.42, 6.7, 0.25, 1.15], [-0.42, 6.0, -0.25, 1.15]], ONE: [0, 6.7, 0, 1.75],
-  FORK: { Y: 4.7, R: [0.135, 0.095], LIMBS: [[6, 4.4], [5, 5.0], [4, 5.3], [3, 5.9]] } };
+  FORK: { Y: 4.7, R: [0.115, 0.08], LIMBS: [[6, 4.4], [5, 5.0], [4, 5.3], [3, 5.9]] } };
 // gum: a tall smooth trunk, forking high into long limbs, each with its own clump of leaves and sky between them
 export const GUMS = { ...LEAFY, C: [0, 7.25, 0], R: [2.55, 2.2, 2.55], CARD: 1.35, BARK: -4, PAINT: ['#c9bca6', '#a08c76', '#2c3526', '#56664a', '#76825f'],
   LOBES: [[0.25, 8.6, 0.05, 0.9], [1.45, 7.75, 0.5, 0.95], [-1.3, 8.0, 0.65, 0.9], [-0.55, 7.35, -1.45, 0.95], [0.75, 6.4, 1.45, 0.75], [-1.7, 6.6, -0.45, 0.75], [1.2, 6.75, -1.1, 0.8]],
   FEW: [[0.2, 8.3, 0, 1.2], [1.2, 7.0, 0.5, 1.25], [-1.1, 7.1, -0.45, 1.3]], ONE: [0, 7.2, 0, 2.1],
-  FORK: { Y: 4.0, R: [0.215, 0.145], LIMBS: [[5, 3.75], [4, 4.1], [6, 4.5], [3, 4.8], [1, 5.2], [2, 5.6]] } };
+  FORK: { Y: 4.0, R: [0.18, 0.12], LIMBS: [[5, 3.75], [4, 4.1], [6, 4.5], [3, 4.8], [1, 5.2], [2, 5.6]] } };
 export const BIRCHES = { ...LEAFY, BARK: -3 };
 export const KINDS = { maple: LEAFY, birch: BIRCHES, aspen: ASPENS, gum: GUMS };
 export const KIN_U = { uBirch: { value: 0 } };
@@ -217,21 +217,25 @@ export function sphereDirs(n) {
 // cards: leaf sprays per lobe (0: solid lumps, the far version); lobes: how many of them; size: the sprays' size
 export function leafyTree(cards, { lobes = LEAFY.LOBES.length, size = 1, trunkSides = 4, limbs = true, kind = 'maple' } = {}) {
   const K = KINDS[kind], L = new Leaves(K.BARK), { C, R } = K, [bark, barkDark, deep, leaf, top] = K.PAINT.map(lin);
+  const tint = (p, k) => { const up = (p[1] - C[1]) / R[1]; return mixc(deep, up > 0 ? mixc(leaf, top, Math.min(1, up)) : leaf, clamp01(k)); };
+  // its limbs go dark into the crown's own shade (white bark less so): lit to their ends, a wood a little way off is a row of bare forks
+  const shade = mixc(deep.map((v) => v * 0.8), bark, K.BARK < -1 ? 0.22 : 0.08), under = mixc(shade, bark, K.BARK < -1 ? 0.6 : 0.42);
   // the trunk narrows all the way up into the top lobe; limbs leave it one above the other, out first and then up
   if (limbs) {
     const F = K.FORK, [tx, ty, tz] = K.LOBES[0];
-    trunk(L, trunkSides, F.R[0], F.Y, F.R[1], barkDark, bark);
-    L.tube(trunkSides, 0, F.Y, 0, F.R[1], tx, ty - 0.2, tz, 0.03, bark, barkDark, 0, F.R[0]);
+    trunk(L, trunkSides, F.R[0], F.Y, F.R[1], mixc(barkDark, bark, 0.4), under);
+    L.tube(trunkSides, 0, F.Y, 0, F.R[1], tx, ty - 0.2, tz, 0.03, under, shade, 0, F.R[0]);
     for (const [i, y0] of F.LIMBS) {
       const [x, y, z] = K.LOBES[i], r = F.R[1] * 0.68, k = 0.5, ky = y0 + (y - y0) * 0.36;
-      L.tube(3, 0, y0 - 0.12, 0, r, x * k, ky, z * k, r * 0.68, bark, bark, i, r); L.tube(3, x * k, ky, z * k, r * 0.68, x * 0.85, y + 0.1, z * 0.85, 0.02, bark, barkDark, i, r);
+      L.tube(3, 0, y0 - 0.12, 0, r, x * k, ky, z * k, r * 0.68, under, mixc(shade, under, 0.6), i, r); L.tube(3, x * k, ky, z * k, r * 0.68, x * 0.85, y + 0.1, z * 0.85, 0.02, mixc(shade, under, 0.6), shade, i, r);
     }
   } else if (lobes > 1 && trunkSides) {
     // a little way off it forks as well, three limbs into its three lobes, each a plain spike: a bare pole under a crown looks like a lollipop
-    const F = K.FORK; trunk(L, trunkSides, F.R[0], F.Y, F.R[1], barkDark, bark);
-    K.FEW.forEach(([x, y, z], i) => L.tube(3, 0, F.Y - 0.25 + (i === 0 ? 0 : 0.15 * i), 0, F.R[1] * (i ? 0.72 : 0.95), x * 0.8, y + 0.2, z * 0.8, 0, bark, barkDark, i, F.R[0]));
+    const F = K.FORK; trunk(L, trunkSides, F.R[0], F.Y, F.R[1], mixc(barkDark, bark, 0.4), under);
+    K.FEW.forEach(([x, y, z], i) => L.tube(3, 0, F.Y - 0.25 + (i === 0 ? 0 : 0.15 * i), 0, F.R[1] * (i ? 0.72 : 0.95), x * 0.8, y + 0.2, z * 0.8, 0, under, shade, i, F.R[0]));
+    // and a spray hangs low round each, so the leaves end raggedly, not all at one height
+    K.FEW.forEach(([x, y, z, r], i) => { const h = hash(i, 51), f = 0.5 + 0.25 * h, a = i * golden + 0.6, c = [x * f + Math.cos(a) * 0.45, y - r * (i ? 0.95 : 1.9), z * f + Math.sin(a) * 0.45]; if (cards) L.card(c, [Math.cos(a), 0.35, Math.sin(a)], K.CARD * size * 0.8, h * 6.28, FOL.LEAF, C, (p) => tint(p, 0.45)); });
   } else trunk(L, trunkSides, K.FORK.R[0], 5.6, 0.07, barkDark, bark);
-  const tint = (p, k) => { const up = (p[1] - C[1]) / R[1]; return mixc(deep, up > 0 ? mixc(leaf, top, Math.min(1, up)) : leaf, clamp01(k)); };
   // few lobes: bigger ones, over the same outline
   const list = lobes >= K.LOBES.length ? K.LOBES : lobes > 1 ? K.FEW : [K.ONE];
   list.forEach(([lx, ly, lz, lr], q) => {
@@ -431,7 +435,7 @@ export const WHITE = { BARK: [0.6, 0.585, 0.52], INK: [0.045, 0.04, 0.035], EYES
 export const GUM = { CREAM: [0.6, 0.53, 0.42], GREY: [0.3, 0.27, 0.23], RUST: [0.33, 0.2, 0.12], FOOT: [0.7, 2.1] };
 const v3 = (a) => `vec3(${a.map((v) => v.toFixed(3)).join(', ')})`;
 export const SMOOTH_BARK = `
-        float sd = dot(vFogV, vFogV), near = (1.0 - smoothstep(${(BARK * BARK * 0.5).toFixed(1)}, ${(BARK * BARK * 2).toFixed(1)}, sd)) * (1.0 - smoothstep(0.35, 0.9, fwidth(vFol.x) * 7.0)), tone = clamp(dot(diffuseColor.rgb, vec3(0.333)) * 1.9, 0.62, 1.12);
+        float sd = dot(vFogV, vFogV), near = (1.0 - smoothstep(${(BARK * BARK * 0.5).toFixed(1)}, ${(BARK * BARK * 2).toFixed(1)}, sd)) * (1.0 - smoothstep(0.35, 0.9, fwidth(vFol.x) * 7.0)), tone = clamp(dot(diffuseColor.rgb, vec3(0.333)) * 1.9, 0.14, 1.12);
         vec2 sp = vFol.xy;
         if (vFol.z > -3.0) {
           vec3 white = ${v3(WHITE.BARK)}; float ink = 0.1;

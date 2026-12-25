@@ -48,8 +48,8 @@ test('deterministic and seamless: the same trees every time, each site in exactl
   const a = plantChunk(w, 1, 1, 3.9).trees;
   // a site's jitter can carry its tree up to one spacing past the chunk's far edge, never before its start
   for (let k = 0; k < a.length; k += 5) assert.ok(a[k] >= CHUNK && a[k] < 2 * CHUNK + 3.9 && a[k + 2] >= CHUNK && a[k + 2] < 2 * CHUNK + 3.9);
-  // trees stand on the ground; young ones are let down into it as far as their lowest branches
-  for (let k = 0; k < a.length; k += 5) { const down = 1000 + 0.1 * a[k] - a[k + 1]; if (a[k + 3] >= 0.8) assert.ok(Math.abs(down) < 1e-3); else assert.ok(down > 1.7 * a[k + 3] && down < 2.95 * a[k + 3], `${down} m down at ${a[k + 3]}`); }
+  // spruces stand on the ground, others a little into it, each its own depth (UNEVEN); young ones are let down into it as far as their lowest branches
+  for (let k = 0; k < a.length; k += 5) { const down = 1000 + 0.1 * a[k] - a[k + 1]; if (a[k + 3] >= 0.8) assert.ok(a[k + 4] === 0 ? Math.abs(down) < 1e-3 : down > -1e-3 && down <= STATURE.UNEVEN * a[k + 3] + 1e-3, `${down}`); else assert.ok(down > 1.7 * a[k + 3] && down < 2.95 * a[k + 3], `${down} m down at ${a[k + 3]}`); }
 });
 
 test('waits for data: a chunk without canopy or ground is incomplete and plants nothing there', () => {
