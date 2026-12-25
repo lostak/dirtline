@@ -203,7 +203,7 @@ export function treeShadeAt(f, grid, x, y, z, sunDir, fleck = 0) {
 
 // ---- the GLSL side: an RG8 occlusion texture (sun, sky) and an RG16F ground texture (height, woods), shared by every material ----
 export const TREE_GLSL = `
-uniform sampler2D tTreeOcc; uniform sampler2D tTreeGround;
+uniform highp sampler2DArray tTreeOcc; uniform highp sampler2DArray tTreeGround;   // (layer 0; layer 1: the houses', src/houseshade.js)
 uniform vec4 treeR;     // occ: x0, z0, 1 / width, on (0 / 1)
 uniform vec4 treeG;     // ground: x0, z0, 1 / width, base (heights stored relative to it)
 uniform vec4 treeS;     // sun run: dx, dz (m of ground per m of height), time (s), span (share of the texture the field fills)
@@ -211,6 +211,7 @@ float tsHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453
 float tsNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(tsHash(i), tsHash(i + vec2(1.0, 0.0)), f.x), mix(tsHash(i + vec2(0.0, 1.0)), tsHash(i + vec2(1.0, 1.0)), f.x), f.y); }
 float tsWoods = 0.0;    // how deep in the woods the last spot looked up lies (woodsOf)
+float tsGround = -1e5;  // how high the ground lies under it, where that was read (the houses' shadows need it too)
 // (sun, sky) reaching wp: 1 = open
 vec2 treeShade(vec3 wp) {
   if (treeR.w <= 0.0) return vec2(1.0);
@@ -218,12 +219,12 @@ vec2 treeShade(vec3 wp) {
   float sp = treeS.w;
   if (u.x <= 0.0 || u.y <= 0.0 || u.x >= sp || u.y >= sp) return vec2(1.0);
   float edge = smoothstep(0.0, ${TSH.EDGE.toFixed(3)}, min(min(u.x, u.y), min(sp - u.x, sp - u.y)) / sp);
-  vec2 gr = texture2D(tTreeGround, (wp.xz - treeG.xy) * treeG.z).rg; tsWoods = gr.g * edge;
+  vec2 gr = texture(tTreeGround, vec3((wp.xz - treeG.xy) * treeG.z, 0.0)).rg; tsWoods = gr.g * edge; tsGround = gr.r + treeG.w;
   float h = max(wp.y - gr.r - treeG.w, 0.0);
   float k = edge * (1.0 - smoothstep(${TSH.H_FADE[0].toFixed(2)}, ${TSH.H_FADE[1].toFixed(2)}, h));
   if (k <= 0.0) return vec2(1.0);
   vec2 g = wp.xz - h * treeS.xy;   // the ground spot whose sun ray passes through this point
-  float so = texture2D(tTreeOcc, (g - treeR.xy) * treeR.z).r, sk = texture2D(tTreeOcc, u).g;
+  float so = texture(tTreeOcc, vec3((g - treeR.xy) * treeR.z, 0.0)).r, sk = texture(tTreeOcc, vec3(u, 0.0)).g;
   // sun flecks: gaps between the leaves let small spots of sun through; they shimmer as the crowns move (worked out
   // only where there is shade to break up)
   // (and near enough to tell them apart; further off, their mean)
@@ -235,19 +236,20 @@ vec2 treeShade(vec3 wp) {
   return vec2(1.0 - so * (1.0 - ${TSH.FLECK.toFixed(2)} * fl) * k, 1.0 - ${TSH.SKY.toFixed(2)} * sk * k);
 }
 `;
+const layered = (px, n, type) => { const t = new THREE.DataArrayTexture(px, n, n, 2); t.format = THREE.RGFormat; t.type = type; return t; };
 function occTex(n) {
-  const t = new THREE.DataTexture(new Uint8Array(n * n * 2), n, n, THREE.RGFormat, THREE.UnsignedByteType);
+  const t = layered(new Uint8Array(n * n * 4), n, THREE.UnsignedByteType);
   t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearFilter; t.generateMipmaps = false;
   t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.needsUpdate = true;
   return t;
 }
 function groundTex(n) {
-  const t = new THREE.DataTexture(new Uint16Array(n * n * 2), n, n, THREE.RGFormat, THREE.HalfFloatType);
+  const t = layered(new Uint16Array(n * n * 4), n, THREE.HalfFloatType);
   t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearFilter; t.generateMipmaps = false;
   t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.needsUpdate = true;
   return t;
 }
-const NMAX = TSH.N.high, GN = Math.ceil((NMAX * TSH.CELL) / TSH.GCELL) + 1;
+export const NMAX = TSH.N.high; const GN = Math.ceil((NMAX * TSH.CELL) / TSH.GCELL) + 1;
 // one texture of the largest size; a smaller field uses its corner (the rect uniform says how much)
 export const TREE_TEX = { occ: occTex(NMAX), ground: groundTex(GN) };
 export const TREE_R = new Float32Array([0, 0, 0, 0]), TREE_G = new Float32Array([0, 0, 0, 0]), TREE_S = new Float32Array([0, 0, 0, 0]);
@@ -347,8 +349,8 @@ export class TreeShade {
     const p = this.pending; this.pending = null;
     if (!p) return;
     const { F, G } = p;
-    TREE_TEX.occ.image.data.set(p.occ); TREE_TEX.occ.needsUpdate = true;
-    TREE_TEX.ground.image.data.set(p.gh); TREE_TEX.ground.needsUpdate = true;
+    TREE_TEX.occ.image.data.set(p.occ); TREE_TEX.occ.addLayerUpdate(0); TREE_TEX.occ.needsUpdate = true;
+    TREE_TEX.ground.image.data.set(p.gh); TREE_TEX.ground.addLayerUpdate(0); TREE_TEX.ground.needsUpdate = true;
     if (this.r) { this.r.initTexture(TREE_TEX.occ); this.r.initTexture(TREE_TEX.ground); }
     // the field may fill only a corner of the texture: the rect maps world metres to that corner's uv
     const W = NMAX * TSH.CELL;
