@@ -35,7 +35,7 @@ import { FEATURED, findFeatured } from './spots.js';
 import { FUN, FUN_START, findFun, funAt, funArea } from './funmaps.js';
 import { Sound } from './sound.js';
 import { BROOK, brookAt, brookPan } from './ambience.js';
-import { TRICKS, BOOK, describeLanding } from './tricks.js';
+import { TRICKS, BOOK, describeLanding, trickWords, trickPoints, worthTelling } from './tricks.js';
 import { STYLE_KEYS, packStyle } from './style.js';
 import { Pad, merge as mergeInput, rumbleFor, phoneBuzz } from './pad.js';
 import { Tutorial } from './tutorial.js';
@@ -86,7 +86,7 @@ import { dayKey, dailySpot, dailyRoute, dailyBoard, msToNextDay, dailyCondition,
 import { dailyPanelHtml, dailyResultHtml, streakNote } from './dailyview.js';
 import { startSW } from './swclient.js';
 import { portalName, portalFromPage, PortalSdk, loadSdk } from './portal.js';
-import { Recorder, Player, camAt, CAMS, CAM_NAME, photoScale, photoName, photoCaption, fmtClock } from './replay.js';
+import { Recorder, MARKS, marksOf, markAt, Player, camAt, CAMS, CAM_NAME, photoScale, photoName, photoCaption, fmtClock } from './replay.js';
 
 const $ = (id) => document.getElementById(id);
 // load timeline: performance marks dl:* (tests/browser/load.smoke.mjs reads them; F3 shows the last ride's)
@@ -1339,6 +1339,8 @@ function openReplay(ofRun) {
   ghostModel.visible = false; tracks.lift();
   $('rpKind').textContent = run ? 'Run replay' : 'Instant replay';
   $('rpLabel').textContent = run ? `${run.route.name || 'Trail'} · ${fmtTime(run.time)}` : `${ride.place.name} · last ${Math.max(1, Math.round(clip.duration))} s`;
+  replay.marks = marksOf(clip); replay.going = null;
+  $('rpMarks').innerHTML = replay.marks.map((m, i) => `<button data-i="${i}"${m.best ? ' class="best"' : ''} title="Watch it again, slowly"><small>${m.best ? '★ ' : ''}${fmtClock(m.t).replace(/\.\d$/, '')}</small>${esc(m.words)}</button>`).join(''); $('rpMarks').scrollLeft = 0;
   $('rpSeek').max = clip.duration; $('rpSeek').step = 'any';
   $('rpUnit').textContent = settings.units === 'imperial' ? 'MPH' : 'KM/H';
   $('replay').classList.remove('hide', 'shooting');
@@ -1361,6 +1363,12 @@ function closeReplay() {
 function replayBack() { if (replay && replay.shotOpen) closeShot(); else closeReplay(); }
 function replayToggle() { if (replay) { replay.player.toggle(); renderReplay(); } }
 function replaySeek(t) { if (!replay) return; replay.player.seek(t); replay.f = replay.clip.sample(replay.player.t); renderReplay(); }
+// one of your tricks again, slowly and from the side; after it the replay goes on as it was, unless you have changed something meanwhile
+function replayMark(i) {
+  const r = replay, m = r && r.marks[i]; if (!m || r.shotOpen) return;
+  const was = r.going ? r.going.was : { speed: r.player.speed, cam: r.cam }; r.player.seek(m.at); r.player.setSpeed(0.5); r.player.playing = true; if (r.cam === 'auto') r.cam = 'side';
+  r.going = { until: m.t + MARKS.AFTER, was, speed: 0.5, cam: r.cam, from: m.at }; r.f = r.clip.sample(r.player.t); renderReplay();
+}
 function setReplayCam(c) {
   if (!replay || !CAMS.includes(c)) return;
   if (c === 'free' && replay.cam !== 'free') {
@@ -1375,6 +1383,7 @@ function setReplayCam(c) {
 function stepReplay(dt) {
   const r = replay;
   if (!r.scrub) r.player.tick(dt);
+  const g = r.going; if (g && (r.player.t > g.until || r.player.t < g.from || r.player.ended)) { if (r.player.speed === g.speed) r.player.setSpeed(g.was.speed); if (r.cam === g.cam) r.cam = g.was.cam; r.going = null; }
   r.f = r.clip.sample(r.player.t);
 }
 function renderReplay() {
@@ -1386,7 +1395,9 @@ function renderReplay() {
   $('rpSpeed').textContent = Math.round((r.f ? r.f.speed : 0) * (settings.units === 'imperial' ? 2.23694 : 3.6));
   document.querySelectorAll('#rpRate button').forEach((x) => x.classList.toggle('on', +x.dataset.v === P.speed));
   document.querySelectorAll('#rpCam button').forEach((x) => x.classList.toggle('on', x.dataset.v === r.cam));
-  $('rpHint').classList.toggle('hide', r.cam !== 'free' || r.shotOpen);
+  const said = r.shotOpen ? null : markAt(r.clip, P.t), text = said ? `${esc(said.words)}<small>${said.secs.toFixed(1)} s · ${said.points.toLocaleString()} points</small>` : ''; if (text && r.said !== text) $('rpSaid').innerHTML = text; r.said = text; $('rpSaid').classList.toggle('on', !!text);
+  document.querySelectorAll('#rpMarks button').forEach((x) => { const m = r.marks[+x.dataset.i]; x.classList.toggle('on', !!said && said.t === m.t); });
+  $('rpHint').classList.toggle('hide', r.cam !== 'free' || r.shotOpen || !!text);
 }
 const seeAt = new THREE.Vector3(), eye = new Eye(), meter = new Meter(), landAt = (x, z) => { const c = world.coverAt(x, z), snow = WET[3]; if (!c) return snow > 0.9 ? snow : undefined; const y = 0.2126 * (c[0] / 255) ** 2.2 + 0.7152 * (c[1] / 255) ** 2.2 + 0.0722 * (c[2] / 255) ** 2.2; return y + (0.8 - y) * snow; }, eyeAt = (x, z) => { const y = world.height(x, z), [sun, sky] = treeShade.at(x, y, z); return [sun * houseShade.at(x, y, z), sky]; };
 const rpEye = new THREE.Vector3(), rpLook = new THREE.Vector3();
@@ -1432,7 +1443,7 @@ function capturePhoto() {
   const run = r.run, f = r.f;
   r.photo = {
     raw, cap: settings.photoCap !== '0', name: photoName(ride.place.name, run ? run.route.name : '', new Date()),
-    caption: photoCaption({ trail: run ? run.route.name : '', place: ride.place.name, speed: f.speed, imperial: settings.units === 'imperial', clock: run ? fmtTime(Math.min(run.time, r.player.t)) : '' }),
+    caption: photoCaption({ trail: run ? run.route.name : '', place: ride.place.name, speed: f.speed, imperial: settings.units === 'imperial', clock: run ? fmtTime(Math.min(run.time, r.player.t)) : '', trick: (markAt(r.clip, r.player.t) || {}).words || '' }),
   };
   r.shotOpen = true;
   $('replay').classList.add('shooting');
@@ -1484,6 +1495,7 @@ $('bReplay').onclick = () => openReplay(!$('result').classList.contains('hide'))
 $('resReplay').onclick = () => openReplay(true);
 $('rpClose').onclick = closeReplay;
 $('rpPlay').onclick = replayToggle;
+$('rpMarks').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) replayMark(+b.dataset.i); });
 $('rpShot').onclick = takePhoto;
 $('rpSeek').addEventListener('pointerdown', () => { if (replay) replay.scrub = true; });
 $('rpSeek').addEventListener('input', (e) => { if (replay) { replay.player.seek(+e.target.value); replay.f = replay.clip.sample(replay.player.t); renderReplay(); } });
@@ -1897,6 +1909,7 @@ function onEvent(ev) {
     sound.thud(ev.impact);
     award(progress.landed(ev));
     if (ev.impact > 3) dust.emit(bike.p.x, bike.p.y, bike.p.z, Math.min(18, Math.round(ev.impact * 2)), 1.6, 0.8);
+    if (worthTelling(ev)) recorder.note(ev.airtime, trickWords(ev), trickPoints(ev));
     const tricks = describeLanding(ev), told = together.landed(ev);   // (told: its points, when someone rides with you)
     if (tricks.length || ev.airtime > 0.7) {
       const q = ev.quality === 'perfect' ? 'Perfect' : ev.quality === 'clean' ? 'Clean' : 'Sketchy';
@@ -1904,7 +1917,7 @@ function onEvent(ev) {
     }
     if (ev.quality !== 'sketchy') trickTip(ev);
   } else if (ev.type === 'manual') {
-    award(progress.manual(ev)); const told = together.landed(ev);
+    if (worthTelling(ev)) recorder.note(ev.time, trickWords(ev), trickPoints(ev)); award(progress.manual(ev)); const told = together.landed(ev);
     if (ev.time >= TRICKS.MANUAL) pop('Manual', `${ev.time.toFixed(1)} s · ${fmtAlt(ev.dist)}${lineSaid(ev)}${told ? ` · +${told.points}` : ''}`);
   } else if (ev.type === 'crash') {
     if (ride && ride.run) ride.run.crashed = true;

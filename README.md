@@ -45,7 +45,7 @@ The game records your riding (30 frames a second, the last 10 minutes, in memory
 button for an instant replay of the last 30 seconds, or **Watch replay** on a result card for the whole run, exactly
 as long as its time. Scrub, pause, ¼× / ½× / 2× slow motion and fast forward, and pick a camera: Auto (a director
 cutting between chase, trailside, side and drone shots, the same shot for the same moment every time), Chase, Side,
-Trail(side), Drone, or Free (drag to orbit the rider, scroll or pinch to zoom). **Photo** (F) renders the moment at
+Trail(side), Drone, or Free (drag to orbit the rider, scroll or pinch to zoom). Your tricks are marked above the timeline, the best one starred: tap one to see it again, slowly and from the side. **Photo** (F) renders the moment at
 twice the screen's pixels with an optional caption (trail, place, speed, run clock); save it as a PNG or share it
 from your phone. The ride waits while you watch: the bike, the run clock and the ghost carry on from where they were.
 Pure logic in `src/replay.js` (`tests/replay.test.js`); the real game is driven in `tests/browser/replay.smoke.mjs`.
