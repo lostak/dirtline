@@ -654,7 +654,7 @@ export class Together {
   // a crew mate's finished line from the last group run: { key, name, time, ghost (packed) } or null
   ghostOf(id) {
     const g = this.crew && this.crew.group, r = g && g.results.get(id);
-    return r && r.ghost && id !== this.crew.me.id ? { key: g.key, name: r.name, time: r.time, ghost: r.ghost } : null;
+    return r && r.ghost && id !== this.crew.me.id ? { key: g.key, name: r.name, time: r.time, ghost: r.ghost, look: r.look || null } : null;
   }
   // race: src/main.js raceOrder, everybody in a race with a field of riders
   standingsHtml(race = null) {

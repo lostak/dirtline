@@ -25,7 +25,7 @@ const COATS = {
   [COAT.SIDING]: (u, v) => { const n = 12, k = Math.floor(v * n), f = v * n - k, tone = 0.95 + 0.1 * hash(k, 4) + 0.06 * (noise(u, v, 5, 192, 5) - 0.5), end = Math.abs(mod(u - hash(k, 6), 1)) < 0.004 ? 0.75 : 1; return [0.5 * tone * end * (f < 0.1 ? 1.04 : f > 0.86 ? 0.76 + 0.3 * (1 - f) : 1), 0]; },
   [COAT.BOARDS]: (u, v) => { const n = 14, k = Math.floor(u * n), f = u * n - k, tone = 0.82 + 0.36 * hash(k, 7) + 0.28 * (noise(u, v, 168, 5, 8) - 0.5), knot = hash(k, 9) < 0.5 ? sm(0.05, 0.02, Math.hypot(f - 0.5, (v - hash(k, 10)) * 9)) : 0; return [0.5 * tone * (f < 0.07 || f > 0.95 ? 0.42 : 1) * (1 - 0.4 * knot), 0]; },
   [COAT.LOGS]: (u, v) => { const n = 8, k = Math.floor(v * n), f = v * n - k, knot = hash(k, 34) < 0.75 ? sm(1, 0.25, Math.hypot((mod(u - hash(k, 35) + 0.5, 1) - 0.5) * 34, (f - 0.35 - 0.4 * hash(k, 36)) * 5)) : 0, split = hash(k, 37) < 0.6 ? sm(0.05, 0.015, Math.abs(f - 0.3 - 0.4 * hash(k, 38) - 0.07 * Math.sin(u * 6.2832 + k))) * sm(0.45, 0.6, noise(u, v, 5, 8, 39)) : 0, tone = (0.86 + 0.28 * hash(k, 11) + 0.2 * (noise(u, v, 4, 128, 12) - 0.5) + 0.2 * (noise(u, v, 13, 86, 40) - 0.5)) * (1 - 0.34 * knot) * (1 - 0.42 * split), round = 0.7 + 0.45 * Math.sqrt(clamp(1 - (f * 2 - 1.12) ** 2)); return [0.5 * tone * round, f < 0.07 ? 0.7 : 0]; },
-  [COAT.BRICK]: (u, v) => { const n = 26, m = 9, k = Math.floor(v * n), f = v * n - k, x = u * m + (k & 1) * 0.5, j = Math.floor(x), g = x - j, mortar = f < 0.14 || g < 0.05 ? 1 : 0; return [0.5 * (mortar ? 0.92 : 0.78 + 0.44 * hash(k * 31 + mod(j, m), 13)) * (f > 0.88 ? 0.86 : 1), mortar]; },
+  [COAT.BRICK]: (u, v) => { const n = 26, m = 9, k = Math.floor(v * n), f = v * n - k, x = u * m + (k & 1) * 0.5, j = Math.floor(x), g = x - j, mortar = f < 0.14 || g < 0.05 ? 1 : 0; return [0.5 * (mortar ? 0.92 : 0.78 + 0.44 * hash(k * 31 + mod(j, m), 13)) * (f > 0.88 ? 0.95 : 1), mortar]; },
   [COAT.SLATE]: (u, v) => { const n = 14, m = 9, k = Math.floor(v * n), f = v * n - k, x = u * m + hash(k, 14) * 0.6 + (k & 1) * 0.5, j = Math.floor(x), g = x - j, t = 0.76 + 0.44 * hash(k * 57 + mod(j, m), 15) + 0.14 * (noise(u, v, 60, 60, 16) - 0.5); return [0.5 * t * (f < 0.12 ? 1.1 : f > 0.84 ? 0.64 : 1) * (g < 0.06 ? 0.66 : 1), 0.3 * sm(0.5, 0.95, noise(u, v, 14, 14, 17) * 0.6 + noise(u, v, 50, 50, 27) * 0.5)]; },
   [COAT.TILES]: (u, v) => { const n = 7, m = 9, k = Math.floor(v * n), f = v * n - k, x = u * m, j = Math.floor(x), g = x - j, wave = 0.84 + 0.28 * Math.sin(Math.PI * g) ** 0.7, t = 0.8 + 0.38 * hash(k * 91 + mod(j, m), 18); return [0.5 * t * wave * (f < 0.1 ? 1.08 : f > 0.86 ? 0.7 : 1), 0.3 * sm(0.5, 0.95, noise(u, v, 12, 12, 19) * 0.6 + noise(u, v, 44, 44, 28) * 0.5)]; },
   [COAT.SEAM]: (u, v) => { const n = 4, f = u * n - Math.floor(u * n), t = 0.97 + 0.06 * hash(Math.floor(u * n), 20) + 0.08 * (noise(u, v, 8, 3, 21) - 0.5); return [0.5 * t * (f < 0.05 ? 1.14 : f < 0.08 ? 0.84 : 1), 0]; },
@@ -40,16 +40,34 @@ const COATS = {
   },
   [COAT.GRAVEL]: (u, v) => [0.5 * (0.8 + 0.4 * noise(u, v, 128, 128, 24)) * (0.94 + 0.12 * noise(u, v, 5, 5, 25)), 0.4 * noise(u, v, 7, 7, 26)],
 };
-// rubble: stones set close, each with a tone of its own, rounded, in mortar
+// How a coat's surface stands out, metres, at (u, v): what its slopes are worked out from. RELIEF.MOST: the steepest a byte can say.
+// JOINT: how deep the joints of brick and rubble are, over how wide (what of them the sun can't reach: src/skins.js)
+export const RELIEF = { MOST: 1.5, STONE: 0.012, BRICK: 0.007, TILT: 0.36, JOINT: { [COAT.STONE]: 0.55, [COAT.BRICK]: 0.5 } };
+const HEIGHTS = {
+  [COAT.PLASTER]: (u, v) => 0.004 * noise(u, v, 9, 9, 101) + 0.0035 * noise(u, v, 26, 22, 102) + 0.0016 * noise(u, v, 80, 80, 103),   // (put on with a trowel)
+  // (each brick lies a little out of true, its own way)
+  [COAT.BRICK]: (u, v) => { const n = 26, m = 9, k = Math.floor(v * n), f = v * n - k, x = u * m + (k & 1) * 0.5, j = Math.floor(x), g = x - j, b = k * 31 + mod(j, m), W = COAT.M / m, H = COAT.M / n; return Math.min(sm(0.02, 0.2, f), sm(1.08, 0.94, f), sm(0, 0.07, g)) * (RELIEF.BRICK + 0.08 * ((hash(b, 104) - 0.5) * (g - 0.5) * W + 2 * (hash(b, 105) - 0.5) * (f - 0.5) * H)) + 0.0012 * noise(u, v, 100, 100, 106); },
+  [COAT.LEAVES]: (u, v) => 0.05 * noise(u, v, 17, 17, 107) + 0.02 * noise(u, v, 45, 45, 108),
+};
+// the slopes of a height field that comes again every M metres: [along, up] in bytes, 128 level
+function slopes(H, N, put) {
+  const d = COAT.M / N * 2, b = (g) => Math.round(128 + 127 * Math.max(-1, Math.min(1, g / RELIEF.MOST)));
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) put(i, j, b((H[j * N + (i + 1) % N] - H[j * N + (i + N - 1) % N]) / d), b((H[(j + 1) % N * N + i] - H[(j + N - 1) % N * N + i]) / d));
+}
+// rubble: stones set close, big ones and small, squarish and longer than high as a mason lays them, each with a tone of its own, in mortar
 function paintStone(put, N) {
-  const n = 11, P = []; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) P.push([(x + 0.15 + 0.7 * hash(y * n + x, 31) + (y & 1) * 0.5) / n, (y + 0.2 + 0.6 * hash(y * n + x, 32)) / n]);
+  const H = new Float32Array(N * N);
+  const n = 10, P = []; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) P.push([(x + 0.2 + 0.6 * hash(y * n + x, 31) + (y & 1) * 0.5) / n, (y + 0.32 + 0.36 * hash(y * n + x, 32)) / n, 0.34 * (hash(y * n + x, 38) - 0.5)]);
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-    const u = (i + 0.5) / N, v = (j + 0.5) / N, cy = Math.floor(v * n), cx = Math.floor(u * n); let a = 9, b = 9, best = 0, up = 0;
+    const u = (i + 0.5) / N, v = (j + 0.5) / N, cy = Math.floor(v * n), cx = Math.floor(u * n); let a = 9, b = 9, best = 0, up = 0, side = 0;
     for (let y = cy - 1; y <= cy + 1; y++) for (let x = cx - 2; x <= cx + 1; x++) {
-      const k = mod(y, n) * n + mod(x, n), dx = u - (P[k][0] + Math.floor(x / n)), dy = v - (P[k][1] + Math.floor(y / n)), d = Math.hypot(dx * 0.72, dy) * n; if (d < a) { b = a; a = d; best = k; up = dy * n; } else if (d < b) b = d;
+      const k = mod(y, n) * n + mod(x, n), dx = u - (P[k][0] + Math.floor(x / n)), dy = v - (P[k][1] + Math.floor(y / n)), d = Math.sqrt(Math.sqrt((dx * 0.7) ** 4 + dy ** 4)) * n - P[k][2]; if (d < a) { b = a; a = d; best = k; up = dy * n; side = dx * n; } else if (d < b) b = d;
     }
-    const gap = b - a, mortar = sm(0.13, 0.05, gap); put(i, j, 0.5 * (mortar > 0.5 ? 0.8 : (0.7 + 0.55 * hash(best, 33)) * (0.86 + 0.3 * sm(0.05, 0.3, gap)) * (1 + 0.25 * up)) * (0.94 + 0.12 * noise(u, v, 80, 80, 34)), mortar);
+    const gap = b - a, mortar = sm(0.13, 0.05, gap); put(i, j, 0.5 * (mortar > 0.5 ? 0.8 : (0.7 + 0.55 * hash(best, 33)) * (0.92 + 0.16 * sm(0.05, 0.3, gap)) * (1 + 0.08 * up)) * (0.94 + 0.12 * noise(u, v, 80, 80, 34)), mortar);
+    // (hewn by hand: rounded towards the joints, each face lying its own way, and rough)
+    H[j * N + i] = sm(0.03, 0.3, gap) * (RELIEF.STONE + RELIEF.TILT * COAT.M / n * ((hash(best, 35) - 0.5) * side + (hash(best, 36) - 0.5) * up) * 0.6) + 0.004 * noise(u, v, 48, 48, 37);
   }
+  return H;
 }
 // a mown lawn (src/lawns.js): cut blades lying every way, each with a light side and its shade beside it, thicker here and thinner there, and the
 // stripes of the mower, there and back, a metre each
@@ -63,12 +81,15 @@ function paintLawn(put, N) {
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const u = (i + 0.5) / N, v = (j + 0.5) / N; put(i, j, 0.62 * L[j * N + i] * (0.84 + 0.32 * noise(u, v, 21, 16, 92)), sm(0.44, 0.56, Math.abs(v * 2 - 1) + 0.09 * (noise(u, v, 16, 40, 93) - 0.5)) * (0.7 + 0.3 * noise(u, v, 9, 9, 94))); }
 }
 export function* coatSteps(N = COAT.N) {
-  const px = new Uint8Array(N * N * 2 * COAT.COUNT), b = (v) => Math.round(clamp(v) * 255);
+  const px = new Uint8Array(N * N * 4 * COAT.COUNT), b = (v) => Math.round(clamp(v) * 255);
   for (let l = 0; l < COAT.COUNT; l++) {
-    yield; const o = l * N * N * 2, put = (i, j, r, g) => { px[o + (j * N + i) * 2] = b(r); px[o + (j * N + i) * 2 + 1] = b(g); };
-    if (l === COAT.STONE) paintStone(put, N); else if (l === COAT.LAWN) paintLawn(put, N); else for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const [r, g] = COATS[l]((i + 0.5) / N, (j + 0.5) / N); put(i, j, r, g); }
+    yield; const o = l * N * N * 4, put = (i, j, r, g) => { const p = o + (j * N + i) * 4; px[p] = b(r); px[p + 1] = b(g); }; let H = null;
+    if (l === COAT.STONE) H = paintStone(put, N); else if (l === COAT.LAWN) paintLawn(put, N); else for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const [r, g] = COATS[l]((i + 0.5) / N, (j + 0.5) / N); put(i, j, r, g); }
     // every coat averages a half: a wall keeps its colour
-    let s = 0; for (let i = 0; i < N * N; i++) s += px[o + i * 2]; const k = 127.5 / (s / N / N); for (let i = 0; i < N * N; i++) px[o + i * 2] = Math.min(255, Math.round(px[o + i * 2] * k));
+    let s = 0; for (let i = 0; i < N * N; i++) s += px[o + i * 4]; const k = 127.5 / (s / N / N); for (let i = 0; i < N * N; i++) px[o + i * 4] = Math.min(255, Math.round(px[o + i * 4] * k));
+    // and says how it leans: as the picture is made smaller for afar those run into one another, and it is even
+    if (HEIGHTS[l]) { H = new Float32Array(N * N); for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) H[j * N + i] = HEIGHTS[l]((i + 0.5) / N, (j + 0.5) / N); }
+    if (H) slopes(H, N, (i, j, x, y) => { const p = o + (j * N + i) * 4; px[p + 2] = x; px[p + 3] = y; }); else for (let i = 0; i < N * N; i++) px[o + i * 4 + 2] = px[o + i * 4 + 3] = 128;
   }
   return px;
 }

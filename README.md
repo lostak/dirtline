@@ -102,6 +102,7 @@ Static site, no build step (ES modules). GitHub Pages serves the repo root.
 - `src/terrain.js` streamed height field · `src/world.js` terrain meshes, imagery, trees, trail ribbons, jumps, lifts, backdrop
 - `src/trails.js` OSM parsing, difficulty, nearest-trail index, jump planning · `src/runs.js` routes, timed runs, ghosts, records
 - `src/bike.js` bike physics (pure, tested) · `src/model.js` bike + rider · `src/scene.js` renderer and sky
+- `src/ghostlook.js` whose ghost it is: how its rider looks, in one short code beside the line, and the name over it (pure, tested)
 - `src/company.js` the riders near you, recorded for your replays (pure, tested)
 - `src/replay.js` recording, playback, replay cameras, photo names and captions (pure, tested)
 - `src/daily.js` daily trail, light, log, calendar and share text · `src/dailyview.js` the Daily panel and result strip (pure, tested)
