@@ -182,6 +182,7 @@ try {
   await bikeOf(B, () => /calls a game of Foxtail$/.test(document.getElementById('bkText').textContent) && !document.getElementById('bkJoin').classList.contains('hide')); await B.page.evaluate(() => document.getElementById('bkJoin').click());
   await bikeOf(A, () => document.getElementById('bkText').textContent === 'Foxtail: 2 riders are in');
   const den = await A.page.evaluate(() => { const d = window.__dirtline, g = d.together.h.getRide().frame.toGeo(d.bike.p.x, d.bike.p.z); return [g.lat, g.lon]; }), beside = (m, hop) => B.page.evaluate(({ den, m, hop }) => { const d = window.__dirtline, w = d.together.h.getRide().frame.toLocal(...den); if (hop) d.together.h.teleport(w.x + m, w.z, 0); else { d.bike.p.x = w.x + m; d.bike.p.z = w.z; } }, { den, m, hop });
+  const home = await B.page.evaluate(() => { const b = window.__dirtline.bike; return [b.p.x, b.p.z, b.yaw]; });
   await beside(9, true); await A.page.evaluate(() => { const c = window.__dirtline.together.crew, g = c.bike.game; g.ends = c.clock(); c.tickBike(); g.give(c.me.id, c.clock(), 0); });
   await bikeOf(A, () => document.getElementById('bkText').textContent === 'Keep the tail!'); await bikeOf(B, () => /^Catch Alpha!$/.test(document.getElementById('bkText').textContent));
   const tail = (P) => P.page.evaluate(async () => { const d = window.__dirtline, T = d.together; for (let i = 0; i < 4; i++) await new Promise((ok) => requestAnimationFrame(ok)); const m = T.brush.mesh, fox = T.foxId(), me = fox === T.crew.me.id, wears = me ? T.h.rider() : T.models.get(fox); return { on: m.visible, me, d: Math.hypot(m.position.x - wears.position.x, m.position.z - wears.position.z), up: m.position.y - wears.position.y, tag: [...document.querySelectorAll('.rtag.fox, .find.fox')].filter((e) => e.style.display !== 'none').length }; });
@@ -191,6 +192,7 @@ try {
   await A.page.evaluate(() => { const c = window.__dirtline.together.crew; c.bike.game.p.set(c.me.id, 61000); c.bike.game.ends = c.clock(); }); await bikeOf(A, () => /^You win with 6[1-3] seconds!$/.test(document.getElementById('bkText').textContent)); await bikeOf(B, () => /^Alpha wins with 6[1-3] seconds$/.test(document.getElementById('bkText').textContent));
   for (const P of [A, B]) await bikeOf(P, () => !window.__dirtline.together.brush.mesh.visible);   // (from the next picture on nobody wears it)
   assert.deepEqual(await Promise.all([A, B].map((P) => P.page.evaluate(() => { const s = window.__dirtline.progress.stats; return [s.foxWins, s.foxBest >= 61]; }))), [[1, true], [0, false]]); for (const P of [A, B]) await P.page.evaluate(() => document.getElementById('bkQuit').click());
+  await B.page.evaluate((home) => window.__dirtline.together.h.teleport(...home), home); await bikeOf(B, () => !window.__dirtline.bike.crashed); await B.page.waitForTimeout(800);   // (back to where the next checks expect them, on their wheels)
   console.log('Foxtail: called, joined, caught, lost in a fall, won');
 
   // B watches A from the Riders panel: the camera goes to A; touching the controls brings it back
@@ -222,7 +224,8 @@ try {
   await B.page.evaluate(() => { window.__dirtline.ride.hold = true; });
   for (const [name, f, s, way] of [['right', 6, 80, Math.PI / 2], ['left', 6, -80, -Math.PI / 2], ['behind', -90, 0, Math.PI]]) {
     await spot(f, s);
-    await B.page.waitForFunction((way) => { const s = document.querySelector('.find svg'); if (!s) return false; const t = Number(/rotate\((-?[\d.e-]+)rad/.exec(s.style.transform)[1]); return Math.abs(Math.atan2(Math.sin(t - way), Math.cos(t - way))) < 0.25; }, way, { timeout: 15000 });
+    await B.page.waitForFunction((way) => { const s = document.querySelector('.find svg'); if (!s) return false; const t = Number(/rotate\((-?[\d.e-]+)rad/.exec(s.style.transform)[1]); return Math.abs(Math.atan2(Math.sin(t - way), Math.cos(t - way))) < 0.25; }, way, { timeout: 15000 }).catch(async (e) => {
+      console.log(`${name}: no such arrow`, JSON.stringify(await arrow(B)), JSON.stringify(await Promise.all([A, B].map((P) => P.page.evaluate(() => { const d = window.__dirtline, c = d.camera.position; return { bike: [d.bike.p.x, d.bike.p.z, d.bike.yaw, d.bike.crashed], cam: [c.x, c.z], sees: d.together.local.map((r) => [r.x, r.z, r.s.away, r.s.lift]) }; }))))); throw e; });
     await B.page.waitForFunction(() => /^2\d\d ft$|^3\d\d ft$/.test(document.querySelector('.find small').textContent), null, { timeout: 5000 });
     await B.page.waitForFunction(() => !document.querySelector('.find.say'), null, { timeout: 5000 });   // (the last words have gone)
     const a = await arrow(B); console.log(`friend ${name}:`, JSON.stringify(a));
