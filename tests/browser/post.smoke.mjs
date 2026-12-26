@@ -44,6 +44,12 @@ window.built = async () => {
   await ready.all([...S2.passes(post.rt, far), ...post.passes()]); const all = n, first = draw(), again = draw(), late = make(new THREE.MeshPhongMaterial({ color: 'white' })); ready.look(S2.scene, S2.camera, post.rt); const started = n, hid = late.layers.mask;
   for (let i = 0; i < 200 && !late.layers.mask; i++) { await new Promise((ok) => setTimeout(ok, 10)); ready.look(S2.scene, S2.camera, post.rt); } const shown = late.layers.mask, was = n; draw(); return { all, first, again, hid, shown, started: started - all - first - again, drawn: n - was };
 };
+// the share of the depth range each part of a frame is drawn into: the shadow map must have all of it (src/scene.js), or everything in it stands nearer the sun
+window.ranges = () => {
+  const S3 = createScene(document.createElement('canvas'), { antialias: false }), gl = S3.renderer.getContext(), got = {}, note = (k) => () => { got[k] = Array.from(gl.getParameter(gl.DEPTH_RANGE)).map((v) => +v.toFixed(3)); };
+  S3.renderer.setSize(64, 40, false); S3.setShadows(true); S3.follow(new THREE.Vector3()); const box = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.MeshLambertMaterial()); box.castShadow = box.receiveShadow = true; box.onBeforeShadow = note('shadow'); box.onBeforeRender = note('near'); S3.scene.add(box);
+  const far = new THREE.Group(), hill = new THREE.Mesh(new THREE.BoxGeometry(900, 200, 9), new THREE.MeshLambertMaterial()); hill.position.z = -5000; hill.onBeforeRender = note('far'); far.add(hill); S3.camera.position.set(0, 1, 9); S3.camera.updateMatrixWorld(); S3.draw(null, far); note('after')(); return got;
+};
 window.ready = true;
 </script></body></html>`;
 
@@ -67,5 +73,6 @@ try {
   assert.equal(diff, 0, `${diff} channel values changed`);
   const b = await page.evaluate(() => window.built()); assert.ok(b.all >= 6, JSON.stringify(b)); assert.ok(b.first === 0 && b.again === 0, `drawing builds nothing any more: ${JSON.stringify(b)}`);
   assert.deepEqual([b.hid, b.shown, b.started, b.drawn], [0, 1, 1, 0], `a newcomer waits out of sight, built once: ${JSON.stringify(b)}`); console.log('programs:', JSON.stringify(b));
+  assert.deepEqual(await page.evaluate(() => window.ranges()), { shadow: [0, 1], near: [0, 0.95], far: [0.95, 1], after: [0, 1] });
   console.log('post pass: depth/stencil resolve skipped, 0 pixels changed');
 } finally { await browser.close(); srv.close(); }

@@ -22,6 +22,7 @@ export { offsetRing };
 import { Boards, firstDeck, lookOf } from './shopfront.js';
 import { PLAN, PLANS, planFor } from './facade-plan.js';
 import { streetOf, faces as towards } from './doorway.js';
+import { roofsOf, roofOver, tell, TOLD, eaveLights, EAVE_VERTEX, EAVE_FRAGMENT } from './eaveshade.js';
 
 export const BUILDING = {
   INSIDE: 80, APART: 0.12,   // %: a house this much inside another is the same one; m: else its walls stand this far off the other's
@@ -176,13 +177,14 @@ export function wingsOf(r) {
 //   fac  metres along the wall from its middle, metres up from the house's floor, windows a metre, a storey's height (negative: a gable's top)
 //   sty  coat; windows upstairs, the odd ones among them, and downstairs
 //   win  which bay is the door (255: none), its kind and 16 times the wall's plan (src/facade-plan.js), the house's lot, how many bays there are (0: a roof, a blank wall)
-export const mesh = () => ({ pos: [], col: [], acc: [], fac: [], sty: [], win: [] });
+//   roof the roof over it and where under it it lies (src/eaveshade.js); roofs: those of the house being built
+export const mesh = () => ({ pos: [], col: [], acc: [], fac: [], sty: [], win: [], roof: [], roofs: null });
 const TONE = new Map(), C0 = new THREE.Color();
 const tone = (hex) => { let t = TONE.get(hex); if (!t) { C0.set(hex[0] === '~' ? hex.slice(1) : hex); const l = C0.r * 0.3 + C0.g * 0.59 + C0.b * 0.11, k = hex[0] === '#' ? 1 : 0.34; t = [C0.r, C0.g, C0.b].map((v) => Math.round(Math.sqrt(Math.max(0.012, Math.min(0.75, l + (v - l) * k) * (k < 1 ? 0.8 : 1))) * 255)); TONE.set(hex, t); } return t; };   // (~: a colour from the map; "red" is no paint)
 // one flat piece: P [[x, y, z] ...] in triangles, F [along, up] for each corner; look: { colour, coat, k, floor, storeys, door, garage, n, row }
 export function piece(M, S, P, F, { colour, coat, accent = S.accent, k = 0, floor = 2.8, storeys = 0, door = 255, kind = S.door, n = 0, upper = S.upper, other = S.other, ground = S.ground, plan = PLAN.NONE }) {
-  const c = tone(colour), a = tone(accent), f = Math.round(S.frame * 255);
-  for (let i = 0; i < P.length; i++) { M.pos.push(P[i][0], P[i][1], P[i][2]); M.col.push(c[0], c[1], c[2], storeys); M.acc.push(a[0], a[1], a[2], f); M.fac.push(F[i][0], F[i][1], k, floor); M.sty.push(coat, upper, other, ground); M.win.push(door, kind + 16 * plan, S.seed, n); }
+  const c = tone(colour), a = tone(accent), f = Math.round(S.frame * 255), over = M.roof && roofOver(M.roofs, P);
+  for (let i = 0; i < P.length; i++) { M.pos.push(P[i][0], P[i][1], P[i][2]); M.col.push(c[0], c[1], c[2], storeys); M.acc.push(a[0], a[1], a[2], f); M.fac.push(F[i][0], F[i][1], k, floor); M.sty.push(coat, upper, other, ground); M.win.push(door, kind + 16 * plan, S.seed, n); if (M.roof) tell(over, P[i], M.roof); }
 }
 // does the outline r leave some of a wing's box free? (looked at a hand inside the box's edge)
 export function stepsBack(r, { c, u, v, hl, hw }) {
@@ -212,8 +214,9 @@ export function buildingMesh(b, base, M, place = placeAt(50, -120), low = null) 
   // the door: in a wall wide enough, the freest of the ground, towards the house's road, then the longest
   const len = r.map((p, i) => Math.hypot(r[(i + 1) % n][0] - p[0], r[(i + 1) % n][1] - p[1])); let front = -1, best = Infinity; for (let i = 0; i < n; i++) { if (len[i] < 2.4) continue; const up = G ? (G[i] + G[(i + 1) % n]) / 2 - base : 0, v = up * 3 - Math.min(len[i], 12) * 0.25 - towards(b.street, r[i], r[(i + 1) % n], up); if (v < best) { best = v; front = i; } }
   if (b.trades) front = b.wall;   // (its guests come in where its name is)
-  const deck = front >= 0 && firstDeck({ id: b.id, outer: b.outer, trades: b.trades, wall: b.wall, base, top, low: G, style: S, roof: kind, wings: kind === 'gable' || kind === 'hip' ? wings : null, front: [r[front], r[(front + 1) % n]] }) === 1;
+  const shape = { id: b.id, outer: b.outer, trades: b.trades, wall: b.wall, base, top, low: G, style: S, roof: kind, wings: kind === 'gable' || kind === 'hip' ? wings : null, front: front < 0 ? null : [r[front], r[(front + 1) % n]] }, first1 = front >= 0 ? firstDeck(shape) : 0, deck = first1 === 1;
   b.plans = r.map((_, i) => (S.hut || b.church ? PLAN.NONE : planFor(S.seed, i, baysOf(len[i]).n, i === front, deck && i === front)));
+  M.roofs = roofsOf(shape, first1);
   b.shopRows = null;   // [wall: so many storeys of it have no windows of the house's own]
   for (let i = 0; i < n; i++) {
     const [ax, az] = r[i], [bx, bz] = r[(i + 1) % n], L = len[i], hl = L / 2; if (L < 0.01) continue; const w = baysOf(L, S.hut), at = i === front && w.n ? Math.floor((S.seed / 251) * w.n) : 255;
@@ -332,10 +335,10 @@ export function facadeMaterial() {
     sh.uniforms.uLit = windowLight; sh.uniforms.softOn = softOn; sh.uniforms.coatMap = FACADE_U.coats; sh.uniforms.bayMap = FACADE_U.bays; sh.uniforms.uMoss = MOSS_U;
     const V = (way) => `${way} vec4 vFac; flat ${way} vec4 vCol, vAcc, vSty, vWin;`;
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', `#include <common>\nattribute vec4 fac, col, acc, sty, win;\n${V('out')}`)
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFac = fac; vCol = vec4(col.rgb * col.rgb, col.a * 255.0); vAcc = vec4(acc.rgb * acc.rgb, acc.a); vSty = sty; vWin = win;');
+      .replace('#include <common>', `#include <common>\nattribute vec4 fac, col, acc, sty, win;\n${V('out')}\n${EAVE_VERTEX[0]}`)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFac = fac; vCol = vec4(col.rgb * col.rgb, col.a * 255.0); vAcc = vec4(acc.rgb * acc.rgb, acc.a); vSty = sty; vWin = win; ' + EAVE_VERTEX[1]);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\n${V('in')}\nuniform float uLit; uniform mediump sampler2DArray coatMap, bayMap; ${WINDOW_GLSL} vec3 halo = vec3(0.0); float bGlass = 0.0, lamp = 0.0; vec2 bOdd = vec2(0.0); vec3 bLamp = vec3(1.0);\n${AGE_PARS}`).replace(AFTER_PARS, AFTER_PARS + MIRROR_GLSL)
+      .replace('#include <common>', `#include <common>\n${V('in')}\nuniform float uLit; uniform mediump sampler2DArray coatMap, bayMap; ${WINDOW_GLSL} vec3 halo = vec3(0.0); float bGlass = 0.0, lamp = 0.0; vec2 bOdd = vec2(0.0); vec3 bLamp = vec3(1.0);\n${AGE_PARS}`).replace(AFTER_PARS, AFTER_PARS + MIRROR_GLSL + EAVE_FRAGMENT).replace('#include <lights_fragment_begin>', eaveLights(THREE.ShaderChunk.lights_fragment_begin))
       .replace('#include <color_fragment>', `#include <color_fragment>
       vec2 coat = texture(coatMap, vec3(vFac.xy * ${(1 / COAT.M).toFixed(3)}, vSty.x)).rg;
       vec3 wall = mix(vCol.rgb, vSty.x > ${COAT.FLOWERS - 0.5} ? mix(vAcc.rgb, vCol.rgb, wetP.w) : vec3(0.34, 0.32, 0.28) * (0.4 + dot(vCol.rgb, vec3(0.7))), coat.g) * coat.r * 2.0;   // (no blossom under snow)
@@ -410,7 +413,7 @@ export function facadeMaterial() {
       }
       #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'dl-facade-14';
+  m.customProgramCacheKey = () => 'dl-facade-15';
   return wettenAs(m, 'roof');   // rain: darker walls, roofs shine
 }
 // M as a geometry: small numbers in bytes, and a wall's or a roof's two triangles share the two corners they have in common. (A village
@@ -418,8 +421,8 @@ export function facadeMaterial() {
 export function facadeGeometry(M) { const job = facading(M); let s; while (!(s = job.next()).done); return s.value; }
 // the same a few hundred corners at a time (building a village must not hold up a frame)
 export function* facading(M) {
-  const P = M.pos, F = M.fac, n = P.length / 3, keep = new Uint32Array(n), nor = new Int8Array(n * 4), idx = n > 65535 ? new Uint32Array(n) : new Uint16Array(n); let m = 0, last = -1;   // (last: where the triangle before this one began, if its corners are still free to share)
-  const same = (a, b) => { for (let k = 0; k < 3; k++) if (P[a * 3 + k] !== P[b * 3 + k]) return false; for (let k = 0; k < 4; k++) if (F[a * 4 + k] !== F[b * 4 + k] || M.col[a * 4 + k] !== M.col[b * 4 + k] || M.sty[a * 4 + k] !== M.sty[b * 4 + k] || M.win[a * 4 + k] !== M.win[b * 4 + k] || M.acc[a * 4 + k] !== M.acc[b * 4 + k]) return false; return true; };
+  const P = M.pos, F = M.fac, O = M.roof && M.roof.length ? M.roof : null, n = P.length / 3, keep = new Uint32Array(n), nor = new Int8Array(n * 4), idx = n > 65535 ? new Uint32Array(n) : new Uint16Array(n); let m = 0, last = -1;   // (last: where the triangle before this one began, if its corners are still free to share)
+  const same = (a, b) => { for (let k = 0; k < 3; k++) if (P[a * 3 + k] !== P[b * 3 + k]) return false; for (let k = 0; k < 4; k++) if (F[a * 4 + k] !== F[b * 4 + k] || M.col[a * 4 + k] !== M.col[b * 4 + k] || M.sty[a * 4 + k] !== M.sty[b * 4 + k] || M.win[a * 4 + k] !== M.win[b * 4 + k] || M.acc[a * 4 + k] !== M.acc[b * 4 + k]) return false; if (O) for (let k = 0; k < TOLD; k++) if (O[a * TOLD + k] !== O[b * TOLD + k]) return false; return true; };
   for (let i = 0; i < n; i += 3) {
     if (i % 1536 === 1533) yield;
     const o = i * 3, ax = P[o + 3] - P[o], ay = P[o + 4] - P[o + 1], az = P[o + 5] - P[o + 2], bx = P[o + 6] - P[o], by = P[o + 7] - P[o + 1], bz = P[o + 8] - P[o + 2]; let x = ay * bz - az * by, y = az * bx - ax * bz, z = ax * by - ay * bx;
@@ -431,6 +434,7 @@ export function* facading(M) {
   const g = new THREE.BufferGeometry(), take = function* (from, w, A) { for (let i = 0; i < m; i++) { if ((i & 4095) === 4095) yield; for (let k = 0, o = keep[i] * w; k < w; k++) A[i * w + k] = from[o + k]; } return A; };
   g.setIndex(new THREE.BufferAttribute(idx, 1)); g.setAttribute('position', new THREE.BufferAttribute(yield* take(P, 3, new Float32Array(m * 3)), 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor.slice(0, m * 4), 4, true)); g.setAttribute('fac', new THREE.BufferAttribute(yield* take(F, 4, new Float32Array(m * 4)), 4));
   for (const [k, norm] of [['col', true], ['acc', true], ['sty', false], ['win', false]]) g.setAttribute(k, new THREE.BufferAttribute(yield* take(M[k], 4, new Uint8Array(m * 4)), 4, norm));
+  if (O) { const B = new THREE.InterleavedBuffer(yield* take(O, TOLD, new Int16Array(m * TOLD)), TOLD); for (const [k, w, o] of [['roofAt', 4, 0], ['roofIs', 4, 4], ['roofLo', 4, 8], ['roofUp', 2, 12]]) g.setAttribute(k, new THREE.InterleavedBufferAttribute(B, w, o)); }
   g.computeBoundingSphere(); return g;
 }
 

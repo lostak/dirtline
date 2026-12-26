@@ -105,10 +105,10 @@ test('windows: each wall is shared out evenly, none runs over a corner, one door
   }
 });
 
-test('the mesh handed to the GPU: the same corners, normals and colours in the same order, 48 bytes each, shared where two triangles are one flat piece', () => {
+test('the mesh handed to the GPU: the same corners, normals and colours in the same order, 76 bytes each, shared where two triangles are one flat piece', () => {
   for (const [id, outer] of [[3, [[0, 0], [10, 0], [10, 8], [0, 8]]], [77, [[0, 0], [30, 0], [30, 12], [12, 12], [12, 40], [0, 40]]], [9, [[0, 0], [9, 1], [12, 8], [6, 12], [-1, 7]]]]) {
     const b = house({ outer, h: 6 + id % 7, id }), M = mesh(); buildingMesh(b, 0, M, WEST); const g = facadeGeometry(M), n = M.pos.length / 3, m = g.attributes.position.count; let bytes = 0;
-    for (const k in g.attributes) { const a = g.attributes[k]; assert.equal(a.count, m, k); bytes += a.array.BYTES_PER_ELEMENT * a.itemSize; } assert.equal(bytes, 48);
+    for (const k in g.attributes) { const a = g.attributes[k]; assert.equal(a.count, m, k); bytes += a.array.BYTES_PER_ELEMENT * a.itemSize; } assert.equal(bytes, 76);
     assert.equal(g.index.count, n); assert.ok(m < n * 0.85, `${m} corners for ${n}`);
     for (let i = 0; i < n; i++) {
       const v = g.index.getX(i), t = tri(M.pos, (i - i % 3) * 3).n.normalize(), N = g.attributes.normal; assert.ok(v < m);

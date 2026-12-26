@@ -16,8 +16,8 @@ test('draw order: forest, trees by distance, everything else, ground, then sky',
   assert.ok(LAST > DRAW.ground && LAST < 1, 'the sky after the ground, before the see-through layers (1 and up)');
   assert.ok(SPLIT > 0.9 && SPLIT < 1);
   // the depth range is put back after every frame, or the garage and the post pass would draw into a slice of it
-  assert.ok(/renderer\.render\(scene, camera\);\n\s+gl\.depthRange\(0, 1\);/.test(scene));
-  assert.ok(scene.includes('gl.depthRange(SPLIT, 1); renderer.render(farScene, farCam); gl.depthRange(0, SPLIT);'));
+  assert.ok(/renderer\.render\(scene, camera\);\n\s+range\(0, 1\);/.test(scene));
+  assert.ok(scene.includes('range(SPLIT, 1); renderer.render(farScene, farCam); range(0, SPLIT);'));
 });
 
 test('depth: the near scene still tells 10 cm apart at 50 m and 40 m at 1 km; the far view 40 m at 100 km', () => {
