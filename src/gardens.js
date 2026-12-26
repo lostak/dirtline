@@ -4,7 +4,8 @@
 import { COAT } from './facade-paint.js';
 import { lot } from './house-style.js';
 import { planPath, buildPath, pathLook, streetOf, DOORWAY } from './doorway.js';
-import { LAWNS, lawnFor, planLawn, buildLawn, buildRim, inside } from './lawns.js';
+import { LAWNS, lawnFor, planLawn, buildLawn, buildRim, inside, fromLine } from './lawns.js';
+import { planBeds, buildBeds } from './plantings.js';
 import { OUTSIDE, planOutside, footing, buildThing, atWall } from './outside.js';
 
 export const GARDEN = {
@@ -101,7 +102,7 @@ export const HEDGE_SECTION = (H, W) => [[-W * 0.46, -0.3], [-W / 2, H * 0.55], [
 export class Gardens {
   // o: { region, roads: RoadIndex or null (a function), free(x, z), ground(x, z), town(x, z) }
   constructor(o) { this.o = o; this.set([]); }
-  set(houses) { const C = 40; this.plans = new Map(); this.kept = new Map(); this.cells = new Map(); this.ways = new Map(); this.lawns = new Map(); this.turf = new Map(); this.grid = new Map(); for (const b of houses) { b.rect = null; b.path = undefined; const c = rectOf(b).c, k = Math.floor(c[0] / C) * 65536 + Math.floor(c[1] / C); let a = this.grid.get(k); if (!a) this.grid.set(k, (a = [])); a.push(b); } this.any = houses.length > 0; }
+  set(houses) { const C = 40; this.plans = new Map(); this.kept = new Map(); this.cells = new Map(); this.ways = new Map(); this.lawns = new Map(); this.turf = new Map(); this.dug = new Map(); this.grid = new Map(); for (const b of houses) { b.rect = null; b.path = undefined; const c = rectOf(b).c, k = Math.floor(c[0] / C) * 65536 + Math.floor(c[1] / C); let a = this.grid.get(k); if (!a) this.grid.set(k, (a = [])); a.push(b); } this.any = houses.length > 0; }
   houses(x, z, r) { const C = 40, out = []; for (let i = Math.floor((x - r) / C); i <= Math.floor((x + r) / C); i++) for (let j = Math.floor((z - r) / C); j <= Math.floor((z + r) / C); j++) for (const b of this.grid.get(i * 65536 + j) || []) if (Math.hypot(b.rect.c[0] - x, b.rect.c[1] - z) < r + Math.max(b.rect.hl, b.rect.hw)) out.push(b); return out; }
   // what the plans ask of the map
   at() { const I = this.o.roads(); return { region: this.o.region, houses: (x, z, r) => this.houses(x, z, r), roads: (x, z, r) => I.near(x, z, r).filter((q) => !q.yard), free: this.o.free }; }
@@ -125,7 +126,24 @@ export class Gardens {
   // near: a mesh for what shows from close by only
   build(b, M, piece, near = null) {
     for (const o of this.things(b)) { const y = this.stands(o); if (y != null) buildThing(o, y, b.style, M, piece, !!this.o.snow && this.o.snow()); }
-    if (this.o.door && b.style && b.base !== undefined) for (const o of atWall(b, this.o.door(b), this.o.region, this.o.ground)) buildThing(o, o.y, b.style, M, piece); const g = this.plan(b), p = this.path(b); if (p) buildPath(p, pathLook(b.id, this.o.region), b.style, M, piece, this.o.ground); const l = !(this.o.snow && this.o.snow()) && this.lawn(b); if (l) { buildLawn(l, b.rect, b.style, M, piece, this.o.ground); if (near) buildRim(l, b.rect, b.style, near, piece, this.o.ground, p && { run: p, half: DOORWAY.W / 2 }); } return g ? buildGarden(g, b.style, M, piece, this.o.ground) : 0; }
+    if (this.o.door && b.style && b.base !== undefined) for (const o of atWall(b, this.o.door(b), this.o.region, this.o.ground)) buildThing(o, o.y, b.style, M, piece); const g = this.plan(b), p = this.path(b); if (p) buildPath(p, pathLook(b.id, this.o.region), b.style, M, piece, this.o.ground); const l = !(this.o.snow && this.o.snow()) && this.lawn(b); if (l) { buildLawn(l, b.rect, b.style, M, piece, this.o.ground); if (near) buildRim(l, b.rect, b.style, near, piece, this.o.ground, p && { run: p, half: DOORWAY.W / 2 }); } const q = !(this.o.snow && this.o.snow()) && this.beds(b); if (q) buildBeds(q, b.style, M, piece); return g ? buildGarden(g, b.style, M, piece, this.o.ground) : 0; }
+  // the beds along its walls (src/plantings.js), or null; undefined: not known yet
+  beds(b) {
+    const key = b.base, had = this.dug.get(b); if (had && had.key === key) return had.beds; if (b.base === undefined || !b.rect || !this.o.roads()) return undefined;
+    if (this.o.town(...b.rect.c) > 1) { this.dug.set(b, { key, beds: null }); return null; }
+    const path = this.path(b), door = this.o.door && this.o.door(b), by = door ? atWall(b, door, this.o.region, this.o.ground) : [], way = this.o.way || this.o.free, T = this.things(b);
+    const beds = planBeds(b, { region: this.o.region, ground: this.o.ground, free: (x, z) => way(x, z) && !(path && fromLine(path, x, z) < DOORWAY.W / 2 + 0.45) && !by.some((o) => Math.hypot(o.x - x, o.z - z) < 1.3) && !T.some((o) => Math.hypot(o.x - x, o.z - z) < OUTSIDE[o.kind].R + 0.3) });
+    if (beds !== undefined) this.dug.set(b, { key, beds }); return beds;
+  }
+  // the bushes in them that stand within r of (x, z), into fn(x, y, z, size, yaw, tone, high); planning stops at `until`. True: some are still to be planned
+  planted(x, z, r, until, fn) {
+    if (!this.any || !this.o.roads()) return false; let left = false, begun = false;
+    for (const b of this.houses(x, z, r)) {
+      if (this.o.up && !this.o.up(b)) { left = true; continue; } const had = this.dug.get(b); if (!(had && had.key === b.base)) { if (begun && performance.now() > until) { left = true; continue; } begun = true; }
+      const g = this.beds(b); if (g === undefined) { left = true; continue; } if (g) for (let i = 0, a = g.at; i < a.length; i += 7) if ((a[i] - x) ** 2 + (a[i + 2] - z) ** 2 < r * r) fn(a[i], a[i + 1], a[i + 2], a[i + 3], a[i + 4], a[i + 5], a[i + 6]);
+    }
+    return left;
+  }
   // the lawn round a house, or null
   lawn(b) { let l = this.lawns.get(b); if (l === undefined && this.o.roads()) { let T = null; if (lawnFor(b, b.rect, this.o.region) && this.o.town(...b.rect.c) < 2) { const g = this.plan(b); T = g ? g.land : landOf(b, this.at(), LAWNS.ROOM); } this.lawns.set(b, (l = T ? planLawn(b, T.map ? T.map((s) => s.p) : T.S.map((s) => s.p), b.rect, { region: this.o.region, free: this.o.free }) : null)); } return l || null; }
   // is (x, z) on one? (nothing wild grows there)

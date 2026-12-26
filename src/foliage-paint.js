@@ -212,7 +212,7 @@ function sprucetop(P, x0, y0, x1, y1) {
   const { TIERS: N, LIMBS: M, TWIGS: K, WIDE, EDGE, FOOT } = SPRUCETOP, cx = (x0 + x1) / 2, H = y1 - y0 - 2 * EDGE, W = ((x1 - x0) / 2 - EDGE) * WIDE, b = y0 + EDGE, { BASE, TOP, R } = SPRUCE;
   P.blade(cx, b + H * 0.05, cx, b + H * 0.93, 3.2, 0.9, 0.1, 0, 0.5); P.blade(cx, b + H * 0.93, cx, b + H * 0.99, 1.3, 0.7, 0.3, 0.5, 0.5);
   for (let i = 0; i < N; i++) {
-    const t = (i + 0.2) / N, tall = Math.pow(t, 0.9), up = tall * tall, r = Math.max(0.07, spruceRadius(BASE + (TOP - BASE) * tall) / R) * W * (0.86 + 0.24 * hash(i, 90)), y = b + H * (FOOT + (0.965 - FOOT) * tall);
+    const t = (i + 0.2) / N, tall = Math.pow(t, 0.9), up = tall * tall, r = spruceRadius(BASE + (TOP - BASE) * tall) / R * (1 - 0.7 * Math.pow(tall, 9)) * W * (0.86 + 0.24 * hash(i, 90)), y = b + H * (FOOT + (0.975 - FOOT) * tall), own = H * 0.022 * (1 - 0.8 * Math.pow(tall, 5));   // (own: how long a twig is on the shortest limb; next to none at the tip, or the top is as wide as a brush)
     // those behind the stem first, then the sides, then those that come towards you
     const limbs = Array.from({ length: M }, (_, m) => { const a = ((m + hash(i * 11 + m, 91) * 0.9) / M) * Math.PI * 2; return { x: Math.sin(a), z: Math.cos(a), h: hash(i * 11 + m, 92), m }; }).sort((p, q) => p.z - q.z);
     for (const { x, z, h, m } of limbs) {
@@ -222,7 +222,7 @@ function sprucetop(P, x0, y0, x1, y1) {
       for (let k = 0; k < K; k++) {
         const q = (k + 0.7) / K, s = s0 + k, [px, py] = at(q), j = hash(s, 94), side = x < 0 ? -1 : 1, last = k === K - 1;
         // a twig: hanging off the limb and a little outwards, longest in its middle; the last one is the limb's own tip
-        const a = last ? side * (1.95 - 1.2 * up) * Math.min(1, 0.4 + Math.abs(x)) : Math.PI - side * (0.25 + 0.55 * Math.abs(x) * q + 0.7 * up) + (j - 0.5) * 0.9, L = (last ? 0.24 + 0.2 * up : 0.12 + 0.2 * Math.sin(Math.PI * Math.min(1, q + 0.15))) * (r * 0.62 + H * 0.022) * (0.75 + 0.6 * j), dx = Math.sin(a), dy = Math.cos(a);
+        const a = last ? side * (1.95 - 1.2 * up) * Math.min(1, 0.4 + Math.abs(x)) : Math.PI - side * (0.25 + 0.55 * Math.abs(x) * q + 0.7 * up) + (j - 0.5) * 0.9, L = (last ? 0.24 + 0.2 * up : 0.12 + 0.2 * Math.sin(Math.PI * Math.min(1, q + 0.15))) * (r * 0.62 + own) * (0.75 + 0.6 * j), dx = Math.sin(a), dy = Math.cos(a);
         // (what hangs near the stem is in the shade of the tier above)
         const lit = dim * (0.14 + 0.37 * q * (0.35 + 0.65 * j) * (1 - 0.2 * up)), young = clamp01(q * 1.1 - 0.78 + 0.25 * j) * (z > -0.3 ? 1 : 0.4);
         P.blade(px, py, px + dx * L, py + dy * L, 1, 0.45, lit * 0.7, 0, 0.5 + 0.3 * dx);
