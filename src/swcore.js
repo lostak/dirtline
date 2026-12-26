@@ -13,11 +13,18 @@
 //   Terrarium elevation (2017 data), the Sentinel-2 2020 mosaic, web fonts. Esri imagery is kept for its
 //   own max-age (a day).
 //   The OpenFreeMap TileJSON answers from the cache at once and refreshes behind.
+// - The worker renews the snapshot by itself behind every open too (Dec 26 2026). Before, only the game
+//   page asked, once a map was up: a saved version that broke while starting would have stayed on that
+//   phone for good, because nothing was left to ask for the repaired one.
 // - Everything else (Overpass, Supabase, search) goes to the network untouched.
 export const APP = 'dirtline-app-v1';
 export const TILES = 'dirtline-tiles-v1';
 export const MAX_TILES = 6000;                 // ~150 MB at ~25 kB a tile
 export const CHECK_EVERY = 5 * 60 * 1000;      // revalidate the app at most every 5 min
+export const META = 'dirtline-meta-v1';             // when the last whole check was (a worker is stopped after ~30 s idle)
+export const OPEN_WAIT = 20e3;                 // the worker's own check waits for the game to start first...
+export const QUIET = 3e3;                      // ...and for a moment with nothing being loaded
+const TRIES = 3;                               // a file that doesn't come back is asked for this often
 
 const DAY = 86400e3;
 // how a cross-origin URL is cached: ttl in ms (Infinity = never changes), swr = answer cached, refresh behind
@@ -53,8 +60,13 @@ async function stamped(r, now) {
   return new Response(await r.blob(), { status: r.status, statusText: r.statusText, headers: h });
 }
 
-export function createWorker({ caches, fetch, scope, now = () => Date.now(), notify = () => {} }) {
-  let puts = 0, lastCheck = -Infinity, checking = null;
+export function createWorker({ caches, fetch, scope, now = () => Date.now(), notify = () => {}, wait = (ms) => new Promise((ok) => setTimeout(ok, ms)) }) {
+  let puts = 0, lastCheck = null, lastAsk = -Infinity, checking = null, renewing = null;
+  const stampKey = scope + '__checked';
+  async function checkedAt() {
+    if (lastCheck === null) { const r = await (await caches.open(META)).match(stampKey); lastCheck = r ? Number(await r.text()) || 0 : -Infinity; }
+    return lastCheck;
+  }
 
   async function trim() {
     const c = await caches.open(TILES), keys = await c.keys();
@@ -96,16 +108,41 @@ export function createWorker({ caches, fetch, scope, now = () => Date.now(), not
   // what the fetch event does: a Response promise, or null to leave the request to the browser
   function handle(req) {
     if (req.method !== 'GET') return null;
+    lastAsk = now();
     if (isOwn(req.url, scope)) return appFile(req);
     const rule = tileRule(req.url);
     return rule ? tile(req, rule) : null;
   }
 
+  // one file from the server; a dropped connection or a server error gets another try
+  async function again(k) {
+    for (let i = 1; ; i++) {
+      try {
+        const r = await fetch(new Request(k, { cache: 'no-cache', credentials: 'same-origin' }));
+        if (r.status < 500 || i >= TRIES) return r;
+      } catch (e) { if (i >= TRIES) throw e; }
+      await wait(1000 * i);
+    }
+  }
+
+  // the worker's own check, started by the open itself (sw.js): after the game had time to start, in a
+  // moment when nothing is being loaded. It needs nothing from the page, so a broken saved version heals.
+  function renew({ every = CHECK_EVERY } = {}) {
+    renewing = renewing || (async () => {
+      await wait(OPEN_WAIT);
+      for (let i = 0; i < 12 && now() - lastAsk < QUIET; i++) await wait(5e3);
+      let r = await check([], { every });
+      if (r.failed) { await wait(60e3); r = await check([], { every }); }
+      return r;
+    })().finally(() => { renewing = null; });
+    return renewing;
+  }
+
   // revalidate the snapshot (plus the files the page says it used); swap in changes all at once
-  async function check(pageUrls = [], { force = false } = {}) {
+  async function check(pageUrls = [], { force = false, every = CHECK_EVERY } = {}) {
     if (checking) return checking;
-    if (!force && now() - lastCheck < CHECK_EVERY) return { changed: [], skipped: true };
-    lastCheck = now();
+    if (!force && now() - await checkedAt() < every) return { changed: [], skipped: true };
+    if (checking) return checking;                                   // another ask got here while we looked
     checking = (async () => {
       const c = await caches.open(APP);
       const keys = new Set((await c.keys()).map((r) => r.url));
@@ -114,7 +151,7 @@ export function createWorker({ caches, fetch, scope, now = () => Date.now(), not
       let failed = false;
       await Promise.all([...keys].map(async (k) => {
         try {
-          const r = await fetch(new Request(k, { cache: 'no-cache', credentials: 'same-origin' }));
+          const r = await again(k);
           const old = await c.match(k);
           if (!cacheable(r)) { if (old && r.status !== 404) failed = true; return; }   // a 404 is a file that's gone
           if (old && (await same(old, r))) return;
@@ -125,6 +162,8 @@ export function createWorker({ caches, fetch, scope, now = () => Date.now(), not
       if (failed) return { changed: [], added: [], failed: true };
       // puts only after every file came back: the snapshot changes in one go
       for (const [k, r] of fresh) await c.put(k, r);
+      // only a check that went through counts: after a failed one the next ask tries again
+      lastCheck = now(); await (await caches.open(META)).put(stampKey, new Response(String(lastCheck)));
       const changed = fresh.filter((f) => f[2]).map((f) => f[0]).sort();
       if (changed.length) notify({ type: 'updated', changed });
       return { changed, added: fresh.filter((f) => !f[2]).map((f) => f[0]).sort() };
@@ -132,7 +171,7 @@ export function createWorker({ caches, fetch, scope, now = () => Date.now(), not
     try { return await checking; } finally { checking = null; }
   }
 
-  return { handle, check, trim };
+  return { handle, check, renew, trim };
 }
 
 // two responses carry the same file: same ETag when both have one, else the same bytes

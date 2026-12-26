@@ -385,7 +385,7 @@ function padActions(gp) {
 // ---------- picker ----------
 let mode = 'pick', globe = null;
 // the service worker: repeat visits start from cached files and tiles; an update is moved into on the globe
-const sw = PORTAL && !PORTAL.sw ? { check() {}, atGlobe() {} } : startSW({ canReload: () => mode === 'pick' && !openPanel && document.activeElement?.id !== 'q' });
+const sw = PORTAL && !PORTAL.sw ? { check() {}, atGlobe() {} } : startSW({ canReload: () => mode === 'pick' && !openPanel && document.activeElement?.id !== 'q', waiting: () => { if (mode === 'ride') toast('New version ready: go back to the map', 3500); } });
 function showPicker() {
   mode = 'pick';
   for (const id of ['hud', 'touch', 'loading', 'trails', 'settings', 'crew', 'prof', 'replay', 'dailyp']) $(id).classList.add('hide');

@@ -3,7 +3,7 @@
 // that an update swaps the whole snapshot at once (never a mix of old and new modules).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createWorker, tileRule, isOwn, appKey, APP, TILES, MAX_TILES } from '../src/swcore.js';
+import { createWorker, tileRule, isOwn, appKey, APP, TILES, MAX_TILES, CHECK_EVERY, OPEN_WAIT } from '../src/swcore.js';
 
 const SCOPE = 'https://lostak.github.io/dirtline/';
 // a minimal Cache Storage: keys in insertion order, responses stored as bytes + headers
@@ -101,7 +101,7 @@ test('update check: if any file fails to come back, nothing is swapped (no half-
   for (const p of ['src/main.js', 'src/a.js']) await W.handle(get(SCOPE + p));
   files[SCOPE + 'src/main.js'] = { body: 'm2', etag: 'm2' }; files[SCOPE + 'src/a.js'] = { body: 'a2', etag: 'a2' };
   const real = S.fetch;
-  const W2 = createWorker({ caches: C, fetch: async (req) => { if (req.url.endsWith('a.js')) throw new TypeError('offline'); return real(req); }, scope: SCOPE, now: () => 1e9 });
+  const W2 = createWorker({ caches: C, fetch: async (req) => { if (req.url.endsWith('a.js')) throw new TypeError('offline'); return real(req); }, scope: SCOPE, now: () => 1e9, wait: async () => {} });
   const r = await W2.check([], { force: true });
   assert.deepEqual(r.changed, []);
   assert.equal(await text(W2.handle(get(SCOPE + 'src/main.js'))), 'm1', 'old main.js kept with the old a.js');
@@ -192,4 +192,73 @@ test('the page moves into an update only when it may reload (on the globe, nothi
   await new Promise((r) => setTimeout(r, 30));
   assert.equal(posted.length, 1, 'repeated asks fold into one check');
   assert.deepEqual(posted[0].urls, ['https://lostak.github.io/dirtline/', 'https://lostak.github.io/dirtline/src/main.js'], 'only the site\'s own files');
+});
+
+// The old-version problem (Dec 26 2026): the saved game was only ever renewed when the game page asked.
+test('a saved version that breaks while starting heals: the open itself renews it, with nothing asked by the page', async () => {
+  const files = { [SCOPE + 'index.html']: { body: 'i1', etag: 'i1' }, [SCOPE + 'src/main.js']: { body: 'throw new Error("broken")', etag: 'm1' } };
+  const S = fakeServer(files), C = fakeCaches(), msgs = [], waits = [];
+  let t = 1e6;
+  const make = () => createWorker({ caches: C, fetch: S.fetch, scope: SCOPE, now: () => t, notify: (m) => msgs.push(m), wait: async (ms) => { waits.push(ms); t += ms; } });
+  const W = make();
+  for (const p of ['', 'src/main.js']) await W.handle(get(SCOPE + p));
+  files[SCOPE + 'src/main.js'] = { body: 'repaired', etag: 'm2' };
+  // the next open, in a new worker (phones stop idle ones): the page gets the broken copy and never says a word
+  const W2 = make();
+  assert.match(await text(W2.handle(get(SCOPE + 'src/main.js'))), /broken/);
+  const r = await W2.renew();
+  assert.deepEqual(r.changed, [SCOPE + 'src/main.js']);
+  assert.equal(waits[0], OPEN_WAIT, 'only after the game had time to start');
+  assert.equal(msgs.length, 1, 'an open page is told');
+  assert.equal(await text(W2.handle(get(SCOPE + 'src/main.js'))), 'repaired', 'the open after that is the repaired game');
+});
+
+test("the worker's own check waits while the game is loading, runs once for many asks, and not again within its time, even in a new worker", async () => {
+  const files = { [SCOPE + 'src/main.js']: { body: 'm1', etag: 'm1' } }, S = fakeServer(files), C = fakeCaches();
+  let t = 1e6, busy = 3, W = null; const waits = [];
+  const wait = async (ms) => { waits.push(ms); t += ms; if (busy-- > 0) await W.handle(get(SCOPE + 'src/main.js')); };
+  W = createWorker({ caches: C, fetch: S.fetch, scope: SCOPE, now: () => t, wait });
+  await W.handle(get(SCOPE + 'src/main.js')); S.log.length = 0;
+  const [a, b] = await Promise.all([W.renew(), W.renew()]);
+  assert.equal(a, b, 'one check for both asks');
+  assert.deepEqual(waits, [OPEN_WAIT, 5e3, 5e3, 5e3], 'three times something was still loading');
+  assert.equal(S.log.length, 1);
+  const W2 = createWorker({ caches: C, fetch: S.fetch, scope: SCOPE, now: () => t, wait: async () => {} });
+  assert.equal((await W2.renew()).skipped, true, 'a new worker knows the last check');
+  t += CHECK_EVERY;
+  assert.equal((await W2.renew({ every: 6 * CHECK_EVERY })).skipped, true);
+  assert.deepEqual((await W2.renew()).changed, []);
+  assert.equal(S.log.length, 2);
+});
+
+test('a file that fails is asked for again, and a check that failed does not count as one', async () => {
+  const files = { [SCOPE + 'src/main.js']: { body: 'm1', etag: 'm1' }, [SCOPE + 'src/a.js']: { body: 'a1', etag: 'a1' } };
+  const S = fakeServer(files), C = fakeCaches(); let bad = 0;
+  const W = createWorker({ caches: C, scope: SCOPE, now: () => 1e6, wait: async () => {}, fetch: async (q) => { if (bad > 0 && q.url.endsWith('a.js')) { bad--; if (bad % 2) throw new TypeError('dropped'); return new Response('busy', { status: 503 }); } return S.fetch(q); } });
+  for (const p of ['src/main.js', 'src/a.js']) await W.handle(get(SCOPE + p));
+  files[SCOPE + 'src/main.js'] = { body: 'm2', etag: 'm2' };
+  bad = 3;
+  assert.equal((await W.check()).failed, true, 'three misses: the old game is kept whole');
+  bad = 2;
+  assert.deepEqual((await W.check()).changed, [SCOPE + 'src/main.js'], 'asked again at once, and two misses are made up for');
+});
+
+test('the page: an update in the middle of a session is said once, and coming back after a while asks again', async () => {
+  const { startSW, AWAY } = await import('../src/swclient.js');
+  let onMsg = null, onVis = null, reloads = 0, said = 0, can = false, t = 0; const posted = [];
+  const reg = { active: { postMessage: (m) => posted.push(m) } };
+  const nav = { serviceWorker: { register: async () => reg, ready: Promise.resolve(reg), addEventListener: (k, f) => { onMsg = f; } } };
+  const loc = { protocol: 'https:', hostname: 'lostak.github.io', href: SCOPE + '#x', origin: 'https://lostak.github.io' };
+  const doc = { hidden: false, addEventListener: (k, f) => { onVis = f; } };
+  const sw = startSW({ canReload: () => can, waiting: () => said++, reload: () => reloads++, nav, loc, doc, now: () => t, perf: { getEntriesByType: () => [] } });
+  const asks = []; const real = sw.check; sw.check = (ms) => asks.push(ms);
+  onMsg({ data: { type: 'updated' } }); onMsg({ data: { type: 'updated' } }); onMsg({ data: { type: 'checked' } });
+  assert.deepEqual([said, reloads], [1, 0]);
+  doc.hidden = true; onVis(); t += AWAY - 1; doc.hidden = false; onVis();
+  assert.deepEqual(asks, [], 'a glance at another app: nothing');
+  doc.hidden = true; onVis(); t += AWAY; doc.hidden = false; onVis();
+  assert.equal(asks.length, 1);
+  can = true; doc.hidden = true; onVis(); t += AWAY; doc.hidden = false; onVis();
+  assert.equal(reloads, 1, 'back on the globe with an update waiting: it moves in');
+  sw.check = real;
 });
