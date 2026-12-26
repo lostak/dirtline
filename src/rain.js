@@ -14,7 +14,7 @@ export const RAIN = {
   N: { low: 1400, medium: 3200, high: 6000 },   // drops in the cube by quality (one draw call)
   FALL: 8.5,            // m/s: a ~2 mm raindrop's terminal speed
   SHUTTER: 0.045,       // s: streak length = how far a drop falls in this time (≈ 0.4 m, what a camera sees)
-  WIDTH: 0.007,         // m: half-width of a streak
+  WIDTH: 0.0028,        // m: half-width of a streak (a drop is some 2 mm; wider, the near ones were white sticks)
   PIXEL: 0.62,          // and at least so many pixels (half): on a phone's small picture the thinner ones fell between the pixels
   FAINT: 0.45,          // a streak drawn wider than it is grows fainter for it, down to this
   MOVE: 16,             // m/s: riding into it the rain comes at you, up to this speed
@@ -86,6 +86,13 @@ export function mirrorTop(az, woods) {
   const M = RAIN.MIRROR, u = az * M.TREES, i = Math.floor(u), f = u - i, lo = M.OPEN[0] + (M.WOODS[0] - M.OPEN[0]) * woods, hi = M.OPEN[1] + (M.WOODS[1] - M.OPEN[1]) * woods;
   return lo + (hi - lo) * wh(i, 5) * (1 - Math.abs(2 * f - 1));
 }
+// Water standing on a road: in the wheels' two worn bands of each lane, along its edge, and where the tarmac has sunk (its wear, -.5 .. .5,
+// src/tarpaint.js); none where it runs off. SHORE, HALF: from what height there is any, and half its edge's width; RIM: how far round it is soaked
+export const ROAD_POOL = { WEAR: 2.1, CHIP: 0.12, BAND: 0.14, EDGE: 0.2, SHORE: 0.4, HALF: 0.035, RIM: 0.16, LEVEL: [0.975, 0.9985], DRAIN: 0.5, FILM: [0.05, 3] };   // FILM: what it mirrors looking straight down, and how that grows towards a flat look (gentler than a real 5: the sky is far brighter than its picture)
+export const roadPool = (wear, chip, a, hw, ny = 1) => {
+  const P = ROAD_POOL, st = (x, y, v) => { const t = Math.min(1, Math.max(0, (v - x) / (y - x))); return t * t * (3 - 2 * t); }, lane = hw > 2.4 ? Math.abs(a - hw * 0.5) : a;
+  return wear * P.WEAR + chip * P.CHIP + P.BAND * (1 - st(0.25, 0.7, Math.abs(lane - 0.75))) + P.EDGE * st(hw - 1, hw - 0.25, a) - P.DRAIN * (1 - st(P.LEVEL[0], P.LEVEL[1], ny));
+};
 const f3 = (v) => v.toFixed(3), mx = (a, b) => `mix(${f3(a)}, ${f3(b)}, woods)`;
 export const PUDDLE_PARS = `
 float puddleDeep(float al) { return 0.45 + 0.29 * sin(al * 0.43 + 1.7 * sin(al * 0.13)) + 0.15 * sin(al * 1.13 + 1.3 * sin(al * 0.31)); }
@@ -100,6 +107,26 @@ vec3 mirrored(vec3 r, float woods, vec3 sky) {
   float top = mirrorTop(atan(r.z, r.x), woods);
   return mix(sky * vec3(${RAIN.MIRROR.DARK.map(f3).join(', ')}), sky * ${f3(RAIN.MIRROR.K)}, smoothstep(top - 0.02, top + 0.03, r.y));
 }`;
+// in a road's own colour code (src/roads.js): a, hw, wear, chip as there, fl under 2 on tarmac. Sets tPud
+export const ROAD_POOL_GLSL = `
+        if (wetP.x > 0.0 && gravel < 0.5) {
+          float laneP = hw > 2.4 ? abs(a - hw * 0.5) : a, pool = wear * ${f3(ROAD_POOL.WEAR)} + chip * ${f3(ROAD_POOL.CHIP)} + ${f3(ROAD_POOL.BAND)} * (1.0 - smoothstep(0.25, 0.7, abs(laneP - 0.75))) + ${f3(ROAD_POOL.EDGE)} * smoothstep(hw - 1.0, hw - 0.25, a) - ${f3(ROAD_POOL.DRAIN)} * (1.0 - smoothstep(${ROAD_POOL.LEVEL.map((v) => v.toFixed(4)).join(', ')}, (vec4(normalize(vNormal), 0.0) * viewMatrix).y));
+          float shoreW = ${f3(ROAD_POOL.HALF)} + fwidth(pool); tPud = wetP.x * smoothstep(${f3(ROAD_POOL.SHORE)} - shoreW, ${f3(ROAD_POOL.SHORE)} + shoreW, pool) * (1.0 - verge);
+          diffuseColor.rgb *= 1.0 - wetP.x * 0.35 * smoothstep(${f3(ROAD_POOL.SHORE - ROAD_POOL.RIM)}, ${f3(ROAD_POOL.SHORE)}, pool);
+        }`;
+// standing water is flat, rippled by the drops: q: metres on it; and what it mirrors, laid over the lit colour
+export const POOL_NORMAL = (q) => `
+        if (tPud > 0.01) { vec2 rg = wetRings(${q}) * 0.22; normal = normalize(mix(normal, normalize((viewMatrix * vec4(-rg.x, 1.0, -rg.y, 0.0)).xyz), smoothstep(0.0, 0.5, tPud))); }`;
+export const POOL_MIRROR = (woods) => `
+        if (tPud > 0.01) {
+          #ifdef USE_FOG
+          vec3 poolSky = fogColor * ${RAIN.SKY.toFixed(2)};
+          #else
+          vec3 poolSky = vec3(0.55, 0.6, 0.65) * ${RAIN.SKY.toFixed(2)};
+          #endif
+          vec3 toEye = normalize(vViewPosition), mr = (vec4(reflect(-toEye, normal), 0.0) * viewMatrix).xyz;
+          outgoingLight = mix(outgoingLight, mix(outgoingLight * 0.6, mirrored(normalize(vec3(mr.x, max(mr.y, 0.0), mr.z)), ${woods}, poolSky), ${f3(ROAD_POOL.FILM[0])} + ${f3(1 - ROAD_POOL.FILM[0])} * pow(1.0 - clamp(dot(normal, toEye), 0.0, 1.0), ${f3(ROAD_POOL.FILM[1])})), smoothstep(0.0, 0.5, tPud));
+        }`;
 // declarations for a material that reads the weather; fresnel(ndv) and rings(p) helpers
 export const WET_PARS = `
 uniform vec4 wetP;

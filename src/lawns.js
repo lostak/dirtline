@@ -13,7 +13,7 @@ export const LAWNS = {
   GREENS: { west: ['#788d5a', '#829262', '#708855'], desert: ['#879262'], riviera: ['#7f905e'], other: ['#6d8850', '#768e56', '#66804c'] }, STRIPE: 1.1,
   // its rim: blades that hang over the edge, and longer ones the mower can't get at along walls and paths. EVERY: m from one to the next; WIDE: at its
   // foot (on average as much as EVERY: they hide the edge between them); HANG: how high it starts and how far out it falls; STAND: how high up the wall and how far from it
-  RIM: { EVERY: 0.06, WIDE: 0.066, HANG: [0.04, 0.05, 0.19], STAND: [0.05, 0.15, 0.09], PATH: [0.05, 0.1, 0.05] },
+  RIM: { EVERY: 0.06, WIDE: 0.05, HANG: [0.04, 0.04, 0.15], STAND: [0.05, 0.15, 0.09], PATH: [0.05, 0.1, 0.05] },
 };
 // cut a shape [[x, z] ...] by n . p >= d
 const cut = (S, nx, nz, d) => { const out = []; for (let i = 0; i < S.length; i++) { const a = S[i], b = S[(i + 1) % S.length], fa = a[0] * nx + a[1] * nz - d, fb = b[0] * nx + b[1] * nz - d; if (fa >= 0) out.push(a); if (fa * fb < 0) { const t = fa / (fa - fb); out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); } } return out; };
