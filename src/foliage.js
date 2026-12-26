@@ -520,12 +520,9 @@ export function wearFoliage(sh, window = true) {
       if (leafy > 0.5) diffuseColor.rgb = turnLeaf(diffuseColor.rgb, vFall);
       diffuseColor.a = mix(1.0, fol.a, leafy);
       if (vSnow < 0.0) { 
-        // twigs: crooked lines fanning out along the spray, side twigs between them; none thinner than half a pixel, and where
-        // they stand closer than a few pixels every other one is left out (a haze of dots is what it would be)
-        vec2 tp = vFol.xy * ${SNOW.TWIGS.toFixed(1)}; float tn1 = 0.5 + 0.5 * sin(tp.y * 1.9 + 2.0 * sin(tp.x * 0.7)), tn2 = 0.5 + 0.5 * sin(tp.x * 1.7 + 2.0 * sin(tp.y * 0.8 + 1.0)); vec2 tq = vec2(tp.x + tp.y * 0.3 + tn1 * 1.4, tp.y * 0.9 - tp.x * 0.75 + tn2 * 1.6), tw = fwidth(tq);
-        float coarse = tw.x > 0.22 ? 0.5 : 1.0; tq *= coarse; tw *= coarse; vec2 tl = abs(fract(tq) - 0.5);
-        float twig = max(step(tl.x, max(0.05, tw.x * 0.5)), step(tl.y, max(0.035, tw.y * 0.42)) * step(0.5, tn1)) * (1.0 - step(0.45, max(tw.x, tw.y)));
-        diffuseColor.rgb = mix(diffuseColor.rgb, ${v3(SNOW.TWIG)} * (0.75 + 0.6 * fol.r) * mix(1.0, ${f2(SNOW.HAZE)}, smoothstep(0.12, 0.34, max(tw.x, tw.y) / coarse)), -vSnow); diffuseColor.a *= mix(1.0, twig, -vSnow); if (vSnow < -0.5) leafy = 0.0; }
+        // the same spray without its leaves (src/foliage-paint.js twigs), paler where a twig is thinner than a pixel
+        vec2 tw = fwidth(vFol.xy) * ${FOL.UNIT.toFixed(1)};
+        diffuseColor.rgb = mix(diffuseColor.rgb, ${v3(SNOW.TWIG)} * (0.75 + 0.6 * fol.r) * mix(1.0, ${f2(SNOW.HAZE)}, smoothstep(1.0, 3.5, max(tw.x, tw.y))), -vSnow); diffuseColor.a = mix(fol.a, fol.b, -vSnow); if (vSnow < -0.5) leafy = 0.0; }
       else if (vSnow > 0.0 && leafy > 0.5) diffuseColor.rgb = mix(diffuseColor.rgb, ${v3(SNOW.WHITE)}, ${f2(SNOW.NEEDLES)} * smoothstep(0.42, 0.95, vSnow * (0.3 + 0.95 * fol.r + 0.35 * fol.g)));
       if (leafy > 0.5 && (vFol.y < ${FOL.NEEDLE[3].toFixed(2)} || vFol.x > ${FOL.BURST[0].toFixed(2)})) {
         // (a spruce's boughs have their needles painted at the texture's full size; the crowns and the pines' tufts are drawn coarser, and split from further off)
@@ -577,7 +574,7 @@ export function wearFoliage(sh, window = true) {
         barkX = (viewMatrix * vec4(barkX, 0.0)).xyz; barkY = (viewMatrix * vec4(barkY, 0.0)).xyz; vec3 b1 = cross(barkY, normal), b2 = cross(normal, barkX); float bdet = dot(barkX, b1);
         normal = normalize(abs(bdet) * normal - sign(bdet) * ${RELIEF.DEEP.toFixed(3)} * barkN * (barkD.x * b1 + barkD.y * b2));
       }
-      normal = normalize(normal + normalize(cross(normal, viewMatrix[1].xyz) + vec3(1e-5)) * (fol.b - 0.5) * ${f2(LOOK.TURN)} * leafy);`);
+      normal = normalize(normal + normalize(cross(normal, viewMatrix[1].xyz) + vec3(1e-5)) * ((vFol.y > ${FOL.NEEDLE[3].toFixed(2)} && vFol.x < ${FOL.FERN[0].toFixed(2)} ? fol.r : fol.b) - 0.5) * ${f2(LOOK.TURN)} * leafy);`);
 }
 // smooth: the frame has MSAA (Medium and up), so the cut-out edges are smoothed by it; without, a hard cut
 export const foliageParams = (smooth) => ({ vertexColors: true, side: THREE.DoubleSide, alphaTest: FOL.CUT, alphaToCoverage: !!smooth });

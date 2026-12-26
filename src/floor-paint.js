@@ -7,7 +7,7 @@
 // R and G each average a half, so the floor keeps its colour. Both are heaped and thin in places a step or two wide: that is
 // what still shows some way ahead, where single needles are long lost. No light is painted in, only what lies over what.
 // (Kept apart from three.js: the tile worker runs it.)
-export const FLOOR = { SIZE: 512, M: 3.2, NEEDLES: 15000, LEAVES: 8000, SCRAPS: 0.4, LOBED: 0.35, SHADE: 0.5, CONES: 26, TWIGS: 70, HEAP: 0.75 };
+export const FLOOR = { SIZE: 1024, M: 3.2, NEEDLES: 42000, LEAVES: 8000, SCRAPS: 0.4, LOBED: 0.35, SHADE: 0.5, CONES: 26, TWIGS: 70, HEAP: 0.75 };
 const hash = (i, k = 0) => { let h = (i * 374761393 + k * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 const wrap = (v, n) => ((v % n) + n) % n;
 function noise(x, y, per, seed) {
@@ -36,8 +36,8 @@ export function* floorSteps(N = FLOOR.SIZE) {
   for (let k = 0; k < FLOOR.NEEDLES; k++) {
     if (k % 4000 === 0) yield;
     const x = hash(k, 11) * N, y = hash(k, 12) * N, h = heap[wrap(Math.floor(y), N) * N + wrap(Math.floor(x), N)]; if (hash(k, 13) > (h - 0.22) * 2.6) continue;
-    const v = 0.3 + 0.55 * hash(k, 14) ** 1.4 + (k / FLOOR.NEEDLES - 0.5) * 0.2;
-    line(x, y, (5 + 8 * hash(k, 15)) * u, hash(k, 16) * 6.283, (hash(k, 17) - 0.5) * 0.06, 1.1 * u, (i, c) => { R[i] += (v - R[i]) * c * 0.85; });
+    const v = 0.16 + 0.78 * hash(k, 14) ** 1.5 + (k / FLOOR.NEEDLES - 0.5) * 0.2;
+    line(x, y, (3 + 6.5 * hash(k, 15) ** 1.5) * u, hash(k, 16) * 6.283, (hash(k, 17) - 0.5) * 0.06, 0.68 * u, (i, c) => { R[i] += (v - R[i]) * c * 0.85; });
   }
   // leaves, the oldest first: small dark scraps all over, rotting into the mould, and on them the whole ones, each year's
   // paler than the last. An oval with a tip, or (LOBED of them) wavy-edged like an oak's; a rib down the middle; cupped, so
@@ -75,10 +75,10 @@ export function* floorSteps(N = FLOOR.SIZE) {
   // heaped and thin
   for (let i = 0; i < n2; i++) { const k = Math.max(0.3, 1 + FLOOR.HEAP * 4 * (heap[i] - 0.5)); R[i] *= k; G[i] *= 0.3 + 0.7 * k; }
   const out = new Uint8Array(n2 * 4);
-  // (leaves: the palest closer together, or whole heaps of them came out one flat tone)
+  // (needles and leaves: the palest closer together, or whole heaps of them came out one flat tone)
   for (const [F, c] of [[R, 0], [G, 1], [B, 2]]) {
     yield;
-    const to = c === 1 ? (v) => 1 - Math.exp(-v) : (v) => Math.min(1, Math.max(0, v));
+    const to = c < 2 ? (v) => 1 - Math.exp(-v) : (v) => Math.min(1, Math.max(0, v));
     let gain = 1; for (let k = 0; k < 8; k++) { let s = 0, n = 0; for (let i = 0; i < n2; i += 7, n++) s += to(F[i] * gain); gain *= 0.5 / (s / n); }
     for (let i = 0; i < n2; i++) out[i * 4 + c] = Math.round(to(F[i] * gain) * 255);
   }

@@ -51,7 +51,7 @@ test('needles only in the woods, more at the edge than on the riding line; sand 
 test('shaded dirt in the woods has stronger crumbs near you, less on the packed line; open dirt is as it was', () => {
   const W = { vWay: { x: 1, y: 1 } }; assert.equal(spot({}).crumb, 1); assert.equal(spot({ ...W, near: 0 }).crumb, 1);
   assert.ok(spot(W).crumb > 1.5 && spot(W).crumb < 2.2); assert.ok(spot({ ...W, line: 1 }).crumb < spot(W).crumb && spot({ ...W, line: 1 }).crumb > 1);
-  assert.match(run0(trailMaterial()), /loose \* crumb \* \(e1\.g \+ e2\.g - 1\.0\)/);
+  assert.match(run0(trailMaterial()), /crumb \* \(loose \* \(e1\.g - 0\.5\) \+ deepIn \* \(e2\.g - 0\.5\)\)/);
 });
 
 test('a trail mesh knows its woods when the photo comes in, the same right across; jumps do too', () => {

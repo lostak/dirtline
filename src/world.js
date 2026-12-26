@@ -378,7 +378,7 @@ export function treeMaterial(edge = null, smooth = false) {
         #include <opaque_fragment>`);
     leafLight(sh); hazeOnce(sh, true);
   };
-  m.customProgramCacheKey = () => (edge ? 'dirtline-tree23-edge' : 'dirtline-tree23');
+  m.customProgramCacheKey = () => (edge ? 'dirtline-tree24-edge' : 'dirtline-tree24');
   return m;
 }
 
@@ -476,9 +476,9 @@ export function jumpMaterial() {
   return m;
 }
 
-// the trail's grain up close: K: how strong, PACKED: how much of it is ridden away on the line, BIG: the second look's
+// the trail's grain up close: K: how strong, PACKED: how much of its fine grain is ridden away on the line, SUNK: and of its big lumps, BIG: the second look's
 // size, STONE: gravel against the dirt's own brightness (greyer, a little paler)
-export const TRAIL_GRAIN = { K: 1.0, PACKED: 0.55, BIG: 0.43, STONE: [1.2, 1.14, 1.06] };
+export const TRAIL_GRAIN = { K: 1.0, PACKED: 0.15, SUNK: 0.8, BIG: 0.43, STONE: [1.2, 1.14, 1.06] };
 // where trail and turf meet, up close: BLADE: how far single blades reach in over the dirt (a share of the half width),
 // CRISP: over how much of it one gives way to the other near you (WIDE: farther off, where it is a blur anyway), LIP: the
 // shade under the turf's edge, LITTER: how much dead grass and needles gathers there, and its colour against the dirt's own brightness
@@ -533,8 +533,8 @@ export function trailMaterial() {
           // blotchy soil and its grain: ridden smooth on the line, loose beside it
           shade *= 0.88 + 0.24 * blotch;
           // what it is made of here: loam and needles, sand, or stones (src/treadface.js)${WAY_LAY}
-          float loose = 1.0 - ${TRAIL_GRAIN.PACKED.toFixed(2)} * line, gv = max(e1.a, e2.a * 0.7) * loose;
-          shade *= 1.0 + ${TRAIL_GRAIN.K.toFixed(2)} * loose * crumb * (e1.g + e2.g - 1.0);
+          float loose = 1.0 - ${TRAIL_GRAIN.PACKED.toFixed(2)} * line, deepIn = 1.0 - ${TRAIL_GRAIN.SUNK.toFixed(2)} * line, gv = max(e1.a * loose, e2.a * 0.7 * deepIn);
+          shade *= 1.0 + ${TRAIL_GRAIN.K.toFixed(2)} * crumb * (loose * (e1.g - 0.5) + deepIn * (e2.g - 0.5));
           float dl = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dl) * vec3(${TRAIL_GRAIN.STONE.map((v) => v.toFixed(2)).join(', ')}), gv * 0.6);${WAY_TOP}
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dl) * vec3(${TRAIL_EDGE.STRAW.map((v) => v.toFixed(2)).join(', ')}), smoothstep(0.52, 0.72, e2.r) * rim * near * (0.35 + 0.65 * turfy) * ${TRAIL_EDGE.LITTER.toFixed(2)}) * shade;

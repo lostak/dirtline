@@ -1,7 +1,7 @@
 // Ivy and creepers up the houses (src/climbers.js): on the wall, clear of its windows, hanging together from one foot, the same on every phone.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CLIMB, CLIMBERS, Climbers, climberGeometry, climberOf, holesOf, pressed } from '../src/climbers.js';
+import { CLIMB, CLIMBERS, Climbers, TRIMMED, climberGeometry, climberOf, hedgeOf, holesOf, onHedges, pressed } from '../src/climbers.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { buildingMesh, mesh } from '../src/buildings.js';
 import { PLACES, placeAt } from '../src/house-style.js';
@@ -79,6 +79,25 @@ test('drawn round the rider only, nearest first, as many as the phone can take; 
   const list = many(HILLS, 500).map((b, i) => { const x = (i % 25) * 18, z = Math.floor(i / 25) * 14; return built(HILLS, b.id, { outer: ring.map(([a, c]) => [a + x, c + z]) }); }), root = new THREE.Group(), C = new Climbers(root);
   const run = (x, z) => { for (let k = 0; k < 400; k++) C.update(list, HILLS, x, z, 0.5, 50); return C.mesh.count; }, far = (n) => { let d = 0; const a = C.mesh.instanceMatrix.array; for (let i = 0; i < n; i++) d = Math.max(d, Math.hypot(a[i * 16 + 12] - 200, a[i * 16 + 14] - 130)); return d; };
   for (const q of ['low', 'medium', 'high']) { C.setQuality(q); const n = run(200, 130); assert.ok(n > 60 && n <= CLIMBERS[q].N, `${q}: ${n}`); assert.ok(far(n) < CLIMBERS[q].R + 45); assert.equal(root.children.length, 1); }
-  C.setQuality('high'); const all = run(200, 130); setSnow(1); try { const n = run(200, 130), want = list.filter((b) => b.climb && b.climb.set); assert.ok(n > 0 && want.some((b) => !b.climb.set.ivy)); const a = C.mesh.instanceMatrix.array; for (let i = 0; i < n; i++) assert.ok(Math.hypot(a[i * 16 + 4], a[i * 16 + 5], a[i * 16 + 6]) > FALL.UPRIGHT * Math.hypot(a[i * 16], a[i * 16 + 1], a[i * 16 + 2])); } finally { setSnow(0); }
+  C.setQuality('high'); const all = run(200, 130); setSnow(1); try { const n = run(200, 130), want = list.filter((b) => C.sets.get(b) && C.sets.get(b).set); assert.ok(n > 0 && want.some((b) => !C.sets.get(b).set.ivy)); const a = C.mesh.instanceMatrix.array; for (let i = 0; i < n; i++) assert.ok(Math.hypot(a[i * 16 + 4], a[i * 16 + 5], a[i * 16 + 6]) > FALL.UPRIGHT * Math.hypot(a[i * 16], a[i * 16 + 1], a[i * 16 + 2])); } finally { setSnow(0); }
   assert.equal(run(200, 130), all); assert.equal(run(5000, 5000), 0); assert.equal(C.mesh.visible, false); C.setQuality(null); assert.equal(root.children.length, 0);
+});
+
+const HEDGE = { kind: 'hedge', H: 1.25, W: 0.7, colour: '#4c6130', runs: [[[0, 0], [2, 0], [4, 0], [6, 0]], [[10, 0], [10, 3], [12, 5]]] };
+test('a hedge\'s leaves lie on its sides and its top, facing out, the same for everybody, and stop where the hedge does', () => {
+  const ground = (x, z) => 50 + 0.1 * x, c = hedgeOf(HEDGE, 77, ground); assert.deepEqual(c, hedgeOf(HEDGE, 77, ground)); assert.ok(c.ivy, 'green all year'); let top = 0, left = 0, right = 0, low = 9;
+  for (const [x, y, z, nx, nz, size, , , ny] of c.at) {
+    assert.ok(Math.abs(Math.hypot(nx, ny, nz) - 1) < 1e-6); const h = y - ground(x, z); assert.ok(h > -0.15 && h < HEDGE.H + 0.2, `${h}`); low = Math.min(low, h); assert.ok(size > 0.3 && size < 0.8);
+    if (x > 8) continue; assert.ok(x >= 0 && x <= 6); const out = Math.abs(z); assert.ok(out < HEDGE.W / 2 + 0.12); if (ny > 0.6) top++; else { assert.ok(out > HEDGE.W * 0.3, 'on its skin, not inside'); assert.ok(Math.sign(nz) === Math.sign(z), 'looks away from its middle'); if (z > 0) left++; else right++; }
+  }
+  assert.ok(top > 8 && left > 12 && right > 12, `${[top, left, right]}`); assert.ok(low < 0.35, 'down to the ground');
+  const m = new THREE.Matrix4(), v = new THREE.Vector3(), s = pressed(c); for (let i = 0; i < s.n; i++) { v.set(0, 0, 1).transformDirection(m.fromArray(s.mat, i * 16)); const o = c.at[i]; assert.ok(v.x * o[3] + v.y * o[8] + v.z * o[4] > 0.85); }
+  assert.equal(hedgeOf(HEDGE, 77, () => null), null, 'no ground yet, no leaves'); assert.ok(hedgeOf(HEDGE, 77, (x) => (x > 5 ? 90 : 50)).at.every(([x]) => x <= 4 || x > 9), 'none where it is too steep for the hedge');
+});
+
+test('hedges get their leaves round the rider, once the house and its garden are drawn, and only when something changed', () => {
+  const root = new THREE.Group(), b = built(HILLS, 5), up = new Set(), G = { o: { up: (q) => up.has(q), ground: () => 100 }, plan: () => ({ ...HEDGE, runs: [Array.from({ length: 60 }, (_, i) => [i * 2, -9])] }) }; b.rect = {}; const C = new Climbers(root, onHedges(() => G)); C.setQuality('low');
+  const run = (x, z, n = 40) => { for (let k = 0; k < n; k++) C.update([b], HILLS, x, z, 0.5, 50); return C.mesh.count; };
+  assert.equal(run(6, -5), 0); up.add(b); const n = run(6, -5); assert.ok(n > 40 && n <= TRIMMED.LEVELS.low.N, `${n}`); const a = C.mesh.instanceMatrix.array; for (let i = 0; i < n; i++) assert.ok(Math.hypot(a[i * 16 + 12] - 6, a[i * 16 + 14] + 5) < TRIMMED.LEVELS.low.R + 8.01);
+  const v = C.mesh.instanceMatrix.version; run(6.5, -5); assert.equal(C.mesh.instanceMatrix.version, v, 'nothing to send while nothing changed'); run(30, -5); assert.ok(C.mesh.instanceMatrix.version > v);
 });
