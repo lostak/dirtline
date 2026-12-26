@@ -23,6 +23,7 @@ import { Boards, firstDeck, lookOf } from './shopfront.js';
 import { PLAN, PLANS, planFor } from './facade-plan.js';
 import { streetOf, faces as towards } from './doorway.js';
 import { roofsOf, roofOver, tell, TOLD, eaveLights, EAVE_VERTEX, EAVE_FRAGMENT } from './eaveshade.js';
+import { REVEAL, OPENING_U, REVEAL_PARS, REVEAL_GLSL, revealNormal, revealLights } from './reveal.js';
 
 export const BUILDING = {
   INSIDE: 80, APART: 0.12,   // %: a house this much inside another is the same one; m: else its walls stand this far off the other's
@@ -172,7 +173,7 @@ export function wingsOf(r) {
 }
 
 // What a chunk's mesh is made of, filled by buildingMesh. pos: [x, y, z]; and for every corner
-//   col  the coat's colour (its square root: dark ones keep their steps in a byte), and how many storeys the wall has
+//   col  the coat's colour (its square root: dark ones keep their steps in a byte), and how many storeys the wall has (and 128, where a gable is over it and no eaves)
 //   acc  the second colour (shutters, doors), and how light the frames are
 //   fac  metres along the wall from its middle, metres up from the house's floor, windows a metre, a storey's height (negative: a gable's top)
 //   sty  coat; windows upstairs, the odd ones among them, and downstairs
@@ -182,9 +183,9 @@ export const mesh = () => ({ pos: [], col: [], acc: [], fac: [], sty: [], win: [
 const TONE = new Map(), C0 = new THREE.Color();
 const tone = (hex) => { let t = TONE.get(hex); if (!t) { C0.set(hex[0] === '~' ? hex.slice(1) : hex); const l = C0.r * 0.3 + C0.g * 0.59 + C0.b * 0.11, k = hex[0] === '#' ? 1 : 0.34; t = [C0.r, C0.g, C0.b].map((v) => Math.round(Math.sqrt(Math.max(0.012, Math.min(0.75, l + (v - l) * k) * (k < 1 ? 0.8 : 1))) * 255)); TONE.set(hex, t); } return t; };   // (~: a colour from the map; "red" is no paint)
 // one flat piece: P [[x, y, z] ...] in triangles, F [along, up] for each corner; look: { colour, coat, k, floor, storeys, door, garage, n, row }
-export function piece(M, S, P, F, { colour, coat, accent = S.accent, k = 0, floor = 2.8, storeys = 0, door = 255, kind = S.door, n = 0, upper = S.upper, other = S.other, ground = S.ground, plan = PLAN.NONE }) {
+export function piece(M, S, P, F, { colour, coat, accent = S.accent, k = 0, floor = 2.8, storeys = 0, door = 255, kind = S.door, n = 0, upper = S.upper, other = S.other, ground = S.ground, plan = PLAN.NONE, open = false }) {
   const c = tone(colour), a = tone(accent), f = Math.round(S.frame * 255), over = M.roof && roofOver(M.roofs, P);
-  for (let i = 0; i < P.length; i++) { M.pos.push(P[i][0], P[i][1], P[i][2]); M.col.push(c[0], c[1], c[2], storeys); M.acc.push(a[0], a[1], a[2], f); M.fac.push(F[i][0], F[i][1], k, floor); M.sty.push(coat, upper, other, ground); M.win.push(door, kind + 16 * plan, S.seed, n); if (M.roof) tell(over, P[i], M.roof); }
+  for (let i = 0; i < P.length; i++) { M.pos.push(P[i][0], P[i][1], P[i][2]); M.col.push(c[0], c[1], c[2], storeys + (open ? 128 : 0)); M.acc.push(a[0], a[1], a[2], f); M.fac.push(F[i][0], F[i][1], k, floor); M.sty.push(coat, upper, other, ground); M.win.push(door, kind + 16 * plan, S.seed, n); if (M.roof) tell(over, P[i], M.roof); }
 }
 // does the outline r leave some of a wing's box free? (looked at a hand inside the box's edge)
 export function stepsBack(r, { c, u, v, hl, hw }) {
@@ -192,6 +193,8 @@ export function stepsBack(r, { c, u, v, hl, hw }) {
   for (let q = 0; q <= 8; q++) for (const s of [1, -1]) for (const [a, w] of [[(q / 4 - 1) * (hl - 0.3), s * (hw - 0.3)], [s * (hl - 0.3), (q / 4 - 1) * (hw - 0.3)]]) if (!inside(c[0] + u[0] * a + v[0] * w, c[1] + u[1] * a + v[1] * w)) return true;
   return false;
 }
+// does the wall from a to b stand at the end of a wing? With a gable over it there are no eaves there to shade it
+export const underGable = (wings, a, b) => wings.some(({ c, u, v, hl, hw }) => { const x = (a[0] + b[0]) / 2 - c[0], z = (a[1] + b[1]) / 2 - c[1], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return Math.abs(Math.abs(x * u[0] + z * u[1]) - hl) < 0.6 && Math.abs(x * v[0] + z * v[1]) < hw && Math.abs((b[0] - a[0]) * u[0] + (b[1] - a[1]) * u[1]) < 0.3 * L; });
 // how a wall L metres long is shared out among its windows: { n, k (of them a metre) }
 export function baysOf(L, hut = false) { const [lo, hi] = BUILDING.BAY, w = L - 2 * BUILDING.EDGE; if (w < 1.7) return { n: 0, k: 0 }; const n = hut ? 1 : Math.max(1, Math.round(w / 3.1)); return { n, k: 1 / Math.max(lo, Math.min(hi, w / n)) }; }
 
@@ -220,7 +223,7 @@ export function buildingMesh(b, base, M, place = placeAt(50, -120), low = null) 
   b.shopRows = null;   // [wall: so many storeys of it have no windows of the house's own]
   for (let i = 0; i < n; i++) {
     const [ax, az] = r[i], [bx, bz] = r[(i + 1) % n], L = len[i], hl = L / 2; if (L < 0.01) continue; const w = baysOf(L, S.hut), at = i === front && w.n ? Math.floor((S.seed / 251) * w.n) : 255;
-    const look = { k: w.k, n: w.n, floor: S.floor, storeys: S.storeys, door: at, plan: b.plans[i] }, tops = ends(ax, az, bx, bz), wall = (y0, y1, o) => { const [p, q] = tops.map((y) => Math.min(y, y1 ?? y)); piece(M, S, [[ax, base + y0, az], [bx, base + y0, bz], [bx, base + q, bz], [ax, base + y0, az], [bx, base + q, bz], [ax, base + p, az]], [[-hl, y0], [hl, y0], [hl, q], [-hl, y0], [hl, q], [-hl, p]], { ...look, ...o }); };
+    const look = { k: w.k, n: w.n, floor: S.floor, storeys: S.storeys, door: at, plan: b.plans[i], open: kind === 'gable' && underGable(wings, r[i], r[(i + 1) % n]) }, tops = ends(ax, az, bx, bz), wall = (y0, y1, o) => { const [p, q] = tops.map((y) => Math.min(y, y1 ?? y)); piece(M, S, [[ax, base + y0, az], [bx, base + y0, bz], [bx, base + q, bz], [ax, base + y0, az], [bx, base + q, bz], [ax, base + p, az]], [[-hl, y0], [hl, y0], [hl, q], [-hl, y0], [hl, q], [-hl, p]], { ...look, ...o }); };
     const skin = { colour: S.colour, coat: S.coat }, foot = S.base ? { colour: S.base[1], coat: S.base[0] } : skin;
     if (b.trades && w.n && b.trades.some((t) => t.i === i && t.kind !== 'inn')) {
       // a wall with shops: each has its own windows, a door and its sign's colour, as high as the street is before it
@@ -332,13 +335,13 @@ vec3 mirrored(vec3 r, float along, float up) {
 export function facadeMaterial() {
   const m = new THREE.MeshLambertMaterial({ side: THREE.FrontSide, shadowSide: THREE.BackSide });
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.uLit = windowLight; sh.uniforms.softOn = softOn; sh.uniforms.coatMap = FACADE_U.coats; sh.uniforms.bayMap = FACADE_U.bays; sh.uniforms.uMoss = MOSS_U;
+    sh.uniforms.uLit = windowLight; sh.uniforms.softOn = softOn; sh.uniforms.coatMap = FACADE_U.coats; sh.uniforms.bayMap = FACADE_U.bays; sh.uniforms.uMoss = MOSS_U; sh.uniforms.OPENING = OPENING_U;
     const V = (way) => `${way} vec4 vFac; flat ${way} vec4 vCol, vAcc, vSty, vWin;`;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>\nattribute vec4 fac, col, acc, sty, win;\n${V('out')}\n${EAVE_VERTEX[0]}`)
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFac = fac; vCol = vec4(col.rgb * col.rgb, col.a * 255.0); vAcc = vec4(acc.rgb * acc.rgb, acc.a); vSty = sty; vWin = win; ' + EAVE_VERTEX[1]);
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFac = fac; vCol = vec4(col.rgb * col.rgb, mod(col.a * 255.0 + 0.5, 128.0) - 0.5); vAcc = vec4(acc.rgb * acc.rgb, acc.a + (col.a > 0.5 ? 2.0 : 0.0)); vSty = sty; vWin = win; ' + EAVE_VERTEX[1]);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\n${V('in')}\nuniform float uLit; uniform mediump sampler2DArray coatMap, bayMap; ${WINDOW_GLSL} vec3 halo = vec3(0.0); float bGlass = 0.0, lamp = 0.0; vec2 bOdd = vec2(0.0); vec3 bLamp = vec3(1.0);\n${AGE_PARS}`).replace(AFTER_PARS, AFTER_PARS + MIRROR_GLSL + EAVE_FRAGMENT).replace('#include <lights_fragment_begin>', eaveLights(THREE.ShaderChunk.lights_fragment_begin))
+      .replace('#include <common>', `#include <common>\n${V('in')}\nuniform float uLit; uniform mediump sampler2DArray coatMap, bayMap; ${WINDOW_GLSL} vec3 halo = vec3(0.0); float bGlass = 0.0, lamp = 0.0; vec2 bOdd = vec2(0.0); vec3 bLamp = vec3(1.0);\n${AGE_PARS}`).replace(AFTER_PARS, AFTER_PARS + MIRROR_GLSL + EAVE_FRAGMENT + REVEAL_PARS).replace('#include <normal_fragment_begin>', revealNormal('#include <normal_fragment_begin>')).replace('#include <lights_fragment_begin>', revealLights(eaveLights(THREE.ShaderChunk.lights_fragment_begin)))
       .replace('#include <color_fragment>', `#include <color_fragment>
       vec2 coat = texture(coatMap, vec3(vFac.xy * ${(1 / COAT.M).toFixed(3)}, vSty.x)).rg;
       vec3 wall = mix(vCol.rgb, vSty.x > ${COAT.FLOWERS - 0.5} ? mix(vAcc.rgb, vCol.rgb, wetP.w) : vec3(0.34, 0.32, 0.28) * (0.4 + dot(vCol.rgb, vec3(0.7))), coat.g) * coat.r * 2.0;   // (no blossom under snow)
@@ -359,16 +362,20 @@ export function facadeMaterial() {
         #define M251(v) floor(mod((v) + 0.5, 251.0))
         float h1 = M251(vWin.z + cell.x * 37.0 + cell.y * 101.0 + 2510.0), h2 = M251(h1 * h1 + cell.x * 11.0 + cell.y * 5.0 + 527.0), rnd = (h2 + 0.5) / 251.0, odd = (M251(h2 * h2 + h1 * 29.0) + 0.5) / 251.0;
         float down = 1.0 - step(0.5, cell.y), door = down * (1.0 - step(0.5, abs(cell.x - vWin.x))), kind = role == ${PLAN.STAIR}.0 ? ${BAY.SMALL}.0 : role == ${PLAN.FRENCH}.0 ? ${BAY.FRENCH}.0 : down > 0.5 ? vSty.w : role == ${PLAN.OTHER}.0 ? vSty.z : vSty.y; kind = mix(kind, mod(vWin.y, 16.0), door);
-        kind = min(kind, ${BAY.SHOP}.0); vec4 b = texture(bayMap, vec3(q, floor(kind + 0.5)));
+        kind = min(kind, ${BAY.SHOP}.0); float far = length(vViewPosition); vec3 N, T3, Y = viewMatrix[1].xyz, d = vec3(0.0);
+        #define LOOK if (d.z == 0.0) { vec3 look = -vViewPosition / far; N = normalize(vNormal); T3 = cross(Y, N); d = vec3(dot(look, T3), dot(look, Y), max(-dot(look, N), 0.02)); }${REVEAL_GLSL}
+        vec4 b = texture(bayMap, vec3(at2, floor(kind + 0.5)));
         // every picture ends in plain wall; beside a stairwell, whose windows sit half a storey up, the height jumps and with it the size of picture the phone picks: a pale hair. So the last dot is plain by rule
         if (abs(q.x - cell.x - 0.5) > 0.5 - min(abs(qx.x) + abs(qy.x), 0.1)) b = vec4(0.5, 0.0, 0.0, 0.0);
         if (q.y - cell.y > 1.0 - clamp(fwidth(q.y), 0.006, 0.3)) b = vec4(0.5, 0.0, 0.0, 0.0);   // (no sill of the next one up: the picture repeats)
         float in1 = step(0.0, q.x) * step(q.x, vWin.w) * step(0.0, q.y) * step(q.y, vCol.a) * (role == ${PLAN.BLANK}.0 && door < 0.5 ? 0.0 : 1.0); b = mix(vec4(0.5, 0.0, 0.0, 0.0), b, in1);
-        vec3 frame = mix(vec3(0.055, 0.035, 0.022), vec3(0.78, 0.76, 0.71), vAcc.a), pane = vec3(0.1, 0.115, 0.13); bGlass = b.g * b.a; bOdd = vec2(rnd, odd) - 0.5;
-        float far = length(vViewPosition), lit = 0.0, shop = in1 * step(${BAY.ENTRY - 0.5}, kind);
+        // the side of the opening: of what the wall is of, or of the frame's boards in a wall of wood
+        if (in1 < 0.5) { k3 = 0.0; inTurn = 0.0; inSun = 1.0; } else { vec4 side = vec4(0.5, 0.0, 0.0, vSty.x < ${COAT.PLASTER + 0.5} || abs(vSty.x - ${COAT.STONE}.0) < 0.5 || abs(vSty.x - ${COAT.BRICK}.0) < 0.5 ? 0.0 : 1.0); b = mix(b, side, max(k3, rim)); }
+        vec3 frame = mix(vec3(0.055, 0.035, 0.022), vec3(0.78, 0.76, 0.71), mod(vAcc.a, 1.99)), pane = vec3(0.1, 0.115, 0.13); bGlass = b.g * b.a; bOdd = vec2(rnd, odd) - 0.5;
+        float lit = 0.0, shop = in1 * step(${BAY.ENTRY - 0.5}, kind);
         if (bGlass > 0.02 && far < ${ROOM.FAR.toFixed(1)}) {
           // a room behind the glass: which of its walls the look through this dot of the pane ends on
-          vec3 N = normalize(vNormal), Y = viewMatrix[1].xyz, look = -vViewPosition / far, d = vec3(dot(look, cross(Y, N)), dot(look, Y), max(-dot(look, N), 0.02)), size = vec3(1.0 / vFac.z, fh, ${ROOM.DEEP.toFixed(1)} + odd), at = vec3((q - cell) * size.xy, 0.0);
+          LOOK vec3 size = vec3(1.0 / vFac.z, fh, ${ROOM.DEEP.toFixed(1)} + odd), at = vec3((at2 - cell) * size.xy, 0.0);
           vec3 t3 = (step(0.0, d) * size - at) / (d + vec3(equal(d, vec3(0.0))) * 1e-4); float t = min(t3.x, min(t3.y, t3.z)); vec3 h = (at + d * t) / size;
           vec3 paper = mix(vec3(0.2, 0.19, 0.17), mix(vec3(0.2, 0.15, 0.11), vec3(0.12, 0.16, 0.17), rnd), odd), room = t == t3.y ? (d.y > 0.0 ? vec3(0.23) : vec3(0.1, 0.065, 0.04)) : paper;
           // on the wall at the back a picture or a doorway, and something standing along the walls
@@ -380,7 +387,7 @@ export function facadeMaterial() {
             // a shop: its wares stand a little way behind the glass (not behind the door), and again along the back wall; each window begins elsewhere in
             // the picture, every other one is turned round, and clothes and such in other colours
             float ware = floor(vSty.w - ${BAY.SHOP - 0.5}), way = mod(cell.x + vWin.z + 0.5, 2.0) > 1.0 ? -1.0 : 1.0, dye = ware == ${WARE.WEAR}.0 || ware == ${WARE.GIFTS}.0 ? floor(rnd * 3.0) : 0.0;
-            vec2 p = q - cell + d.xy / d.z * ${GOODS.IN} / size.xy; vec4 front = textureGrad(bayMap, vec3(way * p.x + odd, clamp(p.y, 0.004, 0.99), ware + ${WARES}.0), qx * way, qy); front.a *= step(0.0, p.y) * step(p.y, 1.0) * (kind < ${BAY.SHOP - 0.5} && q.x - cell.x > 0.62 ? 0.0 : 1.0);
+            vec2 p = at2 - cell + d.xy / d.z * ${GOODS.IN} / size.xy; vec4 front = textureGrad(bayMap, vec3(way * p.x + odd, clamp(p.y, 0.004, 0.99), ware + ${WARES}.0), qx * way, qy); front.a *= step(0.0, p.y) * step(p.y, 1.0) * (kind < ${BAY.SHOP - 0.5} && at2.x - cell.x > 0.62 ? 0.0 : 1.0);
             room = t == t3.y ? (d.y > 0.0 ? vec3(0.5, 0.47, 0.42) : vec3(0.2, 0.14, 0.09)) : mix(vec3(0.42, 0.37, 0.3), vec3(0.36, 0.38, 0.37), odd);
             if (t == t3.z) { vec4 back = textureGrad(bayMap, vec3(0.37 - way * h.x, h.y, ware + ${WARES}.0), qx * way, qy); room = mix(room, back.rgb * back.rgb * ${GOODS.BACK}, back.a); }
             front.rgb *= front.rgb; if (dye > 1.5) front.rgb = front.gbr; else if (dye > 0.5) front.rgb = front.brg;
@@ -388,13 +395,14 @@ export function facadeMaterial() {
           }
         }
         vec3 part = mix(mix(frame, vAcc.rgb, b.b), pane, b.g);
-        wall = mix(wall, part, b.a) * b.r * 2.0; bLamp = mix(vec3(1.0), min(part * vec3(3.1, 3.7, 5.0) * (1.0 - 0.74 * shop), 0.85), lit * smoothstep(0.05, 0.3, b.g));   // (a lamp lights the things in the room, each in its own colour)
+        wall = mix(wall, part, b.a) * b.r * 2.0 * (1.0 - (1.0 - inDim) * in1); bLamp = mix(vec3(1.0), min(part * vec3(3.1, 3.7, 5.0) * (1.0 - 0.74 * shop), 0.85), lit * smoothstep(0.05, 0.3, b.g));   // (a lamp lights the things in the room, each in its own colour)
         rnd *= 1.0 - 0.6 * shop;   // shops leave theirs on
         lamp = (1.0 - step(${LIT.toFixed(2)} * uLit, rnd)) * (0.55 + 0.45 * odd) * bGlass * (0.35 + 1.6 * b.r) + 0.05 * shop * bGlass;   // evenings: some rooms have their lights on (none at all by day)
+        if (inTurn > 0.0 || inDim < 1.0) halo += vec3(1.0, 0.6, 0.27) * ((1.0 - step(${LIT.toFixed(2)} * uLit, rnd)) * ${REVEAL.LAMP} * uLit * (0.55 + 0.45 * odd) * k3 * (1.0 - shop));   // (it lies on the sides of the window)
         // on Low its light spreads over the wall round it here (the others have the frame's own bloom)
-        if (softOn > 0.5 && in1 > 0.5 && shop < 0.5 && rnd <= ${LIT.toFixed(2)} * uLit) halo = vec3(1.0, 0.6, 0.27) * (paneGlow(bayMap, q, floor(kind + 0.5)) * uLit * (0.55 + 0.45 * odd));
+        if (softOn > 0.5 && in1 > 0.5 && shop < 0.5 && rnd <= ${LIT.toFixed(2)} * uLit) halo += vec3(1.0, 0.6, 0.27) * (paneGlow(bayMap, q, floor(kind + 0.5)) * uLit * (0.55 + 0.45 * odd));
         // shade under the eaves, and the damp and dirt at a wall's foot
-        if (vFac.w > 0.0) wall *= (1.0 - 0.42 * exp(-max(vCol.a * fh - vFac.y, 0.0) * 1.7)) * mix(0.68, 1.0, smoothstep(-0.3, 0.8, vFac.y));
+        if (vFac.w > 0.0) wall *= (1.0 - (vAcc.a > 1.5 ? 0.0 : 0.42) * exp(-max(vCol.a * fh - vFac.y, 0.0) * 1.7)) * mix(0.68, 1.0, smoothstep(-0.3, 0.8, vFac.y));
       }
       diffuseColor.rgb = wall;`)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1.0, 0.56, 0.22) * lamp * 0.95 * bLamp + halo;')
@@ -413,7 +421,7 @@ export function facadeMaterial() {
       }
       #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'dl-facade-15';
+  m.customProgramCacheKey = () => 'dl-facade-16';
   return wettenAs(m, 'roof');   // rain: darker walls, roofs shine
 }
 // M as a geometry: small numbers in bytes, and a wall's or a roof's two triangles share the two corners they have in common. (A village

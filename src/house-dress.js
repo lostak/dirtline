@@ -144,7 +144,7 @@ export function dress(b, M, piece, N = M, rails = fences()) {
 export class HouseDress {
   // make(M): a geometry of it; piece: how a flat piece is added; mat: the houses' material
   constructor(root, mat, { make, piece, mesh }) { Object.assign(this, { root, mat, make, piece, mesh }); this.cells = new Map(); this.bars = railingMaterial(); this.R = DRESS.R.low; this.N = DRESS.NEAR.low; this.made = 0; }   // made: squares built so far
-  // extra(b, M, piece): what else stands with a house (src/gardens.js)
+  // extra(b, M, piece, N): what else stands with a house (src/gardens.js)
   setQuality(name) { this.R = DRESS.R[name] || DRESS.R.low; this.N = DRESS.NEAR[name] || DRESS.NEAR.low; }
   set(list) { this.clear(); for (const b of list) { const k = Math.floor(b.outer[0][0] / DRESS.CELL) + ',' + Math.floor(b.outer[0][1] / DRESS.CELL); let c = this.cells.get(k); if (!c) this.cells.set(k, (c = { k, bs: [], mesh: null, fine: null, rails: null, work: null, stale: true, x: (Math.floor(b.outer[0][0] / DRESS.CELL) + 0.5) * DRESS.CELL, z: (Math.floor(b.outer[0][1] / DRESS.CELL) + 0.5) * DRESS.CELL })); b.cell = c; c.bs.push(b); } }
   // does it have its eaves and the rest up?
@@ -157,7 +157,7 @@ export class HouseDress {
     for (const c of this.cells.values()) { const d = Math.hypot(c.x - x, c.z - z); if (c.fine) c.fine.visible = d < this.N; if (c.rails) c.rails.visible = d < this.N * RAILING.SEEN; if (c.mesh && d > this.R * DRESS.KEEP) { this.drop(c); c.stale = true; } if (c.stale && d < this.R && d < near && c.bs.some((b) => b.style)) { near = d; next = c; } }
     if (!next) return false; if (near < DRESS.CLOSE) budget *= 2;   // (what you ride past comes first)
     const w = next.work ||= { i: 0, M: this.mesh(), N: this.mesh(), G: fences() };
-    while (w.i < next.bs.length) { const b = next.bs[w.i++]; if (b.style && b.base !== undefined) { dress(b, w.M, this.piece, w.N, w.G); if (this.extra) this.extra(b, w.M, this.piece); } if (performance.now() - t0 > budget) return true; }
+    while (w.i < next.bs.length) { const b = next.bs[w.i++]; if (b.style && b.base !== undefined) { dress(b, w.M, this.piece, w.N, w.G); if (this.extra) this.extra(b, w.M, this.piece, w.N); } if (performance.now() - t0 > budget) return true; }
     this.drop(next); next.work = null; next.stale = false; this.made++; if (w.M.pos.length) { const m = next.mesh = new THREE.Mesh(this.make(w.M), this.mat); m.name = 'housedress'; m.receiveShadow = true; this.root.add(m); }
     if (w.N.pos.length) { const m = next.fine = new THREE.Mesh(this.make(w.N), this.mat); m.name = 'housetrim'; m.receiveShadow = true; m.visible = near < this.N; this.root.add(m); }
     if (w.G.ix.length) { const m = next.rails = new THREE.Mesh(railingGeometry(w.G), this.bars); m.name = 'railings'; m.receiveShadow = true; m.visible = near < this.N * RAILING.SEEN; this.root.add(m); }

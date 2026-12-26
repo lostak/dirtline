@@ -320,7 +320,9 @@ export function treeMaterial(edge = null, smooth = false) {
     if (edge) { sh.uniforms.uEdge = edge; sh.uniforms.uCenter = edge.center; }
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWind;' + STANDS_GLSL + SEE_GLSL + FOLD_GLSL + HABIT_GLSL + (edge ? '\nuniform vec2 uEdge;\nuniform vec2 uCenter;' : ''))
       .replace('void main() {', 'void main() {' + STANDS_READ)
+      .replace('vFol = aFol;', 'vFol = aFol; if (heartBark > 0.0) vFol.z = -heartBark;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
+        float heartBark = 0.0;
         #ifdef USE_INSTANCING
           float ph = instanceMatrix[3].x * 0.21 + instanceMatrix[3].z * 0.17;
           if (stands.x < 0.5) transformed = habit(transformed, instanceMatrix[3].xz, step(${FOL.NEEDLE[3].toFixed(2)}, aFol.y) * step(0.5, aFol.z));   // (src/stature.js: no two alike)
@@ -332,7 +334,11 @@ export function treeMaterial(edge = null, smooth = false) {
           // leaves between the camera and the rider fold back to the trunk; the dark heart of a spruce does too, but stays as
           // thick as the trunk, which ends inside it
           vec2 footV = instanceMatrix[3].xz - cameraPosition.xz;
-          if (aFol.z > -0.5 && dot(footV, footV) < foldReach2()) transformed.xz *= 1.0 - folded((instanceMatrix * vec4(transformed, 1.0)).xyz - cameraPosition, aFol.z < 0.5 || aFol.y < ${FOL.NEEDLE[3].toFixed(2)}) * (aFol.z < 0.5 ? ${FOLD.HEART.toFixed(2)} : 1.0);
+          if (aFol.z > -0.5 && dot(footV, footV) < foldReach2()) {
+            float back = folded((instanceMatrix * vec4(transformed, 1.0)).xyz - cameraPosition, aFol.z < 0.5 || aFol.y < ${FOL.NEEDLE[3].toFixed(2)});
+            if (aFol.z < 0.5 && aFol.y > 0.0) { back = smoothstep(0.0, ${FOLD.BARE.toFixed(2)}, back); heartBark = back; vColor.rgb *= mix(vec3(1.0), vec3(${FOLD.BARK.map((v) => v.toFixed(3)).join(', ')}), back); }
+            transformed.xz *= 1.0 - back * (aFol.z < 0.5 ? ${FOLD.HEART.toFixed(2)} : 1.0);
+          }
         #endif`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n        vec3 tTrans = vec3(0.0), tThru = vec3(0.0);\n        float tPow5(float v) { float w = v * v; return w * w * v; }   // (TREE_GLOW.POW)')
       .replace('#include <lights_fragment_begin>', () => glowLights(THREE.ShaderChunk.lights_fragment_begin))
@@ -346,7 +352,7 @@ export function treeMaterial(edge = null, smooth = false) {
         #include <opaque_fragment>`);
     leafLight(sh); hazeOnce(sh, true);
   };
-  m.customProgramCacheKey = () => (edge ? 'dirtline-tree24-edge' : 'dirtline-tree24');
+  m.customProgramCacheKey = () => (edge ? 'dirtline-tree25-edge' : 'dirtline-tree25');
   return m;
 }
 
@@ -603,7 +609,7 @@ export class World {
     Object.assign(this.gardens.o, { door: doorOf, way: (x, z) => { if (Math.hypot(x, z) < 6 || this.roads.index.at(x, z, 0.05) || this.buildings.inside(x, z) || this.nearLift(x, z, 2) || this.tableNear(x, z, 0.4) || this.water.wet(x, z) || this.water.creeks.near(x, z, 0.4)) return false; const n = this.index.nearest(x, z, 6, (t) => t.kind !== 'run'); return !(n && n.dist < n.trail.width / 2 + 0.8); } });
     this.buildings.roads = () => { const I = this.roads.index; return I && ((x, z, r) => I.near(x, z, r)); };
     this.gardens.o.snow = () => WET[3] > 0.5; this.gardens.o.up = (b) => this.buildings.dress.has(b);
-    this.buildings.dress.extra = (b, M, piece) => this.gardens.build(b, M, piece);
+    this.buildings.dress.extra = (b, M, piece, N) => this.gardens.build(b, M, piece, N);
     this.eaves = new Eaves(this.root, (b) => this.buildings.dress.has(b));   // snow, icicles, lights and smoke on the houses, in winter
     this.bases = new Bases(this.root, {
       step: (x, z) => this.pave.at(x, z), ground: (x, z) => (this.terrain.has(x, z) ? this.terrain.ground(x, z) : null), far: (x, z) => this.shadeHeight(x, z), yard: (id, roads) => { this.roads.yard(id, roads); this.waterEpoch = -1; const f = this.focus, [px, pz] = roads[0].pts[0]; if (f && Math.hypot(px - f.x, pz - f.z) < 160 && this.onWater) this.onWater(); },

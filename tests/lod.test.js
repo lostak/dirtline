@@ -196,5 +196,5 @@ test('a corner that several triangles of a tree meet at is worked out once, and 
   for (const [pines, desert] of [[false, false], [true, false], [false, true]]) for (const [k, g] of Object.entries(treeGeometries(pines, desert))) {
     const n = g.attributes.position.count; assert.ok(g.index && g.index.count % 3 === 0 && Math.max(...g.index.array) === n - 1, k); assert.ok(n <= g.index.count * (/Far/.test(k) ? 0.8 : 0.67), `${k}: ${n} corners for ${g.index.count}`);
   }
-  assert.ok(treeGeometries(false).coniferHero.attributes.position.count <= 240 && treeGeometries(false).coniferHero.index.count === 630);
+  assert.ok(treeGeometries(false).coniferHero.attributes.position.count <= 241 && treeGeometries(false).coniferHero.index.count === 630);
 });

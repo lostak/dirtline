@@ -389,7 +389,7 @@ export function headParts() {
   // rolled edge at the bottom, turned in to the neck
   { const rs = [0, 1, 2].map((k) => ring(NA, (q, i) => { const p = surf(az(i), E0); return dark.vert(V(p.x * (1 - 0.12 * k), p.y - [0, 0.007, 0][k], p.z * (1 - 0.12 * k)), DARK, W); })); dark.tube(rs, false, false); }
   // neck (a dark collar of the base layer)
-  dark.tube([[0.0, 0.062, 0], [-0.09, 0.06, 0.012], [-0.14, 0.064, 0.035], [-0.2, 0.072, 0.06]].map(([y, r, z]) => ring(12, (q) => dark.vert(V(Math.cos(q) * r, y, z - Math.sin(q) * r), y > -0.02 ? DARK : SKIN, W))).reverse());
+  dark.tube([[0.0, 0.062, 0], [-0.09, 0.06, 0.012], [-0.14, 0.059, 0.026], [-0.185, 0.05, 0.03]].map(([y, r, z]) => ring(12, (q) => dark.vert(V(Math.cos(q) * r, y, z - Math.sin(q) * r), y > -0.02 ? DARK : SKIN, W))).reverse());
   // goggle frame and lens in the opening; strap round the back of the shell
   const patch = (skin, a0, a1, e0, e1, out, col, na, ne, bulge = 0) => { const id = []; for (let y = 0; y <= ne; y++) { id.push([]); for (let x = 0; x <= na; x++) { const a = a0 + (a1 - a0) * x / na, k = (2 * y / ne - 1), e = (e0 + e1) / 2 + (e1 - e0) / 2 * k; id[y].push(skin.vert(surf(a, e, out + bulge * (1 - k * k) * (1 - (2 * x / na - 1) ** 6)), col, W)); } }
     for (let y = 0; y < ne; y++) for (let x = 0; x < na; x++) skin.f.push(id[y][x], id[y + 1][x], id[y][x + 1], id[y][x + 1], id[y + 1][x], id[y + 1][x + 1]); };
