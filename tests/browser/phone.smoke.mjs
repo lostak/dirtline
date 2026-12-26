@@ -367,6 +367,14 @@ try {
       return out;
     });
     checks++; for (const c of clash) gap(view, 'layout', c);
+    // what you just earned says so beside the clock, the map and the banners, not over them
+    const earned = await page.evaluate(() => {
+      const $ = (i) => document.getElementById(i), A = $('achToast'), R = $('runBox'), G = $('groupBanner'), was = [A.innerHTML, A.className, A.style.transition, R.className, G.className, G.innerHTML];
+      A.style.transition = 'none'; A.innerHTML = '<div class="medal">★</div><div><small>Achievement</small><b>Every one of them</b><em>Land every trick in the book in one ride · Unlocked helmet: Ember</em></div><i></i>'; A.classList.add('on'); R.classList.remove('hide'); G.classList.remove('hide'); if (!G.textContent.trim()) G.innerHTML = '<b>Group run</b> in 5 s';
+      const out = ['runBox', 'mini', 'hudTL', 'hudTR', 'speedo', 'groupBanner', 'stick', 'bHop', 'bBrake', 'bTuck', 'bTrick'].filter((i) => window.__shown($(i)) && window.__overlap(A, $(i))).map((i) => `lies over #${i}`), r = A.getBoundingClientRect(); if (r.left < 0 || r.right > innerWidth) out.push(`off screen ${Math.round(r.left)} to ${Math.round(r.right)}`);
+      [A.innerHTML, A.className, A.style.transition, R.className, G.className, G.innerHTML] = was; return out;
+    });
+    ok(!earned.length, view, '#achToast', earned.join('; '));
     for (const sel of new Set(Object.values(TOUCH_FOR))) {
       if (sel === '#promptGo') continue;   // shows at a lift: checked below
       // the chat button is there while somebody is near. Shown in the same breath as it is looked at: the game hides it again when the connection's state changes

@@ -156,8 +156,8 @@ test('wet trails: mud instead of dust, deeper and longer-lasting tyre ruts, the 
   };
   assert.ok(mean(MUD) < mean(DUST) - 0.15, `mud ${mean(MUD)} vs dust ${mean(DUST)}`);
   const tr = new Tracks(new THREE.Scene(), 10);
-  const dry = [tr.base, tr.fade]; tr.setWet(1);
-  assert.ok(tr.base > dry[0] && tr.fade > dry[1] * 2); tr.setWet(0); assert.deepEqual([tr.base, tr.fade], dry);
+  const now = () => tr.U.uAge.value.toArray().slice(1), dry = now(); tr.setWet(1);
+  assert.ok(now()[0] > dry[0] && now()[1] > dry[1] * 2); tr.setWet(0); assert.deepEqual(now(), dry);
   const { rainGain } = await import('../src/sound.js');
   assert.equal(rainGain(0), 0); assert.ok(rainGain(1) > 0.05 && rainGain(1) < 0.2); assert.equal(rainGain(3), rainGain(1));
   assert.ok((await src('sound.js')).includes("'hub', 'rain',"), 'the rain loop is on the lease like every loop');
