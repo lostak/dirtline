@@ -2,10 +2,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { TRIM, oddOne, sillsOf, onSlopes, dormered } from '../src/house-trim.js';
+import { TRIM, oddOne, sillsOf, onSlopes, dormered, beam, gables } from '../src/house-trim.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { buildingMesh, facadeGeometry, mesh, piece } from '../src/buildings.js';
-import { dress, chimneyAt } from '../src/house-dress.js';
+import { dress, chimneyAt, DRESS } from '../src/house-dress.js';
 import { PLACES, placeAt, houseStyle } from '../src/house-style.js';
 import { COAT, BAY, paintBays } from '../src/facade-paint.js';
 import { PLAN, bayOf } from '../src/facade-plan.js';
@@ -85,7 +85,7 @@ test('panels lie on the sunny slope and windows on the roof: inside its edges, c
 
 test('each country has its share of them; a whole chalet\'s things stay cheap', () => {
   for (const p of PLACES) { const n = { flowers: 0, solar: 0, rooflight: 0 }; for (let i = 0; i < 4000; i++) { const s = houseStyle(p, i * 4099 + 17, 120, 5.7); for (const k in n) n[k] += s[k] / 4000; } for (const k in n) assert.ok(Math.abs(n[k] - (p[k] || 0)) < 0.03, `${p.name} ${k} ${n[k].toFixed(2)}`); }
-  let most = 0, all = 0, n = 0; for (const b of many(ALPS, 120)) { const M = mesh(); dress(b, M, piece); most = Math.max(most, M.pos.length / 9); all += M.pos.length / 9; n++; } assert.ok(most < 1750 && all / n < 820, `${most} at most, ${(all / n).toFixed(0)} triangles a house`);
+  let most = 0, all = 0, n = 0; for (const b of many(ALPS, 120)) { const M = mesh(); dress(b, M, piece); most = Math.max(most, M.pos.length / 9); all += M.pos.length / 9; n++; } assert.ok(most < 1900 && all / n < 930, `${most} at most, ${(all / n).toFixed(0)} triangles a house`);
   assert.ok(TRIM.BOX.CLEAR > 0.3);
 });
 
@@ -108,4 +108,21 @@ test('the blossoms have a colour of their own, not the shutters\'', () => {
   for (const b of many(ALPS, 40)) { if (!b.style.flowers) continue; const M = mesh(); dress(b, M, piece); const g = facadeGeometry(M), A = g.attributes.acc, S = g.attributes.sty;
     for (let i = 0; i < A.count; i++) { if (S.getX(i) !== COAT.FLOWERS) continue; const c = [0, 1, 2].map((k) => (A.normalized ? Math.round(A.getComponent(i, k) * 255) : A.getComponent(i, k))); assert.ok(own.some((o) => o.every((v, k) => Math.abs(v - c[k]) < 3)), `${c}`); seen++; } }
   assert.ok(seen > 500, `${seen}`);
+});
+
+test('a beam is a closed box that faces out, as thick as it should be', () => {
+  for (const [A, B, side] of [[[0, 0, 0], [3, 0, 0], [0, 0, 1]], [[1, 2, 3], [1, 4, 5], [1, 0, 0]], [[0, 5, 0], [0, 6, 0], [1, 0, 0]]]) {
+    const T = []; beam(A, B, side, 0.1, 0.3, {}, (way, a, b, c, d) => { const n = [0, 1, 2].map((i) => { const e = b.map((v, k) => v - a[k]), f = c.map((v, k) => v - a[k]); return e[(i + 1) % 3] * f[(i + 2) % 3] - e[(i + 2) % 3] * f[(i + 1) % 3]; }); T.push(n.reduce((s, v, k) => s + v * way[k], 0) < 0 ? [b, a, d, c] : [a, b, c, d]); });
+    let vol = 0; for (const [a, b, c, d] of T) for (const [p, q, r] of [[a, b, c], [a, c, d]]) vol += (p[0] * (q[1] * r[2] - q[2] * r[1]) - p[1] * (q[0] * r[2] - q[2] * r[0]) + p[2] * (q[0] * r[1] - q[1] * r[0])) / 6;
+    const L = Math.hypot(...B.map((v, k) => v - A[k])); assert.equal(T.length, 6); assert.ok(Math.abs(vol - L * 0.2 * 0.3) < 1e-9, `${vol}`);
+  }
+});
+
+test('what carries a wide roof stays under it and out of the house, and reaches no further than its edge', () => {
+  let some = 0, truss = 0; const all = many(ALPS, 160); for (const b of all) {
+    const P = []; gables(b, { facing: (way, ...q) => P.push(...q.slice(0, 4)) }, DRESS.THICK); if (b.roof !== 'gable' || b.style.hut) { assert.equal(P.length, 0); continue; } if (P.length) some++;
+    const g = b.wings[0], S = b.style, HL = g.hl + S.eave * 0.8; if (P.length > 200) truss++;
+    for (const [x, y, z] of P) { const a = Math.abs((x - g.c[0]) * g.u[0] + (z - g.c[1]) * g.u[1]), w = Math.abs((x - g.c[0]) * g.v[0] + (z - g.c[1]) * g.v[1]); assert.ok(a > g.hl - 0.11 && a < HL + 0.001, `${b.id}: ${a - g.hl} out`); assert.ok(y < g.ridge - DRESS.THICK - w * S.pitch + 0.06 && y > b.top - 0.6, `${b.id}: ${y - (g.ridge - DRESS.THICK - w * S.pitch)} over the boards`); }
+  }
+  assert.ok(some > all.length * 0.7, `${some}`); for (const b of many(EAST, 40)) { const P = []; gables(b, { facing: (way, ...q) => P.push(...q.slice(0, 4)) }, DRESS.THICK); assert.ok(P.length <= (b.style.peak ? 32 : 0), 'narrow eaves need none'); }
 });

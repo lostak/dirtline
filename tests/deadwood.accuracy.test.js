@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as THREE from '../vendor/three.module.min.js';
 import '../src/terrainshade.js';
-import { LOG, logGeometry, runAt, bed, ageAt, logMaterial } from '../src/deadwood.js';
+import { LOG, logGeometry, runAt, bed, ageAt, logMaterial, logLook, sheetOf } from '../src/deadwood.js';
+import { BARKS } from '../src/bark-paint.js';
+import { barkOf, KINDS, BARK_U } from '../src/foliage.js';
 import { mossAt, MOSS } from '../src/kin.js';
 import { GSHADE, GroundShade, logTilt } from '../src/groundshade.js';
 import { LIGHTS } from '../src/scene.js';
@@ -66,4 +68,16 @@ test('every log and boulder in the woods throws a shadow: a log\'s as long as it
   G.update(0, 0, sun, 1, flat, null, none, none, null, { lying: lying.slice(0, 1), turn: 2 }); assert.equal(g.instanceCount, 1);
   const vs = { vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader, uniforms: {} }; G.mesh.material.onBeforeCompile(vs);
   assert.ok(vs.vertexShader.includes('floor(code) * 0.05') && vs.vertexShader.includes('tilt.w < 0.0') && vs.fragmentShader.includes('abs(vSpot.y) + vSpot.w')); assert.ok(GSHADE.low.R >= 55);
+});
+
+test('a log wears the bark of the tree it was, and says which in front of its red, where the shader takes it off again', () => {
+  const want = { spruce: BARKS.SCALES, pine: BARKS.PLATES, maple: BARKS.FURROWS, aspen: BARKS.WHITE, gum: BARKS.GUM, birch: BARKS.FURROWS };
+  for (const [sort, sheet] of Object.entries(want)) { assert.equal(sheetOf(barkOf(sort).id), sheet, sort); for (const t of [0, 0.5, 1]) {
+    const c = new Float32Array(3); logLook(sort, t, c, 0); assert.equal(Math.floor(c[0] / 2), sheet, `${sort} at ${t}`);
+    const own = [c[0] - 2 * sheet, c[1], c[2]], foot = barkOf(sort).foot; own.forEach((v, k) => assert.ok(v > 0 && v < 1.9 && Math.abs(v / foot[k] - (0.72 + 0.4 * t)) < 0.01, `${sort}: ${own}`)); } }
+  assert.ok(Object.keys(KINDS).every((k) => sheetOf(barkOf(k).id) < BARKS.N));
+  const sh = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader }; logMaterial().onBeforeCompile(sh);
+  assert.ok(sh.vertexShader.includes('sheet = floor(instanceColor.r * 0.5); vColor.r -= sheet * 2.0;')); assert.ok(sh.vertexShader.indexOf('#include <color_vertex>') < sh.vertexShader.indexOf('sheet = floor('), 'after the colour is there');
+  assert.equal(sh.uniforms.barkMap, BARK_U); assert.equal(sh.fragmentShader.split('texture(barkMap').length, 4, 'the bark, the wood under it, the moss');
+  assert.ok(sh.fragmentShader.indexOf('#include <normal_fragment_begin>') < sh.fragmentShader.indexOf('logLean.x * cross(normal, run)'));
 });

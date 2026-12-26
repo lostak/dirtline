@@ -20,6 +20,13 @@ test('grass still has its tufts where single blades are too fine to see: some wa
   const hi = g.map((v, i) => [v, dry[i]]).sort((a, b) => a[0] - b[0]), mean = (l) => l.reduce((s, v) => s + v[1], 0) / l.length; assert.ok(mean(hi.slice(0, 256)) > mean(hi.slice(-256)) + 0.08, `${mean(hi.slice(0, 256)).toFixed(2)} between, ${mean(hi.slice(-256)).toFixed(2)} in them`);
 });
 
+test('it is a meadow, not a net of lines: growth all over it, blades wide enough to see, and its tufts stand out of the short growth', () => {
+  // how much of it is bare (as dark as the ground between), and how long the runs of light are across it
+  let bare = 0, runs = 0, lit = 0; for (let y = 0; y < N; y += 2) for (let x = 1; x < N; x++) { const a = px[(y * N + x) * 4], b = px[(y * N + x - 1) * 4]; if (a < 12) bare++; if (a > 150) { lit++; if (b <= 150) runs++; } }
+  bare /= N * N / 2; assert.ok(bare < 0.12, `${(bare * 100).toFixed(1)}% bare`); assert.ok(lit / runs > 3, `blades ${(lit / runs).toFixed(1)} dots wide`);
+  assert.ok(SWARD.UNDER > 0.2 && SWARD.UNDER < 0.7 && SWARD.TUFT > 8);
+});
+
 test('the tile repeats without a seam: across its edge the picture changes no more than inside it', () => {
   for (const c of [0, 1]) {
     const at = (x, y) => px[(y * N + x) * 4 + c]; let edge = 0, inside = 0;

@@ -10,7 +10,7 @@ import { offsetRing } from './outline.js';
 import { ringArea } from './water.js';
 import { onRoof } from './rooftop.js';
 import { BOARD, awningOf, boardSpot, firstDeck } from './shopfront.js';
-import { trim, flowers, dormered } from './house-trim.js';
+import { trim, flowers, dormered, gables } from './house-trim.js';
 import { RAILING, railingOf, fence, fences, railingGeometry, railingMaterial } from './railing.js';
 import { roofsOf, shelvesOf } from './eaveshade.js';
 
@@ -99,7 +99,7 @@ export function dress(b, M, piece, N = M, rails = fences()) {
       else { box(at(o.a, o.w), t, t + o.h, { colour: '#8b8f90', coat: COAT.PLASTER }, false); box(at(o.a + 0.07, o.w + 0.07), t + o.h, t + o.h + 0.07, { colour: '#6d7172', coat: COAT.PLASTER }, true, true); }
     }
   }
-  b.deck0 = firstDeck(b); trim(b, { flat, quad, facing, wood }, { ...(N === M ? { flat, quad, facing } : tools(N)), wood });
+  b.deck0 = firstDeck(b); trim(b, { flat, quad, facing, wood }, { ...(N === M ? { flat, quad, facing } : tools(N)), wood }); if (b.wings) gables(b, N === M ? { facing } : tools(N), DRESS.THICK);
   // firewood stacked against another wall, under its windows, with a board over it
   if (S.wood && b.side) {
     const [A, B] = b.side, L = Math.hypot(B[0] - A[0], B[1] - A[1]), u = [(B[0] - A[0]) / L, (B[1] - A[1]) / L], out = [-u[1], u[0]], n = Math.min(L - 1, 2 + 2.6 * lot(b.id, 27)), s0 = 0.5 + (L - 1 - n) * lot(b.id, 28), P = (s, o) => [A[0] + u[0] * s + out[0] * o, A[1] + u[1] * s + out[1] * o], h = 0.72 + 0.16 * lot(b.id, 29);
