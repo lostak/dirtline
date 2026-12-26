@@ -7,6 +7,9 @@ import { World } from '../src/world.js';
 import { wetSurface } from '../src/bike.js';
 import { kick } from '../src/fx.js';
 import { WET } from '../src/rain.js';
+import { SLICK, HOLES, stoneAt, paintSlick, slickPieces } from '../src/slick-paint.js';
+import { rocky, sureAt, SLICK_PARS, SLAB_JUMP } from '../src/slab.js';
+import { slickTexture, rockTexture } from '../src/sward.js';
 
 const spot = (id) => { const s = FEATURED.find((x) => x.id === id); return slabsAt(s.lat, s.lon); };
 const share = (n = 160, step = 5.3) => { let k = 0; for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) if (slabAt(3000 + i * step, -900 + j * step) > 0.5) k++; return k / n / n; };
@@ -35,7 +38,7 @@ test('the shaders read the same numbers as the twin, in the ground and on the tr
   assert.ok(SLAB_PARS.includes(`p * ${SLAB.PER_M[0].toFixed(3)}`) && SLAB_PARS.includes(`p * ${SLAB.PER_M[1].toFixed(3)}`) && SLAB_PARS.includes(SLAB.MIX.toFixed(3)));
   setSlabs(spot('moab')); assert.ok(SLAB_U.value[0] < 1 && SLAB_U.value[1] === 0 && SLAB_U.value[2] === 1); assert.ok(SLAB_HUE.value[0] > SLAB_HUE.value[2] * 1.5, 'orange'); setSlabs(spot('squamish')); assert.equal(SLAB_U.value[1], 1); assert.equal(SLAB_U.value[2], 0);
   setSlabs(null); assert.ok(SLAB_U.value[0] > 1, 'off: one test of a uniform is all it costs');
-  const src = readFileSync(new URL('../src/world.js', import.meta.url), 'utf8'); assert.ok(src.includes('${LITTER_MAP}${SLAB_MAP}') && src.includes('${SLAB_TRAIL') && src.split('sh.uniforms.slabK = SLAB_U; sh.uniforms.slabHue = SLAB_HUE;').length === 3 && src.includes('sh.uniforms.rockMap'), 'ground and trail both');
+  const src = readFileSync(new URL('../src/world.js', import.meta.url), 'utf8'); assert.ok(src.includes('${LITTER_MAP}${SLAB_MAP}') && src.includes('${SLAB_TRAIL') && src.split('sh.uniforms.slabK = SLAB_U; sh.uniforms.slabHue = SLAB_HUE;').length === 4 && src.includes('sh.uniforms.rockMap'), 'ground, trail and jumps');
   assert.ok(!/sin\(dot\([^)]*\)\) \* 43758/.test(SLAB_PARS + SLAB_MAP + SLAB_TRAIL), 'no sine hash');
 });
 
@@ -66,8 +69,34 @@ test('the map of it round the rider: right all round as he rides on, the same fo
   let flat = 0, steep = 0, n = 0; for (let x = 25; x < 125; x += 2.3) for (let z = -120; z < 120; z += 2.3) { n++; if (slabAt(200 + x - 75, 960 + z) > 0.5) steep++; } setSlabs(null); setSlabs(spot('squamish')); bedrock.update(-200, 0, flatThenHill, grey); for (let x = -120; x < 120; x += 2.3) for (let z = -120; z < 120; z += 2.3) if (slabAt(-200 + x, z) > 0.5) flat++;
   assert.equal(flat, 0); assert.ok(steep / n > 0.08, `${steep / n}`);
   // blended between cells as the texture blends it, across the seam where it wraps round
-  bedrock.px.fill(0); bedrock.px[0] = 255; bedrock.px[BED.N - 1] = 51; const N = BED.N * BED.CELL; for (const [x, v] of [[2.5, 1], [0, 0.6], [-2.5, 0.2], [N, 0.6], [5, 0.5]]) assert.ok(Math.abs(bedrock.at(x, 2.5) - v) < 1e-9, `${x}: ${bedrock.at(x, 2.5)}`);
-  const t = bedrock.U.value; assert.equal(t.wrapS, t.wrapT); assert.equal(t.image.width, BED.N); assert.equal(t.image.data, bedrock.px); assert.ok(SLAB_PARS.includes(`p * ${(1 / N).toFixed(6)}`) && SLAB_PARS.includes(`* ${BED.DROP.toFixed(3)}`)); setSlabs(null);
+  bedrock.px.fill(0); bedrock.px[0] = 153; bedrock.px[BED.N - 1] = 51; const N = BED.N * BED.CELL; for (const [x, v] of [[2.5, 1], [0, 2 / 3], [-2.5, 1 / 3], [N, 2 / 3], [5, 0.5]]) assert.ok(Math.abs(bedrock.at(x, 2.5) - v) < 1e-9, `${x}: ${bedrock.at(x, 2.5)}`);
+  const t = bedrock.U.value; assert.equal(t.wrapS, t.wrapT); assert.equal(t.image.width, BED.N); assert.equal(t.image.data, bedrock.px); assert.ok(SLAB_PARS.includes(`p * ${(1 / N).toFixed(6)}`) && SLAB_PARS.includes(BED.DROP.toFixed(3)) && SLAB_PARS.includes(BED.SURE.toFixed(3))); setSlabs(null);
   // photo and ground that are not there yet: no rock, and it comes when they do
   setSlabs(spot('squamish')); bedrock.update(0, 0, () => null, () => null); assert.equal(bedrock.at(60, 0), 0); for (let i = 0; i < Math.ceil(BED.N ** 2 / BED.TICK); i++) bedrock.update(0, 0, flatThenHill, () => null); right(0, 0); setSlabs(null);
+});
+
+test('slickrock is painted as it lies: a half on average, level on the whole, layered, with sand in level potholes, and it tiles', () => {
+  const N = 256, px = paintSlick(N), at = (x, y, c) => px[(((y % N) + N) % N * N + ((x % N) + N) % N) * 4 + c], n = N * N; const sum = [0, 0, 0, 0]; for (let i = 0; i < n * 4; i++) sum[i & 3] += px[i];
+  assert.ok(Math.abs(sum[0] / n - 127.5) < 1.5, `tone ${sum[0] / n}`); assert.ok(Math.abs(sum[2] / n - 128) < 1.5 && Math.abs(sum[3] / n - 128) < 1.5, 'no lean on the whole'); assert.ok(sum[1] / n / 255 > 0.004 && sum[1] / n / 255 < 0.05, `floor ${sum[1] / n / 255}`);
+  // the seam is no rougher than anywhere else
+  const jump = (c, x) => { let s = 0; for (let y = 0; y < N; y++) s += Math.abs(at(x, y, c) - at(x - 1, y, c)); return s / N; }, inside = [40, 90, 150, 210].map((x) => jump(2, x)); assert.ok(jump(2, 0) < Math.max(...inside) * 1.4, 'across'); const down = (y) => { let s = 0; for (let x = 0; x < N; x++) s += Math.abs(at(x, y, 3) - at(x, y - 1, 3)); return s / N; }; assert.ok(down(0) < Math.max(...[40, 90, 150, 210].map(down)) * 1.4, 'up');
+  // a pothole's floor is lower than its rim and level; the slopes are those of its heights
+  const o = {}; for (const [x, y, r] of HOLES) { stoneAt(x, y, o); const h0 = o.h; assert.ok(o.g > 0.95, 'sand in the middle'); let rim = 0; for (let k = 0; k < 8; k++) { stoneAt(((x + Math.cos(k * 0.785) * r * 1.6 / SLICK.M) % 1 + 1) % 1, ((y + Math.sin(k * 0.785) * r * 1.6 / SLICK.M) % 1 + 1) % 1, o); rim += o.h / 8; } assert.ok(rim - h0 > 0.02, `${rim - h0} m deep`); const X = Math.round(x * N), Y = Math.round(y * N); assert.ok(Math.abs(at(X, Y, 2) - 128) < 14 && Math.abs(at(X, Y, 3) - 128) < 14, 'level'); }
+  // painted in pieces, it is the same picture
+  let r; const it = slickPieces(64); let pieces = 0; do { r = it.next(); pieces++; } while (!r.done); assert.deepEqual(r.value, paintSlick(64)); assert.ok(pieces > 4);
+  // what stands in until it is painted is its mean: nothing changes colour, nothing leans
+  assert.deepEqual([...slickTexture().image.data.slice(0, 4)], [128, 0, 128, 128]); assert.notEqual(slickTexture(), rockTexture());
+  assert.ok(SLICK_PARS.includes((1 / SLICK.M).toFixed(5)) && SLAB_PARS.includes((SLICK.MOST / 127).toFixed(6)) && SLAB_JUMP.includes('slickStone('));
+});
+
+test('a trail the map says is rock, or that is called so, runs on rock all along, woods or not; its jumps are humps of it', () => {
+  for (const [t, is] of [[{ name: 'Slickrock', tags: { surface: 'ground' } }, 1], [{ name: 'Slick Rock Alternate' }, 1], [{ tags: { surface: 'bare_rock' } }, 1], [{ tags: { surface: 'rock/sand' } }, 1], [{ name: 'The Doo Bop Slab' }, 1], [{ name: 'Rock Garden' }, 0], [{ name: 'Slabtown Road' }, 0], [{ tags: { surface: 'ground' } }, 0], [{ kind: 'track', tags: { surface: 'rock' } }, 0], [null, 0]]) assert.equal(rocky(t), !!is, JSON.stringify(t));
+  assert.equal(sureAt(0), 1); assert.equal(sureAt(BED.NEAR[1]), 0); assert.equal(sureAt(Infinity), 0);
+  for (const id of ['moab', 'squamish']) {
+    setSlabs(null); setSlabs(spot(id)); const on = (z) => { let k = 0, n = 0; for (let x = -100; x <= 100; x += 1.7) { n++; if (slabAt(x, z, 0.9) > 0.5) k++; } return k / n; }, flat = () => 0, grey = () => [186, 120, 84];
+    bedrock.update(0, 0, flat, grey); assert.equal(on(3), 0, 'forest floor'); setSlabs(null); setSlabs(spot(id)); bedrock.update(0, 0, flat, grey, (x, z) => Math.abs(z)); const along = [-4, -2, 0, 2, 4].map(on); assert.ok(along.reduce((a, b) => a + b) / 5 > 0.8 && Math.min(...along) > 0.7, `${id}: ${along} on it`); assert.equal(on(40), 0, 'and as ever beside it');
+  }
+  setSlabs(null); setSlabs(spot('moab')); const slick = { id: 'way/1', name: 'Slickrock', kind: 'mtb' }, dirt = { id: 'way/2', name: 'Dirt', kind: 'mtb' }, near = (t) => (x, z, m, f) => (f && !f(t) ? null : { dist: 0.5, dir: 1, x, z, trail: t });
+  const w = (t) => Object.assign(Object.create(World.prototype), { slabs: spot('moab'), water: { lakeAt: () => null }, roads: { at: () => null }, index: { trails: [slick, dirt], nearest: near(t) }, features: { height: () => 0.5, at: () => [] }, detail: null, canopyAt: () => 0 }), was = WET[3]; WET[3] = 0;
+  assert.ok(w(slick).ofStone({ trail: 'way/1' })); assert.ok(!w(slick).ofStone({ trail: 'way/2' })); assert.equal(w(slick).bareRock(0, 0), 1); assert.equal(w(dirt).bareRock(0, 0), 0, 'a dirt jump is dirt'); assert.ok(!Object.assign(w(slick), { slabs: null }).ofStone({ trail: 'way/1' }), 'no bare rock in this park'); WET[3] = was; setSlabs(null);
 });

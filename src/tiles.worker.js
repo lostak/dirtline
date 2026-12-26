@@ -12,6 +12,7 @@ import { findSpires } from './spires.js';
 import { markFields } from './fields.js';
 import { paintSward } from './sward-paint.js';
 import { paintRock } from './rock-paint.js';
+import { slickPieces } from './slick-paint.js';
 import { CLOUDP, openClouds, paintVeil, sheetReader } from './cloudpaint.js';
 import { paintCards } from './farpaint.js';
 import { tarSteps } from './tarpaint.js';
@@ -64,7 +65,7 @@ let reading = 0;   // height tiles being read now
 const turn = new MessageChannel(), resting = [], breath = async () => { do await new Promise((r) => { resting.push(r); turn.port2.postMessage(0); }); while (reading); };
 turn.port1.onmessage = () => resting.shift()();   // (one message each: several may rest at once)
 const piecemeal = async (it) => { let r = it.next(); while (!r.done) { await breath(); r = it.next(); } return r.value; };
-const LATER = new Set(['detail', 'sward', 'rock', 'clouds', 'floor', 'facades', 'ribs', 'cards', 'tar']);
+const LATER = new Set(['detail', 'sward', 'rock', 'slick', 'clouds', 'floor', 'facades', 'ribs', 'cards', 'tar']);
 async function fetchBitmap(url, ms) {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), ms);
@@ -127,6 +128,8 @@ self.onmessage = async (e) => {
       const px = paintDetail(); self.postMessage({ id: m.id, ok: true, px }, [px.buffer]);
     } else if (m.kind === 'rock') {
       const px = paintRock(); self.postMessage({ id: m.id, ok: true, px }, [px.buffer]);
+    } else if (m.kind === 'slick') {
+      const px = await piecemeal(slickPieces()); self.postMessage({ id: m.id, ok: true, px }, [px.buffer]);
     } else if (m.kind === 'clouds') {
       const img = await fetchBitmap(CLOUDP.URL, 20000), { px, side } = openClouds(sheetReader(img, (w, h) => new OffscreenCanvas(w, h))), veil = paintVeil(); img.close && img.close(); self.postMessage({ id: m.id, ok: true, px, side, veil }, [px.buffer, side.buffer, veil.buffer]);
     } else if (m.kind === 'leaves') {

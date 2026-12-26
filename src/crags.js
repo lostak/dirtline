@@ -20,7 +20,7 @@ export const CRAGS = {
   ODDS: 0.42,         // share of sites with a crag at FULL
   MIN: 2.2, MAX: 8,   // m: rock radius range (steeper faces carry the bigger blocks)
   NEAR: 220,          // m: full rocks inside this, light ones beyond
-  RED: 0.17, HUE: 0.72, // no red block is darker than this, linear, and how far it takes the sandstone's own hue
+  RED: [0.17, 0.24], HUE: 0.72, // no red block is darker than this or lighter than that, linear (lighter, and the red of it shone pink), and how far it takes the sandstone's own hue
   low: { R: 260 }, medium: { R: 450 }, high: { R: 650 },
 };
 
@@ -28,7 +28,7 @@ const hash = (i, j, k = 0) => { let h = (i * 374761393 + j * 668265263 + k * 224
 // a block's colour, linear: the wall's own (src/cliff.js), some lighter than others; where the wall is red sandstone (own.red, 0 .. 1) so is what
 // broke off it, however grey its shadow looks from the air. own: sRGB bytes
 export const cragColor = (own, tone) => {
-  const c = photoAlbedo(rockColor(own.map((u) => srgbToLinear(u / 255)))), l = 0.95 + tone * 0.4, k = (own.red || 0) * CRAGS.HUE, L = Math.max(CRAGS.RED, 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]);
+  const c = photoAlbedo(rockColor(own.map((u) => srgbToLinear(u / 255)))), l = 0.95 + tone * 0.4, k = (own.red || 0) * CRAGS.HUE, L = Math.min(CRAGS.RED[1], Math.max(CRAGS.RED[0], 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]));
   return c.map((v, i) => (v + (L * SOIL.ROCK.HUE[i] - v) * k) * l);
 };
 const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));

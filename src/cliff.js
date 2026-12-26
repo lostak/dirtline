@@ -31,7 +31,7 @@ export const MESA = {
   BUFF: 0.7,                       // a layer is buff when its number is over this
   HUES: [[1.86, 0.70, 0.36], [1.36, 0.95, 0.60]], TONE: [0.72, 0.5],   // the two colours (over their brightness); how light a layer is: from .. and by
   BEDS: 4, BED: 0.6,               // beds in a layer, and how far they differ in tone, far off
-  K: 0.8, LIGHT: [0.27, 0.6],      // how far the photo's own colour gives way; how light the stone is, and how far that goes over the photo's shade
+  K: 0.8, LIGHT: [0.2, 0.74], GLARE: 0.8,      // how far the photo's own colour gives way; how light the stone is, and how far that goes over the photo's shade
   PLAIN: 1300,                     // m: past here only the great beds still show, and the wall is drawn without its chips and small beds
   FAR: [500, 2200], EASE: 0.17,    // from here to here (m) rock starts on gentler ground: how much more the normal may point up
   // hard beds and soft ones take turns up a butte: the hard ones stand as cliffs, on the soft ones scrub grows on the rubble between
@@ -124,7 +124,8 @@ export const CLIFF_MAP = `
           else {
           if (side < 1.0) face += rockFace(vWorldP.xy, camD * 0.0016, red, dn) * (1.0 - side);
           if (side > 0.0) face += rockFace(vWorldP.zy, camD * 0.0016, red, dn) * side; }
-          diffuseColor.rgb = mix(diffuseColor.rgb, rock * face * mix(1.0, ${f(CLIFF.GRAIN[0])} + dn * ${f(CLIFF.GRAIN[1])}, dfade), steep);
+          rock *= face; rock /= 1.0 + mesa * ${f(MESA.GLARE)} * rock.r * rock.r;   // (red that is too light turns pink)
+          diffuseColor.rgb = mix(diffuseColor.rgb, rock * mix(1.0, ${f(CLIFF.GRAIN[0])} + dn * ${f(CLIFF.GRAIN[1])}, dfade), steep);
         }`;
 
 // Shade in an aerial photo is lit by the sky, so it is blue: under trees and on hills' far sides the riding ground looked

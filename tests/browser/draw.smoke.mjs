@@ -42,7 +42,7 @@ async function run(view) {
   const H = box.height * low - top, at = (t) => [side + Math.sin(t * Math.PI * 6) * Math.min(90, side - 40), top + H * t], line = Array.from({ length: 121 }, (_, i) => at(i / 120)); await stroke(line.slice(0, 70)); await shot('half'); await stroke(line.slice(70));
   const m2 = await map(), I = m2.info; assert.equal(m2.strokes, 2); assert.ok(I && !I.bad && I.drop > 20 && I.len > 300, JSON.stringify(I)); assert.ok(m2.first.z < m2.last.z, 'the hill falls to the south');
   for (const s of ['#tmMake', '#mkName', '#mkBuild', '#mkUndo', '#mkStyle button:nth-child(2)', '#mkClose']) await placed(s); await shot('line');
-  assert.equal(await p.locator('#mkName').getAttribute('placeholder'), 'My trail'); await press('#mkStyle button:nth-child(2)'); assert.match(await p.locator('#mkWhat').innerText(), /tables/i); await press('#mkStyle button:nth-child(1)');
+  assert.equal(await p.locator('#mkName').getAttribute('placeholder'), 'My trail'); await press('#mkStyle button:nth-child(2)'); await p.waitForFunction(() => /tables/i.test(document.getElementById('mkWhat').innerText), null, { timeout: 15000 }); await press('#mkStyle button:nth-child(1)');
   await p.locator('#mkName').fill('Snake <b>Pit</b>'); await p.evaluate(() => document.activeElement.blur()); const said = await p.locator('#mkNums b').innerText(); await press('#mkBuild');
 
   // ---- it is there, and you stand at its top ----

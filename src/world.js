@@ -13,7 +13,7 @@ import { coastal, SEA } from './heights.js';
 import { spireGeometry, placeSpires, spireMaterial, growCards } from './farforest.js';
 import { SOIL_U, soilSum, dirtTint, redRock, redStone, easeSoil } from './soil.js';
 import { growClouds } from './clouds.js';
-import { detailTexture, growDetail, swardTexture, setGrain, growSward, rockTexture, growRock, ribsTexture, growRibs, floorTexture, growFloor } from './sward.js';
+import { detailTexture, growDetail, swardTexture, setGrain, growSward, rockTexture, growRock, slickTexture, growSlick, ribsTexture, growRibs, floorTexture, growFloor } from './sward.js';
 import { SWARD } from './sward-paint.js';
 import { TERRAIN_URL, IMAGERY, FUN_IMAGERY, tileUrl, fetchTimeout } from './loader.js';
 import { cutsFor, tileBox } from './baked.js';
@@ -22,7 +22,7 @@ import { kinAt, birchAt, aspenShare, fernsAt, fernShare, mossAt, bloomsAt, setBl
 import { leafLight, hazeOnce } from './leaflight.js';
 import { creekMaterial } from './creek.js';
 import { BASIN, digTile } from './basin.js';
-import { SLAB, SLAB_U, SLAB_HUE, SLAB_PARS, SLAB_MAP, SLAB_TRAIL, setSlabs, slabsAt, slabAt, bedrock } from './slab.js';
+import { SLAB, SLAB_U, SLAB_HUE, SLAB_PARS, SLICK_PARS, SLAB_JUMP, SLAB_MAP, SLAB_BUMP, SLAB_POOL, SLAB_FACE, SLAB_TRAIL, setSlabs, slabsAt, slabAt, bedrock, rocky, BED } from './slab.js';
 import { AFTER_PARS, SKY_THERE_GLSL, skyLevel } from './skyline.js';
 import { MOSS_U } from './weathering.js';
 import { Water, WATER, waterFromTile, tilesAround as waterTiles, SEA_GLSL, SEA_LOOK } from './water.js';
@@ -156,12 +156,12 @@ export function groundMaterial(hole, cover = false, sea = null, clip = null) {
   m.onBeforeCompile = (sh) => {
     sh.uniforms.detailMap = { value: detailTexture() }; sh.uniforms.swardMap = { value: swardTexture() }; sh.uniforms.ribsMap = { value: ribsTexture() };
     sh.uniforms.hole = hole || { value: new THREE.Vector4(1, 1, -1, -1) };
-    sh.uniforms.wetP = WET_U; sh.uniforms.meadowK = MEADOW_U; sh.uniforms.earthK = EARTH_U; sh.uniforms.slabK = SLAB_U; sh.uniforms.slabHue = SLAB_HUE; sh.uniforms.bedMap = bedrock.U; sh.uniforms.rockMap = { value: rockTexture() }; sh.uniforms.floorMap = { value: floorTexture() }; sh.uniforms.floorK = FLOOR_U; if (sea) { sh.uniforms.uHorizon = sea.horizon; sh.uniforms.uZenith = sea.zenith; }
+    sh.uniforms.wetP = WET_U; sh.uniforms.meadowK = MEADOW_U; sh.uniforms.earthK = EARTH_U; sh.uniforms.slabK = SLAB_U; sh.uniforms.slabHue = SLAB_HUE; sh.uniforms.bedMap = bedrock.U; SLAB_FACE.value ||= rockTexture(); sh.uniforms.rockMap = SLAB_FACE; sh.uniforms.floorMap = { value: floorTexture() }; sh.uniforms.floorK = FLOOR_U; if (sea) { sh.uniforms.uHorizon = sea.horizon; sh.uniforms.uZenith = sea.zenith; }
     if (clip) { Object.assign(sh.uniforms, clip); sh.vertexShader = clipShader(sh.vertexShader); }
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWorldP = (modelMatrix * vec4(transformed, 1.0)).xyz;')
       .replace('#include <project_vertex>', '#include <project_vertex>' + SINK_GLSL);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;\nuniform sampler2D detailMap;\nuniform sampler2D swardMap, ribsMap, rockMap, floorMap;\nuniform vec4 hole;\n' + (sea ? 'uniform vec3 uHorizon, uZenith;\n' + SEA_GLSL : '') + photoGlsl() + WET_PARS + SLAB_PARS + COVER_PARS + CLIFF_PARS)
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;\nuniform sampler2D detailMap;\nuniform sampler2D swardMap, ribsMap, rockMap, floorMap;\nuniform vec4 hole;\n' + (sea ? 'uniform vec3 uHorizon, uZenith;\n' + SEA_GLSL : '') + photoGlsl() + WET_PARS + PUDDLE_PARS + SLAB_PARS + SLICK_PARS + '\nfloat tPud = 0.0;\n' + COVER_PARS + CLIFF_PARS)
       // only the land with a hole in it may contain a discard: without one the GPU tests depth before shading, so
       // riding ground behind a tree costs nothing
       .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>' + (hole ? '\nif (vWorldP.x > hole.x && vWorldP.x < hole.z && vWorldP.z > hole.y && vWorldP.z < hole.w) discard;' : ''))
@@ -197,12 +197,12 @@ export function groundMaterial(hole, cover = false, sea = null, clip = null) {
         diffuseColor.rgb *= 1.0 - ${(1 - RAIN.DARK).toFixed(2)} * wetP.x;
         ${SNOW_GROUND}
         float wetFlat = smoothstep(0.7, 0.95, wn.y) * (1.0 - smoothstep(200.0, 900.0, camD));`)
-      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n' + COVER_BUMP)
+      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n' + COVER_BUMP + SLAB_BUMP)
       .replace('#include <lights_fragment_begin>', () => groundLights(THREE.ShaderChunk.lights_fragment_begin))
-      .replace('#include <opaque_fragment>', WET_SKY + WET_SHEEN + (sea ? '\nif (atSea) { vec3 toC = normalize(cameraPosition - vWorldP), away = normalize(vec3(-toC.x, 0.0, -toC.z)); outgoingLight = farSea(toC.y, ' + skyLevel('away', SEA_LOOK.RIM) + ', ' + skyLevel('away', SEA_LOOK.UPPER) + '); }\n' : '') + '#include <opaque_fragment>')
+      .replace('#include <opaque_fragment>', WET_SKY + SLAB_POOL + WET_SHEEN + (sea ? '\nif (atSea) { vec3 toC = normalize(cameraPosition - vWorldP), away = normalize(vec3(-toC.x, 0.0, -toC.z)); outgoingLight = farSea(toC.y, ' + skyLevel('away', SEA_LOOK.RIM) + ', ' + skyLevel('away', SEA_LOOK.UPPER) + '); }\n' : '') + '#include <opaque_fragment>')
       .replace(AFTER_PARS, AFTER_PARS + (sea ? SKY_THERE_GLSL : ''));
   };
-  m.customProgramCacheKey = () => 'dirtline-ground27' + (cover ? '-cover' : '') + (hole ? '-hole' : '') + (sea ? '-sea' + sea.level : '') + (clip ? '-clip' : '');
+  m.customProgramCacheKey = () => 'dirtline-ground28' + (cover ? '-cover' : '') + (hole ? '-hole' : '') + (sea ? '-sea' + sea.level : '') + (clip ? '-clip' : '');
   return m;
 }
 
@@ -404,9 +404,10 @@ export function jumpMaterial() {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, shadowSide: THREE.DoubleSide }), f2 = (v) => v.toFixed(2);
   m.onBeforeCompile = (sh) => {
     sh.uniforms.detailMap = { value: detailTexture() }; sh.uniforms.soilK = SOIL_U; sh.uniforms.turfy = TURF_U; sh.uniforms.swardMap = { value: swardTexture() };
+    SLAB_FACE.value ||= rockTexture(); sh.uniforms.rockMap = SLAB_FACE; sh.uniforms.slabK = SLAB_U; sh.uniforms.slabHue = SLAB_HUE; sh.uniforms.bedMap = bedrock.U;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float fh;\nattribute vec3 ride;\nattribute vec3 lip;\nvarying vec3 vLips;\nvarying vec4 vDirt;\nvarying vec4 vRide;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>\nvLips = lip; vDirt = vec4(position, fh); vRide = vec4(ride.xy, dot(normal.xz, vec2(${JUMP.SLIDE.join(', ')})) * sign(normal.y + 1e-4), ride.z);`);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vLips;\nvarying vec4 vDirt;\nvarying vec4 vRide;\nuniform sampler2D detailMap, swardMap;\nuniform vec3 soilK;\nuniform float turfy;')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vLips;\nvarying vec4 vDirt;\nvarying vec4 vRide;\nuniform sampler2D detailMap, swardMap, rockMap;\nuniform vec3 soilK;\nuniform float turfy;' + SLAB_PARS + SLICK_PARS + photoGlsl())
       .replace('#include <color_fragment>', `
         {
           float vLip = vLips.x; vec3 turf = vColor.rgb; diffuseColor.rgb = vec3(${JUMP.COLOR.join(', ')});
@@ -417,9 +418,9 @@ export function jumpMaterial() {
           float a = texture2D(detailMap, jp * 0.13).r;
           float keen = ${KEEN('vDirt.xz')};
           vec4 e1 = texture2D(swardMap, jp * ${(1 / SWARD.M).toFixed(4)}, keen), e2 = texture2D(swardMap, jp * ${(TRAIL_GRAIN.BIG / SWARD.M).toFixed(4)} + 0.37, keen);
-          float woodsy = vRide.w;${WAY_JUMP}
+          float woodsy = max(vRide.w, 0.0);${WAY_JUMP}
           float rag = e2.g * 0.25 + e1.g * 0.35 + texture2D(detailMap, jp * 5.1 + 0.7).r * 0.4;
-          if (vDirt.w < mix(${JUMP.FOOT[0].toFixed(3)}, ${JUMP.FOOT[1].toFixed(3)}, smoothstep(0.3, 0.7, rag)) * (vLip > ${BANKED.toFixed(1)} ? ${f2(JUMP.TOE)} : 1.0)) discard;   // (a berm's foot is so flat that its rim would be a metre of holes)
+          if (vDirt.w < (vRide.w < -0.5 ? 0.35 : 1.0) * mix(${JUMP.FOOT[0].toFixed(3)}, ${JUMP.FOOT[1].toFixed(3)}, smoothstep(0.3, 0.7, rag)) * (vLip > ${BANKED.toFixed(1)} ? ${f2(JUMP.TOE)} : 1.0)) discard;   // (a berm's foot is so flat that its rim would be a metre of holes)
           // the riding line: packed smooth and a little darker, with the tyres' streaks along it
           float line = 1.0 - smoothstep(${f2(JUMP.LINE[0])}, ${f2(JUMP.LINE[1])}, abs(vRide.x) + (a - 0.5) * 0.5);
           float streak = texture2D(detailMap, vec2(vRide.x * 0.9, vRide.y * 0.05)).r;
@@ -450,10 +451,11 @@ export function jumpMaterial() {
           float side = abs(vRide.x) / mix(vLips.z, vLips.y, smoothstep(${f2(JUMP.NARROW[2])}, ${f2(JUMP.NARROW[3])}, vLip));
           float grown = smoothstep(${f2(JUMP.TURF[0])}, ${f2(JUMP.TURF[1])}, side) * max(0.0, 1.0 - vDirt.w * ${f2(JUMP.BARE)}) * step(0.0005, turf.g) * (0.3 + 0.7 * turfy);   // (hardly any in dry country)
           grown = smoothstep(0.42, 0.62, grown * 0.72 + (a - 0.5) * 0.5 + (e2.r - 0.5) * 0.9 + (e1.r - 0.5) * 0.5);
-          diffuseColor.rgb = mix(diffuseColor.rgb, turf * (0.45 + 1.1 * e1.r), grown); bool banked = vLip > ${BANKED.toFixed(1)};${SNOW_JUMP}
-        }`);
+          diffuseColor.rgb = mix(diffuseColor.rgb, turf * (0.45 + 1.1 * e1.r), grown); ${SLAB_JUMP} bool banked = vLip > ${BANKED.toFixed(1)};${SNOW_JUMP}
+        }`)
+      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nif (vRide.w < -0.5) normal = normalize(normal - (viewMatrix * vec4(slabLean.x, 0.0, slabLean.y, 0.0)).xyz);');
   };
-  m.customProgramCacheKey = () => 'dirtline-jump18';
+  m.customProgramCacheKey = () => 'dirtline-jump19';
   return m;
 }
 
@@ -827,8 +829,15 @@ export class World {
   }
   // m of lake water over the ground at (x, z); 0 off the lakes, on bridges, and when they are frozen
   deepAt(x, z) { if (WET[3] > ICE.BEARS) return 0; const l = this.water.lakeAt(x, z); return l ? Math.max(0, l.level + WATER.LIFT - this.terrain.height(x, z)) : 0; }
-  // bare rock at (x, z), 0 .. 1 (src/slab.js); none under snow, a built jump or a road, or in the woods
-  bareRock(x, z) { return SLAB_U.value[0] > 1 || WET[3] > 0.5 || (this.features && this.features.height(x, z) > 0.02) || this.roads.at(x, z) ? 0 : slabAt(x, z, woodsRound((a, b) => this.canopyAt(a, b), x, z) || 0); }
+  // how far the next trail is that runs on bare rock, for src/slab.js; null where the park has none
+  rockWays() {
+    if (this.rockIn !== this.index) { this.rockIn = this.index; const ways = new Set(this.slabs && this.index && this.index.trails ? this.index.trails.filter(rocky) : []), is = (t) => ways.has(t); this.rockIds = new Set([...ways].map((t) => t.id)); this.rockWay = ways.size ? (x, z) => { const n = this.index.nearest(x, z, BED.NEAR[1], is); return n ? n.dist : Infinity; } : null; }
+    return this.rockWay;
+  }
+  // a jump on such a trail is a hump of the same rock
+  ofStone(f) { return !!this.rockWays() && this.rockIds.has(f.trail); }
+  // bare rock at (x, z), 0 .. 1 (src/slab.js); none under snow, a built jump (but on a trail of rock) or a road, or in the woods
+  bareRock(x, z) { return SLAB_U.value[0] > 1 || WET[3] > 0.5 || this.roads.at(x, z) ? 0 : this.features && this.features.height(x, z) > 0.02 ? (this.rockWays() && this.rockWays()(x, z) < 6 ? 1 : 0) : slabAt(x, z, woodsRound((a, b) => this.canopyAt(a, b), x, z) || 0); }
   surface(x, z) {
     const s = this.under(x, z); if (s.deep === undefined && WET[3] > 0.5 && this.banks) s.bank = this.banks.at(x, z);   // (what the plough threw up: src/snowbank.js)
     if (s.deep !== undefined || s.road) return s;
@@ -984,12 +993,12 @@ export class World {
     if (this.disposed) return;
     { const now = this.began = performance.now(); if (this.lastUp) this.frameMs += (Math.min(1000, now - this.lastUp) - this.frameMs) * 0.1; this.lastUp = now; }
     if (!(this.floorIn-- > 0) && this.leafyAt) { this.floorIn = 20; floorOf((a, b) => this.leafyAt(a, b, this.ground(a, b) || 0) || 0, x, z, this.kin === 'gum'); }
-    { const dry = juniperShare(this.dryAt(x, z)); meadowHue(dry, MEADOW_U.value); TURF_U.value = MOSS_U.value = 1 - dry; this.redLand(); setSlabs(this.slabs); }
+    { const dry = juniperShare(this.dryAt(x, z)); meadowHue(dry, MEADOW_U.value); TURF_U.value = MOSS_U.value = 1 - dry; this.redLand(); setSlabs(this.slabs); SLAB_FACE.value = this.slabs && this.slabs.kind === 'sand' ? slickTexture() : rockTexture(); }
     const soilT = performance.now(); this.tickSoil(Math.min(0.1, (soilT - (this.soilAt || soilT)) / 1000), x, z); this.soilAt = soilT;
     // water: (re)built when its data arrives and whenever terrain tiles change while some of it still waits
     this.water.update(this.scene.fog && this.scene.fog.color);
     const g = this.groundOrNull ||= (wx, wz) => (this.terrain.has(wx, wz) ? this.terrain.ground(wx, wz) : null);
-    bedrock.update(x, z, g, this.photoAt ||= (wx, wz) => this.coverAt(wx, wz) || this.tintAt(wx, wz) || null);
+    bedrock.update(x, z, g, this.photoAt ||= (wx, wz) => this.coverAt(wx, wz) || this.tintAt(wx, wz) || null, this.rockWays());
     this.water.follow(x, z, g, this.terrain.epoch);
     this.water.look(x, z, (wx, wz) => this.shadeHeight(wx, wz), this.shadeEpoch());   // what stands round the lake
     if (!this.toDig.size) this.water.shallows(x, z, this.terrain);
@@ -1290,7 +1299,7 @@ export class World {
         if (r.leaf !== undefined) { t.leaf = r.leaf; t.winter = r.leaf ? winterOf(r.leaf) : 0; }
         if (r.canopy) { t.canopy = r.canopy; this.rootsSoon(t); }
         if (r.cover) { t.cover = r.cover; t.soil = soilSum(r.cover); this.soilWant = null; for (const ch of t.dress || []) for (const g of ch.geo) if (g) { if (g.feat) this.growTurf(g.feat); if (g.rib) this.layWay(g.rib); } }
-        growDetail(this.loader); growSward(this.loader); growRock(this.loader); growRibs(this.loader); growFloor(this.loader); if (this.q.spires) growCards(this.loader);
+        growDetail(this.loader); growSward(this.loader); growRock(this.loader); if (this.slabs && this.slabs.kind === 'sand') growSlick(this.loader); growRibs(this.loader); growFloor(this.loader); if (this.q.spires) growCards(this.loader);
         this.chooseConifer(t);
         t.spiresDue = !!(r.spires && r.spires.length) || !!t.spiresDue;   // on its way: the trees it stands in for never show
         if (r.trees && r.trees.length) this.plantSoon(t, r.trees);
@@ -1865,8 +1874,8 @@ export class World {
   growTurf(g) {
     const C = g.attributes.color, R = g.attributes.ride; let o = 0;
     for (const [f, n] of g.userData.turf) {
-      const c = this.turfAt(f), w = woodsRound((x, z) => this.canopyAt(x, z), f.x, f.z);
-      for (let i = o; i < o + n; i++) { if (c) C.array.set(c, i * 3); if (w !== undefined) R.array[i * 3 + 2] = w; }
+      const c = this.turfAt(f), w = woodsRound((x, z) => this.canopyAt(x, z), f.x, f.z), stone = this.ofStone(f);
+      for (let i = o; i < o + n; i++) { if (c) C.array.set(c, i * 3); if (stone) R.array[i * 3 + 2] = -1; else if (w !== undefined) R.array[i * 3 + 2] = w; }
       o += n;
     }
     C.needsUpdate = R.needsUpdate = true;
