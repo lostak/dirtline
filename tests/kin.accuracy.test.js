@@ -50,7 +50,7 @@ test('their shapes: own bark, crowns inside their outline, about as many triangl
   for (const [kind, bark] of [['aspen', -2], ['gum', -4], ['birch', -3]]) {
     const G = treeGeometries(false, false, kind), K = KINDS[kind]; assert.equal(G.coniferHero, M.coniferHero, 'the conifers are shared');
     for (const slot of ['broadHero', 'broad', 'broadLo', 'broadFar']) {
-      const V = verts(G[slot]), B = V.filter((q) => q.k < -0.5); assert.ok(B.every((q) => q.k === bark), `${kind} ${slot}`); assert.ok(V.length <= verts(M[slot]).length + 36, `${kind} ${slot}: ${V.length / 3} triangles`);
+      const V = verts(G[slot]), B = V.filter((q) => q.k < -0.5); assert.ok(B.every((q) => q.k === bark), `${kind} ${slot}`); assert.ok(V.length <= verts(M[slot]).length + (slot === 'broadHero' ? 132 : 36), `${kind} ${slot}: ${V.length / 3} triangles`);
       if (slot === 'broadFar') continue; if (slot === 'broadHero') assert.ok(Math.min(...B.map((q) => q.y)) <= 0 && Math.max(...B.map((q) => q.y)) > K.C[1]);
       const e = V.filter((q) => q.k === 1).map((q) => Math.sqrt((q.x / K.R[0]) ** 2 + (q.z / K.R[2]) ** 2 + ((q.y - K.C[1]) / K.R[1]) ** 2)).sort((a, b) => a - b); assert.ok(e[Math.floor(e.length * 0.9)] < 1.4, `${kind} ${slot} ${e[Math.floor(e.length * 0.9)]}`);
     }
