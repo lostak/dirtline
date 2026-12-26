@@ -4,6 +4,7 @@ import { findSpires } from './spires.js';
 import { markFields } from './fields.js';
 import { paintSward } from './sward-paint.js';
 import { paintRock } from './rock-paint.js';
+import { paintBark } from './bark-paint.js';
 import { paintSlick } from './slick-paint.js';
 import { CLOUDP, openClouds, paintVeil, sheetReader } from './cloudpaint.js';
 import { paintCards } from './farpaint.js';
@@ -124,6 +125,7 @@ async function readHeights(url) {
 
 async function mainThread(job) {
   if (job.kind === 'rock') return { ok: true, px: paintRock() };
+  if (job.kind === 'bark') return { ok: true, px: paintBark() };
   if (job.kind === 'slick') return { ok: true, px: paintSlick() };
   if (job.kind === 'clouds') { const img = await loadImage(CLOUDP.URL); return { ok: true, ...openClouds(sheetReader(img, (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h }))), veil: paintVeil() }; }
   if (job.kind === 'sward') return { ok: true, px: paintSward(undefined, undefined, undefined, job.light) };

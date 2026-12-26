@@ -147,7 +147,7 @@ test('the texture changes with the kind of conifer: only its last part, the same
 });
 
 // ---- the desert's juniper (src/foliage.js juniperTree) ----
-const DES = () => treeGeometries(false, true), cardsOf = (g) => verts(g).filter((q) => q.k === 1), barkOf = (g) => verts(g).filter((q) => q.k === -1);
+const DES = () => treeGeometries(false, true), cardsOf = (g) => verts(g).filter((q) => q.k === 1), barkOf = (g) => verts(g).filter((q) => q.k === -5);
 test('a juniper stands on the ground on several stems, its plumes down to the ground, inside the outline its shade and the camera go by', () => {
   const G = DES(), S = treeGeometries(false, false); assert.equal(DES(), G, 'made once'); assert.deepEqual(Object.keys(G), Object.keys(S)); for (const k of ['coniferHero', 'conifer', 'coniferLo', 'coniferFar', 'broadFar']) assert.equal(G[k], S[k]);
   assert.ok(tris(G.broadHero) <= tris(S.broadHero) + 10 && tris(G.broad) <= 88 && tris(G.broadLo) <= tris(S.broadLo), 'as light as the trees it stands in for');
