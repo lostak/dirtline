@@ -107,6 +107,7 @@
 <link rel="modulepreload" href="src/ladders.js">
 <link rel="modulepreload" href="src/plantings.js">
 <link rel="modulepreload" href="src/farflag.js">
+<link rel="modulepreload" href="src/crewday.js">
 <link rel="modulepreload" href="src/woodjump.js">
 <link rel="modulepreload" href="src/crowd.js">
 <link rel="modulepreload" href="src/walkers.js">
@@ -815,7 +816,8 @@ body.lifting.touch #prompt{bottom:calc(22px + var(--sab))}
 #shot .shotimg{min-height:0;display:grid;place-items:center}
 #shot img{display:block;max-width:100%;max-height:calc(100vh - var(--sat) - var(--sab) - 110px);border-radius:10px;box-shadow:0 8px 30px rgba(0,0,0,.45)}
 #shot .row{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
-#shot a.btn{text-decoration:none}
+#shot a.btn,#dayp a.btn{text-decoration:none}
+#dayp{display:flex;flex-direction:column}#dayp.hide{display:none}@media (min-width:900px) and (min-height:640px){#dayp{width:min(620px,calc((100vh - 170px) * .8 + 24px));left:50%;right:auto;transform:translateX(-50%)}}#dayp .body{flex:1 1 auto;min-height:0;display:grid;place-items:center;padding:0 12px}#dayImg{display:block;max-width:100%;max-height:100%;min-height:0;object-fit:contain;border-radius:10px;background:#0d1714;aspect-ratio:4/5}#dayp .row{display:flex;gap:8px;justify-content:center;padding:10px 12px}#crewDay{display:block;margin:8px 12px}#crewDay.hide{display:none}
 #hudTL{max-width:min(52vw,420px,calc(100vw - var(--sal) - var(--sar) - 450px))}
 @media (orientation:landscape) and (max-height:500px){
   #hudTL{max-width:calc(100vw - var(--sal) - var(--sar) - 404px)}
@@ -1049,7 +1051,12 @@ body.portal { -webkit-user-select: none; user-select: none; }
   <div class="crewbtns"><button class="btn sm" id="crewGroupGo">Group run</button><button class="btn sm" id="crewEnduro" title="Three trails, one after the other: the lowest total time wins">Enduro, 3 stages</button><button class="btn sm" id="crewBike" title="One lands a trick, the others match it or take a letter">Play B-I-K-E</button><button class="btn sm" id="crewJam" title="90 seconds, your best three tricks count. With friends, or against your own best">Trick jam, 90 s</button><button class="btn sm" id="crewFox" title="One rider wears the fox's tail. Ride up close and it is yours. Whoever keeps it longest wins">Foxtail, 2 min</button><button class="btn go sm hide" id="crewVoice">Talk to your crew</button></div>
   <div id="crewReact" class="reacts"></div>
   <div id="crewSay" class="says"></div>
-  <div class="body"><div id="crewList"></div><div id="crewTricks" class="tricks hide"></div><div id="crewFeed" class="feed muted"></div></div>
+  <div class="body"><div id="crewList"></div><button class="btn sm hide" id="crewDay">Crew day card</button><div id="crewTricks" class="tricks hide"></div><div id="crewFeed" class="feed muted"></div></div>
+</aside>
+<aside id="dayp" class="panel glass hide" role="dialog" aria-label="Crew day card">
+  <header><h2>Crew day</h2><button class="icon-btn" data-close aria-label="Close">✕</button></header>
+  <div class="body"><img id="dayImg" alt=""></div>
+  <div class="row"><a class="btn go sm" id="daySave" download="dirtline-crew-day.png" href="#">Save</a><button class="btn sm" id="dayShare">Share</button></div>
 </aside>
 <aside id="prof" class="panel glass hide">
   <header><h2>Rider</h2><span class="hbtns"><button class="btn sm" id="profPage" type="button">Profile</button><button class="btn sm" id="profGarage" type="button">3D garage</button><button class="icon-btn" data-close aria-label="Close">✕</button></span></header>

@@ -10,6 +10,7 @@
 // - when A switches apps, B keeps A parked and tagged away; when A is back the tag clears;
 // - after the group run B can race A's line (A's ghost came with A's finish time);
 // - a group run A calls shows on B's banner; when both ride it, each sees the live order and time gap;
+// - the day's card (src/crewday.js) opens from the Riders panel with both of them, their lines and A's own numbers on it;
 // - when A leaves, B stops drawing them.
 // Run: npm run test:browser
 import assert from 'node:assert/strict';
@@ -325,6 +326,17 @@ try {
   assert.ok(Math.abs(gapB - want) < 1.0, `B sees A ${gapB} s ahead, expected about ${want.toFixed(1)}`);
   const probe = await A.page.evaluate(() => window.__probe('#runRace'));
   assert.deepEqual(probe, [], 'race box on screen and uncovered');
+
+  // the day's card: B opens it from the Riders panel; both are on it with the lines they rode, and A's numbers are the ones A counted
+  { for (const P of [A, B]) await P.page.evaluate(() => { const D = window.__dirtline.together.crew.day; for (const r of D.riders.values()) r.along = Math.max(r.along, 90); }); await A.page.evaluate(() => window.__dirtline.together.crew.tellDay(true));
+    const own = await A.page.evaluate(() => window.__dirtline.together.dayRows().find((r) => r.name === 'Alpha').sums); assert.ok(own.dist > 60 && own.top >= 95, JSON.stringify(own));
+    await B.page.waitForFunction((d) => { const r = [...window.__dirtline.together.crew.day.riders.values()][0]; return r.sums && r.sums.dist >= d; }, own.dist, { timeout: 8000 }); await B.page.evaluate(() => { const d = window.__dirtline; if (d.openPanel !== 'crew') document.getElementById('bCrew').click(); document.getElementById('crewDay').click(); });
+    await B.page.waitForFunction(() => { const i = document.getElementById('dayImg'); return window.__dirtline.openPanel === 'dayp' && i.complete && i.naturalWidth === 1080 && i.naturalHeight === 1350; }, null, { timeout: 30000 });
+    const c = await B.page.evaluate(async () => { const d = window.__dirtline, i = document.getElementById('dayImg'), rows = d.together.dayRows(), { lineTones } = await import('/src/daycard.js'), tones = lineTones(rows.map((r) => d.together.h.colors.jersey[r.jersey])), v = document.createElement('canvas'); v.width = 1080; v.height = 1350; const g = v.getContext('2d'); g.drawImage(i, 0, 0);
+      const px = g.getImageData(0, 240, 1080, 640).data, seen = tones.map((t) => { const q = [1, 3, 5].map((k) => parseInt(t.slice(k, k + 2), 16)); let n = 0; for (let k = 0; k < px.length; k += 4) if (Math.abs(px[k] - q[0]) + Math.abs(px[k + 1] - q[1]) + Math.abs(px[k + 2] - q[2]) < 12) n++; return n; });
+      return { alt: i.alt, theirs: rows.find((r) => r.name === 'Alpha').sums, seen, save: document.getElementById('daySave').href.slice(0, 5), probe: window.__probe('#dayp') }; });
+    console.log("the day's card:", c.alt, c.seen); assert.match(c.alt, /^Whistler, .*2 riders · \d+ min/); assert.ok(/Alpha/.test(c.alt) && /Bravo/.test(c.alt)); assert.equal(c.save, 'blob:'); assert.deepEqual(c.probe, []); for (const n of c.seen) assert.ok(n > 60, 'a line for each'); for (const k of ['down', 'top', 'fly', 'falls', 'pts']) assert.ok(c.theirs[k] >= own[k], k);
+    await B.page.evaluate(() => document.querySelector('#dayp [data-close]').click()); assert.equal(await B.page.evaluate(() => window.__dirtline.openPanel), null); }
 
   // Both finish (A first): A's line comes with A's time, and B's result has a Race button for it. Racing it puts
   // B back at the gate with A's ghost as the rival, on A's line.

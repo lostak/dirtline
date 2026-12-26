@@ -26,6 +26,7 @@ import { FoxBrush } from './foxbrush.js';
 import { inOrder } from './field.js';
 import { SPOT, Spots, pointAt, spotWords, makeShaft, tintShaft, dropShaft, shaftWide } from './spot.js';
 import { say, titled } from './controls.js';
+import { CrewDay } from './crewday.js';
 import { FIND, bearing, outOfView, lost, layOut } from './finder.js';
 
 const $ = (id) => document.getElementById(id);
@@ -53,7 +54,7 @@ export class Together {
     this.voiceT = setInterval(() => { if (this.voice.state !== 'off') this.voice.pump(); }, 100);
     this.wire();
     // closing the tab: say goodbye now, so the others see you leave at once rather than after a timeout
-    addEventListener('pagehide', () => { this.voice.stop(); if (this.crew) this.crew.leaveRoom(); });
+    addEventListener('pagehide', () => { this.voice.stop(); if (this.crew) { this.crew.tellDay(true); this.crew.leaveRoom(); } });
     addEventListener('pageshow', (e) => { if (e.persisted) this.setOnline(); });   // back from the back/forward cache
     // switched apps / tabs: stay parked on the mountain for the others instead of vanishing
     document.addEventListener('visibilitychange', () => { this.voice.setAway(document.hidden); if (this.crew) this.crew.setAway(document.hidden); });
@@ -75,7 +76,8 @@ export class Together {
     if (!this.on) { this.stop(); this.renderButton(); return; }
     if (!this.crew) {
       try { this.client = await supabaseClient(); } catch { this.client = null; }
-      this.crew = new Crew(this.transport(), this.me(), { onChange: (k, d) => this.changed(k, d) });
+      let store = null; try { store = localStorage; } catch { /* not allowed */ }
+      this.crew = new Crew(this.transport(), this.me(), { onChange: (k, d) => this.changed(k, d), day: new CrewDay({ store }) });
     }
     const code = cleanInvite(place.crew || new URLSearchParams(location.search).get('crew') || this.crew.crew || '');
     // a page loaded in a background tab or on flaky wifi often fails the first handshake: try again before giving up
@@ -114,6 +116,7 @@ export class Together {
     if (k === 'links' && this.h.isOpen('crew')) this.renderPanel();
     if (k === 'feed' && d && (d.kind === 'join') && !this.quietUntil) this.h.toast(`${d.name} is riding here`, 2200);
     if (k === 'feed' && this.h.isOpen('crew')) this.renderFeed();
+    if (k === 'peers') this.dayOver();
     if (k === 'react') { this.bubble(d.id, d.e); this.theySign(d.id, SENT[d.e]); }
     if (k === 'say') this.theySign(d.id, SAID[d.i]);
     if (k === 'spot' && this.spots.put(d.id, d.name, { lat: d.lat, lon: d.lon, k: d.k }, performance.now())) { this.theySign(d.id, 'point'); this.h.toast(spotWords(d.name, d.k), 2600); if (this.h.ping) this.h.ping(); }
@@ -121,6 +124,7 @@ export class Together {
     if (k === 'trick') { if (this.h.landedBy) this.h.landedBy(d); this.bubble(d.id, `${d.text} +${d.points}`, true); this.trickLead(d, `${d.name} takes the trick lead`); if (this.h.isOpen('crew')) this.renderTricks(); }
     if (k === 'far' && this.h.flewFar) this.h.flewFar(d);
     if (k === 'bike') this.bikeNews(d);
+    if (k === 'day') this.pastDay = d;
     if (k === 'say' && this.h.ping) this.h.ping();
     if (k === 'say' && !this.bubble(d.id, d.text, true)) this.h.toast(`${d.name}: ${d.text}`, 2600);   // (over their head or on their arrow, or else as a line)
     if (k === 'group') { this.renderBanner(); if (this.h.isOpen('crew')) this.renderPanel(); if (this.onGroup) this.onGroup(); }
@@ -130,6 +134,13 @@ export class Together {
   // your own landing: points when someone rides with you (null otherwise)
   landed(ev) { const got = this.crew && this.on ? this.crew.trick(ev) : null; if (got) { this.trickLead(got, 'You take the trick lead'); if (this.h.isOpen('crew')) this.renderTricks(); } return got; }
   trickLead(got, words) { if (got.lead) this.h.toast(`${words}: ${got.row.total.toLocaleString('en-US')} to ${got.from.total.toLocaleString('en-US')}`, 2600); }
+  // the day's card (src/crewday.js): its button is there once somebody has ridden along for a while, and is pointed out once when they have gone
+  dayRows() { const c = this.crew; if (!c) return null; if (!c.day.ready) return this.pastDay || null; c.tellDay(true); return c.day.rows(c.me); }
+  renderDay() { const c = this.crew; $('crewDay').classList.toggle('hide', !(c && (c.day.ready || this.pastDay))); }
+  dayOver() {
+    const c = this.crew, here = !!c && c.peers.size > 0; if (here) { this.wasHere = true; return; } if (!this.wasHere || !c || c.status !== 'live') return; this.wasHere = false;
+    if (c.day.ready && c.day.me.dist > 1000 && this.daySaid !== c.day.line) { this.daySaid = c.day.line; this.h.toast('Your crew day card is ready, under Riders', 4500); }
+  }
   renderTricks() {
     const rows = this.crew ? this.crew.trickBoard() : [], el = $('crewTricks'); el.classList.toggle('hide', !rows.length);
     el.innerHTML = rows.length ? `<h3>Trick session</h3>` + rows.slice(0, 5).map((r, i) => `<div class="tr${r.you ? ' me' : ''}"><b>${i + 1}</b><span>${esc(r.you ? 'You' : r.name)}<small>best: ${esc(r.best.words)}</small></span><em>${r.total.toLocaleString('en-US')}</em></div>`).join('') : '';
@@ -552,7 +563,7 @@ export class Together {
     $('crewFox').textContent = state('fox', 'Leave Foxtail', 'Join Foxtail', 'Foxtail, 2 min');
     const alone = !c.joined || ![...c.peers.values()].some((p) => c.together(p));
     for (const [id, kind] of [['crewJam', 'jam'], ['crewBike', 'bike'], ['crewFox', 'fox']]) $(id).disabled = on ? on !== kind || !(c.inBike() || c.canJoin()) : kind !== 'jam' && alone;   // (a jam you can ride on your own)
-    this.renderTricks();
+    this.renderTricks(); this.renderDay();
     const list = this.local.slice();
     for (const p of c.peers.values()) if (!list.some((x) => x.id === p.id)) list.push({ id: p.id, name: p.name, d: Infinity });
     // Patch the list in place: presence updates arrive every second or two, and rebuilding the rows
