@@ -637,6 +637,7 @@ export class World {
     this.toDig = new Set(); this.dugTiles = new Set();
     this.rocks = quality.rocksR ? new TrailDetailView(this.root, quality.rocksR) : null;
     if (this.rocks) this.rocks.more = (x, z, R) => this.water.creeks.stones(x, z, R, (sx, sz) => { const n = this.index.nearest(sx, sz, 5, (t) => t.kind !== 'run'); return !n || n.dist - n.trail.width / 2 > 0.8; });
+    if (this.rocks) this.rocks.mossy = (x, z) => Math.min(1, 1.6 * this.loamAt(x, z));
     if (this.rocks) this.rocks.known = (x, z) => this.canopyAt(x, z) !== undefined || !!(this.tileOver(x, z) || {}).imgNone;
     // the forest ring around the rider, at the stand density the imagery shows (src/forest.js)
     loadClimate();                       // asked for before the first tile arrives; loadWater replants if it came late

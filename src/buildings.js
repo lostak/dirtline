@@ -14,6 +14,7 @@ import { ringArea, triangulate, WaterIndex, faceUp } from './water.js';
 import { COAT, BAY, WARES, LAYERS } from './facade-paint.js';
 import { GOODS, WARE } from './ware-paint.js';
 import { shopLift, shopRuns, wareOf } from './shops.js';
+import { BAND_GLSL } from './facade-band.js';
 import { AGE_PARS, AGE_GLSL, MOSS_U } from './weathering.js';
 import { AFTER_PARS, SKY_THERE_GLSL } from './skyline.js';
 import { HouseDress } from './house-dress.js';
@@ -179,7 +180,7 @@ export function wingsOf(r) {
 //   col  the coat's colour (its square root: dark ones keep their steps in a byte), and how many storeys the wall has (and 128, where a gable is over it and no eaves)
 //   acc  the second colour (shutters, doors), and how light the frames are
 //   fac  metres along the wall from its middle, metres up from the house's floor, windows a metre, a storey's height (negative: a gable's top)
-//   sty  coat; windows upstairs, the odd ones among them, and downstairs
+//   sty  coat (and 32 times how the windows are framed on the plaster: BAND in src/facade-band.js); windows upstairs, the odd ones among them, and downstairs
 //   win  which bay is the door (255: none), its kind and 16 times the wall's plan (src/facade-plan.js), the house's lot, how many bays there are (0: a roof, a blank wall)
 //   roof the roof over it and where under it it lies (src/eaveshade.js); roofs: those of the house being built
 export const mesh = () => ({ pos: [], col: [], acc: [], fac: [], sty: [], win: [], roof: [], roofs: null });
@@ -188,7 +189,7 @@ const tone = (hex) => { let t = TONE.get(hex); if (!t) { C0.set(hex[0] === '~' ?
 // one flat piece: P [[x, y, z] ...] in triangles, F [along, up] for each corner; look: { colour, coat, k, floor, storeys, door, garage, n, row }
 export function piece(M, S, P, F, { colour, coat, accent = S.accent, k = 0, floor = 2.8, storeys = 0, door = 255, kind = S.door, n = 0, upper = S.upper, other = S.other, ground = S.ground, plan = PLAN.NONE, open = false }) {
   const c = tone(colour), a = tone(accent), f = Math.round(S.frame * 255), over = M.roof && roofOver(M.roofs, P);
-  for (let i = 0; i < P.length; i++) { M.pos.push(P[i][0], P[i][1], P[i][2]); M.col.push(c[0], c[1], c[2], storeys + (open ? 128 : 0)); M.acc.push(a[0], a[1], a[2], f); M.fac.push(F[i][0], F[i][1], k, floor); M.sty.push(coat, upper, other, ground); M.win.push(door, kind + 16 * plan, S.seed, n); if (M.roof) tell(over, P[i], M.roof); }
+  for (let i = 0; i < P.length; i++) { M.pos.push(P[i][0], P[i][1], P[i][2]); M.col.push(c[0], c[1], c[2], storeys + (open ? 128 : 0)); M.acc.push(a[0], a[1], a[2], f); M.fac.push(F[i][0], F[i][1], k, floor); M.sty.push(coat + (storeys && coat === COAT.PLASTER ? 32 * (S.band || 0) : 0), upper, other, ground); M.win.push(door, kind + 16 * plan, S.seed, n); if (M.roof) tell(over, P[i], M.roof); }
 }
 // does the outline r leave some of a wing's box free? (looked at a hand inside the box's edge)
 export function stepsBack(r, { c, u, v, hl, hw }) {
@@ -341,7 +342,7 @@ export function facadeMaterial() {
     const V = (way) => `${way} vec4 vFac; flat ${way} vec4 vCol, vAcc, vSty, vWin;`;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>\nattribute vec4 fac, col, acc, sty, win;\n${V('out')}\n${EAVE_VERTEX[0]}`)
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFac = fac; vCol = vec4(col.rgb * col.rgb, mod(col.a * 255.0 + 0.5, 128.0) - 0.5); vAcc = vec4(acc.rgb * acc.rgb, acc.a + (col.a > 0.5 ? 2.0 : 0.0)); vSty = sty; vWin = win; ' + EAVE_VERTEX[1]);
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFac = fac; vCol = vec4(col.rgb * col.rgb, mod(col.a * 255.0 + 0.5, 128.0) - 0.5); vAcc = vec4(acc.rgb * acc.rgb, acc.a + (col.a > 0.5 ? 2.0 : 0.0) + 4.0 * floor(sty.x / 32.0)); vSty = vec4(mod(sty.x, 32.0), sty.yzw); vWin = win; ' + EAVE_VERTEX[1]);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>\n${V('in')}\nuniform float uLit; uniform mediump sampler2DArray coatMap, bayMap; ${WINDOW_GLSL} vec3 halo = vec3(0.0); float bGlass = 0.0, lamp = 0.0; vec2 bOdd = vec2(0.0); vec3 bLamp = vec3(1.0);\n${AGE_PARS}${SKIN_PARS}`).replace(AFTER_PARS, AFTER_PARS + MIRROR_GLSL + EAVE_FRAGMENT + REVEAL_PARS).replace('#include <normal_fragment_begin>', skinNormal(revealNormal('#include <normal_fragment_begin>'))).replace('#include <lights_fragment_begin>', skinLights(revealLights(eaveLights(THREE.ShaderChunk.lights_fragment_begin))))
       .replace('#include <color_fragment>', `#include <color_fragment>
@@ -354,16 +355,16 @@ export function facadeMaterial() {
       if (vWin.w > 0.5 || vCol.a > 0.5) {
         float fh = abs(vFac.w); vec2 qx = dFdx(vFac.xy) * vec2(vFac.z, 1.0 / fh), qy = dFdy(vFac.xy) * vec2(vFac.z, 1.0 / fh), q = vec2(vFac.x * vFac.z + vWin.w * 0.5, vFac.y / fh), cell = floor(q);
         // which window: the wall's plan says (src/facade-plan.js bayOf)
-        float plan = floor(vWin.y / 16.0), role = 0.0, c0 = cell.x - (vWin.x > 254.0 ? 0.0 : vWin.x), own = 1.0 - step(0.5, abs(cell.x - vWin.x));
+        float plan = floor(vWin.y / 16.0), role = 0.0, on = cell.y, c0 = cell.x - (vWin.x > 254.0 ? 0.0 : vWin.x), own = 1.0 - step(0.5, abs(cell.x - vWin.x));
         if (plan < ${PLANS.length}.0 && cell.y > -0.5 && (cell.y > 0.5 || vSty.w < ${BAY.GARAGE}.0)) {
           float x = mod((mod(vWin.z + 0.5, 2.0) > 1.0 ? -c0 : c0) + ${PLAN.DOOR}.5, ${PLAN.W}.0), y = cell.y < ${PLAN.H - 0.5} ? cell.y : ${PLAN.H - 2}.0 + mod(cell.y + 0.5, 2.0);
           role = floor(texelFetch(bayMap, ivec3(int(x), int(plan * ${PLAN.H}.0 + y + 0.01), ${BAY.COUNT}), 0).r * 255.0 + 0.5);
-          if (role == ${PLAN.STAIR}.0 && !(cell.y < 0.5 && own > 0.5) && vCol.a > 1.5) { q.y -= ${PLAN.HALF}; cell.y = floor(q.y); if (cell.y > vCol.a - 1.5) role = ${PLAN.BLANK}.0; }   // (on the landing: src/facade-plan.js landing)
+          if (role == ${PLAN.STAIR}.0 && !(cell.y < 0.5 && own > 0.5) && vCol.a > 1.5) { q.y -= ${PLAN.HALF}; cell.y = floor(q.y); if (cell.y > vCol.a - 1.5 || cell.y < on - 0.5) role = ${PLAN.BLANK}.0; }   // (on the landing: src/facade-plan.js landing; under it there is wall, not the head of the door below)
         }
         // a window, told apart from the same one on another house, the same on every phone: whole numbers all the way (as src/house-trim.js windowNumber has it)
         #define M251(v) floor(mod((v) + 0.5, 251.0))
         float h1 = M251(vWin.z + cell.x * 37.0 + cell.y * 101.0 + 2510.0), h2 = M251(h1 * h1 + cell.x * 11.0 + cell.y * 5.0 + 527.0), rnd = (h2 + 0.5) / 251.0, odd = (M251(h2 * h2 + h1 * 29.0) + 0.5) / 251.0;
-        float down = 1.0 - step(0.5, cell.y), door = down * (1.0 - step(0.5, abs(cell.x - vWin.x))), kind = role == ${PLAN.STAIR}.0 ? ${BAY.SMALL}.0 : role == ${PLAN.FRENCH}.0 ? ${BAY.FRENCH}.0 : down > 0.5 ? vSty.w : role == ${PLAN.OTHER}.0 ? vSty.z : vSty.y; kind = mix(kind, mod(vWin.y, 16.0), door);
+        float down = 1.0 - step(0.5, cell.y), door = down * (1.0 - step(0.5, abs(cell.x - vWin.x))) * (1.0 - step(0.5, on)), kind = role == ${PLAN.STAIR}.0 ? ${BAY.SMALL}.0 : role == ${PLAN.FRENCH}.0 ? ${BAY.FRENCH}.0 : down > 0.5 ? vSty.w : role == ${PLAN.OTHER}.0 ? vSty.z : vSty.y; kind = mix(kind, mod(vWin.y, 16.0), door);
         kind = min(kind, ${BAY.SHOP}.0); float far = length(vViewPosition); vec3 N, T3, Y = viewMatrix[1].xyz, d = vec3(0.0);
         #define LOOK if (d.z == 0.0) { vec3 look = -vViewPosition / far; N = normalize(vNormal); T3 = cross(Y, N); d = vec3(dot(look, T3), dot(look, Y), max(-dot(look, N), 0.02)); }${REVEAL_GLSL}
         vec4 b = texture(bayMap, vec3(at2, floor(kind + 0.5)));
@@ -396,6 +397,7 @@ export function facadeMaterial() {
             pane = mix(vec3(0.1, 0.115, 0.13), mix(room * (1.15 - 0.6 * h.z), front.rgb, front.a) * (0.6 + 0.4 * smoothstep(0.0, 0.14, 0.78 - (q.y - cell.y))) * 0.5 / max(b.r, 0.12), lit);
           }
         }
+        ${BAND_GLSL}
         vec3 part = mix(mix(frame, vAcc.rgb, b.b), pane, b.g);
         skinBare *= 1.0 - max(b.a, inTurn); wall = mix(wall, part, b.a) * b.r * 2.0 * (1.0 - (1.0 - inDim) * in1); bLamp = mix(vec3(1.0), min(part * vec3(3.1, 3.7, 5.0) * (1.0 - 0.74 * shop), 0.85), lit * smoothstep(0.05, 0.3, b.g));   // (a lamp lights the things in the room, each in its own colour)
         rnd *= 1.0 - 0.6 * shop;   // shops leave theirs on
@@ -404,7 +406,7 @@ export function facadeMaterial() {
         // on Low its light spreads over the wall round it here (the others have the frame's own bloom)
         if (softOn > 0.5 && in1 > 0.5 && shop < 0.5 && rnd <= ${LIT.toFixed(2)} * uLit) halo += vec3(1.0, 0.6, 0.27) * (paneGlow(bayMap, q, floor(kind + 0.5)) * uLit * (0.55 + 0.45 * odd));
         // shade under the eaves, and the damp and dirt at a wall's foot
-        if (vFac.w > 0.0) wall *= (1.0 - (vAcc.a > 1.5 ? 0.0 : 0.42) * exp(-max(vCol.a * fh - vFac.y, 0.0) * 1.7)) * mix(0.68, 1.0, smoothstep(-0.3, 0.8, vFac.y));
+        if (vFac.w > 0.0) wall *= (1.0 - (mod(vAcc.a, 4.0) > 1.5 ? 0.0 : 0.42) * exp(-max(vCol.a * fh - vFac.y, 0.0) * 1.7)) * mix(0.68, 1.0, smoothstep(-0.3, 0.8, vFac.y));
       }
       diffuseColor.rgb = wall;`)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1.0, 0.56, 0.22) * lamp * 0.95 * bLamp + halo;')
@@ -423,7 +425,7 @@ export function facadeMaterial() {
       }
       #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'dl-facade-19';
+  m.customProgramCacheKey = () => 'dl-facade-20';
   return wettenAs(m, 'roof');   // rain: darker walls, roofs shine
 }
 // M as a geometry: small numbers in bytes, and a wall's or a roof's two triangles share the two corners they have in common. (A village

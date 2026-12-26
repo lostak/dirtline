@@ -3,6 +3,7 @@
 import { COAT, BAY } from './facade-paint.js';
 const { PLASTER, SIDING, BOARDS, STONE, LOGS, BRICK, SLATE, TILES, SEAM, IRON } = COAT, B = BAY;
 // doors: [kind, how many of ten], the rest the plain one
+// band: [share of its houses, which of BAND (src/facade-band.js)] round the windows, on plaster
 // peak: [share of its houses, coat, colours] of the triangle under a gable, where that is not of what the walls are of
 // share: how many of ten are like this; coat, colours: the walls; base: another coat for the ground floor. upper, other: its windows (other: a few of
 // them), ground: those of the ground floor; accents: shutters and doors; frames: 0 dark wood .. 1 white
@@ -11,18 +12,18 @@ const TIMBER = ['#5a4534', '#6b5440', '#4c3a2d', '#7a624a', '#87705a'], CREAM = 
 const EARTH = ['#6b5a48', '#7a6a55', '#57503f', '#8a7a62', '#5f4a3a', '#75695c'], PAINT = ['#d9d6cc', '#c3c8c6', '#8f9b9a', '#b8ac93', '#7a2f28', '#5d6e74', '#e4e0d4', '#a39a84'];
 export const PLACES = [
   // the Riviera: ochre and rose plaster, green shutters, low roofs of clay tiles
-  { name: 'riviera', doors: [[B.PANEL, 4], [B.PLANK, 3]], box: [42, 44.75, 6.5, 11], pitch: [0.3, 0.36], eave: 0.35, gable: 0.4, roofs: [[TILES, ['#a8593a', '#b56a45', '#9a5238', '#b87a55']]], tall: 22, balcony: 0.3, quoins: [0.3, '#e0d3bb'], chimney: 0.6, flowers: 0.3, solar: 0.1,
+  { name: 'riviera', band: [0.75, [1]], doors: [[B.PANEL, 4], [B.PLANK, 3]], box: [42, 44.75, 6.5, 11], pitch: [0.3, 0.36], eave: 0.35, gable: 0.4, roofs: [[TILES, ['#a8593a', '#b56a45', '#9a5238', '#b87a55']]], tall: 22, balcony: 0.3, quoins: [0.3, '#e0d3bb'], chimney: 0.6, flowers: 0.3, solar: 0.1,
     walls: [W(10, PLASTER, ['#dcb583', '#e3c79c', '#d29a78', '#e8d6b0', '#cf8f6a', '#e9dcc4'], { upper: B.SHUTTERS, other: B.SHUTTERS, ground: B.SHUTTERS, accents: ['#2f5a3c', '#39654a', '#4a3a2a'] })] },
   // the Alps: plaster below, sun-burnt boards above, wide eaves over balconies
-  { name: 'alps', doors: [[B.PLANK, 6], [B.GLAZED, 1.5]], box: [44.75, 48.6, 5, 17], pitch: [0.36, 0.5], eave: 1.15, gable: 0.88, roofs: [[TILES, ['#6b4a3a', '#7a5140', '#5a4238', '#8a5a44']], [SLATE, ['#4d4c4c', '#5c5a57', '#443f3c']], [SEAM, ['#5a5c5c', '#4a4038']]], tall: 20, balcony: 0.85, wood: 0.5, quoins: [0.3, '#b5ada0'], peak: [[0.6, BOARDS, TIMBER]], chimney: 0.85, flowers: 0.7, solar: 0.22, rooflight: 0.35,
+  { name: 'alps', band: [0.8, [1, 2, 2]], doors: [[B.PLANK, 6], [B.GLAZED, 1.5]], box: [44.75, 48.6, 5, 17], pitch: [0.36, 0.5], eave: 1.15, gable: 0.88, roofs: [[TILES, ['#6b4a3a', '#7a5140', '#5a4238', '#8a5a44']], [SLATE, ['#4d4c4c', '#5c5a57', '#443f3c']], [SEAM, ['#5a5c5c', '#4a4038']]], tall: 20, balcony: 0.85, wood: 0.5, quoins: [0.3, '#b5ada0'], peak: [[0.6, BOARDS, TIMBER]], chimney: 0.85, flowers: 0.7, solar: 0.22, rooflight: 0.35,
     walls: [W(5, BOARDS, TIMBER, { base: [PLASTER, CREAM], upper: B.SHUTTERS, other: B.CASEMENT, ground: B.SHUTTERS, accents: ['#7a3322', '#2f5238', '#6b4a30', '#efe9dc'], frames: [1, 1, 0.2] }),
       W(3, PLASTER, CREAM, { upper: B.SHUTTERS, other: B.CASEMENT, ground: B.CASEMENT, accents: ['#2f5238', '#6b4a30', '#7a3322', '#5a6a72'], frames: [1, 0.2] }),
       W(2, BOARDS, TIMBER, { base: [STONE, ['#8d877c', '#9a9284', '#7f7a70']], upper: B.CASEMENT, other: B.SHUTTERS, ground: B.SMALL, accents: ['#4a3020', '#7a3322'], frames: [0.15, 1] })] },
   // the low German hills: white walls, dark slate on the roof and often on the weather side
-  { name: 'sauerland', doors: [[B.GLAZED, 4], [B.PLANK, 2], [B.PANEL, 1]], box: [48.6, 54, 5, 15], pitch: [0.8, 0.95], eave: 0.5, gable: 0.8, roofs: [[SLATE, ['#3a3e44', '#44474c', '#33363b']]], tall: 16, balcony: 0.35, wood: 0.3, quoins: [0.2, '#b0a894'], peak: [[0.35, SLATE, ['#5a5f66', '#666a71', '#4d5157']], [0.25, BOARDS, TIMBER]], chimney: 0.8, flowers: 0.35, solar: 0.3, rooflight: 0.45,
+  { name: 'sauerland', band: [0.4, [1]], doors: [[B.GLAZED, 4], [B.PLANK, 2], [B.PANEL, 1]], box: [48.6, 54, 5, 15], pitch: [0.8, 0.95], eave: 0.5, gable: 0.8, roofs: [[SLATE, ['#3a3e44', '#44474c', '#33363b']]], tall: 16, balcony: 0.35, wood: 0.3, quoins: [0.2, '#b0a894'], peak: [[0.35, SLATE, ['#5a5f66', '#666a71', '#4d5157']], [0.25, BOARDS, TIMBER]], chimney: 0.8, flowers: 0.35, solar: 0.3, rooflight: 0.45,
     walls: [W(7, PLASTER, ['#ece9e2', '#e2ded4', '#f0ede6'], { upper: B.CASEMENT, other: B.CASEMENT, ground: B.CASEMENT, accents: ['#2f3a34', '#3a3e44', '#5a3322'] }), W(3, SLATE, ['#666a71', '#5a5f66', '#74777c'], { base: [PLASTER, ['#ece9e2', '#e2ded4']], upper: B.CASEMENT, other: B.SMALL, ground: B.CASEMENT, accents: ['#2f3a34', '#5a3322'] })] },
   // the Scottish Highlands: whitewashed or stone, slate roofs, small panes
-  { name: 'highlands', doors: [[B.PLANK, 3], [B.PANEL, 3]], box: [50, 60, -11, 2], pitch: [0.78, 0.92], eave: 0.22, gable: 0.92, roofs: [[SLATE, ['#474b52', '#3e4249', '#52555a']]], tall: 14, balcony: 0, wood: 0.2, quoins: [0.85, '#b3a78f'], chimney: 1, flowers: 0.2, solar: 0.08, rooflight: 0.45,
+  { name: 'highlands', band: [0.7, [3, 3, 1]], doors: [[B.PLANK, 3], [B.PANEL, 3]], box: [50, 60, -11, 2], pitch: [0.78, 0.92], eave: 0.22, gable: 0.92, roofs: [[SLATE, ['#474b52', '#3e4249', '#52555a']]], tall: 14, balcony: 0, wood: 0.2, quoins: [0.85, '#b3a78f'], chimney: 1, flowers: 0.2, solar: 0.08, rooflight: 0.45,
     walls: [W(6, PLASTER, ['#ebe8df', '#e0dccf', '#d8d4c8', '#efece4'], { upper: B.SASH, other: B.SASH, ground: B.SASH, accents: ['#2b3f55', '#5a2525', '#264534', '#333333'] }), W(3, STONE, ['#8f897e', '#7f7a71', '#9c9080'], { upper: B.SASH, other: B.SASH, ground: B.SASH, accents: ['#2b3f55', '#5a2525', '#264534'] }), W(1, SIDING, ['#6b5a48', '#57503f'], { upper: B.CASEMENT, other: B.PICTURE, ground: B.CASEMENT, accents: ['#333333'], frames: [0.2] })] },
   // the desert: smooth stucco the colour of the ground, low roofs
   { name: 'desert', doors: [[B.PLANK, 4], [B.GLAZED, 3]], box: [31, 39.6, -115, -107.8], pitch: [0.26, 0.38], eave: 0.55, gable: 0.6, roofs: [[SEAM, ['#7a5a45', '#8a8478', '#6b4a3a']], [SLATE, ['#7f6a58', '#8d7c6a', '#6e5f52']], [TILES, ['#a8654a', '#96583f']]], tall: 9, balcony: 0.1, chimney: 0.3, flat: 0.35, solar: 0.25,
@@ -59,6 +60,7 @@ export function houseStyle(place, id, area, h, colour = null) {
     flowers: !hut && lot(id, 18) < (place.flowers || 0), solar: !hut && lot(id, 19) < (place.solar || 0), rooflight: !hut && lot(id, 20) < (place.rooflight || 0), southern: place.name === 'south',
     quoins: !hut && place.quoins && lot(id, 131) < place.quoins[0] ? place.quoins[1] : null,   // (dressed stones at the corners: src/house-trim.js)
     peak: hut || !place.peak || w.coat === BOARDS || w.coat === LOGS ? null : peakOf(place.peak, id, w.coat),   // (what is under the roof at its ends, over the last storey: [coat, colour] or null for the same as the walls)
+    band: !hut && place.band && lot(id, 136) < place.band[0] ? pick(place.band[1], lot(id, 137)) : 0,   // (a frame painted round its windows)
     chimney: !hut && !hall && lot(id, 15) < place.chimney, balcony: !hut && storeys > 1 && lot(id, 16) < place.balcony, wood: !hut && !hall && lot(id, 17) < (place.wood || 0), hut, hall, tall: place.tall,
   };
 }

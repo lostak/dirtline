@@ -7,6 +7,8 @@ import { ROOT_DIVE, ROOTS } from './detail.js';
 import { SOIL, SOIL_U } from './soil.js';
 import { stoneColor } from './cliff.js';
 import { overShade } from './castshade.js';
+import { ROCK } from './rock-paint.js';
+import { LOG, MOSS_U } from './deadwood.js';
 
 // Facets softened: every corner's normal leans from its own face's (hard 1) to the mean of the faces that meet there, so
 // a stone has worn edges instead of a cut gem's.
@@ -22,23 +24,29 @@ export function wornNormals(g, hard) {
 }
 // A rock: a ball with flat faces split off it (seeded), a little uneven, whole underneath too
 // (on a steep slope its lower side comes out of the ground), darker there.
-// Its top is at 1, so a trail stone stands exactly as high as the bump the tyres feel. One shape, varied per instance by
-// scale and yaw.
-const CUTS = [[0.25, 1, 0.1, 0.72], [0.95, 0.35, 0.2, 0.74], [-0.7, 0.45, 0.6, 0.7], [-0.35, 0.5, -0.85, 0.66], [0.6, 0.3, -0.75, 0.82], [0.3, 0.25, 0.95, 0.8], [-1, 0.1, -0.15, 0.86], [-0.35, 0.9, 0.3, 0.8]];
-export function rockGeometry() {
+// Its top is at 1, so a trail stone stands exactly as high as the bump the tyres feel. There are two: a rounded one, and one
+// split along its beds, flat on top with steep sides (BLOCK). Both are in the one geometry, corner by corner (alt, altN: the
+// other one's), and each stone is one or the other by where it lies (TWO_GLSL); scale and yaw do the rest.
+const ROUND = [[0.25, 1, 0.1, 0.72], [0.95, 0.35, 0.2, 0.74], [-0.7, 0.45, 0.6, 0.7], [-0.35, 0.5, -0.85, 0.66], [0.6, 0.3, -0.75, 0.82], [0.3, 0.25, 0.95, 0.8], [-1, 0.1, -0.15, 0.86], [-0.35, 0.9, 0.3, 0.8]];
+const BLOCK = [[0.14, 1, 0.06, 0.6], [1, 0.16, 0.12, 0.74], [-0.9, 0.12, 0.42, 0.78], [0.12, 0.1, 1, 0.68], [0.25, 0.14, -1, 0.72], [-0.6, 0.55, -0.55, 0.76], [0.75, 0.7, 0.6, 0.86]];
+function stoneShape(cuts) {
   const g = new THREE.IcosahedronGeometry(1, 2), P = g.attributes.position; let top = 0;
   for (let i = 0; i < P.count; i++) {
     const x = P.getX(i), y = P.getY(i), z = P.getZ(i), h = Math.sin(x * 12.9898 + y * 78.233 + z * 37.719) * 43758.5453;
-    let k = 1; for (const [a, b, c, d] of CUTS) { const l = Math.hypot(a, b, c), t = (x * a + y * b + z * c) / l; if (t > 0.05) k = Math.min(k, d / t); }
+    let k = 1; for (const [a, b, c, d] of cuts) { const l = Math.hypot(a, b, c), t = (x * a + y * b + z * c) / l; if (t > 0.05) k = Math.min(k, d / t); }
     k *= 0.97 + 0.06 * (h - Math.floor(h)); P.setXYZ(i, x * k * 1.12, y * k, z * k * 1.12); top = Math.max(top, y * k);
   }
   for (let i = 0; i < P.count; i++) if (P.getY(i) > 0) P.setY(i, P.getY(i) / top);
-  wornNormals(g, 0.4);
-  const col = new Float32Array(P.count * 3);
-  for (let i = 0; i < P.count; i++) { const v = 0.62 + 0.38 * Math.max(0, Math.min(1, (P.getY(i) + 0.35) / 1.2)); col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = v; }
-  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  return faceWays(g);
+  return faceWays(wornNormals(g, 0.4));
 }
+export function rockGeometry() {
+  const g = stoneShape(ROUND), P = g.attributes.position, b = stoneShape(BLOCK), W = g.attributes.way, col = new Float32Array(P.count * 3);
+  for (let i = 0; i < P.count; i++) { const v = 0.62 + 0.38 * Math.max(0, Math.min(1, (P.getY(i) + 0.35) / 1.2)); col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = v; }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setAttribute('alt', b.attributes.position); g.setAttribute('altN', b.attributes.normal);
+  g.setAttribute('altWay', b.attributes.way); return g;
+}
+// is the stone at (x, z) a block? The same in the shader (stones lie on a grid of their own, so a plain share of their place will do)
+const TWO_GLSL = 'fract(instanceMatrix[3].x * 0.731 + instanceMatrix[3].z * 0.417) > 0.5';
 // Which way each triangle of a stone looks most (0 x, 1 y, 2 z), so that its texture is laid on it square and no side
 // smears it. Worked out once for the shape: the change-over always runs along an edge.
 export function faceWays(g) {
@@ -52,26 +60,39 @@ export function faceWays(g) {
 // The face of a stone (src/rock-paint.js): chips, cracks and minerals close to, blotches and lichen at a larger size, and the
 // local dirt dusted up its foot. Laid on at its true size whatever the stone's, and no two stones show the same piece.
 export const STONE_MAP = { value: null };   // (src/world.js puts it here)
-export const STONE_LOOK = { FINE: 0.95, COARSE: 0.33, GRAIN: 0.85, BLOTCH: 0.55, LICHEN: 0.5, DIRT: [0.42, 0.75] };
-// size: how many times bigger all of it is, for bigger rocks
-export function stoneLook(m, size = 1) {
-  const was = m.onBeforeCompile, K = STONE_LOOK, f = (v) => v.toFixed(3);
+// DEEP: m from its deepest crack to its highest edge, for a stone's own size; MOSS: from how far up it looks, .. all of it
+export const STONE_LOOK = { FINE: 0.95, COARSE: 0.33, GRAIN: 0.85, BLOTCH: 0.55, LICHEN: 0.5, DIRT: [0.42, 0.75], DEEP: 0.034, STEEP: 1.1, MOSS: [0.3, 0.62] };
+// size: how many times bigger all of it is, for bigger rocks. two: the shape has another in it. Moss grows on those that say so (aMoss, 0 .. 1), as much as
+// the logs round there have
+// foot: where in the shape's own measure it comes out of the ground
+export function stoneLook(m, size = 1, two = false, foot = 0) {
+  const was = m.onBeforeCompile, K = STONE_LOOK, f = (v) => v.toFixed(3), e = 1.5 / ROCK.SIZE;
   m.onBeforeCompile = (sh, r) => {
-    was.call(m, sh, r); sh.uniforms.stoneMap = STONE_MAP; sh.uniforms.soilK = SOIL_U;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float way;\nvarying vec3 vStone;')
+    was.call(m, sh, r); sh.uniforms.stoneMap = STONE_MAP; sh.uniforms.soilK = SOIL_U; sh.uniforms.mossK = MOSS_U;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\nattribute float way; attribute float aMoss;\nvarying vec4 vStone;${two ? '\nattribute vec3 alt; attribute vec3 altN; attribute float altWay;' : ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-  { vec3 sp = transformed * vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
-    vStone = vec3((way < 0.5 ? sp.zy : way < 1.5 ? sp.xz : sp.xy) + fract(instanceMatrix[3].xz * 0.371) * ${f(size * 7)}, position.y); }`);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vStone;\nuniform sampler2D stoneMap;\nuniform vec3 soilK;')
+  { ${two ? `bool two = ${TWO_GLSL}; if (two) transformed = alt; float to = two ? altWay : way;` : 'float to = way;'}
+    vec3 sp = transformed * vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+    vStone = vec4((to < 0.5 ? sp.zy : to < 1.5 ? sp.xz : sp.xy) + fract(instanceMatrix[3].xz * 0.371) * ${f(size * 7)}, transformed.y, aMoss); }`);
+    if (two) sh.vertexShader = sh.vertexShader.replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n  if (${TWO_GLSL}) objectNormal = altN;`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vStone;\nuniform sampler2D stoneMap;\nuniform vec3 soilK; uniform float mossK; float stoneH = 0.5, stoneMoss = 0.0;')
       .replace('#include <color_fragment>', `#include <color_fragment>
-  { float fine = texture2D(stoneMap, vStone.xy * ${f(K.FINE / size)}).r - 0.5; vec4 far = texture2D(stoneMap, vStone.xy * ${f(K.COARSE / size)} + 0.31);
+  { vec4 near = texture2D(stoneMap, vStone.xy * ${f(K.FINE / size)}), far = texture2D(stoneMap, vStone.xy * ${f(K.COARSE / size)} + 0.31); float fine = near.r - 0.5; stoneH = near.a;
     diffuseColor.rgb *= (1.0 + ${f(2 * K.GRAIN)} * fine) * (1.0 + ${f(2 * K.BLOTCH)} * (far.b - 0.5));
     float lich = far.g * ${f(K.LICHEN)} * smoothstep(-0.3, 0.05, fine);
     diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)) * vec3(1.42, 1.46, 1.24), lich);
-    float foot = 1.0 - smoothstep(-0.05, ${f(K.DIRT[0])}, vStone.z - fine * 0.5);
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${SOIL.REF.map((v) => v.toFixed(4)).join(', ')}) * soilK, foot * ${f(K.DIRT[1])} * (1.0 - wetP.w)); }`);   // (in winter there is snow at its foot, not mud)
+    // cushions of it on top, thinning out into the hollows down its sides
+    if (vStone.w > 0.0) { float up = dot(normalize(vNormal), viewMatrix[1].xyz); stoneMoss = mossK * smoothstep(${f(K.MOSS[0])}, ${f(K.MOSS[1])}, 0.72 * up * vStone.w + 0.45 * (far.b - 0.5) + 0.5 * (0.5 - near.a) + 0.3 * (far.a - 0.5));
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${LOG.MOSS.map((v) => v.toFixed(4)).join(', ')}) * (0.2 + 1.3 * near.r) * (0.35 + 1.1 * far.a) * vec3(0.8 + 0.7 * far.b, 1.0, 1.0), stoneMoss); }
+    float foot = 1.0 - smoothstep(${f(foot - 0.05)}, ${f(foot + K.DIRT[0] * (1 - foot))}, vStone.z - fine * 0.5 - 0.25 * (far.b - 0.5));
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${SOIL.REF.map((v) => v.toFixed(4)).join(', ')}) * soilK, foot * ${f(K.DIRT[1])} * (1.0 - wetP.w)); }`)   // (in winter there is snow at its foot, not mud)
+      // its cracks and chips in the light: how steep they are along and across the painted face, and which way those run on the screen
+      .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
+  { vec2 at = vStone.xy * ${f(K.FINE / size)}, lean = clamp((vec2(texture2D(stoneMap, at + vec2(${e.toFixed(6)}, 0.0)).a, texture2D(stoneMap, at + vec2(0.0, ${e.toFixed(6)})).a) - stoneH) * ${f(K.DEEP * K.FINE / e)}, -${f(K.STEEP)}, ${f(K.STEEP)}) * (1.0 - 0.6 * stoneMoss);
+    vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition), r1 = cross(py, normal), r2 = cross(normal, px); vec2 ux = dFdx(vStone.xy), uy = dFdy(vStone.xy); float det = dot(px, r1);
+    normal = normalize(abs(det) * normal - sign(det) * (lean.x * (ux.x * r1 + uy.x * r2) + lean.y * (ux.y * r1 + uy.y * r2))); }`);
   };
-  const key = m.customProgramCacheKey; m.customProgramCacheKey = () => key.call(m) + '-rock2' + size;
+  const key = m.customProgramCacheKey; m.customProgramCacheKey = () => key.call(m) + '-rock3' + size + (two ? 'b' : '');
   return m;
 }
 // A root: only what shows of it, a strip along x (thick end at -x) with a crest and sides that run out flat over the dirt,
@@ -165,6 +186,7 @@ export function cutBelow(g, at) {
     const ring = []; for (let e = 0; e < 3; e++) { const a = i + e, b = i + (e + 1) % 3, ya = P.getY(a) - at, yb = P.getY(b) - at; if (ya >= 0) ring.push([a, a, 0]); if (ya * yb < 0) ring.push(a < b ? [a, b, ya / (ya - yb)] : [b, a, yb / (yb - ya)]); }
     for (let k = 1; k < ring.length - 1; k++) for (const r of [ring[0], ring[k], ring[k + 1]]) for (const n of names) put(n, ...r);
   }
+  if (out.alt) for (let i = 1; i < out.alt.length; i += 3) if (out.position[i] < at + 1e-6) out.alt[i] = Math.min(out.alt[i], at);   // (the other shape's rim is in the ground too)
   const c = new THREE.BufferGeometry(); for (const n of names) c.setAttribute(n, new THREE.BufferAttribute(new g.attributes[n].array.constructor(out[n]), g.attributes[n].itemSize, g.attributes[n].normalized)); return c;
 }
 const nearer = (m) => {
@@ -179,11 +201,14 @@ const nearer = (m) => {
 const FWD = new THREE.Vector3(0, 0, 1), LIE_UP = new THREE.Vector3(0, 1, 0), LIE_N = new THREE.Vector3();
 export function lie(q, fx, fz, d) { const k = Math.min(1, d / Math.max(1e-9, Math.hypot(fx, fz))); return q.setFromUnitVectors(LIE_UP, LIE_N.set(fx * k, d, fz * k).normalize()); }
 
+// moss on a trail's stones, where they lie in the woods: tyres and boots keep it off the small ones ([all, by chance, a metre of radius])
+export const MOSS = { TRAIL: [0.25, 0.35, 0.9] };
+
 export class TrailDetailView {
   // R: draw radius around the rider (m)
   constructor(root, R) {
     this.root = root; this.R = R; this.cx = Infinity; this.cz = Infinity; this.index = null;
-    const mat = nearer(stoneLook(wettenAs(new THREE.MeshLambertMaterial({ vertexColors: true }), 'rock')));
+    const mat = nearer(stoneLook(wettenAs(new THREE.MeshLambertMaterial({ vertexColors: true }), 'rock'), 1, true, seatY));
     this.rocks = new THREE.InstancedMesh(cutBelow(rockGeometry(), seatY), mat, 4000);
     this.roots = new THREE.InstancedMesh(rootGeometry(), nearer(rootMaterial()), 2500);
     this.shape = new THREE.InstancedBufferAttribute(new Float32Array(2500 * 4), 4); this.shape.setUsage(THREE.DynamicDrawUsage); this.roots.geometry.setAttribute('aRoot', this.shape);
@@ -193,6 +218,7 @@ export class TrailDetailView {
       root.add(im);
     }
     overShade(this.rocks);
+    this.moss = new THREE.InstancedBufferAttribute(new Float32Array(4000), 1); this.moss.setUsage(THREE.DynamicDrawUsage); this.rocks.geometry.setAttribute('aMoss', this.moss);
     this.roots.renderOrder = 1.2;   // they fade into the dirt: after the trails (1) and roads (1.1), before tracks and shadows (2)
     this.rocks.setColorAt(0, new THREE.Color(1, 1, 1)); this.rocks.instanceColor.setUsage(THREE.DynamicDrawUsage);
   }
@@ -200,6 +226,7 @@ export class TrailDetailView {
   setIndex(index) { this.index = index; this.cx = this.cz = Infinity; }
   // known(x, z), when given: is it known yet whether trees grow there? A desert trail must not start out full of roots
   known = null;
+  mossy = null;   // (x, z) -> 0 .. 1: how much moss a stone there may have
   more = null;    // (x, z, R) -> stones to draw that are not the trails' (a creek's, src/creek.js): only looked at, never ridden over
   // base(x, z): the drawn trail under the item; tint(x, z): the imagery's ground colour
   // (sRGB 0..255) or null: rocks are the local stone (red in Sedona, grey granite in Tahoe; src/cliff.js stoneColor)
@@ -219,7 +246,7 @@ export class TrailDetailView {
         // ellipsoid r x 1.6h x r, sunk so its top stands h above the surface, as the physics bump does
         s.set(it.r, it.h * SEAT.TALL, it.r * (0.8 + it.tone * 0.4)); p.set(it.x, y - it.h * SEAT.SUNK, it.z);
         m.compose(p, q, s); this.rocks.setMatrixAt(nr, m);
-        c.setRGB(...stoneColor(tint(it.x, it.z), it.tone)); this.rocks.setColorAt(nr, c); nr++;
+        c.setRGB(...stoneColor(tint(it.x, it.z), it.tone)); this.rocks.setColorAt(nr, c); this.moss.array[nr] = this.mossy ? this.mossy(it.x, it.z) * Math.min(1, MOSS.TRAIL[0] + it.tone * MOSS.TRAIL[1] + it.r * MOSS.TRAIL[2]) : 0; nr++;
       } else {
         if (nt >= this.roots.instanceMatrix.count) continue;
         // lying along the ground, down its slope and over its curve: a level one stood out of a bank at one end
@@ -230,7 +257,7 @@ export class TrailDetailView {
       }
     }
     this.rocks.count = nr; this.roots.count = nt;
-    if (nr) sent(nr, this.rocks.instanceMatrix, this.rocks.instanceColor); if (nt) sent(nt, this.roots.instanceMatrix, this.shape, this.curve, this.roots.instanceColor);
+    if (nr) sent(nr, this.rocks.instanceMatrix, this.rocks.instanceColor, this.moss); if (nt) sent(nt, this.roots.instanceMatrix, this.shape, this.curve, this.roots.instanceColor);
     this.shown = nr + nt; this.lying = lying; this.turn++;
   }
   dispose() { for (const im of [this.rocks, this.roots]) { this.root.remove(im); im.geometry.dispose(); im.material.dispose(); im.dispose(); } }

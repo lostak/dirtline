@@ -5,10 +5,11 @@ import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
 import { stoneColor, STONE, bedShare, rockColor, CLIFF, CLIFF_PARS, CLIFF_MAP } from '../src/cliff.js';
 import { srgbToLinear } from '../src/phototrue.js';
-import { lie, rockGeometry, wornNormals, stoneLook, faceWays, STONE_MAP, STONE_LOOK, TrailDetailView } from '../src/rocks.js';
+import { lie, rockGeometry, wornNormals, cutBelow, seatY, MOSS, stoneLook, faceWays, STONE_MAP, STONE_LOOK, TrailDetailView } from '../src/rocks.js';
 import { Forest, FOREST } from '../src/forest.js';
 import { paintRock, ROCK } from '../src/rock-paint.js';
 import { rockTexture, growRock } from '../src/sward.js';
+import { DEBRIS } from '../src/forest.js';
 import { cragGeometry, Crags, CRAGS } from '../src/crags.js';
 import { SOIL_U } from '../src/soil.js';
 globalThis.document ||= { createElement: () => ({ getContext: () => ({ createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData() {} }) }) };
@@ -42,6 +43,19 @@ test('a worn shape: flat faces with softened edges, about a metre round for a ra
   assert.ok(spread(0) < 1e-3); assert.ok(spread(0.4) > 0.2 && spread(0.4) < spread(1) * 0.6);
 });
 
+test('the other shape in it, a block: as high as the first, flatter on top and steeper at the sides, its rim in the ground', () => {
+  const g = rockGeometry(), P = g.attributes.position, A = g.attributes.alt, N = g.attributes.altN, W = g.attributes.altWay; assert.equal(A.count, P.count); assert.equal(W.count, P.count);
+  let top = 0, wide = 0; for (let i = 0; i < A.count; i++) { top = Math.max(top, A.getY(i)); wide = Math.max(wide, Math.hypot(A.getX(i), A.getZ(i))); assert.ok(Math.abs(Math.hypot(N.getX(i), N.getY(i), N.getZ(i)) - 1) < 1e-5); } assert.ok(Math.abs(top - 1) < 1e-6 && wide > 0.8 && wide < 1.2, `${top} high, ${wide} wide`);
+  const flat = (B) => { let a = 0, all = 0; const v = (i) => new THREE.Vector3().fromBufferAttribute(B, i); for (let i = 0; i < B.count; i += 3) { const c = v(i + 1).sub(v(i)).cross(v(i + 2).sub(v(i))), l = c.length(); if (v(i).y < 0.35) continue; all += l; if (c.y / l > 0.95) a += l; } return a / all; }; assert.ok(flat(A) > flat(P) * 1.3, `flat on top: ${flat(A).toFixed(2)} and ${flat(P).toFixed(2)}`);
+  for (const at of [seatY, DEBRIS.SUNK - 0.04]) { const c = cutBelow(g, at), p = c.attributes.position, a = c.attributes.alt; let rim = 0; for (let i = 0; i < p.count; i++) if (p.getY(i) < at + 1e-5) { rim++; assert.ok(a.getY(i) <= at + 1e-5, `its rim is ${a.getY(i) - at} over the ground`); } assert.ok(rim > 20); }
+});
+
+test('moss on the stones of a trail in the woods, more on the big ones nobody rides over, none in the open', () => {
+  const v = new TrailDetailView(new THREE.Group(), 60), at = (x, r) => ({ kind: 'rock', x, z: 4, r, h: 0.12, yaw: 1, tone: 0.4 }), M = () => Array.from(v.moss.array.slice(0, 3)); v.setIndex({ near: () => [at(3, 0.2), at(4, 0.7), at(-3, 0.7)] });
+  v.update(0, 0, () => 10, () => null); assert.deepEqual(M(), [0, 0, 0], 'nobody knows of woods'); v.mossy = (x) => (x > 0 ? 1 : 0); v.setIndex(v.index); v.update(0, 0, () => 10, () => null);
+  const m = M(); assert.ok(m[0] > 0 && m[1] > m[0] && m[1] <= 1 && m[2] === 0, m.join(' ')); assert.ok(Math.abs(m[0] - (MOSS.TRAIL[0] + 0.4 * MOSS.TRAIL[1] + 0.2 * MOSS.TRAIL[2])) < 1e-6); v.dispose();
+});
+
 test('stones lie on the slope and have an underside, so none hangs over the ground like a cap', () => {
   const P = rockGeometry().attributes.position; let low = 0; for (let i = 0; i < P.count; i++) low = Math.min(low, P.getY(i)); assert.ok(low < -0.75, `reaches ${low} down`);
   const q = new THREE.Quaternion(), up = (fx, fz, d) => new THREE.Vector3(0, 1, 0).applyQuaternion(lie(q, fx, fz, d));
@@ -57,7 +71,7 @@ test('trail stones, boulders and crags share one look, bigger on bigger rocks; t
   const trail = new TrailDetailView(root, 60), forest = new Forest(root, w, FOREST.low, { conifer: new THREE.BoxGeometry(), broadleaf: new THREE.BoxGeometry(), coniferLight: new THREE.BoxGeometry(), broadleafLight: new THREE.BoxGeometry(), log: new THREE.BoxGeometry(), boulder: rockGeometry() }, () => new THREE.MeshLambertMaterial()), crags = new Crags(root, w, CRAGS.low);
   const mats = [trail.rocks.material, forest.debris[1].material, crags.meshes[0].material], keys = new Set(mats.map((m) => m.customProgramCacheKey())); assert.equal(keys.size, 3);
   const src = mats.map((m) => { const L = THREE.ShaderLib.lambert, sh = { uniforms: {}, vertexShader: L.vertexShader, fragmentShader: L.fragmentShader }; m.onBeforeCompile(sh); assert.equal(sh.uniforms.stoneMap, STONE_MAP); assert.equal(sh.uniforms.soilK, SOIL_U); assert.ok(sh.vertexShader.includes('vStone = ') && sh.fragmentShader.includes('float lich')); return sh.fragmentShader; });
-  assert.deepEqual(src.map((s) => +s.match(/texture2D\(stoneMap, vStone\.xy \* ([\d.]+)\)/)[1]), [1, 3, 9].map((k) => +(STONE_LOOK.FINE / k).toFixed(3))); for (const s of src) assert.equal(s.split('texture2D(stoneMap').length - 1, 2, 'two look-ups');
+  assert.deepEqual(src.map((s) => +s.match(/texture2D\(stoneMap, vStone\.xy \* ([\d.]+)\)/)[1]), [1, 3, 9].map((k) => +(STONE_LOOK.FINE / k).toFixed(3))); for (const s of src) assert.equal(s.split('texture2D(stoneMap').length - 1, 4, 'four look-ups: its face near and far, and how it slopes two ways');
 });
 
 test('beds only in warm rock: sandstone has them, granite has none, and it goes over smoothly', () => {
@@ -86,9 +100,11 @@ test('the painted rock: keeps the stone its colour, has no seam, dark cracks and
   const px = paintRock(), N = ROCK.SIZE, ch = (c) => Array.from({ length: N * N }, (_, i) => px[i * 4 + c] / 255), mean = (a) => a.reduce((p, v) => p + v) / a.length; assert.equal(px.length, N * N * 4);
   const [R, G, B] = [0, 1, 2].map(ch); for (const c of [R, B]) assert.ok(Math.abs(mean(c) - 0.5) < 0.004); const share = G.filter((v) => v > 0.3).length / G.length; assert.ok(share > 0.04 && share < 0.3, `lichen on ${share.toFixed(2)}`);
   const dark = R.filter((v) => v < 0.25).length / R.length, pale = R.filter((v) => v > 0.75).length / R.length; assert.ok(dark > 0.01 && dark < 0.15 && pale > 0.01 && pale < 0.15, `${dark.toFixed(3)} ${pale.toFixed(3)}`);
+  // how far it stands out: all of a byte's range, dark where it is deep, and no step from one dot to the next steeper than the shader takes
+  const A = ch(3); assert.ok(Math.min(...A.slice(0, 1e5)) < 0.15 && Math.max(...A.slice(0, 1e5)) > 0.85); let hollow = 0, high = 0, n = 0, m = 0, steep = 0; for (let i = 0; i < A.length; i++) { const d = Math.abs(A[i] - A[i % N ? i - 1 : i + N - 1]) * STONE_LOOK.DEEP * STONE_LOOK.FINE * N; if (d > STONE_LOOK.STEEP) steep++; if (A[i] < 0.3) { hollow += R[i]; n++; } else if (A[i] > 0.7) { high += R[i]; m++; } } assert.ok(hollow / n < high / m - 0.1, `${hollow / n} ${high / m}`); assert.ok(steep / A.length < 0.05, `${steep}`);
   // grain and broken edges, not a net of black lines drawn round every plate
   const black = R.filter((v) => v < 0.15).length / R.length; assert.ok(black < 0.012, `black on ${black.toFixed(4)}`);
-  for (const F of [R, G, B]) { let edge = 0, inside = 0; for (let k = 0; k < N; k++) { edge += Math.abs(F[k * N] - F[k * N + N - 1]) + Math.abs(F[k] - F[(N - 1) * N + k]); for (const m of [40, 90, 150, 200]) inside += (Math.abs(F[k * N + m] - F[k * N + m + 1]) + Math.abs(F[m * N + k] - F[(m + 1) * N + k])) / 4; } assert.ok(edge < inside * 1.6 + 1, `edge ${edge.toFixed(1)}, inside ${inside.toFixed(1)}`); }
+  for (const F of [R, G, B, A]) { let edge = 0, inside = 0; for (let k = 0; k < N; k++) { edge += Math.abs(F[k * N] - F[k * N + N - 1]) + Math.abs(F[k] - F[(N - 1) * N + k]); for (const m of [40, 90, 150, 200]) inside += (Math.abs(F[k * N + m] - F[k * N + m + 1]) + Math.abs(F[m * N + k] - F[(m + 1) * N + k])) / 4; } assert.ok(edge < inside * 1.6 + 1, `edge ${edge.toFixed(1)}, inside ${inside.toFixed(1)}`); }
 });
 
 test('no side of a stone smears its face: every triangle is textured from the way it looks most, one way for all its corners', () => {
