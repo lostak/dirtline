@@ -128,7 +128,7 @@ export const softFor = (cell) => 1 + cell * 0.25;
 // hills round it: terrainRay). JS twin of the shader's march; fields = TerrainShade.fields, top = highest ground.
 // Returns { t, lit } of the first hit (lit 0 shade .. 1 sun), { t: -1 } when the ray rises clear of everything
 // (sky), { t: -2 } when it leaves the fields first (unknown).
-export const RAY = { STEPS: 40, FIRST: 6, GROW: 1.17, BANK: 4, LIT_SOFT: 20 };
+export const RAY = { STEPS: 40, FIRST: 6, GROW: 1.17, BANK: 4, HILL: 12, LOW: 0.4, LIT_SOFT: 20 };   // m: ground this much above the start begins to count, and counts in full (between the two a ray passes as if it had cleared it, by LOW at first: no edge where a bank gets high enough)
 export function fieldAt(fields, x, z) {
   for (const [f, e] of [[fields.near, 0.01], [fields.far, 0]]) {
     if (!f || !f.ground) continue;
@@ -153,14 +153,15 @@ export function terrainRay(fields, top, o, d) {
     if (!g || g[0] < -5e4) return { t: -2 };
     // ground only a little above the start (a lake bed in the DEM, ripples of the shore) is not a bank
     const gap = py - g[0];
-    if (gap < 0 && g[0] > o.y + RAY.BANK) {
+    const u = Math.min(1, Math.max(0, (g[0] - o.y - RAY.BANK) / (RAY.HILL - RAY.BANK))), full = u * u * (3 - 2 * u);
+    if (gap < 0 && full >= 1) {
       // distance: where the ray crossed the ground between the samples; light: at the sample inside the hill
       // (the crossing can land on the flat in front of a steep face)
       const th = i === 0 ? t : pt + ((t - pt) * pg) / (pg - gap);
       const e = Math.min(1, Math.max(0, (g[0] - g[1] + RAY.LIT_SOFT) / RAY.LIT_SOFT));
       return { t: th, lit: e * e * (3 - 2 * e) };
     }
-    if (g[0] > o.y + RAY.BANK) by = Math.min(by, gap / t);
+    if (full > 0) by = Math.min(by, Math.max(gap, 0) / t + (1 - full) * RAY.LOW);
     pg = Math.max(0, gap); pt = t;
   }
   return { t: -1, by };
@@ -205,11 +206,12 @@ vec2 terrainRay(vec3 o, vec3 d) {
     vec2 g = shadeField(p.xz);
     if (g.x < -5e4) return vec2(-2.0, 0.0);
     float gap = p.y - g.x;
-    if (gap < 0.0 && g.x > o.y + ${RAY.BANK.toFixed(1)}) {
+    float full = smoothstep(${RAY.BANK.toFixed(1)}, ${RAY.HILL.toFixed(1)}, g.x - o.y);
+    if (gap < 0.0 && full >= 1.0) {
       float th = i == 0 ? t : pt + (t - pt) * pg / (pg - gap);
       return vec2(th, smoothstep(-${RAY.LIT_SOFT.toFixed(1)}, 0.0, g.x - g.y));
     }
-    if (g.x > o.y + ${RAY.BANK.toFixed(1)}) by = min(by, gap / t);
+    if (full > 0.0) by = min(by, max(gap, 0.0) / t + (1.0 - full) * ${RAY.LOW.toFixed(2)});
     pg = max(gap, 0.0); pt = t;
   }
   return vec2(-1.0, by);

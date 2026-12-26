@@ -144,11 +144,11 @@ test('mirrored hills: sunlit brighter than shaded, near ones dark, far ones fade
   const m = waterMaterial({ value: 0 }), sh = { uniforms: {}, vertexShader: '#include <common>\n#include <worldpos_vertex>', fragmentShader: '#include <common>\n#include <normal_fragment_maps>\n#include <opaque_fragment>' };
   m.onBeforeCompile(sh);
   const f = sh.fragmentShader;
-  assert.ok(/#ifdef TERRAIN_RAY\s*hit = terrainRay\(vWP, Rf\);\s*#endif/.test(f));
-  assert.ok(f.includes(`vec3(${WATER.HILL_SHADE.join(', ')})`) && f.includes(`vec3(${WATER.HILL_LIT.join(', ')})`) && f.includes(`-${WATER.HILL_HAZE.toFixed(1)} * (hit.x > 0.0 ? hit.x : 900.0)`));
-  assert.ok(f.includes('else if (hit.x < -1.5)'), 'no fields: the old low-ray darkening');
+  assert.ok(/#ifdef TERRAIN_RAY\s*if \(blur < 1\.0\) hit = ringed > 0\.5 && Rf\.y > ridge\.x \* [\d.]+ \+ [\d.]+ \? vec2\(-1\.0, 1\.0\) : terrainRay\(vWP, Rf\);\s*#endif/.test(f));
+  assert.ok(f.includes(`vec3(${WATER.HILL_SHADE.join(', ')})`) && f.includes(`vec3(${WATER.HILL_LIT.join(', ')})`) && f.includes('airOver(hill, hit.x > 0.0 ? hit.x : 900.0, low)'));
+  assert.ok(f.includes('else if (hit.x < -1.5 && ringed < 0.5)'), 'neither fields nor a skyline: the old low-ray darkening');
   // ripples finer than a pixel fade out (no moire on far water; a calm mirror for the far shore)
-  assert.ok(f.includes(`fwidth(ph) * ${WATER.RIPPLE_AA.toFixed(2)}`));
+  assert.ok(f.includes(`(abs(dot(px.xy, d)) + abs(dot(px.zw, d))) * f * ${WATER.RIPPLE_AA.toFixed(2)}`) && f.includes('px = vec4(dFdx(wp), dFdy(wp))'));
   const fade = (px) => Math.min(1, Math.max(0, 1.5 - px * WATER.RIPPLE_AA));   // px: radians of phase per pixel
   assert.equal(fade(0.5), 1, 'near: full ripples'); assert.equal(fade(3), 0, 'far: none'); assert.ok(fade(2) > 0 && fade(2) < 1);
 });

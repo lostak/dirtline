@@ -66,11 +66,14 @@ export function digLake(H, lake, frame, z, tx, ty, room = null, free = new Map()
     if (f === undefined) free.set(key, f = room(xOf((bx + 0.5) * BLOCK), zOf((by + 0.5) * BLOCK), BASIN.KEEP[2] + half) === Infinity);
     return f ? Infinity : room(xOf(gx + 0.5), zOf(gy + 0.5), BASIN.KEEP[2]);
   };
+  // (no shore where the map's own tiles cut the lake: it goes on there, under another name)
+  const cuts = (lake.cuts || []).map(([ax, at, lo, hi]) => { const px = ax ? (v) => latToPx(frame.lat0 - v / frame.kz, z) : (v) => lonToPx(frame.lon0 + v / frame.kx, z), pa = ax ? (v) => lonToPx(frame.lon0 + v / frame.kx, z) : (v) => latToPx(frame.lat0 - v / frame.kz, z), a = pa(lo), b = pa(hi); return [ax, px(at), Math.min(a, b) - 1, Math.max(a, b) + 1]; });
+  const goesOn = (gx, gy) => cuts.some(([ax, at, lo, hi]) => { const u = (ax ? gy : gx) + 0.5, v = (ax ? gx : gy) + 0.5; return Math.abs(u - at) < 1.6 && v > lo && v < hi; });
   for (let y = Math.max(0, Y - C.y0); y < Math.min(C.h, Y + 256 - C.y0); y++) for (let x = Math.max(0, X - C.x0); x < Math.min(C.w, X + 256 - C.x0); x++) {
     const i = y * C.w + x, d = out[i] * m; if (d > BASIN.REACH) continue;
     const gx = C.x0 + x, gy = C.y0 + y, k = (gy - Y) * 256 + gx - X, h = H[k];
     // (a pixel at the box's rim counts as in the middle of the lake: it goes on there)
-    const shore = d === 0 && ((x > 0 && !wet[i - 1]) || (x < C.w - 1 && !wet[i + 1]) || (y > 0 && !wet[i - C.w]) || (y < C.h - 1 && !wet[i + C.w]));
+    const shore = d === 0 && ((x > 0 && !wet[i - 1]) || (x < C.w - 1 && !wet[i + 1]) || (y > 0 && !wet[i - C.w]) || (y < C.h - 1 && !wet[i + C.w])) && !(cuts.length && goesOn(gx, gy));
     let to = d === 0 ? L - (shore ? BASIN.SHORE : BASIN.DEEP) : L + BASIN.LIP + Math.max(0, d - m) * BASIN.SLOPE; if (d > 0) to = Math.max(to, h - BASIN.CUT * (1 - d / BASIN.REACH)); if (h <= to) continue;
     if (room) { const r = roomAt(gx, gy); to = Math.max(to, h - Math.max(0, r - BASIN.KEEP[0]) * BASIN.KEEP[1]); if (h <= to) continue; }
     idx.push(k); hs.push(to);
@@ -86,15 +89,17 @@ export function digTile(H, lakes, frame, z, tx, ty, room = null) {
 }
 
 // Vector tiles cut a lake into parts, one a tile. Which parts are one lake: those whose straight cuts lie on the same line and
-// overlap. Gives every polygon the list of its lake's parts (p.parts, itself among them)
+// overlap. Gives every polygon the list of its lake's parts (p.parts, itself among them), and where it runs on into another one
+// (p.cuts: [0 for x or 1 for z, where, from, to] each)
 export function joinParts(polys) {
   const cuts = new Map(), up = polys.map((_, i) => i), root = (i) => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
+  for (const p of polys) p.cuts = [];
   polys.forEach((p, i) => {
     for (let k = 0; k < p.outer.length; k++) {
       const a = p.outer[k], b = p.outer[(k + 1) % p.outer.length];
       for (const ax of [0, 1]) if (Math.abs(a[ax] - b[ax]) < 0.02 && Math.abs(a[1 - ax] - b[1 - ax]) > 0.5) {
         const lo = Math.min(a[1 - ax], b[1 - ax]), hi = Math.max(a[1 - ax], b[1 - ax]), at = Math.round(a[ax] * 4);
-        for (let n = at - 1; n <= at + 1; n++) for (const c of cuts.get(ax + '/' + n) || []) if (c.i !== i && Math.min(hi, c.hi) - Math.max(lo, c.lo) > 0.5) up[root(i)] = root(c.i);
+        for (let n = at - 1; n <= at + 1; n++) for (const c of cuts.get(ax + '/' + n) || []) if (c.i !== i && Math.min(hi, c.hi) - Math.max(lo, c.lo) > 0.5) { up[root(i)] = root(c.i); for (const q of [p, polys[c.i]]) q.cuts.push([ax, a[ax], Math.max(lo, c.lo), Math.min(hi, c.hi)]); }
         const key = ax + '/' + at; if (!cuts.has(key)) cuts.set(key, []); cuts.get(key).push({ i, lo, hi });
       }
     }
@@ -116,22 +121,33 @@ export function spillOf(C, near, low) {
 
 // The shallows: the height cells round (x, z) where a lake's water meets the ground, as triangles at the water's height, cut
 // off where the land comes out of it (so the water ends there, not along the map's outline). Two numbers a corner: how deep it is
-// there (m), and how fast the bottom falls round there (m a m). The ground is drawn from the same corners (src/grid.js), so both are right
-export const SHORE = { R: 260, STEP: 60, DEEP: 1, OUT: 2.5, DAMP: 0.16 };   // m round the rider; m they ride before it is laid anew; depth it goes down to; pixels past the map's shore; m over the water that the land is damp
-// Gives { pos, deep, damp }; damp: the strip of wet land over it, draped on the ground, [x, y, z, how wet 0 .. 1] a corner
+// there (m), and how fast the bottom falls round there (m a m). The ground is drawn from the same corners (src/grid.js), so both are right.
+// Past DEEP the bottom does not show: there it is simply OPEN water, in long strips. All of a lake that lies in `box` ([x0, x1, z0, z1])
+// is among them, so the map's own outline is not drawn there at all: it lies metres out over a beach, and the land, drawn a little
+// further off than it is (SINK in src/world.js), did not hide it
+export const SHORE = { R: 260, STEP: 60, DEEP: 1, OPEN: 5, OUT: 2.5, DAMP: 0.16 };   // m round the rider; m they ride before it is laid anew; depth it goes down to; pixels past the map's shore; m over the water that the land is damp
+// Gives { pos, deep, damp, box }; damp: the strip of wet land over it, draped on the ground, [x, y, z, how wet 0 .. 1] a corner
 export function shoreCells(lakes, terrain, x, z, lift, R = SHORE.R) {
-  const pos = [], deep = [], damp = [], f = terrain.frame, Zm = terrain.z, m = 1 / terrain.pxPerM, [px, py] = terrain.toPx(x, z), n = Math.ceil(R / m), xs = (gx) => (pxToLon(gx, Zm) - f.lon0) * f.kx, zs = (gy) => -(pxToLat(gy, Zm) - f.lat0) * f.kz;
+  const pos = [], deep = [], damp = [], S = SHORE, f = terrain.frame, Zm = terrain.z, m = 1 / terrain.pxPerM, [px, py] = terrain.toPx(x, z), n = Math.ceil(R / m), xs = (gx) => (pxToLon(gx, Zm) - f.lon0) * f.kx, zs = (gy) => -(pxToLat(gy, Zm) - f.lat0) * f.kz;
+  const B = [Math.floor(px) - n, Math.floor(py) - n, Math.ceil(px) + n, Math.ceil(py) + n], box = [xs(B[0]), xs(B[2]), Math.min(zs(B[1]), zs(B[3])), Math.max(zs(B[1]), zs(B[3]))];
+  const flat = (P, y) => { let A = 0; for (let k = 2; k < P.length; k++) A += (P[k - 1][0] - P[0][0]) * (P[k][1] - P[0][1]) - (P[k][0] - P[0][0]) * (P[k - 1][1] - P[0][1]); if (A > 0) P.reverse();   // (face up)
+    for (let k = 2; k < P.length; k++) for (const p of [P[0], P[k - 1], P[k]]) { pos.push(p[0], y, p[1]); deep.push(S.OPEN, 0.02); } };
   for (const l of lakes) {
-    const pad = Math.ceil(SHORE.OUT), C = coverOfLake(l, f, Zm, [Math.floor(px) - n, Math.floor(py) - n, Math.ceil(px) + n, Math.ceil(py) + n], pad); if (!C) continue;
+    const pad = Math.ceil(SHORE.OUT), C = coverOfLake(l, f, Zm, B, pad); if (!C) continue;
     const near = reachOf(C.cover, C.w, C.h), W = C.w + 1, D = new Float32Array(W * (C.h + 1)).fill(NaN), y = l.level + lift;
-    const at = (i, j) => { const k = j * W + i; if (D[k] !== D[k]) { const h = terrain.atPx(C.x0 + i, C.y0 + j); D[k] = h == null ? -99 : y - h; } return D[k]; };
+    const at = (i, j) => { const k = j * W + i; if (D[k] !== D[k]) { const h = terrain.atPx(C.x0 + i, C.y0 + j); D[k] = h == null ? 99 : y - h; } return D[k]; };
     // (a corner's own, not a triangle's, so what goes by it has no seams)
     const rim = (i, j) => at(Math.min(C.w, Math.max(0, i)), Math.min(C.h, Math.max(0, j))), fall = (i, j) => Math.hypot(rim(i + 1, j) - rim(i - 1, j), rim(i, j + 1) - rim(i, j - 1)) / (2 * m);
     // Land past the shore that is lower than the water and falls on away from it stays dry: only what the land holds in is water
     const spill = spillOf(C, near, (i, j) => Math.max(at(i, j), at(i + 1, j), at(i, j + 1), at(i + 1, j + 1)) > 0);
-    for (let j = 0; j < C.h; j++) for (let i = 0; i < C.w; i++) {
-      if (near[j * C.w + i] > SHORE.OUT || spill[j * C.w + i]) continue;
-      const a = at(i, j), b = at(i + 1, j), c = at(i, j + 1), d = at(i + 1, j + 1); if (Math.max(a, b, c, d) <= -SHORE.DAMP || Math.min(a, b, c, d) >= SHORE.DEEP) continue;
+    for (let j = 0; j < C.h; j++) for (let i = 0, from = -1; i <= C.w; i++) {
+      const o = j * C.w + i, on = i < C.w && near[o] <= SHORE.OUT && !spill[o], a = on ? at(i, j) : 0, b = on ? at(i + 1, j) : 0, c = on ? at(i, j + 1) : 0, d = on ? at(i + 1, j + 1) : 0;
+      // (a strip a row; a hair wider than its row, or the ground would sparkle through where two of them meet)
+      const open = on && Math.min(a, b, c, d) >= SHORE.DEEP && (C.cover[o] || Math.max(a, b, c, d) < 50); if (open) { if (from < 0) from = i; continue; }
+      if (from >= 0) { const x0 = xs(C.x0 + from), x1 = xs(C.x0 + i), z0 = zs(C.y0 + j), z1 = zs(C.y0 + j + 1), e = Math.sign(z1 - z0) * 0.02; flat([[x0, z0 - e], [x0, z1 + e], [x1, z1 + e], [x1, z0 - e]], y); from = -1; }
+      // where the water would run off, it ends as the map has it
+      if (i < C.w && spill[o] === 2) for (let t = 0; t < (l.tris || []).length; t += 6) flat(within(l.tris, t, xs(C.x0 + i), xs(C.x0 + i + 1), zs(C.y0 + j), zs(C.y0 + j + 1)), y);
+      if (!on || Math.max(a, b, c, d) <= -SHORE.DAMP || Math.min(a, b, c, d) >= SHORE.DEEP) continue;
       const fa = fall(i, j), fb = fall(i + 1, j), fc = fall(i, j + 1), fd = fall(i + 1, j + 1), x0 = xs(C.x0 + i), x1 = xs(C.x0 + i + 1), z0 = zs(C.y0 + j), z1 = zs(C.y0 + j + 1);
       for (const T of [[[x0, z0, a, fa], [x0, z1, c, fc], [x1, z0, b, fb]], [[x1, z0, b, fb], [x0, z1, c, fc], [x1, z1, d, fd]]]) {
         const P = over(T, 0); for (let k = 2; k < P.length; k++) for (const p of [P[0], P[k - 1], P[k]]) { pos.push(p[0], y, p[1]); deep.push(p[2], p[3]); }
@@ -140,7 +156,18 @@ export function shoreCells(lakes, terrain, x, z, lift, R = SHORE.R) {
       }
     }
   }
-  return { pos, deep, damp };
+  return { pos, deep, damp, box };
+}
+// the part of triangle t of T (x, z, x, z ...) inside the box from (x0, z0) to (x1, z1), as [x, z] corners
+function within(T, t, x0, x1, z0, z1) {
+  const lo = Math.min(z0, z1), hi = Math.max(z0, z1), a = T[t], b = T[t + 1], c = T[t + 2], d = T[t + 3], e = T[t + 4], g = T[t + 5];
+  if ((a < x0 && c < x0 && e < x0) || (a > x1 && c > x1 && e > x1) || (b < lo && d < lo && g < lo) || (b > hi && d > hi && g > hi)) return [];
+  let P = [[a, b], [c, d], [e, g]];
+  for (const [ax, at, s] of [[0, x0, 1], [0, x1, -1], [1, lo, 1], [1, hi, -1]]) {
+    const Q = []; for (let k = 0; k < P.length; k++) { const p = P[k], q = P[(k + 1) % P.length], a = (p[ax] - at) * s, b = (q[ax] - at) * s; if (a >= 0) Q.push(p); if (a >= 0 !== b >= 0) { const u = a / (a - b); Q.push([p[0] + (q[0] - p[0]) * u, p[1] + (q[1] - p[1]) * u]); } }
+    if (Q.length < 3) return []; P = Q;
+  }
+  return P;
 }
 // the part of a polygon of [x, z, v, w] where v is more than `min`
 function over(T, min) {

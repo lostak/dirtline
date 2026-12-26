@@ -128,12 +128,13 @@ test('ice is for lakes alone: the shader freezes neither rivers nor the sea, and
 test('the shallows end where the land comes out of the water, know how deep it is, and reach only round the rider', () => {
   const H = rough(31), lake = { outer: ring(MX, MZ, 180, 50, 0.1), holes: [], level: 98.5 }, T = new Terrain(frame, Z); T.setTile(at.tx, at.ty, H); const d = digLake(H, lake, frame, Z, at.tx, at.ty); T.setPixels(at.tx, at.ty, d.idx, d.h);
   const S = shoreCells([lake], T, MX, MZ, 0.06), top = lake.level + 0.06; assert.ok(S.pos.length > 900 && S.pos.length / 3 === S.deep.length / 2 && S.pos.length % 9 === 0 && S.damp.length % 12 === 0);
-  for (let k = 0; k < S.pos.length / 3; k++) {
+  let open = 0; for (let k = 0; k < S.pos.length / 3; k++) {
     const x = S.pos[k * 3], z = S.pos[k * 3 + 2], deep = S.deep[k * 2]; assert.ok(Math.abs(S.pos[k * 3 + 1] - top) < 1e-3);
     // (cut corners lie on the drawn mesh's own triangles; atPx bends a hair between the corners)
+    if (deep === SHORE.OPEN) { open++; assert.ok(top - T.ground(x, z) > SHORE.DEEP - 0.3, 'open water is deep'); continue; }
     assert.ok(deep > -1e-3 && Math.abs(top - T.ground(x, z) - deep) < 0.45, `${deep} m deep, the ground says ${top - T.ground(x, z)}`); assert.ok(S.deep[k * 2 + 1] >= 0);
   }
-  let rim = 0; for (let k = 0; k < S.deep.length; k += 2) if (S.deep[k] < 1e-6) rim++; assert.ok(rim > 100, 'it runs out to nothing');
+  assert.ok(open > 50, 'and the middle of the lake is among it'); let rim = 0; for (let k = 0; k < S.deep.length; k += 2) if (S.deep[k] < 1e-6) rim++; assert.ok(rim > 100, 'it runs out to nothing');
   for (let k = 0; k < S.damp.length; k += 4) { const [, y, , wet] = S.damp.slice(k, k + 4); assert.ok(y >= top - 1e-3 && y <= top + SHORE.DAMP + 1e-3 && wet >= -1e-3 && wet <= 1.001); assert.ok(Math.abs(wet - (1 - (y - top) / SHORE.DAMP)) < 1e-3); }
   const part = shoreCells([lake], T, MX + 180, MZ, 0.06, 60); assert.ok(part.pos.length < S.pos.length / 2 && part.pos.length > 0);
   for (let k = 0; k < part.pos.length; k += 3) assert.ok(Math.abs(part.pos[k] - MX - 180) < 60 + 2 * PX);
@@ -145,7 +146,7 @@ test('one cell on a plain slope: the water covers just the part of it that lies 
   const lake = { outer: [[X0 + 40, MZ - 200], [MX, MZ - 200], [MX, MZ + 200], [X0 + 40, MZ + 200]], holes: [], level: 100 }, S = shoreCells([lake], T, MX, MZ, 0, 100);
   // corner i lies at 100 + (i - 0.5 - 128) * 0.1: the water ends at i = 128.5
   let far = -Infinity; for (let k = 0; k < S.pos.length; k += 3) far = Math.max(far, S.pos[k]); assert.ok(Math.abs(far - (X0 + 128.5 * (X1 - X0) / 256)) < 0.05, `${far - MX}`);
-  for (let k = 1; k < S.deep.length; k += 2) assert.ok(Math.abs(S.deep[k] - 0.1 / PX) < 0.002, `falls ${S.deep[k]}`);
+  for (let k = 1; k < S.deep.length; k += 2) if (S.deep[k - 1] !== SHORE.OPEN) assert.ok(Math.abs(S.deep[k] - 0.1 / PX) < 0.002, `falls ${S.deep[k]}`);
 });
 
 test('the shallows are laid once, again after a ride or new ground, and cleared away', () => {
@@ -156,4 +157,22 @@ test('the shallows are laid once, again after a ride or new ground, and cleared 
   assert.equal(W.shallows(MX + 3000, MZ, T), true); assert.deepEqual(names(), ['water']);
   // what stands by the water: nothing where the ground lies under it, just outside the map's shore; and it is dry land further off
   assert.ok(W.drowned(MX + 153, MZ, l.level - 0.2)); assert.ok(!W.drowned(MX + 153, MZ, l.level + 0.4)); assert.ok(!W.drowned(MX + 190, MZ, l.level - 0.2)); W.dispose(); assert.equal(group.size, 0);
+});
+
+test('in the box round the rider the shallows are the whole lake: every place under water once, none on the beach the map calls lake, all face up', () => {
+  const H = rough(31), lake = { outer: ring(MX, MZ, 180, 50, 0.1), holes: [], level: 98.5 }, T = new Terrain(frame, Z); T.setTile(at.tx, at.ty, H); const d = digLake(H, lake, frame, Z, at.tx, at.ty); T.setPixels(at.tx, at.ty, d.idx, d.h);
+  for (const k of d.idx) if (centre(k)[0] < MX - 60) T.setPixels(at.tx, at.ty, Uint32Array.of(k), Float32Array.of(101));   // a wide beach
+  const S = shoreCells([lake], T, MX, MZ, 0.06), P = S.pos, on = (x, z) => { let n = 0; for (let k = 0; k < P.length; k += 9) { const s = [0, 3, 6].map((e) => { const f = (e + 3) % 9; return (P[k + f] - P[k + e]) * (z - P[k + e + 2]) - (P[k + f + 2] - P[k + e + 2]) * (x - P[k + e]); }); if (s.every((v) => v < 0)) n++; else assert.ok(!s.every((v) => v > 1e-3), 'face up'); } return n; };
+  let wet = 0, dry = 0; for (let a = 0; a < 6.28; a += 0.37) for (const r of [20, 70, 110, 150, 163]) {
+    const x = MX + r * Math.cos(a) + 0.123, z = MZ + r * Math.sin(a) + 0.077, up = T.ground(x, z) - 98.56, n = on(x, z); if (up > 0.5) { dry++; assert.equal(n, 0, `water ${up} m over the beach`); } else if (up < -0.5 && r <= 150) { wet++; assert.ok(n >= 1, `no water where it is ${-up} m deep`); }
+  }
+  assert.ok(wet > 30 && dry > 15, `${wet} ${dry}`); assert.ok(S.box[0] < MX - SHORE.R + 1 && S.box[1] > MX + SHORE.R - 1 && S.box[2] < MZ - SHORE.R + 1 && S.box[3] > MZ + SHORE.R - 1);
+});
+
+test('a lake the map cuts in two has no ridge along the cut', () => {
+  const H = new Float32Array(65536).fill(100), half = (s) => ({ outer: [[MX, MZ - 150], [MX + s * 200, MZ - 150], [MX + s * 200, MZ + 150], [MX, MZ + 150]], holes: [], level: 100 }), L = joinParts([half(-1), half(1)]);
+  assert.deepEqual(L[0].cuts, [[0, MX, MZ - 150, MZ + 150]]); assert.deepEqual(L[1].cuts, L[0].cuts);
+  const bed = (lakes) => { const G = H.slice(); const c = digTile(G, lakes, frame, Z, at.tx, at.ty); c.idx.forEach((k, i) => { G[k] = c.h[i]; }); let hi = -1e9; for (let k = 0; k < 65536; k++) { const [x, z] = centre(k); if (Math.abs(x - MX) < 120 && Math.abs(z - MZ) < 100) hi = Math.max(hi, G[k]); } return hi; };
+  assert.equal(bed(L), 100 - BASIN.DEEP); assert.equal(bed(L.map((l) => ({ ...l, cuts: [] }))), Math.fround(100 - BASIN.SHORE), 'as it was');
+  let edge = 0; const G = H.slice(), c = digTile(G, L, frame, Z, at.tx, at.ty); c.idx.forEach((k, i) => { if (Math.abs(centre(k)[1] - MZ + 150) < PX && Math.abs(centre(k)[0] - MX) < 100 && c.h[i] > 99) edge++; }); assert.ok(edge > 10, 'the real shore is one still');
 });

@@ -304,9 +304,10 @@ try {
     r = await R(page);
     close(r.free.dist, Math.max(1.5, d0 * 40 / 120), 0.02, `${view}: pinch apart zooms in by the spread`);
     // a photo. Software GL draws a phone frame in about a second here, and a tap whose touchend lands behind a
-    // frame that long reads as a long-press (no click): tap again if the first one didn't take
+    // frame that long reads as a long-press (no click): tap again if the first one didn't take. (One that only took
+    // just now has the photo over the button already: then there is nothing to tap)
     for (let k = 0; k < 3; k++) {
-      await page.locator('#rpShot').tap();
+      await page.locator('#rpShot').tap({ timeout: 5000 }).catch(async (e) => { if (!await page.evaluate(() => window.__dirtline.replay.shoot || window.__dirtline.replay.shotOpen)) throw e; });
       if (await page.waitForFunction(() => window.__dirtline.replay.shoot || window.__dirtline.replay.shotOpen, null, { timeout: 4000 }).then(() => true, () => false)) break;
     }
     await page.waitForFunction(() => window.__dirtline.replay.shotOpen && document.getElementById('shotImg').src.startsWith('blob:'), null, { timeout: 90000 });
