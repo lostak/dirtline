@@ -86,7 +86,7 @@ export function buildGarden(g, S, M, piece, ground) {
       count++; } s += L; } };
     const post = (i, w, h, o) => { const c = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [run[i][0] + a * w / 2, run[i][1] + b * w / 2]), y0 = Y[i] - 0.3, y1 = Y[i] + h; for (let k = 0; k < 4; k++) { const a = c[(k + 1) % 4], b = c[k]; quad([a[0], y0, a[1]], [b[0], y0, b[1]], [b[0], y1, b[1]], [a[0], y1, a[1]], o, 0, w, 0, y1 - y0); } const T = c.map(([x, z]) => [x, y1, z]); quad(T[3], T[2], T[1], T[0], o, 0, w, 0, w); };
     const { H, W } = g, o = { colour: g.colour, coat: g.coat ?? COAT.PLASTER }, bar = (lo, hi, w) => sweep([[-w, lo], [-w, hi], [w, hi], [w, lo], [-w, lo]], o), posts = (w, h) => { for (let i = 0; i < n; i++) if (Y[i] != null && (i < n - 1 && stands(i) || i && stands(i - 1))) post(i, w, h, o); };
-    if (g.kind === 'hedge') sweep([[-W * 0.46, -0.3], [-W / 2, H * 0.55], [-W * 0.36, H * 0.93], [0, H], [W * 0.36, H * 0.93], [W / 2, H * 0.55], [W * 0.46, -0.3]], { colour: g.colour, coat: COAT.LEAVES });
+    if (g.kind === 'hedge') sweep(HEDGE_SECTION(H, W), { colour: g.colour, coat: COAT.LEAVES });
     else if (g.kind === 'wall') { sweep([[-W / 2, -0.4], [-W / 2, H], [W / 2, H], [W / 2, -0.4]], o); if (g.coat === COAT.PLASTER) sweep([[-W / 2, H - 0.02], [-W / 2 - 0.05, H - 0.02], [-W / 2 - 0.05, H + 0.07], [W / 2 + 0.05, H + 0.07], [W / 2 + 0.05, H - 0.02], [W / 2, H - 0.02]], { colour: '#a8593a', coat: COAT.TILES }); }
     else if (g.kind === 'boards') { sweep([[-W / 2, -0.05], [-W / 2, H], [W / 2, H], [W / 2, -0.05]], o); posts(0.12, H + 0.08); }
     else {
@@ -96,6 +96,8 @@ export function buildGarden(g, S, M, piece, ground) {
   });
   return count;
 }
+// a hedge's section from its left foot over the top to its right one (its leaves lie on it: src/climbers.js)
+export const HEDGE_SECTION = (H, W) => [[-W * 0.46, -0.3], [-W / 2, H * 0.55], [-W * 0.36, H * 0.93], [0, H], [W * 0.36, H * 0.93], [W / 2, H * 0.55], [W * 0.46, -0.3]];
 export class Gardens {
   // o: { region, roads: RoadIndex or null (a function), free(x, z), ground(x, z), town(x, z) }
   constructor(o) { this.o = o; this.set([]); }

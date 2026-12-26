@@ -17,7 +17,7 @@ test('the painted floor keeps the colour, tiles, and still shows from some way o
     // 10 cm a dot: single needles and leaves are gone, the heaps are not
     assert.ok(spread(softer(F, 16)) > 0.05, `${name} from afar: ${spread(softer(F, 16))}`);
     // no seam: across the edge it changes no more than anywhere else
-    let edge = 0, inside = 0; for (let i = 0; i < N; i++) { edge += Math.abs(F[i * N] - F[i * N + N - 1]) + Math.abs(F[i] - F[(N - 1) * N + i]); inside += Math.abs(F[i * N + 200] - F[i * N + 199]) + Math.abs(F[200 * N + i] - F[199 * N + i]); }
+    let edge = 0, inside = 0; for (let i = 0; i < N; i++) { edge += Math.abs(F[i * N] - F[i * N + N - 1]) + Math.abs(F[i] - F[(N - 1) * N + i]); for (let c = 100; c < N; c += 100) inside += (Math.abs(F[i * N + c] - F[i * N + c - 1]) + Math.abs(F[c * N + i] - F[(c - 1) * N + i])) / Math.floor((N - 1) / 100); }
     assert.ok(edge < inside * 1.35 && edge > inside * 0.65, `${name} seam ${edge / inside}`);
   }
   const twigs = A.filter((v) => v > 0.5).length / A.length; assert.ok(twigs > 0.003 && twigs < 0.06, `${twigs} of it twigs`);

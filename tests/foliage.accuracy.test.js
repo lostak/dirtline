@@ -5,6 +5,8 @@ import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
 import { FOL, SPRAY, foliageLevels, coverOf, SPRUCE, spruceRadius, LEAFY, sphereDirs, inCrown, SEE_GLSL, WINDOW, setSee, seeHole, SEE, LOOK, NEEDLES, needleB, needleSin, wearFoliage, fernGeometry, shrubGeometry, sprigGeometry, leafyTree, BARK, RELIEF, FURROW } from '../src/foliage.js';
 import { treeGeometries } from '../src/world.js';
+import { readFileSync } from 'node:fs';
+import { BARE } from '../src/foliage-paint.js';
 import { CROWN } from '../src/treeshade.js';
 
 const G = treeGeometries(), tris = (g) => g.attributes.position.count / 3;
@@ -283,4 +285,19 @@ test('limbs go dark into the crown: from a little way off a wood is not a row of
   // the lowest leaves of the three lobes: not level with each other
   const g = tree(9, { lobes: 3, size: 1.25, trunkSides: 3, limbs: false }), low = LEAFY.FEW.map(([x, , z]) => { const p = g.attributes.position, f = g.attributes.aFol; let m = Infinity; for (let i = 0; i < p.count; i++) if (f.getZ(i) > 0.5 && Math.hypot(p.getX(i) - x, p.getZ(i) - z) < 0.7) m = Math.min(m, p.getY(i)); return m; });
   assert.ok(Math.max(...low) - Math.min(...low) > 0.15 && Math.min(...low) < 4 && Math.min(...low) > 2, low.map((v) => v.toFixed(2)).join());
+});
+
+test('bare twigs in winter: at every distance one connected net of thin branches, never dots, and no thicker than they must be', () => {
+  const L = foliageLevels(); for (let l = 0; l < 6; l++) {
+    const n = L[l].width, h = n / 2, on = new Uint8Array(h * h); let cover = 0; for (let y = 0; y < h; y++) for (let x = 0; x < h; x++) if (L[l].data[((y + h) * n + x) * 4 + 2] >= FOL.CUT * 255) { on[y * h + x] = 1; cover++; }
+    // the pieces it falls into (a step to any of the eight dots round one)
+    const seen = new Uint8Array(h * h), size = []; for (let s = 0; s < on.length; s++) { if (!on[s] || seen[s]) continue; const q = [s]; seen[s] = 1; for (let k = 0; k < q.length; k++) { const x = q[k] % h, y = (q[k] - x) / h; for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) { const X = x + a, Y = y + b, i = Y * h + X; if (X >= 0 && Y >= 0 && X < h && Y < h && on[i] && !seen[i]) { seen[i] = 1; q.push(i); } } } size.push(q.length); }
+    size.sort((a, b) => b - a); const big = size.slice(0, BARE.ARMS).reduce((a, b) => a + b, 0) / cover; assert.ok(big > 0.97, `level ${l}: ${(big * 100).toFixed(0)}% of it hangs together, in ${size.length} pieces`);
+    assert.ok(cover / (h * h) > 0.1 && cover / (h * h) < 0.45, `level ${l}: ${(cover / (h * h)).toFixed(2)} covered`);
+    // nothing in the corners: the card's own edge must not show
+    for (const [x, y] of [[0, 0], [h - 1, 0], [0, h - 1], [h - 1, h - 1]]) assert.equal(on[y * h + x], 0);
+  }
+  // the leaves on it are as they were: the twigs have only the blue
+  const px = L[0].data, n = FOL.SIZE; let bare = 0, leaf = 0; for (let y = n / 2; y < n; y += 3) for (let x = 0; x < n / 2; x += 3) { const k = (y * n + x) * 4; if (px[k + 2] > 127) bare++; if (px[k + 3] > 127) leaf++; } assert.ok(leaf > bare * 1.6);
+  const s = readFileSync(new URL('../src/foliage.js', import.meta.url), 'utf8'); assert.ok(s.includes('diffuseColor.a = mix(fol.a, fol.b, -vSnow);')); assert.ok(/vFol\.y > \$\{FOL\.NEEDLE\[3\][^?]*\? fol\.r : fol\.b\) - 0\.5\)/.test(s), 'and so their blue turns no leaf');
 });

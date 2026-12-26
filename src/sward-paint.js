@@ -10,7 +10,7 @@
 // other, and throws its shadow. So the ground has relief up close that costs the frame nothing; when the sun moves, the
 // tile worker paints it again (src/sward.js). Up in the texture is +z in the world, right is +x, and so whoever lays it
 // on the ground must not turn it, or the light comes from the wrong side.
-export const SWARD = { SIZE: 512, M: 2.4, BLADES: 9000, STONES: 520, HEAP: 1.1, STRAW: [0.15, 0.6] };   // M: metres one tile covers; HEAP: how much lighter the turf
+export const SWARD = { SIZE: 1024, M: 2.4, BLADES: 9000, STONES: 520, HEAP: 1.1, STRAW: [0.15, 0.6] };   // M: metres one tile covers; HEAP: how much lighter the turf
 // is in its tufts, a hand wide, than between them (which still shows where single blades are too fine to); STRAW: the share of dry blades in a tuft, and how many more between
 // STONE: how much of a pebble stands out (of its radius), CRUMBS: how many crumbs of earth to a stone, CLOD: [20 cm, 5 cm, 2 cm lumps], BLADE: the turf's depth, TUFT: and how much
 // higher it stands in tufts (all m);
@@ -22,8 +22,13 @@ const hash = (i, k = 0) => { let h = (i * 374761393 + k * 668265263) | 0; h = Ma
 // smooth noise that repeats every `per` cells
 function noise(x, y, per, seed) {
   const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi, sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
-  const at = (a, b) => hash((((a % per) + per) % per) * 57 + (((b % per) + per) % per) * 1013, seed);
-  return (at(xi, yi) * (1 - sx) + at(xi + 1, yi) * sx) * (1 - sy) + (at(xi, yi + 1) * (1 - sx) + at(xi + 1, yi + 1) * sx) * sy;
+  const g = lattice(per, seed), x0 = ((xi % per) + per) % per, x1 = x0 + 1 === per ? 0 : x0 + 1, y0 = (((yi % per) + per) % per) * per, y1 = y0 + per === per * per ? 0 : y0 + per;
+  return (g[y0 + x0] * (1 - sx) + g[y0 + x1] * sx) * (1 - sy) + (g[y1 + x0] * (1 - sx) + g[y1 + x1] * sx) * sy;
+}
+const kept = new Map();   // the same lattice is read a million times: worked out once
+function lattice(per, seed) {
+  const k = per * 64 + seed; let g = kept.get(k); if (!g) { g = new Float64Array(per * per); for (let b = 0; b < per; b++) for (let a = 0; a < per; a++) g[b * per + a] = hash(a * 57 + b * 1013, seed); kept.set(k, g); }
+  return g;
 }
 // what each surface is made of (no light yet), and how high it stands: [grass, soil] in metres
 let made = null;
@@ -68,7 +73,7 @@ export function relight(H, N, light = NOON) {
   const [lx, ly, lz, sharp] = light, flat = Math.hypot(lx, lz) || 1e-6, tan = Math.max(RELIEF.LOW, Math.max(0, ly) / flat), l = Math.hypot(1, tan), X = lx / flat / l, Z = lz / flat / l, Y = tan / l, M = SWARD.M / N, sun = RELIEF.SUN * sharp, sky = 1 - sun;
   const S = new Float32Array(N * N), m = N - 1, two = !(N & m), w = two ? (v) => v & m : (v) => ((v % N) + N) % N, way = [];
   let top = 0; for (let i = 0; i < H.length; i++) if (H[i] > top) top = H[i];
-  for (let k = 1; k <= RELIEF.STEPS * N / 512; k++) { const x = Math.round(lx / flat * k), y = Math.round(lz / flat * k); if (x || y) way.push(x, y, Math.hypot(x, y) * M * tan); }
+  for (let q = 1, u = Math.max(1, N / 512); q <= RELIEF.STEPS * Math.min(1, N / 512); q++) { const k = q * u, x = Math.round(lx / flat * k), y = Math.round(lz / flat * k); if (x || y) way.push(x, y, Math.hypot(x, y) * M * tan); }
   const W = Float64Array.from(way);
   for (let y = 0; y < N; y++) { const up = w(y + 1) * N, dn = w(y - 1) * N, row = y * N; for (let x = 0; x < N; x++) {
     const i = row + x, h = H[i], gx = (H[row + w(x + 1)] - H[row + w(x - 1)]) / (2 * M), gy = (H[up + x] - H[dn + x]) / (2 * M), n = 1 / Math.sqrt(1 + gx * gx + gy * gy);
@@ -82,7 +87,7 @@ export function paintSward(N = SWARD.SIZE, blades = SWARD.BLADES, stones = SWARD
   const { R, G, B, A, HG, HS } = matter(N, blades, stones), n2 = N * N, SG = relight(HG, N, light), SS = relight(HS, N, light);
   const out = new Uint8Array(n2 * 4), RL = new Float32Array(n2), GL = new Float32Array(n2); for (let i = 0; i < n2; i++) { RL[i] = R[i] * SG[i]; GL[i] = G[i] * SS[i]; }
   [[RL, 0], [GL, 1], [B, 2]].forEach(([F, c]) => {   // each channel averages a half after clipping (a few rounds settle it)
-    let shift = 0; for (let k = 0; k < 6; k++) { let s = 0; for (let i = 0; i < n2; i++) s += Math.min(1, Math.max(0, F[i] + shift)); shift += 0.5 - s / n2; }
+    let shift = 0; for (let k = 0; k < 6; k++) { const by = k < 4 ? 7 : 1; let s = 0, n = 0; for (let i = 0; i < n2; i += by) { const v = F[i] + shift; s += v < 0 ? 0 : v > 1 ? 1 : v; n++; } shift += 0.5 - s / n; }
     for (let i = 0; i < n2; i++) out[i * 4 + c] = Math.round(Math.min(1, Math.max(0, F[i] + shift)) * 255);
   });
   for (let i = 0; i < n2; i++) out[i * 4 + 3] = Math.round(A[i] * 255);

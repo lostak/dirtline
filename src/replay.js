@@ -135,12 +135,12 @@ export class Clip {
 
 // The tricks to put in front of whoever watches: the best MARKS.MOST of them, in the order they came, the best one of all starred.
 // at: where to look from (a moment before it began). now: the one being done, or just landed, at t
-export const MARKS = { MOST: 12, BEFORE: 0.6, AFTER: 1.6 };
+export const MARKS = { MOST: 12, BEFORE: 0.6, FROM: 0.8, AFTER: 1.6 };   // FROM: the share of the flight before the landing in which it is named: a quick trick is over half way
 export function marksOf(clip) {
   const best = [...clip.marks].sort((a, b) => b.points - a.points || a.t - b.t).slice(0, MARKS.MOST);
   return best.map((m) => ({ ...m, best: m === best[0], at: Math.max(0, m.t - m.secs - MARKS.BEFORE) })).sort((a, b) => a.t - b.t);
 }
-export const markAt = (clip, t) => { let on = null; for (const m of clip.marks) if (t >= m.t - m.secs * 0.5 && t <= m.t + MARKS.AFTER) on = m; return on; };
+export const markAt = (clip, t) => { let on = null; for (const m of clip.marks) if (t >= m.t - m.secs * MARKS.FROM && t <= m.t + MARKS.AFTER) on = m; return on; };
 
 // Playback: play / pause, slow motion, seek. Stops (paused) at the end; play from the end starts over.
 export const SPEEDS = [0.25, 0.5, 1, 2];

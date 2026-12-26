@@ -10,8 +10,8 @@ export const SNOW = {
   TRAIL: { MID: 0.22, EDGE: 1.05, SOFT: 0.16, WET: 0.72 },   // share of the riding line and of the shoulders under it; how soft its patches end; the dirt between is damp
   WOODS: 0.3,                            // less of it on the ground under thick crowns
   TREES: [0.035, 0.085],                 // a photo this dark, far away, is forest: it shows through
-  NEEDLES: 0.72, FAR: 0.5, TWIG: [0.085, 0.07, 0.06], TWIGS: 17,   // most of a bough's upper side; bare twigs, and how many cross a crown's card
-  HAZE: 2.0,                             // twigs thinner than a pixel, drawn a pixel wide: paler by this
+  NEEDLES: 0.72, FAR: 0.5, TWIG: [0.085, 0.07, 0.06],   // most of a bough's upper side; bare twigs
+  HAZE: 1.5,                             // twigs thinner than a pixel, drawn a pixel wide: paler by this
   LIFT: [14, 42, 0.5],                   // m off, from where a spruce is a few upright cards .. and nothing else, and how much more of them the snow takes for that
   GRASS: { KEEP: 0.24, LOW: 0.72, THIN: 0.62, STRAW: [1.28, 1.06, 0.74] },   // share of the tufts that stick out, how high and wide of what they were
   COVER: { soil: 0.8, rock: 0.62, wood: 0.5, log: 0.9, asphalt: 0.22, roof: 0.96, wall: 0.1 },   // share of a flat top under it

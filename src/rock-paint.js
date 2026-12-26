@@ -6,7 +6,7 @@
 //   B  weathering: broad blotches, averaging a half
 // No light is painted in, only hollows and edges: a stone has sides facing every way. (Kept apart from three.js: the tile
 // worker runs it.)
-export const ROCK = { SIZE: 256, PLATES: 4, CHIPS: 13, LICHEN: 34, CRACK: 0.035, DEEP: 0.2, HOLLOW: 3.4, BLUR: 3 };
+export const ROCK = { SIZE: 512, PLATES: 4, CHIPS: 13, LICHEN: 34, CRACK: 0.035, DEEP: 0.2, HOLLOW: 3.4, BLUR: 3 };
 const hash = (i, k = 0) => { let h = (i * 374761393 + k * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 const wrap = (v, n) => ((v % n) + n) % n;
 function noise(x, y, per, seed) {
@@ -44,7 +44,7 @@ export function paintRock(N = ROCK.SIZE) {
     }
   }
   // hollows and edges: how far each spot stands over the mean of what is round it
-  const row = new Float32Array(n2), mean = new Float32Array(n2), B = ROCK.BLUR, w = 1 / (2 * B + 1);
+  const row = new Float32Array(n2), mean = new Float32Array(n2), B = Math.round(ROCK.BLUR * N / 256), w = 1 / (2 * B + 1);
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { let s = 0; for (let k = -B; k <= B; k++) s += H[y * N + wrap(x + k, N)]; row[y * N + x] = s * w; }
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { let s = 0; for (let k = -B; k <= B; k++) s += row[wrap(y + k, N) * N + x]; mean[y * N + x] = s * w; }
   for (let i = 0; i < n2; i++) T[i] *= Math.min(1.7, Math.max(0.42, 1 + ROCK.HOLLOW * (H[i] - mean[i])));

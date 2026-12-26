@@ -107,6 +107,27 @@ function spray(P, cx, cy, R, seed) {
   });
 }
 
+// The same spray without its leaves, for winter: branches out of its middle that fork and fork again, each a little crooked, down to
+// the finest twigs. Painted as cover into the blue of the leaves' part (its leaves need no colour there: src/foliage.js), and for each
+// level anew: halved, lines thinner than a dot fall apart into dots; so the coarse levels have fewer, and none is thinner than PIXEL
+export const BARE = { ARMS: 5, DEPTH: 4, WIDE: 1.3, THIN: 0.42, PIXEL: 0.55, BEND: 0.75, FORK: [0.4, 1.05], OFF: 0.12 };   // arms, how often they fork, half widths at the foot and at the end (units), the least (texels), how far a stretch turns, how far a fork leaves, how far off the middle they begin (of the radius)
+function twigs(P, cx, cy, R, seed, level) {
+  const { ARMS, DEPTH, WIDE, PIXEL, BEND, FORK, OFF } = BARE, thin = Math.max(BARE.THIN, PIXEL / P.s), deep = Math.max(1, DEPTH - Math.floor((level + 1) / 2)); let id = 0;
+  // (id: the same twig whatever is left out at this level)
+  const grow = (x, y, a, l, w, d, me) => {
+    const n = 4, end = Math.max(thin, w * 0.6); for (let k = 0; k < n; k++) {
+      a += (hash(me + k, 101) - 0.5) * BEND; const x1 = x + Math.cos(a) * l / n, y1 = y + Math.sin(a) * l / n, w0 = w + (end - w) * k / n, w1 = w + (end - w) * (k + 1) / n; if (Math.hypot(x1 - cx, y1 - cy) > R) return; P.blade(x, y, x1, y1, w0, w1, 1, 1, 1); x = x1; y = y1;
+      if (d < deep) { const s = (k + (me >> 3)) & 1 ? 1 : -1; grow(x, y, a + s * (FORK[0] + (FORK[1] - FORK[0]) * hash(me + k, 102)), l * (0.42 + 0.3 * hash(me + k, 103)), Math.max(thin, w1 * 0.72), d + 1, me * 5 + k * 8 + 3); }
+    }
+  };
+  for (let i = 0; i < ARMS; i++) { const a = (i + 0.6 * hash(i + seed, 104)) / ARMS * Math.PI * 2, b = a + 2.2; grow(cx + Math.cos(b) * R * OFF, cy + Math.sin(b) * R * OFF, a, R * (0.85 + 0.3 * hash(i + seed, 105)), Math.max(thin, WIDE), 0, 1009 * (i + 1) + seed); }
+}
+// ... into level px, n across
+function bareInto(px, n, level) {
+  const T = new Paint(n), [x0, y0, x1, y1] = (T.box = regions(n)[1]), U = FOL.UNIT; twigs(T, U * 0.25, U * 0.75, U * 0.238, 1, level);
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const k = (y * n + x) * 4; px[k + 2] = T.px[k + 3]; }
+}
+
 // A juniper's spray, for desert parks: no flat leaves but cords of tiny scales, forking and forking again, so the card is made of
 // short stiff twigs that all reach outward and up in dense plumes with dark gaps between them
 export const SCALES = { PLUMES: 58, CORDS: 26, SIZE: 0.2, L: 9, W: 1.25, SPREAD: 0.75 };
@@ -215,9 +236,9 @@ function sprucetop(P, x0, y0, x1, y1) {
 }
 
 const regions = (n) => [FOL.NEEDLE, FOL.LEAF, FOL.FERN, FOL.BURST].map(([u0, v0, u1, v1]) => [Math.round(u0 * n), Math.round(v0 * n), Math.round(u1 * n), Math.round(v1 * n)]);
-// share of a part's texels that survive the cut at alpha x k
-export function coverOf(px, n, [x0, y0, x1, y1], k = 1) {
-  let c = 0; for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (px[(y * n + x) * 4 + 3] * k >= FOL.CUT * 255) c++;
+// share of a part's texels that survive the cut at alpha x k (ch 2: the bare twigs)
+export function coverOf(px, n, [x0, y0, x1, y1], k = 1, ch = 3) {
+  let c = 0; for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (px[(y * n + x) * 4 + ch] * k >= FOL.CUT * 255) c++;
   return c / ((x1 - x0) * (y1 - y0));
 }
 // fill the cut-away texels with the colour of the foliage near them, so filtering never drags in black edges
@@ -240,6 +261,7 @@ export function* foliageSteps(pines = false, from = null, desert = false) {
   if (pines) { P.box = [n * 0.75, n * 0.5, n, n * 0.75]; burst(P, U * 0.875, U * 0.625, U * 0.114, 0); P.box = [n * 0.75, n * 0.75, n, n]; pinetop(P, U * 0.75, U * 0.75, U, U); } else sprucetop(P, U * 0.75, U * 0.5, U, U);
   yield;
   for (const i of parts) { bleed(P.px, n, R[i]); yield; }
+  if (parts.includes(1)) { bareInto(P.px, n, 0); yield; }
   const want = R.map((r) => coverOf(P.px, n, r)), out = [{ width: n, height: n, data: P.px }];
   let src = P.px, sn = n;
   for (let l = 1; l < FOL.LEVELS; l++) {
@@ -254,6 +276,7 @@ export function* foliageSteps(pines = false, from = null, desert = false) {
       // the next level is averaged from the plain alpha; this one is drawn with its cover put right
       let lo = 0.25, hi = 8; for (let k = 0; k < 14; k++) { const mid = (lo + hi) / 2; if (coverOf(d, m, rs[i], mid) < want[i]) lo = mid; else hi = mid; }
       for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const k = (y * m + x) * 4 + 3; d[k] = Math.min(255, d[k] * hi); }
+      if (i === 1) bareInto(d, m, l);
       yield;
     }
     out.push({ width: m, height: m, data: d });

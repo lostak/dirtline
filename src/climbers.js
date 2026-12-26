@@ -1,4 +1,4 @@
-// What grows up a house: ivy that is green all year, and creepers that turn red in fall. It climbs from one place at the foot of a wall,
+// Leaves on what people have built. First what grows up a house: ivy that is green all year, and creepers that turn red in fall. It climbs from one place at the foot of a wall,
 // spreads as it goes up, keeps clear of windows and doors, and thins out raggedly to its edge. Which houses have it: by their walls (stone
 // and brick more than boards) and their number, so it is the same for everybody. The planning is pure (tests/climbers.accuracy.test.js);
 // drawn as leaf sprays laid against the wall, round the rider only.
@@ -12,6 +12,7 @@ import { overShade } from './castshade.js';
 import { firstDeck } from './shopfront.js';
 import { FALL } from './autumn.js';
 import { WET } from './rain.js';
+import { GARDEN, HEDGE_SECTION } from './gardens.js';
 
 export const CLIMB = {
   SHARE: { [COAT.STONE]: 0.5, [COAT.BRICK]: 0.42, [COAT.PLASTER]: 0.24, [COAT.SIDING]: 0.07, [COAT.LOGS]: 0.05, [COAT.BOARDS]: 0.05 }, DRY: ['desert'],
@@ -23,6 +24,8 @@ export const CLIMB = {
   HOLD: 0.62,                           // m from one spray to the next it hangs on to; what hangs on to nothing isn't there
 };
 export const CLIMBERS = { low: { R: 46, N: 420 }, medium: { R: 64, N: 900 }, high: { R: 88, N: 1600 } };   // m round the rider, and how many sprays
+// the leaves of a clipped hedge (src/gardens.js builds the hedge itself): sprays lying on its sides and its top round you, a little proud of it here and there
+export const TRIMMED = { STEP: 0.42, SIZE: 0.56, OUT: 0.02, PROUD: 0.07, GREEN: '#4c6130', LEVELS: { low: { R: 16, N: 420 }, medium: { R: 22, N: 900 }, high: { R: 28, N: 1700 } } };
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
 // the windows and doors in wall i of a built house: [from, to: m along it from its first corner, from, to: height], a little generous
 const HOLE = { [BAY.SHUTTERS]: [0.98, 0.84, 2.3], [BAY.CASEMENT]: [0.8, 0.73, 2.3], [BAY.PAIR]: [0.98, 0.65, 2.3], [BAY.SASH]: [0.6, 0.57, 2.3], [BAY.PICTURE]: [1.12, 0.64, 2.3], [BAY.SMALL]: [0.4, 1.15, 2.1] }, FULL = [1.3, -1, 2.55];
@@ -60,6 +63,22 @@ export function climberOf(b, region) {
   return at.length > 12 ? { ivy, wall, at } : null;
 }
 
+// the sprays on a hedge: g a garden's plan (src/gardens.js planGarden), ground(x, z) -> m or null
+export function hedgeOf(g, id, ground) {
+  const P = HEDGE_SECTION(g.H, g.W), at = [], T = TRIMMED.STEP, from = []; let round = 0; for (let k = 1; k < P.length; k++) { from.push(round); round += Math.hypot(P[k][0] - P[k - 1][0], P[k][1] - P[k - 1][1]); }
+  g.runs.forEach((run, q) => { const Y = run.map((p) => ground(p[0], p[1])); let s0 = 0; for (let i = 1; i < run.length; i++) {
+    const [a, b] = [run[i - 1], run[i]], L = Math.hypot(b[0] - a[0], b[1] - a[1]), dy = Y[i] - Y[i - 1]; if (Y[i] == null || Y[i - 1] == null || Math.abs(dy) >= GARDEN.STEEP * L + 0.05) { s0 += L; continue; }
+    const ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L, nx = uz, nz = -ux;   // (across: to the section's right, as it is built)
+    for (let c = Math.ceil(s0 / T); c * T < s0 + L; c++) for (let j = 0; j * T < round; j++) {
+      const h = (k) => lot(id * 31 + q * 7001 + c * 197 + j * 7919, k), w = (j + 0.25 + 0.5 * h(141) + (c & 1) * 0.5) * T; if (w > round - 0.2 || w < 0.24) continue;
+      let k = from.length - 1; while (from[k] > w) k--; const [e, f] = [P[k], P[k + 1]], l = Math.hypot(f[0] - e[0], f[1] - e[1]), t = (w - from[k]) / l, no = [-(f[1] - e[1]) / l, (f[0] - e[0]) / l], o = TRIMMED.OUT + TRIMMED.PROUD * h(142) ** 2, across = e[0] + (f[0] - e[0]) * t + no[0] * o, up = e[1] + (f[1] - e[1]) * t + no[1] * o, s = Math.min(L, Math.max(0, (c + 0.5 * (h(143) - 0.5)) * T - s0));
+      at.push([a[0] + ux * s + nx * across, Y[i - 1] + dy * s / L + up, a[1] + uz * s + nz * across, nx * no[0], nz * no[0], TRIMMED.SIZE * (0.75 + 0.5 * h(144)), h(145) * 6.283, h(146), no[1]]);
+    }
+    s0 += L;
+  } });
+  const c = new THREE.Color(g.colour), own = new THREE.Color(TRIMMED.GREEN); return at.length ? { ivy: true, tint: [c.r / own.r, c.g / own.g], at } : null;
+}
+
 // ---------- drawing ----------
 // a spray lying against the wall behind it: its middle at the origin, the wall's way out is +z; its leaves look out and up, dark at the back
 export function climberGeometry() {
@@ -67,24 +86,28 @@ export function climberGeometry() {
   L.card([0, 0, 0.03], [0, 0.16, 0.987], 1, 0, FOL.LEAF, [0, -0.25, -0.75], (p) => { const t = clamp01(0.45 + p[1] * 0.9); return deep.map((v, k) => v + (lit[k] - v) * t); });
   return shared(L.geometry());
 }
-const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), Q1 = new THREE.Quaternion(), P = new THREE.Vector3(), S1 = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0), Z = new THREE.Vector3(0, 0, 1);
+const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), Q1 = new THREE.Quaternion(), P = new THREE.Vector3(), S1 = new THREE.Vector3(), NO = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0), Z = new THREE.Vector3(0, 0, 1);
 // a climber's sprays as matrices and tints, once
 export function pressed(c) {
   const n = c.at.length, mat = new Float32Array(n * 16), col = new Float32Array(n * 3);
-  c.at.forEach(([x, y, z, nx, nz, size, turn, tone], i) => {
-    Q.setFromAxisAngle(UP, Math.atan2(nx, nz) + (tone - 0.5) * 0.7).multiply(Q1.setFromAxisAngle(X, -0.12 - 0.3 * ((tone * 7.3) % 1))).multiply(Q1.setFromAxisAngle(Z, turn));
+  c.at.forEach(([x, y, z, nx, nz, size, turn, tone, ny], i) => {
+    if (ny !== undefined) Q.setFromUnitVectors(Z, NO.set(nx + (tone - 0.5) * 0.4, ny, nz + ((tone * 7.3) % 1 - 0.5) * 0.4).normalize()).multiply(Q1.setFromAxisAngle(Z, turn));
+    else Q.setFromAxisAngle(UP, Math.atan2(nx, nz) + (tone - 0.5) * 0.7).multiply(Q1.setFromAxisAngle(X, -0.12 - 0.3 * ((tone * 7.3) % 1))).multiply(Q1.setFromAxisAngle(Z, turn));
     M.compose(P.set(x, y, z), Q, S1.set(size, size * (c.ivy ? FALL.UPRIGHT * 1.03 : 1), size)).toArray(mat, i * 16);
     // (as long as that it keeps its leaves in fall and under the snow, src/foliage.js; so blue it has no flowers, src/understory.js)
-    col.set(c.ivy ? [0.5 + 0.22 * tone, 0.66 + 0.2 * tone, 1.08] : [0.86 + 0.34 * tone, 0.92 + 0.22 * tone, 0.7], i * 3);
+    col.set(c.tint ? [c.tint[0] * (0.9 + 0.35 * tone), c.tint[1] * (1.05 + 0.3 * tone), 1.07] : c.ivy ? [0.5 + 0.22 * tone, 0.66 + 0.2 * tone, 1.08] : [0.86 + 0.34 * tone, 0.92 + 0.22 * tone, 0.7], i * 3);
   });
   return { mat, col, n, ivy: c.ivy };
 }
+// what may be drawn this way: LEVELS as CLIMBERS, plan(b, region) -> null, { ivy, at } or undefined (can't be told yet); loose: long things, taken spray by spray
+export const ON_WALLS = { name: 'climbers', LEVELS: CLIMBERS, plan: climberOf };
+export const onHedges = (gardens) => ({ name: 'hedges', LEVELS: TRIMMED.LEVELS, loose: true, plan: (b) => { const G = gardens(); if (!G || !G.o.up(b) || !b.rect) return undefined; const g = G.plan(b); return g && g.kind === 'hedge' ? hedgeOf(g, b.id, G.o.ground) : null; } });
 export class Climbers {
-  constructor(scene) { this.scene = scene; this.q = null; this.radius = { value: 40 }; this.mesh = null; this.reset(); }
+  constructor(scene, what = ON_WALLS) { this.scene = scene; this.what = what; this.sets = new WeakMap(); this.q = null; this.radius = { value: 40 }; this.mesh = null; this.reset(); }
   setQuality(name, smooth = false) {
-    const q = CLIMBERS[name] || null; if (q === this.q) return; this.clear(); this.q = q; if (!q) return; this.radius.value = q.R;
+    const q = this.what.LEVELS[name] || null; if (q === this.q) return; this.clear(); this.q = q; if (!q) return; this.radius.value = q.R;
     const mat = plantMaterial(this.radius, false); mat.alphaToCoverage = smooth;
-    const im = this.mesh = new THREE.InstancedMesh(climberGeometry(), mat, q.N); im.name = 'climbers'; overShade(im, smooth); im.count = 0; im.visible = im.frustumCulled = im.castShadow = im.receiveShadow = false;
+    const im = this.mesh = new THREE.InstancedMesh(climberGeometry(), mat, q.N); im.name = this.what.name; overShade(im, smooth); im.count = 0; im.visible = im.frustumCulled = im.castShadow = im.receiveShadow = false;
     im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.setColorAt(0, new THREE.Color(1, 1, 1)); im.instanceColor.setUsage(THREE.DynamicDrawUsage); this.scene.add(im);
   }
   clear() { const im = this.mesh; if (im) { this.scene.remove(im); im.geometry.dispose(); im.material.dispose(); im.dispose(); } this.mesh = null; this.reset(); }
@@ -93,13 +116,19 @@ export class Climbers {
   update(list, region, x, z, dt = 0.016, budgetMs = 0.8) {
     if (!this.q || !list) return; this.wait -= dt;
     const snow = WET[3] > 0.5, moved = snow !== this.snow || (x - this.x) ** 2 + (z - this.z) ** 2 > 64; this.snow = snow; if (!moved && !(this.due && this.wait <= 0)) return; this.wait = 0.4;
-    const t0 = performance.now(), { R, N } = this.q, near = []; this.x = x; this.z = z; this.due = false;
+    const t0 = performance.now(), { R, N } = this.q, { plan, loose } = this.what, reach = (R + 8) ** 2, near = []; this.x = x; this.z = z; this.due = false;
     for (const b of list) { const o = b.outer && b.outer[0]; if (!o) continue; const d = Math.hypot(o[0] - x, o[1] - z); if (d < R + 30) near.push([d, b]); }
-    near.sort((a, b) => a[0] - b[0]); const im = this.mesh; let n = 0;
+    near.sort((a, b) => a[0] - b[0]); let news = moved;
     for (const [, b] of near) {
       if (!b.style || b.base === undefined) { this.due = true; continue; }
-      const key = b.base + b.top; if (!b.climb || b.climb.key !== key) { if (performance.now() - t0 > budgetMs) { this.due = true; continue; } const c = climberOf(b, region); b.climb = { key, set: c && pressed(c) }; }
-      const s = b.climb.set; if (!s || (snow && !s.ivy)) continue; const m = Math.min(s.n, N - n); if (m <= 0) break;
+      const key = b.base + b.top, had = this.sets.get(b); if (had && had.key === key) continue; if (performance.now() - t0 > budgetMs) { this.due = true; break; }
+      const c = plan(b, region); if (c === undefined) { this.due = true; continue; } this.sets.set(b, { key, set: c && pressed(c) }); news = true;
+    }
+    if (!news) return; const im = this.mesh; let n = 0;
+    for (const [, b] of near) {
+      const had = this.sets.get(b); if (!had) continue; const s = had.set; if (!s || (snow && !s.ivy)) continue;
+      if (loose) { const { mat, col } = s, M = im.instanceMatrix.array, C = im.instanceColor.array; for (let i = 0; i < s.n && n < N; i++) { const k = i * 16; if ((mat[k + 12] - x) ** 2 + (mat[k + 14] - z) ** 2 > reach) continue; for (let e = 0; e < 16; e++) M[n * 16 + e] = mat[k + e]; for (let e = 0; e < 3; e++) C[n * 3 + e] = col[i * 3 + e]; n++; } if (n === N) break; continue; }
+      const m = Math.min(s.n, N - n); if (m <= 0) break;
       im.instanceMatrix.array.set(m < s.n ? s.mat.subarray(0, m * 16) : s.mat, n * 16); im.instanceColor.array.set(m < s.n ? s.col.subarray(0, m * 3) : s.col, n * 3); n += m;
     }
     im.count = n; im.visible = n > 0; if (n) for (const [a, k] of [[im.instanceMatrix, 16], [im.instanceColor, 3]]) { a.clearUpdateRanges(); a.addUpdateRange(0, n * k); a.needsUpdate = true; }

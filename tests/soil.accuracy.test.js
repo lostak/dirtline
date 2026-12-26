@@ -68,10 +68,11 @@ test('trail grain: the painted earth keeps the dirt\'s own colour on average, an
   const N = 128, px = paintSward(N, 600, 40), G = [], A = []; for (let i = 0; i < N * N; i++) { G.push(px[i * 4 + 1] / 255); A.push(px[i * 4 + 3] / 255); }
   const lum = TRAIL_GRAIN.STONE[0] * 0.3 + TRAIL_GRAIN.STONE[1] * 0.59 + TRAIL_GRAIN.STONE[2] * 0.11;
   // the shader's sum for one grey dirt colour of 1, the two looks taken at unrelated spots
-  const look = (line) => { let s = 0, s2 = 0, n = 0; for (let i = 0; i < G.length; i += 3) { const j = (i * 7919 + 13) % G.length, loose = 1 - TRAIL_GRAIN.PACKED * line, gv = Math.max(A[i], A[j] * 0.7) * loose, v = (1 + (lum - 1) * gv * 0.6) * (1 + TRAIL_GRAIN.K * loose * (G[i] + G[j] - 1)); s += v; s2 += v * v; n++; } const m = s / n; return { m, sd: Math.sqrt(s2 / n - m * m) }; };
+  const look = (line) => { let s = 0, s2 = 0, n = 0; for (let i = 0; i < G.length; i += 3) { const j = (i * 7919 + 13) % G.length, loose = 1 - TRAIL_GRAIN.PACKED * line, deep = 1 - TRAIL_GRAIN.SUNK * line, gv = Math.max(A[i] * loose, A[j] * 0.7 * deep), v = (1 + (lum - 1) * gv * 0.6) * (1 + TRAIL_GRAIN.K * (loose * (G[i] - 0.5) + deep * (G[j] - 0.5))); s += v; s2 += v * v; n++; } const m = s / n; return { m, sd: Math.sqrt(s2 / n - m * m) }; };
   const off = look(0), on = look(1);
   assert.ok(Math.abs(off.m - 1) < 0.08 && Math.abs(on.m - 1) < 0.05, `mean ${off.m.toFixed(3)} beside the line, ${on.m.toFixed(3)} on it`);
-  assert.ok(off.sd > 0.08 && on.sd < off.sd * 0.6, `rougher beside the line (${off.sd.toFixed(3)}) than on it (${on.sd.toFixed(3)})`);
+  assert.ok(off.sd > 0.08 && on.sd < off.sd * 0.78, `rougher beside the line (${off.sd.toFixed(3)}) than on it (${on.sd.toFixed(3)})`);
+  assert.ok(TRAIL_GRAIN.SUNK > 0.6 && TRAIL_GRAIN.PACKED < 0.4, 'on the line the big lumps are ridden in, its own fine grain is still there');
   const L = THREE.ShaderLib.lambert, sh = { uniforms: {}, vertexShader: L.vertexShader, fragmentShader: L.fragmentShader }; trailMaterial().onBeforeCompile(sh);
   assert.ok(sh.uniforms.swardMap.value.isTexture); assert.equal(sh.fragmentShader.split('texture2D(swardMap').length - 1, 2, 'two look-ups, no more');
   assert.ok(sh.fragmentShader.includes(`vTg * ${(1 / SWARD.M).toFixed(4)}`), 'at its true size: a tile is SWARD.M metres');

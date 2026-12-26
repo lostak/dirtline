@@ -184,6 +184,7 @@ test('tricks are marked where they were landed, in the last 30 seconds as in a w
   for (const m of c.marks) close(c.sample(m.t).x, at[+m.words.slice(6)], 0.02);
   const list = marksOf(c); assert.deepEqual(list.map((m) => m.best), [true, false, false, false]); close(list[1].at, list[1].t - 1 - MARKS.BEFORE, 1e-9);
   assert.equal(markAt(c, list[1].t - 0.2).words, 'trick 50'); assert.equal(markAt(c, list[1].t + 1).words, 'trick 50'); assert.equal(markAt(c, list[1].t + 3), null);
+  { const m = { t: 10, secs: 1.6, words: 'Tailwhip' }, C = { marks: [m] }; assert.equal(markAt(C, 10 - 1.6 + 0.62), m, 'a tailwhip done first thing in the air (0.62 s) is named while it goes round'); assert.equal(markAt(C, 10 - 1.6), null, 'not before it has begun'); }
   assert.equal(r.clip(r.t - 15.5, r.t).marks.length, 3, 'one that began before the clip does is left out');
   for (let k = 0; k < 40; k++) r.note(0.01, 'x', 1000 + k); assert.equal(marksOf(r.clip()).length, MARKS.MOST); r.reset(); assert.equal(r.marks.length, 0);
   assert.equal(photoCaption({ trail: 'A-Line', place: 'Whistler', speed: 10, trick: 'Tailwhip' }).line, 'Tailwhip · Whistler · 36 km/h');
