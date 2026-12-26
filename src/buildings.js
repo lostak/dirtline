@@ -423,7 +423,7 @@ export function facadeMaterial() {
       }
       #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'dl-facade-18';
+  m.customProgramCacheKey = () => 'dl-facade-19';
   return wettenAs(m, 'roof');   // rain: darker walls, roofs shine
 }
 // M as a geometry: small numbers in bytes, and a wall's or a roof's two triangles share the two corners they have in common. (A village

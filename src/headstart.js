@@ -1,6 +1,7 @@
 // The first download of a ride, sent off before anything else happens. A phone needs most of a second to shape the rider, paint
 // the trees and set the scene up, and until now nothing was asked for in all that time: the line stood idle, then the loading
-// screen waited on it. This runs ahead of the rest of the game (main.js imports it first), reads the ride out of the link and
+// screen waited on it. This runs ahead of the rest of the game (index.html starts it by itself, as soon
+// as the few files it needs are in), reads the ride out of the link and
 // asks for its ground and its trails, so they come in while the phone is busy.
 import { Loader, TERRAIN_URL, tileUrl, fetchTimeout } from './loader.js';
 import { latToPx, lonToPx } from './geo.js';

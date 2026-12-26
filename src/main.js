@@ -659,7 +659,7 @@ async function startRide(p) {
   // every graphics program of the first picture, built while the loading screen is up (src/ready.js)
   setSoft(!Q.post, windowLight.value, S.lamp);
   if (Q.post && !post) post = new Post(S.renderer, { ao: !!Q.ao });
-  await ready.all([...S.passes(Q.post ? post.rt : null, world.farRoot), ...(Q.post ? post.passes() : [])], (k) => stage('Lighting the trail', 0.94 + 0.06 * k)).catch(() => {});
+  await ready.all([...S.passes(Q.post ? post.rt : null, world.farRoot), ...(Q.post ? post.passes() : []), castShade.pass(rider)], (k) => stage('Lighting the trail', 0.94 + 0.06 * k)).catch(() => {});
   if (ride?.token !== token) return;
   mark('programs');
   placeBike(world, bike, start.x, start.z, start.yaw);

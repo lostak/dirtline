@@ -85,7 +85,7 @@ test('panels lie on the sunny slope and windows on the roof: inside its edges, c
 
 test('each country has its share of them; a whole chalet\'s things stay cheap', () => {
   for (const p of PLACES) { const n = { flowers: 0, solar: 0, rooflight: 0 }; for (let i = 0; i < 4000; i++) { const s = houseStyle(p, i * 4099 + 17, 120, 5.7); for (const k in n) n[k] += s[k] / 4000; } for (const k in n) assert.ok(Math.abs(n[k] - (p[k] || 0)) < 0.03, `${p.name} ${k} ${n[k].toFixed(2)}`); }
-  let most = 0, all = 0, n = 0; for (const b of many(ALPS, 120)) { const M = mesh(); dress(b, M, piece); most = Math.max(most, M.pos.length / 9); all += M.pos.length / 9; n++; } assert.ok(most < 1900 && all / n < 930, `${most} at most, ${(all / n).toFixed(0)} triangles a house`);
+  let most = 0, all = 0, n = 0; for (const b of many(ALPS, 120)) { const M = mesh(); dress(b, M, piece); most = Math.max(most, M.pos.length / 9); all += M.pos.length / 9; n++; } assert.ok(most < 2100 && all / n < 1090, `${most} at most, ${(all / n).toFixed(0)} triangles a house`);
   assert.ok(TRIM.BOX.CLEAR > 0.3);
 });
 

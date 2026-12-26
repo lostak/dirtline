@@ -144,6 +144,14 @@ test('the painted tarmac: chips and wear average a half, thin cracks, a few patc
   assert.deepEqual(jobs, ['tar', 'tar'], 'asked again only after a failure'); assert.equal(tarTexture().image.data, px);
 });
 
+test('patches in the tarmac: darker, sealed with a band of tar that is nowhere as even as a ruler\'s line and has gone here and there', () => {
+  const N = TAR.SIZE, px = paintTar(), [x0, y0, x1, y1] = [0.52, 0.12, 0.78, 0.27].map((v) => Math.round(v * N)), wide = [];
+  for (let x = x0 + 24; x < x1 - 24; x++) { let n = 0; for (let y = y0 - 1; y < y0 + 14; y++) if (px[(y * N + x) * 4 + 1] / 255 > TAR.CRACK[1]) n++; wide.push(n); }
+  const mean = wide.reduce((a, b) => a + b, 0) / wide.length, gone = wide.filter((n) => !n).length / wide.length, cm = 100 * TAR.M * TAR.FAR / N;
+  assert.ok(mean * cm > 1.5 && mean * cm < 9, `${(mean * cm).toFixed(1)} cm`); assert.ok(Math.max(...wide) >= 2 * Math.min(...wide.filter((n) => n)) , 'now wide, now thin'); assert.ok(gone < 0.6);
+  const mid = (((y0 + y1) >> 1) * N + ((x0 + x1) >> 1)) * 4; assert.equal(px[mid + 3], 255); assert.equal(px[(y0 * N + x0) * 4 + 3], 0, 'round at its corner'); assert.equal(px[((y0 - 3) * N + x0 + 40) * 4 + 3], 0);
+});
+
 test('centre lines: yellow in the Americas, white elsewhere', () => {
   for (const lon of [-122.95, -94.2, -105, -70.6, -72.9]) assert.equal(yellowLines(lon), true); for (const lon of [6.7, 12.7, 8.3, 176.2, -3.4, 147, 178, -8]) assert.equal(yellowLines(lon), false);
 });

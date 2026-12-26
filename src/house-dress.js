@@ -134,7 +134,7 @@ export function dress(b, M, piece, N = M, rails = fences()) {
     if (!solid && !masonry && deck === 1) for (const s of [s0, s1 - 0.16]) box(plank(s, s + 0.16, D - 0.16, D), y0 - 1.5, y0 + S.floor - DRESS.SLAB, wood);
   } else if (!S.hut && L > 2.6 && !(b.trades && b.trades.some((t) => t.i === b.wall && t.kind !== 'inn'))) {
     // a little roof on two brackets over the door, and a step
-    const n = Math.max(1, Math.round((L - 0.7) / 3.1)), k = 1 / Math.max(2.5, Math.min(3.9, (L - 0.7) / n)), s = L / 2 + (Math.floor((S.seed / 251) * n) + 0.5 - n / 2) / k, y = y0 + 2.42;
+    const n = Math.max(1, Math.round((L - 0.7) / 3.1)), k = 1 / Math.max(2.5, Math.min(3.9, (L - 0.7) / n)), s = L / 2 + (Math.floor((S.seed / 251) * n) + 0.5 - n / 2) / k, y = y0 + Math.max(2.42, S.door === BAY.PANEL ? 2.68 * S.floor / BAY.H : 0);   // (over the light above the door)
     const Q = (a, o, h) => { const p = along(s + a, o); return [p[0], h, p[1]]; }, R = { colour: S.roofColour, coat: S.roof }; quad(Q(-0.95, 1.1, y), Q(0.95, 1.1, y), Q(0.95, 0, y + 0.45), Q(-0.95, 0, y + 0.45), R, 1.9, 1.2); quad(Q(-0.95, 1.1, y - 0.12), Q(0.95, 1.1, y - 0.12), Q(0.95, 1.1, y), Q(-0.95, 1.1, y), wood, 1.9, 0.12); quad(Q(0.95, 1.1, y - 0.12), Q(-0.95, 1.1, y - 0.12), Q(-0.95, 0, y + 0.33), Q(0.95, 0, y + 0.33), boards, 1.2, 1.9);
     for (const a of [-0.88, 0.8]) box(plank(s + a, s + a + 0.08, 0.95, 1.03), y0 - 0.6, y - 0.02, wood, false); box(plank(s - 0.8, s + 0.8, 0, 1.15), y0 - 0.6, y0 + 0.12, { colour: '#8d877c', coat: COAT.STONE });
   }

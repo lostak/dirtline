@@ -16,7 +16,7 @@ export const REVEAL = {
 // there is one on either side. What is not here lies flat: a barn's door, a shop's door beside its window
 export const OPENINGS = {
   [BAY.SHUTTERS]: [0, 1.545, 0.5, 0.625], [BAY.CASEMENT]: [0, 1.55, 0.75, 0.65], [BAY.FRENCH]: [0, 1.155, 0.85, 1.075], [BAY.PAIR]: [0.5, 1.545, 0.42, 0.725, true], [BAY.PICTURE]: [0, 1.495, 1.15, 0.775],
-  [BAY.SASH]: [0, 1.58, 0.5, 0.8], [BAY.SMALL]: [0, 1.6, 0.375, 0.35], [BAY.DOOR]: [0, 1.06, 0.5, 1.02], [BAY.GARAGE]: [0, 1.1, 1.2, 1.08], [BAY.ENTRY]: [-0.5, 1.33, 0.82, 0.84], [BAY.SHOP]: [0, 1.33, 1.32, 0.84],
+  [BAY.SASH]: [0, 1.58, 0.5, 0.8], [BAY.SMALL]: [0, 1.6, 0.375, 0.35], [BAY.DOOR]: [0, 1.06, 0.5, 1.02], [BAY.PLANK]: [0, 1.06, 0.5, 1.02], [BAY.PANEL]: [0, 1.24, 0.5, 1.2], [BAY.GLAZED]: [0, 1.06, 0.5, 1.02], [BAY.GARAGE]: [0, 1.1, 1.2, 1.08], [BAY.ENTRY]: [-0.5, 1.33, 0.82, 0.84], [BAY.SHOP]: [0, 1.33, 1.32, 0.84],
 };
 export const depthOf = (coat) => (Math.abs(coat - COAT.PLASTER) < 0.5 || Math.abs(coat - COAT.STONE) < 0.5 || Math.abs(coat - COAT.BRICK) < 0.5 ? REVEAL.THICK : Math.abs(coat - COAT.LOGS) < 0.5 ? REVEAL.LOGS : REVEAL.THIN);
 // r: metres from the opening's middle on the wall's face [x, y]; o: half its size; d: the look, [along, up, in]. -> where it ends: [x, y], how deep,

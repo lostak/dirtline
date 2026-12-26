@@ -18,8 +18,19 @@ test('the first picture: every kind of mesh once, for the target it draws to, an
   const { c, ready } = fake(200), near = named(new THREE.Scene(), 'near'), far = named(new THREE.Scene(), 'far'), wood = new THREE.MeshLambertMaterial();
   near.add(mesh('a', wood), mesh('b', wood), named(new THREE.InstancedMesh(new THREE.BoxGeometry(), wood, 3), 'many'), mesh('c')); near.children[3].visible = false; far.add(mesh('hill'));
   const said = [], step = setInterval(() => { c.t += 60; }, 5), left = await ready.all([[near, null, 'post'], [far, null, 'post']], (k) => said.push(k)); clearInterval(step);
-  assert.equal(left, 0); assert.deepEqual(c.made, [['a', 'post', 'near'], ['many', 'post', 'near'], ['c', 'post', 'near'], ['hill', 'post', 'far']]); assert.equal(c.target, 'screen', 'put back'); assert.equal(said[0], 0); assert.equal(said.at(-1), 1);
+  assert.equal(left, 0); assert.deepEqual(c.made, [['a', 'post', 'near'], ['many', 'post', 'near'], ['hill', 'post', 'far']]); assert.equal(c.target, 'screen', 'put back'); assert.equal(said[0], 0); assert.equal(said.at(-1), 1);
   c.made.length = 0; ready.look(near, null, 'post'); assert.deepEqual(c.made, []); assert.ok(near.children.every((o) => o.layers.mask === 1), 'none of them has to wait again');
+});
+
+test('what is not in the picture at the start is built while you ride, one at a time, and the loading screen does not wait for it', async () => {
+  const { c, ready } = fake(200), s = named(new THREE.Scene(), 'near'), ghost = new THREE.Group(), parts = [1, 2, 3].map((i) => mesh('ghost' + i)), stars = mesh('stars'), shade = mesh('shade'), gone = mesh('gone'); ghost.visible = stars.visible = shade.visible = gone.visible = false; shade.userData.soon = true;
+  ghost.add(...parts); s.add(mesh('ground'), ghost, gone, stars, shade); const step = setInterval(() => { c.t += 60; }, 5); await ready.all([[s, 'cam', 'post']]); clearInterval(step);
+  assert.deepEqual(c.made.map((m) => m[0]), ['ground', 'shade'], 'and what comes into it at once is ready'); c.made.length = 0; s.remove(gone);
+  let n = 0; for (let i = 0; i < READY.STEP * 6; i++) { ready.look(s, 'cam', 'post'); c.t += 16; assert.ok(c.made.length - n <= 1, 'one in a frame'); n = c.made.length; }
+  assert.deepEqual(c.made, ['ghost1', 'ghost2', 'ghost3', 'stars'].map((k) => [k, 'post', 'near']), 'all of them, for the right target, but not what was thrown away'); assert.equal(ready.later.length, 0);
+  c.t += 300; ready.look(s, 'cam', 'post'); assert.ok([...parts, stars].every((o) => o.layers.mask === 1), 'as they were');
+  // one that shows up while its program is being built waits for it
+  const two = fake(200), q = new THREE.Scene(), late = mesh('late'); late.visible = false; q.add(late); await two.ready.all([[q, null, null]]); for (let i = 0; i < READY.STEP; i++) two.ready.look(q, null, null); late.visible = true; two.ready.look(q, null, null); assert.equal(late.layers.mask, 0); two.c.t += 201; two.ready.look(q, null, null); assert.equal(late.layers.mask, 1);
 });
 
 test('a phone that is slow to build does not keep you out for good', async () => {
