@@ -6,6 +6,7 @@
 // The geometry helpers are pure (tested); Buildings wires them to the world and three.js.
 import * as THREE from '../vendor/three.module.min.js';
 import { wettenAs } from './rain.js';
+import { SKIN_PARS, SKIN_SHEEN, skinLights, skinNormal } from './skins.js';
 import { windowLight } from './scene.js';
 import { WINDOW_GLSL, softOn } from './softlight.js';
 import { pxToLat, pxToLon } from './geo.js';
@@ -342,14 +343,14 @@ export function facadeMaterial() {
       .replace('#include <common>', `#include <common>\nattribute vec4 fac, col, acc, sty, win;\n${V('out')}\n${EAVE_VERTEX[0]}`)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFac = fac; vCol = vec4(col.rgb * col.rgb, mod(col.a * 255.0 + 0.5, 128.0) - 0.5); vAcc = vec4(acc.rgb * acc.rgb, acc.a + (col.a > 0.5 ? 2.0 : 0.0)); vSty = sty; vWin = win; ' + EAVE_VERTEX[1]);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\n${V('in')}\nuniform float uLit; uniform mediump sampler2DArray coatMap, bayMap; ${WINDOW_GLSL} vec3 halo = vec3(0.0); float bGlass = 0.0, lamp = 0.0; vec2 bOdd = vec2(0.0); vec3 bLamp = vec3(1.0);\n${AGE_PARS}`).replace(AFTER_PARS, AFTER_PARS + MIRROR_GLSL + EAVE_FRAGMENT + REVEAL_PARS).replace('#include <normal_fragment_begin>', revealNormal('#include <normal_fragment_begin>')).replace('#include <lights_fragment_begin>', revealLights(eaveLights(THREE.ShaderChunk.lights_fragment_begin)))
+      .replace('#include <common>', `#include <common>\n${V('in')}\nuniform float uLit; uniform mediump sampler2DArray coatMap, bayMap; ${WINDOW_GLSL} vec3 halo = vec3(0.0); float bGlass = 0.0, lamp = 0.0; vec2 bOdd = vec2(0.0); vec3 bLamp = vec3(1.0);\n${AGE_PARS}${SKIN_PARS}`).replace(AFTER_PARS, AFTER_PARS + MIRROR_GLSL + EAVE_FRAGMENT + REVEAL_PARS).replace('#include <normal_fragment_begin>', skinNormal(revealNormal('#include <normal_fragment_begin>'))).replace('#include <lights_fragment_begin>', skinLights(revealLights(eaveLights(THREE.ShaderChunk.lights_fragment_begin))))
       .replace('#include <color_fragment>', `#include <color_fragment>
       vec2 coat = texture(coatMap, vec3(vFac.xy * ${(1 / COAT.M).toFixed(3)}, vSty.x)).rg;
       vec3 wall = mix(vCol.rgb, vSty.x > ${COAT.FLOWERS - 0.5} ? mix(vAcc.rgb, vCol.rgb, wetP.w) : vec3(0.34, 0.32, 0.28) * (0.4 + dot(vCol.rgb, vec3(0.7))), coat.g) * coat.r * 2.0;   // (no blossom under snow)
       if (vSty.x > ${COAT.FLOWERS - 0.5}) wall = mix(wall, vec3(0.62, 0.66, 0.72), wetP.w * smoothstep(0.3, 0.55, coat.r + 0.12));   // (it lies on the leaves instead)
       ${AGE_GLSL}
       // a house of wood or plaster stands on a footing of concrete: it keeps the walls off the wet ground, and where the ground falls away more of it shows
-      if (vCol.a > 0.5 && vFac.w > 0.0 && vFac.y < ${BUILDING.FOOTING} && (vSty.x < ${COAT.STONE - 0.5} || abs(vSty.x - ${COAT.LOGS}.0) < 0.5)) wall = mix(wall, vec3(0.3, 0.29, 0.27) * (0.72 + 0.56 * coat.r), smoothstep(${BUILDING.FOOTING}, ${BUILDING.FOOTING} - max(0.015, fwidth(vFac.y)), vFac.y));
+      if (vCol.a > 0.5 && vFac.w > 0.0 && vFac.y < ${BUILDING.FOOTING} && (vSty.x < ${COAT.STONE - 0.5} || abs(vSty.x - ${COAT.LOGS}.0) < 0.5)) { skinBare = 1.0 - smoothstep(${BUILDING.FOOTING}, ${BUILDING.FOOTING} - max(0.015, fwidth(vFac.y)), vFac.y); wall = mix(wall, vec3(0.3, 0.29, 0.27) * (0.72 + 0.56 * coat.r), 1.0 - skinBare); }
       if (vWin.w > 0.5 || vCol.a > 0.5) {
         float fh = abs(vFac.w); vec2 qx = dFdx(vFac.xy) * vec2(vFac.z, 1.0 / fh), qy = dFdy(vFac.xy) * vec2(vFac.z, 1.0 / fh), q = vec2(vFac.x * vFac.z + vWin.w * 0.5, vFac.y / fh), cell = floor(q);
         // which window: the wall's plan says (src/facade-plan.js bayOf)
@@ -396,7 +397,7 @@ export function facadeMaterial() {
           }
         }
         vec3 part = mix(mix(frame, vAcc.rgb, b.b), pane, b.g);
-        wall = mix(wall, part, b.a) * b.r * 2.0 * (1.0 - (1.0 - inDim) * in1); bLamp = mix(vec3(1.0), min(part * vec3(3.1, 3.7, 5.0) * (1.0 - 0.74 * shop), 0.85), lit * smoothstep(0.05, 0.3, b.g));   // (a lamp lights the things in the room, each in its own colour)
+        skinBare *= 1.0 - max(b.a, inTurn); wall = mix(wall, part, b.a) * b.r * 2.0 * (1.0 - (1.0 - inDim) * in1); bLamp = mix(vec3(1.0), min(part * vec3(3.1, 3.7, 5.0) * (1.0 - 0.74 * shop), 0.85), lit * smoothstep(0.05, 0.3, b.g));   // (a lamp lights the things in the room, each in its own colour)
         rnd *= 1.0 - 0.6 * shop;   // shops leave theirs on
         lamp = (1.0 - step(${LIT.toFixed(2)} * uLit, rnd)) * (0.55 + 0.45 * odd) * bGlass * (0.35 + 1.6 * b.r) + 0.05 * shop * bGlass;   // evenings: some rooms have their lights on (none at all by day)
         if (inTurn > 0.0 || inDim < 1.0) halo += vec3(1.0, 0.6, 0.27) * ((1.0 - step(${LIT.toFixed(2)} * uLit, rnd)) * ${REVEAL.LAMP} * uLit * (0.55 + 0.45 * odd) * k3 * (1.0 - shop));   // (it lies on the sides of the window)
@@ -408,7 +409,7 @@ export function facadeMaterial() {
       diffuseColor.rgb = wall;`)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1.0, 0.56, 0.22) * lamp * 0.95 * bLamp + halo;')
       // splashed and grimy just above the ground outside, wherever the house's floor is (the tree shade has read how high that ground lies)
-      .replace('#include <opaque_fragment>', `if (tsGround > -9e4 && vFac.w > 0.0) outgoingLight *= 1.0 - vec3(0.3, 0.33, 0.37) * exp(-2.6 * max((vec4(-vViewPosition - viewMatrix[3].xyz, 0.0) * viewMatrix).y - tsGround, 0.0));
+      .replace('#include <opaque_fragment>', `${SKIN_SHEEN}if (tsGround > -9e4 && vFac.w > 0.0) outgoingLight *= 1.0 - vec3(0.3, 0.33, 0.37) * exp(-2.6 * max((vec4(-vViewPosition - viewMatrix[3].xyz, 0.0) * viewMatrix).y - tsGround, 0.0));
       if (bGlass > 0.02) {
         // the pane: what it mirrors. No two hang quite alike, so each shows its own piece of the sky and of what stands across the way
         vec3 toEye = normalize(vViewPosition), T = cross(viewMatrix[1].xyz, normal), rv = reflect(-toEye, normalize(normal + T * bOdd.x * ${ROOM.TILT} + viewMatrix[1].xyz * bOdd.y * ${ROOM.TILT})), rw = (vec4(rv, 0.0) * viewMatrix).xyz;
@@ -422,7 +423,7 @@ export function facadeMaterial() {
       }
       #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'dl-facade-16';
+  m.customProgramCacheKey = () => 'dl-facade-17';
   return wettenAs(m, 'roof');   // rain: darker walls, roofs shine
 }
 // M as a geometry: small numbers in bytes, and a wall's or a roof's two triangles share the two corners they have in common. (A village
