@@ -2,7 +2,7 @@
 // how tall they are to the bike, and the index physics reads.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { trailTech, planTrail, planDetail, itemHeight, DetailIndex, rootBend, rootThick, rootOut, rootsToStones, rootCover, ROOTED, ROOTS, ROOT_DIVE } from '../src/detail.js';
+import { trailTech, planTrail, planDetail, itemHeight, DetailIndex, rootBend, rootThick, rootOut, rootsToStones, rootCover, ROOTED, ROOTS, ROOT_DIVE, LATER } from '../src/detail.js';
 import { TestTerrain } from '../src/terrain.js';
 
 const line = (tags = {}, extra = {}) => ({ id: 'way/' + JSON.stringify(tags).length + (extra.name || ''), kind: 'mtb', width: 1.3, diff: -1, name: '', tags, pts: [{ x: 0, z: 0 }, { x: 400, z: 0 }, { x: 800, z: 300 }], len: 900, ...extra });
@@ -183,4 +183,18 @@ test('the drawn root: only its upper side, facing up and out and fading into the
   const g = (x) => 2 + 0.12 * x - 0.05 * x * x, len = 3, [rise, curve] = rootLie(len, g(0), g(-len * ENDS), g(len * ENDS));
   for (const t of [-ENDS, 0, 0.2, ENDS]) assert.ok(Math.abs(g(0) + rise * t * len + curve * t * t - g(t * len)) < 1e-9, `at ${t}`);
   assert.equal(rootLie(2, 5, 5, 5)[1], 0); assert.ok(/transformed\.y \+= aRootY \* t \* t/.test(ROOT_GLSL));
+});
+
+test('trails planned when first needed: the same rocks and roots as all at once, there before anything asks, a bit at a time for the rest', () => {
+  const kinds = [{ 'mtb:scale': '4' }, { 'mtb:scale': '3' }, { 'mtb:scale': '2' }, { 'mtb:scale': '5', surface: 'roots' }, { 'mtb:scale': '0' }], many = [];
+  for (let i = 0; i < 40; i++) { const x = (i % 8) * 150, z = Math.floor(i / 8) * 260, pts = []; for (let s = 0; s <= 240; s += 6) pts.push({ x: x + 30 * Math.sin(s / 37 + i), z: z + s }); let len = 0; for (let k = 1; k < pts.length; k++) len += Math.hypot(pts[k].x - pts[k - 1].x, pts[k].z - pts[k - 1].z); many.push(line(kinds[i % 5], { name: `t${i}`, id: `w${i}`, pts, len, width: 1 + (i % 4) })); }
+  const avoid = (x) => Math.abs(x - 300) < 4, key = (it) => [it.kind, it.x, it.z, it.r ?? it.len].join(), names = (l) => l.map(key).sort(), whole = planDetail(many, avoid), A = new DetailIndex(whole), make = () => new DetailIndex([]).later(many, avoid);
+  assert.ok(whole.length > 2000); const reach = Math.max(...many.flatMap((t) => planTrail(t, avoid).map((it) => { let d = 1e9; for (let k = 1; k < t.pts.length; k++) { const a = t.pts[k - 1], b = t.pts[k], ex = b.x - a.x, ez = b.z - a.z, u = Math.max(0, Math.min(1, ((it.x - a.x) * ex + (it.z - a.z) * ez) / (ex * ex + ez * ez))); d = Math.min(d, Math.hypot(it.x - a.x - ex * u, it.z - a.z - ez * u)); } return d + DetailIndex.reach(it); }))); assert.ok(reach < LATER.REACH, `${reach.toFixed(1)} m`);
+  // asked anywhere first, it answers as the one that has them all; what nobody asked about is still to come
+  for (const it of whole.filter((_, i) => i % 211 === 0)) { const B = make(); assert.equal(B.height(it.x, it.z), A.height(it.x, it.z)); assert.ok(B.waiting && B.todo.size > 20, `${B.todo.size} left`); assert.deepEqual(names(B.near(it.x, it.z, 40)), names(A.near(it.x, it.z, 40))); }
+  const B = make(); assert.equal(B.items.length, 0); assert.deepEqual(B.near(150, 100, 60, [], true), [], 'only what there is'); assert.equal(B.items.length, 0); B.near(150, 100, 60); assert.ok(B.items.length > 0 && B.todo.size > 25);
+  // the rest while riding: never much at once, and the ground in the middle of it is right too
+  let calls = 0; while (!B.work(performance.now() + 0.02)) { if (++calls % 9 === 0) { const it = whole[(calls * 97) % whole.length]; assert.equal(B.height(it.x, it.z), A.height(it.x, it.z)); } assert.ok(calls < 5000); } assert.ok(calls > 5, `${calls} goes`); assert.equal(B.waiting, null); assert.deepEqual(names(B.items), names(whole));
+  // what may not stay is taken out of the late ones as well
+  const C = make(); C.sift = (l) => l.filter((it) => it.x < 500); assert.deepEqual(names(C.all()), names(whole.filter((it) => it.x < 500))); assert.equal(C.height(whole.find((it) => it.x > 520).x, whole.find((it) => it.x > 520).z), 0);
 });

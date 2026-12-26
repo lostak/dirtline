@@ -134,7 +134,7 @@ test('planning two real parks gives the same berms, jumps, rocks, roots, samples
     const area = parseArea(e, makeFrame(lat / n, lon / n));
     for (const s of areaSteps(area)) s();
     const P = area.prepared;
-    const out = { feat: P.featureList.map(({ wood, gap, ...f }) => flat(f))   /* (which are planked, and which are gaps: tests/woodjump.accuracy.test.js, gap.accuracy.test.js) */, detail: P.detail.items.map(flat), samples: area.trails.map((t) => (t.samples || []).map((p) => [r6(p.x), r6(p.z), r6(p.s)])),
+    const out = { feat: P.featureList.map(({ wood, gap, ...f }) => flat(f))   /* (which are planked, and which are gaps: tests/woodjump.accuracy.test.js, gap.accuracy.test.js) */, detail: P.detail.all().map(flat), samples: area.trails.map((t) => (t.samples || []).map((p) => [r6(p.x), r6(p.z), r6(p.s)])),
       boxes: area.trails.map((t) => boxOf(t.samples || []).map(r6)), segs: P.tread.of.length };
     assert.equal(createHash('sha1').update(JSON.stringify(out)).digest('hex'), want[spot], spot);
     // the box a dressing chunk goes by holds the whole trail, with less than a sample's length to spare

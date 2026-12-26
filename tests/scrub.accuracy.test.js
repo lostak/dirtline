@@ -7,6 +7,7 @@ import { Scrub, SCRUB, CHUNK, FADE, THIN, BIG, scrubChunk, scrubGeometry, scrubM
 import { plantUnder, sageColor, shrubColor, habitOf, UNDER, PLANT, C } from '../src/understory.js';
 import { Grass, STEPPE } from '../src/grass.js';
 import { dirtTint, SOIL } from '../src/soil.js';
+import { SAGE, sageShare } from '../src/kin.js';
 
 const view = (dry = 1, o = {}) => ({ canopyAt: () => 0, dryAt: () => dry, has: () => true, ground: (x, z) => 900 + x * 0.1, normalY: () => 1, trailEdge: (x) => Math.abs(x) - 0.8, blocked: (x, z) => x > 40 && x < 60, ...o });
 const world = (dry = 1) => ({ dryAt: () => dry, canopyAt: () => 0, terrain: { has: () => true }, ground: (x) => 900 + x * 0.1, normal: () => ({ x: 0, y: 1, z: 0 }), index: { nearest: (x, z, r) => (Math.abs(x) < r ? { dist: Math.abs(x), trail: { width: 1.6 } } : null) }, features: { height: () => 0, grown: () => true }, wet: () => false, nearLift: () => false, bridges: null, tintAt: () => [150, 130, 95], coverAt: () => [150, 130, 95] });
@@ -80,4 +81,19 @@ test('past the others one shrub in THIN stands on, spread evenly over the land, 
   const all = q.reduce((a, b) => a + b); for (const v of q) assert.ok(Math.abs(v / all - 0.25) < 0.05, `${q}`);
   const W = new Scrub(new THREE.Scene()); W.setQuality('low'); W.update(world(), -600, 0, 1e9, null); const g = W.mesh.geometry, at = g.attributes.at.array; let past = 0; for (let i = 0; i < g.instanceCount; i++) if (Math.hypot(at[i * 4] + 600, at[i * 4 + 2]) > SCRUB.low.R + 4) { past++; assert.ok(at[i * 4 + 3] < 0); }
   const cam = new THREE.PerspectiveCamera(70, 0.5); cam.position.set(-600, 901, 0); cam.updateMatrixWorld(); W.reset(); W.update(world(), -600, 0, 1e9, cam); let far = 0; for (let i = 0; i < g.instanceCount; i++) far = Math.max(far, Math.hypot(at[i * 4] + 600, at[i * 4 + 2])); assert.ok(g.instanceCount < SCRUB.low.MAX && far > SCRUB.low.FAR - 25, `in view there is room for all of them: ${g.instanceCount}, ${far}`);
+});
+
+test('sagebrush covers the dry open slopes of the mountain West too, up to the alpine, and stays out of green meadows and other mountains', () => {
+  // Sun Valley, Park City, Steamboat, Crested Butte, Mammoth, Bend: most of the shrubs; the Alps, Whistler, New Zealand, Vermont, the Sierra's west side: none
+  for (const [lat, lon, y, least] of [[43.69, -114.36, 2000, 0.8], [40.65, -111.5, 2300, 0.8], [40.45, -106.8, 2300, 0.8], [38.9, -106.96, 2800, 0.8], [37.65, -119.03, 2800, 0.6], [43.98, -121.6, 1400, 0.4]]) assert.ok(sageShare(lat, lon, y) >= least, `${lat} ${lon}`);
+  for (const [lat, lon] of [[46.53, 10.13], [50.11, -122.95], [-45.02, 168.65], [43.6, -72.8], [37.5, -120.5], [35.6, -82.5]]) assert.equal(sageShare(lat, lon, 1500), 0, `${lat} ${lon}`);
+  const T = SAGE.TOP(39); assert.equal(sageShare(39, -107, T), 0); assert.ok(Math.abs(sageShare(39, -107, T - SAGE.FADE / 2) - SAGE.BOXES[0][4] / 2) < 1e-9); assert.ok(SAGE.TOP(45) < T);
+  const share = (o) => { let sage = 0, n = 0; const S = UNDER.low.S; for (let i = -16; i < 0; i++) for (let j = -16; j < 0; j++) { const s = plantUnder(view(0, o), i, j, S).shrubs; for (let k = 0; k < s.length; k += 6) { n++; if (s[k + 5] >= 1) sage++; } } return [sage / n, n]; };
+  const [bare, many] = share({ bareAt: () => 0.8, sageAt: () => 0.88 }), [green] = share({ bareAt: () => 0.02, sageAt: () => 0.88 }), [none, all] = share({ bareAt: () => 0.8 });
+  assert.ok(Math.abs(bare - 0.88) < 0.05, `${bare}`); assert.equal(green, 0); assert.equal(none, 0); assert.ok(Math.abs(many / all - 1) < 0.3, `${many} against ${all}: no more of them to draw`);
+  // (never asked for in the woods)
+  assert.equal(share({ canopyAt: () => 0.6, bareAt: () => 0.8, sageAt: () => assert.fail('asked') })[0], 0);
+  // the far ones are the near ones here as well
+  const v = view(0, { bareAt: () => 0.8, sageAt: () => 0.88 }), near = new Set(); for (let i = -4; i < 4; i++) for (let j = -4; j < 4; j++) for (const s of list(plantUnder(v, i, j, UNDER.low.S).shrubs, 6)) near.add(s);
+  const far = new Set(); for (let i = -2; i < 2; i++) for (let j = -2; j < 2; j++) for (const s of list(scrubChunk(v, i, j, UNDER.low.S).at, 4)) far.add(s); assert.deepEqual([...far].sort(), [...near].sort());
 });

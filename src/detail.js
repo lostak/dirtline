@@ -47,11 +47,14 @@ export function walkNoise(s) {
 // arms (arm: true) splitting off. Sections: stretches ~20-40 m long where the noise along the trail passes a
 // threshold that drops as the trail gets more technical; each section is rocky or rooty.
 // avoid(x, z) -> true where nothing goes (jumps, berms).
-export function planTrail(t, avoid = () => false) {
-  const out = [];
+const LEAST = 0.08;   // (a trail less technical than that has none)
+export function planTrail(t, avoid) { const g = planning(t, avoid); let r; do r = g.next(); while (!r.done); return r.value; }
+// the same a bit at a time, for while one rides
+export function* planning(t, avoid = () => false) {
+  const out = []; let n = 0;
   if (t.kind === 'run' || !t.pts || t.pts.length < 2 || !(t.len > 8)) return out;
   const tech = t.tech ?? trailTech(t);
-  if (tech < 0.08) return out;
+  if (tech < LEAST) return out;
   const r = rng(hashStr('detail:' + t.id)), seed = (hashStr(t.id) % 997) / 7;
   const half = t.width / 2, surf = (t.tags && t.tags.surface) || '';
   const thr = 1 - tech * 0.85;                 // tech 0.5: ~45% of the trail in sections; tech 0.9: ~75%
@@ -60,6 +63,7 @@ export function planTrail(t, avoid = () => false) {
   const secN = walkNoise(seed), rootN = walkNoise(seed + 5);
   const at = walker(t.pts); let cell = NaN;
   for (let s = 2; s < t.len - 2; s += 0.5) {
+    if (!(++n & 63)) yield;
     // the noise runs from one lattice value to the next: where both are under the threshold there is nothing for 28 m
     const u = s / 28 + seed, i = Math.floor(u); if (i !== cell) { cell = i; if (h1(i, seed) < thr && h1(i + 1, seed) < thr) { const on = 2 + 0.5 * Math.floor(((i + 1 - seed) * 28 - 2) / 0.5 - 1); if (on > s) s = on; } }
     const sec = secN(s / 28 + seed);
@@ -129,10 +133,41 @@ export function itemHeight(it, x, z) {
   return th * k * k * taper;
 }
 
+// m: the squares the trails that aren't planned yet are noted in, how far to a trail's side its rocks and roots reach
+export const LATER = { CELL: 32, REACH: 8 };
 export class DetailIndex {
   constructor(items, cell = 8) {
-    this.cell = cell; this.map = new Map(); this.items = items; this.index(items);
+    this.cell = cell; this.map = new Map(); this.items = items; this.index(items); this.waiting = null; this.todo = null; this.now = null; this.sift = null;
   }
+  // A park has hundreds of trails and the start needs the few beside it: these are planned when something first asks about the ground they
+  // run over, the others bit by bit while one rides (work). Which rocks there are goes by the trail alone, so it comes to the same.
+  // sift(items): what of them may stay (none under a deck or on a road; src/world.js)
+  later(trails, avoid) {
+    const W = this.waiting = new Map(), c = LATER.CELL, R = LATER.REACH; this.avoid = avoid; this.todo = new Set();
+    for (const t of trails) {
+      if (t.kind === 'run') continue; t.tech = trailTech(t); if (t.tech < LEAST || !t.pts || t.pts.length < 2) continue; this.todo.add(t);
+      let qa = NaN, qb = NaN, qc = NaN, qd = NaN;
+      for (let i = 1; i < t.pts.length; i++) {
+        const p = t.pts[i - 1], q = t.pts[i], a = Math.floor((Math.min(p.x, q.x) - R) / c), b = Math.floor((Math.max(p.x, q.x) + R) / c), d = Math.floor((Math.min(p.z, q.z) - R) / c), e = Math.floor((Math.max(p.z, q.z) + R) / c);
+        if (a === qa && b === qb && d === qc && e === qd) continue; qa = a; qb = b; qc = d; qd = e;
+        for (let i = a; i <= b; i++) for (let j = d; j <= e; j++) { const k = i * 73856093 ^ j * 19349663, l = W.get(k); if (!l) W.set(k, [t]); else if (l[l.length - 1] !== t) l.push(t); }
+      }
+    }
+    if (!this.todo.size) this.waiting = null; return this;
+  }
+  // the trails over the ground x0 .. x1, z0 .. z1, now
+  need(x0, z0, x1, z1) {
+    const c = LATER.CELL, b = Math.floor(x1 / c), d = Math.floor(z1 / c);
+    for (let i = Math.floor(x0 / c); i <= b; i++) for (let j = Math.floor(z0 / c); j <= d; j++) { const k = i * 73856093 ^ j * 19349663, l = this.waiting && this.waiting.get(k); if (l) { this.waiting.delete(k); for (const t of l) if (this.todo.has(t)) this.plan(t, Infinity); } }
+  }
+  plan(t, until) {
+    const g = this.now && this.now.t === t ? this.now.g : planning(t, this.avoid); let r; do r = g.next(); while (!r.done && performance.now() < until);
+    if (!r.done) { this.now = { t, g }; return false; } if (this.now && this.now.t === t) this.now = null; this.todo.delete(t); if (!this.todo.size) this.waiting = null;
+    const own = this.sift ? this.sift(r.value) : r.value; for (const it of own) this.items.push(it); this.index(own); return true;
+  }
+  // some more of the others; true: there are none left
+  work(until) { while (this.waiting && performance.now() < until) { const t = this.now ? this.now.t : this.todo.values().next().value; if (!this.plan(t, until)) break; } return !this.waiting; }
+  all() { this.work(Infinity); return this.items; }
   // how far from its centre an item reaches
   static reach(it) { return it.kind === 'rock' ? it.r : it.len / 2 + 0.2 + Math.abs(it.bow || 0) + Math.abs(it.wave || 0); }
   index(items) {
@@ -147,6 +182,7 @@ export class DetailIndex {
     }
   }
   height(x, z) {
+    if (this.waiting) this.need(x, z, x, z);
     const a = this.map.get(Math.floor(x / this.cell) * 73856093 ^ Math.floor(z / this.cell) * 19349663);
     if (!a) return 0;
     let h = 0;
@@ -169,7 +205,9 @@ export class DetailIndex {
   }
   add(items) { if (items.length) { this.items = this.items.concat(items); this.index(items); } }
   // items whose centre is within R of (x, z)
-  near(x, z, R, out = []) {
+  // (had: only of what is planned already)
+  near(x, z, R, out = [], had = false) {
+    if (this.waiting && !had) this.need(x - R, z - R, x + R, z + R);
     const c = this.cell, r = Math.ceil(R / c), cx0 = Math.floor(x / c), cz0 = Math.floor(z / c), R2 = R * R, seen = new Set();
     for (let cx = cx0 - r; cx <= cx0 + r; cx++) for (let cz = cz0 - r; cz <= cz0 + r; cz++) {
       const a = this.map.get(cx * 73856093 ^ cz * 19349663); if (!a) continue;
