@@ -63,6 +63,10 @@ try {
     const got = await B.page.evaluate(() => { const d = window.__dirtline, t = d.together, m = t.marks[0], s = [...t.shafts.values()][0], p = s.mesh.position; return { x: p.x, z: p.z, off: Math.abs(p.y - d.world.height(p.x, p.z)), name: s.tag.textContent, dots: t.dots().filter((q) => q.mark).map((q) => q.name), arrow: t.arrows.has(`spot:${m.id}`), tag: s.tag.style.display !== 'none', drawn: s.mesh.parent === t.h.scene }; });
     assert.ok(Math.hypot(got.x - want.x, got.z - want.z) < 0.5 && got.off < 0.05 && got.drawn, JSON.stringify([want, got])); assert.match(got.name, /^◆ Alpha/); assert.deepEqual(got.dots, ["Alpha's mark"]); assert.ok(got.arrow !== got.tag, 'over the spot, or an arrow to it');
     await B.page.evaluate(() => window.__dirtline.together.spots.clear()); await A.page.evaluate(() => window.__dirtline.together.spots.clear()); console.log('a spot marked for the other one'); }
+  // how far one of them flew off a jump: the other one sees a flag there, in their colour, on their own copy of that jump (src/farflag.js)
+  { const want = await A.page.evaluate(() => { const d = window.__dirtline, b = d.bike.p, f = d.world.featureList.filter((q) => q.kind === 'table').sort((p, q) => Math.hypot(p.x - b.x, p.z - b.z) - Math.hypot(q.x - b.x, q.z - b.z))[0], g = d.ride.frame.toGeo(f.x, f.z); if (!d.together.crew.far('duo', { ...g, s: 1, d: 8.3 })) throw new Error('not sent'); return { trail: f.trail, len: f.len, name: d.together.crew.me.name }; });
+    const got = await (await B.page.waitForFunction(() => { const d = window.__dirtline, q = d.farBook.flags(d.ride.frame, d.world.features).find((x) => !x.mine); return q && { trail: q.f.trail, len: q.f.len, d: q.d, name: q.name }; }, null, { timeout: 20000 })).jsonValue();
+    assert.deepEqual([got.trail, got.d, got.name], [want.trail, 8.3, want.name]); assert.ok(Math.abs(got.len - want.len) < 0.01); console.log(`a flag at ${got.d} m for the other one`); }
 
   // A rides a steady 10 m/s curve (the bike driven directly, physics held, so the truth is exact and
   // software GL's slow frames don't matter); log A's true position and B's drawing of A, per frame

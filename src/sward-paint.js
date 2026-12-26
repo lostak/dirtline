@@ -10,7 +10,7 @@
 // other, and throws its shadow. So the ground has relief up close that costs the frame nothing; when the sun moves, the
 // tile worker paints it again (src/sward.js). Up in the texture is +z in the world, right is +x, and so whoever lays it
 // on the ground must not turn it, or the light comes from the wrong side.
-export const SWARD = { SIZE: 1024, M: 2.4, BLADES: 34000, UNDER: 0.45, TUFT: 17, CLOVER: 1300, STONES: 520, HEAP: 0.9, STRAW: [0.12, 0.5] };   // UNDER: the share of its blades that are short growth, TUFT: blades to a tuft; M: metres one tile covers; HEAP: how much lighter the turf
+export const SWARD = { SIZE: 1024, M: 2.4, BLADES: 60000, UNDER: 0.45, TUFT: 20, CLOVER: 1300, STONES: 520, TIP: 0.5, HEAP: 0.9, STRAW: [0.12, 0.5] };   // TIP: lighter than this the blades turn chalky, so it goes up slower from there; UNDER: the share of its blades that are short growth, TUFT: blades to a tuft; M: metres one tile covers; HEAP: how much lighter the turf
 // is in its tufts, a hand wide, than between them (which still shows where single blades are too fine to); STRAW: the share of dry blades in a tuft, and how many more between
 // STONE: how much of a pebble stands out (of its radius), CRUMBS: how many crumbs of earth to a stone, CLOD: [20 cm, 5 cm, 2 cm lumps], BLADE: the turf's depth, TUFT: and how much
 // higher it stands in tufts (all m);
@@ -54,13 +54,13 @@ function matter(N, blades, stones) {
   };
   const comb = (x, y) => noise(x / N * 4, y / N * 4, 4, 5) * 4.5, straw = (k, x, y) => (hash(k, 17) < SWARD.STRAW[0] + SWARD.STRAW[1] * (1 - TU[w(Math.floor(y)) * N + w(Math.floor(x))]) ? 0.7 + 0.3 * hash(k, 18) : 0.34 * hash(k, 18));
   // short growth over all of it first, lying every way ...
-  const under = Math.round(blades * SWARD.UNDER); for (let k = 0; k < under; k++) { const x = hash(k, 11) * N, y = hash(k, 12) * N; blade(x, y, hash(k, 13) * 6.28, (5 + hash(k, 14) * 7) * u, 0.75, (hash(k, 15) - 0.5) * 0.12, 0.3 + 0.3 * hash(k, 16), straw(k, x, y), 0); }
+  const under = Math.round(blades * SWARD.UNDER); for (let k = 0; k < under; k++) { const x = hash(k, 11) * N, y = hash(k, 12) * N; blade(x, y, hash(k, 13) * 6.28, (4 + hash(k, 14) * 7) * u, 0.5, (hash(k, 15) - 0.5) * 0.12, 0.3 + 0.3 * hash(k, 16), straw(k, x, y), 0); }
   // ... then the tufts, the lower ones first: blades that fan out from one root, all leaning over the same way
   const tufts = Math.round((blades - under) / SWARD.TUFT); for (let j = 0; j < tufts; j++) {
     const x0 = hash(j, 41) * N, y0 = hash(j, 42) * N, over = j / tufts, way = comb(x0, y0) + (hash(j, 43) - 0.5) * 2, big = 0.65 + 0.7 * hash(j, 44), tone = 0.85 + 0.3 * hash(j, 45), old = straw(j + 7919, x0, y0);
     for (let k = 0; k < SWARD.TUFT; k++) {
       const id = j * SWARD.TUFT + k + 50021, a = way + (hash(id, 13) + hash(id, 19) - 1) * 2.6, r = hash(id, 20) * 5 * u, b = hash(id, 21) * 6.28, dry = hash(id, 22) < 0.75 ? old : straw(id, x0, y0);
-      blade(x0 + Math.cos(b) * r, y0 + Math.sin(b) * r, a, (11 + hash(id, 14) * 19) * big * u, 1.05, (hash(id, 15) - 0.5) * 0.09, tone * (0.4 + 0.3 * over + 0.3 * hash(id, 16)), dry, RELIEF.BLADE * (0.3 + 0.5 * over));
+      blade(x0 + Math.cos(b) * r, y0 + Math.sin(b) * r, a, (8 + hash(id, 14) * 17) * big * u, 0.62, (hash(id, 15) - 0.5) * 0.09, tone * (0.4 + 0.3 * over + 0.3 * hash(id, 16)), dry, RELIEF.BLADE * (0.3 + 0.5 * over));
     }
   }
   // and clover in patches: three round leaves on a stalk, a paler mark on each
@@ -102,7 +102,7 @@ export function relight(H, N, light = NOON) {
 }
 export function paintSward(N = SWARD.SIZE, blades = SWARD.BLADES, stones = SWARD.STONES, light = NOON) {
   const { R, G, B, A, HG, HS } = matter(N, blades, stones), n2 = N * N, SG = relight(HG, N, light), SS = relight(HS, N, light);
-  const out = new Uint8Array(n2 * 4), RL = new Float32Array(n2), GL = new Float32Array(n2); for (let i = 0; i < n2; i++) { RL[i] = R[i] * SG[i]; GL[i] = G[i] * SS[i]; }
+  const out = new Uint8Array(n2 * 4), RL = new Float32Array(n2), GL = new Float32Array(n2); for (let i = 0; i < n2; i++) { const v = R[i] * SG[i]; RL[i] = v < SWARD.TIP ? v : SWARD.TIP + (v - SWARD.TIP) * 0.6; GL[i] = G[i] * SS[i]; }
   [[RL, 0], [GL, 1], [B, 2]].forEach(([F, c]) => {   // each channel averages a half after clipping (a few rounds settle it)
     let shift = 0; for (let k = 0; k < 6; k++) { const by = k < 4 ? 7 : 1; let s = 0, n = 0; for (let i = 0; i < n2; i += by) { const v = F[i] + shift; s += v < 0 ? 0 : v > 1 ? 1 : v; n++; } shift += 0.5 - s / n; }
     for (let i = 0; i < n2; i++) out[i * 4 + c] = Math.round(Math.min(1, Math.max(0, F[i] + shift)) * 255);

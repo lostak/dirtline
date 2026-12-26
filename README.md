@@ -110,6 +110,7 @@ Static site, no build step (ES modules). GitHub Pages serves the repo root.
 - `src/bends.js` trails as curves through the map's points
 - `src/train.js` riding as a train: who is in it, its points, jumps taken together (pure, tested)
 - `src/ladders.js` ladder bridges, footbridges and boardwalks: where they go, how they wind, riding one end to end (pure, tested)
+- `src/farflag.js` how far you flew off each jump, and the flags where you and your friends came down furthest (rules pure, tested)
 - `src/skins.js` the shape of what houses wear: logs, laps, tiles, ribs and planks in the sun (numbers tested against rays)
 - `src/doorway.js` where a house's door is and the path from it to the road (pure, tested)
 - `src/enduro.js` an enduro's stages, times and table (pure, tested); `src/stages.js` runs one in the game

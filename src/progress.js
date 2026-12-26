@@ -79,6 +79,8 @@ export const ACH = [
   A('manual1', 'Tricks', 'Front wheel up', 'Hold a manual for 2 s', 'bigManual', 2, 150, 's'),
   A('manual2', 'Tricks', 'Balance act', 'Hold a manual for 8 s', 'bigManual', 8, 500, 's'),
   A('line1', 'Tricks', 'All in one line', 'String 5 jumps and manuals together', 'bigLine', 5, 400),
+  A('gap1', 'Air', 'Mind the gap', 'Clear a gap jump', 'gaps', 1, 150),
+  A('gap2', 'Air', 'Gapped it', 'Clear 50 gap jumps', 'gaps', 50, 600),
   A('ladder1', 'Skill', 'Sure-footed', 'Ride a ladder bridge from end to end', 'ladders', 1, 100),
   A('ladder2', 'Skill', 'Shore thing', 'Ride 25 ladder bridges from end to end', 'ladders', 25, 500),
   A('lifts1', 'Lifts', 'Lift rat', 'Ride 10 lifts up', 'lifts', 10, 150),
@@ -122,7 +124,7 @@ export function levelOf(xp) {
   return { level: L, into: xp - levelXp(L), need: levelXp(L + 1) - levelXp(L) };
 }
 
-const STATS = { dist: 0, vert: 0, air: 0, bigAir: 0, topSpeed: 0, runs: 0, perfects: 0, flips: 0, doubleFlips: 0, spins: 0, whips: 0, barspins: 0, tailwhips: 0, supermans: 0, nohanders: 0, bigManual: 0, bigLine: 0, ladders: 0, jamBest: 0, jamWins: 0, jams: 0, foxBest: 0, foxWins: 0, foxes: 0, fives: 0, lifts: 0, expert: 0, cleanRuns: 0, bests: 0, rodeWith: 0, groupRuns: 0, groupWins: 0, cleared: 0, daily: 0, races: 0, racePodiums: 0, raceWins: 0, enduros: 0, enduroWins: 0, trains: 0, trainBest: 0, trainMost: 0, trainJumps: 0, trainPoints: 0 };
+const STATS = { dist: 0, vert: 0, air: 0, bigAir: 0, topSpeed: 0, runs: 0, perfects: 0, flips: 0, doubleFlips: 0, spins: 0, whips: 0, barspins: 0, tailwhips: 0, supermans: 0, nohanders: 0, bigManual: 0, bigLine: 0, ladders: 0, gaps: 0, jamBest: 0, jamWins: 0, jams: 0, foxBest: 0, foxWins: 0, foxes: 0, fives: 0, lifts: 0, expert: 0, cleanRuns: 0, bests: 0, rodeWith: 0, groupRuns: 0, groupWins: 0, cleared: 0, daily: 0, races: 0, racePodiums: 0, raceWins: 0, enduros: 0, enduroWins: 0, trains: 0, trainBest: 0, trainMost: 0, trainJumps: 0, trainPoints: 0 };
 
 // XP from the counts alone (the profile page computes a public rider's level the same way)
 export function xpFrom({ stats = {}, trails = 0, places = 0, medals = {}, unlocked = [] }) {
@@ -282,7 +284,7 @@ export class Progress {
     if (ev.flips) { s.flips += ev.flips; if (ev.flips >= 2) s.doubleFlips++; }
     if (ev.spins) s.spins += ev.spins;
     s.barspins += ev.bars || 0; s.tailwhips += ev.tails || 0; if (ev.sup) s.supermans++; if (ev.noh) s.nohanders++;
-    if (ev.whip) s.whips++; if (ev.link != null) s.bigLine = Math.max(s.bigLine, ev.link + 1);
+    if (ev.whip) s.whips++; if (ev.gap) s.gaps++; if (ev.link != null) s.bigLine = Math.max(s.bigLine, ev.link + 1);
     this.dirty = true;
     return this.check();
   }

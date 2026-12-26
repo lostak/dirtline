@@ -241,8 +241,39 @@ export function featureProfile(f, a) {
   const ramp = f.ramp, deck = f.len - 2 * ramp;
   const u = a + half;
   if (u < ramp) { const t = u / ramp; return f.h * t * t; }
-  if (u < ramp + deck) return f.h;
+  if (u < ramp + deck) return f.gap ? f.h - pit(f, a, deck) : f.h;
   const t = (f.len - u) / ramp; return f.h * t * t;
+}
+
+// Gap jumps: a tabletop whose deck was never filled in. Between the two lips is a pit you clear, or roll through when you are slow. TRAILS:
+// the share of the trails with tabletops that have any; SHARE: of the tabletops on those, the first one never (you learn the way of a
+// trail on it); DECK: m from lip to lip at least; LIP: m of flat ground left on top of each; DEEP: of the jump's height, at most; STEEP: how
+// steep its sides may be, so that a tyre can climb out again
+export const GAP = { TRAILS: 0.7, SHARE: 0.5, DECK: 3, LIP: 0.3, DEEP: 0.72, STEEP: 1.05 };
+// how deep the k-th tabletop of a trail is dug out, m (0: not at all). By the trail's own name, as woodKind is; a deck of planks has no pit
+export function gapDeep(trail, k, f) {
+  const u = (s) => rng(hashStr(`${trail}/${s}`))(), deck = f.len - 2 * f.ramp;
+  if (!k || f.wood === 1 || deck < GAP.DECK || u('gaps') >= GAP.TRAILS || u(k + 'gap') >= GAP.SHARE) return 0;
+  return Math.min(GAP.DEEP * f.h, GAP.STEEP * (deck - 2 * GAP.LIP) / Math.PI);
+}
+function pit(f, a, deck) { const t = Math.abs(a) / (deck / 2 - GAP.LIP); return t < 1 ? f.gap * (0.5 + 0.5 * Math.cos(Math.PI * t)) : 0; }
+// The gap jump cleared by a flight from p to q, or null: off one lip (or before it) and down past the other, over the pit and not beside it.
+// SLACK: m short of a lip that still counts, half a wheel
+export const SLACK = 0.35;
+export function cleared(index, p, q) {
+  for (const f of index.at((p.x + q.x) / 2, (p.z + q.z) / 2)) {
+    if (!f.gap) continue; const lip = f.len / 2 - f.ramp - SLACK, of = (v) => { const x = v.x - f.x, z = v.z - f.z; return [x * f.dx + z * f.dz, z * f.dx - x * f.dz]; }, [a, b] = of(p), [c, d] = of(q);
+    if (a * c < 0 && Math.min(Math.abs(a), Math.abs(c)) >= lip && Math.abs(b + (d - b) * a / (a - c)) <= f.halfW) return f;
+  }
+  return null;
+}
+// the gap jump you are riding at, dir a unit vector: its first lip AHEAD m on, or less; or null
+export const AHEAD = [14, 30];
+export function gapAhead(index, p, dir) {
+  for (const s of [16, 26]) for (const f of index.at(p.x + dir.x * s, p.z + dir.z * s)) {
+    if (!f.gap) continue; const x = f.x - p.x, z = f.z - p.z, on = x * dir.x + z * dir.z - f.len / 2 + f.ramp; if (on > AHEAD[0] && on < AHEAD[1] && Math.abs(x * f.dz - z * f.dx) < 2 && Math.abs(dir.x * f.dx + dir.z * f.dz) > 0.9) return f;
+  }
+  return null;
 }
 
 // how far below the lip of a tabletop's take-off (or its landing's) a spot along it is, m: less than 0 on its deck. Rollers and berms have none: far below it, all of them (a berm
@@ -357,7 +388,7 @@ export function planFeatures(trails) {
         const f = B ? table ? { kind: 'table', h: big, ramp: Math.max(3.4, big * 2.75), len: 0, halfW: 1.9 } : { kind: 'roller', h: Math.min(0.8, big), len: 6 + r() * 3, halfW: 1.5 } : table
           ? { kind: 'table', h: 1.1 + r() * 0.8, ramp: 3.4 + r() * 1.2, len: 0, halfW: 1.4 }
           : { kind: 'roller', h: 0.35 + r() * 0.35, len: 5 + r() * 3, halfW: 1.1 };
-        if (table) { f.len = 2 * f.ramp + (B ? 1 + big * (0.7 + r() * 0.5) : 2.5 + r() * 3); f.wood = woodKind(t.id, tables++); }
+        if (table) { f.len = 2 * f.ramp + (B ? 1 + big * (0.7 + r() * 0.5) : 2.5 + r() * 3); f.wood = woodKind(t.id, tables); f.gap = gapDeep(t.id, tables++, f); }
         Object.assign(f, { x: p.x, z: p.z, dx: p.dx, dz: p.dz, trail: t.id });
         put(f);
         s += f.len + (B ? B[2] + (B[3] - B[2]) * k : gravity ? 35 + r() * 50 : 60 + r() * 90);
