@@ -113,6 +113,7 @@ Static site, no build step (ES modules). GitHub Pages serves the repo root.
 - `src/farflag.js` how far you flew off each jump, and the flags where you and your friends came down furthest (rules pure, tested)
 - `src/skins.js` the shape of what houses wear: logs, laps, tiles, ribs and planks in the sun (numbers tested against rays)
 - `src/doorway.js` where a house's door is and the path from it to the road (pure, tested)
+- `src/plantings.js` the beds of bushes along the walls of houses (pure, tested)
 - `src/enduro.js` an enduro's stages, times and table (pure, tested); `src/stages.js` runs one in the game
 - `src/field.js` riders to race: who, their times and plans, places and gaps (pure, tested), and drawing them
 - `src/crew.js` rooms, crews, rider state, group runs (pure, tested) · `src/together.js` other riders in the game · `src/net/` realtime transport + shared Supabase client

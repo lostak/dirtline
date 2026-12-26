@@ -49,7 +49,7 @@ export function buildLawn(g, R, S, M, piece, ground) {
 }
 
 const odd = (i, k) => { let h = (Math.imul(i + 11, 374761393) + Math.imul(k + 1, 668265263)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
-const fromLine = (P, x, z) => { let d = Infinity; for (let i = 1; i < P.length; i++) { const [ax, az] = P[i - 1], dx = P[i][0] - ax, dz = P[i][1] - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))); d = Math.min(d, Math.hypot(x - ax - dx * t, z - az - dz * t)); } return d; };
+export const fromLine = (P, x, z) => { let d = Infinity; for (let i = 1; i < P.length; i++) { const [ax, az] = P[i - 1], dx = P[i][0] - ax, dz = P[i][1] - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))); d = Math.min(d, Math.hypot(x - ax - dx * t, z - az - dz * t)); } return d; };
 // the rim of lawn g, a blade a triangle, into a mesh drawn from near by only. path: { run: [[x, z] ...], half: m } across it, or null. Returns how many
 export function buildRim(g, R, S, M, piece, ground, path = null) {
   const T = LAWNS.RIM, way = Math.sign(areaOf(g.shape)), look = { colour: g.colour, coat: COAT.LAWN, accent: lighter(g.colour, LAWNS.STRIPE) }, [u, v] = g.turned ? [R.v, R.u] : [R.u, R.v]; let count = 0;

@@ -138,6 +138,17 @@ test('a spruce further off, and the top of a near one, is a painted crown: a rag
   assert.ok(Math.max(...whorls.map((q) => q.y)) < SPRUCE.TOP - 2 && Math.max(...top.map((q) => q.y)) > SPRUCE.TOP - 0.1 && Math.min(...top.map((q) => q.y)) < Math.max(...whorls.map((q) => q.y)) - 1, 'the two overlap');
 });
 
+test('a spruce ends in one point: its cards meet at the tip, and the painted top is slim however small it is drawn', () => {
+  // (they stood 0.3 m beside each other all the way up: two to four sticks on a flat top against the sky)
+  for (const pines of [false, true]) { const G = treeGeometries(pines); for (const k of ['coniferHero', 'conifer', 'coniferLo']) { const C = verts(G[k]).filter((q) => q.k === 1 && q.v > 0.5), hi = Math.max(...C.map((q) => q.y)), tip = C.filter((q) => q.y > hi - 1e-4);
+    if (pines && k === 'coniferHero') continue;   // (its top is a tuft)
+    for (let i = 0; i < tip.length; i++) { const twin = tip.find((q) => Math.abs(q.x + tip[i].x) < 1e-5 && Math.abs(q.z + tip[i].z) < 1e-5); assert.ok(twin, `${k}: a card's tip isn't over the stem`); } } }
+  const L = foliageLevels(false);
+  for (let l = 0; l < 4; l++) { const n = L[l].width, px = L[l].data, [x0, y0, x1, y1] = FOL.BURST.map((v) => v * n), half = (j) => { const y = Math.floor(y0 + j * (y1 - y0)); let w = 0; for (let x = x0; x < x1; x++) if (px[(y * n + x) * 4 + 3] >= FOL.CUT * 255) w = Math.max(w, Math.abs(x + 0.5 - (x0 + x1) / 2)); return w / ((x1 - x0) / 2); };
+    const mean = (a, b) => { let t = 0; for (let i = 0; i < 12; i++) t += half(a + (b - a) * (i + 0.5) / 12) / 12; return t; }, W = [mean(0.94, 0.965), mean(0.88, 0.94), mean(0.76, 0.88), mean(0.6, 0.76)];
+    assert.ok(W[0] < 0.115 && W[0] < W[1] * 0.85 && W[1] < W[2] * 0.85 && W[2] < W[3], `level ${l}: ${W.map((v) => v.toFixed(3)).join(' ')}`); }
+});
+
 test('the texture changes with the kind of conifer: only its last part, the same however it came to be painted', () => {
   const S = foliageLevels(false), P = foliageLevels(true, S), P2 = foliageLevels(true); for (let l = 0; l < FOL.LEVELS; l++) assert.deepEqual(P[l].data, P2[l].data, `level ${l}`);
   for (let l = 0; l < 5; l++) { const m = S[l].width; for (let y = 0; y < m; y++) for (let x = 0; x < m; x++) { if (x >= m * 0.75 && y >= m / 2) continue; const k = (y * m + x) * 4; if (S[l].data[k] !== P[l].data[k] || S[l].data[k + 3] !== P[l].data[k + 3]) assert.fail(`level ${l} at ${x}, ${y}`); } }

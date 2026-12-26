@@ -119,12 +119,13 @@ export class Leaves {
   }
   // a whole crown (pinetop, sprucetop), y0 to y1 and r out: n upright cards crossing near its stem, lit as the round thing it is.
   // SHAPE [w0, KINK, w1, w2]: they narrow as it does, the empty corners would cost a phone as much as the needles. part, from:
-  // its part of the texture, and how far up that the cards start (a tree's top only)
+  // its part of the texture, and how far up that the cards start (a tree's top only). They stand a little beside the stem at
+  // the foot and meet at the tip: a tree has one top shoot, not one for each card
   crown(n, y0, y1, r, turn, inner, outer, seed, part, [w0, KINK, w1, TIP], from = 0) {
     const U = part, m = 0.004, v0 = U[1] + m, v1 = U[3] - m, um = (U[0] + U[2]) / 2, uw = (U[2] - U[0]) / 2 - m, past = from >= KINK, low = past ? w1 + (TIP - w1) * (from - KINK) / (1 - KINK) : w0 + (w1 - w0) * from / KINK;
     for (let k = 0; k < n; k++) {
       const a = turn + (k / n) * Math.PI, ca = Math.cos(a), sa = Math.sin(a), off = (hash(seed + k, 71) - 0.5) * 0.16 * r, flip = k % 2 ? -1 : 1;
-      const V = [[-low, from], [low, from], ...(past ? [] : [[w1, KINK], [-w1, KINK]]), [TIP, 1], [-TIP, 1]].map(([i, j]) => { const s = i * r; return [[ca * s - sa * off, y0 + (y1 - y0) * j, sa * s + ca * off], [ca * i * 0.8, 0.45 + j * 0.6, sa * i * 0.8], mixc(inner, outer, j), [um + uw * i * flip, v0 + (v1 - v0) * j, 1]]; });
+      const V = [[-low, from], [low, from], ...(past ? [] : [[w1, KINK], [-w1, KINK]]), [TIP, 1], [-TIP, 1]].map(([i, j]) => { const s = i * r; const o = off * (1 - j); return [[ca * s - sa * o, y0 + (y1 - y0) * j, sa * s + ca * o], [ca * i * 0.8, 0.45 + j * 0.6, sa * i * 0.8], mixc(inner, outer, j), [um + uw * i * flip, v0 + (v1 - v0) * j, 1]]; });
       for (const q of past ? [0, 1, 2, 0, 2, 3] : [0, 1, 2, 0, 2, 3, 3, 2, 4, 3, 4, 5]) this.v(...V[q]);
     }
   }

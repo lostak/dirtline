@@ -18,6 +18,7 @@ import { leafLight, hazeOnce } from './leaflight.js';
 import { dampen } from './rain.js';
 import { inView, viewOf, TURN } from './grass.js';
 import { lot } from './house-style.js';
+import { BEDS } from './plantings.js';
 import { shared, fernGeometry, shrubGeometry, wearFoliage, foliageParams } from './foliage.js';
 const GARDEN = 0.4;   // the share of its wild bushes a garden keeps
 
@@ -205,7 +206,7 @@ export class Understory {
     });
   }
   clear() { for (const im of this.meshes) { this.scene.remove(im); im.dispose(); } this.meshes = []; this.reset(); }
-  reset() { this.chunks.clear(); this.cx = this.cz = Infinity; for (const im of this.meshes) im.count = 0; this.counts = [0, 0]; }
+  reset() { this.chunks.clear(); this.cx = this.cz = Infinity; this.toPlant = 0; for (const im of this.meshes) im.count = 0; this.counts = [0, 0]; }
   // the planting interface over the world
   static view(world) {
     return {
@@ -241,6 +242,8 @@ export class Understory {
       this.chunks.set(key, { ...plantUnder(w, ci, cj, S), at: performance.now() }); this.dirty = true; this.turn++;
     }
     const view = camera && viewOf(camera), was = this.view, turned = !view !== !was || (view && (view.fx * was.fx + view.fz * was.fz < Math.cos(TURN) || view.tan > was.tan * 1.02));
+    // (the bushes by the houses' walls: looked for again now and then until all those near are planned)
+    if (this.toPlant && t0 - this.toPlant > 600) { this.toPlant = 0; this.dirty = true; }
     if (!this.dirty && !turned && (x - this.cx) ** 2 + (z - this.cz) ** 2 < 16) return;
     this.cx = x; this.cz = z; this.dirty = false; this.view = view;
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), s = new THREE.Vector3(), col = new THREE.Color();
@@ -263,6 +266,14 @@ export class Understory {
           n[k]++;
         }
       }
+    }
+    // what people planted along their walls (src/plantings.js): shrubs like the others, but as high as they were cut
+    if (world.gardens && world.gardens.planted) {
+      const im = this.meshes[1], cap = im.instanceMatrix.count, left = world.gardens.planted(x, z, R, t0 + budgetMs, (px, y, pz, size, yaw, tone, high) => {
+        if (n[1] >= cap || (view && !inView(px - x, pz - z, 5.5, view))) return; q.setFromAxisAngle(up, yaw); s.set(size, high / BEDS.TALL, size); m.compose(p.set(px, y - 0.04, pz), q, s);
+        im.setMatrixAt(n[1], m); im.setColorAt(n[1]++, col.setRGB(...shrubColor(tone)));
+      });
+      this.toPlant = left ? performance.now() : 0;
     }
     this.meshes.forEach((im, k) => { im.count = n[k]; sent(n[k], im.instanceMatrix, im.instanceColor); });
     this.counts = n;
