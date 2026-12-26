@@ -7,6 +7,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { wettenAs } from './rain.js';
 import { ballOf, castNear } from './nearcast.js';
+import { onLength, resolveDeck, rise } from './ladders.js';
 
 export const BRIDGE = {
   MIN_CREEK: 2,          // m: narrower waterways (ditches, drains) run through a culvert
@@ -20,12 +21,15 @@ export const BRIDGE = {
   PLANK: 0.16, GAP: 0.025,
   MERGE: 6,              // m: crossings this close (two trails on one line, a wiggling creek) share a bridge
   CELL: 16, JOIN: 400,
+  BUILD: 950, MOVED: 120, // m: those nearer than this are put together, the nearest first; looked again after so many m
+  JOINED: 8,             // so many new ones at most before they are shown
 };
 const SKIP = new Set(['run', 'aerialway', 'lift']);
 const ck = (cx, cz) => cx * 73856093 ^ cz * 19349663;
 
 // Trails x waterway lines -> [{ x0, z0, x1, z1, L, hw, cx, cz, creek, river, trail }].
-export function planBridges(trails, lines) {
+// built: decks that are there already (src/ladders.js planMapped): what they cross needs no other
+export function planBridges(trails, lines, built = []) {
   const C = BRIDGE.CELL, grid = new Map(), segs = [];
   for (const l of lines || []) {
     if (!(l.w >= BRIDGE.MIN_CREEK)) continue;
@@ -54,7 +58,7 @@ export function planBridges(trails, lines) {
             const wx = s.ax - a.x, wz = s.az - a.z, u = (wx * qz - wz * qx) / den, v = (wx * rz - wz * rx) / den;
             if (u < 0 || u > 1 || v < 0 || v > 1) continue;
             const X = a.x + rx * u, Z = a.z + rz * u;
-            if (out.some((o) => Math.hypot(o.cx - X, o.cz - Z) < BRIDGE.MERGE)) continue;
+            if (out.some((o) => Math.hypot(o.cx - X, o.cz - Z) < BRIDGE.MERGE) || built.some((o) => under(o, X, Z, BRIDGE.MERGE))) continue;
             const rl = Math.hypot(rx, rz), ql = Math.hypot(qx, qz), dx = rx / rl, dz = rz / rl;
             const sin = Math.abs(den) / (rl * ql);                       // crossing obliquely: a longer span
             const L = Math.min(BRIDGE.MAX_LEN, Math.max(BRIDGE.MIN_LEN, s.l.w / Math.max(0.35, sin) + 2 * BRIDGE.END));
@@ -67,6 +71,12 @@ export function planBridges(trails, lines) {
   return out;
 }
 
+// is (x, z) under a deck, or within m of it?
+export function under(b, x, z, m = 0) {
+  if (x < Math.min(b.x0, b.x1) - m - b.hw || x > Math.max(b.x0, b.x1) + m + b.hw || z < Math.min(b.z0, b.z1) - m - b.hw || z > Math.max(b.z0, b.z1) + m + b.hw) return false;
+  if (!b.path) { const { t, s } = local(b, x, z); return Math.abs(s) <= b.hw + m && t >= -m / b.L && t <= 1 + m / b.L; }
+  return b.path.some((p) => Math.hypot(p.x - x, p.z - z) <= b.hw + m);
+}
 // Jumps and berms are planned from the trail alone (src/trails.js), before the creeks are known, so now and then one lies
 // across a creek or on top of a bridge: the deck stuck out of a dirt wall and the water ran into it. Nobody builds there.
 // The built features to leave out: [f, ...]. index: a FeatureIndex, lines: the water's lines, list: planBridges'
@@ -74,6 +84,7 @@ export const CLEAR_STEP = 2;       // m between the spots looked at along a cree
 export function inTheWay(index, list, lines, built) {
   const out = new Set(), look = (x, z) => { for (const f of index.at(x, z)) if (!out.has(f) && built(f, x, z) > 0.03) out.add(f); };
   for (const b of list) {
+    if (b.path) { for (const p of b.path) for (const s of [-b.hw, 0, b.hw]) look(p.x - p.dz * s, p.z + p.dx * s); continue; }
     const ux = (b.x1 - b.x0) / b.L, uz = (b.z1 - b.z0) / b.L, R = BRIDGE.RAMP;
     for (let a = -R, n = Math.ceil((b.L + 2 * R) / 0.8), i = 0; i <= n; i++) for (const s of [-b.hw, 0, b.hw]) { const d = a + ((b.L + 2 * R) * i) / n; look(b.x0 + ux * d - uz * s, b.z0 + uz * d + ux * s); }
   }
@@ -103,6 +114,7 @@ export function onRoads(features, roads, built, step = 0.8) {
 // Deck heights for a bridge from the trail (base) at its ends and the creek bed (ground) under its middle;
 // false while that ground isn't loaded. Sets b.ya, b.yb (deck top at the ends) and b.arch.
 export function resolveBridge(b, base, ground) {
+  if (b.path) return resolveDeck(b, base, SINK);
   const a = base(b.x0, b.z0), c = base(b.x1, b.z1), g = ground(b.cx, b.cz);
   if (a == null || c == null || g == null) return false;
   b.ya = a + BRIDGE.DECK; b.yb = c + BRIDGE.DECK;
@@ -123,11 +135,13 @@ const local = (b, x, z) => {
 };
 
 export class Bridges {
-  constructor(root) { this.root = root; this.list = []; this.grid = new Map(); this.meshes = new Map(); this.dirty = false; this.pending = 0; }
+  constructor(root) { this.on1 = { t: 0, s: 0 }; this.root = root; this.list = []; this.grid = new Map(); this.meshes = new Map(); this.dirty = false; this.pending = 0; }
   set(list) {
     this.drop(); this.list = list; this.grid = new Map(); this.dirty = list.length > 0; this.pending = list.length;
     const C = BRIDGE.CELL, R = BRIDGE.RAMP + 1;
     for (const b of list) {
+      // a deck that winds: each of its lengths, in the squares it is in
+      if (b.path) { for (let i = 0; i + 1 < b.path.length; i++) { const p = b.path[i], q = b.path[i + 1], e = { b, i }, r = b.hw + R; for (let cx = Math.floor((Math.min(p.x, q.x) - r) / C); cx <= Math.floor((Math.max(p.x, q.x) + r) / C); cx++) for (let cz = Math.floor((Math.min(p.z, q.z) - r) / C); cz <= Math.floor((Math.max(p.z, q.z) + r) / C); cz++) { const k = ck(cx, cz); let a = this.grid.get(k); if (!a) this.grid.set(k, (a = [])); a.push(e); } } continue; }
       for (let cx = Math.floor((Math.min(b.x0, b.x1) - R) / C); cx <= Math.floor((Math.max(b.x0, b.x1) + R) / C); cx++)
         for (let cz = Math.floor((Math.min(b.z0, b.z1) - R) / C); cz <= Math.floor((Math.max(b.z0, b.z1) + R) / C); cz++) {
           const k = ck(cx, cz); let a = this.grid.get(k); if (!a) this.grid.set(k, (a = [])); a.push(b);
@@ -140,6 +154,7 @@ export class Bridges {
     if (!a) return null;
     let best = null;
     for (const b of a) {
+      if (b.b) { const y = this.along(b, x, z); if (y != null && y > base && (best == null || y > best)) best = y; continue; }
       if (b.ya == null) continue;
       const { t, s } = local(b, x, z);
       if (Math.abs(s) > b.hw) continue;
@@ -156,10 +171,42 @@ export class Bridges {
     }
     return best;
   }
+  // the height of a winding deck at (x, z), where that is on this length of it; else null. slope: how steeply it rises there instead
+  along({ b, i }, x, z, slope = false) {
+    if (b.ya == null) return null; const o = onLength(b, i, x, z, this.on1), more = b.hw * 0.12; if (Math.abs(o.s) > b.hw || o.t < (i ? -more : 0) || o.t > (i + 2 < b.path.length ? 1 + more : 1)) return null;
+    const v = slope ? b.up : b.y, t = Math.max(0, Math.min(1, o.t)); return v[i] * (1 - t) + v[i + 1] * t;
+  }
+  // the winding deck at (x, z), and how far along it that is: { b, s }, or null
+  ladderAt(x, z) {
+    const a = this.grid.get(ck(Math.floor(x / BRIDGE.CELL), Math.floor(z / BRIDGE.CELL))); if (!a) return null;
+    for (const e of a) if (e.b && e.b.ladder && this.along(e, x, z) != null) { const p = e.b.path; return { b: e.b, s: p[e.i].s + this.on1.t * (p[e.i + 1].s - p[e.i].s) }; }
+    return null;
+  }
+  // are there boards over or under (x, z)?
+  under(x, z) {
+    const a = this.grid.get(ck(Math.floor(x / BRIDGE.CELL), Math.floor(z / BRIDGE.CELL))); if (!a) return false;
+    for (const e of a) { if (e.b) { if (this.along(e, x, z) != null) return true; } else if (e.ya != null) { const { t, s } = local(e, x, z); if (Math.abs(s) <= e.hw && t >= 0 && t <= 1) return true; } }
+    return false;
+  }
+  // which way up is on the deck at (x, z): square to its boards, whatever lies beside it (a wheel near the edge was pulled over it);
+  // null off a deck, and on the ramps of a straight one. base: the trail there
+  tilt(x, z, base) {
+    const a = this.grid.get(ck(Math.floor(x / BRIDGE.CELL), Math.floor(z / BRIDGE.CELL))); if (!a) return null; let best = null, top = base;
+    for (const e of a) {
+      let y, g, ux, uz;
+      if (e.b) { y = this.along(e, x, z); if (y == null) continue; g = this.along(e, x, z, true); const p = e.b.path[e.i], q = e.b.path[e.i + 1], l = Math.hypot(q.x - p.x, q.z - p.z); ux = (q.x - p.x) / l; uz = (q.z - p.z) / l; }
+      else { if (e.ya == null) continue; const { t, s } = local(e, x, z); if (Math.abs(s) > e.hw || t < 0 || t > 1) continue; y = deckY(e, t); g = deckGrade(e, t); ux = (e.x1 - e.x0) / e.L; uz = (e.z1 - e.z0) / e.L; }
+      if (y > top) { top = y; const l = Math.hypot(1, g); best = { x: -ux * g / l, y: 1 / l, z: -uz * g / l }; }
+    }
+    return best;
+  }
   // on a deck (not its ramps), with a little margin: trail ribbons and rocks stay off
   on(x, z, margin = 0.5) {
     const a = this.grid.get(ck(Math.floor(x / BRIDGE.CELL), Math.floor(z / BRIDGE.CELL)));
-    if (a) for (const b of a) { const { t, s } = local(b, x, z); if (Math.abs(s) <= b.hw + margin && t >= -margin / b.L && t <= 1 + margin / b.L) return true; }
+    if (a) for (const b of a) {
+      if (b.b) { const { path, hw, L, ramp } = b.b, o = onLength(b.b, b.i, x, z, this.on1), l = path[b.i + 1].s - path[b.i].s, s = path[b.i].s + o.t * l; if (Math.abs(o.s) <= hw + margin && o.t * l >= -margin - 0.1 && (o.t - 1) * l <= margin + 0.1 && rise(s, L, ramp) > (margin > 0 ? -1 : 0.12)) return true; continue; }
+      const { t, s } = local(b, x, z); if (Math.abs(s) <= b.hw + margin && t >= -margin / b.L && t <= 1 + margin / b.L) return true;
+    }
     return false;
   }
   // resolve what can be and build what's new, up to budget ms (resumes next call); base/ground return null
@@ -167,15 +214,16 @@ export class Bridges {
   build(base, ground, budget = Infinity) {
     if (!this.dirty) return;
     const t0 = performance.now();
-    let pending = 0, added = false, out = false;
-    for (const b of this.list) {
+    let pending = 0, added = false, out = false, list = this.list;
+    if (this.from) { const { x, z } = this.from, d = (b) => Math.hypot(b.cx - x, b.cz - z) - b.L / 2; list = list.filter((b) => !b.geo && d(b) < BRIDGE.BUILD).map((b) => [d(b), b]).sort((p, q) => p[0] - q[0]).map((p) => p[1]); }
+    for (const b of list) {
       if (b.geo) continue;
       if (out || (b.ya == null && !resolveBridge(b, base, ground))) { pending++; continue; }
-      b.geo = bridgeMesh(b, ground, base); added = true;
+      b.geo = b.path ? deckMesh(b, ground) : bridgeMesh(b, ground, base); added = true; this.fresh = (this.fresh || 0) + 1;
       if (performance.now() - t0 > budget) out = true;
     }
     if (added) this.joinLater = true;
-    if (!out && this.joinLater) { out = !this.join(t0 + budget); this.joinLater = out; }   // join once this pass is all done
+    if (this.joinLater && (!out || this.fresh >= BRIDGE.JOINED)) { const all = this.join(t0 + budget); this.joinLater = !all; if (all) this.fresh = 0; else out = true; }   // join once this pass is all done, or there are a few
     this.pending = pending; this.dirty = out;                      // out of time: carry on next call; else wait for touch()
   }
   // more ground came in: try the waiting bridges again
@@ -200,7 +248,10 @@ export class Bridges {
     return true;
   }
   // those too far away to make out are not drawn: a longer one is seen from further off
-  look(x, z) { for (const m of this.meshes.values()) { const s = m.geometry.boundingSphere, d = Math.hypot(s.center.x - x, s.center.z - z) - s.radius; m.visible = d < m.userData.far * (m.visible ? 1.04 : 1); } }
+  look(x, z) {
+    if (!this.from || Math.hypot(x - this.from.x, z - this.from.z) > BRIDGE.MOVED) { this.from = { x, z }; if (this.list.some((b) => !b.geo && Math.hypot(b.cx - x, b.cz - z) < BRIDGE.BUILD + b.L)) this.dirty = true; }
+    for (const m of this.meshes.values()) { const s = m.geometry.boundingSphere, d = Math.hypot(s.center.x - x, s.center.z - z) - s.radius; m.visible = d < m.userData.far * (m.visible ? 1.04 : 1); }
+  }
   lose(k, m) { this.root.remove(m); m.geometry.dispose(); this.meshes.delete(k); }
   drop() { for (const [k, m] of this.meshes) this.lose(k, m); }
   dispose() { this.drop(); if (this.mat) this.mat.dispose(); }
@@ -270,7 +321,7 @@ export function boards(g, c, row, n, ux, uz, hw) {
 
 // What the shader draws on it. STEP: a board and its gap; GAP: the share of it the gap is; COURSE: m high a row of stones,
 // LONG: m a stone; MUD: how much of the way riders' tyres have browned the middle.
-export const WOODWORK = { STEP: BRIDGE.PLANK + BRIDGE.GAP, GAP: BRIDGE.GAP / (BRIDGE.PLANK + BRIDGE.GAP), COURSE: 0.21, LONG: 0.42, JOINT: 0.09, MUD: 0.45, SOIL: [0.13, 0.085, 0.05], MOSS: [0.1, 0.13, 0.05] };
+export const WOODWORK = { STEP: BRIDGE.PLANK + BRIDGE.GAP, GAP: BRIDGE.GAP / (BRIDGE.PLANK + BRIDGE.GAP), COURSE: 0.21, LONG: 0.42, JOINT: 0.09, MUD: 0.45, RAGGED: 0.12, SOIL: [0.13, 0.085, 0.05], MOSS: [0.1, 0.13, 0.05] };
 // the share of a pixel w wide (in boards) at x that is gap (JS twin of the shader's line): exact at any distance, so it never flickers
 export const gapShare = (x, w, G = WOODWORK.GAP) => { const I = (v) => Math.floor(v) * G + Math.min(v - Math.floor(v), G); return (I(x + w / 2) - I(x - w / 2)) / w; };
 export function bridgeMaterial() {
@@ -294,6 +345,7 @@ export function bridgeMaterial() {
           diffuseColor.rgb = mix(diffuseColor.rgb, ${v3(W.MOSS)} * 0.35, joint * 0.85);
         } else {
           float deck = step(0.5, vWood.z), x = q.x / ${f2(W.STEP)}, w = pw.x / ${f2(W.STEP)}, i = floor(x), near = clamp(1.5 - 2.0 * w, 0.0, 1.0) * deck, own = bh(vec2(i, 3.0));
+          if (deck > 0.5 && abs(q.y) > 1.0 + ${f2(W.RAGGED)} * mix(0.5, bh(vec2(i, q.y > 0.0 ? 17.0 : 23.0)), near)) discard;   // split boards: each as long as it came off the block
           // the grain runs along a pole, and across the deck along each board
           vec2 gr = deck > 0.5 ? vec2(q.y * 1.3 + own * 31.0, q.x * 62.0) : vec2(q.x * 1.9, q.y * 48.0); float gw = deck > 0.5 ? pw.x * 62.0 : pw.y * 48.0;
           float grain = (bn(gr * vec2(1.7, 0.23)) - 0.5) * 0.8; if (gw < 1.4) grain += (bn(gr) - 0.5) * min(1.4 - gw, 1.0);
@@ -308,7 +360,7 @@ export function bridgeMaterial() {
         }
       }`);
   };
-  m.customProgramCacheKey = () => 'dirtline-bridge2';
+  m.customProgramCacheKey = () => 'dirtline-bridge3';
   return m;
 }
 
@@ -351,5 +403,33 @@ export function bridgeMesh(b, ground, base = ground) {
       line(s, 0.95, 0.045); line(s, 0.5, 0.038);
     }
   } else for (const s of [-b.hw + 0.08, b.hw - 0.08]) line(s, 0.07, 0.085);   // wheel guards: a low log along each edge
+  return g;
+}
+
+// A winding deck (src/ladders.js): boards across the trail's curve, on two poles, on posts. b.ragged: how far the ends of its split
+// boards stick out, a share of its half width (the shader cuts each at its own length: WOODWORK), 0 for sawn ones; b.rails: with handrails
+export const DECKED = { POST: 2.4, R: 0.07, LOG: 0.085, BRACE: 0.75, IN: 0.16, RAIL: [0.95, 0.5] };
+const SPLIT = new THREE.Color('#a58a68');
+export function deckMesh(b, ground) {
+  const g = parts(), P = b.path, n = P.length, D = DECKED, out = 1 + (b.ragged || 0), K = KIND.DECK, wood = b.ragged ? SPLIT : WOOD;
+  const at = (i, s, dy = 0) => [P[i].x - P[i].dz * b.hw * s, b.y[i] + dy, P[i].z + P[i].dx * b.hw * s];
+  // anywhere along it, metres from its start and across
+  const spot = (s, o) => { let i = 0; while (i + 2 < n && P[i + 1].s < s) i++; const t = (s - P[i].s) / (P[i + 1].s - P[i].s), m = (f) => P[i][f] * (1 - t) + P[i + 1][f] * t; return [m('x') - m('dz') * o, b.y[i] * (1 - t) + b.y[i + 1] * t, m('z') + m('dx') * o]; };
+  for (let i = 0; i + 1 < n; i++) {
+    const a = P[i].s, c = P[i + 1].s;
+    face(g, two([at(i, -out), at(i, out), at(i + 1, out), at(i + 1, -out)]), wood, 1, two([[a, -out, K], [a, out, K], [c, out, K], [c, -out, K]]));
+    face(g, two([at(i, out, -THICK), at(i, -out, -THICK), at(i + 1, -out, -THICK), at(i + 1, out, -THICK)]), wood, 0.42, two([[a, out, K], [a, -out, K], [c, -out, K], [c, out, K]]));
+    for (const s of [-1, 1]) { const Q = [at(i, s, -THICK), at(i, s), at(i + 1, s), at(i + 1, s, -THICK)], W = [[a, s, K], [a, s, K], [c, s, K], [c, s, K]]; face(g, two(s < 0 ? Q : Q.reverse()), wood, 0.7, two(s < 0 ? W : W.reverse())); }
+  }
+  const o = b.hw - D.IN, down = THICK + D.LOG, k = Math.max(1, Math.round(b.L / 2)), len = b.L / k;
+  for (const s of [-1, 1]) for (let i = 0; i < k; i++) { const A = spot(i * len, s * o), B = spot((i + 1) * len, s * o); A[1] -= down; B[1] -= down; pole(g, BEAM, A, B, D.LOG, 1.25 + 0.3 * rnd(i + s + b.cx), i === 0 || i === k - 1); }
+  // posts in pairs, a brace across the tall ones
+  const m = Math.max(1, Math.round((b.L - 1) / D.POST));
+  for (let i = 0; i <= m; i++) {
+    const s = 0.5 + (b.L - 1) * i / m, F = [-1, 1].map((e) => { const p = spot(s, e * (o + D.LOG + D.R * 0.6)), f = ground(p[0], p[2]); return [p, f == null ? p[1] - 0.6 : f]; }); if (F.every(([p, f]) => p[1] - f < 0.2)) continue;
+    F.forEach(([p, f], e) => pole(g, BEAM, [p[0], Math.min(f, p[1]) - 0.3, p[2]], [p[0], p[1] + (b.rails ? D.RAIL[0] + 0.08 : -THICK - 0.01), p[2]], D.R, 1.1 + 0.4 * rnd(i * 3 + e + b.cz)));
+    const [[p, f], [q, h]] = F; if (Math.min(p[1] - f, q[1] - h) > D.BRACE) { const [u, v] = i & 1 ? [p, q] : [q, p], [fu] = i & 1 ? [f] : [h]; pole(g, BEAM, [u[0], fu + 0.12, u[2]], [v[0], v[1] - THICK - 0.12, v[2]], D.R * 0.6, 1.2); }
+  }
+  if (b.rails) for (const s of [-1, 1]) for (const [j, h] of D.RAIL.entries()) for (let i = 0; i < k; i++) { const A = spot(i * len, s * (o + D.LOG)), B = spot((i + 1) * len, s * (o + D.LOG)); A[1] += h; B[1] += h; pole(g, RAIL, A, B, j ? 0.036 : 0.044, 0.9 + 0.2 * rnd(s + h + b.cx), i === 0 || i === k - 1); }
   return g;
 }

@@ -37,7 +37,9 @@ import { PAVE_U, Pavements } from './pavement.js';
 import { Snowbanks } from './snowbank.js';
 import { Gardens } from './gardens.js';
 import { Bases, BASE, TERRACE, planTerraces } from './base.js';
-import { Bridges, planBridges, inTheWay, onRoads, BRIDGE, parts, timberMesh, bridgeMaterial } from './bridges.js';
+import { southwest } from './desert.js';
+import { planLadders, planMapped, shareAt } from './ladders.js';
+import { Bridges, planBridges, under, inTheWay, onRoads, BRIDGE, parts, timberMesh, bridgeMaterial } from './bridges.js';
 import { Lifts, isStation } from './lifts.js';
 import { FirstLook, LOOK } from './firstlook.js';
 import { ROAD, Roads, roadsFromTile, ROAD_U, yellowLines, growTar } from './roads.js';
@@ -710,10 +712,14 @@ export class World {
   // redress: re-mesh tiles already up so their trail ribbons stop at the decks
   planCrossings(redress) {
     if (!this.trails) return;
-    const list = planBridges(this.trails, this.water.lines);
+    const own = this.mapped ||= planMapped([...this.trails, ...(this.spans || [])]), over = planBridges(this.trails, this.water.lines, own), P = this.planned, at = this.frame;
+    // ladders of planks: not where a creek or a road runs, nor by a bridge
+    const L = this.ladders ||= P && at && !this.fun ? planLadders(this.trails, P.features, this.index, shareAt(at.lat0, at.lon0, southwest(at.lat0, at.lon0, 0) > 0)) : [];
+    const free = (b) => !(this.roads.index && b.path.some((p) => this.roads.mapped(p.x, p.z, 1.5))) && ![...own, ...over].some((o) => b.path.some((p) => under(o, p.x, p.z, 6)));
+    const list = [...own, ...over, ...L.filter(free)];
     this.bridges.set(list);
     // jumps and berms lying across a creek, a deck or a road go
-    const P = this.planned, gone = P ? [...new Set([...inTheWay(P.features, list, this.water.lines, featureHeight), ...(this.roads.index ? onRoads(P.featureList, this.roads.index, featureHeight) : [])])] : [];
+    const gone = P ? [...new Set([...inTheWay(P.features, list, this.water.lines, featureHeight), ...(this.roads.index ? onRoads(P.featureList, this.roads.index, featureHeight) : [])])] : [];
     if (P && (gone.length || this.featureList !== P.featureList)) {
       const out = new Set(gone); this.featureList = gone.length ? P.featureList.filter((f) => !out.has(f)) : P.featureList;
       this.features = gone.length ? new FeatureIndex(this.featureList) : P.features; this.terrain.features = this.features;
@@ -777,9 +783,9 @@ export class World {
   setArea(area) {
     const P = area.prepared || prepareArea(area);
     const { trails, lifts } = area;
-    this.trails = trails; this.lifts = lifts;
+    this.trails = trails; this.lifts = lifts; this.spans = area.spans;
     this.index = P.index;
-    this.planned = P; this.featureList = P.featureList;
+    this.planned = P; this.featureList = P.featureList; this.mapped = this.ladders = null;
     this.features = P.features;
     this.terrain.features = this.features;
     this.terrain.tread = P.tread;
@@ -812,6 +818,7 @@ export class World {
   trailDirt(x, z) { const n = this.index.nearest(x, z, 6, (t) => t.kind === 'mtb'); return n ? Math.max(0, Math.min(1, 1 - (n.dist - n.trail.width / 2) / 4)) : 0; }
   // how much loam the ground has at (x, z), 0 .. 1: all of it deep in the woods, none in the open (src/treadface.js)
   loamAt(x, z) { return woodsRound((a, b) => this.canopyAt(a, b), x, z) || 0; }
+  deck(x, z) { return !!this.bridges && this.bridges.under(x, z); }   // are there boards over or under it?
   // are the tyres on planks at (x, z): a bridge's deck, or a wooden jump?
   onWood(x, z) {
     if (this.bridges.on(x, z, 0)) return true;

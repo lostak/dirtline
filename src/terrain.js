@@ -61,17 +61,19 @@ export class Terrain {
   // natural ground with the trails' treads built into it (benched, outsloped, rutted)
   base(x, z) { return this.tread ? this.tread.height(this.groundFn, x, z, this.epoch) : this.ground(x, z); }
   // + built features (jumps, rollers, berms) + the trail's rocks and roots; bridge decks replace all that
-  height(x, z) {
+  // (bare: as if there were none)
+  height(x, z, bare = false) {
     const b = this.base(x, z);
-    if (this.bridges) { const y = this.bridges.at(x, z, b); if (y != null) return y; }   // on a bridge deck or its ramps
+    if (this.bridges && !bare) { const y = this.bridges.at(x, z, b); if (y != null) return y; }   // on a bridge deck or its ramps
     const h = b + this.built(x, z) + (this.detail ? this.detail.height(x, z) : 0), ice = this.ice ? this.ice(x, z) : null;
     return ice != null && ice > h ? ice : h;   // a frozen lake carries you
   }
   // how high the jumps, rollers and berms are there, over base
   built(x, z) { return this.features ? this.features.height(x, z, (this.baseFn ||= (a, b) => this.base(a, b)), this.epoch || 0) : 0; }
   normal(x, z, e = 0.6) {
-    const hx = this.height(x + e, z) - this.height(x - e, z);
-    const hz = this.height(x, z + e) - this.height(x, z - e);
+    if (this.bridges && this.bridges.tilt) { const up = this.bridges.tilt(x, z, this.base(x, z)); if (up) return up; }   // (a deck: not what lies beside it; and beside one, not the deck)
+    const bare = !!this.bridges && this.bridges.at(x, z, this.base(x, z)) == null, hx = this.height(x + e, z, bare) - this.height(x - e, z, bare);
+    const hz = this.height(x, z + e, bare) - this.height(x, z - e, bare);
     const nx = -hx, ny = 2 * e, nz = -hz, L = Math.hypot(nx, ny, nz);
     return { x: nx / L, y: ny / L, z: nz / L };
   }
@@ -83,9 +85,9 @@ export class TestTerrain {
   ground(x, z) { return this.fn(x, z); }
   has() { return true; }
   base(x, z) { return this.tread ? this.tread.height(this.fn, x, z) : this.fn(x, z); }
-  height(x, z) {
+  height(x, z, bare = false) {
     const b = this.base(x, z);
-    if (this.bridges) { const y = this.bridges.at(x, z, b); if (y != null) return y; }   // on a bridge deck or its ramps
+    if (this.bridges && !bare) { const y = this.bridges.at(x, z, b); if (y != null) return y; }   // on a bridge deck or its ramps
     return b + this.built(x, z) + (this.detail ? this.detail.height(x, z) : 0);
   }
   // how high the jumps, rollers and berms are there, over base

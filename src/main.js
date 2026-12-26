@@ -39,6 +39,7 @@ import { FEATURED, findFeatured } from './spots.js';
 import { FUN, FUN_START, findFun, funAt, funArea } from './funmaps.js';
 import { Sound } from './sound.js';
 import { BROOK, brookAt, brookPan } from './ambience.js';
+import { Crossing } from './ladders.js';
 import { TRICKS, BOOK, describeLanding, trickWords, trickPoints, worthTelling } from './tricks.js';
 import { STYLE_KEYS, packStyle } from './style.js';
 import { Pad, merge as mergeInput, rumbleFor, phoneBuzz } from './pad.js';
@@ -1742,6 +1743,7 @@ function frameBody(now, ms, dt) {
       vsnap(prevS);
       const evs = step(world, bike, inp, DT);
       for (const ev of evs) { onEvent(ev); feel(ev); }
+      const over = crossing.step(world.bridges.ladderAt(bike.p.x, bike.p.z), !!bike.crashed, DT); if (over) onEvent({ type: 'ladder', ...over });
     }
     if (!(ride.count > 0)) recorder.tick(dt, recState());
     // free-ride limit
@@ -1983,6 +1985,7 @@ function trickTip(ev) {
   const t = BOOK.find((b) => ['whips', 'barspins', 'nohanders', 'tailwhips', 'supermans'].includes(b.stat) && !progress.stats[b.stat]); if (!t) return;
   tipAt = now; settings.tricktips = String(told + 1); saveSettings(); toast(`${t.name}: ${(isTouch ? t.touch : t.key).replace(/<[^>]+>/g, '')}`, 5000);
 }
+const crossing = new Crossing();   // over the ladder bridges (src/ladders.js)
 const lineSaid = (ev) => (ev.link >= 2 ? ` · line of ${ev.link + 1}` : '');
 function onEvent(ev) {
   tutEvent(ev);
@@ -2002,6 +2005,8 @@ function onEvent(ev) {
   } else if (ev.type === 'manual') {
     if (worthTelling(ev)) recorder.note(ev.time, trickWords(ev), trickPoints(ev)); award(progress.manual(ev)); const told = together.landed(ev);
     if (ev.time >= TRICKS.MANUAL) pop('Manual', `${ev.time.toFixed(1)} s · ${fmtAlt(ev.dist)}${lineSaid(ev)}${told ? ` · +${told.points}` : ''}`);
+  } else if (ev.type === 'ladder') {
+    award(progress.ladder()); pop('Ladder ridden', `${fmtAlt(ev.len)} of planks · ${ev.time.toFixed(1)} s`);
   } else if (ev.type === 'crash') {
     if (ride && ride.run) ride.run.crashed = true;
     sound.thud(6);
