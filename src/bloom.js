@@ -3,6 +3,7 @@
 // so on for LEVELS; then they are added up again from the smallest: a bright core with a wide faint halo. Only by a light in which something
 // glows (on: src/post.js), so a clear day pays nothing for it.
 import * as THREE from '../vendor/three.module.min.js';
+import { SPECK_GLSL } from './speck.js';
 
 export const BLOOM = { LEVELS: 4, FIRST: 4, CUT: [1.1, 0.62], KNEE: 0.4, MOST: 6, GAIN: 0.9, SPREAD: 0.85, FROM: [0.22, 0.6] };   // FIRST: the first picture's share of the frame's side; MOST: brighter than this counts as this; CUT: by the last daylight, and at night, when the eye is used to the dark; SPREAD: of a smaller picture that is added to the next; FROM: how many lamps and windows are lit, from none of it to all
 // how much of a colour blooms (JS twin of the shader's): none under the cut less KNEE, all that is over it past the cut plus KNEE
@@ -12,9 +13,9 @@ const pass = (uniforms, fragmentShader, more = {}) => new THREE.ShaderMaterial({
 export class Bloom {
   constructor(scene) {
     this.sets = Array.from({ length: BLOOM.LEVELS }, () => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false })); this.w = this.h = 0;
-    this.pick = pass({ t: { value: scene }, px: { value: new THREE.Vector2() }, ex: { value: 1 }, cut: { value: BLOOM.CUT[0] } }, `uniform sampler2D t; uniform vec2 px; uniform float ex, cut; varying vec2 vUv;
+    this.pick = pass({ t: { value: scene }, px: { value: new THREE.Vector2() }, ex: { value: 1 }, cut: { value: BLOOM.CUT[0] } }, `uniform sampler2D t; uniform vec2 px; uniform float ex, cut; varying vec2 vUv; ${SPECK_GLSL}
       // four looks, a bright speck in one of them counting for less: it would flicker as it goes from one pixel to the next
-      vec4 one(vec2 o) { vec3 c = texture2D(t, vUv + o * px).rgb * ex; float m = max(c.r, max(c.g, c.b)), x = min(m, ${f(BLOOM.MOST)}), s = clamp(x - cut + ${f(BLOOM.KNEE)}, 0.0, ${f(2 * BLOOM.KNEE)}); return vec4(c * (max(max(x - cut, s * s * ${f(1 / (4 * BLOOM.KNEE))}), 0.0) / max(m, 0.001)), 1.0) / (1.0 + x); }
+      vec4 one(vec2 o) { vec3 c = sound(texture2D(t, vUv + o * px).rgb * ex); float m = max(c.r, max(c.g, c.b)), x = min(m, ${f(BLOOM.MOST)}), s = clamp(x - cut + ${f(BLOOM.KNEE)}, 0.0, ${f(2 * BLOOM.KNEE)}); return vec4(c * (max(max(x - cut, s * s * ${f(1 / (4 * BLOOM.KNEE))}), 0.0) / max(m, 0.001)), 1.0) / (1.0 + x); }
       void main() { vec4 c = one(vec2(-1.0, -1.0)) + one(vec2(1.0, -1.0)) + one(vec2(-1.0, 1.0)) + one(vec2(1.0, 1.0)); gl_FragColor = vec4(c.rgb / c.a, 1.0); }`);
     this.down = pass({ t: { value: null }, px: { value: new THREE.Vector2() } }, `uniform sampler2D t; uniform vec2 px; varying vec2 vUv;
       void main() { gl_FragColor = vec4(texture2D(t, vUv).rgb * 0.4 + 0.15 * (texture2D(t, vUv + px * vec2(1.3, 1.3)).rgb + texture2D(t, vUv + px * vec2(-1.3, 1.3)).rgb + texture2D(t, vUv + px * vec2(1.3, -1.3)).rgb + texture2D(t, vUv + px * vec2(-1.3, -1.3)).rgb), 1.0); }`);

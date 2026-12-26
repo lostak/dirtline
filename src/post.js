@@ -9,6 +9,7 @@ import { RAYS, SPLIT, windowLight, nightTime } from './scene.js';
 import { GRADE_GLSL } from './look.js';
 import { SKY_F } from './sky.js';
 import { Bloom, BLOOM } from './bloom.js';
+import { SPECK_GLSL } from './speck.js';
 
 // Light shafts (god rays): a quarter-size pass marches from each pixel toward the sun's spot on screen and adds up
 // how much open, bright sky it crosses (the frame itself is the occluder: trees, ridges and the rider block it),
@@ -16,14 +17,14 @@ import { Bloom, BLOOM } from './bloom.js';
 export const SHAFTS = { STEPS: 28, SCALE: 4, DECAY: 0.955, REACH: 0.85, LUM: [1.0, 2.6], FALL: 1.4, GAIN: 1.6 };
 // the march's weights, step by step (JS twin): later steps (nearer the sun) count for less
 export const shaftWeights = () => { const w = []; let k = 1; for (let i = 0; i < SHAFTS.STEPS; i++) { w.push(k); k *= SHAFTS.DECAY; } return w; };
-export const SHAFT_FRAG = `uniform sampler2D tScene; uniform vec3 sun; uniform float aspect; varying vec2 vUv;
+export const SHAFT_FRAG = `uniform sampler2D tScene; uniform vec3 sun; uniform float aspect; varying vec2 vUv; ${SPECK_GLSL}
   void main() {
     if (sun.z <= 0.0) { gl_FragColor = vec4(0.0); return; }
     vec2 d = (sun.xy - vUv) * ${SHAFTS.REACH.toFixed(2)} / ${SHAFTS.STEPS.toFixed(1)}, uv = vUv;
     float w = 1.0, acc = 0.0;
     for (int i = 0; i < ${SHAFTS.STEPS}; i++) {
       uv += d;
-      vec3 s = texture2D(tScene, clamp(uv, 0.001, 0.999)).rgb;
+      vec3 s = sound(texture2D(tScene, clamp(uv, 0.001, 0.999)).rgb);
       acc += smoothstep(${SHAFTS.LUM[0].toFixed(2)}, ${SHAFTS.LUM[1].toFixed(2)}, dot(s, vec3(0.2126, 0.7152, 0.0722))) * w;
       w *= ${SHAFTS.DECAY.toFixed(3)};
     }
@@ -39,7 +40,7 @@ export const UPSCALE = { TENSION: 0.72 };
 export const cubicWeights = (f, a = UPSCALE.TENSION) => [-a * f + 2 * a * f * f - a * f ** 3, 1 + (a - 3) * f * f + (2 - a) * f ** 3, a * f + (3 - 2 * a) * f * f + (a - 2) * f ** 3, -a * f * f + a * f ** 3];
 const UP_GLSL = `vec3 press(vec3 c) { return c / (1.0 + max(c.r, max(c.g, c.b))); }
   vec3 sceneAt(vec2 at) {
-    if (res.z > 0.5) return texture2D(tScene, at).rgb;   // drawn at the screen's own size
+    if (res.z > 0.5) return sound(texture2D(tScene, at).rgb);   // drawn at the screen's own size
     vec2 p = at * res.xy, q = floor(p - 0.5) + 0.5, f = p - q; const float a = ${UPSCALE.TENSION.toFixed(3)};
     vec2 w0 = f * (-a + f * (2.0 * a - a * f)), w1 = 1.0 + f * f * (a - 3.0 + (2.0 - a) * f), w2 = f * (a + f * (3.0 - 2.0 * a + (a - 2.0) * f)), w3 = f * f * a * (f - 1.0), w = w1 + w2;
     vec2 t0 = (q - 1.0) / res.xy, t1 = (q + w2 / w) / res.xy, t3 = (q + 2.0) / res.xy;
@@ -47,7 +48,7 @@ const UP_GLSL = `vec3 press(vec3 c) { return c / (1.0 + max(c.r, max(c.g, c.b)))
     float wm = w.x * w.y, wn = w.x * w0.y, ws = w.x * w3.y, wl = w0.x * w.y, wr = w3.x * w.y;
     vec3 c = (m * wm + n * wn + s * ws + l * wl + r * wr) / (wm + wn + ws + wl + wr);
     c = clamp(c, min(m, min(min(n, s), min(l, r))), max(m, max(max(n, s), max(l, r))));
-    return c / max(1.0 - max(c.r, max(c.g, c.b)), 0.002);
+    c /= max(1.0 - max(c.r, max(c.g, c.b)), 0.002); return broken(c) ? sound(texture2D(tScene, at + vec2(2.0, 0.0) / res.xy).rgb) : c;
   }`;
 
 // Colours are cut off, not rounded, on their way into the small format (6 bits of fraction for red and green, 5 for blue): on average half a step
@@ -72,14 +73,14 @@ export class Post {
       toneMapped: true, depthTest: false, depthWrite: false, defines: { GRADED: 1, ...(ao ? { AO: 1 } : {}) },
       uniforms: { tScene: { value: this.rt.texture }, res: { value: new THREE.Vector3(1, 1, 1) }, blur: { value: 0 }, sun: { value: new THREE.Vector3(0, 0, -1) }, aspect: { value: 1 }, glare: { value: new THREE.Color(1, 0.9, 0.75) }, tShafts: { value: null }, rays: { value: 0 }, tBloom: { value: null }, bloom: { value: 0 }, tAo: { value: ao ? this.occlusion.texture : null } },
       // (how open the sky is at the sun's spot is the same for the whole picture: read at its corners, not for every pixel)
-      vertexShader: `uniform sampler2D tScene; uniform vec3 sun; varying vec2 vUv; varying float vOpen;
+      vertexShader: `uniform sampler2D tScene; uniform vec3 sun; varying vec2 vUv; varying float vOpen; ${SPECK_GLSL}
         void main() {
           vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); vOpen = 0.0;
-          if (sun.z > 0.0) { vec3 sky = vec3(0.0); for (int i = 0; i < 5; i++) { vec2 o = vec2(float(i - 2) * 0.006, float((i * 3) % 5 - 2) * 0.006); sky += textureLod(tScene, clamp(sun.xy + o, 0.001, 0.999), 0.0).rgb; } vOpen = smoothstep(0.9, 2.2, dot(sky / 5.0, vec3(0.333))); }
+          if (sun.z > 0.0) { vec3 sky = vec3(0.0); for (int i = 0; i < 5; i++) { vec2 o = vec2(float(i - 2) * 0.006, float((i * 3) % 5 - 2) * 0.006); sky += sound(textureLod(tScene, clamp(sun.xy + o, 0.001, 0.999), 0.0).rgb); } vOpen = smoothstep(0.9, 2.2, dot(sky / 5.0, vec3(0.333))); }
         }`,
       fragmentShader: `uniform sampler2D tScene; uniform vec3 res; uniform float blur; uniform vec3 sun; uniform float aspect; uniform vec3 glare; varying vec2 vUv; varying float vOpen;
         uniform sampler2D tShafts; uniform float rays; uniform sampler2D tBloom; uniform float bloom;
-        ${UP_GLSL}${GRADE_GLSL}
+        ${SPECK_GLSL}${UP_GLSL}${GRADE_GLSL}
         #ifdef AO
         uniform sampler2D tAo; ${AO_GLSL}
         #endif
@@ -97,7 +98,7 @@ export class Post {
             float edge = smoothstep(0.12, 0.62, length(toC * vec2(aspect, 1.0) / max(aspect, 1.0))) * blur;
             if (edge > 0.002) {
               vec3 acc = c;
-              for (int i = 1; i <= 4; i++) acc += texture2D(tScene, vUv + toC * edge * 0.014 * float(i)).rgb;
+              for (int i = 1; i <= 4; i++) acc += sound(texture2D(tScene, vUv + toC * edge * 0.014 * float(i)).rgb);
               c = acc / 5.0;
             }
           }

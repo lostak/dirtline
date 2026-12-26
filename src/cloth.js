@@ -89,7 +89,7 @@ export function wearCloth(m, cloth, print = false, kit = 0) {
           // the slope of the cloth's height over the screen turns the normal (as three's bump maps do)
           vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), r1 = cross(sy, normal), r2 = cross(normal, sx); float det = dot(sx, r1) * faceDirection;
           vec2 dh = vec2(dot(rise, dFdx(vDrape.xyz)) + dot(flap, dFdx(vCloth)), dot(rise, dFdy(vDrape.xyz)) + dot(flap, dFdy(vCloth)));
-          normal = normalize(abs(det) * normal - sign(det) * (dh.x * r1 + dh.y * r2));
+          normal = normalize((abs(det) + 1e-9) * normal - sign(det) * (dh.x * r1 + dh.y * r2));
           clFold = mix(0.85, -0.15 + 1.75 * min(fold.x, 0.8), vDrape.w);
         }
         clFold = mix(0.85, clFold, seen);

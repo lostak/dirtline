@@ -185,7 +185,7 @@ export const COVER_BUMP = `
     vec3 r1 = cross(dpy, Nw), r2 = cross(Nw, dpx);
     float det = dot(dpx, r1);
     vec3 grad = sign(det) * (dFdx(gcH) * r1 + dFdy(gcH) * r2) * ${COVER.BUMP.toFixed(2)};
-    Nw = normalize(abs(det) * Nw - grad);
+    Nw = normalize((abs(det) + 1e-9) * Nw - grad);
     normal = normalize((viewMatrix * vec4(Nw, 0.0)).xyz);
   }
   #endif

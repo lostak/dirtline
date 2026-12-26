@@ -9,11 +9,11 @@ export const WAY = {
   STONY: { '-1': 0.8, 0: 0.4, 1: 0.65, 2: 1, 3: 1, 4: 0.5 }, TRACK: 1,
   // the woods' dirt against the open one, how many stones it swallows, and how much more its crumbs stand out: there is no sun
   // on it to draw them, and without them shaded dirt is a dark smear under the wheels
-  LOAM: { TINT: [0.98, 0.87, 0.75], STONES: 0.5, CRUMB: 0.9, LINE: 0.5 },
+  LOAM: { TINT: [0.92, 0.87, 0.84], STONES: 0.5, CRUMB: 0.9, LINE: 0.5 },
   NEEDLES: { LAY: [0.42, 0.72], K: 0.62, HUE: [1.95, 1.4, 0.82], EDGE: 0.42, LINE: 0.5 },   // where they lie: more at the edge, swept off the line
   // out in the sun a trail dries to pale dust, palest where wheels pack it; under trees it stays damp, and rain makes it dark again:
-  // how much lighter all of it and the ridden line get, how far the brown goes to dust's own hue (over its brightness), the same on the line
-  DUST: { ALL: 0.42, LINE: 0.5, K: 0.55, KLINE: 0.25, HUE: [1.27, 0.97, 0.62] },
+  // how much lighter all of it and the ridden line get, how far it goes to the hue of dust, the same on the line. Dust is the dirt itself (DIRT: src/soil.js REF over its brightness, tinted as it is there), only so much of it PURE and the rest grey
+  DUST: { ALL: 0.42, LINE: 0.5, K: 0.55, KLINE: 0.25, PURE: 0.74, DIRT: [1.492, 0.853, 0.462] },
   SAND: { LAY: [0.46, 0.64], K: 0.85, LIGHT: 0.2, RIPPLE: 0.05 },
 };
 const clamp = (v) => Math.min(1, Math.max(0, v)), smooth = ([a, b], v) => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -30,10 +30,10 @@ export const stony = (tr) => (tr.kind === 'track' ? WAY.TRACK : WAY.STONY[tr.dif
 const f = (v) => v.toFixed(3), v3 = (a) => `vec3(${a.map(f).join(', ')})`;
 // (needs wetP) how dry it lies here: 1 out in the open on a dry day
 export const WAY_OPEN = (woodsy) => `(1.0 - ${woodsy}) * (1.0 - wetP.x) * (1.0 - wetP.w)`;
-export const WAY_DUST = (open, line) => `{ float dK = ${open}, dL = ${line}; diffuseColor.rgb *= 1.0 + dK * (${f(WAY.DUST.ALL)} + ${f(WAY.DUST.LINE)} * dL); diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)) * ${v3(WAY.DUST.HUE)} * soilK / max(dot(soilK * ${v3(WAY.DUST.HUE)}, vec3(0.3, 0.59, 0.11)), 0.05), dK * (${f(WAY.DUST.K)} + ${f(WAY.DUST.KLINE)} * dL)); }`;
+export const WAY_DUST = (open, line) => `{ float dK = ${open}, dL = ${line}; diffuseColor.rgb *= 1.0 + dK * (${f(WAY.DUST.ALL)} + ${f(WAY.DUST.LINE)} * dL); diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)) * mix(vec3(1.0), soilK * ${v3(WAY.DUST.DIRT)} / max(dot(soilK * ${v3(WAY.DUST.DIRT)}, vec3(0.3, 0.59, 0.11)), 0.05), ${f(WAY.DUST.PURE)}), dK * (${f(WAY.DUST.K)} + ${f(WAY.DUST.KLINE)} * dL)); }`;
 // JS twin: dirt c (linear rgb) lying this open (0..1), this much on the line (0..1)
 // soil: the ground's own tint (src/soil.js); red ground dries to red dust
-export const dusted = (c, open, line, soil = [1, 1, 1]) => { const D = WAY.DUST, hue = D.HUE.map((v, i) => v * soil[i]), lh = Math.max(0.05, 0.3 * hue[0] + 0.59 * hue[1] + 0.11 * hue[2]), k = 1 + open * (D.ALL + D.LINE * line), q = c.map((v) => v * k), l = 0.3 * q[0] + 0.59 * q[1] + 0.11 * q[2], m = open * (D.K + D.KLINE * line); return q.map((v, i) => v + (l * hue[i] / lh - v) * m); };
+export const dusted = (c, open, line, soil = [1, 1, 1]) => { const D = WAY.DUST, own = D.DIRT.map((v, i) => v * soil[i]), lh = Math.max(0.05, 0.3 * own[0] + 0.59 * own[1] + 0.11 * own[2]), hue = own.map((v) => 1 + (v / lh - 1) * D.PURE), k = 1 + open * (D.ALL + D.LINE * line), q = c.map((v) => v * k), l = 0.3 * q[0] + 0.59 * q[1] + 0.11 * q[2], m = open * (D.K + D.KLINE * line); return q.map((v, i) => v + (l * hue[i] - v) * m); };
 // before the grain is laid on: needs edge, line, near, turfy, e1, e2 and the three noises the trail has anyway (`wander`: 9 m along
 // it, `blotch`: a metre or so, `ragged`: half that). Noise is what costs here, so this adds none. Sets `left` (stones), `ndl`, `sand`, `crumb` (how much stronger the grain is)
 export const WAY_LAY = `

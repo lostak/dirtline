@@ -6,6 +6,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { COAT, BAY } from './facade-paint.js';
 import { lot } from './house-style.js';
 import { PLAN, bayOf, landing } from './facade-plan.js';
+import { HOLE, isSunk } from './uphill.js';
 import { FOL, Leaves, shared } from './foliage.js';
 import { plantMaterial } from './understory.js';
 import { overShade } from './castshade.js';
@@ -28,11 +29,11 @@ export const CLIMBERS = { low: { R: 46, N: 420 }, medium: { R: 64, N: 900 }, hig
 export const TRIMMED = { STEP: 0.42, SIZE: 0.56, OUT: 0.02, PROUD: 0.07, GREEN: '#4c6130', LEVELS: { low: { R: 16, N: 420 }, medium: { R: 22, N: 900 }, high: { R: 28, N: 1700 } } };
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
 // the windows and doors in wall i of a built house: [from, to: m along it from its first corner, from, to: height], a little generous
-const HOLE = { [BAY.SHUTTERS]: [0.98, 0.84, 2.3], [BAY.CASEMENT]: [0.8, 0.73, 2.3], [BAY.PAIR]: [0.98, 0.65, 2.3], [BAY.SASH]: [0.6, 0.57, 2.3], [BAY.PICTURE]: [1.12, 0.64, 2.3], [BAY.SMALL]: [0.4, 1.15, 2.1] }, FULL = [1.3, -1, 2.55];
+const FULL = [1.3, -1, 2.55];
 export function holesOf(b, i) {
   const S = b.style, r = b.ring, w = b.bays(i), out = []; if (!w.n) return out; const [A, B] = [r[i], r[(i + 1) % r.length]], L = Math.hypot(B[0] - A[0], B[1] - A[1]), front = i === b.face, door = front ? Math.floor((S.seed / 251) * w.n) : -1, u = 1 / (w.k * BAY.W), v = S.floor / BAY.H;
   for (let j = 0; j < S.storeys; j++) for (let c = 0; c < w.n; c++) {
-    const s = L / 2 + (c + 0.5 - w.n / 2) / w.k, what = bayOf(b.plans ? b.plans[i] : PLAN.NONE, S.seed, front ? door : 255, c, j, S.ground < BAY.GARAGE); let h = FULL, up = 0;
+    const s = L / 2 + (c + 0.5 - w.n / 2) / w.k, what = bayOf(b.plans ? b.plans[i] : PLAN.NONE, S.seed, front ? door : 255, c, j, S.ground < BAY.GARAGE); let h = FULL, up = 0; if (isSunk(b, i, c, j)) continue; if (j === 0 && c === door) up = b.doorUp || 0;
     if (!(j === 0 && (c === door || (front && S.garage)))) { if (what === PLAN.BLANK) continue; if (what !== PLAN.FRENCH) { h = what === PLAN.STAIR ? HOLE[BAY.SMALL] : HOLE[j === 0 ? S.ground : what === PLAN.OTHER ? S.other : S.upper] || FULL; if (what === PLAN.STAIR) { up = landing(j, S.storeys) * S.floor; if (up < 0) continue; } } }
     const y = b.base + j * S.floor + up; out.push([s - h[0] * u, s + h[0] * u, h[1] < 0 ? -Infinity : y + h[1] * v, y + h[2] * v]);
   }

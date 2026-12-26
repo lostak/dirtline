@@ -2,6 +2,7 @@
 // across the way and whoever rides past. A village has hundreds of such lights and a phone can work out two or three, so they are added
 // up once, on the processor, a slice a frame, into a texture round the rider (as the houses' shadows are: src/houseshade.js): how much
 // light falls on the ground of a spot, and how much on something upright there. By day it is off and costs nothing.
+import { isSunk } from './uphill.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { GroundGrid, NMAX, TREE_TEX, TSH } from './treeshade.js';
 import { BAY } from './facade-paint.js';
@@ -43,7 +44,7 @@ export function windowsOf(b) {
     for (let j = 0; j < Math.min(2, S.storeys); j++) {
       if (j < rows || (j === 0 && front && S.garage && w.n > 1)) continue;
       for (let c = 0; c < w.n; c++) {
-        if (j === 0 && c === at) continue; const what = bayOf(b.plans ? b.plans[i] : PLAN.NONE, S.seed, at, c, j, S.ground < BAY.GARAGE); if (what === PLAN.BLANK) continue; let lift = j * S.floor;
+        if (j === 0 && c === at || isSunk(b, i, c, j)) continue; const what = bayOf(b.plans ? b.plans[i] : PLAN.NONE, S.seed, at, c, j, S.ground < BAY.GARAGE); if (what === PLAN.BLANK) continue; let lift = j * S.floor;
         if (what === PLAN.STAIR) { const h = landing(j, S.storeys); if (h < 0) continue; lift += h * S.floor; }
         const kind = what === PLAN.STAIR ? BAY.SMALL : what === PLAN.FRENCH ? BAY.FRENCH : j === 0 ? S.ground : what === PLAN.OTHER ? S.other : S.upper; if (kind >= BAY.DOOR) continue; put(c, j, kind, lift, false);
       }

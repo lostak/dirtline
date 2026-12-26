@@ -54,3 +54,11 @@ test('a wall with a gable over it has no eaves to shade it, the two beside it ha
   }
   assert.ok(ends >= 2 && sides >= 2, `${ends} ${sides}`); const g = [{ c: [0, 0], u: [1, 0], v: [0, 1], hl: 7, hw: 4 }]; assert.ok(underGable(g, [7, -4], [7, 4])); assert.ok(!underGable(g, [-7, 4], [7, 4])); assert.ok(!underGable(g, [2, -4], [2, 4]));
 });
+
+test('no frame round nothing: a wall gets its openings together with the paint of its windows, not before', async () => {
+  const { growFacades, OPEN_U, FACADE_U } = await import('../src/buildings.js'), jobs = [];
+  for (const v of OPEN_U.value) assert.ok(v.z === 0 && v.w === 0 && v.x < -8 && v.y < -8, 'nowhere near its bay'); assert.equal(OPEN_U.value.length, OPENING_U.value.length);
+  growFacades({ request: () => Promise.resolve({ ok: true, coats: new Uint8Array(4), bays: new Uint8Array(4) }) }, (fn) => jobs.push(fn)); await null; await null;
+  const before = FACADE_U.bays.value; assert.equal(jobs.length, 2); jobs[0](); assert.notEqual(OPEN_U.value, OPENING_U.value); assert.equal(FACADE_U.bays.value, before);
+  jobs[1](); assert.equal(OPEN_U.value, OPENING_U.value); assert.notEqual(FACADE_U.bays.value, before);
+});

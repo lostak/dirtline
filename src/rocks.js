@@ -90,7 +90,7 @@ export function stoneLook(m, size = 1, two = false, foot = 0) {
       .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
   { vec2 at = vStone.xy * ${f(K.FINE / size)}, lean = clamp((vec2(texture2D(stoneMap, at + vec2(${e.toFixed(6)}, 0.0)).a, texture2D(stoneMap, at + vec2(0.0, ${e.toFixed(6)})).a) - stoneH) * ${f(K.DEEP * K.FINE / e)}, -${f(K.STEEP)}, ${f(K.STEEP)}) * (1.0 - 0.6 * stoneMoss);
     vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition), r1 = cross(py, normal), r2 = cross(normal, px); vec2 ux = dFdx(vStone.xy), uy = dFdy(vStone.xy); float det = dot(px, r1);
-    normal = normalize(abs(det) * normal - sign(det) * (lean.x * (ux.x * r1 + uy.x * r2) + lean.y * (ux.y * r1 + uy.y * r2))); }`);
+    normal = normalize((abs(det) + 1e-9) * normal - sign(det) * (lean.x * (ux.x * r1 + uy.x * r2) + lean.y * (ux.y * r1 + uy.y * r2))); }`);
   };
   const key = m.customProgramCacheKey; m.customProgramCacheKey = () => key.call(m) + '-rock3' + size + (two ? 'b' : '');
   return m;

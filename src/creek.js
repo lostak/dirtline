@@ -4,7 +4,7 @@
 import { AFTER_PARS, SKY_THERE_GLSL } from './skyline.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { SWARD } from './sward-paint.js';
-import { SOIL_U } from './soil.js';
+import { SOIL_U, ofSoil } from './soil.js';
 import { WET_U } from './rain.js';
 import { ICE, SNOW_WHITE } from './winter.js';
 
@@ -89,7 +89,7 @@ varying vec4 vCreek; varying vec3 vCW; uniform float time; uniform vec3 uHorizon
       if (inW < -0.3 - 0.5 * s1.g - 0.3 * (drift - 0.3)) discard;
       // the bed: cobbles and gravel in the trail's own soil, wet at the water, dry further up
       float stony = max(s2.a, s1.a * 0.8), grit = s1.g * 0.45 + s2.g * 0.55;
-      vec3 bed = mix(vec3(0.12, 0.09, 0.062) * soilK, vec3(0.215, 0.205, 0.19), stony) * (0.3 + 1.4 * grit);
+      vec3 bed = mix(${ofSoil(0.096, 0.55)}, vec3(0.215, 0.205, 0.19), stony) * (0.3 + 1.4 * grit);
       float water = smoothstep(0.0, 0.07, inW), deep = smoothstep(0.05, 0.85, inW);
       diffuseColor.rgb = bed * mix(1.0, 0.6, smoothstep(-0.4, -0.05, inW));
       // the pattern on it is carried down by the current, two copies taking turns, so that it never winds up where fast water meets slow
@@ -128,7 +128,7 @@ varying vec4 vCreek; varying vec3 vCW; uniform float time; uniform vec3 uHorizon
       #include <opaque_fragment>`)
       .replace(AFTER_PARS, AFTER_PARS + SKY_THERE_GLSL);
   };
-  m.customProgramCacheKey = () => 'dirtline-creek3';
+  m.customProgramCacheKey = () => 'dirtline-creek4';
   return m;
 }
 
