@@ -75,7 +75,7 @@ export function carMaterial(near = false) {
     sh.vertexShader = sh.vertexShader.replace('attribute float tinted;', 'attribute float tinted;' + PAINT_VERT_PARS).replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>' + WHEEL_NORMAL).replace('#include <begin_vertex>', '#include <begin_vertex>' + PAINT_VERT);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>' + PAINT_FRAG_PARS).replace(AFTER_PARS, AFTER_PARS + PAINT_FUNCS).replace('#include <color_fragment>', '#include <color_fragment>' + PAINT_COLOUR).replace('#include <opaque_fragment>', PAINT_LIGHT + '\n#include <opaque_fragment>');
   };
-  m.customProgramCacheKey = () => 'dl-car-4' + (near ? '-near' : ''); return wettenAs(m, 'roof');
+  m.customProgramCacheKey = () => 'dl-car-5' + (near ? '-near' : ''); return wettenAs(m, 'roof');
 }
 // the measures of its cabin and wheels at every corner of g (0: no looking through its windows)
 function withCab(g, kind) {
@@ -132,12 +132,12 @@ export class Street {
     return { cars: keep, lamps, poles, side };
   }
   set(name) {
-    let s = this.sets.get(name); if (s) return s; const [k, how] = name.split(' '); let geo, mat;
+    let s = this.sets.get(name); if (s) return s; const [k, how, nigh] = name.split(' '); let geo, mat;
     if (k === 'lights') { geo = lightsGeometry(); mat = this.beamMat ||= lightsMaterial(windowLight); }
     else if (k === 'under') { geo = new THREE.PlaneGeometry(2.8, 5.6); mat = this.underMat ||= underMaterial(); mat.side = THREE.DoubleSide; }
     else if (k === 'pole') { geo = poleShape(how === 'can', how === 'far').geometry(); mat = this.lampMat ||= wettenAs(carrierMaterial(false), 'roof'); }
     else if (k === 'lamp') { geo = how ? new THREE.CircleGeometry(1, how === 'pool' ? 20 : 12) : lampShape().geometry(); mat = how ? (this[how + 'Mat'] ||= lightMaterial(how === 'pool')) : (this.lampMat ||= wettenAs(carrierMaterial(false), 'roof')); }
-    else { geo = how === 'close' ? this.made.get(k).geo : softGeometry(how === 'bikes' ? bikesShape(k) : how === 'block' ? carBlock(k) : carShape(k, how === 'far')); if (!how || how === 'close') withPlain(geo, softGeometry(carShape(k, true))); withCab(geo, !how || how === 'close' ? k : null); mat = !how || how === 'bikes' || how === 'close' ? (this.nearMat ||= carMaterial(true)) : (this.carMat ||= carMaterial()); }
+    else { geo = how === 'close' ? this.made.get(k).geo : softGeometry(how === 'bikes' ? bikesShape(k, !!nigh) : how === 'block' ? carBlock(k) : carShape(k, how === 'far')); if (!how || how === 'close') withPlain(geo, softGeometry(carShape(k, true))); if (nigh) withPlain(geo, softGeometry(bikesShape(k, false))); withCab(geo, !how || how === 'close' ? k : null); mat = !how || how === 'bikes' || how === 'close' ? (this.nearMat ||= carMaterial(true)) : (this.carMat ||= carMaterial()); }
     s = { geo, mat, im: null, cap: 0, n: 0, mv: 0, tint: k !== 'under' && k !== 'lights' && !(k === 'lamp' && how), turns: k in CARS && (!how || how === 'close'), near: !how || how === 'bikes' || how === 'close' || how === 'can', order: k === 'under' ? 1.89 : how === 'pool' ? 1.96 : how === 'glow' || k === 'lights' ? 2.6 : 0 }; this.sets.set(name, s); this.grow(s, 16); return s;
   }
   grow(s, cap) {
@@ -147,6 +147,8 @@ export class Street {
   }
   // how car c is drawn from d m away
   look(c, d) { const near = STREET.NEAR[this.q], close = STREET.CLOSE[this.q]; if (d < close * 4 && !this.made.has(c.kind)) this.made.set(c.kind, null); return d < close && this.made.get(c.kind)?.done ? c.kind + ' close' : d < near ? c.kind : c.kind + (d < near * STREET.BLOCK ? ' far' : ' block'); }
+  // its bikes: spokes and rims from close by, a tyre with a few corners further off
+  rack(c, d) { return c.kind + (d < STREET.CLOSE[this.q] * 1.5 ? ' bikes near' : ' bikes'); }
   // The detailed bodies are worked out once each, when the first of a kind comes in sight: a step every few frames, or the picture would halt
   make() {
     if ((this.beat = (this.beat || 0) + 1) % 4) return; for (const [k, m] of this.made) { if (!m) { this.made.set(k, { body: carBody(k) }); return; } if (!m.done) { m.geo = softGeometry(m.body); m.body = null; m.done = true; this.last = null; return; } }
@@ -167,7 +169,7 @@ export class Street {
     this.last = { x, z }; this.lit = lit; for (const s of this.sets.values()) s.n = 0; const near = STREET.NEAR[this.q], far = STREET.FAR[this.q], white = new THREE.Color(1, 1, 1);
     for (const r of n.a) {
       const p = this.plans.get(r); if (!p) continue;
-      for (const c of p.cars) { const d = Math.hypot(c.x - x, c.z - z); if (d > far) continue; this.put(this.look(c, d), c.m, c.color, c.turn ||= [lot(seedOf(c.x, c.z), 21) * 6.28, lot(seedOf(c.x, c.z), 22) < 0.4 ? (lot(seedOf(c.x, c.z), 23) - 0.5) * 0.9 : 0, 0]); if (d < 180) this.put('under', c.m); if (c.bike && d < near) this.put(c.kind + ' bikes', c.m, c.bike); }
+      for (const c of p.cars) { const d = Math.hypot(c.x - x, c.z - z); if (d > far) continue; this.put(this.look(c, d), c.m, c.color, c.turn ||= [lot(seedOf(c.x, c.z), 21) * 6.28, lot(seedOf(c.x, c.z), 22) < 0.4 ? (lot(seedOf(c.x, c.z), 23) - 0.5) * 0.9 : 0, 0]); if (d < 180) this.put('under', c.m); if (c.bike && d < near) this.put(this.rack(c, d), c.m, c.bike); }
       for (const l of p.lamps) { const d = Math.hypot(l.x - x, l.z - z); if (d > STREET.LAMPS) continue; this.put('lamp', l.m, white); if (lit) { this.put('lamp glow', l.head); if (d < STREET.POOLS) this.put('lamp pool', l.pool); } }
     }
     this.hang(x, z, n.a, white);
@@ -209,7 +211,7 @@ export class Street {
     for (const s of this.sets.values()) s.mv = 0;
     const put = (name, m, c, turn) => { const s = this.set(name), i = s.n + s.mv; if (i >= s.cap) this.grow(s, s.cap * 2); this.lay(s, i, m, c, turn); s.mv++; used.add(s); };
     for (const c of cars) {
-      c.color ||= new THREE.Color(c.tint); if (c.bikes && !c.bike) c.bike = new THREE.Color(c.bikes); const d = Math.hypot(c.x - x, c.z - z); put(this.look(c, d), c.m, c.color, c.turn); if (d < 180) put('under', c.m); if (c.bike && d < near * STREET.BLOCK) put(c.kind + ' bikes', c.m, c.bike); if (lit) put('lights', c.m);
+      c.color ||= new THREE.Color(c.tint); if (c.bikes && !c.bike) c.bike = new THREE.Color(c.bikes); const d = Math.hypot(c.x - x, c.z - z); put(this.look(c, d), c.m, c.color, c.turn); if (d < 180) put('under', c.m); if (c.bike && d < near * STREET.BLOCK) put(this.rack(c, d), c.m, c.bike); if (lit) put('lights', c.m);
     }
     for (const s of new Set([...was, ...used])) { s.im.count = s.n + s.mv; s.im.visible = s.im.count > 0; sent(s.im.count, s.im.instanceMatrix); if (s.tint) sent(s.im.count, s.im.instanceColor); if (s.turns) sent(s.im.count, s.turn); }
   }
