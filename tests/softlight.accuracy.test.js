@@ -70,6 +70,6 @@ test('what stands along the road has shade at its foot: each once, on the slope,
 
 test('wired in: halos and beams set every frame, before the first one too, and loaded beforehand', () => {
   const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8'), html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-  assert.equal((main.match(/setSoft\(!Q\.post, windowLight\.value, S\.lamp\)/g) || []).length, 2); assert.match(main, /beams\.update\(dt, !Q\.post, S\.camera/); assert.ok(html.includes('src/softlight.js'));
+  assert.equal((main.match(/setSoft\(!Q\.post && P\.glow, windowLight\.value, S\.lamp\)/g) || []).length, 2); assert.match(main, /beams\.update\(dt, !Q\.post && P\.beams, S\.camera/); assert.ok(html.includes('src/softlight.js'));
   assert.equal(typeof Boards.prototype.lay, 'function'); assert.ok(lookOf({ id: 3, kind: 'inn' })[0].startsWith('#'));
 });

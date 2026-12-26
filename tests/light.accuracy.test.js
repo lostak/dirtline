@@ -65,7 +65,7 @@ test('ambient occlusion: nothing on any flat surface however it leans, dark in a
   assert.deepEqual([[0, 0], [0, 1], [1, 0], [1, 1]].map((p) => turnOf(...p)), [0, 0.25, 0.5, 0.75]);
   const o = new Occlusion(null, SPLIT), said = []; o.render((m, t) => said.push([m, t]), 801, 1200, new THREE.PerspectiveCamera(60, 0.7, 0.3, 100)); assert.deepEqual([o.rt.width, o.rt.height, said.length], [401, 600, 1]); assert.ok(Math.abs(o.mat.uniforms.size.value.x - 300 / Math.tan(Math.PI / 6)) < 1e-6);
   // High alone pays for the depth it reads
-  assert.ok(src('post.js').includes('this.rt.resolveDepthBuffer = false;') && src('world.js').split(' ao: true').length === 2 && src('main.js').includes('{ ao: !!Q.ao }'));
+  assert.ok(src('post.js').includes('this.rt.resolveDepthBuffer = false;') && src('world.js').split(' ao: true').length === 2 && src('main.js').includes('{ ao: !!Q.ao, samples: Q.samples ?? 4 }'));
 });
 
 test('haze once a corner on near trees keeps the way to the eye their pixels ask for', () => {
