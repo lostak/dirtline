@@ -73,7 +73,26 @@ try {
   const body = await page.evaluate(async () => (await (await caches.open('dirtline-app-v1')).match(location.origin + '/src/tutorial.js')).text());
   assert.ok(body.endsWith('// deploy 2\n'), 'the new version is what the next visit gets');
   assert.deepEqual(errors, [], 'no page errors');
-  console.log('sw smoke ok', JSON.stringify({ files: first.added.length, cached, offlineBoot: true, update: 1 }));
+  // a saved version that breaks while starting (Dec 26 2026): its page never asks for anything, so the worker
+  // renews it by itself, and the open after that is the repaired game
+  const ctx2 = await browser.newContext({ viewport: { width: 640, height: 360 } });
+  await ctx2.route('**/*', (rt) => (rt.request().url().startsWith(origin) ? rt.continue() : rt.abort()));
+  await ctx2.addInitScript(() => { localStorage.setItem('dirtline:settings', JSON.stringify({ quality: 'low', qv: 2, tutDone: '1', sound: '0', online: '0' })); localStorage.setItem('dirtline.sw', '1'); });
+  const p2 = await ctx2.newPage();
+  state.patch = { file: 'src/main.js', add: '\nthis is not javascript\n' };
+  await p2.goto(`${origin}/`);
+  await p2.evaluate(() => navigator.serviceWorker.register('sw.js', { type: 'module', updateViaCache: 'none' }).then(() => navigator.serviceWorker.ready));
+  await p2.waitForFunction(() => navigator.serviceWorker.controller, null, { timeout: 15000 });
+  await p2.reload();                                  // now the broken version is the saved one
+  assert.equal(await p2.evaluate(() => !!window.__dirtline), false, 'the saved version does not start');
+  state.patch = null;                                 // the repair goes live
+  const savedMain = () => p2.evaluate(async () => (await (await caches.open('dirtline-app-v1')).match(location.origin + '/src/main.js')).text());
+  assert.match(await savedMain(), /this is not javascript/, 'the broken version is the saved one');
+  const until = Date.now() + 90e3;
+  while (/this is not javascript/.test(await savedMain())) { assert.ok(Date.now() < until, 'the worker renewed the saved version by itself'); await p2.waitForTimeout(1000); }
+  await p2.reload();
+  await p2.waitForFunction(() => window.__dirtline && window.maplibregl && document.querySelector('#map canvas'), null, { timeout: 30000 });
+  console.log('sw smoke ok', JSON.stringify({ files: first.added.length, cached, offlineBoot: true, healed: true, update: 1 }));
 } finally {
   await browser.close();
   srv.close();
