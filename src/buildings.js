@@ -10,14 +10,16 @@ import { windowLight } from './scene.js';
 import { WINDOW_GLSL, softOn } from './softlight.js';
 import { pxToLat, pxToLon } from './geo.js';
 import { ringArea, triangulate, WaterIndex, faceUp } from './water.js';
-import { COAT, BAY } from './facade-paint.js';
+import { COAT, BAY, WARES, LAYERS } from './facade-paint.js';
+import { GOODS, WARE } from './ware-paint.js';
+import { shopLift, shopRuns, wareOf } from './shops.js';
 import { AGE_PARS, AGE_GLSL, MOSS_U } from './weathering.js';
 import { AFTER_PARS, SKY_THERE_GLSL } from './skyline.js';
 import { HouseDress } from './house-dress.js';
 import { houseStyle, placeAt, lot, HUT, HALL } from './house-style.js';
 import { offsetRing } from './outline.js';
 export { offsetRing };
-import { Boards, firstDeck } from './shopfront.js';
+import { Boards, firstDeck, lookOf } from './shopfront.js';
 import { PLAN, PLANS, planFor } from './facade-plan.js';
 import { streetOf, faces as towards } from './doorway.js';
 
@@ -201,12 +203,28 @@ export function buildingMesh(b, base, M, place = placeAt(50, -120), low = null) 
   const ends = (ax, az, bx, bz) => { const p = under(ax, az), q = under(bx, bz); let d = 0; for (let k = 1; k < 8; k++) d = Math.max(d, p + (q - p) * k / 8 - under(ax + (bx - ax) * k / 8, az + (bz - az) * k / 8)); return [p - d, q - d]; };   // (where two wings meet the roof can dip between the corners)
   // the door: in a wall wide enough, the freest of the ground, towards the house's road, then the longest
   const len = r.map((p, i) => Math.hypot(r[(i + 1) % n][0] - p[0], r[(i + 1) % n][1] - p[1])); let front = -1, best = Infinity; for (let i = 0; i < n; i++) { if (len[i] < 2.4) continue; const up = G ? (G[i] + G[(i + 1) % n]) / 2 - base : 0, v = up * 3 - Math.min(len[i], 12) * 0.25 - towards(b.street, r[i], r[(i + 1) % n], up); if (v < best) { best = v; front = i; } }
-  if (b.trades) front = b.wall; const shops = new Map(); for (const t of b.trades || []) if (t.kind !== 'inn') shops.set(t.i, t.kind === 'food' && shops.get(t.i) !== BAY.SHOP ? BAY.CAFE : BAY.SHOP);   // (its guests come in where its name is)
-  const deck = front >= 0 && firstDeck({ id: b.id, outer: b.outer, trades: b.trades, wall: b.wall, base, top, style: S, roof: kind, wings: kind === 'gable' || kind === 'hip' ? wings : null, front: [r[front], r[(front + 1) % n]] }) === 1;
+  if (b.trades) front = b.wall;   // (its guests come in where its name is)
+  const deck = front >= 0 && firstDeck({ id: b.id, outer: b.outer, trades: b.trades, wall: b.wall, base, top, low: G, style: S, roof: kind, wings: kind === 'gable' || kind === 'hip' ? wings : null, front: [r[front], r[(front + 1) % n]] }) === 1;
   b.plans = r.map((_, i) => (S.hut || b.church ? PLAN.NONE : planFor(S.seed, i, baysOf(len[i]).n, i === front, deck && i === front)));
+  b.shopRows = null;   // [wall: so many storeys of it have no windows of the house's own]
   for (let i = 0; i < n; i++) {
     const [ax, az] = r[i], [bx, bz] = r[(i + 1) % n], L = len[i], hl = L / 2; if (L < 0.01) continue; const w = baysOf(L, S.hut), at = i === front && w.n ? Math.floor((S.seed / 251) * w.n) : 255;
-    const look = { k: w.k, n: w.n, floor: S.floor, storeys: S.storeys, door: at, plan: b.plans[i], ...(shops.has(i) ? { ground: shops.get(i), kind: shops.get(i) } : null) }, wall = (y0, y1, o) => { const [p, q] = ends(ax, az, bx, bz).map((y) => Math.min(y, y1 ?? y)); piece(M, S, [[ax, base + y0, az], [bx, base + y0, bz], [bx, base + q, bz], [ax, base + y0, az], [bx, base + q, bz], [ax, base + p, az]], [[-hl, y0], [hl, y0], [hl, q], [-hl, y0], [hl, q], [-hl, p]], { ...look, ...o }); };
+    const look = { k: w.k, n: w.n, floor: S.floor, storeys: S.storeys, door: at, plan: b.plans[i] }, tops = ends(ax, az, bx, bz), wall = (y0, y1, o) => { const [p, q] = tops.map((y) => Math.min(y, y1 ?? y)); piece(M, S, [[ax, base + y0, az], [bx, base + y0, bz], [bx, base + q, bz], [ax, base + y0, az], [bx, base + q, bz], [ax, base + p, az]], [[-hl, y0], [hl, y0], [hl, q], [-hl, y0], [hl, q], [-hl, p]], { ...look, ...o }); };
+    const skin = { colour: S.colour, coat: S.coat }, foot = S.base ? { colour: S.base[1], coat: S.base[0] } : skin;
+    if (b.trades && w.n && b.trades.some((t) => t.i === i && t.kind !== 'inn')) {
+      // a wall with shops: each has its own windows, a door and its sign's colour, as high as the street is before it
+      const X = (s) => ax + (bx - ax) * (s + hl) / L, Z = (s) => az + (bz - az) * (s + hl) / L, part = (s0, s1, y0, y1, o, from = 0) => {
+        const up = (s) => Math.min(y1 ?? Infinity, tops[0] + (tops[1] - tops[0]) * (s + hl) / L), p = Math.max(y0, up(s0)), q = Math.max(y0, up(s1)); if (Math.max(p, q) - y0 < 0.02) return;
+        piece(M, S, [[X(s0), base + y0, Z(s0)], [X(s1), base + y0, Z(s1)], [X(s1), base + q, Z(s1)], [X(s0), base + y0, Z(s0)], [X(s1), base + q, Z(s1)], [X(s0), base + p, Z(s0)]], [[s0, y0 - from], [s1, y0 - from], [s1, q - from], [s0, y0 - from], [s1, q - from], [s0, p - from]], { ...look, ...o });
+      }, bare = { n: 0, door: 255 };
+      for (const { t, c0, c1, door } of shopRuns(b.trades, i, w.n, 1 / w.k, at)) {
+        const s0 = c0 ? (c0 - w.n / 2) / w.k : -hl, s1 = c1 < w.n ? (c1 - w.n / 2) / w.k : hl, l = shopLift(t, r, G, base, top, S.floor), own = t.kind === 'inn' ? foot : { ...foot, ground: BAY.SHOP + wareOf(t), kind: BAY.ENTRY, door, accent: lookOf(t)[0] };
+        if (t.kind !== 'inn') { b.shopRows ||= r.map(() => 0); b.shopRows[i] = Math.max(b.shopRows[i], Math.ceil((l + S.floor) / S.floor - 0.02)); }
+        if (!l) { part(s0, s1, -BUILDING.SINK, S.floor, own); part(s0, s1, S.floor, undefined, skin); continue; }
+        const y = l + S.floor, next = Math.ceil(y / S.floor - 0.02) * S.floor; part(s0, s1, -BUILDING.SINK, l, { ...foot, ...bare }); part(s0, s1, l, y, { ...own, storeys: 1 + Math.max(0, Math.floor((h - y) / S.floor)) }, l); part(s0, s1, y, next, { ...skin, ...bare }); part(s0, s1, next, undefined, skin);
+      }
+      continue;
+    }
     // a garage beside the door, where the wall has room for one
     if (at < 255 && S.garage && w.n > 1) wall(-BUILDING.SINK, S.floor, { colour: S.base ? S.base[1] : S.colour, coat: S.base ? S.base[0] : S.coat, ground: BAY.GARAGE });
     else wall(-BUILDING.SINK, S.base ? S.floor : undefined, { colour: S.base ? S.base[1] : S.colour, coat: S.base ? S.base[0] : S.coat });
@@ -263,14 +281,14 @@ const faces = (p) => (p[5] - p[2]) * (p[6] - p[0]) - (p[3] - p[0]) * (p[8] - p[2
 
 // ---------- the paint (src/facade-paint.js), asked for once there is a house to wear it ----------
 const layers = (N, n, format, px) => { const t = new THREE.DataArrayTexture(px, N, N, n); t.format = format; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.colorSpace = THREE.NoColorSpace; t.unpackAlignment = 1; t.needsUpdate = true; return t; };
-export const FACADE_U = { coats: { value: layers(1, COAT.COUNT, THREE.RGFormat, new Uint8Array(COAT.COUNT * 2).map((_, i) => (i & 1 ? 0 : 128))) }, bays: { value: layers(1, BAY.COUNT + 1, THREE.RGBAFormat, new Uint8Array(BAY.COUNT * 4 + 4).map((_, i) => (i & 3 || i >> 2 === BAY.COUNT ? 0 : 128))) } };
+export const FACADE_U = { coats: { value: layers(1, COAT.COUNT, THREE.RGFormat, new Uint8Array(COAT.COUNT * 2).map((_, i) => (i & 1 ? 0 : 128))) }, bays: { value: layers(1, LAYERS, THREE.RGBAFormat, new Uint8Array(LAYERS * 4).map((_, i) => (i & 3 || i >> 2 >= BAY.COUNT ? 0 : 128))) } };
 let asked = false;
 // up(fn): when to hand a texture over (one a frame: src/world.js)
 export function growFacades(loader, up = (fn) => fn()) {
   if (asked) return; asked = true;
   loader.request({ kind: 'facades', urgent: true }).then((r) => {
     if (!r.ok) { asked = false; return; } const put = (u, t) => up(() => { u.value.dispose(); u.value = t; });
-    put(FACADE_U.coats, layers(COAT.N, COAT.COUNT, THREE.RGFormat, r.coats)); put(FACADE_U.bays, layers(BAY.N, BAY.COUNT + 1, THREE.RGBAFormat, r.bays));
+    put(FACADE_U.coats, layers(COAT.N, COAT.COUNT, THREE.RGFormat, r.coats)); put(FACADE_U.bays, layers(BAY.N, LAYERS, THREE.RGBAFormat, r.bays));
   });
 }
 
@@ -323,11 +341,11 @@ export function facadeMaterial() {
         #define M251(v) floor(mod((v) + 0.5, 251.0))
         float h1 = M251(vWin.z + cell.x * 37.0 + cell.y * 101.0 + 2510.0), h2 = M251(h1 * h1 + cell.x * 11.0 + cell.y * 5.0 + 527.0), rnd = (h2 + 0.5) / 251.0, odd = (M251(h2 * h2 + h1 * 29.0) + 0.5) / 251.0;
         float down = 1.0 - step(0.5, cell.y), door = down * (1.0 - step(0.5, abs(cell.x - vWin.x))), kind = role == ${PLAN.STAIR}.0 ? ${BAY.SMALL}.0 : role == ${PLAN.FRENCH}.0 ? ${BAY.FRENCH}.0 : down > 0.5 ? vSty.w : role == ${PLAN.OTHER}.0 ? vSty.z : vSty.y; kind = mix(kind, mod(vWin.y, 16.0), door);
-        vec4 b = texture(bayMap, vec3(q, floor(kind + 0.5)));
+        kind = min(kind, ${BAY.SHOP}.0); vec4 b = texture(bayMap, vec3(q, floor(kind + 0.5)));
         if (q.y - cell.y > 1.0 - clamp(fwidth(q.y), 0.006, 0.3)) b = vec4(0.5, 0.0, 0.0, 0.0);   // (no sill of the next one up: the picture repeats)
         float in1 = step(0.0, q.x) * step(q.x, vWin.w) * step(0.0, q.y) * step(q.y, vCol.a) * (role == ${PLAN.BLANK}.0 && door < 0.5 ? 0.0 : 1.0); b = mix(vec4(0.5, 0.0, 0.0, 0.0), b, in1);
         vec3 frame = mix(vec3(0.055, 0.035, 0.022), vec3(0.78, 0.76, 0.71), vAcc.a), pane = vec3(0.1, 0.115, 0.13); bGlass = b.g * b.a; bOdd = vec2(rnd, odd) - 0.5;
-        float far = length(vViewPosition), lit = 0.0, shop = in1 * (step(abs(kind - ${BAY.SHOP}.0), 0.2) + step(abs(kind - ${BAY.CAFE}.0), 0.2)); vec3 goods = vAcc.rgb;
+        float far = length(vViewPosition), lit = 0.0, shop = in1 * step(${BAY.ENTRY - 0.5}, kind); vec2 qx = dFdx(vFac.xy) * vec2(vFac.z, 1.0 / fh), qy = dFdy(vFac.xy) * vec2(vFac.z, 1.0 / fh);
         if (bGlass > 0.02 && far < ${ROOM.FAR.toFixed(1)}) {
           // a room behind the glass: which of its walls the look through this dot of the pane ends on
           vec3 N = normalize(vNormal), Y = viewMatrix[1].xyz, look = -vViewPosition / far, d = vec3(dot(look, cross(Y, N)), dot(look, Y), max(-dot(look, N), 0.02)), size = vec3(1.0 / vFac.z, fh, ${ROOM.DEEP.toFixed(1)} + odd), at = vec3((q - cell) * size.xy, 0.0);
@@ -338,11 +356,19 @@ export function facadeMaterial() {
           if (t != t3.y) room = mix(room, vec3(0.055, 0.045, 0.04), step(h.y, 0.2 + 0.22 * fract(rnd * 7.0)) * step(0.3, fract(h.x * 1.4 + h.z * 1.7 + rnd * 5.0)));
           float gone = smoothstep(${ROOM.FADE.toFixed(1)}, ${ROOM.FAR.toFixed(1)}, far), day = 2.1 - 1.5 * h.z; lit = 1.0 - gone;
           pane = mix(mix(room * day, pane, gone), pane, smoothstep(0.38, 0.52, b.r));   // (a curtain hangs in front of it)
-          // what is on a shop's shelves comes in colours
-          if (shop > 0.5) { vec2 g2 = floor(vec2((q.x - cell.x) * 17.0, (q.y - cell.y) * 5.5)); float hue = fract((g2.x * 0.37 + g2.y * 0.53 + cell.x * 0.29 + vWin.z * 0.071) * 1.618); goods = 0.16 + 0.36 * clamp(abs(fract(hue + vec3(0.0, 0.67, 0.33)) * 6.0 - 3.0) - 1.0, 0.0, 1.0) * vec3(1.0, 0.85, 0.8); }
+          if (shop > 0.5) {
+            // a shop: its wares stand a little way behind the glass (not behind the door), and again along the back wall; each window begins elsewhere in
+            // the picture, every other one is turned round, and clothes and such in other colours
+            float ware = floor(vSty.w - ${BAY.SHOP - 0.5}), way = mod(cell.x + vWin.z + 0.5, 2.0) > 1.0 ? -1.0 : 1.0, dye = ware == ${WARE.WEAR}.0 || ware == ${WARE.GIFTS}.0 ? floor(rnd * 3.0) : 0.0;
+            vec2 p = q - cell + d.xy / d.z * ${GOODS.IN} / size.xy; vec4 front = textureGrad(bayMap, vec3(way * p.x + odd, clamp(p.y, 0.004, 0.99), ware + ${WARES}.0), qx * way, qy); front.a *= step(0.0, p.y) * step(p.y, 1.0) * (kind < ${BAY.SHOP - 0.5} && q.x - cell.x > 0.62 ? 0.0 : 1.0);
+            room = t == t3.y ? (d.y > 0.0 ? vec3(0.5, 0.47, 0.42) : vec3(0.2, 0.14, 0.09)) : mix(vec3(0.42, 0.37, 0.3), vec3(0.36, 0.38, 0.37), odd);
+            if (t == t3.z) { vec4 back = textureGrad(bayMap, vec3(0.37 - way * h.x, h.y, ware + ${WARES}.0), qx * way, qy); room = mix(room, back.rgb * back.rgb * ${GOODS.BACK}, back.a); }
+            front.rgb *= front.rgb; if (dye > 1.5) front.rgb = front.gbr; else if (dye > 0.5) front.rgb = front.brg;
+            pane = mix(vec3(0.1, 0.115, 0.13), mix(room * (1.15 - 0.6 * h.z), front.rgb, front.a) * (0.6 + 0.4 * smoothstep(0.0, 0.14, 0.78 - (q.y - cell.y))) * 0.5 / max(b.r, 0.12), lit);
+          }
         }
-        vec3 part = mix(mix(frame, mix(vAcc.rgb, goods, shop * smoothstep(0.1, 0.3, b.g)), b.b), pane, b.g);
-        wall = mix(wall, part, b.a) * b.r * 2.0; bLamp = mix(vec3(1.0), min(part * vec3(3.1, 3.7, 5.0), 0.85), lit * smoothstep(0.05, 0.3, b.g));   // (a lamp lights the things in the room, each in its own colour)
+        vec3 part = mix(mix(frame, vAcc.rgb, b.b), pane, b.g);
+        wall = mix(wall, part, b.a) * b.r * 2.0; bLamp = mix(vec3(1.0), min(part * vec3(3.1, 3.7, 5.0) * (1.0 - 0.74 * shop), 0.85), lit * smoothstep(0.05, 0.3, b.g));   // (a lamp lights the things in the room, each in its own colour)
         rnd *= 1.0 - 0.6 * shop;   // shops leave theirs on
         lamp = (1.0 - step(${LIT.toFixed(2)} * uLit, rnd)) * (0.55 + 0.45 * odd) * bGlass * (0.35 + 1.6 * b.r) + 0.05 * shop * bGlass;   // evenings: some rooms have their lights on (none at all by day)
         // on Low its light spreads over the wall round it here (the others have the frame's own bloom)
@@ -367,7 +393,7 @@ export function facadeMaterial() {
       }
       #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'dl-facade-12';
+  m.customProgramCacheKey = () => 'dl-facade-13';
   return wettenAs(m, 'roof');   // rain: darker walls, roofs shine
 }
 // M as a geometry: small numbers in bytes, and a wall's or a roof's two triangles share the two corners they have in common. (A village

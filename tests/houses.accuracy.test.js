@@ -1,5 +1,6 @@
 // How houses look, by the numbers: the paint they wear (src/facade-paint.js), the way each part of the world builds (src/house-style.js)
 // and what they have on up close (src/house-dress.js).
+import { WARE } from '../src/ware-paint.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -23,15 +24,15 @@ test('every coat keeps the wall its colour (it averages a half), and tiles witho
 
 test('every bay is plain wall at its edges, and holds the glass and the doors it should', () => {
   const share = (l, ch, from = 0, to = 1) => { let s = 0, n = 0; for (let j = Math.floor(from * N); j < to * N; j++) for (let i = 0; i < N; i++) { s += bays[(l * N * N + j * N + i) * 4 + ch] / 255; n++; } return s / n * BAY.W * BAY.H * (to - from); };   // m2
-  for (let l = 0; l < BAY.COUNT; l++) for (let k = 0; k < N; k++) for (const [i, j] of [[0, k], [N - 1, k], [k, N - 1]]) { const o = (l * N * N + j * N + i) * 4; assert.equal(bays[o + 3], 0, `bay ${l} runs over its edge`); assert.ok(Math.abs(bays[o] - 127.5) < (l === BAY.SHOP || l === BAY.CAFE ? 30 : 2), 'nor its shade'); }
+  for (let l = 0; l < BAY.COUNT; l++) for (let k = 0; k < N; k++) for (const [i, j] of [[0, k], [N - 1, k], [k, N - 1]]) { const o = (l * N * N + j * N + i) * 4; assert.equal(bays[o + 3], 0, `bay ${l} runs over its edge`); assert.ok(Math.abs(bays[o] - 127.5) < (l === BAY.SHOP || l === BAY.ENTRY ? 30 : 2), 'nor its shade'); }
   const glass = (l) => share(l, 1); for (const l of [BAY.SHUTTERS, BAY.CASEMENT, BAY.FRENCH, BAY.PAIR, BAY.PICTURE, BAY.SASH]) assert.ok(glass(l) > 0.6 && glass(l) < 3.4, `window ${l}: ${glass(l).toFixed(2)} m2`);
-  assert.ok(glass(BAY.PICTURE) > 1.7 * glass(BAY.SASH) && glass(BAY.SMALL) < 0.5 && glass(BAY.BARN) < 0.1 && glass(BAY.SHOP) > 3);
+  assert.ok(glass(BAY.PICTURE) > 1.7 * glass(BAY.SASH) && glass(BAY.SMALL) < 0.5 && glass(BAY.BARN) < 0.1 && glass(BAY.SHOP) > 3 && glass(BAY.ENTRY) > 2.5 && glass(BAY.ENTRY) < glass(BAY.SHOP));
   assert.ok(share(BAY.SHUTTERS, 2) > 1 && share(BAY.DOOR, 2) > 1.4 && share(BAY.BARN, 2) > 4 && share(BAY.CASEMENT, 2) < 0.05, 'shutters and doors in the second colour');
   assert.ok(share(BAY.DOOR, 3, 0, 0.1) > 0.2 && share(BAY.CASEMENT, 3, 0, 0.2) < 0.01, 'a door starts at the floor, a window does not');
 });
 
 test('painted in pieces in the worker: the same picture, and a pause at every layer', () => {
-  let n = 0, r; for (const it = coatSteps(32); !(r = it.next()).done;) n++; assert.equal(n, COAT.COUNT); assert.deepEqual(r.value, paintCoats(32)); n = 0; for (const it = baySteps(32); !(r = it.next()).done;) n++; assert.equal(n, BAY.COUNT);
+  let n = 0, r; for (const it = coatSteps(32); !(r = it.next()).done;) n++; assert.equal(n, COAT.COUNT); assert.deepEqual(r.value, paintCoats(32)); n = 0; for (const it = baySteps(32); !(r = it.next()).done;) n++; assert.equal(n, BAY.COUNT + WARE.COUNT);
 });
 
 test('each park builds the way its country does', () => {

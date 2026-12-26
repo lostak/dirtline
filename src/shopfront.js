@@ -6,6 +6,7 @@ import { windowLight } from './scene.js';
 import { BOARD_HALO } from './softlight.js';
 import { lot } from './house-style.js';
 import { windOf } from './trades.js';
+import { shopLift } from './shops.js';
 
 export const BOARD = {
   PX: [512, 64],
@@ -25,10 +26,12 @@ export const LOOKS = {
 const pick = (a, r) => a[Math.min(a.length - 1, Math.floor(r * r * a.length))];
 export const lookOf = (t) => pick(LOOKS[t.kind] || LOOKS.shop, lot(t.id, 3));
 
+// how far a shop is lifted to its street (the house is built)
+export const liftOf = (b, t, r = windOf(b)) => shopLift(t, r, b.low, b.base, b.top, b.style.floor);
 // the lowest storey with a balcony over the door, or 0: half the shops have none right over their windows (src/house-dress.js builds them)
 export function firstDeck(b) {
   const S = b.style, r = windOf(b), i = b.wall; if (!S.balcony || b.roof === 'pyramid' || !b.front) return 0; const [A, B] = b.front; if (Math.hypot(B[0] - A[0], B[1] - A[1]) <= 4.5) return 0;
-  const k = b.trades && lot(b.id, 31) < 0.55 && b.trades.some((t) => t.i === i && t.kind !== 'inn') ? 2 : 1; return k < S.storeys && b.base + k * S.floor + 1.8 <= b.top + (b.wings ? 1 : 0) ? k : 0;
+  let k = b.trades && lot(b.id, 31) < 0.55 && b.trades.some((t) => t.i === i && t.kind !== 'inn') ? 2 : 1, up = b.trades && b.low ? Math.max(0, ...b.trades.map((t) => (t.i === i ? liftOf(b, t, r) : 0))) : 0; if (up) k = Math.max(2, Math.ceil(1 + (up + 0.45) / S.floor)); return k < S.storeys && b.base + k * S.floor + 1.8 <= b.top + (b.wings ? 1 : 0) ? k : 0;
 }
 // a balcony hangs right over the ground floor of wall i: how far it reaches out (m), or 0
 export const balconyOver = (b, i, deep = 1.25) => (i === b.wall && firstDeck(b) === 1 ? Math.min(deep, Math.max(0.9, b.style.eave + 0.25)) : 0);
@@ -39,9 +42,11 @@ const eaveOver = (b, x, z, nx, nz) => { let far = b.style.eave; for (const { c, 
 // where the board of trade t on the built house b hangs: its middle, the way it looks, its size. On a balcony's rail, or between the
 // shop's windows and those upstairs, or, on a low house, along the edge of its roof; over your head where the ground comes up the wall
 export function boardSpot(b, t) {
-  const r = windOf(b), A = r[t.i], B = r[(t.i + 1) % r.length], L = Math.hypot(B[0] - A[0], B[1] - A[1]), u = [(B[0] - A[0]) / L, (B[1] - A[1]) / L], out = [-u[1], u[0]], h = BOARD.HIGH[t.kind], D = balconyOver(b, t.i), S = b.style, g = b.low ? Math.max(b.low[t.i], b.low[(t.i + 1) % r.length]) : b.base;
+  const r = windOf(b), A = r[t.i], B = r[(t.i + 1) % r.length], L = Math.hypot(B[0] - A[0], B[1] - A[1]), u = [(B[0] - A[0]) / L, (B[1] - A[1]) / L], out = [-u[1], u[0]], h = BOARD.HIGH[t.kind], D = balconyOver(b, t.i), S = b.style, on = (q) => b.low[t.i] + (b.low[(t.i + 1) % r.length] - b.low[t.i]) * Math.max(0, Math.min(1, 0.5 + q / L)), g = b.low ? Math.max(on(t.s - t.w / 2), on(t.s + t.w / 2)) : b.base, up0 = liftOf(b, t, r);
   const s = L / 2 + t.s, up = !D && b.wings ? gableOver(b, A[0] + u[0] * s, A[1] + u[1] * s, ...out, t.w) : -1, most = b.roof === 'flat' ? b.top + 0.65 - h / 2 : b.top - h / 2 + Math.max(up, -S.eave * S.pitch);
-  let y = Math.max(D ? b.base + S.floor + 0.5 : b.base + S.floor * Math.max(1, Math.ceil((g + BOARD.HEAD + h / 2 - b.base) / S.floor - 0.4)) + 0.02, g + BOARD.HEAD + h / 2), over = D; if (y > most && !D) { if (b.roof === 'flat') y = most; else { over = eaveOver(b, A[0] + u[0] * s, A[1] + u[1] * s, ...out); y = b.top - S.eave * S.pitch + h / 2 - 0.06; } }
+  // (on the rail of the lowest balcony that clears the ground, not across the windows between two of them)
+  let k = 1; if (D) while (b.base + k * S.floor + 0.5 < g + BOARD.HEAD + h / 2 - 0.25 && k + 1 < Math.min(S.storeys, 6) && b.base + (k + 1) * S.floor + 1.8 <= b.top + (b.wings ? 1 : 0)) k++;
+  let y = D && k > 1 ? b.base + k * S.floor + 0.5 : Math.max(D ? b.base + S.floor + 0.5 : up0 ? b.base + up0 + S.floor + 0.02 : b.base + S.floor * Math.max(1, Math.ceil((g + BOARD.HEAD + h / 2 - b.base) / S.floor - 0.4)) + 0.02, g + BOARD.HEAD + h / 2), over = D; if (y > most && !D) { if (b.roof === 'flat') y = most; else { over = eaveOver(b, A[0] + u[0] * s, A[1] + u[1] * s, ...out); y = b.top - S.eave * S.pitch + h / 2 - 0.06; } }
   const o = (over ? over + 0.05 : 0) + BOARD.THICK / 2 + 0.01;
   return { x: A[0] + u[0] * s + out[0] * o, y, z: A[1] + u[1] * s + out[1] * o, nx: out[0], nz: out[1], ux: u[0], uz: u[1], w: t.w, h, rail: over > 0, low: g };
 }

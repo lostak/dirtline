@@ -26,6 +26,7 @@ import { SLAB, SLAB_U, SLAB_HUE, SLAB_PARS, SLAB_MAP, SLAB_TRAIL, setSlabs, slab
 import { AFTER_PARS, SKY_THERE_GLSL, skyLevel } from './skyline.js';
 import { MOSS_U } from './weathering.js';
 import { Water, WATER, waterFromTile, tilesAround as waterTiles, SEA_GLSL, SEA_LOOK } from './water.js';
+import { Fronts } from './shops.js';
 import { Buildings, buildingsFromTile, growFacades, untangle, doorOf } from './buildings.js';
 import { placeAt } from './house-style.js';
 import { Street } from './street.js';
@@ -1464,9 +1465,11 @@ export class World {
   setTables() {
     const at = (b, t) => { const r = windOf(b), A = r[t.i], B = r[(t.i + 1) % r.length], L = Math.hypot(B[0] - A[0], B[1] - A[1]), ux = (B[0] - A[0]) / L, uz = (B[1] - A[1]) / L, s = L / 2 + t.s; return { x: A[0] + ux * s, z: A[1] + uz * s, nx: -uz, nz: ux, ux, uz }; };
     const free = (x, z, r) => { const n = this.index.nearest(x, z, r + 5, (t) => t.kind !== 'run'); if (n && n.dist < n.trail.width / 2 + r + 0.8 || Math.hypot(x, z) < 9 || this.nearLift(x, z, r + 1) || this.liftFoot(x, z)) return false; for (const [a, b] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]]) if (this.roads.mapped(x + a, z + b, 0.3) || this.water.wet(x + a, z + b) || this.water.creeks.near(x + a, z + b, 0.3) || this.buildings.inside(x + a, z + b)) return false; return true; };
-    const squares = planTerraces(this.buildings.list, at, free); this.tables = new Map(squares.map((c) => [c.id, c.spots])); this.bases.terraces(squares);
+    const squares = planTerraces(this.buildings.list, at, free); this.tables = new Map(squares.map((c) => [c.id, c.spots])); this.bases.terraces(squares); (this.fronts ||= new Fronts()).set(this.buildings.list, at);
   }
-  tableNear(x, z, d = 2.6) {
+  // (d left out: may a tree not stand here, for a table or a shop's window?)
+  tableNear(x, z, d) {
+    if (d === undefined) { if (this.fronts && this.fronts.near(x, z)) return true; d = 2.6; }
     if (!this.tables || !this.tables.size) return false; const C = TERRACE.CELL, i0 = Math.floor((x - d) / C), i1 = Math.floor((x + d) / C), j0 = Math.floor((z - d) / C), j1 = Math.floor((z + d) / C);
     for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const l = this.tables.get(`terrace/${i},${j}`); if (l) for (const o of l) if ((o.x - x) ** 2 + (o.z - z) ** 2 < d * d) return true; } return false;
   }
