@@ -1,7 +1,7 @@
 // The colour of the dirt you ride on: trails, jumps and the dust they throw up take after the bare ground the satellite
 // photo shows round here (red in Moab and Sedona, pale on alpine gravel, brown loam in a forest) instead of one brown
 // everywhere. One colour for the surroundings, eased as you travel, so no trail changes colour along a seam.
-import { coverOf } from './groundcover.js';
+import { coverOf, paleOf } from './groundcover.js';
 import { photoAlbedo, srgbToLinear, linearToSrgb } from './phototrue.js';
 
 const LUM = ([r, g, b]) => 0.3 * r + 0.59 * g + 0.11 * b, clamp = (v) => Math.min(1, Math.max(0, v)), smooth = ([a, b], v) => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -21,6 +21,18 @@ export const SOIL = {
   ROCK: { RED: [1.3, 1.46], K: 0.62, HUE: [2.0, 0.63, 0.28], STONE: 0.85, PLAIN: [168, 118, 88] },
   K: 0.9, HUE: 0.75,               // how far lightness and hue go to the local ones at most
 };
+// And stretch by stretch: a trail over a gravelled ski run is as pale as the gravel, not a brown strip laid across it, and one over a
+// dark bank is darker. SIDE: m beside its edge where the ground is looked at. SOIL, STONE: how light it is ridden, against that ground.
+// BARE: how much of the photo there has to be bare ground, from .. fully; K, HUE: how far its lightness and its hue go to it;
+// PALE: a spot this light is gravel with some grass in it, though green has the upper hand in its colour; LIGHT: no lighter than this; LEAST, MOST: against the dirt round about; OVER: m it takes to change; WOODS: under trees the photo shows none of it
+export const PATCH = { SIDE: 1.6, SOIL: 0.66, STONE: 0.8, BARE: [0.35, 0.85], K: 0.9, HUE: 0.7, PALE: [0.28, 0.46], LIGHT: 0.27, LEAST: 0.75, MOST: 2.4, OVER: 9, WOODS: [0.2, 0.6] };
+// what the dirt is multiplied by on ground the photo has in this colour (sRGB bytes). k: the tint of the dirt round about (dirtTint), woods: 0 .. 1,
+// red: 0 .. 1 (redRock: there the photo is washed out, and the rock's own red is known)
+export function patchTint(c, k, woods = 0, red = 0) {
+  const l = [c[0], c[1], c[2]].map((v) => srgbToLinear(v / 255)), t = coverOf(...l), gravel = t.veg * 0.75 * smooth(PATCH.PALE, LUM(l)), veg = t.veg - gravel, stone = t.stone + gravel, soil = t.soil, bare = stone + soil, w = l[0] >= l[2] * 0.9 ? smooth(PATCH.BARE, bare) * (1 - smooth(PATCH.WOODS, woods)) * (1 - red) : 0; if (!(w > 0.01)) return [1, 1, 1];
+  const own = photoAlbedo(l), L = LUM(own), dirt = SOIL.REF.map((v, i) => v * k[i]), D = LUM(dirt), to = Math.min(PATCH.LIGHT, L * paleOf(LUM(l)) * (PATCH.SOIL * soil + PATCH.STONE * stone) / bare);
+  const q = Math.min(PATCH.MOST, Math.max(PATCH.LEAST, 1 + (to / D - 1) * PATCH.K * w)); return dirt.map((v, i) => q * (1 + (own[i] / L / (v / D) - 1) * PATCH.HUE * w));
+}
 export const EASE = 4;             // s
 // shared by the materials (a typed array: src/phototrue.js notes on uniforms): what the brown is multiplied by
 export const SOIL_U = { value: new Float32Array([1, 1, 1]) };

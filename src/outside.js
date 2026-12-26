@@ -54,9 +54,9 @@ export function atWall(b, door, region, ground) {
   return out;
 }
 const pick = (id, k, L) => L[Math.floor(lot(id, k) * L.length)];
-// one of them into M, as src/buildings.js piece takes it, standing on y; snow: nobody hangs out the washing then, and the parasol is indoors
-export function buildThing(o, y, S, M, piece, snow = false) {
-  const [ux, uz] = o.u, P = (a, h, w) => [o.x + ux * a - uz * w, y + h, o.z + uz * a + ux * w], C = (colour, coat = COAT.PLASTER) => ({ colour, coat }), D = -KEEP.DEEP;
+// what the things people own are put together of: flat pieces, boxes and poles of something that stands at o (x, z, u: which way it is turned; tilt: rise over run along u) on y. [along, up, across]
+export function kitOf(o, y, S, M, piece) {
+  const [ux, uz] = o.u, P = (a, h, w) => [o.x + ux * a - uz * w, y + h + (o.tilt || 0) * a, o.z + uz * a + ux * w], C = (colour, coat = COAT.PLASTER) => ({ colour, coat }), D = -KEEP.DEEP;
   // a flat piece with four corners, seen from the side `way` points to [along, up, across]; both: from the other too
   const face = (way, Q, look, s = 1, t = 1, both = false) => {
     const [A, B, , E] = Q, e = [0, 1, 2].map((i) => B[i] - A[i]), f = [0, 1, 2].map((i) => E[i] - A[i]), W = [ux * way[0] - uz * way[2], way[1], uz * way[0] + ux * way[2]], d = (e[1] * f[2] - e[2] * f[1]) * W[0] + (e[2] * f[0] - e[0] * f[2]) * W[1] + (e[0] * f[1] - e[1] * f[0]) * W[2];
@@ -71,6 +71,11 @@ export function buildThing(o, y, S, M, piece, snow = false) {
   const pole = (p, q, r, look) => { const flat = Math.abs(p[1] - q[1]) < 0.01, long = flat && Math.abs(p[0] - q[0]) > Math.abs(p[2] - q[2]), X = flat ? (long ? [[0, r, 0], [0, 0, r]] : [[0, r, 0], [r, 0, 0]]) : [[r, 0, 0], [0, 0, r]], at = (c, i, j) => P(...c.map((v, k) => v + X[0][k] * i + X[1][k] * j)), L = Math.hypot(...p.map((v, k) => q[k] - v)); for (const k of [1, -1]) { face(X[0].map((v) => v * k), [at(p, k, -1), at(p, k, 1), at(q, k, 1), at(q, k, -1)], look, 2 * r, L); face(X[1].map((v) => v * k), [at(p, -1, k), at(p, 1, k), at(q, 1, k), at(q, -1, k)], look, 2 * r, L); } };
   const round = (n, r, h, turn = 0) => Array.from({ length: n }, (_, i) => { const a = (i + turn) / n * Math.PI * 2; return [Math.cos(a) * r, h, Math.sin(a) * r]; });
   const wood = C(pick(o.id, 1, ['#8a6d4d', '#7a624a', '#94795a', '#6d5a48']), COAT.BOARDS), steel = C('#8f9599');
+  return { P, C, D, face, box, pole, round, wood, steel };
+}
+// one of them into M, as src/buildings.js piece takes it, standing on y; snow: nobody hangs out the washing then, and the parasol is indoors
+export function buildThing(o, y, S, M, piece, snow = false) {
+  const { P, C, D, face, box, pole, round, wood, steel } = kitOf(o, y, S, M, piece);
   if (o.kind === 'trampoline') {
     const pad = C(pick(o.id, 2, ['#2f5f9e', '#3f7d46', '#2f5f9e', '#a8413a'])), n = 10, h = 0.88, A = round(n, 1.55, h), B = round(n, 1.27, h + 0.02);
     for (let i = 0; i < n; i++) {

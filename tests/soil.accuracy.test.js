@@ -4,9 +4,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import * as THREE from '../vendor/three.module.min.js';
-import { SOIL, SOIL_U, EASE, soilSum, dirtTint, redRock, redStone, easeSoil } from '../src/soil.js';
+import { SOIL, SOIL_U, EASE, PATCH, soilSum, dirtTint, patchTint, redRock, redStone, easeSoil } from '../src/soil.js';
 import { srgbToLinear } from '../src/phototrue.js';
-import { groundMaterial, trailMaterial, jumpMaterial, sinkAt, SINK, TRAIL_GRAIN, TRAIL_EDGE, TURF_U } from '../src/world.js';
+import { World, groundMaterial, trailMaterial, jumpMaterial, sinkAt, SINK, TRAIL_GRAIN, TRAIL_EDGE, TURF_U } from '../src/world.js';
 import { paintSward, SWARD } from '../src/sward-paint.js';
 import { COVER_MAP, MEADOW, earthHue } from '../src/groundcover.js';
 
@@ -113,4 +113,26 @@ test('red rock country: only where the earth in the photos is truly red and the 
   assert.ok(lum(d) >= SOIL.LUM[0] && lum(d) <= SOIL.DRY.LIGHT);
   assert.deepEqual(earthHue(0), MEADOW.SOIL.HUE); for (const r of [0, 0.5, 1]) { const h = earthHue(r); assert.ok(Math.abs(lum(h) - 1) < 0.04, `hue ${r} keeps the brightness: ${lum(h)}`); } assert.ok(earthHue(1)[0] / earthHue(1)[1] > 2.5);
   const lin = (c) => c.map((v) => srgbToLinear(v / 255)), s = [128, 99, 71], r = redStone(s, 1); assert.ok(Math.abs(lum(lin(r)) - lum(lin(s))) < 0.004 && lin(r)[0] / lin(r)[1] > 2); assert.equal(redStone(s, 0), s); assert.equal(redStone(null, 0.2), null); { const p = redStone(null, 1); assert.ok(lin(p)[0] / lin(p)[1] > 2, "a stone in Sedona is red before the photo is in"); }
+});
+
+// stretch by stretch: src/soil.js patchTint, World.tintWay and tintJumps
+const GRAVEL = [186, 184, 176], TURF = [88, 112, 58], K1 = [1, 1, 1];
+test('a trail over pale gravel is pale and greyer, over turf, in the woods and on red rock it stays as it is', () => {
+  const g = patchTint(GRAVEL, K1), d = dirt(g); assert.ok(lum(d) > lum(SOIL.REF) * 1.7 && lum(d) <= PATCH.LIGHT + 1e-9, `${lum(d)}`); assert.ok(d[0] / d[2] < SOIL.REF[0] / SOIL.REF[2] * 0.75, 'greyer'); assert.ok(d[0] > d[1] && d[1] > d[2], 'still earth');
+  for (const c of [TURF, [30, 40, 28], WATER]) assert.deepEqual(patchTint(c, K1), [1, 1, 1], `${c}`); assert.deepEqual(patchTint(GRAVEL, K1, 1), [1, 1, 1]); assert.deepEqual(patchTint(GRAVEL, K1, 0, 1), [1, 1, 1]);
+  const some = patchTint([188, 192, 172], K1), dark = patchTint([92, 72, 50], [2.2, 2.2, 2.2]); assert.ok(lum(dirt(some)) > lum(SOIL.REF) * 1.3, 'gravel with a little grass in it is still gravel'); assert.ok(lum(dirt(dark)) < lum(SOIL.REF) && dark[0] >= PATCH.LEAST * 0.8, 'a dark bank in pale country is darker');
+  // told against the dirt round about: where all of it is pale already there is little to add
+  const pale = [2.8, 2.9, 3.2], there = lum(dirt(patchTint(GRAVEL, pale)).map((v, i) => v * pale[i])); assert.ok(lum(patchTint(GRAVEL, pale)) < lum(g) * 0.6 && there <= PATCH.LIGHT * 1.02, `${there}`);
+});
+test('along a trail it comes over metres, the same right across, and laying it twice changes nothing', () => {
+  const w = Object.create(World.prototype), n = 5, m = 60, P = [], T = [], C = [], W = []; w.canopyAt = () => 0; w.coverAt = (x, z) => (z > 100 ? GRAVEL : TURF); w.soilWant = { k: K1, red: 0 };
+  for (let q = 0; q < m; q++) for (const s of [-1.5, -1, 0, 1, 1.5]) { P.push(s, 0, q * 4); T.push(s, q * 4, 1); C.push(0.1, 0.06, 0.03, 0.9); W.push(0, 0.5); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('trl', new THREE.Float32BufferAttribute(T, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 4)); g.setAttribute('way', new THREE.Float32BufferAttribute(W, 2)); g.userData.across = n;
+  w.layWay(g); const A = g.attributes.color.array, red = (q, k = 0) => A[(q * n + k) * 4], was = A.slice(); assert.ok(Math.abs(red(0) - 0.1) < 1e-4 && red(m - 1) > 0.15); for (let q = 1; q < m; q++) { assert.ok(red(q) >= red(q - 1) - 1e-6 && red(q) - red(q - 1) < 0.04, `row ${q}`); for (let k = 1; k < n; k++) assert.equal(red(q, k), red(q)); } for (let i = 3; i < A.length; i += 4) assert.ok(Math.abs(A[i] - 0.9) < 1e-6, 'as solid as it was');
+  w.layWay(g); A.forEach((v, i) => assert.ok(Math.abs(v - was[i]) < 1e-5));
+  // not known yet what the dirt round about is like: it waits its turn
+  w.soilWant = null; w.layWay(g); assert.ok(w.toTint.has(g)); w.toTint.clear();
+  // a jump on the gravel is pale too, one on the turf is not
+  w.soilWant = { k: K1, red: 0 }; const j = new THREE.BufferGeometry(), f = (z) => ({ x: 0, z, dx: 0, dz: 1, halfW: 1.4 }); j.setAttribute('color', new THREE.BufferAttribute(new Float32Array(16), 4)); j.setAttribute('ride', new THREE.BufferAttribute(new Float32Array(12), 3)); j.userData.turf = [[f(20), 2], [f(180), 2]]; w.growTurf(j); const a = j.attributes.color.array; assert.equal(a[3], 1); assert.ok(a[11] > 1.5 && a[11] === a[15]);
+  assert.match(jumpMaterial().customProgramCacheKey(), /jump20/);
 });
