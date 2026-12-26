@@ -43,14 +43,14 @@ export function growDetail(loader) {
   if (detailAsked) return; detailAsked = true;
   loader.request({ kind: 'detail', urgent: true }).then((r) => { if (r.ok) { const t = detailTexture(); t.image.data = r.px; t.needsUpdate = true; } else detailAsked = false; });
 }
-function plain(N, alpha, green, blue = 128) {
-  const px = new Uint8Array(N * N * 4).fill(128); for (let i = 0; i < px.length; i += 4) { px[i + 1] = green; px[i + 2] = blue; px[i + 3] = alpha; }
+function plain(N, alpha, green, blue = 128, red = 128) {
+  const px = new Uint8Array(N * N * 4).fill(red); for (let i = 0; i < px.length; i += 4) { px[i + 1] = green; px[i + 2] = blue; px[i + 3] = alpha; }
   const t = new THREE.DataTexture(px, N, N);
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter;
   t.generateMipmaps = true; t.anisotropy = 1; t.colorSpace = THREE.NoColorSpace; t.needsUpdate = true;
   return t;
 }
-export const detailTexture = () => (detail ||= plain(DETAIL_N, 255, 128, 0));
+export const detailTexture = () => (detail ||= plain(DETAIL_N, 255, 128, 39, 133));   // (what the painted one comes to: the ground keeps its colour when that arrives)
 export const floorTexture = () => (floor ||= plain(FLOOR.SIZE, 0, 128));
 export const ribsTexture = () => (ribs ||= plain(RIBSHEET.N, 255, 128));
 export const rockTexture = () => (rock ||= plain(ROCK.SIZE, 255, 0));

@@ -58,7 +58,7 @@ test('the shader does what the twins say, in the ground of every distance', () =
   const px = paintDetail(), N = DETAIL_N, hill = paintHill(N); let red = 0, lo = 255, hi = 0;
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const k = ((N - 1 - y) * N + x) * 4, i = y * N + x; assert.equal(px[k + 1], Math.round(hill.light[i] * 255)); assert.equal(px[k + 2], Math.round(hill.shrub[i] * 255)); red += px[k]; lo = Math.min(lo, px[k]); hi = Math.max(hi, px[k]); }
   assert.ok(Math.abs(red / N / N - 128) < 12 && lo < 60 && hi > 195, `${red / N / N}, ${lo} to ${hi}`);
-  const plain = detailTexture().image; assert.equal(plain.width, N); assert.deepEqual([...plain.data.slice(0, 4)], [128, 128, 0, 255]);
+  const plain = detailTexture().image; assert.equal(plain.width, N); const mean = (c) => { let t = 0; for (let k = c; k < px.length; k += 4) t += px[k]; return t / N / N; }; for (let c = 0; c < 4; c++) assert.ok(Math.abs(plain.data[c] - mean(c)) <= 1, `the stand-in is what the tile comes to: ${c}`);
   assert.ok(!/detailMap[^;]*\)\.(g|b)\b/.test(src.replace(/HILL_MAP/g, '')), 'nothing else reads the two channels');
 });
 
