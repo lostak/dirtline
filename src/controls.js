@@ -58,7 +58,7 @@ export const KEY_ROWS = [
   ['G', 'Put a hand up: side by side with a friend who does the same, that is a high five'],
   ['X', 'Mark the jump ahead (or where you stand) for the riders with you · on the trail map: hold a spot'],
   ['1 – 6', 'Quick chat to riders nearby: Follow me · Wait up · Race you down? · Nice line! · Lift? · Watch this'],
-  ['V', 'Replay the last 30 s (or your run, from its result) · in a replay: [Space] pause, [← →] skip, [C] camera, [F] photo'],
+  ['V', 'Replay the last 30 s (or your run, from its result) · in a replay: [Space] pause, [← →] skip, [C] camera, [F] photo. Friends who rode near you are in it: pick a name to follow that rider'],
 ];
 export const TOUCH_ROWS = [
   ['Pad up', 'Pedal, all the way up to sprint · in the air: nose down'],
@@ -74,7 +74,7 @@ export const TOUCH_ROWS = [
   ['Buttons at the top', 'Trails and lifts (start a run again from there) · rider progress · riders · camera · replay and photo · share · settings · back to the map. While you ride they fold behind the three dots'],
   ['Speech bubble', 'There while friends are near: quick chat, a hand up for a high five, or mark the jump ahead'],
   ['Microphone', 'Mute or unmute (private crews, once voice is on)'],
-  ['In a replay', 'Drag to look around, pinch to zoom, slide the bar to skip'],
+  ['In a replay', 'Drag to look around, pinch to zoom, slide the bar to skip. Friends who rode near you are in it: tap a name to follow that rider'],
 ];
 // a controller: always listed at a keyboard, on a phone once one is connected to it
 export const PAD_ROW = ['Controller', 'Left stick steer (in the air: spin, nose up/down) · [RT] pedal · [LT] or [B] brake · [A] hop · [X] whip · [RB] sprint · [LB] tuck · [Y] camera · [View] replay'];

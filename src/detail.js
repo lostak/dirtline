@@ -5,7 +5,7 @@
 // instanced only near the rider (src/world.js), and their roughness is what world.surface() reports
 // as s.rough for the bike's trail chatter. Pure (no three.js).
 import { hashStr, rng } from './geo.js';
-import { pointAt } from './trails.js';
+import { walker } from './trails.js';
 
 const num = (v) => { const m = /^\s*(\d)/.exec(v || ''); return m ? Number(m[1]) : null; };
 
@@ -58,10 +58,13 @@ export function planTrail(t, avoid = () => false) {
   const rootBias = /^roots?$/.test(surf) ? 0.85 : /^(rock|stone|bare_rock)$/.test(surf) ? 0.1 : 0.45;
   let nextRoot = 0;
   const secN = walkNoise(seed), rootN = walkNoise(seed + 5);
+  const at = walker(t.pts); let cell = NaN;
   for (let s = 2; s < t.len - 2; s += 0.5) {
+    // the noise runs from one lattice value to the next: where both are under the threshold there is nothing for 28 m
+    const u = s / 28 + seed, i = Math.floor(u); if (i !== cell) { cell = i; if (h1(i, seed) < thr && h1(i + 1, seed) < thr) { const on = 2 + 0.5 * Math.floor(((i + 1 - seed) * 28 - 2) / 0.5 - 1); if (on > s) s = on; } }
     const sec = secN(s / 28 + seed);
     if (sec < thr) continue;
-    const p = pointAt(t.pts, s), nx = -p.dz, nz = p.dx;
+    const p = at(s), nx = -p.dz, nz = p.dx;
     const rooty = rootN(s / 60 + seed * 3) < rootBias;
     const strength = Math.min(1, (sec - thr) / (1 - thr + 1e-6) * 1.6);   // denser toward a section's heart
     if (rooty) {

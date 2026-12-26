@@ -53,6 +53,7 @@
 <link rel="modulepreload" href="src/mist.js">
 <link rel="modulepreload" href="src/groundcover.js">
 <link rel="modulepreload" href="src/hillside.js">
+<link rel="modulepreload" href="src/detail-paint.js">
 <link rel="modulepreload" href="src/clipmap.js">
 <link rel="modulepreload" href="src/clipland.js">
 <link rel="modulepreload" href="src/facade-plan.js">
@@ -218,6 +219,7 @@
 <link rel="modulepreload" href="src/dailyview.js">
 <link rel="modulepreload" href="src/swclient.js">
 <link rel="modulepreload" href="src/replay.js">
+<link rel="modulepreload" href="src/company.js">
 <link rel="modulepreload" href="src/fall.js">
 <link rel="modulepreload" href="src/main.js">
 <!-- the tile worker starts up beside the game's files, not after them: once those run, the page is too busy to help it (src/loader.js) -->
@@ -761,6 +763,7 @@ body.lifting.touch #prompt{bottom:calc(22px + var(--sab))}
 /* replay and photo mode: the view fills the screen, controls sit in the safe area */
 #replay{position:fixed;inset:0;pointer-events:none;z-index:7}
 #replay > *{pointer-events:auto}
+#rpTags{position:absolute;inset:0;overflow:hidden}#replay #rpTags{pointer-events:none}#replay.shooting #rpTags{display:none}
 #rpTop{position:absolute;top:calc(12px + var(--sat));left:calc(12px + var(--sal));right:calc(12px + var(--sar));display:flex;align-items:center;gap:12px;padding:8px 8px 8px 16px;max-width:760px;margin:0 auto}
 #rpTop .rpl{flex:1;min-width:0;display:grid}
 #rpTop .rpl small{font:700 10.5px Inter,sans-serif;letter-spacing:.1em;text-transform:uppercase;color:var(--acc2)}
@@ -770,7 +773,7 @@ body.lifting.touch #prompt{bottom:calc(22px + var(--sab))}
 #rpSpd small{font:700 11px Inter,sans-serif;color:var(--dim);letter-spacing:.08em}
 #rpHint{position:absolute;left:50%;top:calc(80px + var(--sat));transform:translateX(-50%);padding:6px 12px;font-size:12.5px;white-space:nowrap;pointer-events:none}
 #rpSaid{position:absolute;left:50%;top:calc(78px + var(--sat));transform:translateX(-50%);max-width:calc(100vw - 24px);text-align:center;pointer-events:none;font:700 24px/1.1 "Barlow Condensed","Arial Narrow",Inter,sans-serif;text-shadow:0 2px 10px rgba(0,0,0,.6),0 0 2px rgba(0,0,0,.6);opacity:0;transition:opacity .18s}#rpSaid.on{opacity:1}#rpSaid small{display:block;font:600 13px Inter,sans-serif;margin-top:3px}
-#rpMarks{overflow-x:auto;gap:6px;scrollbar-width:none;touch-action:pan-x}#rpMarks::-webkit-scrollbar{display:none}#rpMarks:empty{display:none}#rpMarks button{flex:none;min-height:38px;padding:4px 12px;border-radius:999px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.07);color:inherit;font:600 13px Inter,sans-serif;cursor:pointer;white-space:nowrap}#rpMarks button small{color:var(--dim);font-weight:500;margin-right:6px;font-variant-numeric:tabular-nums}#rpMarks button.best{border-color:var(--acc2)}#rpMarks button.on{background:var(--acc);color:#1a0d04;border-color:transparent}#rpMarks button.on small{color:inherit}
+#rpStrip{overflow-x:auto;gap:14px;scrollbar-width:none;touch-action:pan-x}#rpStrip::-webkit-scrollbar{display:none}#rpMarks,#rpWho{display:flex;gap:6px;flex:none}#rpMarks:empty,#rpWho:empty,#rpStrip:not(:has(button)){display:none}#rpStrip button{flex:none;min-height:38px;padding:4px 12px;border-radius:999px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.07);color:inherit;font:600 13px Inter,sans-serif;cursor:pointer;white-space:nowrap}#rpMarks button small{color:var(--dim);font-weight:500;margin-right:6px;font-variant-numeric:tabular-nums}#rpMarks button.best{border-color:var(--acc2)}#rpMarks button.on{background:var(--acc);color:#1a0d04;border-color:transparent}#rpMarks button.on small{color:inherit}#rpWho button{display:flex;align-items:center;gap:7px;padding:4px 12px 4px 9px;font-weight:700}#rpWho i{width:10px;height:10px;border-radius:50%;box-shadow:0 0 0 1.5px rgba(255,255,255,.5)}#rpWho button.on{background:var(--ink,#f2efe8);color:#0c1411;border-color:transparent}
 #rpBar{position:absolute;left:calc(12px + var(--sal));right:calc(12px + var(--sar));bottom:calc(12px + var(--sab));max-width:760px;margin:0 auto;padding:8px 12px;display:grid;gap:6px}
 .rprow{display:flex;align-items:center;gap:10px}
 .rpopts{flex-wrap:wrap;justify-content:space-between;gap:6px 10px}
@@ -791,6 +794,7 @@ body.lifting.touch #prompt{bottom:calc(22px + var(--sab))}
   #hudTL{max-width:calc(100vw - var(--sal) - var(--sar) - 404px)}
   #rpTop{padding:4px 6px 4px 14px}#rpTop .rpl b{font-size:19px}
   #rpBar{padding:6px 10px;gap:4px}#rpSeek{height:36px}
+  #rpSaid{left:calc(28px + var(--sal));transform:none;text-align:left}
 }
 @media (orientation:portrait) and (max-width:760px){#hudTL{max-width:calc(100vw - 74px)}#rpShot{order:1;margin-left:auto}#rpCam{order:2}}
 /* ---- The Locker (src/garage.js, Dirtline): full-bleed 3D room, HUD inside the safe area ---- */
@@ -974,11 +978,12 @@ body.portal { -webkit-user-select: none; user-select: none; }
 </div>
 
 <div id="replay" class="hide">
+  <div id="rpTags" aria-hidden="true"></div>
   <div id="rpTop" class="glass"><div class="rpl"><small id="rpKind">Replay</small><b id="rpLabel">Last 30 seconds</b></div><div id="rpSpd" class="num"><b id="rpSpeed">0</b><small id="rpUnit">KM/H</small></div><button class="icon-btn" id="rpClose" title="Back to riding (Esc)" aria-label="Close the replay">✕</button></div>
   <div id="rpHint" class="glass hide" data-say="replayLook"></div>
   <div id="rpSaid" aria-live="polite"></div>
   <div id="rpBar" class="glass">
-    <div class="rprow" id="rpMarks" aria-label="Your tricks"></div>
+    <div class="rprow" id="rpStrip"><div id="rpWho" role="group" aria-label="Whom to follow"></div><div id="rpMarks" aria-label="Tricks"></div></div>
     <div class="rprow"><button class="icon-btn" id="rpPlay" title="Play / pause (Space)" aria-label="Pause"><svg class="ip" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></svg><svg class="ipz" viewBox="0 0 24 24"><path d="M7 5h4v14H7zM13 5h4v14h-4z" fill="currentColor"/></svg></button><input type="range" id="rpSeek" min="0" max="1" step="0.001" value="0" aria-label="Replay position"><span id="rpTime" class="num">0:00.0 / 0:00.0</span></div>
     <div class="rprow rpopts"><div class="seg" id="rpRate" aria-label="Playback speed"><button data-v="0.25">¼×</button><button data-v="0.5">½×</button><button data-v="1" class="on">1×</button><button data-v="2">2×</button></div><div class="seg" id="rpCam" aria-label="Camera"><button data-v="auto" class="on">Auto</button><button data-v="chase">Chase</button><button data-v="side">Side</button><button data-v="trailside">Trail</button><button data-v="drone">Drone</button><button data-v="free">Free</button></div><button class="btn go sm" id="rpShot" title="Take a photo (F)"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Photo</button></div>
   </div>

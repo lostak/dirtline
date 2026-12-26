@@ -118,7 +118,7 @@ export class Together {
     if (k === 'say') this.theySign(d.id, SAID[d.i]);
     if (k === 'spot' && this.spots.put(d.id, d.name, { lat: d.lat, lon: d.lon, k: d.k }, performance.now())) { this.theySign(d.id, 'point'); this.h.toast(spotWords(d.name, d.k), 2600); if (this.h.ping) this.h.ping(); }
     // what a friend just landed: over their head or on their arrow (not a line for one you can't see: that would be all day)
-    if (k === 'trick') { this.bubble(d.id, `${d.text} +${d.points}`, true); this.trickLead(d, `${d.name} takes the trick lead`); if (this.h.isOpen('crew')) this.renderTricks(); }
+    if (k === 'trick') { if (this.h.landedBy) this.h.landedBy(d); this.bubble(d.id, `${d.text} +${d.points}`, true); this.trickLead(d, `${d.name} takes the trick lead`); if (this.h.isOpen('crew')) this.renderTricks(); }
     if (k === 'bike') this.bikeNews(d);
     if (k === 'say' && this.h.ping) this.h.ping();
     if (k === 'say' && !this.bubble(d.id, d.text, true)) this.h.toast(`${d.name}: ${d.text}`, 2600);   // (over their head or on their arrow, or else as a line)
@@ -148,8 +148,38 @@ export class Together {
     if (!rollTo(p, to, dt)) this.roll = null;
     p.y = world.height(p.x, p.z);
   }
+  // their bike and rider, built when they are first seen or have changed how they look
+  modelOf(r) {
+    let m = this.models.get(r.id); const look = `${r.frame}|${r.jersey}|${r.helmet}|${r.rims}|${r.you || ''}|${r.bike || ''}`; if (m && m.userData.look === look) return m;
+    if (m) { this.h.scene.remove(m); disposeRider(m); }
+    m = buildRider(this.h.look(r));
+    m.userData.look = look; m.userData.spin = { wheel: 0, legs: new Legs(), eye: new Pedalling(), fly: new Airborne(), sign: new Gesture(), style: new StyleView() };
+    this.h.scene.add(m); this.models.set(r.id, m); return m;
+  }
+  // In a replay (src/company.js) nobody is drawn where they are now but where they were then: past: [{ id, who, f }], put(model, f, id) poses one.
+  // They may have left since.
+  showPast(past, put) {
+    for (const m of this.models.values()) m.visible = false; const cam = this.h.camera, names = $('rpTags'); cam.updateMatrixWorld();
+    for (const r of past) {
+      const m = this.modelOf(r.who); m.visible = true; put(m, r.f, r.id); r.model = m; this.v.set(r.f.x, r.f.y + 2.3, r.f.z).project(cam);
+      let t = names.querySelector(`[data-id="${CSS.escape(r.id)}"]`); if (!t) { t = document.createElement('div'); t.className = 'rtag'; t.dataset.id = r.id; t.innerHTML = `<b>${esc(r.who.name)}</b>`; names.appendChild(t); }
+      t.style.display = r.me || this.v.z >= 1 || Math.abs(this.v.x) >= 1.1 || Math.abs(this.v.y) >= 1.1 ? 'none' : '';
+      t.style.transform = `translate(${(this.v.x * 0.5 + 0.5) * innerWidth}px, ${(-this.v.y * 0.5 + 0.5) * innerHeight}px) translate(-50%, -100%)`;
+    }
+    for (const t of names.children) if (!past.some((r) => r.id === t.dataset.id)) t.style.display = 'none';
+  }
+  // the replay is over: whoever is not here any more goes
+  endPast() {
+    const here = (id) => this.crew && this.crew.peers.has(id);
+    for (const [id, m] of this.models) { m.userData.fall = null; m.userData.posed = false; m.userData.fit = undefined; if (!here(id)) { this.h.scene.remove(m); disposeRider(m); this.models.delete(id); } }
+    $('rpTags').textContent = '';
+  }
+  tagOf(r) {
+    let tag = this.tags.get(r.id); if (!tag) { tag = document.createElement('div'); tag.className = 'rtag'; $('tags').appendChild(tag); this.tags.set(r.id, tag); }
+    if (tag.dataset.name !== r.name) { tag.dataset.name = r.name; tag.innerHTML = `<b>${esc(r.name)}<small></small></b><i></i>`; } return tag;
+  }
   // ---------- per frame ----------
-  update(dt, now) {
+  update(dt, now, drawn = true) {
     const ride = this.h.getRide(), bike = this.h.getBike(), crew = this.crew;
     if (!crew || !ride || !bike || document.hidden) return;   // hidden: you're parked as away (setAway)
     crew.heal();
@@ -161,7 +191,7 @@ export class Together {
       steer: bike.steer, susp: bike.susp, spin: bike.crashSpin, fwd: this.h.fwdLean ? this.h.fwdLean() : 0, skid: bike.skid, up: bike.up, style: packStyle(bike.sty) });
     // remote riders, nearest first
     const rs = crew.riders(now).map((r) => { const l = fr.toLocal(r.s.lat, r.s.lon); return { ...r, x: l.x, z: l.z, d: Math.hypot(l.x - bike.p.x, l.z - bike.p.z) }; }).sort((a, b) => a.d - b.d);
-    this.local = rs;
+    this.local = rs; if (!drawn) return;   // (a replay is open: showPast)
     const seen = new Set(), out = [], tagM = crew.crew ? DRAW_M : TAG_M, slow = now - (this.farT || 0) > 250; if (slow) this.farT = now;
     if (slow || rs.some((r) => !this.kits.shown.has(r.id))) this.kits.deal(this.h.settings.jersey, rs);
     for (const r of rs) r.jersey = this.kits.of(r);
@@ -169,15 +199,7 @@ export class Together {
     rs.forEach((r, i) => {
       if (r.d > DRAW_M || i >= MAX_SHOWN) return;
       seen.add(r.id);
-      let m = this.models.get(r.id);
-      const look = `${r.frame}|${r.jersey}|${r.helmet}|${r.rims}|${r.you || ''}|${r.bike || ''}`;
-      if (!m || m.userData.look !== look) {
-        if (m) { this.h.scene.remove(m); disposeRider(m); }
-        m = buildRider(this.h.look(r));
-        m.userData.look = look; m.userData.spin = { wheel: 0, legs: new Legs(), eye: new Pedalling(), fly: new Airborne(), sign: new Gesture(), style: new StyleView() };
-        this.h.scene.add(m); this.models.set(r.id, m);
-      }
-      const s = r.s, world = this.h.getWorld();
+      const m = this.modelOf(r), s = r.s, world = this.h.getWorld();
       m.visible = true;
       // their height came from their copy of the ground; sit the wheels on ours so nobody floats or sinks
       const gy = s.air || s.lift || !world ? NaN : world.height(r.x, r.z);
@@ -187,7 +209,7 @@ export class Together {
       if (o) { r.seat = seat; r.x = o.x; r.z = o.z; r.d = Math.hypot(r.x - bike.p.x, r.z - bike.p.z); s.y = o.y - HANG; s.yaw = Math.atan2(-o.dx, -o.dz); s.pitch = s.lean = 0; m.userData.fit = 0; }
       // a crash near enough to see: they fall over your own ground, from the pose they were last seen in (src/fall.js)
       const u = m.userData;
-      if (!s.crashed) { u.fall = null; u.ran = s.speed; } else if (!u.fall && u.posed && !u.wasCrash && world && r.d < FALL_M) { const v = Math.max(u.ran || 0, s.speed); u.fall = new Fall(jointsOf(m), { x: -Math.sin(s.yaw) * v, y: 0, z: -Math.cos(s.yaw) * v }, s.lean < 0 ? -1 : 1); }
+      if (!s.crashed) { u.fall = null; u.ran = s.speed; } else if (!u.fall && u.posed && !u.wasCrash && world && r.d < FALL_M) { const v = Math.max(u.ran || 0, s.speed); u.fall = new Fall(jointsOf(m), { x: -Math.sin(s.yaw) * v, y: 0, z: -Math.cos(s.yaw) * v }, s.lean < 0 ? -1 : 1); if (this.h.keepFall) this.h.keepFall(u.fall); }
       m.position.set(r.x, s.y + (s.lift || !world ? u.seat = 0 : world.sit(u, r.x, r.z, dt)), r.z);
       m.rotation.order = 'YXZ';
       // the same pose the local rider gets: crash tumble, steering, suspension, body fore/aft
@@ -196,17 +218,18 @@ export class Together {
       sp.wheel += (s.speed / 0.36) * dt;
       const pedal = sp.eye.see(dt, s.speed, s.pitch || 0, !s.air && !s.lift), crank = sp.legs.step(dt, { pedal, speed: s.speed, lean: s.lean || 0, grounded: !s.air, crashed: !!s.crashed }), fly = sp.fly.step(dt, !!s.air && !s.lift && !s.crashed, s.pitch || 0, s.lean || 0);
       sp.foot ||= new FootDown(); if (s.lift || !world) sp.foot = new FootDown(); else sp.foot.step(dt, { speed: s.speed, pedal, grounded: !s.air, crashed: !!s.crashed }, { x: r.x, y: m.position.y, z: r.z, yaw: s.yaw }, (x, z) => world.top(x, z));
-      poseRider(m, { foot: sp.foot, wheel: sp.wheel, crank, crouch: s.crouch, steer: s.steer, susp: s.susp, crashed: s.crashed, spin: s.spin, fwdLean: s.fwd, wind: s.speed, lean: s.crashed ? 0 : s.lean || 0, look: s.air || s.crashed ? 0 : lookIn(s.speed, s.lean || 0), air: fly.k, airRef: fly.ref, airRoll: fly.roll, up: s.air ? 0 : s.up, sign: sp.sign.step(dt, s.crashed || s.air || s.up > 0.1).pose, style: sp.style.step(dt, s.crashed ? 0 : s.style) });
+      const look = s.air || s.crashed ? 0 : lookIn(s.speed, s.lean || 0), sty = sp.style.step(dt, s.crashed ? 0 : s.style), up = s.air ? 0 : s.up, lean = s.crashed ? 0 : s.lean || 0;
+      poseRider(m, { foot: sp.foot, wheel: sp.wheel, crank, crouch: s.crouch, steer: s.steer, susp: s.susp, crashed: s.crashed, spin: s.spin, fwdLean: s.fwd, wind: s.speed, lean, look, air: fly.k, airRef: fly.ref, airRoll: fly.roll, up, sign: sp.sign.step(dt, s.crashed || s.air || s.up > 0.1).pose, style: sty });
       if (u.fall) { u.fall.step(world, dt); poseFallen(m, u.fall.p, u.fall.o, u.fall.t, sp.wheel); if (this.h.thuds) this.h.thuds(u.fall, Math.max(0, 1 - r.d / 60)); }
       u.posed = true; if (!s.lift && !s.crashed) getDirty(u.grime.value, s.air ? 0 : s.speed * dt, {}, WET[0], WET[3]);
       if (WET[3] > 0 || u.grime.value[3] > 0) { if (s.crashed && !u.fellSnow) fallDirty(u.grime.value, WET[0], WET[3]); u.fellSnow = !!s.crashed; getSnowy(u.grime.value, dt, { speed: s.speed }, WET[3], WET[1]); }
       if (o) hang(m.userData, seat.P.kind, seat.seat);
+      // as a frame of a recording (src/replay.js), for your replays
+      r.f = s.lift || s.away ? null : { x: r.x, y: s.y, z: r.z, yaw: s.yaw, pitch: s.pitch, lean, steer: s.steer, susp: s.susp, crouch: s.crouch, wheel: sp.wheel, crank, crash: s.crashed ? 1 : 0, spin: s.spin, speed: s.speed, fwd: s.fwd, sf: s.susp, sr: s.susp, da: s.steer * 0.35, stance: 0.4, look, stand: 0, air: fly.k, ref: fly.ref, roll: fly.roll, fall: u.fall ? u.fall.id : 0, ft: u.fall ? u.fall.t : 0, up, bars: sty.bars, tail: sty.tail, sup: sty.sup, noh: sty.noh };
       if (this.h.breath && !s.crashed && r.d < BREATH.FAR) this.h.breath(m, s.yaw, s.speed, dt);
       this.dirt(m, r, s, dt);
       // name tag
-      let tag = this.tags.get(r.id);
-      if (!tag) { tag = document.createElement('div'); tag.className = 'rtag'; $('tags').appendChild(tag); this.tags.set(r.id, tag); }
-      if (tag.dataset.name !== r.name) { tag.dataset.name = r.name; tag.innerHTML = `<b>${esc(r.name)}<small></small></b><i></i>`; }
+      const tag = this.tagOf(r);
       if (slow) { const sm = tag.querySelector('small'), far = r.d > FIND.NEAR ? this.h.fmtNear(r.d) : ''; if (sm.textContent !== far) sm.textContent = far; }
       tag.classList.toggle('away', !!s.away); tag.classList.toggle('talk', this.voice.of(r.id) === 'talking'); tag.classList.toggle('fox', r.id === fox); tag.classList.toggle('train', !!this.h.inTrain && this.h.inTrain(r.id));
       this.v.set(r.x, s.y + 1, r.z).applyMatrix4(cam.matrixWorldInverse);

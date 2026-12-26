@@ -30,7 +30,7 @@ test('every rider has their own wind: yours at speed does not blow a friend who 
   poseRider(a, { wheel: 30 }); assert.equal(a.userData.cloth.value[1], 0, 'no speed given: still');
   // you, friends and replays all say how fast
   const src = (f) => fs.readFileSync(new URL('../src/' + f, import.meta.url), 'utf8');
-  assert.equal(src('main.js').match(/poseRider\(rider,[^\n]*wind: (bike|f)\.speed/g).length, 2); assert.ok(/poseRider\(m,[^\n]*wind: s\.speed/.test(src('together.js')));
+  assert.ok(/poseRider\(rider,[^\n]*wind: bike\.speed/.test(src('main.js')) && /poseRider\(model,[^\n]*wind: f\.speed/.test(src('main.js'))); assert.ok(/poseRider\(m,[^\n]*wind: s\.speed/.test(src('together.js')));
 });
 
 test('the cloth is on the jersey and trousers only, in the shader, and moves a few millimetres at most', () => {

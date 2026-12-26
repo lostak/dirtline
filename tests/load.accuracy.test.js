@@ -110,6 +110,12 @@ test('walkNoise: bit-identical to vnoise along a walk (and after jumps)', () => 
   }
 });
 
+const boxOf = (S) => { let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const p of S) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z); } return [x0, x1, z0, z1]; };
+test('a trail\'s samples are made when they are first asked for, and only then: half of a park is never walked before one rides', () => {
+  const e = JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/whistler.json.gz', import.meta.url)))).elements, area = parseArea(e, makeFrame(50.1, -122.95)); for (const s of areaSteps(area)) s();
+  const made = (t) => 'value' in Object.getOwnPropertyDescriptor(t, 'samples'); let km = 0, all = 0; for (const t of area.trails) { all += t.len; if (made(t)) km += t.len; } assert.ok(km < all * 0.6, `${km / 1000} of ${all / 1000} km`);
+  const t = area.trails.find((x) => !made(x) && x.len > 100), S = t.samples; assert.ok(made(t) && S === t.samples && S.length > 50); assert.equal(S[0].s, 0); assert.ok(Math.abs(S[S.length - 1].s - t.len) < 1.5); t.samples = null; assert.equal(t.samples, null);
+});
 test('planning two real parks gives the same berms, jumps, rocks, roots, samples and tread as before', () => {
   // fingerprints of the plan made by the code before the speed-up (Dec 19), numbers rounded to 1e-6. The parks are frozen
   // copies from that day: data/spots is re-baked weekly, and new map data is not a planning change
@@ -129,8 +135,10 @@ test('planning two real parks gives the same berms, jumps, rocks, roots, samples
     for (const s of areaSteps(area)) s();
     const P = area.prepared;
     const out = { feat: P.featureList.map(({ wood, ...f }) => flat(f))   /* (which are planked: tests/woodjump.accuracy.test.js) */, detail: P.detail.items.map(flat), samples: area.trails.map((t) => (t.samples || []).map((p) => [r6(p.x), r6(p.z), r6(p.s)])),
-      boxes: area.trails.map((t) => (t.box || []).map(r6)), segs: P.tread.segs.length };
+      boxes: area.trails.map((t) => boxOf(t.samples || []).map(r6)), segs: P.tread.of.length };
     assert.equal(createHash('sha1').update(JSON.stringify(out)).digest('hex'), want[spot], spot);
+    // the box a dressing chunk goes by holds the whole trail, with less than a sample's length to spare
+    for (const t of area.trails) if (t.samples && t.samples.length) { const b = boxOf(t.samples); for (const i of [0, 2]) assert.ok(t.box[i] <= b[i] + 1e-9 && t.box[i] > b[i] - 1.5 && t.box[i + 1] >= b[i + 1] - 1e-9 && t.box[i + 1] < b[i + 1] + 1.5, `${t.id}: ${t.box} for ${b}`); }
     // berms keep 14 m from every feature placed before them
     const L = P.featureList;
     L.forEach((f, i) => { if (f.kind === 'berm') for (let j = 0; j < i; j++) assert.ok(Math.hypot(L[j].x - f.x, L[j].z - f.z) >= 14); });

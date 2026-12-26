@@ -115,6 +115,15 @@ export class TrailIndex {
       }
     });
   }
+  // the trails that pass one of these features built on another trail, as far as a square of the index tells
+  passing(features) {
+    const c = this.cell, out = new Set();
+    for (const f of features) {
+      const R = f.len / 2 + f.halfW + 2, x1 = Math.floor((f.x + R) / c), z1 = Math.floor((f.z + R) / c);
+      for (let cx = Math.floor((f.x - R) / c); cx <= x1; cx++) for (let cz = Math.floor((f.z - R) / c); cz <= z1; cz++) { const arr = this.map.get(cx * 73856093 ^ cz * 19349663); if (arr) for (let k = 0; k < arr.length; k += 2) { const t = this.trails[arr[k]]; if (t.id !== f.trail) out.add(t); } }
+    }
+    return out;
+  }
   // nearest trail segment within maxD metres: { trail, seg, t, dist, dir:{x,z} } or null
   nearest(x, z, maxD = 15, filter = null) {
     // (a stretch lies in every square its box touches, so the squares within maxD hold all there is. Asked for every tree, tuft and stone:
@@ -200,6 +209,11 @@ export function dirAt(pts, s, o) {
   const a = pts[lo - 1], b = pts[lo], L = Math.hypot(b.x - a.x, b.z - a.z);   // the same arithmetic as pointAt
   o.dx = L ? (b.x - a.x) / L : 1; o.dz = L ? (b.z - a.z) / L : 0;
   return o;
+}
+// the same for whoever walks along a line: s never goes back, so the stretch is found from the last one on, and the answer is written over the last
+export function walker(pts) {
+  const c = cumOf(pts).a, n = pts.length, o = { x: 0, z: 0, dx: 1, dz: 0, seg: 1 }; let i = 1;
+  return (s) => { while (i < n - 1 && c[i] < s) i++; const a = pts[i - 1], b = pts[i], L = Math.hypot(b.x - a.x, b.z - a.z), t = L > 0 ? Math.min(1, Math.max(0, (s - c[i - 1]) / L)) : 0; o.x = a.x + (b.x - a.x) * t; o.z = a.z + (b.z - a.z) * t; o.dx = L ? (b.x - a.x) / L : 1; o.dz = L ? (b.z - a.z) / L : 0; o.seg = i; return o; };
 }
 export function pointAt(pts, s) {
   if (pts.length >= 2) {
@@ -371,14 +385,16 @@ export function planFeatures(trails) {
 // What is built on one trail and stands in the way of another: a trail that starts on it, or crosses it where it climbs more
 // than RISE m for every m along (a banked wall from behind, a jump from the side). Nobody would build there. trails: with their samples
 export const WAY = { RISE: 0.3, START: 0.12, FROM: 6 };
-export function blocking(trails, index) {
-  const bad = new Set();
+// lines (a TrailIndex of them, if there is one): only the trails that come near something built on another are walked
+export function blocking(trails, index, lines = null) {
+  const bad = new Set(), of = lines && lines.passing(index.list);
   for (const t of trails) {
-    const S = t.samples; if (t.kind === 'run' || !S) continue; let was = null, L = 0;
+    if (t.kind === 'run' || (of && !of.has(t))) continue; const S = t.samples; if (!S) continue; let was = null, L = 0, qx = NaN, qz = NaN, near = null; const c = index.cell;
     for (let i = 0; i < S.length; i++) {
-      const p = S[i], near = index.at(p.x, p.z); if (i) L = Math.hypot(p.x - S[i - 1].x, p.z - S[i - 1].z); let now = null;
+      const p = S[i], cx = Math.floor(p.x / c), cz = Math.floor(p.z / c); if (cx !== qx || cz !== qz) { qx = cx; qz = cz; near = index.at(p.x, p.z).filter((f) => f.trail !== t.id); }   // (nearly always none but its own)
+      let now = null; if (!near.length) { was = null; continue; } if (i) L = Math.hypot(p.x - S[i - 1].x, p.z - S[i - 1].z);
       for (const f of near) {
-        if (f.trail === t.id || bad.has(f)) continue; const R = f.len / 2 + f.halfW + 2, dx = p.x - f.x, dz = p.z - f.z; if (dx * dx + dz * dz > R * R) continue;
+        if (bad.has(f)) continue; const R = f.len / 2 + f.halfW + 2, dx = p.x - f.x, dz = p.z - f.z; if (dx * dx + dz * dz > R * R) continue;
         const h = featureHeight(f, p.x, p.z); (now ||= new Map()).set(f, h); const h0 = was ? was.get(f) ?? 0 : 0;
         if ((t.kind === 'mtb' && p.s < WAY.FROM && h > WAY.START) || (i && Math.abs(h - h0) > WAY.RISE * L)) bad.add(f);
       }
@@ -477,25 +493,28 @@ export const STATION = 2;
 const BLOCK = 8 /* 2 ** 3 */, NONE = [], cellKey = (cx, cz) => (cx & 32767) << 15 | (cz & 32767);   // (no two cells within 260 km share one)
 export class TreadIndex {
   constructor(trails, cell = 8) {
-    const big = cell * BLOCK; this.cell = cell; this.map = new Map(); this.blocks = new Map(); this.last = -1; this.near = null; this.segs = []; this.o = { h: 0, r: 0 };
+    const big = cell * BLOCK; this.cell = cell; this.map = new Map(); this.blocks = new Map(); this.last = -1; this.near = null; this.segs = []; this.of = []; this.no = []; this.o = { h: 0, r: 0 };   // (segs: each made when first asked for, from its trail (of) and number (no) there)
     for (const t of trails) {
       if (!treadKinds(t) || !t.pts || t.pts.length < 2) continue;
-      const half = t.width / 2, rut = TREAD.RUT[t.kind] ?? 0, R = half + TREAD.SH;
+      const R = t.width / 2 + TREAD.SH;
       for (let i = 1; i < t.pts.length; i++) {
-        const a = t.pts[i - 1], b = t.pts[i], si = this.segs.length;
-        const dx = b.x - a.x, dz = b.z - a.z, L = Math.sqrt(dx * dx + dz * dz) || 1, n = Math.max(1, Math.ceil(L / STATION));
-        this.segs.push({ ax: a.x, az: a.z, L, ux: dx / L, uz: dz / L, half, rut, R, n, st: null, ep: NaN });
+        const a = t.pts[i - 1], b = t.pts[i], si = this.of.length; this.of.push(t); this.no.push(i);
         const x0 = Math.floor((Math.min(a.x, b.x) - R) / big), x1 = Math.floor((Math.max(a.x, b.x) + R) / big);
         const z0 = Math.floor((Math.min(a.z, b.z) - R) / big), z1 = Math.floor((Math.max(a.z, b.z) + R) / big);
         for (let cx = x0; cx <= x1; cx++) for (let cz = z0; cz <= z1; cz++) { const k = cellKey(cx, cz), arr = this.blocks.get(k); if (arr) arr.push(si); else this.blocks.set(k, [si]); }
       }
     }
   }
+  seg(si) {
+    const had = this.segs[si]; if (had) return had; const t = this.of[si], i = this.no[si], a = t.pts[i - 1], b = t.pts[i], half = t.width / 2;
+    const dx = b.x - a.x, dz = b.z - a.z, L = Math.sqrt(dx * dx + dz * dz) || 1, n = Math.max(1, Math.ceil(L / STATION));
+    return this.segs[si] = { ax: a.x, az: a.z, L, ux: dx / L, uz: dz / L, half, rut: TREAD.RUT[t.kind] ?? 0, R: half + TREAD.SH, n, st: null, ep: NaN };
+  }
   // the segments that reach one cell, those of its block looked through
   at(cx, cz) {
     const b = cellKey(cx >> 3, cz >> 3); if (b !== this.last) { this.last = b; this.near = this.blocks.get(b); }   // (one asks for much the same place again and again)
     const near = this.near; if (!near) return NONE; const k = cellKey(cx, cz), had = this.map.get(k); if (had) return had; const mx = (cx + 0.5) * this.cell, mz = (cz + 0.5) * this.cell; let out = NONE;
-    for (const i of near) { const s = this.segs[i]; if (segD2(mx, mz, s.ax, s.az, s.ax + s.ux * s.L, s.az + s.uz * s.L) <= (s.R + TREAD.SH + this.cell * 0.7072) ** 2) { if (out === NONE) out = []; out.push(i); } }
+    for (const i of near) { const s = this.seg(i); if (segD2(mx, mz, s.ax, s.az, s.ax + s.ux * s.L, s.az + s.uz * s.L) <= (s.R + TREAD.SH + this.cell * 0.7072) ** 2) { if (out === NONE) out = []; out.push(i); } }
     this.map.set(k, out); return out;
   }
   // sample segment s's centreline: natural ground and cross slope at each station

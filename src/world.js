@@ -13,7 +13,7 @@ import { coastal, SEA } from './heights.js';
 import { spireGeometry, placeSpires, spireMaterial, growCards } from './farforest.js';
 import { SOIL_U, soilSum, dirtTint, redRock, redStone, easeSoil } from './soil.js';
 import { growClouds } from './clouds.js';
-import { swardTexture, setGrain, growSward, rockTexture, growRock, ribsTexture, growRibs, floorTexture, growFloor } from './sward.js';
+import { detailTexture, growDetail, swardTexture, setGrain, growSward, rockTexture, growRock, ribsTexture, growRibs, floorTexture, growFloor } from './sward.js';
 import { SWARD } from './sward-paint.js';
 import { TERRAIN_URL, IMAGERY, FUN_IMAGERY, tileUrl, fetchTimeout } from './loader.js';
 import { cutsFor, tileBox } from './baked.js';
@@ -52,7 +52,7 @@ import { WET_U, WET_PARS, WET_SKY, WET_SHEEN, PUDDLE_PARS, RAIN, WET, puddleLeve
 import { MEADOW_U, EARTH_U, earthHue, meadow, coverOf, LITTER, meadowHue, COVER_PARS, COVER_MAP, GRAIN_MAP, COVER_BUMP, LITTER_K, LITTER_MAP, FLOOR_U, floorOf, groundLights, KEEN } from './groundcover.js';
 import { Forest, FOREST } from './forest.js';
 import { CLIFF_PARS, CLIFF_MAP, UNBLUE_MAP } from './cliff.js';
-import { paintHill, HILL_MAP } from './hillside.js';
+import { HILL_MAP } from './hillside.js';
 import { loadClimate, dryness, juniperShare } from './climate.js';
 import { openness, isYoung, youngSize, fitted, letDown, uneven, roomFor, HABIT_GLSL } from './stature.js';
 import { snagGeometry, snagShare } from './snag.js';
@@ -114,31 +114,6 @@ export const QUALITY = {
 };
 
 // ---------- shared materials ----------
-let detailTex = null;
-function detailTexture() {
-  if (detailTex) return detailTex;
-  const N = 256, cv = document.createElement('canvas'); cv.width = cv.height = N;
-  const g = cv.getContext('2d'), img = g.createImageData(N, N);
-  // red: tileable value noise, a few octaves; green and blue: the growth on open hillsides (src/hillside.js)
-  const hill = paintHill(N);
-  const rnd = (x, y, s) => { const h = Math.sin(((x % s) + s) % s * 127.1 + (((y % s) + s) % s) * 311.7 + s * 17.3) * 43758.5453; return h - Math.floor(h); };
-  // (each octave's lattice worked out once: a corner is asked for by hundreds of dots)
-  const nets = new Map(), net = (s) => { let g = nets.get(s); if (!g) { nets.set(s, (g = new Float64Array(s * s))); for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) g[y * s + x] = rnd(x, y, s); } return g; };
-  const noise = (x, y, s) => { const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi; const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
-    const G = net(s), x1 = (xi + 1) % s, y0 = yi * s, y1 = ((yi + 1) % s) * s, a = G[y0 + xi], b = G[y0 + x1], c = G[y1 + xi], d = G[y1 + x1]; return (a + (b - a) * sx) * (1 - sy) + (c + (d - c) * sx) * sy; };
-  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-    let v = 0, amp = 0.5, tot = 0;
-    for (const s of [8, 16, 32, 64]) { v += noise((x / N) * s, (y / N) * s, s) * amp; tot += amp; amp *= 0.55; }
-    v = v / tot; const k = (y * N + x) * 4; const c = Math.round(v * 255);
-    img.data[k] = c; img.data[k + 1] = Math.round(hill.light[y * N + x] * 255); img.data[k + 2] = Math.round(hill.shrub[y * N + x] * 255); img.data[k + 3] = 255;
-  }
-  g.putImageData(img, 0, 0);
-  detailTex = new THREE.CanvasTexture(cv);
-  detailTex.wrapS = detailTex.wrapT = THREE.RepeatWrapping;
-  detailTex.colorSpace = THREE.NoColorSpace;
-  return detailTex;
-}
-
 // Land whose photo is still on its way is one plain colour: the mean of the open ground seen so far (the hills round Moab
 // come in red, not green), darker and greener the more of it is woods, and a dull green before there is any.
 const UNSEEN = [92, 104, 70], WOODS = [62, 76, 50], placeholder = (() => { const t = new THREE.DataTexture(new Uint8Array([...UNSEEN, 255]), 1, 1); t.needsUpdate = true; t.colorSpace = THREE.SRGBColorSpace; return t; })();
@@ -253,27 +228,20 @@ export function areaSteps(area) {
   return [
     () => {
       for (const t of trails) {
-        t.samples = resample(t.pts, 1.5);
-        // box around the samples: a dressing chunk skips every trail whose box misses it
-        let d = 0, x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-        const S = t.samples;
-        for (let i = 0; i < S.length; i++) {
-          const p = S[i];
-          if (i) { const ex = p.x - S[i - 1].x, ez = p.z - S[i - 1].z; d += Math.sqrt(ex * ex + ez * ez); }
-          p.s = d; if (p.x < x0) x0 = p.x; if (p.x > x1) x1 = p.x; if (p.z < z0) z0 = p.z; if (p.z > z1) z1 = p.z;
-        }
+        laySamples(t);
+        // box around it: a dressing chunk skips every trail whose box misses it
+        let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+        for (const p of t.pts) { if (p.x < x0) x0 = p.x; if (p.x > x1) x1 = p.x; if (p.z < z0) z0 = p.z; if (p.z > z1) z1 = p.z; }
         t.box = [x0, x1, z0, z1];
       }
     },
     () => { P.index = new TrailIndex(trails); },
     () => { P.featureList = planFeatures(trails); P.features = new FeatureIndex(P.featureList); },
-    () => { const bad = blocking(trails, P.features); if (bad.size) P.features = new FeatureIndex(P.featureList = P.featureList.filter((f) => !bad.has(f))); },
+    () => { const bad = blocking(trails, P.features, P.index); if (bad.size) P.features = new FeatureIndex(P.featureList = P.featureList.filter((f) => !bad.has(f))); },
     () => { P.detail = new DetailIndex(planDetail(trails, (x, z) => P.features.height(x, z) > 0.02)); },
     () => { P.tread = new TreadIndex(trails); area.prepared = P; },
   ];
 }
-// the ground's detail texture is painted once (~0.1 s on a slowed phone): do it while waiting on the network
-export const warmGround = [detailTexture];
 // Draw order of the opaque scene (renderOrder): the forest round the rider, then the tiles' trees nearest first,
 // everything else, and the ground last. What a crown covers is then never shaded behind it: leaves, and even more
 // the ground's many layers, cost a pixel only where they are seen.
@@ -1112,7 +1080,7 @@ export class World {
   // GPU uploads wait here, each with a priority (lower first; ties in arrival order; see UPLOAD)
   // (pri may be a function: a tile's ring changes as the rider moves)
   // the clouds: once you ride (they are 217 KB, and the start does not wait for them)
-  growSky() { growClouds(this.loader, (fn) => this.upload(UPLOAD.image(1), fn)); }
+  growSky() { growDetail(this.loader); growClouds(this.loader, (fn) => this.upload(UPLOAD.image(1), fn)); }
   upload(pri, fn) { fn.pri = pri; this.uploadQueue.push(fn); }
   nextUpload() {
     const Q = this.uploadQueue, p = (f) => (typeof f.pri === 'function' ? f.pri() : f.pri);
@@ -1298,7 +1266,7 @@ export class World {
         if (r.leaf !== undefined) { t.leaf = r.leaf; t.winter = r.leaf ? winterOf(r.leaf) : 0; }
         if (r.canopy) { t.canopy = r.canopy; this.rootsSoon(t); }
         if (r.cover) { t.cover = r.cover; t.soil = soilSum(r.cover); this.soilWant = null; for (const ch of t.dress || []) for (const g of ch.geo) if (g) { if (g.feat) this.growTurf(g.feat); if (g.rib) this.layWay(g.rib); } }
-        growSward(this.loader); growRock(this.loader); growRibs(this.loader); growFloor(this.loader); if (this.q.spires) growCards(this.loader);
+        growDetail(this.loader); growSward(this.loader); growRock(this.loader); growRibs(this.loader); growFloor(this.loader); if (this.q.spires) growCards(this.loader);
         this.chooseConifer(t);
         t.spiresDue = !!(r.spires && r.spires.length) || !!t.spiresDue;   // on its way: the trees it stands in for never show
         if (r.trees && r.trees.length) this.plantSoon(t, r.trees);
@@ -1990,6 +1958,14 @@ export class World {
   }
 }
 
+// A trail's samples, every 1.5 m with the metres to each, made when they are first asked for: a park has five hundred kilometres of
+// trails, a third of a million samples, and most of them are never ridden near
+export function laySamples(t) {
+  const set = (value) => Object.defineProperty(t, 'samples', { value, writable: true, configurable: true, enumerable: true });
+  Object.defineProperty(t, 'samples', { configurable: true, enumerable: true, set, get() {
+    const S = resample(t.pts, 1.5); let d = 0; for (let i = 0; i < S.length; i++) { if (i) { const ex = S[i].x - S[i - 1].x, ez = S[i].z - S[i - 1].z; d += Math.sqrt(ex * ex + ez * ez); } S[i].s = d; } set(S); return S;
+  } });
+}
 export function resample(pts, step) {
   const out = [];
   if (!pts.length) return out;

@@ -21,9 +21,10 @@ const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 // A ring buffer of frames on the riding clock: the clock only runs while you ride (not on a lift, not while
 // the game waits for the ground, not during a replay), so a replay never shows the game standing still.
 export class Recorder {
-  constructor({ hz = 30, keep = 600 } = {}) {
+  // start: frames to make room for at first (it grows as it fills, for riders who may be gone in a minute); all of them if not given
+  constructor({ hz = 30, keep = 600, start = Infinity } = {}) {
     this.step = 1 / hz;
-    this.cap = Math.ceil(keep * hz) + 2;
+    this.most = Math.ceil(keep * hz) + 2; this.cap = Math.min(this.most, start);
     this.ts = new Float64Array(this.cap);
     this.d = new Float32Array(this.cap * N);
     this.n = 0; this.head = 0;        // frames held, next slot
@@ -48,7 +49,13 @@ export class Recorder {
   cut(hard = false) { this.pendingCut = 1; if (hard) this.hardAt = this.t + 1e-6; }
   // something worth finding again has just happened: a landing, secs after it began
   note(secs, words, points) { while (this.marks.length && this.marks[0].t < this.start) this.marks.shift(); this.marks.push({ t: this.t, secs, words, points }); }
+  grow() {
+    const cap = Math.min(this.most, this.cap * 2), ts = new Float64Array(cap), d = new Float32Array(cap * N), h = this.head, back = this.cap - h;   // full: the oldest is the next to go
+    ts.set(this.ts.subarray(h)); ts.set(this.ts.subarray(0, h), back); d.set(this.d.subarray(h * N)); d.set(this.d.subarray(0, h * N), back * N);
+    this.ts = ts; this.d = d; this.head = this.cap; this.cap = cap;
+  }
   push(s) {
+    if (this.n === this.cap && this.cap < this.most) this.grow();
     const o = this.head * N, d = this.d;
     for (let k = 0; k < N - 1; k++) d[o + k] = +s[FIELDS[k]] || 0;
     // a big jump between frames is a cut even if nobody said so
@@ -72,7 +79,8 @@ export class Recorder {
     const t0 = idx.length ? this.ts[idx[0]] : 0;
     idx.forEach((i, j) => { ts[j] = this.ts[i] - t0; d.set(this.d.subarray(i * N, i * N + N), j * N); });
     if (idx.length) d[I.cut] = 1;
-    const end = idx.length ? this.ts[idx[idx.length - 1]] : 0; return new Clip(ts, d, label, this.marks.filter((m) => m.t - m.secs >= t0 - 0.1 && m.t <= end + 0.1).map((m) => ({ ...m, t: Math.min(m.t, end) - t0 })));
+    const end = idx.length ? this.ts[idx[idx.length - 1]] : 0, c = new Clip(ts, d, label, this.marks.filter((m) => m.t - m.secs >= t0 - 0.1 && m.t <= end + 0.1).map((m) => ({ ...m, t: Math.min(m.t, end) - t0 })));
+    c.from = t0; return c;   // (when it began, on the riding clock)
   }
   // the last `secs` seconds since you last went somewhere else
   recent(secs = 30, label = '') { return this.clip(Math.max(this.t - secs, this.hardAt), this.t, label); }
@@ -229,11 +237,15 @@ export function photoName(place, trail, date = new Date()) {
   return `${parts.join('-')}-${date.getFullYear()}${p2(date.getMonth() + 1)}${p2(date.getDate())}-${p2(date.getHours())}${p2(date.getMinutes())}${p2(date.getSeconds())}.png`;
 }
 // The caption on a photo: the trail (or the place) big, then the place, the speed and the run clock.
-export function photoCaption({ trail = '', place = '', speed = 0, imperial = false, clock = '', trick = '' } = {}) {
+// rider: whose picture it is when it isn't you; company: who else is in it (src/company.js withWords)
+export function photoCaption({ trail = '', place = '', speed = 0, imperial = false, clock = '', trick = '', rider = '', company = '' } = {}) {
   const v = Math.round(speed * (imperial ? 2.23694 : 3.6));
-  const line = [trick, trail ? place : '', `${v} ${imperial ? 'mph' : 'km/h'}`, clock].filter(Boolean).join(' · ');
+  const line = [rider, trick, trail ? place : '', `${v} ${imperial ? 'mph' : 'km/h'}`, clock, company].filter(Boolean).join(' · ');
   return { title: trail || place || 'Dirtline', line };
 }
+// How far up a picture of H pixels goes so that its middle is that of the free part between the bars (top, bottom: where that begins and
+// ends): not at all where that is little, a fifth of it at most
+export function liftOf(H, top, bottom) { const up = Math.round(H / 2 - (top + bottom) / 2); return up < H * 0.02 ? 0 : Math.min(Math.round(H * 0.2), up); }
 // replay clock: 0:07.4
 export function fmtClock(s) {
   const ds = Math.max(0, Math.floor((Number(s) || 0) * 10 + 1e-6)), m = Math.floor(ds / 600), r = ds - m * 600;

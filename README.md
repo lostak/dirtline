@@ -48,6 +48,9 @@ cutting between chase, trailside, side and drone shots, the same shot for the sa
 Trail(side), Drone, or Free (drag to orbit the rider, scroll or pinch to zoom). Your tricks are marked above the timeline, the best one starred: tap one to see it again, slowly and from the side. **Photo** (F) renders the moment at
 twice the screen's pixels with an optional caption (trail, place, speed, run clock); save it as a PNG or share it
 from your phone. The ride waits while you watch: the bike, the run clock and the ghost carry on from where they were.
+Whoever rode within 150 m of you is in it where you saw them (`src/company.js`, at most the six nearest): their names are
+above the bar, a tap follows that rider, their tricks are on the list with yours, and a photo's caption says who is in it.
+
 Pure logic in `src/replay.js` (`tests/replay.test.js`); the real game is driven in `tests/browser/replay.smoke.mjs`.
 
 ## Daily challenge
@@ -90,6 +93,7 @@ Static site, no build step (ES modules). GitHub Pages serves the repo root.
 - `src/terrain.js` streamed height field · `src/world.js` terrain meshes, imagery, trees, trail ribbons, jumps, lifts, backdrop
 - `src/trails.js` OSM parsing, difficulty, nearest-trail index, jump planning · `src/runs.js` routes, timed runs, ghosts, records
 - `src/bike.js` bike physics (pure, tested) · `src/model.js` bike + rider · `src/scene.js` renderer and sky
+- `src/company.js` the riders near you, recorded for your replays (pure, tested)
 - `src/replay.js` recording, playback, replay cameras, photo names and captions (pure, tested)
 - `src/daily.js` daily trail, light, log, calendar and share text · `src/dailyview.js` the Daily panel and result strip (pure, tested)
 - `src/progress.js` stats, achievements, levels, gear (pure, tested) · `src/profile.js` Rider panel and unlock toasts

@@ -4,6 +4,7 @@ import { SWARD, NOON } from './sward-paint.js';
 import { ROCK } from './rock-paint.js';
 import { RIBSHEET } from './ribs-paint.js';
 import { FLOOR } from './floor-paint.js';
+import { DETAIL_N } from './detail-paint.js';
 
 // The texture starts plain (a half everywhere: the photo as it is) and the tile worker paints it once the ride is under
 // way, so it costs the loading screen nothing.
@@ -36,13 +37,20 @@ export function growFloor(loader) {
   if (floorAsked) return; floorAsked = true;
   loader.request({ kind: 'floor', urgent: true }).then((r) => { if (r.ok) { const t = floorTexture(); t.image.data = r.px; t.needsUpdate = true; } else floorAsked = false; });
 }
-function plain(N, alpha, green) {
-  const px = new Uint8Array(N * N * 4).fill(128); for (let i = 0; i < px.length; i += 4) { px[i + 1] = green; px[i + 3] = alpha; }
+// ... and the noise in it and the growth on open hillsides (src/detail-paint.js)
+let detail = null, detailAsked = false;
+export function growDetail(loader) {
+  if (detailAsked) return; detailAsked = true;
+  loader.request({ kind: 'detail', urgent: true }).then((r) => { if (r.ok) { const t = detailTexture(); t.image.data = r.px; t.needsUpdate = true; } else detailAsked = false; });
+}
+function plain(N, alpha, green, blue = 128) {
+  const px = new Uint8Array(N * N * 4).fill(128); for (let i = 0; i < px.length; i += 4) { px[i + 1] = green; px[i + 2] = blue; px[i + 3] = alpha; }
   const t = new THREE.DataTexture(px, N, N);
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter;
   t.generateMipmaps = true; t.anisotropy = 1; t.colorSpace = THREE.NoColorSpace; t.needsUpdate = true;
   return t;
 }
+export const detailTexture = () => (detail ||= plain(DETAIL_N, 255, 128, 0));
 export const floorTexture = () => (floor ||= plain(FLOOR.SIZE, 0, 128));
 export const ribsTexture = () => (ribs ||= plain(RIBSHEET.N, 255, 128));
 export const rockTexture = () => (rock ||= plain(ROCK.SIZE, 255, 0));
