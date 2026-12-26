@@ -14,7 +14,7 @@ export const SNOW = {
   HAZE: 1.5,                             // twigs thinner than a pixel, drawn a pixel wide: paler by this
   LIFT: [14, 42, 0.5],                   // m off, from where a spruce is a few upright cards .. and nothing else, and how much more of them the snow takes for that
   GRASS: { KEEP: 0.24, LOW: 0.72, THIN: 0.62, STRAW: [1.28, 1.06, 0.74] },   // share of the tufts that stick out, how high and wide of what they were
-  COVER: { soil: 0.8, rock: 0.62, wood: 0.5, log: 0.9, asphalt: 0.22, roof: 0.96, wall: 0.1 },   // share of a flat top under it
+  COVER: { soil: 0.8, rock: 0.62, wood: 0.5, log: 0.9, roof: 0.96, wall: 0.1 },   // share of a flat top under it
   LINE: { AT45: 150, PER_DEG: 160, MILD: 1300, LEAST: 500 },   // m: how low it lies in midwinter at 45 degrees, for each degree further north, and how much higher by a mild sea or in the desert, never under LEAST there
   DEPTH: [0.01, 0.06],                   // m of real snow: from where any is drawn .. all of it
 };
@@ -54,6 +54,8 @@ export const SNOW_GROUND = `
           float snowK = wetP.w * smoothstep(${f(SNOW.STEEP[0])}, ${f(SNOW.STEEP[1])}, wn.y + (dn - 0.5) * 0.3) * (1.0 - 0.72 * snowT) * (1.0 - ${f(SNOW.WOODS)} * duffK * smoothstep(0.4, 0.6, dn));
           // (what lies under it still shows a little: hollows, stones and tussocks, or a far hillside is a blank sheet)
           float under = clamp(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)) * 5.0, 0.0, 1.0);
+          // (close by not: blades and needles showed as scratches in it. There it has crumbs of its own, the earth's: sw, src/groundcover.js)
+          under = mix(under, clamp(0.5 + 1.1 * (mix(sw.g, 0.5, 0.6 * sw.a) - 0.5), 0.0, 1.0), 0.85 * swf);
           diffuseColor.rgb = mix(diffuseColor.rgb * (1.0 - 0.25 * wetP.w), ${SNOW_WHITE} * (0.72 + 0.2 * dn + 0.26 * under), snowK);
         }`;
 // the trail: brown in the line, white to its sides. edge: 0 .. 1 across it, line: how much ridden, r: a rag of noise 0 .. 1
@@ -92,12 +94,51 @@ export function iceSnow(x, z) {
   return ss(...ICE.BARE, n(x * 0.045, z * 0.09) * 0.55 + n(x * 0.21 + 7, z * 0.37 + 7) * 0.33 + n(x * 1.3 + 3, z * 1.3 + 3) * 0.12);
 }
 
+// A road after the plough: wheels have worn it down to the tarmac, wet and dark, with salt dried on it; between them and along its
+// edges the snow is still there, pressed hard, dirty where tyres throw it. Share of it that lies on: the wheels' two bands of a lane,
+// the strip between them, the edge (from EDGE m inside it), a crossing where everybody turns, a car park's bays; CRISP: how sudden its patches end
+export const PLOUGHED = { BAND: 0.05, CROWN: 0.42, EDGE: [0.75, 0.05, 0.97], CROSS: 0.2, BAY: 0.62, CRISP: 0.045, DAMP: 0.62, SALT: [0.33, 0.335, 0.34], GREY: [0.3, 0.285, 0.265] };
+// (JS twin) a: m from the centre line, hw: half its width, open: how far inside another road, bay: in a car park's bay
+export function roadSnow(a, hw, open = 0, bay = 0) {
+  const P = PLOUGHED, lane = hw > 2.4 ? Math.abs(a - hw * 0.5) : a, m = (x, y, t) => x + (y - x) * t;
+  return m(m(m(m(P.CROWN, P.BAND, 1 - ss(0.3, 0.62, Math.abs(lane - 0.75))), P.BAY, bay), P.EDGE[2], ss(hw - P.EDGE[0], hw - P.EDGE[1], a) * (1 - open)), P.CROSS, open * (1 - bay));
+}
+// goes into the road's own colour code (src/roads.js): needs its two looks at the tarmac, t (chips) and w (wear), wear, chip, hw, open, gravel; no look more: a road fills half the picture
+export const SNOW_ROAD = (aisle) => `
+          if (wetP.w > 0.0 && gravel < 0.5) {
+            float aS = abs(vRd.x), bay = step(0.5, vLook.w) * smoothstep(${f(aisle / 2 - 0.2)}, ${f(aisle / 2 + 0.3)}, aS), laneS = hw > 2.4 ? abs(aS - hw * 0.5) : aS;
+            float want = mix(mix(mix(mix(${f(PLOUGHED.CROWN)}, ${f(PLOUGHED.BAND)}, 1.0 - smoothstep(0.3, 0.62, abs(laneS - 0.75))), ${f(PLOUGHED.BAY)}, bay), ${f(PLOUGHED.EDGE[2])}, smoothstep(hw - ${f(PLOUGHED.EDGE[0])}, hw - ${f(PLOUGHED.EDGE[1])}, aS) * (1.0 - open)), ${f(PLOUGHED.CROSS)}, open * (1.0 - bay));
+            // patches, lumps and grit: the tarmac's own wear and chips
+            float grit = t.r, n = clamp(0.5 + wear * 2.1 + chip * 0.45, 0.0, 1.0), soft = ${f(PLOUGHED.CRISP)} + 0.7 * fwidth(n), at = 1.0 - want;
+            float on = smoothstep(at - soft, at + soft, n), wet = smoothstep(at - 0.3, at, n), thick = smoothstep(at, at + 0.35, n);
+            vec3 bare = diffuseColor.rgb * mix(1.0, ${f(PLOUGHED.DAMP)}, 0.5 + 0.5 * wet); bare = mix(bare, ${v3(PLOUGHED.SALT)}, 0.22 * (1.0 - wet) * smoothstep(0.35, 0.7, grit + wear));
+            vec3 lies = mix(${v3(PLOUGHED.GREY)}, ${SNOW_WHITE} * ${f(SNOW.PACKED)}, 0.45 + 0.55 * thick) * (0.82 + 0.36 * grit);
+            diffuseColor.rgb = mix(diffuseColor.rgb, mix(bare, lies, on), wetP.w);
+          }`;
+
+// a pavement: swept in the middle, trodden snow left in the joints and along the wall; what the plough threw lies on the kerb. PATH: m from the
+// kerb where the swept strip begins, how wide it is at most; the share that lies on: kerb, path, behind
+export const SWEPT = { PATH: [0.55, 1.5], ON: [0.96, 0.2, 0.9] };
+export const pathSnow = (u, wide) => { const S = SWEPT, to = Math.min(S.PATH[0] + S.PATH[1], wide - 0.15), m = (x, y, t) => x + (y - x) * t; return m(m(S.ON[0], S.ON[1], ss(S.PATH[0] - 0.2, S.PATH[0] + 0.15, u)), S.ON[2], ss(to - 0.2, to + 0.15, u)); };
+// needs tarMap, vPv (m along, m from the kerb, how wide)
+export const SNOW_PAVE = `
+          if (wetP.w > 0.0) {
+            float to = min(${f(SWEPT.PATH[0] + SWEPT.PATH[1])}, vPv.z - 0.15), want = mix(mix(${f(SWEPT.ON[0])}, ${f(SWEPT.ON[1])}, smoothstep(${f(SWEPT.PATH[0] - 0.2)}, ${f(SWEPT.PATH[0] + 0.15)}, vPv.y)), ${f(SWEPT.ON[2])}, smoothstep(to - 0.2, to + 0.15, vPv.y));
+            float big = texture2D(tarMap, vec2(vPv.y * 0.07, vPv.x * 0.05) + 0.17).b, lump = texture2D(tarMap, vPv.yx * 0.19).b, grit = texture2D(tarMap, vPv.yx * 0.4).r;
+            float n = clamp(0.5 + (big - 0.5) * 1.3 + (lump - 0.5) * 1.1 + (grit - 0.5) * 0.4, 0.0, 1.0), soft = ${f(PLOUGHED.CRISP)} + 0.7 * fwidth(n), at = 1.0 - want, up = smoothstep(0.35, 0.75, (vec4(normalize(vNormal), 0.0) * viewMatrix).y);
+            vec3 bare = diffuseColor.rgb * mix(1.0, 0.72, smoothstep(at - 0.3, at, n) * up);
+            diffuseColor.rgb = mix(diffuseColor.rgb, mix(bare, ${SNOW_WHITE} * mix(${f(SNOW.PACKED)}, 1.0, smoothstep(0.5, 0.9, want)) * (0.86 + 0.28 * grit), smoothstep(at - soft, at + soft, n) * up), wetP.w);
+          }`;
+
 // what lies on top of anything else that is lit (src/rain.js wetten): share k of a flat top, in patches
 export const SNOW_ON = (k) => `
           if (wetP.w > 0.0) {
             vec3 snowP = (vec4(-vViewPosition, 0.0) * viewMatrix).xyz + cameraPosition; vec2 sq = snowP.xz * 1.7, si = floor(sq), sf = sq - si; sf = sf * sf * (3.0 - 2.0 * sf);
             #define SNH(o) fract((si.x + o.x) * 0.3713 + (si.y + o.y) * 0.7197 + fract((si.x + o.x) * (si.y + o.y) * 0.1931))
             float sn = mix(mix(SNH(vec2(0.0)), SNH(vec2(1.0, 0.0)), sf.x), mix(SNH(vec2(0.0, 1.0)), SNH(vec2(1.0)), sf.x), sf.y);
+            // (its edge is crumbled, not a blot's: finer lumps up close)
+            sq = snowP.xz * 11.0 + sn * 3.0; si = floor(sq); sf = sq - si; sf = sf * sf * (3.0 - 2.0 * sf); float snW = fwidth(sq.x) + fwidth(sq.y);
+            sn += (mix(mix(SNH(vec2(0.0)), SNH(vec2(1.0, 0.0)), sf.x), mix(SNH(vec2(0.0, 1.0)), SNH(vec2(1.0)), sf.x), sf.y) - 0.5) * 0.3 * (1.0 - smoothstep(0.4, 1.6, snW)); snW = 0.045 + 0.09 * smoothstep(0.2, 1.6, snW);
             float snUp = (vec4(normalize(vNormal), 0.0) * viewMatrix).y;
-            diffuseColor.rgb = mix(diffuseColor.rgb, ${SNOW_WHITE}, wetP.w * smoothstep(0.35, 0.75, snUp) * smoothstep(${f(1 - k - 0.14)}, ${f(1 - k + 0.14)}, sn));
+            diffuseColor.rgb = mix(diffuseColor.rgb, ${SNOW_WHITE}, wetP.w * smoothstep(0.35, 0.75, snUp)${k > 0.9 ? '' : ` * smoothstep(${f(1 - k)} - snW, ${f(1 - k)} + snW, sn)`});
           }`;

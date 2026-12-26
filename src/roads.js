@@ -12,7 +12,7 @@ import { pxToLat, pxToLon } from './geo.js';
 import { clipLine } from './water.js';
 import { SOIL_U } from './soil.js';
 import { TAR } from './tarpaint.js';
-import { SNOW, SNOW_WHITE } from './winter.js';
+import { SNOW, SNOW_ROAD, SNOW_WHITE } from './winter.js';
 
 export const ROAD = {
   WIDTH: { motorway: 14, trunk: 11, primary: 9, secondary: 8, tertiary: 7, minor: 5.5, service: 3.5 },
@@ -320,7 +320,7 @@ export function roadMaterial() {
         float verge = smoothstep(-0.05 - fw, 0.05 + fw, past) * (1.0 - open);
         diffuseColor.rgb = mix(c, mix(stone, soil * (1.0 + chip), smoothstep(0.55, 0.9, vLook.y)), verge);
         diffuseColor.a *= 1.0 - smoothstep(0.08, 0.42, past + chip * 0.5);
-        diffuseColor.a *= 1.0 - thin * smoothstep(0.55, 1.2, abs(lat) / (hw + ${ROAD.VERGE.toFixed(2)}));   // a soft edge, or a thin line is a staircase
+        diffuseColor.a *= 1.0 - thin * smoothstep(0.55, 1.2, abs(lat) / (hw + ${ROAD.VERGE.toFixed(2)}));   // a soft edge, or a thin line is a staircase${SNOW_ROAD(ROAD.AISLE)}
       }`)
       // the plough keeps to the tarmac: on gravel the snow lies, packed hard, with bare patches where wheels go
       .replace('#include <alphamap_fragment>', `#include <alphamap_fragment>
@@ -330,8 +330,8 @@ export function roadMaterial() {
       }`);
     slender(sh, SLENDER.ROAD);
   };
-  m.customProgramCacheKey = () => 'dl-road-8';
-  return wettenAs(m, 'asphalt');   // rain: wet asphalt darkens and mirrors the sky
+  m.customProgramCacheKey = () => 'dl-road-9';
+  return wettenAs(m, 'asphalt', 0);   // rain: wet asphalt darkens and mirrors the sky
 }
 
 export class Roads {

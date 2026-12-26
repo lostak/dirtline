@@ -34,6 +34,7 @@ import { leftHand } from './traffic.js';
 import { tradesFromTile, placeTrades, windOf } from './trades.js';
 import { Eaves } from './eaves.js';
 import { PAVE_U, Pavements } from './pavement.js';
+import { Snowbanks } from './snowbank.js';
 import { Gardens } from './gardens.js';
 import { Bases, BASE, TERRACE, planTerraces } from './base.js';
 import { Bridges, planBridges, inTheWay, onRoads, BRIDGE, parts, timberMesh, bridgeMaterial } from './bridges.js';
@@ -199,7 +200,7 @@ export function groundMaterial(hole, cover = false, sea = null, clip = null) {
       .replace('#include <opaque_fragment>', WET_SKY + WET_SHEEN + (sea ? '\nif (atSea) { vec3 toC = normalize(cameraPosition - vWorldP), away = normalize(vec3(-toC.x, 0.0, -toC.z)); outgoingLight = farSea(toC.y, ' + skyLevel('away', SEA_LOOK.RIM) + ', ' + skyLevel('away', SEA_LOOK.UPPER) + '); }\n' : '') + '#include <opaque_fragment>')
       .replace(AFTER_PARS, AFTER_PARS + (sea ? SKY_THERE_GLSL : ''));
   };
-  m.customProgramCacheKey = () => 'dirtline-ground26' + (cover ? '-cover' : '') + (hole ? '-hole' : '') + (sea ? '-sea' + sea.level : '') + (clip ? '-clip' : '');
+  m.customProgramCacheKey = () => 'dirtline-ground27' + (cover ? '-cover' : '') + (hole ? '-hole' : '') + (sea ? '-sea' + sea.level : '') + (clip ? '-clip' : '');
   return m;
 }
 
@@ -367,7 +368,9 @@ export const JUMP = {
   RAKED: [0.8, 1.3],       // across: stones raked out up to the first (REST of them left), as many as in the trail from the second
   REST: 0.12,
   PAT: [0.46, 0.3, 0.2],   // the face is patted down with a shovel: a pat's length along and across (of the half width), and how much their tones differ
-  GRIT: [2.9, 0.7, 0.28],  // the packed face up close: the earth's grain again at a third the size, how strong, and how much of its small gravel shows
+  TOE: 0.3,                // a berm's own share of FOOT
+  CRUMBS: [0.85, 0.35],    // how much of the earth's own grain is left in it, and how much less on the line
+  GRIT: [2.9, 0.75, 0.1],  // the packed face up close: the earth's grain again at a third the size, how strong, and how much of its small gravel shows
   TYRES: [0.021, 0.3],    // the lines riders have worn over it: a tyre's half width (of the jump's half width), and how much darker they are
   WORN: [[-0.1, 0.09, 0.55, 0], [0.16, 0.13, 0.38, 1.7], [-0.02, 0.2, 0.21, 4]],   // each line's way over it: across = first + second * sin(metres along * third + fourth)
   TURF: [0.92, 1.2],       // across: from where grass grows on the sides .. thick
@@ -414,17 +417,19 @@ export function jumpMaterial() {
           vec4 e1 = texture2D(swardMap, jp * ${(1 / SWARD.M).toFixed(4)}, keen), e2 = texture2D(swardMap, jp * ${(TRAIL_GRAIN.BIG / SWARD.M).toFixed(4)} + 0.37, keen);
           float woodsy = vRide.w;${WAY_JUMP}
           float rag = e2.g * 0.25 + e1.g * 0.35 + texture2D(detailMap, jp * 5.1 + 0.7).r * 0.4;
-          if (vDirt.w < mix(${JUMP.FOOT[0].toFixed(3)}, ${JUMP.FOOT[1].toFixed(3)}, smoothstep(0.3, 0.7, rag))) discard;
+          if (vDirt.w < mix(${JUMP.FOOT[0].toFixed(3)}, ${JUMP.FOOT[1].toFixed(3)}, smoothstep(0.3, 0.7, rag)) * (vLip > ${BANKED.toFixed(1)} ? ${f2(JUMP.TOE)} : 1.0)) discard;   // (a berm's foot is so flat that its rim would be a metre of holes)
           // the riding line: packed smooth and a little darker, with the tyres' streaks along it
           float line = 1.0 - smoothstep(${f2(JUMP.LINE[0])}, ${f2(JUMP.LINE[1])}, abs(vRide.x) + (a - 0.5) * 0.5);
           float streak = texture2D(detailMap, vec2(vRide.x * 0.9, vRide.y * 0.05)).r;
           float loose = 1.0 - ${f2(JUMP.PACK)} * line;
           // what is ridden was raked and patted down with the back of a shovel: no stones, smooth flat pats, the edge of each catching the light
           float raked = 1.0 - smoothstep(${f2(JUMP.RAKED[0])}, ${f2(JUMP.RAKED[1])}, abs(vRide.x) + (a - 0.5) * 0.4), stony = loose * (1.0 - ${f2(1 - JUMP.REST)} * raked);
+          // (its crumbs and clods stay, lit as the sun stands: only the stones are gone)
+          float bare1 = mix(e1.g, 0.5, e1.a * raked), bare2 = mix(e2.g, 0.5, e2.a * raked), crumbs = raked * (${f2(JUMP.CRUMBS[0])} - ${f2(JUMP.CRUMBS[1])} * line) * (bare1 + bare2 - 1.0);
           vec2 pt = vRide.yx / vec2(${f2(JUMP.PAT[0])}, ${f2(JUMP.PAT[1])}); pt.x += 0.37 * floor(pt.y + (e2.r - 0.5) * 0.3); pt += (vec2(a, e2.g) - 0.5) * 1.1; vec2 pi = floor(pt), pf = pt - pi;
           float tone = fract(sin(dot(pi, vec2(41.3, 289.1))) * 43758.5453) - 0.5, rim = smoothstep(0.8, 0.94, pf.x) - smoothstep(0.94, 1.0, pf.x) * 1.8 - smoothstep(0.12, 0.0, pf.x) * 0.8 - 0.6 * smoothstep(0.88, 1.0, pf.y);
           float pats = raked * (1.0 - 0.6 * line) * clamp(1.6 - 5.0 * fwidth(vRide.y), 0.0, 1.0);
-          diffuseColor.rgb *= (0.8 + 0.42 * a + 0.6 * stony * (e1.g + e2.g - 1.0) + 0.16 * raked * (rag - 0.5) + pats * ${f2(JUMP.PAT[2])} * (tone + 0.55 * rim)) * mix(vec3(1.0), vec3(1.25, 1.3, 1.38), max(e1.a, e2.a * 0.7) * 0.6 * stony);
+          diffuseColor.rgb *= (0.8 + 0.42 * a + 0.6 * stony * (e1.g + e2.g - 1.0) + 0.16 * raked * (rag - 0.5) + crumbs + pats * ${f2(JUMP.PAT[2])} * (tone + 0.55 * rim)) * mix(vec3(1.0), vec3(1.25, 1.3, 1.38), max(e1.a, e2.a * 0.7) * 0.6 * stony);
           diffuseColor.rgb *= 1.0 + line * (0.5 * (streak - 0.5) - 0.1);
           // up close: grit and small stones trodden into it, and the worn lines of the tyres before you, their knobs printed at the edges
           float close = clamp(1.5 - 14.0 * fwidth(vRide.y), 0.0, 1.0);
@@ -446,7 +451,7 @@ export function jumpMaterial() {
           diffuseColor.rgb = mix(diffuseColor.rgb, turf * (0.45 + 1.1 * e1.r), grown); bool banked = vLip > ${BANKED.toFixed(1)};${SNOW_JUMP}
         }`);
   };
-  m.customProgramCacheKey = () => 'dirtline-jump17';
+  m.customProgramCacheKey = () => 'dirtline-jump18';
   return m;
 }
 
@@ -607,6 +612,11 @@ export class World {
     });
     // (a path to a door may pass closer to things than a hedge)
     Object.assign(this.gardens.o, { door: doorOf, way: (x, z) => { if (Math.hypot(x, z) < 6 || this.roads.index.at(x, z, 0.05) || this.buildings.inside(x, z) || this.nearLift(x, z, 2) || this.tableNear(x, z, 0.4) || this.water.wet(x, z) || this.water.creeks.near(x, z, 0.4)) return false; const n = this.index.nearest(x, z, 6, (t) => t.kind !== 'run'); return !(n && n.dist < n.trail.width / 2 + 0.8); } });
+    // what the plough left beside the roads, in winter: open where anything comes in
+    this.banks = new Snowbanks(this.root, {
+      roads: this.roads, ground: (x, z) => (this.terrain.has(x, z) ? this.terrain.ground(x, z) : null), on: (x, z) => Math.max(this.pave.at(x, z), this.roads.at(x, z) ? ROAD.LIFT : 0), paved: (x, z) => this.pave.at(x, z) > 0, survey: (x, z) => this.surveyed(x, z),
+      free: (x, z, r, s) => { const q = this.roads.index.at(x, z, 0.5, r.id, false, s); if (q && !q.yard || this.buildings.inside(x, z) || this.water.wet(x, z) || this.water.creeks.near(x, z, 0.5) || this.gardens.on(x, z) || this.nearLift(x, z, 2) || Math.hypot(x, z) < 8) return false; const n = this.index.nearest(x, z, 6, (t) => t.kind !== 'run'); return !(n && n.dist < n.trail.width / 2 + 0.7); },
+    });
     this.buildings.roads = () => { const I = this.roads.index; return I && ((x, z, r) => I.near(x, z, r)); };
     this.gardens.o.snow = () => WET[3] > 0.5; this.gardens.o.up = (b) => this.buildings.dress.has(b);
     this.buildings.dress.extra = (b, M, piece, N) => this.gardens.build(b, M, piece, N);
@@ -783,7 +793,7 @@ export class World {
     // re-dress tiles that are already up, and re-mesh them around the new trails
     this.trailsVer = (this.trailsVer || 0) + 1;
     for (const t of this.tiles.values()) if (t.mesh) { this.dressTile(t); this.queueBuild(t); }
-    this.liftLines.clear(); this.bases.clear(); this.setHouses(); if (this.houses && this.buildings.index) { this.setTables(); this.pave.set(this.buildings.list); this.gardens.set(this.buildings.list); this.buildings.dress.renew(this.buildings.list); }
+    this.liftLines.clear(); this.bases.clear(); this.setHouses(); if (this.houses && this.buildings.index) { this.setTables(); this.pave.set(this.buildings.list); this.gardens.set(this.buildings.list); this.banks.set(); this.buildings.dress.renew(this.buildings.list); }
     this.liftsDue = true;
     if (this.forest) this.forest.reset();
     if (this.crags) this.crags.reset();
@@ -813,7 +823,8 @@ export class World {
   // bare rock at (x, z), 0 .. 1 (src/slab.js); none under snow, a built jump or a road, or in the woods
   bareRock(x, z) { return SLAB_U.value[0] > 1 || WET[3] > 0.5 || (this.features && this.features.height(x, z) > 0.02) || this.roads.at(x, z) ? 0 : slabAt(x, z, woodsRound((a, b) => this.canopyAt(a, b), x, z) || 0); }
   surface(x, z) {
-    const s = this.under(x, z); if (s.deep !== undefined || s.road) return s;
+    const s = this.under(x, z); if (s.deep === undefined && WET[3] > 0.5 && this.banks) s.bank = this.banks.at(x, z);   // (what the plough threw up: src/snowbank.js)
+    if (s.deep !== undefined || s.road) return s;
     // off the trail in a river: its water lies this much over the ground you ride on
     if (!s.onTrail && this.water.inRiver(x, z)) return { ...s, grip: 0.7, deep: WATER.EDGE[0][2] };
     return !(s.trail && s.trail.kind === 'track') && this.bareRock(x, z) > 0.5 ? { ...s, slab: true, paved: true, grip: SLAB.GRIP[SLAB_U.value[1] ? 'GRANITE' : 'SAND'], roll: SLAB.ROLL, rough: SLAB.ROUGH } : s;
@@ -917,7 +928,7 @@ export class World {
       if (this.disposed) return;
       this.water.set({ polys, lines }); this.houses = untangle(houses); this.setHouses(); ROAD_U.yellow.value = yellowLines(lon) ? 1 : 0; this.roads.set(roads); this.waterEpoch = -1;
       if (trades.length && this.buildings.index) { placeTrades(trades, (x, z) => this.buildings.index.at(x, z), (x, z) => !!this.roads.mapped(x, z, 1)); this.buildings.boards.set(this.buildings.list); this.setTables(); }
-      PAVE_U.slabs.value = yellowLines(lon) || lat < 0 ? 1 : 0; this.pave.set(this.buildings.list); this.gardens.set(this.buildings.list);
+      PAVE_U.slabs.value = yellowLines(lon) || lat < 0 ? 1 : 0; this.pave.set(this.buildings.list); this.gardens.set(this.buildings.list); this.banks.set();
       if (roads.length) growTar(this.loader);
       this.planCrossings(true);
       // what was planted before the water was known comes out of the lakes
@@ -993,7 +1004,7 @@ export class World {
     else if (this.roads.dirty && (byRoad || !this.buildings.queue.length)) this.roads.build(g, this.slice(BUILD_MS));
     else if (this.buildings.queue.length) this.buildings.build(g, this.slice(BUILD_MS));
     else this.buildings.dress.update(x, z, 1.5);
-    this.bridges.look(x, z); this.roads.update(x, z); this.street.update(x, z); this.pave.update(x, z); this.pave.tick();
+    this.bridges.look(x, z); this.roads.update(x, z); this.street.update(x, z); this.pave.update(x, z); this.pave.tick(); if (this.roads.index && !this.waited) { this.banks.update(x, z, this.buildings.count); this.banks.tick(); }
     (this.focus ||= { x: 0, z: 0 }).x = x; this.focus.z = z;
     let ranDress = false;
     const c = tileAt(this.frame, Z, x, z);
@@ -1950,7 +1961,7 @@ export class World {
 
   dispose() {
     this.disposed = true;
-    this.water.dispose(); this.buildings.dispose(); this.bridges.dispose(); this.roads.dispose(); this.street.dispose(); this.pave.dispose(); this.bases.dispose(); this.eaves.dispose(); this.liftLines.dispose(); this.signs.dispose();
+    this.water.dispose(); this.buildings.dispose(); this.bridges.dispose(); this.roads.dispose(); this.street.dispose(); this.pave.dispose(); this.banks.dispose(); this.bases.dispose(); this.eaves.dispose(); this.liftLines.dispose(); this.signs.dispose();
     if (this.forest) this.forest.dispose();
     if (this.crags) this.crags.dispose();
     if (this.rocks) this.rocks.dispose();
