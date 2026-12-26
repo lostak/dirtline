@@ -21,6 +21,8 @@ import { aside, rollTo, ELBOW } from './elbow.js';
 import { Kits } from './kits.js';
 import { BIKE, gameWords, gameNews, letters } from './bikegame.js';
 import { jamWords, jamNews } from './jam.js';
+import { foxWords, foxNews, foxRows } from './foxtail.js';
+import { FoxBrush } from './foxbrush.js';
 import { inOrder } from './field.js';
 import { SPOT, Spots, pointAt, spotWords, makeShaft, tintShaft, dropShaft, shaftWide } from './spot.js';
 import { say, titled } from './controls.js';
@@ -163,7 +165,7 @@ export class Together {
     const seen = new Set(), out = [], tagM = crew.crew ? DRAW_M : TAG_M, slow = now - (this.farT || 0) > 250; if (slow) this.farT = now;
     if (slow || rs.some((r) => !this.kits.shown.has(r.id))) this.kits.deal(this.h.settings.jersey, rs);
     for (const r of rs) r.jersey = this.kits.of(r);
-    const cam = this.h.camera, W = innerWidth, H = innerHeight;
+    const cam = this.h.camera, W = innerWidth, H = innerHeight, fox = this.foxId();
     rs.forEach((r, i) => {
       if (r.d > DRAW_M || i >= MAX_SHOWN) return;
       seen.add(r.id);
@@ -206,7 +208,7 @@ export class Together {
       if (!tag) { tag = document.createElement('div'); tag.className = 'rtag'; $('tags').appendChild(tag); this.tags.set(r.id, tag); }
       if (tag.dataset.name !== r.name) { tag.dataset.name = r.name; tag.innerHTML = `<b>${esc(r.name)}<small></small></b><i></i>`; }
       if (slow) { const sm = tag.querySelector('small'), far = r.d > FIND.NEAR ? this.h.fmtNear(r.d) : ''; if (sm.textContent !== far) sm.textContent = far; }
-      tag.classList.toggle('away', !!s.away); tag.classList.toggle('talk', this.voice.of(r.id) === 'talking'); tag.classList.toggle('train', !!this.h.inTrain && this.h.inTrain(r.id));
+      tag.classList.toggle('away', !!s.away); tag.classList.toggle('talk', this.voice.of(r.id) === 'talking'); tag.classList.toggle('fox', r.id === fox); tag.classList.toggle('train', !!this.h.inTrain && this.h.inTrain(r.id));
       this.v.set(r.x, s.y + 1, r.z).applyMatrix4(cam.matrixWorldInverse);
       const way = bearing(this.v.x, this.v.z), depth = -this.v.z, ear = this.v.length();   // (heard from the camera: it rides a few metres behind you)
       this.v.set(r.x, s.y + 2.3, r.z).project(cam);
@@ -218,10 +220,19 @@ export class Together {
     for (const [id, m] of this.models) if (!seen.has(id)) { if (!crew.peers.has(id)) { this.h.scene.remove(m); disposeRider(m); this.models.delete(id); } else m.visible = false; }
     for (const [id, t] of this.tags) if (!seen.has(id)) { if (!crew.peers.has(id)) { t.remove(); this.tags.delete(id); } else t.style.display = 'none'; }
     if (this.h.hear) this.h.hear(out.filter((r) => !r.s.away && !r.s.lift).map((r) => ({ id: r.id, d: r.ear, pan: r.pan, speed: r.s.speed, air: r.s.air, crashed: r.s.crashed, skid: r.s.skid })).sort((a, b) => a.d - b.d));
-    this.showArrows(this.watch ? [] : [...lost(out, !!crew.crew, DRAW_M), ...this.showSpots(now)], now);
+    this.showArrows(this.watch ? [] : [...this.showFox(dt, fox, rs, out, tagM), ...lost(out.filter((r) => r.id !== fox), !!crew.crew, DRAW_M), ...this.showSpots(now)], now);
     // group run countdown banner and the live race order
     if (crew.group && now - this.listT > 250) { this.listT = now; this.renderBanner(); if (solo) this.renderRace(run, now); }
     else if (!crew.group && solo && this.raceShown) this.renderRace(null, now);
+  }
+  // who wears the tail in a game of Foxtail (src/foxtail.js), or null
+  foxId() { const b = this.crew && this.crew.bike; return b && b.s.k === 'fox' ? b.s.tail : null; }
+  // the tail itself on whoever has it, and an arrow to them while you are after it, however far off they are
+  showFox(dt, fox, rs, out, tagM) {
+    if (fox || this.brush) { this.brush ||= new FoxBrush(this.h.scene); this.brush.update(dt, fox ? (fox === this.crew.me.id ? this.h.rider() : this.models.get(fox)) : null); }
+    const r = fox && this.crew.inBike() && rs.find((x) => x.id === fox); if (!r) return [];
+    const seen = out.find((x) => x.id === fox); if (seen) return seen.out || r.d >= tagM ? [{ ...seen, fox: true }] : [];
+    this.v.set(r.x, r.s.y + 1, r.z).applyMatrix4(this.h.camera.matrixWorldInverse); return [{ id: r.id, name: r.name, jersey: r.jersey, d: r.d, way: bearing(this.v.x, this.v.z), fox: true }];
   }
   // this rider's own timed run: its tag, progress and clock, logged so others' gaps can be measured
   raceMe(run) {
@@ -346,7 +357,7 @@ export class Together {
       const [svg, b, sm] = a.children;
       if (b.textContent !== name) b.textContent = name;
       if (sm.textContent !== far && (!sm.textContent || now - (a._t || 0) > 250)) { a._t = now; sm.textContent = far; }
-      a.classList.toggle('say', !!words); a.classList.toggle('talk', this.voice.of(r.id) === 'talking');
+      a.classList.toggle('say', !!words); a.classList.toggle('fox', !!r.fox); a.classList.toggle('talk', this.voice.of(r.id) === 'talking');
       svg.style.transform = `rotate(${r.way}rad)`; svg.style.color = this.h.colors.jersey[r.jersey] || '#1f6feb';
       // its own left edge on the box's left edge, its right on the right: long words never leave the screen
       a.style.transform = `translate(${at[i].x}px, ${at[i].y}px) translate(${(-100 * (at[i].x - this.zone.l) / (this.zone.r - this.zone.l)).toFixed(1)}%, -50%)`;
@@ -408,7 +419,7 @@ export class Together {
     $('wbNext').onclick = () => this.nextWatch();
     $('wbRide').onclick = () => this.stopWatch();
     $('gbJoin').onclick = () => this.joinGroup();
-    for (const [id, kind] of [['crewBike', 'bike'], ['crewJam', 'jam']]) $(id).onclick = () => { const c = this.crew; if (!c) return; if (c.inBike()) c.quitBike(); else if (c.canJoin()) c.joinBike(); else c.callBike(kind); if (this.h.isOpen('crew')) this.h.togglePanel('crew'); };
+    for (const [id, kind] of [['crewBike', 'bike'], ['crewJam', 'jam'], ['crewFox', 'fox']]) $(id).onclick = () => { const c = this.crew; if (!c) return; if (c.inBike()) c.quitBike(); else if (c.canJoin()) c.joinBike(); else c.callBike(kind); if (this.h.isOpen('crew')) this.h.togglePanel('crew'); };
     $('bkJoin').onclick = () => { if (this.crew) this.crew.joinBike(); this.renderBike(); };
     $('bkQuit').onclick = () => { if (this.crew) this.crew.quitBike(); };
     $('gbClose').onclick = () => { if (this.crew && this.crew.group) this.crew.group.dismissed = true; $('groupBanner').classList.add('hide'); };
@@ -514,8 +525,9 @@ export class Together {
     $('crewGroupGo').textContent = route ? `Group run: ${route.name}` : 'Group run (ride near a trail first)';
     const on = c.bike && c.bike.s.ph !== 'over' ? c.gameKind() : null, state = (kind, leave, join, call) => (on !== kind ? call : c.inBike() ? leave : c.canJoin() ? join : call);
     $('crewBike').textContent = state('bike', 'Leave the game', 'Join the game of B-I-K-E', 'Play B-I-K-E'); $('crewJam').textContent = state('jam', 'Leave the jam', 'Join the trick jam', 'Trick jam, 90 s');
-    $('crewJam').disabled = !!on && (on !== 'jam' || !(c.inBike() || c.canJoin()));
-    $('crewBike').disabled = !c.joined || (!!on && (on !== 'bike' || !(c.inBike() || c.canJoin()))) || (!on && ![...c.peers.values()].some((p) => c.together(p)));
+    $('crewFox').textContent = state('fox', 'Leave Foxtail', 'Join Foxtail', 'Foxtail, 2 min');
+    const alone = !c.joined || ![...c.peers.values()].some((p) => c.together(p));
+    for (const [id, kind] of [['crewJam', 'jam'], ['crewBike', 'bike'], ['crewFox', 'fox']]) $(id).disabled = on ? on !== kind || !(c.inBike() || c.canJoin()) : kind !== 'jam' && alone;   // (a jam you can ride on your own)
     this.renderTricks();
     const list = this.local.slice();
     for (const p of c.peers.values()) if (!list.some((x) => x.id === p.id)) list.push({ id: p.id, name: p.name, d: Infinity });
@@ -552,11 +564,11 @@ export class Together {
     $('crewFeed').innerHTML = f.map((x) => `<div><b>${esc(x.self ? 'You' : x.name)}</b> ${esc(x.text)}</div>`).join('');
   }
 
-  // ---------- a game of B-I-K-E, or a trick jam ----------
+  // ---------- a game of B-I-K-E, a trick jam, or Foxtail ----------
   riderName(id) { return this.crew && id === this.crew.me.id ? 'You' : this.nameOf(id); }
   bikeNews({ was, s, lost }) {
     const jam = (s || was).k === 'jam'; if (jam && s && jamNews(was, s, this.crew.me.id) === 'go') this.jamBest = this.h.jamBest ? this.h.jamBest() : 0;   // (what there is to beat, as it was before this one)
-    this.renderBike(); if (this.h.isOpen('crew')) this.renderPanel(); if (lost) this.h.toast(`The ${jam ? 'trick jam' : 'game of B-I-K-E'} ended: its caller left.`, 3000); if (!s) return; if (jam) return this.jamNews(was, s);
+    this.renderBike(); if (this.h.isOpen('crew')) this.renderPanel(); if (lost) this.h.toast(`The ${jam ? 'trick jam' : (s || was).k === 'fox' ? 'game of Foxtail' : 'game of B-I-K-E'} ended: its caller left.`, 3000); if (!s) return; if (jam) return this.jamNews(was, s); if (s.k === 'fox') return this.foxNews(was, s);
     const me = this.crew.me.id, n = gameNews(was, s, me), mine = s.p.find((r) => r[0] === me);
     if ((n || (!was && !mine)) && this.h.ping) this.h.ping();
     if (n === 'letter') this.h.toast(`You take a letter: ${letters(mine[1]).split('').join('-')}`, 2600);
@@ -570,15 +582,21 @@ export class Together {
     if (n) this.heat();
     if ((n === 'win' || n === 'end') && this.h.jammed) this.h.jammed(s.p[at][1], n === 'win', s.p.length === 1);
   }
+  foxNews(was, s) {
+    const me = this.crew.me.id, n = foxNews(was, s, me), mine = s.p.find((r) => r[0] === me);
+    if ((n && n !== 'moved') || (!was && !mine)) { if (this.h.ping) this.h.ping(); }
+    if (n) this.heat();
+    if ((n === 'win' || n === 'end') && s.p.length > 1 && this.h.foxed) this.h.foxed(Math.floor(mine[1] / 10), n === 'win');
+  }
   heat() { const el = $('bikeBox'); el.classList.remove('hot'); void el.offsetWidth; el.classList.add('hot'); }
   renderBike() {
     const c = this.crew, b = c && c.bike, el = $('bikeBox'); document.body.classList.toggle('bikegame', !!b); el.classList.toggle('hide', !b); if (!b) { this.bikeSig = ''; return; }
-    const s = b.s, me = c.me.id, mine = s.p.some((r) => r[0] === me), left = Math.max(0, Math.ceil((b.ends - c.clock()) / 1000)), clock = s.ph === 'over' ? '' : `${left}`, jam = s.k === 'jam', join = jam ? c.canJoin() : !mine && s.ph === 'lobby';
+    const s = b.s, me = c.me.id, mine = s.p.some((r) => r[0] === me), left = Math.max(0, Math.ceil((b.ends - c.clock()) / 1000)), clock = s.ph === 'over' ? '' : `${left}`, jam = s.k === 'jam', fox = s.k === 'fox', join = jam || fox ? c.canJoin() : !mine && s.ph === 'lobby';
     if ($('bkLeft').textContent !== clock) $('bkLeft').textContent = clock; $('bkLeft').classList.toggle('low', left <= 10 && s.ph !== 'lobby');
-    const name = (id) => this.riderName(id), words = jam ? jamWords(s, me, name, b.ends - c.clock(), this.jamBest) : gameWords(s, me, name), rows = (jam ? s.p.map((r, i) => [...r, i + 1]).filter((r, i) => i < 3 || r[0] === me) : [...s.p].sort((x, y) => (y[0] === me) - (x[0] === me) || x[1] - y[1])).slice(0, 4), sig = JSON.stringify([words, rows, s.ph, s.turn, mine, join, b.asked, rows.map((r) => this.riderName(r[0]))]);
+    const name = (id) => this.riderName(id), words = fox ? foxWords(s, me, name, c.clock() - b.heard) : jam ? jamWords(s, me, name, b.ends - c.clock(), this.jamBest) : gameWords(s, me, name), rows = (jam || fox ? (fox ? foxRows(s, c.clock() - b.heard) : s.p).map((r, i) => [...r, i + 1]).filter((r, i) => i < 3 || r[0] === me) : [...s.p].sort((x, y) => (y[0] === me) - (x[0] === me) || x[1] - y[1])).slice(0, 4), sig = JSON.stringify([words, rows, s.ph, s.turn, s.tail, mine, join, b.asked, rows.map((r) => this.riderName(r[0]))]);
     if (sig === this.bikeSig) return; this.bikeSig = sig;
     $('bkText').textContent = words.replace('B-I-K-E', 'B\u2011I\u2011K\u2011E');   // (never broken over two lines)
-    $('bkRiders').innerHTML = s.ph === 'lobby' ? '' : jam ? rows.map((r) => `<span class="jam${r[0] === me ? ' turn' : ''}"><small>${r[3]}</small><b>${esc(this.riderName(r[0]))}</b><strong>${r[1].toLocaleString('en-US')}</strong></span>`).join('') : rows.map((r) => `<span class="${r[0] === s.turn ? 'turn' : ''}${r[1] >= BIKE.WORD.length ? ' out' : ''}"><b>${esc(this.riderName(r[0]))}</b>${[...BIKE.WORD].map((l, i) => `<i${i < r[1] ? ' class="on"' : ''}>${l}</i>`).join('')}${s.ph === 'match' && r[2] ? '<em>✓</em>' : ''}</span>`).join('');
+    $('bkRiders').innerHTML = s.ph === 'lobby' ? '' : fox ? rows.map((r) => `<span class="jam${r[0] === me ? ' turn' : ''}"><small${r[0] === s.tail ? ' class="tail">🦊' : `>${r[2]}`}</small><b>${esc(this.riderName(r[0]))}</b><strong>${r[1]} s</strong></span>`).join('') : jam ? rows.map((r) => `<span class="jam${r[0] === me ? ' turn' : ''}"><small>${r[3]}</small><b>${esc(this.riderName(r[0]))}</b><strong>${r[1].toLocaleString('en-US')}</strong></span>`).join('') : rows.map((r) => `<span class="${r[0] === s.turn ? 'turn' : ''}${r[1] >= BIKE.WORD.length ? ' out' : ''}"><b>${esc(this.riderName(r[0]))}</b>${[...BIKE.WORD].map((l, i) => `<i${i < r[1] ? ' class="on"' : ''}>${l}</i>`).join('')}${s.ph === 'match' && r[2] ? '<em>✓</em>' : ''}</span>`).join('');
     $('bkJoin').classList.toggle('hide', !join); $('bkJoin').textContent = b.asked ? 'Joining…' : 'Join'; $('bkQuit').setAttribute('aria-label', mine ? 'Leave the game' : 'Close');
   }
 

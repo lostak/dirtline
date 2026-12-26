@@ -5,6 +5,7 @@
 import { MeshTransport, linkTone, linkLabel } from './net/mesh.js';
 import { BIKE, Game, cleanGame } from './bikegame.js';
 import { Jam, cleanJam, canJoinJam } from './jam.js';
+import { Fox, cleanFox, canJoinFox } from './foxtail.js';
 import { cleanYou } from './person.js';
 import { cleanBike } from './bikes.js';
 import { cleanEnduro } from './enduro.js';
@@ -122,7 +123,7 @@ export const STALL = { LONE: 120, AGAIN: 10000, BURST: 150 };
 const BUF = 32;
 export class Interp {
   constructor() {
-    this.buf = []; this.trips = []; this.off = null; this.lastAt = 0; this.gap = 1000 / 6; this.wob = 40;
+    this.buf = []; this.hops = 0; this.trips = []; this.off = null; this.lastAt = 0; this.gap = 1000 / 6; this.wob = 40;
     this.stall = null; this.before = null;               // the last two stalls { at (first snapshot of it), w }
     this.rt = null; this.lastNow = 0; this.err = { x: 0, y: 0, z: 0, yaw: 0 }; this.o = null;
   }
@@ -149,7 +150,7 @@ export class Interp {
     if (last) { const g = s.t - last.t; if (g < 600) this.gap += (g - this.gap) * 0.25; }
     this.lastAt = at;
     if (last && !(s.lift && last.lift) && Math.hypot(q.x - last.x, q.z - last.z, q.y - last.y) > SNAP_MS * Math.max(s.t - last.t, 100) / 1000) {
-      b.length = 0;                                       // teleported (a long lift can run faster than that): nothing to blend from
+      this.hops++; b.length = 0;                          // teleported (a long lift can run faster than that): nothing to blend from
       this.err = { x: 0, y: 0, z: 0, yaw: 0 }; this.rt = null;
     }
     b.push(q); if (b.length > BUF) b.shift();
@@ -215,6 +216,8 @@ export class Interp {
     const x = r.x + e.x, z = r.z + e.z;
     return { ...r, lat: o.lat + z / M_LAT, lon: o.lon + x / o.kx, y: r.y + e.y, yaw: wrap(r.yaw + e.yaw), stale: this.rt - b[b.length - 1].t, lag: Math.max(0, now - this.off - this.rt) };   // lag: ms, how far in the past this is
   }
+  // where they are about now, not where they are drawn: carried on from the last snapshot to this moment (src/foxtail.js)
+  atNow(now) { if (!this.buf.length) return null; const r = this.raw(now - this.off), o = this.o; return { ...r, lat: o.lat + r.z / M_LAT, lon: o.lon + r.x / o.kx }; }
   // newest known spot, for distances
   get latest() { const b = this.buf; return b.length ? b[b.length - 1] : null; }
 }
@@ -259,7 +262,7 @@ export class Crew {
     this.cell = null; this.crew = null; this.room = null; this.t = null;
     this.lastSend = 0; this.lastMoved = 0; this.joining = null;
     this.status = 'off';             // off | joining | live | reconnecting
-    this.downSince = 0; this.away = false; this.lastState = null; this.known = new Set(); this.knownUntil = 0; this.asked = new Map(); this.linkKept = new Set();
+    this.downSince = 0; this.away = false; this.lastState = null; this.hops = 0; this.known = new Set(); this.knownUntil = 0; this.asked = new Map(); this.linkKept = new Set();
     this.later = opts.later || ((fn, ms) => setTimeout(fn, ms));
     this.ears = new Map();           // room → listen-only transport for a neighbouring public cell
     this.lists = new Map();          // transport → its latest presence list (main + ears, merged in syncPeers)
@@ -512,7 +515,7 @@ export class Crew {
     } else if (m.type === 'spot') {         // somebody points a spot out (src/spot.js)
       const s = cleanSpot(m), me = this.lastState; if (!s || !p || (me && geoDist(me.lat, me.lon, s.lat, s.lon) > (this.crew ? SPOT.MAX : SPOT.PUBLIC_M))) return;
       this.onChange('spot', { id: from, name, ...s });
-    } else if (m.type === 'bike' || m.type === 'jam') {
+    } else if (m.type === 'bike' || m.type === 'jam' || m.type === 'fox') {
       this.hearBike(m, from, p);
     } else if (m.type === 'vc') {            // voice (src/net/voice.js): private crews only
       if (this.crew) this.onChange('voice', { from, m });
@@ -524,10 +527,10 @@ export class Crew {
 
   // Every frame with the local rider (geo + pose). Sends only when someone is there to see it.
   tick(s) {
-    this.lastState = s;
+    const o = this.lastState, now = this.clock(), jump = o && !s.lift && Math.hypot(geoDist(o.lat, o.lon, s.lat, s.lon), s.y - o.y); if (jump > SNAP_MS * Math.max(100, now - this.stateAt) / 1000) this.hops++;   // (set down somewhere else)
+    this.lastState = s; this.stateAt = now;
     if (this.away) this.setAway(false);
     if (!this.t || !this.peers.size) return;
-    const now = this.clock();
     if (s.speed > 0.5 || s.air || s.lift) this.lastMoved = now;
     const idle = now - this.lastMoved >= 2000, near = !idle && this.nearest(s.lat, s.lon) <= DRAW_M + 200;
     const hz = idle ? IDLE_HZ : near ? SEND_HZ : FAR_HZ;
@@ -600,15 +603,15 @@ export class Crew {
   }
   // everyone here who has landed something, most points first
   trickBoard() { return this.tricks.standings().filter((r) => r.id === this.me.id || this.peers.has(r.id)).map((r) => ({ ...r, you: r.id === this.me.id })); }
-  // ---------- a game of B-I-K-E (src/bikegame.js), or a trick jam (src/jam.js): one at a time, both kept in step the same way ----------
+  // ---------- a game of B-I-K-E (src/bikegame.js), a trick jam (src/jam.js) or Foxtail (src/foxtail.js): one at a time, all kept in step the same way ----------
   inBike() { const b = this.bike; return !!b && b.s.ph !== 'over' && b.s.p.some((r) => r[0] === this.me.id); }
   callBike(kind = 'bike') {
     if (this.bike && this.bike.s.ph !== 'over') return null;
-    const now = this.clock(), id = Math.random().toString(36).slice(2, 10) || 'game', game = kind === 'jam' ? new Jam(id, this.me.id, now, ![...this.peers.values()].some((p) => this.together(p))) : new Game(id, this.me.id, now);
+    const now = this.clock(), id = Math.random().toString(36).slice(2, 10) || 'game', game = kind === 'fox' ? new Fox(id, this.me.id, now) : kind === 'jam' ? new Jam(id, this.me.id, now, ![...this.peers.values()].some((p) => this.together(p))) : new Game(id, this.me.id, now);
     this.bike = { game, host: this.me.id, told: -1e9 }; this.tellBike(now); return this.bike;
   }
   gameKind() { const b = this.bike; return b && (b.game ? b.game.kind : b.s && b.s.k) || 'bike'; }
-  canJoin() { const b = this.bike; return !!b && !b.game && !this.inBike() && (b.s.k === 'jam' ? canJoinJam(b.s, b.ends - this.clock()) : b.s.ph === 'lobby'); }
+  canJoin() { const b = this.bike; return !!b && !b.game && !this.inBike() && (b.s.k === 'jam' ? canJoinJam(b.s, b.ends - this.clock()) : b.s.k === 'fox' ? canJoinFox(b.s, b.ends - this.clock()) : b.s.ph === 'lobby'); }
   joinBike() { const b = this.bike; if (this.canJoin()) { b.asked = true; this.send({ type: this.gameKind(), j: b.s.id }, b.host); } }
   // out of the game; whoever runs it ends it for all
   quitBike() {
@@ -622,16 +625,25 @@ export class Crew {
   hearBike(m, from, p) {
     const now = this.clock(), b = this.bike;
     if (b && b.game) { if (m.j === b.s.id ? b.game.join(from, now) : m.q === b.s.id && b.game.quit(from, now)) this.tellBike(now); return; }
-    const s = m.type === 'jam' ? cleanJam(m.s) : cleanGame(m.s); if (!s || !p) return;
+    const s = m.type === 'fox' ? cleanFox(m.s) : m.type === 'jam' ? cleanJam(m.s) : cleanGame(m.s); if (!s || !p) return;
     if (b && b.s.ph !== 'over' && (b.s.id !== s.id || b.host !== from || s.n < b.s.n)) return;     // one game at a time, told by the one who runs it
     if (!b || b.s.id !== s.id) { if (s.ph === 'over' || s.id === this.shut || !this.together(p)) return; this.bike = { host: from }; }   // (a game you closed stays closed)
     this.standBike(s, now);
+  }
+  // where everyone is right now, in metres, for a game that is won by riding (src/foxtail.js): as near to this moment as can be told
+  whereabouts(now) {
+    const out = new Map(), me = this.lastState; if (!me) return out; const o = this.bike.o ||= me;
+    const put = (id, s, hops, away) => out.set(id, { x: geoDist(o.lat, o.lon, o.lat, s.lon) * Math.sign(s.lon - o.lon), y: s.y, z: (s.lat - o.lat) * M_LAT, hops, down: !!s.crashed, here: !s.lift && !away });
+    put(this.me.id, me, this.hops, this.away);
+    for (const p of this.peers.values()) { const s = heard(p, now) && p.interp.atNow(now); if (s) put(p.id, s, p.interp.hops, s.away); }
+    return out;
   }
   // now and then (a few times a second), also while the tab is hidden
   tickBike() {
     const b = this.bike, now = this.clock(); if (!b) return;
     if (b.game) {
       let changed = false; for (const id of [...b.game.p.keys()]) if (id !== this.me.id && !this.peers.has(id)) changed = b.game.quit(id, now) || changed;
+      if (b.game.see) changed = b.game.see(now, this.whereabouts(now)) || changed;
       if (b.game.tick(now) || changed || (b.s.ph !== 'over' && now - b.told >= BIKE.TELL)) this.tellBike(now);
     }
     if (b.s.ph === 'over' ? now > b.ends : !b.game && now - b.heard > BIKE.LOST) { this.bike = null; this.onChange('bike', { was: b.s, s: null, lost: b.s.ph !== 'over' }); }
