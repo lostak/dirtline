@@ -1,7 +1,7 @@
 // The bike (bikeparts.js) and rider (body.js), posed every frame from the physics state.
 import { flyPose, tail } from './airpose.js';
 import * as THREE from '../vendor/three.module.min.js';
-import { V, ik, UNSEEN, buildBody, wearHollows, wearTights, bodyParts, isBodyGeo, headParts, ARM, THIGH, SHIN, ANKLE as ANKLE_AT, HEEL_DROP, BONES } from './body.js';
+import { V, ik, UNSEEN, buildBody, wearHollows, wearShell, wearTights, bodyParts, isBodyGeo, headParts, ARM, THIGH, SHIN, ANKLE as ANKLE_AT, HEEL_DROP, BONES } from './body.js';
 import { HIP, SHOULDER, HEAD as HEAD_AT, ELBOW, HAND, KNEE, ANKLE } from './fall.js';
 import { FOOT } from './legs.js';
 import { off } from './style.js';
@@ -30,7 +30,7 @@ let lampGeo = null; const bikeGeo = {};   // (one a kind: src/bikes.js)
 function lampGeometry() {
   if (lampGeo) return lampGeo;
   const front = new THREE.BoxGeometry(0.05, 0.034, 0.075); front.translate(0, 0.152, -0.05);
-  const rear = new THREE.BoxGeometry(0.045, 0.022, 0.02); rear.translate(0, 0.075, 0.145);
+  const rear = new THREE.BoxGeometry(0.04, 0.018, 0.014); rear.translate(0, 0.019, 0.164);   // (clipped to the strap)
   const g = mergeGeometries([front, rear]), n = g.attributes.position.count, nf = front.attributes.position.count;
   const col = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) col.set(i < nf ? [1, 0.96, 0.88] : [1, 0.06, 0.03], i * 3);
@@ -67,7 +67,7 @@ export function buildRider({ frameColor = '#ff6a1a', jersey = '#1f6feb', helmet:
   const skin = buildBody(BIND, { jersey: jerseyM, pants: pantsM, gear: gearM });
   const head = new THREE.Group(), H = headParts();
   const helmetM = M(helmetColor, helmetMetal ? { metalness: 0.85, roughness: 0.2, ...two } : { roughness: 0.32, ...two });
-  wearHollows(helmetM);
+  wearHollows(helmetM); wearShell(helmetM);
   for (const [geo, mat] of [[H.shell, helmetM], [one.hair ? H.long : H.dark, gearM], [H.lens, plain(its('lens'), { metalness: 0.3, roughness: 0.14 })]]) { const m = new THREE.Mesh(geo, mat); m.castShadow = geo !== H.lens; head.add(m); }
   head.add(new THREE.Mesh(lampGeometry(), RIDER_LIGHTS));   // helmet lamp + rear light (lit at night)
   if (!ghost) head.add(lampHalo());   // (on Low)

@@ -3,7 +3,7 @@
 // - the place shown is the true one all the way (counted here from where everybody is), and it moves as you pass them;
 // - every control and the race's box is on the screen, clear of the system bars and uncovered, and so is the result card's every button;
 // - the result has everybody in the order of their times, and your place goes on your rider's record;
-// - "Against the clock" on the card brings you back alone.
+// - "Against the clock" on the card brings you back alone, with the line of your best run on the trail.
 // SHOT=<folder> saves pictures. Run: npm run test:browser
 import assert from 'node:assert/strict';
 import { chromium, serve, boot, WHISTLER } from './harness.mjs';
@@ -56,6 +56,13 @@ async function race(view) {
   for (const id of ['resChallenge', 'resAgain', 'resRace', 'resReplay', 'resClose']) assert.deepEqual(await page.evaluate((id) => { const e = document.getElementById(id); document.getElementById('unlock')?.remove(); e.scrollIntoView({ block: 'center' }); return window.__probe(e); }, id), [], `${view}: ${id}`);
   assert.equal(await page.textContent('#resRace'), 'Against the clock'); await page.tap('#resRace');
   await page.waitForFunction(() => { const d = window.__dirtline; return d.ride.run && d.ride.run.state === 'ready' && !d.field.on; }, null, { timeout: 20000 }); assert.ok(!(await page.evaluate(() => window.__shown(document.getElementById('runPlace')))));
+  // against the clock you have the line of your best run in front of you (src/trace.js), on the ground, from close by to far ahead; and it can be turned off
+  // (this rider hopped down the trail above: a run ridden properly takes the place of that one)
+  await page.waitForFunction(() => window.__dirtline.ride.run.state === 'running', null, { timeout: 40000 });
+  await page.evaluate(() => { const d = window.__dirtline, P = d.ride.run.route.pts, g = []; let left = 0; for (let i = 1; i < P.length; i++) { const a = P[i - 1], b = P[i], l = Math.hypot(b.x - a.x, b.z - a.z); for (; left < l; left += 0.9) { const x = a.x + (b.x - a.x) * left / l, z = a.z + (b.z - a.z) * left / l; g.push(x, d.world.height(x, z) ?? 0, z, 0); } left -= l; } d.ride.run.ghostData = g; });
+  const line = await page.waitForFunction(() => { const d = window.__dirtline, L = d.line; if (!L.mesh.visible || d.ride.run.state !== 'running') return null; const P = L.mesh.position; let off = 0; for (let i = 0; i < L.seen.length * 2; i++) off = Math.max(off, Math.abs(L.pos[i * 3 + 1] + P.y - d.world.height(L.pos[i * 3] + P.x, L.pos[i * 3 + 2] + P.z))); return { n: L.seen.length, from: L.seen[0].d, to: L.seen.at(-1).d, off, flown: L.seen.some((q) => q.p.up) }; }, null, { timeout: 40000 }).then((h) => h.jsonValue());
+  assert.ok(line.n > 40 && line.from < 4 && line.to > 40, `${view}: ${JSON.stringify(line)}`); if (!line.flown) assert.ok(line.off < 0.3, `on the ground: ${line.off}`);
+  await page.evaluate(() => document.querySelector('[data-set="line"] [data-v="0"]').click()); await page.waitForFunction(() => !window.__dirtline.line.mesh.visible, null, { timeout: 20000 }); await page.evaluate(() => document.querySelector('[data-set="line"] [data-v="1"]').click()); await page.waitForFunction(() => window.__dirtline.line.mesh.visible, null, { timeout: 20000 });
   await ctx.close();
 }
 try {
