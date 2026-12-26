@@ -100,15 +100,16 @@ export function paveMaterial() {
         vec3 c = mix(vec3(0.26, 0.245, 0.225), vec3(0.345, 0.335, 0.31), slabs) * (1.0 + each * mix(0.4, 0.14, slabs) * near + chip * 0.5 + wear * 0.55); c *= 1.0 - gap * 0.55;
         // the kerbstones: paler, a metre each; dirt lies against their foot
         vec3 k = vec3(0.4, 0.39, 0.37) * (1.0 + chip * 0.6 + wear * 0.3) * (1.0 - 0.6 * joint(vPv.x, 0.008, px.x)); c = mix(c, k, kerb); c *= mix(1.0, 0.8, kerb * smoothstep(${f(PAVE.EDGE - 0.04)}, ${f(PAVE.EDGE)}, vPv.y));
-        // the gutter: a course of flat stones, or a pan of concrete; the kerb's foot is dirty
-        float gut = smoothstep(px.y, 0.0, vPv.y + 0.001) * step(vPv.y, -0.001); vec3 gc = mix(vec3(0.25, 0.24, 0.225) * (1.0 - 0.5 * joint(vPv.x * 5.0, 0.05, px.x * 5.0)), vec3(0.3, 0.295, 0.28) * (1.0 - 0.4 * joint(vPv.x / 3.0, 0.003, px.x / 3.0)), slabs) * (1.0 + chip * 0.7 + wear * 0.6);
+        // the gutter: three courses of setts, no two of one grey, or a pan of concrete; the kerb's foot is dirty
+        vec2 s = vec2(vPv.x / 0.13, -vPv.y / ${f(PAVE.GUTTER / 3)}); s.x += 0.5 * mod(floor(s.y), 2.0); n = floor(s.x) + floor(s.y) * 57.0 + 7.0; h = fract(vec3(n, n * 0.37, n) * 0.1031); h += dot(h, h.yzx + 33.33); each = (fract((h.x + h.y) * h.z) - 0.5) * (1.0 - smoothstep(0.3, 1.2, px.x / 0.13));
+        float gut = smoothstep(px.y, 0.0, vPv.y + 0.001) * step(vPv.y, -0.001); vec3 gc = mix(vec3(0.33, 0.325, 0.315) * (1.0 + 0.45 * each) * (1.0 - 0.6 * max(joint(s.x, 0.05, px.x / 0.13), joint(s.y, 0.07, px.y / ${f(PAVE.GUTTER / 3)}))), vec3(0.3, 0.295, 0.28) * (1.0 - 0.4 * joint(vPv.x / 3.0, 0.003, px.x / 3.0)), slabs) * (1.0 + chip * 0.7 + wear * 0.6);
         c = mix(c, gc * mix(0.62, 1.0, smoothstep(-0.02, -0.1, vPv.y)), gut);
         if (vPv.z < 2.5) c = mix(c, vec3(0.13, 0.12, 0.08), smoothstep(vPv.z - 0.25, vPv.z + 0.05, vPv.y + wear * 0.3 + chip * 0.2) * 0.75);   // moss and earth at the back
         c = mix(c, vec3(0.3, 0.29, 0.27) * (1.0 + chip * 0.6), step(vPv.z + 0.004, vPv.y));   // its sides
         diffuseColor.rgb = c;
       }`);
   };
-  m.customProgramCacheKey = () => 'dl-pave-3'; return wettenAs(m, 'asphalt', 0.4);
+  m.customProgramCacheKey = () => 'dl-pave-4'; return wettenAs(m, 'asphalt', 0.4);
 }
 export class Pavements {
   // o: { roads: Roads, ground(x, z) -> m or null, yard(x, z), free(x, z, road), house(x, z) }

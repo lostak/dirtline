@@ -172,7 +172,7 @@ test('facadeMaterial: every shader hook lands in three.js Lambert (coats, window
   const m = facadeMaterial(), L = THREE.ShaderLib.lambert, sh = { uniforms: {}, vertexShader: L.vertexShader, fragmentShader: L.fragmentShader };
   m.onBeforeCompile(sh);
   assert.match(sh.vertexShader, /attribute vec4 fac, col, acc, sty, win;[\s\S]*vFac = fac;/);
-  for (const q of [/uniform mediump sampler2DArray coatMap, bayMap;/, /texture\(coatMap/, /texture\(bayMap/, /diffuseColor\.rgb = wall;/, /totalEmissiveRadiance \+= vec3\(1\.0, 0\.56, 0\.22\) \* lamp/, /outgoingLight \+= bGlass/]) assert.match(sh.fragmentShader, q);
+  for (const q of [/uniform mediump sampler2DArray coatMap, bayMap;/, /texture\(coatMap/, /texture\(bayMap/, /min\(abs\(qx\.x\) \+ abs\(qy\.x\), 0\.1\)\) b = vec4\(0\.5/, /vFac\.w > 0\.0 && vFac\.y < 0\.22/, /if \(cell\.y > vCol\.a - 1\.5\) role = 4\.0;/, /diffuseColor\.rgb = wall;/, /totalEmissiveRadiance \+= vec3\(1\.0, 0\.56, 0\.22\) \* lamp/, /outgoingLight \+= bGlass/]) assert.match(sh.fragmentShader, q);
   assert.ok(!/\bsin\(/.test(sh.fragmentShader.slice(sh.fragmentShader.indexOf('vec2 coat'), sh.fragmentShader.indexOf('diffuseColor.rgb = wall')).replace(/\/\/.*/g, '')), 'no sin() hashes');
   assert.equal(m.side, THREE.FrontSide, 'every piece is wound to look outwards: the far walls of a house are not painted');
 });

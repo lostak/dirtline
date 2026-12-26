@@ -1,7 +1,8 @@
 // What a house has besides walls and a roof, for the houses near you: the roof's own thickness and the boards under it, chimneys, balconies,
 // dormers, a step and a little roof at the door. In squares of CELL metres, one mesh each, wearing the houses' own
 // paint (src/buildings.js); a square is built a few houses a frame as you come near and let go when you are well past.
-// dress(b, M) is pure (tested): it adds one built house's things to M, the smallest to N, which is drawn from NEAR m only.
+// dress(b, M) is pure (tested): it adds one built house's things to M, the smallest to N, which is drawn from NEAR m only, and its
+// balconies' railings to rails (src/railing.js).
 import * as THREE from '../vendor/three.module.min.js';
 import { COAT, BAY } from './facade-paint.js';
 import { lot } from './house-style.js';
@@ -10,6 +11,7 @@ import { ringArea } from './water.js';
 import { onRoof } from './rooftop.js';
 import { BOARD, awningOf, boardSpot, firstDeck } from './shopfront.js';
 import { trim, flowers, dormered } from './house-trim.js';
+import { RAILING, railingOf, fence, fences, railingGeometry, railingMaterial } from './railing.js';
 
 export const DRESS = {
   CELL: 80, R: { low: 170, medium: 260, high: 360 }, KEEP: 1.35,   // m: how near; let go this many times as far off
@@ -29,15 +31,15 @@ export function chimneyAt(b) {
   const S = b.style, g = b.wings && b.wings[0]; if (!g || !S.chimney) return null; const { c: [cx, cz], u, v, hl, hw } = g;
   const a = (lot(b.id, 21) - 0.5) * 1.1 * Math.max(0, b.roof === 'gable' ? hl : hl - hw), w = (lot(b.id, 22) < 0.5 ? -1 : 1) * hw * 0.22, c = [cx + u[0] * a + v[0] * w, cz + u[1] * a + v[1] * w], y = g.ridge + DRESS.OVER * (0.7 + 0.5 * lot(b.id, 23)); return { c, y, top: [c[0], y + 0.34, c[1]] };
 }
-export function dress(b, M, piece, N = M) {
+export function dress(b, M, piece, N = M, rails = fences()) {
   const S = b.style; if (!S || !b.wings && b.roof !== 'flat') return M; const name = S.eave > 0.9 ? 'chalet' : 'house', dark = S.frame < 0.5, WOOD = name === 'chalet' ? '#6b4d33' : dark ? '#4a3a2c' : '#d8d4c8';
   const tools = (M) => { const flat = (P, F, o) => piece(M, S, P, F, o), quad = (A, B, C, D, o, w = 1, h = 1, x = 0) => flat([A, B, C, A, C, D], [[x, 0], [x + w, 0], [x + w, h], [x, 0], [x + w, h], [x, h]], o);
   // the same, turned to look along way [x, y, z]
   const facing = (way, A, B, C, D, o, w, h, x) => { const e = [0, 1, 2].map((i) => B[i] - A[i]), f = [0, 1, 2].map((i) => C[i] - A[i]); (e[1] * f[2] - e[2] * f[1]) * way[0] + (e[2] * f[0] - e[0] * f[2]) * way[1] + (e[0] * f[1] - e[1] * f[0]) * way[2] < 0 ? quad(B, A, D, C, o, w, h, x) : quad(A, B, C, D, o, w, h, x); };
   return { flat, quad, facing }; }, { flat, quad, facing } = tools(M);
-  // a box standing on a plan of four corners [x, z], wound as the walls are; lid: its top, floor: its underside too
-  const box = (P, y0, y1, o, lid = true, floor = false) => {
-    for (let i = 0; i < 4; i++) { const [a, c] = [P[i], P[(i + 1) % 4]], L = Math.hypot(c[0] - a[0], c[1] - a[1]); quad([a[0], y0, a[1]], [c[0], y0, c[1]], [c[0], y1, c[1]], [a[0], y1, a[1]], o, L, y1 - y0); }
+  // a box standing on a plan of four corners [x, z], wound as the walls are; lid: its top, floor: its underside too; side: what its sides wear
+  const box = (P, y0, y1, o, lid = true, floor = false, side = o) => {
+    for (let i = 0; i < 4; i++) { const [a, c] = [P[i], P[(i + 1) % 4]], L = Math.hypot(c[0] - a[0], c[1] - a[1]); quad([a[0], y0, a[1]], [c[0], y0, c[1]], [c[0], y1, c[1]], [a[0], y1, a[1]], side, L, y1 - y0); }
     const L = Math.hypot(P[1][0] - P[0][0], P[1][1] - P[0][1]), W = Math.hypot(P[2][0] - P[1][0], P[2][1] - P[1][1]), up = (y) => P.map(([x, z]) => [x, y, z]); if (lid) quad(...up(y1), o, L, W); if (floor) { const [A, B, C, D] = up(y0); quad(D, C, B, A, o, L, W); }
   };
   // a plan's corners from a middle, two ways and half its sides; the way round that the walls go
@@ -58,7 +60,7 @@ export function dress(b, M, piece, N = M) {
       // a gutter along the eaves, and a pipe down the corner from it (not where the door's wall has its balcony)
       const [G, Gd, Pr] = DRESS.GUTTER, metal = { colour: S.hall ? '#6f7476' : name === 'chalet' ? '#7a5138' : dark ? '#4c4a47' : '#c9c7bf', coat: COAT.PLASTER }; if (!S.hut && !b.church) for (const sd of [1, -1]) {
         const w0 = sd * (HW + 0.004), w1 = sd * (HW + G), y = eave - 0.03, E = HL - 0.05; facing([v[0] * sd, 0, v[1] * sd], at(-E, w1, y - Gd), at(E, w1, y - Gd), at(E, w1, y), at(-E, w1, y), metal, 2 * E, Gd); facing(DOWN, at(-E, w0, y - Gd), at(E, w0, y - Gd), at(E, w1, y - Gd), at(-E, w1, y - Gd), metal, 2 * E, G); for (const e of [1, -1]) facing([u[0] * e, 0, u[1] * e], at(e * E, w0, y - Gd), at(e * E, w1, y - Gd), at(e * E, w1, y), at(e * E, w0, y), metal, G, Gd);
-        const e = lot(b.id, 41 + k) < 0.5 ? 1 : -1, a = e * (hl - 0.16), wall = sd * (hw + Pr + 0.02), p = [cx + u[0] * a + v[0] * wall, cz + u[1] * a + v[1] * wall]; if (k && b.wings.some((q, j) => j !== k && Math.abs((p[0] - q.c[0]) * q.u[0] + (p[1] - q.c[1]) * q.u[1]) < q.hl + 0.1 && Math.abs((p[0] - q.c[0]) * q.v[0] + (p[1] - q.c[1]) * q.v[1]) < q.hw + 0.1)) continue;
+        const e = lot(b.id, 41 + k) < 0.5 ? 1 : -1, a = e * (hl - (S.coat === COAT.LOGS ? 0.5 : 0.16)), wall = sd * (hw + Pr + 0.02), p = [cx + u[0] * a + v[0] * wall, cz + u[1] * a + v[1] * wall]; if (k && b.wings.some((q, j) => j !== k && Math.abs((p[0] - q.c[0]) * q.u[0] + (p[1] - q.c[1]) * q.u[1]) < q.hl + 0.1 && Math.abs((p[0] - q.c[0]) * q.v[0] + (p[1] - q.c[1]) * q.v[1]) < q.hw + 0.1)) continue;
         const low = eave - 0.42; box(plan(p, u, v, Pr, Pr), b.base - 0.8, low, metal, false);   // and back under the eaves to its gutter
         for (const [x0, x1] of [[-Pr, -Pr], [Pr, Pr]]) facing([u[0] * Math.sign(x0), 0, u[1] * Math.sign(x0)], at(a + x0, wall - sd * Pr, low - 0.05), at(a + x1, wall + sd * Pr, low - 0.05), at(a + x1, w1, y - Gd), at(a + x0, w1 - sd * 0.08, y - Gd), metal, 0.1, 0.5);
         facing([v[0] * sd, -0.3, v[1] * sd], at(a - Pr, wall + sd * Pr, low - 0.05), at(a + Pr, wall + sd * Pr, low - 0.05), at(a + Pr, w1, y - Gd), at(a - Pr, w1, y - Gd), metal, 0.1, 0.5);
@@ -114,16 +116,21 @@ export function dress(b, M, piece, N = M) {
   const [A, B] = b.front, L = Math.hypot(B[0] - A[0], B[1] - A[1]), u = [(B[0] - A[0]) / L, (B[1] - A[1]) / L], out = [-u[1], u[0]], y0 = b.base;
   const along = (s, o) => [A[0] + u[0] * s + out[0] * o, A[1] + u[1] * s + out[1] * o], plank = (s0, s1, o0, o1) => [along(s0, o1), along(s1, o1), along(s1, o0), along(s0, o0)];
   const deck = firstDeck(b); if (deck) {
-    const D = Math.min(DRESS.DEEP, Math.max(0.9, S.eave + 0.25)), s0 = L > 14 ? 0.5 : L * 0.07, s1 = L - s0, solid = name === 'chalet';
+    const D = Math.min(DRESS.DEEP, Math.max(0.9, S.eave + 0.25)), s0 = L > 14 ? 0.5 : L * 0.07, s1 = L - s0, rail = railingOf(b, wood.colour), solid = !rail, masonry = rail && rail.kind !== RAILING.WOOD && S.coat === COAT.PLASTER, slab = masonry ? { colour: '#cdc7ba', coat: COAT.PLASTER } : boards, bar = rail ? { colour: rail.colour, coat: COAT.PLASTER } : wood, thin = rail && rail.kind !== RAILING.WOOD ? 0.05 : 0.1;
     for (let k = deck; k < Math.min(S.storeys, 6); k++) {
-      const y = y0 + k * S.floor; if (y + 1.8 > b.top + (b.wings ? 1 : 0)) break; box(plank(s0, s1, 0, D), y - DRESS.SLAB, y, boards, true, true);
+      const y = y0 + k * S.floor; if (y + 1.8 > b.top + (b.wings ? 1 : 0)) break; box(plank(s0, s1, 0, D), y - DRESS.SLAB, y, slab, true, true, masonry ? slab : wood);
       if (solid) { const R = { colour: boards.colour, coat: COAT.BOARDS }, h = DRESS.RAIL * 0.86; for (const P of [plank(s0, s1, D - 0.06, D), plank(s0, s0 + 0.06, 0, D), plank(s1 - 0.06, s1, 0, D)]) box(P, y, y + h, R); }
-      else { for (const h of [0.35, 0.65]) box(plank(s0, s1, D - 0.04, D), y + h, y + h + 0.05, wood); for (let q = 0, n = Math.max(2, Math.round((s1 - s0) / 1.8)); q <= n; q++) { const s = s0 + (s1 - s0 - 0.1) * q / n; box(plank(s, s + 0.1, D - 0.1, D), y, y + DRESS.RAIL, wood); } }
-      box(plank(s0 - 0.03, s1 + 0.03, D - 0.12, D + 0.05), y + DRESS.RAIL - 0.09, y + DRESS.RAIL, wood); for (const e of [s0, s1 - 0.1]) box(plank(e, e + 0.1, 0, D), y + DRESS.RAIL - 0.09, y + DRESS.RAIL, wood);
+      else {
+        for (let q = 0, n = Math.max(2, Math.round((s1 - s0) / 1.8)); q <= n; q++) { const s = s0 + (s1 - s0 - thin) * q / n; box(plank(s, s + thin, D - 0.05 - thin / 2, D - 0.05 + thin / 2), y, y + DRESS.RAIL, bar); }
+        fence(rails, along(s0, D - 0.05), along(s1, D - 0.05), y, out, rail); for (const [s, e] of [[s0 + thin / 2, -1], [s1 - thin / 2, 1]]) fence(rails, along(s, 0), along(s, D - 0.05), y, [u[0] * e, u[1] * e], rail);
+        // a stone slab rests on corbels
+        if (masonry) for (let q = 0, n = Math.max(1, Math.round((s1 - s0) / 2.4)); q <= n; q++) { const s = s0 + 0.1 + (s1 - s0 - 0.36) * q / n; box(plank(s, s + 0.16, 0, D * 0.55), y - DRESS.SLAB - 0.2, y - DRESS.SLAB, slab, false, true); }
+      }
+      const [g0, g1, gh] = thin < 0.1 ? [D - 0.08, D - 0.02, 0.045] : [D - 0.12, D + 0.05, 0.09]; box(plank(s0 - 0.03, s1 + 0.03, g0, g1), y + DRESS.RAIL - gh, y + DRESS.RAIL, bar, true, true); for (const e of [s0, s1 - thin]) box(plank(e, e + thin, 0, D - 0.03), y + DRESS.RAIL - gh, y + DRESS.RAIL, bar, true, true);
       if (solid && (!S.hall || S.flowers)) flowers((s, o) => along(s, D + 0.05 + o), s0 + 0.2, s1 - 0.2, y + DRESS.RAIL - 0.02, b.id + k * 53, wood, { quad, facing });   // geraniums
     }
     // posts to the ground, where it reaches out far
-    if (!solid && deck === 1) for (const s of [s0, s1 - 0.16]) box(plank(s, s + 0.16, D - 0.16, D), y0 - 1.5, y0 + S.floor - DRESS.SLAB, wood);
+    if (!solid && !masonry && deck === 1) for (const s of [s0, s1 - 0.16]) box(plank(s, s + 0.16, D - 0.16, D), y0 - 1.5, y0 + S.floor - DRESS.SLAB, wood);
   } else if (!S.hut && L > 2.6 && !(b.trades && b.trades.some((t) => t.i === b.wall && t.kind !== 'inn'))) {
     // a little roof on two brackets over the door, and a step
     const n = Math.max(1, Math.round((L - 0.7) / 3.1)), k = 1 / Math.max(2.5, Math.min(3.9, (L - 0.7) / n)), s = L / 2 + (Math.floor((S.seed / 251) * n) + 0.5 - n / 2) / k, y = y0 + 2.42;
@@ -135,10 +142,10 @@ export function dress(b, M, piece, N = M) {
 
 export class HouseDress {
   // make(M): a geometry of it; piece: how a flat piece is added; mat: the houses' material
-  constructor(root, mat, { make, piece, mesh }) { Object.assign(this, { root, mat, make, piece, mesh }); this.cells = new Map(); this.R = DRESS.R.low; this.N = DRESS.NEAR.low; this.made = 0; }   // made: squares built so far
+  constructor(root, mat, { make, piece, mesh }) { Object.assign(this, { root, mat, make, piece, mesh }); this.cells = new Map(); this.bars = railingMaterial(); this.R = DRESS.R.low; this.N = DRESS.NEAR.low; this.made = 0; }   // made: squares built so far
   // extra(b, M, piece): what else stands with a house (src/gardens.js)
   setQuality(name) { this.R = DRESS.R[name] || DRESS.R.low; this.N = DRESS.NEAR[name] || DRESS.NEAR.low; }
-  set(list) { this.clear(); for (const b of list) { const k = Math.floor(b.outer[0][0] / DRESS.CELL) + ',' + Math.floor(b.outer[0][1] / DRESS.CELL); let c = this.cells.get(k); if (!c) this.cells.set(k, (c = { k, bs: [], mesh: null, work: null, stale: true, x: (Math.floor(b.outer[0][0] / DRESS.CELL) + 0.5) * DRESS.CELL, z: (Math.floor(b.outer[0][1] / DRESS.CELL) + 0.5) * DRESS.CELL })); b.cell = c; c.bs.push(b); } }
+  set(list) { this.clear(); for (const b of list) { const k = Math.floor(b.outer[0][0] / DRESS.CELL) + ',' + Math.floor(b.outer[0][1] / DRESS.CELL); let c = this.cells.get(k); if (!c) this.cells.set(k, (c = { k, bs: [], mesh: null, fine: null, rails: null, work: null, stale: true, x: (Math.floor(b.outer[0][0] / DRESS.CELL) + 0.5) * DRESS.CELL, z: (Math.floor(b.outer[0][1] / DRESS.CELL) + 0.5) * DRESS.CELL })); b.cell = c; c.bs.push(b); } }
   // does it have its eaves and the rest up?
   has(b) { return !!b.cell && !b.cell.stale; }
   // these houses have been built (again)
@@ -146,14 +153,15 @@ export class HouseDress {
   // the rider is at (x, z); ms to spend. The nearest square first
   update(x, z, budget = 1) {
     const t0 = performance.now(); let next = null, near = Infinity;
-    for (const c of this.cells.values()) { const d = Math.hypot(c.x - x, c.z - z); if (c.fine) c.fine.visible = d < this.N; if (c.mesh && d > this.R * DRESS.KEEP) { this.drop(c); c.stale = true; } if (c.stale && d < this.R && d < near && c.bs.some((b) => b.style)) { near = d; next = c; } }
+    for (const c of this.cells.values()) { const d = Math.hypot(c.x - x, c.z - z); if (c.fine) c.fine.visible = d < this.N; if (c.rails) c.rails.visible = d < this.N * RAILING.SEEN; if (c.mesh && d > this.R * DRESS.KEEP) { this.drop(c); c.stale = true; } if (c.stale && d < this.R && d < near && c.bs.some((b) => b.style)) { near = d; next = c; } }
     if (!next) return false; if (near < DRESS.CLOSE) budget *= 2;   // (what you ride past comes first)
-    const w = next.work ||= { i: 0, M: this.mesh(), N: this.mesh() };
-    while (w.i < next.bs.length) { const b = next.bs[w.i++]; if (b.style && b.base !== undefined) { dress(b, w.M, this.piece, w.N); if (this.extra) this.extra(b, w.M, this.piece); } if (performance.now() - t0 > budget) return true; }
+    const w = next.work ||= { i: 0, M: this.mesh(), N: this.mesh(), G: fences() };
+    while (w.i < next.bs.length) { const b = next.bs[w.i++]; if (b.style && b.base !== undefined) { dress(b, w.M, this.piece, w.N, w.G); if (this.extra) this.extra(b, w.M, this.piece); } if (performance.now() - t0 > budget) return true; }
     this.drop(next); next.work = null; next.stale = false; this.made++; if (w.M.pos.length) { const m = next.mesh = new THREE.Mesh(this.make(w.M), this.mat); m.name = 'housedress'; m.receiveShadow = true; this.root.add(m); }
     if (w.N.pos.length) { const m = next.fine = new THREE.Mesh(this.make(w.N), this.mat); m.name = 'housetrim'; m.receiveShadow = true; m.visible = near < this.N; this.root.add(m); }
+    if (w.G.ix.length) { const m = next.rails = new THREE.Mesh(railingGeometry(w.G), this.bars); m.name = 'railings'; m.receiveShadow = true; m.visible = near < this.N * RAILING.SEEN; this.root.add(m); }
     return true;
   }
-  drop(c) { for (const k of ['mesh', 'fine']) if (c[k]) { this.root.remove(c[k]); c[k].geometry.dispose(); c[k] = null; } }
+  drop(c) { for (const k of ['mesh', 'fine', 'rails']) if (c[k]) { this.root.remove(c[k]); c[k].geometry.dispose(); c[k] = null; } }
   clear() { for (const c of this.cells.values()) { this.drop(c); for (const b of c.bs) b.cell = null; } this.cells.clear(); }
 }

@@ -291,7 +291,7 @@ export function roadMaterial() {
         float lane = hw > 2.4 ? abs(a - hw * 0.5) : a, band = 1.0 - smoothstep(0.25, 0.6, abs(lane - 0.75));
         c *= (1.0 + chip * 0.8) * (1.0 + 0.13 * band - 0.13 * (1.0 - smoothstep(0.1, 0.5, lane))) * (1.0 + 0.16 * (w.r - 0.5) * (0.4 + old));
         c = mix(c, vec3(0.27, 0.235, 0.19) * (1.0 + chip), 0.42 * smoothstep(-0.75, -0.05, past + wear * 0.5) * (1.0 - open));   // blotched with age, and dusty where no wheel sweeps it
-        c *= 1.0 - 0.62 * mix(smoothstep(0.3, 0.72, w.g), w.g, smoothstep(0.015, 0.06, fw)) * old;   // (close up a crack is a thin line, not a smudge)
+        c *= 1.0 - 0.46 * mix(smoothstep(${TAR.CRACK[0]}, ${TAR.CRACK[1]}, w.g + chip * 0.1), w.g * w.g * 0.9, smoothstep(0.015, 0.06, fw)) * old;   // (close up a crack is a thin line, not a smudge)
         // paint, chipped where the road is worn
         if (lined > 0.5) {
           float two = yellowK * step(3.9, hw), mid = abs(a - 0.13 * two), cover = clamp(0.15 / (fw * 2.5), 0.0, 1.0);   // far away a 15 cm line is under a pixel: fade it to its coverage instead of sparkling
@@ -330,7 +330,7 @@ export function roadMaterial() {
       }`);
     slender(sh, SLENDER.ROAD);
   };
-  m.customProgramCacheKey = () => 'dl-road-7';
+  m.customProgramCacheKey = () => 'dl-road-8';
   return wettenAs(m, 'asphalt');   // rain: wet asphalt darkens and mirrors the sky
 }
 

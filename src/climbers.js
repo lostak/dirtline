@@ -5,7 +5,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { COAT, BAY } from './facade-paint.js';
 import { lot } from './house-style.js';
-import { PLAN, bayOf } from './facade-plan.js';
+import { PLAN, bayOf, landing } from './facade-plan.js';
 import { FOL, Leaves, shared } from './foliage.js';
 import { plantMaterial } from './understory.js';
 import { overShade } from './castshade.js';
@@ -33,7 +33,7 @@ export function holesOf(b, i) {
   const S = b.style, r = b.ring, w = b.bays(i), out = []; if (!w.n) return out; const [A, B] = [r[i], r[(i + 1) % r.length]], L = Math.hypot(B[0] - A[0], B[1] - A[1]), front = i === b.face, door = front ? Math.floor((S.seed / 251) * w.n) : -1, u = 1 / (w.k * BAY.W), v = S.floor / BAY.H;
   for (let j = 0; j < S.storeys; j++) for (let c = 0; c < w.n; c++) {
     const s = L / 2 + (c + 0.5 - w.n / 2) / w.k, what = bayOf(b.plans ? b.plans[i] : PLAN.NONE, S.seed, front ? door : 255, c, j, S.ground < BAY.GARAGE); let h = FULL, up = 0;
-    if (!(j === 0 && (c === door || (front && S.garage)))) { if (what === PLAN.BLANK) continue; if (what !== PLAN.FRENCH) { h = what === PLAN.STAIR ? HOLE[BAY.SMALL] : HOLE[j === 0 ? S.ground : what === PLAN.OTHER ? S.other : S.upper] || FULL; if (what === PLAN.STAIR) up = PLAN.HALF * S.floor; } }
+    if (!(j === 0 && (c === door || (front && S.garage)))) { if (what === PLAN.BLANK) continue; if (what !== PLAN.FRENCH) { h = what === PLAN.STAIR ? HOLE[BAY.SMALL] : HOLE[j === 0 ? S.ground : what === PLAN.OTHER ? S.other : S.upper] || FULL; if (what === PLAN.STAIR) { up = landing(j, S.storeys) * S.floor; if (up < 0) continue; } } }
     const y = b.base + j * S.floor + up; out.push([s - h[0] * u, s + h[0] * u, h[1] < 0 ? -Infinity : y + h[1] * v, y + h[2] * v]);
   }
   return out;

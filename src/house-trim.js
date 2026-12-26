@@ -6,6 +6,7 @@ import { lot } from './house-style.js';
 import { PLAN, bayOf } from './facade-plan.js';
 
 export const TRIM = {
+  LOG: { H: COAT.M / 8, OUT: 0.26, R: 0.125, PROUD: 0.03 },   // m: a log house's corners: a log's height (as src/facade-paint.js paints them), how far its end stands past the corner, half its thickness, how far it bulges out of the wall
   CORNER: [0.13, 0.025], BAND: [0.17, 0.04],      // m: a corner's boards, how wide and how far out; the band's height and how far out
   BOX: { DEEP: 0.2, HIGH: 0.17, OFF: 0.02, CLEAR: 0.5, PIECE: 0.42 },   // m: a flower box under a sill; how far its sill is above the ground outside at least; one bunch
   PANEL: { W: 1.02, H: 1.68, GAP: 0.03, UP: 0.09, ROWS: 2, MOST: 7 }, ROOFLIGHT: { W: 0.86, H: 1.2, UP: 0.07, EVERY: 4.2 },
@@ -74,6 +75,19 @@ export function onSlopes(b) {
 // has it dormers in its roof? (src/house-dress.js builds them)
 export function dormered(b) { const S = b.style, g = b.wings && b.wings[0]; if (!g) return false; const gable = b.roof === 'gable'; return !S.hut && S.pitch > 0.4 && g.hw * S.pitch > 2.3 && (gable ? g.hl - 1 : g.hl - g.hw * 0.8) > 1.6 && lot(b.id, 24) < (S.hall ? 0.75 : 0.34); }
 
+// the corner of a log house: the logs of its two walls lie across one another by turns, and each one's end stands past the corner
+// c: the corner, P, Q: the ways of the wall before it and the one after it, going round
+export function logEnds(b, c, P, Q, foot, top, flat) {
+  const { H, OUT, R, PROUD } = TRIM.LOG, S = b.style, skin = { colour: S.colour, coat: COAT.LOGS }, cut = { colour: '#c4a274', coat: COAT.PLASTER };
+  for (let j = Math.ceil((foot - b.base) / H - 1e-6); b.base + (j + 1) * H <= top; j++) {
+    const first = !(j & 1), d = first ? P : [-Q[0], -Q[1]], o = first ? [-P[1], P[0]] : [-Q[1], Q[0]], y = b.base + (j + 0.5) * H, out = OUT * (0.8 + 0.4 * lot(b.id + j * 13, 97));   // d: the way it sticks out, o: out of its wall
+    const ring = [0, 1, 2, 3, 4, 5].map((k) => { const t = (k + 0.5) * Math.PI / 3, w = PROUD - R + Math.cos(t) * R, h = Math.sin(t) * H / 2; return [w, h]; }), at = ([w, h], s) => [c[0] + d[0] * s + o[0] * w, y + h, c[1] + d[1] * s + o[1] * w];
+    const turned = d[0] * o[1] - d[1] * o[0] > 0, tri = (A, B, C, F, look) => flat(turned ? [A, C, B] : [A, B, C], turned ? [F[0], F[2], F[1]] : F, look), v = (h) => (j + 0.5) * H + h * 0.8;
+    for (let k = 0; k < 6; k++) { const a = ring[k], e = ring[(k + 1) % 6], A = at(a, -0.06), B = at(e, -0.06), C = at(e, out), D = at(a, out); tri(A, B, C, [[0, v(a[1])], [0, v(e[1])], [out, v(e[1])]], skin); tri(A, C, D, [[0, v(a[1])], [out, v(e[1])], [out, v(a[1])]], skin); }
+    for (let k = 1; k < 5; k++) tri(at(ring[0], out), at(ring[k], out), at(ring[k + 1], out), [ring[0], ring[k], ring[k + 1]], cut);
+  }
+}
+
 // near: into another mesh, drawn only from close by, go what is too small to see from the next street
 export function trim(b, T, near) {
   const { flat, quad, facing, wood } = near, S = b.style, r = b.ring; if (!r || S.hut) return; const n = r.length, light = S.frame > 0.5;
@@ -83,12 +97,12 @@ export function trim(b, T, near) {
     const [A, C] = [r[i], r[(i + 1) % n]], L = Math.hypot(C[0] - A[0], C[1] - A[1]); if (L < 0.3) return; const u = [(C[0] - A[0]) / L, (C[1] - A[1]) / L], o = [-u[1], u[0]], at = (s, d, h) => [A[0] + u[0] * s + o[0] * d, h, A[1] + u[1] * s + o[1] * d];
     facing([o[0], 0, o[1]], at(-O, O, y - H), at(L + O, O, y - H), at(L + O, O, y), at(-O, O, y), B, L, H); facing([0, 1, 0], at(-O, O, y), at(L + O, O, y), at(L, 0, y + 0.02), at(0, 0, y + 0.02), B, L, O); facing([0, -1, 0], at(-O, O, y - H), at(L + O, O, y - H), at(L, 0, y - H), at(0, 0, y - H), B, L, O);
   };
-  if (S.coat === COAT.SIDING && !b.church) {
+  if ((S.coat === COAT.SIDING || S.coat === COAT.LOGS) && !b.church) {
     const [W, O] = TRIM.CORNER, foot = S.base ? b.base + S.floor : b.base - 1;
     const way = r.map((p, i) => { const q = r[(i + 1) % n], L = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1; return [(q[0] - p[0]) / L, (q[1] - p[1]) / L, L]; });
     for (let i = 0; i < n; i++) {
       const h = (i + n - 1) % n, P = way[h], Q = way[i], turn = P[0] * Q[1] - P[1] * Q[0]; if (turn > -0.7 || P[2] < 0.6 || Q[2] < 0.6) continue;   // (an outer corner, near enough square)
-      const top = (b.ends ? b.ends[i][0] : b.rim) - 0.01; if (top - foot < 1.5) continue; const c = r[i], cut = (e, s) => [c[0] + e[0] * s, c[1] + e[1] * s], X = [c[0] + (P[0] - Q[0]) * O, c[1] + (P[1] - Q[1]) * O];
+      const top = (b.ends ? b.ends[i][0] : b.rim) - 0.01; if (top - foot < 1.5) continue; if (S.coat === COAT.LOGS) { logEnds(b, r[i], P, Q, foot, top - 0.25, flat); continue; } const c = r[i], cut = (e, s) => [c[0] + e[0] * s, c[1] + e[1] * s], X = [c[0] + (P[0] - Q[0]) * O, c[1] + (P[1] - Q[1]) * O];
       const a = cut(P, -W), d = cut(Q, W), A = [a[0] - Q[0] * O, a[1] - Q[1] * O], D = [d[0] + P[0] * O, d[1] + P[1] * O]; for (const [s, e] of [[A, X], [X, D]]) quad([s[0], foot, s[1]], [e[0], foot, e[1]], [e[0], top, e[1]], [s[0], top, s[1]], board, W, top - foot);
     }
   }

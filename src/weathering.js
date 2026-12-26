@@ -9,6 +9,7 @@ export const AGE = {
   STREAK: 0.2, RUN: 0.45,        // the streaks at the eaves, and how soon they run dry (1/m)
   SILVER: { bare: 0.55, painted: 0.1 }, PATCHY: [-0.9, 0.8],   // how grey bare and painted boards go on the oldest; where: by the blotches
   MOSS: 0.62, MOSSY: [0.115, 0.135, 0.05],   // how much of the oldest roof it covers, its colour
+  OWN: { k: 0.55, LOGS: 8, BOARDS: 14, FADE: [35, 80] },   // boards and logs each go their own way: how much of the blotches that is, how many of them the paint has across it, and from how far off (m) they can't be told apart
   FAR: 260,                      // m: from here on it is not looked for
 };
 export const MOSS_U = { value: 1 };   // 1 where it is green, 0 in the desert
@@ -29,6 +30,7 @@ export const AGE_GLSL = `
     float worn = 1.0 - smoothstep(${f(AGE.FAR * 0.6)}, ${f(AGE.FAR)}, away), age = (floor(mod(vWin.z * 73.0 + 41.5, 251.0))) / 251.0, up = vCol.a * abs(vFac.w), under = max(up - vFac.y, 0.0);
     vec2 own = vec2(age * 17.0, age * 5.0); float blotch = clamp((texture(coatMap, vec3(vFac.xy * vec2(0.071, 0.083) + own, ${COAT.PLASTER}.0)).r - 0.5) * 12.0, -1.0, 1.0);
     bool boards = ${is(COAT.BOARDS)} || ${is(COAT.LOGS)}, painted = ${is(COAT.SIDING)}, roof = vSty.x > ${COAT.SLATE - 0.5}, plaster = vSty.x < 0.5;
+    if (boards) { float row = floor((${is(COAT.LOGS)} ? vFac.y * ${f(AGE.OWN.LOGS / COAT.M)} : vFac.x * ${f(AGE.OWN.BOARDS / COAT.M)}) + 0.001), it = floor(mod(row * row * 7.0 + row * 31.0 + vWin.z * 3.0 + 0.5, 251.0)) / 125.0 - 1.0, k = ${f(AGE.OWN.k)} * (1.0 - smoothstep(${f(AGE.OWN.FADE[0])}, ${f(AGE.OWN.FADE[1])}, away)); blotch = mix(blotch, it, k); }
     wall *= 1.0 + blotch * worn * (roof ? ${f(AGE.BLOTCH.roof)} : plaster ? ${f(AGE.BLOTCH.plaster)} : boards || painted ? ${f(AGE.BLOTCH.boards)} : ${f(AGE.BLOTCH.masonry)});
     if (up > 0.5 && !roof) {
       if (!boards && under < 6.0) { float run = clamp((texture(coatMap, vec3(vFac.x * 0.37 + own.y, vFac.y * 0.021 + own.x, ${COAT.PLASTER}.0)).r - 0.5) * 12.0, 0.0, 1.0);
