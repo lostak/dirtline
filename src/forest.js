@@ -9,7 +9,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { sent } from './sent.js';
 import { wettenAs } from './rain.js';
 import { overShade } from './castshade.js';
-import { logMaterial, bed, LOG, MOSS_U } from './deadwood.js';
+import { logMaterial, logLook, bed, LOG, MOSS_U } from './deadwood.js';
 import { stoneLook, cutBelow, lie } from './rocks.js';
 import { stoneColor } from './cliff.js';
 import { juniperShare } from './climate.js';
@@ -114,7 +114,7 @@ function debrisAt(w, i, j, x, z, c, out, dry = 0) {
 }
 
 // tree i of a mesh: at (x, y, z), sc big, turned and shaded its own way. sort: as in plantChunk; gum: the local broadleaves' tint
-const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _up = new THREE.Vector3(0, 1, 0), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color();
+const _look = [0, 0, 0], _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _up = new THREE.Vector3(0, 1, 0), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color();
 // red: the share of the conifers that are dying, their needles gone the colour of rust
 export const HUE = { WARM: 0.07, RUST: [2, 0.8, 0.5] };   // how far a living one goes to yellow or to blue; a dying one's tint
 function put(im, i, x, y, z, sc, sort, gum, red = 0) {
@@ -282,7 +282,9 @@ export class Forest {
         if (kind === 0) {
           e.set(0, a[k + 5], a[k + 6]); q.setFromEuler(e);
           s.set(a[k + 7], size, size); p.set(x, y + size * (1 - LOG.SINK), z);
-          col.setRGB(0.3 + t * 0.08, 0.22 + t * 0.05, 0.15 + t * 0.03, THREE.SRGBColorSpace);   // weathered bark
+          // it was one of the trees round here (settled once, like how it lies)
+          const was = ch.was ||= new Int8Array(a.length / 8).fill(-1); if (was[k / 8] < 0) { const l = this.w.leafyAt ? this.w.leafyAt(x, z, y) : broadShare(y); was[k / 8] = t < (l || 0) ? 1 : 0; }
+          const own = this.feet[was[k / 8]]; logLook((own && own.sort) || (was[k / 8] ? 'maple' : 'spruce'), (t * 7) % 1, _look, 0); col.setRGB(..._look, THREE.LinearSRGBColorSpace);
         } else {
           e.set(0, a[k + 5], 0); q.setFromEuler(e); q.premultiply(lie(tip, y - this.w.ground(x + size * 0.7, z), y - this.w.ground(x, z + size * 0.7), size * 0.7));
           s.set(size * 1.1, size * (0.55 + t * 0.35), size * (0.65 + t * 0.4)); p.set(x, y - s.y * DEBRIS.SUNK, z);

@@ -99,3 +99,13 @@ test('a flat roof: a cornice round its edge that shows its face from below and a
   assert.ok(n.stairs > 40 && n.cooler > 200 && n.light > 120 && n.vent > 200, JSON.stringify(n)); assert.ok(bare < 6, `${bare} bare`);
   const low = flatHouse(5, 34, 48, 15); low.deck = true; assert.equal(onRoof(low).length, 0, 'nothing on a roof another house stands over');
 });
+
+test('gables: in the Alps most plastered houses have a boarded one, the hills theirs of slate, the shares as written; never on a hut, a church or a house of boards', () => {
+  for (const p of PLACES) { let n = 0; const got = new Map(); for (let i = 0; i < 6000; i++) { const s = houseStyle(p, i * 4099 + 17, 120, 5.7); if (s.coat === COAT.BOARDS || s.coat === COAT.LOGS) { assert.equal(s.peak, null); continue; } n++; if (s.peak) got.set(s.peak[0], (got.get(s.peak[0]) || 0) + 1); }
+    for (const [share, coat, colours] of p.peak || []) { const own = p.walls.filter((w) => w.coat !== COAT.BOARDS && w.coat !== COAT.LOGS), same = own.filter((w) => w.coat === coat && coat !== COAT.SIDING).reduce((s, w) => s + w.share, 0) / own.reduce((s, w) => s + w.share, 0), want = share * (1 - same); assert.ok(Math.abs((got.get(coat) || 0) / n - want) < 0.03, `${p.name}: ${((got.get(coat) || 0) / n).toFixed(2)}, not ${want.toFixed(2)}`); assert.ok(colours.length > 2); }
+    if (!p.peak) assert.equal(got.size, 0); assert.equal(houseStyle(p, 5, HUT - 1, 2.5).peak, null); }
+  // built: the triangle wears it, the walls under it do not
+  const p = placeAt(46.5, 10.1); let id = 1; while (!((s) => s.peak && s.gable && !s.flat)(houseStyle(p, id, 96, 5.7))) id++; const b = box(id), M = mesh(), S = houseStyle(p, id, 96, 5.7); buildingMesh(b, 100, M, p); let over = 0;
+  for (let i = 0; i < M.pos.length; i += 3) { const wall = [0, 1, 2].every((k) => M.sty[(i + k) * 4] === M.sty[i * 4]) && M.fac[i * 4 + 3] < 0, low = M.pos[i][1] < b.top - 0.2 && M.fac[i * 4 + 3] > 0; if (wall) { over++; assert.equal(M.sty[i * 4], S.peak[0]); } else if (low && M.win[i * 4 + 3] > 0) assert.notEqual(M.sty[i * 4], S.peak[0]); }
+  assert.ok(over >= 2, `${over} pieces of gable`);
+});

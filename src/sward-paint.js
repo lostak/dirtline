@@ -1,7 +1,7 @@
 // The ground's own grain up close: one tiling texture, painted here in code once (no download), that the ground shader
 // lays over the satellite photo near the rider (src/groundcover.js). Each channel is its own surface, and each averages
 // exactly a half, so the photo's brightness is kept:
-//   R  a mown-over meadow from above: thousands of blades lying across one another, combed in swirls, dark between them
+//   R  a meadow from above: tufts of blades that fan out from their roots, combed in swirls, over short growth, with clover in patches
 //   G  trodden earth: crumbs, clods and gravel
 //   B  which blades are green and which have dried to straw
 //   A  where the gravel stones are (0 elsewhere)
@@ -10,7 +10,7 @@
 // other, and throws its shadow. So the ground has relief up close that costs the frame nothing; when the sun moves, the
 // tile worker paints it again (src/sward.js). Up in the texture is +z in the world, right is +x, and so whoever lays it
 // on the ground must not turn it, or the light comes from the wrong side.
-export const SWARD = { SIZE: 1024, M: 2.4, BLADES: 9000, STONES: 520, HEAP: 1.1, STRAW: [0.15, 0.6] };   // M: metres one tile covers; HEAP: how much lighter the turf
+export const SWARD = { SIZE: 1024, M: 2.4, BLADES: 34000, UNDER: 0.45, TUFT: 17, CLOVER: 1300, STONES: 520, HEAP: 0.9, STRAW: [0.12, 0.5] };   // UNDER: the share of its blades that are short growth, TUFT: blades to a tuft; M: metres one tile covers; HEAP: how much lighter the turf
 // is in its tufts, a hand wide, than between them (which still shows where single blades are too fine to); STRAW: the share of dry blades in a tuft, and how many more between
 // STONE: how much of a pebble stands out (of its radius), CRUMBS: how many crumbs of earth to a stone, CLOD: [20 cm, 5 cm, 2 cm lumps], BLADE: the turf's depth, TUFT: and how much
 // higher it stands in tufts (all m);
@@ -34,25 +34,42 @@ function lattice(per, seed) {
 let made = null;
 function matter(N, blades, stones) {
   if (made && made.N === N && made.blades === blades && made.stones === stones) return made;
-  const n2 = N * N, R = new Float32Array(n2), G = new Float32Array(n2), B = new Float32Array(n2), A = new Float32Array(n2), HG = new Float32Array(n2), HS = new Float32Array(n2), TU = new Float32Array(n2), w = (v) => ((v % N) + N) % N, u = N / 512, [c1, c2, c3] = RELIEF.CLOD, M = SWARD.M / N;
+  const n2 = N * N, R = new Float32Array(n2), G = new Float32Array(n2), B = new Float32Array(n2), A = new Float32Array(n2), HG = new Float32Array(n2), HS = new Float32Array(n2), TU = new Float32Array(n2), w = N & (N - 1) ? (v) => ((v % N) + N) % N : (v) => v & (N - 1), u = N / 512, [c1, c2, c3] = RELIEF.CLOD, M = SWARD.M / N;
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     const i = y * N + x, a = x / N, b = y / N, n1 = noise(a * 12, b * 12, 12, 2), n2 = noise(a * 48, b * 48, 48, 3), n3 = noise(a * 128, b * 128, 128, 4);
     R[i] = 0.12 + 0.1 * noise(a * 64, b * 64, 64, 1); B[i] = 0.35; { const t = noise(a * 9, b * 9, 9, 6) * 0.4 + noise(a * 20, b * 20, 20, 7) * 0.6, q = Math.min(1, Math.max(0, (t - 0.28) / 0.44)); TU[i] = q * q * (3 - 2 * q); } HG[i] = RELIEF.TUFT * TU[i];
     G[i] = 0.12 + 0.12 * n1 + 0.14 * n2 + 0.14 * n3; HS[i] = c1 * n1 + c2 * n2 + c3 * n3;
   }
-  // blades, the lower ones first: each brightens from its shaded root to its tip
-  for (let k = 0; k < blades; k++) {
-    let x = hash(k, 11) * N, y = hash(k, 12) * N;
-    const over = k / blades, comb = noise(x / N * 4, y / N * 4, 4, 5) * 4.5, turn = (hash(k, 13) - 0.5) * 3.4, len = (13 + hash(k, 14) * 20) * u;
-    let q = comb + turn; const tall = TU[w(Math.floor(y)) * N + w(Math.floor(x))], bend = (hash(k, 15) - 0.5) * 0.06, lum = 0.2 + 0.42 * over + 0.24 * hash(k, 16), dry = hash(k, 17) < SWARD.STRAW[0] + SWARD.STRAW[1] * (1 - tall) ? 0.75 + 0.25 * hash(k, 18) : 0.3 * hash(k, 18);
+  // one blade from (x, y) the way q points: darker at its root, lighter to its tip, with a light middle and thin at the end
+  const blade = (x, y, q, len, wide0, bend, lum, dry, low) => {
+    const heap = lum * (1 - SWARD.HEAP / 2 + SWARD.HEAP * TU[w(Math.floor(y)) * N + w(Math.floor(x))]);
     for (let s = 0; s < len; s++) {
-      const t = s / len, wide = (1.35 - t * 0.8) * u, v = lum * (0.5 + 0.75 * t) * (1 - SWARD.HEAP / 2 + SWARD.HEAP * tall), high = RELIEF.BLADE * (0.25 + 0.45 * over + 1.2 * t * (1 - t)), xi = Math.floor(x), yi = Math.floor(y);
-      for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) {
-        const cx = xi + dx, cy = yi + dy, c = Math.min(1, Math.max(0, wide - Math.hypot(cx - x, cy - y) + 0.45)); if (c <= 0) continue;
-        const i = w(cy) * N + w(cx); R[i] += (v - R[i]) * c; B[i] += (dry - B[i]) * c; HG[i] += (high + RELIEF.TUFT * TU[i] - HG[i]) * c;
+      const t = s / len, wide = wide0 * (t < 0.3 ? 0.75 + t * 0.83 : 1 - (t - 0.3) * 1.15) * u + 0.2, out = (wide + 0.5) * (wide + 0.5), v = heap * (0.32 + 0.95 * t), high = low + RELIEF.BLADE * (0.3 + 2.8 * t * (1.15 - t)), x1 = Math.floor(x + wide + 0.5), y1 = Math.floor(y + wide + 0.5);
+      for (let cy = Math.ceil(y - wide - 0.5); cy <= y1; cy++) for (let cx = Math.ceil(x - wide - 0.5); cx <= x1; cx++) {
+        const dd = (cx - x) * (cx - x) + (cy - y) * (cy - y); if (dd >= out) continue;
+        const d = Math.sqrt(dd), c = Math.min(1, wide - d + 0.5), i = w(cy) * N + w(cx); R[i] += (v * (1 - 0.35 * Math.min(1, d / wide)) - R[i]) * c; B[i] += (dry - B[i]) * c; HG[i] += (high + RELIEF.TUFT * TU[i] - HG[i]) * c;
       }
       x += Math.cos(q); y += Math.sin(q); q += bend;
     }
+  };
+  const comb = (x, y) => noise(x / N * 4, y / N * 4, 4, 5) * 4.5, straw = (k, x, y) => (hash(k, 17) < SWARD.STRAW[0] + SWARD.STRAW[1] * (1 - TU[w(Math.floor(y)) * N + w(Math.floor(x))]) ? 0.7 + 0.3 * hash(k, 18) : 0.34 * hash(k, 18));
+  // short growth over all of it first, lying every way ...
+  const under = Math.round(blades * SWARD.UNDER); for (let k = 0; k < under; k++) { const x = hash(k, 11) * N, y = hash(k, 12) * N; blade(x, y, hash(k, 13) * 6.28, (5 + hash(k, 14) * 7) * u, 0.75, (hash(k, 15) - 0.5) * 0.12, 0.3 + 0.3 * hash(k, 16), straw(k, x, y), 0); }
+  // ... then the tufts, the lower ones first: blades that fan out from one root, all leaning over the same way
+  const tufts = Math.round((blades - under) / SWARD.TUFT); for (let j = 0; j < tufts; j++) {
+    const x0 = hash(j, 41) * N, y0 = hash(j, 42) * N, over = j / tufts, way = comb(x0, y0) + (hash(j, 43) - 0.5) * 2, big = 0.65 + 0.7 * hash(j, 44), tone = 0.85 + 0.3 * hash(j, 45), old = straw(j + 7919, x0, y0);
+    for (let k = 0; k < SWARD.TUFT; k++) {
+      const id = j * SWARD.TUFT + k + 50021, a = way + (hash(id, 13) + hash(id, 19) - 1) * 2.6, r = hash(id, 20) * 5 * u, b = hash(id, 21) * 6.28, dry = hash(id, 22) < 0.75 ? old : straw(id, x0, y0);
+      blade(x0 + Math.cos(b) * r, y0 + Math.sin(b) * r, a, (11 + hash(id, 14) * 19) * big * u, 1.05, (hash(id, 15) - 0.5) * 0.09, tone * (0.4 + 0.3 * over + 0.3 * hash(id, 16)), dry, RELIEF.BLADE * (0.3 + 0.5 * over));
+    }
+  }
+  // and clover in patches: three round leaves on a stalk, a paler mark on each
+  for (let k = 0; k < SWARD.CLOVER; k++) {
+    const x = hash(k, 51) * N, y = hash(k, 52) * N; if (noise(x / N * 6, y / N * 6, 6, 9) < 0.6) continue; const q0 = hash(k, 53) * 6.28, r = (1.5 + 1.5 * hash(k, 54)) * u, lum = 0.34 + 0.3 * hash(k, 55);
+    for (let l = 0; l < 3; l++) { const q = q0 + l * 2.094, ox = x + Math.cos(q) * r * 0.95, oy = y + Math.sin(q) * r * 0.95, e = Math.ceil(r + 1); for (let dy = -e; dy <= e; dy++) for (let dx = -e; dx <= e; dx++) {
+      const cx = Math.floor(ox) + dx, cy = Math.floor(oy) + dy, px = cx - ox, py = cy - oy, d = Math.hypot(px, py), along = px * Math.cos(q) + py * Math.sin(q), across = Math.abs(py * Math.cos(q) - px * Math.sin(q)), c = Math.min(1, Math.max(0, r * (1 - 0.22 * Math.max(0, along / r) * (1 - Math.min(1, across / r * 3))) - d + 0.5)); if (c <= 0) continue;
+      const i = w(cy) * N + w(cx), mark = Math.max(0, 1 - Math.abs(d / r - 0.5) * 6) * 0.1; R[i] += (lum * (0.72 + 0.28 * Math.min(1, across / r * 2.5)) + mark - R[i]) * c; B[i] += (0.06 - B[i]) * c; HG[i] += (RELIEF.BLADE * 1.25 - 0.002 * Math.max(0, 1 - across / r * 4) + RELIEF.TUFT * TU[i] - HG[i]) * c;
+    } }
   }
   // crumbs of the same earth first, then gravel: worn stones of mixed size and shape, set in the ground, a little dirt
   // gathered dark round the foot

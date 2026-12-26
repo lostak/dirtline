@@ -12,10 +12,35 @@ export const TRIM = {
   BOX: { DEEP: 0.2, HIGH: 0.17, OFF: 0.02, CLEAR: 0.5, PIECE: 0.42 },   // m: a flower box under a sill; how far its sill is above the ground outside at least; one bunch
   PANEL: { W: 1.02, H: 1.68, GAP: 0.03, UP: 0.09, ROWS: 2, MOST: 7 }, ROOFLIGHT: { W: 0.86, H: 1.2, UP: 0.07, EVERY: 4.2 },
   FLOWERS: ['#f8443c', '#f8443c', '#ff86a4', '#d9d5c8', '#c490e0', '#ffa050'], GREEN: '#6f8f4a',
+  GABLE: { FROM: 0.5, BEAM: [0.2, 0.05], PURLIN: [0.08, 0.2], TIMBER: 0.065, TRUSS: 0.55, SPAN: 0.38 },   // m: eaves this wide show what carries them: purlins (half as wide, as high), and some a truss under the ridge (the share of them, half as thick, how far down the roof); the beam where the gable is of something else than the wall
   TUFT: { PER: [2, 1], R: [0.03, 0.045], OUT: 0.025, FROM: 0.35, LEAF: ['#7f9c50', '#5d7d3e'] },   // of a bunch: how many blossoms and how many leaves stand out of it, m: how big, how far; how high up it they begin
 };
 // under which windows a box can hang: [half its width, where its top is, m over the storey's floor]
 const SILL = { [BAY.SHUTTERS]: [0.52, 0.86], [BAY.CASEMENT]: [0.8, 0.75], [BAY.PAIR]: [0.98, 0.67], [BAY.SASH]: [0.6, 0.59], [BAY.PICTURE]: [1.12, 0.66], [BAY.SMALL]: [0.38, 1.19] };
+// a beam from A to B [x, y, z], hw to each side of the way `side` points and high (straight up from A and B where it runs level); top: does its upper side show, ends: and which of its ends
+export function beam(A, B, side, hw, high, o, facing, top = true, ends = [A, B]) {
+  const d = [0, 1, 2].map((i) => B[i] - A[i]), L = Math.hypot(...d) || 1, w = side.map((v) => v * hw), q = [side[1] * d[2] - side[2] * d[1], side[2] * d[0] - side[0] * d[2], side[0] * d[1] - side[1] * d[0]].map((v) => v / L), up = q[1] < -1e-6 ? q.map((v) => -v) : q, h = up.map((v) => v * high), at = (P, i, j) => P.map((v, k) => v + w[k] * i + h[k] * j);
+  for (const i of [1, -1]) facing(side.map((v) => v * i), at(A, i, 0), at(B, i, 0), at(B, i, 1), at(A, i, 1), o, L, high);
+  if (top) facing(up, at(A, -1, 1), at(B, -1, 1), at(B, 1, 1), at(A, 1, 1), o, L, hw * 2); facing(up.map((v) => -v), at(A, -1, 0), at(B, -1, 0), at(B, 1, 0), at(A, 1, 0), o, L, hw * 2);
+  for (const P of ends) facing(d.map((v) => v * (P === A ? -1 : 1)), at(P, -1, 0), at(P, 1, 0), at(P, 1, 1), at(P, -1, 1), o, hw * 2, high);
+}
+// what stands out of a gable: a beam across it where boards take over from the wall, the purlins that carry a wide roof, a truss under its ridge
+export function gables(b, { facing }, thick) {
+  const S = b.style, { FROM, BEAM, PURLIN, TIMBER: t, TRUSS, SPAN } = TRIM.GABLE; if (b.roof !== 'gable' || S.hut || b.church) return; const p = S.pitch, wide = S.eave > FROM && !S.hall, truss = wide && lot(b.id, 134) < TRUSS, o = { colour: S.peak && S.peak[0] === COAT.BOARDS ? S.peak[1] : S.frame < 0.5 || S.eave > 0.9 ? '#5a4231' : '#d8d4c8', coat: COAT.PLASTER };
+  for (const g of b.wings) {
+    const { c, u, v, hl, hw } = g, HL = hl + S.eave * 0.8, at = (a, w, y) => [c[0] + u[0] * a + v[0] * w, y, c[1] + u[1] * a + v[1] * w], U = [u[0], 0, u[1]], V = [v[0], 0, v[1]], under = (w) => g.ridge - thick - Math.abs(w) * p, out = (e, w) => b.wings.every((q) => q === g || Math.abs((c[0] + u[0] * e * HL + v[0] * w - q.c[0]) * q.u[0] + (c[1] + u[1] * e * HL + v[1] * w - q.c[1]) * q.u[1]) > q.hl + 0.1 || Math.abs((c[0] + u[0] * e * HL + v[0] * w - q.c[0]) * q.v[0] + (c[1] + u[1] * e * HL + v[1] * w - q.c[1]) * q.v[1]) > q.hw + 0.1);
+    for (const e of [1, -1]) {
+      if (!out(e, 0)) continue;   // (it ends in another wing's roof)
+      const W = hw - (thick - 0.02) / p; if (S.peak && W > 0.5) beam(at(e * hl, -W, b.top - BEAM[0] - 0.02), at(e * hl, W, b.top - BEAM[0] - 0.02), U, BEAM[1], BEAM[0], o, facing, true, []);
+      if (!wide || hw < 2.2) continue; const top = (w) => under(w) - PURLIN[0] * (w ? p : 0) - PURLIN[1];
+      for (const w of [0, hw * 0.5, -hw * 0.5, hw - 0.12, 0.12 - hw]) { const A = at(e * (hl - 0.1), w, top(w)), B = at(e * (HL - (truss && !w ? 0.24 : 0.08)), w, top(w)); beam(A, B, V, PURLIN[0], PURLIN[1], o, facing, false, truss && !w ? [] : [B]); }
+      if (!truss) continue; const a = e * (HL - 0.05 - t), s = hw * SPAN, y = under(s) - t * 2 * p - t * 2;
+      beam(at(a, -s, y), at(a, s, y), U, t, t * 2, o, facing, true, []);                              // the tie from rafter to rafter
+      const B0 = at(a, 0, y - 0.22); beam(B0, at(a, 0, under(t) - 0.02), U, t, t * 2, o, facing, false, [B0]);                    // the post down from the ridge, through it
+      for (const k of [1, -1]) beam(at(a, k * t, y + t), at(a, k * s * 0.5, under(s * 0.5) - t * 1.7), U, t * 0.8, t * 1.6, o, facing, true, []);   // and two struts
+    }
+  }
+}
 // two numbers of its own for every window of every house, 0..1: when its light is on, and what hangs in it (as the shader in src/buildings.js has them)
 export function windowNumber(seed, i, j) { const m = (v) => ((v % 251) + 251) % 251, a = m(seed + i * 37 + j * 101), b = m(a * a + i * 11 + j * 5 + 527); return [(b + 0.5) / 251, (m(b * b + a * 29) + 0.5) / 251]; }
 export const oddOne = (seed, i, j) => windowNumber(seed, i, j)[1];

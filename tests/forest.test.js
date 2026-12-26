@@ -90,11 +90,11 @@ test('Forest: every drawn tree is solid (in its 8 m collision cell), full detail
   assert.ok(f.logs > 0 && f.boulders > 0, `${f.logs} logs, ${f.boulders} boulders`);
   // debris colours are sRGB stone and bark, as dark as the trail rocks (they rendered near-white when set as linear)
   const c = new THREE.Color();
-  for (const [im, lo, hi] of [[f.debris[1], 0.06, 0.32], [f.debris[0], 0.02, 0.12]]) for (let i = 0; i < im.count; i++) {
-    im.getColorAt(i, c); const lum = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+  for (const [im, lo, hi] of [[f.debris[1], 0.06, 0.32], [f.debris[0], 0.02, 0.24]]) for (let i = 0; i < im.count; i++) {
+    im.getColorAt(i, c); c.r %= 2;   /* (a log's says in twos which bark it wears) */ const lum = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
     assert.ok(lum > lo && lum < hi, `linear luminance ${lum.toFixed(3)} in [${lo}, ${hi}]`);
   }
-  f.debris[0].getColorAt(0, c); assert.ok(c.r > c.g && c.g > c.b, 'bark is brown');
+  f.debris[0].getColorAt(0, c); c.r %= 2; assert.ok(c.r > c.g && c.g > c.b, 'bark is brown');
   f.dispose(); assert.equal(root.children.length, 0);
 });
 

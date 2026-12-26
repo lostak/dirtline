@@ -1,10 +1,12 @@
 // Fallen logs on the forest floor. They were plain brown pipes: seven sides, two flat ends, one colour. A log here is thick at
 // the end it was sawn at and thinner towards the one it broke at, a little crooked, with the stubs of its branches. The shader
-// gives it bark in furrowed plates, which comes away with age and leaves grey wood bare, and moss on top where it rains enough;
+// gives it the bark of the trees round it (src/bark-paint.js), which comes away with age and leaves grey wood bare, and moss on top where it rains enough;
 // the sawn end shows its rings. Every log is the same shape: its place in the world says how old it is and how it lies.
 import * as THREE from '../vendor/three.module.min.js';
 import { wettenAs } from './rain.js';
 import { SNOW } from './winter.js';
+import { BARK, BARK_U, barkOf } from './foliage.js';
+import { BARKS } from './bark-paint.js';
 
 export const LOG = {
   SIDES: 9,
@@ -16,7 +18,7 @@ export const LOG = {
   STUBS: [[-0.21, 0.75, 0.6, 0.2], [-0.04, -0.95, 1.2, 0.18], [0.12, 0.2, 0.45, 0.17], [0.24, 1.25, 1.5, 0.16], [0.34, -0.5, 0.9, 0.14]],
   LEAN: 0.035,                               // they lean to where its top was (of its length)
   SINK: 0.37,                                // how deep it lies in the litter (radii)
-  FURROWS: 12, PLATE: 0.75,                  // of its bark: a metre round it, a metre along it (as on the standing trees, src/foliage.js)
+  GRAIN: [5.5, 1.3], CUSHION: [2.3, 2.6],    // the bark sheets again (src/bark-paint.js), so much closer round it and along it: cracks in old wood, tufts of moss
   BARE: [0.86, 0.34],                        // the noise above which the bark is off: on a young one, on an old one
   WOOD: [0.215, 0.185, 0.145], CUT: [0.4, 0.27, 0.14], MOSS: [0.075, 0.115, 0.022],   // linear: weathered wood, the sawn end, moss
   RINGS: 11,
@@ -53,7 +55,7 @@ export function logGeometry() {
     const [r, side, up] = runAt(x), dy = Math.cos(a), dz = Math.sin(a), o = at(0);
     for (const [far, w, t] of [[r * 0.8, thick, 0], [r + out, thick * 0.55, 1]]) for (let k = 0; k < 3; k++) {
       const b = (k / 3) * Math.PI * 2, u = Math.cos(b), v = Math.sin(b);
-      add(x + (u * w) / 24 + LOG.LEAN * t, up + dy * far - dz * v * w, side + dz * far + dy * v * w, b, 0, [u * 0.04, -dz * v, dy * v]);
+      add(x + (u * w) / 24 + LOG.LEAN * t, up + dy * far - dz * v * w, side + dz * far + dy * v * w, b * thick, 0, [u * 0.04, -dz * v, dy * v]);
     }
     for (let k = 0; k < 3; k++) { const p = o + k, q = o + (k + 1) % 3; idx.push(p, p + 3, q, q, p + 3, q + 3); }
     for (let k = 3; k < 6; k++) add(pos[(o + k) * 3], pos[(o + k) * 3 + 1], pos[(o + k) * 3 + 2], 0, 2, [0, dy, dz]);   // its broken tip
@@ -82,42 +84,53 @@ export function bed(at, L, n = 6) {
 }
 
 export const MOSS_U = { value: 0.6 };   // how much moss grows here, 0..1 (src/forest.js)
+// Which sheet of bark it wears, by the tree it was (0 a conifer's, 1 .. as BARKS counts them), sent in front of its red: a colour never gets to 2
+export const sheetOf = (id) => (id > -1.5 ? BARKS.SCALES : id > -3.5 ? (id < -2.5 ? BARKS.FURROWS : BARKS.WHITE) : id > -4.5 ? BARKS.GUM : id > -5.5 ? BARKS.FURROWS : BARKS.PLATES);
+export function logLook(sort, t, out, i) { const { id, foot } = barkOf(sort), v = 0.72 + 0.4 * t; for (let k = 0; k < 3; k++) out[i + k] = Math.min(1.9, foot[k] * v); out[i] += 2 * sheetOf(id); }
 export function logMaterial() {
   const m = new THREE.MeshLambertMaterial();
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.mossK = MOSS_U;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aLog;\nvarying vec4 vLog; varying vec4 vLie;')
+    sh.uniforms.mossK = MOSS_U; sh.uniforms.barkMap = BARK_U;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aLog;\nvarying vec4 vLog; varying vec4 vLie; varying vec4 vRun;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-  { float thick = length(instanceMatrix[1].xyz), age = ${AGE_GLSL};
+  { float thick = length(instanceMatrix[1].xyz), age = ${AGE_GLSL}, sheet = 0.0;
+    #ifdef USE_INSTANCING_COLOR
+      sheet = floor(instanceColor.r * 0.5); vColor.r -= sheet * 2.0;
+    #endif
     vLog = vec4(position.x * length(instanceMatrix[0].xyz) + age * 37.0, aLog.x, thick, age);
+    vRun = vec4(mat3(viewMatrix) * normalize(instanceMatrix[0].xyz), sheet);
     vLie = vec4(position.yz, normalize(mat3(instanceMatrix) * vec3(0.0, normal.yz)).y, aLog.y); }`);
+    const per = (k) => `vec2(${BARKS.M.map((v, i) => f(k[i] / v)).join(', ')})`, lean = f(BARKS.MOST / 127, 6);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-varying vec4 vLog; varying vec4 vLie; uniform float mossK;
+varying vec4 vLog; varying vec4 vLie; varying vec4 vRun; uniform float mossK; uniform mediump sampler2DArray barkMap; vec2 logLean = vec2(0.0);
 float lgh(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float lgn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(lgh(i), lgh(i + vec2(1, 0)), f.x), mix(lgh(i + vec2(0, 1)), lgh(i + vec2(1, 1)), f.x), f.y); }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
-  { float along = vLog.x, girth = vLog.y * vLog.z, age = vLog.w, fine = 1.0 - smoothstep(0.35, 0.9, fwidth(girth) * ${f(LOG.FURROWS, 1)});
-    float patches = lgn(vec2(vLog.y * 1.1, along * 0.62)), grain = mix(0.5, lgn(vec2(girth * 46.0, along * 1.7)) * 0.6 + lgn(vec2(girth * 95.0, along * 5.0) + 7.0) * 0.4, fine);
+  { float along = vLog.x, girth = vLog.y * vLog.z, age = vLog.w, patches = lgn(vec2(vLog.y * 1.1, along * 0.62)), sheet = floor(vRun.w + 0.5);
+    // the bark, the grey wood under it with its long cracks, and the moss: each a look at the painted sheets
+    vec4 bark = texture(barkMap, vec3(vec2(girth, along) * ${per([1, 1])}, sheet)), wood = texture(barkMap, vec3(vec2(girth, along) * ${per(LOG.GRAIN)}, ${BARKS.FURROWS}.0)), tuft = texture(barkMap, vec3(vec2(girth, along) * ${per(LOG.CUSHION)}, ${BARKS.SCALES}.0));
     if (vLie.w < 0.5) {
-      // bark: long plates with dark furrows between them. Off in patches: a dark edge, then the wood
-      vec2 bp = vec2(girth * ${f(LOG.FURROWS, 1)} + sin(along * 1.9) * 0.4, along * ${f(LOG.PLATE, 2)} * 2.0);
-      float plate = mix(0.5, smoothstep(-0.12, 0.5, abs(lgn(bp) * 2.0 - 1.0)) * 0.6 + (lgn(bp * vec2(1.9, 4.6) + 5.0) - 0.5) * 0.6 + 0.15, fine);
-      vec3 bark = diffuseColor.rgb * (0.4 + 1.2 * plate);
-      float off = patches + (grain - 0.5) * 0.12 - mix(${LOG.BARE.map((v) => f(v, 2)).join(', ')}, age);
-      vec3 wood = ${v3(LOG.WOOD)} * (0.5 + 1.0 * grain) * (0.8 + 0.4 * patches);
-      diffuseColor.rgb = mix(bark * (1.0 - 0.55 * smoothstep(-0.07, 0.0, off)), wood, smoothstep(0.0, 0.03, off));
+      vec3 skin = diffuseColor.rgb * (${f(BARK.TONE[0])} + ${f(BARK.TONE[1])} * bark.r);
+      if (sheet > ${f(BARKS.WHITE - 0.5, 1)}) skin *= 1.0 - 0.7 * bark.g; else if (sheet > ${f(BARKS.PLATES - 0.5, 1)}) skin *= mix(${v3(BARK.CRACK)}, ${v3(BARK.PLATE)}, bark.g);
+      // it comes off in patches, a plate at a time: a dark edge, then the wood
+      float off = patches + (bark.r - 0.5) * 0.16 + (wood.r - 0.5) * 0.05 - mix(${LOG.BARE.map((v) => f(v, 2)).join(', ')}, age), bare = smoothstep(0.0, 0.02, off);
+      vec3 grey = ${v3(LOG.WOOD)} * (0.35 + 1.3 * wood.r) * (0.8 + 0.4 * patches);
+      diffuseColor.rgb = mix(skin * (1.0 - 0.6 * smoothstep(-0.05, 0.0, off)), grey, bare);
+      logLean = (mix(bark.ba, wood.ba, bare) * 255.0 - 128.0) * ${lean} * mix(${f(BARK.DEEP)}, 0.5, bare);
     } else {
       // the sawn end: rings, a dark rim of bark, a crack or two. Broken wood is long pale splinters
       float r = length(vLie.xy), ring = mix(0.5, 0.5 + 0.5 * sin(r * ${f(LOG.RINGS * 6.2832, 1)} + patches * 3.0), 1.0 - smoothstep(0.03, 0.09, fwidth(r)));
-      vec3 cut = mix(${v3(LOG.CUT)}, ${v3(LOG.WOOD)}, 0.25 + 0.65 * age) * (vLie.w < 1.5 ? 0.78 + 0.3 * ring : 0.35 + 0.55 * lgn(vLie.xy * vec2(4.0, 26.0)) + 0.5 * lgn(vLie.xy * vec2(21.0, 9.0)));
+      vec3 cut = mix(${v3(LOG.CUT)}, ${v3(LOG.WOOD)}, 0.25 + 0.65 * age) * (vLie.w < 1.5 ? 0.78 + 0.3 * ring : 0.3 + 0.9 * wood.r);
       diffuseColor.rgb = mix(cut * (0.75 + 0.25 * smoothstep(0.0, 0.25, r)), diffuseColor.rgb * 0.7, vLie.w < 1.5 ? smoothstep(0.93, 0.98, r) : 0.0);
     }
-    // moss, thickest on top and on the old ones, in cushions
-    float cushion = lgn(vec2(girth * 7.0, along * 5.0) + 3.0), moss = mossK * smoothstep(0.1, 0.5, vLie.z * (vLie.w < 0.5 ? 0.5 : 0.0) + (patches - 0.5) * 0.5 + (cushion - 0.5) * 0.45 + age * 0.45 - 0.2);
-    diffuseColor.rgb = mix(diffuseColor.rgb, ${v3(LOG.MOSS)} * (0.55 + 0.9 * cushion) * (0.8 + 0.4 * mix(0.5, lgh(floor(vec2(girth, along) * 90.0)), fine)), moss);
+    // moss, thickest on top and on the old ones, in cushions that creep over the bark and thin out to tufts at their edge
+    float cushion = lgn(vec2(girth * 7.0, along * 5.0) + 3.0), moss = mossK * smoothstep(0.16, 0.42, vLie.z * (vLie.w < 0.5 ? 0.5 : 0.0) + (patches - 0.5) * 0.5 + (cushion - 0.5) * 0.45 + (tuft.r - 0.5) * 0.45 + age * 0.45 - 0.2);
+    diffuseColor.rgb = mix(diffuseColor.rgb, ${v3(LOG.MOSS)} * (0.5 + 0.7 * cushion) * (0.35 + 1.3 * tuft.r), moss); logLean = mix(logLean, (tuft.ba * 255.0 - 128.0) * ${lean} * 0.7, moss);
     // little light gets in under it, and the wet litter has crept up its foot
-    diffuseColor.rgb *= 0.42 + 0.58 * smoothstep(-0.75, 0.15, vLie.w < 0.5 ? vLie.z : vLie.x); }`);
+    diffuseColor.rgb *= 0.42 + 0.58 * smoothstep(-0.75, 0.15, vLie.w < 0.5 ? vLie.z : vLie.x); }`)
+      .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
+  { vec3 run = normalize(vRun.xyz); normal = normalize(normal - (logLean.x * cross(normal, run) + logLean.y * run)); }`);
   };
-  m.customProgramCacheKey = () => 'dirtline-log1';
+  m.customProgramCacheKey = () => 'dirtline-log2';
   return wettenAs(m, 'wood', SNOW.COVER.log);
 }

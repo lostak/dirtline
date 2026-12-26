@@ -64,8 +64,8 @@ export const GLANCE = { SHARE: 0.55, MOST: 0.9 };
 export const keenAt = (long, short) => -Math.min(GLANCE.MOST, Math.max(0, GLANCE.SHARE * Math.log2(Math.max(long, 1e-6) / Math.max(short, 1e-6))));
 export const KEEN = (p) => `-min(${GLANCE.MOST.toFixed(2)}, ${GLANCE.SHARE.toFixed(2)} * abs(log2(max(length(dFdy(${p})), 1e-5) / max(length(dFdx(${p})), 1e-5))))`;
 // one look at the painted grain (src/sward-paint.js) per pixel, shared by every surface below; gone by FAR
-export const GRAIN = { FROM: 20, FAR: 60, K: 1.4, STRAW: [1.32, 1.08, 0.52], GREEN: [0.72, 1.09, 0.68], DRY: [1.34, 0.98, 0.72], THIN: 0.55, CLUMP: 0.3 };
-const grain = (ch) => `(${(1 - GRAIN.K / 2).toFixed(2)} + ${GRAIN.K.toFixed(2)} * sw.${ch})`;     // averages 1
+export const GRAIN = { FROM: 20, FAR: 60, K: 1.4, TURF: 1.84, STRAW: [1.32, 1.08, 0.52], GREEN: [0.63, 1.09, 0.67], DRY: [1.27, 1.05, 0.76], THIN: 0.55, CLUMP: 0.3 };
+const grain = (ch, k = GRAIN.K) => `(${(1 - k / 2).toFixed(2)} + ${k.toFixed(2)} * sw.${ch})`;     // averages 1 (TURF: grass is darker between its blades than earth between its clods)
 export const GRAIN_MAP = `
   float keen = ${KEEN('vWorldP.xz')};
   float swf = 1.0 - smoothstep(${GRAIN.FROM.toFixed(1)}, ${GRAIN.FAR.toFixed(1)}, camD); vec4 sw = vec4(0.5, 0.5, 0.5, 0.0);
@@ -73,7 +73,7 @@ export const GRAIN_MAP = `
   if (swf > 0.0 && duffK < ${LYING.WHOLE.toFixed(2)}) sw = mix(sw, texture2D(swardMap, vWorldP.xz * ${(1 / SWARD.M).toFixed(5)}, keen), swf);
   // grass: lit blades over dark roots, green and sun-dried ones
   // (and in clumps a hand to a step wide, which still show where single blades are too fine to)
-  #define GRASS_C(c) ((c) * ${grain('r')} * mix(${(1 - GRAIN.CLUMP).toFixed(2)}, ${(1 + GRAIN.CLUMP).toFixed(2)}, smoothstep(0.32, 0.66, dn)) * mix(${c3(GRAIN.GREEN)}, ${c3(GRAIN.DRY)}, clamp(sw.b * 0.7 + dn * 0.6 - 0.15, 0.0, 1.0)))
+  #define GRASS_C(c) ((c) * ${grain('r', GRAIN.TURF)} * mix(${(1 - GRAIN.CLUMP).toFixed(2)}, ${(1 + GRAIN.CLUMP).toFixed(2)}, smoothstep(0.32, 0.66, dn)) * mix(${c3(GRAIN.GREEN)}, ${c3(GRAIN.DRY)}, clamp(sw.b * 0.7 + dn * 0.6 - 0.15, 0.0, 1.0)))
   // open soil: crumbs and gravel, with thin dry grass over it in patches; the gravel is as red as the rock is there
   #define PEBBLE_C(c, l) mix(vec3((l) * 1.15), (c) * 1.15, ${REDSTONE.toFixed(2)} * clamp((earthK.r / earthK.g - ${(MEADOW.SOIL.HUE[0] / MEADOW.SOIL.HUE[1]).toFixed(3)}) * ${(1 / (REDLAND[0] / REDLAND[1] - MEADOW.SOIL.HUE[0] / MEADOW.SOIL.HUE[1])).toFixed(3)}, 0.0, 1.0))
   #define SOIL_C(c, l) mix(mix((c) * ${grain('g')}, PEBBLE_C(c, l) * ${grain('g')}, sw.a * 0.6), (l) * ${c3(GRAIN.STRAW)} * ${grain('r')}, ${GRAIN.THIN.toFixed(2)} * smoothstep(0.42, 0.68, sw.r * 0.5 + dn * 0.55 - 0.02))
@@ -97,7 +97,7 @@ export const COVER_MAP = `
     if (veg > 0.0) {
       // (the photo's pale, blue-grey haze taken off: a meadow at your wheels is green to straw)
       vec3 gpc = pale * mix(pc, lumC * meadowK, mix(${MEADOW.K.toFixed(2)}, ${MEADOW.SHADE.toFixed(2)}, dark));
-      cov += GRASS_C(gpc) * veg; ch += sw.r * 0.03 * veg;
+      cov += GRASS_C(gpc) * veg; ch += sw.r * 0.01 * veg;   // (its light is in the paint)
     }
     // stone: the painted gravel at two sizes, so the stones never line up; paler and greyer than the dust between
     if (stone > 0.0) {

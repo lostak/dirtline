@@ -253,7 +253,7 @@ export function buildingMesh(b, base, M, place = placeAt(50, -120), low = null) 
     for (const g of wings) {
       const { c: [cx, cz], u, v, hl, hw } = g, p = S.pitch, O = S.eave, eave = top - O * p, ridge = top + hw * p, HL = hl + (kind === 'gable' ? O * 0.8 : O), HW = hw + O, up = Math.hypot(1, p) * HW, at = (a, w, y) => [cx + u[0] * a + v[0] * w, y, cz + u[1] * a + v[1] * w]; high = Math.max(high, ridge); g.ridge = ridge;
       if (kind === 'gable') {
-        const w = hw * p > 2 && hw > 1.9 && !S.hut ? { n: 1, k: 1 / 3 } : { n: 0, k: 0 }, gap = h - Math.min(...r.map(([x, z]) => under(x, z))), face = { colour: S.colour, coat: S.coat, ...w, floor: -2.5, storeys: 1, ground: hw * p > 2.9 ? S.upper : BAY.SMALL };
+        const w = hw * p > 2 && hw > 1.9 && !S.hut ? { n: 1, k: 1 / 3 } : { n: 0, k: 0 }, gap = h - Math.min(...r.map(([x, z]) => under(x, z))), face = { colour: S.peak ? S.peak[1] : S.colour, coat: S.peak ? S.peak[0] : S.coat, ...w, floor: -2.5, storeys: 1, ground: hw * p > 2.9 ? S.upper : BAY.SMALL };
         // (where the walls end lower, the gable goes down behind them)
         if (gap > 0.01) for (const e of [1, -1]) { const y = top - gap - BUILDING.TUCK, q = top - BUILDING.TUCK, A = at(e * (hl - 0.02), e * hw, y), B = at(e * (hl - 0.02), -e * hw, y), C = at(e * (hl - 0.02), -e * hw, q), D = at(e * (hl - 0.02), e * hw, q), f = (w0, v0) => [w0, v0 - top]; piece(M, S, [A, B, C, A, C, D], [f(-hw, y), f(hw, y), f(hw, q), f(-hw, y), f(hw, q), f(-hw, q)], face); }
         for (const e of [1, -1]) piece(M, S, [at(e * (hl - 0.02), e * hw, top - BUILDING.TUCK), at(e * (hl - 0.02), -e * hw, top - BUILDING.TUCK), at(e * (hl - 0.02), 0, ridge)], [[-hw, -BUILDING.TUCK], [hw, -BUILDING.TUCK], [0, hw * p]], face);
