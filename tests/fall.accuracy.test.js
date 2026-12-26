@@ -78,5 +78,5 @@ test('a fall costs next to nothing: a frame of it in well under a millisecond', 
 
 test('riding, friends and replays all use it; the game keeps no more falls than it needs', async () => {
   const { readFile } = await import('node:fs/promises'), src = (n) => readFile(new URL(`../src/${n}.js`, import.meta.url), 'utf8'), [main, pals, replay] = await Promise.all(['main', 'together', 'replay'].map(src));
-  assert.ok(main.includes('if (tumble) poseFallen(rider, tumble.p') && main.includes('if (fell) poseFallen(rider, trackAt(fell.track, f.ft)') && main.includes('if (falls.size > KEPT) falls.delete(')); assert.ok(pals.includes('if (u.fall) { u.fall.step(world, dt); poseFallen(m,')); assert.ok(replay.includes("'fall', 'ft', 'up', 'bars'") && replay.includes('I.cut, I.fall]'));
+  assert.ok(main.includes('if (tumble) poseFallen(rider, tumble.p') && main.includes('if (fell) poseFallen(model, trackAt(fell.track, f.ft)') && main.includes('if (falls.size > KEPT) falls.delete(')); assert.ok(pals.includes('this.h.keepFall(u.fall)') && pals.includes('if (u.fall) { u.fall.step(world, dt); poseFallen(m,')); assert.ok(replay.includes("'fall', 'ft', 'up', 'bars'") && replay.includes('I.cut, I.fall]'));
 });

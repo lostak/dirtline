@@ -16,7 +16,7 @@ import { route, submitFor, allowMenu } from './keys.js';
 import { say as saidHere, tip, TIPS, dress as sayPage, helpHTML } from './controls.js';
 import { TrailMap } from './trailmap.js';
 import { landing } from './hop.js';
-import { World, QUALITY, areaSteps, warmGround } from './world.js';
+import { World, QUALITY, areaSteps } from './world.js';
 import { rideSpeed, hang, HANG, LookRound } from './lifts.js';
 import { areaQuery, parseArea, DIFF, stretchesNear, alongAt } from './trails.js';
 import { WHEEL_R, newBike, step, placeBike, forwardOf, TUNING, sagOf, blendPose, drawYaw, drawPitch, WEATHER } from './bike.js';
@@ -92,7 +92,8 @@ import { dayKey, dailySpot, dailyRoute, dailyBoard, msToNextDay, dailyCondition,
 import { dailyPanelHtml, dailyResultHtml, streakNote } from './dailyview.js';
 import { startSW } from './swclient.js';
 import { portalName, portalFromPage, PortalSdk, loadSdk } from './portal.js';
-import { Recorder, MARKS, marksOf, markAt, Player, camAt, CAMS, CAM_NAME, photoScale, photoName, photoCaption, fmtClock } from './replay.js';
+import { Recorder, MARKS, marksOf, markAt, Player, camAt, CAMS, CAM_NAME, photoScale, photoName, photoCaption, fmtClock, liftOf } from './replay.js';
+import { Company, withWords } from './company.js';
 
 const $ = (id) => document.getElementById(id);
 // load timeline: performance marks dl:* (tests/browser/load.smoke.mjs reads them; F3 shows the last ride's)
@@ -507,7 +508,7 @@ async function startRide(p) {
   world = new World(S.scene, frame, loader, { quality: Q, imagery: settings.imagery, season: settings.season, maxAniso: S.renderer.capabilities.getMaxAnisotropy(), baked });
   world.waited = true; world.dressBudget = 12;   // nothing to keep smooth behind the loading screen
   autoGuard.reset();
-  grass.setQuality(QN); grass.reset(); understory.setQuality(QN, !!Q.post); understory.reset(); scrub.setQuality(QN); scrub.reset(); desert.setQuality(QN); desert.reset(); groundShade.setQuality(QN); groundShade.reset(); wildlife.setQuality(QN); wildlife.reset(); crowd.setQuality(QN); crowd.reset(); walkers.setQuality(QN); walkers.reset(); locals.reset(); strew.setQuality(QN, !!Q.post); climbers.setQuality(QN, !!Q.post); hedges.setQuality(QN, !!Q.post); climbers.reset(); strew.reset(); world.buildings.dress.setQuality(QN); world.buildings.boards.setQuality(QN); world.eaves.setQuality(QN); world.pave.setQuality(QN); world.street.setQuality(QN); eye.reset(); tracks.reset(); recorder.reset();
+  grass.setQuality(QN); grass.reset(); understory.setQuality(QN, !!Q.post); understory.reset(); scrub.setQuality(QN); scrub.reset(); desert.setQuality(QN); desert.reset(); groundShade.setQuality(QN); groundShade.reset(); wildlife.setQuality(QN); wildlife.reset(); crowd.setQuality(QN); crowd.reset(); walkers.setQuality(QN); walkers.reset(); locals.reset(); strew.setQuality(QN, !!Q.post); climbers.setQuality(QN, !!Q.post); hedges.setQuality(QN, !!Q.post); climbers.reset(); strew.reset(); world.buildings.dress.setQuality(QN); world.buildings.boards.setQuality(QN); world.eaves.setQuality(QN); world.pave.setQuality(QN); world.street.setQuality(QN); eye.reset(); tracks.reset(); recorder.reset(); company.reset();
   const token = {}; ride = { token, place: p, frame, routes: [], listed: [], run: null, lift: null, cam: 0, startAlt: 0, placeKey: `${p.lat.toFixed(3)},${p.lon.toFixed(3)}` };
   world.update(0, 0);   // the start's ground is asked for now
   world.onWater = () => { grass.reset(); understory.reset(); scrub.reset(); desert.reset(); strew.reset(); };          // tufts planted before the lakes were known come out of them
@@ -516,7 +517,7 @@ async function startRide(p) {
   world.loadPeaks(p.lat, p.lon).then((pk) => { if (ride && ride.token === token) peakLabels.set(pk); });
   // shapes and textures the first picture needs, made while the map data is on its way: one a frame, so nothing that comes in waits long
   document.fonts?.load('600 20px "Barlow Condensed"').catch(() => {});   // some shop signs are lettered in it: drawn before it is in, they would keep a stand-in
-  const warm = [...warmGround, ...warmRider];
+  const warm = [...warmRider];
 
   // map data in parallel with the terrain; never block on it for long.
   // Featured spots ship pre-baked data with the site. Anywhere else races Overpass (full detail) against
@@ -928,7 +929,7 @@ function finishRun(res) {
     $('resSub').innerHTML = `${difIcon(run.route.diff, run.route.diffEst)} ${esc(run.route.name)}${run.rival ? ` · their time ${fmtTime(run.rival.time)}` : r.prev ? ` · best ${fmtTime(Math.min(r.prev, run.t))}` : ''}${log && log.total ? `<br>${log.done} of ${log.total} ${run.route.kind === 'run' ? 'ski runs' : 'trails'} ridden here` : ''}`;
     $('result').classList.remove('hide');
     recorder.mark(recState());
-    ride.lastRun = { route: run.route, time: run.t, ghost: run.ghost.slice(), clip: recorder.clip(run.recFrom, recorder.t), daily: run.daily || null };
+    ride.lastRun = { route: run.route, time: run.t, ghost: run.ghost.slice(), clip: recorder.clip(run.recFrom, recorder.t), company: company.clip(run.recFrom, recorder.t), daily: run.daily || null };
     const grp = together.finish(run.route, run.t, run.ghost.length ? packGhost(ride.frame, run.ghost) : null);
     const order = run.race ? raceOrder(run) : null, place = order && order.find((x) => x.you).place; ride.lastRun.race = run.race;
     const staged = stages.finish(run.route, run.t, settings.rider, run.race);
@@ -1310,6 +1311,8 @@ function updateCamera(dt) {
 // or your whole run from its result card, with slow motion, cinematic cameras, a free camera you drag
 // around, and photos of any moment with an optional caption.
 const recorder = new Recorder({ hz: 30, keep: 600 });
+// and of whoever rides near you (src/company.js): a replay shows them where they were, and can follow one of them
+const company = new Company();
 const QUIET = { speed: 0, grounded: true, crashed: 0, skid: 0, onTrail: true };
 let replay = null;
 const rec = {}, airborne = new Airborne();
@@ -1332,15 +1335,17 @@ function openReplay(ofRun) {
   if (clip.length < 2) { toast('Ride a little first: the replay keeps your last 30 seconds.'); return; }
   if (tmap.isOpen) toggleMap();
   if (openPanel) togglePanel(openPanel);
-  replay = { clip, run, player: new Player(clip), cam: 'auto', free: { yaw: 0, pitch: 0.35, dist: 6 }, f: clip.sample(0), resOpen: !$('result').classList.contains('hide'), shoot: false, shotOpen: false, uiT: 1, raceAt: field.on ? (run ? (run.race && run.race === field.who ? 0 : null) : ride.run && ride.run.race && ride.run.recFrom != null ? recorder.t - clip.duration - ride.run.recFrom : null) : null };
+  const from = run ? 0 : recorder.t - clip.duration;
+  replay = { clip, run, company: run ? run.company || [] : company.clip(from, recorder.t), who: null, past: [], on: null, player: new Player(clip), cam: 'auto', free: { yaw: 0, pitch: 0.35, dist: 6 }, f: clip.sample(0), resOpen: !$('result').classList.contains('hide'), shoot: false, shotOpen: false, uiT: 1, raceAt: field.on ? (run ? (run.race && run.race === field.who ? 0 : null) : ride.run && ride.run.race && ride.run.recFrom != null ? recorder.t - clip.duration - ride.run.recFrom : null) : null };
   keys.clear(); for (const k of Object.keys(touch)) touch[k] = typeof touch[k] === 'number' ? 0 : false;
   document.querySelectorAll('#touch .on').forEach((b) => b.classList.remove('on')); $('knob').style.transform = '';
   for (const id of ['result', 'hud', 'touch', 'tut', 'count']) $(id).classList.add('hide');
   ghostModel.visible = false; tracks.lift(); lineAhead.hide();
   $('rpKind').textContent = run ? 'Run replay' : 'Instant replay';
   $('rpLabel').textContent = run ? `${run.route.name || 'Trail'} · ${fmtTime(run.time)}` : `${ride.place.name} · last ${Math.max(1, Math.round(clip.duration))} s`;
-  replay.marks = marksOf(clip); replay.going = null;
-  $('rpMarks').innerHTML = replay.marks.map((m, i) => `<button data-i="${i}"${m.best ? ' class="best"' : ''} title="Watch it again, slowly"><small>${m.best ? '★ ' : ''}${fmtClock(m.t).replace(/\.\d$/, '')}</small>${esc(m.words)}</button>`).join(''); $('rpMarks').scrollLeft = 0;
+  replay.marks = marksOf({ marks: [...clip.marks, ...replay.company.flatMap((c) => c.marks.filter((m) => m.t >= 0 && m.t <= clip.duration + 0.1))] }); replay.going = null; replayAt();
+  $('rpWho').innerHTML = replay.company.length ? [{ id: '', name: 'You', color: settings.jersey }, ...replay.company.map((c) => ({ id: c.id, name: c.who.name, color: c.who.jersey }))].map((w) => `<button data-who="${esc(w.id)}" title="${w.id ? `Follow ${esc(w.name)}` : 'Follow yourself'}"><i style="background:${COLORS.jersey[w.color] || '#1f6feb'}"></i>${esc(w.name)}</button>`).join('') : '';
+  $('rpMarks').innerHTML = replay.marks.map((m, i) => `<button data-i="${i}"${m.best ? ' class="best"' : ''} title="Watch it again, slowly"><small>${m.best ? '★ ' : ''}${fmtClock(m.t).replace(/\.\d$/, '')}</small>${m.name ? `${esc(m.name)}: ` : ''}${esc(m.words)}</button>`).join(''); $('rpStrip').scrollLeft = 0;
   $('rpSeek').max = clip.duration; $('rpSeek').step = 'any';
   $('rpUnit').textContent = settings.units === 'imperial' ? 'MPH' : 'KM/H';
   $('replay').classList.remove('hide', 'shooting');
@@ -1350,7 +1355,7 @@ function closeReplay() {
   if (!replay) return;
   const r = replay;
   closeShot();
-  replay = null;
+  replay = null; together.endPast(); raisePicture(0);
   $('replay').classList.add('hide');
   $('hud').classList.remove('hide'); $('touch').classList.toggle('hide', !isTouch);
   if (r.resOpen) $('result').classList.remove('hide');
@@ -1362,18 +1367,30 @@ function closeReplay() {
 // Esc: the photo first, then the replay
 function replayBack() { if (replay && replay.shotOpen) closeShot(); else closeReplay(); }
 function replayToggle() { if (replay) { replay.player.toggle(); renderReplay(); } }
-function replaySeek(t) { if (!replay) return; replay.player.seek(t); replay.f = replay.clip.sample(replay.player.t); renderReplay(); }
+function replaySeek(t) { if (!replay) return; replay.player.seek(t); replayAt(); renderReplay(); }
+// where you and everyone with you were at the replay's moment. on: whom it follows, with their clip and the time in it: you, unless you chose one of them and they were there
+function replayAt() {
+  const r = replay, t = r.player.t; r.f = r.clip.sample(t); r.past = [];
+  for (const c of r.company) { const f = c.at(t); if (f) r.past.push({ id: c.id, who: c.who, f, clip: c.clip, t: t - c.off, me: c.id === r.who, away: Math.hypot(f.x - r.f.x, f.z - r.f.z) }); }
+  r.on = r.past.find((p) => p.me) || { id: null, f: r.f, clip: r.clip, t, who: null };
+}
+// follow one of them (null: yourself), from the moment nearest to this one at which they were there
+function replayWho(id) {
+  const r = replay; if (!r || r.shotOpen) return; const c = r.company.find((x) => x.id === id); r.who = c ? c.id : null; r.going = null;
+  if (c) { const t = c.nearest(r.player.t, r.clip.duration); if (t != null && t !== r.player.t) r.player.seek(t); }
+  replayAt(); toast(c ? `Following ${c.who.name}` : 'Following you', 1000); renderReplay();
+}
 // one of your tricks again, slowly and from the side; after it the replay goes on as it was, unless you have changed something meanwhile
 function replayMark(i) {
   const r = replay, m = r && r.marks[i]; if (!m || r.shotOpen) return;
-  const was = r.going ? r.going.was : { speed: r.player.speed, cam: r.cam }; r.player.seek(m.at); r.player.setSpeed(0.5); r.player.playing = true; if (r.cam === 'auto') r.cam = 'side';
-  r.going = { until: m.t + MARKS.AFTER, was, speed: 0.5, cam: r.cam, from: m.at }; r.f = r.clip.sample(r.player.t); renderReplay();
+  const was = r.going ? r.going.was : { speed: r.player.speed, cam: r.cam, who: r.who }; r.player.seek(m.at); r.who = m.id || null; r.player.setSpeed(0.5); r.player.playing = true; if (r.cam === 'auto') r.cam = 'side';
+  r.going = { until: m.t + MARKS.AFTER, was, speed: 0.5, cam: r.cam, from: m.at, who: r.who }; replayAt(); renderReplay();
 }
 function setReplayCam(c) {
   if (!replay || !CAMS.includes(c)) return;
   if (c === 'free' && replay.cam !== 'free') {
     // the free camera starts where the camera is now, orbiting the rider
-    const p = S.camera.position, f = replay.f, dx = p.x - f.x, dy = p.y - (f.y + 1), dz = p.z - f.z, d = Math.hypot(dx, dy, dz) || 6;
+    const p = S.camera.position, f = replay.on.f, dx = p.x - f.x, dy = p.y - (f.y + 1), dz = p.z - f.z, d = Math.hypot(dx, dy, dz) || 6;
     replay.free = { yaw: Math.atan2(dx, dz), pitch: Math.asin(Math.max(-1, Math.min(1, dy / d))), dist: Math.max(2, Math.min(30, d)) };
   }
   replay.cam = c;
@@ -1383,40 +1400,54 @@ function setReplayCam(c) {
 function stepReplay(dt) {
   const r = replay;
   if (!r.scrub) r.player.tick(dt);
-  const g = r.going; if (g && (r.player.t > g.until || r.player.t < g.from || r.player.ended)) { if (r.player.speed === g.speed) r.player.setSpeed(g.was.speed); if (r.cam === g.cam) r.cam = g.was.cam; r.going = null; }
-  r.f = r.clip.sample(r.player.t);
+  const g = r.going; if (g && (r.player.t > g.until || r.player.t < g.from || r.player.ended)) { if (r.player.speed === g.speed) r.player.setSpeed(g.was.speed); if (r.cam === g.cam) r.cam = g.was.cam; if (r.who === g.who) r.who = g.was.who; r.going = null; }
+  replayAt();
 }
+// the trick being done, or just landed, by whomever it follows
+const replayMarkNow = (r) => markAt({ marks: r.on && r.on.id ? r.company.find((c) => c.id === r.on.id).marks : r.clip.marks }, r.player.t);
 function renderReplay() {
   const r = replay; if (!r) return;
   const P = r.player, b = $('rpPlay');
   b.classList.toggle('playing', P.playing); b.setAttribute('aria-label', P.playing ? 'Pause' : 'Play');
   if (!r.scrub) $('rpSeek').value = P.t;
   $('rpTime').textContent = `${fmtClock(P.t)} / ${fmtClock(P.duration)}`;
-  $('rpSpeed').textContent = Math.round((r.f ? r.f.speed : 0) * (settings.units === 'imperial' ? 2.23694 : 3.6));
+  $('rpSpeed').textContent = Math.round((r.on ? r.on.f.speed : 0) * (settings.units === 'imperial' ? 2.23694 : 3.6));
   document.querySelectorAll('#rpRate button').forEach((x) => x.classList.toggle('on', +x.dataset.v === P.speed));
   document.querySelectorAll('#rpCam button').forEach((x) => x.classList.toggle('on', x.dataset.v === r.cam));
-  const said = r.shotOpen ? null : markAt(r.clip, P.t), text = said ? `${esc(said.words)}<small>${said.secs.toFixed(1)} s · ${said.points.toLocaleString()} points</small>` : ''; if (text && r.said !== text) $('rpSaid').innerHTML = text; r.said = text; $('rpSaid').classList.toggle('on', !!text);
-  document.querySelectorAll('#rpMarks button').forEach((x) => { const m = r.marks[+x.dataset.i]; x.classList.toggle('on', !!said && said.t === m.t); });
+  const said = r.shotOpen ? null : replayMarkNow(r), text = said ? `${esc(said.words)}<small>${said.secs.toFixed(1)} s · ${said.points.toLocaleString()} points</small>` : ''; if (text && r.said !== text) $('rpSaid').innerHTML = text; r.said = text; $('rpSaid').classList.toggle('on', !!text);
+  document.querySelectorAll('#rpMarks button').forEach((x) => { const m = r.marks[+x.dataset.i]; x.classList.toggle('on', !!said && said.t === m.t && said.id === m.id); });
+  document.querySelectorAll('#rpWho button').forEach((x) => { const on = x.dataset.who === ((r.on && r.on.id) || ''); x.classList.toggle('on', on); x.setAttribute('aria-pressed', String(on)); });
   $('rpHint').classList.toggle('hide', r.cam !== 'free' || r.shotOpen || !!text);
 }
 const seeAt = new THREE.Vector3(), eye = new Eye(), meter = new Meter(), landAt = (x, z) => { const c = world.coverAt(x, z), snow = WET[3]; if (!c) return snow > 0.9 ? snow : undefined; const y = 0.2126 * (c[0] / 255) ** 2.2 + 0.7152 * (c[1] / 255) ** 2.2 + 0.0722 * (c[2] / 255) ** 2.2; return y + (0.8 - y) * snow; }, eyeAt = (x, z) => { const y = world.height(x, z), [sun, sky] = treeShade.at(x, y, z); return [sun * houseShade.at(x, y, z), sky]; };
 const rpEye = new THREE.Vector3(), rpLook = new THREE.Vector3();
+// The picture goes up by so many pixels, so that whom it is of stands in the middle of what the replay's bars leave free: on a phone held
+// sideways they were behind them. (A new view each time: the far camera sees by that it has changed, src/scene.js.)
+let raised = 0;
+function raisePicture(px) {
+  if (px === raised) return; raised = px; const W = innerWidth, H = innerHeight;
+  S.camera.view = px ? { enabled: true, fullWidth: W, fullHeight: H, offsetX: 0, offsetY: px, width: W, height: H } : null; S.camera.updateProjectionMatrix();
+}
+// a rider as a frame of a recording has them; st: what is kept from frame to frame (how they stand on the trail, their foot down)
+function poseThen(model, f, st, dt) {
+  model.position.set(f.x, f.y + world.sit(st, f.x, f.z, 0), f.z); model.userData.seat = st.seat;
+  model.rotation.order = 'YXZ';
+  const fell = f.crash && falls.get(f.fall);
+  st.foot ||= new FootDown(); st.foot.step(dt, { speed: f.speed, grounded: f.y - world.height(f.x, f.z) < 0.15, crashed: f.crash > 0 }, { x: f.x, y: model.position.y, z: f.z, yaw: f.yaw }, (x, z) => world.top(x, z));
+  model.rotation.set(f.pitch, f.yaw, f.crash ? -1.3 * Math.min(1, f.spin) : -f.lean);
+  poseRider(model, { foot: st.foot, wheel: f.wheel, crank: f.crank, crouch: f.crouch, steer: f.steer, susp: f.susp, suspF: f.sf, suspR: f.sr, steerAngle: f.da, stance: f.stance, look: f.look, stand: f.stand, lean: f.lean, crashed: f.crash > 0, spin: f.spin, fwdLean: f.fwd, wind: f.speed, air: f.air, airRef: f.ref, airRoll: f.roll, up: f.up, style: f });
+  if (fell) poseFallen(model, trackAt(fell.track, f.ft), fell.o, f.ft, f.wheel);
+}
 function replayFrame(dt, now) {
-  const r = replay, f = r.f;
+  const r = replay, on = r.on, f = on.f, gone = r.player.playing ? dt * r.player.speed : 0;   // f: whom the camera follows
+  together.update(dt, now, false); poseThen(rider, r.f, r, gone); together.showPast(r.past, (m, f, id) => poseThen(m, f, (r.feet ||= new Map()).get(id) || r.feet.set(id, {}).get(id), gone));
   if (r.player.playing && f.speed > 3) { const d = forwardOf(f.yaw); dust.ride(f.x, f.y, f.z, d.x, d.z, footing(f.x, f.z, { speed: f.speed, grounded: f.y - world.height(f.x, f.z) < 0.3, crashed: f.crash }), dt * r.player.speed); }
   dust.update(dt); tracks.update(dt);
-  rider.position.set(f.x, f.y + world.sit(r, f.x, f.z, 0), f.z);
-  rider.rotation.order = 'YXZ';
   const fell = f.crash && falls.get(f.fall);
-  r.foot ||= new FootDown(); r.foot.step(r.player.playing ? dt * r.player.speed : 0, { speed: f.speed, grounded: f.y - world.height(f.x, f.z) < 0.15, crashed: f.crash > 0 }, { x: f.x, y: rider.position.y, z: f.z, yaw: f.yaw }, (x, z) => world.top(x, z));
-  rider.rotation.set(f.pitch, f.yaw, f.crash ? -1.3 * Math.min(1, f.spin) : -f.lean);
-  poseRider(rider, { foot: r.foot, wheel: f.wheel, crank: f.crank, crouch: f.crouch, steer: f.steer, susp: f.susp, suspF: f.sf, suspR: f.sr, steerAngle: f.da, stance: f.stance, look: f.look, stand: f.stand, lean: f.lean, crashed: f.crash > 0, spin: f.spin, fwdLean: f.fwd, wind: f.speed, air: f.air, airRef: f.ref, airRoll: f.roll, up: f.up, style: f });
-  if (fell) poseFallen(rider, trackAt(fell.track, f.ft), fell.o, f.ft, f.wheel);
   setFirstPerson(rider, false);
   ghostModel.visible = false;
-  if (r.player.playing && !(f.crash > 0)) breath(rider, f.yaw, f.speed, dt * r.player.speed); airs(dt);
-  together.update(dt, now);
-  const k = camAt(r.cam, r.clip, r.player.t, (x, z) => world.height(x, z), r.free);
+  if (r.player.playing) for (const p of [{ f: r.f, model: rider }, ...r.past]) if (p.model && !(p.f.crash > 0)) breath(p.model, p.f.yaw, p.f.speed, gone); airs(dt);
+  const k = camAt(r.cam, on.clip, on.t, (x, z) => world.height(x, z), r.free);
   rpEye.set(k.eye.x, k.eye.y, k.eye.z); rpLook.set(k.look.x, k.look.y, k.look.z);
   if (fell) {   // the recording knows where the bike came down; the camera goes along with the rider
     const h = heart(trackAt(fell.track, f.ft), fell.o, 0.85), q = Math.min(1, f.ft * 2.5), x = (h.x - f.x) * q, y = (h.y - f.y - 0.7) * q, z = (h.z - f.z) * q;
@@ -1426,6 +1457,8 @@ function replayFrame(dt, now) {
   S.camera.position.copy(rpEye); S.camera.lookAt(rpLook);
   const fov = baseFov(innerWidth / innerHeight) + (k.kind === 'drone' ? -6 : k.kind === 'trailside' ? -10 : 0);
   if (Math.abs(S.camera.fov - fov) > 0.05) { S.camera.fov = fov; S.camera.updateProjectionMatrix(); }
+  r.lowT = (r.lowT || 0) - dt; if (r.lowT <= 0) { r.lowT = 0.5; const a = $('rpTop').getBoundingClientRect(), b = $('rpBar').getBoundingClientRect(); r.lift = b.height && !r.shotOpen ? liftOf(innerHeight, a.bottom, b.top) : 0; }
+  raisePicture(r.shoot ? 0 : r.lift);
   r.uiT += dt;
   if (r.uiT > 0.066) { r.uiT = 0; renderReplay(); }
 }
@@ -1435,15 +1468,18 @@ function takePhoto() {
   replay.wasPlaying = replay.player.playing; replay.player.playing = false;
   replay.shoot = true;
 }
+// who else can be made out in the picture: in front of the camera, inside its edges and near enough
+const shotAt = new THREE.Vector3();
+const inShot = (r) => r.past.filter((p) => { if (p.me) return false; const d = shotAt.set(p.f.x, p.f.y + 1, p.f.z).distanceTo(S.camera.position); shotAt.project(S.camera); return d < 45 && shotAt.z < 1 && Math.abs(shotAt.x) < 0.98 && Math.abs(shotAt.y) < 0.98; }).map((p) => p.who.name);
 function capturePhoto() {
   const r = replay; r.shoot = false;
   const src = S.renderer.domElement, raw = document.createElement('canvas');
   raw.width = src.width; raw.height = src.height;
   raw.getContext('2d').drawImage(src, 0, 0);
-  const run = r.run, f = r.f;
+  const run = r.run, f = r.on.f;
   r.photo = {
     raw, cap: settings.photoCap !== '0', name: photoName(ride.place.name, run ? run.route.name : '', new Date()),
-    caption: photoCaption({ trail: run ? run.route.name : '', place: ride.place.name, speed: f.speed, imperial: settings.units === 'imperial', clock: run ? fmtTime(Math.min(run.time, r.player.t)) : '', trick: (markAt(r.clip, r.player.t) || {}).words || '' }),
+    caption: photoCaption({ trail: run ? run.route.name : '', place: ride.place.name, speed: f.speed, imperial: settings.units === 'imperial', clock: run ? fmtTime(Math.min(run.time, r.player.t)) : '', trick: (replayMarkNow(r) || {}).words || '', rider: r.on.id ? r.on.who.name : '', company: withWords(inShot(r)) }),
   };
   r.shotOpen = true;
   $('replay').classList.add('shooting');
@@ -1496,9 +1532,10 @@ $('resReplay').onclick = () => openReplay(true);
 $('rpClose').onclick = closeReplay;
 $('rpPlay').onclick = replayToggle;
 $('rpMarks').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) replayMark(+b.dataset.i); });
+$('rpWho').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) replayWho(b.dataset.who || null); });
 $('rpShot').onclick = takePhoto;
 $('rpSeek').addEventListener('pointerdown', () => { if (replay) replay.scrub = true; });
-$('rpSeek').addEventListener('input', (e) => { if (replay) { replay.player.seek(+e.target.value); replay.f = replay.clip.sample(replay.player.t); renderReplay(); } });
+$('rpSeek').addEventListener('input', (e) => { if (replay) { replay.player.seek(+e.target.value); replayAt(); renderReplay(); } });
 const endScrub = (e) => { if (replay) replay.scrub = false; e.target.blur(); };
 $('rpSeek').addEventListener('change', endScrub); $('rpSeek').addEventListener('pointerup', endScrub); $('rpSeek').addEventListener('pointercancel', endScrub);
 $('rpRate').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && replay) { replay.player.setSpeed(+b.dataset.v); renderReplay(); } });
@@ -1591,7 +1628,7 @@ const treeShade = new TreeShade(S.renderer), houseShade = new HouseShade(S.rende
 // your shadow and your friends' (src/castshade.js), nearest first
 function riderShadows() {
   const all = [{ model: rider, crashed: replay ? replay.f.crash : bike.crashed > 0, seat: (replay || ride).seat }];
-  if (!replay) for (const r of together.local || []) { const m = together.models.get(r.id); if (m && m.visible) all.push({ model: m, crashed: !!r.s.crashed, seat: m.userData.seat }); }
+  if (replay) { for (const p of replay.past) if (p.model) all.push({ model: p.model, crashed: !!p.f.crash, seat: p.model.userData.seat }); } else for (const r of together.local || []) { const m = together.models.get(r.id); if (m && m.visible) all.push({ model: m, crashed: !!r.s.crashed, seat: m.userData.seat }); }
   for (const p of passers) if (p.model) all.push({ model: p.model, crashed: false, seat: p.seat });
   castShade.on = !!Q.shade; castShade.update(all, S.camera.position, S.sunDir, S.sharp, (x, z) => world.height(x, z), !Q.shadows);
 }
@@ -1677,7 +1714,7 @@ function frameBody(now, ms, dt) {
   }
   // draw the bike between its last two physics steps (120 Hz), so 75/90/144 Hz screens get even motion
   if (!replay && !ride.lift && !ride.hold) blendIn(acc / DT);
-  const at = replay ? replay.f : bike.p;
+  const at = replay ? replay.on.f : bike.p, about = replay ? replay.past.map((p) => ({ id: p.id, x: p.f.x, z: p.f.z, d: p.away, s: { speed: p.f.speed, air: p.f.y - world.height(p.f.x, p.f.z) > 0.35 } })) : together.local;   // (about: the riders round you, now or then)
   world.update(at.x, at.z);
   const wallDt = realDt(now); if (world.street) world.street.drive(wallDt, Date.now() / 1000, at.x, at.z, onRoad(at));   // (they go on behind an open panel, as your friends see them)
   tshade.on = !!Q.shade; tshade.update(world, at.x, at.z, S.sunDir);   // mountains' shadows over the land
@@ -1687,8 +1724,8 @@ function frameBody(now, ms, dt) {
   world.animate(dt);
   birdLight.height = innerHeight; S.ratio = drawnAt(); LINE_PX.value = innerHeight * S.ratio;
   birds.update(dt, at, (x, z) => world.shadeHeight(x, z), QN, S.light, birdLight);   // a little life in the sky
-  wildlife.update(dt, world, at, together.local, S.camera);
-  for (const r of together.local) aloft.set(r.id, r.s.air && !r.s.lift ? (aloft.get(r.id) || 0) + dt : 0);
+  wildlife.update(dt, world, at, about, S.camera);
+  for (const r of about) aloft.set(r.id, r.s.air && !r.s.lift ? (aloft.get(r.id) || 0) + dt : 0);
   if (replay) aloft.set('replay', replay.f.y - world.height(replay.f.x, replay.f.z) > 0.35 ? (aloft.get('replay') || 0) + dt : 0);
   // somebody else on the trail, when you ride alone
   const run = ride && ride.run, alone = !replay && !field.on && !together.local.some((r) => r.d < 400) && !(run && run.rival) && !(run && run.state === 'running' && run.ghostData), cam = S.camera.position;
@@ -1698,8 +1735,8 @@ function frameBody(now, ms, dt) {
   if (stages.on && now - stageT > 250) { stageT = now; stages.tick(!$('result').classList.contains('hide'), !!ride.run && ride.run.state !== 'done'); }
   trainFrame(dt, now, still);
   const lifted = ride && ride.lift, you = replay ? { x: replay.f.x, z: replay.f.z, speed: replay.f.speed, air: aloft.get('replay') } : { x: bike.p.x, z: bike.p.z, speed: lifted || still ? 0 : bike.speed, air: bike.air && !lifted ? bike.air.t : 0 };
-  walkers.update(wallDt, Date.now() / 1000, world, at, [you, ...together.local.map((r) => ({ x: r.x, z: r.z, speed: r.s.lift ? 0 : r.s.speed })), ...passers], S.camera);
-  crowd.update(dt, world, at, [you, ...together.local.map((r) => ({ x: r.x, z: r.z, speed: r.s.lift ? 0 : r.s.speed, air: aloft.get(r.id) })), ...passers], S.camera, passers.map((p) => p.far).filter(Boolean));
+  walkers.update(wallDt, Date.now() / 1000, world, at, [you, ...about.map((r) => ({ x: r.x, z: r.z, speed: r.s.lift ? 0 : r.s.speed })), ...passers], S.camera);
+  crowd.update(dt, world, at, [you, ...about.map((r) => ({ x: r.x, z: r.z, speed: r.s.lift ? 0 : r.s.speed, air: aloft.get(r.id) })), ...passers], S.camera, passers.map((p) => p.far).filter(Boolean));
   if (birds.calls.length || wildlife.calls.length || crowd.calls.length || walkers.calls.length) {
     const e = S.camera.matrixWorld.elements, cp = S.camera.position;   // e[0..2]: the camera's right
     for (const c of [...birds.calls, ...wildlife.calls, ...crowd.calls, ...walkers.calls]) { const dx = c.x - cp.x, dy = c.y - cp.y, dz = c.z - cp.z, d = Math.hypot(dx, dy, dz) || 1; sound.call(c.kind, d, (dx * e[0] + dy * e[1] + dz * e[2]) / d, c.n); }
@@ -1721,8 +1758,8 @@ function frameBody(now, ms, dt) {
   { const T = world.street && world.street.traffic, e = S.camera.matrixWorld.elements, c = S.camera.position, pan = (o) => { const dx = o.x - c.x, dz = o.z - c.z; return (dx * e[0] + dz * e[2]) / (Math.hypot(dx, dz) || 1); }; let n = null, d = Infinity; if (T && !still && !replay) for (const o of T.cars) { const v = Math.hypot(o.x - at.x, o.z - at.z); if (v < d) { d = v; n = o; } } sound.car(n && d < 90 ? { d: Math.max(1, d - 2), pan: pan(n), v: n.v || 0, pull: n.rate < 1 && !n.braking ? 1 : 0.3 } : null); if (n && T.hoot) sound.hoot(Math.hypot(T.hoot.x - at.x, T.hoot.z - at.z), pan(T.hoot)); }
   if (!heardNow) sound.friends(passerHeard);   // (nobody online: src/together.js has nothing to say)
   // branches between the camera and who it follows dissolve (src/foliage.js)
-  { const w = replay ? null : together.watchTarget(), p = w ? w.p : replay ? replay.f : bike.p; seeAt.set(p.x, p.y + 0.9, p.z); setSee(S.camera.position, seeAt); }
-  { const y = replay ? replay.f.yaw : bike.yaw; S.setEye(eye.update(dt, eyeAt, at.x, at.z, -Math.sin(y), -Math.cos(y), Math.max(0, 1 - S.lamp))); S.setLand(meter.update(dt, landAt, at.x, at.z)); }
+  { const w = replay ? null : together.watchTarget(), p = w ? w.p : replay ? replay.on.f : bike.p; seeAt.set(p.x, p.y + 0.9, p.z); setSee(S.camera.position, seeAt); }
+  { const y = replay ? replay.on.f.yaw : bike.yaw; S.setEye(eye.update(dt, eyeAt, at.x, at.z, -Math.sin(y), -Math.cos(y), Math.max(0, 1 - S.lamp))); S.setLand(meter.update(dt, landAt, at.x, at.z)); }
   S.follow(at);
   // after dark: the helmet lamp lights the trail ahead; every rider's lamp and rear light glow
   headlamp.update(rider.position, rider.rotation.y, (x, z) => world.height(x, z), S.lamp, dt);
@@ -1843,7 +1880,7 @@ function riderFrame(dt, now, still = false) {
   drawBalance(!replay && !ride.lift);
   if (tumble) poseFallen(rider, tumble.p, tumble.o, tumble.t, bike.wheel);
   if (ride.lift && ride.lift.kind) hangBike(ride.lift.kind);
-  together.update(dt, now);
+  together.update(dt, now); if (!still && !ride.lift && !ride.hold && !(ride.count > 0)) company.tick(recorder.t, together.local.filter((r) => r.f).map((r) => ({ id: r.id, d: r.d, who: r, f: r.f })));
   trackProgress(dt, now);
   world.setRun(ride.run ? ride.run.route : null);
   // ghost
@@ -1864,9 +1901,9 @@ function riderFrame(dt, now, still = false) {
 // for the replays.
 let tumble = null, fallNo = 0; const falls = new Map(), KEPT = 60;
 function startTumble(b) {
-  tumble = new Fall(jointsOf(rider), b.v, b.lean < 0 ? -1 : 1); tumble.id = ++fallNo;
-  falls.set(tumble.id, { track: tumble.track, o: tumble.o }); if (falls.size > KEPT) falls.delete(falls.keys().next().value);
+  tumble = new Fall(jointsOf(rider), b.v, b.lean < 0 ? -1 : 1); keepFall(tumble);
 }
+function keepFall(f) { f.id = ++fallNo; falls.set(f.id, { track: f.track, o: f.o }); if (falls.size > KEPT) falls.delete(falls.keys().next().value); }
 function stepTumble(dt) {
   if (!tumble) startTumble(bike);
   tumble.step(world, dt); thuds(tumble, 1);
@@ -2077,6 +2114,7 @@ const together = new Together({
   raceField: (route, riders) => (settings.field === '1' && canRace(route) ? { n: Math.max(FIELD.WITH, FIELD.N + 1 - riders), ...lieOn(route), seed: Math.random().toString(36).slice(2, 12) } : null),
   enduro: (route) => stages.start(route, true),
   isOpen: (id) => openPanel === id, togglePanel,
+  keepFall, landedBy: (d) => company.note(d.id, recorder.t, d.secs, d.text, d.points),
   five: (name) => { sound.clap(); pop('High five', esc(name), 'best'); award(progress.five()); if (navigator.vibrate) try { navigator.vibrate(30); } catch { /* not allowed */ } },
   breath, dust: (x, y, z, n, size, life) => dust.emit(x, y, z, n, size, life), thuds, kick: (x, y, z, fx, fz, o, dt) => dust.ride(x, y, z, fx, fz, footing(x, z, o), dt), fwdLean: () => (bike && bike.up > 0 ? 0 : inp.lean),
   inTrain: (id) => !!train.on && train.on.ids.has(id),
@@ -2165,4 +2203,4 @@ if (!qs.get('at') && PORTAL && PORTAL.land) {
   if (Number.isFinite(lat) && Number.isFinite(lon)) startRide({ ...(f || {}), name: qs.get('n') || (f && f.name) || 'Trails', lat, lon, trail: qs.get('t') || (f && f.trail) || undefined, challenge, crew: (qs.get('crew') || '').toUpperCase() || undefined, daily: /^\d{4}-\d\d-\d\d$/.test(qs.get('d') || '') ? qs.get('d') : undefined });
   else showPicker();
 } else showPicker();
-window.__dirtline = { ready, desert, beams, get post() { return post; }, houseShade, drawScene: (t) => S.draw(t, world && world.farRoot), stage: S, tmap, paused, get tumble() { return tumble; }, dust, strew, climbers, hedges, groundShade, wildlife, crowd, walkers, locals, field, stages, train, line: lineAhead, castShade, get frameNow() { return lastFrame; }, screenRatio: () => (Q.post ? most() : own() * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; QN = effectiveQuality(q, DEV, settings.autoCap); Q = QUALITY[QN]; resize(); }, get quality() { return QN; }, dev: DEV, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage, peakLabels, tshade, treeShade, understory, birds, scaler };
+window.__dirtline = { ready, desert, beams, get post() { return post; }, houseShade, drawScene: (t) => S.draw(t, world && world.farRoot), stage: S, tmap, paused, get tumble() { return tumble; }, dust, strew, climbers, hedges, groundShade, wildlife, crowd, walkers, locals, field, stages, train, company, line: lineAhead, castShade, get frameNow() { return lastFrame; }, screenRatio: () => (Q.post ? most() : own() * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; QN = effectiveQuality(q, DEV, settings.autoCap); Q = QUALITY[QN]; resize(); }, get quality() { return QN; }, dev: DEV, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage, peakLabels, tshade, treeShade, understory, birds, scaler };

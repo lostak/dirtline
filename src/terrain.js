@@ -2,12 +2,21 @@
 // Pure (no DOM): tiles are handed in as Float32Arrays. world.height(x, z) is what physics and rendering share.
 import { lonToPx, latToPx, tileKey } from './geo.js';
 
+// The mercator formula takes a sine and a logarithm, and the ground is asked for a hundred thousand times before one rides and with every
+// tuft after. Within NEAR metres (north or south) of the frame's middle its Taylor row gives the same pixel, to a thousandth of a millimetre
+const NEAR = 20000;
+export function nearY(frame, zoom) {
+  const f = frame.lat0 * Math.PI / 180, s = 1 / Math.cos(f), t = Math.tan(f), k = 256 * 2 ** zoom / (2 * Math.PI), h = Math.PI / 180 / frame.kz, s3 = s ** 3;
+  // the derivatives of ln tan(45° + lat / 2); going south (z up) the latitude falls and the pixel rises
+  return [latToPx(frame.lat0, zoom), k * h * s, -k * h ** 2 * s * t / 2, k * h ** 3 * (s * t * t + s3) / 6, -k * h ** 4 * (s * t ** 3 + 5 * s3 * t) / 24, k * h ** 5 * (s * t ** 4 + 18 * s3 * t * t + 5 * s ** 5) / 120];
+}
+
 export class Terrain {
   constructor(frame, z = 14) {
     this.frame = frame; this.z = z; this.tiles = new Map(); this.fast = new Map(); this.lastK = -1; this.lastT = null; this.fallback = 0; this.features = null; this.tread = null; this.detail = null; this.epoch = 0;
     this.groundFn = (x, z) => this.ground(x, z);
-    // local x/z -> global pixel at zoom z: x is linear in lon; y needs the mercator formula (cheap enough)
-    this.pxPerM = 256 * 2 ** z / 360 / frame.kx;
+    // local x/z -> global pixel at zoom z: x is linear in lon; y by the mercator formula, or near the frame's middle by nearY
+    this.pxPerM = 256 * 2 ** z / 360 / frame.kx; this.px0 = lonToPx(frame.lon0, z); this.near = nearY(frame, z);
   }
   setTile(tx, ty, heights) {
     this.tiles.set(tileKey(this.z, tx, ty), heights);
@@ -20,6 +29,7 @@ export class Terrain {
     const f = this.frame;
     return [lonToPx(f.lon0 + x / f.kx, this.z), latToPx(f.lat0 - z / f.kz, this.z)];
   }
+  yOf(z) { if (z > -NEAR && z < NEAR) { const c = this.near; return c[0] + z * (c[1] + z * (c[2] + z * (c[3] + z * (c[4] + z * c[5])))); } return latToPx(this.frame.lat0 - z / this.frame.kz, this.z); }
   // height of global pixel centre (ix, iy); null when its tile isn't loaded
   pix(ix, iy) {
     const k = (ix >> 8) * 65536 + (iy >> 8);
@@ -42,10 +52,10 @@ export class Terrain {
     return all > 0 ? sum / all : null;
   }
   ground(x, z) {
-    const f = this.frame, h = this.atPx(lonToPx(f.lon0 + x / f.kx, this.z), latToPx(f.lat0 - z / f.kz, this.z));
+    const h = this.atPx(this.px0 + x * this.pxPerM, this.yOf(z));
     return h == null ? this.fallback : h;
   }
-  has(x, z) { const f = this.frame; return this.pix(Math.floor(lonToPx(f.lon0 + x / f.kx, this.z)), Math.floor(latToPx(f.lat0 - z / f.kz, this.z))) !== null; }
+  has(x, z) { return this.pix(Math.floor(this.px0 + x * this.pxPerM), Math.floor(this.yOf(z))) !== null; }
   // other heights for some of a tile's pixels (lake beds, src/basin.js)
   setPixels(tx, ty, idx, h) { const t = this.fast.get(tx * 65536 + ty); if (!t) return; for (let i = 0; i < idx.length; i++) t[idx[i]] = h[i]; this.epoch++; }
   // natural ground with the trails' treads built into it (benched, outsloped, rutted)

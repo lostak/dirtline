@@ -17,6 +17,7 @@ import { paintCards } from './farpaint.js';
 import { tarSteps } from './tarpaint.js';
 import { paintRibs } from './ribs-paint.js';
 import { floorSteps } from './floor-paint.js';
+import { paintDetail } from './detail-paint.js';
 import { coatSteps, baySteps } from './facade-paint.js';
 import { foliageSteps } from './foliage-paint.js';
 import { mapsOf, mapAt, clearClouds, SEEN } from './cloudless.js';
@@ -63,7 +64,7 @@ let reading = 0;   // height tiles being read now
 const turn = new MessageChannel(), resting = [], breath = async () => { do await new Promise((r) => { resting.push(r); turn.port2.postMessage(0); }); while (reading); };
 turn.port1.onmessage = () => resting.shift()();   // (one message each: several may rest at once)
 const piecemeal = async (it) => { let r = it.next(); while (!r.done) { await breath(); r = it.next(); } return r.value; };
-const LATER = new Set(['sward', 'rock', 'clouds', 'floor', 'facades', 'ribs', 'cards', 'tar']);
+const LATER = new Set(['detail', 'sward', 'rock', 'clouds', 'floor', 'facades', 'ribs', 'cards', 'tar']);
 async function fetchBitmap(url, ms) {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), ms);
@@ -122,6 +123,8 @@ self.onmessage = async (e) => {
       const p = clipPicture(m.frame, storeFor(m.z), m.z, m.tx, m.ty); self.postMessage({ id: m.id, ok: true, ...p }, [p.px.buffer, p.tops.buffer]);
     } else if (m.kind === 'sward') {
       const px = paintSward(undefined, undefined, undefined, m.light); self.postMessage({ id: m.id, ok: true, px }, [px.buffer]);
+    } else if (m.kind === 'detail') {
+      const px = paintDetail(); self.postMessage({ id: m.id, ok: true, px }, [px.buffer]);
     } else if (m.kind === 'rock') {
       const px = paintRock(); self.postMessage({ id: m.id, ok: true, px }, [px.buffer]);
     } else if (m.kind === 'clouds') {

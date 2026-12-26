@@ -14,12 +14,14 @@
 // Run: node tests/browser/load.smoke.mjs   (prints the timeline; LOAD_BUDGET_MS overrides the budget)
 import assert from 'node:assert/strict';
 import zlib from 'node:zlib';
+import { readFileSync } from 'node:fs';
 import { serve, chromium, setup, VIEWS, terrariumTile, imageryTile, WHISTLER } from './harness.mjs';
 
 // Local: ~3.4 s (8.0 s before this work). Hosted CI machines are slower and noisier.
 const BUDGET = Number(process.env.LOAD_BUDGET_MS) || (process.env.CI ? 9000 : 5000);
 const NET = { mbps: 12, rtt: 70 }, CPU = 4, TERRAIN_KB = 100, IMAGERY_KB = 22;
 
+const TRAILS = { at: 'data/spots/whistler.json' }; TRAILS.wire = zlib.gzipSync(readFileSync(new URL(`../../${TRAILS.at}`, import.meta.url))).length;
 const { srv, origin } = await serve();
 const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
 const errors = [];
@@ -45,11 +47,9 @@ async function visit(ctx, log) {
 function throttle(ctx, log) {
   const BW = (NET.mbps * 1e6) / 8 / 1000;
   let free = 0;
-  const send = async (rt, body, contentType, wire) => {
-    const now = Date.now();
-    free = Math.max(free, now + NET.rtt) + wire / BW;
-    log.reqs.push({ t: now - log.t0, url: rt.request().url() });
-    await new Promise((r) => setTimeout(r, free - now));
+  const book = (rt, wire) => { const now = Date.now(); log.reqs.push({ t: now - log.t0, url: rt.request().url() }); return (free = Math.max(free, now + NET.rtt) + wire / BW); };
+  const send = async (rt, body, contentType, wire, due = book(rt, wire)) => {
+    await new Promise((r) => setTimeout(r, due - Date.now()));
     return rt.fulfill({ status: 200, contentType, body, headers: { 'access-control-allow-origin': '*' } });
   };
   return Promise.all([
@@ -62,8 +62,9 @@ function throttle(ctx, log) {
       return send(rt, imageryTile(+z, +x, +y), 'image/png', IMAGERY_KB * 1024);
     }),
     ctx.route((u) => u.href.startsWith(origin), async (rt) => {
+      const due = rt.request().url().endsWith(TRAILS.at) ? book(rt, TRAILS.wire) : undefined;   // (its turn in the pipe is when it was asked for, not once this test has packed its 1.5 MB)
       const r = await rt.fetch(), b = await r.body(), ct = r.headers()['content-type'] || '';
-      return send(rt, b, ct, /text|json|javascript/.test(ct) ? zlib.gzipSync(b).length : b.length);
+      return send(rt, b, ct, due ? 0 : /text|json|javascript/.test(ct) ? zlib.gzipSync(b).length : b.length, due);
     }),
   ]);
 }

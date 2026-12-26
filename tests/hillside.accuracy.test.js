@@ -3,6 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { HILL, HILL_MAP, paintHill, growth, hillShare } from '../src/hillside.js';
+import { paintDetail, DETAIL_N } from '../src/detail-paint.js';
+import { detailTexture } from '../src/sward.js';
 import { srgbToLinear } from '../src/phototrue.js';
 import { COVER } from '../src/groundcover.js';
 
@@ -52,7 +54,11 @@ test('it takes over where the drawn grass and the near ground\'s colour end, and
 test('the shader does what the twins say, in the ground of every distance', () => {
   for (const v of [HILL.FROM, HILL.TO, HILL.LEVEL, HILL.LUM, HILL.SAT, HILL.PALE, HILL.WARM, HILL.SIDE, HILL.SLANT]) assert.ok(HILL_MAP.includes(`RAMP(${v[0].toFixed(3)}, ${v[1].toFixed(3)}`), String(v));
   const src = fs.readFileSync(new URL('../src/world.js', import.meta.url), 'utf8'), i = src.indexOf('${COVER_MAP}'), j = src.indexOf('${HILL_MAP}'); assert.ok(i > 0 && j > i && src.indexOf('${LITTER_MAP}') > j && src.indexOf('${CLIFF_MAP}') > j);
-  assert.ok(/img\.data\[k \+ 1\] = Math\.round\(hill\.light\[y \* N \+ x\] \* 255\); img\.data\[k \+ 2\] = Math\.round\(hill\.shrub/.test(src));
+  // the tile the worker paints: the growth in green and blue, rows from the bottom up; noise in red round a half; until it is there, plain ground
+  const px = paintDetail(), N = DETAIL_N, hill = paintHill(N); let red = 0, lo = 255, hi = 0;
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const k = ((N - 1 - y) * N + x) * 4, i = y * N + x; assert.equal(px[k + 1], Math.round(hill.light[i] * 255)); assert.equal(px[k + 2], Math.round(hill.shrub[i] * 255)); red += px[k]; lo = Math.min(lo, px[k]); hi = Math.max(hi, px[k]); }
+  assert.ok(Math.abs(red / N / N - 128) < 12 && lo < 60 && hi > 195, `${red / N / N}, ${lo} to ${hi}`);
+  const plain = detailTexture().image; assert.equal(plain.width, N); const mean = (c) => { let t = 0; for (let k = c; k < px.length; k += 4) t += px[k]; return t / N / N; }; for (let c = 0; c < 4; c++) assert.ok(Math.abs(plain.data[c] - mean(c)) <= 1, `the stand-in is what the tile comes to: ${c}`);
   assert.ok(!/detailMap[^;]*\)\.(g|b)\b/.test(src.replace(/HILL_MAP/g, '')), 'nothing else reads the two channels');
 });
 

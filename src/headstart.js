@@ -32,9 +32,10 @@ export function spotData(id, get = fetchTimeout) {
 }
 export function ahead(loader, p, get = fetchTimeout) {
   if (funAt(p.lat, p.lon)) { loader.ahead([]); return; }   // a made-up map: nothing about it is downloaded
+  // the trails first: what is worked out from them (src/world.js areaSteps, 0.6 s on a slow phone) is done while the ground comes in,
+  // and nothing can be done with the ground until all of it is here
+  const spot = spotOf(p); if (spot && !(early && early.id === spot.id)) { early = { id: spot.id, p: ask(spot.id, get) }; early.p.catch(() => { early = null; }); }
   loader.ahead(startTiles(p.lat, p.lon));
-  const spot = spotOf(p); if (!spot || (early && early.id === spot.id)) return;
-  early = { id: spot.id, p: ask(spot.id, get) }; early.p.catch(() => { early = null; });
 }
 
 export let loader = null;

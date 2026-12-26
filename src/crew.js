@@ -511,7 +511,7 @@ export class Crew {
       const ev = unpackTrick(m.k, m.l), now = this.clock(); if (!ev || !p || now - (p.trickAt ?? -1e9) < TRICKS.GAP / 2) return;
       p.trickAt = now; this.landBike(from, ev); if (!this.together(p)) return;
       const got = this.tricks.add(from, name, ev, m.n), text = trickWords(ev);
-      this.addFeed({ name, text: `landed ${text}, +${got.points}`, kind: 'trick', id: from }); this.onChange('trick', { id: from, name, text, ...got });
+      this.addFeed({ name, text: `landed ${text}, +${got.points}`, kind: 'trick', id: from }); this.onChange('trick', { id: from, name, text, secs: ev.time ?? ev.airtime ?? 0, ...got });
     } else if (m.type === 'spot') {         // somebody points a spot out (src/spot.js)
       const s = cleanSpot(m), me = this.lastState; if (!s || !p || (me && geoDist(me.lat, me.lon, s.lat, s.lon) > (this.crew ? SPOT.MAX : SPOT.PUBLIC_M))) return;
       this.onChange('spot', { id: from, name, ...s });

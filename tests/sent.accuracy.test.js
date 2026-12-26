@@ -59,7 +59,7 @@ test('the trails\' grid: a cell knows every stretch that reaches it, is only fil
   let s = 11; const r = () => (s = (s * 16807) % 2147483647) / 2147483647, T = Array.from({ length: 14 }, (_, id) => { let x = (r() - 0.5) * 900, z = (r() - 0.5) * 900, a = r() * 6; const pts = [{ x, z }]; for (let i = 0; i < 60; i++) { a += r() - 0.5; const d = 2 + r() * 30; x += Math.cos(a) * d; z += Math.sin(a) * d; pts.push({ x, z }); } return { id, kind: 'mtb', width: 1 + r() * 2, pts }; });
   const I = new TreadIndex(T); assert.equal(I.map.size, 0); let hits = 0;
   for (let k = 0; k < 6000; k++) {
-    const x = (r() - 0.5) * 1500, z = (r() - 0.5) * 1500, got = I.at(Math.floor(x / 8), Math.floor(z / 8)), want = I.segs.map((q, i) => [q, i]).filter(([q]) => segD2(x, z, q.ax, q.az, q.ax + q.ux * q.L, q.az + q.uz * q.L) < q.R ** 2).map(([, i]) => i);
+    const x = (r() - 0.5) * 1500, z = (r() - 0.5) * 1500, got = I.at(Math.floor(x / 8), Math.floor(z / 8)), want = I.of.map((_, i) => [I.seg(i), i]).filter(([q]) => segD2(x, z, q.ax, q.az, q.ax + q.ux * q.L, q.az + q.uz * q.L) < q.R ** 2).map(([, i]) => i);
     assert.ok(want.every((i) => got.includes(i)), `(${x}, ${z}): ${want} of ${got}`); hits += want.length; assert.ok(got.every((v, i) => !i || v > got[i - 1]), 'in order');
   }
   assert.ok(hits > 100); const n = I.map.size; I.at(90000 / 8, 3); I.height(() => 5, 80000, 80000); assert.equal(I.map.size, n);

@@ -21,6 +21,9 @@ const PAGE = `<!doctype html><html><body style="margin:0;background:#000"><canva
 import * as THREE from '/vendor/three.module.min.js';
 import { createScene } from '/src/scene.js';
 import { groundMaterial } from '/src/world.js';
+import { detailTexture } from '/src/sward.js';
+import { paintDetail } from '/src/detail-paint.js';
+if (!location.search.includes('plain')) { const t = detailTexture(); t.image.data = paintDetail(); t.needsUpdate = true; }   // (the tile worker's job in the game; ?plain: before it is done)
 import { Post } from '/src/post.js';
 import { CastShade } from '/src/castshade.js';
 import { GroundShade } from '/src/groundshade.js';
@@ -86,25 +89,26 @@ const { srv, origin } = await serve();
 const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
 try {
   const ctx = await browser.newContext({ viewport: { width: 160, height: 120 } });
-  await ctx.route(`${origin}/__photo.html`, (rt) => rt.fulfill({ status: 200, contentType: 'text/html', body: PAGE }));
+  await ctx.route(`${origin}/__photo.html*`, (rt) => rt.fulfill({ status: 200, contentType: 'text/html', body: PAGE }));
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto(`${origin}/__photo.html`);
-  await page.waitForFunction(() => window.ready, null, { timeout: 30000 });
   const rows = [];
-  for (const usePost of [false, true]) {
+  for (const [tile, usePost] of [['?plain', false], ['?plain', true], ['', false], ['', true]]) {   // (before the ground's detail is painted, and after)
+    if (!usePost) { await page.goto(`${origin}/__photo.html${tile}`); await page.waitForFunction(() => window.ready, null, { timeout: 30000 }); }
     for (const [name, hex] of Object.entries(SWATCHES)) {
       const want = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
       // preserveDrawingBuffer is off: render and read in the same task
       const got = await page.evaluate(([h, p]) => window.measure(h, p), [hex, usePost]);
       const off = Math.max(...got.map((v, i) => Math.abs(v - want[i])));
-      rows.push({ post: usePost, name, want: hex, got: got.map(Math.round).join(','), off: Math.round(off * 10) / 10 });
+      rows.push({ detail: tile || 'painted', post: usePost, name, want: hex, got: got.map(Math.round).join(','), raw: got, off: Math.round(off * 10) / 10 });
     }
   }
-  console.table(rows);
+  console.table(rows.map(({ raw, ...r }) => r));
   assert.deepEqual(errors, []);
-  for (const r of rows) assert.ok(r.off <= (r.post ? TOL.post : TOL.plain), `${r.name} (${r.want}) renders as ${r.got} with post ${r.post}: ${r.off} off`);
+  // until the detail is painted the ground has the colour it will have then (one flat tone: to a step of the screen's)
+  for (const r of rows.filter((q) => q.detail === '?plain')) { const p = rows.find((q) => q.detail === 'painted' && q.post === r.post && q.name === r.name), d = Math.max(...r.raw.map((v, i) => Math.abs(v - p.raw[i]))); assert.ok(d < 1.5, `${r.name}: ${r.got} before its detail, ${p.got} after`); }
+  for (const r of rows.filter((q) => q.detail === 'painted')) assert.ok(r.off <= (r.post ? TOL.post : TOL.plain), `${r.name} (${r.want}) renders as ${r.got} with post ${r.post}, detail ${r.detail}: ${r.off} off`);
   // a rider's shadow takes the sun away and nothing else, on dark and light ground, straight to the screen and through the post pass
   for (const usePost of [false, true]) for (const name of ['forest canopy', 'bare dirt', 'dry grass']) {
     const r = await page.evaluate(([h, p]) => window.shadow(h, p), [SWATCHES[name], usePost]), sum = (v) => v[0] + v[1] + v[2], took = (sum(r.lit.mid) - sum(r.cast.mid)) / (sum(r.lit.mid) - sum(r.none.mid));
