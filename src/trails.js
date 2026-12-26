@@ -78,8 +78,8 @@ export function parseArea(elements, frame) {
     const closedLoop = pts.length > 3 && Math.hypot(pts[0].x - pts[pts.length - 1].x, pts[0].z - pts[pts.length - 1].z) < 2;
     if (run && closedLoop) return;   // run areas (polygons) aren't lines to ride
     trails.push({
-      id: `way/${id}`, name, kind, diff, gravity: kind === 'mtb' && isGravity(tags, name),
-      width: kind === 'track' ? 3 : run ? 6 : tags.highway === 'cycleway' ? 2.2 : tags['dirtline:jumps'] ? 2 : 1.3,
+      id: `way/${id}`, name, kind, diff, gravity: kind === 'mtb' && isGravity(tags, tags['dirtline:drawn'] ? '' : name),
+      width: kind === 'track' ? 3 : run ? 6 : tags.highway === 'cycleway' ? 2.2 : tags['dirtline:jumps'] && tags['mtb:type'] ? 2 : 1.3,
       oneway: tags.oneway === 'yes' || tags['mtb:oneway'] === 'yes' || tags['piste:type'] === 'downhill',
       pts, len: polyLen(pts), tags, ...(tags['dirtline:jumps'] ? { build: tags['dirtline:jumps'].split(' ').map(Number) } : {}),   // a made-up trail says what is built on it (src/funmaps.js)
     });
@@ -363,7 +363,7 @@ export function planFeatures(trails) {
       } else s += 8;
     }
     // berms in the tighter corners of gravity trails
-    if (!gravity) continue;
+    if (t.build ? !t.gravity : !gravity) continue;
     for (let s2 = 14; s2 < t.len - 14;) {
       const turnAt = (q) => { const a = dirAt(t.pts, q - 6, DA), b = dirAt(t.pts, q + 6, DB); return Math.abs(Math.atan2(a.dx * b.dz - a.dz * b.dx, a.dx * b.dx + a.dz * b.dz)); };
       if (turnAt(s2) < 0.6) { s2 += 4; continue; }

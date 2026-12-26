@@ -16,6 +16,8 @@ import { Board, riderName, NAME_RE, LEADERBOARDS_LIVE, packGhost, unpackGhost } 
 import { route, submitFor, allowMenu } from './keys.js';
 import { say as saidHere, tip, TIPS, dress as sayPage, helpHTML } from './controls.js';
 import { TrailMap } from './trailmap.js';
+import { Sketchbook, decodeTrail, hereOf, isDrawn, wayOf } from './drawn.js';
+import { Maker } from './maker.js';
 import { landing } from './hop.js';
 import { World, QUALITY, areaSteps } from './world.js';
 import { rideSpeed, hang, HANG, LookRound } from './lifts.js';
@@ -227,9 +229,9 @@ function feel(ev) {
   const ms = isTouch && navigator.vibrate ? phoneBuzz(ev) : 0;
   if (ms) try { navigator.vibrate(ms); } catch { /* not allowed */ }
 }
-const records = new Records();
+const records = new Records(), sketches = new Sketchbook();
 // records follow a trail's name, so they survive switching between map sources (ids differ)
-const routeKey = (r) => (r.name ? `${r.kind}:${r.name.toLowerCase()}` : r.id);
+const routeKey = (r) => (r.name && !isDrawn(r.id) ? `${r.kind}:${r.name.toLowerCase()}` : r.id);
 const spray = new Dust(S.scene, 200), dust = new Dust(S.scene, 160, spray); spray.setKind(WATER); spray.points.name = 'spray'; spray.points.visible = false;
 const air = new Dust(S.scene, 90); air.setKind(STEAM); air.points.name = 'breath'; air.points.visible = false;   // breath in the cold (src/breath.js)
 const chin = new THREE.Vector3(), breath = (m, yaw, speed, dt) => steam(air, m.userData, () => m.userData.head.getWorldPosition(chin), yaw, speed, dt, WET[3]);
@@ -498,7 +500,7 @@ async function startRide(p) {
   $('loadTip').textContent = tip(Math.floor(Math.random() * TIPS.length), isTouch);
   const stage = (t, f) => { $('loadStage').textContent = t; if (f != null) $('loadBar').style.width = `${Math.round(f * 100)}%`; };
   stage('Laying out the mountain', 0.05);
-  history.replaceState(null, '', `?at=${p.lat.toFixed(5)},${p.lon.toFixed(5)}&n=${encodeURIComponent(p.name)}${p.id ? `&s=${p.id}` : ''}${p.trail ? `&t=${encodeURIComponent(p.trail)}` : ''}${crewCode(p) ? `&crew=${crewCode(p)}` : ''}${p.daily ? `&d=${p.daily}` : ''}`);
+  history.replaceState(null, '', `?at=${p.lat.toFixed(5)},${p.lon.toFixed(5)}&n=${encodeURIComponent(p.name)}${p.id ? `&s=${p.id}` : ''}${p.trail ? `&t=${encodeURIComponent(p.trail)}` : ''}${crewCode(p) ? `&crew=${crewCode(p)}` : ''}${p.daily ? `&d=${p.daily}` : ''}${p.drawn ? `&dl=${p.drawn}` : ''}`);
 
   await breathe(); if (turn !== starts) return;
   if (world) { world.dispose(); world = null; } birds.hide();
@@ -510,7 +512,8 @@ async function startRide(p) {
   world.waited = true; world.dressBudget = 12;   // nothing to keep smooth behind the loading screen
   autoGuard.reset();
   grass.setQuality(QN); grass.reset(); understory.setQuality(QN, !!Q.post); understory.reset(); scrub.setQuality(QN); scrub.reset(); desert.setQuality(QN); desert.reset(); groundShade.setQuality(QN); groundShade.reset(); wildlife.setQuality(QN); wildlife.reset(); crowd.setQuality(QN); crowd.reset(); walkers.setQuality(QN); walkers.reset(); locals.reset(); strew.setQuality(QN, !!Q.post); climbers.setQuality(QN, !!Q.post); hedges.setQuality(QN, !!Q.post); climbers.reset(); strew.reset(); world.buildings.dress.setQuality(QN); world.buildings.boards.setQuality(QN); world.eaves.setQuality(QN); world.pave.setQuality(QN); world.banks.setQuality(QN); world.street.setQuality(QN); eye.reset(); tracks.reset(); recorder.reset(); company.reset();
-  const token = {}; ride = { token, place: p, frame, routes: [], listed: [], run: null, lift: null, cam: 0, startAlt: 0, placeKey: `${p.lat.toFixed(3)},${p.lon.toFixed(3)}` };
+  const token = {}; ride = { token, place: p, frame, routes: [], listed: [], run: null, lift: null, cam: 0, startAlt: 0, placeKey: `${p.lat.toFixed(3)},${p.lon.toFixed(3)}`, drawn: [] };
+  { const t = decodeTrail(p.drawn); if (t) sketches.add(t); ride.drawn = hereOf(sketches.all, p.lat, p.lon); }   // (one that came with a link is yours to keep)
   world.update(0, 0);   // the start's ground is asked for now
   world.onWater = () => { grass.reset(); understory.reset(); scrub.reset(); desert.reset(); strew.reset(); };          // tufts planted before the lakes were known come out of them
   world.loadWater(p.lat, p.lon);
@@ -550,9 +553,10 @@ async function startRide(p) {
   // trails in early make every height lookup, mesh and tree on the way dearer, and the load 1-2 s slower).
   // What needs no ground (parsing, berms and jumps, lookups) is worked out while the ground downloads.
   // one step a frame, so the ground's tiles keep coming in between steps
+  const ways = () => [...(osm && osm.elements || []), ...ride.drawn.map(wayOf)];
   const prepare = () => {
     if (!osm || ride.areaOf === osm) return;
-    if (ride.parsed?.osm !== osm) { const area = parseArea(osm.elements || [], frame); ride.parsed = { osm, area, steps: areaSteps(area) }; return; }
+    if (ride.parsed?.osm !== osm) { const area = parseArea(ways(), frame); ride.parsed = { osm, area, steps: areaSteps(area) }; return; }
     if (ride.parsed.steps.length) ride.parsed.steps.shift()();
   };
   const applyArea = () => {
@@ -561,11 +565,10 @@ async function startRide(p) {
     if (!ride.trailsMarked) { ride.trailsMarked = 1; mark('trails'); }
     let area;
     if (ride.parsed?.osm === osm) { for (const step of ride.parsed.steps.splice(0)) step(); area = ride.parsed.area; }   // the rest of the steps
-    else area = parseArea(osm.elements || [], frame);
-    world.setArea(area);
-    ride.routes = mergeRoutes(area.trails);
-    ride.lifts = area.lifts;
+    else area = parseArea(ways(), frame);
+    layArea(area);
   };
+  const layArea = (area) => { world.setArea(area); ride.routes = mergeRoutes(area.trails); ride.lifts = area.lifts; };
   const t0 = performance.now();
   await new Promise((resolve) => {
     const tick = () => {
@@ -594,10 +597,18 @@ async function startRide(p) {
   // build the world from map data (now, or when it arrives)
   const applyOsm = () => {
     if (!osm || ride?.token !== token) return;
-    applyArea();
-    ride.listed = listRoutes(ride.routes, (x, z) => world.ground(x, z), (x, z) => world.terrain.has(x, z), osm.drops);
+    applyArea(); listArea();
+  };
+  const listArea = () => {
+    ride.listed = listRoutes(ride.routes, (x, z) => world.ground(x, z), (x, z) => world.terrain.has(x, z), osm && osm.drops);
     crowd.meet(ride.listed); world.setSigns(ride.listed, (r) => (r.statsOk && r.len ? `${fmtLen(r.len)}  ·  ${fmtAlt(r.drop)} DOWN` : r.len ? fmtLen(r.len) : ''), ride.place.name);
     renderTrails();
+  };
+  // the same map with the trails somebody drew as they are now (ride.drawn): a step a frame, then on with done
+  ride.relay = (done) => {
+    const area = parseArea(ways(), frame), steps = areaSteps(area), from = osm;
+    const go = () => { if (ride?.token !== token) return; if (steps.length) { steps.shift()(); requestAnimationFrame(go); return; } if (osm !== from) { ride.relay(done); return; } layArea(area); listArea(); done(); };
+    requestAnimationFrame(go);
   };
   upgradeOsm = (x, src) => {
     if (ride?.token !== token) return;
@@ -669,16 +680,16 @@ const crewCode = (p) => (together.crew && together.crew.crew) || (/^[A-Z0-9]{6}$
 
 // Where to start: a named trail from the link, else the best bike trail near the pin, else the pin.
 function pickStart(p) {
-  let route = null;
+  let route = null; const mapped = ride.listed.filter((r) => !isDrawn(r.id));   // (what all agree on: the daily and the first trail are never one that only you have)
   if (p.daily) {
-    ride.dailyRoute = dailyRoute(p.daily, ride.listed); route = ride.dailyRoute;
+    ride.dailyRoute = dailyRoute(p.daily, mapped); route = ride.dailyRoute;
     const c = dailyCondition(p.daily);
     if (!route) toast(`${p.daily === dayKey() ? "Today's" : 'That day\'s'} trail isn't on the map here. Ride anything!`);
     else toast(`Daily #${dailyNumber(p.daily)}${p.daily === dayKey() ? '' : ` · ${fmtDay(p.daily)} · practice`} · ${c.icon} ${c.name}`, 3500);
   }
-  if (!route && p.trail) route = ride.listed.find((r) => r.id === p.trail || r.name === p.trail) || null;
+  if (!route && p.trail) route = ride.listed.find((r) => r.id === p.trail) || mapped.find((r) => r.name === p.trail) || null;
   if (!route) {
-    route = startRoute(ride.listed, (x, z) => world.onStart(x, z));
+    route = startRoute(mapped, (x, z) => world.onStart(x, z));
   }
   if (route) {
     const a = route.pts[0], b = route.pts[Math.min(route.pts.length - 1, 3)];
@@ -786,7 +797,7 @@ function renderTrails() {
   if (!ride.listed.length && !ride.routes.length) { el.innerHTML = '<p class="muted" style="padding:10px">Loading trails from OpenStreetMap…</p>'; return; }
   el.innerHTML = list.length ? list.slice(0, 200).map((r, i) => {
     const best = bestOf(r), mdl = best ? progress.medalOf(trailId(r)) : 0;
-    return `<button class="trow${best ? ' done' : ''}" data-r="${ride.listed.indexOf(r)}">${difIcon(r.diff, r.diffEst)}<span class="nm">${mdl ? medalDot(mdl, MEDAL_NAME[mdl] + ' medal') : best ? '<span class="ck" title="Ridden">✓</span>' : ''}${esc(r.name)}${r.gravity ? '<span class="pk">PARK</span>' : ''}${ride.dailyRoute && routeKey(r) === routeKey(ride.dailyRoute) ? '<span class="pk dly">DAILY</span>' : ''}<br><small class="muted">${fmtAway(away(r))}</small></span><span class="mt">${fmtLen(r.len)} · ↓${fmtAlt(r.drop || 0)}${best ? `<br>best ${fmtTime(best.time)}` : ''}</span></button>`;
+    return `<button class="trow${best ? ' done' : ''}" data-r="${ride.listed.indexOf(r)}">${difIcon(r.diff, r.diffEst)}<span class="nm">${mdl ? medalDot(mdl, MEDAL_NAME[mdl] + ' medal') : best ? '<span class="ck" title="Ridden">✓</span>' : ''}${esc(r.name)}${isDrawn(r.id) ? '<span class="pk drw">DRAWN</span>' : r.gravity ? '<span class="pk">PARK</span>' : ''}${ride.dailyRoute && routeKey(r) === routeKey(ride.dailyRoute) ? '<span class="pk dly">DAILY</span>' : ''}<br><small class="muted">${fmtAway(away(r))}</small></span><span class="mt">${fmtLen(r.len)} · ↓${fmtAlt(r.drop || 0)}${best ? `<br>best ${fmtTime(best.time)}` : ''}</span></button>`;
   }).join('') : trailQ ? `<p class="muted" style="padding:10px">No trail here matches “${esc(trailQ)}”.</p>` : `<p class="muted" style="padding:10px">No ${trailTab === 'mtb' ? 'named bike trails' : trailTab === 'run' ? 'ski runs' : 'long paths'} mapped within 5 km. ${trailTab === 'mtb' ? 'Try ski runs or free-ride the mountain.' : ''}</p>`;
 }
 $('trailList').addEventListener('click', (e) => {
@@ -872,7 +883,7 @@ function waitForGround(done, say = 'Loading the trail…') {
   const check = () => {
     if (!ride) return;
     world.update(bike.p.x, bike.p.z);
-    if (world.readyAround(bike.p.x, bike.p.z, 0) || performance.now() - t0 > 15000) { ride.hold = false; hideToast(); done(); return; }
+    if ((world.readyAround(bike.p.x, bike.p.z, 0) && (!ride.drawn.length || world.laidOut(bike.p.x, bike.p.z))) || performance.now() - t0 > 15000) { ride.hold = false; hideToast(); done(); return; }
     setTimeout(check, 100);
   };
   check();
@@ -935,7 +946,7 @@ function finishRun(res) {
     const order = run.race ? raceOrder(run) : null, place = order && order.find((x) => x.you).place; ride.lastRun.race = run.race;
     const staged = stages.finish(run.route, run.t, settings.rider, run.race);
     if (order && !grp) $('resKind').textContent = place === 1 ? 'Race won' : `${nth(place)} of ${order.length}`;
-    const named = ride.listed.filter((x) => x.kind === 'mtb' && x.name);
+    const named = ride.listed.filter((x) => x.kind === 'mtb' && x.name && !isDrawn(x.id));
     if (!run.route.statsOk) routeStats(run.route, (x, z) => world.ground(x, z), (x, z) => world.terrain.has(x, z));
     const md = medalsOf(run.route), medal = medalFor(run.t, md), had = progress.medalOf(trailId(run.route)); if (place === 1 || medal > had || beat) together.sign.start('fist', 1);   // your rider is pleased with that
     $('resMedal').innerHTML = !md ? '' : medal
@@ -984,10 +995,37 @@ async function showBoard(run) {
     } catch { b.textContent = 'No ghost'; }
   });
 }
+// ---------- trails somebody drew (src/drawn.js, src/maker.js) ----------
+const codeOf = (r) => { const t = r && ride && isDrawn(r.id) && ride.drawn.find((o) => `way/${o.id}` === r.id); return t ? t.code : ''; };
+// a link that starts whoever opens it at the top of this trail
+function trailLink(r) { const p = ride.place, q = new URLSearchParams({ at: `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`, n: p.name, t: isDrawn(r.id) ? r.id : r.name || r.id }); if (p.id) q.set('s', p.id); if (codeOf(r)) q.set('dl', codeOf(r)); return gameLink(q); }
+// the trail map changes under you: no run goes on, and you stand still until the ground is shaped anew
+function relayTrails(say, then) { closeReplay(); dropRun(); offLift(); const now = ride; ride.hold = true; toast(say, 20000); ride.relay(() => { ride.again = null; ride.hold = false; hideToast(); then(); if (ride === now) renderTrails(); }); }
+// builds it into the mountain, if it is not there yet, and hands on its route
+function layDrawn(code, then) {
+  const t = decodeTrail(code); if (!t || !ride || !ride.relay) return false; const done = () => { const r = ride.listed.find((o) => o.id === `way/${t.id}`); if (r) then(r); else toast(`${t.name} can't be built here.`); };
+  if (ride.drawn.some((o) => o.id === t.id)) { done(); return true; }
+  ride.drawn = [...ride.drawn, t]; relayTrails(`Building ${t.name}…`, done); return true;
+}
+async function shareTrail(r) {
+  const url = trailLink(r), text = `Ride ${r.name}, a trail I drew at ${ride.place.name}, on Dirtline`;
+  try { if (navigator.share) await navigator.share({ title: r.name, text, url }); else { await navigator.clipboard.writeText(url); toast('Trail link copied'); } } catch { /* cancelled */ }
+}
+// the map's card of a trail somebody drew: send it on; keep it (it came with a friend's group run) or take it off the mountain
+function drawnCard(r) {
+  const on = !!codeOf(r), mine = on && sketches.has(r.id), b = $('tmKeep'); $('tmShare').classList.toggle('hide', !on); b.classList.toggle('hide', !on); if (!on) return;
+  let sure = false; b.textContent = mine ? 'Delete' : 'Keep it'; $('tmShare').onclick = () => shareTrail(r);
+  b.onclick = () => {
+    if (!mine) { sketches.add(ride.drawn.find((o) => `way/${o.id}` === r.id)); drawnCard(r); return; }
+    if (!sure) { sure = true; b.textContent = 'Really delete?'; return; }
+    sketches.drop(r.id); ride.drawn = ride.drawn.filter((o) => `way/${o.id}` !== r.id); if (ride.lastRun && ride.lastRun.route.id === r.id) { ride.lastRun = null; $('result').classList.add('hide'); } closeOver(); relayTrails(`Taking ${r.name} off the mountain…`, () => {});
+  };
+}
 function challengeLink(lr) {
   const p = ride.place;
-  const q = new URLSearchParams({ at: `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`, n: p.name, t: lr.route.name || lr.route.id, gt: lr.time.toFixed(2), g: encodeGhost(lr.ghost) });
+  const q = new URLSearchParams({ at: `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`, n: p.name, t: codeOf(lr.route) ? lr.route.id : lr.route.name || lr.route.id, gt: lr.time.toFixed(2), g: encodeGhost(lr.ghost) });
   if (p.id) q.set('s', p.id);
+  if (codeOf(lr.route)) q.set('dl', codeOf(lr.route));
   return gameLink(q);
 }
 $('resChallenge').onclick = async () => {
@@ -1086,7 +1124,7 @@ const tmap = new TrailMap($('tmap'), $('tmapC'), { onPick: (sel, at) => {
   $('tmRide').textContent = lift ? 'Take this lift' : 'Ride it';
   $('tmRide').onclick = () => { toggleMap(); if (lift) goToLift(it); else rideTrail(it); };
   $('tmHop').onclick = () => hopFromMap(at.x, at.z);
-  $('tmSpot').classList.toggle('hide', !together.on); $('tmSpot').onclick = () => markOnMap(at.x, at.z);
+  drawnCard(it); $('tmSpot').classList.toggle('hide', !together.on); $('tmSpot').onclick = () => markOnMap(at.x, at.z);
   $('tmPick').classList.remove('hide');
 }, onHold: (at) => markOnMap(at.x, at.z) });
 // a spot on the map, held or picked: marked for everybody riding with you
@@ -1096,10 +1134,15 @@ function toggleMap() {
   if (tmap.isOpen) { tmap.close(); return; }
   if (openPanel) togglePanel(openPanel);
   $('tmPick').classList.add('hide'); $('tmap').classList.remove('past');
-  tmap.open({ ridden, others: together.dots(), routes: ride.listed, lifts: ride.lifts || [], trails: world.trails, bike, run: ride.run, frame: ride.frame, imagery: world.fun ? null : IMAGERY[settings.imagery] || IMAGERY.esri, baked: world.baked, peaks: peakLabels.peaks, fmtAlt, limit: MAP_R });
+  tmap.open({ ridden, others: together.dots(), routes: ride.listed, lifts: ride.lifts || [], trails: world.trails, bike, run: ride.run, frame: ride.frame, imagery: world.fun ? null : IMAGERY[settings.imagery] || IMAGERY.esri, baked: world.baked, peaks: peakLabels.peaks, fmtAlt, limit: MAP_R, height: (x, z) => (world.terrain.has(x, z) ? world.ground(x, z) : NaN) });
 }
 $('mini').onclick = toggleMap;
 $('tmClose').onclick = toggleMap;
+const maker = new Maker({ map: tmap, say: tell, fmtLen, fmtAlt, frame: () => ride && ride.frame, names: () => (ride ? ride.drawn.map((t) => t.name) : []),
+  at: () => ({ height: (x, z) => (world.terrain.has(x, z) ? world.ground(x, z) : NaN), house: (x, z) => !!(world.buildings.index && world.buildings.index.at(x, z)), wet: (x, z) => world.water.wet(x, z), edge: MAP_R }),
+  build: (t) => { sketches.add(t); closeOver(); layDrawn(t.code, (r) => { rideTrail(r); pop('Trail built', esc(t.name), 'best'); }); } });
+$('tmDraw').onclick = () => { $('tmPick').classList.add('hide'); maker.open(); };
+$('trailDraw').onclick = () => { toggleMap(); maker.open(); };
 
 function goToLift(l) {
   closeReplay();
@@ -1973,7 +2016,7 @@ function onEvent(ev) {
 
 $('bShare').onclick = async () => {
   if (!ride) return;
-  const url = PORTAL ? gameLink(new URLSearchParams(location.search)) : location.href;
+  const dr = ride.run && codeOf(ride.run.route) && ride.run.route, url = dr ? trailLink(dr) : PORTAL ? gameLink(new URLSearchParams(location.search)) : location.href;
   const text = ride.run ? `Ride ${ride.run.route.name} at ${ride.place.name} on Dirtline` : `Ride ${ride.place.name} on Dirtline`;
   try {
     if (navigator.share) await navigator.share({ title: 'Dirtline', text, url });
@@ -2099,6 +2142,7 @@ const together = new Together({
   getRide: () => ride, getBike: () => bike, getWorld: () => world,
   toast, fmtNear, fmtTime, routeKey,
   routeForKey: (key, start) => (ride ? routeOf(ride.listed, routeKey, key, start && ride.frame.toLocal(...start)) : null),
+  codeOf, layDrawn,
   startOf: (r) => { const g = ride.frame.toGeo(r.pts[0].x, r.pts[0].z); return [g.lat, g.lon]; },
   currentRoute,
   rideRoute: (route, at) => { if (!ride) return; closeReplay(); closeOver(); ride.groupAt = { key: routeKey(route), at }; if (ride.run) { ride.run = null; } field.clear(); teleportToRoute(route); },
@@ -2125,7 +2169,7 @@ const together = new Together({
 });
 // several stages in a row (src/stages.js)
 const stages = new Stages({
-  crew: () => together.crew, routes: () => (ride ? ride.listed : []), routeKey, routeForKey: together.h.routeForKey, startOf: together.h.startOf, toast, fmtTime, pause: adBreak,
+  crew: () => together.crew, routes: () => (ride ? ride.listed.filter((r) => !isDrawn(r.id) || !(together.crew && together.crew.peers.size)) : []), routeKey, routeForKey: together.h.routeForKey, startOf: together.h.startOf, toast, fmtTime, pause: adBreak,
   fieldFor: (route, riders, seed) => { const f = riders ? together.h.raceField(route, riders) : canRace(route) ? { n: FIELD.N, ...lieOn(route) } : null; return f && { ...f, seed }; },
   ride: (route, at) => { if (!ride) return; if (at) together.h.rideRoute(route, at); else { closeReplay(); closeOver(); teleportToRoute(route); } },
 });
@@ -2201,7 +2245,7 @@ if (!qs.get('at') && PORTAL && PORTAL.land) {
   const f = findFeatured(qs.get('s') || '') || findFun(qs.get('s') || '');
   const g = qs.get('g') ? decodeGhost(qs.get('g')) : null;
   const challenge = g && g.length ? { ghost: g, time: Number(qs.get('gt')) || 0 } : null;
-  if (Number.isFinite(lat) && Number.isFinite(lon)) startRide({ ...(f || {}), name: qs.get('n') || (f && f.name) || 'Trails', lat, lon, trail: qs.get('t') || (f && f.trail) || undefined, challenge, crew: (qs.get('crew') || '').toUpperCase() || undefined, daily: /^\d{4}-\d\d-\d\d$/.test(qs.get('d') || '') ? qs.get('d') : undefined });
+  if (Number.isFinite(lat) && Number.isFinite(lon)) startRide({ ...(f || {}), name: qs.get('n') || (f && f.name) || 'Trails', lat, lon, trail: qs.get('t') || (f && f.trail) || undefined, challenge, crew: (qs.get('crew') || '').toUpperCase() || undefined, daily: /^\d{4}-\d\d-\d\d$/.test(qs.get('d') || '') ? qs.get('d') : undefined, drawn: decodeTrail(qs.get('dl')) ? qs.get('dl') : undefined });
   else showPicker();
 } else showPicker();
-window.__dirtline = { ready, desert, beams, get post() { return post; }, houseShade, evening, drawScene: (t) => S.draw(t, world && world.farRoot), stage: S, tmap, paused, get tumble() { return tumble; }, dust, strew, climbers, hedges, groundShade, wildlife, crowd, walkers, locals, field, stages, train, company, line: lineAhead, castShade, get frameNow() { return lastFrame; }, screenRatio: () => (Q.post ? most() : own() * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; QN = effectiveQuality(q, DEV, settings.autoCap); Q = QUALITY[QN]; resize(); }, get quality() { return QN; }, dev: DEV, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage, peakLabels, tshade, treeShade, understory, birds, scaler };
+window.__dirtline = { ready, desert, beams, get post() { return post; }, houseShade, evening, drawScene: (t) => S.draw(t, world && world.farRoot), stage: S, tmap, maker, layDrawn, trailLink, sketches, paused, get tumble() { return tumble; }, dust, strew, climbers, hedges, groundShade, wildlife, crowd, walkers, locals, field, stages, train, company, line: lineAhead, castShade, get frameNow() { return lastFrame; }, screenRatio: () => (Q.post ? most() : own() * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; QN = effectiveQuality(q, DEV, settings.autoCap); Q = QUALITY[QN]; resize(); }, get quality() { return QN; }, dev: DEV, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage, peakLabels, tshade, treeShade, understory, birds, scaler };
