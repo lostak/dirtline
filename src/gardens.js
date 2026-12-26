@@ -6,7 +6,8 @@ import { lot } from './house-style.js';
 import { planPath, buildPath, pathLook, streetOf, DOORWAY } from './doorway.js';
 import { LAWNS, lawnFor, planLawn, buildLawn, buildRim, inside, fromLine } from './lawns.js';
 import { planBeds, buildBeds } from './plantings.js';
-import { OUTSIDE, planOutside, footing, buildThing, atWall } from './outside.js';
+import { OUTSIDE, planOutside, footing, buildThing, atWall, toBox } from './outside.js';
+import { FIXTURES, planFixtures, buildFixture } from './fixtures.js';
 
 export const GARDEN = {
   AREA: [45, 420], ROOM: [4.5, 5], CLOSE: 1.3,       // m2 of a house that has one; m of land round it, and by how much that varies; the least there is room for
@@ -126,13 +127,19 @@ export class Gardens {
   // near: a mesh for what shows from close by only
   build(b, M, piece, near = null) {
     for (const o of this.things(b)) { const y = this.stands(o); if (y != null) buildThing(o, y, b.style, M, piece, !!this.o.snow && this.o.snow()); }
+    // what hangs on its walls and leans against them (src/fixtures.js)
+    if (near && b.rect && b.style && b.base !== undefined) for (const o of this.fixed(b)) buildFixture(o, b.style, near, piece, this.o.equator);
     if (this.o.door && b.style && b.base !== undefined) for (const o of atWall(b, this.o.door(b), this.o.region, this.o.ground)) buildThing(o, o.y, b.style, M, piece); const g = this.plan(b), p = this.path(b); if (p) buildPath(p, pathLook(b.id, this.o.region), b.style, M, piece, this.o.ground); const l = !(this.o.snow && this.o.snow()) && this.lawn(b); if (l) { buildLawn(l, b.rect, b.style, M, piece, this.o.ground); if (near) buildRim(l, b.rect, b.style, near, piece, this.o.ground, p && { run: p, half: DOORWAY.W / 2 }); } const q = !(this.o.snow && this.o.snow()) && this.beds(b); if (q) buildBeds(q, b.style, M, piece); return g ? buildGarden(g, b.style, M, piece, this.o.ground) : 0; }
+  fixed(b) {
+    const others = this.houses(b.rect.c[0], b.rect.c[1], 24).filter((q) => q !== b), door = this.o.door && this.o.door(b), by = door ? atWall(b, door, this.o.region, this.o.ground) : [];
+    return planFixtures(b, { region: this.o.region, ground: this.o.ground, equator: this.o.equator, snow: !!this.o.snow && this.o.snow(), by, free: (x, z) => !others.some((q) => toBox(q.rect, x, z) < 0.15) }) || [];
+  }
   // the beds along its walls (src/plantings.js), or null; undefined: not known yet
   beds(b) {
     const key = b.base, had = this.dug.get(b); if (had && had.key === key) return had.beds; if (b.base === undefined || !b.rect || !this.o.roads()) return undefined;
     if (this.o.town(...b.rect.c) > 1) { this.dug.set(b, { key, beds: null }); return null; }
-    const path = this.path(b), door = this.o.door && this.o.door(b), by = door ? atWall(b, door, this.o.region, this.o.ground) : [], way = this.o.way || this.o.free, T = this.things(b);
-    const beds = planBeds(b, { region: this.o.region, ground: this.o.ground, free: (x, z) => way(x, z) && !(path && fromLine(path, x, z) < DOORWAY.W / 2 + 0.45) && !by.some((o) => Math.hypot(o.x - x, o.z - z) < 1.3) && !T.some((o) => Math.hypot(o.x - x, o.z - z) < OUTSIDE[o.kind].R + 0.3) });
+    const path = this.path(b), door = this.o.door && this.o.door(b), by = door ? atWall(b, door, this.o.region, this.o.ground) : [], way = this.o.way || this.o.free, T = this.things(b), leans = this.fixed(b).filter((o) => FIXTURES[o.kind].LOW === 0);
+    const beds = planBeds(b, { region: this.o.region, ground: this.o.ground, free: (x, z) => way(x, z) && !(path && fromLine(path, x, z) < DOORWAY.W / 2 + 0.45) && !by.some((o) => Math.hypot(o.x - x, o.z - z) < 1.3) && !leans.some((o) => Math.hypot(o.x - x, o.z - z) < FIXTURES[o.kind].W + 0.55) && !T.some((o) => Math.hypot(o.x - x, o.z - z) < OUTSIDE[o.kind].R + 0.3) });
     if (beds !== undefined) this.dug.set(b, { key, beds }); return beds;
   }
   // the bushes in them that stand within r of (x, z), into fn(x, y, z, size, yaw, tone, high); planning stops at `until`. True: some are still to be planned

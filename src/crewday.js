@@ -34,14 +34,14 @@ export class Line {
     if (this.p.length > DAY.KEEP) { this.gap *= 2; this.p = this.p.filter((q, i) => q[2] === 2 || i % 2 === 0 || i === this.p.length - 1); if (this.p.length > DAY.KEEP) this.p.splice(0, this.p.length - DAY.KEEP); }
     return true;
   }
-  // [{ lift, pts: [[lat, lon], ..] }]: whole pieces, a ride up starting where the ride down ended
+  // [{ lift, pts: [[lat, lon], ..] }]: whole pieces, a ride up starting where the ride down ended. A piece of one point is kept: somebody was there
   pieces() {
     const out = []; let cur = null, was = null;
     for (const [lat, lon, k] of this.p) {
       if (!cur || k === 2 || cur.lift !== (k === 1)) { const from = cur && k !== 2 ? was : null; out.push((cur = { lift: k === 1, pts: from ? [from] : [] })); }
       cur.pts.push((was = [lat, lon]));
     }
-    return out.filter((c) => c.pts.length > 1);
+    return out;
   }
 }
 

@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DAY, SUMS, NONE, AWARDS, CrewDay, Line, awards, cleanSums, packSums, sumWords, timeWords, dayLine } from '../src/crewday.js';
-import { CARD, lineTones, viewOf, fillIn, guessWoods, wears, laid } from '../src/daycard.js';
+import { CARD, lineTones, viewOf, fillIn, guessWoods, wears, laid, beside } from '../src/daycard.js';
 import { Crew } from '../src/crew.js';
 
 const M = 111320, LAT = 50.1, LON = -122.95, KX = M * Math.cos(LAT * Math.PI / 180);
@@ -67,7 +67,7 @@ test('three friends ride for two minutes: everybody has the same card, also when
   // one leaves; the others ride on, and still have them
   const before = card(A).find((r) => r[0] === 'Cy'); C.leave(); assert.equal(heard.at(-1)[0], 'c'); assert.equal(heard.at(-1)[1].length, 3); assert.equal(C.day.ready, false); run(20, [A, B]); assert.deepEqual(card(A).find((r) => r[0] === 'Cy').slice(3), before.slice(3));
   // the phone throws the page away: a new one, the same day
-  const had = packSums(A.day.me); A.tellDay(true); A.leaveRoom(); const A2 = mk('a', 'Ann', 'blue', kept); await A2.setCrew('ABC234', LAT, LON); A2.px = A.px; run(2, [A2, B]); const now = packSums(A2.day.me); assert.ok(now[0] >= had[0] && now[0] < had[0] + 30, `${had[0]} to ${now[0]} m`); assert.equal(A2.day.riders.size, 2); assert.ok(A2.day.line.pieces().every((c) => c.pts.length > 1));
+  const had = packSums(A.day.me); A.tellDay(true); A.leaveRoom(); const A2 = mk('a', 'Ann', 'blue', kept); await A2.setCrew('ABC234', LAT, LON); A2.px = A.px; run(2, [A2, B]); const now = packSums(A2.day.me); assert.ok(now[0] >= had[0] && now[0] < had[0] + 30, `${had[0]} to ${now[0]} m`); assert.equal(A2.day.riders.size, 2); { const c = A2.day.line.pieces(); assert.ok(c.length >= 2 && c[0].pts.length > 1 && c.every((q) => q.pts.length), "the line goes on in a piece of its own"); }
   // another crew: a new day, and somebody else's is not picked up
   await A2.setCrew('ZZZ999', LAT, LON); assert.equal(A2.day.ready, false); const N = new CrewDay({ store: kept, now: W.now }); assert.equal(N.load('ABC234', 'x', at(0, 0)), false); assert.equal(N.load('', 'a', at(0, 0)), false); assert.equal(N.load('ABC234', 'a', at(0, 0)), true);
   W.c.t += DAY.FRESH + 1; assert.equal(new CrewDay({ store: kept, now: W.now }).load('ABC234', 'a', at(0, 0)), false, 'yesterday');
@@ -81,6 +81,7 @@ test('a stranger who only passed by is not on the card', () => {
 
 test('a line: a point every 20 m, thinned out on a long day, with rides up and jumps to other places as pieces of their own', () => {
   const l = new Line(); for (let i = 0; i <= 1000; i++) l.put(at(i, 0), 0); assert.equal(l.p.length, 51); for (let i = 0; i < 200; i++) l.put(at(1000 + i, -i, { lift: true }), 0); for (let i = 0; i < 300; i++) l.put(at(9000, i), 1);
+  const one = new Line(); one.put({ lat: LAT, lon: LON }, 0); assert.equal(one.pieces()[0].pts.length, 1, 'who hardly moved is still somewhere');
   const c = l.pieces(); assert.deepEqual(c.map((q) => q.lift), [false, true, false]); assert.deepEqual(c[1].pts[0], c[0].pts.at(-1), 'the lift starts where the ride ended'); assert.ok(Math.abs((c[2].pts[0][1] - LON) * KX - 9000) < 1);
   for (let i = 0; i < 60000; i += 5) l.put(at(9000, 300 + i), 1); assert.ok(l.p.length <= DAY.KEEP && l.gap > DAY.APART); assert.ok(JSON.stringify(l.p).length < 12000, 'a small thing to keep');
 });
@@ -106,6 +107,11 @@ test('the mountain is seen from below, whichever way it falls, and all of what w
     const deep = new Float32Array(1080 * 900).fill(-1e9), a = laid(l, v, deep, 1080, 900, -5), b = laid(l, v, deep, 1080, 900, 5); a.forEach((p, i) => { assert.ok(Math.abs(Math.hypot(p[0] - b[i][0], p[1] - b[i][1]) - 10) < 1e-6); assert.equal(p[2], false); }); assert.ok(a.every((p, i) => Math.sign(p[0] - b[i][0]) === Math.sign(a[0][0] - b[0][0])));
   }
   const short = viewOf([[{ x: 0, z: 0, y: 5 }, { x: 10, z: 0, y: 5 }]], box); assert.ok(short.k <= (box.x1 - box.x0) / CARD.LEAST + 1e-9, 'not blown up'); assert.equal(viewOf([], box), null);
+});
+
+test('everybody has a dot where they were last, none under another, nobody moved who need not be', () => {
+  const d = 25, at = [[500, 400], [503, 401], null, [500, 400], [499, 420], [900, 700], [500, 400], [510, 395]], o = beside(at, d); assert.equal(o.length, at.length); assert.equal(o[2], null); assert.deepEqual(o[0], [500, 400]); assert.deepEqual(o[5], [900, 700]);
+  o.forEach((p, i) => p && o.forEach((q, j) => q && j < i && assert.ok(Math.hypot(p[0] - q[0], p[1] - q[1]) >= d - 1e-3, `${i} on ${j}`))); o.forEach((p, i) => p && assert.ok(Math.abs(p[1] - at[i][1]) < 1e-9 && Math.abs(p[0] - at[i][0]) < d * 4)); assert.deepEqual(beside([], d), []);
 });
 
 test('heights and woods nobody has loaded are taken from what is known', () => {

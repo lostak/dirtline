@@ -11,7 +11,7 @@ import { COVER_G } from './decode.js';
 import { FARF, spireBlocks } from './spires.js';
 import { coastal, SEA } from './heights.js';
 import { spireGeometry, placeSpires, spireMaterial, growCards } from './farforest.js';
-import { SOIL_U, soilSum, dirtTint, redRock, redStone, easeSoil } from './soil.js';
+import { SOIL_U, PATCH, soilSum, dirtTint, patchTint, redRock, redStone, easeSoil } from './soil.js';
 import { growClouds } from './clouds.js';
 import { detailTexture, growDetail, swardTexture, setGrain, growSward, rockTexture, growRock, slickTexture, growSlick, ribsTexture, growRibs, floorTexture, growFloor } from './sward.js';
 import { SWARD } from './sward-paint.js';
@@ -404,6 +404,7 @@ export const wornAt = (along) => JUMP.WORN.map(([o, w, k, p]) => o + w * Math.si
 // face looks, so a steep face spreads the texture out; slid the other way its stones smear into streaks
 export const jumpUV = (x, y, z, nx, nz) => { const [a, b] = JUMP.SLIDE, s = nx * a + nz * b > 0 ? -1 : 1; return [x + y * a * s, z + y * b * s]; };
 // (only its top is drawn: where a side stands out over a slope that falls away, its unlit underside showed as black shards)
+const JUMP_PALE = 'clamp((vColor.a - 1.0) * 0.6, 0.0, 0.6)';
 export function jumpMaterial() {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, shadowSide: THREE.DoubleSide }), f2 = (v) => v.toFixed(2);
   m.onBeforeCompile = (sh) => {
@@ -415,7 +416,7 @@ export function jumpMaterial() {
       .replace('#include <color_fragment>', `
         {
           float vLip = vLips.x; vec3 turf = vColor.rgb; diffuseColor.rgb = vec3(${JUMP.COLOR.join(', ')});
-          diffuseColor.rgb *= soilK;
+          diffuseColor.rgb *= soilK; diffuseColor.rgb *= vColor.a; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11))) * vec3(1.12, 1.0, 0.82), ${JUMP_PALE});   // (src/soil.js patchTint: pale ground is greyer)
           // which way the texture slides with height (jumpUV); the change-over wanders a little, lost among the stones
           vec2 jp = vDirt.xz + vDirt.y * vec2(${JUMP.SLIDE.join(', ')}) * (vRide.z + sin(vDirt.x * 7.1 + vDirt.z * 3.3) * sin(vDirt.z * 9.7 - vDirt.x * 4.1) * 0.08 > 0.0 ? -1.0 : 1.0);
           // broad blotches, and the same painted earth as the trail (its grain at two sizes)
@@ -459,7 +460,7 @@ export function jumpMaterial() {
         }`)
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nif (vRide.w < -0.5) normal = normalize(normal - (viewMatrix * vec4(slabLean.x, 0.0, slabLean.y, 0.0)).xyz);');
   };
-  m.customProgramCacheKey = () => 'dirtline-jump19';
+  m.customProgramCacheKey = () => 'dirtline-jump20';
   return m;
 }
 
@@ -619,7 +620,7 @@ export class World {
       free: (x, z) => { if (Math.hypot(x, z) < 12 || this.roads.index.at(x, z, 0.8) || this.buildings.inside(x, z) || this.nearLift(x, z, 5) || this.tableNear(x, z, 1.5) || this.water.wet(x, z) || this.water.creeks.near(x, z, 0.8)) return false; const n = this.index.nearest(x, z, 9, (t) => t.kind !== 'run'); return !(n && n.dist < n.trail.width / 2 + 2.2); },
     });
     // (a path to a door may pass closer to things than a hedge)
-    Object.assign(this.gardens.o, { door: doorOf, way: (x, z) => { if (Math.hypot(x, z) < 6 || this.roads.index.at(x, z, 0.05) || this.buildings.inside(x, z) || this.nearLift(x, z, 2) || this.tableNear(x, z, 0.4) || this.water.wet(x, z) || this.water.creeks.near(x, z, 0.4)) return false; const n = this.index.nearest(x, z, 6, (t) => t.kind !== 'run'); return !(n && n.dist < n.trail.width / 2 + 0.8); } });
+    Object.assign(this.gardens.o, { equator: frame && frame.lat0 < 0 ? [0, -1] : [0, 1], door: doorOf, way: (x, z) => { if (Math.hypot(x, z) < 6 || this.roads.index.at(x, z, 0.05) || this.buildings.inside(x, z) || this.nearLift(x, z, 2) || this.tableNear(x, z, 0.4) || this.water.wet(x, z) || this.water.creeks.near(x, z, 0.4)) return false; const n = this.index.nearest(x, z, 6, (t) => t.kind !== 'run'); return !(n && n.dist < n.trail.width / 2 + 0.8); } });
     // what the plough left beside the roads, in winter: open where anything comes in
     this.banks = new Snowbanks(this.root, {
       roads: this.roads, ground: (x, z) => (this.terrain.has(x, z) ? this.terrain.ground(x, z) : null), on: (x, z) => Math.max(this.pave.at(x, z), this.roads.at(x, z) ? ROAD.LIFT : 0), paved: (x, z) => this.pave.at(x, z) > 0, survey: (x, z) => this.surveyed(x, z),
@@ -986,7 +987,10 @@ export class World {
       const sums = []; for (const t of this.tiles.values()) if (t.soil && Math.max(Math.abs(t.tx - c.tx), Math.abs(t.ty - c.ty)) <= 1) sums.push(t.soil);
       if (!sums.length) return;
       const dry = juniperShare(this.dryAt(x, z)), least = this.redLand(), red = redRock(sums, dry, least); this.soilWant = { c, red, k: dirtTint(sums, dry, least), earth: earthHue(red) };
+      // (patches are told against it: another dirt round about, and all of them are gone over again)
+      const k = this.soilWant.k; if (!this.tintK || k.some((v, i) => Math.abs(v / this.tintK[i] - 1) > 0.04)) { this.tintK = k; this.toTint ||= new Set(); for (const t of this.tiles.values()) for (const ch of t.dress || []) for (const g of ch.geo) if (g) { if (g.rib) this.toTint.add(g.rib); if (g.feat) this.toTint.add(g.feat); } }
     }
+    if (this.toTint && this.toTint.size) { const t0 = performance.now(), ms = this.waited ? 20 : 0.6; for (const g of this.toTint) { this.toTint.delete(g); this.tintSoon(g); if (performance.now() - t0 > ms) break; } }
     if (this.soilSeen) { easeSoil(this.soilWant.k, dt); easeSoil(this.soilWant.earth, dt, EARTH_U.value); } else { SOIL_U.value.set(this.soilWant.k); EARTH_U.value.set(this.soilWant.earth); this.soilSeen = true; }
   }
   // what is built while you ride gets some ms of every frame. On a phone that draws few frames, that many times a second would be next to
@@ -1864,7 +1868,7 @@ export class World {
       if (fi.length) {
         const g = new THREE.BufferGeometry();
         g.setAttribute('position', new THREE.Float32BufferAttribute(fp, 3));
-        g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(fp.length), 3));
+        g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(fp.length / 3 * 4).map((_, i) => (i % 4 === 3 ? 1 : 0)), 4));
         g.setAttribute('fh', new THREE.Float32BufferAttribute(fh, 1)); g.setAttribute('ride', new THREE.Float32BufferAttribute(fr, 3)); g.setAttribute('lip', new THREE.Float32BufferAttribute(fd, 3));
         g.userData.turf = turf; g.userData.parts = cast; this.growTurf(g); yield;
         g.setIndex(fi); g.computeVertexNormals(); g.computeBoundingSphere();
@@ -1887,10 +1891,16 @@ export class World {
     const C = g.attributes.color, R = g.attributes.ride; let o = 0;
     for (const [f, n] of g.userData.turf) {
       const c = this.turfAt(f), w = woodsRound((x, z) => this.canopyAt(x, z), f.x, f.z), stone = this.ofStone(f);
-      for (let i = o; i < o + n; i++) { if (c) C.array.set(c, i * 3); if (stone) R.array[i * 3 + 2] = -1; else if (w !== undefined) R.array[i * 3 + 2] = w; }
+      for (let i = o; i < o + n; i++) { if (c) C.array.set(c, i * 4); if (stone) R.array[i * 3 + 2] = -1; else if (w !== undefined) R.array[i * 3 + 2] = w; }
       o += n;
     }
-    C.needsUpdate = R.needsUpdate = true;
+    C.needsUpdate = R.needsUpdate = true; this.tintSoon(g);
+  }
+  // how light a jump's dirt is there, in its turf colour's fourth number
+  tintJumps(g) {
+    const C = g.attributes.color; let o = 0;
+    for (const [f, n] of g.userData.turf) { const t = this.patchAt(f.x, f.z, -f.dz, f.dx, f.halfW, woodsRound((x, z) => this.canopyAt(x, z), f.x, f.z)), a = t ? 0.3 * t[0] + 0.59 * t[1] + 0.11 * t[2] : 1; for (let i = o; i < o + n; i++) C.array[i * 4 + 3] = a; o += n; }
+    C.needsUpdate = true;
   }
   // which way each vertex goes when the trail is drawn wider far off (src/slender.js); trails of several widths may share a mesh
   // is there a puddle at (x, z)? 0: none, up to 1: right in it. The same sums as the trail's shader (less the grain of its shore)
@@ -1918,7 +1928,27 @@ export class World {
   layWay(g) {
     const P = g.attributes.position.array, W = g.attributes.way, n = g.userData.across, mid = n >> 1, at = (x, z) => this.canopyAt(x, z);
     for (let i = 0; i + n <= W.count; i += n) { const w = woodsRound(at, P[(i + mid) * 3], P[(i + mid) * 3 + 2]); if (w !== undefined) for (let k = 0; k < n; k++) W.array[(i + k) * 2] = w; }
-    W.needsUpdate = true;
+    W.needsUpdate = true; this.tintSoon(g);
+  }
+  // the dirt's own tint on the ground it lies on (src/soil.js patchTint): the ground on both sides of (x, z), hw m off; null: not in yet
+  patchAt(x, z, nx, nz, hw, woods) {
+    const S = this.soilWant; if (!S || this.fun) return null; const o = [0, 0, 0], r = hw + PATCH.SIDE; let n = 0;
+    for (const s of [-r, r]) { const c = this.coverAt(x + nx * s, z + nz * s); if (c) { n++; const t = patchTint(c, S.k, woods, S.red); for (let i = 0; i < 3; i++) o[i] += t[i]; } }
+    return n ? o.map((v) => v / n) : null;
+  }
+  // now, or as soon as it is known what the dirt round about looks like (tickSoil: one a frame)
+  tintSoon(g) { if (this.fun) return; if (this.soilWant) { if (g.userData.across) this.tintWay(g); else this.tintJumps(g); } else (this.toTint ||= new Set()).add(g); }
+  // a trail mesh's rows in it, evened out along the trail so that it changes over metres, not from one step to the next
+  tintWay(g) {
+    const P = g.attributes.position.array, C = g.attributes.color, T = g.attributes.trl.array, W = g.attributes.way.array, n = g.userData.across, m = Math.floor(C.count / n), was = g.userData.tint, to = new Float32Array(m * 3).fill(1), at = new Float32Array(m);
+    for (let q = 0; q < m; q++) {
+      const a = q * n, b = a + n - 1, dx = P[b * 3] - P[a * 3], dz = P[b * 3 + 2] - P[a * 3 + 2], L = Math.hypot(dx, dz) || 1, mid = a + (n >> 1); at[q] = T[mid * 3 + 1];
+      const t = this.patchAt(P[mid * 3], P[mid * 3 + 2], dx / L, dz / L, T[mid * 3 + 2], W[mid * 2]); if (t) to.set(t, q * 3);
+    }
+    const now = to.slice(), joined = (p, q) => Math.abs(at[q] - at[p]) < 40 && Math.hypot(P[(q * n) * 3] - P[(p * n) * 3], P[(q * n) * 3 + 2] - P[(p * n) * 3 + 2]) < 45;
+    for (const way of [1, -1]) for (let q = way > 0 ? 1 : m - 2; q >= 0 && q < m; q += way) { const p = q - way; if (!joined(p, q)) continue; const e = Math.exp(-Math.abs(at[q] - at[p]) / PATCH.OVER); for (let i = 0; i < 3; i++) now[q * 3 + i] += (now[p * 3 + i] - now[q * 3 + i]) * e; }
+    for (let q = 0; q < m; q++) for (let k = 0; k < n; k++) for (let i = 0; i < 3; i++) C.array[(q * n + k) * 4 + i] *= now[q * 3 + i] / (was ? was[q * 3 + i] : 1);
+    g.userData.tint = now; C.needsUpdate = true;
   }
   // may a trail's dirt fade out at its beginning (end 0) or end (1)? On open ground, and on a trail that runs on through
   // there (its dirt is under it); not where it only meets another's end: the two are one trail, and it would gape

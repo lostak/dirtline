@@ -62,7 +62,7 @@ test('a trail mesh knows its woods when the photo comes in, the same right acros
     photo = false; w.layWay(g); const A = g.attributes.way.array; for (let i = 0; i < A.length; i += 2) assert.equal(A[i], 0);
     photo = true; w.layWay(g); for (let i = 0; i < across * 2; i++) { assert.equal(A[i * 2], i < across ? 0 : 1); assert.ok(Math.abs(A[i * 2 + 1] - 0.4) < 1e-6, 'stones stay'); }
   }
-  w.coverAt = () => null; const g = new THREE.BufferGeometry(); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(9), 3)); g.setAttribute('ride', new THREE.BufferAttribute(new Float32Array(9), 3)); g.userData.turf = [[{ x: 0, z: 0, dx: 1, dz: 0, halfW: 1 }, 1], [{ x: 0, z: 100, dx: 1, dz: 0, halfW: 1 }, 2]];
+  w.coverAt = () => null; const g = new THREE.BufferGeometry(); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(12), 4)); g.setAttribute('ride', new THREE.BufferAttribute(new Float32Array(9), 3)); g.userData.turf = [[{ x: 0, z: 0, dx: 1, dz: 0, halfW: 1 }, 1], [{ x: 0, z: 100, dx: 1, dz: 0, halfW: 1 }, 2]];
   w.growTurf(g); assert.deepEqual([2, 5, 8].map((i) => g.attributes.ride.array[i]), [0, 1, 1]);
   assert.equal(w.loamAt(0, 100), 1); assert.equal(w.loamAt(0, 0), 0); photo = false; assert.equal(w.loamAt(0, 100), 0);
 });

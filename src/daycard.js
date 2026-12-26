@@ -7,7 +7,7 @@ export const CARD = {
   W: 1080, H: 1350, PAD: 56,
   TILT: 0.82, STEEP: 1.35,             // how far from flat you look down (rad), and how much taller than it is the land stands
   LEAST: 700,                          // m: the least of the land that is shown
-  LINE: 6.5, SIDE: 8.5,                    // px: a rider's line, and from one to the next where they ride the same way
+  LINE: 6.5, SIDE: 8.5, DOT: 11,           // px: a rider's line, and from one to the next where they ride the same way; half the dot where one was last
   CELL: 5,                             // px between two heights looked up
   ROW: { 1: 170, 2: 170, 3: 142, 4: 122, 5: 104, 6: 90, 7: 78, 8: 69 },
 };
@@ -96,6 +96,15 @@ export function laid(pts, view, deep, W, H, side) {
     return [x - (b[1] - a[1]) / l * side, y + (b[0] - a[0]) / l * side, at > d + 14];
   });
 }
+// dots at [x, y, ..] (or null), none nearer than d to another: who comes later in the list moves along beside those already there
+export function beside(dots, d) {
+  const out = []; for (const q of dots) {
+    if (!q) { out.push(null); continue; } let best = null;
+    for (let k = 0; !best; k++) for (const x of k ? [q[0] + k * d / 4, q[0] - k * d / 4] : [q[0]]) if (!best && out.every((o) => !o || Math.hypot(o[0] - x, o[1] - q[1]) >= d - 1e-6)) best = [x, q[1]];
+    out.push(best);
+  }
+  return out;
+}
 function trace(g, P, from, to) {
   g.beginPath(); g.moveTo(P[from][0], P[from][1]); for (let i = from + 1; i < to; i++) g.quadraticCurveTo(P[i][0], P[i][1], (P[i][0] + P[i + 1][0]) / 2, (P[i][1] + P[i + 1][1]) / 2); g.lineTo(P[to][0], P[to][1]); g.stroke();
 }
@@ -107,8 +116,8 @@ export function drawCard(d) {
   const F = (w, px, cond = true) => `${w} ${px}px ${cond ? '"Barlow Condensed","Arial Narrow",' : ''}Inter,sans-serif`;
   g.fillStyle = '#0d1714'; g.fillRect(0, 0, W, H); let level = null;
   const y = (x, z) => { const v = d.height(x, z); if (Number.isFinite(v)) return (level = v); return level ?? 0; }, near = (p) => Math.hypot(p.x, p.z) < d.reach;
-  const tones = lineTones(d.rows.map((r) => d.colour(r.jersey))), lines = d.rows.map((r) => r.line.pieces().map((c) => ({ lift: c.lift, pts: c.pts.map(([a, b]) => d.local(a, b)).filter(near).map((p) => ({ ...p, y: y(p.x, p.z) })) })).filter((c) => c.pts.length > 1));
-  const ridden = lines.flat().filter((c) => !c.lift).map((c) => c.pts), view = viewOf(ridden.length ? ridden : lines.flat().map((c) => c.pts), { x0: PAD + 30, x1: W - PAD - 30, y0: 250, y1: LH - 60 });
+  const tones = lineTones(d.rows.map((r) => d.colour(r.jersey))), lines = d.rows.map((r) => r.line.pieces().map((c) => ({ lift: c.lift, pts: c.pts.map(([a, b]) => d.local(a, b)).filter(near).map((p) => ({ ...p, y: y(p.x, p.z) })) })).filter((c) => c.pts.length));   // (one point is no line yet, but it is where somebody was)
+  const all = lines.flat(), ridden = all.filter((c) => !c.lift && c.pts.length > 1), view = viewOf((ridden.length ? ridden : all).map((c) => c.pts), { x0: PAD + 30, x1: W - PAD - 30, y0: 250, y1: LH - 60 });
   if (view) {
     const deep = paintLand(g, W, LH, view, d.height, d.land); g.save(); g.beginPath(); g.rect(0, 0, W, LH); g.clip(); g.lineCap = g.lineJoin = 'round';
     const thin = (pts, side = 0) => laid(pts.map((p) => ({ x: p.x, z: p.z, y: y(p.x, p.z) })), view, deep, W, LH, side), seen = (P, draw) => { for (let i = 0; i + 1 < P.length;) { const hid = P[i][2] && P[i + 1][2]; let j = i + 1; while (j + 1 < P.length && (P[j][2] && P[j + 1][2]) === hid) j++; draw(P, i, j, hid); i = j; } };
@@ -119,7 +128,9 @@ export function drawCard(d) {
     const thick = Math.min(1, Math.max(0.62, 5 / lines.length)), P = lines.map((L, r) => L.map((c) => ({ lift: c.lift, P: laid(c.pts, view, deep, W, LH, (r - (lines.length - 1) / 2) * CARD.SIDE * thick) })));
     for (const pass of [0, 1]) P.forEach((L, r) => L.forEach((c) => seen(c.P, (Q, i, j, hid) => { g.globalAlpha = (hid ? 0.22 : 1) * (c.lift ? 0.5 : 1); g.setLineDash(c.lift ? [3, 13] : []); g.strokeStyle = pass ? tones[r] : 'rgba(6,12,10,.7)'; g.lineWidth = CARD.LINE * thick + (pass ? 0 : 4) - (c.lift ? 2.5 : 0); trace(g, Q, i, j); })));
     g.globalAlpha = 1; g.setLineDash([]);
-    P.forEach((L, r) => { const c = L.filter((q) => !q.lift).pop(), q = c && c.P[c.P.length - 1]; if (!q) return; g.fillStyle = tones[r]; g.strokeStyle = '#0c1411'; g.lineWidth = 4; g.beginPath(); g.arc(q[0], q[1], 11, 0, 7); g.fill(); g.stroke(); });   // where they were last
+    // where they were last: a dot for everybody, beside each other where they stopped at the same place
+    const last = P.map((L) => { const c = L.filter((q) => !q.lift).pop() || L[L.length - 1]; return c ? c.P[c.P.length - 1] : null; });
+    beside(last, CARD.DOT * 2 + 3).forEach((q, r) => { if (!q) return; g.fillStyle = tones[r]; g.strokeStyle = '#0c1411'; g.lineWidth = 4; g.beginPath(); g.arc(q[0], q[1], CARD.DOT, 0, 7); g.fill(); g.stroke(); });
     // which way north is
     const nx = W - PAD - 22, ny = 84; g.save(); g.translate(nx, ny); g.rotate(view.a); g.fillStyle = 'rgba(242,239,232,.85)'; g.beginPath(); g.moveTo(0, -24); g.lineTo(9, 6); g.lineTo(0, 0); g.lineTo(-9, 6); g.closePath(); g.fill(); g.restore(); g.font = F(700, 24); g.textAlign = 'center'; g.fillStyle = 'rgba(242,239,232,.7)'; g.fillText('N', nx, ny + 38); g.textAlign = 'left';
     g.restore();
