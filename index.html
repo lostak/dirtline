@@ -9,6 +9,10 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230c1411'/%3E%3Cpath d='M8 46 L24 22 L33 34 L40 26 L56 46 Z' fill='%23ff7a2f'/%3E%3C/svg%3E">
 <!-- every game module, fetched in parallel (tests/preload.test.js keeps this list complete) -->
 <link rel="modulepreload" href="vendor/three.module.min.js">
+<link rel="modulepreload" href="src/drawn.js">
+<link rel="modulepreload" href="src/drawnid.js">
+<link rel="modulepreload" href="src/maker.js">
+<link rel="modulepreload" href="src/relief.js">
 <link rel="modulepreload" href="src/scene.js">
 <link rel="modulepreload" href="src/look.js">
 <link rel="modulepreload" href="src/sent.js">
@@ -411,6 +415,14 @@ body.touch #map .maplibregl-ctrl-group button{width:44px;height:44px}
 #tmPick{position:absolute;right:calc(12px + var(--sar));bottom:calc(12px + var(--sab));width:min(320px,calc(100vw - 24px));padding:14px 16px;display:grid;gap:6px}
 #tmPick .tmn{display:flex;align-items:center;gap:8px;font:700 22px "Barlow Condensed","Arial Narrow",sans-serif}
 #tmPick .tmgo{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px}#tmSpot{grid-column:1/-1}#tmPick .btn{white-space:nowrap;padding-left:8px;padding-right:8px}
+#tmMake{display:none;position:absolute;right:calc(12px + var(--sar));bottom:calc(12px + var(--sab));width:min(340px,calc(100vw - 24px));padding:12px 16px;gap:8px}#tmap.drawing #tmMake{display:grid}#tmap.drawing canvas{cursor:crosshair}
+#tmap.drawing .tmhead,#tmap.drawing .tmkey,#tmap.drawing #tmPick{display:none}#tmDraw,#trailDraw{white-space:nowrap;margin-left:auto}#trailDraw{margin-right:10px}
+#tmMake .mkhead{display:flex;align-items:center;justify-content:space-between;font:800 22px "Barlow Condensed","Arial Narrow",sans-serif;text-transform:uppercase}
+#mkNums{display:flex;flex-wrap:wrap;gap:2px 12px;align-items:center;font-size:14px}#mkNums:empty{display:none}#mkNums b{font-size:18px}#mkNums span{display:inline-flex;align-items:center;gap:6px}
+#mkSay{font-size:13px;line-height:1.35}#mkSay:empty{display:none}#mkSay.bad{color:#ffb98a}#tmMake #mkSide{height:36px;width:100%;cursor:default;touch-action:auto}#mkKey{display:flex;gap:12px;font-size:12px;color:var(--dim)}#mkKey span{display:inline-flex;align-items:center;gap:5px}#mkKey i{width:14px;height:4px;border-radius:2px}
+#mkPlan{display:grid;gap:6px}#mkPlan input{width:100%;min-width:0;height:38px;border-radius:10px;border:1px solid var(--line);background:rgba(0,0,0,.25);color:var(--ink);padding:0 10px;font:inherit;user-select:text;-webkit-user-select:text}#mkStyle{flex-wrap:nowrap}#mkStyle button{flex:1;min-height:36px}#mkWhat{font-size:13px}#mkGo{display:grid;grid-template-columns:auto 1fr;gap:8px}#mkGo .btn{white-space:nowrap}
+@media (orientation:landscape) and (max-height:500px){#tmMake{gap:5px;padding:8px 14px;width:300px}#tmMake .mkhead{font-size:18px;margin-bottom:-8px}#tmMake #mkSide{height:26px}#mkKey,#mkWhat{display:none}#mkPlan input{height:34px}#mkGo .btn{min-height:40px;padding-top:8px;padding-bottom:8px}}
+.pk.drw{background:#2b6f86;color:#fff}
 #tmap .tmpast{display:none;font-size:13px;color:#ffb98a}#tmap.past .tmpast{display:inline-block}#tmap.past .tmhead .muted{display:none}
 #mini{cursor:pointer}
 @media (max-width:640px){#tmap .tmhead .muted{display:block;font-size:12.5px;line-height:1.3}#tmap .tmkey{bottom:auto;top:calc(106px + var(--sat))}}
@@ -998,13 +1010,17 @@ body.portal { -webkit-user-select: none; user-select: none; }
 
 <div id="tmap" class="hide">
   <canvas id="tmapC"></canvas>
-  <div class="tmhead glass"><div><b>Trail map</b><span class="muted" data-say="trailMap"></span><span class="tmpast" data-say="trailMapPast"></span></div><button class="icon-btn" id="tmClose" aria-label="Close map">✕</button></div>
+  <div class="tmhead glass"><div><b>Trail map</b><span class="muted" data-say="trailMap"></span><span class="tmpast" data-say="trailMapPast"></span></div><button class="btn sm" id="tmDraw">Draw a trail</button><button class="icon-btn" id="tmClose" aria-label="Close map">✕</button></div>
   <div class="tmkey glass"><span><i class="dif d0"></i>Easy</span><span><i class="dif d1"></i>Intermediate</span><span><i class="dif d2"></i>Difficult</span><span><i class="dif d3"></i>Expert</span><span><i class="dif dn"></i>Unrated</span><span><i class="lk"></i>Lift</span><span style="color:#9be38c">✓ Ridden</span></div>
-  <div id="tmPick" class="glass hide"><div class="tmn"><span id="tmIcon"></span><b id="tmName"></b></div><div id="tmMeta" class="muted"></div><div class="tmgo"><button class="btn go" id="tmRide">Ride it</button><button class="btn" id="tmHop">Teleport here</button><button class="btn hide" id="tmSpot">Mark for friends</button></div></div>
+  <div id="tmPick" class="glass hide"><div class="tmn"><span id="tmIcon"></span><b id="tmName"></b></div><div id="tmMeta" class="muted"></div><div class="tmgo"><button class="btn go" id="tmRide">Ride it</button><button class="btn" id="tmHop">Teleport here</button><button class="btn hide" id="tmSpot">Mark for friends</button><button class="btn hide" id="tmShare">Share it</button><button class="btn hide" id="tmKeep">Delete</button></div></div>
+  <div id="tmMake" class="glass"><div class="mkhead"><b>Draw a trail</b><button class="icon-btn" id="mkClose" aria-label="Stop drawing">✕</button></div>
+    <div id="mkNums"></div><canvas id="mkSide" class="hide"></canvas><div id="mkSay" class="muted"></div><div id="mkKey"></div>
+    <div id="mkPlan" class="hide"><input id="mkName" maxlength="28" aria-label="Name of your trail" autocomplete="off" spellcheck="false" enterkeyhint="done"><div class="seg" id="mkStyle" role="group" aria-label="What is built on it"></div><div id="mkWhat" class="muted"></div></div>
+    <div id="mkGo" class="tmgo hide"><button class="btn" id="mkUndo">Undo</button><button class="btn go" id="mkBuild">Build and ride it</button></div></div>
 </div>
 
 <aside id="trails" class="panel glass hide">
-  <header><h2>Trails &amp; lifts</h2><button class="icon-btn" data-close aria-label="Close">✕</button></header>
+  <header><h2>Trails &amp; lifts</h2><button class="btn sm" id="trailDraw">Draw a trail</button><button class="icon-btn" data-close aria-label="Close">✕</button></header>
   <div class="tabs" id="trailTabs"><button class="on" data-k="mtb">Bike trails</button><button data-k="run">Ski runs</button><button data-k="path">Paths</button><button data-k="lift">Lifts</button></div>
   <div class="rmode" id="raceMode" role="group" aria-label="How to ride a trail"><button data-v="0">Time trial</button><button data-v="1">Race</button><button data-v="2">Enduro</button></div>
   <p id="raceSay" class="muted"></p>

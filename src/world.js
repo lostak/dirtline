@@ -1113,19 +1113,19 @@ export class World {
       // off the main thread: the worker holds its own copy of the heights
       if (t.building) { t.rebuild = true; return; }
       t.building = true;
-      const f = this.frame;
+      const f = this.frame, ver = this.trailsVer;
       const lod = this.meshLod(t, seg);
       this.loader.request({ kind: 'mesh', z: Z, tx: t.tx, ty: t.ty, seg, drop: 0, lod, frame: { lat0: f.lat0, lon0: f.lon0, kx: f.kx, kz: f.kz }, priority: -1 }).then((r) => {
         t.building = false;
         if (this.disposed || this.tiles.get(t.key) !== t || !r.ok) return;
         const first = !t.mesh;
-        this.upload(() => UPLOAD.mesh(t.ring, first && !t.mesh), () => this.applyGeometry(t, gridGeometry(r), seg));
+        this.upload(() => UPLOAD.mesh(t.ring, first && !t.mesh), () => { this.applyGeometry(t, gridGeometry(r), seg); t.laidVer = ver; });
         if (t.rebuild) { t.rebuild = false; this.queueBuild(t); }
       });
       return;
     }
     const lod = this.meshLod(t, seg); lod.cache = t.gridCache || (t.gridCache = {});
-    this.applyGeometry(t, gridGeometry(buildAdaptive(this.frame, this.terrain, Z, t.tx, t.ty, seg, 0, lod)), seg);
+    this.applyGeometry(t, gridGeometry(buildAdaptive(this.frame, this.terrain, Z, t.tx, t.ty, seg, 0, lod)), seg); t.laidVer = this.trailsVer;
   }
   // what the adaptive mesh needs: the rider in grid units, the tolerance, and the trails crossing the tile (their
   // cells keep finer triangles so ribbons sit on the ground). Remembers where the rider was, for rebuilds.
@@ -1503,6 +1503,10 @@ export class World {
     const x0 = (pxToLon(t.tx * 256, Z) - this.frame.lon0) * this.frame.kx, x1 = (pxToLon((t.tx + 1) * 256, Z) - this.frame.lon0) * this.frame.kx;
     const z0 = -(pxToLat(t.ty * 256, Z) - this.frame.lat0) * this.frame.kz, z1 = -(pxToLat((t.ty + 1) * 256, Z) - this.frame.lat0) * this.frame.kz;
     return [Math.min(x0, x1), Math.max(x0, x1), Math.min(z0, z1), Math.max(z0, z1)];
+  }
+  // is the ground here shaped for the trails as they are now? (a trail was drawn: src/drawn.js)
+  laidOut(x, z, r = 60) {
+    for (const [a, b] of [[-r, -r], [r, -r], [-r, r], [r, r]]) { const c = tileAt(this.frame, Z, x + a, z + b), t = this.tiles.get(tileKey(Z, c.tx, c.ty)); if (!t || !t.mesh || t.laidVer !== this.trailsVer) return false; } return true;
   }
   readyAround(x, z, rings = 1) {
     const c = tileAt(this.frame, Z, x, z);

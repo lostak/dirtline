@@ -4,6 +4,7 @@ import { DIFF } from './trails.js';
 import { mapPeaks } from './peaks.js';
 import { closestOnSeg, tileRect, lonToPx, latToPx } from './geo.js';
 import { latOf, lonOf } from './baked.js';
+import { RELIEF, contours, fallLines, heightsOf, shades, stepAt } from './relief.js';
 
 export const trailColor = (t) => (t.kind === 'mtb'
   ? (t.diff >= 0 ? (t.diff >= 2 ? (t.diff === 4 ? '#ff7a2f' : '#f2efe8') : DIFF[t.diff].color) : '#d9b38c')
@@ -30,34 +31,44 @@ export class TrailMap {
   constructor(root, canvas, { onPick, onHold } = {}) {
     this.root = root; this.cv = canvas; this.g = canvas.getContext('2d'); this.onPick = onPick; this.onHold = onHold; this.holdT = 0; this.held = false;   // (HOLD ms on one spot, without moving: not a tap)
     this.cx = 0; this.cz = 0; this.scale = 0.25; this.ptrs = new Map(); this.sel = null; this.imgs = new Map();
-    canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.pointerId); if (!this.ptrs.size) this.pinched = false; this.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY }); if (this.ptrs.size > 1) this.pinched = true; clearTimeout(this.holdT); this.held = false; if (this.onHold && this.ptrs.size === 1) this.holdT = setTimeout(() => { this.held = true; const [x, z] = this.toWorld(e.clientX, e.clientY); this.onHold({ x, z }); }, HOLD); });
+    canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.pointerId); if (!this.ptrs.size) this.pinched = false; this.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY }); if (this.ptrs.size > 1) this.pinched = true; clearTimeout(this.holdT); this.held = false;
+      if (this.pen) { if (this.ptrs.size === 1 && e.button === 0) { this.penDown = e.pointerId; this.pen.start(...this.toWorld(e.clientX, e.clientY)); } else if (this.penDown != null) this.lift(); return; }
+      if (this.onHold && this.ptrs.size === 1) this.holdT = setTimeout(() => { this.held = true; const [x, z] = this.toWorld(e.clientX, e.clientY); this.onHold({ x, z }); }, HOLD); });
     canvas.addEventListener('pointermove', (e) => {
       const p = this.ptrs.get(e.pointerId); if (!p) return; if (Math.hypot(e.clientX - p.x0, e.clientY - p.y0) >= 8) clearTimeout(this.holdT);
+      if (this.pen && this.penDown === e.pointerId) { for (const q of e.getCoalescedEvents?.() || [e]) this.pen.move(...this.toWorld(q.clientX, q.clientY)); p.x = e.clientX; p.y = e.clientY; this.draw(); return; }
       if (this.ptrs.size === 1) { this.cx -= (e.clientX - p.x) / this.scale; this.cz -= (e.clientY - p.y) / this.scale; }
       else if (this.ptrs.size === 2) {
         const [a, b] = [...this.ptrs.values()], other = a === p ? b : a;
+        this.cx -= (e.clientX - p.x) / 2 / this.scale; this.cz -= (e.clientY - p.y) / 2 / this.scale;   // (two fingers move it too)
         const d0 = Math.hypot(p.x - other.x, p.y - other.y), d1 = Math.hypot(e.clientX - other.x, e.clientY - other.y);
         if (d0 > 10) this.zoomAt((e.clientX + other.x) / 2, (e.clientY + other.y) / 2, d1 / d0);
       }
       p.x = e.clientX; p.y = e.clientY; this.draw();
     });
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     const up = (e) => {
-      const p = this.ptrs.get(e.pointerId); this.ptrs.delete(e.pointerId); clearTimeout(this.holdT);
+      const p = this.ptrs.get(e.pointerId); this.ptrs.delete(e.pointerId); clearTimeout(this.holdT); if (this.pen) { if (this.penDown === e.pointerId) { this.penDown = null; this.pen.end(); this.draw(); } return; }
       if (p && !this.held && this.ptrs.size === 0 && !this.pinched && Math.hypot(e.clientX - p.x0, e.clientY - p.y0) < 8) this.tap(e.clientX, e.clientY);
     };
     canvas.addEventListener('pointerup', up);   // (the last finger of a pinch is no tap)
-    canvas.addEventListener('pointercancel', (e) => { clearTimeout(this.holdT); this.ptrs.delete(e.pointerId); });
+    canvas.addEventListener('pointercancel', (e) => { clearTimeout(this.holdT); this.ptrs.delete(e.pointerId); if (this.pen && this.penDown === e.pointerId) { this.penDown = null; this.pen.drop(); } });
     canvas.addEventListener('wheel', (e) => { e.preventDefault(); this.zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015)); this.draw(); }, { passive: false });
     addEventListener('resize', () => { if (this.isOpen) this.draw(); });
   }
   get isOpen() { return !this.root.classList.contains('hide'); }
-  open({ routes, lifts, trails, bike, run, frame, imagery, baked = null, ridden = null, others = [], peaks = [], fmtAlt = (m) => `${Math.round(m)} m`, limit = 0 }) {
-    Object.assign(this, { routes, lifts, trails, bike, run, frame, imagery, baked, ridden, others, peaks, fmtAlt, limit });
+  open({ routes, lifts, trails, bike, run, frame, imagery, baked = null, ridden = null, others = [], peaks = [], fmtAlt = (m) => `${Math.round(m)} m`, limit = 0, height = null }) {
+    Object.assign(this, { routes, lifts, trails, bike, run, frame, imagery, baked, ridden, others, peaks, fmtAlt, limit, height }); this.land = null; this.pen = null; this.penDown = null;
     this.cx = bike.p.x; this.cz = bike.p.z; this.sel = null;
     this.root.classList.remove('hide');
     this.draw();
   }
-  close() { this.root.classList.add('hide'); this.sel = null; }
+  close() { this.root.classList.add('hide'); this.sel = null; if (this.onClose) this.onClose(); }
+  // the pen a trail is drawn with (src/maker.js), or null: start(x, z), move(x, z), end(), drop() (that stroke was none), line: what is drawn, tone(i): its colour from point i on.
+  // One finger draws then, two move the map; with a mouse the right button moves it
+  // a second finger comes down: the first drew nothing yet (two fingers never land at once), or its stroke ends here
+  lift() { const p = this.ptrs.get(this.penDown); this.penDown = null; if (p && Math.hypot(p.x - p.x0, p.y - p.y0) < 24) this.pen.drop(); else this.pen.end(); this.draw(); }
+  hold(pen) { this.pen = pen; this.penDown = null; this.sel = null; this.draw(); }
   toScreen(x, z) { const r = this.cv.getBoundingClientRect(); return [r.width / 2 + (x - this.cx) * this.scale, r.height / 2 + (z - this.cz) * this.scale]; }
   toWorld(sx, sy) { const r = this.cv.getBoundingClientRect(); return [this.cx + (sx - r.left - r.width / 2) / this.scale, this.cz + (sy - r.top - r.height / 2) / this.scale]; }
   zoomAt(sx, sy, k) {
@@ -109,6 +120,28 @@ export class TrailMap {
     }
     g.fillStyle = 'rgba(10,18,15,.55)'; g.fillRect(view.x0, view.z0, view.x1 - view.x0, view.z1 - view.z0);
   }
+  // slopes and height lines (src/relief.js), kept until the view has left what they were worked out for
+  relief(g, view) {
+    if (!this.height) return; const w = view.x1 - view.x0, d = view.z1 - view.z0, R = this.land, M = RELIEF.MARGIN;
+    if (!R || R.of !== this.height || this.scale / R.scale > 1.35 || R.scale / this.scale > 1.2 || view.x0 < R.x0 || view.z0 < R.z0 || view.x1 > R.x1 || view.z1 > R.z1) {
+      const cell = RELIEF.CELL / this.scale, x0 = view.x0 - w * M, z0 = view.z0 - d * M, nx = Math.ceil(w * (1 + 2 * M) / cell) + 1, nz = Math.ceil(d * (1 + 2 * M) / cell) + 1, h = heightsOf(this.height, x0, z0, cell, nx, nz), step = stepAt(this.scale), thin = new Path2D(), bold = new Path2D();
+      contours(h, nx, nz, x0, z0, cell, step, (a, b, c, e, strong) => { const p = strong ? bold : thin; p.moveTo(a, b); p.lineTo(c, e); });
+      const cv = document.createElement('canvas'); cv.width = nx; cv.height = nz; const q = cv.getContext('2d'), im = q.createImageData(nx, nz); shades(h, nx, nz, cell, im.data); q.putImageData(im, 0, 0);
+      this.land = { of: this.height, scale: this.scale, x0, z0, x1: x0 + (nx - 1) * cell, z1: z0 + (nz - 1) * cell, cell, nx, nz, cv, thin, bold, step, h };
+    }
+    const L = this.land, px = 1 / this.scale; g.imageSmoothingEnabled = true; g.drawImage(L.cv, L.x0 - L.cell / 2, L.z0 - L.cell / 2, L.nx * L.cell, L.nz * L.cell);
+    g.lineWidth = 0.8 * px; g.strokeStyle = 'rgba(240,225,195,.2)'; g.stroke(L.thin); g.lineWidth = 1.2 * px; g.strokeStyle = 'rgba(240,225,195,.36)'; g.stroke(L.bold);
+    if (!this.pen) return; const s = 7 * px;   // small arrows down the hill, longer where it is steep
+    if (!L.arrows) { const p = L.arrows = new Path2D(); fallLines(L.h, L.nx, L.nz, L.x0, L.z0, L.cell, 6, (x, z, a, b, k) => { const n = s * (0.7 + Math.min(1, k * 1.6)), u = x + a * n, v = z + b * n, w = s * 0.55; p.moveTo(x - a * n, z - b * n); p.lineTo(u, v); p.moveTo(u - a * w - b * w, v - b * w + a * w); p.lineTo(u, v); p.lineTo(u - a * w + b * w, v - b * w - a * w); }); }
+    g.lineWidth = 1.6 * px; g.lineCap = g.lineJoin = 'round'; g.strokeStyle = 'rgba(255,255,255,.42)'; g.stroke(L.arrows);
+  }
+  // the trail being drawn: its colours say how steep it is, and where it climbs
+  penned(g, px) {
+    const P = this.pen.line; g.lineCap = g.lineJoin = 'round'; g.strokeStyle = 'rgba(8,14,12,.9)'; g.lineWidth = 9 * px; g.beginPath(); P.forEach((p, i) => (i ? g.lineTo(p.x, p.z) : g.moveTo(p.x, p.z))); g.stroke(); g.lineWidth = 5 * px;
+    for (let i = 0; i + 1 < P.length;) { const c = this.pen.tone(i); g.strokeStyle = c; g.beginPath(); g.moveTo(P[i].x, P[i].z); do { i++; g.lineTo(P[i].x, P[i].z); } while (i + 1 < P.length && this.pen.tone(i) === c); g.stroke(); }
+    const e = P[P.length - 1]; for (const [p, r, c] of [[P[0], 7, '#fff'], [e, 7, '#ff7a2f']]) { g.fillStyle = c; g.strokeStyle = '#0c1411'; g.lineWidth = 2.5 * px; g.beginPath(); g.arc(p.x, p.z, r * px, 0, 7); g.fill(); g.stroke(); }
+    const w = this.pen.where; if (w) { g.strokeStyle = '#ff4d4d'; g.lineWidth = 3 * px; g.beginPath(); g.arc(w.x, w.z, 16 * px, 0, 7); g.stroke(); }   // what is in the way
+  }
   draw() {
     const cv = this.cv, g = this.g, dpr = Math.min(2, devicePixelRatio || 1), r = cv.getBoundingClientRect();
     if (cv.width !== Math.round(r.width * dpr) || cv.height !== Math.round(r.height * dpr)) { cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr); }
@@ -121,6 +154,7 @@ export class TrailMap {
     if (this.frame && this.imagery) this.underlay(g, view);
     // as far as you can ride
     if (this.limit) { g.strokeStyle = 'rgba(242,239,232,.35)'; g.lineWidth = 1.5 * px; g.setLineDash([10 * px, 8 * px]); g.beginPath(); g.arc(0, 0, this.limit, 0, 7); g.stroke(); g.setLineDash([]); }
+    this.relief(g, view);
     // 1 km grid
     g.strokeStyle = 'rgba(255,255,255,.05)'; g.lineWidth = px;
     for (let x = Math.floor(view.x0 / 1000) * 1000; x < view.x1; x += 1000) { g.beginPath(); g.moveTo(x, view.z0); g.lineTo(x, view.z1); g.stroke(); }
@@ -143,6 +177,7 @@ export class TrailMap {
     for (const l of this.lifts || []) { line(l.pts); for (const p of [l.pts[0], l.pts[l.pts.length - 1]]) { g.fillStyle = '#cfd6dd'; g.fillRect(p.x - 3 * px, p.z - 3 * px, 6 * px, 6 * px); } }
     if (this.run) { g.strokeStyle = 'rgba(255,179,71,.8)'; g.lineWidth = 6 * px; line(this.run.route.pts); }
     if (this.sel) { g.strokeStyle = '#ff7a2f'; g.lineWidth = 7 * px; line(this.sel.item.pts); g.fillStyle = '#ff7a2f'; const s = this.sel.item.pts[0]; g.beginPath(); g.arc(s.x, s.z, 6 * px, 0, 7); g.fill(); }
+    if (this.pen && this.pen.line.length) this.penned(g, px);
     g.restore();
     // named summits: a small peak mark, the name and its height
     const placed = [];

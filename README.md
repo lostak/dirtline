@@ -67,6 +67,15 @@ light: the time is kept, but never counts for the streak or the leaderboard.
 Pure logic in `src/daily.js` and `src/dailyview.js` (`tests/daily.challenge.test.js`); the real game is driven in
 `tests/browser/daily.smoke.mjs` on a desktop and a Pixel 10.
 
+## Draw your own trail
+
+**Draw a trail** (on the trail map, and over the Trails list) turns a line drawn down any mountain with a finger or the mouse
+into a trail: smoothed, with its length, drop, grade and climbs shown as you draw, over a map with shaded slopes, height lines
+and small arrows that point downhill. Choose Flow, Jumps or Natural, name it, and ride it. It has its own times, ghosts and
+leaderboard. **Share it** makes a link that holds the whole trail (some 300 letters, no server), and a group run called on it
+builds it for everybody who joins. Always built from its code, so everyone has the same one (`src/drawn.js`; the map's relief
+is `src/relief.js`, the buttons `src/maker.js`). Checked in `tests/drawn.accuracy.test.js` and `tests/browser/draw.smoke.mjs`.
+
 ## Riding together
 
 Everyone riding near the same mountain shares a public room (a ~10 km map cell), so you see other riders live,

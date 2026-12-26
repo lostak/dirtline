@@ -77,7 +77,8 @@ async function together() {
     assert.equal(await B.page.evaluate(() => document.getElementById('resNext').disabled), true, 'only the caller goes on');
     // everybody is down: the next stage comes by itself a little later
     // (time goes four times as fast, by one clock for both, the one riding is timed by too)
-    if (!i) { const from = await A.page.evaluate(() => [Date.now(), performance.timeOrigin + performance.now()]); for (const p of both) await p.evaluate(([t, t0]) => { const at = () => (performance.timeOrigin + performance.now() - t0) * 4, c0 = t0 - performance.timeOrigin; Date.now = () => t + at(); window.__dirtline.together.crew.clock = () => c0 + at(); }, from); }
+    if (!i) { const from = await A.page.evaluate(() => [Date.now(), performance.timeOrigin + performance.now()]); for (const p of both) await p.evaluate(([t, t0]) => { const at = () => (performance.timeOrigin + performance.now() - t0) * 4, c0 = t0 - performance.timeOrigin; Date.now = () => t + at(); window.__dirtline.together.crew.clock = () => c0 + at(); }, from);
+      for (const p of both) await p.evaluate(() => { for (const q of window.__dirtline.together.crew.peers.values()) q.interp?.trips.splice(0); }); }   // (what each heard while only the other's clock ran fast says nothing of the way between them: on a busy machine that was 7 s)
   }
   await A.page.evaluate(() => window.__dirtline.stages.quit()); console.log('together: two stages, the same table on both'); await A.ctx.close();
 }

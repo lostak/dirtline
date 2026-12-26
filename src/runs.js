@@ -1,12 +1,13 @@
 // Runs: named trails joined end to end, timed descents, best times and ghosts. Pure logic.
 import { polyLen, progressAlong } from './trails.js';
+import { isDrawn } from './drawnid.js';
 
 // Join OSM ways that share a name and kind and meet end to end into whole trails.
 export function mergeRoutes(trails, tol = 4) {
   const groups = new Map();
   for (const t of trails) {
     if (!t.name || t.kind === 'track') continue;
-    const k = `${t.kind}|${t.name.toLowerCase()}`;
+    const k = isDrawn(t.id) ? t.id : `${t.kind}|${t.name.toLowerCase()}`;   // (two people may give their own trails one name)
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(t);
   }
@@ -79,7 +80,7 @@ export function startRoute(listed, onStart = () => true) {
 // The estimate blends average and steepest grade (calibrated on Whistler's rated trails: EZ Does It
 // green, B-Line / Crank It Up blue, Million Dollar black, Ride Don't Slide double black).
 export const GRADE_STEPS = [13.5, 25, 34];   // score = avg % + 0.3 x steepest %
-const gradeOf = (v) => GRADE_STEPS.filter((g) => v >= g).length;   // 0 green ... 3 double black
+export const gradeOf = (v) => GRADE_STEPS.filter((g) => v >= g).length;   // 0 green ... 3 double black
 export function routeStats(r, heightAt, hasAt) {
   const S = sampleAlong(r.pts, 25);
   if (hasAt && S.some((p) => !hasAt(p.x, p.z))) return false;

@@ -504,13 +504,13 @@ export class Together {
   }
   inviteUrl() {
     const r = this.h.getRide(), b = this.h.getBike(); if (!r || !b || !this.crew || !this.crew.crew) return '';
-    const g = r.frame.toGeo(b.p.x, b.p.z), u = new URL(location.href);
+    const g = r.frame.toGeo(b.p.x, b.p.z), u = new URL(location.href), code = this.h.codeOf ? this.h.codeOf(this.h.currentRoute()) : '';   // (a trail somebody drew comes along)
     // a portal makes its own invite links (the game runs inside its page)
-    if (this.h.link) return this.h.link({ at: `${g.lat.toFixed(5)},${g.lon.toFixed(5)}`, n: r.place.name || 'Trails', crew: this.crew.crew });
+    if (this.h.link) return this.h.link({ at: `${g.lat.toFixed(5)},${g.lon.toFixed(5)}`, n: r.place.name || 'Trails', crew: this.crew.crew, ...(code ? { dl: code } : {}) });
     u.search = '';
     u.searchParams.set('at', `${g.lat.toFixed(5)},${g.lon.toFixed(5)}`);
     u.searchParams.set('n', r.place.name || 'Trails');
-    u.searchParams.set('crew', this.crew.crew);
+    u.searchParams.set('crew', this.crew.crew); if (code) u.searchParams.set('dl', code);
     return u.toString();
   }
   async copyInvite() {
@@ -626,16 +626,17 @@ export class Together {
   // ---------- group runs ----------
   callGroup() {
     const route = this.h.currentRoute(); if (!route || !this.crew) return;
-    const g = this.crew.callGroup(this.h.routeKey(route), route.name || 'Trail', undefined, this.h.raceField ? this.h.raceField(route, 1 + this.crew.peers.size) : null, null, this.h.startOf(route));
+    const g = this.crew.callGroup(this.h.routeKey(route), route.name || 'Trail', undefined, this.h.raceField ? this.h.raceField(route, 1 + this.crew.peers.size) : null, null, this.h.startOf(route), this.h.codeOf ? this.h.codeOf(route) : '');
     if (this.h.isOpen('crew')) this.h.togglePanel('crew');   // out of the way of the countdown (never opens it)
     this.h.rideRoute(route, g.at);
   }
   joinGroup() {
     const g = this.crew && this.crew.group; if (!g) return;
     const route = this.h.routeForKey(g.key, g.start);
-    if (!route) { this.h.toast(`${g.name} isn't on your map here.`); return; }
+    const go = (r) => { if (this.crew && this.crew.group === g) this.h.rideRoute(r, g.at); };
+    if (!route && !(g.drawn && this.h.layDrawn && this.h.layDrawn(g.drawn, go))) { this.h.toast(`${g.name} isn't on your map here.`); return; }   // (a trail your friend drew is built here first)
     g.joined = true; $('groupBanner').classList.add('hide'); if (this.onGroup) this.onGroup();
-    this.h.rideRoute(route, g.at);
+    if (route) go(route);
   }
   renderBanner() {
     const g = this.crew && this.crew.group, el = $('groupBanner');
