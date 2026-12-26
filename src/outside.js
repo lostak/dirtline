@@ -48,7 +48,7 @@ export const ATWALL = { BENCH: { alps: 0.6, highlands: 0.5, other: 0.35 }, BINS:
 export function atWall(b, door, region, ground) {
   const S = b.style, out = []; if (!door || S.hut || S.hall || b.church || b.trades && b.trades.length || S.ground === BAY.GARAGE) return out; const [A, B] = b.front, L = Math.hypot(B[0] - A[0], B[1] - A[1]); if (L < 5) return out;
   const u = [(B[0] - A[0]) / L, (B[1] - A[1]) / L], s = (door.x - A[0]) * u[0] + (door.z - A[1]) * u[1], sd = L - s > s ? 1 : -1, room = sd > 0 ? L - s : s, id = b.id;
-  const set = (kind, m) => { const x = A[0] + u[0] * m, z = A[1] + u[1] * m, w = ATWALL.WIDE[kind], Y = [-w, 0, w].map((a) => ground(x + u[0] * a + door.nx * 0.4, z + u[1] * a + door.nz * 0.4)); if (Y.some((y) => y == null || y - b.base < ATWALL.GROUND[0] || y - b.base > ATWALL.GROUND[1]) || Math.abs(Y[2] - Y[0]) > 0.35 * w) return; out.push({ kind, x, z, u, id, y: Math.max(...Y) }); };
+  const set = (kind, m) => { const x = A[0] + u[0] * m, z = A[1] + u[1] * m, w = ATWALL.WIDE[kind], Y = [-w, 0, w].map((a) => ground(x + u[0] * a + door.nx * 0.4, z + u[1] * a + door.nz * 0.4)); if (Y.some((y) => y == null || y - b.base - (b.doorUp || 0) < ATWALL.GROUND[0] || y - b.base - (b.doorUp || 0) > ATWALL.GROUND[1]) || Math.abs(Y[2] - Y[0]) > 0.35 * w) return; out.push({ kind, x, z, u, id, y: Math.max(...Y) }); };
   if (room > 3.2 && lot(id, 44) < (ATWALL.BENCH[region] || ATWALL.BENCH.other)) set('bench', s + sd * Math.min(room - 1, 1.9 + 0.5 * lot(id, 45)));
   if (lot(id, 47) < ATWALL.BINS) { const m = sd > 0 ? 0.95 : L - 0.95; if (Math.abs(m - s) > 0.95 + ATWALL.WIDE.bins) set('bins', m); }
   return out;

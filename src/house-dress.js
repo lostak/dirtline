@@ -114,7 +114,7 @@ export function dress(b, M, piece, N = M, rails = fences()) {
   }
   if (!b.front) return M;
   // the wall with the door: from A to B, out: the way it looks
-  const [A, B] = b.front, L = Math.hypot(B[0] - A[0], B[1] - A[1]), u = [(B[0] - A[0]) / L, (B[1] - A[1]) / L], out = [-u[1], u[0]], y0 = b.base;
+  const [A, B] = b.front, L = Math.hypot(B[0] - A[0], B[1] - A[1]), u = [(B[0] - A[0]) / L, (B[1] - A[1]) / L], out = [-u[1], u[0]], y0 = b.base;   // (the door may stand higher: b.doorUp)
   const along = (s, o) => [A[0] + u[0] * s + out[0] * o, A[1] + u[1] * s + out[1] * o], plank = (s0, s1, o0, o1) => [along(s0, o1), along(s1, o1), along(s1, o0), along(s0, o0)];
   const deck = firstDeck(b); if (deck) {
     const { s0, s1, D } = shelvesOf(b, deck) || { s0: 0, s1: 0, D: 0 }, rail = railingOf(b, wood.colour), solid = !rail, masonry = rail && rail.kind !== RAILING.WOOD && S.coat === COAT.PLASTER, slab = masonry ? { colour: '#cdc7ba', coat: COAT.PLASTER } : boards, bar = rail ? { colour: rail.colour, coat: COAT.PLASTER } : wood, thin = rail && rail.kind !== RAILING.WOOD ? 0.05 : 0.1;
@@ -134,16 +134,16 @@ export function dress(b, M, piece, N = M, rails = fences()) {
     if (!solid && !masonry && deck === 1) for (const s of [s0, s1 - 0.16]) box(plank(s, s + 0.16, D - 0.16, D), y0 - 1.5, y0 + S.floor - DRESS.SLAB, wood);
   } else if (!S.hut && L > 2.6 && !(b.trades && b.trades.some((t) => t.i === b.wall && t.kind !== 'inn'))) {
     // a little roof on two brackets over the door, and a step
-    const n = Math.max(1, Math.round((L - 0.7) / 3.1)), k = 1 / Math.max(2.5, Math.min(3.9, (L - 0.7) / n)), s = L / 2 + (Math.floor((S.seed / 251) * n) + 0.5 - n / 2) / k, y = y0 + Math.max(2.42, S.door === BAY.PANEL ? 2.68 * S.floor / BAY.H : 0);   // (over the light above the door)
+    const yd = y0 + (b.doorUp || 0), n = Math.max(1, Math.round((L - 0.7) / 3.1)), k = 1 / Math.max(2.5, Math.min(3.9, (L - 0.7) / n)), s = L / 2 + (Math.floor((S.seed / 251) * n) + 0.5 - n / 2) / k, y = yd + Math.max(2.42, S.door === BAY.PANEL ? 2.68 * S.floor / BAY.H : 0);   // (over the light above the door)
     const Q = (a, o, h) => { const p = along(s + a, o); return [p[0], h, p[1]]; }, R = { colour: S.roofColour, coat: S.roof }; quad(Q(-0.95, 1.1, y), Q(0.95, 1.1, y), Q(0.95, 0, y + 0.45), Q(-0.95, 0, y + 0.45), R, 1.9, 1.2); quad(Q(-0.95, 1.1, y - 0.12), Q(0.95, 1.1, y - 0.12), Q(0.95, 1.1, y), Q(-0.95, 1.1, y), wood, 1.9, 0.12); quad(Q(0.95, 1.1, y - 0.12), Q(-0.95, 1.1, y - 0.12), Q(-0.95, 0, y + 0.33), Q(0.95, 0, y + 0.33), boards, 1.2, 1.9);
-    for (const a of [-0.88, 0.8]) box(plank(s + a, s + a + 0.08, 0.95, 1.03), y0 - 0.6, y - 0.02, wood, false); box(plank(s - 0.8, s + 0.8, 0, 1.15), y0 - 0.6, y0 + 0.12, { colour: '#8d877c', coat: COAT.STONE });
+    for (const a of [-0.88, 0.8]) box(plank(s + a, s + a + 0.08, 0.95, 1.03), yd - 0.6, y - 0.02, wood, false); box(plank(s - 0.8, s + 0.8, 0, 1.15), yd - 0.6, yd + 0.12, { colour: '#8d877c', coat: COAT.STONE });
   }
   return M;
 }
 
 export class HouseDress {
-  // make(M): a geometry of it; piece: how a flat piece is added; mat: the houses' material
-  constructor(root, mat, { make, piece, mesh }) { Object.assign(this, { root, mat, make, piece, mesh }); this.cells = new Map(); this.bars = railingMaterial(); this.R = DRESS.R.low; this.N = DRESS.NEAR.low; this.made = 0; }   // made: squares built so far
+  // make(M): a geometry of it; piece: how a flat piece is added; mat: the houses' material; skin(b, M): what a slope changes about its walls
+  constructor(root, mat, { make, piece, mesh, skin = null }) { Object.assign(this, { root, mat, make, piece, mesh, skin }); this.cells = new Map(); this.bars = railingMaterial(); this.R = DRESS.R.low; this.N = DRESS.NEAR.low; this.made = 0; }   // made: squares built so far
   // extra(b, M, piece, N): what else stands with a house (src/gardens.js)
   setQuality(name) { this.R = DRESS.R[name] || DRESS.R.low; this.N = DRESS.NEAR[name] || DRESS.NEAR.low; }
   set(list) { this.clear(); for (const b of list) { const k = Math.floor(b.outer[0][0] / DRESS.CELL) + ',' + Math.floor(b.outer[0][1] / DRESS.CELL); let c = this.cells.get(k); if (!c) this.cells.set(k, (c = { k, bs: [], mesh: null, fine: null, rails: null, work: null, stale: true, x: (Math.floor(b.outer[0][0] / DRESS.CELL) + 0.5) * DRESS.CELL, z: (Math.floor(b.outer[0][1] / DRESS.CELL) + 0.5) * DRESS.CELL })); b.cell = c; c.bs.push(b); } }
@@ -157,7 +157,7 @@ export class HouseDress {
     for (const c of this.cells.values()) { const d = Math.hypot(c.x - x, c.z - z); if (c.fine) c.fine.visible = d < this.N; if (c.rails) c.rails.visible = d < this.N * RAILING.SEEN; if (c.mesh && d > this.R * DRESS.KEEP) { this.drop(c); c.stale = true; } if (c.stale && d < this.R && d < near && c.bs.some((b) => b.style)) { near = d; next = c; } }
     if (!next) return false; if (near < DRESS.CLOSE) budget *= 2;   // (what you ride past comes first)
     const w = next.work ||= { i: 0, M: this.mesh(), N: this.mesh(), G: fences() };
-    while (w.i < next.bs.length) { const b = next.bs[w.i++]; if (b.style && b.base !== undefined) { dress(b, w.M, this.piece, w.N, w.G); if (this.extra) this.extra(b, w.M, this.piece, w.N); } if (performance.now() - t0 > budget) return true; }
+    while (w.i < next.bs.length) { const b = next.bs[w.i++]; if (b.style && b.base !== undefined) { dress(b, w.M, this.piece, w.N, w.G); if (this.skin) this.skin(b, w.M); if (this.extra) this.extra(b, w.M, this.piece, w.N); } if (performance.now() - t0 > budget) return true; }
     this.drop(next); next.work = null; next.stale = false; this.made++; if (w.M.pos.length) { const m = next.mesh = new THREE.Mesh(this.make(w.M), this.mat); m.name = 'housedress'; m.receiveShadow = true; this.root.add(m); }
     if (w.N.pos.length) { const m = next.fine = new THREE.Mesh(this.make(w.N), this.mat); m.name = 'housetrim'; m.receiveShadow = true; m.visible = near < this.N; this.root.add(m); }
     if (w.G.ix.length) { const m = next.rails = new THREE.Mesh(railingGeometry(w.G), this.bars); m.name = 'railings'; m.receiveShadow = true; m.visible = near < this.N * RAILING.SEEN; this.root.add(m); }

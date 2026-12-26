@@ -10,7 +10,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { wettenAs, PUDDLE_PARS, ROAD_POOL_GLSL, POOL_NORMAL, POOL_MIRROR, ROAD_POOL, roadPool } from './rain.js';
 import { pxToLat, pxToLon } from './geo.js';
 import { clipLine } from './water.js';
-import { SOIL_U } from './soil.js';
+import { SOIL_U, ofSoil } from './soil.js';
 import { TAR } from './tarpaint.js';
 import { SNOW, SNOW_ROAD, SNOW_WHITE } from './winter.js';
 
@@ -314,8 +314,8 @@ export function roadMaterial() {
           c = mix(c, vec3(0.72, 0.71, 0.67), line * (0.85 - 0.7 * smoothstep(0.42, 0.75, t.r + wear * 0.6 * age + age * 0.12)) * (1.0 - open));
         }
         // loose stones, a little of the ground's own colour in them
-        vec3 soil = vec3(0.21, 0.135, 0.085) * soilK;
-        vec3 stone = mix(vec3(0.27, 0.245, 0.205), vec3(0.25, 0.19, 0.135) * soilK, 0.45) * (1.0 + chip * 1.7) * (0.92 + wear * 0.6);
+        vec3 soil = ${ofSoil(0.152, 0.85)};
+        vec3 stone = mix(vec3(0.27, 0.245, 0.205), ${ofSoil(0.202, 0.55)}, 0.45) * (1.0 + chip * 1.7) * (0.92 + wear * 0.6);
         // a gravel road: packed pale where wheels go, grass and weeds up the middle of the narrow ones
         float rut = 1.0 - smoothstep(0.25, 0.7, abs(a - 0.8));
         vec3 grav = stone * (1.35 + 0.25 * rut);
@@ -338,7 +338,7 @@ export function roadMaterial() {
     sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>' + POOL_NORMAL('vTar')).replace('#include <opaque_fragment>', POOL_MIRROR('0.45') + '\n  #include <opaque_fragment>');
     slender(sh, SLENDER.ROAD);
   };
-  m.customProgramCacheKey = () => 'dl-road-10';
+  m.customProgramCacheKey = () => 'dl-road-11';
   return wettenAs(m, 'asphalt', 0);   // rain: wet asphalt darkens and mirrors the sky
 }
 

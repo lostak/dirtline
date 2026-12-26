@@ -34,6 +34,14 @@ window.shot = (resolve) => {
   post.rt.dispose();
   return { px: Array.from(px), flags };
 };
+// a few pixels that are no number, in the format that keeps them, with the lamps lit so that the frame blooms: how many of the picture's pixels go black
+window.speck = async (bits) => {
+  const { windowLight } = await import('/src/scene.js'), gl = S.renderer.getContext(), ask = gl.getInternalformatParameter.bind(gl), was = windowLight.value;
+  gl.getInternalformatParameter = (a, f, p) => (f === gl.R11F_G11F_B10F ? new Int32Array([2]) : ask(a, f, p)); const post = new Post(S.renderer); gl.getInternalformatParameter = ask; windowLight.value = 0.5;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.4), new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, toneMapped: false, uniforms: { bits: { value: bits } }, vertexShader: 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }', fragmentShader: 'precision highp float; uniform int bits; out vec4 o; void main() { o = vec4(vec3(uintBitsToFloat(uint(bits))), 1.0); }' })); m.position.set(0, 7, 3); S.scene.add(m);
+  post.render(S.scene, S.camera, S.sunDir); const px = new Uint8Array(320 * 200 * 4); gl.readPixels(0, 0, 320, 200, gl.RGBA, gl.UNSIGNED_BYTE, px); let black = 0; for (let i = 0; i < px.length; i += 4) if (px[i] + px[i + 1] + px[i + 2] < 6) black++;
+  const small = post.small, bloom = post.mat.uniforms.bloom.value; S.scene.remove(m); post.dispose(); windowLight.value = was; return { black, small, bloom };
+};
 // programs built beforehand (src/ready.js): how many the real renderer still makes while it draws
 window.built = async () => {
   const S2 = createScene(document.createElement('canvas'), { antialias: false }), gl = S2.renderer.getContext(), link = gl.linkProgram.bind(gl); let n = 0; gl.linkProgram = (p) => { n++; link(p); };
@@ -74,5 +82,7 @@ try {
   const b = await page.evaluate(() => window.built()); assert.ok(b.all >= 6, JSON.stringify(b)); assert.ok(b.first === 0 && b.again === 0, `drawing builds nothing any more: ${JSON.stringify(b)}`);
   assert.deepEqual([b.hid, b.shown, b.started, b.drawn], [0, 1, 1, 0], `a newcomer waits out of sight, built once: ${JSON.stringify(b)}`); console.log('programs:', JSON.stringify(b));
   assert.deepEqual(await page.evaluate(() => window.ranges()), { shadow: [0, 1], near: [0, 0.95], far: [0.95, 1], after: [0, 1] });
+  const plain = await page.evaluate(() => window.speck(0x3f000000)); assert.ok(!plain.small && plain.bloom > 0, JSON.stringify(plain));
+  for (const bits of [0x7fc00000, 0x7f800000]) { const k = await page.evaluate((b) => window.speck(b), bits); assert.ok(k.black <= plain.black + 60, `a speck that is no number spread to ${k.black - plain.black} pixels`); console.log('speck:', bits.toString(16), k.black - plain.black, 'black pixels'); }
   console.log('post pass: depth/stencil resolve skipped, 0 pixels changed');
 } finally { await browser.close(); srv.close(); }

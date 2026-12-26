@@ -11,6 +11,7 @@ import { COVER_G } from './decode.js';
 import { FARF, spireBlocks } from './spires.js';
 import { coastal, SEA } from './heights.js';
 import { spireGeometry, placeSpires, spireMaterial, growCards } from './farforest.js';
+import { earthOf } from './earths.js';
 import { SOIL_U, PATCH, soilSum, dirtTint, patchTint, redRock, redStone, easeSoil } from './soil.js';
 import { growClouds } from './clouds.js';
 import { detailTexture, growDetail, swardTexture, setGrain, growSward, rockTexture, growRock, slickTexture, growSlick, ribsTexture, growRibs, floorTexture, growFloor } from './sward.js';
@@ -460,7 +461,7 @@ export function jumpMaterial() {
         }`)
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nif (vRide.w < -0.5) normal = normalize(normal - (viewMatrix * vec4(slabLean.x, 0.0, slabLean.y, 0.0)).xyz);');
   };
-  m.customProgramCacheKey = () => 'dirtline-jump20';
+  m.customProgramCacheKey = () => 'dirtline-jump21';
   return m;
 }
 
@@ -560,7 +561,7 @@ export function trailMaterial() {
         #include <opaque_fragment>`);
     slender(sh, SLENDER.TRAIL);
   };
-  m.customProgramCacheKey = () => 'dirtline-trail19';
+  m.customProgramCacheKey = () => 'dirtline-trail20';
   return m;
 }
 
@@ -986,7 +987,7 @@ export class World {
     if (!this.soilWant || this.soilWant.c !== c) {
       const sums = []; for (const t of this.tiles.values()) if (t.soil && Math.max(Math.abs(t.tx - c.tx), Math.abs(t.ty - c.ty)) <= 1) sums.push(t.soil);
       if (!sums.length) return;
-      const dry = juniperShare(this.dryAt(x, z)), least = this.redLand(), red = redRock(sums, dry, least); this.soilWant = { c, red, k: dirtTint(sums, dry, least), earth: earthHue(red) };
+      const dry = juniperShare(this.dryAt(x, z)), least = this.redLand(), red = redRock(sums, dry, least); this.soilWant = { c, red, k: dirtTint(sums, dry, least, this.fun || least ? null : earthOf(this.frame.lat0 - z / this.frame.kz, this.frame.lon0 + x / this.frame.kx, dry)), earth: earthHue(red) };
       // (patches are told against it: another dirt round about, and all of them are gone over again)
       const k = this.soilWant.k; if (!this.tintK || k.some((v, i) => Math.abs(v / this.tintK[i] - 1) > 0.04)) { this.tintK = k; this.toTint ||= new Set(); for (const t of this.tiles.values()) for (const ch of t.dress || []) for (const g of ch.geo) if (g) { if (g.rib) this.toTint.add(g.rib); if (g.feat) this.toTint.add(g.feat); } }
     }

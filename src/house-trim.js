@@ -1,6 +1,7 @@
 // The small things on a house one sees from the saddle: boards down the corners of a clapboard house and a band where one kind of wall
 // stands on another, boxes of flowers under the windows, windows in the roof and panels on its sunny side.
 // Laid out from the built house alone; added to its mesh by src/house-dress.js. Pure (tests/housetrim.accuracy.test.js).
+import { isSunk, aroundDoor } from './uphill.js';
 import { COAT, BAY } from './facade-paint.js';
 import { lot } from './house-style.js';
 import { PLAN, bayOf } from './facade-plan.js';
@@ -53,7 +54,7 @@ export function sillsOf(b) {
     for (let j = 0; j < S.storeys; j++) {
       if ((b.shopRows && j < b.shopRows[i]) || j === 0 && (taken.has(i) || (front && S.garage)) || (front && b.deck0 && j >= b.deck0 - 1)) continue;   // (a balcony hangs there, or right over it)
       for (let c = 0; c < w.n; c++) {
-        if (j === 0 && c === door) continue; const what = bayOf(b.plans ? b.plans[i] : PLAN.NONE, S.seed, front ? door : 255, c, j, S.ground < BAY.GARAGE); if (what > PLAN.OTHER) continue; const kind = j === 0 ? S.ground : what === PLAN.OTHER ? S.other : S.upper, sill = SILL[kind]; if (!sill) continue;
+        if (j === 0 && c === door || isSunk(b, i, c, j)) continue; const what = bayOf(b.plans ? b.plans[i] : PLAN.NONE, S.seed, front ? door : 255, c, j, S.ground < BAY.GARAGE); if (what > PLAN.OTHER) continue; const kind = j === 0 ? S.ground : what === PLAN.OTHER ? S.other : S.upper, sill = SILL[kind]; if (!sill) continue;
         const s = L / 2 + (c + 0.5 - w.n / 2) / w.k, y = b.base + j * S.floor + sill[1] * S.floor / BAY.H, half = sill[0] / (w.k * BAY.W), ground = G ? G[i] + (G[(i + 1) % n] - G[i]) * s / L : b.base;
         if (y - ground < TRIM.BOX.CLEAR || y + 1 > b.top) continue; out.push({ x: A[0] + u[0] * s, z: A[1] + u[1] * s, y, ux: u[0], uz: u[1], nx: -u[1], nz: u[0], half, i, j, c });
       }
@@ -136,7 +137,10 @@ export function trim(b, T, near) {
   // a strip along wall i, its top at y, H high and O out
   const band = (i, y, H, O, B) => {
     const [A, C] = [r[i], r[(i + 1) % n]], L = Math.hypot(C[0] - A[0], C[1] - A[1]); if (L < 0.3) return; const u = [(C[0] - A[0]) / L, (C[1] - A[1]) / L], o = [-u[1], u[0]], at = (s, d, h) => [A[0] + u[0] * s + o[0] * d, h, A[1] + u[1] * s + o[1] * d];
-    facing([o[0], 0, o[1]], at(-O, O, y - H), at(L + O, O, y - H), at(L + O, O, y), at(-O, O, y), B, L, H); facing([0, 1, 0], at(-O, O, y), at(L + O, O, y), at(L, 0, y + 0.02), at(0, 0, y + 0.02), B, L, O); facing([0, -1, 0], at(-O, O, y - H), at(L + O, O, y - H), at(L, 0, y - H), at(0, 0, y - H), B, L, O);
+    for (const [a, c] of aroundDoor(b, A, L, y - H, y)) {
+      const p = a ? a : -O, q = c < L ? c : L + O;   // (round the house's corners, square beside a door)
+      facing([o[0], 0, o[1]], at(p, O, y - H), at(q, O, y - H), at(q, O, y), at(p, O, y), B, c - a, H); facing([0, 1, 0], at(p, O, y), at(q, O, y), at(c, 0, y + 0.02), at(a, 0, y + 0.02), B, c - a, O); facing([0, -1, 0], at(p, O, y - H), at(q, O, y - H), at(c, 0, y - H), at(a, 0, y - H), B, c - a, O);
+    }
   };
   const way = r.map((p, i) => { const q = r[(i + 1) % n], L = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1; return [(q[0] - p[0]) / L, (q[1] - p[1]) / L, L]; }), hewn = (c) => c === COAT.STONE || c === COAT.PLASTER || c === COAT.BRICK;
   if (S.quoins && hewn(S.base ? S.base[0] : S.coat)) for (let i = 0; i < n; i++) {

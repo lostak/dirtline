@@ -31,7 +31,7 @@ export function planFixtures(b, { region, ground, equator = [0, 1], snow = false
     const A = r[i], B = r[(i + 1) % n], L = Math.hypot(B[0] - A[0], B[1] - A[1]); if (L < 2 * FIX.END + 0.4 || shops.has(i)) continue; const u = [(B[0] - A[0]) / L, (B[1] - A[1]) / L], N = [-u[1], u[0]], E = b.ends ? b.ends[i] : [b.top, b.top];
     // what is there already, as [from, to, from, to]
     const full = holesOf(b, i).map(([a, c, lo, hi]) => ({ a, c, lo, hi, hole: true, way: lo === -Infinity })), add = (a, c, lo = -Infinity, hi = Infinity) => full.push({ a, c, lo, hi });
-    if (i === b.face) { const w = full.find((h) => h.way); if (w) { const m = (w.a + w.c) / 2; add(m - FIX.PORCH[0], m + FIX.PORCH[0], -Infinity, b.base + FIX.PORCH[1]); } if (b.deck0) add(0, L, b.base + b.deck0 * S.floor - 0.4); for (const o of by) { const m = (o.x - A[0]) * u[0] + (o.z - A[1]) * u[1]; add(m - FIX.BENCH, m + FIX.BENCH, -Infinity, b.base + 1.2); } }
+    if (i === b.face) { const w = full.find((h) => h.way); if (w) { const m = (w.a + w.c) / 2; add(m - FIX.PORCH[0], m + FIX.PORCH[0], -Infinity, b.base + (b.doorUp || 0) + FIX.PORCH[1]); } if (b.deck0) add(0, L, b.base + b.deck0 * S.floor - 0.4); for (const o of by) { const m = (o.x - A[0]) * u[0] + (o.z - A[1]) * u[1]; add(m - FIX.BENCH, m + FIX.BENCH, -Infinity, o.y + 1.2); } }
     if (S.wood && b.side && b.side[0] === A) add(0, L, -Infinity, b.base + 1.2); if (ivy && ivy.wall === i) { let lo = Infinity, hi = -Infinity; for (const p of ivy.at) { const s = (p[0] - A[0]) * u[0] + (p[2] - A[1]) * u[1]; lo = Math.min(lo, s); hi = Math.max(hi, s); } add(lo - 0.3, hi + 0.3); }
     walls.push({ i, A, L, u, N, full, head: (s) => E[0] + (E[1] - E[0]) * s / L - FIX.EAVES });
   }

@@ -7,6 +7,7 @@ import { BOARD_HALO } from './softlight.js';
 import { lot } from './house-style.js';
 import { windOf } from './trades.js';
 import { shopLift } from './shops.js';
+import { UPHILL } from './uphill.js';
 
 export const BOARD = {
   PX: [512, 64],
@@ -40,7 +41,7 @@ export const liftOf = (b, t, r = windOf(b)) => shopLift(t, r, b.low, b.base, b.t
 // the lowest storey with a balcony over the door, or 0: half the shops have none right over their windows (src/house-dress.js builds them)
 export function firstDeck(b) {
   const S = b.style, r = windOf(b), i = b.wall; if (!S.balcony || b.roof === 'pyramid' || !b.front) return 0; const [A, B] = b.front; if (Math.hypot(B[0] - A[0], B[1] - A[1]) <= 4.5) return 0;
-  let k = b.trades && lot(b.id, 31) < 0.55 && b.trades.some((t) => t.i === i && t.kind !== 'inn') ? 2 : 1, up = b.trades && b.low ? Math.max(0, ...b.trades.map((t) => (t.i === i ? liftOf(b, t, r) : 0))) : 0; if (up) k = Math.max(2, Math.ceil(1 + (up + 0.45) / S.floor)); return k < S.storeys && b.base + k * S.floor + 1.8 <= b.top + (b.wings ? 1 : 0) ? k : 0;
+  let k = b.trades && lot(b.id, 31) < 0.55 && b.trades.some((t) => t.i === i && t.kind !== 'inn') ? 2 : 1, up = b.trades && b.low ? Math.max(0, ...b.trades.map((t) => (t.i === i ? liftOf(b, t, r) : 0))) : 0; up = Math.max(up, b.doorUp > UPHILL.DECK ? b.doorUp : 0); if (up) k = Math.max(2, Math.ceil(1 + (up + 0.45) / S.floor)); return k < S.storeys && b.base + k * S.floor + 1.8 <= b.top + (b.wings ? 1 : 0) ? k : 0;
 }
 // a balcony hangs right over the ground floor of wall i: how far it reaches out (m), or 0
 export const balconyOver = (b, i, deep = 1.25) => (i === b.wall && firstDeck(b) === 1 ? Math.min(deep, Math.max(0.9, b.style.eave + 0.25)) : 0);

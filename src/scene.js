@@ -15,6 +15,8 @@ import { starsFor, showStars, turnStars, MILKY_U, MILKY_GLSL } from './stars.js'
 installLamp();           // the helmet lamp at night, on every lit material
 import { SKY_L, SKYLIGHT, aim, fitLight, installSkyLight } from './skylight.js';
 import { installSoftShadow } from './softshade.js';
+import { installSpeckGuard } from './speck.js';
+installSpeckGuard();     // no lit surface gives out a colour that is no number
 installSoftShadow();     // the shadow map's edges widen with the way from what throws them
 import { installSubsurface } from './subsurface.js';
 installSubsurface();     // sunlight under the skin and in the snow

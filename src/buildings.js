@@ -22,6 +22,7 @@ import { houseStyle, placeAt, lot, HUT, HALL } from './house-style.js';
 import { offsetRing } from './outline.js';
 export { offsetRing };
 import { Boards, firstDeck, lookOf } from './shopfront.js';
+import { UPHILL, columns, doorLift, sunkBays } from './uphill.js';
 import { PLAN, PLANS, planFor } from './facade-plan.js';
 import { LIT } from './house-trim.js';
 export { LIT };
@@ -206,7 +207,7 @@ export function baysOf(L, hut = false) { const [lo, hi] = BUILDING.BAY, w = L - 
 export function doorOf(b) { if (!b.front || !b.style) return null; const [A, B] = b.front, L = Math.hypot(B[0] - A[0], B[1] - A[1]), w = baysOf(L, b.style.hut); if (!w.n) return null; const u = [(B[0] - A[0]) / L, (B[1] - A[1]) / L], s = L / 2 + (Math.floor((b.style.seed / 251) * w.n) + 0.5 - w.n / 2) / w.k; return { x: A[0] + u[0] * s, z: A[1] + u[1] * s, nx: -u[1], nz: u[0] }; }
 // One building into M: walls from (base - SINK) up to the eaves, then the roof. place: how people build there (src/house-style.js); low: for each
 // corner of its outline how high the ground is there (the door goes where the wall is free of it). Returns the roof kind: 'gable' or 'hip' (one to each wing), 'pyramid' or 'flat'.
-export function buildingMesh(b, base, M, place = placeAt(50, -120), low = null) {
+export function buildingMesh(b, base, M, place = placeAt(50, -120), low = null, ground = null) {
   // walls wind counter-clockwise seen from outside: ring clockwise in (x, z) (negative shoelace here)
   const turn = ringArea(b.outer) > 0, r = turn ? [...b.outer].reverse() : b.outer, n = r.length, area = Math.abs(ringArea(r)), G = low && (turn ? [...low].reverse() : low);
   const rect = rectOf(r) || ((m) => (m && area / m.area >= BUILDING.FILL ? m : null))(minRect(r)), wings = rect ? [rect] : n <= 40 ? wingsOf(r) : null;
@@ -221,20 +222,28 @@ export function buildingMesh(b, base, M, place = placeAt(50, -120), low = null) 
   // the door: in a wall wide enough, the freest of the ground, towards the house's road, then the longest
   const len = r.map((p, i) => Math.hypot(r[(i + 1) % n][0] - p[0], r[(i + 1) % n][1] - p[1])); let front = -1, best = Infinity; for (let i = 0; i < n; i++) { if (len[i] < 2.4) continue; const up = G ? (G[i] + G[(i + 1) % n]) / 2 - base : 0, v = up * 3 - Math.min(len[i], 12) * 0.25 - towards(b.street, r[i], r[(i + 1) % n], up); if (v < best) { best = v; front = i; } }
   if (b.trades) front = b.wall;   // (its guests come in where its name is)
-  const shape = { id: b.id, outer: b.outer, trades: b.trades, wall: b.wall, base, top, low: G, style: S, roof: kind, wings: kind === 'gable' || kind === 'hip' ? wings : null, front: front < 0 ? null : [r[front], r[(front + 1) % n]] }, first1 = front >= 0 ? firstDeck(shape) : 0, deck = first1 === 1;
+  // on a slope: how high the ground is before each wall, the door as high as it is there, and no windows under it (src/uphill.js)
+  const before = (i) => { const A = r[i], B = r[(i + 1) % n], L = len[i] || 1, ux = (B[0] - A[0]) / L, uz = (B[1] - A[1]) / L; return (s) => { const y = ground ? ground(A[0] + ux * s - uz * UPHILL.OUT, A[1] + uz * s + ux * UPHILL.OUT) : null; return (y ?? (G ? G[i] + (G[(i + 1) % n] - G[i]) * Math.min(1, Math.max(0, s / L)) : base)) - base; }; };
+  const sold = (i) => !!b.trades && b.trades.some((t) => t.i === i && t.kind !== 'inn'), doorAt = front < 0 || sold(front) ? null : baysOf(len[front], S.hut); const doorS = doorAt && len[front] / 2 + (Math.floor((S.seed / 251) * doorAt.n) + 0.5 - doorAt.n / 2) / doorAt.k;
+  // (an inn keeps its name on the balcony over its door, so that one stays where it is)
+  const fixed = !!b.trades && S.balcony; b.doorUp = G && doorAt && doorAt.n && !fixed ? doorLift(before(front), doorS, h, S.base ? S.base[0] : S.coat) : 0; const lost = G && doorAt && doorAt.n && fixed && before(front)(doorS) > UPHILL.LOST;
+  if (b.doorUp) S.garage = false;
+  const shape = { id: b.id, doorUp: b.doorUp, doorS, outer: b.outer, trades: b.trades, wall: b.wall, base, top, low: G, style: S, roof: kind, wings: kind === 'gable' || kind === 'hip' ? wings : null, front: front < 0 ? null : [r[front], r[(front + 1) % n]] }, first1 = front >= 0 ? firstDeck(shape) : 0, deck = first1 === 1;
   b.plans = r.map((_, i) => (S.hut || b.church ? PLAN.NONE : planFor(S.seed, i, baysOf(len[i]).n, i === front, deck && i === front)));
+  b.sunk = G && !b.church ? r.map((_, i) => { const w = baysOf(len[i], S.hut); return sold(i) || !w.n ? null : sunkBays(S, b.plans[i], len[i], w, i === front ? Math.floor((S.seed / 251) * w.n) : 255, before(i), i === front ? b.doorUp : 0, lost && i === front); }) : null; if (b.sunk && !b.sunk.some(Boolean)) b.sunk = null;
   M.roofs = roofsOf(shape, first1);
   b.shopRows = null;   // [wall: so many storeys of it have no windows of the house's own]
   for (let i = 0; i < n; i++) {
     const [ax, az] = r[i], [bx, bz] = r[(i + 1) % n], L = len[i], hl = L / 2; if (L < 0.01) continue; const w = baysOf(L, S.hut), at = i === front && w.n ? Math.floor((S.seed / 251) * w.n) : 255;
     const look = { k: w.k, n: w.n, floor: S.floor, storeys: S.storeys, door: at, plan: b.plans[i], open: kind === 'gable' && underGable(wings, r[i], r[(i + 1) % n]) }, tops = ends(ax, az, bx, bz), wall = (y0, y1, o) => { const [p, q] = tops.map((y) => Math.min(y, y1 ?? y)); piece(M, S, [[ax, base + y0, az], [bx, base + y0, bz], [bx, base + q, bz], [ax, base + y0, az], [bx, base + q, bz], [ax, base + p, az]], [[-hl, y0], [hl, y0], [hl, q], [-hl, y0], [hl, q], [-hl, p]], { ...look, ...o }); };
     const skin = { colour: S.colour, coat: S.coat }, foot = S.base ? { colour: S.base[1], coat: S.base[0] } : skin;
-    if (b.trades && w.n && b.trades.some((t) => t.i === i && t.kind !== 'inn')) {
+    // a piece of it, s0 .. s1 m from its middle and y0 .. y1 over the floor; from: where its own storeys begin; bare: no windows in it
+    const X = (s) => ax + (bx - ax) * (s + hl) / L, Z = (s) => az + (bz - az) * (s + hl) / L, part = (s0, s1, y0, y1, o, from = 0) => {
+      const up = (s) => Math.min(y1 ?? Infinity, tops[0] + (tops[1] - tops[0]) * (s + hl) / L), p = Math.max(y0, up(s0)), q = Math.max(y0, up(s1)); if (Math.max(p, q) - y0 < 0.02) return;
+      piece(M, S, [[X(s0), base + y0, Z(s0)], [X(s1), base + y0, Z(s1)], [X(s1), base + q, Z(s1)], [X(s0), base + y0, Z(s0)], [X(s1), base + q, Z(s1)], [X(s0), base + p, Z(s0)]], [[s0, y0 - from], [s1, y0 - from], [s1, q - from], [s0, y0 - from], [s1, q - from], [s0, p - from]], { ...look, ...o });
+    }, bare = { n: 0, door: 255 };
+    if (sold(i) && w.n) {
       // a wall with shops: each has its own windows, a door and its sign's colour, as high as the street is before it
-      const X = (s) => ax + (bx - ax) * (s + hl) / L, Z = (s) => az + (bz - az) * (s + hl) / L, part = (s0, s1, y0, y1, o, from = 0) => {
-        const up = (s) => Math.min(y1 ?? Infinity, tops[0] + (tops[1] - tops[0]) * (s + hl) / L), p = Math.max(y0, up(s0)), q = Math.max(y0, up(s1)); if (Math.max(p, q) - y0 < 0.02) return;
-        piece(M, S, [[X(s0), base + y0, Z(s0)], [X(s1), base + y0, Z(s1)], [X(s1), base + q, Z(s1)], [X(s0), base + y0, Z(s0)], [X(s1), base + q, Z(s1)], [X(s0), base + p, Z(s0)]], [[s0, y0 - from], [s1, y0 - from], [s1, q - from], [s0, y0 - from], [s1, q - from], [s0, p - from]], { ...look, ...o });
-      }, bare = { n: 0, door: 255 };
       for (const { t, c0, c1, door } of shopRuns(b.trades, i, w.n, 1 / w.k, at)) {
         const s0 = c0 ? (c0 - w.n / 2) / w.k : -hl, s1 = c1 < w.n ? (c1 - w.n / 2) / w.k : hl, l = shopLift(t, r, G, base, top, S.floor), own = t.kind === 'inn' ? foot : { ...foot, ground: BAY.SHOP + wareOf(t), kind: BAY.ENTRY, door, accent: lookOf(t)[0] };
         if (t.kind !== 'inn') { b.shopRows ||= r.map(() => 0); b.shopRows[i] = Math.max(b.shopRows[i], Math.ceil((l + S.floor) / S.floor - 0.02)); }
@@ -302,16 +311,40 @@ function steeple(b, wings, base, top, put, S, place) {
 }
 const faces = (p) => (p[5] - p[2]) * (p[6] - p[0]) - (p[3] - p[0]) * (p[8] - p[2]);   // y of (B - A) x (C - A): does it look at the sky?
 
+// What the slope changes about a house's walls, for whoever comes near (src/house-dress.js; from farther off nobody could tell, and a village has
+// thousands of them): a skin a finger's breadth before the wall, bare where its windows would open into the earth, and the door on the ground before it.
+export function uphillSkin(b, M) {
+  if (!b.sunk && !b.doorUp || !b.ring) return 0; const { ring: r, style: S, base } = b, F = S.floor, H = b.top - base, n = r.length, foot = S.base ? { colour: S.base[1], coat: S.base[0] } : { colour: S.colour, coat: S.coat }, skin = { colour: S.colour, coat: S.coat }, bare = { n: 0, door: 255 }; let made = 0; M.roofs = roofsOf(b, firstDeck(b));
+  for (let i = 0; i < n; i++) {
+    const A = r[i], B = r[(i + 1) % n], L = Math.hypot(B[0] - A[0], B[1] - A[1]), w = L < 0.01 ? { n: 0 } : baysOf(L, S.hut), lift = i === b.face ? b.doorUp : 0, sunk = b.sunk && b.sunk[i]; if (!w.n || !sunk && !lift) continue;
+    const hl = L / 2, at = i === b.face ? Math.floor((S.seed / 251) * w.n) : 255, ux = (B[0] - A[0]) / L, uz = (B[1] - A[1]) / L, tops = b.ends[i].map((y) => y - base), look = { k: w.k, n: w.n, floor: F, storeys: S.storeys, door: at, plan: b.plans[i], open: b.roof === 'gable' && underGable(b.wings, A, B) };
+    const X = (s) => A[0] + ux * (s + hl) - uz * UPHILL.SKIN, Z = (s) => A[1] + uz * (s + hl) + ux * UPHILL.SKIN;
+    // a piece of it, s0 .. s1 m from its middle and y0 .. y1 over the floor; from: where its own storeys begin
+    const part = (s0, s1, y0, y1, o, from = 0) => {
+      if (S.base && y0 < F && y1 > F) { part(s0, s1, y0, F, o, from); part(s0, s1, F, y1, o, from); return; }
+      const up = (s) => Math.min(y1, tops[0] + (tops[1] - tops[0]) * (s + hl) / L), p = Math.max(y0, up(s0)), q = Math.max(y0, up(s1)); if (Math.max(p, q) - y0 < 0.02) return; made++;
+      piece(M, S, [[X(s0), base + y0, Z(s0)], [X(s1), base + y0, Z(s1)], [X(s1), base + q, Z(s1)], [X(s0), base + y0, Z(s0)], [X(s1), base + q, Z(s1)], [X(s0), base + p, Z(s0)]], [[s0, y0 - from], [s1, y0 - from], [s1, q - from], [s0, y0 - from], [s1, q - from], [s0, p - from]], { ...look, ...(y0 < F ? foot : skin), ...o });
+    }, { mid, half, stretches } = columns(w, hl, at, lift, sunk);
+    for (const [s0, s1, k] of stretches) part(s0, s1, -BUILDING.SINK, k * F, bare);
+    if (lift) {   // a cellar's wall, the door over it, and wall up to the next whole storey
+      const up = lift + F, next = Math.ceil(up / F - 0.02) * F; part(mid - half, mid + half, -BUILDING.SINK, lift + UPHILL.SHOE, bare); part(mid - half, mid + half, lift + UPHILL.SHOE, Math.min(up, next), { storeys: 1 + Math.max(0, Math.floor((H - up) / F)) }, lift); if (next > up + 0.02) part(mid - half, mid + half, up, next, bare);
+    }
+  }
+  return made;
+}
+
 // ---------- the paint (src/facade-paint.js), asked for once there is a house to wear it ----------
 const layers = (N, n, format, px) => { const t = new THREE.DataArrayTexture(px, N, N, n); t.format = format; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.colorSpace = THREE.NoColorSpace; t.unpackAlignment = 1; t.needsUpdate = true; return t; };
 export const FACADE_U = { coats: { value: layers(1, COAT.COUNT, THREE.RGBAFormat, new Uint8Array(COAT.COUNT * 4).map((_, i) => (i % 4 === 1 ? 0 : 128))) }, bays: { value: layers(1, LAYERS, THREE.RGBAFormat, new Uint8Array(LAYERS * 4).map((_, i) => (i & 3 || i >> 2 >= BAY.COUNT ? 0 : 128))) } };
+// where a wall has its openings (src/reveal.js); none until the paint is here, or a house would stand there with frames round nothing
+export const OPEN_U = { value: OPENING_U.value.map(() => new THREE.Vector4(-9, -9, 0, 0)) };
 let asked = false;
 // up(fn): when to hand a texture over (one a frame: src/world.js)
 export function growFacades(loader, up = (fn) => fn()) {
   if (asked) return; asked = true;
   loader.request({ kind: 'facades', urgent: true }).then((r) => {
-    if (!r.ok) { asked = false; return; } const put = (u, t) => up(() => { u.value.dispose(); u.value = t; });
-    put(FACADE_U.coats, layers(COAT.N, COAT.COUNT, THREE.RGBAFormat, r.coats)); put(FACADE_U.bays, layers(BAY.N, LAYERS, THREE.RGBAFormat, r.bays));
+    if (!r.ok) { asked = false; return; } const put = (u, t, then) => up(() => { u.value.dispose(); u.value = t; if (then) then(); });
+    put(FACADE_U.coats, layers(COAT.N, COAT.COUNT, THREE.RGBAFormat, r.coats)); put(FACADE_U.bays, layers(BAY.N, LAYERS, THREE.RGBAFormat, r.bays), () => { OPEN_U.value = OPENING_U.value; });
   });
 }
 
@@ -338,7 +371,7 @@ vec3 mirrored(vec3 r, float along, float up) {
 export function facadeMaterial() {
   const m = new THREE.MeshLambertMaterial({ side: THREE.FrontSide, shadowSide: THREE.BackSide });
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.uLit = windowLight; sh.uniforms.softOn = softOn; sh.uniforms.coatMap = FACADE_U.coats; sh.uniforms.bayMap = FACADE_U.bays; sh.uniforms.uMoss = MOSS_U; sh.uniforms.OPENING = OPENING_U;
+    sh.uniforms.uLit = windowLight; sh.uniforms.softOn = softOn; sh.uniforms.coatMap = FACADE_U.coats; sh.uniforms.bayMap = FACADE_U.bays; sh.uniforms.uMoss = MOSS_U; sh.uniforms.OPENING = OPEN_U;
     const V = (way) => `${way} vec4 vFac; flat ${way} vec4 vCol, vAcc, vSty, vWin;`;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>\nattribute vec4 fac, col, acc, sty, win;\n${V('out')}\n${EAVE_VERTEX[0]}`)
@@ -465,7 +498,7 @@ export const inBoxes = (boxes, x, z) => boxes.some((b) => x > b[0] && x < b[1] &
 export class Buildings {
   constructor(root, place = null) {
     this.root = root; this.place = place || undefined; this.list = []; this.chunks = new Map(); this.queue = []; this.count = 0; this.pending = 0; this.built = 0; this.index = null;
-    this.mat = facadeMaterial(); this.dress = new HouseDress(root, this.mat, { make: facadeGeometry, piece, mesh }); this.boards = new Boards(root);   // (what they wear up close)
+    this.mat = facadeMaterial(); this.dress = new HouseDress(root, this.mat, { make: facadeGeometry, piece, mesh, skin: uphillSkin }); this.boards = new Boards(root);   // (what they wear up close)
   }
   set(list) {
     const seen = new Set();
@@ -507,7 +540,7 @@ export class Buildings {
         let base = Infinity; const low = [];
         for (const [x, z] of b.outer) { const h = ground(x, z); if (h == null) { base = null; break; } low.push(h); if (h < base) base = h; }
         if (base == null) { w.pending++; b.roofY = b.top = b.base = undefined; }
-        else { buildingMesh(b, base, w.M, this.place, low); w.built++; }
+        else { buildingMesh(b, base, w.M, this.place, low, ground); w.built++; }
         if ((w.i & 1) === 0 && performance.now() - t0 > budget) { this.tally(); return; }
       }
       // (the old mesh stands until the new one is whole)

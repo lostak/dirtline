@@ -134,5 +134,30 @@ test('along a trail it comes over metres, the same right across, and laying it t
   w.soilWant = null; w.layWay(g); assert.ok(w.toTint.has(g)); w.toTint.clear();
   // a jump on the gravel is pale too, one on the turf is not
   w.soilWant = { k: K1, red: 0 }; const j = new THREE.BufferGeometry(), f = (z) => ({ x: 0, z, dx: 0, dz: 1, halfW: 1.4 }); j.setAttribute('color', new THREE.BufferAttribute(new Float32Array(16), 4)); j.setAttribute('ride', new THREE.BufferAttribute(new Float32Array(12), 3)); j.userData.turf = [[f(20), 2], [f(180), 2]]; w.growTurf(j); const a = j.attributes.color.array; assert.equal(a[3], 1); assert.ok(a[11] > 1.5 && a[11] === a[15]);
-  assert.match(jumpMaterial().customProgramCacheKey(), /jump20/);
+  assert.match(jumpMaterial().customProgramCacheKey(), /jump21/);
+});
+
+test('the earth of a region: known where people ride, plausible anywhere, and one box at a time', async () => {
+  const { EARTHS, PLAIN, earthOf, earthAlbedo } = await import('../src/earths.js'), { readdirSync, readFileSync } = await import('node:fs'), lin = (c) => c.map((v) => srgbToLinear(v / 255)), warm = (c) => { const l = lin(c); return l[0] / l[1]; };
+  for (const [s, n, w, e, c, what] of EARTHS) { assert.ok(s < n && w < e && s >= -90 && n <= 90 && w >= -180 && e <= 180, what); if (c) assert.ok(c[0] > c[1] && c[1] > c[2] && c[0] < 175 && c[2] > 50, what); }
+  const dir = new URL('../data/spots/', import.meta.url); let boxed = 0, n = 0; for (const f of readdirSync(dir).filter((q) => q.endsWith('.json'))) { const o = JSON.parse(readFileSync(new URL(f, dir), 'utf8')); if (!Number.isFinite(o.lat)) continue; n++; if (EARTHS.some(([s, m, w, e]) => o.lat >= s && o.lat <= m && o.lon >= w && o.lon <= e)) boxed++; } assert.ok(n > 35 && boxed === n, `${boxed} of ${n}`);
+  assert.equal(earthOf(38.57, -109.55), null, 'Moab has its own red'); assert.ok(warm(earthOf(35.3, -82.7)) > warm(earthOf(50.1, -122.95)) + 0.3, 'Pisgah is redder than Whistler'); assert.ok(lin(earthOf(37.65, -119.03))[1] > lin(earthOf(50.1, -122.95))[1] * 1.7, 'pumice is pale'); assert.ok(warm(earthOf(-25, 134)) > 2, 'red centre');
+  assert.deepEqual(earthOf(60, 90, 0), PLAIN.WET); assert.deepEqual(earthOf(45, 90, 1), PLAIN.DRY); assert.deepEqual(earthOf(0, 20, 0), PLAIN.WARM);
+  const a = earthAlbedo([108, 93, 74]), l = lin([108, 93, 74]); assert.ok(a[0] / a[1] < l[0] / l[1] && a[1] / a[2] < l[1] / l[2], 'the tone curve deepens browns: the albedo is greyer');
+});
+
+test('dirt goes by the known earth, the photo moves it a little, and its lightness still goes by the photo', async () => {
+  const { earthOf, earthAlbedo } = await import('../src/earths.js'), whistler = earthOf(50.1, -122.95), pisgah = earthOf(35.3, -82.7), hue = (c) => [c[0] / c[1], c[1] / c[2]], none = [];
+  for (const e of [whistler, pisgah]) { const d = dirt(dirtTint(none, 0, 0, e)), w = earthAlbedo(e); hue(d).forEach((v, i) => assert.ok(Math.abs(v / hue(w)[i] - 1) < 1e-6)); assert.ok(lum(d) > lum(SOIL.REF) * SOIL.KNOWN.LIGHT[0] - 1e-9 && lum(d) < lum(SOIL.REF) * SOIL.KNOWN.LIGHT[1] + 1e-9); }
+  const red = [soilSum(grid([RED, 6000]), 1)], tan = [soilSum(grid([TAN, 6000]), 1)], r = hue(dirt(dirtTint(red, 0, 0, whistler)))[0], own = hue(earthAlbedo(whistler))[0]; assert.ok(r > own * 1.02 && r <= own * (1 + SOIL.KNOWN.OFF) + 1e-6, `${r} against ${own}`);
+  assert.ok(lum(dirt(dirtTint(tan, 1, 0, whistler))) > lum(dirt(dirtTint(tan, 0, 0, whistler))) * 1.2, 'dry country is paler'); assert.deepEqual(dirtTint(red, 0, 0, null), dirtTint(red), 'without one as it was');
+});
+
+test('gravel, silt and road edges are of the dirt there: neutral at home, never green over grey earth', async () => {
+  const { ofSoil, ofSoilAt } = await import('../src/soil.js'), { earthOf } = await import('../src/earths.js'), read = (f) => readFileSync(new URL(`../src/${f}.js`, import.meta.url), 'utf8');
+  for (const [light, pure, was] of [[0.152, 0.85, [0.21, 0.135, 0.085]], [0.202, 0.55, [0.25, 0.19, 0.135]], [0.096, 0.55, [0.12, 0.09, 0.062]]]) {
+    ofSoilAt(light, pure, [1, 1, 1]).forEach((v, i) => assert.ok(Math.abs(v / was[i] - 1) < 0.12, `${v} was ${was[i]}`));
+    for (const at of [[50.1, -122.95], [56.8, -5], [35.3, -82.7], [44.2, 8.3]]) { const c = ofSoilAt(light, pure, dirtTint([], 0, 0, earthOf(...at))); assert.ok(c[0] > c[1] * 1.08 && c[1] > c[2] * 1.05, `${at}: ${c}`); }
+  }
+  assert.ok(ofSoil(0.152, 0.85).startsWith('(mix(vec3(dot(soilK')); for (const f of ['roads', 'creek']) assert.ok(!/vec3\([0-9., ]+\) \* soilK/.test(read(f)), f);
 });
