@@ -24,6 +24,7 @@ import { creekMaterial } from './creek.js';
 import { BASIN, digTile } from './basin.js';
 import { SLAB, SLAB_U, SLAB_HUE, SLAB_PARS, SLAB_MAP, SLAB_TRAIL, setSlabs, slabsAt, slabAt, bedrock } from './slab.js';
 import { AFTER_PARS, SKY_THERE_GLSL, skyLevel } from './skyline.js';
+import { MOSS_U } from './weathering.js';
 import { Water, WATER, waterFromTile, tilesAround as waterTiles, SEA_GLSL, SEA_LOOK } from './water.js';
 import { Buildings, buildingsFromTile, growFacades, untangle, doorOf } from './buildings.js';
 import { placeAt } from './house-style.js';
@@ -990,7 +991,7 @@ export class World {
     if (this.disposed) return;
     { const now = this.began = performance.now(); if (this.lastUp) this.frameMs += (Math.min(1000, now - this.lastUp) - this.frameMs) * 0.1; this.lastUp = now; }
     if (!(this.floorIn-- > 0) && this.leafyAt) { this.floorIn = 20; floorOf((a, b) => this.leafyAt(a, b, this.ground(a, b) || 0) || 0, x, z, this.kin === 'gum'); }
-    { const dry = juniperShare(this.dryAt(x, z)); meadowHue(dry, MEADOW_U.value); TURF_U.value = 1 - dry; this.redLand(); setSlabs(this.slabs); }
+    { const dry = juniperShare(this.dryAt(x, z)); meadowHue(dry, MEADOW_U.value); TURF_U.value = MOSS_U.value = 1 - dry; this.redLand(); setSlabs(this.slabs); }
     const soilT = performance.now(); this.tickSoil(Math.min(0.1, (soilT - (this.soilAt || soilT)) / 1000), x, z); this.soilAt = soilT;
     // water: (re)built when its data arrives and whenever terrain tiles change while some of it still waits
     this.water.update(this.scene.fog && this.scene.fog.color);

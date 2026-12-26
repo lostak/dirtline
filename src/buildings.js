@@ -11,6 +11,8 @@ import { WINDOW_GLSL, softOn } from './softlight.js';
 import { pxToLat, pxToLon } from './geo.js';
 import { ringArea, triangulate, WaterIndex, faceUp } from './water.js';
 import { COAT, BAY } from './facade-paint.js';
+import { AGE_PARS, AGE_GLSL, MOSS_U } from './weathering.js';
+import { AFTER_PARS, SKY_THERE_GLSL } from './skyline.js';
 import { HouseDress } from './house-dress.js';
 import { houseStyle, placeAt, lot, HUT, HALL } from './house-style.js';
 import { offsetRing } from './outline.js';
@@ -280,28 +282,34 @@ export const LIT = 0.55;   // the share of windows with a light on at dusk
 export const ROOM = { DEEP: 2.8, FADE: 26, FAR: 40, TILT: 0.05, FLASH: 2.2, SUN: [0.9965, 0.9995], ACROSS: 22 };
 // What a pane shows of the way it looks (r), from a point `along` its wall and `up` it: trees and roofs ACROSS metres off, which slide by as
 // you do, the sky over them, pale low down, with clouds in it. Zigzags instead of noise: no sin() of big numbers.
-const MIRROR_GLSL = `float zig(float x) { return abs(fract(x) - 0.5) * 2.0; }
+const MIRROR_GLSL = SKY_THERE_GLSL + `
+#ifdef USE_FOG
+float zig(float x) { return abs(fract(x) - 0.5) * 2.0; }
 vec3 mirrored(vec3 r, float along, float up) {
   float flat1 = max(length(r.xz), 0.05), s = along + ${ROOM.ACROSS.toFixed(1)} * (r.x + r.z) / flat1, h = up + ${ROOM.ACROSS.toFixed(1)} * r.y / flat1;
   float top = 4.0 + 5.0 * zig(s * 0.043) * zig(s * 0.017 + 0.3) + 2.2 * zig(s * 0.19) + 0.7 * zig(s * 0.83);
   vec2 c = r.xz / (max(r.y, 0.0) + 0.35); float cloud = smoothstep(0.45, 0.8, zig(c.x * 0.7 + 0.35 * zig(c.y * 0.9)) * 0.6 + zig(c.y * 0.8 + 0.3 * zig(c.x * 1.3)) * 0.4);
-  vec3 sky = mix(mix(vec3(0.78, 0.86, 0.96), vec3(0.42, 0.58, 0.92), smoothstep(0.05, 0.6, r.y)), vec3(1.0, 0.99, 0.97), cloud * 0.7);
-  return mix(vec3(0.1, 0.12, 0.09), sky, smoothstep(top - 0.4, top + 0.4, h));
-}`;
+  // (the sky as it is there, at sunset too; clouds as bright as the air)
+  if (h < top - 0.4) return fogColor * vec3(0.1, 0.12, 0.09); vec3 sky = mix(skyThere(r, fogColor * vec3(0.78, 0.86, 0.96), fogColor * vec3(0.42, 0.58, 0.92)), fogColor * vec3(1.0, 0.99, 0.97), cloud * 0.55);
+  return mix(fogColor * vec3(0.1, 0.12, 0.09), sky, smoothstep(top - 0.4, top + 0.4, h));
+}
+#endif
+`;
 export function facadeMaterial() {
   const m = new THREE.MeshLambertMaterial({ side: THREE.FrontSide, shadowSide: THREE.BackSide });
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.uLit = windowLight; sh.uniforms.softOn = softOn; sh.uniforms.coatMap = FACADE_U.coats; sh.uniforms.bayMap = FACADE_U.bays;
+    sh.uniforms.uLit = windowLight; sh.uniforms.softOn = softOn; sh.uniforms.coatMap = FACADE_U.coats; sh.uniforms.bayMap = FACADE_U.bays; sh.uniforms.uMoss = MOSS_U;
     const V = (way) => `${way} vec4 vFac; flat ${way} vec4 vCol, vAcc, vSty, vWin;`;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>\nattribute vec4 fac, col, acc, sty, win;\n${V('out')}`)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFac = fac; vCol = vec4(col.rgb * col.rgb, col.a * 255.0); vAcc = vec4(acc.rgb * acc.rgb, acc.a); vSty = sty; vWin = win;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\n${V('in')}\nuniform float uLit; uniform mediump sampler2DArray coatMap, bayMap; ${WINDOW_GLSL} vec3 halo = vec3(0.0); float bGlass = 0.0, lamp = 0.0; vec2 bOdd = vec2(0.0); vec3 bLamp = vec3(1.0);\n${MIRROR_GLSL}`)
+      .replace('#include <common>', `#include <common>\n${V('in')}\nuniform float uLit; uniform mediump sampler2DArray coatMap, bayMap; ${WINDOW_GLSL} vec3 halo = vec3(0.0); float bGlass = 0.0, lamp = 0.0; vec2 bOdd = vec2(0.0); vec3 bLamp = vec3(1.0);\n${AGE_PARS}`).replace(AFTER_PARS, AFTER_PARS + MIRROR_GLSL)
       .replace('#include <color_fragment>', `#include <color_fragment>
       vec2 coat = texture(coatMap, vec3(vFac.xy * ${(1 / COAT.M).toFixed(3)}, vSty.x)).rg;
       vec3 wall = mix(vCol.rgb, vSty.x > ${COAT.FLOWERS - 0.5} ? mix(vAcc.rgb, vCol.rgb, wetP.w) : vec3(0.34, 0.32, 0.28) * (0.4 + dot(vCol.rgb, vec3(0.7))), coat.g) * coat.r * 2.0;   // (no blossom under snow)
       if (vSty.x > ${COAT.FLOWERS - 0.5}) wall = mix(wall, vec3(0.62, 0.66, 0.72), wetP.w * smoothstep(0.3, 0.55, coat.r + 0.12));   // (it lies on the leaves instead)
+      ${AGE_GLSL}
       if (vWin.w > 0.5 || vCol.a > 0.5) {
         float fh = abs(vFac.w); vec2 q = vec2(vFac.x * vFac.z + vWin.w * 0.5, vFac.y / fh), cell = floor(q);
         // which window: the wall's plan says (src/facade-plan.js bayOf)
@@ -351,7 +359,7 @@ export function facadeMaterial() {
         vec3 toEye = normalize(vViewPosition), T = cross(viewMatrix[1].xyz, normal), rv = reflect(-toEye, normalize(normal + T * bOdd.x * ${ROOM.TILT} + viewMatrix[1].xyz * bOdd.y * ${ROOM.TILT})), rw = (vec4(rv, 0.0) * viewMatrix).xyz;
         float fr = 0.12 + 0.74 * pow(1.0 - abs(dot(normal, toEye)), 3.0);
         #ifdef USE_FOG
-          outgoingLight += bGlass * fr * fogColor * mirrored(rw, dot((vec4(-vViewPosition - viewMatrix[3].xyz, 0.0) * viewMatrix).xyz, (vec4(T, 0.0) * viewMatrix).xyz), vFac.y);
+          outgoingLight += bGlass * fr * mirrored(rw, dot((vec4(-vViewPosition - viewMatrix[3].xyz, 0.0) * viewMatrix).xyz, (vec4(T, 0.0) * viewMatrix).xyz), vFac.y);
         #endif
         #if NUM_DIR_LIGHTS > 0
           outgoingLight += directionalLights[0].color * treeSS.x * bGlass * ${ROOM.FLASH} * smoothstep(${ROOM.SUN[0]}, ${ROOM.SUN[1]}, dot(rv, directionalLights[0].direction));
@@ -359,7 +367,7 @@ export function facadeMaterial() {
       }
       #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'dl-facade-11';
+  m.customProgramCacheKey = () => 'dl-facade-12';
   return wettenAs(m, 'roof');   // rain: darker walls, roofs shine
 }
 // M as a geometry: small numbers in bytes, and a wall's or a roof's two triangles share the two corners they have in common. (A village
