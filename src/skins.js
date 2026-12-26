@@ -54,7 +54,7 @@ const { SEAM, BOARDS, IRON, TILES, SLATE, SIDING, LOGS } = SKIN;
 export const SKIN_NORMAL = `
 #if NUM_DIR_LIGHTS > 0
 float skinFar = vSty.x > 0.5 ? ${f(SKIN.FAR)} : ${f(SKIN.NEAR)};
-if (skinBare > 0.02 && vSty.x < ${COAT.LEAVES + 0.5} && dot(vViewPosition, vViewPosition) < skinFar * skinFar) {
+if (skinBare > 0.02 && vSty.x < ${COAT.FLOWERS + 0.5} && dot(vViewPosition, vViewPosition) < skinFar * skinFar) {
   // the ways along the face and up it, as the paint lies on it (a roof's far slope is laid the other way round)
   vec3 px = -dFdx(vViewPosition), py = -dFdy(vViewPosition); vec2 ux = dFdx(vFac.xy), uy = dFdy(vFac.xy), w = max(abs(ux) + abs(uy), vec2(1e-4)), g = vec2(0.0); float turn = ux.x * uy.y - ux.y * uy.x < 0.0 ? -1.0 : 1.0, dark = 0.0;
   vec3 U = normalize((px * uy.y - py * ux.y) * turn + vec3(1e-9)), V = normalize((py * ux.x - px * uy.x) * turn + vec3(1e-9)), S = directionalLights[0].direction, l = vec3(dot(S, U), dot(S, V), max(dot(S, normal), 0.05));

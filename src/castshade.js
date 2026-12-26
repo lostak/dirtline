@@ -137,11 +137,17 @@ export class CastShade {
     for (const [k, s] of [['position', 3], ['normal', 3], ['castAt', 4], ['underAt', 4], ['edgeAt', 1]]) { const a = this.attr[k] = new THREE.BufferAttribute(new Float32Array(SLOTS * NV * s), s); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, a); }
     for (let s = 0; s < SLOTS; s++) for (let j = 0; j < ALONG - 1; j++) for (let i = 0; i < ACROSS - 1; i++) { const k = s * NV + j * ACROSS + i; idx.push(k, k + ACROSS, k + 1, k + 1, k + ACROSS, k + ACROSS + 1); }
     g.setIndex(idx); g.setDrawRange(0, 0);
-    const m = this.mesh = new THREE.Mesh(g, patchMaterial(this.rt.texture)); m.name = 'rider shadows'; m.frustumCulled = false; m.renderOrder = 2.1; m.matrixAutoUpdate = false; m.visible = false;   // (after the tyre tracks: they lie in it too)
+    const m = this.mesh = new THREE.Mesh(g, patchMaterial(this.rt.texture)); m.name = 'rider shadows'; m.userData.soon = true; m.frustumCulled = false; m.renderOrder = 2.1; m.matrixAutoUpdate = false; m.visible = false;   // (after the tyre tracks: they lie in it too)
     scene.add(m);
   }
   // the plain shapes, ahead of the first ride (some 10 ms, once: every rider shares them)
   warm(model) { model.traverse((o) => { if (o.isMesh) plainShape(o.geometry); }); }
+  // The same programs as the shadow pictures need, for src/ready.js to build before the first of them is drawn: [scene, camera, target]. The
+  // rider's pieces as that picture has them: in its one flat colour, plain shapes (drawn for the first time, it held up the ride for them)
+  pass(model) {
+    const mat = this.set.overrideMaterial, L = []; model.traverse((o) => { if (o.isMesh) L.push(Object.create(o, { material: { value: mat }, geometry: { value: plainShape(o.geometry) } })); });
+    return [Object.create(this.set, { traverse: { value: (f) => L.forEach(f) } }), this.cam, this.rt];
+  }
   // riders: [{ model, crashed }], yours first, then the others nearest first. sun: unit, toward it. sharp: 0..1, how clear
   // the sun's disc is. ground(x, z): what the wheels stand on. sunToo: false where the shadow map draws the sun's shadow
   update(riders, eye, sun, sharp, ground, sunToo = true) {

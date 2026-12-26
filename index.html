@@ -7,6 +7,10 @@
 <meta name="description" content="Dirtline: mountain bike real ski resorts and trail networks in 3D, in your browser. Real terrain, real trails and lifts from open map data.">
 <meta name="theme-color" content="#0c1411">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230c1411'/%3E%3Cpath d='M8 46 L24 22 L33 34 L40 26 L56 46 Z' fill='%23ff7a2f'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://s3.amazonaws.com" crossorigin>
+<!-- (no script runs before the styles above it are in, so they are asked for first) -->
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<link rel="stylesheet" href="vendor/fonts/fonts.css">
 <!-- every game module, fetched in parallel (tests/preload.test.js keeps this list complete) -->
 <link rel="modulepreload" href="vendor/three.module.min.js">
 <link rel="modulepreload" href="src/drawn.js">
@@ -132,7 +136,6 @@
 <link rel="modulepreload" href="src/farslope.js">
 <link rel="modulepreload" href="src/ribs-paint.js">
 <link rel="modulepreload" href="src/foliage-paint.js">
-<link rel="modulepreload" href="src/headstart.js">
 <link rel="modulepreload" href="src/floor-paint.js">
 <link rel="modulepreload" href="src/facade-paint.js">
 <link rel="modulepreload" href="src/house-style.js">
@@ -194,6 +197,7 @@
 <link rel="modulepreload" href="src/model.js">
 <link rel="modulepreload" href="src/camrig.js">
 <link rel="modulepreload" href="src/spots.js">
+<link rel="modulepreload" href="src/headstart.js">
 <link rel="modulepreload" href="src/globe.js">
 <link rel="modulepreload" href="src/sound.js">
 <link rel="modulepreload" href="src/pad.js">
@@ -237,8 +241,6 @@
 <!-- the tile worker starts up beside the game's files, not after them: once those run, the page is too busy to help it (src/loader.js) -->
 <script>performance.setResourceTimingBufferSize && performance.setResourceTimingBufferSize(3000);   /* the browser remembers 250 files, the game has 200 of its own: src/swclient.js asks for updates by that list */
 try { window.tileWorker = new Worker('src/tiles.worker.js', { type: 'module' }); } catch (e) { /* the loader copes */ }</script>
-<link rel="stylesheet" href="vendor/maplibre-gl.css">
-<link rel="stylesheet" href="vendor/fonts/fonts.css">
 <style>
 /* VOICE: a mountain bike edit at golden hour: dusty, fast, confident, few words.
    PICTURE: the real mountain fills the screen; the UI is dark glass, like a trail map in a ziplock.
@@ -1104,6 +1106,9 @@ body.portal { -webkit-user-select: none; user-select: none; }
 </div></div>
 <!-- MapLibre draws only the picker's globe: fetched up front for the picker, never for a ride link (src/main.js mapLibre) -->
 <script>if (!/[?&]at=/.test(location.search) && !document.querySelector('meta[name="dirtline-portal"]') && !/[?&]portal=/.test(location.search)) { const s = document.createElement('script'); s.id = 'mlScript'; s.src = 'vendor/maplibre-gl.js'; document.head.appendChild(s); }</script>
+<!-- The ride in the link sends for its ground and trails as soon as these few files are here, not once all of the game is. They stand
+     late in the list above, so what they send for comes in behind the game and not in its way -->
+<script type="module" src="src/headstart.js"></script>
 <script type="module" src="src/main.js"></script>
 </body>
 </html>

@@ -90,6 +90,12 @@ test('a park full of them: only those near the rider are put together, the neare
   const next = l.find((b) => !b.geo); br.look(at.cx + 10, at.cz); assert.ok(!br.dirty); br.look(next.cx, next.cz); assert.ok(br.dirty); br.build(() => 0, () => 0); assert.ok(next.geo && !br.dirty);
 });
 
+test('behind the loading screen only the bridges round the start are put together, the others once one rides', () => {
+  const br = new Bridges(root), l = plan(); br.set(l); const at = l[20], far = (b) => Math.hypot(b.cx - at.cx, b.cz - at.cz) - b.L / 2, up = (r) => assert.ok(l.every((b) => !!b.geo === far(b) < r), `those within ${r} m`), all = (first) => { let n = 0; while (br.dirty && n++ < 500) br.build(() => 0, () => 0, 0, first); };
+  br.from = { x: at.cx, z: at.cz }; all(true); up(BRIDGE.FIRST); assert.ok(l.some((b) => !b.geo && far(b) < BRIDGE.BUILD), 'there is something to leave for later');
+  br.look(at.cx, at.cz); assert.ok(!br.dirty, 'and nobody waits for it'); br.rest(); all(false); up(BRIDGE.BUILD); br.rest(); assert.ok(!br.dirty, 'once');
+});
+
 // a rider who looks where the trail goes
 function ride(w, v, { from = 5, steer = null, secs = 40, end = -140 } = {}) {
   const b = newBike(wavy[from].x, 0, wavy[from].z), out = { evs: [], air: 0, off: 0, over: [], b }, C = new Crossing(); b.p.y = w.height(b.p.x, b.p.z); { const q = wavy[from + 1]; b.yaw = Math.atan2(-(q.x - b.p.x), -(q.z - b.p.z)); } b.v = { x: -Math.sin(b.yaw) * v, y: 0, z: -Math.cos(b.yaw) * v };

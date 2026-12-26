@@ -57,9 +57,11 @@ export function* tarSteps(N = TAR.SIZE, chips = TAR.CHIPS) {
       const off = (b - a) / (2 * Math.max(1, Math.hypot(pts[P][0] - pts[Q][0], pts[P][1] - pts[Q][1]))), much = hash(Math.min(P, Q) * 997 + Math.max(P, Q), 53) < 0.2 ? 0.6 : 1, v = Math.min(1, much, 0.7 + f * 1.1) * Math.min(1, Math.max(0, 1 - off / ramp)), i = w(y) * N + w(x); if (v > G[i]) G[i] = v;
     }
   }
-  // patches: straight-edged, with a seam of tar round them
-  for (const [x0, y0, x1, y1] of [[0.52, 0.12, 0.78, 0.27], [0.06, 0.62, 0.2, 0.86], [0.86, 0.5, 0.95, 0.58]]) for (let y = Math.floor(y0 * N); y < y1 * N; y++) for (let x = Math.floor(x0 * N); x < x1 * N; x++) {
-    const i = y * N + x, d = Math.min(x - x0 * N, x1 * N - x, y - y0 * N, y1 * N - y); A[i] = Math.min(1, Math.max(0, d)); G[i] = Math.max(0, 0.9 - Math.max(0, d - 1.4 * u) / ramp);
+  // patches: cut with a saw, so straight, their corners a little round, and sealed with a brush of tar: a band that wanders, now wide, now thin, and
+  // here and there has gone
+  for (const [k, [x0, y0, x1, y1]] of [[0.52, 0.12, 0.78, 0.27], [0.06, 0.62, 0.2, 0.86], [0.86, 0.5, 0.95, 0.58]].entries()) for (let y = Math.floor(y0 * N); y < y1 * N; y++) for (let x = Math.floor(x0 * N); x < x1 * N; x++) {
+    const i = y * N + x, dx = Math.min(x - x0 * N, x1 * N - x), dy = Math.min(y - y0 * N, y1 * N - y), r = 7 * u, d = dx < r && dy < r ? r - Math.hypot(r - dx, r - dy) : Math.min(dx, dy); A[i] = Math.min(1, Math.max(0, d)); if (d < 0) continue;
+    const a = x / N, b = y / N, off = (noise(a * 46, b * 46, 46, 61 + k) - 0.5) * 2.4 * u, much = noise(a * 21, b * 21, 21, 64 + k) * 1.3 - 0.3, band = Math.max(0, Math.abs(d - 1.5 * u - off) - (0.05 + 0.85 * Math.max(0, much)) * u); G[i] = Math.max(Math.min(1, 0.86 + much * 0.3 - 0.86 * Math.max(0, 0.12 - much) * 4) - band / ramp, 0);
   }
   yield; const out = new Uint8Array(n2 * 4);
   [[R, 0], [B, 2]].forEach(([F, c]) => {   // these average a half after clipping

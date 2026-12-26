@@ -42,7 +42,7 @@ window.built = async () => {
   const post = new Post(S2.renderer), ready = new Ready(S2.renderer), far = new THREE.Group(); far.add(new THREE.Mesh(new THREE.BoxGeometry(900, 200, 9), new THREE.MeshLambertMaterial({ color: 'green' }))); far.children[0].position.z = -5000; S2.scene.add(far);
   const draw = () => { const was = n; ready.look(S2.scene, S2.camera, post.rt); post.render(S2.scene, S2.camera, S2.sunDir, (t) => S2.draw(t, far)); return n - was; };
   await ready.all([...S2.passes(post.rt, far), ...post.passes()]); const all = n, first = draw(), again = draw(), late = make(new THREE.MeshPhongMaterial({ color: 'white' })); ready.look(S2.scene, S2.camera, post.rt); const started = n, hid = late.layers.mask;
-  for (let i = 0; i < 200 && !late.layers.mask; i++) { await new Promise((ok) => setTimeout(ok, 10)); ready.look(S2.scene, S2.camera, post.rt); } const shown = late.layers.mask, was = n; draw(); return { all, first, again, hid, shown, started: started - all - first - again, drawn: n - was };
+  for (let i = 0; i < 200 && (!late.layers.mask || ready.later.length); i++) { await new Promise((ok) => setTimeout(ok, 10)); ready.look(S2.scene, S2.camera, post.rt); } const shown = late.layers.mask, was = n; draw(); return { all, first, again, hid, shown, started: started - all - first - again, drawn: n - was };
 };
 // the share of the depth range each part of a frame is drawn into: the shadow map must have all of it (src/scene.js), or everything in it stands nearer the sun
 window.ranges = () => {

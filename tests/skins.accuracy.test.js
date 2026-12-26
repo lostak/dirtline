@@ -63,7 +63,7 @@ test('ribs, planks and courses lie where the paint has them', () => {
   for (const [c, E] of [[COAT.SIDING, SKIN.SIDING.COURSE], [COAT.SLATE, SKIN.SLATE.COURSE], [COAT.TILES, SKIN.TILES.COURSE]]) { const r = row(c); assert.ok(Math.abs(M / E - Math.round(M / E)) < 1e-9 && mean(r, (v) => fr(v / E) > 0.9) < mean(r, (v) => fr(v / E) > 0.2 && fr(v / E) < 0.8) * 0.97, `${c}`); }
 });
 test('the slopes in the paint: stones, bricks, plaster and hedges have some, every other coat is level, and from afar all are', () => {
-  const N = COAT.N, px = paintCoats(N), M = COAT.M, rough = [COAT.PLASTER, COAT.STONE, COAT.BRICK, COAT.LEAVES];
+  const N = COAT.N, px = paintCoats(N), M = COAT.M, rough = [COAT.PLASTER, COAT.STONE, COAT.BRICK, COAT.LEAVES, COAT.FLOWERS];
   for (let c = 0; c < COAT.COUNT; c++) {
     const S = []; let su = 0, sv = 0, sq = 0, curl = 0; for (let i = 0; i < N * N; i++) { const p = (c * N * N + i) * 4, g = leanOf(px[p + 2], px[p + 3]); S.push(g); su += g[0]; sv += g[1]; sq += g[0] ** 2 + g[1] ** 2; }
     const all = Math.sqrt(sq / N / N); if (!rough.includes(c)) { assert.equal(all, 0, `${c} is level`); continue; }

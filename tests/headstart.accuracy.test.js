@@ -2,6 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { gzipSync } from 'node:zlib';
+import { staticGraph } from './preload.test.js';
 import { startTiles, spotOf, rideOf, spotData, ahead } from '../src/headstart.js';
 import { Loader, TERRAIN_URL, tileUrl } from '../src/loader.js';
 import { makeFrame, tileAt } from '../src/geo.js';
@@ -45,6 +47,15 @@ test('the loader hands a tile that came ahead to the worker, once, and lets go o
   await L.request({ kind: 'height', url: 'a', urgent: true }); assert.equal(sent[0][0].png, buf); assert.deepEqual(sent[0][1], [buf]);
   await L.request({ kind: 'height', url: 'a', urgent: true }); assert.equal(sent[1][0].png, undefined, 'the worker downloads it itself this time');
   await L.request({ kind: 'height', url: 'bad', urgent: true }); assert.equal(sent[2][0].png, undefined); assert.equal(L.sent.size, 0);
+});
+
+test('it runs before the rest of the game is here: few files, late in the list, and no style sheet behind the code', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8'), pre = [...html.matchAll(/rel="modulepreload" href="([^"]+)"/g)].map((m) => m[1]), need = staticGraph('src/headstart.js');
+  assert.ok(need.length < 30 && !need.some((f) => /three|world|scene/.test(f)), need.join(' ')); assert.ok(html.indexOf('<script type="module" src="src/headstart.js">') > 0 && html.indexOf('src="src/headstart.js"></script>') < html.indexOf('src="src/main.js"></script>'));
+  const size = pre.map((f) => gzipSync(readFileSync(new URL('../' + f, import.meta.url))).length), all = size.reduce((a, b) => a + b), last = Math.max(...need.map((f) => pre.indexOf(f))), share = size.slice(0, last + 1).reduce((a, b) => a + b) / all;
+  assert.ok(share > 0.7 && share < 0.92, `with ${(share * 100).toFixed(0)} % of the game in: any sooner and the ground would hold the game up`);
+  const css = [...html.matchAll(/rel="stylesheet"/g)].map((m) => m.index); assert.ok(css.length && css.every((i) => i < html.indexOf('rel="modulepreload"')), 'a script waits for the styles above it');
+  assert.ok(html.includes(`rel="preconnect" href="${new URL(TERRAIN_URL.replace(/[{}]/g, '')).origin}" crossorigin`), 'the line to the ground is open by then');
 });
 
 test('main.js starts with it, and index.html starts the tile worker', () => {

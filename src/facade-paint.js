@@ -9,7 +9,7 @@
 import { PLAN, PLANS, planLayer } from './facade-plan.js';
 import { WARE, paintWare } from './ware-paint.js';
 export const COAT = { N: 256, M: 2, PLASTER: 0, SIDING: 1, BOARDS: 2, STONE: 3, LOGS: 4, BRICK: 5, SLATE: 6, TILES: 7, SEAM: 8, IRON: 9, GRAVEL: 10, LEAVES: 11, FLOWERS: 12, LAWN: 13, COUNT: 14 };
-export const BAY = { N: 256, W: 3, H: 2.8, SHUTTERS: 0, CASEMENT: 1, FRENCH: 2, PAIR: 3, PICTURE: 4, SASH: 5, SMALL: 6, DOOR: 7, GARAGE: 8, BARN: 9, ENTRY: 10, SHOP: 11, COUNT: 12 };   // (a wall's ground floor may say SHOP + what it sells: src/ware-paint.js WARE)
+export const BAY = { N: 256, W: 3, H: 2.8, SHUTTERS: 0, CASEMENT: 1, FRENCH: 2, PAIR: 3, PICTURE: 4, SASH: 5, SMALL: 6, DOOR: 7, PLANK: 8, PANEL: 9, GLAZED: 10, GARAGE: 11, BARN: 12, ENTRY: 13, SHOP: 14, COUNT: 15 };   // (a wall's ground floor may say SHOP + what it sells: src/ware-paint.js WARE)
 export const WARES = BAY.COUNT + 1, LAYERS = WARES + WARE.COUNT;   // after the windows the layer of the walls' plans, then what is in the shops' windows
 const hash = (i, k = 0) => { let h = (Math.imul(i, 374761393) + Math.imul(k, 668265263)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 const mod = (a, n) => ((a % n) + n) % n, clamp = (v) => (v < 0 ? 0 : v > 1 ? 1 : v), sm = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -32,11 +32,21 @@ const COATS = {
   [COAT.IRON]: (u, v) => { const lap = v < 0.012 ? 0.6 : 1; return [0.5 * lap * (0.98 + 0.14 * Math.sin(u * 26 * 2 * Math.PI) + 0.2 * (noise(u, v, 7, 5, 22) - 0.5)), 0.3 * sm(0.6, 1, noise(u, v, 9, 6, 23))]; },
   // a clipped hedge: small leaves in clumps, dark where one looks in between them
   [COAT.LEAVES]: (u, v) => { const n = 40, x = u * n, y = v * n, i = Math.floor(x), j = Math.floor(y); let best = 0; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const k = mod(i + a, n) + mod(j + b, n) * n, t = hash(k, 61) * 6.283, dx = x - i - a - hash(k, 62), dy = y - j - b - hash(k, 63), p = dx * Math.cos(t) + dy * Math.sin(t), q = dy * Math.cos(t) - dx * Math.sin(t), d = Math.hypot(p, q * 2.1); if (d < 0.85) best = Math.max(best, (0.55 + 0.75 * hash(k, 64)) * (1 - 0.35 * d)); } return [0.5 * Math.max(0.36, best) * (0.6 + 0.8 * noise(u, v, 9, 9, 65)), 0]; },
-  // geraniums in a box: small leaves, and round heads of blossom
+  // geraniums in a box: round leaves with a scalloped rim, one over the other, and heads of many small blossoms, each lit from above
   [COAT.FLOWERS]: (u, v) => {
-    const spots = (n, seed, share, r0) => { const x = u * n, y = v * n, i = Math.floor(x), j = Math.floor(y); let best = 0; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const k = mod(i + a, n) + mod(j + b, n) * n; if (hash(k, seed) > share) continue; const d = Math.hypot(x - i - a - hash(k, seed + 1), y - j - b - hash(k, seed + 2)) / (r0 * (0.75 + 0.5 * hash(k, seed + 3))); best = Math.max(best, 1 - d); } return best; };
-    // (a head is 5 cm across. Three times that they ran together into the blotches of a soldier's coat)
-    const leaf = spots(62, 71, 1, 0.8), deep = noise(u, v, 13, 13, 83), head = spots(37, 76, 0.2 + 0.5 * sm(0.35, 0.65, noise(u, v, 9, 9, 84)), 0.52), g = sm(0, 0.12, head); return [0.5 * (g > 0.5 ? 1.2 + 0.5 * head + 0.5 * (hash(Math.floor(u * 190) + 997 * Math.floor(v * 190), 81) - 0.5) : (0.3 + 0.95 * Math.max(0, leaf)) * (0.65 + 0.7 * deep)), g];
+    // the thing nearest the front there: [how far in it is (0 its rim .. 1 its middle), which one, how high up on it (-1 .. 1)]. lobes: how many bites its rim has
+    const top = (n, seed, share, r0, lobes, bite) => {
+      const x = u * n, y = v * n, i = Math.floor(x), j = Math.floor(y); let best = null, over = -1;
+      for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
+        const k = mod(i + a, n) + mod(j + b, n) * n; if (hash(k, seed) > share) continue; const dx = x - i - a - hash(k, seed + 1), dy = y - j - b - hash(k, seed + 2), q = Math.atan2(dy, dx) + 6.28 * hash(k, seed + 4), r = r0 * (0.75 + 0.5 * hash(k, seed + 3)) * (1 - bite + bite * Math.abs(Math.cos(q * lobes / 2))), d = Math.hypot(dx, dy) / r;
+        if (d < 1 && hash(k, seed + 5) > over) { over = hash(k, seed + 5); best = [1 - d, k, dy / r]; }
+      }
+      return best;
+    };
+    const head = (top(17, 76, 0.3 + 0.7 * sm(0.3, 0.6, noise(u, v, 7, 7, 84)), 0.5, 7, 0.2) || top(21, 176, 0.25 + 0.5 * sm(0.3, 0.6, noise(u, v, 7, 7, 84)), 0.42, 6, 0.2)), leaf = top(27, 71, 0.95, 0.72, 5, 0.16) || (top(27, 171, 1, 0.8, 5, 0.1) || [0, 0, 0]).map((q, k) => (k === 0 ? -1 : q)), deep = 0.75 + 0.5 * noise(u, v, 11, 11, 83);
+    if (head) return [0.5 * (0.98 + 0.3 * head[2] + 0.75 * (hash(Math.floor(u * 128) + 997 * Math.floor(v * 128), 81) - 0.5)) * (0.62 + 0.38 * sm(0, 0.35, head[0])) * (0.95 + 0.4 * hash(head[1], 86)), 1];
+    // (a paler ring round the middle of a leaf, its rim in the shade of the next)
+    return [0.5 * deep * (leaf[0] < 0 ? 0.3 : (0.4 + 0.8 * hash(leaf[1], 85)) * (0.35 + 0.65 * sm(0, 0.4, leaf[0])) * (1 + 0.45 * leaf[2]) * (1 + 0.16 * sm(0.18, 0.06, Math.abs(leaf[0] - 0.5)))), 0];
   },
   [COAT.GRAVEL]: (u, v) => [0.5 * (0.8 + 0.4 * noise(u, v, 128, 128, 24)) * (0.94 + 0.12 * noise(u, v, 5, 5, 25)), 0.4 * noise(u, v, 7, 7, 26)],
 };
@@ -47,6 +57,7 @@ const HEIGHTS = {
   [COAT.PLASTER]: (u, v) => 0.004 * noise(u, v, 9, 9, 101) + 0.0035 * noise(u, v, 26, 22, 102) + 0.0016 * noise(u, v, 80, 80, 103),   // (put on with a trowel)
   // (each brick lies a little out of true, its own way)
   [COAT.BRICK]: (u, v) => { const n = 26, m = 9, k = Math.floor(v * n), f = v * n - k, x = u * m + (k & 1) * 0.5, j = Math.floor(x), g = x - j, b = k * 31 + mod(j, m), W = COAT.M / m, H = COAT.M / n; return Math.min(sm(0.02, 0.2, f), sm(1.08, 0.94, f), sm(0, 0.07, g)) * (RELIEF.BRICK + 0.08 * ((hash(b, 104) - 0.5) * (g - 0.5) * W + 2 * (hash(b, 105) - 0.5) * (f - 0.5) * H)) + 0.0012 * noise(u, v, 100, 100, 106); },
+  [COAT.FLOWERS]: (u, v) => 0.05 * noise(u, v, 19, 19, 110) + 0.02 * noise(u, v, 41, 41, 111),
   [COAT.LEAVES]: (u, v) => 0.05 * noise(u, v, 17, 17, 107) + 0.02 * noise(u, v, 45, 45, 108),
 };
 // the slopes of a height field that comes again every M metres: [along, up] in bytes, 128 level
@@ -110,6 +121,11 @@ const leaf = (P, x, y, w, h, slats) => { P.box(x, y, w, h, LEAF, 0.5); if (slats
 // a shop's front in its own colour: pillars, a panelled foot, a board over it all; what is in the window stands behind it (src/ware-paint.js)
 const front = (P) => { P.shade(0, 1.4, 2.8, 2.6); P.box(0, 1.32, 2.9, 2.64, LEAF, 0.5); P.box(0, 2.42, 2.9, 0.36, LEAF, 0.54); P.box(0, 2.625, 2.93, 0.05, LEAF, 0.62); P.box(0, 2.21, 2.9, 0.05, LEAF, 0.3); for (const s of [-1, 1]) P.box(s * 1.385, 1.2, 0.05, 1.86, LEAF, 0.42); };
 const foot = (P, x, w) => { const n = Math.round(w / 0.8); for (let i = 0; i < n; i++) { const X = x + w * ((i + 0.5) / n - 0.5); P.box(X, 0.24, w / n - 0.12, 0.27, LEAF, 0.4); P.box(X, 0.24, w / n - 0.17, 0.22, LEAF, 0.48); } P.box(x, 0.46, w + 0.04, 0.05, LEAF, 0.6); };
+// what every front door has: its frame, a lamp beside it, a step. h: how high the frame goes
+const porch = (P, h) => { P.shade(0, h / 2, 1.3, h); P.box(0, h / 2, 1.26, h, FRAME, 0.52); P.box(0, h - 0.03, 1.34, 0.06, FRAME, 0.58); P.box(0.92, 1.95, 0.13, 0.26, FRAME, 0.2); P.box(0.92, 1.93, 0.08, 0.15, FRAME, 0.72); P.box(0, 0.03, 1.6, 0.12, FRAME, 0.36); };
+const knob = (P) => { P.box(0.4, 1.0, 0.055, 0.2, FRAME, 0.3); P.box(0.4, 1.02, 0.03, 0.09, FRAME, 0.7); };
+// a panel: the groove round it lies in shade, its field stands out again
+const panel = (P, x, y, w, h) => { P.box(x, y, w, h, LEAF, 0.3); P.box(x, y - 0.012, w - 0.05, h - 0.075, LEAF, 0.53); };
 const BAYS = {
   [BAY.SHUTTERS]: (P) => { opening(P, 0, 0.92, 1.0, 1.25, 2, 2); for (const s of [-1, 1]) leaf(P, s * 0.79, 1.545, 0.52, 1.3, true); },
   [BAY.CASEMENT]: (P) => opening(P, 0, 0.9, 1.5, 1.3, 2, 1, { bar: 0.1, trim: 0.09 }),
@@ -118,7 +134,25 @@ const BAYS = {
   [BAY.PICTURE]: (P) => { opening(P, 0, 0.72, 2.3, 1.55, 1, 1, { f: 0.07, sill: true }); for (const s of [-1, 1]) P.box(s * 0.62, 1.495, 0.07, 1.42, FRAME, 0.47); },
   [BAY.SASH]: (P) => opening(P, 0, 0.78, 1.0, 1.6, 2, 4, { f: 0.06, bar: 0.03, trim: 0.13 }),
   [BAY.SMALL]: (P) => opening(P, 0, 1.25, 0.75, 0.7, 2, 1),
-  [BAY.DOOR]: (P) => { P.shade(0, 1.12, 1.3, 2.3); P.box(0, 1.14, 1.26, 2.28, FRAME, 0.52); P.box(0, 1.04, 1.0, 2.08, LEAF, 0.5); for (const y of [0.45, 1.05]) P.box(0, y, 0.7, 0.46, LEAF, 0.4); P.glass(0, 1.68, 0.66, 0.5, 0); P.box(0.38, 1.02, 0.05, 0.16, FRAME, 0.3); P.box(0.92, 1.95, 0.13, 0.24, FRAME, 0.2); P.box(0, 0.03, 1.6, 0.12, FRAME, 0.36); },
+  // front doors, 1 m wide each. Two panels under a pane of four
+  [BAY.DOOR]: (P) => {
+    porch(P, 2.28); P.box(0, 1.04, 1.0, 2.08, LEAF, 0.5); for (const y of [0.42, 1.0]) panel(P, 0, y, 0.72, 0.46); P.box(0, 1.66, 0.74, 0.62, LEAF, 0.36); P.glass(0, 1.66, 0.66, 0.54, 0); P.box(0, 1.66, 0.035, 0.54, LEAF, 0.5); P.box(0, 1.66, 0.66, 0.035, LEAF, 0.5);
+    P.box(0, 0.69, 0.26, 0.05, FRAME, 0.62); knob(P);
+  },
+  // planks between iron straps, with a little square pane
+  [BAY.PLANK]: (P) => {
+    porch(P, 2.28); P.box(0, 1.04, 1.0, 2.08, LEAF, 0.2); for (let k = 0; k < 6; k++) P.box(-0.4167 + k / 6, 1.04, 0.152, 2.06, LEAF, 0.42 + 0.17 * hash(k, 44));
+    for (const y of [0.34, 1.86]) { P.box(-0.14, y, 0.7, 0.055, LEAF, 0.13); P.box(0.22, y, 0.06, 0.1, LEAF, 0.13); } P.box(0, 1.48, 0.4, 0.4, LEAF, 0.3); P.glass(0, 1.48, 0.31, 0.31, 0); P.box(0, 1.48, 0.03, 0.31, LEAF, 0.4); P.box(0, 1.48, 0.31, 0.03, LEAF, 0.4); P.box(0.4, 1.0, 0.06, 0.22, LEAF, 0.13);
+  },
+  // six panels, and a light over the door
+  [BAY.PANEL]: (P) => {
+    porch(P, 2.62); P.box(0, 2.27, 1.0, 0.3, FRAME, 0.46); P.glass(0, 2.27, 0.92, 0.22, 0); for (const x of [-0.153, 0.153]) P.box(x, 2.27, 0.03, 0.22, FRAME, 0.48); P.box(0, 1.04, 1.0, 2.08, LEAF, 0.5);
+    for (const x of [-0.225, 0.225]) { panel(P, x, 0.47, 0.33, 0.62); panel(P, x, 1.24, 0.33, 0.66); panel(P, x, 1.81, 0.33, 0.27); } P.box(0, 0.855, 0.24, 0.045, FRAME, 0.62); knob(P);
+  },
+  // boards across, a tall pane beside the handle, which is a bar as long as an arm
+  [BAY.GLAZED]: (P) => {
+    porch(P, 2.28); P.box(0, 1.04, 1.0, 2.08, LEAF, 0.24); for (let k = 0; k < 9; k++) P.box(0, 0.115 + k * 0.231, 0.99, 0.216, LEAF, 0.45 + 0.1 * hash(k, 45)); P.box(0.17, 1.08, 0.34, 1.72, LEAF, 0.34); P.glass(0.17, 1.08, 0.26, 1.64, 0); P.box(0.415, 1.05, 0.045, 0.95, FRAME, 0.7);
+  },
   [BAY.GARAGE]: (P) => { P.shade(0, 1.12, 2.56, 2.26); P.box(0, 1.14, 2.6, 2.28, FRAME, 0.52); for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) { P.box(-0.9 + c * 0.6, 0.29 + r * 0.54, 0.59, 0.53, FRAME, 0.44); if (r === 3) P.glass(-0.9 + c * 0.6, 0.29 + r * 0.54, 0.44, 0.3, 0); else P.box(-0.9 + c * 0.6, 0.29 + r * 0.54, 0.44, 0.36, FRAME, 0.48); } },
   // the window of a shop
   [BAY.SHOP]: (P) => { front(P); foot(P, 0, 2.66); P.glass(0, 1.33, 2.64, 1.68, 0); P.box(0, 1.33, 0.045, 1.68, LEAF, 0.44); P.box(0, 1.98, 2.64, 0.035, LEAF, 0.44); },

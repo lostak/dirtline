@@ -1019,8 +1019,9 @@ export class World {
     this.turn = !this.turn; const dress = !!this.dressWant && !this.waited && this.turn;
     // The nearest of each first; bridges, then the roads round about you (they lie on the decks), and only then the houses
     const byRoad = nearFirst(this.roads.queue, x, z, (c) => [c.x, c.z]) < ROAD.CHUNK; nearFirst(this.buildings.queue, x, z, (c) => [Math.max(c.box[0], Math.min(c.box[1], x)), Math.max(c.box[2], Math.min(c.box[3], z))]);
+    this.bridges.from ||= { x, z }; if (!this.waited) this.bridges.rest();
     if (this.toDig.size || dress) { /* next frame */ }
-    else if (this.bridges.dirty) this.bridges.build(this.baseOrNull ||= (wx, wz) => (this.terrain.has(wx, wz) ? this.terrain.base(wx, wz) : null), g, this.slice(BUILD_MS));
+    else if (this.bridges.dirty) this.bridges.build(this.baseOrNull ||= (wx, wz) => (this.terrain.has(wx, wz) ? this.terrain.base(wx, wz) : null), g, this.slice(BUILD_MS), this.waited);
     else if (this.roads.dirty && (byRoad || !this.buildings.queue.length)) this.roads.build(g, this.slice(BUILD_MS));
     else if (this.buildings.queue.length) this.buildings.build(g, this.slice(BUILD_MS));
     else this.buildings.dress.update(x, z, 1.5);

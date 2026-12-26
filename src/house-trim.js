@@ -11,9 +11,9 @@ export const TRIM = {
   QUOIN: { H: 0.35, GAP: 0.014, LONG: 0.52, SHORT: 0.29, SHOP: 0.36, OUT: 0.018 },   // m: the dressed stones up a masonry house's corners, long and short by turns (long ones beside a shop's front); how far they stand out
   BOX: { DEEP: 0.2, HIGH: 0.17, OFF: 0.02, CLEAR: 0.5, PIECE: 0.42 },   // m: a flower box under a sill; how far its sill is above the ground outside at least; one bunch
   PANEL: { W: 1.02, H: 1.68, GAP: 0.03, UP: 0.09, ROWS: 2, MOST: 7 }, ROOFLIGHT: { W: 0.86, H: 1.2, UP: 0.07, EVERY: 4.2 },
-  FLOWERS: ['#f8443c', '#f8443c', '#ff86a4', '#d9d5c8', '#c490e0', '#ffa050'], GREEN: '#6f8f4a',
+  FLOWERS: ['#f8443c', '#f8443c', '#ff86a4', '#d9d5c8', '#c490e0', '#ffa050'], GREEN: '#5a7d3c',
   GABLE: { FROM: 0.5, BEAM: [0.2, 0.05], PURLIN: [0.08, 0.2], TIMBER: 0.065, TRUSS: 0.55, SPAN: 0.38 },   // m: eaves this wide show what carries them: purlins (half as wide, as high), and some a truss under the ridge (the share of them, half as thick, how far down the roof); the beam where the gable is of something else than the wall
-  TUFT: { PER: [2, 1], R: [0.03, 0.045], OUT: 0.025, FROM: 0.35, LEAF: ['#7f9c50', '#5d7d3e'] },   // of a bunch: how many blossoms and how many leaves stand out of it, m: how big, how far; how high up it they begin
+  TUFT: { PER: 1.3, R: [0.03, 0.05], OUT: 0.025, FROM: 0.3 },   // of a bunch: how many heads of blossom stand out of it, m: how big, how far; how high up it they begin
 };
 // under which windows a box can hang: [half its width, where its top is, m over the storey's floor]
 const SILL = { [BAY.SHUTTERS]: [0.52, 0.86], [BAY.CASEMENT]: [0.8, 0.75], [BAY.PAIR]: [0.98, 0.67], [BAY.SASH]: [0.6, 0.59], [BAY.PICTURE]: [1.12, 0.66], [BAY.SMALL]: [0.38, 1.19] };
@@ -67,18 +67,19 @@ export function flowers(P, s0, s1, y, id, wood, { facing, quad }) {
   const [x0, z0] = P(0, 0), [x1, z1] = P(0, 1), n = [x1 - x0, z1 - z0], [x2, z2] = P(1, 0), u = [x2 - x0, z2 - z0], out = [n[0], 0.35, n[1]];
   facing([n[0], 0, n[1]], at(s0, far, y - HIGH), at(s1, far, y - HIGH), at(s1, far, y), at(s0, far, y), wood, W, HIGH); facing([0, -1, 0], at(s0, 0, y - HIGH), at(s1, 0, y - HIGH), at(s1, far, y - HIGH), at(s0, far, y - HIGH), wood, W, DEEP);
   for (const [s, e] of [[s0, -1], [s1, 1]]) facing([u[0] * e, 0, u[1] * e], at(s, 0, y - HIGH), at(s, far, y - HIGH), at(s, far, y + 0.1), at(s, 0, y + 0.1), wood, DEEP, HIGH + 0.1);
-  const m = Math.max(2, Math.round(W / (W > 3 ? PIECE * 1.8 : PIECE))), up = (i) => 0.13 + 0.15 * lot(id + i * 7919, 92), low = (i) => 0.05 + 0.13 * lot(id + i * 7919, 93), o = (i) => far + 0.03 + 0.07 * lot(id + i * 7919, 94), s = (i) => s0 - 0.03 + (W + 0.06) * i / m;
+  const m = Math.max(2, Math.round(W / (W > 3 ? PIECE * 0.9 : PIECE * 0.75))), up = (i) => 0.12 + 0.19 * lot(id + i * 7919, 92), low = (i) => 0.04 + 0.2 * lot(id + i * 7919, 93), o = (i) => far + 0.03 + 0.07 * lot(id + i * 7919, 94), s = (i) => s0 - 0.03 + (W + 0.06) * i / m;
   let q = 0; for (let i = 0; i < m; i++, q += W / m) {
     // up from the wall to the bunch's back, over its top, and hanging down in front
     const a = [at(s(i), o(i), y - low(i)), at(s(i + 1), o(i + 1), y - low(i + 1))], t = [at(s(i), far, y + up(i)), at(s(i + 1), far, y + up(i + 1))], k = [at(s(i), 0, y + up(i) * 0.6), at(s(i + 1), 0, y + up(i + 1) * 0.6)];
     facing(out, a[0], a[1], t[1], t[0], F, W / m, 0.4, q); facing([n[0] * 0.2, 1, n[1] * 0.2], t[0], t[1], k[1], k[0], F, W / m, 0.2, q);
   }
-  // blossoms and leaves that stand out of it, most of them along the top: without them it was a sausage with a pattern on it
-  const T = TRIM.TUFT, bud = { colour: F.accent, coat: COAT.PLASTER }, leaf = T.LEAF.map((colour) => ({ colour, coat: COAT.PLASTER })), all = m * (T.PER[0] + T.PER[1]);
+  // heads of blossom that stand out of it, most of them along the top: without them it was a sausage with a pattern on it. Two squares each, an
+  // eighth of a turn apart: round enough
+  const T = TRIM.TUFT, bud = { colour: F.accent, coat: COAT.PLASTER }, all = Math.round(m * T.PER);
   for (let i = 0; i < all; i++) {
-    const h = (k) => lot(id + i * 6007 + 31, k), c = Math.min(m - 1e-3, h(41) * m), j = Math.floor(c), f = c - j, L = (g) => g(j) + (g(j + 1) - g(j)) * f, flower = i % (T.PER[0] + T.PER[1]) < T.PER[0], t = T.FROM + (1.04 - T.FROM) * Math.sqrt(h(42)), r = T.R[0] + (T.R[1] - T.R[0]) * h(43);
-    const y0 = y - L(low) + (L(low) + L(up)) * t, o0 = L(o) + (far - L(o)) * t + T.OUT, s1 = s0 - 0.03 + (W + 0.06) * c / m, turn = h(44) * (flower ? 1.57 : 0.9) + (flower ? 0 : 0.35), C = Math.cos(turn) * r, N = Math.sin(turn) * r, back = -0.45, w = flower ? 1 : 0.55;
-    const P4 = [[C * w, N * w], [-N, C], [-C * w, -N * w], [N, -C]].map(([a, b]) => at(s1 + a, o0 + b * back, y0 + b * 0.9)); facing(out, ...P4, flower ? bud : leaf[i & 1], r, r);
+    const h = (k) => lot(id + i * 6007 + 31, k), c = Math.min(m - 1e-3, h(41) * m), j = Math.floor(c), f = c - j, L = (g) => g(j) + (g(j + 1) - g(j)) * f, t = T.FROM + (1.04 - T.FROM) * Math.sqrt(h(42)), r = T.R[0] + (T.R[1] - T.R[0]) * h(43);
+    const y0 = y - L(low) + (L(low) + L(up)) * t, o0 = L(o) + (far - L(o)) * t + T.OUT, s1 = s0 - 0.03 + (W + 0.06) * c / m;
+    for (const q of [0, 1]) { const turn = h(44) * 1.57 + q * 0.785, C = Math.cos(turn) * r, N = Math.sin(turn) * r; facing(out, ...[[C, N], [-N, C], [-C, -N], [N, -C]].map(([a, b]) => at(s1 + a, o0 - b * 0.45 + q * 0.004, y0 + b * 0.9)), bud, r, r); }
   }
   for (const [e, i] of [[-1, 0], [1, m]]) facing([u[0] * e, 0.1, u[1] * e], at(s(i), 0, y), at(s(i), o(i), y - low(i)), at(s(i), far, y + up(i)), at(s(i), 0, y + up(i) * 0.6), F, 0.2, 0.3);
 }

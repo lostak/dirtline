@@ -21,7 +21,7 @@ export const BRIDGE = {
   PLANK: 0.16, GAP: 0.025,
   MERGE: 6,              // m: crossings this close (two trails on one line, a wiggling creek) share a bridge
   CELL: 16, JOIN: 400,
-  BUILD: 950, MOVED: 120, // m: those nearer than this are put together, the nearest first; looked again after so many m
+  BUILD: 950, FIRST: 300, MOVED: 120, // m: those nearer than this are put together, the nearest first; looked again after so many m
   JOINED: 8,             // so many new ones at most before they are shown
 };
 const SKIP = new Set(['run', 'aerialway', 'lift']);
@@ -211,11 +211,12 @@ export class Bridges {
   }
   // resolve what can be and build what's new, up to budget ms (resumes next call); base/ground return null
   // where not loaded. Each bridge's triangles are kept, so the one mesh is only re-joined, never re-made.
-  build(base, ground, budget = Infinity) {
+  // first: the loading screen waits for them, so only those round the start; rest() asks for the others
+  build(base, ground, budget = Infinity, first = false) {
     if (!this.dirty) return;
     const t0 = performance.now();
     let pending = 0, added = false, out = false, list = this.list;
-    if (this.from) { const { x, z } = this.from, d = (b) => Math.hypot(b.cx - x, b.cz - z) - b.L / 2; list = list.filter((b) => !b.geo && d(b) < BRIDGE.BUILD).map((b) => [d(b), b]).sort((p, q) => p[0] - q[0]).map((p) => p[1]); }
+    if (this.from) { const { x, z } = this.from, d = (b) => Math.hypot(b.cx - x, b.cz - z) - b.L / 2; list = list.filter((b) => !b.geo && d(b) < (first ? BRIDGE.FIRST : BRIDGE.BUILD)).map((b) => [d(b), b]).sort((p, q) => p[0] - q[0]).map((p) => p[1]); }
     for (const b of list) {
       if (b.geo) continue;
       if (out || (b.ya == null && !resolveBridge(b, base, ground))) { pending++; continue; }
@@ -224,8 +225,9 @@ export class Bridges {
     }
     if (added) this.joinLater = true;
     if (this.joinLater && (!out || this.fresh >= BRIDGE.JOINED)) { const all = this.join(t0 + budget); this.joinLater = !all; if (all) this.fresh = 0; else out = true; }   // join once this pass is all done, or there are a few
-    this.pending = pending; this.dirty = out;                      // out of time: carry on next call; else wait for touch()
+    this.held ||= first; this.pending = pending; this.dirty = out;                      // out of time: carry on next call; else wait for touch()
   }
+  rest() { if (this.held) { this.held = false; this.dirty = true; } }
   // more ground came in: try the waiting bridges again
   touch() { if (this.pending > 0) this.dirty = true; }
   // the ground in these boxes [x0, x1, z0, z1] has changed: bridges there are set down again

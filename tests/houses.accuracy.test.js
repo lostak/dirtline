@@ -31,6 +31,20 @@ test('every bay is plain wall at its edges, and holds the glass and the doors it
   assert.ok(share(BAY.DOOR, 3, 0, 0.1) > 0.2 && share(BAY.CASEMENT, 3, 0, 0.2) < 0.01, 'a door starts at the floor, a window does not');
 });
 
+test('front doors: four kinds, each a door for a person in the house\'s second colour, with something to see on it; each country has its own mix', () => {
+  const at = (l, x, y) => { const o = (l * N * N + Math.floor(y / BAY.H * N) * N + Math.floor((x / BAY.W + 0.5) * N)) * 4; return [0, 1, 2, 3].map((k) => bays[o + k] / 255); }, looks = [];
+  for (const l of [BAY.DOOR, BAY.PLANK, BAY.PANEL, BAY.GLAZED]) {
+    let own = 0, glass = 0, n = 0, s = 0, q = 0, seen = ''; for (let x = -0.49; x < 0.5; x += 0.02) for (let y = 0.1; y < 2.05; y += 0.02) { const [r, g, b, a] = at(l, x, y); n++; assert.ok(a > 0.99, 'no hole in it'); if (g > 0.5) glass++; else if (b > 0.5) { own++; s += r; q += r * r; } seen += g > 0.5 ? 'g' : r > 0.45 ? '1' : '0'; }
+    assert.ok(own / n > 0.7 && own / n < 0.995, `door ${l}: ${(own / n).toFixed(2)} its own colour`); assert.ok(glass / n < 0.27); assert.ok(Math.sqrt(q / own - (s / own) ** 2) > 0.04, `door ${l} is flat`); looks.push(seen);
+    for (const x of [-0.9, 0.7]) assert.ok(at(l, x, 1.2)[3] < 0.05, 'and the wall beside it is wall'); assert.ok(at(l, 0.92, 1.93)[0] > 0.6, 'a lamp');
+  }
+  for (let i = 0; i < 4; i++) for (let j = 0; j < i; j++) { let d = 0; for (let k = 0; k < looks[i].length; k++) if (looks[i][k] !== looks[j][k]) d++; assert.ok(d / looks[i].length > 0.1, `${i} looks like ${j}`); }
+  // how many of which
+  const mix = (name) => { const p = PLACES.find((q) => q.name === name), c = {}; for (let i = 0; i < 3000; i++) { const S = houseStyle(p, i * 4099 + 5, 120, 5.7); assert.ok(S.door >= BAY.DOOR && S.door <= BAY.GLAZED, 'below the garage, or its windows go'); c[S.door] = (c[S.door] || 0) + 1 / 3000; } return (k) => c[k] || 0; };
+  const alps = mix('alps'), east = mix('east'), west = mix('west'); assert.ok(alps(BAY.PLANK) > 0.6 && alps(BAY.PANEL) === 0); assert.ok(east(BAY.PANEL) > 0.6 && east(BAY.GLAZED) === 0); assert.ok(west(BAY.GLAZED) > 0.25 && west(BAY.PLANK) > 0.2);
+  assert.ok(BAY.COUNT <= 16, 'the wall says which in four bits'); for (const p of PLACES) assert.ok((p.doors || []).reduce((t, d) => t + d[1], 0) <= 10, p.name);
+});
+
 test('painted in pieces in the worker: the same picture, and a pause at every layer', () => {
   let n = 0, r; for (const it = coatSteps(32); !(r = it.next()).done;) n++; assert.equal(n, COAT.COUNT); assert.deepEqual(r.value, paintCoats(32)); n = 0; for (const it = baySteps(32); !(r = it.next()).done;) n++; assert.equal(n, BAY.COUNT + WARE.COUNT);
 });

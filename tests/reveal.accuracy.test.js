@@ -17,7 +17,7 @@ test('every pane lies in its opening, a hand from its edge at most, and none is 
       const x = ((i + 0.5) / N - 0.5) * BAY.W, y = (j + 0.5) / N * BAY.H; if (glass(+k, x, y) < 200) continue; if (+k === BAY.ENTRY && x > 0.4) continue;   // (the shop's door beside its window lies flat)
       const X = twice ? Math.abs(x) - cx : x - cx; assert.ok(Math.abs(X) <= hw + 0.012 && Math.abs(y - cy) <= hh + 0.012, `bay ${k}: glass at ${x.toFixed(2)} ${y.toFixed(2)}`); x0 = Math.min(x0, X); x1 = Math.max(x1, X); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
     }
-    if (+k !== BAY.DOOR) assert.ok(x0 + hw < 0.2 && hw - x1 < 0.2 && y1 > cy + hh - 0.3, `bay ${k}: glass ${x0} .. ${x1}, up to ${y1}`);
+    if (![BAY.DOOR, BAY.PLANK, BAY.PANEL, BAY.GLAZED].includes(+k)) assert.ok(x0 + hw < 0.2 && hw - x1 < 0.2 && y1 > cy + hh - 0.3, `bay ${k}: glass ${x0} .. ${x1}, up to ${y1}`);
     const u = OPENING_U.value[k]; assert.ok(Math.abs(u.z * BAY.W - hw) < 1e-9 && Math.abs(u.w * BAY.H - hh) < 1e-9 && cy - hh >= 0 && cy + hh <= BAY.H && cx + hw <= BAY.W / 2);
   }
   assert.ok(!OPENINGS[BAY.BARN] && OPENING_U.value[BAY.BARN].z === 0);
@@ -43,7 +43,7 @@ test('the sun gets in where its ray leaves through the opening, and not from beh
 });
 test('thick walls have deep windows, boards shallow ones, and the shader has the same numbers', () => {
   assert.equal(depthOf(COAT.PLASTER), REVEAL.THICK); assert.equal(depthOf(COAT.STONE), REVEAL.THICK); assert.equal(depthOf(COAT.BRICK), REVEAL.THICK); assert.equal(depthOf(COAT.LOGS), REVEAL.LOGS); assert.equal(depthOf(COAT.SIDING), REVEAL.THIN); assert.equal(depthOf(COAT.BOARDS), REVEAL.THIN);
-  for (const v of [REVEAL.THICK, REVEAL.LOGS, REVEAL.THIN, REVEAL.FADE, REVEAL.FAR, REVEAL.EDGE, REVEAL.PEN]) assert.ok(REVEAL_GLSL.includes(v.toFixed(4)), String(v)); assert.ok(facadeMaterial().customProgramCacheKey().includes('dl-facade-18'));
+  for (const v of [REVEAL.THICK, REVEAL.LOGS, REVEAL.THIN, REVEAL.FADE, REVEAL.FAR, REVEAL.EDGE, REVEAL.PEN]) assert.ok(REVEAL_GLSL.includes(v.toFixed(4)), String(v)); assert.ok(facadeMaterial().customProgramCacheKey().includes('dl-facade-19'));
 });
 test('a wall with a gable over it has no eaves to shade it, the two beside it have', () => {
   const b = { id: 5, outer: [[0, 0], [14, 0], [14, 8], [0, 8]], h: 5.6, kind: 'house' }, M = mesh(); let id = 1; for (; id < 60; id++) { b.id = id; const m = mesh(); buildingMesh(b, 0, m, placeAt(46, 10)); if (b.roof === 'gable') { M.pos = m.pos; M.col = m.col; break; } }
