@@ -30,7 +30,6 @@ test('the print: two stripes across the small of the back, the same on both side
   assert.ok(Math.abs(Math.hypot(...PRINT.SPINE) - 1) < 0.002); const spine = bone('chest').sub(bone('pelvis')).normalize(); assert.ok(Math.abs(spine.y - PRINT.SPINE[0]) < 0.12 && Math.abs(spine.z - PRINT.SPINE[1]) < 0.12, 'along the rider\'s own back');
   for (const x of [0, 0.05, 0.1, 0.15]) { let runs = 0, was = false, first = null, last = 0; for (let s = -0.05; s < 0.5; s += 0.002) { const now = on(x, s); assert.equal(now, on(-x, s)); if (now && !was) runs++; if (now) { first ??= s; last = s; } was = now; } assert.equal(runs, 2, `${x}`); assert.ok(first > 0.02 && last < 0.21, `${first} to ${last}`); }
   assert.ok(back.some((v) => printed([v.p.x, v.p.y, v.p.z])), 'on the cloth');
-  assert.ok(verts(jersey).filter((v) => v.c[0] > 1.5).length >= 28, 'and a hoop round each sleeve');
 });
 
 test('the cut: a deeper yoke over the shoulders, clear of the stripes, the same on both sides; the lid of the pack keeps the pure colour', () => {
@@ -48,7 +47,7 @@ test('the cut: a deeper yoke over the shoulders, clear of the stripes, the same 
 test('the print shows on every jersey there is', () => {
   for (const j of GEAR.jersey) { const c = lum(lin(j.color)), k = ink(lin(j.color)), ratio = (Math.max(c, k) + 0.05) / (Math.min(c, k) + 0.05); assert.ok(ratio > 1.7, `${j.name}: contrast ${ratio.toFixed(1)}`); }
   const L = THREE.ShaderLib.standard, make = (print) => { const m = wearCloth(new THREE.MeshStandardMaterial(), newCloth(), print), sh = { uniforms: {}, vertexShader: L.vertexShader, fragmentShader: L.fragmentShader }; m.onBeforeCompile(sh); return [m.customProgramCacheKey(), sh.fragmentShader]; };
-  const [a, fa] = make(true), [b, fb] = make(false); assert.notEqual(a, b); assert.ok(fa.includes('abs(vCloth.x) < 0.2') && !fb.includes('abs(vCloth.x) < 0.2'), 'jersey only');
+  const [a, fa] = make(true), [b, fb] = make(false); assert.notEqual(a, b); assert.ok(fa.includes('dot(diffuse, vec3(0.3, 0.59, 0.11)) > '), 'one ink from the dye: by the shaded dot it flickered between black and white over the hem'); assert.ok(fa.includes('abs(vCloth.x) < 0.2') && !fb.includes('abs(vCloth.x) < 0.2'), 'jersey only');
   assert.ok(!fa.includes('#include <color_fragment>') && fa.includes(PRINT.PALE.toFixed(4)));
 });
 
@@ -69,4 +68,17 @@ test('the lamp on each wall comes to the kit you look at, and lights all of it',
     const d = new THREE.Vector3(...at).sub(new THREE.Vector3(...pos)).normalize(); for (const x of [box.min[0], box.max[0]]) for (const y of [box.min[1], box.max[1]]) for (const z of [box.min[2], box.max[2]]) assert.ok(new THREE.Vector3(x, y, z).sub(new THREE.Vector3(...pos)).normalize().dot(d) > Math.cos(0.8), `${st.id}: lit to its corners`);
   }
   assert.equal(seen.size, 4, 'one lamp a wall');
+});
+
+test('the helmet: paint and openings are cut from distances, the same left and right; the face is open, crown and chin are not, and behind every opening there is a dark lining', async () => {
+  const { headParts, wearShell } = await import('../src/body.js'), { shell, dark } = headParts(), P = shell.attributes.position, S = shell.attributes.shows; assert.equal(S.count, P.count);
+  const at = (x, y, z) => { let best = 9, k = 0; for (let i = 0; i < P.count; i++) { const d = Math.hypot(P.getX(i) - x, P.getY(i) - y, P.getZ(i) - z); if (d < best) { best = d; k = i; } } return [S.getX(k), S.getY(k)]; };
+  assert.ok(at(0, 0.01, -0.15)[1] > 0, 'the face'); assert.ok(at(0, 0.16, 0)[1] < 0, 'the crown'); assert.ok(at(0, -0.05, 0.16)[0] > 0, 'dark below at the back'); assert.ok(at(0.124, 0.03, 0)[0] < 0, 'white at the side');
+  for (let i = 0; i < P.count; i += 7) { const [p, o] = at(-P.getX(i), P.getY(i), P.getZ(i)); if (Math.abs(P.getX(i)) > 0.02) { assert.ok(Math.abs(p - S.getX(i)) < 0.06 && Math.abs(o - S.getY(i)) < 0.06, `${i}`); } }
+  const D = dark.attributes.position, near = (i) => { for (let k = 0; k < D.count; k++) if (Math.hypot(D.getX(k) - P.getX(i), D.getY(k) - P.getY(i), D.getZ(k) - P.getZ(i)) < 0.012) return true; return false; }; for (let i = 0; i < P.count; i++) if (S.getY(i) > 0) assert.ok(near(i));
+  const L = THREE.ShaderLib.standard, sh = { uniforms: {}, vertexShader: L.vertexShader, fragmentShader: L.fragmentShader }; wearShell(new THREE.MeshStandardMaterial()).onBeforeCompile(sh); assert.ok(sh.vertexShader.includes('vShows = shows') && sh.fragmentShader.includes('if (vShows.y > 0.0) discard'));
+});
+
+test('a sock goes on into its shoe: no gap over the heel, however the foot is turned', () => {
+  const V = verts(gear), ankle = bone('foot0'), low = V.filter((v) => v.c[1] > 0.58 && v.c[1] < 0.64 && v.p.distanceTo(ankle) < 0.09).map((v) => v.p.y), top = Math.max(...V.filter((v) => v.c[0] < 0.03 && v.p.distanceTo(ankle) < 0.1 && v.p.z > ankle.z).map((v) => v.p.y)); assert.ok(low.length > 6 && Math.min(...low) < top - 0.015, `${Math.min(...low)} under ${top}`);
 });

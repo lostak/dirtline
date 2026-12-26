@@ -39,6 +39,28 @@ test('the cloth is on the jersey and trousers only, in the shader, and moves a f
   const L = THREE.ShaderLib.standard, sh = { uniforms: {}, vertexShader: L.vertexShader, fragmentShader: L.fragmentShader }, c = newCloth(), m = wearCloth(new THREE.MeshStandardMaterial(), c); m.onBeforeCompile(sh);
   assert.equal(sh.uniforms.clothW, c, 'by reference');
   assert.ok(sh.vertexShader.includes('transformed += normal * (clothRipple(position)') && sh.vertexShader.indexOf('transformed += normal') < sh.vertexShader.indexOf('#include <skinning_vertex>'), 'before the bones, so it stays on the body');
-  assert.ok(sh.fragmentShader.includes('clFold = 1.0 - max(c1, c2)') && sh.fragmentShader.includes('outgoingLight *= 0.53'));
-  assert.ok(CLOTH.FLAP <= 0.008 && CLOTH.FOLD <= 0.02);
+  assert.ok(sh.fragmentShader.includes('clFolds(vDrape.xyz)') && sh.fragmentShader.includes('outgoingLight *= 0.32'));
+  assert.ok(CLOTH.FLAP <= 0.008 && CLOTH.FLAP * 2 < 0.02);
+});
+
+test('where on the cloth a spot is: every corner of jersey and trousers has it, creases close up inside a bent elbow, loose at the joints and the small of the back, taut over the shoulder blades', async () => {
+  const { fan } = await import('../src/body.js'), { TRIM } = await import('../src/cloth.js'), [J, P] = buildRider().userData.skin.meshes.map((m) => m.geometry);
+  for (const g of [J, P]) { const D = g.attributes.drape, S = g.attributes.seam; assert.equal(D.count, g.attributes.position.count); assert.equal(S.count, D.count);
+    for (let i = 0; i < D.count; i++) { assert.ok(D.getW(i) >= 0 && D.getW(i) <= 1); if (S.getY(i) >= 0) assert.ok(Math.abs(Math.hypot(S.getZ(i), S.getW(i)) - 1) < 1e-5); } }
+  // along a limb the creases never run backwards, and inside the bend there are more of them than outside
+  const R = 0.055, slope = (z) => (fan(0.01, z, R) - fan(-0.01, z, R)) / 0.02; for (const z of [-R, 0, R]) for (let d = -0.3; d < 0.3; d += 0.004) assert.ok(fan(d + 0.004, z, R) > fan(d, z, R), `${d} ${z}`);
+  assert.ok(slope(-R) > 3 * slope(R)); for (const d of [-0.28, 0.28]) assert.ok(Math.abs(fan(d, 0.02, R) - d) < 0.001);
+  const of = (g, f) => { const a = []; for (let i = 0; i < g.attributes.seam.count; i++) { const [s, k, y] = [0, 1, 2].map((c) => g.attributes.seam.array[i * 4 + c]); if (f(s, k, y)) a.push(g.attributes.drape.array[i * 4 + 3]); } assert.ok(a.length > 4); return a.reduce((p, v) => p + v, 0) / a.length; };
+  assert.ok(of(J, (s, k) => k === 1 && Math.abs(s - 0.31) < 0.03) > of(J, (s, k) => k === 1 && Math.abs(s - 0.17) < 0.03) + 0.3, 'the elbow'); assert.ok(of(J, (s, k, y) => k === 0 && y > 0.7 && Math.abs(s - 0.2) < 0.06) > of(J, (s, k, y) => k === 0 && y > 0.7 && Math.abs(s - 0.8) < 0.06) + 0.5, 'the back');
+  // the hoop is on the sleeve, over the elbow, and the shorts' hem is at their end
+  const most = (g) => Math.max(...Array.from({ length: g.attributes.seam.count }, (_, i) => (g.attributes.seam.getY(i) === 1 ? g.attributes.seam.getX(i) : 0))); assert.ok(TRIM.HOOP[1] < 0.31 && TRIM.HOOP[1] > TRIM.HOOP[0] && TRIM.ARM < most(J) && TRIM.HEM < most(P) && most(P) - TRIM.HEM < 0.03);
+});
+
+test('folds: the noise is whole at the edges of its cells (a corner is numbered in whole numbers), and its slope is the one worked out', () => {
+  const L = THREE.ShaderLib.standard, sh = { uniforms: {}, vertexShader: L.vertexShader, fragmentShader: L.fragmentShader }; wearCloth(new THREE.MeshStandardMaterial(), newCloth(), true).onBeforeCompile(sh); const src = sh.fragmentShader;
+  const [a, b, c] = /dot\(i, vec3\(([\d.]+), ([\d.]+), ([\d.]+)\)\)/.exec(src).slice(1).map(Number), A = /a = clH\(n \+ vec4\(([^)]*)\)/.exec(src)[1].split(',').map(Number), B = /b = clH\(n \+ vec4\(([^)]*)\)/.exec(src)[1].split(',').map(Number);
+  assert.deepEqual(A, [0, a, b, a + b]); assert.deepEqual(B, [c, a + c, b + c, a + b + c]); for (const v of [a, b, c]) assert.equal(v, Math.round(v));
+  // the same sums here: slope against a small step
+  const h = (n) => { const v = Math.sin(n) * 43758.5453; return v - Math.floor(v); }, mix = (p, q, t) => p + (q - p) * t, noise = (p) => { const i = p.map(Math.floor), q = p.map((v, k) => v - i[k]), u = q.map((v) => v * v * (3 - 2 * v)), d = q.map((v) => 6 * v * (1 - v)), n = i[0] * a + i[1] * b + i[2] * c, x = A.map((v) => h(n + v)), y = B.map((v) => h(n + v)), m = x.map((v, k) => mix(v, y[k], u[2])), D = x.map((v, k) => y[k] - v), e = [mix(m[0], m[1], u[0]), mix(m[2], m[3], u[0])], g = [mix(D[0], D[1], u[0]), mix(D[2], D[3], u[0])]; return [mix(e[0], e[1], u[1]), mix(m[1] - m[0], m[3] - m[2], u[1]) * d[0], (e[1] - e[0]) * d[1], mix(g[0], g[1], u[1]) * d[2]]; };
+  for (let t = 0; t < 60; t++) { const p = [t * 0.37 - 9, t * 0.83 + 4, t * 0.59 - 20], n = noise(p); for (let k = 0; k < 3; k++) { const q = p.slice(), r = p.slice(); q[k] += 1e-4; r[k] -= 1e-4; assert.ok(Math.abs((noise(q)[0] - noise(r)[0]) / 2e-4 - n[k + 1]) < 0.02); } }
 });
