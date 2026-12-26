@@ -69,13 +69,16 @@ async function together() {
   await B.page.waitForFunction(() => window.__shown(document.getElementById('groupBanner')), null, { timeout: 20000 }); assert.match(await B.page.textContent('#gbText'), /enduro/); await B.page.click('#gbJoin');
   for (let i = 0; i < 2; i++) {
     for (const p of both) await atGate(p); const st = await Promise.all(both.map((p) => p.evaluate(() => { const d = window.__dirtline; return { i: d.stages.e.i, trail: d.ride.run.route.name, at: d.together.crew.group.at, who: d.field.list.map((r) => [r.who.name, r.who.time]) }; })));
-    assert.equal(st[0].i, i); assert.deepEqual(st[1], st[0], 'both at the same gate against the same riders');
+    assert.equal(st[0].i, i); assert.deepEqual(st[1], st[0], 'both at the same gate against the same riders'); for (const p of both) await p.evaluate((n) => { window.__dirtline.renderEvery = n; }, settings.renderEvery);
     for (const p of both) await p.evaluate((at) => { Date.now = () => at + 200; }, st[0].at);
     const [ta, tb] = await Promise.all([down(A.page), down(B.page, 1.5)]); assert.ok(ta.state === 'done' && tb.state === 'done');
     for (const p of both) await p.waitForFunction((i) => { const s = window.__dirtline.stages, me = s.e.riders; return s.done === i && [...me.values()].filter((r) => !r.bot && r.times[i]).length === 2; }, i, { timeout: 20000 });
     const T = await Promise.all(both.map((p) => p.evaluate(() => window.__dirtline.stages.table().map((r) => [r.id, r.total, r.place])))); assert.deepEqual(T[0], T[1]); assert.ok(T[0].length >= 5);
     assert.equal(await B.page.evaluate(() => document.getElementById('resNext').disabled), true, 'only the caller goes on');
     // everybody is down: the next stage comes by itself a little later
+    // (nothing is drawn meanwhile: one picture of 0.6 s on a busy machine is 2.4 s at that speed, and a call that has lain about for longer than
+    // CLOCK_TRUST looks like one from a phone whose clock is wrong)
+    if (!i) for (const p of both) await p.evaluate(() => { window.__dirtline.renderEvery = 1e9; });
     // (time goes four times as fast, by one clock for both, the one riding is timed by too)
     if (!i) { const from = await A.page.evaluate(() => [Date.now(), performance.timeOrigin + performance.now()]); for (const p of both) await p.evaluate(([t, t0]) => { const at = () => (performance.timeOrigin + performance.now() - t0) * 4, c0 = t0 - performance.timeOrigin; Date.now = () => t + at(); window.__dirtline.together.crew.clock = () => c0 + at(); }, from);
       for (const p of both) await p.evaluate(() => { for (const q of window.__dirtline.together.crew.peers.values()) q.interp?.trips.splice(0); }); }   // (what each heard while only the other's clock ran fast says nothing of the way between them: on a busy machine that was 7 s)

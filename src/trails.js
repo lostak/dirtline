@@ -58,7 +58,7 @@ export function parseArea(elements, frame) {
     if (el.type !== 'relation' || !el.tags || el.tags.route !== 'mtb') continue;
     for (const m of el.members || []) if (m.type === 'way') routeOf.set(m.ref, el.tags);
   }
-  const trails = [], lifts = [], seen = new Set();
+  const trails = [], lifts = [], spans = [], seen = new Set();   // spans: bridges told of apart from the way they are on (src/osmtiles.js)
   const addWay = (id, tags, geom, route) => {
     if (!geom || geom.length < 2 || seen.has(id)) return;
     seen.add(id);
@@ -85,13 +85,14 @@ export function parseArea(elements, frame) {
     });
   };
   for (const el of elements) {
-    if (el.type === 'way') addWay(el.id, el.tags || {}, el.geometry, routeOf.get(el.id));
+    if (el.type === 'span' && el.geometry && el.geometry.length > 1) { const pts = el.geometry.map((g) => frame.toLocal(g.lat, g.lon)); spans.push({ id: `span/${el.id}`, kind: el.tags.highway === 'track' ? 'track' : 'path', tags: el.tags, pts, len: polyLen(pts), width: el.tags.highway === 'track' ? 3 : 1.3 }); }
+    else if (el.type === 'way') addWay(el.id, el.tags || {}, el.geometry, routeOf.get(el.id));
     else if (el.type === 'relation' && el.tags && el.tags.route === 'mtb') {
       for (const m of el.members || []) if (m.type === 'way' && m.geometry) addWay(m.ref, { highway: 'path' }, m.geometry, el.tags);
     }
   }
   for (const t of bendAll(trails)) t.len = polyLen(t.pts);
-  return { trails, lifts };
+  return { trails, lifts, spans };
 }
 
 function liftLabel(t) { return ({ chair_lift: 'Chairlift', gondola: 'Gondola', cable_car: 'Cable car', mixed_lift: 'Chair/gondola', funicular: 'Funicular', drag_lift: 'Drag lift', t_bar: 'T-bar', j_bar: 'J-bar', platter: 'Platter', rope_tow: 'Rope tow', magic_carpet: 'Magic carpet' })[t] || 'Lift'; }

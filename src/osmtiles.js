@@ -70,7 +70,7 @@ const clean = (o) => { for (const k of Object.keys(o)) if (o[k] == null || o[k] 
 // tiles: [{ z, x, y, layers }] where layers = decodeTile(...) output.
 export function elementsFromTiles(tiles, lat0, lon0) {
   const frame = makeFrame(lat0, lon0);
-  const ways = [], names = [];
+  const ways = [], names = [], spans = [];
   for (const { z, x, y, layers } of tiles) {
     const toGeo = (ext) => (p) => ({ lat: pxToLat((y + p[1] / ext) * 256, z), lon: pxToLon((x + p[0] / ext) * 256, z) });
     const tr = layers.transportation;
@@ -80,7 +80,7 @@ export function elementsFromTiles(tiles, lat0, lon0) {
         if (f.type !== 2) continue;
         const tags = omtTags(f.tags);
         if (!tags) continue;
-        for (const line of f.geom) for (const piece of clipLine(line, tr.extent)) ways.push({ tags, geometry: piece.map(g) });
+        for (const line of f.geom) for (const piece of clipLine(line, tr.extent)) { ways.push({ tags, geometry: piece.map(g) }); if (f.tags.brunnel === 'bridge' && !tags.aerialway) spans.push({ tags: { highway: tags.highway, bridge: 'yes' }, geometry: piece.map(g) }); }
       }
     }
     const tn = layers.transportation_name;
@@ -96,11 +96,12 @@ export function elementsFromTiles(tiles, lat0, lon0) {
   const joined = joinPieces(ways, frame);
   return {
     source: 'openfreemap',
-    elements: joined.map((w) => {
+    // (a way keeps its one piece over its bridges, or a trail would be three trails; where those are is told beside it)
+    elements: [...joined.map((w) => {
       const a = w.geometry[0], b = w.geometry[w.geometry.length - 1];
       const id = 9e12 + hashStr(`${a.lat.toFixed(6)},${a.lon.toFixed(6)}|${b.lat.toFixed(6)},${b.lon.toFixed(6)}|${w.tags.name || ''}`);
       return { type: 'way', id, tags: w.tags, geometry: w.geometry.map((q) => ({ lat: +q.lat.toFixed(6), lon: +q.lon.toFixed(6) })) };
-    }),
+    }), ...joinPieces(spans, frame).map((w, i) => ({ type: 'span', id: i + 1, tags: w.tags, geometry: w.geometry.map((q) => ({ lat: +q.lat.toFixed(6), lon: +q.lon.toFixed(6) })) }))],
   };
 }
 

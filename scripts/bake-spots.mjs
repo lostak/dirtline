@@ -9,7 +9,7 @@ import { dropsOf } from './spot-drops.mjs';
 import { readFileSync } from 'node:fs';
 
 const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
-const KEEP = /^(name|name:en|ref|highway|bicycle|mtb|mtb:.*|piste:.*|aerialway|route|oneway|tracktype|access)$/;
+const KEEP = /^(name|name:en|ref|highway|bicycle|mtb|mtb:.*|piste:.*|aerialway|route|oneway|tracktype|access|bridge|surface)$/;
 
 // Smaller files: only the tags the game reads, coordinates to ~10 cm.
 export function slim(json) {

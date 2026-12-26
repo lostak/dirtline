@@ -285,9 +285,10 @@ function groundStep(world, b, inp, dt, ev) {
   }
 
   // --- move, then follow the ground or leave it ---
+  const x0 = b.p.x, z0 = b.p.z;
   b.p.x += b.v.x * dt; b.p.z += b.v.z * dt;
   b.p.y += b.v.y * dt;
-  const h = world.height(b.p.x, b.p.z);
+  const h = beside(world, b, x0, z0, world.height(b.p.x, b.p.z), ev); if (b.crashed) return;
   const n2 = world.normal(b.p.x, b.p.z);
   const vn = dot(b.v, n2);
   // the ground falls away faster than gravity can pull us onto it: airborne
@@ -295,6 +296,7 @@ function groundStep(world, b, inp, dt, ev) {
     takeoff(b, ev, false, inp);
     return;
   }
+  if (b.p.y > h + LEDGE.DOWN) { takeoff(b, ev, false, inp); b.air.drop = true; return; }   // off the side of a deck: down you go, however slow
   if (n2.y < 0.42 && spd > 4) { crash(b, ev, 'Too steep', 0.1); return; }
   b.p.y = h;
   const sp = Math.hypot(b.v.x, b.v.y, b.v.z);
@@ -324,6 +326,23 @@ function groundStep(world, b, inp, dt, ev) {
   b.wheel += (u * dt) / WHEEL_R;
 }
 
+// A deck of planks (src/bridges.js) has edges: UP: m its boards must stand over your tyres for its side to be a wall; HARD: m/s into it
+// that throws you off, slower ones only turn you along it; DOWN: m the ground must lie below you to have ridden off one; TURN: how much of a spin your steering gives on that way
+// down (you were steering, or you would still be up there: it put you down sideways)
+export const LEDGE = { UP: 0.3, DOWN: 0.3, HARD: 5.5, E: 0.3, TURN: 0.15 };
+// how high the ground is where the bike has got to, from (x0, z0): back beside a deck it ran into from below
+function beside(world, b, x0, z0, h, ev) {
+  if (!(h > b.p.y + LEDGE.UP) || !world.deck || !world.deck(b.p.x, b.p.z)) return h;
+  // square to its side: from the open towards the boards
+  const E = LEDGE.E, up = (x, z) => (world.deck(x, z) ? 1 : 0); let nx = 0, nz = 0; for (let k = 0; k < 8; k++) { const c = Math.cos(k * Math.PI / 4), s = Math.sin(k * Math.PI / 4), v = up(x0 + c * E, z0 + s * E); nx += c * v; nz += s * v; }
+  let l = Math.hypot(nx, nz); if (l < 0.1) { nx = b.p.x - x0; nz = b.p.z - z0; l = Math.hypot(nx, nz) || 1; } nx /= l; nz /= l;
+  const into = b.v.x * nx + b.v.z * nz; if (into > LEDGE.HARD) { b.p.x = x0; b.p.z = z0; b.p.y = world.height(x0, z0); crash(b, ev, 'Hit the woodwork', 0.3); return b.p.y; }
+  if (into > 0) { b.v.x -= nx * into; b.v.z -= nz * into; }
+  b.p.x += x0 - b.p.x + b.v.x * 0.004 - nx * 0.01; b.p.z += z0 - b.p.z + b.v.z * 0.004 - nz * 0.01;
+  if (world.deck(b.p.x, b.p.z)) { b.p.x = x0 - nx * 0.02; b.p.z = z0 - nz * 0.02; }
+  return world.height(b.p.x, b.p.z);
+}
+
 // Scrub: steering hard as you leave a lip lays the bike over and keeps it low: 30% less pop, more speed down
 // the trail. The first SCRUB_T seconds of that steer lay the bike down instead of spinning it.
 export const SCRUB_T = 0.35;
@@ -351,7 +370,7 @@ function airStep(world, b, inp, dt, ev) {
   const T = airStyle(A, b.sty, inp, dt, () => airLeft(world, b.p, b.v)), tip = T.lean, way = Math.atan2(-b.v.x, -b.v.z), steer = T.steer ?? (TUNING.autoLevel > 0 && Math.hypot(b.v.x, b.v.z) > 1.5 ? clamp(wrap(b.yaw - way) * 1.5, -1, 1) : 0);
   // the body winds a spin up and down (≈ 0.12 s) rather than snapping to full rate
   const scrubbing = A.scrub && A.t < SCRUB_T && Math.sign(inp.steer) === A.scrub;
-  A.spinV = (A.spinV || 0) + ((scrubbing ? 0 : steer * 4.6 * K.spin) - (A.spinV || 0)) * Math.min(1, dt * 8);
+  A.spinV = (A.spinV || 0) + ((scrubbing ? 0 : steer * 4.6 * K.spin * (A.drop ? LEDGE.TURN : 1)) - (A.spinV || 0)) * Math.min(1, dt * 8);
   const spinRate = A.spinV;
   b.yaw = wrap(b.yaw - spinRate * dt);
   A.spin += spinRate * dt;
@@ -371,7 +390,8 @@ function airStep(world, b, inp, dt, ev) {
   { const LW = 13; b.leanV = (b.leanV || 0) + (LW * LW * (A.whip * (A.side || 1) + lay - b.lean) - 2 * LW * (b.leanV || 0)) * dt; b.lean += b.leanV * dt; }
   b.wheel += (hs * dt) / WHEEL_R;
 
-  const h = world.height(b.p.x, b.p.z);
+  let h = world.height(b.p.x, b.p.z);
+  if (h > b.p.y + LEDGE.UP) { h = beside(world, b, b.p.x - b.v.x * dt, b.p.z - b.v.z * dt, h, ev); if (b.crashed) return; }
   if (b.p.y > h) return;
   land(world, b, h, ev);
 }
