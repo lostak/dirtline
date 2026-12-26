@@ -59,9 +59,9 @@ export const PAINT_FRAG_PARS = '\nvarying vec3 vCarP, vCarE; varying vec4 vCabA;
 export const PAINT_COLOUR = `
 float carDust = 0.0; int carIs = int(vPart + 0.5);
 if (carIs > 0) {
-  float n = sin(vCarP.z * 5.3 + 1.7 * sin(vCarP.y * 6.1 + vCarP.x * 3.0)) * 0.5 + 0.5, m = sin(vCarP.z * 23.0 + 2.0 * sin(vCarP.y * 31.0)) * 0.5 + 0.5;
+  float n = sin(vCarP.z * 2.9 + 1.1 * sin(vCarP.y * 4.1 + vCarP.x * 3.0)) * 0.5 + 0.5, m = sin(vCarP.z * 9.7 + vCarP.y * 6.3) * sin(vCarP.z * 5.9 - vCarP.y * 13.1 + 1.0) * 0.5 + 0.5;
   carDust = vCake * (1.0 - smoothstep(0.25, 1.05 + 0.25 * n, vCarP.y)) * (0.7 + 0.3 * m) * (carIs == 1 ? 1.0 : 0.3);
-  if (carIs == 3) { float q = abs(fract(abs(vCarP.x) * 5.6 + abs(vCarP.z) * 3.4) - 0.5); diffuseColor.rgb *= 0.12 + 0.3 * smoothstep(0.46, 0.4, q) + 0.75 * smoothstep(0.3, 0.12, q); }
+  if (carIs == 3) diffuseColor.rgb *= diffuseColor.b > 0.93 ? 1.0 : 0.06 + 0.12 * smoothstep(0.42, 0.5, abs(fract(vCarP.y * 14.0) - 0.5));   // (a dark hollow behind clear plastic, ribbed; the lenses in it are white)
   if (carIs == 4) diffuseColor.rgb *= 0.55 + 0.75 * smoothstep(0.32, 0.2, abs(fract(vCarP.y * 19.0) - 0.5));
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${PAINT.DUST.join(', ')}), carDust);
 }`;
@@ -92,7 +92,7 @@ vec3 carInside(vec3 away) {
 export const PAINT_LIGHT = `
 #ifdef USE_FOG
 if (carIs > 0) {
-  vec3 toEye = normalize(vViewPosition), rv = normalize((vec4(reflect(-toEye, normal), 0.0) * viewMatrix).xyz); float f1 = 1.0 - clamp(dot(normal, toEye), 0.0, 1.0), f2 = f1 * f1, fr = (carIs == 1 ? 0.045 + 0.75 * f2 * f2 * f1 : (carIs == 2 ? 0.07 : 0.2) + 0.7 * f2 * f2) * (1.0 - 0.85 * carDust);
+  vec3 toEye = normalize(vViewPosition), rv = normalize((vec4(reflect(-toEye, normal), 0.0) * viewMatrix).xyz); float f1 = 1.0 - clamp(dot(normal, toEye), 0.0, 1.0), f2 = f1 * f1, fr = (carIs == 1 ? 0.045 + 0.75 * f2 * f2 * f1 : (carIs == 2 ? 0.07 : 0.1) + 0.7 * f2 * f2) * (1.0 - 0.85 * carDust);
   vec3 shown = carRound(rv); if (carIs == 2) outgoingLight = mix(carInside((vec4(-toEye, 0.0) * viewMatrix).xyz), outgoingLight, 0.12 + 0.6 * carDust);
   if (carIs == 4) outgoingLight += vBrake * diffuseColor.rgb * vec3(6.0, 1.5, 1.5);
   // (the sun itself, where it reaches: a spark that the bloom makes shine)

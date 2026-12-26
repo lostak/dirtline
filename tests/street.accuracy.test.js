@@ -4,7 +4,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
 import { BODY, carBody } from '../src/carbody.js';
-import { CARS, KINDS, carShape, carBlock, bikesShape, softGeometry } from '../src/cars.js';
+import { CARS, KINDS, carShape, carBlock, bikesShape, softGeometry, bikeWheel } from '../src/cars.js';
+import { Shape } from '../src/lifts.js';
 import { PAINT_VERT_PARS, WHEEL_NORMAL, PAINT_VERT, PAINT_FRAG_PARS, PAINT_FUNCS, PAINT_COLOUR, PAINT_LIGHT } from '../src/carpaint.js';
 import { STREET, planStreet, Street, carMaterial, lampShape } from '../src/street.js';
 import { ROAD, layRoads, RoadIndex, roadMesh, roadGeo, roadMaterial } from '../src/roads.js';
@@ -33,7 +34,8 @@ test('the car you stand beside: the same car, all of it; its arches clear of the
     // no paint inside a wheel's own circle, and every painted side looks away from the middle
     let out = 0, all = 0; const seen = {}; for (let i = 0; i < skin; i += 3) { const p = S.pos.slice(i * 3, i * 3 + 9), m = [0, 1, 2].map((j) => (p[j] + p[j + 3] + p[j + 6]) / 3), col = S.col[i]; if (col === '#0c0d0e') continue; seen[col] = [Math.min(seen[col]?.[0] ?? 9, m[1]), Math.max(seen[col]?.[1] ?? -9, m[1])];
       if (Math.abs(m[0]) > C.W / 2 - 0.2 && m[1] > 0.06) for (const z of C.axles) assert.ok(Math.hypot(m[1] - C.wheel, m[2] - z) > C.wheel, `${k}: body in the wheel at ${m}`);
-      const u = [p[3] - p[0], p[4] - p[1], p[5] - p[2]], v = [p[6] - p[0], p[7] - p[1], p[8] - p[2]], q = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; if (Math.hypot(...q) < 1e-6) continue; all++; if (q[0] * m[0] + q[1] * (m[1] - 0.7) + q[2] * m[2] * 0.4 > 0) out++; }
+      const u = [p[3] - p[0], p[4] - p[1], p[5] - p[2]], v = [p[6] - p[0], p[7] - p[1], p[8] - p[2]], q = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; if (Math.hypot(...q) < 1e-6 || Math.abs(m[0]) > C.W / 2 + 0.03) continue;   // (its mirrors are bodies of their own)
+      all++; if (q[0] * m[0] + q[1] * (m[1] - 0.7) + q[2] * m[2] * 0.4 > 0) out++; }
     assert.ok(out / all > 0.96, `${k}: ${out} of ${all} look out`); assert.ok(seen['#1c242b'][0] > 0.8, 'glass over the doors'); assert.ok(seen['#dfe3e2'][0] > 0.45 && seen['#dfe3e2'][1] < 1.2 && seen['#8f1512'][1] < 1.4, 'lamps at their height');
     // mirrored: what is on one side is on the other
     let x = 0; for (let i = 0; i < skin * 3; i += 3) x += S.pos[i]; assert.ok(Math.abs(x) / skin < 1e-3, `${x}`);
@@ -106,4 +108,31 @@ test('a car throws the shadow of a plainer one: only that goes through the shado
     const box = (a, b) => { const B = new THREE.Box3(), v = new THREE.Vector3(); for (let i = a; i < b; i++) B.expandByPoint(v.fromBufferAttribute(P, i)); return B; }, A = box(0, n), S = box(n, n + m);
     assert.ok(Math.abs(A.max.y - S.max.y) < 0.26 && Math.abs(A.min.y - S.min.y) < 0.08 && Math.abs(A.max.z - S.max.z) < 0.12 && Math.abs(A.min.z - S.min.z) < 0.12 && Math.abs(A.max.x - S.max.x) < 0.2, `${k}: ${JSON.stringify([A, S])}`);
   }
+});
+
+test('a bike\'s wheel on a rack: a ring without a gap, every side of it looking out, in the plane it is meant to stand in', () => {
+  { const n = (f) => bikesShape('wagon', f).S.pos.length, far = new Shape(); bikeWheel(far, 0, 1, 0, 0, false); assert.ok(n(false) * 2.5 < n(true)); const y = far.pos.filter((_, i) => i % 3 === 1); assert.ok(Math.abs(Math.max(...y) - 1.377) < 0.02 && Math.abs(Math.min(...y) - 0.623) < 0.02, 'the far wheel is as big'); }
+  for (const along of [0, 2]) {
+    const S = new Shape(); bikeWheel(S, 1, 2, 3, along); const n = 20 * 5 * 2, edges = new Map(), key = (p) => p.map((v) => Math.round(v * 1e4)).join(); let out = 0;
+    for (let i = 0, t = 0; t < n; i += 9) { if (S.col[i / 3] !== '#17181a') continue; t++; const p = [0, 3, 6].map((k) => S.pos.slice(i + k, i + k + 3)); for (let k = 0; k < 3; k++) { const e = [key(p[k]), key(p[(k + 1) % 3])].join('|'); edges.set(e, (edges.get(e) || 0) + 1); }
+      const u = p[1].map((v, k) => v - p[0][k]), w = p[2].map((v, k) => v - p[0][k]), q = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], m = [0, 1, 2].map((k) => (p[0][k] + p[1][k] + p[2][k]) / 3 - [1, 2, 3][k]), h = Math.hypot(m[along], m[1]), c = [0, 0, 0]; c[along] = m[along] * 0.35 / h; c[1] = m[1] * 0.35 / h; if (q.reduce((a, v, k) => a + v * (m[k] - c[k]), 0) > 0) out++; }
+    for (const [e, k] of edges) assert.equal(k, 1, e); for (const e of edges.keys()) assert.ok(edges.has(e.split('|').reverse().join('|')), 'closed'); assert.equal(out, n);
+    const flat = along ? 0 : 2, mid = along ? 1 : 3, ax = [(flat + 1) % 3, (flat + 2) % 3]; let rim = 0; for (let i = 0; i < 20 * 14 * 9 * 2 && i < S.pos.length; i += 9) { if (S.col[i / 3] !== '#a9aeb2' || rim >= 80) continue; rim++; const p = S.pos.slice(i, i + 9), k = (p[3 + ax[0]] - p[ax[0]]) * (p[6 + ax[1]] - p[ax[1]]) - (p[3 + ax[1]] - p[ax[1]]) * (p[6 + ax[0]] - p[ax[0]]); assert.ok(k * (p[flat] - mid) > 0, 'the rim is seen from outside'); } assert.equal(rim, 80); for (let i = flat; i < S.pos.length; i += 3) assert.ok(Math.abs(S.pos[i] - mid) < 0.06);
+  }
+});
+
+test('a car\'s face close up: lamps and lenses at the front, tail lamps behind, both the same left and right, plates in the middle, the grille set back', async () => {
+  const { carBody } = await import('../src/carbody.js'), { PAINT_COLOUR } = await import('../src/carpaint.js'), WHITE = '#ffffff', LAMP = '#dfe3e2', TAIL = '#8f1512', PLATE = '#d9d8d0';
+  for (const k of KINDS) {
+    const { S } = carBody(k), at = CARS[k].at, T = at[0][0], N = at[at.length - 1][0], of = (c) => { const a = []; for (let i = 0; i < S.col.length; i++) if (S.col[i] === c) a.push(S.pos.slice(i * 3, i * 3 + 3)); return a; };
+    const lens = of(WHITE), lamp = of(LAMP), tail = of(TAIL), plate = of(PLATE), y = (a) => a.map((p) => p[1]), lo = (a) => Math.min(...a), hi = (a) => Math.max(...a);
+    for (const [name, a] of [['lens', lens], ['lamp', lamp], ['tail', tail], ['plate', plate]]) { assert.ok(a.length, `${k}: no ${name}`); const id = ([x, h, z], m) => [x * m, h, z].map((v) => Math.round(v * 1e3) + 0).join(), all = new Set(a.map((p) => id(p, 1))); assert.ok(a.every((p) => all.has(id(p, -1))), `${k}: ${name} left and right`); }
+    assert.ok(lens.every((p) => p[2] > N - 0.45) && lamp.every((p) => p[2] > N - 0.5), `${k}: lamps in front`); assert.ok(tail.every((p) => p[2] < T + 0.35), `${k}: tail lamps behind`);
+    assert.ok(lo(y(lens)) > lo(y(lamp)) - 0.02 && hi(y(lens)) < hi(y(lamp)) + 0.02, `${k}: the lenses are in the lamps`); assert.ok(lo(y(lamp)) > 0.45 && hi(y(lamp)) < 1.25, `${k}: lamps ${lo(y(lamp))} to ${hi(y(lamp))} m up`);
+    assert.ok(plate.some((p) => p[2] > N - 0.1) && plate.some((p) => p[2] < T + 0.1) && plate.every((p) => Math.abs(p[0]) < 0.27 && p[1] > 0.25 && p[1] < 1.3), `${k}: a plate at each end`);
+    // a slatted grille stands back from the nose; the body never does
+    let front = -9; const dark = []; for (let i = 0; i < S.col.length; i++) { const [x, , z] = S.pos.slice(i * 3, i * 3 + 3); if (Math.abs(x) > 0.02 || z < N - 0.2) continue; if (S.col[i] === '#141517') dark.push(z); else if (!/d9d8d0|0c0d0e|3c4043/.test(S.col[i])) front = Math.max(front, z); } assert.ok(dark.length && hi(dark) < front - 0.02, `${k}: grille ${hi(dark)}, nose ${front}`);
+  }
+  // the shader tells a lens from the hollow it is in by its blue
+  const cut = Number(/diffuseColor\.b > ([\d.]+) \?/.exec(PAINT_COLOUR)[1]), blue = (c) => new THREE.Color(c).b; assert.ok(blue(WHITE) > cut && blue(LAMP) < cut - 0.05, `${blue(LAMP)} | ${cut}`);
 });
