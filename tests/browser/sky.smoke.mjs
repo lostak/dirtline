@@ -31,11 +31,12 @@ window.look = (d, light) => {
 // the same sky and a lit, hazy wall under it, as Medium draws them (through the pass after the scene) and as Low does (straight to the screen): [r, g, b] in a grid of places
 const wall = new THREE.Mesh(new THREE.PlaneGeometry(4000, 400), new THREE.MeshLambertMaterial({ color: '#8a7a5c' })), post = new Post(S.renderer); wall.position.set(0, -100, -2500);
 window.twice = (name) => {
-  S.setLight(name); S.setEye(1.2); S.scene.add(wall); S.camera.position.set(0, 0, 0); S.camera.fov = 40; S.camera.updateProjectionMatrix(); S.follow({ x: 0, y: 0, z: 0 }); S.sky.material.uniforms.time.value = 0; S.camera.lookAt(0, 0.1, -1); S.camera.updateMatrixWorld();
+  S.setLight(name); S.setEye(1.2); S.scene.add(wall); S.camera.position.set(0, 0, 0); S.camera.fov = 40; S.camera.updateProjectionMatrix(); S.follow({ x: 0, y: 0, z: 0 }); S.sky.material.uniforms.time.value = 0; S.camera.lookAt(0, 0.1, -1); const points = S.scene.children.filter((o) => o.isPoints && o.visible); for (const o of points) o.visible = false;   // (a star on one of the places is a dot with a halo or without one: no matter of the sky's colour)
+  S.camera.updateMatrixWorld();
   const gl = S.renderer.getContext(), out = [];
   for (const on of [true, false]) { S.sky.material.uniforms.post.value = on ? 1 : 0; setHazePost(on, S.renderer.toneMappingExposure, S.eye); post.mat.uniforms.sun.value.set(0, 0, 0); if (on) post.render(S.scene, S.camera, S.sunDir); else { S.renderer.setRenderTarget(null); S.renderer.render(S.scene, S.camera); }
     const px = new Uint8Array(N * N * 4), at = []; gl.readPixels(0, 0, N, N, gl.RGBA, gl.UNSIGNED_BYTE, px); for (let y = 20; y < N - 20; y += 12) for (let x = 56; x < N - 50; x += 12) at.push([...px.slice((y * N + x) * 4, (y * N + x) * 4 + 3), y / N]); out.push(at); }
-  S.scene.remove(wall); S.camera.fov = 8; S.camera.updateProjectionMatrix(); S.setEye(1); return out;
+  for (const o of points) o.visible = true; S.scene.remove(wall); S.camera.fov = 8; S.camera.updateProjectionMatrix(); S.setEye(1); return out;
 };
 window.star = (ra, dec, lat, lon, t) => { S.turnStars(lat, lon, t); return turned(skyTurn(lat, lon, t), equatorial(ra, dec)); };
 window.ready = true;

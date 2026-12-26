@@ -8,6 +8,7 @@ import { BOARD, Boards, LOOKS, awningOf, balconyOver, boardMaterial, boardShape,
 import { buildingMesh, mesh, piece } from '../src/buildings.js';
 import { dress } from '../src/house-dress.js';
 import { BAY } from '../src/facade-paint.js';
+import { WARE } from '../src/ware-paint.js';
 import { PLACES, placeAt } from '../src/house-style.js';
 import { TERRACE, Bases, planTerraces } from '../src/base.js';
 import { ringArea } from '../src/water.js';
@@ -66,7 +67,7 @@ test('every board: flat to its wall and off it, above your head, clear of the ba
 });
 
 test('shops have shop windows, cafés theirs, hotels neither; the balconies start where the board ends', () => {
-  for (const [kind, bay] of [['food', BAY.CAFE], ['shop', BAY.SHOP], ['bike', BAY.SHOP], ['inn', null]]) { const b = box(33, 0, 0, 16, 18), M = mesh(); placeTrades([trade(kind, 'Haus', 8, 17)], finder([b]), south); buildingMesh(b, 100, M, ALPS); const shop = new Set(); for (let o = 0; o < M.sty.length; o += 4) if (M.sty[o + 3] === BAY.SHOP || M.sty[o + 3] === BAY.CAFE) { shop.add(M.sty[o + 3]); assert.ok(Math.abs(M.pos[o / 4 * 3 + 2] - 18) < 1e-9, 'on that wall alone'); } assert.deepEqual([...shop], bay === null ? [] : [bay]); }
+  for (const [kind, ware] of [['food', WARE.TABLES], ['bike', WARE.BIKES], ['inn', null]]) { const b = box(33, 0, 0, 16, 18), M = mesh(); placeTrades([trade(kind, 'Haus', 8, 17)], finder([b]), south); buildingMesh(b, 100, M, ALPS); const shop = new Set(); for (let o = 0; o < M.sty.length; o += 4) if (M.sty[o + 3] >= BAY.SHOP) { shop.add(M.sty[o + 3] - BAY.SHOP); assert.equal(M.win[o + 1] % 16, BAY.ENTRY); assert.ok(Math.abs(M.pos[o / 4 * 3 + 2] - 18) < 1e-9, 'on that wall alone'); } assert.deepEqual([...shop], ware === null ? [] : [ware]); }
   let two = 0; for (const { b } of village()) if (firstDeck(b) === 2) { two++; const M = mesh(); dress(b, M, piece); for (let i = 0; i < M.pos.length; i += 3) assert.ok(!(M.pos[i + 2] > Math.max(...b.outer.map((p) => p[1])) + 0.5 && M.pos[i + 1] > b.base + b.style.floor + BOARD.HIGH.inn && M.pos[i + 1] < b.base + 2 * b.style.floor - 0.3 && b.roof !== 'gable' && b.top > b.base + 3 * b.style.floor), 'nothing hangs before the first floor'); } assert.ok(two > 20, String(two));
 });
 

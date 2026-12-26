@@ -7,8 +7,10 @@
 // Both come as layers of one texture: a wall looks up one of each, so it can have any window without a branch.
 // (Kept apart from three.js: the worker runs it.)
 import { PLAN, PLANS, planLayer } from './facade-plan.js';
+import { WARE, paintWare } from './ware-paint.js';
 export const COAT = { N: 256, M: 2, PLASTER: 0, SIDING: 1, BOARDS: 2, STONE: 3, LOGS: 4, BRICK: 5, SLATE: 6, TILES: 7, SEAM: 8, IRON: 9, GRAVEL: 10, LEAVES: 11, FLOWERS: 12, LAWN: 13, COUNT: 14 };
-export const BAY = { N: 256, W: 3, H: 2.8, SHUTTERS: 0, CASEMENT: 1, FRENCH: 2, PAIR: 3, PICTURE: 4, SASH: 5, SMALL: 6, DOOR: 7, GARAGE: 8, SHOP: 9, BARN: 10, CAFE: 11, COUNT: 12 };
+export const BAY = { N: 256, W: 3, H: 2.8, SHUTTERS: 0, CASEMENT: 1, FRENCH: 2, PAIR: 3, PICTURE: 4, SASH: 5, SMALL: 6, DOOR: 7, GARAGE: 8, BARN: 9, ENTRY: 10, SHOP: 11, COUNT: 12 };   // (a wall's ground floor may say SHOP + what it sells: src/ware-paint.js WARE)
+export const WARES = BAY.COUNT + 1, LAYERS = WARES + WARE.COUNT;   // after the windows the layer of the walls' plans, then what is in the shops' windows
 const hash = (i, k = 0) => { let h = (Math.imul(i, 374761393) + Math.imul(k, 668265263)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 const mod = (a, n) => ((a % n) + n) % n, clamp = (v) => (v < 0 ? 0 : v > 1 ? 1 : v), sm = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 // value noise on a torus: px, py lattice cells across
@@ -75,8 +77,9 @@ function opening(P, x, y0, w, h, cols, rows, { f = 0.08, bar = 0.035, trim = 0, 
   if (sill) P.box(x, y0 - trim - 0.04, w + 2 * trim + 0.14, 0.08, FRAME, 0.56);
 }
 const leaf = (P, x, y, w, h, slats) => { P.box(x, y, w, h, LEAF, 0.5); if (slats) for (let q = -h / 2 + 0.12; q < h / 2 - 0.08; q += 0.075) P.box(x, y + q, w - 0.12, 0.03, LEAF, 0.36); else P.box(x, y, w - 0.18, h - 0.2, LEAF, 0.45); };
-// a shop's front: a window, a glass door, a board over both
-const front = (P) => { P.shade(0, 1.4, 2.9, 2.6); P.box(0, 1.32, 2.84, 2.64, FRAME, 0.42); P.glass(-0.45, 1.25, 1.7, 1.8, 0); P.glass(0.93, 1.16, 0.8, 2.0, 0); P.box(0.93, 0.95, 0.8, 0.05, FRAME, 0.42); P.box(0, 2.42, 2.84, 0.42, LEAF, 0.5); P.box(0, 2.2, 2.84, 0.05, LEAF, 0.3); };
+// a shop's front in its own colour: pillars, a panelled foot, a board over it all; what is in the window stands behind it (src/ware-paint.js)
+const front = (P) => { P.shade(0, 1.4, 2.8, 2.6); P.box(0, 1.32, 2.9, 2.64, LEAF, 0.5); P.box(0, 2.42, 2.9, 0.36, LEAF, 0.54); P.box(0, 2.625, 2.93, 0.05, LEAF, 0.62); P.box(0, 2.21, 2.9, 0.05, LEAF, 0.3); for (const s of [-1, 1]) P.box(s * 1.385, 1.2, 0.05, 1.86, LEAF, 0.42); };
+const foot = (P, x, w) => { const n = Math.round(w / 0.8); for (let i = 0; i < n; i++) { const X = x + w * ((i + 0.5) / n - 0.5); P.box(X, 0.24, w / n - 0.12, 0.27, LEAF, 0.4); P.box(X, 0.24, w / n - 0.17, 0.22, LEAF, 0.48); } P.box(x, 0.46, w + 0.04, 0.05, LEAF, 0.6); };
 const BAYS = {
   [BAY.SHUTTERS]: (P) => { opening(P, 0, 0.92, 1.0, 1.25, 2, 2); for (const s of [-1, 1]) leaf(P, s * 0.79, 1.545, 0.52, 1.3, true); },
   [BAY.CASEMENT]: (P) => opening(P, 0, 0.9, 1.5, 1.3, 2, 1, { bar: 0.1, trim: 0.09 }),
@@ -87,23 +90,17 @@ const BAYS = {
   [BAY.SMALL]: (P) => opening(P, 0, 1.25, 0.75, 0.7, 2, 1),
   [BAY.DOOR]: (P) => { P.shade(0, 1.12, 1.3, 2.3); P.box(0, 1.14, 1.26, 2.28, FRAME, 0.52); P.box(0, 1.04, 1.0, 2.08, LEAF, 0.5); for (const y of [0.45, 1.05]) P.box(0, y, 0.7, 0.46, LEAF, 0.4); P.glass(0, 1.68, 0.66, 0.5, 0); P.box(0.38, 1.02, 0.05, 0.16, FRAME, 0.3); P.box(0.92, 1.95, 0.13, 0.24, FRAME, 0.2); P.box(0, 0.03, 1.6, 0.12, FRAME, 0.36); },
   [BAY.GARAGE]: (P) => { P.shade(0, 1.12, 2.56, 2.26); P.box(0, 1.14, 2.6, 2.28, FRAME, 0.52); for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) { P.box(-0.9 + c * 0.6, 0.29 + r * 0.54, 0.59, 0.53, FRAME, 0.44); if (r === 3) P.glass(-0.9 + c * 0.6, 0.29 + r * 0.54, 0.44, 0.3, 0); else P.box(-0.9 + c * 0.6, 0.29 + r * 0.54, 0.44, 0.36, FRAME, 0.48); } },
-  // a shop: its window with things in it on two shelves and the floor, two shirts on a rail, a glass door with a card on it
-  [BAY.SHOP]: (P) => {
-    front(P); P.wares(-0.45, 0.42, 1.66, 0.12, LEAF, 0.4); for (const y of [0.95, 1.42]) P.wares(-0.78, y, 0.96, 0.03, FRAME, 0.62);
-    for (let i = 0; i < 12; i++) { const r = Math.floor(i / 4), w = 0.1 + 0.1 * hash(i, 51), h = 0.16 + 0.17 * hash(i, 52); P.wares(-1.13 + (i % 4) * 0.235, [0.48, 0.97, 1.44][r] + h / 2, w, h, hash(i, 53) < 0.5 ? LEAF : FRAME, 0.4 + 0.45 * hash(i, 54)); }
-    P.wares(0.07, 1.86, 0.62, 0.025, FRAME, 0.3); for (const [x, k, v] of [[-0.1, LEAF, 0.6], [0.22, FRAME, 0.75]]) { P.wares(x, 1.5, 0.2, 0.62, k, v); P.wares(x, 1.7, 0.31, 0.2, k, v * 0.92); }
-    P.wares(1.06, 1.5, 0.22, 0.15, FRAME, 0.8);
-  },
-  // a café: lamps hanging over the tables, people's chairs, half a curtain, the menu beside the door
-  [BAY.CAFE]: (P) => {
-    front(P); P.wares(-0.45, 0.72, 1.7, 0.74, FRAME, 0.62, 0.4); for (let i = 0; i < 9; i++) P.wares(-1.2 + i * 0.19, 0.72, 0.05, 0.72, FRAME, 0.5, 0.45); P.wares(-0.45, 1.1, 1.7, 0.03, LEAF, 0.35);
-    for (const x of [-0.92, -0.42, 0.08]) { P.wares(x, 1.98, 0.02, 0.32, FRAME, 0.2); P.wares(x, 1.78, 0.2, 0.09, LEAF, 0.8); P.wares(x, 1.7, 0.12, 0.07, FRAME, 1); }
-    for (const x of [-0.68, -0.14]) { P.wares(x, 1.26, 0.13, 0.28, LEAF, 0.35); P.wares(x, 1.46, 0.1, 0.12, FRAME, 0.4); } P.box(1.39, 1.45, 0.05, 0.4, LEAF, 0.4); P.wares(0.8, 1.52, 0.26, 0.36, FRAME, 0.78);
+  // the window of a shop
+  [BAY.SHOP]: (P) => { front(P); foot(P, 0, 2.66); P.glass(0, 1.33, 2.64, 1.68, 0); P.box(0, 1.33, 0.045, 1.68, LEAF, 0.44); P.box(0, 1.98, 2.64, 0.035, LEAF, 0.44); },
+  // its door, a smaller window beside it
+  [BAY.ENTRY]: (P) => {
+    front(P); foot(P, -0.5, 1.66); P.glass(-0.5, 1.33, 1.64, 1.68, 0); P.box(-0.5, 1.98, 1.64, 0.035, LEAF, 0.44); P.box(0.85, 1.1, 1.0, 2.2, LEAF, 0.36); P.box(0.85, 1.02, 0.88, 2.04, LEAF, 0.52); P.glass(0.85, 1.2, 0.64, 1.5, 0);
+    P.box(0.85, 0.22, 0.66, 0.24, LEAF, 0.42); P.box(0.49, 1.05, 0.045, 0.34, FRAME, 0.75); P.box(0.9, 1.62, 0.26, 0.16, FRAME, 0.86); P.box(0.9, 1.62, 0.17, 0.03, LEAF, 0.4); P.box(0.85, 0.03, 1.06, 0.08, FRAME, 0.36);
   },
   [BAY.BARN]: (P) => { P.shade(0, 1.15, 2.3, 2.3); P.box(0, 1.15, 2.3, 2.3, LEAF, 0.42); for (const s of [-1, 1]) { for (let k = 0; k < 6; k++) P.box(s * (0.12 + k * 0.185), 1.15, 0.16, 2.24, LEAF, 0.44 + 0.12 * hash(k + (s > 0 ? 9 : 0), 41)); for (const y of [0.3, 1.15, 2.0]) P.box(s * 0.57, y, 1.08, 0.13, LEAF, 0.56); } P.box(0, 1.15, 0.02, 2.3, LEAF, 0.15); },
 };
 export function* baySteps(N = BAY.N) {
-  const px = new Uint8Array(N * N * 4 * (BAY.COUNT + 1)), W = BAY.W, H = BAY.H; if (N >= PLANS.length * PLAN.H) planLayer(px, BAY.COUNT * N * N * 4, N);   // (the last layer is no picture: which bay has which)
+  const px = new Uint8Array(N * N * 4 * LAYERS), W = BAY.W, H = BAY.H; if (N >= PLANS.length * PLAN.H) planLayer(px, BAY.COUNT * N * N * 4, N);   // (this layer is no picture: which bay has which)
   for (let l = 0; l < BAY.COUNT; l++) {
     yield; const F = new Float32Array(N * N * 4); for (let i = 0; i < N * N; i++) F[i * 4] = 0.5;
     // paint(k: how much of the dot, X, Y in metres) over a box, with soft edges a dot wide
@@ -115,13 +112,12 @@ export function* baySteps(N = BAY.N) {
       box: (x, y, w, h, what, v) => over(x, y, w, h, (o, k, X, Y) => { const edge = Y > y + h / 2 - 0.02 ? 0.06 : Y < y - h / 2 + 0.02 ? -0.08 : 0; F[o] += (v + edge - F[o]) * k; F[o + 1] *= 1 - k; F[o + 2] += (what - F[o + 2]) * k; F[o + 3] = Math.max(F[o + 3], k); }),
       // glass lies back from the frame, which shades its top; behind it: curtains to both sides, a room getting darker upwards
       glass: (x, y, w, h, drawn) => over(x, y, w, h, (o, k, X, Y) => { const s = Math.abs(X - x) / (w / 2), top = (y + h / 2 - Y), curtain = drawn && s > 1 - drawn * 1.1 ? 0.62 + 0.13 * Math.sin(X * 70) : 0.34 - 0.1 * (Y - y + h / 2) / h, v = curtain * (0.45 + 0.55 * sm(0, 0.14, top)); F[o] += (v - F[o]) * k; F[o + 1] += (1 - F[o + 1]) * k; F[o + 2] *= 1 - k; F[o + 3] = Math.max(F[o + 3], k); }),
-      // something behind the glass: its colour comes through, the pane still mirrors
-      wares: (x, y, w, h, what, v, g = 0.35) => over(x, y, w, h, (o, k) => { if (F[o + 1] < 0.05) return; F[o] += (v - F[o]) * k; F[o + 1] += (g - F[o + 1]) * k; F[o + 2] += (what - F[o + 2]) * k; }),
       // the shade an opening and its frame throw down on the wall, and the damp streaks under a sill
       shade: (x, y, w, h) => over(x + 0.03, y - 0.09, w + 0.16, h + 0.18, (o, k, X, Y) => { const d = Math.min(w / 2 + 0.08 - Math.abs(X - x - 0.03), 0.12) / 0.12, low = clamp((Y - (y - h / 2 - 0.18)) / 0.12); F[o] *= 1 - 0.34 * k * clamp(d) * low * (1 - F[o + 3]); }),
     };
     BAYS[l](P); const o = l * N * N * 4; for (let i = 0; i < F.length; i++) px[o + i] = Math.round(clamp(F[i]) * 255);
   }
+  for (let k = 0; k < WARE.COUNT; k++) { yield; paintWare(k, px, (WARES + k) * N * N * 4, N); }
   return px;
 }
 const run = (it) => { let r; do r = it.next(); while (!r.done); return r.value; };

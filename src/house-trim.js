@@ -22,7 +22,7 @@ export function sillsOf(b) {
   for (let i = 0; i < n; i++) {
     const [A, B] = [r[i], r[(i + 1) % n]], w = b.bays(i); if (!w.n) continue; const L = Math.hypot(B[0] - A[0], B[1] - A[1]), u = [(B[0] - A[0]) / L, (B[1] - A[1]) / L], front = i === b.face, door = front ? Math.floor((S.seed / 251) * w.n) : -1;
     for (let j = 0; j < S.storeys; j++) {
-      if (j === 0 && (taken.has(i) || (front && S.garage)) || (front && b.deck0 && j >= b.deck0 - 1)) continue;   // (a balcony hangs there, or right over it)
+      if ((b.shopRows && j < b.shopRows[i]) || j === 0 && (taken.has(i) || (front && S.garage)) || (front && b.deck0 && j >= b.deck0 - 1)) continue;   // (a balcony hangs there, or right over it)
       for (let c = 0; c < w.n; c++) {
         if (j === 0 && c === door) continue; const what = bayOf(b.plans ? b.plans[i] : PLAN.NONE, S.seed, front ? door : 255, c, j, S.ground < BAY.GARAGE); if (what > PLAN.OTHER) continue; const kind = j === 0 ? S.ground : what === PLAN.OTHER ? S.other : S.upper, sill = SILL[kind]; if (!sill) continue;
         const s = L / 2 + (c + 0.5 - w.n / 2) / w.k, y = b.base + j * S.floor + sill[1] * S.floor / BAY.H, half = sill[0] / (w.k * BAY.W), ground = G ? G[i] + (G[(i + 1) % n] - G[i]) * s / L : b.base;

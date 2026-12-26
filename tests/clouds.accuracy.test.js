@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { CLOUDP, SHEET, openClouds, paintVeil } from '../src/cloudpaint.js';
-import { cloudPlan, stacked, light, seeCloud, sheet } from '../scripts/bake-clouds.mjs';
+import { cloudPlan, stacked, inLine, light, seeCloud, sheet } from '../scripts/bake-clouds.mjs';
 import { CLOUD_U, CLOUD_SKY_GLSL, HEAP_GLSL, SKYC, cloudLit, deckTone, growClouds, fadeClouds } from '../src/clouds.js';
 
 const { W, H, UP } = CLOUDP, plan = cloudPlan();
@@ -21,6 +21,10 @@ test('clouds: few stand on another like a mushroom on its stem, and those are th
   const pairs = plan.flatMap((a, i) => plan.slice(i + 1).map((b) => [stacked(a, b), a, b])).filter(([v]) => v > 0.35);
   assert.ok(pairs.length <= 6, `${pairs.length} stacks`); for (const [, a, b] of pairs) assert.ok(Math.max(a.w, b.w) > 200 && Math.min(a.y, b.y) > 140, JSON.stringify([a, b]));
   const c = { x: 100, y: 50, w: 40, h: 20 }; assert.equal(stacked(c, { ...c, y: 70 }), 1); assert.equal(stacked(c, { ...c, x: 120, y: 70 }), 0.5); assert.equal(stacked(c, { ...c, y: 90 }), 0); assert.equal(stacked({ ...c, x: 5 }, { ...c, x: W - 5, y: 60 }), 0.75, 'also where the strip meets itself');
+});
+
+test('clouds: no three stand one over the other up the sky', () => {
+  const over = plan.map((a, i) => plan.filter((b, j) => j !== i && inLine(a, b) > 0.4).length), n = over.filter((v) => v > 1).length; assert.ok(n <= 1, over.join()); const c = { x: 100, y: 50, w: 40, h: 20 }; assert.equal(inLine(c, { ...c, y: 80 }), 1); assert.equal(inLine(c, { ...c, x: 110, y: 80 }), 0.5); assert.equal(inLine(c, { ...c, y: 130 }), 0); assert.equal(inLine(c, { ...c, x: 125, y: 80 }), 0);
 });
 
 test('clouds: light goes into an even cloud as deep as the law of absorption says, scattered light deeper', () => {

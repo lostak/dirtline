@@ -16,6 +16,16 @@ export function stacked(a, b) {
   const [lo, hi] = a.y < b.y ? [a, b] : [b, a]; if (hi.y > lo.y + lo.h * 1.25 + 3) return 0;
   const d = Math.abs(((a.x - b.x + CLOUDP.W * 1.5) % CLOUDP.W) - CLOUDP.W / 2); return Math.min(1, Math.max(0, (a.w + b.w) / 2 - d) / Math.min(a.w, b.w));
 }
+// ... and how nearly one stands right over the other's middle with a little sky between them, 0..1: several of those are a totem pole
+export function inLine(a, b) {
+  const [lo, hi] = a.y < b.y ? [a, b] : [b, a], gap = hi.y - lo.y - lo.h; if (gap > 1.6 * hi.h) return 0;
+  const d = Math.abs(((a.x - b.x + CLOUDP.W * 1.5) % CLOUDP.W) - CLOUDP.W / 2), near = 0.25 * (a.w + b.w); return d < near ? 1 - d / near : 0;
+}
+// moves cloud c along to the place nearest to x0 (0..1 of the strip) where it is over and under nobody of `all`, or the best there is
+function settle(c, x0, all) {
+  let best = c.x, least = Infinity; for (let q = 0; q < 96 && least > 0; q++) { c.x = ((((x0 + (q % 2 ? 1 : -1) * Math.ceil(q / 2) / 96) % 1) + 1) % 1) * CLOUDP.W; let v = 0; for (const o of all) if (o !== c) v += stacked(o, c) + 0.6 * inLine(o, c); if (v < least - 1e-9) { least = v; best = c.x; } }
+  c.x = best;
+}
 // where the heaps stand, the farthest (lowest) first: { x, y: middle of the base, w, h }, texels
 export function cloudPlan() {
   const { W, H, UP, N, LOW, HIGH } = CLOUDP, per = H / UP, out = [];
@@ -23,11 +33,11 @@ export function cloudPlan() {
     const k = i / (N - 1), e = LOW + (HIGH - LOW) * k ** 2.1, far = Math.sin(e);
     // all the bases are at one height, so a cloud lower in the sky is farther off and smaller
     const w = Math.min(0.5, far * (0.7 + 1.5 * hash(i, 1) ** 2) + 0.03) * per, h = Math.min(w * (0.24 + 0.28 * hash(i, 2)), H - 4 - e * per);
-    // ... and none stands on another's head, or the two are a mushroom: moved along to the nearest gap, the smallest overlap if there is none
-    const c = { x: 0, y: e * per, w, h }, x0 = (i * 0.618034 + (hash(i, 3) - 0.5) * 0.12) % 1; let best = 0, least = Infinity;
-    for (let q = 0; q < 48 && least > 0; q++) { const at = (((x0 + (q % 2 ? 1 : -1) * Math.ceil(q / 2) / 48) % 1) + 1) % 1; c.x = at * W; let v = 0; for (const o of out) v += stacked(o, c); if (v < least - 1e-9) { least = v; best = c.x; } }
-    c.x = best; out.push(c);
+    // ... and none stands on another's head, or the two are a mushroom: moved along to the nearest place where that is not so, the best there is if there is none
+    const c = { x: 0, y: e * per, w, h }, x0 = (i * 0.618034 + (hash(i, 3) - 0.5) * 0.12) % 1; settle(c, x0, out); out.push(c);
   }
+  // (and once all are there, each a few times more)
+  for (let t = 0; t < 4; t++) for (const c of out) settle(c, c.x / W, out);
   return out;
 }
 const h3 = (x, y, z, k) => hash((x * 73856093) ^ (y * 19349663) ^ (z * 83492791), k);
