@@ -4,7 +4,8 @@
 //      the edges. It averages a half, so the rock keeps its colour
 //   G  crusts of lichen, ragged rounds with a paler rim (0 elsewhere)
 //   B  weathering: broad blotches, averaging a half
-// No light is painted in, only hollows and edges: a stone has sides facing every way. (Kept apart from three.js: the tile
+//   A  how far it stands out: the deepest crack 0, the highest edge 1
+// No light is painted in, only hollows and edges: a stone has sides facing every way, and the shader lights A. (Kept apart from three.js: the tile
 // worker runs it.)
 export const ROCK = { SIZE: 512, PLATES: 4, CHIPS: 13, LICHEN: 34, CRACK: 0.035, DEEP: 0.2, HOLLOW: 3.4, BLUR: 3 };
 const hash = (i, k = 0) => { let h = (i * 374761393 + k * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
@@ -53,6 +54,7 @@ export function paintRock(N = ROCK.SIZE) {
     let shift = 0; for (let k = 0; k < 6; k++) { let s = 0; for (let i = 0; i < n2; i++) s += Math.min(1, Math.max(0, F[i] + shift)); shift += 0.5 - s / n2; }
     for (let i = 0; i < n2; i++) out[i * 4 + c] = Math.round(Math.min(1, Math.max(0, F[i] + shift)) * 255);
   });
-  for (let i = 0; i < n2; i++) { out[i * 4 + 1] = Math.round(L[i] * 255); out[i * 4 + 3] = 255; }
+  let lo = 1e9, hi = -1e9; for (const h of H) { lo = Math.min(lo, h); hi = Math.max(hi, h); }
+  for (let i = 0; i < n2; i++) { out[i * 4 + 1] = Math.round(L[i] * 255); out[i * 4 + 3] = Math.round((H[i] - lo) / (hi - lo) * 255); }
   return out;
 }
