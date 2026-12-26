@@ -37,5 +37,8 @@ export function bayOf(plan, seed, door, c, j, free = true) {
   if (plan >= PLANS.length || j < 0 || (j === 0 && !free)) return PLAN.PLAIN; const { W, H, DOOR } = PLAN, d = c - (door > 254 ? 0 : door), x = (((seed & 1 ? -d : d) + DOOR) % W + W) % W, y = j < H ? j : H - 2 + (j & 1);
   return +PLANS[plan][y * W + x];
 }
+// how far up (in storeys) a stairwell's window sits, on its landing; -1: under the roof there is no landing more, and no window; in a house of one storey there is
+// no landing at all, and it is a small window like another
+export const landing = (j, storeys) => (storeys < 2 ? 0 : j > storeys - 2 ? -1 : PLAN.HALF);
 // into a layer of N x N dots, four bytes each, that begins at o: the first byte of the dot (x, plan * H + y)
 export function planLayer(px, o, N) { PLANS.forEach((p, k) => { for (let i = 0; i < p.length; i++) px[o + ((k * PLAN.H + Math.floor(i / PLAN.W)) * N + i % PLAN.W) * 4] = +p[i]; }); }

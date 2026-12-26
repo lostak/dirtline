@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { PLAN, PLANS, planFor, bayOf } from '../src/facade-plan.js';
+import { PLAN, PLANS, planFor, bayOf, landing } from '../src/facade-plan.js';
 import { all, fits, TILES } from '../scripts/bake-plans.mjs';
 import { collapse } from '../scripts/wfc.mjs';
 import { BAY, paintBays } from '../src/facade-paint.js';
@@ -60,4 +60,8 @@ test('the shader reads the same: its sum written out in short numbers, from the 
   }
   assert.equal(planFor(5, 0, 0, true, false), PLAN.NONE); for (let s = 0; s < 251; s++) for (let i = 0; i < 9; i++) { assert.equal(kinds[planFor(s, i, 6, true, true)], 'deck'); assert.equal(kinds[planFor(s, i, 6, true, false)], 'front'); assert.equal(kinds[planFor(s, i, 6, false, false)], 'side'); assert.equal(kinds[planFor(s, i, 2, true, false)], 'small'); }
   const src = readFileSync(new URL('../src/buildings.js', import.meta.url), 'utf8'); for (const t of ['mod((mod(vWin.z + 0.5, 2.0) > 1.0 ? -c0 : c0) + ${PLAN.DOOR}.5, ${PLAN.W}.0)', 'texelFetch(bayMap, ivec3(int(x), int(plan * ${PLAN.H}.0 + y + 0.01), ${BAY.COUNT}), 0).r * 255.0 + 0.5']) assert.ok(src.includes(t), t);
+});
+
+test('a stairwell\'s window sits on a landing: none half under the roof, none half way up a house of one storey', () => {
+  assert.deepEqual([0, 1, 2].map((j) => landing(j, 3)), [PLAN.HALF, PLAN.HALF, -1]); assert.equal(landing(0, 1), 0); assert.deepEqual([landing(0, 2), landing(1, 2)], [PLAN.HALF, -1]);
 });
