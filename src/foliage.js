@@ -167,7 +167,9 @@ export function spruce(whorls, sides, droop, trunkSides = 4, core = 5, whole = 0
   const L = new Leaves(), { BASE, TOP, R } = SPRUCE, H = TOP - BASE;
   const bark = lin('#85705c'), barkDark = lin('#5e4d3e'), heart = lin('#40362b'), inner = lin('#1f2f22'), outer = lin('#52664a');
   trunk(L, trunkSides, SPRUCE.TRUNK, BASE + (whorls ? 1.8 : 0.7), whorls ? 0.13 : 0.16, barkDark, bark);   // (no whorls to hide its end: it stops where the painted boughs are thick)
-  if (core) L.tube(core, 0, BASE + 1.1, 0, R * 0.2, 0, whole ? BASE + H * (from + 0.1) : TOP - 1.2, 0, 0, heart, inner, 0.4);   // (its foot is seen from under the tree: the trunk going on up)
+  // its dark heart, whose foot is seen from under the tree as the trunk going on up. It knows its place round the trunk (its last number says plain):
+  // where the boughs have folded away before the camera it is trunk, bark and all (src/world.js treeMaterial)
+  if (core) { L.bark = 0; L.tube(core, 0, BASE + 1.1, 0, R * 0.2, 0, whole ? BASE + H * (from + 0.1) : TOP - 1.2, 0, 0, heart, inner, 0.4, SPRUCE.TRUNK); L.bark = -1; }
   if (whole) L.crown(whole, BASE - 0.75, TOP, R * 1.1, 0.5, mixc(inner, outer, 0.6), outer, 5, FOL.BURST, SPRUCETOP.SHAPE, from);
   for (let i = 0; i < whorls && (!whole || i / whorls < from + 0.12); i++) {
     const t = i / whorls, y = BASE + H * t * (0.97 - 0.02 * t), r = Math.max(0.42, spruceRadius(y)) * (0.93 + 0.14 * hash(i, 13)), h = r * 0.62 + (H / whorls) * 0.75;
@@ -410,8 +412,9 @@ const f2 = (v) => v.toFixed(2);
 // of a spray keeps clear of the window, since the leaves between two corners are in the way before the corners are.
 // CROWN: m a crown and the window round the way to the rider reach together; a tree further off than the rider and that,
 // along the ground, is left alone.
-// HEART: how much of the way the dark heart of a spruce goes.
-export const FOLD = { FAT: 0.45, CROWN: 7, HEART: 0.66 };
+// HEART: how much of the way the dark heart of a spruce goes. BARE: with the boughs folded
+// so far it is the trunk already, and bark, this much lighter than the heart (BARK).
+export const FOLD = { FAT: 0.45, CROWN: 7, HEART: 0.66, BARE: 0.35, BARK: lin('#85705c').map((v, i) => v / lin('#40362b')[i]) };
 // JS twin of seeReach2: squared m from the eye past which seeHole is always 0
 export const SEE_NEAR2 = Math.max(2 * WINDOW.OUT ** 2, WINDOW.LENS[1] ** 2);
 export const seeReach2 = (S = SEE) => 2 * (S[0] ** 2 + S[1] ** 2 + S[2] ** 2) + SEE_NEAR2;

@@ -38,8 +38,6 @@ const COATS = {
     // (a head is 5 cm across. Three times that they ran together into the blotches of a soldier's coat)
     const leaf = spots(62, 71, 1, 0.8), deep = noise(u, v, 13, 13, 83), head = spots(37, 76, 0.2 + 0.5 * sm(0.35, 0.65, noise(u, v, 9, 9, 84)), 0.52), g = sm(0, 0.12, head); return [0.5 * (g > 0.5 ? 1.2 + 0.5 * head + 0.5 * (hash(Math.floor(u * 190) + 997 * Math.floor(v * 190), 81) - 0.5) : (0.3 + 0.95 * Math.max(0, leaf)) * (0.65 + 0.7 * deep)), g];
   },
-  // a mown lawn (src/lawns.js): short blades, clumps, and the stripes of the mower, there and back, a metre each
-  [COAT.LAWN]: (u, v) => [0.5 * (0.55 + 0.9 * noise(u, v, 100, 128, 91)) * (0.86 + 0.28 * noise(u, v, 21, 16, 92)), sm(0.44, 0.56, Math.abs(v * 2 - 1) + 0.09 * (noise(u, v, 16, 40, 93) - 0.5)) * (0.7 + 0.3 * noise(u, v, 9, 9, 94))],
   [COAT.GRAVEL]: (u, v) => [0.5 * (0.8 + 0.4 * noise(u, v, 128, 128, 24)) * (0.94 + 0.12 * noise(u, v, 5, 5, 25)), 0.4 * noise(u, v, 7, 7, 26)],
 };
 // rubble: stones set close, each with a tone of its own, rounded, in mortar
@@ -53,11 +51,22 @@ function paintStone(put, N) {
     const gap = b - a, mortar = sm(0.13, 0.05, gap); put(i, j, 0.5 * (mortar > 0.5 ? 0.8 : (0.7 + 0.55 * hash(best, 33)) * (0.86 + 0.3 * sm(0.05, 0.3, gap)) * (1 + 0.25 * up)) * (0.94 + 0.12 * noise(u, v, 80, 80, 34)), mortar);
   }
 }
+// a mown lawn (src/lawns.js): cut blades lying every way, each with a light side and its shade beside it, thicker here and thinner there, and the
+// stripes of the mower, there and back, a metre each
+function paintLawn(put, N) {
+  const L = new Float32Array(N * N).fill(0.42), all = Math.round(N * N * 0.3);
+  for (let b = 0; b < all; b++) {
+    // (the first ones lie deepest and are darkest)
+    const top = b / all, x = hash(b, 95) * N, y = hash(b, 96) * N, a = hash(b, 97) * 6.283, l = N / 256 * (2.5 + 4.5 * hash(b, 98)), t = (0.4 + 0.62 * top) * (0.78 + 0.5 * hash(b, 99)), c = Math.cos(a), s = Math.sin(a), n = Math.ceil(l * 1.6);
+    for (let k = 0; k <= n; k++) { const q = k / n, px = x + c * l * q, py = y + s * l * q, i = mod(Math.round(px), N), j = mod(Math.round(py), N), v = t * (0.8 + 0.4 * q); L[j * N + i] += (v - L[j * N + i]) * 0.85; const d = mod(Math.round(py - c * 1.1), N) * N + mod(Math.round(px + s * 1.1), N); L[d] *= 0.9; }
+  }
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const u = (i + 0.5) / N, v = (j + 0.5) / N; put(i, j, 0.62 * L[j * N + i] * (0.84 + 0.32 * noise(u, v, 21, 16, 92)), sm(0.44, 0.56, Math.abs(v * 2 - 1) + 0.09 * (noise(u, v, 16, 40, 93) - 0.5)) * (0.7 + 0.3 * noise(u, v, 9, 9, 94))); }
+}
 export function* coatSteps(N = COAT.N) {
   const px = new Uint8Array(N * N * 2 * COAT.COUNT), b = (v) => Math.round(clamp(v) * 255);
   for (let l = 0; l < COAT.COUNT; l++) {
     yield; const o = l * N * N * 2, put = (i, j, r, g) => { px[o + (j * N + i) * 2] = b(r); px[o + (j * N + i) * 2 + 1] = b(g); };
-    if (l === COAT.STONE) paintStone(put, N); else for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const [r, g] = COATS[l]((i + 0.5) / N, (j + 0.5) / N); put(i, j, r, g); }
+    if (l === COAT.STONE) paintStone(put, N); else if (l === COAT.LAWN) paintLawn(put, N); else for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const [r, g] = COATS[l]((i + 0.5) / N, (j + 0.5) / N); put(i, j, r, g); }
     // every coat averages a half: a wall keeps its colour
     let s = 0; for (let i = 0; i < N * N; i++) s += px[o + i * 2]; const k = 127.5 / (s / N / N); for (let i = 0; i < N * N; i++) px[o + i * 2] = Math.min(255, Math.round(px[o + i * 2] * k));
   }

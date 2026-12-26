@@ -4,7 +4,7 @@
 import { COAT } from './facade-paint.js';
 import { lot } from './house-style.js';
 import { planPath, buildPath, pathLook, streetOf, DOORWAY } from './doorway.js';
-import { LAWNS, lawnFor, planLawn, buildLawn, inside } from './lawns.js';
+import { LAWNS, lawnFor, planLawn, buildLawn, buildRim, inside } from './lawns.js';
 import { OUTSIDE, planOutside, footing, buildThing, atWall } from './outside.js';
 
 export const GARDEN = {
@@ -122,9 +122,10 @@ export class Gardens {
     for (const o of this.around(x, z, 70, this.o.up)) { const y = this.stands(o), T = OUTSIDE[o.kind].DARK; if (y == null) continue; const h = g(o.x, o.z), a = g(o.x + 0.8, o.z), c = g(o.x, o.z + 0.8); if (a != null && c != null) L.push({ x: o.x, y: h, z: o.z, r: T[0], h: T[1], fx: (h - a) / 0.8, fz: (h - c) / 0.8 }); }
     if (L.length !== S.lying.length || L.some((o, i) => o.x !== S.lying[i].x)) S.turn++; Object.assign(S, { x, z, at: now, lying: L }); return S;
   }
-  build(b, M, piece) {
+  // near: a mesh for what shows from close by only
+  build(b, M, piece, near = null) {
     for (const o of this.things(b)) { const y = this.stands(o); if (y != null) buildThing(o, y, b.style, M, piece, !!this.o.snow && this.o.snow()); }
-    if (this.o.door && b.style && b.base !== undefined) for (const o of atWall(b, this.o.door(b), this.o.region, this.o.ground)) buildThing(o, o.y, b.style, M, piece); const g = this.plan(b), p = this.path(b); if (p) buildPath(p, pathLook(b.id, this.o.region), b.style, M, piece, this.o.ground); const l = !(this.o.snow && this.o.snow()) && this.lawn(b); if (l) buildLawn(l, b.rect, b.style, M, piece, this.o.ground); return g ? buildGarden(g, b.style, M, piece, this.o.ground) : 0; }
+    if (this.o.door && b.style && b.base !== undefined) for (const o of atWall(b, this.o.door(b), this.o.region, this.o.ground)) buildThing(o, o.y, b.style, M, piece); const g = this.plan(b), p = this.path(b); if (p) buildPath(p, pathLook(b.id, this.o.region), b.style, M, piece, this.o.ground); const l = !(this.o.snow && this.o.snow()) && this.lawn(b); if (l) { buildLawn(l, b.rect, b.style, M, piece, this.o.ground); if (near) buildRim(l, b.rect, b.style, near, piece, this.o.ground, p && { run: p, half: DOORWAY.W / 2 }); } return g ? buildGarden(g, b.style, M, piece, this.o.ground) : 0; }
   // the lawn round a house, or null
   lawn(b) { let l = this.lawns.get(b); if (l === undefined && this.o.roads()) { let T = null; if (lawnFor(b, b.rect, this.o.region) && this.o.town(...b.rect.c) < 2) { const g = this.plan(b); T = g ? g.land : landOf(b, this.at(), LAWNS.ROOM); } this.lawns.set(b, (l = T ? planLawn(b, T.map ? T.map((s) => s.p) : T.S.map((s) => s.p), b.rect, { region: this.o.region, free: this.o.free }) : null)); } return l || null; }
   // is (x, z) on one? (nothing wild grows there)

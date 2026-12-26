@@ -11,6 +11,9 @@ export const LAWNS = {
   CELL: 2.8, IN: 0.3, UP: 0.02, STEEP: 0.5,      // m: a piece of it; how far inside the land it ends; over the ground (under a path: DOORWAY.LIFT); no steeper
   LEAST: 45, ASK: 3.5,                          // m2 that are worth it; m between the places along its edge where the way must be free
   GREENS: { west: ['#788d5a', '#829262', '#708855'], desert: ['#879262'], riviera: ['#7f905e'], other: ['#6d8850', '#768e56', '#66804c'] }, STRIPE: 1.1,
+  // its rim: blades that hang over the edge, and longer ones the mower can't get at along walls and paths. EVERY: m from one to the next; WIDE: at its
+  // foot (on average as much as EVERY: they hide the edge between them); HANG: how high it starts and how far out it falls; STAND: how high up the wall and how far from it
+  RIM: { EVERY: 0.06, WIDE: 0.066, HANG: [0.04, 0.05, 0.19], STAND: [0.05, 0.15, 0.09], PATH: [0.05, 0.1, 0.05] },
 };
 // cut a shape [[x, z] ...] by n . p >= d
 const cut = (S, nx, nz, d) => { const out = []; for (let i = 0; i < S.length; i++) { const a = S[i], b = S[(i + 1) % S.length], fa = a[0] * nx + a[1] * nz - d, fb = b[0] * nx + b[1] * nz - d; if (fa >= 0) out.push(a); if (fa * fb < 0) { const t = fa / (fa - fb); out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); } } return out; };
@@ -42,5 +45,25 @@ export function buildLawn(g, R, S, M, piece, ground) {
     // (P goes round towards v from u; seen from above that is the way three.js wants it when hand < 0)
     for (let k = 1; k < P.length - 1; k++) { const T = hand < 0 ? [0, k, k + 1] : [0, k + 1, k]; piece(M, S, T.map((t) => Q[t]), T.map((t) => P[t]), look); count++; }
   }
+  return count;
+}
+
+const odd = (i, k) => { let h = (Math.imul(i + 11, 374761393) + Math.imul(k + 1, 668265263)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+const fromLine = (P, x, z) => { let d = Infinity; for (let i = 1; i < P.length; i++) { const [ax, az] = P[i - 1], dx = P[i][0] - ax, dz = P[i][1] - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))); d = Math.min(d, Math.hypot(x - ax - dx * t, z - az - dz * t)); } return d; };
+// the rim of lawn g, a blade a triangle, into a mesh drawn from near by only. path: { run: [[x, z] ...], half: m } across it, or null. Returns how many
+export function buildRim(g, R, S, M, piece, ground, path = null) {
+  const T = LAWNS.RIM, way = Math.sign(areaOf(g.shape)), look = { colour: g.colour, coat: COAT.LAWN, accent: lighter(g.colour, LAWNS.STRIPE) }, [u, v] = g.turned ? [R.v, R.u] : [R.u, R.v]; let count = 0;
+  const on = (x, z) => path && fromLine(path.run, x, z) < path.half + 0.12, own = (x, z) => [(x - R.c[0]) * u[0] + (z - R.c[1]) * u[1], (x - R.c[0]) * v[0] + (z - R.c[1]) * v[1]];
+  // one blade: its foot [x, z] and the way along the edge e, the way it falls or leans n; y0, y1 over the ground, `out` along n from foot to tip
+  const blade = (x, z, e, n, y0, y1, out, k) => {
+    const h = ground(x, z), tx = x + n[0] * out + e[0] * (odd(k, 3) - 0.5) * 0.16, tz = z + n[1] * out + e[1] * (odd(k, 3) - 0.5) * 0.16, ht = ground(tx, tz); if (h == null || ht == null || Math.abs(h - ht) > 0.25) return;
+    const w = T.WIDE / 2 * (0.6 + 0.8 * odd(k, 4)), A = [x - e[0] * w, h + y0, z - e[1] * w], B = [x + e[0] * w, h + y0, z + e[1] * w], C = [tx, ht + y1, tz], P = (B[2] - A[2]) * (C[0] - A[0]) - (B[0] - A[0]) * (C[2] - A[2]) > 0 ? [A, B, C] : [B, A, C]; piece(M, S, P, P.map((p) => own(p[0], p[2])), look); count++;
+  };
+  const along = (a, b, fn) => { const L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 0.2) return; const e = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], n = Math.round(L / T.EVERY); for (let i = 0; i < n; i++) { const t = (i + 0.5) * L / n; fn(a[0] + e[0] * t, a[1] + e[1] * t, e, i); } };
+  g.shape.forEach((a, i) => { const b = g.shape[(i + 1) % g.shape.length]; along(a, b, (x, z, e, k) => { const q = k + i * 911; if (!on(x, z) && !inWalls(g.house, x, z)) { const n = [e[1] * way, -e[0] * way], back = 0.05 * odd(q, 5); blade(x - n[0] * back, z - n[1] * back, e, n, T.HANG[0] * (0.6 + 0.8 * odd(q, 6)), -0.02, T.HANG[1] + (T.HANG[2] - T.HANG[1]) * odd(q, 1) ** 2 + back, q); } }); });
+  // against the walls (a way out of the house is the way the grass is), and the edges of the path
+  const H = g.house, hw = Math.sign(areaOf(H)), stand = ([lo, hi, off], x, z, e, n, q) => { const X = x + n[0] * off, Z = z + n[1] * off; if (inside(g.shape, X, Z)) blade(X, Z, e, [-n[0], -n[1]], 0, lo + (hi - lo) * odd(q, 2) ** 1.5, off * 0.8, q); };
+  H.forEach((a, i) => { const b = H[(i + 1) % H.length]; along(a, b, (x, z, e, k) => { const n = [e[1] * hw, -e[0] * hw]; if (!on(x + n[0] * 0.2, z + n[1] * 0.2)) stand(T.STAND, x, z, e, n, k + i * 577 + 30000); }); });
+  if (path) for (let i = 1; i < path.run.length; i++) for (const sd of [1, -1]) { const [a, b] = [path.run[i - 1], path.run[i]], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, n = [-(b[1] - a[1]) / L * sd, (b[0] - a[0]) / L * sd], o = (p) => [p[0] + n[0] * path.half, p[1] + n[1] * path.half]; along(o(a), o(b), (x, z, e, k) => { if (!inWalls(H, x, z)) stand(T.PATH, x, z, e, n, k + i * 211 + (sd > 0 ? 60000 : 70000)); }); }
   return count;
 }

@@ -1,7 +1,7 @@
 // Lawns (src/lawns.js): on the house's own land, off the street and out of the house, following the ground, and the same on every phone.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LAWNS, areaOf, within, inside, lawnFor, planLawn, buildLawn } from '../src/lawns.js';
+import { LAWNS, areaOf, within, inside, lawnFor, planLawn, buildLawn, buildRim } from '../src/lawns.js';
 import { landOf, rectOf, planGarden, Gardens } from '../src/gardens.js';
 import { mesh, piece } from '../src/buildings.js';
 import { houseStyle, PLACES } from '../src/house-style.js';
@@ -50,4 +50,19 @@ test('the same lawn whatever order the houses came in, and nothing wild on it', 
 test('under snow there is none to see', () => {
   const [[b]] = green(1), count = (snow) => { b.rect = null; b.style = S; const G = new Gardens({ region: 'west', roads: () => ({ near: () => streets }), free: () => true, ground: () => 0, town: () => 0, way: () => null, door: () => null, snow: () => snow }); G.set([b]); const M = mesh(); G.build(b, M, piece); return M.sty.filter((v, i) => i % 4 === 0 && v === COAT.LAWN).length; };
   assert.ok(count(false) > 100); assert.equal(count(true), 0);
+});
+test('its rim: a blade every few centimetres over the edge and along the walls, facing up, none on the path or in the house', () => {
+  for (const turn of [0, 0.7]) for (const [b, l] of green(4, { roads: () => streets }, (id) => house(id, 0, 16, 12, 9, turn))) {
+    const R = rectOf(b), slope = (x, z) => 50 + 0.1 * x, run = [[R.c[0] + R.v[0] * R.hw, R.c[1] + R.v[1] * R.hw], [R.c[0] + R.v[0] * 30, R.c[1] + R.v[1] * 30]], rim = (path, ground = slope) => { const M = mesh(), n = buildRim(l, R, S, M, piece, ground, path); return { n, tris: Array.from({ length: n }, (_, i) => [0, 3, 6].map((k) => M.pos.slice(i * 9 + k, i * 9 + k + 3))), M }; };
+    const { n, tris, M } = rim(null), round = l.shape.reduce((s, p, i) => { const q = l.shape[(i + 1) % l.shape.length]; return s + Math.hypot(q[0] - p[0], q[1] - p[1]); }, 0), want = (round + 42) / LAWNS.RIM.EVERY; assert.ok(n > want * 0.6 && n < want * 1.05, `${n} of ${want}`); assert.ok(M.sty.every((v, i) => i % 4 || v === COAT.LAWN));
+    let over = 0; const w = Math.sign(areaOf(l.shape)), beyond = (x, z) => Math.max(...l.shape.map((a, i) => { const q = l.shape[(i + 1) % l.shape.length], L = Math.hypot(q[0] - a[0], q[1] - a[1]); return ((x - a[0]) * (q[1] - a[1]) - (z - a[1]) * (q[0] - a[0])) / L * w; })), deepIn = (x, z) => { const X = x - R.c[0], Z = z - R.c[1]; return Math.abs(X * R.u[0] + Z * R.u[1]) < R.hl - 0.02 && Math.abs(X * R.v[0] + Z * R.v[1]) < R.hw - 0.02; };
+    for (const t of tris) { assert.ok(size(t) > 0, 'faces up'); let out = 0; for (const p of t) { const up = p[1] - slope(p[0], p[2]); assert.ok(up > -0.03 && up < LAWNS.RIM.STAND[1] + 0.02, `${up}`); assert.ok(beyond(p[0], p[2]) < LAWNS.RIM.HANG[2] + 0.01, `${beyond(p[0], p[2])}`); assert.ok(!deepIn(p[0], p[2])); if (!inside(l.shape, p[0], p[2])) out = 1; } over += out; }
+    assert.ok(over > round / LAWNS.RIM.EVERY * 0.7, 'most of the edge is hidden');
+    const P = rim({ run, half: 0.6 }); for (const t of P.tris) for (const p of t) { const X = p[0] - R.c[0], Z = p[2] - R.c[1], a = Math.abs(X * R.u[0] + Z * R.u[1]), w = X * R.v[0] + Z * R.v[1]; assert.ok(!(w > R.hw + 0.1 && a < 0.55), `on the path: ${a}`); }
+    assert.equal(rim(null, () => null).n, 0); assert.deepEqual(rim(null).M.pos, M.pos, 'the same every time');
+  }
+});
+test('the rim goes into the mesh drawn from close by', () => {
+  const [[b]] = green(1), G = new Gardens({ region: 'west', roads: () => ({ near: () => streets }), free: () => true, ground: () => 0, town: () => 0, way: () => null, door: () => null, snow: () => 0 }); b.rect = null; b.style = S; G.set([b]); const M = mesh(), N = mesh(), O = mesh(); G.build(b, M, piece, N); G.build(b, O, piece);
+  assert.ok(N.pos.length > 9 * 500); assert.deepEqual(M.pos, O.pos);
 });
