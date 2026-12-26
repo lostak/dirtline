@@ -2,6 +2,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { SWARD, NOON } from './sward-paint.js';
 import { ROCK } from './rock-paint.js';
+import { SLICK } from './slick-paint.js';
 import { RIBSHEET } from './ribs-paint.js';
 import { FLOOR } from './floor-paint.js';
 import { DETAIL_N } from './detail-paint.js';
@@ -24,6 +25,12 @@ let rock = null, asked = false;
 export function growRock(loader) {
   if (asked) return; asked = true;
   loader.request({ kind: 'rock', urgent: true }).then((r) => { if (r.ok) { const t = rockTexture(); t.image.data = r.px; t.needsUpdate = true; } else asked = false; });
+}
+// ... and slickrock (src/slick-paint.js), only where there is some
+let slick = null, slickAsked = false;
+export function growSlick(loader) {
+  if (slickAsked) return; slickAsked = true;
+  loader.request({ kind: 'slick', urgent: true }).then((r) => { if (r.ok) { const t = slickTexture(); t.image.data = r.px; t.needsUpdate = true; } else slickAsked = false; });
 }
 // ... and the ribs and gullies of the mountains across the valley (src/ribs-paint.js)
 let ribs = null, ribsAsked = false;
@@ -53,5 +60,6 @@ function plain(N, alpha, green, blue = 128, red = 128) {
 export const detailTexture = () => (detail ||= plain(DETAIL_N, 255, 128, 39, 133));   // (what the painted one comes to: the ground keeps its colour when that arrives)
 export const floorTexture = () => (floor ||= plain(FLOOR.SIZE, 0, 128));
 export const ribsTexture = () => (ribs ||= plain(RIBSHEET.N, 255, 128));
+export const slickTexture = () => (slick ||= plain(SLICK.SIZE, 128, 0, 128, 128));   // (a half, no holes, level)
 export const rockTexture = () => (rock ||= plain(ROCK.SIZE, 255, 0));
 export const swardTexture = () => (tex ||= plain(SWARD.SIZE, 0, 128));

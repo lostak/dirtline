@@ -70,7 +70,7 @@ test('a trail mesh knows its woods when the photo comes in, the same right acros
 test('both materials carry it, and the trail pays for no more noise or texture reads than it had', () => {
   const run = (m) => { const sh = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader }; m.onBeforeCompile(sh); return sh; };
   const t = run(trailMaterial()), j = run(jumpMaterial());
-  assert.match(t.vertexShader, /vWay = way;/); assert.ok(t.fragmentShader.includes(WAY_LAY)); assert.match(j.fragmentShader, /float woodsy = vRide\.w;/);
+  assert.match(t.vertexShader, /vWay = way;/); assert.ok(t.fragmentShader.includes(WAY_LAY)); assert.match(j.fragmentShader, /float woodsy = max\(vRide\.w, 0\.0\);/);
   assert.ok(!/\btn\(|texture2D/.test(WAY_LAY)); const body = t.fragmentShader.split('diffuseColor.rgb *= soilK;')[1].split('if (wetP.x > 0.0)')[0];
   assert.equal(body.match(/texture2D\(/g).length, 2); assert.equal(body.match(/\btn\(/g).length, 4);
   // the riding line and what it needs are known before the ground is laid

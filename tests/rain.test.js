@@ -76,7 +76,7 @@ test('ground, trails and water read the one shared weather array', async () => {
   // the ground material builds a canvas texture (no DOM here): check its source instead
   const world = await src('world.js');
   assert.ok(world.includes('sh.uniforms.wetP = WET_U;') && world.includes("diffuseColor.rgb *= 1.0 - ${(1 - RAIN.DARK).toFixed(2)} * wetP.x;\n        ${SNOW_GROUND}\n        float wetFlat"));
-  assert.ok(world.includes(".replace('#include <opaque_fragment>', WET_SKY + WET_SHEEN + (sea ?"));
+  assert.ok(world.includes(".replace('#include <opaque_fragment>', WET_SKY + SLAB_POOL + WET_SHEEN + (sea ?"));
   // rings only show while it rains (scaled by wetP.y)
   assert.ok(R.WET_PARS.includes('return g * wetP.y;'));
   void THREE;
