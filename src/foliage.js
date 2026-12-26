@@ -62,6 +62,19 @@ export class Leaves {
       if (r1 > 0) { this.v(B, n1, c0, F(k + 1, y0)); this.v(C, n0, c1, F(k, y1)); this.v(D, n1, c1, F(k + 1, y1)); }
     }
   }
+  // a limb of n sides that curves: rings square to the way it goes, one after the other with no break between them, along
+  // way(t) = [x, y, z], t 0 .. 1 in `steps`; r(t) thick, coloured c(t). bark: as for a tube, and its pattern runs on along it
+  limb(n, way, r, c, steps, bark) {
+    const P = Array.from({ length: steps + 1 }, (_, i) => way(i / steps)), rings = []; let u = null, s = P[0][1];
+    P.forEach((p, i) => {
+      const a = P[Math.max(0, i - 1)], b = P[Math.min(steps, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), d = [0, 1, 2].map((k) => (b[k] - a[k]) / l);
+      // the first side is square to the way it goes; each ring's is the last one's, laid square again: no twist
+      if (!u) u = Math.abs(d[1]) < 0.95 ? [0, 1, 0] : [1, 0, 0]; const g = u[0] * d[0] + u[1] * d[1] + u[2] * d[2], w = u.map((q, k) => q - g * d[k]), m = Math.hypot(...w); u = w.map((q) => q / m);
+      const v = [d[1] * u[2] - d[2] * u[1], d[2] * u[0] - d[0] * u[2], d[0] * u[1] - d[1] * u[0]], t = i / steps, R = r(t); if (i) s += Math.hypot(p[0] - P[i - 1][0], p[1] - P[i - 1][1], p[2] - P[i - 1][2]);
+      rings.push(Array.from({ length: n + 1 }, (_, k) => { const q = (k / n) * Math.PI * 2, N = [0, 1, 2].map((j) => u[j] * Math.cos(q) + v[j] * Math.sin(q)); return [p.map((o, j) => o + N[j] * R), N, c(t), [(k / n) * 6.28 * Math.max(bark, 0.12), s, this.bark]]; }));
+    });
+    for (let i = 0; i < steps; i++) for (let k = 0; k < n; k++) for (const [a, b] of [[0, 0], [0, 1], [1, 0], [0, 1], [1, 1], [1, 0]]) this.v(...rings[i + a][k + b]);
+  }
   // a whorl of boughs: a skirt from the trunk (height yt) out and down to its hem (height yh, radius r). The strip
   // wraps round it `rep` times; the hem's radius wanders a little so no two sides match. droop: a second ring
   // part way out, above the straight line, so the boughs arch.
@@ -233,8 +246,13 @@ export function leafyTree(cards, { lobes = LEAFY.LOBES.length, size = 1, trunkSi
     trunk(L, trunkSides, F.R[0], F.Y, F.R[1], mixc(barkDark, bark, 0.4), under);
     L.tube(trunkSides, 0, F.Y, 0, F.R[1], tx, ty - 0.2, tz, 0.03, under, shade, 0, F.R[0]);
     for (const [i, y0] of F.LIMBS) {
-      const [x, y, z] = K.LOBES[i], r = F.R[1] * 0.68, k = 0.5, ky = y0 + (y - y0) * 0.36;
-      L.tube(3, 0, y0 - 0.12, 0, r, x * k, ky, z * k, r * 0.68, under, mixc(shade, under, 0.6), i, r); L.tube(3, x * k, ky, z * k, r * 0.68, x * 0.85, y + 0.1, z * 0.85, 0.02, mixc(shade, under, 0.6), shade, i, r);
+      // out first and then up, in a bow, a little to one side; and half way along a bough leaves it for the other
+      const [x, y, z] = K.LOBES[i], r = Math.min(0.62 * F.R[1], 0.8 * (y0 < F.Y ? F.R[1] : F.R[1] + (0.03 - F.R[1]) * (y0 - F.Y) / (ty - 0.2 - F.Y))), lean = clamp01((y0 - 0.12 - F.Y) / (ty - 0.2 - F.Y)), side = hash(i, 61) < 0.5 ? -1 : 1, off = side * (0.1 + 0.12 * hash(i, 62)), tone = (t) => mixc(under, shade, t < 0.5 ? 0.8 * t : 0.4 + 1.2 * (t - 0.5));
+      const way = (t) => { const a = 2 * t * (1 - t), b = t * t, w = Math.sin(t * Math.PI) * off + Math.sin(t * Math.PI * 2) * 0.05 * side; return [tx * lean * (1 - t) * (1 - t) + x * (0.66 * a + 0.85 * b) - z * w, (y0 - 0.12) * (1 - t) * (1 - t) + (y0 + (y - y0) * 0.36) * a + (y + 0.1) * b, tz * lean * (1 - t) * (1 - t) + z * (0.66 * a + 0.85 * b) + x * w]; };
+      L.limb(4, way, (t) => r * (1 - t) ** 0.7 * 0.8 + 0.2 * r * (1 - t) + 0.014 * t, tone, 4, r);
+      const f = 0.42 + 0.2 * hash(i, 63), p = way(f), g = [C[0] + (p[0] * 1.5 + z * side * 0.75 - C[0]) * 0.8, p[1] + 0.75 + 0.5 * hash(i, 64), C[2] + (p[2] * 1.5 - x * side * 0.75 - C[2]) * 0.8], thick = (r * (1 - f) ** 0.7) * 0.62;
+      const far = (l) => Math.hypot(g[0] - l[0], g[1] - l[1], g[2] - l[2]), into = K.LOBES.reduce((a, l) => (far(l) - l[3] < far(a) - a[3] ? l : a)), pull = Math.min(1, 0.7 * into[3] / far(into)), e = [0, 1, 2].map((k) => into[k] + (g[k] - into[k]) * pull);   // (its end, in the leaves nearest to there)
+      L.limb(3, (t) => [p[0] + (e[0] - p[0]) * t, p[1] + (e[1] - p[1]) * (0.55 * t + 0.45 * t * t), p[2] + (e[2] - p[2]) * t], (t) => thick * (1 - t) + 0.008, (t) => tone(f + (1 - f) * t), 2, r);
     }
   } else if (lobes > 1 && trunkSides) {
     // a little way off it forks as well, three limbs into its three lobes, each a plain spike: a bare pole under a crown looks like a lollipop
@@ -434,6 +452,8 @@ float folded(vec3 p, bool needles) { return uSee.w < 0.5 ? 0.0 : max(seeHole(p, 
 export const BARK = 32;
 // and where a pixel covers this much of the way from one furrow to the next: on a thin limb they broke up into the rungs of a ladder
 export const FURROW = { A: 12, FADE: [0.3, 0.7] };
+// Within RELIEF m its furrows are as deep as they look (DEEP m from plate to furrow): they turn the light, and the plates crack finer
+export const RELIEF = { M: [5, 13], DEEP: 0.028, CRACK: [31, 4.2] };
 // Up close a painted needle is a blade 3 cm wide, like a maple leaf's lobe. Where one of its texels covers more than a
 // pixel (FADE: texels a pixel, gone by the second), it splits along its own way into STRANDS a texel, SHORT as long;
 // CUT: how deep the gaps bite, LIT: from the shade between two needles to a needle's lit side.
@@ -492,7 +512,7 @@ export function wearFoliage(sh, window = true) {
   sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
       varying vec3 vFol, vFall; varying float vSnow; uniform sampler2D uFol; vec4 fol; float leafy;
       ${TURN_GLSL}
-      float fvh(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
+      float fvh(vec2 p) { vec3 q = fract(p.xyx * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }   // (no sine: it is slow, and of big numbers noise on a phone)
       float fvn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(fvh(i), fvh(i + vec2(1, 0)), f.x), mix(fvh(i + vec2(0, 1)), fvh(i + vec2(1, 1)), f.x), f.y); }` + SEE_GLSL)
     .replace('#include <color_fragment>', `#include <color_fragment>
       fol = texture2D(uFol, vFol.xy); leafy = step(0.5, vFol.z);
@@ -508,7 +528,8 @@ export function wearFoliage(sh, window = true) {
         diffuseColor.rgb = mix(diffuseColor.rgb, ${v3(SNOW.TWIG)} * (0.75 + 0.6 * fol.r) * mix(1.0, ${f2(SNOW.HAZE)}, smoothstep(0.12, 0.34, max(tw.x, tw.y) / coarse)), -vSnow); diffuseColor.a *= mix(1.0, twig, -vSnow); if (vSnow < -0.5) leafy = 0.0; }
       else if (vSnow > 0.0 && leafy > 0.5) diffuseColor.rgb = mix(diffuseColor.rgb, ${v3(SNOW.WHITE)}, ${f2(SNOW.NEEDLES)} * smoothstep(0.42, 0.95, vSnow * (0.3 + 0.95 * fol.r + 0.35 * fol.g)));
       if (leafy > 0.5 && (vFol.y < ${FOL.NEEDLE[3].toFixed(2)} || vFol.x > ${FOL.BURST[0].toFixed(2)})) {
-        vec2 folP = vFol.xy * ${FOL.SIZE.toFixed(1)}, folW = fwidth(folP); float fineN = dot(folW, folW);
+        // (a spruce's boughs have their needles painted at the texture's full size; the crowns and the pines' tufts are drawn coarser, and split from further off)
+        vec2 folP = vFol.xy * (vFol.y < ${FOL.NEEDLE[3].toFixed(2)} ? ${FOL.SIZE.toFixed(1)} : ${FOL.UNIT.toFixed(1)}), folW = fwidth(folP); float fineN = dot(folW, folW);
         if (fineN < ${f2(NEEDLES.FADE[1] ** 2)}) {
           fineN = 1.0 - smoothstep(${NEEDLES.FADE.map((v) => f2(v * v)).join(', ')}, fineN);
           // (the needle under this texel, unblended: its neighbour points another way)
@@ -526,7 +547,7 @@ export function wearFoliage(sh, window = true) {
           diffuseColor.a *= smoothstep(${LOOK.EDGE_ON.map(f2).join(', ')}, turnV);
         }
       #endif
-      float barkW = fwidth(vFol.x) * ${FURROW.A.toFixed(1)};
+      float barkW = fwidth(vFol.x) * ${FURROW.A.toFixed(1)}, barkH = 0.5, barkN = 0.0;
       if (vFol.z < -1.5) {
         ${SMOOTH_BARK}
       } else if (vFol.z < -0.5) {
@@ -538,6 +559,10 @@ export function wearFoliage(sh, window = true) {
           float ba = abs(fvn(bp) * 2.0 - 1.0), bb = fvn(bp * vec2(1.9, 4.6) + 5.0);   // (a furrow where the first passes a half)
           bk = mix(smoothstep(-0.12, 0.5, ba) * 0.5 + (bb - 0.5) * 0.6 + 0.2, 0.5, max(smoothstep(${(BARK * BARK * 0.3).toFixed(1)}, ${(BARK * BARK).toFixed(1)}, bd), smoothstep(${FURROW.FADE.map(f2).join(', ')}, barkW)));
         }
+        if (bd < ${(RELIEF.M[1] ** 2).toFixed(1)}) {
+          barkN = (1.0 - smoothstep(${(RELIEF.M[0] ** 2).toFixed(1)}, ${(RELIEF.M[1] ** 2).toFixed(1)}, bd)) * (1.0 - smoothstep(${FURROW.FADE.map(f2).join(', ')}, barkW * 1.6));
+          bk -= (1.0 - smoothstep(0.0, 0.22, abs(fvn(vFol.xy * vec2(${RELIEF.CRACK.map((v) => v.toFixed(1)).join(', ')}) + bk * 2.0) * 2.0 - 1.0))) * 0.22 * barkN * (1.0 - smoothstep(${FURROW.FADE.map(f2).join(', ')}, barkW * ${(RELIEF.CRACK[0] / FURROW.A).toFixed(2)})); barkH = bk; bk += 0.05 * barkN;
+        }
         diffuseColor.rgb *= 0.5 + 0.95 * smoothstep(0.2, 0.8, bk);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.06, 0.085, 0.025), 0.55 * smoothstep(0.55, 0.8, bk) * (1.0 - smoothstep(0.2, 1.6, vFol.y)));
       }${window ? `
@@ -546,6 +571,12 @@ export function wearFoliage(sh, window = true) {
       #endif` : ''}`)
     .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
       normal = normalize(vNormal);
+      vec2 barkD = vec2(dFdx(barkH), dFdy(barkH)); vec3 barkX = dFdx(vFogV), barkY = dFdy(vFogV);
+      if (barkN > 0.0) {
+        // (as three.js bumps a surface, from its height a pixel on and a pixel down)
+        barkX = (viewMatrix * vec4(barkX, 0.0)).xyz; barkY = (viewMatrix * vec4(barkY, 0.0)).xyz; vec3 b1 = cross(barkY, normal), b2 = cross(normal, barkX); float bdet = dot(barkX, b1);
+        normal = normalize(abs(bdet) * normal - sign(bdet) * ${RELIEF.DEEP.toFixed(3)} * barkN * (barkD.x * b1 + barkD.y * b2));
+      }
       normal = normalize(normal + normalize(cross(normal, viewMatrix[1].xyz) + vec3(1e-5)) * (fol.b - 0.5) * ${f2(LOOK.TURN)} * leafy);`);
 }
 // smooth: the frame has MSAA (Medium and up), so the cut-out edges are smoothed by it; without, a hard cut

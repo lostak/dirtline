@@ -1,7 +1,8 @@
 // The painter of the foliage texture (src/foliage.js says what is on it). Kept apart from three.js: the tile worker runs it, so
 // that a phone starting a ride does not stand still for it.
 export const FOL = {
-  SIZE: 512, LEVELS: 8,       // 512 .. 4 px
+  SIZE: 1024, LEVELS: 9,      // 1024 .. 4 px
+  UNIT: 512,                  // the painters below measure in units: so many across it
   BOUGHS: 5,                  // boughs across the strip
   CUT: 0.5,                   // alpha under this is cut away
   // parts of the texture: [u0, v0, u1, v1]
@@ -28,10 +29,11 @@ export const pineRadius = (y) => { if (y < PINE.BASE || y > PINE.TOP) return 0; 
 // A painter over an RGBA byte image: tapered strokes and leaves, each over what was there. wrap: the strip's
 // left and right edges meet.
 class Paint {
-  constructor(n) { this.n = n; this.px = new Uint8Array(n * n * 4); this.box = [0, 0, n, n]; this.wrap = false; }
-  // a tapered blade from (x0, y0) to (x1, y1), half widths w0 -> w1 (px); belly: leaf-shaped (widest in the middle)
+  constructor(n) { this.n = n; this.s = n / FOL.UNIT; this.px = new Uint8Array(n * n * 4); this.box = [0, 0, n, n]; this.wrap = false; }
+  // a tapered blade from (x0, y0) to (x1, y1), half widths w0 -> w1 (units); belly: leaf-shaped (widest in the middle)
   blade(x0, y0, x1, y1, w0, w1, r, g, b, belly = 0) {
-    const { n, px, box, wrap } = this, dx = x1 - x0, dy = y1 - y0, L2 = dx * dx + dy * dy || 1e-6, W = Math.max(w0, w1, belly) + 0.7;
+    const { n, px, box, wrap, s } = this; x0 *= s; y0 *= s; x1 *= s; y1 *= s; w0 *= s; w1 *= s; belly *= s;
+    const dx = x1 - x0, dy = y1 - y0, L2 = dx * dx + dy * dy || 1e-6, W = Math.max(w0, w1, belly) + 0.7;
     const [bx0, by0, bx1, by1] = box;
     const ya = Math.max(by0, Math.floor(Math.min(y0, y1) - W)), yb = Math.min(by1 - 1, Math.ceil(Math.max(y0, y1) + W));
     let xa = Math.floor(Math.min(x0, x1) - W), xb = Math.ceil(Math.max(x0, x1) + W);
@@ -60,36 +62,28 @@ class Paint {
 export const needleB = (a) => 0.5 + 0.45 * Math.sin(a), needleSin = (b) => (b - 0.5) / 0.45;
 // a needle that hangs lies along the same line as one that rises the other way
 export const lineB = (a) => needleB(Math.cos(a) < 0 ? a + Math.PI : a);
-// a spruce bough: a stem from the trunk (y0) to its tip (y1) with side twigs, each a row of needles both sides
+// a spruce bough: a stem from the trunk (y0) to its tip (y1), side twigs along it that bend outward and carry twigs of their own, each a
+// brush of short needles. No two alike: twigs as regular as a ladder's rungs are what gives a painted tree away
+export const TWIGS = { SIDE: 15, OWN: 4, NEEDLE: 3.7, STEP: 1.75 };   // side twigs on each side, the most each carries, a needle's length and how far apart they are (units)
 function bough(P, x, y0, y1, half, seed) {
-  const len = y1 - y0, TW = 13;
-  // twigs from the trunk outward, so the outer ones lie on top like shingles; then the stem's own needles
-  for (let i = 0; i < TW; i++) {
-    const t = i / (TW - 1), y = y0 + len * (0.02 + t * 0.86 + (hash(seed * 97 + i, 23) - 0.5) * 0.05);
-    for (const s of [-1, 1]) {
-      const h = hash(seed * 97 + i * 2 + (s > 0 ? 1 : 0), 3), h2 = hash(seed * 97 + i * 2 + (s > 0 ? 1 : 0), 4);
-      // longest two-thirds out, short at the tip: a spear-shaped spray
-      const L = half * (0.35 + 0.95 * Math.sin(Math.PI * Math.min(1, 0.2 + t * 0.78))) * (0.8 + h * 0.4);
-      const a = 0.45 + h2 * 0.75 + (1 - t) * 0.25;            // angle off the stem
-      const ex = x + s * Math.sin(a) * L, ey = y + Math.cos(a) * L * 0.95;
-      const lum = 0.3 + 0.24 * t + h * 0.12, N = Math.max(5, Math.round(L / 2.6)), tilt = 0.5 + s * 0.3;
-      P.blade(x, y, ex, ey, 1.6, 0.8, lum * 0.55, 0, tilt);  // the twig itself
-      for (let k = 0; k < N; k++) {
-        const u = (k + 0.4) / N, nx = x + (ex - x) * u, ny = y + (ey - y) * u, nl = 6.4 * (1 - 0.45 * u) + 1.2;
-        const ta = Math.atan2(ex - x, ey - y), j = hash(seed * 1009 + i * 53 + k * 7 + (s > 0 ? 500 : 0), 5);
-        for (const q of [-1, 1]) {
-          const na = ta + q * (0.62 + j * 0.3), v = lum * (0.8 + 0.35 * u + 0.3 * (j - 0.5)) + (q === s ? 0.05 : -0.03);
-          P.blade(nx, ny, nx + Math.sin(na) * nl, ny + Math.cos(na) * nl, 1.15, 0.55, v, clamp01((u - 0.55) * 1.2 + (t - 0.6) * 0.6), needleB(na));
-        }
-      }
-      P.blade(ex, ey, ex + Math.sin(a) * s * 5, ey + Math.cos(a) * 5, 1.3, 0.6, lum + 0.16, 0.8, tilt);
-    }
+  const len = y1 - y0, { SIDE, OWN, NEEDLE, STEP } = TWIGS, sway = (hash(seed, 20) - 0.5) * half * 0.35, stem = (t) => [x + sway * t * t, y0 + len * t];
+  // a twig from (ax, ay) on its way a, bending by `bend` over its length l; its needles both sides. lum: at its foot, tip: how young its end is
+  const twig = (ax, ay, a, l, bend, lum, tip, s0) => {
+    const N = Math.max(3, Math.round(l / STEP)), at = []; let px = ax, py = ay; for (let k = 0; k <= N; k++) { const d = a + bend * (k / N); at.push([px, py, d]); px += Math.sin(d) * l / N; py += Math.cos(d) * l / N; }
+    P.blade(ax, ay, at[N >> 1][0], at[N >> 1][1], 1, 0.7, lum * 0.5, 0, needleB(a)); P.blade(at[N >> 1][0], at[N >> 1][1], at[N][0], at[N][1], 0.7, 0.5, lum * 0.6, 0, needleB(a));
+    for (let k = 0; k <= N; k++) { const [qx, qy, d] = at[k], u = k / N, j = hash(s0 + k, 5), l2 = NEEDLE * (1 - 0.4 * u) * (0.75 + 0.5 * j);
+      for (const q of [-1, 1]) { const na = d + q * (0.95 - 0.45 * u + 0.3 * (hash(s0 + k, 7 + q) - 0.5)); P.blade(qx, qy, qx + Math.sin(na) * l2, qy + Math.cos(na) * l2, 0.62, 0.3, lum * (0.72 + 0.5 * u + 0.36 * (j - 0.5)) * (q * Math.sin(a) < 0 ? 1.12 : 0.92), clamp01((u - 0.55) * 1.1 + tip), lineB(na)); } }
+    return at;
+  };
+  P.blade(...stem(0), ...stem(0.55), 2, 1.3, 0.12, 0, 0.5); P.blade(...stem(0.55), ...stem(0.98), 1.3, 0.7, 0.2, 0.1, 0.5);
+  // from the trunk outward, so the outer ones lie on top like shingles
+  for (let i = 0; i < SIDE; i++) for (const s of [-1, 1]) {
+    const o = seed * 977 + i * 2 + (s > 0 ? 1 : 0), h = hash(o, 3), h2 = hash(o, 4), h3 = hash(o, 23), t = clamp01((i + 0.15 + 0.7 * h3) / SIDE) * 0.93, [px, py] = stem(t); if (h3 > 0.93) continue;   // (here and there one is missing)
+    // longest two-thirds out, short at the tip: a spear-shaped spray
+    const L = half * (0.32 + 0.98 * Math.sin(Math.PI * Math.min(1, 0.2 + t * 0.78))) * (0.62 + h * 0.62), a = s * (0.55 + h2 * 0.75 + (1 - t) * 0.3), bend = -s * (0.15 + 0.55 * hash(o, 29)), lum = 0.2 + 0.22 * t + 0.32 * h, young = (t - 0.6) * 0.6, at = twig(px, py, a, L, bend, lum * 0.92, young, o * 101);
+    const M = Math.min(OWN, Math.round(L / 9)); for (let m = 0; m < M; m++) { const u = (m + 0.4 + 0.5 * hash(o * 7 + m, 30)) / (M + 0.5), [qx, qy, d] = at[Math.min(at.length - 1, Math.round(u * (at.length - 1)))], q = (m + i) & 1 ? 1 : -1; twig(qx, qy, d + q * (0.5 + 0.4 * hash(o * 7 + m, 31)), L * (0.44 - 0.2 * u) * (0.7 + 0.6 * hash(o * 7 + m, 32)), -q * 0.35, lum * (0.9 + 0.35 * hash(o * 7 + m, 33)), young + 0.12, o * 101 + 40 + m * 23); }
   }
-  for (let k = 0; k < 26; k++) {
-    const u = (k + 0.5) / 26, y = y0 + len * u, j = hash(seed * 31 + k, 6);
-    for (const q of [-1, 1]) P.blade(x, y, x + q * (4.4 - u * 1.4), y + 5.5, 1.2, 0.55, 0.42 + 0.22 * u + j * 0.1, clamp01(u * 1.3 - 0.75), needleB(q * 0.55));
-  }
-  P.blade(x, y0 + len * 0.9, x, y1, 1.6, 0.6, 0.7, 0.9, 0.5);
+  twig(...stem(0.86), sway * 0.02, len * 0.14, 0, 0.52, 0.55, seed * 31 + 9);
 }
 
 // a leafy spray: N leaves on twigs in a round card (centre cx, cy, radius R px), back to front, the inner ones darker
@@ -238,12 +232,12 @@ function bleed(px, n, [x0, y0, x1, y1]) {
 export function foliageLevels(...a) { const it = foliageSteps(...a); let r; do r = it.next(); while (!r.done); return r.value; }
 // ... a piece at a time: in the tile worker the ground of a ride about to start goes between them
 export function* foliageSteps(pines = false, from = null, desert = false) {
-  const n = FOL.SIZE, P = new Paint(n), R = regions(n), parts = from ? (!!from.desert === desert ? [3] : [1, 3]) : [0, 1, 2, 3];
+  const n = FOL.SIZE, U = FOL.UNIT, P = new Paint(n), R = regions(n), parts = from ? (!!from.desert === desert ? [3] : [1, 3]) : [0, 1, 2, 3];
   if (from) { P.px.set(from[0].data); for (const [x0, y0, x1, y1] of parts.map((i) => R[i])) for (let y = y0; y < y1; y++) P.px.fill(0, (y * n + x0) * 4, (y * n + x1) * 4); } else yield* common(P, n, R);
   yield;
-  if (parts.includes(1)) { P.box = R[1]; (desert ? scaleSpray : spray)(P, n * 0.25, n * 0.75, n * 0.238, 1); yield; }
+  if (parts.includes(1)) { P.box = R[1]; (desert ? scaleSpray : spray)(P, U * 0.25, U * 0.75, U * 0.238, 1); yield; }
   P.box = R[3];
-  if (pines) { P.box = [n * 0.75, n * 0.5, n, n * 0.75]; burst(P, n * 0.875, n * 0.625, n * 0.114, 0); P.box = [n * 0.75, n * 0.75, n, n]; pinetop(P, ...P.box); } else sprucetop(P, ...P.box);
+  if (pines) { P.box = [n * 0.75, n * 0.5, n, n * 0.75]; burst(P, U * 0.875, U * 0.625, U * 0.114, 0); P.box = [n * 0.75, n * 0.75, n, n]; pinetop(P, U * 0.75, U * 0.75, U, U); } else sprucetop(P, U * 0.75, U * 0.5, U, U);
   yield;
   for (const i of parts) { bleed(P.px, n, R[i]); yield; }
   const want = R.map((r) => coverOf(P.px, n, r)), out = [{ width: n, height: n, data: P.px }];
@@ -269,15 +263,16 @@ export function* foliageSteps(pines = false, from = null, desert = false) {
 }
 // what every park's texture has: the boughs and the fern
 function* common(P, n, R) {
+  const U = FOL.UNIT;
   // the strip: a dim understorey of boughs (seen between the front ones), then the front row
   // near the trunk the boughs overlap into a solid dark mass, ragged where it ends
   P.box = R[0]; P.wrap = true;
   for (let y = 0; y < n * 0.17; y++) for (let x = 0; x < n; x++) { const k = (y * n + x) * 4; P.px[k] = 36; P.px[k + 1] = 0; P.px[k + 2] = 128; P.px[k + 3] = 255; }
-  for (let i = 0; i < 520; i++) { const x = hash(i, 24) * n, y = n * (0.02 + 0.2 * hash(i, 25)), a = (hash(i, 26) - 0.5) * 2.2, l = 14 + 20 * hash(i, 27); P.blade(x, y, x + Math.sin(a) * l, y + Math.cos(a) * l, 2.6, 0.8, 0.16 + 0.14 * hash(i, 28), 0, 0.5 + a * 0.2); }
-  const w = n / FOL.BOUGHS, H = n / 2;
+  for (let i = 0; i < 520; i++) { const x = hash(i, 24) * U, y = U * (0.02 + 0.2 * hash(i, 25)), a = (hash(i, 26) - 0.5) * 2.2, l = 14 + 20 * hash(i, 27); P.blade(x, y, x + Math.sin(a) * l, y + Math.cos(a) * l, 2.6, 0.8, 0.16 + 0.14 * hash(i, 28), 0, 0.5 + a * 0.2); }
+  const w = U / FOL.BOUGHS, H = U / 2;
   for (let i = 0; i < FOL.BOUGHS; i++) { bough(P, (i + 0.98) * w, -8, H * (0.76 + hash(i, 1) * 0.1), w * 0.5, 50 + i); yield; }
-  for (let y = 0; y < H; y++) for (let x = 0; x < n; x++) P.px[(y * n + x) * 4] *= 0.66;   // the back row is in the front one's shade
-  for (let i = 0; i < FOL.BOUGHS; i++) { bough(P, (i + 0.42 + hash(i, 2) * 0.16) * w, -8, H * (0.88 + hash(i, 1) * 0.1), w * 0.52, i); yield; }
+  for (let y = 0; y < n / 2; y++) for (let x = 0; x < n; x++) P.px[(y * n + x) * 4] *= 0.66;   // the back row is in the front one's shade
+  for (let i = 0; i < FOL.BOUGHS; i++) { bough(P, (i + 0.42 + hash(i, 2) * 0.16) * w, -8, H * (0.82 + hash(i, 1) * 0.1), w * 0.52, i); yield; }
   P.wrap = false;
-  P.box = [n * 0.5, n / 2, n * 0.75, n]; frond(P, n * 0.625, n / 2 + 1, n - 4, n * 0.115, 0);
+  P.box = [n * 0.5, n / 2, n * 0.75, n]; frond(P, U * 0.625, U / 2 + 1, U - 4, U * 0.115, 0);
 }

@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
-import { FOL, SPRAY, foliageLevels, coverOf, SPRUCE, spruceRadius, LEAFY, sphereDirs, inCrown, SEE_GLSL, WINDOW, setSee, seeHole, SEE, LOOK, NEEDLES, needleB, needleSin, wearFoliage, fernGeometry, shrubGeometry, sprigGeometry, leafyTree, BARK, FURROW } from '../src/foliage.js';
+import { FOL, SPRAY, foliageLevels, coverOf, SPRUCE, spruceRadius, LEAFY, sphereDirs, inCrown, SEE_GLSL, WINDOW, setSee, seeHole, SEE, LOOK, NEEDLES, needleB, needleSin, wearFoliage, fernGeometry, shrubGeometry, sprigGeometry, leafyTree, BARK, RELIEF, FURROW } from '../src/foliage.js';
 import { treeGeometries } from '../src/world.js';
 import { CROWN } from '../src/treeshade.js';
 
@@ -35,6 +35,18 @@ test('needles: each one says which way it points, and splits into strands that w
   assert.ok(NEEDLES.FADE[0] >= 0.5 && NEEDLES.FADE[1] < 2.5 && NEEDLES.STRANDS / 2 * NEEDLES.FADE[1] < 1, 'gone before a strand is thinner than a pixel');
   const sh = { uniforms: {}, vertexShader: '#include <common>\n#include <begin_vertex>', fragmentShader: '#include <common>\n#include <color_fragment>\n#include <normal_fragment_begin>' }; wearFoliage(sh);
   const at = sh.fragmentShader.indexOf('float strand'); assert.ok(at > 0 && at < sh.fragmentShader.indexOf('seeHole(vFogV, 0.0) >'), 'before the window that keeps the rider in sight');
+});
+
+test('a spruce bough: twigs that carry twigs, none like the next one, finer than two centimetres, as light as it was', () => {
+  const L = foliageLevels()[0], px = L.data, n = FOL.SIZE, on = (x, y) => px[(y * n + ((x % n) + n) % n) * 4 + 3] > 127, w = n / FOL.BOUGHS; assert.equal(L.width, n); assert.ok(n >= 2 * FOL.UNIT);
+  // one bough is not the next one moved along, nor its own mirror image (the old ones were: a ladder)
+  const alike = (f) => { let s = 0, c = 0; for (let y = Math.floor(n * 0.25); y < n * 0.42; y += 2) for (let x = 0; x < n; x += 2) { const p = on(x, y), q = on(Math.round(f(x)), y); if (p || q) c++; if (p && q) s++; } return s / c; };
+  for (let k = 1; k < FOL.BOUGHS; k++) assert.ok(alike((x) => x + k * w) < 0.75, `bough ${k}: ${alike((x) => x + k * w).toFixed(2)}`); for (let i = 0; i < FOL.BOUGHS; i++) assert.ok(alike((x) => 2 * (i + 0.5) * w - x) < 0.75, `mirrored at ${i}`);
+  // fine: from light to dark and back within a few texels, a texel at the crown's rim being about a centimetre
+  const texel = 2 * Math.PI * SPRUCE.R / n; assert.ok(texel < 0.014); let turns = 0, all = 0; for (let y = Math.floor(n * 0.2); y < n * 0.4; y += 3) for (let x = 1; x < n - 1; x++) if (on(x - 1, y) && on(x, y) && on(x + 1, y)) { all++; const a = px[(y * n + x - 1) * 4], b = px[(y * n + x) * 4], c = px[(y * n + x + 1) * 4]; if ((b - a) * (c - b) < -9) turns++; } assert.ok(turns / all > 0.12, `${(turns / all).toFixed(3)}`);
+  // light and depth, from the trunk outward
+  const band = (a, b) => { let s = 0, c = 0; for (let y = Math.floor(a * n); y < b * n; y++) for (let x = 0; x < n; x++) if (on(x, y)) { s += px[(y * n + x) * 4]; c++; } return [s / c, c / ((b - a) * n * n)]; }, B = [[0, 0.06], [0.12, 0.18], [0.25, 0.31], [0.37, 0.43]].map((q) => band(...q)); for (let i = 1; i < 4; i++) assert.ok(B[i][0] > B[i - 1][0] * 1.08 && B[i][1] <= B[i - 1][1] + 0.02, B.map((q) => q.map((v) => v.toFixed(2)).join(' ')).join(', ')); assert.ok(B[0][0] < 70 && B[2][0] > 95 && B[2][0] < 140, B.join(' ')); assert.ok(B[3][1] > 0.3 && B[3][1] < 0.7, 'open at its end');
+  let top = 0; for (let x = 0; x < n; x++) if (on(x, n / 2 - 2)) top++; assert.ok(top < n * 0.004, `${top} dots cut off at the strip's edge`);
 });
 
 test('pine tufts: painted as brushes of separate needles, lit on top, with sky between them', () => {
@@ -124,7 +136,7 @@ test('bark: the furrows run on over every joint of a trunk, and a spruce is dark
 });
 
 test('a broadleaf spray: leaves of a real size, in clumps with dark between them, on twigs', () => {
-  const m = LEAFY.CARD / (FOL.LEAF[2] * FOL.SIZE), long = [0.75, 1.25].map((k) => SPRAY.L * k * m * 100), wide = SPRAY.W * 2 * m * 100;   // cm on a tree of size 1 (most are 1 to 2)
+  const m = LEAFY.CARD / (FOL.LEAF[2] * FOL.UNIT), long = [0.75, 1.25].map((k) => SPRAY.L * k * m * 100), wide = SPRAY.W * 2 * m * 100;   // cm on a tree of size 1 (most are 1 to 2)
   assert.ok(long[0] > 3.5 && long[1] < 9 && wide > 2 && wide < 4, `${long.map((v) => v.toFixed(1))} x ${wide.toFixed(1)} cm`);
   // light and dark from clump to clump, not only leaf to leaf: means over blocks as big as a clump differ
   const n = FOL.SIZE, px = foliageLevels()[0].data, b = 32, means = []; let lo = 255, hi = 0;
@@ -224,9 +236,36 @@ test('a broadleaf a little way off forks as well: no bare pole under its crown, 
   for (const q of bark) if (q.y > 0.6 && q.y < F.Y + 0.2) assert.ok(Math.hypot(q.x, q.z) < F.R[0] + 1e-6);
 });
 
+test('limbs curve and fork: no kink sharper than a bend in a branch, thinner all the way, each out of the trunk it leaves, every end in the leaves', async () => {
+  const { KINDS, Leaves, leafyTree: tree } = await import('../src/foliage.js'), was = Leaves.prototype.limb, all = [];
+  Leaves.prototype.limb = function (n, way, r, c, steps, bark) { const at = this.pos.length; was.call(this, n, way, r, c, steps, bark); all.push({ n, way, r, c, steps, pos: this.pos.slice(at), nor: this.nor.slice(at) }); };
+  try {
+    for (const [kind, K] of Object.entries(KINDS)) {
+      all.length = 0; tree(11, { trunkSides: 5, kind }); const F = K.FORK, [tx, ty, tz] = K.LOBES[0]; assert.equal(all.length, F.LIMBS.length * 2, `${kind}: a bough on every limb`);
+      all.forEach((l, q) => {
+        const P = Array.from({ length: l.steps + 1 }, (_, i) => l.way(i / l.steps)), d = P.slice(1).map((p, i) => p.map((v, k) => v - P[i][k])).map((v) => v.map((o) => o / Math.hypot(...v))), who = `${kind} ${q}`;
+        for (let i = 1; i < d.length; i++) assert.ok(d[i].reduce((s, v, k) => s + v * d[i - 1][k], 0) > Math.cos(0.75), `${who}: bends ${Math.acos(d[i].reduce((s, v, k) => s + v * d[i - 1][k], 0)).toFixed(2)}`);
+        for (let i = 1; i <= l.steps; i++) assert.ok(l.r(i / l.steps) < l.r((i - 1) / l.steps) && l.r(i / l.steps) > 0.005, `${who}: thinner`);
+        // its rings: as thick as it says, and every surface looks away from its middle
+        for (let i = 0; i < l.pos.length; i += 3) { const p = [l.pos[i], l.pos[i + 1], l.pos[i + 2]], k = P.map((o) => Math.hypot(o[0] - p[0], o[1] - p[1], o[2] - p[2])), m = k.findIndex((v, j) => Math.abs(v - l.r(j / l.steps)) < 1e-9); assert.ok(m >= 0, `${who}: off its way`); assert.ok(p.reduce((s, v, j) => s + (v - P[m][j]) * l.nor[i + j], 0) > l.r(m / l.steps) * 0.999); }
+        const e = P.at(-1), lobes = K.LOBES.some(([x, y, z, r]) => Math.hypot(e[0] - x, e[1] - y, e[2] - z) < r * 1.05); assert.ok(lobes, `${who} ends in the open at ${e.map((v) => v.toFixed(2))}`);
+        if (q % 2) { const m = all[q - 1], f = Math.min(...Array.from({ length: 101 }, (_, i) => { const o = m.way(i / 100); return Math.hypot(o[0] - P[0][0], o[1] - P[0][1], o[2] - P[0][2]); })); assert.ok(f < 0.02 && l.r(0) < m.r(0) * 0.8, `${who}: out of its limb`); return; }
+        // the ring it starts with is inside the trunk
+        const y = P[0][1], u = Math.max(0, (y - F.Y) / (ty - 0.2 - F.Y)), R = u ? F.R[1] + (0.03 - F.R[1]) * u : F.R[1]; assert.ok(Math.hypot(P[0][0] - tx * u, P[0][2] - tz * u) + l.r(0) < R * 1.02, `${who}: starts outside its trunk, ${l.r(0).toFixed(3)} in ${R.toFixed(3)}`);
+      });
+    }
+  } finally { Leaves.prototype.limb = was; }
+});
+
+test('bark up close: its furrows are as deep as they look, and gone before a pixel spans them', () => {
+  const sh = { uniforms: {}, vertexShader: '#include <common>\n#include <begin_vertex>', fragmentShader: '#include <common>\n#include <color_fragment>\n#include <normal_fragment_begin>' }; wearFoliage(sh); const F = sh.fragmentShader;
+  assert.ok(F.indexOf('vec2 barkD = vec2(dFdx(barkH)') < F.indexOf('if (barkN > 0.0)'), 'measured outside the branch'); assert.ok(F.indexOf('barkH = bk') < F.indexOf('vec2 barkD')); assert.ok(RELIEF.M[1] < BARK && RELIEF.DEEP > 0.01 && RELIEF.DEEP < 0.06);
+  assert.ok(F.includes(`barkW * ${(RELIEF.CRACK[0] / FURROW.A).toFixed(2)}`), 'the finer cracks go sooner, as much as they are finer');
+});
+
 test('bark: furrows on the trunks near you, none where a pixel spans most of the way from one to the next', () => {
   const sh = { uniforms: {}, vertexShader: '#include <common>\n#include <begin_vertex>', fragmentShader: '#include <common>\n#include <color_fragment>\n#include <normal_fragment_begin>' }; wearFoliage(sh);
-  const F = sh.fragmentShader, w = F.indexOf(`float barkW = fwidth(vFol.x) * ${FURROW.A.toFixed(1)};`); assert.ok(w > 0 && w < F.indexOf('if (vFol.z < -0.5)'), 'measured outside the branch');
+  const F = sh.fragmentShader, w = F.indexOf(`float barkW = fwidth(vFol.x) * ${FURROW.A.toFixed(1)},`); assert.ok(w > 0 && w < F.indexOf('if (vFol.z < -0.5)'), 'measured outside the branch');
   assert.ok(F.includes(`&& barkW < ${FURROW.FADE[1].toFixed(2)})`) && F.includes(`smoothstep(${FURROW.FADE.map((v) => v.toFixed(2)).join(', ')}, barkW)`) && F.includes(`vFol.xy * vec2(${FURROW.A.toFixed(1)}, 0.75)`));
   // a phone's pixel, radians; a trunk carries its bark at its own girth, a limb the trunk's girth of it round a much thinner stick
   const px = 2 * Math.tan(28 * Math.PI / 180) / 784, of = (d, r) => px * d * FURROW.A * LEAFY.FORK.R[0] / r;
