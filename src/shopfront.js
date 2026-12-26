@@ -15,6 +15,7 @@ export const BOARD = {
   HEAD: 2.35,                                                                      // m over the ground, at least
   AWNING: { SHARE: 0.62, DEEP: 1.25, DROP: 0.48, HEM: 0.2, STRIPE: 0.46 },
 };
+const f = (v) => v.toFixed(3);
 const SANS = '"Barlow Condensed","Arial Narrow",Arial,sans-serif', SERIF = 'Georgia,"Noto Serif","Times New Roman",serif';
 // [board, letters, trim, font, style]; the first of a kind is its commonest
 export const LOOKS = {
@@ -25,6 +26,14 @@ export const LOOKS = {
 };
 const pick = (a, r) => a[Math.min(a.length - 1, Math.floor(r * r * a.length))];
 export const lookOf = (t) => pick(LOOKS[t.kind] || LOOKS.shop, lot(t.id, 3));
+// In the evening pale letters on a dark board shine of themselves; dark ones on a pale board have small lamps over them, one every
+// EVERY metres, whose light runs out down the board. (The whole pale board once shone, and nobody could read it.)
+// PALE: how bright a pale letter is painted (linear), from which on it shines. HALO: how much of the letters' or the board's light is round it
+export const NIGHT = { LETTER: 0.9, BACK: 0.35, PALE: [0.1, 0.45], EVERY: 1.35, POOL: 0.5, REST: 0.07, HALO: [0.6, 0.3] };
+const lum = (hex) => { const n = parseInt(hex.slice(1), 16); return 0.3 * (n >> 16) + 0.59 * ((n >> 8) & 255) + 0.11 * (n & 255); };
+export const shines = (t) => { const [board, ink] = lookOf(t); return lum(ink) > lum(board); };
+// how brightly the lamps light a pale board w metres long, u along and v up it (0 .. 1). JS twin of the shader's
+export const lampOn = (u, v, w) => { const n = Math.max(1, Math.round(w / NIGHT.EVERY)), q = ((u * n) % 1 - 0.5) * w / n, d = 1 - v; return NIGHT.REST + NIGHT.POOL * Math.exp(-(q * q * 3 / (0.35 + d) + d * 1.3)); };
 
 // how far a shop is lifted to its street (the house is built)
 export const liftOf = (b, t, r = windOf(b)) => shopLift(t, r, b.low, b.base, b.top, b.style.floor);
@@ -78,11 +87,14 @@ export function boardShape() {
 export function boardMaterial(map) {
   const m = new THREE.MeshLambertMaterial(); m.onBeforeCompile = (sh) => {
     sh.uniforms.boards = { value: map }; sh.uniforms.uLit = windowLight;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float layer; varying vec2 vB; flat out float vLayer;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvB = uv; vLayer = layer;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vB; flat in float vLayer; uniform float uLit; uniform mediump sampler2DArray boards;').replace('#include <color_fragment>', '#include <color_fragment>\nvec3 painted = texture(boards, vec3(vB, vLayer)).rgb; painted *= painted * (0.3 * painted + 0.7); diffuseColor.rgb = painted;')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += painted * uLit * 0.75;');   // evenings: a lamp over it
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float layer; varying vec2 vB; flat out float vLayer; flat out float vWide;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvB = uv; vLayer = layer; vWide = 1.0;\n#ifdef USE_INSTANCING\nvWide = length(instanceMatrix[0].xyz);\n#endif');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vB; flat in float vLayer; flat in float vWide; uniform float uLit; uniform mediump sampler2DArray boards;').replace('#include <color_fragment>', '#include <color_fragment>\nvec3 painted = texture(boards, vec3(vB, floor(vLayer))).rgb; painted *= painted * (0.3 * painted + 0.7); diffuseColor.rgb = painted;')
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n      if (uLit > 0.0) {   // (NIGHT; layer and a half: the letters shine)
+        if (fract(vLayer) > 0.25) totalEmissiveRadiance += painted * uLit * mix(${f(NIGHT.BACK)}, ${f(NIGHT.LETTER)}, smoothstep(${f(NIGHT.PALE[0])}, ${f(NIGHT.PALE[1])}, max(painted.r, painted.g)));
+        else { float n = max(1.0, floor(vWide / ${f(NIGHT.EVERY)} + 0.5)), q = (fract(vB.x * n) - 0.5) * vWide / n, d = 1.0 - vB.y; totalEmissiveRadiance += painted * vec3(1.0, 0.86, 0.66) * uLit * (${f(NIGHT.REST)} + ${f(NIGHT.POOL)} * exp(-(q * q * 3.0 / (0.35 + d) + d * 1.3))); }
+      }`);
   };
-  m.customProgramCacheKey = () => 'dl-board-1'; return wettenAs(m, 'wall');
+  m.customProgramCacheKey = () => 'dl-board-2'; return wettenAs(m, 'wall');
 }
 export class Boards {
   constructor(root) { this.root = root; this.at = []; this.up = new Map(); this.free = []; this.im = null; this.want = []; this.setQuality('low'); }
@@ -110,7 +122,7 @@ export class Boards {
   }
   lay() {
     if (!this.im) return; const m = new THREE.Matrix4(), tint = new THREE.Color(), T = BOARD.THICK; let n = 0;
-    for (const [o, i] of this.up) { const s = o.spot; m.set(s.ux * s.w, 0, s.nx * T, s.x + s.nx * T / 2, 0, s.h, 0, s.y, s.uz * s.w, 0, s.nz * T, s.z + s.nz * T / 2, 0, 0, 0, 1); m.toArray(this.im.instanceMatrix.array, n * 16); this.layer.array[n] = i; tint.set(lookOf(o.t)[0]).toArray(this.halo.instanceColor.array, n++ * 3); }
+    for (const [o, i] of this.up) { const s = o.spot; m.set(s.ux * s.w, 0, s.nx * T, s.x + s.nx * T / 2, 0, s.h, 0, s.y, s.uz * s.w, 0, s.nz * T, s.z + s.nz * T / 2, 0, 0, 0, 1); m.toArray(this.im.instanceMatrix.array, n * 16); this.layer.array[n] = i + (shines(o.t) ? 0.5 : 0); tint.set(lookOf(o.t)[+shines(o.t)]).multiplyScalar(NIGHT.HALO[shines(o.t) ? 0 : 1]).toArray(this.halo.instanceColor.array, n++ * 3); }
     this.im.count = this.halo.count = n; this.halo.instanceColor.needsUpdate = true; this.im.instanceMatrix.needsUpdate = this.layer.needsUpdate = true;
   }
   drop() { this.up.clear(); this.want = []; if (this.im) { this.root.remove(this.im); this.im.geometry.dispose(); this.im.material.dispose(); this.im.dispose(); this.map.dispose(); this.root.remove(this.halo); this.halo.geometry.dispose(); this.im = this.halo = null; } }

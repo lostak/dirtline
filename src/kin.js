@@ -54,6 +54,12 @@ const inside = ([s, n, w, e], lat, lon) => lat >= s && lat <= n && lon >= w && l
 export const kinAt = (lat, lon) => (inside(ASPEN.BOX, lat, lon) ? 'aspen' : inside(GUMS, lat, lon) ? 'gum' : birchAt(lat, lon) ? 'birch' : 'maple');
 export const birchAt = (lat, lon) => (BIRCH.find((b) => inside(b.box, lat, lon)) || { share: 0 }).share;
 
+// Sagebrush grows far beyond the desert (src/climate.js knows that one): over the open, sunny slopes of the mountain West, from the east side
+// of the Sierra and the Cascades to the front of the Rockies, up to where it gets alpine. [south, north, west, east, the share of the
+// shrubs on bare, dry ground that are]. FADE: m under that height over which they give out. SOIL: how bare the photo shows the ground, from the first to all of them
+export const SAGE = { BOXES: [[35.4, 47.5, -117.5, -104.6, 0.88], [37, 39, -119.3, -117.5, 0.75], [39, 42, -120.4, -117.5, 0.5], [42, 47.5, -121.7, -117.5, 0.55]], TOP: (lat) => 3150 - 90 * (lat - 39), FADE: 300, SOIL: [0.06, 0.42] };
+export function sageShare(lat, lon, y) { const b = SAGE.BOXES.find((q) => inside(q, lat, lon)); return b ? b[4] * clamp01((SAGE.TOP(lat) - y) / SAGE.FADE) : 0; }
+
 // How much moss grows on fallen logs and boulders under the trees, 0..1: little in the dry-summer mountains of the American
 // West and round the Mediterranean, a coat of it in rain forest, a fair share elsewhere. [south, north, west, east, how much]
 export const MOSS = { REST: 0.72, BOXES: [[-43.8, -40.5, 144.5, 148.6, 1], [-47.5, -34.3, 166, 178.7, 0.95], [44, 61, -135, -121.9, 1], [50, 59, -11, 2, 0.95], [30, 52, -122, -102, 0.16], [32, 42, -124.5, -114, 0.16], [34, 44.6, -10, 28, 0.35]] };

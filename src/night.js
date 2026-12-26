@@ -64,6 +64,7 @@ export const LAMP = {
   POWER: 5000,                   // strength (sun units x m^2) at the preset's lamp 1
   NEAR: 60,                      // m^2 added to the squared distance (a trunk or lip 5 m off is not blown out)
   EYE: 1.2,                      // the eye closes to what the beam hits square on (a jump's face, a trunk: ten times the light on the ground), or it is all white
+  PALE: [0.6, 0.9],              // ... and to what shines back: over the first, snow and white walls send back less and less, by the second (a white house in the beam was one blank)
   RANGE: 90,                     // m: nothing past this
   SPILL: { K: 0.00011, R: 8 },   // what leaks round the beam and comes back off the ground: a soft pool about R m round the bike
   EASE: 9,                       // 1/s: the beam's aim follows the rider's head on a spring (no jitter, no snaps)
@@ -79,6 +80,8 @@ export const LAMP_GLSL = `
 uniform vec4 lampP; uniform vec4 lampA; uniform vec4 lampR;
 // how much of light e the eye lets in: all of it as bright as the ground ahead, less and less above
 float lampEye( float e ) { return ${f(1 + 1.3 / LAMP.EYE)} / ( 1.0 + max( e, 0.0 ) * ${f(1 / LAMP.EYE)} ); }
+// back: what the surface sends back of it
+float lampPale( float back ) { return 1.0 / ( 1.0 + ${f(LAMP.PALE[1])} * max( back - ${f(LAMP.PALE[0])}, 0.0 ) ); }
 // the lamp's light reaching a point v (lamp -> point, world), squared distance d2
 float lampBeam( vec3 v, float d2 ) {
   float along = dot( v, lampA.xyz ), sp = 1.0 / ( 1.0 + d2 * ${f(1 / LAMP.SPILL.R ** 2)} ), spill = sp * sp * ${LAMP.SPILL.K.toFixed(7)};
@@ -91,6 +94,7 @@ float lampBeam( vec3 v, float d2 ) {
   return spill + exp( - sx * sx ) * ( ty > 0.0 ? exp( - sy * sy ) : 1.0 / ( 1.0 + sl * sl ) ) / ( d2 + ${f(LAMP.NEAR)} ) * fall * fall;
 }
 `;
+export const lampPale = (back) => 1 / (1 + LAMP.PALE[1] * Math.max(0, back - LAMP.PALE[0]));   // back: the light times the colour it falls on
 export const lampEye = (e) => (1 + 1.3 / LAMP.EYE) / (1 + Math.max(0, e) / LAMP.EYE);
 // JS twin: the beam's strength (before the lamp's power) at world point q
 export function lampBeam(P, A, R, q) {
@@ -122,7 +126,8 @@ export function installLamp(T = THREE) {
 		float lampD2 = dot( lampV, lampV ), lampK = lampBeam( lampV, lampD2 );
 		if ( lampK > 0.0 ) {
 			directLight.direction = normalize( ( viewMatrix * vec4( -lampV, 0.0 ) ).xyz );
-			directLight.color = vec3( ${LAMP.COLOR.map(f).join(', ')} ) * ( lampP.w * lampK * lampEye( lampP.w * lampK * dot( geometryNormal, directLight.direction ) ) );
+			float lampE = lampP.w * lampK * dot( geometryNormal, directLight.direction ), lampI = lampEye( lampE );
+			directLight.color = vec3( ${LAMP.COLOR.map(f).join(', ')} ) * ( lampP.w * lampK * lampI * lampPale( lampE * lampI * material.diffuseColor.g ) );
 			directLight.visible = true;
 			RE_Direct( directLight, ${call[1]});
 		}

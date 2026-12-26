@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
 import { TRADE, houseAt, kindOf, placeTrades, signName, tradesFromTile, wallFor, windOf } from '../src/trades.js';
-import { BOARD, Boards, LOOKS, awningOf, balconyOver, boardMaterial, boardShape, boardSpot, firstDeck, lookOf, paintBoard } from '../src/shopfront.js';
+import { BOARD, Boards, LOOKS, awningOf, balconyOver, boardMaterial, boardShape, boardSpot, firstDeck, lookOf, paintBoard, shines, lampOn, NIGHT } from '../src/shopfront.js';
 import { buildingMesh, mesh, piece } from '../src/buildings.js';
 import { dress } from '../src/house-dress.js';
 import { BAY } from '../src/facade-paint.js';
@@ -91,7 +91,7 @@ test('painted: the whole name inside the board, letters that stand out from it',
 test('put up near you, the nearest first, one painted a frame, let go of when you leave; the board stands where its spot is', () => {
   const root = new THREE.Group(), B = new Boards(root), list = []; for (let i = 0; i < 60; i++) { const b = box(i + 1, i * 14, 0, 10, 8); placeTrades([trade('shop', 'Shop ' + i, i * 14 + 5, 7)], finder([b]), (x, z) => z > 12); list.push(built(b)); }
   B.set(list); assert.equal(B.at.length, 60); B.update(0, 20); assert.ok(B.want.length > 5 && B.want.length <= BOARD.N.low); assert.equal(B.want[0].t.name, 'Shop 0'); const n = B.want.length; let frames = 0; while (B.want.length) { const up = B.up.size; B.tick(); assert.ok(B.up.size <= up + 1); frames++; } assert.ok(frames >= n && frames <= n + 1); assert.equal(B.im.count, n); assert.equal(new Set(B.up.values()).size, n, 'a layer each'); assert.deepEqual(root.children.map((o) => [o.name, o.count, o.material.visible]), [['boards', n, true], ['board halos', n, false]], 'one draw call, and one more on Low after dark');
-  const m = new THREE.Matrix4(), p = new THREE.Vector3(); let i = 0; for (const [o, layer] of B.up) { B.im.getMatrixAt(i, m); assert.equal(B.layer.array[i++], layer); p.set(0, 0, 0).applyMatrix4(m); assert.ok(Math.hypot(p.x - o.spot.x, p.y - o.spot.y, p.z - o.spot.z) < 0.05); p.set(0.5, 0, 0).applyMatrix4(m); assert.ok(Math.abs(p.x - o.spot.x - o.spot.ux * o.spot.w / 2) < 1e-4); assert.ok(m.determinant() > 0, 'its front is its front'); }
+  const m = new THREE.Matrix4(), p = new THREE.Vector3(); let i = 0; for (const [o, layer] of B.up) { B.im.getMatrixAt(i, m); assert.equal(B.layer.array[i++], layer + (shines(o.t) ? 0.5 : 0)); p.set(0, 0, 0).applyMatrix4(m); assert.ok(Math.hypot(p.x - o.spot.x, p.y - o.spot.y, p.z - o.spot.z) < 0.05); p.set(0.5, 0, 0).applyMatrix4(m); assert.ok(Math.abs(p.x - o.spot.x - o.spot.ux * o.spot.w / 2) < 1e-4); assert.ok(m.determinant() > 0, 'its front is its front'); }
   B.update(59 * 14, 20); assert.ok([...B.up.keys()].every((o) => o.x > 59 * 14 - 160)); while (B.want.length) B.tick(); assert.ok(B.up.size <= BOARD.N.low && B.up.size > 5); B.update(1e5, 0); assert.equal(B.up.size, 0); assert.equal(B.im.count, 0); assert.equal(B.free.length, BOARD.N.low); B.setQuality('high'); B.update(0, 20); assert.ok(B.want.length > n); B.clear(); B.update(0, 20); assert.equal(root.children.length, 0);
 });
 
@@ -106,4 +106,18 @@ test('tables outside: before cafés only, clear of the wall and of one another, 
   for (const c of l) for (const o of c.spots) assert.ok(Math.abs(o.x - c.x) <= TERRACE.CELL / 2 && Math.abs(o.z - c.z) <= TERRACE.CELL / 2);
   const root = new THREE.Group(); let there = false; const B = new Bases(root, { ground: () => (there ? 50 : null), free: () => true, yard: () => assert.fail('no gravel here') }); B.terraces(l); B.update(30, 13); assert.equal(B.list.length, 0, 'waits for the ground'); there = true; B.update(30, 13); assert.ok(B.list.length >= 2); for (let i = 0; i < 60; i++) { B.update(30, 13); B.tick(); } assert.ok(root.children.length >= 2);
   const o = l[0].spots[0]; assert.equal(B.hit(o.x, 50.5, o.z), 'a café table'); assert.equal(B.hit(o.x, 52, o.z), null); assert.equal(B.hit(o.x, 50.5, o.z + 2), null); B.update(5000, 0); assert.equal(root.children.length, 0); B.terraces([]); assert.equal(B.list.length, 0); assert.equal(B.hit(o.x, 50.5, o.z), null);
+});
+
+test('at night pale letters shine on a dark board, and a pale board has lamps over it: light enough to read, never a white slab', () => {
+  const lin = (hex) => { const n = parseInt(hex.slice(1), 16), c = (v) => (v / 255) ** 2.2; return Math.max(c(n >> 16), c((n >> 8) & 255)); }, step = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); }, light = (c) => c * (NIGHT.BACK + (NIGHT.LETTER - NIGHT.BACK) * step(...NIGHT.PALE, c));
+  let glow = 0, pale = 0;
+  for (const kind in LOOKS) for (let id = 1; id < 90; id++) {
+    const t = { kind, id }, [board, ink] = lookOf(t), a = lin(board), b = lin(ink);
+    if (shines(t)) { glow++; assert.ok(light(b) > 0.25 && light(b) > light(a) * 2.5, `${board} ${ink}: ${light(b).toFixed(2)} on ${light(a).toFixed(2)}`); } else { pale++; assert.ok(a > b, `${board} ${ink}`); }
+  }
+  assert.ok(glow > 100 && pale > 20);
+  for (const w of [2.2, 4, 7.5, 9.5]) { let hi = 0, lo = 9, bright = 0, was = 0, up = false, top = 0, foot = 0; const n = Math.max(1, Math.round(w / NIGHT.EVERY));
+    for (let i = 0; i < 400; i++) { const v = lampOn(i / 400, 0.9, w); hi = Math.max(hi, v); lo = Math.min(lo, v); if (v > was) up = true; else if (up) { bright++; up = false; } was = v; top += v; foot += lampOn(i / 400, 0.1, w); }
+    assert.ok(top > foot * 1.3, 'brightest under the lamps');
+    assert.equal(bright, n, `${w} m: ${bright} pools`); assert.ok(hi <= NIGHT.REST + NIGHT.POOL && hi < 0.6 && lo > 0.08, `${w} m: ${lo.toFixed(2)} to ${hi.toFixed(2)}`); }
 });

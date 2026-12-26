@@ -18,7 +18,7 @@ import { SWARD } from './sward-paint.js';
 import { TERRAIN_URL, IMAGERY, FUN_IMAGERY, tileUrl, fetchTimeout } from './loader.js';
 import { cutsFor, tileBox } from './baked.js';
 import { leafyShare, regionAt, winterOf, pinesAt } from './woods.js';
-import { kinAt, birchAt, aspenShare, fernsAt, fernShare, mossAt, bloomsAt, setBlooms } from './kin.js';
+import { kinAt, birchAt, aspenShare, fernsAt, fernShare, sageShare, mossAt, bloomsAt, setBlooms } from './kin.js';
 import { leafLight, hazeOnce } from './leaflight.js';
 import { creekMaterial } from './creek.js';
 import { BASIN, digTile } from './basin.js';
@@ -65,7 +65,7 @@ import { Crags, CRAGS } from './crags.js';
 import { FARV, ringSquare, farEdge } from './farview.js';
 import { CLIP, clipPicture, clipShader, middles, skyline, tileFit, wedge } from './clipmap.js';
 import { ClipTile } from './clipland.js';
-import { planDetail, DetailIndex, rootsToStones, rootCover } from './detail.js';
+import { DetailIndex, rootsToStones, rootCover } from './detail.js';
 import { TrailDetailView, rockGeometry, STONE_MAP } from './rocks.js';
 import { Signs } from './signs.js';
 import { WAY_LAY, WAY_TOP, WAY_JUMP, WAY_OPEN, WAY_DUST, woodsRound, stony } from './treadface.js';
@@ -241,7 +241,7 @@ export function areaSteps(area) {
     () => { P.index = new TrailIndex(trails); },
     () => { P.featureList = planFeatures(trails); P.features = new FeatureIndex(P.featureList); },
     () => { const bad = blocking(trails, P.features, P.index); if (bad.size) P.features = new FeatureIndex(P.featureList = P.featureList.filter((f) => !bad.has(f))); },
-    () => { P.detail = new DetailIndex(planDetail(trails, (x, z) => P.features.height(x, z) > 0.02)); },
+    () => { const F = P.features; P.detail = new DetailIndex([]).later(trails, (x, z) => F.height(x, z) > 0.02); },
     () => { P.tread = new TreadIndex(trails); area.prepared = P; },
   ];
 }
@@ -641,7 +641,7 @@ export class World {
     if (this.rocks) this.rocks.known = (x, z) => this.canopyAt(x, z) !== undefined || !!(this.tileOver(x, z) || {}).imgNone;
     // the forest ring around the rider, at the stand density the imagery shows (src/forest.js)
     loadClimate();                       // asked for before the first tile arrives; loadWater replants if it came late
-    this.ferny = !!frame && fernsAt(frame.lat0, frame.lon0);
+    this.ferny = !!frame && fernsAt(frame.lat0, frame.lon0); this.sagy = !!frame && !this.fun && sageShare(frame.lat0, frame.lon0, 0) > 0;
     this.forest = quality.forest ? new Forest(this.root, {
       dryAt: (x, z) => this.dryAt(x, z), leafyAt: (x, z, y) => this.leafyAt(x, z, y), tint: this.woods && this.woods.tint, mossy: frame ? mossAt(frame.lat0, frame.lon0) : undefined,
       stone: (x, z) => this.stoneAt(x, z), snags: frame ? snagShare(frame.lat0, frame.lon0) : 0,
@@ -670,6 +670,8 @@ export class World {
   }
   // how dry the climate is at (x, z), 0 .. 1 (src/climate.js)
   dryAt(x, z) { return this.fun ? this.fun.dry : dryness(this.frame.lat0 - z / this.frame.kz, this.frame.lon0 + x / this.frame.kx); }
+  // which share of the shrubs on a bare open slope there is sagebrush (src/kin.js)
+  sageAt(x, z) { return sageShare(this.frame.lat0 - z / this.frame.kz, this.frame.lon0 + x / this.frame.kx, this.terrain.ground(x, z)); }
   // a house's garden: the grass there is mown and little grows wild
   mown(x, z) { return this.buildings.yard(x, z) > 1; }
   lawn(x, z) { return !!this.gardens && this.gardens.mown(x, z); }
@@ -735,7 +737,7 @@ export class World {
     // rocks and roots under a deck come out (the deck carries the trail there), and on a road
     const off = this.roads.index ? this.detail.items.filter((it) => { const r = this.roads.mapped(it.x, it.z); return r && !r.bridge; }) : [];
     if (!list.length && !gone.length && !off.length) return;
-    for (const b of list) for (const it of this.detail.near(b.cx, b.cz, b.L / 2 + BRIDGE.RAMP + 3)) if (this.bridges.on(it.x, it.z, 1.5)) off.push(it);
+    for (const b of list) for (const it of this.detail.near(b.cx, b.cz, b.L / 2 + BRIDGE.RAMP + 3, [], true)) if (this.bridges.on(it.x, it.z, 1.5)) off.push(it);
     this.detail.drop(off); for (const t of this.tiles ? this.tiles.values() : []) if (t.rooting) this.rootsSoon(t);   // (one that was half way might turn a root on this road into a stone)
     if (this.rocks && off.length) this.rocks.setIndex(this.detail);
     if (redress) {
@@ -798,6 +800,7 @@ export class World {
     this.terrain.tread = P.tread;
     // rocks and roots on technical trails (planned per trail from its tags, kept off jumps and berms)
     this.detail = P.detail;
+    this.detail.sift = (items) => items.filter((it) => { const r = this.roads.index && this.roads.mapped(it.x, it.z); return !(r && !r.bridge) && !this.bridges.on(it.x, it.z, 1.5); });   // (as planCrossings does with those there are)
     this.terrain.detail = this.detail;
     for (const t of this.tiles.values()) if (t.dug) this.toDig.add(t);   // (the banks leave room for these trails now)
     for (const t of this.tiles.values()) if (t.canopy) this.rootsHere(t);
@@ -1091,6 +1094,7 @@ export class World {
     // two a frame while riding, more behind the loading screen
     const nUp = this.dressBudget > 3 ? 8 : 2;
     for (let i = 0; i < nUp && this.uploadQueue.length && (!i || this.slice(3) > 1); i++) this.nextUpload()();
+    if (!this.waited && this.detail && this.detail.waiting) { const ms = this.slice(1); if (ms > 0) this.detail.work(performance.now() + ms); }   // (the rocks and roots of the trails further off)
     if (this.forest) this.forest.update(x, z, Math.min(2, this.slice(2)));
     if (this.crags) this.crags.update(x, z, Math.min(1, this.slice(1)));
     if (this.rocks) this.rocks.update(x, z, (px, pz) => this.trailY(px, pz, this.terrain.built(px, pz)), (px, pz) => this.stoneAt(px, pz));

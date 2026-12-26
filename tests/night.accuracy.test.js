@@ -4,7 +4,7 @@ import test from 'node:test';
 import { aces, srgbToLinear, linearToSrgb } from '../src/phototrue.js';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
-import { moonPosition, nightLight, NIGHT, LAMP, LAMP_P, LAMP_A, LAMP_R, LAMP_GLSL, lampBeam, lampLight, lampEye, installLamp, Headlamp, MOON_GLSL, moonSide, moonLitAt } from '../src/night.js';
+import { moonPosition, nightLight, NIGHT, LAMP, LAMP_P, LAMP_A, LAMP_R, LAMP_GLSL, lampBeam, lampLight, lampEye, lampPale, installLamp, Headlamp, MOON_GLSL, moonSide, moonLitAt } from '../src/night.js';
 import { sunPosition, sunDir, liveLight } from '../src/live.js';
 import { LIGHTS, lightLevelOf } from '../src/scene.js';
 import { buildRider, RIDER_LIGHTS, LIGHT_GLOW, setRiderLights } from '../src/model.js';
@@ -135,10 +135,12 @@ test('the helmet lamp: aimed at the ground ahead, wide across the trail, no blow
   const face = (d, n) => lampLight(P, A, R, [0, 1, -d], n, LAMP.POWER), top = Math.max(...[3, 5, 8, 10, 12].map((d) => g(0, -d)));
   for (const d of [3, 5, 6, 8, 12]) for (const n of [[0, 0, 1], [0, 0.82, 0.57]]) assert.ok(face(d, n) < top * 4, `${d} m: ${(face(d, n) / top).toFixed(1)} x the ground`);
   for (let e = 0; e < 60; e += 0.5) assert.ok((e + 0.5) * lampEye(e + 0.5) > e * lampEye(e)); near(lampEye(1.3), 1, 1e-9, 'the ground ahead as it was');
+  // a white wall square on to it keeps its shades: under the sunlit white it burnt out over, brighter than a brown one, and dirt and grass as they were
+  const back = (l, c) => l * c * lampPale(l * c); for (const d of [4, 6, 8, 12]) { const l = face(d, [0, 0, 1]); assert.ok(back(l, 0.75) < 1 && back(l, 0.75) > back(l, 0.55) * 1.04 && back(l, 0.55) > back(l, 0.2), `${d} m: ${back(l, 0.75).toFixed(2)}`); } for (const c of [0.05, 0.15, 0.3]) assert.equal(lampPale(top * c), 1);
 });
 
 test('the lamp\'s shader is its JS twin, and it hooks every lit material', () => {
-  for (const [k, v] of [['SPILL R', 1 / LAMP.SPILL.R ** 2], ['WIDE', LAMP.WIDE], ['TALL', LAMP.TALL], ['LOW', LAMP.LOW], ['NEAR', LAMP.NEAR], ['EYE', 1 / LAMP.EYE], ['EYE gain', 1 + 1.3 / LAMP.EYE], ['RANGE*RANGE', LAMP.RANGE * LAMP.RANGE]]) assert.ok(LAMP_GLSL.includes(v.toFixed(5)), k);
+  for (const [k, v] of [['SPILL R', 1 / LAMP.SPILL.R ** 2], ['WIDE', LAMP.WIDE], ['TALL', LAMP.TALL], ['LOW', LAMP.LOW], ['NEAR', LAMP.NEAR], ['EYE', 1 / LAMP.EYE], ['PALE', LAMP.PALE[1]], ['PALE from', LAMP.PALE[0]], ['EYE gain', 1 + 1.3 / LAMP.EYE], ['RANGE*RANGE', LAMP.RANGE * LAMP.RANGE]]) assert.ok(LAMP_GLSL.includes(v.toFixed(5)), k);
   const T = { ShaderChunk: { ...THREE.ShaderChunk }, ShaderLib: { lambert: { uniforms: {} }, standard: { uniforms: {} } } };
   if (THREE.ShaderChunk.lights_pars_begin.includes('lampBeam(')) {
     // the scene module already installed it on the real chunks

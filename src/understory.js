@@ -11,7 +11,7 @@ import { sent } from './sent.js';
 import { wind } from './world.js';
 import { BRIDGE } from './bridges.js';
 import { juniperShare } from './climate.js';
-import { BLOOM, bloomAt } from './kin.js';
+import { BLOOM, bloomAt, SAGE } from './kin.js';
 import { overShade } from './castshade.js';
 import { coverOf } from './groundcover.js';
 import { leafLight, hazeOnce } from './leaflight.js';
@@ -85,7 +85,7 @@ export function sageColor(tone, o = []) {
 // Chunk (ci, cj): { ferns, shrubs } as [x, y, z, scale, yaw, tone (1 .. 2: a sagebrush), ...] and whether a site still lacked data.
 // w: { canopyAt(x, z) -> 0..1 | undefined, has(x, z), ground(x, z), normalY(x, z), trailEdge(x, z) -> m past the
 //      nearest trail's edge (negative on it, Infinity none near), blocked(x, z) -> jump, lift, water, building,
-//      dryAt(x, z) -> 0..1 (src/climate.js; optional), bareAt(x, z) -> 0 green .. 1 bare soil (the photo; optional) }
+//      dryAt(x, z) -> 0..1 (src/climate.js; optional), sageAt(x, z) -> 0..1, where sagebrush covers the open slopes of no desert (optional), bareAt(x, z) -> 0 green .. 1 bare soil (the photo; optional) }
 // only: just what grows in the open, sagebrush and heath (src/scrub.js draws those farther out)
 export function plantUnder(w, ci, cj, S, size = C, only = false) {
   const ferns = [], shrubs = [];
@@ -96,7 +96,8 @@ export function plantUnder(w, ci, cj, S, size = C, only = false) {
     const x = (i + 0.1 + hash(i, j, 21) * 0.8) * S, z = (j + 0.1 + hash(i, j, 22) * 0.8) * S;
     const c = w.canopyAt(x, z);
     if (c === undefined || !w.has(x, z)) { incomplete = true; continue; }
-    const r = hash(i, j, 23), arid = hash(i, j, 27) < dry; if (only && (arid ? r >= PLANT.SAGE : c >= PLANT.HEATH_TOP || r >= PLANT.HEATH)) continue;
+    const r = hash(i, j, 23); let arid = hash(i, j, 27) < dry; if (!arid && w.sageAt && c < PLANT.HEATH_TOP && r < PLANT.SAGE) { const k = w.sageAt(x, z); arid = k > 0 && hash(i, j, 29) < k * clamp01((w.bareAt(x, z) - SAGE.SOIL[0]) / (SAGE.SOIL[1] - SAGE.SOIL[0])); }
+    if (only && (arid ? r >= PLANT.SAGE : c >= PLANT.HEATH_TOP || r >= PLANT.HEATH)) continue;
     const y = w.ground(x, z);
     const pf = arid ? 0 : Math.min(0.85, fernOdds(c, y) * (w.lush ? PLANT.LUSH_FERN : 1));
     let kind = -1, pe = null, heath = false;
@@ -210,7 +211,7 @@ export class Understory {
   // the planting interface over the world
   static view(world) {
     return {
-      lush: !!world.ferny, canopyAt: (x, z) => world.canopyAt(x, z), dryAt: world.dryAt ? (x, z) => world.dryAt(x, z) : null,
+      lush: !!world.ferny, canopyAt: (x, z) => world.canopyAt(x, z), dryAt: world.dryAt ? (x, z) => world.dryAt(x, z) : null, sageAt: world.sagy ? (x, z) => world.sageAt(x, z) : null,
       bareAt: (x, z) => { const o = world.coverAt && world.coverAt(x, z); if (!o) return 0; const w = coverOf(...o.map((v) => ((v / 255 + 0.055) / 1.055) ** 2.4)); return Math.min(1, w.soil + w.litter * 0.5 + w.stone * 0.3); },
       has: (x, z) => world.terrain.has(x, z),
       ground: (x, z) => world.ground(x, z),
