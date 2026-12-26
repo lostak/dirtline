@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Crew, encodeState, decodeState, cellOf, cellFor, roomFor, makeInvite, validInvite, cleanInvite, Interp, DELAY, EXTRAP, REACTIONS } from '../src/crew.js';
+import { Crew, encodeState, decodeState, cellOf, cellFor, roomFor, makeInvite, validInvite, cleanInvite, Interp, DELAY, EXTRAP, REACTIONS, cleanStart } from '../src/crew.js';
+import { routeOf } from '../src/runs.js';
+import { makeFrame } from '../src/geo.js';
 
 // In-memory hub standing in for Supabase Realtime: rooms with presence and broadcast.
 function hub() {
@@ -147,4 +149,15 @@ test('a group run carries the field its riders race: the same to everybody, also
   const c = new Crew(mk, { id: 'c', name: 'Cass' }, o); await c.place(W2, L2); if (c.group) assert.deepEqual(c.group.field, a.group.field);
   now += 2e6; a.callGroup('mtb:a-line', 'A-Line'); assert.equal(b.group.field, null, 'called without a field');
   now += 2e6; a.callGroup('mtb:a-line', 'A-Line', undefined, { n: 5000, ref: 90, seed: 'x' }); assert.equal(b.group.field, null);
+});
+
+test('a group run on one of two trails of the same name takes everyone to the same one', async () => {
+  const mk = hub(); let now = 1e12; const opts = { now: () => now }, a = new Crew(mk, me('a', 'Alpha'), opts), b = new Crew(mk, me('b', 'Bravo'), opts); for (const x of [a, b]) await x.place(50.1, -122.9);
+  // each lists the nearest first, and they stand by different pieces of it
+  const long = { kind: 'mtb', name: 'Blue Velvet', pts: [{ x: -320, z: 1476 }] }, short = { kind: 'mtb', name: 'Blue Velvet', pts: [{ x: 288, z: 2538 }] }, other = { kind: 'mtb', name: 'A-Line', pts: [{ x: -320, z: 1476 }] }, keyOf = (r) => `${r.kind}:${r.name.toLowerCase()}`, F = makeFrame(50.1, -122.9), G = makeFrame(50.11, -122.95);
+  const g0 = F.toGeo(-320, 1476); a.callGroup('mtb:blue velvet', 'Blue Velvet', undefined, null, null, [g0.lat, g0.lon]);
+  for (const [f, list] of [[F, [short, other, long]], [G, [short, other, long].map((r) => { const g = F.toGeo(r.pts[0].x, r.pts[0].z); return { ...r, pts: [G.toLocal(g.lat, g.lon)], of: r }; })]]) { const r = routeOf(list, keyOf, b.group.key, f.toLocal(...b.group.start)); assert.equal(r.of || r, long); }
+  assert.equal(routeOf([short, long], keyOf, 'mtb:blue velvet'), short, 'an older version sends no start: the first, as before'); assert.equal(routeOf([other], keyOf, 'mtb:blue velvet', { x: 0, z: 0 }), null);
+  const c = new Crew(mk, me('c', 'Cleo'), opts); await c.place(50.1, -122.9); if (c.group) assert.deepEqual(c.group.start, a.group.start);
+  for (const bad of [null, 'x', [1], [91, 0], [0, 181], [NaN, 0], [1, 2, 3], ['1', 2]]) assert.equal(cleanStart(bad), null); assert.deepEqual(cleanStart([50.12345678, -122.5]), [50.123457, -122.5]);
 });

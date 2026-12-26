@@ -272,3 +272,11 @@ export function medalTimes(route, heightAt) {
 }
 // 3 gold, 2 silver, 1 bronze, 0 none
 export const medalFor = (time, m) => (!m || !(time > 0) ? 0 : time <= m.gold ? 3 : time <= m.silver ? 2 : time <= m.bronze ? 1 : 0);
+
+// The route of a list that has this key: a trail can come in pieces far apart under one name, so with `at` ({ x, z }: where it begins on
+// the map of whoever called a run on it) it is the one that begins nearest. Without, the first
+export function routeOf(list, keyOf, key, at = null) {
+  let best = null, bd = Infinity;
+  for (const r of list) { if (keyOf(r) !== key) continue; if (!at) return r; const d = Math.hypot(r.pts[0].x - at.x, r.pts[0].z - at.z); if (d < bd) { bd = d; best = r; } }
+  return best;
+}

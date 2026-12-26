@@ -53,5 +53,5 @@ test('blocks under a red wall are red, however grey the photo has them; others k
 
 test('wired into the game: planted, reset with the place, shaded, and loaded beforehand', async () => {
   const main = await readFile(new URL('../src/main.js', import.meta.url), 'utf8'), html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
-  assert.ok(/desert\.update\(world, S\.camera\.position\.x/.test(main) && (main.match(/desert\.reset\(\)/g) || []).length >= 3 && /groundShade\.update\([^;]*, desert\);/.test(main)); assert.ok(html.includes('src/desert.js'));
+  assert.ok(/desert\.update\(world, S\.camera\.position\.x/.test(main) && (main.match(/desert\.reset\(\)/g) || []).length >= 3 && /groundShade\.update\([^;]*, desert, /.test(main)); assert.ok(html.includes('src/desert.js'));
 });

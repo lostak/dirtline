@@ -296,6 +296,7 @@ try {
   console.log('field on both:', fa.riders.map((r) => `${r[0]} ${r[2].toFixed(2)}`).join(', '));
   assert.ok(fa.on && fb.on); assert.equal(fa.riders.length, 4);
   if (JSON.stringify([fa.route, fa.lie, fa.wait]) !== JSON.stringify([fb.route, fb.lie, fb.wait])) console.log('the trail on A:', JSON.stringify([fa.route, fa.lie, fa.wait, fa.P]).slice(0, 900), '\non B:', JSON.stringify([fb.route, fb.lie, fb.wait, fb.P]).slice(0, 900));
+  assert.deepEqual(fa.route[2], fb.route[2], 'both on the same trail, of all that have its name');
   fa.riders.forEach((r, i) => { const q = fb.riders[i]; assert.equal(r[0], q[0]); assert.deepEqual(r[1], q[1]); assert.ok(Math.abs(r[2] - q[2]) < 0.05, 'the same time'); r[3].forEach((x, k) => assert.ok(Math.abs(x - q[3][k]) < 0.5, `${r[0]} at the same place: ${x} vs ${q[3][k]}`)); });
   // 10 vs 7 m/s from the same gate: at B's position (7t) A was there at 0.7t, so A leads B by 0.3t seconds
   const gapB = Number(/−(\d+\.\d)/.exec(bb[0])[1]), want = 0.3 * endB.t;

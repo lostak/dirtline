@@ -2,10 +2,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildRider } from '../src/model.js';
+import { LAMP_HALO } from '../src/softlight.js';
 
 const colours = (root) => {
   const out = new Map();
-  root.traverse((o) => { if (o.isMesh) { for (const c of o.material.userData.coats ? o.material.userData.coats.uCoat.value : [o.material.color]) { const h = '#' + c.getHexString(); out.set(h, (out.get(h) || 0) + 1); } } });
+  root.traverse((o) => { if (o.isMesh && o.material !== LAMP_HALO) { for (const c of o.material.userData.coats ? o.material.userData.coats.uCoat.value : [o.material.color]) { const h = '#' + c.getHexString(); out.set(h, (out.get(h) || 0) + 1); } } });
   return out;
 };
 

@@ -24,6 +24,7 @@ export const STREET = {
   FULL: [0.25, 0.85],                // how full car parks are
   KERB: [7.5, 0.17], DRIVE: 0.6,     // a car every so many m of village street, at this chance; the share of drives with one at their end
   LAMP: { EVERY: 34, H: 5.4, ARM: 1.1 }, SLOPE: 0.2, // m; and no car where the ground is steeper than this
+  SHADE: { R: 0.09, H: 1.5, MOVE: 8 },   // m: the shade at the foot of what stands there: how wide at least, how high it is taken to be at most; gathered anew after so far
 };
 const COLOURS = ['#e4e4e0', '#d9dad8', '#24272a', '#1d1f22', '#5b6066', '#868c91', '#a9aeb2', '#2f4a63', '#1f3a5a', '#7a2320', '#8f2f26', '#3d4a3a', '#6b6048', '#b5a88c', '#c56a2a', '#3f6f7a'];
 const BIKES = ['#d8662a', '#2a8f7a', '#c9c02f', '#8a2f8a', '#2f6fd8', '#d83a3a'];
@@ -96,7 +97,7 @@ export class Street {
   // o: { ground(x, z) -> m or null, at(x, z, skip) -> another road there, roads: Roads, free(x, z, r): no house, trail, lift or water, yard(x, z), region }
   constructor(root, o) { this.root = root; this.o = o; this.sets = new Map(); this.q = 'low'; this.made = new Map(); this.wires = new Wires(root); this.side = new Roadside(root, { ground: o.ground, deck: o.deck, region: o.region }); this.traffic = new Traffic({ roads: o.roads, ground: o.ground, yard: o.yard, left: o.left, look: (s) => carLook(s, o.region), parked: (x, z, r) => this.parked(x, z, r) }); this.reset(); }
   setQuality(name) { this.q = STREET.NEAR[name] ? name : 'low'; this.last = null; this.side.setQuality(this.q); }
-  reset() { this.plans = new Map(); this.grid = new Map(); this.poles = new Map(); this.posts = new Map(); this.wires.begin(); this.wires.end(); this.side.reset(); this.traffic.reset(); this.last = null; for (const s of this.sets.values()) { s.im.count = 0; s.im.visible = false; } }
+  reset() { this.plans = new Map(); this.grid = new Map(); this.poles = new Map(); this.posts = new Map(); this.shaded = null; this.wires.begin(); this.wires.end(); this.side.reset(); this.traffic.reset(); this.last = null; for (const s of this.sets.values()) { s.im.count = 0; s.im.visible = false; } }
   // room for a car at (x, z) that no other has taken
   taken(x, z, r) { const i = Math.floor(x / CELL), j = Math.floor(z / CELL); for (let a = i - 1; a <= i + 1; a++) for (let b = j - 1; b <= j + 1; b++) for (const c of this.grid.get(ck(a, b)) || []) if (Math.hypot(c.x - x, c.z - z) < r) return true; return false; }
   // the plan of road piece r; null while its ground is not in
@@ -176,6 +177,19 @@ export class Street {
       if (l.drop) this.wires.put(hooks(l)[3], l.drop);
     } }
     this.wires.end(); if (look < 0) this.last = null;   // the rest with the next frame
+  }
+  // What stands along the roads near (x, z), for the shade at its foot and the shadow it throws (src/groundshade.js): poles and lamp posts
+  // as well as the bins, benches and mailboxes. A pole's shadow runs over more ground than one patch can follow: only its first few metres.
+  // cast: the shadow map has their shadows (High): the foot alone
+  shade(x, z, R, cast) {
+    const S = this.shaded ||= { turn: 0, lying: [], n: -1 }; if (S.n === this.plans.size && S.cast === cast && Math.hypot(S.x - x, S.z - z) < STREET.SHADE.MOVE) return S;
+    S.n = this.plans.size; S.cast = cast; S.x = x; S.z = z; S.turn++; S.lying = []; const G = this.o.ground, r = R + STREET.SHADE.MOVE, i = Math.floor(x / CELL), j = Math.floor(z / CELL), k = Math.ceil(r / CELL);
+    for (let a = i - k; a <= i + k; a++) for (let b = j - k; b <= j + k; b++) for (const c of this.posts.get(ck(a, b)) || []) {
+      if (Math.floor(c.x / CELL) !== a || Math.floor(c.z / CELL) !== b || Math.hypot(c.x - x, c.z - z) > r) continue;   // (two squares can share a key)
+      if (!c.lie) { const u = G(c.x + 0.6, c.z), v = G(c.x, c.z + 0.6); c.lie = u == null || v == null ? [0, 0] : [(c.y - u) / 0.6, (c.y - v) / 0.6]; }
+      S.lying.push({ x: c.x, y: c.y, z: c.z, r: Math.max(STREET.SHADE.R, c.r * 1.15), fx: c.lie[0], fz: c.lie[1], h: cast ? 0 : Math.min(STREET.SHADE.H, c.tall) });
+    }
+    return S;
   }
   // the pole or lamp post within r of (x, y, z), or null
   post(x, y, z, r = 0.38) {
