@@ -61,7 +61,7 @@ import { valleyFloor, easeFloor, setMistFloor, tickMist } from './mist.js';
 import { Grass } from './grass.js';
 import { Understory } from './understory.js';
 import { Scrub } from './scrub.js';
-import { Desert } from './desert.js';
+import { Desert, southwest } from './desert.js';
 import { GroundShade, GSHADE } from './groundshade.js';
 import { Wildlife } from './wildlife.js';
 import { Crowd, CROWD } from './crowd.js';
@@ -2221,6 +2221,22 @@ const together = new Together({
   input: () => inp, camReset: () => { camInit = true; },
   ...(PORTAL ? { link: (q) => gameLink(q), onCrew: (code) => portalSdk.room(code) } : {}),
 });
+// the crew's day as a picture (src/crewday.js, src/daycard.js: only fetched when somebody asks for it)
+let dayUrl = null, dayBlob = null;
+const dayUnits = { len: fmtLen, alt: fmtAlt, near: fmtFar, speed: (v) => (settings.units === 'imperial' ? `${Math.round(v * 2.23694)} mph` : `${Math.round(v * 3.6)} km/h`) };
+async function openDay() {
+  const rows = together.dayRows(); if (!rows || !ride) return; let card; try { card = await import('./daycard.js'); } catch { toast('The card could not be loaded. Try again in a moment.'); return; } if (!ride || !world) return;
+  const d = { rows, place: ride.place.name, date: new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' }), f: dayUnits, foot: PORTAL ? '' : 'lostak.github.io/dirtline', colour: (j) => gearItem('jersey', j).color, reach: MAP_R,
+    local: (lat, lon) => ride.frame.toLocal(lat, lon), height: (x, z) => (world.terrain.has(x, z) ? world.ground(x, z) : NaN), land: { wood: (x, z) => world.canopyAt(x, z), lake: (x, z) => !!world.water.lakeAt(x, z), dry: world.dryAt(0, 0), red: world.fun ? 0 : southwest(ride.place.lat, ride.place.lon, world.ground(0, 0)), snow: WET[3] }, trails: ride.listed.filter((r) => r.kind === 'mtb').map((r) => r.pts), lifts: (ride.lifts || []).map((l) => l.pts) };
+  const cv = card.drawCard(d); dayBlob = await new Promise((ok) => cv.toBlob(ok, 'image/png')); if (!dayBlob) return; if (dayUrl) URL.revokeObjectURL(dayUrl); dayUrl = URL.createObjectURL(dayBlob);
+  $('dayImg').src = dayUrl; $('dayImg').alt = card.cardAlt(d); $('daySave').href = dayUrl; $('dayShare').classList.toggle('hide', !navigator.canShare); if (openPanel !== 'dayp') togglePanel('dayp');
+}
+$('crewDay').onclick = openDay;
+$('daySave').addEventListener('click', (e) => { if (!dayUrl) e.preventDefault(); else toast('Card saved', 1500); });
+$('dayShare').onclick = async () => {
+  if (!dayBlob) return; const file = new File([dayBlob], 'dirtline-crew-day.png', { type: 'image/png' });
+  try { if (navigator.canShare && navigator.canShare({ files: [file] })) await navigator.share({ files: [file], title: 'Dirtline', text: `Our day at ${ride ? ride.place.name : 'the park'} on Dirtline` }); else $('daySave').click(); } catch { /* cancelled */ }
+};
 // several stages in a row (src/stages.js)
 const stages = new Stages({
   crew: () => together.crew, routes: () => (ride ? ride.listed.filter((r) => !isDrawn(r.id) || !(together.crew && together.crew.peers.size)) : []), routeKey, routeForKey: together.h.routeForKey, startOf: together.h.startOf, toast, fmtTime, pause: adBreak,

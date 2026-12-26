@@ -12,6 +12,7 @@ import { cleanEnduro } from './enduro.js';
 import { LIE } from './runs.js';
 import { SPOT, cleanSpot, spotWords } from './spot.js';
 import { FAR, cleanFar } from './farflag.js';
+import { DAY, CrewDay } from './crewday.js';
 import { TRICKS, TrickSession, packTrick, unpackTrick, worthTelling, trickWords } from './tricks.js';
 
 export const SEND_HZ = 6;            // while moving with someone close enough to draw you (free realtime quota: keep it lean)
@@ -258,6 +259,7 @@ export class Crew {
     this.peers = new Map();          // id → { id, name, frame, jersey, interp, offset }
     this.feed = [];                  // { name, text, kind, at }
     this.tricks = new TrickSession(); // points for what everyone here landed (src/tricks.js)
+    this.day = opts.day || new CrewDay(); // what everyone did while riding together, for the day's card (src/crewday.js)
     this.bike = null;                // a game of B-I-K-E or a trick jam: { s: how it stands, host: who runs it, ends, heard: clock times, game: Game when we run it }
     this.group = null;               // { key, name, at, by, byId, results: Map id → { name, time } , joined }
     this.cell = null; this.crew = null; this.room = null; this.t = null;
@@ -364,7 +366,7 @@ export class Crew {
     if (t.onStatus) t.onStatus((st) => { if (this.t === t) this.setStatus(st); });
   }
   async setCrew(code, lat, lon) {
-    const was = this.crew; this.crew = code && validInvite(code) ? code : null; if (this.crew !== was) { this.quitBike(); this.tricks.clear(); }   // other riders: a new session
+    const was = this.crew, next = code && validInvite(code) ? code : null; if (next !== was) this.endDay(); this.crew = next; if (next !== was) { this.quitBike(); this.tricks.clear(); }   // other riders: a new session
     if (lat != null) this.cell = cellOf(lat, lon);
     this.group = null;
     await this.switchTo(roomFor({ cell: this.cell, crew: this.crew }));
@@ -409,7 +411,7 @@ export class Crew {
     this.t = null; this.room = null; this.status = 'off';
     if (this.peers.size) { this.known = new Set(this.peers.keys()); this.knownUntil = this.clock() + 15000; this.peers.clear(); this.onChange('peers'); }
   }
-  leave() { this.quitBike(); this.tricks.clear(); this.leaveRoom(); this.cell = null; this.group = null; }
+  leave() { this.quitBike(); this.tricks.clear(); this.endDay(); this.leaveRoom(); this.cell = null; this.group = null; }
   // who we are, for a rider whose presence list hasn't got us (see 'who')
   card() { const m = this.me; return { name: m.name, frame: m.frame, jersey: m.jersey, helmet: m.helmet, rims: m.rims, you: m.you, bike: m.bike }; }
   ask(id) {
@@ -520,6 +522,8 @@ export class Crew {
     } else if (m.type === 'far') {          // how far they flew off a jump (src/farflag.js)
       const c = cleanFar(m), now = this.clock(); if (!c || !p || now - (p.farAt ?? -1e9) < FAR.EVERY || !this.together(p)) return;
       p.farAt = now; this.onChange('far', { id: from, name, jersey: p.jersey, ...c });
+    } else if (m.type === 'day') {          // their sums for the day's card (src/crewday.js)
+      if (p && (p.named || !p.unlisted) && this.together(p)) this.day.hear(this.clock(), p, m);
     } else if (m.type === 'bike' || m.type === 'jam' || m.type === 'fox') {
       this.hearBike(m, from, p);
     } else if (m.type === 'vc') {            // voice (src/net/voice.js): private crews only
@@ -535,6 +539,7 @@ export class Crew {
     const o = this.lastState, now = this.clock(), jump = o && !s.lift && Math.hypot(geoDist(o.lat, o.lon, s.lat, s.lon), s.y - o.y); if (jump > SNAP_MS * Math.max(100, now - this.stateAt) / 1000) this.hops++;   // (set down somewhere else)
     this.lastState = s; this.stateAt = now;
     if (this.away) this.setAway(false);
+    this.dayTick(now, s);
     if (!this.t || !this.peers.size) return;
     if (s.speed > 0.5 || s.air || s.lift) this.lastMoved = now;
     const idle = now - this.lastMoved >= 2000, near = !idle && this.nearest(s.lat, s.lon) <= DRAW_M + 200;
@@ -558,9 +563,21 @@ export class Crew {
   // say so now: the others keep you parked where you are instead of dropping you as gone quiet.
   setAway(on) {
     on = !!on; if (on === this.away) return;
-    this.away = on;
+    this.away = on; if (on) this.tellDay(true);
     if (this.t && this.peers.size && this.lastState) { this.lastSend = this.lastDirect = this.clock(); this.send({ type: 's', d: encodeState({ ...this.lastState, speed: 0, away: on }, this.clock()) }); }
   }
+  // The day's card (src/crewday.js): what you do while somebody rides with you, and who that is
+  dayTick(now, s) {
+    const D = this.day; D.step(now, s, this.hops); if (now - (D.meetAt ?? -1e9) < DAY.MEET) return;
+    const along = []; if (this.t) for (const p of this.peers.values()) { const l = p.interp.latest; if (l && !l.away && (p.named || !p.unlisted) && heard(p, now) && this.together(p)) along.push({ id: p.id, name: p.name, jersey: p.jersey, s: l, hops: p.interp.hops }); }
+    if (along.length && this.dayAt !== this.room) { this.dayAt = this.room; if (!D.seen) D.load(this.crew || '', this.me.id, s); }
+    D.meet(now, along); this.tellDay(); D.save(now, this.crew || '', this.me.id, { lat: s.lat, lon: s.lon });
+  }
+  tellDay(soon = false) {
+    const D = this.day, now = this.clock(), d = D.tell(now, soon); if (d) this.send({ type: 'day', d });
+    if (soon && this.lastState) D.save(now, this.crew || '', this.me.id, { lat: this.lastState.lat, lon: this.lastState.lon }, true);
+  }
+  endDay() { this.tellDay(true); if (this.day.ready) this.onChange('day', this.day.rows(this.me)); this.day.clear(); }   // (kept: back among the same riders, it goes on)
   send(msg, to) {
     if (!this.t) return;
     const m = to ? { ...msg, to } : msg;
@@ -607,7 +624,7 @@ export class Crew {
   // You landed something (src/bike.js 'land'): it counts, and the others see it, when someone is riding with you
   trick(ev) {
     const inGame = this.inBike(); if (!worthTelling(ev) || !(inGame || [...this.peers.values()].some((p) => this.together(p)))) return null;
-    const now = this.clock(), got = this.tricks.add(this.me.id, this.me.name, ev);
+    const now = this.clock(), got = this.tricks.add(this.me.id, this.me.name, ev); this.day.trick(ev, got.points);
     if (now - (this.lastTrick ?? -1e9) >= TRICKS.GAP * (inGame ? 0.6 : 1)) { this.lastTrick = now; this.send({ type: 'trick', k: packTrick(ev), n: got.row.total, l: ev.link || undefined }); }   // (your count goes along, so one not sent isn't lost)
     this.addFeed({ name: this.me.name, text: `landed ${trickWords(ev)}, +${got.points}`, kind: 'trick', self: true });
     this.landBike(this.me.id, ev); return got;
