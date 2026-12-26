@@ -12,6 +12,7 @@ import { onRoof } from './rooftop.js';
 import { BOARD, awningOf, boardSpot, firstDeck } from './shopfront.js';
 import { trim, flowers, dormered } from './house-trim.js';
 import { RAILING, railingOf, fence, fences, railingGeometry, railingMaterial } from './railing.js';
+import { roofsOf, shelvesOf } from './eaveshade.js';
 
 export const DRESS = {
   CELL: 80, R: { low: 170, medium: 260, high: 360 }, KEEP: 1.35,   // m: how near; let go this many times as far off
@@ -32,7 +33,7 @@ export function chimneyAt(b) {
   const a = (lot(b.id, 21) - 0.5) * 1.1 * Math.max(0, b.roof === 'gable' ? hl : hl - hw), w = (lot(b.id, 22) < 0.5 ? -1 : 1) * hw * 0.22, c = [cx + u[0] * a + v[0] * w, cz + u[1] * a + v[1] * w], y = g.ridge + DRESS.OVER * (0.7 + 0.5 * lot(b.id, 23)); return { c, y, top: [c[0], y + 0.34, c[1]] };
 }
 export function dress(b, M, piece, N = M, rails = fences()) {
-  const S = b.style; if (!S || !b.wings && b.roof !== 'flat') return M; const name = S.eave > 0.9 ? 'chalet' : 'house', dark = S.frame < 0.5, WOOD = name === 'chalet' ? '#6b4d33' : dark ? '#4a3a2c' : '#d8d4c8';
+  const S = b.style; if (!S || !b.wings && b.roof !== 'flat') return M; M.roofs = N.roofs = roofsOf(b, firstDeck(b)); const name = S.eave > 0.9 ? 'chalet' : 'house', dark = S.frame < 0.5, WOOD = name === 'chalet' ? '#6b4d33' : dark ? '#4a3a2c' : '#d8d4c8';
   const tools = (M) => { const flat = (P, F, o) => piece(M, S, P, F, o), quad = (A, B, C, D, o, w = 1, h = 1, x = 0) => flat([A, B, C, A, C, D], [[x, 0], [x + w, 0], [x + w, h], [x, 0], [x + w, h], [x, h]], o);
   // the same, turned to look along way [x, y, z]
   const facing = (way, A, B, C, D, o, w, h, x) => { const e = [0, 1, 2].map((i) => B[i] - A[i]), f = [0, 1, 2].map((i) => C[i] - A[i]); (e[1] * f[2] - e[2] * f[1]) * way[0] + (e[2] * f[0] - e[0] * f[2]) * way[1] + (e[0] * f[1] - e[1] * f[0]) * way[2] < 0 ? quad(B, A, D, C, o, w, h, x) : quad(A, B, C, D, o, w, h, x); };
@@ -116,7 +117,7 @@ export function dress(b, M, piece, N = M, rails = fences()) {
   const [A, B] = b.front, L = Math.hypot(B[0] - A[0], B[1] - A[1]), u = [(B[0] - A[0]) / L, (B[1] - A[1]) / L], out = [-u[1], u[0]], y0 = b.base;
   const along = (s, o) => [A[0] + u[0] * s + out[0] * o, A[1] + u[1] * s + out[1] * o], plank = (s0, s1, o0, o1) => [along(s0, o1), along(s1, o1), along(s1, o0), along(s0, o0)];
   const deck = firstDeck(b); if (deck) {
-    const D = Math.min(DRESS.DEEP, Math.max(0.9, S.eave + 0.25)), s0 = L > 14 ? 0.5 : L * 0.07, s1 = L - s0, rail = railingOf(b, wood.colour), solid = !rail, masonry = rail && rail.kind !== RAILING.WOOD && S.coat === COAT.PLASTER, slab = masonry ? { colour: '#cdc7ba', coat: COAT.PLASTER } : boards, bar = rail ? { colour: rail.colour, coat: COAT.PLASTER } : wood, thin = rail && rail.kind !== RAILING.WOOD ? 0.05 : 0.1;
+    const { s0, s1, D } = shelvesOf(b, deck) || { s0: 0, s1: 0, D: 0 }, rail = railingOf(b, wood.colour), solid = !rail, masonry = rail && rail.kind !== RAILING.WOOD && S.coat === COAT.PLASTER, slab = masonry ? { colour: '#cdc7ba', coat: COAT.PLASTER } : boards, bar = rail ? { colour: rail.colour, coat: COAT.PLASTER } : wood, thin = rail && rail.kind !== RAILING.WOOD ? 0.05 : 0.1;
     for (let k = deck; k < Math.min(S.storeys, 6); k++) {
       const y = y0 + k * S.floor; if (y + 1.8 > b.top + (b.wings ? 1 : 0)) break; box(plank(s0, s1, 0, D), y - DRESS.SLAB, y, slab, true, true, masonry ? slab : wood);
       if (solid) { const R = { colour: boards.colour, coat: COAT.BOARDS }, h = DRESS.RAIL * 0.86; for (const P of [plank(s0, s1, D - 0.06, D), plank(s0, s0 + 0.06, 0, D), plank(s1 - 0.06, s1, 0, D)]) box(P, y, y + h, R); }

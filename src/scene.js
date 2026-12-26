@@ -229,10 +229,14 @@ export function createScene(canvas, { antialias = true } = {}) {
   farScene.add(farSky, farHemi, farSun, farSun.target); starsFor(farScene);
   const gl = renderer.getContext();
   const gate = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, fog: false }));
+  // the shadow map has the whole depth range: it is drawn from inside render(), where the near scene's share was set, and in 0..SPLIT
+  // everything in it stood a twentieth nearer the sun, 4 m, so walls, roofs and jumps near the rider lay in their own shade
+  let near = 0, far = 1; const range = (a, b) => { gl.depthRange(near = a, far = b); }, shadows = renderer.shadowMap.render;
+  renderer.shadowMap.render = (...a) => { if (near === 0 && far === 1) return shadows.apply(renderer.shadowMap, a); gl.depthRange(0, 1); shadows.apply(renderer.shadowMap, a); gl.depthRange(near, far); };
   gate.name = 'farGate'; gate.frustumCulled = false; gate.renderOrder = LAST; gate.visible = false; gate.matrixAutoUpdate = false;
   gate.onBeforeRender = () => {
     if (!gate.visible) return;
-    gl.depthRange(SPLIT, 1); renderer.render(farScene, farCam); gl.depthRange(0, SPLIT);
+    range(SPLIT, 1); renderer.render(farScene, farCam); range(0, SPLIT);
   };
   scene.add(gate);
   // what is drawn into target, for its programs to be built beforehand (src/ready.js)
@@ -253,9 +257,9 @@ export function createScene(canvas, { antialias = true } = {}) {
     const ac = renderer.autoClear, bg = scene.background;
     renderer.autoClear = false; renderer.clear();
     sky.visible = nearStars.visible = false; scene.background = null; gate.visible = true;
-    gl.depthRange(0, SPLIT);
+    range(0, SPLIT);
     renderer.render(scene, camera);
-    gl.depthRange(0, 1);
+    range(0, 1);
     gate.visible = false; sky.visible = true; scene.background = bg; renderer.autoClear = ac;
     return true;
   }
