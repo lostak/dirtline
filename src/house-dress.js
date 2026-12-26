@@ -117,7 +117,7 @@ export function dress(b, M, piece, N = M) {
     const D = Math.min(DRESS.DEEP, Math.max(0.9, S.eave + 0.25)), s0 = L > 14 ? 0.5 : L * 0.07, s1 = L - s0, solid = name === 'chalet';
     for (let k = deck; k < Math.min(S.storeys, 6); k++) {
       const y = y0 + k * S.floor; if (y + 1.8 > b.top + (b.wings ? 1 : 0)) break; box(plank(s0, s1, 0, D), y - DRESS.SLAB, y, boards, true, true);
-      if (solid) { const R = { colour: boards.colour, coat: COAT.BOARDS }, h = DRESS.RAIL * 0.86; for (const P of [plank(s0, s1, D - 0.06, D), plank(s0, s0 + 0.06, 0, D), plank(s1 - 0.06, s1, 0, D)]) box(P, y + 0.08, y + h, R); }
+      if (solid) { const R = { colour: boards.colour, coat: COAT.BOARDS }, h = DRESS.RAIL * 0.86; for (const P of [plank(s0, s1, D - 0.06, D), plank(s0, s0 + 0.06, 0, D), plank(s1 - 0.06, s1, 0, D)]) box(P, y, y + h, R); }
       else { for (const h of [0.35, 0.65]) box(plank(s0, s1, D - 0.04, D), y + h, y + h + 0.05, wood); for (let q = 0, n = Math.max(2, Math.round((s1 - s0) / 1.8)); q <= n; q++) { const s = s0 + (s1 - s0 - 0.1) * q / n; box(plank(s, s + 0.1, D - 0.1, D), y, y + DRESS.RAIL, wood); } }
       box(plank(s0 - 0.03, s1 + 0.03, D - 0.12, D + 0.05), y + DRESS.RAIL - 0.09, y + DRESS.RAIL, wood); for (const e of [s0, s1 - 0.1]) box(plank(e, e + 0.1, 0, D), y + DRESS.RAIL - 0.09, y + DRESS.RAIL, wood);
       if (solid && (!S.hall || S.flowers)) flowers((s, o) => along(s, D + 0.05 + o), s0 + 0.2, s1 - 0.2, y + DRESS.RAIL - 0.02, b.id + k * 53, wood, { quad, facing });   // geraniums

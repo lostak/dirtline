@@ -585,13 +585,13 @@ export class Together {
   // ---------- group runs ----------
   callGroup() {
     const route = this.h.currentRoute(); if (!route || !this.crew) return;
-    const g = this.crew.callGroup(this.h.routeKey(route), route.name || 'Trail', undefined, this.h.raceField ? this.h.raceField(route, 1 + this.crew.peers.size) : null);
+    const g = this.crew.callGroup(this.h.routeKey(route), route.name || 'Trail', undefined, this.h.raceField ? this.h.raceField(route, 1 + this.crew.peers.size) : null, null, this.h.startOf(route));
     if (this.h.isOpen('crew')) this.h.togglePanel('crew');   // out of the way of the countdown (never opens it)
     this.h.rideRoute(route, g.at);
   }
   joinGroup() {
     const g = this.crew && this.crew.group; if (!g) return;
-    const route = this.h.routeForKey(g.key);
+    const route = this.h.routeForKey(g.key, g.start);
     if (!route) { this.h.toast(`${g.name} isn't on your map here.`); return; }
     g.joined = true; $('groupBanner').classList.add('hide'); if (this.onGroup) this.onGroup();
     this.h.rideRoute(route, g.at);

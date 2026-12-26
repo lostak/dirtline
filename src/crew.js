@@ -563,7 +563,7 @@ export class Crew {
   reannounce(to) {
     const g = this.group; if (!g || this.groupOver()) return;
     const now = this.now();
-    if (g.byId === this.me.id && now < g.at + 20000) this.send({ type: 'group', key: g.key, name: g.name, at: g.at, in: g.at - now, c: Math.round(this.clock()), f: g.field || undefined, e: g.enduro || undefined }, to);
+    if (g.byId === this.me.id && now < g.at + 20000) this.send({ type: 'group', key: g.key, name: g.name, at: g.at, in: g.at - now, c: Math.round(this.clock()), f: g.field || undefined, e: g.enduro || undefined, s: g.start || undefined }, to);
     const mine = g.results.get(this.me.id);
     if (mine) this.send(finMsg(g.key, mine), to);
   }
@@ -641,14 +641,15 @@ export class Crew {
   // Group runs: anyone calls one on a trail; the gate drops for everyone at the same wall-clock time.
   // field: riders to race besides (src/field.js drawField's n, ref and seed), or null
   // enduro: which stage of what this is (src/enduro.js wire), or null
-  callGroup(key, name, lead = GROUP_LEAD, field = null, enduro = null) {
+  // start: [lat, lon] of where that trail begins: a map can have two trails of one name
+  callGroup(key, name, lead = GROUP_LEAD, field = null, enduro = null, start = null) {
     const at = this.now() + lead;
-    this.group = { key, name, at, by: this.me.name, byId: this.me.id, results: new Map(), joined: true, mine: true, field: cleanField(field), enduro: cleanEnduro(enduro) };
-    this.send({ type: 'group', key, name, at, in: lead, c: Math.round(this.clock()), f: this.group.field || undefined, e: this.group.enduro || undefined });
+    this.group = { key, name, at, by: this.me.name, byId: this.me.id, results: new Map(), joined: true, mine: true, field: cleanField(field), enduro: cleanEnduro(enduro), start: cleanStart(start) };
+    this.send({ type: 'group', key, name, at, in: lead, c: Math.round(this.clock()), f: this.group.field || undefined, e: this.group.enduro || undefined, s: this.group.start || undefined });
     this.onChange('group');
     return this.group;
   }
-  heardGroup(m, key, at, by, byId, joined) { return { key, name: String(m.name || 'Trail').slice(0, 60), at, by, byId, results: new Map(), joined, field: cleanField(m.f), enduro: cleanEnduro(m.e) }; }
+  heardGroup(m, key, at, by, byId, joined) { return { key, name: String(m.name || 'Trail').slice(0, 60), at, by, byId, results: new Map(), joined, field: cleanField(m.f), enduro: cleanEnduro(m.e), start: cleanStart(m.s) }; }
   groupOver() { const g = this.group; return !g || this.now() > g.at + 15 * 60000; }
   // ghost: the run's line, packed (see online.js packGhost) so crew mates can race it; optional
   finish(key, time, ghost) {
@@ -732,6 +733,7 @@ export function timeAt(hist, at) {
 // The riders a group run brings along, as they come over the wire: how many, the trail's reference time (s), the number they are drawn from,
 // and how the trail falls (src/runs.js lieOf), so that they go down it alike on a phone that is still loading its land
 const cleanLie = (l) => Array.isArray(l) && l.length >= 1 && l.length <= LIE.MAX && l.every((v) => typeof v === 'number' && Math.abs(v) <= LIE.MOST);
+export const cleanStart = (s) => (Array.isArray(s) && s.length === 2 && s.every((v, i) => typeof v === 'number' && Math.abs(v) <= (i ? 180 : 90)) ? [+s[0].toFixed(6), +s[1].toFixed(6)] : null);
 export function cleanField(f) {
   if (!f || typeof f !== 'object') return null; const n = Math.round(Number(f.n)), ref = Math.round(Number(f.ref) * 100) / 100;
   return n >= 1 && n <= 8 && ref > 5 && ref < 3600 ? { n, ref, seed: String(f.seed ?? '').slice(0, 24), ...(cleanLie(f.lie) && { lie: f.lie.map(Math.round) }) } : null;

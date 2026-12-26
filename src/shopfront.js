@@ -3,6 +3,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { wettenAs } from './rain.js';
 import { windowLight } from './scene.js';
+import { BOARD_HALO } from './softlight.js';
 import { lot } from './house-style.js';
 import { windOf } from './trades.js';
 
@@ -86,7 +87,9 @@ export class Boards {
   make() {
     const n = BOARD.N[this.q], [W, H] = BOARD.PX, m = this.map = new THREE.DataArrayTexture(new Uint8Array(W * H * 4 * n), W, H, n); m.format = THREE.RGBAFormat; m.magFilter = THREE.LinearFilter; m.minFilter = THREE.LinearMipmapLinearFilter; m.generateMipmaps = true; m.anisotropy = 4; m.needsUpdate = true;
     this.cv = document.createElement('canvas'); this.cv.width = W; this.cv.height = H; this.g = this.cv.getContext('2d', { willReadFrequently: true });
-    const g = boardShape(); this.layer = new THREE.InstancedBufferAttribute(new Float32Array(n), 1); g.setAttribute('layer', this.layer); this.im = new THREE.InstancedMesh(g, boardMaterial(m), n); this.im.name = 'boards'; this.im.frustumCulled = false; this.im.count = 0; this.root.add(this.im); this.free = Array.from({ length: n }, (_, i) => n - 1 - i);
+    const g = boardShape(); this.layer = new THREE.InstancedBufferAttribute(new Float32Array(n), 1); g.setAttribute('layer', this.layer); this.im = new THREE.InstancedMesh(g, boardMaterial(m), n); this.im.name = 'boards'; this.im.frustumCulled = false; this.im.count = 0; this.root.add(this.im);
+    const h = new THREE.PlaneGeometry(1, 1); this.halo = new THREE.InstancedMesh(h, BOARD_HALO, n); this.halo.instanceMatrix = this.im.instanceMatrix; this.halo.setColorAt(0, new THREE.Color()); this.halo.name = 'board halos'; this.halo.frustumCulled = false; this.halo.renderOrder = 2.6; this.halo.count = 0; this.root.add(this.halo);
+    this.free = Array.from({ length: n }, (_, i) => n - 1 - i);
   }
   // the rider is at (x, z): which boards should be up (now and then)
   update(x, z) {
@@ -101,10 +104,10 @@ export class Boards {
     const px = this.g.getImageData(0, 0, W, H).data, to = this.map.image.data, row = W * 4; for (let y = 0; y < H; y++) to.set(px.subarray((H - 1 - y) * row, (H - y) * row), i * H * row + y * row); this.map.addLayerUpdate(i); this.map.needsUpdate = true; this.up.set(o, i); this.lay();
   }
   lay() {
-    if (!this.im) return; const m = new THREE.Matrix4(), T = BOARD.THICK; let n = 0;
-    for (const [o, i] of this.up) { const s = o.spot; m.set(s.ux * s.w, 0, s.nx * T, s.x + s.nx * T / 2, 0, s.h, 0, s.y, s.uz * s.w, 0, s.nz * T, s.z + s.nz * T / 2, 0, 0, 0, 1); m.toArray(this.im.instanceMatrix.array, n * 16); this.layer.array[n++] = i; }
-    this.im.count = n; this.im.instanceMatrix.needsUpdate = this.layer.needsUpdate = true;
+    if (!this.im) return; const m = new THREE.Matrix4(), tint = new THREE.Color(), T = BOARD.THICK; let n = 0;
+    for (const [o, i] of this.up) { const s = o.spot; m.set(s.ux * s.w, 0, s.nx * T, s.x + s.nx * T / 2, 0, s.h, 0, s.y, s.uz * s.w, 0, s.nz * T, s.z + s.nz * T / 2, 0, 0, 0, 1); m.toArray(this.im.instanceMatrix.array, n * 16); this.layer.array[n] = i; tint.set(lookOf(o.t)[0]).toArray(this.halo.instanceColor.array, n++ * 3); }
+    this.im.count = this.halo.count = n; this.halo.instanceColor.needsUpdate = true; this.im.instanceMatrix.needsUpdate = this.layer.needsUpdate = true;
   }
-  drop() { this.up.clear(); this.want = []; if (this.im) { this.root.remove(this.im); this.im.geometry.dispose(); this.im.material.dispose(); this.im.dispose(); this.map.dispose(); this.im = null; } }
+  drop() { this.up.clear(); this.want = []; if (this.im) { this.root.remove(this.im); this.im.geometry.dispose(); this.im.material.dispose(); this.im.dispose(); this.map.dispose(); this.root.remove(this.halo); this.halo.geometry.dispose(); this.im = this.halo = null; } }
   clear() { this.drop(); this.at = []; }
 }

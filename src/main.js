@@ -1,7 +1,7 @@
 // Dirtline: UI, input, camera and the game loop.
 import { loader, ahead, spotOf, spotData } from './headstart.js';     // first: it sends the ride's downloads off before the rest starts up
 import * as THREE from '../vendor/three.module.min.js';
-import { baseFov, createScene, setHazeEdge, setHazeBase, setHazePost, HAZE, HAZE_EDGE } from './scene.js';
+import { baseFov, createScene, setHazeEdge, setHazeBase, setHazePost, HAZE, HAZE_EDGE, RAYS, windowLight } from './scene.js';
 import { easeEdge } from './farview.js';
 import { TerrainShade } from './terrainshade.js';
 import { TreeShade } from './treeshade.js';
@@ -30,7 +30,7 @@ import { ChaseRig, HelmetRig, helmLens, lineOfSight } from './camrig.js';
 import { Airborne } from './airpose.js';
 import { Legs, Pedalling, FootDown, ghostMotion } from './legs.js';
 import { clockText } from './gate.js';
-import { mergeRoutes, listRoutes, routeStats, startRoute, Run, Records, fmtTime, ghostAt, encodeGhost, decodeGhost, medalTimes, medalFor, refTime, lieOf, fallsAs, MEDALS } from './runs.js';
+import { mergeRoutes, listRoutes, routeStats, startRoute, Run, Records, fmtTime, ghostAt, encodeGhost, decodeGhost, medalTimes, medalFor, refTime, routeOf, lieOf, fallsAs, MEDALS } from './runs.js';
 import { Globe } from './globe.js';
 import { FEATURED, findFeatured } from './spots.js';
 import { FUN, FUN_START, findFun, funAt, funArea } from './funmaps.js';
@@ -55,7 +55,7 @@ import { Grass } from './grass.js';
 import { Understory } from './understory.js';
 import { Scrub } from './scrub.js';
 import { Desert } from './desert.js';
-import { GroundShade } from './groundshade.js';
+import { GroundShade, GSHADE } from './groundshade.js';
 import { Wildlife } from './wildlife.js';
 import { Crowd, CROWD } from './crowd.js';
 import { Walkers } from './walkers.js';
@@ -74,6 +74,8 @@ import { liveLight, fetchWeather, snowy, LIVE } from './live.js';
 import { seasonSnow } from './winter.js';
 import { seasonFall } from './autumn.js';
 import { Headlamp } from './night.js';
+import { Beams, setSoft } from './softlight.js';
+import { SKY_F } from './sky.js';
 import { PeakLabels, labelReach } from './peaks.js';
 import { Together } from './together.js';
 import { cleanYou, numbered } from './person.js';
@@ -636,6 +638,7 @@ async function startRide(p) {
   if (ride?.token !== token) return;
   mark('near');
   // every graphics program of the first picture, built while the loading screen is up (src/ready.js)
+  setSoft(!Q.post, windowLight.value, S.lamp);
   if (Q.post && !post) post = new Post(S.renderer, { ao: !!Q.ao });
   await ready.all([...S.passes(Q.post ? post.rt : null, world.farRoot), ...(Q.post ? post.passes() : [])], (k) => stage('Lighting the trail', 0.94 + 0.06 * k)).catch(() => {});
   if (ride?.token !== token) return;
@@ -1581,7 +1584,7 @@ let renderEvery = (() => { try { return Math.max(1, Number(localStorage.getItem(
 let rideDrawn = false;   // the ride has been drawn at least once (a portal hears gameplay start only then)
 let frameNo = 0, hazeNow = HAZE_EDGE, mistFloor = null, mistWant = null, mistT = 0;
 const tshade = new TerrainShade(S.renderer);
-const treeShade = new TreeShade(S.renderer), houseShade = new HouseShade(S.renderer), castShade = new CastShade(S.renderer, S.scene);
+const treeShade = new TreeShade(S.renderer), houseShade = new HouseShade(S.renderer), beams = new Beams(S.scene), beamHue = new THREE.Color(), landHigh = (x, z) => world.shadeHeight(x, z), castShade = new CastShade(S.renderer, S.scene);
 // your shadow and your friends' (src/castshade.js), nearest first
 function riderShadows() {
   const all = [{ model: rider, crashed: replay ? replay.f.crash : bike.crashed > 0, seat: (replay || ride).seat }];
@@ -1706,7 +1709,7 @@ function frameBody(now, ms, dt) {
   grass.update(world, S.camera.position.x, S.camera.position.z, 2.5, S.camera);
   understory.update(world, S.camera.position.x, S.camera.position.z, 1.5, S.camera); scrub.update(world, S.camera.position.x, S.camera.position.z, 1, S.camera); desert.update(world, S.camera.position.x, S.camera.position.z, 0.7, S.camera); strew.update(world, S.camera.position.x, S.camera.position.z, 1, S.camera);
   if (world) lightSward(S.sunDir, S.sharp, world.loader);   // the ground's grain has the sun painted in
-  groundShade.update(S.camera.position.x, S.camera.position.z, S.sunDir, S.sharp, (x, z) => world.ground(x, z), world.rocks, understory, scrub, strew, world.forest, world.gardens.shade(S.camera.position.x, S.camera.position.z, performance.now()), desert);
+  groundShade.update(S.camera.position.x, S.camera.position.z, S.sunDir, S.sharp, (x, z) => world.ground(x, z), world.rocks, understory, scrub, strew, world.forest, world.gardens.shade(S.camera.position.x, S.camera.position.z, performance.now()), desert, world.street ? world.street.shade(S.camera.position.x, S.camera.position.z, GSHADE[QN].R, !!Q.shadows) : null);
   if (!replay) { const go = bike.speed > 0.5 && !still; sound.planks = go && bike.grounded && world.onWood(bike.p.x, bike.p.z); sound.loam = go && !sound.planks ? world.loamAt(bike.p.x, bike.p.z) : 0; }
   sound.update(dt, replay || still ? QUIET : bike, !replay && !still && !!ride.legs && ride.legs.turning, replay || still ? 0 : inp.brake);
   heardNow = false;
@@ -1739,6 +1742,8 @@ function frameBody(now, ms, dt) {
   const shooting = replay && replay.shoot;
   if (shooting) { S.renderer.setPixelRatio(photoScale(innerWidth, innerHeight, devicePixelRatio)); S.renderer.setSize(innerWidth, innerHeight, false); }
   S.sky.material.uniforms.post.value = Q.post ? 1 : 0; setHazePost(Q.post, S.renderer.toneMappingExposure, S.eye);
+  setSoft(!Q.post, windowLight.value, S.lamp);
+  beams.update(dt, !Q.post, S.camera, S.sunDir, RAYS[0], beamHue.setRGB(SKY_F[42], SKY_F[43], SKY_F[44]), treeShade, landHigh);
   if (shooting || ++frameNo % renderEvery === 0) {
     riderShadows(); if (Q.post && !post) post = new Post(S.renderer, { ao: !!Q.ao });
     if (!shooting) ready.look(S.scene, S.camera, Q.post ? post.rt : null, vital);
@@ -2052,7 +2057,8 @@ const together = new Together({
   scene: S.scene, camera: S.camera, colors: COLORS, look: lookOf, settings, freeJerseys: GEAR.jersey.filter((g) => g.free).map((g) => g.id),
   getRide: () => ride, getBike: () => bike, getWorld: () => world,
   toast, fmtNear, fmtTime, routeKey,
-  routeForKey: (key) => (ride ? ride.listed.find((r) => routeKey(r) === key) : null),
+  routeForKey: (key, start) => (ride ? routeOf(ride.listed, routeKey, key, start && ride.frame.toLocal(...start)) : null),
+  startOf: (r) => { const g = ride.frame.toGeo(r.pts[0].x, r.pts[0].z); return [g.lat, g.lon]; },
   currentRoute,
   rideRoute: (route, at) => { if (!ride) return; closeReplay(); closeOver(); ride.groupAt = { key: routeKey(route), at }; if (ride.run) { ride.run = null; } field.clear(); teleportToRoute(route); },
   // a jump to another rider ends a timed run (riding on from there would finish it in no time)
@@ -2075,7 +2081,7 @@ const together = new Together({
 });
 // several stages in a row (src/stages.js)
 const stages = new Stages({
-  crew: () => together.crew, routes: () => (ride ? ride.listed : []), routeKey, routeForKey: together.h.routeForKey, toast, fmtTime, pause: adBreak,
+  crew: () => together.crew, routes: () => (ride ? ride.listed : []), routeKey, routeForKey: together.h.routeForKey, startOf: together.h.startOf, toast, fmtTime, pause: adBreak,
   fieldFor: (route, riders, seed) => { const f = riders ? together.h.raceField(route, riders) : canRace(route) ? { n: FIELD.N, ...lieOn(route) } : null; return f && { ...f, seed }; },
   ride: (route, at) => { if (!ride) return; if (at) together.h.rideRoute(route, at); else { closeReplay(); closeOver(); teleportToRoute(route); } },
 });
@@ -2147,4 +2153,4 @@ if (!qs.get('at') && PORTAL && PORTAL.land) {
   if (Number.isFinite(lat) && Number.isFinite(lon)) startRide({ ...(f || {}), name: qs.get('n') || (f && f.name) || 'Trails', lat, lon, trail: qs.get('t') || (f && f.trail) || undefined, challenge, crew: (qs.get('crew') || '').toUpperCase() || undefined, daily: /^\d{4}-\d\d-\d\d$/.test(qs.get('d') || '') ? qs.get('d') : undefined });
   else showPicker();
 } else showPicker();
-window.__dirtline = { ready, desert, get post() { return post; }, houseShade, drawScene: (t) => S.draw(t, world && world.farRoot), stage: S, tmap, paused, get tumble() { return tumble; }, dust, strew, groundShade, wildlife, crowd, walkers, locals, field, stages, train, castShade, get frameNow() { return lastFrame; }, screenRatio: () => (Q.post ? most() : own() * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; QN = effectiveQuality(q, DEV, settings.autoCap); Q = QUALITY[QN]; resize(); }, get quality() { return QN; }, dev: DEV, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage, peakLabels, tshade, treeShade, understory, birds, scaler };
+window.__dirtline = { ready, desert, beams, get post() { return post; }, houseShade, drawScene: (t) => S.draw(t, world && world.farRoot), stage: S, tmap, paused, get tumble() { return tumble; }, dust, strew, groundShade, wildlife, crowd, walkers, locals, field, stages, train, castShade, get frameNow() { return lastFrame; }, screenRatio: () => (Q.post ? most() : own() * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; QN = effectiveQuality(q, DEV, settings.autoCap); Q = QUALITY[QN]; resize(); }, get quality() { return QN; }, dev: DEV, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage, peakLabels, tshade, treeShade, understory, birds, scaler };

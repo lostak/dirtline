@@ -7,7 +7,7 @@ const $ = (id) => document.getElementById(id);
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 export class Stages {
-  // h: crew() the room or null; routes() on this map; routeKey, routeForKey; fieldFor(route, riders, seed) → who else rides, or null;
+  // h: crew() the room or null; routes() on this map; routeKey, routeForKey, startOf; fieldFor(route, riders, seed) → who else rides, or null;
   // ride(route, at) to its gate, dropping at `at` (null: a countdown); toast; fmtTime; pause(then): a break first, where there are ads
   constructor(h) {
     this.h = h; this.e = null; this.done = -1; this.doneAt = 0; this.crewed = this.mine = false; this.field = null; this.sig = '';
@@ -30,7 +30,7 @@ export class Stages {
     const e = this.e, route = this.h.routeForKey(e.stages[i][0]), c = this.h.crew(); if (!route) { this.h.toast(`${e.stages[i][1]} isn't on your map here.`, 3000); this.quit(); return; }
     e.i = i; $('result').classList.add('hide'); this.render();
     if (!this.crewed) { this.field = this.h.fieldFor(route, 0, this.seed); this.h.ride(route, null); return; }
-    const g = c.callGroup(e.stages[i][0], e.stages[i][1], i ? ENDURO.LEAD : undefined, this.h.fieldFor(route, 1 + c.peers.size, this.seed), e.wire()); this.field = g.field; this.h.ride(route, g.at);
+    const g = c.callGroup(e.stages[i][0], e.stages[i][1], i ? ENDURO.LEAD : undefined, this.h.fieldFor(route, 1 + c.peers.size, this.seed), e.wire(), this.h.startOf(route)); this.field = g.field; this.h.ride(route, g.at);
   }
   // on to the next stage, if that is yours to say
   next() { if (!this.on || this.done < this.e.i) return false; if (this.over) { this.quit(); return false; } if (!this.mine) return true; const e = this.e, on = () => { if (this.e === e) this.go(this.done + 1); }; if (this.crewed) on(); else this.h.pause(on); return true; }
@@ -41,7 +41,7 @@ export class Stages {
     const c = this.h.crew(), g = c && c.group, w = g && g.enduro; if (!w) return;
     if (!g.mine && g.joined && (!this.on || this.e.id !== w.id)) { this.quit(); this.e = new Enduro({ id: w.id, stages: w.s, i: w.i }); this.crewed = true; this.field = g.field; this.e.hear(w, this.me); this.by = g.byId; }
     else if (this.on && this.e.id === w.id && w.i > this.e.i) {
-      this.e.hear(w, this.me); this.field = g.field; const route = this.h.routeForKey(g.key);
+      this.e.hear(w, this.me); this.field = g.field; const route = this.h.routeForKey(g.key, g.start);
       if (route) { $('result').classList.add('hide'); this.render(); this.h.ride(route, g.at); } else this.h.toast(`${g.name} isn't on your map here.`, 3000);
     }
     if (this.on && this.e.id === w.id) for (const [id, r] of g.results) this.e.put(w.i, id, r.name, r.time);

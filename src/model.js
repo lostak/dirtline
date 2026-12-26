@@ -9,6 +9,7 @@ import { newGrime, wearGrime } from './grime.js';
 import { wearCloth, blowCloth, newCloth } from './cloth.js';
 import { YOU, person } from './person.js';
 import { bikeOf } from './bikes.js';
+import { lampHalo, LAMP_HALO } from './softlight.js';
 import { joinPieces, coatMaterial, oneBike } from './onebike.js';
 import { bikeParts, isBikeGeo, mergeGeometries, HB0, PIVOT, BB, HUB, STAY } from './bikeparts.js';
 
@@ -69,6 +70,7 @@ export function buildRider({ frameColor = '#ff6a1a', jersey = '#1f6feb', helmet:
   wearHollows(helmetM);
   for (const [geo, mat] of [[H.shell, helmetM], [one.hair ? H.long : H.dark, gearM], [H.lens, plain(its('lens'), { metalness: 0.3, roughness: 0.14 })]]) { const m = new THREE.Mesh(geo, mat); m.castShadow = geo !== H.lens; head.add(m); }
   head.add(new THREE.Mesh(lampGeometry(), RIDER_LIGHTS));   // helmet lamp + rear light (lit at night)
+  if (!ghost) head.add(lampHalo());   // (on Low)
   for (const m of head.children) m.userData.mat = m.material;
   body.add(...skin.meshes, ...skin.unseen, head);
 
@@ -101,9 +103,9 @@ const BIND = limbs({ hip: V(0, 0.98, 0.2), chest: V(0, 1.3, -0.22), up: V(0, 1, 
   SIDE.map((s, i) => ankleOver(V(0.15 * s, 0.36, 0.06), i)), SIDE.map((s) => ({ at: V(GRIP[0] * s, GRIP[1], GRIP[2]), bar: V(1, 0, 0) })), FEET);
 
 // A rider that is replaced or leaves gives back what was its own; the clothes, helmet, tyres and lamp are shared by all.
-const isShared = (g) => g === lampGeo || Object.values(bikeGeo).includes(g) || isBodyGeo(g) || isBikeGeo(g);
+const isShared = (g) => g === lampGeo || g.attributes.spot || Object.values(bikeGeo).includes(g) || isBodyGeo(g) || isBikeGeo(g);
 export function disposeRider(g) {
-  g.traverse((o) => { if (!o.isMesh) return; if (!isShared(o.geometry)) o.geometry.dispose(); const m = o.userData.mat || o.material; if (m !== RIDER_LIGHTS && m !== UNSEEN) m.dispose(); });
+  g.traverse((o) => { if (!o.isMesh) return; if (!isShared(o.geometry)) o.geometry.dispose(); const m = o.userData.mat || o.material; if (m !== RIDER_LIGHTS && m !== UNSEEN && m !== LAMP_HALO) m.dispose(); });
   g.userData.skin.skeleton.dispose(); g.userData.whole.skeleton.dispose();
 }
 
