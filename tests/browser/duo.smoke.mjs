@@ -189,7 +189,8 @@ try {
   await B.page.waitForTimeout(5500); await beside(2.5); await bikeOf(B, () => window.__dirtline.together.foxId() === window.__dirtline.together.crew.me.id); await bikeOf(A, () => /^Bravo has the tail and a head start$/.test(document.getElementById('bkText').textContent)); assert.equal((await tail(A)).me, false); assert.equal((await tail(B)).me, true);
   await B.page.evaluate(() => { window.__dirtline.bike.crashed = 1.5; }); await bikeOf(A, () => window.__dirtline.together.foxId() === window.__dirtline.together.crew.me.id); await bikeOf(A, () => window.__dirtline.together.crew.bike.game.p.get(window.__dirtline.together.crew.me.id) > 1500);
   await A.page.evaluate(() => { const c = window.__dirtline.together.crew; c.bike.game.p.set(c.me.id, 61000); c.bike.game.ends = c.clock(); }); await bikeOf(A, () => /^You win with 6[1-3] seconds!$/.test(document.getElementById('bkText').textContent)); await bikeOf(B, () => /^Alpha wins with 6[1-3] seconds$/.test(document.getElementById('bkText').textContent));
-  assert.deepEqual(await Promise.all([A, B].map((P) => P.page.evaluate(() => { const s = window.__dirtline.progress.stats; return [s.foxWins, s.foxBest >= 61, window.__dirtline.together.brush.mesh.visible]; }))), [[1, true, false], [0, false, false]]); for (const P of [A, B]) await P.page.evaluate(() => document.getElementById('bkQuit').click());
+  for (const P of [A, B]) await bikeOf(P, () => !window.__dirtline.together.brush.mesh.visible);   // (from the next picture on nobody wears it)
+  assert.deepEqual(await Promise.all([A, B].map((P) => P.page.evaluate(() => { const s = window.__dirtline.progress.stats; return [s.foxWins, s.foxBest >= 61]; }))), [[1, true], [0, false]]); for (const P of [A, B]) await P.page.evaluate(() => document.getElementById('bkQuit').click());
   console.log('Foxtail: called, joined, caught, lost in a fall, won');
 
   // B watches A from the Riders panel: the camera goes to A; touching the controls brings it back
