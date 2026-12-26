@@ -355,7 +355,7 @@ export function treeMaterial(edge = null, smooth = false) {
         #include <opaque_fragment>`);
     leafLight(sh); hazeOnce(sh, true);
   };
-  m.customProgramCacheKey = () => (edge ? 'dirtline-tree26-edge' : 'dirtline-tree26');
+  m.customProgramCacheKey = () => (edge ? 'dirtline-tree27-edge' : 'dirtline-tree27');
   return m;
 }
 
@@ -379,10 +379,14 @@ export const JUMP = {
   BARE: 0.16,              // and how much thinner it gets with each metre of height
   NARROW: [0.12, 0.6, 0.3, 2.6], // its dirt starts as wide as the trail and widens to the lip: m wider than the trail on each side at the foot and at the lip, and from how far below the lip (m) .. to where
   LIP: [0.42, 0.3, 0.3, 0.2],  // the lip, worn to pale dust: m back from it, how much lighter; the edge of shade under it: m, how much darker
+  BED: 0.08,               // m: how much lower a berm lies under the trail's dirt
   LUMP: 0.09,              // m: how lumpy the shovelled sides are
 };
 // how much of the trail's own dirt lies on this much built dirt (m)
 export const ribAlpha = (fh) => 1 - Math.min(1, Math.max(0, (fh - JUMP.RIB[0]) / (JUMP.RIB[1] - JUMP.RIB[0])));
+// how far over its true height a berm's dirt is drawn (m). Lower where the trail's own dirt lies on it: that goes straight from bend to bend, up to 5 cm
+// too low in between, and the bank came up through it in a long bare wedge
+export const bankLift = (h) => (h < 0.02 ? -0.02 : Math.max(-0.6 * h, 0.04 - JUMP.BED * ribAlpha(h)));
 // how far across a jump its bare dirt goes, at its foot and at its lip (of its half width): a little more than the trail over it. Berms are all ridden
 export const dirtWide = (f, tr) => (f.kind === 'berm' || !tr ? [1, 1] : JUMP.NARROW.slice(0, 2).map((m) => Math.min(1, (tr.width / 2 + m) / f.halfW)));
 // how much of a jump's side is grown over (0..1) before the patches are cut out of it; the shader has the same line
@@ -1843,7 +1847,7 @@ export class World {
         featureCells(gr, v0, fi, hid); turf.push([f, gr.hs.length]);
         for (let k = 0; k < gr.hs.length; k++) {
           const x = gr.xs[k], z = gr.zs[k], hgt = span ? featureHeight(f, x, z, base, epoch) : gr.hs[k];
-          fp.push(x, this.terrain.base(x, z) + hgt + 0.04 - (hgt < 0.02 ? 0.06 : 0) + (far ? 0 : lumpAt(x, z, gr.ls[k], hgt)) - sunkAt(span, gr.as[k], gr.ls[k], hgt), z);
+          fp.push(x, this.terrain.base(x, z) + hgt + (f.kind === 'berm' ? bankLift(hgt) : hgt < 0.02 ? -0.02 : 0.04) + (far ? 0 : lumpAt(x, z, gr.ls[k], hgt)) - sunkAt(span, gr.as[k], gr.ls[k], hgt), z);
           fh.push(hgt); fr.push(gr.ls[k], gr.as[k], 0); fd.push(belowLip(f, gr.as[k]), foot, top);
         }
         if (fi.length > i0) cast.push({ start: i0, count: fi.length - i0, ...ballOf(fp, v0, fp.length / 3), fine: Uint32Array.from(fi.slice(i0)), rough: far ? null : Uint32Array.from(featureCells(gr, v0, [], hid, coarsePick(gr))), off: false });

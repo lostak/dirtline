@@ -6,6 +6,7 @@ export const CARD = {
   EDGE: 4,                                  // px of sky round a card, so its neighbours don't bleed in as it shrinks
   HIGH: 1 - 3 / 128,                       // how far up a cell the drawn card reaches: within that sky
   // cell of the sheet, half width (of the card's height) for each kind: [on its own, a stand]
+  BARE: 2,                                 // so many cells on from a broadleaf stands the same one in winter, its leaves gone
   spruce: [[0, 0.24], [4, 0.52]], leafy: [[1, 0.46], [5, 0.62]], pine: [[2, 0.2], [6, 0.5]],
 };
 // crowns of each cell: [middle, foot, top, half width], shares of the card, the furthest one first
@@ -15,6 +16,8 @@ const CROWNS = {
   2: ['pine', [[0.5, 0, 1, 0.46]]],
   4: ['spruce', [[0.36, 0, 0.8, 0.2], [0.8, 0, 0.72, 0.19], [0.6, 0, 1, 0.24], [0.17, 0, 0.66, 0.17], [0.43, 0, 0.56, 0.17], [0.86, 0, 0.46, 0.14]]],
   5: ['leafy', [[0.33, 0, 0.94, 0.27], [0.72, 0, 0.86, 0.26], [0.5, 0, 0.72, 0.24], [0.2, 0, 0.62, 0.2], [0.82, 0, 0.6, 0.18]]],
+  3: ['bare', [[0.5, 0, 0.98, 0.47]]],
+  7: ['bare', [[0.33, 0, 0.94, 0.27], [0.72, 0, 0.86, 0.26], [0.5, 0, 0.72, 0.24], [0.2, 0, 0.62, 0.2], [0.82, 0, 0.6, 0.18]]],
   6: ['pine', [[0.32, 0, 0.9, 0.17], [0.7, 0, 1, 0.18], [0.51, 0, 0.8, 0.16], [0.17, 0, 0.7, 0.15], [0.85, 0, 0.72, 0.14], [0.4, 0, 0.55, 0.13], [0.66, 0, 0.5, 0.13]]],
 };
 const hash = (i, j) => { let h = (Math.imul(i, 374761393) + Math.imul(j, 668265263)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
@@ -25,6 +28,7 @@ export const PAINT = {
   SPRUCE: { WHORLS: 15, BOUGHS: 9, DROOP: 0.3, NEAR: 0.17, THIN: 0.85 },
   PINE: { FOOT: 0.38, LIMBS: 15, STEM: 0.042 },   // where its crown begins (src/foliage.js PINE); its limbs carry flat clouds of needles, sky between them
   LEAFY: { CLUMPS: 24, FOOT: 0.1 },
+  BARE: { FORK: 0.27, LIMBS: 7, DEEP: 5, STEM: 0.05, SPREAD: 0.5 },   // where its trunk forks, into how many, how often each forks again, its trunk's width (of its height)
 };
 // One cell, painted from the back to the front: each dab hides what is behind it. lit: how lit, -1 where there is sky.
 // of(u, v): the shade that lies on the crown being painted
@@ -82,7 +86,20 @@ function leafy(c, m, y0, H, half, seed) {
     clump(c, m + u * half, mid + v * tall, half * r, tall * r * 0.95, 44, half * 0.058, 0.4 + 0.13 * v, seed * 50 + i);
   }
 }
-export const KINDS = { spruce, pine, leafy };
+// a broadleaf in winter: a trunk, limbs that fork again and again, and a haze of twigs with the sky in between
+function bare(c, m, y0, H, half, seed) {
+  const P = PAINT.BARE, mid = y0 + H * 0.56, tall = H * 0.44; let n = 0; const rnd = () => hash(seed * 977 + 13, n++);
+  const limb = (x, y, a, long, w, deep) => {
+    const steps = Math.max(3, Math.round(long / Math.max(1, w * 0.8))), bend = (rnd() - 0.5) * 0.9; let q = a;
+    for (let s = 0; s < steps; s++) { x += Math.sin(q) * long / steps; y += Math.cos(q) * long / steps; q += bend / steps - 0.12 * q / steps; const r = w * (1 - 0.35 * s / steps); c.dab(x, y, r, Math.max(r, long / steps * 0.7), 0, 0.3 + 0.16 * (y - y0) / H + 0.12 * (x < m ? 1 : 0)); }
+    // (no twig stands out of the round of the crown)
+    if (deep >= P.DEEP || ((x - m) / half) ** 2 + ((y - mid) / tall) ** 2 > 0.93) return;
+    const k = deep < 2 ? 3 : 2; for (let i = 0; i < k; i++) limb(x, y, q + (i - (k - 1) / 2) * P.SPREAD * (1.5 - 0.5 / k) + (rnd() - 0.5) * 0.5, long * (0.62 + 0.24 * rnd()), Math.max(0.5, w * 0.62), deep + 1);
+  };
+  const w = Math.max(1.3, H * P.STEM * 0.5); for (let k = 0; k < 40; k++) c.dab(m, y0 + H * P.FORK * k / 38, w * (1.25 - 0.45 * k / 40), H * 0.012, 0, 0.3);
+  for (let i = 0; i < P.LIMBS; i++) limb(m, y0 + H * (P.FORK + 0.02 * i), (i - (P.LIMBS - 1) / 2) * 0.27 * (half / tall) + (rnd() - 0.5) * 0.18, H * (0.2 + 0.04 * rnd()), w * 0.6, 0);
+}
+export const KINDS = { spruce, pine, leafy, bare };
 export function paintCards() {
   const { PX, COLS, ROWS, EDGE } = CARD, W = PX * COLS, H = PX * ROWS, px = new Uint8Array(W * H * 4);
   for (let k = 0; k < W * H; k++) px[k * 4] = 90;                     // (the sky's colour bleeds into the edges: a shaded green)

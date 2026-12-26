@@ -241,3 +241,10 @@ test('a jump is as wide in dirt as the trail over it, widest at the lip, and gra
   for (const f of [T, R]) for (let a = -7; a <= 7; a += 0.25) for (let b = -4; b <= 4; b += 0.1) { const x = f.x + f.dx * a - f.dz * b, z = f.z + f.dz * a + f.dx * b, up = featureHeight(f, x, z) > 0.02; if (up && Math.abs(b) <= f.halfW) assert.ok(!ix.grown(x, z), `${a} ${b}`); if (!up) assert.ok(ix.grown(x, z)); if (up && ix.grown(x, z)) sides++; }
   assert.ok(sides > 100); assert.ok(!ix.grown(512, 0) && !ix.grown(513.2, 0) && ix.grown(513.9, 0), 'a berm: only down the back of its wall'); assert.ok(!grownSide({ ...T, wood: 1 }, 100 - 0.8 * 2, -40 + 0.6 * 2));
 });
+
+test('a berm stays under the trail that lies on its foot: no bare wedge comes up through it, and none of it sinks into the ground', async () => {
+  const { bankLift, ribAlpha, RIBBON_LIFT, JUMP } = await import('../src/world.js'), { DRESS } = await import('../src/lod.js'), sag = DRESS.ribbonNear.maxRise;
+  for (let h = 0.045; h <= JUMP.RIB[0]; h += 0.005) assert.ok(h + bankLift(h) <= h + RIBBON_LIFT - sag + 1e-9, `${h.toFixed(3)} m up: ${bankLift(h).toFixed(3)}`);
+  let last = -1; for (let h = 0.02; h < 0.6; h += 0.005) { const y = h + bankLift(h); assert.ok(y > 0 && y >= last - 1e-9, 'over the ground, and never a dip on the way up'); last = y; }
+  assert.equal(ribAlpha(JUMP.RIB[1]), 0); assert.ok(Math.abs(bankLift(JUMP.RIB[1]) - 0.04) < 1e-9 && bankLift(0) < 0, 'as it was above that; its rim ends in the ground');
+});

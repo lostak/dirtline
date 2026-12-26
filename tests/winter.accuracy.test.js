@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import * as THREE from '../vendor/three.module.min.js';
 import { SNOW, SNOW_ON, SNOW_GROUND, SNOW_TRAIL, SNOW_JUMP, deepWinter, snowLine, snowThere, seasonSnow } from '../src/winter.js';
 import { creakGain, SNOWY } from '../src/sound.js';
-import { GRIME, newGrime, getDirty, fallDirty, getSnowy } from '../src/grime.js';
+import { GRIME, newGrime, getDirty, fallDirty, getSnowy, powderAt, wearGrime } from '../src/grime.js';
 import { Tracks, SNOW_TRACK, TRACK, prints, inSnow } from '../src/fx.js';
 import { wetSurface, SNOWED } from '../src/bike.js';
 import { landOf } from '../src/wildlife.js';
@@ -78,4 +78,34 @@ test('a berm in the snow: its low rim is as white as the trail shoulder it lies 
   const { belowLip, BANKED } = await import('../src/trails.js'); assert.ok(belowLip({ kind: 'berm', len: 8 }, 0) > BANKED); for (const kind of ['table', 'roller']) for (const a of [-6, 0, 6]) assert.ok(belowLip({ kind, len: 12, ramp: 3 }, a) < BANKED, kind);
   const rim = /float rimS = (.*?), lineS/.exec(SNOW_JUMP)[1], at = (banked, x) => new Function('banked', 'vRide', 'side', 'min', `return ${rim}`)(banked, { x }, Math.abs(x), Math.min), ss = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); }, want = (s) => SNOW.TRAIL.MID + (SNOW.TRAIL.EDGE - SNOW.TRAIL.MID) * ss(0.35, 0.95, s);
   for (const x of [-0.5, -0.3, -0.24]) assert.ok(want(at(true, x)) > 1, 'all white below the line'); assert.ok(want(at(true, 0)) < 0.25 && want(at(true, 0.4)) < 0.3, 'brown on the wall'); for (const x of [-0.9, -0.3, 0.3, 0.9]) assert.equal(at(false, x), Math.abs(x), 'jumps as they were');
+});
+
+test('snow on the rider is powder: thick on the shoulders, a dusting on the sides, nothing under an arm, and never without snow', () => {
+  const mean = (w, up) => { let t = 0; for (let i = 0; i <= 20; i++) for (let k = 0; k <= 20; k++) t += powderAt(w, up, 0.3 + 0.02 * i, k / 20) / 441; return t; }, w = GRIME.SNOW.FALLING + GRIME.SNOW.OFF;
+  assert.ok(mean(w, 1) > 0.5 && mean(w, 0) < 0.25 && mean(w, 0) > 0.02 && mean(w, -1) < 0.01, [1, 0, -1].map((u) => mean(w, u).toFixed(2)).join(' '));
+  assert.ok(mean(GRIME.SNOW.CRASH, 0.4) > mean(w, 0.4) * 1.3, 'more of it after a tumble'); assert.equal(mean(0, 1), 0);
+  // no hard edges: from the top of a shoulder to its side it thins out bit by bit
+  for (let up = -1; up < 1; up += 0.05) assert.ok(mean(w, up + 0.05) - mean(w, up) < 0.06);
+  // the shader has the same numbers
+  const m = wearGrime(new THREE.MeshStandardMaterial(), { value: newGrime() }), sh = { uniforms: {}, vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader }; m.onBeforeCompile(sh);
+  const got = /float snowK = smoothstep\(0\.0, ([\d.]+), uGrime\.w \* ([\d.]+) \+ ([\d.]+) \* up \+ ([\d.]+) \* \(clump - 0\.5\) - ([\d.]+) \+ ([\d.]+) \* grain\)/.exec(sh.fragmentShader).slice(1).map(Number), L = GRIME.SNOW.LIES;
+  assert.deepEqual(got, [L[5], L[0], L[1], L[2], L[3], L[4]]);
+});
+
+test('a tree is whitest at its top, where nothing stands over it; a bush is not taken for one', async () => {
+  const { spruce, pine, wearFoliage } = await import('../src/foliage.js'), own = globalThis.document, [from, to, more] = SNOW.TOP;
+  for (const tree of [spruce(1), pine(1)]) { const g = tree.geometry || tree; g.computeBoundingBox(); const H = g.boundingBox.max.y; assert.ok(from > H * 0.4 && to < H * 0.9, `${H} m high`); }
+  assert.ok(more > 0.3 && more < 0.6);
+  globalThis.document ||= { createElement: () => ({ getContext: () => new Proxy({}, { get: () => () => ({ data: [] }) }) }) };
+  try { const put = (window) => { const sh = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader }; wearFoliage(sh, window); return sh.vertexShader; }, line = `smoothstep(${from.toFixed(1)}, ${to.toFixed(1)}, position.y)`;
+    assert.ok(put(true).includes(line)); assert.ok(!put(false).includes(line)); } finally { if (!own) delete globalThis.document; }
+});
+
+test('far broadleaf trees stand bare in the snow, and only there; needles and junipers keep theirs', async () => {
+  const { spireMaterial } = await import('../src/farforest.js'), { CARD } = await import('../src/farpaint.js');
+  const put = (desert) => { const m = spireMaterial({ value: [0, 1] }, desert), sh = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader }; m.onBeforeCompile(sh); return sh; };
+  const sh = put(false), at = /float cell = form\.z \+ \(abs\(mod\(form\.z, ([\d.]+)\) - 1\.0\) < 0\.5 && wetP\.w > 0\.5 \? ([\d.]+) : 0\.0\);/.exec(sh.vertexShader).slice(1).map(Number); assert.deepEqual(at, [CARD.COLS, CARD.BARE]);
+  const cellOf = (z, snow) => z + (Math.abs(z % at[0] - 1) < 0.5 && snow > 0.5 ? at[1] : 0);
+  assert.deepEqual(CARD.leafy.map(([c]) => cellOf(c, 1)), [3, 7]); for (const [c] of [...CARD.spruce, ...CARD.pine]) assert.equal(cellOf(c, 1), c); for (const [c] of CARD.leafy) assert.equal(cellOf(c, 0), c);
+  assert.ok(sh.fragmentShader.includes('vSnow < 0.0')); assert.ok(put(true).vertexShader.includes('float cell = form.z;'));
 });

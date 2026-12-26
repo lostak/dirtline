@@ -13,6 +13,7 @@ export const SNOW = {
   NEEDLES: 0.72, FAR: 0.5, TWIG: [0.085, 0.07, 0.06],   // most of a bough's upper side; bare twigs
   HAZE: 1.5,                             // twigs thinner than a pixel, drawn a pixel wide: paler by this
   LIFT: [14, 42, 0.5],                   // m off, from where a spruce is a few upright cards .. and nothing else, and how much more of them the snow takes for that
+  TOP: [5.5, 9.5, 0.45],                 // m up a tree as it is built (src/foliage.js: they are 11 to 12 high), from where more of it lies on the boughs .. most, and how much more
   GRASS: { KEEP: 0.24, LOW: 0.72, THIN: 0.62, STRAW: [1.28, 1.06, 0.74] },   // share of the tufts that stick out, how high and wide of what they were
   COVER: { soil: 0.8, rock: 0.62, wood: 0.5, log: 0.9, roof: 0.96, wall: 0.1 },   // share of a flat top under it
   LINE: { AT45: 150, PER_DEG: 160, MILD: 1300, LEAST: 500 },   // m: how low it lies in midwinter at 45 degrees, for each degree further north, and how much higher by a mild sea or in the desert, never under LEAST there
