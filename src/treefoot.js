@@ -2,7 +2,7 @@
 // one height, and the wide foot their trunks were given lay buried: they went into the forest floor like fence posts. The foot is a shape of
 // its own here and stands on the real ground: the trunk widens into five roots that run out down the slope and dip under the soil, the uphill
 // ones short and the downhill ones long. One draw call for the conifers' and one for the broadleaves', in the trees' own material, only for the trees near you.
-import { Leaves, SPRUCE, PINE, KINDS, shared, barkOf } from './foliage.js';
+import { Leaves, SPRUCE, PINE, KINDS, shared, barkOf, wrapOf } from './foliage.js';
 
 export const FOOT = {
   NEAR: { low: 20, medium: 28, high: 36 },   // m
@@ -47,7 +47,7 @@ export function footGeometry(sort) {
   }));
   const at = (j, k) => {
     const q = k % n, t = j / last, s = 1 - (1 - FOOT.SOIL) * t; let len = 0; for (let i = 1; i <= j; i++) len += Math.hypot(...P[i][q].map((w, m) => w - P[i - 1][q][m]));
-    return [P[j][q], nor[j][q], [0, 1, 2].map((m) => (up[m] + (foot[m] - up[m]) * t) * s), [(k / n) * 6.28 * R0, 1.6 - len, id]];   // (the bark runs on down the root)
+    return [P[j][q], nor[j][q], [0, 1, 2].map((m) => (up[m] + (foot[m] - up[m]) * t) * s), [(k / n) * wrapOf(R0), 1.6 - len, id]];   // (the bark runs on down the root)
   };
   for (let j = 0; j < last; j++) for (let k = 0; k < n; k++) for (const [a, b] of [[j, k], [j, k + 1], [j + 1, k], [j, k + 1], [j + 1, k + 1], [j + 1, k]]) L.v(...at(a, b));
   return shared(L.geometry());

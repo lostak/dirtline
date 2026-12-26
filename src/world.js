@@ -60,7 +60,7 @@ import { loadClimate, dryness, juniperShare } from './climate.js';
 import { openness, isYoung, youngSize, fitted, letDown, uneven, roomFor, HABIT_GLSL } from './stature.js';
 import { snagGeometry, snagShare } from './snag.js';
 import { STANDS_GLSL, STANDS_READ } from './treefoot.js';
-import { FLARE, Leaves, spruce, pine, leafyTree, juniperTree, SPRUCE, PINE, CONIFER, JUNIPER, KIN_U, treeFernGeometry, shared, inCrown, wearFoliage, foliageParams, foliageTexture, leavesOut, paintBy, FOL, FOLD, SEE_GLSL, FOLD_GLSL } from './foliage.js';
+import { FLARE, Leaves, spruce, pine, leafyTree, juniperTree, SPRUCE, PINE, CONIFER, JUNIPER, KIN_U, treeFernGeometry, shared, inCrown, wearFoliage, growBark, foliageParams, foliageTexture, leavesOut, paintBy, FOL, FOLD, SEE_GLSL, FOLD_GLSL } from './foliage.js';
 import { Crags, CRAGS } from './crags.js';
 import { FARV, ringSquare, farEdge } from './farview.js';
 import { CLIP, clipPicture, clipShader, middles, skyline, tileFit, wedge } from './clipmap.js';
@@ -355,7 +355,7 @@ export function treeMaterial(edge = null, smooth = false) {
         #include <opaque_fragment>`);
     leafLight(sh); hazeOnce(sh, true);
   };
-  m.customProgramCacheKey = () => (edge ? 'dirtline-tree25-edge' : 'dirtline-tree25');
+  m.customProgramCacheKey = () => (edge ? 'dirtline-tree26-edge' : 'dirtline-tree26');
   return m;
 }
 
@@ -1299,7 +1299,7 @@ export class World {
         if (r.leaf !== undefined) { t.leaf = r.leaf; t.winter = r.leaf ? winterOf(r.leaf) : 0; }
         if (r.canopy) { t.canopy = r.canopy; this.rootsSoon(t); }
         if (r.cover) { t.cover = r.cover; t.soil = soilSum(r.cover); this.soilWant = null; for (const ch of t.dress || []) for (const g of ch.geo) if (g) { if (g.feat) this.growTurf(g.feat); if (g.rib) this.layWay(g.rib); } }
-        growDetail(this.loader); growSward(this.loader); growRock(this.loader); if (this.slabs && this.slabs.kind === 'sand') growSlick(this.loader); growRibs(this.loader); growFloor(this.loader); if (this.q.spires) growCards(this.loader);
+        growDetail(this.loader); growSward(this.loader); growBark(this.loader, (fn) => this.upload(UPLOAD.image(1), fn)); growRock(this.loader); if (this.slabs && this.slabs.kind === 'sand') growSlick(this.loader); growRibs(this.loader); growFloor(this.loader); if (this.q.spires) growCards(this.loader);
         this.chooseConifer(t);
         t.spiresDue = !!(r.spires && r.spires.length) || !!t.spiresDue;   // on its way: the trees it stands in for never show
         if (r.trees && r.trees.length) this.plantSoon(t, r.trees);

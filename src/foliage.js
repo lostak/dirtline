@@ -15,6 +15,7 @@ import { FALL, FALL_GLSL, TURN_GLSL, wearFall } from './autumn.js';
 import * as THREE from '../vendor/three.module.min.js';
 
 import { FOL, SPRAY, needleB, lineB, SCALES, BOUGH, PINETOP, SPRUCETOP, FROND, coverOf, foliageLevels, needleSin, SPRUCE, spruceRadius, PINE, pineRadius } from './foliage-paint.js';
+import { BARKS } from './bark-paint.js';
 export { FOL, SPRAY, needleB, lineB, SCALES, BOUGH, PINETOP, SPRUCETOP, FROND, coverOf, foliageLevels, needleSin, SPRUCE, spruceRadius, PINE, pineRadius };
 
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
@@ -45,7 +46,10 @@ export function foliageTexture(pines = CONIFER.pine, desert = CONIFER.desert) {
 
 // ---------- geometry ----------
 // Vertices carry aFol = (u, v, 1) into the texture, or for a solid part (metres round it, metres up, z): z 0 plain,
-// -1 furrowed bark, -2 white bark, -3 white bark on one tree in so many (KIN_U.uBirch), -4 a gum's.
+// a bark (src/bark-paint.js): -1 a spruce's scales, -2 white, -3 white on one tree in so many (KIN_U.uBirch) and furrowed on the others,
+// -4 a gum's, -5 furrowed, -6 a pine's plates.
+// m of the painted sheet that go round a trunk r thick: whole sheets, or it shows where they meet
+export const wrapOf = (r) => Math.max(1, Math.round(6.28 * r / BARKS.M[0])) * BARKS.M[0];
 export class Leaves {
   constructor(bark = -1) { this.bark = bark; this.pos = []; this.nor = []; this.col = []; this.fol = []; }
   get tris() { return this.pos.length / 9; }
@@ -54,7 +58,7 @@ export class Leaves {
   // round (0: not bark); the same for pieces that follow one another, or the pattern breaks off at the joint
   tube(n, x0, y0, z0, r0, x1, y1, z1, r1, c0, c1, turn = 0, bark = 0) {
     const ring = (k, x, y, z, r) => { const a = turn + (k / n) * Math.PI * 2; return [x + Math.cos(a) * r, y, z + Math.sin(a) * r]; };
-    const F = (k, y) => [bark ? (k / n) * 6.28 * Math.max(bark, 0.12) : 0, bark ? y : 0, bark ? this.bark : 0];
+    const F = (k, y) => [bark ? (k / n) * wrapOf(bark) : 0, bark ? y : 0, bark ? this.bark : 0];
     for (let k = 0; k < n; k++) {
       const a0 = turn + (k / n) * Math.PI * 2, a1 = turn + ((k + 1) / n) * Math.PI * 2, n0 = [Math.cos(a0), 0.15, Math.sin(a0)], n1 = [Math.cos(a1), 0.15, Math.sin(a1)];
       const A = ring(k, x0, y0, z0, r0), B = ring(k + 1, x0, y0, z0, r0), C = ring(k, x1, y1, z1, r1), D = ring(k + 1, x1, y1, z1, r1);
@@ -71,7 +75,7 @@ export class Leaves {
       // the first side is square to the way it goes; each ring's is the last one's, laid square again: no twist
       if (!u) u = Math.abs(d[1]) < 0.95 ? [0, 1, 0] : [1, 0, 0]; const g = u[0] * d[0] + u[1] * d[1] + u[2] * d[2], w = u.map((q, k) => q - g * d[k]), m = Math.hypot(...w); u = w.map((q) => q / m);
       const v = [d[1] * u[2] - d[2] * u[1], d[2] * u[0] - d[0] * u[2], d[0] * u[1] - d[1] * u[0]], t = i / steps, R = r(t); if (i) s += Math.hypot(p[0] - P[i - 1][0], p[1] - P[i - 1][1], p[2] - P[i - 1][2]);
-      rings.push(Array.from({ length: n + 1 }, (_, k) => { const q = (k / n) * Math.PI * 2, N = [0, 1, 2].map((j) => u[j] * Math.cos(q) + v[j] * Math.sin(q)); return [p.map((o, j) => o + N[j] * R), N, c(t), [(k / n) * 6.28 * Math.max(bark, 0.12), s, this.bark]]; }));
+      rings.push(Array.from({ length: n + 1 }, (_, k) => { const q = (k / n) * Math.PI * 2, N = [0, 1, 2].map((j) => u[j] * Math.cos(q) + v[j] * Math.sin(q)); return [p.map((o, j) => o + N[j] * R), N, c(t), [(k / n) * wrapOf(bark), s, this.bark]]; }));
     });
     for (let i = 0; i < steps; i++) for (let k = 0; k < n; k++) for (const [a, b] of [[0, 0], [0, 1], [1, 0], [0, 1], [1, 1], [1, 0]]) this.v(...rings[i + a][k + b]);
   }
@@ -157,7 +161,7 @@ function trunk(L, n, r0, h, r1, dark, light) {
 
 // a trunk's bark: how the shader knows it, and its colour at the foot and some way up. sort: 'spruce', 'pine' or a broadleaf (KINDS)
 export function barkOf(sort) {
-  if (sort === 'spruce' || sort === 'pine') { const [a, b] = sort === 'pine' ? ['#6c5649', '#80654f'] : ['#5e4d3e', '#85705c'], f = lin(a); return { id: -1, foot: f, up: mixc(f, lin(b), 0.12) }; }
+  if (sort === 'spruce' || sort === 'pine') { const [a, b] = sort === 'pine' ? ['#6c5649', '#80654f'] : ['#5e4d3e', '#85705c'], f = lin(a); return { id: sort === 'pine' ? -6 : -1, foot: f, up: mixc(f, lin(b), 0.12) }; }
   const K = KINDS[sort], [bark, dark] = K.PAINT.map(lin); return { id: K.BARK, foot: mixc(dark, bark, 0.25), up: mixc(dark, bark, 0.4) };
 }
 
@@ -182,7 +186,7 @@ export function spruce(whorls, sides, droop, trunkSides = 4, core = 5, whole = 0
 // tufts, cards in each, how many have their limb drawn, size: of the tufts (fewer: bigger)
 // whole: so many cards of the whole crown painted on one, for a tree further off (with a few tufts round it, or none)
 export function pine(tufts, cards, limbs, size = 1, trunkSides = 4, whole = 0) {
-  const L = new Leaves(), { BASE, TOP } = PINE, H = TOP - BASE, heart = [0, BASE + H * 0.35, 0];
+  const L = new Leaves(-6), { BASE, TOP } = PINE, H = TOP - BASE, heart = [0, BASE + H * 0.35, 0];
   const bark = lin('#a78b75'), barkDark = lin('#6c5649'), inner = lin('#33452b'), outer = lin('#61764a');
   // (in the shade of its own crown the trunk goes dark: lit to its end it looks sawn off there)
   const shade = lin('#2e2a20'), under = lin('#80654f'), into = BASE + H * 0.08, up = BASE + H * 0.45, rAt = PINE.TRUNK + (0.13 - PINE.TRUNK) * into / up;
@@ -212,7 +216,7 @@ export const LEAFY = {
   FEW: [[0.1, 7.3, 0, 1.35], [1.0, 5.7, 0.55, 1.45], [-0.95, 5.8, -0.4, 1.45]],   // a little way off: fewer, bigger, over the same outline
   // where it forks: the trunk's radius at the foot and at height Y, and [lobe, height it leaves the trunk] of each limb
   FORK: { Y: 2.9, R: [0.165, 0.105], LIMBS: [[5, 2.75], [4, 3.05], [1, 3.4], [3, 3.75], [2, 4.05]] },
-  ONE: [0, 6.1, 0, 2.2], BARK: -1, PAINT: ['#a09585', '#75695b', '#2a3627', '#506547', '#71845f'],   // bark at the crown and at the foot, leaves deep inside, outside, on top (greyer than they come out: a warm sun and the light through the leaves turn them yellow)
+  ONE: [0, 6.1, 0, 2.2], BARK: -5, PAINT: ['#a09585', '#75695b', '#2a3627', '#506547', '#71845f'],   // bark at the crown and at the foot, leaves deep inside, outside, on top (greyer than they come out: a warm sun and the light through the leaves turn them yellow)
 };
 // The others that grow in some places (src/kin.js), built the same way
 // aspen: one thin stem, white with black eyes, dead straight to the top, and a small crown on its upper half
@@ -221,7 +225,7 @@ export const ASPENS = { ...LEAFY, C: [0, 6.75, 0], R: [1.75, 2.75, 1.75], CARD: 
   FEW: [[0.05, 8.1, 0, 1.05], [0.42, 6.7, 0.25, 1.15], [-0.42, 6.0, -0.25, 1.15]], ONE: [0, 6.7, 0, 1.75],
   FORK: { Y: 4.7, R: [0.115, 0.08], LIMBS: [[6, 4.4], [5, 5.0], [4, 5.3], [3, 5.9]] } };
 // gum: a tall smooth trunk, forking high into long limbs, each with its own clump of leaves and sky between them
-export const GUMS = { ...LEAFY, C: [0, 7.25, 0], R: [2.55, 2.2, 2.55], CARD: 1.35, BARK: -4, PAINT: ['#c9bca6', '#a08c76', '#2c3526', '#56664a', '#76825f'],
+export const GUMS = { ...LEAFY, C: [0, 7.25, 0], R: [2.55, 2.2, 2.55], CARD: 1.35, BARK: -4, PAINT: ['#c9bca6', '#a08c76', '#29342b', '#4c6250', '#6a7e69'],   // (blue-green: a low sun turned them to autumn)
   LOBES: [[0.25, 8.6, 0.05, 0.9], [1.45, 7.75, 0.5, 0.95], [-1.3, 8.0, 0.65, 0.9], [-0.55, 7.35, -1.45, 0.95], [0.75, 6.4, 1.45, 0.75], [-1.7, 6.6, -0.45, 0.75], [1.2, 6.75, -1.1, 0.8]],
   FEW: [[0.2, 8.3, 0, 1.2], [1.2, 7.0, 0.5, 1.25], [-1.1, 7.1, -0.45, 1.3]], ONE: [0, 7.2, 0, 2.1],
   FORK: { Y: 4.0, R: [0.18, 0.12], LIMBS: [[5, 3.75], [4, 4.1], [6, 4.5], [3, 4.8], [1, 5.2], [2, 5.6]] } };
@@ -241,7 +245,7 @@ export function leafyTree(cards, { lobes = LEAFY.LOBES.length, size = 1, trunkSi
   const K = KINDS[kind], L = new Leaves(K.BARK), { C, R } = K, [bark, barkDark, deep, leaf, top] = K.PAINT.map(lin);
   const tint = (p, k) => { const up = (p[1] - C[1]) / R[1]; return mixc(deep, up > 0 ? mixc(leaf, top, Math.min(1, up)) : leaf, clamp01(k)); };
   // its limbs go dark into the crown's own shade (white bark less so): lit to their ends, a wood a little way off is a row of bare forks
-  const shade = mixc(deep.map((v) => v * 0.8), bark, K.BARK < -1 ? 0.22 : 0.08), under = mixc(shade, bark, K.BARK < -1 ? 0.6 : 0.42);
+  const fair = K.BARK < -1 && K.BARK > -5, shade = mixc(deep.map((v) => v * 0.8), bark, fair ? 0.22 : 0.08), under = mixc(shade, bark, fair ? 0.6 : 0.42);
   // the trunk narrows all the way up into the top lobe; limbs leave it one above the other, out first and then up
   if (limbs) {
     const F = K.FORK, [tx, ty, tz] = K.LOBES[0];
@@ -294,7 +298,7 @@ export const JUNIPER = {
 };
 // cards, lobes, size as leafyTree
 export function juniperTree(cards, { lobes = JUNIPER.LOBES.length, size = 1, stems = 4, sides = 4 } = {}) {
-  const L = new Leaves(), { FOOT, STEMS, SIZE } = JUNIPER, { C, R } = LEAFY, T = JUNIPER.TINT, un = (hex) => lin(hex).map((v, i) => v / T[i]);   // (the tint is for the broadleaf's green)
+  const L = new Leaves(-5), { FOOT, STEMS, SIZE } = JUNIPER, { C, R } = LEAFY, T = JUNIPER.TINT, un = (hex) => lin(hex).map((v, i) => v / T[i]);   // (the tint is for the broadleaf's green)
   const bark = un('#a39a8d'), barkDark = un('#6d6358'), deep = un('#363c2c'), leaf = un('#767b5b'), top = un('#a6a581');
   const list = lobes >= JUNIPER.LOBES.length ? JUNIPER.LOBES : lobes > 1 ? JUNIPER.FEW : [[0, 6.1, 0, 2.2]];
   if (stems) L.tube(3, 0, 0, 0, 0.17, 0, FOOT, 0, 0.15, barkDark, barkDark, 0, 0.2);   // (under the ground, but for the odd one that stands as tall as a broadleaf)
@@ -451,53 +455,57 @@ float foldReach2() { return 2.0 * dot(uSee.xyz, uSee.xyz) + ${f2(2 * FOLD.CROWN 
 float folded(vec3 p, bool needles) { return uSee.w < 0.5 ? 0.0 : max(seeHole(p, ${f2(FOLD.FAT)}) / ${f2(1 - WINDOW.KEEP)}, needles ? 1.0 - smoothstep(${LOOK.LENS.map(f2).join(', ')}, length(p)) : 0.0); }`;
 
 // ---------- the material's part ----------
-// m from the eye: bark detail fades out by BARK
-export const BARK = 32;
-// and where a pixel covers this much of the way from one furrow to the next: on a thin limb they broke up into the rungs of a ladder
-export const FURROW = { A: 12, FADE: [0.3, 0.7] };
-// Within RELIEF m its furrows are as deep as they look (DEEP m from plate to furrow): they turn the light, and the plates crack finer
-export const RELIEF = { M: [5, 13], DEEP: 0.028, CRACK: [31, 4.2] };
+// The bark: one look at a painted sheet (src/bark-paint.js), near and far (its smaller copies take over with the distance). DEEP: how much of
+// its slope the light sees; TONE: how light the darkest of it is, and how much lighter the lightest; what else is on it: LICHEN, and how
+// much of it shows; a pine's cracks and plates against its colour; MOSS low down on the ridges
+export const BARK = { DEEP: 0.85, TONE: [0.28, 1.44], LICHEN: [0.27, 0.3, 0.21, 0.4], CRACK: [0.72, 0.7, 0.72], PLATE: [1.5, 1.2, 0.95], MOSS: [0.06, 0.085, 0.025], MOSSY: 0.6, WIND: 0.13 };
+const sheets = (W, H, px) => { const t = new THREE.DataArrayTexture(px, W, H, BARKS.N); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.colorSpace = THREE.NoColorSpace; t.needsUpdate = true; return t; };
+// (until it is painted: a half, level, and as much of everything else as there is on the whole)
+export const BARK_U = { value: sheets(1, 1, new Uint8Array(BARKS.MEAN.flatMap((g) => [128, Math.round(g * 255), 128, 128]))) };
+let barkAsked = false;
+export function growBark(loader, up = (fn) => fn()) {
+  if (barkAsked) return; barkAsked = true;
+  loader.request({ kind: 'bark', urgent: true }).then((r) => { if (!r.ok) { barkAsked = false; return; } up(() => { BARK_U.value.dispose(); BARK_U.value = sheets(BARKS.W, BARKS.H, r.px); }); });
+}
 // Up close a painted needle is a blade 3 cm wide, like a maple leaf's lobe. Where one of its texels covers more than a
 // pixel (FADE: texels a pixel, gone by the second), it splits along its own way into STRANDS a texel, SHORT as long;
 // CUT: how deep the gaps bite, LIT: from the shade between two needles to a needle's lit side.
 export const NEEDLES = { FADE: [0.95, 1.5], STRANDS: 0.85, SHORT: 0.12, CUT: 1.5, LIT: [0.4, 1.35] };
-// White bark (birch, aspen) and a gum's. Both fade to their plain mean like the furrows do; the light and shade the
-// geometry gives the trunk stays (its own colour, over what its bark is on average)
-export const WHITE = { BARK: [0.6, 0.585, 0.52], INK: [0.045, 0.04, 0.035], EYES: [2.6, 1.35], FOOT: [0.25, 1.5] };
+// White bark (birch, aspen) and a gum's have a colour of their own; the light and shade the geometry gives the trunk stays
+export const WHITE = { BARK: [0.6, 0.585, 0.52], INK: [0.045, 0.04, 0.035], FOOT: [0.25, 1.5] };
 export const GUM = { CREAM: [0.6, 0.53, 0.42], GREY: [0.3, 0.27, 0.23], RUST: [0.33, 0.2, 0.12], FOOT: [0.7, 2.1] };
 const v3 = (a) => `vec3(${a.map((v) => v.toFixed(3)).join(', ')})`;
-export const SMOOTH_BARK = `
-        float sd = dot(vFogV, vFogV), near = (1.0 - smoothstep(${(BARK * BARK * 0.5).toFixed(1)}, ${(BARK * BARK * 2).toFixed(1)}, sd)) * (1.0 - smoothstep(0.35, 0.9, fwidth(vFol.x) * 7.0)), tone = clamp(dot(diffuseColor.rgb, vec3(0.333)) * 1.9, 0.14, 1.12);
-        vec2 sp = vFol.xy;
-        if (vFol.z > -3.0) {
-          vec3 white = ${v3(WHITE.BARK)}; float ink = 0.1;
-          if (near > 0.0) {
-            // fine lines across it, and where limbs fell off, black eyes with a brow
-            float line = smoothstep(0.7, 0.86, fvn(vec2(sp.x * 7.0, sp.y * 34.0))) * 0.45;
-            vec2 e = sp * vec2(${WHITE.EYES.map(f2).join(', ')}), c = floor(e), o = vec2(fvh(c + 3.7), fvh(c + 9.1)) * 0.5 + 0.25, d = (e - c - o) / vec2(0.27, 0.085);
-            float has = step(0.42, fvh(c + 1.3)), eye = 1.0 - smoothstep(0.55, 1.05, length(d)), brow = 1.0 - smoothstep(0.1, 0.42, abs(d.y - 1.5 + 0.75 * d.x * d.x) + 0.35 * max(0.0, abs(d.x) - 1.2));
-            ink = mix(ink, max(line, max(eye, brow * 0.75) * has), near); white *= mix(1.0, 0.86 + 0.28 * fvn(sp * vec2(3.0, 1.1)), near);
-          }
-          // the foot of an old one is black and cracked
-          ink = max(ink, (1.0 - smoothstep(${WHITE.FOOT.map(f2).join(', ')}, sp.y + (fvn(sp * vec2(5.0, 2.2)) - 0.5) * 1.1)) * (0.55 + 0.4 * fvn(sp * vec2(14.0, 2.0))));
-          diffuseColor.rgb = mix(white, ${v3(WHITE.INK)}, ink) * tone;
+export const BARK_MAP = `
+        float kind = vFol.z > -1.5 ? ${BARKS.SCALES}.0 : vFol.z > -3.5 ? ${BARKS.WHITE}.0 : vFol.z > -4.5 ? ${BARKS.GUM}.0 : vFol.z > -5.5 ? ${BARKS.FURROWS}.0 : ${BARKS.PLATES}.0;
+        // (all of a triangle is one kind of bark or none, so how far two dots are apart on the sheet is known in here too)
+        vec4 bark = texture(barkMap, vec3(vFol.xy * vec2(${BARKS.M.map((v) => (1 / v).toFixed(4)).join(', ')}), kind)); barkLean = (bark.ba * 255.0 - 128.0) * ${(BARKS.MOST / 127).toFixed(6)};
+        float grain = ${f2(BARK.TONE[0])} + ${f2(BARK.TONE[1])} * bark.r;
+        if (kind < ${f2(BARKS.WHITE - 0.5)}) {
+          diffuseColor.rgb *= grain;
+          if (kind > ${f2(BARKS.PLATES - 0.5)}) diffuseColor.rgb *= mix(${v3(BARK.CRACK)}, ${v3(BARK.PLATE)}, bark.g);
+          else diffuseColor.rgb = mix(diffuseColor.rgb, ${v3(BARK.LICHEN.slice(0, 3))} * grain, ${f2(BARK.LICHEN[3])} * bark.g);
+          diffuseColor.rgb = mix(diffuseColor.rgb, ${v3(BARK.MOSS)} * grain, ${f2(BARK.MOSSY)} * smoothstep(0.42, 0.62, bark.r) * (1.0 - smoothstep(0.2, 1.6, vFall.y)));
         } else {
-          // strips of old bark hang on to a smooth cream trunk, rust-coloured where they have just gone
-          float a = fvn(vec2(sp.x * 5.0 + sin(sp.y * 0.9) * 0.5, sp.y * 0.55)), b = fvn(vec2(sp.x * 11.0, sp.y * 0.9) + 17.0);
-          vec3 own = mix(${v3(GUM.CREAM)}, ${v3(GUM.GREY)}, mix(0.4, smoothstep(0.48, 0.6, a), max(near, 0.35)));
-          own = mix(own, ${v3(GUM.RUST)}, 0.7 * smoothstep(0.66, 0.8, b) * near);
-          float foot = 1.0 - smoothstep(${GUM.FOOT.map(f2).join(', ')}, sp.y + (a - 0.5) * 1.6);
-          own = mix(own, ${v3(GUM.RUST)} * (0.45 + 0.75 * mix(0.5, fvn(sp * vec2(13.0, 1.2)), near)), foot * 0.85);
-          diffuseColor.rgb = own * tone;
+          float tone = clamp(dot(diffuseColor.rgb, vec3(0.333)) * 1.9, 0.14, 1.12), low = vFall.y + (bark.r - 0.5) * 2.4;
+          if (kind < ${f2(BARKS.GUM - 0.5)}) {
+            // (the foot of an old one is black and cracked)
+            float foot = 1.0 - smoothstep(${WHITE.FOOT.map(f2).join(', ')}, low);
+            diffuseColor.rgb = mix(${v3(WHITE.BARK)} * (0.6 + 0.8 * bark.r), ${v3(WHITE.INK)} * (0.5 + bark.r), max(bark.g, foot * 0.8)) * tone;
+          } else {
+            // strips of old bark hang on to a smooth cream trunk, rust-coloured where they have just gone
+            vec3 own = mix(${v3(GUM.CREAM)}, ${v3(GUM.GREY)}, bark.g); own = mix(own, ${v3(GUM.RUST)}, 0.6 * max(0.0, 1.0 - abs(bark.g - 0.5) * 3.0));
+            own = mix(own, ${v3(GUM.RUST)} * 0.8, 0.8 * (1.0 - smoothstep(${GUM.FOOT.map(f2).join(', ')}, low)));
+            diffuseColor.rgb = own * (0.45 + 1.1 * bark.r) * tone;
+          }
         }`;
 // Cuts and colours the foliage of a lit, vertex-coloured material (call inside onBeforeCompile). Both faces of a
 // spray are lit alike, by the crown's soft normal, turned a little by the way each twig faces.
 // window: false for what gets out of the way as a whole (src/understory.js)
 export function wearFoliage(sh, window = true) {
-  foliageTexture(); sh.uniforms.uFol = FOL_U; sh.uniforms.uSee = SEE_U; sh.uniforms.uBirch = KIN_U.uBirch; wearFall(sh, !window); sh.uniforms.wetP = WET_U;
+  foliageTexture(); sh.uniforms.uFol = FOL_U; sh.uniforms.barkMap = BARK_U; sh.uniforms.uSee = SEE_U; sh.uniforms.uBirch = KIN_U.uBirch; wearFall(sh, !window); sh.uniforms.wetP = WET_U;
   sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aFol;\nvarying vec3 vFol, vFall;\nvarying float vSnow;\nuniform float uBirch;\nuniform vec4 wetP;' + FALL_GLSL)
     .replace('#include <begin_vertex>', `#include <begin_vertex>
-      vFol = aFol; vFall = vec3(-1.0); vSnow = 0.0;
+      vFol = aFol; vFall = vec3(-1.0, aFol.y, 0.0); vSnow = 0.0;   // (for bark the second is how far up the trunk it is)
       // in winter: snow on the upper side of a bough and in the forks (> 0), and leaves are gone but for the twigs (-1)
       if (wetP.w > 0.0) { vec3 up = objectNormal; float lift = 0.0;   // (a few big cards stand for a tree further off, and they stand upright)
         #ifdef USE_INSTANCING
@@ -509,11 +517,13 @@ export function wearFoliage(sh, window = true) {
           // in fall: which colour has this one turned? (src/autumn.js; junipers and sagebrush, known by their tint, never do)
           if (aFol.z > 0.5) { bool needles = aFol.y < ${FOL.NEEDLE[3].toFixed(2)} || aFol.x > ${FOL.BURST[0].toFixed(2)}; if (needles || ${window ? 'instanceColor.b > instanceColor.r * 0.76' : `instanceColor.b < 1.06 && length(instanceMatrix[1]) < ${FALL.UPRIGHT.toFixed(2)} * length(instanceMatrix[0])`}) vFall = fallOf(instanceMatrix[3].xz, needles); }
         #endif
+        // no two trunks are turned the same way, and the bark winds a little as it goes up, or the same knot would stand over itself all the way
+        if (vFol.z < -0.5) vFol.xy += vec2(aFol.y * ${f2(BARK.WIND)}, 0.0) + ${f2(BARKS.M[0])} * fract(instanceMatrix[3].xz * vec2(0.731, 0.417));
         // is this one of the birches? (by where it stands)
-        if (aFol.z < -2.5 && aFol.z > -3.5) { vec2 w = fract(instanceMatrix[3].xz * vec2(${BIRCH_DRAW.PER_M.map((v) => v.toFixed(4)).join(', ')})); vFol.z = fract(dot(vec3(w, w.x * w.y), vec3(${BIRCH_DRAW.MIX.map((v) => v.toFixed(1)).join(', ')}))) < uBirch ? -2.0 : -1.0; }
+        if (aFol.z < -2.5 && aFol.z > -3.5) { vec2 w = fract(instanceMatrix[3].xz * vec2(${BIRCH_DRAW.PER_M.map((v) => v.toFixed(4)).join(', ')})); vFol.z = fract(dot(vec3(w, w.x * w.y), vec3(${BIRCH_DRAW.MIX.map((v) => v.toFixed(1)).join(', ')}))) < uBirch ? -2.0 : -5.0; }
       #endif`);
   sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec3 vFol, vFall; varying float vSnow; uniform sampler2D uFol; vec4 fol; float leafy;
+      varying vec3 vFol, vFall; varying float vSnow; uniform sampler2D uFol; uniform mediump sampler2DArray barkMap; vec4 fol; float leafy; vec2 barkLean = vec2(0.0);
       ${TURN_GLSL}
       float fvh(vec2 p) { vec3 q = fract(p.xyx * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }   // (no sine: it is slow, and of big numbers noise on a phone)
       float fvn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(fvh(i), fvh(i + vec2(1, 0)), f.x), mix(fvh(i + vec2(0, 1)), fvh(i + vec2(1, 1)), f.x), f.y); }` + SEE_GLSL)
@@ -547,36 +557,14 @@ export function wearFoliage(sh, window = true) {
           diffuseColor.a *= smoothstep(${LOOK.EDGE_ON.map(f2).join(', ')}, turnV);
         }
       #endif
-      float barkW = fwidth(vFol.x) * ${FURROW.A.toFixed(1)}, barkH = 0.5, barkN = 0.0;
-      if (vFol.z < -1.5) {
-        ${SMOOTH_BARK}
-      } else if (vFol.z < -0.5) {
-        // bark: long plates with dark furrows winding up between them, a little moss low down
-        // (past BARK metres it is finer than a pixel: the plain mean of it)
-        float bk = 0.5, bd = dot(vFogV, vFogV);
-        if (bd < ${(BARK * BARK).toFixed(1)} && barkW < ${f2(FURROW.FADE[1])}) {
-          vec2 bp = vFol.xy * vec2(${FURROW.A.toFixed(1)}, 0.75); bp.x += sin(vFol.y * 1.9) * 0.4;
-          float ba = abs(fvn(bp) * 2.0 - 1.0), bb = fvn(bp * vec2(1.9, 4.6) + 5.0);   // (a furrow where the first passes a half)
-          bk = mix(smoothstep(-0.12, 0.5, ba) * 0.5 + (bb - 0.5) * 0.6 + 0.2, 0.5, max(smoothstep(${(BARK * BARK * 0.3).toFixed(1)}, ${(BARK * BARK).toFixed(1)}, bd), smoothstep(${FURROW.FADE.map(f2).join(', ')}, barkW)));
-        }
-        if (bd < ${(RELIEF.M[1] ** 2).toFixed(1)}) {
-          barkN = (1.0 - smoothstep(${(RELIEF.M[0] ** 2).toFixed(1)}, ${(RELIEF.M[1] ** 2).toFixed(1)}, bd)) * (1.0 - smoothstep(${FURROW.FADE.map(f2).join(', ')}, barkW * 1.6));
-          bk -= (1.0 - smoothstep(0.0, 0.22, abs(fvn(vFol.xy * vec2(${RELIEF.CRACK.map((v) => v.toFixed(1)).join(', ')}) + bk * 2.0) * 2.0 - 1.0))) * 0.22 * barkN * (1.0 - smoothstep(${FURROW.FADE.map(f2).join(', ')}, barkW * ${(RELIEF.CRACK[0] / FURROW.A).toFixed(2)})); barkH = bk; bk += 0.05 * barkN;
-        }
-        diffuseColor.rgb *= 0.5 + 0.95 * smoothstep(0.2, 0.8, bk);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.06, 0.085, 0.025), 0.55 * smoothstep(0.55, 0.8, bk) * (1.0 - smoothstep(0.2, 1.6, vFol.y)));
+      if (vFol.z < -0.5) {${BARK_MAP}
       }${window ? `
       #ifdef USE_FOG
         if (leafy < 0.5 && dot(vFogV, vFogV) < seeReach2() && seeHole(vFogV, 0.0) > seeDots(gl_FragCoord.xy)) diffuseColor.a = 0.0;
       #endif` : ''}`)
     .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
       normal = normalize(vNormal);
-      vec2 barkD = vec2(dFdx(barkH), dFdy(barkH)); vec3 barkX = dFdx(vFogV), barkY = dFdy(vFogV);
-      if (barkN > 0.0) {
-        // (as three.js bumps a surface, from its height a pixel on and a pixel down)
-        barkX = (viewMatrix * vec4(barkX, 0.0)).xyz; barkY = (viewMatrix * vec4(barkY, 0.0)).xyz; vec3 b1 = cross(barkY, normal), b2 = cross(normal, barkX); float bdet = dot(barkX, b1);
-        normal = normalize(abs(bdet) * normal - sign(bdet) * ${RELIEF.DEEP.toFixed(3)} * barkN * (barkD.x * b1 + barkD.y * b2));
-      }
+      if (vFol.z < -0.5) { vec3 barkUp = viewMatrix[1].xyz; normal = normalize(normal - ${f2(BARK.DEEP)} * (barkLean.x * cross(normal, barkUp) + barkLean.y * barkUp)); }
       normal = normalize(normal + normalize(cross(normal, viewMatrix[1].xyz) + vec3(1e-5)) * ((vFol.y > ${FOL.NEEDLE[3].toFixed(2)} && vFol.x < ${FOL.FERN[0].toFixed(2)} ? fol.r : fol.b) - 0.5) * ${f2(LOOK.TURN)} * leafy);`);
 }
 // smooth: the frame has MSAA (Medium and up), so the cut-out edges are smoothed by it; without, a hard cut

@@ -3,10 +3,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
-import { FOL, SPRAY, foliageLevels, coverOf, SPRUCE, spruceRadius, LEAFY, sphereDirs, inCrown, SEE_GLSL, WINDOW, setSee, seeHole, SEE, LOOK, NEEDLES, needleB, needleSin, wearFoliage, fernGeometry, shrubGeometry, sprigGeometry, leafyTree, BARK, RELIEF, FURROW } from '../src/foliage.js';
+import { FOL, SPRAY, foliageLevels, coverOf, SPRUCE, spruceRadius, LEAFY, sphereDirs, inCrown, SEE_GLSL, WINDOW, setSee, seeHole, SEE, LOOK, NEEDLES, needleB, needleSin, wearFoliage, fernGeometry, shrubGeometry, sprigGeometry, leafyTree, BARK, BARK_U, wrapOf } from '../src/foliage.js';
 import { treeGeometries } from '../src/world.js';
 import { readFileSync } from 'node:fs';
 import { BARE } from '../src/foliage-paint.js';
+import { BARKS } from '../src/bark-paint.js';
 import { CROWN } from '../src/treeshade.js';
 
 const G = treeGeometries(), tris = (g) => g.attributes.position.count / 3;
@@ -77,7 +78,7 @@ test('every textured corner reads from one part of the texture, inside its edges
     const V = verts(g);
     for (let i = 0; i < V.length; i += 3) {
       const T = V.slice(i, i + 3);
-      assert.ok(T.every((q) => q.k === T[0].k) && [-1, 0, 1].includes(T[0].k), `${name}: one kind per triangle`);
+      assert.ok(T.every((q) => q.k === T[0].k) && [-5, -1, 0, 1].includes(T[0].k), `${name}: one kind per triangle`);
       if (T[0].k !== 1) continue;
       // needles repeat round the whorl (u wraps); the others stay in their box
       assert.ok(Object.values(REGIONS).some((r) => T.every((q) => (r === FOL.NEEDLE || (q.u >= r[0] && q.u <= r[2])) && q.v >= r[1] && q.v <= r[3])), `${name}: triangle ${i / 3}`);
@@ -110,7 +111,7 @@ test('the drawn crowns fit the outline that shadows, labels and hits use', () =>
 });
 
 test('the broadleaf forks like a tree: the trunk narrows to the top without a break, limbs start in it and end in leaves', () => {
-  const { FORK: F, LOBES, C, R } = LEAFY, bark = verts(G.broadHero).filter((q) => q.k === -1);
+  const { FORK: F, LOBES, C, R } = LEAFY, bark = verts(G.broadHero).filter((q) => q.k === LEAFY.BARK);
   assert.ok(F.R[1] < F.R[0] && F.R[1] > F.R[0] * 0.5, 'narrower at the fork');
   assert.equal(new Set(F.LIMBS.map((l) => l[0])).size, LOBES.length - 2, 'a limb for each lobe but the top one (the trunk) and one small one');
   const ys = F.LIMBS.map((l) => l[1]).sort((a, b) => a - b); for (let i = 1; i < ys.length; i++) assert.ok(ys[i] - ys[i - 1] >= 0.25, 'they leave the trunk one above the other');
@@ -126,7 +127,7 @@ test('the broadleaf forks like a tree: the trunk narrows to the top without a br
 test('bark: the furrows run on over every joint of a trunk, and a spruce is dark inside with lighter tips', () => {
   for (const [name, g, joints] of [['broadHero', G.broadHero, [0.55, LEAFY.FORK.Y]], ['coniferHero', G.coniferHero, [0.55]]]) for (const y of joints) {
     // the pieces below and above meet corner to corner: each corner must be at the same place in the pattern round the trunk
-    const at = new Map(); for (const q of verts(g)) if (q.k === -1 && Math.abs(q.y - y) < 1e-6) { const k = `${q.x.toFixed(3)},${q.z.toFixed(3)}`; at.set(k, [...(at.get(k) || []), q.u]); }
+    const at = new Map(); for (const q of verts(g)) if (q.k < -0.5 && Math.abs(q.y - y) < 1e-6) { const k = `${q.x.toFixed(3)},${q.z.toFixed(3)}`; at.set(k, [...(at.get(k) || []), q.u]); }
     assert.ok(at.size >= 5, `${name} at ${y}: ${at.size} corners`);
     const seam = [...at.values()].filter((u) => Math.max(...u) - Math.min(...u) > 1e-3);
     assert.ok(seam.length <= 1, `${name} at ${y}: ${seam.length} corners break the pattern (one may: where it closes round the back)`);
@@ -236,7 +237,7 @@ test('under a spruce you look up at its trunk going on, not into a black box', (
 });
 
 test('a broadleaf a little way off forks as well: no bare pole under its crown, every limb ends in its leaves', () => {
-  const bark = verts(G.broad).filter((q) => q.k === -1), F = LEAFY.FORK, tips = [...new Set(bark.filter((q) => q.y > F.Y + 1).map((q) => [q.x, q.y, q.z].map((v) => v.toFixed(3)).join()))].map((t) => t.split(',').map(Number));
+  const bark = verts(G.broad).filter((q) => q.k === LEAFY.BARK), F = LEAFY.FORK, tips = [...new Set(bark.filter((q) => q.y > F.Y + 1).map((q) => [q.x, q.y, q.z].map((v) => v.toFixed(3)).join()))].map((t) => t.split(',').map(Number));
   assert.equal(tips.length, LEAFY.FEW.length); LEAFY.FEW.forEach(([x, y, z, r]) => assert.ok(tips.some((t) => Math.hypot(t[0] - x, t[1] - y, t[2] - z) < r * 0.5), `a limb into the leaves at ${x}, ${y}, ${z}`));
   // each limb starts inside the trunk
   for (const q of bark) if (q.y > 0.6 && q.y < F.Y + 0.2) assert.ok(Math.hypot(q.x, q.z) < F.R[0] + 1e-6);
@@ -263,19 +264,18 @@ test('limbs curve and fork: no kink sharper than a bend in a branch, thinner all
   } finally { Leaves.prototype.limb = was; }
 });
 
-test('bark up close: its furrows are as deep as they look, and gone before a pixel spans them', () => {
+test('bark: one look at its painted sheet, asked for outside any branch, and a stand-in as light as the sheet until it is painted', () => {
   const sh = { uniforms: {}, vertexShader: '#include <common>\n#include <begin_vertex>', fragmentShader: '#include <common>\n#include <color_fragment>\n#include <normal_fragment_begin>' }; wearFoliage(sh); const F = sh.fragmentShader;
-  assert.ok(F.indexOf('vec2 barkD = vec2(dFdx(barkH)') < F.indexOf('if (barkN > 0.0)'), 'measured outside the branch'); assert.ok(F.indexOf('barkH = bk') < F.indexOf('vec2 barkD')); assert.ok(RELIEF.M[1] < BARK && RELIEF.DEEP > 0.01 && RELIEF.DEEP < 0.06);
-  assert.ok(F.includes(`barkW * ${(RELIEF.CRACK[0] / FURROW.A).toFixed(2)}`), 'the finer cracks go sooner, as much as they are finer');
+  assert.equal(F.split('texture(barkMap').length, 2); assert.equal(sh.uniforms.barkMap, BARK_U); assert.ok(!/sin\([^)]*\) \* 43758/.test(F));
+  // the light leans by the sheet's slopes only where it is bark, and only after the plain normal
+  assert.ok(F.indexOf('#include <normal_fragment_begin>') < F.indexOf('barkLean.x * cross(')); assert.ok(BARK.DEEP > 0 && BARK.DEEP <= 1, 'no deeper than it is');
+  // no two trunks alike: each turned its own way by where it stands, the height for its moss left alone
+  assert.ok(sh.vertexShader.includes('fract(instanceMatrix[3].xz') && F.includes('smoothstep(0.2, 1.6, vFall.y)'));
+  const { data, width, height, depth } = BARK_U.value.image; assert.deepEqual([width, height, depth], [1, 1, BARKS.N]); for (let k = 0; k < BARKS.N; k++) assert.deepEqual([data[k * 4], data[k * 4 + 1], data[k * 4 + 2], data[k * 4 + 3]], [128, Math.round(BARKS.MEAN[k] * 255), 128, 128]);
 });
 
-test('bark: furrows on the trunks near you, none where a pixel spans most of the way from one to the next', () => {
-  const sh = { uniforms: {}, vertexShader: '#include <common>\n#include <begin_vertex>', fragmentShader: '#include <common>\n#include <color_fragment>\n#include <normal_fragment_begin>' }; wearFoliage(sh);
-  const F = sh.fragmentShader, w = F.indexOf(`float barkW = fwidth(vFol.x) * ${FURROW.A.toFixed(1)},`); assert.ok(w > 0 && w < F.indexOf('if (vFol.z < -0.5)'), 'measured outside the branch');
-  assert.ok(F.includes(`&& barkW < ${FURROW.FADE[1].toFixed(2)})`) && F.includes(`smoothstep(${FURROW.FADE.map((v) => v.toFixed(2)).join(', ')}, barkW)`) && F.includes(`vFol.xy * vec2(${FURROW.A.toFixed(1)}, 0.75)`));
-  // a phone's pixel, radians; a trunk carries its bark at its own girth, a limb the trunk's girth of it round a much thinner stick
-  const px = 2 * Math.tan(28 * Math.PI / 180) / 784, of = (d, r) => px * d * FURROW.A * LEAFY.FORK.R[0] / r;
-  assert.ok(of(12, LEAFY.FORK.R[0]) < FURROW.FADE[0], 'all of it on a trunk 12 m off'); assert.ok(of(20, 0.045) > FURROW.FADE[1], 'none on a limb 9 cm thick 20 m off'); assert.ok(FURROW.FADE[1] < 1 && BARK > 20);
+test('a trunk wears whole sheets of its bark, so there is no seam up its back, each no more than half as wide again as it is', () => {
+  for (let r = 0.03; r < 0.9; r += 0.007) { const n = wrapOf(r) / BARKS.M[0]; assert.ok(Math.abs(n - Math.round(n)) < 1e-9 && n >= 1); if (r > 0.09) { const k = wrapOf(r) / (2 * Math.PI * r); assert.ok(k > 0.66 && k < 1.5, `${r}: ${k}`); } }
 });
 
 test('limbs go dark into the crown: from a little way off a wood is not a row of pale forks, and its leaves end raggedly', async () => {
