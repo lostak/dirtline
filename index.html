@@ -154,6 +154,7 @@
 <link rel="modulepreload" href="src/scrub.js">
 <link rel="modulepreload" href="src/desert.js">
 <link rel="modulepreload" href="src/strew.js">
+<link rel="modulepreload" href="src/climbers.js">
 <link rel="modulepreload" href="src/gpu.js">
 <link rel="modulepreload" href="src/legs.js">
 <link rel="modulepreload" href="src/live.js">
@@ -667,6 +668,7 @@ body.lifting.touch #prompt{bottom:calc(22px + var(--sab))}
   body.touch #mini{left:calc(12px + var(--sal));right:auto;top:calc(140px + var(--sat));width:96px;height:96px}
   #tut{top:auto;bottom:calc(200px + var(--sab));width:calc(100vw - 24px)}
   #runBox{top:calc(78px + var(--sat));bottom:auto;left:auto;right:calc(62px + var(--sar));transform:none;min-width:0;padding:6px 12px}
+  body.touch:not(:has(#result:not(.hide))) #achToast{top:calc(300px + var(--sat));max-width:calc(100vw - 88px)}   /* under the clock, the map and the banners */
   #runTime{font-size:28px}
   #runInfo{display:none}
   body.touch #bkRiders:has(.jam){display:grid;grid-template-columns:minmax(0,1fr);gap:0;line-height:1.2}body.touch #bkRiders .jam{padding-right:6px}body.touch #bkRiders .jam b{flex:1;max-width:none;min-width:0}body.touch #bkRiders .jam:nth-child(3):not(.turn){display:none}
@@ -690,6 +692,7 @@ body.lifting.touch #prompt{bottom:calc(22px + var(--sab))}
   #runTime{font-size:28px}
   #tut{top:auto;bottom:calc(84px + var(--sab));width:min(420px,46vw)}
   body.touch #runBox{top:calc(76px + var(--sat))}
+  body.touch:not(:has(#result:not(.hide))) #achToast{top:calc(162px + var(--sat));padding:6px 14px 6px 8px}body.touch:not(:has(#result:not(.hide))) #achToast em{display:none}   /* between the map and the stick: its name; the rest is in the rider panel */
   body.touch.bikegame #toast,body.touch.bikegame #groupBanner,body.touch.bikegame #stageBar{top:calc(160px + var(--sat))}
   body.touch #bikeBox{top:calc(56px + var(--sat));max-width:330px}body.touch.bikegame #runBox{top:calc(10px + var(--sat));min-width:0;padding:1px 12px}body.touch.bikegame #runBox>:not(#runTop){display:none}
   #result{top:calc(50% + (var(--sat) - var(--sab)) / 2);max-height:calc(100% - var(--sat) - var(--sab) - 16px);overflow:auto;padding:14px 22px}

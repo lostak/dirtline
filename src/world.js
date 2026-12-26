@@ -69,7 +69,7 @@ import { WAY_LAY, WAY_TOP, WAY_JUMP, WAY_OPEN, WAY_DUST, woodsRound, stony } fro
 import { LADDER, woodJump, planked, dropOf, sunkAt, onPlanks } from './woodjump.js';
 import { logGeometry } from './deadwood.js';
 import { Still } from './still.js';
-import { TrailIndex, FeatureIndex, TreadIndex, TREAD, planFeatures, featureHeight, featureProfile, belowLip, DIFF, UNRATED, pointAt, blocking } from './trails.js';
+import { TrailIndex, FeatureIndex, TreadIndex, TREAD, planFeatures, featureHeight, featureProfile, belowLip, BANKED, DIFF, UNRATED, pointAt, blocking } from './trails.js';
 
 // riding on a road: asphalt grips and rolls best and is smooth; gravel roads in between trail and asphalt
 export const roadSurface = (r, n) => ({ onTrail: false, road: r.cls, paved: !!r.paved, grip: r.paved ? 1.12 : 0.98, roll: r.paved ? 0.008 : 0.016, rough: r.paved ? 0.02 : 0.3, dir: n ? n.dir : null, dist: n ? n.dist : 99, cx: n && n.x, cz: n && n.z, trail: n && n.trail });
@@ -469,10 +469,10 @@ export function jumpMaterial() {
           float side = abs(vRide.x) / mix(vLips.z, vLips.y, smoothstep(${f2(JUMP.NARROW[2])}, ${f2(JUMP.NARROW[3])}, vLip));
           float grown = smoothstep(${f2(JUMP.TURF[0])}, ${f2(JUMP.TURF[1])}, side) * max(0.0, 1.0 - vDirt.w * ${f2(JUMP.BARE)}) * step(0.0005, turf.g) * (0.3 + 0.7 * turfy);   // (hardly any in dry country)
           grown = smoothstep(0.42, 0.62, grown * 0.72 + (a - 0.5) * 0.5 + (e2.r - 0.5) * 0.9 + (e1.r - 0.5) * 0.5);
-          diffuseColor.rgb = mix(diffuseColor.rgb, turf * (0.45 + 1.1 * e1.r), grown);${SNOW_JUMP}
+          diffuseColor.rgb = mix(diffuseColor.rgb, turf * (0.45 + 1.1 * e1.r), grown); bool banked = vLip > ${BANKED.toFixed(1)};${SNOW_JUMP}
         }`);
   };
-  m.customProgramCacheKey = () => 'dirtline-jump16';
+  m.customProgramCacheKey = () => 'dirtline-jump17';
   return m;
 }
 

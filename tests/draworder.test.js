@@ -42,7 +42,7 @@ test('tyre tracks: lit like the ground, darker than every trail surface, facing 
   for (let i = 0; i < N.count; i++) assert.deepEqual([N.getX(i), N.getY(i), N.getZ(i)], [0, 1, 0]);
   TRACK.forEach((v, k) => assert.ok(v < JUMP.COLOR[k] && v < [trail.r, trail.g, trail.b][k]));
   T.lay(0, 0, () => 0, 0); T.lay(1, 0, () => 0, 0); T.update(1);
-  TRACK.forEach((v, k) => assert.ok(Math.abs(T.mesh.geometry.attributes.color.array[k] - v) < 1e-6));
+  const sh = { uniforms: {}, vertexShader: '#include <begin_vertex>', fragmentShader: '' }; T.mesh.material.onBeforeCompile(sh); assert.ok(sh.vertexShader.includes(`vec3(${TRACK.map((v) => v.toFixed(3)).join(', ')}), 0.0)`)); assert.equal(T.life[1], 0);
 });
 
 test('the coarse land under the detailed tiles is cut out: nothing lost outside the hole, back again when it moves', async () => {

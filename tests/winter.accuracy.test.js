@@ -57,9 +57,9 @@ test('tyres print the snow beside the trail, in snow colours, and the prints out
   assert.ok(prints({ onTrail: true }) && !prints({}) && prints({}, 0.5)); assert.ok(prints({}, 0, 1) && !prints({ paved: true }, 0, 1), 'a cleared road shows none');
   const on = (dist) => ({ onTrail: true, dist, trail: { width: 2 } }); assert.ok(inSnow({}, 1) && !inSnow({}, 0) && !inSnow({ paved: true }, 1) && !inSnow(on(0.2), 1) && inSnow(on(0.9), 1), 'the bare line stays brown');
   const t = new Tracks({ add() {} }, 8, 30), up = () => 0; for (const [who, snow] of [['a', false], ['b', true]]) { t.lay(0, 0, up, 0, undefined, who, snow); t.lay(0, 1, up, 0, undefined, who, snow); }
-  t.update(0.3); const c = (k) => [...t.col.slice(k * 16, k * 16 + 4)], is = (a, b) => b.forEach((v, i) => assert.ok(Math.abs(a[i] - v) < 1e-6)); is(c(0), TRACK); is(c(1), SNOW_TRACK.COLOR); assert.ok(c(1)[3] > c(0)[3]);
+  t.update(0.3); assert.deepEqual([t.life[1], t.life[13]], [0, 1], 'the second is pressed into snow'); assert.ok(t.left(1, 2) > t.left(0, 2)); assert.ok(SNOW_TRACK.COLOR.every((v, i) => v > TRACK[i] * 4));
   const wide = (k) => Math.abs(t.pos[k * 12] - t.pos[k * 12 + 3]); assert.ok(Math.abs(wide(1) / wide(0) - SNOW_TRACK.WIDE) < 1e-6);
-  t.update(100); assert.equal(c(0)[3], 0); assert.ok(c(1)[3] > SNOW_TRACK.ALPHA * 0.5); t.update(SNOW_TRACK.FADE); assert.equal(c(1)[3], 0);
+  t.update(100); assert.equal(t.left(0, 2), 0); assert.ok(t.left(1, 2) > SNOW_TRACK.ALPHA * 0.5); t.update(SNOW_TRACK.FADE); assert.equal(t.left(1, 2), 0);
 });
 test('snow on the rider: a tumble cakes them in it, riding shakes it off, falling snow keeps a little on, and no dust', () => {
   const v = newGrime().value; getDirty(v, 5000, {}, 0, 1); assert.equal(v[0], 0); assert.ok(v[1] > 0 && v[1] < 1); const off = newGrime().value; getDirty(off, 5000, { onTrail: false }, 0, 1); assert.equal(off[1], 0);
@@ -73,4 +73,9 @@ test('grip in snow: the line keeps most of it, deep snow beside it drags, and no
   const on = { onTrail: true, rough: 0 }, off = { onTrail: false }, road = { road: 'residential', paved: true }; for (const s of [on, off, road]) for (const w of [0, 0.5, 1]) assert.deepEqual(wetSurface(s, w, 0), wetSurface(s, w));
   assert.ok(Math.abs(wetSurface(on, 0, 1).grip - (1 - SNOWED.LINE)) < 1e-9); assert.ok(wetSurface(off, 0, 1).grip < wetSurface(on, 0, 1).grip); assert.ok(Math.abs(wetSurface(off, 0, 1).roll - 1 - SNOWED.PLOUGH) < 1e-9); assert.equal(wetSurface(road, 0, 1).roll, 1);
   for (const s of [on, off, road]) assert.ok(wetSurface(s, 1, 1).grip <= wetSurface(s, 1).grip && wetSurface(s, 0, 0.5).grip > wetSurface(s, 0, 1).grip);
+});
+test('a berm in the snow: its low rim is as white as the trail shoulder it lies on, its wall brown where it is ridden', async () => {
+  const { belowLip, BANKED } = await import('../src/trails.js'); assert.ok(belowLip({ kind: 'berm', len: 8 }, 0) > BANKED); for (const kind of ['table', 'roller']) for (const a of [-6, 0, 6]) assert.ok(belowLip({ kind, len: 12, ramp: 3 }, a) < BANKED, kind);
+  const rim = /float rimS = (.*?), lineS/.exec(SNOW_JUMP)[1], at = (banked, x) => new Function('banked', 'vRide', 'side', 'min', `return ${rim}`)(banked, { x }, Math.abs(x), Math.min), ss = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); }, want = (s) => SNOW.TRAIL.MID + (SNOW.TRAIL.EDGE - SNOW.TRAIL.MID) * ss(0.35, 0.95, s);
+  for (const x of [-0.5, -0.3, -0.24]) assert.ok(want(at(true, x)) > 1, 'all white below the line'); assert.ok(want(at(true, 0)) < 0.25 && want(at(true, 0.4)) < 0.3, 'brown on the wall'); for (const x of [-0.9, -0.3, 0.3, 0.9]) assert.equal(at(false, x), Math.abs(x), 'jumps as they were');
 });

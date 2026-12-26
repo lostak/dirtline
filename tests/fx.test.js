@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Tracks, PRINT, Dust, kick, puffs, KICK, PUFF } from '../src/fx.js';
+import { Tracks, markLeft, PRINT, Dust, kick, puffs, KICK, PUFF } from '../src/fx.js';
 import { DUST, MUD } from '../src/rain.js';
 import * as THREE from '../vendor/three.module.min.js';
 
@@ -11,24 +11,24 @@ test('tyre tracks lay quads behind the wheel, skip teleports, and fade out', () 
   const t = new Tracks(scene, 8, 10);
   t.lay(0, 0, flat, 0);                 // first point only anchors
   for (let z = 0.4; z <= 2.0; z += 0.4) t.lay(0, z, flat, 1);
-  const laid = [...t.born].filter((b) => b > -1e8).length;
+  const laid = t.laid;
   assert.equal(laid, 5);
   assert.ok(Math.abs(t.pos[1] - 100.13) < 1e-4, 'marks sit just above the ground');
   t.lay(50, 50, flat, 1);               // a respawn: no 50 m streak across the map
-  assert.equal([...t.born].filter((b) => b > -1e8).length, 5);
+  assert.equal(t.laid, 5);
   t.update(0.3);
-  assert.ok(t.col[3] > 0.5, 'a fresh skid mark is dark');
+  assert.ok(t.left(1) > 0.5, 'a fresh skid mark is dark');
   t.update(11);
-  assert.equal(t.col[3], 0, 'old marks are gone');
+  assert.equal(t.left(1), 0, 'old marks are gone');
   for (let z = 0; z < 20; z += 0.4) t.lay(1, z, flat, 0);   // ring buffer wraps without growing
-  assert.equal(t.born.length, 8);
+  assert.equal(t.life.length, 8 * 12); assert.equal(t.laid, 8);
 });
 
 test('tyre print: as wide as a trail tyre, and the knobs run on from piece to piece', () => {
   const t = new Tracks(scene, 64, 10), A = t.mesh.geometry.attributes;
   for (let z = 0; z <= 12; z += 0.4) t.lay(0, z, flat, 0);
   assert.ok(PRINT.W * 2 >= 0.055 && PRINT.W * 2 <= 0.1, `${PRINT.W * 200} cm across`);
-  const n = [...t.born].filter((b) => b > -1e8).length; assert.ok(n > 20);
+  const n = t.laid; assert.ok(n > 20);
   for (let k = 0; k < n; k++) {
     const M = (j) => [0, 1, 2].map((c) => A.mark.array[(k * 4 + j) * 3 + c]), X = (j) => A.position.array[(k * 4 + j) * 3], Z = (j) => A.position.array[(k * 4 + j) * 3 + 2];
     assert.ok(Math.abs(Math.abs(X(0) - X(1)) - PRINT.W * 2) < 1e-6);
@@ -42,6 +42,26 @@ test('tyre print: a long ride keeps the knobs in step and the numbers small enou
   const t = new Tracks(scene, 8, 10); let prev = null;
   for (let i = 0; i < 500; i++) { t.lay(0, i * 0.5, flat, 0); if (!i) continue; const k = (t.i + 7) % 8, v0 = t.mark[k * 12 + 1], v1 = t.mark[k * 12 + 7]; assert.ok(v1 < PRINT.KNOB * 1000 + 1);
     if (prev !== null) { const d = Math.abs(v0 - prev) / PRINT.KNOB; assert.ok(Math.abs(d - Math.round(d)) < 1e-2, `whole knobs between pieces: ${d}`); } prev = v1; }
+});
+
+test('tyre tracks: one unbroken band round a bend, thinning out where it starts and stops, and only what is new is sent', () => {
+  const t = new Tracks(scene, 64, 10), at = (k, j) => [t.pos[(k * 4 + j) * 3], t.pos[(k * 4 + j) * 3 + 2]], sent = (a) => a.updateRanges.reduce((n, r) => n + r.count, 0), A = t.mesh.geometry.attributes;
+  for (let i = 0; i <= 20; i++) t.lay(4 * Math.cos(i / 8), 4 * Math.sin(i / 8), flat, i / 20);
+  assert.equal(t.laid, 20);
+  for (let k = 1; k < 20; k++) { assert.deepEqual([at(k, 0), at(k, 1)], [at(k - 1, 2), at(k - 1, 3)], `piece ${k} begins where the last one ended`); assert.ok(Math.abs(t.left(k, 0) - t.left(k - 1, 2)) < 1e-6, 'as dark, too: a skid comes and goes softly'); }
+  assert.equal(t.left(0, 0), 0); assert.ok(t.left(0, 2) > 0.1 && t.left(19, 2) > 0.3, 'nothing where it starts, all of it a piece further');
+  t.lift(); assert.equal(t.left(19, 2), 0); assert.equal(t.left(19, 3), 0); assert.ok(t.left(19, 0) > 0.3, 'and nothing where it stops');
+  assert.ok(sent(A.position) === 20 * 12 && sent(A.position) < A.position.array.length, 'only the pieces laid');
+  // nothing drawn for minutes: not a list without end, and nothing missed
+  for (let i = 0; i < 5000; i++) t.lay(0, i * 0.5, flat, 0); assert.ok(A.position.updateRanges.length < 63 && A.position.updateRanges.some((r) => r.count === A.position.array.length));
+  // an old line whose place in the ring has been taken over is left alone
+  const u = new Tracks(scene, 8, 10); u.lay(0, 0, flat, 0, undefined, 'bo'); u.lay(0, 0.5, flat, 0, undefined, 'bo'); for (let i = 0; i < 9; i++) u.lay(3, i * 0.5, flat, 0); const was = [...u.life]; u.lift('bo'); assert.deepEqual([...u.life], was);
+});
+
+test('tyre tracks: the graphics chip fades them by the same line as here', () => {
+  const t = new Tracks(scene, 8, 10), sh = { uniforms: {}, vertexShader: '#include <common>\n#include <begin_vertex>\n#include <project_vertex>', fragmentShader: '#include <common>\n#include <color_fragment>' }; t.mesh.material.onBeforeCompile(sh); assert.equal(sh.uniforms.uAge, t.U.uAge);
+  const line = /float whole = (.*?); vLeft = (.*?);\)?/s.exec(sh.vertexShader), run = new Function('max', 'uAge', 'life', 'mark', `const whole = ${line[1]}; return ${line[2]};`);
+  for (const wet of [0, 1]) for (const snow of [0, 1]) for (const s of [0, 0.7]) for (const age of [0, 4, 9, 40, 300]) for (const end of [0, 1]) { t.setWet(wet); const [, y, z] = t.U.uAge.value.toArray(); assert.ok(Math.abs(run(Math.max, { x: 100 + age, y, z }, { x: 100, y: snow, z: end }, { z: s }) - markLeft(age, s, snow, y, z, end)) < 1e-3); }
 });
 
 test('dirt thrown up: by how fast you go and what you are on, the same at every frame rate', () => {

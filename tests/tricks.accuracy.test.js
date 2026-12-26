@@ -69,7 +69,7 @@ test('tricks reach the riders with you, not the rest of the mountain; your count
 test('tyre tracks: each rider draws their own line; none joins two riders', () => {
   const t = new Tracks(new THREE.Scene(), 200, 10), flat = () => 0, P = t.mesh.geometry.attributes.position.array, M = t.mesh.geometry.attributes.mark.array;
   for (let k = 0; k <= 20; k++) { t.lay(0, k * 0.5, flat, 0); t.lay(2, k * 0.5, flat, 0, undefined, 'bo'); }
-  const n = [...t.born].filter((b) => b > -1e8).length; assert.equal(n, 40);
+  const n = t.laid; assert.equal(n, 40);
   for (let k = 0; k < n; k++) { const x = [0, 1, 2, 3].map((j) => P[(k * 4 + j) * 3]); assert.ok(Math.max(...x) - Math.min(...x) < 0.12, `piece ${k} spans ${x}`); if (k > 1) assert.ok(Math.abs(M[k * 12 + 1] - M[(k - 2) * 12 + 7]) < 1e-5, 'the knobs run on along each line'); }
-  t.lift('bo'); t.lay(2, 10.5, flat, 0, undefined, 'bo'); t.lay(0, 10.5, flat, 0); assert.equal([...t.born].filter((b) => b > -1e8).length, 41, 'one lifted, the other goes on');
+  t.lift('bo'); t.lay(2, 10.5, flat, 0, undefined, 'bo'); t.lay(0, 10.5, flat, 0); assert.equal(t.laid, 41, 'one lifted, the other goes on');
 });

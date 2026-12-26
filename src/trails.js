@@ -230,8 +230,10 @@ export function featureProfile(f, a) {
   const t = (f.len - u) / ramp; return f.h * t * t;
 }
 
-// how far below the lip of a tabletop's take-off (or its landing's) a spot along it is, m: less than 0 on its deck. Rollers and berms have none: far below it, all of them
-export const belowLip = (f, a) => (f.kind === 'table' ? Math.abs(a) - (f.len / 2 - f.ramp) : 9);
+// how far below the lip of a tabletop's take-off (or its landing's) a spot along it is, m: less than 0 on its deck. Rollers and berms have none: far below it, all of them (a berm
+// more than BANKED: that is how the paint knows one)
+export const BANKED = 15;
+export const belowLip = (f, a) => (f.kind === 'table' ? Math.abs(a) - (f.len / 2 - f.ramp) : f.kind === 'berm' ? BANKED + 5 : 9);
 // is (x, z) on the side of a built one that grass has grown up on, clear of what is ridden? (planks have bare soil thrown up against them)
 export const GROWN = { FROM: 1.2, BERM: 0.35 };
 export function grownSide(f, x, z) {
