@@ -1,6 +1,7 @@
 // Creeks up close: a band of wet stones with the water winding down the middle of it, the bed showing through where it is
 // shallow, white where it drops. OpenStreetMap has every little stream (North Shore: 750 of them, 180 km), so only the ones
 // round the rider are built (FAR), as one mesh, again each time they have moved MOVE. The helpers are pure (tested).
+import { AFTER_PARS, SKY_THERE_GLSL } from './skyline.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { SWARD } from './sward-paint.js';
 import { SOIL_U } from './soil.js';
@@ -118,15 +119,16 @@ varying vec4 vCreek; varying vec3 vCW; uniform float time; uniform vec3 uHorizon
         vec3 toEye = wayV / awayV, nW = normalize((vec4(normal, 0.0) * viewMatrix).xyz), up = reflect(-toEye, nW);
         float fr = 0.02 + 0.98 * pow(1.0 - clamp(dot(nW, toEye), 0.0, 1.0), 5.0);
         float open = smoothstep(mix(0.55, 0.22, treeSS.y), mix(1.0, 0.62, treeSS.y), up.y);
-        vec3 sky = mix(uHorizon * vec3(0.075, 0.095, 0.06), mix(uHorizon, uZenith, smoothstep(0.1, 0.6, up.y)), open);
+        vec3 sky = mix(uHorizon * vec3(0.075, 0.095, 0.06), skyThere(up, uHorizon, uZenith), open);
         outgoingLight = mix(outgoingLight, sky, clamp(fr * 1.1, 0.0, 0.8) * water * (1.0 - foam));
         #if NUM_DIR_LIGHTS > 0
           outgoingLight += directionalLights[0].color * treeSS.x * water * (1.0 - foam) * 0.35 * pow(max(dot(reflect(-normalize(vViewPosition), normal), directionalLights[0].direction), 0.0), 70.0);
         #endif
       }
-      #include <opaque_fragment>`);
+      #include <opaque_fragment>`)
+      .replace(AFTER_PARS, AFTER_PARS + SKY_THERE_GLSL);
   };
-  m.customProgramCacheKey = () => 'dirtline-creek2';
+  m.customProgramCacheKey = () => 'dirtline-creek3';
   return m;
 }
 

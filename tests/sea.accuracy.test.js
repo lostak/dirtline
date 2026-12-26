@@ -48,7 +48,7 @@ test('land shaders draw the sea only where the tile takes it in, each variant co
   const horizon = { value: new THREE.Color() }, zenith = { value: new THREE.Color() }, hole = { value: new THREE.Vector4() };
   const back = groundMaterial(hole, false, { level: -4, horizon, zenith }), far = groundMaterial(hole, false, { level: 0, horizon, zenith }), inland = groundMaterial(null), coast = groundMaterial(null, false, { level: 0, horizon, zenith });
   assert.equal(new Set([back, far, inland, coast, groundMaterial(hole)].map((m) => m.customProgramCacheKey())).size, 5);
-  const a = patched(back), b = patched(inland); assert.equal(a.uniforms.uHorizon, horizon); assert.ok(a.fragmentShader.includes('vWorldP.y - -4.0') && a.fragmentShader.includes('if (atSea) outgoingLight = farSea(')); assert.ok(!b.fragmentShader.includes('farSea') && !b.uniforms.uHorizon, 'inland nothing is added');
+  const a = patched(back), b = patched(inland); assert.equal(a.uniforms.uHorizon, horizon); assert.ok(a.fragmentShader.includes('vWorldP.y - -4.0') && a.fragmentShader.includes('if (atSea) {') && a.fragmentShader.includes('outgoingLight = farSea(toC.y, skyAt(') && a.fragmentShader.indexOf('vec3 skyThere(') > 0); assert.ok(!b.fragmentShader.includes('farSea') && !b.uniforms.uHorizon, 'inland nothing is added');
 });
 
 test('the sea near you is marked for the same look, a lake is not', () => {
@@ -57,4 +57,10 @@ test('the sea near you is marked for the same look, a lake is not', () => {
   const P = w.mesh.geometry.attributes.position, F = w.mesh.geometry.attributes.sea; let sea = 0, lake = 0;
   for (let i = 0; i < P.count; i++) { if (P.getX(i) <= 50) { assert.equal(F.getX(i), 1); sea++; } else { assert.equal(F.getX(i), 0); lake++; } }
   assert.ok(sea >= 6 && lake >= 6); const sh = patched(waterMaterial({ value: 0 })); assert.ok(sh.fragmentShader.includes('vSea > 0.5 ? 1.0'));
+});
+
+test('a lake mirrors its hills near by only: from afar it has the sea\'s look, no hills traced and no swell to break them into stripes', () => {
+  const [a, b] = SEA_LOOK.STILL, f = patched(waterMaterial({ value: 0 })).fragmentShader; assert.ok(a >= 80 && b > a && b < SEA_LOOK.FULL);
+  assert.ok(f.includes(`blur = vSea > 0.1 ? 0.0 : smoothstep(${a.toFixed(1)}, ${b.toFixed(1)}, eyeD)`)); assert.ok(f.includes('if (blur < 1.0) hit = ringed > 0.5 && Rf.y > ridge.x * '), 'no ray where it would not show');
+  assert.ok(/0\.45, 0\.6, px\) \* 0\.03 \* \(1\.0 - blur\) \* \(1\.0 - blur\)/.test(f)); assert.ok(f.includes('blur * (1.0 - ice)'), 'ice stays ice');
 });

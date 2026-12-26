@@ -23,7 +23,8 @@ import { leafLight, hazeOnce } from './leaflight.js';
 import { creekMaterial } from './creek.js';
 import { BASIN, digTile } from './basin.js';
 import { SLAB, SLAB_U, SLAB_HUE, SLAB_PARS, SLAB_MAP, SLAB_TRAIL, setSlabs, slabsAt, slabAt, bedrock } from './slab.js';
-import { Water, WATER, waterFromTile, tilesAround as waterTiles, SEA_GLSL } from './water.js';
+import { AFTER_PARS, SKY_THERE_GLSL, skyLevel } from './skyline.js';
+import { Water, WATER, waterFromTile, tilesAround as waterTiles, SEA_GLSL, SEA_LOOK } from './water.js';
 import { Buildings, buildingsFromTile, growFacades, untangle, doorOf } from './buildings.js';
 import { placeAt } from './house-style.js';
 import { Street } from './street.js';
@@ -218,9 +219,10 @@ export function groundMaterial(hole, cover = false, sea = null, clip = null) {
         float wetFlat = smoothstep(0.7, 0.95, wn.y) * (1.0 - smoothstep(200.0, 900.0, camD));`)
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n' + COVER_BUMP)
       .replace('#include <lights_fragment_begin>', () => groundLights(THREE.ShaderChunk.lights_fragment_begin))
-      .replace('#include <opaque_fragment>', WET_SKY + WET_SHEEN + (sea ? '\nif (atSea) outgoingLight = farSea(normalize(cameraPosition - vWorldP).y, uHorizon, uZenith);\n' : '') + '#include <opaque_fragment>');
+      .replace('#include <opaque_fragment>', WET_SKY + WET_SHEEN + (sea ? '\nif (atSea) { vec3 toC = normalize(cameraPosition - vWorldP), away = normalize(vec3(-toC.x, 0.0, -toC.z)); outgoingLight = farSea(toC.y, ' + skyLevel('away', SEA_LOOK.RIM) + ', ' + skyLevel('away', SEA_LOOK.UPPER) + '); }\n' : '') + '#include <opaque_fragment>')
+      .replace(AFTER_PARS, AFTER_PARS + (sea ? SKY_THERE_GLSL : ''));
   };
-  m.customProgramCacheKey = () => 'dirtline-ground24' + (cover ? '-cover' : '') + (hole ? '-hole' : '') + (sea ? '-sea' + sea.level : '') + (clip ? '-clip' : '');
+  m.customProgramCacheKey = () => 'dirtline-ground26' + (cover ? '-cover' : '') + (hole ? '-hole' : '') + (sea ? '-sea' + sea.level : '') + (clip ? '-clip' : '');
   return m;
 }
 
@@ -995,6 +997,7 @@ export class World {
     const g = this.groundOrNull ||= (wx, wz) => (this.terrain.has(wx, wz) ? this.terrain.ground(wx, wz) : null);
     bedrock.update(x, z, g, this.photoAt ||= (wx, wz) => this.coverAt(wx, wz) || this.tintAt(wx, wz) || null);
     this.water.follow(x, z, g, this.terrain.epoch);
+    this.water.look(x, z, (wx, wz) => this.shadeHeight(wx, wz), this.shadeEpoch());   // what stands round the lake
     if (!this.toDig.size) this.water.shallows(x, z, this.terrain);
     if ((this.water.dirty || this.buildings.dirty || this.bridges.pending > 0 || this.roads.pending > 0) && this.terrain.epoch !== this.waterEpoch) {
       this.waterEpoch = this.terrain.epoch;

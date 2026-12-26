@@ -9,6 +9,7 @@ import { Creeks } from './creek.js';
 import { WET_U, WET_PARS } from './rain.js';
 import { ICE, ICE_PARS, SNOW_WHITE, v3 } from './winter.js';
 import { pxToLat, pxToLon, lonToPx, latToPx, segD2 } from './geo.js';
+import { Skyline, SKYLINE_GLSL, AFTER_PARS, SKY_THERE_GLSL, skyLevel } from './skyline.js';
 import { POOL, isPool, onRim, poolMaterial, poolMesh } from './pools.js';
 import { joinParts, shoreCells, SHORE } from './basin.js';
 
@@ -210,47 +211,62 @@ export function hillMirror(t, lit, horizon, edge = 14000) {
 // The open sea from afar. Its waves are finer than a pixel there, but it is no mirror: what you see are the faces of waves
 // tipped towards you, so it shows sky from higher up (LIFT, the ray's height) and less of it (TIP, added to how steeply you
 // look down): darker and bluer than the haze on the horizon, which is what draws the line between them.
-export const SEA_LOOK = { TIP: 0.13, LIFT: 0.3, BODY: [0.03, 0.075, 0.1], FROM: 120, FULL: 900, LAKE: 0.7 };
+// A lake is a mirror near by, and the hills stand on their heads in it; from STILL[0] m on its waves blur them, past STILL[1] m it looks as the sea does
+export const SEA_LOOK = { TIP: 0.13, LIFT: 0.3, BODY: [0.03, 0.075, 0.1], FROM: 120, FULL: 900, LAKE: 0.7, STILL: [110, 560],
+  EDGE: [0.03, 0.12], TILT: 0.07, RIM: 0.07, UPPER: 0.6247, OVER: [1.3, 0.12] };
+// OVER: a ray this much steeper than the skyline (times, and sine more) meets nothing
+// RIM, UPPER: how high up (sine) the sky is looked at for its colour by the horizon and further up
+// EDGE, TILT: how soft (sine) a mountain's outline is in the mirror, near and far; how much higher up the waves far off look
 // JS twin of the shader's: down = how steeply you look down on it (sine), hz and zn the sky's colours at the horizon and overhead
-export function farSea(down, hz, zn) {
+// hill, on: the colour of the mountain behind it, and how much of what it mirrors that is
+export function farSea(down, hz, zn, hill = hz, on = 0) {
   const L = SEA_LOOK, fr = 0.02 + 0.98 * (1 - Math.min(1, Math.max(0, down + L.TIP))) ** 5, t = Math.min(1, Math.max(0, (down + L.LIFT - 0.1) / 0.5)), s = t * t * (3 - 2 * t);
-  return hz.map((h, i) => h * L.BODY[i] * (1 - fr) + (h + (zn[i] - h) * s) * fr);
+  return hz.map((h, i) => { const sky = h + (zn[i] - h) * s; return h * L.BODY[i] * (1 - fr) + (sky + (hill[i] - sky) * on) * fr; });
 }
 export const SEA_GLSL = `
-vec3 farSea(float down, vec3 hz, vec3 zn) {
+vec3 farSea(float down, vec3 hz, vec3 zn, vec3 hill, float on) {
   float fr = 0.02 + 0.98 * pow(1.0 - clamp(down + ${SEA_LOOK.TIP.toFixed(2)}, 0.0, 1.0), 5.0);
-  return mix(hz * vec3(${SEA_LOOK.BODY.join(', ')}), mix(hz, zn, smoothstep(0.1, 0.6, down + ${SEA_LOOK.LIFT.toFixed(2)})), fr);
-}`;
+  return mix(hz * vec3(${SEA_LOOK.BODY.join(', ')}), mix(mix(hz, zn, smoothstep(0.1, 0.6, down + ${SEA_LOOK.LIFT.toFixed(2)})), hill, on), fr);
+}
+vec3 farSea(float down, vec3 hz, vec3 zn) { return farSea(down, hz, zn, hz, 0.0); }`;
 const PEBBLES = (at) => `float peb = smoothstep(0.3, 0.72, iceN(${at} * 3.1)) * 0.6 + iceN(${at} * 9.7) * 0.4;`;
 const SILTY = (at) => `vec3(${WATER.SILT.join(', ')}) * (0.4 + 0.65 * peb + 0.6 * iceN(${at} * 27.0))`;
 // Water: dark, clear-ish body colour; the sky reflected at grazing angles (Schlick fresnel); the sun's glint on
 // small moving ripples (two scrolling wave sets in the normal). Fog/haze and the post pass apply as usual.
-export function waterMaterial(time, horizon = { value: new THREE.Color(0.66, 0.74, 0.82) }, zenith = { value: new THREE.Color(0.25, 0.45, 0.75) }) {
+export function waterMaterial(time, horizon = { value: new THREE.Color(0.66, 0.74, 0.82) }, zenith = { value: new THREE.Color(0.25, 0.45, 0.75) }, skyline = { ringT: { value: null }, ringC: { value: new THREE.Vector4() }, byYou: { value: new THREE.Vector4() } }) {
   const m = new THREE.MeshPhongMaterial({ color: 0x1d3a40, specular: 0xffffff, shininess: 180, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.time = time; sh.uniforms.uHorizon = horizon; sh.uniforms.uZenith = zenith; sh.uniforms.wetP = WET_U;
+    sh.uniforms.time = time; sh.uniforms.uHorizon = horizon; sh.uniforms.uZenith = zenith; sh.uniforms.wetP = WET_U; Object.assign(sh.uniforms, skyline);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;\nattribute float sea;\nvarying float vSea;\nattribute vec2 deep;\nvarying vec2 vDeep;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvSea = sea; vDeep = deep;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
 varying vec3 vWP;
 varying vec2 vDeep;   // near a lake's shore: m to the bottom, and how fast it falls away
 varying float vSea;   // 1 on the sea, a quarter on a river, 0 on a lake
-uniform float time;
+uniform float time; uniform vec4 byYou;
 ${WET_PARS}
-${SEA_GLSL}${ICE_PARS}
+${SEA_GLSL}${SKYLINE_GLSL}${ICE_PARS}
 uniform vec3 uHorizon, uZenith;
 // a ripple set's slope, faded out where it is finer than a pixel (far, grazing water): an unfiltered wave
 // aliases into moire bands there, and the average of many tiny ripples is a smooth mirror anyway
-vec2 wave(vec2 p, vec2 d, float f, float s) { float ph = dot(p, d) * f + time * s; return d * cos(ph) * f * clamp(1.5 - fwidth(ph) * ${WATER.RIPPLE_AA.toFixed(2)}, 0.0, 1.0); }`)
+// (px: how far a pixel reaches along x and z, taken once for all of them)
+vec2 wave(vec2 p, vec2 d, float f, float s, vec4 px) {
+  float k = 1.5 - (abs(dot(px.xy, d)) + abs(dot(px.zw, d))) * f * ${WATER.RIPPLE_AA.toFixed(2)}; if (k <= 0.0) return vec2(0.0);
+  return d * cos(dot(p, d) * f + time * s) * f * min(k, 1.0);
+}`)
+      // (a lake as the map has it ends where the shallows are laid: they are all of it there, src/basin.js)
+      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+      if (vDeep.x > 7.0 && vSea < 0.1 && vWP.x > byYou.x && vWP.x < byYou.y && vWP.z > byYou.z && vWP.z < byYou.w) discard;`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-      vec2 wp = vWP.xz;
-      vec2 wg = vec2(0.0);
+      vec2 wp = vWP.xz; vec4 px = vec4(dFdx(wp), dFdy(wp));
+      vec2 wg = vec2(0.0); float eyeD = distance(cameraPosition, vWP), blur = 0.0;
+      blur = vSea > 0.1 ? 0.0 : smoothstep(${SEA_LOOK.STILL[0].toFixed(1)}, ${SEA_LOOK.STILL[1].toFixed(1)}, eyeD);
       if (vSea > 0.1 || wetP.w < 1.0) {   // (none on ice)
       // small waves from all round, none of them straight, and a breeze that ruffles one stretch more than the next
       vec2 bent = wp + 0.4 * sin(wp.yx * vec2(0.83, 1.07) + vec2(0.0, 1.7));
       float gust = 0.95 + 0.55 * sin(dot(wp, vec2(0.031, 0.017)) + 2.0 * sin(dot(wp, vec2(-0.012, 0.023)) + time * 0.05));
-      wg = (wave(bent, vec2(0.8, 0.6), 1.7, 1.3) * 0.017 + wave(bent, vec2(-0.5, 0.86), 3.1, 2.1) * 0.012 + wave(bent, vec2(0.95, -0.3), 5.3, 2.9) * 0.008
-        + wave(bent, vec2(-0.28, -0.96), 8.9, 3.8) * 0.005 + wave(bent, vec2(0.62, -0.78), 14.3, 4.9) * 0.0032) * gust + wave(wp, vec2(0.2, -0.98), 0.45, 0.6) * 0.03;
+      wg = (wave(bent, vec2(0.8, 0.6), 1.7, 1.3, px) * 0.017 + wave(bent, vec2(-0.5, 0.86), 3.1, 2.1, px) * 0.012 + wave(bent, vec2(0.95, -0.3), 5.3, 2.9, px) * 0.008
+        + wave(bent, vec2(-0.28, -0.96), 8.9, 3.8, px) * 0.005 + wave(bent, vec2(0.62, -0.78), 14.3, 4.9, px) * 0.0032) * gust + wave(wp, vec2(0.2, -0.98), 0.45, 0.6, px) * 0.03 * (1.0 - blur) * (1.0 - blur);
       wg += wetRings(wp) * 0.45;   // rain: rings where the drops land
       }
       // the shallows: stones and silt show through, wavering, and the edge laps up and down
@@ -279,34 +295,41 @@ vec2 wave(vec2 p, vec2 d, float f, float s) { float ph = dot(p, d) * f + time * 
         // the sky reflected off the rippled surface: horizon haze to zenith blue by the reflected ray's
         // height, more of it at grazing angles (Schlick, water's F0 = 0.02)
         vec3 V = normalize(cameraPosition - vWP), Rf = reflect(-V, nW);
-        float fr = 0.02 + 0.98 * pow(1.0 - clamp(dot(nW, V), 0.0, 1.0), 5.0);
-        vec3 sky = mix(uHorizon, uZenith, smoothstep(0.1, 0.6, Rf.y));
+        vec3 away = normalize(vec3(Rf.x, 0.0, Rf.z)), low = ${skyLevel('away', SEA_LOOK.RIM)};
         // the real hills round the water, mirrored: the reflected ray traced over the land's height fields
         // (src/terrainshade.js; Medium/High). A hit takes the hill's colour, sunlit or in its shadow, hazed by
         // its distance as the hills themselves are; a miss is open sky. Without the fields: low rays darken.
+        // (looked for only where they show: far off a hill narrower than the ray's step was there in one pixel and gone in the next)
+        // what stands on the skyline over there (src/skyline.js), on Low too. It shows where no ray went, or where one left the land it knows,
+        // and it spares a ray that goes well over everything there is
+        vec2 ridge = skylineAt(vWP, Rf.xz); float ringed = ringC.w;
         vec2 hit = vec2(-2.0, 0.0);
         #ifdef TERRAIN_RAY
-        hit = terrainRay(vWP, Rf);
+        if (blur < 1.0) hit = ringed > 0.5 && Rf.y > ridge.x * ${SEA_LOOK.OVER[0].toFixed(2)} + ${SEA_LOOK.OVER[1].toFixed(2)} ? vec2(-1.0, 1.0) : terrainRay(vWP, Rf);
         #endif
+        float edge = mix(${SEA_LOOK.EDGE[0].toFixed(3)}, ${SEA_LOOK.EDGE[1].toFixed(3)}, blur), behind = ringed * smoothstep(0.004, 0.03, ridge.x) * smoothstep(-edge, edge, ridge.x - mix(Rf.y, max(V.y, 0.0) + ${SEA_LOOK.TILT.toFixed(2)}, blur));
         // (a hill's outline is soft in it: the ripples too fine to draw smear it)
         float onHill = hit.x > 0.0 ? 1.0 : hit.x > -1.5 ? 1.0 - smoothstep(0.0, ${WATER.SMEAR.toFixed(2)}, hit.y) : 0.0;
-        if (onHill > 0.0) {
-          vec3 hill = uHorizon * mix(vec3(${WATER.HILL_SHADE.join(', ')}), vec3(${WATER.HILL_LIT.join(', ')}), hit.x > 0.0 ? hit.y : 0.5);
-          #ifdef USE_FOG
-          float hzEdge = hazeParams.x > 0.0 ? hazeParams.x : 14000.0;
-          #else
-          float hzEdge = 14000.0;
-          #endif
-          sky = mix(sky, mix(hill, uHorizon, 1.0 - exp(-${WATER.HILL_HAZE.toFixed(1)} * (hit.x > 0.0 ? hit.x : 900.0) / hzEdge)), onHill);
-        } else if (hit.x < -1.5) {
-          sky = mix(mix(vec3(0.035, 0.06, 0.04), uHorizon, 0.35), sky, smoothstep(0.03, 0.2, Rf.y));
-        }
-        outgoingLight = mix(outgoingLight, sky, clamp(fr * 1.15, 0.0, 0.9) * (1.0 - 0.85 * land) * mix(1.0, ${ICE.SHEEN.toFixed(2)} * (1.0 - drift.x), ice));
+        vec3 mount = max(behind, onHill) > 0.0 ? airOver(uHorizon * mix(vec3(${WATER.HILL_SHADE.join(', ')}), vec3(${WATER.HILL_LIT.join(', ')}), 0.5), 1.0 / max(ridge.y, 1e-5), low) : low;
         // the sea from afar; a lake too, where the hills are not mirrored in it (Low)
         float asSea = vSea > 0.5 ? 1.0 : hit.x < -1.5 ? ${SEA_LOOK.LAKE.toFixed(2)} * (1.0 - ice) : 0.0;
-        if (asSea > 0.0) outgoingLight = mix(outgoingLight, farSea(V.y, uHorizon, uZenith), asSea * smoothstep(${SEA_LOOK.FROM.toFixed(1)}, ${SEA_LOOK.FULL.toFixed(1)}, distance(cameraPosition, vWP)));
+        asSea = max(asSea * smoothstep(${SEA_LOOK.FROM.toFixed(1)}, ${SEA_LOOK.FULL.toFixed(1)}, eyeD), blur * (1.0 - ice));
+        if (asSea < 1.0) {
+          float fr = 0.02 + 0.98 * pow(1.0 - clamp(dot(nW, V), 0.0, 1.0), 5.0);
+          vec3 sky = onHill < 1.0 ? skyThere(Rf, uHorizon, uZenith) : low;
+          if (onHill > 0.0) {
+            vec3 hill = uHorizon * mix(vec3(${WATER.HILL_SHADE.join(', ')}), vec3(${WATER.HILL_LIT.join(', ')}), hit.x > 0.0 ? hit.y : 0.5);
+            sky = mix(sky, mix(airOver(hill, hit.x > 0.0 ? hit.x : 900.0, low), mount, ringed * (hit.x > 0.0 ? smoothstep(500.0, 1500.0, hit.x) : 1.0)), onHill);   // (a mountain far off is one colour, whichever way it was found)
+          } else if (hit.x < -1.5 && ringed < 0.5) {
+            sky = mix(mix(vec3(0.035, 0.06, 0.04), uHorizon, 0.35), sky, smoothstep(0.03, 0.2, Rf.y));
+          }
+          if (hit.x <= 0.0) sky = mix(sky, mount, behind);
+          outgoingLight = mix(outgoingLight, sky, clamp(fr * 1.15, 0.0, 0.9) * (1.0 - 0.85 * land) * mix(1.0, ${ICE.SHEEN.toFixed(2)} * (1.0 - drift.x), ice));
+        }
+        if (asSea > 0.0) outgoingLight = mix(outgoingLight, farSea(V.y, low, ${skyLevel('away', SEA_LOOK.UPPER)}, mount, behind), asSea);
       }
-      #include <opaque_fragment>`);
+      #include <opaque_fragment>`)
+      .replace(AFTER_PARS, AFTER_PARS + SKY_THERE_GLSL);
   };
   return m;
 }
@@ -331,7 +354,8 @@ function dampMaterial() {
 export class Water {
   constructor(root, creekMat = null) {
     this.root = root; this.time = { value: 0 }; this.horizon = { value: new THREE.Color(0.66, 0.74, 0.82) }; this.zenith = { value: new THREE.Color(0.25, 0.45, 0.75) };
-    this.mat = waterMaterial(this.time, this.horizon, this.zenith);
+    this.skyline = new Skyline(); this.byYou = { value: new THREE.Vector4() };   // (the box laid by shallows(): x0, x1, z0, z1)
+    this.mat = waterMaterial(this.time, this.horizon, this.zenith, { ...this.skyline.uniforms, byYou: this.byYou });
     this.creeks = new Creeks(root, creekMat ? creekMat({ time: this.time, horizon: this.horizon, zenith: this.zenith }) : new THREE.MeshLambertMaterial());
     this.polys = []; this.lines = []; this.mesh = null; this.pending = 0; this.bodies = 0; this.cells = []; this.index = null;
   }
@@ -374,9 +398,9 @@ export class Water {
   shallows(x, z, terrain) {
     const s = this.shore ||= { x: Infinity, z: 0, key: '', mesh: null }, key = `${terrain.epoch}/${this.bodies}`;
     if (Math.hypot(x - s.x, z - s.z) < SHORE.STEP && key === s.key) return false;
-    s.x = x; s.z = z; s.key = key; this.empty(s); this.empty(this.damp ||= { mesh: null });
+    s.x = x; s.z = z; s.key = key; this.empty(s); this.byYou.value.set(0, 0, 0, 0); this.empty(this.damp ||= { mesh: null });
     const R = SHORE.R, by = this.polys.filter((p) => p.flat && p.cls !== 'ocean' && !isPool(p) && p.level != null && p.box[0] < x + R && p.box[1] > x - R && p.box[2] < z + R && p.box[3] > z - R); if (!by.length) return true;
-    const { pos, deep, damp } = shoreCells(by, terrain, x, z, WATER.LIFT + WATER.OVER); if (pos.length) s.mesh = this.lay(pos, null, deep);
+    const { pos, deep, damp, box } = shoreCells(by, terrain, x, z, WATER.LIFT + WATER.OVER), e = 0.15; this.byYou.value.set(box[0] + e, box[1] - e, box[2] + e, box[3] - e); if (pos.length) s.mesh = this.lay(pos, null, deep);
     if (damp.length) this.damp.mesh = this.wetLand(damp);
     return true;
   }
@@ -437,6 +461,7 @@ export class Water {
     }
     c.mesh = this.lay(pos, new Float32Array(pos.length / 3).fill(0.25), deep); c.k = c.want; return true;
   }
+  look(x, z, ground, epoch) { const now = performance.now(); this.skyline.update(Math.min(0.1, (now - (this.looked ?? now)) / 1000), x, z, this.polys, ground, epoch, isPool, now); this.looked = now; }
   // sky: the scene's haze colour at the horizon (follows the light presets), deepening to blue overhead
   update(fog) {
     this.time.value = performance.now() / 1000;

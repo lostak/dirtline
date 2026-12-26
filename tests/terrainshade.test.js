@@ -183,7 +183,7 @@ test('terrainRay: the lake bed and the shore just above the water are not banks;
 test('terrainRay: the GLSL march is the same march (constants and bank rule)', () => {
   const g = THREE.ShaderChunk.lights_pars_begin;
   assert.ok(g.includes('vec2 terrainRay(vec3 o, vec3 d)') && g.includes('#define TERRAIN_RAY'));
-  assert.ok(g.includes(`i < ${RAY.STEPS}`) && g.includes(`st *= ${RAY.GROW.toFixed(3)}`) && g.includes(`g.x > o.y + ${RAY.BANK.toFixed(1)}`));
+  assert.ok(g.includes(`i < ${RAY.STEPS}`) && g.includes(`st *= ${RAY.GROW.toFixed(3)}`) && g.includes(`smoothstep(${RAY.BANK.toFixed(1)}, ${RAY.HILL.toFixed(1)}, g.x - o.y)`) && g.includes(`(1.0 - full) * ${RAY.LOW.toFixed(2)}`));
   assert.ok(g.includes('texture2D(tShadeN, u).gr') && g.includes('uniform vec4 shadeH'));
   assert.equal(SHADE_TEX.near.format, THREE.RGFormat, 'lit height + ground');
 });

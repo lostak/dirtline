@@ -23,10 +23,11 @@ export const SKY_GLSL = `
 #ifndef SKY_F
 #define SKY_F
 uniform vec3 skyF[${SKY_N}];
-vec3 skyClear(vec3 d) {
-  float u = pow(max(d.y, 0.0), ${f2(SKYFIT.UP)}), w = 1.0 - u, q = dot(d.xz, skyF[12].xy); w *= w; w *= w;
+vec3 skyRise(vec2 d, float u) {   // (d: the flat part of the direction, u: its height to the ${f2(SKYFIT.UP)}: a constant where the height is one)
+  float w = 1.0 - u, q = dot(d, skyF[12].xy); w *= w; w *= w;
   return max(skyF[0] + w * skyF[9] + u * (skyF[3] + u * skyF[6]) + q * (skyF[1] + w * skyF[10] + u * (skyF[4] + u * skyF[7]) + q * (skyF[2] + w * skyF[11] + u * (skyF[5] + u * skyF[8]))), 0.0);
 }
+vec3 skyClear(vec3 d) { return skyRise(d.xz, pow(max(d.y, 0.0), ${f2(SKYFIT.UP)})); }
 vec3 skyLow(vec3 d) { float q = dot(d.xz, skyF[12].xy) / max(length(d.xz), 0.001); return max(skyF[0] + skyF[9] + q * (skyF[1] + skyF[10] + q * (skyF[2] + skyF[11])), 0.0); }
 #endif`;
 // JS twin
