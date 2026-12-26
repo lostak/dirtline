@@ -43,7 +43,7 @@ test('the sun gets in where its ray leaves through the opening, and not from beh
 });
 test('thick walls have deep windows, boards shallow ones, and the shader has the same numbers', () => {
   assert.equal(depthOf(COAT.PLASTER), REVEAL.THICK); assert.equal(depthOf(COAT.STONE), REVEAL.THICK); assert.equal(depthOf(COAT.BRICK), REVEAL.THICK); assert.equal(depthOf(COAT.LOGS), REVEAL.LOGS); assert.equal(depthOf(COAT.SIDING), REVEAL.THIN); assert.equal(depthOf(COAT.BOARDS), REVEAL.THIN);
-  for (const v of [REVEAL.THICK, REVEAL.LOGS, REVEAL.THIN, REVEAL.FADE, REVEAL.FAR, REVEAL.EDGE, REVEAL.PEN]) assert.ok(REVEAL_GLSL.includes(v.toFixed(4)), String(v)); assert.ok(facadeMaterial().customProgramCacheKey().includes('dl-facade-16'));
+  for (const v of [REVEAL.THICK, REVEAL.LOGS, REVEAL.THIN, REVEAL.FADE, REVEAL.FAR, REVEAL.EDGE, REVEAL.PEN]) assert.ok(REVEAL_GLSL.includes(v.toFixed(4)), String(v)); assert.ok(facadeMaterial().customProgramCacheKey().includes('dl-facade-17'));
 });
 test('a wall with a gable over it has no eaves to shade it, the two beside it have', () => {
   const b = { id: 5, outer: [[0, 0], [14, 0], [14, 8], [0, 8]], h: 5.6, kind: 'house' }, M = mesh(); let id = 1; for (; id < 60; id++) { b.id = id; const m = mesh(); buildingMesh(b, 0, m, placeAt(46, 10)); if (b.roof === 'gable') { M.pos = m.pos; M.col = m.col; break; } }
