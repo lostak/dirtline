@@ -2065,6 +2065,8 @@ const together = new Together({
   duck: (on) => sound.duck(on), hear: (riders) => { heardNow = true; sound.friends([...riders, ...passerHeard]); }, ping: () => sound.ping(),
   // a trick jam (src/jam.js): what there is to beat, and how it went
   jamBest: () => progress.stats.jamBest, jammed: (score, won, alone) => { const best = score > progress.stats.jamBest; award(progress.jam(score, won)); if (won || (best && score)) { sound.chime(); if (best && score) pop(won ? 'You win the jam' : 'New best jam', `${score.toLocaleString('en-US')} points`, 'best'); } },
+  // a game of Foxtail (src/foxtail.js), and who you are in the world: the tail hangs from there
+  foxed: (secs, won) => { award(progress.fox(secs, won)); if (won) sound.chime(); }, rider: () => (replay ? null : rider),
   teleport: (x, z, yaw) => hopTo(x, z, yaw || 0),
   // onto the same chair as a friend who is riding up (seat: src/lifts.js hail)
   joinLift: (seat) => { const l = ride && ride.lifts && ride.lifts.find((x) => x.id === seat.P.id); if (!l || bike.crashed) return false; closeReplay(); offLift(); recorder.cut(true); camInit = true; ride.hold = false; rideLift(l, seat); return true; },

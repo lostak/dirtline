@@ -234,6 +234,12 @@ export function jointsOf(model) {
   for (const q of FRAME) _v.copy(q).applyMatrix4(u.bike.matrixWorld).toArray(out, out.length);
   u.steered = u.front.quaternion.clone(); return out;
 }
+// where the belt is at the back, and which way backwards is, in the world (src/foxbrush.js)
+export function hipsOf(model, at, back) {
+  const u = model.userData, w = u.body; model.updateMatrixWorld(true); at.set(0, 0, 0);
+  for (const b of WHERE.slice(0, 2)) at.add(_v.setFromMatrixPosition(u.skin.skeleton.bones[b].matrixWorld).multiplyScalar(0.5));
+  at.y += 0.05; at.z += 0.13; at.applyMatrix4(w.matrixWorld); back.setFromMatrixColumn(w.matrixWorld, 2).normalize();
+}
 const _x = V(), _y = V(), _z = V(), _m = new THREE.Matrix4(), QT = new THREE.Quaternion(), QH = new THREE.Quaternion();
 const axes = (x, along) => { _x.copy(x).normalize(); _z.copy(along).addScaledVector(_x, -along.dot(_x)).normalize(); _y.crossVectors(_z, _x); return _m.makeBasis(_x, _y, _z); };
 const MID = FRAME.reduce((a, q) => a.add(q), V()).multiplyScalar(0.2), BACKQ = new THREE.Quaternion().setFromRotationMatrix(axes(FRAME[2].clone().sub(FRAME[3]), FRAME[1].clone().sub(FRAME[0]))).invert(), HEAD_UP = V(0, 0.24, -0.115).normalize();

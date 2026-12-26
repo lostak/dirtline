@@ -34,7 +34,7 @@ auto-level in the air can be turned off for full control. Trees are solid.
 
 ## Progress and gear
 
-Lifetime stats (distance, vertical, airtime, top speed, trails, places, tricks), 55 achievements across runs,
+Lifetime stats (distance, vertical, airtime, top speed, trails, places, tricks), 60 achievements across runs,
 trails, vertical, air, tricks, lifts, places, skill and riding together, and rider levels from XP. Achievements and
 levels unlock gear in the **Garage** (B): frames (incl. raw alloy, gold, chrome), jerseys, helmets and rims.
 Saved in this browser; shaped to sync to an account once sign-in lands.
@@ -68,7 +68,7 @@ Pure logic in `src/daily.js` and `src/dailyview.js` (`tests/daily.challenge.test
 
 Everyone riding near the same mountain shares a public room (a ~10 km map cell), so you see other riders live,
 with name tags, on the minimap and on the trail map. A friend out of view gets an arrow round your bike with their name and distance. A friend on a lift sits on one of its chairs: get on just after them, or tap Ride to, and you share it. Start a private crew for an invite link and a 6-letter code;
-crews stay together wherever each rider starts. Anyone can call a **group run** on a trail: the gate drops for
+crews stay together wherever each rider starts. Two riders or more can play **Foxtail**: one wears the fox's tail, whoever rides up close gets it, a crash loses it, and the most seconds with someone on your heels wins (`src/foxtail.js`, the tail itself is `src/foxbrush.js`). Anyone can call a **group run** on a trail: the gate drops for
 everyone at the same moment and the result card shows the finish order. Ride close behind one another and you are a **train**: a small sign counts the metres and points (more the longer the train), and a jump you all take is worth extra. Any rider you meet on the trail will do. Reactions (🔥 🤙 👏) pop over your rider.
 Uses Supabase Realtime (presence + broadcast) on Dirtline's own free project; positions go out 6 times a second,
 only while someone else is in the room.
