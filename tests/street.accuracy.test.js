@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
 import { BODY, carBody } from '../src/carbody.js';
 import { CARS, KINDS, carShape, carBlock, bikesShape, softGeometry } from '../src/cars.js';
+import { PAINT_VERT_PARS, WHEEL_NORMAL, PAINT_VERT, PAINT_FRAG_PARS, PAINT_FUNCS, PAINT_COLOUR, PAINT_LIGHT } from '../src/carpaint.js';
 import { STREET, planStreet, Street, carMaterial, lampShape } from '../src/street.js';
 import { ROAD, layRoads, RoadIndex, roadMesh, roadGeo, roadMaterial } from '../src/roads.js';
 import { yardsOf, Buildings, BUILDING } from '../src/buildings.js';
@@ -86,7 +87,7 @@ test('cars stand on their wheels on a slope, none where it is steep; the ground 
 });
 
 test('car paint: the shader hooks land', () => {
-  const L = THREE.ShaderLib.lambert, sh = { uniforms: {}, vertexShader: L.vertexShader, fragmentShader: L.fragmentShader }; carMaterial().onBeforeCompile(sh); assert.match(sh.vertexShader, /vGloss = mix\(/); assert.match(sh.fragmentShader, /outgoingLight \+= vGloss/); assert.match(sh.vertexShader, /mix\(color, instanceColor\.rgb, tinted\)/);
+  const L = THREE.ShaderLib.lambert, sh = { uniforms: {}, vertexShader: L.vertexShader, fragmentShader: L.fragmentShader }; carMaterial().onBeforeCompile(sh); for (const w of [PAINT_VERT_PARS, WHEEL_NORMAL, PAINT_VERT]) assert.ok(sh.vertexShader.includes(w)); for (const w of [PAINT_FRAG_PARS, PAINT_FUNCS, PAINT_COLOUR, PAINT_LIGHT]) assert.ok(sh.fragmentShader.includes(w)); assert.ok(sh.fragmentShader.indexOf(PAINT_COLOUR) < sh.fragmentShader.indexOf(PAINT_LIGHT)); assert.match(sh.vertexShader, /mix\(color, instanceColor\.rgb, tinted\)/);
 });
 
 test('gardens: within 9 m of a house, its street within 26 m, nothing beyond, and quick to ask', () => {

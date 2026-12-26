@@ -6,6 +6,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { lot } from './house-style.js';
 import { ROAD, RoadIndex } from './roads.js';
 import { CARS } from './cars.js';
+import { steerFor } from './carpaint.js';
 
 export const TRAFFIC = {
   // m/s, and a car each way every so many seconds
@@ -143,8 +144,9 @@ export class Traffic {
   // on its wheels: how high and how it leans there. false while the ground isn't in
   stand(s) {
     const G = this.o.ground, C = CARS[s.kind], h = C.L * 0.3, r = s.p.r[s.i], lift = ROAD.LIFT + (r.rank || 0), last = s.p.n - 1, up = (d, o) => { onPath(s.p, Math.max(0, Math.min(s.p.S[s.p.n - 1], s.s + d)), o); o.x -= o.dz * s.side; o.z += o.dx * s.side; const k = (s.s + d) / s.p.S[last] * last, on = [Math.floor(k) - 1, Math.floor(k), Math.ceil(k), Math.ceil(k) + 1].map((i) => s.p.r[Math.max(0, Math.min(last, i))]).find((q) => q.bridge && onDeck(q, o.x, o.z)); if (on) wood = true; return o.y = on ? this.deck(on, o.x, o.z) : G(o.x, o.z); };
-    let wood = false; const f = up(h, A), b = up(-h, B); if (f == null || b == null) return false; const l = Math.hypot(A.x - B.x, A.z - B.z) || 1; F.set((A.x - B.x) / l, (f - b) / l, (A.z - B.z) / l); s.yaw = Math.atan2(F.x, F.z); s.x = (A.x + B.x) / 2; s.z = (A.z + B.z) / 2;
+    let wood = false; const f = up(h, A), b = up(-h, B), to = steerFor(s.kind, Math.atan2(A.dx, A.dz) - Math.atan2(B.dx, B.dz), 2 * h); if (f == null || b == null) return false; const l = Math.hypot(A.x - B.x, A.z - B.z) || 1; F.set((A.x - B.x) / l, (f - b) / l, (A.z - B.z) / l); s.yaw = Math.atan2(F.x, F.z); s.x = (A.x + B.x) / 2; s.z = (A.z + B.z) / 2;
     let t = 0; if (!wood) { const p = G(s.x + F.z * 0.8, s.z - F.x * 0.8), q = G(s.x - F.z * 0.8, s.z + F.x * 0.8); if (p == null || q == null) return false; t = Math.max(-0.25, Math.min(0.25, (p - q) / 1.6)); } s.roll = s.roll == null ? t : s.roll + (t - s.roll) * 0.2; X.set(F.z, s.roll, -F.x); F.normalize(); U.crossVectors(F, X).normalize(); X.crossVectors(U, F);
+    const T = s.turn ||= [0, to, 0]; T[0] = (s.s / C.wheel) % (Math.PI * 2); T[1] += (to - T[1]) * 0.15; T[2] += ((s.braking || s.v < 0.3 ? 1 : 0) - T[2]) * 0.3;
     s.y = (f + b) / 2 + lift; s.m = (s.m || new THREE.Matrix4()).makeBasis(X, U, F).setPosition(s.x, s.y, s.z); return true;
   }
   // a road's bridge is straight between its ends (roadMesh)
