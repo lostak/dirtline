@@ -508,7 +508,7 @@ async function startRide(p) {
   world = new World(S.scene, frame, loader, { quality: Q, imagery: settings.imagery, season: settings.season, maxAniso: S.renderer.capabilities.getMaxAnisotropy(), baked });
   world.waited = true; world.dressBudget = 12;   // nothing to keep smooth behind the loading screen
   autoGuard.reset();
-  grass.setQuality(QN); grass.reset(); understory.setQuality(QN, !!Q.post); understory.reset(); scrub.setQuality(QN); scrub.reset(); desert.setQuality(QN); desert.reset(); groundShade.setQuality(QN); groundShade.reset(); wildlife.setQuality(QN); wildlife.reset(); crowd.setQuality(QN); crowd.reset(); walkers.setQuality(QN); walkers.reset(); locals.reset(); strew.setQuality(QN, !!Q.post); climbers.setQuality(QN, !!Q.post); hedges.setQuality(QN, !!Q.post); climbers.reset(); strew.reset(); world.buildings.dress.setQuality(QN); world.buildings.boards.setQuality(QN); world.eaves.setQuality(QN); world.pave.setQuality(QN); world.street.setQuality(QN); eye.reset(); tracks.reset(); recorder.reset(); company.reset();
+  grass.setQuality(QN); grass.reset(); understory.setQuality(QN, !!Q.post); understory.reset(); scrub.setQuality(QN); scrub.reset(); desert.setQuality(QN); desert.reset(); groundShade.setQuality(QN); groundShade.reset(); wildlife.setQuality(QN); wildlife.reset(); crowd.setQuality(QN); crowd.reset(); walkers.setQuality(QN); walkers.reset(); locals.reset(); strew.setQuality(QN, !!Q.post); climbers.setQuality(QN, !!Q.post); hedges.setQuality(QN, !!Q.post); climbers.reset(); strew.reset(); world.buildings.dress.setQuality(QN); world.buildings.boards.setQuality(QN); world.eaves.setQuality(QN); world.pave.setQuality(QN); world.banks.setQuality(QN); world.street.setQuality(QN); eye.reset(); tracks.reset(); recorder.reset(); company.reset();
   const token = {}; ride = { token, place: p, frame, routes: [], listed: [], run: null, lift: null, cam: 0, startAlt: 0, placeKey: `${p.lat.toFixed(3)},${p.lon.toFixed(3)}` };
   world.update(0, 0);   // the start's ground is asked for now
   world.onWater = () => { grass.reset(); understory.reset(); scrub.reset(); desert.reset(); strew.reset(); };          // tufts planted before the lakes were known come out of them
@@ -1847,7 +1847,7 @@ function grimy(dt) {
   if (bike.crashed && !ride.fellDirty) fallDirty(grime.value, WET[0], WET[3]); ride.fellDirty = !!bike.crashed;
   if ((grimeT += dt) < 0.2) return; grimeT = 0; if (ride.dirtM > 0) getDirty(grime.value, ride.dirtM, footing(bike.p.x, bike.p.z, bike), WET[0], WET[3]); ride.dirtM = 0;
 }
-function footing(x, z, o) { const s = world.surface(x, z); s.paved ||= world.onWood(x, z); return { speed: o.speed, grounded: o.grounded, crashed: !!o.crashed, skid: o.skid || 0, onTrail: !!s.onTrail, paved: !!s.paved, loam: s.paved ? 0 : world.loamAt(x, z), pool: s.deep > 0 ? Math.min(1, s.deep / 0.3) : s.paved || !s.onTrail ? 0 : world.poolAt(x, z) }; }
+function footing(x, z, o) { const s = world.surface(x, z); s.paved ||= world.onWood(x, z); return { speed: o.speed, grounded: o.grounded, crashed: !!o.crashed, skid: o.skid || 0, onTrail: !!s.onTrail, paved: !!s.paved, loam: s.paved ? 0 : world.loamAt(x, z), bank: s.bank || 0, pool: s.deep > 0 ? Math.min(1, s.deep / 0.3) : s.paved || !s.onTrail ? 0 : world.poolAt(x, z) }; }
 // a rider's rear tyre at work: who is a friend's id, or undefined for you
 function print(who, x, z, yaw, skid) {
   const s = world.surface(x, z); if (!prints(s, skid, WET[3]) || world.onWood(x, z)) { tracks.lift(who); return; }

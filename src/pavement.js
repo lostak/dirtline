@@ -5,6 +5,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { wettenAs } from './rain.js';
 import { ROAD, roadEdges, tarTexture } from './roads.js';
+import { SNOW_PAVE } from './winter.js';
 import { lot } from './house-style.js';
 
 export const PAVE = {
@@ -107,9 +108,9 @@ export function paveMaterial() {
         if (vPv.z < 2.5) c = mix(c, vec3(0.13, 0.12, 0.08), smoothstep(vPv.z - 0.25, vPv.z + 0.05, vPv.y + wear * 0.3 + chip * 0.2) * 0.75);   // moss and earth at the back
         c = mix(c, vec3(0.3, 0.29, 0.27) * (1.0 + chip * 0.6), step(vPv.z + 0.004, vPv.y));   // its sides
         diffuseColor.rgb = c;
-      }`);
+      }`).replace('#include <alphamap_fragment>', `#include <alphamap_fragment>${SNOW_PAVE}`);
   };
-  m.customProgramCacheKey = () => 'dl-pave-4'; return wettenAs(m, 'asphalt', 0.4);
+  m.customProgramCacheKey = () => 'dl-pave-5'; return wettenAs(m, 'asphalt', 0);
 }
 export class Pavements {
   // o: { roads: Roads, ground(x, z) -> m or null, yard(x, z), free(x, z, road), house(x, z) }

@@ -141,6 +141,13 @@ test('dirt jumps: dug from the trail\'s own soil, every vertex knows its height,
   const { wornAt } = await import('../src/world.js'); let cross = 0, last = null; for (let y = 0; y < 60; y += 0.1) { const w = wornAt(y), n = wornAt(y + 0.1); assert.ok(w.every((v, i) => Math.abs(v) < JUMP.LINE[0] && Math.abs(n[i] - v) < 0.012), `${w} at ${y}`); const side = w.map((v, i) => v > w[(i + 1) % 3]).join(); if (last && side !== last) cross++; last = side; } assert.ok(cross >= 6, `${cross} crossings`);
   const run = [...sh.fragmentShader.matchAll(/float w\d = vRide\.x - \(([-\d.]+)\) - ([\d.]+) \* sin\(vRide\.y \* ([\d.]+) \+ ([\d.]+)\);/g)].map((m) => m.slice(1).map(Number)); assert.deepEqual(run, JUMP.WORN);
   assert.ok(JUMP.FOOT[1] <= 0.25, 'only the last hand of height: the lip and landing are never cut');
+  // a berm runs out so flat that a hand of height is a metre of ground: its rim is ragged over far less
+  const { BANKED } = await import('../src/trails.js');
+  assert.ok(sh.fragmentShader.includes(`* (vLip > ${BANKED.toFixed(1)} ? ${JUMP.TOE.toFixed(2)} : 1.0)) discard;`)); assert.ok(JUMP.TOE * JUMP.FOOT[1] < 0.08 && JUMP.TOE > 0);
+  // the raked face keeps the grain of the earth it is made of, and none of its stones: a stone's spot (alpha 1) adds nothing
+  const crumbs = new Function('raked', 'line', 'g1', 'a1', 'g2', 'a2', `const mix = (a, b, t) => a + (b - a) * t, e1 = { g: g1, a: a1 }, e2 = { g: g2, a: a2 }; const ${/float (bare1 = [^;]*crumbs = [^;]*);/.exec(sh.fragmentShader)[1]}; return crumbs;`);
+  assert.equal(crumbs(1, 0, 0.9, 1, 0.1, 1), 0, 'stones'); assert.equal(crumbs(0, 0, 0.9, 0, 0.9, 0), 0, 'the unraked rim has its own'); assert.equal(crumbs(1, 0, 0.5, 0, 0.5, 0), 0, 'as bright on the whole as before');
+  assert.ok(Math.abs(crumbs(1, 0, 0.6, 0, 0.6, 0) - 0.2 * JUMP.CRUMBS[0]) < 1e-9); assert.ok(crumbs(1, 1, 0.6, 0, 0.6, 0) > 0 && crumbs(1, 1, 0.6, 0, 0.6, 0) < crumbs(1, 0, 0.6, 0, 0.6, 0), 'packed smoother on the line');
   // seen at a glancing angle the grain keeps its shape: none added looking straight down, more the flatter the look, never past MOST
   const { keenAt, GLANCE } = await import('../src/groundcover.js'); assert.equal(Math.abs(keenAt(1, 1)), 0); let was = 0; for (let k = 1; k < 40; k += 0.5) { const v = keenAt(k, 1); assert.ok(v <= was && v >= -GLANCE.MOST); was = v; } assert.equal(was, -GLANCE.MOST); assert.ok(GLANCE.MOST <= 1, 'more than one copy sharper would glitter');
   assert.equal(sh.fragmentShader.split(', keen)').length - 1, 3, 'every look at the grain'); assert.ok(sh.fragmentShader.includes(`-min(${GLANCE.MOST.toFixed(2)}, ${GLANCE.SHARE.toFixed(2)} * abs(log2(`));

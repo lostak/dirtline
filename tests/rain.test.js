@@ -177,7 +177,7 @@ test('everything outdoors gets wet: rocks, logs, jumps, bridges, roads and roofs
   assert.ok(dark > f.indexOf('diffuseColor.rgb = mix(c,') && dark < f.indexOf('#include <alphamap_fragment>'));
   assert.ok(f.indexOf('wetFlatG') < f.indexOf('#include <opaque_fragment>') && f.includes(`${WET_LOOK.asphalt[1].toFixed(2)} * wetFres(`));
   assert.equal(sh.uniforms.wetP.value, WET);
-  assert.equal(road.customProgramCacheKey(), `dl-road-8|wet${WET_LOOK.asphalt[0]}/${WET_LOOK.asphalt[1]}/${SNOW.COVER.asphalt}`, 'its own program, not shared with dry roads');
+  assert.equal(road.customProgramCacheKey(), `dl-road-9|wet${WET_LOOK.asphalt[0]}/${WET_LOOK.asphalt[1]}/0`, 'its own program, not shared with dry roads');
   const fac = facadeMaterial(), fs = lambert(); fac.onBeforeCompile(fs);
   assert.ok(fs.fragmentShader.includes('uniform float uLit;') && fs.fragmentShader.includes('wetP.x'), 'facade code kept, wet added');
   // plain materials: two different looks never share a program
