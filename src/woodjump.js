@@ -33,6 +33,19 @@ export function onPlanks(f, x, z, base) {
 // how far the dirt is drawn below its own height at (a along, l across in half widths) under the planks
 export const sunkAt = (span, a, l, hgt) => (span && Math.abs(l) < 1.001 && a > span[0] - 0.01 && a < span[1] + 0.01 ? Math.min(LADDER.SUNK, Math.max(0, hgt - 0.05)) : 0);
 
+// A gap jump (src/trails.js GAP) is told from a tabletop by its stakes: one by either corner of both lips, its top dipped in orange paint.
+// OUT: m beside what is ridden, HIGH: m over the lip, PAINT: m of it painted, R: m thick, LEAN: m off plumb
+export const STAKE = { OUT: 0.22, HIGH: 0.75, PAINT: 0.3, R: 0.028, LEAN: 0.07, COLOR: '#e8590c' };
+const ORANGE = new THREE.Color(STAKE.COLOR), RAW = new THREE.Color('#b39a76');
+export const stakesOf = (f) => (f.gap ? [-1, 1].flatMap((e) => [-1, 1].map((s) => [e * (f.len / 2 - f.ramp), s * (f.halfW + STAKE.OUT)])) : []);
+export function gapStakes(g, f, base, rise) {
+  stakesOf(f).forEach(([a, b], i) => {
+    const x = f.x + f.dx * a - f.dz * b, z = f.z + f.dz * a + f.dx * b, y = base(x, z) + rise(x, z), top = STAKE.HIGH * (0.9 + 0.2 * rnd(i + f.x)), at = (h) => [x + STAKE.LEAN * h * (rnd(i + f.z) - 0.5) * 2, y + h, z + STAKE.LEAN * h * (rnd(i * 3 + f.x) - 0.5) * 2];
+    pole(g, RAW, at(-0.35), at(top - STAKE.PAINT), STAKE.R, 1, false); pole(g, ORANGE, at(top - STAKE.PAINT), at(top), STAKE.R * 1.08, 1);
+  });
+  return g;
+}
+
 const PLANK = new THREE.Color('#a98c69'), LOG = new THREE.Color('#7d6049'), POST = new THREE.Color('#5d4632');
 const rnd = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
 // Its timber, added to g (bridges.js parts). cols: the m along it that its own mesh has columns at (src/lod.js featureGrid),

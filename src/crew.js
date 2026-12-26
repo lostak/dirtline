@@ -11,6 +11,7 @@ import { cleanBike } from './bikes.js';
 import { cleanEnduro } from './enduro.js';
 import { LIE } from './runs.js';
 import { SPOT, cleanSpot, spotWords } from './spot.js';
+import { FAR, cleanFar } from './farflag.js';
 import { TRICKS, TrickSession, packTrick, unpackTrick, worthTelling, trickWords } from './tricks.js';
 
 export const SEND_HZ = 6;            // while moving with someone close enough to draw you (free realtime quota: keep it lean)
@@ -516,6 +517,9 @@ export class Crew {
     } else if (m.type === 'spot') {         // somebody points a spot out (src/spot.js)
       const s = cleanSpot(m), me = this.lastState; if (!s || !p || (me && geoDist(me.lat, me.lon, s.lat, s.lon) > (this.crew ? SPOT.MAX : SPOT.PUBLIC_M))) return;
       this.onChange('spot', { id: from, name, ...s });
+    } else if (m.type === 'far') {          // how far they flew off a jump (src/farflag.js)
+      const c = cleanFar(m), now = this.clock(); if (!c || !p || now - (p.farAt ?? -1e9) < FAR.EVERY || !this.together(p)) return;
+      p.farAt = now; this.onChange('far', { id: from, name, jersey: p.jersey, ...c });
     } else if (m.type === 'bike' || m.type === 'jam' || m.type === 'fox') {
       this.hearBike(m, from, p);
     } else if (m.type === 'vc') {            // voice (src/net/voice.js): private crews only
@@ -591,6 +595,12 @@ export class Crew {
     const c = cleanSpot(s), now = this.clock(); if (!c || (this.lastSpot != null && now - this.lastSpot < SPOT.EVERY)) return false;
     this.lastSpot = now; this.addFeed({ name: this.me.name, text: spotWords('', c.k).trim(), kind: 'spot', self: true });
     this.send({ type: 'spot', lat: +c.lat.toFixed(6), lon: +c.lon.toFixed(6), k: c.k }); return true;
+  }
+  // Your furthest off a jump, for those here who have not heard it yet: true when it went. key: which jump
+  far(key, c) {
+    const now = this.clock(), who = [...this.peers.values()].filter((p) => this.together(p)).map((p) => p.id); if (!who.length || now - (this.lastFar ?? -1e9) < FAR.EVERY * 1.4) return false;
+    const told = (this.farTold ||= new Map()).get(key); if (told && told.d === c.d && who.every((id) => told.who.has(id))) return false;
+    this.lastFar = now; this.farTold.set(key, { d: c.d, who: new Set(who) }); this.send({ type: 'far', lat: +c.lat.toFixed(6), lon: +c.lon.toFixed(6), s: c.s, d: Math.round(c.d * 10) }); return true;
   }
   // riding with this one: the same private crew, or near enough to be seen
   together(p) { if (this.crew) return true; const s = this.lastState, l = p.interp && p.interp.latest; return !s || !l || geoDist(s.lat, s.lon, l.lat, l.lon) <= DRAW_M; }

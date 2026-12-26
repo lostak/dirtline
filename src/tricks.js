@@ -3,7 +3,7 @@
 import { LINE } from './manual.js';
 export const TRICKS = {
   AIR: 1,                                                          // s: a jump this long is worth telling without a trick in it
-  POINTS: { flip: 400, spin: 250, whip: 150, scrub: 120, tail: 350, bars: 200, sup: 250, noh: 180, air: 100 },   // air: a second
+  POINTS: { flip: 400, spin: 250, whip: 150, scrub: 120, tail: 350, bars: 200, sup: 250, noh: 180, gap: 150, air: 100 },   // air: a second
   MANUAL: 1.5, LINE: 0.25,                                         // s: a manual worth telling (its points: air's, a second); each thing before it in one line (src/manual.js) makes it worth this much more
   COMBO: 0.25,                                                     // each further kind of trick in one jump makes all of it worth this much more
   QUALITY: ['sketchy', 'clean', 'perfect'], WORTH: [0.5, 1, 1.5],
@@ -21,6 +21,7 @@ export function describeLanding(ev) {
   if (ev.noh) parts.push('No-hander');
   if (ev.whip) parts.push('Whip');
   if (ev.scrub) parts.push('Scrub');
+  if (ev.gap) parts.push('Gap');   // (cleared: src/trails.js. Your own game counts it; over the wire goes the jump without it, its points in your total)
   return parts;
 }
 const secs = (ev) => ev.time ?? ev.airtime ?? 0;
@@ -30,7 +31,7 @@ export const worthTelling = (ev) => (ev.type === 'manual' || ev.manual ? secs(ev
 export const lineWorth = (link) => 1 + TRICKS.LINE * Math.max(0, Math.min(LINE.MOST, link || 0));
 export function trickPoints(ev) {
   const P = TRICKS.POINTS, n = describeLanding(ev).length; if (ev.type === 'manual' || ev.manual) return Math.round(secs(ev) * P.air * lineWorth(ev.link) / 10) * 10;
-  const raw = (ev.flips || 0) * P.flip + (ev.spins || 0) * P.spin + (ev.whip ? P.whip : 0) + (ev.scrub ? P.scrub : 0) + (ev.tails || 0) * P.tail + (ev.bars || 0) * P.bars + (ev.sup ? P.sup : 0) + (ev.noh ? P.noh : 0) + (ev.airtime || 0) * P.air;
+  const raw = (ev.flips || 0) * P.flip + (ev.spins || 0) * P.spin + (ev.whip ? P.whip : 0) + (ev.scrub ? P.scrub : 0) + (ev.tails || 0) * P.tail + (ev.bars || 0) * P.bars + (ev.sup ? P.sup : 0) + (ev.noh ? P.noh : 0) + (ev.gap ? P.gap : 0) + (ev.airtime || 0) * P.air;
   return Math.round(raw * (1 + TRICKS.COMBO * Math.max(0, n - 1)) * (TRICKS.WORTH[TRICKS.QUALITY.indexOf(ev.quality)] ?? 1) * lineWorth(ev.link) / 10) * 10;
 }
 // [full spins, flips (front +, back -), whip 1 | scrub 2 | manual 4 | barspins 8, 16 | tailwhips 32, 64 | superman 128 | no-hander 256, tenths of a second in the air (or on one wheel), how it was landed]
@@ -53,6 +54,7 @@ export const BOOK = [
   { name: 'Superman', stat: 'supermans', points: TRICKS.POINTS.sup, key: 'Push <kbd>W</kbd> and hold <kbd>J</kbd>. Feet back before you land.', touch: 'Pad up and hold <b>TRICK</b>. Feet back before you land.' },
   { name: 'Backflip and frontflip', stat: 'flips', points: TRICKS.POINTS.flip, key: 'Hold <kbd>S</kbd> or <kbd>W</kbd> in the air until you are round.', touch: 'Hold the pad down or up in the air until you are round.' },
   { name: '360', stat: 'spins', points: TRICKS.POINTS.spin, key: 'Hold <kbd>A</kbd> or <kbd>D</kbd> in the air until you are round.', touch: 'Hold the pad to one side in the air until you are round.' },
+  { name: 'Gap jump', stat: 'gaps', points: TRICKS.POINTS.gap, key: 'Come in fast, fly over the pit and land past the second lip. Too slow? Just roll through it.', touch: 'Come in fast, fly over the pit and land past the second lip. Too slow? Just roll through it.' },
   { name: 'Manual', stat: 'bigManual', secs: true, points: TRICKS.POINTS.air, key: 'On the ground: hold <kbd>J</kbd> and pull <kbd>S</kbd>, then balance.', touch: 'On the ground: hold <b>PUMP</b> and pull the pad down, then balance.' },
 ];
 // The session: id -> { name, total, best: { words, points } }. add() returns the row, and whether it just took the lead from someone

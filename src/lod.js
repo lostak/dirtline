@@ -130,8 +130,8 @@ export function featureGrid(f, far, profile, height) {
   rows = [...span(-B, -f.halfW, sh), ...(far ? [-f.halfW] : span(-f.halfW, f.halfW, 2)), ...span(f.halfW, B, sh), B];
   if (far) rows.splice(sh + 1, 0, 0);
   // columns every ≤ 0.4 m and on every break in the profile (a tabletop's lip and deck ends), then thinned
-  const brk = [-A, -half, ...(f.kind === 'table' ? [-half + f.ramp, half - f.ramp] : []), half, A], pa = [];
-  for (let k = 0; k < brk.length - 1; k++) { const n = Math.max(1, Math.ceil((brk[k + 1] - brk[k]) / 0.4 - 1e-9)); pa.push(...span(brk[k], brk[k + 1], n)); }
+  const deck = half - f.ramp, brk = [-A, -half, ...(f.gap ? [-deck, 0.3 - deck, 0, deck - 0.3, deck] : f.kind === 'table' ? [-deck, deck] : []), half, A], pa = [];   // (0.3: GAP.LIP)
+  for (let k = 0; k < brk.length - 1; k++) { const n = Math.max(1, Math.ceil((brk[k + 1] - brk[k]) / (f.gap && Math.abs(brk[k] + brk[k + 1]) < deck * 2 ? 0.2 : 0.4) - 1e-9)); pa.push(...span(brk[k], brk[k + 1], n)); }
   pa.push(A);
   const at = (i) => pa[i];
   const cols = thinProfile(pa.length, at, (i) => profile(f, at(i)) || 0, far ? { tol: 0.08, maxStep: 3 } : { tol: 0.015, maxStep: 1.2 });

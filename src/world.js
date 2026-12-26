@@ -69,7 +69,7 @@ import { planDetail, DetailIndex, rootsToStones, rootCover } from './detail.js';
 import { TrailDetailView, rockGeometry, STONE_MAP } from './rocks.js';
 import { Signs } from './signs.js';
 import { WAY_LAY, WAY_TOP, WAY_JUMP, WAY_OPEN, WAY_DUST, woodsRound, stony } from './treadface.js';
-import { LADDER, woodJump, planked, dropOf, sunkAt, onPlanks } from './woodjump.js';
+import { LADDER, woodJump, gapStakes, planked, dropOf, sunkAt, onPlanks } from './woodjump.js';
 import { logGeometry } from './deadwood.js';
 import { Still } from './still.js';
 import { TrailIndex, FeatureIndex, TreadIndex, TREAD, planFeatures, featureHeight, featureProfile, belowLip, BANKED, DIFF, UNRATED, pointAt, blocking } from './trails.js';
@@ -1844,7 +1844,9 @@ export class World {
         const gr = featureGrid(f, far, featureProfile, featureHeight), span = f.wood ? planked(f, dropOf(f, base)) : null;
         const [foot, top] = dirtWide(f, this.trails.find((t) => t.id === f.trail));
         const i0 = fi.length, v0 = fp.length / 3, w0 = timber ? timber.pos.length / 3 : 0;
-        if (span) { woodJump(timber ||= parts(), f, gr.as.slice(0, gr.na), base, (x, z) => featureHeight(f, x, z, base, epoch), far); const w1 = timber.pos.length / 3; if (w1 > w0) beams.push({ start: w0, count: w1 - w0, ...ballOf(timber.pos, w0, w1) }); }
+        if (span) { woodJump(timber ||= parts(), f, gr.as.slice(0, gr.na), base, (x, z) => featureHeight(f, x, z, base, epoch), far); }
+        if (f.gap && !far) gapStakes(timber ||= parts(), f, base, (x, z) => featureHeight(f, x, z, base, epoch));
+        if (timber) { const w1 = timber.pos.length / 3; if (w1 > w0) beams.push({ start: w0, count: w1 - w0, ...ballOf(timber.pos, w0, w1) }); }
         const hid = span && ((k) => Math.abs(gr.ls[k]) < 1.001 && gr.as[k] >= span[0] && gr.as[k] <= span[1]);
         featureCells(gr, v0, fi, hid); turf.push([f, gr.hs.length]);
         for (let k = 0; k < gr.hs.length; k++) {
