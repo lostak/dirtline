@@ -8,7 +8,8 @@ import { installTerrainShade } from './terrainshade.js';
 installTerrainShade();   // after the cloud shadows: it hooks in beside them
 import { installTreeShade } from './treeshade.js';
 import { installHouseShade } from './houseshade.js';
-installTreeShade(); installHouseShade();      // after the terrain shadows: trees' shadows and the canopy's shade over the forest floor
+import { installLightField } from './lightfield.js';
+installTreeShade(); installHouseShade(); installLightField();      // after the terrain shadows: trees' shadows and the canopy's shade over the forest floor
 import { installLamp, LAMP_P, MOON_GLSL } from './night.js';
 import { starsFor, showStars, turnStars, MILKY_U, MILKY_GLSL } from './stars.js';
 installLamp();           // the helmet lamp at night, on every lit material

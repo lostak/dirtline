@@ -1865,6 +1865,7 @@ export class World {
   poolAt(x, z) {
     const deep = this.deepAt(x, z); if (deep > 0) return Math.min(1, deep / 0.3);
     if (!(WET[0] > 0.5)) return 0;
+    if (this.roads && this.roads.at(x, z)) { const h = (a, b) => this.height(x + a, z + b); return this.roads.pool(x, z, 1 / Math.hypot(1, (h(1, 0) - h(-1, 0)) / 2, (h(0, 1) - h(0, -1)) / 2)); }
     const n = this.index.nearest(x, z, 3, (t) => t.kind !== 'run' && t.samples), S = n && n.trail.samples; if (!S || S.length < 2 || this.features.height(x, z) > JUMP.RIB[0]) return 0;
     const hw = Math.max(n.trail.width / 2, 0.3); if (n.dist > hw * 0.9) return 0;
     let at = 1, u = 0, d = Infinity;

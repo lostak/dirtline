@@ -7,7 +7,7 @@
 // The geometry helpers are pure (tested); Roads wires them to three.js.
 import { SLENDER, slender } from './slender.js';
 import * as THREE from '../vendor/three.module.min.js';
-import { wettenAs } from './rain.js';
+import { wettenAs, PUDDLE_PARS, ROAD_POOL_GLSL, POOL_NORMAL, POOL_MIRROR, ROAD_POOL, roadPool } from './rain.js';
 import { pxToLat, pxToLon } from './geo.js';
 import { clipLine } from './water.js';
 import { SOIL_U } from './soil.js';
@@ -226,6 +226,13 @@ export class RoadIndex {
       if (out.has(s.r)) continue; const dx = s.bx - s.ax, dz = s.bz - s.az, t = Math.max(0, Math.min(1, ((x - s.ax) * dx + (z - s.az) * dz) / (dx * dx + dz * dz || 1))), ex = x - s.ax - dx * t, ez = z - s.az - dz * t, h = s.r.w / 2 + margin; if (ex * ex + ez * ez <= h * h) out.add(s.r);
     } return [...out];
   }
+  // where on a road (x, z) is: { r, s: m along it, lat: m to the left of its middle }, the widest (it lies on top) if there are more; or null
+  place(x, z) {
+    let best = null; for (const s of this.map.get(ck(Math.floor(x / this.cell), Math.floor(z / this.cell))) || []) {
+      if (best && s.r.w < best.r.w) continue; const dx = s.bx - s.ax, dz = s.bz - s.az, L2 = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((x - s.ax) * dx + (z - s.az) * dz) / L2)), ex = x - s.ax - dx * t, ez = z - s.az - dz * t, d = Math.hypot(ex, ez);
+      if (d <= s.r.w / 2 && !(best && s.r.w === best.r.w && d >= best.d)) best = { r: s.r, s: s.s + s.l * t, lat: (ez * dx - ex * dz) >= 0 ? d : -d, d };
+    } return best;
+  }
   // (skip: a road's own id, to ask about the others)
   // lane: only where one drives (not a car park's bays, not a lift's yard). s: how far along itself the road that asks is there; then it
   // meets itself too, where it comes back round: a road goes into a roundabout and out again as one line on the map
@@ -273,7 +280,7 @@ export function roadMaterial() {
       .replace('#include <common>', '#include <common>\nattribute vec4 rd;\nattribute vec4 look;\nvarying vec4 vRd;\nvarying vec4 vLook;\nvarying vec2 vTar;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRd = rd; vLook = look; vTar = vec2(rd.y, dot(side.xyz, side.xyz) > 0.0 ? rd.x : side.w);');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec4 vRd; varying vec4 vLook; varying vec2 vTar; uniform sampler2D tarMap; uniform float yellowK; uniform vec3 soilK;')
+      .replace('#include <common>', '#include <common>\nvarying vec4 vRd; varying vec4 vLook; varying vec2 vTar; uniform sampler2D tarMap; uniform float yellowK; uniform vec3 soilK;\nfloat tPud = 0.0;' + PUDDLE_PARS)
       .replace('#include <color_fragment>', `#include <color_fragment>
       {
         float lat = vRd.x, s = vRd.y, hw = vRd.z, fl = floor(vRd.w + 0.5), fw = max(fwidth(lat), 1e-3);   // (flags arrive interpolated: round them)
@@ -320,7 +327,7 @@ export function roadMaterial() {
         float verge = smoothstep(-0.05 - fw, 0.05 + fw, past) * (1.0 - open);
         diffuseColor.rgb = mix(c, mix(stone, soil * (1.0 + chip), smoothstep(0.55, 0.9, vLook.y)), verge);
         diffuseColor.a *= 1.0 - smoothstep(0.08, 0.42, past + chip * 0.5);
-        diffuseColor.a *= 1.0 - thin * smoothstep(0.55, 1.2, abs(lat) / (hw + ${ROAD.VERGE.toFixed(2)}));   // a soft edge, or a thin line is a staircase${SNOW_ROAD(ROAD.AISLE)}
+        diffuseColor.a *= 1.0 - thin * smoothstep(0.55, 1.2, abs(lat) / (hw + ${ROAD.VERGE.toFixed(2)}));   // a soft edge, or a thin line is a staircase${ROAD_POOL_GLSL}${SNOW_ROAD(ROAD.AISLE)}
       }`)
       // the plough keeps to the tarmac: on gravel the snow lies, packed hard, with bare patches where wheels go
       .replace('#include <alphamap_fragment>', `#include <alphamap_fragment>
@@ -328,9 +335,10 @@ export function roadMaterial() {
         float lie = texture2D(tarMap, vTar * 0.043).b, grit = texture2D(tarMap, vTar * 0.4).r, wheels = 1.0 - smoothstep(0.3, 0.8, abs(abs(vRd.x) - 0.8));
         diffuseColor.rgb = mix(diffuseColor.rgb, ${SNOW_WHITE} * ${SNOW.PACKED.toFixed(3)} * (0.8 + 0.3 * grit), wetP.w * smoothstep(0.24, 0.5, lie + (grit - 0.5) * 0.3 - 0.16 * wheels) * 0.94);
       }`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>' + POOL_NORMAL('vTar')).replace('#include <opaque_fragment>', POOL_MIRROR('0.45') + '\n  #include <opaque_fragment>');
     slender(sh, SLENDER.ROAD);
   };
-  m.customProgramCacheKey = () => 'dl-road-9';
+  m.customProgramCacheKey = () => 'dl-road-10';
   return wettenAs(m, 'asphalt', 0);   // rain: wet asphalt darkens and mirrors the sky
 }
 
@@ -365,6 +373,12 @@ export class Roads {
   // on a road of the map's own (the yards come and go with what has been laid out)
   mapped(x, z, margin = 0) { const r = this.index && this.index.at(x, z, margin); return r && !r.yard ? r : null; }
   at(x, z) { return this.index ? this.index.at(x, z) : null; }
+  // water standing on the tarmac at (x, z), 0 .. 1, where the shader draws it (its wear read out of the painted tarmac). ny: how level it lies
+  pool(x, z, ny = 1) {
+    const p = this.index && this.index.place(x, z); if (!p || !p.r.paved || p.r.bridge) return 0; const T = tarTexture().image, N = T.width, k = 1 / (TAR.M * TAR.FAR), age = Math.round((p.r.age || 0) * 255) / 255;
+    const u = p.s * k, v = (p.lat + age * 97) * k, i = Math.floor((u - Math.floor(u)) * N) % N, j = Math.floor((v - Math.floor(v)) * N) % N;
+    return Math.min(1, Math.max(0, (roadPool(T.data[(j * N + i) * 4 + 2] / 255 - 0.5, 0, Math.abs(p.lat), p.r.w / 2, ny) - ROAD_POOL.SHORE) / 0.12));
+  }
   // the trails changed: their dirt lies elsewhere now
   redo() { for (const c of this.chunks.values()) if ((c.work = null, !c.queued)) { c.queued = true; this.queue.push(c); } }
   touch() { for (const c of this.chunks.values()) if (c.pending > 0 && !c.queued) { c.queued = true; this.queue.push(c); } }

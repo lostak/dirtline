@@ -61,9 +61,9 @@ export const LAMP = {
   AHEAD: 18,                     // m: where it's aimed (a spot on the ground ahead)
   WIDE: Math.tan(21 * rad), TALL: Math.tan(7 * rad),    // the beam's spread (gaussian, 1/e) across, and above the aim
   LOW: Math.tan(3.9 * rad),      // below the aim: the even-ground fade's width
-  POWER: 3100,                   // strength (sun units x m^2) at the preset's lamp 1
+  POWER: 5000,                   // strength (sun units x m^2) at the preset's lamp 1
   NEAR: 60,                      // m^2 added to the squared distance (a trunk or lip 5 m off is not blown out)
-  EYE: 4,                        // the eye closes to what the beam hits square on (a jump's face, a trunk: ten times the light on the ground), or it is all white
+  EYE: 1.2,                      // the eye closes to what the beam hits square on (a jump's face, a trunk: ten times the light on the ground), or it is all white
   RANGE: 90,                     // m: nothing past this
   SPILL: { K: 0.00011, R: 8 },   // what leaks round the beam and comes back off the ground: a soft pool about R m round the bike
   EASE: 9,                       // 1/s: the beam's aim follows the rider's head on a spring (no jitter, no snaps)

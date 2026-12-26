@@ -15,8 +15,10 @@ export const TRIM = {
 };
 // under which windows a box can hang: [half its width, where its top is, m over the storey's floor]
 const SILL = { [BAY.SHUTTERS]: [0.52, 0.86], [BAY.CASEMENT]: [0.8, 0.75], [BAY.PAIR]: [0.98, 0.67], [BAY.SASH]: [0.6, 0.59], [BAY.PICTURE]: [1.12, 0.66], [BAY.SMALL]: [0.38, 1.19] };
-// a number of its own for every window of every house, 0..1: what hangs in it and when its light is on (as the shader in src/buildings.js has it)
-export function oddOne(seed, i, j) { const m = (v) => ((v % 251) + 251) % 251, a = m(seed + i * 37 + j * 101), b = m(a * a + i * 11 + j * 5 + 527); return (m(b * b + a * 29) + 0.5) / 251; }
+// two numbers of its own for every window of every house, 0..1: when its light is on, and what hangs in it (as the shader in src/buildings.js has them)
+export function windowNumber(seed, i, j) { const m = (v) => ((v % 251) + 251) % 251, a = m(seed + i * 37 + j * 101), b = m(a * a + i * 11 + j * 5 + 527); return [(b + 0.5) / 251, (m(b * b + a * 29) + 0.5) / 251]; }
+export const oddOne = (seed, i, j) => windowNumber(seed, i, j)[1];
+export const LIT = 0.55;   // the share of windows with a light on at dusk: those whose first number is less
 // every window a box can hang under: { x, z, y: the box's top, ux, uz: along the wall, nx, nz: out of it, half }
 export function sillsOf(b) {
   const S = b.style, r = b.ring, out = []; if (!r || !S || S.hut || b.church) return out; const n = r.length, G = b.low, taken = new Set((b.trades || []).map((t) => t.i));

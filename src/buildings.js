@@ -21,6 +21,8 @@ import { offsetRing } from './outline.js';
 export { offsetRing };
 import { Boards, firstDeck, lookOf } from './shopfront.js';
 import { PLAN, PLANS, planFor } from './facade-plan.js';
+import { LIT } from './house-trim.js';
+export { LIT };
 import { streetOf, faces as towards } from './doorway.js';
 import { roofsOf, roofOver, tell, TOLD, eaveLights, EAVE_VERTEX, EAVE_FRAGMENT } from './eaveshade.js';
 import { REVEAL, OPENING_U, REVEAL_PARS, REVEAL_GLSL, revealNormal, revealLights } from './reveal.js';
@@ -313,7 +315,6 @@ export function growFacades(loader, up = (fn) => fn()) {
 
 // Lambert wearing that paint: a wall looks up its coat, and the window or door of the bay it is in; which one, the wall says (sty, win).
 // Glass mirrors the sky. One-sided: every piece is wound to look outwards (tested), and a house's far walls cost nothing.
-export const LIT = 0.55;   // the share of windows with a light on at dusk
 // Behind the glass, up to FAR metres away (fading out from FADE on), a room about DEEP metres deep; a pane hangs up to TILT / 2 off true, and
 // flashes (FLASH times the sun's light) where it mirrors the sun this nearly (SUN, as cosines).
 export const ROOM = { DEEP: 2.8, FADE: 26, FAR: 40, TILT: 0.05, FLASH: 2.2, SUN: [0.9965, 0.9995], ACROSS: 22 };
@@ -358,7 +359,7 @@ export function facadeMaterial() {
           role = floor(texelFetch(bayMap, ivec3(int(x), int(plan * ${PLAN.H}.0 + y + 0.01), ${BAY.COUNT}), 0).r * 255.0 + 0.5);
           if (role == ${PLAN.STAIR}.0 && !(cell.y < 0.5 && own > 0.5) && vCol.a > 1.5) { q.y -= ${PLAN.HALF}; cell.y = floor(q.y); if (cell.y > vCol.a - 1.5) role = ${PLAN.BLANK}.0; }   // (on the landing: src/facade-plan.js landing)
         }
-        // a window, told apart from the same one on another house, the same on every phone: whole numbers all the way (as src/house-trim.js oddOne has it)
+        // a window, told apart from the same one on another house, the same on every phone: whole numbers all the way (as src/house-trim.js windowNumber has it)
         #define M251(v) floor(mod((v) + 0.5, 251.0))
         float h1 = M251(vWin.z + cell.x * 37.0 + cell.y * 101.0 + 2510.0), h2 = M251(h1 * h1 + cell.x * 11.0 + cell.y * 5.0 + 527.0), rnd = (h2 + 0.5) / 251.0, odd = (M251(h2 * h2 + h1 * 29.0) + 0.5) / 251.0;
         float down = 1.0 - step(0.5, cell.y), door = down * (1.0 - step(0.5, abs(cell.x - vWin.x))), kind = role == ${PLAN.STAIR}.0 ? ${BAY.SMALL}.0 : role == ${PLAN.FRENCH}.0 ? ${BAY.FRENCH}.0 : down > 0.5 ? vSty.w : role == ${PLAN.OTHER}.0 ? vSty.z : vSty.y; kind = mix(kind, mod(vWin.y, 16.0), door);

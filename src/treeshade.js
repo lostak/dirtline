@@ -252,15 +252,16 @@ vec2 treeShade(vec3 wp) {
   return vec2(1.0 - so * (1.0 - ${TSH.FLECK.toFixed(2)} * fl) * k, 1.0 - ${TSH.SKY.toFixed(2)} * sk * k);
 }
 `;
-const layered = (px, n, type) => { const t = new THREE.DataArrayTexture(px, n, n, 2); t.format = THREE.RGFormat; t.type = type; return t; };
+// (three layers: the trees', the houses' (src/houseshade.js) and the evening's light (src/lightfield.js))
+const layered = (px, n, type) => { const t = new THREE.DataArrayTexture(px, n, n, 3); t.format = THREE.RGFormat; t.type = type; return t; };
 function occTex(n) {
-  const t = layered(new Uint8Array(n * n * 4), n, THREE.UnsignedByteType);
+  const t = layered(new Uint8Array(n * n * 6), n, THREE.UnsignedByteType);
   t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearFilter; t.generateMipmaps = false;
   t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.needsUpdate = true;
   return t;
 }
 function groundTex(n) {
-  const t = layered(new Uint16Array(n * n * 4), n, THREE.HalfFloatType);
+  const t = layered(new Uint16Array(n * n * 6), n, THREE.HalfFloatType);
   t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearFilter; t.generateMipmaps = false;
   t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.needsUpdate = true;
   return t;
@@ -279,7 +280,7 @@ export function installTreeShade(T = THREE) {
   if (!L.includes(top) || !sun.test(L) || !L.includes(sky)) throw new Error('three lights chunk changed: tree shadows need new hooks (install terrain shadows first)');
   T.ShaderChunk.lights_pars_begin += TREE_GLSL;
   T.ShaderChunk.lights_fragment_begin = L
-    .replace(top, `vec2 treeSS = treeShade( ( vec4( geometryPosition - viewMatrix[ 3 ].xyz, 0.0 ) * viewMatrix ).xyz );\n${top}`)
+    .replace(top, `vec3 treeWP = ( vec4( geometryPosition - viewMatrix[ 3 ].xyz, 0.0 ) * viewMatrix ).xyz; vec2 treeSS = treeShade( treeWP );\n${top}`)
     .replace(sun, (m) => `${m}\n\t\tdirectLight.color *= treeSS.x;`)
     .replace(sky, `irradiance *= treeSS.y;\n\t${sky}`);
   for (const k of ['lambert', 'phong', 'standard', 'physical', 'toon']) {
