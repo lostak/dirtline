@@ -41,7 +41,7 @@ function lampGeometry() {
 export function buildRider({ frameColor = '#ff6a1a', jersey = '#1f6feb', helmet: helmetColor = '#f2f2f0', rims = '#9aa3ad', frameMetal = false, helmetMetal = false, ghost = false, grime = newGrime(), you = '', bike: kind = 'trail' } = {}) {
   const one = person(you), its = (k) => YOU[k].all[one[k]].color;   // (src/person.js)
   const g = new THREE.Group(), swing = new THREE.Group(); g.add(swing);   // swing: how it hangs in the air (src/airpose.js)
-  const op = ghost ? { transparent: true, opacity: 0.38, depthWrite: false } : {};
+  const op = ghost ? { transparent: true, opacity: GHOSTLY.THERE, depthWrite: false, emissive: GHOSTLY.GLOW, emissiveIntensity: GHOSTLY.SHINE } : {};
   const dirty = (m, back) => (ghost ? m : wearGrime(m, grime, back)), plain = (c, extra = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.55, metalness: 0.1, ...op, ...extra }), M = (c, extra) => dirty(plain(c, extra));   // (src/grime.js)
   // paint, black parts and bare metal, rims
   const bikeM = coatMaterial({ frame: { color: frameColor, ...(frameMetal ? { metalness: 0.85, roughness: 0.22 } : { metalness: 0.35, roughness: 0.35 }) }, parts: { color: '#ffffff', roughness: 0.55, metalness: 0.3 }, rim: { color: rims, metalness: 0.7, roughness: 0.3 } }, op); if (!ghost) wearGrime(bikeM, grime, false, true);
@@ -75,7 +75,17 @@ export function buildRider({ frameColor = '#ff6a1a', jersey = '#1f6feb', helmet:
   body.add(...skin.meshes, ...skin.unseen, head);
 
   g.userData = { swing, cloth, grime, bike, whole, wheels, crank, arms, body, skin, head, P, front, lowers, rear, seatstays, HB0, STEER_AXIS, FORK_AXIS, PIVOT, kind, stiff: !bikeOf(kind).rear };
-  return g;
+  if (ghost) haunt(g); return g;
+}
+// A ghost is drawn after the trail it rides on (that lies over the ground and is see-through too: it wiped out the lower half of it), and only
+// the side of it that faces you: how near it is first, by a twin of each piece, then its colours. Without that one saw its ribs through its back
+export const GHOSTLY = { THERE: 0.55, ORDER: 2.4, GLOW: '#7fb8ff', SHINE: 0.12 };
+function haunt(g) {
+  const all = []; g.traverse((o) => { if (o.isMesh && o.material.transparent) all.push(o); });
+  for (const o of all) {
+    const m = o.material, z = m.clone(); z.onBeforeCompile = m.onBeforeCompile; z.customProgramCacheKey = m.customProgramCacheKey; z.colorWrite = false; z.depthWrite = true;
+    const t = new o.constructor(o.geometry, z); if (o.isSkinnedMesh) t.bind(o.skeleton, o.bindMatrix); t.frustumCulled = o.frustumCulled; t.name = 'ghost depth'; t.renderOrder = GHOSTLY.ORDER; o.renderOrder = GHOSTLY.ORDER + 0.01; t.position.copy(o.position); t.quaternion.copy(o.quaternion); t.scale.copy(o.scale); o.castShadow = t.castShadow = false; o.parent.add(t);
+  }
 }
 
 // The rider's joints. Hands hold the bar, the balls of the feet stay on the pedals, knees and elbows follow.

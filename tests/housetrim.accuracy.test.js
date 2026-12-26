@@ -51,6 +51,24 @@ test('corner boards at a clapboard house\'s outer corners only', () => {
   assert.ok(seen > 40);
 });
 
+test('dressed stones up the outer corners of masonry houses, long and short by turns, clear of the windows', () => {
+  const L = [[0, 0], [14, 0], [14, 8], [8, 8], [8, 16], [0, 16]], Q = TRIM.QUOIN, hewn = [COAT.STONE, COAT.PLASTER, COAT.BRICK]; let seen = 0, none = 0;
+  for (const p of PLACES) { let n = 0; for (let i = 0; i < 4000; i++) n += houseStyle(p, i * 4099 + 17, 120, 5.7).quoins ? 1 / 4000 : 0; assert.ok(Math.abs(n - (p.quoins ? p.quoins[0] : 0)) < 0.03, `${p.name} ${n}`); assert.equal(houseStyle(p, 5, 20, 2.5).quoins, null, 'none on a shed'); }
+  for (const p of PLACES) for (let i = 1; i < 60; i++) {
+    const b = { ...box(i * 7919), outer: L }; buildingMesh(b, 100, mesh(), p, [100, 99.2, 100, 100, 100, 100]); const S = b.style, got = new Map(), tones = p.quoins && [0.92, 1, 1.07].map((k) => '#' + [1, 3, 5].map((j) => Math.round(parseInt(p.quoins[1].slice(j, j + 2), 16) * k).toString(16).padStart(2, '0')).join(''));
+    dress(b, {}, (M, s, P, F, o) => { if (!tones || !tones.includes(o.colour) || o.coat !== COAT.PLASTER) return; for (const [x, y, z] of P) { let k = 0; for (let c = 1; c < 6; c++) if (Math.hypot(x - L[c][0], z - L[c][1]) < Math.hypot(x - L[k][0], z - L[k][1])) k = c; let g = got.get(k); if (!g) got.set(k, (g = [])); g.push([x - L[k][0], y, z - L[k][1]]); } });
+    const wall = S.base ? S.base[0] : S.coat; if (!S.quoins || !hewn.includes(wall)) { assert.equal(got.size, 0); none++; continue; } seen++;
+    assert.deepEqual([...got.keys()].sort(), [0, 1, 2, 4, 5], 'not in the inner corner'); const most = S.ground === BAY.SHOP ? Q.SHOP : Q.LONG;
+    for (const [k, V] of got) { const top = S.base ? b.base + S.floor : Math.max(...b.ends[k]), out = Math.max(...V.map(([x, , z]) => Math.max(Math.min(Math.abs(x), Math.abs(z))))); assert.ok(out < Q.OUT + 1e-6, 'they lie on the walls'); assert.ok(V.every(([x, y, z]) => Math.max(Math.abs(x), Math.abs(z)) < most + Q.OUT + 1e-6 && y < top && y > (k === 1 ? 98.8 : 99.4)));
+      // every other course is long along the one wall and short along the other, the ones between the other way round
+      const rows = new Map(); for (let i = 0; i < V.length; i += 3) { const T = V.slice(i, i + 3), r = Math.floor(Math.min(...T.map((v) => v[1])) / Q.H + 1e-3 - (Math.min(...V.map((v) => v[1])) / Q.H % 1)), g = rows.get(r) || [0, 0]; rows.set(r, [Math.max(g[0], ...T.map((v) => Math.abs(v[0]))), Math.max(g[1], ...T.map((v) => Math.abs(v[2])))]); }
+      const R = [...rows].sort((a, c) => a[0] - c[0]).map((r) => r[1]); assert.ok(R.length > 4); R.forEach((r, i) => { assert.ok(Math.abs(r[0] - r[1]) > 0.05, `${r}`); if (i) assert.ok((r[0] > r[1]) !== (R[i - 1][0] > R[i - 1][1]), 'by turns'); }); }
+  }
+  assert.ok(seen > 60 && none > 200, `${seen} ${none}`);
+  // no window comes as near to a corner as the longest stone (a shop's front does, so its are shorter)
+  const N = BAY.N, px = paintBays(N); for (let l = 0; l <= BAY.SMALL; l++) for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) if (px[(l * N * N + j * N + i) * 4 + 3] > 128) { const x = Math.abs((i + 0.5) / N - 0.5) * BAY.W; assert.ok(0.35 + (BAY.W / 2 - x) * 2.5 / BAY.W > Q.LONG, `${l} ${x}`); }
+});
+
 test('panels lie on the sunny slope and windows on the roof: inside its edges, clear of the chimney, never with dormers', () => {
   let panels = 0, lights = 0;
   for (const [place, sun] of [[HILLS, 1], [SOUTH, -1], [ALPS, 1]]) for (const b of many(place, 400)) {
@@ -67,7 +85,7 @@ test('panels lie on the sunny slope and windows on the roof: inside its edges, c
 
 test('each country has its share of them; a whole chalet\'s things stay cheap', () => {
   for (const p of PLACES) { const n = { flowers: 0, solar: 0, rooflight: 0 }; for (let i = 0; i < 4000; i++) { const s = houseStyle(p, i * 4099 + 17, 120, 5.7); for (const k in n) n[k] += s[k] / 4000; } for (const k in n) assert.ok(Math.abs(n[k] - (p[k] || 0)) < 0.03, `${p.name} ${k} ${n[k].toFixed(2)}`); }
-  let most = 0, all = 0, n = 0; for (const b of many(ALPS, 120)) { const M = mesh(); dress(b, M, piece); most = Math.max(most, M.pos.length / 9); all += M.pos.length / 9; n++; } assert.ok(most < 1500 && all / n < 750, `${most} at most, ${(all / n).toFixed(0)} triangles a house`);
+  let most = 0, all = 0, n = 0; for (const b of many(ALPS, 120)) { const M = mesh(); dress(b, M, piece); most = Math.max(most, M.pos.length / 9); all += M.pos.length / 9; n++; } assert.ok(most < 1750 && all / n < 820, `${most} at most, ${(all / n).toFixed(0)} triangles a house`);
   assert.ok(TRIM.BOX.CLEAR > 0.3);
 });
 

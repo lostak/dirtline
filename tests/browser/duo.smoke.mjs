@@ -358,7 +358,7 @@ try {
   const rival = await B.page.evaluate((geo) => {
     const d = window.__dirtline, r = d.ride.run.rival, g = r.ghost, f = d.ride.frame, n = g.length / 4;
     const off = [0, n - 1].map((i, j) => { const w = f.toLocal(geo[j].lat, geo[j].lon); return Math.hypot(g[i * 4] - w.x, g[i * 4 + 2] - w.z); });
-    return { name: r.name, time: r.time, off, hidden: document.getElementById('result').classList.contains('hide') };
+    return { name: r.name, time: r.time, off, wears: d.ghost.userData.code, hidden: document.getElementById('result').classList.contains('hide') };
   }, sentLine);
   console.log('B races A\'s ghost:', JSON.stringify(rival));
   // side by side, both put a hand up (G): each sees the other's arm go up, the hands meet, and both are told, once
@@ -374,6 +374,7 @@ try {
   assert.equal(rival.name, 'Alpha'); assert.ok(Math.abs(rival.time - finA.t) < 0.01, 'their group time');
   assert.ok(rival.off.every((m) => m < 0.5), `ghost on A's line (${rival.off.map((m) => m.toFixed(2))} m)`);
   assert.ok(rival.hidden, 'result card closed');
+  assert.equal(rival.wears, await A.page.evaluate(() => { const s = window.__dirtline.settings; return [s.frame, s.jersey, s.helmet, s.rims, s.bike || 'trail', s.you || '000000'].join('.'); }), 'and it looks like A');
 
   // A leaves: B stops drawing them
   await A.page.close();

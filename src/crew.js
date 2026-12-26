@@ -501,7 +501,8 @@ export class Crew {
         if (ghost && !had.ghost) { had.ghost = ghost; this.onChange('group'); }
         return;
       }
-      g.results.set(from, ghost ? { name, time, ghost } : { name, time });
+      const look = p && (p.named || !p.unlisted) ? { frame: p.frame, jersey: p.jersey, helmet: p.helmet, rims: p.rims, bike: p.bike, you: p.you } : null;   // (their ghost looks as they do now, also once they have left)
+      g.results.set(from, ghost ? { name, time, ghost, ...(look && { look }) } : { name, time });
       this.addFeed({ name, text: `finished ${g.name} in ${fmt(time)}`, kind: 'fin' });
       this.onChange('group');
     } else if (m.type === 'say') {

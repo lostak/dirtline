@@ -12,6 +12,8 @@ import { makeFrame, clamp, wrapAngle } from './geo.js';
 import { overpass, IMAGERY } from './loader.js';
 import { bakedList, creditsAt } from './baked.js';
 import { loadAreaFromTiles } from './osmtiles.js';
+import { FIND } from './finder.js';
+import { GHOST, lookCode, readLook, ghostKit, ghostName } from './ghostlook.js';
 import { Board, riderName, NAME_RE, LEADERBOARDS_LIVE, packGhost, unpackGhost } from './online.js';
 import { route, submitFor, allowMenu } from './keys.js';
 import { say as saidHere, tip, TIPS, dress as sayPage, helpHTML } from './controls.js';
@@ -637,7 +639,7 @@ async function startRide(p) {
   // the rider
   if (!bike) bike = newBike(0, 0, 0, 0, cleanBike(settings.bike));
   if (!rider) { rider = buildRider({ ...lookOf(settings), grime }); S.scene.add(rider); castShade.warm(rider); }
-  if (!ghostModel) { ghostModel = buildRider({ ghost: true, frameColor: '#9fd0ff', jersey: '#9fd0ff' }); ghostModel.visible = false; S.scene.add(ghostModel); }
+  if (!ghostModel) dressGhost('');
   rider.visible = true;
   const start = pickStart(p);
   // build the ground around the start first; everything else streams in while you ride
@@ -896,9 +898,10 @@ function prepareRun(r, countdown) {
   run.late = !!run.daily && run.daily !== dayKey();   // a past daily rides as practice: no streak, no daily board
   const mine = bestOf(r);
   run.best = (mine || {}).time || 0;
-  run.ghostData = (mine || {}).ghost || null;
+  run.ghostData = (mine || {}).ghost || null; run.ghostLook = (mine || {}).look || '';
   if (ride.place.challenge && (ride.place.trail === r.id || ride.place.trail === r.name)) { run.rival = ride.place.challenge; }
   if (ride.nextRival && ride.nextRival.route === r) { run.rival = ride.nextRival; ride.nextRival = null; }
+  dressGhost(run.rival ? lookCode(run.rival.look || run.rival.ghost.look) : run.ghostLook);
   ride.run = run;
   const grp = countdown && ride.groupAt && ride.groupAt.key === routeKey(r) ? ride.groupAt : null; setRace(run, grp, countdown);
   $('result').classList.add('hide');
@@ -933,8 +936,8 @@ function finishRun(res) {
   const run = ride.run;
   if (res === 'finished') {
     const pk = placeOf(run.route), rk = routeKey(run.route);
-    if (!records.get(pk, rk)) { const leg = records.get(ride.placeKey, rk); if (leg) records.submit(pk, rk, leg.time, leg.ghost || []); }   // carry an old pin-keyed best over
-    const r = records.submit(pk, rk, run.t, run.ghost);
+    if (!records.get(pk, rk)) { const leg = records.get(ride.placeKey, rk); if (leg) records.submit(pk, rk, leg.time, leg.ghost || [], leg.look); }   // carry an old pin-keyed best over
+    const r = records.submit(pk, rk, run.t, run.ghost, lookCode(kitIds()));
     const beat = run.rival ? run.t < run.rival.time : null;
     const first = r.best && !r.prev, log = first ? trailLog(run.route.kind) : null;
     $('resKind').textContent = beat === true ? 'Challenge won' : beat === false ? 'Challenge lost' : run.daily ? (r.best ? 'Daily trail · new best' : 'Daily trail') : first ? 'New trail ridden' : r.best ? 'New best' : 'Finished';
@@ -978,7 +981,7 @@ async function showBoard(run) {
   if (!board.enabled()) { el.innerHTML = ''; return; }
   el.innerHTML = '<p class="muted">Checking the leaderboard…</p>';
   let mine = null;
-  try { mine = await board.submit({ place, route: key, routeName: r.name || 'Trail', time: run.t, len: r.len, frame: ride.frame, ghost: run.ghost }); } catch (e) { mine = { error: e.message }; }
+  try { mine = await board.submit({ place, route: key, routeName: r.name || 'Trail', time: run.t, len: r.len, frame: ride.frame, ghost: run.ghost, look: lookCode(kitIds()) }); } catch (e) { mine = { error: e.message }; }
   let rows = [];
   try { rows = await board.top(place, key, 5); } catch { /* offline */ }
   if (!ride || ride.token !== token) return;
@@ -1024,7 +1027,7 @@ function drawnCard(r) {
 }
 function challengeLink(lr) {
   const p = ride.place;
-  const q = new URLSearchParams({ at: `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`, n: p.name, t: codeOf(lr.route) ? lr.route.id : lr.route.name || lr.route.id, gt: lr.time.toFixed(2), g: encodeGhost(lr.ghost) });
+  const q = new URLSearchParams({ at: `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`, n: p.name, t: codeOf(lr.route) ? lr.route.id : lr.route.name || lr.route.id, gt: lr.time.toFixed(2), g: encodeGhost(lr.ghost), gl: lookCode(kitIds()), ...(NAME_RE.test(settings.rider) && { gw: settings.rider }) });
   if (p.id) q.set('s', p.id);
   if (codeOf(lr.route)) q.set('dl', codeOf(lr.route));
   return gameLink(q);
@@ -1079,7 +1082,7 @@ $('resGroup').addEventListener('click', (e) => {
   const b = e.target.closest('[data-gr]'); if (!b || !ride) return;
   const o = together.ghostOf(b.dataset.gr), r = o && ride.listed.find((x) => routeKey(x) === o.key), g = o && unpackGhost(ride.frame, o.ghost);
   if (!r || !g || !g.length) { b.textContent = 'No ghost'; b.disabled = true; return; }
-  ride.nextRival = { route: r, ghost: g, time: o.time, name: o.name };
+  ride.nextRival = { route: r, ghost: g, time: o.time, name: o.name, look: o.look };
   $('result').classList.add('hide'); teleportToRoute(r);
 });
 // everybody in the race in the order they finish: who is still out there does the time they are on for
@@ -1824,7 +1827,7 @@ function frameBody(now, ms, dt) {
   if ((mistT -= dt) <= 0) { mistT = 2; mistWant = valleyFloor((x, z) => world.shadeHeight(x, z), S.camera.position.x, S.camera.position.z) ?? mistWant; }
   mistFloor = easeFloor(mistFloor, mistWant, dt); if (mistFloor != null) setMistFloor(mistFloor);
   tickMist(dt, mistFloor != null);
-  peakFrame();
+  peakFrame(); ghostTag();
   const shooting = replay && replay.shoot;
   if (shooting) { S.renderer.setPixelRatio(photoScale(innerWidth, innerHeight, devicePixelRatio)); S.renderer.setSize(innerWidth, innerHeight, false); }
   S.sky.material.uniforms.post.value = Q.post ? 1 : 0; setHazePost(Q.post, S.renderer.toneMappingExposure, S.eye);
@@ -2030,6 +2033,20 @@ $('bShare').onclick = async () => {
 };
 
 // ---------- rider progress ----------
+// the ghost looks like whoever rode that line (src/ghostlook.js); built anew at the gate, only when it is somebody else
+function dressGhost(code) {
+  if (ghostModel && ghostModel.userData.code === code) return; if (ghostModel) { S.scene.remove(ghostModel); disposeRider(ghostModel); }
+  ghostModel = buildRider(ghostKit(readLook(code), lookOf)); ghostModel.userData.code = code; ghostModel.visible = false; S.scene.add(ghostModel);
+}
+// its rider's name over it, and how far off it is: as over a friend, but not while it rides right where you are
+const ghostAtNDC = new THREE.Vector3(); let ghostEl = null;
+function ghostTag() {
+  const m = ghostModel, on = m && m.visible && ride && ride.run && bike, d = on ? Math.hypot(m.position.x - bike.p.x, m.position.z - bike.p.z) : 0, v = ghostAtNDC, there = on && d > GHOST.NEAR && (v.copy(m.position), v.y += 2.3, v.project(S.camera), v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1);
+  if (!there) { if (ghostEl) ghostEl.style.display = 'none'; return; }
+  if (!ghostEl) { ghostEl = document.createElement('div'); ghostEl.className = 'rtag ghost'; ghostEl.innerHTML = '<b><span></span><small></small></b>'; $('tags').appendChild(ghostEl); }
+  const [who, far] = ghostEl.firstChild.children, name = ghostName(ride.run), way = d > FIND.NEAR ? fmtNear(d) : ''; if (who.textContent !== name) who.textContent = name; if (far.textContent !== way) far.textContent = way;
+  ghostEl.style.display = ''; ghostEl.style.transform = `translate(${(v.x * 0.5 + 0.5) * innerWidth}px, ${(-v.y * 0.5 + 0.5) * innerHeight}px) translate(-50%, -100%)`;
+}
 function dress() { if (rider) { const vis = rider.visible; S.scene.remove(rider); disposeRider(rider); rider = buildRider({ ...lookOf(settings), grime }); rider.visible = vis; S.scene.add(rider); } if (bike) bike.kind = cleanBike(settings.bike); }
 function equip(kind, id) {
   if (kind !== 'you' && kind !== 'bike' && !progress.has(kind, id)) return;   // (you: who is under the helmet, src/person.js; bike: src/bikes.js)
@@ -2249,8 +2266,8 @@ if (!qs.get('at') && PORTAL && PORTAL.land) {
   const [lat, lon] = qs.get('at').split(',').map(Number);
   const f = findFeatured(qs.get('s') || '') || findFun(qs.get('s') || '');
   const g = qs.get('g') ? decodeGhost(qs.get('g')) : null;
-  const challenge = g && g.length ? { ghost: g, time: Number(qs.get('gt')) || 0 } : null;
+  const challenge = g && g.length ? { ghost: g, time: Number(qs.get('gt')) || 0, look: readLook(qs.get('gl')), name: NAME_RE.test(qs.get('gw') || '') ? qs.get('gw') : '' } : null;
   if (Number.isFinite(lat) && Number.isFinite(lon)) startRide({ ...(f || {}), name: qs.get('n') || (f && f.name) || 'Trails', lat, lon, trail: qs.get('t') || (f && f.trail) || undefined, challenge, crew: (qs.get('crew') || '').toUpperCase() || undefined, daily: /^\d{4}-\d\d-\d\d$/.test(qs.get('d') || '') ? qs.get('d') : undefined, drawn: decodeTrail(qs.get('dl')) ? qs.get('dl') : undefined });
   else showPicker();
 } else showPicker();
-window.__dirtline = { ready, desert, beams, get post() { return post; }, houseShade, evening, drawScene: (t) => S.draw(t, world && world.farRoot), stage: S, tmap, maker, layDrawn, trailLink, sketches, paused, get tumble() { return tumble; }, dust, strew, climbers, hedges, groundShade, wildlife, crowd, walkers, locals, field, stages, train, company, line: lineAhead, castShade, get frameNow() { return lastFrame; }, screenRatio: () => (Q.post ? most() : own() * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; QN = effectiveQuality(q, DEV, settings.autoCap); Q = QUALITY[QN]; resize(); }, get quality() { return QN; }, dev: DEV, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage, peakLabels, tshade, treeShade, understory, birds, scaler };
+window.__dirtline = { ready, get ghost() { return ghostModel; }, desert, beams, get post() { return post; }, houseShade, evening, drawScene: (t) => S.draw(t, world && world.farRoot), stage: S, tmap, maker, layDrawn, trailLink, sketches, paused, get tumble() { return tumble; }, dust, strew, climbers, hedges, groundShade, wildlife, crowd, walkers, locals, field, stages, train, company, line: lineAhead, castShade, get frameNow() { return lastFrame; }, screenRatio: () => (Q.post ? most() : own() * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; QN = effectiveQuality(q, DEV, settings.autoCap); Q = QUALITY[QN]; resize(); }, get quality() { return QN; }, dev: DEV, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage, peakLabels, tshade, treeShade, understory, birds, scaler };

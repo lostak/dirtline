@@ -156,10 +156,10 @@ export class Records {
   constructor(store = globalThis.localStorage) { this.s = store; }
   key(place, route) { return `dirtline:best:${place}:${route}`; }
   get(place, route) { try { return JSON.parse(this.s.getItem(this.key(place, route))) || null; } catch { return null; } }
-  submit(place, route, time, ghost) {
+  submit(place, route, time, ghost, look) {
     const cur = this.get(place, route);
     if (cur && cur.time <= time) return { best: false, prev: cur.time };
-    try { this.s.setItem(this.key(place, route), JSON.stringify({ time, ghost: ghost.slice(0, 4 * 6000), at: Date.now() })); } catch { /* full */ }
+    try { this.s.setItem(this.key(place, route), JSON.stringify({ time, ghost: ghost.slice(0, 4 * 6000), at: Date.now(), ...(look && { look }) })); } catch { /* full */ }
     return { best: true, prev: cur ? cur.time : 0 };
   }
 }

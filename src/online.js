@@ -3,6 +3,7 @@
 // No account needed: a random device id stands in for the rider. If the rider is signed in to
 // Dirtline (supabase-js session in localStorage), that session is used instead.
 import { encodeGhost, decodeGhost } from './runs.js';
+import { readLook } from './ghostlook.js';
 
 export const SUPABASE_URL = 'https://ybraimhrfirdwvvqgnan.supabase.co';
 export const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InlicmFpbWhyZmlyZHd2dnFnbmFuIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcwMDE1MjUsImV4cCI6MjExMjU3NzUyNX0.edM8hhbMR5z-B0Zz8N9aac02-iEiupBTchJkAaJlXHQ';   // public by design; never the service_role key
@@ -43,16 +44,17 @@ async function rpc(fn, body, ms = 8000) {
 
 // Ghosts travel with the frame origin they were recorded in, so riders whose pins differ slightly
 // (same trail, another link) still see them in the right place.
-export function packGhost(frame, g) {
+// look: how its rider looks (src/ghostlook.js), if it is to go along; unpacked it is g.look
+export function packGhost(frame, g, look = '') {
   const e = encodeGhost(g);
-  return e ? `${frame.lat0.toFixed(6)},${frame.lon0.toFixed(6)}|${e}` : null;
+  return e ? `${frame.lat0.toFixed(6)},${frame.lon0.toFixed(6)}${look && `,${look}`}|${e}` : null;
 }
 export function unpackGhost(frame, s) {
   if (!s) return null;
   const bar = s.indexOf('|');
   const g = decodeGhost(bar >= 0 ? s.slice(bar + 1) : s);
   if (!g || bar < 0) return g;
-  const [lat, lon] = s.slice(0, bar).split(',').map(Number);
+  const [lat, lon] = s.slice(0, bar).split(',').map(Number); g.look = readLook(s.slice(0, bar).split(',')[2]);
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return g;
   const o = frame.toLocal(lat, lon);
   for (let i = 0; i < g.length; i += 4) { g[i] += o.x; g[i + 2] += o.z; }
@@ -63,9 +65,9 @@ export class Board {
   constructor({ enabled = () => true, name = () => 'Rider' } = {}) { this.enabled = () => LEADERBOARDS_LIVE && !!SUPABASE_URL && enabled(); this.name = name; this.cache = new Map(); }
   key(place, route) { return `${place}|${route}`; }
   // -> { rank, best, improved } or throws
-  async submit({ place, route, routeName, time, len, frame, ghost }) {
+  async submit({ place, route, routeName, time, len, frame, ghost, look }) {
     if (!this.enabled()) return null;
-    const packed = ghost && ghost.length ? packGhost(frame, ghost) : null;
+    const packed = ghost && ghost.length ? packGhost(frame, ghost, look) : null;
     const r = await rpc('dirtline_submit', {
       p_device: deviceId(), p_place: place, p_route: route.slice(0, 120), p_route_name: (routeName || 'Trail').slice(0, 80),
       p_rider: this.name(), p_time: Math.round(time * 100) / 100, p_len: Math.round(len), p_ghost: packed && packed.length <= 16000 ? packed : null,

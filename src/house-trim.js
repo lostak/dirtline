@@ -8,6 +8,7 @@ import { PLAN, bayOf } from './facade-plan.js';
 export const TRIM = {
   LOG: { H: COAT.M / 8, OUT: 0.26, R: 0.125, PROUD: 0.03 },   // m: a log house's corners: a log's height (as src/facade-paint.js paints them), how far its end stands past the corner, half its thickness, how far it bulges out of the wall
   CORNER: [0.13, 0.025], BAND: [0.17, 0.04],      // m: a corner's boards, how wide and how far out; the band's height and how far out
+  QUOIN: { H: 0.35, GAP: 0.014, LONG: 0.52, SHORT: 0.29, SHOP: 0.36, OUT: 0.018 },   // m: the dressed stones up a masonry house's corners, long and short by turns (long ones beside a shop's front); how far they stand out
   BOX: { DEEP: 0.2, HIGH: 0.17, OFF: 0.02, CLEAR: 0.5, PIECE: 0.42 },   // m: a flower box under a sill; how far its sill is above the ground outside at least; one bunch
   PANEL: { W: 1.02, H: 1.68, GAP: 0.03, UP: 0.09, ROWS: 2, MOST: 7 }, ROOFLIGHT: { W: 0.86, H: 1.2, UP: 0.07, EVERY: 4.2 },
   FLOWERS: ['#f8443c', '#f8443c', '#ff86a4', '#d9d5c8', '#c490e0', '#ffa050'], GREEN: '#6f8f4a',
@@ -90,6 +91,18 @@ export function logEnds(b, c, P, Q, foot, top, flat) {
   }
 }
 
+// the stones up a masonry corner. c: the corner, P, Q: the ways of the wall before it and the one after it, going round
+const shade = (hex, k) => '#' + [1, 3, 5].map((i) => Math.max(0, Math.min(255, Math.round(parseInt(hex.slice(i, i + 2), 16) * k))).toString(16).padStart(2, '0')).join('');
+export function quoins(b, c, P, Q, foot, top, colour, { facing }) {
+  const { H, GAP, SHORT, OUT: O } = TRIM.QUOIN, LONG = b.trades && b.trades.length || b.style.ground === BAY.SHOP ? TRIM.QUOIN.SHOP : TRIM.QUOIN.LONG, tones = [0.92, 1, 1.07].map((k) => ({ colour: shade(colour, k), coat: COAT.PLASTER })), p = [P[1], -P[0]].map((v) => -v), q = [Q[1], -Q[0]].map((v) => -v), way = (o) => [o[0], 0, o[1]];   // p, q: out of the two walls
+  const X = [c[0] + (P[0] - Q[0]) * O, c[1] + (P[1] - Q[1]) * O], n = Math.floor((top - foot) / H);
+  for (let j = 0; j < n; j++) {
+    const y0 = top - (j + 1) * H + GAP, y1 = top - j * H, a = j & 1 ? SHORT : LONG, d = j & 1 ? LONG : SHORT, look = tones[Math.floor(lot(b.id + j * 131, 132) * 3)], A = [c[0] - P[0] * a, c[1] - P[1] * a], D = [c[0] + Q[0] * d, c[1] + Q[1] * d], out = (e, o) => [e[0] + o[0] * O, e[1] + o[1] * O], A1 = out(A, p), D1 = out(D, q);
+    const side = (w, s, e) => facing(way(w), [s[0], y0, s[1]], [e[0], y0, e[1]], [e[0], y1, e[1]], [s[0], y1, s[1]], look, Math.hypot(e[0] - s[0], e[1] - s[1]), H, j * 0.7);
+    side(p, A1, X); side(q, X, D1); side([-P[0], -P[1]], A, A1); side(Q, D, D1);
+  }
+}
+
 // near: into another mesh, drawn only from close by, go what is too small to see from the next street
 export function trim(b, T, near) {
   const { flat, quad, facing, wood } = near, S = b.style, r = b.ring; if (!r || S.hut) return; const n = r.length, light = S.frame > 0.5;
@@ -99,9 +112,12 @@ export function trim(b, T, near) {
     const [A, C] = [r[i], r[(i + 1) % n]], L = Math.hypot(C[0] - A[0], C[1] - A[1]); if (L < 0.3) return; const u = [(C[0] - A[0]) / L, (C[1] - A[1]) / L], o = [-u[1], u[0]], at = (s, d, h) => [A[0] + u[0] * s + o[0] * d, h, A[1] + u[1] * s + o[1] * d];
     facing([o[0], 0, o[1]], at(-O, O, y - H), at(L + O, O, y - H), at(L + O, O, y), at(-O, O, y), B, L, H); facing([0, 1, 0], at(-O, O, y), at(L + O, O, y), at(L, 0, y + 0.02), at(0, 0, y + 0.02), B, L, O); facing([0, -1, 0], at(-O, O, y - H), at(L + O, O, y - H), at(L, 0, y - H), at(0, 0, y - H), B, L, O);
   };
+  const way = r.map((p, i) => { const q = r[(i + 1) % n], L = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1; return [(q[0] - p[0]) / L, (q[1] - p[1]) / L, L]; }), hewn = (c) => c === COAT.STONE || c === COAT.PLASTER || c === COAT.BRICK;
+  if (S.quoins && hewn(S.base ? S.base[0] : S.coat)) for (let i = 0; i < n; i++) {
+    const P = way[(i + n - 1) % n], Q = way[i], turn = P[0] * Q[1] - P[1] * Q[0]; if (turn > -0.7 || P[2] < 1.4 || Q[2] < 1.4) continue; const foot = Math.min(b.base, b.low ? b.low[i] : b.base) - 0.3, top = (S.base ? b.base + S.floor - TRIM.BAND[0] : b.ends ? b.ends[i][0] : b.rim) - 0.02; if (top - foot > 1.5) quoins(b, r[i], P, Q, foot, top, S.quoins, near);
+  }
   if ((S.coat === COAT.SIDING || S.coat === COAT.LOGS) && !b.church) {
     const [W, O] = TRIM.CORNER, foot = S.base ? b.base + S.floor : b.base - 1;
-    const way = r.map((p, i) => { const q = r[(i + 1) % n], L = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1; return [(q[0] - p[0]) / L, (q[1] - p[1]) / L, L]; });
     for (let i = 0; i < n; i++) {
       const h = (i + n - 1) % n, P = way[h], Q = way[i], turn = P[0] * Q[1] - P[1] * Q[0]; if (turn > -0.7 || P[2] < 0.6 || Q[2] < 0.6) continue;   // (an outer corner, near enough square)
       const top = (b.ends ? b.ends[i][0] : b.rim) - 0.01; if (top - foot < 1.5) continue; if (S.coat === COAT.LOGS) { logEnds(b, r[i], P, Q, foot, top - 0.25, flat); continue; } const c = r[i], cut = (e, s) => [c[0] + e[0] * s, c[1] + e[1] * s], X = [c[0] + (P[0] - Q[0]) * O, c[1] + (P[1] - Q[1]) * O];

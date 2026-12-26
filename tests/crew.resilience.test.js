@@ -208,7 +208,7 @@ function lineIn(frame, lat, lon) {
 test("a crew mate's finished line arrives with their time, in your own map's place", async () => {
   const h = hub(); let now = 1e12;
   const o = { now: () => now, later: () => {} };
-  const a = new Crew(h.mk, me('a', 'Alpha'), o), b = new Crew(h.mk, me('b', 'Bravo'), o);
+  const a = new Crew(h.mk, { ...me('a', 'Alpha'), frame: 'teal', jersey: 'red', helmet: 'black', rims: 'gold', bike: 'trail', you: '204115' }, o), b = new Crew(h.mk, me('b', 'Bravo'), o);
   await a.place(W, L); await b.place(W, L);
   a.callGroup('mtb:a-line', 'A-Line'); b.group.joined = true; now += 70000;
   // the two riders' maps are centred 400 m apart (another pin, another link): the line must land on the same ground
@@ -218,6 +218,7 @@ test("a crew mate's finished line arrives with their time, in your own map's pla
   const row = b.standings()[0];
   assert.equal(row.name, 'Alpha'); assert.equal(row.time, 60);
   assert.ok(row.ghost, 'the line came with the time');
+  assert.deepEqual(b.group.results.get('a').look, { frame: 'teal', jersey: 'red', helmet: 'black', rims: 'gold', bike: 'trail', you: '204115' }, 'and how its rider looks');
   const g = unpackGhost(fb, row.ghost);
   for (const t of [0, 13.3, 30, 59.8]) {
     const p = ghostAt(g, t, 0.2), x = line[Math.round(t * 10) * 4], z = line[Math.round(t * 10) * 4 + 2];

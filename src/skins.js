@@ -2,12 +2,13 @@
 // light and its shade come from where the sun stands: a rib's shadow falls to the other side at noon, a wall out of the sun has none, and
 // a metal roof mirrors the sky and flashes as you ride by. All worked out in the houses' shader (src/buildings.js) from the numbers the
 // paint is laid out by (src/facade-paint.js), to a dot's exact share, so nothing flickers from afar; no triangle and no picture more.
+// What no rule describes (each stone of a rubble wall, bricks, a trowel's marks, a hedge) has its slopes in the paint itself, in the two channels it had to spare.
 // The numbers, the JS twin (tests/skins.accuracy.test.js) and the shader text.
-import { COAT } from './facade-paint.js';
+import { COAT, RELIEF } from './facade-paint.js';
 
 const M = COAT.M;
 export const SKIN = {
-  FAR: 110, FINE: 0.45,             // m: not looked for past this; the waves nor where a dot is this share of one across (from half of that on they fade)
+  FAR: 110, NEAR: 32, FINE: 0.45,             // m: not looked for past this (plaster past NEAR); the waves nor where a dot is this share of one across (from half of that on they fade)
   SEAM: { EVERY: M / 4, WIDE: 0.026, HIGH: 0.034, EDGE: 0.013, LEAN: 1.1 },   // m: from rib to rib, how wide and how high, how wide a flank; how much those lean
   BOARDS: { EVERY: M / 7, WIDE: M / 14, HIGH: 0.02, EDGE: 0.007, LEAN: 0.8 }, // every other plank is nailed over the joint of the two behind it
   IRON: { EVERY: M / 26, HIGH: 0.009 },       // m: from wave to wave, half its height
@@ -36,6 +37,11 @@ export function skinAt(coat, u, v, [lu, lv, ln], w = 1e-4, h = 1e-4) {
   return { gu, gv, dark: dark * K.MOST };
 }
 
+// how much of a joint the sun does not reach: more the lower it stands over the wall. joint: how much of the dot is joint
+export const jointShade = (coat, joint, [lu, lv, ln]) => (RELIEF.JOINT[coat] ? SKIN.MOST * joint * Math.min(1, Math.hypot(lu, lv) / Math.max(ln, 0.05) * RELIEF.JOINT[coat]) : 0);
+// the slope two bytes of the paint say
+export const leanOf = (b, a) => [(b - 128) / 127 * RELIEF.MOST, (a - 128) / 127 * RELIEF.MOST];
+
 const f = (v) => v.toFixed(5), is = (c) => `abs(vSty.x - ${c}.0) < 0.5`;
 export const SKIN_PARS = `
 float skinBare = 1.0, skinSun = 1.0;   // how much of this dot is the skin itself (no window, no footing); how much of the sun the skin lets on to itself
@@ -47,7 +53,8 @@ const { SEAM, BOARDS, IRON, TILES, SLATE, SIDING, LOGS } = SKIN;
 // after three's own normal: `normal` leans as the skin does, skinSun says what is in its shade
 export const SKIN_NORMAL = `
 #if NUM_DIR_LIGHTS > 0
-if (skinBare > 0.02 && vSty.x > 0.5 && vSty.x < ${COAT.IRON + 0.5} && dot(vViewPosition, vViewPosition) < ${f(SKIN.FAR * SKIN.FAR)}) {
+float skinFar = vSty.x > 0.5 ? ${f(SKIN.FAR)} : ${f(SKIN.NEAR)};
+if (skinBare > 0.02 && vSty.x < ${COAT.LEAVES + 0.5} && dot(vViewPosition, vViewPosition) < skinFar * skinFar) {
   // the ways along the face and up it, as the paint lies on it (a roof's far slope is laid the other way round)
   vec3 px = -dFdx(vViewPosition), py = -dFdy(vViewPosition); vec2 ux = dFdx(vFac.xy), uy = dFdy(vFac.xy), w = max(abs(ux) + abs(uy), vec2(1e-4)), g = vec2(0.0); float turn = ux.x * uy.y - ux.y * uy.x < 0.0 ? -1.0 : 1.0, dark = 0.0;
   vec3 U = normalize((px * uy.y - py * ux.y) * turn + vec3(1e-9)), V = normalize((py * ux.x - px * uy.x) * turn + vec3(1e-9)), S = directionalLights[0].direction, l = vec3(dot(S, U), dot(S, V), max(dot(S, normal), 0.05));
@@ -58,7 +65,9 @@ if (skinBare > 0.02 && vSty.x > 0.5 && vSty.x < ${COAT.IRON + 0.5} && dot(vViewP
   else if (${is(COAT.SLATE)}) { ${lap(SLATE.COURSE, SLATE.THICK)} g.x += (coat.r - 0.5) * ${f(SLATE.LOOSE)}; }
   else if (${is(COAT.SIDING)}) ${lap(SIDING.COURSE, SIDING.THICK)}
   else if (${is(COAT.LOGS)}) { float x = fract(vFac.y * ${f(1 / LOGS.EVERY)}) * 2.0 - 1.0; g.y = -${f(LOGS.ROUND)} * x / sqrt(${f(LOGS.FLAT)} - x * x) * clamp(2.0 - w.y * ${f(2 / LOGS.EVERY / SKIN.FINE)}, 0.0, 1.0); }
-  float on = skinBare * (1.0 - 0.8 * wetP.w) * (1.0 - smoothstep(${f(SKIN.FAR * 0.7)}, ${f(SKIN.FAR)}, length(vViewPosition)));   // (snow lies over it)
+  else if (${is(COAT.STONE)} || ${is(COAT.BRICK)}) dark = coat.g * min(1.0, length(l.xy) / l.z * (vSty.x < ${COAT.STONE + 0.5} ? ${f(RELIEF.JOINT[COAT.STONE])} : ${f(RELIEF.JOINT[COAT.BRICK])}));
+  g += (coat.ba * 255.0 - 128.0) * ${f(RELIEF.MOST / 127)};
+  float on = smoothstep(0.5, 1.0, skinBare) * (1.0 - 0.8 * wetP.w) * (1.0 - smoothstep(0.7 * skinFar, skinFar, length(vViewPosition)));   // (snow lies over it; the rim of a window is no stone)
   skinSun = 1.0 - ${f(SKIN.MOST)} * dark * on; normal = normalize(normal - on * (g.x * U + g.y * V));
 }
 #endif

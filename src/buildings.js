@@ -303,14 +303,14 @@ const faces = (p) => (p[5] - p[2]) * (p[6] - p[0]) - (p[3] - p[0]) * (p[8] - p[2
 
 // ---------- the paint (src/facade-paint.js), asked for once there is a house to wear it ----------
 const layers = (N, n, format, px) => { const t = new THREE.DataArrayTexture(px, N, N, n); t.format = format; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.colorSpace = THREE.NoColorSpace; t.unpackAlignment = 1; t.needsUpdate = true; return t; };
-export const FACADE_U = { coats: { value: layers(1, COAT.COUNT, THREE.RGFormat, new Uint8Array(COAT.COUNT * 2).map((_, i) => (i & 1 ? 0 : 128))) }, bays: { value: layers(1, LAYERS, THREE.RGBAFormat, new Uint8Array(LAYERS * 4).map((_, i) => (i & 3 || i >> 2 >= BAY.COUNT ? 0 : 128))) } };
+export const FACADE_U = { coats: { value: layers(1, COAT.COUNT, THREE.RGBAFormat, new Uint8Array(COAT.COUNT * 4).map((_, i) => (i % 4 === 1 ? 0 : 128))) }, bays: { value: layers(1, LAYERS, THREE.RGBAFormat, new Uint8Array(LAYERS * 4).map((_, i) => (i & 3 || i >> 2 >= BAY.COUNT ? 0 : 128))) } };
 let asked = false;
 // up(fn): when to hand a texture over (one a frame: src/world.js)
 export function growFacades(loader, up = (fn) => fn()) {
   if (asked) return; asked = true;
   loader.request({ kind: 'facades', urgent: true }).then((r) => {
     if (!r.ok) { asked = false; return; } const put = (u, t) => up(() => { u.value.dispose(); u.value = t; });
-    put(FACADE_U.coats, layers(COAT.N, COAT.COUNT, THREE.RGFormat, r.coats)); put(FACADE_U.bays, layers(BAY.N, LAYERS, THREE.RGBAFormat, r.bays));
+    put(FACADE_U.coats, layers(COAT.N, COAT.COUNT, THREE.RGBAFormat, r.coats)); put(FACADE_U.bays, layers(BAY.N, LAYERS, THREE.RGBAFormat, r.bays));
   });
 }
 
@@ -345,7 +345,7 @@ export function facadeMaterial() {
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>\n${V('in')}\nuniform float uLit; uniform mediump sampler2DArray coatMap, bayMap; ${WINDOW_GLSL} vec3 halo = vec3(0.0); float bGlass = 0.0, lamp = 0.0; vec2 bOdd = vec2(0.0); vec3 bLamp = vec3(1.0);\n${AGE_PARS}${SKIN_PARS}`).replace(AFTER_PARS, AFTER_PARS + MIRROR_GLSL + EAVE_FRAGMENT + REVEAL_PARS).replace('#include <normal_fragment_begin>', skinNormal(revealNormal('#include <normal_fragment_begin>'))).replace('#include <lights_fragment_begin>', skinLights(revealLights(eaveLights(THREE.ShaderChunk.lights_fragment_begin))))
       .replace('#include <color_fragment>', `#include <color_fragment>
-      vec2 coat = texture(coatMap, vec3(vFac.xy * ${(1 / COAT.M).toFixed(3)}, vSty.x)).rg;
+      vec4 coat = texture(coatMap, vec3(vFac.xy * ${(1 / COAT.M).toFixed(3)}, vSty.x));   // (tone, how much of it is something else, and its slopes: src/skins.js)
       vec3 wall = mix(vCol.rgb, vSty.x > ${COAT.FLOWERS - 0.5} ? mix(vAcc.rgb, vCol.rgb, wetP.w) : vec3(0.34, 0.32, 0.28) * (0.4 + dot(vCol.rgb, vec3(0.7))), coat.g) * coat.r * 2.0;   // (no blossom under snow)
       if (vSty.x > ${COAT.FLOWERS - 0.5}) wall = mix(wall, vec3(0.62, 0.66, 0.72), wetP.w * smoothstep(0.3, 0.55, coat.r + 0.12));   // (it lies on the leaves instead)
       ${AGE_GLSL}
@@ -423,7 +423,7 @@ export function facadeMaterial() {
       }
       #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'dl-facade-17';
+  m.customProgramCacheKey = () => 'dl-facade-18';
   return wettenAs(m, 'roof');   // rain: darker walls, roofs shine
 }
 // M as a geometry: small numbers in bytes, and a wall's or a roof's two triangles share the two corners they have in common. (A village
