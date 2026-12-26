@@ -16,7 +16,7 @@ export const GRIME = {
   BACK: 0.75,                      // on the rider's back
   SPOT: 36,                        // spots per metre
   TREAD: [40, 0.4, 1.2],           // a tyre's tread is full of it this many times sooner than the rest is; the dust's and the mud's brightness there
-  SNOW: { DAMP: 0.35, CRASH: 0.75, FALLING: 0.34, OFF: 0.2, ON: 30, SHAKE: 14, STILL: 90, WHITE: [0.7, 0.75, 0.82] },   // how muddy a snowy trail's line is; snow on you after a fall, in falling snow, off the trail; s to gather it, to shake it off riding, and at a standstill
+  SNOW: { DAMP: 0.35, CRASH: 0.75, FALLING: 0.34, OFF: 0.2, ON: 30, SHAKE: 14, STILL: 90, GRAIN: 130, LIES: [1.1, 0.42, 0.9, 0.62, 0.75, 0.7], WHITE: [0.7, 0.75, 0.82] },   // how muddy a snowy trail's line is; snow on you after a fall, in falling snow, off the trail; s to gather it, to shake it off riding, and at a standstill; grains a metre; how it lies: powderAt
   DRY: [0.33, 0.205, 0.112], MUD: [0.098, 0.057, 0.031],   // linear, times the place's soil
 };
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v), ss = (a, b, v) => { const t = clamp01((v - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -38,6 +38,8 @@ export function getSnowy(v, dt, { speed = 0, grounded = true, onTrail = true, pa
   v[3] += (want - v[3]) * (1 - Math.exp(-dt / (want > v[3] ? S.ON : S.STILL + (S.SHAKE - S.STILL) * Math.min(1, speed / 5)))); if (v[3] < 0.004 && !want) v[3] = 0;
   return v;
 }
+// how much snow covers a spot (JS twin of the shader's). w: how much is on you, up: how far the spot faces up (-1 .. 1); clump and grain: the noise, 0 .. 1
+export const powderAt = (w, up, clump = 0.5, grain = 0.5) => { const L = GRIME.SNOW.LIES; return ss(0, L[5], w * L[0] + L[1] * up + L[2] * (clump - 0.5) - L[3] + L[4] * (grain - 0.5)) * Math.min(1, w * 8); };
 // how much of it lands h m above the ground (JS twin of the shader's)
 export const landsAt = (h) => 1 - (1 - GRIME.LEAST) * ss(...GRIME.HIGH, h);
 
@@ -74,14 +76,15 @@ export function wearGrime(m, grime, back = false, tyres = false) {
         }` : ''}
         roughnessFactor = mix(roughnessFactor, 0.92, min(1.0, film * 1.2)); metalnessFactor *= 1.0 - min(1.0, film * 1.1);
       }
-      // snow: first on what faces up, then in clumps all over
+      // snow: powder, thick on what faces up, thinning out to a dusting of grains on the sides
       if (uGrime.w > 0.01) {
-        float up = dot(normal, viewMatrix[1].xyz), clump = grN(vGrime.xyz * 11.0 + 3.0) * 0.62 + grN(vGrime.xyz * 37.0) * 0.38;
-        float snowK = smoothstep(-0.07, 0.07, clump + 0.26 * up - (0.98 - 0.56 * uGrime.w));
+        float up = dot(normal, viewMatrix[1].xyz), clump = grN(vGrime.xyz * 9.0 + 3.0) * 0.6 + grN(vGrime.xyz * 31.0) * 0.4;
+        vec3 sw = fwidth(vGrime.xyz) * ${f(GRIME.SNOW.GRAIN)}; float grain = (grN(vGrime.xyz * ${f(GRIME.SNOW.GRAIN)}) - 0.5) * (1.0 - smoothstep(0.35, 1.2, max(sw.x, max(sw.y, sw.z))));
+        float snowK = smoothstep(0.0, ${f(GRIME.SNOW.LIES[5])}, uGrime.w * ${f(GRIME.SNOW.LIES[0])} + ${f(GRIME.SNOW.LIES[1])} * up + ${f(GRIME.SNOW.LIES[2])} * (clump - 0.5) - ${f(GRIME.SNOW.LIES[3])} + ${f(GRIME.SNOW.LIES[4])} * grain) * min(1.0, uGrime.w * 8.0);
         diffuseColor.rgb = mix(diffuseColor.rgb, ${v3(GRIME.SNOW.WHITE)}, 0.95 * snowK); roughnessFactor = mix(roughnessFactor, 0.95, snowK); metalnessFactor *= 1.0 - snowK;
       }
       #include <lights_physical_fragment>`);
   };
-  m.customProgramCacheKey = () => key + '-grime3' + (back ? 'b' : '') + (tyres ? 't' : '');
+  m.customProgramCacheKey = () => key + '-grime4' + (back ? 'b' : '') + (tyres ? 't' : '');
   return m;
 }

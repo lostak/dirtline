@@ -57,6 +57,13 @@ test('the painted trees: crowns with sky round them, pointed spruces, lighter to
   for (let cell = 0; cell < CARD.COLS * CARD.ROWS; cell++) {
     const wide = []; let area = 0, lo = [0, 0], hi = [0, 0], rough = 0;
     for (let y = 0; y < N; y++) { let n = 0; for (let x = 0; x < N; x++) { const [l, a] = at(cell, x, y); if (x < CARD.EDGE || x >= N - CARD.EDGE || y >= N - CARD.EDGE + 1) assert.equal(a, 0, 'sky at the edge'); if (a > 0.5) { n++; const t = y < N / 2 ? lo : hi; t[0] += l; t[1]++; } } wide.push(n); area += n; }
+    if (cell === CARD.leafy[0][0] + CARD.BARE || cell === CARD.leafy[1][0] + CARD.BARE) {
+      // the same broadleaf in winter: as tall and as round, most of it sky, on a trunk of its own, and much finer than leaves
+      const green = cell - CARD.BARE; let mine = 0, leaves = 0, all = 0, soft = 0; for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const a = at(cell, x, y)[1]; mine += a; leaves += at(green, x, y)[1]; if (a > 0) { all++; if (a < 1) soft++; } }
+      assert.ok(mine < leaves * 0.7 && mine > leaves * 0.3, `cell ${cell}: ${(mine / leaves).toFixed(2)} of the leaves' cover`); assert.ok(soft > all * 0.3, 'twigs finer than a dot');
+      const span = (c, y0, y1) => { let a = N, b = 0; for (let y = y0; y < y1; y++) for (let x = 0; x < N; x++) if (at(c, x, y)[1] > 0.3) { a = Math.min(a, x); b = Math.max(b, x); } return b - a; }, top = (c) => { for (let y = N - 1; y > 0; y--) for (let x = 0; x < N; x++) if (at(c, x, y)[1] > 0.3) return y; return 0; };
+      assert.ok(Math.abs(top(cell) - top(green)) < 8 && Math.abs(span(cell, N / 2, N) - span(green, N / 2, N)) < 16, 'the same crown'); if (cell < CARD.COLS) assert.ok(span(cell, 4, 24) < 12 && span(cell, 4, 24) > 3, 'one trunk'); continue;
+    }
     if (!used.has(cell)) { assert.equal(area, 0); continue; }
     assert.ok(area > N * N * 0.25 && area < N * N * 0.85, `cell ${cell} covers ${area / N / N}`); assert.ok(hi[0] / hi[1] > lo[0] / lo[1] * 1.1, 'lit from above');
     if (cell === CARD.spruce[0][0]) { assert.ok(wide[Math.round(N * 0.9)] < N * 0.15 && Math.max(...wide.slice(0, Math.round(N * 0.1))) > N * 0.6, 'a spire'); for (let y = 1; y < N * 0.93; y++) if (wide[y] > wide[y - 1]) rough++; assert.ok(rough > 8, 'with boughs'); }
