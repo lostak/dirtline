@@ -20,7 +20,9 @@ try {
   await fingers('touchStart', [pad]); await fingers('touchMove', [right]); await fly(); await tap();
   await sees(() => window.__dirtline.bike.sty.tail > 1.5); await shot('tailwhip'); await fingers('touchEnd', []); await named('Tailwhip');
   await fly(); await tap(); await sees(() => window.__dirtline.bike.sty.bars > 1.5); await shot('barspin'); await named('Barspin');
-  await fingers('touchStart', [pad]); await fingers('touchMove', [up]); await fly(); await fingers('touchStart', [up, key]); await sees(() => window.__dirtline.bike.sty.sup > 0.9); await shot('superman'); await fingers('touchEnd', []); await named('Superman');
+  await fingers('touchStart', [pad]); await fingers('touchMove', [up]); await page.evaluate(async () => { window.__sup = (await import('/src/replay.js')).FIELDS.indexOf('sup'); window.__cols = (await import('/src/replay.js')).FIELDS.length; });
+  // (held until the replay's recorder has it as well: it looks less often than the bike moves, and he lets go the moment this is seen)
+  await fly(); await fingers('touchStart', [up, key]); await sees(() => { const D = window.__dirtline, r = D.recorder; if (!(D.bike.sty.sup > 0.9)) return false; if (!r) return true; for (let k = 0; k < r.n; k++) if (r.d[k * window.__cols + window.__sup] > 0.9) return true; return false; }); await shot('superman'); await fingers('touchEnd', []); await named('Superman');
   const kept = await page.evaluate(async () => { const { FIELDS } = await import('/src/replay.js'), r = window.__dirtline.recorder; if (!r) return null; const n = FIELDS.length, top = {}; for (const f of ['bars', 'tail', 'sup']) { const i = FIELDS.indexOf(f); top[f] = 0; for (let k = 0; k < r.n; k++) top[f] = Math.max(top[f], r.d[k * n + i]); } return top; });
   assert.ok(kept === null || (kept.bars > 1.5 && kept.tail > 1.5 && kept.sup > 0.9), JSON.stringify(kept));
   await page.click('#bProf'); await page.click('#profTabs [data-k="tricks"]'); await page.waitForTimeout(300);
