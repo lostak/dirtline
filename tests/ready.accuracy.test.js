@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as THREE from '../vendor/three.module.min.js';
-import { Ready, READY, kindOf } from '../src/ready.js';
+import { Ready, Swap, READY, TRY, kindOf } from '../src/ready.js';
 
 // a renderer that builds a program for each material and kind of mesh, done after `takes` ms of the clock
 function fake(takes = 50) {
@@ -67,6 +67,30 @@ test('kinds: what three.js makes another program for', () => {
 
 test('the game waits for it behind the loading screen, for the target it draws to, and nothing builds for the wrong one', () => {
   const m = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8'), at = (s) => { const i = m.indexOf(s); assert.ok(i > 0, s); return i; };
-  assert.ok(at('await ready.all([...S.passes(Q.post ? post.rt : null') < at("$('loading').classList.add('hide'); $('map')")); assert.ok(at('ready.look(S.scene, S.camera, Q.post ? post.rt : null, vital)') < at('post.render(S.scene')); assert.ok(!/renderer\.compile\(/.test(m));
+  assert.ok(at('await ready.all([...S.passes(pic.post ? post.rt : null') < at("$('loading').classList.add('hide'); $('map')")); assert.ok(at('ready.look(S.scene, S.camera, pic.post ? post.rt : null, vital)') < at('post.render(S.scene')); assert.ok(!/renderer\.compile\(/.test(m));
   assert.match(readFileSync(new URL('../src/world.js', import.meta.url), 'utf8'), /export function groundMaterial[\s\S]{0,300}userData\.vital = true/);
+});
+
+// a change of the graphics that wants every program anew (Swap): the picture you ride in stays, the other is made beside it
+function beside(takes = 50, shades = false) {
+  const { c, ready } = fake(takes), r = ready.r, drawnIn = [], state = { shadows: false }; r.shadowMap = { autoUpdate: true }; r.setScissor = () => {}; r.setScissorTest = (on) => { c.cut = on; };
+  r.render = (s, cam) => { const seen = []; s.traverse((o) => { if (o.isMesh && o.layers.test(cam.layers)) seen.push(o.name); }); drawnIn.push([seen.join(), c.target, state.shadows, r.shadowMap.autoUpdate, c.cut || !!(c.target && c.target.scissorTest)]); };
+  const s = named(new THREE.Scene(), 'near'), cam = new THREE.PerspectiveCamera(), target = new THREE.WebGLRenderTarget(4, 4), swap = new Swap(ready, (f) => { state.shadows = true; f(); state.shadows = false; }, () => [[s, cam, target]], shades); c.target = 'screen';
+  return { c, ready, s, cam, target, swap, drawnIn, state };
+}
+test('another picture is made beside the one you ride in: a few programs a frame, each tried out alone, everything put back', () => {
+  const { c, ready, s, cam, target, swap, drawnIn, state } = beside(50, true), wood = new THREE.MeshLambertMaterial(), all = [mesh('a', wood), mesh('b', wood), ...Array.from({ length: 7 }, (_, i) => mesh('m' + i))], ghost = mesh('ghost'), sun = new THREE.DirectionalLight(), gate = mesh('gate'); all[2].castShadow = true; all[3].layers.mask = 0; ghost.visible = false; gate.userData.untried = true; s.add(sun, ...all, ghost, gate);
+  const masks = all.map((o) => o.layers.mask); let frames = 0, made = 0; while (!swap.step()) { assert.ok(c.made.length - made <= READY.BESIDE); made = c.made.length; assert.equal(c.target, 'screen'); assert.equal(state.shadows, false); assert.deepEqual(all.map((o) => o.layers.mask), masks); assert.equal(cam.layers.mask, 1); assert.ok(all.every((o) => o.frustumCulled)); assert.equal(ready.r.shadowMap.autoUpdate, true); assert.equal(target.scissorTest, false); c.t += 16; if (++frames === 6) s.add(mesh('late')); assert.ok(frames < 60); }
+  assert.deepEqual(c.made.map((m) => m[0]), ['a', 'm0', 'm1', 'm2', 'm3', 'm4', 'm5', 'm6', 'gate', 'late'], 'one of each kind, what came in meanwhile too'); assert.deepEqual(drawnIn.map((d) => d[0]), ['a', 'm0', 'm1', 'm2', 'm3', 'm4', 'm5', 'm6', 'late'], 'each by itself');
+  assert.ok(drawnIn.every((d) => d[1] === target && d[2] && d[4]), 'into the new target, with the new shadows, a pixel of it'); assert.deepEqual(drawnIn.filter((d) => d[3]).map((d) => d[0]), ['m0'], 'only what throws a shadow draws the shadow map'); assert.ok(sun.layers.test(Object.assign(new THREE.Layers(), { mask: 1 << TRY })), 'the light falls on it');
+  // it takes over: nothing in it waits, and what is out of sight follows
+  swap.done(); c.made.length = 0; ready.look(s, cam, target); assert.deepEqual(c.made, []); assert.ok(all.every((o, i) => o.layers.mask === masks[i])); for (let i = 0; i < READY.STEP * 3; i++) ready.look(s, cam, target); assert.deepEqual(c.made.map((m) => m[0]), ['ghost']);
+});
+test('nothing is tried out before its program is built, and a device that never gets there is not kept waiting for ever', () => {
+  const { c, s, swap, drawnIn } = beside(1e9); s.add(mesh('a')); let n = 0; while (!swap.step()) { c.t += 1000; assert.equal(drawnIn.length, 0); assert.ok(++n < 200); } assert.ok(c.t > READY.GIVEUP);
+  const slow = beside(0); slow.s.add(...Array.from({ length: 4 }, (_, i) => mesh('m' + i))); const was = slow.ready.r.render; slow.ready.r.render = (...a) => { slow.c.t += 300; was(...a); };   // a browser that builds them on the spot: one a frame
+  let had = 0; while (!slow.swap.step()) { assert.ok(slow.drawnIn.length - had <= 1); had = slow.drawnIn.length; } assert.equal(had, 4);
+});
+test('another picture from now on: what was known of the old one is not taken for it', () => {
+  const { c, ready } = fake(50), s = new THREE.Scene(), a = mesh('a'); s.add(a); ready.look(s, null, null); c.t += 100; ready.look(s, null, null); assert.equal(c.made.length, 1); ready.renew(); ready.look(s, null, 'post'); assert.equal(c.made.length, 2); assert.equal(a.layers.mask, 0);
 });

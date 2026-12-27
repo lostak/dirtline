@@ -57,7 +57,7 @@ import { Pad, merge as mergeInput, rumbleFor, phoneBuzz } from './pad.js';
 import { Tutorial } from './tutorial.js';
 import { ResScaler, startScale, keptScale, FrameStats, ceilOf } from './perf.js';
 import { Post } from './post.js';
-import { Ready } from './ready.js';
+import { Ready, Swap } from './ready.js';
 let post = null;
 import { steam, STEAM } from './breath.js';
 import { Snowballs, BALL, pickTarget, splat } from './snowball.js';
@@ -228,6 +228,9 @@ function chooseGraphics() {
   QN = G.base; QK = own ? markOf(G) : QN; Q = own ? qualityFrom(G, QUALITY) : QUALITY[QN]; P = partsFrom(G); VIEW.FOV = P.fov; S.setBright(P.bright);
 }
 chooseGraphics();
+// pic: the picture as it is drawn. It follows the settings (picOf) once every program of the other one is there (changePicture)
+const picOf = () => ({ post: !!Q.post, shadows: !!Q.shadows, made: Q.post ? !!Q.ao + '/' + (Q.samples ?? 4) : '' });
+let pic = picOf(), swap = null;
 const smoothed = () => !!Q.post && Q.samples !== 0, pace = new Pace(), postNow = () => { const o = { ao: !!Q.ao, samples: Q.samples ?? 4 }, p = new Post(S.renderer, o); p.made = o.ao + '/' + o.samples; p.glow = P.glow; p.beams = P.beams; return p; };
 const autoGuard = new AutoGuard();
 const scaler = new ResScaler({ min: 0.5 });
@@ -245,10 +248,10 @@ const resetSharp = () => { if (Q.res) { scaler.max = 1; scaler.reset(); return; 
 const keepRes = () => { const scale = Math.min(1, scaler.scale); if (!Q.post) return; if (scaler.futile) delete settings.res; else settings.res = { q: QK, scale, day: today() }; saveSettings(); };
 scaler.onCeil = (ceil) => { settings.sharp = { q: QK, ceil, day: today() }; saveSettings(); };
 resetSharp();
-const resize = () => S.resize(Q.post ? most() : own() * scaler.scale);
+const resize = () => S.resize(pic.post ? most() : own() * scaler.scale);
 addEventListener('resize', () => { resize(); globe && globe.resize(); });
 resize();
-S.setShadows(Q.shadows);
+S.setShadows(pic.shadows);
 loader.parallel = isTouch ? 4 : 6;
 const sound = new Sound().bindPage();
 // game controllers: polled every frame; rumble and phone buzz on landings, crashes and bottom-outs
@@ -533,8 +536,22 @@ function dressWorld(was = null) {
 }
 // a change in the settings: all that can be is changed at once; the land, the trees and the shadows on them want the place built anew (applyGraphics)
 function changeGraphics() {
-  const was = { ...P, smooth: smoothed() }; chooseGraphics(); resetSharp(); resize(); S.setShadows(Q.shadows); if (world) dressWorld(was);
-  if (post) { post.glow = P.glow; post.beams = P.beams; if (post.made !== !!Q.ao + '/' + (Q.samples ?? 4)) { post.dispose(); post = null; } } gfxPanel.draw();
+  const was = { ...P, smooth: smoothed() }; chooseGraphics(); resetSharp(); resize(); if (world) dressWorld(was);
+  if (post) { post.glow = P.glow; post.beams = P.beams; } changePicture(); gfxPanel.draw();
+}
+// Another kind of picture (shadows, the post pass, its samples) needs nearly every graphics program anew: the ride goes on in the one there is until they are
+// built (src/ready.js Swap). Nothing ridden: at once
+function changePicture() {
+  const to = picOf(), same = (a, b) => a.post === b.post && a.shadows === b.shadows && a.made === b.made; if (swap && same(swap.to, to)) return; dropSwap(); if (same(pic, to)) return;
+  if (mode !== 'ride' || !world || !rideDrawn) { takePicture(); return; }
+  const next = to.post ? postNow() : null; swap = new Swap(ready, (f) => { S.setShadows(to.shadows); try { f(); } finally { S.setShadows(pic.shadows); } }, () => [...S.passes(next && next.rt, world.farRoot), ...(next ? next.passes() : [])], to.shadows && !pic.shadows);
+  swap.to = to; swap.post = next; $('settings').classList.add('making');
+}
+function dropSwap() { if (swap && swap.post) swap.post.dispose(); swap = null; $('settings').classList.remove('making'); }
+// from now on the picture is as the settings have it
+function takePicture() {
+  const to = picOf(); if (to.post === pic.post && to.shadows === pic.shadows && to.made === pic.made && !swap) { if (pic.post && !post) post = postNow(); return; }
+  const next = swap && swap.post, was = post; if (swap) swap.done(); else ready.renew(); swap = null; pic = to; post = to.post ? next || postNow() : null; if (post && was) post.blur = was.blur; if (was) was.dispose(); S.setShadows(pic.shadows); resize(); $('settings').classList.remove('making');
 }
 const gfxPanel = new GraphicsPanel($('gfx'), { mix: () => G, custom: () => settings.quality === 'custom', set: (g) => { settings.quality = 'custom'; settings.gfx = g; saveSettings(); renderSettings(); changeGraphics(); }, waits: () => !!(ride && world && worldG && !sameWorld(worldG, G)), apply: applyGraphics, fps: () => (mode === 'ride' && stats.count > 20 ? stats.fps() : 0) });
 // the same place again, right where you are
@@ -721,9 +738,8 @@ async function startRide(p) {
   if (ride?.token !== token) return;
   mark('near');
   // every graphics program of the first picture, built while the loading screen is up (src/ready.js)
-  setSoft(!Q.post && P.glow, windowLight.value, S.lamp);
-  if (Q.post && !post) post = postNow();
-  await ready.all([...S.passes(Q.post ? post.rt : null, world.farRoot), ...(Q.post ? post.passes() : []), castShade.pass(rider)], (k) => stage('Lighting the trail', 0.94 + 0.06 * k)).catch(() => {});
+  dropSwap(); takePicture(); setSoft(!pic.post && P.glow, windowLight.value, S.lamp);
+  await ready.all([...S.passes(pic.post ? post.rt : null, world.farRoot), ...(pic.post ? post.passes() : []), castShade.pass(rider)], (k) => stage('Lighting the trail', 0.94 + 0.06 * k)).catch(() => {});
   if (ride?.token !== token) return;
   mark('programs');
   placeBike(world, bike, start.x, start.z, start.yaw);
@@ -1825,7 +1841,7 @@ function riderShadows() {
   const all = [{ model: rider, crashed: replay ? replay.f.crash : bike.crashed > 0, seat: (replay || ride).seat }];
   if (replay) { for (const p of replay.past) if (p.model) all.push({ model: p.model, crashed: !!p.f.crash, seat: p.model.userData.seat }); } else for (const r of together.local || []) { const m = together.models.get(r.id); if (m && m.visible) all.push({ model: m, crashed: !!r.s.crashed, seat: m.userData.seat }); }
   for (const p of passers) if (p.model) all.push({ model: p.model, crashed: false, seat: p.seat });
-  castShade.on = !!Q.shade; castShade.update(all, S.camera.position, S.sunDir, S.sharp, (x, z) => world.height(x, z), !Q.shadows);
+  castShade.on = !!Q.shade; castShade.update(all, S.camera.position, S.sunDir, S.sharp, (x, z) => world.height(x, z), !pic.shadows);
 }
 function frame() {
   requestAnimationFrame(frame);
@@ -1863,10 +1879,10 @@ const onRoad = (at) => { const a = replay || ride.lift ? [] : [{ x: bike.p.x, z:
 let photoFrame = false;   // the frame after a photo carries the photo's own (2x) render: not a slow GPU
 let brook = null, brookT = 0;   // the creek you hear (src/ambience.js), looked for a few times a second
 function frameBody(now, ms, dt) {
-  const s = photoFrame || Q.res ? null : scaler.sample(P.limit === 30 ? ms / 2 : ms); if (s) { if (!Q.post) resize(); keepRes(); }
+  const s = photoFrame || swap || Q.res ? null : scaler.sample(P.limit === 30 ? ms / 2 : ms); if (s) { if (!pic.post) resize(); keepRes(); }
   // Auto's safety net: smooth beats pretty. Frames slow even at the scaler's floor: a step down from the next ride
   // (not for a screen that is merely held at 30 frames a second: neither the pixels nor the processor are what's slow)
-  if (!photoFrame && !replay && settings.quality === 'auto' && QN !== 'low' && autoGuard.sample(scaler.futile && stats.cpuMs() < 12 ? 16.7 : ms, scaler.scale <= scaler.min || scaler.futile)) {
+  if (!photoFrame && !swap && !replay && settings.quality === 'auto' && QN !== 'low' && autoGuard.sample(scaler.futile && stats.cpuMs() < 12 ? 16.7 : ms, scaler.scale <= scaler.min || scaler.futile)) {
     settings.autoCap = stepDown(QN); saveSettings();
     toast(`Graphics on Auto: ${settings.autoCap === 'low' ? 'Low' : 'Medium'} from your next ride, to keep it smooth.`, 4000);
   }
@@ -1951,7 +1967,7 @@ function frameBody(now, ms, dt) {
   grass.update(world, S.camera.position.x, S.camera.position.z, 2.5, S.camera);
   understory.update(world, S.camera.position.x, S.camera.position.z, 1.5, S.camera); scrub.update(world, S.camera.position.x, S.camera.position.z, 1, S.camera); desert.update(world, S.camera.position.x, S.camera.position.z, 0.7, S.camera); strew.update(world, S.camera.position.x, S.camera.position.z, 1, S.camera); if (world.buildings) for (const c of [climbers, hedges]) c.update(world.buildings.list, world.buildings.place ? world.buildings.place.name : '', S.camera.position.x, S.camera.position.z, dt);
   if (world) lightSward(S.sunDir, S.sharp, world.loader);   // the ground's grain has the sun painted in
-  groundShade.update(S.camera.position.x, S.camera.position.z, S.sunDir, S.sharp, (x, z) => world.ground(x, z), world.rocks, understory, scrub, strew, world.forest, world.gardens.shade(S.camera.position.x, S.camera.position.z, performance.now()), desert, world.street ? world.street.shade(S.camera.position.x, S.camera.position.z, GSHADE[P.shade].R, !!Q.shadows) : null);
+  groundShade.update(S.camera.position.x, S.camera.position.z, S.sunDir, S.sharp, (x, z) => world.ground(x, z), world.rocks, understory, scrub, strew, world.forest, world.gardens.shade(S.camera.position.x, S.camera.position.z, performance.now()), desert, world.street ? world.street.shade(S.camera.position.x, S.camera.position.z, GSHADE[P.shade].R, pic.shadows) : null);
   if (!replay) { const go = bike.speed > 0.5 && !still; sound.planks = go && bike.grounded && world.onWood(bike.p.x, bike.p.z); sound.loam = go && !sound.planks ? world.loamAt(bike.p.x, bike.p.z) : 0; }
   sound.update(dt, replay || still ? QUIET : bike, !replay && !still && !!ride.legs && ride.legs.turning, replay || still ? 0 : inp.brake);
   heardNow = false;
@@ -1966,7 +1982,8 @@ function frameBody(now, ms, dt) {
   // after dark: the helmet lamp lights the trail ahead; every rider's lamp and rear light glow
   headlamp.update(rider.position, rider.rotation.y, (x, z) => world.height(x, z), S.lamp, dt);
   setRiderLights(S.lamp); dust.setLevel(S.level); air.setLevel(S.level);
-  S.drift(dt, !!Q.post);
+  if (swap && !(replay && replay.shoot) && swap.step()) takePicture();   // (before anything of this frame goes by which picture it is)
+  S.drift(dt, pic.post);
   if (WET[3] !== snowWant) setSnow(Math.abs(snowWant - WET[3]) < 0.01 ? snowWant : WET[3] + (snowWant - WET[3]) * (1 - Math.exp(-dt * 1.2)));
   tickWeather(dt); S.camera.getWorldDirection(looking); rain.update(S.camera.position, S.scene.fog.color, P.weather ? RAIN.N[P.weather] : 0, RAIN.CUBE[P.weather] || RAIN.CUBE.medium, looking, dt);
   leafFall.update(dt, S.camera.position, looking, P.weather ? world : null, P.weather);
@@ -1983,13 +2000,13 @@ function frameBody(now, ms, dt) {
   peakFrame(); againHud(); poseFrame(performance.now()); ghostTag(); flagFrame(dt);
   const shooting = replay && replay.shoot;
   if (shooting) { S.renderer.setPixelRatio(photoScale(innerWidth, innerHeight, devicePixelRatio)); S.renderer.setSize(innerWidth, innerHeight, false); }
-  S.sky.material.uniforms.post.value = Q.post ? 1 : 0; setHazePost(Q.post, S.renderer.toneMappingExposure, S.eye);
-  setSoft(!Q.post && P.glow, windowLight.value, S.lamp);
-  beams.update(dt, !Q.post && P.beams, S.camera, S.sunDir, RAYS[0], beamHue.setRGB(SKY_F[42], SKY_F[43], SKY_F[44]), treeShade, landHigh);
+  S.sky.material.uniforms.post.value = pic.post ? 1 : 0; setHazePost(pic.post, S.renderer.toneMappingExposure, S.eye);
+  setSoft(!pic.post && P.glow, windowLight.value, S.lamp);
+  beams.update(dt, !pic.post && P.beams, S.camera, S.sunDir, RAYS[0], beamHue.setRGB(SKY_F[42], SKY_F[43], SKY_F[44]), treeShade, landHigh);
   if (shooting || ++frameNo % renderEvery === 0) {
-    riderShadows(); if (Q.post && !post) post = postNow();
-    if (!shooting) ready.look(S.scene, S.camera, Q.post ? post.rt : null, vital);
-    if (Q.post) {
+    riderShadows();
+    if (!shooting) ready.look(S.scene, S.camera, pic.post ? post.rt : null, vital);
+    if (pic.post) {
       // speed blur from ~40 km/h, full by ~85 km/h; none in replays' slow motion or photos
       const want = !P.blur || replay || still || !bike || bike.crashed ? 0 : clamp((bike.speed - 11) / 13, 0, 1) * 0.7;
       post.blur += (want - post.blur) * Math.min(1, dt * 4);
@@ -2684,4 +2701,4 @@ if (!qs.get('at') && PORTAL && PORTAL.land) {
   if (Number.isFinite(lat) && Number.isFinite(lon)) startRide({ ...(f || {}), name: qs.get('n') || (f && f.name) || 'Trails', lat, lon, trail: qs.get('t') || (f && f.trail) || undefined, challenge, crew: (qs.get('crew') || '').toUpperCase() || undefined, daily: /^\d{4}-\d\d-\d\d$/.test(qs.get('d') || '') ? qs.get('d') : undefined, drawn: decodeTrail(qs.get('dl')) ? qs.get('dl') : undefined });
   else showPicker();
 } else showPicker();
-window.__dirtline = { get dual() { return dual; }, get dash() { return dash; }, notes, leaveNote, get noteNear() { return noteNear; }, fires, lightFire, firePlace, again, balls, throwBall, tilt, ready, decodeTrail, graphics: { get G() { return G; }, get Q() { return Q; }, get waits() { return gfxPanel.waits(); } }, farBook, get ghost() { return ghostModel; }, desert, beams, get post() { return post; }, houseShade, evening, drawScene: (t) => S.draw(t, world && world.farRoot), stage: S, tmap, maker, layDrawn, trailLink, sketches, paused, get tumble() { return tumble; }, dust, strew, climbers, hedges, groundShade, wildlife, crowd, walkers, locals, field, stages, train, company, line: lineAhead, castShade, get frameNow() { return lastFrame; }, screenRatio: () => (Q.post ? most() : own() * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; QN = effectiveQuality(q, DEV, settings.autoCap); Q = QUALITY[QN]; resize(); }, get quality() { return QN; }, dev: DEV, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage, peakLabels, tshade, treeShade, understory, birds, scaler };
+window.__dirtline = { get dual() { return dual; }, get dash() { return dash; }, notes, leaveNote, get noteNear() { return noteNear; }, fires, lightFire, firePlace, again, balls, throwBall, tilt, ready, decodeTrail, graphics: { get G() { return G; }, get Q() { return Q; }, get waits() { return gfxPanel.waits(); } }, farBook, get ghost() { return ghostModel; }, desert, beams, get post() { return post; }, houseShade, evening, drawScene: (t) => S.draw(t, world && world.farRoot), stage: S, tmap, maker, layDrawn, trailLink, sketches, paused, get tumble() { return tumble; }, dust, strew, climbers, hedges, groundShade, wildlife, crowd, walkers, locals, field, stages, train, company, line: lineAhead, castShade, get frameNow() { return lastFrame; }, get swap() { return swap; }, screenRatio: () => (pic.post ? most() : own() * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; QN = effectiveQuality(q, DEV, settings.autoCap); Q = QUALITY[QN]; resize(); }, get quality() { return QN; }, dev: DEV, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage, peakLabels, tshade, treeShade, understory, birds, scaler };
