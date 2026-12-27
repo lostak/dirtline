@@ -12,12 +12,14 @@ import { juniperShare } from './climate.js';
 import { overShade } from './castshade.js';
 import { lightOnce, hazeOnce } from './leaflight.js';
 import { dampen } from './rain.js';
+import { SNOW, SNOW_WHITE, v3 } from './winter.js';
 
 // R: how far they stand (m), MAX: how many are drawn at most
 // FAR: how far some of them do, one in THIN, and grown to BIG times their size by then: thickets, where one shrub is a pixel or two
 export const SCRUB = { low: { R: 170, FAR: 380, MAX: 2000 }, medium: { R: 190, FAR: 420, MAX: 3800 }, high: { R: 260, FAR: 520, MAX: 7000 } };
 export const THIN = 4, BIG = 1.6;
 export const CHUNK = 32, FADE = 25, CLOSE = 160;   // m: planted in squares of; they shrink into the ground over the last of the way
+export const SNOWED = { SIZE: 0.68, CAP: [0.3, 0.62] };   // under snow: how much of its height sticks out, and from where to where up it the snow on it begins
 // a shrub's outline, unit size: [across, up, how light], from the foot on one side over the top to the other, round a dark
 // heart. Leafy, so no two edges line up; a mirrored one looks like another shrub.
 const RIM = [[-0.26, 0.0, 0.5], [-0.46, 0.1, 0.72], [-0.44, 0.24, 0.78], [-0.56, 0.34, 1.0], [-0.47, 0.5, 0.98], [-0.42, 0.64, 1.2], [-0.24, 0.66, 1.1], [-0.13, 0.8, 1.32], [0.05, 0.73, 1.18], [0.2, 0.84, 1.36], [0.3, 0.66, 1.14], [0.47, 0.62, 1.2], [0.45, 0.45, 0.96], [0.57, 0.3, 0.98], [0.44, 0.18, 0.76], [0.47, 0.07, 0.66], [0.26, 0.0, 0.5]];
@@ -33,7 +35,7 @@ export function scrubMaterial(U) {
   m.onBeforeCompile = (sh) => {
     sh.uniforms.scrubR = U;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
-      attribute vec4 at, look; attribute float shade; uniform vec3 scrubR; varying vec3 vScrub;`)
+      attribute vec4 at, look; attribute float shade; uniform vec3 scrubR; uniform vec4 wetP; varying vec3 vScrub;`)
       .replace('#include <beginnormal_vertex>', `
         vec2 toCam = cameraPosition.xz - at.xz; float camD = max(length(toCam), 0.1); toCam /= camD; vec3 across = vec3(toCam.y, 0.0, -toCam.x);
         vec3 objectNormal = normalize(vec3(0.0, 0.9, 0.0) + across * position.x * look.a * 0.9 + vec3(toCam.x, 0.0, toCam.y) * 0.45);`)
@@ -41,12 +43,15 @@ export function scrubMaterial(U) {
         // (at.w under 0: one of those that stand on past the others)
         float size = abs(at.w) * clamp((camD - scrubR.x + 8.0) / 8.0, 0.0, 1.0) * clamp(((at.w < 0.0 ? scrubR.z : scrubR.y) - camD) / ${FADE.toFixed(1)}, 0.0, 1.0);
         if (at.w < 0.0) size *= 1.0 + ${(BIG - 1).toFixed(2)} * smoothstep(scrubR.y * 0.6, scrubR.y * 1.3, camD);
+        // (in winter they are half snowed in, white over the top and bare twigs under it)
+        size *= 1.0 - ${(1 - SNOWED.SIZE).toFixed(2)} * wetP.w;
         vec3 transformed = at.xyz + (across * position.x * look.a + vec3(0.0, position.y, 0.0)) * size;
-        vScrub = look.rgb * shade;`);
-    dampen(sh, 0.6); lightOnce(sh, true); hazeOnce(sh);
+        vScrub = look.rgb * shade;
+        if (wetP.w > 0.0) vScrub = mix(vScrub, mix(${v3(SNOW.TWIG)} * (1.0 + shade), ${SNOW_WHITE} * (0.7 + 0.3 * min(shade, 1.0)), smoothstep(${SNOWED.CAP[0].toFixed(2)}, ${SNOWED.CAP[1].toFixed(2)}, position.y + 0.12 * sin(at.x * 7.0 + position.x * 9.0))), wetP.w);`);
+    dampen(sh); lightOnce(sh, true); hazeOnce(sh);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vScrub;').replace('#include <color_fragment>', 'diffuseColor.rgb = vScrub;');
   };
-  m.customProgramCacheKey = () => 'dirtline-scrub5';
+  m.customProgramCacheKey = () => 'dirtline-scrub6';
   return m;
 }
 // how the full shrub's leaves come out on the whole (linear), before its own tint

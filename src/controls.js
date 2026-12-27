@@ -60,6 +60,7 @@ export const KEY_ROWS = [
   ['C', 'Camera · [Esc] map · [F3] frame rate'],
   ['N', 'Mute or unmute your microphone (private crews, once voice is on)'],
   ['G', 'Put a hand up: side by side with a friend who does the same, that is a high five'],
+  ['Q', 'Throw a snowball, where snow lies: at whoever rides near you, or straight ahead'],
   ['X', 'Mark the jump ahead (or where you stand) for the riders with you · on the trail map: hold a spot'],
   ['Draw a trail', 'On the trail map: hold the mouse button and draw a line down the hill, then ride it or send it to a friend. The right button moves the map'],
   ['1 – 6', 'Quick chat to riders nearby: Follow me · Wait up · Race you down? · Nice line! · Lift? · Watch this'],
@@ -82,6 +83,7 @@ export const TOUCH_ROWS = [
   ['Draw a trail', 'On the trail map: draw a line down the hill with one finger, then ride it or send it to a friend. Two fingers move the map'],
   ['Buttons at the top', 'Trails and lifts (start a run again from there) · rider progress · riders · camera · replay and photo · share · settings · back to the map. While you ride they fold behind the three dots'],
   ['Speech bubble', 'There while friends are near: quick chat, a hand up for a high five, or mark the jump ahead'],
+  ['Snowball', 'There where snow lies and somebody rides near: tap to throw one at them'],
   ['Microphone', 'Mute or unmute (private crews, once voice is on)'],
   ['In a replay', 'Drag to look around, pinch to zoom, slide the bar to skip. Friends who rode near you are in it: tap a name to follow that rider'],
 ];

@@ -161,3 +161,11 @@ test('a group run on one of two trails of the same name takes everyone to the sa
   const c = new Crew(mk, me('c', 'Cleo'), opts); await c.place(50.1, -122.9); if (c.group) assert.deepEqual(c.group.start, a.group.start);
   for (const bad of [null, 'x', [1], [91, 0], [0, 181], [NaN, 0], [1, 2, 3], ['1', 2]]) assert.equal(cleanStart(bad), null); assert.deepEqual(cleanStart([50.12345678, -122.5]), [50.123457, -122.5]);
 });
+
+test('a snowball goes to everybody here, whom it met too, and nobody can throw a storm of them', async () => {
+  let t = 1e6; const mk = hub(), a = new Crew(mk, me('a', 'Alpha')), b = new Crew(mk, me('b', 'Bravo')), c = new Crew(mk, me('c', 'Cleo')); for (const x of [a, b, c]) { x.clock = () => t; await x.place(1, 1); }
+  const got = []; for (const [w, x] of [['b', b], ['c', c]]) x.onChange = (k, d) => { if (k === 'ball' || k === 'hit') got.push([w, k, d.id, d.i, k === 'ball' ? d.g : d.w]); };
+  a.ball({ lat: 1, lon: 1, h: 1.4, v: [1, 2, 3], i: 7, g: 'b' }); a.ballHit(7, 'b'); a.ballHit(7, 'nobody');
+  assert.deepEqual(got.sort(), [['b', 'ball', 'a', 7, 'b'], ['b', 'hit', 'a', 7, 'b'], ['c', 'ball', 'a', 7, 'b'], ['c', 'hit', 'a', 7, 'b']]);
+  got.length = 0; for (let i = 0; i < 50; i++) { t += 20; a.ball({ lat: 1, lon: 1, h: 1, v: [0, 0, 0], i, g: null }); } assert.ok(got.filter((g) => g[0] === 'b').length <= 2, `${got.length / 2} in a second`);
+});

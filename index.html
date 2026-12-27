@@ -110,6 +110,7 @@
 <link rel="modulepreload" href="src/plantings.js">
 <link rel="modulepreload" href="src/farflag.js">
 <link rel="modulepreload" href="src/again.js">
+<link rel="modulepreload" href="src/snowball.js">
 <link rel="modulepreload" href="src/crewsky.js"><link rel="modulepreload" href="src/crewbest.js"><link rel="modulepreload" href="src/tilt.js">
 <link rel="modulepreload" href="src/crewday.js">
 <link rel="modulepreload" href="src/woodjump.js">
@@ -610,7 +611,11 @@ body.touch #chatPop:not(.hide){position:absolute;display:grid;grid-template-colu
 #chatPop button{min-height:42px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.07);color:var(--ink);font:650 13px Inter,sans-serif}#chatPop button:active{transform:scale(.95)}
 #chatPop div{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:4px}#chatPop div button{flex:1 0 42px;font-size:19px;padding:0}
 @media (orientation:portrait){body.touch #chatBtn:not(.hide){top:calc(246px + var(--sat));left:calc(12px + var(--sal))}body.touch #chatPop:not(.hide){grid-template-columns:1fr 1fr;width:236px;top:calc(246px + var(--sat));left:calc(64px + var(--sal))}}
-body.watching #chatBtn,body.watching #chatPop{display:none!important}
+/* a snowball: there while snow lies and somebody is near enough to throw at */
+#ballBtn{position:absolute;display:flex;align-items:center;justify-content:center;gap:7px;height:44px;min-width:44px;border-radius:22px;color:#fff;z-index:6;pointer-events:auto;left:calc(16px + var(--sal));bottom:calc(204px + var(--sab));transition:opacity .15s,transform .1s}#ballBtn.hide{display:none}#ballBtn svg{width:23px;height:23px}#ballBtn:active{transform:scale(.93)}#ballBtn.wait{opacity:.45}
+body.touch #ballBtn{bottom:auto;top:calc(132px + var(--sat));left:calc(14px + var(--sal))}body.touch #ballBtn kbd{display:none}
+@media (orientation:portrait){body.touch #ballBtn{top:calc(298px + var(--sat));left:calc(12px + var(--sal))}}
+body.watching #ballBtn,body.watching #chatBtn,body.watching #chatPop{display:none!important}
 body.touch #chatBtn:not(.hide)~#micBtn{margin-left:52px}
 .rtag.talk b{background:#9be38c;color:#0c1411}
 .rtag.spot b{background:rgba(8,14,12,.72);border-bottom:2px solid currentColor}
@@ -978,6 +983,7 @@ body.portal { -webkit-user-select: none; user-select: none; }
 
 <div id="hud" class="hide">
   <div id="hudTL" class="glass"><div id="placeName"></div><div id="trailName"><span class="dif dn"></span><span>Freeride</span></div><div id="perfLine" class="hide" aria-live="off"></div></div>
+  <button id="ballBtn" class="glass hide" type="button" title="Throw a snowball (Q)" aria-label="Throw a snowball"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="15" cy="9" r="5.5" fill="currentColor" stroke="none"/><path d="M3 21l5-5M3 15l3-3M9 21l3-3"/></svg><kbd>Q</kbd></button>
   <button id="chatBtn" class="glass hide" type="button" aria-label="Quick chat" aria-expanded="false" aria-controls="chatPop"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 5h16v11H10l-5 4v-4H4z"/></svg></button>
   <div id="chatPop" class="glass hide" role="group" aria-label="Quick chat"></div>
   <button id="micBtn" class="glass hide" type="button" title="Mute or unmute (N)" aria-label="Mute your microphone"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/><path class="slash" d="M4 4l16 16"/></svg><span id="micWho"></span></button>

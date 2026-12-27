@@ -16,6 +16,7 @@ import { overShade } from './castshade.js';
 import { coverOf } from './groundcover.js';
 import { leafLight, hazeOnce } from './leaflight.js';
 import { dampen } from './rain.js';
+import { SNOW_WHITE } from './winter.js';
 import { inView, viewOf, TURN } from './grass.js';
 import { lot } from './house-style.js';
 import { BEDS } from './plantings.js';
@@ -157,12 +158,22 @@ function bloom(sh) {
       }
       #include <normal_fragment_begin>`);
 }
+// a bare shrub in deep snow: it lies in clumps on the upper twigs, thicker towards the top (CAP: from where up it to where; HOLD: how much of a clump's leafy shape it fills)
+export const CAPPED = { CAP: [0.05, 0.62], HOLD: [0.34, 0.5], SINK: 0.16 };
+function capped(sh) {
+  const f = (v) => v.toFixed(2);
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vCap;').replace('#include <begin_vertex>', `#include <begin_vertex>
+        vCap = wetP.w * smoothstep(${f(CAPPED.CAP[0])}, ${f(CAPPED.CAP[1])}, position.y); transformed.y -= ${f(CAPPED.SINK)} * wetP.w;`);
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vCap;').replace('#include <alphatest_fragment>', `
+      if (vCap > 0.0 && vSnow < 0.0) { float held = smoothstep(${f(CAPPED.HOLD[0])}, ${f(CAPPED.HOLD[1])}, vCap * (0.35 + 0.8 * fol.r)); diffuseColor.rgb = mix(diffuseColor.rgb, ${SNOW_WHITE}, held); diffuseColor.a = max(diffuseColor.a, fol.a * held); }
+      #include <alphatest_fragment>`);
+}
 export function plantMaterial(radius, fern) {
   const m = new THREE.MeshLambertMaterial(foliageParams(false));
   m.onBeforeCompile = (sh) => {
     wearFoliage(sh, false); leafLight(sh); hazeOnce(sh, true); dampen(sh);
     sh.uniforms.uWind = wind; sh.uniforms.uR = radius;
-    if (!fern) bloom(sh);
+    if (!fern) { bloom(sh); capped(sh); }
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWind;\nuniform float uR;' + DUCK_GLSL)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         #ifdef USE_INSTANCING
@@ -176,7 +187,7 @@ export function plantMaterial(radius, fern) {
           transformed *= clamp((uR - gd) / 8.0, 0.0, 1.0) * ${fern ? '(1.0 - wetP.w) * ' : ''}standing(instanceMatrix[3].xyz - cameraPosition, length(instanceMatrix[0].xyz));
         #endif`);
   };
-  m.customProgramCacheKey = () => (fern ? 'dirtline-fern11' : 'dirtline-shrub12');
+  m.customProgramCacheKey = () => (fern ? 'dirtline-fern11' : 'dirtline-shrub13');
   return m;
 }
 

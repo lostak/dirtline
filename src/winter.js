@@ -4,13 +4,13 @@
 // snow that lies there today decides (Open-Meteo's snow depth), and until that is known, the time of year and the height.
 // Pure (tested); knows nothing of three.js.
 export const SNOW = {
-  WHITE: [0.655, 0.70, 0.77],            // linear albedo: bright, with the eye (src/eye.js) where it is
+  WHITE: [0.82, 0.865, 0.94],            // linear albedo: sunlit snow shines, and its shade is still blue-grey
   PACKED: 0.8,                           // ridden snow, against that
   STEEP: [0.5, 0.72],                    // world normal.y from which it holds .. lies everywhere
   TRAIL: { MID: 0.22, EDGE: 1.05, SOFT: 0.16, WET: 0.72 },   // share of the riding line and of the shoulders under it; how soft its patches end; the dirt between is damp
   WOODS: 0.3,                            // less of it on the ground under thick crowns
   TREES: [0.035, 0.085],                 // a photo this dark, far away, is forest: it shows through
-  NEEDLES: 0.72, FAR: 0.5, TWIG: [0.085, 0.07, 0.06],   // most of a bough's upper side; bare twigs
+  NEEDLES: 0.72, FAR: 0.5, TWIG: [0.17, 0.152, 0.14],   // most of a bough's upper side; bare twigs
   HAZE: 1.5,                             // twigs thinner than a pixel, drawn a pixel wide: paler by this
   LIFT: [14, 42, 0.5],                   // m off, from where a spruce is a few upright cards .. and nothing else, and how much more of them the snow takes for that
   TOP: [5.5, 9.5, 0.45],                 // m up a tree as it is built (src/foliage.js: they are 11 to 12 high), from where more of it lies on the boughs .. most, and how much more
@@ -57,8 +57,33 @@ export const SNOW_GROUND = `
           float under = clamp(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)) * 5.0, 0.0, 1.0);
           // (close by not: blades and needles showed as scratches in it. There it has crumbs of its own, the earth's: sw, src/groundcover.js)
           under = mix(under, clamp(0.5 + 1.1 * (mix(sw.g, 0.5, 0.6 * sw.a) - 0.5), 0.0, 1.0), 0.85 * swf);
-          diffuseColor.rgb = mix(diffuseColor.rgb * (1.0 - 0.25 * wetP.w), ${SNOW_WHITE} * (0.72 + 0.2 * dn + 0.26 * under), snowK);
+          diffuseColor.rgb = mix(diffuseColor.rgb * (1.0 - 0.25 * wetP.w), ${SNOW_WHITE} * (0.72 + 0.2 * dn + 0.26 * under), snowK); snowOn = snowK;
         }`;
+// The wind's work in it: ripples round your wheels, drifts up the slope, and long soft swells as far as you can see. They are only
+// tilted light (the ground's own shape stays), laid as plain waves that bend and die away, each gone before it is finer than a pixel.
+// [m from crest to crest, how steep, way it runs in rad, m off from which it fades .. is gone]
+export const DRIFTS = { WAVES: [[2.7, 0.14, 0.5, 22, 60], [8.3, 0.16, 0.85, 80, 240], [31, 0.13, 0.3, 320, 1000], [118, 0.11, 0.95, 1400, 4200]], BEND: 0.9,
+  SHADE: [0.6, 0.72, 0.9], LIT: 1.12, TURN: [0.35, 1.3] };   // (a picture's bright end is squeezed together, and bright snow lost its shape in it: what is turned from the sun is this much of what flat ground is, and bluer, and what faces it this much more; from what share of the light flat ground has .. to)
+// how the snow's surface tilts at a place, camD m off: [dh/dx, dh/dz] (JS twin of the shader's)
+export function driftAt(x, z, camD) {
+  let gx = 0, gz = 0, bend = 0;
+  for (const [L, S, a, from, to] of [...DRIFTS.WAVES].reverse()) {
+    const c = Math.cos(a), s = Math.sin(a), k = 2 * Math.PI / L, u = (x * c + z * s) * k, b = Math.sin((z * c - x * s) * k * 0.37), w = Math.cos(u + 1.4 * bend + DRIFTS.BEND * b) * (0.6 + 0.4 * bend) * S * (1 - ss(from, to, camD));
+    gx += w * c; gz += w * s; bend = b;
+  }
+  return [gx, gz];
+}
+export const SNOW_DRIFTS = `
+  if (snowOn > 0.0) {
+    vec2 dg = vec2(0.0); float bend = 0.0, b;
+${[...DRIFTS.WAVES].reverse().map(([L, S, a, from, to], i) => { const k = 2 * Math.PI / L, g = (v) => v.toFixed(6), c = Math.cos(a), s = Math.sin(a); return `${i === DRIFTS.WAVES.length - 1 ? '    #ifdef GROUND_COVER   // (the ripples round the wheels: not on Low)\n' : ''}    ${i ? `if (camD < ${f(to)}) { ` : '{ '}b = sin(dot(vWorldP.xz, vec2(${g(-s * k * 0.37)}, ${g(c * k * 0.37)}))); dg += cos(dot(vWorldP.xz, vec2(${g(c * k)}, ${g(s * k)})) + 1.4 * bend + ${f(DRIFTS.BEND)} * b) * (0.6 + 0.4 * bend) * ${f(S)} * (1.0 - smoothstep(${f(from)}, ${f(to)}, camD)) * vec2(${g(c)}, ${g(s)}); bend = b; }`; }).join('\n')}
+    #endif
+    normal = normalize(normal - (viewMatrix * vec4(dg.x, 0.0, dg.y, 0.0)).xyz * snowOn);
+    #if NUM_DIR_LIGHTS > 0
+      vec3 sunL = directionalLights[0].direction; float faces = dot(normalize(normalize(vNormal) - (viewMatrix * vec4(dg.x, 0.0, dg.y, 0.0)).xyz), sunL) / max(0.08, dot(viewMatrix[1].xyz, sunL));
+      diffuseColor.rgb *= mix(vec3(1.0), mix(${v3(DRIFTS.SHADE)}, vec3(${f(DRIFTS.LIT)}), smoothstep(${f(DRIFTS.TURN[0])}, ${f(DRIFTS.TURN[1])}, faces)), snowOn * min(1.0, directionalLights[0].color.r * 0.8));
+    #endif
+  }`;
 // the trail: brown in the line, white to its sides. edge: 0 .. 1 across it, line: how much ridden, r: a rag of noise 0 .. 1
 export const SNOW_TRAIL = `
           if (wetP.w > 0.0) {

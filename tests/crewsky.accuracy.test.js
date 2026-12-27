@@ -37,3 +37,11 @@ test('a newcomer who is in the room before they can hear is told once more', () 
   c.greet('cy'); assert.equal(jobs.length, 0, 'strangers are told nothing'); c.crew = 'ABCDEF'; c.peers.set('cy', { id: 'cy', name: 'Cy', interp: { latest: null } }); c.pickSky('rain', 'winter'); sent.length = 0; c.greet('cy'); assert.deepEqual([sent, told], [[['sky', 'cy']], ['cy']]);
   jobs[0](); assert.equal(sent.length, 2); assert.equal(told.length, 2); c.greet('cy'); c.peers.clear(); jobs[1](); assert.equal(sent.length, 3, 'gone meanwhile');
 });
+test('a friend who rode beside you and then joins your crew is told its sky, though you knew them already', () => {
+  const sent = [], t = {}, c = new Crew(() => t, { id: 'ann', name: 'Ann', frame: 'orange', jersey: 'red' }, { clock: () => 1e6, mesh: false }); c.send = (m, to) => sent.push([m.type, to]); c.later = () => {}; c.t = t; c.crew = 'ABCDEF'; c.room = 'crew-ABCDEF';
+  // heard over the direct link they still have, before they are in the crew's room: what goes out now is lost on them
+  c.receive({ type: 's', d: [] }, 'ben'); c.peers.set('ben', { id: 'ben', name: 'Rider', interp: { latest: null }, unlisted: true, recv: 1e6 }); c.pickSky('rain', 'winter'); const skies = () => sent.filter((m) => m[0] === 'sky'); assert.deepEqual(skies(), [['sky', undefined]]);
+  const ben = { id: 'ben', name: 'Ben' }; c.syncPeers([ben], t); assert.deepEqual(skies(), [['sky', undefined], ['sky', 'ben']]); c.syncPeers([ben], t); c.syncPeers([ben, { id: 'cy', name: 'Cy' }], t); assert.deepEqual(skies().slice(2), [['sky', 'cy']], 'once each');
+  // among strangers nobody is greeted
+  sent.length = 0; c.crew = null; c.peers.clear(); c.syncPeers([ben], t); assert.equal(skies().length, 0);
+});

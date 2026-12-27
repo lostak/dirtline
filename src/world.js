@@ -51,7 +51,7 @@ import { funAt } from './funmaps.js';
 import { photoGlsl, photoAlbedo, srgbToLinear } from './phototrue.js';
 import { RIBS_MAP } from './farslope.js';
 import { SLENDER, sidesOf, slender } from './slender.js';
-import { SNOW_GROUND, SNOW_TRAIL, SNOW_JUMP, ICE, iceSnow } from './winter.js';
+import { SNOW_GROUND, SNOW_DRIFTS, SNOW_TRAIL, SNOW_JUMP, ICE, iceSnow } from './winter.js';
 import { WET_U, WET_PARS, WET_SKY, WET_SHEEN, PUDDLE_PARS, RAIN, WET, puddleLevel, puddleDeep, puddleBend, rutSide, wettenAs } from './rain.js';
 import { MEADOW_U, MOOR_U, EARTH_U, earthHue, meadow, coverOf, LITTER, meadowHue, COVER_PARS, COVER_MAP, GRAIN_MAP, COVER_BUMP, LITTER_K, LITTER_MAP, FLOOR_U, floorOf, groundLights, KEEN } from './groundcover.js';
 import { Forest, FOREST } from './forest.js';
@@ -196,16 +196,17 @@ export function groundMaterial(hole, cover = false, sea = null, clip = null) {
         ${CLIFF_MAP}${LEDGE_MAP}
         // everything above works on the photo's own colours; turn them into the albedo that renders as the photo
         diffuseColor.rgb = photoTrue(diffuseColor.rgb);
+        float snowOn = 0.0;   // how much of the ground here is snow
         // rain: wet soil and rock are darker (the albedo), and flat ground takes a water film's sheen (below)
         diffuseColor.rgb *= 1.0 - ${(1 - RAIN.DARK).toFixed(2)} * wetP.x;
         ${SNOW_GROUND}
         float wetFlat = smoothstep(0.7, 0.95, wn.y) * (1.0 - smoothstep(200.0, 900.0, camD));`)
-      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n' + COVER_BUMP + SLAB_BUMP)
+      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n' + COVER_BUMP + SLAB_BUMP + SNOW_DRIFTS)
       .replace('#include <lights_fragment_begin>', () => groundLights(THREE.ShaderChunk.lights_fragment_begin))
       .replace('#include <opaque_fragment>', WET_SKY + SLAB_POOL + WET_SHEEN + (sea ? '\nif (atSea) { vec3 toC = normalize(cameraPosition - vWorldP), away = normalize(vec3(-toC.x, 0.0, -toC.z)); outgoingLight = farSea(toC.y, ' + skyLevel('away', SEA_LOOK.RIM) + ', ' + skyLevel('away', SEA_LOOK.UPPER) + '); }\n' : '') + '#include <opaque_fragment>')
       .replace(AFTER_PARS, AFTER_PARS + (sea ? SKY_THERE_GLSL : ''));
   };
-  m.customProgramCacheKey = () => 'dirtline-ground33' + (cover ? '-cover' : '') + (hole ? '-hole' : '') + (sea ? '-sea' + sea.level : '') + (clip ? '-clip' : '');
+  m.customProgramCacheKey = () => 'dirtline-ground34' + (cover ? '-cover' : '') + (hole ? '-hole' : '') + (sea ? '-sea' + sea.level : '') + (clip ? '-clip' : '');
   return m;
 }
 
