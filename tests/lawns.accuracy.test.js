@@ -66,3 +66,9 @@ test('the rim goes into the mesh drawn from close by', () => {
   const [[b]] = green(1), G = new Gardens({ region: 'west', roads: () => ({ near: () => streets }), free: () => true, ground: () => 0, town: () => 0, way: () => null, door: () => null, snow: () => 0 }); b.rect = null; b.style = S; G.set([b]); const M = mesh(), N = mesh(), O = mesh(); G.build(b, M, piece, N); G.build(b, O, piece);
   assert.ok(N.pos.length > 9 * 500); assert.deepEqual(M.pos, O.pos);
 });
+test('something at the rim of the land makes the lawn smaller, not none; a wing of the house or the one next door is nothing in its way', () => {
+  const [[b, l]] = green(1), far = Math.max(...l.shape.map((p) => p[0])), edge = far - 1, near = plan(b, { free: (x) => x < edge });
+  assert.ok(near && Math.max(...near.shape.map((p) => p[0])) < edge && Math.abs(areaOf(near.shape)) < Math.abs(areaOf(l.shape)) && Math.abs(areaOf(near.shape)) - 12 * 9 >= LAWNS.LEAST);
+  const G = (built) => { b.rect = null; const g = new Gardens({ region: 'west', roads: () => ({ near: () => streets }), free: (x, z) => !(Math.abs(x) < far + 1 && Math.abs(z - 16) < 3), built, ground: () => 0, town: () => 0, way: () => null, door: () => null, snow: () => 0 }); g.set([b]); return g.lawn(b); };
+  assert.equal(G(), null); assert.ok(G((x, z) => Math.abs(z - 16) < 3));
+});

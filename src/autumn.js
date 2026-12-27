@@ -34,6 +34,8 @@ export const FALLS = [
   { id: 'elsewhere', box: [-90, 90, -180, 180], of: [['#d3a02b', 0.4], ['#b67b2c', 0.2], ['#a2973a', 0.14]], low: [['#a1652c', 0.3]] },
 ];
 export const fallAt = (lat, lon) => { const f = FALLS.find((x) => inside(x.box, lat, lon)); return f.of ? f : null; };
+// country whose trees never turn, nor drop their leaves for the winter
+export const leavesStay = (lat, lon) => !fallAt(lat, lon);
 // is it fall there now? (d: a Date)
 export function fallNow(lat, d = new Date()) { const [[m0, d0], [m1, d1]] = lat >= 0 ? FALL.NORTH : FALL.SOUTH, t = (d.getMonth() + 1) * 100 + d.getDate(); return t >= m0 * 100 + d0 && t <= m1 * 100 + d1; }
 // season: the setting: 'summer', 'fall' or 'live' (what it is there now)

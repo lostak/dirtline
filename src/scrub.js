@@ -12,7 +12,7 @@ import { juniperShare } from './climate.js';
 import { overShade } from './castshade.js';
 import { lightOnce, hazeOnce } from './leaflight.js';
 import { dampen } from './rain.js';
-import { SNOW, SNOW_WHITE, v3 } from './winter.js';
+import { SNOW, SNOW_WHITE, v3, EVER_U } from './winter.js';
 
 // R: how far they stand (m), MAX: how many are drawn at most
 // FAR: how far some of them do, one in THIN, and grown to BIG times their size by then: thickets, where one shrub is a pixel or two
@@ -33,9 +33,9 @@ export function scrubGeometry() {
 export function scrubMaterial(U) {
   const m = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.scrubR = U;
+    sh.uniforms.scrubR = U; sh.uniforms.uEver = EVER_U;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
-      attribute vec4 at, look; attribute float shade; uniform vec3 scrubR; uniform vec4 wetP; varying vec3 vScrub;`)
+      attribute vec4 at, look; attribute float shade; uniform vec3 scrubR; uniform vec4 wetP; uniform float uEver; varying vec3 vScrub;`)
       .replace('#include <beginnormal_vertex>', `
         vec2 toCam = cameraPosition.xz - at.xz; float camD = max(length(toCam), 0.1); toCam /= camD; vec3 across = vec3(toCam.y, 0.0, -toCam.x);
         vec3 objectNormal = normalize(vec3(0.0, 0.9, 0.0) + across * position.x * look.a * 0.9 + vec3(toCam.x, 0.0, toCam.y) * 0.45);`)
@@ -47,11 +47,11 @@ export function scrubMaterial(U) {
         size *= 1.0 - ${(1 - SNOWED.SIZE).toFixed(2)} * wetP.w;
         vec3 transformed = at.xyz + (across * position.x * look.a + vec3(0.0, position.y, 0.0)) * size;
         vScrub = look.rgb * shade;
-        if (wetP.w > 0.0) vScrub = mix(vScrub, mix(${v3(SNOW.TWIG)} * (1.0 + shade), ${SNOW_WHITE} * (0.7 + 0.3 * min(shade, 1.0)), smoothstep(${SNOWED.CAP[0].toFixed(2)}, ${SNOWED.CAP[1].toFixed(2)}, position.y + 0.12 * sin(at.x * 7.0 + position.x * 9.0))), wetP.w);`);
+        if (wetP.w > 0.0) vScrub = mix(vScrub, mix(mix(${v3(SNOW.TWIG)} * (1.0 + shade), vScrub, uEver), ${SNOW_WHITE} * (0.7 + 0.3 * min(shade, 1.0)), smoothstep(${SNOWED.CAP[0].toFixed(2)}, ${SNOWED.CAP[1].toFixed(2)}, position.y + 0.12 * sin(at.x * 7.0 + position.x * 9.0))), wetP.w);`);
     dampen(sh); lightOnce(sh, true); hazeOnce(sh);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vScrub;').replace('#include <color_fragment>', 'diffuseColor.rgb = vScrub;');
   };
-  m.customProgramCacheKey = () => 'dirtline-scrub6';
+  m.customProgramCacheKey = () => 'dirtline-scrub7';
   return m;
 }
 // how the full shrub's leaves come out on the whole (linear), before its own tint

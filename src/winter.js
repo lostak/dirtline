@@ -11,6 +11,7 @@ export const SNOW = {
   WOODS: 0.3,                            // less of it on the ground under thick crowns
   TREES: [0.035, 0.085],                 // a photo this dark, far away, is forest: it shows through
   NEEDLES: 0.72, FAR: 0.5, TWIG: [0.17, 0.152, 0.14],   // most of a bough's upper side; bare twigs
+  EVER: 0.8,                             // of that on trees that keep their leaves (EVER_U)
   HAZE: 1.5,                             // twigs thinner than a pixel, drawn a pixel wide: paler by this
   LIFT: [14, 42, 0.5],                   // m off, from where a spruce is a few upright cards .. and nothing else, and how much more of them the snow takes for that
   TOP: [5.5, 9.5, 0.45],                 // m up a tree as it is built (src/foliage.js: they are 11 to 12 high), from where more of it lies on the boughs .. most, and how much more
@@ -37,6 +38,9 @@ export function snowThere(lat, lon, y, d = new Date(), depth = null) {
   const w = deepWinter(lat, d); return w <= 0 ? 0 : ss(0, 150, y - snowLine(lat, lon) - (1 - w) * 2200);
 }
 // season: the setting
+// 1 where the broadleaf trees keep their leaves all winter (gums, New Zealand's bush: src/autumn.js leavesStay): snow lies on them as on a spruce's
+// boughs then, and they don't stand bare. Set by src/world.js for the place you ride
+export const EVER_U = { value: 0 };
 export const seasonSnow = (season, lat, lon, y, d, depth) => (season === 'winter' ? 1 : season === 'live' ? snowThere(lat, lon, y, d, depth) : 0);
 
 // ---------- GLSL (wetP.w: how much snow lies, 0 .. 1) ----------

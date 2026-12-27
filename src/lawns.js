@@ -5,11 +5,11 @@ import { COAT } from './facade-paint.js';
 import { lot } from './house-style.js';
 
 export const LAWNS = {
-  SHARE: { west: 0.72, east: 0.85, south: 0.85, alps: 0.5, sauerland: 0.7, highlands: 0.75, riviera: 0.3, desert: 0.1 },   // of the houses
+  SHARE: { west: 0.76, east: 0.88, south: 0.85, alps: 0.88, sauerland: 0.88, highlands: 0.85, riviera: 0.3, desert: 0.1 },   // of the houses
   HOUSE: [45, 1800],                            // m2 of a house that has one
   ROOM: [7, 6],                                 // m of it round a house without a fence, and by how much that varies; the street and the neighbours end it sooner
   CELL: 2.8, IN: 0.3, UP: 0.02, STEEP: 0.5,      // m: a piece of it; how far inside the land it ends; over the ground (under a path: DOORWAY.LIFT); no steeper
-  LEAST: 45, ASK: 3.5,                          // m2 that are worth it; m between the places along its edge where the way must be free
+  LEAST: 32, ASK: 3.5, LESS: [0, 1.5, 3, 4.5],  // m2 that are worth it; m between the places along its edge where the way must be free; m it may draw back all round for that
   GREENS: { west: ['#788d5a', '#829262', '#708855'], desert: ['#879262'], riviera: ['#7f905e'], other: ['#6d8850', '#768e56', '#66804c'] }, STRIPE: 1.1,
   // its rim: blades that hang over the edge, and longer ones the mower can't get at along walls and paths. EVERY: m from one to the next; WIDE: at its
   // foot (on average as much as EVERY: they hide the edge between them); HANG: how high it starts and how far out it falls; STAND: how high up the wall and how far from it
@@ -26,9 +26,11 @@ export const inside = (S, x, z) => { const w = Math.sign(areaOf(S)); for (let i 
 export const lawnFor = (b, R, region) => { const a = 4 * R.hl * R.hw; return !(b.trades && b.trades.length) && !b.church && a >= LAWNS.HOUSE[0] && a <= LAWNS.HOUSE[1] && lot(b.id, 101) < (LAWNS.SHARE[region] ?? LAWNS.SHARE.west); };
 // the lawn of house b on its land, or null: { shape, colour, light, turned: the mower went across the house }. R: the house (rectOf); free(x, z): nothing of the map or the trails there
 export function planLawn(b, land, R, { region, free }) {
-  if (!land || !lawnFor(b, R, region)) return null; const shape = within(land, LAWNS.IN); if (shape.length < 3 || Math.abs(areaOf(shape)) - 4 * R.hl * R.hw < LAWNS.LEAST) return null;
-  // (a trail, a lift or water crosses it: then it isn't anybody's lawn)
-  for (let i = 0; i < shape.length; i++) { const a = shape[i], c = shape[(i + 1) % shape.length], n = Math.max(1, Math.ceil(Math.hypot(c[0] - a[0], c[1] - a[1]) / LAWNS.ASK)); for (let k = 0; k < n; k++) if (!free(a[0] + (c[0] - a[0]) * k / n, a[1] + (c[1] - a[1]) * k / n)) return null; }
+  if (!land || !lawnFor(b, R, region)) return null;
+  // (where a trail, a lift or water crosses the land the lawn ends before it: smaller all round, until its edge is free)
+  const clear = (S) => { for (let i = 0; i < S.length; i++) { const a = S[i], c = S[(i + 1) % S.length], n = Math.max(1, Math.ceil(Math.hypot(c[0] - a[0], c[1] - a[1]) / LAWNS.ASK)); for (let k = 0; k < n; k++) if (!free(a[0] + (c[0] - a[0]) * k / n, a[1] + (c[1] - a[1]) * k / n)) return false; } return true; };
+  let shape = null; for (const m of LAWNS.LESS) { const S = within(land, LAWNS.IN + m); if (S.length < 3 || Math.abs(areaOf(S)) - 4 * R.hl * R.hw < LAWNS.LEAST) return null; if (clear(S)) { shape = S; break; } }
+  if (!shape) return null;
   const G = LAWNS.GREENS[region] || LAWNS.GREENS.other; return { shape, house: b.outer, colour: G[Math.floor(lot(b.id, 102) * G.length)], turned: lot(b.id, 103) < 0.4 };
 }
 const inWalls = (P, x, z) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) if ((P[i][1] > z) !== (P[j][1] > z) && x < (P[j][0] - P[i][0]) * (z - P[i][1]) / (P[j][1] - P[i][1]) + P[i][0]) c = !c; return c; };

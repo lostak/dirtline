@@ -44,3 +44,12 @@ test('a new ride starts adjusted; at night the lamp decides', () => {
   // at dusk, with the lamp half on, half of it: no jump as Live's evening goes from one to the other
   let last = eyeWant(0.1, 0.4); for (let lamp = 0; lamp <= 1.001; lamp += 0.05) { e.reset(); const k = e.update(1 / 60, shade, 0, 0, 1, 0, 1 - lamp); assert.ok(k <= last + 1e-9 && last - k < 0.05, `lamp ${lamp.toFixed(2)}: ${k.toFixed(3)}`); last = k; } assert.ok(Math.abs(last - 1) < 1e-6);
 });
+
+test('a house ahead ends the look ahead: the sunny street in front of it is not taken for deep shade', () => {
+  const inHouse = (x) => (x > 7 ? [0, 0.1] : [1, 1]), wall = (x) => (x > 7 ? null : [1, 1]), e = new Eye(), was = new Eye();
+  assert.equal(e.update(0.1, wall, 0, 0, 1, 0), 1); assert.ok(was.update(0.1, inHouse, 0, 0, 1, 0) > 1.3, 'as it was');
+  // in the shade of the house itself the picture still brightens, by what is before the wall only
+  const shade = new Eye(); assert.ok(Math.abs(shade.update(0.1, (x) => (x > 7 ? null : [0, 0.7]), 0, 0, 1, 0) - eyeWant(0, 0.7)) < 1e-9);
+  // and right inside one nothing is known: it stays as it is
+  for (let i = 0; i < 50; i++) e.update(0.1, () => null, 0, 0, 1, 0); assert.equal(e.k, 1);
+});

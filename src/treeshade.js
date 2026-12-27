@@ -14,6 +14,7 @@
 //
 // Every lit material reads it through one hook beside the cloud and terrain shadows; treeShadeAt is the JS twin.
 import { WET } from './rain.js';
+import { EVER_U } from './winter.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { habitOf, wideAt } from './stature.js';
 import { SPRUCE, PINE, LEAFY, CONIFER, spruceRadius, pineRadius } from './foliage.js';
@@ -162,7 +163,7 @@ export class OccField {
       if (p) this.capsule(p[0], p[1], p[2], p[3], q[0], q[1], rs, w);
       p = [q[0], q[1], rs, w];
     }
-    this.fold(this.sun, (TSH.DENSE[kind] ?? TSH.DENSE[0]) * (kind === 1 ? 1 - TSH.BARE * WET[3] : 1));
+    this.fold(this.sun, (TSH.DENSE[kind] ?? TSH.DENSE[0]) * (kind === 1 ? 1 - TSH.BARE * WET[3] * (1 - EVER_U.value) : 1));
   }
   // the foot of a house (r: its outline, high: m to its eaves): less sky the nearer the wall. Without it houses seem to float on their lawns
   foot(r, high) {

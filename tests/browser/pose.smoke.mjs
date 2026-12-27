@@ -20,7 +20,8 @@ async function one(view) {
     T.crew = { me: { id: 'me', name: 'Me' }, peers, crew: 'TESTIN', joined: true, group: null, bike: null, feed: [], heal() {}, async place() {}, tick() {}, inBike: () => false, standings: () => [], trickBoard: () => [], trick: () => null, leave() {}, rename() {}, async setCrew() {}, react() {}, pose(g) { W.sent.push(g); return true; }, riders: () => them };
     const s = at(0, 0), hold = () => { if (W.hold && !d.replay) { Object.assign(d.bike.p, { x: s.x, z: s.z, y: d.world.height(s.x, s.z) }); Object.assign(d.bike.v, { x: 0, y: 0, z: 0 }); d.bike.speed = 0; d.bike.yaw = yaw; d.bike.crashed = 0; if (d.ride.run) d.ride.run = null; T.renderButton(); } requestAnimationFrame(hold); }; hold();
   });
-  await page.waitForFunction(() => window.__shown(document.getElementById('chatBtn')) && window.__dirtline.together.local.length === 2 && window.__dirtline.recorder.t > 2, null, { timeout: 25000 }).catch(async (e) => { console.log(await page.evaluate(() => JSON.stringify([document.getElementById('chatBtn').className, window.__dirtline.together.local.length, window.__dirtline.recorder.t, window.__dirtline.together.on]))); throw e; });
+  await page.waitForFunction(() => window.__shown(document.getElementById('chatBtn')) && window.__dirtline.together.local.length === 2 && window.__dirtline.recorder.t > 2, null, { timeout: 90000 })   /* (two seconds of riding are as many pictures, however long those take: 27 s on GitHub) */
+    .catch(async (e) => { console.log(await page.evaluate(() => JSON.stringify([document.getElementById('chatBtn').className, window.__dirtline.together.local.length, window.__dirtline.recorder.t, window.__dirtline.together.on]))); throw e; });
   await page.tap('#chatBtn'); const small = await page.evaluate(() => [...document.querySelectorAll('#chatPop button')].flatMap((e) => { const r = e.getBoundingClientRect(); return r.width < 40 || r.height < 40 ? [`${e.textContent} ${r.width}x${r.height}`] : window.__probe(e).map((x) => `${e.textContent} ${x}`); })); assert.deepEqual(small, [], view); await shot('words');
   const words = page.evaluate(() => new Promise((ok) => { const out = [], t = document.getElementById('toast'), o = new MutationObserver(() => { const s = t.textContent; if (out[out.length - 1] !== s) out.push(s); if (/Smile/.test(s)) { o.disconnect(); ok(out); } }); o.observe(t, { childList: true, characterData: true, subtree: true }); }));
   await page.tap('#chatPop [data-pose]'); const said = await words; assert.deepEqual(said.slice(-4), ['Group photo in 3', 'Group photo in 2', 'Group photo in 1', 'Smile!'], said.join(' | '));
@@ -39,5 +40,5 @@ async function one(view) {
   await page.waitForFunction(() => window.__pose.gone, null, { timeout: 30000 }); assert.equal(await page.evaluate(() => window.__dirtline.replay), null, 'you rode on: no photo');
   console.log(`${view}: ${P.title}, ${P.line}`); await ctx.close();
 }
-await Promise.all([one('portrait'), one('landscape')]);
+await one('portrait'); await one('landscape');   // (one after the other: side by side each had half the pictures)
 assert.deepEqual(errors, []); console.log('pose smoke OK'); await browser.close(); srv.close(); process.exit(0);

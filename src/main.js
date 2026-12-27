@@ -1566,7 +1566,7 @@ function renderReplay() {
   document.querySelectorAll('#rpWho button').forEach((x) => { const on = x.dataset.who === ((r.on && r.on.id) || ''); x.classList.toggle('on', on); x.setAttribute('aria-pressed', String(on)); });
   $('rpHint').classList.toggle('hide', r.cam !== 'free' || r.shotOpen || !!text);
 }
-const seeAt = new THREE.Vector3(), eye = new Eye(), meter = new Meter(), landAt = (x, z) => { const c = world.coverAt(x, z), snow = WET[3]; if (!c) return snow > 0.9 ? snow : undefined; const y = 0.2126 * (c[0] / 255) ** 2.2 + 0.7152 * (c[1] / 255) ** 2.2 + 0.0722 * (c[2] / 255) ** 2.2; return y + (0.8 - y) * snow; }, eyeAt = (x, z) => { const y = world.height(x, z), [sun, sky] = treeShade.at(x, y, z); return [sun * houseShade.at(x, y, z), sky]; };
+const seeAt = new THREE.Vector3(), eye = new Eye(), meter = new Meter(), landAt = (x, z) => { const c = world.coverAt(x, z), snow = WET[3]; if (!c) return snow > 0.9 ? snow : undefined; const y = 0.2126 * (c[0] / 255) ** 2.2 + 0.7152 * (c[1] / 255) ** 2.2 + 0.0722 * (c[2] / 255) ** 2.2; return y + (0.8 - y) * snow; }, eyeAt = (x, z) => { if (world.buildings.inside(x, z)) return null; const y = world.height(x, z), [sun, sky] = treeShade.at(x, y, z); return [sun * houseShade.at(x, y, z), sky]; };
 const rpEye = new THREE.Vector3(), rpLook = new THREE.Vector3();
 // The picture goes up by so many pixels, so that whom it is of stands in the middle of what the replay's bars leave free: on a phone held
 // sideways they were behind them. (A new view each time: the far camera sees by that it has changed, src/scene.js.)
