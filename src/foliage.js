@@ -502,22 +502,27 @@ export const BARK_MAP = `
 // Cuts and colours the foliage of a lit, vertex-coloured material (call inside onBeforeCompile). Both faces of a
 // spray are lit alike, by the crown's soft normal, turned a little by the way each twig faces.
 // window: false for what gets out of the way as a whole (src/understory.js)
+export const EVERGREEN = 1.05;   // a broadleaf tinted bluer than this (blue over red) keeps its leaves
 export function wearFoliage(sh, window = true) {
   foliageTexture(); sh.uniforms.uFol = FOL_U; sh.uniforms.barkMap = BARK_U; sh.uniforms.uSee = SEE_U; sh.uniforms.uBirch = KIN_U.uBirch; sh.uniforms.uEver = EVER_U; wearFall(sh, !window); sh.uniforms.wetP = WET_U;
   sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aFol;\nvarying vec3 vFol, vFall;\nvarying float vSnow;\nuniform float uBirch, uEver;\nuniform vec4 wetP;' + FALL_GLSL)
     .replace('#include <begin_vertex>', `#include <begin_vertex>
       vFol = aFol; vFall = vec3(-1.0, aFol.y, 0.0); vSnow = 0.0;   // (for bark the second is how far up the trunk it is)
       // in winter: snow on the upper side of a bough and in the forks (> 0), and leaves are gone but for the twigs (-1)
+      float evergreen = uEver;   // (an olive tree, known by its tint: src/grove-at.js, tests/grove.accuracy.test.js)
+      ${window ? `#if defined(USE_INSTANCING) && defined(USE_INSTANCING_COLOR)
+        if (instanceColor.b > instanceColor.r * ${f2(EVERGREEN)}) evergreen = 1.0;
+      #endif` : ''}
       if (wetP.w > 0.0) { vec3 up = objectNormal; float lift = 0.0;   // (a few big cards stand for a tree further off, and they stand upright)
         #ifdef USE_INSTANCING
           up = mat3(instanceMatrix) * up; lift = ${f2(SNOW.LIFT[2])} * smoothstep(${SNOW.LIFT.slice(0, 2).map((v) => v.toFixed(1)).join(', ')}, distance(instanceMatrix[3].xyz, cameraPosition));
           ${window ? `if (aFol.z > 0.5) lift += ${f2(SNOW.TOP[2])} * smoothstep(${SNOW.TOP.slice(0, 2).map((v) => v.toFixed(1)).join(', ')}, position.y);` : ''}   // (nothing stands over a tree's top: most of it lies there)
         #endif
-        vSnow = wetP.w * (uEver < 0.5 && aFol.z > 0.5 && aFol.y > ${FOL.NEEDLE[3].toFixed(2)} && aFol.x < ${FOL.BURST[0].toFixed(2)}${window ? '' : ' && length(instanceMatrix[1]) < ' + FALL.UPRIGHT.toFixed(2) + ' * length(instanceMatrix[0])'} ? -1.0 : smoothstep(-0.2, 0.9, normalize(up).y + lift) + lift * 0.4) * (1.0 - ${f2(1 - SNOW.EVER)} * uEver); }
+        vSnow = wetP.w * (evergreen < 0.5 && aFol.z > 0.5 && aFol.y > ${FOL.NEEDLE[3].toFixed(2)} && aFol.x < ${FOL.BURST[0].toFixed(2)}${window ? '' : ' && length(instanceMatrix[1]) < ' + FALL.UPRIGHT.toFixed(2) + ' * length(instanceMatrix[0])'} ? -1.0 : smoothstep(-0.2, 0.9, normalize(up).y + lift) + lift * 0.4) * (1.0 - ${f2(1 - SNOW.EVER)} * evergreen); }
       #ifdef USE_INSTANCING
         #ifdef USE_INSTANCING_COLOR
           // in fall: which colour has this one turned? (src/autumn.js; junipers and sagebrush, known by their tint, never do)
-          if (aFol.z > 0.5) { bool needles = aFol.y < ${FOL.NEEDLE[3].toFixed(2)} || aFol.x > ${FOL.BURST[0].toFixed(2)}; if (needles || ${window ? 'instanceColor.b > instanceColor.r * 0.76' : `instanceColor.b < 1.06 && length(instanceMatrix[1]) < ${FALL.UPRIGHT.toFixed(2)} * length(instanceMatrix[0])`}) vFall = fallOf(instanceMatrix[3].xz, needles); }
+          if (aFol.z > 0.5) { bool needles = aFol.y < ${FOL.NEEDLE[3].toFixed(2)} || aFol.x > ${FOL.BURST[0].toFixed(2)}; if (needles || ${window ? `instanceColor.b > instanceColor.r * 0.76 && instanceColor.b <= instanceColor.r * ${f2(EVERGREEN)}` : `instanceColor.b < 1.06 && length(instanceMatrix[1]) < ${FALL.UPRIGHT.toFixed(2)} * length(instanceMatrix[0])`}) vFall = fallOf(instanceMatrix[3].xz, needles); }
         #endif
         // no two trunks are turned the same way, and the bark winds a little as it goes up, or the same knot would stand over itself all the way
         if (vFol.z < -0.5) vFol.xy += vec2(aFol.y * ${f2(BARK.WIND)}, 0.0) + ${f2(BARKS.M[0])} * fract(instanceMatrix[3].xz * vec2(0.731, 0.417));

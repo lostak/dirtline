@@ -19,6 +19,7 @@ import { TREE_FERNS, MOSS as MOSSY } from './kin.js';
 import { openness, isYoung, seedling, youngSize, outgrown, fitted, letDown, uneven, roomFor, habitOf, wideAt } from './stature.js';
 import { SNAG } from './snag.js';
 import { inView, viewOf, TURN } from './inview.js';
+import { OLIVE } from './grove-at.js';
 import { FOOT, footOf, girth, setFoot } from './treefoot.js';
 
 export const CHUNK = 32;
@@ -49,7 +50,7 @@ const MOSS = new THREE.Color().setRGB(0.3, 0.36, 0.19, THREE.SRGBColorSpace);
 export const boulderOdds = (slope) => DEBRIS.BOULDER + DEBRIS.BOULDER_STEEP * Math.max(0, Math.min(1, (slope - DEBRIS.STEEP) / 0.5));
 
 // Trees for chunk (ci, cj): [x, y, z, scale, kind, ...] (kind 0 conifer, 1 broadleaf, 2 juniper: y is then under the
-// ground, src/foliage.js JUNIPER, 3 tree fern, 4 dead spruce or pine), and whether any site
+// ground, src/foliage.js JUNIPER, 3 tree fern, 4 dead spruce or pine, 5 olive tree: src/grove.js), and whether any site
 // still lacked data (canopy or ground not loaded yet: build again later).
 // (y is lower than the ground for a tree with branches down to it: src/stature.js)
 // w: { canopyAt(x, z) -> 0..1 | undefined, room(x, z) -> m to the nearest trail's edge (optional), pine() -> are the conifers pines, clear(x, z) -> bool (no trail / lift / jump there),
@@ -63,6 +64,7 @@ export function plantChunk(w, ci, cj, S, C = CHUNK) {
     const x = (i + 0.1 + hash(i, j, 1) * 0.8) * S, z = (j + 0.1 + hash(i, j, 2) * 0.8) * S;
     const c = w.canopyAt(x, z);
     if (c === undefined || !w.has(x, z)) { incomplete = true; continue; }
+    if (w.grove && w.grove(x, z)) continue;   // (no woods in an olive grove)
     debrisAt(w, i, j, x, z, c, debris, dry); if (w.fernAt) underFerns(w, i, j, S, out, lone);
     // canopy share decides how many sites carry a tree; under ~30% cover it's open ground with a few
     const empty = hash(i, j, 3) >= (c < 0.3 ? c * 0.5 : c), open = dry < 1 ? openness(w.canopyAt, x, z) : 0;
@@ -82,6 +84,8 @@ export function plantChunk(w, ci, cj, S, C = CHUNK) {
     if (sort < 2 && !young && w.snags && c >= SNAG.WOODS && !alone && hash(i, j, 19) < w.snags) { out.push(x, y, z, 0.62 + 0.62 * hash(i, j, 20), 4); lone.push(0); continue; }
     out.push(x, y - Math.max(letDown(sort, young, open, s, room), uneven(sort, hash(i, j, 18), s, room)), z, s, broad ? 1 : 0); lone.push(alone);
   }
+  // (they stand by themselves: drawn as far out as those)
+  if (w.olives) w.olives(ci * C, (ci + 1) * C, cj * C, (cj + 1) * C, (x, z, s) => { if (!w.has(x, z)) { incomplete = true; return; } const y = w.ground(x, z); if (!w.clear(x, z) || w.inWall(y, slopeAt(w, x, z))) return; out.push(x, y, z, s, 5); lone.push(1); });
   return { trees: new Float32Array(out), lone: Uint8Array.from(lone), debris: new Float32Array(debris), incomplete };
 }
 // young and small tree ferns under the trees and along the trail, wherever the forest has a site: most of what is green at eye height there.
@@ -120,8 +124,9 @@ export const HUE = { WARM: 0.07, RUST: [2, 0.8, 0.5] };   // how far a living on
 function put(im, i, x, y, z, sc, sort, gum, red = 0) {
   const h = Math.abs((x * 12.9898 + z * 78.233) % 1), v = 0.82 + h * 0.26, fern = sort === 3, snag = sort === 4;
   _q.setFromAxisAngle(_up, (x * 2.399 + z * 1.13) % 6.283); _s.set(sc, sc * (0.9 + h * 0.25), sc); _p.set(x, y - (fern ? 0.05 : snag ? 0 : 0.3), z);
+  if (sort === 5) { _s.x *= OLIVE.WIDE; _s.z *= OLIVE.WIDE; _s.y *= OLIVE.HIGH; _p.y -= OLIVE.SUNK * sc; }
   _m.compose(_p, _q, _s).toArray(im.full.mat, i * 16);
-  _c.setRGB(v, v * 0.98, v * (sort && !fern && !snag ? 0.9 : 1)); if (sort === 2) _c.setRGB(v * JUNIPER.TINT[0], v * JUNIPER.TINT[1], v * JUNIPER.TINT[2]); else if (sort === 1 && gum) _c.setRGB(_c.r * gum[0], _c.g * gum[1], _c.b * gum[2]);
+  _c.setRGB(v, v * 0.98, v * (sort && !fern && !snag ? 0.9 : 1)); if (sort === 2) _c.setRGB(v * JUNIPER.TINT[0], v * JUNIPER.TINT[1], v * JUNIPER.TINT[2]); else if (sort === 5) _c.setRGB(v * OLIVE.TINT[0], v * OLIVE.TINT[1], v * OLIVE.TINT[2]); else if (sort === 1 && gum) _c.setRGB(_c.r * gum[0], _c.g * gum[1], _c.b * gum[2]);
   if (sort < 2) {   // no two of them the same green
     const t = Math.abs((x * 7.137 + z * 3.931) % 1), k = (t - 0.5) * 2 * HUE.WARM * (sort ? 0.7 : 1);
     if (!sort && t < red) { _c.r *= HUE.RUST[0]; _c.g *= HUE.RUST[1]; _c.b *= HUE.RUST[2]; } else { _c.r *= 1 + k; _c.b *= 1 - k; }

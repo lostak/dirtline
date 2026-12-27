@@ -142,7 +142,7 @@ test('gums and the bush of New Zealand keep their leaves in winter, near and far
   for (const s of ['thredbo', 'derby', 'rotorua']) { const p = spots(s); assert.equal(leavesStay(p.lat, p.lon), true, s); } for (const s of ['whistler', 'killington', 'queenstown', 'leogang', 'crestedbutte', 'bentonville']) { const p = spots(s); assert.equal(leavesStay(p.lat, p.lon), false, s); }
   assert.equal(EVER_U.value, 0); assert.ok(SNOW.EVER > 0.6 && SNOW.EVER < 1);
   const make = (f) => { const sh = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader }; f(sh); assert.equal(sh.uniforms.uEver, EVER_U); assert.equal(sh.vertexShader.match(/uniform float [^;]*uEver/g).length, 1); return sh.vertexShader; };
-  assert.match(make((sh) => wearFoliage(sh)), /vSnow = wetP\.w \* \(uEver < 0\.5 && aFol\.z > 0\.5/); assert.match(make((sh) => scrubMaterial({ value: null }).onBeforeCompile(sh)), /vScrub, uEver\)/);
+  assert.match(make((sh) => wearFoliage(sh)), /float evergreen = uEver;[^]*vSnow = wetP\.w \* \(evergreen < 0\.5 && aFol\.z > 0\.5/); assert.match(make((sh) => scrubMaterial({ value: null }).onBeforeCompile(sh)), /vScrub, uEver\)/);
   const far = make((sh) => spireMaterial({ value: null }).onBeforeCompile(sh)); assert.equal(far.match(/uEver < 0\.5/g).length, 3, 'its card, its snow and its colour');
 });
 

@@ -78,6 +78,7 @@ import { logGeometry } from './deadwood.js';
 import { Still } from './still.js';
 import { golfAt } from './golf-at.js';
 import { hayAt } from './hay-at.js';
+import { grovesAt, OLIVE } from './grove-at.js';
 import { steamAt } from './steam-at.js';
 import { TrailIndex, FeatureIndex, TREAD, featureHeight, featureProfile, belowLip, BANKED, DIFF, UNRATED, pointAt } from './trails.js';
 
@@ -638,6 +639,7 @@ export class World {
     this.ferny = !!frame && fernsAt(frame.lat0, frame.lon0); this.sagy = !!frame && !this.fun && sageShare(frame.lat0, frame.lon0, 0) > 0;
     this.forest = quality.forest ? new Forest(this.root, {
       dryAt: (x, z) => this.dryAt(x, z), leafyAt: (x, z, y) => this.leafyAt(x, z, y), tint: this.woods && this.woods.tint, mossy: frame ? mossAt(frame.lat0, frame.lon0) : undefined,
+      grove: (x, z) => !!this.groves && this.groves.on(x, z), olives: (...box) => { if (this.groves) this.groves.trees(...box); }, inWall: (...a) => this.inWall(...a),
       stone: (x, z) => this.stoneAt(x, z), snags: frame ? snagShare(frame.lat0, frame.lon0) : 0,
       canopyAt: (x, z) => this.canopyAt(x, z),
       has: (x, z) => this.terrain.has(x, z),
@@ -667,7 +669,7 @@ export class World {
   // which share of the shrubs on a bare open slope there is sagebrush (src/kin.js)
   sageAt(x, z) { return sageShare(this.frame.lat0 - z / this.frame.kz, this.frame.lon0 + x / this.frame.kx, this.terrain.ground(x, z)); }
   // a house's garden: the grass there is mown and little grows wild
-  mown(x, z) { return this.buildings.yard(x, z) > 1 || !!this.golf && this.golf.rough(x, z) || !!this.hay && this.hay.mown(x, z); }
+  mown(x, z) { return this.buildings.yard(x, z) > 1 || !!this.golf && this.golf.rough(x, z) || !!this.hay && this.hay.mown(x, z) || !!this.groves && this.groves.on(x, z); }
   lawn(x, z) { return !!this.gardens && this.gardens.mown(x, z); }
   // m from (x, z) to the nearest trail's edge, 5 and more: 5
   roomAt(x, z) { const n = this.index.nearest(x, z, 6, (t) => t.kind !== 'run'); return n ? Math.min(5, n.dist - n.trail.width / 2) : 5; }
@@ -895,7 +897,7 @@ export class World {
   treeHit(x, y, z) {
     if (this.buildings && this.buildings.hit(x, y, z)) return 'wall';
     if (this.street && this.street.hit(x, y, z)) return 'car'; if (this.street && this.street.traffic.hit(x, y, z)) return 'moving car'; const c = this.street && this.street.post(x, y, z); if (c) return c.what || 'pole';
-    const o = this.bases && this.bases.hit(x, y, z) || this.gardens && this.gardens.hit(x, y, z) || this.courts && this.courts.hit(x, y, z) || this.wayside && this.wayside.hit(x, y, z) || this.rail && this.rail.hit(x, y, z) || this.golf && this.golf.hit(x, y, z) || this.hay && this.hay.hit(x, y, z); if (o) return o;
+    const o = this.bases && this.bases.hit(x, y, z) || this.gardens && this.gardens.hit(x, y, z) || this.courts && this.courts.hit(x, y, z) || this.wayside && this.wayside.hit(x, y, z) || this.rail && this.rail.hit(x, y, z) || this.golf && this.golf.hit(x, y, z) || this.hay && this.hay.hit(x, y, z) || this.groves && this.groves.hit(x, y, z); if (o) return o;
     const cx = Math.floor(x / 8), cz = Math.floor(z / 8);
     for (let src = 0; src < 2; src++) {
       const a = src ? this.forest && this.forest.cell(cx, cz) : this.treeGrid.get(cx * 73856093 ^ cz * 19349663);
@@ -961,6 +963,18 @@ export class World {
       this.golf.setQuality(this.pave.q); this.golf.set(course); if (this.onWater) this.onWater();   // (what was planted there already goes)
     } catch { /* the photo has it */ }
   }
+  // the olive groves and vineyards of a featured park that has some: src/grove.js. Before the trees are planted, if it can be
+  async laidGroves(spot) {
+    if (!grovesAt(spot)) return;
+    try {
+      const [M, raw] = await Promise.race([Promise.all([import('./grove.js'), fetchTimeout(`data/groves/${spot}.json`, {}, 4000).then((r) => { if (!r.ok) throw new Error(`${r.status}`); return r.json(); })]), new Promise((_, no) => setTimeout(() => no(new Error('late')), 4000))]); if (this.disposed || this.groves) return;
+      this.groves = new M.Groves(this.root, { ground: (x, z) => (this.terrain.has(x, z) ? this.terrain.ground(x, z) : null), mat: this.buildings.mat, season: () => (WET[3] > 0.5 ? 'winter' : this.fall ? 'fall' : ''),
+        free: (x, z, r) => { const n = this.index.nearest(x, z, r + 4, (t) => t.kind !== 'run'); return !(n && n.dist < n.trail.width / 2 + r) && Math.hypot(x, z) > 7 && !this.nearLift(x, z, r + 2) && !this.liftFoot(x, z, 10) && !this.roads.mapped(x, z, r) && !this.buildings.inside(x, z) && this.buildings.yard(x, z) < 1 && !this.water.wet(x, z) && !this.water.creeks.near(x, z, r) && !(this.features && this.features.height(x, z) > 0.02); } });
+      this.groves.setQuality(this.pave.q); this.groves.set(M.readGroves(raw, this.frame)); this.inWall = M.inWall; this.olive = M.GROVE; this.replantGroves();
+    } catch { /* woods, then */ }
+  }
+  // the woods that stand there already make way
+  replantGroves() { for (const t of this.tiles.values()) if (t.treeRaw) this.plantSoon(t, t.treeRaw); if (this.forest) this.forest.reset(); if (this.onWater) this.onWater(); }
   // the steam vents, hot springs and geysers of a featured park that has some: src/steam.js, in the same way
   async laidSteam(spot) {
     if (!steamAt(spot)) return;
@@ -1025,7 +1039,7 @@ export class World {
   // Lakes, rivers, creeks and buildings around (lat, lon) from OpenFreeMap's vector tiles; quietly nothing if
   // they fail.
   async loadWater(lat, lon, radius = 3000, spot = null) {
-    const golf = this.laidGolf(spot);   // (its own file: it is there without the map's servers too)
+    const golf = this.laidGolf(spot), groves = this.laidGroves(spot);   // (its own file: it is there without the map's servers too)
     if (hayAt(spot)) setTimeout(() => this.laidHay(spot), HAY_LATE); if (steamAt(spot)) setTimeout(() => this.laidSteam(spot), HAY_LATE);
     try {
       const tpl = this.fun ? '' : await tileTemplate(), polys = [], lines = [], houses = [], roads = [], trades = [], want = new Set(['water', 'waterway', 'building', 'transportation', 'poi', 'landuse']), ground = [];
@@ -1039,7 +1053,7 @@ export class World {
       }));
       // (in the tiles' order, not in the one they came in: roads get their number by it, and what stands along them goes by that number)
       for (const g of got) if (g) { polys.push(...g.w.polys); lines.push(...g.w.lines); houses.push(...g.houses); roads.push(...g.roads); trades.push(...g.trades); ground.push(g.layers); }
-      const [courts, wayside, rails] = await Promise.all([this.laidCourts(ground), this.stoodWayside(ground), this.laidRails(ground), loadClimate(), golf]);
+      const [courts, wayside, rails] = await Promise.all([this.laidCourts(ground), this.stoodWayside(ground), this.laidRails(ground), loadClimate(), golf, groves]);
       if (this.disposed) return;
       this.water.set({ polys, lines }); this.houses = untangle(houses); this.setHouses(); ROAD_U.yellow.value = yellowLines(lon) ? 1 : 0; this.roads.set(roads); this.waterEpoch = -1;
       if (trades.length && this.buildings.index) { placeTrades(trades, (x, z) => this.buildings.index.at(x, z), (x, z) => !!this.roads.mapped(x, z, 1)); this.buildings.boards.set(this.buildings.list); this.setTables(); }
@@ -1123,7 +1137,7 @@ export class World {
     else if (this.roads.dirty && (byRoad || !this.buildings.queue.length)) this.roads.build(g, this.slice(BUILD_MS));
     else if (this.buildings.queue.length) this.buildings.build(g, this.slice(BUILD_MS));
     else this.buildings.dress.update(x, z, 1.5);
-    this.bridges.look(x, z); this.roads.update(x, z); this.street.update(x, z); this.pave.update(x, z); this.pave.tick(); if (this.courts) { this.courts.update(x, z); this.courts.tick(); } if (this.golf) { this.golf.update(x, z); this.golf.tick(); } if (this.hay) { this.hay.update(x, z); this.hay.tick(); } if (this.steam) this.steam.update(x, z); if (this.wayside) { this.wayside.update(x, z); this.wayside.tick(x, z); } if (this.rail) { this.rail.update(x, z); this.rail.tick(this.waited ? 0.6 : 3); } if (this.roads.index && !this.waited) { this.banks.update(x, z, this.buildings.count); this.banks.tick(); }
+    this.bridges.look(x, z); this.roads.update(x, z); this.street.update(x, z); this.pave.update(x, z); this.pave.tick(); if (this.courts) { this.courts.update(x, z); this.courts.tick(); } if (this.golf) { this.golf.update(x, z); this.golf.tick(); } if (this.groves) { this.groves.update(x, z); this.groves.tick(); } if (this.hay) { this.hay.update(x, z); this.hay.tick(); } if (this.steam) this.steam.update(x, z); if (this.wayside) { this.wayside.update(x, z); this.wayside.tick(x, z); } if (this.rail) { this.rail.update(x, z); this.rail.tick(this.waited ? 0.6 : 3); } if (this.roads.index && !this.waited) { this.banks.update(x, z, this.buildings.count); this.banks.tick(); }
     (this.focus ||= { x: 0, z: 0 }).x = x; this.focus.z = z;
     let ranDress = false;
     const c = tileAt(this.frame, Z, x, z);
@@ -1479,7 +1493,8 @@ export class World {
       yield* this.surveyed(x, z);
       if (this.wet(x, z) || this.gardens.on(x, z, 0.9) || this.courts && this.courts.on(x, z, 1.4) || this.wayside && this.wayside.on(x, z, 0.9)) continue;          // dark lakes read as canopy in the photo; no trees through roofs
       let y = this.terrain.ground(x, z), sc = arr[i * 3 + 2];
-      if (dries(i) < dry) { jun[n] = sp[n] = 1; sc *= JUNIPER.SIZE; y -= JUNIPER.SINK * sc; }
+      if (this.groves && this.groves.on(x, z)) { jun[n] = 2; sp[n] = 1; sc = this.olive.SIZE[0] + (this.olive.SIZE[1] - this.olive.SIZE[0]) * species(i * 19 + 2); }
+      else if (dries(i) < dry) { jun[n] = sp[n] = 1; sc *= JUNIPER.SIZE; y -= JUNIPER.SINK * sc; }
       else {
         sp[n] = species(i) < this.leafyAt(x, z, y) ? 1 : 0;
         const open = openness((a, b) => this.canopyAt(a, b), x, z), young = isYoung(open, species(i * 11 + 5)), sort = sp[n] ? 2 : CONIFER.pine ? 1 : 0, room = roomFor(this.roomAt(x, z), x, z);
@@ -1509,10 +1524,10 @@ export class World {
         if (sp[i] !== kind || ch[i] !== c) continue;
         const sc = keep[i * 4 + 3], tall = 0.88 + ((i * 7) % 6) * 0.05;
         q.setFromAxisAngle(up, (i * 2.399) % 6.283);
-        s.set(sc, sc * tall, sc); p.set(keep[i * 4], keep[i * 4 + 1] - 0.3, keep[i * 4 + 2]);
+        s.set(sc, sc * tall, sc); p.set(keep[i * 4], keep[i * 4 + 1] - 0.3, keep[i * 4 + 2]); if (jun[i] === 2) { s.x *= OLIVE.WIDE; s.z *= OLIVE.WIDE; s.y *= OLIVE.HIGH; p.y -= OLIVE.SUNK * sc; }
         m.compose(p, q, s); im.setMatrixAt(k, m);
         const v = 0.84 + ((i * 13) % 7) * 0.045, w = kind ? 0.96 + ((i * 5) % 5) * 0.03 : 1;
-        col.setRGB(v * w, v * (0.96 + ((i * 3) % 4) * 0.025), v * (kind ? 0.9 : 1)); if (jun[i]) col.setRGB(v * JUNIPER.TINT[0], v * JUNIPER.TINT[1], v * JUNIPER.TINT[2]); else if (kind && gum) col.setRGB(col.r * gum[0], col.g * gum[1], col.b * gum[2]); im.setColorAt(k, col);
+        col.setRGB(v * w, v * (0.96 + ((i * 3) % 4) * 0.025), v * (kind ? 0.9 : 1)); if (jun[i]) { const T = jun[i] === 2 ? OLIVE.TINT : JUNIPER.TINT; col.setRGB(v * T[0], v * T[1], v * T[2]); } else if (kind && gum) col.setRGB(col.r * gum[0], col.g * gum[1], col.b * gum[2]); im.setColorAt(k, col);
         k++;
       }
       im.castShadow = false; im.receiveShadow = false; yield;
@@ -2128,7 +2143,7 @@ export class World {
 
   dispose() {
     this.disposed = true;
-    this.water.dispose(); this.buildings.dispose(); this.bridges.dispose(); this.roads.dispose(); this.street.dispose(); this.pave.dispose(); if (this.courts) this.courts.dispose(); if (this.wayside) this.wayside.dispose(); if (this.golf) this.golf.dispose(); if (this.hay) this.hay.dispose(); if (this.steam) this.steam.dispose(); if (this.rail) this.rail.dispose(); this.banks.dispose(); this.bases.dispose(); this.eaves.dispose(); this.liftLines.dispose(); this.signs.dispose();
+    this.water.dispose(); this.buildings.dispose(); this.bridges.dispose(); this.roads.dispose(); this.street.dispose(); this.pave.dispose(); if (this.courts) this.courts.dispose(); if (this.wayside) this.wayside.dispose(); if (this.golf) this.golf.dispose(); if (this.groves) this.groves.dispose(); if (this.hay) this.hay.dispose(); if (this.steam) this.steam.dispose(); if (this.rail) this.rail.dispose(); this.banks.dispose(); this.bases.dispose(); this.eaves.dispose(); this.liftLines.dispose(); this.signs.dispose();
     if (this.forest) this.forest.dispose();
     if (this.crags) this.crags.dispose();
     if (this.rocks) this.rocks.dispose();
