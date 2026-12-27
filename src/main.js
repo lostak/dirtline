@@ -532,7 +532,7 @@ function dressWorld(was = null) {
   if (again('plants') || was.smooth !== smooth) { for (const o of [grass, scrub, desert]) o.setQuality(P.plants); for (const o of [understory, strew, climbers, hedges]) o.setQuality(P.plants, smooth); for (const o of [grass, understory, scrub, desert, climbers, strew]) o.reset(); }
   if (again('shade')) { groundShade.setQuality(P.shade); groundShade.reset(); }
   if (again('life')) for (const o of [wildlife, crowd, walkers]) { o.setQuality(P.life); o.reset(); }
-  if (world && again('towns')) for (const o of [world.buildings.dress, world.buildings.boards, world.eaves, world.pave, world.banks, world.street, world.courts, world.wayside, world.rail, world.golf, world.hay, world.steam]) if (o) o.setQuality(P.towns);
+  if (world && again('towns')) for (const o of [world.buildings.dress, world.buildings.boards, world.eaves, world.pave, world.banks, world.street, world.courts, world.wayside, world.rail, world.golf, world.hay, world.groves, world.steam]) if (o) o.setQuality(P.towns);
 }
 // a change in the settings: all that can be is changed at once; the land, the trees and the shadows on them want the place built anew (applyGraphics)
 function changeGraphics() {

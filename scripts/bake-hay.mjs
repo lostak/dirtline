@@ -16,17 +16,17 @@ export function clip(P, E) {
 export const isIn = (rings, x, z) => { let on = false; for (const P of rings) for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [ax, az] = P[j], [cx, cz] = P[i]; if ((az > z) !== (cz > z) && x < (cx - ax) * (z - az) / (cz - az) + ax) on = !on; } return on; };
 const far = (rings, x, z) => { let d = Infinity; for (const P of rings) for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [ax, az] = P[j], dx = P[i][0] - ax, dz = P[i][1] - az, l = dx * dx + dz * dz, t = l ? Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l)) : 0; d = Math.min(d, Math.hypot(x - ax - dx * t, z - az - dz * t)); } return d; };
 // tiles: [{ x, y, layers }]; trails: [{ x, z }] in the park's metres
-export function packHay({ lat, lon }, tiles, trails) {
+export function packHay({ lat, lon }, tiles, trails, { of = 'meadow', least = LEAST, near = NEAR } = {}) {
   const F = makeFrame(lat, lon), fields = [];
   for (const { x, y, layers } of tiles) for (const f of (layers.landcover || { features: [] }).features) {
-    if (f.type !== 3 || f.tags.subclass !== 'meadow') continue; const E = layers.landcover.extent, turn = (r) => { let a = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += r[j][0] * r[i][1] - r[i][0] * r[j][1]; return a; };
+    if (f.type !== 3 || f.tags.subclass !== of) continue; const E = layers.landcover.extent, turn = (r) => { let a = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += r[j][0] * r[i][1] - r[i][0] * r[j][1]; return a; };
     // (WILD: up there a meadow is no hayfield)
     // (a feature can hold several meadows, each with its holes behind it)
     const some = []; for (const g of f.geom) { const c = clip(g, E); if (c.length < 3) continue; if (turn(g) > 0 || !some.length) some.push([c]); else some.at(-1).push(c); }
     for (const R of some) {
-      const geo = R.map((r) => r.map((p) => ({ lat: pxToLat((y + p[1] / E) * 256, Z), lon: pxToLon((x + p[0] / E) * 256, Z) }))), loc = geo.map((r) => r.map((p) => { const q = F.toLocal(p.lat, p.lon); return [q.x, q.z]; })); if (area(loc[0]) < LEAST) continue;
+      const geo = R.map((r) => r.map((p) => ({ lat: pxToLat((y + p[1] / E) * 256, Z), lon: pxToLon((x + p[0] / E) * 256, Z) }))), loc = geo.map((r) => r.map((p) => { const q = F.toLocal(p.lat, p.lon); return [q.x, q.z]; })); if (area(loc[0]) < least) continue;
       const b = [Infinity, Infinity, -Infinity, -Infinity]; for (const [X, Q] of loc[0]) { b[0] = Math.min(b[0], X); b[1] = Math.min(b[1], Q); b[2] = Math.max(b[2], X); b[3] = Math.max(b[3], Q); }
-      if (!trails.some((p) => p.x > b[0] - NEAR && p.x < b[2] + NEAR && p.z > b[1] - NEAR && p.z < b[3] + NEAR && (isIn(loc, p.x, p.z) || far(loc, p.x, p.z) < NEAR))) continue;
+      if (!trails.some((p) => p.x > b[0] - near && p.x < b[2] + near && p.z > b[1] - near && p.z < b[3] + near && (isIn(loc, p.x, p.z) || far(loc, p.x, p.z) < near))) continue;
       fields.push(loc.map((P, i) => (area(P) < 60 ? null : packLine(thin(P.concat([P[0]]), FINE).slice(0, -1).map((k) => geo[i][k])))).filter(Boolean));
     }
   }
