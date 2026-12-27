@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as THREE from '../vendor/three.module.min.js';
-import { SNOW, SNOW_ON, SNOW_GROUND, SNOW_DRIFTS, DRIFTS, driftAt, SNOW_TRAIL, SNOW_JUMP, deepWinter, snowLine, snowThere, seasonSnow } from '../src/winter.js';
+import { SNOW, SNOW_ON, SNOW_GROUND, FOREST_GLSL, SNOW_DRIFTS, DRIFTS, driftAt, SNOW_TRAIL, SNOW_JUMP, deepWinter, snowLine, snowThere, seasonSnow } from '../src/winter.js';
 import { creakGain, SNOWY } from '../src/sound.js';
 import { GRIME, newGrime, getDirty, fallDirty, getSnowy, powderAt, wearGrime } from '../src/grime.js';
 import { Tracks, SNOW_TRACK, TRACK, prints, inSnow } from '../src/fx.js';
@@ -144,4 +144,14 @@ test('gums and the bush of New Zealand keep their leaves in winter, near and far
   const make = (f) => { const sh = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader }; f(sh); assert.equal(sh.uniforms.uEver, EVER_U); assert.equal(sh.vertexShader.match(/uniform float [^;]*uEver/g).length, 1); return sh.vertexShader; };
   assert.match(make((sh) => wearFoliage(sh)), /vSnow = wetP\.w \* \(uEver < 0\.5 && aFol\.z > 0\.5/); assert.match(make((sh) => scrubMaterial({ value: null }).onBeforeCompile(sh)), /vScrub, uEver\)/);
   const far = make((sh) => spireMaterial({ value: null }).onBeforeCompile(sh)); assert.equal(far.match(/uEver < 0\.5/g).length, 3, 'its card, its snow and its colour');
+});
+
+test('far off, woods stay woods under snow: the shader tells them by the photo\'s colour just as the tile worker does, and meadows, rock and water lie white', async () => {
+  const { canopy } = await import('../src/decode.js'), F = SNOW.FOREST, ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  // the shader's own words, run here
+  const [, when] = FOREST_GLSL.match(/if \((fc\.g > .*?)\) snowW =/), [, how] = FOREST_GLSL.match(/snowW = (smoothstep\(.*\));\n/), run = new Function('fc', 'fl', 'smoothstep', `return ${when} ? ${how} : 0;`), snowW = (r, g, b) => run({ r, g, b }, 0.299 * r + 0.587 * g + 0.114 * b, ss);
+  let woods = 0, open = 0; for (let r = 10; r < 250; r += 8) for (let g = 10; g < 250; g += 8) for (let b = 10; b < 250; b += 8) { const c = canopy(r, g, b), k = snowW(r, g, b); if (0.299 * r + 0.587 * g + 0.114 * b > 105) { if (k > 0.5) assert.ok(g > 1.3 * Math.min(r, b), `${r} ${g} ${b}: ${k}`); continue; } if (c > F.FROM[1]) { woods++; assert.equal(k, 1); } if (c < F.FROM[0]) { open++; assert.equal(k, 0); } }
+  assert.ok(woods > 500 && open > 200, `${woods} ${open}`);
+  for (const c of [[62, 76, 50], [52, 70, 44], [70, 88, 56]]) assert.ok(snowW(...c) > 0.9, `woods ${c}: ${snowW(...c)}`); for (const c of [[150, 160, 110], [140, 128, 100], [120, 118, 112], [40, 60, 90], [170, 176, 120]]) assert.equal(snowW(...c), 0, `open ${c}`);
+  assert.ok(F.OPEN > 0.5 && F.OPEN < 0.9); assert.match(SNOW_GROUND, /max\(0\.72 \* snowT, 0\.720 \* snowF\)/); assert.ok(F.BEHIND.every((v) => v < SNOW.WHITE[0] * 0.6));
 });

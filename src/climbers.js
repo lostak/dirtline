@@ -6,7 +6,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { COAT, BAY } from './facade-paint.js';
 import { lot } from './house-style.js';
 import { PLAN, bayOf, landing } from './facade-plan.js';
-import { HOLE, isSunk } from './uphill.js';
+import { HOLE, isSunk, lightAt } from './uphill.js';
 import { FOL, Leaves, shared } from './foliage.js';
 import { plantMaterial } from './understory.js';
 import { overShade } from './castshade.js';
@@ -37,6 +37,7 @@ export function holesOf(b, i) {
     if (!(j === 0 && (c === door || (front && S.garage)))) { if (what === PLAN.BLANK) continue; if (what !== PLAN.FRENCH) { h = what === PLAN.STAIR ? HOLE[BAY.SMALL] : HOLE[j === 0 ? S.ground : what === PLAN.OTHER ? S.other : S.upper] || FULL; if (what === PLAN.STAIR) { up = landing(j, S.storeys) * S.floor; if (up < 0) continue; } } }
     const y = b.base + j * S.floor + up; out.push([s - h[0] * u, s + h[0] * u, h[1] < 0 ? -Infinity : y + h[1] * v, y + h[2] * v]);
   }
+  for (let c = 0; c < w.n; c++) { const q = lightAt(b, i, c), s = L / 2 + (c + 0.5 - w.n / 2) / w.k, a = HOLE[BAY.SMALL][0] * u; if (q) out.push([s - a, s + a, b.base + q[0], b.base + q[1]]); }   // (a cellar's)
   return out;
 }
 // what climbs up a house: null, or { ivy, wall, at: [x, y, z, nx, nz, size, turn, tone] for each spray }. region: the place's name (src/house-style.js)

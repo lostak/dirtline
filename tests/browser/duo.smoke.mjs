@@ -426,8 +426,9 @@ try {
   // the goals of the day are the same three on both; when A's flights and miles reach one, both are told and it stays reached
   const goals = (P) => P.page.evaluate(() => { const t = window.__dirtline.together; t.renderGoals(); return [...document.querySelectorAll('#crewGoals .goal')].map((e) => e.innerText.replace(/\s+/g, ' ').trim()); });
   const [ga, gb] = [await goals(A), await goals(B)]; console.log('goals:', ga.join(' | ')); assert.equal(ga.length, 3); assert.deepEqual(ga.map((s) => s.split(/ Done| [\d,.]+ (?:\w+ )?of /)[0]), gb.map((s) => s.split(/ Done| [\d,.]+ (?:\w+ )?of /)[0]));
-  for (const P of [A, B]) await P.page.evaluate(() => { const c = window.__dirtline.together.crew; Object.assign(c.day.me, { dist: 9000, down: 900, pts: 9000, gaps: 9, fly: 12, top: 15, man: 3 }); for (const r of c.day.riders.values()) r.along = 90; c.tellDay(true); });   /* (a minute together makes a crew) */
-  for (const P of [A, B]) { await P.page.bringToFront(); await P.page.waitForFunction(() => { const t = window.__dirtline.together; return t.goals && t.goals.all; }, null, { timeout: 20000 }); assert.ok((await goals(P)).every((s) => /Done$/.test(s))); }
+  // (each in front of its own: a tab at the back draws nothing, so it does not know yet who rides with it in this crew, and tells nobody)
+  for (const P of [A, B]) { await P.page.bringToFront(); await P.page.waitForFunction(() => { const D = window.__dirtline.together.crew.day; return D.company && D.riders.size > 0; }, null, { timeout: 30000 }); await P.page.evaluate(() => { const c = window.__dirtline.together.crew; Object.assign(c.day.me, { dist: 9000, down: 900, pts: 9000, gaps: 9, fly: 12, top: 15, man: 3 }); for (const r of c.day.riders.values()) r.along = 90; c.tellDay(true); }); }   /* (a minute together makes a crew) */
+  for (const P of [A, B]) { await P.page.bringToFront(); await P.page.waitForFunction(() => { const t = window.__dirtline.together; return t.goals && t.goals.all; }, null, { timeout: 40000 }); assert.ok((await goals(P)).every((s) => /Done$/.test(s))); }
   for (const P of [A, B]) await P.page.evaluate(() => { window.__stay = false; });
   }
   // the crew's fastest: A has ridden a trail in 60 s, B in 61.5 (the two tabs share one store, so each is told its times)

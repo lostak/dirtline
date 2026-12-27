@@ -51,7 +51,7 @@ import { funAt } from './funmaps.js';
 import { photoGlsl, photoAlbedo, srgbToLinear } from './phototrue.js';
 import { RIBS_MAP } from './farslope.js';
 import { SLENDER, sidesOf, slender } from './slender.js';
-import { SNOW_GROUND, SNOW_DRIFTS, SNOW_TRAIL, SNOW_JUMP, ICE, iceSnow, EVER_U } from './winter.js';
+import { SNOW_GROUND, FOREST_GLSL, SNOW_DRIFTS, SNOW_TRAIL, SNOW_JUMP, ICE, iceSnow, EVER_U } from './winter.js';
 import { WET_U, WET_PARS, WET_SKY, WET_SHEEN, PUDDLE_PARS, RAIN, WET, puddleLevel, puddleDeep, puddleBend, rutSide, wettenAs } from './rain.js';
 import { MEADOW_U, MOOR_U, EARTH_U, earthHue, meadow, coverOf, LITTER, meadowHue, COVER_PARS, COVER_MAP, GRAIN_MAP, COVER_BUMP, LITTER_K, LITTER_MAP, FLOOR_U, floorOf, groundLights, KEEN } from './groundcover.js';
 import { Forest, FOREST } from './forest.js';
@@ -158,18 +158,19 @@ export function groundMaterial(hole, cover = false, sea = null, clip = null) {
   m.onBeforeCompile = (sh) => {
     sh.uniforms.detailMap = { value: detailTexture() }; sh.uniforms.swardMap = { value: swardTexture() }; sh.uniforms.ribsMap = { value: ribsTexture() };
     sh.uniforms.hole = hole || { value: new THREE.Vector4(1, 1, -1, -1) };
-    sh.uniforms.wetP = WET_U; sh.uniforms.meadowK = MEADOW_U; sh.uniforms.earthK = EARTH_U; sh.uniforms.moorK = MOOR_U; sh.uniforms.slabK = SLAB_U; sh.uniforms.slabHue = SLAB_HUE; sh.uniforms.bedMap = bedrock.U; SLAB_FACE.value ||= rockTexture(); sh.uniforms.rockMap = SLAB_FACE; sh.uniforms.floorMap = { value: floorTexture() }; sh.uniforms.floorK = FLOOR_U; if (sea) { sh.uniforms.uHorizon = sea.horizon; sh.uniforms.uZenith = sea.zenith; }
+    sh.uniforms.wetP = WET_U; sh.uniforms.meadowK = MEADOW_U; sh.uniforms.earthK = EARTH_U; sh.uniforms.moorK = MOOR_U; sh.uniforms.uEver = EVER_U; sh.uniforms.slabK = SLAB_U; sh.uniforms.slabHue = SLAB_HUE; sh.uniforms.bedMap = bedrock.U; SLAB_FACE.value ||= rockTexture(); sh.uniforms.rockMap = SLAB_FACE; sh.uniforms.floorMap = { value: floorTexture() }; sh.uniforms.floorK = FLOOR_U; if (sea) { sh.uniforms.uHorizon = sea.horizon; sh.uniforms.uZenith = sea.zenith; }
     if (clip) { Object.assign(sh.uniforms, clip); sh.vertexShader = clipShader(sh.vertexShader); }
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWorldP = (modelMatrix * vec4(transformed, 1.0)).xyz;')
       .replace('#include <project_vertex>', '#include <project_vertex>' + SINK_GLSL);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;\nuniform sampler2D detailMap;\nuniform sampler2D swardMap, ribsMap, rockMap, floorMap;\nuniform vec4 hole;\n' + (sea ? 'uniform vec3 uHorizon, uZenith;\n' + SEA_GLSL : '') + photoGlsl() + WET_PARS + PUDDLE_PARS + SLAB_PARS + SLICK_PARS + '\nfloat tPud = 0.0;\n' + COVER_PARS + CLIFF_PARS)
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;\nuniform sampler2D detailMap;\nuniform sampler2D swardMap, ribsMap, rockMap, floorMap;\nuniform vec4 hole; uniform float uEver;\n' + (sea ? 'uniform vec3 uHorizon, uZenith;\n' + SEA_GLSL : '') + photoGlsl() + WET_PARS + PUDDLE_PARS + SLAB_PARS + SLICK_PARS + '\nfloat tPud = 0.0;\n' + COVER_PARS + CLIFF_PARS)
       // only the land with a hole in it may contain a discard: without one the GPU tests depth before shading, so
       // riding ground behind a tree costs nothing
       .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>' + (hole ? '\nif (vWorldP.x > hole.x && vWorldP.x < hole.z && vWorldP.z > hole.y && vWorldP.z < hole.w) discard;' : ''))
       .replace('#include <map_fragment>', `#include <map_fragment>
         ${sea ? `vec3 seaP = diffuseColor.rgb; float seaY = vWorldP.y - ${sea.level.toFixed(1)}; bool atSea = abs(seaY) < 0.02 || (seaY < 0.6 && seaY > ${(SEA.MARSH - 0.6).toFixed(1)} && seaP.b > seaP.r * 1.05 && seaP.b > seaP.g * 0.8);` : ''}
         ${hole ? '' : UNBLUE_MAP}
+        ${FOREST_GLSL}
         ${natureGlsl('diffuseColor.rgb', GREENEST.LAND)}
         // detail is projected along the slope (triplanar), so it never smears down a steep face the way a
         // top-down projection does; very steep ground turns to rock, where the satellite photo stretches most
@@ -206,7 +207,7 @@ export function groundMaterial(hole, cover = false, sea = null, clip = null) {
       .replace('#include <opaque_fragment>', WET_SKY + SLAB_POOL + WET_SHEEN + (sea ? '\nif (atSea) { vec3 toC = normalize(cameraPosition - vWorldP), away = normalize(vec3(-toC.x, 0.0, -toC.z)); outgoingLight = farSea(toC.y, ' + skyLevel('away', SEA_LOOK.RIM) + ', ' + skyLevel('away', SEA_LOOK.UPPER) + '); }\n' : '') + '#include <opaque_fragment>')
       .replace(AFTER_PARS, AFTER_PARS + (sea ? SKY_THERE_GLSL : ''));
   };
-  m.customProgramCacheKey = () => 'dirtline-ground34' + (cover ? '-cover' : '') + (hole ? '-hole' : '') + (sea ? '-sea' + sea.level : '') + (clip ? '-clip' : '');
+  m.customProgramCacheKey = () => 'dirtline-ground35' + (cover ? '-cover' : '') + (hole ? '-hole' : '') + (sea ? '-sea' + sea.level : '') + (clip ? '-clip' : '');
   return m;
 }
 
