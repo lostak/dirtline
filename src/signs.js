@@ -5,7 +5,8 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { pointAt } from './trails.js';
 import { wettenAs } from './rain.js';
-import { ARCH, GATE, archHalf, gateShape, paintGate, gateMaterial, printed, Clock } from './gate.js';
+import { ARCH, GATE, archHalf, gateShape, paintGate, paintSplit, splitShape, gateMaterial, printed, Clock } from './gate.js';
+import { splitPlaces } from './splits.js';
 export { ARCH, archHalf };
 
 export const SIGN = {
@@ -141,7 +142,7 @@ export class Signs {
       if (!s.mesh && !s.none && d < bd && this.at.has(a.x, a.z)) { bd = d; best = s; }
     }
     if (best) this.raise(best);
-    const g = this.gates.find((g) => !g.mesh && this.at.has(g.p.x, g.p.z)); if (g) this.gate(g);
+    const g = this.gates.find((g) => !g.mesh && !g.none && this.at.has(g.p.x, g.p.z)); if (g) typeof g.word === 'number' ? this.split(g) : this.gate(g);
   }
   // near enough that the trees and jumps round it are there too: does it still stand well?
   check(s) {
@@ -156,13 +157,19 @@ export class Signs {
   // the gates of a timed run; null: none
   run(r) {
     for (const g of this.gates) this.down(g); this.gates = [];
-    if (!r) return; const L = runLines(r); this.gates = [['START', L.start], ['FINISH', L.finish]].map(([word, p]) => ({ word, p, r, mesh: null }));
+    if (!r) return; const L = runLines(r); this.gates = [['START', L.start], ['FINISH', L.finish], ...splitPlaces(r.len).map((s, i) => [i + 1, pointAt(r.pts, s)])].map(([word, p]) => ({ word, p, r, mesh: null, none: false }));
     const g = this.gates[0]; if (this.at.has(g.p.x, g.p.z)) this.gate(g);   // (the finish a moment later: update())
   }
   gate(g) {
     const { p, r } = g, half = archHalf(r), yaw = Math.atan2(-p.dx, -p.dz), y = this.at.trail(p.x, p.z), cv = document.createElement('canvas'); [cv.width, cv.height] = GATE.PX; paintGate(cv, g.word, r, symbol);
     const shape = gateShape(half, this.low(p.x, p.z, yaw, y, [-half, half]), this.stakes(g, yaw, y), (a, b) => this.at.trail(p.x + a * Math.cos(yaw) + b * Math.sin(yaw), p.z - a * Math.sin(yaw) + b * Math.cos(yaw)) - y); g.mesh = this.put(shape, gateMaterial(picture(cv)), p.x, p.z, yaw, y, 'gate');
     g.clock = new Clock(); g.clock.mesh.position.set(...shape.clock); g.mesh.add(g.clock.mesh);
+  }
+  // where a split is taken: a flag on its pole on either side, if there is room for it
+  split(g) {
+    const { p, r } = g, half = (r.width || 1.2) / 2 + GATE.OFF, yaw = Math.atan2(-p.dx, -p.dz), y = this.at.trail(p.x, p.z), foot = (k) => [p.x + Math.cos(yaw) * half * k, p.z - Math.sin(yaw) * half * k], sides = [-1, 1].filter((k) => { const [x, z] = foot(k); return this.at.has(x, z) && this.at.clear(x, z, r); });
+    if (!sides.length) { g.none = true; return; } const cv = document.createElement('canvas'); [cv.width, cv.height] = GATE.PX.map((v) => v / 2); paintSplit(cv, g.word);
+    g.mesh = this.put(splitShape(half, sides, this.low(p.x, p.z, yaw, y, [-half, half])), gateMaterial(picture(cv)), p.x, p.z, yaw, y, 'split');
   }
   // the feet of the course tape's stakes in the gate's own frame: on past the start, up to the finish, as the trail bends; none past
   // the first place that is taken

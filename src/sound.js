@@ -347,6 +347,11 @@ export class Sound {
   clap() { this.burst(0.5, 1900, 0.9, 0.05); this.burst(0.22, 700, 0.8, 0.09, 'lowpass'); }
   // wheels through a puddle: a slap of water and the hiss of what falls back
   splash(k = 0.5) { this.burst(0.05 + 0.16 * k, 620 + 260 * Math.random(), 0.8, 0.16, 'lowpass'); this.burst(0.02 + 0.05 * k, 3400 + 900 * Math.random(), 0.9, 0.24); }
+  // a split: one short pip for the line, one higher if you are up, lower if you are down
+  split(good = true) {
+    if (!this.live()) return; const c = this.ctx;
+    [990, good ? 1480 : 620].forEach((f, i) => { const o = c.createOscillator(), g = c.createGain(), t = c.currentTime + i * 0.13; o.type = 'square'; o.frequency.value = f; g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.05, t + 0.008); g.gain.setValueAtTime(0.05, t + 0.07); g.gain.exponentialRampToValueAtTime(0.0008, t + 0.12); o.connect(g).connect(this.master); o.start(t); o.stop(t + 0.14); });
+  }
   chime(good = true) {
     if (!this.live()) return;
     const c = this.ctx;

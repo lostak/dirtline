@@ -31,16 +31,17 @@ async function race(view) {
   await page.waitForFunction(() => { const r = window.__dirtline.ride.run; return r && r.state === 'running' && r.t > 1.5; }, null, { timeout: 40000 }).catch(() => {});
   const seen = await page.evaluate(() => new Promise((ok) => {
     const d = window.__dirtline, b = d.bike, run = d.ride.run, pts = run.route.pts, cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z));
-    const end = cum[cum.length - 1], out = [], t0 = performance.now(); let s = 0, n = 0, frames = 0;
+    const end = cum[cum.length - 1], out = [], splits = [], box = document.getElementById('runBox'), sp = document.getElementById('runSplit'), t0 = performance.now(); let s = 0, n = 0, frames = 0;
     // (about 200 pictures from the gate to the bottom, however long the machine takes for each: at three a second a minute was not enough)
     const tick = () => {
-      frames++; if (run.state === 'done' || performance.now() - t0 > 180000) { ok({ state: run.state, frames, took: Math.round(performance.now() - t0), out, t: run.t, times: d.field.list.map((r) => [r.who.name, r.who.time]) }); return; }
+      frames++; if (run.state === 'done' || performance.now() - t0 > 180000) { ok({ state: run.state, splits, places: run.splits.places.length, times: run.splits.times.slice(), frames, took: Math.round(performance.now() - t0), out, t: run.t, field: d.field.list.map((r) => [r.who.name, r.who.time]) }); return; }
       if (run.state === 'running' && run.t > 9) {
         // past them one by one, however slow the machine draws, and then quickly to the bottom
         const all = d.field.list.map((r) => r.plan.when(run.t).s), last = Math.min(...all) - 3, first = Math.max(...all) + 5, go = ++n / 48; s = Math.min(end, go < 1 ? Math.max(s, last + (first - last) * go) : s + end / 60);
         let i = 1; while (i < cum.length - 1 && cum[i] < s) i++; const k = (s - cum[i - 1]) / ((cum[i] - cum[i - 1]) || 1);
         b.p.x = pts[i - 1].x + (pts[i].x - pts[i - 1].x) * k; b.p.z = pts[i - 1].z + (pts[i].z - pts[i - 1].z) * k; b.p.y = d.world.height(b.p.x, b.p.z); b.v.x = b.v.y = b.v.z = 0; b.speed = 9; b.grounded = true; b.yaw = Math.atan2(-(pts[i].x - pts[i - 1].x), -(pts[i].z - pts[i - 1].z));
       }
+      if (!sp.classList.contains('hide') && (!splits.length || splits.at(-1)[0] !== sp.textContent)) { const a = sp.getBoundingClientRect(), q = box.getBoundingClientRect(); splits.push([sp.textContent, a.width > 60 && a.left >= q.left && a.right <= q.right && a.bottom <= q.bottom && q.left >= 0 && q.right <= innerWidth && sp.scrollWidth <= sp.clientWidth + 1]); }
       const t = run.t, place = 1 + d.field.list.filter((r) => t >= r.who.time || r.plan.when(t).s > run.at).length, shown = document.querySelector('#runPlace b').textContent; if (run.state === 'running') out.push([t, run.at, place, parseInt(shown, 10), performance.now()]);
       requestAnimationFrame(tick);
     }; tick();
@@ -52,7 +53,10 @@ async function race(view) {
   await page.waitForFunction(() => window.__shown(document.getElementById('result')) && document.querySelector('#resGroup li'), null, { timeout: 20000 }); await page.waitForTimeout(400); await shot('result');
   const rows = await page.evaluate(() => [...document.querySelectorAll('#resGroup li')].map((l) => [l.querySelector('.n').textContent, l.querySelector('.who').textContent.trim(), l.querySelector('.t').textContent, l.classList.contains('me')]));
   assert.equal(rows.length, 6); assert.deepEqual(rows.map((r) => +r[0]), [1, 2, 3, 4, 5, 6]); for (let i = 1; i < 6; i++) assert.ok(secs(rows[i][2]) >= secs(rows[i - 1][2]));
-  for (const [n, t] of seen.times) assert.ok(rows.some((r) => r[1] === n && Math.abs(secs(r[2]) - t) < 0.011), `${n} ${t}`);
+  for (const [n, t] of seen.field) assert.ok(rows.some((r) => r[1] === n && Math.abs(secs(r[2]) - t) < 0.011), `${n} ${t}`);
+  // each split was called out under the clock, with the place and the gap, and the card shows what every part took
+  assert.ok(seen.places >= 1 && seen.splits.length === seen.places, `${view}: ${JSON.stringify(seen.splits)}`); seen.splits.forEach(([t, fits], i) => { assert.ok(t.startsWith(`Split ${i + 1}`) && /\d(st|nd|rd|th)[−+]\d+\.\d+on the (first|next)$/.test(t), t); assert.ok(fits, `${view}: ${t} fits in the box`); });
+  const parts = await page.evaluate(() => [...document.querySelectorAll('#resParts .parts > div')].map((e) => [parseFloat(e.querySelector('b').textContent), e.querySelector('em').textContent, e.scrollWidth <= e.clientWidth + 1])); assert.equal(parts.length, seen.places + 1); assert.ok(Math.abs(parts.reduce((a, p) => a + p[0], 0) - seen.t) < 0.3, JSON.stringify(parts)); assert.ok(parts.every((p) => /^[−+]\d/.test(p[1]) && p[2]));
   const mine = rows.findIndex((r) => r[3]), stats = await page.evaluate(() => { const p = window.__dirtline.progress.stats; return [p.races, p.racePodiums, p.raceWins]; });
   assert.equal(mine, 0); assert.deepEqual(stats, [1, 1, 1]); assert.match(await page.textContent('#resKind'), /1st|won/i);
   // every button of the card: brought into sight if the card scrolls, then on screen and on top

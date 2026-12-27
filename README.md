@@ -140,6 +140,10 @@ Any bike trail of 200 m or more can be raced: **Race** in the Trails panel (or o
 
 **Enduro** in the same place makes the trail you pick the first of three timed stages, all against the same riders; the lowest total time wins. In the Riders panel **Enduro, 3 stages** asks everybody in the room along.
 
+### Split times
+
+On a trail of 260 m or more the clock is read on the way down, at up to three places marked by orange flags. As you pass, your gap shows under the clock: in a race your place and the gap to the first (or the next, if you lead), else against the rider you chase, your own best, or the pace for gold. The result card shows what each part of the trail took and where the time was won or lost. The places go by the trail's length, so friends have the same ones. Pure logic in `src/splits.js` (`tests/splits.accuracy.test.js`).
+
 ### Trail medals
 
 Every trail has bronze, silver and gold target times, shown under the timer (they grey out as the clock passes them) and on the result card. The targets come from the trail's own shape (`refTime` in `src/runs.js`): a rider with the bike's power and drag, slowed where the corners are tight, capped at 50 km/h. A bot riding Whistler on the real physics lands on silver when it rides clean, so gold takes tucking, clean lines and no crashes. Your best medal per trail is saved with your progress, shows in the trails list, and counts toward four Medals achievements that unlock new gear.

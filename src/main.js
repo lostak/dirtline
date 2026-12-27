@@ -38,7 +38,8 @@ import { ChaseRig, HelmetRig, helmLens, lineOfSight } from './camrig.js';
 import { Airborne } from './airpose.js';
 import { Legs, Pedalling, FootDown, ghostMotion } from './legs.js';
 import { clockText } from './gate.js';
-import { mergeRoutes, listRoutes, routeStats, startRoute, Run, Records, fmtTime, ghostAt, encodeGhost, decodeGhost, medalTimes, medalFor, refTime, routeOf, lieOf, fallsAs, MEDALS } from './runs.js';
+import { Splits, lineSplits, sections, sectionsHtml, splitWords, SPLIT } from './splits.js';
+import { pace as paceOf, mergeRoutes, listRoutes, routeStats, startRoute, Run, Records, fmtTime, ghostAt, encodeGhost, decodeGhost, medalTimes, medalFor, refTime, routeOf, lieOf, fallsAs, MEDALS } from './runs.js';
 import { Globe } from './globe.js';
 import { FEATURED, findFeatured } from './spots.js';
 import { FUN, FUN_START, findFun, funAt, funArea } from './funmaps.js';
@@ -78,7 +79,7 @@ import { findCourse, rivalPace, yawOf } from './slalom.js';
 import { Stages } from './stages.js';
 import { TRAIN, Train, trainLine, trainOver } from './train.js';
 import { Line } from './trace.js';
-import { Field, FIELD, canRace, drawField, fieldRows, inOrder, nth } from './field.js';
+import { Plan, Field, FIELD, canRace, drawField, fieldRows, inOrder, nth } from './field.js';
 import { LINE_PX } from './slender.js';
 import { lightSward } from './sward.js';
 import { Strew } from './strew.js';
@@ -981,6 +982,7 @@ function prepareRun(r, countdown) {
   run.ghostData = (mine || {}).ghost || null; run.ghostLook = (mine || {}).look || '';
   if (ride.place.challenge && (ride.place.trail === r.id || ride.place.trail === r.name)) { run.rival = ride.place.challenge; }
   if (ride.nextRival && ride.nextRival.route === r) { run.rival = ride.nextRival; ride.nextRival = null; }
+  run.splits = new Splits(r); run.against = againstOf(run, mine); showSplit(null); if (countdown && !run.against) setTimeout(() => { if (ride && ride.run === run) run.against ||= goldOf(run); }, 1200);   // (in the quiet of the countdown)
   dressGhost(run.rival ? lookCode(run.rival.look || run.rival.ghost.look) : run.ghostLook);
   ride.run = run;
   const grp = countdown && ride.groupAt && ride.groupAt.key === routeKey(r) ? ride.groupAt : null; setRace(run, grp, countdown);
@@ -1001,6 +1003,35 @@ function prepareRun(r, countdown) {
 // Riders to race (src/field.js): when you asked for a race, or the friend who called the group run did; everybody in it gets the same
 // what they need to know of the trail: its reference time and how it falls
 const lieOn = (r) => { const lie = lieOf(r.pts, (x, z) => world.ground(x, z), (x, z) => world.terrain.has(x, z), r.fall), m = medalsOf(r); return { ref: m ? m.ref : refTime(r.pts, fallsAs(lie, r.len)), lie }; };
+// whom a run's splits are held against: the rider you chase, else your own best, else somebody who rides it in just the time for gold
+function againstOf(run, mine) {
+  const r = run.route, P = run.splits.places; if (!P.length) return null;
+  if (run.rival) return { name: run.rival.name || 'their run', times: [...lineSplits(r, P, run.rival.ghost, 0.2), run.rival.time] };
+  if (mine && mine.time && mine.ghost) return { name: 'your best', mine: true, times: [...lineSplits(r, P, mine.ghost), mine.time] };
+  return null;
+}
+function goldOf(run) {
+  const r = run.route, P = run.splits.places, md = P.length && r.kind === 'mtb' ? medalsOf(r) : null; if (!md) return null;
+  const p = new Plan(paceOf(r.pts, fallsAs(lieOn(r).lie, r.len)), r.len, { time: md.gold, seed: 1 }, 2); return { name: 'gold', times: [...P.map((s) => p.by(s)), md.gold] };
+}
+// the others in the race: { name, times, or a time for each split they have been at and null }
+const rivalsOf = (run) => (run.race ? field.list.map(({ who, plan }) => ({ name: who.name, times: [...run.splits.places.map((s) => plan.by(s)), who.time] })) : []).concat(together.racing(run));
+let splitT = 0;
+function showSplit(w) {
+  const el = $('runSplit'); clearTimeout(splitT); el.classList.toggle('hide', !w); if (!w) return;
+  el.innerHTML = `<b>${w.label}</b>${w.place ? `<b>${nth(w.place)}</b>` : ''}${w.gap ? `<em class="${w.good ? 'up' : 'down'}">${w.gap}</em>` : ''}${w.of ? `<small>${esc(w.of)}</small>` : ''}`; splitT = setTimeout(() => el.classList.add('hide'), SPLIT.SHOW * 1000);
+}
+function atSplit(run, { i, t }) {
+  const others = rivalsOf(run); if (!others.length) run.against ||= goldOf(run);
+  const w = splitWords(i, t, run.against, others.length ? others.map((o) => o.times[i]) : null); showSplit(w); sound.split(w.good);
+}
+// which part of the trail won or lost the time: against the fastest of the others there, else as the splits were
+function partsOf(run) {
+  const mine = [...run.splits.times, run.t], n = run.splits.places.length; if (!n || mine.length !== n + 1) return '';
+  const o = rivalsOf(run).filter((x) => x.times.every((t) => t > 0)).sort((a, b) => a.times[n] - b.times[n])[0] || run.against, S = sections(mine, o && o.times);
+  if (run.against && run.against.mine && run.t < run.against.times[n]) { const own = sections(mine, run.against.times); if (own.length && own.every((s) => s.d != null && s.d < 0)) award(progress.swept()); }
+  return sectionsHtml(S, o ? o.name : '', esc);
+}
 function setRace(run, grp, countdown) {
   field.clear(); run.race = null; showPlace(null); $('runBox').classList.remove('racing'); const r = run.route, g = grp && together.crew && together.crew.group, st = countdown && stages.at(r) ? stages : null, f = grp ? g && g.key === grp.key && g.field : st ? st.field : countdown && settings.race === '1' && !run.daily && !run.rival ? { n: FIELD.N, ...lieOn(r), seed: Math.random().toString(36).slice(2, 12) } : null;
   if (!f || !canRace(r) || !(f.ref > 5)) return;
@@ -1037,6 +1068,7 @@ function finishRun(res) {
     $('resMedal').innerHTML = !md ? '' : medal
       ? `<div class="medal m${medal}">${medalDot(medal)}<b>${MEDAL_NAME[medal]}${medal > had ? (had ? ' · upgraded' : ' · new medal') : ''}</b>${medal < 3 ? `<small>${MEDAL_NAME[medal + 1]} is ${fmtTime(md[MEDALS[medal + 1]])} · ${(run.t - md[MEDALS[medal + 1]]).toFixed(1)} s to find</small>` : '<small>Top medal on this trail</small>'}</div>`
       : `<div class="medal m0"><b>No medal yet</b><small>Bronze is ${fmtTime(md.bronze)} · ${(run.t - md.bronze).toFixed(1)} s to find</small></div>`;
+    $('resParts').innerHTML = partsOf(run);
     if (PORTAL && md && (medal > had || (r.best && r.prev > 0))) portalSdk.happy();   // a new medal or a best: the portal's happy moment
     const dr = run.daily ? progress.dailyRun({ day: run.daily, today: dayKey(), time: run.t, medal, gold: md ? md.gold : 0, spot: ride.place.id, trail: run.route.name }) : null;
     if (dr) $('resKind').textContent = beat === true ? 'Challenge won' : beat === false ? 'Challenge lost' : `Daily #${dailyNumber(run.daily)}${dr.late ? ' · practice' : dr.best && dr.tries > 1 ? ' · new best today' : ''}`;
@@ -1860,7 +1892,7 @@ function frameBody(now, ms, dt) {
     if (r > FREE_R) { bike.v.x -= (bike.p.x / r) * 6 * dt; bike.v.z -= (bike.p.z / r) * 6 * dt; if (!ride.edgeWarned) { toast('Edge of the riding area. Turn back.'); ride.edgeWarned = true; } } else ride.edgeWarned = false;
     if (ride.run && ride.run.state === 'running') {
       const res = ride.run.tick(dt, bike);
-      const R = ride.run;
+      const R = ride.run, sp = R.splits.tick(R.at, R.t); if (sp) atSplit(R, sp);
       if (R.md && R.medalEls) for (const e of R.medalEls) { const gone = R.t > R.md[MEDALS[+e.dataset.k]]; if (gone !== e.classList.contains('gone')) e.classList.toggle('gone', gone); }
       if (res) finishRun(res);
     }

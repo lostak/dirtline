@@ -13,6 +13,7 @@ export const GATE = {
   BALE: [0.46, 0.38, 0.98],         // m
   TAPE: [2.2, 4.4], STAKE: 0.66, OFF: 0.62,   // m: the stakes, so far along the trail from the gate; how high; so far off the trail's edge
   CLOCK: [1.5, 0.375], CLOCK_PX: [256, 64],
+  FLAG: { TOP: 2.35, TALL: 1.35, WIDE: 0.46 },   // m: a split's flag on its pole
   SWAY: 0.045,                      // m the banner's lower edge swings
 };
 const DUG = 0.45, TOP = ARCH.HIGH + ARCH.BAND;
@@ -83,6 +84,19 @@ export function gateShape(half, low = [0, 0], stakes = [[], []], land = (x) => l
   s.clock = [0, cy, 0.074]; return s;
 }
 
+// a split: on each side in `sides` (-1 left, 1 right) a pole with a tall flag held at its head and foot, its free edge away from the trail, and the
+// light gate's box, looking across; low: how far below the trail the ground is on the left and on the right
+export function splitShape(half, sides = [-1, 1], low = [0, 0]) {
+  const s = new Stuff(), F = GATE.FLAG; for (const k of sides) {
+    const y = Math.max(-1.2, low[k < 0 ? 0 : 1]), x = k * half; s.rod([x, y - DUG, 0], [x, F.TOP + 0.08, 0], 0.03, 0.022, 7); s.box([x - k * 0.03, 0.62, 0.02], [0.04, 0.075, 0.05], 'black'); s.rod([x, F.TOP, 0], [x + k * F.WIDE, F.TOP - 0.1, 0], 0.011, 0.009, 5, 'steel', 1);
+    const nu = 14, nv = 5; for (const back of [0, 1]) {   // (u: up the flag, v: 1 at the pole .. 0 at its free edge)
+      const o = s.p.length / 3; for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) { const u = i / nu, v = j / nv, out = (1 - v) * F.WIDE; s.at([x + k * (0.025 + out), F.TOP - F.TALL * (1 - u) - out / F.WIDE * (0.1 * u + 0.16 * (1 - u)), 0.05 * Math.sin(u * 5 + 0.4) * (1 - v) - back * 0.005], V([0, 0.5, back ? -0.85 : 0.85]).normalize().toArray(), on('cloth', (k > 0) === !back ? 0.5 + u / 2 : 0.5 - u / 2, v)); }
+      for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const a = o + j * (nu + 1) + i, b = a + 1, c = a + nu + 1, d = c + 1; if ((k > 0) === !back) s.i.push(a, b, c, b, d, c); else s.i.push(a, c, b, b, c, d); }
+    }
+  }
+  return s;
+}
+
 // ---------- paint ----------
 const FONT = '"Barlow Condensed","Arial Narrow",Arial,sans-serif', rnd = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
 const tint = ([r, g, b], k) => `rgb(${[r, g, b].map((v) => Math.round(Math.min(255, v * k))).join()})`;
@@ -129,6 +143,16 @@ export function paintGate(cv, word, r, symbol) {
   // hems, sewn, and the eyelets
   g.fillStyle = 'rgba(0,0,0,.2)'; g.fillRect(0, 0, W, 3); g.fillRect(0, h - 3, W, 3); g.setLineDash?.([7, 5]); g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 1.5; g.strokeRect(9, 9, W - 18, h - 18); g.setLineDash?.([]);
   timber ||= paintTimber(document.createElement('canvas')); g.drawImage(timber, 0, h);
+}
+// a split's flag, twice, foot to foot and lying on its side: the right half for where it flies to the right as you look at it, the left half for the
+// other way; so each reads the right way round, and the pole's edge is on top in both
+export function paintSplit(cv, n) {
+  const g = cv.getContext('2d'), [W] = GATE.PX, h = GATE.CLOTH; g.save(); g.scale(cv.width / W, cv.height / GATE.PX[1]);
+  const back = g.createLinearGradient(0, 0, W, 0); for (const [t, c] of [[0, '#f27a1f'], [0.5, '#c8440a'], [1, '#f27a1f']]) back.addColorStop(t, c); g.fillStyle = back; g.fillRect(0, 0, W, h); contours(g, W, h, 4.7 + n * 3.1, 'rgba(110,28,0,.3)');
+  g.fillStyle = '#f4f1ea'; g.fillRect(W / 2 - 158, 0, 316, h); g.fillStyle = '#161c1f'; g.fillRect(W / 2 - 150, 0, 300, h);
+  g.textAlign = 'center'; g.textBaseline = 'middle'; const wide = h / GATE.FLAG.WIDE / (W / 2 / GATE.FLAG.TALL), put = (text, px, up, fill, shade) => { for (const s of [1, -1]) { g.save(); g.translate(W / 2 + s * up * W / 2, h / 2); g.rotate(Math.PI / 2 * s); g.scale(wide, 1); g.font = `italic 800 ${px}px ${FONT}`; if (shade) { g.fillStyle = shade; g.fillText(text, 4, 6); } g.fillStyle = fill; g.fillText(text, 0, 0); g.restore(); } };
+  put(String(n), 300, 0.62, '#fffaf0', 'rgba(90,22,0,.55)'); put('SPLIT', 74, 0.15, '#f4f1ea');
+  timber ||= paintTimber(document.createElement('canvas')); g.drawImage(timber, 0, h); g.restore();
 }
 // a clock of lit bars. Digits, ':', '.', 'G', 'O' and '-'
 export const SEVEN = { 0: 'abcdef', 1: 'bc', 2: 'abged', 3: 'abgcd', 4: 'fgbc', 5: 'afgcd', 6: 'afgedc', 7: 'abc', 8: 'abcdefg', 9: 'abcdfg', G: 'afedc', O: 'abcdef', '-': 'g' };
