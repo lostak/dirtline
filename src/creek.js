@@ -9,6 +9,9 @@ import { WET_U } from './rain.js';
 import { ICE, SNOW_WHITE } from './winter.js';
 
 export const CREEK = {
+  // a creek that runs only after rain (OpenStreetMap: intermittent; most of the desert's): a wash of pale sand with bars of cobbles down it. SAND: how light it
+  // is, how much of the place's own hue it has, MUD: the same of the water; CUT: how steeply its banks look cut; POOL: how deep one rides through it in the rain (src/world.js poolAt)
+  DRY: { SAND: [0.245, 0.9], MUD: [0.105, 0.9], CUT: 0.5, POOL: 0.7 },
   STEP: 3.5,               // m between two stations along it
   FAR: 340, FADE: 240,     // m from the rider: none past the first, narrower and narrower from the second
   MOVE: 40,                // m the rider goes before the ones round them are built again
@@ -38,9 +41,9 @@ export function stations(pts, step = CREEK.STEP) {
 }
 // One creek (from station a to b) as a strip, added to out { pos, creek, idx }: across it the outer edge of the bank, the water's two edges, the
 // other bank. creek: [metres along, metres across from the middle, half the water's width, grade: more than 0 where it runs on along the
-// line, less where it runs back]. False (and nothing added) while some of its ground isn't in.
+// line, less where it runs back]; half its width is less than 0 where it runs only after rain. False (and nothing added) while some of its ground isn't in.
 const ACROSS = [-2, -1, 1, 2];
-export function strip(P, a, b, w, ground, out) {
+export function strip(P, a, b, w, ground, out, dry = false) {
   const H = [], lo = Math.max(0, a - 1), hi = Math.min(P.length - 1, b + 1);
   const mid = (k) => { const [x, z, dx, dz] = P[k], s = strayAt(x, z); return [x - dz * s, z + dx * s]; };
   for (let k = lo; k <= hi; k++) { const [x, z] = mid(k), h = ground(x, z); if (h == null) return false; H[k] = h; }
@@ -50,7 +53,7 @@ export function strip(P, a, b, w, ground, out) {
     for (const e of ACROSS) {
       const c = Math.abs(e) > 1 ? Math.sign(e) * (hw + CREEK.BANK) : e * hw, px = x - dz * c, pz = z + dx * c, h = ground(px, pz); if (h == null) return false;
       const T = Math.abs(e) > 1 ? 9 : CREEK.TILT, y = H[k] + Math.min(T, Math.max(-T, h - H[k])) + (Math.abs(e) > 1 ? 0.02 : CREEK.LIFT);
-      pos.push(px, y, pz); creek.push(s, c, hw, g);
+      pos.push(px, y, pz); creek.push(s, c, dry ? -hw : hw, g);
     }
     if (k > a) for (let q = 0; q < 3; q++) { const v = base + (k - a) * 4 + q; idx.push(v - 4, v - 3, v, v - 3, v + 1, v); }
   }
@@ -85,12 +88,19 @@ varying vec4 vCreek; varying vec3 vCW; uniform float time; uniform vec3 uHorizon
       vec4 s1 = texture2D(swardMap, vCW.xz * ${f(1 / SWARD.M)}), s2 = texture2D(swardMap, vCW.xz * ${f(0.41 / SWARD.M)} + 0.37);
       float drift = texture2D(detailMap, vCW.xz * 0.19).r;
       // metres in from the water's edge (less than 0: on the stones beside it); the edge is not a line but goes round the stones
-      float inW = vCreek.z - abs(vCreek.y) + (drift - 0.5) * 0.9 + (s2.g - 0.5) * 0.4 - smoothstep(${f(C.FADE)}, ${f(C.FAR)}, awayV) * 3.0;
+      float dry = vCreek.z < 0.0 ? 1.0 - smoothstep(0.1, 0.9, wetP.x) : 0.0;   // 1: a wash with no water in it
+      float inW = abs(vCreek.z) - abs(vCreek.y) + (drift - 0.5) * 0.9 + (s2.g - 0.5) * 0.4 - smoothstep(${f(C.FADE)}, ${f(C.FAR)}, awayV) * 3.0;
       if (inW < -0.3 - 0.5 * s1.g - 0.3 * (drift - 0.3)) discard;
       // the bed: cobbles and gravel in the trail's own soil, wet at the water, dry further up
       float stony = max(s2.a, s1.a * 0.8), grit = s1.g * 0.45 + s2.g * 0.55;
       vec3 bed = mix(${ofSoil(0.096, 0.55)}, vec3(0.215, 0.205, 0.19), stony) * (0.3 + 1.4 * grit);
-      float water = smoothstep(0.0, 0.07, inW), deep = smoothstep(0.05, 0.85, inW);
+      float inBed = inW; if (vCreek.z < 0.0) {
+        // sand, laid in long bars by the last flood, and the cobbles it left; it is dark once it is wet, and then the water comes up from the middle
+        float bars = texture2D(detailMap, vec2(vCreek.x * 0.035, vCreek.y * 0.23)).r, cob = smoothstep(0.42, 0.62, bars * 0.7 + drift * 0.3) * smoothstep(0.35, 0.6, stony);
+        bed = mix(mix(${ofSoil(...CREEK.DRY.SAND)} * (0.82 + 0.36 * s2.g) * (0.86 + 0.28 * bars), bed * 1.25, cob), bed, 0.5 * wetP.x) * (1.0 - 0.35 * wetP.x);
+        inW -= dry * (abs(vCreek.z) + 0.7);
+      }
+      float water = dry > 0.99 ? 0.0 : smoothstep(0.0, 0.07, inW), deep = smoothstep(0.05, 0.85, inW);
       diffuseColor.rgb = bed * mix(1.0, 0.6, smoothstep(-0.4, -0.05, inW));
       // the pattern on it is carried down by the current, two copies taking turns, so that it never winds up where fast water meets slow
       float grade = abs(vCreek.w), run = max(${f(C.FLOW_MIN)}, ${f(C.FLOW_V)} * sqrt(grade)) * (vCreek.w < 0.0 ? -${f(C.PERIOD)} : ${f(C.PERIOD)});
@@ -101,17 +111,23 @@ varying vec4 vCreek; varying vec3 vCW; uniform float time; uniform vec3 uHorizon
       float drops = 0.5 + 0.5 * sin(vCreek.x * 1.15 + drift * 6.0 + vCreek.y * 0.7);   // (it goes down in small steps: white under each, smooth and dark above)
       float foam = water * smoothstep(0.54, 0.7, rip * 0.72 + s2.g * 0.28 + rough * 0.1 - 0.16 + drops * 0.18) * (0.12 + 0.88 * rough);
       vec3 under = bed * mix(vec3(0.62, 0.7, 0.6), vec3(0.2, 0.32, 0.27), deep) * (0.8 + 0.4 * rip);
-      diffuseColor.rgb = mix(diffuseColor.rgb, mix(under, vec3(0.52, 0.56, 0.55), foam * 0.85), water);
+      if (vCreek.z < 0.0) under = mix(under, ${ofSoil(...CREEK.DRY.MUD)} * (0.7 + 0.6 * rip), 0.35 + 0.55 * deep);   // (a flood is thick with mud)
+      diffuseColor.rgb = mix(diffuseColor.rgb, mix(under, vCreek.z < 0.0 ? vec3(0.5, 0.43, 0.37) : vec3(0.52, 0.56, 0.55), foam * 0.85), water);
       // winter: snow on the stones, and a shelf of ice and snow in from the banks, less where it runs fast
       if (wetP.w > 0.0) {
-        float shelf = ${f(ICE.SHELF)} * (1.0 - 0.6 * rough) + (drift - 0.5 + (s1.g - 0.5) * 0.4) * ${f(ICE.RAG)}, over = wetP.w * (1.0 - smoothstep(shelf - 0.05, shelf + 0.05, inW));
+        float shelf = ${f(ICE.SHELF)} * (1.0 - 0.6 * rough) + (drift - 0.5 + (s1.g - 0.5) * 0.4) * ${f(ICE.RAG)}, over = wetP.w * (1.0 - smoothstep(shelf - 0.05, shelf + 0.05, inW - dry * 9.0));
         float rim = wetP.w * smoothstep(shelf - 0.05, shelf + 0.04, inW) * (1.0 - smoothstep(shelf + 0.04, shelf + 0.2, inW));   // clear ice at its lip
         diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(0.3, 0.36, 0.39), rim * 0.7), ${SNOW_WHITE} * (0.72 + 0.4 * s1.g), over); water *= 1.0 - over;
       }`)
       .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
       float lie = water * (0.25 + 0.5 * rough);
       vec3 wetN = normalize((viewMatrix * vec4((rip - 0.5) * lie, 1.0, (k1.r - k2.r) * lie * 0.7, 0.0)).xyz);
-      normal = normalize(mix(normal, wetN, water));`)
+      normal = normalize(mix(normal, wetN, water));
+      if (vCreek.z < 0.0) {   // its banks are cut into the ground: they lean in towards the middle
+        vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition), r1 = cross(py, normal), r2 = cross(normal, px); float det = dot(px, r1);
+        vec3 out1 = (r1 * dFdx(abs(vCreek.y)) + r2 * dFdy(abs(vCreek.y))) / (abs(det) > 1e-9 ? det : 1e-9);
+        normal = normalize(normal - out1 * ${f(C.DRY.CUT)} * smoothstep(-0.9, -0.4, inBed) * (1.0 - smoothstep(-0.1, 0.35, inBed)) * (1.0 - water));
+      }`)
       .replace('#include <opaque_fragment>', `
       {
         // what is mirrored in it, more the flatter you look across it: low down the banks and the woods, the sky only from OPEN up
@@ -119,7 +135,7 @@ varying vec4 vCreek; varying vec3 vCW; uniform float time; uniform vec3 uHorizon
         vec3 toEye = wayV / awayV, nW = normalize((vec4(normal, 0.0) * viewMatrix).xyz), up = reflect(-toEye, nW);
         float fr = 0.02 + 0.98 * pow(1.0 - clamp(dot(nW, toEye), 0.0, 1.0), 5.0);
         float open = smoothstep(mix(0.55, 0.22, treeSS.y), mix(1.0, 0.62, treeSS.y), up.y);
-        vec3 sky = mix(uHorizon * vec3(0.075, 0.095, 0.06), skyThere(up, uHorizon, uZenith), open);
+        vec3 sky = mix(uHorizon * (vCreek.z < 0.0 ? vec3(0.16, 0.12, 0.09) : vec3(0.075, 0.095, 0.06)), skyThere(up, uHorizon, uZenith), open);
         outgoingLight = mix(outgoingLight, sky, clamp(fr * 1.1, 0.0, 0.8) * water * (1.0 - foam));
         #if NUM_DIR_LIGHTS > 0
           outgoingLight += directionalLights[0].color * treeSS.x * water * (1.0 - foam) * 0.35 * pow(max(dot(reflect(-normalize(vViewPosition), normal), directionalLights[0].direction), 0.0), 70.0);
@@ -128,7 +144,7 @@ varying vec4 vCreek; varying vec3 vCW; uniform float time; uniform vec3 uHorizon
       #include <opaque_fragment>`)
       .replace(AFTER_PARS, AFTER_PARS + SKY_THERE_GLSL);
   };
-  m.customProgramCacheKey = () => 'dirtline-creek4';
+  m.customProgramCacheKey = () => 'dirtline-creek5';
   return m;
 }
 
@@ -137,9 +153,9 @@ export class Creeks {
   // wet(x, z): on a lake or a wide river, which is drawn as such: a waterway's line runs on through the middle of those, a creek stops
   set(lines, wet = () => false) {
     this.lines = []; this.at = null;
-    for (const l of lines) if (l.w > 0) { let run = []; for (const p of stations(l.pts)) if (wet(p[0], p[1])) { if (run.length) run.push(p); if (run.length > 1) this.lines.push({ w: l.w, P: run }); run = []; } else run.push(p); if (run.length > 1) this.lines.push({ w: l.w, P: run }); }
+    for (const l of lines) if (l.w > 0) { let run = []; for (const p of stations(l.pts)) if (wet(p[0], p[1])) { if (run.length) run.push(p); if (run.length > 1) this.lines.push({ w: l.w, P: run, dry: !!l.dry }); run = []; } else run.push(p); if (run.length > 1) this.lines.push({ w: l.w, P: run, dry: !!l.dry }); }
     // cells of 32 m with the stations in each, for near()
-    this.grid = new Map(); this.cells = new Map(); this.lines.forEach((l) => l.P.forEach((p) => { const k = Math.floor(p[0] / 32) * 73856093 ^ Math.floor(p[1] / 32) * 19349663; let a = this.grid.get(k); if (!a) this.grid.set(k, (a = [])); a.push(p[0], p[1], l.w); let c = this.cells.get(k); if (!c) this.cells.set(k, (c = [])); c.push([p, l.w]); }));
+    this.grid = new Map(); this.cells = new Map(); this.lines.forEach((l) => l.P.forEach((p) => { const k = Math.floor(p[0] / 32) * 73856093 ^ Math.floor(p[1] / 32) * 19349663; let a = this.grid.get(k); if (!a) this.grid.set(k, (a = [])); a.push(p[0], p[1], l.w); let c = this.cells.get(k); if (!c) this.cells.set(k, (c = [])); c.push([p, l.w, l.dry]); }));
   }
   // is (x, z) in a creek's water (or within `m` of it)? Trees and shrubs keep out.
   near(x, z, m = 0) {
@@ -149,10 +165,21 @@ export class Creeks {
     }
     return false;
   }
+  // how far (x, z) is in from the edge of one that runs only after rain (m; 0: not in one)
+  washAt(x, z) {
+    if (!this.cells) return 0; const R = CREEK.STEP + 3; let best = 0;
+    for (let i = Math.floor((x - R) / 32); i <= Math.floor((x + R) / 32); i++) for (let j = Math.floor((z - R) / 32); j <= Math.floor((z + R) / 32); j++) for (const [p, w, dry] of this.cells.get(i * 73856093 ^ j * 19349663) || []) {
+      if (!dry) continue; const ex = x - p[0], ez = z - p[1]; if (Math.abs(ex * p[2] + ez * p[3]) > CREEK.STEP * 0.6) continue;
+      best = Math.max(best, w / 2 * wideAt(p[0], p[1]) - Math.abs(ez * p[2] - ex * p[3] - strayAt(p[0], p[1])));
+    }
+    return best;
+  }
   // the pieces of them within R m, with the grade each has there: { x, z, w, g }; the ones whose ground isn't in are left out
-  around(x, z, R, ground) {
+  // wet: how wet the land is (0..1): those that run only after rain are left out until it is
+  around(x, z, R, ground, wet = 1) {
     const out = []; if (!this.grid) return out;
-    for (let i = Math.floor((x - R) / 32); i <= Math.floor((x + R) / 32); i++) for (let j = Math.floor((z - R) / 32); j <= Math.floor((z + R) / 32); j++) for (const [p, w] of this.cells.get(i * 73856093 ^ j * 19349663) || []) {
+    for (let i = Math.floor((x - R) / 32); i <= Math.floor((x + R) / 32); i++) for (let j = Math.floor((z - R) / 32); j <= Math.floor((z + R) / 32); j++) for (const [p, w, dry] of this.cells.get(i * 73856093 ^ j * 19349663) || []) {
+      if (dry && !(wet > 0.5)) continue;
       if ((p[0] - x) ** 2 + (p[1] - z) ** 2 > R * R) continue; const s = CREEK.STEP, a = ground(p[0] - p[2] * s, p[1] - p[3] * s), b = ground(p[0] + p[2] * s, p[1] + p[3] * s); if (a != null && b != null) out.push({ x: p[0], z: p[1], w, g: (a - b) / (2 * s) });
     }
     return out;
@@ -166,10 +193,10 @@ export class Creeks {
   update(x, z, ground, fresh = false) {
     if (!this.lines.length || (this.at && !(fresh && this.at.waits) && Math.hypot(x - this.at.x, z - this.at.z) < CREEK.MOVE)) return false;
     const R = CREEK.FAR + CREEK.MOVE, out = { pos: [], creek: [], idx: [] }; let waits = 0;
-    for (const { w, P } of this.lines) for (let k = 0, a = -1; k <= P.length; k++) {
+    for (const { w, P, dry } of this.lines) for (let k = 0, a = -1; k <= P.length; k++) {
       const inside = k < P.length && Math.hypot(P[k][0] - x, P[k][1] - z) < R; if (inside && a < 0) a = k;
       // (a piece at a time, so ground that isn't in yet holds back only its own)
-      if (a >= 0 && (!inside || k - a === 24)) { const b = inside ? k : k - 1; if (b > a && !strip(P, a, b, w, ground, out)) waits++; a = inside ? k : -1; }
+      if (a >= 0 && (!inside || k - a === 24)) { const b = inside ? k : k - 1; if (b > a && !strip(P, a, b, w, ground, out, dry)) waits++; a = inside ? k : -1; }
     }
     this.at = { x, z, waits }; this.drop();
     if (out.pos.length) {

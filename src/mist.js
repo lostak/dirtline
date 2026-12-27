@@ -18,6 +18,7 @@ export const MIST = {
   DRIFT: [0.004, 0.002],      // noise units a second: the mist drifts
   EASE: 6,                    // s: a new floor eases in (no jump when the far view loads)
   GLOW: 1.12,                 // mist is brighter than the haze round it (droplets scatter strongly)
+  GREY: 0.97,                 // but not than a sky that is itself all cloud: mountains stood white before it in the rain
 };
 // [floor height (m), density at the floor (1/m; 0 = no mist), thickness H (m), time (s)]
 export const MIST_P = new Float32Array([0, 0, 100, 0]);

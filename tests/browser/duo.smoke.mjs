@@ -11,6 +11,7 @@
 // - after the group run B can race A's line (A's ghost came with A's finish time);
 // - a group run A calls shows on B's banner; when both ride it, each sees the live order and time gap;
 // - the day's card (src/crewday.js) opens from the Riders panel with both of them, their lines and A's own numbers on it;
+// - in a private crew both ride under one sky (src/crewsky.js): A's rain is B's rain, B's own choice is back when B wants it;
 // - when A leaves, B stops drawing them.
 // Run: npm run test:browser
 import assert from 'node:assert/strict';
@@ -395,6 +396,20 @@ try {
   assert.ok(rival.off.every((m) => m < 0.5), `ghost on A's line (${rival.off.map((m) => m.toFixed(2))} m)`);
   assert.ok(rival.hidden, 'result card closed');
   assert.equal(rival.wears, await A.page.evaluate(() => { const s = window.__dirtline.settings; return [s.frame, s.jersey, s.helmet, s.rims, s.bike || 'trail', s.you || '000000'].join('.'); }), 'and it looks like A');
+
+  // a private crew: whoever changes the light or the season changes it for both, and one can have one's own sky instead
+  const sky = (P) => P.page.evaluate(() => { const d = window.__dirtline, c = d.together.crew.sky.now; return { crew: c && [c.l, c.s, c.v].join(' '), own: `${d.settings.light} ${d.settings.season}`, light: d.stage.light }; });
+  const set = (P, k, v) => P.page.evaluate(([k, v]) => document.querySelector(`[data-set="${k}"] [data-v="${v}"]`).click(), [k, v]), had = await sky(B);
+  await A.page.evaluate(() => document.getElementById('crewNew').click()); await A.page.waitForFunction(() => window.__dirtline.together.crew.crew, null, { timeout: 15000 });
+  await B.page.evaluate((code) => window.__dirtline.together.joinCode(code), await A.page.evaluate(() => window.__dirtline.together.crew.crew));
+  for (const P of [A, B]) await P.page.waitForFunction(() => window.__dirtline.together.crew.crew && window.__dirtline.together.crew.peers.size === 1 && window.__dirtline.together.crew.sky.now, null, { timeout: 20000 });
+  await set(A, 'light', 'rain'); await B.page.waitForFunction(() => window.__dirtline.together.crew.sky.now.l === 'rain', null, { timeout: 10000 });
+  await set(B, 'season', 'winter'); await A.page.waitForFunction(() => window.__dirtline.together.crew.sky.now.s === 'winter', null, { timeout: 10000 });
+  const [sa, sb] = [await sky(A), await sky(B)]; console.log('one sky:', JSON.stringify([sa, sb])); assert.equal(sa.crew, sb.crew); assert.match(sb.crew, /^rain winter [34]$/); assert.equal(sb.own.split(' ')[0], had.own.split(' ')[0], "B's own light is kept");
+  const lit = (P) => P.page.evaluate(() => document.querySelector('[data-set="light"] .on').dataset.v); assert.deepEqual([await lit(A), await lit(B), sa.light, sb.light], ['rain', 'rain', 'rain', 'rain']);
+  await set(B, 'crewSky', '0'); assert.equal((await sky(B)).light, had.light); assert.equal((await sky(A)).light, 'rain', 'only for B'); await set(B, 'crewSky', '1'); assert.equal((await sky(B)).light, 'rain');
+  await B.page.evaluate(() => window.__dirtline.together.h.crewSky && document.getElementById('crewLeave').click()); await B.page.waitForFunction(() => !window.__dirtline.together.crew.crew && !window.__dirtline.together.crew.sky.now, null, { timeout: 20000 }); assert.equal((await sky(B)).light, had.light, 'back under B\'s own');
+  await A.page.evaluate(() => document.getElementById('crewLeave').click()); for (const P of [A, B]) await P.page.waitForFunction(() => { const c = window.__dirtline.together.crew; return !c.crew && c.joined && c.peers.size === 1; }, null, { timeout: 20000 });
 
   // A leaves: B stops drawing them
   await A.page.close();

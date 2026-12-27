@@ -113,7 +113,7 @@ export function waterFromTile(layers, z, tx, ty, frame) {
       if (f.type !== 2) continue;
       const cls = f.tags.class || 'stream', w = WATER.WIDTH[cls];
       if (!w || f.tags.brunnel === 'tunnel') continue;               // culverts and pipes stay underground
-      for (const g of f.geom) for (const run of clipLine(g, E)) lines.push({ cls, w, pts: run.map(L) });
+      for (const g of f.geom) for (const run of clipLine(g, E)) lines.push({ cls, w, pts: run.map(L), ...(f.tags.intermittent ? { dry: true } : {}) });   // (dry: runs only after rain)
     }
   }
   return { polys, lines };

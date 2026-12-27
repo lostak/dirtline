@@ -21,7 +21,7 @@ import { cutsFor, tileBox } from './baked.js';
 import { leafyShare, regionAt, winterOf, pinesAt } from './woods.js';
 import { kinAt, birchAt, aspenShare, fernsAt, fernShare, sageShare, mossAt, moorAt, bloomsAt, setBlooms } from './kin.js';
 import { leafLight, hazeOnce } from './leaflight.js';
-import { creekMaterial } from './creek.js';
+import { creekMaterial, CREEK } from './creek.js';
 import { BASIN, digTile } from './basin.js';
 import { SLAB, SLAB_U, SLAB_HUE, SLAB_PARS, SLICK_PARS, SLAB_JUMP, SLAB_MAP, SLAB_BUMP, SLAB_POOL, SLAB_FACE, SLAB_TRAIL, setSlabs, slabsAt, slabAt, bedrock, rocky, BED } from './slab.js';
 import { AFTER_PARS, SKY_THERE_GLSL, skyLevel } from './skyline.js';
@@ -1908,6 +1908,7 @@ export class World {
   poolAt(x, z) {
     const deep = this.deepAt(x, z); if (deep > 0) return Math.min(1, deep / 0.3);
     if (!(WET[0] > 0.5)) return 0;
+    if (this.water && this.water.creeks.washAt(x, z) > 0 && !this.onWood(x, z)) return CREEK.DRY.POOL;   // (the wash runs)
     if (this.roads && this.roads.at(x, z)) { const h = (a, b) => this.height(x + a, z + b); return this.roads.pool(x, z, 1 / Math.hypot(1, (h(1, 0) - h(-1, 0)) / 2, (h(0, 1) - h(0, -1)) / 2)); }
     const n = this.index.nearest(x, z, 3, (t) => t.kind !== 'run' && t.samples), S = n && n.trail.samples; if (!S || S.length < 2 || this.features.height(x, z) > JUMP.RIB[0]) return 0;
     const hw = Math.max(n.trail.width / 2, 0.3); if (n.dist > hw * 0.9) return 0;

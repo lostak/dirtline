@@ -106,7 +106,7 @@ export function dress(b, M, piece, N = M, rails = fences()) {
     box([P(s0, 0.5), P(s0 + n, 0.5), P(s0 + n, 0.04), P(s0, 0.04)], b.base - 0.5, b.base + h, { colour: '#a5825a', coat: COAT.STONE }, false); box([P(s0 - 0.1, 0.62), P(s0 + n + 0.1, 0.62), P(s0 + n + 0.1, 0), P(s0 - 0.1, 0)], b.base + h, b.base + h + 0.05, { colour: '#6e6252', coat: COAT.BOARDS });
   }
   // the cross on a church's tower
-  if (b.tip) { const [x, y, z] = b.tip, { u, v } = b.wings[0], k = { colour: '#c9a45c', coat: COAT.PLASTER }, s = 0.05; box(plan([x, z], u, v, s, s), y - 0.2, y + 1.5, k); box(plan([x, z], v, [-v[1], v[0]], 0.42, s), y + 0.95, y + 1.05, k, true, true); }
+  if (b.tip) { const [x, y, z] = b.tip, { u, v } = b.tower, k = { colour: '#c9a45c', coat: COAT.PLASTER }, s = 0.05; box(plan([x, z], u, v, s, s), y - 0.2, y + 1.5, k); box(plan([x, z], v, [-v[1], v[0]], 0.42, s), y + 0.95, y + 1.05, k, true, true); }
   // striped cloth over the shops' windows
   for (const t of b.trades || []) {
     const s = boardSpot(b, t), a = awningOf(b, t, s); if (!a) continue; const A = BOARD.AWNING, n = Math.max(2, Math.round(2 * a.half / A.STRIPE)) | 1, at = (p, o, y) => [s.x + s.ux * p + s.nx * (o - BOARD.THICK / 2 - 0.01), y, s.z + s.uz * p + s.nz * (o - BOARD.THICK / 2 - 0.01)];

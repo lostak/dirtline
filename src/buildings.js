@@ -307,7 +307,7 @@ function steeple(b, wings, base, top, put, S, place) {
     side(y0, y1 - bell, {}); side(y1 - bell, y1, { k: 0.5 / half, n: 1, storeys: 1, floor: -bell, ground: BAY.BARN });
     const C = Q[i], D = Q[(i + 1) % 4]; put([[C[0], y1 - 0.05, C[1]], [D[0], y1 - 0.05, D[1]], [x, tip, z]], [[-half, 0], [half, 0], [0, tall]], roof);
   }
-  b.tip = [x, tip, z]; b.tower = { foot: P, y1, tip: b.tip };
+  b.tip = [x, tip, z]; b.tower = { foot: P, y1, tip: b.tip, u, v };
 }
 const faces = (p) => (p[5] - p[2]) * (p[6] - p[0]) - (p[3] - p[0]) * (p[8] - p[2]);   // y of (B - A) x (C - A): does it look at the sky?
 

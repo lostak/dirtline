@@ -44,6 +44,7 @@ import { BROOK, brookAt, brookPan } from './ambience.js';
 import { Crossing } from './ladders.js';
 import { FAR, FarBook, Flags, measure } from './farflag.js';
 import { Again, rollOn } from './again.js';
+import { skyWords } from './crewsky.js';
 import { TRICKS, BOOK, describeLanding, trickWords, trickPoints, worthTelling } from './tricks.js';
 import { STYLE_KEYS, packStyle } from './style.js';
 import { Pad, merge as mergeInput, rumbleFor, phoneBuzz } from './pad.js';
@@ -151,7 +152,7 @@ if (PORTAL) { await portalUp.catch(() => false); portalSdk.mirror(localStorage);
 const DEV = { touch: isTouch, memory: navigator.deviceMemory, cores: navigator.hardwareConcurrency, screenMin: Math.min(screen.width, screen.height), renderer: '' };
 // a first ride on this device: a kit of their own, kept for next time
 if (!localStorage.getItem('dirtline:settings')) localStorage.setItem('dirtline:settings', JSON.stringify(starterKit()));
-const settings = Object.assign({ frame: 'orange', jersey: 'blue', quality: 'auto', assist: '1', autoLevel: '1', units: /US|LR|MM/.test(navigator.language || '') ? 'imperial' : 'metric', imagery: 'esri', sound: '1', rumble: '1', fps: '0', tutDone: '', online: '1', rider: '', light: 'day', season: 'live', cam: 'mid', peaks: '1', helmet: 'white', rims: 'alloy', you: '', race: '0', field: '1', line: '1' },
+const settings = Object.assign({ frame: 'orange', jersey: 'blue', quality: 'auto', assist: '1', autoLevel: '1', units: /US|LR|MM/.test(navigator.language || '') ? 'imperial' : 'metric', imagery: 'esri', sound: '1', rumble: '1', fps: '0', tutDone: '', online: '1', rider: '', light: 'day', season: 'live', cam: 'mid', peaks: '1', helmet: 'white', rims: 'alloy', you: '', race: '0', field: '1', line: '1', crewSky: '1' },
   migrateQuality(JSON.parse(localStorage.getItem('dirtline:settings') || '{}'), DEV));
 let riderRenamed = false;   // the player typed a name this session
 const namedBefore = !!settings.rider && NAME_RE.test(settings.rider);
@@ -180,18 +181,21 @@ function askWeather(p, then = null) {
 const weatherAt = (p) => (live.wxFor === `${p.lat.toFixed(2)},${p.lon.toFixed(2)}` ? live.wx : null);
 // how much snow lies on the place being ridden (src/winter.js), by the season set; snowWant: where it is heading
 let snowWant = 0;
-const snowAt = (p) => { const w = weatherAt(p); return seasonSnow(settings.season, p.lat, p.lon, world && world.terrain.tiles.size ? world.ground(0, 0) : 0, new Date(), w && Number.isFinite(w.snow) ? w.snow : null); };
+// the light and season to ride in: your own, or your crew's (src/crewsky.js). crewHas: () -> { l, s } or null (there is no crew until further down)
+let crewHas = () => null;
+const skySet = () => { const c = settings.crewSky !== '0' && crewHas(); return c ? { light: c.l, season: c.s } : { light: settings.light, season: settings.season }; };
+const snowAt = (p) => { const w = weatherAt(p); return seasonSnow(skySet().season, p.lat, p.lon, world && world.terrain.tiles.size ? world.ground(0, 0) : 0, new Date(), w && Number.isFinite(w.snow) ? w.snow : null); };
 function setLight(p, say = false) {
-  if (p) S.turnStars(p.lat, p.lon, settings.light === 'live' && !p.daily ? Date.now() : tonight(p.lon));   // the real stars over it: now, or tonight
+  if (p) S.turnStars(p.lat, p.lon, skySet().light === 'live' && !p.daily ? Date.now() : tonight(p.lon));   // the real stars over it: now, or tonight
   if (p && p.daily) { S.setLight(dailyCondition(p.daily).light); return; }
-  if (settings.light !== 'live') { S.setLight(settings.light); return; }
+  if (skySet().light !== 'live') { S.setLight(skySet().light); return; }
   if (!p) { S.setLight('day'); return; }
   const now = Date.now();
   const wx = weatherAt(p), r = liveLight(S.LIGHTS, p.lat, p.lon, now, wx);
   if (wx && snowy(wx.code) && snowWant > 0.5) r.L = { ...r.L, rain: 0.7 };   // it snows there
   S.setLight(r.name, r.L); live.at = now;
   if (say) toast(`Live light: ${r.name === 'rain' ? 'raining there now' : r.name === 'overcast' ? 'cloudy there now' : r.name === 'night' ? `night there${r.moon && r.moon.el > 0 ? `, ${moonWord(r.moon.illum)} up` : ', no moon'}: lamp on` : r.el < 0 ? 'after sunset there' : r.name === 'golden' ? 'golden hour there' : r.name === 'dusk' ? 'dusk there' : 'daylight there'}`, 3000);
-  askWeather(p, (w) => { if (settings.light === 'live') setLight(p, say && !!w && rainyOrGrey(w)); });
+  askWeather(p, (w) => { if (skySet().light === 'live') setLight(p, say && !!w && rainyOrGrey(w)); });
 }
 const moonWord = (k) => (k > 0.94 ? 'full moon' : k > 0.6 ? 'bright moon' : k > 0.35 ? 'half moon' : 'thin moon');
 const rainyOrGrey = (w) => w.code >= 45 || (w.cloud || 0) >= LIVE.CLOUDY[0];
@@ -524,7 +528,7 @@ async function startRide(p) {
   ahead(loader, p);             // its ground and trails, before the work below keeps the phone busy
   // a daily rides only at the day's own park, from the first daily up to today; it brings the day's light
   if (p.daily && !(dailyOpen(p.daily, dayKey()) && (dailySpot(p.daily, FEATURED) || {}).id === p.id)) p.daily = undefined;
-  setLight(p, true); if (settings.season === 'live') askWeather(p);
+  setLight(p, true); if (skySet().season === 'live') askWeather(p);
   closeDaily();
   mode = 'loading';
   sound.wake(soundWanted());
@@ -542,7 +546,7 @@ async function startRide(p) {
   hazeNow = HAZE_EDGE; setHazeEdge(HAZE_EDGE); setHazeBase(null); mistFloor = null; mistWant = null; mistT = 0;   // a new place starts with the near haze until its far view is in
   const baked = bakedIdx ? bakedList(await bakedIdx, IMAGERY[settings.imagery].baked) : null;
   if (baked && !funAt(p.lat, p.lon)) { const c = creditsAt(baked, p.lat, p.lon, 64000); if (c.length) $('creditOpen').textContent = `Imagery: ${c.map((a) => a.replace(/^Imagery:\s*/, '')).join('; ')}`; }
-  world = new World(S.scene, frame, loader, { quality: Q, imagery: settings.imagery, season: settings.season, maxAniso: S.renderer.capabilities.getMaxAnisotropy(), baked });
+  world = new World(S.scene, frame, loader, { quality: Q, imagery: settings.imagery, season: skySet().season, maxAniso: S.renderer.capabilities.getMaxAnisotropy(), baked });
   world.waited = true; world.dressBudget = 12;   // nothing to keep smooth behind the loading screen
   autoGuard.reset();
   worldG = G; dressWorld(); locals.reset(); eye.reset(); tracks.reset(); recorder.reset(); company.reset();
@@ -859,25 +863,34 @@ function renderSettings() {
   $('riderName').value = settings.rider; $('riderName').classList.remove('bad');
   document.querySelectorAll('[data-set]').forEach((seg) => {
     const k = seg.dataset.set;
-    seg.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === String(settings[k])));
+    seg.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === String(k === 'light' || k === 'season' ? skySet()[k] : settings[k])));
   });
 }
 document.querySelectorAll('[data-set]').forEach((seg) => seg.addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   const k = seg.dataset.set; settings[k] = b.dataset.v; saveSettings(); renderSettings(); applyTuning();
-  if (k === 'light') { live.wx = null; live.wxFor = ''; setLight(ride && ride.place, true); }
+  if (k === 'light' || k === 'season') { const c = settings.crewSky !== '0' && crewHas(), now = c ? { light: c.l, season: c.s, [k]: settings[k] } : settings; if (together.crew && settings.crewSky !== '0') together.crew.pickSky(now.light, now.season); renderSettings(); }
+  if (k === 'light') newLight();
+  if (k === 'season') newSeason();
+  if (k === 'crewSky') { newLight(); newSeason(); renderSettings(); }
   if (k === 'quality') {
     if (settings.quality !== 'auto') delete settings.autoCap; if (settings.quality === 'custom' && !settings.gfx) settings.gfx = { ...G }; saveSettings(); changeGraphics();
     if (gfxPanel.waits()) toast('Part of it needs a reload: Apply now, under Graphics.');
   }
   if (k === 'imagery') toast('Imagery change applies to the next place you ride.');
-  if (k === 'season' && ride && world) {
-    snowWant = snowAt(ride.place); if (settings.season === 'live') askWeather(ride.place);
-    const f = seasonFall(settings.season, ride.place.lat, ride.place.lon); if ((f && f.id) !== (world.fall && world.fall.id)) toast('Leaves change colour at the next place you ride.');
-  }
   if (k === 'sound') sound.wake(soundWanted());
   if (k === 'online') together.setOnline();
 }));
+function newLight() { live.wx = null; live.wxFor = ''; setLight(ride && ride.place, true); }
+function newSeason(say = true) {
+  if (!ride || !world) return; const s = skySet().season; snowWant = snowAt(ride.place); if (s === 'live') askWeather(ride.place);
+  const f = seasonFall(s, ride.place.lat, ride.place.lon); if (say && (f && f.id) !== (world.fall && world.fall.id)) toast('Leaves change colour at the next place you ride.');
+}
+// a friend changed the sky for the crew; null: you have left it
+function crewSky(d) {
+  if (settings.crewSky === '0') return; setLight(ride && ride.place); newSeason(false); if (openPanel === 'settings') renderSettings();
+  if (d && mode === 'ride') toast(skyWords(d.name, d, d.d), 3000);
+}
 $('replayTut').onclick = () => { togglePanel('settings'); startTutorial(); };
 
 // ---------- runs ----------
@@ -1814,7 +1827,7 @@ function frameBody(now, ms, dt) {
   world.update(at.x, at.z);
   const wallDt = realDt(now); if (world.street) world.street.drive(wallDt, Date.now() / 1000, at.x, at.z, onRoad(at));   // (they go on behind an open panel, as your friends see them)
   tshade.on = !!Q.shade; tshade.update(world, at.x, at.z, S.sunDir);   // mountains' shadows over the land
-  if (settings.light === 'live' && ride && !ride.place.daily && Date.now() - live.at > LIVE.REFRESH) setLight(ride.place);   // the sun moves on
+  if (skySet().light === 'live' && ride && !ride.place.daily && Date.now() - live.at > LIVE.REFRESH) setLight(ride.place);   // the sun moves on
   treeShade.on = !!Q.shade; treeShade.update(world, at.x, at.z, S.sunDir, P.shade); houseShade.on = treeShade.on; houseShade.update(world, at.x, at.z, S.sunDir); evening.on = treeShade.on; evening.update(world, at.x, at.z, windowLight.value);   // trees' shadows and the forest's shade
   measureRoutes();
   world.animate(dt);
@@ -1838,7 +1851,7 @@ function frameBody(now, ms, dt) {
     for (const c of [...birds.calls, ...wildlife.calls, ...crowd.calls, ...walkers.calls]) { const dx = c.x - cp.x, dy = c.y - cp.y, dz = c.z - cp.z, d = Math.hypot(dx, dy, dz) || 1; sound.call(c.kind, d, (dx * e[0] + dy * e[1] + dz * e[2]) / d, c.n); }
   }
   // the creek beside the trail, from its own side; crickets after dark
-  { const cp = S.camera.position, e = S.camera.matrixWorld.elements; brookT -= dt; if (brookT <= 0) { brookT = BROOK.EVERY; brook = soundWanted() ? brookAt(world.water.creeks.around(cp.x, cp.z, BROOK.REACH, (x, z) => (world.terrain.has(x, z) ? world.terrain.ground(x, z) : null)), cp.x, cp.z) : null; }
+  { const cp = S.camera.position, e = S.camera.matrixWorld.elements; brookT -= dt; if (brookT <= 0) { brookT = BROOK.EVERY; brook = soundWanted() ? brookAt(world.water.creeks.around(cp.x, cp.z, BROOK.REACH, (x, z) => (world.terrain.has(x, z) ? world.terrain.ground(x, z) : null), WET[0]), cp.x, cp.z) : null; }
     if (brook) brook.pan = brookPan(brook, cp.x, cp.z, e[0], e[2]); sound.brook(brook); sound.crickets(S.lamp * (1 - WET[3])); }
   S.camera.updateMatrixWorld(); lookThrough(S.camera, replay || camMode || ride.lift ? null : (together.watchTarget() || bike).p);   // (nothing parked hides you: src/seethrough.js)
   if (world.forest) world.forest.look(S.camera);
@@ -2282,7 +2295,7 @@ const together = new Together({
   raceField: (route, riders) => (settings.field === '1' && canRace(route) ? { n: Math.max(FIELD.WITH, FIELD.N + 1 - riders), ...lieOn(route), seed: Math.random().toString(36).slice(2, 12) } : null),
   enduro: (route) => stages.start(route, true),
   isOpen: (id) => openPanel === id, togglePanel,
-  keepFall, flewFar: friendFlew, friendDrew, friendAgain, landedBy: (d) => company.note(d.id, recorder.t, d.secs, d.text, d.points),
+  mySky: () => [settings.light, settings.season], crewSky, keepFall, flewFar: friendFlew, friendDrew, friendAgain, landedBy: (d) => company.note(d.id, recorder.t, d.secs, d.text, d.points),
   five: (name) => { sound.clap(); pop('High five', esc(name), 'best'); award(progress.five()); if (navigator.vibrate) try { navigator.vibrate(30); } catch { /* not allowed */ } },
   breath, dust: (x, y, z, n, size, life) => dust.emit(x, y, z, n, size, life), thuds, kick: (x, y, z, fx, fz, o, dt) => dust.ride(x, y, z, fx, fz, footing(x, z, o), dt), fwdLean: () => (bike && bike.up > 0 ? 0 : inp.lean),
   inTrain: (id) => !!train.on && train.on.ids.has(id),
@@ -2290,6 +2303,7 @@ const together = new Together({
   input: () => inp, camReset: () => { camInit = true; },
   ...(PORTAL ? { link: (q) => gameLink(q), onCrew: (code) => portalSdk.room(code) } : {}),
 });
+crewHas = () => (together.crew && together.crew.crew && together.crew.sky ? together.crew.sky.now : null);
 // the crew's day as a picture (src/crewday.js, src/daycard.js: only fetched when somebody asks for it)
 let dayUrl = null, dayBlob = null;
 const dayUnits = { len: fmtLen, alt: fmtAlt, near: fmtFar, speed: (v) => (settings.units === 'imperial' ? `${Math.round(v * 2.23694)} mph` : `${Math.round(v * 3.6)} km/h`) };
