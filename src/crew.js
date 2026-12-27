@@ -253,6 +253,7 @@ export function geoDist(aLat, aLon, bLat, bLon) {
 export const GHOST_MAX = 16000;
 const GHOST_RE = /^-?\d{1,3}\.\d+,-?\d{1,3}\.\d+\|[A-Za-z0-9_-]+$/;
 export function cleanGhost(g) { return typeof g === 'string' && g.length <= GHOST_MAX && GHOST_RE.test(g) ? g : null; }
+const GREET_MS = 2500;
 const finMsg = (key, r) => (r.ghost ? { type: 'fin', key, time: r.time, g: r.ghost } : { type: 'fin', key, time: r.time });
 
 export class Crew {
@@ -468,7 +469,7 @@ export class Crew {
     if (g) { const p = this.peers.get(g.byId); if (p) g.by = p.name; for (const [id, r] of g.results) { const q = this.peers.get(id); if (q) r.name = q.name; } }
     for (const [id, w] of this.best.who) { const q = this.peers.get(id); if (q && !q.unlisted) w.name = q.name; }
     if (fresh.length) this.lastSend = -Infinity;   // say where you are straight away, don't make them wait
-    for (const id of fresh) { this.reannounce(id); this.tellSky(id); if (this.crew) this.onChange('newcomer', id); }
+    for (const id of fresh) { this.reannounce(id); this.greet(id); }
     this.meshPeers();
     for (const n of joined) this.addFeed({ name: n, text: 'joined', kind: 'join' });
     for (const n of left) this.addFeed({ name: n, text: 'left', kind: 'leave' });
@@ -650,6 +651,11 @@ export class Crew {
   }
   // You change the light or the season: for your whole crew. true when it went
   pickSky(l, s) { const v = this.crew ? this.sky.pick(l, s, this.me.id) : null; if (v) this.send({ type: 'sky', ...v }); return !!v; }
+  // what a newcomer has to know of a private crew: its sky and everybody's times. Twice, as they may be in the room before they can hear
+  greet(id) {
+    if (!this.crew) return; const crew = this.crew, tell = () => { if (this.crew !== crew || !this.peers.has(id)) return; this.tellSky(id); this.onChange('newcomer', id); };
+    tell(); this.later(tell, GREET_MS);
+  }
   tellSky(to) { if (this.crew && this.sky.tells(this.me.id, [...this.peers.keys()].filter((id) => id !== to))) this.send({ type: 'sky', ...this.sky.now }, to); }
   // Your best times of this mountain, for one who came or for everybody; fresh: just ridden
   tellBests(list, to, fresh = false) { const b = this.crew ? packBests(list) : []; if (!b.length) return false; this.send(fresh ? { type: 'best', b, f: 1 } : { type: 'best', b }, to); return true; }

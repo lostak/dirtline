@@ -24,6 +24,8 @@ const SAY = {
   shopWall: ['click a wall to shop it', 'tap a wall to shop it'],
   fitIt: ['Click to fit it', 'Tap to fit it'],
   lockedGear: ['Locked gear unlocks with achievements and rider levels. Click a locked one to see how.', 'Locked gear unlocks with achievements and rider levels. Tap a locked one to see how.'],
+  tiltOn: ['Steering by tilt is for phones.', 'Turn your phone like handlebars to steer.'],
+  tiltNone: ['Steering by tilt is for phones.', 'This phone does not say how it is held here. Allow motion access for the browser and try again.'],
   frameRate: ['FPS, 1% low, CPU time and draw calls (F3)', 'FPS, 1% low, CPU time and draw calls'],
 };
 export const SAID_IDS = Object.keys(SAY);
@@ -68,6 +70,7 @@ export const TOUCH_ROWS = [
   ['Pad up', 'Pedal, all the way up to sprint · in the air: nose down'],
   ['Pad down', 'Brake (with the pad to one side: slide the rear round) · in the air: nose up'],
   ['Pad left / right', 'Steer · in the air: spin'],
+  ['Tilt', 'Steer by turning the phone like handlebars: switch it on in Settings'],
   ['HOP', 'Hold to load, let go to hop (time it on jump lips)'],
   ['PUMP', 'On the ground: hold into dips and compressions, let go over bumps · with the pad down: a manual, front wheel up, balanced with the pad'],
   ['TRICK', 'The same button in the air: tap for a barspin, hold for a whip (let go before you land)'],

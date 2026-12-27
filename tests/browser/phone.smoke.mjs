@@ -153,7 +153,7 @@ function helpers(ins) {
 async function boot(browser, view, url, errors) {
   const V = VIEWS[view];
   const ctx = await browser.newContext({ ...V.ctx, serviceWorkers: 'block' });
-  await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
+  await ctx.grantPermissions(['clipboard-read', 'clipboard-write', 'accelerometer', 'gyroscope', 'magnetometer'], { origin });
   await ctx.routeWebSocket(/./, (ws) => ws.close());   // offline: online play's live socket never leaves the machine
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(`${view}: ${e.stack || e.message}`));
@@ -258,7 +258,8 @@ async function checkPanel(page, view, ins, id, desk, how) {
   ok(!fit.over || fit.scrolls, view, `#${id} panel`, 'content is taller than the panel and does not scroll');
   const here = await reach(page, view, '#' + id);
   // list rows (trails, achievements, riders) depend on where you stand: compared by count of the rest
-  const fixed = (l) => l.filter((c) => !/^button\.(trow|sw|rx)\b/.test(c.name)).map((c) => c.name);
+  // (steering by tilt: a desktop has nothing to turn, so that one row is a phone's own)
+  const fixed = (l) => l.filter((c) => !/^button\.(trow|sw|rx)\b/.test(c.name) && !/data-set="tilt"/.test(c.sel || '')).map((c) => c.name);
   if (desk) ok(same(fixed(here), fixed(desk)), view, `#${id} controls`, `desktop ${JSON.stringify(fixed(desk))} vs ${JSON.stringify(fixed(here))}`);
   await page.evaluate((id) => { const b = document.querySelector(`#${id} .body`); if (b) b.scrollTop = 0; }, id);
   await press(page, `#${id} [data-close]`, how);
@@ -447,6 +448,11 @@ try {
       await tapIt(page, view, `[data-set="units"] [data-v="${v}"]`);
       ok(await page.evaluate((v) => window.__dirtline.settings.units === v, v), view, `units ${v}`, 'tap does not set it');
     }
+    // steering by turning the phone (src/tilt.js): switched on by a tap, right side down steers right, off again it does nothing
+    const bars = (gamma) => page.evaluate(async (gamma) => { const d = window.__dirtline; for (let i = 0; i < 12; i++) { window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', { alpha: 0, beta: 50, gamma })); await new Promise(requestAnimationFrame); } return d.together.h.input().steer; }, gamma);
+    await tapIt(page, view, '[data-set="tilt"] [data-v="2"]'); await page.evaluate(() => window.__reset());
+    const land = view.includes('landscape'), [r, l] = [await bars(land ? 0 : 60), await bars(land ? 0 : -60)]; ok(land || (r > 0.4 && l < -0.4), view, 'tilt', `steers ${r} and ${l}: ${await page.evaluate(() => JSON.stringify([window.__dirtline.settings.tilt, window.__dirtline.tilt.kind, window.__dirtline.tilt.to, window.__dirtline.tilt.at, window.__dirtline.tilt.allowed, screen.orientation.angle, screen.orientation.type]))}`);
+    await tapIt(page, view, '#bSettings'); await tapIt(page, view, '[data-set="tilt"] [data-v="0"]'); ok((await bars(60)) === 0, view, 'tilt off', 'still steers');
     await page.evaluate(() => window.__reset());
 
     // sprint: the pad pushed all the way up; tuck: hold TUCK

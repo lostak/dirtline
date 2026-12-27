@@ -32,3 +32,8 @@ test('in a crew: a pick goes out, is heard by a crew only, a newcomer is told, a
 test('the page rides under the crew\'s sky and keeps your own choice for after', () => {
   assert.equal((main.match(/settings\.light\b/g) || []).length, 2, 'only skySet and mySky read your own'); assert.equal((main.match(/settings\.season\b/g) || []).length, 2); assert.match(main, /crewSky: '1'/); assert.ok(page.includes('data-set="crewSky"'));
 });
+test('a newcomer who is in the room before they can hear is told once more', () => {
+  const jobs = [], sent = [], told = [], c = new Crew(() => ({ send() {}, close() {}, on() {} }), { id: 'ann', name: 'Ann', frame: 'orange', jersey: 'red' }, { clock: () => 1e6, onChange: (k, d) => { if (k === 'newcomer') told.push(d); } }); c.send = (m, to) => sent.push([m.type, to]); c.later = (f) => jobs.push(f);
+  c.greet('cy'); assert.equal(jobs.length, 0, 'strangers are told nothing'); c.crew = 'ABCDEF'; c.peers.set('cy', { id: 'cy', name: 'Cy', interp: { latest: null } }); c.pickSky('rain', 'winter'); sent.length = 0; c.greet('cy'); assert.deepEqual([sent, told], [[['sky', 'cy']], ['cy']]);
+  jobs[0](); assert.equal(sent.length, 2); assert.equal(told.length, 2); c.greet('cy'); c.peers.clear(); jobs[1](); assert.equal(sent.length, 3, 'gone meanwhile');
+});

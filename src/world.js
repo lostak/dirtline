@@ -55,7 +55,7 @@ import { SNOW_GROUND, SNOW_TRAIL, SNOW_JUMP, ICE, iceSnow } from './winter.js';
 import { WET_U, WET_PARS, WET_SKY, WET_SHEEN, PUDDLE_PARS, RAIN, WET, puddleLevel, puddleDeep, puddleBend, rutSide, wettenAs } from './rain.js';
 import { MEADOW_U, MOOR_U, EARTH_U, earthHue, meadow, coverOf, LITTER, meadowHue, COVER_PARS, COVER_MAP, GRAIN_MAP, COVER_BUMP, LITTER_K, LITTER_MAP, FLOOR_U, floorOf, groundLights, KEEN } from './groundcover.js';
 import { Forest, FOREST } from './forest.js';
-import { CLIFF_PARS, CLIFF_MAP, UNBLUE_MAP } from './cliff.js';
+import { CLIFF_PARS, CLIFF_MAP, UNBLUE_MAP, GREENEST, natureGlsl } from './cliff.js';
 import { LEDGE_MAP } from './ledges.js';
 import { HILL_MAP } from './hillside.js';
 import { loadClimate, dryness, juniperShare } from './climate.js';
@@ -170,6 +170,7 @@ export function groundMaterial(hole, cover = false, sea = null, clip = null) {
       .replace('#include <map_fragment>', `#include <map_fragment>
         ${sea ? `vec3 seaP = diffuseColor.rgb; float seaY = vWorldP.y - ${sea.level.toFixed(1)}; bool atSea = abs(seaY) < 0.02 || (seaY < 0.6 && seaY > ${(SEA.MARSH - 0.6).toFixed(1)} && seaP.b > seaP.r * 1.05 && seaP.b > seaP.g * 0.8);` : ''}
         ${hole ? '' : UNBLUE_MAP}
+        ${natureGlsl('diffuseColor.rgb', GREENEST.LAND)}
         // detail is projected along the slope (triplanar), so it never smears down a steep face the way a
         // top-down projection does; very steep ground turns to rock, where the satellite photo stretches most
         vec3 wn = normalize((vec4(vNormal, 0.0) * viewMatrix).xyz);
@@ -204,7 +205,7 @@ export function groundMaterial(hole, cover = false, sea = null, clip = null) {
       .replace('#include <opaque_fragment>', WET_SKY + SLAB_POOL + WET_SHEEN + (sea ? '\nif (atSea) { vec3 toC = normalize(cameraPosition - vWorldP), away = normalize(vec3(-toC.x, 0.0, -toC.z)); outgoingLight = farSea(toC.y, ' + skyLevel('away', SEA_LOOK.RIM) + ', ' + skyLevel('away', SEA_LOOK.UPPER) + '); }\n' : '') + '#include <opaque_fragment>')
       .replace(AFTER_PARS, AFTER_PARS + (sea ? SKY_THERE_GLSL : ''));
   };
-  m.customProgramCacheKey = () => 'dirtline-ground32' + (cover ? '-cover' : '') + (hole ? '-hole' : '') + (sea ? '-sea' + sea.level : '') + (clip ? '-clip' : '');
+  m.customProgramCacheKey = () => 'dirtline-ground33' + (cover ? '-cover' : '') + (hole ? '-hole' : '') + (sea ? '-sea' + sea.level : '') + (clip ? '-clip' : '');
   return m;
 }
 
