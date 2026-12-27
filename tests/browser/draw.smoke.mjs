@@ -1,11 +1,11 @@
 // Draw your own trail, in the real page: with one finger on a phone and with the mouse at a computer, a line down the hill on the
 // trail map becomes a trail with berms and jumps under your wheels. Two fingers move the map and draw nothing. What the panel says
 // of it is what is there. Its link opens the same trail, to the last jump, for somebody who never saw it; a friend in the crew who
-// joins your group run on it gets it built too; and it can be taken off the mountain again.
+// joins your group run on it gets it built too, and before that has it in the trail list; and it can be taken off the mountain again.
 // Run: node tests/browser/draw.smoke.mjs [portrait|landscape|desktop]   (DRAW_SHOTS=dir keeps pictures)
 import assert from 'node:assert/strict';
 import { chromium, serve, boot, WHISTLER } from './harness.mjs';
-import { decodeTrail } from '../../src/drawn.js';
+import { decodeTrail, encodeTrail } from '../../src/drawn.js';
 
 const { srv, origin } = await serve(), browser = await chromium.launch(), errors = [], renderEvery = process.env.CI ? 8 : 4, SHOTS = process.env.DRAW_SHOTS;
 const views = process.argv[2] ? [process.argv[2]] : ['portrait', 'landscape', 'desktop'];
@@ -13,10 +13,10 @@ const views = process.argv[2] ? [process.argv[2]] : ['portrait', 'landscape', 'd
 const builtOf = (p, id) => p.evaluate((q) => { const d = window.__dirtline, r = d.ride.listed.find((o) => o.id === q), F = d.world.featureList.filter((f) => f.trail === q); return r && { name: r.name, len: r.len, drop: r.drop, diff: r.diff, top: [r.pts[0].x, r.pts[0].z], kinds: F.reduce((o, f) => ({ ...o, [f.kind]: (o[f.kind] || 0) + 1 }), {}), at: F.map((f) => [f.kind, +f.x.toFixed(2), +f.z.toFixed(2), +f.h.toFixed(3)].join()).join(' ') }; }, id);
 const riding = (p, id) => p.waitForFunction((q) => { const d = window.__dirtline, r = d.ride.run; return r && r.route.id === q && !d.ride.hold && !d.tmap.isOpen; }, id, { timeout: 60000 });
 async function run(view) {
-  const opts = { renderEvery, online: '1', rider: 'Alpha', rt: 'local' }, touch = view !== 'desktop', A = await boot(browser, origin, view, WHISTLER, errors, opts), p = A.page;
+  const opts = { renderEvery, online: '1', rider: 'Alpha', rt: 'local' }, touch = view !== 'desktop', URL = view === 'portrait' ? `${WHISTLER}&crew=ABCDEF` : WHISTLER, A = await boot(browser, origin, view, URL, errors, opts), p = A.page;
   const press = (s, q = p) => (touch ? q.locator(s).tap() : q.locator(s).click()), placed = async (s, q = p) => assert.deepEqual(await q.evaluate((e) => window.__probe(e), s), [], `${view} ${s}`), shot = async (n) => { if (SHOTS) await p.screenshot({ path: `${SHOTS}/${view}-${n}.png` }); };
   await p.waitForFunction(() => window.__dirtline.ride.listed.length && !window.__dirtline.ride.hold, null, { timeout: 60000 }); await p.evaluate(() => { document.getElementById('tutSkip')?.click(); });
-  const B = view === 'portrait' ? await boot(browser, origin, view, WHISTLER, errors, opts, A.ctx) : null; await p.bringToFront();   // (a friend, who is there before the trail is)
+  const B = view === 'portrait' ? await boot(browser, origin, view, URL, errors, opts, A.ctx) : null; await p.bringToFront();   // (a friend, who is there before the trail is)
 
   // ---- from the Trails list to the pen ----
   await p.evaluate(() => document.getElementById('bTrails').click()); await placed('#trailDraw'); await press('#trailDraw');
@@ -57,8 +57,14 @@ async function run(view) {
   // ---- a friend joins a group run on it, and has it too ----
   if (B) {
     const q = B.page; await q.bringToFront(); await q.evaluate(() => { document.getElementById('tutSkip')?.click(); const d = window.__dirtline; d.settings.rider = 'Bravo'; d.together.rename(); }); for (const P of [p, q]) await P.waitForFunction(() => { const c = window.__dirtline.together.crew; return c && c.joined && c.peers.size === 1; }, null, { timeout: 30000 });
+    await q.waitForFunction((k) => window.__dirtline.ride.offers.some((o) => `way/${o.t.id}` === k), id, { timeout: 20000 }); const row = `#trailList [data-offer="${t.id}"]`; await q.evaluate(() => document.getElementById('bTrails').click()); await placed(row, q);
+    assert.match(await q.locator(row).innerText(), /Snake bPit\/b[\s\S]*FROM ALPHA[\s\S]*Build it/i); if (SHOTS) await q.screenshot({ path: `${SHOTS}/${view}-offer.png` }); await q.evaluate(() => document.querySelector('#trails [data-close]').click()); console.log('the crew has it in the trail list');
     assert.equal(await builtOf(q, id), undefined, 'not there yet'); await p.bringToFront(); await p.evaluate(() => window.__dirtline.together.callGroup()); await q.bringToFront(); await q.waitForFunction(() => !document.getElementById('groupBanner').classList.contains('hide'), null, { timeout: 10000 });
-    assert.match(await q.locator('#gbText').innerText(), /Snake bPit\/b/); await q.evaluate(() => document.getElementById('gbJoin').click()); await riding(q, id); assert.deepEqual(await builtOf(q, id), mine, 'the same trail, to the last jump'); assert.ok(await q.evaluate(() => window.__dirtline.ride.run && window.__dirtline.together.crew.group.joined)); console.log('a friend joined a group run on it'); await q.close(); await p.bringToFront();
+    assert.match(await q.locator('#gbText').innerText(), /Snake bPit\/b/); await q.evaluate(() => document.getElementById('gbJoin').click()); await riding(q, id); assert.deepEqual(await builtOf(q, id), mine, 'the same trail, to the last jump'); assert.ok(await q.evaluate(() => window.__dirtline.ride.run && window.__dirtline.together.crew.group.joined)); console.log('a friend joined a group run on it');
+    // ... and one more, that nobody calls to ride: from the list, with a finger
+    const t2 = decodeTrail(encodeTrail({ name: 'Second', style: 0, grade: 1, pts: t.pts.slice(0, Math.ceil(t.pts.length * 0.6)) })), id2 = `way/${t2.id}`; await p.bringToFront(); await p.evaluate((c) => { const d = window.__dirtline; d.sketches.add(d.decodeTrail(c)); d.layDrawn(c, () => {}); }, t2.code);
+    await p.waitForFunction((k) => window.__dirtline.ride.listed.some((o) => o.id === k), id2, { timeout: 30000 }); await q.bringToFront(); const two = `#trailList [data-offer="${t2.id}"]`; await q.waitForFunction((k) => window.__dirtline.ride.offers.some((o) => `way/${o.t.id}` === k), id2, { timeout: 20000 });
+    await q.evaluate(() => document.getElementById('bTrails').click()); assert.equal(await q.locator(row).count(), 0, 'the first one is built: no offer any more'); await press(two, q); await riding(q, id2); assert.deepEqual(await builtOf(q, id2), await builtOf(p, id2)); console.log('and built the next one from the list'); await q.close(); await p.bringToFront();
   }
 
   // ---- its link, opened by somebody else ----
@@ -69,7 +75,7 @@ async function run(view) {
   await p.bringToFront(); await p.evaluate(() => document.getElementById('mini').click()); const mid2 = await p.evaluate((q) => { const d = window.__dirtline, m = d.tmap, r = d.ride.listed.find((o) => o.id === q), n = r.pts[Math.floor(r.pts.length * 0.4)]; m.scale = 1; m.cx = n.x; m.cz = n.z + 40; m.draw(); const s = m.toScreen(n.x, n.z); return s; }, id);
   if (touch) await p.touchscreen.tap(...mid2); else await p.mouse.click(...mid2); await p.waitForFunction(() => !document.getElementById('tmPick').classList.contains('hide')); for (const s of ['#tmPick', '#tmShare', '#tmKeep', '#tmRide']) await placed(s); await placed('#tmDraw'); await shot('card');
   assert.equal(await p.locator('#tmKeep').innerText(), 'Delete'); await press('#tmKeep'); assert.equal(await p.locator('#tmKeep').innerText(), 'Really delete?'); assert.ok(await builtOf(p, id), 'not at the first touch'); await press('#tmKeep');
-  await p.waitForFunction((q) => { const d = window.__dirtline; return !d.ride.hold && !d.ride.listed.some((o) => o.id === q) && !d.world.featureList.some((f) => f.trail === q); }, id, { timeout: 30000 }); assert.equal(await p.evaluate(() => window.__dirtline.sketches.all.length), 0); assert.ok(await p.evaluate(() => window.__dirtline.ride.listed.length > 20), 'the others stay');
+  await p.waitForFunction((q) => { const d = window.__dirtline; return !d.ride.hold && !d.ride.listed.some((o) => o.id === q) && !d.world.featureList.some((f) => f.trail === q); }, id, { timeout: 30000 }); assert.equal(await p.evaluate((k) => window.__dirtline.sketches.has(k), id), false); assert.ok(await p.evaluate(() => window.__dirtline.ride.listed.length > 20), 'the others stay');
   await A.ctx.close(); console.log(`${view}: drawn, built, shared and taken away`);
 }
 try { for (const v of views) await run(v); assert.deepEqual(errors, []); } catch (e) { console.error(e); if (errors.length) console.error(errors.join('\n')); process.exitCode = 1; } finally { await browser.close(); srv.close(); }

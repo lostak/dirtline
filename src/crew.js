@@ -12,6 +12,7 @@ import { cleanEnduro } from './enduro.js';
 import { LIE } from './runs.js';
 import { SPOT, cleanSpot, spotWords } from './spot.js';
 import { FAR, cleanFar } from './farflag.js';
+import { decodeTrail } from './drawn.js';
 import { DAY, CrewDay } from './crewday.js';
 import { TRICKS, TrickSession, packTrick, unpackTrick, worthTelling, trickWords } from './tricks.js';
 
@@ -19,6 +20,7 @@ export const SEND_HZ = 6;            // while moving with someone close enough t
 export const FAR_HZ = 2;             // moving, but everyone else is too far away to draw you: a map dot is enough
 export const IDLE_HZ = 1;            // standing still: just enough to stay visible
 export const DIRECT_HZ = 15;         // moving, near, over a direct peer link (costs the relay nothing)
+export const TRAIL_MS = 2500;        // between two drawn trails told to a crew
 export const DRAW_M = 1800;          // riders further than this are listed, not drawn
 export const MAX_SHOWN = 24;         // nearest riders drawn; the rest only counted
 export const CELL = 0.1;             // degrees per public room cell
@@ -522,6 +524,9 @@ export class Crew {
     } else if (m.type === 'far') {          // how far they flew off a jump (src/farflag.js)
       const c = cleanFar(m), now = this.clock(); if (!c || !p || now - (p.farAt ?? -1e9) < FAR.EVERY || !this.together(p)) return;
       p.farAt = now; this.onChange('far', { id: from, name, jersey: p.jersey, ...c });
+    } else if (m.type === 'trail') {        // a trail they drew on this mountain (src/drawn.js): private crews only
+      const now = this.clock(); if (!this.crew || !p || now - (p.trailAt ?? -1e9) < TRAIL_MS / 2) return; p.trailAt = now;
+      const t = decodeTrail(m.w); if (t) this.onChange('trail', { id: from, name, trail: t });
     } else if (m.type === 'day') {          // their sums for the day's card (src/crewday.js)
       if (p && (p.named || !p.unlisted) && this.together(p)) this.day.hear(this.clock(), p, m);
     } else if (m.type === 'bike' || m.type === 'jam' || m.type === 'fox') {
@@ -618,6 +623,12 @@ export class Crew {
     const now = this.clock(), who = [...this.peers.values()].filter((p) => this.together(p)).map((p) => p.id); if (!who.length || now - (this.lastFar ?? -1e9) < FAR.EVERY * 1.4) return false;
     const told = (this.farTold ||= new Map()).get(key); if (told && told.d === c.d && who.every((id) => told.who.has(id))) return false;
     this.lastFar = now; this.farTold.set(key, { d: c.d, who: new Set(who) }); this.send({ type: 'far', lat: +c.lat.toFixed(6), lon: +c.lon.toFixed(6), s: c.s, d: Math.round(c.d * 10) }); return true;
+  }
+  // A trail you drew here, for those in your crew who have not heard of it: true when it went
+  trail(t) {
+    const now = this.clock(), who = this.crew ? [...this.peers.keys()] : []; if (!who.length || now - (this.lastTrail ?? -1e9) < TRAIL_MS) return false;
+    const told = (this.trailTold ||= new Map()).get(t.id); if (told && who.every((id) => told.has(id))) return false;
+    this.lastTrail = now; this.trailTold.set(t.id, new Set(who)); this.send({ type: 'trail', w: t.code }); return true;
   }
   // riding with this one: the same private crew, or near enough to be seen
   together(p) { if (this.crew) return true; const s = this.lastState, l = p.interp && p.interp.latest; return !s || !l || geoDist(s.lat, s.lon, l.lat, l.lon) <= DRAW_M; }

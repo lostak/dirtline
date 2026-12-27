@@ -176,3 +176,10 @@ test('Account.init offline: Google off and no saved session -> signed out, UI to
     assert.equal(calls.onChange, 1);
   } finally { globalThis.fetch = realFetch; delete globalThis.localStorage; delete globalThis.location; }
 });
+
+test('the books beside the progress go along, and what comes back is handed to them', async () => {
+  const got = [], book = { out: () => ({ t: ['x'] }), take: (o) => got.push(o) }, db = { row: { progress: { drawn: { t: ['theirs'] } } } };
+  const q = { select: () => q, eq: () => q, maybeSingle: async () => ({ data: db.row }), upsert: async (r) => { db.row = r; return {}; } }, p = { updated: 1, merge: () => [], has: () => false, save() {}, toJSON: () => ({ stats: { a: 1 } }) };
+  const a = new Account({ progress: p, settings: { rider: 'Ana' }, saveSettings() {}, onChange() {}, more: { drawn: book } }); a.user = { id: 'u' }; a.client = { from: () => q }; await a.sync(true);
+  assert.deepEqual(got, [{ t: ['theirs'] }]); assert.deepEqual(db.row.progress, { stats: { a: 1 }, drawn: { t: ['x'] } });
+});

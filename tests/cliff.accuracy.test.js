@@ -92,3 +92,9 @@ test('stones lie in the colour of the rock they broke from: iron-red in Sedona a
   let last = 0; for (let r = 0; r <= 1; r += 0.1) { const q = rg(stoneColor(redStone(t, r), 0.5)); assert.ok(q >= last - 1e-6); last = q; }
   assert.equal(slabsAt(34.8697, -111.761).red, 1); assert.ok(slabsAt(38.57, -109.4).red > 0.6); assert.equal(slabsAt(50.1, -122.95).red, undefined);
 });
+test('a grey wall near by wears the boulders\' face, moss only where the grass is green, and red rock neither', async () => {
+  const { meadowHue } = await import('../src/groundcover.js'), M = CLIFF.MOSS, [a, b] = M.DRY, bare = (dry) => { const h = meadowHue(dry), t = Math.min(1, Math.max(0, (h[0] / h[1] - a) / (b - a))); return t * t * (3 - 2 * t); };
+  assert.ok(bare(0) < 0.05 && bare(1) === 1, `${bare(0)} ${bare(1)}`); assert.ok(CLIFF_MAP.includes('nigh = (1.0 - red) *') && CLIFF_MAP.includes(`smoothstep(${CLIFF.NIGH[0].toFixed(3)}, ${CLIFF.NIGH[1].toFixed(3)}, camD)`));
+  assert.ok(CLIFF_PARS.includes('texture2D(rockMap') && CLIFF.FACE[1] / CLIFF.FACE[0] % 1 > 0.1, 'the two do not repeat in step'); assert.ok(M.HUE[1] > M.HUE[0] && M.HUE[0] > M.HUE[2]);
+  const { paintRock } = await import('../src/rock-paint.js'), r = paintRock(128), px = r.px || r.data || r; let s = 0, n = 0; for (let i = 0; i < px.length; i += 4) { s += (0.3 + 1.4 * px[i] / 255); n++; } assert.ok(Math.abs(s / n - 1) < 0.12, `the wall keeps its brightness: ${s / n}`);
+});

@@ -109,12 +109,27 @@ export function wayOf(t) {
 }
 // the trails of `list` that begin within reach of (lat, lon)
 export const hereOf = (list, lat, lon) => { const c = Math.cos(lat * Math.PI / 180); return list.filter((t) => Math.hypot((t.pts[0].lat - lat) * 111320, (t.pts[0].lon - lon) * 111320 * c) < DRAWN.HERE); };
-// yours, kept in this browser: their codes, the newest first
+// yours, kept in this browser: their codes, the newest first. Beside them the log: when each was drawn (s), and when one was taken off the
+// mountain (as less than nothing): so that your other devices take it off as well, and do not bring it back (out and take: src/account.js)
+const LOG = 'dirtline:drawnlog';
 export class Sketchbook {
-  constructor(store = globalThis.localStorage) { this.s = store; }
+  constructor(store = globalThis.localStorage, now = () => Math.floor(Date.now() / 1000)) { this.s = store; this.now = now; }
   get all() { try { return JSON.parse(this.s.getItem('dirtline:drawn') || '[]').map(decodeTrail).filter(Boolean); } catch { return []; } }
   put(list) { try { this.s.setItem('dirtline:drawn', JSON.stringify(list.slice(0, DRAWN.KEEP).map((t) => t.code))); return true; } catch { return false; } }
-  add(t) { return this.put([t, ...this.all.filter((o) => o.id !== t.id)]); }
-  drop(id) { return this.put(this.all.filter((o) => `way/${o.id}` !== id && o.id !== id)); }
+  get log() { try { return cleanLog(JSON.parse(this.s.getItem(LOG) || '{}')); } catch { return {}; } }
+  note(log) { try { this.s.setItem(LOG, JSON.stringify(Object.fromEntries(Object.entries(log).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, DRAWN.KEEP * 3)))); } catch { /* full, or not allowed */ } }
+  add(t) { this.note({ ...this.log, [t.id]: this.now() }); return this.put([t, ...this.all.filter((o) => o.id !== t.id)]); }
+  drop(id) { const k = String(id).replace('way/', ''); this.note({ ...this.log, [k]: -this.now() }); return this.put(this.all.filter((o) => o.id !== k)); }
   has(id) { return this.all.some((o) => `way/${o.id}` === id || o.id === id); }
+  // for your account, and what comes back from it: of each trail the later word counts. True when something is different now
+  out() { return { t: this.all.map((t) => t.code), log: this.log }; }
+  take(o) {
+    if (!o || typeof o !== 'object' || !Array.isArray(o.t)) return false;
+    const mine = this.all, log = this.log, theirs = cleanLog(o.log), was = mine.map((t) => t.id).join(), all = new Map(mine.map((t) => [t.id, t]));
+    for (const c of o.t.slice(0, DRAWN.KEEP)) { const t = decodeTrail(c); if (t && !all.has(t.id)) { all.set(t.id, t); if (!theirs[t.id]) theirs[t.id] = 1; } }   // (one from before there was a log)
+    for (const [id, at] of Object.entries(theirs)) if (Math.abs(at) > Math.abs(log[id] || 0)) log[id] = at;
+    const list = [...all.values()].filter((t) => !(log[t.id] < 0)).sort((a, b) => (log[b.id] || 1) - (log[a.id] || 1)).slice(0, DRAWN.KEEP); this.note(log);
+    if (list.map((t) => t.id).join() === was) return false; this.put(list); return true;
+  }
 }
+const cleanLog = (o) => Object.fromEntries(Object.entries(o && typeof o === 'object' ? o : {}).filter(([id, at]) => /^drawn-[a-z0-9]{2,20}$/.test(id) && Number.isInteger(at)).slice(0, 400));
