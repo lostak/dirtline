@@ -77,6 +77,7 @@ import { LADDER, woodJump, gapStakes, planked, dropOf, sunkAt, onPlanks } from '
 import { logGeometry } from './deadwood.js';
 import { Still } from './still.js';
 import { golfAt } from './golf-at.js';
+import { hayAt } from './hay-at.js';
 import { TrailIndex, FeatureIndex, TREAD, featureHeight, featureProfile, belowLip, BANKED, DIFF, UNRATED, pointAt } from './trails.js';
 
 // riding on a road: asphalt grips and rolls best and is smooth; gravel roads in between trail and asphalt
@@ -146,6 +147,7 @@ export function nearFirst(Q, x, z, at) {
   let best = -1, D = Infinity; for (let i = 0; i < Q.length; i++) { const c = Q[i], p = at(c), d = Math.hypot(p[0] - x, p[1] - z) - (c.work ? 60 : 0); if (d < D) { D = d; best = i; } }
   if (best > 0) Q.unshift(Q.splice(best, 1)[0]); return D;
 }
+const HAY_LATE = 2600;   // ms after the map: the meadows' hay is sent for when the rest is under way
 const SPIRE_MS = 1.2;   // ms a turn for placing the far forest, and for planting a tile's trees
 // round a lift's line: [x0, x1, z0, z1], kept with its points
 const LIFT_BOX = new WeakMap(), liftBox = (pts) => { let a = Infinity, b = -Infinity, c = Infinity, d = -Infinity; for (const p of pts) { a = Math.min(a, p.x); b = Math.max(b, p.x); c = Math.min(c, p.z); d = Math.max(d, p.z); } const B = [a, b, c, d]; LIFT_BOX.set(pts, B); return B; };
@@ -212,7 +214,7 @@ export function groundMaterial(hole, cover = false, sea = null, clip = null) {
       .replace('#include <opaque_fragment>', WET_SKY + SLAB_POOL + WET_SHEEN + (sea ? '\nif (atSea) { vec3 toC = normalize(cameraPosition - vWorldP), away = normalize(vec3(-toC.x, 0.0, -toC.z)); outgoingLight = farSea(toC.y, ' + skyLevel('away', SEA_LOOK.RIM) + ', ' + skyLevel('away', SEA_LOOK.UPPER) + '); }\n' : '') + '#include <opaque_fragment>')
       .replace(AFTER_PARS, AFTER_PARS + (sea ? SKY_THERE_GLSL : ''));
   };
-  m.customProgramCacheKey = () => 'dirtline-ground35' + (cover ? '-cover' : '') + (hole ? '-hole' : '') + (sea ? '-sea' + sea.level : '') + (clip ? '-clip' : '');
+  m.customProgramCacheKey = () => 'dirtline-ground36' + (cover ? '-cover' : '') + (hole ? '-hole' : '') + (sea ? '-sea' + sea.level : '') + (clip ? '-clip' : '');
   return m;
 }
 
@@ -608,7 +610,7 @@ export class World {
     });
     // (a path to a door may pass closer to things than a hedge)
     Object.assign(this.gardens.o, { built: (x, z) => this.buildings.inside(x, z), equator: frame && frame.lat0 < 0 ? [0, -1] : [0, 1], door: doorOf, way: (x, z) => { if (Math.hypot(x, z) < 6 || this.roads.index.at(x, z, 0.05) || this.buildings.inside(x, z) || this.nearLift(x, z, 2) || this.tableNear(x, z, 0.4) || this.water.wet(x, z) || this.water.creeks.near(x, z, 0.4)) return false; const n = this.index.nearest(x, z, 6, (t) => t.kind !== 'run'); return !(n && n.dist < n.trail.width / 2 + 0.8); } });
-    this.gardens.o.more = (x, z, r) => [...(this.courts ? this.courts.darks(x, z, r) : []), ...(this.wayside ? this.wayside.darks(x, z, r) : [])];
+    this.gardens.o.more = (x, z, r) => [...(this.courts ? this.courts.darks(x, z, r) : []), ...(this.wayside ? this.wayside.darks(x, z, r) : []), ...(this.hay ? this.hay.darks(x, z, r) : [])];
     // what the plough left beside the roads, in winter: open where anything comes in
     this.banks = new Snowbanks(this.root, {
       roads: this.roads, ground: (x, z) => (this.terrain.has(x, z) ? this.terrain.ground(x, z) : null), on: (x, z) => Math.max(this.pave.at(x, z), this.roads.at(x, z) ? ROAD.LIFT : 0), paved: (x, z) => this.pave.at(x, z) > 0, survey: (x, z) => this.surveyed(x, z),
@@ -664,7 +666,7 @@ export class World {
   // which share of the shrubs on a bare open slope there is sagebrush (src/kin.js)
   sageAt(x, z) { return sageShare(this.frame.lat0 - z / this.frame.kz, this.frame.lon0 + x / this.frame.kx, this.terrain.ground(x, z)); }
   // a house's garden: the grass there is mown and little grows wild
-  mown(x, z) { return this.buildings.yard(x, z) > 1 || !!this.golf && this.golf.rough(x, z); }
+  mown(x, z) { return this.buildings.yard(x, z) > 1 || !!this.golf && this.golf.rough(x, z) || !!this.hay && this.hay.mown(x, z); }
   lawn(x, z) { return !!this.gardens && this.gardens.mown(x, z); }
   // m from (x, z) to the nearest trail's edge, 5 and more: 5
   roomAt(x, z) { const n = this.index.nearest(x, z, 6, (t) => t.kind !== 'run'); return n ? Math.min(5, n.dist - n.trail.width / 2) : 5; }
@@ -800,7 +802,7 @@ export class World {
     // re-dress tiles that are already up, and re-mesh them around the new trails
     this.trailsVer = (this.trailsVer || 0) + 1;
     for (const t of this.tiles.values()) if (t.mesh) { this.dressTile(t); this.queueBuild(t); }
-    this.liftLines.clear(); this.bases.clear(); this.setHouses(); if (this.houses && this.buildings.index) { this.setTables(); this.pave.set(this.buildings.list); this.gardens.set(this.buildings.list); if (this.courts) this.courts.set(); if (this.rail) this.rail.set(); if (this.wayside) { this.wayside.set(); this.tellSigns(); } this.banks.set(); this.buildings.dress.renew(this.buildings.list); }
+    this.liftLines.clear(); this.bases.clear(); this.setHouses(); if (this.houses && this.buildings.index) { this.setTables(); this.pave.set(this.buildings.list); this.gardens.set(this.buildings.list); if (this.courts) this.courts.set(); if (this.rail) this.rail.set(); if (this.wayside) { this.wayside.set(); this.tellSigns(); } this.banks.set(); this.buildings.dress.renew(this.buildings.list); } if (this.hay) this.hay.set();
     this.liftsDue = true;
     if (this.forest) this.forest.reset();
     if (this.crags) this.crags.reset();
@@ -892,7 +894,7 @@ export class World {
   treeHit(x, y, z) {
     if (this.buildings && this.buildings.hit(x, y, z)) return 'wall';
     if (this.street && this.street.hit(x, y, z)) return 'car'; if (this.street && this.street.traffic.hit(x, y, z)) return 'moving car'; const c = this.street && this.street.post(x, y, z); if (c) return c.what || 'pole';
-    const o = this.bases && this.bases.hit(x, y, z) || this.gardens && this.gardens.hit(x, y, z) || this.courts && this.courts.hit(x, y, z) || this.wayside && this.wayside.hit(x, y, z) || this.rail && this.rail.hit(x, y, z) || this.golf && this.golf.hit(x, y, z); if (o) return o;
+    const o = this.bases && this.bases.hit(x, y, z) || this.gardens && this.gardens.hit(x, y, z) || this.courts && this.courts.hit(x, y, z) || this.wayside && this.wayside.hit(x, y, z) || this.rail && this.rail.hit(x, y, z) || this.golf && this.golf.hit(x, y, z) || this.hay && this.hay.hit(x, y, z); if (o) return o;
     const cx = Math.floor(x / 8), cz = Math.floor(z / 8);
     for (let src = 0; src < 2; src++) {
       const a = src ? this.forest && this.forest.cell(cx, cz) : this.treeGrid.get(cx * 73856093 ^ cz * 19349663);
@@ -958,6 +960,16 @@ export class World {
       this.golf.setQuality(this.pave.q); this.golf.set(course); if (this.onWater) this.onWater();   // (what was planted there already goes)
     } catch { /* the photo has it */ }
   }
+  // the hay meadows beside the trails of a featured park that has some: src/hay.js. Nothing waits for them
+  async laidHay(spot) {
+    if (!spot || !hayAt(spot)) return;
+    try {
+      const [M, raw] = await Promise.all([import('./hay.js'), fetchTimeout(`data/hay/${spot}.json`, {}, 9000).then((r) => { if (!r.ok) throw new Error(`${r.status}`); return r.json(); })]); if (this.disposed || this.hay) return;
+      this.hay = new M.Hay(this.root, { look: M.lookOf(placeAt(this.frame.lat0, this.frame.lon0).name, this.frame.lon0), ground: (x, z) => (this.terrain.has(x, z) ? this.terrain.ground(x, z) : null), snow: () => WET[3] > 0.2, wood: (x, z) => this.canopyAt(x, z),
+        free: (x, z, r) => { const n = this.index.nearest(x, z, r + 5, (t) => t.kind !== 'run'); return !(n && n.dist < n.trail.width / 2 + r + M.HAY.ROOM - 0.9) && Math.hypot(x, z) > 9 && !this.nearLift(x, z, r + 3) && !this.liftFoot(x, z, 14) && !this.roads.mapped(x, z, r + 0.6) && !this.buildings.inside(x, z) && this.buildings.yard(x, z) < 1 && !this.water.wet(x, z) && !this.water.creeks.near(x, z, r) && !(this.golf && this.golf.on(x, z, 4)) && !(this.courts && this.courts.on(x, z, 2)) && !(this.wayside && this.wayside.on(x, z, r)) && !(this.rail && this.rail.on(x, z, r + 1)) && !(this.features && this.features.height(x, z) > 0.02); } });
+      this.hay.setQuality(this.pave.q); this.hay.set(M.readHay(raw, this.frame)); if (this.onWater) this.onWater();   // (the grass there is short)
+    } catch { /* a meadow, then */ }
+  }
   // signposts, bus stops, viewpoints and so on, where the map has them: src/wayside.js, which comes the same way
   async stoodWayside(tiles) {
     if (!tiles.some((l) => l.poi)) return null; let M; try { M = await Promise.race([import('./wayside.js'), new Promise((r) => setTimeout(r, 4000))]); } catch { /* none, then */ } if (!M || this.disposed) return null;
@@ -1004,6 +1016,7 @@ export class World {
   // they fail.
   async loadWater(lat, lon, radius = 3000, spot = null) {
     const golf = this.laidGolf(spot);   // (its own file: it is there without the map's servers too)
+    if (hayAt(spot)) setTimeout(() => this.laidHay(spot), HAY_LATE);
     try {
       const tpl = this.fun ? '' : await tileTemplate(), polys = [], lines = [], houses = [], roads = [], trades = [], want = new Set(['water', 'waterway', 'building', 'transportation', 'poi', 'landuse']), ground = [];
       const got = await Promise.all((this.fun ? [] : waterTiles(lat, lon, radius)).map(async (t) => {
@@ -1020,7 +1033,7 @@ export class World {
       if (this.disposed) return;
       this.water.set({ polys, lines }); this.houses = untangle(houses); this.setHouses(); ROAD_U.yellow.value = yellowLines(lon) ? 1 : 0; this.roads.set(roads); this.waterEpoch = -1;
       if (trades.length && this.buildings.index) { placeTrades(trades, (x, z) => this.buildings.index.at(x, z), (x, z) => !!this.roads.mapped(x, z, 1)); this.buildings.boards.set(this.buildings.list); this.setTables(); }
-      PAVE_U.slabs.value = yellowLines(lon) || lat < 0 ? 1 : 0; this.pave.set(this.buildings.list); this.gardens.set(this.buildings.list); if (this.courts) this.courts.set(courts); if (this.rail) this.rail.set(rails); if (this.wayside) { this.wayside.set(wayside); this.tellSigns(); } this.banks.set();
+      PAVE_U.slabs.value = yellowLines(lon) || lat < 0 ? 1 : 0; this.pave.set(this.buildings.list); this.gardens.set(this.buildings.list); if (this.courts) this.courts.set(courts); if (this.rail) this.rail.set(rails); if (this.wayside) { this.wayside.set(wayside); this.tellSigns(); } if (this.hay) this.hay.set(); this.banks.set();
       if (roads.length) growTar(this.loader);
       this.planCrossings(true);
       // what was planted before the water was known comes out of the lakes
@@ -1100,7 +1113,7 @@ export class World {
     else if (this.roads.dirty && (byRoad || !this.buildings.queue.length)) this.roads.build(g, this.slice(BUILD_MS));
     else if (this.buildings.queue.length) this.buildings.build(g, this.slice(BUILD_MS));
     else this.buildings.dress.update(x, z, 1.5);
-    this.bridges.look(x, z); this.roads.update(x, z); this.street.update(x, z); this.pave.update(x, z); this.pave.tick(); if (this.courts) { this.courts.update(x, z); this.courts.tick(); } if (this.golf) { this.golf.update(x, z); this.golf.tick(); } if (this.wayside) { this.wayside.update(x, z); this.wayside.tick(x, z); } if (this.rail) { this.rail.update(x, z); this.rail.tick(this.waited ? 0.6 : 3); } if (this.roads.index && !this.waited) { this.banks.update(x, z, this.buildings.count); this.banks.tick(); }
+    this.bridges.look(x, z); this.roads.update(x, z); this.street.update(x, z); this.pave.update(x, z); this.pave.tick(); if (this.courts) { this.courts.update(x, z); this.courts.tick(); } if (this.golf) { this.golf.update(x, z); this.golf.tick(); } if (this.hay) { this.hay.update(x, z); this.hay.tick(); } if (this.wayside) { this.wayside.update(x, z); this.wayside.tick(x, z); } if (this.rail) { this.rail.update(x, z); this.rail.tick(this.waited ? 0.6 : 3); } if (this.roads.index && !this.waited) { this.banks.update(x, z, this.buildings.count); this.banks.tick(); }
     (this.focus ||= { x: 0, z: 0 }).x = x; this.focus.z = z;
     let ranDress = false;
     const c = tileAt(this.frame, Z, x, z);
@@ -2105,7 +2118,7 @@ export class World {
 
   dispose() {
     this.disposed = true;
-    this.water.dispose(); this.buildings.dispose(); this.bridges.dispose(); this.roads.dispose(); this.street.dispose(); this.pave.dispose(); if (this.courts) this.courts.dispose(); if (this.wayside) this.wayside.dispose(); if (this.golf) this.golf.dispose(); if (this.rail) this.rail.dispose(); this.banks.dispose(); this.bases.dispose(); this.eaves.dispose(); this.liftLines.dispose(); this.signs.dispose();
+    this.water.dispose(); this.buildings.dispose(); this.bridges.dispose(); this.roads.dispose(); this.street.dispose(); this.pave.dispose(); if (this.courts) this.courts.dispose(); if (this.wayside) this.wayside.dispose(); if (this.golf) this.golf.dispose(); if (this.hay) this.hay.dispose(); if (this.rail) this.rail.dispose(); this.banks.dispose(); this.bases.dispose(); this.eaves.dispose(); this.liftLines.dispose(); this.signs.dispose();
     if (this.forest) this.forest.dispose();
     if (this.crags) this.crags.dispose();
     if (this.rocks) this.rocks.dispose();
