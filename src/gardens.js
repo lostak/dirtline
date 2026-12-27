@@ -152,7 +152,7 @@ export class Gardens {
     return left;
   }
   // the lawn round a house, or null
-  lawn(b) { let l = this.lawns.get(b); if (l === undefined && this.o.roads()) { let T = null; if (lawnFor(b, b.rect, this.o.region) && this.o.town(...b.rect.c) < 2) { const g = this.plan(b); T = g ? g.land : landOf(b, this.at(), LAWNS.ROOM); } this.lawns.set(b, (l = T ? planLawn(b, T.map ? T.map((s) => s.p) : T.S.map((s) => s.p), b.rect, { region: this.o.region, free: this.o.free }) : null)); } return l || null; }
+  lawn(b) { let l = this.lawns.get(b); if (l === undefined && this.o.roads()) { let T = null; if (lawnFor(b, b.rect, this.o.region) && this.o.town(...b.rect.c) < 2) { const g = this.plan(b); T = g ? g.land : landOf(b, this.at(), LAWNS.ROOM); } this.lawns.set(b, (l = T ? planLawn(b, T.map ? T.map((s) => s.p) : T.S.map((s) => s.p), b.rect, { region: this.o.region, free: (x, z) => this.o.free(x, z) || !!this.o.built && this.o.built(x, z) }) : null)); } return l || null; }   // (a wing of the house on it, or the one next door, hides what lies under it)
   // is (x, z) on one? (nothing wild grows there)
   mown(x, z) {
     if (!this.any || !this.o.roads()) return false; const C = 8, i = Math.floor(x / C), j = Math.floor(z / C), k = i * 65536 + j; let a = this.turf.get(k); if (!a) { const cx = (i + 0.5) * C, cz = (j + 0.5) * C; this.turf.set(k, (a = this.houses(cx, cz, C * 0.71 + LAWNS.ROOM[0] + LAWNS.ROOM[1] + 4).map((b) => this.lawn(b)).filter(Boolean))); }

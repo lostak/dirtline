@@ -1,6 +1,6 @@
 // The streamed world: terrain tiles (heights, imagery, trees, trail ribbons, jumps) around the rider,
 // a low-detail backdrop of the surrounding mountains, and lifts. Physics queries go through here too.
-import { seasonFall, setFall } from './autumn.js';
+import { seasonFall, setFall, leavesStay } from './autumn.js';
 import { ballOf, castNear } from './nearcast.js';
 import { thinning, atFeet, DRESS, rectDist, chunkRects, featureGrid, featureCells, coarsePick, cutHole } from './lod.js';
 import * as THREE from '../vendor/three.module.min.js';
@@ -51,7 +51,7 @@ import { funAt } from './funmaps.js';
 import { photoGlsl, photoAlbedo, srgbToLinear } from './phototrue.js';
 import { RIBS_MAP } from './farslope.js';
 import { SLENDER, sidesOf, slender } from './slender.js';
-import { SNOW_GROUND, SNOW_DRIFTS, SNOW_TRAIL, SNOW_JUMP, ICE, iceSnow } from './winter.js';
+import { SNOW_GROUND, SNOW_DRIFTS, SNOW_TRAIL, SNOW_JUMP, ICE, iceSnow, EVER_U } from './winter.js';
 import { WET_U, WET_PARS, WET_SKY, WET_SHEEN, PUDDLE_PARS, RAIN, WET, puddleLevel, puddleDeep, puddleBend, rutSide, wettenAs } from './rain.js';
 import { MEADOW_U, MOOR_U, EARTH_U, earthHue, meadow, coverOf, LITTER, meadowHue, COVER_PARS, COVER_MAP, GRAIN_MAP, COVER_BUMP, LITTER_K, LITTER_MAP, FLOOR_U, floorOf, groundLights, KEEN } from './groundcover.js';
 import { Forest, FOREST } from './forest.js';
@@ -359,7 +359,7 @@ export function treeMaterial(edge = null, smooth = false) {
         #include <opaque_fragment>`);
     leafLight(sh); hazeOnce(sh, true);
   };
-  m.customProgramCacheKey = () => (edge ? 'dirtline-tree27-edge' : 'dirtline-tree27');
+  m.customProgramCacheKey = () => (edge ? 'dirtline-tree28-edge' : 'dirtline-tree28');
   return m;
 }
 
@@ -592,7 +592,7 @@ export class World {
     this.farHole = { value: new THREE.Vector4(1, 1, -1, -1) };
     this.center = null; this.disposed = false; SOIL_U.value.fill(1); earthHue(0, EARTH_U.value); STONE_MAP.value = rockTexture(); unseen([]);
     this.woods = frame ? regionAt(frame.lat0, frame.lon0) : null;   // which woods grow here
-    this.kin = frame ? kinAt(frame.lat0, frame.lon0) : 'maple'; MOOR_U.value.set(frame && !this.fun ? moorAt(frame.lat0, frame.lon0) : [1, 1, 1, 0]); KIN_U.uBirch.value = frame ? birchAt(frame.lat0, frame.lon0) : 0; CONIFER.broad = this.kin; this.fall = frame ? seasonFall(season, frame.lat0, frame.lon0) : null; setFall(this.fall); setBlooms(frame && !this.fall && season !== 'winter' ? bloomsAt(frame.lat0, frame.lon0) : []);
+    this.kin = frame ? kinAt(frame.lat0, frame.lon0) : 'maple'; MOOR_U.value.set(frame && !this.fun ? moorAt(frame.lat0, frame.lon0) : [1, 1, 1, 0]); EVER_U.value = frame && leavesStay(frame.lat0, frame.lon0) ? 1 : 0; KIN_U.uBirch.value = frame ? birchAt(frame.lat0, frame.lon0) : 0; CONIFER.broad = this.kin; this.fall = frame ? seasonFall(season, frame.lat0, frame.lon0) : null; setFall(this.fall); setBlooms(frame && !this.fall && season !== 'winter' ? bloomsAt(frame.lat0, frame.lon0) : []);
     this.treeMat = treeMaterial(null, !!quality.post && quality.samples !== 0);
     this.ribbonMat = trailMaterial();
     this.featMat = wettenAs(jumpMaterial(), 'wood', 0); this.woodMat = wettenAs(bridgeMaterial(), 'wood');
@@ -624,7 +624,7 @@ export class World {
       free: (x, z) => { if (Math.hypot(x, z) < 12 || this.roads.index.at(x, z, 0.8) || this.buildings.inside(x, z) || this.nearLift(x, z, 5) || this.tableNear(x, z, 1.5) || this.water.wet(x, z) || this.water.creeks.near(x, z, 0.8)) return false; const n = this.index.nearest(x, z, 9, (t) => t.kind !== 'run'); return !(n && n.dist < n.trail.width / 2 + 2.2); },
     });
     // (a path to a door may pass closer to things than a hedge)
-    Object.assign(this.gardens.o, { equator: frame && frame.lat0 < 0 ? [0, -1] : [0, 1], door: doorOf, way: (x, z) => { if (Math.hypot(x, z) < 6 || this.roads.index.at(x, z, 0.05) || this.buildings.inside(x, z) || this.nearLift(x, z, 2) || this.tableNear(x, z, 0.4) || this.water.wet(x, z) || this.water.creeks.near(x, z, 0.4)) return false; const n = this.index.nearest(x, z, 6, (t) => t.kind !== 'run'); return !(n && n.dist < n.trail.width / 2 + 0.8); } });
+    Object.assign(this.gardens.o, { built: (x, z) => this.buildings.inside(x, z), equator: frame && frame.lat0 < 0 ? [0, -1] : [0, 1], door: doorOf, way: (x, z) => { if (Math.hypot(x, z) < 6 || this.roads.index.at(x, z, 0.05) || this.buildings.inside(x, z) || this.nearLift(x, z, 2) || this.tableNear(x, z, 0.4) || this.water.wet(x, z) || this.water.creeks.near(x, z, 0.4)) return false; const n = this.index.nearest(x, z, 6, (t) => t.kind !== 'run'); return !(n && n.dist < n.trail.width / 2 + 0.8); } });
     // what the plough left beside the roads, in winter: open where anything comes in
     this.banks = new Snowbanks(this.root, {
       roads: this.roads, ground: (x, z) => (this.terrain.has(x, z) ? this.terrain.ground(x, z) : null), on: (x, z) => Math.max(this.pave.at(x, z), this.roads.at(x, z) ? ROAD.LIFT : 0), paved: (x, z) => this.pave.at(x, z) > 0, survey: (x, z) => this.surveyed(x, z),

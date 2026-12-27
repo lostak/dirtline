@@ -104,7 +104,7 @@ test('a tree is whitest at its top, where nothing stands over it; a bush is not 
 test('far broadleaf trees stand bare in the snow, and only there; needles and junipers keep theirs', async () => {
   const { spireMaterial } = await import('../src/farforest.js'), { CARD } = await import('../src/farpaint.js');
   const put = (desert) => { const m = spireMaterial({ value: [0, 1] }, desert), sh = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader }; m.onBeforeCompile(sh); return sh; };
-  const sh = put(false), at = /float cell = form\.z \+ \(abs\(mod\(form\.z, ([\d.]+)\) - 1\.0\) < 0\.5 && wetP\.w > 0\.5 \? ([\d.]+) : 0\.0\);/.exec(sh.vertexShader).slice(1).map(Number); assert.deepEqual(at, [CARD.COLS, CARD.BARE]);
+  const sh = put(false), at = /float cell = form\.z \+ \(abs\(mod\(form\.z, ([\d.]+)\) - 1\.0\) < 0\.5 && wetP\.w > 0\.5 && uEver < 0\.5 \? ([\d.]+) : 0\.0\);/.exec(sh.vertexShader).slice(1).map(Number); assert.deepEqual(at, [CARD.COLS, CARD.BARE]);
   const cellOf = (z, snow) => z + (Math.abs(z % at[0] - 1) < 0.5 && snow > 0.5 ? at[1] : 0);
   assert.deepEqual(CARD.leafy.map(([c]) => cellOf(c, 1)), [3, 7]); for (const [c] of [...CARD.spruce, ...CARD.pine]) assert.equal(cellOf(c, 1), c); for (const [c] of CARD.leafy) assert.equal(cellOf(c, 0), c);
   assert.ok(sh.fragmentShader.includes('vSnow < 0.0')); assert.ok(put(true).vertexShader.includes('float cell = form.z;'));
@@ -136,4 +136,12 @@ test('shrubs are snowed in: white on top with twigs under it, near and far, and 
   assert.ok(S.CAP[0] > 0.1 && S.CAP[1] < 0.84 && S.SIZE > 0.5 && S.SIZE < 1, 'both show: twigs at the foot, snow at the top (a shrub is 0.84 high)');
   assert.ok(CAPPED.CAP[0] < CAPPED.CAP[1] && CAPPED.HOLD[0] < CAPPED.HOLD[1] && CAPPED.HOLD[1] < 0.35 + 0.8);
   assert.ok(SNOW.TWIG.every((v, i) => v < SNOW.WHITE[i] * 0.25), 'twigs stand out against the snow');
+});
+test('gums and the bush of New Zealand keep their leaves in winter, near and far, with less snow on them; maples and aspens stand bare', async () => {
+  const { leavesStay } = await import('../src/autumn.js'), { EVER_U } = await import('../src/winter.js'), { wearFoliage } = await import('../src/foliage.js'), { spireMaterial } = await import('../src/farforest.js'), { scrubMaterial } = await import('../src/scrub.js'), spots = (s) => JSON.parse(readFileSync(new URL(`../data/spots/${s}.json`, import.meta.url)));
+  for (const s of ['thredbo', 'derby', 'rotorua']) { const p = spots(s); assert.equal(leavesStay(p.lat, p.lon), true, s); } for (const s of ['whistler', 'killington', 'queenstown', 'leogang', 'crestedbutte', 'bentonville']) { const p = spots(s); assert.equal(leavesStay(p.lat, p.lon), false, s); }
+  assert.equal(EVER_U.value, 0); assert.ok(SNOW.EVER > 0.6 && SNOW.EVER < 1);
+  const make = (f) => { const sh = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader }; f(sh); assert.equal(sh.uniforms.uEver, EVER_U); assert.equal(sh.vertexShader.match(/uniform float [^;]*uEver/g).length, 1); return sh.vertexShader; };
+  assert.match(make((sh) => wearFoliage(sh)), /vSnow = wetP\.w \* \(uEver < 0\.5 && aFol\.z > 0\.5/); assert.match(make((sh) => scrubMaterial({ value: null }).onBeforeCompile(sh)), /vScrub, uEver\)/);
+  const far = make((sh) => spireMaterial({ value: null }).onBeforeCompile(sh)); assert.equal(far.match(/uEver < 0\.5/g).length, 3, 'its card, its snow and its colour');
 });

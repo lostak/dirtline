@@ -9,7 +9,7 @@
 // is turned sideways (0.5 = flat on; on the needle strip, the way each needle points: needleB), A cut-out. Mip levels keep each part's cover the same as up close, so far
 // trees stay as full as near ones (plain mip-mapping thins cut-out foliage away with distance).
 // All of the shape is in the cut-out, so a tree needs fewer triangles than the solid ones did.
-import { SNOW } from './winter.js';
+import { SNOW, EVER_U } from './winter.js';
 import { WET_U } from './rain.js';
 import { FALL, FALL_GLSL, TURN_GLSL, wearFall } from './autumn.js';
 import * as THREE from '../vendor/three.module.min.js';
@@ -446,7 +446,7 @@ export function seeHole(p, S = SEE, fat = 0) {
   return Math.max((1 - ss(WINDOW.IN, WINDOW.OUT, d)) * (1 - ss(WINDOW.END[0], WINDOW.END[1], t)), 1 - ss(WINDOW.LENS[0], WINDOW.LENS[1], Math.hypot(...p) - fat)) * (1 - WINDOW.KEEP);
 }
 
-export const LOOK = { GAIN: 2.4, TIP: [1.4, 1.22, 0.8], TURN: 1.1, EDGE_ON: [0.14, 0.42], LENS: [2.6, 5] };   // LENS: m from the camera over which a spruce's boughs come in
+export const LOOK = { GAIN: 2.4, TIP: [1.4, 1.22, 0.8], TURN: 1.1, EDGE_ON: [0.14, 0.42], LENS: [3.4, 6.8] };   // LENS: m from the camera over which a spruce's boughs come in (nearer, one bough smears over half the sky)
 // how far a corner of a tree's leaves at p (from the eye) is folded back to the trunk, 0..1. A spruce's bough goes sooner:
 // right at the camera it is a sheaf of green streaks across the sky. (JS twin of the shader's)
 export const folded = (p, needles, S = SEE) => S[3] < 0.5 ? 0 : Math.max(seeHole(p, S, FOLD.FAT) / (1 - WINDOW.KEEP), needles ? 1 - ss(...LOOK.LENS, Math.hypot(...p)) : 0);
@@ -503,8 +503,8 @@ export const BARK_MAP = `
 // spray are lit alike, by the crown's soft normal, turned a little by the way each twig faces.
 // window: false for what gets out of the way as a whole (src/understory.js)
 export function wearFoliage(sh, window = true) {
-  foliageTexture(); sh.uniforms.uFol = FOL_U; sh.uniforms.barkMap = BARK_U; sh.uniforms.uSee = SEE_U; sh.uniforms.uBirch = KIN_U.uBirch; wearFall(sh, !window); sh.uniforms.wetP = WET_U;
-  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aFol;\nvarying vec3 vFol, vFall;\nvarying float vSnow;\nuniform float uBirch;\nuniform vec4 wetP;' + FALL_GLSL)
+  foliageTexture(); sh.uniforms.uFol = FOL_U; sh.uniforms.barkMap = BARK_U; sh.uniforms.uSee = SEE_U; sh.uniforms.uBirch = KIN_U.uBirch; sh.uniforms.uEver = EVER_U; wearFall(sh, !window); sh.uniforms.wetP = WET_U;
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aFol;\nvarying vec3 vFol, vFall;\nvarying float vSnow;\nuniform float uBirch, uEver;\nuniform vec4 wetP;' + FALL_GLSL)
     .replace('#include <begin_vertex>', `#include <begin_vertex>
       vFol = aFol; vFall = vec3(-1.0, aFol.y, 0.0); vSnow = 0.0;   // (for bark the second is how far up the trunk it is)
       // in winter: snow on the upper side of a bough and in the forks (> 0), and leaves are gone but for the twigs (-1)
@@ -513,7 +513,7 @@ export function wearFoliage(sh, window = true) {
           up = mat3(instanceMatrix) * up; lift = ${f2(SNOW.LIFT[2])} * smoothstep(${SNOW.LIFT.slice(0, 2).map((v) => v.toFixed(1)).join(', ')}, distance(instanceMatrix[3].xyz, cameraPosition));
           ${window ? `if (aFol.z > 0.5) lift += ${f2(SNOW.TOP[2])} * smoothstep(${SNOW.TOP.slice(0, 2).map((v) => v.toFixed(1)).join(', ')}, position.y);` : ''}   // (nothing stands over a tree's top: most of it lies there)
         #endif
-        vSnow = wetP.w * (aFol.z > 0.5 && aFol.y > ${FOL.NEEDLE[3].toFixed(2)} && aFol.x < ${FOL.BURST[0].toFixed(2)}${window ? '' : ' && length(instanceMatrix[1]) < ' + FALL.UPRIGHT.toFixed(2) + ' * length(instanceMatrix[0])'} ? -1.0 : smoothstep(-0.2, 0.9, normalize(up).y + lift) + lift * 0.4); }
+        vSnow = wetP.w * (uEver < 0.5 && aFol.z > 0.5 && aFol.y > ${FOL.NEEDLE[3].toFixed(2)} && aFol.x < ${FOL.BURST[0].toFixed(2)}${window ? '' : ' && length(instanceMatrix[1]) < ' + FALL.UPRIGHT.toFixed(2) + ' * length(instanceMatrix[0])'} ? -1.0 : smoothstep(-0.2, 0.9, normalize(up).y + lift) + lift * 0.4) * (1.0 - ${f2(1 - SNOW.EVER)} * uEver); }
       #ifdef USE_INSTANCING
         #ifdef USE_INSTANCING_COLOR
           // in fall: which colour has this one turned? (src/autumn.js; junipers and sagebrush, known by their tint, never do)

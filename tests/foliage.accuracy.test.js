@@ -223,9 +223,9 @@ test('leaves in the way fold back to their trunk, whole and without dots; a spru
   assert.match(sh.fragmentShader, /leafy < 0\.5 && .*seeDots/, 'only wood goes in dots'); for (const v of [...LOOK.LENS, FOLD.FAT, 1 - WINDOW.KEEP, 2 * FOLD.CROWN ** 2]) assert.ok(FOLD_GLSL.includes(v.toFixed(2)), `${v}`);
   setSee({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: -5 });
   assert.ok(Math.abs(folded([0, -0.5, -2.5], false) - 1) < 1e-6, 'in the way: all the way'); assert.equal(folded([0, -1, -8], false), 0, 'behind the rider: not'); assert.equal(folded([2.5, 0.5, -4], false), 0, 'beside them: not');
-  assert.equal(folded([0, 4, 0], false), 0); assert.ok(folded([0, 4, 0], true) > 0.2 && folded([0, 5.1, 0], true) === 0, 'a spruce: from 5 m');
+  assert.equal(folded([0, 4, 0], false), 0); assert.ok(folded([0, 3.4, 0], true) === 1 && folded([0, 5, 0], true) > 0.4 && folded([0, 6.9, 0], true) === 0, 'a spruce: from 7 m, and nothing of it nearer than 3.4: there one bough was streaks over half the sky');
   // no jump as you ride by: a hand's breadth changes little
-  for (const needles of [false, true]) { let was = folded([0, 0.5, -2.5], needles); for (let x = 0; x < 6; x += 0.02) { const v = folded([x, 0.5, -2.5], needles); assert.ok(v <= was + 1e-9 && was - v < 0.06); was = v; } assert.equal(was, 0); }
+  for (const needles of [false, true]) { let was = folded([0, 0.5, -2.5], needles); for (let x = 0; x < 7; x += 0.02) { const v = folded([x, 0.5, -2.5], needles); assert.ok(v <= was + 1e-9 && was - v < 0.06); was = v; } assert.equal(was, 0); }
   // the short cut by the tree's foot never leaves out a leaf that should fold
   for (const R of [0.5, 2, 4.5, 12, 45]) { setSee({ x: 0, y: 0, z: 0 }, { x: 0, y: -0.2 * R, z: -R }); const far = Math.sqrt(foldReach2()); for (let a = 0; a < 6.28; a += 0.05) for (const up of [-1, 0, 1, 3]) for (const [needles, r] of [[false, LEAFY.R[0] + LEAFY.CARD], [true, SPRUCE.R * 1.1]]) { const d = far - r * 1.36 + 0.01; assert.equal(folded([Math.cos(a) * d, up, Math.sin(a) * d], needles), 0, `rider ${R} m off`); } }
   setSee({ x: 0, y: 0, z: 0 }, null); assert.equal(folded([0, 0, -1], true), 0);
