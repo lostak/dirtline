@@ -12,6 +12,7 @@ import { makeFrame, clamp, wrapAngle } from './geo.js';
 import { overpass, IMAGERY } from './loader.js';
 import { bakedList, creditsAt } from './baked.js';
 import { loadAreaFromTiles } from './osmtiles.js';
+import { fallAlong, fallOf, mainFall, sunOver } from './sunside.js';
 import { FIND } from './finder.js';
 import { GHOST, lookCode, readLook, ghostKit, ghostName } from './ghostlook.js';
 import { Board, riderName, NAME_RE, LEADERBOARDS_LIVE, packGhost, unpackGhost } from './online.js';
@@ -187,10 +188,14 @@ let snowWant = 0;
 let crewHas = () => null;
 const skySet = () => { const c = settings.crewSky !== '0' && crewHas(); return c ? { light: c.l, season: c.s } : { light: settings.light, season: settings.season }; };
 const snowAt = (p) => { const w = weatherAt(p); return seasonSnow(skySet().season, p.lat, p.lon, world && world.terrain.tiles.size ? world.ground(0, 0) : 0, new Date(), w && Number.isFinite(w.snow) ? w.snow : null); };
+// a ready-made light with its sun where it stands over this mountain (src/sunside.js). sunFall: how the slope you start on falls away, once it is there
+let sunFall = null;
+const sideFall = () => (settings.crewSky !== '0' && crewHas() && ride && ride.listed && mainFall(ride.listed)) || sunFall;   // (a crew has one sky: one sun)
+const readyLight = (name, p) => { const L = S.LIGHTS[name]; S.setLight(name, L && p ? { ...L, dir: sunOver(L.dir, p.lat, sideFall()) } : null); };
 function setLight(p, say = false) {
   if (p) S.turnStars(p.lat, p.lon, skySet().light === 'live' && !p.daily ? Date.now() : tonight(p.lon));   // the real stars over it: now, or tonight
-  if (p && p.daily) { S.setLight(dailyCondition(p.daily).light); return; }
-  if (skySet().light !== 'live') { S.setLight(skySet().light); return; }
+  if (p && p.daily) { readyLight(dailyCondition(p.daily).light, p); return; }
+  if (skySet().light !== 'live') { readyLight(skySet().light, p); return; }
   if (!p) { S.setLight('day'); return; }
   const now = Date.now();
   const wx = weatherAt(p), r = liveLight(S.LIGHTS, p.lat, p.lon, now, wx);
@@ -539,7 +544,7 @@ async function startRide(p) {
   ahead(loader, p);             // its ground and trails, before the work below keeps the phone busy
   // a daily rides only at the day's own park, from the first daily up to today; it brings the day's light
   if (p.daily && !(dailyOpen(p.daily, dayKey()) && (dailySpot(p.daily, FEATURED) || {}).id === p.id)) p.daily = undefined;
-  setLight(p, true); if (skySet().season === 'live') askWeather(p);
+  sunFall = null; setLight(p, true); if (skySet().season === 'live') askWeather(p);
   closeDaily();
   mode = 'loading';
   sound.wake(soundWanted());
@@ -689,6 +694,8 @@ async function startRide(p) {
   if (!ghostModel) dressGhost('');
   rider.visible = true;
   const start = pickStart(p, at);
+  // the low sun on the side it shines on
+  sunFall = (start.route && fallAlong(start.route)) || fallOf((x, z) => (world.terrain.has(x, z) ? world.terrain.ground(x, z) : null), start.x, start.z); if (p.daily || skySet().light !== 'live') setLight(p);
   // build the ground around the start first; everything else streams in while you ride
   stage('Building the trail', 0.92);
   await new Promise((resolve) => {
@@ -910,8 +917,12 @@ $('replayTut').onclick = () => { togglePanel('settings'); startTutorial(); };
 // ---------- runs ----------
 // a trail picked from a list or the map: a run down it, or the first stage of an enduro
 function rideTrail(r) { if (settings.race === '2' && stages.start(r)) return; teleportToRoute(r); }
+// another trail may lie on the mountain's other side: the low sun goes with you
+function sunTo(r) {
+  const L = S.LIGHTS[S.light], f = L && ride.place && skySet().light !== 'live' && fallAlong(r); if (!f) return; const lat = ride.place.lat, was = sunOver(L.dir, lat, sideFall()); sunFall = f; const now = sunOver(L.dir, lat, sideFall()); if (now[0] !== was[0]) setLight(ride.place);
+}
 function teleportToRoute(r) {
-  closeReplay();
+  closeReplay(); sunTo(r);
   const a = r.pts[0], b = r.pts[Math.min(r.pts.length - 1, 3)];
   placeBike(world, bike, a.x, a.z, Math.atan2(-(b.x - a.x), -(b.z - a.z)));
   recorder.cut(true);

@@ -70,3 +70,8 @@ test('the weather may close in while the air is still being worked out, and open
   S.set(clear, c, c, c); S.tick(0.016, 0, now); assert.ok(S.job, 'at work'); S.set(grey, c, c, c); for (let i = 0; i < 20000 && S.job; i++) S.tick(0.016, 0, now); assert.equal(S.job, null); assert.equal(S.fit, null, 'a grey sky keeps its own colours');
   S.set(clear, c, c, c); for (let i = 0; i < 20000 && S.done !== S.key(); i++) S.tick(0.016, 0, now); assert.equal(S.done, S.key()); assert.ok(S.fit && S.fit.every(Number.isFinite));
 });
+test('the same sun on the mountain\'s other side is the same sky, turned round: nothing is worked out again', () => {
+  const S = new Skies(), west = LIGHTS.golden, east = { ...west, dir: [-west.dir[0], west.dir[1], west.dir[2]] }, c = [0.5, 0.6, 0.7]; let t = 0; const now = () => (t += 0.05); S.set(west, c, c, c); for (let i = 0; i < 20000 && S.done !== S.key(); i++) S.tick(0.016, 900, now); assert.equal(S.done, S.key());
+  const fit = S.fit, d = [0.3, 0.4, 0.86], m = [-0.3, 0.4, 0.86]; S.set(west, c, c, c); const a = skyClear(d); S.set(east, c, c, c); assert.equal(S.fit, fit, 'kept'); assert.equal(S.job, null); const b = skyClear(m); for (let k = 0; k < 3; k++) assert.ok(Math.abs(a[k] - b[k]) < 1e-6); assert.ok(Math.abs(SKY_F[36] - 0.7926) < 1e-3);
+  S.set(LIGHTS.day, c, c, c); assert.notEqual(S.fit, fit, 'another height is another sky');
+});

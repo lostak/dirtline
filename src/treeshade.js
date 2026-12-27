@@ -37,9 +37,10 @@ export const TSH = {
   SKY: 0.5,               // share of the sky light a full canopy overhead takes away
   SKY_DENSE: 0.75,        // one crown's share of the sky it hides (overlapping crowns hide more)
   WALL: 0.95, WALL_R: 2.8, WALL_H: 6,   // a house hides part of the sky from the ground at its foot (as a share, like a crown's): this much right by the wall, none so many m from it; and how high a wall must be for all of that
-  FLECK_FAR: 40, FLECK_MEAN: 0.13,   // m from the eye the flecks are drawn to, and the share they let through on average
+  FLECK_FAR: 40, FLECK_MEAN: 0.13, FLECK_CUT: [0.6, 0.18],   // m from the eye the flecks are drawn to, and the share they let through on average
   H_FADE: [2.5, 5],       // m above the ground: the field shades up to here, fading out (crowns and roofs are above it)
   FLECK: 0.6,             // share of a crown's shade a sun fleck takes back
+  LOW: { RUN: [1.6, 4], FLECK: 0.92, MEAN: 0.2, CUT: 0.55, LONG: 0.62 },   // m a shadow runs per m of height, from where the sun counts as low: it slants in between the trunks, so its flecks are brighter, more, and as long as they are drawn out (this share of the run)
   WOODS: 2,               // cells of the ground grid the woods are felt over, each way and twice (about 8 m): how deep in them a spot lies
   EDGE: 0.08,             // share of the field's width at its rim over which it fades out
 };
@@ -244,12 +245,13 @@ vec2 treeShade(vec3 wp) {
   // sun flecks: gaps between the leaves let small spots of sun through; they shimmer as the crowns move (worked out
   // only where there is shade to break up)
   // (and near enough to tell them apart; further off, their mean)
-  float fl = ${TSH.FLECK_MEAN.toFixed(2)}, ed = dot(wp - cameraPosition, wp - cameraPosition);
+  float run = length(treeS.xy), low = smoothstep(${TSH.LOW.RUN.map((v) => v.toFixed(1)).join(', ')}, run);
+  float fl = mix(${TSH.FLECK_MEAN.toFixed(2)}, ${TSH.LOW.MEAN.toFixed(2)}, low), ed = dot(wp - cameraPosition, wp - cameraPosition);
   if (so > 0.004 && ed < ${(TSH.FLECK_FAR ** 2).toFixed(1)}) {
-    vec2 q = g * 1.1;
-    fl = mix(smoothstep(0.6, 0.78, tsNoise(q + vec2(treeS.z * 0.35, 0.0)) * 0.6 + tsNoise(q * 2.3 - vec2(0.0, treeS.z * 0.5)) * 0.4), fl, smoothstep(${(TSH.FLECK_FAR ** 2 * 0.4).toFixed(1)}, ${(TSH.FLECK_FAR ** 2).toFixed(1)}, ed));
+    vec2 sd = treeS.xy / max(run, 1e-3), q = vec2(dot(g, sd) / max(1.0, run * ${TSH.LOW.LONG.toFixed(2)}), dot(g, vec2(-sd.y, sd.x))) * 1.1;   // (a round gap throws a long spot when the sun is low)
+    float cut = mix(${TSH.FLECK_CUT[0].toFixed(2)}, ${TSH.LOW.CUT.toFixed(2)}, low); fl = mix(smoothstep(cut, cut + ${TSH.FLECK_CUT[1].toFixed(2)}, tsNoise(q + vec2(treeS.z * 0.35, 0.0)) * 0.6 + tsNoise(q * 2.3 - vec2(0.0, treeS.z * 0.5)) * 0.4), fl, smoothstep(${(TSH.FLECK_FAR ** 2 * 0.4).toFixed(1)}, ${(TSH.FLECK_FAR ** 2).toFixed(1)}, ed));
   }
-  return vec2(1.0 - so * (1.0 - ${TSH.FLECK.toFixed(2)} * fl) * k, 1.0 - ${TSH.SKY.toFixed(2)} * sk * k);
+  return vec2(1.0 - so * (1.0 - mix(${TSH.FLECK.toFixed(2)}, ${TSH.LOW.FLECK.toFixed(2)}, low) * fl) * k, 1.0 - ${TSH.SKY.toFixed(2)} * sk * k);
 }
 `;
 // (three layers: the trees', the houses' (src/houseshade.js) and the evening's light (src/lightfield.js))
