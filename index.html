@@ -115,6 +115,7 @@
 <link rel="modulepreload" href="src/snowball.js">
 <link rel="modulepreload" href="src/crewsky.js"><link rel="modulepreload" href="src/crewbest.js"><link rel="modulepreload" href="src/tilt.js">
 <link rel="modulepreload" href="src/crewday.js">
+<link rel="modulepreload" href="src/crewgoals.js">
 <link rel="modulepreload" href="src/woodjump.js">
 <link rel="modulepreload" href="src/crowd.js">
 <link rel="modulepreload" href="src/walkers.js">
@@ -390,6 +391,7 @@ body.touch #map .maplibregl-ctrl-group button{width:44px;height:44px}
 .tricks{padding:8px 12px 4px;display:grid;gap:4px}.tricks h3{margin:0;font-size:12.5px;color:var(--dim);font-weight:700}
 .tricks.bests .tr{grid-template-columns:1fr auto auto}.crewbest{display:flex;align-items:center;gap:10px;justify-content:space-between}.trow .pk.held{color:var(--fg);border-color:rgba(255,255,255,.3)}.trow .pk.held.me{color:#9be38c;border-color:rgba(155,227,140,.5)}
 .tricks .tr{display:grid;grid-template-columns:18px 1fr auto;gap:8px;align-items:center;padding:4px 8px;border-radius:8px;font-size:14px}.tricks .tr.me{background:rgba(155,227,140,.18)}
+.tricks .goal{display:grid;gap:5px;padding:4px 8px;font-size:14px}.goal span{display:flex;gap:10px;justify-content:space-between;align-items:baseline}.goal small{color:var(--dim);font-size:12px;white-space:nowrap}.goal i{height:5px;border-radius:3px;background:rgba(255,255,255,.14);overflow:hidden}.goal u{display:block;height:100%;border-radius:3px;background:#ffb45c}.goal.done u{background:#9be38c}.goal.done small{color:#9be38c}
 .tricks .tr b{color:var(--dim)}.tricks .tr span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tricks .tr small{display:block;color:var(--dim);font-size:12px;overflow:hidden;text-overflow:ellipsis}.tricks .tr em{font-style:normal;font-weight:700;font-variant-numeric:tabular-nums}
 #runInfo{font-size:12px;color:var(--dim)}
 #runMedals{display:flex;gap:10px;justify-content:center;font-size:11.5px;font-variant-numeric:tabular-nums;margin-top:3px;color:var(--dim)}
@@ -1080,7 +1082,7 @@ body.portal { -webkit-user-select: none; user-select: none; }
   <div class="crewbtns"><button class="btn sm" id="crewGroupGo">Group run</button><button class="btn sm" id="crewEnduro" title="Three trails, one after the other: the lowest total time wins">Enduro, 3 stages</button><button class="btn sm" id="crewPhoto" title="Three, two, one: everybody near you gets the same picture of you all">Group photo</button><button class="btn sm" id="crewBike" title="One lands a trick, the others match it or take a letter">Play B-I-K-E</button><button class="btn sm" id="crewJam" title="90 seconds, your best three tricks count. With friends, or against your own best">Trick jam, 90 s</button><button class="btn sm" id="crewFox" title="One rider wears the fox's tail. Ride up close and it is yours. Whoever keeps it longest wins">Foxtail, 2 min</button><button class="btn go sm hide" id="crewVoice">Talk to your crew</button></div>
   <div id="crewReact" class="reacts"></div>
   <div id="crewSay" class="says"></div>
-  <div class="body"><div id="crewList"></div><button class="btn sm hide" id="crewDay">Crew day card</button><div id="crewBests" class="tricks bests hide"></div><div id="crewTricks" class="tricks hide"></div><div id="crewFeed" class="feed muted"></div></div>
+  <div class="body"><div id="crewList"></div><div id="crewGoals" class="tricks goals hide"></div><button class="btn sm hide" id="crewDay">Crew day card</button><div id="crewBests" class="tricks bests hide"></div><div id="crewTricks" class="tricks hide"></div><div id="crewFeed" class="feed muted"></div></div>
 </aside>
 <aside id="dayp" class="panel glass hide" role="dialog" aria-label="Crew day card">
   <header><h2>Crew day</h2><button class="icon-btn" data-close aria-label="Close">✕</button></header>

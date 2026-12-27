@@ -13,7 +13,7 @@ import { BRIDGE } from './bridges.js';
 import { juniperShare } from './climate.js';
 import { BLOOM, bloomAt, SAGE } from './kin.js';
 import { overShade } from './castshade.js';
-import { coverOf } from './groundcover.js';
+import { coverOf, MOOR_U } from './groundcover.js';
 import { leafLight, hazeOnce } from './leaflight.js';
 import { dampen } from './rain.js';
 import { SNOW_WHITE } from './winter.js';
@@ -26,6 +26,8 @@ const GARDEN = 0.4;   // the share of its wild bushes a garden keeps
 export const C = 16;
 // R: ring radius (m), S: planting grid (m; one site per S x S, jittered)
 export const UNDER = { low: { R: 30, S: 2.6 }, medium: { R: 46, S: 2.3 }, high: { R: 62, S: 2.1 } };
+// heather grows on green moor as on brown: this share of what stands on bare ground, where it is moor (src/kin.js MOORS)
+export const HEATH = 0.55;
 export const PLANT = {
   FERN_MIN: 0.25,        // canopy under this: too sunny for ferns
   FERN: 0.6,             // share of sites with a fern under full canopy
@@ -223,7 +225,7 @@ export class Understory {
   static view(world) {
     return {
       lush: !!world.ferny, canopyAt: (x, z) => world.canopyAt(x, z), dryAt: world.dryAt ? (x, z) => world.dryAt(x, z) : null, sageAt: world.sagy ? (x, z) => world.sageAt(x, z) : null,
-      bareAt: (x, z) => { const o = world.coverAt && world.coverAt(x, z); if (!o) return 0; const w = coverOf(...o.map((v) => ((v / 255 + 0.055) / 1.055) ** 2.4)); return Math.min(1, w.soil + w.litter * 0.5 + w.stone * 0.3); },
+      bareAt: (x, z) => { const o = world.coverAt && world.coverAt(x, z); if (!o) return 0; const w = coverOf(...o.map((v) => ((v / 255 + 0.055) / 1.055) ** 2.4)); return Math.min(1, w.soil + w.litter * 0.5 + w.stone * 0.3 + w.veg * HEATH * MOOR_U.value[3]); },
       has: (x, z) => world.terrain.has(x, z),
       ground: (x, z) => world.ground(x, z),
       normalY: (x, z) => world.normal(x, z).y,

@@ -1,5 +1,6 @@
 // Loads and decodes map tiles off the main thread so the game never stutters while the world streams in.
 import { paintAutumn, turningShare } from './autumn.js';
+import { greenAt, greenUp } from './greenup.js';
 import { findTrees, groundTint, canopyGrid, coverGrid, canopy as treeAt, outOfGloom } from './decode.js';
 import { Terrain } from './terrain.js';
 import { buildGrid, buildAdaptive } from './grid.js';
@@ -191,6 +192,8 @@ self.onmessage = async (e) => {
         const [z, x, y] = m.at, box = [pxToLat(y * 256, z), pxToLat(y * 256 + 256, z), pxToLon(x * 256, z), pxToLon(x * 256 + 256, z)], mpp = 40075016.7 * Math.cos(box[0] * Math.PI / 180) / 2 ** z / N;
         paintAutumn(px, N, m.fall, turningShare(m.fall, box, land || under || null, woodsPale, leaf || null), mpp, x * N, y * N, treeAt);
       }
+      // (after all that read the photo for woods: green grass would pass for trees)
+      if (m.at && !m.fun) { const k = greenAt(lat, pxToLon((m.at[1] + 0.5) * 256, m.at[0])); if (k) { greenUp(px, k); greenUp(cover, k, 3); greenUp(tint, k, 3); } }
       if (m.at) liftShadows(px, N, 40075016.7 * Math.cos(pxToLat((m.at[2] + 0.5) * 256, m.at[0]) * Math.PI / 180) / 2 ** m.at[0] / N);
       if (land && !m.fun && m.at[0] >= 13) {   // (kept: a tile's photo sharpens a few times)
         const F = Math.min(512, N), key = tileKey(...m.at); let had = foldsAt.get(key);

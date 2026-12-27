@@ -28,6 +28,7 @@ import { inOrder } from './field.js';
 import { SPOT, Spots, pointAt, spotWords, makeShaft, tintShaft, dropShaft, shaftWide } from './spot.js';
 import { say, titled } from './controls.js';
 import { CrewDay } from './crewday.js';
+import { CrewGoals, CREW, farWords } from './crewgoals.js';
 import { skyLine } from './crewsky.js';
 import { BEST, newsWords, runWords, secsWords } from './crewbest.js';
 import { FIND, bearing, outOfView, lost, layOut } from './finder.js';
@@ -150,6 +151,18 @@ export class Together {
   // the day's card (src/crewday.js): its button is there once somebody has ridden along for a while, and is pointed out once when they have gone
   dayRows() { const c = this.crew; if (!c) return null; if (!c.day.ready) return this.pastDay || null; c.tellDay(true); return c.day.rows(c.me); }
   renderDay() { const c = this.crew; $('crewDay').classList.toggle('hide', !(c && (c.day.ready || this.pastDay))); }
+  // today's goals for whoever rides together (src/crewgoals.js), and what was just reached
+  goalRows() { const c = this.crew; return c && c.day ? c.day.rows(c.me).map((r) => ({ ...r, here: r.you || c.peers.has(r.id) })) : null; }
+  goalLook(now) {
+    if (now - (this.goalT || 0) < CREW.LOOK) return; this.goalT = now; const G = this.goals ||= new CrewGoals({ store: this.store() }), got = G.look(this.goalRows());
+    for (const { g, goal } of got) { this.h.toast(`${G.all ? 'All three crew goals done' : 'Crew goal done'}: ${g.words(goal, this.h.units())}`, 4500); if (this.h.goal) this.h.goal(); }
+    if (this.h.isOpen('crew')) this.renderGoals();
+  }
+  renderGoals() {
+    const c = this.crew, el = $('crewGoals'), G = this.goals ||= new CrewGoals({ store: this.store() }), on = !!c && !!c.day && (c.peers.size > 0 || c.day.ready); el.classList.toggle('hide', !on); if (!on) return;
+    const f = this.h.units(), html = `<h3>Crew goals today</h3>` + G.list(this.goalRows()).map((s) => `<div class="goal${s.done ? ' done' : ''}"><span>${esc(s.g.words(s.goal, f))}<small>${s.done ? 'Done' : esc(farWords(s.g, s, f))}</small></span><i><u style="width:${Math.round(s.share * 100)}%"></u></i></div>`).join(''); if (el._html !== html) el.innerHTML = el._html = html;
+  }
+  store() { try { return localStorage; } catch { return null; } }
   dayOver() {
     const c = this.crew, here = !!c && c.peers.size > 0; if (here) { this.wasHere = true; return; } if (!this.wasHere || !c || c.status !== 'live') return; this.wasHere = false;
     if (c.day.ready && c.day.me.dist > 1000 && this.daySaid !== c.day.line) { this.daySaid = c.day.line; this.h.toast('Your crew day card is ready, under Riders', 4500); }
@@ -207,7 +220,7 @@ export class Together {
   update(dt, now, drawn = true) {
     const ride = this.h.getRide(), bike = this.h.getBike(), crew = this.crew;
     if (!crew || !ride || !bike || document.hidden) return;   // hidden: you're parked as away (setAway)
-    crew.heal();
+    crew.heal(); this.goalLook(now);
     if (this.watch) this.watchTick();
     const fr = ride.frame, g = fr.toGeo(bike.p.x, bike.p.z);
     if (now - this.placeT > 2000) { this.placeT = now; crew.place(g.lat, g.lon).catch(() => {}); }
@@ -587,7 +600,7 @@ export class Together {
     $('crewFox').textContent = state('fox', 'Leave Foxtail', 'Join Foxtail', 'Foxtail, 2 min');
     const alone = !c.joined || ![...c.peers.values()].some((p) => c.together(p));
     for (const [id, kind] of [['crewJam', 'jam'], ['crewBike', 'bike'], ['crewFox', 'fox']]) $(id).disabled = on ? on !== kind || !(c.inBike() || c.canJoin()) : kind !== 'jam' && alone;   // (a jam you can ride on your own)
-    this.renderTricks(); this.renderBests(); this.renderDay();
+    this.renderGoals(); this.renderTricks(); this.renderBests(); this.renderDay();
     const list = this.local.slice();
     for (const p of c.peers.values()) if (!list.some((x) => x.id === p.id)) list.push({ id: p.id, name: p.name, d: Infinity });
     // Patch the list in place: presence updates arrive every second or two, and rebuilding the rows
