@@ -25,8 +25,8 @@ export function shelvesOf({ style: S, base, top, wings, front, trades, wall, doo
 }
 // all of it for piece() (src/buildings.js) to measure from: a list of frames, one a wing. b: as above, and roof: its kind; null: nothing stands out over its walls
 export function roofsOf(b, deck) {
-  const { wings, style: S, top, roof, front } = b, pitched = wings && (roof === 'gable' || roof === 'hip'), shelf = shelvesOf(b, deck), O = S.eave; if (!pitched && !shelf) return null;
-  let list; if (pitched) list = wings.map(({ c, u, hl, hw }) => ({ c, u, HL: hl + (roof === 'gable' ? O * 0.8 : O), HW: hw + O, eave: top - O * S.pitch, kind: roof === 'hip' ? 2 : 1 }));
+  const { style: S, top, roof, front } = b, wings = roof === 'pyramid' && b.box ? [b.box] : b.wings, pitched = wings && roof !== 'flat', shelf = shelvesOf(b, deck), O = S.eave; if (!pitched && !shelf) return null;
+  let list; if (pitched) list = wings.map(({ c, u, hl, hw }) => ({ c, u, HL: hl + (roof === 'gable' ? O * 0.8 : O), HW: hw + O, eave: top - O * S.pitch, kind: roof === 'gable' ? 1 : 2 }));
   else { const [A, B] = front, L = Math.hypot(B[0] - A[0], B[1] - A[1]); list = [{ c: A, u: [(B[0] - A[0]) / L, (B[1] - A[1]) / L], HL: 300, HW: 300, eave: top, kind: 0 }]; }
   for (const r of list) {
     let q = [0, 0, 0, 0, 0, 0], n = 0;

@@ -126,3 +126,36 @@ test('what carries a wide roof stays under it and out of the house, and reaches 
   }
   assert.ok(some > all.length * 0.7, `${some}`); for (const b of many(EAST, 40)) { const P = []; gables(b, { facing: (way, ...q) => P.push(...q.slice(0, 4)) }, DRESS.THICK); assert.ok(P.length <= (b.style.peak ? 32 : 0), 'narrow eaves need none'); }
 });
+
+test('a house whose outline is no box gets the same as the others: a roof as thick, boards, a gutter all round, a pipe, a chimney that starts under its tiles', async () => {
+  const { coneOf } = await import('../src/outline.js'), { DRESS, chimneyAt } = await import('../src/house-dress.js'), { PLACES } = await import('../src/house-style.js'), { offsetRing } = await import('../src/outline.js');
+  const shapes = [[[0, 0], [11, 1.5], [9, 10], [1, 8]], Array.from({ length: 6 }, (_, k) => [6 * Math.cos(k * Math.PI / 3), 6 * Math.sin(k * Math.PI / 3)]), [[0, 0], [9, 0], [12, 5], [7, 10], [0, 9]]]; let n = 0, stacks = 0;
+  for (const place of PLACES) for (let i = 1; i < 14; i++) for (const s of shapes) for (const outer of [s, [...s].reverse()]) {
+    const b = { id: i * 131, outer, holes: [], known: true, colour: null, h: 6 }, W = mesh(); buildingMesh(b, 100, W, place); if (b.roof !== 'pyramid') continue; n++; const k = coneOf(b), O = b.style.eave;
+    // its slopes are those that were built
+    for (let q = 0; q < W.pos.length; q += 3) if (W.pos[q + 1] > b.top + 0.3 && !b.church) assert.ok(Math.abs(W.pos[q + 1] - b.roofY) < 1e-6 && Math.hypot(W.pos[q] - k.c[0], W.pos[q + 2] - k.c[1]) < 1e-6, 'one point'); assert.ok(Math.abs(k.at(...k.c) - b.roofY) < 1e-6);
+    const M = mesh(); let low = Infinity, edge = 0, gutter = 0; dress(b, M, (m, S, P, F, o) => {
+      piece(m, S, P, F, o); const [A, B, C] = P, up = (B[0] - A[0]) * (C[2] - A[2]) - (B[2] - A[2]) * (C[0] - A[0]);
+      for (const p of P) { const at = k.ring.findIndex((q) => Math.hypot(q[0] - p[0], q[1] - p[2]) < 1e-6); if (at < 0) continue; if (Math.abs(p[1] - k.eave) < 1e-6) edge |= 1 << at; if (Math.abs(p[1] - k.eave + DRESS.THICK) < 1e-6) low = Math.min(low, p[1]); }
+      const G = offsetRing(k.ring, DRESS.GUTTER[0]); for (const p of P) { const at = G.findIndex((q) => Math.hypot(q[0] - p[0], q[1] - p[2]) < 1e-6); if (at >= 0) gutter |= 1 << at; } void up;
+    });
+    const all = (1 << outer.length) - 1; assert.equal(edge, all, 'an edge at every eave'); assert.ok(low < k.eave); assert.equal(gutter, b.style.hut || b.church ? 0 : all);
+    // nothing but the chimney comes through the slopes
+    const c = chimneyAt(b); assert.equal(!!c, !!b.style.chimney); if (c) { stacks++; assert.ok(c.top[1] > b.roofY); let foot = Infinity; for (let q = 0; q < M.pos.length; q += 3) if (Math.hypot(M.pos[q] - c.c[0], M.pos[q + 2] - c.c[1]) < 0.7) foot = Math.min(foot, M.pos[q + 1] - k.at(M.pos[q], M.pos[q + 2])); assert.ok(foot < 0, `its foot ${foot}`); }
+    if (!b.church && !b.style.wood) for (let q = 0; q < M.pos.length; q += 3) { const [x, y, z] = [M.pos[q], M.pos[q + 1], M.pos[q + 2]]; if (c && Math.hypot(x - c.c[0], z - c.c[1]) < 0.9 || O <= 0) continue; if (y > b.top - 0.1) assert.ok(y <= k.at(x, z) + 0.02, `${x},${y},${z} is over the roof at ${k.at(x, z)}`); }
+  }
+  assert.ok(n > 60 && stacks > 10, `${n} ${stacks}`);
+});
+
+test('the roof over a door: on posts that reach the ground, and where a road goes by the door on brackets, nothing of it on the road', async () => {
+  const { PORCH, porchOf, doorSpot } = await import('../src/house-dress.js'); let posts = 0, brackets = 0;
+  for (const place of [ALPS, EAST, SOUTH, HILLS]) for (let i = 1; i < 30; i++) for (const road of [false, true]) {
+    const b = built(place, i * 7919); if (!b.front || b.trades || b.style.hut) continue; const [A, B] = b.front, L = Math.hypot(B[0] - A[0], B[1] - A[1]), u = [(B[0] - A[0]) / L, (B[1] - A[1]) / L], o = [-u[1], u[0]], away = (x, z) => (x - A[0]) * o[0] + (z - A[1]) * o[1], ground = (x, z) => 99 - 0.4 * away(x, z);
+    b.porch = porchOf(b, { ground, free: (x, z) => !road || away(x, z) < 0.65 }); assert.equal(b.porch.deep, road ? PORCH.TIGHT : PORCH.DEEP); const { s, yd, y } = doorSpot(b), M = mesh(), N = mesh(), T = mesh(), porch = b.porch; dress(b, M, piece, N); b.porch = { deep: porch.deep, foot: 1 }; dress(b, T, piece, mesh());
+    // (what reaches down to a ground that lies far lower is the porch's)
+    const own = []; for (let q = 0; q < T.pos.length; q += 3) if (T.pos[q + 1] < 2) own.push(q); if (!own.length) continue; assert.equal(T.pos.length, M.pos.length); let out = 0;
+    for (const q of own) { const d = away(M.pos[q], M.pos[q + 2]); out = Math.max(out, d); assert.ok(M.pos[q + 1] < ground(M.pos[q], M.pos[q + 2]) + 0.01, 'its foot is in the ground'); }
+    if (road) { brackets++; assert.ok(out < PORCH.STEP + 0.01, `${out}`); for (let q = 0; q < M.pos.length; q += 3) { const x = M.pos[q] - A[0], z = M.pos[q + 2] - A[1], a = x * u[0] + z * u[1]; if (Math.abs(a - s) < PORCH.HALF && M.pos[q + 1] < y - 0.05 && M.pos[q + 1] > yd - 0.5) assert.ok(away(M.pos[q], M.pos[q + 2]) < PORCH.TIGHT, 'clear of the road'); } } else { posts++; assert.ok(out > 1); }
+  }
+  assert.ok(posts > 20 && brackets > 20, `${posts} ${brackets}`);
+});

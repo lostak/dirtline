@@ -73,3 +73,11 @@ test('the shadow map: the whole depth range to itself, and a surface in low ligh
   for (const g of [[0.4, -1.1], [2, 0.3], [0, 0]]) for (const [a, b] of [[[0.01, 0.002], [-0.003, 0.02]], [[0.004, -0.01], [0.02, 0.001]]]) { const z = (d) => [...d, d[0] * g[0] + d[1] * g[1]], s = slope(z(a), z(b)); assert.ok(Math.hypot(s[0] - g[0], s[1] - g[1]) < 1e-9); }
   assert.ok(SOFT_GLSL.includes('vec2(px.z * py.y - py.z * px.y, py.z * px.x - px.z * py.x) / det') && (SOFT_GLSL.match(/r \* dot\(fall, vec2/g) || []).length === SOFT.TAPS); assert.ok(SOFT.STEEP > 5);
 });
+
+test('a house whose outline is no box has the shade under its eaves too', () => {
+  let n = 0; for (let id = 1; id < 40; id++) {
+    const { b } = house(id * 131, [[0, 0], [11, 1.5], [9, 10], [1, 8]], 6); if (b.roof !== 'pyramid' || !b.front) continue; n++; const [A, B] = b.front, L = Math.hypot(B[0] - A[0], B[1] - A[1]), u = [(B[0] - A[0]) / L, (B[1] - A[1]) / L], o = [-u[1], u[0]], R = roofsOf(b, 0), up = unit(o[0], 1.5, o[1]);
+    const at = (y) => { const p = [A[0] + u[0] * L / 2, y, A[1] + u[1] * L / 2]; return eaveShadeAt(tell(roofOver(R, [p]), p), up); }; assert.ok(R && R.length === 1); assert.ok(at(b.top - 0.6) > 0.5, `${at(b.top - 0.6)}`); assert.ok(at(b.base + 0.3) < 0.1, `${at(b.base + 0.3)}`);
+  }
+  assert.ok(n > 10, `${n}`);
+});

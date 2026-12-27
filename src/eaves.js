@@ -7,6 +7,7 @@ import { SNOW_WHITE } from './winter.js';
 import { windowLight } from './scene.js';
 import { lot } from './house-style.js';
 import { DRESS, chimneyAt } from './house-dress.js';
+import { coneOf } from './outline.js';
 import { BUILDING, offsetRing } from './buildings.js';
 import { ringArea } from './water.js';
 
@@ -34,7 +35,7 @@ export function roofEdges(b) {
       }
     }
   } else {
-    const cone = b.roof === 'pyramid', y = cone ? b.top - S.eave * S.pitch : b.top + (S.hut ? 0.1 : BUILDING.PARAPET), r = cone ? offsetRing(b.outer, S.eave) : b.outer, s = ringArea(r) > 0 ? 1 : -1;
+    const cone = b.roof === 'pyramid', y = cone ? coneOf(b).eave : b.top + (S.hut ? 0.1 : BUILDING.PARAPET), r = cone ? offsetRing(b.outer, S.eave) : b.outer, s = ringArea(r) > 0 ? 1 : -1;
     r.forEach(([x, z], i) => { const [p, q] = r[(i + 1) % r.length], L = Math.hypot(p - x, q - z); if (L > 0.3) out.push({ A: [x, y, z], B: [p, y, q], n: [s * (q - z) / L, -s * (p - x) / L], level: cone }); });
   }
   return out;
@@ -92,7 +93,7 @@ export function hangingMaterial() {
 
 // ---------- smoke ----------
 // which chimneys burn: the nearest to (x, z), the same ones for everybody
-export const burns = (b) => b.style && b.style.chimney && b.wings && !b.church && lot(b.id, 65) < (b.trades ? 0.8 : EAVES.BURN);
+export const burns = (b) => b.style && b.style.chimney && (b.wings || b.roof === 'pyramid') && !b.church && lot(b.id, 65) < (b.trades ? 0.8 : EAVES.BURN);
 // one puff, t: 0 .. 1 of its life -> [m up, m down the wind, half its size, how thick]
 export function puff(t) { const K = EAVES.SMOKE; return [K.UP * (1 - (1 - t) ** 1.6), K.DRIFT[0] * t + K.DRIFT[1] * t * t, K.SIZE[0] + (K.SIZE[1] - K.SIZE[0]) * Math.sqrt(t), K.ALPHA * Math.min(1, t * 9) * (1 - t) ** 1.25]; }
 export function smokeMaterial() {
@@ -115,10 +116,12 @@ export function smokeMaterial() {
       .replace('#include <opaque_fragment>', `
       #ifdef USE_FOG
         outgoingLight = mix(outgoingLight, fogColor * (1.12 + 0.3 * vP.y), 0.6);
+        // (a red sun tints it, it doesn't set it on fire)
+        float grey = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722)), most = 1.3 * dot(fogColor, vec3(0.2126, 0.7152, 0.0722)) + 0.05; outgoingLight = mix(outgoingLight, vec3(grey), 0.6) * min(1.0, most / max(grey, 1e-3));
       #endif
       #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'dl-smoke-1'; return m;
+  m.customProgramCacheKey = () => 'dl-smoke-2'; return m;
 }
 export function smokeGeometry(list) {
   const n = EAVES.SMOKE.PUFFS, g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]);

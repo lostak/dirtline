@@ -25,7 +25,7 @@ const share = (T, region) => T.share[region] ?? T.share.other;
 // b: a built house. ctx: { region, ground(x, z) -> m or null, equator: the way to the noon sun [x, z], snow, free(x, z): does nothing stand there, by: what stands at its front wall (src/outside.js atWall) }
 // -> [{ kind, wall, s: m along it, x, z, u: along the wall, n: out of it, y: its middle, foot: the ground there, top: the eaves there, tilt, id }], or undefined: the ground isn't there yet
 export function planFixtures(b, { region, ground, equator = [0, 1], snow = false, free = () => true, by = [] }) {
-  const S = b.style, r = b.ring, out = []; if (!S || !r || S.hut || b.church || b.base === undefined || !b.wings && b.roof !== 'flat') return out; const n = r.length; let area = 0; for (let i = 0; i < n; i++) area += r[i][0] * r[(i + 1) % n][1] - r[(i + 1) % n][0] * r[i][1]; if (Math.abs(area) / 2 < FIX.AREA) return out;
+  const S = b.style, r = b.ring, out = []; if (!S || !r || S.hut || b.church || b.base === undefined) return out; const n = r.length; let area = 0; for (let i = 0; i < n; i++) area += r[i][0] * r[(i + 1) % n][1] - r[(i + 1) % n][0] * r[i][1]; if (Math.abs(area) / 2 < FIX.AREA) return out;
   const shops = new Set((b.trades || []).map((t) => t.i)), ivy = climberOf(b, region), walls = [];
   for (let i = 0; i < n; i++) {
     const A = r[i], B = r[(i + 1) % n], L = Math.hypot(B[0] - A[0], B[1] - A[1]); if (L < 2 * FIX.END + 0.4 || shops.has(i)) continue; const u = [(B[0] - A[0]) / L, (B[1] - A[1]) / L], N = [-u[1], u[0]], E = b.ends ? b.ends[i] : [b.top, b.top];

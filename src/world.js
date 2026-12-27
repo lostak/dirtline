@@ -633,6 +633,8 @@ export class World {
     this.buildings.roads = () => { const I = this.roads.index; return I && ((x, z, r) => I.near(x, z, r)); };
     this.gardens.o.snow = () => WET[3] > 0.5; this.gardens.o.up = (b) => this.buildings.dress.has(b);
     this.buildings.dress.extra = (b, M, piece, N) => this.gardens.build(b, M, piece, N);
+    // the roofs over the doors keep their posts off the roads and the trails
+    this.buildings.dress.room = { ground: (x, z) => (this.terrain.has(x, z) ? this.terrain.ground(x, z) : null), free: (x, z) => { if (this.roads.at(x, z)) return false; const n = this.index.nearest(x, z, 5, (t) => t.kind !== 'run'); return !(n && n.dist < n.trail.width / 2 + 0.3); } };
     this.eaves = new Eaves(this.root, (b) => this.buildings.dress.has(b));   // snow, icicles, lights and smoke on the houses, in winter
     this.bases = new Bases(this.root, {
       step: (x, z) => this.pave.at(x, z), ground: (x, z) => (this.terrain.has(x, z) ? this.terrain.ground(x, z) : null), far: (x, z) => this.shadeHeight(x, z), yard: (id, roads) => { this.roads.yard(id, roads); this.waterEpoch = -1; const f = this.focus, [px, pz] = roads[0].pts[0]; if (f && Math.hypot(px - f.x, pz - f.z) < 160 && this.onWater) this.onWater(); },

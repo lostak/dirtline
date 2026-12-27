@@ -19,7 +19,7 @@ import { AGE_PARS, AGE_GLSL, MOSS_U } from './weathering.js';
 import { AFTER_PARS, SKY_THERE_GLSL } from './skyline.js';
 import { HouseDress } from './house-dress.js';
 import { houseStyle, placeAt, lot, HUT, HALL } from './house-style.js';
-import { offsetRing } from './outline.js';
+import { offsetRing, coneOver, coneEave } from './outline.js';
 export { offsetRing };
 import { Boards, firstDeck, lookOf } from './shopfront.js';
 import { UPHILL, columns, doorLift, sunkBays } from './uphill.js';
@@ -228,7 +228,8 @@ export function buildingMesh(b, base, M, place = placeAt(50, -120), low = null, 
   // (an inn keeps its name on the balcony over its door, so that one stays where it is)
   const fixed = !!b.trades && S.balcony; b.doorUp = G && doorAt && doorAt.n && !fixed ? doorLift(before(front), doorS, h, S.base ? S.base[0] : S.coat) : 0; const lost = G && doorAt && doorAt.n && fixed && before(front)(doorS) > UPHILL.LOST;
   if (b.doorUp) S.garage = false;
-  const shape = { id: b.id, doorUp: b.doorUp, doorS, outer: b.outer, trades: b.trades, wall: b.wall, base, top, low: G, style: S, roof: kind, wings: kind === 'gable' || kind === 'hip' ? wings : null, front: front < 0 ? null : [r[front], r[(front + 1) % n]] }, first1 = front >= 0 ? firstDeck(shape) : 0, deck = first1 === 1;
+  b.box = kind === 'pyramid' ? minRect(r) : null;   // (for the shade under its eaves: src/eaveshade.js)
+  const shape = { id: b.id, box: b.box, doorUp: b.doorUp, doorS, outer: b.outer, trades: b.trades, wall: b.wall, base, top, low: G, style: S, roof: kind, wings: kind === 'gable' || kind === 'hip' ? wings : null, front: front < 0 ? null : [r[front], r[(front + 1) % n]] }, first1 = front >= 0 ? firstDeck(shape) : 0, deck = first1 === 1;
   b.plans = r.map((_, i) => (S.hut || b.church ? PLAN.NONE : planFor(S.seed, i, baysOf(len[i]).n, i === front, deck && i === front)));
   b.sunk = G && !b.church ? r.map((_, i) => { const w = baysOf(len[i], S.hut); return sold(i) || !w.n ? null : sunkBays(S, b.plans[i], len[i], w, i === front ? Math.floor((S.seed / 251) * w.n) : 255, before(i), i === front ? b.doorUp : 0, lost && i === front); }) : null; if (b.sunk && !b.sunk.some(Boolean)) b.sunk = null;
   M.roofs = roofsOf(shape, first1);
@@ -280,8 +281,7 @@ export function buildingMesh(b, base, M, place = placeAt(50, -120), low = null, 
     }
   } else if (kind === 'pyramid') {
     // every eave edge rises to a point over the centroid
-    let cx = 0, cz = 0; for (const [x, z] of r) { cx += x / n; cz += z / n; } let half = Infinity; for (const [x, z] of r) half = Math.min(half, Math.hypot(x - cx, z - cz));
-    const e = offsetRing(r, S.eave), up = Math.max(1.2, half * S.pitch), eave = top - S.eave * up / half; high = top + up;
+    const k = coneOver(r, S.eave), { ring: e, c: [cx, cz], half } = k, up = Math.max(1.2, half * S.pitch); high = top + up; const eave = coneEave(k, top, high);
     for (let i = 0; i < n; i++) { const [ax, az] = e[i], [bx, bz] = e[(i + 1) % n], L = Math.hypot(bx - ax, bz - az) / 2; roof([[ax, eave, az], [bx, eave, bz], [cx, high, cz]], [[-L, 0], [L, 0], [0, Math.hypot(up, half)]]); }
   }
   b.tip = b.tower = null; if (b.church) steeple(b, wings, base, top, (P, F, o) => piece(M, S, P, F, o), S, place);

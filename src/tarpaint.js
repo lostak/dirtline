@@ -47,7 +47,7 @@ export function* tarSteps(N = TAR.SIZE, chips = TAR.CHIPS) {
   }
   // crazed: cells of a hand's width or two, their edges cracked, some more and some not at all, and none of them straight
   for (const [cx, cy, r] of [[0.24, 0.3, 0.1], [0.7, 0.78, 0.075]]) {
-    const pts = []; for (let k = 0; k < 420; k++) pts.push([(cx + (hash(k, cx * 100 | 0) - 0.5) * r * 2.6) * N, (cy + (hash(k, cy * 100 | 0) - 0.5) * r * 2.6) * N]);
+    const pts = []; for (let k = 0; k < 640; k++) pts.push([(cx + (hash(k, cx * 100 | 0) - 0.5) * r * 2.6) * N, (cy + (hash(k, cy * 100 | 0) - 0.5) * r * 2.6) * N]);
     yield; const e = Math.ceil(r * N);
     for (let dy = -e; dy <= e; dy++) for (let dx = -e; dx <= e; dx++) {
       const f = 1 - Math.hypot(dx, dy) / e - 0.55 * noise((dx + e) / e * 2.5, (dy + e) / e * 2.5, 50, cx * 100 | 0); if (f <= 0) continue;
