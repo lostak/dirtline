@@ -4,6 +4,7 @@
 // (src/farpaint.js). The planted trees near you (src/forest.js) and the tiles' sparser ones hand over to it as they get
 // small. One draw call a map tile, and since the trees are drawn before the ground, they save the ground shader the
 // pixels they cover.
+import { GREENEST, natureGlsl } from './cliff.js';
 import { SNOW } from './winter.js';
 import { WET_U } from './rain.js';
 import { FALL_GLSL, TURN_GLSL, wearFall } from './autumn.js';
@@ -99,7 +100,7 @@ export function spireMaterial(near, desert = false) {
         vCard = (vec2(mod(cell, ${CARD.COLS.toFixed(1)}), floor(cell / ${CARD.COLS.toFixed(1)})) + vec2(form.w * 0.5 + 0.5, up * ${CARD.HIGH.toFixed(4)})) / vec2(${CARD.COLS.toFixed(1)}, ${CARD.ROWS.toFixed(1)});
         // the photo's colour here, no two trees quite alike (dark between them and lighter at the tips: the card)
         // (a canopy photo is half shadow: up close the leaves' own green shows, so they match the planted trees)
-        vec3 crown = photoTrue(pow(tint.rgb, vec3(2.2))); crown.b = min(crown.b, crown.g * ${LEAF.BLUE.toFixed(2)});   // (a crown in blue shade is still a green tree)
+        vec3 crown = photoTrue(pow(tint.rgb, vec3(2.2))); crown.b = min(crown.b, crown.g * ${LEAF.BLUE.toFixed(2)}); ${natureGlsl('crown', GREENEST.CROWN)}   // (a crown in blue shade is still a green tree)
         float kind = mod(form.z, ${CARD.COLS.toFixed(1)}); vec3 own = kind < 0.5 ? vec3(${LEAF.COLOR[0]}) : kind < 1.5 ? vec3(${desert ? LEAF.JUNIPER : LEAF.COLOR[1]}) : vec3(${LEAF.COLOR[2]});
         vec3 leaf = mix(own, crown, smoothstep(farfNear.x, ${LEAF.FAR.toFixed(1)}, camDist) * 0.55 + 0.25);
         ${desert ? '' : 'if (kind < 1.5) leaf = turnLeaf(leaf, fallOf((modelMatrix * vec4(position, 1.0)).xz, kind < 0.5));'}
@@ -111,6 +112,6 @@ export function spireMaterial(near, desert = false) {
         diffuseColor.rgb = vSpire * (0.2 + ${LEAF.LIT.toFixed(2)} * card.r); if (vSnow > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${SNOW.WHITE.join(', ')}), vSnow * smoothstep(0.2, 0.62, card.r));
         else if (vSnow < 0.0) diffuseColor.rgb = mix(vec3(${SNOW.WHITE.join(', ')}), diffuseColor.rgb, smoothstep(${LEAF.TWIGS.map((v) => v.toFixed(2)).join(', ')}, card.a) * 0.85 + 0.15);   // (far off its twigs are finer than a dot: the snow behind them shows through)`);
   };
-  m.customProgramCacheKey = () => 'dirtline-spires9' + (desert ? '-desert' : '');
+  m.customProgramCacheKey = () => 'dirtline-spires10' + (desert ? '-desert' : '');
   return m;
 }

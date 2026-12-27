@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
-import { CLIFF, rockColor, cliffShare, CLIFF_MAP, CLIFF_PARS, unblue, unshade, SHADE_BLUE, SHADE_LIFT, UNBLUE_MAP, MESA, mesaShare, stoneColor, STONE } from '../src/cliff.js';
+import { CLIFF, rockColor, cliffShare, CLIFF_MAP, CLIFF_PARS, unblue, unshade, SHADE_BLUE, SHADE_LIFT, UNBLUE_MAP, GREENEST, natural, natureGlsl, MESA, mesaShare, stoneColor, STONE } from '../src/cliff.js';
 import { earthHue } from '../src/groundcover.js';
 import { srgbToLinear, photoAlbedo } from '../src/phototrue.js';
 import { cragOdds, CRAGS, Crags } from '../src/crags.js';
@@ -97,4 +97,10 @@ test('a grey wall near by wears the boulders\' face, moss only where the grass i
   assert.ok(bare(0) < 0.05 && bare(1) === 1, `${bare(0)} ${bare(1)}`); assert.ok(CLIFF_MAP.includes('nigh = (1.0 - red) *') && CLIFF_MAP.includes(`smoothstep(${CLIFF.NIGH[0].toFixed(3)}, ${CLIFF.NIGH[1].toFixed(3)}, camD)`));
   assert.ok(CLIFF_PARS.includes('texture2D(rockMap') && CLIFF.FACE[1] / CLIFF.FACE[0] % 1 > 0.1, 'the two do not repeat in step'); assert.ok(M.HUE[1] > M.HUE[0] && M.HUE[0] > M.HUE[2]);
   const { paintRock } = await import('../src/rock-paint.js'), r = paintRock(128), px = r.px || r.data || r; let s = 0, n = 0; for (let i = 0; i < px.length; i += 4) { s += (0.3 + 1.4 * px[i] / 255); n++; } assert.ok(Math.abs(s / n - 1) < 0.12, `the wall keeps its brightness: ${s / n}`);
+});
+
+test('no leaf is an emerald: a photo that lost its red gets some back, as bright as it was, and what is natural stays', () => {
+  const lum = (c) => 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2], wood = [0.004, 0.05, 0.02], out = natural(wood, GREENEST.CROWN); assert.ok(Math.abs(lum(out) - lum(wood)) < 1e-9); assert.ok(Math.abs(out[0] / out[1] - GREENEST.CROWN) < 1e-9); assert.ok(Math.abs(out[2] / out[1] - 0.4) < 1e-9, 'its blue keeps its share');
+  for (const c of [[0.2, 0.3, 0.1], [0.4, 0.2, 0.1], [0.5, 0.5, 0.5], [0, 0, 0], [0.02, 0.03, 0.09]]) natural(c, GREENEST.LAND).forEach((v, i) => assert.ok(Math.abs(v - c[i]) < 1e-9, `${c}`));
+  assert.ok(GREENEST.LAND < GREENEST.CROWN && GREENEST.LAND > 0.45, 'a lawn may be greener than a wood'); assert.ok(natureGlsl('c', GREENEST.CROWN).includes(GREENEST.CROWN.toFixed(3)));
 });

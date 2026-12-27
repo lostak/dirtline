@@ -38,12 +38,12 @@ async function race(view) {
         let i = 1; while (i < cum.length - 1 && cum[i] < s) i++; const k = (s - cum[i - 1]) / ((cum[i] - cum[i - 1]) || 1);
         b.p.x = pts[i - 1].x + (pts[i].x - pts[i - 1].x) * k; b.p.z = pts[i - 1].z + (pts[i].z - pts[i - 1].z) * k; b.p.y = d.world.height(b.p.x, b.p.z); b.v.x = b.v.y = b.v.z = 0; b.speed = 9; b.grounded = true; b.yaw = Math.atan2(-(pts[i].x - pts[i - 1].x), -(pts[i].z - pts[i - 1].z));
       }
-      const t = run.t, place = 1 + d.field.list.filter((r) => t >= r.who.time || r.plan.when(t).s > run.at).length, shown = document.querySelector('#runPlace b').textContent; if (run.state === 'running') out.push([t, run.at, place, parseInt(shown, 10)]);
+      const t = run.t, place = 1 + d.field.list.filter((r) => t >= r.who.time || r.plan.when(t).s > run.at).length, shown = document.querySelector('#runPlace b').textContent; if (run.state === 'running') out.push([t, run.at, place, parseInt(shown, 10), performance.now()]);
       requestAnimationFrame(tick);
     }; tick();
   }));
   assert.equal(seen.state, 'done', `${view}: at the bottom (${seen.frames} pictures in ${seen.took} ms, ${seen.t} s on the clock)`);
-  const early = seen.out.filter((o) => o[0] < 9), wrong = seen.out.filter((o, i) => i > 3 && o[3] !== o[2] && !seen.out.slice(Math.max(0, i - 12), i + 1).some((q) => q[2] === o[3]));   // (the place is written a few times a second)
+  const early = seen.out.filter((o) => o[0] < 9), wrong = seen.out.filter((o, i) => i > 3 && o[3] !== o[2] && !seen.out.slice(0, i + 1).some((q, j) => q[2] === o[3] && (i - j <= 12 || o[4] - q[4] < 500)));   // (the place is written four times a second, however many pictures that is)
   assert.ok(early.length && early.at(-1)[2] === 6, 'they set off without you'); assert.equal(wrong.length, 0, `${view}: ${JSON.stringify(wrong.slice(0, 4))}`); assert.ok(new Set(seen.out.map((o) => o[3])).size >= 3 && seen.out.at(-1)[3] === 1, 'past them, to the front');
   console.log(`${view}: ${trail}, places shown ${[...new Set(seen.out.map((o) => o[3]))].join(' ')}, ${seen.t.toFixed(2)} s, ${seen.frames} pictures in ${seen.took} ms`);
   await page.waitForFunction(() => window.__shown(document.getElementById('result')) && document.querySelector('#resGroup li'), null, { timeout: 20000 }); await page.waitForTimeout(400); await shot('result');

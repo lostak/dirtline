@@ -159,6 +159,12 @@ export function unshade([r, g, b], d = 0) {
   const S = SHADE_LIFT, l = lumOf([r, g, b]), ramp = (a, z, x) => Math.min(1, Math.max(0, (x - a) / (z - a))); if (l >= S.L) return [r, g, b];
   const k = 1 + (Math.min(S.GAIN, (S.L / Math.max(l, 1e-4)) ** S.POW) - 1) * (1 - ramp(...S.LEAF, g / Math.max(r, 1e-4))) * (1 - ramp(...S.FAR, d)); return [r * k, g * k, b * k];
 }
+// No leaf and no meadow is an emerald: a living green has at least so much red to its green (linear). Some countries' photos are worked up
+// until the red is next to gone (Les 2 Alpes, Saalbach, Finale), and from across a valley, with the blue of the air before them, their
+// woods stood there teal. The brightness stays. LAND: of the photo; CROWN: of a tree's albedo (src/farforest.js)
+export const GREENEST = { LAND: 0.56, CROWN: 0.74 };
+export function natural([r, g, b], k) { const w = Math.max(r, g * k), f = lumOf([r, g, b]) / Math.max(1e-5, lumOf([w, g, b])); return [w * f, g * f, b * f]; }
+export const natureGlsl = (v, k) => `{ float red = max(${v}.r, ${v}.g * ${f(k)}); ${v} *= dot(${v}, vec3(0.3, 0.59, 0.11)) / max(1e-5, dot(vec3(red, ${v}.gb), vec3(0.3, 0.59, 0.11))) * vec3(red / max(${v}.r, 1e-5), 1.0, 1.0); }`;
 export const UNBLUE_MAP = `
         { vec3 pc = diffuseColor.rgb; float most = max(pc.r, pc.g) * ${f(SHADE_BLUE.LEFT)}, over = max(0.0, pc.b - most) * clamp((${f(SHADE_BLUE.DARK[1])} - dot(pc, vec3(0.3, 0.59, 0.11))) / ${f(SHADE_BLUE.DARK[1] - SHADE_BLUE.DARK[0])}, 0.0, 1.0);
           diffuseColor.rgb += over * vec3(0.35, 0.2, -1.0);
