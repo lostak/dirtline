@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { chromium, serve, boot } from './harness.mjs';
 
-const spot = JSON.parse(await readFile(new URL('../../data/spots/leogang.json', import.meta.url), 'utf8'));
+const spot = JSON.parse(await readFile(new URL('../../data/trails/leogang.json', import.meta.url), 'utf8'));
 const { srv, origin } = await serve(), browser = await chromium.launch(), errors = [], renderEvery = process.env.CI ? 8 : 2;
 try {
   const { page: p, ctx } = await boot(browser, origin, 'portrait', `?at=${spot.lat.toFixed(5)},${spot.lon.toFixed(5)}&n=Leogang&s=leogang`, errors, { renderEvery });

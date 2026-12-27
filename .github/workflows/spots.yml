@@ -27,7 +27,7 @@ jobs:
         run: |
           git config user.name "dirtline-bot"
           git config user.email "dirtline-bot@users.noreply.github.com"
-          git add data/spots
+          git add data/trails
           git diff --cached --quiet && echo "no change" && exit 0
           git commit -m "Bake featured spot data"
           for i in 1 2 3; do git pull --rebase -X theirs origin ${GITHUB_REF_NAME} && git push origin HEAD:${GITHUB_REF_NAME} && break; sleep 10; done

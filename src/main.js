@@ -8,7 +8,7 @@ import { TreeShade } from './treeshade.js';
 import { HouseShade } from './houseshade.js';
 import { EveningLight } from './lightfield.js';
 import { CastShade } from './castshade.js';
-import { makeFrame, clamp, wrapAngle } from './geo.js';
+import { makeFrame, clamp, wrapAngle, southwest } from './geo.js';
 import { overpass, IMAGERY } from './loader.js';
 import { bakedList, creditsAt } from './baked.js';
 import { loadAreaFromTiles } from './osmtiles.js';
@@ -24,7 +24,8 @@ import { TrailMap } from './trailmap.js';
 import { Sketchbook, decodeTrail, hereOf, isDrawn, wayOf } from './drawn.js';
 import { Maker } from './maker.js';
 import { landing } from './hop.js';
-import { World, QUALITY, areaSteps } from './world.js';
+import { World, QUALITY } from './world.js';
+import { areaSteps, openSteps } from './area.js';
 import { rideSpeed, hang, HANG, LookRound } from './lifts.js';
 import { areaQuery, parseArea, DIFF, stretchesNear, alongAt, cleared, gapAhead } from './trails.js';
 import { WHEEL_R, newBike, step, placeBike, forwardOf, TUNING, sagOf, blendPose, drawYaw, drawPitch, WEATHER } from './bike.js';
@@ -69,7 +70,7 @@ import { valleyFloor, easeFloor, setMistFloor, tickMist } from './mist.js';
 import { Grass } from './grass.js';
 import { Understory } from './understory.js';
 import { Scrub } from './scrub.js';
-import { Desert, southwest } from './desert.js';
+import { Desert } from './desert.js';
 import { GroundShade, GSHADE } from './groundshade.js';
 import { Wildlife } from './wildlife.js';
 import { Crowd, CROWD } from './crowd.js';
@@ -590,7 +591,7 @@ async function startRide(p) {
   const fromSpot = fun ? Promise.resolve(funArea(fun)) : spot ? spotData(spot.id).catch(() => null) : Promise.resolve(null);
   const askOverpass = () => (PORTAL && !PORTAL.overpass ? Promise.reject(new Error('no public Overpass on a portal')) : overpass(areaQuery(p.lat, p.lon, RADIUS), { ms: 25000 }));
   const osmP = fromSpot.then((j) => {
-    if (j && j.elements && j.elements.length) {
+    if (j && (j.plan || (j.elements && j.elements.length))) {
       osm = j; osmSrc = 'baked';
       // a spot baked from vector tiles (Overpass was down at bake time) still upgrades to full Overpass data
       if (j.source === 'openfreemap') { osmSrc = 'tiles'; askOverpass().then((x) => upgradeOsm(x, 'overpass'), () => {}); }
@@ -612,16 +613,18 @@ async function startRide(p) {
   // What needs no ground (parsing, berms and jumps, lookups) is worked out while the ground downloads.
   // one step a frame, so the ground's tiles keep coming in between steps
   const ways = () => [...(osm && osm.elements || []), ...ride.drawn.map(wayOf)];
+  // worked out beforehand for this very place, and nobody has drawn a trail of their own here (src/headstart.js)
+  const planOf = ({ plan }) => { if (!plan || ride.drawn.length || plan.at[0] !== frame.lat0 || plan.at[1] !== frame.lon0) return false; const area = {}; ride.parsed = { osm, area, steps: openSteps(plan, area) }; return true; };
   const prepare = () => {
     if (!osm || ride.areaOf === osm) return;
-    if (ride.parsed?.osm !== osm) { const area = parseArea(ways(), frame); ride.parsed = { osm, area, steps: areaSteps(area) }; return; }
+    if (ride.parsed?.osm !== osm) { if (planOf(osm)) return; const area = parseArea(ways(), frame); ride.parsed = { osm, area, steps: areaSteps(area) }; return; }
     if (ride.parsed.steps.length) ride.parsed.steps.shift()();
   };
   const applyArea = () => {
     if (!osm || ride?.token !== token || ride.areaOf === osm) return;
     ride.areaOf = osm;
     if (!ride.trailsMarked) { ride.trailsMarked = 1; mark('trails'); }
-    let area;
+    let area; if (ride.parsed?.osm !== osm) planOf(osm);
     if (ride.parsed?.osm === osm) { for (const step of ride.parsed.steps.splice(0)) step(); area = ride.parsed.area; }   // the rest of the steps
     else area = parseArea(ways(), frame);
     layArea(area);

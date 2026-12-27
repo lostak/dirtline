@@ -8,14 +8,14 @@ import { canopy } from '../src/decode.js';
 import { OPEN } from '../src/fields.js';
 import { strewChunk, LEAVES } from '../src/strew.js';
 
-const spot = (id) => { const j = JSON.parse(readFileSync(new URL(`../data/spots/${id}.json`, import.meta.url))); return [j.lat, j.lon]; };
+const spot = (id) => { const j = JSON.parse(readFileSync(new URL(`../data/trails/${id}.json`, import.meta.url))); return [j.lat, j.lon]; };
 const lum = (c) => c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11;
 const hue = ([r, g, b]) => { const M = Math.max(r, g, b), m = Math.min(r, g, b), d = M - m || 1e-9; return 60 * (M === r ? ((g - b) / d + 6) % 6 : M === g ? (b - r) / d + 2 : (r - g) / d + 4); };
 
 test('every featured park has the fall of its own part of the world', () => {
   const want = { crestedbutte: 'aspen', steamboat: 'aspen', trestle: 'aspen', killington: 'new-england', kingdom: 'new-england', mtstanne: 'new-england', pisgah: 'smokies', snowshoe: 'smokies', livigno: 'alps', saalbach: 'alps', morzine: 'alps', fortwilliam: 'europe', bpw: 'europe', whistler: 'northwest', queenstown: 'arrowtown', thredbo: null, derby: null, rotorua: null };
   for (const [id, f] of Object.entries(want)) assert.equal(fallAt(...spot(id))?.id ?? null, f, id);
-  for (const file of readdirSync(new URL('../data/spots/', import.meta.url))) assert.doesNotThrow(() => fallAt(...spot(file.replace('.json', ''))));
+  for (const file of readdirSync(new URL('../data/trails/', import.meta.url))) assert.doesNotThrow(() => fallAt(...spot(file.replace('.json', ''))));
   for (const f of FALLS) if (f.of) { assert.ok(f.of.length <= 4 && f.low.length <= 4); const all = f.of.reduce((a, c) => a + c[1], 0); assert.ok(all > 0.6 && all <= 0.95, `${f.id}: ${all}`); }
 });
 

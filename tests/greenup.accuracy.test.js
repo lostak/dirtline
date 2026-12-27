@@ -9,8 +9,8 @@ const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)), lin = 
 const turned = (h, k = 0.85) => [...greenUp(new Uint8ClampedArray([...rgb(h), 255]), k)].slice(0, 3);
 
 test('the parks of rainy countries have it, those of dry ones and the high mountains with summer photos do not', () => {
-  const green = new Set(['killington', 'thunder', 'kingdom', 'mtstanne', 'snowshoe', 'pisgah', 'fortwilliam', 'bpw', 'winterberg', 'rotorua', 'derby']), all = readdirSync(new URL('../data/spots/', import.meta.url)).filter((f) => f.endsWith('.json')); let n = 0;
-  for (const f of all) { const p = JSON.parse(readFileSync(new URL('../data/spots/' + f, import.meta.url))); if (!Number.isFinite(p.lat)) continue; const id = f.slice(0, -5), k = greenAt(p.lat, p.lon); assert.equal(k > 0, green.has(id), `${id} ${k}`); if (k) n++; } assert.equal(n, green.size);
+  const green = new Set(['killington', 'thunder', 'kingdom', 'mtstanne', 'snowshoe', 'pisgah', 'fortwilliam', 'bpw', 'winterberg', 'rotorua', 'derby']), all = readdirSync(new URL('../data/trails/', import.meta.url)).filter((f) => f.endsWith('.json')); let n = 0;
+  for (const f of all) { const p = JSON.parse(readFileSync(new URL('../data/trails/' + f, import.meta.url))); if (!Number.isFinite(p.lat)) continue; const id = f.slice(0, -5), k = greenAt(p.lat, p.lon); assert.equal(k > 0, green.has(id), `${id} ${k}`); if (k) n++; } assert.equal(n, green.size);
   for (const [, , , , k] of GREENUP.BOXES) assert.ok(k >= 0.4 && k <= 0.9);
 });
 test('hay turns to grass as bright as it was, and the ground shader then takes it for grass', () => {

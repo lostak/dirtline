@@ -48,7 +48,7 @@ export function portalHtml(html, portal) {
 // Not MapLibre (the globe only) or the other spots.
 const PHOTO = /^data\/imagery\/(.+)-(far|mid|near)\.(jpg|png|webp)$/;
 export function initialFiles(files, sizes) {
-  const spots = files.filter((f) => /^data\/spots\/[^/]+\.json$/.test(f)).sort((a, b) => sizes[b] - sizes[a]);
+  const spots = files.filter((f) => /^data\/trails\/[^/]+\.json$/.test(f)).sort((a, b) => sizes[b] - sizes[a]);
   const groups = {};
   for (const f of files) { const m = PHOTO.exec(f); if (m) groups[m[1]] = (groups[m[1]] || 0) + sizes[f]; }
   const heavy = Object.keys(groups).sort((a, b) => groups[b] - groups[a])[0];
@@ -79,7 +79,7 @@ export async function buildPortal({ out = join(ROOT, 'dist', 'crazygames'), port
   const init = initialFiles(rel, sizes), initial = init.reduce((s, f) => s + (sizes[f] || 0), 0);
   const report = {
     portal, files: rel.length, photos: rel.filter((f) => PHOTO.test(f)).length, totalMB: +(total / MB).toFixed(2), initialMB: +(initial / MB).toFixed(2),
-    absolute: absolutePaths(html), biggestSpot: init.find((f) => f.startsWith('data/spots/')),
+    absolute: absolutePaths(html), biggestSpot: init.find((f) => f.startsWith('data/trails/')),
   };
   report.ok = report.files <= LIMITS.files && report.totalMB <= LIMITS.totalMB && report.initialMB <= LIMITS.mobileInitialMB && !report.absolute.length;
   if (write) {

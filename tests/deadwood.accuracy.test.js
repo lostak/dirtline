@@ -52,7 +52,7 @@ test('the shader says how old each log is as ageAt does, young and old in equal 
 });
 
 test('moss by place: rain forest full of it, the dry mountains next to none', () => {
-  const at = Object.fromEntries(['derby', 'rotorua', 'squamish', 'whistler', 'fortwilliam', 'pisgah', 'leogang', 'finale', 'northstar', 'mammoth', 'angelfire', 'crestedbutte', 'bend'].flatMap((s) => { try { const j = JSON.parse(readFileSync(new URL(`../data/spots/${s}.json`, import.meta.url))); return [[s, mossAt(j.lat, j.lon)]]; } catch { return []; } }));
+  const at = Object.fromEntries(['derby', 'rotorua', 'squamish', 'whistler', 'fortwilliam', 'pisgah', 'leogang', 'finale', 'northstar', 'mammoth', 'angelfire', 'crestedbutte', 'bend'].flatMap((s) => { try { const j = JSON.parse(readFileSync(new URL(`../data/trails/${s}.json`, import.meta.url))); return [[s, mossAt(j.lat, j.lon)]]; } catch { return []; } }));
   assert.ok(Object.keys(at).length >= 10, `${Object.keys(at)}`);
   for (const s of ['derby', 'rotorua', 'squamish', 'whistler', 'fortwilliam']) assert.ok(at[s] >= 0.95, s); for (const s of ['northstar', 'mammoth', 'angelfire', 'bend']) assert.ok(at[s] < 0.2, `${s} ${at[s]}`);
   assert.equal(at.pisgah, MOSS.REST); assert.equal(at.leogang, MOSS.REST); assert.ok(at.finale > 0.2 && at.finale < at.pisgah);

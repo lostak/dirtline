@@ -52,6 +52,36 @@ export function tilesAround(cx, cy, r) {
 
 export const tileKey = (z, x, y) => `${z}/${x}/${y}`;
 
+// How much of a red rock and cactus desert it is at lat, lon, y m up: 0 .. 1. BOX: south, north, west, east; TOP, m: less from the first height, none over the second
+export const SOUTHWEST = { BOX: [27, 41.5, -119, -102.5], TOP: [2100, 2500] };
+export function southwest(lat, lon, y) {
+  const [s, n, w, e] = SOUTHWEST.BOX, [a, b] = SOUTHWEST.TOP, k = (y - a) / (b - a); return lat > s && lat < n && lon > w && lon < e ? 1 - (k < 0 ? 0 : k > 1 ? 1 : k) : 0;
+}
+
+// A line of points as a short text: the steps from point to point in millionths of a degree (0.1 m), five bits a letter, the
+// sign in the lowest one. A park's trails (data/trails/<id>.json) are half as long to download that way as written out, and
+// a phone reads them in a third of the time.
+export function packLine(points) {
+  let out = '', la = 0, lo = 0;
+  for (const p of points) {
+    const a = Math.round(p.lat * 1e6), b = Math.round(p.lon * 1e6);
+    for (let v of [a - la, b - lo]) { v = v < 0 ? ~(v << 1) : v << 1; while (v >= 32) { out += String.fromCharCode((32 | (v & 31)) + 63); v >>= 5; } out += String.fromCharCode(v + 63); }
+    la = a; lo = b;
+  }
+  return out;
+}
+export function unpackLine(text) {
+  const out = []; let i = 0, la = 0, lo = 0;
+  const step = () => { let v = 0, s = 0, c; do { c = text.charCodeAt(i++) - 63; v |= (c & 31) << s; s += 5; } while (c >= 32); return v & 1 ? ~(v >> 1) : v >> 1; };
+  while (i < text.length) { la += step(); lo += step(); out.push({ lat: la / 1e6, lon: lo / 1e6 }); }
+  return out;
+}
+// the same for a whole park: every way's and every member's `geometry` becomes `line`, and back
+const swapped = (o, from, to, f) => { if (!o[from]) return o; const { [from]: g, ...rest } = o; return { ...rest, [to]: f(g) }; };
+const parkWith = (park, from, to, f) => ({ ...park, elements: park.elements.map((el) => { const e = swapped(el, from, to, f); return e.members ? { ...e, members: e.members.map((m) => swapped(m, from, to, f)) } : e; }) });
+export const packPark = (park) => parkWith(park, 'geometry', 'line', packLine);
+export const unpackPark = (park) => parkWith(park, 'line', 'geometry', unpackLine);
+
 // Deterministic 32-bit hash of a string and a small seeded PRNG.
 export function hashStr(s) {
   let h = 2166136261;

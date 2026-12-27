@@ -7,7 +7,7 @@
 //   revalidated (conditional requests, cheap 304s), and if any changed, the new versions replace the
 //   old ones together, so a visit never mixes old and new modules (the reason sw.js first existed: Pages'
 //   10-minute max-age once mixed a new main.js with an old trails.js). The page reloads into the update
-//   when it's safe (on the globe, nothing open) or gets it next time. Baked park data (data/spots) is a
+//   when it's safe (on the globe, nothing open) or gets it next time. Baked park data (data/trails) is a
 //   game file too: a weekly re-bake reaches riders through the same check.
 // - Map data that never changes for a URL is kept: OpenFreeMap tiles (versioned paths), AWS
 //   Terrarium elevation (2017 data), the Sentinel-2 2020 mosaic, web fonts. Esri imagery is kept for its

@@ -98,7 +98,7 @@ only while someone else is in the room.
 
 Static site, no build step (ES modules). GitHub Pages serves the repo root.
 
-- `src/geo.js` mercator + local frame · `src/loader.js` tile queue, Overpass, search · `src/mvt.js` + `src/osmtiles.js` vector-tile trail fallback · `src/tiles.worker.js` + `src/decode.js` off-thread tile decoding and tree detection
+- `src/geo.js` mercator + local frame · `src/loader.js` tile queue, Overpass, search · `src/mvt.js` + `src/osmtiles.js` vector-tile trail fallback · `src/tiles.worker.js` + `src/decode.js` off-thread tile decoding · `src/area.js` + `src/area.worker.js` a park's trails, jumps and lookups worked out off-thread (from `data/trails`, written by `scripts/bake-spots.mjs`) and tree detection
 - `src/terrain.js` streamed height field · `src/world.js` terrain meshes, imagery, trees, trail ribbons, jumps, lifts, backdrop
 - `src/trails.js` OSM parsing, difficulty, nearest-trail index, jump planning · `src/runs.js` routes, timed runs, ghosts, records
 - `src/bike.js` bike physics (pure, tested) · `src/model.js` bike + rider · `src/scene.js` renderer and sky

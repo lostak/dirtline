@@ -50,7 +50,7 @@ test('rules: which hosts are kept, and for how long', () => {
   assert.equal(tileRule('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/19/1/2').ttl, 86400e3);
   assert.deepEqual(tileRule('https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2020_3857/default/g/14/5549/2596.jpg'), { ttl: Infinity });
   for (const u of ['https://overpass-api.de/api/interpreter', 'https://ybraimhrfirdwvvqgnan.supabase.co/rest/v1/x', 'https://nominatim.openstreetmap.org/search?q=x', 'https://s3.amazonaws.com/other-bucket/x', 'https://elevation.nationalmap.gov/arcgis/x']) assert.equal(tileRule(u), null, u);
-  assert.ok(isOwn(SCOPE + 'src/main.js', SCOPE) && isOwn(SCOPE, SCOPE) && isOwn(SCOPE + 'data/spots/whistler.json', SCOPE));
+  assert.ok(isOwn(SCOPE + 'src/main.js', SCOPE) && isOwn(SCOPE, SCOPE) && isOwn(SCOPE + 'data/trails/whistler.json', SCOPE));
   assert.ok(!isOwn(SCOPE + 'sw.js', SCOPE) && !isOwn('https://lostak.github.io/other/x.js', SCOPE));
   assert.equal(appKey(SCOPE + '?code=abc', SCOPE), SCOPE + 'index.html', 'the start page, with or without a query, is one entry');
   assert.equal(appKey(SCOPE + 'src/main.js?v=2', SCOPE), SCOPE + 'src/main.js');
@@ -108,12 +108,12 @@ test('update check: if any file fails to come back, nothing is swapped (no half-
 });
 
 test('files without an ETag are compared by their bytes', async () => {
-  const files = { [SCOPE + 'data/spots/whistler.json']: { body: '{"v":1}' } };
+  const files = { [SCOPE + 'data/trails/whistler.json']: { body: '{"v":1}' } };
   const S = fakeServer(files), W = createWorker({ caches: fakeCaches(), fetch: S.fetch, scope: SCOPE, now: () => 0 });
-  await W.handle(get(SCOPE + 'data/spots/whistler.json'));
+  await W.handle(get(SCOPE + 'data/trails/whistler.json'));
   assert.deepEqual((await W.check([], { force: true })).changed, []);
-  files[SCOPE + 'data/spots/whistler.json'] = { body: '{"v":2}' };
-  assert.deepEqual((await W.check([], { force: true })).changed, [SCOPE + 'data/spots/whistler.json']);
+  files[SCOPE + 'data/trails/whistler.json'] = { body: '{"v":2}' };
+  assert.deepEqual((await W.check([], { force: true })).changed, [SCOPE + 'data/trails/whistler.json']);
 });
 
 test('map tiles: unchanging ones are kept for good, Esri photos for their max-age, failures and 404s are never kept', async () => {

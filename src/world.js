@@ -39,8 +39,8 @@ import { PAVE_U, Pavements } from './pavement.js';
 import { Snowbanks } from './snowbank.js';
 import { Gardens } from './gardens.js';
 import { Bases, BASE, TERRACE, planTerraces } from './base.js';
-import { southwest } from './desert.js';
-import { planLadders, planMapped, shareAt } from './ladders.js';
+import { planMapped } from './ladders.js';
+import { prepareArea, laddersOf } from './area.js';
 import { Bridges, planBridges, under, inTheWay, onRoads, BRIDGE, parts, timberMesh, bridgeMaterial } from './bridges.js';
 import { Lifts, isStation } from './lifts.js';
 import { FirstLook, LOOK } from './firstlook.js';
@@ -68,14 +68,14 @@ import { Crags, CRAGS } from './crags.js';
 import { FARV, ringSquare, farEdge } from './farview.js';
 import { CLIP, clipPicture, clipShader, middles, skyline, tileFit, wedge } from './clipmap.js';
 import { ClipTile } from './clipland.js';
-import { DetailIndex, rootsToStones, rootCover } from './detail.js';
+import { rootsToStones, rootCover } from './detail.js';
 import { TrailDetailView, rockGeometry, STONE_MAP } from './rocks.js';
 import { Signs } from './signs.js';
 import { WAY_LAY, WAY_TOP, WAY_JUMP, WAY_OPEN, WAY_DUST, woodsRound, stony } from './treadface.js';
 import { LADDER, woodJump, gapStakes, planked, dropOf, sunkAt, onPlanks } from './woodjump.js';
 import { logGeometry } from './deadwood.js';
 import { Still } from './still.js';
-import { TrailIndex, FeatureIndex, TreadIndex, TREAD, planFeatures, featureHeight, featureProfile, belowLip, BANKED, DIFF, UNRATED, pointAt, blocking } from './trails.js';
+import { TrailIndex, FeatureIndex, TREAD, featureHeight, featureProfile, belowLip, BANKED, DIFF, UNRATED, pointAt } from './trails.js';
 
 // riding on a road: asphalt grips and rolls best and is smooth; gravel roads in between trail and asphalt
 export const roadSurface = (r, n) => ({ onTrail: false, road: r.cls, paved: !!r.paved, grip: r.paved ? 1.12 : 0.98, roll: r.paved ? 0.008 : 0.016, rough: r.paved ? 0.02 : 0.3, dir: n ? n.dir : null, dist: n ? n.dist : 99, cx: n && n.x, cz: n && n.z, trail: n && n.trail });
@@ -100,6 +100,8 @@ export const FEAT_NEAR = { low: 80, medium: 120, high: 160 };
 // where a trail's light version takes over: as soon as what it leaves out is under a pixel on that setting's finest screen
 export const DRESS_NEAR_LOW = 150, DRESS_NEAR = { medium: 220, high: 300 }, dressNear = (q) => q.dressNear || DRESS.near;
 export const DRESS_FAR = { low: { rib: 1300, feat: 900 }, medium: { rib: 1900, feat: 1300 }, high: { rib: 2600, feat: 1800 } };
+// one piece of the trails' dressing: the rectangle it covers, its full and its far version, and what of it is up
+const chunkOf = (b) => ({ b, geo: [null, null], built: [false, false], lod: -1, rib: null, feat: null, wood: null });
 // ch: a tile's chunk { rib, feat (meshes), lod, geo }, d: m from the rider. 5% of slack, so none flickers at the line
 export function dressShown(ch, d, far) {
   ch.hid ||= { rib: false, feat: false };
@@ -228,29 +230,6 @@ export function tileGeometry(frame, store, z, tx, ty, seg, drop = 0) { return gr
 // ---------- trees (their shapes and needle and leaf texture: src/foliage.js) ----------
 // tree detail by distance from the rider to the tree's chunk (metres)
 
-// The part of World.setArea that needs no ground: lookups, planned berms and jumps, tread, resampled trails.
-// startRide works it out while the ground is still downloading (~0.6 s of a slowed phone's main thread).
-export function prepareArea(area) { for (const step of areaSteps(area)) step(); return area.prepared; }
-// the same work as separate steps, so a caller can run one per frame and let tile replies in between
-export function areaSteps(area) {
-  const { trails } = area, P = {};
-  return [
-    () => {
-      for (const t of trails) {
-        laySamples(t);
-        // box around it: a dressing chunk skips every trail whose box misses it
-        let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-        for (const p of t.pts) { if (p.x < x0) x0 = p.x; if (p.x > x1) x1 = p.x; if (p.z < z0) z0 = p.z; if (p.z > z1) z1 = p.z; }
-        t.box = [x0, x1, z0, z1];
-      }
-    },
-    () => { P.index = new TrailIndex(trails); },
-    () => { P.featureList = planFeatures(trails); P.features = new FeatureIndex(P.featureList); },
-    () => { const bad = blocking(trails, P.features, P.index); if (bad.size) P.features = new FeatureIndex(P.featureList = P.featureList.filter((f) => !bad.has(f))); },
-    () => { const F = P.features; P.detail = new DetailIndex([]).later(trails, (x, z) => F.height(x, z) > 0.02); },
-    () => { P.tread = new TreadIndex(trails); area.prepared = P; },
-  ];
-}
 // Draw order of the opaque scene (renderOrder): the forest round the rider, then the tiles' trees nearest first,
 // everything else, and the ground last. What a crown covers is then never shaded behind it: leaves, and even more
 // the ground's many layers, cost a pixel only where they are seen.
@@ -733,7 +712,7 @@ export class World {
     if (!this.trails) return;
     const own = this.mapped ||= planMapped([...this.trails, ...(this.spans || [])]), over = planBridges(this.trails, this.water.lines, own), P = this.planned, at = this.frame;
     // ladders of planks: not where a creek or a road runs, nor by a bridge
-    const L = this.ladders ||= P && at && !this.fun ? planLadders(this.trails, P.features, this.index, shareAt(at.lat0, at.lon0, southwest(at.lat0, at.lon0, 0) > 0)) : [];
+    const L = this.ladders ||= P && at && !this.fun ? laddersOf(this.trails, P, at) : [];
     const free = (b) => !(this.roads.index && b.path.some((p) => this.roads.mapped(p.x, p.z, 1.5))) && ![...own, ...over].some((o) => b.path.some((p) => under(o, p.x, p.z, 6)));
     const list = [...own, ...over, ...L.filter(free)];
     this.bridges.set(list);
@@ -802,9 +781,9 @@ export class World {
   setArea(area) {
     const P = area.prepared || prepareArea(area);
     const { trails, lifts } = area;
-    this.trails = trails; this.lifts = lifts; this.spans = area.spans;
+    this.trails = trails; this.lifts = lifts; this.spans = area.spans; this.dropStarter();
     this.index = P.index;
-    this.planned = P; this.featureList = P.featureList; this.mapped = this.ladders = null;
+    this.planned = P; this.featureList = P.featureList; this.mapped = null; this.ladders = (!this.fun && P.ladders) || null;   // (worked out beforehand: src/area.js)
     this.features = P.features;
     this.terrain.features = this.features;
     this.terrain.tread = P.tread;
@@ -1045,7 +1024,7 @@ export class World {
       if (!sums.length) return;
       const dry = juniperShare(this.dryAt(x, z)), least = this.redLand(), red = redRock(sums, dry, least); this.soilWant = { c, red, k: dirtTint(sums, dry, least, this.fun || least ? null : earthOf(this.frame.lat0 - z / this.frame.kz, this.frame.lon0 + x / this.frame.kx, dry)), earth: earthHue(red) };
       // (patches are told against it: another dirt round about, and all of them are gone over again)
-      const k = this.soilWant.k; if (!this.tintK || k.some((v, i) => Math.abs(v / this.tintK[i] - 1) > 0.04)) { this.tintK = k; this.toTint ||= new Set(); for (const t of this.tiles.values()) for (const ch of t.dress || []) for (const g of ch.geo) if (g) { if (g.rib) this.toTint.add(g.rib); if (g.feat) this.toTint.add(g.feat); } }
+      const k = this.soilWant.k; if (!this.tintK || k.some((v, i) => Math.abs(v / this.tintK[i] - 1) > 0.04)) { this.tintK = k; this.toTint ||= new Set(); for (const ch of this.pieces()) for (const g of ch.geo) if (g) { if (g.rib) this.toTint.add(g.rib); if (g.feat) this.toTint.add(g.feat); } }
     }
     if (this.toTint && this.toTint.size) { const t0 = performance.now(), ms = this.waited ? 20 : 0.6; for (const g of this.toTint) { this.toTint.delete(g); this.tintSoon(g); if (performance.now() - t0 > ms) break; } }
     if (this.soilSeen) { easeSoil(this.soilWant.k, dt); easeSoil(this.soilWant.earth, dt, EARTH_U.value); } else { SOIL_U.value.set(this.soilWant.k); EARTH_U.value.set(this.soilWant.earth); this.soilSeen = true; }
@@ -1369,7 +1348,7 @@ export class World {
         if (r.tint) { t.tint = r.tint; t.wooded = r.canopy ? woodedShare(r.canopy) : t.wooded || 0; unseen([...this.tiles.values()].filter((o) => o.tint)); }
         if (r.leaf !== undefined) { t.leaf = r.leaf; t.winter = r.leaf ? winterOf(r.leaf) : 0; }
         if (r.canopy) { t.canopy = r.canopy; this.rootsSoon(t); }
-        if (r.cover) { t.cover = r.cover; t.soil = soilSum(r.cover); this.soilWant = null; for (const ch of t.dress || []) for (const g of ch.geo) if (g) { if (g.feat) this.growTurf(g.feat); if (g.rib) this.layWay(g.rib); } }
+        if (r.cover) { t.cover = r.cover; t.soil = soilSum(r.cover); this.soilWant = null; for (const ch of [...(t.dress || []), ...(this.starter ? [this.starter] : [])]) for (const g of ch.geo) if (g) { if (g.feat) this.growTurf(g.feat); if (g.rib) this.layWay(g.rib); } }
         growDetail(this.loader); growSward(this.loader); growBark(this.loader, (fn) => this.upload(UPLOAD.image(1), fn)); growRock(this.loader); if (this.slabs && this.slabs.kind === 'sand') growSlick(this.loader); growRibs(this.loader); growFloor(this.loader); if (this.q.spires) growCards(this.loader);
         this.chooseConifer(t);
         t.spiresDue = !!(r.spires && r.spires.length) || !!t.spiresDue;   // on its way: the trees it stands in for never show
@@ -1793,17 +1772,23 @@ export class World {
     const [x0, x1, z0, z1] = this.tileRect(t);
     // chunks are built by lodDress, nearest first, a few milliseconds a frame (a tile's 4 chunks built at
     // once cost ~0.8 s of main thread on a throttled phone when the trails came in, Dec 18)
-    t.dress = chunkRects([x0, x1, z0, z1]).map((b) => ({ b, geo: [null, null], built: [false, false], lod: -1, rib: null, feat: null, wood: null }));
+    t.dress = chunkRects([x0, x1, z0, z1]).map(chunkOf);
     this.dressWant = true;
     this.liftsDue = true;   // those that touch this tile can go up now
   }
   undressTile(t) {
-    for (const ch of t.dress || []) {
-      for (const m of [ch.rib, ch.feat, ch.wood]) if (m) this.root.remove(m);
-      for (const g of ch.geo) if (g) { for (const k of ['rib', 'feat', 'wood']) if (g[k]) g[k].dispose(); }
-    }
+    for (const ch of t.dress || []) this.undress(ch);
     t.dress = null;
   }
+  undress(ch) {
+    for (const m of [ch.rib, ch.feat, ch.wood]) if (m) this.root.remove(m);
+    for (const g of ch.geo) if (g) { for (const k of ['rib', 'feat', 'wood']) if (g[k]) g[k].dispose(); }
+  }
+  // The chunks at the start are 800 m wide: on a slow phone shaping the one or two a ride begins in was most of a second of the
+  // loading screen. So first comes one piece with only what lies within DRESS.first m of the start (this.starter). It goes when all
+  // the chunks it reaches into are there, in the same frame as they show, so no trail is ever drawn twice or missing
+  dropStarter() { if (this.starter) this.undress(this.starter); this.starter = null; }
+  *pieces() { for (const t of this.tiles.values()) yield* t.dress || []; if (this.starter) yield this.starter; }
   // show chunk ch at lod 0 (full) or 1 (far), building that version the first time
   setDressLod(ch, lod) {
     if (ch.lod === lod) return;
@@ -1830,10 +1815,15 @@ export class World {
     if (!s.done) return false; ch.job = null; ch.geo[lod] = s.value; return ch.built[lod] = true;
   }
   lodDress(x, z, budgetMs = this.waited ? 60 : this.slice(this.dressBudget)) {   // (60: behind the loading screen the trail at the start is what is waited for)
-    const t0 = performance.now(), want = [];
+    const t0 = performance.now(), want = [], R = DRESS.first;
+    if (this.waited && !this.starter) this.starter = chunkOf([x - R, x + R, z - R, z + R]);
+    const S = this.starter, held = [];
+    if (S && this.waited) { if (S.lod < 0 && this.dressWork(S, 0, t0 + budgetMs)) this.setDressLod(S, 0); this.dressWant = true; return 1; }
+    if (S && S.lod < 0) this.dropStarter();   // (the loading screen didn't wait for it)
     for (const t of this.tiles.values()) for (const ch of t.dress || []) {
       const d = rectDist(ch.b, x, z), lod = d < dressNear(this.q) ? 0 : 1;
       dressShown(ch, d, this.q.dressFar);
+      if (this.starter && ch.lod < 0 && ch.b[0] < S.b[1] && ch.b[1] > S.b[0] && ch.b[2] < S.b[3] && ch.b[3] > S.b[2]) held.push([ch, lod]);
       if (lod !== ch.lod && (!ch.hid.rib || !ch.hid.feat)) want.push([d, ch, lod]);
     }
     want.sort((a, b) => a[0] - b[0]);
@@ -1847,17 +1837,19 @@ export class World {
         if (lod === 1) this.lastFarBuild = t0;
         builds++; if (!this.dressWork(ch, lod, t0 + budgetMs)) { left = true; continue; }
       }
-      this.setDressLod(ch, lod);
+      if (!held.some((h) => h[0] === ch)) this.setDressLod(ch, lod);
     }
+    if (this.starter) { if (held.every(([ch, lod]) => ch.built[lod])) { for (const [ch, lod] of held) this.setDressLod(ch, lod); this.dropStarter(); } else left = true; }
     this.dressWant = left;
     return builds;
   }
   // jumps further off than q.featNear are drawn by fewer of their corners (src/lod.js coarsePick), each for itself: a chunk has dozens
   featDetail(x, z) {
-    for (const t of this.tiles.values()) for (const ch of t.dress || []) if (ch.lod === 0 && ch.geo[0] && ch.geo[0].feat) detailParts(ch.geo[0].feat, x, z, this.q.featNear);
+    for (const ch of this.pieces()) if (ch.lod === 0 && ch.geo[0] && ch.geo[0].feat) detailParts(ch.geo[0].feat, x, z, this.q.featNear);
   }
   // every dressing chunk within r of (x, z) shows a version (the start must not pop its trail in)
   dressedNear(x, z, r) {
+    const S = this.starter; if (S && S.lod === 0 && x - r >= S.b[0] && x + r <= S.b[1] && z - r >= S.b[2] && z + r <= S.b[3]) return true;
     for (const t of this.tiles.values()) for (const ch of t.dress || []) if (ch.lod < 0 && rectDist(ch.b, x, z) < r) return false;
     return true;
   }
@@ -2086,7 +2078,7 @@ export class World {
     if (this.forest) this.forest.dispose();
     if (this.crags) this.crags.dispose();
     if (this.rocks) this.rocks.dispose();
-    this.firstLook.clear(); for (const t of [...this.tiles.values()]) this.dropTile(t);
+    this.dropStarter(); this.firstLook.clear(); for (const t of [...this.tiles.values()]) this.dropTile(t);
     if (this.spireMat) this.spireMat.dispose();
     for (const b of this.backdrop.values()) this.loader.forget(BZ, b.tx, b.ty);
     for (const b of this.backdrop.values()) if (b.mesh) { b.mesh.geometry.dispose(); b.mesh.material.map && b.mesh.material.map.dispose(); b.mesh.material.dispose(); }
@@ -2096,27 +2088,5 @@ export class World {
   }
 }
 
-// A trail's samples, every 1.5 m with the metres to each, made when they are first asked for: a park has five hundred kilometres of
-// trails, a third of a million samples, and most of them are never ridden near
-export function laySamples(t) {
-  const set = (value) => Object.defineProperty(t, 'samples', { value, writable: true, configurable: true, enumerable: true });
-  Object.defineProperty(t, 'samples', { configurable: true, enumerable: true, set, get() {
-    const S = resample(t.pts, 1.5); let d = 0; for (let i = 0; i < S.length; i++) { if (i) { const ex = S[i].x - S[i - 1].x, ez = S[i].z - S[i - 1].z; d += Math.sqrt(ex * ex + ez * ez); } S[i].s = d; } set(S); return S;
-  } });
-}
-export function resample(pts, step) {
-  const out = [];
-  if (!pts.length) return out;
-  out.push({ x: pts[0].x, z: pts[0].z, s: 0 });
-  let carry = 0;
-  for (let i = 1; i < pts.length; i++) {
-    const a = pts[i - 1], b = pts[i], ex = b.x - a.x, ez = b.z - a.z, L = Math.sqrt(ex * ex + ez * ez);
-    let d = step - carry;
-    while (d <= L) { out.push({ x: a.x + (ex * d) / L, z: a.z + (ez * d) / L, s: 0 }); d += step; }
-    carry = L - (d - step);
-  }
-  const last = pts[pts.length - 1], pl = out[out.length - 1];
-  if (Math.hypot(last.x - pl.x, last.z - pl.z) > 0.2) out.push({ x: last.x, z: last.z });
-  return out;
-}
+export { areaSteps, prepareArea, laySamples, resample } from './area.js';
 export { DIFF, UNRATED, pointAt };
