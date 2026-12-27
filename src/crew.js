@@ -267,7 +267,8 @@ export class Crew {
     this.peers = new Map();          // id → { id, name, frame, jersey, interp, offset }
     this.feed = [];                  // { name, text, kind, at }
     this.tricks = new TrickSession(); // points for what everyone here landed (src/tricks.js)
-    this.best = new CrewBests();     // who is fastest on each trail (src/crewbest.js)
+    this.mineNow = opts.mineNow || (() => {});   // your own times are looked up before a friend's are held against them
+    this.best = new CrewBests(opts.friends, this.me.id);     // who is fastest on each trail (src/crewbest.js)
     this.sky = new OneSky();         // the light and season a private crew rides in (src/crewsky.js)
     this.day = opts.day || new CrewDay(); // what everyone did while riding together, for the day's card (src/crewday.js)
     this.bike = null;                // a game of B-I-K-E or a trick jam: { s: how it stands, host: who runs it, ends, heard: clock times, game: Game when we run it }
@@ -540,11 +541,11 @@ export class Crew {
       const now = this.clock(); if (!this.crew || !p || now - (p.trailAt ?? -1e9) < TRAIL_MS / 2) return; p.trailAt = now;
       const t = decodeTrail(m.w); if (t) this.onChange('trail', { id: from, name, trail: t });
     } else if (m.type === 'best') {         // their best times on this mountain (src/crewbest.js): private crews only
-      if (!this.crew) return; const news = this.best.hear(from, name, cleanBests(m.b)); this.onChange('best', { id: from, name, news, fresh: m.f === 1 });
+      if (!this.crew) return; this.mineNow(); const w = this.best.who.get(from), back = !!w && !!w.kept, news = this.best.hear(from, name, cleanBests(m.b)); this.onChange('best', { id: from, name, news, fresh: m.f === 1, back });   // (back: a friend of another day, for the first time today)
     } else if (m.type === 'ask') {          // they want to ride against my line
       const key = cleanKey(m.k), now = this.clock(); if (!this.crew || !key || !p || now - (p.askedAt ?? -1e9) < BEST.ASK_MS) return; p.askedAt = now; this.onChange('ask', { id: from, key });
     } else if (m.type === 'line') {         // the line I asked for
-      const w = this.waits, key = cleanKey(m.k), secs = cleanSecs(m.t), ghost = cleanGhost(m.g); if (!this.crew || !w || w.id !== from || w.key !== key) return; this.waits = null; this.onChange('line', { id: from, name, key, secs, ghost: secs && ghost });
+      const w = this.waits, key = cleanKey(m.k), secs = cleanSecs(m.t), ghost = cleanGhost(m.g); if (!this.crew || !w || w.id !== from || w.key !== key) return; this.waits = null; this.onChange('line', { id: from, name, key, secs, ghost: secs && ghost, quiet: w.quiet });
     } else if (m.type === 'sky') {          // the crew's light and season (src/crewsky.js): private crews only
       const c = cleanSky(m), d = this.crew && c && this.sky.hear(c); if (!d) return;
       const by = this.peers.get(c.b); this.onChange('sky', { ...c, d, name: by ? by.name : name });
@@ -671,10 +672,14 @@ export class Crew {
   tellSky(to) { if (this.crew && this.sky.tells(this.me.id, [...this.peers.keys()].filter((id) => id !== to))) this.send({ type: 'sky', ...this.sky.now }, to); }
   // Your best times of this mountain, for one who came or for everybody; fresh: just ridden
   tellBests(list, to, fresh = false) { const b = this.crew ? packBests(list) : []; if (!b.length) return false; this.send(fresh ? { type: 'best', b, f: 1 } : { type: 'best', b }, to); return true; }
-  // the line of who is fastest on a trail, from them: it comes as onChange('line'), its ghost null when they have none
-  askLine(key) {
-    const a = this.crew && this.best.top(key); if (!a || a.id === null || !this.peers.has(a.id)) return false; const w = (this.waits = { id: a.id, key }); this.send({ type: 'ask', k: key }, a.id);
-    this.later(() => { if (this.waits === w) { this.waits = null; this.onChange('line', { id: a.id, name: a.name, key, secs: null, ghost: null }); } }, BEST.WAIT_MS); return true;
+  // the line of who is fastest on a trail, from them, or of the rider `of`: it comes as onChange('line'), its ghost null when they have none.
+  // quiet: nobody waits for it, so it steps back for one that is waited for
+  askLine(key, of = null, quiet = false) {
+    const a = this.crew && (of === null ? this.best.top(key) : this.best.who.has(of) ? { id: of, name: this.best.who.get(of).name } : null); if (!a || a.id === null || !this.peers.has(a.id)) return false;
+    if (quiet && this.waits) return false; if (this.waits && this.waits.id === a.id && this.waits.key === key) { this.waits.quiet = false; return true; }
+    const w = (this.waits = { id: a.id, key, quiet }), rest = Math.max(0, (this.askedAt ?? -1e9) + BEST.ASK_MS + 200 - this.clock()), ask = () => { if (this.waits !== w) return; this.askedAt = this.clock(); this.send({ type: 'ask', k: key }, a.id); };
+    if (rest) this.later(ask, rest); else ask();   // (they answer one at a time)
+    this.later(() => { if (this.waits === w) { this.waits = null; this.onChange('line', { id: a.id, name: a.name, key, secs: null, ghost: null, quiet: w.quiet }); } }, BEST.WAIT_MS + rest); return true;
   }
   sendLine(to, key, secs, ghost) { const g = cleanGhost(ghost); this.send(g ? { type: 'line', k: key, t: secs, g } : { type: 'line', k: key }, to); }
   // You ride one jump again and again, from here: your crew can drop in. true when it went

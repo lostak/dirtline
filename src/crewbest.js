@@ -18,8 +18,9 @@ export const cleanKey = (k) => (okKey(k) ? k : null);
 export const cleanSecs = (t) => (okSecs(t) ? t : null);
 
 export class CrewBests {
-  constructor() { this.mine = new Map(); this.who = new Map(); }        // key -> seconds; rider id -> { name, t: Map(key -> seconds) }
-  clear() { const had = this.who.size > 0; this.who.clear(); return had; }
+  // friends: those of other days (src/friends.js), whose times stand here too; me: your own id
+  constructor(friends = null, me = null) { this.friends = friends; this.me = me; this.mine = new Map(); this.who = new Map(); this.clear(); }        // key -> seconds; rider id -> { name, t: Map(key -> seconds), kept: from another day }
+  clear() { const had = [...this.who.values()].some((w) => !w.kept); this.who = new Map(this.friends ? this.friends.who(this.me) : []); return had; }
   mineAre(list) { this.mine = new Map(packBests(list).map(([k, t]) => [k, t / 100])); }
   // the fastest on a trail: { id: null for you, name, secs, next: the next best's time or null }, or null when nobody has one. A dead heat is
   // whose it was: yours for you, theirs for them, as neither beat the other
@@ -30,7 +31,7 @@ export class CrewBests {
   }
   // somebody's times (cleaned). -> the trails they are fastest on since, each { key, secs, beat: the seconds they were faster than you by, when it was yours }
   hear(id, name, list) {
-    let w = this.who.get(id); if (!w) { if (this.who.size >= BEST.RIDERS) return []; this.who.set(id, w = { name, t: new Map() }); } w.name = name; const news = [];
+    let w = this.who.get(id); if (!w) { if ([...this.who.values()].filter((x) => !x.kept).length >= BEST.RIDERS) return []; this.who.set(id, w = { name, t: new Map() }); } w.name = name; w.kept = false; if (this.friends && id !== this.me) this.friends.hear(id, name, list); const news = [];
     for (const [key, secs] of list) {
       const had = w.t.get(key); if (had != null && had <= secs) continue; const was = this.top(key); if (had == null && w.t.size >= BEST.MOST * 4) continue; w.t.set(key, secs);
       if (was && was.id !== id && secs < was.secs) news.push({ key, secs, beat: was.id === null ? was.secs - secs : 0 }); else if (!was) news.push({ key, secs, beat: 0 });
@@ -50,8 +51,8 @@ export class CrewBests {
 export const secsWords = (s) => `${Math.max(0.01, s).toFixed(s < 1 ? 2 : 1)} s`;
 // a line for the news that somebody is fastest on a trail now
 export const newsWords = (name, trail, n, fmt) => (n.beat > 0 ? `${name} beat your time on ${trail} by ${secsWords(n.beat)}` : `${name} is the crew's fastest on ${trail}: ${fmt(n.secs)}`);
-// under a finished run: how it stands against the crew. top: CrewBests.top of the trail with this run in it; secs: this run
+// under a finished run: how it stands against your friends. top: CrewBests.top of the trail with this run in it; secs: this run
 export function runWords(top, secs) {
-  if (!top) return ''; if (top.id === null) return top.next == null ? '' : secs > top.secs + 0.005 ? 'Your best is still the fastest in the crew' : `Fastest in the crew by ${secsWords(top.next - top.secs)}`;
+  if (!top) return ''; if (top.id === null) return top.next == null ? '' : secs > top.secs + 0.005 ? 'Your best is still the fastest among your friends' : `Fastest among your friends by ${secsWords(top.next - top.secs)}`;
   return `${top.name} is ${secsWords(secs - top.secs)} faster`;
 }

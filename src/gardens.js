@@ -122,6 +122,7 @@ export class Gardens {
   shade(x, z, now) {
     const S = this.dark ||= { x: Infinity, z: 0, at: 0, turn: 0, lying: [] }; if ((x - S.x) ** 2 + (z - S.z) ** 2 < 64 && now - S.at < 2000) return S; const g = this.o.ground, L = [];
     for (const o of this.around(x, z, 70, this.o.up)) { const y = this.stands(o), T = OUTSIDE[o.kind].DARK; if (y == null) continue; const h = g(o.x, o.z), a = g(o.x + 0.8, o.z), c = g(o.x, o.z + 0.8); if (a != null && c != null) L.push({ x: o.x, y: h, z: o.z, r: T[0], h: T[1], fx: (h - a) / 0.8, fz: (h - c) / 0.8 }); }
+    if (this.o.more) for (const o of this.o.more(x, z, 70)) { const h = g(o.x, o.z), a = g(o.x + 0.8, o.z), c = g(o.x, o.z + 0.8); if (h != null && a != null && c != null) L.push({ x: o.x, y: h + o.up, z: o.z, r: o.dark[0], h: o.dark[1], fx: (h - a) / 0.8, fz: (h - c) / 0.8 }); }   // (a playground's: src/courts.js)
     if (L.length !== S.lying.length || L.some((o, i) => o.x !== S.lying[i].x)) S.turn++; Object.assign(S, { x, z, at: now, lying: L }); return S;
   }
   // near: a mesh for what shows from close by only
