@@ -8,6 +8,8 @@ import { pxToLat, pxToLon } from './geo.js';
 import { lot } from './house-style.js';
 import { Shape } from './lifts.js';
 import { wettenAs } from './rain.js';
+import { windowLight } from './scene.js';
+import { CAMP, CAMP_DRAW, CAMP_THINGS, allPitches, campSort, lies } from './camp.js';
 
 export const WAYSIDE = {
   R: { low: 90, medium: 140, high: 200 },   // m: drawn within
@@ -25,8 +27,10 @@ export const THINGS = {
   post: { r: 0.45, hit: 0.1, h: 2.5, name: 'a signpost' }, stop: { r: 0.35, hit: 0.1, h: 2.6, name: 'a bus stop' }, view: { r: 1.7, hit: 1.1, h: 1.1, open: 6, name: 'a bench', dark: [0.9, 0.3] },
   picnic: { r: 1.5, hit: 0.95, h: 0.85, name: 'a picnic table', dark: [1.1, 0.4] }, water: { r: 1.1, hit: 0.65, h: 0.8, name: 'a trough', dark: [0.9, 0.35] }, board: { r: 0.95, hit: 0.7, h: 2.2, name: 'a board', dark: [0.7, 0.3] },
   hut: { r: 2.1, hit: 1.5, h: 2.7, name: 'a shelter', dark: [1.9, 0.5] }, wait: { r: 1.7, hit: 1.2, h: 2.5, name: 'a bus shelter', dark: [1.4, 0.4] },
+  gate: { r: 2.6, hit: 0, h: 1.25, name: 'a gate' }, bar: { r: 1.6, hit: 0, h: 1.1, name: 'a barrier' },
+  ...CAMP_THINGS,
 };
-const KIND = { guidepost: 'post', bus_stop: 'stop', viewpoint: 'view', picnic_site: 'picnic', picnic_table: 'picnic', drinking_water: 'water', board: 'board', map: 'board', shelter: 'hut' };
+const KIND = { guidepost: 'post', bus_stop: 'stop', viewpoint: 'view', picnic_site: 'picnic', picnic_table: 'picnic', drinking_water: 'water', board: 'board', map: 'board', shelter: 'hut', camp_site: 'camp', caravan_site: 'camp', gate: 'gate', lift_gate: 'bar', swing_gate: 'bar' };
 
 // ---------- countries ----------
 // how their signs look: plate, letters, the tip and the tail of an arrow, the post; says: 'time' on foot, 'km' or 'mi'; bus: 'H' or a picture, its ground and its letters
@@ -50,7 +54,7 @@ export function waysideFromTile(layers, z, tx, ty, frame) {
   for (const f of L ? L.features : []) {
     const kind = KIND[f.tags.subclass], p = f.geom[0] && f.geom[0][0], E = L.extent; if (!kind || f.type !== 1 || !p || p[0] < 0 || p[1] < 0 || p[0] >= E || p[1] >= E) continue;
     const l = frame.toLocal(pxToLat((ty + p[1] / E) * 256, z), pxToLon((tx + p[0] / E) * 256, z));
-    out.push({ kind, x: l.x, z: l.z, name: String(f.tags['name:latin'] || f.tags.name || '').trim(), id: (Math.imul(tx, 73856093) ^ Math.imul(ty, 19349663) ^ Math.imul(Math.round(p[0]), 83492791) ^ Math.round(p[1])) >>> 0 });
+    out.push({ kind, x: l.x, z: l.z, name: String(f.tags['name:latin'] || f.tags.name || '').trim(), id: (Math.imul(tx, 73856093) ^ Math.imul(ty, 19349663) ^ Math.imul(Math.round(p[0]), 83492791) ^ Math.round(p[1])) >>> 0 }); if (kind === 'camp') { const o = out[out.length - 1]; o.sort = campSort(f.tags.subclass, o.name); }
   }
   return out;
 }
@@ -59,16 +63,27 @@ export function sortOut(list) {
   const out = [], C = 16, G = new Map(), key = (i, j) => i * 65536 + j;
   for (const a of [...list].sort((p, q) => p.id - q.id)) {
     const i = Math.floor(a.x / C), j = Math.floor(a.z / C); let twin = false;
-    for (let u = i - 1; u <= i + 1 && !twin; u++) for (let v = j - 1; v <= j + 1 && !twin; v++) for (const b of G.get(key(u, v)) || []) if (b.kind === a.kind && Math.hypot(b.x - a.x, b.z - a.z) < THINGS[a.kind].r * 2 + 1) { if (!b.name) b.name = a.name; twin = true; break; }
+    for (let u = i - 1; u <= i + 1 && !twin; u++) for (let v = j - 1; v <= j + 1 && !twin; v++) for (const b of G.get(key(u, v)) || []) if (b.kind === a.kind && Math.hypot(b.x - a.x, b.z - a.z) < (THINGS[a.kind] ? THINGS[a.kind].r * 2 + 1 : C)) { if (!b.name) b.name = a.name; twin = true; break; }
     if (twin) continue; const o = { ...a }, k = key(i, j); out.push(o); if (G.has(k)) G.get(k).push(o); else G.set(k, [o]);
   }
   for (const a of out) if (a.kind === 'hut') { const i = Math.floor(a.x / C), j = Math.floor(a.z / C); for (let u = i - 1; u <= i + 1; u++) for (let v = j - 1; v <= j + 1; v++) for (const b of G.get(key(u, v)) || []) if (b.kind === 'stop' && Math.hypot(b.x - a.x, b.z - a.z) < WAYSIDE.STOP) a.kind = 'wait'; }
   return out;
 }
+// A gate stands across a road or a trail, and it stands open: its posts a little to each side, its leaf swung back along the edge. across: the
+// road there { x, z, dx, dz, w }. -> { x, z, w: m from the middle to a post }, or null where there is no road, or one too wide for a gate. The way it opens is up to its number
+export const GATE = { ROOM: 0.4, WIDEST: 7.5, LEAST: 1.7 };
+export function hang(a, across, free = () => true) {
+  const r = across(a.x, a.z); if (!r || r.w > GATE.WIDEST) return null; const w = Math.max(GATE.LEAST, r.w) / 2 + GATE.ROOM, first = lot(a.id, 4) < 0.5 ? 1 : -1;
+  // (neither its posts nor its open leaf may stand on another trail or road that meets this one here)
+  for (const s of [first, -first]) { const dx = r.dx * s, dz = r.dz * s, at = (X, Z) => free(r.x + dz * X + dx * Z, r.z - dx * X + dz * Z, 0.05); let ok = at(w, 0) && at(-w, 0); if (a.kind === 'gate') for (let q = 0.6; q < 2 * w && ok; q += 0.6) ok = at(-w, q); if (ok) { a.way = [dx, dz]; return { x: r.x, z: r.z, w }; } }
+  return null;
+}
+// does one run into it at (X across, Z along) from its middle? its posts, its leaf and the rails beside it, or the post of a barrier and its box
+export const gateHit = (kind, w, X, Z, rails = [], r = 0.2) => rails.some(([s, n]) => Math.abs(Z) < 0.05 + r && X * s > w && X * s < w + n * 1.9 + r) || (kind === 'gate' ? Math.hypot(X - w, Z) < 0.1 + r || Math.abs(X + w) < 0.08 + r && Z > -0.1 - r && Z < 2 * w - 0.1 + r : Math.hypot(X + w, Z) < 0.2 + r);
 // Its own spot, or the nearest free one round it: a signpost is often mapped in the middle of the crossing. null: there is none
 export function standAt(a, free) {
-  const r = THINGS[a.kind].r, t0 = lot(a.id, 3) * Math.PI * 2;
-  for (const d of WAYSIDE.STEPS) for (let i = 0; i < (d ? WAYSIDE.TURNS : 1); i++) { const t = t0 + i / WAYSIDE.TURNS * Math.PI * 2, x = a.x + Math.cos(t) * d, z = a.z + Math.sin(t) * d; if (free(x, z, r)) return { x, z }; }
+  const { r, near = Infinity } = THINGS[a.kind], t0 = lot(a.id, 3) * Math.PI * 2;
+  for (const d of WAYSIDE.STEPS) if (d <= near) for (let i = 0; i < (d ? WAYSIDE.TURNS : 1); i++) { const t = t0 + i / WAYSIDE.TURNS * Math.PI * 2, x = a.x + Math.cos(t) * d, z = a.z + Math.sin(t) * d; if (free(x, z, r)) return { x, z }; }
   return null;
 }
 
@@ -152,6 +167,15 @@ const DRAW = {
     for (const s of [-1, 1]) { for (const t of [-1, 1]) S.box(s * 1.45, 1, t * 1.05, 0.07, 1.25, 0.07, WOOD2); boards(S, s * 1.45, 0.55, -0.1, 0.95, 0.5, 0.02, 4, false, true); } boards(S, 0, 1.1, -1.05, 1.45, 1.15, 0.02, 12, true); S.box(0, 0.45, -0.75, 1.3, 0.025, 0.2, WOOD2).box(0, 2.2, 1.05, 1.5, 0.06, 0.05, WOOD2).box(0, 2.2, -1.05, 1.5, 0.06, 0.05, WOOD2);
     for (const s of [-1, 1]) S.box(0, 2.56, s * 0.72, 1.85, 0.03, 0.84, ROOF, -s * 0.46); for (const s of [-1, 1]) for (const [a, b, c] of [[[s * 1.45, 2.2, 1.05], [s * 1.45, 2.2, -1.05], [s * 1.45, 2.78, 0]]]) for (const q of s > 0 ? [a, b, c] : [b, a, c]) S.v(q, WOOD);
   },
+  // of steel tube, or of boards where the signs are of wood; +z is the way its leaf is swung back
+  gate(S, o, C) {
+    const w = o.spot.w, L = 2 * w - 0.15, wood = C.wood && lot(o.id, 6) < 0.65, P = wood ? WOOD2 : STEEL, Y = (x) => (o.rise ? Math.max(-1.2, Math.min(1.2, o.rise(x))) : 0), e = Y(-w), y = (h) => h + e; for (const s of [-1, 1]) S.box(s * w, 0.5 + Y(s * w), 0, wood ? 0.09 : 0.055, 0.85, wood ? 0.09 : 0.055, P);
+    if (wood) { for (let i = 0; i < 4; i++) S.box(-w, y(0.3 + i * 0.26), L / 2, 0.018, 0.05, L / 2, i & 1 ? WOOD : AGED[2]); for (const q of [0.06, 0.5, 0.96]) S.box(-w + 0.03, y(0.7), L * q, 0.02, 0.48, 0.045, WOOD2); S.tube([-w + 0.03, y(0.28), 0.08], [-w + 0.03, y(1.08), L * 0.94], 0.035, 0.035, 4, WOOD2); }
+    else { for (let i = 0; i < 5; i++) S.tube([-w, y(0.28 + i * 0.21), 0.08], [-w, y(0.28 + i * 0.21), L], 0.018, 0.018, 5, STEEL); for (const q of [0.08, L / 2, L]) S.tube([-w, y(0.27), q], [-w, y(1.13), q], 0.022, 0.022, 5, STEEL); }
+    for (const [s, n] of o.rails || []) for (let i = 0; i < n; i++) { const a = s * (w + i * 1.9), b = s * (w + (i + 1) * 1.9); S.box(b, 0.45 + Y(b), 0, 0.055, 0.8, 0.055, WOOD2); for (const h of [0.45, 0.95]) S.quad([a, h - 0.06 + Y(a), 0.05], [b, h - 0.06 + Y(b), 0.05], [b, h + 0.06 + Y(b), 0.05], [a, h + 0.06 + Y(a), 0.05], WOOD).quad([a, h + 0.06 + Y(a), 0.05], [b, h + 0.06 + Y(b), 0.05], [b, h + 0.06 + Y(b), 0.02], [a, h + 0.06 + Y(a), 0.02], AGED[2]); }
+  },
+  // a barrier with its arm up, red and white
+  bar(S, o) { const w = o.spot.w, n = 7, L = Math.min(2 * w, 5), a = 1.36, at = (t) => [-w + Math.cos(a) * t, 1 + Math.sin(a) * t, 0.16]; S.box(-w, 0.5, 0, 0.14, 0.6, 0.13, '#d8d5cb').box(-w, 1.12, 0, 0.16, 0.03, 0.15, DARK); for (let i = 0; i < n; i++) S.tube(at(L * i / n), at(L * (i + 1) / n), 0.04, 0.04, 5, i & 1 ? '#eceae4' : '#b3261e', i === n - 1); S.tube(at(-0.5), at(0), 0.045, 0.045, 5, DARK, true).box(w, 0.45, 0.16, 0.05, 0.55, 0.05, STEEL); },
   wait(S, o) {
     const wood = o.alps, P = wood ? WOOD2 : DARK, F = wood ? WOOD : GLASS; for (const s of [-1, 1]) { S.box(s * 1.35, 1.1, -0.6, 0.04, 1.35, 0.04, P).box(s * 1.35, 1.1, 0.55, 0.04, 1.35, 0.04, P); if (wood) boards(S, s * 1.35, 1.2, -0.03, 0.55, 0.85, 0.014, 5, true, true); else S.box(s * 1.35, 1.2, -0.1, 0.012, 0.85, 0.42, F); }
     if (wood) boards(S, 0, 1.25, -0.6, 1.3, 0.9, 0.014, 12, true); else S.box(0, 1.25, -0.6, 1.3, 0.9, 0.012, F); S.box(0, 0.45, -0.32, 0.95, 0.025, 0.17, WOOD).box(-0.7, 0.2, -0.32, 0.03, 0.24, 0.12, P).box(0.7, 0.2, -0.32, 0.03, 0.24, 0.12, P); if (!wood) for (const s of [-1, 0, 1]) S.box(s * 0.66, 1.25, -0.585, 0.02, 0.9, 0.012, P); S.box(0, 2.46, 0, 1.55, 0.05, 0.85, wood ? ROOF : DARK, 0.06);
@@ -161,7 +185,17 @@ const DRAW = {
 const DESK = { x: -0.75, y: 0.98, z: 0.5, w: 0.58, d: 0.24, a: 0.6 };
 const desk = (u, v, up = 0) => { const D = DESK, c = Math.cos(D.a), s = Math.sin(D.a); return [D.x - u * D.w, D.y + v * D.d * s + up * c, D.z + v * D.d * c - up * s]; };   // u: to the right of who looks along +z, v: away from them
 function lectern(S) { const q = (a, u, v, w, x) => S.quad(desk(...u, a), desk(...v, a), desk(...w, a), desk(...x, a), '#5b5f60'); q(0, [-1, -1], [1, -1], [1, 1], [-1, 1]); q(-0.03, [-1, 1], [1, 1], [1, -1], [-1, -1]); for (const [a, b] of [[[-1, -1], [1, -1]], [[1, -1], [1, 1]], [[1, 1], [-1, 1]], [[-1, 1], [-1, -1]]]) S.quad(desk(...a, -0.03), desk(...b, -0.03), desk(...b, 0), desk(...a, 0), '#4b4f50'); }
-export function draw(S, o, C) { S.at(o.x, o.y, o.z, o.dx, o.dz); DRAW[o.kind](S, o, C); return S; }
+export function draw(S, o, C) {
+  const n = S.pos.length; S.at(o.x, o.y, o.z, o.dx, o.dz); (DRAW[o.kind] || CAMP_DRAW[o.kind])(S, o, C);
+  if (o.lie) for (let i = n; i < S.pos.length; i += 3) S.pos[i + 1] += (S.pos[i] - o.x) * o.lie[0] + (S.pos[i + 2] - o.z) * o.lie[1];   // as the ground lies
+  return S;
+}
+// a tent's cloth with a lamp in it, a caravan's windows after dark
+function litMaterial() {
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  m.onBeforeCompile = (sh) => { sh.uniforms.uLit = windowLight; sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float glow; varying float vGlow;').replace('#include <color_vertex>', '#include <color_vertex>\nvGlow = glow;'); sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vGlow; uniform float uLit;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nif (vGlow > 0.0) totalEmissiveRadiance += vColor.rgb * vec3(0.72, 0.5, 0.3) * vGlow * uLit; else totalEmissiveRadiance += vec3(1.0, 0.66, 0.34) * 0.6 * -vGlow * uLit;'); };
+  m.customProgramCacheKey = () => 'dl-wayside-1'; return wettenAs(m, 'roof');
+}
 
 // how light the land at (x, z) is on a map, the light from the north-west: 1 where it is level, and where the ground is not in
 export function reliefAt(x, z, e, ground) { const a = ground(x - e, z), b = ground(x + e, z), c = ground(x, z - e), d = ground(x, z + e); if (a == null || b == null || c == null || d == null) return 1; const p = (b - a) / (2 * e), q = (d - c) / (2 * e); return Math.max(0.62, Math.min(1.08, 1 + (p + q) * 0.5 / Math.sqrt(1 + p * p + q * q))); }
@@ -219,20 +253,24 @@ export class Wayside {
   setQuality(name) { const q = WAYSIDE.R[name] ? name : 'low'; if (q !== this.q) { this.q = q; this.here = null; } }
   // got: what the map has; left out: the trails changed, so look again where there is room
   set(got) {
-    if (got) this.raw = sortOut(got); this.list = this.raw.map((a) => ({ ...a, spot: undefined })); this.cells = new Map(); const C = WAYSIDE.CELL;
+    if (got) { const L = sortOut(got); this.raw = [...L.filter((a) => a.kind !== 'camp'), ...allPitches(L.filter((a) => a.kind === 'camp'), this.o.land)]; } this.list = this.raw.map((a) => ({ ...a, spot: undefined })); this.cells = new Map(); const C = WAYSIDE.CELL;
     for (const a of this.list) { const k = Math.floor(a.x / C) * 65536 + Math.floor(a.z / C); if (this.cells.has(k)) this.cells.get(k).push(a); else this.cells.set(k, [a]); } this.clear();
   }
   // the names the signs may tell of (src/peaks.js, the lifts, the trails)
   tell(names) { this.names = names.map((n) => ({ ...n, name: plainName(n.name) })); for (const a of this.list) a.plates = a.seen = undefined; this.clear(); }
-  *near(x, z, r) { const C = WAYSIDE.CELL, m = r + 6; for (let i = Math.floor((x - m) / C); i <= Math.floor((x + m) / C); i++) for (let j = Math.floor((z - m) / C); j <= Math.floor((z + m) / C); j++) for (const a of this.cells.get(i * 65536 + j) || []) { if (a.spot === undefined) a.spot = standAt(a, this.o.free); if (a.spot && Math.hypot(a.spot.x - x, a.spot.z - z) < r) yield a; } }
+  *near(x, z, r) { const C = WAYSIDE.CELL, m = r + 6, snow = !!this.o.snow && this.o.snow(); for (let i = Math.floor((x - m) / C); i <= Math.floor((x + m) / C); i++) for (let j = Math.floor((z - m) / C); j <= Math.floor((z + m) / C); j++) for (const a of this.cells.get(i * 65536 + j) || []) { if (a.spot === undefined) a.spot = a.kind === 'gate' || a.kind === 'bar' ? this.o.across ? hang(a, this.o.across, this.o.free) : null : standAt(a, this.o.free); if (a.spot && !(snow && THINGS[a.kind].summer) && Math.hypot(a.spot.x - x, a.spot.z - z) < r) yield a; } }
   // nothing grows there (room 0); no tree so near (more)
-  on(x, z, room = 0) { if (!this.list.length) return false; for (const a of this.near(x, z, room ? 6 + room : 1.8)) if (Math.hypot(a.spot.x - x, a.spot.z - z) < (room && THINGS[a.kind].open || THINGS[a.kind].r * 0.8) + room) return true; return false; }
+  on(x, z, room = 0) { if (!this.list.length) return false; for (const a of this.near(x, z, room ? 6 + room : 2.8)) if (Math.hypot(a.spot.x - x, a.spot.z - z) < (room && THINGS[a.kind].open || THINGS[a.kind].r * 0.8) + room) return true; return false; }
   darks(x, z, r) { const out = []; if (this.mesh) for (const a of this.near(x, z, r)) if (THINGS[a.kind].dark) out.push({ x: a.spot.x, z: a.spot.z, up: 0.02, dark: THINGS[a.kind].dark }); return out; }
-  hit(x, y, z) { if (!this.list.length) return null; for (const a of this.near(x, z, 1.9)) { const T = THINGS[a.kind]; if (Math.hypot(a.spot.x - x, a.spot.z - z) > T.hit + 0.15) continue; const g = this.o.ground(a.spot.x, a.spot.z); if (g != null && y < g + T.h - 0.1 && y > g - 1.5) return a.kind === 'water' && !this.o.alps ? 'a tap' : T.name; } return null; }
+  hit(x, y, z) { if (!this.list.length) return null; for (const a of this.near(x, z, 9)) { const T = THINGS[a.kind]; let X = x - a.spot.x, Z = z - a.spot.z; if (T.long) { const s = Math.max(-T.long, Math.min(T.long, X * a.way[0] + Z * a.way[1])); X -= a.way[0] * s; Z -= a.way[1] * s; } if (a.spot.w ? !gateHit(a.kind, a.spot.w, X * a.way[1] - Z * a.way[0], X * a.way[0] + Z * a.way[1], a.rails) : Math.hypot(X, Z) > T.hit + 0.15) continue; const g = this.o.ground(a.spot.x, a.spot.z); if (g != null && y < g + T.h - 0.1 && y > g - 1.5) return a.kind === 'water' && !this.o.alps ? 'a tap' : T.name; } return null; }
   // everything about one that is drawn: where, which way it looks, what it says. null while the ground is not in
   plan(a) {
     const { x, z } = a.spot, y = this.o.ground(x, z); if (y == null) return null; const o = { ...a, x, z, y, alps: this.o.alps };
+    if (CAMP_THINGS[a.kind]) { const g = lies(x, z, THINGS[a.kind].r * 0.7, this.o.ground, THINGS[a.kind].long ? CAMP.STEEP.wheels : CAMP.STEEP.tent); if (g === null) return null; if (!g) return a.spot = false; Object.assign(o, { lie: g, litUp: lot(a.id, 9) < CAMP.LIT, summer: !(this.o.snow && this.o.snow()) }); }   // (too steep: nobody camps there)
     if (!a.way) { const w = a.kind === 'view' ? lookOut(x, z, this.o.ground) : this.o.toward(x, z); if (a.kind === 'view' && !w) return null; const t = lot(a.id, 5) * Math.PI * 2; a.way = w || [Math.cos(t), Math.sin(t)]; } [o.dx, o.dz] = a.way;
+    // (fence rails go off to both sides of a gate, as far as nothing is in their way)
+    if (a.kind === 'gate') { const w = a.spot.w, at = (s) => [x + o.dz * s, z - o.dx * s], up = (s) => { const g = this.o.ground(...at(s)); return g == null ? 0 : g - y; }; o.rails = [-1, 1].map((s) => { let n = 0; while (n < 2 && this.o.free(...at(s * (w + n * 1.9 + 1.1)), 0.7) && Math.abs(up(s * (w + (n + 1) * 1.9))) < 1.2) n++; return [s, n]; }); o.rise = up; a.rails = o.rails; }
+    if (a.spot.w) { const p = this.o.ground(x + o.dx * 2, z + o.dz * 2), q = this.o.ground(x - o.dx * 2, z - o.dz * 2); if (p != null && q != null) o.lie = [o.dx * (p - q) / 4, o.dz * (p - q) / 4]; }   // (up the road as the road goes)
     if (a.kind === 'stop') { const s = lot(a.id, 1) < 0.5 ? 1 : -1; [o.dx, o.dz] = [-a.way[1] * s, a.way[0] * s]; }   // (seen by who comes along the road)
     if (a.kind === 'post') o.plates = a.plates ||= plates(this.names, x, z, y, this.C.says, a.name); if (a.kind === 'view') o.seen = a.seen ||= panorama(this.names, x, z, y, o.dx, o.dz); return o;
   }
@@ -240,9 +278,9 @@ export class Wayside {
   tick(x, z) { if (this.work) { if (this.work.next().done) this.work = null; } else if (this.mesh) this.letter(x, z); }
   *make(x, z) {
     const S = new Shape(), R = WAYSIDE.R[this.q]; let all = true, t0 = performance.now(); const L = [];
-    for (const a of this.near(x, z, R)) { const o = this.plan(a); if (!o) all = false; else { draw(S, o, this.C); L.push(a); } if (performance.now() - t0 > 0.6) { yield; t0 = performance.now(); } }
+    for (const a of this.near(x, z, R)) { const o = this.plan(a); if (o === null) all = false; else if (o) { draw(S, o, this.C); L.push(a); } if (performance.now() - t0 > 0.6) { yield; t0 = performance.now(); } }
     yield; const old = this.mesh; this.mesh = null; this.up = L;
-    if (S.pos.length) { const m = this.mesh = new THREE.Mesh(S.geometry('#ffffff'), this.mat ||= wettenAs(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), 'roof')); m.name = 'wayside'; m.matrixAutoUpdate = false; m.castShadow = m.receiveShadow = true; this.root.add(m); }
+    if (S.pos.length) { const G = S.geometry('#ffffff'), glow = new Float32Array(S.col.length); for (const [i, j, v] of S.lit || []) for (let q = i; q < j; q++) glow[q] = v; G.setAttribute('glow', new THREE.BufferAttribute(glow, 1)); const m = this.mesh = new THREE.Mesh(G, this.mat ||= litMaterial()); m.name = 'wayside'; m.matrixAutoUpdate = false; m.castShadow = m.receiveShadow = true; this.root.add(m); }
     if (old) { this.root.remove(old); old.geometry.dispose(); } if (!all) this.wait = performance.now() + 1500;
   }
   // the lettering of the nearest few: one is painted at a time

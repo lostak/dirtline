@@ -26,19 +26,23 @@ function settle(c, x0, all) {
   let best = c.x, least = Infinity; for (let q = 0; q < 96 && least > 0; q++) { c.x = ((((x0 + (q % 2 ? 1 : -1) * Math.ceil(q / 2) / 96) % 1) + 1) % 1) * CLOUDP.W; let v = 0; for (const o of all) if (o !== c) v += stacked(o, c) + 0.6 * inLine(o, c); if (v < least - 1e-9) { least = v; best = c.x; } }
   c.x = best;
 }
-// where the heaps stand, the farthest (lowest) first: { x, y: middle of the base, w, h }, texels
+// Fair-weather clouds do not stand about evenly: they grow in groups, over warm ground, with open sky between the groups. How
+// many there are at a place (x, z: over the ground, in heights of the bases), 0..1. It comes round again after half a turn
+const grows = (az, r) => { let v = 0; for (let k = 1; k < 4; k++) v += Math.sin(az * 2 * k + r * (0.9 + 0.5 * k) * (k % 2 ? 1 : -1) + hash(k, 21) * 6.28) / k; return clamp(0.5 + v * 0.42); };
+// where the heaps stand, the farthest (lowest) first: { x, y: middle of the base, w, h, size, ragged }, texels; size: its width in heights of the bases
 export function cloudPlan() {
-  const { W, H, UP, N, LOW, HIGH } = CLOUDP, per = H / UP, out = [];
-  for (let i = 0; i < N; i++) {
-    const k = i / (N - 1), e = LOW + (HIGH - LOW) * k ** 2.1, far = Math.sin(e);
-    // all the bases are at one height, so a cloud lower in the sky is farther off and smaller
-    const w = Math.min(0.5, far * (0.7 + 1.5 * hash(i, 1) ** 2) + 0.03) * per, h = Math.min(w * (0.24 + 0.28 * hash(i, 2)), H - 4 - e * per);
-    // ... and none stands on another's head, or the two are a mushroom: moved along to the nearest place where that is not so, the best there is if there is none
-    const c = { x: 0, y: e * per, w, h }, x0 = (i * 0.618034 + (hash(i, 3) - 0.5) * 0.12) % 1; settle(c, x0, out); out.push(c);
+  const { W, H, N, LOW, HIGH } = CLOUDP, FAR = 1 / Math.tan(LOW), NEAR = 1 / Math.tan(HIGH), out = [];
+  for (let i = 0, t = 0; i < N && t < 4000; t++) {
+    // as thick on the ground everywhere (so there are more of them the farther one looks; the farthest, which only fill the haze, thinned out), all bases at one height
+    const r = NEAR + (FAR - NEAR) * ((t * 0.7548777 + 0.5) % 1) ** 0.95, u = (t * 0.5698403 + 0.5) % 1, e = Math.atan(1 / r); if (hash(t, 1) > grows(u * Math.PI, r) ** 2.2) continue;
+    // few great ones, many small; and scraps of torn cloud that come and go
+    const ragged = hash(t, 2) < 0.24, size = ragged ? 0.3 + 0.5 * hash(t, 3) : 0.45 + 2 * hash(t, 3) ** 2.3, w = Math.min(0.62, 2 * Math.atan(size / 2 / Math.hypot(r, 1))) * PER, tall = ragged ? 0.2 + 0.16 * hash(t, 4) : 0.17 + 0.25 * hash(t, 4) ** 1.3;
+    const c = { x: u * W, y: e * PER, w, h: Math.min(w * tall, H - 6 - e * PER), size, ragged, seed: t };
+    // high up, where each is seen for itself, none stands on another's head, or the two are a mushroom
+    if (e > CLOUDP.CLEAR) settle(c, u, out.filter((o) => o.y > CLOUDP.CLEAR * PER * 0.7)); out.push(c); i++;
   }
-  // (and once all are there, each a few times more)
-  for (let t = 0; t < 4; t++) for (const c of out) settle(c, c.x / W, out);
-  return out;
+  const high = out.filter((o) => o.y > CLOUDP.CLEAR * PER); for (let t = 0; t < 4; t++) for (const c of high) settle(c, c.x / W, high);
+  return out.sort((a, b) => a.y - b.y);
 }
 const h3 = (x, y, z, k) => hash((x * 73856093) ^ (y * 19349663) ^ (z * 83492791), k);
 const clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v), ss = (a, b, v) => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -52,33 +56,35 @@ function billow(x, y, z, k) {
 }
 
 // one cloud, in its own axes: x right, y up from its base, z toward us, its width 1. `cells` voxels across.
-export function buildCloud(q, tall, cells) {
-  const ragged = q % 6 === 2, S = 1 / cells, deep = 0.56, pad = 0.1;
+// size: how wide it is in heights of the bases. A billow is as big on a small cloud as on a great one, so the great one has more of them
+export function buildCloud(q, tall, cells, size = 1.2, ragged = false) {
+  const S = 1 / cells, deep = 0.56, pad = 0.1;
   const nx = Math.ceil((1 + 2 * pad) * cells), ny = Math.ceil((tall * 1.12 + pad * 0.6) * cells), nz = Math.ceil((deep + 2 * pad) * cells), ox = -0.5 - pad, oy = -pad * 0.5, oz = -deep / 2 - pad;
   // towers under a lumpy outline, each a stack of billows that gets narrower
-  const balls = [], n = Math.max(6, Math.round(3.4 / tall)), lump = hash(q, 4) * 6.28;
+  const many = clamp(Math.sqrt(size / 1.2), 0.62, 1.4), balls = [], n = Math.max(6, Math.round(3.4 / tall * many)), lump = hash(q, 4) * 6.28;
   for (let i = 0; i < n; i++) for (let j = 0; j < 3; j++) {
     const u = (i + hash(q * 64 + i * 3 + j, 5)) / n * 2 - 1, w = (j - 1) * 0.62 + (hash(q * 64 + i * 3 + j, 11) - 0.5) * 0.4, in2 = u * u + w * w; if (in2 > 1) continue;
-    const env = Math.min(1, (1 - in2) ** 0.4 * (0.68 + 0.32 * Math.sin(u * (3 + 4 * hash(q, 16)) + lump + w * 2)) * (1 + 0.6 * (hash(q, 17) - 0.5) * u) * (0.66 + 0.44 * hash(q * 64 + i * 3 + j, 12)) * (j === 1 ? 1.1 : 0.85)), top = Math.max(0.05, env * tall), R = Math.min(0.17, tall * 0.4) * (0.62 + 0.38 * env) * (0.85 + 0.3 * hash(q * 64 + i * 3 + j, 13));
+    const env = Math.min(1, (1 - in2) ** 0.4 * (0.68 + 0.32 * Math.sin(u * (3 + 4 * hash(q, 16)) + lump + w * 2)) * (1 + 0.6 * (hash(q, 17) - 0.5) * u) * (0.76 + 0.3 * hash(q * 64 + i * 3 + j, 12)) * (j === 1 ? 1.1 : 0.85)), top = Math.max(0.05, env * tall), R = Math.min(0.15, tall * 0.42) / many ** 0.6 * (0.5 + 0.5 * env) * (0.85 + 0.3 * hash(q * 64 + i * 3 + j, 13));
     for (let y = R * 0.35, r = R, s = 0; s < 12; s++) {
       if (y + r > top && s) r = Math.max(R * 0.6, top - y);
       balls.push([u * (0.5 - R) + (hash(q * 999 + i * 97 + j * 31 + s, 14) - 0.5) * R * 0.7, y, w * (deep / 2 - R * 0.6) + (hash(q * 999 + i * 97 + j * 31 + s, 15) - 0.5) * R * 0.7, r]);
-      y += r * 0.75; r = Math.max(R * 0.7, r * 0.93); if (y > top) break;
+      y += r * 0.75; r = Math.max(R * 0.55, r * 0.86); if (y > top) break;
     }
   }
-  const D = new Float32Array(nx * ny * nz), k = 0.035, amp = ragged ? 0.17 : 0.105, f0 = ragged ? 7 : 8.5;
+  const D = new Float32Array(nx * ny * nz), k = 0.035, amp = (ragged ? 0.15 : 0.115) / many, f0 = (ragged ? 6 : 8.5) * many;
   const near = balls.map((b) => [...b, (b[3] + amp + 0.09) ** 2]);
   for (let z = 0; z < nz; z++) for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) {
     const px = ox + x * S, py = oy + y * S, pz = oz + z * S; let d = 1;
     for (const b of near) { const dx = px - b[0], dy = py - b[1], dz = pz - b[2], l2 = dx * dx + dy * dy + dz * dz; if (l2 > b[4]) continue; const e = Math.sqrt(l2) - b[3], h = clamp(0.5 + 0.5 * (d - e) / k); d = d + (e - d) * h - k * h * (1 - h); }
-    if (d > amp * (ragged ? 0.9 : 0.55)) continue;
+    if (d > amp * (ragged ? 0.9 : 0.55)) continue; const own = d;
     // billows on billows; the flat base wavers a little
     if (d > -amp * 1.3) {
       let v = 0, a = 0.5, f = f0, t = 0; for (let o = 0; o < 5 && f * S < 0.6; o++) { v += a * billow(px * f + o * 7.3 + q, py * f + o * 3.1, pz * f + o * 5.7, 20 + o * 3); t += a; a *= 0.56; f *= 2.07; }
       d -= (v / t - 0.42) * 2 * amp;
     }
     const flat = ss(-0.012, 0.03, py + (billow(px * 9 + 3, q, pz * 9, 50) - 0.45) * 0.03); if (d >= 0 || flat <= 0) continue;
-    D[(z * ny + y) * nx + x] = ss(0, ragged ? 0.07 : 0.026, -d) * flat * (ragged ? 26 : 85) * (0.45 + 0.55 * ss(0, tall * 0.5, py));   // extinction a width
+    // (what the billows throw out past the heap itself is thin: wisps, not pebbles)
+    D[(z * ny + y) * nx + x] = ss(0, ragged ? 0.07 : 0.03, -d) * flat * (0.1 + 0.9 * ss(amp * 0.35, -amp * 0.5, own)) * (ragged ? 26 : 115 * clamp(size / 1.2, 0.8, 2)) * (0.45 + 0.55 * ss(0, tall * 0.5, py));   // extinction a width
   }
   return { D, nx, ny, nz, ox, oy, oz, S };
 }
@@ -103,7 +109,7 @@ export function light(V, axis, dir) {
 // the cloud seen from the ground: { x0, y0, bw, bh, px: [alpha, then for the light from each side: right, left, above, below, before, behind] } (premultiplied)
 export function seeCloud(c, q) {
   const e = c.y / PER, wide = c.w / PER, r = 1 / (2 * Math.tan(wide / 2)), base = r * Math.tan(e), cells = Math.min(230, Math.max(40, Math.round(c.w * 1.05)));   // (its width is 1, so it stands r widths away)
-  const V = buildCloud(q, c.h / c.w * 1.05, cells), L = [[0, -1], [0, 1], [1, -1], [1, 1], [2, -1], [2, 1]].map(([a, d]) => light(V, a, d)), { D, nx, ny, nz, ox, oy, oz, S } = V;
+  const V = buildCloud(c.seed ?? q, c.h / c.w * 1.05, cells, c.size, c.ragged), L = [[0, -1], [0, 1], [1, -1], [1, 1], [2, -1], [2, 1]].map(([a, d]) => light(V, a, d)), { D, nx, ny, nz, ox, oy, oz, S } = V;
   const x0 = Math.floor(c.x - c.w * 0.75), bw = Math.ceil(c.w * 1.5), y0 = Math.max(0, Math.floor(c.y - c.h * 0.6 - 4)), bh = Math.min(H, Math.ceil(c.y + c.h * 1.7 + 6)) - y0, px = new Float32Array(bw * bh * 7), acc = new Float64Array(6);
   for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
     const az = (x + x0 + 0.5 - c.x) / PER, el = (y + y0 + 0.5) / PER, dx = Math.sin(az) * Math.cos(el), dy = Math.sin(el), dz = -Math.cos(az) * Math.cos(el);

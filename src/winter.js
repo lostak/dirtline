@@ -7,7 +7,7 @@ export const SNOW = {
   WHITE: [0.82, 0.865, 0.94],            // linear albedo: sunlit snow shines, and its shade is still blue-grey
   PACKED: 0.8,                           // ridden snow, against that
   STEEP: [0.5, 0.72],                    // world normal.y from which it holds .. lies everywhere
-  TRAIL: { MID: 0.22, EDGE: 1.05, SOFT: 0.16, WET: 0.72 },   // share of the riding line and of the shoulders under it; how soft its patches end; the dirt between is damp
+  TRAIL: { MID: 0.22, EDGE: 1.05, SOFT: 0.16, WET: 0.72, BARE: [1.16, 0.98, 0.72], BROWN: 0.75 },   // share of the riding line and of the shoulders under it; how soft its patches end; the dirt between is damp, and brown: no dust and no grass gives it another colour then (its hue, of the same lightness, and how much of it)
   WOODS: 0.3,                            // less of it on the ground under thick crowns
   TREES: [0.035, 0.085],                 // a photo this dark, far away, is forest: it shows through
   FOREST: { FROM: [0.16, 0.42], FAR: [60, 260], OPEN: 0.72, GREY: 0.7, BEHIND: [0.36, 0.37, 0.39], HUE: [1.03, 1, 0.95] },   // the same by its colour (src/decode.js canopy): from what a dot of the photo is woods .. surely; m off; share of the snow that is not seen there: between the trunks it lies in their shade; how much of the leaves' green is gone, and what twigs and bark are instead; BEHIND: what shows through a bare crown far off, snow and other twigs
@@ -97,12 +97,13 @@ ${[...DRIFTS.WAVES].reverse().map(([L, S, a, from, to], i) => { const k = 2 * Ma
       diffuseColor.rgb *= mix(vec3(1.0), mix(${v3(DRIFTS.SHADE)}, vec3(${f(DRIFTS.LIT)}), smoothstep(${f(DRIFTS.TURN[0])}, ${f(DRIFTS.TURN[1])}, faces)), snowOn * min(1.0, directionalLights[0].color.r * 0.8));
     #endif
   }`;
+const BARE_DIRT = `mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11))) * ${v3(SNOW.TRAIL.BARE)}, ${f(SNOW.TRAIL.BROWN)} * wetP.w) * mix(1.0, ${f(SNOW.TRAIL.WET)}, wetP.w)`;
 // the trail: brown in the line, white to its sides. edge: 0 .. 1 across it, line: how much ridden, r: a rag of noise 0 .. 1
 export const SNOW_TRAIL = `
           if (wetP.w > 0.0) {
             float want = mix(${f(SNOW.TRAIL.MID)}, ${f(SNOW.TRAIL.EDGE)}, smoothstep(0.3, 0.95, edge)) * (1.0 - 0.6 * line), rag = blotch * 0.4 + (e2.g * 0.6 + e1.g * 0.4) * 0.6;
             float snowK = wetP.w * smoothstep(1.0 - want - ${f(SNOW.TRAIL.SOFT)}, 1.0 - want + ${f(SNOW.TRAIL.SOFT)}, (rag - 0.5) * 1.7 + 0.5);
-            diffuseColor.rgb = mix(diffuseColor.rgb * mix(1.0, ${f(SNOW.TRAIL.WET)}, wetP.w), ${SNOW_WHITE} * ${f(SNOW.PACKED)} * (0.85 + 0.3 * e1.g), snowK);
+            diffuseColor.rgb = mix(${BARE_DIRT}, ${SNOW_WHITE} * ${f(SNOW.PACKED)} * (0.85 + 0.3 * e1.g), snowK);
           }`;
 // a jump: its sides are white, what is ridden is patted snow with the dirt coming through (side: how far across, as wide as its dirt is there)
 // (banked: a berm. Its low rim lies on the trail's own white shoulder: as white, or a brown wedge stands in the snow)
@@ -111,7 +112,7 @@ export const SNOW_JUMP = `
             float rimS = banked && vRide.x < 0.0 ? min(1.0, -4.5 * vRide.x) : side, lineS = banked && vRide.x < 0.0 ? line * (1.0 - smoothstep(0.5, 0.9, rimS)) : line;
             float want = mix(${f(SNOW.TRAIL.MID)}, ${f(SNOW.TRAIL.EDGE)}, smoothstep(0.35, 0.95, rimS)) * (1.0 - 0.5 * lineS);
             float snowK = wetP.w * smoothstep(1.0 - want - ${f(SNOW.TRAIL.SOFT)}, 1.0 - want + ${f(SNOW.TRAIL.SOFT)}, (a * 0.5 + rag * 0.5 - 0.5) * 1.7 + 0.5);
-            diffuseColor.rgb = mix(diffuseColor.rgb * mix(1.0, ${f(SNOW.TRAIL.WET)}, wetP.w), ${SNOW_WHITE} * ${f(SNOW.PACKED)} * (0.85 + 0.3 * e1.g), snowK);
+            diffuseColor.rgb = mix(${BARE_DIRT}, ${SNOW_WHITE} * ${f(SNOW.PACKED)} * (0.85 + 0.3 * e1.g), snowK);
           }`;
 // Ice: a lake freezes over, with snow drifted across it and the wind's bare patches between; a creek keeps running, between
 // shelves of ice and snow that grow in from its banks. Rivers and the sea stay open.
