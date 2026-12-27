@@ -137,7 +137,8 @@ export class Together {
     if (k === 'again' && this.h.friendAgain) this.h.friendAgain(d);
     if (k === 'pose' && this.h.pose) this.h.pose(d.name);
     if (k === 'sky') { if (this.h.crewSky) this.h.crewSky(d); if (this.h.isOpen('crew')) this.renderPanel(); }
-    if (k === 'newcomer') this.tellBests(d);
+    if (k === 'newcomer') { this.tellBests(d); const f = this.h.myFire && this.h.myFire(); if (f) this.crew.tellFire(f, d); }
+    if (k === 'fire' && this.h.friendFire && this.h.friendFire(d)) { this.spots.put(d.id, d.name, { lat: d.lat, lon: d.lon, k: SPOT.FIRE }, performance.now()); this.crew.addFeed({ name: d.name, text: 'lit a campfire', kind: 'spot', id: d.id }); }
     if (k === 'best') { this.bestNews(d); if (this.h.isOpen('crew')) this.renderBests(); }
     if (k === 'ask') { const l = this.h.lineOf && this.h.lineOf(d.key); if (l) this.crew.sendLine(d.id, d.key, l.secs, l.ghost); }
     if (k === 'line') { if (d.ghost) this.friends.keep(d.id, d.key, d.secs, d.ghost); else this.noLine.add(`${d.id}|${d.key}|${((this.crew.best.who.get(d.id) || {}).t || new Map()).get(d.key)}`); }
@@ -410,13 +411,13 @@ export class Together {
       const r = this.local.find((q) => q.id === m.id); m.jersey = m.own ? this.h.settings.jersey : r ? r.jersey : m.jersey; m.color = this.h.colors.jersey[m.jersey] || '#1f6feb';
       let s = this.shafts.get(m.id);
       if (!s) { s = { mesh: makeShaft(m.color), tag: document.createElement('div') }; s.tag.className = 'rtag spot'; s.tag.innerHTML = '<b><span></span><small></small></b>'; $('tags').appendChild(s.tag); this.h.scene.add(s.mesh); this.shafts.set(m.id, s); }
-      const y = world.height(m.x, m.z), up = Number.isFinite(y) ? y : bike.p.y, wide = shaftWide(m.d), [name, far] = s.tag.firstChild.children, words = `◆ ${m.own ? 'Your mark' : m.name}`, away = this.h.fmtNear(m.d);
+      const y = world.height(m.x, m.z), up = Number.isFinite(y) ? y : bike.p.y, wide = shaftWide(m.d), [name, far] = s.tag.firstChild.children, words = m.k === SPOT.FIRE ? `🔥 ${m.name}` : `◆ ${m.own ? 'Your mark' : m.name}`, away = this.h.fmtNear(m.d);
       tintShaft(s.mesh, m.color, m.left); s.mesh.position.set(m.x, up, m.z); s.mesh.scale.set(wide, Math.max(1, wide * 0.7), wide);
       if (name.textContent !== words) name.textContent = words; if (far.textContent !== away && now - (s.t || 0) > 250) { s.t = now; far.textContent = away; }
       this.v.set(m.x, up + 1, m.z).applyMatrix4(cam.matrixWorldInverse); const way = bearing(this.v.x, this.v.z), depth = -this.v.z;
       this.v.set(m.x, up + 3.2, m.z).project(cam); const off = outOfView(this.v.x, depth, this.arrows.has(`spot:${m.id}`)), vis = !off && !this.watch && Math.abs(this.v.y) < 1.1;
       s.tag.style.display = vis ? '' : 'none'; if (vis) s.tag.style.transform = `translate(${(this.v.x * 0.5 + 0.5) * W}px, ${(-this.v.y * 0.5 + 0.5) * H}px) translate(-50%, -100%)`;
-      if (off && !m.own && !arrows.length) arrows.push({ id: `spot:${m.id}`, name: `${m.name}'s mark`, d: m.d, way, jersey: m.jersey });
+      if (off && !m.own && !arrows.length) arrows.push({ id: `spot:${m.id}`, name: m.k === SPOT.FIRE ? `${m.name}'s fire` : `${m.name}'s mark`, d: m.d, way, jersey: m.jersey });
     }
     return arrows;
   }
@@ -484,17 +485,18 @@ export class Together {
       this.h.teleport(r.x - fx * 9, r.z - fz * 9, r.s.yaw);
     };
     // phones: the same words and reactions from a button on the ride itself (a keyboard has 1 to 6)
-    $('chatPop').innerHTML = SAYINGS.map((t, i) => `<button data-i="${i}">${esc(t)}</button>`).join('') + `<button data-pose="1" class="wide">📸 Group photo</button><div><button data-spot="1" aria-label="Mark the jump ahead for the others">📍</button>${REACTIONS.map((e) => `<button data-e="${e}" aria-label="React ${e}">${e}</button>`).join('')}</div>`;
+    $('chatPop').innerHTML = SAYINGS.map((t, i) => `<button data-i="${i}">${esc(t)}</button>`).join('') + `<button data-pose="1" aria-label="Group photo">📸 Photo</button><button data-fire="1" aria-label="Light a campfire">🔥 Campfire</button><div><button data-spot="1" aria-label="Mark the jump ahead for the others">📍</button>${REACTIONS.map((e) => `<button data-e="${e}" aria-label="React ${e}">${e}</button>`).join('')}</div>`;
     $('chatBtn').onclick = () => this.beside && !(this.crew && this.crew.peers && this.crew.peers.size) ? this.signal('🙌') : this.openChat($('chatPop').classList.contains('hide'));
     $('chatPop').onclick = (e) => {
       const b = e.target.closest('button'); if (!b || !this.crew) return;
-      if (b.dataset.pose) this.groupPhoto(); else if (b.dataset.spot) this.pointOut(); else if (b.dataset.e) this.signal(b.dataset.e); else this.say(Number(b.dataset.i));
+      if (b.dataset.pose) this.groupPhoto(); else if (b.dataset.fire) this.h.lightFire(); else if (b.dataset.spot) this.pointOut(); else if (b.dataset.e) this.signal(b.dataset.e); else this.say(Number(b.dataset.i));
       this.openChat(false);
     };
     $('crewVoice').onclick = () => (this.voice.state === 'off' ? this.startVoice() : this.voice.stop());
     $('micBtn').onclick = () => this.voice.setMuted(!this.voice.muted);
     $('crewGroupGo').onclick = () => this.callGroup();
     $('crewPhoto').onclick = () => { if (this.groupPhoto() && this.h.isOpen('crew')) this.h.togglePanel('crew'); };
+    $('crewFire').onclick = () => { if (this.h.lightFire() && this.h.isOpen('crew')) this.h.togglePanel('crew'); };
     $('crewEnduro').onclick = () => { const r = this.h.currentRoute(); if (r && this.crew && this.h.enduro(r) && this.h.isOpen('crew')) this.h.togglePanel('crew'); };
     $('wbNext').onclick = () => this.nextWatch();
     $('wbRide').onclick = () => this.stopWatch();

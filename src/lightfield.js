@@ -10,6 +10,7 @@ import { PLAN, bayOf, landing } from './facade-plan.js';
 import { OPENINGS } from './reveal.js';
 import { shopLift, shopRuns } from './shops.js';
 import { LIT, windowNumber } from './house-trim.js';
+import { FIRE, fireLight } from './campfire.js';
 
 export const GLOW = {
   N: 512, CELL: TSH.CELL, LAYER: 2,   // texels a side (256 m); the third layer of the trees' two textures
@@ -138,28 +139,30 @@ export function installLightField(T = THREE) {
 const GRID = Math.ceil((GLOW.N * GLOW.CELL) / TSH.GCELL) + 1;
 export class EveningLight {
   constructor(renderer) { this.r = renderer; this.job = null; this.field = null; this.grid = null; this.on = true; this.builds = 0; this.ms = 0; this.up = 0; }
-  update(world, x, z, lit, now = performance.now()) {
+  // fires: the campfires that burn (src/campfire.js)
+  update(world, x, z, lit, now = performance.now(), fires = []) {
     const dt = this.lt === undefined ? 0 : Math.max(0, Math.min(0.5, (now - this.lt) / 1000));
     if (!this.on || !world || !world.buildings || lit < GLOW.ON) { if (this.field || this.job) this.off(); this.lt = now; return; }
     if (dt > 0 && this.lx !== undefined) { const k = Math.min(1, dt / 0.5), a = (x - this.lx) / dt, b = (z - this.lz) / dt; if (Math.hypot(a, b) < 60) { this.vx += (a - this.vx) * k; this.vz += (b - this.vz) * k; } else this.vx = this.vz = 0; } else this.vx = this.vz = 0;
     this.lx = x; this.lz = z; this.lt = now;
     if (!this.job) {
-      const w = GLOW.N * GLOW.CELL, F = this.field, news = `${world.buildings.built || 0},${world.street ? world.street.plans.size : 0},${Math.round(lit * 16)}`;
-      if (this.world !== world || !F || Math.max(Math.abs(x - F.cx), Math.abs(z - F.cz)) > w * GLOW.MOVE || (news !== this.news && now - this.doneAt > GLOW.WAIT)) { if (this.world !== world) { this.off(); this.world = world; } this.news = news; this.job = this.make(world, x + this.vx * GLOW.LEAD, z + this.vz * GLOW.LEAD, lit); }
+      const w = GLOW.N * GLOW.CELL, F = this.field, news = `${world.buildings.built || 0},${world.street ? world.street.plans.size : 0},${Math.round(lit * 16)}${fires.map((f) => (f.k > 0.3 ? `,${f.id}` : '')).join('')}`;
+      if (this.world !== world || !F || Math.max(Math.abs(x - F.cx), Math.abs(z - F.cz)) > w * GLOW.MOVE || (news !== this.news && now - this.doneAt > GLOW.WAIT)) { if (this.world !== world) { this.off(); this.world = world; } this.news = news; this.job = this.make(world, x + this.vx * GLOW.LEAD, z + this.vz * GLOW.LEAD, lit, fires.filter((f) => f.k > 0.3)); }
     }
     if (this.job) { const t0 = performance.now(); while (performance.now() - t0 < GLOW.BUDGET) if (this.job.next().done) { this.job = null; this.doneAt = now; this.builds++; break; } this.ms += performance.now() - t0; }
     const some = this.field && this.field.lights; this.up = some ? Math.min(1, this.up + dt / GLOW.FADE) : 0; GLOW_R[3] = some ? GLOW.POWER * lit * sstep(0, 1, this.up) : 0;
   }
-  *make(world, x, z, lit) {
+  *make(world, x, z, lit, burn = []) {
     const n = GLOW.N, cell = GLOW.CELL, w = n * cell, C = TSH.GCELL, x0 = Math.round((x - w / 2) / C) * C, z0 = Math.round((z - w / 2) / C) * C, R = GLOW.LAMP.REACH, done = { cx: x, cz: z };
     const near = [], lamps = []; let k = 0; const inside = (a, b, r) => a > x0 - r && a < x0 + w + r && b > z0 - r && b < z0 + w + r;
     for (const b of world.buildings.list) { if ((++k & 511) === 0) yield; if (!b.ring || !b.style || !inside(b.ring[0][0], b.ring[0][1], 60)) continue; const h = { b, ring: b.ring, x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity }; for (const [a, c] of b.ring) { h.x0 = Math.min(h.x0, a); h.x1 = Math.max(h.x1, a); h.z0 = Math.min(h.z0, c); h.z1 = Math.max(h.z1, c); } near.push(h); }
     if (world.street) for (const p of world.street.plans.values()) if (p) { if ((++k & 511) === 0) yield; for (const l of p.lamps) if (l.y != null && inside(l.x, l.z, R)) lamps.push(l); }
-    if (!near.length && !lamps.length) { this.field = Object.assign(new LightField(1, cell, x0, z0), done); this.grid = null; return; }
+    const fires = burn.filter((f) => inside(f.x, f.z, FIRE.LIGHT)); if (!near.length && !lamps.length && !fires.length) { this.field = Object.assign(new LightField(1, cell, x0, z0), done); this.grid = null; return; }
     const G = new GroundGrid(GRID, C, x0, z0); let sum = 0, m = 0; for (let j = 0; j < GRID; j++) { for (let i = 0; i < GRID; i++) { const v = world.ground(x0 + i * C, z0 + j * C); if (v != null) { G.h[j * GRID + i] = v; sum += v; m++; } } yield; }
     const base = m ? Math.round(sum / m) : 0; for (let q = 0; q < G.h.length; q++) if (!(G.h[q] === G.h[q])) G.h[q] = base; yield;
     const F = new LightField(n, cell, x0, z0); yield;
     for (const l of lamps) { F.lamp(l, near); yield; }
+    for (const q of fires) { F.add(q.x, q.z, FIRE.LIGHT, near, (px, pz) => { const r2 = (px - q.x) ** 2 + (pz - q.z) ** 2; return r2 < FIRE.LIGHT ** 2 ? fireLight(r2) : null; }); yield; }
     for (const { b } of near) {
       const at = `${b.base},${b.top}`; if (b.glowsAt !== at) { b.glows = windowsOf(b); b.glowsAt = at; yield; }
       for (const o of b.glows) { if (o.n >= LIT * lit || !inside(o.x, o.z, GLOW.WINDOW.REACH)) continue; if (F.window(o, near, G.at(Math.max(x0, Math.min(x0 + w, o.x + o.nx)), Math.max(z0, Math.min(z0 + w, o.z + o.nz))))) yield; }

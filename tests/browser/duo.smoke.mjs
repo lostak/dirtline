@@ -431,6 +431,11 @@ try {
   for (const P of [A, B]) { await P.page.bringToFront(); await P.page.waitForFunction(() => { const t = window.__dirtline.together; return t.goals && t.goals.all; }, null, { timeout: 40000 }); assert.ok((await goals(P)).every((s) => /Done$/.test(s))); }
   for (const P of [A, B]) await P.page.evaluate(() => { window.__stay = false; });
   }
+  // A lights a campfire: it burns at the same place for B, who is told and can ride there; and one who comes later hears of it
+  { const at = await A.page.evaluate(() => { const d = window.__dirtline, F = d.fires, p = { x: d.bike.p.x + 25, z: d.bike.p.z - 12 }, g = d.ride.frame.toGeo(p.x, p.z), t = performance.now() / 1000; F.light('me', p.x, p.z, t, { own: true }); return { sent: d.together.crew.fire({ lat: g.lat, lon: g.lon, s: 600 }), lat: g.lat, lon: g.lon }; }); assert.ok(at.sent);
+    const heard = () => B.page.evaluate((g) => { const d = window.__dirtline, l = d.ride.frame.toLocal(g.lat, g.lon); return d.fires.all.filter((f) => Math.hypot(f.x - l.x, f.z - l.z) < 0.3).map((f) => [f.id === [...d.together.crew.peers.keys()][0], Math.round(f.till - performance.now() / 1000)]); }, at);
+    await B.page.waitForFunction(() => window.__dirtline.fires.all.length === 1, null, { timeout: 10000 }); const [[hers, left]] = await heard(); assert.ok(hers && left > 570 && left <= 600, `${hers} ${left}`); assert.equal(await B.page.evaluate(() => window.__dirtline.fires.asked && window.__dirtline.fires.asked.name), 'Alpha');
+    await B.page.evaluate(() => window.__dirtline.fires.reset()); await new Promise((ok) => setTimeout(ok, 1600)); await A.page.evaluate(() => { const c = window.__dirtline.together.crew; c.greet([...c.peers.keys()][0]); }); await B.page.waitForFunction(() => window.__dirtline.fires.all.length === 1, null, { timeout: 10000 }); console.log('a campfire of A burns for B, and for one who comes later:', JSON.stringify(await heard())); }
   // the crew's fastest: A has ridden a trail in 60 s, B in 61.5 (the two tabs share one store, so each is told its times)
   const held = await A.page.evaluate(async () => {
     const d = window.__dirtline, { packGhost } = await import('/src/online.js'), h = d.together.h, r = d.ride.listed.find((x) => x.kind === 'mtb' && x.name && x.len > 300), key = [...h.trailNames()].find(([, n]) => n === r.name)[0], g = [];

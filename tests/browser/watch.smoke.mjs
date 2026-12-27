@@ -41,7 +41,7 @@ try {
       if (touch) {
         bad.push(...window.__probe('#chatBtn'), ...window.__probe('#micBtn'), ...others($('chatBtn')), ...others($('micBtn')));
         $('chatBtn').click(); for (const b of document.querySelectorAll('#chatPop button')) { if (b.dataset.pose && !(T.crew && T.crew.crew)) { if (!b.classList.contains('hide')) bad.push('a group photo with strangers'); continue; } bad.push(...window.__probe(b)); if (b.getBoundingClientRect().height < 40) bad.push('small'); }
-        if (document.querySelectorAll('#chatPop button').length !== 15) bad.push('words missing');
+        if (document.querySelectorAll('#chatPop button').length !== 16) bad.push('words missing');
         const sent = []; T.crew = { joined: true, say: (i) => (sent.push(i), 'Wait up'), react: (e) => sent.push(e) };
         document.querySelectorAll('#chatPop button')[1].click(); if (window.__shown($('chatPop'))) bad.push('still open');
         $('chatBtn').click(); document.querySelector('#chatPop [data-e]').click(); if (JSON.stringify(sent) !== '[1,"🔥"]') bad.push(JSON.stringify(sent)); T.crew = null;
