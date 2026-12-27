@@ -45,11 +45,13 @@ export class Spots {
     for (const [id, m] of this.map) {
       if (now >= m.till) { this.map.delete(id); continue; }
       const p = place(m), d = Math.hypot(p.x - x, p.z - z);
-      if (d < SPOT.THERE && !m.own) { this.map.delete(id); continue; }
+      if (d < SPOT.THERE && !m.own && !m.goal) { this.map.delete(id); continue; }
       out.push({ ...m, x: p.x, z: p.z, d, left: m.till - now });
     }
-    return out.sort((a, b) => a.d - b.d);
+    return out.sort((a, b) => !!b.goal - !!a.goal || a.d - b.d);
   }
+  // where a race to a spot ends (src/dash.js): it stands as long as the race does; null: no more
+  goal(g, now, ms) { if (!g) this.map.delete('goal'); else this.map.set('goal', { id: 'goal', goal: true, k: 0, ...g, till: now + ms }); }
   drop(id) { this.map.delete(id); }
   clear() { this.map.clear(); }
 }

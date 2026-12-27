@@ -277,6 +277,9 @@ try {
   console.log('away: parked and tagged on B, cleared on return');
 
   // A calls a group run: B's banner names A and the trail; joining takes B to it
+  // (A has rolled on by itself all the while, on a slow machine far from any trail's start: back to the nearest one)
+  await A.page.evaluate(() => { const d = window.__dirtline, h = d.together.h, b = d.bike; if (h.currentRoute()) return; const p = d.ride.listed.filter((r) => r.kind === 'mtb').map((r) => r.pts[0]).sort((p, q) => Math.hypot(p.x - b.p.x, p.z - b.p.z) - Math.hypot(q.x - b.p.x, q.z - b.p.z))[0]; h.teleport(p.x, p.z, b.yaw); });
+  await A.page.waitForFunction(() => !window.__dirtline.ride.hold, null, { timeout: 20000 });
   const called = await A.page.evaluate(() => { const d = window.__dirtline, r = d.together.h.currentRoute(); if (!r) return null; d.together.callGroup(); return r.name; });
   assert.ok(called, 'A is near a trail to call a group run on');
   await B.page.waitForFunction(() => !document.getElementById('groupBanner').classList.contains('hide'), null, { timeout: 10000 });
