@@ -528,7 +528,7 @@ function dressWorld(was = null) {
   if (again('plants') || was.smooth !== smooth) { for (const o of [grass, scrub, desert]) o.setQuality(P.plants); for (const o of [understory, strew, climbers, hedges]) o.setQuality(P.plants, smooth); for (const o of [grass, understory, scrub, desert, climbers, strew]) o.reset(); }
   if (again('shade')) { groundShade.setQuality(P.shade); groundShade.reset(); }
   if (again('life')) for (const o of [wildlife, crowd, walkers]) { o.setQuality(P.life); o.reset(); }
-  if (world && again('towns')) for (const o of [world.buildings.dress, world.buildings.boards, world.eaves, world.pave, world.banks, world.street, world.courts, world.wayside, world.rail]) if (o) o.setQuality(P.towns);
+  if (world && again('towns')) for (const o of [world.buildings.dress, world.buildings.boards, world.eaves, world.pave, world.banks, world.street, world.courts, world.wayside, world.rail, world.golf]) if (o) o.setQuality(P.towns);
 }
 // a change in the settings: all that can be is changed at once; the land, the trees and the shadows on them want the place built anew (applyGraphics)
 function changeGraphics() {
@@ -577,7 +577,7 @@ async function startRide(p) {
   { const t = decodeTrail(p.drawn); if (t) sketches.add(t); ride.drawn = hereOf(sketches.all, p.lat, p.lon); }   // (one that came with a link is yours to keep)
   world.update(0, 0);   // the start's ground is asked for now
   world.onWater = () => { grass.reset(); understory.reset(); scrub.reset(); desert.reset(); strew.reset(); };          // tufts planted before the lakes were known come out of them
-  world.loadWater(p.lat, p.lon);
+  { const s = spotOf(p); world.loadWater(p.lat, p.lon, undefined, s && s.id); }
   peakLabels.set([]);
   world.loadPeaks(p.lat, p.lon).then((pk) => { if (ride && ride.token === token) peakLabels.set(pk); });
   // shapes and textures the first picture needs, made while the map data is on its way: one a frame, so nothing that comes in waits long
