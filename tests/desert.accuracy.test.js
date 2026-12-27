@@ -4,7 +4,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import * as THREE from '../vendor/three.module.min.js';
-import { DESERT, southwest, driftOf, planted, yuccaGeometry, pearGeometry, claretGeometry, Desert } from '../src/desert.js';
+import { southwest } from '../src/geo.js';
+import { DESERT, driftOf, planted, yuccaGeometry, pearGeometry, claretGeometry, Desert } from '../src/desert.js';
 import { cragColor, CRAGS } from '../src/crags.js';
 
 const run = (it) => { let s; while (!(s = it.next()).done); return s.value; };

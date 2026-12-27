@@ -5,6 +5,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { sent } from './sent.js';
 import { juniperShare } from './climate.js';
+import { southwest } from './geo.js';
 import { overShade } from './castshade.js';
 import { leafLight } from './leaflight.js';
 import { dampen } from './rain.js';
@@ -13,7 +14,6 @@ import { Understory, PLANT, DUCK_GLSL } from './understory.js';
 
 export const DESERT = {
   R: { low: 32, medium: 46, high: 64 }, C: 16, S: 2.7,   // m: the ring they stand in, the squares they are planted by, one site per S x S
-  BOX: [27, 41.5, -119, -102.5], TOP: [2100, 2500],      // where on Earth: [south, north, west, east]; m: fewer from the first height, none over the second
   GAP: 0.95,                                             // m past a trail's edge that stays clear: nobody wants one in the shin
   // [name, share of sites (in its drifts), size from, to, how far from its middle it reaches at size 1 (m), how high]
   KINDS: [['yucca', 0.1, 0.7, 1.25, 0.42, 0.45], ['pear', 0.13, 0.75, 1.35, 0.5, 0.35], ['claret', 0.028, 0.7, 1.2, 0.26, 0.2]],
@@ -22,10 +22,6 @@ export const DESERT = {
 };
 const hash = (i, j, k) => { let h = (i * 374761393 + j * 668265263 + k * 2246822519) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
-// how much of a desert of this kind it is there: 0 .. 1
-export function southwest(lat, lon, y) {
-  const [s, n, w, e] = DESERT.BOX, [a, b] = DESERT.TOP; return lat > s && lat < n && lon > w && lon < e ? 1 - clamp01((y - a) / (b - a)) : 0;
-}
 // they stand in drifts, each kind in its own: 0 .. 1.6 of its share at (x, z)
 export const driftOf = (k, x, z) => 1.6 * clamp01(0.45 + 0.42 * Math.sin(x * 0.083 + k * 2.1 + 1.6 * Math.sin(z * 0.039 + k)) + 0.32 * Math.sin(z * 0.101 - k * 1.3 + 1.2 * Math.sin(x * 0.052)));
 

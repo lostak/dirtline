@@ -12,7 +12,7 @@ import { wetSurface, SNOWED } from '../src/bike.js';
 import { landOf } from '../src/wildlife.js';
 import { WET, WET_U, setSnow, setWeather, snowing, kickup, POWDER, MUD, DUST, wettenAs, dampen, Rain, Drips, RAIN } from '../src/rain.js';
 
-const spot = (id) => { const j = JSON.parse(readFileSync(new URL(`../data/spots/${id}.json`, import.meta.url))); return [j.lat, j.lon]; }, on = (m, d) => new Date(2026, m - 1, d);
+const spot = (id) => { const j = JSON.parse(readFileSync(new URL(`../data/trails/${id}.json`, import.meta.url))); return [j.lat, j.lon]; }, on = (m, d) => new Date(2026, m - 1, d);
 
 test('midwinter is January in the north and July in the south, and summer has none', () => {
   for (const [m, d] of [[12, 24], [1, 20], [2, 15]]) { assert.ok(deepWinter(45, on(m, d)) > 0.95, `${m}/${d}`); assert.equal(deepWinter(-45, on(m, d)), 0); }
@@ -138,7 +138,7 @@ test('shrubs are snowed in: white on top with twigs under it, near and far, and 
   assert.ok(SNOW.TWIG.every((v, i) => v < SNOW.WHITE[i] * 0.25), 'twigs stand out against the snow');
 });
 test('gums and the bush of New Zealand keep their leaves in winter, near and far, with less snow on them; maples and aspens stand bare', async () => {
-  const { leavesStay } = await import('../src/autumn.js'), { EVER_U } = await import('../src/winter.js'), { wearFoliage } = await import('../src/foliage.js'), { spireMaterial } = await import('../src/farforest.js'), { scrubMaterial } = await import('../src/scrub.js'), spots = (s) => JSON.parse(readFileSync(new URL(`../data/spots/${s}.json`, import.meta.url)));
+  const { leavesStay } = await import('../src/autumn.js'), { EVER_U } = await import('../src/winter.js'), { wearFoliage } = await import('../src/foliage.js'), { spireMaterial } = await import('../src/farforest.js'), { scrubMaterial } = await import('../src/scrub.js'), spots = (s) => JSON.parse(readFileSync(new URL(`../data/trails/${s}.json`, import.meta.url)));
   for (const s of ['thredbo', 'derby', 'rotorua']) { const p = spots(s); assert.equal(leavesStay(p.lat, p.lon), true, s); } for (const s of ['whistler', 'killington', 'queenstown', 'leogang', 'crestedbutte', 'bentonville']) { const p = spots(s); assert.equal(leavesStay(p.lat, p.lon), false, s); }
   assert.equal(EVER_U.value, 0); assert.ok(SNOW.EVER > 0.6 && SNOW.EVER < 1);
   const make = (f) => { const sh = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader }; f(sh); assert.equal(sh.uniforms.uEver, EVER_U); assert.equal(sh.vertexShader.match(/uniform float [^;]*uEver/g).length, 1); return sh.vertexShader; };

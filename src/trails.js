@@ -525,12 +525,12 @@ export const STATION = 2;
 const BLOCK = 8 /* 2 ** 3 */, NONE = [], cellKey = (cx, cz) => (cx & 32767) << 15 | (cz & 32767);   // (no two cells within 260 km share one)
 export class TreadIndex {
   constructor(trails, cell = 8) {
-    const big = cell * BLOCK; this.cell = cell; this.map = new Map(); this.blocks = new Map(); this.last = -1; this.near = null; this.segs = []; this.of = []; this.no = []; this.o = { h: 0, r: 0 };   // (segs: each made when first asked for, from its trail (of) and number (no) there)
-    for (const t of trails) {
-      if (!treadKinds(t) || !t.pts || t.pts.length < 2) continue;
+    const big = cell * BLOCK; this.cell = cell; this.map = new Map(); this.blocks = new Map(); this.last = -1; this.near = null; this.segs = []; this.of = []; this.no = []; this.o = { h: 0, r: 0 }; this.trails = trails;   // (segs: each made when first asked for, from its trail (of) and number (no) there)
+    for (let ti = 0; ti < trails.length; ti++) {
+      const t = trails[ti]; if (!treadKinds(t) || !t.pts || t.pts.length < 2) continue;
       const R = t.width / 2 + TREAD.SH;
       for (let i = 1; i < t.pts.length; i++) {
-        const a = t.pts[i - 1], b = t.pts[i], si = this.of.length; this.of.push(t); this.no.push(i);
+        const a = t.pts[i - 1], b = t.pts[i], si = this.of.length; this.of.push(ti); this.no.push(i);
         const x0 = Math.floor((Math.min(a.x, b.x) - R) / big), x1 = Math.floor((Math.max(a.x, b.x) + R) / big);
         const z0 = Math.floor((Math.min(a.z, b.z) - R) / big), z1 = Math.floor((Math.max(a.z, b.z) + R) / big);
         for (let cx = x0; cx <= x1; cx++) for (let cz = z0; cz <= z1; cz++) { const k = cellKey(cx, cz), arr = this.blocks.get(k); if (arr) arr.push(si); else this.blocks.set(k, [si]); }
@@ -538,7 +538,7 @@ export class TreadIndex {
     }
   }
   seg(si) {
-    const had = this.segs[si]; if (had) return had; const t = this.of[si], i = this.no[si], a = t.pts[i - 1], b = t.pts[i], half = t.width / 2;
+    const had = this.segs[si]; if (had) return had; const t = this.trails[this.of[si]], i = this.no[si], a = t.pts[i - 1], b = t.pts[i], half = t.width / 2;
     const dx = b.x - a.x, dz = b.z - a.z, L = Math.sqrt(dx * dx + dz * dz) || 1, n = Math.max(1, Math.ceil(L / STATION));
     return this.segs[si] = { ax: a.x, az: a.z, L, ux: dx / L, uz: dz / L, half, rut: TREAD.RUT[t.kind] ?? 0, R: half + TREAD.SH, n, st: null, ep: NaN };
   }

@@ -1,7 +1,8 @@
 // Pre-bakes the OpenStreetMap data (trails, routes, ski runs, lifts) around every featured spot into
-// data/spots/<id>.json, so featured parks load instantly even when the public Overpass servers are busy.
+// data/trails/<id>.json (the ways as short texts: packLine, src/geo.js), so featured parks load instantly even when the public Overpass servers are busy.
 // Run by .github/workflows/spots.yml. Node 20+, no dependencies.
 import { writeFileSync, mkdirSync, existsSync } from 'node:fs';
+import { packPark } from '../src/geo.js';
 import { FEATURED } from '../src/spots.js';
 import { areaQuery } from '../src/trails.js';
 import { loadAreaFromTiles } from '../src/osmtiles.js';
@@ -47,12 +48,12 @@ async function query(q) {
 }
 
 async function main() {
-  mkdirSync('data/spots', { recursive: true });
+  mkdirSync('data/trails', { recursive: true });
   const only = process.env.SPOTS ? process.env.SPOTS.split(',') : null;
   let ok = 0, fail = 0, overpassDown = 0;
   for (const f of FEATURED) {
     if (only && !only.includes(f.id)) continue;
-    const file = `data/spots/${f.id}.json`;
+    const file = `data/trails/${f.id}.json`;
     let prev = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null;
     if (prev && !(prev.elements && prev.elements.length)) prev = null;   // an empty bake is no bake
     // Overpass down for several spots in a row: stop waiting on it and bake the rest from tiles
@@ -64,7 +65,7 @@ async function main() {
     }
     if (j && j.elements && j.elements.length) {
       const s = slim(j); let drops; try { drops = await dropsOf({ lat: f.lat, lon: f.lon, ...s }); } catch (e) { console.log('  drops', e.message); }   // (without them the game measures for itself)
-      writeFileSync(file, JSON.stringify({ v: 1, id: f.id, lat: f.lat, lon: f.lon, radius: 5000, source, built: new Date().toISOString().slice(0, 10), attribution: '© OpenStreetMap contributors, ODbL' + (source === 'openfreemap' ? '; tiles by OpenFreeMap / OpenMapTiles' : ''), ...(drops ? { drops } : null), ...s }));
+      writeFileSync(file, JSON.stringify({ v: 2, id: f.id, lat: f.lat, lon: f.lon, radius: 5000, source, built: new Date().toISOString().slice(0, 10), attribution: '© OpenStreetMap contributors, ODbL' + (source === 'openfreemap' ? '; tiles by OpenFreeMap / OpenMapTiles' : ''), ...(drops ? { drops } : null), ...packPark(s) }));
       console.log(f.id, s.elements.length, 'elements from', source); ok++;
     } else { console.log(f.id, 'FAILED', prev ? '(kept old file)' : ''); fail++; }
     await new Promise((s) => setTimeout(s, 4000));

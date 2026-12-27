@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { FEATURED } from '../src/spots.js';
 import { gunzipSync } from 'node:zlib';
 import { parseArea } from '../src/trails.js';
-import { makeFrame, tileAt } from '../src/geo.js';
+import { makeFrame, tileAt, unpackPark } from '../src/geo.js';
 import { mergeRoutes, listRoutes, startRoute, START_NEAR } from '../src/runs.js';
 import { World } from '../src/world.js';
 
@@ -34,7 +34,7 @@ test('the same trail for everybody, whichever tiles past those nine are there al
 test('at every featured park: by the drops that came with it, a start on that ground, the best there or nearly, whatever has loaded', () => {
   let n = 0, best = 0;
   for (const f of FEATURED) {
-    const s = JSON.parse(readFileSync(new URL(`../data/spots/${f.id}.json`, import.meta.url), 'utf8')), F = makeFrame(s.lat, s.lon), o = tileAt(F, 14, 0, 0), on = (x, z) => World.prototype.onStart.call({ frame: F }, x, z), picks = [];
+    const s = unpackPark(JSON.parse(readFileSync(new URL(`../data/trails/${f.id}.json`, import.meta.url), 'utf8'))), F = makeFrame(s.lat, s.lon), o = tileAt(F, 14, 0, 0), on = (x, z) => World.prototype.onStart.call({ frame: F }, x, z), picks = [];
     for (const ring of [0, 1, 2, 9]) {
       const has = (x, z) => { const t = tileAt(F, 14, x, z); return Math.max(Math.abs(t.tx - o.tx), Math.abs(t.ty - o.ty)) <= ring; }, L = listRoutes(mergeRoutes(parseArea(s.elements, F).trails), (x, z) => (has(x, z) ? hill(x, z) : 0), has, s.drops);
       // (the made-up ground here may run the other way than the real one: each trail goes the way of its real drop all the same)

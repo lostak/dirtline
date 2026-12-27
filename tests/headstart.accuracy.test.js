@@ -30,8 +30,8 @@ test('the ride is read out of the link, and nothing out of a link without one', 
 test('what was asked for ahead is used once and not downloaded twice; a failure is asked for again', async () => {
   const asked = []; let ok = true; const get = async (u) => { asked.push(u); return { ok, status: ok ? 200 : 500, json: async () => ({ elements: [u] }) }; }, tiles = [], loader = { ahead: (u) => tiles.push(...u) };
   const p = { id: 'whistler', lat: 50.1005, lon: -122.9555 }; ahead(loader, p, get); ahead(loader, p, get);
-  assert.equal(tiles.length, 18); assert.deepEqual(asked, ['data/spots/whistler.json']);
-  assert.deepEqual(await spotData('whistler', get), { elements: ['data/spots/whistler.json'] }); assert.equal(asked.length, 1);
+  assert.equal(tiles.length, 18); assert.deepEqual(asked, ['data/trails/whistler.json']);
+  assert.deepEqual(await spotData('whistler', get), { elements: ['data/trails/whistler.json'] }); assert.equal(asked.length, 1);
   await spotData('whistler', get); assert.equal(asked.length, 2, 'riding there again asks again');
   ok = false; ahead(loader, p, get); await new Promise((r) => setTimeout(r, 5)); ok = true; assert.ok((await spotData('whistler', get)).elements, 'the failed one does not stick');
 });

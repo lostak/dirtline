@@ -84,6 +84,7 @@ export function thinProfile(n, a, h, { tol = 0.015, maxStep = 1.2 } = {}) {
 export const DRESS = {
   chunks: 2,
   near: 350,
+  first: 200,   // m each way round the start that are dressed behind the loading screen, as one piece; the chunks follow (src/world.js lodDress)
   ribbonNear: { maxStep: 4.5, maxTurn: 0.06, maxRise: 0.05 },
   ribbonFar: { maxStep: 14, maxTurn: 0.2, maxRise: 0.15 },
 };

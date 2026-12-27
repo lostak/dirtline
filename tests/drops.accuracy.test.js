@@ -5,17 +5,17 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { parseArea } from '../src/trails.js';
 import { areaSteps } from '../src/world.js';
-import { makeFrame, tileAt } from '../src/geo.js';
+import { makeFrame, tileAt, unpackPark } from '../src/geo.js';
 import { mergeRoutes, listRoutes, listable, routeStats } from '../src/runs.js';
 import { dailyRoute, dailySpot } from '../src/daily.js';
 import { FEATURED } from '../src/spots.js';
 import { dropsOf } from '../scripts/spot-drops.mjs';
 
-const read = (id) => JSON.parse(readFileSync(new URL(`../data/spots/${id}.json`, import.meta.url), 'utf8'));
+const read = (id) => unpackPark(JSON.parse(readFileSync(new URL(`../data/trails/${id}.json`, import.meta.url), 'utf8')));
 const routesOf = (j, frame = makeFrame(j.lat, j.lon)) => mergeRoutes(parseArea(j.elements, frame).trails);
 
 test('every trail the game lists at every featured spot has its drop', () => {
-  for (const f of readdirSync(new URL('../data/spots/', import.meta.url))) {
+  for (const f of readdirSync(new URL('../data/trails/', import.meta.url))) {
     const j = read(f.slice(0, -5)), ids = routesOf(j).filter(listable).map((r) => r.id); assert.ok(j.drops, f);
     assert.deepEqual(ids.filter((id) => !Number.isFinite(j.drops[id])), [], f); assert.equal(Object.keys(j.drops).length, new Set(ids).size, f);
     for (const id of ids) assert.ok(Math.abs(j.drops[id]) < 2300, `${f} ${id}: ${j.drops[id]} m`);

@@ -6,7 +6,7 @@ import { FLORA, LATE, ROCKIES, floraAt, floraName } from '../src/flora.js';
 
 globalThis.document ||= { createElement: () => ({ getContext: () => null }) };
 const { FLOWERS, Grass, patchOf, RINGS, BEYOND } = await import('../src/grass.js'), THREE = await import('../vendor/three.module.min.js');
-const spots = readdirSync(new URL('../data/spots/', import.meta.url)).filter((f) => f.endsWith('.json')).map((f) => { const j = JSON.parse(readFileSync(new URL('../data/spots/' + f, import.meta.url), 'utf8')); return [f.slice(0, -5), j.lat, j.lon]; });
+const spots = readdirSync(new URL('../data/trails/', import.meta.url)).filter((f) => f.endsWith('.json')).map((f) => { const j = JSON.parse(readFileSync(new URL('../data/trails/' + f, import.meta.url), 'utf8')); return [f.slice(0, -5), j.lat, j.lon]; });
 const world = (o = {}) => ({ tintAt: () => [96, 120, 60], coverAt: () => [96, 120, 60], canopyAt: () => 0, ground: () => 100, normal: () => ({ x: 0, y: 1, z: 0 }), terrain: { has: () => true }, index: { nearest: () => null }, ...o });
 const sown = (w, far = 0, n = 6) => { const g = new Grass({ add() {}, remove() {} }, far); g.q = { ...(far ? BEYOND : RINGS).medium }; const out = []; for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) out.push(g.buildChunk(w, i, j)); return out; };
 

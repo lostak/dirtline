@@ -8,6 +8,8 @@
 <meta name="theme-color" content="#0c1411">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230c1411'/%3E%3Cpath d='M8 46 L24 22 L33 34 L40 26 L56 46 Z' fill='%23ff7a2f'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://s3.amazonaws.com" crossorigin>
+<!-- a link to a featured park: what works its trails out starts first of all. Later the page is too busy to help it up (src/headstart.js) -->
+<script>try { if (/[?&]at=.*[?&]s=/.test(location.search)) window.areaWorker = new Worker('src/area.worker.js', { type: 'module' }); } catch (e) { /* the page does it itself */ }</script>
 <!-- (no script runs before the styles above it are in, so they are asked for first) -->
 <link rel="stylesheet" href="vendor/maplibre-gl.css">
 <link rel="stylesheet" href="vendor/fonts/fonts.css">
@@ -252,6 +254,7 @@
 <link rel="modulepreload" href="src/garage.js">
 <link rel="modulepreload" href="src/riderpage.js">
 <link rel="modulepreload" href="src/account.js">
+<link rel="modulepreload" href="src/area.js">
 <link rel="modulepreload" href="src/dailyview.js">
 <link rel="modulepreload" href="src/swclient.js">
 <link rel="modulepreload" href="src/replay.js">

@@ -21,7 +21,7 @@ import { serve, chromium, setup, VIEWS, terrariumTile, imageryTile, WHISTLER } f
 const BUDGET = Number(process.env.LOAD_BUDGET_MS) || (process.env.CI ? 9000 : 5000);
 const NET = { mbps: 12, rtt: 70 }, CPU = 4, TERRAIN_KB = 100, IMAGERY_KB = 22;
 
-const TRAILS = { at: 'data/spots/whistler.json' }; TRAILS.wire = zlib.gzipSync(readFileSync(new URL(`../../${TRAILS.at}`, import.meta.url))).length;
+const TRAILS = { at: 'data/trails/whistler.json' }; TRAILS.wire = zlib.gzipSync(readFileSync(new URL(`../../${TRAILS.at}`, import.meta.url))).length;
 const { srv, origin } = await serve();
 const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
 const errors = [];
@@ -37,8 +37,8 @@ async function visit(ctx, log) {
   const m = await page.evaluate(() => {
     const d = window.__dirtline, marks = {};
     for (const e of performance.getEntriesByType('mark')) if (e.name.startsWith('dl:')) marks[e.name.slice(3)] = Math.round(e.startTime);
-    const sent = performance.getEntriesByType('resource').filter((e) => /terrarium\/14|data\/spots/.test(e.name)).map((e) => e.startTime).sort((a, b) => a - b);
-    return { marks, sent, dressed: d.world.dressedNear(d.bike.p.x, d.bike.p.z, 150), maplibre: !!window.maplibregl };
+    const sent = performance.getEntriesByType('resource').filter((e) => /terrarium\/14|data\/trails/.test(e.name)).map((e) => e.startTime).sort((a, b) => a - b);
+    return { marks, sent, dressed: d.world.dressedNear(d.bike.p.x, d.bike.p.z, 150), planned: d.world.index.map.constructor.name === 'Cells', maplibre: !!window.maplibregl };
   });
   return { page, cdp, ...m };
 }
@@ -93,6 +93,7 @@ try {
   assert.ok(terr.length >= 9 && img.length > 0, `${terr.length} terrain, ${img.length} imagery`);
   assert.ok(terr[8].t <= img[0].t, `the start's 9 height tiles asked for (by ${terr[8].t} ms) before the first imagery (${img[0].t} ms)`);
   assert.ok(first.dressed, 'the trail at the start is dressed when riding starts');
+  assert.ok(first.planned, 'the park was worked out by the worker (src/area.worker.js), not by the page');
   // the dressing keeps filling in while riding: every chunk near the rider gets its full version
   // (waits on progress, not the clock: hosted CI draws ~1 frame a second and far versions trickle in one a frame, so
   // a fixed 60 s ran out there; it fails only when no new version gets built for 30 s. Tiles still streaming in add

@@ -118,7 +118,7 @@ test('a trail\'s samples are made when they are first asked for, and only then: 
 });
 test('planning two real parks gives the same berms, jumps, rocks, roots, samples and tread as before', () => {
   // fingerprints of the plan made by the code before the speed-up (Dec 19), numbers rounded to 1e-6. The parks are frozen
-  // copies from that day: data/spots is re-baked weekly, and new map data is not a planning change
+  // copies from that day: data/trails is re-baked weekly, and new map data is not a planning change
   // (Dec 22: new fingerprints for bent, branching roots, then for thinner ones that go only partway; berms, jumps, samples and tread were checked to be the same as before.
   // Dec 24: roots bend less and wander more; the same check. A side root that lands on a jump is left out with its random draws, so a few items after it move.
   // Dec 25: the trails run in curves (src/bends.js, tests/bends.accuracy.test.js); the planning itself is as it was, on those lines;

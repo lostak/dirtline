@@ -1,11 +1,11 @@
-// How far every trail of a featured spot drops, measured once and shipped with its map data (data/spots/<id>.json: drops). A phone
+// How far every trail of a featured spot drops, measured once and shipped with its map data (data/trails/<id>.json: drops). A phone
 // measures a trail when the ground under both its ends is in; until then it guessed, and the daily trail, which is picked by drop,
 // was not the same on a fast line and a slow one. Same tiles and same reading as the game's (src/heights.js), so the same number.
 //   node scripts/spot-drops.mjs [id ...]    bake-spots.mjs does it for every spot it bakes. Node 20+, no dependencies.
 import { readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { parseArea } from '../src/trails.js';
 import { mergeRoutes, listable } from '../src/runs.js';
-import { makeFrame, tileAt } from '../src/geo.js';
+import { makeFrame, tileAt, packPark, unpackPark } from '../src/geo.js';
 import { Terrain } from '../src/terrain.js';
 import { loadHeights } from '../src/heights.js';
 import { decodePng } from '../src/png.js';
@@ -29,10 +29,10 @@ export async function dropsOf(spot, read = getTile) {
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const dir = new URL('../data/spots/', import.meta.url), only = process.argv.slice(2);
+  const dir = new URL('../data/trails/', import.meta.url), only = process.argv.slice(2);
   for (const f of readdirSync(dir).sort()) {
     if (only.length && !only.includes(f.slice(0, -5))) continue;
-    const at = new URL(f, dir), { drops, elements, ...j } = JSON.parse(readFileSync(at, 'utf8')); kept.clear();
-    const now = await dropsOf({ ...j, elements }); writeFileSync(at, JSON.stringify({ ...j, drops: now, elements })); console.log(j.id, Object.keys(now).length, 'trails measured');
+    const at = new URL(f, dir), { drops, elements, ...j } = unpackPark(JSON.parse(readFileSync(at, 'utf8'))); kept.clear();
+    const now = await dropsOf({ ...j, elements }); writeFileSync(at, JSON.stringify(packPark({ ...j, drops: now, elements }))); console.log(j.id, Object.keys(now).length, 'trails measured');
   }
 }

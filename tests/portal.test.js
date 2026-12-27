@@ -141,10 +141,10 @@ test('the game follows the portal\'s rules (wiring)', async () => {
 
 test('portal build: baked photos ship as data/imagery; the first download counts the heaviest spot\'s photos', async () => {
   const { initialFiles, buildPortal, absolutePaths, portalHtml } = await import('../scripts/portal-build.mjs');
-  const files = ['index.html', 'src/main.js', 'vendor/three.module.min.js', 'vendor/maplibre-gl.js', 'data/spots/a.json', 'data/spots/b.json',
+  const files = ['index.html', 'src/main.js', 'vendor/three.module.min.js', 'vendor/maplibre-gl.js', 'data/trails/a.json', 'data/trails/b.json',
     'data/imagery/index.json', 'data/imagery/a-far.jpg', 'data/imagery/a-mid.jpg', 'data/imagery/b-far.jpg', 'data/imagery/b-mid.jpg', 'data/imagery/b-near.jpg'];
-  const sizes = { 'data/spots/a.json': 9, 'data/spots/b.json': 5, 'data/imagery/a-far.jpg': 900, 'data/imagery/a-mid.jpg': 300, 'data/imagery/b-far.jpg': 500, 'data/imagery/b-mid.jpg': 500, 'data/imagery/b-near.jpg': 500 };
-  assert.deepEqual(initialFiles(files, sizes), ['index.html', 'src/main.js', 'vendor/three.module.min.js', 'data/spots/a.json', 'data/imagery/index.json', 'data/imagery/b-far.jpg', 'data/imagery/b-mid.jpg', 'data/imagery/b-near.jpg']);
+  const sizes = { 'data/trails/a.json': 9, 'data/trails/b.json': 5, 'data/imagery/a-far.jpg': 900, 'data/imagery/a-mid.jpg': 300, 'data/imagery/b-far.jpg': 500, 'data/imagery/b-mid.jpg': 500, 'data/imagery/b-near.jpg': 500 };
+  assert.deepEqual(initialFiles(files, sizes), ['index.html', 'src/main.js', 'vendor/three.module.min.js', 'data/trails/a.json', 'data/imagery/index.json', 'data/imagery/b-far.jpg', 'data/imagery/b-mid.jpg', 'data/imagery/b-near.jpg']);
   assert.deepEqual(absolutePaths('<script src="/x.js"></script><img src="data/a.png"><a href="https://x">'), ['/x.js']);
   assert.match(portalHtml('<head><title>x</title>', 'crazygames'), /<head>\n<meta name="dirtline-portal" content="crazygames">/);
   const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs');

@@ -17,7 +17,7 @@ test('the climate map knows deserts, steppes and wet places, to a few kilometres
   for (const [n, p] of Object.entries(dry)) assert.ok(map.at(...p) > 0.9, `${n} is dry: ${map.at(...p)}`);
   for (const [n, p] of Object.entries(wet)) assert.ok(map.at(...p) < 0.1, `${n} is not: ${map.at(...p)}`);
   // the featured parks: these three grow junipers, the rest keep their forests
-  const junipers = readdirSync(at('spots')).map((f) => JSON.parse(readFileSync(at(`spots/${f}`)))).filter((s) => juniperShare(map.at(s.lat, s.lon)) > 0.5).map((s) => s.id);
+  const junipers = readdirSync(at('trails')).map((f) => JSON.parse(readFileSync(at(`trails/${f}`)))).filter((s) => juniperShare(map.at(s.lat, s.lon)) > 0.5).map((s) => s.id);
   assert.deepEqual(junipers.sort(), ['fruita', 'moab', 'sedona']);
 });
 

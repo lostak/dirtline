@@ -1,5 +1,5 @@
 // Browser smoke test: boots the real game (index.html + src/main.js) in headless Chromium, fully offline,
-// and rides the Whistler featured spot from its baked trail data (data/spots/whistler.json). Terrain tiles
+// and rides the Whistler featured spot from its baked trail data (data/trails/whistler.json). Terrain tiles
 // are answered with a synthetic Terrarium mountainside; every other outside request (imagery, Overpass,
 // Supabase, fonts) is refused. Asserts the ride starts, trails are listed, the bike rolls downhill and
 // pedals forward, and that there are no page errors.

@@ -4,7 +4,7 @@
 // as the few files it needs are in), reads the ride out of the link and
 // asks for its ground and its trails, so they come in while the phone is busy.
 import { Loader, TERRAIN_URL, tileUrl, fetchTimeout } from './loader.js';
-import { latToPx, lonToPx } from './geo.js';
+import { latToPx, lonToPx, unpackPark } from './geo.js';
 import { FEATURED, findFeatured } from './spots.js';
 import { funAt } from './funmaps.js';
 import { loadClimate } from './climate.js';
@@ -24,9 +24,25 @@ export function rideOf(search) {
   if (at.length !== 2 || !at[0] || !at[1] || !(Math.abs(lat) < 85) || !(Math.abs(lon) <= 180)) return null;
   const f = findFeatured(q.get('s') || ''); return { id: f ? f.id : undefined, lat, lon };
 }
-// the trails baked for a spot; what was asked for ahead is handed over once
+// The trails baked for a spot; what was asked for ahead is handed over once. A worker reads them and works out all that needs no ground
+// (src/area.worker.js: most of a second on a slow phone): { ...the file, elements, plan }, for src/area.js openSteps; else the bare file
 let early = null;
-const ask = (id, get) => get(`data/spots/${id}.json`, {}, 10000).then((r) => { if (!r.ok) throw new Error(`${r.status}`); return r.json(); });
+async function planned(id, lat, lon) {
+  const w = window.areaWorker || new Worker(new URL('./area.worker.js', import.meta.url), { type: 'module' }); window.areaWorker = null; let late;
+  try {
+    const got = new Promise((done, fail) => { w.onerror = () => fail(new Error('no worker')); w.onmessage = (e) => (e.data.ok ? done(e.data.say) : fail(new Error(e.data.error))); }); got.catch(() => {});
+    const r = await fetchTimeout(`data/trails/${id}.json`, {}, 10000); if (!r.ok) throw new Error(`${r.status}`); const text = await r.text(); w.postMessage({ text, lat, lon });
+    return parkOf(text, await Promise.race([got, new Promise((ok) => { late = setTimeout(ok, 6000); })]).catch(() => null));   // (no plan: the page works it out itself)
+  } finally { clearTimeout(late); w.terminate(); }
+}
+// a park from its file and what the worker made of it. With a plan its elements are read only when they are asked for: somebody drew a
+// trail of their own there (src/main.js ways)
+export function parkOf(text, plan) {
+  let raw = null; const read = () => (raw ||= unpackPark(JSON.parse(text))); if (!plan) return read();
+  return { ...plan.about, plan, get elements() { return read().elements; } };
+}
+// the bare file: where no worker can be had
+const ask = (id, get) => get(`data/trails/${id}.json`, {}, 10000).then((r) => { if (!r.ok) throw new Error(`${r.status}`); return r.json(); }).then(unpackPark);
 export function spotData(id, get = fetchTimeout) {
   if (early && early.id === id) { const p = early.p; early = null; return p; }
   return ask(id, get);
@@ -35,7 +51,7 @@ export function ahead(loader, p, get = fetchTimeout) {
   if (funAt(p.lat, p.lon)) { loader.ahead([]); return; }   // a made-up map: nothing about it is downloaded
   // the trails first: what is worked out from them (src/world.js areaSteps, 0.6 s on a slow phone) is done while the ground comes in,
   // and nothing can be done with the ground until all of it is here
-  const spot = spotOf(p); if (spot && !(early && early.id === spot.id)) { early = { id: spot.id, p: ask(spot.id, get) }; early.p.catch(() => { early = null; }); }
+  const spot = spotOf(p); if (spot && !(early && early.id === spot.id)) { early = { id: spot.id, p: get === fetchTimeout && typeof Worker !== 'undefined' ? planned(spot.id, p.lat, p.lon).catch(() => ask(spot.id, get)) : ask(spot.id, get) }; early.p.catch(() => { early = null; }); }
   loader.ahead(startTiles(p.lat, p.lon));
 }
 
