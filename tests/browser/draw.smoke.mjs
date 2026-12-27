@@ -36,7 +36,7 @@ async function run(view) {
   const m1 = await map(); assert.equal(m1.n, 0, `${view}: nothing drawn`); assert.ok(Math.abs((m1.cz - m0.cz) * m1.scale - 40) < 12 && Math.abs(m1.cx - m0.cx) * m1.scale < 6, `the map went with the fingers: ${JSON.stringify([m0, m1])}`);
 
   // a line too short is no trail; Undo takes it back
-  await stroke([[side, top + 30], [side + 8, top + 40], [side + 12, top + 50]]); await p.waitForFunction(() => window.__dirtline.maker.strokes.length === 1); assert.equal(await p.locator('#mkBuild').isDisabled(), true); assert.match(await p.locator('#mkSay').innerText(), /150 m/); await press('#mkUndo'); assert.equal((await map()).n, 0);
+  await stroke([[side, top + 30], [side + 8, top + 40], [side + 12, top + 50]]); await p.waitForFunction(() => window.__dirtline.maker.strokes.length === 1); assert.equal(await p.locator('#mkBuild').isDisabled(), true); assert.match(await p.locator('#mkSay').innerText(), /150 m/); await press('#mkUndo'); await p.waitForFunction(() => { const m = window.__dirtline.maker; return !m.strokes.length && !m.line.length; }, null, { timeout: 15000 });   // (the click of a tap comes a moment after it)
 
   // ---- down the hill with six bends, in two goes ----
   const H = box.height * low - top, at = (t) => [side + Math.sin(t * Math.PI * 6) * Math.min(90, side - 40), top + H * t], line = Array.from({ length: 121 }, (_, i) => at(i / 120)); await stroke(line.slice(0, 70)); await shot('half'); await stroke(line.slice(70));

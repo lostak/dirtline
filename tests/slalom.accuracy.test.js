@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { COURSES, GAME_RIDER, GateRun, SLALOM as S, Slalom, cleanSlalom, courseOf, findCourse, fits, gatesOf, laneAt, laneOf, lineOn, rivalPace, rivalSkill, slalomNews, slalomRows, slalomWords, slotOf, spotOn, whereOn, yawOf } from '../src/slalom.js';
-import { buildCourse } from '../src/slalomrun.js';
+import { buildCourse, SlalomRun } from '../src/slalomrun.js';
 import { Local } from '../src/locals.js';
 import { Progress } from '../src/progress.js';
 
@@ -59,4 +59,12 @@ test('what stands there: a pole at every gate, its point to the side one goes ro
   const c = course(0.9, 104, 10, 20), g = (x, z) => 100 + x * 0.1 - z * 0.05, M = buildCourse(c, g), P = []; assert.ok(M.pos.every(Number.isFinite)); for (let i = 0; i < M.pos.length; i += 3) { const q = whereOn(c, M.pos[i], M.pos[i + 2]); P.push([q.s, q.lat, M.pos[i + 1] - g(M.pos[i], M.pos[i + 2]), M.col[i / 3]]); }
   const tint = []; for (const lane of [0, 1]) for (const k of gatesOf(c, lane)) { const near1 = P.filter((q) => Math.abs(q[0] - k.s) < 0.2 && Math.abs(q[1] - k.lat) < 1); assert.ok(near1.length > 50); const far = near1.reduce((a, b) => (k.side * b[1] > k.side * a[1] ? b : a)); near(k.side * (far[1] - k.lat), 0.78, 0.01); assert.ok(far[2] > 1.2 && far[2] < 1.7); tint[lane] = far[3]; } assert.notEqual(tint[0], tint[1]);
   const over = P.filter((q) => q[0] > c.len && q[2] > 3); assert.ok(Math.min(...over.map((q) => q[1])) < -S.WIDE + 1 && Math.max(...over.map((q) => q[1])) > S.WIDE - 1); assert.ok(Math.min(...over.map((q) => q[2])) > 2.9, 'room to ride under'); assert.ok(P.every((q) => q[2] > -0.5));
+});
+test('two pictures a second: the game\'s rider still gets the time they would have had, before the clock runs out', () => {
+  const ride = (fps) => {
+    const told = [], c = course(0.9, 104, 10, 20), h = { figure: {}, me: () => 'a', world: () => ({ terrain: { has: () => false }, ground: () => 0, height: () => 0 }), bike: () => ({ p: { x: 0, z: 900 } }), pace: () => 1, eye: () => ({ x: 0, z: 0 }), seen: () => false, down: (...a) => told.push(a) };
+    const R = new SlalomRun(h); R.c = c; R.run = { r: 0, time: 1, step: () => null, next: () => null }; R.t = 0; R.wait = 0.2; R.since = null; R.rival = Object.assign(new Local({ pts: lineOn(c, 1), len: c.len + S.RUNOUT + S.BACK }, 0.01, 0.5), rivalSkill(1), { v: 0 }); R.fig = { draw() {} };
+    let now = 5000; for (; !told.length && now < 5000 + S.LIMIT; now += 1000 / fps) { const dt = Math.min(0.05, 1 / fps); R.draw(dt, now, true); R.step(dt, true); } return [told, now - 5000];
+  }, [fast, at] = ride(60), [slow, late] = ride(2); assert.equal(fast.length, 1); assert.equal(slow.length, 1); assert.ok(at < 30000 && late > 35000 && late < S.LIMIT - 3000, `${at} ${late}`);
+  assert.deepEqual(slow[0].slice(0, 2), fast[0].slice(0, 2)); near(slow[0][2] / 1000, fast[0][2] / 1000, 0.35); assert.ok(fast[0][2] > 8000);
 });

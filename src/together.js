@@ -301,6 +301,11 @@ export class Together {
     this.v.set(r.x, r.s.y + 1, r.z).applyMatrix4(this.h.camera.matrixWorldInverse); return [{ id: r.id, name: r.name, jersey: r.jersey, d: r.d, way: bearing(this.v.x, this.v.z), fox: true }];
   }
   // this rider's own timed run: its tag, progress and clock, logged so others' gaps can be measured
+  // the others in the group run you ride: { name, times: when they came by each split, and at the bottom; null: not yet }
+  racing(run) {
+    const g = this.crew && this.crew.group; if (!g || !g.joined || g.key !== this.h.routeKey(run.route)) return []; const at = run.splits.places.map((s) => this.crew.passed(s)), end = this.crew.passed(run.route.len);
+    return end.map((p, i) => ({ name: p.name, times: [...at.map((L) => L[i].t), p.time] }));
+  }
   raceMe(run) {
     if (this.myRun !== run) { this.myRun = run; this.myRace = {}; this.myTag = raceTag(this.h.routeKey(run.route)); }
     const race = { tag: this.myTag, at: run.at, t: run.t };

@@ -787,6 +787,12 @@ export class Crew {
     this.onChange('group');
     return this.standings();
   }
+  // when the others in it came by a place so far down the trail: s of their own clocks, null: not there yet
+  passed(at) {
+    const g = this.group, out = []; if (!g || !g.joined) return out; const tag = raceTag(g.key);
+    for (const p of this.peers.values()) if (p.race && p.race.tag === tag) out.push({ id: p.id, name: p.name, t: timeAt(p.race.hist, at), time: (g.results.get(p.id) || {}).time ?? null });
+    return out;
+  }
   // Live order during a group run you're riding: everyone on the same trail, nearest the finish first
   // (finished riders by time ahead of all), each with the time gap to you. me = { at, t, hist }.
   race(me, now = this.clock()) {

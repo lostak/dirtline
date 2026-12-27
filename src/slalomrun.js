@@ -48,8 +48,11 @@ export class SlalomRun {
   // the game's rider, waiting in the other course (only the caller has one, who rides alone)
   meet(s) {
     const at = s.p.findIndex((r) => r[0] === GAME_RIDER); this.away(); if (at < 0) return; const o = slotOf(at, s.p.length, s.r), pts = lineOn(this.c, o.lane), len = this.c.len + S.RUNOUT + S.BACK, r = rng(s.v + s.r * 17);
-    this.rival = new Local({ pts, len }, 0.01, 0.5); Object.assign(this.rival, rivalSkill(this.h.pace() * (0.94 + 0.12 * r())), { v: 0 }); this.wait = 0.12 + 0.25 * r(); this.fig = new Figure(this.h.figure, [s.v % 7, (s.v >> 3) % 7, (s.v >> 6) % 7], 'slalom'); this.down = false;
+    this.rival = new Local({ pts, len }, 0.01, 0.5); Object.assign(this.rival, rivalSkill(this.h.pace() * (0.94 + 0.12 * r())), { v: 0 }); this.wait = 0.12 + 0.25 * r(); this.fig = new Figure(this.h.figure, [s.v % 7, (s.v >> 3) % 7, (s.v >> 6) % 7], 'slalom'); this.down = false; this.since = null;
   }
+  // A device that draws a few pictures a second rides in slow motion, but the time a run may take goes by the clock: the game's rider is
+  // ridden on to the line at once when that is nearly up, and gets the time they were going to have
+  bringHome() { const o = this.rival; let t = this.t; while (o.s < this.c.len + S.BACK && t < this.t + 60) { o.go(0.05, null); t += 0.05; } this.down = true; this.h.down(GAME_RIDER, this.run.r, Math.round(t * 1000), 0); }
   away() { if (this.fig) this.fig.drop(); this.fig = this.rival = null; }
   // a frame of riding: dt s of the game's own time; go: the gate has dropped
   step(dt, go) {
@@ -62,6 +65,7 @@ export class SlalomRun {
     const w = this.h.world(), c = this.c; if (!c || !w) return; if (!this.mesh && w.terrain.has(c.x, c.z) && w.terrain.has(c.x + c.dx * c.len, c.z + c.dz * c.len)) this.build(w);
     const R = this.run, g = R && !R.time && R.next(); if (this.tip) { this.tip.visible = !!g; if (g) { const p = spotOn(c, g.s, g.lat + g.side * 0.36); this.tip.position.set(p.x, w.ground(p.x, p.z) + 1.98 + 0.09 * Math.sin(now / 180), p.z); this.tip.updateMatrix(); } }
     const o = this.rival; if (!o || !this.fig) return; if (go && this.t > this.wait && dt > 0) o.step(Math.min(dt, 0.05), (x, z) => w.height(x, z), null); else if (o.y == null) { o.v = 0; o.step(1e-4, (x, z) => w.height(x, z), null); o.v = 0; }
+    if (go && this.run && !this.down) { this.since ??= now; if (now - this.since > S.LIMIT - 5000) this.bringHome(); }
     const e = this.h.eye(), d = Math.hypot(o.x - e.x, o.z - e.z); this.fig.draw(o, w, dt, this.h.seen(o.x, o.y + 1, o.z), true, d);
   }
   build(w) {
