@@ -1405,7 +1405,7 @@ function drawMini() {
   mg.save();
   mg.beginPath(); mg.arc(R, R, R, 0, Math.PI * 2); mg.clip();
   mg.fillStyle = 'rgba(8,14,12,.55)'; mg.fillRect(0, 0, W, W);
-  mg.translate(R, R); mg.rotate(bike.yaw); mg.scale(scale, scale); mg.translate(-bike.p.x, -bike.p.z);
+  const up = pictured(); mg.translate(R, R); mg.rotate(up); mg.scale(scale, scale); mg.translate(-bike.p.x, -bike.p.z);
   const range = R / scale + 30;
   const cols = { mtb: null, path: 'rgba(214,190,160,.55)', track: 'rgba(200,200,200,.4)', run: 'rgba(255,255,255,.22)' };
   // (only the stretches inside the circle: src/trails.js; dash: the dashes go on from where the line got to, so they stand still on the map)
@@ -1423,9 +1423,10 @@ function drawMini() {
   if (!replay && field.on) for (const d of field.dots()) { mg.fillStyle = '#ffd35c'; mg.beginPath(); mg.arc(d.x, d.z, 4.5 / scale, 0, 7); mg.fill(); }
   for (const d of together.dots()) { mg.fillStyle = d.color; mg.strokeStyle = '#fff'; mg.lineWidth = 2 / scale; mg.beginPath(); if (d.mark) { const r = 9 / scale; mg.moveTo(d.x, d.z - r); mg.lineTo(d.x + r, d.z); mg.lineTo(d.x, d.z + r); mg.lineTo(d.x - r, d.z); mg.closePath(); } else mg.arc(d.x, d.z, 6 / scale, 0, 7); mg.fill(); mg.stroke(); }
   mg.restore();
-  // rider arrow (always pointing up)
+  // rider arrow: up, but for a skid or a spin
+  mg.translate(R, R); mg.rotate(up - bike.yaw); mg.translate(-R, -R);
   mg.fillStyle = '#ff7a2f'; mg.strokeStyle = '#0c1411'; mg.lineWidth = 3;
-  mg.beginPath(); mg.moveTo(R, R - 14); mg.lineTo(R + 10, R + 11); mg.lineTo(R, R + 5); mg.lineTo(R - 10, R + 11); mg.closePath(); mg.stroke(); mg.fill();
+  mg.beginPath(); mg.moveTo(R, R - 14); mg.lineTo(R + 10, R + 11); mg.lineTo(R, R + 5); mg.lineTo(R - 10, R + 11); mg.closePath(); mg.stroke(); mg.fill(); mg.setTransform(1, 0, 0, 1, 0, 0);
 }
 
 // ---------- tutorial ----------
@@ -1451,11 +1452,13 @@ let trailside = null;
 const CAM_HEIGHT = { low: { up: 1.9, back: 4.4, ahead: 5, lookY: 0.7 }, mid: { up: 2.7, back: 5.0, ahead: 8, lookY: 0.4 }, high: { up: 3.7, back: 5.6, ahead: 10, lookY: 0.1 } };
 const rig = new ChaseRig(), helm = new HelmetRig();
 const { blocked, clearSight } = lineOfSight({ height: (x, z) => world.height(x, z), treeBlock: (x, y, z) => world.sightBlock(x, y, z) });
+// the way the picture looks: what goes by it (the little map, how the eyes adjust) keeps still through a 360, as the chase camera does
+const pictured = () => (camMode === 0 && rig.view && !camInit && !ride.lift && !together.watchTarget() ? rig.dirAng : bike.yaw);
 const camEnv = { height: (x, z) => world.height(x, z), clearSight, blocked };
 function updateCamera(dt) {
   // watching another rider (Riders panel → Watch): the same cameras follow them instead of you
   const w = together.watchTarget(), b = w || bike, f = forwardOf(b.yaw);
-  if (camInit && camMode !== 2) { rig.reset(); helm.reset(); camInit = false; }
+  const cut = camInit; if (camInit && camMode !== 2) { rig.reset(); helm.reset(); camInit = false; }
   const target = new THREE.Vector3(b.p.x, b.p.y + 1.0, b.p.z);
   if (camMode === 1 && !w) {
     // helmet cam
@@ -1512,7 +1515,7 @@ function updateCamera(dt) {
   if (v.roll) S.camera.rotateZ(v.roll);
   // a wider view as speed builds
   const fov = baseFov(innerWidth / innerHeight) + Math.min(8, Math.max(0, hs - 6) * 0.5);
-  if (Math.abs(S.camera.fov - fov) > 0.1) { S.camera.fov += (fov - S.camera.fov) * Math.min(1, dt * 3); S.camera.updateProjectionMatrix(); }
+  if (Math.abs(S.camera.fov - fov) > 0.1) { S.camera.fov += (fov - S.camera.fov) * (cut ? 1 : Math.min(1, dt * 3)); S.camera.updateProjectionMatrix(); }
 }
 
 // ---------- replay and photo mode ----------
@@ -1977,7 +1980,7 @@ function frameBody(now, ms, dt) {
   if (!heardNow) sound.friends(passerHeard);   // (nobody online: src/together.js has nothing to say)
   // branches between the camera and who it follows dissolve (src/foliage.js)
   { const w = replay ? null : together.watchTarget(), p = w ? w.p : replay ? replay.on.f : bike.p; seeAt.set(p.x, p.y + 0.9, p.z); setSee(S.camera.position, seeAt); }
-  { const y = replay ? replay.on.f.yaw : bike.yaw; S.setEye(eye.update(dt, eyeAt, at.x, at.z, -Math.sin(y), -Math.cos(y), Math.max(0, 1 - S.lamp))); S.setLand(meter.update(dt, landAt, at.x, at.z)); }
+  { const y = replay ? replay.on.f.yaw : pictured(); S.setEye(eye.update(dt, eyeAt, at.x, at.z, -Math.sin(y), -Math.cos(y), Math.max(0, 1 - S.lamp))); S.setLand(meter.update(dt, landAt, at.x, at.z)); }
   S.follow(at); S.camera.updateMatrixWorld(); world.water.reflect(world, S.camera);
   // after dark: the helmet lamp lights the trail ahead; every rider's lamp and rear light glow
   headlamp.update(rider.position, rider.rotation.y, (x, z) => world.height(x, z), S.lamp, dt);
@@ -2370,8 +2373,7 @@ function onEvent(ev) {
     dust.emit(bike.p.x, bike.p.y, bike.p.z, 24, 2.2, 1.2);
     pop('Crash', esc(ev.why), 'bad');
   } else if (ev.type === 'respawn') {
-    // a respawn close by glides the camera over (src/camrig.js); a long way off, it cuts
-    if (camMode !== 0 || rig.respawn(bike.p)) camInit = true;
+    camInit = true;   // (the camera stands behind you at once, still: src/camrig.js)
     recorder.cut();
   }
 }

@@ -1,11 +1,13 @@
 // The chase camera's rig, kept apart from the page so its smoothness can be measured (tests/smooth.accuracy).
 // Everything here moves on springs or exponential easing, so the view never jumps between frames:
-// - the heading the camera sits behind turns toward the rider's (facing + travel) at a steady rate;
+// - the camera sits behind the way you are moving, not the way the bike points: a skid, a whip or a 360 turns the rider in the picture, not the picture.
+//   In the air that way is the one you took off in, so nothing done up there moves it. Only when you hardly move is it the way the bike faces;
 // - the look-into-the-turn offset follows the turn rate slowly, not each wobble of the bars;
 // - a ridge or tree in the way moves the camera quickly but smoothly (no teleport in front of it);
 // - the ground under the camera lifts it on a spring, with a hard floor only right at the surface;
 // - and last, the view direction may turn at most MAX_TURN rad/s, however the inputs jump.
-// A cut (respawn far away, new trail, camera mode) is the only time the camera is placed outright.
+// A cut (respawn, new trail, camera mode) is the only time the camera is placed outright: it stands still behind you from its first picture on.
+// (A respawn used to glide back and swing round on the way: more to look at than to see.)
 
 export const RIG = {
   dirRate: 5,          // 1/s: heading follow
@@ -19,7 +21,7 @@ export const RIG = {
   viewW: 22,           // 1/s: how tightly the view follows what it should look at
   rollRate: 4, maxRollRate: 1.5,
   relMax: 16,          // m/s: camera motion beyond the rider's own, at most
-  glideMax: 80,        // m: a respawn this close glides back (an eased rewind) instead of cutting
+  SLOW: 1, MOVING: 3.5, // m/s: up to the first the way the bike faces counts, from the second on only the way it moves
 };
 
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -29,30 +31,27 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export class ChaseRig {
   constructor() {
     this.pos = { x: 0, y: 0, z: 0 }; this.look = { x: 0, y: 0, z: 0 };
-    this.dirAng = 0; this.side = 0; this.roll = 0; this.dip = 0; this.dipV = 0;
+    this.dirAng = this.going = 0; this.side = 0; this.roll = 0; this.dip = 0; this.dipV = 0;
     this.view = null; this.spin = { x: 0, y: 0, z: 0 };   // view direction (unit) and its turn rate (rad/s vector)
     this.cut = true;
   }
   reset() { this.cut = true; }
-  // after a respawn at p: glide over if it's close, cut if not (returns true on a cut)
-  respawn(p) {
-    const d = Math.hypot(this.pos.x - p.x, this.pos.z - p.z), far = d > RIG.glideMax;
-    if (far) this.cut = true; else this.glide = { from: { ...this.pos }, t: 0, T: clamp(0.4 + d / 60, 0.45, 1.2) };
-    return far;
-  }
   // landing dip: a damped spring kicked by the impact
   kick(v) { this.dipV -= v; }
   // s: { p, v, yaw, grounded, airT, crashed, yawRate, lean, P (point to frame), spread, H: {up, back, ahead, lookY} }
   // env: { height(x, z), clearSight(target, pt) -> moves pt out of a blocked line (bool), blocked(eye, pt) }
   update(dt, s, env) {
     const hs = Math.hypot(s.v.x, s.v.z), H = s.H;
-    // heading: the facing blended toward the direction of travel as speed builds (no switch at a threshold);
-    // in a crash it holds where it was
+    // heading: the way you move, blended in from the facing as speed builds (no switch at a threshold); in the air and in a crash it holds
+    // (a friend's velocity is told by the way their bike points, so nothing but the take-off is asked of theirs either)
     if (!s.crashed) {
-      const fx = -Math.sin(s.yaw), fz = -Math.cos(s.yaw), w = clamp((hs - 1.5) / 3, 0, 1) * 0.6 * clamp(0.5 + (fx * s.v.x + fz * s.v.z) / Math.max(hs, 1e-6), 0, 1);   // (sliding backwards: the way it faces)
-      let dx = fx * (1 - w), dz = fz * (1 - w);
-      if (hs > 1e-6) { dx += (s.v.x / hs) * w; dz += (s.v.z / hs) * w; }
-      const want = Math.atan2(-dx, -dz);
+      if (s.grounded || this.cut) {
+        const fx = -Math.sin(s.yaw), fz = -Math.cos(s.yaw), w = clamp((hs - RIG.SLOW) / (RIG.MOVING - RIG.SLOW), 0, 1) * clamp(1.4 + 2 * (fx * s.v.x + fz * s.v.z) / Math.max(hs, 1e-6), 0, 1);   // (rolling backwards down a climb: the way it faces)
+        let dx = fx * (1 - w), dz = fz * (1 - w);
+        if (hs > 1e-6) { dx += (s.v.x / hs) * w; dz += (s.v.z / hs) * w; }
+        this.going = Math.atan2(-dx, -dz);
+      }
+      const want = this.going;
       if (this.cut) this.dirAng = want; else this.dirAng = wrap(this.dirAng + wrap(want - this.dirAng) * ease(RIG.dirRate, dt));
     }
     const dir = { x: -Math.sin(this.dirAng), z: -Math.cos(this.dirAng) };
@@ -69,7 +68,7 @@ export class ChaseRig {
     if (!s.crashed) env.clearSight(target, want);
     if (this.cut) {
       Object.assign(this.pos, want); Object.assign(this.look, look);
-      this.dip = this.dipV = 0; this.roll = 0; this.view = null; this.cut = false; this.glide = null;
+      this.dip = this.dipV = 0; this.roll = 0; this.view = null; this.cut = false;
     } else {
       const p0 = { ...this.pos };
       const k = ease(RIG.posRate, dt), ky = ease(s.grounded ? RIG.posRateY : RIG.posRateYAir, dt), kl = ease(RIG.lookRate, dt);
@@ -84,17 +83,10 @@ export class ChaseRig {
           this.pos.x += mx * q; this.pos.y += my * q; this.pos.z += mz * q;
         }
       }
-      if (this.glide) {
-        // the rewind to a respawn: eased from where the camera was to where it belongs now
-        const G = this.glide; G.t += dt;
-        const q = Math.min(1, G.t / G.T), e = q * q * (3 - 2 * q);
-        for (const a of ['x', 'y', 'z']) this.pos[a] = G.from[a] + (want[a] - G.from[a]) * e;
-        if (q >= 1) this.glide = null;
-      }
       // relative to the rider's own motion, the camera never swoops faster than relMax (a pull-in past a tree)
       const rx = this.pos.x - p0.x - s.v.x * dt, ry = this.pos.y - p0.y - s.v.y * dt, rz = this.pos.z - p0.z - s.v.z * dt;
       const rm = Math.hypot(rx, ry, rz), cap = RIG.relMax * dt;
-      if (rm > cap && !this.glide) { const q = 1 - cap / rm; this.pos.x -= rx * q; this.pos.y -= ry * q; this.pos.z -= rz * q; }
+      if (rm > cap) { const q = 1 - cap / rm; this.pos.x -= rx * q; this.pos.y -= ry * q; this.pos.z -= rz * q; }
     }
     // ground under the camera: a spring up to `floor`, a hard stop only right at the surface
     const gy = env.height(this.pos.x, this.pos.z);
@@ -131,8 +123,8 @@ export class ChaseRig {
       lk = { x: eye.x + vx * L, y: eye.y + vy * L, z: eye.z + vz * L };
     } else this.spin = { x: 0, y: 0, z: 0 };
     this.view = { x: vx, y: vy, z: vz };
-    // bank a touch into the turn with the rider, at a limited rate
-    const rollWant = s.crashed ? 0 : -s.lean * 0.14;
+    // bank a touch into the turn with the rider, at a limited rate (level in the air, whatever is done up there)
+    const rollWant = s.crashed || !s.grounded ? 0 : -s.lean * 0.14;
     const dr = (rollWant - this.roll) * ease(RIG.rollRate, dt);
     this.roll += clamp(dr, -RIG.maxRollRate * dt, RIG.maxRollRate * dt);
     return { eye, look: lk, roll: this.roll };

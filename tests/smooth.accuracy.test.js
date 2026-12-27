@@ -26,11 +26,11 @@ function ride(world, b, secs, input, trees = []) {
   for (let f = 0; f < secs * 60; f++) {
     for (let k = 0; k < 2; k++) {
       const e = step(world, b, { ...NONE, ...input(b, f * FRAME) }, DT);
-      for (const ev of e) { evs.push({ ...ev, f, cut: ev.type === 'respawn' ? rig.respawn(b.p) : undefined }); if (ev.type === 'land') rig.kick(Math.min(3, ev.impact * 0.28)); }
+      for (const ev of e) { evs.push({ ...ev, f, t: f * FRAME }); if (ev.type === 'respawn') rig.reset(); if (ev.type === 'land') rig.kick(Math.min(3, ev.impact * 0.28)); }
     }
     const v = rig.update(FRAME, { p: b.p, v: b.v, yaw: drawYaw(b), grounded: b.grounded, airT: b.air ? b.air.t : 0, crashed: b.crashed > 0, yawRate: b.yawRate, lean: b.lean, H }, env);
     const dx = v.look.x - v.eye.x, dy = v.look.y - v.eye.y, dz = v.look.z - v.eye.z, L = Math.hypot(dx, dy, dz);
-    out.push({ f, yaw: drawYaw(b), rawYaw: b.yaw, pitch: drawPitch(b), lean: b.lean, grounded: b.grounded, crashed: b.crashed > 0, eye: { ...v.eye }, dir: [dx / L, dy / L, dz / L], vel: Math.atan2(-b.v.x, -b.v.z), hs: Math.hypot(b.v.x, b.v.z) });
+    out.push({ f, p: { ...b.p }, yaw: drawYaw(b), rawYaw: b.yaw, pitch: drawPitch(b), lean: b.lean, grounded: b.grounded, crashed: b.crashed > 0, eye: { ...v.eye }, dir: [dx / L, dy / L, dz / L], vel: Math.atan2(-b.v.x, -b.v.z), hs: Math.hypot(b.v.x, b.v.z) });
   }
   return { s: out, evs };
 }
@@ -119,22 +119,30 @@ test('a tree between the rider and the camera: the camera moves out of the way o
   assert.ok(c.move <= LIMIT.camMove, `camera moves ${c.move.toFixed(2)} m in a frame`);
 });
 
-test('a crash and the respawn after it: no snap in the camera, which glides back to the rider', () => {
+test('a crash and the respawn after it: the camera is behind the rider at once and stands still there', () => {
   const w = kickerWorld(), b = bikeAt(w, 13);
   // land sideways: a crash, two seconds down, then the respawn a little way back up the trail
-  const { s, evs } = ride(w, b, 7, (bb) => ({ pedal: bb.crashed ? 0 : 0.4, steer: !bb.grounded ? 1 : 0 }));
-  assert.ok(evs.some((e) => e.type === 'crash'), 'crashed');
-  const re = evs.find((e) => e.type === 'respawn');
-  assert.ok(re, 'respawned');
-  assert.equal(re.cut, false, 'close by: a glide, not a cut');
-  const c = camStats(s);
-  assert.ok(c.rate <= LIMIT.camRate, `camera turns ${c.rate.toFixed(2)} rad/s`);
-  assert.ok(c.acc <= LIMIT.camAcc * 1.5, `camera angular acceleration ${c.acc.toFixed(1)} rad/s²`);
-  // the glide back: the camera covers the gap in steps no bigger than a fast ride would make
-  let glide = 0; for (let i = re.f; i < Math.min(s.length, re.f + 60); i++) glide = Math.max(glide, Math.hypot(s[i].eye.x - s[i - 1].eye.x, s[i].eye.z - s[i - 1].eye.z));
-  assert.ok(glide < 1.5, `respawn glide step ${glide.toFixed(2)} m`);
-  const back = s[s.length - 1], bp = b.p;
-  assert.ok(Math.hypot(back.eye.x - bp.x, back.eye.z - bp.z) < 9, 'back behind the rider');
+  const { s, evs } = ride(w, b, 7, (bb) => ({ pedal: bb.crashed || bb.speed < 2 ? 0 : 0.4, steer: !bb.grounded ? 1 : 0 })), re = evs.find((e) => e.type === 'respawn');
+  assert.ok(evs.some((e) => e.type === 'crash'), 'crashed'); assert.ok(re, 'respawned');
+  const c = camStats(s.slice(0, re.f)); assert.ok(c.rate <= LIMIT.camRate && c.acc <= LIMIT.camAcc * 1.5, `up to the respawn: ${c.rate.toFixed(2)} rad/s, ${c.acc.toFixed(1)} rad/s²`);
+  const at = s[re.f], q = s.slice(re.f, re.f + 60), still = camStats(q); assert.ok(Math.abs(wrap(Math.atan2(-at.dir[0], -at.dir[2]) - at.yaw)) < 0.02, 'looks the way the rider faces, in the first picture');
+  assert.ok(Math.hypot(at.eye.x - at.p.x, at.eye.z - at.p.z) < 6); assert.ok(still.rate < 0.12, `turns ${still.rate.toFixed(3)} rad/s after it`); assert.ok(Math.hypot(q[59].eye.x - at.eye.x, q[59].eye.z - at.eye.z) < 1.2, 'and hardly moves in the first second');
+});
+
+test('a 360, a 720 and a tail out: the camera keeps looking the way the bike moves', () => {
+  // turns: how far the bike went round in the air; off: how far the view strayed from the way it moves, at most (rad)
+  const strayed = (s) => { let off = 0, turned = 0, before = null; for (const q of s) { if (q.hs < 4) continue; off = Math.max(off, Math.abs(wrap(Math.atan2(-q.dir[0], -q.dir[2]) - q.vel))); if (!q.grounded && before != null) turned += wrap(q.rawYaw - before); before = q.grounded ? null : q.rawYaw; } return { off, turned: Math.abs(turned) }; };
+  for (const [speed, round, way] of [[17, 1, 1], [17, 1, -1], [27, 2, 1]]) {
+    const w = kickerWorld((x, z) => (z < -36 ? 0.62 * (z + 36) : 0)), b = bikeAt(w, speed);   // (off a table onto a steep hill: time enough)
+    const { s, evs } = ride(w, b, 4.5, (bb) => ({ pedal: 0.3, steer: bb.air && bb.air.t > 0.02 && Math.abs(bb.air.spin) < round * 2 * Math.PI - 0.6 ? way : 0 })), r = strayed(s), c = camStats(s);
+    if (process.env.SMOOTH_ROWS) console.log(speed, r, c, evs.map((e) => e.type + (e.why || '')).join());
+    assert.ok(r.turned > round * 5, `went round (${r.turned.toFixed(1)} rad)`); assert.ok(r.off < 0.06, `the view strays ${r.off.toFixed(3)} rad from the way it moves`); assert.ok(c.rate < 0.8, `and turns ${c.rate.toFixed(2)} rad/s at most (up and down with the jump)`);
+  }
+  // by hand: a bike at 10 m/s that points anywhere on the ground, and one that hops round on the spot
+  const env = { height: () => 0, blocked: () => false, clearSight: () => false }, rig = new ChaseRig(); let off = 0, x = 0;
+  for (let f = 0; f < 240; f++) { x += 10 * FRAME; const v = rig.update(FRAME, { p: { x, y: 0, z: 0 }, v: { x: 10, y: 0, z: 0 }, yaw: -Math.PI / 2 + 1.2 * Math.sin(f * 0.1), grounded: true, airT: 0, crashed: false, yawRate: 0, lean: 0, H }, env); off = Math.max(off, Math.abs(wrap(Math.atan2(-(v.look.x - v.eye.x), -(v.look.z - v.eye.z)) + Math.PI / 2))); }
+  assert.ok(off < 0.02, `a skid turns the view ${off.toFixed(3)} rad`);
+  const hop = new ChaseRig(); let first = null; for (let f = 0; f < 90; f++) { const v = hop.update(FRAME, { p: { x: 0, y: f ? 0.4 : 0, z: 0 }, v: { x: 0, y: 0, z: 0 }, yaw: f * 0.07, grounded: f === 0, airT: f * FRAME, crashed: false, yawRate: 0, lean: f && 0.8, H }, env), a = Math.atan2(-(v.look.x - v.eye.x), -(v.look.z - v.eye.z)); first ??= a; assert.ok(Math.abs(wrap(a - first)) < 1e-6 && Math.abs(v.roll) < 1e-6, 'a hop round on the spot leaves the view where it was, level'); }
 });
 
 test('the view-turn and turn-acceleration caps hold whatever the inputs do (the rider teleporting sideways mid-ride)', () => {
