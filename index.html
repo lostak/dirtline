@@ -109,6 +109,7 @@
 <link rel="modulepreload" href="src/plantings.js">
 <link rel="modulepreload" href="src/farflag.js">
 <link rel="modulepreload" href="src/again.js">
+<link rel="modulepreload" href="src/crewsky.js">
 <link rel="modulepreload" href="src/crewday.js">
 <link rel="modulepreload" href="src/woodjump.js">
 <link rel="modulepreload" href="src/crowd.js">
@@ -551,6 +552,7 @@ body.touch #map .maplibregl-ctrl-group button{width:44px;height:44px}
 .crewroom .code{font:800 15px Inter,sans-serif;letter-spacing:.12em;color:var(--ink)}
 .crewbtns{display:flex;flex-wrap:wrap;gap:8px;padding:0 12px 10px}
 .crewbtns .btn:disabled{opacity:.45}
+.crewsky{margin:0;padding:0 14px 10px;font-size:12.5px;line-height:1.35;opacity:.75}
 /* someone to ride with: who they are comes first, then what to say to them; joining another crew goes last */
 #crew.some .body{order:1;flex:0 1 auto;min-height:96px;padding-bottom:6px}#crew.some .body~*,#crew.some .crewbtns~.crewbtns,#crew.some .reacts,#crew.some .says{order:2}#crew.some .tfilter{order:3}
 /* a phone on its side: too low for a list that scrolls by itself, so all of the panel scrolls, under its title */
@@ -1063,6 +1065,7 @@ body.portal { -webkit-user-select: none; user-select: none; }
   <header><h2>Riders</h2><button class="icon-btn" data-close aria-label="Close">✕</button></header>
   <p id="crewRoom" class="muted crewroom"></p>
   <div class="crewbtns"><button class="btn go sm" id="crewNew">Start a private crew</button><button class="btn go sm hide" id="crewInvite">Invite friends</button><button class="btn sm hide" id="crewLeave">Back to public</button></div>
+  <p class="crewsky hide" id="crewSky"></p>
   <div class="tfilter"><input id="crewCode" placeholder="Crew code" maxlength="8" autocomplete="off" spellcheck="false" enterkeyhint="go"><button class="btn sm" id="crewJoin">Join crew</button></div>
   <div class="crewbtns"><button class="btn sm" id="crewGroupGo">Group run</button><button class="btn sm" id="crewEnduro" title="Three trails, one after the other: the lowest total time wins">Enduro, 3 stages</button><button class="btn sm" id="crewBike" title="One lands a trick, the others match it or take a letter">Play B-I-K-E</button><button class="btn sm" id="crewJam" title="90 seconds, your best three tricks count. With friends, or against your own best">Trick jam, 90 s</button><button class="btn sm" id="crewFox" title="One rider wears the fox's tail. Ride up close and it is yours. Whoever keeps it longest wins">Foxtail, 2 min</button><button class="btn go sm hide" id="crewVoice">Talk to your crew</button></div>
   <div id="crewReact" class="reacts"></div>
@@ -1093,6 +1096,7 @@ body.portal { -webkit-user-select: none; user-select: none; }
     <div id="gfx" class="hide"></div>
     <div class="set"><label>Light<small>Live: the real sun, moon and weather there now</small></label><div class="seg" data-set="light"><button data-v="day">Day</button><button data-v="golden">Golden</button><button data-v="overcast">Overcast</button><button data-v="dusk">Dusk</button><button data-v="rain">Rain</button><button data-v="night">Night</button><button data-v="live">Live</button></div></div>
     <div class="set"><label>Season<small>Live: what it is there now</small></label><div class="seg" data-set="season"><button data-v="summer">Summer</button><button data-v="fall">Fall</button><button data-v="winter">Winter</button><button data-v="live">Live</button></div></div>
+    <div class="set"><label>One sky for the crew<small>In a private crew everybody rides in the same light and season</small></label><div class="seg" data-set="crewSky"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
     <div class="set"><label>Trail assist<small>Helps hold the line on trails</small></label><div class="seg" data-set="assist"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
     <div class="set"><label>The line<small>Of the friend ahead, or of your best run, on the trail. Red: brake</small></label><div class="seg" data-set="line"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
     <div class="set"><label>Auto-level in the air<small>Off = you set the landing angle</small></label><div class="seg" data-set="autoLevel"><button data-v="0">Off</button><button data-v="1">On</button></div></div>

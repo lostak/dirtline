@@ -94,7 +94,7 @@ THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
       // haze is light added to what comes through it (HAZE_LIT_GLSL)
       gl_FragColor.rgb = hazeLit(gl_FragColor.rgb);
       gl_FragColor.rgb = mix(gl_FragColor.rgb, hazeLit(hzColor), hzC);
-      gl_FragColor.rgb = mix(gl_FragColor.rgb, hazeLit(hzMist * ${MIST.GLOW.toFixed(2)}), mistK);
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, hazeLit(hzMist * (skyF[12].z > 0.0 ? ${MIST.GLOW.toFixed(2)} : ${MIST.GREY.toFixed(2)})), mistK);
       gl_FragColor.rgb = hazeShown(gl_FragColor.rgb);
     }
   #else
@@ -289,7 +289,7 @@ export function createScene(canvas, { antialias = true } = {}) {
     hemi.color.set(L.hs); hemi.groundColor.set(L.hg);
     lightLand();
     baseExp = L.exp; renderer.toneMappingExposure = baseExp * eyeK * lightK;
-    sky.material.uniforms.cloud.value = L.cloud ?? 0.5;
+    sky.material.uniforms.cloud.value = (L.cloud ?? 0.5) + (L.rain ? SKYC.RAIN : 0);
     cloudSky = L.cloud ?? 0.5; setClouds(cloudSky, cloudsOn); lightSky();
     windowLight.value = L.lit || 0; nightTime.value = L.night || 0;
     setWeather(L.wet || 0, L.rain || 0);

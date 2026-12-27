@@ -32,7 +32,7 @@ const ck = (cx, cz) => cx * 73856093 ^ cz * 19349663;
 export function planBridges(trails, lines, built = []) {
   const C = BRIDGE.CELL, grid = new Map(), segs = [];
   for (const l of lines || []) {
-    if (!(l.w >= BRIDGE.MIN_CREEK)) continue;
+    if (!(l.w >= BRIDGE.MIN_CREEK) || l.dry) continue;   // (nobody bridges a wash: the trail runs through it)
     for (let i = 1; i < l.pts.length; i++) {
       const [ax, az] = l.pts[i - 1], [bx, bz] = l.pts[i], s = { ax, az, bx, bz, l };
       for (let cx = Math.floor(Math.min(ax, bx) / C); cx <= Math.floor(Math.max(ax, bx) / C); cx++)

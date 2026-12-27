@@ -27,6 +27,7 @@ import { inOrder } from './field.js';
 import { SPOT, Spots, pointAt, spotWords, makeShaft, tintShaft, dropShaft, shaftWide } from './spot.js';
 import { say, titled } from './controls.js';
 import { CrewDay } from './crewday.js';
+import { skyLine } from './crewsky.js';
 import { FIND, bearing, outOfView, lost, layOut } from './finder.js';
 
 const $ = (id) => document.getElementById(id);
@@ -125,6 +126,7 @@ export class Together {
     if (k === 'far' && this.h.flewFar) this.h.flewFar(d);
     if (k === 'trail' && this.h.friendDrew) this.h.friendDrew(d);
     if (k === 'again' && this.h.friendAgain) this.h.friendAgain(d);
+    if (k === 'sky') { if (this.h.crewSky) this.h.crewSky(d); if (this.h.isOpen('crew')) this.renderPanel(); }
     if (k === 'bike') this.bikeNews(d);
     if (k === 'day') this.pastDay = d;
     if (k === 'say' && this.h.ping) this.h.ping();
@@ -415,7 +417,7 @@ export class Together {
     $('crewNew').onclick = async () => {
       const r = this.h.getRide(); if (!r || !this.crew) return;
       const code = makeInvite(); this.quietUntil = true;
-      try { await this.crew.setCrew(code, r.place.lat, r.place.lon); } catch { this.h.toast('Could not start a crew right now.'); }
+      try { await this.crew.setCrew(code, r.place.lat, r.place.lon); if (this.h.mySky && this.h.settings.crewSky !== '0') this.crew.pickSky(...this.h.mySky()); } catch { this.h.toast('Could not start a crew right now.'); }
       this.quietUntil = false; this.syncUrl(); this.renderPanel(); this.copyInvite();
     };
     $('crewInvite').onclick = () => this.copyInvite();
@@ -553,7 +555,7 @@ export class Together {
       : c.crew ? `Private crew <b class="code">${c.crew}</b>: only riders with the code or link see you.`
         : `Public: everyone riding near <b>${esc(r ? r.place.name : 'here')}</b> sees you, and you see them.`;
     $('crewNew').classList.toggle('hide', !!c.crew);
-    $('crewInvite').classList.toggle('hide', !c.crew);
+    $('crewInvite').classList.toggle('hide', !c.crew); const sky = c.crew && c.sky.now && this.h.settings.crewSky !== '0' ? skyLine(c.sky.now) : ''; $('crewSky').textContent = sky; $('crewSky').classList.toggle('hide', !sky);
     $('crewLeave').classList.toggle('hide', !c.crew);
     $('crewVoice').classList.toggle('hide', !c.crew || !canTalk());
     const route = this.h.currentRoute();

@@ -123,3 +123,8 @@ test('gables: in the Alps most plastered houses have a boarded one, the hills th
   for (let i = 0; i < M.pos.length; i += 3) { const wall = [0, 1, 2].every((k) => M.sty[(i + k) * 4] === M.sty[i * 4]) && M.fac[i * 4 + 3] < 0, low = M.pos[i][1] < b.top - 0.2 && M.fac[i * 4 + 3] > 0; if (wall) { over++; assert.equal(M.sty[i * 4], S.peak[0]); } else if (low && M.win[i * 4 + 3] > 0) assert.notEqual(M.sty[i * 4], S.peak[0]); }
   assert.ok(over >= 2, `${over} pieces of gable`);
 });
+
+test('a church with a flat roof, under a taller block, has its cross too, and is dressed without a hitch', () => {
+  let crosses = 0; for (let i = 1; i < 60; i++) for (const deck of [true, false]) { const b = { ...box(i * 7919), church: true, deck }, W = mesh(); buildingMesh(b, 100, W, placeAt(46, 10)); if (!b.tip) continue; const M = mesh(); dress(b, M, piece); assert.equal(b.wings === null, b.roof === 'flat'); let up = -Infinity; for (let k = 1; k < M.pos.length; k += 3) up = Math.max(up, M.pos[k]); assert.ok(Math.abs(up - b.tip[1] - 1.5) < 0.01, `${deck}`); if (deck) crosses++; }
+  assert.ok(crosses > 20, `${crosses}`);
+});

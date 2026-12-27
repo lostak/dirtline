@@ -14,6 +14,7 @@ import { SPOT, cleanSpot, spotWords } from './spot.js';
 import { FAR, cleanFar } from './farflag.js';
 import { decodeTrail } from './drawn.js';
 import { AGAIN, cleanAgain, packAgain } from './again.js';
+import { OneSky, cleanSky } from './crewsky.js';
 import { DAY, CrewDay } from './crewday.js';
 import { TRICKS, TrickSession, packTrick, unpackTrick, worthTelling, trickWords } from './tricks.js';
 
@@ -262,6 +263,7 @@ export class Crew {
     this.peers = new Map();          // id → { id, name, frame, jersey, interp, offset }
     this.feed = [];                  // { name, text, kind, at }
     this.tricks = new TrickSession(); // points for what everyone here landed (src/tricks.js)
+    this.sky = new OneSky();         // the light and season a private crew rides in (src/crewsky.js)
     this.day = opts.day || new CrewDay(); // what everyone did while riding together, for the day's card (src/crewday.js)
     this.bike = null;                // a game of B-I-K-E or a trick jam: { s: how it stands, host: who runs it, ends, heard: clock times, game: Game when we run it }
     this.group = null;               // { key, name, at, by, byId, results: Map id → { name, time } , joined }
@@ -369,7 +371,7 @@ export class Crew {
     if (t.onStatus) t.onStatus((st) => { if (this.t === t) this.setStatus(st); });
   }
   async setCrew(code, lat, lon) {
-    const was = this.crew, next = code && validInvite(code) ? code : null; if (next !== was) this.endDay(); this.crew = next; if (next !== was) { this.quitBike(); this.tricks.clear(); }   // other riders: a new session
+    const was = this.crew, next = code && validInvite(code) ? code : null; if (next !== was) this.endDay(); this.crew = next; if (next !== was) { this.quitBike(); this.tricks.clear(); if (this.sky.clear()) this.onChange('sky', null); }   // other riders: a new session
     if (lat != null) this.cell = cellOf(lat, lon);
     this.group = null;
     await this.switchTo(roomFor({ cell: this.cell, crew: this.crew }));
@@ -463,7 +465,7 @@ export class Crew {
     const g = this.group;   // a call or a time that arrived before we knew who sent it: name it now
     if (g) { const p = this.peers.get(g.byId); if (p) g.by = p.name; for (const [id, r] of g.results) { const q = this.peers.get(id); if (q) r.name = q.name; } }
     if (fresh.length) this.lastSend = -Infinity;   // say where you are straight away, don't make them wait
-    for (const id of fresh) this.reannounce(id);
+    for (const id of fresh) { this.reannounce(id); this.tellSky(id); }
     this.meshPeers();
     for (const n of joined) this.addFeed({ name: n, text: 'joined', kind: 'join' });
     for (const n of left) this.addFeed({ name: n, text: 'left', kind: 'leave' });
@@ -528,6 +530,9 @@ export class Crew {
     } else if (m.type === 'trail') {        // a trail they drew on this mountain (src/drawn.js): private crews only
       const now = this.clock(); if (!this.crew || !p || now - (p.trailAt ?? -1e9) < TRAIL_MS / 2) return; p.trailAt = now;
       const t = decodeTrail(m.w); if (t) this.onChange('trail', { id: from, name, trail: t });
+    } else if (m.type === 'sky') {          // the crew's light and season (src/crewsky.js): private crews only
+      const c = cleanSky(m), d = this.crew && c && this.sky.hear(c); if (!d) return;
+      const by = this.peers.get(c.b); this.onChange('sky', { ...c, d, name: by ? by.name : name });
     } else if (m.type === 'again') {        // they ride one jump again and again (src/again.js): private crews only
       const now = this.clock(), c = cleanAgain(m); if (!this.crew || !p || !c || now - (p.againAt ?? -1e9) < AGAIN.MS / 2) return;
       p.againAt = now; this.addFeed({ name, text: 'is working on a jump', kind: 'spot', id: from }); this.onChange('again', { id: from, name, ...c });
@@ -634,6 +639,9 @@ export class Crew {
     const told = (this.trailTold ||= new Map()).get(t.id); if (told && who.every((id) => told.has(id))) return false;
     this.lastTrail = now; this.trailTold.set(t.id, new Set(who)); this.send({ type: 'trail', w: t.code }); return true;
   }
+  // You change the light or the season: for your whole crew. true when it went
+  pickSky(l, s) { const v = this.crew ? this.sky.pick(l, s, this.me.id) : null; if (v) this.send({ type: 'sky', ...v }); return !!v; }
+  tellSky(to) { if (this.crew && this.sky.tells(this.me.id, [...this.peers.keys()].filter((id) => id !== to))) this.send({ type: 'sky', ...this.sky.now }, to); }
   // You ride one jump again and again, from here: your crew can drop in. true when it went
   again(s) {
     const now = this.clock(); if (!this.crew || !this.peers.size || now - (this.lastAgain ?? -1e9) < AGAIN.MS) return false;
