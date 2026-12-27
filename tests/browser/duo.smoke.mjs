@@ -432,16 +432,14 @@ try {
   for (const P of [A, B]) await P.page.evaluate(() => { window.__stay = false; });
   }
   // the crew's fastest: A has ridden a trail in 60 s, B in 61.5 (the two tabs share one store, so each is told its times)
-  {
   const held = await A.page.evaluate(async () => {
     const d = window.__dirtline, { packGhost } = await import('/src/online.js'), h = d.together.h, r = d.ride.listed.find((x) => x.kind === 'mtb' && x.name && x.len > 300), key = [...h.trailNames()].find(([, n]) => n === r.name)[0], g = [];
     for (let i = 0; i < 200; i++) { const q = r.pts[Math.floor(i / 200 * r.pts.length)]; g.push(q.x, d.world.ground(q.x, q.z), q.z, 0); } h.myBests = () => [[key, 60]]; h.lineOf = (k) => (k === key ? { secs: 60, ghost: packGhost(d.ride.frame, g) } : null); return { key, name: r.name };
   });
   await B.page.evaluate((k) => { const t = window.__dirtline.together; t.h.myBests = () => [[k, 61.5]]; t.tellBests(); }, held.key); await A.page.evaluate(() => window.__dirtline.together.tellBests());
   for (const P of [A, B]) await P.page.waitForFunction((k) => { const b = window.__dirtline.together.crew.best; return b.who.size === 1 && b.top(k); }, held.key, { timeout: 10000 });
-  const fastest = (P) => P.page.evaluate(() => { window.__dirtline.together.renderBests(); return document.getElementById('crewBests').innerText.replace(/\s+/g, ' '); }), [fa, fb] = [await fastest(A), await fastest(B)]; console.log('fastest:', fa, '|', fb); assert.match(fa, /You, by 1\.5 s ?1:00/); assert.match(fb, /Alpha, 1\.5 s ahead of you ?1:00/);
+  const fastest = (P) => P.page.evaluate(() => { window.__dirtline.together.renderBests(); return document.getElementById('crewBests').innerText.replace(/\s+/g, ' '); }), [bestA, bestB] = [await fastest(A), await fastest(B)]; console.log('fastest:', bestA, '|', bestB); assert.match(bestA, /You, by 1\.5 s ?1:00/); assert.match(bestB, /Alpha, 1\.5 s ahead of you ?1:00/);
   await B.page.evaluate((k) => [...document.querySelectorAll('#crewBests [data-cb]')].find((b) => b.dataset.cb === k).click(), held.key); await B.page.waitForFunction(() => { const d = window.__dirtline, n = d.ride.nextRival || (d.ride.run && d.ride.run.rival); return n && n.name === 'Alpha' && n.time === 60 && n.ghost.length > 100; }, null, { timeout: 20000 }); console.log("B rides against A's line on", held.name);
-  }
   await B.page.evaluate(() => window.__dirtline.together.h.crewSky && document.getElementById('crewLeave').click()); await B.page.waitForFunction(() => !window.__dirtline.together.crew.crew && !window.__dirtline.together.crew.sky.now, null, { timeout: 20000 }); assert.equal((await sky(B)).light, had.light, 'back under B\'s own');
   await A.page.evaluate(() => document.getElementById('crewLeave').click()); for (const P of [A, B]) await P.page.waitForFunction(() => { const c = window.__dirtline.together.crew; return !c.crew && c.joined && c.peers.size === 1; }, null, { timeout: 20000 });
 
@@ -449,6 +447,9 @@ try {
   await A.page.close();
   await B.page.waitForFunction(() => window.__dirtline.together.crew.peers.size === 0, null, { timeout: 10000 });
   await B.page.waitForFunction(() => window.__dirtline.together.models.size === 0, null, { timeout: 5000 });
+  // nobody there any more, and no crew: A's time and the line B got from A stay with B, to race on another day (src/friends.js)
+  const alone = await B.page.evaluate((k) => { const d = window.__dirtline, t = d.together; t.renderBests(); const say = document.getElementById('crewBests').innerText.replace(/\s+/g, ' '); d.ride.nextRival = null; window.__was = d.ride.run && d.ride.run.rival; [...document.querySelectorAll('#crewBests [data-cb]')].find((b) => b.dataset.cb === k).click(); return say; }, held.key); console.log('on their own:', alone); assert.match(alone, /Alpha, 1\.5 s ahead of you ?1:00/);
+  await B.page.waitForFunction(() => { const d = window.__dirtline, n = d.ride.nextRival || (d.ride.run && d.ride.run.rival); return n && n !== window.__was && n.name === 'Alpha' && n.time === 60 && n.ghost.length > 100; }, null, { timeout: 20000 });
   assert.deepEqual(errors, []);
   console.log('duo smoke OK');
 } finally {

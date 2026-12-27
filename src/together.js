@@ -30,7 +30,8 @@ import { say, titled } from './controls.js';
 import { CrewDay } from './crewday.js';
 import { CrewGoals, CREW, farWords } from './crewgoals.js';
 import { skyLine } from './crewsky.js';
-import { BEST, newsWords, runWords, secsWords } from './crewbest.js';
+import { BEST, CrewBests, newsWords, runWords, secsWords } from './crewbest.js';
+import { KEPT, Friends, apartWords } from './friends.js';
 import { FIND, bearing, outOfView, lost, layOut } from './finder.js';
 
 const $ = (id) => document.getElementById(id);
@@ -49,6 +50,7 @@ export class Together {
     this.v = new THREE.Vector3(); this.placeT = 0; this.listT = 0; this.local = [];
     this.arrows = new Map(); this.said = new Map(); this.zoneT = 0;   // out-of-view friends (src/finder.js); what each rider just said
     this.spots = new Spots(); this.shafts = new Map(); this.marks = [];   // spots pointed out (src/spot.js): their shafts of light, and those in reach, nearest first
+    this.friends = new Friends({ store: this.store() }); this.noLine = new Set(); this.lineT = 0;   // who you rode with on other days, with their times and lines (src/friends.js)
     this.sign = new Gesture(); this.met = new Map();   // your own hand off the bar (src/gesture.js), and when you last met whose
     this.voice = new Voice({
       me: () => this.me().id, peers: () => (this.crew ? [...this.crew.peers.keys()] : []), allowed: () => !!(this.crew && this.crew.joined && this.crew.crew),
@@ -81,7 +83,7 @@ export class Together {
     if (!this.crew) {
       try { this.client = await supabaseClient(); } catch { this.client = null; }
       let store = null; try { store = localStorage; } catch { /* not allowed */ }
-      this.crew = new Crew(this.transport(), this.me(), { onChange: (k, d) => this.changed(k, d), day: new CrewDay({ store }) });
+      this.crew = new Crew(this.transport(), this.me(), { onChange: (k, d) => this.changed(k, d), day: new CrewDay({ store }), friends: this.friends, mineNow: () => this.mineAre() });
     }
     const code = cleanInvite(place.crew || new URLSearchParams(location.search).get('crew') || this.crew.crew || '');
     // a page loaded in a background tab or on flaky wifi often fails the first handshake: try again before giving up
@@ -136,7 +138,8 @@ export class Together {
     if (k === 'newcomer') this.tellBests(d);
     if (k === 'best') { this.bestNews(d); if (this.h.isOpen('crew')) this.renderBests(); }
     if (k === 'ask') { const l = this.h.lineOf && this.h.lineOf(d.key); if (l) this.crew.sendLine(d.id, d.key, l.secs, l.ghost); }
-    if (k === 'line') { if (!d.ghost || !this.h.raceLine(d)) this.h.toast(`${d.name}'s line did not come through. Try again in a moment.`); }
+    if (k === 'line') { if (d.ghost) this.friends.keep(d.id, d.key, d.secs, d.ghost); else this.noLine.add(`${d.id}|${d.key}|${((this.crew.best.who.get(d.id) || {}).t || new Map()).get(d.key)}`); }
+    if (k === 'line' && !d.quiet) { if (!d.ghost || !this.h.raceLine(d)) this.h.toast(`${d.name}'s line did not come through. Try again in a moment.`); }
     if (k === 'bike') this.bikeNews(d);
     if (k === 'day') this.pastDay = d;
     if (k === 'say' && this.h.ping) this.h.ping();
@@ -220,7 +223,7 @@ export class Together {
   update(dt, now, drawn = true) {
     const ride = this.h.getRide(), bike = this.h.getBike(), crew = this.crew;
     if (!crew || !ride || !bike || document.hidden) return;   // hidden: you're parked as away (setAway)
-    crew.heal(); this.goalLook(now);
+    crew.heal(); this.goalLook(now); this.keepLines(now);
     if (this.watch) this.watchTick();
     const fr = ride.frame, g = fr.toGeo(bike.p.x, bike.p.z);
     if (now - this.placeT > 2000) { this.placeT = now; crew.place(g.lat, g.lon).catch(() => {}); }
@@ -580,7 +583,7 @@ export class Together {
     $('bCrew').title = titled(recon ? 'Riders here (P): reconnecting…' : 'Riders here (P)', this.h.touch);
   }
   renderPanel() {
-    if (!this.crew) { $('crewRoom').textContent = this.on ? 'Connecting…' : 'Online is off in Settings.'; return; }
+    if (!this.crew) { this.renderBests(); $('crewRoom').textContent = this.on ? 'Connecting…' : 'Online is off in Settings.'; return; }
     const c = this.crew, r = this.h.getRide();
     $('crewRoom').innerHTML = c.status === 'reconnecting' ? 'Connection dropped. Reconnecting by itself; keep riding.'
       : !c.joined ? 'Not connected. Riding solo.'
@@ -707,21 +710,39 @@ export class Together {
   }
   // ---------- the crew's fastest (src/crewbest.js) ----------
   tellBests(to) { if (!this.crew || !this.h.myBests) return; const list = this.h.myBests(); this.crew.best.mineAre(list); this.crew.tellBests(list, to); }
-  bestNews({ name, news, fresh }) {
+  bestNews({ name, news, fresh, back }) {
+    const away = back && !fresh ? apartWords(name, news, this.h.trailNames(), secsWords) : ''; if (away) { this.h.toast(away, 6000); this.crew.addFeed({ name, text: 'is faster than you somewhere now', kind: 'best' }); if (this.h.ping) this.h.ping(); }
     if (!fresh || !news.length) return; const names = this.h.trailNames(), n = news.find((x) => names.has(x.key)); if (!n) return;
     const text = newsWords(name, names.get(n.key), n, this.h.fmtTime); this.h.toast(text, 4000); this.crew.addFeed({ name, text: n.beat > 0 ? `beat your time on ${names.get(n.key)}` : `is the crew's fastest on ${names.get(n.key)}`, kind: 'best' }); if (n.beat > 0 && this.h.ping) this.h.ping();
   }
-  // who holds this trail, for the trail list: { name, secs, you }, or null when only you have a time on it
-  holder(key) { const c = this.crew, a = c && c.crew && c.best.who.size ? c.best.top(key) : null; return a && (a.id !== null || a.next != null) ? { name: a.name, secs: a.secs, you: a.id === null } : null; }
-  // a best run just ridden: the crew hears of it. -> what stands under the run (HTML), '' outside a crew
+  // everybody's times: your crew's with those of friends from other days, and the latter alone while nobody is reached
+  bests() { return (this.crew && this.crew.best) || (this.past ||= new CrewBests(this.friends, this.me().id)); }
+  mineAre(now = performance.now()) { const r = this.h.getRide(), b = this.bests(); if (!this.h.myBests || (this.mineOf === r && this.mineIn === b && now - this.mineT < 8000)) return b; this.mineOf = r; this.mineIn = b; this.mineT = now; b.mineAre(this.h.myBests()); return b; }   // (reads every best run of the mountain: not at each look)
+  // who holds this trail, for the trail list and the start: { name, secs, you }, or null when only you have a time on it. mine: your best on it
+  holder(key, mine = null) { const b = this.bests(); if (!b.who.size) return null; if (mine) b.mine.set(key, mine); const a = b.top(key); return a && (a.id !== null || a.next != null) ? { name: a.name, secs: a.secs, you: a.id === null } : null; }
+  // their line is here, or they are
+  canRace(id, key) { return id !== null && (!!this.friends.line(id, key) || !!(this.crew && this.crew.crew && this.crew.peers.has(id))); }
+  // a run just ridden, a best one: the crew hears of it. -> what stands under the run (HTML), '' when no friend has a time
   rode(key, secs, best) {
-    const c = this.crew; if (!c || !c.crew) return ''; if (best) { this.crew.best.mineAre(this.h.myBests()); c.tellBests([[key, secs]], undefined, true); }
-    const a = c.best.who.size ? c.best.top(key) : null, say = runWords(a, secs); return say ? `<p class="lbh crewbest"><span>${esc(say)}</span>${a.id !== null && c.peers.has(a.id) ? `<button class="btn sm" data-cb="${esc(key)}">Race ${esc(a.name)}</button>` : ''}</p>` : '';
+    const c = this.crew, b = this.bests(); if (best) { b.mineAre(this.h.myBests()); if (c && c.crew) c.tellBests([[key, secs]], undefined, true); } else this.mineAre();
+    const a = b.who.size ? b.top(key) : null, say = runWords(a, secs); return say ? `<p class="lbh crewbest"><span>${esc(say)}</span>${this.canRace(a.id, key) ? `<button class="btn sm" data-cb="${esc(key)}">Race ${esc(a.name)}</button>` : ''}</p>` : '';
   }
-  raceBest(key) { const c = this.crew, a = c && c.best.top(key); if (a && c.askLine(key)) this.h.toast(`Getting ${a.name}'s line…`, 3000); else this.h.toast('They are not riding with you right now.'); }
+  // against the line of who is fastest there: the one kept, or from them when they are here and have a newer one
+  raceBest(key) {
+    const c = this.crew, a = this.bests().top(key), l = a && a.id !== null && this.friends.line(a.id, key), here = !!(a && a.id !== null && c && c.crew && c.peers.has(a.id));
+    if (here && !(l && l.secs <= a.secs + 0.011) && c.askLine(key)) { this.h.toast(`Getting ${a.name}'s line…`, 3000); return; }
+    if (!l || !this.h.raceLine({ key, ...l })) this.h.toast('They are not riding with you right now.');
+  }
+  // the lines of friends riding with you, one after the other and quietly, those first where they are fastest: to race on another day
+  keepLines(now) {
+    const c = this.crew; if (now - this.lineT < KEPT.ASK_S * 1000 || !c || !c.best || !c.crew || !c.peers.size || c.waits || !this.h.trailNames) return; this.lineT = now;
+    const rows = c.best.rows(this.h.trailNames()); if (!rows.length) return;
+    for (const id of c.peers.keys()) { const keys = [...rows.filter((r) => r.id === id), ...rows.filter((r) => r.id !== id)].map((r) => r.key), k = this.friends.wants(id, keys, this.noLine); if (k && c.askLine(k, id, true)) return; }
+  }
   renderBests() {
-    const c = this.crew, el = $('crewBests'), rows = c && c.crew && this.h.trailNames ? c.best.rows(this.h.trailNames()) : [], sig = JSON.stringify([rows.slice(0, BEST.SHOWN), [...(c ? c.peers.keys() : [])]]); el.classList.toggle('hide', !rows.length); if (el._sig === sig) return; el._sig = sig;
-    el.innerHTML = rows.length ? `<h3>Fastest in the crew</h3>${rows.slice(0, BEST.SHOWN).map((r) => `<div class="tr${r.id === null ? ' me' : ''}"><span>${esc(r.trail)}<small>${r.id === null ? `You, by ${secsWords(r.gap)}` : `${esc(r.name)}${r.gap == null ? '' : `, ${secsWords(r.gap)} ahead of you`}`}</small></span><em>${this.h.fmtTime(r.secs)}</em>${r.id !== null && c.peers.has(r.id) ? `<button class="btn sm" data-cb="${esc(r.key)}" title="Ride this trail against ${esc(r.name)}'s line">Race</button>` : ''}</div>`).join('')}` : '';
+    const el = $('crewBests'), b = this.h.trailNames ? this.bests() : null; let rows = []; if (b && b.who.size) { this.mineAre(); rows = b.rows(this.h.trailNames()).slice(0, BEST.SHOWN).map((r) => ({ ...r, race: this.canRace(r.id, r.key) })); }
+    const sig = JSON.stringify(rows); el.classList.toggle('hide', !rows.length); if (el._sig === sig) return; el._sig = sig;
+    el.innerHTML = rows.length ? `<h3>Fastest among your friends</h3>${rows.map((r) => `<div class="tr${r.id === null ? ' me' : ''}"><span>${esc(r.trail)}<small>${r.id === null ? `You, by ${secsWords(r.gap)}` : `${esc(r.name)}${r.gap == null ? '' : `, ${secsWords(r.gap)} ahead of you`}`}</small></span><em>${this.h.fmtTime(r.secs)}</em>${r.race ? `<button class="btn sm" data-cb="${esc(r.key)}" title="Ride this trail against ${esc(r.name)}'s line">Race</button>` : ''}</div>`).join('')}` : '';
   }
   // race: src/main.js raceOrder, everybody in a race with a field of riders
   standingsHtml(race = null) {

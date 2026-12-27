@@ -116,6 +116,8 @@ Static site, no build step (ES modules). GitHub Pages serves the repo root.
 - `src/plantings.js` the beds of bushes along the walls of houses (pure, tested)
 - `src/enduro.js` an enduro's stages, times and table (pure, tested); `src/stages.js` runs one in the game
 - `src/field.js` riders to race: who, their times and plans, places and gaps (pure, tested), and drawing them
+- `src/friends.js` friends of other days: their best times and lines, kept on this device, to race when they are not there (pure, tested)
+- `src/courts.js` tennis courts, football pitches, basketball and beach volleyball courts and playgrounds, where the map has them (only loaded when it has)
 - `src/crewday.js` what everyone did while riding together, and who won what (pure, tested) · `src/daycard.js` the crew day card: a model of the mountain with everyone's lines on it (only loaded when asked for)
 - `src/crew.js` rooms, crews, rider state, group runs (pure, tested) · `src/together.js` other riders in the game · `src/net/` realtime transport + shared Supabase client
 - `src/globe.js` MapLibre globe picker · `src/spots.js` featured parks · `src/funmaps.js` made-up maps · `src/main.js` UI, input, camera, loop

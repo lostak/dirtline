@@ -523,7 +523,7 @@ function dressWorld(was = null) {
   if (again('plants') || was.smooth !== smooth) { for (const o of [grass, scrub, desert]) o.setQuality(P.plants); for (const o of [understory, strew, climbers, hedges]) o.setQuality(P.plants, smooth); for (const o of [grass, understory, scrub, desert, climbers, strew]) o.reset(); }
   if (again('shade')) { groundShade.setQuality(P.shade); groundShade.reset(); }
   if (again('life')) for (const o of [wildlife, crowd, walkers]) { o.setQuality(P.life); o.reset(); }
-  if (world && again('towns')) for (const o of [world.buildings.dress, world.buildings.boards, world.eaves, world.pave, world.banks, world.street]) o.setQuality(P.towns);
+  if (world && again('towns')) for (const o of [world.buildings.dress, world.buildings.boards, world.eaves, world.pave, world.banks, world.street, world.courts]) if (o) o.setQuality(P.towns);
 }
 // a change in the settings: all that can be is changed at once; the land, the trees and the shadows on them want the place built anew (applyGraphics)
 function changeGraphics() {
@@ -840,7 +840,7 @@ function renderProgress() {
   const noun = trailTab === 'run' ? 'ski runs' : 'bike trails';
   el.innerHTML = `<div class="tpbar"><i style="width:${(100 * done / total).toFixed(1)}%"></i></div><span>${done === total ? `All ${total} ${noun} ridden here` : `${done} of ${total} ${noun} ridden here`}</span>`;
 }
-const heldBy = (r) => { const h = together.holder(crewKey(r)); return h ? `<span class="pk held${h.you ? ' me' : ''}" title="Fastest in the crew">${h.you ? 'YOU' : esc(h.name).toUpperCase()} ${fmtTime(h.secs)}</span>` : ''; };   // who in the crew is fastest on it
+const heldBy = (r, best = null) => { const h = together.holder(crewKey(r), best && best.time); return h ? `<span class="pk held${h.you ? ' me' : ''}" title="Fastest among your friends">${h.you ? 'YOU' : esc(h.name).toUpperCase()} ${fmtTime(h.secs)}</span>` : ''; };   // which of your friends is fastest on it
 function renderTrails() {
   if (!ride || openPanel !== 'trails') return;
   const el = $('trailList');
@@ -860,7 +860,7 @@ function renderTrails() {
   const offers = trailTab === 'mtb' && !trailQ ? ride.offers.filter((o) => !ride.drawn.some((t) => t.id === o.t.id)) : [];
   el.innerHTML = offers.map((o) => `<button class="trow" data-offer="${o.t.id}">${difIcon(o.t.grade)}<span class="nm">${esc(o.t.name)}<span class="pk drw">FROM ${esc(o.by).toUpperCase()}</span></span><span class="mt">Build it</span></button>`).join('') + (list.length ? list.slice(0, 200).map((r, i) => {
     const best = bestOf(r), mdl = best ? progress.medalOf(trailId(r)) : 0;
-    return `<button class="trow${best ? ' done' : ''}" data-r="${ride.listed.indexOf(r)}">${difIcon(r.diff, r.diffEst)}<span class="nm">${mdl ? medalDot(mdl, MEDAL_NAME[mdl] + ' medal') : best ? '<span class="ck" title="Ridden">✓</span>' : ''}${esc(r.name)}${isDrawn(r.id) ? '<span class="pk drw">DRAWN</span>' : r.gravity ? '<span class="pk">PARK</span>' : ''}${heldBy(r)}${ride.dailyRoute && routeKey(r) === routeKey(ride.dailyRoute) ? '<span class="pk dly">DAILY</span>' : ''}<br><small class="muted">${fmtAway(away(r))}</small></span><span class="mt">${fmtLen(r.len)} · ↓${fmtAlt(r.drop || 0)}${best ? `<br>best ${fmtTime(best.time)}` : ''}</span></button>`;
+    return `<button class="trow${best ? ' done' : ''}" data-r="${ride.listed.indexOf(r)}">${difIcon(r.diff, r.diffEst)}<span class="nm">${mdl ? medalDot(mdl, MEDAL_NAME[mdl] + ' medal') : best ? '<span class="ck" title="Ridden">✓</span>' : ''}${esc(r.name)}${isDrawn(r.id) ? '<span class="pk drw">DRAWN</span>' : r.gravity ? '<span class="pk">PARK</span>' : ''}${heldBy(r, best)}${ride.dailyRoute && routeKey(r) === routeKey(ride.dailyRoute) ? '<span class="pk dly">DAILY</span>' : ''}<br><small class="muted">${fmtAway(away(r))}</small></span><span class="mt">${fmtLen(r.len)} · ↓${fmtAlt(r.drop || 0)}${best ? `<br>best ${fmtTime(best.time)}` : ''}</span></button>`;
   }).join('') : trailQ ? `<p class="muted" style="padding:10px">No trail here matches “${esc(trailQ)}”.</p>` : `<p class="muted" style="padding:10px">No ${trailTab === 'mtb' ? 'named bike trails' : trailTab === 'run' ? 'ski runs' : 'long paths'} mapped within 5 km. ${trailTab === 'mtb' ? 'Try ski runs or free-ride the mountain.' : ''}</p>`);
 }
 $('trailList').addEventListener('click', (e) => {
@@ -986,7 +986,7 @@ function prepareRun(r, countdown) {
   $('result').classList.add('hide');
   $('runBox').classList.remove('hide');
   $('runTime').textContent = '0:00.00';
-  const info = (rec) => `${run.daily ? `<b class="dly">DAILY #${dailyNumber(run.daily)}${run.late ? ' · PRACTICE' : ''}</b> ` : ''}${difIcon(r.diff, r.diffEst)} ${esc(r.name)} · ${fmtLen(r.len)}${stages.at(r) ? ` · stage ${stages.e.i + 1} of ${stages.e.stages.length}` : run.race && !grp ? ` · race of ${run.race.length + 1}` : run.rival ? ` · beat ${run.rival.name ? esc(run.rival.name) + ' ' : ''}${fmtTime(run.rival.time)}` : run.best ? ` · best ${fmtTime(run.best)}` : ''}${rec && !run.rival ? ` · record ${fmtTime(rec.secs)}` : ''}`;
+  const held = together.holder(crewKey(r), run.best || null), info = (rec) => `${run.daily ? `<b class="dly">DAILY #${dailyNumber(run.daily)}${run.late ? ' · PRACTICE' : ''}</b> ` : ''}${difIcon(r.diff, r.diffEst)} ${esc(r.name)} · ${fmtLen(r.len)}${stages.at(r) ? ` · stage ${stages.e.i + 1} of ${stages.e.stages.length}` : run.race && !grp ? ` · race of ${run.race.length + 1}` : run.rival ? ` · beat ${run.rival.name ? esc(run.rival.name) + ' ' : ''}${fmtTime(run.rival.time)}` : run.best ? ` · best ${fmtTime(run.best)}` : ''}${held && !held.you && !run.rival && !run.race ? ` · ${esc(held.name)} ${fmtTime(held.secs)}` : ''}${rec && !run.rival ? ` · record ${fmtTime(rec.secs)}` : ''}`;
   $('runInfo').innerHTML = info(null);
   renderRunMedals(run);
   // the trail record, when the leaderboard answers

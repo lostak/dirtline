@@ -122,6 +122,15 @@ try {
     return r && [...r.querySelectorAll('small, b')].map((e) => e.textContent.trim()).join(' | ');
   });
   assert.equal(rec, 'Daily streak | 🔥 2 days | Best 2 days | Medals | 112 | On 4 trails');
+  // a tennis court, a football pitch and a playground of the map's (src/courts.js), laid beside him and really drawn: the harness hears of a shader that does not compile
+  const courts = await page.evaluate(async () => {
+    const d = window.__dirtline, W = d.world; if (!W.courts) await W.laidCourts([{ landuse: { extent: 4096, features: [] }, at: { z: 14, x: 0, y: 0 } }]); const b = d.bike.p, sq = (x, z, l, w) => [[x - l / 2, z - w / 2], [x + l / 2, z - w / 2], [x + l / 2, z + w / 2], [x - l / 2, z + w / 2]].map(([p, q]) => [b.x + p, b.z + q]), { free, snow } = W.courts.o, had = W.courts.raw; W.courts.o.free = () => true; W.courts.o.snow = () => false;   /* (it may be winter there today) */
+   
+    W.courts.set({ grounds: [[0, 0, 36, 18], [60, 0, 60, 40], [0, 40, 25, 20]].map(([x, z, l, w], i) => ({ ring: sq(x, z, l, w), play: i === 2, cut: false, tile: 'a', id: i + 1 })), sports: [{ kind: 'tennis', x: b.x, z: b.z }] }); for (const p of W.courts.list) p.up = true;
+    const seen = new Set(); W.courts.here = null; for (let i = 0; i < 800 && seen.size < 3; i++) { if (!W.courts.meshes.length && !W.courts.work) W.courts.here = null; for (const m of W.courts.meshes) { m.frustumCulled = false; m.onAfterRender = () => seen.add(m.name); } await new Promise((r) => setTimeout(r, 50)); }
+    const out = { kinds: W.courts.list.map((p) => p.kind), drawn: [...seen].sort(), grown: W.wet(b.x, b.z) }; Object.assign(W.courts.o, { free, snow }); W.courts.set(had || { grounds: [], sports: [] }); return out;
+  });
+  assert.deepEqual(courts, { kinds: ['tennis', 'foot', 'play'], drawn: ['court-nets', 'court-stands', 'courts'], grown: true });
   assert.deepEqual(errors, [], 'no page errors');
   console.log('browser smoke ok', JSON.stringify({ ...st, ...end }));
 } finally {
