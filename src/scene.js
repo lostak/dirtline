@@ -237,7 +237,7 @@ export function createScene(canvas, { antialias = true } = {}) {
   // everything in it stood a twentieth nearer the sun, 4 m, so walls, roofs and jumps near the rider lay in their own shade
   let near = 0, far = 1; const range = (a, b) => { gl.depthRange(near = a, far = b); }, shadows = renderer.shadowMap.render;
   renderer.shadowMap.render = (...a) => { if (near === 0 && far === 1) return shadows.apply(renderer.shadowMap, a); gl.depthRange(0, 1); shadows.apply(renderer.shadowMap, a); gl.depthRange(near, far); };
-  gate.name = 'farGate'; gate.userData.soon = true; gate.frustumCulled = false; gate.renderOrder = LAST; gate.visible = false; gate.matrixAutoUpdate = false;
+  gate.name = 'farGate'; gate.userData.soon = gate.userData.untried = true; gate.frustumCulled = false; gate.renderOrder = LAST; gate.visible = false; gate.matrixAutoUpdate = false;
   gate.onBeforeRender = () => {
     if (!gate.visible) return;
     range(SPLIT, 1); renderer.render(farScene, farCam); range(0, SPLIT);

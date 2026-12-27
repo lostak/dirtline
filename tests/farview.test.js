@@ -212,6 +212,6 @@ test('haze takes the colour of the sky behind it: no pale slab in front of a blu
   // a range 4 degrees up on a clear day: the haze used to be a good deal brighter than the sky there
   const D = LIGHTS.day, hor = rgb(D.hor), sky = skyFitAt(plainSky(hor, rgb(D.zen)), [Math.cos(4 / 57.3), Math.sin(4 / 57.3), 0], [1, 0, 0]), L = (c) => 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]; assert.ok(L(hor) - L(sky) > 0.06, `${L(hor)} against ${L(sky)}`);
   assert.ok(fog.includes('if (hazeParams.w > 0.0) { hzColor = skyShown(hzColor, hazeParams.w);') && fog.includes(`else { hzColor = pow(hzColor, vec3(2.2)) * (${SKY_POST.toFixed(2)} * -hazeParams.w);`), 'as the sky hands it over');
-  const main = await (await import('node:fs/promises')).readFile(new URL('../src/main.js', import.meta.url), 'utf8'); assert.ok(main.includes('uniforms.post.value = Q.post ? 1 : 0; setHazePost(Q.post, S.renderer.toneMappingExposure, S.eye);'), 'sky and haze are told together');
+  const main = await (await import('node:fs/promises')).readFile(new URL('../src/main.js', import.meta.url), 'utf8'); assert.ok(main.includes('uniforms.post.value = pic.post ? 1 : 0; setHazePost(pic.post, S.renderer.toneMappingExposure, S.eye);'), 'sky and haze are told together');
   assert.ok(!/pow\(max\(fogColor/.test(fog), "three hands fogColor over in the screen's own space on Low: it is not taken through the curve again");
 });
