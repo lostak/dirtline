@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { shelvesOf } from '../src/eaveshade.js';
-import { UPHILL, HOLE, doorLift, sunkBays, isSunk, aroundDoor, columns } from '../src/uphill.js';
+import { UPHILL, HOLE, doorLift, sunkBays, isSunk, lightAt, aroundDoor, columns } from '../src/uphill.js';
 import { buildingMesh, uphillSkin, mesh, piece, doorOf, baysOf } from '../src/buildings.js';
 import { dress } from '../src/house-dress.js';
 import { holesOf } from '../src/climbers.js';
@@ -52,7 +52,7 @@ test('the porch goes up with its door', () => {
 test('which windows are under it: by how high the ground is before each, and none over a door that went up into their storey', () => {
   const S = { floor: 2.8, storeys: 3, seed: 40, ground: BAY.CASEMENT, upper: BAY.CASEMENT, other: BAY.SMALL }, w = baysOf(13, false), sill = HOLE[BAY.CASEMENT][1] * 2.8 / BAY.H; assert.ok(w.n >= 4);
   assert.equal(sunkBays(S, 15, 13, w, 255, () => 0), null); assert.equal(sunkBays(S, 15, 13, w, 255, () => sill - 0.2), null); assert.deepEqual([...sunkBays(S, 15, 13, w, 255, () => sill + 0.2)], Array.from({ length: w.n }, (_, c) => c)); const two = sunkBays(S, 15, 13, w, 255, () => 2.8 + sill + 0.2); assert.equal(two.size, 2 * w.n);
-  const left = sunkBays(S, 15, 13, w, 255, (s) => (s < 6.5 ? 1.5 : 0)); assert.ok(left.has(0) && !left.has(w.n - 1)); const d = sunkBays(S, 15, 13, w, 1, () => 0.5, 0.5); assert.ok(d.has(101) && !d.has(1) && !d.has(201)); assert.ok(isSunk({ sunk: [d] }, 0, 1, 1) && !isSunk({ sunk: null }, 0, 1, 1) && !isSunk({}, 0, 1, 1));
+  const left = sunkBays(S, 15, 13, w, 255, (s) => (s < 6.5 ? 1.5 : 0)); assert.ok(left.has(0) && !left.has(w.n - 1)); const d = sunkBays(S, 15, 13, w, 1, () => 0.8, 0.8); assert.ok(d.has(101) && !d.has(1) && !d.has(201)); assert.ok(isSunk({ sunk: [d] }, 0, 1, 1) && !isSunk({ sunk: null }, 0, 1, 1) && !isSunk({}, 0, 1, 1));
 });
 
 test('a strip along the wall stops at a lifted door and goes on behind it, and passes over or under one it does not touch', () => {
@@ -74,4 +74,27 @@ test('beside a lifted door no window shows a sliver, and a house on a slope cost
   const d = cut(1, 0.6, [101]); assert.deepEqual(d.stretches, [[-3, d.mid - d.half, 2], [d.mid + d.half, 0, 2]]); assert.deepEqual(cut(1, 0.2, null).stretches.map((q) => q[2]), [1, 1], 'nor the old door');
   const count = (s) => { let t = 0; for (const at of AT) for (let k = 1; k <= 30; k++) t += house(placeAt(...at), k * 7919, land(...s)).M.pos.length; return t; }, flat = count([0, 0]);
   for (const s of [[0.05, 0], [0.12, 0], [0, 0.2], [0, -0.3]]) assert.ok(count(s) <= flat * 1.12, `${s}: ${count(s) / flat}`);
+});
+
+test('the window over a door that went up only a little stays, and the door\'s wall ends under it', () => {
+  const S = { floor: 2.8, storeys: 2, seed: 40, ground: BAY.CASEMENT, upper: BAY.CASEMENT, other: BAY.SMALL }, w = baysOf(13, false), sill = 2.8 + HOLE[BAY.CASEMENT][1];
+  const a = sunkBays(S, 15, 13, w, 1, () => 0.4, 0.4, false, { H: 5.6 }); assert.ok(!a.has(101) && a.over < sill && a.over > 0.4 + UPHILL.TALL); const b = sunkBays(S, 15, 13, w, 1, () => 0.7, 0.7, false, { H: 5.6 }); assert.ok(b.has(101) && !b.over);
+});
+
+test('where the earth took a window a small one looks out over it: clear of the ground, of the roof, of the window and the balcony above, and never in a bay that keeps its own', () => {
+  let n = 0, doors = 0, houses = 0, lost = 0; each(({ b, base }, ground) => {
+    if (!b.sunk) return; const S = b.style, F = S.floor, deck = firstDeck(b), D = doorOf(b); houses++;
+    for (let i = 0; i < 4; i++) {
+      if (!b.sunk[i]) continue; const A = b.ring[i], B = b.ring[(i + 1) % 4], L = Math.hypot(B[0] - A[0], B[1] - A[1]), w = b.bays(i), door = i === b.face ? Math.floor((S.seed / 251) * w.n) : -1, M = mesh(); uphillSkin(b, M);
+      for (let c = 0; c < w.n; c++) {
+        const q = lightAt(b, i, c); if (!q) { if (b.sunk[i].has(c)) lost++; continue; } n++; const s = L / 2 + (c + 0.5 - w.n / 2) / w.k, x = A[0] + (B[0] - A[0]) * s / L, z = A[1] + (B[1] - A[1]) * s / L, g = ground(x, z) - base;
+        assert.ok([...b.sunk[i]].some((k) => k % 100 === c)); assert.ok(q[0] > g + 0.1 && q[1] < Math.min(...b.ends[i]) - base - 0.1, `${q} over ${g}`); if (i === b.face && deck) assert.ok(q[1] < deck * F - 0.1 || q[0] > deck * F, 'not behind the balcony');
+        if (c === door) { doors++; assert.ok(q[0] > b.doorUp + 2.95, 'over the little roof'); } for (const o of holesOf(b, i)) if (Math.abs((o[0] + o[1]) / 2 - s) < 0.1 && Math.abs(o[2] - base - q[0]) > 1e-6) assert.ok(Math.max(o[2], o[3] - 2.55 * F / BAY.H) - base > q[1] + 0.1 || o[3] - base < q[0], `${o.map((v) => v - base)} and ${q}`);
+        // and it is there: its piece says a small window, one storey, that begins as high as it says
+        const u = [(B[0] - A[0]) / L, (B[1] - A[1]) / L]; let lo = 99, hi = -99; for (let k = 0; k < M.pos.length / 3; k += 3) { if (M.win[k * 4 + 3] < 1 || M.sty[k * 4 + 3] !== BAY.SMALL) continue; const px = [0, 1, 2].map((e) => (M.pos[(k + e) * 3] - A[0]) * u[0] + (M.pos[(k + e) * 3 + 2] - A[1]) * u[1]), py = [0, 1, 2].map((e) => M.pos[(k + e) * 3 + 1] - base), out = (M.pos[k * 3 + 2] - A[1]) * u[0] - (M.pos[k * 3] - A[0]) * u[1]; if (Math.abs(out - UPHILL.SKIN) < 1e-4 && Math.min(...px) < s && Math.max(...px) > s) { lo = Math.min(lo, ...py); hi = Math.max(hi, ...py); } }
+        assert.ok(lo < q[0] && hi > q[1], 'built');
+      }
+    }
+  }, [[0.12, 0], [0, 0.2], [-0.16, 0.08], [0.22, 0.3], [-0.3, -0.24]]);
+  assert.ok(n > 300 && doors > 10, `${n} of them, ${doors} over doors, in ${houses} houses; ${lost} walls stay bare`);
 });

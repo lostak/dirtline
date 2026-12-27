@@ -115,8 +115,8 @@ export function spireMaterial(near, desert = false, own = null) {
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vSpire; varying vec2 vCard; varying float vSnow; uniform sampler2D cardMap;')
       .replace('#include <color_fragment>', `vec4 card = texture2D(cardMap, vCard); if (card.a < (vSnow < 0.0 ? ${LEAF.TWIGS[0].toFixed(2)} : ${LEAF.CUT.toFixed(2)})) discard;
         diffuseColor.rgb = vSpire * (0.2 + ${LEAF.LIT.toFixed(2)} * card.r); if (vSnow > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${SNOW.WHITE.join(', ')}), vSnow * smoothstep(0.2, 0.62, card.r));
-        else if (vSnow < 0.0) diffuseColor.rgb = mix(vec3(${SNOW.WHITE.join(', ')}), diffuseColor.rgb, smoothstep(${LEAF.TWIGS.map((v) => v.toFixed(2)).join(', ')}, card.a) * 0.85 + 0.15);   // (far off its twigs are finer than a dot: the snow behind them shows through)`);
+        else if (vSnow < 0.0) diffuseColor.rgb = mix(vec3(${SNOW.FOREST.BEHIND.join(', ')}), diffuseColor.rgb, smoothstep(${LEAF.TWIGS.map((v) => v.toFixed(2)).join(', ')}, card.a) * 0.85 + 0.15);   // (far off its twigs are finer than a dot: the snow behind them shows through)`);
   };
-  m.customProgramCacheKey = () => 'dirtline-spires12' + (desert ? '-desert' : own ? '-' + own.join() : '');
+  m.customProgramCacheKey = () => 'dirtline-spires13' + (desert ? '-desert' : own ? '-' + own.join() : '');
   return m;
 }

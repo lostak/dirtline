@@ -10,6 +10,7 @@ export const SNOW = {
   TRAIL: { MID: 0.22, EDGE: 1.05, SOFT: 0.16, WET: 0.72 },   // share of the riding line and of the shoulders under it; how soft its patches end; the dirt between is damp
   WOODS: 0.3,                            // less of it on the ground under thick crowns
   TREES: [0.035, 0.085],                 // a photo this dark, far away, is forest: it shows through
+  FOREST: { FROM: [0.16, 0.42], FAR: [60, 260], OPEN: 0.72, GREY: 0.7, BEHIND: [0.36, 0.37, 0.39], HUE: [1.03, 1, 0.95] },   // the same by its colour (src/decode.js canopy): from what a dot of the photo is woods .. surely; m off; share of the snow that is not seen there: between the trunks it lies in their shade; how much of the leaves' green is gone, and what twigs and bark are instead; BEHIND: what shows through a bare crown far off, snow and other twigs
   NEEDLES: 0.72, FAR: 0.5, TWIG: [0.17, 0.152, 0.14],   // most of a bough's upper side; bare twigs
   EVER: 0.8,                             // of that on trees that keep their leaves (EVER_U)
   HAZE: 1.5,                             // twigs thinner than a pixel, drawn a pixel wide: paler by this
@@ -52,11 +53,19 @@ export const SNOW_WHITE = v3(SNOW.WHITE);
 export const TIGHTS = { COLOR: [0.034, 0.037, 0.046], SKIN: [1.5, 2.1] };
 export const tightsOver = ([r, , b], snow) => snow * ss(...TIGHTS.SKIN, r / Math.max(b, 0.001));
 export const LEG_WARM = (c, on = '1.0') => `${c} = mix(${c}, ${v3(TIGHTS.COLOR)}, wetP.w * ${on} * smoothstep(${TIGHTS.SKIN.map(f).join(', ')}, ${c}.r / max(${c}.b, 0.001)));`;
+// is this dot of a photo woods? src/decode.js canopy for the shader; c: linear
+export const FOREST_GLSL = `
+        float snowW = 0.0;   // (a whole mountainside of lit woods is no darker than a meadow: under snow it was a white sheet with a tree here and there)
+        if (wetP.w > 0.0 && distance(vWorldP, cameraPosition) > ${f(SNOW.FOREST.FAR[0])}) {
+          vec3 fc = pow(max(diffuseColor.rgb, 0.0), vec3(0.4545)) * 255.0; float fl = dot(fc, vec3(0.299, 0.587, 0.114));
+          if (fc.g > fc.r * 0.98 && fc.b < fc.g * 1.3) snowW = smoothstep(${f(SNOW.FOREST.FROM[0])}, ${f(SNOW.FOREST.FROM[1])}, (1.0 - fl / 105.0) * 0.9 + (fc.g - (fc.r + fc.b) * 0.5) / (fl + 8.0) * 1.5);
+        }`;
 // the ground and the land far off (src/world.js groundMaterial): after its albedo is known. wn: its normal, dn: its grain, camD: m away
 export const SNOW_GROUND = `
         if (wetP.w > 0.0) {
-          float snowT = (1.0 - smoothstep(${f(SNOW.TREES[0])}, ${f(SNOW.TREES[1])}, dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)))) * smoothstep(60.0, 260.0, camD);
-          float snowK = wetP.w * smoothstep(${f(SNOW.STEEP[0])}, ${f(SNOW.STEEP[1])}, wn.y + (dn - 0.5) * 0.3) * (1.0 - 0.72 * snowT) * (1.0 - ${f(SNOW.WOODS)} * duffK * smoothstep(0.4, 0.6, dn));
+          float snowT = (1.0 - smoothstep(${f(SNOW.TREES[0])}, ${f(SNOW.TREES[1])}, dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)))) * smoothstep(60.0, 260.0, camD), snowF = snowW * smoothstep(${f(SNOW.FOREST.FAR[0])}, ${f(SNOW.FOREST.FAR[1])}, camD);
+          diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)) * ${v3(SNOW.FOREST.HUE)}, snowF * ${f(SNOW.FOREST.GREY)} * (1.0 - uEver));
+          float snowK = wetP.w * smoothstep(${f(SNOW.STEEP[0])}, ${f(SNOW.STEEP[1])}, wn.y + (dn - 0.5) * 0.3) * (1.0 - max(0.72 * snowT, ${f(SNOW.FOREST.OPEN)} * snowF)) * (1.0 - ${f(SNOW.WOODS)} * duffK * smoothstep(0.4, 0.6, dn));
           // (what lies under it still shows a little: hollows, stones and tussocks, or a far hillside is a blank sheet)
           float under = clamp(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)) * 5.0, 0.0, 1.0);
           // (close by not: blades and needles showed as scratches in it. There it has crumbs of its own, the earth's: sw, src/groundcover.js)
