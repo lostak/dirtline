@@ -48,7 +48,7 @@ export class Line {
 export class CrewDay {
   // store: localStorage or null; now: the clock on the wall
   constructor({ store = null, now = () => Date.now() } = {}) { this.store = store; this.now = now; this.v = 0; this.clear(); }
-  clear() { this.me = NONE(); this.line = new Line(); this.riders = new Map(); this.company = false; this.last = null; this.seen = 0; this.told = ''; this.toldAt = this.savedAt = -1e9; this.fly = null; }
+  clear() { this.me = NONE(); this.line = new Line(); this.riders = new Map(); this.company = false; this.last = null; this.seen = 0; this.told = ''; this.toldAt = this.savedAt = -1e9; this.fly = null; this.due = false; }
   // every frame: you. s: { lat, lon, y, speed, air, crashed, lift }; hops counts how often you were set down somewhere else
   step(clock, s, hops) {
     const L = this.last, dt = L ? (clock - L.clock) / 1000 : 0, same = L && L.hops === hops && dt < 1, me = this.me;
@@ -91,8 +91,10 @@ export class CrewDay {
   // your sums for the others, or null when there is nothing new to tell. soon: now, not when it is time again
   tell(clock, soon = false) {
     if (this.toldAt < 0 && !soon) this.toldAt = clock;   // (just met: nothing done yet)
-    if (!this.company || (!soon && clock - this.toldAt < DAY.TELL)) return null; const d = packSums(this.me), k = d.slice(0, -1).join(); if (k === this.told && !soon) return null;
-    this.told = k; this.toldAt = clock; return d;
+    // (told twice within a second the others hear only the first: then once more when they listen again, or the last thing you did is never known)
+    const again = this.due && clock - this.toldAt > DAY.EVERY * 1.2;
+    if (!this.company || (!soon && !again && clock - this.toldAt < DAY.TELL)) return null; const d = packSums(this.me), k = d.slice(0, -1).join(); if (k === this.told && !soon && !again) return null;
+    this.due = soon && clock - this.toldAt < DAY.EVERY * 1.2; this.told = k; this.toldAt = clock; return d;
   }
   // everyone on the card: [{ id, name, jersey, sums or null, line, you }], the same order for everybody
   rows(me) {

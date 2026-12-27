@@ -119,3 +119,10 @@ test('heights and woods nobody has loaded are taken from what is known', () => {
   const nx = 20, nz = 20, y = Float32Array.from({ length: 400 }, (_, q) => Math.floor(q / nx) * 10), t = Float32Array.from({ length: 400 }, (_, q) => (q % nx > 9 ? N : q / nx < 10 ? 1 : 0)); guessWoods(t, y, nx, nz); assert.ok(t[2 * nx + 15] > 0.9 && t[17 * nx + 15] < 0.1);
   const lum = (c) => c[0] + c[1] + c[2], [g] = wears(), [r] = wears({ dry: 1, red: 1 }), [s] = wears({ snow: 1 }); assert.ok(g[1] > g[0] && r[0] > r[1] * 1.5 && lum(s) > lum(g) * 2.5);
 });
+
+test('what is told twice within a second is told once more when the others listen again, and only then', () => {
+  const D = new CrewDay({ now: () => 1e6 }), F = new CrewDay({ now: () => 1e6 }); D.company = true; const say = (t, soon) => { const d = D.tell(t, soon); if (d) F.hear(t, { id: 'a', name: 'Ann' }, { d }); return !!d; };
+  D.me.dist = 100; assert.ok(say(1000, true)); D.me.dist = 900; assert.ok(say(1300, true)); assert.equal(F.riders.get('a').sums.dist, 100, 'the second one came too soon');
+  let told = 0; for (let t = 1500; t < 14000; t += 200) if (say(t)) told++; assert.equal(told, 1); assert.equal(F.riders.get('a').sums.dist, 900, 'and is made good');
+  D.company = false; assert.equal(D.tell(40000, true), null, 'alone: to nobody');
+});
