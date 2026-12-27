@@ -41,3 +41,17 @@ export function cricketLoop(rate, C = CRICKETS) {
   }
   let most = 1e-6; for (const v of out) most = Math.max(most, Math.abs(v)); for (let k = 0; k < n; k++) out[k] /= most; return out;
 }
+
+// A campfire near by: a low flutter under it and, over that, twigs that snap, in bursts and never in step
+export const CRACKLE = { SECS: 7, GAIN: 0.34, SNAPS: 95 };
+export const crackleGain = (loud) => CRACKLE.GAIN * clamp(loud, 0, 1);
+export function crackleLoop(rate, C = CRACKLE) {
+  const n = Math.round(rate * C.SECS), out = new Float32Array(n), h = (i, k) => { const v = Math.sin(i * 12.9898 + k * 78.233 + 9.7) * 43758.5453; return v - Math.floor(v); };
+  let low = 0, seed = 7; const next = () => { seed = Math.imul(seed ^ (seed >>> 15), 2246822519) + 0x9e3779b9 | 0; return (seed >>> 0) / 4294967296 * 2 - 1; };
+  for (let k = 0; k < n; k++) { const t = k / n * Math.PI * 2; low += (next() - low) * 0.035; out[k] = low * (0.5 + 0.2 * Math.sin(t * 23) + 0.16 * Math.sin(t * 41 + 1) + 0.1 * Math.sin(t * 67 + 2)); }
+  const m = Math.round(rate * 0.02); for (let k = 0; k < m; k++) out[k] = out[k] * (k / m) + low * 0.5 * (1 - k / m);   // (its end runs into its beginning)
+  let at = 0; for (let i = 0; i < C.SNAPS; i++) {
+    at = h(i, 1) < 0.55 ? at + 0.012 + 0.07 * h(i, 2) : h(i, 3) * C.SECS; const vol = 0.12 + 0.88 * h(i, 4) ** 5, len = Math.round(rate * (0.0015 + 0.006 * h(i, 5))), s0 = Math.round(at * rate); for (let k = 0; k < len * 5; k++) out[(s0 + k) % n] += vol * next() * Math.exp(-k / len);
+  }
+  let most = 1e-6; for (const v of out) most = Math.max(most, Math.abs(v)); for (let k = 0; k < n; k++) out[k] /= most; return out;
+}

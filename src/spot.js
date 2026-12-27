@@ -10,7 +10,8 @@ export const SPOT = {
   AHEAD: 60, WIDE: 0.6,       // how far on a jump is pointed at, and how far to a side (radians)
   PUBLIC_M: 400,              // among strangers only the marks close by; a crew's anywhere on the mountain
   MAX: 8000,                  // m from you a crew's mark may be: further is no spot on this mountain
-  WORDS: ['this spot', 'this jump', 'this roller', 'this berm'],
+  WORDS: ['this spot', 'this jump', 'this roller', 'this berm', 'a campfire'],
+  FIRE: 4,                    // the last of them, for a fire a friend lit (src/campfire.js)
   KIND: { table: 1, gap: 1, step: 1, roller: 2, berm: 3 },
 };
 // what a rider at (x, z) facing yaw points at: the nearest jump or roller in front, else where they stand.

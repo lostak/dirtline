@@ -1,5 +1,6 @@
 // The streamed world: terrain tiles (heights, imagery, trees, trail ribbons, jumps) around the rider,
 // a low-detail backdrop of the surrounding mountains, and lifts. Physics queries go through here too.
+import { FIRE } from './campfire.js';
 import { seasonFall, setFall, leavesStay } from './autumn.js';
 import { floraAt } from './flora.js';
 import { ballOf, castNear } from './nearcast.js';
@@ -875,6 +876,14 @@ export class World {
     }
     return false;
   }
+  // may a campfire burn there? Off the trails and the roads, on dry level ground, clear of trunks and walls
+  fireRoom(x, z, steep = FIRE.STEEP[0]) {
+    if (!this.terrain.has(x, z)) return false; const n = this.index.nearest(x, z, 9), g = this.ground(x, z), e = 1.2; if (n && n.dist < n.trail.width / 2 + 1.7 || this.nearLift(x, z, 5) || this.wet(x, z) || this.roads.mapped(x, z, 1.5) || !(g > -1e5)) return false;
+    if (Math.hypot(this.ground(x + e, z) - this.ground(x - e, z), this.ground(x, z + e) - this.ground(x, z - e)) / (2 * e) > steep) return false;
+    for (let k = 0; k < 6; k++) if (this.treeHit(x + Math.sin(k) * e * (k ? 1 : 0), g + 0.6, z + Math.cos(k) * e * (k ? 1 : 0))) return false; return true;
+  }
+  // the camps' fire rings within r of (x, z)
+  fireRings(x, z, r) { const out = []; if (this.wayside) for (const a of this.wayside.near(x, z, r)) if (a.kind === 'fire') out.push({ x: a.spot.x, z: a.spot.z, id: a.id }); return out; }
   // truthy when the rider runs into a trunk, or 'wall' for a building
   treeHit(x, y, z) {
     if (this.buildings && this.buildings.hit(x, y, z)) return 'wall';

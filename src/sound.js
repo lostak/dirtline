@@ -8,7 +8,7 @@
 //   the loops fade out by themselves without needing the page's code to run again.
 // - bindPage() suspends the AudioContext when the page is hidden, loses focus or is frozen, and
 //   closes it when the page is unloaded.
-import { brookGain, cricketGain, cricketLoop } from './ambience.js';
+import { brookGain, crackleGain, crackleLoop, cricketGain, cricketLoop } from './ambience.js';
 import { WOODWORK } from './bridges.js';
 export const LEASE = 0.35;
 const LOOPS = ['wind', 'tyre', 'crunch', 'skid', 'brake', 'squeal', 'hub', 'rain', 'boards'];
@@ -196,6 +196,15 @@ export class Sound {
       s.buffer = buf; s.loop = true; g.gain.value = 0; s.connect(g).connect(this.master); s.start(); this.chirps = g;
     }
     this.hold(this.chirps.gain, v);
+  }
+  // a campfire near you, from its own side. b: { loud, pan } (src/campfire.js) or null
+  crackle(b) {
+    if (!this.live() || !b && !this.hearth) return; const c = this.ctx;
+    if (!this.hearth) {
+      const d = crackleLoop(c.sampleRate), buf = c.createBuffer(1, d.length, c.sampleRate), s = c.createBufferSource(), g = c.createGain(), out = c.createStereoPanner ? c.createStereoPanner() : c.createGain(); buf.getChannelData(0).set(d);
+      s.buffer = buf; s.loop = true; g.gain.value = 0; s.connect(g).connect(out).connect(this.master); s.start(); this.hearth = { g, out };
+    }
+    if (b && this.hearth.out.pan) this.hearth.out.pan.setTargetAtTime(clamp(b.pan, -1, 1) * 0.7, c.currentTime, 0.15); this.hold(this.hearth.g.gain, b ? crackleGain(b.loud) : 0);
   }
   // two soft notes: a friend said something
   ping() {

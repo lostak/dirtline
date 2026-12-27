@@ -15,6 +15,7 @@ import { SPOT, cleanSpot, spotWords } from './spot.js';
 import { FAR, cleanFar } from './farflag.js';
 import { decodeTrail } from './drawn.js';
 import { BALL, packBall, cleanBall, cleanHit } from './snowball.js';
+import { FIRE, packFire, cleanFire } from './campfire.js';
 import { AGAIN, cleanAgain, packAgain } from './again.js';
 import { GROUP, cleanPose, packPose } from './groupshot.js';
 import { OneSky, cleanSky } from './crewsky.js';
@@ -544,7 +545,8 @@ export class Crew {
     } else if (m.type === 'best') {         // their best times on this mountain (src/crewbest.js): private crews only
       if (!this.crew) return; this.mineNow(); const w = this.best.who.get(from), back = !!w && !!w.kept, news = this.best.hear(from, name, cleanBests(m.b)); this.onChange('best', { id: from, name, news, fresh: m.f === 1, back });   // (back: a friend of another day, for the first time today)
     } else if (m.type === 'ask') {          // they want to ride against my line
-      const key = cleanKey(m.k), now = this.clock(); if (!this.crew || !key || !p || now - (p.askedAt ?? -1e9) < BEST.ASK_MS) return; p.askedAt = now; this.onChange('ask', { id: from, key });
+      const key = cleanKey(m.k), now = this.clock(); if (!this.crew || !key || !p) return; const answer = () => { p.askedAt = this.clock(); this.onChange('ask', { id: from, key: p.askKey }); p.askKey = null; }, soon = BEST.ASK_MS - (now - (p.askedAt ?? -1e9)), waits = !!p.askKey; p.askKey = key;
+      if (soon <= 0 && !waits) answer(); else if (!waits) this.later(() => { if (this.peers.get(from) === p) answer(); }, soon);   // (two of theirs may come bunched up: the last one is answered as soon as it may be, or they would wait for nothing)
     } else if (m.type === 'line') {         // the line I asked for
       const w = this.waits, key = cleanKey(m.k), secs = cleanSecs(m.t), ghost = cleanGhost(m.g); if (!this.crew || !w || w.id !== from || w.key !== key) return; this.waits = null; this.onChange('line', { id: from, name, key, secs, ghost: secs && ghost, quiet: w.quiet });
     } else if (m.type === 'sky') {          // the crew's light and season (src/crewsky.js): private crews only
@@ -556,6 +558,9 @@ export class Crew {
     } else if (m.type === 'pose') {         // they call everybody near for a group photo (src/groupshot.js): private crews only
       const now = this.clock(), c = cleanPose(m), me = this.lastState; if (!this.crew || !p || !c || !me || now - (p.poseAt ?? -1e9) < GROUP.REST / 2 || geoDist(me.lat, me.lon, c.lat, c.lon) > GROUP.NEAR) return;
       p.poseAt = now; this.onChange('pose', { id: from, name });
+    } else if (m.type === 'fire') {         // a campfire they lit, or one that burns already for who comes later (src/campfire.js)
+      const now = this.clock(), c = cleanFire(m), me = this.lastState; if (!c || !p || now - (p.fireAt ?? -1e9) < 1500 || me && geoDist(me.lat, me.lon, c.lat, c.lon) > (this.crew ? FIRE.MAX : FIRE.PUBLIC_M)) return;
+      p.fireAt = now; this.onChange('fire', { id: from, name, ...c });
     } else if (m.type === 'ball') {         // a snowball (src/snowball.js)
       const now = this.clock(), c = cleanBall(m); if (!p || !c || now - (p.ballAt ?? -1e9) < BALL.REST / 2) return; p.ballAt = now; this.onChange('ball', { id: from, name, ...c });
     } else if (m.type === 'hit') {          // theirs met somebody
@@ -693,6 +698,13 @@ export class Crew {
     const now = this.clock(); if (!this.crew || !this.peers.size || now - (this.lastPose ?? -1e9) < GROUP.REST) return false;
     this.lastPose = now; this.send({ type: 'pose', ...packPose(g) }); return true;
   }
+  // You lit a campfire: true when it went or nobody is here to hear of it, false so soon after your last
+  fire(f) {
+    const now = this.clock(); if (now - (this.lastFire ?? -1e9) < FIRE.REST) return false; this.lastFire = now;
+    this.addFeed({ name: this.me.name, text: 'lit a campfire', kind: 'spot', self: true }); if (this.peers.size) this.send({ type: 'fire', ...packFire(f) }); return true;
+  }
+  // one of yours that still burns, for one who came later
+  tellFire(f, to) { if (this.peers.has(to)) this.send({ type: 'fire', ...packFire(f) }, to); }
   // a snowball of yours, and whom it met
   ball(b) { if (this.peers.size) this.send({ type: 'ball', ...packBall(b) }); }
   ballHit(i, who) { if (this.peers.has(who)) this.send({ type: 'hit', i, w: who }); }
