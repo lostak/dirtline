@@ -23,6 +23,8 @@ import { Kits } from './kits.js';
 import { BIKE, gameWords, gameNews, letters } from './bikegame.js';
 import { jamWords, jamNews } from './jam.js';
 import { foxWords, foxNews, foxRows } from './foxtail.js';
+import { GAME_RIDER, slalomNews, slalomRows, slalomWords, timeText } from './slalom.js';
+import { FIELD } from './field.js';
 import { FoxBrush } from './foxbrush.js';
 import { inOrder } from './field.js';
 import { SPOT, Spots, pointAt, spotWords, makeShaft, tintShaft, dropShaft, shaftWide } from './spot.js';
@@ -492,7 +494,7 @@ export class Together {
     $('wbNext').onclick = () => this.nextWatch();
     $('wbRide').onclick = () => this.stopWatch();
     $('gbJoin').onclick = () => this.joinGroup();
-    for (const [id, kind] of [['crewBike', 'bike'], ['crewJam', 'jam'], ['crewFox', 'fox']]) $(id).onclick = () => { const c = this.crew; if (!c) return; if (c.inBike()) c.quitBike(); else if (c.canJoin()) c.joinBike(); else c.callBike(kind); if (this.h.isOpen('crew')) this.h.togglePanel('crew'); };
+    for (const [id, kind] of [['crewBike', 'bike'], ['crewJam', 'jam'], ['crewFox', 'fox'], ['crewSlalom', 'slalom']]) $(id).onclick = () => { const c = this.crew; if (!c) return; if (c.inBike()) c.quitBike(); else if (c.canJoin()) c.joinBike(); else if (kind === 'slalom') this.callSlalom(); else c.callBike(kind); if (this.h.isOpen('crew')) this.h.togglePanel('crew'); };
     $('bkJoin').onclick = () => { if (this.crew) this.crew.joinBike(); this.renderBike(); };
     $('bkQuit').onclick = () => { if (this.crew) this.crew.quitBike(); };
     $('gbClose').onclick = () => { if (this.crew && this.crew.group) this.crew.group.dismissed = true; $('groupBanner').classList.add('hide'); };
@@ -601,8 +603,9 @@ export class Together {
     $('crewPhoto').classList.toggle('hide', !this.crew.crew); $('crewPhoto').disabled = !this.crew.peers.size;
     $('crewBike').textContent = state('bike', 'Leave the game', 'Join the game of B-I-K-E', 'Play B-I-K-E'); $('crewJam').textContent = state('jam', 'Leave the jam', 'Join the trick jam', 'Trick jam, 90 s');
     $('crewFox').textContent = state('fox', 'Leave Foxtail', 'Join Foxtail', 'Foxtail, 2 min');
+    $('crewSlalom').textContent = state('slalom', 'Leave the slalom', 'Join the dual slalom', 'Dual slalom, 2 runs');
     const alone = !c.joined || ![...c.peers.values()].some((p) => c.together(p));
-    for (const [id, kind] of [['crewJam', 'jam'], ['crewBike', 'bike'], ['crewFox', 'fox']]) $(id).disabled = on ? on !== kind || !(c.inBike() || c.canJoin()) : kind !== 'jam' && alone;   // (a jam you can ride on your own)
+    for (const [id, kind] of [['crewJam', 'jam'], ['crewBike', 'bike'], ['crewFox', 'fox'], ['crewSlalom', 'slalom']]) $(id).disabled = on ? on !== kind || !(c.inBike() || c.canJoin()) : kind !== 'jam' && kind !== 'slalom' && alone;   // (these two you can ride on your own)
     this.renderGoals(); this.renderTricks(); this.renderBests(); this.renderDay();
     const list = this.local.slice();
     for (const p of c.peers.values()) if (!list.some((x) => x.id === p.id)) list.push({ id: p.id, name: p.name, d: Infinity });
@@ -640,10 +643,16 @@ export class Together {
   }
 
   // ---------- a game of B-I-K-E, a trick jam, or Foxtail ----------
-  riderName(id) { return this.crew && id === this.crew.me.id ? 'You' : this.nameOf(id); }
+  riderName(id) { return this.crew && id === this.crew.me.id ? 'You' : id === GAME_RIDER ? FIELD.NAMES[(this.crew && this.crew.bike ? this.crew.bike.s.v || 0 : 0) % FIELD.NAMES.length] : this.nameOf(id); }
+  // a dual slalom needs a slope first (src/slalom.js findCourse): looked for where you are, then called
+  async callSlalom() {
+    const c = this.crew; if (!c || !this.h.findSlalom || this.looking) return; this.looking = true; let at = null; try { at = await this.h.findSlalom(); } finally { this.looking = false; }
+    if (this.crew !== c || c.bike && c.bike.s.ph !== 'over') return; if (!at) return this.h.toast('No open slope near here. Try a meadow or a ski run.', 3500); c.callBike('slalom', at, 1 + Math.floor(Math.random() * 1e6));
+  }
   bikeNews({ was, s, lost }) {
     const jam = (s || was).k === 'jam'; if (jam && s && jamNews(was, s, this.crew.me.id) === 'go') this.jamBest = this.h.jamBest ? this.h.jamBest() : 0;   // (what there is to beat, as it was before this one)
-    this.renderBike(); if (this.h.isOpen('crew')) this.renderPanel(); if (lost) this.h.toast(`The ${jam ? 'trick jam' : (s || was).k === 'fox' ? 'game of Foxtail' : 'game of B-I-K-E'} ended: its caller left.`, 3000); if (!s) return; if (jam) return this.jamNews(was, s); if (s.k === 'fox') return this.foxNews(was, s);
+    if ((s || was).k === 'slalom' && this.h.slalom) this.h.slalom(was, s, this.crew.bike ? this.crew.bike.ends - this.crew.clock() : 0);
+    this.renderBike(); if (this.h.isOpen('crew')) this.renderPanel(); if (lost) this.h.toast(`The ${jam ? 'trick jam' : (s || was).k === 'fox' ? 'game of Foxtail' : (s || was).k === 'slalom' ? 'dual slalom' : 'game of B-I-K-E'} ended: its caller left.`, 3000); if (!s) return; if (jam) return this.jamNews(was, s); if (s.k === 'fox') return this.foxNews(was, s); if (s.k === 'slalom') return this.slalomNews(was, s);
     const me = this.crew.me.id, n = gameNews(was, s, me), mine = s.p.find((r) => r[0] === me);
     if ((n || (!was && !mine)) && this.h.ping) this.h.ping();
     if (n === 'letter') this.h.toast(`You take a letter: ${letters(mine[1]).split('').join('-')}`, 2600);
@@ -663,15 +672,19 @@ export class Together {
     if (n) this.heat();
     if ((n === 'win' || n === 'end') && s.p.length > 1 && this.h.foxed) this.h.foxed(Math.floor(mine[1] / 10), n === 'win');
   }
+  slalomNews(was, s) {
+    const n = slalomNews(was, s, this.crew.me.id); if (n === 'call' && this.h.ping) this.h.ping(); if (n) this.heat();
+    if ((n === 'win' || n === 'end') && this.h.slalomed) this.h.slalomed(n === 'win', !!s.win, s.p.some((r) => r[0] === GAME_RIDER));
+  }
   heat() { const el = $('bikeBox'); el.classList.remove('hot'); void el.offsetWidth; el.classList.add('hot'); }
   renderBike() {
     const c = this.crew, b = c && c.bike, el = $('bikeBox'); document.body.classList.toggle('bikegame', !!b); el.classList.toggle('hide', !b); if (!b) { this.bikeSig = ''; return; }
-    const s = b.s, me = c.me.id, mine = s.p.some((r) => r[0] === me), left = Math.max(0, Math.ceil((b.ends - c.clock()) / 1000)), clock = s.ph === 'over' ? '' : `${left}`, jam = s.k === 'jam', fox = s.k === 'fox', join = jam || fox ? c.canJoin() : !mine && s.ph === 'lobby';
+    const s = b.s, me = c.me.id, mine = s.p.some((r) => r[0] === me), left = Math.max(0, Math.ceil((b.ends - c.clock()) / 1000)), clock = s.ph === 'over' ? '' : `${left}`, jam = s.k === 'jam', fox = s.k === 'fox', slalom = s.k === 'slalom', join = jam || fox ? c.canJoin() : !mine && s.ph === 'lobby';
     if ($('bkLeft').textContent !== clock) $('bkLeft').textContent = clock; $('bkLeft').classList.toggle('low', left <= 10 && s.ph !== 'lobby');
-    const name = (id) => this.riderName(id), words = fox ? foxWords(s, me, name, c.clock() - b.heard) : jam ? jamWords(s, me, name, b.ends - c.clock(), this.jamBest) : gameWords(s, me, name), rows = (jam || fox ? (fox ? foxRows(s, c.clock() - b.heard) : s.p).map((r, i) => [...r, i + 1]).filter((r, i) => i < 3 || r[0] === me) : [...s.p].sort((x, y) => (y[0] === me) - (x[0] === me) || x[1] - y[1])).slice(0, 4), sig = JSON.stringify([words, rows, s.ph, s.turn, s.tail, mine, join, b.asked, rows.map((r) => this.riderName(r[0]))]);
+    const name = (id) => this.riderName(id), words = slalom ? slalomWords(s, me, name) : fox ? foxWords(s, me, name, c.clock() - b.heard) : jam ? jamWords(s, me, name, b.ends - c.clock(), this.jamBest) : gameWords(s, me, name), rows = (jam || fox || slalom ? (slalom ? slalomRows(s) : fox ? foxRows(s, c.clock() - b.heard) : s.p).map((r, i) => [...r, i + 1]).filter((r, i) => i < 3 || r[0] === me) : [...s.p].sort((x, y) => (y[0] === me) - (x[0] === me) || x[1] - y[1])).slice(0, 4), sig = JSON.stringify([words, rows, s.ph, s.turn, s.tail, mine, join, b.asked, rows.map((r) => this.riderName(r[0]))]);
     if (sig === this.bikeSig) return; this.bikeSig = sig;
     $('bkText').textContent = words.replace('B-I-K-E', 'B\u2011I\u2011K\u2011E');   // (never broken over two lines)
-    $('bkRiders').innerHTML = s.ph === 'lobby' ? '' : fox ? rows.map((r) => `<span class="jam${r[0] === me ? ' turn' : ''}"><small${r[0] === s.tail ? ' class="tail">🦊' : `>${r[2]}`}</small><b>${esc(this.riderName(r[0]))}</b><strong>${r[1]} s</strong></span>`).join('') : jam ? rows.map((r) => `<span class="jam${r[0] === me ? ' turn' : ''}"><small>${r[3]}</small><b>${esc(this.riderName(r[0]))}</b><strong>${r[1].toLocaleString('en-US')}</strong></span>`).join('') : rows.map((r) => `<span class="${r[0] === s.turn ? 'turn' : ''}${r[1] >= BIKE.WORD.length ? ' out' : ''}"><b>${esc(this.riderName(r[0]))}</b>${[...BIKE.WORD].map((l, i) => `<i${i < r[1] ? ' class="on"' : ''}>${l}</i>`).join('')}${s.ph === 'match' && r[2] ? '<em>✓</em>' : ''}</span>`).join('');
+    $('bkRiders').innerHTML = s.ph === 'lobby' ? '' : slalom ? rows.map((r) => `<span class="jam${r[0] === me ? ' turn' : ''}"><small>${r[4]}</small><b>${esc(this.riderName(r[0]))}</b><strong>${r[2] ? timeText(r[1]) : '–'}</strong></span>`).join('') : fox ? rows.map((r) => `<span class="jam${r[0] === me ? ' turn' : ''}"><small${r[0] === s.tail ? ' class="tail">🦊' : `>${r[2]}`}</small><b>${esc(this.riderName(r[0]))}</b><strong>${r[1]} s</strong></span>`).join('') : jam ? rows.map((r) => `<span class="jam${r[0] === me ? ' turn' : ''}"><small>${r[3]}</small><b>${esc(this.riderName(r[0]))}</b><strong>${r[1].toLocaleString('en-US')}</strong></span>`).join('') : rows.map((r) => `<span class="${r[0] === s.turn ? 'turn' : ''}${r[1] >= BIKE.WORD.length ? ' out' : ''}"><b>${esc(this.riderName(r[0]))}</b>${[...BIKE.WORD].map((l, i) => `<i${i < r[1] ? ' class="on"' : ''}>${l}</i>`).join('')}${s.ph === 'match' && r[2] ? '<em>✓</em>' : ''}</span>`).join('');
     $('bkJoin').classList.toggle('hide', !join); $('bkJoin').textContent = b.asked ? 'Joining…' : 'Join'; $('bkQuit').setAttribute('aria-label', mine ? 'Leave the game' : 'Close');
   }
 

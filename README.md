@@ -80,7 +80,7 @@ is `src/relief.js`, the buttons `src/maker.js`). Checked in `tests/drawn.accurac
 
 Everyone riding near the same mountain shares a public room (a ~10 km map cell), so you see other riders live,
 with name tags, on the minimap and on the trail map. A friend out of view gets an arrow round your bike with their name and distance. A friend on a lift sits on one of its chairs: get on just after them, or tap Ride to, and you share it. Start a private crew for an invite link and a 6-letter code;
-crews stay together wherever each rider starts. Two riders or more can play **Foxtail**: one wears the fox's tail, whoever rides up close gets it, a crash loses it, and the most seconds with someone on your heels wins (`src/foxtail.js`, the tail itself is `src/foxbrush.js`). Anyone can call a **group run** on a trail: the gate drops for
+crews stay together wherever each rider starts. Two riders or more can play **Foxtail**: one wears the fox's tail, whoever rides up close gets it, a crash loses it, and the most seconds with someone on your heels wins (`src/foxtail.js`, the tail itself is `src/foxbrush.js`). Or a **dual slalom**: two courses of gates are set side by side on the nearest open slope, everybody rides both, a gate left out costs a second and the lowest total wins; alone you race one of the game's riders (`src/slalom.js`, checked in `tests/slalom.accuracy.test.js` and `tests/browser/slalom.smoke.mjs`). Anyone can call a **group run** on a trail: the gate drops for
 everyone at the same moment and the result card shows the finish order. Ride close behind one another and you are a **train**: a small sign counts the metres and points (more the longer the train), and a jump you all take is worth extra. Any rider you meet on the trail will do. Reactions (🔥 🤙 👏) pop over your rider.
 Uses Supabase Realtime (presence + broadcast) on Dirtline's own free project; positions go out 6 times a second,
 only while someone else is in the room.
@@ -119,6 +119,7 @@ Static site, no build step (ES modules). GitHub Pages serves the repo root.
 - `src/friends.js` friends of other days: their best times and lines, kept on this device, to race when they are not there (pure, tested)
 - `src/courts.js` tennis courts, football pitches, basketball and beach volleyball courts and playgrounds, where the map has them (only loaded when it has)
 - `src/wayside.js` signposts with real names and walking times, bus stops, viewpoints with a panorama, picnic tables, troughs, trail boards and huts, where the map has them (only loaded when it has)
+- `src/slalom.js` dual slalom: where a course fits on the slope, its gates, who went round them, times and totals (pure, tested) · `src/slalomrun.js` what stands on the hill for it and the game's rider in the other course (only loaded when one is called)
 - `src/crewday.js` what everyone did while riding together, and who won what (pure, tested) · `src/daycard.js` the crew day card: a model of the mountain with everyone's lines on it (only loaded when asked for)
 - `src/crew.js` rooms, crews, rider state, group runs (pure, tested) · `src/together.js` other riders in the game · `src/net/` realtime transport + shared Supabase client
 - `src/globe.js` MapLibre globe picker · `src/spots.js` featured parks · `src/funmaps.js` made-up maps · `src/main.js` UI, input, camera, loop

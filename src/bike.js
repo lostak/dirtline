@@ -463,7 +463,7 @@ function settle(b) {
 
 // Place the bike at (x, z) facing yaw, at rest.
 export function placeBike(world, b, x, z, yaw) {
-  b.p = { x, y: world.height(x, z), z }; b.v = { x: 0, y: 0, z: 0 }; b.yaw = yaw;
+  b.p = { x, y: world.height(x, z), z }; b.v = { x: 0, y: 0, z: 0 }; b.speed = 0; b.yaw = yaw;
   b.grounded = true; b.air = null; b.crashed = 0; b.pitch = sitPitch(world, b.p, forwardOf(yaw)); b.lean = 0; b.safe = [{ x, y: b.p.y, z, yaw }]; b.charge = 0; b.hopHeld = false;
   settle(b);
 }

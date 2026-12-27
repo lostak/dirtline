@@ -35,11 +35,12 @@ export class Local {
   // run: a trail from its top down ({ pts, len }); s: m along it; u: 0..1, their own way of riding
   constructor(run, s, u = 0.5) {
     this.run = run; this.s = s; this.u = u; this.v = between(L.PACE, u); this.side = 0; this.want = 0; this.y = null; this.vy = 0; this.air = 0; this.lean = 0; this.pitch = 0; this.susp = 0; this.landed = 0; this.away = u < 0.5 ? 1 : -1; this.crouch = 0; this.k = 0; this.t = 0;
+    this.grip = this.push = 1;   // (how much better than most they corner and get going: src/slalomrun.js)
     Object.assign(this, lineAt(run.pts, s)); this.yaw = yawOf(this); this.v = this.dares(this.v); this.k = bend(run.pts, s);
   }
   // the fastest they go here, m/s: v, or what they can still brake from for the corners ahead, and for the end of the trail
   dares(v) {
-    const { pts, len } = this.run; for (let d = 0; d <= L.SEE; d += 3) { const k = Math.abs(bend(pts, this.s + d)); v = Math.min(v, Math.sqrt(L.GRIP / Math.max(k, 1e-3) + 2 * L.BRAKE * d)); }
+    const { pts, len } = this.run; for (let d = 0; d <= L.SEE; d += 3) { const k = Math.abs(bend(pts, this.s + d)); v = Math.min(v, Math.sqrt(L.GRIP * this.grip / Math.max(k, 1e-3) + 2 * L.BRAKE * d)); }
     return Math.min(v, Math.sqrt(2 * L.BRAKE * Math.max(0, len - 3 - this.s)));
   }
   // how far on, how fast and how far to the side: s, v, k, side
@@ -50,7 +51,7 @@ export class Local {
     if (gap > 0 && gap < L.WHEEL && you.speed > 1) this.want = this.away; else if (!(gap < 1.5 && gap > -L.PAST)) this.want = 0;
     // as fast as they like, but no faster than they can take what is coming
     const v = this.dares(between(L.PACE, this.u) * (this.want ? L.EASE : 1));
-    if (!this.air) this.v = Math.max(0, this.v + clamp(v - this.v, -L.BRAKE * 1.6 * dt, L.PUSH * dt));
+    if (!this.air) this.v = Math.max(0, this.v + clamp(v - this.v, -L.BRAKE * 1.6 * dt, L.PUSH * this.push * dt));
     this.s += this.v * dt; const k0 = bend(pts, this.s); this.k += (k0 - this.k) * Math.min(1, dt * 7);
     this.side += clamp(this.want * L.ASIDE - this.side, -L.OVER * dt, L.OVER * dt) * (this.air ? 0 : 1);
   }
