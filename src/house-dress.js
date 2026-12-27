@@ -12,6 +12,7 @@ import { onRoof } from './rooftop.js';
 import { BOARD, awningOf, boardSpot, firstDeck } from './shopfront.js';
 import { trim, flowers, dormered, gables } from './house-trim.js';
 import { RAILING, railingOf, fence, fences, railingGeometry, railingMaterial } from './railing.js';
+import { DORMER, dormerOf, buildDormer } from './dormer.js';
 import { roofsOf, shelvesOf } from './eaveshade.js';
 
 export const DRESS = {
@@ -25,7 +26,6 @@ export const DRESS = {
   CLOSE: 130,                                   // m: a square this near gets twice the time
   GUTTER: [0.11, 0.1, 0.045],                    // m: how far it stands out, how deep, half a downpipe
   CORNICE: [[0.34, 0.16], [0.2, 0.2], [0.07, 0.28]], ROWS: [[0.33, 0.125], [0.22, 0.125], [0.11, 0.125]], COPING: [[0.07, 0.14]],   // m: a flat roof's edge, from the top down: how far out, how high
-  DORMER: { W: 1.9, H: 1.55, ROOF: 0.62, EVERY: 5.2 },
 };
 
 const DOWN = [0, -1, 0];
@@ -48,6 +48,10 @@ export function porchOf(b, { free, ground }) {
   let deep = PORCH.DEEP, foot = yd - 0.6; for (const a of [-PORCH.HALF, 0, PORCH.HALF]) { if (!free(...at(a, PORCH.DEEP + 0.15)) || !free(...at(a, PORCH.DEEP * 0.6))) deep = PORCH.TIGHT; }
   for (const a of [-PORCH.HALF, 0, PORCH.HALF]) { const y = ground(...at(a, deep === PORCH.DEEP ? deep : PORCH.STEP)); if (y != null) foot = Math.min(foot, y); } return { deep, foot };
 }
+// which sort of dormers: a low roof has no room for the other
+export const shedDormers = (b) => b.style.pitch > 0.5 && lot(b.id, 153) < DORMER.SHED.SHARE;
+// does a spot of wing g's edge lie over another wing's roof? (a board ending level with those tiles would glimmer through them as a line of dots)
+export const overWing = (b, g, [x, , z]) => b.wings.some((q) => q !== g && Math.abs((x - q.c[0]) * q.u[0] + (z - q.c[1]) * q.u[1]) < q.hl + b.style.eave && Math.abs((x - q.c[0]) * q.v[0] + (z - q.c[1]) * q.v[1]) < q.hw + b.style.eave);
 // a clay roof with rows of tile ends under its edge, and no gutter
 export const gutterless = (b) => b.style.roof === COAT.TILES && b.style.eave <= 0.9 && !b.style.hall && lot(b.id, 151) < DRESS.GENOISE;
 export function dress(b, M, piece, N = M, rails = fences()) {
@@ -83,7 +87,7 @@ export function dress(b, M, piece, N = M, rails = fences()) {
         const inner = Math.max(0, hw - 0.1), y = eave - T + (HW - inner) * p, end = gable ? HL : HL - (HW - inner); facing(DOWN, at(-HL * sd, sd * HW, eave - T), at(-end * sd, sd * inner, y), at(end * sd, sd * inner, y), at(HL * sd, sd * HW, eave - T), boards, 1.6, 2 * HL);   // the boards under them
       }
       for (const e of [1, -1]) {
-        if (gable) for (const sd of [1, -1]) { const A = at(e * HL, sd * HW, eave), R = at(e * HL, 0, g.ridge), i = e * (hl - 0.05); const way = [u[0] * e, 0, u[1] * e], A0 = [A[0], A[1] - T, A[2]], R0 = [R[0], R[1] - T, R[2]]; if (tiled) facing(way, A0, A, R, R0, tile, ONE, HW * Math.hypot(1, p)); else facing(way, A0, R0, R, A, wood, HW, T); facing(DOWN, at(e * HL, sd * HW, eave - T), at(i, sd * HW, eave - T), at(i, 0, g.ridge - T), at(e * HL, 0, g.ridge - T), boards, 1.6, HW); }
+        if (gable) for (const sd of [1, -1]) { const dip = b.wings.length > 1 && [0.15, 0.5, 0.9].some((f) => overWing(b, g, at(e * HL, sd * HW * f, 0))) ? 0.025 : 0, A = at(e * HL, sd * HW, eave - dip), R = at(e * HL, 0, g.ridge - dip), i = e * (hl - 0.05); const way = [u[0] * e, 0, u[1] * e], A0 = [A[0], A[1] - T, A[2]], R0 = [R[0], R[1] - T, R[2]]; if (tiled) facing(way, A0, A, R, R0, tile, ONE, HW * Math.hypot(1, p)); else facing(way, A0, R0, R, A, wood, HW, T); facing(DOWN, at(e * HL, sd * HW, eave - T), at(i, sd * HW, eave - T), at(i, 0, g.ridge - T), at(e * HL, 0, g.ridge - T), boards, 1.6, HW); }
         else { facing([u[0] * e, 0, u[1] * e], at(e * HL, e * HW, eave - T), at(e * HL, -e * HW, eave - T), at(e * HL, -e * HW, eave), at(e * HL, e * HW, eave), ends, 2 * HW, tiled ? 2 * ROW : T); const w = hw - 0.1, l = HL - (HW - w), y = eave - T + (HW - w) * p; facing(DOWN, at(e * HL, e * HW, eave - T), at(e * l, e * w, y), at(e * l, -e * w, y), at(e * HL, -e * HW, eave - T), boards, 1.6, 2 * HW); }
       }
       if (clay) { const q = gable ? HL : Math.max(0, HL - HW); cap(at(-q, 0, g.ridge), at(q, 0, g.ridge), v, p); if (!gable) for (const e of [1, -1]) for (const sd of [1, -1]) { const A = at(e * HL, sd * HW, eave), B = at(e * q, 0, g.ridge), l = Math.hypot(B[0] - A[0], B[2] - A[2]) || 1; cap(A, B, [-(B[2] - A[2]) / l, (B[0] - A[0]) / l], p * HW / l); } }
@@ -97,16 +101,10 @@ export function dress(b, M, piece, N = M, rails = fences()) {
       }
       if (k) return;
       if (S.chimney) stack(u, v, g.ridge - hw * 0.22 * p - 0.5);
-      // dormers: a window and a little gable of its own out of each long slope
-      const D = DRESS.DORMER, room = gable ? hl - 1 : hl - hw * 0.8; if (dormered(b)) {
-        const n = Math.max(1, Math.min(8, Math.floor(2 * room / D.EVERY))), foot = hw * 0.62, y0 = g.ridge - foot * p, y1 = y0 + D.H, back = Math.max(0.05, foot - D.H / p), top = y1 + D.ROOF * D.W / 2, deep = Math.max(0, foot - (top - y0) / p), d = D.W / 2;
-        for (const sd of [1, -1]) for (let i = 0; i < n; i++) {
-          const a = ((i + 0.5) / n * 2 - 1) * room, q = (o, w, y) => at(a + o * sd, sd * w, y), F = { colour: S.colour, coat: S.coat };
-          flat([q(-d, foot, y0), q(d, foot, y0), q(d, foot, y1), q(-d, foot, y0), q(d, foot, y1), q(-d, foot, y1)], [[-1.5, 0.28], [1.5, 0.28], [1.5, 2.3], [-1.5, 0.28], [1.5, 2.3], [-1.5, 2.3]], { ...F, k: 1 / 3, n: 1, floor: 2.5, storeys: 1, ground: BAY.PICTURE });
-          flat([q(-d, foot, y1), q(d, foot, y1), q(0, foot, top)], [[-d, 0], [d, 0], [0, 0.6]], F);
-          flat([q(d, foot, y0), q(d, back, y1), q(d, foot, y1)], [[0, 0], [2, 1.5], [0, 1.5]], F); flat([q(-d, back, y1), q(-d, foot, y0), q(-d, foot, y1)], [[2, 1.5], [0, 0], [0, 1.5]], F);
-          const o = 0.22, R = { colour: S.roofColour, coat: S.roof }, low = y1 - o * D.ROOF; quad(q(-d - o, foot + o, low), q(0, foot + o, top), q(0, deep, top), q(-d - o, back, low), R, 1.4, 2); quad(q(0, foot + o, top), q(d + o, foot + o, low), q(d + o, back, low), q(0, deep, top), R, 1.4, 2);
-        }
+      // dormers: a window with a roof of its own out of each long slope (src/dormer.js)
+      const room = gable ? hl - 1 : hl - hw * 0.8; if (dormered(b)) {
+        const D = dormerOf({ hw, p, ridge: g.ridge }, shedDormers(b)), n = Math.max(1, Math.min(8, Math.floor(2 * room / Math.max(DORMER.EVERY, D.d * 2 + 1.6)))), wall = { colour: S.colour, coat: S.coat }, look = { wall, cheek: S.peak ? { colour: S.peak[1], coat: S.peak[0] } : wall, roof: { colour: S.roofColour, coat: S.roof }, edge: wood };
+        for (const sd of [1, -1]) for (let i = 0; i < n; i++) { const a = ((i + 0.5) / n * 2 - 1) * room; buildDormer(D, (o, w, y) => at(a + o * sd, sd * w, y), { across: [u[0] * sd, 0, u[1] * sd], out: [v[0] * sd, 0, v[1] * sd] }, look, flat, clay); }
       }
     });
   } else if (b.roof === 'pyramid') {
