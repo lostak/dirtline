@@ -139,6 +139,15 @@ try {
     const out = { drawn: [...seen].sort(), letters: letters(), up: w.up.length }; w.o.free = free; w.set(had); w.tell(names); return out;
   });
   assert.deepEqual(wayside, { drawn: ['lettering', 'wayside'], letters: ['board', 'post', 'stop', 'view'], up: 8 });
+  // and a railway (src/railway.js): its bed and rails, masts and wires, a level crossing with its lamps red, and the train they are red for
+  const rails = await page.evaluate(async () => {
+    const d = window.__dirtline, W = d.world; if (!W.rail) await W.laidRails([{ transportation: { extent: 4096, features: [{ type: 2, tags: { class: 'rail', subclass: 'rail' }, geom: [[[0, 0], [9, 9]]] }] }, at: { z: 14, x: 0, y: 0 } }]); const R = W.rail, b = d.bike.p, { road, land } = R.o, seen = new Set(), all = ['crossing lamps', 'rails', 'railside', 'train', 'wires'];
+    R.land = null; R.o.land = 'swiss'; R.o.road = (x) => Math.abs(x - b.x - 30) < 4; R.set([{ kind: 'rail', main: true, on: 0, pts: [[b.x - 900, b.z + 12], [b.x + 900, b.z + 12]] }]); let t = 1000, held = 0, cars = 0;
+    for (let i = 0; i < 900 && (seen.size < all.length || !held); i++) { if (!R.meshes.length && !R.work) R.here = null; for (const m of R.root.children) if (all.includes(m.name)) { m.frustumCulled = false; m.onAfterRender = () => seen.add(m.name); }
+      if (R.crossings.length && !(cars && held)) { for (let k = 0; k < 2000; k++) { R.run(t += 2, b.x, b.z); if (R.crossings.some((c) => R.soon(c) === 0)) break; } R.clock = t; cars = R.cars.length; held = R.stops().length; } await new Promise((r) => setTimeout(r, 50)); }
+    const out = { drawn: [...seen].sort(), held, cars: cars > 3, grown: W.wet(b.x, b.z + 12) }; R.o.road = road; R.o.land = land; R.land = null; R.clock = 0; R.set([]); return out;
+  });
+  assert.deepEqual(rails, { drawn: ['crossing lamps', 'rails', 'railside', 'train', 'wires'], held: 2, cars: true, grown: true });
   assert.deepEqual(errors, [], 'no page errors');
   console.log('browser smoke ok', JSON.stringify({ ...st, ...end }));
 } finally {

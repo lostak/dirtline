@@ -119,6 +119,7 @@ Static site, no build step (ES modules). GitHub Pages serves the repo root.
 - `src/friends.js` friends of other days: their best times and lines, kept on this device, to race when they are not there (pure, tested)
 - `src/courts.js` tennis courts, football pitches, basketball and beach volleyball courts and playgrounds, where the map has them (only loaded when it has)
 - `src/wayside.js` signposts with real names and walking times, bus stops, viewpoints with a panorama, picnic tables, troughs, trail boards and huts, where the map has them (only loaded when it has)
+- `src/railway.js` the railways of the map: bed, rails, sleepers, bridges, tunnel mouths, masts and wires, level crossings with lights, and the trains drawn on them (only loaded where there are any) · `src/trains.js` which train is where, by the clock alone, what it is made of in that country and the shape of every car (pure, tested)
 - `src/slalom.js` dual slalom: where a course fits on the slope, its gates, who went round them, times and totals (pure, tested) · `src/slalomrun.js` what stands on the hill for it and the game's rider in the other course (only loaded when one is called)
 - `src/crewday.js` what everyone did while riding together, and who won what (pure, tested) · `src/daycard.js` the crew day card: a model of the mountain with everyone's lines on it (only loaded when asked for)
 - `src/crew.js` rooms, crews, rider state, group runs (pure, tested) · `src/together.js` other riders in the game · `src/net/` realtime transport + shared Supabase client
