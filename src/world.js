@@ -877,11 +877,13 @@ export class World {
     return false;
   }
   // may a campfire burn there? Off the trails and the roads, on dry level ground, clear of trunks and walls
-  fireRoom(x, z, steep = FIRE.STEEP[0]) {
-    if (!this.terrain.has(x, z)) return false; const n = this.index.nearest(x, z, 9), g = this.ground(x, z), e = 1.2; if (n && n.dist < n.trail.width / 2 + 1.7 || this.nearLift(x, z, 5) || this.wet(x, z) || this.roads.mapped(x, z, 1.5) || !(g > -1e5)) return false;
+  fireRoom(x, z, steep = FIRE.STEEP[0], off = 1.7) {
+    if (!this.terrain.has(x, z)) return false; const n = this.index.nearest(x, z, 9), g = this.ground(x, z), e = 1.2; if (n && n.dist < n.trail.width / 2 + off || this.nearLift(x, z, 5) || this.wet(x, z) || this.roads.mapped(x, z, 1.5) || !(g > -1e5)) return false;
     if (Math.hypot(this.ground(x + e, z) - this.ground(x - e, z), this.ground(x, z + e) - this.ground(x, z - e)) / (2 * e) > steep) return false;
     for (let k = 0; k < 6; k++) if (this.treeHit(x + Math.sin(k) * e * (k ? 1 : 0), g + 0.6, z + Math.cos(k) * e * (k ? 1 : 0))) return false; return true;
   }
+  // how far (x, z) is off the edge of the nearest trail, m, below 0 on it; null: none near
+  trailEdge(x, z) { const n = this.index.nearest(x, z, 9, (t) => t.kind !== 'run'); return n ? n.dist - n.trail.width / 2 : null; }
   // the camps' fire rings within r of (x, z)
   fireRings(x, z, r) { const out = []; if (this.wayside) for (const a of this.wayside.near(x, z, r)) if (a.kind === 'fire') out.push({ x: a.spot.x, z: a.spot.z, id: a.id }); return out; }
   // truthy when the rider runs into a trunk, or 'wall' for a building

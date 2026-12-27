@@ -16,6 +16,7 @@ import { FAR, cleanFar } from './farflag.js';
 import { decodeTrail } from './drawn.js';
 import { BALL, packBall, cleanBall, cleanHit } from './snowball.js';
 import { FIRE, packFire, cleanFire } from './campfire.js';
+import { NOTE, cleanNotes, cleanThanks } from './notes.js';
 import { AGAIN, cleanAgain, packAgain } from './again.js';
 import { GROUP, cleanPose, packPose } from './groupshot.js';
 import { OneSky, cleanSky } from './crewsky.js';
@@ -561,6 +562,9 @@ export class Crew {
     } else if (m.type === 'fire') {         // a campfire they lit, or one that burns already for who comes later (src/campfire.js)
       const now = this.clock(), c = cleanFire(m), me = this.lastState; if (!c || !p || now - (p.fireAt ?? -1e9) < 1500 || me && geoDist(me.lat, me.lon, c.lat, c.lon) > (this.crew ? FIRE.MAX : FIRE.PUBLIC_M)) return;
       p.fireAt = now; this.onChange('fire', { id: from, name, ...c });
+    } else if (m.type === 'note') {         // the trail notes they left on this mountain, and which of yours they thank you for (src/notes.js): private crews only
+      const now = this.clock(); if (!this.crew || !p) return; const had = (p.noteAt || []).filter((t) => now - t < NOTE.EVERY * 4); if (had.length >= 5) return; p.noteAt = [...had, now];
+      this.onChange('note', { id: from, name, list: m.l === undefined ? null : cleanNotes(m.l, Math.floor(Date.now() / 86400000)), thanks: cleanThanks(m.t) });
     } else if (m.type === 'ball') {         // a snowball (src/snowball.js)
       const now = this.clock(), c = cleanBall(m); if (!p || !c || now - (p.ballAt ?? -1e9) < BALL.REST / 2) return; p.ballAt = now; this.onChange('ball', { id: from, name, ...c });
     } else if (m.type === 'hit') {          // theirs met somebody
@@ -705,6 +709,8 @@ export class Crew {
   }
   // one of yours that still burns, for one who came later
   tellFire(f, to) { if (this.peers.has(to)) this.send({ type: 'fire', ...packFire(f) }, to); }
+  // your trail notes of this mountain (null: only thanks), for all or for one, and the ones of theirs you thank them for
+  tellNotes(l, to, t = []) { if (!this.crew || !(l && l.length) && !t.length && !(l && !to)) return false; this.send({ type: 'note', ...(l ? { l } : {}), ...(t.length ? { t } : {}) }, to); return true; }
   // a snowball of yours, and whom it met
   ball(b) { if (this.peers.size) this.send({ type: 'ball', ...packBall(b) }); }
   ballHit(i, who) { if (this.peers.has(who)) this.send({ type: 'hit', i, w: who }); }
@@ -849,7 +855,7 @@ export class Crew {
 // A rider's run so far as [metres along, run clock] pairs, a point every 2 m; a new run starts over.
 export function raceLog(p, race) {
   let r = p.race;
-  if (!r || r.tag !== race.tag || race.t < r.hist[r.hist.length - 1][1] - 0.5) r = p.race = { tag: race.tag, hist: [] };
+  if (!r || r.tag !== race.tag || race.t < r.hist[r.hist.length - 1][1] - 0.5 || (r.now && race.at < r.now[0] - 40)) r = p.race = { tag: race.tag, hist: [] };
   const h = r.hist, last = h[h.length - 1];
   if (!last || race.at >= last[0] + 2) h.push([race.at, race.t]);
   if (h.length > 4000) h.splice(0, h.length - 4000);

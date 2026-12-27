@@ -1,5 +1,5 @@
 // Runs: named trails joined end to end, timed descents, best times and ghosts. Pure logic.
-import { polyLen, progressAlong } from './trails.js';
+import { pointAt, polyLen, progressAlong } from './trails.js';
 import { isDrawn } from './drawnid.js';
 
 // Join OSM ways that share a name and kind and meet end to end into whole trails.
@@ -115,10 +115,26 @@ function sampleAlong(pts, step) {
   return out;
 }
 
-// A timed run down one route.
+// Where the start gate stands, m into the trail, and the clock's line: the bike's place as its front wheel goes through
+export const GATE_IN = 2.5, WHEEL = 0.6;
+export const gateIn = (len) => Math.min(GATE_IN, len * 0.1);
+// WIDE: m past the gate's posts that still count as through; LEFT: m from the start at which a rider who never went through has gone for a ride of their own
+const THROUGH = { WIDE: 2.5, LEFT: 70, SECS: 1.5 };
+
+// A timed run down one route. ready: the lights count down; gate: it is open and the clock waits for you; running; done; off (you left the trail)
 export class Run {
   constructor(route) { this.route = route; this.t = 0; this.state = 'ready'; this.best = 0; this.off = 0; this.ghost = []; this.gt = 0; this.at = 0; }
-  start() { this.state = 'running'; this.t = 0; this.off = 0; this.ghost = []; this.gt = 0; }
+  // the gate is open: the clock starts when you go through it, not before
+  open() { this.state = 'gate'; this.t = 0; this.off = 0; this.was = null; }
+  // per frame while it waits: 'go' (your front wheel is through, and the clock runs from that very moment), 'left' (you rode off somewhere else) | null
+  wait(dt, b) {
+    if (this.state !== 'gate') return null; const { pts, len, width } = this.route, line = this.line ||= pointAt(pts, gateIn(len)), x = b.p.x - line.x, z = b.p.z - line.z, wide = Math.max(1.5, (width || 1.2) / 2 + 0.75) + THROUGH.WIDE;
+    const now = { on: x * line.dx + z * line.dz + WHEEL, side: x * line.dz - z * line.dx }, was = this.was || now; this.was = now;
+    if (now.on >= 0 && (was.on < 0 || (was === now && now.on < 6))) { const k = was === now ? 1 : was.on / (was.on - now.on); if (Math.abs(was.side + (now.side - was.side) * k) < wide) { this.start(dt * (1 - k)); return 'go'; } }
+    this.off = Math.hypot(b.p.x - pts[0].x, b.p.z - pts[0].z) > THROUGH.LEFT ? this.off + dt : 0; this.near = this.off > 0 && progressAlong(this.route, b.p.x, b.p.z).dist < 15; return this.off > THROUGH.SECS ? 'left' : null;
+  }
+  // t: how long ago that was, s
+  start(t = 0) { this.state = 'running'; this.t = t; this.off = 0; this.ghost = []; this.gt = 0; }
   // per frame while running: returns 'finished' | 'off' | null
   tick(dt, b) {
     if (this.state !== 'running') return null;

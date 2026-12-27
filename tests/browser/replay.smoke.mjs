@@ -63,7 +63,7 @@ try {
       };
       requestAnimationFrame(f);
     });
-    assert.equal(await page.evaluate(() => window.__dirtline.ride.run && window.__dirtline.ride.run.state), 'running', 'a timed run starts on the featured trail');
+    assert.equal(await page.evaluate(() => window.__dirtline.ride.run && window.__dirtline.ride.run.state), 'gate', 'a timed run waits at the gate of the featured trail'); await page.evaluate(() => window.__through());
     await page.keyboard.down('KeyW');
     await page.waitForFunction(() => window.__dirtline.recorder.t > 3, null, { timeout: 120000 });
     await page.keyboard.up('KeyW');

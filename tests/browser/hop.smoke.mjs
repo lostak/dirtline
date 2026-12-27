@@ -17,7 +17,11 @@ async function run(view) {
   const me = () => p.evaluate(() => { const d = window.__dirtline, b = d.bike; return { p: { ...b.p }, v: { ...b.v }, t: d.ride.run && d.ride.run.t, dist: b.stats.dist, grounded: b.grounded, still: d.ride.still }; });
   const ready = () => p.waitForFunction(() => { const d = window.__dirtline; return !d.ride.hold && !d.paused(); }, null, { timeout: 40000 });
   const settle = () => p.evaluate(() => new Promise((ok) => { let n = 0; const f = () => (++n > 4 ? ok() : requestAnimationFrame(f)); f(); }));
-  await ready(); await p.waitForFunction(() => { const r = window.__dirtline.ride.run; return r && r.state === 'running'; }, null, { timeout: 60000 });
+  await ready(); await p.waitForFunction(() => { const r = window.__dirtline.ride.run; return r && r.state === 'gate'; }, null, { timeout: 60000 });
+  // the clock waits at the start gate for as long as you do, and runs from the moment you go through it
+  const clock = () => p.evaluate(async () => { const d = window.__dirtline; for (let i = 0; i < 30; i++) await new Promise((r) => requestAnimationFrame(r)); return { state: d.ride.run.state, t: d.ride.run.t, says: document.getElementById('runTime').textContent, ghost: d.ghost.visible }; });
+  assert.deepEqual(await clock(), { state: 'gate', t: 0, says: '0:00.00', ghost: false }, `${view}: nothing is timed before the gate`);
+  await p.evaluate(() => window.__through()); { const c = await clock(); assert.ok(c.state === 'running' && c.t > 0 && c.says !== '0:00.00', `${view}: ${JSON.stringify(c)}`); }
   await p.evaluate(() => { document.getElementById('tutSkip')?.click(); });
 
   // ---- pause, same speed after ----
