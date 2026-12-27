@@ -131,6 +131,14 @@ try {
     const out = { kinds: W.courts.list.map((p) => p.kind), drawn: [...seen].sort(), grown: W.wet(b.x, b.z) }; Object.assign(W.courts.o, { free, snow }); W.courts.set(had || { grounds: [], sports: [] }); return out;
   });
   assert.deepEqual(courts, { kinds: ['tennis', 'foot', 'play'], drawn: ['court-nets', 'court-stands', 'courts'], grown: true });
+  // and a signpost, a bus stop, a viewpoint and a board (src/wayside.js), with their lettering
+  const wayside = await page.evaluate(async () => {
+    const d = window.__dirtline, W = d.world; if (!W.wayside) await W.stoodWayside([{ poi: { extent: 4096, features: [] }, at: { z: 14, x: 0, y: 0 } }]); const w = W.wayside, b = d.bike.p, { free } = w.o, had = w.raw, names = w.names, seen = new Set(), kinds = ['post', 'stop', 'view', 'board', 'picnic', 'water', 'hut', 'wait'];
+    w.o.free = () => true; w.set(kinds.map((kind, i) => ({ kind, x: b.x + 6 * Math.cos(i), z: b.z + 6 * Math.sin(i), id: i + 1, name: kind === 'stop' ? 'Post' : '' }))); w.tell([{ name: 'Sporz', x: b.x + 900, z: b.z, kind: 'place', cls: 'village' }, { name: 'North', x: b.x, z: b.z - 3000, kind: 'peak', ele: 3000 }, { name: 'South', x: b.x, z: b.z + 3000, kind: 'peak', ele: 3000 }, { name: 'West', x: b.x - 3000, z: b.z, kind: 'peak', ele: 3000 }]);
+    const letters = () => [...w.faces].map(([a]) => a.kind).sort(); for (let i = 0; i < 900 && (seen.size < 2 || w.faces.size < 4); i++) { for (const m of [w.mesh, ...w.faces.values()]) if (m) { m.frustumCulled = false; m.onAfterRender = () => seen.add(m.name); } await new Promise((r) => setTimeout(r, 50)); }
+    const out = { drawn: [...seen].sort(), letters: letters(), up: w.up.length }; w.o.free = free; w.set(had); w.tell(names); return out;
+  });
+  assert.deepEqual(wayside, { drawn: ['lettering', 'wayside'], letters: ['board', 'post', 'stop', 'view'], up: 8 });
   assert.deepEqual(errors, [], 'no page errors');
   console.log('browser smoke ok', JSON.stringify({ ...st, ...end }));
 } finally {
