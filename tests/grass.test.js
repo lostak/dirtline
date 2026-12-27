@@ -148,7 +148,7 @@ test('grass stands thick on green ground, thin on soil, sparse among stones, and
   const plain = build(() => 0, 5).tufts, lin = (rgb) => { const c = new THREE.Color().setRGB(...rgb.map((v) => v / 255), THREE.SRGBColorSpace); return [c.r, c.g, c.b]; };
   const green = onGround([94, 122, 60]), soil = onGround([138, 106, 74]), stone = onGround([190, 186, 180]);
   for (const [name, got, rgb] of [['green', green, [94, 122, 60]], ['soil', soil, [138, 106, 74]], ['stone', stone, [190, 186, 180]]]) {
-    const w = coverOf(...lin(rgb)), want = Object.keys(STAND).reduce((s, k) => s + w[k] * STAND[k], 0);
+    const w = coverOf(...lin(rgb)), want = Object.keys(STAND).reduce((s, k) => s + (w[k] || 0) * STAND[k], 0);
     assert.ok(Math.abs(got.n / plain - want) < 0.04, `${name}: ${(got.n / plain).toFixed(2)} of a full stand, want ${want.toFixed(2)}`);
   }
   assert.ok(green.n > soil.n * 1.3 && soil.n > stone.n * 2);

@@ -19,7 +19,7 @@ import { SWARD } from './sward-paint.js';
 import { TERRAIN_URL, IMAGERY, FUN_IMAGERY, tileUrl, fetchTimeout } from './loader.js';
 import { cutsFor, tileBox } from './baked.js';
 import { leafyShare, regionAt, winterOf, pinesAt } from './woods.js';
-import { kinAt, birchAt, aspenShare, fernsAt, fernShare, sageShare, mossAt, bloomsAt, setBlooms } from './kin.js';
+import { kinAt, birchAt, aspenShare, fernsAt, fernShare, sageShare, mossAt, moorAt, bloomsAt, setBlooms } from './kin.js';
 import { leafLight, hazeOnce } from './leaflight.js';
 import { creekMaterial } from './creek.js';
 import { BASIN, digTile } from './basin.js';
@@ -53,7 +53,7 @@ import { RIBS_MAP } from './farslope.js';
 import { SLENDER, sidesOf, slender } from './slender.js';
 import { SNOW_GROUND, SNOW_TRAIL, SNOW_JUMP, ICE, iceSnow } from './winter.js';
 import { WET_U, WET_PARS, WET_SKY, WET_SHEEN, PUDDLE_PARS, RAIN, WET, puddleLevel, puddleDeep, puddleBend, rutSide, wettenAs } from './rain.js';
-import { MEADOW_U, EARTH_U, earthHue, meadow, coverOf, LITTER, meadowHue, COVER_PARS, COVER_MAP, GRAIN_MAP, COVER_BUMP, LITTER_K, LITTER_MAP, FLOOR_U, floorOf, groundLights, KEEN } from './groundcover.js';
+import { MEADOW_U, MOOR_U, EARTH_U, earthHue, meadow, coverOf, LITTER, meadowHue, COVER_PARS, COVER_MAP, GRAIN_MAP, COVER_BUMP, LITTER_K, LITTER_MAP, FLOOR_U, floorOf, groundLights, KEEN } from './groundcover.js';
 import { Forest, FOREST } from './forest.js';
 import { CLIFF_PARS, CLIFF_MAP, UNBLUE_MAP } from './cliff.js';
 import { HILL_MAP } from './hillside.js';
@@ -157,7 +157,7 @@ export function groundMaterial(hole, cover = false, sea = null, clip = null) {
   m.onBeforeCompile = (sh) => {
     sh.uniforms.detailMap = { value: detailTexture() }; sh.uniforms.swardMap = { value: swardTexture() }; sh.uniforms.ribsMap = { value: ribsTexture() };
     sh.uniforms.hole = hole || { value: new THREE.Vector4(1, 1, -1, -1) };
-    sh.uniforms.wetP = WET_U; sh.uniforms.meadowK = MEADOW_U; sh.uniforms.earthK = EARTH_U; sh.uniforms.slabK = SLAB_U; sh.uniforms.slabHue = SLAB_HUE; sh.uniforms.bedMap = bedrock.U; SLAB_FACE.value ||= rockTexture(); sh.uniforms.rockMap = SLAB_FACE; sh.uniforms.floorMap = { value: floorTexture() }; sh.uniforms.floorK = FLOOR_U; if (sea) { sh.uniforms.uHorizon = sea.horizon; sh.uniforms.uZenith = sea.zenith; }
+    sh.uniforms.wetP = WET_U; sh.uniforms.meadowK = MEADOW_U; sh.uniforms.earthK = EARTH_U; sh.uniforms.moorK = MOOR_U; sh.uniforms.slabK = SLAB_U; sh.uniforms.slabHue = SLAB_HUE; sh.uniforms.bedMap = bedrock.U; SLAB_FACE.value ||= rockTexture(); sh.uniforms.rockMap = SLAB_FACE; sh.uniforms.floorMap = { value: floorTexture() }; sh.uniforms.floorK = FLOOR_U; if (sea) { sh.uniforms.uHorizon = sea.horizon; sh.uniforms.uZenith = sea.zenith; }
     if (clip) { Object.assign(sh.uniforms, clip); sh.vertexShader = clipShader(sh.vertexShader); }
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWorldP = (modelMatrix * vec4(transformed, 1.0)).xyz;')
@@ -203,7 +203,7 @@ export function groundMaterial(hole, cover = false, sea = null, clip = null) {
       .replace('#include <opaque_fragment>', WET_SKY + SLAB_POOL + WET_SHEEN + (sea ? '\nif (atSea) { vec3 toC = normalize(cameraPosition - vWorldP), away = normalize(vec3(-toC.x, 0.0, -toC.z)); outgoingLight = farSea(toC.y, ' + skyLevel('away', SEA_LOOK.RIM) + ', ' + skyLevel('away', SEA_LOOK.UPPER) + '); }\n' : '') + '#include <opaque_fragment>')
       .replace(AFTER_PARS, AFTER_PARS + (sea ? SKY_THERE_GLSL : ''));
   };
-  m.customProgramCacheKey = () => 'dirtline-ground30' + (cover ? '-cover' : '') + (hole ? '-hole' : '') + (sea ? '-sea' + sea.level : '') + (clip ? '-clip' : '');
+  m.customProgramCacheKey = () => 'dirtline-ground31' + (cover ? '-cover' : '') + (hole ? '-hole' : '') + (sea ? '-sea' + sea.level : '') + (clip ? '-clip' : '');
   return m;
 }
 
@@ -589,7 +589,7 @@ export class World {
     this.farHole = { value: new THREE.Vector4(1, 1, -1, -1) };
     this.center = null; this.disposed = false; SOIL_U.value.fill(1); earthHue(0, EARTH_U.value); STONE_MAP.value = rockTexture(); unseen([]);
     this.woods = frame ? regionAt(frame.lat0, frame.lon0) : null;   // which woods grow here
-    this.kin = frame ? kinAt(frame.lat0, frame.lon0) : 'maple'; KIN_U.uBirch.value = frame ? birchAt(frame.lat0, frame.lon0) : 0; CONIFER.broad = this.kin; this.fall = frame ? seasonFall(season, frame.lat0, frame.lon0) : null; setFall(this.fall); setBlooms(frame && !this.fall && season !== 'winter' ? bloomsAt(frame.lat0, frame.lon0) : []);
+    this.kin = frame ? kinAt(frame.lat0, frame.lon0) : 'maple'; MOOR_U.value.set(frame && !this.fun ? moorAt(frame.lat0, frame.lon0) : [1, 1, 1, 0]); KIN_U.uBirch.value = frame ? birchAt(frame.lat0, frame.lon0) : 0; CONIFER.broad = this.kin; this.fall = frame ? seasonFall(season, frame.lat0, frame.lon0) : null; setFall(this.fall); setBlooms(frame && !this.fall && season !== 'winter' ? bloomsAt(frame.lat0, frame.lon0) : []);
     this.treeMat = treeMaterial(null, !!quality.post && quality.samples !== 0);
     this.ribbonMat = trailMaterial();
     this.featMat = wettenAs(jumpMaterial(), 'wood', 0); this.woodMat = wettenAs(bridgeMaterial(), 'wood');

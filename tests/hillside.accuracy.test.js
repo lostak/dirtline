@@ -79,6 +79,6 @@ test('painted growth is gone where the land is seen at a slant, whole where you 
 test('ground that lay in the woods\' shade in the photo has the undergrowth\'s colour from the saddle, water and open ground keep their own', () => {
   const lum = (c) => c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11, dark = [0.012, 0.018, 0.012], U = HILL.UNDER;
   assert.ok(shaded(dark, 90) > 0.75 && shaded(dark, U.TO[1]) === 0 && shaded(dark, U.TO[0]) === shaded(dark, 90)); assert.equal(shaded([0.12, 0.16, 0.06], 90), 0, 'a meadow'); assert.equal(shaded([0.01, 0.018, 0.03], 90), 0, 'deep water is blue');
-  assert.ok(lum(U.HUE) > lum(dark) * 2 && lum(U.HUE) < 0.09 && U.HUE[1] > U.HUE[0] && U.HUE[0] > U.HUE[2] * 1.5, 'lighter than the shade, darker than a meadow, green over brown'); assert.ok(U.TO[1] < HILL.TO[0]);
+  assert.ok(lum(U.HUE) > lum(dark) * 2 && lum(U.HUE) < 0.09 && U.HUE[1] > U.HUE[0] && U.HUE[0] > U.HUE[2] * 1.5, 'lighter than the shade, darker than a meadow, green over brown'); assert.ok(U.TO[1] < HILL.TO[1], 'gone before the hillside is the photo again');
   for (const s of [`RAMP(${U.TO[0].toFixed(3)}, ${U.TO[1].toFixed(3)}, camD)`, `RAMP(${U.BLUE[0].toFixed(3)}, ${U.BLUE[1].toFixed(3)}, max(pc.r, pc.g) / max(pc.b, 1e-4))`, `(dn - 0.5) * ${U.GRAIN.toFixed(3)}`, 'hillK = max(hillK, under)']) assert.ok(HILL_MAP.includes(s), s);
 });

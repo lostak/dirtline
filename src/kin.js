@@ -28,7 +28,7 @@ export const TREE_FERNS = { BOXES: [[-43.8, -40.5, 144.5, 148.6, 0.07], [-39, -3
 export const BLOOMS = [
   { id: 'rhododendron', box: [33.5, 39.8, -84.8, -78], of: [['#c9729f', 0.34], ['#efe6ea', 0.12]] },           // southern Appalachians: and mountain laurel
   { id: 'meadowsweet', box: [40.5, 49, -80, -64], of: [['#e8dde0', 0.16], ['#c8779c', 0.08]] },                 // New England, Quebec: and sheep laurel
-  { id: 'gorse', box: [49.8, 59, -11, 2], of: [['#eebb12', 0.36], ['#a868b0', 0.24, 'low']] },                         // Britain and Ireland: and heather
+  { id: 'gorse', box: [49.8, 59, -11, 2], of: [['#eebb12', 0.12], ['#b06cb4', 0.55, 'low']] },                         // Britain and Ireland: and, most of all, heather
   { id: 'broom', box: [36, 44.5, -10, 12], of: [['#ecc21a', 0.26], ['#ece3ee', 0.12]] },                        // Mediterranean: and rock rose
   { id: 'alpenrose', box: [44.5, 48, 5.5, 16], of: [['#cc3f63', 0.3, 'low']] },                                        // Alps
   { id: 'wattle', box: [-44, -28, 140, 154], of: [['#efc62b', 0.24], ['#eeeae0', 0.14]] },                      // south-east Australia: and tea tree
@@ -62,6 +62,16 @@ export function sageShare(lat, lon, y) { const b = SAGE.BOXES.find((q) => inside
 
 // How much moss grows on fallen logs and boulders under the trees, 0..1: little in the dry-summer mountains of the American
 // West and round the Mediterranean, a coat of it in rain forest, a fair share elsewhere. [south, north, west, east, how much]
+// Moor and tussock: where it is cool and wet, brown open ground in the photo is no bare earth. It is last year's moor grass, heather and bracken, on peat.
+// [south, north, west, east, [r, g, b] at the ground's brightness (linear), how much of the brown ground is that]; the first box that fits
+export const MOORS = [
+  [49.8, 61, -11, 2, [1.16, 1.03, 0.58], 0.92],      // Britain and Ireland
+  [57, 71.5, 4, 31, [1.12, 1.04, 0.6], 0.8],         // Scandinavia: fell heath, dwarf birch
+  [62.5, 67, -25, -13, [1.05, 1.07, 0.6], 0.6],      // Iceland: moss heath
+  [-47.5, -40.4, 166, 174.5, [1.3, 1.02, 0.5], 0.75],// New Zealand's South Island: golden tussock
+  [-38.6, -35, 146, 149.6, [1.2, 1.03, 0.56], 0.5],  // Australian Alps: snow grass
+];
+export const moorAt = (lat, lon) => { const b = MOORS.find((q) => inside(q, lat, lon)); return b ? [...b[4], b[5]] : [1, 1, 1, 0]; };
 export const MOSS = { REST: 0.72, BOXES: [[-43.8, -40.5, 144.5, 148.6, 1], [-47.5, -34.3, 166, 178.7, 0.95], [44, 61, -135, -121.9, 1], [50, 59, -11, 2, 0.95], [30, 52, -122, -102, 0.16], [32, 42, -124.5, -114, 0.16], [34, 44.6, -10, 28, 0.35]] };
 export const mossAt = (lat, lon) => { const b = MOSS.BOXES.find((q) => inside(q, lat, lon)); return b ? b[4] : MOSS.REST; };
 export const fernsAt = (lat, lon) => TREE_FERNS.BOXES.some((b) => inside(b, lat, lon));

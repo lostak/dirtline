@@ -1,6 +1,6 @@
 // Loads and decodes map tiles off the main thread so the game never stutters while the world streams in.
 import { paintAutumn, turningShare } from './autumn.js';
-import { findTrees, groundTint, canopyGrid, coverGrid, canopy as treeAt } from './decode.js';
+import { findTrees, groundTint, canopyGrid, coverGrid, canopy as treeAt, outOfGloom } from './decode.js';
 import { Terrain } from './terrain.js';
 import { buildGrid, buildAdaptive } from './grid.js';
 const gridCaches = new Map();   // per tile: heights + RTIN error map, reused while the rider moves
@@ -180,6 +180,7 @@ self.onmessage = async (e) => {
       // (a first look comes sooner: from the heights there are. Without any, one with snow in it is not shown)
       const under = !land && m.look ? landUnder(stores, m.at) : null; if (m.look && !land && !under && snowShare(px, N) > 0.02) { self.postMessage({ id: m.id, ok: false, error: 'snow' }); return; }
       const lat = m.at && pxToLat((m.at[2] + 0.5) * 256, m.at[0]), melted = land ? meltSnow(px, N, land, lat) : under && meltSnow(px, N, under, lat, 32);
+      if (!m.fun) outOfGloom(px, N);
       const region = m.woods && REGIONS.find((r) => r.id === m.woods.id), aspens = m.woods && m.woods.id === 'aspen', leaf = aspens ? undefined : m.woods ? leafOut(px, N, await onMap, region, inLeaf) : undefined;
       markFields(px, N, [await onMap, 1], [leaf, 128], ...(region && region.photo ? [inLeaf] : []));   // (from here on px is only read for what grows where)
       const woodsPale = aspens ? paleWoods(px, N, inLeaf) : undefined;
