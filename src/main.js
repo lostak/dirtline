@@ -55,7 +55,7 @@ import { TRICKS, BOOK, describeLanding, trickWords, trickPoints, worthTelling } 
 import { STYLE_KEYS, packStyle } from './style.js';
 import { Pad, merge as mergeInput, rumbleFor, phoneBuzz } from './pad.js';
 import { Tutorial } from './tutorial.js';
-import { ResScaler, startScale, keptScale, FrameStats, ceilOf } from './perf.js';
+import { Behind, ResScaler, startScale, keptScale, FrameStats, ceilOf } from './perf.js';
 import { Post } from './post.js';
 import { Ready, Swap } from './ready.js';
 let post = null;
@@ -231,7 +231,7 @@ chooseGraphics();
 // pic: the picture as it is drawn. It follows the settings (picOf) once every program of the other one is there (changePicture)
 const picOf = () => ({ post: !!Q.post, shadows: !!Q.shadows, made: Q.post ? !!Q.ao + '/' + (Q.samples ?? 4) : '' });
 let pic = picOf(), swap = null;
-const smoothed = () => !!Q.post && Q.samples !== 0, pace = new Pace(), postNow = () => { const o = { ao: !!Q.ao, samples: Q.samples ?? 4 }, p = new Post(S.renderer, o); p.made = o.ao + '/' + o.samples; p.glow = P.glow; p.beams = P.beams; return p; };
+const smoothed = () => !!Q.post && Q.samples !== 0, pace = new Pace(), behind = new Behind(), postNow = () => { const o = { ao: !!Q.ao, samples: Q.samples ?? 4 }, p = new Post(S.renderer, o); p.made = o.ao + '/' + o.samples; p.glow = P.glow; p.beams = P.beams; return p; };
 const autoGuard = new AutoGuard();
 const scaler = new ResScaler({ min: 0.5 });
 const today = () => Math.floor(Date.now() / 864e5);
@@ -1845,7 +1845,7 @@ function riderShadows() {
 }
 function frame() {
   requestAnimationFrame(frame);
-  const now = performance.now(); if (!pace.go(now, P.limit)) return; const ms = now - lastFrame; lastFrame = now;
+  const now = performance.now(); if (!pace.go(now, P.limit) || !behind.go(now, paused() && ride && !replay && !swap && !photoFrame && !(ride.lift && ride.lift.on && ride.lift.on.friend))) return; const ms = now - lastFrame; lastFrame = now;
   const dt = Math.min(0.05, ms / 1000);
   // a portal hears when the game is being played (riding, nothing over it) and when it's loading
   if (PORTAL) { portalSdk.loading = mode === 'loading'; portalSdk.playing = mode === 'ride' && !!bike && rideDrawn && !paused() && !garage.isOpen() && !replay && !adPause && !document.hidden && $('result').classList.contains('hide'); }
@@ -1854,7 +1854,7 @@ function frame() {
   if (mode !== 'ride' || !world || !bike) return;
   // count every pass of the frame (the post pass would otherwise reset the counters to its own one call)
   S.renderer.info.autoReset = false; S.renderer.info.reset();
-  try { frameBody(now, ms, dt); } finally { blendOut(); stats.push(ms, performance.now() - now); }
+  try { frameBody(now, ms, dt); } finally { blendOut(); if (!behind.rare) stats.push(ms, performance.now() - now); }
   showStats(dt);
 }
 // render interpolation: the physics state is put back right after the frame is drawn. What is drawn is the
@@ -1879,10 +1879,10 @@ const onRoad = (at) => { const a = replay || ride.lift ? [] : [{ x: bike.p.x, z:
 let photoFrame = false;   // the frame after a photo carries the photo's own (2x) render: not a slow GPU
 let brook = null, brookT = 0;   // the creek you hear (src/ambience.js), looked for a few times a second
 function frameBody(now, ms, dt) {
-  const s = photoFrame || swap || Q.res ? null : scaler.sample(P.limit === 30 ? ms / 2 : ms); if (s) { if (!pic.post) resize(); keepRes(); }
+  const s = photoFrame || swap || Q.res || behind.rare ? null : scaler.sample(P.limit === 30 ? ms / 2 : ms); if (s) { if (!pic.post) resize(); keepRes(); }
   // Auto's safety net: smooth beats pretty. Frames slow even at the scaler's floor: a step down from the next ride
   // (not for a screen that is merely held at 30 frames a second: neither the pixels nor the processor are what's slow)
-  if (!photoFrame && !swap && !replay && settings.quality === 'auto' && QN !== 'low' && autoGuard.sample(scaler.futile && stats.cpuMs() < 12 ? 16.7 : ms, scaler.scale <= scaler.min || scaler.futile)) {
+  if (!photoFrame && !swap && !behind.rare && !replay && settings.quality === 'auto' && QN !== 'low' && autoGuard.sample(scaler.futile && stats.cpuMs() < 12 ? 16.7 : ms, scaler.scale <= scaler.min || scaler.futile)) {
     settings.autoCap = stepDown(QN); saveSettings();
     toast(`Graphics on Auto: ${settings.autoCap === 'low' ? 'Low' : 'Medium'} from your next ride, to keep it smooth.`, 4000);
   }
@@ -2701,4 +2701,4 @@ if (!qs.get('at') && PORTAL && PORTAL.land) {
   if (Number.isFinite(lat) && Number.isFinite(lon)) startRide({ ...(f || {}), name: qs.get('n') || (f && f.name) || 'Trails', lat, lon, trail: qs.get('t') || (f && f.trail) || undefined, challenge, crew: (qs.get('crew') || '').toUpperCase() || undefined, daily: /^\d{4}-\d\d-\d\d$/.test(qs.get('d') || '') ? qs.get('d') : undefined, drawn: decodeTrail(qs.get('dl')) ? qs.get('dl') : undefined });
   else showPicker();
 } else showPicker();
-window.__dirtline = { get dual() { return dual; }, get dash() { return dash; }, notes, leaveNote, get noteNear() { return noteNear; }, fires, lightFire, firePlace, again, balls, throwBall, tilt, ready, decodeTrail, graphics: { get G() { return G; }, get Q() { return Q; }, get waits() { return gfxPanel.waits(); } }, farBook, get ghost() { return ghostModel; }, desert, beams, get post() { return post; }, houseShade, evening, drawScene: (t) => S.draw(t, world && world.farRoot), stage: S, tmap, maker, layDrawn, trailLink, sketches, paused, get tumble() { return tumble; }, dust, strew, climbers, hedges, groundShade, wildlife, crowd, walkers, locals, field, stages, train, company, line: lineAhead, castShade, get frameNow() { return lastFrame; }, get swap() { return swap; }, screenRatio: () => (pic.post ? most() : own() * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; QN = effectiveQuality(q, DEV, settings.autoCap); Q = QUALITY[QN]; resize(); }, get quality() { return QN; }, dev: DEV, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage, peakLabels, tshade, treeShade, understory, birds, scaler };
+window.__dirtline = { get dual() { return dual; }, get dash() { return dash; }, notes, leaveNote, get noteNear() { return noteNear; }, fires, lightFire, firePlace, again, balls, throwBall, tilt, ready, decodeTrail, graphics: { get G() { return G; }, get Q() { return Q; }, get waits() { return gfxPanel.waits(); } }, behind, farBook, get ghost() { return ghostModel; }, desert, beams, get post() { return post; }, houseShade, evening, drawScene: (t) => S.draw(t, world && world.farRoot), stage: S, tmap, maker, layDrawn, trailLink, sketches, paused, get tumble() { return tumble; }, dust, strew, climbers, hedges, groundShade, wildlife, crowd, walkers, locals, field, stages, train, company, line: lineAhead, castShade, get frameNow() { return lastFrame; }, get swap() { return swap; }, screenRatio: () => (pic.post ? most() : own() * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; QN = effectiveQuality(q, DEV, settings.autoCap); Q = QUALITY[QN]; resize(); }, get quality() { return QN; }, dev: DEV, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage, peakLabels, tshade, treeShade, understory, birds, scaler };

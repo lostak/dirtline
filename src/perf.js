@@ -108,3 +108,16 @@ export class FrameStats {
   cpuMs() { let s = 0; for (let k = 0; k < this.count; k++) s += this.cpu[k]; return this.count ? s / this.count : 0; }
   reset() { this.i = 0; this.count = 0; }
 }
+
+// Behind an open page the ride stands still. A device that takes long over a picture then draws it less often, so that the page itself scrolls and answers at
+// once. The longest wait since the last picture says what a picture costs here; a quick device never notices.
+export const BEHIND = { LATE: 60, TIMES: 4, MOST: 1500 };
+export class Behind {
+  constructor() { this.at = this.drawn = this.most = 0; this.rare = this.skipped = false; }
+  // is it time for a picture? calm: a page is open over the ride. rare: this picture comes late on purpose, so its wait says nothing about the device
+  go(now, calm) {
+    if (this.at) this.most = Math.max(this.most, now - this.at); this.at = now;
+    if (calm && this.most > BEHIND.LATE && now - this.drawn < Math.min(BEHIND.MOST, this.most * BEHIND.TIMES)) { this.skipped = true; return false; }
+    this.rare = this.skipped; this.skipped = false; this.drawn = now; this.most = 0; return true;
+  }
+}
