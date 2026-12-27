@@ -13,6 +13,7 @@ import { lightOnce, hazeOnce } from './leaflight.js';
 import { SOD, SOD_GLSL, paintSod, sodCards } from './sod.js';
 import { SNOW } from './winter.js';
 import { dampen } from './rain.js';
+import { ROCKIES } from './flora.js';
 import { inView, viewOf, TURN } from './inview.js';
 export { inView, viewOf, TURN };
 
@@ -62,9 +63,9 @@ const DUFF = [0.06, 0.04, 0.018];     // linear: sRGB ~ (70, 56, 36), dry needle
 // on a slope a tuft leans this far from upright to square with the ground, and so takes the sun as the ground does
 export const LEAN = 0.7;
 // Wildflowers: open meadows flower in patches, one species leading each patch and a few of another mixed in,
-// as mountain meadows do (lupine, arnica, paintbrush, aster, fireweed). Shade (canopy), steep ground, trails
-// and water get none; dry, yellowed grass has fewer. One instanced mesh a shape (three draw calls),
-// about 60 triangles a clump.
+// as mountain meadows do: which ones, src/flora.js says by the place. Shade (canopy), steep ground, trails
+// and water get none; dry, yellowed grass has fewer. One instanced mesh a shape (three or four draw calls in a place),
+// about 60 triangles a clump. The rings beyond have them as spots of their colour.
 export const FLOWERS = {
   PATCH: 7,            // m: the patch cells
   SHARE: 0.3,          // of lush meadow cells that are in flower (DRY of that where the grass is dry)
@@ -72,11 +73,15 @@ export const FLOWERS = {
   DENSE: 0.3,          // of the tufts in a flowering patch that carry a flower
   MIX: 0.2,            // flowers of a second species in a patch
   OPEN: 0.2,           // canopy over this: too shady
-  FLAT: 0.85,          // normal.y under this: too steep
-  SHAPES: ['daisy', 'spike', 'brush'],
+  FLAT: 0.78,          // normal.y under this: too steep
+  BEND: [2.6, 0.31],   // m: how far the edges of the patches wander, and how often
+  FAR: { SHARE: [0, 0.3, 0.42], KEEP: 0.3, SLIM: 0.7, TALL: [1, 0.85, 0.55] },   // of the clumps of the ring beyond and of the third in a flowering patch, how many are in its colour; how much of the grass is left in that, how wide and high they are of a clump
+  SHAPES: ['daisy', 'spike', 'brush', 'cup', 'globe'],
   // name, colour (sRGB), stem height (m), shape
-  SPECIES: [['lupine', '#6a5cc8', 0.45, 'spike'], ['arnica', '#f0c02a', 0.3, 'daisy'], ['paintbrush', '#d4402c', 0.32, 'brush'], ['aster', '#e9e4ef', 0.25, 'daisy'], ['fireweed', '#cf4e93', 0.55, 'spike']],
+  SPECIES: ROCKIES,    // where a world does not say (world.flora)
 };
+// the flowering patch a spot lies in: cells whose edges wander, so no meadow is a chequerboard
+export function patchOf(x, z) { const [a, k] = FLOWERS.BEND, P = FLOWERS.PATCH; return [Math.floor((x + a * Math.sin(z * k + 1.3 * Math.sin(x * k * 0.6))) / P), Math.floor((z + a * Math.sin(x * k * 1.1 + 2 + 1.3 * Math.sin(z * k * 0.7))) / P)]; }
 export const LAWN = { LEFT: 0.16, H: 0.5 };   // round the houses: the share of tufts the mower left, and how high they are
 // lush: the imagery's open-ground tint is green rather than straw
 const FLOWER_SWAY = '0.12';
@@ -128,10 +133,11 @@ export function clumpGeometry(wide = 1) {
 }
 
 // A flower clump, by the shape its species grows in: 'daisy' a ring of petals round a raised disc, 'spike' whorls of
-// florets thinning up the stem over the buds at its tip, 'brush' ragged bracts dipped in colour. Two or three stems of
+// florets thinning up the stem over the buds at its tip, 'brush' ragged bracts dipped in colour, 'cup' five broad petals round
+// a yellow heart, 'globe' a round head. Two or three stems of
 // uneven height out of a few leaves. Unit height, scaled per instance; across it is in metres. petal: 1 where the
 // species' colour goes, 0 on green parts and a daisy's disc. Everything is lit from above on both sides, like the grass.
-const STEMS = { daisy: [[0, 0, 1], [0.075, 0.035, 0.8], [-0.04, 0.07, 0.66]], spike: [[0, 0, 1], [0.07, -0.05, 0.78]], brush: [[0, 0, 1], [0.05, 0.03, 0.86], [-0.035, 0.05, 0.72]] };
+const STEMS = { daisy: [[0, 0, 1], [0.075, 0.035, 0.8], [-0.04, 0.07, 0.66]], spike: [[0, 0, 1], [0.07, -0.05, 0.78]], brush: [[0, 0, 1], [0.05, 0.03, 0.86], [-0.035, 0.05, 0.72]], cup: [[0, 0, 1], [0.08, 0.03, 0.84], [-0.05, 0.07, 0.7]], globe: [[0, 0, 1], [0.065, -0.045, 0.82], [-0.05, 0.06, 0.68]] };
 export function flowerGeometry(shape) {
   const pos = [], col = [], petal = [], GREEN = [0.16, 0.28, 0.1], DARK = [0.08, 0.15, 0.05], TAU = Math.PI * 2;
   const tri = (a, b, c, ca, cb = ca, cc = ca, p = 1) => { pos.push(...a, ...b, ...c); col.push(...ca, ...cb, ...cc); petal.push(p, p, p); };
@@ -151,6 +157,15 @@ export function flowerGeometry(shape) {
         const f = k / (W - 1), y = top * (0.46 + 0.5 * f), r = 0.03 * (1 - 0.78 * f), h = 0.075 * (1 - 0.45 * f);
         for (let i = 0; i < P; i++) { const a = turn + i * TAU / P + k * 0.8; tri(at(0.003, a, y + h * 0.9), at(r, a + 0.6, y + h * 0.15), at(r, a - 0.6, y - h * 0.1), grey(0.55), grey(1.15 - 0.35 * f), grey(0.95 - 0.35 * f)); }
       }
+    } else if (shape === 'cup') {
+      // open to the sky and a little to one side, its petals standing up round the heart
+      const N = 5, lx = Math.cos(turn) * 0.5, lz = Math.sin(turn) * 0.5, head = (r, a, up) => { const x = Math.cos(a) * r, z = Math.sin(a) * r; return [ox + x, top + up - (x * lx + z * lz) * 2.2, oz + z]; };
+      for (let i = 0; i < N; i++) { const a = turn + i * TAU / N, l = head(0.032, a + 0.52, 0.06), k = head(0.032, a - 0.52, 0.06), t = head(0.037, a, 0.085); tri(head(0.003, a, -0.02), l, k, grey(0.55), grey(0.95), grey(0.84)); tri(k, l, t, grey(0.84), grey(0.95), grey(1.1)); }
+      for (let i = 0; i < 3; i++) tri(head(0.008, i * TAU / 3, 0.015), head(0, 0, 0.05), head(0.008, (i + 1) * TAU / 3, 0.015), [0.5, 0.34, 0.03], [0.7, 0.5, 0.06], [0.5, 0.34, 0.03], 0);
+    } else if (shape === 'globe') {
+      // a ball of florets: two rings of points and a tip, darker below
+      const N = 6, R = 0.026, h = 0.075, y0 = top - 0.03, ring = (r, a, y) => at(r, a, y0 + y * h);
+      for (let i = 0; i < N; i++) { const a = turn + i * TAU / N, b = a + TAU / N, m = a + TAU / N / 2; tri(ring(0.004, m, 0), ring(R, b, 0.45), ring(R, a, 0.45), grey(0.42), grey(0.8), grey(0.72)); tri(ring(R, a, 0.45), ring(R, b, 0.45), ring(R * 0.62, m, 0.9), grey(0.72), grey(0.8), grey(1.05)); tri(ring(R * 0.62, m, 0.9), ring(R * 0.62, m + TAU / N, 0.9), ring(0, 0, 1.12), grey(1), grey(1), grey(1.15)); }
     } else {
       for (let i = 0; i < 14; i++) {
         const a = turn + i * 2.4, up = (i % 7) / 6, y = top * (0.6 + 0.24 * up), r = 0.03 - 0.018 * up;
@@ -280,7 +295,7 @@ export class Grass {
     if (tint === null && world.coverAt) tint = seenHere(world, ci * C + C / 2, cj * C + C / 2, C / 3);
     if (!grassy(tint)) return { mat: new Float32Array(0), col: new Float32Array(0), n: 0, fmat: new Float32Array(0), fcol: new Float32Array(0), fn: 0, incomplete, wait: null, at: performance.now() };
     const steppe = world.dryAt ? juniperShare(world.dryAt(ci * C + C / 2, cj * C + C / 2)) : 0, hue = meadowHue(steppe);
-    const share = FLOWERS.SHARE * (lush(tint) ? 1 : FLOWERS.DRY) * (1 + (FLOWERS.STEPPE - 1) * steppe), SP = FLOWERS.SPECIES;
+    const share = FLOWERS.SHARE * (lush(tint) ? 1 : FLOWERS.DRY) * (1 + (FLOWERS.STEPPE - 1) * steppe) * (world.flora ? world.flora.much : 1), SP = world.flora ? world.flora.species : FLOWERS.SPECIES;
     for (let j = j0; j < j1; j++) { if (j > j0) yield; for (let i = i0; i < i1; i++) {
       const h1 = hash(i, j), h2 = hash(j + 7, i - 3);
       if (h1 > 0.78) continue;
@@ -317,9 +332,17 @@ export class Grass {
       if (cv > 0) { const k = (cv - glade) * 0.42; c.setRGB(c.r + (DUFF[0] - c.r) * k, c.g + (DUFF[1] - c.g) * k, c.b + (DUFF[2] - c.b) * k); }
       // that is the photo's colour: now what has to be lit to look like it, as the ground itself does (src/phototrue.js)
       col.push(...photoAlbedo([c.r, c.g, c.b]).map((u) => u * v));
+      // farther off a clump in flower is a spot of its colour among the green ones
+      if (this.far && share > 0 && !mown && cv <= FLOWERS.OPEN && nr.y >= FLOWERS.FLAT && hash(i + 53, j + 29) < FLOWERS.FAR.SHARE[this.far]) {
+        const [px, pz] = patchOf(gx, gz); if (hash(px + 101, pz - 77) < share) {
+          let k = Math.floor(hash(px - 5, pz + 9) * SP.length); if (hash(i - 71, j + 3) < FLOWERS.MIX) k = Math.floor(hash(i + 13, j - 41) * SP.length);
+          const { KEEP, SLIM, TALL } = FLOWERS.FAR, at = col.length - 3; fc.set(SP[k][1]); col[at] = col[at] * KEEP + fc.r * (1 - KEEP); col[at + 1] = col[at + 1] * KEEP + fc.g * (1 - KEEP); col[at + 2] = col[at + 2] * KEEP + fc.b * (1 - KEEP);
+          s.set(sc * SLIM, s.y * TALL[this.far], sc * SLIM); m.compose(p, q, s); mat.length -= 16; mat.push(...m.elements);
+        }
+      }
       // a flower beside this tuft, in a flowering patch on open, gentle ground
       if (!this.far && cv <= FLOWERS.OPEN && nr.y >= FLOWERS.FLAT && off > 0.35) {
-        const px = Math.floor(gx / FLOWERS.PATCH), pz = Math.floor(gz / FLOWERS.PATCH);
+        const [px, pz] = patchOf(gx, gz);
         if (hash(px + 101, pz - 77) < share && hash(i + 53, j + 29) < FLOWERS.DENSE * (this.q.bloom || 1)) {
           let k = Math.floor(hash(px - 5, pz + 9) * SP.length);
           if (hash(i - 71, j + 3) < FLOWERS.MIX) k = Math.floor(hash(i + 13, j - 41) * SP.length);
@@ -327,7 +350,7 @@ export class Grass {
           fq.setFromAxisAngle(up, h3 * 6.283);
           s.set(1, sp[2] * (0.8 + h3 * 0.4), 1); p.set(fx, world.ground(fx, fz) - 0.02, fz);
           m.compose(p, fq, s); fmat.push(...m.elements);
-          fc.set(sp[1]).multiplyScalar(0.9 + h1 * 0.2); fcol.push(fc.r, fc.g, fc.b, k);
+          fc.set(sp[1]).multiplyScalar(0.9 + h1 * 0.2); fcol.push(fc.r, fc.g, fc.b, k + 32 * FLOWERS.SHAPES.indexOf(sp[3]));
         }
       }
     } }
@@ -379,13 +402,13 @@ export class Grass {
     }
     im.count = n;
     sent(n, im.instanceMatrix, im.instanceColor);
-    // flowers, each into its shape's mesh (fcol: rgb and the species index)
+    // flowers, each into its shape's mesh (fcol: rgb, and which of the place's species it is, with 32 times its shape)
     if (this.flowers) {
-      const F = this.flowers, count = F.map(() => 0), shape = FLOWERS.SPECIES.map((sp) => FLOWERS.SHAPES.indexOf(sp[3]));
+      const F = this.flowers, count = F.map(() => 0);
       for (const [, ci, cj] of shown) {
         const ch = this.chunks.get(ci * 100003 + cj); if (!ch) continue;
         for (let k = 0; k < ch.fn; k++) {
-          const o = shape[ch.fcol[k * 4 + 3]], at = count[o]; if (at >= F[o].instanceMatrix.count) continue;
+          const o = ch.fcol[k * 4 + 3] >> 5, at = count[o]; if (at >= F[o].instanceMatrix.count) continue;
           const FM = F[o].instanceMatrix.array, FK = F[o].instanceColor.array;
           for (let e = 0; e < 16; e++) FM[at * 16 + e] = ch.fmat[k * 16 + e];
           for (let e = 0; e < 3; e++) FK[at * 3 + e] = ch.fcol[k * 4 + e];
