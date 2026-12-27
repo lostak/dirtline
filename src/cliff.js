@@ -22,6 +22,11 @@ export const CLIFF = {
   CRACK: [0.006, 0.012, 0.5, 0.4], // how far from a half the noise is in a crack, more per metre a pixel covers; how much darker the great and the small ones are
   RAGGED: [0.22, 0.12],            // how far the breaks and the grain push a crack off its line
   GRAIN: [0.5, 1.0],               // the ground's own grain on the wall, near by: from .. and by
+  // a grey wall near by wears the boulders' painted face (src/rock-paint.js), chipped and cracked, and in green country what grows on it
+  NIGH: [90, 300],                 // m from the camera: all of it .. none
+  FACE: [7.3, 31],                 // m: how far the chips and the blocks repeat
+  EVEN: 0.6,                       // how far the great streaks (light and dark over a hundred metres) give way to that
+  MOSS: { FROM: 0.5, FULL: 0.62, UP: 0.9, K: 0.86, HUE: [0.105, 0.145, 0.045], DRY: [0.98, 1.12] },   // where the noise lets it grow, how much more the gentler the wall, how thick; its colour; none where the grass is straw (red over green)
 };
 // Red rock country (Sedona, Moab, Fruita): from the air its walls are streaks of scrub, haze and shadow, and the land far off is too
 // coarse to be steep, so the mesas there were green-grey dunes. There a wall is sandstone whatever the photo says, in thick
@@ -107,6 +112,11 @@ export const CLIFF_PARS = `
       f += (0.27 + 1.46 * slab) * (0.62 + 0.76 * chip) * (1.0 - ${f(CLIFF.CRACK[2])} * far * crackAt(slab + rough, w)) * (1.0 - ${f(CLIFF.CRACK[3])} * near * crackAt(chip + rough * 0.7, w * 1.5)) * (1.0 - red);
     }
     return f;
+  }
+  // the painted rock at p (m along the wall, m up it): its brightness (a half is the wall's own), what stands out, blotches
+  vec3 wallNigh(vec2 p) {
+    vec4 a = texture2D(rockMap, p * ${(1 / CLIFF.FACE[0]).toFixed(5)}), b = texture2D(rockMap, p.yx * ${(1 / CLIFF.FACE[1]).toFixed(5)} + 0.3);
+    return vec3((0.3 + 1.4 * a.r) * (0.35 + 1.3 * b.r), a.a, a.b * 0.35 + b.b * 0.65);
   }`;
 // after the photo's and the ground cover's colour; needs wn (the world normal), camD, vWorldP, dn and dfade (the grain and how much of it shows)
 export const CLIFF_MAP = `
@@ -119,11 +129,17 @@ export const CLIFF_MAP = `
           float red = smoothstep(${f(CLIFF.RED[0])}, ${f(CLIFF.RED[1])}, rock.r / max(rock.g, 1e-4));
           float beds = 1.0;
           if (mesa > 0.0) { rock = mix(rock, mix(dot(rock, vec3(0.3, 0.59, 0.11)), ${f(MESA.LIGHT[0])}, ${f(MESA.LIGHT[1])}) * mesaLayer(vWorldP, camD * 0.0016, beds), mesa * ${f(MESA.K)}); red = max(red, mesa); }
-          float side = smoothstep(0.38, 0.62, abs(wn.x) / (abs(wn.x) + abs(wn.z) + 1e-4)), face = 0.0;
+          float nigh = (1.0 - red) * (1.0 - smoothstep(${f(CLIFF.NIGH[0])}, ${f(CLIFF.NIGH[1])}, camD)), side = smoothstep(0.38, 0.62, abs(wn.x) / (abs(wn.x) + abs(wn.z) + 1e-4)), face = 0.0;
           if (mesa * camD > ${f(MESA.PLAIN)}) face = beds;
           else {
           if (side < 1.0) face += rockFace(vWorldP.xy, camD * 0.0016, red, dn) * (1.0 - side);
           if (side > 0.0) face += rockFace(vWorldP.zy, camD * 0.0016, red, dn) * side; }
+          if (nigh > 0.0) {
+            vec3 w = vec3(0.0); if (side < 1.0) w += wallNigh(vWorldP.xy) * (1.0 - side); if (side > 0.0) w += wallNigh(vWorldP.zy) * side;
+            face = mix(face, mix(face, 1.0, ${f(CLIFF.EVEN)}) * w.x, nigh);
+            float green = smoothstep(${f(CLIFF.MOSS.FROM)}, ${f(CLIFF.MOSS.FULL)}, w.z + (wn.y - 0.6) * ${f(CLIFF.MOSS.UP)} + (w.y - 0.6) * 0.25) * (1.0 - smoothstep(${f(CLIFF.MOSS.DRY[0])}, ${f(CLIFF.MOSS.DRY[1])}, meadowK.r / meadowK.g)) * ${f(CLIFF.MOSS.K)} * nigh;
+            rock = mix(rock, ${v3(CLIFF.MOSS.HUE)} * (0.4 + 1.2 * dn) / max(face, 0.2) * (0.55 + 0.45 * face), green);
+          }
           rock *= face; rock /= 1.0 + mesa * ${f(MESA.GLARE)} * rock.r * rock.r;   // (red that is too light turns pink)
           diffuseColor.rgb = mix(diffuseColor.rgb, rock * mix(1.0, ${f(CLIFF.GRAIN[0])} + dn * ${f(CLIFF.GRAIN[1])}, dfade), steep);
         }`;

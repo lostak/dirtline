@@ -17,7 +17,7 @@ export async function googleEnabled(fetchFn = fetch) {
 }
 
 export class Account {
-  // h: { progress, settings, saveSettings, onChange() }
+  // h: { progress, settings, saveSettings, onChange(), more: { key: a book with out() and take(what came) }, kept beside the progress }
   constructor(h) { this.h = h; this.user = null; this.google = false; this.syncing = null; this.lastSync = 0; }
   async init() {
     this.google = await googleEnabled();
@@ -65,13 +65,13 @@ export class Account {
       if (pull) {
         const { data } = await this.client.from('dirtline_profiles').select('rider, gear, progress').eq('user_id', this.user.id).maybeSingle();
         if (data) {
-          got = p.merge(data.progress);
+          got = p.merge(data.progress); for (const [k, b] of Object.entries(this.h.more || {})) b.take(data.progress && data.progress[k]);
           if (data.rider && NAME_RE.test(data.rider)) s.rider = data.rider;
           for (const [k, v] of Object.entries(data.gear || {})) if (p.has(k, v)) s[k] = v; else if (k === 'you') s.you = cleanYou(v); else if (k === 'bike') s.bike = cleanBike(v);
           this.h.saveSettings(); p.save(true);
         }
       }
-      const row = { user_id: this.user.id, rider: NAME_RE.test(s.rider) ? s.rider : null, gear: { frame: s.frame, jersey: s.jersey, helmet: s.helmet, rims: s.rims, you: cleanYou(s.you), bike: cleanBike(s.bike) }, progress: p.toJSON(), updated_at: new Date().toISOString() };
+      const row = { user_id: this.user.id, rider: NAME_RE.test(s.rider) ? s.rider : null, gear: { frame: s.frame, jersey: s.jersey, helmet: s.helmet, rims: s.rims, you: cleanYou(s.you), bike: cleanBike(s.bike) }, progress: { ...p.toJSON(), ...Object.fromEntries(Object.entries(this.h.more || {}).map(([k, b]) => [k, b.out()])) }, updated_at: new Date().toISOString() };
       const { error } = await this.client.from('dirtline_profiles').upsert(row);
       if (!error) this.lastSync = Date.now();
       return got;

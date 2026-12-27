@@ -6,7 +6,7 @@ import { RELIEF, contours, fallLines, heightsOf, shadeOf, shades, stepAt } from 
 import { makeFrame, closestOnSeg, rng } from '../src/geo.js';
 import { parseArea, planFeatures } from '../src/trails.js';
 import { mergeRoutes, listRoutes, gradeOf } from '../src/runs.js';
-import { cleanDrawn, Crew } from '../src/crew.js';
+import { cleanDrawn, Crew, TRAIL_MS } from '../src/crew.js';
 
 const slope = (g) => (x, z) => 1000 - g * z, at = (height, o = {}) => ({ height, house: () => false, wet: () => false, edge: 6300, ...o });
 const off = (p, L) => { let d = Infinity; for (let i = 1; i < L.length; i++) d = Math.min(d, Math.sqrt(closestOnSeg(p.x, p.z, L[i - 1].x, L[i - 1].z, L[i].x, L[i].z).d2)); return d; };
@@ -81,6 +81,21 @@ test('yours are kept in this browser, and only those of this place come up', () 
   for (let i = 0; i < DRAWN.KEEP + 5; i++) S.add(decodeTrail(draw(snake(400, 900 + i)))); assert.equal(S.all.length, DRAWN.KEEP); m.set('dirtline:drawn', '{oops'); assert.deepEqual(S.all, []); m.set('dirtline:drawn', '["x",4,null]'); assert.deepEqual(S.all, []);
   const full = new Sketchbook({ getItem: () => null, setItem: () => { throw new Error('full'); } }); assert.equal(full.add(t), false, 'a full store loses the keeping, not the ride');
 });
+test('your other devices get your trails, and one taken off the mountain stays off', () => {
+  const book = (at) => { const m = new Map(), clock = { t: at }, S = new Sketchbook({ getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v) }, () => clock.t); return { S, clock, m }; }, wire = (o) => JSON.parse(JSON.stringify(o));
+  const phone = book(100), desk = book(100), [a, b, c] = [900, 950, 990].map((x) => decodeTrail(draw(snake(500, x)))); assert.equal(new Set([a.id, b.id, c.id]).size, 3);
+  phone.S.add(a); phone.clock.t = 200; phone.S.add(b); desk.clock.t = 150; desk.S.add(c); assert.equal(desk.S.take(wire(phone.S.out())), true); assert.deepEqual(desk.S.all.map((t) => t.id), [b.id, c.id, a.id], 'the newest first'); assert.equal(desk.S.take(wire(phone.S.out())), false, 'nothing new');
+  desk.clock.t = 300; desk.S.drop(`way/${a.id}`); assert.equal(phone.S.take(wire(desk.S.out())), true); assert.deepEqual(phone.S.all.map((t) => t.id), [b.id, c.id], 'gone there as well'); assert.equal(desk.S.take(wire({ t: [a.code], log: { [a.id]: 100 } })), false, 'an old copy does not bring it back');
+  phone.clock.t = 400; phone.S.add(a); assert.equal(desk.S.take(wire(phone.S.out())), true); assert.ok(desk.S.has(a.id), 'drawn again it is there again');
+  const old = book(500); old.m.set('dirtline:drawn', JSON.stringify([a.code])); assert.equal(phone.S.take(wire(old.S.out())), false); assert.equal(old.S.take(wire(phone.S.out())), true); assert.equal(old.S.all.length, 3, 'one from before there was a log');
+  for (const bad of [null, 7, {}, { t: 'x' }, { t: [1, '<b>', null], log: { '<b>': 9, [a.id]: 'x' } }, { t: [], log: [1] }]) assert.equal(phone.S.take(bad), false, JSON.stringify(bad)); assert.equal(phone.S.all.length, 3);
+});
+test('a crew hears of each trail you drew here once, and a public room of none', () => {
+  const T = [900, 950].map((x) => decodeTrail(draw(snake(500, x)))), clock = { t: 1e4 }, sent = [], got = [], make = (id, crew, peers) => Object.assign(Object.create(Crew.prototype), { me: { id, name: id }, crew, peers: new Map(peers.map((p) => [p, { id: p, name: p }])), clock: () => clock.t, now: () => clock.t, send: (m) => sent.push(m), onChange: (k, d) => got.push([k, d]) });
+  const a = make('ana', 'ABCDEF', ['ben']); assert.equal(a.trail(T[0]), true); assert.equal(a.trail(T[1]), false, 'not both at once'); clock.t += TRAIL_MS; assert.equal(a.trail(T[0]), false, 'he knows'); assert.equal(a.trail(T[1]), true); a.peers.set('cy', { id: 'cy' }); clock.t += TRAIL_MS; assert.equal(a.trail(T[0]), true, 'cy came later'); assert.equal(make('ana', '', ['ben']).trail(T[0]), false); assert.equal(make('ana', 'ABCDEF', []).trail(T[0]), false);
+  assert.deepEqual(sent.map((m) => [m.type, m.w]), [['trail', T[0].code], ['trail', T[1].code], ['trail', T[0].code]]);
+});
+
 test('a call to ride tells the trail along, and nothing but a code gets through', () => {
   const code = draw(snake()); assert.equal(cleanDrawn(code), code); for (const bad of ['', 'short', '<b>'.repeat(9), 7, null, {}, 'a'.repeat(3000)]) assert.equal(cleanDrawn(bad), '');
   const sent = [], me = Object.create(Crew.prototype); Object.assign(me, { me: { id: 'a', name: 'A' }, now: () => 1000, clock: () => 1000, send: (m) => sent.push(m), onChange() {} }); me.callGroup('way/x', 'Snake Pit', undefined, null, null, null, code); assert.equal(sent[0].w, code); assert.equal(me.heardGroup(sent[0], 'way/x', 2000, 'A', 'a', false).drawn, code); assert.equal(me.heardGroup({ ...sent[0], w: '<x>' }, 'way/x', 2000, 'A', 'a', false).drawn, '');

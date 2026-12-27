@@ -68,3 +68,9 @@ test('drawn: a pole and a pennant by the landing, in the colour of whose it is, 
   assert.equal(F.update(1, world, frame, { x: 195, z: 290 + FAR.SEE + 40 }, dir), null); assert.equal(F.cloths.count, 0, 'far off'); F.update(1, null, null, eye, dir); assert.equal(F.poles.visible, false);
   assert.equal(telling([{ x: 0, z: 10, d: 5 }], { x: 0, z: 0 }, { x: 0, z: -1 }), null, 'behind you'); const tri = (F.poles.geometry.index.count + F.cloths.geometry.index.count) / 3; assert.ok(tri <= 40, `${tri} triangles`);
 });
+
+test('your flags on two devices: of each jump the further one', () => {
+  const book = (...rows) => { const b = new FarBook(); for (const r of rows) b.land(...r); return b; }, A = [50.1, -122.95, 1], B = [50.2, -122.95, 1], C = [50.1, -122.95, -1];
+  const a = book([...A, 7.4], [...B, 5]), b = book([...A, 9.1], [...C, 4]); assert.equal(a.take(JSON.parse(JSON.stringify(b.out()))), 2); assert.equal(a.row(...A).me, 9.1); assert.equal(a.row(...B).me, 5); assert.equal(a.row(...C).me, 4); assert.equal(b.take(a.out()), 1); assert.equal(b.row(...B).me, 5); assert.equal(a.take(b.out()), 0);
+  for (const bad of [null, 'x', [null, 7, [1, 2], ['a', 'b', 1, 90], [50, 7, 1, 9999]]]) assert.equal(a.take(bad), 0);
+});

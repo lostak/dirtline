@@ -17,6 +17,9 @@ export const HILL = {
   TINT: 0.9,              // of the near ground's colour correction
   LEVEL: [0.42, 0.75],    // (seen from high above it is the photo again: how steeply the eye looks down)
   LUM: [0.035, 0.07], SAT: [0.1, 0.2],    // not on shade and woods; nor on grey: asphalt, roofs, scree
+  // a slope in the woods that lay in shade in the photo is a dark blur between its trees: past the needles and leaves near the rider it has the
+  // undergrowth's colour (linear), as much of it as SHADE, light and dark by the ground's grain, out to where trees hide the ground
+  UNDER: { SHADE: 0.8, HUE: [0.05, 0.062, 0.026], GRAIN: 1.5, BLUE: [0.92, 1.0], TO: [260, 520] },
   PALE: [0.3, 0.5], BURNT: 0.9,           // (but ground so pale that the photo lost its colour has some)
   WARM: [0.92, 1.0],      // red over blue: nothing grows on water and snow
   SIDE: [0.15, 0.24],     // steeper than this (the sine) the growth is laid on from the side: it stands up, as shrubs do
@@ -60,6 +63,8 @@ export function growth([r, g, b]) {
   const warm = ramp(HILL.WARM[0], HILL.WARM[1], r / Math.max(b, 1e-4)), pale = ramp(HILL.PALE[0], HILL.PALE[1], l);
   return ramp(HILL.LUM[0], HILL.LUM[1], l) * warm * Math.max(sat, HILL.BURNT * pale);
 }
+// ... and how much of the undergrowth's colour shaded ground takes
+export function shaded([r, g, b], dist) { return HILL.UNDER.SHADE * (1 - ramp(HILL.LUM[0], HILL.LUM[1], r * 0.3 + g * 0.59 + b * 0.11)) * ramp(HILL.UNDER.BLUE[0], HILL.UNDER.BLUE[1], Math.max(r, g) / Math.max(b, 1e-4)) * (1 - ramp(HILL.UNDER.TO[0], HILL.UNDER.TO[1], dist)); }
 export const hillShare = (dist, down = 0) => ramp(HILL.FROM[0], HILL.FROM[1], dist) * (1 - ramp(HILL.TO[0], HILL.TO[1], dist)) * (1 - ramp(HILL.LEVEL[0], HILL.LEVEL[1], Math.abs(down)));
 
 const f = (v) => v.toFixed(3), v3 = (a) => `vec3(${a.map(f).join(', ')})`;
@@ -71,10 +76,12 @@ export const HILL_MAP = `
   if (hillK > 0.0) {
     vec3 pc = diffuseColor.rgb; float lumC = dot(pc, vec3(0.3, 0.59, 0.11)), mxC = max(pc.r, max(pc.g, pc.b));
     float warm = RAMP(${f(HILL.WARM[0])}, ${f(HILL.WARM[1])}, pc.r / max(pc.b, 1e-4)), bright = RAMP(${f(HILL.PALE[0])}, ${f(HILL.PALE[1])}, lumC);
-    hillK *= RAMP(${f(HILL.LUM[0])}, ${f(HILL.LUM[1])}, lumC) * warm * max(RAMP(${f(HILL.SAT[0])}, ${f(HILL.SAT[1])}, (mxC - min(pc.r, min(pc.g, pc.b))) / max(mxC, 1e-4)), ${f(HILL.BURNT)} * bright);
+    float lit = RAMP(${f(HILL.LUM[0])}, ${f(HILL.LUM[1])}, lumC), under = lit < 1.0 ? ${f(HILL.UNDER.SHADE)} * hillK * (1.0 - lit) * RAMP(${f(HILL.UNDER.BLUE[0])}, ${f(HILL.UNDER.BLUE[1])}, max(pc.r, pc.g) / max(pc.b, 1e-4)) * (1.0 - RAMP(${f(HILL.UNDER.TO[0])}, ${f(HILL.UNDER.TO[1])}, camD)) : 0.0;
+    hillK *= lit * warm * max(RAMP(${f(HILL.SAT[0])}, ${f(HILL.SAT[1])}, (mxC - min(pc.r, min(pc.g, pc.b))) / max(mxC, 1e-4)), ${f(HILL.BURNT)} * bright);
+    pc = mix(pc, ${v3(HILL.UNDER.HUE)} * max(1.0 + (dn - 0.5) * ${f(HILL.UNDER.GRAIN)}, 0.3), under);
     float veg = RAMP(${COVER.VEG[0].toFixed(3)}, ${COVER.VEG[1].toFixed(3)}, pc.g / max(max(pc.r, pc.b), 1e-4)), over = max(lumC - ${f(MEADOW.PALE)}, 0.0) * ${f(MEADOW.PULL)};
     vec3 ground = mix(mix(pc, lumC * earthK, ${f(MEADOW.SOIL.K)}), mix(pc, lumC * meadowK, ${f(MEADOW.K)}), veg) * (lumC > ${f(MEADOW.PALE)} ? (${f(MEADOW.PALE)} + over / (1.0 + over * ${f(1 / MEADOW.ROOM)})) / lumC : 1.0);
-    pc = mix(pc, ground, ${f(HILL.TINT)} * hillK);
+    pc = mix(pc, ground, ${f(HILL.TINT)} * hillK); hillK = max(hillK, under);
     float farK = RAMP(${f(HILL.OVER[0])}, ${f(HILL.OVER[1])}, camD); vec2 grown = farK > 0.0 ? texture2D(detailMap, vWorldP.xz * ${(1 / HILL.M / HILL.BIG).toFixed(6)}, ${f(HILL.SHARP)}).gb * farK : vec2(0.0);
     if (farK < 1.0) {
     // near by from above where it is flat, else from the side it faces: one look nearly everywhere, two or three along the seams

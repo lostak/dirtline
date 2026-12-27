@@ -59,7 +59,13 @@ export class FarBook {
     const r = this.at(c.lat, c.lon, c.s), had = r.top; if (had && had.d >= c.d) { if (had.id === who.id) had.jersey = who.jersey; return { row: r, lead: false, past: 0 }; }
     r.top = { ...who, d: c.d }; this.v++; return { row: r, lead: c.d > r.me, past: r.me && c.d > r.me && !(had && had.d >= r.me) ? r.me : 0 };
   }
-  save() { const mine = this.rows.filter((r) => r.me).slice(-FAR.KEEP); try { if (this.store) this.store.setItem(FAR.KEY, JSON.stringify(mine.map((r) => [+r.lat.toFixed(6), +r.lon.toFixed(6), r.s, Math.round(r.me * 10)]))); } catch { /* full, or not allowed */ } }
+  save() { try { if (this.store) this.store.setItem(FAR.KEY, JSON.stringify(this.out())); } catch { /* full, or not allowed */ } }
+  // yours, for your account, and what comes back from it: of each jump the further one stays. How many were further
+  out() { return this.rows.filter((r) => r.me).slice(-FAR.KEEP).map((r) => [+r.lat.toFixed(6), +r.lon.toFixed(6), r.s, Math.round(r.me * 10)]); }
+  take(list) {
+    let n = 0; for (const [lat, lon, s, d] of (Array.isArray(list) ? list.slice(-FAR.KEEP) : []).filter(Array.isArray)) { const c = cleanFar({ lat, lon, s, d }); if (!c) continue; const r = this.at(lat, lon, s); if (c.d > r.me + FAR.MORE) { r.me = c.d; n++; } }
+    if (n) { this.v++; this.save(); } return n;
+  }
   // the flags of the jumps that stand here: [{ x, z, d, mine, name, jersey, f }]. frame: src/geo.js; index: of the jumps
   flags(frame, index) {
     const out = [];
