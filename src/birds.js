@@ -40,7 +40,7 @@ export const BIRDS = {
 export const bankFor = (v, w) => -Math.max(-BIRDS.MAX_BANK, Math.min(BIRDS.MAX_BANK, Math.atan((v * w) / G)));
 // how many flocks of each kind fly for a quality and light
 export function slotsFor(quality, light) {
-  const s = BIRDS.SLOTS[quality] || BIRDS.SLOTS.medium, m = BIRDS.MIX[light] || BIRDS.MIX.day;
+  if (quality === 'none') return [0, 0, 0]; const s = BIRDS.SLOTS[quality] || BIRDS.SLOTS.medium, m = BIRDS.MIX[light] || BIRDS.MIX.day;
   return s.map((n, i) => Math.round(n * m[i]));
 }
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };

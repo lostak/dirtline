@@ -165,6 +165,8 @@
 <link rel="modulepreload" href="src/subsurface.js">
 <link rel="modulepreload" href="src/softshade.js">
 <link rel="modulepreload" href="src/speck.js">
+<link rel="modulepreload" href="src/graphics.js">
+<link rel="modulepreload" href="src/graphicspanel.js">
 <link rel="modulepreload" href="src/doorway.js">
 <link rel="modulepreload" href="src/outside.js">
 <link rel="modulepreload" href="src/fixtures.js">
@@ -652,6 +654,12 @@ body.touch #watchBar #wbText{flex:1 0 100%}
 .set .seg{flex:0 1 auto}.set label{flex:1 1 0;min-width:96px}
 .seg button{padding:6px 10px;border-radius:8px;font-size:13px;font-weight:600;color:var(--dim)}
 .seg button.on{background:var(--acc);color:#1a0d04}
+.set.wide{flex-direction:column;align-items:stretch;gap:8px}.set.wide .seg{flex-wrap:nowrap}.set.wide .seg button{flex:1 1 0;padding:8px 2px}
+#gfx{margin:0 0 10px;padding:0 0 2px 8px;border-left:2px solid var(--acc)}
+#gfx .heavy{margin-left:6px;font-style:normal;font-size:8px;letter-spacing:1px;color:var(--acc);vertical-align:middle}
+.gfxnote{padding:8px 10px 4px;margin:0;font-size:12px}
+.gfxbar .btn{white-space:nowrap;flex:none}
+.gfxbar{position:sticky;bottom:-14px;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;padding:6px 10px;background:#141b18;border-radius:10px;font-size:13px;font-weight:600}
 .keys{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;padding:10px;font-size:13px}
 
 /* touch */
@@ -1077,7 +1085,8 @@ body.portal { -webkit-user-select: none; user-select: none; }
 <aside id="settings" class="panel glass hide">
   <header><h2>Settings</h2><button class="icon-btn" data-close aria-label="Close">✕</button></header>
   <div class="body">
-    <div class="set"><label>Graphics<small>Auto picks for your device</small></label><div class="seg" data-set="quality"><button data-v="auto">Auto</button><button data-v="low">Low</button><button data-v="medium">Med</button><button data-v="high">High</button></div></div>
+    <div class="set wide"><label>Graphics<small>Auto picks for your device. Custom: every setting by itself</small></label><div class="seg" data-set="quality"><button data-v="auto">Auto</button><button data-v="low">Low</button><button data-v="medium">Med</button><button data-v="high">High</button><button data-v="custom">Custom</button></div></div>
+    <div id="gfx" class="hide"></div>
     <div class="set"><label>Light<small>Live: the real sun, moon and weather there now</small></label><div class="seg" data-set="light"><button data-v="day">Day</button><button data-v="golden">Golden</button><button data-v="overcast">Overcast</button><button data-v="dusk">Dusk</button><button data-v="rain">Rain</button><button data-v="night">Night</button><button data-v="live">Live</button></div></div>
     <div class="set"><label>Season<small>Live: what it is there now</small></label><div class="seg" data-set="season"><button data-v="summer">Summer</button><button data-v="fall">Fall</button><button data-v="winter">Winter</button><button data-v="live">Live</button></div></div>
     <div class="set"><label>Trail assist<small>Helps hold the line on trails</small></label><div class="seg" data-set="assist"><button data-v="0">Off</button><button data-v="1">On</button></div></div>

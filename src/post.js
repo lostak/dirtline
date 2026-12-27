@@ -59,12 +59,12 @@ export function small(renderer) {
   try { const gl = renderer.getContext(); if (!gl.getExtension('EXT_color_buffer_float')) return false; const n = gl.getInternalformatParameter(gl.RENDERBUFFER, gl.R11F_G11F_B10F, gl.SAMPLES); return !!n && Array.from(n).includes(4); } catch { return false; }
 }
 export class Post {
-  // ao: with ambient occlusion (src/ao.js)
-  constructor(renderer, { ao = false } = {}) {
+  // ao: with ambient occlusion (src/ao.js); samples: looks a pixel, for smooth edges (0, 2, 4)
+  constructor(renderer, { ao = false, samples = 4 } = {}) {
     this.r = renderer; this.size = new THREE.Vector2();
-    this.scale = 1;
+    this.scale = 1; this.beams = this.glow = true;   // (either can be turned off: src/graphics.js)
     // 11 bits of red and green, 10 of blue, where the device can: half of what a half-float picture moves through the memory, four samples to the pixel
-    this.rt = new THREE.WebGLRenderTarget(1, 1, { ...((this.small = small(renderer)) ? { format: THREE.RGBFormat, type: THREE.UnsignedInt101111Type, internalFormat: 'R11F_G11F_B10F' } : { type: THREE.HalfFloatType }), samples: 4, depthBuffer: true });
+    this.rt = new THREE.WebGLRenderTarget(1, 1, { ...((this.small = small(renderer)) ? { format: THREE.RGBFormat, type: THREE.UnsignedInt101111Type, internalFormat: 'R11F_G11F_B10F' } : { type: THREE.HalfFloatType }), samples, depthBuffer: true });
     // nothing reads the depth or stencil after the scene: skip resolving them out of MSAA (about 2 ms a frame of
     // GPU time on a desktop, with not one pixel changed; measured in Kickline, same target)
     this.rt.resolveDepthBuffer = false; this.rt.resolveStencilBuffer = false;
@@ -134,9 +134,9 @@ export class Post {
   // its own pictures, for their programs to be built beforehand (src/ready.js)
   passes() { const s = new THREE.Scene(); for (const m of [this.shaftMat, ...this.bloom.mats(), ...(this.occlusion ? [this.occlusion.mat] : [])]) s.add(new THREE.Mesh(this.quad.geometry, m)); return [[this.scene, this.cam, null], [s, this.cam, this.shaftRT]]; }
   // shafts are drawn this frame: the preset has them and the sun is ahead
-  shaftsOn() { return RAYS[0] > 0 && this.mat.uniforms.sun.value.z > 0; }
+  shaftsOn() { return this.beams && RAYS[0] > 0 && this.mat.uniforms.sun.value.z > 0; }
   // how much of it blooms: as many lamps and windows are lit
-  glows() { const [a, b] = BLOOM.FROM; return Math.min(1, Math.max(0, (windowLight.value - a) / (b - a))); }
+  glows() { const [a, b] = BLOOM.FROM; return this.glow ? Math.min(1, Math.max(0, (windowLight.value - a) / (b - a))) : 0; }
   set blur(v) { this.mat.uniforms.blur.value = v; }
   get blur() { return this.mat.uniforms.blur.value; }
   // draw(target): how the frame is drawn (scene.js draw: the far view, then the scene); default one plain pass

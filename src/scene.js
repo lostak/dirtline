@@ -125,9 +125,10 @@ export function setHazeBase(h) { HAZE_P[2] = h == null ? 0 : h || 0.01; }
 
 // Vertical field of view: narrower than before (wide angles stretch everything near the screen edges),
 // and capped so the horizontal view never passes ~92 degrees on wide or ultra-wide screens.
+export const VIEW = { FOV: 0 };   // degrees the rider wants more (src/graphics.js)
 export function baseFov(aspect) {
-  const v = aspect < 1 ? 68 : 56;
-  const capV = (2 * Math.atan(Math.tan((92 * Math.PI) / 360) / Math.max(0.3, aspect)) * 180) / Math.PI;
+  const v = (aspect < 1 ? 68 : 56) + VIEW.FOV;
+  const capV = (2 * Math.atan(Math.tan(((92 + VIEW.FOV) * Math.PI) / 360) / Math.max(0.3, aspect)) * 180) / Math.PI;
   return Math.min(v, capV);
 }
 
@@ -268,7 +269,7 @@ export function createScene(canvas, { antialias = true } = {}) {
   }
 
 
-  let cloudSky = 0.55, cloudsOn = true, lightName = 'day', lampLevel = 0, lightLevel = 1, baseExp = 1.05, eyeK = 1;
+  let cloudSky = 0.55, cloudsOn = true, lightName = 'day', lampLevel = 0, lightLevel = 1, baseExp = 1.05, eyeK = 1, lightK = 1;
   const light0 = [1, 1]; let landUp = 1, landK = 1;
   function lightLand() { const k = 1 + (landUp - 1) * landK; sun.intensity = light0[0] * k; hemi.intensity = light0[1] * k; }
   // the sky's colours where one has to do for all of it: the clouds', the water's, the fog's
@@ -287,7 +288,7 @@ export function createScene(canvas, { antialias = true } = {}) {
     skies.set(L, shown(L.hor), shown(L.zen), L.mid || [0, 0, 0]); scene.fog.density = L.fog; skyNow();
     hemi.color.set(L.hs); hemi.groundColor.set(L.hg);
     lightLand();
-    baseExp = L.exp; renderer.toneMappingExposure = baseExp * eyeK;
+    baseExp = L.exp; renderer.toneMappingExposure = baseExp * eyeK * lightK;
     sky.material.uniforms.cloud.value = L.cloud ?? 0.5;
     cloudSky = L.cloud ?? 0.5; setClouds(cloudSky, cloudsOn); lightSky();
     windowLight.value = L.lit || 0; nightTime.value = L.night || 0;
@@ -304,7 +305,9 @@ export function createScene(canvas, { antialias = true } = {}) {
   return {
     renderer, scene, camera, sky, sun, sunDir, hemi, setLight, turnStars, LIGHTS, draw, passes, farScene, farCam,
     // the eye's adjustment to the shade (src/eye.js), on top of the preset's exposure
-    setEye(k) { eyeK = k; renderer.toneMappingExposure = baseExp * k; },
+    setEye(k) { eyeK = k; renderer.toneMappingExposure = baseExp * k * lightK; },
+    // the picture brighter or darker, as the player likes it
+    setBright(k) { lightK = k; renderer.toneMappingExposure = baseExp * eyeK * k; },
     get eye() { return eyeK; },
     // how much of the land's extra light it gets here, 0..1 (src/eye.js Meter)
     setLand(k) { if (Math.abs(k - landK) > 1e-4) { landK = k; lightLand(); } },
