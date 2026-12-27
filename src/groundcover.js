@@ -147,14 +147,19 @@ export const litterShare = (sky, woods = 0, dn = 0.5) => LITTER.K * Math.max(1 -
 // tufts on it are GRASS. (Further off the photo stays as it is: from there you do see the crowns.)
 export const SHADOWED = { LUM: [0.05, 0.016], K: 0.85, GRASS: [0.062, 0.088, 0.032] };
 export const shadowShare = (lum) => SHADOWED.K * (1 - sm(SHADOWED.LUM[1], SHADOWED.LUM[0], lum));
-export const RAGGED = { FAR: 90, IN: 0.32, ALL: 0.62, PATCH: 0.7 };
-export const ragged = (k, dn) => (k > 0 ? LITTER.K * sm(RAGGED.IN, RAGGED.ALL, k / LITTER.K + (dn - 0.5) * RAGGED.PATCH) : 0);
+// FINE: and the edge follows the tufts (the turf's own picture, SIZE tiles to a metre: where a blade stands high it is grass), out to FINE_FAR m: a photo's dark blot has a smooth outline
+export const RAGGED = { FAR: 90, IN: 0.34, ALL: 0.6, PATCH: 0.7, FINE: 0.7, SIZE: 0.19, FINE_FAR: 85 };
+export const ragged = (k, dn, fine = 0.5) => (k > 0 ? LITTER.K * sm(RAGGED.IN, RAGGED.ALL, k / LITTER.K + (dn - 0.5) * RAGGED.PATCH - (fine - 0.5) * RAGGED.FINE) : 0);
 // how much, worked out before COVER_MAP (which leaves out what this covers)
 export const LITTER_K = `gcTree = treeShade(vWorldP); float duffK = ${LITTER.K.toFixed(2)} * smoothstep(${LITTER.FROM.toFixed(2)}, ${LITTER.FULL.toFixed(2)}, gcTree.y);
         if (tsWoods > 0.0) duffK = max(duffK, ${LITTER.K.toFixed(2)} * smoothstep(${LITTER.WOODS[0].toFixed(2)}, ${LITTER.WOODS[1].toFixed(2)}, tsWoods + (dn - 0.5) * ${LITTER.PATCH.toFixed(2)}));
         duffK = max(duffK, ${SHADOWED.K.toFixed(2)} * (1.0 - smoothstep(${SHADOWED.LUM[1].toFixed(3)}, ${SHADOWED.LUM[0].toFixed(3)}, dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)))) * (1.0 - smoothstep(${COVER.NEAR[0].toFixed(1)}, ${COVER.NEAR[1].toFixed(1)}, camD)));
         // where it thins out it lies in patches with an edge to them, not as a veil over the grass (and few pixels need both)
-        if (duffK > 0.0 && camD < ${RAGGED.FAR.toFixed(1)}) duffK = ${LITTER.K.toFixed(2)} * smoothstep(${RAGGED.IN.toFixed(2)}, ${RAGGED.ALL.toFixed(2)}, duffK / ${LITTER.K.toFixed(2)} + (dn - 0.5) * ${RAGGED.PATCH.toFixed(2)});`;
+        if (duffK > 0.0 && camD < ${RAGGED.FAR.toFixed(1)}) {
+          float t = duffK / ${LITTER.K.toFixed(2)} + (dn - 0.5) * ${RAGGED.PATCH.toFixed(2)};
+          if (camD < ${RAGGED.FINE_FAR.toFixed(1)} && abs(t - 0.47) < 0.4) t -= (texture2D(swardMap, vWorldP.zx * ${RAGGED.SIZE.toFixed(2)}).r - 0.5) * ${RAGGED.FINE.toFixed(2)} * (1.0 - smoothstep(${(RAGGED.FINE_FAR * 0.4).toFixed(1)}, ${RAGGED.FINE_FAR.toFixed(1)}, camD));
+          duffK = ${LITTER.K.toFixed(2)} * smoothstep(${RAGGED.IN.toFixed(2)}, ${RAGGED.ALL.toFixed(2)}, t);
+        }`;
 // the light loop's own look-up of the tree shade: the ground has it already (gcTree)
 export const groundLights = (chunk) => chunk.replace(/vec2 treeSS = treeShade\([^;]*;/, 'vec2 treeSS = gcTree;');
 export const FLOOR_U = { value: new Float32Array([0, ...LYING.TAN]) };

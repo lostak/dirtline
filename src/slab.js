@@ -10,6 +10,7 @@ import { POOL_NORMAL, POOL_MIRROR } from './rain.js';
 export const SLAB = {
   PER_M: [0.043, 0.17], MIX: 0.72,   // two sizes of patch, and how much the big one counts
   EDGE: 0.035,                       // of that noise, from bare rock to none
+  RAG: [0.1, 0.61, 0.11, 2.7, 0.055],  // that edge is broken: this near it (of the noise) it is moved by bays of 1 / 0.61 m, so much, and chips of 1 / 2.7 m
   FROM: 45, FAR: 130,                // m from the camera that it is painted: whole .. gone (the photo has it further off)
   GRIT: 0.42, FACE: 0.31,          // granite: the grain; the boulders' painted face, times a metre
   SANDY: 0.34, LAYERS: [0.95, 0.55], BIG: 0.23, LEAN: [1.15, 0.6],   // sandstone (src/slick-paint.js): its grain; how much its tone shows, close to and in the big, seen again that much larger; how much of its slope the light sees, of each
@@ -49,9 +50,11 @@ export function setSlabs(place) {
 const fr = (v) => v - Math.floor(v), h = (i, j) => { let a = fr(i * 0.1031), b = fr(j * 0.1167); const d = a * (b + 33.33) + b * (a + 33.33); a += d; b += d; return fr((a + b) * a * 7.13); };
 const s3 = (t) => t * t * (3 - 2 * t), noise = (u, v) => { const i = Math.floor(u), j = Math.floor(v), a = s3(u - i), b = s3(v - j); return (h(i, j) * (1 - a) + h(i + 1, j) * a) * (1 - b) + (h(i, j + 1) * (1 - a) + h(i + 1, j + 1) * a) * b; };
 const lies = (x, z) => noise(x * SLAB.PER_M[0], z * SLAB.PER_M[0]) * SLAB.MIX + noise(x * SLAB.PER_M[1], z * SLAB.PER_M[1]) * (1 - SLAB.MIX);
+// v: how far over the threshold, moved where it is near it (the bays; a tyre does not feel the chips, which are only drawn)
+export const rag = (v, x, z) => { const [R, a, A] = SLAB.RAG, k = 1 - Math.abs(v) / R; return k > 0 ? v + k * (noise(x * a, z * a) - 0.5) * A : v; };
 // how much bare rock there is at a spot, 0 .. 1. woods: how much forest stands there (its floor lies over the rock)
 export function slabAt(x, z, woods = 0) {
-  const T = SLAB_U.value[0]; if (T > 1) return 0; const bed = bedrock.at(x, z), t = Math.min(1, Math.max(0, (lies(x, z) + (bed - 1) * (bed > 1 ? BED.SURE : BED.DROP) - T) / SLAB.EDGE + 0.5)); return s3(t) * (1 - woods * (1 - swept(bed)));
+  const T = SLAB_U.value[0]; if (T > 1) return 0; const bed = bedrock.at(x, z), t = Math.min(1, Math.max(0, (rag(lies(x, z) + (bed - 1) * (bed > 1 ? BED.SURE : BED.DROP) - T, x, z)) / SLAB.EDGE + 0.5)); return s3(t) * (1 - woods * (1 - swept(bed)));
 }
 
 // How likely rock is to come to the surface, 0 .. 1, on a square of CELL m cells round the rider that wraps round (cell i is kept at
@@ -106,7 +109,8 @@ const f = (v) => v.toFixed(3);
 export const SLAB_PARS = `
 uniform vec4 slabK; uniform vec3 slabHue; uniform sampler2D bedMap;${ICE_PARS}
 vec2 slabLean = vec2(0.0); float slabSwept = 0.0;   // (how much of the forest floor is off it, where a trail runs on rock)
-float slabLies(vec2 p) { float bed = texture2D(bedMap, p * ${(1 / BED.N / BED.CELL).toFixed(6)}).r * ${f(BED.MOST)}; slabSwept = smoothstep(1.15, 1.5, bed); return iceN(p * ${f(SLAB.PER_M[0])}) * ${f(SLAB.MIX)} + iceN(p * ${f(SLAB.PER_M[1])}) * ${f(1 - SLAB.MIX)} + (bed - 1.0) * (bed > 1.0 ? ${f(BED.SURE)} : ${f(BED.DROP)}); }
+float slabLies(vec2 p) { float bed = texture2D(bedMap, p * ${(1 / BED.N / BED.CELL).toFixed(6)}).r * ${f(BED.MOST)}; slabSwept = smoothstep(1.15, 1.5, bed); float v = iceN(p * ${f(SLAB.PER_M[0])}) * ${f(SLAB.MIX)} + iceN(p * ${f(SLAB.PER_M[1])}) * ${f(1 - SLAB.MIX)} + (bed - 1.0) * (bed > 1.0 ? ${f(BED.SURE)} : ${f(BED.DROP)}), k = 1.0 - abs(v - slabK.x) * ${f(1 / SLAB.RAG[0])};
+  return k > 0.0 ? v + k * ((iceN(p * ${f(SLAB.RAG[1])}) - 0.5) * ${f(SLAB.RAG[2])} + (iceN(p * ${f(SLAB.RAG[3])}) - 0.5) * ${f(SLAB.RAG[4])}) : v; }
 #define SLICK_LEAN(v) (((v) * 255.0 - 128.0) * ${(SLICK.MOST / 127).toFixed(6)})
 #define SLAB_IN(v) smoothstep(slabK.x - ${f(SLAB.EDGE / 2)}, slabK.x + ${f(SLAB.EDGE / 2)}, v)`;
 // sandstone seen from above at p (m), of this colour: the layers of an old dune cut across, its cracks and potholes (src/slick-paint.js), seen

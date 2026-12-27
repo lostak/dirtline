@@ -44,6 +44,12 @@ test('cragGeometry: blocky and cheap (80 / 20 triangles), flat-topped, wider at 
   assert.ok(baseW > topW, 'spreads toward the base');
 });
 
+test('what broke off a crag lies on the slope below it, smaller, off the trails, the same every time', () => {
+  const w = plane(1.3), { rocks, rubble } = plantCrags(w, 0, 0), n = rocks.length / 8, B = CRAGS.RUBBLE; assert.ok(n > 5 && rubble.length / 8 >= n * B.N[0] && rubble.length / 8 <= n * B.N[1]); assert.deepEqual(plantCrags(w, 0, 0).rubble, rubble);
+  for (let k = 0; k < rubble.length; k += 8) { const [x, y, z, r] = rubble.slice(k, k + 4); assert.ok(Math.abs(y - w.ground(x, z)) < 1e-3); let ok = false; for (let i = 0; i < rocks.length && !ok; i += 8) { const R = rocks[i + 3], down = (x - rocks[i]) * rocks[i + 5] + (z - rocks[i + 2]) * rocks[i + 6]; ok = down > R * B.OUT[0] * 0.99 && down < R * B.OUT[1] * 1.01 && r < R * 0.53 && Math.hypot(x - rocks[i], z - rocks[i + 2]) < R * 2.7; } assert.ok(ok, `piece ${k / 8}`); }
+  assert.equal(plantCrags({ ...w, clear: (x) => x < 0 }, 0, 0).rubble.length, 0);
+});
+
 test('Crags: builds the ring a chunk at a time, near rocks full detail, far ones light, none past R', () => {
   const root = new THREE.Group(), q = { R: 300 };
   const C = new Crags(root, plane(1.7), q);
@@ -52,8 +58,9 @@ test('Crags: builds the ring a chunk at a time, near rocks full detail, far ones
   const near = C.meshes[0].count, far = C.meshes[1].count;
   assert.ok(near > 0 && far > near, `${near} near, ${far} far`);
   const m = new THREE.Matrix4(), p = new THREE.Vector3();
-  for (let i = 0; i < near; i++) { C.meshes[0].getMatrixAt(i, m); p.setFromMatrixPosition(m); assert.ok(Math.hypot(p.x, p.z) <= CRAGS.NEAR + 1e-6); }
-  for (let i = 0; i < far; i++) { C.meshes[1].getMatrixAt(i, m); p.setFromMatrixPosition(m); const d = Math.hypot(p.x, p.z); assert.ok(d > CRAGS.NEAR && d <= q.R + 1e-6, `far rock at ${d.toFixed(0)} m`); }
+  for (let i = 0; i < near; i++) { C.meshes[0].getMatrixAt(i, m); p.setFromMatrixPosition(m); assert.ok(Math.hypot(p.x, p.z) <= CRAGS.NEAR + 4); }
+  // (what broke off them is light at any distance)
+  let bits = 0; const s = new THREE.Vector3(), Q = new THREE.Quaternion(); for (let i = 0; i < far; i++) { C.meshes[1].getMatrixAt(i, m); m.decompose(p, Q, s); const d = Math.hypot(p.x, p.z), small = s.x < CRAGS.MAX * CRAGS.RUBBLE.SIZE[1] * 1.3 * 1.6; bits += d < CRAGS.NEAR - 4; assert.ok((small || d > CRAGS.NEAR - 4) && d <= q.R + 4, `far rock at ${d.toFixed(0)} m`); } assert.ok(bits > near, 'several to a rock');
   // leaning into the face: the rock's up axis tips toward downhill (-x)
   C.meshes[0].getMatrixAt(0, m); const up = new THREE.Vector3(0, 1, 0).transformDirection(m);
   assert.ok(up.x < -0.55 && up.y > 0.7, `up axis ${up.x.toFixed(2)}, ${up.y.toFixed(2)}`);
