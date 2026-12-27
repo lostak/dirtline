@@ -15,6 +15,7 @@ import { FAR, cleanFar } from './farflag.js';
 import { decodeTrail } from './drawn.js';
 import { AGAIN, cleanAgain, packAgain } from './again.js';
 import { OneSky, cleanSky } from './crewsky.js';
+import { BEST, CrewBests, cleanBests, cleanKey, cleanSecs, packBests } from './crewbest.js';
 import { DAY, CrewDay } from './crewday.js';
 import { TRICKS, TrickSession, packTrick, unpackTrick, worthTelling, trickWords } from './tricks.js';
 
@@ -263,6 +264,7 @@ export class Crew {
     this.peers = new Map();          // id → { id, name, frame, jersey, interp, offset }
     this.feed = [];                  // { name, text, kind, at }
     this.tricks = new TrickSession(); // points for what everyone here landed (src/tricks.js)
+    this.best = new CrewBests();     // who is fastest on each trail (src/crewbest.js)
     this.sky = new OneSky();         // the light and season a private crew rides in (src/crewsky.js)
     this.day = opts.day || new CrewDay(); // what everyone did while riding together, for the day's card (src/crewday.js)
     this.bike = null;                // a game of B-I-K-E or a trick jam: { s: how it stands, host: who runs it, ends, heard: clock times, game: Game when we run it }
@@ -371,7 +373,7 @@ export class Crew {
     if (t.onStatus) t.onStatus((st) => { if (this.t === t) this.setStatus(st); });
   }
   async setCrew(code, lat, lon) {
-    const was = this.crew, next = code && validInvite(code) ? code : null; if (next !== was) this.endDay(); this.crew = next; if (next !== was) { this.quitBike(); this.tricks.clear(); if (this.sky.clear()) this.onChange('sky', null); }   // other riders: a new session
+    const was = this.crew, next = code && validInvite(code) ? code : null; if (next !== was) this.endDay(); this.crew = next; if (next !== was) { this.quitBike(); this.tricks.clear(); if (this.sky.clear()) this.onChange('sky', null); if (this.best.clear()) this.onChange('best', { news: [] }); }   // other riders: a new session
     if (lat != null) this.cell = cellOf(lat, lon);
     this.group = null;
     await this.switchTo(roomFor({ cell: this.cell, crew: this.crew }));
@@ -464,8 +466,9 @@ export class Crew {
     }
     const g = this.group;   // a call or a time that arrived before we knew who sent it: name it now
     if (g) { const p = this.peers.get(g.byId); if (p) g.by = p.name; for (const [id, r] of g.results) { const q = this.peers.get(id); if (q) r.name = q.name; } }
+    for (const [id, w] of this.best.who) { const q = this.peers.get(id); if (q && !q.unlisted) w.name = q.name; }
     if (fresh.length) this.lastSend = -Infinity;   // say where you are straight away, don't make them wait
-    for (const id of fresh) { this.reannounce(id); this.tellSky(id); }
+    for (const id of fresh) { this.reannounce(id); this.tellSky(id); if (this.crew) this.onChange('newcomer', id); }
     this.meshPeers();
     for (const n of joined) this.addFeed({ name: n, text: 'joined', kind: 'join' });
     for (const n of left) this.addFeed({ name: n, text: 'left', kind: 'leave' });
@@ -530,6 +533,12 @@ export class Crew {
     } else if (m.type === 'trail') {        // a trail they drew on this mountain (src/drawn.js): private crews only
       const now = this.clock(); if (!this.crew || !p || now - (p.trailAt ?? -1e9) < TRAIL_MS / 2) return; p.trailAt = now;
       const t = decodeTrail(m.w); if (t) this.onChange('trail', { id: from, name, trail: t });
+    } else if (m.type === 'best') {         // their best times on this mountain (src/crewbest.js): private crews only
+      if (!this.crew) return; const news = this.best.hear(from, name, cleanBests(m.b)); this.onChange('best', { id: from, name, news, fresh: m.f === 1 });
+    } else if (m.type === 'ask') {          // they want to ride against my line
+      const key = cleanKey(m.k), now = this.clock(); if (!this.crew || !key || !p || now - (p.askedAt ?? -1e9) < BEST.ASK_MS) return; p.askedAt = now; this.onChange('ask', { id: from, key });
+    } else if (m.type === 'line') {         // the line I asked for
+      const w = this.waits, key = cleanKey(m.k), secs = cleanSecs(m.t), ghost = cleanGhost(m.g); if (!this.crew || !w || w.id !== from || w.key !== key) return; this.waits = null; this.onChange('line', { id: from, name, key, secs, ghost: secs && ghost });
     } else if (m.type === 'sky') {          // the crew's light and season (src/crewsky.js): private crews only
       const c = cleanSky(m), d = this.crew && c && this.sky.hear(c); if (!d) return;
       const by = this.peers.get(c.b); this.onChange('sky', { ...c, d, name: by ? by.name : name });
@@ -642,6 +651,14 @@ export class Crew {
   // You change the light or the season: for your whole crew. true when it went
   pickSky(l, s) { const v = this.crew ? this.sky.pick(l, s, this.me.id) : null; if (v) this.send({ type: 'sky', ...v }); return !!v; }
   tellSky(to) { if (this.crew && this.sky.tells(this.me.id, [...this.peers.keys()].filter((id) => id !== to))) this.send({ type: 'sky', ...this.sky.now }, to); }
+  // Your best times of this mountain, for one who came or for everybody; fresh: just ridden
+  tellBests(list, to, fresh = false) { const b = this.crew ? packBests(list) : []; if (!b.length) return false; this.send(fresh ? { type: 'best', b, f: 1 } : { type: 'best', b }, to); return true; }
+  // the line of who is fastest on a trail, from them: it comes as onChange('line'), its ghost null when they have none
+  askLine(key) {
+    const a = this.crew && this.best.top(key); if (!a || a.id === null || !this.peers.has(a.id)) return false; const w = (this.waits = { id: a.id, key }); this.send({ type: 'ask', k: key }, a.id);
+    this.later(() => { if (this.waits === w) { this.waits = null; this.onChange('line', { id: a.id, name: a.name, key, secs: null, ghost: null }); } }, BEST.WAIT_MS); return true;
+  }
+  sendLine(to, key, secs, ghost) { const g = cleanGhost(ghost); this.send(g ? { type: 'line', k: key, t: secs, g } : { type: 'line', k: key }, to); }
   // You ride one jump again and again, from here: your crew can drop in. true when it went
   again(s) {
     const now = this.clock(); if (!this.crew || !this.peers.size || now - (this.lastAgain ?? -1e9) < AGAIN.MS) return false;

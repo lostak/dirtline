@@ -639,6 +639,7 @@ async function startRide(p) {
   };
   const listArea = () => {
     ride.listed = listRoutes(ride.routes, (x, z) => world.ground(x, z), (x, z) => world.terrain.has(x, z), osm && osm.drops);
+    setTimeout(() => together.tellBests(), 0);   // your times of this mountain, for your crew
     crowd.meet(ride.listed); world.setSigns(ride.listed, (r) => (r.statsOk && r.len ? `${fmtLen(r.len)}  ·  ${fmtAlt(r.drop)} DOWN` : r.len ? fmtLen(r.len) : ''), ride.place.name);
     renderTrails();
   };
@@ -819,6 +820,7 @@ function renderProgress() {
   const noun = trailTab === 'run' ? 'ski runs' : 'bike trails';
   el.innerHTML = `<div class="tpbar"><i style="width:${(100 * done / total).toFixed(1)}%"></i></div><span>${done === total ? `All ${total} ${noun} ridden here` : `${done} of ${total} ${noun} ridden here`}</span>`;
 }
+const heldBy = (r) => { const h = together.holder(crewKey(r)); return h ? `<span class="pk held${h.you ? ' me' : ''}" title="Fastest in the crew">${h.you ? 'YOU' : esc(h.name).toUpperCase()} ${fmtTime(h.secs)}</span>` : ''; };   // who in the crew is fastest on it
 function renderTrails() {
   if (!ride || openPanel !== 'trails') return;
   const el = $('trailList');
@@ -838,7 +840,7 @@ function renderTrails() {
   const offers = trailTab === 'mtb' && !trailQ ? ride.offers.filter((o) => !ride.drawn.some((t) => t.id === o.t.id)) : [];
   el.innerHTML = offers.map((o) => `<button class="trow" data-offer="${o.t.id}">${difIcon(o.t.grade)}<span class="nm">${esc(o.t.name)}<span class="pk drw">FROM ${esc(o.by).toUpperCase()}</span></span><span class="mt">Build it</span></button>`).join('') + (list.length ? list.slice(0, 200).map((r, i) => {
     const best = bestOf(r), mdl = best ? progress.medalOf(trailId(r)) : 0;
-    return `<button class="trow${best ? ' done' : ''}" data-r="${ride.listed.indexOf(r)}">${difIcon(r.diff, r.diffEst)}<span class="nm">${mdl ? medalDot(mdl, MEDAL_NAME[mdl] + ' medal') : best ? '<span class="ck" title="Ridden">✓</span>' : ''}${esc(r.name)}${isDrawn(r.id) ? '<span class="pk drw">DRAWN</span>' : r.gravity ? '<span class="pk">PARK</span>' : ''}${ride.dailyRoute && routeKey(r) === routeKey(ride.dailyRoute) ? '<span class="pk dly">DAILY</span>' : ''}<br><small class="muted">${fmtAway(away(r))}</small></span><span class="mt">${fmtLen(r.len)} · ↓${fmtAlt(r.drop || 0)}${best ? `<br>best ${fmtTime(best.time)}` : ''}</span></button>`;
+    return `<button class="trow${best ? ' done' : ''}" data-r="${ride.listed.indexOf(r)}">${difIcon(r.diff, r.diffEst)}<span class="nm">${mdl ? medalDot(mdl, MEDAL_NAME[mdl] + ' medal') : best ? '<span class="ck" title="Ridden">✓</span>' : ''}${esc(r.name)}${isDrawn(r.id) ? '<span class="pk drw">DRAWN</span>' : r.gravity ? '<span class="pk">PARK</span>' : ''}${heldBy(r)}${ride.dailyRoute && routeKey(r) === routeKey(ride.dailyRoute) ? '<span class="pk dly">DAILY</span>' : ''}<br><small class="muted">${fmtAway(away(r))}</small></span><span class="mt">${fmtLen(r.len)} · ↓${fmtAlt(r.drop || 0)}${best ? `<br>best ${fmtTime(best.time)}` : ''}</span></button>`;
   }).join('') : trailQ ? `<p class="muted" style="padding:10px">No trail here matches “${esc(trailQ)}”.</p>` : `<p class="muted" style="padding:10px">No ${trailTab === 'mtb' ? 'named bike trails' : trailTab === 'run' ? 'ski runs' : 'long paths'} mapped within 5 km. ${trailTab === 'mtb' ? 'Try ski runs or free-ride the mountain.' : ''}</p>`);
 }
 $('trailList').addEventListener('click', (e) => {
@@ -999,6 +1001,7 @@ function finishRun(res) {
     recorder.mark(recState());
     ride.lastRun = { route: run.route, time: run.t, ghost: run.ghost.slice(), clip: recorder.clip(run.recFrom, recorder.t), company: company.clip(run.recFrom, recorder.t), daily: run.daily || null };
     const grp = together.finish(run.route, run.t, run.ghost.length ? packGhost(ride.frame, run.ghost) : null);
+    const crewHtml = together.rode(crewKey(run.route), run.t, r.best);
     const order = run.race ? raceOrder(run) : null, place = order && order.find((x) => x.you).place; ride.lastRun.race = run.race;
     const staged = stages.finish(run.route, run.t, settings.rider, run.race);
     if (order && !grp) $('resKind').textContent = place === 1 ? 'Race won' : `${nth(place)} of ${order.length}`;
@@ -1018,7 +1021,7 @@ function finishRun(res) {
     if (grp) { award(progress.group(false)); checkGroupWin(); }
     if (order) award(progress.raced(place, order.length));
     if (staged) { $('resKind').textContent = stages.over || !place ? stages.title() : `${stages.title()} · ${nth(place)} here`; if (stages.over) award(progress.enduro(stages.place().place, stages.e.riders.size)); stages.tick(true, false); }
-    $('resGroup').innerHTML = staged ? stages.html() : grp || order ? together.standingsHtml(order) : '';
+    $('resGroup').innerHTML = staged ? stages.html() : grp || order ? together.standingsHtml(order) : ''; if (!staged) $('resGroup').innerHTML += crewHtml;
     $('resRace').classList.toggle('hide', !canRace(run.route) || !!run.daily); $('resRace').textContent = staged ? 'Another enduro' : run.race && !grp ? 'Against the clock' : 'Race this trail';
     ride.lastGroup = grp ? routeKey(run.route) : null;
     showBoard(run);
@@ -1138,12 +1141,24 @@ $('resDailyCal').onclick = () => { openDaily(ride && ride.lastRun && ride.lastRu
 
 // Race a crew mate's line from the group run (their ghost came with their finish time)
 $('resGroup').addEventListener('click', (e) => {
+  const cb = e.target.closest('[data-cb]'); if (cb) { together.raceBest(cb.dataset.cb); return; }
   const b = e.target.closest('[data-gr]'); if (!b || !ride) return;
   const o = together.ghostOf(b.dataset.gr), r = o && ride.listed.find((x) => routeKey(x) === o.key), g = o && unpackGhost(ride.frame, o.ghost);
   if (!r || !g || !g.length) { b.textContent = 'No ghost'; b.disabled = true; return; }
   ride.nextRival = { route: r, ghost: g, time: o.time, name: o.name, look: o.look };
   $('result').classList.add('hide'); teleportToRoute(r);
 });
+// The crew's fastest (src/crewbest.js). A trail's key among friends: where it is and which, as two mountains have a "Green Trail" each
+const crewKey = (r) => `${placeOf(r)}|${routeKey(r)}`;
+const myBests = () => (ride && ride.frame ? ride.listed.map((r) => [r, bestOf(r)]).filter(([, b]) => b).sort((a, b) => (b[1].at || 0) - (a[1].at || 0)).map(([r, b]) => [crewKey(r), b.time]) : []);
+const trailNames = () => new Map(ride && ride.frame ? ride.listed.map((r) => [crewKey(r), r.name || 'Trail']) : []);
+const byCrewKey = (key) => (ride && ride.frame ? ride.listed.find((r) => crewKey(r) === key) : null);
+function lineOf(key) { const r = byCrewKey(key), b = r && bestOf(r); return b ? { secs: b.time, ghost: b.ghost && b.ghost.length ? packGhost(ride.frame, b.ghost, b.look || '') : null } : null; }
+// a friend's line came: ride against it. false: it can't be
+function raceLine({ key, name, secs, ghost }) {
+  const r = byCrewKey(key), g = r && unpackGhost(ride.frame, ghost); if (!g || !g.length) return false;
+  if (openPanel) togglePanel(openPanel); $('result').classList.add('hide'); ride.nextRival = { route: r, ghost: g, time: secs, name }; teleportToRoute(r); return true;
+}
 // everybody in the race in the order they finish: who is still out there does the time they are on for
 function raceOrder(run) {
   const g = together.crew && together.crew.group, friends = g && g.joined && g.key === routeKey(run.route) ? together.crew.standings().filter((x) => !x.you) : [];
@@ -2295,7 +2310,7 @@ const together = new Together({
   raceField: (route, riders) => (settings.field === '1' && canRace(route) ? { n: Math.max(FIELD.WITH, FIELD.N + 1 - riders), ...lieOn(route), seed: Math.random().toString(36).slice(2, 12) } : null),
   enduro: (route) => stages.start(route, true),
   isOpen: (id) => openPanel === id, togglePanel,
-  mySky: () => [settings.light, settings.season], crewSky, keepFall, flewFar: friendFlew, friendDrew, friendAgain, landedBy: (d) => company.note(d.id, recorder.t, d.secs, d.text, d.points),
+  myBests, trailNames, lineOf, raceLine, mySky: () => [settings.light, settings.season], crewSky, keepFall, flewFar: friendFlew, friendDrew, friendAgain, landedBy: (d) => company.note(d.id, recorder.t, d.secs, d.text, d.points),
   five: (name) => { sound.clap(); pop('High five', esc(name), 'best'); award(progress.five()); if (navigator.vibrate) try { navigator.vibrate(30); } catch { /* not allowed */ } },
   breath, dust: (x, y, z, n, size, life) => dust.emit(x, y, z, n, size, life), thuds, kick: (x, y, z, fx, fz, o, dt) => dust.ride(x, y, z, fx, fz, footing(x, z, o), dt), fwdLean: () => (bike && bike.up > 0 ? 0 : inp.lean),
   inTrain: (id) => !!train.on && train.on.ids.has(id),
