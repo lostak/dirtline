@@ -14,7 +14,7 @@ import { FARF, spireBlocks } from './spires.js';
 import { coastal, SEA } from './heights.js';
 import { spireGeometry, placeSpires, spireMaterial, crownTint, growCards } from './farforest.js';
 import { earthOf } from './earths.js';
-import { SOIL_U, PATCH, soilSum, dirtTint, patchTint, redRock, redStone, easeSoil } from './soil.js';
+import { SOIL, SOIL_U, PATCH, soilSum, dirtTint, patchTint, redRock, redStone, easeSoil } from './soil.js';
 import { growClouds } from './clouds.js';
 import { detailTexture, growDetail, swardTexture, setGrain, growSward, rockTexture, growRock, slickTexture, growSlick, ribsTexture, growRibs, floorTexture, growFloor } from './sward.js';
 import { SWARD } from './sward-paint.js';
@@ -78,6 +78,7 @@ import { logGeometry } from './deadwood.js';
 import { Still } from './still.js';
 import { golfAt } from './golf-at.js';
 import { hayAt } from './hay-at.js';
+import { steamAt } from './steam-at.js';
 import { TrailIndex, FeatureIndex, TREAD, featureHeight, featureProfile, belowLip, BANKED, DIFF, UNRATED, pointAt } from './trails.js';
 
 // riding on a road: asphalt grips and rolls best and is smooth; gravel roads in between trail and asphalt
@@ -214,7 +215,7 @@ export function groundMaterial(hole, cover = false, sea = null, clip = null) {
       .replace('#include <opaque_fragment>', WET_SKY + SLAB_POOL + WET_SHEEN + (sea ? '\nif (atSea) { vec3 toC = normalize(cameraPosition - vWorldP), away = normalize(vec3(-toC.x, 0.0, -toC.z)); outgoingLight = farSea(toC.y, ' + skyLevel('away', SEA_LOOK.RIM) + ', ' + skyLevel('away', SEA_LOOK.UPPER) + '); }\n' : '') + '#include <opaque_fragment>')
       .replace(AFTER_PARS, AFTER_PARS + (sea ? SKY_THERE_GLSL : ''));
   };
-  m.customProgramCacheKey = () => 'dirtline-ground36' + (cover ? '-cover' : '') + (hole ? '-hole' : '') + (sea ? '-sea' + sea.level : '') + (clip ? '-clip' : '');
+  m.customProgramCacheKey = () => 'dirtline-ground37' + (cover ? '-cover' : '') + (hole ? '-hole' : '') + (sea ? '-sea' + sea.level : '') + (clip ? '-clip' : '');
   return m;
 }
 
@@ -449,7 +450,7 @@ export function jumpMaterial() {
         }`)
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nif (vRide.w < -0.5) normal = normalize(normal - (viewMatrix * vec4(slabLean.x, 0.0, slabLean.y, 0.0)).xyz);');
   };
-  m.customProgramCacheKey = () => 'dirtline-jump22';
+  m.customProgramCacheKey = () => 'dirtline-jump23';
   return m;
 }
 
@@ -549,7 +550,7 @@ export function trailMaterial() {
         #include <opaque_fragment>`);
     slender(sh, SLENDER.TRAIL);
   };
-  m.customProgramCacheKey = () => 'dirtline-trail21';
+  m.customProgramCacheKey = () => 'dirtline-trail22';
   return m;
 }
 
@@ -672,7 +673,7 @@ export class World {
   roomAt(x, z) { const n = this.index.nearest(x, z, 6, (t) => t.kind !== 'run'); return n ? Math.min(5, n.dist - n.trail.width / 2) : 5; }
   // on a lake, pond or river (OSM water)
   yardAt(x, z) { const r = this.roads.at(x, z); return !!r && !!r.yard; }
-  wet(x, z) { return this.water.wet(x, z) || this.water.drowned(x, z, this.terrain.ground(x, z)) || this.water.creeks.near(x, z, 0.3) || this.buildings.inside(x, z) || this.roads.on(x, z, 0.5) || !!this.rail && this.rail.on(x, z, 0.3) || !!this.golf && this.golf.on(x, z) || this.pave.at(x, z) > 0 || this.gardens.on(x, z) || !!this.courts && this.courts.on(x, z) || !!this.wayside && this.wayside.on(x, z, 0); }
+  wet(x, z) { return this.water.wet(x, z) || this.water.drowned(x, z, this.terrain.ground(x, z)) || this.water.creeks.near(x, z, 0.3) || this.buildings.inside(x, z) || this.roads.on(x, z, 0.5) || !!this.rail && this.rail.on(x, z, 0.3) || !!this.golf && this.golf.on(x, z) || !!this.steam && this.steam.on(x, z) || this.pave.at(x, z) > 0 || this.gardens.on(x, z) || !!this.courts && this.courts.on(x, z) || !!this.wayside && this.wayside.on(x, z, 0); }
   // whose feet the trees round you stand on (src/treefoot.js): the conifers', the broadleaves' (none where these are junipers)
   treeSorts() { return [CONIFER.pine ? 'pine' : 'spruce', CONIFER.desert ? null : CONIFER.broad]; }
   // spruce or pine: one kind of conifer a park, by the height at its start (or in the middle of tile t, whose photo came
@@ -810,9 +811,9 @@ export class World {
 
   // open-ground colour of the imagery under (x, z): undefined before its imagery loaded, null if no open ground
   // how red the rock is known to be round here (src/slab.js PLACES)
-  redLand() { if (this.slabs === undefined) this.slabs = this.fun ? this.fun.slab || null : slabsAt(this.frame.lat0, this.frame.lon0); return (this.slabs && this.slabs.red) || 0; }
+  redLand() { if (this.slabs === undefined) this.slabs = this.fun ? this.fun.slab || null : slabsAt(this.frame.lat0, this.frame.lon0); if (this.slabs && this.slabs.red && this.slabs.hue) this.stoneHue ||= this.slabs.hue.map((v, i) => v * 0.6 + SOIL.ROCK.HUE[i] * 0.4); /* (a broken face is fresher than the rock the sun has bleached) */ return (this.slabs && this.slabs.red) || 0; }
   // the photo's open ground under a stone, for its colour (src/cliff.js stoneColor); null until it is in
-  stoneAt(x, z) { return redStone(this.coverAt(x, z) || this.tintAt(x, z) || null, this.soilWant ? this.soilWant.red : this.redLand()); }
+  stoneAt(x, z) { return redStone(this.coverAt(x, z) || this.tintAt(x, z) || null, this.soilWant ? this.soilWant.red : this.redLand(), this.redLand() && this.stoneHue || undefined); }
   tintAt(x, z) { const c = tileAt(this.frame, Z, x, z), t = this.tiles.get(tileKey(Z, c.tx, c.ty)); return !t || t.k < 0 ? undefined : t.tint || null; }
   height(x, z) { return this.terrain.height(x, z); }
   ground(x, z) { return this.terrain.ground(x, z); }
@@ -960,6 +961,15 @@ export class World {
       this.golf.setQuality(this.pave.q); this.golf.set(course); if (this.onWater) this.onWater();   // (what was planted there already goes)
     } catch { /* the photo has it */ }
   }
+  // the steam vents, hot springs and geysers of a featured park that has some: src/steam.js, in the same way
+  async laidSteam(spot) {
+    if (!steamAt(spot)) return;
+    try {
+      const [M, raw] = await Promise.all([import('./steam.js'), fetchTimeout(`data/steam/${spot}.json`, {}, 9000).then((r) => { if (!r.ok) throw new Error(`${r.status}`); return r.json(); })]); if (this.disposed || this.steam) return;
+      const off = (x, z, r) => { let q = [x, z]; for (let k = 0; k < 3; k++) { const n = this.index.nearest(q[0], q[1], 14, (t) => t.kind !== 'run'); const was = q; q = M.besides(q[0], q[1], r, n && { dist: n.dist, x: n.x, z: n.z, half: n.trail.width / 2 }); if (q[0] === was[0] && q[1] === was[1]) break; } return q; };
+      this.steam = new M.Steam(this.root, { ground: (x, z) => (this.terrain.has(x, z) ? this.terrain.ground(x, z) : null) }); this.steam.setQuality(this.pave.q); this.steam.set(M.readSteam(raw, this.frame, off)); if (this.onWater) this.onWater();   // (nothing grows on them)
+    } catch { /* a cold hill, then */ }
+  }
   // the hay meadows beside the trails of a featured park that has some: src/hay.js. Nothing waits for them
   async laidHay(spot) {
     if (!spot || !hayAt(spot)) return;
@@ -1016,7 +1026,7 @@ export class World {
   // they fail.
   async loadWater(lat, lon, radius = 3000, spot = null) {
     const golf = this.laidGolf(spot);   // (its own file: it is there without the map's servers too)
-    if (hayAt(spot)) setTimeout(() => this.laidHay(spot), HAY_LATE);
+    if (hayAt(spot)) setTimeout(() => this.laidHay(spot), HAY_LATE); if (steamAt(spot)) setTimeout(() => this.laidSteam(spot), HAY_LATE);
     try {
       const tpl = this.fun ? '' : await tileTemplate(), polys = [], lines = [], houses = [], roads = [], trades = [], want = new Set(['water', 'waterway', 'building', 'transportation', 'poi', 'landuse']), ground = [];
       const got = await Promise.all((this.fun ? [] : waterTiles(lat, lon, radius)).map(async (t) => {
@@ -1113,7 +1123,7 @@ export class World {
     else if (this.roads.dirty && (byRoad || !this.buildings.queue.length)) this.roads.build(g, this.slice(BUILD_MS));
     else if (this.buildings.queue.length) this.buildings.build(g, this.slice(BUILD_MS));
     else this.buildings.dress.update(x, z, 1.5);
-    this.bridges.look(x, z); this.roads.update(x, z); this.street.update(x, z); this.pave.update(x, z); this.pave.tick(); if (this.courts) { this.courts.update(x, z); this.courts.tick(); } if (this.golf) { this.golf.update(x, z); this.golf.tick(); } if (this.hay) { this.hay.update(x, z); this.hay.tick(); } if (this.wayside) { this.wayside.update(x, z); this.wayside.tick(x, z); } if (this.rail) { this.rail.update(x, z); this.rail.tick(this.waited ? 0.6 : 3); } if (this.roads.index && !this.waited) { this.banks.update(x, z, this.buildings.count); this.banks.tick(); }
+    this.bridges.look(x, z); this.roads.update(x, z); this.street.update(x, z); this.pave.update(x, z); this.pave.tick(); if (this.courts) { this.courts.update(x, z); this.courts.tick(); } if (this.golf) { this.golf.update(x, z); this.golf.tick(); } if (this.hay) { this.hay.update(x, z); this.hay.tick(); } if (this.steam) this.steam.update(x, z); if (this.wayside) { this.wayside.update(x, z); this.wayside.tick(x, z); } if (this.rail) { this.rail.update(x, z); this.rail.tick(this.waited ? 0.6 : 3); } if (this.roads.index && !this.waited) { this.banks.update(x, z, this.buildings.count); this.banks.tick(); }
     (this.focus ||= { x: 0, z: 0 }).x = x; this.focus.z = z;
     let ranDress = false;
     const c = tileAt(this.frame, Z, x, z);
@@ -2118,7 +2128,7 @@ export class World {
 
   dispose() {
     this.disposed = true;
-    this.water.dispose(); this.buildings.dispose(); this.bridges.dispose(); this.roads.dispose(); this.street.dispose(); this.pave.dispose(); if (this.courts) this.courts.dispose(); if (this.wayside) this.wayside.dispose(); if (this.golf) this.golf.dispose(); if (this.hay) this.hay.dispose(); if (this.rail) this.rail.dispose(); this.banks.dispose(); this.bases.dispose(); this.eaves.dispose(); this.liftLines.dispose(); this.signs.dispose();
+    this.water.dispose(); this.buildings.dispose(); this.bridges.dispose(); this.roads.dispose(); this.street.dispose(); this.pave.dispose(); if (this.courts) this.courts.dispose(); if (this.wayside) this.wayside.dispose(); if (this.golf) this.golf.dispose(); if (this.hay) this.hay.dispose(); if (this.steam) this.steam.dispose(); if (this.rail) this.rail.dispose(); this.banks.dispose(); this.bases.dispose(); this.eaves.dispose(); this.liftLines.dispose(); this.signs.dispose();
     if (this.forest) this.forest.dispose();
     if (this.crags) this.crags.dispose();
     if (this.rocks) this.rocks.dispose();

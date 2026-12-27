@@ -20,6 +20,8 @@ export const CRAGS = {
   ODDS: 0.42,         // share of sites with a crag at FULL
   MIN: 2.2, MAX: 8,   // m: rock radius range (steeper faces carry the bigger blocks)
   NEAR: 220,          // m: full rocks inside this, light ones beyond
+  SINK: 0.5,          // how deep one sits in the slope (of its radius, into the face)
+  RUBBLE: { N: [2, 5], SIZE: [0.12, 0.4], OUT: [0.8, 2.3], R: 330 },   // what broke off it: so many pieces, so big and so far down the slope from it (of its radius), drawn out to R m
   RED: [0.17, 0.24], HUE: 0.72, // no red block is darker than this or lighter than that, linear (lighter, and the red of it shone pink), and how far it takes the sandstone's own hue
   low: { R: 260 }, medium: { R: 450 }, high: { R: 650 },
 };
@@ -28,8 +30,8 @@ const hash = (i, j, k = 0) => { let h = (i * 374761393 + j * 668265263 + k * 224
 // a block's colour, linear: the wall's own (src/cliff.js), some lighter than others; where the wall is red sandstone (own.red, 0 .. 1) so is what
 // broke off it, however grey its shadow looks from the air. own: sRGB bytes
 export const cragColor = (own, tone) => {
-  const c = photoAlbedo(rockColor(own.map((u) => srgbToLinear(u / 255)))), l = 0.95 + tone * 0.4, k = (own.red || 0) * CRAGS.HUE, L = Math.min(CRAGS.RED[1], Math.max(CRAGS.RED[0], 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]));
-  return c.map((v, i) => (v + (L * SOIL.ROCK.HUE[i] - v) * k) * l);
+  const c = photoAlbedo(rockColor(own.map((u) => srgbToLinear(u / 255)))), l = 0.95 + tone * 0.4, k = (own.red || 0) * CRAGS.HUE, L = Math.min(CRAGS.RED[1] * (own.hue && own.hue[0] < 1.75 ? 1.25 : 1), Math.max(CRAGS.RED[0], 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]));
+  return c.map((v, i) => (v + (L * (own.hue || SOIL.ROCK.HUE)[i] - v) * k) * l);
 };
 const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 // how likely a site carries a crag, by slope
@@ -40,7 +42,7 @@ export const cragOdds = (slope) => CRAGS.ODDS * smooth((slope - CRAGS.STEEP) / (
 // w: { has(x, z), ground(x, z), clear(x, z) -> no trail / lift / jump there, open(x, z) -> not forest, not water,
 //      colorAt(x, z) -> the photo's colour there, sRGB bytes, or undefined (optional) }
 export function plantCrags(w, ci, cj, C = CRAGS.CHUNK, S = CRAGS.S) {
-  const out = [];
+  const out = [], bits = [];
   let incomplete = false;
   const i0 = Math.ceil((ci * C) / S), i1 = Math.ceil(((ci + 1) * C) / S), j0 = Math.ceil((cj * C) / S), j1 = Math.ceil(((cj + 1) * C) / S);
   for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) {
@@ -51,9 +53,14 @@ export function plantCrags(w, ci, cj, C = CRAGS.CHUNK, S = CRAGS.S) {
     if (!w.clear(x, z) || !w.open(x, z)) continue;
     const t = smooth((slope - CRAGS.STEEP) / (CRAGS.FULL - CRAGS.STEEP)), h = hash(i, j, 24);
     const r = CRAGS.MIN + (CRAGS.MAX - CRAGS.MIN) * Math.min(1, h * h * (0.45 + 0.55 * t) + 0.1 * t);
-    out.push(x, w.ground(x, z), z, r, hash(i, j, 25) * 6.283, -gx / slope, -gz / slope, hash(i, j, 26));
+    const dx = -gx / slope, dz = -gz / slope, tone = hash(i, j, 26); out.push(x, w.ground(x, z), z, r, hash(i, j, 25) * 6.283, dx, dz, tone);
+    // what broke off it lies below it, the small pieces further down
+    const B = CRAGS.RUBBLE; for (let q = 0, n = B.N[0] + Math.floor(hash(i, j, 27) * (B.N[1] - B.N[0] + 1)); q < n; q++) {
+      const a = hash(i, j, 30 + q * 4), down = r * (B.OUT[0] + (B.OUT[1] - B.OUT[0]) * a), side = r * (hash(i, j, 31 + q * 4) - 0.5) * 2.4, X = x + dx * down - dz * side, Z = z + dz * down + dx * side; if (!w.has(X, Z)) { incomplete = true; continue; } if (!w.clear(X, Z)) continue;
+      bits.push(X, w.ground(X, Z), Z, r * (B.SIZE[1] - (B.SIZE[1] - B.SIZE[0]) * a) * (0.7 + 0.6 * hash(i, j, 32 + q * 4)), hash(i, j, 33 + q * 4) * 6.283, dx, dz, tone);
+    }
   }
-  return { rocks: new Float32Array(out), incomplete };
+  return { rocks: new Float32Array(out), rubble: new Float32Array(bits), incomplete };
 }
 
 // a blocky, faceted rock: an icosahedron pushed into flat-topped, layered shapes (detail 1 near, 0 far)
@@ -69,7 +76,8 @@ export function cragGeometry(detail = 1) {
   }
   wornNormals(g, 0.55);
   const col = new Float32Array(P.count * 3);
-  for (let i = 0; i < P.count; i++) { const v = 0.7 + 0.3 * Math.max(0, Math.min(1, (P.getY(i) + 0.4) / 1.0)); col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = v; }
+  for (let i = 0; i < P.count; i++) { const v = 0.45 + 0.55 * smooth((P.getY(i) + 0.35) / 0.75);   // (dark where it goes into the ground)
+    col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = v; }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
   return faceWays(g);
 }
@@ -82,7 +90,7 @@ export class Crags {
     // steep faces are a minority of any view: room for a fifth of all sites at full odds
     const cap = Math.ceil(sites * CRAGS.ODDS * 0.2) + 32;
     this.meshes = [cragGeometry(1), cragGeometry(0)].map((g, k) => {
-      const im = new THREE.InstancedMesh(g, mat, k ? cap : Math.ceil(cap * Math.min(1, (CRAGS.NEAR / quality.R) ** 2) * 1.5) + 16);
+      const im = new THREE.InstancedMesh(g, mat, k ? cap * 3 : Math.ceil(cap * Math.min(1, (CRAGS.NEAR / quality.R) ** 2) * 1.5) + 16);
       im.count = 0; im.frustumCulled = false; im.castShadow = false; im.receiveShadow = false;
       im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       im.setColorAt(0, new THREE.Color(1, 1, 1)); im.instanceColor.setUsage(THREE.DynamicDrawUsage);
@@ -120,18 +128,17 @@ export class Crags {
     const up = new THREE.Vector3(0, 1, 0), axis = new THREE.Vector3(), n = [0, 0], R2 = this.q.R * this.q.R, N2 = CRAGS.NEAR * CRAGS.NEAR;
     for (const [, ci, cj] of want) {
       const ch = this.chunks.get(ci * 100003 + cj); if (!ch) continue;
-      const a = ch.rocks;
-      for (let k = 0; k < a.length; k += 8) {
+      for (const a of [ch.rocks, ch.rubble]) for (let k = 0; k < a.length; k += 8) {
         const x = a[k], y = a[k + 1], z = a[k + 2], r = a[k + 3], d2 = (x - this.cx) ** 2 + (z - this.cz) ** 2;
-        if (d2 > R2) continue;
-        const lod = d2 > N2 ? 1 : 0, im = this.meshes[lod];
+        const bit = a === ch.rubble; if (d2 > (bit ? CRAGS.RUBBLE.R ** 2 : R2)) continue;
+        const lod = bit || d2 > N2 ? 1 : 0, im = this.meshes[lod];
         if (n[lod] >= im.instanceMatrix.count) continue;
         // lean into the face: tip the rock's up axis most of the way toward the slope (about the contour line)
         q.setFromAxisAngle(up, a[k + 4]);
         axis.set(a[k + 6], 0, -a[k + 5]); q2.setFromAxisAngle(axis, 0.7);
         q.premultiply(q2);
         const t = a[k + 7];
-        s.set(r * (1.1 + t * 0.5), r * (0.55 + t * 0.3), r * (0.8 + (1 - t) * 0.4)); p.set(x, y - r * 0.42, z);
+        s.set(r * (1.1 + t * 0.5), r * (0.55 + t * 0.3), r * (0.8 + (1 - t) * 0.4)); p.set(x - a[k + 5] * r * CRAGS.SINK * 0.6, y - r * CRAGS.SINK * 0.8, z - a[k + 6] * r * CRAGS.SINK * 0.6);
         m.compose(p, q, s); im.setMatrixAt(n[lod], m);
         // the wall's own stone (src/cliff.js), some blocks lighter than others; plain greys until the photo is in
         const own = this.w.colorAt && this.w.colorAt(x, z);

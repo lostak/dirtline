@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { SLAB, PLACES, SLAB_U, SLAB_HUE, SLAB_PARS, SLAB_MAP, SLAB_TRAIL, slabsAt, setSlabs, slabAt, BED, comesOut, bedrock } from '../src/slab.js';
+import { SLAB, PLACES, SLAB_U, SLAB_HUE, SLAB_PARS, SLAB_MAP, SLAB_TRAIL, slabsAt, setSlabs, rag, slabAt, BED, comesOut, bedrock } from '../src/slab.js';
 import { FEATURED } from '../src/spots.js';
 import { World } from '../src/world.js';
 import { wetSurface } from '../src/bike.js';
@@ -30,8 +30,15 @@ test('as much of the ground is rock as the place says, in patches you ride over 
 
 test('it is the same rock every time, ends in half a metre or two, and lies under the forest floor in the woods', () => {
   setSlabs(spot('squamish')); assert.equal(slabAt(123.4, -56.7), slabAt(123.4, -56.7)); let most = 0;
-  for (let x = 0; x < 800; x += 0.1) most = Math.max(most, Math.abs(slabAt(x + 0.1, 40) - slabAt(x, 40))); assert.ok(most < 0.3, `${most}`);
+  for (let x = 0; x < 800; x += 0.1) most = Math.max(most, Math.abs(slabAt(x + 0.1, 40) - slabAt(x, 40))); assert.ok(most < 0.5, `${most}`);
   for (let x = 0; x < 800; x += 7) { assert.equal(slabAt(x, 40, 1), 0); assert.ok(slabAt(x, 40, 0.5) <= 0.5); } setSlabs(null);
+});
+
+test('its edge has bays in it, and there is as much rock as without them', () => {
+  // along lines across the edges: how often rock begins or ends, moved and not
+  let flips = 0, plain = 0, much = 0, was = 0, n = 0; const T = 0; for (let l = 0; l < 60; l++) { let a = null, b = null; for (let s = 0; s < 40; s += 0.1) { const v = (s - 20) * 0.006 * (l % 2 ? 1 : -1), x = l * 31.7 + s, z = l * 17.3, m = rag(v, x, z) > T, p = v > T; if (a !== null) { flips += m !== a; plain += p !== b; } a = m; b = p; much += m; was += p; n++; } }
+  assert.ok(flips > plain * 1.8, `${flips} against ${plain}`); assert.ok(Math.abs(much - was) / n < 0.03); assert.equal(rag(SLAB.RAG[0] + 0.01, 3, 4), SLAB.RAG[0] + 0.01, 'far from it nothing moves');
+  assert.ok(SLAB_PARS.includes(`p * ${SLAB.RAG[1].toFixed(3)}`) && SLAB_PARS.includes(SLAB.RAG[2].toFixed(3)));
 });
 
 test('the shaders read the same numbers as the twin, in the ground and on the trail', () => {

@@ -41,6 +41,8 @@ test('leaves lie under broad-leaved trees, needles under conifers, in drifts of 
 test('the litter thins out in patches, not as a veil, and a pixel wholly under it skips the look at the grass', () => {
   assert.equal(ragged(0, 1), 0); assert.equal(ragged(LITTER.K, 0.3), LITTER.K); let was = 0; for (let k = 0; k <= LITTER.K; k += 0.02) { const v = ragged(k, 0.5); assert.ok(v >= was); was = v; }
   // most of a half-covered place is one or the other
+  // the edge follows the tufts: grass where the blades stand high, leaves between them, and it moves nothing where either is alone
+  assert.ok(ragged(LITTER.K * 0.47, 0.5, 0.85) < 0.1 && ragged(LITTER.K * 0.47, 0.5, 0.15) > LITTER.K * 0.9); assert.equal(ragged(0, 0.5, 0), 0); assert.ok(ragged(LITTER.K, 0.5, 1) >= LITTER.K * 0.98); assert.ok(LITTER_K.includes(RAGGED.FINE.toFixed(2)) && LITTER_K.includes(`* ${RAGGED.SIZE.toFixed(2)}`));
   let mid = 0, all = 0; for (let k = 0.1; k < 0.8; k += 0.05) for (let d = 0.2; d < 0.81; d += 0.02) { all++; const v = ragged(k, d); if (v > 0 && v < LYING.WHOLE) mid++; } assert.ok(mid / all < 0.55, `${mid / all}`);
   assert.ok(LYING.WHOLE < LITTER.K); assert.ok(GRAIN_MAP.includes(`duffK < ${LYING.WHOLE.toFixed(2)}`)); assert.ok(LITTER_K.includes(`(dn - 0.5) * ${RAGGED.PATCH.toFixed(2)}`));
 });

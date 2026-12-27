@@ -84,10 +84,10 @@ function knownTint(sums, dry, earth) {
   }
   const fit = L / LUM(hue); return hue.map((v, i) => v * fit / SOIL.REF[i]);
 }
-// a stone's colour there (sRGB bytes, as the photo has the ground): sandstone, as light as it was
-export function redStone(c, red) {
+// a stone's colour there (sRGB bytes, as the photo has the ground): sandstone, as light as it was. hue: that of the rock there, where it is known
+export function redStone(c, red, hue = SOIL.ROCK.HUE) {
   if (!(red > 0)) return c;
   c ||= red > 0.4 ? SOIL.ROCK.PLAIN : null; if (!c) return c;                // (the photo is not in yet)
-  const l = [c[0], c[1], c[2]].map((v) => srgbToLinear(v / 255)), L = LUM(l), k = red * SOIL.ROCK.STONE; const out = l.map((v, i) => Math.min(255, 255 * linearToSrgb(v + (L * SOIL.ROCK.HUE[i] - v) * k))); out.red = red; return out;
+  const l = [c[0], c[1], c[2]].map((v) => srgbToLinear(v / 255)), L = LUM(l), k = red * SOIL.ROCK.STONE; const out = l.map((v, i) => Math.min(255, 255 * linearToSrgb(v + (L * hue[i] - v) * k))); out.red = red; out.hue = hue; return out;
 }
 export function easeSoil(want, dt, u = SOIL_U.value) { const k = 1 - Math.exp(-dt / EASE); for (let i = 0; i < 3; i++) u[i] += (want[i] - u[i]) * k; }

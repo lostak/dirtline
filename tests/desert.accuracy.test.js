@@ -7,6 +7,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { southwest } from '../src/geo.js';
 import { DESERT, driftOf, planted, yuccaGeometry, pearGeometry, claretGeometry, Desert } from '../src/desert.js';
 import { cragColor, CRAGS } from '../src/crags.js';
+import { redStone } from '../src/soil.js';
 
 const run = (it) => { let s; while (!(s = it.next()).done); return s.value; };
 const land = (o = {}) => ({ dryAt: () => 1, canopyAt: () => 0, has: () => true, ground: (x, z) => 1400 + x * 0.1, at: () => 1, trailEdge: () => 99, normalY: () => 0.99, blocked: () => false, ...o });
@@ -50,6 +51,10 @@ test('drawn round the rider: within the ring and the numbers, gone in other plac
 test('blocks under a red wall are red, however grey the photo has them; others keep the photo\'s colour', () => {
   const grey = [150, 150, 158], red = Object.assign([...grey], { red: 1 }), r = (c) => c[0] / c[2]; assert.ok(r(cragColor(grey, 0.5)) < 1.3); assert.ok(r(cragColor(red, 0.5)) > 2, `${cragColor(red, 0.5)}`);
   const dark = cragColor(Object.assign([40, 40, 46], { red: 1 }), 0); assert.ok(0.3 * dark[0] + 0.59 * dark[1] + 0.11 * dark[2] > CRAGS.RED[0] * 0.8, 'not black either'); const pale = cragColor(Object.assign([245, 235, 228], { red: 1 }), 1); assert.ok(pale[0] < 0.75 && pale[0] > pale[1] * 1.4, `a pale one does not shine pink: ${pale}`); assert.ok(cragColor(red, 1)[0] > cragColor(red, 0)[0] * 1.2, 'some lighter than others');
+});
+
+test('where the rock of the place has a colour of its own, what broke off it has that one', () => {
+  const g = [170, 150, 130], a = redStone(g, 0.75), b = redStone(g, 0.75, [1.6, 0.8, 0.5]), r = (c) => c[0] / c[2]; assert.ok(r(b) > 1.3 && r(b) < r(a) && b.hue[2] === 0.5); assert.ok(r(cragColor(b, 0.5)) < r(cragColor(a, 0.5)) && r(cragColor(b, 0.5)) > 1.5);
 });
 
 test('wired into the game: planted, reset with the place, shaded, and loaded beforehand', async () => {
