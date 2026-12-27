@@ -2395,6 +2395,7 @@ const together = new Together({
   enduro: (route) => stages.start(route, true),
   isOpen: (id) => openPanel === id, togglePanel,
   myBests, trailNames, lineOf, raceLine, mySky: () => [settings.light, settings.season], crewSky, keepFall, flewFar: friendFlew, friendDrew, friendAgain, pose: startPose, ballFrom, ballHit, landedBy: (d) => company.note(d.id, recorder.t, d.secs, d.text, d.points),
+  units: () => dayUnits, goal: () => award(progress.crewGoal()),
   five: (name) => { sound.clap(); pop('High five', esc(name), 'best'); award(progress.five()); if (navigator.vibrate) try { navigator.vibrate(30); } catch { /* not allowed */ } },
   breath, dust: (x, y, z, n, size, life) => dust.emit(x, y, z, n, size, life), thuds, kick: (x, y, z, fx, fz, o, dt) => dust.ride(x, y, z, fx, fz, footing(x, z, o), dt), fwdLean: () => (bike && bike.up > 0 ? 0 : inp.lean),
   inTrain: (id) => !!train.on && train.on.ids.has(id),
