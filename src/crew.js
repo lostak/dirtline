@@ -13,6 +13,7 @@ import { LIE } from './runs.js';
 import { SPOT, cleanSpot, spotWords } from './spot.js';
 import { FAR, cleanFar } from './farflag.js';
 import { decodeTrail } from './drawn.js';
+import { BALL, packBall, cleanBall, cleanHit } from './snowball.js';
 import { AGAIN, cleanAgain, packAgain } from './again.js';
 import { OneSky, cleanSky } from './crewsky.js';
 import { BEST, CrewBests, cleanBests, cleanKey, cleanSecs, packBests } from './crewbest.js';
@@ -463,7 +464,10 @@ export class Crew {
         if (!(this.known.has(p.id) && this.clock() < this.knownUntil) && this.mainIds.has(p.id)) joined.push(p.name);
       }
       else Object.assign(cur, { name: String(p.name || cur.name).slice(0, 16), ...look, unlisted: false });
-      this.peers.get(p.id).main = this.mainIds.has(p.id);
+      const q = this.peers.get(p.id), here = this.mainIds.has(p.id);
+      // (a friend who rode beside you is known from their direct link before they have joined your crew, and what they were told then they could not use)
+      if (cur && here && !q.main && this.crew) fresh.push(p.id);
+      q.main = here;
     }
     const g = this.group;   // a call or a time that arrived before we knew who sent it: name it now
     if (g) { const p = this.peers.get(g.byId); if (p) g.by = p.name; for (const [id, r] of g.results) { const q = this.peers.get(id); if (q) r.name = q.name; } }
@@ -546,6 +550,10 @@ export class Crew {
     } else if (m.type === 'again') {        // they ride one jump again and again (src/again.js): private crews only
       const now = this.clock(), c = cleanAgain(m); if (!this.crew || !p || !c || now - (p.againAt ?? -1e9) < AGAIN.MS / 2) return;
       p.againAt = now; this.addFeed({ name, text: 'is working on a jump', kind: 'spot', id: from }); this.onChange('again', { id: from, name, ...c });
+    } else if (m.type === 'ball') {         // a snowball (src/snowball.js)
+      const now = this.clock(), c = cleanBall(m); if (!p || !c || now - (p.ballAt ?? -1e9) < BALL.REST / 2) return; p.ballAt = now; this.onChange('ball', { id: from, name, ...c });
+    } else if (m.type === 'hit') {          // theirs met somebody
+      const now = this.clock(), c = cleanHit(m); if (!p || !c || now - (p.hitAt ?? -1e9) < BALL.REST / 2) return; p.hitAt = now; this.onChange('hit', { id: from, name, ...c });
     } else if (m.type === 'day') {          // their sums for the day's card (src/crewday.js)
       if (p && (p.named || !p.unlisted) && this.together(p)) this.day.hear(this.clock(), p, m);
     } else if (m.type === 'bike' || m.type === 'jam' || m.type === 'fox') {
@@ -670,6 +678,9 @@ export class Crew {
     const now = this.clock(); if (!this.crew || !this.peers.size || now - (this.lastAgain ?? -1e9) < AGAIN.MS) return false;
     this.lastAgain = now; this.send({ type: 'again', ...packAgain(s) }); return true;
   }
+  // a snowball of yours, and whom it met
+  ball(b) { if (this.peers.size) this.send({ type: 'ball', ...packBall(b) }); }
+  ballHit(i, who) { if (this.peers.has(who)) this.send({ type: 'hit', i, w: who }); }
   // riding with this one: the same private crew, or near enough to be seen
   together(p) { if (this.crew) return true; const s = this.lastState, l = p.interp && p.interp.latest; return !s || !l || geoDist(s.lat, s.lon, l.lat, l.lon) <= DRAW_M; }
   // You landed something (src/bike.js 'land'): it counts, and the others see it, when someone is riding with you

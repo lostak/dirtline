@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as THREE from '../vendor/three.module.min.js';
-import { SNOW, SNOW_ON, SNOW_GROUND, SNOW_TRAIL, SNOW_JUMP, deepWinter, snowLine, snowThere, seasonSnow } from '../src/winter.js';
+import { SNOW, SNOW_ON, SNOW_GROUND, SNOW_DRIFTS, DRIFTS, driftAt, SNOW_TRAIL, SNOW_JUMP, deepWinter, snowLine, snowThere, seasonSnow } from '../src/winter.js';
 import { creakGain, SNOWY } from '../src/sound.js';
 import { GRIME, newGrime, getDirty, fallDirty, getSnowy, powderAt, wearGrime } from '../src/grime.js';
 import { Tracks, SNOW_TRACK, TRACK, prints, inSnow } from '../src/fx.js';
@@ -47,7 +47,7 @@ test('the riding line stays brown and the shoulders are white, so you see where 
   const T = SNOW.TRAIL, ss = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
   const cover = (edge, line) => { const want = (T.MID + (T.EDGE - T.MID) * ss(0.3, 0.95, edge)) * (1 - 0.6 * line); let s = 0; for (let k = 0; k <= 100; k++) s += ss(1 - want - T.SOFT, 1 - want + T.SOFT, k / 100); return s / 101; };
   assert.ok(cover(0, 1) < 0.3, `${cover(0, 1)}`); assert.ok(cover(1, 0) > 0.92); assert.ok(cover(0.5, 0) > cover(0, 1));
-  assert.ok(SNOW.WHITE.every((v) => v > 0.6 && v < 0.85) && SNOW.WHITE[2] > SNOW.WHITE[0]);
+  assert.ok(SNOW.WHITE.every((v) => v > 0.75 && v < 0.96) && SNOW.WHITE[2] > SNOW.WHITE[0]);
 });
 test('snow creaks under the tyres, more beside the line than on it, and never without snow; herds are in their barns', () => {
   assert.equal(creakGain(0, 10, false), 0); assert.equal(creakGain(1, 0, false), 0); assert.ok(creakGain(1, 8, false) > creakGain(1, 8, true) && creakGain(1, 8, true) > 0); assert.equal(creakGain(1, 30, false), SNOWY.CREAK);
@@ -108,4 +108,32 @@ test('far broadleaf trees stand bare in the snow, and only there; needles and ju
   const cellOf = (z, snow) => z + (Math.abs(z % at[0] - 1) < 0.5 && snow > 0.5 ? at[1] : 0);
   assert.deepEqual(CARD.leafy.map(([c]) => cellOf(c, 1)), [3, 7]); for (const [c] of [...CARD.spruce, ...CARD.pine]) assert.equal(cellOf(c, 1), c); for (const [c] of CARD.leafy) assert.equal(cellOf(c, 0), c);
   assert.ok(sh.fragmentShader.includes('vSnow < 0.0')); assert.ok(put(true).vertexShader.includes('float cell = form.z;'));
+});
+
+test('snow lies in drifts: soft ones, gone before they are finer than a dot, and the shader tilts the light as the sums here do', () => {
+  // the shader's own lines, run as they stand
+  assert.match(SNOW_DRIFTS.trim(), /^if \(snowOn > 0\.0\) \{/);
+  const body = SNOW_DRIFTS.slice(SNOW_DRIFTS.indexOf('b;') + 2, SNOW_DRIFTS.indexOf('normal = ')).replace(/^ *#.*$/gm, '').replace(/dot\(vWorldP\.xz, vec2\((-?[\d.]+), (-?[\d.]+)\)\)/g, '(x * ($1) + z * ($2))').replace(/dg \+= ([^;]+) \* vec2\((-?[\d.]+), (-?[\d.]+)\);/g, 'e = $1; gx += e * ($2); gz += e * ($3);');
+  const run = new Function('x', 'z', 'camD', `const { sin, cos } = Math, smoothstep = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); }; let gx = 0, gz = 0, e = 0, bend = 0, b = 0; ${body} return [gx, gz];`);
+  let most = 0, sum = 0; const N = 4000;
+  for (let i = 0; i < N; i++) {
+    const x = Math.sin(i * 1.7) * 900, z = Math.cos(i * 2.3) * 900, d = [5, 40, 200, 900, 3000][i % 5], a = driftAt(x, z, d), b = run(x, z, d);
+    assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) < 2e-3, `${x} ${z} ${d}: ${a} ${b}`); if (i % 5 === 0) { most = Math.max(most, Math.hypot(...a)); sum += Math.hypot(...a); }
+  }
+  assert.ok(most < 0.6 && sum / (N / 5) > 0.08 && sum / (N / 5) < 0.3, `as steep as ${most.toFixed(2)}, ${(sum / (N / 5)).toFixed(2)} on the whole`);
+  assert.deepEqual(driftAt(123, 456, 5000).map(Math.abs), [0, 0]);
+  // a phone sees some 900 dots over a radian: every wave is gone while it is still four of them or more, even lying at a slant of one in four
+  for (const [L, , , from, to] of DRIFTS.WAVES) { assert.ok(from < to); assert.ok(L / to * 900 / 4 > 2, `${L} m at ${to} m`); }
+  // flat snow in the sun keeps its white; what is turned away is darker and bluer
+  const t = (v) => { const [a, b] = DRIFTS.TURN, k = Math.min(1, Math.max(0, (v - a) / (b - a))), s = k * k * (3 - 2 * k); return DRIFTS.SHADE.map((c) => c + (DRIFTS.LIT - c) * s); };
+  assert.ok(t(1)[0] > 0.95 && t(1)[0] < 1.12, `${t(1)}`); assert.ok(t(0.3)[2] / t(0.3)[0] > 1.3 && t(0.3)[0] < 0.7);
+});
+
+test('shrubs are snowed in: white on top with twigs under it, near and far, and as they were without snow', async () => {
+  const { scrubMaterial, SNOWED: S } = await import('../src/scrub.js'), { CAPPED } = await import('../src/understory.js');
+  const sh = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader }; scrubMaterial({ value: new THREE.Vector3() }).onBeforeCompile(sh);
+  assert.ok(sh.vertexShader.includes(`size *= 1.0 - ${(1 - S.SIZE).toFixed(2)} * wetP.w`) && sh.vertexShader.includes('if (wetP.w > 0.0) vScrub')); assert.ok(sh.uniforms.wetP === WET_U);
+  assert.ok(S.CAP[0] > 0.1 && S.CAP[1] < 0.84 && S.SIZE > 0.5 && S.SIZE < 1, 'both show: twigs at the foot, snow at the top (a shrub is 0.84 high)');
+  assert.ok(CAPPED.CAP[0] < CAPPED.CAP[1] && CAPPED.HOLD[0] < CAPPED.HOLD[1] && CAPPED.HOLD[1] < 0.35 + 0.8);
+  assert.ok(SNOW.TWIG.every((v, i) => v < SNOW.WHITE[i] * 0.25), 'twigs stand out against the snow');
 });

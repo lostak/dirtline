@@ -124,6 +124,8 @@ export class Together {
     if (k === 'spot' && this.spots.put(d.id, d.name, { lat: d.lat, lon: d.lon, k: d.k }, performance.now())) { this.theySign(d.id, 'point'); this.h.toast(spotWords(d.name, d.k), 2600); if (this.h.ping) this.h.ping(); }
     // what a friend just landed: over their head or on their arrow (not a line for one you can't see: that would be all day)
     if (k === 'trick') { if (this.h.landedBy) this.h.landedBy(d); this.bubble(d.id, `${d.text} +${d.points}`, true); this.trickLead(d, `${d.name} takes the trick lead`); if (this.h.isOpen('crew')) this.renderTricks(); }
+    if (k === 'ball' && this.h.ballFrom) this.h.ballFrom(d);
+    if (k === 'hit' && this.h.ballHit) this.h.ballHit(d);
     if (k === 'far' && this.h.flewFar) this.h.flewFar(d);
     if (k === 'trail' && this.h.friendDrew) this.h.friendDrew(d);
     if (k === 'again' && this.h.friendAgain) this.h.friendAgain(d);

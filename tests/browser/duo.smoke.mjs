@@ -409,6 +409,15 @@ try {
   const [sa, sb] = [await sky(A), await sky(B)]; console.log('one sky:', JSON.stringify([sa, sb])); assert.equal(sa.crew, sb.crew); assert.match(sb.crew, /^rain winter [34]$/); assert.equal(sb.own.split(' ')[0], had.own.split(' ')[0], "B's own light is kept");
   const lit = (P) => P.page.evaluate(() => document.querySelector('[data-set="light"] .on').dataset.v); assert.deepEqual([await lit(A), await lit(B), sa.light, sb.light], ['rain', 'rain', 'rain', 'rain']);
   await set(B, 'crewSky', '0'); assert.equal((await sky(B)).light, had.light); assert.equal((await sky(A)).light, 'rain', 'only for B'); await set(B, 'crewSky', '1'); assert.equal((await sky(B)).light, 'rain');
+  // it is winter for both now: B stands 9 m ahead of A, A throws a snowball at them with the button, and both are told whom it met
+  {
+  for (const [P, on] of [[A, 0], [B, 9]]) await P.page.evaluate(({ x, z, yaw, on }) => { const d = window.__dirtline, X = x - Math.sin(yaw) * on, Z = z - Math.cos(yaw) * on; d.together.h.teleport(X, Z, yaw); window.__stay = true; const hold = () => { if (window.__stay === false) return; d.bike.p.x = X; d.bike.p.z = Z; d.bike.v.x = d.bike.v.z = 0; d.bike.crashed = 0; requestAnimationFrame(hold); }; hold(); }, { ...here, on });
+  await A.page.waitForFunction(() => { const r = window.__dirtline.together.local[0]; return r && r.d > 7 && r.d < 11 && r.s.speed < 0.5 && !document.getElementById('ballBtn').classList.contains('hide'); }, null, { timeout: 25000 });
+  await B.page.evaluate(() => { window.__balls = 0; const d = window.__dirtline, see = () => { window.__balls = Math.max(window.__balls, d.balls.all.length); if (window.__stay !== false) requestAnimationFrame(see); }; see(); window.__told = ''; new MutationObserver(() => { const t = document.getElementById('toast').textContent; if (/snowball/.test(t)) window.__told = t; }).observe(document.getElementById('toast'), { childList: true, characterData: true, subtree: true }); });
+  let got = 0; for (let i = 0; i < 4 && !got; i++) { await A.page.bringToFront(); await A.page.evaluate(() => document.getElementById('ballBtn').click()); got = await A.page.waitForFunction(() => [...window.__dirtline.balls.tally.values()][0], null, { timeout: 6000 }).then((h) => h.jsonValue(), () => 0); }
+  assert.ok(got >= 1, 'it hits'); await B.page.bringToFront(); await B.page.waitForFunction(() => window.__told && window.__balls >= 1, null, { timeout: 15000 }); console.log('a snowball:', await B.page.evaluate(() => window.__told)); assert.equal(await B.page.evaluate(() => window.__told), 'Alpha got you with a snowball');
+  for (const P of [A, B]) await P.page.evaluate(() => { window.__stay = false; });
+  }
   // the crew's fastest: A has ridden a trail in 60 s, B in 61.5 (the two tabs share one store, so each is told its times)
   {
   const held = await A.page.evaluate(async () => {

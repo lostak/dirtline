@@ -35,7 +35,7 @@ const TOUCH_FOR = {
   Space: '#bHop', KeyJ: '#bTrick',
   ShiftLeft: '#stick', ShiftRight: '#stick',          // sprint: push the pad all the way up (checked below)
   ControlLeft: '#bTuck', ControlRight: '#bTuck',      // tuck: hold TUCK
-  KeyM: '#mini', KeyT: '#bTrails', KeyB: '#bProf', KeyP: '#bCrew', KeyC: '#bCam', KeyG: '#chatBtn', KeyX: '#chatBtn',
+  KeyM: '#mini', KeyT: '#bTrails', KeyB: '#bProf', KeyP: '#bCrew', KeyC: '#bCam', KeyG: '#chatBtn', KeyX: '#chatBtn', KeyQ: '#ballBtn',
   KeyE: '#promptGo',                                  // ride the lift; on the lift the same button skips it (checked below)
   KeyZ: '#againGo',                                   // the jump or the crash once more (checked below; tests/browser/gap.smoke.mjs rides it)
   KeyR: '#bTrails',                                   // restart the run: tap the trail in Trails (the same teleport), or Ride it again on the result card
@@ -234,9 +234,9 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const read = new Set();
 async function words(page, view, at) {
   if (view === 'desktop') return;
-  const l = await page.evaluate(phoneLines, '.btn kbd,#pickHint a');
+  const l = await page.evaluate(phoneLines, '.btn kbd,#ballBtn kbd,#pickHint a');
   for (const x of l) if (!read.has(x.text)) { read.add(x.text); checks++; const b = offPhone(x.text); if (b) gap(view, `${x.at} (${at})`, `says "${b}" on a phone: ${x.text.slice(0, 140)}`); }
-  const keys = await page.evaluate(() => [...document.querySelectorAll('.btn kbd')].filter((e) => window.__shown(e)).map((e) => window.__name(e.parentElement))); ok(!keys.length, view, at, `a key is drawn on ${keys}`);
+  const keys = await page.evaluate(() => [...document.querySelectorAll('.btn kbd,#ballBtn kbd')].filter((e) => window.__shown(e)).map((e) => window.__name(e.parentElement))); ok(!keys.length, view, at, `a key is drawn on ${keys}`);
 }
 
 // every control under `root` reachable
@@ -380,9 +380,9 @@ try {
     for (const sel of new Set(Object.values(TOUCH_FOR))) {
       if (sel === '#promptGo' || sel === '#againGo') continue;   // shows at a lift, after a jump: checked below
       // the chat button is there while somebody is near. Shown in the same breath as it is looked at: the game hides it again when the connection's state changes
-      const b = await page.evaluate((s) => { if (s === '#chatBtn') document.querySelector(s).classList.remove('hide'); return window.__probe(s); }, sel); ok(!b.length, view, `${sel} (touch way for a hotkey)`, b.join('; '));
+      const b = await page.evaluate((s) => { if (s === '#chatBtn' || s === '#ballBtn') document.querySelector(s).classList.remove('hide'); return window.__probe(s); }, sel); ok(!b.length, view, `${sel} (touch way for a hotkey)`, b.join('; '));
     }
-    await mic(false); await page.evaluate(() => document.getElementById('chatBtn').classList.add('hide'));
+    await mic(false); await page.evaluate(() => { for (const i of ['chatBtn', 'ballBtn']) document.getElementById(i).classList.add('hide'); });
 
     // every HUD button and the minimap: reachable, and a tap does what the desktop click does
     const hud = await controlsOf(page, '#hudTR');
