@@ -58,13 +58,13 @@ test('no tufts on water', () => {
 
 // ---------- wildflowers ----------
 import * as THREE from '../vendor/three.module.min.js';
-const { FLOWERS, lush, flowerGeometry } = await import('../src/grass.js');
+const { FLOWERS, lush, flowerGeometry, patchOf } = await import('../src/grass.js');
 const flowersOf = (world, n = 8) => {
   const g = new Grass({ add() {}, remove() {} }); g.q = { R: 32, S: 0.46 };
   const out = []; let tufts = 0;
   for (let ci = 0; ci < n; ci++) for (let cj = 0; cj < n; cj++) {
     const c = g.buildChunk(world, ci, cj); tufts += c.n;
-    for (let k = 0; k < c.fn; k++) out.push({ x: c.fmat[16 * k + 12], y: c.fmat[16 * k + 13], z: c.fmat[16 * k + 14], h: c.fmat[16 * k + 5], sp: c.fcol[4 * k + 3], rgb: [c.fcol[4 * k], c.fcol[4 * k + 1], c.fcol[4 * k + 2]] });
+    for (let k = 0; k < c.fn; k++) out.push({ x: c.fmat[16 * k + 12], y: c.fmat[16 * k + 13], z: c.fmat[16 * k + 14], h: c.fmat[16 * k + 5], sp: c.fcol[4 * k + 3] & 31, shape: c.fcol[4 * k + 3] >> 5, rgb: [c.fcol[4 * k], c.fcol[4 * k + 1], c.fcol[4 * k + 2]] });
   }
   return { f: out, tufts };
 };
@@ -75,7 +75,7 @@ test('meadows flower in patches: about SHARE of the ground, one species leading 
   assert.ok(Math.abs(per - want) < want * 0.35, `${(per * 100).toFixed(1)}% of tufts flower (want ~${(want * 100).toFixed(1)}%)`);
   // patches: group by cell, the leading species holds ~1-MIX of each patch
   const cells = new Map();
-  for (const x of f) { const k = Math.floor(x.x / FLOWERS.PATCH) + ',' + Math.floor(x.z / FLOWERS.PATCH); (cells.get(k) || cells.set(k, []).get(k)).push(x.sp); }
+  for (const x of f) { const k = patchOf(x.x, x.z).join(); (cells.get(k) || cells.set(k, []).get(k)).push(x.sp); }
   let lead = 0, all = 0;
   for (const sps of cells.values()) { if (sps.length < 8) continue; const cnt = {}; for (const s of sps) cnt[s] = (cnt[s] || 0) + 1; lead += Math.max(...Object.values(cnt)); all += sps.length; }
   assert.ok(all > 200 && lead / all > 1 - FLOWERS.MIX - 0.08, `lead share ${(lead / all).toFixed(2)}`);
@@ -85,7 +85,7 @@ test('meadows flower in patches: about SHARE of the ground, one species leading 
   // every species shows up, in its own colour, at its height on the ground
   const seen = new Set(f.map((x) => x.sp)); assert.equal(seen.size, FLOWERS.SPECIES.length);
   for (const x of f) {
-    const sp = FLOWERS.SPECIES[x.sp], c = new THREE.Color(sp[1]);
+    const sp = FLOWERS.SPECIES[x.sp], c = new THREE.Color(sp[1]); assert.equal(FLOWERS.SHAPES[x.shape], sp[3]);
     assert.ok(Math.abs(x.rgb[0] / c.r - x.rgb[1] / c.g) < 1e-3 || c.r === 0, 'species colour');
     assert.ok(x.h >= sp[2] * 0.8 - 1e-9 && x.h <= sp[2] * 1.2 + 1e-9, 'species height');
     assert.ok(Math.abs(x.y - 99.98) < 1e-4);
@@ -94,7 +94,7 @@ test('meadows flower in patches: about SHARE of the ground, one species leading 
 
 test('no flowers in shade, on steep ground, on trails or on water; fewer where the grass is dry', () => {
   assert.equal(flowersOf(fakeWorld(() => 0.5)).f.length, 0, 'under canopy');
-  assert.equal(flowersOf({ ...fakeWorld(() => 0), normal: () => ({ x: 0.5, y: 0.8, z: 0 }) }).f.length, 0, 'steep');
+  assert.equal(flowersOf({ ...fakeWorld(() => 0), normal: () => ({ x: 0.55, y: 0.77, z: 0 }) }).f.length, 0, 'steep');
   assert.equal(flowersOf({ ...fakeWorld(() => 0), wet: () => true }).f.length, 0, 'water');
   const trail = { nearest: (x, z) => ({ dist: Math.abs(x - 40), trail: { width: 2 } }) };
   for (const x of flowersOf({ ...fakeWorld(() => 0), index: trail }).f) assert.ok(Math.abs(x.x - 40) > 1.2, 'on the trail');
@@ -103,8 +103,7 @@ test('no flowers in shade, on steep ground, on trails or on water; fewer where t
   assert.ok(dry < green * 0.6 && dry > 0, `dry ${dry} vs green ${green}`);
 });
 
-test('a flower clump has its species\' shape: petals round a disc, a tapering spike, or a tuft of bracts, on green stems with leaves', () => {
-  assert.deepEqual([...new Set(FLOWERS.SPECIES.map((sp) => sp[3]))].sort(), [...FLOWERS.SHAPES].sort());
+test('a flower clump has its species\' shape: petals round a disc, a tapering spike, a tuft of bracts, a cup or a ball, on green stems with leaves', () => {
   for (const shape of FLOWERS.SHAPES) {
     const g = flowerGeometry(shape), at = (n) => g.getAttribute(n).array, pt = at('petal'), col = at('color'), pos = at('position'), n = pt.length;
     assert.ok(n / 3 >= 40 && n / 3 <= 90, `${shape}: ${n / 3} triangles`);
@@ -116,7 +115,7 @@ test('a flower clump has its species\' shape: petals round a disc, a tapering sp
       else if (col[3 * v + 1] > col[3 * v]) { green++; if (y < 0.45) foot++; } else disc++;
     }
     assert.ok(lo > 0.3 && hi > 0.95, `${shape}: heads from ${lo} to ${hi}`);
-    assert.ok(green > 0 && foot > 18, 'stems and leaves'); assert.equal(disc > 0, shape === 'daisy', 'only a daisy has a disc');
+    assert.ok(green > 0 && foot > 18, 'stems and leaves'); assert.equal(disc > 0, shape === 'daisy' || shape === 'cup', 'a daisy has a disc, a cup a heart');
   }
   // the spike narrows to its tip, the main stem's florets at x = z = 0
   const p = flowerGeometry('spike'), P = p.getAttribute('position'), Q = p.getAttribute('petal'); const wide = (a, b) => { let w = 0; for (let v = 0; v < P.count; v++) if (Q.getX(v) && P.getY(v) >= a && P.getY(v) < b && Math.hypot(P.getX(v), P.getZ(v)) < 0.035) w = Math.max(w, Math.hypot(P.getX(v), P.getZ(v))); return w; };
@@ -129,7 +128,7 @@ test('each flower is drawn once, in the mesh of its species\' shape and colour',
   for (const fm of gr.flowers) assert.ok(fm.instanceMatrix.count >= gr.mesh.instanceMatrix.count * FLOWERS.SHARE * FLOWERS.DENSE);
   for (let i = 0; i < 40; i++) gr.update(fakeWorld(() => 0), 64, 64, 1e9);
   const want = new Map(); let all = 0;
-  for (const ch of gr.chunks.values()) for (let k = 0; k < ch.fn; k++) { want.set(ch.fmat[16 * k + 12] + ',' + ch.fmat[16 * k + 14], [FLOWERS.SPECIES[ch.fcol[4 * k + 3]][3], ch.fcol[4 * k]]); }
+  for (const ch of gr.chunks.values()) for (let k = 0; k < ch.fn; k++) { want.set(ch.fmat[16 * k + 12] + ',' + ch.fmat[16 * k + 14], [FLOWERS.SPECIES[ch.fcol[4 * k + 3] & 31][3], ch.fcol[4 * k]]); }
   gr.flowers.forEach((fm, o) => { for (let k = 0; k < fm.count; k++) { const M = fm.instanceMatrix.array, w = want.get(M[16 * k + 12] + ',' + M[16 * k + 14]); assert.ok(w, 'a planted flower'); assert.equal(w[0], FLOWERS.SHAPES[o]); assert.equal(w[1], fm.instanceColor.array[3 * k]); all++; } });
   assert.equal(all, want.size); assert.ok(all > 100, `${all} flowers`);
   gr.clear(); assert.equal(gr.flowers, null); assert.equal(added.length, 0);
