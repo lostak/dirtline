@@ -84,7 +84,7 @@ vec3 carInside(vec3 away) {
   vec3 d = -normalize(vCarE); d += (1.0 - step(vec3(1e-4), abs(d))) * 1e-4;
   vec3 e = (mix(vec3(-${f(PAINT.WIDE)}, vCabA.x - 0.03, vCabA.z), vec3(${f(PAINT.WIDE)}, vCabA.y, vCabA.w), step(vec3(0.0), d)) - vCarP) / d; float t = min(e.x, min(e.y, e.z));
   if (${ROW('vCabB.x')} || vCabB.y > -8.0 && (${ROW('vCabB.y')})) return fogColor * vec3(0.045, 0.045, 0.048);
-  if (t <= 0.0 || e.y <= min(e.x, e.z) || e.x < e.z && abs(vCarP.z + d.z * t - vCabB.x - 0.05) < ${f(PAINT.POST)}) return fogColor * 0.018;
+  if (t <= 0.0 || e.y <= min(e.x, e.z) || e.x < e.z && abs(vCarP.z + d.z * t - vCabB.x - 0.05) < ${f(PAINT.POST)}) return fogColor * vec3(0.05, 0.05, 0.048) * (0.45 + 0.55 * smoothstep(vCabA.x - 0.1, vCabA.y, vCarP.y));   // (cloth and plastic, lit a little from above)
   return carRound(away) * vec3(0.4, 0.45, 0.43);
 }
 #endif

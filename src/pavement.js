@@ -106,11 +106,16 @@ export function paveMaterial() {
         float gut = smoothstep(px.y, 0.0, vPv.y + 0.001) * step(vPv.y, -0.001); vec3 gc = mix(vec3(0.33, 0.325, 0.315) * (1.0 + 0.45 * each) * (1.0 - 0.6 * max(joint(s.x, 0.05, px.x / 0.13), joint(s.y, 0.07, px.y / ${f(PAVE.GUTTER / 3)}))), vec3(0.3, 0.295, 0.28) * (1.0 - 0.4 * joint(vPv.x / 3.0, 0.003, px.x / 3.0)), slabs) * (1.0 + chip * 0.7 + wear * 0.6);
         c = mix(c, gc * mix(0.62, 1.0, smoothstep(-0.02, -0.1, vPv.y)), gut);
         if (vPv.z < 2.5) c = mix(c, vec3(0.13, 0.12, 0.08), smoothstep(vPv.z - 0.25, vPv.z + 0.05, vPv.y + wear * 0.3 + chip * 0.2) * 0.75);   // moss and earth at the back
-        c = mix(c, vec3(0.3, 0.29, 0.27) * (1.0 + chip * 0.6), step(vPv.z + 0.004, vPv.y));   // its sides
+        // its back, where the land falls away from it: a wall of rough stones in courses, damp and mossy at its foot
+        if (vPv.y > vPv.z + 0.004) {
+          vec2 b = vec2(vPv.x / 0.42, vUp / 0.19), e = max(fwidth(b), vec2(1e-4)); float r = floor(b.y); b.x += 0.37 * r + 0.3 * sin(r * 2.4); float i = floor(b.x) + r * 31.0; vec3 g = fract(vec3(i, i * 0.37, i) * 0.1031); g += dot(g, g.yzx + 33.33);
+          float one = fract((g.x + g.y) * g.z), far = smoothstep(0.35, 1.0, max(e.x, e.y)), mortar = max(joint(b.x, 0.03 + chip * 0.03, e.x), joint(b.y, 0.06 + chip * 0.05, e.y));
+          c = mix(vec3(0.25, 0.235, 0.21), vec3(0.36, 0.345, 0.315), mix(one, 0.5, far)) * (1.0 + chip * 0.7 + wear * 0.7) * (1.0 - 0.5 * mix(mortar, 0.2, far)); c = mix(c, vec3(0.12, 0.13, 0.075), clamp(wear * 1.6 + 0.12, 0.0, 0.6));
+        }
         diffuseColor.rgb = c;
       }`).replace('#include <alphamap_fragment>', `#include <alphamap_fragment>${SNOW_PAVE}`);
   };
-  m.customProgramCacheKey = () => 'dl-pave-5'; return wettenAs(m, 'asphalt', 0);
+  m.customProgramCacheKey = () => 'dl-pave-6'; return wettenAs(m, 'asphalt', 0);
 }
 export class Pavements {
   // o: { roads: Roads, ground(x, z) -> m or null, yard(x, z), free(x, z, road), house(x, z) }
