@@ -24,6 +24,9 @@ async function race(view) {
   await page.waitForFunction(() => { const d = window.__dirtline; return d.field.on && d.ride.run && d.ride.run.state === 'ready'; }, null, { timeout: 40000 });
   const grid = await page.evaluate(() => { const d = window.__dirtline; return { n: d.field.list.length, names: d.field.list.map((r) => r.who.name), s: d.field.list.map((r) => r.s ?? r.plan.from), race: document.getElementById('runBox').classList.contains('racing') }; });
   assert.equal(grid.n, 5); assert.equal(new Set(grid.names).size, 5); assert.ok(grid.s.every((s) => s > 1 && s < 9), `on the grid: ${grid.s}`); assert.ok(grid.race);
+  // a word that comes up meanwhile does not lie over the clock and the places, nor they over it
+  const over = await page.evaluate(async () => { const e = document.getElementById('toast'), was = [e.className, e.textContent, e.style.opacity]; e.textContent = 'Alpha is on the lift with you'; e.classList.remove('hide'); e.style.opacity = 1; for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r)); await new Promise((r) => setTimeout(r, 50)); const a = e.getBoundingClientRect(), b = document.getElementById('runBox').getBoundingClientRect(), bad = window.__probe('#runTime'), hit = a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top; [e.className, e.textContent, e.style.opacity] = was; return { bad, hit, h: b.height, low: a.bottom < innerHeight }; });
+  assert.deepEqual([over.bad, over.hit, over.h > 40, over.low], [[], false, true, true], `${view}: ${JSON.stringify(over)}`);
   // you stand still at the gate as it drops; then down the trail faster than any of them, counting places on the way
   await page.waitForFunction(() => { const r = window.__dirtline.ride.run; return r && r.state === 'running' && r.t > 1.5; }, null, { timeout: 40000 }).catch(() => {});
   const seen = await page.evaluate(() => new Promise((ok) => {

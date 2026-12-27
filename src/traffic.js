@@ -126,13 +126,15 @@ export class Traffic {
     if (dt > 0) for (const s of now) this.drive(s, now, riders, Math.min(dt, 0.1));
     const cars = []; for (const s of now) if (this.stand(s)) cars.push(s); return this.cars = cars;
   }
-  // how fast it may go on with what is in front of it
+  // how fast it may go on with what is in front of it. a rider with `to`: a line across the road that only holds up who comes along `to` and is not over it yet (a railway's lights)
   drive(s, cars, riders, dt) {
     const L = CARS[s.kind].L / 2, v = s.v0 * s.rate, D = v * v / (2 * 4) + 5 + TRAFFIC.GAP; let gap = Infinity, by = null, side = 0;
     const near = cars.filter((c) => { if (c === s) return false; const dx = c.x - s.x, dz = c.z - s.z; if (Math.hypot(dx, dz) > D + L + 6) return false; const on = c.dx * s.dx + c.dz * s.dz; if (on < -0.4) return false; const ahead = dx * s.dx + dz * s.dz > 0; if (on <= 0.6 && s.held > 0) return false; return on > 0.6 ? ahead && (dx * c.dx + dz * c.dz > 0 || c.order < s.order) : c.order < s.order; });
+    const nose = onPath(s.p, Math.min(s.p.S[s.p.n - 1], s.s + L), A), lines = riders.filter((r) => r.to && r.to[0] * s.dx + r.to[1] * s.dz > 0.3 && (nose.x - r.x) * r.to[0] + (nose.z - r.z) * r.to[1] < 0.2);
     for (let d = 0; d < D + 3; d += 3) {
       onPath(s.p, Math.min(s.p.S[s.p.n - 1], s.s + L + d), B); const bx = B.x - B.dz * s.side, bz = B.z + B.dx * s.side, soon = Math.min(1.2, d / Math.max(v, 2));
-      for (const r of riders) for (const k of [0, soon]) if (d < gap && Math.hypot(r.x + (r.vx || 0) * k - bx, r.z + (r.vz || 0) * k - bz) < 1.75) { gap = d; by = r; }
+      for (const r of lines) { const over = (bx - r.x) * r.to[0] + (bz - r.z) * r.to[1]; if (d < gap && over > 0 && Math.abs((bz - r.z) * r.to[0] - (bx - r.x) * r.to[1]) < r.r) { gap = Math.max(0, d - over); by = r; } }
+      for (const r of riders) if (!r.to) for (const k of [0, soon]) if (d < gap && Math.hypot(r.x + (r.vx || 0) * k - bx, r.z + (r.vz || 0) * k - bz) < 1.75) { gap = d; by = r; }
       for (const c of near) { const l = CARS[c.kind].L / 2 - 0.8; for (const e of [-l, 0, l]) if (d < gap && Math.hypot(c.x + c.dx * e - bx, c.z + c.dz * e - bz) < 1.9) { gap = d; by = c; } }
     }
     // round the ones that are parked at the kerb

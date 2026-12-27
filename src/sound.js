@@ -61,6 +61,11 @@ export const FRIENDS = { MAX: 2, REF: 5, FAR: 60, TYRE: 0.42, HUB: 0.05, COAST: 
 export const friendGain = (d) => (d >= FRIENDS.FAR ? 0 : Math.min(1, FRIENDS.REF / Math.max(1, d)) * Math.min(1, (FRIENDS.FAR - d) / 20));
 export const friendTyre = (r) => (r.air || r.crashed ? 0 : Math.min(1, (r.speed || 0) / 12 + Math.min(1, r.skid || 0) * 0.5) * FRIENDS.TYRE * friendGain(r.d));
 export const friendHub = (r) => (r.crashed || !(r.speed > FRIENDS.COAST) ? 0 : FRIENDS.HUB * friendGain(r.d));
+// a train: a roar one hears far off, and the wheels' clatter close up
+export const TRAIN_HEARD = { FAR: 420, REF: 22, ROAR: 0.42, CLATTER: 0.2 };
+export const trainGain = (n) => { if (!n || n.d >= TRAIN_HEARD.FAR) return { roar: 0, clatter: 0 }; const f = Math.min(1, (TRAIN_HEARD.FAR - n.d) / 120), k = Math.min(1, TRAIN_HEARD.REF / Math.max(1, n.d)); return { roar: TRAIN_HEARD.ROAR * k ** 0.8 * f, clatter: TRAIN_HEARD.CLATTER * k * k * f }; };
+// how it blows for a crossing: two long, a short and a long one in America, two notes elsewhere: [from, to (s), Hz ...]
+export const HORN = { west: [[0, 1.5], [1.9, 3.3], [3.7, 4.1], [4.5, 6.6]], chord: [311, 370, 415, 494, 622], two: [[0, 0.7, 370], [0.75, 1.5, 311]] };
 // a car going by: tyres by its speed, an engine you hear only close up
 export const CARS_HEARD = { FAR: 90, REF: 7, ROAD: 0.34, HUM: 0.16 };
 export const carGain = (c) => { if (!c || c.d >= CARS_HEARD.FAR) return { road: 0, hum: 0 }; const k = Math.min(1, CARS_HEARD.REF / Math.max(1, c.d)) * Math.min(1, (CARS_HEARD.FAR - c.d) / 30); return { road: CARS_HEARD.ROAD * k * Math.min(1, c.v / 14), hum: CARS_HEARD.HUM * k * (0.45 + 0.55 * Math.min(1, c.pull || 0)) }; };
@@ -107,7 +112,7 @@ export class Sound {
     this.hub = tone('square', 120, 'highpass', 1800, 0.7);   // ratchet buzz: a square wave's upper harmonics
     this.rain = src(grit, 'bandpass', 3200, 0.35);
     this.boards = tone('sawtooth', 50, 'bandpass', 330, 1.1);   // (a phone's speaker has nothing below 200 Hz: it is heard by its overtones)
-    this.noiseBuf = noise; this.gritBuf = grit; this.mates = []; this.creek = this.chirps = this.motor = null;
+    this.noiseBuf = noise; this.gritBuf = grit; this.mates = []; this.creek = this.chirps = this.motor = this.train = null; this.rung = 0;
   }
   // one more bike to listen to: tyres and freewheel, placed left or right. Built when somebody first rides near
   mate() {
@@ -140,6 +145,27 @@ export class Sound {
     }
     const { out, road, tone, hum, engine } = this.motor, g = carGain(c); if (c) { if (out.pan) out.pan.setTargetAtTime(clamp(c.pan || 0, -1, 1) * 0.85, t, 0.08); tone.frequency.setTargetAtTime(420 + c.v * 38, t, 0.1); engine.frequency.setTargetAtTime(34 + (c.v % 6.5) * 5 + c.v * 1.1, t, 0.12); }
     this.hold(road.gain, g.road); this.hold(hum.gain, g.hum);
+  }
+  // The train nearest to you. n: { d (m), pan, v (m/s) } or null. Built when the first one is near
+  rails(n) {
+    if (!this.live() || (!n && !this.train)) return; const x = this.ctx, t = x.currentTime;
+    if (!this.train) {
+      const out = x.createStereoPanner ? x.createStereoPanner() : x.createGain(), band = (buf, f, q, off, type) => { const s = x.createBufferSource(), l = x.createBiquadFilter(), g = x.createGain(); s.buffer = buf; s.loop = true; l.type = type; l.frequency.value = f; l.Q.value = q; g.gain.value = 0; s.connect(l).connect(g).connect(out); s.start(0, off); return g; };
+      const roar = band(this.noiseBuf, 260, 0.5, 0.9, 'bandpass'), beat = x.createGain(), clatter = band(this.gritBuf, 1500, 0.9, 0.2, 'bandpass'), o = x.createOscillator(); beat.gain.value = 0; o.type = 'square'; o.frequency.value = 3; o.connect(beat).connect(clatter.gain); o.start(); out.connect(this.master); this.train = { out, roar, clatter, beat, joints: o };
+    }
+    const { out, roar, clatter, beat, joints } = this.train, g = trainGain(n); if (n) { if (out.pan) out.pan.setTargetAtTime(clamp(n.pan || 0, -1, 1) * 0.8, t, 0.1); joints.frequency.setTargetAtTime(n.v / 6, t, 0.2); }
+    this.hold(roar.gain, g.roar); this.hold(clatter.gain, g.clatter); this.hold(beat.gain, g.clatter * 0.8);
+  }
+  // d: m to the crossing it blows for; west: five horns at once, as in America
+  horn(d = 100, pan = 0, west = true) {
+    if (!this.shot()) return; const c = this.ctx, t = c.currentTime, g = c.createGain(), l = c.createBiquadFilter(), p = c.createStereoPanner ? c.createStereoPanner() : c.createGain(), v = 0.2 * Math.min(1, 70 / Math.max(1, d)) ** 0.7 * Math.max(0, 1 - d / 1000); if (p.pan) p.pan.value = clamp(pan, -1, 1) * 0.7;
+    l.type = 'lowpass'; l.frequency.value = callCut(d) * 0.3; l.connect(g).connect(p).connect(this.master); const tones = west ? HORN.chord.map((f) => [0, 7, f]) : HORN.two; g.gain.setValueAtTime(west ? 0 : v, t); if (west) for (const [a, b] of HORN.west) { g.gain.setTargetAtTime(v, t + a, 0.05); g.gain.setTargetAtTime(0, t + b, 0.12); }
+    for (const [a, b, f] of tones) { const o = c.createOscillator(), q = c.createGain(); o.type = 'sawtooth'; o.frequency.value = f; q.gain.value = west ? 0.3 : 0.8; o.connect(q).connect(l); o.start(t + a); o.stop(t + b); }
+  }
+  // the bell of a crossing whose lamps are on, struck once a call: { d, pan } or null
+  bell(b) {
+    if (!b || !this.live()) return; const c = this.ctx, t = c.currentTime; if (t < (this.rung || 0) || !this.shot()) return; this.rung = t + 0.42; const g = c.createGain(), p = c.createStereoPanner ? c.createStereoPanner() : c.createGain(); if (p.pan) p.pan.value = clamp(b.pan || 0, -1, 1) * 0.8; g.gain.setValueAtTime(0.09 * Math.min(1, 9 / Math.max(1, b.d)), t); g.gain.exponentialRampToValueAtTime(0.0004, t + 0.6); g.connect(p).connect(this.master);
+    for (const f of [1180, 2790]) { const o = c.createOscillator(); o.frequency.value = f; o.connect(g); o.start(t); o.stop(t + 0.62); }
   }
   // two notes at once, short: somebody would like to get by
   hoot(d = 5, pan = 0) {
@@ -185,7 +211,7 @@ export class Sound {
     p.setTargetAtTime(val, t, 0.08);
     p.setTargetAtTime(0, t + LEASE, 0.06);               // dead man's switch, run by the audio thread
   }
-  idle() { if (!this.ctx) return; for (const k of LOOPS) this.hold(this[k].g.gain, 0); for (const m of this.mates) { this.hold(m.tyre.gain, 0); this.hold(m.hub.gain, 0); } if (this.creek) { this.hold(this.creek.low.g.gain, 0); this.hold(this.creek.high.g.gain, 0); } if (this.chirps) this.hold(this.chirps.gain, 0); if (this.motor) { this.hold(this.motor.road.gain, 0); this.hold(this.motor.hum.gain, 0); } }
+  idle() { if (!this.ctx) return; for (const k of LOOPS) this.hold(this[k].g.gain, 0); for (const m of this.mates) { this.hold(m.tyre.gain, 0); this.hold(m.hub.gain, 0); } if (this.creek) { this.hold(this.creek.low.g.gain, 0); this.hold(this.creek.high.g.gain, 0); } if (this.chirps) this.hold(this.chirps.gain, 0); if (this.motor) { this.hold(this.motor.road.gain, 0); this.hold(this.motor.hum.gain, 0); } if (this.train) for (const k of ['roar', 'clatter', 'beat']) this.hold(this.train[k].gain, 0); }
 
   // ---- page lifecycle ----
   suspend() { const c = this.ctx; if (c && c.state === 'running' && c.suspend) c.suspend().catch(() => {}); }
@@ -194,7 +220,7 @@ export class Sound {
   rouse() { this.asleep = false; this.resumeCtx(); }
   shut() {
     this.asleep = true; this.idle();
-    const c = this.ctx; this.ctx = null; this.master = null; this.mates = []; this.creek = this.chirps = this.motor = null;
+    const c = this.ctx; this.ctx = null; this.master = null; this.mates = []; this.creek = this.chirps = this.motor = this.train = null; this.rung = 0;
     if (c && c.state !== 'closed' && c.close) c.close().catch(() => {});
   }
   bindPage(win = window, doc = win.document) {

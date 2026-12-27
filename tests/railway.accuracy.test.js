@@ -1,0 +1,85 @@
+// Railways and their trains (src/railway.js, src/trains.js): the lines of the map in one piece, never steeper than a train climbs and never under
+// the ground, straight over bridges; trains by the wall's clock, the same for everybody, two never on one track; lights before they come
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from '../vendor/three.module.min.js';
+import { RAIL, Railway, bedRow, bridgeShape, hasRail, levelAt, mastShape, onLine, portalShape, railLines, railRow, railsFromTile, signShape, tufts } from '../src/railway.js';
+import { CARS, GOODS, TRAINS, carShape, consist, glowOf, railLand, trainAt } from '../src/trains.js';
+import { Shape } from '../src/lifts.js';
+import { landOf } from '../src/wayside.js';
+import { makeFrame, latToPx, lonToPx } from '../src/geo.js';
+import { FEATURED } from '../src/spots.js';
+import { Sound, TRAIN_HEARD, trainGain } from '../src/sound.js';
+import { FakeCtx, installGlobals } from './fakeaudio.js';
+
+const near = (a, b, e = 1e-6) => assert.ok(Math.abs(a - b) < e, `${a} is not ${b}`), bit = (pts, on = 0, main = true, kind = 'rail') => ({ kind, main, on, pts });
+// 3 km east with a bend, a bridge and a tunnel in it, and a siding
+const map = () => [bit([[-1500, 0], [-400, 0]]), bit([[-400, 0], [-340, 0]], 1), bit([[-340, 0], [300, 0], [900, 200]]), bit([[900, 200], [1100, 266.7]], 2), bit([[1100, 266.7], [1500, 400]]), bit([[-200, 5], [200, 5]], 0, false)];
+const box = (S) => { const lo = [9, 9, 99], hi = [-9, -9, -99]; for (let i = 0; i < S.pos.length; i++) { lo[i % 3] = Math.min(lo[i % 3], S.pos[i]); hi[i % 3] = Math.max(hi[i % 3], S.pos[i]); } return [lo, hi]; };
+const world = (ground, o = {}) => { const root = new THREE.Group(), R = new Railway(root, { land: 'swiss', ground, far: ground, road: () => false, trail: () => false, left: false, soil: { value: new Float32Array(3) }, ...o }); return { R, root }; };
+const settle = (R, x = 0, z = 0) => { R.here = null; for (let i = 0; i < 4000; i++) { R.update(x, z); R.tick(5); if (!R.work) break; } assert.equal(R.work, null); };
+
+test('from the tile: rails and narrow gauge, their bridges, tunnels and sidings; no roads, no trams on a hill, no underground', () => {
+  const lat = 47.44, lon = 12.72, z = 14, tx = Math.floor(lonToPx(lon, z) / 256), ty = Math.floor(latToPx(lat, z) / 256), frame = makeFrame(lat, lon), way = (tags, g) => ({ type: 2, tags: { class: 'rail', subclass: 'rail', ...tags }, geom: [g] }), L = { transportation: { extent: 4096, features: [way({}, [[0, 100], [4096, 200]]), way({ brunnel: 'bridge' }, [[10, 10], [50, 10]]), way({ subclass: 'narrow_gauge', brunnel: 'tunnel' }, [[10, 20], [50, 20]]), way({ service: 'siding' }, [[10, 30], [50, 30]]), way({ subclass: 'funicular' }, [[1, 1], [9, 9]]), way({ class: 'transit', subclass: 'subway' }, [[1, 1], [9, 9]]), way({ class: 'minor' }, [[1, 1], [9, 9]])] } };
+  const got = railsFromTile(L, z, tx, ty, frame); assert.deepEqual(got.map((r) => [r.kind, r.main, r.on]), [['rail', true, 0], ['rail', true, 1], ['narrow_gauge', true, 2], ['rail', false, 0]]); near(Math.hypot(got[0].pts[1][0] - got[0].pts[0][0], got[0].pts[1][1] - got[0].pts[0][1]), 40075016 * Math.cos(lat * Math.PI / 180) / 2 ** 14 * Math.hypot(1, 100 / 4096), 3);
+  assert.ok(hasRail(L)); assert.ok(!hasRail({})); assert.ok(!hasRail({ transportation: { extent: 1, features: [way({ class: 'minor' }, [])] } })); assert.deepEqual(railsFromTile({}, z, tx, ty, frame), []);
+});
+test('one line over every piece of it, a point every 4 m; it knows its bridge and its tunnel; the same whichever way and in what order the map has it', () => {
+  const L = railLines(map()); assert.equal(L.length, 2); const l = L.find((o) => o.main), s = L.find((o) => !o.main); near(l.len, 1800 + Math.hypot(1200, 400), 6); near(l.step, RAIL.STEP, 0.02); near(s.len, 400, 1); for (let i = 1; i < l.n; i++) near(Math.hypot(l.x[i] - l.x[i - 1], l.z[i] - l.z[i - 1]), l.step, 0.1);
+  for (let i = 0; i < l.n; i++) { const x = l.x[i], want = x > -399 && x < -341 ? 1 : x > 901 && x < 1099 ? 2 : x > -396 - 8 && x < -336 || x > 896 && x < 1104 ? null : 0; if (want != null) assert.equal(l.on[i], want, `at ${x}`); near(Math.hypot(l.dx[i], l.dz[i]), 1, 1e-5); } assert.ok(s.on.every((v) => v === 0));
+  const key = (o) => `${o.key} ${o.n} ${o.main} ${o.x[10].toFixed(1)} ${o.on.reduce((a, v) => a + v, 0)}`; for (const m of [map().reverse(), map().map((p) => ({ ...p, pts: p.pts.slice().reverse() }))]) assert.deepEqual(railLines(m).map(key), L.map(key)); assert.deepEqual(railLines([bit([[0, 0], [20, 0]])]), []);
+});
+test('never under the ground, no steeper than a train climbs, whatever the ground does; nothing while it is not in', () => {
+  const g = (i) => 100 + 3 * Math.sin(i / 7) + (i > 60 && i < 66 ? 2.5 : 0) + i * 0.08, N = 200, Y = Array.from({ length: N }, (_, i) => levelAt(N, i, g)); for (let i = 0; i < N; i++) { assert.ok(Y[i] + RAIL.RISE > g(i) + 0.05, `${Y[i] - g(i)} at ${i}`); if (i) assert.ok(Math.abs(Y[i] - Y[i - 1]) / RAIL.STEP < 0.1, `${(Y[i] - Y[i - 1]) / RAIL.STEP} at ${i}`); }
+  near(levelAt(50, 20, () => 7), 7); near(levelAt(50, 25, (i) => i * 0.1), 2.5, 0.02); assert.equal(levelAt(50, 20, (i) => (i === 31 ? null : 7)), null); near(levelAt(50, 20, (i) => (i > 45 ? null : 7)), 7);
+});
+test('the bed: sleepers and rails where they belong, a rail\'s head 15 cm over it, the rails 1.435 m apart', () => {
+  const l = railLines(map())[0], g = { pos: [], rd: [], idx: [] }, i = 40; railRow(g, l, i, 50); const lat = (k) => (g.pos[k * 3] - l.x[i]) * -l.dz[i] + (g.pos[k * 3 + 2] - l.z[i]) * l.dx[i]; const L = Array.from({ length: 8 }, (_, k) => lat(k)); near(L[4] - L[3], 1.435, 1e-3); near(g.pos[1 * 3 + 1], 50 + RAIL.TOP, 1e-6);
+  const b = { pos: [], rd: [], idx: [] }; bedRow(b, l, i, 50, [[4, 48], [2.5, 49.6]], true); assert.equal(b.pos.length, 12); near(b.rd[0], -4); near(b.rd[4], -RAIL.BED[l.kind]); near(b.rd[12], 2.5); near(b.pos[1], 47.88); assert.ok(b.rd[2] < 0, 'wood'); assert.deepEqual([b.rd[3], b.rd[7], b.rd[11], b.rd[15]], [1, 0, 0, 1]);
+});
+test('grass on its banks: on the slope between the ballast and the foot, on both sides, the same every time, fewer far off, none on the flat', () => {
+  const l = railLines(map())[0], i = 60, make = (n, s = 1, f = [6, 47]) => { const g = { pos: [], rd: [], idx: [] }; const put = tufts(g, l, i, s, f, f, 50, 50, n); return { g, put }; }, a = make(1), B = RAIL.BED.rail; assert.ok(a.put > 20); assert.equal(a.g.idx.length, a.put * 21); assert.deepEqual(make(1).g, a.g); const few = make(0.3).put; assert.ok(few > 0 && few < a.put * 0.55); assert.equal(make(1, 1, [B + 0.4, 49.9]).put, 0);
+  for (const s of [-1, 1]) { const { pos, rd } = make(1, s).g; assert.equal(pos.length / 3, rd.length / 4); for (let k = 0; k < pos.length; k += 9) { const x = (pos[k] + pos[k + 3]) / 2 - l.x[i], z = (pos[k + 2] + pos[k + 5]) / 2 - l.z[i], m = (x * -l.dz[i] + z * l.dx[i]) * s; assert.ok(m > B + 0.1 && m < 6.2, `${m}`); near(pos[k + 1] + 0.04, 50 + (46.88 - 50) * (m - B) / (6 - B), 0.15); assert.ok(pos[k + 7] > pos[k + 1] + 0.05 && pos[k + 7] < pos[k + 1] + 0.6); } }
+});
+test('trains by the clock: the same for everybody, as fast as they go, one at a time on a track, both ways, and not in every slot', () => {
+  for (const land of ['alps', 'far west', 'britain', 'south']) {
+    const l = { len: 5200, key: 991 }, seen = new Map(); let some = 0, last = null; for (let t = 5000; t < 65000; t += 5) { const T = trainAt(l, t, land); if (!T) { last = null; continue; } some++; assert.deepEqual(trainAt({ ...l }, t, land), T); if (last && last.k === T.k) { near(T.s - last.s, 5 * T.v, 1e-6); assert.equal(T.back, last.back); } last = T; if (!seen.has(T.k)) seen.set(T.k, T); assert.ok(T.s >= 0 && T.s <= l.len + T.len); }
+    const all = [...seen.values()]; assert.ok(all.some((T) => T.back) && all.some((T) => !T.back)); assert.ok(some / 12000 > 0.25 && some / 12000 < 0.97, `${land}: ${some / 12000}`); near(all.filter((T) => T.goods).length / all.length, GOODS[land], 0.16); assert.ok(all.every((T) => (l.len + T.len) / T.v < T.slot), 'it is through before the next');
+  }
+  assert.ok(trainAt({ len: 1500, key: 5 }, 1e6, 'alps') === null || trainAt({ len: 1500, key: 5 }, 1e6, 'alps').v <= TRAINS.SLOW);
+});
+test('what they are made of: engines in front, cars of the right length one behind the other; every shape within its measures and on the rails', () => {
+  for (const land of ['alps', 'far west', 'britain', 'south']) for (let q = 1; q < 40; q++) { const c = consist(land, q * 7919); assert.deepEqual(c, consist(land, q * 7919)); assert.ok(['loco', 'eloco', 'nose'].includes(c.cars[0].kind)); if (!c.goods) { assert.equal(c.cars.at(-1).kind, 'tail'); assert.ok(c.cars.at(-1).turned); } for (let i = 1; i < c.cars.length; i++) near(c.cars[i].off - c.cars[i - 1].off, (CARS[c.cars[i].kind].L + CARS[c.cars[i - 1].kind].L) / 2 + TRAINS.GAP, 1e-9); near(c.len, c.cars.at(-1).off + CARS[c.cars.at(-1).kind].L / 2, 1e-9); assert.ok(c.cars.length <= 30 && c.len < 640); }
+  for (const kind of Object.keys(CARS)) for (const far of [false, true]) { const S = carShape(kind, far), C = CARS[kind], [lo, hi] = box(S); assert.ok(S.pos.every(Number.isFinite)); assert.ok(lo[1] > -0.02 && lo[1] < 0.75, `${kind} ${lo[1]}`); assert.ok(hi[1] < C.H + 1.5 && hi[0] < C.W / 2 + 0.2 && lo[0] > -C.W / 2 - 0.2, kind); assert.ok(hi[2] < C.L / 2 + 0.45 && lo[2] > -C.L / 2 - 0.45 && hi[2] - lo[2] > C.L * 0.85, kind); assert.ok(S.pos.length / 9 < (far ? 520 : 1500), `${kind} ${S.pos.length / 9}`); if (far) assert.ok(S.pos.length < carShape(kind).pos.length * 0.9, kind); }
+  const lit = (k) => { const s = new Set(carShape(k).col.map(glowOf)); return [s.has(1), s.has(2)]; }; for (const k of ['loco', 'nose', 'tail', 'eloco']) assert.deepEqual(lit(k), [true, true], k); assert.deepEqual(lit('coach'), [true, false]); assert.deepEqual(lit('box'), [false, false]);
+  assert.deepEqual(['whistler', 'leogang', 'bpw', 'rotorua', 'steamboat', 'finale'].map((id) => { const f = FEATURED.find((s) => s.id === id); return railLand(landOf(f.lat, f.lon)); }), ['far west', 'alps', 'britain', 'south', 'far west', 'alps']);
+});
+test('in the world: a bed, rails near you, masts and wires in the Alps and none in America; nothing grows on it; all of it goes when it is cleared', () => {
+  const G = (x, z) => 500 + 1.5 * Math.sin(x / 60) - z * 0.02; for (const land of ['swiss', 'canada']) {
+    const { R, root } = world(G, { land }); R.set(map()); settle(R); const by = (n) => root.children.find((m) => m.name === n && m.visible); assert.ok(by('rails')); assert.equal(by('rails').geometry.attributes.land.count, by('rails').geometry.attributes.position.count); const p = by('rails').geometry.attributes.position, rd = by('rails').geometry.attributes.rd; let real = 0; for (let i = 0; i < p.count; i++) { assert.ok(Number.isFinite(p.getY(i))); if (rd.getZ(i) === 0 && rd.getW(i) <= 1) { real++; assert.ok(Math.hypot(p.getX(i), p.getZ(i)) < RAIL.RAILS.low + 2); } } assert.ok(real > 100);
+    assert.equal(!!by('wires'), land === 'swiss'); const l = R.lines.find((o) => o.main); for (let i = 0; i < l.n; i++) if (Math.abs(l.x[i]) < 400 && !l.on[i]) { assert.ok(l.top[i] > G(l.x[i], l.z[i]) + 0.1, 'over the ground'); assert.ok(l.top[i] < G(l.x[i], l.z[i]) + 4); }
+    assert.ok(R.on(0, 0)); assert.ok(R.on(0, 2.2)); assert.ok(!R.on(0, 40)); assert.ok(!R.on(1000, 233), 'the mountain over a tunnel is left alone'); const on = R.lines.find((o) => o.main), k = 380, side = R.foot(on, k, 1, on.top[k]); assert.ok(side[0] >= RAIL.BED.rail && side[0] <= RAIL.BED.rail + RAIL.BANK);
+    R.dispose(); assert.equal(root.children.length, 0, root.children.map((m) => m.name).join()); }
+  // the ground comes in late: nothing yet, then all of it
+  let inn = false; const { R, root } = world((x, z) => (inn ? G(x, z) : null)); R.set(map()); settle(R); assert.ok(!root.children.some((m) => m.name === 'rails')); inn = true; settle(R); assert.ok(root.children.some((m) => m.name === 'rails')); near(onLine(R.lines[0], 0).x, R.lines[0].x[0]);
+});
+test('its cars run on the rails, look the way they go and lean with the hill; whoever is in their way is hit; none in a tunnel', () => {
+  const { R } = world((x) => 500 + x * 0.02); R.set(map()); settle(R); const l = R.lines.find((o) => o.main); let seen = 0, hid = 0; for (let t = 0; t < 6000; t += 7) {
+    R.run(t, 0, 0); for (const c of R.cars) { seen++; let d = Infinity; for (let i = 0; i < l.n; i++) d = Math.min(d, Math.hypot(l.x[i] - c.x, l.z[i] - c.z)); assert.ok(d < 2.3, `${d} m off`); near(Math.hypot(c.fx, c.fy, c.fz), 1, 1e-6); near(Math.abs(c.fy / Math.hypot(c.fx, c.fz) / 0.02 * (c.fx ? 1 : 1)), Math.abs(c.fx) , 0.35); assert.ok(c.y > 500 + c.x * 0.02 && c.y < 502 + c.x * 0.02); assert.ok(!(c.x > 920 && c.x < 1080)); }
+    const T = R.trains[0]; if (T && T.n < 3) hid++; if (R.cars.length) { const c = R.cars[0]; assert.equal(R.hit(c.x, c.y + 1, c.z), 'a train'); assert.equal(R.hit(c.x, c.y + 9, c.z), null); assert.equal(R.hit(c.x - c.fz * 4, c.y + 1, c.z + c.fx * 4), null); assert.ok(R.heard(c.x, c.z).d < 0.01); } }
+  assert.ok(seen > 300); assert.ok(hid > 0); const { R: Q, root } = world((x) => 500 + x * 0.02); Q.set(map()); settle(Q); let most = 0; for (let t = 0; t < 4000; t += 20) { Q.drive(t, 0, 0); const n = root.children.filter((m) => m.name === 'train').reduce((a, m) => a + m.count, 0); assert.equal(n, Q.cars.length); most = Math.max(most, n); } assert.ok(most > 3);
+  const c = Q.cars[0] || (Q.drive(2000, 0, 0), Q.cars[0]); if (c) { const m = new THREE.Matrix4(); root.children.find((o) => o.name === 'train' && o.count).getMatrixAt(0, m); near(m.determinant(), 1, 1e-4); }
+});
+test('a road goes over level with it, a cross on each side out of everybody\'s way, red lights in turn before a train and while it passes, and the cars wait outside', () => {
+  const road = (x) => Math.abs(x) < 4, { R, root } = world(() => 500, { road, land: 'america' }); R.set(map()); settle(R); assert.equal(R.crossings.length, 1); const c = R.crossings[0], l = R.lines.find((o) => o.main); near(c.x, 0, 3); near(c.y, 500 + RAIL.OVER, 0.01); assert.equal(R.lamps.length, 2); for (const p of R.lamps) { assert.ok(!road(p.x)); assert.ok(!R.index.at(p.x, p.z, 0)); assert.ok(Math.abs(p.z) < RAIL.CROSS + 6); } assert.ok(R.lamps[0].z * R.lamps[1].z < 0 && R.lamps[0].x * R.lamps[1].x < 0, 'on the side one drives on');
+  let lit = 0, flips = new Set(); for (let t = 0; t < 5000; t += 0.4) { R.drive(t, 0, 0); const s = R.soon(c), b = root.children.find((m) => m.name === 'crossing lamps'), n = b ? b.count : 0; assert.equal(n, s <= RAIL.WARN ? 2 : 0); if (n) { lit++; flips.add(b.instanceMatrix.array[12].toFixed(1)); } if (R.cars.some((q) => Math.abs(q.x) < 8 && Math.abs(q.z) < 2)) assert.equal(s, 0, 'a train is on it'); const W = R.stops(); assert.equal(W.length, s < RAIL.WARN - 3 ? 2 : 0); for (const w of W) { assert.ok(Math.abs(w.z) > 3 && w.to[1] * w.z < 0, 'towards the rails'); } if (R.trains[0] && s > 0 && s < Infinity) { const T = R.trains[0], at = T.back ? l.len - T.front : T.front; near(Math.abs(at - c.of[0][1] * l.step) / T.v, s, 1e-6); } }
+  assert.ok(lit > 40); assert.ok(flips.size >= 2);
+});
+test('what stands there: a mast holds its wires over the middle of the track, a cross at eye level, a portal a train fits through, a deck under the bed', () => {
+  const M = box(mastShape(new Shape())); assert.ok(M[0][0] < -RAIL.ASIDE && M[1][1] > 7); const X = box(signShape(new Shape(), true)); assert.ok(X[1][1] > 3 && X[1][1] < 3.6); const P = portalShape(new Shape()); let hole = 0; for (let i = 0; i < P.pos.length; i += 3) if (Math.abs(P.pos[i]) < 1.55 && P.pos[i + 1] > 0.1 && P.pos[i + 1] < 5.4 && P.pos[i + 2] > -0.25) hole++; assert.equal(hole, 0, 'nothing in the way');
+  const l = railLines(map()).find((o) => o.main); l.Y = new Float32Array(l.n).fill(20); const a = l.on.indexOf(1) - 1, b = l.on.lastIndexOf(1) + 1, B = box(bridgeShape(new Shape(), l, a, b, () => 8, false)); assert.ok(B[1][1] > 20 && B[0][1] < 8.1, 'its piers reach the ground');
+});
+test('heard from far off and loud close by; a horn before a crossing, a bell at it, and nothing when there is nothing', () => {
+  assert.deepEqual(trainGain(null), { roar: 0, clatter: 0 }); assert.equal(trainGain({ d: TRAIN_HEARD.FAR }).roar, 0); const g = [400, 200, 80, 20, 3].map((d) => trainGain({ d, v: 20 })); for (let i = 1; i < g.length; i++) assert.ok(g[i].roar >= g[i - 1].roar && g[i].clatter >= g[i - 1].clatter); near(g[4].roar, TRAIN_HEARD.ROAR); assert.ok(g[1].clatter < 0.01 && g[1].roar > 0.05);
+  installGlobals(); const s = new Sound(); s.rails(null); s.horn(); s.bell({ d: 5 }); assert.ok(!s.train); globalThis.document.hidden = false; s.wake(true); s.rails(null); assert.ok(!s.train, 'none built before one is near'); assert.ok(s.live()); { s.rails({ d: 30, pan: 0.5, v: 20 }); assert.ok(s.train); for (const west of [true, false]) s.horn(200, -0.4, west); s.bell({ d: 10, pan: 0 }); const r = s.rung; s.bell({ d: 10, pan: 0 }); assert.equal(s.rung, r, 'once a stroke'); s.idle(); } void FakeCtx;
+});

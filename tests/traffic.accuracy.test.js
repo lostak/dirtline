@@ -81,3 +81,14 @@ test('heard as it goes by: louder near and fast, silent far away and when nothin
   installGlobals(); const { Sound, carGain, LEASE } = await import('../src/sound.js'); assert.ok(carGain({ d: 3, v: 14 }).road > 3 * carGain({ d: 40, v: 14 }).road && carGain({ d: 3, v: 14 }).road > carGain({ d: 3, v: 3 }).road); assert.deepEqual(carGain({ d: 95, v: 14 }), { road: 0, hum: 0 }); assert.deepEqual(carGain(null), { road: 0, hum: 0 });
   globalThis.document.hidden = false; const s = new Sound(); s.wake(true); const c = FakeCtx.last; s.car(null); assert.ok(!s.motor, 'none built before one is near'); for (let i = 0; i < 60; i++) { c.currentTime += 1 / 60; s.car({ d: 4, pan: 0.5, v: 12, pull: 1 }); } assert.ok(s.motor.road.gain.at(c.currentTime) > 0.2); assert.ok(s.motor.road.gain.at(c.currentTime + LEASE + 1) < 0.01); s.hoot(6, 0);
 });
+
+test('at a railway\'s red lights the ones that come to it wait in front of the line, both ways; one that is over it drives on, and they go when the lights are out', () => {
+  const lines = [{ x: 296, z: 17.9, to: [1, 0], r: 8 }, { x: 304, z: 18.4, to: [-1, 0], r: 8 }], on = (c) => Math.abs(c.z - 18) < 6 && Math.abs(c.x - 300) < 70, side = (c) => Math.sign(Math.sin(c.yaw)), nose = (c) => { const s = side(c), L = lines[s > 0 ? 0 : 1]; return (c.x + s * CARS[c.kind].L / 2 - L.x) * s; };   // m over the line, less than 0: not there yet
+  const waited = new Set(); let went = 0; for (const t0 of [2000, 9000, 14000]) {
+    const T = make(), was = new Map(); run(T, t0, 90, 300, 0); for (const c of T.cars) if (on(c)) was.set(c.key, nose(c));
+    run(T, t0 + 90, 60, 300, 0, lines, () => { for (const c of T.cars) { if (!on(c)) continue; const n = nose(c), b = was.get(c.key); if (b == null) { was.set(c.key, n); continue; } if (b < -25) { assert.ok(n < 0.5, `${n} m over the line`); if (c.v < 0.1 && n > -4) waited.add(side(c)); } } });
+    const held = T.cars.filter((c) => on(c) && c.v < 0.1).map((c) => [c.key, c.x]); run(T, t0 + 150, 12, 300, 0); for (const [k, x] of held) { const c = T.cars.find((q) => q.key === k); if (!c || Math.abs(c.x - x) > 5) went++; } }
+  assert.deepEqual([...waited].sort(), [-1, 1]); assert.ok(went >= 2, `${went} went on`); 
+  // the lights come on just as one is over the line: it does not stop on the rails
+  const T = make(); let t = 2000, key = null; for (; t < 2600 && key == null; t += DT) { T.update(DT, t, 300, 0, [], 'high'); const c = T.cars.find((q) => on(q) && nose(q) > 0.4 && nose(q) < 3); if (c) key = c.key; } assert.ok(key != null); let least = 99; run(T, t, 2.5, 300, 0, lines, () => { const c = T.cars.find((q) => q.key === key); if (c) least = Math.min(least, c.v); }); assert.ok(least > 4 && least < 99, `${least}`);
+});

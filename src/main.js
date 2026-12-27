@@ -42,7 +42,7 @@ import { mergeRoutes, listRoutes, routeStats, startRoute, Run, Records, fmtTime,
 import { Globe } from './globe.js';
 import { FEATURED, findFeatured } from './spots.js';
 import { FUN, FUN_START, findFun, funAt, funArea } from './funmaps.js';
-import { Sound } from './sound.js';
+import { Sound, TRAIN_HEARD } from './sound.js';
 import { BROOK, brookAt, brookPan } from './ambience.js';
 import { Crossing } from './ladders.js';
 import { FAR, FarBook, Flags, measure } from './farflag.js';
@@ -524,7 +524,7 @@ function dressWorld(was = null) {
   if (again('plants') || was.smooth !== smooth) { for (const o of [grass, scrub, desert]) o.setQuality(P.plants); for (const o of [understory, strew, climbers, hedges]) o.setQuality(P.plants, smooth); for (const o of [grass, understory, scrub, desert, climbers, strew]) o.reset(); }
   if (again('shade')) { groundShade.setQuality(P.shade); groundShade.reset(); }
   if (again('life')) for (const o of [wildlife, crowd, walkers]) { o.setQuality(P.life); o.reset(); }
-  if (world && again('towns')) for (const o of [world.buildings.dress, world.buildings.boards, world.eaves, world.pave, world.banks, world.street, world.courts, world.wayside]) if (o) o.setQuality(P.towns);
+  if (world && again('towns')) for (const o of [world.buildings.dress, world.buildings.boards, world.eaves, world.pave, world.banks, world.street, world.courts, world.wayside, world.rail]) if (o) o.setQuality(P.towns);
 }
 // a change in the settings: all that can be is changed at once; the land, the trees and the shadows on them want the place built anew (applyGraphics)
 function changeGraphics() {
@@ -1316,6 +1316,9 @@ $('hudTR').addEventListener('click', () => fold.touched());
 let toastT = 0;
 function toast(t, ms = 2500) { const el = $('toast'); el.textContent = t; el.classList.remove('hide'); el.style.opacity = 1; clearTimeout(toastT); toastT = setTimeout(hideToast, ms); }
 function hideToast() { $('toast').style.opacity = 0; setTimeout(() => $('toast').style.opacity === '0' && $('toast').classList.add('hide'), 300); }
+// a word at the top lies under the clock and the race's places, never over them; whichever of them comes, grows or goes
+const wordsUnder = () => { const r = $('runBox').getBoundingClientRect(); for (const id of ['toast', 'groupBanner', 'stageBar']) { const el = $(id); if (el.classList.contains('hide')) continue; el.style.top = ''; if (!r.height) continue; const q = el.getBoundingClientRect(); if (q.left < r.right && q.right > r.left && q.top < r.bottom && q.bottom > r.top) el.style.top = `${Math.round(r.bottom + 8)}px`; } };
+if (globalThis.ResizeObserver) { const RO = new ResizeObserver(wordsUnder); for (const id of ['runBox', 'toast', 'groupBanner', 'stageBar']) RO.observe($(id)); }
 let popT = 0;
 function pop(title, sub, cls = '') {
   const el = $('pop'); el.className = `on ${cls}`; el.querySelector('h3').textContent = title; el.querySelector('div').innerHTML = sub || '';
@@ -1869,7 +1872,7 @@ function frameBody(now, ms, dt) {
   if (!replay && !ride.lift && !ride.hold) blendIn(acc / DT);
   const at = replay ? replay.on.f : bike.p, about = replay ? replay.past.map((p) => ({ id: p.id, x: p.f.x, z: p.f.z, d: p.away, s: { speed: p.f.speed, air: p.f.y - world.height(p.f.x, p.f.z) > 0.35 } })) : together.local;   // (about: the riders round you, now or then)
   world.update(at.x, at.z);
-  const wallDt = realDt(now); if (world.street) world.street.drive(wallDt, Date.now() / 1000, at.x, at.z, onRoad(at));   // (they go on behind an open panel, as your friends see them)
+  const wallDt = realDt(now); if (world.street) world.street.drive(wallDt, Date.now() / 1000, at.x, at.z, world.rail && world.rail.crossings.length ? [...onRoad(at), ...world.rail.stops()] : onRoad(at)); if (world.rail) world.rail.drive(world.rail.clock || Date.now() / 1000, at.x, at.z);   // (they go on behind an open panel, as your friends see them)
   tshade.on = !!Q.shade; tshade.update(world, at.x, at.z, S.sunDir);   // mountains' shadows over the land
   if (skySet().light === 'live' && ride && !ride.place.daily && Date.now() - live.at > LIVE.REFRESH) setLight(ride.place);   // the sun moves on
   treeShade.on = !!Q.shade; treeShade.update(world, at.x, at.z, S.sunDir, P.shade); houseShade.on = treeShade.on; houseShade.update(world, at.x, at.z, S.sunDir); evening.on = treeShade.on; evening.update(world, at.x, at.z, windowLight.value);   // trees' shadows and the forest's shade
@@ -1910,7 +1913,7 @@ function frameBody(now, ms, dt) {
   heardNow = false;
   if (replay) replayFrame(dt, now);
   else riderFrame(dt, now, still);
-  { const T = world.street && world.street.traffic, e = S.camera.matrixWorld.elements, c = S.camera.position, pan = (o) => { const dx = o.x - c.x, dz = o.z - c.z; return (dx * e[0] + dz * e[2]) / (Math.hypot(dx, dz) || 1); }; let n = null, d = Infinity; if (T && !still && !replay) for (const o of T.cars) { const v = Math.hypot(o.x - at.x, o.z - at.z); if (v < d) { d = v; n = o; } } sound.car(n && d < 90 ? { d: Math.max(1, d - 2), pan: pan(n), v: n.v || 0, pull: n.rate < 1 && !n.braking ? 1 : 0.3 } : null); if (n && T.hoot) sound.hoot(Math.hypot(T.hoot.x - at.x, T.hoot.z - at.z), pan(T.hoot)); }
+  { const T = world.street && world.street.traffic, e = S.camera.matrixWorld.elements, c = S.camera.position, pan = (o) => { const dx = o.x - c.x, dz = o.z - c.z; return (dx * e[0] + dz * e[2]) / (Math.hypot(dx, dz) || 1); }; let n = null, d = Infinity; if (T && !still && !replay) for (const o of T.cars) { const v = Math.hypot(o.x - at.x, o.z - at.z); if (v < d) { d = v; n = o; } } sound.car(n && d < 90 ? { d: Math.max(1, d - 2), pan: pan(n), v: n.v || 0, pull: n.rate < 1 && !n.braking ? 1 : 0.3 } : null); if (n && T.hoot) sound.hoot(Math.hypot(T.hoot.x - at.x, T.hoot.z - at.z), pan(T.hoot)); railSound(at, pan, !still && !replay); }
   if (!heardNow) sound.friends(passerHeard);   // (nobody online: src/together.js has nothing to say)
   // branches between the camera and who it follows dissolve (src/foliage.js)
   { const w = replay ? null : together.watchTarget(), p = w ? w.p : replay ? replay.on.f : bike.p; seeAt.set(p.x, p.y + 0.9, p.z); setSee(S.camera.position, seeAt); }
@@ -2457,6 +2460,17 @@ async function slalomNow(was, s, ends) {
     pass: (ok) => { if (ok) sound.click(0.5); else { sound.thud(0.5); toast('Gate missed: one second more', 1400); } },
   });
   dual.news(was, s, ends - (performance.now() - at));
+}
+const RAIL_BELL = 13;   // s before a train comes that a crossing's bell rings
+// a train is heard from far off, and in America blows for every road it comes to: two long, a short and a long one (src/railway.js, src/sound.js)
+const blown = new Map();
+function railSound(at, pan, on) {
+  const R = world.rail; if (!R) return; const n = on ? R.heard(at.x, at.z) : null; sound.rails(n && n.d < TRAIN_HEARD.FAR ? { d: n.d, pan: pan(n), v: n.v } : null); if (!on) return;
+  let bell = null; for (const c of R.crossings) {
+    const s = R.soon(c), d = Math.hypot(c.x - at.x, c.z - at.z); if (s < RAIL_BELL && d < 90 && (!bell || d < bell.d)) bell = { d, pan: pan(c) };
+    if (s > 0 && s < 11 && d < 900) { const k = `${Math.round(c.x)};${Math.round(c.z)}`, comes = R.t + s; if (!(Math.abs(comes - blown.get(k)) < 40)) { blown.set(k, comes); sound.horn(d, pan(c), R.land === 'far west'); } }
+  }
+  sound.bell(bell);
 }
 // riding as a train, with friends or whoever else is on the trail (src/train.js)
 const train = new Train(); let trainT = 0, trainHit = 0;
