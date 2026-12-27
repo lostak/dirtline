@@ -155,3 +155,9 @@ test('far off, woods stay woods under snow: the shader tells them by the photo\'
   for (const c of [[62, 76, 50], [52, 70, 44], [70, 88, 56]]) assert.ok(snowW(...c) > 0.9, `woods ${c}: ${snowW(...c)}`); for (const c of [[150, 160, 110], [140, 128, 100], [120, 118, 112], [40, 60, 90], [170, 176, 120]]) assert.equal(snowW(...c), 0, `open ${c}`);
   assert.ok(F.OPEN > 0.5 && F.OPEN < 0.9); assert.match(SNOW_GROUND, /max\(0\.72 \* snowT, 0\.720 \* snowF\)/); assert.ok(F.BEHIND.every((v) => v < SNOW.WHITE[0] * 0.6));
 });
+
+test('winter: the dirt that shows through a ridden trail is brown, whatever the ground there is in summer', () => {
+  const T = SNOW.TRAIL, lum = (c) => 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]; assert.ok(Math.abs(lum(T.BARE) - 1) < 0.02, 'as light as it was'); const mix = (a, b, k) => a + (b - a) * k;
+  for (const dirt of [[0.3, 0.37, 0.18], [0.42, 0.35, 0.22], [0.2, 0.19, 0.17]]) { const c = dirt.map((v, i) => mix(v, lum(dirt) * T.BARE[i], T.BROWN) * T.WET); assert.ok(c[0] > c[1] && c[1] > c[2], `${c}`); for (const k of [0.2, 0.5, 0.8]) { const o = c.map((v, i) => mix(v, SNOW.WHITE[i] * SNOW.PACKED, k)); assert.ok(o[1] < Math.max(o[0], o[2]) * 1.07, `not green under thin snow: ${o}`); } }
+  for (const g of [SNOW_TRAIL, SNOW_JUMP]) assert.ok(g.includes(`vec3(${T.BARE.map((v) => v.toFixed(4)).join(', ')}), ${T.BROWN.toFixed(4)} * wetP.w)`) || g.includes(`${T.BROWN}`), g);
+});

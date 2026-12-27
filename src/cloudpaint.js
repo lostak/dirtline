@@ -5,7 +5,7 @@
 //          px    R lit from above, G from the right less from the left (a half: the same), B from our side, A how solid
 //          side  R lit from the sides, on average, G from behind; half the size
 //   veil   thin high cloud and the grey deck of a dull day: tiling noise, painted here. R: the veil; G: a finer one
-export const CLOUDP = { W: 2048, H: 512, UP: Math.PI / 4, N: 44, LOW: 0.035, HIGH: 0.5, VEIL: 256, UNITS: 16, URL: new URL('../data/clouds.webp', import.meta.url).href };
+export const CLOUDP = { W: 2048, H: 512, UP: Math.PI / 4, N: 90, LOW: 0.04, HIGH: 0.56, CLEAR: 0.16, VEIL: 256, UNITS: 16, URL: new URL('../data/clouds.webp', import.meta.url).href };
 const hash = (i, k = 0) => { let h = (i * 374761393 + k * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 
 // value noise of four octaves, 0..1, repeating every UNITS of its own units

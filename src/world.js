@@ -445,7 +445,7 @@ export function jumpMaterial() {
         }`)
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nif (vRide.w < -0.5) normal = normalize(normal - (viewMatrix * vec4(slabLean.x, 0.0, slabLean.y, 0.0)).xyz);');
   };
-  m.customProgramCacheKey = () => 'dirtline-jump21';
+  m.customProgramCacheKey = () => 'dirtline-jump22';
   return m;
 }
 
@@ -545,7 +545,7 @@ export function trailMaterial() {
         #include <opaque_fragment>`);
     slender(sh, SLENDER.TRAIL);
   };
-  m.customProgramCacheKey = () => 'dirtline-trail20';
+  m.customProgramCacheKey = () => 'dirtline-trail21';
   return m;
 }
 
@@ -939,11 +939,17 @@ export class World {
     if (!tiles.some((l) => l.poi)) return null; let M; try { M = await Promise.race([import('./wayside.js'), new Promise((r) => setTimeout(r, 4000))]); } catch { /* none, then */ } if (!M || this.disposed) return null;
     const land = M.landOf(this.frame.lat0, this.frame.lon0), other = (t) => t.kind !== 'run';
     this.wayside ||= new M.Wayside(this.root, {
-      land, alps: ['swiss', 'austria', 'france', 'italy', 'germany'].includes(land), place: '', ground: (x, z) => (this.terrain.has(x, z) ? this.terrain.ground(x, z) : null), trails: () => this.trails.filter((t) => t.kind === 'mtb' || t.kind === 'track').map((t) => ({ pts: t.pts, kind: t.kind, colour: t.kind === 'mtb' ? (DIFF[t.diff] || UNRATED).color : '#b9ad92' })),
+      land, alps: ['swiss', 'austria', 'france', 'italy', 'germany'].includes(land), place: '', snow: () => WET[3] > 0.5, ground: (x, z) => (this.terrain.has(x, z) ? this.terrain.ground(x, z) : null), trails: () => this.trails.filter((t) => t.kind === 'mtb' || t.kind === 'track').map((t) => ({ pts: t.pts, kind: t.kind, colour: t.kind === 'mtb' ? (DIFF[t.diff] || UNRATED).color : '#b9ad92' })),
       map: () => ({ lakes: this.water.polys.map((p) => p.outer), roads: this.roads.list.filter((r) => !r.yard), houses: this.buildings.list.map((b) => b.outer[0]) }),
       free: (x, z, r) => {
         const n = this.index.nearest(x, z, r + 5, other); if (n && n.dist < n.trail.width / 2 + r + 0.3 || Math.hypot(x, z) < 7 || this.nearLift(x, z, r + 1.5) || this.liftFoot(x, z, 12) || this.tableNear(x, z, r + 1) || this.courts && this.courts.on(x, z, r) || this.rail && this.rail.on(x, z, r) || this.water.creeks.near(x, z, r)) return false;
         for (const [a, b] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]]) if (this.roads.mapped(x + a, z + b, 0.25) || this.buildings.inside(x + a, z + b) || this.water.wet(x + a, z + b)) return false; return !(this.features && this.features.height(x, z) > 0.02);
+      },
+      // the road or the trail a gate at (x, z) stands across: { x, z: its middle there, dx, dz: the way it goes, w: m wide }, or null
+      across: (x, z) => {
+        let b = null, d = 3; const try3 = (ax, az, bx, bz, w) => { const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz); if (L < 0.01) return; const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (L * L))), X = ax + dx * t, Z = az + dz * t, l = Math.hypot(X - x, Z - z); if (l < d - (b ? 0.3 : 0)) { d = l; b = { x: X, z: Z, dx: dx / L, dz: dz / L, w }; } };
+        for (const r of this.roads.index ? this.roads.index.near(x, z, 4) : []) if (!r.bridge) for (let i = 1; i < r.pts.length; i++) try3(...r.pts[i - 1], ...r.pts[i], r.w);
+        const n = this.index.nearest(x, z, 4, other); if (n) for (let i = 1; i < n.trail.pts.length; i++) { const p = n.trail.pts[i - 1], q = n.trail.pts[i]; try3(p.x, p.z, q.x, q.z, n.trail.width + 0.6); } return !b || Math.hypot(b.x, b.z) < 9 || this.features && this.features.height(b.x, b.z) > 0.02 || this.tableNear(b.x, b.z, 2) || this.buildings.inside(b.x, b.z) ? null : b;
       },
       // the way to the road (a bus stop's, a village's) or to the trail it stands by, whichever is nearer
       toward: (x, z) => {

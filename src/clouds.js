@@ -8,7 +8,7 @@ const tile = (px, w, h, format, wrapT, mips) => {
   t.generateMipmaps = mips; t.colorSpace = THREE.NoColorSpace; t.unpackAlignment = 1; t.needsUpdate = true; return t;
 };
 // (an even veil and no heaps until the tile worker has painted them; then they come in over FADE seconds)
-export const SKYC = { FADE: 1.5, DRIFT: 0.0004, WISP: 0.4, FLAT: 1.8, DECK: [0.6, 0.95], ROLL: 0.62, TORN: 0.5, RELIEF: 0.16, SCUD: [0.54, 0.8], LOW: 0.5, MURK: [9, 3.2], RAIN: 0.1 };
+export const SKYC = { FADE: 1.5, DRIFT: 0.0004, WISP: 0.4, FLAT: 1.8, DECK: [0.6, 0.95], ROLL: 0.62, TORN: 0.5, RELIEF: 0.16, SCUD: [0.54, 0.8], LOW: 0.5, MURK: [9, 3.2], RAIN: 0.1, FRAY: 6, TEAR: 3.2, ROUGH: 0.22 };
 // MURK: how soon, going up from the horizon, the lid comes out of it: under a dry one and in the rain, where one sees a kilometre or two (the sky's `cloud` is RAIN over
 // its 1 then). A mountain a few kilometres off is all murk, and stood white before a dark lid
 export const CLOUD_U = { tPuff: { value: tile(new Uint8Array(4), 1, 1, THREE.RGBAFormat, THREE.ClampToEdgeWrapping, false) }, tSide: { value: tile(new Uint8Array(2), 1, 1, THREE.RGFormat, THREE.ClampToEdgeWrapping, false) }, tVeil: { value: tile(new Uint8Array([128, 128]), 1, 1, THREE.RGFormat, THREE.RepeatWrapping, true) }, skyIn: { value: 0 } };
@@ -64,8 +64,10 @@ vec3 cloudOver(vec3 c, vec3 d, vec3 sn, vec3 hor, vec3 zen, vec3 az, float cloud
   if (uv.y < 1.0) {
     vec4 p = texture2D(tPuff, uv);
     if (p.a > 0.004) {
+      // closer than the strip was painted: its edges frayed and its billows roughened by the finer noise, which goes along with the cloud
+      float fray = (texture2D(tVeil, uv * ${`vec2(${f(SKYC.FRAY * 4)}, ${f(SKYC.FRAY)})`}).g - 0.5) * smoothstep(0.08, 0.3, d.y); p.a = clamp(p.a + fray * ${f(SKYC.TEAR)} * p.a * (1.0 - p.a), 0.0, 1.0);
       vec2 o = normalize(d.xz + 1e-5);
-      float sunny = cloudLit(vec3(sn.x * o.y - sn.z * o.x, sn.y, -dot(sn.xz, o)), p, texture2D(tSide, uv).rg);
+      float sunny = cloudLit(vec3(sn.x * o.y - sn.z * o.x, sn.y, -dot(sn.xz, o)), p, texture2D(tSide, uv).rg) * (1.0 + fray * ${f(SKYC.ROUGH)});
       lit = mix(lit, hor * vec3(1.35, 1.4, 1.45), night);   // by moonlight: a little lighter than the sky behind
       // the sun's light, the blue of the sky above it, and a little that comes up from the ground
       vec3 heap = lit * (1.02 * sunny + pow(s, 24.0) * (1.0 - p.a) * 0.6) + mix(hor, zen, 0.42) * (0.4 + 0.4 * p.r) * (1.0 - 0.5 * night);

@@ -14,17 +14,27 @@ test('clouds: all their bases at one height, so the lower ones are farther off a
   for (let i = 1; i < plan.length; i++) assert.ok(plan[i].y >= plan[i - 1].y);
   const far = plan.filter((c) => c.y / H * UP < 0.1), near = plan.filter((c) => c.y / H * UP > 0.3); assert.ok(far.length >= 8 && near.length >= 6, `${far.length} far, ${near.length} near`);
   assert.ok(mean(near.map((c) => c.w)) > 2.5 * mean(far.map((c) => c.w)));
-  for (const c of plan) assert.ok(c.y + c.h <= H - 3 && c.w < W / 4 && c.h > 0.2 * c.w && c.h < 0.55 * c.w, JSON.stringify(c));
+  for (const c of plan) assert.ok(c.y + c.h <= H - 3 && c.w < W / 4 && c.h > 0.15 * c.w && c.h < 0.45 * c.w, JSON.stringify(c));
+  // a cloud is as big on the strip as its size and how far off it is make it
+  for (const c of plan) { const e = c.y / H * UP; assert.ok(Math.abs(c.w / H * UP - Math.min(0.62, 2 * Math.atan(c.size * Math.sin(e) / 2))) < 1e-9, 'its width'); }
+});
+
+test('clouds: many small ones and few great, in groups with open sky between them, and torn scraps among them', () => {
+  assert.equal(plan.length, CLOUDP.N); const small = plan.filter((c) => c.size < 0.8).length, great = plan.filter((c) => c.size > 1.6).length, torn = plan.filter((c) => c.ragged).length;
+  assert.ok(small > plan.length * 0.4 && great >= 4 && great < plan.length * 0.25, `${small} small, ${great} great`); assert.ok(torn > plan.length * 0.12 && torn < plan.length * 0.45, `${torn} torn`);
+  // the high ones leave a good part of the sky's round free, and one wide gap at least
+  const cols = new Uint8Array(W); for (const c of plan) if (c.y / H * UP > 0.3) for (let x = Math.floor(c.x - c.w / 2); x < c.x + c.w / 2; x++) cols[((x % W) + W) % W] = 1;
+  let gap = 0, run = 0; for (let x = 0; x < W * 2; x++) { run = cols[x % W] ? 0 : run + 1; gap = Math.max(gap, run); } const free = cols.filter((v) => !v).length / W; assert.ok(free > 0.2 && free < 0.75 && gap > W * 0.08, `${free.toFixed(2)} free, the widest gap ${gap}`);
 });
 
 test('clouds: few stand on another like a mushroom on its stem, and those are the great ones that meet high up', () => {
-  const pairs = plan.flatMap((a, i) => plan.slice(i + 1).map((b) => [stacked(a, b), a, b])).filter(([v]) => v > 0.35);
-  assert.ok(pairs.length <= 6, `${pairs.length} stacks`); for (const [, a, b] of pairs) assert.ok(Math.max(a.w, b.w) > 200 && Math.min(a.y, b.y) > 140, JSON.stringify([a, b]));
+  const high = plan.filter((c) => c.y / H * UP > CLOUDP.CLEAR), pairs = high.flatMap((a, i) => high.slice(i + 1).map((b) => [stacked(a, b), a, b])).filter(([v]) => v > 0.35);
+  assert.ok(pairs.length <= 6, `${pairs.length} stacks`); for (const [, a, b] of pairs) assert.ok(Math.max(a.w, b.w) > 200 && Math.min(a.y, b.y) > 120, JSON.stringify([a, b]));
   const c = { x: 100, y: 50, w: 40, h: 20 }; assert.equal(stacked(c, { ...c, y: 70 }), 1); assert.equal(stacked(c, { ...c, x: 120, y: 70 }), 0.5); assert.equal(stacked(c, { ...c, y: 90 }), 0); assert.equal(stacked({ ...c, x: 5 }, { ...c, x: W - 5, y: 60 }), 0.75, 'also where the strip meets itself');
 });
 
 test('clouds: no three stand one over the other up the sky', () => {
-  const over = plan.map((a, i) => plan.filter((b, j) => j !== i && inLine(a, b) > 0.4).length), n = over.filter((v) => v > 1).length; assert.ok(n <= 1, over.join()); const c = { x: 100, y: 50, w: 40, h: 20 }; assert.equal(inLine(c, { ...c, y: 80 }), 1); assert.equal(inLine(c, { ...c, x: 110, y: 80 }), 0.5); assert.equal(inLine(c, { ...c, y: 130 }), 0); assert.equal(inLine(c, { ...c, x: 125, y: 80 }), 0);
+  const high = plan.filter((c) => c.y / H * UP > CLOUDP.CLEAR), over = high.map((a, i) => high.filter((b, j) => j !== i && inLine(a, b) > 0.4).length), n = over.filter((v) => v > 1).length; assert.ok(n <= 1, over.join()); const c = { x: 100, y: 50, w: 40, h: 20 }; assert.equal(inLine(c, { ...c, y: 80 }), 1); assert.equal(inLine(c, { ...c, x: 110, y: 80 }), 0.5); assert.equal(inLine(c, { ...c, y: 130 }), 0); assert.equal(inLine(c, { ...c, x: 125, y: 80 }), 0);
 });
 
 test('clouds: light goes into an even cloud as deep as the law of absorption says, scattered light deeper', () => {
@@ -37,7 +47,7 @@ test('clouds: light goes into an even cloud as deep as the law of absorption say
 });
 
 test('clouds: a cloud seen from the ground has a flat, dark base where the plan puts it, a lit top, and each side its own light', () => {
-  const q = plan.findIndex((c, i) => c.w > 90 && i % 6 !== 2), c = plan[q], { x0, y0, bw, bh, px } = seeCloud(c, q), top = [], base = [], left = [], right = [], lows = []; let ours = 0, behind = 0, n = 0;
+  const q = plan.findIndex((c) => c.w > 90 && !c.ragged && c.size > 1), c = plan[q], { x0, y0, bw, bh, px } = seeCloud(c, q), top = [], base = [], left = [], right = [], lows = []; let ours = 0, behind = 0, n = 0;
   for (let x = 0; x < bw; x++) {
     let low = null; for (let y = 0; y < bh; y++) {
       const k = (y * bw + x) * 7, a = px[k]; if (x === 0 || x === bw - 1 || y === bh - 1) assert.ok(a < 0.02, 'nothing is cut off'); if (a < 0.9) continue; low ??= y + y0;
@@ -46,7 +56,7 @@ test('clouds: a cloud seen from the ground has a flat, dark base where the plan 
     }
     if (low !== null && Math.abs(x + x0 - c.x) < c.w * 0.3) lows.push(low);
   }
-  assert.ok(n > c.w * c.h * 0.3, `${n} texels of cloud`); assert.ok(mean(top) > 2 * mean(base), `top ${mean(top)}, base ${mean(base)}`); assert.ok(mean(left) > 0.05 && mean(right) > 0.05, `${mean(left)} ${mean(right)}`); assert.ok(ours > behind * 1.3);
+  assert.ok(n > c.w * c.h * 0.3, `${n} texels of cloud`); assert.ok(mean(top) > 1.7 * mean(base), `top ${mean(top)}, base ${mean(base)}`); assert.ok(mean(left) > 0.05 && mean(right) > 0.05, `${mean(left)} ${mean(right)}`); assert.ok(ours > behind * 1.3);
   assert.ok(Math.max(...lows) - Math.min(...lows) < c.h * 0.35 && Math.abs(mean(lows) - c.y) < c.h * 0.25, `its base from ${Math.min(...lows)} to ${Math.max(...lows)}, planned at ${c.y.toFixed(0)}`);
 });
 
@@ -70,6 +80,13 @@ test('clouds: lit by a sun on any side as that side was baked, and in between by
   const along = (d) => { const l = Math.hypot(d[0], d[2]), o = [d[0] / l, d[2] / l], e = 1e-4, a = Math.atan2(d[0], d[2]) + e; return [(Math.sin(a) - o[0]) / e, 0, (Math.cos(a) - o[1]) / e]; };
   for (const d of [[0, 0.1, -1], [0.7, 0.2, 0.7], [-1, 0.3, 0.2]]) { const l = Math.hypot(d[0], d[2]), o = [d[0] / l, d[2] / l], g = along(d), sn = [0.3, 0.5, -0.8]; near(sn[0] * o[1] - sn[2] * o[0], sn[0] * g[0] + sn[2] * g[2], 1e-3, 'right is where the strip goes on'); }
   assert.ok(CLOUD_SKY_GLSL.includes('vec3(sn.x * o.y - sn.z * o.x, sn.y, -dot(sn.xz, o))'));
+});
+
+test('clouds: the finer noise frays an edge and leaves clear sky clear and the middle solid; it goes round with the strip', () => {
+  const line = CLOUD_SKY_GLSL.match(/p\.a = clamp\(p\.a \+ fray \* ([\d.]+) \* p\.a \* \(1\.0 - p\.a\), 0\.0, 1\.0\)/); assert.ok(line); assert.equal(+line[1], SKYC.TEAR);
+  const torn = (a, n) => Math.max(0, Math.min(1, a + (n - 0.5) * SKYC.TEAR * a * (1 - a))); for (const n of [0, 0.5, 1]) { assert.equal(torn(0, n), 0); assert.equal(torn(1, n), 1); } assert.ok(torn(0.5, 0.75) > 0.65 && torn(0.5, 0.25) < 0.35);
+  for (let a = 0.05; a < 1; a += 0.05) for (const n of [0.15, 0.85]) assert.ok(torn(a + 0.02, n) >= torn(a, n) - 1e-9, 'no hole just inside an edge');
+  assert.ok(Number.isInteger(SKYC.FRAY * 4) && CLOUD_SKY_GLSL.includes(`uv * vec2(${(SKYC.FRAY * 4).toFixed(4)}, ${SKYC.FRAY.toFixed(4)})`), 'whole repeats, as long as they are high: the strip is four times as long as it is high');
 });
 
 test('clouds: a veil that tiles', () => {

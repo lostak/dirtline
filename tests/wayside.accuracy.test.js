@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
-import { PLATE, SIGNS, THINGS, WAYSIDE, Wayside, draw, fitText, landOf, lettered, lookOut, panorama, plainName, plates, reliefAt, roundMinutes, sayFar, sortOut, standAt, walkMinutes, waysideFromTile } from '../src/wayside.js';
+import { GATE, PLATE, SIGNS, THINGS, WAYSIDE, Wayside, draw, fitText, gateHit, hang, landOf, lettered, lookOut, panorama, plainName, plates, reliefAt, roundMinutes, sayFar, sortOut, standAt, walkMinutes, waysideFromTile } from '../src/wayside.js';
 import { Shape } from '../src/lifts.js';
 import { makeFrame, lonToPx, latToPx } from '../src/geo.js';
 import { FEATURED } from '../src/spots.js';
@@ -57,7 +57,7 @@ test('a plate points where it says, and its lettering lies just on it, to be rea
     for (const { p, r, dx, dz } of Q) { const w = p.map((q) => new THREE.Vector3(q[0] * dz + q[2] * dx, q[1], -q[0] * dx + q[2] * dz)), n = new THREE.Vector3().crossVectors(w[1].clone().sub(w[0]), w[3].clone().sub(w[0])).normalize(), mid = w[0].clone().add(w[2]).multiplyScalar(0.5), right = w[1].clone().sub(w[0]).normalize();
       near(mid.y, PLATE.TOP); near(Math.atan2(mid.z, mid.x), a, 0.06); assert.ok(n.dot(mid) > 0, 'faces away from its board'); near(new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), n).dot(right), 1); assert.deepEqual(r, [0, 0, 1, 0.25]); }
   }
-  for (const kind of Object.keys(THINGS)) if (kind !== 'post') { const S = draw(new Shape(), { kind, id: 1, x: 5, y: 2, z: 5, dx: 1, dz: 0, alps: true }, SIGNS.swiss); assert.ok(S.pos.length > 0 && S.pos.every(Number.isFinite), kind); let r = 0, h = 0; for (let i = 0; i < S.pos.length; i += 3) { r = Math.max(r, Math.hypot(S.pos[i] - 5, S.pos[i + 2] - 5)); h = Math.max(h, S.pos[i + 1] - 2); } assert.ok(r < THINGS[kind].r + 0.65, `${kind} keeps to its room: ${r}`); assert.ok(h < THINGS[kind].h + 0.65 && h > THINGS[kind].h - 0.5, `${kind} as high as one runs into it: ${h}`); }
+  for (const kind of Object.keys(THINGS)) if (kind !== 'post' && kind !== 'gate') { const S = draw(new Shape(), { kind, id: 1, x: 5, y: 2, z: 5, dx: 1, dz: 0, alps: true, spot: { x: 5, z: 5, w: 1.6 } }, SIGNS.swiss); assert.ok(S.pos.length > 0 && S.pos.every(Number.isFinite), kind); let r = 0, h = 0; for (let i = 0; i < S.pos.length; i += 3) { r = Math.max(r, Math.hypot(S.pos[i] - 5, S.pos[i + 2] - 5)); h = Math.max(h, S.pos[i + 1] - 2); } assert.ok(r < THINGS[kind].r + 0.65, `${kind} keeps to its room: ${r}`); assert.ok(h < (kind === 'bar' ? 5 : THINGS[kind].h + 0.65) && h > THINGS[kind].h - 0.5, `${kind} as high as one runs into it: ${h}`); }
   const g = { font: '', measureText(t) { return { width: t.length * parseFloat(this.font) * 0.5 }; } }, F = (px) => `${px}px x`; assert.equal(fitText(g, 'Sporz', 232, 30, 17, F), 'Sporz'); assert.equal(g.font, '30px x'); assert.equal(fitText(g, 'A'.repeat(20), 232, 30, 17, F).length, 20); const cut = fitText(g, 'B'.repeat(60), 232, 30, 17, F); assert.ok(cut.endsWith('…')); assert.ok(g.measureText(cut).width <= 232);
 });
 test('in the world: put up near you and taken down behind you; one runs into it, nothing grows on it, and the trails keep clear', () => {
@@ -66,4 +66,15 @@ test('in the world: put up near you and taken down behind you; one runs into it,
   assert.equal(W.up.length, 3); assert.equal(W.hit(P.x, 50.5, P.z), 'a signpost'); assert.equal(W.hit(P.x, 53, P.z), null, 'over it'); assert.equal(W.hit(P.x + 0.5, 50.5, P.z), null, 'beside it'); assert.equal(W.hit(20, 50.3, 8), 'a picnic table'); assert.equal(W.hit(600, 50.3, 9), 'a trough');
   assert.ok(W.on(20.5, 8)); assert.ok(!W.on(23, 8)); assert.ok(W.on(4, 30, 0.9) && !W.on(4, 30), 'no tree before the bench, but grass'); assert.equal(W.darks(20, 8, 5).length, 1);
   run(600, 0); assert.equal(root.children.length, 1); assert.deepEqual(W.up.map((a) => a.kind), ['water']); W.set(); assert.equal(root.children.length, 0); W.dispose(); assert.equal(W.hit(20, 50.3, 8), null);
+});
+test('a gate stands across the road it is on, open: the road is free, its posts, its leaf and its rails are not', () => {
+  const road = (w, a = 0.7) => (x, z) => ({ x: x + 0.3, z, dx: Math.cos(a), dz: Math.sin(a), w }), g = thing('gate', 10, 20, 5), h = hang(g, road(3)); near(h.x, 10.3); near(h.w, 1.5 + GATE.ROOM); near(Math.abs(g.way[0] * Math.cos(0.7) + g.way[1] * Math.sin(0.7)), 1); assert.equal(hang(thing('gate', 0, 0), road(9)), null, 'none across a wide road'); assert.equal(hang(thing('gate', 0, 0), () => null), null); near(hang(thing('gate', 0, 0), road(0.9)).w, GATE.LEAST / 2 + GATE.ROOM);
+  for (let id = 0; id < 20; id++) { const b = thing('gate', 0, 0, id); assert.ok(hang(b, road(3, 0), (x) => x < 0.9)); assert.ok(b.way[0] < 0, 'swung to where there is room'); assert.equal(hang(thing('gate', 0, 0, id), road(3, 0), (x) => Math.abs(x) < 2.5), null); }
+  for (const land of ['swiss', 'america', 'britain', 'newzealand']) for (const id of [1, 2, 3, 4]) {
+    const root = new THREE.Group(), w = new Wayside(root, { land, alps: land === 'swiss', place: '', ground: (x) => x * 0.1, free: (x, z, r) => Math.abs(z) > 1.5 + r && z < 4, across: (x) => ({ x, z: 0, dx: 1, dz: 0, w: 3 }), toward: () => null, trails: () => [], map: () => ({}) }); w.set([thing('gate', 0, 0.4, id), thing('bar', 60, 0, id)]); w.setQuality('high'); w.update(0, 0); for (let i = 0; i < 99 && w.work; i++) w.tick(0, 0);
+    const a = w.list[0], s = a.way[0], on = (x, z) => w.hit(x, x * 0.1 + 0.4, z); for (let x = -6; x <= 6; x += 0.2) for (const z of [-1.4, -0.7, 0, 0.7, 1.4]) assert.equal(on(x, z), null, `the road is free at ${x}, ${z}`); for (let x = 57; x < 63; x += 0.2) for (const z of [-1.2, 0, 1.2]) assert.equal(on(x, z), null);
+    // the leaf lies along one side of the road, as long as the road is wide; rails go off to where there is room
+    const side = [1, -1].filter((k) => on(s * 1.8, k * a.spot.w) === 'a gate'); assert.equal(side.length, 1); assert.equal(on(0, 1.9), 'a gate'); assert.equal(on(0, -1.9), 'a gate'); assert.equal(on(-s * 1.8, side[0] * a.spot.w), null); assert.deepEqual([...a.rails.map((r) => r[1])].sort(), [1, 2]); assert.equal(on(0, -5), 'a gate'); assert.equal(on(0, 5.2), null);
+    const P = w.mesh.geometry.attributes.position; for (let i = 0; i < P.count; i++) { const x = P.getX(i), z = P.getZ(i), y = P.getY(i) - x * 0.1; if (Math.abs(x) < 20 && Math.abs(z) < 1.5) assert.fail(`something on the road at ${x}, ${z}`); if (Math.abs(x) < 20) assert.ok(y > -0.45 && y < 1.5, `${y} m over the ground`); } assert.equal(w.on(0, 0), true, 'nothing grows in it'); w.dispose();
+  }
 });
