@@ -2,9 +2,9 @@
 // crowns one behind another for where the woods are thick, of spruce, pine and broadleaf. Pure, so the tests can look at
 // them. Red: how lit (a half: the leaves' own colour); alpha: tree or sky.
 export const CARD = {
-  PX: 128, COLS: 4, ROWS: 2,                 // the sheet: one card a cell, first row trees on their own, second row stands
+  PX: 256, COLS: 4, ROWS: 2,                 // the sheet: one card a cell, first row trees on their own, second row stands
   EDGE: 4,                                  // px of sky round a card, so its neighbours don't bleed in as it shrinks
-  HIGH: 1 - 3 / 128,                       // how far up a cell the drawn card reaches: within that sky
+  HIGH: 1 - 3 / 256,                       // how far up a cell the drawn card reaches: within that sky
   // cell of the sheet, half width (of the card's height) for each kind: [on its own, a stand]
   BARE: 2,                                 // so many cells on from a broadleaf stands the same one in winter, its leaves gone
   spruce: [[0, 0.24], [4, 0.52]], leafy: [[1, 0.46], [5, 0.62]], pine: [[2, 0.2], [6, 0.5]],
@@ -27,7 +27,7 @@ export const PAINT = {
   // a spruce: whorls of boughs that droop to their tips, the ones towards you lighter and lower on the card
   SPRUCE: { WHORLS: 15, BOUGHS: 9, DROOP: 0.3, NEAR: 0.17, THIN: 0.85 },
   PINE: { FOOT: 0.38, LIMBS: 15, STEM: 0.042 },   // where its crown begins (src/foliage.js PINE); its limbs carry flat clouds of needles, sky between them
-  LEAFY: { CLUMPS: 24, FOOT: 0.1 },
+  LEAFY: { CLUMPS: 30, FOOT: 0.1 },
   BARE: { FORK: 0.27, LIMBS: 7, DEEP: 5, STEM: 0.05, SPREAD: 0.5 },   // where its trunk forks, into how many, how often each forks again, its trunk's width (of its height)
 };
 // One cell, painted from the back to the front: each dab hides what is behind it. lit: how lit, -1 where there is sky.
@@ -50,10 +50,13 @@ function spruce(c, m, y0, H, half, seed) {
     const t = (i + 0.35) / W, y = y0 + H * t, R = half * ((1 - t) ** P.THIN * 0.97 + 0.02);
     for (let k = 0; k < P.BOUGHS; k++) {
       // from the ones behind the stem to the ones before it
-      const q = (k + 0.7 * rnd(i, k)) / P.BOUGHS, near = q * 2 - 1, side = (k + i) % 2 ? 1 : -1, across = side * Math.sqrt(Math.max(0, 1 - near * near)), long = R * (0.78 + 0.34 * rnd(i, k + 20)), n = 7;
+      const q = (k + 0.7 * rnd(i, k)) / P.BOUGHS, near = q * 2 - 1, side = (k + i) % 2 ? 1 : -1, across = side * Math.sqrt(Math.max(0, 1 - near * near)), long = R * (0.78 + 0.34 * rnd(i, k + 20)), n = 11;
       for (let s = 1; s <= n; s++) {
-        const f = s / n, x = m + across * long * f, dy = -long * (P.DROOP * f ** 1.4 + P.NEAR * (near + 1) * f), w = (R * 0.17 + 1) * (1.05 - 0.55 * f), l = 0.1 + 0.16 * t + (0.13 + 0.25 * f) * (0.62 + 0.38 * near) + 0.17 * (rnd(i * 9 + k, s) - 0.5);
-        c.dab(x, y + dy - w * 0.55, w, w * 0.62, -side * 0.35, l * 0.36); c.dab(x, y + dy, w * 1.05, w * 0.5, -side * 0.35, l);
+        const f = s / n, x = m + across * long * f, dy = -long * (P.DROOP * f ** 1.4 + P.NEAR * (near + 1) * f), w = (R * 0.1 + 0.9) * (1.05 - 0.45 * f), l = 0.1 + 0.16 * t + (0.13 + 0.25 * f) * (0.62 + 0.38 * near) + 0.17 * (rnd(i * 9 + k, s) - 0.5);
+        // (its shadow, the twigs that hang from it, and the bough's own back in the light)
+        c.dab(x, y + dy - w * 1.1, w * 1.3, w * 1.1, -side * 0.35, l * 0.34);
+        for (let q = 0; q < 3; q++) c.dab(x + (q - 1) * w * 0.8, y + dy - w * (0.5 + 0.7 * rnd(i * 31 + k * 7 + q, s + 40)), w * 0.4, w * 0.85, side * 0.25, l * (0.55 + 0.3 * rnd(i * 17 + k * 5 + q, s + 60)));
+        c.dab(x, y + dy, w * 1.05, w * 0.5, -side * 0.35, l);
       }
     }
   }
@@ -73,17 +76,17 @@ function pine(c, m, y0, H, half, seed) {
   for (let i = 0; i < limbs; i++) {
     const t = (i + 0.6 * rnd(i, 1)) / (limbs - 0.4), h = P.FOOT + (0.97 - P.FOOT) * t, wide = half * (0.42 + 0.58 * Math.sin(Math.PI * Math.min(1, 0.22 + t * 0.78))) * (0.7 + 0.42 * rnd(i, 2)), side = (i % 2 ? 1 : -1) * (t > 0.93 ? 0 : 1), y = y0 + H * h;
     const out = wide * 0.7 * side, r = Math.max(half * 0.17, wide * 0.31); for (let s = 1; s <= 5; s++) c.dab(m + out * s / 5, y - H * 0.03 * (1 - s / 5), half * 0.09, stem * 0.45, side * 0.15, 0.12);
-    clump(c, m + out, y, r, r * 0.46, 26, half * 0.06, 0.42 + 0.2 * t, seed * 50 + i); if (side) clump(c, m + out * 0.25, y + H * 0.012, r * 0.62, r * 0.36, 16, half * 0.07, 0.34 + 0.2 * t, seed * 70 + i);
+    clump(c, m + out, y, r, r * 0.46, 80, half * 0.034, 0.42 + 0.2 * t, seed * 50 + i); if (side) clump(c, m + out * 0.25, y + H * 0.012, r * 0.62, r * 0.36, 50, half * 0.038, 0.34 + 0.2 * t, seed * 70 + i);
   }
 }
 function leafy(c, m, y0, H, half, seed) {
   const P = PAINT.LEAFY, rnd = (a, b) => hash(seed * 131 + a, b), foot = y0 + H * P.FOOT, mid = foot + H * (1 - P.FOOT) * 0.5, tall = H * (1 - P.FOOT) * 0.5;
-  c.dab(m, y0 + H * 0.12, Math.max(1.5, half * 0.07), H * 0.14, 0, 0.12); c.dab(m, mid, half * 0.7, tall * 0.76, 0, 0.26);
+  c.dab(m, y0 + H * 0.12, Math.max(1.5, half * 0.07), H * 0.14, 0, 0.12); c.dab(m, mid, half * 0.7, tall * 0.76, 0, 0.12);
   for (let i = 0; i < P.CLUMPS; i++) {
     // round the crown first, then the ones that stand before it, from the bottom up
-    const ring = i < P.CLUMPS * 0.55, k = ring ? i / (P.CLUMPS * 0.55) : (i / P.CLUMPS - 0.55) / 0.45, a = ring ? k * Math.PI * 2 + 0.4 * rnd(i, 1) : 0, far = 0.7 + 0.1 * rnd(i, 2);
-    const u = ring ? Math.cos(a) * far : (rnd(i, 3) * 2 - 1) * 0.55, v = ring ? Math.sin(a) * far : k * 1.1 - 0.6, r = 0.25 + 0.09 * rnd(i, 4);
-    clump(c, m + u * half, mid + v * tall, half * r, tall * r * 0.95, 44, half * 0.058, 0.4 + 0.13 * v, seed * 50 + i);
+    const ring = i < P.CLUMPS * 0.55, k = ring ? i / (P.CLUMPS * 0.55) : (i / P.CLUMPS - 0.55) / 0.45, a = ring ? k * Math.PI * 2 + 0.4 * rnd(i, 1) : 0, far = 0.62 + 0.2 * rnd(i, 2);
+    const u = ring ? Math.cos(a) * far : (rnd(i, 3) * 2 - 1) * 0.55, v = ring ? Math.sin(a) * far : k * 1.1 - 0.6, r = 0.2 + 0.16 * rnd(i, 4);
+    clump(c, m + u * half, mid + v * tall, half * r, tall * r * 0.95, 170, half * 0.029, 0.4 + 0.13 * v, seed * 50 + i);
   }
 }
 // a broadleaf in winter: a trunk, limbs that fork again and again, and a haze of twigs with the sky in between

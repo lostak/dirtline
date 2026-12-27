@@ -10,7 +10,7 @@ import { buildGrid, buildAdaptive } from './grid.js';
 import { COVER_G } from './decode.js';
 import { FARF, spireBlocks } from './spires.js';
 import { coastal, SEA } from './heights.js';
-import { spireGeometry, placeSpires, spireMaterial, growCards } from './farforest.js';
+import { spireGeometry, placeSpires, spireMaterial, crownTint, growCards } from './farforest.js';
 import { earthOf } from './earths.js';
 import { SOIL_U, PATCH, soilSum, dirtTint, patchTint, redRock, redStone, easeSoil } from './soil.js';
 import { growClouds } from './clouds.js';
@@ -1347,7 +1347,7 @@ export class World {
           const t0 = performance.now(), ms = this.slice(SPIRE_MS); let s;
           while (!(s = job.next()).done) if (performance.now() - t0 > ms) { this.upload(() => UPLOAD.image(t.ring) + 2, some); return; }
           const g = spireGeometry(raw, null, o, null, s.value);
-          const m = new THREE.Mesh(g, this.spireMat ||= spireMaterial({ value: new Float32Array([this.q.spires.NEAR, this.q.spires.FADE]) }, CONIFER.desert));
+          const m = new THREE.Mesh(g, this.spireMat ||= spireMaterial({ value: new Float32Array([this.q.spires.NEAR, this.q.spires.FADE]) }, CONIFER.desert, crownTint(this.woods, this.kin)));
           m.position.set(...o); m.updateMatrix(); m.matrixAutoUpdate = false; m.name = 'spires'; m.renderOrder = DRAW.spires; m.userData.b = r;
           grp.add(m); if (this.focus) this.lodSpires(t, this.focus.x, this.focus.z);
         };

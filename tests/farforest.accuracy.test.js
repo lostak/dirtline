@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import * as THREE from '../vendor/three.module.min.js';
 import { findSpires, spireThick, spireBlocks, FARF } from '../src/spires.js';
 import { spireGeometry, spireHeight, cardOf, cardTexture, growCards, spireMaterial, LEAF } from '../src/farforest.js';
 import { CARD, PAINT, paintCards } from '../src/farpaint.js';
@@ -51,7 +52,7 @@ test('each tree stands on its spot: a card, a stand where the woods are thick, n
 });
 
 test('the painted trees: crowns with sky round them, pointed spruces, lighter towards the top, and nothing in the spare cells', () => {
-  const px = paintCards(), N = CARD.PX, WW = N * CARD.COLS; assert.equal(px.length, WW * N * CARD.ROWS * 4);
+  const px = paintCards(), N = CARD.PX, U = N / 128, WW = N * CARD.COLS; assert.equal(px.length, WW * N * CARD.ROWS * 4);
   const at = (cell, x, y) => { const k = ((Math.floor(cell / CARD.COLS) * N + y) * WW + (cell % CARD.COLS) * N + x) * 4; return [px[k] / 255, px[k + 3] / 255]; };
   const used = new Set([...CARD.spruce, ...CARD.leafy, ...CARD.pine].map((c) => c[0]));
   for (let cell = 0; cell < CARD.COLS * CARD.ROWS; cell++) {
@@ -62,7 +63,7 @@ test('the painted trees: crowns with sky round them, pointed spruces, lighter to
       const green = cell - CARD.BARE; let mine = 0, leaves = 0, all = 0, soft = 0; for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const a = at(cell, x, y)[1]; mine += a; leaves += at(green, x, y)[1]; if (a > 0) { all++; if (a < 1) soft++; } }
       assert.ok(mine < leaves * 0.7 && mine > leaves * 0.3, `cell ${cell}: ${(mine / leaves).toFixed(2)} of the leaves' cover`); assert.ok(soft > all * 0.3, 'twigs finer than a dot');
       const span = (c, y0, y1) => { let a = N, b = 0; for (let y = y0; y < y1; y++) for (let x = 0; x < N; x++) if (at(c, x, y)[1] > 0.3) { a = Math.min(a, x); b = Math.max(b, x); } return b - a; }, top = (c) => { for (let y = N - 1; y > 0; y--) for (let x = 0; x < N; x++) if (at(c, x, y)[1] > 0.3) return y; return 0; };
-      assert.ok(Math.abs(top(cell) - top(green)) < 8 && Math.abs(span(cell, N / 2, N) - span(green, N / 2, N)) < 16, 'the same crown'); if (cell < CARD.COLS) assert.ok(span(cell, 4, 24) < 12 && span(cell, 4, 24) > 3, 'one trunk'); continue;
+      assert.ok(Math.abs(top(cell) - top(green)) < 8 * U && Math.abs(span(cell, N / 2, N) - span(green, N / 2, N)) < 16 * U, 'the same crown'); if (cell < CARD.COLS) assert.ok(span(cell, 4 * U, 24 * U) < 12 * U && span(cell, 4 * U, 24 * U) > 3 * U, 'one trunk'); continue;
     }
     if (!used.has(cell)) { assert.equal(area, 0); continue; }
     assert.ok(area > N * N * 0.25 && area < N * N * 0.85, `cell ${cell} covers ${area / N / N}`); assert.ok(hi[0] / hi[1] > lo[0] / lo[1] * 1.1, 'lit from above');
@@ -162,4 +163,11 @@ test('the far trees wear the near ones\' greens: dark spruce, olive pine, lighte
   assert.ok(lum(LEAF.COLOR[0]) < 0.8 * lum(LEAF.COLOR[2]) && lum(LEAF.COLOR[2]) < 0.8 * lum(LEAF.COLOR[1]));
   // which green goes by the column of the card's cell
   for (const [k, name] of [[0, 'spruce'], [1, 'leafy'], [2, 'pine']]) for (const [cell] of CARD[name]) assert.equal(cell % CARD.COLS, k);
+});
+test('far eucalypts wear a gum\'s own green, other woods the photo\'s and a leaf\'s', async () => {
+  const { crownTint, GUM } = await import('../src/farforest.js'), { regionAt } = await import('../src/woods.js'), { kinAt } = await import('../src/kin.js'), L = THREE.ShaderLib.lambert;
+  const vs = (lat, lon) => { const own = crownTint(regionAt(lat, lon), kinAt(lat, lon)), m = spireMaterial({ value: new Float32Array([200, 90]) }, false, own), sh = { uniforms: {}, vertexShader: L.vertexShader, fragmentShader: L.fragmentShader }; m.onBeforeCompile(sh); return [own, sh.vertexShader, m.customProgramCacheKey()]; };
+  const [own, derby, key] = vs(-41.15, 147.8), [none, whistler, key2] = vs(50.1, -122.95); assert.equal(none, null); assert.notEqual(key, key2);
+  const got = /if \(kind > 0\.5 && kind < 1\.5\) leaf \*= vec3\(([\d.]+), ([\d.]+), ([\d.]+)\);/.exec(derby).slice(1).map(Number); got.forEach((v, i) => assert.ok(Math.abs(v - own[i]) < 1e-3)); assert.ok(!/leaf \*= vec3/.test(whistler));
+  assert.ok(own[2] / own[1] > 1.1 && own[1] < 1, `bluer and duller than a maple's: ${own.map((v) => v.toFixed(2))}`); assert.equal(GUM.length, 3);
 });
