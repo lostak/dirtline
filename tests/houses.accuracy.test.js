@@ -87,7 +87,7 @@ test('chimneys stand out of the ridge, balconies at each floor in front of the d
   for (let i = 1; i < 60; i++) {
     const b = box(i * 7919), W = mesh(); buildingMesh(b, 100, W, alps); const M = mesh(); dress(b, M, piece); let top = -Infinity, out = 0; const [A] = b.front, inside = (x, z) => x >= -0.01 && x <= 12.01 && z >= -0.01 && z <= 8.01;
     for (let k = 0; k < M.pos.length; k += 3) { top = Math.max(top, M.pos[k + 1]); if (M.pos[k + 1] < b.base + b.style.floor * 1.5 && M.pos[k + 1] > b.base + b.style.floor - 0.2 && !inside(M.pos[k], M.pos[k + 2])) out++; }
-    if (b.style.chimney) { chimneys++; assert.ok(top > b.roofY + 0.5 && top < b.roofY + 1.7, `${(top - b.roofY).toFixed(2)} m over the ridge`); } else assert.ok(top <= b.roofY + 1e-6);
+    if (b.style.chimney) { chimneys++; assert.ok(top > b.roofY + 0.5 && top < b.roofY + 1.7, `${(top - b.roofY).toFixed(2)} m over the ridge`); } else assert.ok(top <= b.roofY + (b.style.roof === COAT.TILES ? DRESS.CAP.UP : 0) + 1e-6);
     if (b.style.balcony) { balconies++; assert.ok(out > 20); } assert.ok(A);
   }
   assert.ok(chimneys > 40 && balconies > 40, `${chimneys} chimneys, ${balconies} balconies`);

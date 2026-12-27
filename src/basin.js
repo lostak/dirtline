@@ -132,7 +132,9 @@ export function shoreCells(lakes, terrain, x, z, lift, R = SHORE.R) {
   const B = [Math.floor(px) - n, Math.floor(py) - n, Math.ceil(px) + n, Math.ceil(py) + n], box = [xs(B[0]), xs(B[2]), Math.min(zs(B[1]), zs(B[3])), Math.max(zs(B[1]), zs(B[3]))];
   const flat = (P, y) => { let A = 0; for (let k = 2; k < P.length; k++) A += (P[k - 1][0] - P[0][0]) * (P[k][1] - P[0][1]) - (P[k][0] - P[0][0]) * (P[k - 1][1] - P[0][1]); if (A > 0) P.reverse();   // (face up)
     for (let k = 2; k < P.length; k++) for (const p of [P[0], P[k - 1], P[k]]) { pos.push(p[0], y, p[1]); deep.push(S.OPEN, 0.02); } };
+  const each = [];   // how many corners each lake has
   for (const l of lakes) {
+    const from0 = pos.length; each.push([l, 0]);
     const pad = Math.ceil(SHORE.OUT), C = coverOfLake(l, f, Zm, B, pad); if (!C) continue;
     const near = reachOf(C.cover, C.w, C.h), W = C.w + 1, D = new Float32Array(W * (C.h + 1)).fill(NaN), y = l.level + lift;
     const at = (i, j) => { const k = j * W + i; if (D[k] !== D[k]) { const h = terrain.atPx(C.x0 + i, C.y0 + j); D[k] = h == null ? 99 : y - h; } return D[k]; };
@@ -155,8 +157,9 @@ export function shoreCells(lakes, terrain, x, z, lift, R = SHORE.R) {
         const Q = over(over(T, -SHORE.DAMP).map((p) => [p[0], p[1], -p[2], p[3]]), 0); for (let k = 2; k < Q.length; k++) for (const p of [Q[0], Q[k - 1], Q[k]]) damp.push(p[0], y + p[2], p[1], 1 - p[2] / SHORE.DAMP);
       }
     }
+    each[each.length - 1][1] = (pos.length - from0) / 3;
   }
-  return { pos, deep, damp, box };
+  return { pos, deep, damp, box, each };
 }
 // the part of triangle t of T (x, z, x, z ...) inside the box from (x0, z0) to (x1, z1), as [x, z] corners
 function within(T, t, x0, x1, z0, z1) {

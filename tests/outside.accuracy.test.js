@@ -71,7 +71,7 @@ test('at the door: benches and bins stand on the ground by the wall, clear of th
 });
 
 test('gutters: along the eaves just under the roof edge, a pipe against the wall down from each', async () => {
-  const { dress, DRESS } = await import('../src/house-dress.js'), W = { c: [0, 0], u: [1, 0], v: [0, 1], hl: 6, hw: 4, ridge: 8.6 }, b = { id: 12, base: 0, top: 5.6, roof: 'gable', wings: [W], outer: [[-6, -4], [6, -4], [6, 4], [-6, 4]], style: { eave: 0.5, pitch: 0.6, frame: 1, coat: 0, colour: '#ccc', roof: 7, roofColour: '#a53', storeys: 2, floor: 2.8 } };
+  const { dress, DRESS } = await import('../src/house-dress.js'), W = { c: [0, 0], u: [1, 0], v: [0, 1], hl: 6, hw: 4, ridge: 8.6 }, b = { id: 12, base: 0, top: 5.6, roof: 'gable', wings: [W], outer: [[-6, -4], [6, -4], [6, 4], [-6, 4]], style: { eave: 0.5, pitch: 0.6, frame: 1, coat: 0, colour: '#ccc', roof: 6, roofColour: '#a53', storeys: 2, floor: 2.8 } };
   const P = []; dress(b, {}, (M, st, T, F, o) => { if (o.colour === '#c9c7bf') P.push(...T); }); const eave = 5.6 - 0.5 * 0.6, G = P.filter((p) => p[1] > eave - 0.2), pipe = P.filter((p) => p[1] <= eave - 0.4);
   assert.ok(G.every((p) => p[1] <= eave)); assert.ok(Math.max(...G.map((p) => Math.abs(p[2]))) <= 4.5 + DRESS.GUTTER[0] + 1e-9); assert.ok(pipe.length >= 48); for (const sd of [1, -1]) { const q = pipe.filter((p) => p[2] * sd > 0); assert.ok(q.length && q.every((p) => Math.abs(p[2]) > 4 && Math.abs(p[2]) < 4.15 && Math.abs(p[0]) < 6), 'on the wall'); assert.ok(Math.min(...q.map((p) => p[1])) < 0); }
 });
