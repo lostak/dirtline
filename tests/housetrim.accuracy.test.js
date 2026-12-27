@@ -128,7 +128,7 @@ test('what carries a wide roof stays under it and out of the house, and reaches 
 });
 
 test('a house whose outline is no box gets the same as the others: a roof as thick, boards, a gutter all round, a pipe, a chimney that starts under its tiles', async () => {
-  const { coneOf } = await import('../src/outline.js'), { DRESS, chimneyAt } = await import('../src/house-dress.js'), { PLACES } = await import('../src/house-style.js'), { offsetRing } = await import('../src/outline.js');
+  const { coneOf } = await import('../src/outline.js'), { DRESS, chimneyAt, gutterless } = await import('../src/house-dress.js'), { PLACES } = await import('../src/house-style.js'), { offsetRing } = await import('../src/outline.js');
   const shapes = [[[0, 0], [11, 1.5], [9, 10], [1, 8]], Array.from({ length: 6 }, (_, k) => [6 * Math.cos(k * Math.PI / 3), 6 * Math.sin(k * Math.PI / 3)]), [[0, 0], [9, 0], [12, 5], [7, 10], [0, 9]]]; let n = 0, stacks = 0;
   for (const place of PLACES) for (let i = 1; i < 14; i++) for (const s of shapes) for (const outer of [s, [...s].reverse()]) {
     const b = { id: i * 131, outer, holes: [], known: true, colour: null, h: 6 }, W = mesh(); buildingMesh(b, 100, W, place); if (b.roof !== 'pyramid') continue; n++; const k = coneOf(b), O = b.style.eave;
@@ -139,10 +139,10 @@ test('a house whose outline is no box gets the same as the others: a roof as thi
       for (const p of P) { const at = k.ring.findIndex((q) => Math.hypot(q[0] - p[0], q[1] - p[2]) < 1e-6); if (at < 0) continue; if (Math.abs(p[1] - k.eave) < 1e-6) edge |= 1 << at; if (Math.abs(p[1] - k.eave + DRESS.THICK) < 1e-6) low = Math.min(low, p[1]); }
       const G = offsetRing(k.ring, DRESS.GUTTER[0]); for (const p of P) { const at = G.findIndex((q) => Math.hypot(q[0] - p[0], q[1] - p[2]) < 1e-6); if (at >= 0) gutter |= 1 << at; } void up;
     });
-    const all = (1 << outer.length) - 1; assert.equal(edge, all, 'an edge at every eave'); assert.ok(low < k.eave); assert.equal(gutter, b.style.hut || b.church ? 0 : all);
+    const all = (1 << outer.length) - 1; assert.equal(edge, all, 'an edge at every eave'); assert.ok(low < k.eave); assert.equal(gutter, b.style.hut || b.church || gutterless(b) ? 0 : all);
     // nothing but the chimney comes through the slopes
     const c = chimneyAt(b); assert.equal(!!c, !!b.style.chimney); if (c) { stacks++; assert.ok(c.top[1] > b.roofY); let foot = Infinity; for (let q = 0; q < M.pos.length; q += 3) if (Math.hypot(M.pos[q] - c.c[0], M.pos[q + 2] - c.c[1]) < 0.7) foot = Math.min(foot, M.pos[q + 1] - k.at(M.pos[q], M.pos[q + 2])); assert.ok(foot < 0, `its foot ${foot}`); }
-    if (!b.church && !b.style.wood) for (let q = 0; q < M.pos.length; q += 3) { const [x, y, z] = [M.pos[q], M.pos[q + 1], M.pos[q + 2]]; if (c && Math.hypot(x - c.c[0], z - c.c[1]) < 0.9 || O <= 0) continue; if (y > b.top - 0.1) assert.ok(y <= k.at(x, z) + 0.02, `${x},${y},${z} is over the roof at ${k.at(x, z)}`); }
+    if (!b.church && !b.style.wood) for (let q = 0; q < M.pos.length; q += 3) { const [x, y, z] = [M.pos[q], M.pos[q + 1], M.pos[q + 2]]; if (c && Math.hypot(x - c.c[0], z - c.c[1]) < 0.9 || O <= 0) continue; if (y > b.top - 0.1) assert.ok(y <= k.at(x, z) + (b.style.roof === COAT.TILES ? 0.1 : 0.02), `${x},${y},${z} is over the roof at ${k.at(x, z)}`); }
   }
   assert.ok(n > 60 && stacks > 10, `${n} ${stacks}`);
 });

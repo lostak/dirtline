@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
 import { seaAt0, coastal, loadHeights, SEA, HOLE } from '../src/heights.js';
-import { farSea, SEA_LOOK, SEA_GLSL, Water, waterMaterial } from '../src/water.js';
+import { farSea, SEA_LOOK, SEA_GLSL, Water, waterMaterial, calmOf } from '../src/water.js';
 import { groundMaterial } from '../src/world.js';
 import { lonToPx, latToPx } from '../src/geo.js';
 
@@ -55,7 +55,7 @@ test('the sea near you is marked for the same look, a lake is not', () => {
   const sq = (x) => [[x, 0], [x + 50, 0], [x + 50, 50], [x, 50]], w = new Water(new THREE.Group());
   w.set({ polys: [{ cls: 'ocean', flat: true, outer: sq(0), holes: [] }, { cls: 'lake', flat: true, outer: sq(100), holes: [] }], lines: [] }); w.build(() => 0);
   const P = w.mesh.geometry.attributes.position, F = w.mesh.geometry.attributes.sea; let sea = 0, lake = 0;
-  for (let i = 0; i < P.count; i++) { if (P.getX(i) <= 50) { assert.equal(F.getX(i), 1); sea++; } else { assert.equal(F.getX(i), 0); lake++; } }
+  for (let i = 0; i < P.count; i++) { if (P.getX(i) <= 50) { assert.equal(F.getX(i), 1); sea++; } else { assert.ok(F.getX(i) <= 0 && Math.abs(F.getX(i) + calmOf({ outer: sq(100), holes: [] })) < 1e-6, 'as calm as a pond its size'); lake++; } }
   assert.ok(sea >= 6 && lake >= 6); const sh = patched(waterMaterial({ value: 0 })); assert.ok(sh.fragmentShader.includes('vSea > 0.5 ? 1.0'));
 });
 

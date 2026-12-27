@@ -1978,7 +1978,7 @@ function frameBody(now, ms, dt) {
   // branches between the camera and who it follows dissolve (src/foliage.js)
   { const w = replay ? null : together.watchTarget(), p = w ? w.p : replay ? replay.on.f : bike.p; seeAt.set(p.x, p.y + 0.9, p.z); setSee(S.camera.position, seeAt); }
   { const y = replay ? replay.on.f.yaw : bike.yaw; S.setEye(eye.update(dt, eyeAt, at.x, at.z, -Math.sin(y), -Math.cos(y), Math.max(0, 1 - S.lamp))); S.setLand(meter.update(dt, landAt, at.x, at.z)); }
-  S.follow(at);
+  S.follow(at); S.camera.updateMatrixWorld(); world.water.reflect(world, S.camera);
   // after dark: the helmet lamp lights the trail ahead; every rider's lamp and rear light glow
   headlamp.update(rider.position, rider.rotation.y, (x, z) => world.height(x, z), S.lamp, dt);
   setRiderLights(S.lamp); dust.setLevel(S.level); air.setLevel(S.level);

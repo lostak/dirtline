@@ -6,11 +6,12 @@
 // The geometry helpers are pure (tested); Water wires them to the world and three.js.
 import * as THREE from '../vendor/three.module.min.js';
 import { Creeks } from './creek.js';
-import { WET_U, WET_PARS } from './rain.js';
+import { WET, WET_U, WET_PARS } from './rain.js';
 import { ICE, ICE_PARS, SNOW_WHITE, v3 } from './winter.js';
 import { pxToLat, pxToLon, lonToPx, latToPx, segD2 } from './geo.js';
 import { Skyline, SKYLINE_GLSL, AFTER_PARS, SKY_THERE_GLSL, skyLevel } from './skyline.js';
 import { POOL, isPool, onRim, poolMaterial, poolMesh } from './pools.js';
+import { TreeMirror, MIRROR_GLSL, noMirror } from './mirror.js';
 import { joinParts, shoreCells, SHORE } from './basin.js';
 
 export const WATER = {
@@ -207,6 +208,12 @@ export function hillMirror(t, lit, horizon, edge = 14000) {
   return [0, 1, 2].map((c) => { const h = horizon[c] * (WATER.HILL_SHADE[c] + (WATER.HILL_LIT[c] - WATER.HILL_SHADE[c]) * lit); return h + (horizon[c] - h) * k; });
 }
 
+// Waves need room for the wind to raise them: a pond lies nearly still. 1: a pond, 0: a lake wide enough for all there are (m across)
+export const CALM = { POND: 25, LAKE: 420, RIPPLE: 0.62 };       // RIPPLE: how much less of the small ones a pond has; the long ones it hasn't at all
+export function calmOf(p) {
+  if (p.calm != null) return p.calm; let A = 0; for (const q of p.parts || [p]) { A += Math.abs(ringArea(q.outer)); for (const h of q.holes) A -= Math.abs(ringArea(h)); }
+  const t = Math.min(1, Math.max(0, (Math.sqrt(Math.max(0, A)) - CALM.POND) / (CALM.LAKE - CALM.POND))); return (p.calm = 1 - Math.sqrt(t));
+}
 // ---------- three.js ----------
 // The open sea from afar. Its waves are finer than a pixel there, but it is no mirror: what you see are the faces of waves
 // tipped towards you, so it shows sky from higher up (LIFT, the ray's height) and less of it (TIP, added to how steeply you
@@ -233,7 +240,7 @@ const PEBBLES = (at) => `float peb = smoothstep(0.3, 0.72, iceN(${at} * 3.1)) * 
 const SILTY = (at) => `vec3(${WATER.SILT.join(', ')}) * (0.4 + 0.65 * peb + 0.6 * iceN(${at} * 27.0))`;
 // Water: dark, clear-ish body colour; the sky reflected at grazing angles (Schlick fresnel); the sun's glint on
 // small moving ripples (two scrolling wave sets in the normal). Fog/haze and the post pass apply as usual.
-export function waterMaterial(time, horizon = { value: new THREE.Color(0.66, 0.74, 0.82) }, zenith = { value: new THREE.Color(0.25, 0.45, 0.75) }, skyline = { ringT: { value: null }, ringC: { value: new THREE.Vector4() }, byYou: { value: new THREE.Vector4() } }) {
+export function waterMaterial(time, horizon = { value: new THREE.Color(0.66, 0.74, 0.82) }, zenith = { value: new THREE.Color(0.25, 0.45, 0.75) }, skyline = { ringT: { value: null }, ringC: { value: new THREE.Vector4() }, byYou: { value: new THREE.Vector4() }, ...noMirror() }) {
   const m = new THREE.MeshPhongMaterial({ color: 0x1d3a40, specular: 0xffffff, shininess: 180, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.time = time; sh.uniforms.uHorizon = horizon; sh.uniforms.uZenith = zenith; sh.uniforms.wetP = WET_U; Object.assign(sh.uniforms, skyline);
@@ -242,7 +249,7 @@ export function waterMaterial(time, horizon = { value: new THREE.Color(0.66, 0.7
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
 varying vec3 vWP;
 varying vec2 vDeep;   // near a lake's shore: m to the bottom, and how fast it falls away
-varying float vSea;   // 1 on the sea, a quarter on a river, 0 on a lake
+varying float vSea;   // 1 on the sea, a quarter on a river, 0 on a lake, down to -1 on a pond (calmOf)
 uniform float time; uniform vec4 byYou;
 ${WET_PARS}
 ${SEA_GLSL}${SKYLINE_GLSL}${ICE_PARS}
@@ -266,7 +273,7 @@ vec2 wave(vec2 p, vec2 d, float f, float s, vec4 px) {
       vec2 bent = wp + 0.4 * sin(wp.yx * vec2(0.83, 1.07) + vec2(0.0, 1.7));
       float gust = 0.95 + 0.55 * sin(dot(wp, vec2(0.031, 0.017)) + 2.0 * sin(dot(wp, vec2(-0.012, 0.023)) + time * 0.05));
       wg = (wave(bent, vec2(0.8, 0.6), 1.7, 1.3, px) * 0.017 + wave(bent, vec2(-0.5, 0.86), 3.1, 2.1, px) * 0.012 + wave(bent, vec2(0.95, -0.3), 5.3, 2.9, px) * 0.008
-        + wave(bent, vec2(-0.28, -0.96), 8.9, 3.8, px) * 0.005 + wave(bent, vec2(0.62, -0.78), 14.3, 4.9, px) * 0.0032) * gust + wave(wp, vec2(0.2, -0.98), 0.45, 0.6, px) * 0.03 * (1.0 - blur) * (1.0 - blur);
+        + wave(bent, vec2(-0.28, -0.96), 8.9, 3.8, px) * 0.005 + wave(bent, vec2(0.62, -0.78), 14.3, 4.9, px) * 0.0032) * gust * (1.0 - ${CALM.RIPPLE.toFixed(2)} * max(0.0, -vSea)) + wave(wp, vec2(0.2, -0.98), 0.45, 0.6, px) * 0.03 * (1.0 - blur) * (1.0 - blur) * min(1.0, 1.0 + vSea);
       wg += wetRings(wp) * 0.45;   // rain: rings where the drops land
       }
       // the shallows: stones and silt show through, wavering, and the edge laps up and down
@@ -324,12 +331,14 @@ vec2 wave(vec2 p, vec2 d, float f, float s, vec4 px) {
             sky = mix(mix(vec3(0.035, 0.06, 0.04), uHorizon, 0.35), sky, smoothstep(0.03, 0.2, Rf.y));
           }
           if (hit.x <= 0.0) sky = mix(sky, mount, behind);
+          // the trees and houses round it (src/mirror.js)
+          if (blur < 1.0 && vSea < 0.1 && fr > 0.04) { vec4 by = standing(vWP, Rf, uHorizon, low); sky = mix(sky, by.rgb, by.a * (1.0 - blur) * min(1.0, (fr - 0.04) * 40.0)); }
           outgoingLight = mix(outgoingLight, sky, clamp(fr * 1.15, 0.0, 0.9) * (1.0 - 0.85 * land) * mix(1.0, ${ICE.SHEEN.toFixed(2)} * (1.0 - drift.x), ice));
         }
         if (asSea > 0.0) outgoingLight = mix(outgoingLight, farSea(V.y, low, ${skyLevel('away', SEA_LOOK.UPPER)}, mount, behind), asSea);
       }
       #include <opaque_fragment>`)
-      .replace(AFTER_PARS, AFTER_PARS + SKY_THERE_GLSL);
+      .replace(AFTER_PARS, AFTER_PARS + SKY_THERE_GLSL + MIRROR_GLSL);
   };
   return m;
 }
@@ -354,8 +363,8 @@ function dampMaterial() {
 export class Water {
   constructor(root, creekMat = null) {
     this.root = root; this.time = { value: 0 }; this.horizon = { value: new THREE.Color(0.66, 0.74, 0.82) }; this.zenith = { value: new THREE.Color(0.25, 0.45, 0.75) };
-    this.skyline = new Skyline(); this.byYou = { value: new THREE.Vector4() };   // (the box laid by shallows(): x0, x1, z0, z1)
-    this.mat = waterMaterial(this.time, this.horizon, this.zenith, { ...this.skyline.uniforms, byYou: this.byYou });
+    this.skyline = new Skyline(); this.byYou = { value: new THREE.Vector4() }; this.mirror = new TreeMirror();   // (the box laid by shallows(): x0, x1, z0, z1)
+    this.mat = waterMaterial(this.time, this.horizon, this.zenith, { ...this.skyline.uniforms, byYou: this.byYou, ...this.mirror.uniforms });
     this.creeks = new Creeks(root, creekMat ? creekMat({ time: this.time, horizon: this.horizon, zenith: this.zenith }) : new THREE.MeshLambertMaterial());
     this.polys = []; this.lines = []; this.mesh = null; this.pending = 0; this.bodies = 0; this.cells = []; this.index = null;
   }
@@ -386,7 +395,7 @@ export class Water {
       if (p.level == null) { pending++; continue; }
       bodies++; if (isPool(p)) { pools.push(p); continue; }
       p.tris = p.tris || triangulate(p);
-      for (let k = 0; k < p.tris.length; k += 2) { pos.push(p.tris[k], p.level + WATER.LIFT, p.tris[k + 1]); sea.push(p.cls === 'ocean' ? 1 : 0); }
+      for (let k = 0; k < p.tris.length; k += 2) { pos.push(p.tris[k], p.level + WATER.LIFT, p.tris[k + 1]); sea.push(p.cls === 'ocean' ? 1 : -calmOf(p)); }
     }
     if (this.mesh) { this.root.remove(this.mesh); this.mesh.geometry.dispose(); this.mesh = null; }
     if (pos.length) this.mesh = this.lay(faceUp(pos), sea);
@@ -400,7 +409,7 @@ export class Water {
     if (Math.hypot(x - s.x, z - s.z) < SHORE.STEP && key === s.key) return false;
     s.x = x; s.z = z; s.key = key; this.empty(s); this.byYou.value.set(0, 0, 0, 0); this.empty(this.damp ||= { mesh: null });
     const R = SHORE.R, by = this.polys.filter((p) => p.flat && p.cls !== 'ocean' && !isPool(p) && p.level != null && p.box[0] < x + R && p.box[1] > x - R && p.box[2] < z + R && p.box[3] > z - R); if (!by.length) return true;
-    const { pos, deep, damp, box } = shoreCells(by, terrain, x, z, WATER.LIFT + WATER.OVER), e = 0.15; this.byYou.value.set(box[0] + e, box[1] - e, box[2] + e, box[3] - e); if (pos.length) s.mesh = this.lay(pos, null, deep);
+    const { pos, deep, damp, box, each } = shoreCells(by, terrain, x, z, WATER.LIFT + WATER.OVER), e = 0.15; this.byYou.value.set(box[0] + e, box[1] - e, box[2] + e, box[3] - e); if (pos.length) s.mesh = this.lay(pos, each.flatMap(([l, n]) => new Array(n).fill(-calmOf(l))), deep);
     if (damp.length) this.damp.mesh = this.wetLand(damp);
     return true;
   }
@@ -462,12 +471,14 @@ export class Water {
     c.mesh = this.lay(pos, new Float32Array(pos.length / 3).fill(0.25), deep); c.k = c.want; return true;
   }
   look(x, z, ground, epoch) { const now = performance.now(); this.skyline.update(Math.min(0.1, (now - (this.looked ?? now)) / 1000), x, z, this.polys, ground, epoch, isPool, now); this.looked = now; }
+  // the trees and houses by the water, mirrored in it, for this camera (once a frame, just before it is drawn)
+  reflect(world, camera) { const e = camera.matrixWorld.elements; return this.mirror.update(world, this.polys, camera.position, Math.atan2(e[8], e[10]), 1 - WET[3], isPool); }
   // sky: the scene's haze colour at the horizon (follows the light presets), deepening to blue overhead
   update(fog) {
     this.time.value = performance.now() / 1000;
     if (fog) { this.horizon.value.copy(fog); this.zenith.value.setRGB(fog.r * 0.42, fog.g * 0.6, fog.b * 0.95); }
   }
-  dispose() { for (const m of [this.mesh, this.pools]) if (m) { this.root.remove(m); m.geometry.dispose(); } this.pools = null; if (this.poolMat) this.poolMat.dispose(); this.cells.forEach((c) => { this.empty(c); if (c.land) this.empty(c.land); }); this.cells = []; if (this.shore) { this.empty(this.shore); this.empty(this.damp); } if (this.dampMat) this.dampMat.dispose(); this.creeks.dispose(); this.mat.dispose(); this.mesh = null; }
+  dispose() { this.mirror.dispose(); for (const m of [this.mesh, this.pools]) if (m) { this.root.remove(m); m.geometry.dispose(); } this.pools = null; if (this.poolMat) this.poolMat.dispose(); this.cells.forEach((c) => { this.empty(c); if (c.land) this.empty(c.land); }); this.cells = []; if (this.shore) { this.empty(this.shore); this.empty(this.damp); } if (this.dampMat) this.dampMat.dispose(); this.creeks.dispose(); this.mat.dispose(); this.mesh = null; }
 }
 // how fine a river cell d m away wants to be (an index into WATER.EDGE); one that is k already stays so for SLACK m more
 export function riverLevel(d, k = -1) { const at = WATER.EDGE.findIndex(([m]) => d <= m); return k >= 0 && at > k && d <= WATER.EDGE[k][0] + WATER.SLACK ? k : at; }

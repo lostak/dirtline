@@ -4,7 +4,7 @@
 // dress(b, M) is pure (tested): it adds one built house's things to M, the smallest to N, which is drawn from NEAR m only, and its
 // balconies' railings to rails (src/railing.js).
 import * as THREE from '../vendor/three.module.min.js';
-import { COAT, BAY } from './facade-paint.js';
+import { COAT, BAY, ENDS } from './facade-paint.js';
 import { lot } from './house-style.js';
 import { offsetRing, coneOf } from './outline.js';
 import { ringArea } from './water.js';
@@ -17,12 +17,14 @@ import { roofsOf, shelvesOf } from './eaveshade.js';
 export const DRESS = {
   CELL: 80, R: { low: 170, medium: 260, high: 360 }, KEEP: 1.35,   // m: how near; let go this many times as far off
   THICK: 0.24,                                   // m: a roof's edge
+  CAP: { HALF: 0.13, UP: 0.075, LIFT: 0.03 },     // m: the row of round tiles along a clay roof's ridge: half as wide, how high its middle and its edges stand over the roof
+  GENOISE: 0.45,                                 // the share of clay roofs in the south without a gutter: two rows of tile ends to be seen under the edge
   CHIMNEY: [0.62, 0.95], OVER: 0.9,              // m: its sides, and how far it stands above the ridge
   DEEP: 1.25, RAIL: 1.0, SLAB: 0.16,             // a balcony, m
   NEAR: { low: 70, medium: 95, high: 120 },      // m: from its square's middle, the smallest things show
   CLOSE: 130,                                   // m: a square this near gets twice the time
   GUTTER: [0.11, 0.1, 0.045],                    // m: how far it stands out, how deep, half a downpipe
-  CORNICE: [[0.34, 0.16], [0.2, 0.2], [0.07, 0.28]], COPING: [[0.07, 0.14]],   // m: a flat roof's edge, from the top down: how far out, how high
+  CORNICE: [[0.34, 0.16], [0.2, 0.2], [0.07, 0.28]], ROWS: [[0.33, 0.125], [0.22, 0.125], [0.11, 0.125]], COPING: [[0.07, 0.14]],   // m: a flat roof's edge, from the top down: how far out, how high
   DORMER: { W: 1.9, H: 1.55, ROOF: 0.62, EVERY: 5.2 },
 };
 
@@ -46,6 +48,8 @@ export function porchOf(b, { free, ground }) {
   let deep = PORCH.DEEP, foot = yd - 0.6; for (const a of [-PORCH.HALF, 0, PORCH.HALF]) { if (!free(...at(a, PORCH.DEEP + 0.15)) || !free(...at(a, PORCH.DEEP * 0.6))) deep = PORCH.TIGHT; }
   for (const a of [-PORCH.HALF, 0, PORCH.HALF]) { const y = ground(...at(a, deep === PORCH.DEEP ? deep : PORCH.STEP)); if (y != null) foot = Math.min(foot, y); } return { deep, foot };
 }
+// a clay roof with rows of tile ends under its edge, and no gutter
+export const gutterless = (b) => b.style.roof === COAT.TILES && b.style.eave <= 0.9 && !b.style.hall && lot(b.id, 151) < DRESS.GENOISE;
 export function dress(b, M, piece, N = M, rails = fences()) {
   const S = b.style; if (!S) return M; M.roofs = N.roofs = roofsOf(b, firstDeck(b)); const name = S.eave > 0.9 ? 'chalet' : 'house', dark = S.frame < 0.5, WOOD = name === 'chalet' ? '#6b4d33' : dark ? '#4a3a2c' : '#d8d4c8';
   const tools = (M) => { const flat = (P, F, o) => piece(M, S, P, F, o), quad = (A, B, C, D, o, w = 1, h = 1, x = 0) => flat([A, B, C, A, C, D], [[x, 0], [x + w, 0], [x + w, h], [x, 0], [x + w, h], [x, h]], o);
@@ -65,22 +69,27 @@ export function dress(b, M, piece, N = M, rails = fences()) {
     const { c, y: y1 } = chimneyAt(b), [x, z] = DRESS.CHIMNEY.map((q) => q / 2), coat = S.coat === COAT.PLASTER || S.base && S.base[0] === COAT.PLASTER ? { colour: '#d8d0c0', coat: COAT.PLASTER } : S.base && S.base[0] === COAT.STONE || S.coat === COAT.STONE ? { colour: '#857d70', coat: COAT.STONE } : { colour: '#7d4a3a', coat: COAT.BRICK };
     box(plan(c, u, v, z, x), y0, y1, coat, false); box(plan(c, u, v, z + 0.08, x + 0.08), y1, y1 + 0.12, { colour: '#5a5752', coat: COAT.PLASTER }, true, true); box(plan(c, u, v, z * 0.55, x * 0.5), y1 + 0.12, y1 + 0.34, { colour: '#6a3f30', coat: COAT.PLASTER });
   };
-  const metal = { colour: S.hall ? '#6f7476' : name === 'chalet' ? '#7a5138' : dark ? '#4c4a47' : '#c9c7bf', coat: COAT.PLASTER };
+  const metal = { colour: S.hall ? '#6f7476' : S.roof === COAT.TILES && name === 'house' ? lot(b.id, 152) < 0.5 ? '#7d5a45' : '#8f8d88' : name === 'chalet' ? '#7a5138' : dark ? '#4c4a47' : '#c9c7bf', coat: COAT.PLASTER };
+  // a clay roof in the south has no boards round it: rows of tile ends along the eaves (COAT.ENDS), a round tile over the gable's edge
+  const clay = S.roof === COAT.TILES, tiled = clay && name === 'house', tile = { colour: S.roofColour, coat: COAT.TILES }, ends = tiled ? { colour: S.roofColour, coat: COAT.ENDS, accent: '#cfc2a8' } : wood, bare = gutterless(b), ONE = COAT.M / ENDS.ACROSS, ROW = COAT.M / ENDS.ROWS, spout = tiled ? ROW : 0.03;
+  // the round tiles along a ridge from A up to B: side, the way level across it; p: how steeply the roof falls away on both sides
+  const cap = (A, B, side, p) => { const { HALF: h, UP, LIFT } = DRESS.CAP, L = Math.hypot(B[0] - A[0], B[1] - A[1], B[2] - A[2]), at = (P, w) => [P[0] + side[0] * w, P[1] + (w ? LIFT - h * p : UP), P[2] + side[1] * w]; if (L > 0.3) for (const s of [1, -1]) { const P = [at(A, 0), at(A, s * h), at(B, s * h), at(B, 0)]; facing([0, 1, 0], ...P, tile, ONE / 2, L, 0); } };
   if (b.wings) {
     const p = S.pitch, O = S.eave, gable = b.roof === 'gable', T = DRESS.THICK;
     b.wings.forEach((g, k) => {
       const { c: [cx, cz], u, v, hl, hw } = g, HL = hl + (gable ? O * 0.8 : O), HW = hw + O, eave = b.top - O * p, at = (a, w, y) => [cx + u[0] * a + v[0] * w, y, cz + u[1] * a + v[1] * w];
       for (const sd of [1, -1]) {
-        quad(at(-HL * sd, sd * HW, eave - T), at(HL * sd, sd * HW, eave - T), at(HL * sd, sd * HW, eave), at(-HL * sd, sd * HW, eave), wood, 2 * HL, T);   // the edge along the eaves
+        quad(at(-HL * sd, sd * HW, eave - T), at(HL * sd, sd * HW, eave - T), at(HL * sd, sd * HW, eave), at(-HL * sd, sd * HW, eave), ends, 2 * HL, tiled ? 2 * ROW : T);   // the edge along the eaves
         const inner = Math.max(0, hw - 0.1), y = eave - T + (HW - inner) * p, end = gable ? HL : HL - (HW - inner); facing(DOWN, at(-HL * sd, sd * HW, eave - T), at(-end * sd, sd * inner, y), at(end * sd, sd * inner, y), at(HL * sd, sd * HW, eave - T), boards, 1.6, 2 * HL);   // the boards under them
       }
       for (const e of [1, -1]) {
-        if (gable) for (const sd of [1, -1]) { const A = at(e * HL, sd * HW, eave), R = at(e * HL, 0, g.ridge), i = e * (hl - 0.05); facing([u[0] * e, 0, u[1] * e], [A[0], A[1] - T, A[2]], [R[0], R[1] - T, R[2]], R, A, wood, HW, T); facing(DOWN, at(e * HL, sd * HW, eave - T), at(i, sd * HW, eave - T), at(i, 0, g.ridge - T), at(e * HL, 0, g.ridge - T), boards, 1.6, HW); }
-        else { facing([u[0] * e, 0, u[1] * e], at(e * HL, e * HW, eave - T), at(e * HL, -e * HW, eave - T), at(e * HL, -e * HW, eave), at(e * HL, e * HW, eave), wood, 2 * HW, T); const w = hw - 0.1, l = HL - (HW - w), y = eave - T + (HW - w) * p; facing(DOWN, at(e * HL, e * HW, eave - T), at(e * l, e * w, y), at(e * l, -e * w, y), at(e * HL, -e * HW, eave - T), boards, 1.6, 2 * HW); }
+        if (gable) for (const sd of [1, -1]) { const A = at(e * HL, sd * HW, eave), R = at(e * HL, 0, g.ridge), i = e * (hl - 0.05); const way = [u[0] * e, 0, u[1] * e], A0 = [A[0], A[1] - T, A[2]], R0 = [R[0], R[1] - T, R[2]]; if (tiled) facing(way, A0, A, R, R0, tile, ONE, HW * Math.hypot(1, p)); else facing(way, A0, R0, R, A, wood, HW, T); facing(DOWN, at(e * HL, sd * HW, eave - T), at(i, sd * HW, eave - T), at(i, 0, g.ridge - T), at(e * HL, 0, g.ridge - T), boards, 1.6, HW); }
+        else { facing([u[0] * e, 0, u[1] * e], at(e * HL, e * HW, eave - T), at(e * HL, -e * HW, eave - T), at(e * HL, -e * HW, eave), at(e * HL, e * HW, eave), ends, 2 * HW, tiled ? 2 * ROW : T); const w = hw - 0.1, l = HL - (HW - w), y = eave - T + (HW - w) * p; facing(DOWN, at(e * HL, e * HW, eave - T), at(e * l, e * w, y), at(e * l, -e * w, y), at(e * HL, -e * HW, eave - T), boards, 1.6, 2 * HW); }
       }
+      if (clay) { const q = gable ? HL : Math.max(0, HL - HW); cap(at(-q, 0, g.ridge), at(q, 0, g.ridge), v, p); if (!gable) for (const e of [1, -1]) for (const sd of [1, -1]) { const A = at(e * HL, sd * HW, eave), B = at(e * q, 0, g.ridge), l = Math.hypot(B[0] - A[0], B[2] - A[2]) || 1; cap(A, B, [-(B[2] - A[2]) / l, (B[0] - A[0]) / l], p * HW / l); } }
       // a gutter along the eaves, and a pipe down the corner from it (not where the door's wall has its balcony)
-      const [G, Gd, Pr] = DRESS.GUTTER; if (!S.hut && !b.church) for (const sd of [1, -1]) {
-        const w0 = sd * (HW + 0.004), w1 = sd * (HW + G), y = eave - 0.03, E = HL - 0.05; facing([v[0] * sd, 0, v[1] * sd], at(-E, w1, y - Gd), at(E, w1, y - Gd), at(E, w1, y), at(-E, w1, y), metal, 2 * E, Gd); facing(DOWN, at(-E, w0, y - Gd), at(E, w0, y - Gd), at(E, w1, y - Gd), at(-E, w1, y - Gd), metal, 2 * E, G); for (const e of [1, -1]) facing([u[0] * e, 0, u[1] * e], at(e * E, w0, y - Gd), at(e * E, w1, y - Gd), at(e * E, w1, y), at(e * E, w0, y), metal, G, Gd);
+      const [G, Gd, Pr] = DRESS.GUTTER; if (!S.hut && !b.church && !bare) for (const sd of [1, -1]) {
+        const w0 = sd * (HW + 0.004), w1 = sd * (HW + G), y = eave - spout, E = HL - 0.05; facing([v[0] * sd, 0, v[1] * sd], at(-E, w1, y - Gd), at(E, w1, y - Gd), at(E, w1, y), at(-E, w1, y), metal, 2 * E, Gd); facing(DOWN, at(-E, w0, y - Gd), at(E, w0, y - Gd), at(E, w1, y - Gd), at(-E, w1, y - Gd), metal, 2 * E, G); for (const e of [1, -1]) facing([u[0] * e, 0, u[1] * e], at(e * E, w0, y - Gd), at(e * E, w1, y - Gd), at(e * E, w1, y), at(e * E, w0, y), metal, G, Gd);
         const e = lot(b.id, 41 + k) < 0.5 ? 1 : -1, a = e * (hl - (S.coat === COAT.LOGS ? 0.5 : 0.16)), wall = sd * (hw + Pr + 0.02), p = [cx + u[0] * a + v[0] * wall, cz + u[1] * a + v[1] * wall]; if (k && b.wings.some((q, j) => j !== k && Math.abs((p[0] - q.c[0]) * q.u[0] + (p[1] - q.c[1]) * q.u[1]) < q.hl + 0.1 && Math.abs((p[0] - q.c[0]) * q.v[0] + (p[1] - q.c[1]) * q.v[1]) < q.hw + 0.1)) continue;
         const low = eave - 0.42; box(plan(p, u, v, Pr, Pr), b.base - 0.8, low, metal, false);   // and back under the eaves to its gutter
         for (const [x0, x1] of [[-Pr, -Pr], [Pr, Pr]]) facing([u[0] * Math.sign(x0), 0, u[1] * Math.sign(x0)], at(a + x0, wall - sd * Pr, low - 0.05), at(a + x1, wall + sd * Pr, low - 0.05), at(a + x1, w1, y - Gd), at(a + x0, w1 - sd * 0.08, y - Gd), metal, 0.1, 0.5);
@@ -105,22 +114,22 @@ export function dress(b, M, piece, N = M, rails = fences()) {
     const k = coneOf(b), T = DRESS.THICK, r = b.ring, n = r.length, inner = offsetRing(r, -0.1), slope = Math.min(...r.map((q, i) => { const e = r[(i + 1) % n], a = [(q[0] + e[0]) / 2, (q[1] + e[1]) / 2]; return (k.at(...a) - k.eave) / (S.eave || 1); })), y = k.eave - T + Math.max(0, S.eave * slope), [G, Gd, Pr] = DRESS.GUTTER, gut = offsetRing(k.ring, G), up = (p, y) => [p[0], y, p[1]];
     for (let i = 0; i < n; i++) {
       const j = (i + 1) % n, A = k.ring[i], B = k.ring[j], L = Math.hypot(B[0] - A[0], B[1] - A[1]); if (L < 0.05) continue; const m = [(A[0] + B[0]) / 2 - k.c[0], (A[1] + B[1]) / 2 - k.c[1]], q = [-(B[1] - A[1]) / L, (B[0] - A[0]) / L], sg = Math.sign(q[0] * m[0] + q[1] * m[1]), out = [q[0] * sg, 0, q[1] * sg];
-      facing(out, up(A, k.eave - T), up(B, k.eave - T), up(B, k.eave), up(A, k.eave), wood, L, T); facing(DOWN, up(A, k.eave - T), up(inner[i], y), up(inner[j], y), up(B, k.eave - T), boards, 1.6, L);
-      if (S.hut || b.church) continue; const g1 = k.eave - 0.03; facing(out, up(gut[i], g1 - Gd), up(gut[j], g1 - Gd), up(gut[j], g1), up(gut[i], g1), metal, L, Gd); facing(DOWN, up(A, g1 - Gd), up(B, g1 - Gd), up(gut[j], g1 - Gd), up(gut[i], g1 - Gd), metal, L, G);
+      facing(out, up(A, k.eave - T), up(B, k.eave - T), up(B, k.eave), up(A, k.eave), ends, L, tiled ? 2 * ROW : T); if (clay) { const P = [k.c[0], b.roofY, k.c[1]], l = Math.hypot(P[0] - A[0], P[2] - A[1]) || 1; cap(up(A, k.eave), P, [-(P[2] - A[1]) / l, (P[0] - A[0]) / l], (b.roofY - k.eave) / l * 0.8); } facing(DOWN, up(A, k.eave - T), up(inner[i], y), up(inner[j], y), up(B, k.eave - T), boards, 1.6, L);
+      if (S.hut || b.church || bare) continue; const g1 = k.eave - spout; facing(out, up(gut[i], g1 - Gd), up(gut[j], g1 - Gd), up(gut[j], g1), up(gut[i], g1), metal, L, Gd); facing(DOWN, up(A, g1 - Gd), up(B, g1 - Gd), up(gut[j], g1 - Gd), up(gut[i], g1 - Gd), metal, L, G);
     }
-    if (!S.hut && !b.church) {
+    if (!S.hut && !b.church && !bare) {
       // (the pipe by a corner that isn't the door's)
       let i = 0, most = 0; for (let j = 0; j < n; j++) { const q = r[(j + 1) % n], L = Math.hypot(q[0] - r[j][0], q[1] - r[j][1]); if (j !== b.face && L > most) { most = L; i = j; } }
       const A = r[i], B = r[(i + 1) % n], L = Math.hypot(B[0] - A[0], B[1] - A[1]), u = [(B[0] - A[0]) / L, (B[1] - A[1]) / L], o = [-u[1], u[0]], at = (s, d, y) => [A[0] + u[0] * s + o[0] * d, y, A[1] + u[1] * s + o[1] * d], s = 0.16, w = Pr + 0.02, low = k.eave - 0.42, W = S.eave + G * 0.6;
-      if (L > 1) { box(plan([at(s, w, 0)[0], at(s, w, 0)[2]], u, o, Pr, Pr), b.base - 0.8, low, metal, false); for (const e of [1, -1]) facing([u[0] * e, 0, u[1] * e], at(s + e * Pr, w - Pr, low - 0.05), at(s + e * Pr, w + Pr, low - 0.05), at(s + e * Pr, W, k.eave - 0.03 - Gd), at(s + e * Pr, W - 0.08, k.eave - 0.03 - Gd), metal, 0.1, 0.5); facing([o[0], -0.3, o[1]], at(s - Pr, w + Pr, low - 0.05), at(s + Pr, w + Pr, low - 0.05), at(s + Pr, W, k.eave - 0.03 - Gd), at(s - Pr, W, k.eave - 0.03 - Gd), metal, 0.1, 0.5); }
+      if (L > 1) { box(plan([at(s, w, 0)[0], at(s, w, 0)[2]], u, o, Pr, Pr), b.base - 0.8, low, metal, false); for (const e of [1, -1]) facing([u[0] * e, 0, u[1] * e], at(s + e * Pr, w - Pr, low - 0.05), at(s + e * Pr, w + Pr, low - 0.05), at(s + e * Pr, W, k.eave - spout - Gd), at(s + e * Pr, W - 0.08, k.eave - spout - Gd), metal, 0.1, 0.5); facing([o[0], -0.3, o[1]], at(s - Pr, w + Pr, low - 0.05), at(s + Pr, w + Pr, low - 0.05), at(s + Pr, W, k.eave - spout - Gd), at(s - Pr, W, k.eave - spout - Gd), metal, 0.1, 0.5); }
     }
     if (S.chimney) { const { c } = chimneyAt(b), a = Math.hypot(r[1][0] - r[0][0], r[1][1] - r[0][1]) || 1, u = [(r[1][0] - r[0][0]) / a, (r[1][1] - r[0][1]) / a]; stack(u, [-u[1], u[0]], k.at(...c) - 0.8); }
   } else if (!S.hut && b.outer.length <= 60) {
     // a flat roof's edge: a cornice in an old street, a strip of metal on the rest; its inner side, down to the roof
-    const old = !S.hall && lot(b.id, 25) < 0.65, C = old ? DRESS.CORNICE : DRESS.COPING, y1 = b.rim + 0.03, trim = old ? { colour: dark && name === 'chalet' ? '#5b4636' : '#cfcabc', coat: COAT.PLASTER } : { colour: '#74787a', coat: COAT.PLASTER }, self = { colour: S.colour, coat: S.coat }, O = b.outer, n = O.length, s = ringArea(O) > 0 ? 1 : -1;
+    const old = !S.hall && lot(b.id, 25) < 0.65, C = !old ? DRESS.COPING : tiled ? DRESS.ROWS : DRESS.CORNICE, y1 = b.rim + 0.03, trim = old ? { colour: dark && name === 'chalet' ? '#5b4636' : '#cfcabc', coat: COAT.PLASTER } : { colour: '#74787a', coat: COAT.PLASTER }, self = { colour: S.colour, coat: S.coat }, O = b.outer, n = O.length, s = ringArea(O) > 0 ? 1 : -1;
     const ring = (d) => offsetRing(O, d), band = (A, B, ya, yb, o, way) => { for (let i = 0; i < n; i++) { const j = (i + 1) % n, L = Math.hypot(O[j][0] - O[i][0], O[j][1] - O[i][1]); if (L < 0.05) continue; const nx = s * (O[j][1] - O[i][1]) / L, nz = -s * (O[j][0] - O[i][0]) / L; facing(way ? [nx * way, 0, nz * way] : [0, yb, 0], [A[i][0], ya, A[i][1]], [A[j][0], ya, A[j][1]], [B[j][0], way ? yb : ya, B[j][1]], [B[i][0], way ? yb : ya, B[i][1]], o, L, way ? yb - ya : 0.3); } };
-    let y = y1; const wall = ring(0), inner = ring(-0.3); band(ring(C[0][0]), inner, y1, 1, trim, 0); band(inner, inner, b.top, y1, self, -1);
-    for (const [d, h] of C) { const q = ring(d); band(q, q, y - h, y, trim, 1); band(q, wall, y - h, -1, trim, 0); y -= h; }
+    let y = y1; const wall = ring(0), inner = ring(-0.3); band(ring(C[0][0]), inner, y1, 1, old && tiled ? tile : trim, 0); band(inner, inner, b.top, y1, self, -1);
+    for (const [d, h] of C) { const q = ring(d); band(q, q, y - h, y, old && tiled ? ends : trim, 1); band(q, wall, y - h, -1, trim, 0); y -= h; }
     // a course of stone between the shops' floor and those above
     if (old && S.storeys > 1 && !(b.trades && b.trades.length)) { const q = ring(0.07), h = b.base + S.floor; band(q, q, h - 0.09, h + 0.07, trim, 1); band(q, wall, h + 0.07, 1, trim, 0); band(q, wall, h - 0.09, -1, trim, 0); }
     for (const o of onRoof(b)) {

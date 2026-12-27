@@ -8,9 +8,10 @@
 // (Kept apart from three.js: the worker runs it.)
 import { PLAN, PLANS, planLayer } from './facade-plan.js';
 import { WARE, paintWare } from './ware-paint.js';
-export const COAT = { N: 256, M: 2, PLASTER: 0, SIDING: 1, BOARDS: 2, STONE: 3, LOGS: 4, BRICK: 5, SLATE: 6, TILES: 7, SEAM: 8, IRON: 9, GRAVEL: 10, LEAVES: 11, FLOWERS: 12, LAWN: 13, COUNT: 14 };
+export const COAT = { N: 256, M: 2, PLASTER: 0, SIDING: 1, BOARDS: 2, STONE: 3, LOGS: 4, BRICK: 5, SLATE: 6, TILES: 7, SEAM: 8, IRON: 9, GRAVEL: 10, LEAVES: 11, FLOWERS: 12, LAWN: 13, ENDS: 14, COUNT: 15 };
 export const BAY = { N: 256, W: 3, H: 2.8, SHUTTERS: 0, CASEMENT: 1, FRENCH: 2, PAIR: 3, PICTURE: 4, SASH: 5, SMALL: 6, DOOR: 7, PLANK: 8, PANEL: 9, GLAZED: 10, GARAGE: 11, BARN: 12, ENTRY: 13, SHOP: 14, COUNT: 15 };   // (a wall's ground floor may say SHOP + what it sells: src/ware-paint.js WARE)
 export const WARES = BAY.COUNT + 1, LAYERS = WARES + WARE.COUNT;   // after the windows the layer of the walls' plans, then what is in the shops' windows
+export const ENDS = { ACROSS: 9, ROWS: 16, CLAY: 0.022 };   // tiles to the square of COAT.M and rows of them (as many across as COAT.TILES has), m: how thick a tile is
 const hash = (i, k = 0) => { let h = (Math.imul(i, 374761393) + Math.imul(k, 668265263)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 const mod = (a, n) => ((a % n) + n) % n, clamp = (v) => (v < 0 ? 0 : v > 1 ? 1 : v), sm = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 // value noise on a torus: px, py lattice cells across
@@ -47,6 +48,13 @@ const COATS = {
     if (head) return [0.5 * (0.98 + 0.3 * head[2] + 0.75 * (hash(Math.floor(u * 128) + 997 * Math.floor(v * 128), 81) - 0.5)) * (0.62 + 0.38 * sm(0, 0.35, head[0])) * (0.95 + 0.4 * hash(head[1], 86)), 1];
     // (a paler ring round the middle of a leaf, its rim in the shade of the next)
     return [0.5 * deep * (leaf[0] < 0 ? 0.3 : (0.4 + 0.8 * hash(leaf[1], 85)) * (0.35 + 0.65 * sm(0, 0.4, leaf[0])) * (1 + 0.45 * leaf[2]) * (1 + 0.16 * sm(0.18, 0.06, Math.abs(leaf[0] - 0.5)))), 0];
+  },
+  // the ends of a clay roof's tiles as one looks at its eaves: rows of arches, each row on the gaps of the one below, mortar in them (in the piece's
+  // second colour) that lies in their shade, and dark where two meet
+  [COAT.ENDS]: (u, v) => {
+    const { ACROSS: m, ROWS: n, CLAY } = ENDS, k = Math.floor(v * n), x = u * m + (k & 1) * 0.5, j = Math.floor(x), h = COAT.M / n, y = (v * n - k) * h, W = COAT.M / m, d = Math.hypot((x - j - 0.5) * W, y * W / 2 / h), R = W / 2, t = 0.82 + 0.36 * hash(k * 91 + mod(j, m), 111);
+    if (d > R) return [0.5 * 0.42 * t, 0]; if (d > R - CLAY) return [0.5 * t * (0.95 + 0.35 * y / h), 0];
+    return [0.5 * (0.95 - 0.5 * sm(R - CLAY - 0.045, R - CLAY, d)) * (0.92 + 0.16 * noise(u, v, 60, 60, 112)), 1];
   },
   [COAT.GRAVEL]: (u, v) => [0.5 * (0.8 + 0.4 * noise(u, v, 128, 128, 24)) * (0.94 + 0.12 * noise(u, v, 5, 5, 25)), 0.4 * noise(u, v, 7, 7, 26)],
 };
