@@ -103,6 +103,7 @@ const DRAW = {
   },
 };
 const put = (S, B, o) => { S.at(o.x - B.x, o.y - B.y, o.z - B.z, Math.sin(o.yaw), Math.cos(o.yaw)); DRAW[o.kind](S, rng(o.seed)); };
+export const feather = (S) => DRAW.flag(S);   // (where S stands: Shape.at)
 export function baseShape(B) { const S = new Loose(); for (const o of B.things) put(S, B, o); return S; }
 
 // ---------- the map on the board ----------

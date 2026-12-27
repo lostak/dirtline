@@ -35,7 +35,7 @@ export const STATIONS = [
   { id: 'jersey', name: 'Jerseys', wall: 'left', u: -2.3, y: 1.7, cols: 7, rows: 0, du: 0.74, dy: 1.05, size: [0.72, 0.8] },
   { id: 'helmet', name: 'Helmets', wall: 'left', u: 2.6, y: 1.6, cols: 5, rows: 0, du: 0.46, dy: 0.6, size: [0.34, 0.26] },
   { id: 'rims', name: 'Rims', wall: 'right', u: -2.2, y: 1.85, cols: 3, rows: 0, du: 0.6, dy: 0.64, size: [0.48, 0.48] },
-  { id: 'trophy', name: 'Trophies', wall: 'front', u: -3.2, y: 1.6, cols: 12, rows: 0, du: 0.34, dy: 0.48, size: [0.2, 0.32] },
+  { id: 'trophy', name: 'Trophies', wall: 'front', u: -3.2, y: 1.68, cols: 14, rows: 0, du: 0.31, dy: 0.42, size: [0.2, 0.32] },
 ];
 const byBike = (id) => id === 'bike' || id === 'you';
 export const stationById = (id) => STATIONS.find((s) => s.id === id);
@@ -424,9 +424,9 @@ export class Garage {
     box(0.7, 0.92, 2.6, pine, ROOM.x - 0.36, 0.46, 2.0, true);                                              // workbench
     box(0.5, 0.04, 2.4, steel, ROOM.x - 0.3, 0.94, 2.0);
     for (let i = 0; i < 5; i++) box(0.04, 0.3, 0.05, steel, ROOM.x - 0.06, 1.7, 1.2 + i * 0.4);             // tools on the wall
-    box(3.6, 2.5, 0.04, std({ color: '#2b2521', roughness: 0.7 }), 3.2, 1.6, ROOM.z - 0.03);                // trophy case back
+    box(4.4, 2.95, 0.04, std({ color: '#2b2521', roughness: 0.7 }), 3.2, 1.68, ROOM.z - 0.03);               // trophy case back
     const shelf = std({ color: '#efe6d8', emissive: '#efe6d8', emissiveIntensity: 0.25 });
-    for (let i = 0; i < 4; i++) box(3.5, 0.02, 0.26, shelf, 3.2, 0.61 + i * 0.55, ROOM.z - 0.16);
+    { const T = STATIONS.find((st) => st.id === 'trophy'), rows = Math.ceil(ACH.length / T.cols); for (let i = 0; i < rows; i++) box(4.3, 0.02, 0.26, shelf, 3.2, T.y + ((rows - 1) / 2 - i) * T.dy - T.size[1] / 2 - 0.01, ROOM.z - 0.16); }   // (one under every row of trophies)
     // a work stand and a spare wheel by the bench, for the shop feel
     const stand = new THREE.Mesh(tubeGeo(V(0, 0, 0), V(0, 1.2, 0), 0.02), steel); stand.position.set(5.2, 0, 4.0); S.add(stand);
 
