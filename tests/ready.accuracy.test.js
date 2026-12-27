@@ -52,6 +52,14 @@ test('nothing stays hidden: not what is slow, not what was thrown away meanwhile
   const hidden = mesh('off'); hidden.visible = false; s.add(hidden); const n = c.made.length; ready.look(s, null, null); assert.equal(c.made.length, n, 'what is not in the picture costs nothing'); hidden.visible = true; ready.look(s, null, null); assert.equal(c.made.length, n + 1);
 });
 
+test('held twice is not hidden for good: one that waits already and gets another shape meanwhile comes back as it was', async () => {
+  const { c, ready } = fake(200), s = new THREE.Scene(), o = mesh('house'); o.visible = false; s.add(o); const step = setInterval(() => { c.t += 60; }, 5); await ready.all([[s, null, null]]); clearInterval(step);
+  o.visible = true; ready.look(s, null, null); assert.equal(o.layers.mask, 0, 'it waits'); o.visible = false;
+  o.geometry = new THREE.BoxGeometry(); o.geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(72), 3));
+  for (let i = 0; i < READY.STEP * 2; i++) ready.look(s, null, null);   // its turn among those out of the picture, another kind of mesh by now
+  c.t += READY.HOLD + 1; for (let i = 0; i < 3; i++) { ready.look(s, null, null); c.t += READY.HOLD + 1; } assert.equal(o.layers.mask, 1); assert.equal(ready.held.length, 0);
+});
+
 test('kinds: what three.js makes another program for', () => {
   const g = new THREE.BoxGeometry(), m = new THREE.MeshLambertMaterial(), base = new THREE.Mesh(g, m), inst = new THREE.InstancedMesh(g, m, 2), tint = new THREE.InstancedMesh(g, m, 2), shade = new THREE.Mesh(g, m), skin = new THREE.SkinnedMesh(g, m); tint.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(6), 3); shade.receiveShadow = true;
   assert.equal(new Set([base, inst, tint, shade, skin, new THREE.Points(g, m), new THREE.LineSegments(g, m)].map(kindOf)).size, 7); assert.equal(kindOf(base), kindOf(new THREE.Mesh(new THREE.SphereGeometry(), m)));

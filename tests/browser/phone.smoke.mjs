@@ -37,6 +37,7 @@ const TOUCH_FOR = {
   ControlLeft: '#bTuck', ControlRight: '#bTuck',      // tuck: hold TUCK
   KeyM: '#mini', KeyT: '#bTrails', KeyB: '#bProf', KeyP: '#bCrew', KeyC: '#bCam', KeyG: '#chatBtn', KeyX: '#chatBtn',
   KeyE: '#promptGo',                                  // ride the lift; on the lift the same button skips it (checked below)
+  KeyZ: '#againGo',                                   // the jump or the crash once more (checked below; tests/browser/gap.smoke.mjs rides it)
   KeyR: '#bTrails',                                   // restart the run: tap the trail in Trails (the same teleport), or Ride it again on the result card
   KeyN: '#micBtn',                                    // mute (the microphone button, on screen while voice is on)
   KeyV: '#bReplay',                                   // replay (also "Watch replay" on the result card)
@@ -376,7 +377,7 @@ try {
     });
     ok(!earned.length, view, '#achToast', earned.join('; '));
     for (const sel of new Set(Object.values(TOUCH_FOR))) {
-      if (sel === '#promptGo') continue;   // shows at a lift: checked below
+      if (sel === '#promptGo' || sel === '#againGo') continue;   // shows at a lift, after a jump: checked below
       // the chat button is there while somebody is near. Shown in the same breath as it is looked at: the game hides it again when the connection's state changes
       const b = await page.evaluate((s) => { if (s === '#chatBtn') document.querySelector(s).classList.remove('hide'); return window.__probe(s); }, sel); ok(!b.length, view, `${sel} (touch way for a hotkey)`, b.join('; '));
     }
@@ -487,6 +488,8 @@ try {
       const b = window.__probe('#promptGo'); document.getElementById('prompt').classList.add('hide'); return b;
     });
     ok(!pg.length, view, '#promptGo (touch way for E)', pg.join('; '));
+    const ag = await page.evaluate(() => { const box = document.getElementById('again'); document.getElementById('againText').textContent = 'Wolfgang K. is working on a jump'; document.getElementById('againDo').textContent = 'Join in'; box.classList.remove('hide'); const b = window.__probe('#againGo'), r = box.getBoundingClientRect(); if (r.left < 0 || r.right > innerWidth) b.push('runs off the screen'); for (const i of ['stick', 'bHop', 'bBrake', 'bTuck', 'bTrick', 'speedo']) if (window.__shown(document.getElementById(i)) && window.__overlap(box, document.getElementById(i))) b.push(`lies over #${i}`); box.classList.add('hide'); return b; });
+    ok(!ag.length, view, '#againGo (touch way for Z)', ag.join('; '));
     // for real: roll up to a lift that stands here, tap Ride, and you sit on its carrier with the bike hung beside it
     const lifted = await page.evaluate(async () => {
       const d = window.__dirtline, w = d.world, l = (d.ride.lifts || []).find((x) => x.rideable && w.liftLines.has(x.id));

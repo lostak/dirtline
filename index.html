@@ -108,6 +108,7 @@
 <link rel="modulepreload" href="src/ladders.js">
 <link rel="modulepreload" href="src/plantings.js">
 <link rel="modulepreload" href="src/farflag.js">
+<link rel="modulepreload" href="src/again.js">
 <link rel="modulepreload" href="src/crewday.js">
 <link rel="modulepreload" href="src/woodjump.js">
 <link rel="modulepreload" href="src/crowd.js">
@@ -417,8 +418,8 @@ body.touch #map .maplibregl-ctrl-group button{width:44px;height:44px}
 #pop div{font:600 15px Inter,sans-serif;text-shadow:0 2px 10px rgba(0,0,0,.7)}
 #pop.bad h3{color:#ff6b5b}
 #pop.best h3{color:var(--acc2)}
-#prompt{position:absolute;left:50%;bottom:calc(120px + var(--sab));transform:translateX(-50%);display:flex;gap:10px;align-items:center;padding:8px 8px 8px 16px;width:max-content;max-width:calc(100vw - 24px - var(--sal) - var(--sar))}
-#promptGo{white-space:nowrap}body.touch .btn kbd{display:none}
+#prompt,#again{position:absolute;left:50%;bottom:calc(120px + var(--sab));transform:translateX(-50%);display:flex;gap:10px;align-items:center;padding:8px 8px 8px 16px;width:max-content;max-width:calc(100vw - 24px - var(--sal) - var(--sar))}
+#promptGo,#againGo,#againText{white-space:nowrap}body.touch .btn kbd{display:none}
 #mini{position:absolute;right:calc(18px + var(--sar));bottom:calc(18px + var(--sab));width:170px;height:170px;border-radius:50%;overflow:hidden;padding:0}
 #tmap{position:fixed;inset:0;z-index:9;background:#0d1713}
 #tmap canvas{width:100%;height:100%;display:block;touch-action:none;cursor:grab}
@@ -682,6 +683,8 @@ body.touch #speed{font-size:40px}
 body.touch #speedo .stat{display:none}
 body.touch #mini{width:110px;height:110px;top:calc(70px + var(--sat));bottom:auto}
 body.touch #prompt{bottom:calc(190px + var(--sab))}
+body.touch #again{bottom:calc(206px + var(--sab))}   /* over the buttons, under the rider */
+@media (orientation:landscape){body.touch #again{bottom:calc(14px + var(--sab));left:52%}}
 /* on a lift there is nothing to steer: the pad and the buttons go, and the view is clear */
 #stick,.tbtn,body.touch #speedo{transition:opacity .25s,visibility .25s}
 body.lifting #stick,body.lifting .tbtn,body.lifting.touch #speedo{opacity:0;visibility:hidden}
@@ -989,6 +992,7 @@ body.portal { -webkit-user-select: none; user-select: none; }
   <div id="pop"><h3></h3><div></div></div>
   <div id="bal" aria-hidden="true"><b></b><i></i><small></small></div>
   <div id="prompt" class="glass hide"><span id="promptText"></span><button class="btn go sm" id="promptGo"><span id="promptDo">Ride lift</span> <kbd>E</kbd></button></div>
+  <div id="again" class="glass hide"><span id="againText"></span><button class="btn go sm" id="againGo"><span id="againDo">Again</span> <kbd>Z</kbd></button></div>
   <div id="speedo" class="glass">
     <div><div id="speed" class="num">0</div><div id="speedUnit">KM/H</div></div>
     <div class="stat">Alt<b id="alt">0</b></div>

@@ -43,6 +43,7 @@ import { Sound } from './sound.js';
 import { BROOK, brookAt, brookPan } from './ambience.js';
 import { Crossing } from './ladders.js';
 import { FAR, FarBook, Flags, measure } from './farflag.js';
+import { Again, rollOn } from './again.js';
 import { TRICKS, BOOK, describeLanding, trickWords, trickPoints, worthTelling } from './tricks.js';
 import { STYLE_KEYS, packStyle } from './style.js';
 import { Pad, merge as mergeInput, rumbleFor, phoneBuzz } from './pad.js';
@@ -331,6 +332,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyG') together.signal('🙌');   // a hand up: a high five, for whoever rides up beside you
   if (e.code === 'F3') { e.preventDefault(); settings.fps = settings.fps === '1' ? '0' : '1'; saveSettings(); renderSettings(); }
   if (e.code === 'KeyE' && !e.repeat) liftKey();
+  if (e.code === 'KeyZ') goAgain();
   if (e.code === 'KeyR') restartRun();
   if (e.code === 'Escape') { if (tmap.isOpen) toggleMap(); else if (openPanel) togglePanel(openPanel); else exitRide(); }
 });
@@ -743,7 +745,7 @@ function exitRide() {
   grass.reset(); understory.reset(); scrub.reset(); desert.reset(); groundShade.reset(); wildlife.reset(); crowd.reset(); walkers.reset(); locals.reset(); field.clear(); lineAhead.reset(); strew.reset(); climbers.reset(); hedges.reset(); tracks.reset();
   if (rider) rider.visible = false;
   if (ghostModel) ghostModel.visible = false;
-  $('runBox').classList.add('hide'); $('prompt').classList.add('hide'); $('tut').classList.add('hide');
+  $('runBox').classList.add('hide'); $('prompt').classList.add('hide'); $('again').classList.add('hide'); again.reset(); $('tut').classList.add('hide');
   history.replaceState(null, '', location.pathname);
   setLight(null);   // a daily's light was only for the daily
   showPicker();
@@ -897,14 +899,14 @@ function dropRun() {
   return true;
 }
 // To a point on the map. find: looks for the place to stand once the ground there is in ({ x, z, yaw }, or null: back to where you were)
-function hopTo(x, z, yaw = 0, find = null) {
+function hopTo(x, z, yaw = 0, find = null, v = 0) {   // (v: and rolling, m/s)
   if (!ride || !bike) return;
   const from = { x: bike.p.x, z: bike.p.z, yaw: bike.yaw }, put = (q) => { placeBike(world, bike, q.x, q.z, q.yaw); recorder.cut(true); camInit = true; ride.prevY = null; };
   closeReplay(); offLift(); const ran = dropRun();
   put({ x, z, yaw });
   waitForGround(() => {
     const at = find ? find() : { x, z, yaw };
-    if (at) { put(at); if (ran) toast(tell('runOff'), 3000); return; }
+    if (at) { put(at); if (v) rollOn(bike, v); if (ran) toast(tell('runOff'), 3000); return; }
     put(from); waitForGround(() => { put(from); toast(tell('noRoom'), 3000); });
   }, 'Loading the ground…');
 }
@@ -1792,7 +1794,7 @@ function frameBody(now, ms, dt) {
       for (const ev of evs) { onEvent(ev); feel(ev); }
       const over = crossing.step(world.bridges.ladderAt(bike.p.x, bike.p.z), !!bike.crashed, DT); if (over) onEvent({ type: 'ladder', ...over });
     }
-    gapTip(dt);
+    gapTip(dt); again.note(dt, bike);
     if (!(ride.count > 0)) recorder.tick(dt, recState());
     // free-ride limit
     const r = Math.hypot(bike.p.x, bike.p.z);
@@ -1872,7 +1874,7 @@ function frameBody(now, ms, dt) {
   if ((mistT -= dt) <= 0) { mistT = 2; mistWant = valleyFloor((x, z) => world.shadeHeight(x, z), S.camera.position.x, S.camera.position.z) ?? mistWant; }
   mistFloor = easeFloor(mistFloor, mistWant, dt); if (mistFloor != null) setMistFloor(mistFloor);
   tickMist(dt, mistFloor != null);
-  peakFrame(); ghostTag(); flagFrame(dt);
+  peakFrame(); againHud(); ghostTag(); flagFrame(dt);
   const shooting = replay && replay.shoot;
   if (shooting) { S.renderer.setPixelRatio(photoScale(innerWidth, innerHeight, devicePixelRatio)); S.renderer.setSize(innerWidth, innerHeight, false); }
   S.sky.material.uniforms.post.value = Q.post ? 1 : 0; setHazePost(Q.post, S.renderer.toneMappingExposure, S.eye);
@@ -2061,13 +2063,37 @@ function flagFrame(dt) {
   const [who, far] = farEl.firstChild.children, name = q.mine ? 'You' : q.name, d = fmtFar(q.d); if (who.textContent !== name) who.textContent = name; if (far.textContent !== d) far.textContent = d;
   farEl.style.display = ''; farEl.style.transform = `translate(${(v.x * 0.5 + 0.5) * innerWidth}px, ${(-v.y * 0.5 + 0.5) * innerHeight}px) translate(-50%, -100%)`;
 }
+// "Again" (src/again.js): the jump you just rode, or where you just crashed, once more
+const again = new Again(); let againKey = '';
+const racing = () => { const r = ride && ride.run; return !!r && r.state !== 'done' && !!(r.race || ride.gateAt || stages.on); };
+function goAgain() {
+  if (!ride || !bike || ride.hold || $('again').classList.contains('hide')) return;
+  const own = !!againOffer(), from = own ? again.take() : again.join(); if (!from) return;
+  $('again').classList.add('hide'); hopTo(from.x, from.z, from.yaw, null, from.v);
+}
+// on a run only a crash is worth giving it up for, in a race nothing is
+const againOffer = () => { const o = again.offer, r = ride && ride.run; return o && !racing() && (o.fell || !r || r.state === 'done') ? o : null; };
+function againHud() {
+  const free = ride && bike && !replay && !ride.lift && !ride.hold && !(tut && !tut.done) && !document.body.classList.contains('watching') && $('prompt').classList.contains('hide') && $('result').classList.contains('hide');
+  const o = free && againOffer(), q = free && !o && again.asked && !(ride.run && ride.run.state !== 'done') ? again.asked : null, key = o ? `o${o.fell}${again.mine(o) ? again.at.n : 0}` : q ? `q${q.name}` : '';
+  if (key !== againKey) {
+    againKey = key; $('again').classList.toggle('hide', !key); if (!key) return;
+    $('againText').textContent = q ? `${q.name} is working on a jump` : again.mine(o) ? `Try ${again.at.n} done` : o.fell ? 'Crashed here' : 'That jump'; $('againDo').textContent = q ? 'Join in' : 'Again';
+  }
+  const tell = again.news(), c = together.crew; if (tell && c && ride && ride.frame) { const g = ride.frame.toGeo(tell.x, tell.z); if (c.again({ lat: g.lat, lon: g.lon, yaw: tell.yaw, v: tell.v })) again.told(); }
+}
+function friendAgain(d) {
+  const x = ride && ride.frame && ride.frame.toLocal(d.lat, d.lon); if (!x || !(Math.hypot(x.x, x.z) < MAP_R)) return;
+  again.ask(d.name, { x: x.x, z: x.z, yaw: d.yaw, v: d.v }); sound.chime(); if (ride.run && ride.run.state !== 'done') toast(`${d.name} is working on a jump`, 2600);
+}
+$('againGo').onclick = () => goAgain();
 const crossing = new Crossing();   // over the ladder bridges (src/ladders.js)
 const lineSaid = (ev) => (ev.link >= 2 ? ` · line of ${ev.link + 1}` : '');
 function onEvent(ev) {
   tutEvent(ev);
-  if (ev.type === 'launch' || ev.type === 'hop') leapt = { x: bike.p.x, z: bike.p.z };
+  if (ev.type === 'launch' || ev.type === 'hop') { leapt = { x: bike.p.x, z: bike.p.z }; again.launch(bike); }
   else if (ev.type === 'land') {
-    const far = flewFar(leapt); if (leapt && cleared(world.features, leapt, bike.p)) ev.gap = true; leapt = null;
+    const far = flewFar(leapt); if (leapt && cleared(world.features, leapt, bike.p)) ev.gap = true; leapt = null; const go = again.land(ev.airtime, far ? far.d : 0), nth = go ? ` · try ${go.n}${go.best ? ', your best' : ''}` : '';
     rig.kick(Math.min(3, ev.impact * 0.28));
     pose.absorbV += Math.min(6, ev.impact * 0.7);
     sound.thud(ev.impact);
@@ -2075,9 +2101,9 @@ function onEvent(ev) {
     if (ev.impact > 3) dust.emit(bike.p.x, bike.p.y, bike.p.z, Math.min(18, Math.round(ev.impact * 2)), 1.6, 0.8);
     if (worthTelling(ev)) recorder.note(ev.airtime, trickWords(ev), trickPoints(ev));
     const tricks = describeLanding(ev), told = together.landed(ev);   // (told: its points, when someone rides with you)
-    if (tricks.length || ev.airtime > 0.7) {
+    if (tricks.length || ev.airtime > 0.7 || go) {
       const q = ev.quality === 'perfect' ? 'Perfect' : ev.quality === 'clean' ? 'Clean' : 'Sketchy';
-      pop(tricks.length ? tricks.join(' + ').replace(/^Gap$/, 'Gap cleared') : q, `${ev.airtime.toFixed(1)} s air · ${ev.height.toFixed(1)} m${far ? ` high · ${fmtFar(far.d)} far` : ''} · ${q}${far && far.by ? ' · your furthest here' : ''}${lineSaid(ev)}${told ? ` · +${told.points}` : ''}`, ev.quality === 'sketchy' ? 'bad' : '');
+      pop(tricks.length ? tricks.join(' + ').replace(/^Gap$/, 'Gap cleared') : q, `${ev.airtime.toFixed(1)} s air · ${ev.height.toFixed(1)} m${far ? ` high · ${fmtFar(far.d)} far` : ''} · ${q}${far && far.by ? ' · your furthest here' : nth}${lineSaid(ev)}${told ? ` · +${told.points}` : ''}`, ev.quality === 'sketchy' ? 'bad' : '');
     }
     if (ev.quality !== 'sketchy') trickTip(ev);
   } else if (ev.type === 'manual') {
@@ -2086,7 +2112,7 @@ function onEvent(ev) {
   } else if (ev.type === 'ladder') {
     award(progress.ladder()); pop('Ladder ridden', `${fmtAlt(ev.len)} of planks · ${ev.time.toFixed(1)} s`);
   } else if (ev.type === 'crash') {
-    if (ride && ride.run) ride.run.crashed = true;
+    if (ride && ride.run) ride.run.crashed = true; again.crash(bike.p);
     sound.thud(6);
     dust.emit(bike.p.x, bike.p.y, bike.p.z, 24, 2.2, 1.2);
     pop('Crash', esc(ev.why), 'bad');
@@ -2256,7 +2282,7 @@ const together = new Together({
   raceField: (route, riders) => (settings.field === '1' && canRace(route) ? { n: Math.max(FIELD.WITH, FIELD.N + 1 - riders), ...lieOn(route), seed: Math.random().toString(36).slice(2, 12) } : null),
   enduro: (route) => stages.start(route, true),
   isOpen: (id) => openPanel === id, togglePanel,
-  keepFall, flewFar: friendFlew, friendDrew, landedBy: (d) => company.note(d.id, recorder.t, d.secs, d.text, d.points),
+  keepFall, flewFar: friendFlew, friendDrew, friendAgain, landedBy: (d) => company.note(d.id, recorder.t, d.secs, d.text, d.points),
   five: (name) => { sound.clap(); pop('High five', esc(name), 'best'); award(progress.five()); if (navigator.vibrate) try { navigator.vibrate(30); } catch { /* not allowed */ } },
   breath, dust: (x, y, z, n, size, life) => dust.emit(x, y, z, n, size, life), thuds, kick: (x, y, z, fx, fz, o, dt) => dust.ride(x, y, z, fx, fz, footing(x, z, o), dt), fwdLean: () => (bike && bike.up > 0 ? 0 : inp.lean),
   inTrain: (id) => !!train.on && train.on.ids.has(id),
@@ -2361,4 +2387,4 @@ if (!qs.get('at') && PORTAL && PORTAL.land) {
   if (Number.isFinite(lat) && Number.isFinite(lon)) startRide({ ...(f || {}), name: qs.get('n') || (f && f.name) || 'Trails', lat, lon, trail: qs.get('t') || (f && f.trail) || undefined, challenge, crew: (qs.get('crew') || '').toUpperCase() || undefined, daily: /^\d{4}-\d\d-\d\d$/.test(qs.get('d') || '') ? qs.get('d') : undefined, drawn: decodeTrail(qs.get('dl')) ? qs.get('dl') : undefined });
   else showPicker();
 } else showPicker();
-window.__dirtline = { ready, decodeTrail, graphics: { get G() { return G; }, get Q() { return Q; }, get waits() { return gfxPanel.waits(); } }, farBook, get ghost() { return ghostModel; }, desert, beams, get post() { return post; }, houseShade, evening, drawScene: (t) => S.draw(t, world && world.farRoot), stage: S, tmap, maker, layDrawn, trailLink, sketches, paused, get tumble() { return tumble; }, dust, strew, climbers, hedges, groundShade, wildlife, crowd, walkers, locals, field, stages, train, company, line: lineAhead, castShade, get frameNow() { return lastFrame; }, screenRatio: () => (Q.post ? most() : own() * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; QN = effectiveQuality(q, DEV, settings.autoCap); Q = QUALITY[QN]; resize(); }, get quality() { return QN; }, dev: DEV, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage, peakLabels, tshade, treeShade, understory, birds, scaler };
+window.__dirtline = { again, ready, decodeTrail, graphics: { get G() { return G; }, get Q() { return Q; }, get waits() { return gfxPanel.waits(); } }, farBook, get ghost() { return ghostModel; }, desert, beams, get post() { return post; }, houseShade, evening, drawScene: (t) => S.draw(t, world && world.farRoot), stage: S, tmap, maker, layDrawn, trailLink, sketches, paused, get tumble() { return tumble; }, dust, strew, climbers, hedges, groundShade, wildlife, crowd, walkers, locals, field, stages, train, company, line: lineAhead, castShade, get frameNow() { return lastFrame; }, screenRatio: () => (Q.post ? most() : own() * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; QN = effectiveQuality(q, DEV, settings.autoCap); Q = QUALITY[QN]; resize(); }, get quality() { return QN; }, dev: DEV, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage, peakLabels, tshade, treeShade, understory, birds, scaler };

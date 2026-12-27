@@ -73,7 +73,7 @@ test('across a valley the growth is bigger, so a phone still sees it, with one l
 test('painted growth is gone where the land is seen at a slant, whole where you look down on it, and shrubs stand there instead', async () => {
   const { SCRUB } = await import('../src/scrub.js'), at = HILL_MAP.match(/hillK \*= RAMP\([\d., ]+dot\(cameraPosition - vWorldP, wn\) \/ camD\);/); assert.ok(at && at.index < HILL_MAP.indexOf('pc *= mix(1.0, 2.0 * grown.x'), 'before it is laid on');
   const [a, b] = HILL.SLANT, k = (deg) => Math.min(1, Math.max(0, (Math.sin(deg * Math.PI / 180) - a) / (b - a)));
-  assert.equal(k(3), 0); assert.ok(k(8) < 0.2, 'level land ahead'); assert.equal(k(25), 1, 'the far side of a valley');
+  assert.equal(k(3), 0); assert.equal(k(14), 0, 'level land ahead, and a mountainside going away from you: there a shrub would be four times as wide as it is high'); assert.ok(k(20) < 0.3 && k(30) > 0.6, 'the far side of a valley'); assert.equal(k(40), 1);
   for (const q of ['low', 'medium', 'high']) assert.ok(SCRUB[q].FAR > HILL.FROM[1] + 100, 'they reach well into it');
 });
 test('ground that lay in the woods\' shade in the photo has the undergrowth\'s colour from the saddle, water and open ground keep their own', () => {

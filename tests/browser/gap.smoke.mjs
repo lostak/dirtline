@@ -32,5 +32,15 @@ try {
   // and a flag stands where the wheels came down (src/farflag.js), kept for the next ride
   const flag = await p.waitForFunction(() => { let c = 0; window.__dirtline.stage.scene.traverse((o) => { if (o.name === 'distance flag' && o.visible) c += o.count; }); const kept = JSON.parse(localStorage.getItem('dirtline:far') || '[]'); return c >= 2 && kept.length ? kept[0][3] / 10 : 0; }, null, { timeout: 20000 }).then((h) => h.jsonValue());
   assert.ok(flag >= 5 && flag < 25, `${flag} m`); console.log(`flag at ${flag} m`);
+  // the same jump again, with a tap (src/again.js): back before the lip and rolling; the next landing is the second try
+  await p.evaluate(() => { const d = window.__dirtline; d.renderEvery = 1; });
+  const back = await p.evaluate(async () => {
+    const d = window.__dirtline, f = window.__gap, b = d.bike, T = d.world.terrain, s = T.base(f.x - f.dx * 9, f.z - f.dz * 9) > T.base(f.x + f.dx * 9, f.z + f.dz * 9) ? 1 : -1, dx = f.dx * s, dz = f.dz * s, half = f.len / 2, raf = () => new Promise((ok) => requestAnimationFrame(ok)), A = d.again, box = document.getElementById('again');
+    const fly = async () => { for (let i = 0; i < 2500; i++) { const a = (b.p.x - f.x) * dx + (b.p.z - f.z) * dz; if (b.crashed || a > half + 6 || A.offer) return; if (b.grounded && a < -(half - f.ramp)) { b.yaw = Math.atan2(-dx, -dz); b.v.x = dx * 11.5; b.v.z = dz * 11.5; b.p.x = f.x + dx * a; b.p.z = f.z + dz * a; } await raf(); } };
+    d.together.h.teleport(f.x - dx * (half + 26), f.z - dz * (half + 26), Math.atan2(-dx, -dz)); A.reset(); await fly(); for (let i = 0; i < 60 && box.classList.contains('hide'); i++) await raf();
+    const first = { shown: !box.classList.contains('hide'), text: box.innerText, offer: !!A.offer }; document.getElementById('againGo').click(); const at = { a: (b.p.x - f.x) * dx + (b.p.z - f.z) * dz, v: b.v.x * dx + b.v.z * dz, n: A.at && A.at.n, hid: box.classList.contains('hide') };
+    await fly(); for (let i = 0; i < 60 && box.classList.contains('hide'); i++) await raf(); return { first, at, half, second: box.innerText };
+  });
+  console.log(JSON.stringify(back)); assert.ok(back.first.shown && /Again/i.test(back.first.text), 'the button comes up'); assert.ok(back.at.a < -back.half && back.at.v > 8 && back.at.n === 2 && back.at.hid, 'before the lip, rolling at it'); assert.match(back.second, /Try 2 done/);
   assert.deepEqual(errors, []); await ctx.close();
 } finally { await browser.close(); srv.close(); }

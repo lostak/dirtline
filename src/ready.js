@@ -47,7 +47,7 @@ export class Ready {
     if (list.length) { this.start(list, scene, camera, target); this.late += list.length; }
     // a quiet frame: the next one of those that aren't in the picture. (Should it come into it meanwhile, it waits like any newcomer)
     else if (this.later.length && ++this.frame % READY.STEP === 0) while (this.later.length) {
-      const [o, ...on] = this.later.shift(); if (!rooted(o, on[0]) || !this.fresh(o)) continue;
+      const [o, ...on] = this.later.shift(); if (!o.layers.mask || !rooted(o, on[0]) || !this.fresh(o)) continue;   // (no mask: it waits already, and what it had is written down there)
       this.held.push({ o, mask: o.layers.mask, t: now, go: true }); o.layers.mask = 0; this.start([o], ...on); break;
     }
   }

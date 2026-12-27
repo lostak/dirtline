@@ -61,6 +61,7 @@ export const KEY_ROWS = [
   ['X', 'Mark the jump ahead (or where you stand) for the riders with you · on the trail map: hold a spot'],
   ['Draw a trail', 'On the trail map: hold the mouse button and draw a line down the hill, then ride it or send it to a friend. The right button moves the map'],
   ['1 – 6', 'Quick chat to riders nearby: Follow me · Wait up · Race you down? · Nice line! · Lift? · Watch this'],
+  ['Z', 'After a jump or a crash: once more, from a few seconds before it'],
   ['V', 'Replay the last 30 s (or your run, from its result) · in a replay: [Space] pause, [← →] skip, [C] camera, [F] photo. Friends who rode near you are in it: pick a name to follow that rider'],
 ];
 export const TOUCH_ROWS = [
@@ -72,6 +73,7 @@ export const TOUCH_ROWS = [
   ['TRICK', 'The same button in the air: tap for a barspin, hold for a whip (let go before you land)'],
   ['BRAKE', 'Brake without letting go of the steering'],
   ['TUCK', 'Hold to tuck for speed'],
+  ['Again', 'Comes up after a jump or a crash: once more, from a few seconds before it'],
   ['Ride lift', 'Comes up at a lift\'s bottom station · on the way up, drag the view to look around'],
   ['Small map', 'Tap it for the trail map, then a point to teleport there · hold a spot to mark it for friends'],
   ['Draw a trail', 'On the trail map: draw a line down the hill with one finger, then ride it or send it to a friend. Two fingers move the map'],
