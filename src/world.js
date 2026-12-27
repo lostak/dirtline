@@ -56,6 +56,7 @@ import { WET_U, WET_PARS, WET_SKY, WET_SHEEN, PUDDLE_PARS, RAIN, WET, puddleLeve
 import { MEADOW_U, MOOR_U, EARTH_U, earthHue, meadow, coverOf, LITTER, meadowHue, COVER_PARS, COVER_MAP, GRAIN_MAP, COVER_BUMP, LITTER_K, LITTER_MAP, FLOOR_U, floorOf, groundLights, KEEN } from './groundcover.js';
 import { Forest, FOREST } from './forest.js';
 import { CLIFF_PARS, CLIFF_MAP, UNBLUE_MAP } from './cliff.js';
+import { LEDGE_MAP } from './ledges.js';
 import { HILL_MAP } from './hillside.js';
 import { loadClimate, dryness, juniperShare } from './climate.js';
 import { openness, isYoung, youngSize, fitted, letDown, uneven, roomFor, HABIT_GLSL } from './stature.js';
@@ -191,7 +192,7 @@ export function groundMaterial(hole, cover = false, sea = null, clip = null) {
         ${HILL_MAP}
         ${RIBS_MAP}
         ${LITTER_MAP}${SLAB_MAP}
-        ${CLIFF_MAP}
+        ${CLIFF_MAP}${LEDGE_MAP}
         // everything above works on the photo's own colours; turn them into the albedo that renders as the photo
         diffuseColor.rgb = photoTrue(diffuseColor.rgb);
         // rain: wet soil and rock are darker (the albedo), and flat ground takes a water film's sheen (below)
@@ -203,7 +204,7 @@ export function groundMaterial(hole, cover = false, sea = null, clip = null) {
       .replace('#include <opaque_fragment>', WET_SKY + SLAB_POOL + WET_SHEEN + (sea ? '\nif (atSea) { vec3 toC = normalize(cameraPosition - vWorldP), away = normalize(vec3(-toC.x, 0.0, -toC.z)); outgoingLight = farSea(toC.y, ' + skyLevel('away', SEA_LOOK.RIM) + ', ' + skyLevel('away', SEA_LOOK.UPPER) + '); }\n' : '') + '#include <opaque_fragment>')
       .replace(AFTER_PARS, AFTER_PARS + (sea ? SKY_THERE_GLSL : ''));
   };
-  m.customProgramCacheKey = () => 'dirtline-ground31' + (cover ? '-cover' : '') + (hole ? '-hole' : '') + (sea ? '-sea' + sea.level : '') + (clip ? '-clip' : '');
+  m.customProgramCacheKey = () => 'dirtline-ground32' + (cover ? '-cover' : '') + (hole ? '-hole' : '') + (sea ? '-sea' + sea.level : '') + (clip ? '-clip' : '');
   return m;
 }
 

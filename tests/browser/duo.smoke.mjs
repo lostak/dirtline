@@ -12,6 +12,7 @@
 // - a group run A calls shows on B's banner; when both ride it, each sees the live order and time gap;
 // - the day's card (src/crewday.js) opens from the Riders panel with both of them, their lines and A's own numbers on it;
 // - in a private crew both ride under one sky (src/crewsky.js): A's rain is B's rain, B's own choice is back when B wants it;
+// - there both see who is fastest on a trail (src/crewbest.js), and B rides against A's own line, sent when B asks for it;
 // - when A leaves, B stops drawing them.
 // Run: npm run test:browser
 import assert from 'node:assert/strict';
@@ -408,6 +409,17 @@ try {
   const [sa, sb] = [await sky(A), await sky(B)]; console.log('one sky:', JSON.stringify([sa, sb])); assert.equal(sa.crew, sb.crew); assert.match(sb.crew, /^rain winter [34]$/); assert.equal(sb.own.split(' ')[0], had.own.split(' ')[0], "B's own light is kept");
   const lit = (P) => P.page.evaluate(() => document.querySelector('[data-set="light"] .on').dataset.v); assert.deepEqual([await lit(A), await lit(B), sa.light, sb.light], ['rain', 'rain', 'rain', 'rain']);
   await set(B, 'crewSky', '0'); assert.equal((await sky(B)).light, had.light); assert.equal((await sky(A)).light, 'rain', 'only for B'); await set(B, 'crewSky', '1'); assert.equal((await sky(B)).light, 'rain');
+  // the crew's fastest: A has ridden a trail in 60 s, B in 61.5 (the two tabs share one store, so each is told its times)
+  {
+  const held = await A.page.evaluate(async () => {
+    const d = window.__dirtline, { packGhost } = await import('/src/online.js'), h = d.together.h, r = d.ride.listed.find((x) => x.kind === 'mtb' && x.name && x.len > 300), key = [...h.trailNames()].find(([, n]) => n === r.name)[0], g = [];
+    for (let i = 0; i < 200; i++) { const q = r.pts[Math.floor(i / 200 * r.pts.length)]; g.push(q.x, d.world.ground(q.x, q.z), q.z, 0); } h.myBests = () => [[key, 60]]; h.lineOf = (k) => (k === key ? { secs: 60, ghost: packGhost(d.ride.frame, g) } : null); return { key, name: r.name };
+  });
+  await B.page.evaluate((k) => { const t = window.__dirtline.together; t.h.myBests = () => [[k, 61.5]]; t.tellBests(); }, held.key); await A.page.evaluate(() => window.__dirtline.together.tellBests());
+  for (const P of [A, B]) await P.page.waitForFunction((k) => { const b = window.__dirtline.together.crew.best; return b.who.size === 1 && b.top(k); }, held.key, { timeout: 10000 });
+  const fastest = (P) => P.page.evaluate(() => { window.__dirtline.together.renderBests(); return document.getElementById('crewBests').innerText.replace(/\s+/g, ' '); }), [fa, fb] = [await fastest(A), await fastest(B)]; console.log('fastest:', fa, '|', fb); assert.match(fa, /You, by 1\.5 s ?1:00/); assert.match(fb, /Alpha, 1\.5 s ahead of you ?1:00/);
+  await B.page.evaluate((k) => [...document.querySelectorAll('#crewBests [data-cb]')].find((b) => b.dataset.cb === k).click(), held.key); await B.page.waitForFunction(() => { const d = window.__dirtline, n = d.ride.nextRival || (d.ride.run && d.ride.run.rival); return n && n.name === 'Alpha' && n.time === 60 && n.ghost.length > 100; }, null, { timeout: 20000 }); console.log("B rides against A's line on", held.name);
+  }
   await B.page.evaluate(() => window.__dirtline.together.h.crewSky && document.getElementById('crewLeave').click()); await B.page.waitForFunction(() => !window.__dirtline.together.crew.crew && !window.__dirtline.together.crew.sky.now, null, { timeout: 20000 }); assert.equal((await sky(B)).light, had.light, 'back under B\'s own');
   await A.page.evaluate(() => document.getElementById('crewLeave').click()); for (const P of [A, B]) await P.page.waitForFunction(() => { const c = window.__dirtline.together.crew; return !c.crew && c.joined && c.peers.size === 1; }, null, { timeout: 20000 });
 
