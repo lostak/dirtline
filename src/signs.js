@@ -7,6 +7,7 @@ import { pointAt } from './trails.js';
 import { wettenAs } from './rain.js';
 import { ARCH, GATE, archHalf, gateShape, paintGate, paintSplit, splitShape, gateMaterial, printed, Clock } from './gate.js';
 import { splitPlaces } from './splits.js';
+import { GATE_IN, gateIn } from './runs.js';
 export { ARCH, archHalf };
 
 export const SIGN = {
@@ -19,7 +20,7 @@ export const SIGN = {
 export const RATING = ['EASY', 'INTERMEDIATE', 'DIFFICULT', 'EXPERT', 'PRO LINE'];
 const DUG = 0.45;   // m a post goes into the ground
 const CLOCK_SEEN = 90;   // m
-const EYE = 4, GATE_IN = 2.5;   // m: the camera behind the start line, the start gate past it
+const EYE = 4;   // m: the camera behind the start line
 // Where a trail's board stands: { x, z, yaw } (its face turned to the rider coming down), or null if every place is taken.
 // clear(x, z): nothing there (another trail, a jump, a road, water, a building)
 export function signSpot(r, clear) {
@@ -38,7 +39,7 @@ export function signSpot(r, clear) {
   return null;
 }
 // a run's two lines: { x, z, dx, dz } at the start and where the clock stops
-export const runLines = (r) => { const len = r.len; return { start: pointAt(r.pts, Math.min(GATE_IN, len * 0.1)), finish: pointAt(r.pts, Math.max(len * 0.7, len - ARCH.BACK)) }; };
+export const runLines = (r) => { const len = r.len; return { start: pointAt(r.pts, gateIn(len)), finish: pointAt(r.pts, Math.max(len * 0.7, len - ARCH.BACK)) }; };
 // A name on the board: the biggest letters that fit, on two lines if one would get too small; never cut off.
 // measure(text, px) -> px wide. Returns { px, lines }
 export function fitName(name, wide, measure, big = 74, small = 44, least = 22) {

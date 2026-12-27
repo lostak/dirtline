@@ -36,6 +36,7 @@ test('timeAt reads when a rider first reached a spot', () => {
   assert.ok(Math.abs(timeAt(h.race.hist, 1) - 0.1) < 1e-9);
   assert.equal(timeAt(h.race.hist, 201), null, 'not there yet');
   // a new run on the same trail starts the log over
+  { const g = {}; raceLog(g, { tag: 1, at: 147, t: 0.07 }); raceLog(g, { tag: 1, at: 2, t: 0.1 }); assert.deepEqual(g.race.hist, [[2, 0.1]], 'back at the gate at once: a run of its own'); }
   raceLog(h, { tag: 1, at: 0, t: 0 });
   assert.equal(h.race.hist.length, 1);
 });

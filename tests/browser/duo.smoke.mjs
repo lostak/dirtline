@@ -296,8 +296,8 @@ try {
     const t0 = performance.now();
     const f = () => {
       const run = d.ride.run;
-      if (run && run.state === 'running') {
-        const s = Math.min(v * run.t, cum[cum.length - 1] - 30);
+      if (run && (run.state === 'running' || run.state === 'gate')) {
+        const s = Math.min(3 + v * run.t, cum[cum.length - 1] - 30);
         let i = 1; while (i < cum.length - 1 && cum[i] < s) i++;
         const k = (s - cum[i - 1]) / ((cum[i] - cum[i - 1]) || 1), x = pts[i - 1].x + (pts[i].x - pts[i - 1].x) * k, z = pts[i - 1].z + (pts[i].z - pts[i - 1].z) * k;
         b.p.x = x; b.p.z = z; b.p.y = d.world.height(x, z); b.v.x = b.v.y = b.v.z = 0; b.speed = v; b.grounded = true;
@@ -436,6 +436,11 @@ try {
     const heard = () => B.page.evaluate((g) => { const d = window.__dirtline, l = d.ride.frame.toLocal(g.lat, g.lon); return d.fires.all.filter((f) => Math.hypot(f.x - l.x, f.z - l.z) < 0.3).map((f) => [f.id === [...d.together.crew.peers.keys()][0], Math.round(f.till - performance.now() / 1000)]); }, at);
     await B.page.waitForFunction(() => window.__dirtline.fires.all.length === 1, null, { timeout: 10000 }); const [[hers, left]] = await heard(); assert.ok(hers && left > 570 && left <= 600, `${hers} ${left}`); assert.equal(await B.page.evaluate(() => window.__dirtline.fires.asked && window.__dirtline.fires.asked.name), 'Alpha');
     await B.page.evaluate(() => window.__dirtline.fires.reset()); await new Promise((ok) => setTimeout(ok, 1600)); await A.page.evaluate(() => { const c = window.__dirtline.together.crew; c.greet([...c.peers.keys()][0]); }); await B.page.waitForFunction(() => window.__dirtline.fires.all.length === 1, null, { timeout: 10000 }); console.log('a campfire of A burns for B, and for one who comes later:', JSON.stringify(await heard())); }
+  // A leaves a trail note: B's game has it too, keeps it, and B's thanks come back
+  { await A.page.evaluate(() => { const d = window.__dirtline, g = d.ride.frame.toGeo(d.bike.p.x + 20, d.bike.p.z - 30), at = { lat: d.ride.frame.lat0, lon: d.ride.frame.lon0 }; d.notes.leave(9, { ...g, y: 1 }); d.together.crew.tellNotes(d.notes.tell(at)); });
+    const all = (P) => P.page.evaluate(() => { const d = window.__dirtline; return d.notes.all({ lat: d.ride.frame.lat0, lon: d.ride.frame.lon0 }).map((q) => [q.name, q.k, q.lat, q.lon]); });
+    await B.page.waitForFunction(() => window.__dirtline.notes.who.size > 0 && [...window.__dirtline.notes.who.values()].some((w) => w.name === 'Alpha'), null, { timeout: 10000 }); const his = (await all(B)).find((q) => q[0] === 'Alpha'), own = (await all(A)).find((q) => q[0] === 'You'); assert.deepEqual(his.slice(1), own.slice(1), 'the same place');
+    await B.page.evaluate(() => { const d = window.__dirtline, [id, w] = [...d.notes.who].find(([, q]) => q.name === 'Alpha'); d.notes.like(id, w.l[0]); d.together.h.tellNotes(id); }); await A.page.waitForFunction(() => { const N = window.__dirtline.notes; return N.count(N.mine().l[0]) === 1; }, null, { timeout: 10000 }); console.log('a trail note of A stands for B, and B\'s thanks came back'); }
   // the crew's fastest: A has ridden a trail in 60 s, B in 61.5 (the two tabs share one store, so each is told its times)
   const held = await A.page.evaluate(async () => {
     const d = window.__dirtline, { packGhost } = await import('/src/online.js'), h = d.together.h, r = d.ride.listed.find((x) => x.kind === 'mtb' && x.name && x.len > 300), key = [...h.trailNames()].find(([, n]) => n === r.name)[0], g = [];

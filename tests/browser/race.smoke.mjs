@@ -28,6 +28,7 @@ async function race(view) {
   const over = await page.evaluate(async () => { const e = document.getElementById('toast'), was = [e.className, e.textContent, e.style.opacity]; e.textContent = 'Alpha is on the lift with you'; e.classList.remove('hide'); e.style.opacity = 1; for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r)); await new Promise((r) => setTimeout(r, 50)); const a = e.getBoundingClientRect(), b = document.getElementById('runBox').getBoundingClientRect(), bad = window.__probe('#runTime'), hit = a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top; [e.className, e.textContent, e.style.opacity] = was; return { bad, hit, h: b.height, low: a.bottom < innerHeight }; });
   assert.deepEqual([over.bad, over.hit, over.h > 40, over.low], [[], false, true, true], `${view}: ${JSON.stringify(over)}`);
   // you stand still at the gate as it drops; then down the trail faster than any of them, counting places on the way
+  await page.evaluate(() => window.__through());
   await page.waitForFunction(() => { const r = window.__dirtline.ride.run; return r && r.state === 'running' && r.t > 1.5; }, null, { timeout: 40000 }).catch(() => {});
   const seen = await page.evaluate(() => new Promise((ok) => {
     const d = window.__dirtline, b = d.bike, run = d.ride.run, pts = run.route.pts, cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z));
@@ -67,7 +68,7 @@ async function race(view) {
   await page.waitForFunction(() => { const d = window.__dirtline; return d.ride.run && d.ride.run.state === 'ready' && !d.field.on; }, null, { timeout: 20000 }); assert.ok(!(await page.evaluate(() => window.__shown(document.getElementById('runPlace')))));
   // against the clock you have the line of your best run in front of you (src/trace.js), on the ground, from close by to far ahead; and it can be turned off
   // (this rider hopped down the trail above: a run ridden properly takes the place of that one)
-  await page.waitForFunction(() => window.__dirtline.ride.run.state === 'running', null, { timeout: 40000 });
+  await page.evaluate(() => window.__through());
   await page.evaluate(() => { const d = window.__dirtline, P = d.ride.run.route.pts, g = []; let left = 0; for (let i = 1; i < P.length; i++) { const a = P[i - 1], b = P[i], l = Math.hypot(b.x - a.x, b.z - a.z); for (; left < l; left += 0.9) { const x = a.x + (b.x - a.x) * left / l, z = a.z + (b.z - a.z) * left / l; g.push(x, d.world.height(x, z) ?? 0, z, 0); } left -= l; } d.ride.run.ghostData = g; });
   const line = await page.waitForFunction(() => { const d = window.__dirtline, L = d.line; if (!L.mesh.visible || d.ride.run.state !== 'running') return null; const P = L.mesh.position; let off = 0; for (let i = 0; i < L.seen.length * 2; i++) off = Math.max(off, Math.abs(L.pos[i * 3 + 1] + P.y - d.world.height(L.pos[i * 3] + P.x, L.pos[i * 3 + 2] + P.z))); return { n: L.seen.length, from: L.seen[0].d, to: L.seen.at(-1).d, off, flown: L.seen.some((q) => q.p.up) }; }, null, { timeout: 40000 }).then((h) => h.jsonValue());
   assert.ok(line.n > 40 && line.from < 4 && line.to > 40, `${view}: ${JSON.stringify(line)}`); if (!line.flown) assert.ok(line.off < 0.3, `on the ground: ${line.off}`);

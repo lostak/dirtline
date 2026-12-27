@@ -17,9 +17,9 @@ const down = (page, wait = 0) => page.evaluate((wait) => new Promise((ok) => {
   const d = window.__dirtline, b = d.bike, run = d.ride.run, pts = run.route.pts, cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z));
   const end = cum[cum.length - 1], t0 = performance.now(); let s = 0;
   const tick = () => {
-    if (run.state === 'done' || performance.now() - t0 > 60000) { ok({ state: run.state, t: run.t }); return; }
-    if (run.state === 'running' && run.t > wait) {
-      s = Math.min(end, s + end / 40); let i = 1; while (i < cum.length - 1 && cum[i] < s) i++; const k = (s - cum[i - 1]) / ((cum[i] - cum[i - 1]) || 1);
+    if (run.state === 'done' || performance.now() - t0 > 60000) { ok({ state: run.state, t: run.t, at: run.at, of: run.route.len, mine: d.ride.run === run }); return; }
+    if (run.state === 'gate' || (run.state === 'running' && run.t > wait)) {
+      s = run.state === 'gate' ? 3 : Math.min(end, s + end / 40); let i = 1; while (i < cum.length - 1 && cum[i] < s) i++; const k = (s - cum[i - 1]) / ((cum[i] - cum[i - 1]) || 1);
       b.p.x = pts[i - 1].x + (pts[i].x - pts[i - 1].x) * k; b.p.z = pts[i - 1].z + (pts[i].z - pts[i - 1].z) * k; b.p.y = d.world.height(b.p.x, b.p.z); b.v.x = b.v.y = b.v.z = 0; b.speed = 9; b.grounded = true;
     }
     requestAnimationFrame(tick);
@@ -69,9 +69,10 @@ async function together() {
   await B.page.waitForFunction(() => window.__shown(document.getElementById('groupBanner')), null, { timeout: 20000 }); assert.match(await B.page.textContent('#gbText'), /enduro/); await B.page.click('#gbJoin');
   for (let i = 0; i < 2; i++) {
     for (const p of both) await atGate(p); const st = await Promise.all(both.map((p) => p.evaluate(() => { const d = window.__dirtline; return { i: d.stages.e.i, trail: d.ride.run.route.name, at: d.together.crew.group.at, who: d.field.list.map((r) => [r.who.name, r.who.time]) }; })));
+    for (const p of both) { const off = await p.evaluate(() => { const d = window.__dirtline, a = d.ride.run.route.pts[0]; return Math.hypot(d.bike.p.x - a.x, d.bike.p.z - a.z); }); assert.ok(off < 6, `stage ${i + 1}: ${off} m from its start`); }
     assert.equal(st[0].i, i); assert.deepEqual(st[1], st[0], 'both at the same gate against the same riders'); for (const p of both) await p.evaluate((n) => { window.__dirtline.renderEvery = n; }, settings.renderEvery);
     for (const p of both) await p.evaluate((at) => { Date.now = () => at + 200; }, st[0].at);
-    const [ta, tb] = await Promise.all([down(A.page), down(B.page, 1.5)]); assert.ok(ta.state === 'done' && tb.state === 'done');
+    const [ta, tb] = await Promise.all([down(A.page), down(B.page, 1.5)]); assert.ok(ta.state === 'done' && tb.state === 'done', JSON.stringify([ta, tb]));
     for (const p of both) await p.waitForFunction((i) => { const s = window.__dirtline.stages, me = s.e.riders; return s.done === i && [...me.values()].filter((r) => !r.bot && r.times[i]).length === 2; }, i, { timeout: 20000 });
     const T = await Promise.all(both.map((p) => p.evaluate(() => window.__dirtline.stages.table().map((r) => [r.id, r.total, r.place])))); assert.deepEqual(T[0], T[1]); assert.ok(T[0].length >= 5);
     assert.equal(await B.page.evaluate(() => document.getElementById('resNext').disabled), true, 'only the caller goes on');

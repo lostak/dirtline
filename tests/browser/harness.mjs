@@ -82,6 +82,14 @@ function helpers(ins) {
   };
   const name = (el) => el.id ? '#' + el.id : `${el.tagName.toLowerCase()} "${(el.textContent || el.getAttribute('aria-label') || '').trim().slice(0, 30)}"`;
   window.__shown = shown; window.__name = name;
+  // as soon as the start gate is open, the bike is put just past it: that is what starts the clock (src/runs.js)
+  window.__through = () => new Promise((ok) => {
+    const f = () => {
+      const d = window.__dirtline, run = d && d.ride && d.ride.run, b = d && d.bike; if (run && run.state === 'running') { ok(true); return; }
+      if (run && run.state === 'gate' && !d.ride.hold) { const [p, q] = run.route.pts, l = Math.hypot(q.x - p.x, q.z - p.z) || 1; b.p.x = p.x + (q.x - p.x) / l * 2.6; b.p.z = p.z + (q.z - p.z) / l * 2.6; b.p.y = d.world.height(b.p.x, b.p.z); }
+      requestAnimationFrame(f);
+    }; f();
+  });
   window.__probe = (el) => {
     if (typeof el === 'string') el = document.querySelector(el);
     if (!el) return ['missing'];

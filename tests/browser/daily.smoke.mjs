@@ -31,6 +31,7 @@ const shown = (page, sel) => page.evaluate((s) => window.__shown(document.queryS
 const riding = (page) => page.waitForFunction(() => { const d = window.__dirtline; return d.mode === 'ride' && d.ride && d.ride.run && !document.getElementById('hud').classList.contains('hide'); }, null, { timeout: 120000 });
 const state = (page) => page.evaluate(() => { const d = window.__dirtline, r = d.ride; return { search: location.search, fog: d.scene.fog.density, lights: Object.fromEntries(Object.entries(d.lights).map(([k, v]) => [k, v.fog])), run: r && r.run && { daily: r.run.daily, late: r.run.late, route: r.run.route.name }, dailyRoute: r && r.dailyRoute && r.dailyRoute.name, info: document.getElementById('runInfo').textContent }; });
 const finish = async (page) => {
+  await page.evaluate(() => window.__through());
   await page.evaluate(() => { const run = window.__dirtline.ride.run; run.at = run.route.len; });
   await page.waitForFunction(() => !document.getElementById('result').classList.contains('hide'), null, { timeout: 30000 });
   return page.evaluate(() => { const d = window.__dirtline; return { kind: document.getElementById('resKind').textContent, daily: document.getElementById('resDaily').textContent, share: document.getElementById('resChallenge').textContent, cal: window.__shown(document.getElementById('resDailyCal')), time: d.ride.lastRun.time, log: JSON.parse(JSON.stringify(d.progress.dailyLog)), days: [...d.progress.dailyDays].sort(), dailyStat: d.progress.stats.daily }; });
