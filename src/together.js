@@ -5,6 +5,7 @@ import { Voice, canTalk, micError } from './net/voice.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { GESTURE, Gesture, SAID, SENT, meet } from './gesture.js';
 import { Crew, REACTIONS, SAYINGS, DRAW_M, MAX_SHOWN, makeInvite, cleanInvite, validInvite, groundFit, raceTag, raceLog } from './crew.js';
+import { GROUP } from './groupshot.js';
 import { LocalTransport, SupabaseTransport } from './net/transport.js';
 import { supabaseClient } from './net/client.js';
 import { SUPABASE_URL, deviceId } from './online.js';
@@ -129,6 +130,7 @@ export class Together {
     if (k === 'far' && this.h.flewFar) this.h.flewFar(d);
     if (k === 'trail' && this.h.friendDrew) this.h.friendDrew(d);
     if (k === 'again' && this.h.friendAgain) this.h.friendAgain(d);
+    if (k === 'pose' && this.h.pose) this.h.pose(d.name);
     if (k === 'sky') { if (this.h.crewSky) this.h.crewSky(d); if (this.h.isOpen('crew')) this.renderPanel(); }
     if (k === 'newcomer') this.tellBests(d);
     if (k === 'best') { this.bestNews(d); if (this.h.isOpen('crew')) this.renderBests(); }
@@ -358,6 +360,13 @@ export class Together {
   // riders in this frame's coordinates, for the minimap and trail map
   dots() { return this.local.map((r) => ({ x: r.x, z: r.z, name: r.name, color: this.h.colors.jersey[r.jersey] || '#1f6feb' })).concat(this.marks.map((m) => ({ x: m.x, z: m.z, name: m.own ? 'Your mark' : `${m.name}'s mark`, color: m.color, mark: true }))); }
 
+  // A group photo of whoever stands near you (src/groupshot.js): everybody's game takes its own after the countdown
+  groupPhoto() {
+    const ride = this.h.getRide(), bike = this.h.getBike(), c = this.crew; if (!ride || !bike || !this.on || !c || !c.joined) return false;
+    if (!c.crew) { this.h.toast('Group photos are for private crews. Make one under Riders.', 3000); return false; }
+    if (!this.local.some((r) => r.d < GROUP.NEAR && !r.lift && !r.seat)) { this.h.toast('Roll up to a friend first: a group photo takes two.', 2600); return false; }
+    const g = ride.frame.toGeo(bike.p.x, bike.p.z); if (!this.h.pose('', true) || !c.pose({ lat: g.lat, lon: g.lon })) return false; this.h.pose(''); return true;
+  }
   // Point a spot out: the next jump in front of you, or where you stand; at: a place on the map
   pointOut(at = null) {
     const ride = this.h.getRide(), bike = this.h.getBike(), world = this.h.getWorld(), c = this.crew; if (!ride || !bike || !world || !this.on || !c || !c.joined) return false;
@@ -452,16 +461,17 @@ export class Together {
       this.h.teleport(r.x - fx * 9, r.z - fz * 9, r.s.yaw);
     };
     // phones: the same words and reactions from a button on the ride itself (a keyboard has 1 to 6)
-    $('chatPop').innerHTML = SAYINGS.map((t, i) => `<button data-i="${i}">${esc(t)}</button>`).join('') + `<div><button data-spot="1" aria-label="Mark the jump ahead for the others">📍</button>${REACTIONS.map((e) => `<button data-e="${e}" aria-label="React ${e}">${e}</button>`).join('')}</div>`;
+    $('chatPop').innerHTML = SAYINGS.map((t, i) => `<button data-i="${i}">${esc(t)}</button>`).join('') + `<button data-pose="1" class="wide">📸 Group photo</button><div><button data-spot="1" aria-label="Mark the jump ahead for the others">📍</button>${REACTIONS.map((e) => `<button data-e="${e}" aria-label="React ${e}">${e}</button>`).join('')}</div>`;
     $('chatBtn').onclick = () => this.beside && !(this.crew && this.crew.peers && this.crew.peers.size) ? this.signal('🙌') : this.openChat($('chatPop').classList.contains('hide'));
     $('chatPop').onclick = (e) => {
       const b = e.target.closest('button'); if (!b || !this.crew) return;
-      if (b.dataset.spot) this.pointOut(); else if (b.dataset.e) this.signal(b.dataset.e); else this.say(Number(b.dataset.i));
+      if (b.dataset.pose) this.groupPhoto(); else if (b.dataset.spot) this.pointOut(); else if (b.dataset.e) this.signal(b.dataset.e); else this.say(Number(b.dataset.i));
       this.openChat(false);
     };
     $('crewVoice').onclick = () => (this.voice.state === 'off' ? this.startVoice() : this.voice.stop());
     $('micBtn').onclick = () => this.voice.setMuted(!this.voice.muted);
     $('crewGroupGo').onclick = () => this.callGroup();
+    $('crewPhoto').onclick = () => { if (this.groupPhoto() && this.h.isOpen('crew')) this.h.togglePanel('crew'); };
     $('crewEnduro').onclick = () => { const r = this.h.currentRoute(); if (r && this.crew && this.h.enduro(r) && this.h.isOpen('crew')) this.h.togglePanel('crew'); };
     $('wbNext').onclick = () => this.nextWatch();
     $('wbRide').onclick = () => this.stopWatch();
@@ -472,6 +482,7 @@ export class Together {
     $('gbClose').onclick = () => { if (this.crew && this.crew.group) this.crew.group.dismissed = true; $('groupBanner').classList.add('hide'); };
   }
   openChat(on) {
+    if (on) $('chatPop').querySelector('[data-pose]').classList.toggle('hide', !(this.crew && this.crew.crew));   // (strangers who happen to ride by take no photos together)
     clearTimeout(this.chatT); $('chatPop').classList.toggle('hide', !on); $('chatBtn').setAttribute('aria-expanded', String(!!on));
     if (on) this.chatT = setTimeout(() => this.openChat(false), 6000);   // (left open by mistake: out of the way again)
   }
@@ -571,6 +582,7 @@ export class Together {
     $('crewEnduro').disabled = !route || !c.joined;
     $('crewGroupGo').textContent = route ? `Group run: ${route.name}` : 'Group run (ride near a trail first)';
     const on = c.bike && c.bike.s.ph !== 'over' ? c.gameKind() : null, state = (kind, leave, join, call) => (on !== kind ? call : c.inBike() ? leave : c.canJoin() ? join : call);
+    $('crewPhoto').classList.toggle('hide', !this.crew.crew); $('crewPhoto').disabled = !this.crew.peers.size;
     $('crewBike').textContent = state('bike', 'Leave the game', 'Join the game of B-I-K-E', 'Play B-I-K-E'); $('crewJam').textContent = state('jam', 'Leave the jam', 'Join the trick jam', 'Trick jam, 90 s');
     $('crewFox').textContent = state('fox', 'Leave Foxtail', 'Join Foxtail', 'Foxtail, 2 min');
     const alone = !c.joined || ![...c.peers.values()].some((p) => c.together(p));

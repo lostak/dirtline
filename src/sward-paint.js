@@ -10,7 +10,8 @@
 // other, and throws its shadow. So the ground has relief up close that costs the frame nothing; when the sun moves, the
 // tile worker paints it again (src/sward.js). Up in the texture is +z in the world, right is +x, and so whoever lays it
 // on the ground must not turn it, or the light comes from the wrong side.
-export const SWARD = { SIZE: 1024, M: 2.4, BLADES: 60000, UNDER: 0.45, TUFT: 20, CLOVER: 1300, STONES: 520, TIP: 0.5, HEAP: 0.9, STRAW: [0.12, 0.5] };   // TIP: lighter than this the blades turn chalky, so it goes up slower from there; UNDER: the share of its blades that are short growth, TUFT: blades to a tuft; M: metres one tile covers; HEAP: how much lighter the turf
+export const SWARD = { SIZE: 1024, M: 2.4, BLADES: 60000, UNDER: 0.45, TUFT: 20, CLOVER: 1300, STONES: 520, TIP: 0.5, HEAP: 0.9, STRAW: [0.12, 0.5],
+  TUSSOCK: { N: 230, BLADES: 34, LONG: [15, 19], WIDE: 1, HEART: 15, DARK: 0.7 } };   // TIP: lighter than this the blades turn chalky, so it goes up slower from there; UNDER: the share of its blades that are short growth, TUFT: blades to a tuft; M: metres one tile covers; HEAP: how much lighter the turf
 // is in its tufts, a hand wide, than between them (which still shows where single blades are too fine to); STRAW: the share of dry blades in a tuft, and how many more between
 // STONE: how much of a pebble stands out (of its radius), CRUMBS: how many crumbs of earth to a stone, CLOD: [20 cm, 5 cm, 2 cm lumps], BLADE: the turf's depth, TUFT: and how much
 // higher it stands in tufts (all m);
@@ -61,6 +62,17 @@ function matter(N, blades, stones) {
     for (let k = 0; k < SWARD.TUFT; k++) {
       const id = j * SWARD.TUFT + k + 50021, a = way + (hash(id, 13) + hash(id, 19) - 1) * 2.6, r = hash(id, 20) * 5 * u, b = hash(id, 21) * 6.28, dry = hash(id, 22) < 0.75 ? old : straw(id, x0, y0);
       blade(x0 + Math.cos(b) * r, y0 + Math.sin(b) * r, a, (8 + hash(id, 14) * 17) * big * u, 0.62, (hash(id, 15) - 0.5) * 0.09, tone * (0.4 + 0.3 * over + 0.3 * hash(id, 16)), dry, RELIEF.BLADE * (0.3 + 0.5 * over));
+    }
+  }
+  // ... and here and there a tussock of broad blades (cocksfoot, sedge) over a dark heart: from the saddle a pixel is wider than a fine blade, and
+  // these still show
+  const T = SWARD.TUSSOCK, many = Math.round(T.N * blades / SWARD.BLADES); for (let j = 0, k0 = 0; k0 < many * 6 && j < many; k0++) {
+    const x0 = hash(k0, 61) * N, y0 = hash(k0, 62) * N; if (TU[w(Math.floor(y0)) * N + w(Math.floor(x0))] < hash(k0, 63)) continue; j++;
+    const way = comb(x0, y0) + (hash(k0, 64) - 0.5) * 2, big = 0.7 + 0.6 * hash(k0, 65), tone = 0.8 + 0.4 * hash(k0, 66), old = straw(k0 + 91009, x0, y0), e = Math.ceil(T.HEART * big * u);
+    for (let dy = -e; dy <= e; dy++) for (let dx = -e; dx <= e; dx++) { const q = 1 - (dx * dx + dy * dy) / (e * e); if (q > 0) R[w(Math.floor(y0) + dy) * N + w(Math.floor(x0) + dx)] *= 1 - T.DARK * q; }
+    for (let k = 0; k < T.BLADES; k++) {
+      const id = k0 * T.BLADES + k + 700001, over = k / T.BLADES, a = way + (hash(id, 13) + hash(id, 19) - 1) * 3.4, r = hash(id, 20) * 4 * u, b = hash(id, 21) * 6.28;
+      blade(x0 + Math.cos(b) * r, y0 + Math.sin(b) * r, a, (T.LONG[0] + hash(id, 14) * T.LONG[1]) * big * u, T.WIDE, (hash(id, 15) - 0.5) * 0.045, tone * (0.34 + 0.34 * over + 0.3 * hash(id, 16)), hash(id, 22) < 0.8 ? old : straw(id, x0, y0), RELIEF.BLADE * (0.9 + 0.9 * over));
     }
   }
   // and clover in patches: three round leaves on a stalk, a paler mark on each

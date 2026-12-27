@@ -240,7 +240,7 @@ export function photoName(place, trail, date = new Date()) {
 // rider: whose picture it is when it isn't you; company: who else is in it (src/company.js withWords)
 export function photoCaption({ trail = '', place = '', speed = 0, imperial = false, clock = '', trick = '', rider = '', company = '' } = {}) {
   const v = Math.round(speed * (imperial ? 2.23694 : 3.6));
-  const line = [rider, trick, trail ? place : '', `${v} ${imperial ? 'mph' : 'km/h'}`, clock, company].filter(Boolean).join(' · ');
+  const line = [rider, trick, trail ? place : '', speed == null ? '' : `${v} ${imperial ? 'mph' : 'km/h'}`, clock, company].filter(Boolean).join(' · ');
   return { title: trail || place || 'Dirtline', line };
 }
 // How far up a picture of H pixels goes so that its middle is that of the free part between the bars (top, bottom: where that begins and
