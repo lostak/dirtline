@@ -7,6 +7,7 @@ import '../src/cloudshade.js';
 import { habitOf, wideAt } from '../src/stature.js';
 import { installTerrainShade } from '../src/terrainshade.js';
 import { TSH, CROWN, castPoint, OccField, GroundGrid, treeShadeAt, woodsOf, TreeShade, installTreeShade, TREE_TEX, TREE_R, TREE_S } from '../src/treeshade.js';
+import { LIGHTS } from '../src/scene.js';
 import { SPRUCE } from '../src/foliage.js';
 
 const flat = () => 0;
@@ -231,4 +232,16 @@ test('a house hides the sky from the ground at its foot, less the further off, a
   let now = 0; const run = () => { for (let i = 0; i < 4000; i++) { T.update(world, 0, 0, sun, 'low', (now += 16)); if (!T.job) break; } }; run(); const b1 = T.at(0, 0, 5.4)[1]; assert.ok(b1 < 0.75 && T.at(0, 0, 12)[1] === 1);
   const gh = TREE_TEX.ground.image.data; let woods = 0; for (let i = 1; i < gh.length / 2; i += 2) woods = Math.max(woods, gh[i]); assert.equal(woods, 0);
   assert.equal(T.at(14, 0, 0)[1], 1); world.buildings.list.push({ outer: box(15, -5, 8, 10), base: 0, top: 7 }, { outer: box(200, 0, 5, 5) }); world.buildings.built = 2; now += TSH.WAIT + 100; T.update(world, 0, 0, sun, 'low', now); run(); assert.ok(T.at(14.6, 0, 0)[1] < 0.75);
+});
+
+test('a low sun slants in: its flecks are longer, brighter and more; far off their mean is what they come to', () => {
+  // the shader's noise, with table numbers for its hash
+  const T = Float64Array.from({ length: 65536 }, (_, i) => { let h = Math.imul(i + 1, 0x9e3779b1); h ^= h >>> 15; h = Math.imul(h, 0x85ebca6b); h ^= h >>> 13; return (h >>> 0) / 2 ** 32; });
+  const at = (x, y) => T[((x & 255) << 8) | (y & 255)], S = (f) => f * f * (3 - 2 * f), mix = (a, b, k) => a + (b - a) * k;
+  const noise = (x, y) => { const i = Math.floor(x), j = Math.floor(y), u = S(x - i), v = S(y - j); return mix(mix(at(i, j), at(i + 1, j), u), mix(at(i, j + 1), at(i + 1, j + 1), u), v); };
+  const mean = (cut) => { let s = 0, n = 0; for (let x = 0; x < 90; x += 0.31) for (let y = 0; y < 90; y += 0.29, n++) s += S(Math.min(1, Math.max(0, (noise(x, y) * 0.6 + noise(x * 2.3, y * 2.3) * 0.4 - cut) / TSH.FLECK_CUT[1]))); return s / n; };
+  assert.ok(Math.abs(mean(TSH.FLECK_CUT[0]) - TSH.FLECK_MEAN) < 0.015, `high sun ${mean(TSH.FLECK_CUT[0])}`); assert.ok(Math.abs(mean(TSH.LOW.CUT) - TSH.LOW.MEAN) < 0.015, `low sun ${mean(TSH.LOW.CUT)}`);
+  assert.ok(TSH.LOW.FLECK > TSH.FLECK && TSH.LOW.FLECK < 1);
+  // day keeps its round ones, golden hour has the long ones in full
+  const run = (d) => Math.hypot(d[0], d[2]) / d[1]; assert.ok(run(LIGHTS.day.dir) <= TSH.LOW.RUN[0], `day ${run(LIGHTS.day.dir)}`); assert.ok(run(LIGHTS.golden.dir) >= TSH.LOW.RUN[1], `golden ${run(LIGHTS.golden.dir)}`);
 });

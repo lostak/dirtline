@@ -50,7 +50,9 @@ export class Skies {
   clear(L) { return L.air ? Math.min(1, L.airK ?? 1) : 0; }
   // a new light: at once, from what is ready. hor, zen, mid: its own three colours (as displayed), for what of the sky is not clear
   set(L, hor, zen, mid) {
-    this.L = L; this.plain = plainSky(hor, zen, mid); const k = this.clear(L); this.fit = null; this.done = '';
+    this.L = L; this.plain = plainSky(hor, zen, mid); const k = this.clear(L);
+    if (k > 0 && this.fit && this.done === this.key()) { this.mix(); SKY_F.set(this.want); this.turn++; return; }   // (the same sun on another side: the same sky, turned)
+    this.fit = null; this.done = '';
     if (k > 0 && this.air && !this.job) { const g = this.fitJob(); while (!g.next().done) ; } else if (k > 0) { const r = ready(L); this.fit = r.slice(0, 36); this.glow = r.slice(36); } else this.glow = null;
     this.mix(); SKY_F.set(this.want); this.turn++;
   }
@@ -63,7 +65,7 @@ export class Skies {
     const key = this.key(), s = sunFor(L.dir, L.air[0]), r = yield* fitting(this.air, s, this.up, L.air[1]); if (this.L !== L) return;
     const sun = this.air.sun(s, this.up), top = Math.max(...sun, 1e-6); this.glow = sunlit(sun); this.fit = r.F; this.done = key; this.mix();
   }
-  key() { return this.L && this.L.air ? `${this.L.air.map((v) => v.toFixed(2)).join()} ${this.L.dir.map((v) => v.toFixed(3)).join()} ${this.up}` : ''; }
+  key() { return this.L && this.L.air ? `${this.L.air.map((v) => v.toFixed(2)).join()} ${this.up}` : ''; }
   // a frame: up: metres above the sea here; now(): ms. True when the colours moved
   tick(dt, up, now) {
     if (!this.L) return false; const at = Math.min(AIRY.TOP, Math.max(0, Math.round((up || 0) / AIRY.STEP) * AIRY.STEP));
