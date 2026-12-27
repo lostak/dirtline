@@ -32,8 +32,11 @@ const IN = 8, LAID = [QUALITY, BEYOND, YONDER];
 // under tree canopy (world.canopyAt, from the imagery) the floor is needles and shade, not meadow: tufts thin
 // out to UNDER of their open-ground count at full canopy and turn toward the duff colour
 // ... but a trail lets the light in: along its edges they stand at EDGE of that count, down to UNDER by OUT m from it
-export const UNDER = 0.3, SUNLIT = { EDGE: 0.85, IN: 0.8, OUT: 2.6 };
-export const underTrees = (off) => UNDER + (SUNLIT.EDGE - UNDER) * Math.min(1, Math.max(0, (SUNLIT.OUT - off) / (SUNLIT.OUT - SUNLIT.IN)));
+export const UNDER = 0.3, SUNLIT = { EDGE: 0.95, IN: 1.6, OUT: 4.5 };
+// ... and how far such grass goes to a meadow's green, and its light (woods' turf is darker than the open land the photo's colour is from)
+export const GLADE = { K: 0.8, LIGHT: 0.72 };
+export const lightOf = (off) => Math.min(1, Math.max(0, (SUNLIT.OUT - off) / (SUNLIT.OUT - SUNLIT.IN)));
+export const underTrees = (off) => UNDER + (SUNLIT.EDGE - UNDER) * lightOf(off);
 // how thick the grass stands on what the photo shows: full on green ground, thin on bare soil, a few blades among stones
 export const STAND = { veg: 1, moor: 0.95, soil: 0.7, stone: 0.16, litter: 0.6 };
 // Grass does not stand evenly: it thins to THIN of its count and SHORT of its height in ragged patches a few metres across that
@@ -283,7 +286,7 @@ export class Grass {
       if (h1 > 0.78) continue;
       const gx = (i + h2) * S, gz = (j + hash(i - 11, j + 5)) * S, thick = patchy(gx, gz), lot = hash(i + 19, j + 23);
       if (!world.terrain.has(gx, gz)) { incomplete = true; continue; }
-      const tr = world.index.nearest(gx, gz, 3.5, (t) => t.kind !== 'run');
+      const tr = world.index.nearest(gx, gz, SUNLIT.OUT + 1.2, (t) => t.kind !== 'run');
       const off = tr ? tr.dist - tr.trail.width / 2 : 9; if (off < (this.far ? 0.6 : VERGE.GAP)) continue;         // the trail itself stays bare
       const { verge, full, share: stand } = standing(thick, this.far ? 9 : off, this.q.open); if (lot > stand) continue;
       // (what is quick to ask comes first: under dense crowns most spots end here)
@@ -308,9 +311,10 @@ export class Grass {
       m.compose(p, q, s); mat.push(...m.elements);
       const v = 0.85 + h2 * 0.3;
       { const k = shadowShare(c.r * 0.3 + c.g * 0.59 + c.b * 0.11), G = SHADOWED.GRASS; if (k > 0) c.setRGB(c.r + (G[0] - c.r) * k, c.g + (G[1] - c.g) * k, c.b + (G[2] - c.b) * k); }
-      c.setRGB(...meadow([c.r, c.g, c.b], hue)); const l = c.r * 0.3 + c.g * 0.59 + c.b * 0.11;
+      const glade = cv * (this.far ? 0 : lightOf(off)); dry *= 1 - glade;   // (the ground there wears the crowns' green in the photo, whatever the open land round it looks like, and so does its grass)
+      c.setRGB(...meadow([c.r, c.g, c.b], hue)); if (glade > 0) { const u = (c.r * 0.3 + c.g * 0.59 + c.b * 0.11) * (1 - glade * (1 - GLADE.LIGHT)), k = glade * GLADE.K; c.setRGB(c.r + (u * hue[0] - c.r) * k, c.g + (u * hue[1] - c.g) * k, c.b + (u * hue[2] - c.b) * k); } const l = c.r * 0.3 + c.g * 0.59 + c.b * 0.11;
       c.setRGB(...[c.r, c.g, c.b].map((u, k) => u + (l * STRAW[k] - u) * dry));
-      if (cv > 0) { const k = cv * 0.42; c.setRGB(c.r + (DUFF[0] - c.r) * k, c.g + (DUFF[1] - c.g) * k, c.b + (DUFF[2] - c.b) * k); }
+      if (cv > 0) { const k = (cv - glade) * 0.42; c.setRGB(c.r + (DUFF[0] - c.r) * k, c.g + (DUFF[1] - c.g) * k, c.b + (DUFF[2] - c.b) * k); }
       // that is the photo's colour: now what has to be lit to look like it, as the ground itself does (src/phototrue.js)
       col.push(...photoAlbedo([c.r, c.g, c.b]).map((u) => u * v));
       // a flower beside this tuft, in a flowering patch on open, gentle ground

@@ -15,6 +15,7 @@ import { FAR, cleanFar } from './farflag.js';
 import { decodeTrail } from './drawn.js';
 import { BALL, packBall, cleanBall, cleanHit } from './snowball.js';
 import { AGAIN, cleanAgain, packAgain } from './again.js';
+import { GROUP, cleanPose, packPose } from './groupshot.js';
 import { OneSky, cleanSky } from './crewsky.js';
 import { BEST, CrewBests, cleanBests, cleanKey, cleanSecs, packBests } from './crewbest.js';
 import { DAY, CrewDay } from './crewday.js';
@@ -550,6 +551,9 @@ export class Crew {
     } else if (m.type === 'again') {        // they ride one jump again and again (src/again.js): private crews only
       const now = this.clock(), c = cleanAgain(m); if (!this.crew || !p || !c || now - (p.againAt ?? -1e9) < AGAIN.MS / 2) return;
       p.againAt = now; this.addFeed({ name, text: 'is working on a jump', kind: 'spot', id: from }); this.onChange('again', { id: from, name, ...c });
+    } else if (m.type === 'pose') {         // they call everybody near for a group photo (src/groupshot.js): private crews only
+      const now = this.clock(), c = cleanPose(m), me = this.lastState; if (!this.crew || !p || !c || !me || now - (p.poseAt ?? -1e9) < GROUP.REST / 2 || geoDist(me.lat, me.lon, c.lat, c.lon) > GROUP.NEAR) return;
+      p.poseAt = now; this.onChange('pose', { id: from, name });
     } else if (m.type === 'ball') {         // a snowball (src/snowball.js)
       const now = this.clock(), c = cleanBall(m); if (!p || !c || now - (p.ballAt ?? -1e9) < BALL.REST / 2) return; p.ballAt = now; this.onChange('ball', { id: from, name, ...c });
     } else if (m.type === 'hit') {          // theirs met somebody
@@ -677,6 +681,11 @@ export class Crew {
   again(s) {
     const now = this.clock(); if (!this.crew || !this.peers.size || now - (this.lastAgain ?? -1e9) < AGAIN.MS) return false;
     this.lastAgain = now; this.send({ type: 'again', ...packAgain(s) }); return true;
+  }
+  // You call those near you for a group photo, from here: true when it went
+  pose(g) {
+    const now = this.clock(); if (!this.crew || !this.peers.size || now - (this.lastPose ?? -1e9) < GROUP.REST) return false;
+    this.lastPose = now; this.send({ type: 'pose', ...packPose(g) }); return true;
   }
   // a snowball of yours, and whom it met
   ball(b) { if (this.peers.size) this.send({ type: 'ball', ...packBall(b) }); }

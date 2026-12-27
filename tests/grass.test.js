@@ -384,3 +384,15 @@ test('grass takes the colour of the ground under it as soon as that is known, no
   // and once it is known, nothing is laid again
   let built = 0; const make = Grass.prototype.planting; Grass.prototype.planting = function (...a) { built++; return make.apply(this, a); }; lay(); Grass.prototype.planting = make; assert.equal(built, 0);
 });
+
+test('a tile that is woods all over: its ground has the green of its own crowns, never black, and grass grows along the trail there, as green as the ground', () => {
+  const W = 256, px = new Uint8ClampedArray(W * W * 4), crowns = [[52, 74, 38], [40, 62, 34]]; for (let i = 0; i < W * W; i++) px.set([...crowns[(i ^ (i >> 8)) & 1], 255], i * 4);
+  const g = coverGrid(px, W, W); let n = 0; for (let i = 0; i < g.length; i += 3) { for (let a = 0; a < 3; a++) assert.ok(g[i + a] >= crowns[1][a] - 1 && g[i + a] <= crowns[0][a] + 1, `${g[i + a]}`); n++; } assert.equal(n, COVER_G * COVER_G);
+  // a trail through it, 2 m wide along z = 40
+  const own = [46, 68, 36], w = { ...fakeWorld(() => 1), tintAt: () => null, coverAt: () => own }; w.index = { nearest: (x, z, r) => (Math.abs(z - 40) < r ? { dist: Math.abs(z - 40), trail: { width: 2, kind: 'mtb' } } : null) };
+  const grass = (over) => { const G = new Grass({ add() {}, remove() {} }); G.q = { R: 16, S: 0.36, open: 1 }; return G.buildChunk({ ...w, ...over }, 1, 2); }, near = (k, a, b) => { let s = 0; for (let i = 0; i < k.n; i++) { const d = Math.abs(k.mat[i * 16 + 14] - 40) - 1; if (d >= a && d < b) s++; } return s / (b - a); };
+  const lit = grass(), dark = near(lit, 5, 7); assert.ok(near(lit, 0.5, 2) > dark * 1.8 && dark > 0, `${near(lit, 0.5, 2)} by the trail, ${dark} under the trees`); assert.equal(grass({ coverAt: () => [0, 0, 0] }).n, 0, 'black ground is no ground to grow on');
+  // whatever the open land is like whose colour the photo gives for it
+  const green = (k) => { let r = 0, v = 0, m = 0; for (let i = 0; i < k.n; i++) if (Math.abs(k.mat[i * 16 + 14] - 40) < 2.4) { r += k.col[i * 3]; v += k.col[i * 3 + 1]; m++; } assert.ok(m > 20); return v / r; }, tan = { coverAt: () => [110, 107, 75] }, wood = green(grass(tan)), open = green(grass({ ...tan, canopyAt: () => 0 }));
+  assert.ok(wood > 1.1 && wood > open * 1.15, `${wood} in the woods, ${open} in the open`);
+});

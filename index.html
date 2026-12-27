@@ -111,6 +111,7 @@
 <link rel="modulepreload" href="src/plantings.js">
 <link rel="modulepreload" href="src/farflag.js">
 <link rel="modulepreload" href="src/again.js">
+<link rel="modulepreload" href="src/groupshot.js">
 <link rel="modulepreload" href="src/snowball.js">
 <link rel="modulepreload" href="src/crewsky.js"><link rel="modulepreload" href="src/crewbest.js"><link rel="modulepreload" href="src/tilt.js">
 <link rel="modulepreload" href="src/crewday.js">
@@ -608,9 +609,9 @@ body.touch #findZone{left:calc(236px + var(--sal));right:calc(202px + var(--sar)
 #chatBtn,#chatPop{display:none}
 body.touch #chatBtn:not(.hide){position:absolute;display:grid;place-items:center;width:44px;height:44px;border-radius:22px;color:#fff;z-index:6;pointer-events:auto;top:calc(80px + var(--sat));left:calc(14px + var(--sal))}
 #chatBtn svg{width:21px;height:21px}
-body.touch #chatPop:not(.hide){position:absolute;display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;width:336px;padding:8px;border-radius:16px;z-index:8;pointer-events:auto;top:calc(80px + var(--sat));left:calc(66px + var(--sal))}
+body.touch #chatPop:not(.hide){position:absolute;display:grid;grid-template-columns:repeat(4,1fr);gap:6px;width:404px;padding:8px;border-radius:16px;z-index:8;pointer-events:auto;top:calc(80px + var(--sat));left:calc(66px + var(--sal))}
 #chatPop button{min-height:42px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.07);color:var(--ink);font:650 13px Inter,sans-serif}#chatPop button:active{transform:scale(.95)}
-#chatPop div{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:4px}#chatPop div button{flex:1 0 42px;font-size:19px;padding:0}
+#chatPop .wide{grid-column:span 2}#chatPop div{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:4px}#chatPop div button{flex:1 0 42px;font-size:19px;padding:0}
 @media (orientation:portrait){body.touch #chatBtn:not(.hide){top:calc(246px + var(--sat));left:calc(12px + var(--sal))}body.touch #chatPop:not(.hide){grid-template-columns:1fr 1fr;width:236px;top:calc(246px + var(--sat));left:calc(64px + var(--sal))}}
 /* a snowball: there while snow lies and somebody is near enough to throw at */
 #ballBtn{position:absolute;display:flex;align-items:center;justify-content:center;gap:7px;height:44px;min-width:44px;border-radius:22px;color:#fff;z-index:6;pointer-events:auto;left:calc(16px + var(--sal));bottom:calc(204px + var(--sab));transition:opacity .15s,transform .1s}#ballBtn.hide{display:none}#ballBtn svg{width:23px;height:23px}#ballBtn:active{transform:scale(.93)}#ballBtn.wait{opacity:.45}
@@ -1076,7 +1077,7 @@ body.portal { -webkit-user-select: none; user-select: none; }
   <div class="crewbtns"><button class="btn go sm" id="crewNew">Start a private crew</button><button class="btn go sm hide" id="crewInvite">Invite friends</button><button class="btn sm hide" id="crewLeave">Back to public</button></div>
   <p class="crewsky hide" id="crewSky"></p>
   <div class="tfilter"><input id="crewCode" placeholder="Crew code" maxlength="8" autocomplete="off" spellcheck="false" enterkeyhint="go"><button class="btn sm" id="crewJoin">Join crew</button></div>
-  <div class="crewbtns"><button class="btn sm" id="crewGroupGo">Group run</button><button class="btn sm" id="crewEnduro" title="Three trails, one after the other: the lowest total time wins">Enduro, 3 stages</button><button class="btn sm" id="crewBike" title="One lands a trick, the others match it or take a letter">Play B-I-K-E</button><button class="btn sm" id="crewJam" title="90 seconds, your best three tricks count. With friends, or against your own best">Trick jam, 90 s</button><button class="btn sm" id="crewFox" title="One rider wears the fox's tail. Ride up close and it is yours. Whoever keeps it longest wins">Foxtail, 2 min</button><button class="btn go sm hide" id="crewVoice">Talk to your crew</button></div>
+  <div class="crewbtns"><button class="btn sm" id="crewGroupGo">Group run</button><button class="btn sm" id="crewEnduro" title="Three trails, one after the other: the lowest total time wins">Enduro, 3 stages</button><button class="btn sm" id="crewPhoto" title="Three, two, one: everybody near you gets the same picture of you all">Group photo</button><button class="btn sm" id="crewBike" title="One lands a trick, the others match it or take a letter">Play B-I-K-E</button><button class="btn sm" id="crewJam" title="90 seconds, your best three tricks count. With friends, or against your own best">Trick jam, 90 s</button><button class="btn sm" id="crewFox" title="One rider wears the fox's tail. Ride up close and it is yours. Whoever keeps it longest wins">Foxtail, 2 min</button><button class="btn go sm hide" id="crewVoice">Talk to your crew</button></div>
   <div id="crewReact" class="reacts"></div>
   <div id="crewSay" class="says"></div>
   <div class="body"><div id="crewList"></div><button class="btn sm hide" id="crewDay">Crew day card</button><div id="crewBests" class="tricks bests hide"></div><div id="crewTricks" class="tricks hide"></div><div id="crewFeed" class="feed muted"></div></div>

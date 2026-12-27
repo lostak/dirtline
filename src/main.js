@@ -13,6 +13,8 @@ import { overpass, IMAGERY } from './loader.js';
 import { bakedList, creditsAt } from './baked.js';
 import { loadAreaFromTiles } from './osmtiles.js';
 import { fallAlong, fallOf, mainFall, sunOver } from './sunside.js';
+import { GROUP, groupEye, handOf, poseWords } from './groupshot.js';
+import { Gesture } from './gesture.js';
 import { FIND } from './finder.js';
 import { GHOST, lookCode, readLook, ghostKit, ghostName } from './ghostlook.js';
 import { Board, riderName, NAME_RE, LEADERBOARDS_LIVE, packGhost, unpackGhost } from './online.js';
@@ -1574,31 +1576,32 @@ function raisePicture(px) {
   S.camera.view = px ? { enabled: true, fullWidth: W, fullHeight: H, offsetX: 0, offsetY: px, width: W, height: H } : null; S.camera.updateProjectionMatrix();
 }
 // a rider as a frame of a recording has them; st: what is kept from frame to frame (how they stand on the trail, their foot down)
-function poseThen(model, f, st, dt) {
+function poseThen(model, f, st, dt, sign = null) {
   model.position.set(f.x, f.y + world.sit(st, f.x, f.z, 0), f.z); model.userData.seat = st.seat;
   model.rotation.order = 'YXZ';
   const fell = f.crash && falls.get(f.fall);
   st.foot ||= new FootDown(); st.foot.step(dt, { speed: f.speed, grounded: f.y - world.height(f.x, f.z) < 0.15, crashed: f.crash > 0 }, { x: f.x, y: model.position.y, z: f.z, yaw: f.yaw }, (x, z) => world.top(x, z));
   model.rotation.set(f.pitch, f.yaw, f.crash ? -1.3 * Math.min(1, f.spin) : -f.lean);
-  poseRider(model, { foot: st.foot, wheel: f.wheel, crank: f.crank, crouch: f.crouch, steer: f.steer, susp: f.susp, suspF: f.sf, suspR: f.sr, steerAngle: f.da, stance: f.stance, look: f.look, stand: f.stand, lean: f.lean, crashed: f.crash > 0, spin: f.spin, fwdLean: f.fwd, wind: f.speed, air: f.air, airRef: f.ref, airRoll: f.roll, up: f.up, style: f });
+  poseRider(model, { foot: st.foot, wheel: f.wheel, crank: f.crank, crouch: f.crouch, steer: f.steer, susp: f.susp, suspF: f.sf, suspR: f.sr, steerAngle: f.da, stance: f.stance, look: f.look, stand: f.stand, lean: f.lean, crashed: f.crash > 0, spin: f.spin, fwdLean: f.fwd, wind: f.speed, air: f.air, airRef: f.ref, airRoll: f.roll, up: f.up, style: f, sign });
   if (fell) poseFallen(model, trackAt(fell.track, f.ft), fell.o, f.ft, f.wheel);
 }
 function replayFrame(dt, now) {
   const r = replay, on = r.on, f = on.f, gone = r.player.playing ? dt * r.player.speed : 0;   // f: whom the camera follows
-  together.update(dt, now, false); poseThen(rider, r.f, r, gone); together.showPast(r.past, (m, f, id) => poseThen(m, f, (r.feet ||= new Map()).get(id) || r.feet.set(id, {}).get(id), gone));
+  together.update(dt, now, false); poseThen(rider, r.f, r, gone, r.group && r.group.hand(together.crew ? together.crew.me.id : 'me')); together.showPast(r.past, (m, f, id) => poseThen(m, f, (r.feet ||= new Map()).get(id) || r.feet.set(id, {}).get(id), gone, r.group && r.group.near(f) && r.group.hand(id)));
   if (r.player.playing && f.speed > 3) { const d = forwardOf(f.yaw); dust.ride(f.x, f.y, f.z, d.x, d.z, footing(f.x, f.z, { speed: f.speed, grounded: f.y - world.height(f.x, f.z) < 0.3, crashed: f.crash }), dt * r.player.speed); }
   dust.update(dt); tracks.update(dt);
   const fell = f.crash && falls.get(f.fall);
   setFirstPerson(rider, false);
   ghostModel.visible = false;
   if (r.player.playing) for (const p of [{ f: r.f, model: rider }, ...r.past]) if (p.model && !(p.f.crash > 0)) breath(p.model, p.f.yaw, p.f.speed, gone); airs(dt);
-  const k = camAt(r.cam, on.clip, on.t, (x, z) => world.height(x, z), r.free);
+  const k = r.group && r.cam === 'group' ? r.group.view() : camAt(r.cam, on.clip, on.t, (x, z) => world.height(x, z), r.free);
   rpEye.set(k.eye.x, k.eye.y, k.eye.z); rpLook.set(k.look.x, k.look.y, k.look.z);
   if (fell) {   // the recording knows where the bike came down; the camera goes along with the rider
     const h = heart(trackAt(fell.track, f.ft), fell.o, 0.85), q = Math.min(1, f.ft * 2.5), x = (h.x - f.x) * q, y = (h.y - f.y - 0.7) * q, z = (h.z - f.z) * q;
     rpEye.sub(rpLook).multiplyScalar(1 + 0.2 * q * Math.min(4, h.apart)); rpLook.x += x; rpLook.y += y; rpLook.z += z; rpEye.add(rpLook); rpEye.y = Math.max(rpEye.y, world.height(rpEye.x, rpEye.z) + 0.9);
   }
-  if (k.kind !== 'free' && !f.crash) clearSight(rpLook, rpEye);
+  if (k.kind !== 'free' && k.kind !== 'group' && !f.crash) clearSight(rpLook, rpEye);
+  if (r.group && r.group.wait > 0 && --r.group.wait === 0) takePhoto();   // (a few pictures first: the grass and the leaves are laid out for where you look)
   S.camera.position.copy(rpEye); S.camera.lookAt(rpLook);
   const fov = baseFov(innerWidth / innerHeight) + (k.kind === 'drone' ? -6 : k.kind === 'trailside' ? -10 : 0);
   if (Math.abs(S.camera.fov - fov) > 0.05) { S.camera.fov = fov; S.camera.updateProjectionMatrix(); }
@@ -1624,7 +1627,7 @@ function capturePhoto() {
   const run = r.run, f = r.on.f;
   r.photo = {
     raw, cap: settings.photoCap !== '0', name: photoName(ride.place.name, run ? run.route.name : '', new Date()),
-    caption: photoCaption({ trail: run ? run.route.name : '', place: ride.place.name, speed: f.speed, imperial: settings.units === 'imperial', clock: run ? fmtTime(Math.min(run.time, r.player.t)) : '', trick: (replayMarkNow(r) || {}).words || '', rider: r.on.id ? r.on.who.name : '', company: withWords(inShot(r)) }),
+    caption: photoCaption({ trail: run ? run.route.name : '', place: ride.place.name, speed: r.group ? null : f.speed, imperial: settings.units === 'imperial', clock: run ? fmtTime(Math.min(run.time, r.player.t)) : '', trick: (replayMarkNow(r) || {}).words || '', rider: r.on.id ? r.on.who.name : '', company: withWords(inShot(r)) }),
   };
   r.shotOpen = true;
   $('replay').classList.add('shooting');
@@ -1670,6 +1673,7 @@ function closeShot() {
   r.photo = null;
   $('shot').classList.add('hide'); $('replay').classList.remove('shooting');
   $('shotImg').removeAttribute('src'); $('shotSave').href = '#';
+  if (r.group) { r.group = null; closeReplay(); return; }   // (a group photo came by itself: back to riding)
   renderReplay();
 }
 $('bReplay').onclick = () => openReplay(!$('result').classList.contains('hide'));
@@ -1925,7 +1929,7 @@ function frameBody(now, ms, dt) {
   if ((mistT -= dt) <= 0) { mistT = 2; mistWant = valleyFloor((x, z) => world.shadeHeight(x, z), S.camera.position.x, S.camera.position.z) ?? mistWant; }
   mistFloor = easeFloor(mistFloor, mistWant, dt); if (mistFloor != null) setMistFloor(mistFloor);
   tickMist(dt, mistFloor != null);
-  peakFrame(); againHud(); ghostTag(); flagFrame(dt);
+  peakFrame(); againHud(); poseFrame(performance.now()); ghostTag(); flagFrame(dt);
   const shooting = replay && replay.shoot;
   if (shooting) { S.renderer.setPixelRatio(photoScale(innerWidth, innerHeight, devicePixelRatio)); S.renderer.setSize(innerWidth, innerHeight, false); }
   S.sky.material.uniforms.post.value = Q.post ? 1 : 0; setHazePost(Q.post, S.renderer.toneMappingExposure, S.eye);
@@ -2173,6 +2177,28 @@ function ballFrame(dt, now) {
   $('ballBtn').classList.toggle('hide', !canThrow() || now - ballSeen > 2500); $('ballBtn').classList.toggle('wait', !balls.ready(performance.now()));
 }
 $('ballBtn').onclick = () => throwBall();
+// ---------- a group photo (src/groupshot.js) ----------
+let posing = null;   // the countdown: { by, at, k, x, z }
+const canPose = () => !!(ride && bike && world && mode === 'ride' && !replay && !ride.lift && !ride.hold && !ride.run && !(ride.count > 0) && !(bike.crashed > 0) && bike.speed < GROUP.SLOW && !document.body.classList.contains('watching'));
+// by: who called it ('': you). ask: only whether you could now
+function startPose(by, ask = false) {
+  if (!canPose()) { if (ask) toast(ride && ride.run ? 'Finish your run first, then take the photo.' : 'Stop for the photo first.', 2400); return false; }
+  if (!ask && !posing) posing = { by, at: performance.now() + GROUP.SECS * 1000, k: GROUP.SECS + 1, x: bike.p.x, z: bike.p.z }; return true;
+}
+function poseFrame(now) {
+  const p = posing; if (!p) return; const k = Math.max(0, Math.ceil((p.at - now) / 1000));
+  if (!canPose() || Math.hypot(bike.p.x - p.x, bike.p.z - p.z) > GROUP.NEAR) { posing = null; return; }   // you rode on: it goes without you
+  if (k < p.k) { p.k = k; toast(poseWords(p.by, k), 1100); sound.ping(); }
+  if (k === 0) { posing = null; groupShot(); }
+}
+// the moment as a replay that stands still, seen from in front of you all
+function groupShot() {
+  openReplay(false); const r = replay; if (!r) return; hideToast();
+  r.player.playing = false; r.player.seek(r.clip.duration - 0.04); replayAt(); r.who = null; r.cam = 'group';
+  const near = (f) => Math.hypot(f.x - r.f.x, f.z - r.f.z) < GROUP.NEAR * 1.5, all = [r.f, ...r.past.map((p) => p.f).filter(near)], g = (x, z) => world.height(x, z), hands = new Map(); let seen = null;
+  const spot = () => groupEye(all, { tan: Math.tan(baseFov(innerWidth / innerHeight) * Math.PI / 360), aspect: innerWidth / innerHeight, ground: g, hid: blocked, sun: S.sunDir.toArray() });
+  r.group = { near, wait: 12, view: () => { seen ||= spot(); return { eye: seen.eye, look: seen.look, kind: 'group' }; }, hand: (id) => { let h = hands.get(id); if (!h) { h = new Gesture(); h.start(handOf(id), 1); h.step(0.35); hands.set(id, h); } return h.pose; } };
+}
 const crossing = new Crossing();   // over the ladder bridges (src/ladders.js)
 const lineSaid = (ev) => (ev.link >= 2 ? ` · line of ${ev.link + 1}` : '');
 function onEvent(ev) {
@@ -2368,7 +2394,7 @@ const together = new Together({
   raceField: (route, riders) => (settings.field === '1' && canRace(route) ? { n: Math.max(FIELD.WITH, FIELD.N + 1 - riders), ...lieOn(route), seed: Math.random().toString(36).slice(2, 12) } : null),
   enduro: (route) => stages.start(route, true),
   isOpen: (id) => openPanel === id, togglePanel,
-  myBests, trailNames, lineOf, raceLine, mySky: () => [settings.light, settings.season], crewSky, keepFall, flewFar: friendFlew, friendDrew, friendAgain, ballFrom, ballHit, landedBy: (d) => company.note(d.id, recorder.t, d.secs, d.text, d.points),
+  myBests, trailNames, lineOf, raceLine, mySky: () => [settings.light, settings.season], crewSky, keepFall, flewFar: friendFlew, friendDrew, friendAgain, pose: startPose, ballFrom, ballHit, landedBy: (d) => company.note(d.id, recorder.t, d.secs, d.text, d.points),
   five: (name) => { sound.clap(); pop('High five', esc(name), 'best'); award(progress.five()); if (navigator.vibrate) try { navigator.vibrate(30); } catch { /* not allowed */ } },
   breath, dust: (x, y, z, n, size, life) => dust.emit(x, y, z, n, size, life), thuds, kick: (x, y, z, fx, fz, o, dt) => dust.ride(x, y, z, fx, fz, footing(x, z, o), dt), fwdLean: () => (bike && bike.up > 0 ? 0 : inp.lean),
   inTrain: (id) => !!train.on && train.on.ids.has(id),
