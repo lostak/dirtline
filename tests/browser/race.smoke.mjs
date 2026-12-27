@@ -61,6 +61,8 @@ async function race(view) {
   assert.equal(mine, 0); assert.deepEqual(stats, [1, 1, 1]); assert.match(await page.textContent('#resKind'), /1st|won/i);
   // every button of the card: brought into sight if the card scrolls, then on screen and on top
   for (const id of ['resChallenge', 'resAgain', 'resRace', 'resReplay', 'resClose']) assert.deepEqual(await page.evaluate((id) => { const e = document.getElementById(id); document.getElementById('unlock')?.remove(); e.scrollIntoView({ block: 'center' }); return window.__probe(e); }, id), [], `${view}: ${id}`);
+  // a card longer than the screen stays on it, and the stick is gone the moment the card is there (fading out it still took the taps)
+  const long = await page.evaluate(() => { const r = document.getElementById('result'), q = document.getElementById('stick').getBoundingClientRect(), more = document.createElement('div'); more.style.height = '1500px'; r.append(more); r.classList.add('hide'); void r.offsetWidth; r.classList.remove('hide'); const b = r.getBoundingClientRect(), e = document.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2); more.remove(); return [b.top >= 0, b.bottom <= innerHeight, !(e && e.closest('#touch'))]; }); assert.deepEqual(long, [true, true, true], view);
   assert.equal(await page.textContent('#resRace'), 'Against the clock'); await page.tap('#resRace');
   await page.waitForFunction(() => { const d = window.__dirtline; return d.ride.run && d.ride.run.state === 'ready' && !d.field.on; }, null, { timeout: 20000 }); assert.ok(!(await page.evaluate(() => window.__shown(document.getElementById('runPlace')))));
   // against the clock you have the line of your best run in front of you (src/trace.js), on the ground, from close by to far ahead; and it can be turned off
