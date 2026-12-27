@@ -26,11 +26,12 @@ const listen = (page) => page.on('console', (m) => { if (shaderBroken(m.text()))
 
 function crc32(buf) { let c, crc = 0xffffffff; for (let n = 0; n < buf.length; n++) { c = (crc ^ buf[n]) & 0xff; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; crc = (crc >>> 8) ^ c; } return (crc ^ 0xffffffff) >>> 0; }
 function chunk(type, data) { const b = Buffer.alloc(12 + data.length); b.writeUInt32BE(data.length, 0); b.write(type, 4, 'ascii'); data.copy(b, 8); b.writeUInt32BE(crc32(b.subarray(4, 8 + data.length)), 8 + data.length); return b; }
-// height falls 0.25 m per global pixel southward, so tiles join seamlessly
+// height falls 0.25 m per global pixel southward (4 in 100), so tiles join seamlessly; a check that needs a steeper hill says so before it boots
+export const HILL = { top: 2000, fall: 0.25 };
 export function terrariumTile(ty) {
   const raw = Buffer.alloc(256 * (256 * 3 + 1));
   for (let y = 0; y < 256; y++) {
-    const m = 2000 - ((ty * 256 + y) % 4096) * 0.25, v = m + 32768;
+    const m = HILL.top - ((ty * 256 + y) % 4096) * HILL.fall, v = m + 32768;
     for (let x = 0; x < 256; x++) {
       const o = y * (256 * 3 + 1) + 1 + x * 3;
       raw[o] = Math.floor(v / 256); raw[o + 1] = Math.floor(v) % 256; raw[o + 2] = Math.floor((v % 1) * 256);

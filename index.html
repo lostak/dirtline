@@ -228,6 +228,7 @@
 <link rel="modulepreload" href="src/bikegame.js">
 <link rel="modulepreload" href="src/jam.js">
 <link rel="modulepreload" href="src/foxtail.js">
+<link rel="modulepreload" href="src/slalom.js">
 <link rel="modulepreload" href="src/foxbrush.js">
 <link rel="modulepreload" href="src/bikes.js">
 <link rel="modulepreload" href="src/crew.js">
@@ -644,7 +645,7 @@ body.touch #chatBtn:not(.hide)~#micBtn{margin-left:52px}
 #bkRiders i{font:700 15px "Barlow Condensed","Arial Narrow",sans-serif;opacity:.28}#bkRiders i.on{opacity:1;color:#ff7a52}#bkRiders em{font-style:normal;color:#9be38c}
 #bkRiders .jam{gap:5px}#bkRiders small{opacity:.6}#bkRiders small.tail{opacity:1}#bkRiders strong{font:700 16px "Barlow Condensed","Arial Narrow",sans-serif;color:var(--ink);font-variant-numeric:tabular-nums}
 #bikeBox.hot{animation:bkhot .7s ease-out}@keyframes bkhot{0%{box-shadow:0 0 0 0 rgba(255,179,71,.9)}100%{box-shadow:0 0 0 16px rgba(255,179,71,0)}}
-body.bikegame #toast,body.bikegame #groupBanner,body.bikegame #stageBar{top:calc(236px + var(--sat))}
+body.bikegame #pop.best{top:calc(274px + var(--sat))}body.bikegame #toast,body.bikegame #groupBanner,body.bikegame #stageBar{top:calc(236px + var(--sat))}
 #watchBar{position:absolute;left:50%;bottom:calc(18px + var(--sab));transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:8px 8px 8px 14px;font-size:13.5px;max-width:calc(100vw - 24px);z-index:6;white-space:nowrap}
 #watchBar b{color:var(--ink)}
 /* phones: the top is full of HUD, so a two-line card in the clear middle-left (portrait) or between the
@@ -738,6 +739,7 @@ body.lifting.touch #prompt{bottom:calc(22px + var(--sab))}
   body.touch.bikegame #runBox{top:calc(196px + var(--sat));padding:1px 12px}body.touch.bikegame #runBox>:not(#runTop){display:none}
   body.touch #bkRiders{display:grid;grid-template-columns:1fr 1fr}body.touch #bkRiders b{max-width:54px}
   body.bikegame #toast{top:auto;bottom:calc(260px + var(--sab))}
+  body.touch.bikegame #pop.best{top:calc(268px + var(--sat));left:calc(50% + 28px)}body.touch.bikegame #pop.best h3{font-size:27px;line-height:1.1;white-space:nowrap}body.touch.bikegame #pop.best div{font-size:13px;white-space:nowrap}body.touch.bikegame:has(#pop.best.on) :is(#chatBtn,#micBtn){opacity:0}   /* between the score and what one is given for it */
   body.bikegame #groupBanner,body.bikegame #stageBar{top:calc(232px + var(--sat))}
   #toast{max-width:calc(100vw - 24px)}body:not(.bikegame) #toast{top:calc(246px + var(--sat))}   /* in the sky, not over the rider */
   /* under the clock and the race's first three */
@@ -754,6 +756,7 @@ body.lifting.touch #prompt{bottom:calc(22px + var(--sab))}
   #runTime{font-size:28px}
   #tut{top:auto;bottom:calc(84px + var(--sab));width:min(420px,46vw)}
   body.touch #runBox{top:calc(76px + var(--sat))}
+  body.touch.bikegame #pop.best{top:calc(196px + var(--sat))}body.touch.bikegame #pop.best h3{font-size:32px;line-height:1.1;white-space:nowrap}
   body.touch:not(:has(#result:not(.hide))) #achToast{top:calc(162px + var(--sat));padding:6px 14px 6px 8px}body.touch:not(:has(#result:not(.hide))) #achToast em{display:none}   /* between the map and the stick: its name; the rest is in the rider panel */
   body.touch.bikegame #toast,body.touch.bikegame #groupBanner,body.touch.bikegame #stageBar{top:calc(160px + var(--sat))}
   body.touch #bikeBox{top:calc(56px + var(--sat));max-width:330px}body.touch.bikegame #runBox{top:calc(10px + var(--sat));min-width:0;padding:1px 12px}body.touch.bikegame #runBox>:not(#runTop){display:none}
@@ -1080,7 +1083,7 @@ body.portal { -webkit-user-select: none; user-select: none; }
   <div class="crewbtns"><button class="btn go sm" id="crewNew">Start a private crew</button><button class="btn go sm hide" id="crewInvite">Invite friends</button><button class="btn sm hide" id="crewLeave">Back to public</button></div>
   <p class="crewsky hide" id="crewSky"></p>
   <div class="tfilter"><input id="crewCode" placeholder="Crew code" maxlength="8" autocomplete="off" spellcheck="false" enterkeyhint="go"><button class="btn sm" id="crewJoin">Join crew</button></div>
-  <div class="crewbtns"><button class="btn sm" id="crewGroupGo">Group run</button><button class="btn sm" id="crewEnduro" title="Three trails, one after the other: the lowest total time wins">Enduro, 3 stages</button><button class="btn sm" id="crewPhoto" title="Three, two, one: everybody near you gets the same picture of you all">Group photo</button><button class="btn sm" id="crewBike" title="One lands a trick, the others match it or take a letter">Play B-I-K-E</button><button class="btn sm" id="crewJam" title="90 seconds, your best three tricks count. With friends, or against your own best">Trick jam, 90 s</button><button class="btn sm" id="crewFox" title="One rider wears the fox's tail. Ride up close and it is yours. Whoever keeps it longest wins">Foxtail, 2 min</button><button class="btn go sm hide" id="crewVoice">Talk to your crew</button></div>
+  <div class="crewbtns"><button class="btn sm" id="crewGroupGo">Group run</button><button class="btn sm" id="crewEnduro" title="Three trails, one after the other: the lowest total time wins">Enduro, 3 stages</button><button class="btn sm" id="crewPhoto" title="Three, two, one: everybody near you gets the same picture of you all">Group photo</button><button class="btn sm" id="crewBike" title="One lands a trick, the others match it or take a letter">Play B-I-K-E</button><button class="btn sm" id="crewJam" title="90 seconds, your best three tricks count. With friends, or against your own best">Trick jam, 90 s</button><button class="btn sm" id="crewFox" title="One rider wears the fox's tail. Ride up close and it is yours. Whoever keeps it longest wins">Foxtail, 2 min</button><button class="btn sm" id="crewSlalom" title="Side by side through the gates, down an open slope near you. Two runs, courses swapped, lowest total wins. With friends, or against the game's rider">Dual slalom, 2 runs</button><button class="btn go sm hide" id="crewVoice">Talk to your crew</button></div>
   <div id="crewReact" class="reacts"></div>
   <div id="crewSay" class="says"></div>
   <div class="body"><div id="crewList"></div><div id="crewGoals" class="tricks goals hide"></div><button class="btn sm hide" id="crewDay">Crew day card</button><div id="crewBests" class="tricks bests hide"></div><div id="crewTricks" class="tricks hide"></div><div id="crewFeed" class="feed muted"></div></div>

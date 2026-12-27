@@ -101,6 +101,8 @@ export const ACH = [
   A('race4', 'Racing', 'Race winner', 'Win 10 races', 'raceWins', 10, 800),
   A('enduro1', 'Racing', 'All day long', 'Ride every stage of an enduro', 'enduros', 1, 200),
   A('enduro2', 'Racing', 'Enduro winner', 'Win an enduro', 'enduroWins', 1, 500),
+  A('slalom1', 'Racing', 'Side by side', 'Win a dual slalom', 'slalomWins', 1, 300),
+  A('slalom2', 'Racing', 'Gatekeeper', 'Win 10 dual slaloms', 'slalomWins', 10, 800),
   A('crew1', 'Together', 'Riding buddies', 'Ride with another rider nearby for a minute', 'rodeWith', 60, 200, 's'),
   A('group1', 'Together', 'Gate drop', 'Finish a group run', 'groupRuns', 1, 200),
   A('jam1', 'Tricks', 'Jam session', 'Score 1,500 in a trick jam', 'jamBest', 1500, 200),
@@ -126,7 +128,7 @@ export function levelOf(xp) {
   return { level: L, into: xp - levelXp(L), need: levelXp(L + 1) - levelXp(L) };
 }
 
-const STATS = { dist: 0, vert: 0, air: 0, bigAir: 0, topSpeed: 0, runs: 0, perfects: 0, flips: 0, doubleFlips: 0, spins: 0, whips: 0, barspins: 0, tailwhips: 0, supermans: 0, nohanders: 0, bigManual: 0, bigLine: 0, ladders: 0, gaps: 0, jamBest: 0, jamWins: 0, jams: 0, foxBest: 0, foxWins: 0, foxes: 0, fives: 0, crewGoals: 0, lifts: 0, expert: 0, cleanRuns: 0, bests: 0, rodeWith: 0, groupRuns: 0, groupWins: 0, cleared: 0, daily: 0, races: 0, racePodiums: 0, raceWins: 0, enduros: 0, enduroWins: 0, trains: 0, trainBest: 0, trainMost: 0, trainJumps: 0, trainPoints: 0 };
+const STATS = { dist: 0, vert: 0, air: 0, bigAir: 0, topSpeed: 0, runs: 0, perfects: 0, flips: 0, doubleFlips: 0, spins: 0, whips: 0, barspins: 0, tailwhips: 0, supermans: 0, nohanders: 0, bigManual: 0, bigLine: 0, ladders: 0, gaps: 0, jamBest: 0, jamWins: 0, jams: 0, foxBest: 0, foxWins: 0, foxes: 0, fives: 0, crewGoals: 0, lifts: 0, expert: 0, cleanRuns: 0, bests: 0, rodeWith: 0, groupRuns: 0, groupWins: 0, cleared: 0, daily: 0, races: 0, racePodiums: 0, raceWins: 0, enduros: 0, enduroWins: 0, trains: 0, trainBest: 0, trainMost: 0, trainJumps: 0, trainPoints: 0, slaloms: 0, slalomWins: 0 };
 
 // XP from the counts alone (the profile page computes a public rider's level the same way)
 export function xpFrom({ stats = {}, trails = 0, places = 0, medals = {}, unlocked = [] }) {
@@ -323,6 +325,7 @@ export class Progress {
   // a game of Foxtail you rode to the end: whole seconds with the tail
   fox(secs, won) { const s = this.stats; s.foxes++; s.foxBest = Math.max(s.foxBest, secs); if (won) s.foxWins++; this.dirty = true; return this.check(); }
   // a trick jam you rode to the end
+  slalom(won) { const s = this.stats; s.slaloms++; if (won) s.slalomWins++; this.dirty = true; return this.check(); }
   jam(score, won) { const s = this.stats; s.jams++; s.jamBest = Math.max(s.jamBest, score); if (won) s.jamWins++; this.dirty = true; return this.check(); }
   group(won) { this.stats.groupRuns++; if (won) this.stats.groupWins++; this.dirty = true; return this.check(); }
 
