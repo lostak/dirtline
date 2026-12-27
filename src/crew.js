@@ -13,6 +13,7 @@ import { LIE } from './runs.js';
 import { SPOT, cleanSpot, spotWords } from './spot.js';
 import { FAR, cleanFar } from './farflag.js';
 import { decodeTrail } from './drawn.js';
+import { AGAIN, cleanAgain, packAgain } from './again.js';
 import { DAY, CrewDay } from './crewday.js';
 import { TRICKS, TrickSession, packTrick, unpackTrick, worthTelling, trickWords } from './tricks.js';
 
@@ -527,6 +528,9 @@ export class Crew {
     } else if (m.type === 'trail') {        // a trail they drew on this mountain (src/drawn.js): private crews only
       const now = this.clock(); if (!this.crew || !p || now - (p.trailAt ?? -1e9) < TRAIL_MS / 2) return; p.trailAt = now;
       const t = decodeTrail(m.w); if (t) this.onChange('trail', { id: from, name, trail: t });
+    } else if (m.type === 'again') {        // they ride one jump again and again (src/again.js): private crews only
+      const now = this.clock(), c = cleanAgain(m); if (!this.crew || !p || !c || now - (p.againAt ?? -1e9) < AGAIN.MS / 2) return;
+      p.againAt = now; this.addFeed({ name, text: 'is working on a jump', kind: 'spot', id: from }); this.onChange('again', { id: from, name, ...c });
     } else if (m.type === 'day') {          // their sums for the day's card (src/crewday.js)
       if (p && (p.named || !p.unlisted) && this.together(p)) this.day.hear(this.clock(), p, m);
     } else if (m.type === 'bike' || m.type === 'jam' || m.type === 'fox') {
@@ -629,6 +633,11 @@ export class Crew {
     const now = this.clock(), who = this.crew ? [...this.peers.keys()] : []; if (!who.length || now - (this.lastTrail ?? -1e9) < TRAIL_MS) return false;
     const told = (this.trailTold ||= new Map()).get(t.id); if (told && who.every((id) => told.has(id))) return false;
     this.lastTrail = now; this.trailTold.set(t.id, new Set(who)); this.send({ type: 'trail', w: t.code }); return true;
+  }
+  // You ride one jump again and again, from here: your crew can drop in. true when it went
+  again(s) {
+    const now = this.clock(); if (!this.crew || !this.peers.size || now - (this.lastAgain ?? -1e9) < AGAIN.MS) return false;
+    this.lastAgain = now; this.send({ type: 'again', ...packAgain(s) }); return true;
   }
   // riding with this one: the same private crew, or near enough to be seen
   together(p) { if (this.crew) return true; const s = this.lastState, l = p.interp && p.interp.latest; return !s || !l || geoDist(s.lat, s.lon, l.lat, l.lon) <= DRAW_M; }

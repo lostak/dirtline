@@ -124,6 +124,7 @@ export class Together {
     if (k === 'trick') { if (this.h.landedBy) this.h.landedBy(d); this.bubble(d.id, `${d.text} +${d.points}`, true); this.trickLead(d, `${d.name} takes the trick lead`); if (this.h.isOpen('crew')) this.renderTricks(); }
     if (k === 'far' && this.h.flewFar) this.h.flewFar(d);
     if (k === 'trail' && this.h.friendDrew) this.h.friendDrew(d);
+    if (k === 'again' && this.h.friendAgain) this.h.friendAgain(d);
     if (k === 'bike') this.bikeNews(d);
     if (k === 'day') this.pastDay = d;
     if (k === 'say' && this.h.ping) this.h.ping();
