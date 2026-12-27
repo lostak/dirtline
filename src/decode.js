@@ -66,6 +66,44 @@ export function canopy(r, g, b) {
   return Math.max(0, Math.min(1, dark * 0.9 + green * 1.5));
 }
 
+// Woods on a slope that lies in its own shade are nearly black in some photos: too dark to tell a tree by its colour
+// (canopy), so half the trees of Queenstown's shaded side were missing. There a pixel goes by the ones round it that can
+// be told: where most of those are trees it gets the darkest green that still reads as one. Changes px; -> how many.
+export const GLOOM = {
+  LUM: 12,                  // darker than this is too dark to tell
+  G: 64,                    // cells across the tile, each looked at with the eight round it
+  FAR: 4,                   // cells to one of the wider look
+  KNOWN: 0.08,              // so much of them must be told at least (a black lake stays one)
+  WOOD: [0.4, 0.62],        // share of trees among those: none .. all of the dark pixels are trees too
+  GREEN: [8, 13, 7], CROWN: 256, MIXED: [0.65, 1.5],   // what is added; its crowns, that many across the tile, are lighter and darker: one even tone would be a field (src/fields.js)
+};
+export function outOfGloom(px, N) {
+  const { LUM, G, KNOWN, WOOD, GREEN, CROWN, MIXED } = GLOOM, wood = new Float32Array(G * G), told = new Float32Array(G * G), all = new Float32Array(G * G), cell = new Uint8Array(N); let dark = 0;
+  for (let i = 0; i < N; i++) cell[i] = Math.floor(i * G / N);
+  const dim = (k) => px[k] * 0.299 + px[k + 1] * 0.587 + px[k + 2] * 0.114 < LUM && !(canopy(px[k], px[k + 1], px[k + 2]) > 0.35);
+  for (let y = 0; y < N; y += 2) for (let x = (y >> 1) & 1; x < N; x += 2) {
+    const k = (y * N + x) * 4, c = cell[y] * G + cell[x]; all[c]++;
+    if (dim(k)) { dark++; continue; }
+    told[c]++; if (canopy(px[k], px[k + 1], px[k + 2]) > 0.35) wood[c]++;
+  }
+  if (dark < N * N / 4 * 0.002) return 0;
+  // (a cell with next to nothing to go by, in the middle of a black patch, looks four times as far)
+  const F = GLOOM.FAR, H = G / F, big = [wood, told, all].map((of) => { const o = new Float32Array(H * H); of.forEach((v, c) => { o[Math.floor(Math.floor(c / G) / F) * H + Math.floor((c % G) / F)] += v; }); return o; });
+  const round = ([W, T, A], n, i, j) => { let w = 0, t = 0, a = 0; for (let q = Math.max(0, j - 1); q <= Math.min(n - 1, j + 1); q++) for (let p = Math.max(0, i - 1); p <= Math.min(n - 1, i + 1); p++) { const c = q * n + p; w += W[c]; t += T[c]; a += A[c]; } return t < a * KNOWN ? -1 : w / t; };
+  const share = new Float32Array(G * G);
+  for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) {
+    let s = round([wood, told, all], G, i, j); if (s < 0) s = round(big, H, Math.floor(i / F), Math.floor(j / F));
+    share[j * G + i] = Math.max(0, Math.min(1, (s - WOOD[0]) / (WOOD[1] - WOOD[0])));
+  }
+  let n = 0;
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const s = share[cell[y] * G + cell[x]]; if (!s) continue;
+    const k = (y * N + x) * 4; if (!dim(k) || ((x * 73 + y * 151 + ((x * y) & 63)) & 127) / 128 >= s) continue;
+    const l = px[k] * 0.299 + px[k + 1] * 0.587 + px[k + 2] * 0.114, u = Math.imul(Math.floor(x * CROWN / N) * 7919 + Math.floor(y * CROWN / N) * 104729 + 1, 0x9e3779b1) >>> 24, h = MIXED[0] + (MIXED[1] - MIXED[0]) * u / 255; for (let a = 0; a < 3; a++) px[k + a] = GREEN[a] * h + l * 0.8; n++;
+  }
+  return n;
+}
+
 // Tree positions (normalized u,v in [0,1], + a size factor) from an RGBA image of one terrain tile.
 // spacingPx: grid spacing; max: cap on count. Seeded so a tile always gets the same forest.
 export function findTrees(rgba, w, h, spacingPx, max, seed = 1) {

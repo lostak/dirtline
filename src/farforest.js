@@ -17,13 +17,17 @@ export const spireHeight = (s) => FARF.H[0] + (FARF.H[1] - FARF.H[0]) * s;
 const UNIT = 80, LEAN = 40;                       // steps a unit in the byte attributes
 // the card for a tree: [cell of the sheet, half width of its height]
 export const cardOf = (kind, thick) => CARD[kind === 'pine' ? 'pine' : kind ? 'leafy' : 'spruce'][thick >= FARF.STAND ? 1 : 0];
+// A slope is seen face on, with the ground between its trees, where flat woods close up into one roof: there the thinned trees
+// stay too, the more of them the steeper it is. p: what place gives
+const holds = (i, p) => ((i * 61) & 63) / 64 < (Math.hypot(p[5] || 0, p[6] || 0) - FARF.FACE[0]) / (FARF.FACE[1] - FARF.FACE[0]);
 // spots: findSpires' numbers; place(u, v, i) -> [x, y, z, kind (leafy: true, spruce: false, or 'pine'), size (1), slope east, slope
 // south (0)] in the world, or null where no tree may stand; o: the mesh's origin. A tree smaller than 1 stands on its own.
 // block: only these, { ids, stay } of spireBlocks; the geometry's userData.stay is how many of its cards stay far off
 // (placeSpires: where they stand, a few at a time -> { at, stay }, for spireGeometry's last argument)
 export function* placeSpires(spots, place, block = null) {
-  const at = [], N = block ? block.ids.length : spots.length / 6; let stay = 0;
-  for (let k = 0; k < N; k++) { if (k && k % 32 === 0) yield; const i = block ? block.ids[k] : k, thin = block && k >= block.stay, p = place(spots[i * 6] / 65535, spots[i * 6 + 1] / 65535, i); if (p) { at.push([i, p, thin ? 1 : 0]); if (!thin) stay++; } }
+  const at = [], more = [], N = block ? block.ids.length : spots.length / 6;
+  for (let k = 0; k < N; k++) { if (k && k % 32 === 0) yield; const i = block ? block.ids[k] : k, thin = block && k >= block.stay, p = place(spots[i * 6] / 65535, spots[i * 6 + 1] / 65535, i); if (p) (thin && !holds(i, p) ? more : at).push([i, p, 0]); }
+  const stay = at.length; for (const m of more) { m[2] = 1; at.push(m); }
   return { at, stay };
 }
 export function spireGeometry(spots, place, o, block = null, placed = null) {

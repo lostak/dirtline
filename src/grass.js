@@ -4,7 +4,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { sent } from './sent.js';
 import { grassy } from './decode.js';
-import { meadow, meadowHue, coverOf, shadowShare, SHADOWED } from './groundcover.js';
+import { meadow, meadowHue, coverOf, moored, shadowShare, SHADOWED } from './groundcover.js';
 import { juniperShare } from './climate.js';
 import { photoAlbedo } from './phototrue.js';
 import { BRIDGE } from './bridges.js';
@@ -35,7 +35,7 @@ const IN = 8, LAID = [QUALITY, BEYOND, YONDER];
 export const UNDER = 0.3, SUNLIT = { EDGE: 0.85, IN: 0.8, OUT: 2.6 };
 export const underTrees = (off) => UNDER + (SUNLIT.EDGE - UNDER) * Math.min(1, Math.max(0, (SUNLIT.OUT - off) / (SUNLIT.OUT - SUNLIT.IN)));
 // how thick the grass stands on what the photo shows: full on green ground, thin on bare soil, a few blades among stones
-export const STAND = { veg: 1, soil: 0.7, stone: 0.16, litter: 0.6 };
+export const STAND = { veg: 1, moor: 0.95, soil: 0.7, stone: 0.16, litter: 0.6 };
 // Grass does not stand evenly: it thins to THIN of its count and SHORT of its height in ragged patches a few metres across that
 // run into each other. (It used to leave out whole 4 m squares, and beside a trail one lay there like a painted lawn.)
 export const PATCHY = { THIN: 0.4, SHORT: 0.6, FROM: -0.9, FULL: 0.35 };
@@ -300,7 +300,7 @@ export class Grass {
       // the ground's own colour here: how thick the grass is, and what colour
       const own = world.coverAt && world.coverAt(gx, gz); let dry = 0; if (own === undefined && !wait) wait = [gx, gz];
       c.setRGB(...(own || tint).map((v) => v / 255), THREE.SRGBColorSpace);
-      if (own) { const w = coverOf(c.r, c.g, c.b); if (hash(i - 47, j + 83) > w.veg * STAND.veg + w.soil * STAND.soil + w.stone * STAND.stone + w.litter * STAND.litter) continue; dry = Math.max(1 - w.veg, steppe * 0.6) * 0.8; }
+      if (own) { const w = moored(coverOf(c.r, c.g, c.b), c.r * 0.3 + c.g * 0.59 + c.b * 0.11); if (hash(i - 47, j + 83) > (w.moor || 0) * STAND.moor + w.veg * STAND.veg + w.soil * STAND.soil + w.stone * STAND.stone + w.litter * STAND.litter) continue; dry = Math.max(1 - w.veg, steppe * 0.6) * 0.8; }
       if (steppe > 0 && hash(i + 61, j - 29) < steppe * (1 - STEPPE)) continue;
       const sc = (0.75 + h1 * 0.6) * (this.q.size || 1) * (VERGE.LOW + (1 - VERGE.LOW) * verge);
       q.setFromAxisAngle(up, h2 * 6.283).premultiply(tq.setFromUnitVectors(up, nv.set(nr.x * LEAN, 1 + (nr.y - 1) * LEAN, nr.z * LEAN).normalize()));

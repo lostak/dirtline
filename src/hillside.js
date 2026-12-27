@@ -19,7 +19,7 @@ export const HILL = {
   LUM: [0.035, 0.07], SAT: [0.1, 0.2],    // not on shade and woods; nor on grey: asphalt, roofs, scree
   // a slope in the woods that lay in shade in the photo is a dark blur between its trees: past the needles and leaves near the rider it has the
   // undergrowth's colour (linear), as much of it as SHADE, light and dark by the ground's grain, out to where trees hide the ground
-  UNDER: { SHADE: 0.8, HUE: [0.05, 0.062, 0.026], GRAIN: 1.5, BLUE: [0.92, 1.0], TO: [260, 520] },
+  UNDER: { SHADE: 0.8, HUE: [0.05, 0.062, 0.026], GRAIN: 1.5, BLUE: [0.92, 1.0], TO: [500, 1300] },
   PALE: [0.3, 0.5], BURNT: 0.9,           // (but ground so pale that the photo lost its colour has some)
   WARM: [0.92, 1.0],      // red over blue: nothing grows on water and snow
   SIDE: [0.15, 0.24],     // steeper than this (the sine) the growth is laid on from the side: it stands up, as shrubs do
@@ -80,7 +80,7 @@ export const HILL_MAP = `
     hillK *= lit * warm * max(RAMP(${f(HILL.SAT[0])}, ${f(HILL.SAT[1])}, (mxC - min(pc.r, min(pc.g, pc.b))) / max(mxC, 1e-4)), ${f(HILL.BURNT)} * bright);
     pc = mix(pc, ${v3(HILL.UNDER.HUE)} * max(1.0 + (dn - 0.5) * ${f(HILL.UNDER.GRAIN)}, 0.3), under);
     float veg = RAMP(${COVER.VEG[0].toFixed(3)}, ${COVER.VEG[1].toFixed(3)}, pc.g / max(max(pc.r, pc.b), 1e-4)), over = max(lumC - ${f(MEADOW.PALE)}, 0.0) * ${f(MEADOW.PULL)};
-    vec3 ground = mix(mix(pc, lumC * earthK, ${f(MEADOW.SOIL.K)}), mix(pc, lumC * meadowK, ${f(MEADOW.K)}), veg) * (lumC > ${f(MEADOW.PALE)} ? (${f(MEADOW.PALE)} + over / (1.0 + over * ${f(1 / MEADOW.ROOM)})) / lumC : 1.0);
+    vec3 ground = mix(mix(pc, lumC * mix(earthK, moorK.rgb, moorK.w), ${f(MEADOW.SOIL.K)}), mix(pc, lumC * meadowK, ${f(MEADOW.K)}), veg) * (lumC > ${f(MEADOW.PALE)} ? (${f(MEADOW.PALE)} + over / (1.0 + over * ${f(1 / MEADOW.ROOM)})) / lumC : 1.0);
     pc = mix(pc, ground, ${f(HILL.TINT)} * hillK); hillK = max(hillK, under);
     float farK = RAMP(${f(HILL.OVER[0])}, ${f(HILL.OVER[1])}, camD); vec2 grown = farK > 0.0 ? texture2D(detailMap, vWorldP.xz * ${(1 / HILL.M / HILL.BIG).toFixed(6)}, ${f(HILL.SHARP)}).gb * farK : vec2(0.0);
     if (farK < 1.0) {
