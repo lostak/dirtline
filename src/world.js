@@ -139,6 +139,11 @@ export function unseen(seen) {
   if (to.some((v, i) => Math.abs(v - d[i]) > 2)) { d.set(to); placeholder.needsUpdate = true; }
   return d;
 }
+// A photo of which squares are missing, or came from a coarser one (sureSquare in src/loader.js): is it worth putting up over
+// the one tile t has? Never bare squares over a whole photo, and no second time for the same
+export const betterPhoto = (t, k, r) => t.k < 0 || (r.bare || 0) < (t.imgBare || 0) || (!r.bare && (k > t.k || (k === t.k && r.sharp > (t.imgSharp ?? Infinity)) || (!t.canopy && !!r.canopy)));
+// ask once more for a photo out of reach of the rider's own tiles? As long as squares are bare; for sharper ones a few times
+export const askAgain = (r, tries, most) => !r.ok || r.bare > 0 || (!!r.partial && tries < most), askIn = (tries, ms) => Math.min(30000, ms * 2 ** tries);
 export const woodedShare = (canopy) => { let n = 0, s = 0; for (let i = 0; i < canopy.length; i += 37) { s += canopy[i]; n++; } return n ? s / n / 255 : 0; };
 
 // cover: paint the surface detail the photo is too coarse to show, near the rider (src/groundcover.js)
@@ -1422,7 +1427,7 @@ export class World {
     }
     const urls = [];
     for (let dy = 0; dy < n; dy++) for (let dx = 0; dx < n; dx++) urls.push([tileUrl(this.imagery.url, zi, tx * n + dx, ty * n + dy), dx, dy]);
-    return { urls, n, size, at: [z, tx, ty], sky: this.imagery.sky ? this.imagery.url : undefined, fall: this.fall && this.fall.id };
+    return { urls, from: [this.imagery.url, zi, tx * n, ty * n], n, size, at: [z, tx, ty], sky: this.imagery.sky ? this.imagery.url : undefined, fall: this.fall && this.fall.id };
   }
   // woods can stand leafless in the photo here (src/woods.js): the worker asks the map where they are. Not for the coarse
   // tiles far off: there it is only a hill's colour
@@ -1441,13 +1446,13 @@ export class World {
     if (zi > this.imagery.max) return;
     const job = this.imageryJob(Z, t.tx, t.ty, zi, 256 * n);
     if (!job) { t.imgNone = true; return; }
-    const wantTrees = t.ring <= this.q.treeRings && !t.trees && !t.planting, spireN = this.q.spires ? (t.ring <= 1 ? closeCells(this.q.spires, this.frame.lat0) : this.q.spires.N) : 0;
+    const wantTrees = t.ring <= this.q.treeRings && (!t.trees || t.imgBare > 0) && !t.planting, spireN = this.q.spires ? (t.ring <= 1 ? closeCells(this.q.spires, this.frame.lat0) : this.q.spires.N) : 0;
     const mpp = (2 * Math.PI * 6378137 * Math.cos(this.frame.lat0 * Math.PI / 180)) / (256 * 2 ** zi);
     t.imgPending = true;
     this.loader.request({
       kind: 'image', ...job, woods: this.woodsJob(Z), priority: 15 + t.ring * 10, prio: () => 15 + t.ring * 10, stillWanted: () => this.tiles.get(t.key) === t,
       trees: wantTrees ? { spacing: Math.max(2, this.q.treeSpacing / mpp), max: this.q.treeMax, seed: hashStr(t.key) } : null,
-      spires: this.q.spires && spireN > (t.spireN || 0) && !(t.spires && t.ring > 1) ? { n: spireN, seed: hashStr(t.key) + 7 } : null,
+      spires: this.q.spires && (spireN > (t.spireN || 0) || t.imgBare > 0) && !(t.spires && t.ring > 1) ? { n: spireN, seed: hashStr(t.key) + 7 } : null,
     }).then((r) => {
       if (this.disposed || this.tiles.get(t.key) !== t || !r.ok) t.imgPending = false;   // (else once it is up: until then the tile doesn't know what it has)
       if (this.disposed || this.tiles.get(t.key) !== t) return;
@@ -1455,9 +1460,12 @@ export class World {
       if (!r.ok || r.partial) {
         t.imgFails = (t.imgFails || 0) + 1;
         t.imgRetryAt = performance.now() + Math.min(30000, 1500 * 2 ** t.imgFails);
-        t.imgPartial = !!(r.ok && r.partial && t.imgFails < 4);
+        // (squares that came from a coarser photo look right, and are let be after a few goes; bare ones never)
+        t.imgPartial = !!(r.ok && r.partial && (t.imgFails < 4 || r.bare));
         if (!r.ok) return;
+        if (!betterPhoto(t, k, r)) { t.imgPending = false; r.bitmap.close && r.bitmap.close(); return; }
       } else { t.imgFails = 0; t.imgPartial = false; }
+      t.imgSharp = r.partial ? r.sharp : Infinity; t.imgBare = r.bare || 0;
       this.upload(() => UPLOAD.image(t.ring), () => {
         t.imgPending = false;
         if (this.tiles.get(t.key) !== t || !t.mesh) { r.bitmap && r.bitmap.close && r.bitmap.close(); return; }
@@ -1767,8 +1775,9 @@ export class World {
           // the far mountains stay flat green without imagery: retry a failed or patchy load, backing off
           const getImg = (tries = 0) => this.loader.request({ kind: 'image', ...job, woods: this.woodsJob(BZ), priority: 40 }).then((ri) => {
             if (this.disposed || this.backdrop.get(key) !== b) return;
-            if ((!ri.ok || ri.partial) && tries < 5) setTimeout(() => getImg(tries + 1), 2000 * 2 ** tries);
-            if (!ri.ok) return;
+            if (askAgain(ri, tries, 5)) setTimeout(() => getImg(tries + 1), askIn(tries, 2000));
+            if (!ri.ok || (b.photo && !betterPhoto(b.photo, 0, ri))) return;
+            b.photo = { k: 0, canopy: true, imgSharp: ri.partial ? ri.sharp : Infinity, imgBare: ri.bare || 0 };
             this.upload(40, () => {
               const tex = ri.bitmap instanceof HTMLCanvasElement ? new THREE.CanvasTexture(ri.bitmap) : new THREE.Texture(ri.bitmap);
               tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.needsUpdate = true;
@@ -1813,8 +1822,9 @@ export class World {
       if (!job) return;
       const getImg = (tries = 0) => this.loader.request({ kind: 'image', ...job, woods: this.woodsJob(BZ), priority: 47 }).then((ri) => {
         if (gone()) return;
-        if ((!ri.ok || ri.partial) && tries < 4) setTimeout(() => getImg(tries + 1), 3000 * 2 ** tries);
-        if (!ri.ok) return;
+        if (askAgain(ri, tries, 4)) setTimeout(() => getImg(tries + 1), askIn(tries, 3000));
+        if (!ri.ok || (b.photo && !betterPhoto(b.photo, 0, ri))) return;
+        b.photo = { k: 0, canopy: true, imgSharp: ri.partial ? ri.sharp : Infinity, imgBare: ri.bare || 0 };
         this.upload(47, () => {
           if (gone()) return;
           const tex = ri.bitmap instanceof HTMLCanvasElement ? new THREE.CanvasTexture(ri.bitmap) : new THREE.Texture(ri.bitmap);

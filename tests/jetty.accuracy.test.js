@@ -71,3 +71,15 @@ test('drawn: those near you, none on a frozen lake or where it is too shallow; y
 test('its shader: painted in its own colour, and rocking', () => {
   const m = boatMaterial(), L = THREE.ShaderLib.lambert, sh = { uniforms: {}, vertexShader: L.vertexShader, fragmentShader: L.fragmentShader }; m.onBeforeCompile(sh); assert.ok(sh.vertexShader.includes('mix(color, instanceColor.rgb, tinted)') && sh.vertexShader.includes('uBob * 1.1')); assert.ok(sh.uniforms.uBob); m.dispose();
 });
+
+test('by the sea the height data can have land where the map has water: the boards lie on it and go down to the level ones as a ramp', () => {
+  const sea = { cls: 'ocean', level: 0 }, water = (x) => (x > 0 ? sea : null), [b] = planJetties([{ pts: [[-1, 0], [60, 0]], hw: 1.2 }], water, () => false);
+  // a cliff 9 m high that goes on 12 m into the "sea" and then falls off
+  const base = (x) => (x < 12 ? 9 : x < 16 ? 9 - (x - 12) * 3 : -3); assert.ok(settle(b, base)); const D = 0.06 + b.high;
+  b.path.forEach((p, i) => {
+    if (b.wet[i]) assert.ok(b.y[i] >= base(p.x) + 0.05, `under the ground at ${p.x}: ${b.y[i]}`);
+    if (p.x > 34) assert.ok(Math.abs(b.y[i] - D) < 1e-9, `level over the water at ${p.x}`);
+    if (i && b.wet[i] && b.wet[i - 1]) assert.ok(b.y[i - 1] - b.y[i] <= JETTY.DOWN * (p.s - b.path[i - 1].s) + 1e-9, `a step at ${p.x}`);
+  });
+  const [c] = planJetties([{ pts: [[-1, 0], [60, 0]], hw: 1.2 }], water, () => false); assert.ok(settle(c, (x) => (x > 0 ? -3 : 0.3))); c.path.forEach((p, i) => c.wet[i] && assert.ok(Math.abs(c.y[i] - D) < 1e-9, 'a common one is as it was'));
+});

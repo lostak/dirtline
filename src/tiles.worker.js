@@ -26,8 +26,8 @@ import { foliageSteps } from './foliage-paint.js';
 import { mapsOf, mapAt, clearClouds, SEEN } from './cloudless.js';
 import { meltSnow, landUnder, snowShare } from './melt.js';
 import { tileKey, pxToLat, pxToLon } from './geo.js';
-import { bakedImage, drawCuts, fetchTimeout, tileUrl } from './loader.js';
-import { pixelsIn, fits, lay, fill } from './pixels.js';
+import { bakedImage, drawCuts, fetchTimeout, sureSquare, tileUrl } from './loader.js';
+import { pixelsIn, fits, lay, fill, pieceOf } from './pixels.js';
 import { liftShadows } from './lift.js';
 import { paintFolds, foldsOf, layFolds } from './gullies.js';
 import { paleWoods } from './kin.js';
@@ -162,11 +162,18 @@ self.onmessage = async (e) => {
       const N = m.size; let cv = null, g = null, shot = null;
       const canvas = () => { if (g) return g; cv = new OffscreenCanvas(N, N); g = cv.getContext('2d', { willReadFrequently: true }); g.fillStyle = '#56603f'; g.fillRect(0, 0, N, N); return g; };
       const step = N / m.n, onMap = m.woods && m.woods.map ? woodsOf(m.at) : null, clouds = m.sky ? mapsOf(m.at).map((w) => [w, mapAt(w, (z, x, y) => pixelsOf(tileUrl(m.sky, z, x, y)), breath)]) : [];   // (asked for beside the photo, not after it)
-      let ok = 0;
+      let ok = 0, sharp = 0, bare = 0;
       if (m.fun) { shot = new ImageData(N, N); paintFun(shot.data, N, m.at); ok = 1; }
       else if (m.baked) ok = await drawCuts(canvas(), m.baked, (url) => bakedImage(url, fetchBitmap));
       else {
-        const got = await Promise.all(m.urls.map(async ([url]) => { try { const buf = await getTile(url, 12000), p = await pixelsIn(buf); return fits(p, step) ? p : createImageBitmap(new Blob([buf])).catch(() => null); } catch { return null; } }));
+        // (one that isn't to be had: a piece of a coarser one, src/loader.js)
+        const [tpl, zi, x0, y0] = m.from, shared = new Map(), open = async (url, ms) => { const buf = await getTile(url, ms), p = await pixelsIn(buf); return p && p.w === p.h ? p : createImageBitmap(new Blob([buf])); };
+        const got = await Promise.all(m.urls.map(async ([, dx, dy]) => {
+          const s = await sureSquare(open, tpl, zi, x0 + dx, y0 + dy, shared); if (!s) { bare++; return null; }
+          if (!s.up) { sharp++; return s.p.px && !fits(s.p, step) ? pieceOf(s.p, 1, [0, 0], step) : s.p; }
+          if (s.p.px) return pieceOf(s.p, 2 ** s.up, s.at, step);
+          const w = s.p.width / 2 ** s.up, c = new OffscreenCanvas(step, step).getContext('2d', { willReadFrequently: true }); c.drawImage(s.p, s.at[0] * w, s.at[1] * w, w, w, 0, 0, step, step); return { w: step, h: step, px: c.getImageData(0, 0, step, step).data };
+        }));
         ok = got.filter(Boolean).length;
         if (got.every((p) => !p || p.px)) { shot = new ImageData(N, N); fill(shot.data, 0x56, 0x60, 0x3f); got.forEach((p, i) => p && lay(shot.data, N, p, m.urls[i][1] * step, m.urls[i][2] * step, step)); }
         else got.forEach((b, i) => { if (!b) return; const x = m.urls[i][1] * step, y = m.urls[i][2] * step; if (b.px) { const part = new ImageData(step, step); lay(part.data, step, b, 0, 0, step); canvas().putImageData(part, x, y); } else { canvas().drawImage(b, x, y, step, step); b.close && b.close(); } });
@@ -202,7 +209,7 @@ self.onmessage = async (e) => {
       }
       for (let k = 3; k < px.length; k += 4) px[k] = 255;   // (markFields' notes are not part of the picture)
       const bitmap = await createImageBitmap(shot, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }), pale = aspens ? woodsPale : leaf;
-      self.postMessage({ id: m.id, ok: true, bitmap, trees, tint, canopy, cover, spires, leaf: pale, partial: !m.baked && !m.fun && ok < m.urls.length }, [bitmap, trees.buffer, canopy, cover, spires, pale].filter(Boolean).map((b) => b.buffer || b));
+      self.postMessage({ id: m.id, ok: true, bitmap, trees, tint, canopy, cover, spires, leaf: pale, partial: !m.baked && !m.fun && sharp < m.urls.length, sharp, bare }, [bitmap, trees.buffer, canopy, cover, spires, pale].filter(Boolean).map((b) => b.buffer || b));
     }
   } catch (err) {
     self.postMessage({ id: m.id, ok: false, error: String(err && err.message || err) });

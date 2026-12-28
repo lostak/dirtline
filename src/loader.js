@@ -165,16 +165,22 @@ async function mainThread(job) {
   const N = job.size, cv = document.createElement('canvas'); cv.width = cv.height = N;
   const g = cv.getContext('2d', { willReadFrequently: true });
   g.fillStyle = '#56603f'; g.fillRect(0, 0, N, N);
-  const step = N / job.n; let ok = 0;
+  const step = N / job.n; let ok = 0, sharp = 0, bare = 0;
   if (job.fun) { const made = g.createImageData(N, N); paintFun(made.data, N, job.at); g.putImageData(made, 0, 0); ok = 1; }
   else if (job.baked) ok = await drawCuts(g, job.baked, (url) => bakedImage(url, loadImage));
-  else await Promise.all(job.urls.map(([url, dx, dy]) => loadImage(url).then((i) => { g.drawImage(i, dx * step, dy * step, step, step); ok++; }).catch(() => {})));
+  else {
+    const [tpl, zi, x0, y0] = job.from, shared = new Map();
+    await Promise.all(job.urls.map(([, dx, dy]) => sureSquare(loadImage, tpl, zi, x0 + dx, y0 + dy, shared).then((s) => {
+      if (!s) { bare++; return; }
+      const w = s.p.width / 2 ** s.up, h = s.p.height / 2 ** s.up; g.drawImage(s.p, s.at[0] * w, s.at[1] * h, w, h, dx * step, dy * step, step, step); ok++; if (!s.up) sharp++;
+    })));
+  }
   if (!ok) return { ok: false };
   const px = g.getImageData(0, 0, N, N).data;
   if (!job.fun) outOfGloom(px, N);
   markFields(px, N);
   const trees = job.trees ? findTrees(px, N, N, job.trees.spacing, job.trees.max, job.trees.seed) : new Float32Array(0);
-  return { ok: true, bitmap: cv, trees, tint: groundTint(px, N, N, Math.max(2, N >> 7)), canopy: job.trees ? canopyGrid(px, N, N, 256) : null, cover: job.trees ? coverGrid(px, N, N) : null, spires: job.spires ? findSpires(px, N, N, job.spires.n, job.spires.seed) : null };
+  return { ok: true, bitmap: cv, partial: !job.baked && !job.fun && sharp < job.urls.length, sharp, bare, trees, tint: groundTint(px, N, N, Math.max(2, N >> 7)), canopy: job.trees ? canopyGrid(px, N, N, 256) : null, cover: job.trees ? coverGrid(px, N, N) : null, spires: job.spires ? findSpires(px, N, N, job.spires.n, job.spires.seed) : null };
 }
 
 // Baked spot photos (src/baked.js): each is fetched and decoded once, then cut into tiles. A few are kept
@@ -188,6 +194,23 @@ export function bakedImage(url, load) {
   p.catch(() => baked.delete(url));
   while (baked.size > BAKED_KEEP) baked.delete(baked.keys().next().value);
   return p;
+}
+// One square of the aerial photo, on a line that drops things: asked for, once more if it failed at once (one that took the
+// whole wait would again), and then the piece of a coarser square that covers it, which its neighbours want too and which is
+// often here already. { p: what get gave, up: how many zooms coarser, at: [x, y] of the piece in squares of its size }, or
+// null when there is none of it. All of it in SURE.ALL ms: the ground waits for its slowest square.
+// get(url, ms) fetches one; shared: a Map for one photo, so that four squares ask for their coarser one once
+export const SURE = { FIRST: 12000, AGAIN: 4000, PAUSE: 250, ALL: 17000, UP: 3 };
+export async function sureSquare(get, tpl, z, x, y, shared = new Map(), A = SURE, now = () => performance.now(), wait = (ms) => new Promise((r) => setTimeout(r, ms))) {
+  const t0 = now(), left = () => A.ALL - (now() - t0), ask = (url, ms) => get(url, ms).then((p) => p || null, () => null);
+  let p = await ask(tileUrl(tpl, z, x, y), A.FIRST); if (p) return { p, up: 0, at: [0, 0] };
+  if (now() - t0 < A.AGAIN) { await wait(A.PAUSE); p = await ask(tileUrl(tpl, z, x, y), Math.min(A.FIRST, left())); if (p) return { p, up: 0, at: [0, 0] }; }
+  for (let up = 1; up <= A.UP && z - up >= 0 && left() > 0; up++) {
+    const n = 2 ** up, url = tileUrl(tpl, z - up, Math.floor(x / n), Math.floor(y / n));
+    if (!shared.has(url)) shared.set(url, ask(url, left()));
+    p = await shared.get(url); if (p) return { p, up, at: [x % n, y % n] };
+  }
+  return null;
 }
 // draw the cuts in order (coarse first, finest on top); how many drew
 export async function drawCuts(g, cuts, get) {

@@ -51,3 +51,16 @@ export function lay(px, N, p, x, y, step) {
   for (let r = 0; r < step; r++) for (let c = 0, o = ((y + r) * N + x) * 4, i = r * 2 * W; c < step; c++, o += 4, i += 8) for (let k = 0; k < 4; k++) px[o + k] = (s[i + k] + s[i + 4 + k] + s[i + W + k] + s[i + W + 4 + k] + 2) >> 2;
 }
 export function fill(px, r, g, b) { new Uint32Array(px.buffer, px.byteOffset, px.length >> 2).fill((255 << 24 | b << 16 | g << 8 | r) >>> 0); }
+// the piece at (at) of a picture `n` pieces wide, step pixels wide, blended between its points: a coarser photo standing in
+// for a square that didn't come (sureSquare in src/loader.js)
+export function pieceOf(p, n, at, step) {
+  const px = new Uint8Array(step * step * 4), W = p.w, w = W / n, s = p.px, x0 = at[0] * w, y0 = at[1] * w, k = w / step, top = (v) => Math.min(W - 1, Math.max(0, v));
+  for (let r = 0, o = 0; r < step; r++) {
+    const v = top(y0 + (r + 0.5) * k - 0.5), j = Math.floor(v), fy = v - j, a = j * W, b = Math.min(W - 1, j + 1) * W;
+    for (let c = 0; c < step; c++, o += 4) {
+      const u = top(x0 + (c + 0.5) * k - 0.5), i = Math.floor(u), fx = u - i, i1 = Math.min(W - 1, i + 1);
+      for (let q = 0; q < 4; q++) { const t = s[(a + i) * 4 + q], d = s[(b + i) * 4 + q], T = t + (s[(a + i1) * 4 + q] - t) * fx, D = d + (s[(b + i1) * 4 + q] - d) * fx; px[o + q] = T + (D - T) * fy + 0.5; }
+    }
+  }
+  return { w: step, h: step, px };
+}
