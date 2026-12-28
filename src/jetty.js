@@ -15,6 +15,7 @@ export const JETTY = {
   HALF: [0.9, 1.2], LONG: 60, WIDE: [0.6, 3.2],   // m from its middle to its edge where the map draws a line: one so long is wider; narrowest and widest the map's own outline makes one
   HIGH: { lake: 0.42, ocean: 1 },                 // m its boards lie over the water
   LEAST: 4, WET: 0.3, FILL: 0.7,                  // m: shorter ones are left out; the share of it that is over water at least; how much of its box an outline fills that is taken for a jetty
+  DOWN: 0.6,                                        // the steepest its boards go down from land that stands in the sea
   REACH: 9, ASHORE: 1.4, BANK: 0.12,              // m it is looked past its end for the shore; m it goes on from there; m of land over the water that count as ashore
   RAMP: [1, 2.6], BEND: 0.6,                      // m its way down to the land is long, and so many times its height more; rad: a sharper corner is two decks
   BEAM: 4, EVERY: 3.2,                            // m: how long the beams under it are, and from post to post (a harbour has kilometres of them)
@@ -96,15 +97,18 @@ export function planJetties(got, water, built = () => false) {
 }
 // How high its boards lie: level over the water, down to the land where it comes ashore. base(x, z) -> m or null; false while something isn't in yet
 export function settle(b, base, lift = 0.06) {
-  if (b.of.level == null) return false; const P = b.path, n = P.length, D = b.of.level + lift + b.high, y = new Float64Array(n), up = b.up = new Float64Array(n);
+  if (b.of.level == null) return false; const P = b.path, n = P.length, D = b.of.level + lift + b.high, y = new Float64Array(n), up = b.up = new Float64Array(n); let dug = false;
   for (let i = 0; i < n; i++) {
     const p = P[i], g = base(p.x, p.z); if (g == null) return false; let top = g; for (const s of [-1, 1]) { const v = base(p.x - p.dz * b.hw * s, p.z + p.dx * b.hw * s); if (v == null) return false; top = Math.max(top, v); }
     let near = 1; if (b.land[0]) near = Math.min(near, p.s / b.ramp); if (b.land[1]) near = Math.min(near, (b.L - p.s) / b.ramp); near = Math.max(0, near); near = near * near * (3 - 2 * near);
-    // (over the water it stays level, whatever the height data make of the lake's bed)
-    y[i] = b.wet[i] ? D : g + (Math.max(D, top + 0.08) - g) * near - J.SINK * (1 - near);
+    // (over the water it stays level. By the sea the height data can have land where the map has water: there the boards lie on it)
+    if (b.wet[i] && top > D - 0.08) dug = true;
+    y[i] = b.wet[i] ? Math.max(D, top + 0.08) : g + (Math.max(D, top + 0.08) - g) * near - J.SINK * (1 - near);
   }
   // where the water begins the boards don't drop: they come down to the land over the ramp's length
   for (const k of [0, 1]) if (b.land[k]) { const at = (i) => (k ? n - 1 - i : i); let i = 0; while (i < n && !b.wet[at(i)]) i++; if (i > 0 && i < n) for (let q = i - 1; q > 0; q--) y[at(q)] = Math.max(y[at(q)], y[at(q + 1)] - 0.45 * Math.abs(P[at(q)].s - P[at(q + 1)].s)); }
+  // and from there they go down to the level ones as a ramp you can ride, not a step
+  if (dug) for (const k of [0, 1]) for (let q = 1; q < n; q++) { const i = k ? n - 1 - q : q, j = k ? i + 1 : i - 1; if (b.wet[i]) y[i] = Math.max(y[i], y[j] - J.DOWN * Math.abs(P[i].s - P[j].s)); }
   for (let i = 0; i < n; i++) up[i] = (y[Math.min(n - 1, i + 1)] - y[Math.max(0, i - 1)]) / (P[Math.min(n - 1, i + 1)].s - P[Math.max(0, i - 1)].s || 1);
   b.y = y; b.ya = y[0]; b.yb = y[n - 1]; b.arch = 0; return true;
 }
