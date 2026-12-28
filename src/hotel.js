@@ -15,6 +15,7 @@ export const HOTEL = {
   GABLE: { WIDE: [5.2, 14], PITCH: [0.6, 0.85], OVER: 0.6, BACK: 0.8, SHARE: 0.8 },   // m: over a stack of balconies so wide; its roof's pitch; how far it hangs over; how far behind the skirt its ridge goes on
   PLANS: [5, 7, 4], ROWS: 5, STACK: 3,               // the windows' plans with French doors in stacks (src/facade-plan.js); the storeys they are in; so many over each other are a stack
   DECK: 1.4, SCREEN: 1.85, CLEAR: 2.5,                  // m: how deep a balcony is; how high the screen between two; how far one is over the ground at least
+  PITCHED: ['alps', 'sauerland', 'highlands'],          // where even a shop in the high street has a pitched roof
   FLAT: ['desert', 'riviera'],                          // where such a house has a flat roof, and is right to
 };
 // the second skin: what goes with walls of boards, and what with walls of plaster
@@ -27,6 +28,8 @@ export function isHotel(S, r, area, { place, church } = {}) {
   if (!S.hall || S.hut || church || S.storeys < HOTEL.STOREYS || area > HOTEL.MOST || r.length > HOTEL.CORNERS || !place) return false;
   return r.some((p, i) => { const q = r[(i + 1) % r.length]; return Math.hypot(q[0] - p[0], q[1] - p[1]) > HOTEL.LONG; });
 }
+// a house of another kind under a flat roof that would have a pitched one there, were it less crooked: not on a high street of shops in America, nor a church, a shed, a tower
+export const wearsSkirt = (S, place, area, { church, deck, trades } = {}) => !S.hut && area < HOTEL.MOST && S.storeys < 9 && !church && !deck && S.storeys > 1 && !HOTEL.FLAT.includes(place.name) && (!(trades && trades.length) || HOTEL.PITCHED.includes(place.name));
 // what changes about its style: walls of logs do not go up six storeys, its foot is of stone, one balcony the whole front long is not for it
 export function restyle(S, id) {
   if (S.coat === COAT.LOGS) { S.coat = COAT.SIDING; S.colour = pick(WOOD[1][1], lot(id, 201)); } S.base ||= [COAT.STONE, pick(WARM[1][1], lot(id, 202))]; S.balcony = false; S.garage = false; S.flat = true;
@@ -41,8 +44,8 @@ export function runsOf(plan, seed, door, n) {
   const out = []; for (let c = 0; c < n; c++) { const on = n > 2 && stacked(plan, seed, door, c), l = out[out.length - 1]; if (l && l[2] === on) l[1] = c + 1; else out.push([c, c + 1, on]); } return out;
 }
 // a skirt of roof round the outline r, its walls' top at `top`: { E: how far out, W: how far in, p, out, in: its two edges (rings), eave, crest: how high they are } or null
-export function skirtOf(r, S, id, top, place, deck = 0) {
-  const K = HOTEL.SKIRT; if (deck || HOTEL.FLAT.includes(place.name) || lot(id, 205) >= K.SHARE) return null;
+export function skirtOf(r, S, id, top, place, deck = 0, share = HOTEL.SKIRT.SHARE) {
+  const K = HOTEL.SKIRT; if (deck || HOTEL.FLAT.includes(place.name) || lot(id, 205) >= share) return null;
   const E = Math.min(1.1, Math.max(0.6, S.eave)), p = Math.min(K.RISE[1], Math.max(K.RISE[0], S.pitch)), out = offsetRing(r, E); if (!keeps(r, out, 0.2)) return null;
   for (const W of K.IN) { const inner = offsetRing(r, -W); if (keeps(r, inner, K.KEEP) && inner.every(([x, z]) => inRing(r, x, z)) && !crosses(inner)) return { E, W, p, out, in: inner, eave: top - E * p, crest: top + W * p }; }
   return null;

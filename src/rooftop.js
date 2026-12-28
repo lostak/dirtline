@@ -23,6 +23,6 @@ export function onRoof(b) {
     } k++;
   };
   if (S.hall || S.storeys > 2) put('stairs', R.STAIRS);
-  for (const [kind, dims] of [['cooler', R.COOLER], ['light', R.LIGHT], ['vent', R.VENT]]) { const n = Math.min(R.MOST[kind], Math.floor(area / R.EACH[kind] + lot(b.id, 50 + k))); for (let i = 0; i < n; i++) put(kind, dims); }
+  for (const [kind, dims] of [['cooler', R.COOLER], ['light', R.LIGHT], ['vent', R.VENT]]) { const n = Math.min(R.MOST[kind] * (b.big ? 2 : 1), Math.floor(area / R.EACH[kind] + lot(b.id, 50 + k))); for (let i = 0; i < n; i++) put(kind, dims); }
   return out;
 }

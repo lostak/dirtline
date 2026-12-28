@@ -624,7 +624,7 @@ export class World {
     // hedges, walls and fences round the houses' gardens, open where a road, a trail, water or a lift comes through
     this.gardens = new Gardens({
       region: frame ? placeAt(frame.lat0, frame.lon0).name : 'west', roads: () => this.roads.index, town: (x, z) => this.pave.town(x, z), ground: (x, z) => (this.terrain.has(x, z) ? this.terrain.ground(x, z) : null),
-      free: (x, z) => { if (Math.hypot(x, z) < 12 || this.roads.index.at(x, z, 0.8) || this.buildings.inside(x, z) || this.nearLift(x, z, 5) || this.tableNear(x, z, 1.5) || this.water.wet(x, z) || this.water.creeks.near(x, z, 0.8)) return false; const n = this.index.nearest(x, z, 9, (t) => t.kind !== 'run'); return !(n && n.dist < n.trail.width / 2 + 2.2); },
+      free: (x, z) => { if (Math.hypot(x, z) < 12 || this.roads.index.at(x, z, 0.8) || this.buildings.inside(x, z) || !!this.graves && this.graves.mown(x, z) || this.nearLift(x, z, 5) || this.tableNear(x, z, 1.5) || this.water.wet(x, z) || this.water.creeks.near(x, z, 0.8)) return false; const n = this.index.nearest(x, z, 9, (t) => t.kind !== 'run'); return !(n && n.dist < n.trail.width / 2 + 2.2); },
     });
     // (a path to a door may pass closer to things than a hedge)
     Object.assign(this.gardens.o, { built: (x, z) => this.buildings.inside(x, z), equator: frame && frame.lat0 < 0 ? [0, -1] : [0, 1], door: doorOf, way: (x, z) => { if (Math.hypot(x, z) < 6 || this.roads.index.at(x, z, 0.05) || this.buildings.inside(x, z) || this.nearLift(x, z, 2) || this.tableNear(x, z, 0.4) || this.water.wet(x, z) || this.water.creeks.near(x, z, 0.4)) return false; const n = this.index.nearest(x, z, 6, (t) => t.kind !== 'run'); return !(n && n.dist < n.trail.width / 2 + 0.8); } });
@@ -1087,7 +1087,7 @@ export class World {
       if (this.disposed) return;
       this.water.set({ polys, lines }); this.houses = untangle(houses); this.setHouses(); ROAD_U.yellow.value = yellowLines(lon) ? 1 : 0; this.roads.set(roads); this.waterEpoch = -1;
       if (trades.length && this.buildings.index) { placeTrades(trades, (x, z) => this.buildings.index.at(x, z), (x, z) => !!this.roads.mapped(x, z, 1)); this.buildings.boards.set(this.buildings.list); this.setTables(); }
-      PAVE_U.slabs.value = yellowLines(lon) || lat < 0 ? 1 : 0; this.pave.set(this.buildings.list); this.gardens.set(this.buildings.list); if (this.courts) this.courts.set(courts); if (this.graves) this.graves.set(graves); if (this.rail) this.rail.set(rails); if (this.wayside) { this.wayside.set(wayside); this.tellSigns(); } if (this.hay) this.hay.set(); this.banks.set();
+      PAVE_U.slabs.value = yellowLines(lon) || lat < 0 ? 1 : 0; this.pave.set(this.buildings.list); if (this.graves) this.graves.set(graves); this.gardens.set(this.buildings.list); if (this.courts) this.courts.set(courts); if (this.rail) this.rail.set(rails); if (this.wayside) { this.wayside.set(wayside); this.tellSigns(); } if (this.hay) this.hay.set(); this.banks.set();
       if (roads.length) growTar(this.loader);
       this.planCrossings(true);
       // what was planted before the water was known comes out of the lakes

@@ -71,3 +71,11 @@ test('built up close: rails and slabs stand out of the wall by a balcony\'s dept
 test('on a slope its bare lower wall wears the skin it is under, and shops keep their floor', () => {
   let seen = 0; for (let id = 1; id < 40; id++) { const { b } = make('slab', id * 911, 18, WEST, {}, [0, 0, 7, 7]), M = mesh(); if (!uphillSkin(b, M)) continue; for (const { coat, p } of tris(M)) if (p[1] > b.style.floor + 0.1) { assert.ok([b.style.coat, b.hotel.second.coat].includes(coat)); if (coat === b.hotel.second.coat) seen++; } } assert.ok(seen > 5, String(seen));
 });
+test('a crooked or tall house in the mountains has a skirt of roof too, its walls whole and its style its own; a high street in America keeps its fronts', () => {
+  const block = [[0, 0], [16, 0], [16, 17], [0, 17]]; let n = 0;
+  for (let id = 1; id < 60; id++) {
+    const alps = placeAt(46.2, 6.7), { b, M } = make(block, id * 577, 22, alps); if (b.roof !== 'flat') continue; n++; assert.ok(b.hotel && b.hotel.skirt, 'a roof on it'); assert.ok(b.hotel.runs.every((q) => q === null) && !b.hotel.gables.length);
+    b.ring.forEach((A, i) => { const B = b.ring[(i + 1) % 4], L = Math.hypot(B[0] - A[0], B[1] - A[1]), u = [(B[0] - A[0]) / L, (B[1] - A[1]) / L]; let a = 0; for (const { p, n: q } of tris(M)) if (Math.abs(q[1]) < 1e-9 && [0, 3, 6].every((k) => Math.abs((p[k] - A[0]) * u[1] - (p[k + 2] - A[1]) * u[0]) < 1e-6)) a += Math.hypot(...q) / 2; assert.ok(Math.abs(a - L * (b.top + BUILDING.SINK)) < 1e-3, `${a}`); assert.equal(decks(b, i, mesh(), piece, fences()), 0); });
+    const D = mesh(); dress(b, D, piece); assert.ok(D.pos.every(Number.isFinite)); assert.ok(!make(block, id * 577, 22, alps, { church: true }).b.hotel); const shop = { trades: [{ i: 0, s: 0, w: 3, room: 8, kind: 'food', id: 5, name: 'x' }], wall: 0 }; assert.ok(!make(block, id * 577, 22, WEST, shop).b.hotel); assert.ok(make(block, id * 577, 22, alps, shop).b.hotel); assert.ok(!make(block, id * 577, 22, placeAt(44, 8.2)).b.hotel, 'the Riviera');
+  } assert.ok(n > 40, String(n));
+});
