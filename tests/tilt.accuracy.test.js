@@ -34,3 +34,8 @@ test('an iPhone is asked on a tap only, and a no is a no', async () => {
   const no = phone('denied'), N = new TiltSteer(no); assert.equal(await N.set('1', true), false); assert.equal(no.on.size, 0); assert.equal(N.kind, '0'); assert.equal(await new TiltSteer({ ...phone(), DeviceOrientationEvent: undefined }).set('1', true), false);
   assert.match(readFileSync(new URL('../src/main.js', import.meta.url), 'utf8'), /tilt: '0'/, 'off until somebody wants it');
 });
+test('switched off again before the phone has answered, it stays off', async () => {
+  const w = phone('granted'), T = new TiltSteer(w), on = T.set('2', true), off = T.set('0', true);
+  assert.equal(await on, false); assert.equal(await off, false); assert.equal(T.kind, '0'); assert.equal(w.on.size, 0);
+  assert.equal(await T.set('1', true), true); assert.equal(T.kind, '1');
+});

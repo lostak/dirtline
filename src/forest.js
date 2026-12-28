@@ -20,7 +20,7 @@ import { openness, isYoung, seedling, youngSize, outgrown, fitted, letDown, unev
 import { SNAG } from './snag.js';
 import { inView, viewOf, TURN } from './inview.js';
 import { OLIVE } from './grove-at.js';
-import { FOOT, footOf, girth, setFoot } from './treefoot.js';
+import { FOOT, footOf, girth, setFoot, footing } from './treefoot.js';
 
 export const CHUNK = 32;
 // a tree fern's shadow, and the room its trunk takes, are a broadleaf tree's of this size
@@ -229,8 +229,9 @@ export class Forest {
   foot(ch, i, x, y, z, sc, k, from, n) {
     const im = this.feet[k]; if (!im || !im.sort || sc < FOOT.LEAST || im.full.n >= im.instanceMatrix.count || (x - this.cx) ** 2 + (z - this.cz) ** 2 > this.feetR ** 2) return;
     const g = ch.stands ||= new Float32Array((ch.trees ? ch.trees.length / 5 : ch.odd.length) * 3).fill(NaN), j = i * 3;
-    if (g[j] !== g[j]) { const G = this.w.ground, d = FOOT.SPAN; g[j] = G(x, z); g[j + 1] = (G(x + d, z) - G(x - d, z)) / (2 * d); g[j + 2] = (G(x, z + d) - G(x, z - d)) / (2 * d); }
-    const at = im.full.n++, high = from.full.mat[n * 16 + 5], up = (g[j] - y + 0.3) / high, turn = (x * 5.31 + z * 2.17) % 6.283, r = girth(im.sort, up) * wideAt(habitOf(x, z), up) * sc;
+    const at = im.full.n++, high = from.full.mat[n * 16 + 5];
+    if (g[j] !== g[j]) g.set(footing(this.w.ground, x, z, girth(im.sort, 0) * sc), j);
+    const up = (g[j] - y + 0.3) / high, turn = (x * 5.31 + z * 2.17) % 6.283, r = girth(im.sort, up) * wideAt(habitOf(x, z), up) * sc;
     setFoot(im.full.mat, at * 16, x, g[j], z, g[j + 1], g[j + 2], r, turn, 0.75 + 0.35 * Math.min(1.4, sc));
     from.full.mat[n * 16 + 7] = Math.max(0.001, up - r * (0.3 + 1.2 * Math.min(FOOT.STEEP, Math.hypot(g[j + 1], g[j + 2]))) / high);   // (its trunk ends there, on the side where the ground is lowest: STANDS_GLSL)
     im.full.col.set(from.full.col.subarray(n * 3, n * 3 + 3), at * 3);

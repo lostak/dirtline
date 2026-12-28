@@ -17,6 +17,8 @@ export const GULLY = {
   DEEP: 0.36, SUN: 0.5,      // of the photo's brightness: from rib to runnel; how much of the light on their sides
   GREEN: 0.05,               // a runnel is greener by this
   CUT: 0.0105,               // a step of the baked square, against the painted ones
+  SCREE: { DULL: [0.09, 0.23], LEFT: 0.22, K: 0.34, SHORE: 14 },   // ground as grey as stones (that much of its colour is not blue) .. as grass or earth. Loose stones run down like sand: they keep no runnels
+                             // (with them a stone slope was combed like fur), only so much of them, and are blocks and hollows (K, of the photo's brightness); as many as the slope has from so much of a fold on
   SPAN: 6,                   // height pixels each way that the slope is taken over
 };
 const G = GULLY, clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v), ramp = ([a, b], v) => { const q = clamp01((v - a) / (b - a)); return q * q * (3 - 2 * q); };
@@ -85,16 +87,26 @@ export function* foldsOf(heights, m, tx, ty, F, levels) {
   return out;
 }
 
+// blocks of stone among smaller ones, from over it: BLOCKS x BLOCKS without a seam, mean 0, a photo pixel each: pale on the side of the sun, dark on the other
+const BLOCKS = 128; let blocks = null;
+export function paintBlocks(n = BLOCKS) {
+  const h = new Float32Array(n * n), out = new Float32Array(n * n), w = n - 1; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const u = x / n, v = y / n, big = noise(u, v, n / 5 | 0, n / 5 | 0, 21), mid = noise(u, v, n >> 1, n >> 1, 22); h[y * n + x] = big * big * 1.3 + mid * mid * 0.9 + hash(x + 91, y + 17) * 0.35; }
+  let mean = 0, most = 0; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) mean += (out[y * n + x] = (h[y * n + x] - h[((y - 1) & w) * n + ((x + 1) & w)]) * 0.9 + h[y * n + x] * 0.5) / (n * n);
+  for (let i = 0; i < out.length; i++) most = Math.max(most, Math.abs(out[i] -= mean)); return out.map((v) => v / most);
+}
+
 // into the photo, a piece at a time too: px: N x N RGBA, changed in place; folds: F x F of the same tile
 export function* layFolds(px, N, folds, F) {
   const s = F / N, i0 = new Int32Array(N), i1 = new Int32Array(N), f = new Float32Array(N); for (let x = 0; x < N; x++) { const u = Math.max(0, (x + 0.5) * s - 0.5); i0[x] = u; i1[x] = Math.min(F - 1, i0[x] + 1); f[x] = u - i0[x]; }
+  const S = G.SCREE; blocks ||= paintBlocks();
   for (let y = 0; y < N; y++) {
     if (y % 128 === 127) yield; const a = i0[y] * F, b = i1[y] * F, g = f[y];
     for (let x = 0; x < N; x++) {
       const l = i0[x], r = i1[x], q = f[x], e = (folds[a + l] * (1 - q) + folds[a + r] * q) * (1 - g) + (folds[b + l] * (1 - q) + folds[b + r] * q) * g; if (e < 3 && e > -3) continue;
       const o = (y * N + x) * 4, R = px[o], V = px[o + 1], B = px[o + 2], mx = R > V ? R : V, dull = (mx - B) / (mx + 1); if (dull < -0.06) continue;   // (water, deep shade)
       const open = (1 - clamp01(canopy(R, V, B) * 2.5)) * clamp01((dull + 0.06) / 0.06); if (open <= 0) continue;
-      const t = 1 + open * e / 254, gr = e < 0 ? -e / 127 * open * G.GREEN : 0; px[o] = R * t * (1 - gr); px[o + 1] = V * t; px[o + 2] = B * t * (1 - gr * 0.6);
+      const soft = clamp01((dull - S.DULL[0]) / (S.DULL[1] - S.DULL[0])), k = S.LEFT + (1 - S.LEFT) * soft, size = e < 0 ? -e : e;
+      const t = 1 + open * (e * k / 254 + (soft < 1 ? (1 - soft) * S.K * (size < S.SHORE ? size / S.SHORE : 1) * blocks[(y & (BLOCKS - 1)) * BLOCKS + (x & (BLOCKS - 1))] : 0)), gr = e < 0 ? -e / 127 * open * G.GREEN * soft : 0; px[o] = R * t * (1 - gr); px[o + 1] = V * t; px[o + 2] = B * t * (1 - gr * 0.6);
     }
   }
 }

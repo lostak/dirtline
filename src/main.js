@@ -535,7 +535,7 @@ function dressWorld(was = null) {
   if (again('shade')) { groundShade.setQuality(P.shade); groundShade.reset(); }
   if (again('life')) for (const o of [wildlife, crowd, walkers]) { o.setQuality(P.life); o.reset(); }
   if (rider) recut(rider, riderDetail());
-  if (world && again('towns')) for (const o of [world.buildings.dress, world.buildings.boards, world.eaves, world.pave, world.banks, world.street, world.courts, world.wayside, world.rail, world.golf, world.hay, world.groves, world.steam]) if (o) o.setQuality(P.towns);
+  if (world && again('towns')) for (const o of [world.buildings.dress, world.buildings.boards, world.eaves, world.pave, world.banks, world.street, world.courts, world.graves, world.wayside, world.rail, world.golf, world.hay, world.groves, world.steam]) if (o) o.setQuality(P.towns);
 }
 // a change in the settings: all that can be is changed at once; the land, the trees and the shadows on them want the place built anew (applyGraphics)
 function changeGraphics() {

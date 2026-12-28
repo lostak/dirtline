@@ -9,16 +9,17 @@ export const CARD = {
   BARE: 2,                                 // so many cells on from a broadleaf stands the same one in winter, its leaves gone
   spruce: [[0, 0.24], [4, 0.52]], leafy: [[1, 0.46], [5, 0.62]], pine: [[2, 0.2], [6, 0.5]],
 };
-// crowns of each cell: [middle, foot, top, half width], shares of the card, the furthest one first
+// crowns of each cell: [middle, foot, top, half width], shares of the card, the furthest one first. In a stand those further back are rooted higher up the
+// slope, as you see them from across a valley: all on one line, a stand was a little boat with a flat bottom
 const CROWNS = {
   0: ['spruce', [[0.5, 0, 1, 0.46]]],
   1: ['leafy', [[0.5, 0.06, 0.98, 0.47]]],
   2: ['pine', [[0.5, 0, 1, 0.46]]],
-  4: ['spruce', [[0.36, 0, 0.8, 0.2], [0.8, 0, 0.72, 0.19], [0.6, 0, 1, 0.24], [0.17, 0, 0.66, 0.17], [0.43, 0, 0.56, 0.17], [0.86, 0, 0.46, 0.14]]],
-  5: ['leafy', [[0.33, 0, 0.94, 0.27], [0.72, 0, 0.86, 0.26], [0.5, 0, 0.72, 0.24], [0.2, 0, 0.62, 0.2], [0.82, 0, 0.6, 0.18]]],
+  4: ['spruce', [[0.36, 0.2, 0.86, 0.19], [0.81, 0.17, 0.8, 0.18], [0.6, 0.1, 1, 0.24], [0.17, 0.12, 0.68, 0.16], [0.41, 0, 0.6, 0.18], [0.84, 0.07, 0.5, 0.14]]],
+  5: ['leafy', [[0.33, 0.16, 0.98, 0.27], [0.72, 0.14, 0.9, 0.26], [0.5, 0.04, 0.72, 0.24], [0.2, 0.09, 0.64, 0.19], [0.8, 0, 0.58, 0.18]]],
   3: ['bare', [[0.5, 0, 0.98, 0.47]]],
-  7: ['bare', [[0.33, 0, 0.94, 0.27], [0.72, 0, 0.86, 0.26], [0.5, 0, 0.72, 0.24], [0.2, 0, 0.62, 0.2], [0.82, 0, 0.6, 0.18]]],
-  6: ['pine', [[0.32, 0, 0.9, 0.17], [0.7, 0, 1, 0.18], [0.51, 0, 0.8, 0.16], [0.17, 0, 0.7, 0.15], [0.85, 0, 0.72, 0.14], [0.4, 0, 0.55, 0.13], [0.66, 0, 0.5, 0.13]]],
+  7: ['bare', [[0.33, 0.16, 0.98, 0.27], [0.72, 0.14, 0.9, 0.26], [0.5, 0.04, 0.72, 0.24], [0.2, 0.09, 0.64, 0.19], [0.8, 0, 0.58, 0.18]]],
+  6: ['pine', [[0.32, 0.18, 0.95, 0.17], [0.7, 0.2, 1, 0.18], [0.51, 0.12, 0.84, 0.16], [0.17, 0.08, 0.72, 0.15], [0.85, 0.1, 0.74, 0.14], [0.4, 0, 0.56, 0.13], [0.67, 0.03, 0.52, 0.13]]],
 };
 const hash = (i, j) => { let h = (Math.imul(i, 374761393) + Math.imul(j, 668265263)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 const SS = 2, N = CARD.PX * SS;             // painted at twice the size, so an edge is as soft as its share of a pixel
