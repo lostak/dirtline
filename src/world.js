@@ -66,7 +66,7 @@ import { HILL_MAP } from './hillside.js';
 import { loadClimate, dryness, juniperShare } from './climate.js';
 import { openness, isYoung, youngSize, fitted, letDown, uneven, roomFor, HABIT_GLSL } from './stature.js';
 import { snagGeometry, snagShare } from './snag.js';
-import { STANDS_GLSL, STANDS_READ } from './treefoot.js';
+import { STANDS_GLSL, STANDS_READ, FRONT_GLSL } from './treefoot.js';
 import { FLARE, Leaves, spruce, pine, leafyTree, juniperTree, SPRUCE, PINE, CONIFER, JUNIPER, KIN_U, treeFernGeometry, shared, inCrown, wearFoliage, growBark, foliageParams, foliageTexture, leavesOut, paintBy, FOL, FOLD, SEE_GLSL, FOLD_GLSL } from './foliage.js';
 import { Crags, CRAGS } from './crags.js';
 import { FARV, ringSquare, farEdge } from './farview.js';
@@ -320,6 +320,7 @@ export function treeMaterial(edge = null, smooth = false, taken = null) {
     if (edge) { sh.uniforms.uEdge = edge; sh.uniforms.uCenter = edge.center; } if (taken) sh.uniforms.uTaken = taken;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWind;' + STANDS_GLSL + SEE_GLSL + FOLD_GLSL + HABIT_GLSL + (edge ? '\nuniform vec2 uEdge;\nuniform vec2 uCenter;' : '') + (taken ? '\nuniform vec3 uTaken;' : ''))
       .replace('void main() {', 'void main() {' + STANDS_READ)
+      .replace('#include <project_vertex>', '#include <project_vertex>' + FRONT_GLSL)
       .replace('vFol = aFol;', 'vFol = aFol; if (heartBark > 0.0) vFol.z = -heartBark;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         float heartBark = 0.0;
@@ -358,7 +359,7 @@ export function treeMaterial(edge = null, smooth = false, taken = null) {
         #include <opaque_fragment>`);
     leafLight(sh); hazeOnce(sh, true);
   };
-  m.customProgramCacheKey = () => `dirtline-tree30${edge ? '-edge' : ''}${taken ? '-taken' : ''}`;
+  m.customProgramCacheKey = () => `dirtline-tree31${edge ? '-edge' : ''}${taken ? '-taken' : ''}`;
   return m;
 }
 
@@ -977,7 +978,7 @@ export class World {
     if (!tiles.some((l) => l.landuse && l.landuse.features.some((f) => f.tags.class === 'cemetery'))) return null; let M; try { M = await Promise.race([import('./graves.js'), new Promise((r) => setTimeout(r, 4000))]); } catch { /* none, then */ } if (!M || this.disposed) return null;
     this.graves ||= new M.Graves(this.root, {
       region: this.gardens.o.region, mat: this.buildings.mat, ground: (x, z) => (this.terrain.has(x, z) ? this.terrain.ground(x, z) : null), snow: () => WET[3] > 0.5,
-      free: (x, z, r) => { const n = this.index.nearest(x, z, r + 5, (t) => t.kind !== 'run'); return !(n && n.dist < n.trail.width / 2 + r + 0.2) && Math.hypot(x, z) > 7 && !this.nearLift(x, z, r + 1) && !this.liftFoot(x, z, 12) && !this.roads.mapped(x, z, r * 0.6) && !this.buildings.inside(x, z) && !this.water.wet(x, z) && !this.water.creeks.near(x, z, r) && !(this.features && this.features.height(x, z) > 0.02); },
+      free: (x, z, r) => { const n = this.index.nearest(x, z, r + 5, (t) => t.kind !== 'run'); return !(n && n.dist < n.trail.width / 2 + r + 0.2) && Math.hypot(x, z) > 7 && !this.nearLift(x, z, r + 1) && !this.liftFoot(x, z, 12) && !this.roads.mapped(x, z, r * 0.6) && ![[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]].some(([p, q]) => this.buildings.inside(x + p, z + q)) && !this.water.wet(x, z) && !this.water.creeks.near(x, z, r) && !(this.features && this.features.height(x, z) > 0.02); },
     });
     this.graves.setQuality(this.pave.q); return tiles.flatMap((l) => M.gravesFromTile(l, l.at.z, l.at.x, l.at.y, this.frame));
   }

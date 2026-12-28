@@ -35,7 +35,7 @@ export function roofEdges(b) {
       }
     }
   } else {
-    const cone = b.roof === 'pyramid', y = cone ? coneOf(b).eave : b.top + (S.hut ? 0.1 : BUILDING.PARAPET), r = cone ? offsetRing(b.outer, S.eave) : b.outer, s = ringArea(r) > 0 ? 1 : -1;
+    const skirt = b.hotel && b.hotel.skirt, cone = b.roof === 'pyramid' || !!skirt, y = skirt ? skirt.eave : cone ? coneOf(b).eave : b.top + (S.hut ? 0.1 : BUILDING.PARAPET), r = skirt ? skirt.out : cone ? offsetRing(b.outer, S.eave) : b.outer, s = ringArea(r) > 0 ? 1 : -1;
     r.forEach(([x, z], i) => { const [p, q] = r[(i + 1) % r.length], L = Math.hypot(p - x, q - z); if (L > 0.3) out.push({ A: [x, y, z], B: [p, y, q], n: [s * (q - z) / L, -s * (p - x) / L], level: cone }); });
   }
   return out;
@@ -53,7 +53,7 @@ export function hang(b, G) {
     G.ix.push(o, o + 1, o + 2, o, o + 2, o + 3); return L;
   };
   for (const e of roofEdges(b)) {
-    const L = strip(e, KIND.LIP, -0.03, EAVES.LIP, 0.03, [0, 0, 0]); if (b.wings || b.roof === 'pyramid') { if (e.level) strip(e, KIND.ICE, -T - EAVES.ICE, -T + 0.01, -0.02, [0, 0, 0]); }
+    const L = strip(e, KIND.LIP, -0.03, EAVES.LIP, 0.03, [0, 0, 0]); if (b.wings || b.roof === 'pyramid' || b.hotel && b.hotel.skirt) { if (e.level) strip(e, KIND.ICE, -T - EAVES.ICE, -T + 0.01, -0.02, [0, 0, 0]); }
     if (on) strip(e, KIND.LIGHT, -T - EAVES.LIGHT + 0.04, -T + 0.04, 0.045, c); from += Math.ceil(L) + 1;
   }
   return G;

@@ -243,6 +243,11 @@ const PEBBLES = (at) => `float peb = smoothstep(0.3, 0.72, iceN(${at} * 3.1)) * 
 const SILTY = (at) => `vec3(${WATER.SILT.join(', ')}) * (0.4 + 0.65 * peb + 0.6 * iceN(${at} * 27.0))`;
 // How much of the wind's waves (src/waves.js) there is on a lake, of the short ones and the long, and of the long on the open sea; ANGLE: rad between the two patches
 export const RUFFLE = { SHORT: 0.62, LONG: 0.35, SEA: 1, ANGLE: 0.47, HZ: 62 };   // HZ: times a second they are worked out, at most
+// Running water is never a mirror. Seen low over it from a way off its ripples are too fine to draw, and it was one flat colour, that of the hill across the valley, like a painted
+// road. So a river's surface leans more here and less there, in patches that go down with it: streaks of sky between the hill's, and white where it runs over stones.
+// FROM, FULL: m from the eye; PATCH: a m (of the waves' own picture, long and short); LEAN: how much higher the sky is it shows; WHITE: from where in the patches on it breaks, and how much; LAND: the hill's own colour
+const BANK = [-1.222, 0, 0.3, 0.62, 1];   // how far up from the water's edge (of WATER.WET) a river's damp strip has its corners
+export const RUNS = { FROM: 5, FULL: 38, PATCH: [0.031, 0.19], LEAN: 0.75, WHITE: [0.66, 0.86, 0.5], LAND: [0.5, 0.6, 0.4] };
 const TURNED = (v, way = 1) => { const c = Math.cos(RUFFLE.ANGLE).toFixed(4), n = (way * Math.sin(RUFFLE.ANGLE)).toFixed(4); return `vec2(${v}.x * ${c} + ${v}.y * ${n}, ${v}.y * ${c} - ${v}.x * ${n})`; };
 // The waves as a texture, worked out only while there is water in the picture (Water.lay says when some is drawn)
 export class WaveTexture {
@@ -319,6 +324,12 @@ uniform sampler2D waveT; uniform vec4 waveK;   // src/waves.js: the slopes of th
         // the sky reflected off the rippled surface: horizon haze to zenith blue by the reflected ray's
         // height, more of it at grazing angles (Schlick, water's F0 = 0.02)
         vec3 V = normalize(cameraPosition - vWP), Rf = reflect(-V, nW);
+        float runs = vSea > 0.1 && vSea < 0.5 ? smoothstep(${RUNS.FROM.toFixed(1)}, ${RUNS.FULL.toFixed(1)}, eyeD) : 0.0, white = 0.0;
+        if (runs > 0.0) {
+          vec2 wide = texture2D(waveT, wp * ${RUNS.PATCH[0].toFixed(3)} + time * vec2(0.006, -0.004)).rg, tight = texture2D(waveT, wp * ${RUNS.PATCH[1].toFixed(3)} - time * vec2(0.021, 0.013)).ba;
+          float q = clamp(0.5 + 1.5 * (wide.x - 0.5) + 1.7 * (tight.x - 0.5), 0.0, 1.0); Rf.y += runs * ${RUNS.LEAN.toFixed(2)} * q * q; Rf = normalize(Rf);
+          white = runs * ${RUNS.WHITE[2].toFixed(2)} * smoothstep(${RUNS.WHITE[0].toFixed(2)}, ${RUNS.WHITE[1].toFixed(2)}, 0.5 + 1.1 * (wide.y - 0.5) + 1.5 * (tight.y - 0.5));
+        }
         vec3 away = normalize(vec3(Rf.x, 0.0, Rf.z)), low = ${skyLevel('away', SEA_LOOK.RIM)};
         // the real hills round the water, mirrored: the reflected ray traced over the land's height fields
         // (src/terrainshade.js; Medium/High). A hit takes the hill's colour, sunlit or in its shadow, hazed by
@@ -343,6 +354,7 @@ uniform sampler2D waveT; uniform vec4 waveK;   // src/waves.js: the slopes of th
           vec3 sky = onHill < 1.0 ? skyThere(Rf, uHorizon, uZenith) : low; if (onHill < 1.0 && behind < 1.0 && fr > 0.03) sky = heapsIn(sky, Rf);   // (and the clouds in it)
           if (onHill > 0.0) {
             vec3 hill = uHorizon * mix(vec3(${WATER.HILL_SHADE.join(', ')}), vec3(${WATER.HILL_LIT.join(', ')}), hit.x > 0.0 ? hit.y : 0.5);
+            if (runs > 0.0) hill = mix(hill, vec3(dot(hill, vec3(0.3, 0.59, 0.11))), 0.6) * vec3(${RUNS.LAND.join(', ')});   // (woods take less of a red evening than the sky)
             sky = mix(sky, mix(airOver(hill, hit.x > 0.0 ? hit.x : 900.0, low), mount, ringed * (hit.x > 0.0 ? smoothstep(500.0, 1500.0, hit.x) : 1.0)), onHill);   // (a mountain far off is one colour, whichever way it was found)
           } else if (hit.x < -1.5 && ringed < 0.5) {
             sky = mix(mix(vec3(0.035, 0.06, 0.04), uHorizon, 0.35), sky, smoothstep(0.03, 0.2, Rf.y));
@@ -352,6 +364,7 @@ uniform sampler2D waveT; uniform vec4 waveK;   // src/waves.js: the slopes of th
           if (blur < 1.0 && vSea < 0.1 && fr > 0.04) { vec4 by = standing(vWP, Rf, uHorizon, low); sky = mix(sky, by.rgb, by.a * (1.0 - blur) * min(1.0, (fr - 0.04) * 40.0)); }
           outgoingLight = mix(outgoingLight, sky, clamp(fr * 1.15, 0.0, 0.9) * (1.0 - 0.85 * land) * mix(1.0, ${ICE.SHEEN.toFixed(2)} * (1.0 - drift.x), ice));
         }
+        outgoingLight = mix(outgoingLight, uHorizon * 0.85, white);
         if (asSea > 0.0) outgoingLight = mix(outgoingLight, farSea(V.y, low, ${skyLevel('away', SEA_LOOK.UPPER)}, mount, behind), asSea);
       }
       #include <opaque_fragment>`)
@@ -443,7 +456,7 @@ export class Water {
     if (c.banks) return c.banks; const out = c.banks = [], R = c.r + 12, by = new Set(); for (const o of this.cells) if (Math.hypot(o.x - c.x, o.z - c.z) < R + o.r) for (const p of o.polys) by.add(p);
     for (const p of by) for (const ring of [p.outer, ...p.holes]) for (let i = 0; i < ring.length; i++) {
       const a = ring[i], b = ring[(i + 1) % ring.length], dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz); if (L < 0.05 || segD2(c.x, c.z, a[0], a[1], b[0], b[1]) > R * R) continue;
-      if (L > 0.5 && (Math.abs(dx) < 0.02 || Math.abs(dz) < 0.02)) continue;
+      if (L > 6 && (Math.abs(dx) < 0.02 || Math.abs(dz) < 0.02)) continue;   // (a tile's cut; a short one is the bank)
       const mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2, nx = -dz / L, nz = dx / L, l = this.wet(mx + nx * 0.4, mz + nz * 0.4), r = this.wet(mx - nx * 0.4, mz - nz * 0.4);
       if (l !== r) out.push([a[0], a[1], b[0], b[1], l ? -nx : nx, l ? -nz : nz]);
     }
@@ -480,8 +493,12 @@ export class Water {
       const off = (x, z) => { let d2 = 900; for (const e of near) { const q = segD2(x, z, e[0], e[1], e[2], e[3]); if (q < d2) d2 = q; } return Math.sqrt(d2) * F; }; seen.clear();
       for (let k = 0; k < pos.length / 3; k++) { deep[k * 2] = once(pos[k * 3], pos[k * 3 + 2], off); deep[k * 2 + 1] = F; }
       for (const [ax, az, bx, bz, nx, nz] of near) {
-        const n = Math.ceil(Math.hypot(bx - ax, bz - az) / 6), P = (t, w) => { const x = ax + (bx - ax) * t + nx * w, z = az + (bz - az) * t + nz * w, h = ground(x, z); return h == null ? null : [x, h + 0.02, z, 1 - Math.max(0, w) / W]; };
-        for (let i = 0; i < n; i++) { const m = (i + 0.5) / n; if (!mine(ax + (bx - ax) * m, az + (bz - az) * m)) continue; const q = [P(i / n, -2.2), P((i + 1) / n, -2.2), P((i + 1) / n, W), P(i / n, W)]; if (q.includes(null)) continue; const T = [q[0], q[1], q[2], q[0], q[2], q[3]], up = (q[1][2] - q[0][2]) * (q[2][0] - q[0][0]) - (q[1][0] - q[0][0]) * (q[2][2] - q[0][2]) > 0; for (const v of up ? T : T.reverse()) damp.push(...v); }
+        // (in short pieces, up the bank too: one that spanned it from the water to the grass went through the ground on the way, and that cut it off along a straight line)
+        const n = Math.ceil(Math.hypot(bx - ax, bz - az) / 3), P = (t, w) => { const x = ax + (bx - ax) * t + nx * w, z = az + (bz - az) * t + nz * w, h = ground(x, z); return h == null ? null : [x, h + 0.02, z, 1 - Math.max(0, w) / W]; };
+        for (let i = 0; i < n; i++) {
+          const m = (i + 0.5) / n; if (!mine(ax + (bx - ax) * m, az + (bz - az) * m)) continue; const L = BANK.map((w) => P(i / n, w * W)), R = BANK.map((w) => P((i + 1) / n, w * W)); if (L.includes(null) || R.includes(null)) continue;
+          for (let j = 1; j < BANK.length; j++) { const q = [L[j - 1], R[j - 1], R[j], L[j]], T = [q[0], q[1], q[2], q[0], q[2], q[3]], up = (q[1][2] - q[0][2]) * (q[2][0] - q[0][0]) - (q[1][0] - q[0][0]) * (q[2][2] - q[0][2]) > 0; for (const v of up ? T : T.reverse()) damp.push(...v); }
+        }
       }
       if (damp.length) c.land.mesh = this.wetLand(damp);
     }

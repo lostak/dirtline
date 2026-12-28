@@ -76,6 +76,8 @@ export function stonesAt([x, z, dx, dz], w, out = []) {
 }
 
 // ---------- three.js ----------
+// FROM, FULL: m from the eye; SPEED: m/s the patches go; LEAN: how much higher the sky is it shows in them; WHITE: from where in a patch on it breaks, and how much
+export const RUNS = { FROM: 5, FULL: 34, SPEED: 0.7, LEAN: 0.9, WHITE: [0.62, 0.84, 0.8] };
 export function creekMaterial({ time, horizon, zenith, detail, sward }) {
   const m = new THREE.MeshLambertMaterial({ polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), f = (v) => v.toFixed(3), C = CREEK;
   m.onBeforeCompile = (sh) => {
@@ -136,9 +138,15 @@ varying vec4 vCreek; varying vec3 vCW; uniform float time; uniform vec3 uHorizon
         // (higher under trees), and the sun's glint
         vec3 toEye = wayV / awayV, nW = normalize((vec4(normal, 0.0) * viewMatrix).xyz), up = reflect(-toEye, nW);
         float fr = 0.02 + 0.98 * pow(1.0 - clamp(dot(nW, toEye), 0.0, 1.0), 5.0);
+        // (from a way off its ripples are finer than a pixel, and it was one flat colour, that of the woods, like a painted road: so it leans more here and less there in long
+        // patches that go down with the current, and shows streaks of sky between the trees', white where it runs over stones)
+        float runs = smoothstep(${f(RUNS.FROM)}, ${f(RUNS.FULL)}, awayV), going = time * (vCreek.w < 0.0 ? -${f(RUNS.SPEED)} : ${f(RUNS.SPEED)});
+        float patch1 = texture2D(detailMap, vec2((vCreek.x - going) * 0.047, vCreek.y * 0.16)).r, patch2 = texture2D(detailMap, vec2((vCreek.x - going * 1.6) * 0.13 + 0.4, vCreek.y * 0.31)).r;
+        float q = clamp(0.5 + 1.4 * (patch1 - 0.5) + 1.6 * (patch2 - 0.5), 0.0, 1.0); up.y += runs * ${f(RUNS.LEAN)} * q * q;
+        foam = max(foam, water * runs * (0.35 + 0.65 * rough) * ${f(RUNS.WHITE[2])} * smoothstep(${f(RUNS.WHITE[0])}, ${f(RUNS.WHITE[1])}, q));
         float open = smoothstep(mix(0.55, 0.22, treeSS.y), mix(1.0, 0.62, treeSS.y), up.y);
-        vec3 sky = mix(uHorizon * (vCreek.z < 0.0 ? vec3(0.16, 0.12, 0.09) : vec3(0.075, 0.095, 0.06)), skyThere(up, uHorizon, uZenith), open);
-        outgoingLight = mix(outgoingLight, sky, clamp(fr * 1.1, 0.0, 0.8) * water * (1.0 - foam));
+        vec3 sky = mix(mix(uHorizon, vec3(dot(uHorizon, vec3(0.3, 0.59, 0.11))), 0.6) * (vCreek.z < 0.0 ? vec3(0.16, 0.12, 0.09) : vec3(0.075, 0.095, 0.06)), skyThere(up, uHorizon, uZenith), open);
+        outgoingLight = mix(outgoingLight, sky, clamp(fr * 1.1, 0.0, 0.8) * water * (1.0 - foam)); outgoingLight = mix(outgoingLight, uHorizon * 0.8, runs * foam * 0.6);
         #if NUM_DIR_LIGHTS > 0
           outgoingLight += directionalLights[0].color * treeSS.x * water * (1.0 - foam) * 0.35 * pow(max(dot(reflect(-normalize(vViewPosition), normal), directionalLights[0].direction), 0.0), 70.0);
         #endif
@@ -146,7 +154,7 @@ varying vec4 vCreek; varying vec3 vCW; uniform float time; uniform vec3 uHorizon
       #include <opaque_fragment>`)
       .replace(AFTER_PARS, AFTER_PARS + SKY_THERE_GLSL);
   };
-  m.customProgramCacheKey = () => 'dirtline-creek6';
+  m.customProgramCacheKey = () => 'dirtline-creek7';
   return m;
 }
 

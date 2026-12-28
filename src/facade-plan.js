@@ -7,7 +7,7 @@ export const PLAN = {
   W: 16, H: 8, DOOR: 8,    // bays, storeys, and the bay the door is in
   PLAIN: 0, OTHER: 1, STAIR: 2, FRENCH: 3, BLANK: 4,
   KINDS: [['front', 4], ['deck', 4], ['side', 5], ['small', 2]],   // how many of each, in this order; and after them NONE: all plain
-  NONE: 15, DECKS: 5,      // storeys with a balcony, at most (src/house-dress.js)
+  NONE: 15, DECKS: 5,      // storeys with a balcony, at most (src/house-dress.js; a hotel's go on up: src/hotel.js)
   HALF: 0.25,              // a stairwell's windows are on the landing: so much of a storey higher
 };
 // baked>
@@ -32,9 +32,9 @@ export const PLANS = [
 const FROM = {}; PLAN.KINDS.reduce((n, [k, m]) => { FROM[k] = [n, m]; return n + m; }, 0);
 // which plan wall i of a house has. n: its windows; door, deck: is the house's door in it, and are there balconies over that
 export function planFor(seed, i, n, door, deck) { if (n < 1) return PLAN.NONE; const [a, m] = FROM[n < 3 && !deck ? 'small' : door ? (deck ? 'deck' : 'front') : 'side']; return a + (seed + i * 3) % m; }
-// what is in bay c, storey j of a wall with that plan; door: the bay the door is in, or 255. free: may the ground floor be anything (not a shop's, nor a garage's)
+// what is in bay c, storey j of a wall with that plan (over the sixth its storeys come round again: a tower's stacks go on up); door: the bay the door is in, or 255. free: may the ground floor be anything (not a shop's, nor a garage's)
 export function bayOf(plan, seed, door, c, j, free = true) {
-  if (plan >= PLANS.length || j < 0 || (j === 0 && !free)) return PLAN.PLAIN; const { W, H, DOOR } = PLAN, d = c - (door > 254 ? 0 : door), x = (((seed & 1 ? -d : d) + DOOR) % W + W) % W, y = j < H ? j : H - 2 + (j & 1);
+  if (plan >= PLANS.length || j < 0 || (j === 0 && !free)) return PLAN.PLAIN; const { W, DOOR } = PLAN, d = c - (door > 254 ? 0 : door), x = (((seed & 1 ? -d : d) + DOOR) % W + W) % W, y = j <= PLAN.DECKS ? j : 1 + (j - 1) % PLAN.DECKS;
   return +PLANS[plan][y * W + x];
 }
 // how far up (in storeys) a stairwell's window sits, on its landing; -1: under the roof there is no landing more, and no window; in a house of one storey there is
