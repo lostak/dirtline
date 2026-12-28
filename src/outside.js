@@ -73,6 +73,11 @@ export function kitOf(o, y, S, M, piece) {
   const wood = C(pick(o.id, 1, ['#8a6d4d', '#7a624a', '#94795a', '#6d5a48']), COAT.BOARDS), steel = C('#8f9599');
   return { P, C, D, face, box, pole, round, wood, steel };
 }
+// where one sits at it, as Shape.seat has them (src/walkers.js: who does); y: what it stands on
+export function seatsOf(o, y) {
+  const [ux, uz] = o.u, at = (kind, k, a, h, w, f) => ({ kind, id: o.id, k, x: o.x + ux * a - uz * w, y: y + h, z: o.z + uz * a + ux * w, fx: -uz * f, fz: ux * f });
+  if (o.kind === 'table') return [[-0.42, -0.66], [0.42, -0.66], [-0.42, 0.66], [0.42, 0.66]].map(([a, w], k) => at('garden', k, a, 0.46, w, -Math.sign(w))); if (o.kind === 'bench') return [-0.36, 0.36].map((a, k) => at('porch', k, a, 0.46, 0.27, 1)); return [];
+}
 // one of them into M, as src/buildings.js piece takes it, standing on y; snow: nobody hangs out the washing then, and the parasol is indoors
 export function buildThing(o, y, S, M, piece, snow = false) {
   const { P, C, D, face, box, pole, round, wood, steel } = kitOf(o, y, S, M, piece);

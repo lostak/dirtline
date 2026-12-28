@@ -9,7 +9,7 @@ import { windowLight } from './scene.js';
 import { WET } from './rain.js';
 import { shadeMaterial } from './groundshade.js';
 import { inView, viewOf } from './grass.js';
-import { personShape, dogShape, walkMesh, walkMaterial, GAIT, DOG, PER, WEARS } from './walkbody.js';
+import { personShape, dogShape, walkMesh, walkMaterial, sitting, GAIT, DOG, PER, WEARS } from './walkbody.js';
 
 export const WALK = {
   low: { R: 95, MAX: 12, NEAR: 16 }, medium: { R: 130, MAX: 20, NEAR: 22 }, high: { R: 180, MAX: 34, NEAR: 32 },   // m drawn to, how many at once, m in full detail
@@ -18,6 +18,8 @@ export const WALK = {
   // groups on 100 m of one side, by how much of a town it is: houses, a town, its middle
   MANY: [0.28, 0.85, 1.7],
   GO: [1.05, 1.5], STAND: [14, 55],                   // m/s; s they stop at either end
+  // who sits: the share of the seats taken by day, and after dark. Each hour others do
+  SIT: { fire: [0.24, 0.62], chair: [0.42, 0.4], bench: [0.28, 0.06], porch: [0.2, 0.05], picnic: [0.42, 0.04], cafe: [0.72, 0.5], garden: [0.24, 0.05] }, TABLE: new Set(['picnic', 'cafe', 'garden']), HOUR: 3600, STAY: 20, HIGH: [0.24, 0.58],   // STAY: s out of your sight before a seat may be somebody else's; HIGH: m off the ground under it a seat may be (higher and their feet hang)
   NIGHT: 0.35, RAIN: 0.4,                             // the share still out after dark, and in the rain
   GROUP: [0.55, 0.88], CHILD: 0.7, DOG: 0.24, BESIDE: 0.62,   // one, or two, else two and a child; how big a child is; the share with a dog; m between two side by side
   LOOK: 14, TURN: 1.25, APART: 1.5, HURRY: 2.6,       // m from which they look at you; how far a head turns (rad); m they keep from a wheel; m/s they step aside
@@ -89,6 +91,14 @@ export function roundThem(w, shut) {
   const wide = o.slice(); for (let i = 0; i < n; i++) for (const j of [i - 1, i + 1]) if (o[i] && j >= 0 && j < n && !o[j]) wide[j] = o[i] / 2; return wide;
 }
 
+// Who sits on seat s (Shape.seat) at t (s, the wall's clock); dark: after sunset. Somebody as in groupsOn, or null. A table is taken or it is not
+export function sitter(s, t, dark) {
+  const K = WALK.SIT[s.kind]; if (!K) return null; const own = (Math.imul((s.id | 0) + 1, 2654435761) ^ Math.imul(Math.floor(t / WALK.HOUR + lot(s.id | 0, 77)), 40503)) | 0, c = (k) => lot(own, 100 + s.k * 16 + k), p = K[dark ? 1 : 0];
+  if (WALK.TABLE.has(s.kind) ? lot(own, 9) >= p || c(0) >= 0.7 : c(0) >= p) return null; const long = c(1) < 0.45;
+  return { size: 0.95 + 0.1 * c(3), wears: (long ? WEARS.LONG : 0) | (c(5) < 0.26 ? WEARS.CAP : 0) | (c(4) < 0.4 ? WEARS.TEE : 0) | (c(4) < 0.28 ? WEARS.SHORTS : 0), skin: c(6) ** 2 * 0.9, coat: Math.floor(c(7) * WALK.COATS.length), legs: Math.floor(c(8) * WALK.LEGS.length), hair: Math.floor(c(9) * WALK.HAIR.length),
+    wave: c(10) < WALK.WAVE * 1.6, dog: null, u: c(11), x: s.x, z: s.z, yaw: Math.atan2(-s.fx, -s.fz), px: 0, pz: 0, look: 0, waving: 0, seen: false };
+}
+
 export class Walkers {
   constructor(scene, sun) { this.scene = scene; this.on = true; this.q = null; this.U = { gSun: sun, gFar: { value: new THREE.Vector2(1, 1) }, uSee: { value: new THREE.Vector4() } }; const c = (a) => a.map((v) => new THREE.Color(v).toArray()); this.C = { coat: c(WALK.COATS), legs: c(WALK.LEGS), hair: c(WALK.HAIR), fur: WALK.FUR.map(c) }; this.reset(); }
   reset() { this.world = this.of = null; this.count = 0; this.plans = new Map(); this.near = []; this.todo = []; this.calls = []; this.turn = 0; this.cx = Infinity; for (const m of [this.people, this.far, this.dogs, this.shade]) if (m) m.visible = false; }
@@ -121,13 +131,18 @@ export class Walkers {
         const x = p.x + p.px, z = p.z + p.pz, d = Math.hypot(x - ex, z - ez); if (d >= R || (view && !inView(x - ex, z - ez, 1.6, view))) continue; put.push([d, p, x, z, A.m, A.go]);
       }
     } }
+    // and those who sit at the camps, the picnic tables and the viewpoints: nobody in the rain or the snow
+    if (WET[1] < 0.1 && WET[3] < 0.5 && world.seats) for (const s of world.seats(at.x, at.z, R)) {
+      const d = Math.hypot(s.x - ex, s.z - ez); if (d >= R || (view && !inView(s.x - ex, s.z - ez, 1.2, view))) continue; if (!(t - s.at < WALK.STAY)) s.who = undefined; s.at = t; if (s.who === undefined) s.who = sitter(s, t, windowLight.value > 0.3); const p = s.who; if (!p) continue;
+      if (d < 40) { heed(p, riders, Math.min(dt, 0.1)); p.px = p.pz = 0; } put.push([d, p, s.x, s.z, 0, 0, s]);
+    }
     if (put.length > MAX) { put.sort((a, b) => a[0] - b[0]); put.length = MAX; }
     this.count = put.length; if (!put.length && !this.people) return; if (!this.people) this.build(); let n0 = 0, n1 = 0, k = 0, s = 0;
     const G0 = this.people.geometry.attributes, G1 = this.far.geometry.attributes, D = this.dogs.geometry.attributes, S = this.shade.geometry.attributes, high = (x, z) => { const y = world.drawnGround(x, z) ?? (world.terrain.has(x, z) ? world.ground(x, z) : null); return y == null ? null : y + world.pave.at(x, z); };
-    for (const [d, p, x, z, m, go] of put) {
-      const y = high(x, z); if (y == null) continue; const G = d < NEAR ? G0 : G1, n = d < NEAR ? n0++ : n1++, size = p.size * clamp((R - d) / WALK.FADE, 0, 1), si = Math.sin(p.yaw), co = Math.cos(p.yaw), step = p.px || p.pz ? 1 : go;
-      G.at.setXYZW(n, x, y, z, size); G.pose.setXYZW(n, si, co, ((m + p.u * 3) / (GAIT.STRIDE * p.size) * 6.2832) % 6283.2, step); G.more.setXYZW(n, p.look, Math.min(1, p.waving, (WALK.WAVES - p.waving) * 3 + 0.001) * (p.waving > 0 ? 1 : 0), p.wears, p.skin); G.kitA.setXYZ(n, ...this.C.coat[p.coat]); G.kitB.setXYZ(n, ...this.C.legs[p.legs]); G.kitC.setXYZ(n, ...this.C.hair[p.hair]);
-      S.spot.setXYZW(s, x, y, z, 0.2 * size); S.tilt.setXYZW(s, 0, 0, 1.68 * size, 0); s++;
+    for (const [d, p, x, z, m, go, seat] of put) {
+      const y = high(x, z); if (y == null || seat && !(seat.y - y > WALK.HIGH[0] && seat.y - y < WALK.HIGH[1])) continue; const G = d < NEAR ? G0 : G1, n = d < NEAR ? n0++ : n1++, size = p.size * clamp((R - d) / WALK.FADE, 0, 1), si = Math.sin(p.yaw), co = Math.cos(p.yaw), step = p.px || p.pz ? 1 : go;
+      if (seat) { const [up, a, b] = sitting(seat.y - y, p.size); G.at.setXYZW(n, x, seat.y + up * size / p.size, z, size); G.pose.setXYZW(n, si, co, a, b); } else { G.at.setXYZW(n, x, y, z, size); G.pose.setXYZW(n, si, co, ((m + p.u * 3) / (GAIT.STRIDE * p.size) * 6.2832) % 6283.2, step); } G.more.setXYZW(n, p.look, Math.min(1, p.waving, (WALK.WAVES - p.waving) * 3 + 0.001) * (p.waving > 0 ? 1 : 0), p.wears, p.skin); G.kitA.setXYZ(n, ...this.C.coat[p.coat]); G.kitB.setXYZ(n, ...this.C.legs[p.legs]); G.kitC.setXYZ(n, ...this.C.hair[p.hair]);
+      S.spot.setXYZW(s, x, y, z, 0.2 * size); S.tilt.setXYZW(s, 0, 0, (seat ? 1.25 : 1.68) * size, 0); s++;
       if (p.dog) { const [a, b] = DOG.AT, qx = x + (a * co - b * si) * size, qz = z + (-a * si - b * co) * size, qy = high(qx, qz); if (qy == null) continue; const z1 = p.dog.size * size;
         D.at.setXYZW(k, qx, qy, qz, z1); D.pose.setXYZW(k, si, co, (m / (GAIT.DOG.STRIDE * p.dog.size) * 6.2832) % 6283.2, step); D.more.setXYZW(k, 0.5 * Math.sin(t * 0.7 + p.u * 20), 0, 0, 0); const f = this.C.fur[p.dog.fur]; D.kitA.setXYZ(k, ...f[0]); D.kitB.setXYZ(k, ...f[1]); D.kitC.setXYZ(k, ...f[1]); k++; S.spot.setXYZW(s, qx, qy, qz, 0.24 * z1); S.tilt.setXYZW(s, 0, 0, 0.55 * z1, 0); s++; }
     }

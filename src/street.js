@@ -97,12 +97,22 @@ function underMaterial() {
     vertexShader: 'varying vec2 vP; varying float vFar; void main() { vP = position.xy; vec4 p = modelViewMatrix * instanceMatrix * vec4(position.x, 0.02, position.y, 1.0); vFar = -p.z; gl_Position = projectionMatrix * p; }',
     fragmentShader: 'varying vec2 vP; varying float vFar; void main() { vec2 q = smoothstep(vec2(1.35, 2.75), vec2(0.7, 1.95), abs(vP)); gl_FragColor = vec4(0.012, 0.014, 0.02, 0.72 * q.x * q.y * (1.0 - smoothstep(100.0, 175.0, vFar))); }' });
 }
+// A car on its wheels at (x, y, z), its nose to (dx, dz): F forwards, X to its left, U up. s, t: how the ground climbs those two ways
+function seat(x, y, z, dx, dz, s, t) {
+  const F = new THREE.Vector3(dx, s, dz).normalize(), X = new THREE.Vector3(dz, t, -dx), U = new THREE.Vector3().crossVectors(F, X).normalize(); X.crossVectors(U, F); return new THREE.Matrix4().makeBasis(X, U, F).setPosition(x, y, z);
+}
 const CELL = 8, ck = (a, b) => a * 73856093 ^ b * 19349663;
 export class Street {
   // o: { ground(x, z) -> m or null, at(x, z, skip) -> another road there, roads: Roads, free(x, z, r): no house, trail, lift or water, yard(x, z), region }
-  constructor(root, o) { this.root = root; this.o = o; this.sets = new Map(); this.q = 'low'; this.made = new Map(); this.wires = new Wires(root); this.side = new Roadside(root, { ground: o.ground, deck: o.deck, region: o.region }); this.traffic = new Traffic({ roads: o.roads, ground: o.ground, yard: o.yard, left: o.left, look: (s) => carLook(s, o.region), parked: (x, z, r) => this.parked(x, z, r) }); this.reset(); }
+  constructor(root, o) { this.root = root; this.o = o; this.guests = []; this.sets = new Map(); this.q = 'low'; this.made = new Map(); this.wires = new Wires(root); this.side = new Roadside(root, { ground: o.ground, deck: o.deck, region: o.region }); this.traffic = new Traffic({ roads: o.roads, ground: o.ground, yard: o.yard, left: o.left, look: (s) => carLook(s, o.region), parked: (x, z, r) => this.parked(x, z, r) }); this.reset(); }
   setQuality(name) { this.q = STREET.NEAR[name] ? name : 'low'; this.last = null; this.side.setQuality(this.q); }
   reset() { this.plans = new Map(); this.grid = new Map(); this.poles = new Map(); this.posts = new Map(); this.shaded = null; this.wires.begin(); this.wires.end(); this.side.reset(); this.traffic.reset(); this.last = null; for (const s of this.sets.values()) { s.im.count = 0; s.im.visible = false; } }
+  // Vans that stand somewhere else than by a road, at a camp (src/wayside.js): { kind, x, y, z, dx, dz: the way it looks, lie: how the ground
+  // climbs to the east and to the south, tint }. They are drawn with the rest, in every detail when you stand beside one
+  host(vans) {
+    if (!vans.length && !this.guests.length) return; this.guests = vans; this.last = null;
+    for (const c of vans) { const [a, b] = c.lie || [0, 0]; c.m = seat(c.x, c.y, c.z, c.dx, c.dz, a * c.dx + b * c.dz, a * c.dz - b * c.dx); c.color = new THREE.Color(c.tint); }
+  }
   // room for a car at (x, z) that no other has taken
   taken(x, z, r) { const i = Math.floor(x / CELL), j = Math.floor(z / CELL); for (let a = i - 1; a <= i + 1; a++) for (let b = j - 1; b <= j + 1; b++) for (const c of this.grid.get(ck(a, b)) || []) if (Math.hypot(c.x - x, c.z - z) < r) return true; return false; }
   // the plan of road piece r; null while its ground is not in
@@ -121,9 +131,7 @@ export class Street {
     for (const c of p.cars) {
       const C = CARS[c.kind], sx = Math.sin(c.yaw), cz = Math.cos(c.yaw), h = (a, b) => G(c.x + sx * a + cz * b, c.z + cz * a - sx * b), f = h(C.L * 0.3, 0), b = h(-C.L * 0.3, 0), l = h(0, C.W / 2), q = h(0, -C.W / 2);
       const s = (f - b) / (C.L * 0.6), t = (l - q) / C.W; if (Math.abs(s) > STREET.SLOPE || Math.abs(t) > STREET.SLOPE || this.taken(c.x, c.z, r.lot ? 2.1 : 5.2)) continue;
-      // stands on its wheels: forwards F, to its left side X, up U
-      const F = new THREE.Vector3(sx, s, cz).normalize(), X = new THREE.Vector3(cz, t, -sx), U = new THREE.Vector3().crossVectors(F, X).normalize(); X.crossVectors(U, F);
-      c.y = (f + b) / 2 + ROAD.LIFT + (r.rank || 0); c.m = new THREE.Matrix4().makeBasis(X, U, F).setPosition(c.x, c.y, c.z); c.color = new THREE.Color(c.tint); c.bike = c.bikes && new THREE.Color(c.bikes); keep.push(c);
+      c.y = (f + b) / 2 + ROAD.LIFT + (r.rank || 0); c.m = seat(c.x, c.y, c.z, sx, cz, s, t); c.color = new THREE.Color(c.tint); c.bike = c.bikes && new THREE.Color(c.bikes); keep.push(c);
       const k = ck(Math.floor(c.x / CELL), Math.floor(c.z / CELL)); let a = this.grid.get(k); if (!a) this.grid.set(k, (a = [])); a.push(c);
     }
     for (const l of p.lamps) { const y = G(l.x, l.z); l.y = y; const g = G(l.x + l.dx * 1.4, l.z + l.dz * 1.4), a = [G(l.x + 2, l.z), G(l.x - 2, l.z), G(l.x, l.z + 2), G(l.x, l.z - 2)]; if (y == null || g == null || a.some((v) => v == null)) { l.y = null; continue; } l.m = new THREE.Matrix4().makeBasis(new THREE.Vector3(l.dz, 0, -l.dx), new THREE.Vector3(0, 1, 0), new THREE.Vector3(l.dx, 0, l.dz)).setPosition(l.x, y, l.z); l.head = new THREE.Matrix4().makeTranslation(l.x + l.dx * (STREET.LAMP.ARM + 0.14), y + STREET.LAMP.H + 0.06, l.z + l.dz * (STREET.LAMP.ARM + 0.14)); }
@@ -159,7 +167,7 @@ export class Street {
   lay(s, i, m, c, turn) { m.toArray(s.im.instanceMatrix.array, i * 16); if (s.tint) c.toArray(s.im.instanceColor.array, i * 3); if (s.turns) s.turn.array.set(turn || NO_TURN, i * 3); }
   // the rider is at (x, z); ms to spend on planning. Nearest roads first
   update(x, z, budget = 1) {
-    const L = this.o.roads.list; if (!L.length) return; this.make(); const t0 = performance.now(), lit = windowLight.value > 0.02; let fresh = false, news = false;
+    const L = this.o.roads.list; if (!L.length && !this.guests.length) return; this.make(); const t0 = performance.now(), lit = windowLight.value > 0.02; let fresh = false, news = false;
     if (!this.near || this.of !== L || Math.hypot(this.near.x - x, this.near.z - z) > 60) {
       if (this.of !== L) this.reset(); this.of = L; const a = []; for (const r of L) { if (r.yard) continue; const m = r.pts[r.pts.length >> 1], d = Math.hypot(m[0] - x, m[1] - z); if (d < STREET.PLAN + ROAD.PIECE / 2) a.push([d, r]); } a.sort((p, q) => p[0] - q[0]); this.near = { x, z, a: a.map((p) => p[1]), i: 0 };
     }
@@ -168,9 +176,11 @@ export class Street {
     this.side.update(x, z, () => n.a.flatMap((r) => this.plans.get(r)?.side || []), news);
     if (this.last && !fresh && lit === this.lit && Math.hypot(this.last.x - x, this.last.z - z) < STREET.MOVE || fresh && this.last && n.i < n.a.length && (this.hold = (this.hold || 0) + 1) % 20) return;
     this.last = { x, z }; this.lit = lit; for (const s of this.sets.values()) s.n = 0; const near = STREET.NEAR[this.q], far = STREET.FAR[this.q], white = new THREE.Color(1, 1, 1);
+    const turnOf = (c) => (c.turn ||= [lot(seedOf(c.x, c.z), 21) * 6.28, lot(seedOf(c.x, c.z), 22) < 0.4 ? (lot(seedOf(c.x, c.z), 23) - 0.5) * 0.9 : 0, 0]);
+    for (const c of this.guests) this.put(this.look(c, Math.hypot(c.x - x, c.z - z)), c.m, c.color, turnOf(c));
     for (const r of n.a) {
       const p = this.plans.get(r); if (!p) continue;
-      for (const c of p.cars) { const d = Math.hypot(c.x - x, c.z - z); if (d > far) continue; this.put(this.look(c, d), c.m, c.color, c.turn ||= [lot(seedOf(c.x, c.z), 21) * 6.28, lot(seedOf(c.x, c.z), 22) < 0.4 ? (lot(seedOf(c.x, c.z), 23) - 0.5) * 0.9 : 0, 0]); if (d < 180) this.put('under', c.m); if (c.bike && d < near) this.put(this.rack(c, d), c.m, c.bike); }
+      for (const c of p.cars) { const d = Math.hypot(c.x - x, c.z - z); if (d > far) continue; this.put(this.look(c, d), c.m, c.color, turnOf(c)); if (d < 180) this.put('under', c.m); if (c.bike && d < near) this.put(this.rack(c, d), c.m, c.bike); }
       for (const l of p.lamps) { const d = Math.hypot(l.x - x, l.z - z); if (d > STREET.LAMPS) continue; this.put('lamp', l.m, white); if (lit) this.put('lamp glow', l.head); }
     }
     this.hang(x, z, n.a, white);

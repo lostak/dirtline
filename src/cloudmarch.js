@@ -9,7 +9,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { CLOUDS, CLOUD_NOISE_GLSL } from './cloudshade.js';
 
 export const DECK = { BASE: CLOUDS.BASE, THICK: 780, THIN: 0.022, LIFT: 0.08, FROM: 0.0, FULL: 0.24, SHAPE: 1500, FINE: 400, RISE: 1.6 };   // m: how high the undersides are over you, how deep the deck; how much light a metre of cloud stops; LIFT: how the far ones crowd toward the horizon; noise over the edge of the shade where a cloud begins, and where it is at its thickest; m a repeat of the noises; m/s the billows rise in it
-export const MARCH = { SIZE: { low: 1024, medium: 1024, high: 1280 }, STEPS: { low: 48, medium: 56, high: 72 }, TILE: 64, EVERY: { low: 2, medium: 1, high: 1 }, FIRST: 5, HURRY: 3, AGE: 24, FAR: 220, TURN: 0.03, COVER: 0.02, SUDDEN: 0.25, FADE: 5, QUICK: 1.2, COVERS: 256, WIDE: 19000 };
+export const MARCH = { SIZE: { low: 1024, medium: 1024, high: 1280 }, STEPS: { low: 48, medium: 56, high: 72 }, TILE: 64, EVERY: { low: 2, medium: 2, high: 2 }, FIRST: 5, HURRY: 3, AGE: 24, FAR: 220, TURN: 0.03, COVER: 0.02, SUDDEN: 0.25, FADE: 5, QUICK: 1.2, COVERS: 256, WIDE: 19000 };
 // tiles: one every EVERY frames, FIRST a frame until there is a picture, HURRY after a sudden change; s and m (as the clouds see you go) and radians of sun before the next; s of fading; the picture of where there is cloud: its size and half its width in m
 export const RIM = 0.94;                   // how far out the picture is marched, of half its width: about 1.6 degrees over the horizon
 

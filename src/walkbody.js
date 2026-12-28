@@ -92,7 +92,12 @@ export const swing = ([x, y, z], [py, pz], a) => { const c = Math.cos(a), s = Ma
 export const evenly = (a) => Math.asin(GAIT.EVEN * Math.sin(a)) / Math.asin(GAIT.EVEN);
 export const bent = ([, , rad, ph], phase, go, oneWay) => rad * go * (oneWay ? Math.max(0, Math.sin(phase + ph)) : evenly(phase + ph));
 const f3 = (v) => v.toFixed(3);
-// at: x, y, z, size. pose: which way they face (sin, cos), the stride's phase, how much they walk. more: where they look, a wave, what they wear, skin
+// at: x, y, z, size. pose: which way they face (sin, cos), the stride's phase, how much they walk (below 0: they sit, the thigh turned by the third, the knee by this). more: where they look, a wave, what they wear, skin
+// Somebody who sits: the hips so far above the seat (m, size 1), the thighs, the arms and the forearms turned so far (rad)
+export const SIT = { UP: 0.085, LEG: 1.42, ARM: 0.45, ELBOW: 0.75, HIP: 0.9, THIGH: 0.375, SHIN: 0.525 };
+// on a seat h m high, for somebody of this size: [where their ground is (m under or over the seat's top), the thigh's turn, the knee's]: the soles are
+// on the ground, the lower the seat the further out
+export function sitting(h, size = 1) { const up = h / size + SIT.UP, c = Math.min(1, Math.max(-1, (up - SIT.THIGH * Math.cos(SIT.LEG)) / SIT.SHIN)); return [(SIT.UP - SIT.HIP) * size, SIT.LEG, -Math.max(0.2, SIT.LEG - Math.acos(c))]; }
 export const PER = { at: 4, pose: 4, more: 4, kitA: 3, kitB: 3, kitC: 3 };
 export function walkMaterial(sink, still = 1) {
   const m = new THREE.MeshLambertMaterial();
@@ -103,9 +108,10 @@ export function walkMaterial(sink, still = 1) {
       float evenly(float a) { return asin(${GAIT.EVEN.toFixed(3)} * sin(a)) * ${(1 / Math.asin(GAIT.EVEN)).toFixed(4)}; }
       void turnX(inout vec3 q, inout vec3 n, vec2 p, float a) { float c = cos(a), s = sin(a); mat2 r = mat2(c, s, -s, c); q.yz = p + r * (q.yz - p); n.yz = r * n.yz; }`)
       .replace('#include <beginnormal_vertex>', `
-        vec3 q = position, n = normal; float ph = pose.z, go = pose.w, wv = part.w == 1.0 ? more.y : 0.0;
+        vec3 q = position, n = normal; float ph = pose.z, go = max(0.0, pose.w), sit = step(pose.w, -0.01), wv = part.w == 1.0 ? more.y : 0.0;
         if (knee.z != 0.0) turnX(q, n, knee.xy, mix(knee.z * go * max(0.0, sin(ph + knee.w)), 0.5 + 0.4 * sin(more.y * 40.0), wv));
-        if (hip.z != 0.0) turnX(q, n, hip.xy, mix(hip.z * go * evenly(ph + hip.w), 2.6, min(1.0, wv * 3.0)));
+        if (sit > 0.5) { if (hip.x < 1.0) { if (knee.z != 0.0) turnX(q, n, knee.xy, pose.w); if (hip.z != 0.0) turnX(q, n, hip.xy, ph); } else if (wv <= 0.0) { if (knee.z != 0.0) turnX(q, n, knee.xy, ${f3(SIT.ELBOW)}); if (hip.z != 0.0) turnX(q, n, hip.xy, ${f3(SIT.ARM)}); } }
+        if (hip.z != 0.0 && (sit < 0.5 || wv > 0.0)) turnX(q, n, hip.xy, mix(hip.z * go * evenly(ph + hip.w), 2.6, min(1.0, wv * 3.0)));
         if (part.w == 2.0) q.x += (q.y - 0.49) * 0.7 * sin(ph * 2.0 + at.x);
         if (part.z > 0.5) { float c = cos(more.x), s = sin(more.x); mat2 r = mat2(c, -s, s, c); vec2 o = vec2(0.0, ${still ? '0.0' : '-0.3'}); q.xz = o + r * (q.xz - o); n.xz = r * n.xz; }
         q.y -= ${f3(sink)} * go * evenly(ph) * evenly(ph);
@@ -120,7 +126,7 @@ export function walkMaterial(sink, still = 1) {
     lightOnce(sh, true); hazeOnce(sh);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vHue;').replace('#include <color_fragment>', 'diffuseColor.rgb = vHue;');
   };
-  m.customProgramCacheKey = () => `dirtline-walk3-${f3(sink)}-${still}`; return m;
+  m.customProgramCacheKey = () => `dirtline-walk4-${f3(sink)}-${still}`; return m;
 }
 export function walkMesh(shape, max, name, mat) {
   const G = new THREE.InstancedBufferGeometry(); for (const k in shape.attributes) G.setAttribute(k, shape.attributes[k]); G.setIndex(shape.index);

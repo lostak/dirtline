@@ -3,7 +3,7 @@
 // and cracks, year rings show where it is cut, and a log keeps its bark. Worked out dot by dot from whole numbers (no picture to load, the same on every
 // device), and only near you: farther off a grain is finer than a dot, and there it is its own mean.
 export const GRAIN = { NONE: 0, WOOD: 1, END: 2, BARK: 3, STONE: 4 };
-export const WOODS = { FINE: 90, LONG: 1.6, K: 0.62, CRACK: 0.45, RING: 0.011, KNOT: 0.6, BARK: [0.05, 0.16], FAR: [9, 26] };   // FINE: streaks to a metre across, LONG: to a metre along; K: how strong; RING: m between two year rings; BARK: m across and along one plate; FAR: m, from .. where it is gone
+export const WOODS = { FINE: 90, LONG: 1.6, K: 0.62, CRACK: 0.45, RING: 0.011, KNOT: 0.6, BARK: [0.085, 0.34], FAR: [9, 26] };   // FINE: streaks to a metre across, LONG: to a metre along; K: how strong; RING: m between two year rings; BARK: m from furrow to furrow, and along one until it has crossed to the next; FAR: m, from .. where it is gone
 const hex = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
 /** Is this the colour of wood (and not of steel, stone, paint or a lamp)? */
 export function isWood(c) { if (typeof c !== 'string' || c.length !== 7) return false; const [r, g, b] = hex(c), s = (r - b) / (r || 1); return r > 40 && r < 205 && r > g && g > b && s > 0.16 && s < 0.68 && (r - g) / (r - b) > 0.25 && (r - g) / (r - b) < 0.75; }
@@ -17,9 +17,10 @@ float woodTone(vec4 g, float near) {
   float piece = floor(g.z * 997.0), kind = floor(g.w + 0.5), own = 0.88 + 0.24 * wgH(ivec2(int(piece), 7));
   if (kind > 3.5) { float n = wgN(g.xy * 21.0 + piece) * 0.5 + wgN(g.xy * 63.0 - piece) * 0.3 + wgN(g.xy * 190.0) * 0.2; return mix(1.0, 0.45 + 1.1 * n, near) * (0.75 + 0.5 * wgH(ivec2(int(piece), 7))); }
   if (kind > 2.5) {
-    float bend = (wgN(vec2(g.x * 3.1 + piece, g.y * 5.0)) - 0.5) * 0.05; vec2 p = vec2((g.y + bend) / ${f(WOODS.BARK[0])}, 0.0); float row = floor(p.x); p.y = g.x / (${f(WOODS.BARK[1])} * (0.7 + 0.7 * wgH(ivec2(int(row) + 9, int(piece))))) + 7.0 * wgH(ivec2(int(row), int(piece))) + 0.9 * wgN(vec2(g.x * 4.0 + row * 3.7, piece));
-    vec2 e = abs(fract(p) - 0.5); float plate = smoothstep(0.5, 0.3, e.x + 0.22 * wgN(p * 2.3)) * smoothstep(0.52, 0.42, e.y + 0.1 * wgN(p * 3.1 + 7.0));
-    return mix(1.0, 0.42 + 0.78 * plate * (0.7 + 0.6 * wgN(vec2(g.x * 14.0, g.y * 70.0 + piece))), near) * own;
+    // furrows that lean to either side and run into each other, long ridges between them, rough along their backs
+    vec2 q = vec2(g.x * 3.3 + piece, g.y * 9.0); float w1 = wgN(q) + 0.5 * wgN(q * 2.7 + 5.0), w2 = wgN(q + 41.0) + 0.5 * wgN(q * 2.7 + 23.0), u = g.y / ${f(WOODS.BARK[0])}, v = g.x / ${f(WOODS.BARK[1])};
+    float a = abs(fract(u + v + w1 * 1.7) - 0.5) * 2.0, b = abs(fract(u - v + w2 * 1.7 + 0.4) - 0.5) * 2.0, deep = max(smoothstep(0.5, 0.95, a), smoothstep(0.6, 1.0, b) * 0.85);
+    return mix(1.0, (1.18 - 0.8 * deep) * (0.72 + 0.56 * wgN(vec2(g.x * 17.0, g.y * 85.0 + piece))), near) * own;
   }
   if (kind > 1.5) {
     float r = length(g.xy) / ${f(WOODS.RING)} + (wgN(g.xy * 26.0 + piece) - 0.5) * 2.4, ring = 0.5 + 0.5 * cos(6.2832 * r), sun = atan(g.y, g.x) + piece, crack = smoothstep(0.05, 0.0, abs(sin(sun * 1.5)) * length(g.xy) * 9.0);
@@ -40,5 +41,5 @@ export function grained(m) {
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>${WOOD_GLSL}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\nif (vGrain.w > 0.5) { float gd = length(vViewPosition); if (gd < ${f(WOODS.FAR[1])}) diffuseColor.rgb *= woodTone(vGrain, 1.0 - smoothstep(${f(WOODS.FAR[0])}, ${f(WOODS.FAR[1])}, gd)); }`);
   };
-  m.customProgramCacheKey = () => `${key()}|grain-1`; return m;
+  m.customProgramCacheKey = () => `${key()}|grain-3`; return m;
 }

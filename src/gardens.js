@@ -6,7 +6,7 @@ import { lot } from './house-style.js';
 import { planPath, buildPath, pathLook, streetOf, DOORWAY } from './doorway.js';
 import { LAWNS, lawnFor, planLawn, buildLawn, buildRim, inside, fromLine } from './lawns.js';
 import { planBeds, buildBeds } from './plantings.js';
-import { OUTSIDE, planOutside, footing, buildThing, atWall, toBox } from './outside.js';
+import { OUTSIDE, planOutside, footing, buildThing, atWall, toBox, seatsOf } from './outside.js';
 import { FIXTURES, planFixtures, buildFixture } from './fixtures.js';
 
 export const GARDEN = {
@@ -103,7 +103,7 @@ export const HEDGE_SECTION = (H, W) => [[-W * 0.46, -0.3], [-W / 2, H * 0.55], [
 export class Gardens {
   // o: { region, roads: RoadIndex or null (a function), free(x, z), ground(x, z), town(x, z) }
   constructor(o) { this.o = o; this.set([]); }
-  set(houses) { const C = 40; this.plans = new Map(); this.kept = new Map(); this.cells = new Map(); this.ways = new Map(); this.lawns = new Map(); this.turf = new Map(); this.dug = new Map(); this.grid = new Map(); for (const b of houses) { b.rect = null; b.path = undefined; const c = rectOf(b).c, k = Math.floor(c[0] / C) * 65536 + Math.floor(c[1] / C); let a = this.grid.get(k); if (!a) this.grid.set(k, (a = [])); a.push(b); } this.any = houses.length > 0; }
+  set(houses) { const C = 40; this.plans = new Map(); this.porch = new Map(); this.kept = new Map(); this.cells = new Map(); this.ways = new Map(); this.lawns = new Map(); this.turf = new Map(); this.dug = new Map(); this.grid = new Map(); for (const b of houses) { b.rect = null; b.path = undefined; const c = rectOf(b).c, k = Math.floor(c[0] / C) * 65536 + Math.floor(c[1] / C); let a = this.grid.get(k); if (!a) this.grid.set(k, (a = [])); a.push(b); } this.any = houses.length > 0; }
   houses(x, z, r) { const C = 40, out = []; for (let i = Math.floor((x - r) / C); i <= Math.floor((x + r) / C); i++) for (let j = Math.floor((z - r) / C); j <= Math.floor((z + r) / C); j++) for (const b of this.grid.get(i * 65536 + j) || []) if (Math.hypot(b.rect.c[0] - x, b.rect.c[1] - z) < r + Math.max(b.rect.hl, b.rect.hw)) out.push(b); return out; }
   // what the plans ask of the map
   at() { const I = this.o.roads(); return { region: this.o.region, houses: (x, z, r) => this.houses(x, z, r), roads: (x, z, r) => I.near(x, z, r).filter((q) => !q.yard), free: this.o.free }; }
@@ -118,6 +118,12 @@ export class Gardens {
   }
   stands(o) { return (o.y ??= footing(o, this.o.ground)); }
   around(x, z, r, up) { const out = []; if (this.any && this.o.roads()) for (const b of this.houses(x, z, r + 20)) if (!up || up(b)) for (const o of this.things(b)) if (Math.hypot(o.x - x, o.z - z) < r) out.push(o); return out; }
+  // the seats at their tables and on the benches by their doors, within r of (x, z), of the houses that are drawn
+  seats(x, z, r) {
+    const out = []; if (!this.any || !this.o.roads()) return out; for (const o of this.around(x, z, r, this.o.up)) if (o.kind === 'table') { const y = this.stands(o); if (y != null) out.push(...(o.seats ||= seatsOf(o, y))); }
+    if (this.o.door) for (const b of this.houses(x, z, r)) { if (!b.style || b.base === undefined || this.o.up && !this.o.up(b)) continue; let q = this.porch.get(b); if (!q || q.base !== b.base) this.porch.set(b, (q = { base: b.base, seats: atWall(b, this.o.door(b), this.o.region, this.o.ground).filter((o) => o.kind === 'bench').flatMap((o) => seatsOf(o, o.y)) })); out.push(...q.seats); }
+    return out;
+  }
   // their shadows on the ground round (x, z), as src/groundshade.js takes them. No shadow before the thing itself is drawn (o.up)
   shade(x, z, now) {
     const S = this.dark ||= { x: Infinity, z: 0, at: 0, turn: 0, lying: [] }; if ((x - S.x) ** 2 + (z - S.z) ** 2 < 64 && now - S.at < 2000) return S; const g = this.o.ground, L = [];

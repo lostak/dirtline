@@ -21,7 +21,7 @@ export const LOG = {
   SINK: 0.37,                                // how deep it lies in the litter (radii)
   GRAIN: [5.5, 1.3], CUSHION: [2.3, 2.6],    // the bark sheets again (src/bark-paint.js), so much closer round it and along it: cracks in old wood, tufts of moss
   BARE: [0.86, 0.34],                        // the noise above which the bark is off: on a young one, on an old one
-  WOOD: [0.215, 0.185, 0.145], CUT: [0.4, 0.27, 0.14], MOSS: [0.075, 0.115, 0.022],   // linear: weathered wood, the sawn end, moss
+  WOOD: [0.215, 0.185, 0.145], CUT: [0.4, 0.27, 0.14], MOSS: [0.072, 0.098, 0.034], TIPS: [0.17, 0.17, 0.062],   // linear: weathered wood, the sawn end, moss, and its young tips
   RINGS: 11,
 };
 const f = (v, n = 3) => v.toFixed(n), v3 = (a) => `vec3(${a.map((v) => f(v)).join(', ')})`;
@@ -126,12 +126,12 @@ float lgn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
     }
     // moss, thickest on top and on the old ones, in cushions that creep over the bark and thin out to tufts at their edge
     float cushion = lgn(vec2(girth * 7.0, along * 5.0) + 3.0), moss = mossK * smoothstep(0.16, 0.42, vLie.z * (vLie.w < 0.5 ? 0.5 : 0.0) + (patches - 0.5) * 0.5 + (cushion - 0.5) * 0.45 + (tuft.r - 0.5) * 0.45 + age * 0.45 - 0.2);
-    diffuseColor.rgb = mix(diffuseColor.rgb, ${v3(LOG.MOSS)} * (0.5 + 0.7 * cushion) * (0.35 + 1.3 * tuft.r), moss); logLean = mix(logLean, (tuft.ba * 255.0 - 128.0) * ${lean} * 0.7, moss);
+    diffuseColor.rgb = mix(diffuseColor.rgb, mix(${v3(LOG.MOSS)}, ${v3(LOG.TIPS)}, smoothstep(0.45, 0.85, 0.6 * cushion + 0.5 * tuft.r)) * (0.5 + 0.7 * cushion) * (0.3 + 1.4 * tuft.r), moss); logLean = mix(logLean, (tuft.ba * 255.0 - 128.0) * ${lean} * 0.7, moss);
     // little light gets in under it, and the wet litter has crept up its foot
     diffuseColor.rgb *= 0.42 + 0.58 * smoothstep(-0.75, 0.15, vLie.w < 0.5 ? vLie.z : vLie.x); }`)
       .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
   { vec3 run = normalize(vRun.xyz); normal = normalize(normal - (logLean.x * cross(normal, run) + logLean.y * run)); }`);
   };
-  m.customProgramCacheKey = () => 'dirtline-log2';
+  m.customProgramCacheKey = () => 'dirtline-log3';
   return wettenAs(m, 'wood', SNOW.COVER.log, 'bark', `if (vLie.w > 0.5) ${partOf('wood', '1.0')}`);
 }

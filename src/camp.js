@@ -48,6 +48,7 @@ const tri = (S, a, b, c, col) => { for (const p of [a, b, c]) S.v(p, col); };
 const light = (S, from, how) => { (S.lit ||= []).push([from, S.pos.length / 3, how]); };
 const guy = (S, a, b) => S.tube(a, b, 0.009, 0.009, 3, '#d9d5c6').box(b[0], 0.03, b[2], 0.012, 0.05, 0.012, STEEL);
 function chair(S, x, z, a, col) {
+  S.seat('chair', x, 0.41, z, Math.sin(a), Math.cos(a));
   const c = Math.cos(a), s = Math.sin(a), P = (u, y, v) => [x + u * c + v * s, y, z - u * s + v * c]; S.quad(P(-0.25, 0.42, 0.22), P(0.25, 0.42, 0.22), P(0.25, 0.38, -0.2), P(-0.25, 0.38, -0.2), col).quad(P(-0.25, 0.38, -0.2), P(0.25, 0.38, -0.2), P(0.25, 0.86, -0.36), P(-0.25, 0.86, -0.36), col);
   for (const q of [-1, 1]) S.tube(P(q * 0.27, 0, 0.24), P(q * 0.27, 0.62, -0.26), 0.014, 0.014, 3, DARK).tube(P(q * 0.27, 0, -0.3), P(q * 0.27, 0.6, 0.2), 0.014, 0.014, 3, DARK).box(...P(q * 0.27, 0.62, -0.02), 0.03, 0.012, 0.03, col);
 }
@@ -88,6 +89,7 @@ function awning(S, X, o, cloth) {
   for (const q of [-1, 1]) S.tube([x1, 0, q * 1.5], [x1, 2, q * 1.5], 0.016, 0.016, 4, POLE); table(S, x0 + s * 1.15, 0.1, o.litUp); chair(S, x0 + s * 1.2, 0.95, Math.PI, cloth[1]); chair(S, x0 + s * 1.3, -0.8, 0.2, cloth[1]);
 }
 const clothOf = (o) => CLOTH[Math.floor(lot(o.id, 20) * CLOTH.length)];
+export const vanPaint = (o) => [WHITE, '#c9ccca', '#6f7f86', '#a34a35', '#5c6b52'][Math.floor(lot(o.id, 24) * 5)];
 export const CAMP_DRAW = {
   tent(S, o) {
     const c = clothOf(o), k = 0.82 + 0.3 * lot(o.id, 22), f = S.pos.length / 3, h = 1.2 * k, a = 1.05 * k, b = 1.3 * k, R = [[0, a, b], [0.12, a, b], [h * 0.45, a * 0.9, b * 0.9], [h * 0.78, a * 0.62, b * 0.62], [h * 0.96, a * 0.26, b * 0.26], [h, 0, 0]], at = skin(S, R, 8, c, 3); if (o.litUp) light(S, f, 1);
@@ -104,9 +106,9 @@ export const CAMP_DRAW = {
     for (let r = 1; r < R.length; r++) for (let k = 0; k < n; k++) { const col = k === n - 1 && r < 3 ? '#8f7f5c' : r === 1 ? c[1] : k & 1 ? c[0] : '#d2c7a9'; cloth(S, P, r - 1, k, r === 1 || r > 3 ? 1 : 3, 2, col); } if (o.litUp) light(S, f, 1);
     S.box(0, 0.06, 2.75, 1, 0.05, 0.5, '#7c6a55'); for (let k = 0; k < n; k += 2) { const p = P(1, k), l = 3 / Math.hypot(p[0], p[2]); guy(S, p, [p[0] * l, 0, p[2] * l]); }
   },
-  // the van of src/cars.js, the same one as in the car parks, with the back windows of one you sleep in, and on some a roof that stands up
+  // the van of src/cars.js, the same one as in the car parks (o.given: src/street.js draws it among its cars, with paint and glass), with the back windows of one you sleep in, and on some a roof that stands up
   van(S, o) {
-    const c = clothOf(o), col = [WHITE, '#c9ccca', '#6f7f86', '#a34a35', '#5c6b52'][Math.floor(lot(o.id, 24) * 5)], X = (y) => 0.945 - (y - 1.22) * 0.055; parked(S, 'van', col);
+    const c = clothOf(o), col = vanPaint(o), X = (y) => 0.945 - (y - 1.22) * 0.055; if (!o.given) parked(S, 'van', col);
     const f = S.pos.length / 3; for (const s of [-1, 1]) { pane(S, X, s, -0.75, 0.3, 1.5, 2.05); pane(S, X, s, -2.3, -1.1, 1.5, 2.05); } if (o.litUp) light(S, f, -1);
     if (lot(o.id, 25) < 0.45) { const g = S.pos.length / 3, y = 2.6; for (const s of [-1, 1]) tri(S, [s * 0.72, y, -2.4], [s * 0.72, y, 0.4], [s * 0.72, y + 0.72, 0.35], c[0]); S.quad([-0.72, y, 0.4], [0.72, y, 0.4], [0.72, y + 0.72, 0.35], [-0.72, y + 0.72, 0.35], c[0]); if (o.litUp) light(S, g, 1); S.quad([-0.8, y + 0.04, -2.5], [0.8, y + 0.04, -2.5], [0.8, y + 0.78, 0.45], [-0.8, y + 0.78, 0.45], col); } if (o.summer) awning(S, X, o, c);
   },
@@ -118,6 +120,6 @@ export const CAMP_DRAW = {
   fire(S, o) {
     for (let k = 0; k < 9; k++) { const t = k / 9 * Math.PI * 2, r = 0.5; S.stone(Math.sin(t) * r, 0.07, Math.cos(t) * r, 0.15 + 0.05 * lot(o.id, 50 + k), 0.12 + 0.05 * lot(o.id, 30 + k), 0.14 + 0.05 * lot(o.id, 40 + k), ['#77726a', '#625e58', '#837a6e'][k % 3], lot(o.id, 60 + k)); } S.box(0, 0.02, 0, 0.36, 0.02, 0.36, '#1d1b1a');
     const f = S.pos.length / 3; for (let k = 0; k < 3; k++) { const t = k * 2.1; S.tube([Math.sin(t) * 0.3, 0.05, Math.cos(t) * 0.3], [-Math.sin(t) * 0.12, 0.22, -Math.cos(t) * 0.12], 0.045, 0.04, 9, '#3a2a20', true); } light(S, f, -2);
-    for (const [t, q] of [[0.4, '#7a6146'], [2.5, '#6a543d'], [4.6, '#80674b']]) { const x = Math.sin(t) * 1.45, z = Math.cos(t) * 1.45, a = Math.cos(t) * 0.75, b = -Math.sin(t) * 0.75; S.tube([x - a, 0.18, z - b], [x + a, 0.18, z + b], 0.2, 0.185, 18, q, true, GRAIN.BARK); }
+    for (const [t, q] of [[0.4, '#7a6146'], [2.5, '#6a543d'], [4.6, '#80674b']]) { const x = Math.sin(t) * 1.45, z = Math.cos(t) * 1.45, a = Math.cos(t) * 0.75, b = -Math.sin(t) * 0.75; for (const q of [-0.52, 0.52]) S.seat('fire', x + a * q, 0.37, z + b * q, -Math.sin(t) - a * q * 0.35, -Math.cos(t) - b * q * 0.35); S.tube([x - a, 0.18, z - b], [x + a, 0.18, z + b], 0.2, 0.185, 18, q, true, GRAIN.BARK); }
   },
 };
