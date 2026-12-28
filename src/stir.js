@@ -40,7 +40,8 @@ export class Stir {
     this.T++; if ((this.asked -= dt) <= 0) { this.asked = STIR.LOOK; this.near = this.about(x, z, SIZE * 0.75); if (!this.near) this.was.clear(); }
     if (!this.near) { this.on = Math.max(0, this.on - dt * 4); FLUID_U.fluidC.value.w = this.on; return false; }
     const s = this.sim; s.move(x, z); FLUID_U.fluidC.value.set(x, z, SIZE / 2, this.on = Math.min(1, this.on + dt * 4)); if (!s.wet) { FLUID_U.fluidC.value.w = 0; return false; }
-    if (!s.step(Math.min(STIR.SLOW, dt))) return false;
+    // (still water that nothing has stirred yet has no picture: read as one it would be a steep slope all over, a flat bright sheet round the rider)
+    if (!s.step(Math.min(STIR.SLOW, dt))) { if (!this.tex) FLUID_U.fluidC.value.w = 0; return false; }
     if (!this.tex) { const t = this.tex = new THREE.DataTexture(s.px, s.N, s.N, THREE.RGBAFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.colorSpace = THREE.NoColorSpace; FLUID_U.fluidT.value = t; }
     this.tex.needsUpdate = true; return true;
   }

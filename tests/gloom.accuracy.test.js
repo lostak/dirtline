@@ -31,6 +31,8 @@ test('the worker does it once the snow is off the photo and before anything look
 });
 test('far off a slope keeps the trees that flat woods can spare, the more the steeper; those that stay come first', () => {
   const spots = new Uint16Array(400 * 6), block = { ids: Array.from({ length: 400 }, (_, i) => i), stay: 100 }, at = (slope) => { const it = placeSpires(spots, () => [0, 0, 0, false, 1, slope, 0], block); let q; while (!(q = it.next()).done); return q.value; };
-  const kept = [0, FARF.FACE[0], 0.85, FARF.FACE[1], 2].map((s) => at(s).stay); assert.equal(kept[0], 100); assert.equal(kept[1], 100); assert.ok(kept[2] > 220 && kept[2] < 280, `${kept}`); assert.equal(kept[3], 400); assert.equal(kept[4], 400);
+  const all = [0, FARF.FACE[0], 0.85, FARF.FACE[1], 2].map(at), kept = all.map((s) => s.stay); assert.equal(kept[0], 100); assert.equal(kept[1], 100); assert.ok(kept[2] > 220 && kept[2] < 280, `${kept}`); for (const k of [3, 4]) assert.equal(kept[k], all[k].at.length, 'whatever stands on a face stays');
+  // (and a sheer wall is bare but for one in ten: STEEP.WALL)
+  assert.ok(kept[3] > 340, `${kept}`); assert.ok(kept[4] > 15 && kept[4] < 80, `${kept}`);
   const p = at(0.85); assert.equal(p.at.length, 400); p.at.forEach(([, , thin], i) => assert.equal(thin, i < p.stay ? 0 : 1)); assert.equal(new Set(p.at.map((a) => a[0])).size, 400);
 });

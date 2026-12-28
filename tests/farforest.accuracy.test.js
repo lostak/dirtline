@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as THREE from '../vendor/three.module.min.js';
 import { findSpires, spireThick, spireBlocks, FARF } from '../src/spires.js';
-import { onSteep, STEEP, spireGeometry, spireHeight, cardOf, cardTexture, growCards, spireMaterial, LEAF } from '../src/farforest.js';
+import { clings, onSteep, STEEP, spireGeometry, spireHeight, cardOf, cardTexture, growCards, spireMaterial, LEAF } from '../src/farforest.js';
 import { CARD, PAINT, paintCards, toneOf } from '../src/farpaint.js';
 import { QUALITY, DRAW, World, leafyShare } from '../src/world.js';
 import { FOREST } from '../src/forest.js';
@@ -195,11 +195,19 @@ test('a broadleaf far off is clouds of leaves with shade between them, not one l
 });
 
 test('on a steep hillside the trees of a stand stand upright, each on its own card, with its foot on the slope; a cliff\'s are small', () => {
-  const at = (sx, sz, thick = 1, size = 1) => [...onSteep([100, 50, -30, true, size, sx, sz], thick, 5)];
+  const at = (sx, sz, thick = 1, size = 1, i = 5) => [...onSteep([100, 50, -30, true, size, sx, sz], thick, i)], some = (sx, sz) => { for (let i = 0; i < 500; i++) { const P = at(sx, sz, 1, 1, i); if (P.length) return P; } };
   assert.deepEqual(at(0.4, 0.3), [[100, 50, -30, true, 1, 0.4, 0.3]], 'a gentle slope keeps its stand'); assert.equal(at(0.8, 0.2).length, 3); assert.equal(at(0.8, 0.2, 0).length, 1, 'a tree on its own stays one'); assert.equal(at(0.8, 0.2, 1, 0.5).length, 1);
-  for (const [sx, sz] of [[0.8, 0.2], [-1.4, 0.9]]) { const P = at(sx, sz); for (const [x, y, z, , size] of P) { assert.ok(Math.abs(y - (50 + (x - 100) * sx + (z + 30) * sz)) < 1e-9, 'on the slope'); assert.ok(size < 1, 'one tree, not a stand'); } for (let a = 0; a < 3; a++) for (let b = 0; b < a; b++) assert.ok(Math.hypot(P[a][0] - P[b][0], P[a][2] - P[b][2]) > 5, 'apart'); }
-  assert.ok(at(1.7, 0)[0][4] < at(0.8, 0)[0][4] * 0.6);
+  for (const [sx, sz] of [[0.8, 0.2], [-0.9, 0.7]]) { const P = at(sx, sz); for (const [x, y, z, , size] of P) { assert.ok(Math.abs(y - (50 + (x - 100) * sx + (z + 30) * sz)) < 1e-9, 'on the slope'); assert.ok(size < 1, 'one tree, not a stand'); } for (let a = 0; a < 3; a++) for (let b = 0; b < a; b++) assert.ok(Math.hypot(P[a][0] - P[b][0], P[a][2] - P[b][2]) > 5, 'apart'); }
+  assert.ok(some(1.75, 0)[0][4] < at(0.8, 0)[0][4] * 0.7);
   // no card is pulled further askew than its slope allows, and a steep one hardly at all
-  const raw = new Uint16Array([20000, 20000, 128 + 256 * 3, 60, 80, 40]), g = spireGeometry(raw, () => [0, 0, 0, true, 1, 1.2, 0.9], [0, 0, 0]), L = g.attributes.lean, F = g.attributes.form; assert.equal(F.count, 12);
+  const raw = new Uint16Array([20000, 20000, 128 + 256 * 3, 60, 80, 40]), g = spireGeometry(raw, () => [0, 0, 0, true, 1, 0.9, 0.7], [0, 0, 0]), L = g.attributes.lean, F = g.attributes.form; assert.equal(F.count, 12);
   for (let k = 0; k < 12; k++) { assert.ok(Math.hypot(L.getX(k), L.getY(k)) / 40 < STEEP.LEAN + 0.03); assert.equal(F.getZ(k), CARD.leafy[0][0]); }
+});
+
+test('rock walls are bare but for a tree here and there; woods up to 49 degrees stay whole', () => {
+  const left = (s) => { let n = 0; for (let i = 0; i < 2000; i++) n += [...onSteep([0, 0, 0, true, 1, s, 0], 1, i)].length; return n / 6000; };
+  for (const s of [0.7, 1, STEEP.WALL[0]]) assert.equal(left(s), 1, `${s}`); for (const s of [STEEP.WALL[1], 3]) assert.ok(Math.abs(left(s) - STEEP.CLING) < 0.03, `${s}: ${left(s)}`);
+  let was = 1; for (let s = 1.2; s < 1.8; s += 0.1) { const n = left(s); assert.ok(n < was); was = n; } assert.ok(Math.abs(left((STEEP.WALL[0] + STEEP.WALL[1]) / 2) - (1 + STEEP.CLING) / 2) < 0.04);
+  assert.ok(clings(0, 0.9999) && clings(9, 0) && !clings(9, 0.5)); assert.ok(STEEP.WALL[0] >= Math.tan(48 * Math.PI / 180));
+  assert.deepEqual([...onSteep([0, 0, 0, true, 1, 1.5, 0], 1, 8)], [...onSteep([0, 0, 0, true, 1, 1.5, 0], 1, 8)], 'the same ones in every game');
 });
