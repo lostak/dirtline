@@ -275,7 +275,7 @@ export function buildingMesh(b, base, M, place = placeAt(50, -120), low = null, 
         const s0 = c0 ? (c0 - w.n / 2) / w.k : -hl, s1 = c1 < w.n ? (c1 - w.n / 2) / w.k : hl, l = shopLift(t, r, G, base, top, S.floor), own = t.kind === 'inn' ? foot : { ...foot, ground: BAY.SHOP + wareOf(t), kind: BAY.ENTRY, door, accent: lookOf(t)[0] };
         if (t.kind !== 'inn') { b.shopRows ||= r.map(() => 0); b.shopRows[i] = Math.max(b.shopRows[i], Math.ceil((l + S.floor) / S.floor - 0.02)); }
         if (!l) { part(s0, s1, -BUILDING.SINK, S.floor, own); over(s0, s1, S.floor); continue; }
-        const y = l + S.floor, next = Math.ceil(y / S.floor - 0.02) * S.floor; part(s0, s1, -BUILDING.SINK, l, { ...foot, ...bare }); part(s0, s1, l, y, { ...own, storeys: 1 + Math.max(0, Math.floor((h - y) / S.floor)) }, l); part(s0, s1, y, next, { ...skin, ...bare }); over(s0, s1, next);
+        const y = l + S.floor, next = Math.ceil(y / S.floor - 0.02) * S.floor; part(s0, s1, -BUILDING.SINK, l, { ...foot, ...bare }); part(s0, s1, l, y, { ...own, storeys: 1 + Math.max(0, Math.floor((h - y) / S.floor)) }, l); part(s0, s1, y, next, mezzanine(S, skin, next - y, h - next) || { ...skin, ...bare }, y); over(s0, s1, next);
       }
       continue;
     }
@@ -320,6 +320,13 @@ export function buildingMesh(b, base, M, place = placeAt(50, -120), low = null, 
   b.base = base; b.top = top; b.rim = wtop; b.low = G; b.roofY = high; b.style = S; b.wings = kind === 'gable' || kind === 'hip' ? wings : null; b.roof = kind; b.front = front < 0 ? null : [r[front], r[(front + 1) % n]]; b.ring = r; b.face = front; b.bare = r.map(([x, z]) => open.has(x + ',' + z));   // (bare: no wing's roof reaches that corner)
    b.ends = r.map((p, i) => ends(...p, ...r[(i + 1) % n]).map((y) => base + y)); b.bays = (i) => baysOf(len[i], S.hut); const side = front < 0 ? -1 : len.findIndex((l, i) => i !== front && l > 4.6 && (!G || G[i] + G[(i + 1) % n] - 2 * base < 1.6)); b.side = side < 0 ? null : [r[side], r[(side + 1) % n]];   // kept on the building for the camera, the bike and what is built on it up close
   return kind;
+}
+// the wall between a shop that stands higher than its house's floor (the street climbs past it) and the next storey of the house: high enough, it has a row
+// of windows of its own, as high as there is room for (a chalet with a street of shops under it had metres of blank boards there). null: too low
+export const MEZZANINE = { LEAST: 0.95, FULL: 1.9 };   // m: small windows from the first, the storey's own from the second
+export function mezzanine(S, skin, high, over = 0) {   // over: m of wall over it (its paint and the rain's marks go by the whole wall)
+  if (high < MEZZANINE.LEAST) return null;
+  return { ...skin, door: 255, plan: PLAN.NONE, storeys: 1 + Math.max(0, Math.round(over / high)), floor: high, ground: high < MEZZANINE.FULL ? BAY.SMALL : S.upper === BAY.FRENCH ? BAY.CASEMENT : S.upper };
 }
 // a house's style, and what its trade makes of it: a shop has no garage and no firewood; a church has tall windows and nothing else
 export function styleOf(place, b, area, h) {

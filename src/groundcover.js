@@ -18,6 +18,13 @@ export const COVER = {
 // hue where the rider is and how much of it there is (src/kin.js moorAt), for the ground shader; K: how far the photo's colour goes over to it
 export const MOOR = { PALE: [0.3, 0.44], K: 0.6 }, MOOR_U = { value: new Float32Array([1, 1, 1, 0]) };
 export function moored(w, lum, k = MOOR_U.value[3]) { if (!(k > 0)) return w; const m = (w.soil + w.stone) * k * (1 - sm(...MOOR.PALE, lum)), left = 1 - m / Math.max(w.soil + w.stone, 1e-4); return { ...w, moor: m, soil: w.soil * left, stone: w.stone * left }; }
+// Hay: where the country is green, open ground that the photo shows tan, neither red as earth is nor grey as gravel, is a dry or a mown meadow, no field of pebbles.
+// RED: red over green (linear), YELLOW: green over blue, from .. fully; PATCH: earth shows in between by the noise; MOST of it; HUE, K: its colour, and how far the photo's goes to it
+export const HAY = { RED: [1.24, 1.5], YELLOW: [1.18, 1.42], PATCH: [0.22, 0.5], MOST: 0.92, HUE: [1.42, 0.97, 0.52], K: 0.5 };
+export const hayShare = ([r, g, b], turf = 1, dn = 0.5) => turf * HAY.MOST * (1 - sm(...HAY.RED, r / Math.max(g, 1e-4))) * sm(...HAY.YELLOW, g / Math.max(b, 1e-4)) * sm(...HAY.PATCH, dn);
+// (a stand of it is grass like the moor's: src/grass.js)
+export function hayed(w, c, turf = 1) { const h = w.soil * hayShare(c, turf); return h > 0 ? { ...w, moor: (w.moor || 0) + h, soil: w.soil - h } : w; }
+const HAY_GLSL = (() => { const f = (v) => v.toFixed(3); return `turfy * ${f(HAY.MOST)} * (1.0 - smoothstep(${HAY.RED.map(f).join(', ')}, pc.r / max(pc.g, 1e-4))) * smoothstep(${HAY.YELLOW.map(f).join(', ')}, pc.g / max(pc.b, 1e-4)) * smoothstep(${HAY.PATCH.map(f).join(', ')}, dn)`; })();
 const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 // what the photo shows at a spot (linear colour): weights of grass, stone, litter, soil (sum 1). JS twin of the shader.
 export function coverOf(r, g, b) {
@@ -61,7 +68,7 @@ export const meadowK = (l, k = MEADOW.K) => k + (MEADOW.SHADE - k) * sm(COVER.DA
 export const meadow = ([r, g, b], hue = MEADOW.HUE) => { const l = r * 0.3 + g * 0.59 + b * 0.11, p = paleOf(l), k = meadowK(l); return [r, g, b].map((v, i) => p * (v + (l * hue[i] - v) * k)); };
 const c3 = (a) => `vec3(${a.map((v) => v.toFixed(3)).join(', ')})`;
 export const COVER_PARS = `
-  uniform vec3 meadowK; uniform vec3 earthK; uniform vec4 moorK; uniform vec4 floorK;
+  uniform vec3 meadowK; uniform vec3 earthK; uniform vec4 moorK; uniform vec4 floorK; uniform float turfy;
 float gcH = 0.0; vec2 gcTree = vec2(1.0);
 `;
 // What lies there (src/floor-paint.js): needles, or leaves where the trees round the rider are broad-leaved (FLOOR_U: that
@@ -111,6 +118,8 @@ export const COVER_MAP = `
       cov += GRASS_C(gpc) * veg; ch += sw.r * 0.01 * veg;   // (its light is in the paint)
     }
     if (moor > 0.0) { cov += GRASS_C(pale * mix(pc, lumC * moorK.rgb, mix(${MOOR.K.toFixed(2)}, ${MEADOW.SHADE.toFixed(2)}, dark))) * moor; ch += sw.r * 0.012 * moor; }
+    float hay = soil > 0.0 ? soil * ${HAY_GLSL} : 0.0; soil -= hay;
+    if (hay > 0.0) { cov += GRASS_C(pale * mix(pc, lumC * ${c3(HAY.HUE)}, mix(${HAY.K.toFixed(2)}, ${MEADOW.SHADE.toFixed(2)}, dark))) * hay; ch += sw.r * 0.011 * hay; }
     // stone: the painted gravel at two sizes, so the stones never line up; paler and greyer than the dust between
     if (stone > 0.0) {
       vec4 s2 = mix(vec4(0.5, 0.5, 0.5, 0.0), texture2D(swardMap, gp * ${(1.7 / SWARD.M).toFixed(4)} + 0.37), swf);
@@ -135,6 +144,7 @@ export const COVER_MAP = `
     float veg = smoothstep(${COVER.VEG[0].toFixed(3)}, ${COVER.VEG[1].toFixed(3)}, pc.g / max(max(pc.r, pc.b), 1e-4));
     float dark = smoothstep(${COVER.DARK[1].toFixed(3)}, ${COVER.DARK[0].toFixed(3)}, lumC);
     vec3 near = SOIL_C(mix(pc, lumC * earthK, mix(${SOILK_GLSL}, ${MEADOW.SHADE.toFixed(2)}, dark)), lumC);
+    float hay = veg < 1.0 ? ${HAY_GLSL} : 0.0; if (hay > 0.0) near = mix(near, GRASS_C(mix(pc, lumC * ${c3(HAY.HUE)}, mix(${HAY.K.toFixed(2)}, ${MEADOW.SHADE.toFixed(2)}, dark))), hay);
     float moor = veg < 1.0 ? moorK.w * (1.0 - smoothstep(${MOOR.PALE[0].toFixed(3)}, ${MOOR.PALE[1].toFixed(3)}, lumC)) : 0.0;
     if (moor > 0.0) near = mix(near, GRASS_C(mix(pc, lumC * moorK.rgb, mix(${MOOR.K.toFixed(2)}, ${MEADOW.SHADE.toFixed(2)}, dark))), moor);
     near = mix(near, GRASS_C(mix(pc, lumC * meadowK, mix(${MEADOW.K.toFixed(2)}, ${MEADOW.SHADE.toFixed(2)}, dark))), veg);

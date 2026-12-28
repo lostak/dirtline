@@ -63,8 +63,10 @@ test('a dusty trail is nearly as light as the ground beside it; damp country kee
 });
 
 test('between the shrubs most of the ground is bare: a third of the grass', () => {
-  const count = (dry) => { const G = new Grass(new THREE.Scene()); G.setQuality('low'); let n = 0, far = 0; for (let i = 2; i < 8; i++) for (let j = 0; j < 6; j++) { n += G.buildChunk(world(dry), i, j).n; far += G.beyond.buildChunk(world(dry), i, j).n; } return [n, far]; };
+  const count = (dry, ground = [118, 126, 84]) => { const at = { ...world(dry), tintAt: () => ground, coverAt: () => ground }, G = new Grass(new THREE.Scene()); G.setQuality('low'); let n = 0, far = 0; for (let i = 2; i < 8; i++) for (let j = 0; j < 6; j++) { n += G.buildChunk(at, i, j).n; far += G.beyond.buildChunk(at, i, j).n; } return [n, far]; };
   const wet = count(0), dry = count(1); for (const k of [0, 1]) assert.ok(Math.abs(dry[k] / wet[k] - STEPPE) < 0.05, `${dry[k]} of ${wet[k]}`);
+  // (tan ground in green country is hay: nearly as thick as a green meadow, but only there)
+  const hay = count(0, [150, 130, 95]), sage = count(1, [150, 130, 95]); assert.ok(hay[0] > sage[0] * 1.3 && hay[0] < wet[0] * 1.1, `${hay[0]} ${wet[0]}`); assert.ok(sage[0] / hay[0] < STEPPE + 0.02, `${sage[0]} ${hay[0]}`);
 });
 
 test('on open slopes that are no desert the far shrubs are the near ones too, in the same greens', () => {
