@@ -5,7 +5,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { Fronts, shopLift, shopRuns, wareOf } from '../src/shops.js';
 import { GOODS, WARE, paintWare } from '../src/ware-paint.js';
 import { BAY, LAYERS, WARES, paintBays } from '../src/facade-paint.js';
-import { BUILDING, buildingMesh, facadeMaterial, mesh } from '../src/buildings.js';
+import { BUILDING, MEZZANINE, buildingMesh, facadeMaterial, mesh, mezzanine } from '../src/buildings.js';
 import { BOARD, boardSpot, firstDeck, lookOf } from '../src/shopfront.js';
 import { sillsOf } from '../src/house-trim.js';
 import { PLACES } from '../src/house-style.js';
@@ -29,16 +29,17 @@ test('a street that climbs past the house lifts its shops: their floor at the st
 // the wall of a house as it was built: what of it is there at (s along from its middle, y over the floor)
 const house = (id, w, h, slope, kinds) => { const b = { id, outer: [[0, 0], [w, 0], [w, 11], [0, 11]], holes: [], known: true, colour: null, h }, r = windOf(b), i = r.findIndex((p, k) => p[1] === 11 && r[(k + 1) % 4][1] === 11); b.trades = kinds.map((kind, j) => ({ kind, sub: '', name: 'Haus ' + j, i, s: (j + 0.5) * w / kinds.length - w / 2, w: 3, room: w / kinds.length, id: id * 13 + j })); b.wall = i; b.lowAt = b.outer.map((p) => 100 + p[1] * slope); return b; };
 test('a wall with shops has no hole, nothing lies on it twice, and each shop shows its windows at the street in its sign\'s colour', () => {
-  let lifted = 0, seen = 0; for (const place of PLACES) for (let id = 1; id < 16; id++) for (const slope of [0, 0.12, 0.3]) for (const kinds of [['shop'], ['food', 'shop'], ['inn', 'bike', 'shop']]) {
+  let lifted = 0, seen = 0, rows = 0; for (const place of PLACES) for (let id = 1; id < 16; id++) for (const slope of [0, 0.12, 0.3]) for (const kinds of [['shop'], ['food', 'shop'], ['inn', 'bike', 'shop']]) {
     const w = 11 + id % 5 * 3, b = house(id * 31, w, 6 + id % 4 * 2.5, slope, kinds), M = mesh(); buildingMesh(b, 100, M, place, b.lowAt); const S = b.style, T = [], why = `${place.name} ${id} ${slope} ${kinds}`;
     for (let o = 0; o < M.pos.length / 3; o += 3) { const P = [0, 1, 2].map((k) => M.pos.slice((o + k) * 3, (o + k) * 3 + 3)); if (P.every((p) => Math.abs(p[2] - 11) < 1e-6)) T.push({ P, ware: M.sty[o * 4 + 3], acc: M.acc.slice(o * 4, o * 4 + 3).join(), y0: P[0][1] - M.fac[o * 4 + 1], n: M.win[o * 4 + 3], up: M.col[o * 4 + 3] }); }
     const on = (x, y) => T.filter(({ P }) => { let p = 0, n = 0; for (let k = 0; k < 3; k++) { const A = P[k], B = P[(k + 1) % 3], c = (B[0] - A[0]) * (y - A[1]) - (B[1] - A[1]) * (x - A[0]); if (c > 1e-7) p++; if (c < -1e-7) n++; } return !p || !n; });
     for (let x = 0.137; x < w; x += 0.61) for (let y = 99.613; y < Math.min(...b.ends[b.wall]) - 0.05; y += 0.377) assert.equal(on(x, y).length, 1, `${why}: ${x} ${y}`);
     const r = b.ring, dir = Math.sign(r[(b.wall + 1) % 4][0] - r[b.wall][0]), G = 100 + 11 * slope; for (const t of b.trades) { if (t.kind === 'inn') continue; seen++; const x = w / 2 + dir * t.s, l = shopLift(t, r, b.low, b.base, b.top, S.floor), q = on(x + 0.01, b.base + l + 1.3)[0]; assert.equal(q.ware, BAY.SHOP + wareOf(t), why); assert.ok(Math.abs(q.y0 - b.base - l) < 1e-6);
-      if (l) { lifted++; assert.ok(l <= G - 100 + 1e-6); assert.ok(on(x + 0.01, b.base + l - 0.1)[0].n === 0, 'bare wall under it'); const over = on(x + 0.01, b.base + l + S.floor + 0.05)[0]; if (over) assert.ok(over.ware !== q.ware && over.up === S.storeys, 'and wall as old as the rest over it'); } if (S.storeys < 9 && b.top > G + S.floor + 0.05 && slope) assert.ok(b.base + l + S.floor > G + 2, 'not in the ground: ' + why);
+      if (l) { lifted++; assert.ok(l <= G - 100 + 1e-6); assert.ok(on(x + 0.01, b.base + l - 0.1)[0].n === 0, 'bare wall under it'); const over = on(x + 0.01, b.base + l + S.floor + 0.05)[0]; if (over) assert.ok(over.ware !== q.ware && (over.up === S.storeys || over.n && over.up >= 1), 'and wall as old as the rest over it');
+        const y1 = l + S.floor, gap = Math.ceil(y1 / S.floor - 0.02) * S.floor - y1; if (over && b.base + y1 + gap < Math.min(...b.ends[b.wall]) - 0.1 && gap > 0.06) { const n = over.n; if (gap >= MEZZANINE.LEAST) { rows++; assert.ok(n > 0, `no blank wall between shop and storey: ${gap} ${why}`); } else assert.equal(n, 0, 'too low for a window'); } } if (S.storeys < 9 && b.top > G + S.floor + 0.05 && slope) assert.ok(b.base + l + S.floor > G + 2, 'not in the ground: ' + why);
       const s = boardSpot(b, t); assert.ok(s.y + 0.5 >= Math.min(b.base + l + S.floor, b.top - 0.6), `the name is over the window: ${why}`); }
     for (const s of sillsOf(b)) if (s.i === b.wall) assert.ok(s.y > b.base + b.shopRows[b.wall] * S.floor - 1e-6, 'no flower box before a shop'); const D = firstDeck(b); if (D) assert.ok(b.trades.every((t) => t.kind === 'inn' || b.base + D * S.floor >= b.base + shopLift(t, r, b.low, b.base, b.top, S.floor) + S.floor - 1e-6), 'nor a balcony');
-  } assert.ok(lifted > 300 && seen > 1000, `${lifted} of ${seen}`);
+  } assert.ok(lifted > 300 && seen > 1000 && rows > 100, `${lifted} of ${seen}, ${rows}`);
 });
 
 test('an inn\'s name hangs on the rail of a balcony that clears the ground, not across the windows between two', () => {
@@ -58,4 +59,10 @@ test('the shader finds them there, and stands them behind the glass', () => {
 test('no tree before a shop: the pavement as wide as the shop is kept free, and nothing else; found as fast as one asks', () => {
   const at = (b, t) => ({ x: b.x, z: b.z, ux: Math.cos(b.a), uz: Math.sin(b.a), nx: -Math.sin(b.a), nz: Math.cos(b.a) }), H = Array.from({ length: 40 }, (_, i) => ({ x: (i % 8) * 31 - 90, z: Math.floor(i / 8) * 37 - 70, a: i * 0.7, trades: [{ kind: i % 5 ? 'shop' : 'inn', room: 5 + i % 4 * 3 }] })), F = new Fronts(); assert.equal(F.near(0, 0), false); F.set(H, at);
   let on = 0; for (let x = -110; x < 160; x += 1.7) for (let z = -90; z < 100; z += 1.9) { const want = H.some((b) => { const s = at(b), dx = x - b.x, dz = z - b.z, o = dx * s.nx + dz * s.nz, a = Math.abs(dx * s.ux + dz * s.uz); return b.trades[0].kind !== 'inn' && o > 0 && o < GOODS.ROOM && a < b.trades[0].room / 2; }); if (want) { on++; assert.ok(F.near(x, z)); } else if (F.near(x, z)) assert.ok(H.some((b) => { const s = at(b), o = (x - b.x) * s.nx + (z - b.z) * s.nz; return o > -0.5 && o <= 0; }), `${x} ${z}`); } assert.ok(on > 300); F.set([], at); assert.equal(F.near(H[1].x, H[1].z), false);
+});
+
+test('the row between a shop and the next storey: small windows where it is low, the storey\'s own where it is not, no window where none fits', () => {
+  const S = { floor: 2.8, upper: BAY.FRENCH }, skin = { n: 4, k: 1 / 4, colour: '#fff' }; assert.equal(mezzanine(S, skin, 0.5), null); assert.equal(mezzanine(S, skin, MEZZANINE.LEAST - 0.01), null);
+  const low = mezzanine(S, skin, 1.4), high = mezzanine(S, skin, 2.4); assert.equal(low.ground, BAY.SMALL); assert.equal(high.ground, BAY.CASEMENT, 'no French door without a balcony'); assert.equal(mezzanine({ ...S, upper: BAY.TALL ?? 3 }, skin, 2.4).ground, BAY.TALL ?? 3);
+  for (const q of [low, high]) { assert.equal(q.n, 4); assert.equal(q.colour, '#fff'); assert.equal(q.storeys, 1); assert.equal(q.door, 255, 'and no door up there'); } assert.equal(low.floor, 1.4); assert.equal(mezzanine(S, skin, 1.4, 5.6).storeys, 5, 'the wall goes on over it');
 });

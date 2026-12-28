@@ -4,7 +4,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { sent } from './sent.js';
 import { grassy } from './decode.js';
-import { meadow, meadowHue, coverOf, moored, shadowShare, SHADOWED } from './groundcover.js';
+import { meadow, meadowHue, coverOf, moored, hayed, shadowShare, SHADOWED } from './groundcover.js';
 import { juniperShare } from './climate.js';
 import { photoAlbedo } from './phototrue.js';
 import { BRIDGE } from './bridges.js';
@@ -294,7 +294,7 @@ export class Grass {
     // (such tiles had no grass at all, along the trails neither)
     if (tint === null && world.coverAt) tint = seenHere(world, ci * C + C / 2, cj * C + C / 2, C / 3);
     if (!grassy(tint)) return { mat: new Float32Array(0), col: new Float32Array(0), n: 0, fmat: new Float32Array(0), fcol: new Float32Array(0), fn: 0, incomplete, wait: null, at: performance.now() };
-    const cx = ci * C + C / 2, cz = cj * C + C / 2, steppe = world.dryAt ? juniperShare(world.dryAt(cx, cz)) : 0, hue = meadowHue(world.strawAt ? world.strawAt(cx, cz) : steppe);
+    const cx = ci * C + C / 2, cz = cj * C + C / 2, steppe = world.dryAt ? juniperShare(world.dryAt(cx, cz)) : 0, straw = world.strawAt ? world.strawAt(cx, cz) : steppe, hue = meadowHue(straw);
     const share = FLOWERS.SHARE * (lush(tint) ? 1 : FLOWERS.DRY) * (1 + (FLOWERS.STEPPE - 1) * steppe) * (world.flora ? world.flora.much : 1), SP = world.flora ? world.flora.species : FLOWERS.SPECIES;
     for (let j = j0; j < j1; j++) { if (j > j0) yield; for (let i = i0; i < i1; i++) {
       const h1 = hash(i, j), h2 = hash(j + 7, i - 3);
@@ -318,7 +318,7 @@ export class Grass {
       // the ground's own colour here: how thick the grass is, and what colour
       const own = world.coverAt && world.coverAt(gx, gz); let dry = 0; if (own === undefined && !wait) wait = [gx, gz];
       c.setRGB(...(own || tint).map((v) => v / 255), THREE.SRGBColorSpace);
-      if (own) { const w = moored(coverOf(c.r, c.g, c.b), c.r * 0.3 + c.g * 0.59 + c.b * 0.11); if (hash(i - 47, j + 83) > (w.moor || 0) * STAND.moor + w.veg * STAND.veg + w.soil * STAND.soil + w.stone * STAND.stone + w.litter * STAND.litter) continue; dry = Math.max(1 - w.veg, steppe * 0.6) * 0.8; }
+      if (own) { const w = hayed(moored(coverOf(c.r, c.g, c.b), c.r * 0.3 + c.g * 0.59 + c.b * 0.11), [c.r, c.g, c.b], 1 - straw); if (hash(i - 47, j + 83) > (w.moor || 0) * STAND.moor + w.veg * STAND.veg + w.soil * STAND.soil + w.stone * STAND.stone + w.litter * STAND.litter) continue; dry = Math.max(1 - w.veg, steppe * 0.6) * 0.8; }
       if (steppe > 0 && hash(i + 61, j - 29) < steppe * (1 - STEPPE)) continue;
       const sc = (0.75 + h1 * 0.6) * (this.q.size || 1) * (VERGE.LOW + (1 - VERGE.LOW) * verge);
       q.setFromAxisAngle(up, h2 * 6.283).premultiply(tq.setFromUnitVectors(up, nv.set(nr.x * LEAN, 1 + (nr.y - 1) * LEAN, nr.z * LEAN).normalize()));

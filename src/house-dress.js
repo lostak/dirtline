@@ -15,6 +15,7 @@ import { RAILING, railingOf, fence, fences, railingGeometry, railingMaterial } f
 import { DORMER, dormerOf, buildDormer } from './dormer.js';
 import { roofsOf, shelvesOf } from './eaveshade.js';
 import { HOTEL, balconiesOf, dressSkirt } from './hotel.js';
+import { buildPortico, inItsWay, porticoOf } from './portico.js';
 
 export const DRESS = {
   CELL: 80, R: { low: 170, medium: 260, high: 360 }, KEEP: 1.35,   // m: how near; let go this many times as far off
@@ -160,6 +161,7 @@ export function dress(b, M, piece, N = M, rails = fences()) {
   // the wall with the door: from A to B, out: the way it looks
   const [A, B] = b.front, L = Math.hypot(B[0] - A[0], B[1] - A[1]), u = [(B[0] - A[0]) / L, (B[1] - A[1]) / L], out = [-u[1], u[0]], y0 = b.base;   // (the door may stand higher: b.doorUp)
   const along = (s, o) => [A[0] + u[0] * s + out[0] * o, A[1] + u[1] * s + out[1] * o], plank = (s0, s1, o0, o1) => [along(s0, o1), along(s1, o1), along(s1, o0), along(s0, o0)];
+  if (b.portico) { buildPortico(b, b.portico, { along, plank, box, quad, facing, u, out }, { wood, boards }); return M; }   // (a big hotel's)
   const deck = firstDeck(b); if (deck) {
     const { s0, s1, D } = shelvesOf(b, deck) || { s0: 0, s1: 0, D: 0 }, rail = railingOf(b, wood.colour), solid = !rail, masonry = rail && rail.kind !== RAILING.WOOD && S.coat === COAT.PLASTER, slab = masonry ? { colour: '#cdc7ba', coat: COAT.PLASTER } : boards, bar = rail ? { colour: rail.colour, coat: COAT.PLASTER } : wood, thin = rail && rail.kind !== RAILING.WOOD ? 0.05 : 0.1;
     for (let k = deck; k < Math.min(S.storeys, 6); k++) {
@@ -203,6 +205,7 @@ export function decks(b, i, M, piece, rails, N = M) {
     to(at(0, y0), at(1, y0), at(1, y1), at(0, y1), o, l, h); to(at(1, y0), at(2, y0), at(2, y1), at(1, y1), o, d, h); to(at(3, y0), at(0, y0), at(0, y1), at(3, y1), o, d, h); to(at(0, y1), at(1, y1), at(2, y1), at(3, y1), o, l, d); if (under) to(at(3, y0), at(2, y0), at(1, y0), at(0, y0), o, l, d);
   };
   for (const q of list) {
+    if (b.portico && i === b.face && inItsWay(b.portico, q.s0, q.s1, b.base + q.y)) continue;
     const y = b.base + q.y, t = 0.05, { s0, s1 } = q, h = y + DRESS.RAIL; box(s0, s1, 0, D, y - DRESS.SLAB, y, slab);
     for (let c = q.c0; c <= q.c1; c++) { const s = c === q.c0 ? s0 : c === q.c1 ? s1 - t : L / 2 + (c - w.n / 2) / w.k - t / 2; box(s, s + t, D - 0.05 - t, D - 0.05, y, h, bar, false, thin); if (c > q.c0 && c < q.c1) box(s, s + t, 0, D - 0.12, y, y + HOTEL.SCREEN, screen, false); }
     box(s0 - 0.02, s1 + 0.02, D - 0.1, D - 0.02, h - 0.05, h, bar, true, thin); for (const s of [s0, s1 - t]) box(s, s + t, 0, D - 0.1, h - 0.05, h, bar, true, thin);
@@ -227,7 +230,7 @@ export class HouseDress {
     for (const c of this.cells.values()) { const d = Math.hypot(c.x - x, c.z - z); if (c.fine) c.fine.visible = d < this.N; if (c.rails) c.rails.visible = d < this.N * RAILING.SEEN; if (c.mesh && d > this.R * DRESS.KEEP) { this.drop(c); c.stale = true; } if (c.stale && d < this.R && d < near && c.bs.some((b) => b.style)) { near = d; next = c; } }
     if (!next) return false; if (near < DRESS.CLOSE) budget *= 2;   // (what you ride past comes first)
     const w = next.work ||= { i: 0, h: 0, d: 0, M: this.mesh(), N: this.mesh(), G: fences() };
-    while (w.i < next.bs.length) { const b = next.bs[w.i++]; if (b.style && b.base !== undefined) { if (this.room) b.porch = porchOf(b, this.room); dress(b, w.M, this.piece, w.N, w.G); if (this.skin) this.skin(b, w.M); if (this.extra) this.extra(b, w.M, this.piece, w.N); } if (performance.now() - t0 > budget) return true; }
+    while (w.i < next.bs.length) { const b = next.bs[w.i++]; if (b.style && b.base !== undefined) { if (this.room) { b.porch = porchOf(b, this.room); b.portico = b.hotel && b.front ? porticoOf(b, doorSpot(b), this.room) : null; } dress(b, w.M, this.piece, w.N, w.G); if (this.skin) this.skin(b, w.M); if (this.extra) this.extra(b, w.M, this.piece, w.N); } if (performance.now() - t0 > budget) return true; }
     while (w.h < next.bs.length) { const b = next.bs[w.h]; if (!b.hotel || !b.ring || w.d >= b.ring.length) { w.h++; w.d = 0; continue; } decks(b, w.d++, w.M, this.piece, w.G, w.N); if (performance.now() - t0 > budget) return true; }   // (a wall of a hotel at a time)
     // (into what the card draws, bit by bit too: a street of hotels is 60000 corners)
     if (!w.made) { w.made = [w.M, w.N].map((m) => (m.pos.length ? this.make(m) : null)); w.geo = []; if (performance.now() - t0 > budget) return true; }

@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { moorAt, MOORS, bloomsAt } from '../src/kin.js';
-import { MOOR, MOOR_U, moored, coverOf, COVER_MAP, COVER_PARS } from '../src/groundcover.js';
+import { MOOR, MOOR_U, moored, coverOf, COVER_MAP, COVER_PARS, HAY, hayShare, hayed } from '../src/groundcover.js';
 import { STAND } from '../src/grass.js';
 import { HILL_MAP } from '../src/hillside.js';
 
@@ -22,4 +22,15 @@ test('the brown ground there is mostly moor grass; a gravel road, a car park and
 test('the ground shader does the same on every quality, near and far', () => {
   assert.match(COVER_PARS, /uniform vec4 moorK;/); const s = `smoothstep(${MOOR.PALE[0].toFixed(3)}, ${MOOR.PALE[1].toFixed(3)}, lumC)`; assert.equal(COVER_MAP.split(s).length, 3, 'High and Low'); assert.ok(HILL_MAP.includes('mix(earthK, moorK.rgb, moorK.w)'));
   const w = readFileSync(new URL('../src/world.js', import.meta.url), 'utf8'); assert.match(w, /sh\.uniforms\.moorK = MOOR_U;/); assert.match(w, /MOOR_U\.value\.set\(frame && !this\.fun \? moorAt/);
+});
+
+test('hay: tan open ground in green country is a dry meadow; red earth, grey gravel and the desert stay what they are', () => {
+  const tan = [0.2, 0.165, 0.105], red = [0.3, 0.17, 0.1], grey = [0.2, 0.19, 0.185], full = hayShare(tan, 1, 1); assert.ok(full > 0.75 && full <= HAY.MOST, `${full}`); assert.equal(hayShare(red, 1, 1), 0); assert.equal(hayShare(grey, 1, 1), 0); assert.equal(hayShare(tan, 0, 1), 0, 'a desert'); assert.equal(hayShare(tan, 1, 0.2), 0, 'earth shows between the stands');
+  let was = 2; for (let r = 0.16; r < 0.3; r += 0.005) { const v = hayShare([r, 0.165, 0.105], 1, 1); assert.ok(v <= was + 1e-12 && was - v < 0.3 || was === 2, 'no edge'); was = v; }
+  const w = { veg: 0.1, stone: 0.2, litter: 0.1, soil: 0.6 }, h = hayed(w, tan, 1), sum = (q) => q.veg + q.stone + q.litter + q.soil + (q.moor || 0); assert.ok(Math.abs(sum(h) - 1) < 1e-9 && h.moor > 0.3 && h.stone === w.stone && h.veg === w.veg); assert.equal(hayed(w, red, 1), w); assert.equal(hayed(w, tan, 0), w);
+  const m = hayed({ ...w, moor: 0.3, soil: 0.3 }, tan, 1); assert.ok(m.moor > 0.3 && Math.abs(m.moor + m.soil - 0.6) < 1e-9, 'on top of moor grass'); assert.ok(STAND.moor > STAND.soil, 'grass stands on it');
+});
+test('hay: the ground\'s shader says the same as the script, in full detail and plain, and the uniform is there', () => {
+  const [fine, plain] = COVER_MAP.split('#else'), G = (v) => v.toFixed(3); for (const half of [fine, plain]) { assert.match(half, /float hay = /); for (const e of [HAY.RED, HAY.YELLOW, HAY.PATCH]) assert.ok(half.includes(`smoothstep(${G(e[0])}, ${G(e[1])}, `)); assert.ok(half.includes('turfy * ' + G(HAY.MOST))); }
+  assert.match(COVER_PARS, /uniform float turfy;/); assert.match(readFileSync(new URL('../src/world.js', import.meta.url), 'utf8'), /uniforms\.turfy = TURF_U/); assert.match(readFileSync(new URL('../src/grass.js', import.meta.url), 'utf8'), /hayed\(moored\(coverOf/);
 });
