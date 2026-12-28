@@ -669,8 +669,9 @@ async function startRide(p) {
       stage(tf < 1 ? `Terrain ${Math.round(tf * 100)}%` : osmDone ? 'Ready' : 'Finding trails and lifts in OpenStreetMap', 0.1 + tf * 0.5 + (osmDone ? 0.3 : 0));
       const waited = performance.now() - t0;
       if (tf >= 1 && (osmDone || waited > 9000)) return resolve();
+      if (waited > 25000 && osmDone && world.terrain.has(0, 0)) return resolve();   // (a tile beside the start that never comes: ride, it is asked for again)
       if (tf >= 1 && waited > 4000) $('rideNow').classList.remove('hide');
-      if (waited > 30000 && world.terrain.tiles.size === 0) { stage('The terrain server is not answering. Check your connection and try again.', 0); return; }
+      if (waited > 30000 && world.terrain.tiles.size === 0) stage('The terrain server is not answering. Check your connection and try again.', 0);   // (should it answer after all, the ride goes on)
       requestAnimationFrame(tick);
     };
     $('rideNow').onclick = () => resolve();

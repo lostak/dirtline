@@ -21,13 +21,22 @@ export const cardOf = (kind, thick) => CARD[kind === 'pine' ? 'pine' : kind ? 'l
 // A slope is seen face on, with the ground between its trees, where flat woods close up into one roof: there the thinned trees
 // stay too, the more of them the steeper it is. p: what place gives
 const holds = (i, p) => ((i * 61) & 63) / 64 < (Math.hypot(p[5] || 0, p[6] || 0) - FARF.FACE[0]) / (FARF.FACE[1] - FARF.FACE[0]);
+// On a steep hillside a stand is not one wide card, or it would have to be pulled askew to follow the ground (a cliff was covered in slanted green scales):
+// its trees stand each on a card of its own, upright, about its middle. FROM: slope (rise by run) from which; AT: where, m; SIZE: of theirs;
+// SMALL: slope from which they are stunted .. as small as TINY; LEAN: how far the foot of one may be pulled along the slope at most
+export const STEEP = { FROM: 0.62, AT: [[0, 1.2], [-5.2, -2.6], [4.8, -3.4]], SIZE: [0.99, 0.84, 0.92], SMALL: [0.9, 1.7], TINY: 0.55, LEAN: 0.3 };
+export function* onSteep(p, thick, i) {
+  const s = Math.hypot(p[5] || 0, p[6] || 0); if (s < STEEP.FROM) { yield p; return; }
+  const k = Math.min(1, Math.max(0, (s - STEEP.SMALL[0]) / (STEEP.SMALL[1] - STEEP.SMALL[0]))), small = 1 - (1 - STEEP.TINY) * k, a = i * 2.39996, c = Math.cos(a), n = Math.sin(a), many = (p[4] || 1) < 1 || thick < FARF.STAND ? 1 : 3;
+  for (let q = 0; q < many; q++) { const [u, v] = many > 1 ? STEEP.AT[q] : [0, 0], x = u * c - v * n, z = u * n + v * c; yield [p[0] + x, p[1] + x * (p[5] || 0) + z * (p[6] || 0), p[2] + z, p[3], Math.min(p[4] || 1, many > 1 ? STEEP.SIZE[q] : 0.99) * small, p[5], p[6]]; }
+}
 // spots: findSpires' numbers; place(u, v, i) -> [x, y, z, kind (leafy: true, spruce: false, or 'pine'), size (1), slope east, slope
 // south (0)] in the world, or null where no tree may stand; o: the mesh's origin. A tree smaller than 1 stands on its own.
 // block: only these, { ids, stay } of spireBlocks; the geometry's userData.stay is how many of its cards stay far off
 // (placeSpires: where they stand, a few at a time -> { at, stay }, for spireGeometry's last argument)
 export function* placeSpires(spots, place, block = null) {
   const at = [], more = [], N = block ? block.ids.length : spots.length / 6;
-  for (let k = 0; k < N; k++) { if (k && k % 32 === 0) yield; const i = block ? block.ids[k] : k, thin = block && k >= block.stay, p = place(spots[i * 6] / 65535, spots[i * 6 + 1] / 65535, i); if (p) (thin && !holds(i, p) ? more : at).push([i, p, 0]); }
+  for (let k = 0; k < N; k++) { if (k && k % 32 === 0) yield; const i = block ? block.ids[k] : k, thin = block && k >= block.stay, p = place(spots[i * 6] / 65535, spots[i * 6 + 1] / 65535, i); if (p) for (const one of onSteep(p, spireThick(spots[i * 6 + 2]), i)) (thin && !holds(i, p) ? more : at).push([i, one, 0]); }
   const stay = at.length; for (const m of more) { m[2] = 1; at.push(m); }
   return { at, stay };
 }
@@ -38,12 +47,12 @@ export function spireGeometry(spots, place, o, block = null, placed = null) {
   const byte = (x) => Math.max(-127, Math.min(127, Math.round(x)));
   at.forEach(([i, p, thin], n) => {
     box.expandByPoint(v.set(p[0] - o[0], p[1] - o[1], p[2] - o[2]));
-    const size = p[4] || 1, s = spots[i * 6 + 2], [cell, half] = cardOf(p[3], size < 1 ? 0 : spireThick(s)), turned = i % 2 ? -1 : 1;
+    const size = p[4] || 1, s = spots[i * 6 + 2], [cell, half] = cardOf(p[3], size < 1 ? 0 : spireThick(s)), turned = (i + (size < 1 ? Math.round(size * 50) : 0)) % 2 ? -1 : 1, slope = Math.hypot(p[5] || 0, p[6] || 0), pull = size < 1 && slope > STEEP.LEAN ? STEEP.LEAN / slope : 1;
     for (let c = 0; c < 4; c++) {
       const q = n * 4 + c, side = c % 2 ? 1 : -1, top = c >> 1;
       pos[q * 3] = v.x; pos[q * 3 + 1] = v.y; pos[q * 3 + 2] = v.z;
       form[q * 4] = byte(side * half * size * UNIT); form[q * 4 + 1] = byte(top * size * UNIT); form[q * 4 + 2] = cell; form[q * 4 + 3] = side * turned;
-      lean[q * 4] = byte((p[5] || 0) * LEAN); lean[q * 4 + 1] = byte((p[6] || 0) * LEAN); lean[q * 4 + 2] = thin;
+      lean[q * 4] = byte((p[5] || 0) * pull * LEAN); lean[q * 4 + 1] = byte((p[6] || 0) * pull * LEAN); lean[q * 4 + 2] = thin;
       for (let k = 0; k < 3; k++) tint[q * 4 + k] = spots[i * 6 + 3 + k];
       tint[q * 4 + 3] = s & 255;
     }
@@ -72,7 +81,8 @@ export function growCards(loader) {
 }
 
 // the planted trees' greens (linear albedo) by column of the sheet: spruce, broadleaf, pine; and the distance by which only the photo's colour is left
-export const LEAF = { JUNIPER: [0.074, 0.080, 0.041], COLOR: [[0.036, 0.062, 0.027], [0.075, 0.118, 0.036], [0.054, 0.084, 0.028]], FAR: 1400, CUT: 0.4, TWIGS: [0.16, 0.75], LIT: 2.7, BLUE: 0.6 };
+// CROWN: how much lighter or darker, and how much yellower or redder where the leaves have turned, and how much warmer a green, one crown of a stand is than the next (src/farpaint.js toneOf)
+export const LEAF = { CROWN: [0.34, 1.3, 0.3], BESIDE: 0.8, JUNIPER: [0.074, 0.080, 0.041], COLOR: [[0.036, 0.062, 0.027], [0.075, 0.118, 0.036], [0.054, 0.084, 0.028]], FAR: 1400, CUT: 0.4, TWIGS: [0.16, 0.75], LIT: 2.7, BLUE: 0.6 };
 // a gum's leaves against another broadleaf's: blue-green (src/foliage.js GUMS)
 export const GUM = [0.76, 0.88, 1.15];
 export const crownTint = (woods, kin) => (woods && woods.tint ? woods.tint.map((v, i) => v * (kin === 'gum' ? GUM[i] : 1)) : null);
@@ -110,13 +120,15 @@ export function spireMaterial(near, desert = false, own = null) {
         ${own && !desert ? `if (kind > 0.5 && kind < 1.5) leaf *= vec3(${own.map((v) => v.toFixed(3)).join(', ')});` : ''}
         ${desert ? '' : 'if (kind < 1.5) leaf = turnLeaf(leaf, fallOf((modelMatrix * vec4(position, 1.0)).xz, kind < 0.5));'}
         vSnow = ${desert ? '0.4 * wetP.w' : `kind > 0.5 && kind < 1.5 && uEver < 0.5 ? (wetP.w > 0.5 ? -1.0 : 0.12 * wetP.w) : ${SNOW.FAR.toFixed(2)} * wetP.w; if (kind > 0.5 && kind < 1.5 && uEver < 0.5) leaf = mix(leaf, vec3(${SNOW.TWIG.join(', ')}), wetP.w)`};
-        vSpire = leaf * (0.7 + 0.56 * fract(tint.a * 37.0));`);
+        // (beside the planted trees, whose leaves shade each other, its flat card is as dark as they are)
+        vSpire = leaf * (0.7 + 0.56 * fract(tint.a * 37.0)) * mix(${LEAF.BESIDE.toFixed(2)}, 1.0, smoothstep(farfNear.x, 700.0, camDist));`);
     lightOnce(sh); hazeOnce(sh);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vSpire; varying vec2 vCard; varying float vSnow; uniform sampler2D cardMap;')
       .replace('#include <color_fragment>', `vec4 card = texture2D(cardMap, vCard); if (card.a < (vSnow < 0.0 ? ${LEAF.TWIGS[0].toFixed(2)} : ${LEAF.CUT.toFixed(2)})) discard;
-        diffuseColor.rgb = vSpire * (0.2 + ${LEAF.LIT.toFixed(2)} * card.r); if (vSnow > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${SNOW.WHITE.join(', ')}), vSnow * smoothstep(0.2, 0.62, card.r));
+        float own = card.g - 0.5; vec3 leafC = vSpire * (1.0 + ${LEAF.CROWN[0].toFixed(2)} * own); leafC.r *= 1.0 + ${LEAF.CROWN[2].toFixed(2)} * own; leafC.g *= 1.0 + ${LEAF.CROWN[1].toFixed(2)} * own * clamp(1.0 - leafC.g / max(leafC.r, 0.001), 0.0, 1.0);
+        diffuseColor.rgb = leafC * (0.2 + ${LEAF.LIT.toFixed(2)} * card.r); if (vSnow > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${SNOW.WHITE.join(', ')}), vSnow * smoothstep(0.2, 0.62, card.r));
         else if (vSnow < 0.0) diffuseColor.rgb = mix(vec3(${SNOW.FOREST.BEHIND.join(', ')}), diffuseColor.rgb, smoothstep(${LEAF.TWIGS.map((v) => v.toFixed(2)).join(', ')}, card.a) * 0.85 + 0.15);   // (far off its twigs are finer than a dot: the snow behind them shows through)`);
   };
-  m.customProgramCacheKey = () => 'dirtline-spires13' + (desert ? '-desert' : own ? '-' + own.join() : '');
+  m.customProgramCacheKey = () => 'dirtline-spires14' + (desert ? '-desert' : own ? '-' + own.join() : '');
   return m;
 }
