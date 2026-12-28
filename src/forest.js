@@ -120,7 +120,8 @@ function debrisAt(w, i, j, x, z, c, out, dry = 0) {
 // tree i of a mesh: at (x, y, z), sc big, turned and shaded its own way. sort: as in plantChunk; gum: the local broadleaves' tint
 const _look = [0, 0, 0], _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _up = new THREE.Vector3(0, 1, 0), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color();
 // red: the share of the conifers that are dying, their needles gone the colour of rust
-export const HUE = { WARM: 0.07, RUST: [2, 0.8, 0.5] };   // how far a living one goes to yellow or to blue; a dying one's tint
+// how far a living one goes to yellow or to blue; a dying one's tint, by how red it is known (r over b), and what is left of its bark's light
+export const HUE = { WARM: 0.07, RUST: [1.9, 0.62, 0.5], KNOWN: 2.6, BARK: 0.82 };
 function put(im, i, x, y, z, sc, sort, gum, red = 0) {
   const h = Math.abs((x * 12.9898 + z * 78.233) % 1), v = 0.82 + h * 0.26, fern = sort === 3, snag = sort === 4;
   _q.setFromAxisAngle(_up, (x * 2.399 + z * 1.13) % 6.283); _s.set(sc, sc * (0.9 + h * 0.25), sc); _p.set(x, y - (fern ? 0.05 : snag ? 0 : 0.3), z);
@@ -136,18 +137,34 @@ function put(im, i, x, y, z, sc, sort, gum, red = 0) {
 // Everything laid out round the rider is kept in `full`; the mesh itself gets the part of it that is in view (Forest.look)
 const REACH = 7, STEP = 3;   // m: the widest half of a crown (or a log); how far the camera goes before what is in view is picked again
 const keepFull = (im) => { const n = im.instanceMatrix.count; im.full = { mat: new Float32Array(n * 16), col: new Float32Array(n * 3), n: 0 }; return im; };
+// The nearest first: what a crown hides is then never painted, a tenth of a frame's work in the woods. order: which of the n (their matrices
+// one after the other in mat) are in view, from the nearest to the farthest by the metre; -> how many. Without a view: all of them
+const ROW = { M: 256, at: new Uint32Array(257), near: new Uint8Array(0), order: new Uint32Array(0) };
+export function nearFirst(mat, n, x, z, view, order = null) {
+  if (ROW.near.length < n) { ROW.near = new Uint8Array(n * 2); ROW.order = new Uint32Array(n * 2); } const { at, near } = ROW, O = order || ROW.order; at.fill(0);
+  for (let i = 0; i < n; i++) { const dx = mat[i * 16 + 12] - x, dz = mat[i * 16 + 14] - z; if (view && !inView(dx, dz, REACH + STEP, view)) { near[i] = 255; continue; } at[(near[i] = Math.min(254, Math.sqrt(dx * dx + dz * dz) | 0)) + 1]++; }
+  for (let b = 1; b < ROW.M; b++) at[b] += at[b - 1]; const k = at[255]; for (let i = 0; i < n; i++) if (near[i] < 255) O[at[near[i]]++] = i; return k;
+}
 function pick(im, x, z, view) {
   const { mat, col, n } = im.full, M = im.instanceMatrix, K = im.instanceColor; let k = 0;
   if (!view) { M.array.set(mat.subarray(0, n * 16)); K.array.set(col.subarray(0, n * 3)); k = n; }
-  else for (let i = 0; i < n; i++) {
-    const a = i * 16; if (!inView(mat[a + 12] - x, mat[a + 14] - z, REACH + STEP, view)) continue;
+  else for (const N = nearFirst(mat, n, x, z, view); k < N; k++) {
+    const i = ROW.order[k], a = i * 16;
     for (let j = 0, b = k * 16; j < 16; j++) M.array[b + j] = mat[a + j];
-    K.array[k * 3] = col[i * 3]; K.array[k * 3 + 1] = col[i * 3 + 1]; K.array[k * 3 + 2] = col[i * 3 + 2]; k++;
+    K.array[k * 3] = col[i * 3]; K.array[k * 3 + 1] = col[i * 3 + 1]; K.array[k * 3 + 2] = col[i * 3 + 2];
   }
   im.count = k; if (!k) return;
   sent(k, M, K);
 }
 
+// How far off a tree is as a share of how near it has to be to get its full shape (a small one's detail is lost sooner): below 1 it does
+export const nearness = (d, sc, near) => d / (near * Math.min(1, 0.3 + sc)), SPARE = 1.05;
+// list: [nearness, kind], the nearest first; room: how many more of each kind fit. How many of them get in, and up to which nearness
+// (half way to the next one: the graphics chip works it out for itself, a hair differently)
+export function roomed(list, room) {
+  const left = [...room]; let k = 0; while (k < list.length && list[k][0] < 1 && left[list[k][1]] > 0) left[list[k++][1]]--;
+  const next = k < list.length ? list[k][0] : SPARE; return { count: k, reach: k ? (list[k - 1][0] + next) / 2 : Math.min(1, next) * 0.5 };
+}
 export class Forest {
   // w: as plantChunk, plus treeGeos { conifer, broad, coniferLo, broadLo } and an edge-fading tree material maker
   constructor(root, w, quality, geos, makeMaterial) {
@@ -211,7 +228,7 @@ export class Forest {
   // tree i of a chunk, the n-th of its kind that is drawn (put): how the ground lies there is worked out once
   foot(ch, i, x, y, z, sc, k, from, n) {
     const im = this.feet[k]; if (!im || !im.sort || sc < FOOT.LEAST || im.full.n >= im.instanceMatrix.count || (x - this.cx) ** 2 + (z - this.cz) ** 2 > this.feetR ** 2) return;
-    const g = ch.stands ||= new Float32Array(ch.trees.length / 5 * 3).fill(NaN), j = i * 3;
+    const g = ch.stands ||= new Float32Array((ch.trees ? ch.trees.length / 5 : ch.odd.length) * 3).fill(NaN), j = i * 3;
     if (g[j] !== g[j]) { const G = this.w.ground, d = FOOT.SPAN; g[j] = G(x, z); g[j + 1] = (G(x + d, z) - G(x - d, z)) / (2 * d); g[j + 2] = (G(x, z + d) - G(x, z - d)) / (2 * d); }
     const at = im.full.n++, high = from.full.mat[n * 16 + 5], up = (g[j] - y + 0.3) / high, turn = (x * 5.31 + z * 2.17) % 6.283, r = girth(im.sort, up) * wideAt(habitOf(x, z), up) * sc;
     setFoot(im.full.mat, at * 16, x, g[j], z, g[j + 1], g[j + 2], r, turn, 0.75 + 0.35 * Math.min(1.4, sc));
@@ -274,6 +291,7 @@ export class Forest {
         const size = fern ? sc * FERN_SIZE : sc; drawn.push(x, y, z, size, sort); this.solid(x, z, y, size);
       }
     }
+    this.count = n[0] + n[1] + n[2] + n[3]; this.nearCount = n[0] + n[1]; this.takeIn(n);
     this.meshes.forEach((im, kind) => { im.full.n = n[kind]; }); if (this.snags) this.snags.full.n = dead;
     this.drawn = new Float32Array(drawn);
     // debris: logs half sunk along their slope, boulders sunk by SUNK; both fade out by the ring's edge
@@ -307,7 +325,24 @@ export class Forest {
     }
     this.debris.forEach((im, kind) => { im.full.n = nd[kind]; }); if (this.close) this.close.full.n = by1;
     this.logs = nd[0]; this.boulders = nd[1] + by1;
-    this.count = n[0] + n[1] + n[2] + n[3]; this.nearCount = n[0] + n[1];
+  }
+  // The trees a tile has from its photograph are plain ones, made to be seen from afar. Those near you are drawn here, in the shape
+  // that has every bough and with roots at their foot; the tile's own material leaves them out (w.taken: middle and reach).
+  // n: how many of each kind there are already
+  takeIn(n) {
+    const T = this.w.taken && this.w.taken.value; if (!T) return; const near = this.near, all = []; this.guests = 0;
+    this.w.planted(this.cx, this.cz, near * SPARE, (im) => {
+      const A = im.instanceMatrix.array;
+      for (let i = 0, a = 0; i < im.count; i++, a += 16) { const q = nearness(Math.hypot(A[a + 12] - this.cx, A[a + 14] - this.cz), Math.hypot(A[a], A[a + 1], A[a + 2]), near); if (q < SPARE) all.push([q, im, i]); }
+    });
+    all.sort((a, b) => a[0] - b[0]);
+    const { count, reach } = roomed(all.map((a) => [a[0], a[1].userData.kind]), [0, 1].map((k) => this.meshes[k].instanceMatrix.count - n[k]));
+    for (let j = 0; j < count; j++) {
+      const [, im, i] = all[j], u = im.userData, k = u.kind, to = this.meshes[k], at = n[k]++, A = im.instanceMatrix.array, a = i * 16;
+      to.full.mat.set(A.subarray(a, a + 16), at * 16); to.full.col.set(im.instanceColor.array.subarray(i * 3, i * 3 + 3), at * 3);
+      if (!u.odd[i]) this.foot(u, i, A[a + 12], A[a + 13] + 0.3, A[a + 14], Math.hypot(A[a], A[a + 1], A[a + 2]), k, to, at);
+    }
+    this.guests = count; T.set(this.cx, this.cz, near * reach);
   }
   // whoever stands alone further out than the ring reaches, the nearest first
   rebuildLone(all) {
@@ -338,7 +373,7 @@ export class Forest {
   }
   // trees in the 8 m cell holding (x, z): [x, z, y, scale, ...] or undefined (same layout as World.treeGrid)
   cell(cx, cz) { return this.grid.get(cx * 73856093 ^ cz * 19349663); }
-  reset() { this.chunks.clear(); this.grid.clear(); this.drawn = this.loneDrawn = null; this.cx = this.cz = Infinity; for (const im of this.layers()) im.count = im.full.n = 0; this.count = this.logs = this.boulders = 0; }
+  reset() { if (this.w.taken) this.w.taken.value.z = 0; this.chunks.clear(); this.grid.clear(); this.drawn = this.loneDrawn = null; this.cx = this.cz = Infinity; for (const im of this.layers()) im.count = im.full.n = 0; this.count = this.logs = this.boulders = 0; }
   dispose() {
     for (const im of this.layers()) { this.root.remove(im); im.dispose(); }
     this.meshes[0].material.dispose(); this.lone[0].material.dispose(); for (const im of this.debris) im.material.dispose();

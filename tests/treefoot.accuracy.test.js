@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
+import { nearness, roomed, SPARE } from '../src/forest.js';
 import { FOOT, footPoints, footGeometry, girth, setFoot, STANDS_GLSL, STANDS_READ } from '../src/treefoot.js';
 import { SPRUCE, PINE, KINDS, spruce, pine, leafyTree, barkOf, FLARE } from '../src/foliage.js';
 import { Forest, FOREST } from '../src/forest.js';
@@ -65,4 +66,15 @@ test('the shader: the tags in the last row never reach a position, a trunk stops
   const L = THREE.ShaderLib.lambert, sh = { uniforms: {}, vertexShader: L.vertexShader, fragmentShader: L.fragmentShader }; treeMaterial({ value: new THREE.Vector2(85, 14), center: { value: new THREE.Vector2() } }).onBeforeCompile(sh); const V = sh.vertexShader;
   assert.ok(V.includes(STANDS_GLSL) && V.indexOf(STANDS_GLSL) < V.indexOf('instanceMatrix', V.indexOf(STANDS_GLSL) + STANDS_GLSL.length), 'before anything uses it');
   assert.ok(/plainMatrix\[0\]\.w = 0\.0; plainMatrix\[1\]\.w = 0\.0;/.test(STANDS_GLSL) && STANDS_GLSL.includes('#define instanceMatrix plainMatrix\n') && V.includes('void main() {' + STANDS_READ)); assert.ok(V.includes('if (stands.x < 0.5) transformed = habit(')); assert.ok(V.includes('transformed.y = max(transformed.y, stands.y)') && V.includes(`transformed.xz /= ${FLARE.toFixed(2)}`));
+});
+
+test('which of the trees read from the photograph get their full shape: the nearest, no more than there is room for, and the plain ones are left out at just that line', () => {
+  assert.equal(nearness(30, 1, 60), 0.5); assert.ok(nearness(30, 0.2, 60) > nearness(30, 1, 60), 'a small one has to be nearer');
+  const list = [[0.1, 0], [0.2, 1], [0.4, 0], [0.8, 0], [0.99, 1], [1.02, 0]];
+  const all = roomed(list, [9, 9]); assert.equal(all.count, 5); assert.ok(all.reach > 0.99 && all.reach < 1.02);
+  const few = roomed(list, [2, 9]); assert.equal(few.count, 3, 'full after two conifers'); assert.ok(few.reach > 0.4 && few.reach < 0.8);
+  const none = roomed(list, [0, 0]); assert.equal(none.count, 0); assert.ok(none.reach < 0.1, 'nothing is left out that isn\'t drawn');
+  assert.deepEqual(roomed([], [3, 3]).count, 0); assert.ok(roomed([[0.5, 0]], [3, 3]).reach <= SPARE);
+  // whatever the room: drawn in full if and only if the plain one is left out
+  for (let r = 0; r < 6; r++) { const { count, reach } = roomed(list, [r, r]); list.forEach(([q], i) => assert.equal(i < count, q < reach, `${r} ${q}`)); }
 });

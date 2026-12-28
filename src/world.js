@@ -59,7 +59,7 @@ import { SNOW_GROUND, FOREST_GLSL, SNOW_DRIFTS, SNOW_TRAIL, SNOW_JUMP, ICE, iceS
 import { EARTH, MATTER_AT, WETTED, isMatter, partOf } from './matter.js';
 import { WET_U, WET_PARS, WET_SKY, WET_SHEEN, PUDDLE_PARS, RAIN, WET, puddleLevel, puddleDeep, puddleBend, rutSide, wettenAs } from './rain.js';
 import { MEADOW_U, MOOR_U, EARTH_U, earthHue, meadow, coverOf, LITTER, meadowHue, COVER_PARS, COVER_MAP, GRAIN_MAP, COVER_BUMP, LITTER_K, LITTER_MAP, FLOOR_U, floorOf, groundLights, KEEN } from './groundcover.js';
-import { Forest, FOREST } from './forest.js';
+import { Forest, FOREST, HUE } from './forest.js';
 import { CLIFF_PARS, CLIFF_MAP, UNBLUE_MAP, GREENEST, natureGlsl } from './cliff.js';
 import { LEDGE_MAP } from './ledges.js';
 import { HILL_MAP } from './hillside.js';
@@ -310,25 +310,29 @@ export function glowLights(chunk) {
   return chunk.slice(0, k) + `\n\t\ttTrans += directLight.color * tPow5(clamp(dot(-geometryViewDir, directLight.direction), 0.0, 1.0));\n\t\ttThru += directLight.color * max(-dot(geometryNormal, directLight.direction), 0.0);` + chunk.slice(k);
 }
 // smooth: the frame has MSAA (src/foliage.js foliageParams)
-export function treeMaterial(edge = null, smooth = false) {
+// taken: { value: (x, z, reach) }: trees nearer than that to (x, z) are drawn by the forest ring (Forest.takeIn), not by this material
+export function treeMaterial(edge = null, smooth = false, taken = null) {
   const m = new THREE.MeshLambertMaterial(foliageParams(smooth));
   m.onBeforeCompile = (sh) => {
     wearFoliage(sh);
     sh.uniforms.uWind = wind;
-    if (edge) { sh.uniforms.uEdge = edge; sh.uniforms.uCenter = edge.center; }
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWind;' + STANDS_GLSL + SEE_GLSL + FOLD_GLSL + HABIT_GLSL + (edge ? '\nuniform vec2 uEdge;\nuniform vec2 uCenter;' : ''))
+    if (edge) { sh.uniforms.uEdge = edge; sh.uniforms.uCenter = edge.center; } if (taken) sh.uniforms.uTaken = taken;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWind;' + STANDS_GLSL + SEE_GLSL + FOLD_GLSL + HABIT_GLSL + (edge ? '\nuniform vec2 uEdge;\nuniform vec2 uCenter;' : '') + (taken ? '\nuniform vec3 uTaken;' : ''))
       .replace('void main() {', 'void main() {' + STANDS_READ)
       .replace('vFol = aFol;', 'vFol = aFol; if (heartBark > 0.0) vFol.z = -heartBark;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         float heartBark = 0.0;
         #ifdef USE_INSTANCING
+          #ifdef USE_INSTANCING_COLOR
+            if (aFol.z < -0.5 && instanceColor.r > ${HUE.KNOWN.toFixed(2)} * instanceColor.b) vColor.rgb *= vec3(${HUE.RUST.map((v) => (HUE.BARK / v).toFixed(3)).join(', ')});   // (a dying tree's needles are red, not its bark)
+          #endif
           float ph = instanceMatrix[3].x * 0.21 + instanceMatrix[3].z * 0.17;
           if (stands.x < 0.5) transformed = habit(transformed, instanceMatrix[3].xz, step(${FOL.NEEDLE[3].toFixed(2)}, aFol.y) * step(0.5, aFol.z));   // (src/stature.js: no two alike)
           if (stands.y > 0.0 && aFol.z < -0.5) { if (transformed.y < -0.05) transformed.xz /= ${FLARE.toFixed(2)}; transformed.y = max(transformed.y, stands.y); }   // (a trunk ends where the ground is, and its own wide foot is not wanted)
           float bend = max(0.0, transformed.y - 1.2) * 0.012;
           transformed.x += sin(uWind * 1.3 + ph) * bend * (1.0 + 0.4 * sin(uWind * 3.1 + ph * 2.0));
           transformed.z += cos(uWind * 1.1 + ph * 1.3) * bend * 0.7;
-          ${edge ? 'transformed *= clamp((uEdge.x - distance(instanceMatrix[3].xz, uCenter)) / uEdge.y, 0.0, 1.0);' : ''}
+          ${edge ? 'transformed *= clamp((uEdge.x - distance(instanceMatrix[3].xz, uCenter)) / uEdge.y, 0.0, 1.0);' : ''}${taken ? 'if (distance(instanceMatrix[3].xz, uTaken.xy) < uTaken.z * min(1.0, 0.3 + length(instanceMatrix[0].xyz))) transformed *= 0.0;' : ''}
           // leaves between the camera and the rider fold back to the trunk; the dark heart of a spruce does too, but stays as
           // thick as the trunk, which ends inside it
           vec2 footV = instanceMatrix[3].xz - cameraPosition.xz;
@@ -350,7 +354,7 @@ export function treeMaterial(edge = null, smooth = false) {
         #include <opaque_fragment>`);
     leafLight(sh); hazeOnce(sh, true);
   };
-  m.customProgramCacheKey = () => (edge ? 'dirtline-tree28-edge' : 'dirtline-tree28');
+  m.customProgramCacheKey = () => `dirtline-tree29${edge ? '-edge' : ''}${taken ? '-taken' : ''}`;
   return m;
 }
 
@@ -587,7 +591,7 @@ export class World {
     this.center = null; this.disposed = false; SOIL_U.value.fill(1); earthHue(0, EARTH_U.value); STONE_MAP.value = rockTexture(); unseen([]);
     this.woods = frame ? regionAt(frame.lat0, frame.lon0) : null;   // which woods grow here
     this.kin = frame ? kinAt(frame.lat0, frame.lon0) : 'maple'; MOOR_U.value.set(frame && !this.fun ? moorAt(frame.lat0, frame.lon0) : [1, 1, 1, 0]); EVER_U.value = frame && leavesStay(frame.lat0, frame.lon0) ? 1 : 0; KIN_U.uBirch.value = frame ? birchAt(frame.lat0, frame.lon0) : 0; CONIFER.broad = this.kin; this.fall = frame ? seasonFall(season, frame.lat0, frame.lon0) : null; setFall(this.fall); this.flora = frame ? floraAt(frame.lat0, frame.lon0, !!this.fall) : null; setBlooms(frame && !this.fall && season !== 'winter' ? bloomsAt(frame.lat0, frame.lon0) : []);
-    this.treeMat = treeMaterial(null, !!quality.post && quality.samples !== 0);
+    this.taken = { value: new THREE.Vector3() }; this.treeMat = treeMaterial(null, !!quality.post && quality.samples !== 0, quality.forest ? this.taken : null);
     this.ribbonMat = trailMaterial();
     this.featMat = wettenAs(jumpMaterial(), 'wood', 0, 'soil', EARTH); this.woodMat = timberLook();
     this.dirtMat = wettenAs(new THREE.MeshLambertMaterial({ color: '#8a6a4a' }), 'soil');
@@ -648,7 +652,7 @@ export class World {
       dryAt: (x, z) => this.dryAt(x, z), leafyAt: (x, z, y) => this.leafyAt(x, z, y), tint: this.woods && this.woods.tint, mossy: frame ? mossAt(frame.lat0, frame.lon0) : undefined,
       grove: (x, z) => !!this.groves && this.groves.on(x, z), olives: (...box) => { if (this.groves) this.groves.trees(...box); }, inWall: (...a) => this.inWall(...a),
       stone: (x, z) => this.stoneAt(x, z), snags: frame ? snagShare(frame.lat0, frame.lon0) : 0,
-      canopyAt: (x, z) => this.canopyAt(x, z),
+      canopyAt: (x, z) => this.canopyAt(x, z), taken: this.taken, planted: (x, z, r, fn) => this.planted(x, z, r, fn),
       has: (x, z) => this.terrain.has(x, z),
       ground: (x, z) => this.terrain.ground(x, z), pine: () => CONIFER.pine, slim: this.kin === 'aspen', fernAt: this.ferny ? (x, z, y) => fernShare(frame.lat0 - z / frame.kz, frame.lon0 + x / frame.kx, y) : null, room: (x, z) => this.roomAt(x, z),
       clear: (x, z) => {
@@ -898,6 +902,11 @@ export class World {
   }
   // how far (x, z) is off the edge of the nearest trail, m, below 0 on it; null: none near
   trailEdge(x, z) { const n = this.index.nearest(x, z, 9, (t) => t.kind !== 'run'); return n ? n.dist - n.trail.width / 2 : null; }
+  // where one may sit within r of (x, z): at camps, viewpoints and picnic tables, before the cafés, in the gardens and by the doors
+  seats(x, z, r) {
+    const S = this.sat ||= { x: Infinity, z: 0, at: 0, L: [] }, now = performance.now(); if (Math.hypot(S.x - x, S.z - z) < 12 && now - S.at < 2000) return S.L; S.x = x; S.z = z; S.at = now;
+    const near = (s) => Math.hypot(s.x - x, s.z - z) < r + 12; return (S.L = [...(this.wayside ? this.wayside.seats || [] : []), ...this.bases.seats(x, z, r + 12), ...this.gardens.seats(x, z, Math.min(r, 90))].filter(near));
+  }
   // the camps' fire rings within r of (x, z)
   fireRings(x, z, r) { const out = []; if (this.wayside) for (const a of this.wayside.near(x, z, r)) if (a.kind === 'fire') out.push({ x: a.spot.x, z: a.spot.z, id: a.id }); return out; }
   // truthy when the rider runs into a trunk, or 'wall' for a building
@@ -1006,7 +1015,7 @@ export class World {
     if (!tiles.some((l) => l.poi)) return null; let M; try { M = await Promise.race([import('./wayside.js'), new Promise((r) => setTimeout(r, 4000))]); } catch { /* none, then */ } if (!M || this.disposed) return null;
     const land = M.landOf(this.frame.lat0, this.frame.lon0), other = (t) => t.kind !== 'run';
     this.wayside ||= new M.Wayside(this.root, {
-      land, alps: ['swiss', 'austria', 'france', 'italy', 'germany'].includes(land), place: '', snow: () => WET[3] > 0.5, ground: (x, z) => (this.terrain.has(x, z) ? this.terrain.ground(x, z) : null), trails: () => this.trails.filter((t) => t.kind === 'mtb' || t.kind === 'track').map((t) => ({ pts: t.pts, kind: t.kind, colour: t.kind === 'mtb' ? (DIFF[t.diff] || UNRATED).color : '#b9ad92' })),
+      vans: (l) => this.street.host(l), land, alps: ['swiss', 'austria', 'france', 'italy', 'germany'].includes(land), place: '', snow: () => WET[3] > 0.5, ground: (x, z) => (this.terrain.has(x, z) ? this.terrain.ground(x, z) : null), trails: () => this.trails.filter((t) => t.kind === 'mtb' || t.kind === 'track').map((t) => ({ pts: t.pts, kind: t.kind, colour: t.kind === 'mtb' ? (DIFF[t.diff] || UNRATED).color : '#b9ad92' })),
       map: () => ({ lakes: this.water.polys.map((p) => p.outer), roads: this.roads.list.filter((r) => !r.yard), houses: this.buildings.list.map((b) => b.outer[0]) }),
       free: (x, z, r) => {
         const n = this.index.nearest(x, z, r + 5, other); if (n && n.dist < n.trail.width / 2 + r + 0.3 || Math.hypot(x, z) < 7 || this.nearLift(x, z, r + 1.5) || this.liftFoot(x, z, 12) || this.tableNear(x, z, r + 1) || this.courts && this.courts.on(x, z, r) || this.rail && this.rail.on(x, z, r) || this.water.creeks.near(x, z, r)) return false;
@@ -1525,7 +1534,7 @@ export class World {
       let total = 0; for (let i = 0; i < n; i++) if (sp[i] === kind && ch[i] === c) total++;
       if (!total) continue;
       const im = new THREE.InstancedMesh(treeGeo(G, kind, F ? rectDist(rects[c], F.x, F.z) : 0, this.q.treeLod), this.treeMat, total);
-      im.userData.kind = kind; im.userData.b = rects[c];
+      im.userData.kind = kind; im.userData.b = rects[c]; im.userData.odd = new Uint8Array(total);   // (odd: a juniper or an olive, which stand on feet of their own)
       let k = 0;
       for (let i = 0; i < n; i++) {
         if (sp[i] !== kind || ch[i] !== c) continue;
@@ -1534,7 +1543,7 @@ export class World {
         s.set(sc, sc * tall, sc); p.set(keep[i * 4], keep[i * 4 + 1] - 0.3, keep[i * 4 + 2]); if (jun[i] === 2) { s.x *= OLIVE.WIDE; s.z *= OLIVE.WIDE; s.y *= OLIVE.HIGH; p.y -= OLIVE.SUNK * sc; }
         m.compose(p, q, s); im.setMatrixAt(k, m);
         const v = 0.84 + ((i * 13) % 7) * 0.045, w = kind ? 0.96 + ((i * 5) % 5) * 0.03 : 1;
-        col.setRGB(v * w, v * (0.96 + ((i * 3) % 4) * 0.025), v * (kind ? 0.9 : 1)); if (jun[i]) { const T = jun[i] === 2 ? OLIVE.TINT : JUNIPER.TINT; col.setRGB(v * T[0], v * T[1], v * T[2]); } else if (kind && gum) col.setRGB(col.r * gum[0], col.g * gum[1], col.b * gum[2]); im.setColorAt(k, col);
+        col.setRGB(v * w, v * (0.96 + ((i * 3) % 4) * 0.025), v * (kind ? 0.9 : 1)); if (jun[i]) { const T = jun[i] === 2 ? OLIVE.TINT : JUNIPER.TINT; col.setRGB(v * T[0], v * T[1], v * T[2]); } else if (kind && gum) col.setRGB(col.r * gum[0], col.g * gum[1], col.b * gum[2]); im.setColorAt(k, col); im.userData.odd[k] = jun[i];
         k++;
       }
       im.castShadow = false; im.receiveShadow = false; yield;
@@ -1546,6 +1555,7 @@ export class World {
     if (t.trees) { this.root.remove(t.trees); for (const c of t.trees.children) c.dispose(); this.unindexTrees(t); this.stats.trees -= t.treeN || 0; }
     this.root.add(grp); t.trees = grp; t.treeKind = sp.slice(0, n); t.treePts = pts;
     if (F) this.lodTrees(t, F.x, F.z);
+    if (F && this.forest && rectDist(b, F.x, F.z) < this.forest.near * 1.2) this.forest.dirty = true;   // (those by you are the ring's to draw)
     this.indexTrees(t);
     this.stats.trees += n; t.treeN = n;
   }
@@ -1562,6 +1572,8 @@ export class World {
     }
     t.trees.visible = any;   // (a tile whose trees are all beyond that isn't gone through)
   }
+  // the pieces of the tiles' trees that reach within r of (x, z): fn(mesh)
+  planted(x, z, r, fn) { for (const t of this.tiles.values()) if (t.trees && t.trees.visible && rectDist(t.bounds, x, z) < r) for (const im of t.trees.children) if (im.visible && rectDist(im.userData.b, x, z) < r) fn(im); }
   indexTrees(t) {
     const a = t.treePts; if (!a) return;
     for (let i = 0; i < a.length; i += 4) {

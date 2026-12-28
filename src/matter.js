@@ -93,12 +93,14 @@ export const partOf = (kind, k) => `matterTo(${four(MATTER[kind])}, ${k});`;
 export const isMatter = (kind, paint = 'diffuseColor.rgb') => { if (!kind) return ''; const m = MATTER[kind]; return `matter(${four(m)}, ${f(m.V)}, ${paint});`; };
 // where a material's own code says it: after its paint and its bumps, before its lights
 export const MATTER_AT = '#include <lights_lambert_fragment>', AT = MATTER_AT;
+// the pieces of a mixed lot that know they are wood, bark or stone (src/woodgrain.js) are not painted ones
+export const GRAINED = ` if (vGrain.w > 0.5) { ${partOf('wood', '1.0')} if (vGrain.w > 2.5) ${partOf('bark', '1.0')} if (vGrain.w > 3.5) ${partOf('wall', '1.0')} }`;
 /** What a whole material is made of. more: GLSL after that, where parts of it are of something else. In the rain it is smoother, and what the water mirrors is src/rain.js's */
 export function matterAs(m, kind, more = '') {
   const was = m.onBeforeCompile, key = m.customProgramCacheKey, own = key && key !== THREE.Material.prototype.customProgramCacheKey ? key.call(m) : was ? was.toString() : '', wet = !!m.userData.wet;
   m.onBeforeCompile = (sh, r) => {
     if (was) was.call(m, sh, r);
-    sh.fragmentShader = sh.fragmentShader.replace(AT, `${isMatter(kind)}${more}${wet ? WETTED : ''}\n${AT}`);
+    sh.fragmentShader = sh.fragmentShader.replace(AT, `${isMatter(kind)}${sh.fragmentShader.includes('varying vec4 vGrain') ? GRAINED : ''}${more}${wet ? WETTED : ''}\n${AT}`);
   };
   m.customProgramCacheKey = () => `${own}|of-${kind}${more}`; m.userData.matter = kind; return m;
 }

@@ -10,7 +10,7 @@ import { Shape } from './lifts.js';
 import { wettenAs } from './rain.js';
 import { grained } from './woodgrain.js';
 import { windowLight } from './scene.js';
-import { CAMP, CAMP_DRAW, CAMP_THINGS, allPitches, campSort, lies } from './camp.js';
+import { CAMP, CAMP_DRAW, CAMP_THINGS, allPitches, campSort, lies, vanPaint } from './camp.js';
 
 export const WAYSIDE = {
   R: { low: 90, medium: 140, high: 200 },   // m: drawn within
@@ -138,6 +138,7 @@ function boards(S, x, y, z, hx, hy, hz, n, upright, turn = false) {
 // (dx, dz): the way +x of the shape goes, for S.at, whose own way is +z's
 const along = (S, x, y, z, dx, dz) => S.at(x, y, z, -dz, dx);
 function bench(S, x, z, back = true) {
+  for (const q of [-0.36, 0.36]) S.seat('bench', x + q, 0.47, z - 0.02, 0, 1);
   for (const s of [-1, 1]) S.box(x + s * 0.55, 0.2, z, 0.04, 0.24, 0.17, STEEL); for (const q of [-1, 0, 1]) S.box(x, 0.45, z + q * 0.13, 0.75, 0.02, 0.058, WOOD);
   if (back) { for (const s of [-1, 1]) S.box(x + s * 0.55, 0.62, z - 0.23, 0.03, 0.24, 0.02, STEEL, 0.15); for (const h of [0.64, 0.8]) S.box(x, h, z - 0.235, 0.75, 0.055, 0.015, WOOD, 0.15); }
 }
@@ -153,6 +154,7 @@ const DRAW = {
   stop(S, o, C) { S.tube([0, -0.3, 0], [0, 2.62, 0], 0.03, 0.03, 7, STEEL, true).box(0, 2.38, 0.036, 0.21, 0.21, 0.006, C.bus[0]).box(0, 2.08, 0.036, 0.3, 0.065, 0.006, '#f4f4f0').box(0, 1.42, 0.036, 0.16, 0.23, 0.008, '#e9e9e4').box(0.44, 0.62, 0, 0.012, 0.012, 0.012, STEEL); },
   view(S, o) { bench(S, 0.8, -0.35); for (const s of [-1, 1]) S.box(-0.75 + s * 0.4, 0.3, 0.55, 0.04, 0.62, 0.04, WOOD2); lectern(S); },
   picnic(S) {
+    for (const s of [-1, 1]) for (const q of [-0.45, 0.45]) S.seat('picnic', q, 0.47, s * 0.74, 0, -s);
     for (let i = 0; i < 5; i++) S.box(0, 0.74, -0.31 + i * 0.155, 0.95, 0.02, 0.07, i & 1 ? WOOD : WOOD2);
     for (const s of [-1, 1]) { for (const q of [0, 1]) S.box(0, 0.45, s * (0.66 + q * 0.14), 0.95, 0.02, 0.062, q ? WOOD : WOOD2); for (const e of [-1, 1]) S.tube([e * 0.68, -0.05, s * 0.72], [e * 0.68, 0.72, s * 0.22], 0.04, 0.04, 4, WOOD2); }
     for (const e of [-1, 1]) S.box(e * 0.68, 0.41, 0, 0.03, 0.045, 0.8, WOOD2).box(e * 0.68, 0.69, 0, 0.03, 0.04, 0.36, WOOD2);
@@ -187,8 +189,9 @@ const DESK = { x: -0.75, y: 0.98, z: 0.5, w: 0.58, d: 0.24, a: 0.6 };
 const desk = (u, v, up = 0) => { const D = DESK, c = Math.cos(D.a), s = Math.sin(D.a); return [D.x - u * D.w, D.y + v * D.d * s + up * c, D.z + v * D.d * c - up * s]; };   // u: to the right of who looks along +z, v: away from them
 function lectern(S) { const q = (a, u, v, w, x) => S.quad(desk(...u, a), desk(...v, a), desk(...w, a), desk(...x, a), '#5b5f60'); q(0, [-1, -1], [1, -1], [1, 1], [-1, 1]); q(-0.03, [-1, 1], [1, 1], [1, -1], [-1, -1]); for (const [a, b] of [[[-1, -1], [1, -1]], [[1, -1], [1, 1]], [[1, 1], [-1, 1]], [[-1, 1], [-1, -1]]]) S.quad(desk(...a, -0.03), desk(...b, -0.03), desk(...b, 0), desk(...a, 0), '#4b4f50'); }
 export function draw(S, o, C) {
-  const n = S.pos.length; S.at(o.x, o.y, o.z, o.dx, o.dz); (DRAW[o.kind] || CAMP_DRAW[o.kind])(S, o, C);
+  const n = S.pos.length, m = S.seats ? S.seats.length : 0; S.at(o.x, o.y, o.z, o.dx, o.dz); (DRAW[o.kind] || CAMP_DRAW[o.kind])(S, o, C);
   if (o.lie) for (let i = n; i < S.pos.length; i += 3) S.pos[i + 1] += (S.pos[i] - o.x) * o.lie[0] + (S.pos[i + 2] - o.z) * o.lie[1];   // as the ground lies
+  if (S.seats) for (let i = m; i < S.seats.length; i++) { const s = S.seats[i]; if (o.lie) s.y += (s.x - o.x) * o.lie[0] + (s.z - o.z) * o.lie[1]; s.id = o.id; s.k = i - m; }
   return S;
 }
 // a tent's cloth with a lamp in it, a caravan's windows after dark
@@ -278,9 +281,10 @@ export class Wayside {
   update(x, z) { if (!this.list.length || this.work || this.here && Math.hypot(x - this.here[0], z - this.here[1]) < WAYSIDE.MOVE && !(this.wait && performance.now() > this.wait)) return; this.here = [x, z]; this.wait = 0; this.work = this.make(x, z); }
   tick(x, z) { if (this.work) { if (this.work.next().done) this.work = null; } else if (this.mesh) this.letter(x, z); }
   *make(x, z) {
-    const S = new Shape(true), R = WAYSIDE.R[this.q]; let all = true, t0 = performance.now(); const L = [];
-    for (const a of this.near(x, z, R)) { const o = this.plan(a); if (o === null) all = false; else if (o) { draw(S, o, this.C); L.push(a); } if (performance.now() - t0 > 0.6) { yield; t0 = performance.now(); } }
-    yield; const old = this.mesh; this.mesh = null; this.up = L;
+    const S = new Shape(true), R = WAYSIDE.R[this.q]; let all = true, t0 = performance.now(); const L = [], vans = [];
+    for (const a of this.near(x, z, R)) { const o = this.plan(a); if (o === null) all = false; else if (o) { if (a.kind === 'van' && this.o.vans) { o.given = true; vans.push({ kind: 'van', x: o.x, y: o.y, z: o.z, dx: o.dx, dz: o.dz, lie: o.lie, tint: vanPaint(o) }); } draw(S, o, this.C); L.push(a); } if (performance.now() - t0 > 0.6) { yield; t0 = performance.now(); } }
+    yield; const old = this.mesh; this.mesh = null; this.up = L; { const had = new Map((this.seats || []).map((s) => [`${s.id}/${s.k}`, s])); this.seats = (S.seats || []).map((s) => Object.assign(s, (({ who, at }) => ({ who, at }))(had.get(`${s.id}/${s.k}`) || {}))); }   // (whoever sits there stays)
+    if (this.o.vans) this.o.vans(vans);
     if (S.pos.length) { const G = S.geometry('#ffffff'), glow = new Float32Array(S.col.length); for (const [i, j, v] of S.lit || []) for (let q = i; q < j; q++) glow[q] = v; G.setAttribute('glow', new THREE.BufferAttribute(glow, 1)); const m = this.mesh = new THREE.Mesh(G, this.mat ||= litMaterial()); m.name = 'wayside'; m.matrixAutoUpdate = false; m.castShadow = m.receiveShadow = true; this.root.add(m); }
     if (old) { this.root.remove(old); old.geometry.dispose(); } if (!all) this.wait = performance.now() + 1500;
   }
@@ -294,6 +298,6 @@ export class Wayside {
     }
   }
   drop(m) { this.root.remove(m); m.geometry.dispose(); m.material.map.dispose(); m.material.dispose(); }
-  clear() { if (this.mesh) { this.root.remove(this.mesh); this.mesh.geometry.dispose(); this.mesh = null; } for (const m of this.faces.values()) this.drop(m); this.faces.clear(); this.here = this.work = null; this.wait = 0; this.up = []; }
+  clear() { if (this.mesh) { this.root.remove(this.mesh); this.mesh.geometry.dispose(); this.mesh = null; } for (const m of this.faces.values()) this.drop(m); this.faces.clear(); this.here = this.work = null; this.wait = 0; this.up = []; this.seats = []; if (this.o.vans) this.o.vans([]); }
   dispose() { this.clear(); this.list = []; this.cells = new Map(); if (this.mat) this.mat.dispose(); this.mat = null; }
 }

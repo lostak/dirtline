@@ -3,7 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
-import { plantChunk, broadShare, boulderOdds, Forest, FOREST, LONE, CHUNK, DEBRIS } from '../src/forest.js';
+import { plantChunk, broadShare, boulderOdds, Forest, FOREST, LONE, CHUNK, DEBRIS, nearFirst } from '../src/forest.js';
+import { inView } from '../src/inview.js';
 import { SPRUCE } from '../src/foliage.js';
 import { STATURE, openness } from '../src/stature.js';
 import { canopyGrid } from '../src/decode.js';
@@ -218,4 +219,11 @@ test('no two conifers quite the same green, a few of them rust red where many di
   const dying = hues({ leafyAt: () => 0, snags: 0.1 }).filter((v) => v > 3).length / alive.length; assert.ok(dying > 0.015 && dying < 0.045, `${dying}`);
   // leaves know by the blue in their tint that they may turn in the fall (src/foliage.js): it stays above the junipers'
   const f = new Forest(new THREE.Group(), { ...world(() => 0.95), leafyAt: () => 1 }, FOREST.medium, geos, () => new THREE.MeshBasicMaterial()); f.update(0, 0, 1e9); for (let i = 0; i < f.meshes[1].count; i++) { f.meshes[1].getColorAt(i, c); assert.ok(c.b > c.r * 0.79); }
+});
+
+test('what stands nearest is drawn first, by the metre, and nothing in view is lost', () => {
+  const n = 500, mat = new Float32Array(n * 16), want = []; let s = 7; const r = () => (s = (s * 16807) % 2147483647) / 2147483647; for (let i = 0; i < n; i++) { mat[i * 16 + 12] = 100 + (r() - 0.5) * 700; mat[i * 16 + 14] = -40 + (r() - 0.5) * 700; }
+  const d = (i) => Math.hypot(mat[i * 16 + 12] - 100, mat[i * 16 + 14] + 40), view = { fx: 0, fz: -1, tan: 0.5, cos: Math.cos(0.5) }, O = new Uint32Array(n);
+  const k = nearFirst(mat, n, 100, -40, null, O); assert.equal(k, n); assert.equal(new Set(O).size, n); for (let i = 1; i < n; i++) assert.ok(Math.min(254, Math.floor(d(O[i]))) >= Math.min(254, Math.floor(d(O[i - 1]))));
+  const v = nearFirst(mat, n, 100, -40, view, O); for (let i = 0; i < n; i++) if (inView(mat[i * 16 + 12] - 100, mat[i * 16 + 14] + 40, 10, view)) want.push(i); assert.ok(want.length > 20 && want.length < n); assert.deepEqual([...O.slice(0, v)].sort((a, b) => a - b), want); for (let i = 1; i < v; i++) assert.ok(Math.min(254, Math.floor(d(O[i]))) >= Math.min(254, Math.floor(d(O[i - 1]))));
 });

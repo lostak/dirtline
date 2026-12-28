@@ -101,6 +101,8 @@ export class Shape {
   // everything added next stands at (x, y, z), its +z turned to (dx, dz)
   at(x, y, z, dx = 0, dz = 1) { this.m = [x, y, z, dx, dz]; return this; }
   v(p, c) { const m = this.m; if (m) this.pos.push(m[0] + p[0] * m[4] + p[2] * m[3], m[1] + p[1], m[2] - p[0] * m[3] + p[2] * m[4]); else this.pos.push(...p); this.col.push(c); }
+  // a place to sit at (x, z), its top y high, looking to (fx, fz) (src/walkers.js: who sits there)
+  seat(kind, x, y, z, fx, fz) { const [X, Y, Z, dx, dz] = this.m || [0, 0, 0, 0, 1], L = Math.hypot(fx, fz); (this.seats ||= []).push({ kind, x: X + x * dz + z * dx, y: Y + y, z: Z - x * dx + z * dz, fx: (fx * dz + fz * dx) / L, fz: (fz * dz - fx * dx) / L }); return this; }
   quad(a, b, c, d, col) { for (const p of [a, b, c, a, c, d]) this.v(p, col); return this; }
   // a box round (x, y, z), half sizes; tip: radians its top leans back (towards -z)
   box(x, y, z, hx, hy, hz, col, tip = 0) {

@@ -58,8 +58,15 @@ test('the stones of a fire ring: no two alike, none bigger than asked', () => {
 });
 
 test('the shader goes into three.js, once, keeps what was there, and is gone where a grain is finer than a dot', () => {
-  let was = 0; const m = new THREE.MeshLambertMaterial({ vertexColors: true }); m.onBeforeCompile = () => was++; m.customProgramCacheKey = () => 'mine'; grained(m); assert.equal(m.customProgramCacheKey(), 'mine|grain-1');
+  let was = 0; const m = new THREE.MeshLambertMaterial({ vertexColors: true }); m.onBeforeCompile = () => was++; m.customProgramCacheKey = () => 'mine'; grained(m); assert.equal(m.customProgramCacheKey(), 'mine|grain-3');
   const sh = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader }; m.onBeforeCompile(sh); assert.equal(was, 1);
   assert.ok(sh.vertexShader.includes('vGrain = grain;')); assert.equal(sh.fragmentShader.split('float woodTone(').length, 2); assert.ok(sh.fragmentShader.indexOf('woodTone(vGrain') > sh.fragmentShader.indexOf('#include <color_fragment>')); assert.ok(!/texture|sampler/.test(WOOD_GLSL), 'nothing to load'); assert.ok(WOODS.FAR[1] < 40);
   assert.throws(() => { const q = grained(new THREE.MeshLambertMaterial()); q.onBeforeCompile({ uniforms: {}, vertexShader: '', fragmentShader: '' }); });
+});
+
+test('wood, bark and stone among painted things are rough: no log shines like a bus stop', async () => {
+  const { wettenAs } = await import('../src/rain.js'), { MATTER, GRAINED } = await import('../src/matter.js');
+  const make = (g) => { const m = new THREE.MeshLambertMaterial({ vertexColors: true }), sh = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader }; wettenAs(g ? grained(m) : m, 'roof').onBeforeCompile(sh, null); return sh.fragmentShader; };
+  const a = make(true), b = make(false); assert.equal(a.split(GRAINED).length, 2); assert.ok(!b.includes('vGrain')); assert.ok(a.indexOf(GRAINED) > a.indexOf('matter(vec4(') && a.indexOf(GRAINED) < a.indexOf('matR *= 1.0 -'), 'after the paint, before the rain');
+  assert.ok(MATTER.wood.R > MATTER.paint.R + 0.2 && MATTER.bark.R > MATTER.wood.R && MATTER.wall.R > MATTER.wood.R);
 });

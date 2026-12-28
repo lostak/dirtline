@@ -40,7 +40,7 @@ test('tree glow: taken from the sun inside the light loop, after every shade, on
   assert.ok(sh.fragmentShader.includes('float rimG = 1.0 - abs(dot(normal, geometryViewDir)); rimG *= rimG;') && sh.fragmentShader.includes(`(needly ? ${TREE_GLOW.NEEDLE.toFixed(2)} * rimG * rimG : ${TREE_GLOW.EDGE.toFixed(2)} + ${(1 - TREE_GLOW.EDGE).toFixed(2)} * rimG)`));
   assert.ok(TREE_GLOW.POW === 5 && sh.fragmentShader.includes('float w = v * v; return w * w * v;'), 'the shader\'s fifth power is the one treeGlow uses');
   assert.ok(sh.fragmentShader.indexOf('outgoingLight += tTrans') < sh.fragmentShader.indexOf('#include <opaque_fragment>'));
-  assert.equal(m.customProgramCacheKey(), 'dirtline-tree28');
+  assert.equal(m.customProgramCacheKey(), 'dirtline-tree29');
 });
 
 test('light through the crown: the sun with every shade on it, never the helmet lamp, and no more than a leaf lets through', () => {
@@ -57,4 +57,14 @@ test('light through the crown: the sun with every shade on it, never the helmet 
   const lum = LEAF_THRU.TINT[0] * 0.2126 + LEAF_THRU.TINT[1] * 0.7152 + LEAF_THRU.TINT[2] * 0.0722;
   for (const k of ['SUN', 'SKY']) assert.ok(LEAF_THRU[k] * lum > 0.7 && LEAF_THRU[k] * lum <= 1.3, `${k}: ${(LEAF_THRU[k] * lum).toFixed(2)} of what it throws back`);
   assert.ok(LEAF_THRU.TINT[2] < 0.6 && LEAF_THRU.TINT[1] > 1);
+});
+
+test('a dying tree has red needles and brown bark: told by its tint, which nothing alive comes near', async () => {
+  const { HUE } = await import('../src/forest.js'), { JUNIPER } = await import('../src/foliage.js'), { OLIVE } = await import('../src/grove-at.js'), { REGIONS } = await import('../src/woods.js');
+  const red = (t) => t[0] / t[2], most = (1 + HUE.WARM) / (1 - HUE.WARM) / 0.9; assert.ok(red(HUE.RUST) > HUE.KNOWN * 1.2);
+  for (const t of [[1, 1, 1], JUNIPER.TINT, OLIVE.TINT, ...REGIONS.map((w) => w.tint).filter(Boolean)]) assert.ok(red(t) * most < HUE.KNOWN * 0.8, `${t}`);
+  const sh = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader }; treeMaterial().onBeforeCompile(sh);
+  const line = sh.vertexShader.split('\n').find((l) => l.includes(`instanceColor.r > ${HUE.KNOWN.toFixed(2)} * instanceColor.b`)); assert.ok(line && line.includes('aFol.z < -0.5'), 'the bark alone');
+  const back = line.match(/vec3\(([^)]*)\)/)[1].split(',').map(Number); back.forEach((v, i) => assert.ok(Math.abs(v * HUE.RUST[i] - HUE.BARK) < 0.002)); // its own colour again, a little darker
+  assert.ok(sh.vertexShader.indexOf('#include <color_vertex>') < sh.vertexShader.indexOf('instanceColor.r >'), 'after the tint has been put on');
 });

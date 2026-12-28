@@ -78,6 +78,7 @@ export class Loose extends Shape {
 }
 const DRAW = {
   table(S) {
+    for (const s of [-1, 1]) for (const q of [-0.45, 0.45]) S.seat('picnic', q, 0.47, s * 0.74, 0, -s);
     for (let i = 0; i < 5; i++) S.box(0, 0.74, -0.31 + i * 0.155, 0.95, 0.02, 0.07, i & 1 ? WOOD : WOOD2);
     for (const s of [-1, 1]) { for (const q of [0, 1]) S.box(0, 0.45, s * (0.66 + q * 0.14), 0.95, 0.02, 0.062, q ? WOOD : WOOD2); for (const e of [-1, 1]) S.tube([e * 0.68, 0, s * 0.72], [e * 0.68, 0.72, s * 0.22], 0.04, 0.04, 4, WOOD2); }
     for (const e of [-1, 1]) S.box(e * 0.68, 0.41, 0, 0.03, 0.045, 0.8, WOOD2).box(e * 0.68, 0.69, 0, 0.03, 0.04, 0.36, WOOD2);
@@ -103,7 +104,7 @@ const DRAW = {
     const e = y + h / 2 + 0.36, X = w / 2 + 0.5; for (const s of [-1, 1]) for (let k = 0; k < 3; k++) { const z0 = s * (0.02 + k * 0.17), z1 = s * (0.02 + (k + 1) * 0.17 + 0.03), y0 = e + 0.27 - k * 0.1, y1 = e + 0.17 - k * 0.1, c = k & 1 ? '#5b4a39' : '#665440'; const Q = [[-X, y1, z1], [X, y1, z1], [X, y0, z0], [-X, y0, z0]]; S.quad(...(s > 0 ? Q : [Q[1], Q[0], Q[3], Q[2]]), c); }
   },
 };
-const put = (S, B, o) => { S.at(o.x - B.x, o.y - B.y, o.z - B.z, Math.sin(o.yaw), Math.cos(o.yaw)); DRAW[o.kind](S, rng(o.seed)); };
+const put = (S, B, o) => { S.at(o.x - B.x, o.y - B.y, o.z - B.z, Math.sin(o.yaw), Math.cos(o.yaw)); const n = S.seats ? S.seats.length : 0; DRAW[o.kind](S, rng(o.seed)); if (S.seats) for (let i = n; i < S.seats.length; i++) Object.assign(S.seats[i], { id: (o.seed ^ Math.round(o.x * 4) * 73856093 ^ Math.round(o.z * 4) * 19349663) | 0, k: i - n, kind: o.what === 'a café table' ? 'cafe' : 'picnic' }); };
 export const feather = (S) => DRAW.flag(S);   // (where S stands: Shape.at)
 export function baseShape(B) { const S = new Loose(); for (const o of B.things) put(S, B, o); return S; }
 
@@ -168,12 +169,14 @@ export class Bases {
   up(B) { this.work = { B, it: this.raise(B) }; }
   *raise(B) {
     const S = new Loose(); for (const o of B.things) { put(S, B, o); yield; }
-    const g = S.geometry(B.tint); yield; B.mesh = new THREE.Mesh(g, this.mat ||= baseMaterial()); B.mesh.name = 'base'; B.mesh.position.set(B.x, B.y, B.z); B.mesh.castShadow = true; this.root.add(B.mesh);
+    const g = S.geometry(B.tint); yield; B.seats = (S.seats || []).map((s) => ({ ...s, x: s.x + B.x, y: s.y + B.y, z: s.z + B.z })); B.mesh = new THREE.Mesh(g, this.mat ||= baseMaterial()); B.mesh.name = 'base'; B.mesh.position.set(B.x, B.y, B.z); B.mesh.castShadow = true; this.root.add(B.mesh);
     const o = B.things.find((t) => t.kind === 'board'), info = this.info && this.info(); if (!o || !info || !info.trails.length) return; yield;
     const cv = document.createElement('canvas'); [cv.width, cv.height] = BASE.PX; yield* paintMap(cv, { ...info, here: B, ground: this.at.far || this.at.ground });
     const [w, h] = BASE.BOARD; B.map = new THREE.CanvasTexture(cv); B.map.colorSpace = THREE.SRGBColorSpace; B.map.anisotropy = 4; B.face = new THREE.Mesh(twoFaces(w, h, 0.012, 0.077), new THREE.MeshLambertMaterial({ map: B.map })); B.face.position.set(o.x - B.x, o.y - B.y + 0.75 + h / 2, o.z - B.z); B.face.rotation.y = o.yaw; B.mesh.add(B.face);
   }
-  down(B) { if (this.work && this.work.B === B) this.work = null; if (!B.mesh) return; this.root.remove(B.mesh); B.mesh.geometry.dispose(); if (B.map) { B.map.dispose(); B.face.geometry.dispose(); B.face.material.dispose(); } B.mesh = B.map = B.face = null; }
+  down(B) { if (this.work && this.work.B === B) this.work = null; if (!B.mesh) return; this.root.remove(B.mesh); B.mesh.geometry.dispose(); if (B.map) { B.map.dispose(); B.face.geometry.dispose(); B.face.material.dispose(); } B.mesh = B.map = B.face = B.seats = null; }
+  // the seats at the tables that stand near (x, z)
+  seats(x, z, r) { return this.list.flatMap((B) => (B.seats && Math.hypot(B.x - x, B.z - z) < r + 45 ? B.seats : [])); }
   // what (x, y, z) runs into there, or null
   hit(x, y, z) {
     for (const B of this.list) { if (Math.abs(B.x - x) > 40 || Math.abs(B.z - z) > 40) continue; for (const o of B.things) {
