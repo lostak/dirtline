@@ -7,7 +7,8 @@ import { photoAlbedo, srgbToLinear } from './phototrue.js';
 import { MEADOW, REDLAND } from './groundcover.js';
 
 export const CLIFF = {
-  FROM: 0.8, FULL: 0.62,           // up part of the ground's normal: where rock starts (37 degrees), where it is all rock (52)
+  FROM: 0.75, FULL: 0.58,          // up part of the ground's normal: where rock starts (41 degrees: grass holds on to an alp's side up to there), where it is all rock (55)
+  LEAST: 0.04,                     // less of it than this is none: most of a hillside is spared the looking
   K: 0.93,                         // how much of the photo's sharp detail the rock covers there
   BLUR: 4,                         // mip levels the photo is averaged by
   LUM: [0.11, 0.42],               // the averaged photo's brightness is kept within this (linear): shadows are not dark rock
@@ -37,7 +38,7 @@ export const MESA = {
   HUES: [[1.86, 0.70, 0.36], [1.36, 0.95, 0.60]], TONE: [0.72, 0.5],   // the two colours (over their brightness); how light a layer is: from .. and by
   BEDS: 4, BED: 0.6,               // beds in a layer, and how far they differ in tone, far off
   K: 0.8, LIGHT: [0.2, 0.74], GLARE: 0.8,      // how far the photo's own colour gives way; how light the stone is, and how far that goes over the photo's shade
-  PLAIN: 1300,                     // m: past here only the great beds still show, and the wall is drawn without its chips and small beds
+  PLAIN: 650,                      // m: past here only the great beds still show, and the wall is drawn without its chips and small beds
   FAR: [500, 2200], EASE: 0.17,    // from here to here (m) rock starts on gentler ground: how much more the normal may point up
   // hard beds and soft ones take turns up a butte: the hard ones stand as cliffs, on the soft ones scrub grows on the rubble between
   LEDGE: 2, HARD: [0.36, 0.46, 0.94], RAGGED: 0.5,     // of each to a layer; from where in it (0 .. 1) to where it is hard; how far their edges wander
@@ -122,14 +123,15 @@ export const CLIFF_PARS = `
 export const CLIFF_MAP = `
         float mesa = clamp((earthK.r / earthK.g - ${f(redEarth[0])}) * ${f(1 / (redEarth[1] - redEarth[0]))}, 0.0, 1.0);
         float ledge = 0.0;
-        if (mesa > 0.05 && wn.y < 0.985 && camD > ${f(MESA.NIGH[0])}) ledge = mesaLedge(vWorldP, texture2D(detailMap, vWorldP.xz * 0.009 + vWorldP.y * 0.003).r) * smoothstep(${f(MESA.NIGH[0])}, ${f(MESA.NIGH[1])}, camD);
+        if (mesa > 0.05 && wn.y < ${f(CLIFF.FROM + MESA.STAND[0])} && camD > ${f(MESA.NIGH[0])}) ledge = mesaLedge(vWorldP, texture2D(detailMap, vWorldP.xz * 0.009 + vWorldP.y * 0.003).r) * smoothstep(${f(MESA.NIGH[0])}, ${f(MESA.NIGH[1])}, camD);
         float steep = ${f(CLIFF.K)} * smoothstep(${f(CLIFF.FROM)}, ${f(CLIFF.FULL)} + ${f(MESA.SHEER)} * max(ledge, 0.0), wn.y - mesa * max(${f(MESA.EASE)} * smoothstep(${f(MESA.FAR[0])}, ${f(MESA.FAR[1])}, camD) * step(0.0, ledge), ledge));
+        steep = (steep - ${f(CLIFF.LEAST)}) / ${f(1 - CLIFF.LEAST)};
         if (steep > mesa * 0.05) {
           vec3 rock = rockColor(texture2D(map, vMapUv, ${CLIFF.BLUR.toFixed(1)}).rgb);
           float red = smoothstep(${f(CLIFF.RED[0])}, ${f(CLIFF.RED[1])}, rock.r / max(rock.g, 1e-4));
           float beds = 1.0;
-          if (mesa > 0.0) { rock = mix(rock, mix(dot(rock, vec3(0.3, 0.59, 0.11)), ${f(MESA.LIGHT[0])}, ${f(MESA.LIGHT[1])}) * mesaLayer(vWorldP, camD * 0.0016, beds), mesa * ${f(MESA.K)}); red = max(red, mesa); }
-          float nigh = (1.0 - red) * (1.0 - smoothstep(${f(CLIFF.NIGH[0])}, ${f(CLIFF.NIGH[1])}, camD)), side = smoothstep(0.38, 0.62, abs(wn.x) / (abs(wn.x) + abs(wn.z) + 1e-4)), face = 0.0;
+          if (mesa > 0.0) { rock = mix(rock, mix(dot(rock, vec3(0.3, 0.59, 0.11)), ${f(MESA.LIGHT[0])}, ${f(MESA.LIGHT[1])}) * mesaLayer(vWorldP, camD * 0.0016, beds), mesa * ${f(MESA.K)}); red = max(red, min(1.0, mesa * 1.6)); }
+          float nigh = (1.0 - red) * (1.0 - smoothstep(${f(CLIFF.NIGH[0])}, ${f(CLIFF.NIGH[1])}, camD)), side = smoothstep(0.43, 0.57, abs(wn.x) / (abs(wn.x) + abs(wn.z) + 1e-4)), face = 0.0;
           if (mesa * camD > ${f(MESA.PLAIN)}) face = beds;
           else {
           if (side < 1.0) face += rockFace(vWorldP.xy, camD * 0.0016, red, dn) * (1.0 - side);

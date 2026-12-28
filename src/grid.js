@@ -6,8 +6,9 @@ import { rtinErrors, rtinMesh, tolerance, distanceField } from './rtin.js';
 // How the land falls across a tile's border, per pixel: [east, south]. Beyond it there may be no land yet, and round the last
 // tiles never: then only the side there is counts. (Taken as fb there, that land stood like a wall: a dark band all along the rim.)
 export function fallAt(store, px, py) {
-  const o = store.atPx(px, py), way = (a, b) => (a != null && b != null ? (b - a) / 2 : o == null ? 0 : b != null ? b - o : a != null ? o - a : 0);
-  return [way(store.atPx(px - 1, py), store.atPx(px + 1, py)), way(store.atPx(px, py - 1), store.atPx(px, py + 1))];
+  // (the outermost half pixel of a tile whose neighbour is missing is level: with one side only, from a pixel further in)
+  const o = store.atPx(px, py), way = (dx, dy) => { const at = (k) => store.atPx(px + dx * k, py + dy * k), a = at(-1), b = at(1); if (a != null && b != null) return (b - a) / 2; if (o == null || (a == null && b == null)) return 0; const s = b != null ? 1 : -1, one = b ?? a, two = at(2 * s); return s * (two != null ? two - one : one - o); };
+  return [way(1, 0), way(0, 1)];
 }
 export function buildGrid(frame, store, z, tx, ty, seg, drop = 0) {
   const n = seg + 1, vCount = n * n + 4 * n;
@@ -37,7 +38,7 @@ export function buildGrid(frame, store, z, tx, ty, seg, drop = 0) {
     } else {
       [hx, hz] = fallAt(store, pxs[i], pys[j]);
     }
-    const nx = -hx, ny = 2 * mpp, nz = -hz, L = Math.hypot(nx, ny, nz);
+    const nx = -hx, ny = mpp, nz = -hz, L = Math.hypot(nx, ny, nz);
     nor[k * 3] = nx / L; nor[k * 3 + 1] = ny / L; nor[k * 3 + 2] = nz / L;
   }
   const idx = new Uint32Array(seg * seg * 6 + 4 * seg * 6);
@@ -139,7 +140,7 @@ export function buildAdaptive(frame, store, z, tx, ty, seg, drop, lod) {
     let hx, hz;
     if (i > 0 && i < n - 1 && j > 0 && j < n - 1) { hx = (h[g + 1] - h[g - 1]) / (2 * step); hz = (h[g + n] - h[g - n]) / (2 * step); }
     else [hx, hz] = fallAt(store, pxs[i], pys[j]);
-    const nx = -hx, ny = 2 * mpp, nz = -hz, L = Math.hypot(nx, ny, nz);
+    const nx = -hx, ny = mpp, nz = -hz, L = Math.hypot(nx, ny, nz);
     nor[k * 3] = nx / L; nor[k * 3 + 1] = ny / L; nor[k * 3 + 2] = nz / L;
   };
   used.forEach((g, k) => put(k, g, 0));

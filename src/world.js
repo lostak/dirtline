@@ -197,7 +197,7 @@ export function groundMaterial(hole, cover = false, sea = null, clip = null) {
         #else
         // Low, and the land far off: one look at the grain from above (the three-sided look only where it is steep), and none
         // where the growth on the hillsides has taken over from it (HILL_MAP)
-        if (wn.y < 0.8 && camD < 1300.0) dn = TRI(0.23); else { dfade = 1.0 - smoothstep(30.0, 110.0, camD); if (dfade > 0.0) dn = texture2D(detailMap, vWorldP.xz * 0.23).r; }
+        if (wn.y < 0.72 && camD < 700.0) dn = TRI(0.23); else { dfade = 1.0 - smoothstep(30.0, 110.0, camD); if (dfade > 0.0) dn = texture2D(detailMap, vWorldP.xz * 0.23).r; }
         #endif
         diffuseColor.rgb *= mix(1.0, 0.7 + dn * 0.6, dfade) ;
         ${LITTER_K}
@@ -220,7 +220,7 @@ export function groundMaterial(hole, cover = false, sea = null, clip = null) {
       .replace('#include <opaque_fragment>', WET_SKY + SLAB_POOL + WET_SHEEN + (sea ? '\nif (atSea) { vec3 toC = normalize(cameraPosition - vWorldP), away = normalize(vec3(-toC.x, 0.0, -toC.z)); outgoingLight = farSea(toC.y, ' + skyLevel('away', SEA_LOOK.RIM) + ', ' + skyLevel('away', SEA_LOOK.UPPER) + '); }\n' : '') + '#include <opaque_fragment>')
       .replace(AFTER_PARS, AFTER_PARS + (sea ? SKY_THERE_GLSL : ''));
   };
-  m.customProgramCacheKey = () => 'dirtline-ground40' + (cover ? '-cover' : '') + (hole ? '-hole' : '') + (sea ? '-sea' + sea.level : '') + (clip ? '-clip' : '');
+  m.customProgramCacheKey = () => 'dirtline-ground41' + (cover ? '-cover' : '') + (hole ? '-hole' : '') + (sea ? '-sea' + sea.level : '') + (clip ? '-clip' : '');
   return m;
 }
 

@@ -28,6 +28,15 @@ test('grid: the rim of the land is lit like the land beside it, whether the next
   assert.deepEqual(fallAt(new Terrain(f, 14), 5, 5), [0, 0], 'no land at all: flat');
 });
 
+test('grid: the land is lit as steep as it is: a slope of 30 in 100 has the normal of one, at the rim and inside, in both meshes', () => {
+  const f = makeFrame(46, 7), { tx, ty } = tileAt(f, 14, 0, 0), T = new Terrain(f, 14); T.setTile(tx, ty, Float32Array.from({ length: 65536 }, (_, i) => 1500 + (i & 255) * 2 - (i >> 8))); const full = buildGrid(f, T, 14, tx, ty, 16), mpp = (full.pos[16 * 3] - full.pos[0]) / 256;
+  for (const g of [buildGrid(f, T, 14, tx, ty, 16), buildAdaptive(f, T, 14, tx, ty, 256, 0, { fx: 128, fy: 128, floor: 0.1, perM: 0.001 })]) {
+    const P = g.pos, at = (x, z) => 1500 + ((x - full.pos[0]) * 2 - (z - full.pos[2])) / mpp, want = [-2, mpp, 1].map((v) => v / Math.hypot(2, mpp, 1)); let n = 0;
+    for (let q = 0; q < P.length; q += 3) { if (P[q + 1] < at(P[q], P[q + 2]) - 8) continue; n++; assert.ok(Math.abs(P[q + 1] - at(P[q], P[q + 2])) < 5, `the slope it was made with: ${P.slice(q, q + 3)} ${at(P[q], P[q + 2])} ${P.length}`); const off = Math.min(...[0, 2].map((k) => { const u = Math.abs(P[q + k] - full.pos[k]) / mpp; return Math.min(u, Math.abs(256 - u)); })), slack = off > 0.5 && off < 1.5 ? 0.08 : 0.01; for (const k of [0, 1, 2]) assert.ok(Math.abs(g.nor[q + k] - want[k]) < slack, `corner ${q / 3}: ${off} ${g.nor.slice(q, q + 3)} ${want}`); }   // (the skirt hangs; the outermost half pixel of a tile alone is level, and the dot next to it knows)
+    assert.ok(n >= 4 && want[1] < 0.96, `${n}`);
+  }
+});
+
 test('baked spot data keeps only what the game reads', () => {
   const s = slim({ elements: [
     { type: 'way', id: 1, tags: { highway: 'path', name: 'X', 'mtb:scale': '2', surface: 'dirt', note: 'long note' }, geometry: [{ lat: 1.123456789, lon: 2.987654321 }] },

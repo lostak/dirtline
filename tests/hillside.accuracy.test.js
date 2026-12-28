@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { shaded, HILL, HILL_MAP, paintHill, growth, hillShare } from '../src/hillside.js';
+import { shaded, standAt, HILL, HILL_MAP, paintHill, growth, hillShare } from '../src/hillside.js';
 import { paintDetail, DETAIL_N } from '../src/detail-paint.js';
 import { detailTexture } from '../src/sward.js';
 import { srgbToLinear } from '../src/phototrue.js';
@@ -71,7 +71,7 @@ test('across a valley the growth is bigger, so a phone still sees it, with one l
 });
 
 test('painted growth is gone where the land is seen at a slant, whole where you look down on it, and shrubs stand there instead', async () => {
-  const { SCRUB } = await import('../src/scrub.js'), at = HILL_MAP.match(/hillK \*= RAMP\([\d., ]+dot\(cameraPosition - vWorldP, wn\) \/ camD\);/); assert.ok(at && at.index < HILL_MAP.indexOf('pc *= mix(1.0, 2.0 * grown.x'), 'before it is laid on');
+  const { SCRUB } = await import('../src/scrub.js'), at = HILL_MAP.match(/eyeS = dot\(cameraPosition - vWorldP, wn\) \/ camD, flat_ = RAMP\([\d., ]+eyeS\)/); assert.ok(at && at.index < HILL_MAP.indexOf('pc *= mix(1.0, 2.0 * grown.x'), 'before it is laid on');
   const [a, b] = HILL.SLANT, k = (deg) => Math.min(1, Math.max(0, (Math.sin(deg * Math.PI / 180) - a) / (b - a)));
   assert.equal(k(3), 0); assert.equal(k(14), 0, 'level land ahead, and a mountainside going away from you: there a shrub would be four times as wide as it is high'); assert.ok(k(20) < 0.3 && k(30) > 0.6, 'the far side of a valley'); assert.equal(k(40), 1);
   for (const q of ['low', 'medium', 'high']) assert.ok(SCRUB[q].FAR > HILL.FROM[1] + 100, 'they reach well into it');
@@ -81,4 +81,19 @@ test('ground that lay in the woods\' shade in the photo has the undergrowth\'s c
   assert.ok(shaded(dark, 90) > 0.75 && shaded(dark, U.TO[1]) === 0 && shaded(dark, U.TO[0]) === shaded(dark, 90)); assert.equal(shaded([0.12, 0.16, 0.06], 90), 0, 'a meadow'); assert.equal(shaded([0.01, 0.018, 0.03], 90), 0, 'deep water is blue');
   assert.ok(lum(U.HUE) > lum(dark) * 2 && lum(U.HUE) < 0.09 && U.HUE[1] > U.HUE[0] && U.HUE[0] > U.HUE[2] * 1.5, 'lighter than the shade, darker than a meadow, green over brown'); assert.ok(U.TO[1] < HILL.TO[1], 'gone before the hillside is the photo again');
   for (const s of [`RAMP(${U.TO[0].toFixed(3)}, ${U.TO[1].toFixed(3)}, camD)`, `RAMP(${U.BLUE[0].toFixed(3)}, ${U.BLUE[1].toFixed(3)}, max(pc.r, pc.g) / max(pc.b, 1e-4))`, `(dn - 0.5) * ${U.GRAIN.toFixed(3)}`, 'hillK = max(hillK, under)']) assert.ok(HILL_MAP.includes(s), s);
+});
+
+test('growth seen at a slant stands: as high as it is wide on the screen, its lit side up, it holds still as you ride by, and costs one look', () => {
+  const S = HILL.STAND, M = HILL.M * S.SIZE, [ux, uz] = HILL.SUN, L = Math.hypot(ux, uz); let turned = 0;
+  for (const [ex, ez] of [[0, -200], [180, 90], [-90, 260], [140, -140]]) for (const s of [0.08, 0.2, 0.5]) {
+    const at = (x, z, dx = 0, dz = 0) => standAt(x, z, ex + dx, ez + dz, s), C = S.CELL / 2, a = at(C, C), l = Math.hypot(C - ex, C - ez), d = [(C - ex) / l, (C - ez) / l];
+    // a metre further is s of a metre higher on the screen, and that is what it is in the painting, towards its light
+    const up = at(C + d[0] * 4, C + d[1] * 4).map((v, k) => (v - a[k]) * M / 4), across = at(C - d[1] * 4, C + d[0] * 4).map((v, k) => (v - a[k]) * M / 4);
+    assert.ok(Math.abs(Math.hypot(...up) - s) < 1e-6 && Math.abs(Math.hypot(...across) - 1) < 1e-6 && Math.abs(up[0] * across[0] + up[1] * across[1]) < 1e-6); assert.ok((up[0] * ux + up[1] * uz) / L > s * 0.999, 'the lit side up');
+    // half a second's ride moves nothing by more than a hand, seen from there
+    for (const [x, z] of [[2, 2], [2, 42], [42, 42], [30, 10]]) { const p = at(x, z), q = at(x, z, 4, 3); turned = Math.max(turned, Math.hypot(p[0] - q[0], p[1] - q[1]) * M); }
+  }
+  assert.ok(turned > 0 && turned < 1.1, `${turned}`); assert.deepEqual(standAt(3, 3, 100, 100, 0.001), standAt(3, 3, 100, 100, S.LEAST));
+  assert.ok(S.TO[0] > 300 && S.TO[1] <= HILL.TO[0] + 50, 'by there each is under a pixel, and the look is saved'); assert.notDeepEqual(standAt(22, 22, 0, 300, 0.2), standAt(66, 22, 0, 300, 0.2), 'no two squares alike');
+  assert.equal(HILL_MAP.split('textureLod(detailMap').length, 2); assert.match(HILL_MAP, /if \(upK > 0\.0\)/); assert.match(HILL_MAP, /if \(flat_ \* hillK > 0\.0\)/, 'and the lying growth is not looked at there'); assert.ok(HILL_MAP.indexOf('dFdx(vWorldP.xz)') < HILL_MAP.indexOf('  if ('), 'the pixel\'s size is taken outside of any branch');
 });
