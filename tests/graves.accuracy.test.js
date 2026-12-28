@@ -60,3 +60,10 @@ test('in the world: one mesh, a stone stops a rider, nothing grows on graves and
   assert.ok(G.darks(0, 0, 20).length > 20); G.dispose(); assert.equal(root.children.length, 0); assert.equal(G.hit(L[0].x, 5.3, L[0].z), null);
   let up = false; const H = make({ ground: () => (up ? 5 : null) }); run(H); assert.equal(root.children.length, 0); assert.ok(H.wait > 0, 'asked again when the ground is in'); up = true; H.wait = 1; run(H); assert.equal(root.children.length, 1); H.dispose();
 });
+
+test('whatever number a yard has out of the map, every grave of it can be built', () => {
+  for (const id of [0, 1, 2 ** 31 - 1, 2 ** 31, 3000000007, 2 ** 32 - 1]) for (const S of Object.values(STYLES)) {
+    const p = yard(box(40, 40), id), M = mesh(); let n = 0; for (const g of all(p, S)) { buildGrave(M, p, S, g, 10); n++; } for (const w of planWall(p).walls) buildFence(M, S, p.id, w, 10, 10);
+    assert.ok(n > 30); assert.ok(M.pos.every(Number.isFinite)); facadeGeometry(M);
+  }
+});
