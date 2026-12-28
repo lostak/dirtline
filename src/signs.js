@@ -8,6 +8,7 @@ import { wettenAs } from './rain.js';
 import { ARCH, GATE, archHalf, gateShape, paintGate, paintSplit, splitShape, gateMaterial, printed, Clock } from './gate.js';
 import { splitPlaces } from './splits.js';
 import { GATE_IN, gateIn } from './runs.js';
+import { painted, pen } from './pen.js';
 export { ARCH, archHalf };
 
 export const SIGN = {
@@ -107,7 +108,7 @@ export function symbol(g, d, cx, cy, r) {
 }
 function canvas() { const cv = document.createElement('canvas'); [cv.width, cv.height] = SIGN.PX; return cv; }
 export function paintBoard(cv, r, facts = '') {
-  const g = cv.getContext('2d'), [W, H] = SIGN.PX, h = H * SIGN.FACE, seed = r.name.length * 7.3 + r.name.charCodeAt(0);
+  const g = pen(cv), [W, H] = SIGN.PX, h = H * SIGN.FACE, seed = r.name.length * 7.3 + r.name.charCodeAt(0);
   planks(g, 0, 0, W, h, 3, seed, [168, 118, 78]); planks(g, 0, h, W, H - h, 1, seed + 9, [142, 102, 70]);
   g.strokeStyle = 'rgba(24,14,8,.8)'; g.lineWidth = 7; g.strokeRect(3, 3, W - 6, h - 6);
   symbol(g, r.diff, 80, h / 2, 50);
@@ -117,7 +118,7 @@ export function paintBoard(cv, r, facts = '') {
   const what = r.kind === 'run' ? 'SKI RUN' : RATING[r.diff] || 'TRAIL', line = facts ? `${what}  ·  ${facts}` : what; let px = 28; do g.font = `600 ${px}px ${FONT}`; while (g.measureText(line).width > W - 178 && --px > 14); carve(g, line, 156, h - 30, '#fbe3b0');
   return f;
 }
-const picture = (cv) => { const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; }, board = (cv) => { const m = new THREE.MeshLambertMaterial({ map: picture(cv) }); m.onBeforeCompile = (sh) => { sh.fragmentShader = printed(sh.fragmentShader, FACE_V); }; m.customProgramCacheKey = () => 'dl-board-1'; return wettenAs(m, 'wood'); };
+const picture = (cv) => { const t = painted(cv); t.anisotropy = 4; return t; }, board = (cv) => { const m = new THREE.MeshLambertMaterial({ map: picture(cv) }); m.onBeforeCompile = (sh) => { sh.fragmentShader = printed(sh.fragmentShader, FACE_V); }; m.customProgramCacheKey = () => 'dl-board-1'; return wettenAs(m, 'wood'); };
 
 // ---------- in the world ----------
 export class Signs {

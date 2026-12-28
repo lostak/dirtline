@@ -92,6 +92,7 @@ import { Climbers, onHedges } from './climbers.js';
 import { setSee } from './foliage.js';
 import { Eye, Meter } from './eye.js';
 import { effectiveQuality, migrateQuality, AutoGuard, stepDown } from './gpu.js';
+import { BUILDING, hasGL, keepPrograms, lossesOf, lowerOf, neverDelete, regain, shyGPU, standOf } from './regain.js';
 import { Pace, SHARPEST, cleanMix, markOf, mixOf, partsFrom, qualityFrom, sameWorld } from './graphics.js';
 import { GraphicsPanel } from './graphicspanel.js';
 import { tonight } from './stars.js';
@@ -217,10 +218,19 @@ const moonWord = (k) => (k > 0.94 ? 'full moon' : k > 0.6 ? 'bright moon' : k > 
 const rainyOrGrey = (w) => w.code >= 45 || (w.cloud || 0) >= LIVE.CLOUDY[0];
 // ---------- renderer ----------
 // (Medium and High smooth their edges in the post pass's own picture: the screen's needs none)
-const S = createScene($('c'), { antialias: !isTouch && settings.quality !== 'custom' && !QUALITY[effectiveQuality(settings.quality, DEV, settings.autoCap)]?.post });
+// what is told while there are no graphics (src/regain.js); null: the game again
+function showGone(w) {
+  const el = $('gone'), b = el.querySelector('button'); el.classList.toggle('hide', !w); if (!w) return;
+  el.querySelector('h2').textContent = w.title; el.querySelector('p').textContent = w.text; el.querySelector('.bar').classList.toggle('hide', !!w.button); b.classList.toggle('hide', !w.button); b.textContent = w.button || ''; b.onclick = () => location.reload();
+}
+let S; try { S = createScene($('c'), { antialias: !isTouch && settings.quality !== 'custom' && !QUALITY[effectiveQuality(settings.quality, DEV, settings.autoCap)]?.post }); } catch (e) {
+  if (hasGL()) throw e;
+  regain({ show: showGone, reload: () => location.reload(), phone: isTouch, start: true }); await new Promise(() => {});   // none to be had: nothing else starts, the page opens anew once there are
+}
 const ready = new Ready(S.renderer), vital = (o) => !!(o.material.userData && o.material.userData.vital);   // (never kept waiting: the ground)
 setLight(null);
 try { const gl = S.renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info'); DEV.renderer = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || ''); } catch { /* no name: an unknown GPU */ }
+const shy = isTouch && shyGPU(DEV.renderer); if (shy) neverDelete(S.renderer.getContext());
 // G: the graphics in force, row by row (src/graphics.js): the chosen mix, Auto's pick for this device, or the player's own; QN: the ready mix that is, or that
 // it began as; QK: a mark for notes about it; Q: the settings the world and the screen go by; P: what the rest goes by
 let G, QN, QK, Q, P;
@@ -1853,17 +1863,44 @@ function riderShadows() {
   for (const p of passers) if (p.model) all.push({ model: p.model, crashed: false, seat: p.seat });
   castShade.on = !!Q.shade; castShade.update(all, S.camera.position, S.sunDir, S.sharp, (x, z) => world.height(x, z), !pic.shadows);
 }
+// ---------- the graphics are gone, and come back (src/regain.js) ----------
+let gone = null;   // while they are: { over: the wait has ended, wait }
+const tabs = (k, v) => { try { if (v === undefined) return JSON.parse(sessionStorage.getItem(k)); if (v === null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, JSON.stringify(v)); } catch { /* no store: it opens at the start of the place */ } return null; };
+// The browser gives none any more: the page opens anew, at the same spot. A phone goes on with one step less, or the third crash would be next
+function openAnew() {
+  const less = lowerOf(settings, QN, isTouch, stepDown); if (less) { Object.assign(settings, less); saveSettings(); }
+  if (ride && bike && mode === 'ride') tabs('dirtline:stand', { t: Date.now(), search: location.search, at: { x: bike.p.x, z: bike.p.z, yaw: bike.yaw }, lower: less ? less.quality || less.autoCap : null });
+  progress.save(true); location.reload();
+}
+$('c').addEventListener('webglcontextlost', (e) => {
+  e.preventDefault(); if (gone) gone.wait.back();
+  const now = lossesOf(tabs('dirtline:losses')); tabs('dirtline:losses', now.list);
+  $('c').style.visibility = 'hidden'; sound.sleep(); keys.clear();   // (a canvas without graphics is drawn white, with a sad face)
+  gone = { wait: regain({ show: showGone, reload: openAnew, phone: isTouch, again: now.again }) };
+});
+// They are back: three.js sends everything it has once more. What was drawn on the card itself is drawn anew, and the programs are made before the first picture
+$('c').addEventListener('webglcontextrestored', async () => {
+  const me = gone; if (!me) return; me.wait.back(); const slow = setTimeout(() => { if (gone === me) showGone(BUILDING); }, 700);
+  try {
+    S.lost(); castShade.lost(); dropSwap(); ready.renew(); resize();
+    if (mode === 'ride' && world && rider) await ready.all([...S.passes(pic.post ? post.rt : null, world.farRoot), ...(pic.post ? post.passes() : []), castShade.pass(rider)]);
+  } catch (e) { console.warn('graphics back', e); }
+  clearTimeout(slow); if (gone !== me) return;   // (gone again meanwhile)
+  gone = null; showGone(null); $('c').style.visibility = ''; lastFrame = performance.now(); if (!document.hidden) sound.rouse();
+});
 function frame() {
   requestAnimationFrame(frame);
   const now = performance.now(); if (!pace.go(now, P.limit) || !behind.go(now, paused() && ride && !replay && !swap && !photoFrame && !(ride.lift && ride.lift.on && ride.lift.on.friend))) return; const ms = now - lastFrame; lastFrame = now;
   const dt = Math.min(0.05, ms / 1000);
   // a portal hears when the game is being played (riding, nothing over it) and when it's loading
   if (PORTAL) { portalSdk.loading = mode === 'loading'; portalSdk.playing = mode === 'ride' && !!bike && rideDrawn && !paused() && !garage.isOpen() && !replay && !adPause && !document.hidden && $('result').classList.contains('hide'); }
+  if (gone) return;                             // the graphics are gone: the ride waits
   if (adPause) return;                          // a portal ad is up: the ride waits
   if (garage.isOpen()) return;                  // the 3D garage is up: the ride waits
   if (mode !== 'ride' || !world || !bike) return;
   // count every pass of the frame (the post pass would otherwise reset the counters to its own one call)
   S.renderer.info.autoReset = false; S.renderer.info.reset();
+  if (shy) keepPrograms(S.renderer.info.programs);
   try { frameBody(now, ms, dt); } finally { blendOut(); if (!behind.rare) stats.push(ms, performance.now() - now); }
   showStats(dt);
 }
@@ -2431,7 +2468,7 @@ $('bProf').onclick = () => { togglePanel('prof'); if (openPanel === 'prof') prof
 // ---------- the 3D garage (src/garage.js) and the rider profile page (src/riderpage.js) ----------
 const kitIds = () => ({ frame: gearItem('frame', settings.frame).id, jersey: gearItem('jersey', settings.jersey).id, helmet: gearItem('helmet', settings.helmet).id, rims: gearItem('rims', settings.rims).id, you: cleanYou(settings.you), bike: cleanBike(settings.bike) });
 const garage = new Garage($('garage'), {
-  progress, coarse: isTouch, look: kitIds, lookOf: (ids) => ({ ...lookOf(ids), detail: QN === 'low' ? 1 : 2 }), equip: (k, id) => equip(k, id),
+  progress, coarse: isTouch, shy, look: kitIds, lookOf: (ids) => ({ ...lookOf(ids), detail: QN === 'low' ? 1 : 2 }), equip: (k, id) => equip(k, id),
   onChange: () => { progress.save(true); account.sync(false); },
   who: () => { const L = progress.level; return { name: settings.rider, level: L.level, title: titleFor(L.level) }; },
 });
@@ -2714,7 +2751,8 @@ if (!qs.get('at') && PORTAL && PORTAL.land) {
   const f = findFeatured(qs.get('s') || '') || findFun(qs.get('s') || '');
   const g = qs.get('g') ? decodeGhost(qs.get('g')) : null;
   const challenge = g && g.length ? { ghost: g, time: Number(qs.get('gt')) || 0, look: readLook(qs.get('gl')), name: NAME_RE.test(qs.get('gw') || '') ? qs.get('gw') : '' } : null;
-  if (Number.isFinite(lat) && Number.isFinite(lon)) startRide({ ...(f || {}), name: qs.get('n') || (f && f.name) || 'Trails', lat, lon, trail: qs.get('t') || (f && f.trail) || undefined, challenge, crew: (qs.get('crew') || '').toUpperCase() || undefined, daily: /^\d{4}-\d\d-\d\d$/.test(qs.get('d') || '') ? qs.get('d') : undefined, drawn: decodeTrail(qs.get('dl')) ? qs.get('dl') : undefined });
+  const stand = standOf(tabs('dirtline:stand'), location.search); tabs('dirtline:stand', null);   // (the page opened anew for its graphics: where you were)
+  if (Number.isFinite(lat) && Number.isFinite(lon)) startRide({ ...(stand ? { at: stand.at } : {}), ...(f || {}), name: qs.get('n') || (f && f.name) || 'Trails', lat, lon, trail: qs.get('t') || (f && f.trail) || undefined, challenge, crew: (qs.get('crew') || '').toUpperCase() || undefined, daily: /^\d{4}-\d\d-\d\d$/.test(qs.get('d') || '') ? qs.get('d') : undefined, drawn: decodeTrail(qs.get('dl')) ? qs.get('dl') : undefined }).then(() => { if (stand && stand.lower && ride && mode === 'ride') toast(`Graphics are on ${stand.lower === 'low' ? 'Low' : 'Medium'} now, because they stopped twice. You can change that in Settings.`, 7000); });
   else showPicker();
 } else showPicker();
 window.__dirtline = { landLight, get dual() { return dual; }, get dash() { return dash; }, notes, leaveNote, get noteNear() { return noteNear; }, fires, lightFire, firePlace, again, balls, throwBall, tilt, ready, decodeTrail, graphics: { get G() { return G; }, get Q() { return Q; }, get waits() { return gfxPanel.waits(); } }, behind, farBook, get ghost() { return ghostModel; }, desert, beams, get post() { return post; }, houseShade, evening, drawScene: (t) => S.draw(t, world && world.farRoot), stage: S, tmap, maker, layDrawn, trailLink, sketches, paused, get tumble() { return tumble; }, dust, strew, climbers, hedges, groundShade, wildlife, crowd, walkers, locals, field, stages, train, company, line: lineAhead, castShade, get frameNow() { return lastFrame; }, get swap() { return swap; }, screenRatio: () => (pic.post ? most() : own() * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; QN = effectiveQuality(q, DEV, settings.autoCap); Q = QUALITY[QN]; resize(); }, get quality() { return QN; }, dev: DEV, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage, peakLabels, tshade, treeShade, understory, birds, scaler };

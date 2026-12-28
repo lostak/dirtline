@@ -6,13 +6,14 @@ import { Shape } from './lifts.js';
 import { wettenAs } from './rain.js';
 import { grained } from './woodgrain.js';
 import { lot } from './house-style.js';
+import { painted, pen } from './pen.js';
 
 export const SIGN = { W: 0.98, H: 0.5, Y: 1.18, COLS: 3, ROWS: 4, PX: [340, 172] };   // m: the plank and the height of its middle; the picture with all phrases
 const EDGE = ['#e8662a', '#5fae3a', '#2f86c9'];
 // the phrase in one or two lines of about the same length
 export function lines(text) { const w = text.split(' '); if (text.length < 10) return [text]; let best = [text], least = text.length; for (let i = 1; i < w.length; i++) { const a = w.slice(0, i).join(' '), b = w.slice(i).join(' '), m = Math.max(a.length, b.length); if (m < least) { least = m; best = [a, b]; } } return best; }
 function atlas() {
-  const [w, h] = SIGN.PX, c = document.createElement('canvas'); c.width = w * SIGN.COLS; c.height = h * SIGN.ROWS; const g = c.getContext('2d');
+  const [w, h] = SIGN.PX, c = document.createElement('canvas'); c.width = w * SIGN.COLS; c.height = h * SIGN.ROWS; const g = pen(c);
   NOTE.SAYS.forEach(([text, sort], k) => {
     const x = (k % SIGN.COLS) * w, y = Math.floor(k / SIGN.COLS) * h; g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip(); g.fillStyle = '#6f5033'; g.fillRect(x, y, w, h);
     for (let i = 0; i < 70; i++) { g.fillStyle = `rgba(${lot(i + k * 71, 1) < 0.5 ? '40,24,10' : '190,150,100'},${(0.05 + 0.13 * lot(i, 2)).toFixed(3)})`; g.fillRect(x + w * (lot(i + k * 71, 3) - 0.3), y + h * lot(i + k * 71, 4), w * (0.3 + 0.9 * lot(i, 5)), 1 + 2.4 * lot(i, 6)); }
@@ -20,7 +21,7 @@ function atlas() {
     const L = lines(text); let px = L.length > 1 ? 66 : 84; for (; px > 30; px -= 2) { g.font = `800 ${px}px Inter, "Helvetica Neue", Arial, sans-serif`; if (L.every((t) => g.measureText(t).width < w - 58)) break; }
     g.fillStyle = '#fbf3dc'; g.textAlign = 'center'; g.textBaseline = 'middle'; L.forEach((t, i) => g.fillText(t, x + w / 2, y + h / 2 + 3 + (i - (L.length - 1) / 2) * Math.min(px * 1.02, 66))); g.restore();
   });
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+  const t = painted(c); t.anisotropy = 4; return t;
 }
 export class NoteLook {
   constructor(scene) { this.scene = scene; this.wood = this.face = null; this.sig = ''; }

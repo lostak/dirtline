@@ -67,7 +67,7 @@ test('what stands elsewhere is told nothing, corners survive the way to the GPU,
 });
 
 test('the shadow map: the whole depth range to itself, and a surface in low light does not shade itself', () => {
-  const scene = readFileSync(new URL('../src/scene.js', import.meta.url), 'utf8'); assert.ok(/shadowMap\.render = \(\.\.\.a\) => \{[^\n]*gl\.depthRange\(0, 1\); shadows\.apply\(renderer\.shadowMap, a\); gl\.depthRange\(near, far\);/.test(scene)); assert.equal((scene.match(/gl\.depthRange\(/g) || []).length, 3, 'nobody sets it behind the shadow map\'s back');
+  const scene = readFileSync(new URL('../src/scene.js', import.meta.url), 'utf8'); assert.ok(/map\.render = \(\.\.\.a\) => \{[^\n]*gl\.depthRange\(0, 1\); shadows\.apply\(map, a\); gl\.depthRange\(near, far\);/.test(scene)); assert.match(scene, /lost\(\) \{[^}]*wholeShadows\(\);/, 'after a graphics crash too: three.js has a new shadow map then'); assert.equal((scene.match(/gl\.depthRange\(/g) || []).length, 3, 'nobody sets it behind the shadow map\'s back');
   // a plane z = p + g . (x, y) over the map, as the shader has it from two neighbouring dots (px, py): its slope comes out whatever way they lie
   const slope = (px, py) => { const det = px[0] * py[1] - px[1] * py[0]; return [(px[2] * py[1] - py[2] * px[1]) / det, (py[2] * px[0] - px[2] * py[0]) / det]; };
   for (const g of [[0.4, -1.1], [2, 0.3], [0, 0]]) for (const [a, b] of [[[0.01, 0.002], [-0.003, 0.02]], [[0.004, -0.01], [0.02, 0.001]]]) { const z = (d) => [...d, d[0] * g[0] + d[1] * g[1]], s = slope(z(a), z(b)); assert.ok(Math.hypot(s[0] - g[0], s[1] - g[1]) < 1e-9); }

@@ -5,6 +5,7 @@ import { mapPeaks } from './peaks.js';
 import { closestOnSeg, tileRect, lonToPx, latToPx } from './geo.js';
 import { latOf, lonOf } from './baked.js';
 import { RELIEF, contours, fallLines, heightsOf, shades, stepAt } from './relief.js';
+import { pen } from './pen.js';
 
 export const trailColor = (t) => (t.kind === 'mtb'
   ? (t.diff >= 0 ? (t.diff >= 2 ? (t.diff === 4 ? '#ff7a2f' : '#f2efe8') : DIFF[t.diff].color) : '#d9b38c')
@@ -29,7 +30,8 @@ export function pickAt(routes, lifts, x, z, maxD) {
 const HOLD = 550;
 export class TrailMap {
   constructor(root, canvas, { onPick, onHold } = {}) {
-    this.root = root; this.cv = canvas; this.g = canvas.getContext('2d'); this.onPick = onPick; this.onHold = onHold; this.holdT = 0; this.held = false;   // (HOLD ms on one spot, without moving: not a tap)
+    this.root = root; this.cv = canvas; this.g = canvas.getContext('2d'); canvas.addEventListener('contextrestored', () => { this.land = null; if (this.isOpen) this.draw(); });   // (emptied when the graphics crashed)
+    this.onPick = onPick; this.onHold = onHold; this.holdT = 0; this.held = false;   // (HOLD ms on one spot, without moving: not a tap)
     this.cx = 0; this.cz = 0; this.scale = 0.25; this.ptrs = new Map(); this.sel = null; this.imgs = new Map();
     canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.pointerId); if (!this.ptrs.size) this.pinched = false; this.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY }); if (this.ptrs.size > 1) this.pinched = true; clearTimeout(this.holdT); this.held = false;
       if (this.pen) { if (this.ptrs.size === 1 && e.button === 0) { this.penDown = e.pointerId; this.pen.start(...this.toWorld(e.clientX, e.clientY)); } else if (this.penDown != null) this.lift(); return; }
@@ -126,7 +128,7 @@ export class TrailMap {
     if (!R || R.of !== this.height || this.scale / R.scale > 1.35 || R.scale / this.scale > 1.2 || view.x0 < R.x0 || view.z0 < R.z0 || view.x1 > R.x1 || view.z1 > R.z1) {
       const cell = RELIEF.CELL / this.scale, x0 = view.x0 - w * M, z0 = view.z0 - d * M, nx = Math.ceil(w * (1 + 2 * M) / cell) + 1, nz = Math.ceil(d * (1 + 2 * M) / cell) + 1, h = heightsOf(this.height, x0, z0, cell, nx, nz), step = stepAt(this.scale), thin = new Path2D(), bold = new Path2D();
       contours(h, nx, nz, x0, z0, cell, step, (a, b, c, e, strong) => { const p = strong ? bold : thin; p.moveTo(a, b); p.lineTo(c, e); });
-      const cv = document.createElement('canvas'); cv.width = nx; cv.height = nz; const q = cv.getContext('2d'), im = q.createImageData(nx, nz); shades(h, nx, nz, cell, im.data); q.putImageData(im, 0, 0);
+      const cv = document.createElement('canvas'); cv.width = nx; cv.height = nz; const q = pen(cv), im = q.createImageData(nx, nz); shades(h, nx, nz, cell, im.data); q.putImageData(im, 0, 0);
       this.land = { of: this.height, scale: this.scale, x0, z0, x1: x0 + (nx - 1) * cell, z1: z0 + (nz - 1) * cell, cell, nx, nz, cv, thin, bold, step, h };
     }
     const L = this.land, px = 1 / this.scale; g.imageSmoothingEnabled = true; g.drawImage(L.cv, L.x0 - L.cell / 2, L.z0 - L.cell / 2, L.nx * L.cell, L.nz * L.cell);

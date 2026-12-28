@@ -11,6 +11,7 @@ import { wettenAs } from './rain.js';
 import { grained } from './woodgrain.js';
 import { windowLight } from './scene.js';
 import { CAMP, CAMP_DRAW, CAMP_THINGS, allPitches, campSort, lies, vanPaint } from './camp.js';
+import { painted, pen } from './pen.js';
 
 export const WAYSIDE = {
   R: { low: 90, medium: 140, high: 200 },   // m: drawn within
@@ -210,16 +211,16 @@ const canvas = (w, h) => { const c = document.createElement('canvas'); c.width =
 export function fitText(g, text, wide, big, least, font) { let px = big; for (; px > least; px -= 2) { g.font = font(px); if (g.measureText(text).width <= wide) return text; } g.font = font(least); let t = text; while (t.length > 3 && g.measureText(`${t}…`).width > wide) t = t.slice(0, -1).trimEnd(); return t === text ? t : `${t}…`; }
 const SANS = (b) => (px) => `${b} ${px}px "Helvetica Neue", Arial, sans-serif`;
 const PAINT = {
-  post(o, C) { const c = canvas(256, 256), g = c.getContext('2d'); o.plates.forEach((p, i) => { const y = i * 64; g.fillStyle = C.plate; g.fillRect(0, y, 256, 64); g.fillStyle = C.ink; g.textBaseline = 'middle'; g.textAlign = 'center'; g.fillText(fitText(g, p.name, 232, 30, 17, SANS('bold')), 128, y + 23); g.font = SANS('bold')(23); g.fillText(p.far, 128, y + 49); }); return c; },
+  post(o, C) { const c = canvas(256, 256), g = pen(c); o.plates.forEach((p, i) => { const y = i * 64; g.fillStyle = C.plate; g.fillRect(0, y, 256, 64); g.fillStyle = C.ink; g.textBaseline = 'middle'; g.textAlign = 'center'; g.fillText(fitText(g, p.name, 232, 30, 17, SANS('bold')), 128, y + 23); g.font = SANS('bold')(23); g.fillText(p.far, 128, y + 49); }); return c; },
   stop(o, C) {
-    const c = canvas(256, 256), g = c.getContext('2d'), [bg, ink, H] = C.bus; g.fillStyle = bg; g.fillRect(0, 0, 160, 160); g.fillStyle = ink; g.strokeStyle = ink; g.textAlign = 'center'; g.textBaseline = 'middle';
+    const c = canvas(256, 256), g = pen(c), [bg, ink, H] = C.bus; g.fillStyle = bg; g.fillRect(0, 0, 160, 160); g.fillStyle = ink; g.strokeStyle = ink; g.textAlign = 'center'; g.textBaseline = 'middle';
     if (H) { g.lineWidth = 12; g.beginPath(); g.arc(80, 80, 66, 0, 7); g.stroke(); g.font = SANS('bold')(92); g.fillText('H', 80, 86); }
     else { g.fillRect(34, 36, 92, 82); g.fillRect(44, 118, 18, 14); g.fillRect(98, 118, 18, 14); g.fillStyle = bg; g.fillRect(43, 50, 74, 34); g.fillRect(46, 98, 14, 9); g.fillRect(100, 98, 14, 9); }
     g.fillStyle = '#f4f4f0'; g.fillRect(0, 192, 256, 64); g.fillStyle = '#1b1d20'; g.fillText(fitText(g, o.name || 'Bus', 244, 34, 17, SANS('bold')), 128, 225);
     g.fillStyle = '#fbfbf7'; g.fillRect(160, 0, 96, 138); g.fillStyle = bg; g.fillRect(160, 0, 96, 18); g.fillStyle = '#3a3d42'; for (let i = 0; i < 11; i++) { g.fillRect(166, 26 + i * 10, 12, 3); for (let k = 0; k < 6; k++) if (lot(o.id, i * 7 + k) < 0.75) g.fillRect(184 + k * 11, 26 + i * 10, 7, 3); } return c;
   },
   view(o) {
-    const c = canvas(512, 256), g = c.getContext('2d'), P = o.seen, H = 256, s = g.createLinearGradient(0, 0, 0, H); s.addColorStop(0, '#cfe0ea'); s.addColorStop(1, '#eef0e6'); g.fillStyle = s; g.fillRect(0, 0, 512, H); if (!P.length) return c;
+    const c = canvas(512, 256), g = pen(c), P = o.seen, H = 256, s = g.createLinearGradient(0, 0, 0, H); s.addColorStop(0, '#cfe0ea'); s.addColorStop(1, '#eef0e6'); g.fillStyle = s; g.fillRect(0, 0, 512, H); if (!P.length) return c;
     const ups = P.map((p) => p.up), lo = Math.min(-0.05, ...ups), hi = Math.max(0.1, ...ups), X = (u) => 256 + u * 236, Y = (a) => 205 - (a - lo) / (hi - lo) * 80, pts = [[0, Y(lo) - 12], ...P.flatMap((p, i) => [[X(p.u), Y(p.up)], ...(i < P.length - 1 ? [[(X(p.u) + X(P[i + 1].u)) / 2, Math.max(Y(p.up), Y(P[i + 1].up)) + 10 + 12 * lot(o.id, i)]] : [])]), [512, Y(lo) - 6]];
     for (const [k, col] of [[-10, '#a9bcc6'], [12, '#6f8a7a'], [38, '#4f6d51']]) { g.fillStyle = col; g.beginPath(); g.moveTo(0, H); for (const [x, y] of pts) g.lineTo(x, k < 0 ? y + 0 : y + k + 8 * Math.sin(x * 0.03 + k)); g.lineTo(512, H); g.fill(); }
     g.fillStyle = '#1d2a33'; g.strokeStyle = '#1d2a33'; g.lineWidth = 1.5; for (const p of P) { const x = X(p.u), y = Y(p.up); g.beginPath(); g.moveTo(x, y); g.lineTo(x, y - 12); g.stroke(); g.save(); g.translate(x + 3, y - 14); g.rotate(-0.72); g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(`${fitText(g, p.name, 130, 19, 13, SANS('bold'))}${p.peak && p.ele ? ` ${Math.round(p.ele)}` : ''}`, 0, 0); g.restore(); }
@@ -227,7 +228,7 @@ const PAINT = {
   },
   // the trails round about, north up, and where you are
   board(o, C, W) {
-    const w = 512, h = 384, c = canvas(w, h), g = c.getContext('2d'), R = 1100, k = w / 2 / R, y0 = 218; g.fillStyle = '#dfe6cf'; g.fillRect(0, 0, w, h); const X = (x) => w / 2 + (x - o.x) * k, Y = (z) => y0 + (z - o.z) * k;
+    const w = 512, h = 384, c = canvas(w, h), g = pen(c), R = 1100, k = w / 2 / R, y0 = 218; g.fillStyle = '#dfe6cf'; g.fillRect(0, 0, w, h); const X = (x) => w / 2 + (x - o.x) * k, Y = (z) => y0 + (z - o.z) * k;
     { const n = 64, m = 48, f = canvas(n, m), q = f.getContext('2d'), I = q.createImageData(n, m), e = 2 * R / n; for (let j = 0; j < m; j++) for (let i = 0; i < n; i++) { const t = reliefAt(o.x + (i + 0.5) / n * 2 * R - R, o.z + ((j + 0.5) / m * h - y0) / k, e, W.ground); I.data.set([223 * t, 230 * t, 207 * t, 255], (j * n + i) * 4); } q.putImageData(I, 0, 0); g.imageSmoothingEnabled = true; g.drawImage(f, 0, 0, w, h); }
     const M = W.map, off = (p) => Math.abs(p[0] - o.x) > R * 1.4 || Math.abs(p[1] - o.z) > R * 1.4, line = (P, on) => { g.beginPath(); P.forEach((q, i) => (i ? g.lineTo(X(q[0]), Y(q[1])) : g.moveTo(X(q[0]), Y(q[1])))); if (on) g.fill(); else g.stroke(); }; g.lineJoin = g.lineCap = 'round';
     g.fillStyle = '#9cc4d8'; for (const P of M.lakes) if (!P.every(off)) line(P, true); for (const pass of [0, 1]) for (const r of M.roads) { if (r.pts.every(off)) continue; g.lineWidth = Math.max(2, r.w * k * 1.5) + (pass ? 0 : 1.6); g.strokeStyle = pass ? '#ffffff' : '#a8a698'; line(r.pts, false); }
@@ -293,7 +294,7 @@ export class Wayside {
     const R = WAYSIDE.READ[this.q], N = []; for (const a of this.up) { if (!PAINT[a.kind]) continue; const d = Math.hypot(a.spot.x - x, a.spot.z - z); if (d < R) N.push([d, a]); } N.sort((p, q) => p[0] - q[0]); const want = new Set(N.slice(0, WAYSIDE.FACES).map((n) => n[1]));
     for (const [a, m] of this.faces) if (!want.has(a)) { this.drop(m); this.faces.delete(a); }
     for (const a of want) if (!this.faces.has(a)) {
-      const o = this.plan(a); if (!o || a.kind === 'post' && !o.plates.length || a.kind === 'view' && !o.seen.length) continue; const map = new THREE.CanvasTexture(PAINT[a.kind](o, this.C, { ...(a.kind === 'board' ? { trails: this.o.trails(), map: this.o.map(), ground: this.o.ground } : {}), place: this.o.place })); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 4;
+      const o = this.plan(a); if (!o || a.kind === 'post' && !o.plates.length || a.kind === 'view' && !o.seen.length) continue; const map = painted(PAINT[a.kind](o, this.C, { ...(a.kind === 'board' ? { trails: this.o.trails(), map: this.o.map(), ground: this.o.ground } : {}), place: this.o.place })); map.anisotropy = 4;
       const m = new THREE.Mesh(faceGeometry(o, this.C), wettenAs(new THREE.MeshLambertMaterial({ map }), 'roof', 0)); m.name = 'lettering'; m.position.set(o.x, o.y, o.z); m.updateMatrix(); m.matrixAutoUpdate = false; this.root.add(m); this.faces.set(a, m); break;
     }
   }

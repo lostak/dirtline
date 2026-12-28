@@ -8,7 +8,7 @@ import { Run } from '../src/runs.js';
 import { polyLen, TrailIndex } from '../src/trails.js';
 import { World } from '../src/world.js';
 
-const ctx = () => new Proxy({ measureText: (t) => ({ width: t.length * 20 }), createLinearGradient: () => ({ addColorStop() {} }) }, { get: (o, k) => o[k] ?? (() => {}), set: (o, k, v) => { o[k] = v; return true; } });
+const ctx = () => new Proxy({ getImageData: (x, y, width, height) => ({ width, height }), measureText: (t) => ({ width: t.length * 20 }), createLinearGradient: () => ({ addColorStop() {} }) }, { get: (o, k) => o[k] ?? (() => {}), set: (o, k, v) => { o[k] = v; return true; } });
 globalThis.document ||= {}; globalThis.document.createElement = () => ({ getContext: ctx });
 const route = (pts, o = {}) => ({ name: 'Crank It Up', kind: 'mtb', diff: 1, width: 1.4, pts, len: polyLen(pts), ...o });
 const line = (dx, dz, n = 40, step = 10) => Array.from({ length: n }, (_, i) => ({ x: dx * i * step, z: dz * i * step }));

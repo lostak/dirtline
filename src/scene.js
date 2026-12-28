@@ -238,8 +238,8 @@ export function createScene(canvas, { antialias = true } = {}) {
   const gate = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, fog: false }));
   // the shadow map has the whole depth range: it is drawn from inside render(), where the near scene's share was set, and in 0..SPLIT
   // everything in it stood a twentieth nearer the sun, 4 m, so walls, roofs and jumps near the rider lay in their own shade
-  let near = 0, far = 1; const range = (a, b) => { gl.depthRange(near = a, far = b); }, shadows = renderer.shadowMap.render;
-  renderer.shadowMap.render = (...a) => { if (near === 0 && far === 1) return shadows.apply(renderer.shadowMap, a); gl.depthRange(0, 1); shadows.apply(renderer.shadowMap, a); gl.depthRange(near, far); };
+  let near = 0, far = 1; const range = (a, b) => { gl.depthRange(near = a, far = b); };
+  const wholeShadows = () => { const map = renderer.shadowMap, shadows = map.render; map.render = (...a) => { if (near === 0 && far === 1) return shadows.apply(map, a); gl.depthRange(0, 1); shadows.apply(map, a); gl.depthRange(near, far); }; }; wholeShadows();
   gate.name = 'farGate'; gate.userData.soon = gate.userData.untried = true; gate.frustumCulled = false; gate.renderOrder = LAST; gate.visible = false; gate.matrixAutoUpdate = false;
   gate.onBeforeRender = () => {
     if (!gate.visible) return;
@@ -326,6 +326,8 @@ export function createScene(canvas, { antialias = true } = {}) {
     follow(p) { const now = performance.now(), dt = Math.min(0.1, (now - skyT) / 1000); skyT = now; if (skies.tick(dt, p.y, () => performance.now())) { skyNow(); if ((litT += dt) > SKYLIGHT.EVERY) { litT = 0; lightSky(); } } fadeClouds(); sky.material.uniforms.time.value = performance.now() / 1000; sky.position.set(p.x, 0, p.z); showStars(sky.material.uniforms, sky.position, sunDir, this.ratio || renderer.getPixelRatio()); sun.target.position.set(p.x, p.y, p.z); sun.position.set(p.x + sunDir.x * 80, p.y + sunDir.y * 80, p.z + sunDir.z * 80); },
     // the clouds of fair weather, a little more of the next picture of them a frame (src/cloudmarch.js). p: where you are; under a closed lid there are none
     march(p, yaw, tier, dt) { return cloudSky < SKYC.DECK[1] && cloudSky > 0 && heaps.tend(renderer, { x: p.x + CLOUD_AT.x, z: p.z + CLOUD_AT.z, sun: sunDir, edge: CLOUD_AT.edge, time: performance.now() / 1000, yaw, tier }, dt); },
+    // the browser gave the graphics back after a crash (src/regain.js): three.js has a new shadow map by then, and the clouds' pictures are empty
+    lost() { near = 0; far = 1; wholeShadows(); heaps.lost(); },
     resize(dprCap) {
       const w = innerWidth, h = innerHeight;
       renderer.setPixelRatio(Math.min(devicePixelRatio || 1, dprCap));

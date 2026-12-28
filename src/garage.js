@@ -19,6 +19,8 @@ import { GEAR, GEAR_KINDS, ACH, gearItem, PRESET_N } from './progress.js';
 
 // ---------------- room + layout (pure) ----------------
 import { ROOM, PLINTH, EYE } from './room.js';
+import { painted, pen } from './pen.js';
+import { keepPrograms, neverDelete } from './regain.js';
 export { ROOM, PLINTH, EYE };
 const _aim = new THREE.Vector3();
 const WALLS = {
@@ -148,8 +150,8 @@ export function fmtA(v, f) {
 // ---------------- textures (browser only) ----------------
 function tex(w, h, draw, repeat) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
-  draw(c.getContext('2d'), w, h);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  draw(pen(c), w, h);
+  const t = painted(c); t.anisotropy = 4;
   if (repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat[0], repeat[1]); }
   return t;
 }
@@ -360,6 +362,7 @@ export class Garage {
     this.built = true;
     const coarse = this.h.coarse;
     const r = this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, powerPreference: 'high-performance' });
+    if (this.h.shy) neverDelete(r.getContext());
     r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.05;
     r.shadowMap.enabled = true; r.shadowMap.type = coarse ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     this.pr = Math.min(window.devicePixelRatio || 1, coarse ? 1.6 : 2); r.setPixelRatio(this.pr);
@@ -430,14 +433,9 @@ export class Garage {
     // a work stand and a spare wheel by the bench, for the shop feel
     const stand = new THREE.Mesh(tubeGeo(V(0, 0, 0), V(0, 1.2, 0), 0.02), steel); stand.position.set(5.2, 0, 4.0); S.add(stand);
 
-    try {
-      const pm = new THREE.PMREMGenerator(r);
-      const env = new THREE.Scene(); env.background = new THREE.Color('#3b3a38');
-      const sky = new THREE.Mesh(new THREE.PlaneGeometry(6, 3), new THREE.MeshBasicMaterial({ color: '#cfe4ff', side: THREE.DoubleSide })); sky.position.set(-3.4, 1.6, ROOM.z); env.add(sky);
-      const lamp = new THREE.Mesh(new THREE.BoxGeometry(8, 0.1, 0.5), new THREE.MeshBasicMaterial({ color: '#fff1dc' })); lamp.position.set(0, ROOM.h, 0); env.add(lamp);
-      S.environment = pm.fromScene(env, 0.02, 0.1, 30).texture; S.environmentIntensity = 0.6;
-      pm.dispose();
-    } catch (e) { /* plain lighting */ }
+    this.shine();   // (drawn on the graphics card alone: a crash there takes it)
+    this.canvas.addEventListener('webglcontextlost', () => { this.canvas.style.visibility = 'hidden'; });
+    this.canvas.addEventListener('webglcontextrestored', () => { this.shine(); this.canvas.style.visibility = ''; });
 
     this.riderRoot = new THREE.Group(); this.riderRoot.position.set(PLINTH.x, PLINTH.h, PLINTH.z); S.add(this.riderRoot);
     this.spin = 0; this.spinUser = 0; this.hop = null; this.t = 0;
@@ -448,6 +446,17 @@ export class Garage {
     this.items = new THREE.Group(); S.add(this.items);
     this.pick = []; this.ray = new THREE.Raycaster();
     this.bind();
+  }
+  // what the shop's metal and paint mirror
+  shine() {
+    try {
+      const pm = new THREE.PMREMGenerator(this.renderer);
+      const env = new THREE.Scene(); env.background = new THREE.Color('#3b3a38');
+      const sky = new THREE.Mesh(new THREE.PlaneGeometry(6, 3), new THREE.MeshBasicMaterial({ color: '#cfe4ff', side: THREE.DoubleSide })); sky.position.set(-3.4, 1.6, ROOM.z); env.add(sky);
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(8, 0.1, 0.5), new THREE.MeshBasicMaterial({ color: '#fff1dc' })); lamp.position.set(0, ROOM.h, 0); env.add(lamp);
+      const was = this.scene.environment; this.scene.environment = pm.fromScene(env, 0.02, 0.1, 30).texture; this.scene.environmentIntensity = 0.6;
+      pm.dispose(); if (was) was.dispose();
+    } catch (e) { /* plain lighting */ }
   }
   // (re)build the rider + bike in a kit (ids per kind)
   setRider(ids) {
@@ -791,6 +800,7 @@ export class Garage {
     if (document.hidden) return;
     const dt = Math.max(0, Math.min(0.05, (now - this.last) / 1000)); this.last = now;   // rAF time can trail the open() stamp
     this.update(dt);
+    if (this.h.shy) keepPrograms(this.renderer.info.programs);
     this.renderer.render(this.scene, this.camera);
   };
   update(dt) {

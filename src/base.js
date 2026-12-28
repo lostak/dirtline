@@ -8,6 +8,7 @@ import { bikeOn } from './cars.js';
 import { wettenAs, WET_U } from './rain.js';
 import { grained } from './woodgrain.js';
 import { hashStr, rng } from './geo.js';
+import { painted, pen } from './pen.js';
 
 export const TERRACE = { OUT: 3.15, EACH: 3.5, MOST: 3, R: 1.5, CELL: 60, SHOW: 110, DROP: 140, SLOPE: 0.2 };   // m: tables before a café: how far from its wall, wall for each, how many
 export const BASE = {
@@ -119,7 +120,7 @@ export const INK = ['#2f9e55', '#2b74d8', '#14171a', '#14171a', '#ef6a1a'];
 // you are, the park's name
 export function* paintMap(cv, { trails, lifts, name, here, ground }) {
   const by = trails.filter((t) => t.pts.some((p) => Math.hypot(p.x - here.x, p.z - here.z) < BASE.NEAR)); if (by.length > 2) trails = by;   // (a region has trails for miles)
-  const g = cv.getContext('2d'), [W, H] = BASE.PX, [nx, ny] = BASE.GRID, F = mapFrame(trails); g.fillStyle = '#cdd3b4'; g.fillRect(0, 0, W, H); if (!F) return;
+  const g = pen(cv), [W, H] = BASE.PX, [nx, ny] = BASE.GRID, F = mapFrame(trails); g.fillStyle = '#cdd3b4'; g.fillRect(0, 0, W, H); if (!F) return;
   const hs = new Float32Array((nx + 1) * (ny + 1)).fill(NaN); let lo = Infinity, hi = -Infinity;
   for (let j = 0; j <= ny; j++) { for (let i = 0; i <= nx; i++) { const h = ground(...F.back(i / nx * W, j / ny * H)); if (h != null) { hs[j * (nx + 1) + i] = h; lo = Math.min(lo, h); hi = Math.max(hi, h); } } if (j % 11 === 10) yield; }
   const small = document.createElement('canvas'); small.width = nx; small.height = ny; const s = small.getContext('2d'), cell = F.m * W / nx;
@@ -172,7 +173,7 @@ export class Bases {
     const g = S.geometry(B.tint); yield; B.seats = (S.seats || []).map((s) => ({ ...s, x: s.x + B.x, y: s.y + B.y, z: s.z + B.z })); B.mesh = new THREE.Mesh(g, this.mat ||= baseMaterial()); B.mesh.name = 'base'; B.mesh.position.set(B.x, B.y, B.z); B.mesh.castShadow = true; this.root.add(B.mesh);
     const o = B.things.find((t) => t.kind === 'board'), info = this.info && this.info(); if (!o || !info || !info.trails.length) return; yield;
     const cv = document.createElement('canvas'); [cv.width, cv.height] = BASE.PX; yield* paintMap(cv, { ...info, here: B, ground: this.at.far || this.at.ground });
-    const [w, h] = BASE.BOARD; B.map = new THREE.CanvasTexture(cv); B.map.colorSpace = THREE.SRGBColorSpace; B.map.anisotropy = 4; B.face = new THREE.Mesh(twoFaces(w, h, 0.012, 0.077), new THREE.MeshLambertMaterial({ map: B.map })); B.face.position.set(o.x - B.x, o.y - B.y + 0.75 + h / 2, o.z - B.z); B.face.rotation.y = o.yaw; B.mesh.add(B.face);
+    const [w, h] = BASE.BOARD; B.map = painted(cv); B.map.anisotropy = 4; B.face = new THREE.Mesh(twoFaces(w, h, 0.012, 0.077), new THREE.MeshLambertMaterial({ map: B.map })); B.face.position.set(o.x - B.x, o.y - B.y + 0.75 + h / 2, o.z - B.z); B.face.rotation.y = o.yaw; B.mesh.add(B.face);
   }
   down(B) { if (this.work && this.work.B === B) this.work = null; if (!B.mesh) return; this.root.remove(B.mesh); B.mesh.geometry.dispose(); if (B.map) { B.map.dispose(); B.face.geometry.dispose(); B.face.material.dispose(); } B.mesh = B.map = B.face = B.seats = null; }
   // the seats at the tables that stand near (x, z)

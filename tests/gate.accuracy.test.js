@@ -7,7 +7,7 @@ import { ARCH, GATE, SEVEN, archHalf, clothAt, gateShape, clockText, paintClock,
 import { SIGN, Signs, signSpot, runLines } from '../src/signs.js';
 import { polyLen, pointAt } from '../src/trails.js';
 
-const calls = []; const ctx = () => new Proxy({ measureText: (t) => ({ width: t.length * 20 }), createLinearGradient: () => ({ addColorStop() {} }) }, { get: (o, k) => o[k] ?? ((...a) => { calls.push([k, ...a]); }), set: (o, k, v) => { o[k] = v; return true; } });
+const calls = []; const ctx = () => new Proxy({ getImageData: (x, y, width, height) => ({ width, height }), measureText: (t) => ({ width: t.length * 20 }), createLinearGradient: () => ({ addColorStop() {} }) }, { get: (o, k) => o[k] ?? ((...a) => { calls.push([k, ...a]); }), set: (o, k, v) => { o[k] = v; return true; } });
 globalThis.document ||= {}; globalThis.document.createElement = () => { const c = ctx(); return { getContext: () => c }; };
 const route = (pts, o = {}) => ({ name: 'Crank It Up', kind: 'mtb', diff: 1, width: 1.4, pts, len: polyLen(pts), ...o }), bend = Array.from({ length: 60 }, (_, i) => ({ x: Math.sin(i / 6) * 14, z: -i * 4 }));
 
