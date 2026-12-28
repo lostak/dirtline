@@ -6,6 +6,7 @@
 import { setSnowLight } from './subsurface.js';
 import { FLUID_HERE } from './stir.js';
 import * as THREE from '../vendor/three.module.min.js';
+import { BY_WET, matterAs } from './matter.js';
 import { SNOW, SNOW_ON, SNOW_WHITE } from './winter.js';
 
 export const RAIN = {
@@ -188,7 +189,8 @@ export function wetten(m, k = RAIN.DARK, sheen = RAIN.SHEEN, snow = 0) {
 }
 // how wet things look, by surface (wet/dry albedo, sheen)
 export const WET_LOOK = { soil: [RAIN.DARK, RAIN.SHEEN], rock: [0.68, 0.2], wood: [0.62, 0.1], asphalt: [0.55, 0.45], roof: [0.75, 0.35], wall: [0.85, 0.05] };
-export const wettenAs = (m, kind, snow = SNOW.COVER[kind]) => wetten(m, ...WET_LOOK[kind], snow);
+// of: what it is made of (src/matter.js), if not what is usual for that; null: chalk, or it says so itself
+export const wettenAs = (m, kind, snow = SNOW.COVER[kind], of = BY_WET[kind], more = '') => { wetten(m, ...WET_LOOK[kind], snow); return of ? matterAs(m, of, more) : m; };
 // what grows by the trail is darker in the rain as the ground under it is (left dry it glowed there), a little less so: water
 // runs off a blade. No mirror: blades lie every way. For a material's own onBeforeCompile.
 export const DAMP = 0.7;

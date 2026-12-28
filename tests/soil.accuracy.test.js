@@ -134,7 +134,7 @@ test('along a trail it comes over metres, the same right across, and laying it t
   w.soilWant = null; w.layWay(g); assert.ok(w.toTint.has(g)); w.toTint.clear();
   // a jump on the gravel is pale too, one on the turf is not
   w.soilWant = { k: K1, red: 0 }; const j = new THREE.BufferGeometry(), f = (z) => ({ x: 0, z, dx: 0, dz: 1, halfW: 1.4 }); j.setAttribute('color', new THREE.BufferAttribute(new Float32Array(16), 4)); j.setAttribute('ride', new THREE.BufferAttribute(new Float32Array(12), 3)); j.userData.turf = [[f(20), 2], [f(180), 2]]; w.growTurf(j); const a = j.attributes.color.array; assert.equal(a[3], 1); assert.ok(a[11] > 1.5 && a[11] === a[15]);
-  assert.match(jumpMaterial().customProgramCacheKey(), /jump23/);
+  assert.match(jumpMaterial().customProgramCacheKey(), /jump24/);
 });
 
 test('the earth of a region: known where people ride, plausible anywhere, and one box at a time', async () => {

@@ -18,8 +18,10 @@ import { installSoftShadow } from './softshade.js';
 import { installSpeckGuard } from './speck.js';
 installSpeckGuard();     // no lit surface gives out a colour that is no number
 installSoftShadow();     // the shadow map's edges widen with the way from what throws them
+import { installMatter } from './matter.js';
 import { installSubsurface } from './subsurface.js';
 installSubsurface();     // sunlight under the skin and in the snow
+installMatter();         // and what each surface makes of it: roughness, metal, how much it mirrors
 installSkyLight();       // the sky's light by which way a surface faces, and the sky mirrored in what shines
 import { FARV } from './farview.js';
 import { SKYFIT } from './atmosphere.js';

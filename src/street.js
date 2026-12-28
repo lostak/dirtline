@@ -75,7 +75,7 @@ export function carMaterial(near = false) {
     sh.vertexShader = sh.vertexShader.replace('attribute float tinted;', 'attribute float tinted;' + PAINT_VERT_PARS).replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>' + WHEEL_NORMAL).replace('#include <begin_vertex>', '#include <begin_vertex>' + PAINT_VERT);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>' + PAINT_FRAG_PARS).replace(AFTER_PARS, AFTER_PARS + PAINT_FUNCS).replace('#include <color_fragment>', '#include <color_fragment>' + PAINT_COLOUR).replace('#include <opaque_fragment>', PAINT_LIGHT + '\n#include <opaque_fragment>');
   };
-  m.customProgramCacheKey = () => 'dl-car-5' + (near ? '-near' : ''); return wettenAs(m, 'roof');
+  m.customProgramCacheKey = () => 'dl-car-5' + (near ? '-near' : ''); return wettenAs(m, 'roof', undefined, null);   // (its lacquer and glass: src/carpaint.js)
 }
 // the measures of its cabin and wheels at every corner of g (0: no looking through its windows)
 function withCab(g, kind) {

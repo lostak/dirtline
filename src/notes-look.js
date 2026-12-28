@@ -33,7 +33,7 @@ export class NoteLook {
       const n = pos.length / 3, u = q.k % SIGN.COLS, v = Math.floor(q.k / SIGN.COLS), e = 0.004; for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { const X = a * W / 2, Q = Y + b * H / 2; pos.push(q.x + X * dz + 0.0235 * dx, y + Q, q.z - X * dx + 0.0235 * dz); uv.push((u + (a > 0 ? 1 - e : e)) / SIGN.COLS, 1 - (v + (b > 0 ? e : 1 - e)) / SIGN.ROWS); } idx.push(n, n + 1, n + 2, n, n + 2, n + 3);
     }
     const G = new THREE.BufferGeometry(); G.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); G.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); G.setIndex(idx); G.computeVertexNormals(); G.computeBoundingSphere();
-    this.put('wood', S.geometry('#ffffff'), this.mat ||= wettenAs(new THREE.MeshLambertMaterial({ vertexColors: true }), 'roof', 0.3)); this.put('face', G, this.ink ||= wettenAs(new THREE.MeshLambertMaterial({ map: atlas() }), 'roof', 0));
+    this.put('wood', S.geometry('#ffffff'), this.mat ||= wettenAs(new THREE.MeshLambertMaterial({ vertexColors: true }), 'roof', 0.3, 'wood')); this.put('face', G, this.ink ||= wettenAs(new THREE.MeshLambertMaterial({ map: atlas() }), 'roof', 0));
   }
   put(k, geo, mat) { const m = this[k] = new THREE.Mesh(geo, mat); m.name = `note ${k}`; m.matrixAutoUpdate = false; m.castShadow = k === 'wood'; m.receiveShadow = true; this.scene.add(m); }
   off(k) { if (this[k]) { this.scene.remove(this[k]); this[k].geometry.dispose(); this[k] = null; } }

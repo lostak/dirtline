@@ -1,6 +1,7 @@
 // Draws the trail's rocks and roots (src/detail.js) near the rider: two instanced draw calls, refilled as
 // the rider moves. Each sits on the surface the tyres touch, so what you see is what the bike rides over.
 import * as THREE from '../vendor/three.module.min.js';
+import { partOf } from './matter.js';
 import { sent } from './sent.js';
 import { wettenAs } from './rain.js';
 import { ROOT_DIVE, ROOTS } from './detail.js';
@@ -65,6 +66,8 @@ export const STONE_LOOK = { FINE: 0.95, COARSE: 0.33, GRAIN: 0.85, BLOTCH: 0.55,
 // size: how many times bigger all of it is, for bigger rocks. two: the shape has another in it. Moss grows on those that say so (aMoss, 0 .. 1), as much as
 // the logs round there have
 // foot: where in the shape's own measure it comes out of the ground
+// moss and lichen on a stone mirror nothing, and its deep cracks little
+export const MOSSED = `${partOf('bark', 'stoneMoss')} matK *= 0.4 + 0.6 * stoneH;`;
 export function stoneLook(m, size = 1, two = false, foot = 0) {
   const was = m.onBeforeCompile, K = STONE_LOOK, f = (v) => v.toFixed(3), e = 1.5 / ROCK.SIZE;
   m.onBeforeCompile = (sh, r) => {
@@ -156,7 +159,7 @@ export const ROOT_BARK = `
     diffuseColor.rgb = mix(vec3(0.022, 0.015, 0.010), diffuseColor.rgb, wood / max(1e-3, wood + damp * (1.0 - wood)));
     diffuseColor.a = wood + damp * (1.0 - wood); if (diffuseColor.a < 0.02) discard; }`;
 function rootMaterial() {
-  const m = wettenAs(new THREE.MeshLambertMaterial({ color: '#7d6a57', transparent: true, depthWrite: false }), 'wood'), was = m.onBeforeCompile, key = m.customProgramCacheKey;
+  const m = wettenAs(new THREE.MeshLambertMaterial({ color: '#7d6a57', transparent: true, depthWrite: false }), 'wood', undefined, 'bark'), was = m.onBeforeCompile, key = m.customProgramCacheKey;
   m.onBeforeCompile = (sh, r) => {
     was.call(m, sh, r);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aRoot; attribute float aRootY; attribute vec2 aFeed; varying vec4 vRoot;').replace('#include <begin_vertex>', '#include <begin_vertex>' + ROOT_GLSL);
@@ -208,7 +211,7 @@ export class TrailDetailView {
   // R: draw radius around the rider (m)
   constructor(root, R) {
     this.root = root; this.R = R; this.cx = Infinity; this.cz = Infinity; this.index = null;
-    const mat = nearer(stoneLook(wettenAs(new THREE.MeshLambertMaterial({ vertexColors: true }), 'rock'), 1, true, seatY));
+    const mat = nearer(stoneLook(wettenAs(new THREE.MeshLambertMaterial({ vertexColors: true }), 'rock', undefined, 'rock', MOSSED), 1, true, seatY));
     this.rocks = new THREE.InstancedMesh(cutBelow(rockGeometry(), seatY), mat, 4000);
     this.roots = new THREE.InstancedMesh(rootGeometry(), nearer(rootMaterial()), 2500);
     this.shape = new THREE.InstancedBufferAttribute(new Float32Array(2500 * 4), 4); this.shape.setUsage(THREE.DynamicDrawUsage); this.roots.geometry.setAttribute('aRoot', this.shape);

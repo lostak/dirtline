@@ -10,6 +10,7 @@
 // trees stay as full as near ones (plain mip-mapping thins cut-out foliage away with distance).
 // All of the shape is in the cut-out, so a tree needs fewer triangles than the solid ones did.
 import { SNOW, EVER_U } from './winter.js';
+import { FOLIAGE, MATTER_AT } from './matter.js';
 import { WET_U } from './rain.js';
 import { FALL, FALL_GLSL, TURN_GLSL, wearFall } from './autumn.js';
 import * as THREE from '../vendor/three.module.min.js';
@@ -569,6 +570,7 @@ export function wearFoliage(sh, window = true) {
       #ifdef USE_FOG
         if (leafy < 0.5 && dot(vFogV, vFogV) < seeReach2() && seeHole(vFogV, 0.0) > seeDots(gl_FragCoord.xy)) diffuseColor.a = 0.0;
       #endif` : ''}`)
+    .replace(MATTER_AT, `${FOLIAGE(`vFol.y < ${FOL.NEEDLE[3].toFixed(2)} || vFol.x > ${FOL.BURST[0].toFixed(2)}`)}\n${MATTER_AT}`)
     .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
       normal = normalize(vNormal);
       if (vFol.z < -0.5) { vec3 barkUp = viewMatrix[1].xyz; normal = normalize(normal - ${f2(BARK.DEEP)} * (barkLean.x * cross(normal, barkUp) + barkLean.y * barkUp)); }

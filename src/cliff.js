@@ -141,7 +141,7 @@ export const CLIFF_MAP = `
             rock = mix(rock, ${v3(CLIFF.MOSS.HUE)} * (0.4 + 1.2 * dn) / max(face, 0.2) * (0.55 + 0.45 * face), green);
           }
           rock *= face; rock /= 1.0 + mesa * ${f(MESA.GLARE)} * rock.r * rock.r;   // (red that is too light turns pink)
-          diffuseColor.rgb = mix(diffuseColor.rgb, rock * mix(1.0, ${f(CLIFF.GRAIN[0])} + dn * ${f(CLIFF.GRAIN[1])}, dfade), steep);
+          diffuseColor.rgb = mix(diffuseColor.rgb, rock * mix(1.0, ${f(CLIFF.GRAIN[0])} + dn * ${f(CLIFF.GRAIN[1])}, dfade), steep); matRock = max(matRock, steep);
         }`;
 
 // Shade in an aerial photo is lit by the sky, so it is blue: under trees and on hills' far sides the riding ground looked

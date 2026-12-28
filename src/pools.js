@@ -63,7 +63,7 @@ export function poolMaterial(time) {
       #endif
       #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'dl-pool-1'; return wettenAs(m, 'roof');
+  m.customProgramCacheKey = () => 'dl-pool-1'; return wettenAs(m, 'roof', undefined, 'rock', 'if (vPool > 0.5) matR = 0.0;');   // (the water mirrors for itself)
 }
 // all of them, whose level is known, as one mesh; null when there is none
 export function poolMesh(pools, ground, mat) {
