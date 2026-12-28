@@ -54,6 +54,12 @@ test('the square round the rider: nothing where there is no water about, wheels 
   water = true; for (let i = 0; i < 80; i++) go(4 + i * 0.1); assert.ok(FLUID_U.fluidT.value && FLUID_U.fluidC.value.w === 1); assert.equal(go(12), true); assert.equal(go(12.1, 1), false, 'in the air'); assert.equal(go(40), false, 'put there'); water = false; for (let i = 0; i < 60; i++) go(40); assert.equal(FLUID_U.fluidC.value.w, 0); S.dispose(); assert.equal(FLUID_U.fluidT.value, null);
 });
 
+test('still water that no wheel has touched yet is left as it is: there is no picture of its waves to read', () => {
+  const S = new Stir((x, z, o) => { o[0] = 0.2; }, () => true); for (let i = 0; i < 60; i++) S.update(1 / 60, 0, 0);
+  assert.equal(FLUID_U.fluidT.value, null); assert.equal(FLUID_U.fluidC.value.w, 0, 'an empty picture reads as a steep slope all over: a flat bright sheet round the rider');
+  for (let i = 0; i < 40; i++) { S.wheels('me', i * 0.1, 0, -Math.PI / 2, 0, 1 / 60); S.update(1 / 60, i * 0.1, 0); } assert.ok(FLUID_U.fluidT.value && FLUID_U.fluidC.value.w === 1, 'a wheel in it, and it shows'); S.dispose();
+});
+
 test('fast enough to run beside everything else', () => {
   const s = made(still(0.2)), t0 = performance.now(); let n = 0; while (performance.now() - t0 < 250) { s.high = 1; s.step(1 / 60); n++; } assert.ok(250 / n < 3, `${(250 / n).toFixed(2)} ms a step`);
 });

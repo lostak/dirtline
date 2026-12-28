@@ -24,11 +24,15 @@ const holds = (i, p) => ((i * 61) & 63) / 64 < (Math.hypot(p[5] || 0, p[6] || 0)
 // On a steep hillside a stand is not one wide card, or it would have to be pulled askew to follow the ground (a cliff was covered in slanted green scales):
 // its trees stand each on a card of its own, upright, about its middle. FROM: slope (rise by run) from which; AT: where, m; SIZE: of theirs;
 // SMALL: slope from which they are stunted .. as small as TINY; LEAN: how far the foot of one may be pulled along the slope at most
-export const STEEP = { FROM: 0.62, AT: [[0, 1.2], [-5.2, -2.6], [4.8, -3.4]], SIZE: [0.99, 0.84, 0.92], SMALL: [0.9, 1.7], TINY: 0.55, LEAN: 0.3 };
+export const STEEP = { FROM: 0.62, AT: [[0, 1.2], [-5.2, -2.6], [4.8, -3.4]], SIZE: [0.99, 0.84, 0.92], SMALL: [0.9, 1.7], TINY: 0.55, LEAN: 0.3, WALL: [1.15, 1.8], CLING: 0.1 };
+// On a rock wall a tree here and there holds on (the photo shows its shaded cracks as dark as woods): does this one? r: its number, 0 .. 1.
+// s: slope there; WALL: slope from which some are missing .. all but CLING of them are
+export const clings = (s, r) => r < 1 - (1 - STEEP.CLING) * Math.min(1, Math.max(0, (s - STEEP.WALL[0]) / (STEEP.WALL[1] - STEEP.WALL[0])));
+const lotOf = (i) => (Math.imul(i + 1, 2654435761) >>> 0) / 4294967296;
 export function* onSteep(p, thick, i) {
   const s = Math.hypot(p[5] || 0, p[6] || 0); if (s < STEEP.FROM) { yield p; return; }
   const k = Math.min(1, Math.max(0, (s - STEEP.SMALL[0]) / (STEEP.SMALL[1] - STEEP.SMALL[0]))), small = 1 - (1 - STEEP.TINY) * k, a = i * 2.39996, c = Math.cos(a), n = Math.sin(a), many = (p[4] || 1) < 1 || thick < FARF.STAND ? 1 : 3;
-  for (let q = 0; q < many; q++) { const [u, v] = many > 1 ? STEEP.AT[q] : [0, 0], x = u * c - v * n, z = u * n + v * c; yield [p[0] + x, p[1] + x * (p[5] || 0) + z * (p[6] || 0), p[2] + z, p[3], Math.min(p[4] || 1, many > 1 ? STEEP.SIZE[q] : 0.99) * small, p[5], p[6]]; }
+  for (let q = 0; q < many; q++) { if (!clings(s, lotOf(i * 3 + q))) continue; const [u, v] = many > 1 ? STEEP.AT[q] : [0, 0], x = u * c - v * n, z = u * n + v * c; yield [p[0] + x, p[1] + x * (p[5] || 0) + z * (p[6] || 0), p[2] + z, p[3], Math.min(p[4] || 1, many > 1 ? STEEP.SIZE[q] : 0.99) * small, p[5], p[6]]; }
 }
 // spots: findSpires' numbers; place(u, v, i) -> [x, y, z, kind (leafy: true, spruce: false, or 'pine'), size (1), slope east, slope
 // south (0)] in the world, or null where no tree may stand; o: the mesh's origin. A tree smaller than 1 stands on its own.

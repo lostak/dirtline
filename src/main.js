@@ -532,6 +532,7 @@ const riderDetail = () => (P.life === 'high' ? 2 : 1);   // you are the one that
 function dressWorld(was = null) {
   const smooth = smoothed(), again = (k) => !was || was[k] !== P[k];
   if (again('plants') || was.smooth !== smooth) { for (const o of [grass, scrub, desert]) o.setQuality(P.plants); for (const o of [understory, strew, climbers, hedges]) o.setQuality(P.plants, smooth); for (const o of [grass, understory, scrub, desert, climbers, strew]) o.reset(); }
+  if (world && again('plants')) { world.plants = P.plants; if (world.reeds) world.reeds.setQuality(P.plants); }
   if (again('shade')) { groundShade.setQuality(P.shade); groundShade.reset(); }
   if (again('life')) for (const o of [wildlife, crowd, walkers]) { o.setQuality(P.life); o.reset(); }
   if (rider) recut(rider, riderDetail());
@@ -597,7 +598,7 @@ async function startRide(p) {
   const token = {}; ride = { token, place: p, frame, routes: [], listed: [], run: null, lift: null, cam: 0, startAlt: 0, placeKey: `${p.lat.toFixed(3)},${p.lon.toFixed(3)}`, drawn: [], offers: [] };
   { const t = decodeTrail(p.drawn); if (t) sketches.add(t); ride.drawn = hereOf(sketches.all, p.lat, p.lon); }   // (one that came with a link is yours to keep)
   world.update(0, 0);   // the start's ground is asked for now
-  world.onWater = () => { grass.reset(); understory.reset(); scrub.reset(); desert.reset(); strew.reset(); };          // tufts planted before the lakes were known come out of them
+  world.onWater = () => { if (world.reeds) world.reeds.reset(); grass.reset(); understory.reset(); scrub.reset(); desert.reset(); strew.reset(); };          // tufts planted before the lakes were known come out of them
   { const s = spotOf(p); world.loadWater(p.lat, p.lon, undefined, s && s.id); }
   peakLabels.set([]);
   world.loadPeaks(p.lat, p.lon).then((pk) => { if (ride && ride.token === token) peakLabels.set(pk); });
