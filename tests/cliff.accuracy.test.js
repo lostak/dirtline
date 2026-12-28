@@ -18,9 +18,10 @@ test('a wall keeps its own colour: red stays red, grey grey; blue shadow and gre
   for (const c of [moab, chief, shadow, bush, snow]) assert.ok(lum(c) >= CLIFF.LUM[0] - 1e-9 && lum(c) <= CLIFF.LUM[1] + 1e-9);
 });
 
-test('rock starts at 37 degrees and is everywhere past 52; a trail down a 30 degree slope is still ground', () => {
+test('rock starts at 41 degrees and is everywhere past 55; a trail down a 30 degree slope is still ground', () => {
   const up = (deg) => Math.cos(deg * Math.PI / 180);
-  assert.equal(cliffShare(up(30)), 0); assert.equal(cliffShare(up(36.5)), 0); assert.ok(cliffShare(up(45)) > 0.2 && cliffShare(up(45)) < 0.8); assert.equal(cliffShare(up(52)), 1);
+  assert.equal(cliffShare(up(30)), 0); assert.equal(cliffShare(up(41)), 0, 'an alp is green as steep as that'); assert.ok(cliffShare(up(48)) > 0.2 && cliffShare(up(48)) < 0.8); assert.equal(cliffShare(up(55)), 1);
+  assert.ok(CLIFF_MAP.includes(`(steep - ${CLIFF.LEAST.toFixed(3)}) / ${(1 - CLIFF.LEAST).toFixed(3)}`) && CLIFF.LEAST < 0.05, 'a trace of it is not looked at');
   let last = 0; for (let d = 0; d < 90; d++) { const s = cliffShare(up(d)); assert.ok(s >= last); last = s; }
 });
 

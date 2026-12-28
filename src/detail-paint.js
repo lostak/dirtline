@@ -1,8 +1,8 @@
 // The ground's detail, a tile of 256 dots: in red smooth noise that breaks up what a photo has as one flat colour, in green and blue the low
 // growth on open hillsides (src/hillside.js). Pure: the tile worker paints it (0.1 s of a slow phone the loading screen used to wait for).
-import { paintHill } from './hillside.js';
+import { paintHill, DETAIL_N } from './hillside.js';
+export { DETAIL_N };
 
-export const DETAIL_N = 256;
 // rows from the bottom up, as a texture has them
 export function paintDetail(N = DETAIL_N) {
   const hill = paintHill(N), px = new Uint8Array(N * N * 4);
