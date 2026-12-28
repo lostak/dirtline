@@ -54,7 +54,7 @@ export function dropAt(p, at) {
 
 const WOOD = '#7d6f60', ARMC = '#6f6256', IRON = '#7d8588', GLASS = '#c9d4d0', CANC = '#8f979b';
 export function poleShape(can = false, far = false) {
-  const S = new Shape(), { H, ARM } = POLES, n = far ? 4 : 8;
+  const S = new Shape(true), { H, ARM } = POLES, n = far ? 4 : 10;
   S.tube([0, -1, 0], [0, H, 0], 0.155, 0.1, n, WOOD); S.box(0, H - 0.6, 0.12, ARM, 0.055, 0.045, ARMC); if (far) return S;
   S.tube([0, H, 0], [0, H + 0.05, 0], 0.1, 0.02, n, WOOD); for (const s of [1, -1]) S.tube([s * 0.55, H - 0.62, 0.14], [0, H - 1.15, 0.1], 0.016, 0.016, 4, IRON);
   for (const a of [-0.9, 0.45, 0.9]) S.tube([a * ARM, H - 0.55, 0.12], [a * ARM, H - 0.4, 0.12], 0.045, 0.03, 6, GLASS);

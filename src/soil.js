@@ -37,6 +37,13 @@ export function patchTint(c, k, woods = 0, red = 0) {
   const own = photoAlbedo(l), L = LUM(own), dirt = SOIL.REF.map((v, i) => v * k[i]), D = LUM(dirt), to = Math.min(PATCH.LIGHT, L * paleOf(LUM(l)) * (PATCH.SOIL * soil + PATCH.STONE * stone) / bare);
   const q = Math.min(PATCH.MOST, Math.max(PATCH.LEAST, 1 + (to / D - 1) * PATCH.K * w)); return dirt.map((v, i) => q * (1 + (own[i] / L / (v / D) - 1) * PATCH.HUE * w));
 }
+// A forest road or a footpath is dustier and paler than a trail there would be, PACK times, but no paler than TOP (fresh limestone under the sun is that
+// bright, and no road of it is white), or OVER times the trail where the whole country is paler still. t: the patch's tint for a trail
+// (patchTint); base: the road's own colour before the soil's tint k. What the road is multiplied by, its hue the patch's as before
+export const FOREST_ROAD = { PACK: 1.7, TOP: 0.16, OVER: 1.1 };
+export function roadTint(t, base, k) {
+  const R = FOREST_ROAD, trail = LUM(SOIL.REF.map((v, i) => v * k[i] * t[i])), whole = LUM(SOIL.REF.map((v, i) => v * k[i])), now = LUM(base.map((v, i) => v * k[i] * t[i])), q = Math.min(trail * R.PACK, Math.max(R.TOP, whole * R.OVER)) / now; return t.map((v) => v * q);
+}
 // GLSL: gravel, silt and the like that are part of the place's dirt (uniform vec3 soilK): PURE of its hue and the rest grey, with this much light of its own in
 // plain brown country. (A brown of its own times soilK would turn green where the earth is grey.) And its twin
 export const ofSoil = (light, pure) => `(mix(vec3(dot(soilK, vec3(${[0.3, 0.59, 0.11].map((w, i) => (w * SOIL.REF[i]).toFixed(6)).join(', ')}))), soilK * vec3(${SOIL.REF.map((v) => v.toFixed(4)).join(', ')}), ${pure.toFixed(2)}) * ${(light / LUM(SOIL.REF)).toFixed(3)})`;

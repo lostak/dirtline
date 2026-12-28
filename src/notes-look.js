@@ -4,6 +4,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { NOTE } from './notes.js';
 import { Shape } from './lifts.js';
 import { wettenAs } from './rain.js';
+import { grained } from './woodgrain.js';
 import { lot } from './house-style.js';
 
 export const SIGN = { W: 0.98, H: 0.5, Y: 1.18, COLS: 3, ROWS: 4, PX: [340, 172] };   // m: the plank and the height of its middle; the picture with all phrases
@@ -26,14 +27,14 @@ export class NoteLook {
   // near: Notes.round; ground(x, z) -> m or null
   show(near, ground) {
     const on = near.map((q) => [q, ground(q.x, q.z)]).filter(([, y]) => y != null), sig = on.map(([q, y]) => `${q.key}${q.k}${y.toFixed(1)}`).sort().join(); if (sig === this.sig) return; this.sig = sig; this.off('wood'); this.off('face'); if (!on.length) return;
-    const S = new Shape(), pos = [], uv = [], idx = [], { W, H, Y } = SIGN;
+    const S = new Shape(true), pos = [], uv = [], idx = [], { W, H, Y } = SIGN;
     for (const [q, y] of on) {
       const dx = Math.sin(q.y), dz = Math.cos(q.y); S.at(q.x, y, q.z, dx, dz);
       S.tube([0, -0.25, -0.06], [0.02, Y + H / 2 + 0.06, -0.06], 0.045, 0.038, 6, '#5d4630', true); S.box(0, Y, 0, W / 2, H / 2, 0.022, '#6a4d31'); for (const s of [-1, 1]) S.box(0.01, Y + s * H * 0.28, 0.026, 0.016, 0.016, 0.006, '#b9b4a8');
       const n = pos.length / 3, u = q.k % SIGN.COLS, v = Math.floor(q.k / SIGN.COLS), e = 0.004; for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { const X = a * W / 2, Q = Y + b * H / 2; pos.push(q.x + X * dz + 0.0235 * dx, y + Q, q.z - X * dx + 0.0235 * dz); uv.push((u + (a > 0 ? 1 - e : e)) / SIGN.COLS, 1 - (v + (b > 0 ? e : 1 - e)) / SIGN.ROWS); } idx.push(n, n + 1, n + 2, n, n + 2, n + 3);
     }
     const G = new THREE.BufferGeometry(); G.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); G.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); G.setIndex(idx); G.computeVertexNormals(); G.computeBoundingSphere();
-    this.put('wood', S.geometry('#ffffff'), this.mat ||= wettenAs(new THREE.MeshLambertMaterial({ vertexColors: true }), 'roof', 0.3, 'wood')); this.put('face', G, this.ink ||= wettenAs(new THREE.MeshLambertMaterial({ map: atlas() }), 'roof', 0));
+    this.put('wood', S.geometry('#ffffff'), this.mat ||= wettenAs(grained(new THREE.MeshLambertMaterial({ vertexColors: true })), 'roof', 0.3, 'wood')); this.put('face', G, this.ink ||= wettenAs(new THREE.MeshLambertMaterial({ map: atlas() }), 'roof', 0));
   }
   put(k, geo, mat) { const m = this[k] = new THREE.Mesh(geo, mat); m.name = `note ${k}`; m.matrixAutoUpdate = false; m.castShadow = k === 'wood'; m.receiveShadow = true; this.scene.add(m); }
   off(k) { if (this[k]) { this.scene.remove(this[k]); this[k].geometry.dispose(); this[k] = null; } }

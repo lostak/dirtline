@@ -8,6 +8,7 @@ import { pxToLat, pxToLon } from './geo.js';
 import { lot } from './house-style.js';
 import { Shape } from './lifts.js';
 import { wettenAs } from './rain.js';
+import { grained } from './woodgrain.js';
 import { windowLight } from './scene.js';
 import { CAMP, CAMP_DRAW, CAMP_THINGS, allPitches, campSort, lies } from './camp.js';
 
@@ -194,7 +195,7 @@ export function draw(S, o, C) {
 function litMaterial() {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   m.onBeforeCompile = (sh) => { sh.uniforms.uLit = windowLight; sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float glow; varying float vGlow;').replace('#include <color_vertex>', '#include <color_vertex>\nvGlow = glow;'); sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vGlow; uniform float uLit;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nif (vGlow > 0.0) totalEmissiveRadiance += vColor.rgb * vec3(0.72, 0.5, 0.3) * vGlow * uLit; else totalEmissiveRadiance += vec3(1.0, 0.66, 0.34) * 0.6 * -vGlow * uLit;'); };
-  m.customProgramCacheKey = () => 'dl-wayside-1'; return wettenAs(m, 'roof');
+  m.customProgramCacheKey = () => 'dl-wayside-1'; return wettenAs(grained(m), 'roof');
 }
 
 // how light the land at (x, z) is on a map, the light from the north-west: 1 where it is level, and where the ground is not in
@@ -277,7 +278,7 @@ export class Wayside {
   update(x, z) { if (!this.list.length || this.work || this.here && Math.hypot(x - this.here[0], z - this.here[1]) < WAYSIDE.MOVE && !(this.wait && performance.now() > this.wait)) return; this.here = [x, z]; this.wait = 0; this.work = this.make(x, z); }
   tick(x, z) { if (this.work) { if (this.work.next().done) this.work = null; } else if (this.mesh) this.letter(x, z); }
   *make(x, z) {
-    const S = new Shape(), R = WAYSIDE.R[this.q]; let all = true, t0 = performance.now(); const L = [];
+    const S = new Shape(true), R = WAYSIDE.R[this.q]; let all = true, t0 = performance.now(); const L = [];
     for (const a of this.near(x, z, R)) { const o = this.plan(a); if (o === null) all = false; else if (o) { draw(S, o, this.C); L.push(a); } if (performance.now() - t0 > 0.6) { yield; t0 = performance.now(); } }
     yield; const old = this.mesh; this.mesh = null; this.up = L;
     if (S.pos.length) { const G = S.geometry('#ffffff'), glow = new Float32Array(S.col.length); for (const [i, j, v] of S.lit || []) for (let q = i; q < j; q++) glow[q] = v; G.setAttribute('glow', new THREE.BufferAttribute(glow, 1)); const m = this.mesh = new THREE.Mesh(G, this.mat ||= litMaterial()); m.name = 'wayside'; m.matrixAutoUpdate = false; m.castShadow = m.receiveShadow = true; this.root.add(m); }

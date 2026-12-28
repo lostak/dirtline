@@ -6,6 +6,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { LIFT, Shape, TINT, hall } from './lifts.js';
 import { bikeOn } from './cars.js';
 import { wettenAs, WET_U } from './rain.js';
+import { grained } from './woodgrain.js';
 import { hashStr, rng } from './geo.js';
 
 export const TERRACE = { OUT: 3.15, EACH: 3.5, MOST: 3, R: 1.5, CELL: 60, SHOW: 110, DROP: 140, SLOPE: 0.2 };   // m: tables before a café: how far from its wall, wall for each, how many
@@ -71,7 +72,7 @@ const WOOD = '#8a6c4b', WOOD2 = '#7c6041', LOG = '#7a5a3b', STEEL = '#8f969c', D
 const FRAMES = ['#c8372d', '#2f6fd0', '#e2a72e', '#3a8f5c', '#d9d6cc', '#22262e', '#e0672b', '#3aa3a8', '#7a4bb0'];
 // a Shape whose corners also know how far the wind moves them (m)
 export class Loose extends Shape {
-  constructor() { super(); this.sway = []; this.k = 0; }
+  constructor() { super(true); this.sway = []; this.k = 0; }
   v(p, c) { super.v(p, c); this.sway.push(typeof this.k === 'function' ? this.k(p) : this.k); }
   geometry(tint) { const g = super.geometry(tint); g.setAttribute('sway', new THREE.Float32BufferAttribute(this.sway, 1)); return g; }
 }
@@ -146,7 +147,7 @@ export function twoFaces(w, h, front, back) {
 export function baseMaterial() {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   m.onBeforeCompile = (sh) => { sh.uniforms.baseWind = WET_U; sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float sway; uniform vec4 baseWind;').replace('#include <begin_vertex>', '#include <begin_vertex>\n  transformed.xz += vec2(0.55, 1.0) * sway * (sin(baseWind.z * 2.3 + position.x * 1.9 + position.y * 1.4) + 0.4 * sin(baseWind.z * 5.1 + position.y * 3.0));'); };
-  m.customProgramCacheKey = () => 'dl-base-1'; return wettenAs(m, 'wood');
+  m.customProgramCacheKey = () => 'dl-base-1'; return wettenAs(grained(m), 'wood');
 }
 export class Bases {
   // at: { ground(x, z) -> height or null, free(x, z, r), yard(id, roads) }; info() -> { trails, lifts, name } for the boards

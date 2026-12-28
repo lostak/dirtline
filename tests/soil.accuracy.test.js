@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import * as THREE from '../vendor/three.module.min.js';
-import { SOIL, SOIL_U, EASE, PATCH, soilSum, dirtTint, patchTint, redRock, redStone, easeSoil } from '../src/soil.js';
+import { SOIL, SOIL_U, EASE, PATCH, FOREST_ROAD, soilSum, dirtTint, patchTint, roadTint, redRock, redStone, easeSoil } from '../src/soil.js';
 import { srgbToLinear } from '../src/phototrue.js';
 import { World, groundMaterial, trailMaterial, jumpMaterial, sinkAt, SINK, TRAIL_GRAIN, TRAIL_EDGE, TURF_U } from '../src/world.js';
 import { paintSward, SWARD } from '../src/sward-paint.js';
@@ -123,6 +123,19 @@ test('a trail over pale gravel is pale and greyer, over turf, in the woods and o
   const some = patchTint([188, 192, 172], K1), dark = patchTint([92, 72, 50], [2.2, 2.2, 2.2]); assert.ok(lum(dirt(some)) > lum(SOIL.REF) * 1.3, 'gravel with a little grass in it is still gravel'); assert.ok(lum(dirt(dark)) < lum(SOIL.REF) && dark[0] >= PATCH.LEAST * 0.8, 'a dark bank in pale country is darker');
   // told against the dirt round about: where all of it is pale already there is little to add
   const pale = [2.8, 2.9, 3.2], there = lum(dirt(patchTint(GRAVEL, pale)).map((v, i) => v * pale[i])); assert.ok(lum(patchTint(GRAVEL, pale)) < lum(g) * 0.6 && there <= PATCH.LIGHT * 1.02, `${there}`);
+});
+test('a forest road is paler than a trail there, never white, and lies as the patch has it', () => {
+  const road = [0.266, 0.198, 0.133], path = [0.184, 0.117, 0.068], on = (b, t, k) => lum(b.map((v, i) => v * k[i] * t[i]));
+  for (const k of [K1, [0.88, 1.2, 1.54], [1.9, 1.95, 2.1]]) for (const c of [GRAVEL, TURF, [92, 72, 50]]) for (const base of [road, path]) {
+    const p = patchTint(c, k), t = roadTint(p, base, k), trail = lum(SOIL.REF.map((v, i) => v * k[i] * p[i])), whole = lum(SOIL.REF.map((v, i) => v * k[i])), is = on(base, t, k), top = Math.max(FOREST_ROAD.TOP, whole * FOREST_ROAD.OVER);
+    assert.ok(Math.abs(is - Math.min(trail * FOREST_ROAD.PACK, top)) < 1e-9, `${c} ${is}`); assert.ok(is < 0.2, `no white road: ${is}`); assert.ok(Math.abs(t[0] / t[2] - p[0] / p[2]) < 1e-9, 'its hue is the patch\'s');
+  }
+  assert.ok(on(road, roadTint([1, 1, 1], road, K1), K1) > lum(SOIL.REF) * 1.5, 'in brown country a road is still told from a trail');
+  // laid twice it is the same
+  const w = Object.create(World.prototype), n = 5, P = [], T = [], C = [], W = []; w.canopyAt = () => 0; w.coverAt = () => GRAVEL; w.soilWant = { k: [0.88, 1.2, 1.54], red: 0 };
+  for (let q = 0; q < 12; q++) for (const s of [-2, -1.5, 0, 1.5, 2]) { P.push(s, 0, q * 4); T.push(s, q * 4, 1.5); C.push(...road, 0.9); W.push(0, 0.5); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('trl', new THREE.Float32BufferAttribute(T, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 4)); g.setAttribute('way', new THREE.Float32BufferAttribute(W, 2)); g.userData.across = n;
+  w.layWay(g); const A = g.attributes.color.array, L = () => lum([0, 1, 2].map((i) => A[i] * w.soilWant.k[i])), was = L(); assert.ok(Math.abs(was - FOREST_ROAD.TOP) < 0.01, `${was}`); w.layWay(g); assert.ok(Math.abs(L() - was) < 1e-5);
 });
 test('along a trail it comes over metres, the same right across, and laying it twice changes nothing', () => {
   const w = Object.create(World.prototype), n = 5, m = 60, P = [], T = [], C = [], W = []; w.canopyAt = () => 0; w.coverAt = (x, z) => (z > 100 ? GRAVEL : TURF); w.soilWant = { k: K1, red: 0 };
