@@ -6,6 +6,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { partOf } from './matter.js';
 import { sent } from './sent.js';
 import { wettenAs } from './rain.js';
+import { GRAIN, isWood } from './woodgrain.js';
 import { tarTexture } from './roads.js';
 
 const TINTS = ['#b3372e', '#2b5f8f', '#2f3338', '#3d7a4e', '#c98a2b', '#44525e'];
@@ -91,8 +92,12 @@ export function ropeAt(loop, d, o, from = 0) {
 // Collects coloured faces. TINT: the lift's own colour (an instance's, or the one given to `geometry`).
 export const TINT = 'tint';
 const STRIPE = '#f2f2ee', STEEL = '#8f969c', DARK = '#33383d', PALE = '#c9cdd0', GLASS = '#31414d', CONCRETE = '#9a978f';
+// a box's six faces: [across which axis, its corners]
+const FACES = [[0, [[1, -1, 1], [1, -1, -1], [1, 1, -1], [1, 1, 1]]], [0, [[-1, -1, -1], [-1, -1, 1], [-1, 1, 1], [-1, 1, -1]]], [1, [[-1, 1, 1], [1, 1, 1], [1, 1, -1], [-1, 1, -1]]], [1, [[-1, -1, -1], [1, -1, -1], [1, -1, 1], [-1, -1, 1]]], [2, [[-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]]], [2, [[1, -1, -1], [-1, -1, -1], [-1, 1, -1], [1, 1, -1]]]];
+// a ball of 80 triangles: an octahedron would do for a pebble, this has room for a stone's own faces
+const BALL = (() => { const g = new THREE.IcosahedronGeometry(1, 1).attributes.position.array, o = []; for (let i = 0; i < g.length; i += 9) o.push([0, 3, 6].map((k) => [g[i + k], g[i + k + 1], g[i + k + 2]])); return o; })();
 export class Shape {
-  constructor() { this.pos = []; this.col = []; this.m = null; }
+  constructor(grains = false) { this.pos = []; this.col = []; this.m = null; this.nor = []; this.gra = []; this.grains = grains; }
   // everything added next stands at (x, y, z), its +z turned to (dx, dz)
   at(x, y, z, dx = 0, dz = 1) { this.m = [x, y, z, dx, dz]; return this; }
   v(p, c) { const m = this.m; if (m) this.pos.push(m[0] + p[0] * m[4] + p[2] * m[3], m[1] + p[1], m[2] - p[0] * m[3] + p[2] * m[4]); else this.pos.push(...p); this.col.push(c); }
@@ -100,15 +105,34 @@ export class Shape {
   // a box round (x, y, z), half sizes; tip: radians its top leans back (towards -z)
   box(x, y, z, hx, hy, hz, col, tip = 0) {
     const c = Math.cos(tip), s = Math.sin(tip), P = (i, j, k) => [x + i * hx, y + j * hy * c + k * hz * s, z - j * hy * s + k * hz * c];
-    for (const [a, b, d, e] of [[[1, -1, 1], [1, -1, -1], [1, 1, -1], [1, 1, 1]], [[-1, -1, -1], [-1, -1, 1], [-1, 1, 1], [-1, 1, -1]], [[-1, 1, 1], [1, 1, 1], [1, 1, -1], [-1, 1, -1]], [[-1, -1, -1], [1, -1, -1], [1, -1, 1], [-1, -1, 1]], [[-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]], [[1, -1, -1], [-1, -1, -1], [-1, 1, -1], [1, 1, -1]]]) this.quad(P(...a), P(...b), P(...d), P(...e), col);
+    // (its grain runs the way it is longest; what is cut across shows the rings)
+    const wood = this.grains && isWood(col), H = [hx, hy, hz], l = H.indexOf(Math.max(hx, hy, hz)), id = wood ? this.piece(x, y, z) : 0;
+    for (const [n, q] of FACES) {
+      this.quad(P(...q[0]), P(...q[1]), P(...q[2]), P(...q[3]), col); if (!wood) continue; const w = 3 - l - n, e = [0, 1, 2].filter((i) => i !== l), at = this.pos.length / 3 - 6;
+      [0, 1, 2, 0, 2, 3].forEach((i, k) => { const o = q[i]; if (n === l) this.gra.push(at + k, o[e[0]] * H[e[0]] + 0.02, o[e[1]] * H[e[1]] + 0.05, id, GRAIN.END); else this.gra.push(at + k, o[l] * H[l], o[w] * H[w] + n * 0.31, id, GRAIN.WOOD); });
+    }
     return this;
   }
-  // a tube from a to b
-  tube(a, b, r0, r1, n, col, cap = false) {
+  // a number of its own for each piece, by where it stands: the same whenever it is built again
+  piece(x, y, z) { const m = this.m || [0, 0, 0], v = (m[0] + x) * 0.137 + (m[1] + y) * 0.713 + (m[2] + z) * 0.271; return (Math.floor((v - Math.floor(v)) * 996) + 0.5) / 997; }
+  // the way out at the corner added as number i, where the surface is round and not as flat as its triangles
+  out(i, x, y, z) { const m = this.m, l = Math.hypot(x, y, z) || 1; if (m) this.nor.push(i, (x * m[4] + z * m[3]) / l, y / l, (z * m[4] - x * m[3]) / l); else this.nor.push(i, x / l, y / l, z / l); }
+  // a tube from a to b; round however few sides it has. how: GRAIN.BARK for a log that still wears its own
+  tube(a, b, r0, r1, n, col, cap = false, how = GRAIN.WOOD) {
     const d = [0, 1, 2].map((i) => b[i] - a[i]), L = Math.hypot(...d) || 1, w = d.map((v) => v / L), h = Math.abs(w[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
     let u = [h[1] * w[2] - h[2] * w[1], h[2] * w[0] - h[0] * w[2], h[0] * w[1] - h[1] * w[0]]; const ul = Math.hypot(...u); u = u.map((v) => v / ul); const v = [w[1] * u[2] - w[2] * u[1], w[2] * u[0] - w[0] * u[2], w[0] * u[1] - w[1] * u[0]];
-    const ring = (o, r, k) => { const q = (k / n) * Math.PI * 2, c = Math.cos(q) * r, s = Math.sin(q) * r; return [0, 1, 2].map((i) => o[i] + u[i] * c + v[i] * s); };
-    for (let k = 0; k < n; k++) { const p = ring(a, r0, k), q = ring(a, r0, k + 1), e = ring(b, r1, k), f = ring(b, r1, k + 1); this.quad(p, q, f, e, col); if (cap) { for (const x of [b, e, f]) this.v(x, col); for (const x of [a, q, p]) this.v(x, col); } }
+    const way = (k) => { const q = (k / n) * Math.PI * 2, c = Math.cos(q), s = Math.sin(q); return [0, 1, 2].map((i) => u[i] * c + v[i] * s); }, ring = (o, r, g) => [0, 1, 2].map((i) => o[i] + g[i] * r), lean = (r0 - r1) / L, wood = this.grains && isWood(col), id = wood ? this.piece(...a) : 0, R = Math.max(r0, r1);
+    for (let k = 0; k < n; k++) {
+      const g0 = way(k), g1 = way(k + 1), p = ring(a, r0, g0), q = ring(a, r0, g1), e = ring(b, r1, g0), f = ring(b, r1, g1), at = this.pos.length / 3; this.quad(p, q, f, e, col);
+      [g0, g1, g1, g0, g1, g0].forEach((g, i) => { this.out(at + i, g[0] + w[0] * lean, g[1] + w[1] * lean, g[2] + w[2] * lean); if (wood) this.gra.push(at + i, i === 2 || i > 3 ? L : 0, (k + (i === 1 || i === 2 || i === 4 ? 1 : 0)) / n * Math.PI * 2 * R, id, how); });
+      if (cap) { for (const x of [b, e, f]) this.v(x, col); for (const x of [a, q, p]) this.v(x, col); if (wood) for (const [i, g, r] of [[6, null, 0], [7, k, r1], [8, k + 1, r1], [9, null, 0], [10, k + 1, r0], [11, k, r0]]) { const t = g === null ? 0 : (g / n) * Math.PI * 2; this.gra.push(at + i, Math.cos(t) * r, Math.sin(t) * r, id, GRAIN.END); } }
+    }
+    return this;
+  }
+  // a stone of these half sizes, no two alike: some faces flat, the edges between them worn round
+  stone(x, y, z, hx, hy, hz, col, seed = 0) {
+    const at = (p) => { const n = Math.sin(p[0] * 2.7 + seed * 41) * Math.sin(p[1] * 3.1 + seed * 17) + 0.6 * Math.sin(p[2] * 4.3 + p[0] * 2.2 + seed * 29), k = 0.86 + 0.13 * n, c = (v) => Math.sign(v) * Math.min(0.8, Math.abs(v)) / 0.8; return [x + c(p[0]) * k * hx, y + c(p[1]) * k * hy, z + c(p[2]) * k * hz]; };
+    const id = this.piece(x, y, z); for (const T of BALL) { const P = T.map(at), i = this.pos.length / 3; for (const p of P) this.v(p, col); const a = P[1].map((v, j) => v - P[0][j]), b = P[2].map((v, j) => v - P[0][j]), f = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], fl = Math.hypot(...f) || 1; T.forEach((p, k) => { this.out(i + k, f[0] / fl * 0.5 + p[0] / hx * hy, f[1] / fl * 0.5 + p[1], f[2] / fl * 0.5 + p[2] / hz * hy); if (this.grains) this.gra.push(i + k, P[k][0] * 0.8 + P[k][2] * 0.6, P[k][1] + P[k][2] * 0.5, id, GRAIN.STONE); }); }
     return this;
   }
   // rounded rectangles hx by hz on top of each other: rings = [[y, scale, colour of the walls below, colour of the corners]]
@@ -125,7 +149,9 @@ export class Shape {
     for (let i = 0; i < n; i++) { const own = this.col[i] === TINT; c.set(rgb(own ? tint || '#ffffff' : this.col[i]), i * 3); k[i] = own ? 255 : 0; }
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(c, 3));
     if (!tint) g.setAttribute('tinted', new THREE.BufferAttribute(k, 1, true));
-    g.computeVertexNormals(); g.computeBoundingSphere(); return g;
+    g.computeVertexNormals(); const N = g.attributes.normal.array; for (let i = 0; i < this.nor.length; i += 4) N.set([this.nor[i + 1], this.nor[i + 2], this.nor[i + 3]], this.nor[i] * 3);
+    if (this.grains) { const G = new Float32Array(n * 4); for (let i = 0; i < this.gra.length; i += 5) G.set([this.gra[i + 1], this.gra[i + 2], this.gra[i + 3], this.gra[i + 4]], this.gra[i] * 4); g.setAttribute('grain', new THREE.BufferAttribute(G, 4)); }
+    g.computeBoundingSphere(); return g;
   }
 }
 // what hangs on the rope, its grip at the origin, going towards +z. far: a few faces, seen from both sides

@@ -5,6 +5,7 @@
 // planRoadside is pure (tested); Roadside puts all that is near you into one mesh, a little a frame.
 import * as THREE from '../vendor/three.module.min.js';
 import { wettenAs } from './rain.js';
+import { grained } from './woodgrain.js';
 import { castNear, ballOf } from './nearcast.js';
 import { lot } from './house-style.js';
 import { Shape } from './lifts.js';
@@ -82,7 +83,7 @@ export function number(S, text, x, y, z, h, col, thick = 0.17) {
 const disc = (S, x, y, z, r, col, n = 20, back = false) => { for (let k = 0; k < n; k++) { const a = k / n * Math.PI * 2, b = (k + 1) / n * Math.PI * 2, P = [[x, y, z], [x + Math.cos(a) * r, y + Math.sin(a) * r, z], [x + Math.cos(b) * r, y + Math.sin(b) * r, z]]; for (const p of back ? P.reverse() : P) S.v(p, col); } return S; };
 const STEEL = '#8d9396', DARK = '#3b4044', PLATE = '#85898c';
 export function sideShape(kind, region = 'west', hue = 0) {
-  const S = new Shape(), us = AMERICA.has(region), q = (x0, x1, y0, y1, z, c) => S.quad([x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z], c), rusty = us, post = (h, r = 0.03, c = STEEL) => S.tube([0, -0.5, -0.03], [0, h, -0.03], r, r, 7, c, true);
+  const S = new Shape(kind === 'bench' || kind === 'tub' || kind === 'letters'), us = AMERICA.has(region), q = (x0, x1, y0, y1, z, c) => S.quad([x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z], c), rusty = us, post = (h, r = 0.03, c = STEEL) => S.tube([0, -0.5, -0.03], [0, h, -0.03], r, r, 7, c, true);
   if (kind.startsWith('rail')) {
     // the beam: a W seen from its end, bent down into the ground where it begins and ends; a post in the middle
     const c = rusty ? '#7d5a45' : '#a3a9ab', lo = rusty ? '#664737' : '#868c8f', prof = [[0.4, 0], [0.45, 0.07], [0.52, 0.07], [0.565, 0.015], [0.61, 0.07], [0.68, 0.07], [SIDE.RAIL.H, 0]], X = kind === 'rail from' ? [[0, -0.72], [2, -0.12], [4, 0]] : kind === 'rail to' ? [[0, 0], [2, -0.12], [4, -0.72]] : [[0, 0], [4, 0]];
@@ -128,10 +129,10 @@ export function sideShape(kind, region = 'west', hue = 0) {
   const G = ['#3f6a2f', '#4f7d38', '#355a2a'], N = 9; for (let k = 0; k < N; k++) { const a = k * 2.4, r = 0.25 * Math.sqrt((k + 0.4) / N), x = Math.cos(a) * r, z = Math.sin(a) * r, h = 0.48 + (k * 7 % 5) * 0.03 + (0.25 - r) * 0.5; S.tube([x, 0.42, z], [x * 1.15, h + 0.03, z * 1.15], 0.115, 0.05, 5, G[k % 3]); for (const e of k % 4 === 3 ? [0] : [0, 1]) { const q = a + 1.3 + e * 2.6, X = x * 1.15 + Math.cos(q) * 0.055, Z = z * 1.15 + Math.sin(q) * 0.055, y = h - e * 0.035; S.tube([X, y, Z], [X * 1.03, y + 0.055, Z * 1.03], 0.06, 0.012, 5, bloom[(k + e) & 1]); } }
   return S;
 }
-// a shape's corners, ready to be set down: { n, pos, nor, col }
+// a shape's corners, ready to be set down: { n, pos, nor, col, gra: its wood (src/woodgrain.js) or null }
 const READY = new Map();
 export function sideParts(kind, region, hue = 0) {
-  const key = `${kind}|${region}|${hue}`; let p = READY.get(key); if (p) return p; const g = sideShape(kind, region, hue).geometry('#ffffff'), a = g.attributes; READY.set(key, (p = { n: a.position.count, pos: a.position.array, nor: a.normal.array, col: a.color.array })); g.dispose(); return p;
+  const key = `${kind}|${region}|${hue}`; let p = READY.get(key); if (p) return p; const g = sideShape(kind, region, hue).geometry('#ffffff'), a = g.attributes; READY.set(key, (p = { n: a.position.count, pos: a.position.array, nor: a.normal.array, col: a.color.array, gra: a.grain ? a.grain.array : null })); g.dispose(); return p;
 }
 // thing t, its foot at height y (a rail's other end at y2), into the arrays from corner `at` on; everything counted from (ox, oy, oz)
 export function setDown(t, part, y, y2, out, at, ox = 0, oy = 0, oz = 0) {
@@ -143,6 +144,7 @@ export function setDown(t, part, y, y2, out, at, ox = 0, oy = 0, oz = 0) {
     const a = i * 3, b = (at + i) * 3, X = pos[a], Z = pos[a + 2]; out.pos[b] = t.x - ox + ux * X * k + wx * Z; out.pos[b + 1] = y - oy + pos[a + 1] + X * rise; out.pos[b + 2] = t.z - oz + uz * X * k + wz * Z;
     out.nor[b] = ux * nor[a] + wx * nor[a + 2]; out.nor[b + 1] = nor[a + 1]; out.nor[b + 2] = uz * nor[a] + wz * nor[a + 2]; out.col[b] = col[a]; out.col[b + 1] = col[a + 1]; out.col[b + 2] = col[a + 2];
   }
+  if (out.gra && part.gra) out.gra.set(part.gra, at * 4);
   // (mirrored, when the rail runs the other way: its faces are turned round again)
   if (ux * wz - uz * wx < 0) for (const A of [out.pos, out.nor, out.col]) for (let i = at; i < at + n; i += 3) for (let c = 0; c < 3; c++) { const p = (i + 1) * 3 + c, q = (i + 2) * 3 + c, v = A[p]; A[p] = A[q]; A[q] = v; }
   return at + n;
@@ -163,10 +165,10 @@ export class Roadside {
     const R = SIDE.R[this.q], near = [], G = this.o.ground; let n = 0, oy = null;
     for (const t of things) { const d = Math.hypot(t.x - x, t.z - z); if (d > R || (t.kind === 'tub' || t.kind === 'bench' || t.kind === 'bin') && d > R * 0.6) continue; t.part ||= sideParts(t.kind, this.o.region, t.hue || 0); if (t.y === undefined) { const y = G(t.x, t.z), y2 = t.to ? G(...t.to) : 0; if (y == null || y2 == null) continue; t.y = y + (t.to || !this.o.deck ? 0 : yield* this.o.deck(t.x, t.z)); t.y2 = y2; } oy ??= t.y; n += t.part.n; near.push(t); yield; }
     let mesh = null; if (n) {
-      const out = { pos: new Float32Array(n * 3), nor: new Float32Array(n * 3), col: new Float32Array(n * 3) }, parts = []; let at = 0;
+      const out = { pos: new Float32Array(n * 3), nor: new Float32Array(n * 3), col: new Float32Array(n * 3), gra: new Float32Array(n * 4) }, parts = []; let at = 0;
       for (const t of near) { const from = at; at = setDown(t, t.part, t.y, t.y2, out, at); parts.push({ start: from, count: at - from, ...ballOf(out.pos, from, at) }); yield; }
-      const g = new THREE.BufferGeometry(); for (const [k, a] of [['position', out.pos], ['normal', out.nor], ['color', out.col]]) g.setAttribute(k, new THREE.BufferAttribute(a, 3)); yield; g.computeBoundingSphere(); g.userData.parts = parts;
-      mesh = castNear(new THREE.Mesh(g, this.mat ||= wettenAs(new THREE.MeshLambertMaterial({ vertexColors: true }), 'roof'))); mesh.name = 'roadside'; mesh.castShadow = mesh.receiveShadow = true; mesh.matrixAutoUpdate = false;
+      const g = new THREE.BufferGeometry(); for (const [k, a] of [['position', out.pos], ['normal', out.nor], ['color', out.col]]) g.setAttribute(k, new THREE.BufferAttribute(a, 3)); g.setAttribute('grain', new THREE.BufferAttribute(out.gra, 4)); yield; g.computeBoundingSphere(); g.userData.parts = parts;
+      mesh = castNear(new THREE.Mesh(g, this.mat ||= wettenAs(grained(new THREE.MeshLambertMaterial({ vertexColors: true })), 'roof'))); mesh.name = 'roadside'; mesh.castShadow = mesh.receiveShadow = true; mesh.matrixAutoUpdate = false;
     }
     if (this.mesh) { this.root.remove(this.mesh); this.mesh.geometry.dispose(); } this.mesh = mesh; if (mesh) this.root.add(mesh);
   }

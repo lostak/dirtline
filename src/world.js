@@ -15,7 +15,7 @@ import { FARF, spireBlocks } from './spires.js';
 import { coastal, SEA } from './heights.js';
 import { spireGeometry, placeSpires, spireMaterial, crownTint, growCards } from './farforest.js';
 import { earthOf } from './earths.js';
-import { SOIL, SOIL_U, PATCH, soilSum, dirtTint, patchTint, redRock, redStone, easeSoil } from './soil.js';
+import { SOIL, SOIL_U, PATCH, soilSum, dirtTint, patchTint, roadTint, redRock, redStone, easeSoil } from './soil.js';
 import { growClouds } from './clouds.js';
 import { Stir, FLUID_U, FLUID_PARS, FLUID_HERE } from './stir.js';
 import { detailTexture, growDetail, swardTexture, setGrain, growSward, rockTexture, growRock, slickTexture, growSlick, ribsTexture, growRibs, floorTexture, growFloor } from './sward.js';
@@ -2077,7 +2077,7 @@ export class World {
     const P = g.attributes.position.array, C = g.attributes.color, T = g.attributes.trl.array, W = g.attributes.way.array, n = g.userData.across, m = Math.floor(C.count / n), was = g.userData.tint, to = new Float32Array(m * 3).fill(1), at = new Float32Array(m);
     for (let q = 0; q < m; q++) {
       const a = q * n, b = a + n - 1, dx = P[b * 3] - P[a * 3], dz = P[b * 3 + 2] - P[a * 3 + 2], L = Math.hypot(dx, dz) || 1, mid = a + (n >> 1); at[q] = T[mid * 3 + 1];
-      const t = this.patchAt(P[mid * 3], P[mid * 3 + 2], dx / L, dz / L, T[mid * 3 + 2], W[mid * 2]); if (t) to.set(t, q * 3);
+      const t = this.patchAt(P[mid * 3], P[mid * 3 + 2], dx / L, dz / L, T[mid * 3 + 2], W[mid * 2]), own = [0, 1, 2].map((i) => C.array[mid * 4 + i] / (was ? was[q * 3 + i] : 1)); if (own[1] > SOIL.REF[1] * 1.5) to.set(roadTint(t || [1, 1, 1], own, this.soilWant.k), q * 3); else if (t) to.set(t, q * 3);
     }
     const now = to.slice(), joined = (p, q) => Math.abs(at[q] - at[p]) < 40 && Math.hypot(P[(q * n) * 3] - P[(p * n) * 3], P[(q * n) * 3 + 2] - P[(p * n) * 3 + 2]) < 45;
     for (const way of [1, -1]) for (let q = way > 0 ? 1 : m - 2; q >= 0 && q < m; q += way) { const p = q - way; if (!joined(p, q)) continue; const e = Math.exp(-Math.abs(at[q] - at[p]) / PATCH.OVER); for (let i = 0; i < 3; i++) now[q * 3 + i] += (now[p * 3 + i] - now[q * 3 + i]) * e; }

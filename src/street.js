@@ -6,6 +6,7 @@ import { withPlain, castPlain } from './nearcast.js';
 import { sent } from './sent.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { wettenAs } from './rain.js';
+import { grained } from './woodgrain.js';
 import { windowLight } from './scene.js';
 import { ROAD } from './roads.js';
 import { lot } from './house-style.js';
@@ -135,7 +136,7 @@ export class Street {
     let s = this.sets.get(name); if (s) return s; const [k, how, nigh] = name.split(' '); let geo, mat;
     if (k === 'lights') { geo = lightsGeometry(); mat = this.beamMat ||= lightsMaterial(windowLight); }
     else if (k === 'under') { geo = new THREE.PlaneGeometry(2.8, 5.6); mat = this.underMat ||= underMaterial(); mat.side = THREE.DoubleSide; }
-    else if (k === 'pole') { geo = poleShape(how === 'can', how === 'far').geometry(); mat = this.lampMat ||= wettenAs(carrierMaterial(false), 'roof'); }
+    else if (k === 'pole') { geo = poleShape(how === 'can', how === 'far').geometry(); mat = this.poleMat ||= wettenAs(grained(carrierMaterial(false)), 'roof'); }
     else if (k === 'lamp') { geo = how ? new THREE.CircleGeometry(1, 12) : lampShape().geometry(); mat = how ? (this[how + 'Mat'] ||= lightMaterial()) : (this.lampMat ||= wettenAs(carrierMaterial(false), 'roof')); }
     else { geo = how === 'close' ? this.made.get(k).geo : softGeometry(how === 'bikes' ? bikesShape(k, !!nigh) : how === 'block' ? carBlock(k) : carShape(k, how === 'far')); if (!how || how === 'close') withPlain(geo, softGeometry(carShape(k, true))); if (nigh) withPlain(geo, softGeometry(bikesShape(k, false))); withCab(geo, !how || how === 'close' ? k : null); mat = !how || how === 'bikes' || how === 'close' ? (this.nearMat ||= carMaterial(true)) : (this.carMat ||= carMaterial()); }
     s = { geo, mat, im: null, cap: 0, n: 0, mv: 0, tint: k !== 'under' && k !== 'lights' && !(k === 'lamp' && how), turns: k in CARS && (!how || how === 'close'), near: !how || how === 'bikes' || how === 'close' || how === 'can', order: k === 'under' ? 1.89 : how === 'glow' || k === 'lights' ? 2.6 : 0 }; this.sets.set(name, s); this.grow(s, 16); return s;
@@ -225,5 +226,5 @@ export class Street {
     }
     return false;
   }
-  dispose() { this.wires.dispose(); this.side.dispose(); this.made.clear(); for (const s of this.sets.values()) { this.root.remove(s.im); s.im.dispose(); s.geo.dispose(); } this.sets.clear(); for (const m of ['carMat', 'nearMat', 'lampMat', 'glowMat', 'underMat', 'beamMat']) if (this[m]) this[m].dispose(); }
+  dispose() { this.wires.dispose(); this.side.dispose(); this.made.clear(); for (const s of this.sets.values()) { this.root.remove(s.im); s.im.dispose(); s.geo.dispose(); } this.sets.clear(); for (const m of ['carMat', 'nearMat', 'lampMat', 'poleMat', 'glowMat', 'underMat', 'beamMat']) if (this[m]) this[m].dispose(); }
 }
