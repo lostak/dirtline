@@ -747,8 +747,9 @@ export class Crew {
     if (b.s.ph !== 'over') { if (b.game) { b.game.over(this.clock()); b.game.win = null; this.send({ type, s: b.game.tell(this.clock()) }); } else this.send({ type, q: b.s.id }, b.host); } else if (type === 'dash' && !b.game && b.s.p.some((r) => r[0] === this.me.id)) this.send({ type, q: b.s.id }, b.host);   // (not in the next one)
     this.onChange('bike', { was: b.s, s: null });
   }
-  tellBike(now) { const b = this.bike, s = b.game.tell(now); b.told = now; this.send({ type: this.gameKind(), s }); this.standBike(s, now); }
-  standBike(s, now) { const b = this.bike, was = b.s; b.s = s; b.ends = now + s.left; b.heard = now; if (!was || was.n !== s.n) this.onChange('bike', { was, s }); }
+  tellBike(now) { const b = this.bike, s = b.game.tell(now); b.told = now; this.send({ type: this.gameKind(), s, at: Math.round(now) }); this.standBike(s, now); }   // (at: told when, on our ride clock)
+  // lay: how long ago it was so, ms. A phone that was busy reads the word late: without it its start gate dropped as much later than the others'
+  standBike(s, now, lay = 0) { const b = this.bike, was = b.s; b.s = s; b.ends = now + s.left - lay; b.heard = now; if (!was || was.n !== s.n) this.onChange('bike', { was, s }); }
   landBike(id, ev) { const b = this.bike, now = this.clock(); if (b && b.game && b.game.land(id, ev, now)) this.tellBike(now); }
   hearBike(m, from, p) {
     const now = this.clock(), b = this.bike;
@@ -756,7 +757,7 @@ export class Crew {
     const s = m.type === 'fox' ? cleanFox(m.s) : m.type === 'jam' ? cleanJam(m.s) : m.type === 'slalom' ? cleanSlalom(m.s) : m.type === 'dash' ? cleanDash(m.s) : cleanGame(m.s); if (!s || !p) return;
     if (b && b.s.ph !== 'over' && (b.s.id !== s.id || b.host !== from || s.n < b.s.n)) return;     // one game at a time, told by the one who runs it
     if (!b || b.s.id !== s.id) { if (s.ph === 'over' || s.id === this.shut || !this.together(p)) return; this.bike = { host: from }; }   // (a game you closed stays closed)
-    this.standBike(s, now);
+    this.standBike(s, now, layFor({ c: m.at }, p, now));
   }
   // a dual slalom: you (or the game's rider) are down. A race to a spot: you are there, or out of it. Whoever keeps the score is told, twice, since a message can get lost
   down(id, run, ms, missed) {

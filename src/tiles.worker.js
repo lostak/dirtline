@@ -26,7 +26,7 @@ import { foliageSteps } from './foliage-paint.js';
 import { mapsOf, mapAt, clearClouds, SEEN } from './cloudless.js';
 import { meltSnow, landUnder, snowShare } from './melt.js';
 import { tileKey, pxToLat, pxToLon } from './geo.js';
-import { bakedImage, drawCuts, fetchTimeout, sureSquare, tileUrl } from './loader.js';
+import { bakedImage, drawCuts, again, bytesOf, sureSquare, tileUrl } from './loader.js';
 import { pixelsIn, fits, lay, fill, pieceOf } from './pixels.js';
 import { liftShadows } from './lift.js';
 import { paintFolds, foldsOf, layFolds } from './gullies.js';
@@ -39,7 +39,7 @@ import { decodeTile } from './mvt.js';
 const woods = new Map(), WOODS_KEPT = 48;
 function woodsOf([z, x, y]) {
   const key = tileKey(z, x, y); let p = woods.get(key); if (p) return p;
-  p = tileTemplate().then((t) => fetchTimeout(t.replace('{z}', z).replace('{x}', x).replace('{y}', y), {}, 6000)).then((r) => { if (!r.ok) throw new Error(`${r.status}`); return r.arrayBuffer(); })
+  p = tileTemplate().then((t) => again(() => bytesOf(t.replace('{z}', z).replace('{x}', x).replace('{y}', y), {}, 6000), [300, 900], { most: 6000 })).then((b) => { if (!b) throw new Error('none'); return b; })
     .then((b) => woodMask(decodeTile(new Uint8Array(b), new Set(['landcover'])).landcover)).catch(() => { woods.delete(key); return null; });
   woods.set(key, p); if (woods.size > WOODS_KEPT) woods.delete(woods.keys().next().value);
   return p;

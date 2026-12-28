@@ -20,7 +20,7 @@ import { growClouds } from './clouds.js';
 import { Stir, FLUID_U, FLUID_PARS, FLUID_HERE } from './stir.js';
 import { detailTexture, growDetail, swardTexture, setGrain, growSward, rockTexture, growRock, slickTexture, growSlick, ribsTexture, growRibs, floorTexture, growFloor } from './sward.js';
 import { SWARD } from './sward-paint.js';
-import { TERRAIN_URL, IMAGERY, FUN_IMAGERY, tileUrl, fetchTimeout } from './loader.js';
+import { TERRAIN_URL, IMAGERY, FUN_IMAGERY, tileUrl, fetchTimeout, again, bytesOf } from './loader.js';
 import { cutsFor, tileBox } from './baked.js';
 import { leafyShare, regionAt, winterOf, pinesAt } from './woods.js';
 import { kinAt, birchAt, aspenShare, fernsAt, fernShare, sageShare, mossAt, moorAt, bloomsAt, setBlooms } from './kin.js';
@@ -139,6 +139,7 @@ export function unseen(seen) {
   if (to.some((v, i) => Math.abs(v - d[i]) > 2)) { d.set(to); placeholder.needsUpdate = true; }
   return d;
 }
+export const WADE = { UNDER: 0.12, DEEP: 0.35 };   // m over the sea's level the ground may be and still be sea; how deep it is for a wheel
 // A photo of which squares are missing, or came from a coarser one (sureSquare in src/loader.js): is it worth putting up over
 // the one tile t has? Never bare squares over a whole photo, and no second time for the same
 export const betterPhoto = (t, k, r) => t.k < 0 || (r.bare || 0) < (t.imgBare || 0) || (!r.bare && (k > t.k || (k === t.k && r.sharp > (t.imgSharp ?? Infinity)) || (!t.canopy && !!r.canopy)));
@@ -855,7 +856,13 @@ export class World {
     return false;
   }
   // m of lake water over the ground at (x, z); 0 off the lakes, on bridges, and when they are frozen
-  deepAt(x, z) { if (WET[3] > ICE.BEARS) return 0; const l = this.water.lakeAt(x, z); return l ? Math.max(0, l.level + WATER.LIFT - this.terrain.height(x, z)) : 0; }
+  // the sea round your wheels: the height data have it as flat land at its level, so it is as deep as shallows are. Not on a
+  // jetty, nor where a road or a trail goes through it (the map's shore and the data's are not the same). It never freezes
+  seaAround(x, z) {
+    const p = this.water && this.water.index && this.water.index.at(x, z); if (!p || p.cls !== 'ocean' || p.level == null || !(this.terrain.height(x, z) < p.level + WADE.UNDER)) return 0;
+    if (this.roads && this.roads.at(x, z)) return 0; const n = this.index.nearest(x, z, 3, (t) => t.kind !== 'run'); return n && n.dist < n.trail.width / 2 + 0.5 ? 0 : WADE.DEEP;
+  }
+  deepAt(x, z) { const sea = this.seaAround(x, z); if (sea) return sea; if (WET[3] > ICE.BEARS) return 0; const l = this.water.lakeAt(x, z); return l ? Math.max(0, l.level + WATER.LIFT - this.terrain.height(x, z)) : 0; }
   // is (x, z) on a jetty, or just off its end?
   onJetty(x, z, room = 1.2) { return !!this.piers && this.piers.some((b) => under(b, x, z, room)); }
   // how far the next trail is that runs on bare rock, for src/slab.js; null where the park has none
@@ -872,6 +879,7 @@ export class World {
     if (s.deep !== undefined || s.road) return s;
     // off the trail in a river: its water lies this much over the ground you ride on
     if (!s.onTrail && this.water.inRiver(x, z)) return { ...s, grip: 0.7, deep: WATER.EDGE[0][2] };
+    if (!s.onTrail) { const deep = this.seaAround(x, z); if (deep) return { ...s, grip: 0.7, roll: 0.03, rough: 0.1, deep }; }
     if (!s.onTrail && this.golf) { const g = this.golf.surface(x, z, s); if (g !== s) return g; }
     return !(s.trail && s.trail.kind === 'track') && this.bareRock(x, z) > 0.5 ? { ...s, slab: true, paved: true, grip: SLAB.GRIP[SLAB_U.value[1] ? 'GRANITE' : 'SAND'], roll: SLAB.ROLL, rough: SLAB.ROUGH } : s;
   }
@@ -1101,12 +1109,12 @@ export class World {
     const golf = this.laidGolf(spot), groves = this.laidGroves(spot);   // (its own file: it is there without the map's servers too)
     if (hayAt(spot)) setTimeout(() => this.laidHay(spot), HAY_LATE); if (steamAt(spot)) setTimeout(() => this.laidSteam(spot), HAY_LATE);
     try {
-      const tpl = this.fun ? '' : await tileTemplate(), polys = [], lines = [], houses = [], roads = [], trades = [], want = new Set(['water', 'waterway', 'building', 'transportation', 'poi', 'landuse']), ground = [];
+      const tpl = this.fun ? '' : await again(tileTemplate), polys = [], lines = [], houses = [], roads = [], trades = [], want = new Set(['water', 'waterway', 'building', 'transportation', 'poi', 'landuse']), ground = [];
       const got = await Promise.all((this.fun ? [] : waterTiles(lat, lon, radius)).map(async (t) => {
         try {
-          const r = await fetchTimeout(tpl.replace('{z}', t.z).replace('{x}', t.x).replace('{y}', t.y), {}, 15000);
-          if (!r.ok || this.disposed) return;
-          const layers = decodeTile(new Uint8Array(await r.arrayBuffer()), want), w = waterFromTile(layers, t.z, t.x, t.y, this.frame);
+          const buf = await again(() => bytesOf(tpl.replace('{z}', t.z).replace('{x}', t.x).replace('{y}', t.y)));
+          if (!buf || this.disposed) return;
+          const layers = decodeTile(new Uint8Array(buf), want), w = waterFromTile(layers, t.z, t.x, t.y, this.frame);
           return { w, houses: buildingsFromTile(layers, t.z, t.x, t.y, this.frame), roads: roadsFromTile(layers, t.z, t.x, t.y, this.frame), trades: tradesFromTile(layers, t.z, t.x, t.y, this.frame), layers: { landuse: layers.landuse, poi: layers.poi, transportation: layers.transportation, at: t } };
         } catch { /* one tile missing: the rest still shows */ }
       }));
@@ -1131,7 +1139,7 @@ export class World {
   // named summits around the park (for the skyline labels); [] when the tiles service is down
   async loadPeaks(lat, lon) {
     if (this.fun) return [];
-    try { const p = await loadPeaks(lat, lon, this.frame, { template: tileTemplate, fetch: (u) => fetchTimeout(u, {}, 15000), decode: decodeTile, radius: this.q.far ? PEAKS.RADIUS_FAR : PEAKS.RADIUS }); if (this.disposed) return []; this.named = p; this.tellSigns(); return p; }
+    try { const p = await loadPeaks(lat, lon, this.frame, { template: tileTemplate, fetch: (u) => again(() => fetchTimeout(u, {}, 15000).then((r) => { if (r.status >= 500 || r.status === 429) throw new Error(`${r.status}`); return r; })), decode: decodeTile, radius: this.q.far ? PEAKS.RADIUS_FAR : PEAKS.RADIUS }); if (this.disposed) return []; this.named = p; this.tellSigns(); return p; }
     catch { return []; }
   }
   // the ground as it is DRAWN anywhere in sight (labels sit on it, sight lines graze it): the riding tiles inside
