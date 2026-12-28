@@ -25,7 +25,7 @@ import { cutsFor, tileBox } from './baked.js';
 import { leafyShare, regionAt, winterOf, pinesAt } from './woods.js';
 import { kinAt, birchAt, aspenShare, fernsAt, fernShare, sageShare, mossAt, moorAt, bloomsAt, setBlooms } from './kin.js';
 import { leafLight, hazeOnce } from './leaflight.js';
-import { creekMaterial, CREEK } from './creek.js';
+import { creekMaterial, CREEK, fordFade } from './creek.js';
 import { BASIN, digTile } from './basin.js';
 import { SLAB, SLAB_U, SLAB_HUE, SLAB_PARS, SLICK_PARS, SLAB_JUMP, SLAB_MAP, SLAB_BUMP, SLAB_POOL, SLAB_FACE, SLAB_TRAIL, setSlabs, slabsAt, slabAt, bedrock, rocky, BED } from './slab.js';
 import { AFTER_PARS, SKY_THERE_GLSL, skyLevel } from './skyline.js';
@@ -220,7 +220,7 @@ export function groundMaterial(hole, cover = false, sea = null, clip = null) {
       .replace('#include <opaque_fragment>', WET_SKY + SLAB_POOL + WET_SHEEN + (sea ? '\nif (atSea) { vec3 toC = normalize(cameraPosition - vWorldP), away = normalize(vec3(-toC.x, 0.0, -toC.z)); outgoingLight = farSea(toC.y, ' + skyLevel('away', SEA_LOOK.RIM) + ', ' + skyLevel('away', SEA_LOOK.UPPER) + '); }\n' : '') + '#include <opaque_fragment>')
       .replace(AFTER_PARS, AFTER_PARS + (sea ? SKY_THERE_GLSL : ''));
   };
-  m.customProgramCacheKey = () => 'dirtline-ground38' + (cover ? '-cover' : '') + (hole ? '-hole' : '') + (sea ? '-sea' + sea.level : '') + (clip ? '-clip' : '');
+  m.customProgramCacheKey = () => 'dirtline-ground39' + (cover ? '-cover' : '') + (hole ? '-hole' : '') + (sea ? '-sea' + sea.level : '') + (clip ? '-clip' : '');
   return m;
 }
 
@@ -605,7 +605,7 @@ export class World {
     this.firstLook = new FirstLook((z, x, y, wanted) => this.loadLook(z, x, y, wanted), (t, tex) => { const m = t.mesh.material, old = m.map; m.map = tex; if (old !== placeholder) old.dispose(); });
     this.stats = { tiles: 0, trees: 0 };
     this.detail = null;
-    this.stir = new Stir((x, z, out) => this.standing(x, z, out), (x, z, r) => this.waterBy(x, z, r)); this.water = new Water(this.root, (u) => creekMaterial({ ...u, detail: detailTexture(), sward: swardTexture() })); this.buildings = new Buildings(this.root, frame ? placeAt(frame.lat0, frame.lon0) : null); this.bridges = new Bridges(this.root); this.roads = new Roads(this.root); this.roads.dirtAt = (x, z) => this.trailDirt(x, z); this.waterEpoch = -1;
+    this.stir = new Stir((x, z, out) => this.standing(x, z, out), (x, z, r) => this.waterBy(x, z, r)); this.water = new Water(this.root, (u) => creekMaterial({ ...u, turf: TURF_U, detail: detailTexture(), sward: swardTexture() })); this.buildings = new Buildings(this.root, frame ? placeAt(frame.lat0, frame.lon0) : null); this.bridges = new Bridges(this.root); this.roads = new Roads(this.root); this.roads.dirtAt = (x, z) => this.trailDirt(x, z); this.waterEpoch = -1;
     this.terrain.bridges = this.bridges;
     // parked cars and street lamps, clear of houses, trails, lifts, water and every other road's lane
     const W = this; this.street = new Street(this.root, {
@@ -829,6 +829,8 @@ export class World {
 
   // open-ground colour of the imagery under (x, z): undefined before its imagery loaded, null if no open ground
   // how red the rock is known to be round here (src/slab.js PLACES)
+  // how much of the grass is straw rather than green: as dry as the country is, and never a lawn on red rock (0 .. 1)
+  strawAt(x, z) { return Math.max(juniperShare(this.dryAt(x, z)), this.redLand() * 0.75); }
   redLand() { if (this.slabs === undefined) this.slabs = this.fun ? this.fun.slab || null : slabsAt(this.frame.lat0, this.frame.lon0); if (this.slabs && this.slabs.red && this.slabs.hue) this.stoneHue ||= this.slabs.hue.map((v, i) => v * 0.6 + SOIL.ROCK.HUE[i] * 0.4); /* (a broken face is fresher than the rock the sun has bleached) */ return (this.slabs && this.slabs.red) || 0; }
   // the photo's open ground under a stone, for its colour (src/cliff.js stoneColor); null until it is in
   stoneAt(x, z) { return redStone(this.coverAt(x, z) || this.tintAt(x, z) || null, this.soilWant ? this.soilWant.red : this.redLand(), this.redLand() && this.stoneHue || undefined); }
@@ -1095,7 +1097,7 @@ export class World {
       for (const t of this.tiles.values()) if (t.spires) this.standSpires(t, t.spireRaw);
       if (this.forest) this.forest.reset();
       if (this.crags) this.crags.reset();
-      this.onWater && this.onWater();
+      this.fordSoon(); this.onWater && this.onWater();
     } catch { /* no tiles service: no water */ }
   }
   // named summits around the park (for the skyline labels); [] when the tiles service is down
@@ -1139,8 +1141,9 @@ export class World {
     if (this.disposed) return;
     { const now = this.began = performance.now(); if (this.lastUp) this.frameMs += (Math.min(1000, now - this.lastUp) - this.frameMs) * 0.1; this.lastUp = now; }
     if (!(this.floorIn-- > 0) && this.leafyAt) { this.floorIn = 20; floorOf((a, b) => this.leafyAt(a, b, this.ground(a, b) || 0) || 0, x, z, this.kin === 'gum'); }
-    { const dry = juniperShare(this.dryAt(x, z)); meadowHue(dry, MEADOW_U.value); TURF_U.value = MOSS_U.value = 1 - dry; this.redLand(); setSlabs(this.slabs); SLAB_FACE.value = this.slabs && this.slabs.kind === 'sand' ? slickTexture() : rockTexture(); }
+    { const dry = this.strawAt(x, z); meadowHue(dry, MEADOW_U.value); TURF_U.value = MOSS_U.value = 1 - dry; this.redLand(); setSlabs(this.slabs); SLAB_FACE.value = this.slabs && this.slabs.kind === 'sand' ? slickTexture() : rockTexture(); }
     const soilT = performance.now(); this.tickSoil(Math.min(0.1, (soilT - (this.soilAt || soilT)) / 1000), x, z); this.soilAt = soilT;
+    if (this.toFord && this.toFord.size) { const [g] = this.toFord; this.toFord.delete(g); this.ford(g); }
     // water: (re)built when its data arrives and whenever terrain tiles change while some of it still waits
     this.water.update(this.scene.fog && this.scene.fog.color);
     const g = this.groundOrNull ||= (wx, wz) => (this.terrain.has(wx, wz) ? this.terrain.ground(wx, wz) : null);
@@ -1355,7 +1358,7 @@ export class World {
     if (this.forest) this.forest.reset();
     if (this.crags) this.crags.reset();
     if (this.rocks && this.detail) this.rocks.setIndex(this.detail);
-    this.onWater && this.onWater();
+    this.fordSoon(); this.onWater && this.onWater();
   }
   seaAt(level) { return { level, horizon: this.water.horizon, zenith: this.water.zenith }; }
   applyGeometry(t, geo, seg) {
@@ -2088,8 +2091,18 @@ export class World {
   layWay(g) {
     const P = g.attributes.position.array, W = g.attributes.way, n = g.userData.across, mid = n >> 1, at = (x, z) => this.canopyAt(x, z);
     for (let i = 0; i + n <= W.count; i += n) { const w = woodsRound(at, P[(i + mid) * 3], P[(i + mid) * 3 + 2]); if (w !== undefined) for (let k = 0; k < n; k++) W.array[(i + k) * 2] = w; }
-    W.needsUpdate = true; this.tintSoon(g);
+    W.needsUpdate = true; this.tintSoon(g); this.ford(g);
   }
+  // where a trail goes through a creek its dirt gives way to the bed (src/creek.js fordFade): when it is built, and again when the water comes in (one a frame)
+  ford(g) {
+    const c = this.water && this.water.creeks; if (!c || !c.cells) return;
+    const P = g.attributes.position.array, C = g.attributes.color, n = g.userData.across, was = g.userData.solid; let any = !!was;
+    for (let v = 0; !any && v < C.count; v += n) any = c.washAt(P[(v + (n >> 1)) * 3], P[(v + (n >> 1)) * 3 + 2], 9) > -5;
+    if (!any) return; const solid = g.userData.solid ||= Float32Array.from({ length: C.count }, (_, i) => C.array[i * 4 + 3]);
+    for (let v = 0; v < C.count; v++) C.array[v * 4 + 3] = solid[v] * fordFade(c.washAt(P[v * 3], P[v * 3 + 2], 9));
+    C.needsUpdate = true;
+  }
+  fordSoon() { this.toFord = new Set(); for (const ch of this.pieces()) for (const g of ch.geo) if (g && g.rib) this.toFord.add(g.rib); }
   // the dirt's own tint on the ground it lies on (src/soil.js patchTint): the ground on both sides of (x, z), hw m off; null: not in yet
   patchAt(x, z, nx, nz, hw, woods) {
     const S = this.soilWant; if (!S || this.fun) return null; const o = [0, 0, 0], r = hw + PATCH.SIDE; let n = 0;

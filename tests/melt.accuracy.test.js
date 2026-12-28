@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { MELT, summerSnowLine, snowy, melts, meltSnow } from '../src/melt.js';
+import { MELT, summerSnowLine, snowy, thinSnow, melts, meltSnow } from '../src/melt.js';
 import { coverGrid } from '../src/decode.js';
 import { coverOf } from '../src/groundcover.js';
 import { srgbToLinear } from '../src/phototrue.js';
@@ -59,4 +59,34 @@ test('the worker melts before anything else reads the photo, with that tile\'s o
   const { World } = await import('../src/world.js');
   const job = World.prototype.imageryJob.call({ imagery: { url: 'https://p.test/{z}/{y}/{x}' } }, 14, 4879, 5984, 15, 512); assert.deepEqual(job.at, [14, 4879, 5984]);
   assert.equal((await src('world.js')).match(/at: \[z, tx, ty\]/g).length, 3, 'baked photos and fun maps too');
+});
+
+// Mammoth: tan pumice, streaked with thin snow that the photo shows as turquoise
+const TAN = [158, 136, 104], THIN = [112, 138, 150];
+const paint = (f) => { const px = new Uint8ClampedArray(N * N * 4); for (let i = 0; i < N * N; i++) px.set([...f(i % N, Math.floor(i / N)), 255], i * 4); return px; };
+
+test('thin snow is lighter and bluer than ground: turquoise and shaded snow are, woods, rock, sand and deep water are not', () => {
+  for (const c of [THIN, [120, 150, 165]]) assert.ok(thinSnow(...c) > 0.9, `${c}: ${thinSnow(...c)}`);
+  for (const c of [TAN, WOOD, [140, 136, 130], [30, 45, 60], [20, 40, 35], MELT.GRASS]) assert.ok(thinSnow(...c) < 0.05, `${c}: ${thinSnow(...c)}`);
+});
+
+test('thin snow beside white snow goes with it, far from any white it stays: that is a lake', () => {
+  // snow with thin edges in the left of the tile, water of the same colour in the right
+  const px = paint((x, y) => (x < 20 ? (x < 10 ? SNOW : THIN) : x > 90 && x < 120 && y > 40 && y < 80 ? THIN : TAN)); assert.ok(meltSnow(px, N, flat(3000), 37.6) > 0);
+  const [r, , b] = at(px, 13, 64); assert.ok(r > b + 15, `ground, not turquoise: ${at(px, 13, 64)}`); assert.deepEqual(at(px, 105, 60), THIN, 'the lake'); assert.deepEqual(at(px, 60, 64), TAN);
+  // no white anywhere: nothing is touched, however blue
+  const blue = paint((x) => (x < 60 ? THIN : TAN)), keep = blue.slice(); assert.equal(meltSnow(blue, N, flat(3000), 37.6), 0); assert.deepEqual(blue, keep);
+});
+
+test('high up among sand and stone the snow leaves stone, lower down and in the woods grass', () => {
+  const sandy = () => paint((x) => (x < 40 ? SNOW : TAN)), high = sandy(), low = sandy(), line = summerSnowLine(37.6);
+  meltSnow(high, N, flat(line - 600), 37.6); meltSnow(low, N, flat(line - 1600), 37.6);
+  const warm = (px) => { const [r, g] = at(px, 12, 64); return r - g; }; assert.ok(warm(high) > 6, `stone: ${at(high, 12, 64)}`); assert.ok(warm(low) <= 6 && warm(low) < warm(high) - 4, `grass: ${at(low, 12, 64)}`);
+  const wood = hill(); meltSnow(wood, N, flat(summerSnowLine(43.6) - 600), 43.6); const [r, g] = at(wood, 60, 64); assert.ok(g >= r, `no sand about, so grass: ${at(wood, 60, 64)}`);
+});
+
+test('no cell shows as a square: thin snow fades out from the white, evenly', () => {
+  const px = paint((x) => (x < 24 ? SNOW : x < 100 ? THIN : TAN)); meltSnow(px, N, flat(3000), 37.6); let most = 0;
+  for (let x = 26; x < 98; x++) most = Math.max(most, Math.abs(at(px, x, 64)[2] - at(px, x - 1, 64)[2])); assert.ok(most <= 14, `a step of ${most}`);
+  assert.deepEqual(at(px, 90, 64), THIN);
 });

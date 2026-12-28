@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as THREE from '../vendor/three.module.min.js';
-import { CREEK, creekMaterial, Creeks, stations, strayAt, strip, wideAt } from '../src/creek.js';
+import { CREEK, creekMaterial, Creeks, FORD, fordFade, stations, strayAt, strip, wideAt } from '../src/creek.js';
 import { waterFromTile } from '../src/water.js';
 import { planBridges } from '../src/bridges.js';
 import { brookAt } from '../src/ambience.js';
@@ -37,4 +37,21 @@ test('the shader: no water while the land is dry, all of it in the rain, and the
   // twin: the water's edge at a wetness, from the middle of a wash hw wide
   const S = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); }, inW = (across, hw, wet, bump) => hw - across + bump - (1 - S(0.1, 0.9, wet)) * (hw + 0.7);
   for (const bump of [-0.5, 0, 0.55]) { assert.ok(inW(0, 1.1, 0, bump) <= 0, 'dry in the middle'); assert.ok(inW(0, 1.1, 1, bump) > 0.5, 'full'); } assert.ok(inW(0, 1.1, 0.5, 0) > 0 && inW(0.9, 1.1, 0.5, 0) < 0, 'it comes up from the middle');
+});
+test('a trail through a creek gives way to its bed: whole beside it, nearly gone in it, the same however often it is gone over', async () => {
+  assert.equal(fordFade(-5), 1); assert.equal(fordFade(FORD.FROM), 1); assert.ok(Math.abs(fordFade(1) - FORD.LEFT) < 1e-9 && FORD.LEFT < 0.2); let last = 1; for (let d = -2; d < 1; d += 0.05) { const v = fordFade(d); assert.ok(v <= last + 1e-12 && last - v < 0.1); last = v; }
+  // all: any creek counts, and it says how far off it is too
+  const w = of(line); assert.ok(w.washAt(100, strayAt(100, 0), 9) > 0.6); const out = w.washAt(100, strayAt(100, 0) + 1.1 * wideAt(100, 0) + 1.5, 9); assert.ok(out < -1.2 && out > -1.8, `${out}`); assert.equal(w.washAt(100, 60, 9), -9);
+  const { World } = await import('../src/world.js');
+  // a trail straight over it, a row of five every metre; and one that never comes near
+  const rib = (x0) => { const g = new THREE.BufferGeometry(), p = [], c = []; for (let z = -20; z <= 20; z++) for (let k = 0; k < 5; k++) { p.push(x0 + (k - 2) * 0.5, 0, z); c.push(1, 1, 1, Math.abs(k - 2) === 2 ? 0 : 1); } g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(c, 4)); g.userData.across = 5; return g; };
+  const g = rib(100), far = rib(500), me = { water: { creeks: w } }; for (let k = 0; k < 3; k++) { World.prototype.ford.call(me, g); World.prototype.ford.call(me, far); }
+  const a = (z, k = 2) => g.attributes.color.getW((z + 20) * 5 + k); for (const z of [-20, -6, 6, 20]) assert.equal(a(z), 1, `whole at ${z}`); assert.ok(Math.abs(a(0) - FORD.LEFT) < 1e-6); assert.equal(a(0, 0), 0); assert.equal(a(9, 4), 0); assert.ok(!far.userData.solid);
+  World.prototype.ford.call({ water: { creeks: new Creeks(new THREE.Group(), new THREE.MeshLambertMaterial()) } }, rib(100)); World.prototype.ford.call({}, rib(100));   // no water yet: nothing happens
+  const src = readFileSync(new URL('../src/world.js', import.meta.url), 'utf8'); assert.equal(src.match(/this\.fordSoon\(\); this\.onWater && this\.onWater\(\);/g).length, 2, 'gone over again whenever water comes in');
+});
+test('in green country a dry bed is dark stones with moss, not sand', () => {
+  const m = creekMaterial({ time: { value: 0 }, horizon: { value: null }, zenith: { value: null }, detail: null, sward: null }), sh = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader }; m.onBeforeCompile(sh);
+  assert.equal(sh.uniforms.turfy.value, 0); assert.ok(/uniform float turfy;/.test(sh.fragmentShader)); assert.equal(sh.fragmentShader.match(/turfy/g).length, 5);
+  assert.ok(CREEK.DRY.SAND[0] * CREEK.DRY.GRIT < 0.1); const [r, g, b] = CREEK.DRY.MOSS; assert.ok(g > r && r > b); assert.ok(readFileSync(new URL('../src/world.js', import.meta.url), 'utf8').includes('creekMaterial({ ...u, turf: TURF_U,'));
 });

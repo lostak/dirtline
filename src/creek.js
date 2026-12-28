@@ -12,7 +12,8 @@ import { FLUID_U, FLUID_PARS } from './stir.js';
 export const CREEK = {
   // a creek that runs only after rain (OpenStreetMap: intermittent; most of the desert's): a wash of pale sand with bars of cobbles down it. SAND: how light it
   // is, how much of the place's own hue it has, MUD: the same of the water; CUT: how steeply its banks look cut; POOL: how deep one rides through it in the rain (src/world.js poolAt)
-  DRY: { SAND: [0.245, 0.9], MUD: [0.105, 0.9], CUT: 0.5, POOL: 0.7 },
+  // where the land is green it is no sand but a run of dark stones with moss on them, the grit between them that much (GRIT) of the sand's light
+  DRY: { SAND: [0.245, 0.9], MUD: [0.105, 0.9], CUT: 0.5, POOL: 0.7, GRIT: 0.36, MOSS: [0.036, 0.052, 0.014] },
   STEP: 3.5,               // m between two stations along it
   FAR: 340, FADE: 240,     // m from the rider: none past the first, narrower and narrower from the second
   MOVE: 40,                // m the rider goes before the ones round them are built again
@@ -27,6 +28,10 @@ export const CREEK = {
 // how fast it runs (m/s) and how much of it is white, by its grade (the shader has the same)
 export const flowSpeed = (g) => Math.max(CREEK.FLOW_MIN, CREEK.FLOW_V * Math.sqrt(Math.max(0, g)));
 export const foamShare = (g) => { const t = Math.min(1, Math.max(0, (g - CREEK.FOAM[0]) / (CREEK.FOAM[1] - CREEK.FOAM[0]))); return t * t * (3 - 2 * t); };
+// a trail that goes through one: its dirt thins out on the stones of the bank and is all but gone in the bed, where only the wheels' line shows. (Laid on
+// the bed whole, the two went in and out of each other in long triangles.) d: m in from the water's edge, less than 0 beside it
+export const FORD = { FROM: -1.3, IN: 0.1, LEFT: 0.1 };
+export const fordFade = (d) => { const t = Math.min(1, Math.max(0, (d - FORD.FROM) / (FORD.IN - FORD.FROM))); return 1 - (1 - FORD.LEFT) * t * t * (3 - 2 * t); };
 // slow waves over the land: where a creek strays to and how wide it is depend on the place alone, so pieces of it cut at a map tile's edge still meet
 const sway = (x, z) => (Math.sin(x * 0.23 + z * 0.11) + Math.sin(z * 0.31 - x * 0.17 + 2) + 0.6 * Math.sin((x + z) * 0.53)) / 2.6;
 export const strayAt = (x, z) => sway(x, z) * CREEK.WANDER;
@@ -78,14 +83,14 @@ export function stonesAt([x, z, dx, dz], w, out = []) {
 // ---------- three.js ----------
 // FROM, FULL: m from the eye; SPEED: m/s the patches go; LEAN: how much higher the sky is it shows in them; WHITE: from where in a patch on it breaks, and how much
 export const RUNS = { FROM: 5, FULL: 34, SPEED: 0.7, LEAN: 0.9, WHITE: [0.62, 0.84, 0.8] };
-export function creekMaterial({ time, horizon, zenith, detail, sward }) {
+export function creekMaterial({ time, horizon, zenith, detail, sward, turf = { value: 0 } }) {
   const m = new THREE.MeshLambertMaterial({ polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), f = (v) => v.toFixed(3), C = CREEK;
   m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, { time, uHorizon: horizon, uZenith: zenith, detailMap: { value: detail }, swardMap: { value: sward }, soilK: SOIL_U, wetP: WET_U }, FLUID_U);
+    Object.assign(sh.uniforms, { time, uHorizon: horizon, uZenith: zenith, detailMap: { value: detail }, swardMap: { value: sward }, soilK: SOIL_U, wetP: WET_U, turfy: turf }, FLUID_U);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 creek;\nvarying vec4 vCreek;\nvarying vec3 vCW;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCreek = creek; vCW = (modelMatrix * vec4(position, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-varying vec4 vCreek; varying vec3 vCW; uniform float time; uniform vec3 uHorizon, uZenith, soilK; uniform sampler2D detailMap, swardMap; uniform vec4 wetP;${FLUID_PARS}`)
+varying vec4 vCreek; varying vec3 vCW; uniform float time; uniform vec3 uHorizon, uZenith, soilK; uniform sampler2D detailMap, swardMap; uniform vec4 wetP; uniform float turfy;${FLUID_PARS}`)
       .replace('#include <color_fragment>', `
       vec3 wayV = cameraPosition - vCW; float awayV = length(wayV);
       vec4 s1 = texture2D(swardMap, vCW.xz * ${f(1 / SWARD.M)}), s2 = texture2D(swardMap, vCW.xz * ${f(0.41 / SWARD.M)} + 0.37);
@@ -99,8 +104,9 @@ varying vec4 vCreek; varying vec3 vCW; uniform float time; uniform vec3 uHorizon
       vec3 bed = mix(${ofSoil(0.096, 0.55)}, vec3(0.215, 0.205, 0.19), stony) * (0.3 + 1.4 * grit);
       float inBed = inW; if (vCreek.z < 0.0) {
         // sand, laid in long bars by the last flood, and the cobbles it left; it is dark once it is wet, and then the water comes up from the middle
-        float bars = texture2D(detailMap, vec2(vCreek.x * 0.035, vCreek.y * 0.23)).r, cob = smoothstep(0.42, 0.62, bars * 0.7 + drift * 0.3) * smoothstep(0.35, 0.6, stony);
-        bed = mix(mix(${ofSoil(...CREEK.DRY.SAND)} * (0.82 + 0.36 * s2.g) * (0.86 + 0.28 * bars), bed * 1.25, cob), bed, 0.5 * wetP.x) * (1.0 - 0.35 * wetP.x);
+        float bars = texture2D(detailMap, vec2(vCreek.x * 0.035, vCreek.y * 0.23)).r, cob = mix(smoothstep(0.42, 0.62, bars * 0.7 + drift * 0.3) * smoothstep(0.35, 0.6, stony), smoothstep(0.12, 0.34, stony), turfy);
+        vec3 stones = bed * mix(1.25, 0.5 + 0.3 * bars, turfy); stones = mix(stones, vec3(${CREEK.DRY.MOSS.join(', ')}) * (0.5 + 1.2 * s2.r), turfy * smoothstep(0.42, 0.66, drift * 0.6 + s1.r * 0.4) * 0.8);
+        bed = mix(mix(${ofSoil(...CREEK.DRY.SAND)} * (0.82 + 0.36 * s2.g) * (0.86 + 0.28 * bars) * mix(1.0, ${f(CREEK.DRY.GRIT)}, turfy), stones, cob), bed, 0.5 * wetP.x) * (1.0 - 0.35 * wetP.x);
         inW -= dry * (abs(vCreek.z) + 0.7);
       }
       float water = dry > 0.99 ? 0.0 : smoothstep(0.0, 0.07, inW), deep = smoothstep(0.05, 0.85, inW);
@@ -154,7 +160,7 @@ varying vec4 vCreek; varying vec3 vCW; uniform float time; uniform vec3 uHorizon
       #include <opaque_fragment>`)
       .replace(AFTER_PARS, AFTER_PARS + SKY_THERE_GLSL);
   };
-  m.customProgramCacheKey = () => 'dirtline-creek7';
+  m.customProgramCacheKey = () => 'dirtline-creek8';
   return m;
 }
 
@@ -175,11 +181,11 @@ export class Creeks {
     }
     return false;
   }
-  // how far (x, z) is in from the edge of one that runs only after rain (m; 0: not in one)
-  washAt(x, z) {
-    if (!this.cells) return 0; const R = CREEK.STEP + 3; let best = 0;
+  // how far (x, z) is in from the edge of one that runs only after rain (m; 0: not in one). all: of any creek, and less than 0 that far (m) out of it
+  washAt(x, z, all = 0) {
+    if (!this.cells) return 0 - all; const R = CREEK.STEP + 3; let best = 0 - all;
     for (let i = Math.floor((x - R) / 32); i <= Math.floor((x + R) / 32); i++) for (let j = Math.floor((z - R) / 32); j <= Math.floor((z + R) / 32); j++) for (const [p, w, dry] of this.cells.get(i * 73856093 ^ j * 19349663) || []) {
-      if (!dry) continue; const ex = x - p[0], ez = z - p[1]; if (Math.abs(ex * p[2] + ez * p[3]) > CREEK.STEP * 0.6) continue;
+      if (!dry && !all) continue; const ex = x - p[0], ez = z - p[1]; if (Math.abs(ex * p[2] + ez * p[3]) > CREEK.STEP * 0.6) continue;
       best = Math.max(best, w / 2 * wideAt(p[0], p[1]) - Math.abs(ez * p[2] - ex * p[3] - strayAt(p[0], p[1])));
     }
     return best;
