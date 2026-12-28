@@ -851,6 +851,8 @@ export class World {
   }
   // m of lake water over the ground at (x, z); 0 off the lakes, on bridges, and when they are frozen
   deepAt(x, z) { if (WET[3] > ICE.BEARS) return 0; const l = this.water.lakeAt(x, z); return l ? Math.max(0, l.level + WATER.LIFT - this.terrain.height(x, z)) : 0; }
+  // is (x, z) on a jetty, or just off its end?
+  onJetty(x, z, room = 1.2) { return !!this.piers && this.piers.some((b) => under(b, x, z, room)); }
   // how far the next trail is that runs on bare rock, for src/slab.js; null where the park has none
   rockWays() {
     if (this.rockIn !== this.index) { this.rockIn = this.index; const ways = new Set(this.slabs && this.index && this.index.trails ? this.index.trails.filter(rocky) : []), is = (t) => ways.has(t); this.rockIds = new Set([...ways].map((t) => t.id)); this.rockWay = ways.size ? (x, z) => { const n = this.index.nearest(x, z, BED.NEAR[1], is); return n ? n.dist : Infinity; } : null; }

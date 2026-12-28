@@ -8,6 +8,7 @@ import * as THREE from '../vendor/three.module.min.js';
 export const KICK = { SKID: 70, OFF: 16, TRAIL: 34, FROM: 5, FULL: 14, THIN: 0.6, DRAG: 0.3, LOAM: 0.8, TEAR: 0.35, BANK: [190, 0.3, 8] };   // BANK: through a snowbank, at that height (m) and speed (m/s) or more
 // through a puddle (pool: 0..1, src/world.js poolAt): water, SPLASH drops a second at FULL speed, and no dirt
 export const SPLASH = { RATE: 260, FROM: 1.5, FULL: 9, ALONG: 0.86, OUT: [0.6, 0.16] };   // it leaves with ALONG of the bike's speed, and to the sides (m/s, and more by speed)
+export const PLUNGE = { EACH: 36, MOST: 180, OUT: 1.15, UP: 1.5, ALONG: 0.35 };   // drops for each m/s it comes down at, at most so many; how fast they go out and up; share of the bike's speed they keep
 export const spray = ({ speed, grounded = true, crashed = false, pool = 0 }) => (!grounded || crashed || !(pool > 0) ? 0 : SPLASH.RATE * Math.min(1, 0.4 + 0.6 * pool) * Math.min(1, Math.max(0, (speed - SPLASH.FROM) / (SPLASH.FULL - SPLASH.FROM))));
 export function kick({ speed, grounded = true, crashed = false, skid = 0, onTrail = true, paved = false, loam = 0, pool = 0, bank = 0 }) {
   if (!grounded || crashed || speed <= 3 || pool > 0) return { rate: 0, thick: 0 };
@@ -26,7 +27,7 @@ export const PUFF = { SIZE: [0.16, 0.95], CLOD: 0.065, NEAR: [0.7, 2.4], DROP: 0
 export class Dust {
   // water: another of these, for what comes out of puddles; it goes where this one goes
   constructor(scene, n = 160, water = null) {
-    this.n = n; this.i = 0; this.water = water; this.wet = false;
+    this.n = n; this.i = 0; this.water = water; this.wet = false; this.busy = 0;   // wet: it rains; busy: s until the last puff is gone
     this.pos = new Float32Array(n * 3); this.vel = new Float32Array(n * 3); this.life = new Float32Array(n);
     this.alpha = new Float32Array(n); this.puff = new Float32Array(n * 3);   // puff: its own shape (0..1), how thick, how lit
     this.grav = 0.6; this.decay = 0.9; this.up = 1; this.kind = null; this.lightAt = null; this.round = 0.4;
@@ -89,7 +90,12 @@ export class Dust {
       this.puff[i * 3] = Math.random(); this.puff[i * 3 + 1] = thick; this.puff[i * 3 + 2] = lit;
       this.life[i] = 1;
     }
-    if (count > 0) this.points.geometry.attributes.puff.needsUpdate = true;
+    if (count > 0) { this.points.geometry.attributes.puff.needsUpdate = true; this.busy = 1 / this.decay + 0.1; }
+  }
+  // a bike comes down in water at (x, z), its surface y high, at `impact` m/s downwards and (vx, vz) along: it goes up all round, and on ahead
+  plunge(x, y, z, impact, vx = 0, vz = 0) {
+    const W = this.water; if (!W) return 0; const n = Math.round(Math.min(PLUNGE.MOST, PLUNGE.EACH * impact)), out = PLUNGE.OUT * Math.sqrt(impact);
+    for (let k = 0; k < n; k++) { const a = k / n * 2 * Math.PI, c = Math.cos(a), s = Math.sin(a), o = out * (0.5 + 0.5 * ((k * 7) % 5) / 4); W.emit(x + c * 0.5, y - 0.1, z + s * 0.5, 1, 0.3, PLUNGE.UP * Math.sqrt(impact), 1, vx * PLUNGE.ALONG + c * o, vz * PLUNGE.ALONG + s * o); } return n;
   }
   // what a rear tyre at (x, y, z), heading (fx, fz), throws up in dt seconds: yours, a friend's or a replay's
   ride(x, y, z, fx, fz, o, dt) {
@@ -102,7 +108,9 @@ export class Dust {
     return n;
   }
   update(dt) {
-    if (this.water && (this.water.points.visible = this.water.wet)) this.water.update(dt);
+    // (the water of a creek or a lake is thrown up on a dry day too)
+    if (this.water && (this.water.points.visible = this.water.wet || this.water.busy > 0)) this.water.update(dt);
+    this.busy = Math.max(0, this.busy - dt);
     for (let i = 0; i < this.n; i++) {
       if (this.life[i] <= 0) { this.alpha[i] = 0; continue; }
       this.life[i] -= dt * this.decay;
