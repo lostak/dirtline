@@ -13,7 +13,8 @@ export const FOOT = {
   ROWS: [[0.8, 0.88, 0], [0.42, 1.04, 0.12], [0.17, 1.16, 0.55], [0.07, 1.26, 1.5], [0.005, 1.34, 3.1]],
   WIDE: 0.2,                                  // radians to a root's flank, at the trunk
   CLIMB: [0.55, 0.85, 1.2],                   // how high up the trunk it reaches between two roots, at a root's flank and along its crest (of ROWS)
-  SPAN: 0.6,                                  // m each way over which the slope it stands on is taken
+  SPAN: 0.6, REACH: 2.6, OVER: 0.7,           // m each way over which the slope it stands on is taken, or so many times the trunk's radius: an old maple's roots go further than
+                                              // that; and where the ground bends down all round, how much of the bend it is let down by, or you would look in under its roots
   STEEP: 1.1,                                 // and the steepest it follows
   SOIL: 0.72,                                 // how much darker its ends are
 };
@@ -71,6 +72,11 @@ export const footOf = (sort) => (made[sort] ||= footGeometry(sort));
 export function girth(sort, y) {
   const [r0, h, r1] = sort === 'spruce' ? [SPRUCE.TRUNK, 4, 0.13] : sort === 'pine' ? [PINE.TRUNK, 8.2, 0.13] : [KINDS[sort].FORK.R[0], KINDS[sort].FORK.Y, KINDS[sort].FORK.R[1]];
   return r0 + (r1 - r0) * Math.min(1, Math.max(0, y / h));
+}
+// how the ground lies for a foot whose trunk is r thick: [height, how much it rises with each m of x, and of z]. ground(x, z): m
+export function footing(ground, x, z, r) {
+  const d = Math.max(FOOT.SPAN, r * FOOT.REACH), y = ground(x, z), a = ground(x + d, z), b = ground(x - d, z), c = ground(x, z + d), e = ground(x, z - d);
+  return [y - Math.min(r, FOOT.OVER * Math.max(0, y - (a + b + c + e) / 4)), (a - b) / (2 * d), (c - e) / (2 * d)];
 }
 // where the foot of a tree goes: 16 numbers (a matrix, column by column) into `out` at `o`. (x, z): the tree; y: the ground there; sx, sz: how much
 // it rises with each m; r: m, the trunk's radius where it comes out of the ground; turn: radians; h: how high beside the shape

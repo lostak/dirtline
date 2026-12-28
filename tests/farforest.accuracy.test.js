@@ -171,3 +171,10 @@ test('far eucalypts wear a gum\'s own green, other woods the photo\'s and a leaf
   const got = /if \(kind > 0\.5 && kind < 1\.5\) leaf \*= vec3\(([\d.]+), ([\d.]+), ([\d.]+)\);/.exec(derby).slice(1).map(Number); got.forEach((v, i) => assert.ok(Math.abs(v - own[i]) < 1e-3)); assert.ok(!/leaf \*= vec3/.test(whistler));
   assert.ok(own[2] / own[1] > 1.1 && own[1] < 1, `bluer and duller than a maple's: ${own.map((v) => v.toFixed(2))}`); assert.equal(GUM.length, 3);
 });
+
+test('a stand has no flat bottom: its trees are rooted at different heights, one of them at the foot of the card', () => {
+  const px = paintCards(), { PX, COLS } = CARD; for (const cell of [4, 5, 6]) {
+    const x0 = (cell % COLS) * PX, y0 = Math.floor(cell / COLS) * PX, feet = []; for (let x = 0; x < PX; x++) for (let y = 0; y < PX * 0.5; y++) if (px[((y0 + y) * PX * COLS + x0 + x) * 4 + 3] > 128) { feet.push(y / PX); break; }
+    feet.sort((a, b) => a - b); assert.ok(feet[0] < 0.03, `${cell} stands on the ground: ${feet[0]}`); assert.ok(feet[Math.floor(feet.length * 0.8)] - feet[Math.floor(feet.length * 0.1)] > 0.045, `${cell}: ${feet[Math.floor(feet.length * 0.1)]} .. ${feet[Math.floor(feet.length * 0.8)]}`);
+  }
+});

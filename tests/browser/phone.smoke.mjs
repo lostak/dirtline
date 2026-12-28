@@ -452,7 +452,7 @@ try {
     const bars = (gamma) => page.evaluate(async (gamma) => { const d = window.__dirtline; for (let i = 0; i < 12; i++) { window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', { alpha: 0, beta: 50, gamma })); await new Promise(requestAnimationFrame); } return d.together.h.input().steer; }, gamma);
     await tapIt(page, view, '[data-set="tilt"] [data-v="2"]'); await page.evaluate(() => window.__reset());
     const land = view.includes('landscape'), [r, l] = [await bars(land ? 0 : 60), await bars(land ? 0 : -60)]; ok(land || (r > 0.4 && l < -0.4), view, 'tilt', `steers ${r} and ${l}: ${await page.evaluate(() => JSON.stringify([window.__dirtline.settings.tilt, window.__dirtline.tilt.kind, window.__dirtline.tilt.to, window.__dirtline.tilt.at, window.__dirtline.tilt.allowed, screen.orientation.angle, screen.orientation.type]))}`);
-    await tapIt(page, view, '#bSettings'); await tapIt(page, view, '[data-set="tilt"] [data-v="0"]'); ok((await bars(60)) === 0, view, 'tilt off', 'still steers');
+    await tapIt(page, view, '#bSettings'); await tapIt(page, view, '[data-set="tilt"] [data-v="0"]'); const off = await bars(60); ok(off === 0, view, 'tilt off', `still steers ${off}: ${await page.evaluate(() => JSON.stringify([window.__dirtline.settings.tilt, window.__dirtline.tilt.kind, window.__dirtline.tilt.at, window.__dirtline.bike.speed]))}`);
     await page.evaluate(() => window.__reset());
 
     // sprint: the pad pushed all the way up; tuck: hold TUCK

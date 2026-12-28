@@ -118,8 +118,10 @@ export class Groves {
     if (old) { this.root.remove(old); old.geometry.dispose(); } if (!all) this.wait = performance.now() + 1500;   // (ground still coming in)
   }
   // what a rider at (x, y, z) has run into
-  hit(x, y, z) { for (const [ax, az, bx, bz, w, what, up] of this.stones.get(Math.floor(x / 4) * 65536 + Math.floor(z / 4)) || []) { const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz))), px = ax + dx * t, pz = az + dz * t; if (Math.hypot(px - x, pz - z) < w + 0.15) { const g = this.o.ground(px, pz); if (g != null && y < g + up) return what; } } return null; }
+  hit(x, y, z) { return struck(this.stones, this.o.ground, x, y, z); }
   dispose() { if (this.mesh) { this.root.remove(this.mesh); this.mesh.geometry.dispose(); this.mesh = null; } this.fields = []; this.work = null; this.stones.clear(); this.cells.clear(); }
 }
+// what stands at (x, y, z) of all that was noted with keep()
+export function struck(cells, ground, x, y, z) { for (const [ax, az, bx, bz, w, what, up] of cells.get(Math.floor(x / 4) * 65536 + Math.floor(z / 4)) || []) { const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz))), px = ax + dx * t, pz = az + dz * t; if (Math.hypot(px - x, pz - z) < w + 0.15) { const g = ground(px, pz); if (g != null && y < g + up) return what; } } return null; }
 // noted in every square of 4 m it may be met in
-function keep(cells, [ax, az, bx, bz], w, what, up) { const s = [ax, az, bx, bz, w, what, up], m = w + 0.2; for (let i = Math.floor((Math.min(ax, bx) - m) / 4); i * 4 <= Math.max(ax, bx) + m; i++) for (let j = Math.floor((Math.min(az, bz) - m) / 4); j * 4 <= Math.max(az, bz) + m; j++) { const k = i * 65536 + j; let a = cells.get(k); if (!a) cells.set(k, (a = [])); a.push(s); } }
+export function keep(cells, [ax, az, bx, bz], w, what, up) { const s = [ax, az, bx, bz, w, what, up], m = w + 0.2; for (let i = Math.floor((Math.min(ax, bx) - m) / 4); i * 4 <= Math.max(ax, bx) + m; i++) for (let j = Math.floor((Math.min(az, bz) - m) / 4); j * 4 <= Math.max(az, bz) + m; j++) { const k = i * 65536 + j; let a = cells.get(k); if (!a) cells.set(k, (a = [])); a.push(s); } }

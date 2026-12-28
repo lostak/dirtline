@@ -24,8 +24,8 @@ export class TiltSteer {
   get can() { return typeof this.win.DeviceOrientationEvent === 'function'; }
   // iPhones ask their owner first, and only on a tap: ask: it is one. (Some Chromes answer 'prompt' and tell all the same.) -> true when it may listen
   async set(kind, ask = false) {
-    const on = kind in TILT.FULL, D = this.win.DeviceOrientationEvent; if (!on || !this.can) { this.kind = '0'; this.to = this.at = 0; this.win.removeEventListener('deviceorientation', this.hear); return false; }
-    if (typeof D.requestPermission === 'function' && !this.allowed) { if (!ask) return false; try { this.allowed = (await D.requestPermission()) !== 'denied'; } catch { this.allowed = false; } if (!this.allowed) return false; }
+    const turn = this.turn = (this.turn || 0) + 1, on = kind in TILT.FULL, D = this.win.DeviceOrientationEvent; if (!on || !this.can) { this.kind = '0'; this.to = this.at = 0; this.win.removeEventListener('deviceorientation', this.hear); return false; }
+    if (typeof D.requestPermission === 'function' && !this.allowed) { if (!ask) return false; try { this.allowed = (await D.requestPermission()) !== 'denied'; } catch { this.allowed = false; } if (!this.allowed || turn !== this.turn) return false; }   // (switched off again before the phone answered: then it stays off)
     this.kind = kind; this.win.addEventListener('deviceorientation', this.hear); return true;
   }
   // the bars now, eased

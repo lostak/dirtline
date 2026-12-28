@@ -77,3 +77,10 @@ test('the square is cut by rain: the file is what the simulation makes, its gull
   // it did not come: painted ones
   assert.ok(paintFolds(null)[0].h.some((v) => v !== 0) && paintFolds(new Int8Array(5))[0].h.some((v) => v !== 0));
 });
+
+test('loose stones keep no runnels: a scree is blocks and hollows, as light as it was; a meadow has the folds alone', () => {
+  const folds = new Int8Array(F * F); for (let y = 0; y < F; y++) for (let x = 0; x < F; x++) folds[y * F + x] = Math.round(70 * Math.sin(x / F * 2 * Math.PI * 16));   // runnels straight down the tile
+  // how much of what was drawn goes along with the runnel (the mean of a column), and how much is its own
+  const drawn = (c) => { const px = photo(F, c); run(layFolds(px, F, folds, F)); let sum = 0, along = 0, own = 0; for (let x = 0; x < F; x++) { let m = 0; for (let y = 0; y < F; y++) m += px[(y * F + x) * 4 + 1] / F; sum += m / F; along += (m / c[1] - 1) ** 2 / F; for (let y = 0; y < F; y++) own += (px[(y * F + x) * 4 + 1] / c[1] - m / c[1]) ** 2 / (F * F); } return [Math.sqrt(along), Math.sqrt(own), sum / c[1]]; };
+  const scree = drawn([150, 148, 145]), grass = drawn(MEADOW); assert.ok(scree[0] < grass[0] * 0.4, `${scree} ${grass}`); assert.ok(scree[1] > scree[0], 'more blocks than runnels'); assert.ok(grass[1] < 0.01); assert.ok(Math.abs(scree[2] - 1) < 0.03, `${scree[2]}`);
+});

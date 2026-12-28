@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
 import { nearness, roomed, SPARE } from '../src/forest.js';
-import { FOOT, footPoints, footGeometry, girth, setFoot, STANDS_GLSL, STANDS_READ } from '../src/treefoot.js';
+import { FOOT, footPoints, footGeometry, girth, setFoot, footing, STANDS_GLSL, STANDS_READ } from '../src/treefoot.js';
 import { SPRUCE, PINE, KINDS, spruce, pine, leafyTree, barkOf, FLARE } from '../src/foliage.js';
 import { Forest, FOREST } from '../src/forest.js';
 import { treeMaterial, treeGeometries } from '../src/world.js';
@@ -77,4 +77,10 @@ test('which of the trees read from the photograph get their full shape: the near
   assert.deepEqual(roomed([], [3, 3]).count, 0); assert.ok(roomed([[0.5, 0]], [3, 3]).reach <= SPARE);
   // whatever the room: drawn in full if and only if the plain one is left out
   for (let r = 0; r < 6; r++) { const { count, reach } = roomed(list, [r, r]); list.forEach(([q], i) => assert.equal(i < count, q < reach, `${r} ${q}`)); }
+});
+
+test('an old tree stands on the ground its own roots reach, and is let down where that falls away all round', () => {
+  const plane = (x, z) => 3 + 0.4 * x - 0.2 * z; for (const r of [0.1, 0.5]) { const [y, a, b] = footing(plane, 2, 1, r); assert.ok(Math.abs(y - plane(2, 1)) < 1e-9); assert.ok(Math.abs(a - 0.4) < 1e-9 && Math.abs(b + 0.2) < 1e-9); }
+  const knoll = (x, z) => -0.25 * (x * x + z * z), dip = (x, z) => -knoll(x, z), at = (r) => footing(knoll, 0, 0, r)[0]; assert.ok(at(0.1) < 0 && at(0.5) < at(0.1) && at(0.5) >= -0.5); assert.equal(footing(dip, 0, 0, 0.5)[0], 0);
+  const kerb = (x) => (x > 0.8 ? 0 : 1); assert.equal(footing(kerb, 0, 0, 0.1)[1], 0); assert.ok(footing(kerb, 0, 0, 0.5)[1] < 0);   // (a bank just past a young tree's roots is under an old one's)
 });
