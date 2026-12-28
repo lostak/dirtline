@@ -69,7 +69,7 @@ test('ground, trails and water read the one shared weather array', async () => {
   assert.equal(t.uniforms.wetP, WET_U); assert.equal(t.uniforms.wetP.value, WET, 'by reference: a copied number would never change');
   assert.ok(t.fragmentShader.includes(`diffuseColor.rgb *= 1.0 - ${(1 - RAIN.DARK).toFixed(2)} * wetP.x;`));
   assert.ok(/float lvl = puddleLevel\(deep, rutD, .*vNormal/.test(t.fragmentShader) && t.fragmentShader.includes(`smoothstep(${RAIN.PUDDLE.SHORE.toFixed(3)} - shoreW, ${RAIN.PUDDLE.SHORE.toFixed(3)} + shoreW, lvl)`), 'puddles sit in the ruts');
-  assert.ok(t.fragmentShader.indexOf('tPud = ') < t.fragmentShader.indexOf('if (tPud > 0.01) {\n          vec2 rg = wetRings'), 'puddle mask before the normal');
+  assert.ok(t.fragmentShader.indexOf('tPud = ') < t.fragmentShader.indexOf('if (tPud > 0.01) {\n          stirred = fluidAt'), 'puddle mask before the normal');
   assert.ok(/wetFlat \*=\s*1\.0 - pk/.test(t.fragmentShader) && t.fragmentShader.includes('wetFres(ndvW)'));
   const w = sh(); waterMaterial({ value: 0 }).onBeforeCompile(w);
   assert.equal(w.uniforms.wetP.value, WET); assert.ok(w.fragmentShader.includes('wg += wetRings(wp)'));
@@ -177,7 +177,7 @@ test('everything outdoors gets wet: rocks, logs, jumps, bridges, roads and roofs
   assert.ok(dark > f.indexOf('diffuseColor.rgb = mix(c,') && dark < f.indexOf('#include <alphamap_fragment>'));
   assert.ok(f.indexOf('wetFlatG') < f.indexOf('#include <opaque_fragment>') && f.includes(`${WET_LOOK.asphalt[1].toFixed(2)} * wetFres(`));
   assert.equal(sh.uniforms.wetP.value, WET);
-  assert.equal(road.customProgramCacheKey(), `dl-road-11|wet${WET_LOOK.asphalt[0]}/${WET_LOOK.asphalt[1]}/0`, 'its own program, not shared with dry roads');
+  assert.equal(road.customProgramCacheKey(), `dl-road-12|wet${WET_LOOK.asphalt[0]}/${WET_LOOK.asphalt[1]}/0`, 'its own program, not shared with dry roads');
   const fac = facadeMaterial(), fs = lambert(); fac.onBeforeCompile(fs);
   assert.ok(fs.fragmentShader.includes('uniform float uLit;') && fs.fragmentShader.includes('wetP.x'), 'facade code kept, wet added');
   // plain materials: two different looks never share a program

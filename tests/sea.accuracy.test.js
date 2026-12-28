@@ -62,5 +62,5 @@ test('the sea near you is marked for the same look, a lake is not', () => {
 test('a lake mirrors its hills near by only: from afar it has the sea\'s look, no hills traced and no swell to break them into stripes', () => {
   const [a, b] = SEA_LOOK.STILL, f = patched(waterMaterial({ value: 0 })).fragmentShader; assert.ok(a >= 80 && b > a && b < SEA_LOOK.FULL);
   assert.ok(f.includes(`blur = vSea > 0.1 ? 0.0 : smoothstep(${a.toFixed(1)}, ${b.toFixed(1)}, eyeD)`)); assert.ok(f.includes('if (blur < 1.0) hit = ringed > 0.5 && Rf.y > ridge.x * '), 'no ray where it would not show');
-  assert.ok(/0\.45, 0\.6, px\) \* 0\.03 \* \(1\.0 - blur\) \* \(1\.0 - blur\)/.test(f)); assert.ok(f.includes('blur * (1.0 - ice)'), 'ice stays ice');
+  assert.ok(/swell \* waveK\.z \* mix\([\d.]+ \* \(1\.0 - blur\) \* \(1\.0 - blur\)/.test(f)); assert.ok(f.includes('blur * (1.0 - ice)'), 'ice stays ice');
 });

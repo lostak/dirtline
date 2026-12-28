@@ -4,6 +4,7 @@
 // WET is one Float32Array shared by reference with every material that reads it (a ShaderLib-style
 // { value: number } would be copied into each material when it compiles and never change again).
 import { setSnowLight } from './subsurface.js';
+import { FLUID_HERE } from './stir.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { SNOW, SNOW_ON, SNOW_WHITE } from './winter.js';
 
@@ -115,8 +116,8 @@ export const ROAD_POOL_GLSL = `
           diffuseColor.rgb *= 1.0 - wetP.x * 0.35 * smoothstep(${f3(ROAD_POOL.SHORE - ROAD_POOL.RIM)}, ${f3(ROAD_POOL.SHORE)}, pool);
         }`;
 // standing water is flat, rippled by the drops: q: metres on it; and what it mirrors, laid over the lit colour
-export const POOL_NORMAL = (q) => `
-        if (tPud > 0.01) { vec2 rg = wetRings(${q}) * 0.22; normal = normalize(mix(normal, normalize((viewMatrix * vec4(-rg.x, 1.0, -rg.y, 0.0)).xyz), smoothstep(0.0, 0.5, tPud))); }`;
+export const POOL_NORMAL = (q, stirred = false) => `
+        if (tPud > 0.01) { vec2 rg = wetRings(${q}) * 0.22${stirred ? ` + fluidAt(${FLUID_HERE}).xy` : ''}; normal = normalize(mix(normal, normalize((viewMatrix * vec4(-rg.x, 1.0, -rg.y, 0.0)).xyz), smoothstep(0.0, 0.5, tPud))); }`;
 export const POOL_MIRROR = (woods) => `
         if (tPud > 0.01) {
           #ifdef USE_FOG

@@ -15,7 +15,7 @@ test('the shader works out standing water by the same numbers', () => {
   for (const hw of [1.75, 2.75, 4.5]) for (let a = 0; a < hw; a += 0.11) for (const wear of [-0.2, 0, 0.13, 0.3]) for (const ny of [1, 0.995, 0.98, 0.9]) assert.ok(Math.abs(f(ss, Math.abs, wear, 0.1, a, hw, ny) - roadPool(wear, 0.1, a, hw, ny)) < 1e-3);
   assert.ok(roadPool(0.1, 0, 0.75, 1.75) > roadPool(0.1, 0, 0, 1.75), 'in the wheel tracks first'); assert.ok(roadPool(0.1, 0, 2.6, 2.75) > roadPool(0.1, 0, 2, 2.75) - 0.01, 'and at the edge'); assert.ok(roadPool(0.3, 0, 0.75, 1.75, 0.95) < ROAD_POOL.SHORE + 0.3 && roadPool(0.2, 0, 0.75, 1.75, 0.95) < ROAD_POOL.SHORE, 'it runs off a steep one');
   const sh = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader }; roadMaterial().onBeforeCompile(sh); const F = sh.fragmentShader;
-  assert.ok(F.includes(ROAD_POOL_GLSL) && F.includes(POOL_MIRROR('0.45')) && F.includes(POOL_NORMAL('vTar'))); assert.ok(F.indexOf('float tPud') < F.indexOf(ROAD_POOL_GLSL)); assert.ok(F.indexOf(POOL_MIRROR('0.45')) < F.indexOf('#include <opaque_fragment>')); assert.equal(F.split('vec3 mirrored(').length, 2);
+  assert.ok(F.includes(ROAD_POOL_GLSL) && F.includes(POOL_MIRROR('0.45')) && F.includes(POOL_NORMAL('vTar', true))); assert.ok(F.indexOf('float tPud') < F.indexOf(ROAD_POOL_GLSL)); assert.ok(F.indexOf(POOL_MIRROR('0.45')) < F.indexOf('#include <opaque_fragment>')); assert.equal(F.split('vec3 mirrored(').length, 2);
 });
 test('where on a road a spot is: as the tarmac is laid', () => {
   const [r] = layRoads([road({})]), I = new RoadIndex([r]), g = roadGeo(); assert.ok(roadMesh(r, () => 0, g)); let n = 0;

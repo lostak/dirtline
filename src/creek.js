@@ -7,6 +7,7 @@ import { SWARD } from './sward-paint.js';
 import { SOIL_U, ofSoil } from './soil.js';
 import { WET_U } from './rain.js';
 import { ICE, SNOW_WHITE } from './winter.js';
+import { FLUID_U, FLUID_PARS } from './stir.js';
 
 export const CREEK = {
   // a creek that runs only after rain (OpenStreetMap: intermittent; most of the desert's): a wash of pale sand with bars of cobbles down it. SAND: how light it
@@ -78,11 +79,11 @@ export function stonesAt([x, z, dx, dz], w, out = []) {
 export function creekMaterial({ time, horizon, zenith, detail, sward }) {
   const m = new THREE.MeshLambertMaterial({ polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), f = (v) => v.toFixed(3), C = CREEK;
   m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, { time, uHorizon: horizon, uZenith: zenith, detailMap: { value: detail }, swardMap: { value: sward }, soilK: SOIL_U, wetP: WET_U });
+    Object.assign(sh.uniforms, { time, uHorizon: horizon, uZenith: zenith, detailMap: { value: detail }, swardMap: { value: sward }, soilK: SOIL_U, wetP: WET_U }, FLUID_U);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 creek;\nvarying vec4 vCreek;\nvarying vec3 vCW;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCreek = creek; vCW = (modelMatrix * vec4(position, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-varying vec4 vCreek; varying vec3 vCW; uniform float time; uniform vec3 uHorizon, uZenith, soilK; uniform sampler2D detailMap, swardMap; uniform vec4 wetP;`)
+varying vec4 vCreek; varying vec3 vCW; uniform float time; uniform vec3 uHorizon, uZenith, soilK; uniform sampler2D detailMap, swardMap; uniform vec4 wetP;${FLUID_PARS}`)
       .replace('#include <color_fragment>', `
       vec3 wayV = cameraPosition - vCW; float awayV = length(wayV);
       vec4 s1 = texture2D(swardMap, vCW.xz * ${f(1 / SWARD.M)}), s2 = texture2D(swardMap, vCW.xz * ${f(0.41 / SWARD.M)} + 0.37);
@@ -110,6 +111,7 @@ varying vec4 vCreek; varying vec3 vCW; uniform float time; uniform vec3 uHorizon
       // white where it drops, most below the stones it breaks on, and a little along its edges
       float drops = 0.5 + 0.5 * sin(vCreek.x * 1.15 + drift * 6.0 + vCreek.y * 0.7);   // (it goes down in small steps: white under each, smooth and dark above)
       float foam = water * smoothstep(0.54, 0.7, rip * 0.72 + s2.g * 0.28 + rough * 0.1 - 0.16 + drops * 0.18) * (0.12 + 0.88 * rough);
+      vec3 stirred = water > 0.0 ? fluidAt(vCW.xz) : vec3(0.0); foam = max(foam, water * 0.85 * stirred.z * smoothstep(0.25, 0.6, rip + 0.6 * stirred.z));   // (what moves in it round the rider: src/stir.js)
       vec3 under = bed * mix(vec3(0.62, 0.7, 0.6), vec3(0.2, 0.32, 0.27), deep) * (0.8 + 0.4 * rip);
       if (vCreek.z < 0.0) under = mix(under, ${ofSoil(...CREEK.DRY.MUD)} * (0.7 + 0.6 * rip), 0.35 + 0.55 * deep);   // (a flood is thick with mud)
       diffuseColor.rgb = mix(diffuseColor.rgb, mix(under, vCreek.z < 0.0 ? vec3(0.5, 0.43, 0.37) : vec3(0.52, 0.56, 0.55), foam * 0.85), water);
@@ -121,7 +123,7 @@ varying vec4 vCreek; varying vec3 vCW; uniform float time; uniform vec3 uHorizon
       }`)
       .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
       float lie = water * (0.25 + 0.5 * rough);
-      vec3 wetN = normalize((viewMatrix * vec4((rip - 0.5) * lie, 1.0, (k1.r - k2.r) * lie * 0.7, 0.0)).xyz);
+      vec3 wetN = normalize((viewMatrix * vec4((rip - 0.5) * lie - stirred.x, 1.0, (k1.r - k2.r) * lie * 0.7 - stirred.y, 0.0)).xyz);
       normal = normalize(mix(normal, wetN, water));
       if (vCreek.z < 0.0) {   // its banks are cut into the ground: they lean in towards the middle
         vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition), r1 = cross(py, normal), r2 = cross(normal, px); float det = dot(px, r1);
@@ -144,7 +146,7 @@ varying vec4 vCreek; varying vec3 vCW; uniform float time; uniform vec3 uHorizon
       #include <opaque_fragment>`)
       .replace(AFTER_PARS, AFTER_PARS + SKY_THERE_GLSL);
   };
-  m.customProgramCacheKey = () => 'dirtline-creek5';
+  m.customProgramCacheKey = () => 'dirtline-creek6';
   return m;
 }
 
@@ -173,6 +175,19 @@ export class Creeks {
       best = Math.max(best, w / 2 * wideAt(p[0], p[1]) - Math.abs(ez * p[2] - ex * p[3] - strayAt(p[0], p[1])));
     }
     return best;
+  }
+  // the water at (x, z), for src/fluid.js: how deep it is and which way it runs (out: depth in m, m/s along x and z); 0 beside it, and where a stone lies.
+  // ground(x, z): height or null; wet: as in around()
+  flowAt(x, z, ground, wet, out) {
+    out[0] = out[1] = out[2] = 0; if (!this.cells) return 0; const R = CREEK.STEP + 3; let best = 0, on = null;
+    for (let i = Math.floor((x - R) / 32); i <= Math.floor((x + R) / 32); i++) for (let j = Math.floor((z - R) / 32); j <= Math.floor((z + R) / 32); j++) for (const c of this.cells.get(i * 73856093 ^ j * 19349663) || []) {
+      const [p, w, dry] = c; if (dry && !(wet > 0.5)) continue; const ex = x - p[0], ez = z - p[1]; if (Math.abs(ex * p[2] + ez * p[3]) > CREEK.STEP * 0.6) continue;
+      const d = w / 2 * wideAt(p[0], p[1]) - Math.abs(ez * p[2] - ex * p[3] - strayAt(p[0], p[1])); if (d > best) { best = d; on = c; }
+    }
+    if (!on) return 0; const [p, w] = on, s = CREEK.STEP;
+    if (on.grade == null) { const a = ground(p[0] - p[2] * s, p[1] - p[3] * s), b = ground(p[0] + p[2] * s, p[1] + p[3] * s); if (a == null || b == null) return 0; on.grade = (a - b) / (2 * s); on.stones = stonesAt(p, w); }
+    for (const q of on.stones) if ((q.x - x) ** 2 + (q.z - z) ** 2 < q.r * q.r) return 0;
+    const t = Math.min(1, best / 0.8), v = flowSpeed(Math.abs(on.grade)) * (0.45 + 0.55 * t) * (on.grade < 0 ? -1 : 1); out[0] = 0.06 + 0.24 * t; out[1] = p[2] * v; out[2] = p[3] * v; return out[0];
   }
   // the pieces of them within R m, with the grade each has there: { x, z, w, g }; the ones whose ground isn't in are left out
   // wet: how wet the land is (0..1): those that run only after rain are left out until it is

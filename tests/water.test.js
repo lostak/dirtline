@@ -131,7 +131,7 @@ test('WaterIndex.wet matches point-in-polygon everywhere (islands dry)', () => {
 });
 
 test('mirrored hills: sunlit brighter than shaded, near ones dark, far ones fade into the haze; the shader traces them', async () => {
-  const { hillMirror, waterMaterial } = await import('../src/water.js');
+  const { hillMirror, waterMaterial, RUFFLE } = await import('../src/water.js');
   const day = [0.66, 0.74, 0.82], dusk = [0.9, 0.55, 0.35], lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
   const near = hillMirror(500, 1, day), shade = hillMirror(500, 0, day), far = hillMirror(40000, 1, day);
   assert.ok(lum(near) > lum(shade) * 1.6, 'sun on the hill');
@@ -148,9 +148,8 @@ test('mirrored hills: sunlit brighter than shaded, near ones dark, far ones fade
   assert.ok(f.includes(`vec3(${WATER.HILL_SHADE.join(', ')})`) && f.includes(`vec3(${WATER.HILL_LIT.join(', ')})`) && f.includes('airOver(hill, hit.x > 0.0 ? hit.x : 900.0, low)'));
   assert.ok(f.includes('else if (hit.x < -1.5 && ringed < 0.5)'), 'neither fields nor a skyline: the old low-ray darkening');
   // ripples finer than a pixel fade out (no moire on far water; a calm mirror for the far shore)
-  assert.ok(f.includes(`(abs(dot(px.xy, d)) + abs(dot(px.zw, d))) * f * ${WATER.RIPPLE_AA.toFixed(2)}`) && f.includes('px = vec4(dFdx(wp), dFdy(wp))'));
-  const fade = (px) => Math.min(1, Math.max(0, 1.5 - px * WATER.RIPPLE_AA));   // px: radians of phase per pixel
-  assert.equal(fade(0.5), 1, 'near: full ripples'); assert.equal(fade(3), 0, 'far: none'); assert.ok(fade(2) > 0 && fade(2) < 1);
+  assert.ok(f.includes('texture2D(waveT, wp * waveK.x)') && /texture2D\(waveT, vec2\([^;]+\* waveK\.y\)/.test(f), 'both patches of the wind\'s waves (src/waves.js), whose smaller copies smooth out what is finer than a pixel');
+  { const a = RUFFLE.ANGLE, turn = ([x, y], k) => [x * Math.cos(a) + y * k * Math.sin(a), y * Math.cos(a) - x * k * Math.sin(a)], [x, y] = turn(turn([3, 4], 1), -1); assert.ok(Math.hypot(x - 3, y - 4) < 1e-9 && f.includes(Math.sin(a).toFixed(4)) && f.includes((-Math.sin(a)).toFixed(4)), 'the short ones lie turned, and their slopes are turned back'); }
 });
 
 

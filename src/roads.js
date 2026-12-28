@@ -8,6 +8,7 @@
 import { SLENDER, slender } from './slender.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { wettenAs, PUDDLE_PARS, ROAD_POOL_GLSL, POOL_NORMAL, POOL_MIRROR, ROAD_POOL, roadPool } from './rain.js';
+import { FLUID_U, FLUID_PARS } from './stir.js';
 import { pxToLat, pxToLon } from './geo.js';
 import { clipLine } from './water.js';
 import { SOIL_U, ofSoil } from './soil.js';
@@ -335,10 +336,11 @@ export function roadMaterial() {
         float lie = texture2D(tarMap, vTar * 0.043).b, grit = texture2D(tarMap, vTar * 0.4).r, wheels = 1.0 - smoothstep(0.3, 0.8, abs(abs(vRd.x) - 0.8));
         diffuseColor.rgb = mix(diffuseColor.rgb, ${SNOW_WHITE} * ${SNOW.PACKED.toFixed(3)} * (0.8 + 0.3 * grit), wetP.w * smoothstep(0.24, 0.5, lie + (grit - 0.5) * 0.3 - 0.16 * wheels) * 0.94);
       }`);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>' + POOL_NORMAL('vTar')).replace('#include <opaque_fragment>', POOL_MIRROR('0.45') + '\n  #include <opaque_fragment>');
+    Object.assign(sh.uniforms, FLUID_U);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>' + FLUID_PARS).replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>' + POOL_NORMAL('vTar', true)).replace('#include <opaque_fragment>', POOL_MIRROR('0.45') + '\n  #include <opaque_fragment>');
     slender(sh, SLENDER.ROAD);
   };
-  m.customProgramCacheKey = () => 'dl-road-11';
+  m.customProgramCacheKey = () => 'dl-road-12';
   return wettenAs(m, 'asphalt', 0);   // rain: wet asphalt darkens and mirrors the sky
 }
 

@@ -12,6 +12,8 @@ import { pxToLat, pxToLon, lonToPx, latToPx, segD2 } from './geo.js';
 import { Skyline, SKYLINE_GLSL, AFTER_PARS, SKY_THERE_GLSL, skyLevel } from './skyline.js';
 import { POOL, isPool, onRim, poolMaterial, poolMesh } from './pools.js';
 import { TreeMirror, MIRROR_GLSL, noMirror } from './mirror.js';
+import { Waves } from './waves.js';
+import { FLUID_U, FLUID_PARS } from './stir.js';
 import { joinParts, shoreCells, SHORE } from './basin.js';
 
 export const WATER = {
@@ -31,7 +33,6 @@ export const WATER = {
   // shade and in sun, and how fast distance hazes them (x the haze edge)
   HILL_SHADE: [0.06, 0.075, 0.065],
   HILL_LIT: [0.18, 0.22, 0.16],
-  RIPPLE_AA: 0.5,      // a ripple set fades from 1 to 3 radians of phase across a pixel
   HILL_HAZE: 3,
   SMEAR: 0.12,         // how far past a hill (m a m) a mirrored ray still sees some of it
 };
@@ -238,12 +239,30 @@ vec3 farSea(float down, vec3 hz, vec3 zn, vec3 hill, float on) {
 vec3 farSea(float down, vec3 hz, vec3 zn) { return farSea(down, hz, zn, hz, 0.0); }`;
 const PEBBLES = (at) => `float peb = smoothstep(0.3, 0.72, iceN(${at} * 3.1)) * 0.6 + iceN(${at} * 9.7) * 0.4;`;
 const SILTY = (at) => `vec3(${WATER.SILT.join(', ')}) * (0.4 + 0.65 * peb + 0.6 * iceN(${at} * 27.0))`;
+// How much of the wind's waves (src/waves.js) there is on a lake, of the short ones and the long, and of the long on the open sea; ANGLE: rad between the two patches
+export const RUFFLE = { SHORT: 0.62, LONG: 0.35, SEA: 1, ANGLE: 0.47, HZ: 62 };   // HZ: times a second they are worked out, at most
+const TURNED = (v, way = 1) => { const c = Math.cos(RUFFLE.ANGLE).toFixed(4), n = (way * Math.sin(RUFFLE.ANGLE)).toFixed(4); return `vec2(${v}.x * ${c} + ${v}.y * ${n}, ${v}.y * ${c} - ${v}.x * ${n})`; };
+// The waves as a texture, worked out only while there is water in the picture (Water.lay says when some is drawn)
+export class WaveTexture {
+  constructor() { this.tex = { value: null }; this.k = { value: new THREE.Vector4() }; this.waves = null; this.drawn = true; this.at = -1e9; }
+  get uniforms() { return { waveT: this.tex, waveK: this.k }; }
+  // now: ms
+  update(now) {
+    if (!this.drawn || now - this.at < 1000 / RUFFLE.HZ - 2) return false; this.drawn = false; this.at = now;
+    if (!this.waves) {
+      const w = this.waves = new Waves(), t = new THREE.DataTexture(w.px, w.N, w.N, THREE.RGBAFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.colorSpace = THREE.NoColorSpace;
+      this.tex.value = t; this.k.value.set(1 / w.size[0], 1 / w.size[1], w.reach[0], w.reach[1]);
+    }
+    this.waves.step(now / 1000); this.tex.value.needsUpdate = true; return true;
+  }
+  dispose() { if (this.tex.value) this.tex.value.dispose(); this.tex.value = this.waves = null; this.drawn = true; }
+}
 // Water: dark, clear-ish body colour; the sky reflected at grazing angles (Schlick fresnel); the sun's glint on
 // small moving ripples (two scrolling wave sets in the normal). Fog/haze and the post pass apply as usual.
-export function waterMaterial(time, horizon = { value: new THREE.Color(0.66, 0.74, 0.82) }, zenith = { value: new THREE.Color(0.25, 0.45, 0.75) }, skyline = { ringT: { value: null }, ringC: { value: new THREE.Vector4() }, byYou: { value: new THREE.Vector4() }, ...noMirror() }) {
+export function waterMaterial(time, horizon = { value: new THREE.Color(0.66, 0.74, 0.82) }, zenith = { value: new THREE.Color(0.25, 0.45, 0.75) }, skyline = { ringT: { value: null }, ringC: { value: new THREE.Vector4() }, byYou: { value: new THREE.Vector4() }, ...noMirror(), waveT: { value: null }, waveK: { value: new THREE.Vector4() } }) {
   const m = new THREE.MeshPhongMaterial({ color: 0x1d3a40, specular: 0xffffff, shininess: 180, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.time = time; sh.uniforms.uHorizon = horizon; sh.uniforms.uZenith = zenith; sh.uniforms.wetP = WET_U; Object.assign(sh.uniforms, skyline);
+    sh.uniforms.time = time; sh.uniforms.uHorizon = horizon; sh.uniforms.uZenith = zenith; sh.uniforms.wetP = WET_U; Object.assign(sh.uniforms, skyline, FLUID_U);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;\nattribute float sea;\nvarying float vSea;\nattribute vec2 deep;\nvarying vec2 vDeep;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvSea = sea; vDeep = deep;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
@@ -252,29 +271,24 @@ varying vec2 vDeep;   // near a lake's shore: m to the bottom, and how fast it f
 varying float vSea;   // 1 on the sea, a quarter on a river, 0 on a lake, down to -1 on a pond (calmOf)
 uniform float time; uniform vec4 byYou;
 ${WET_PARS}
-${SEA_GLSL}${SKYLINE_GLSL}${ICE_PARS}
+${SEA_GLSL}${SKYLINE_GLSL}${ICE_PARS}${FLUID_PARS}
 uniform vec3 uHorizon, uZenith;
-// a ripple set's slope, faded out where it is finer than a pixel (far, grazing water): an unfiltered wave
-// aliases into moire bands there, and the average of many tiny ripples is a smooth mirror anyway
-// (px: how far a pixel reaches along x and z, taken once for all of them)
-vec2 wave(vec2 p, vec2 d, float f, float s, vec4 px) {
-  float k = 1.5 - (abs(dot(px.xy, d)) + abs(dot(px.zw, d))) * f * ${WATER.RIPPLE_AA.toFixed(2)}; if (k <= 0.0) return vec2(0.0);
-  return d * cos(dot(p, d) * f + time * s) * f * min(k, 1.0);
-}`)
+uniform sampler2D waveT; uniform vec4 waveK;   // src/waves.js: the slopes of the long waves and of the short ones; 1/m of either patch, and how steep a byte is`)
       // (a lake as the map has it ends where the shallows are laid: they are all of it there, src/basin.js)
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
       if (vDeep.x > 7.0 && vSea < 0.1 && vWP.x > byYou.x && vWP.x < byYou.y && vWP.z > byYou.z && vWP.z < byYou.w) discard;`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-      vec2 wp = vWP.xz; vec4 px = vec4(dFdx(wp), dFdy(wp));
-      vec2 wg = vec2(0.0); float eyeD = distance(cameraPosition, vWP), blur = 0.0;
+      vec2 wp = vWP.xz;
+      vec2 wg = vec2(0.0); vec3 stirred = vec3(0.0); float eyeD = distance(cameraPosition, vWP), blur = 0.0;
       blur = vSea > 0.1 ? 0.0 : smoothstep(${SEA_LOOK.STILL[0].toFixed(1)}, ${SEA_LOOK.STILL[1].toFixed(1)}, eyeD);
       if (vSea > 0.1 || wetP.w < 1.0) {   // (none on ice)
-      // small waves from all round, none of them straight, and a breeze that ruffles one stretch more than the next
-      vec2 bent = wp + 0.4 * sin(wp.yx * vec2(0.83, 1.07) + vec2(0.0, 1.7));
+      // the wind's waves (the picture's own smaller copies smooth out those finer than a pixel), and a breeze that ruffles one stretch more than the next.
+      // The short ones are laid at an angle to the long: where one patch repeats the other does not
       float gust = 0.95 + 0.55 * sin(dot(wp, vec2(0.031, 0.017)) + 2.0 * sin(dot(wp, vec2(-0.012, 0.023)) + time * 0.05));
-      wg = (wave(bent, vec2(0.8, 0.6), 1.7, 1.3, px) * 0.017 + wave(bent, vec2(-0.5, 0.86), 3.1, 2.1, px) * 0.012 + wave(bent, vec2(0.95, -0.3), 5.3, 2.9, px) * 0.008
-        + wave(bent, vec2(-0.28, -0.96), 8.9, 3.8, px) * 0.005 + wave(bent, vec2(0.62, -0.78), 14.3, 4.9, px) * 0.0032) * gust * (1.0 - ${CALM.RIPPLE.toFixed(2)} * max(0.0, -vSea)) + wave(wp, vec2(0.2, -0.98), 0.45, 0.6, px) * 0.03 * (1.0 - blur) * (1.0 - blur) * min(1.0, 1.0 + vSea);
+      vec2 fine = texture2D(waveT, ${TURNED('wp')} * waveK.y).ba * 2.0 - 1.0, swell = texture2D(waveT, wp * waveK.x).rg * 2.0 - 1.0;
+      wg = ${TURNED('fine', -1)} * waveK.w * ${RUFFLE.SHORT.toFixed(2)} * gust * (1.0 - ${CALM.RIPPLE.toFixed(2)} * max(0.0, -vSea)) + swell * waveK.z * mix(${RUFFLE.LONG.toFixed(2)} * (1.0 - blur) * (1.0 - blur) * min(1.0, 1.0 + vSea), ${RUFFLE.SEA.toFixed(2)}, max(0.0, vSea));
       wg += wetRings(wp) * 0.45;   // rain: rings where the drops land
+      stirred = fluidAt(wp); wg += stirred.xy;   // and what the wheels do to it (src/stir.js)
       }
       // the shallows: stones and silt show through, wavering, and the edge laps up and down
       float land = 0.0, bottom = max(0.0, exp(-vDeep.x * ${WATER.MURK.toFixed(2)}) * 1.08 - 0.08);
@@ -290,6 +304,7 @@ vec2 wave(vec2 p, vec2 d, float f, float s, vec4 px) {
         }
         specularStrength *= (1.0 - 0.8 * bottom) * (1.0 - land); wg *= 1.0 - land;
       }
+      if (stirred.z > 0.0) { float froth = stirred.z * (1.0 - land) * smoothstep(0.3, 0.75, iceN(wp * 9.7) + 0.5 * stirred.z); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.5, 0.53, 0.52), 0.75 * froth); specularStrength *= 1.0 - froth; }
       // a lake in winter (src/winter.js ICE)
       float ice = vSea < 0.1 ? wetP.w : 0.0; vec2 drift = ice > 0.0 ? iceAt(wp) : vec2(0.0);
       if (ice > 0.0) drift.x = max(drift.x, 1.0 - smoothstep(0.5, 3.0, vDeep.x / max(vDeep.y, 0.02) - 3.0 * drift.y));   // snow blown up against the banks
@@ -363,8 +378,8 @@ function dampMaterial() {
 export class Water {
   constructor(root, creekMat = null) {
     this.root = root; this.time = { value: 0 }; this.horizon = { value: new THREE.Color(0.66, 0.74, 0.82) }; this.zenith = { value: new THREE.Color(0.25, 0.45, 0.75) };
-    this.skyline = new Skyline(); this.byYou = { value: new THREE.Vector4() }; this.mirror = new TreeMirror();   // (the box laid by shallows(): x0, x1, z0, z1)
-    this.mat = waterMaterial(this.time, this.horizon, this.zenith, { ...this.skyline.uniforms, byYou: this.byYou, ...this.mirror.uniforms });
+    this.skyline = new Skyline(); this.byYou = { value: new THREE.Vector4() }; this.mirror = new TreeMirror(); this.waves = new WaveTexture();   // (the box laid by shallows(): x0, x1, z0, z1)
+    this.mat = waterMaterial(this.time, this.horizon, this.zenith, { ...this.skyline.uniforms, byYou: this.byYou, ...this.mirror.uniforms, ...this.waves.uniforms });
     this.creeks = new Creeks(root, creekMat ? creekMat({ time: this.time, horizon: this.horizon, zenith: this.zenith }) : new THREE.MeshLambertMaterial());
     this.polys = []; this.lines = []; this.mesh = null; this.pending = 0; this.bodies = 0; this.cells = []; this.index = null;
   }
@@ -435,7 +450,7 @@ export class Water {
   lay(pos, sea, deep) {
     const geo = new THREE.BufferGeometry(), n = pos.length / 3, up = new Float32Array(n * 3); for (let i = 1; i < up.length; i += 3) up[i] = 1;
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(up, 3)); geo.setAttribute('sea', new THREE.Float32BufferAttribute(sea || new Float32Array(n), 1)); geo.setAttribute('deep', new THREE.Float32BufferAttribute(deep || new Float32Array(n * 2).map((_, i) => (i & 1 ? 0.02 : 9)), 2));
-    const m = new THREE.Mesh(geo, this.mat); m.receiveShadow = true; m.name = 'water'; m.renderOrder = deep ? 0.04 : 0.05;   // (the shallows hide what is under them)
+    const m = new THREE.Mesh(geo, this.mat); m.receiveShadow = true; m.name = 'water'; m.onBeforeRender = () => { this.waves.drawn = true; }; m.renderOrder = deep ? 0.04 : 0.05;   // (the shallows hide what is under them)
     this.root.add(m); return m;
   }
   // the ground in the box [x0, x1, z0, z1] has changed: rivers there are laid anew (the old ones stay until then)
@@ -475,10 +490,10 @@ export class Water {
   reflect(world, camera) { const e = camera.matrixWorld.elements; return this.mirror.update(world, this.polys, camera.position, Math.atan2(e[8], e[10]), 1 - WET[3], isPool); }
   // sky: the scene's haze colour at the horizon (follows the light presets), deepening to blue overhead
   update(fog) {
-    this.time.value = performance.now() / 1000;
+    this.time.value = performance.now() / 1000; if (this.polys.length) this.waves.update(performance.now());
     if (fog) { this.horizon.value.copy(fog); this.zenith.value.setRGB(fog.r * 0.42, fog.g * 0.6, fog.b * 0.95); }
   }
-  dispose() { this.mirror.dispose(); for (const m of [this.mesh, this.pools]) if (m) { this.root.remove(m); m.geometry.dispose(); } this.pools = null; if (this.poolMat) this.poolMat.dispose(); this.cells.forEach((c) => { this.empty(c); if (c.land) this.empty(c.land); }); this.cells = []; if (this.shore) { this.empty(this.shore); this.empty(this.damp); } if (this.dampMat) this.dampMat.dispose(); this.creeks.dispose(); this.mat.dispose(); this.mesh = null; }
+  dispose() { this.mirror.dispose(); this.waves.dispose(); for (const m of [this.mesh, this.pools]) if (m) { this.root.remove(m); m.geometry.dispose(); } this.pools = null; if (this.poolMat) this.poolMat.dispose(); this.cells.forEach((c) => { this.empty(c); if (c.land) this.empty(c.land); }); this.cells = []; if (this.shore) { this.empty(this.shore); this.empty(this.damp); } if (this.dampMat) this.dampMat.dispose(); this.creeks.dispose(); this.mat.dispose(); this.mesh = null; }
 }
 // how fine a river cell d m away wants to be (an index into WATER.EDGE); one that is k already stays so for SLACK m more
 export function riverLevel(d, k = -1) { const at = WATER.EDGE.findIndex(([m]) => d <= m); return k >= 0 && at > k && d <= WATER.EDGE[k][0] + WATER.SLACK ? k : at; }

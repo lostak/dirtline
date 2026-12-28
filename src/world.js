@@ -16,6 +16,7 @@ import { spireGeometry, placeSpires, spireMaterial, crownTint, growCards } from 
 import { earthOf } from './earths.js';
 import { SOIL, SOIL_U, PATCH, soilSum, dirtTint, patchTint, redRock, redStone, easeSoil } from './soil.js';
 import { growClouds } from './clouds.js';
+import { Stir, FLUID_U, FLUID_PARS, FLUID_HERE } from './stir.js';
 import { detailTexture, growDetail, swardTexture, setGrain, growSward, rockTexture, growRock, slickTexture, growSlick, ribsTexture, growRibs, floorTexture, growFloor } from './sward.js';
 import { SWARD } from './sward-paint.js';
 import { TERRAIN_URL, IMAGERY, FUN_IMAGERY, tileUrl, fetchTimeout } from './loader.js';
@@ -468,13 +469,13 @@ export const TURF_U = { value: 1 };   // how much turf there is to it: 1 in gree
 export function trailMaterial() {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.wetP = WET_U; sh.uniforms.soilK = SOIL_U; sh.uniforms.turfy = TURF_U; sh.uniforms.slabK = SLAB_U; sh.uniforms.slabHue = SLAB_HUE; sh.uniforms.bedMap = bedrock.U; sh.uniforms.swardMap = { value: swardTexture() };
+    Object.assign(sh.uniforms, FLUID_U); sh.uniforms.wetP = WET_U; sh.uniforms.soilK = SOIL_U; sh.uniforms.turfy = TURF_U; sh.uniforms.slabK = SLAB_U; sh.uniforms.slabHue = SLAB_HUE; sh.uniforms.bedMap = bedrock.U; sh.uniforms.swardMap = { value: swardTexture() };
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 trl;\nattribute vec2 way;\nvarying vec3 vTrl;\nvarying vec2 vTg;\nvarying vec2 vWay;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTrl = trl; vWay = way; vTg = (modelMatrix * vec4(transformed, 1.0)).xz;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
         varying vec3 vTrl; varying vec2 vTg; varying vec2 vWay; uniform vec3 soilK; uniform float turfy; uniform sampler2D swardMap;
         float tPud = 0.0, wetFlat = 1.0; vec2 tQ = vec2(0.0);
-        ${WET_PARS}${PUDDLE_PARS}${SLAB_PARS}
+        ${WET_PARS}${PUDDLE_PARS}${SLAB_PARS}${FLUID_PARS}
         float th(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float tn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
           return mix(mix(th(i), th(i + vec2(1, 0)), f.x), mix(th(i + vec2(0, 1)), th(i + vec2(1, 1)), f.x), f.y); }`)
@@ -531,9 +532,10 @@ export function trailMaterial() {
           tQ = q;
         }`)
       .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
+        vec3 stirred = vec3(0.0);
         // standing water is flat: its normal is the world's up (in view space), rippled by raindrops
         if (tPud > 0.01) {
-          vec2 rg = wetRings(tQ) * 0.22;
+          stirred = fluidAt(${FLUID_HERE}); vec2 rg = wetRings(tQ) * 0.22 + stirred.xy;
           vec3 up = normalize((viewMatrix * vec4(-rg.x, 1.0, -rg.y, 0.0)).xyz);
           normal = normalize(mix(normal, up, smoothstep(0.0, 0.5, tPud)));
         }`)
@@ -545,13 +547,14 @@ export function trailMaterial() {
           // muddy water under a mirror: the trees round it (as many as there are here, vWay.x), and the sky over them
           vec3 mr = (vec4(reflect(-toEye, normal), 0.0) * viewMatrix).xyz;
           outgoingLight = mix(outgoingLight, mix(outgoingLight * 0.6, mirrored(normalize(vec3(mr.x, max(mr.y, 0.0), mr.z)), vWay.x, wetSky), wetFres(dot(normal, toEye))), pk);
+          outgoingLight = mix(outgoingLight, wetSky * vec3(0.52, 0.45, 0.36), 0.6 * pk * stirred.z);   // (stirred up by wheels: src/stir.js)
           wetFlat *= 1.0 - pk;
         }
         ${WET_SHEEN}
         #include <opaque_fragment>`);
     slender(sh, SLENDER.TRAIL);
   };
-  m.customProgramCacheKey = () => 'dirtline-trail22';
+  m.customProgramCacheKey = () => 'dirtline-trail23';
   return m;
 }
 
@@ -589,7 +592,7 @@ export class World {
     this.firstLook = new FirstLook((z, x, y, wanted) => this.loadLook(z, x, y, wanted), (t, tex) => { const m = t.mesh.material, old = m.map; m.map = tex; if (old !== placeholder) old.dispose(); });
     this.stats = { tiles: 0, trees: 0 };
     this.detail = null;
-    this.water = new Water(this.root, (u) => creekMaterial({ ...u, detail: detailTexture(), sward: swardTexture() })); this.buildings = new Buildings(this.root, frame ? placeAt(frame.lat0, frame.lon0) : null); this.bridges = new Bridges(this.root); this.roads = new Roads(this.root); this.roads.dirtAt = (x, z) => this.trailDirt(x, z); this.waterEpoch = -1;
+    this.stir = new Stir((x, z, out) => this.standing(x, z, out), (x, z, r) => this.waterBy(x, z, r)); this.water = new Water(this.root, (u) => creekMaterial({ ...u, detail: detailTexture(), sward: swardTexture() })); this.buildings = new Buildings(this.root, frame ? placeAt(frame.lat0, frame.lon0) : null); this.bridges = new Bridges(this.root); this.roads = new Roads(this.root); this.roads.dirtAt = (x, z) => this.trailDirt(x, z); this.waterEpoch = -1;
     this.terrain.bridges = this.bridges;
     // parked cars and street lamps, clear of houses, trails, lifts, water and every other road's lane
     const W = this; this.street = new Street(this.root, {
@@ -2021,8 +2024,16 @@ export class World {
     C.needsUpdate = true;
   }
   // which way each vertex goes when the trail is drawn wider far off (src/slender.js); trails of several widths may share a mesh
+  // the water at (x, z) at rest, for src/stir.js: out: its depth (m), and how fast it runs along x and z (m/s)
+  standing(x, z, out) {
+    if (WET[3] > ICE.BEARS || this.onWood(x, z)) return 0; const g = this.groundOrNull; if (g && this.water.creeks.flowAt(x, z, g, WET[0], out) > 0) return out[0];
+    const deep = this.deepAt(x, z); return (out[0] = deep > 0 ? deep : WET[0] > 0.5 ? this.poolAt(x, z, 0.1) * 0.06 : 0);
+  }
+  // may there be any within r m?
+  waterBy(x, z, r) { return !!this.water && WET[3] <= ICE.BEARS && (WET[0] > 0.5 || this.water.creeks.near(x, z, r) || !!this.water.index && this.water.index.near(x, z).length > 0); }
   // is there a puddle at (x, z)? 0: none, up to 1: right in it. The same sums as the trail's shader (less the grain of its shore)
-  poolAt(x, z) {
+  // (slack: how much further out its shore may lie, for the grain of it)
+  poolAt(x, z, slack = 0) {
     const deep = this.deepAt(x, z); if (deep > 0) return Math.min(1, deep / 0.3);
     if (!(WET[0] > 0.5)) return 0;
     if (this.water && this.water.creeks.washAt(x, z) > 0 && !this.onWood(x, z)) return CREEK.DRY.POOL;   // (the wash runs)
@@ -2035,7 +2046,7 @@ export class World {
       if (q < d) { d = q; at = i; u = k; }
     }
     const a = S[at - 1], b = S[at], L = Math.hypot(b.x - a.x, b.z - a.z) || 1, dx = (b.x - a.x) / L, dz = (b.z - a.z) / L, g = (this.height(x + dx, z + dz) - this.height(x - dx, z - dz)) / 2;
-    const al = a.s + (b.s - a.s) * u, lat = (z - a.z) * dx - (x - a.x) * dz, over = puddleLevel(puddleDeep(al), rutSide(lat, hw), puddleBend(lat, al), 1 / Math.hypot(1, g)) - RAIN.PUDDLE.SHORE;
+    const al = a.s + (b.s - a.s) * u, lat = (z - a.z) * dx - (x - a.x) * dz, over = puddleLevel(puddleDeep(al), rutSide(lat, hw), puddleBend(lat, al), 1 / Math.hypot(1, g)) - RAIN.PUDDLE.SHORE + slack;
     return Math.min(1, Math.max(0, over / 0.12));
   }
   lean(g, pos, trl) {
@@ -2143,7 +2154,7 @@ export class World {
 
   dispose() {
     this.disposed = true;
-    this.water.dispose(); this.buildings.dispose(); this.bridges.dispose(); this.roads.dispose(); this.street.dispose(); this.pave.dispose(); if (this.courts) this.courts.dispose(); if (this.wayside) this.wayside.dispose(); if (this.golf) this.golf.dispose(); if (this.groves) this.groves.dispose(); if (this.hay) this.hay.dispose(); if (this.steam) this.steam.dispose(); if (this.rail) this.rail.dispose(); this.banks.dispose(); this.bases.dispose(); this.eaves.dispose(); this.liftLines.dispose(); this.signs.dispose();
+    this.water.dispose(); this.stir.dispose(); this.buildings.dispose(); this.bridges.dispose(); this.roads.dispose(); this.street.dispose(); this.pave.dispose(); if (this.courts) this.courts.dispose(); if (this.wayside) this.wayside.dispose(); if (this.golf) this.golf.dispose(); if (this.groves) this.groves.dispose(); if (this.hay) this.hay.dispose(); if (this.steam) this.steam.dispose(); if (this.rail) this.rail.dispose(); this.banks.dispose(); this.bases.dispose(); this.eaves.dispose(); this.liftLines.dispose(); this.signs.dispose();
     if (this.forest) this.forest.dispose();
     if (this.crags) this.crags.dispose();
     if (this.rocks) this.rocks.dispose();

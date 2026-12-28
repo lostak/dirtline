@@ -29,7 +29,7 @@ test('where one rides through it: as wide as it is drawn, all along it, and nowh
     const s = strayAt(x, 0), hw = 1.1 * wideAt(x, 0); assert.ok(c.washAt(x, s) > hw - 0.25, `gap at ${x}`); assert.ok(c.washAt(x, s + hw - 0.3) > 0 && c.washAt(x, s - hw + 0.3) > 0); assert.equal(Math.max(0, c.washAt(x, s + hw + 0.3)), 0); assert.equal(w.washAt(x, s), 0);
   }
   assert.equal(c.washAt(100, 60), 0); assert.equal(new Creeks(new THREE.Group(), new THREE.MeshLambertMaterial()).washAt(0, 0), 0);
-  const src = readFileSync(new URL('../src/world.js', import.meta.url), 'utf8'), at = src.indexOf('poolAt(x, z) {'), body = src.slice(at, at + 700); assert.ok(body.indexOf('WET[0] > 0.5') < body.indexOf('creeks.washAt(x, z) > 0 && !this.onWood(x, z)) return CREEK.DRY.POOL')); assert.ok(CREEK.DRY.POOL > 0.4 && CREEK.DRY.POOL <= 1);
+  const src = readFileSync(new URL('../src/world.js', import.meta.url), 'utf8'), at = src.indexOf('poolAt(x, z, slack = 0) {'), body = src.slice(at, at + 700); assert.ok(body.indexOf('WET[0] > 0.5') < body.indexOf('creeks.washAt(x, z) > 0 && !this.onWood(x, z)) return CREEK.DRY.POOL')); assert.ok(CREEK.DRY.POOL > 0.4 && CREEK.DRY.POOL <= 1);
 });
 test('the shader: no water while the land is dry, all of it in the rain, and the creeks that always run are as they were', () => {
   const m = creekMaterial({ time: { value: 0 }, horizon: { value: null }, zenith: { value: null }, detail: null, sward: null }), sh = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader }; m.onBeforeCompile(sh); const f = sh.fragmentShader;
