@@ -464,7 +464,7 @@ export function jumpMaterial() {
         }`)
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nif (vRide.w < -0.5) normal = normalize(normal - (viewMatrix * vec4(slabLean.x, 0.0, slabLean.y, 0.0)).xyz);');
   };
-  m.customProgramCacheKey = () => 'dirtline-jump24';
+  m.customProgramCacheKey = () => 'dirtline-jump25';
   return m;
 }
 
@@ -567,7 +567,7 @@ export function trailMaterial() {
         #include <opaque_fragment>`);
     slender(sh, SLENDER.TRAIL);
   };
-  m.customProgramCacheKey = () => 'dirtline-trail24';
+  m.customProgramCacheKey = () => 'dirtline-trail25';
   return m;
 }
 

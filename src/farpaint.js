@@ -1,6 +1,7 @@
 // The far forest's trees (src/farforest.js), painted once in a small texture: a tree on its own, and stands of a few
 // crowns one behind another for where the woods are thick, of spruce, pine and broadleaf. Pure, so the tests can look at
-// them. Red: how lit (a half: the leaves' own colour); alpha: tree or sky.
+// them. Red: how lit (a half: the leaves' own colour); green: which crown of the stand it is, as a tone (toneOf), so that neighbours
+// differ in colour as trees do; alpha: tree or sky.
 export const CARD = {
   PX: 256, COLS: 4, ROWS: 2,                 // the sheet: one card a cell, first row trees on their own, second row stands
   EDGE: 4,                                  // px of sky round a card, so its neighbours don't bleed in as it shrinks
@@ -27,19 +28,19 @@ export const PAINT = {
   DEPTH: 1.55, MEAN: 0.385,                 // how much the light differs over a crown, and how lit a card is on the whole
   // a spruce: whorls of boughs that droop to their tips, the ones towards you lighter and lower on the card
   SPRUCE: { WHORLS: 15, BOUGHS: 9, DROOP: 0.3, NEAR: 0.17, THIN: 0.85 },
-  PINE: { FOOT: 0.38, LIMBS: 15, STEM: 0.042 },   // where its crown begins (src/foliage.js PINE); its limbs carry flat clouds of needles, sky between them
-  LEAFY: { CLUMPS: 30, FOOT: 0.1 },
+  PINE: { FOOT: 0.42, LIMBS: 26, STEM: 0.036, LEAF: 0.026, LEAVES: 70 },   // where its crown begins (src/foliage.js PINE); its limbs carry flat clouds of needles, sky between them
+  LEAFY: { CLUMPS: 38, FOOT: 0.12, SIZE: [0.15, 0.34], FLAT: 0.8, LEAF: 0.021, LEAVES: 150, DEEP: 1100, UNDER: 0.38, LIT: [0.3, 0.26, 0.1] },   // how many clouds of leaves, where its crown begins; their size (of its half width) and how flat; a spray of leaves, how many to a cloud, and deep inside; how lit a cloud is below; how lit: deep in it, more towards you, more on top
   BARE: { FORK: 0.27, LIMBS: 7, DEEP: 5, STEM: 0.05, SPREAD: 0.5 },   // where its trunk forks, into how many, how often each forks again, its trunk's width (of its height)
 };
 // One cell, painted from the back to the front: each dab hides what is behind it. lit: how lit, -1 where there is sky.
 // of(u, v): the shade that lies on the crown being painted
 class Card {
-  constructor() { this.lit = new Float32Array(N * N).fill(-1); this.of = () => 1; }
+  constructor() { this.lit = new Float32Array(N * N).fill(-1); this.who = new Float32Array(N * N); this.of = () => 1; this.tone = 0.5; }
   // an ellipse rx by ry round (x, y), turned so that it falls `fall` a step to the right
   dab(x, y, rx, ry, fall, light) {
     const E = CARD.EDGE * SS, top = N - E, wide = Math.max(rx, 0.6), high = Math.max(ry, 0.6), reach = high + Math.abs(fall) * wide, l = Math.max(0.02, Math.min(1, (0.3 + (light - 0.3) * PAINT.DEPTH) * 1.2 * this.of(y / (N - E))));
     for (let j = Math.max(0, Math.ceil(y - reach - 0.5)); j < Math.min(top, y + reach); j++) for (let i = Math.max(E, Math.ceil(x - wide - 0.5)); i < Math.min(N - E, x + wide); i++) {
-      const a = (i + 0.5 - x) / wide, b = (j + 0.5 - y - fall * (i + 0.5 - x)) / high; if (a * a + b * b < 1) this.lit[j * N + i] = l;
+      const a = (i + 0.5 - x) / wide, b = (j + 0.5 - y - fall * (i + 0.5 - x)) / high; if (a * a + b * b < 1) { this.lit[j * N + i] = l; this.who[j * N + i] = this.tone; }
     }
   }
 }
@@ -71,23 +72,42 @@ function clump(c, x, y, rx, ry, n, size, base, seed) {
     c.dab(x + u * rx, y + v * ry, size * (0.7 + 0.7 * hash(seed + 3, k)), size * (0.45 + 0.4 * hash(seed + 5, k)), (hash(seed + 9, k) - 0.5) * 0.9, base * (0.42 + 0.62 * (v + 1) / 2 + 0.55 * (hash(seed + 11, k) - 0.4)));
   }
 }
+// A pine: a bare stem, and on its limbs clouds of needles, no two the same size or height, the lower ones long and drooping, closing to a rounded top
 function pine(c, m, y0, H, half, seed) {
-  const P = PAINT.PINE, rnd = (a, b) => hash(seed * 131 + a, b), stem = Math.max(1.1, H * P.STEM * 0.5), limbs = Math.max(8, Math.round(P.LIMBS * Math.sqrt(H / N) * 1.05));
-  for (let k = 0; k < 70; k++) { const t = k / 70; c.dab(m, y0 + H * t * 0.93, stem * (1.15 - t), H * 0.02, 0, 0.14 + 0.05 * rnd(k, 9)); }
-  for (let i = 0; i < limbs; i++) {
-    const t = (i + 0.6 * rnd(i, 1)) / (limbs - 0.4), h = P.FOOT + (0.97 - P.FOOT) * t, wide = half * (0.42 + 0.58 * Math.sin(Math.PI * Math.min(1, 0.22 + t * 0.78))) * (0.7 + 0.42 * rnd(i, 2)), side = (i % 2 ? 1 : -1) * (t > 0.93 ? 0 : 1), y = y0 + H * h;
-    const out = wide * 0.7 * side, r = Math.max(half * 0.17, wide * 0.31); for (let s = 1; s <= 5; s++) c.dab(m + out * s / 5, y - H * 0.03 * (1 - s / 5), half * 0.09, stem * 0.45, side * 0.15, 0.12);
-    clump(c, m + out, y, r, r * 0.46, 80, half * 0.034, 0.42 + 0.2 * t, seed * 50 + i); if (side) clump(c, m + out * 0.25, y + H * 0.012, r * 0.62, r * 0.36, 50, half * 0.038, 0.34 + 0.2 * t, seed * 70 + i);
+  const P = PAINT.PINE, rnd = (a, b) => hash(seed * 131 + a, b), stem = Math.max(1.1, H * P.STEM * 0.5), limbs = Math.max(12, Math.round(P.LIMBS * Math.sqrt(H / N) * 1.05)), leaf = Math.max(0.9, half * P.LEAF);
+  for (let k = 0; k < 90; k++) { const t = k / 90; c.dab(m + Math.sin(t * 5 + seed) * stem * 0.35, y0 + H * t * 0.93, stem * (1.15 - t), H * 0.016, 0, 0.13 + 0.07 * rnd(k, 9)); }
+  const all = Array.from({ length: limbs }, (_, i) => { const t = Math.min(1, (i + 0.9 * rnd(i, 1)) / (limbs - 0.4)), z = rnd(i, 3), a = (i * 2.39996 + rnd(i, 5)) % 6.2832; return { i, t, z: Math.sin(a), side: t > 0.93 ? 0 : Math.cos(a), h: P.FOOT + (0.965 - P.FOOT) * t, long: half * (0.3 + 0.7 * Math.sin(Math.PI * Math.min(1, 0.3 + t * 0.7))) * (0.62 + 0.5 * z) }; }).sort((p, q) => p.z - q.z || p.i - q.i);
+  for (const { i, t, z, side, h, long } of all) {
+    const y = y0 + H * h, out = long * 0.72 * side, sag = H * (0.03 - 0.05 * (1 - t)) * Math.abs(side), r = Math.max(half * 0.17, long * 0.34), n = Math.round(P.LEAVES * Math.min(3, Math.max(1, half / (N * 0.14)))), base = 0.36 + 0.12 * t + 0.1 * z;
+    for (let s = 1; s <= 8; s++) { const f = s / 8; c.dab(m + out * f, y + sag * f * f - H * 0.02 * (1 - f), Math.max(1, Math.abs(out) / 9), stem * (0.5 - 0.3 * f), side * 0.15, 0.13); }
+    // (a cloud at the limb's end, and one or two back along it)
+    for (let q = 0; q < (Math.abs(side) > 0.35 ? 3 : 1); q++) clump(c, m + out * (1 - 0.36 * q) + (rnd(i, 7 + q) - 0.5) * r * 0.5, y + sag * (1 - 0.36 * q) + (rnd(i, 11 + q) - 0.4) * r * 0.45, r * (1 - 0.16 * q) * (0.8 + 0.4 * rnd(i, 15 + q)), r * (0.36 + 0.2 * rnd(i, 19 + q)), n, leaf, base, seed * 50 + i * 3 + q);
   }
 }
+// A broadleaf's crown is limbs, each holding out its own cloud of leaves: flat below and in the shade of the one above it, humped and in the light on top,
+// with dark between them and here and there the sky. (As one ball of leaves, all of it as lit, a wood across the valley was a heap of popcorn)
 function leafy(c, m, y0, H, half, seed) {
-  const P = PAINT.LEAFY, rnd = (a, b) => hash(seed * 131 + a, b), foot = y0 + H * P.FOOT, mid = foot + H * (1 - P.FOOT) * 0.5, tall = H * (1 - P.FOOT) * 0.5;
-  c.dab(m, y0 + H * 0.12, Math.max(1.5, half * 0.07), H * 0.14, 0, 0.12); c.dab(m, mid, half * 0.7, tall * 0.76, 0, 0.12);
-  for (let i = 0; i < P.CLUMPS; i++) {
-    // round the crown first, then the ones that stand before it, from the bottom up
-    const ring = i < P.CLUMPS * 0.55, k = ring ? i / (P.CLUMPS * 0.55) : (i / P.CLUMPS - 0.55) / 0.45, a = ring ? k * Math.PI * 2 + 0.4 * rnd(i, 1) : 0, far = 0.62 + 0.2 * rnd(i, 2);
-    const u = ring ? Math.cos(a) * far : (rnd(i, 3) * 2 - 1) * 0.55, v = ring ? Math.sin(a) * far : k * 1.1 - 0.6, r = 0.2 + 0.16 * rnd(i, 4);
-    clump(c, m + u * half, mid + v * tall, half * r, tall * r * 0.95, 170, half * 0.029, 0.4 + 0.13 * v, seed * 50 + i);
+  const P = PAINT.LEAFY, rnd = (a, b) => hash(seed * 131 + a, b), foot = y0 + H * P.FOOT, mid = foot + H * (1 - P.FOOT) * 0.5, tall = H * (1 - P.FOOT) * 0.5, stem = Math.max(1.4, half * 0.06);
+  // how far out its crown reaches at an angle, a share of the round: no two sides alike
+  const reach = (a) => 0.96 + 0.07 * Math.sin(a * 2 + 6.3 * rnd(1, 90)) + 0.07 * Math.sin(a * 3 + 6.3 * rnd(2, 90)) + 0.05 * Math.sin(a * 5 + 6.3 * rnd(3, 90));
+  for (let k = 0; k < 24; k++) c.dab(m, y0 + H * 0.4 * k / 24, stem * (1.15 - 0.5 * k / 24), H * 0.014, 0, 0.1);
+  const all = Array.from({ length: P.CLUMPS }, (_, i) => {
+    // spread evenly over the round (a spiral), the far ones first: z 0 .. 1 towards you
+    const q = Math.sqrt((i + 0.5) / P.CLUMPS), a = i * 2.39996 + rnd(i, 1), far = q * reach(a) * 0.88, z = Math.min(1, Math.max(0, 0.75 * Math.sqrt(1 - q * q) + 0.5 * (rnd(i, 2) - 0.35)));
+    return { u: Math.cos(a) * far, v: Math.sin(a) * far, r: P.SIZE[0] + (P.SIZE[1] - P.SIZE[0]) * rnd(i, 4) * (1.15 - 0.4 * q), z, i };
+  }).sort((p, q) => p.z - q.z || p.i - q.i);
+  for (const { u, v } of all) { const n = 9, x1 = m + u * half * 0.9, y1 = mid + v * tall - tall * 0.12, yf = y0 + H * (0.2 + 0.12 * (v + 1)); if (y1 > yf) for (let s = 0; s <= n; s++) { const t = s / n; c.dab(m + (x1 - m) * t, yf + (y1 - yf) * (0.6 * t + 0.4 * t * t), stem * (0.62 - 0.42 * t), Math.max(1, (y1 - yf) / n * 0.7), 0, 0.12); } }
+  // the leaves deep inside it, in the shade: loose at the edge, so the sky comes through there
+  for (let k = 0; k < P.DEEP; k++) { const a = 6.2832 * rnd(k, 31), q = Math.sqrt(rnd(k, 32)) * reach(a) * 0.93, l = half * P.LEAF * (1 + 1.1 * rnd(k, 33)); c.dab(m + Math.cos(a) * q * half, mid + Math.sin(a) * q * tall, l, l * 0.75, (rnd(k, 34) - 0.5) * 1.1, 0.13 + 0.12 * rnd(k, 35)); }
+  for (const { u, v, r, z, i } of all) {
+    const x = m + u * half, y = mid + v * tall, rx = half * r, ry = tall * r * P.FLAT, base = P.LIT[0] + P.LIT[1] * z + P.LIT[2] * v, leaf = Math.max(0.9, half * P.LEAF);
+    // (what is seen between its leaves is its own shade)
+    c.dab(x, y - ry * 0.08, rx * 0.6, ry * 0.5, 0, base * 0.42);
+    for (let k = 0; k < P.LEAVES; k++) {
+      const h = (n) => hash(seed * 50 + i * 7 + n, k), w = ((k + h(1)) / P.LEAVES) * 2 - 1, out = Math.sqrt(Math.max(0, 1 - w * w)), stray = h(2) < 0.12 ? 1.28 : 1, uu = (h(3) * 2 - 1) * out;
+      // (flat below, humped above) lit by how far up its hump, and a little by chance
+      c.dab(x + uu * rx * stray, y + (w < 0 ? w * 0.8 : w) * ry * stray, leaf * (0.7 + 0.8 * h(4)), leaf * (0.5 + 0.4 * h(5)), (h(6) - 0.5) * 1.1, base * (P.UNDER + (1 - P.UNDER) * ((w + 1) / 2) ** 0.9 * (1 - 0.2 * Math.abs(uu)) + 0.5 * (h(7) - 0.45)));
+    }
   }
 }
 // a broadleaf in winter: a trunk, limbs that fork again and again, and a haze of twigs with the sky in between
@@ -103,21 +123,23 @@ function bare(c, m, y0, H, half, seed) {
   const w = Math.max(1.3, H * P.STEM * 0.5); for (let k = 0; k < 40; k++) c.dab(m, y0 + H * P.FORK * k / 38, w * (1.25 - 0.45 * k / 40), H * 0.012, 0, 0.3);
   for (let i = 0; i < P.LIMBS; i++) limb(m, y0 + H * (P.FORK + 0.02 * i), (i - (P.LIMBS - 1) / 2) * 0.27 * (half / tall) + (rnd() - 0.5) * 0.18, H * (0.2 + 0.04 * rnd()), w * 0.6, 0);
 }
+// the tone of the q-th of n crowns: spread evenly over 0 .. 1, neighbours far apart; a tree on its own is a half
+export const toneOf = (q, n) => (n < 2 ? 0.5 : ((q * 2) % n + (n % 2 ? 0 : Math.floor(q * 2 / n))) / (n - 1));
 export const KINDS = { spruce, pine, leafy, bare };
 export function paintCards() {
   const { PX, COLS, ROWS, EDGE } = CARD, W = PX * COLS, H = PX * ROWS, px = new Uint8Array(W * H * 4);
-  for (let k = 0; k < W * H; k++) px[k * 4] = 90;                     // (the sky's colour bleeds into the edges: a shaded green)
+  for (let k = 0; k < W * H; k++) { px[k * 4] = 90; px[k * 4 + 1] = 128; }                     // (the sky's colour bleeds into the edges: a shaded green)
   for (const [cell, [kind, list]] of Object.entries(CROWNS)) {
     const c = new Card(), wide = (PX - 2 * EDGE) * SS, high = (PX - EDGE) * SS, cx = (cell % COLS) * PX, cy = Math.floor(cell / COLS) * PX;
     list.forEach(([m, foot, top, w], q) => {
       // the ones in front are lighter at the tip, and every foot is lost in the shade between the trees
       c.of = (v) => (list.length > 1 ? 0.35 + 0.85 * Math.min(1, Math.max(0, (v - foot) / (top - foot)) * 1.3) : 1) * (0.86 + 0.28 * q / list.length);
-      KINDS[kind](c, EDGE * SS + m * wide, foot * high, (top - foot) * high, w * wide, q + 1 + Number(cell) * 10);
+      c.tone = toneOf(q, list.length); KINDS[kind](c, EDGE * SS + m * wide, foot * high, (top - foot) * high, w * wide, q + 1 + Number(cell) * 10);
     });
     let all = 0, sum = 0; for (const v of c.lit) if (v >= 0) { all++; sum += v; } const gain = PAINT.MEAN * all / sum;   // (so that no kind of tree darkens its hillside)
     for (let j = 0; j < PX; j++) for (let i = 0; i < PX; i++) {
-      let n = 0, l = 0; for (let k = 0; k < SS * SS; k++) { const v = c.lit[(j * SS + (k >> 1)) * N + i * SS + (k & 1)]; if (v >= 0) { n++; l += v; } }
-      if (n) { const k = ((cy + j) * W + cx + i) * 4; px[k] = Math.round(255 * Math.min(1, gain * l / n)); px[k + 3] = Math.round(255 * n / (SS * SS)); }
+      let n = 0, l = 0, w = 0; for (let k = 0; k < SS * SS; k++) { const q = (j * SS + (k >> 1)) * N + i * SS + (k & 1), v = c.lit[q]; if (v >= 0) { n++; l += v; w += c.who[q]; } }
+      if (n) { const k = ((cy + j) * W + cx + i) * 4; px[k] = Math.round(255 * Math.min(1, gain * l / n)); px[k + 1] = Math.round(255 * w / n); px[k + 3] = Math.round(255 * n / (SS * SS)); }
     }
   }
   return px;

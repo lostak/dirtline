@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as THREE from '../vendor/three.module.min.js';
 import { findSpires, spireThick, spireBlocks, FARF } from '../src/spires.js';
-import { spireGeometry, spireHeight, cardOf, cardTexture, growCards, spireMaterial, LEAF } from '../src/farforest.js';
-import { CARD, PAINT, paintCards } from '../src/farpaint.js';
+import { onSteep, STEEP, spireGeometry, spireHeight, cardOf, cardTexture, growCards, spireMaterial, LEAF } from '../src/farforest.js';
+import { CARD, PAINT, paintCards, toneOf } from '../src/farpaint.js';
 import { QUALITY, DRAW, World, leafyShare } from '../src/world.js';
 import { FOREST } from '../src/forest.js';
 import { spruce, pine, leafyTree } from '../src/foliage.js';
@@ -153,7 +153,7 @@ test('the shader patches land in the current three.js chunks', async () => {
   const THREE = await import('../vendor/three.module.min.js'), L = THREE.ShaderLib.lambert, sh = { uniforms: {}, vertexShader: L.vertexShader, fragmentShader: L.fragmentShader };
   spireMaterial({ value: new Float32Array([200, 90]) }).onBeforeCompile(sh);
   for (const s of ['attribute vec4 tint, form', 'smoothstep(farfNear.x', '1.0 - lean.z * smoothstep(450.0, 650.0, camDist)', 'photoTrue(pow(tint.rgb', 'vSpire = leaf']) assert.ok(sh.vertexShader.includes(s), s);
-  assert.ok(sh.fragmentShader.includes('discard;') && sh.fragmentShader.includes('diffuseColor.rgb = vSpire * ('));
+  assert.ok(sh.fragmentShader.includes('discard;') && sh.fragmentShader.includes('diffuseColor.rgb = leafC * ('));
 });
 
 test('the far trees wear the near ones\' greens: dark spruce, olive pine, lighter broadleaf, so nothing brightens where they hand over', () => {
@@ -177,4 +177,29 @@ test('a stand has no flat bottom: its trees are rooted at different heights, one
     const x0 = (cell % COLS) * PX, y0 = Math.floor(cell / COLS) * PX, feet = []; for (let x = 0; x < PX; x++) for (let y = 0; y < PX * 0.5; y++) if (px[((y0 + y) * PX * COLS + x0 + x) * 4 + 3] > 128) { feet.push(y / PX); break; }
     feet.sort((a, b) => a - b); assert.ok(feet[0] < 0.03, `${cell} stands on the ground: ${feet[0]}`); assert.ok(feet[Math.floor(feet.length * 0.8)] - feet[Math.floor(feet.length * 0.1)] > 0.045, `${cell}: ${feet[Math.floor(feet.length * 0.1)]} .. ${feet[Math.floor(feet.length * 0.8)]}`);
   }
+});
+
+test('a stand is several trees: neighbours in it differ in tone, a tree on its own has the middle one, and no sky colours them', () => {
+  for (const n of [2, 3, 5, 6, 7]) { const t = Array.from({ length: n }, (_, q) => toneOf(q, n)); assert.equal(new Set(t).size, n, `${t}`); assert.ok(Math.min(...t) === 0 && Math.max(...t) === 1, `${t}`); for (let q = 1; q < n; q++) assert.ok(n < 4 || Math.abs(t[q] - t[q - 1]) > 0.3, `${t}`); }
+  assert.equal(toneOf(0, 1), 0.5);
+  const px = paintCards(), { PX: N, COLS } = CARD, W = N * COLS, of = (cell) => { const h = new Map(); let n = 0, s = 0; for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const k = ((Math.floor(cell / COLS) * N + y) * W + (cell % COLS) * N + x) * 4; if (px[k + 3] < 255) { if (!px[k + 3]) assert.equal(px[k + 1], 128); continue; } h.set(px[k + 1], (h.get(px[k + 1]) || 0) + 1); n++; s += px[k + 1] / 255; } return [[...h.values()].filter((v) => v > n * 0.04).length, s / n]; };
+  for (const kind of ['spruce', 'leafy', 'pine']) { const [one] = of(CARD[kind][0][0]), [many, mean] = of(CARD[kind][1][0]); assert.equal(one, 1, kind); assert.ok(many >= 4, `${kind}: ${many}`); assert.ok(Math.abs(mean - 0.5) < 0.17, `${kind}: as light as before on the whole, ${mean}`); }
+  // turned leaves: one crown is redder, the next more golden; green ones only a little warmer or cooler
+  const hue = (c, g) => { const own = g - 0.5, [A, B, C] = LEAF.CROWN, d = c.map((v) => v * (1 + A * own)); d[0] *= 1 + C * own; d[1] *= 1 + B * own * Math.min(1, Math.max(0, 1 - d[1] / d[0])); return d[1] / d[0]; };
+  const gold = [0.62, 0.25, 0.03], green = [0.075, 0.118, 0.036]; assert.ok(hue(gold, 1) > hue(gold, 0) * 1.25, `${hue(gold, 0)} .. ${hue(gold, 1)}`); assert.ok(hue(green, 0) > 1.2 && hue(green, 1) > 1.2, 'green stays green');
+});
+test('a broadleaf far off is clouds of leaves with shade between them, not one lit ball', () => {
+  // how much the light differs from one patch of a crown (a twelfth of it across) to the next, against within the patches
+  const px = paintCards(), { PX: N, COLS } = CARD, W = N * COLS, S = 20, M = []; for (let y = 60; y < N - 40; y += S) for (let x = 40; x < N - 40 - S; x += S) { let s = 0, n = 0; for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) { const k = ((y + j) * W + COLS / 4 * N + x + i) * 4; if (px[k + 3] > 200) { s += px[k] / 255; n++; } } if (n > S * S * 0.8) M.push(s / n); }
+  const mean = M.reduce((a, b) => a + b, 0) / M.length, dev = Math.sqrt(M.reduce((a, b) => a + (b - mean) ** 2, 0) / M.length); assert.ok(M.length > 40 && dev / mean > 0.16, `${M.length}: ${dev / mean}`);
+});
+
+test('on a steep hillside the trees of a stand stand upright, each on its own card, with its foot on the slope; a cliff\'s are small', () => {
+  const at = (sx, sz, thick = 1, size = 1) => [...onSteep([100, 50, -30, true, size, sx, sz], thick, 5)];
+  assert.deepEqual(at(0.4, 0.3), [[100, 50, -30, true, 1, 0.4, 0.3]], 'a gentle slope keeps its stand'); assert.equal(at(0.8, 0.2).length, 3); assert.equal(at(0.8, 0.2, 0).length, 1, 'a tree on its own stays one'); assert.equal(at(0.8, 0.2, 1, 0.5).length, 1);
+  for (const [sx, sz] of [[0.8, 0.2], [-1.4, 0.9]]) { const P = at(sx, sz); for (const [x, y, z, , size] of P) { assert.ok(Math.abs(y - (50 + (x - 100) * sx + (z + 30) * sz)) < 1e-9, 'on the slope'); assert.ok(size < 1, 'one tree, not a stand'); } for (let a = 0; a < 3; a++) for (let b = 0; b < a; b++) assert.ok(Math.hypot(P[a][0] - P[b][0], P[a][2] - P[b][2]) > 5, 'apart'); }
+  assert.ok(at(1.7, 0)[0][4] < at(0.8, 0)[0][4] * 0.6);
+  // no card is pulled further askew than its slope allows, and a steep one hardly at all
+  const raw = new Uint16Array([20000, 20000, 128 + 256 * 3, 60, 80, 40]), g = spireGeometry(raw, () => [0, 0, 0, true, 1, 1.2, 0.9], [0, 0, 0]), L = g.attributes.lean, F = g.attributes.form; assert.equal(F.count, 12);
+  for (let k = 0; k < 12; k++) { assert.ok(Math.hypot(L.getX(k), L.getY(k)) / 40 < STEEP.LEAN + 0.03); assert.equal(F.getZ(k), CARD.leafy[0][0]); }
 });

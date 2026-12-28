@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as THREE from '../vendor/three.module.min.js';
-import { SNOW, SNOW_ON, SNOW_GROUND, FOREST_GLSL, SNOW_DRIFTS, DRIFTS, driftAt, SNOW_TRAIL, SNOW_JUMP, deepWinter, snowLine, snowThere, seasonSnow } from '../src/winter.js';
+import { SNOW, SNOW_ON, SNOW_GROUND, FOREST_GLSL, SNOW_DRIFTS, DRIFTS, driftAt, SNOW_TRAIL, SNOW_JUMP, trodAt, deepWinter, snowLine, snowThere, seasonSnow } from '../src/winter.js';
 import { creakGain, SNOWY } from '../src/sound.js';
 import { GRIME, newGrime, getDirty, fallDirty, getSnowy, powderAt, wearGrime } from '../src/grime.js';
 import { Tracks, SNOW_TRACK, TRACK, prints, inSnow } from '../src/fx.js';
@@ -160,4 +160,12 @@ test('winter: the dirt that shows through a ridden trail is brown, whatever the 
   const T = SNOW.TRAIL, lum = (c) => 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]; assert.ok(Math.abs(lum(T.BARE) - 1) < 0.02, 'as light as it was'); const mix = (a, b, k) => a + (b - a) * k;
   for (const dirt of [[0.3, 0.37, 0.18], [0.42, 0.35, 0.22], [0.2, 0.19, 0.17]]) { const c = dirt.map((v, i) => mix(v, lum(dirt) * T.BARE[i], T.BROWN) * T.WET); assert.ok(c[0] > c[1] && c[1] > c[2], `${c}`); for (const k of [0.2, 0.5, 0.8]) { const o = c.map((v, i) => mix(v, SNOW.WHITE[i] * SNOW.PACKED, k)); assert.ok(o[1] < Math.max(o[0], o[2]) * 1.07, `not green under thin snow: ${o}`); } }
   for (const g of [SNOW_TRAIL, SNOW_JUMP]) assert.ok(g.includes(`vec3(${T.BARE.map((v) => v.toFixed(4)).join(', ')}), ${T.BROWN.toFixed(4)} * wetP.w)`) || g.includes(`${T.BROWN}`), g);
+});
+test('trodden snow lies on the tread: least on the wheels\' line, more beside it, and a trail still reads against the field', () => {
+  const T = SNOW.TROD, lum = (c) => 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2], mean = (k) => { let s = 0; for (let i = 0; i <= 100; i++) s += trodAt(0.25 + 0.5 * i / 100, k); return s / 101; };
+  assert.ok(mean(0) > 0.45 && mean(0) < 0.75, `${mean(0)}`); assert.ok(mean(1) < mean(0) * 0.5, `${mean(1)}`); assert.equal(trodAt(0, 0), 0); assert.ok(trodAt(1, 0) <= 1 - T.LEAST + 1e-9, 'soil shows through it at its thickest');
+  // the lightness across a trail: soil on the line, trodden snow beside it, the field
+  const soil = 0.12 * SNOW.TRAIL.WET, on = (k) => soil + (lum(T.TINT) - soil) * mean(k), field = lum(SNOW.WHITE); assert.ok(on(1) < on(0) * 0.75 && on(0) < field * 0.6, `${[on(1), on(0), field]}`);
+  assert.ok(T.TINT[0] > T.TINT[1] && T.TINT[1] > T.TINT[2] && SNOW.WHITE[2] > SNOW.WHITE[0], 'brownish, where clean snow is bluish');
+  for (const [g, k] of [[SNOW_TRAIL, 'line'], [SNOW_JUMP, 'lineS']]) { const m = new RegExp(`wetP\\.w \\* mix\\(([\\d.]+), ([\\d.]+), ${k}\\) \\* ([\\d.]+) \\* smoothstep\\(([\\d.]+), ([\\d.]+), `).exec(g); assert.deepEqual(m.slice(1).map(Number), [T.SHARE[1], T.SHARE[0], 1 - T.LEAST, ...T.AT]); assert.ok(!/texture2D/.test(g), 'not one look more'); }
 });
