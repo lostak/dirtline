@@ -2076,6 +2076,12 @@ function print(who, x, z, yaw, skid) {
   const f = forwardOf(yaw); tracks.lay(x - f.x * 0.6, z - f.z * 0.6, (px, pz) => world.height(px, pz), skid, undefined, who, inSnow(s, WET[3]));
 }
 let splashT = 0;   // s until the next slap of water is heard
+// wheels in water: yours, your friends' and whoever else rides by (src/stir.js)
+function stirFrame(dt) {
+  const S = world.stir, go = (id, x, y, z, yaw) => S.wheels(id, x, z, yaw, y - world.height(x, z), dt); if (!ride.lift && !(bike.crashed > 0)) go('me', bike.p.x, bike.p.y, bike.p.z, bike.yaw);
+  if (S.near) { for (const r of together.local) if (r.d < 8 && !r.s.lift && !r.s.crashed) go(r.id, r.x, r.s.y, r.z, r.s.yaw); for (const p of passers) if (Math.hypot(p.x - bike.p.x, p.z - bike.p.z) < 8) go(p.id || 'by', p.x, p.y, p.z, p.yaw); }
+  S.update(dt, bike.p.x, bike.p.z);
+}
 // riding: dust, tyre tracks, the rider's pose, the ghost and the camera follow the live bike
 // (still: something is open over the ride, so the bike hangs where it is, wheels, legs and camera too)
 function riderFrame(dt, now, still = false) {
@@ -2085,7 +2091,7 @@ function riderFrame(dt, now, still = false) {
     if (o.pool > 0 && o.grounded && !o.crashed && !splashT) { sound.splash(o.pool * Math.min(1, bike.speed / 10)); splashT = 0.16; }
   }
   if (!still) grimy(dt);
-  dust.update(dt); if (!bike.crashed && !still) breath(rider, bike.yaw, bike.speed, dt); airs(dt);
+  dust.update(dt); if (!bike.crashed && !still) breath(rider, bike.yaw, bike.speed, dt); airs(dt); if (!still) stirFrame(dt);
   if (still) { /* the track goes on from here */ } else if (bike.grounded && !bike.crashed && bike.speed > 1.5) print(undefined, bike.p.x, bike.p.z, bike.yaw, bike.skid); else tracks.lift();
   tracks.update(dt);
 
