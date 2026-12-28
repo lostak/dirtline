@@ -52,6 +52,8 @@ test('one clump: a metre high, rooted in the ground, a few dozen triangles, stal
   const g = reedGeometry(), p = g.attributes.position; g.computeBoundingBox(); assert.ok(Math.abs(g.boundingBox.min.y) < 1e-6 && g.boundingBox.max.y > 0.9 && g.boundingBox.max.y < 1.1); assert.ok(g.index.count / 3 < 90, `${g.index.count / 3}`);
   for (const k of ['wide', 'color', 'head', 'normal']) assert.equal(g.attributes[k].count, p.count); assert.equal(new Set([...g.attributes.head.array]).size, 2);
   for (const v of g.index.array) assert.ok(v < p.count);
+  // the one for further off: a third of it, as high, and it covers about as much
+  const far = reedGeometry(1), cover = (q) => { let s = 0; const W = q.attributes.wide, H = q.attributes.head; for (let i = 0; i < W.count; i++) if (!H.getX(i)) s += Math.hypot(W.getX(i), W.getY(i)); return s; }; assert.ok(far.index.count < g.index.count * 0.4); far.computeBoundingBox(); assert.ok(far.boundingBox.max.y > 0.9); const k = cover(far) / cover(g); assert.ok(k > 0.7 && k < 1.1, `${k}`);
 });
 
 test('the shader: every hook lands, straw from the first frosts on', () => {
@@ -61,7 +63,7 @@ test('the shader: every hook lands, straw from the first frosts on', () => {
 
 test('drawn: the nearest first, no more than the quality allows, none on a setting without plants, and gathered anew only after a ride', () => {
   const root = new THREE.Group(), r = new Reeds(root, { ...world(), lakes: () => [lake()] }), run = () => { let n = 0; while (r.work && n++ < 1e5) r.tick(50); }; r.setQuality('off'); r.update(95, 0); assert.equal(r.work, null); assert.equal(root.children.length, 0);
-  r.setQuality('low'); r.update(95, 0); run(); const im = root.children[0]; assert.equal(im.name, 'reeds'); assert.ok(im.visible && im.count > 50 && im.count <= REEDS.MAX.low, `${im.count}`); assert.equal(r.U.value, REEDS.R.low);
-  const at = (i) => { const e = im.instanceMatrix.array; return Math.hypot(e[i * 16 + 12] - 95, e[i * 16 + 14]); }, all = plan(lake(), 95, 0, REEDS.R.low + REEDS.MOVE, world()).out.map((p) => Math.hypot(p[0] - 95, p[2])).sort((a, b) => a - b); let most = 0; for (let i = 0; i < im.count; i++) most = Math.max(most, at(i)); assert.ok(Math.abs(most - all[im.count - 1]) < 0.01, 'the nearest ones');
-  r.update(95 + REEDS.MOVE * 0.5, 0); assert.equal(r.work, null); r.update(95 + REEDS.MOVE * 1.5, 0); assert.ok(r.work); run(); r.update(5000, 0); run(); assert.equal(im.visible, false, 'far from any lake'); r.dispose(); assert.equal(root.children.length, 0);
+  r.setQuality('low'); r.update(95, 0); run(); const ims = root.children.slice(), count = () => ims.reduce((s, im) => s + (im.visible ? im.count : 0), 0), n = count(); assert.deepEqual(ims.map((im) => im.name), ['reeds', 'reeds']); assert.ok(n > 50 && n <= REEDS.MAX.low, `${n}`); assert.equal(r.U.value, REEDS.R.low);
+  const at = (im, i) => { const e = im.instanceMatrix.array; return Math.hypot(e[i * 16 + 12] - 95, e[i * 16 + 14]); }, all = plan(lake(), 95, 0, REEDS.R.low + REEDS.MOVE, world()).out.map((p) => Math.hypot(p[0] - 95, p[2])).sort((a, b) => a - b); let most = 0; ims.forEach((im, k) => { for (let i = 0; i < im.count; i++) { most = Math.max(most, at(im, i)); assert.equal(at(im, i) > REEDS.NEAR.low + 0.01, !!k, 'the plain ones further off'); } }); assert.ok(Math.abs(most - all[n - 1]) < 0.01, 'the nearest ones');
+  r.update(95 + REEDS.MOVE * 0.5, 0); assert.equal(r.work, null); r.update(95 + REEDS.MOVE * 1.5, 0); assert.ok(r.work); run(); r.update(5000, 0); run(); assert.equal(count(), 0, 'far from any lake'); r.dispose(); assert.equal(root.children.length, 0);
 });
