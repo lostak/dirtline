@@ -124,16 +124,18 @@ export class Pavements {
   // new houses, roads or trails
   set(houses) { this.drop(); this.town = townOf(houses); }
   plan(r) { let p = this.plans.get(r); if (!p) this.plans.set(r, (p = planPavement(r, { town: this.town, yard: this.o.yard, free: this.o.free, house: this.o.house }))); return p; }
+  // is there a town close enough for its pavements to reach (x, z)? They run on past its edge: over a hole that is closed (GAP), and as wide as they are
+  towny(x, z) { const D = PAVE.GAP + PAVE.FRONT + PAVE.CELL * 0.71; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if (this.town(x + a * D, z + b * D)) return true; return false; }
   // the bits of pavement near a spot, by squares of CELL m
   near(x, z) {
     const C = PAVE.CELL, i = Math.floor(x / C), j = Math.floor(z / C), k = i * 65536 + j; let a = this.cells.get(k); if (a) return a; const I = this.o.roads.index, cx = (i + 0.5) * C, cz = (j + 0.5) * C, R = C * 0.71; a = [];
-    if (I && this.town(cx, cz)) for (const r of I.near(cx, cz, R + PAVE.FRONT + 0.5)) if (PAVE.CLASSES.has(r.cls) && !r.yard) for (const p of this.plan(r)) for (let n = 1; n < p.at.length; n++) { const u = p.at[n - 1], v = p.at[n]; if (Math.hypot((u.x + v.x) / 2 - cx, (u.z + v.z) / 2 - cz) < R + PAVE.STEP + Math.max(u.w, v.w)) a.push([u, v]); }
+    if (I && this.towny(cx, cz)) for (const r of I.near(cx, cz, R + PAVE.FRONT + 0.5)) if (PAVE.CLASSES.has(r.cls) && !r.yard) for (const p of this.plan(r)) for (let n = 1; n < p.at.length; n++) { const u = p.at[n - 1], v = p.at[n]; if (Math.hypot((u.x + v.x) / 2 - cx, (u.z + v.z) / 2 - cz) < R + PAVE.STEP + Math.max(u.w, v.w)) a.push([u, v]); }
     this.cells.set(k, a); return a;
   }
   *planned(r) { if (!this.plans.has(r)) { const P = this.plans, p = yield* planning(r, { town: this.town, yard: this.o.yard, free: this.o.free, house: this.o.house }); if (P === this.plans) P.set(r, p); } return this.plans.get(r) || []; }
   // before at(x, z) is asked: every pavement planned that may reach it, a little at a time
   *surveyed(x, z) {
-    const C = PAVE.CELL, i = Math.floor(x / C), j = Math.floor(z / C), I = this.o.roads.index, cx = (i + 0.5) * C, cz = (j + 0.5) * C; if (this.cells.has(i * 65536 + j) || !I || !this.town(cx, cz)) return;
+    const C = PAVE.CELL, i = Math.floor(x / C), j = Math.floor(z / C), I = this.o.roads.index, cx = (i + 0.5) * C, cz = (j + 0.5) * C; if (this.cells.has(i * 65536 + j) || !I || !this.towny(cx, cz)) return;
     for (const r of I.near(cx, cz, C * 0.71 + PAVE.FRONT + 0.5)) if (PAVE.CLASSES.has(r.cls) && !r.yard) yield* this.planned(r);
   }
   // m over the ground that the pavement at (x, z) is drawn, or 0

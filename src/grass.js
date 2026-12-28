@@ -347,6 +347,7 @@ export class Grass {
           let k = Math.floor(hash(px - 5, pz + 9) * SP.length);
           if (hash(i - 71, j + 3) < FLOWERS.MIX) k = Math.floor(hash(i + 13, j - 41) * SP.length);
           const sp = SP[k], h3 = hash(i - 29, j + 61), fx = gx + (h3 - 0.5) * 0.25, fz = gz + (h2 - 0.5) * 0.25;
+          if (world.wet && world.wet(fx, fz)) continue;                 // (it stands a hand's breadth off: not in the pavement's side)
           fq.setFromAxisAngle(up, h3 * 6.283);
           s.set(1, sp[2] * (0.8 + h3 * 0.4), 1); p.set(fx, world.ground(fx, fz) - 0.02, fz);
           m.compose(p, fq, s); fmat.push(...m.elements);

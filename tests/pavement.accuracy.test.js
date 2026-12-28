@@ -64,3 +64,12 @@ test('Pavements: one mesh near you, made in pieces, gone when the houses change;
   const run = () => { P.update(50, 0); for (let i = 0; i < 50; i++) P.tick(); }; run(); assert.equal(root.children.length, 0, 'waits for the ground'); ready = true; P.wait = 1; run(); assert.equal(root.children.length, 1); const g = root.children[0].geometry; g.computeBoundingBox(); assert.ok(g.boundingBox.max.x < 200, 'only what is near');
   assert.ok(Math.abs(P.at(50, 5) - PAVE.KERB - ROAD.LIFT) < 0.08); assert.ok(P.at(2050, -5) > 0.1, 'far off too'); assert.equal(P.at(50, 0), 0); assert.equal(P.at(50, 7), 0); let gone = 0; g.addEventListener('dispose', () => gone++); P.set([]); assert.equal(root.children.length, 0); assert.equal(gone, 1); assert.equal(P.at(50, 5), 0);
 });
+
+test('at() knows every bit of pavement that is laid, at the edge of the town too, so nothing grows up through it', () => {
+  // houses on one side of the line where a square of the town ends, the road along it or across
+  for (const [pts, houses] of [[[[-200, 235], [200, 235.4]], (i) => [i * 6 - 40, 170]], [[[-200, 100], [200, 380]], (i) => [i * 4 - 20, 230 + (i % 3) * 8]], [[[3, -200], [-4, 200]], (i) => [-30, i * 7 - 50]]]) {
+    const list = layRoads([road({ pts, cls: 'secondary', w: 8 })]), P = new Pavements(new THREE.Group(), { roads: { list, index: new RoadIndex(list) }, yard: () => 2, free: () => true, house: () => false, ground: () => 0 }); P.set(Array.from({ length: 16 }, (_, i) => ({ outer: [houses(i)] })));
+    let n = 0, edge = 0; for (const r of list) for (const run of P.plan(r)) for (let i = 1; i < run.at.length; i++) { const a = run.at[i - 1], b = run.at[i]; for (const u of [0.1, 0.5, 0.9]) { const x = (a.x + b.x) / 2 + a.ox * a.w * u, z = (a.z + b.z) / 2 + a.oz * a.w * u, C = PAVE.CELL; n++; if (!P.town((Math.floor(x / C) + 0.5) * C, (Math.floor(z / C) + 0.5) * C)) edge++; assert.ok(P.at(x, z) > 0, `${x.toFixed(1)} ${z.toFixed(1)}`); } }
+    assert.ok(n > 60, `${n}`); if (pts[0][1] === 235) assert.ok(edge > 10, `${edge} spots past the edge`);
+  }
+});

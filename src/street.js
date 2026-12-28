@@ -26,7 +26,7 @@ export const STREET = {
   MOVE: 10,                          // m you move before it is sorted anew
   FULL: [0.25, 0.85],                // how full car parks are
   KERB: [7.5, 0.17], DRIVE: 0.6,     // a car every so many m of village street, at this chance; the share of drives with one at their end
-  LAMP: { EVERY: 34, H: 5.4, ARM: 1.1 }, SLOPE: 0.2, // m; and no car where the ground is steeper than this
+  LAMP: { EVERY: 34, H: 5.4, ARM: 1.1, BAYS: 9, LOT: 0.5 }, CLEAR: 2.3, SLOPE: 0.2, // m (BAYS: in a car park, one every so many; LOT: how strong against one in the street; CLEAR: no car's middle closer to one); and no car where the ground is steeper than this
   SHADE: { R: 0.09, H: 1.5, MOVE: 8 },   // m: the shade at the foot of what stands there: how wide at least, how high it is taken to be at most; gathered anew after so far
 };
 const COLOURS = ['#e4e4e0', '#d9dad8', '#24272a', '#1d1f22', '#5b6066', '#868c91', '#a9aeb2', '#2f4a63', '#1f3a5a', '#7a2320', '#8f2f26', '#3d4a3a', '#6b6048', '#b5a88c', '#c56a2a', '#3f6f7a'];
@@ -39,7 +39,7 @@ function carLook(s, region) {
   return { kind, tint: kind === 'van' && lot(s, 2) < 0.6 ? COLOURS[0] : COLOURS[Math.floor(lot(s, 3) * COLOURS.length)], bikes: CARS[kind].bikes && lot(s, 4) < 0.45 ? BIKES[Math.floor(lot(s, 5) * BIKES.length)] : null };
 }
 const car = (x, z, yaw, region) => ({ x, z, yaw, ...carLook(seedOf(x, z), region) });
-// What stands along one road r (a piece as layRoads makes them) -> { cars, lamps: [{ x, z, dx, dz: towards the road }] }.
+// What stands along one road r (a piece as layRoads makes them) -> { cars, lamps: [{ x, z, dx, dz: towards the road, k: how strong, 1 without it }] }.
 // at: { yard(x, z) -> 0..2 (Buildings.yard), free(x, z, r, road) -> is there room for something r m round, off other roads, houses and trails }
 export function planStreet(r, at, region = 'west') {
   const cars = [], lamps = [], P = r.pts, S = [0]; if (r.bridge || !r.paved && !r.lot) return { cars, lamps };
@@ -54,6 +54,9 @@ export function planStreet(r, at, region = 'west') {
       const o = on((k + 0.5) * W - s0, sd * (ROAD.AISLE / 2 + ROAD.BAY / 2 - 0.1)), q = seedOf(o.x, o.z); if (lot(q, 12) > full) continue;
       const out = lot(q, 13) < 0.25 ? -1 : 1, c = car(o.x, o.z, yaw(-o.dz * sd * out, o.dx * sd * out) + (lot(q, 14) - 0.5) * 0.07, region); if (c.kind === 'van' && lot(q, 15) < 0.5) c.kind = 'wagon'; if (at.free(o.x, o.z, 1.5, r, (k + 0.5) * W)) cars.push(c);
     }
+    // where there are houses it is lit: a lamp every so many bays, at the far end of the line between two of them, along one side
+    const { BAYS } = STREET.LAMP, sd = lot(r.id | 0, 19) < 0.5 ? 1 : -1; let near = false; for (let s = 0; s < len + 10 && !near; s += 10) { const o = on(Math.min(s, len), 0); near = at.yard(o.x, o.z) > 0; }
+    if (near && r.paved) for (let k = Math.ceil((s0 + 2) / W / BAYS - 0.5); (k + 0.5) * BAYS * W < s0 + len - 2; k++) { const at0 = Math.round((k + 0.5) * BAYS) * W, o = on(at0 - s0, sd * (r.w / 2 - 0.15)); if (at0 > s0 + 1 && at0 < s0 + len - 1 && at.free(o.x, o.z, 0.4, r, at0)) lamps.push({ x: o.x, z: o.z, dx: o.dz * sd, dz: -o.dx * sd, k: STREET.LAMP.LOT }); }
   } else if (r.cls === 'service') {
     // a drive that ends at a house: a car stands at its end
     for (const e of [0, 1]) { if (len < 9 || (e ? r.post : r.pre)) continue; const p = on(e ? len - 0.4 : 0.4, 0); if (at.yard(p.x, p.z) < 2 || !at.free(p.x, p.z, 1.2, r, (r.s0 || 0) + (e ? len : 0))) continue; const o = on(e ? len - 2.6 : 2.6, 0), q = seedOf(o.x, o.z), s = lot(q, 16) < 0.7 === !!e ? 1 : -1; if (lot(q, 17) < STREET.DRIVE && at.free(o.x, o.z, 1.6, r, (r.s0 || 0) + (e ? len : 0))) cars.push(car(o.x, o.z, yaw(o.dx * s, o.dz * s), region)); }
@@ -115,6 +118,8 @@ export class Street {
   }
   // room for a car at (x, z) that no other has taken
   taken(x, z, r) { const i = Math.floor(x / CELL), j = Math.floor(z / CELL); for (let a = i - 1; a <= i + 1; a++) for (let b = j - 1; b <= j + 1; b++) for (const c of this.grid.get(ck(a, b)) || []) if (Math.hypot(c.x - x, c.z - z) < r) return true; return false; }
+  // a lamp or a pole within r of (x, z)
+  beside(x, z, r) { const i = Math.floor(x / CELL), j = Math.floor(z / CELL); for (let a = i - 1; a <= i + 1; a++) for (let b = j - 1; b <= j + 1; b++) for (const c of this.posts.get(ck(a, b)) || []) if (Math.hypot(c.x - x, c.z - z) < r) return true; return false; }
   // the plan of road piece r; null while its ground is not in
   plan(r) {
     const o = this.o, G = o.ground, m = r.pts[r.pts.length >> 1]; if (G(...r.pts[0]) == null || G(...m) == null || G(...r.pts[r.pts.length - 1]) == null) return null;
@@ -130,11 +135,12 @@ export class Street {
     if (gap || side.some((t) => G(t.x, t.z) == null || t.to && G(...t.to) == null)) return null;   // (all of its ground first here too)
     for (const c of p.cars) {
       const C = CARS[c.kind], sx = Math.sin(c.yaw), cz = Math.cos(c.yaw), h = (a, b) => G(c.x + sx * a + cz * b, c.z + cz * a - sx * b), f = h(C.L * 0.3, 0), b = h(-C.L * 0.3, 0), l = h(0, C.W / 2), q = h(0, -C.W / 2);
-      const s = (f - b) / (C.L * 0.6), t = (l - q) / C.W; if (Math.abs(s) > STREET.SLOPE || Math.abs(t) > STREET.SLOPE || this.taken(c.x, c.z, r.lot ? 2.1 : 5.2)) continue;
+      const s = (f - b) / (C.L * 0.6), t = (l - q) / C.W; if (Math.abs(s) > STREET.SLOPE || Math.abs(t) > STREET.SLOPE || this.taken(c.x, c.z, r.lot ? 2.1 : 5.2) || r.lot && this.beside(c.x, c.z, STREET.CLEAR)) continue;
       c.y = (f + b) / 2 + ROAD.LIFT + (r.rank || 0); c.m = seat(c.x, c.y, c.z, sx, cz, s, t); c.color = new THREE.Color(c.tint); c.bike = c.bikes && new THREE.Color(c.bikes); keep.push(c);
       const k = ck(Math.floor(c.x / CELL), Math.floor(c.z / CELL)); let a = this.grid.get(k); if (!a) this.grid.set(k, (a = [])); a.push(c);
     }
-    for (const l of p.lamps) { const y = G(l.x, l.z); l.y = y; const g = G(l.x + l.dx * 1.4, l.z + l.dz * 1.4), a = [G(l.x + 2, l.z), G(l.x - 2, l.z), G(l.x, l.z + 2), G(l.x, l.z - 2)]; if (y == null || g == null || a.some((v) => v == null)) { l.y = null; continue; } l.m = new THREE.Matrix4().makeBasis(new THREE.Vector3(l.dz, 0, -l.dx), new THREE.Vector3(0, 1, 0), new THREE.Vector3(l.dx, 0, l.dz)).setPosition(l.x, y, l.z); l.head = new THREE.Matrix4().makeTranslation(l.x + l.dx * (STREET.LAMP.ARM + 0.14), y + STREET.LAMP.H + 0.06, l.z + l.dz * (STREET.LAMP.ARM + 0.14)); }
+    for (const l of p.lamps) { if (r.lot && this.taken(l.x, l.z, STREET.CLEAR)) { l.y = null; continue; } const y = G(l.x, l.z); l.y = y;   // (two rows of bays may lie across each other on the map)
+      const g = G(l.x + l.dx * 1.4, l.z + l.dz * 1.4), a = [G(l.x + 2, l.z), G(l.x - 2, l.z), G(l.x, l.z + 2), G(l.x, l.z - 2)]; if (y == null || g == null || a.some((v) => v == null)) { l.y = null; continue; } l.m = new THREE.Matrix4().makeBasis(new THREE.Vector3(l.dz, 0, -l.dx), new THREE.Vector3(0, 1, 0), new THREE.Vector3(l.dx, 0, l.dz)).setPosition(l.x, y, l.z); l.head = new THREE.Matrix4().makeTranslation(l.x + l.dx * (STREET.LAMP.ARM + 0.14), y + STREET.LAMP.H + 0.06, l.z + l.dz * (STREET.LAMP.ARM + 0.14)); }
     for (const l of poles) this.poles.set(`${l.id}:${l.k}`, l);
     const lamps = p.lamps.filter((l) => l.y != null); for (const [L, r, tall] of [[poles, 0.15, POLES.H], [lamps, 0.08, STREET.LAMP.H]]) for (const l of L) { const k = ck(Math.floor(l.x / CELL), Math.floor(l.z / CELL)); let a = this.posts.get(k); if (!a) this.posts.set(k, (a = [])); a.push({ x: l.x, y: l.y, z: l.z, r, tall }); }
     for (const t of side) { const y = G(t.x, t.z); for (const c of solids(t)) { const k = ck(Math.floor(c.x / CELL), Math.floor(c.z / CELL)); let a = this.posts.get(k); if (!a) this.posts.set(k, (a = [])); a.push({ ...c, y }); } }

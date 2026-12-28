@@ -8,6 +8,7 @@ import { sent } from './sent.js';
 import { wettenAs } from './rain.js';
 import { GRAIN, isWood } from './woodgrain.js';
 import { tarTexture } from './roads.js';
+import { windowLight } from './scene.js';
 
 const TINTS = ['#b3372e', '#2b5f8f', '#2f3338', '#3d7a4e', '#c98a2b', '#44525e'];
 export const LIFT = {
@@ -91,6 +92,8 @@ export function ropeAt(loop, d, o, from = 0) {
 // ---------- shapes ----------
 // Collects coloured faces. TINT: the lift's own colour (an instance's, or the one given to `geometry`).
 export const TINT = 'tint';
+// a colour with this before it shines when the windows do: a lamp's, or what the lamps behind a pane light up
+export const LIT = '*';
 const STRIPE = '#f2f2ee', STEEL = '#8f969c', DARK = '#33383d', PALE = '#c9cdd0', GLASS = '#31414d', CONCRETE = '#9a978f';
 // a tower's ladder: one flat piece OUT m off the steel, its rails and rungs cut out of it in the shader (bodyMaterial), which knows it and the way across it by
 // these two colours. As a dark strip it stuck in the tapered column and came out of it in two black wedges. WIDE, EVERY, RUNG: m; SEEN: m a pixel up to which you look through it
@@ -150,10 +153,10 @@ export class Shape {
     const T = P[0], B = P[P.length - 1]; for (let k = 1; k < 7; k++) { for (const x of [T[0], T[k + 1], T[k]]) this.v(x, rings[0][2]); for (const x of [B[0], B[k], B[k + 1]]) this.v(x, rings[rings.length - 2][2]); }
     return this;
   }
-  // tint given: painted with it. Without: those corners are white and marked in `tinted`, for the instance's colour
+  // tint given: painted with it. Without: those corners are white and marked in `tinted`, for the instance's colour (halfway: LIT)
   geometry(tint = null) {
     const g = new THREE.BufferGeometry(), n = this.col.length, c = new Float32Array(n * 3), k = new Uint8Array(n), C = new Map(), rgb = (s) => { let v = C.get(s); if (!v) C.set(s, (v = new THREE.Color(s).toArray())); return v; };     // (a handful of colours, thousands of corners)
-    for (let i = 0; i < n; i++) { const own = this.col[i] === TINT; c.set(rgb(own ? tint || '#ffffff' : this.col[i]), i * 3); k[i] = own ? 255 : 0; }
+    for (let i = 0; i < n; i++) { const own = this.col[i] === TINT, lit = this.col[i][0] === LIT; c.set(rgb(own ? tint || '#ffffff' : lit ? this.col[i].slice(1) : this.col[i]), i * 3); k[i] = own ? 255 : lit ? 128 : 0; }
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(c, 3));
     if (!tint) g.setAttribute('tinted', new THREE.BufferAttribute(k, 1, true));
     g.computeVertexNormals(); const N = g.attributes.normal.array; for (let i = 0; i < this.nor.length; i += 4) N.set([this.nor[i + 1], this.nor[i + 2], this.nor[i + 3]], this.nor[i] * 3);
@@ -238,6 +241,8 @@ export function above(kind) {
     for (let z = 0.4; z < mid + hz - 1; z += 0.62) S.tube([x - 0.07, 0.16, z], [x + 0.07, 0.16, z], 0.2, 0.2, 7, '#1d2023', true);
   }
   for (const z of [-hz * 0.62, 0, hz * 0.62]) S.box(0, y0 - 0.02, mid + z, hx * 0.9, 0.11, 0.09, '#596067');
+  // the lamps: two rows of tubes under the beams
+  for (const x of [-hx * 0.5, hx * 0.5]) for (const z of [-hz * 0.42, hz * 0.2, hz * 0.8]) S.box(x, y0 - 0.17, mid + z, 0.09, 0.04, 0.62, LIT + '#e9e4d6');
   // ribs over the hood, bars between its panes, the edge the rain runs off
   const skin = [[0, 0.97], [tall * 0.3, 1], [tall * 0.66, 1], [tall * 0.86, 0.95], [tall, 0.86]], n = Math.round(hz * 2 / 1.5);
   for (let i = 0; i <= n; i++) {
@@ -266,10 +271,10 @@ export function floor(kind, top = false) {
   for (const s of [-1, 1]) {
     for (let k = 0; k < 11; k++) { const q = 0.12 + k * 0.23; S.box(cx + s * (W + f), q, cz, 0.022, 0.108, D, k % 2 ? BOARD : '#765b41'); S.box(cx, q, cz + s * (D + f), W, 0.108, 0.022, k % 2 ? BOARD : '#765b41'); }
     for (const e of [-1, 1]) S.box(cx + s * W, 1.3, cz + e * D, 0.07, 1.3, 0.07, TRIM);
-    S.box(cx + s * (W + 0.045), 1.7, cz, 0.02, 0.5, 1.22, TRIM).box(cx + s * (W + 0.055), 1.7, cz, 0.02, 0.42, 1.12, GLASS).box(cx + s * (W + 0.062), 1.7, cz, 0.02, 0.42, 0.03, TRIM);
+    S.box(cx + s * (W + 0.045), 1.7, cz, 0.02, 0.5, 1.22, TRIM).box(cx + s * (W + 0.055), 1.7, cz, 0.02, 0.42, 1.12, LIT + GLASS).box(cx + s * (W + 0.062), 1.7, cz, 0.02, 0.42, 0.03, TRIM);
   }
-  S.box(cx, 1.7, cz + D + 0.045, 0.8, 0.5, 0.02, TRIM).box(cx, 1.7, cz + D + 0.055, 0.72, 0.42, 0.02, GLASS);
-  S.box(cx - 0.35, 1.08, cz - D - 0.045, 0.48, 1.04, 0.02, TRIM).box(cx - 0.35, 1.05, cz - D - 0.06, 0.41, 0.98, 0.02, TINT).box(cx - 0.35, 1.5, cz - D - 0.07, 0.24, 0.32, 0.02, GLASS).box(cx - 0.35, 0.05, cz - D - 0.4, 0.6, 0.06, 0.35, CONCRETE).box(cx + 0.4, 2.05, cz - D - 0.1, 0.07, 0.1, 0.07, DARK);
+  S.box(cx, 1.7, cz + D + 0.045, 0.8, 0.5, 0.02, TRIM).box(cx, 1.7, cz + D + 0.055, 0.72, 0.42, 0.02, LIT + GLASS);
+  S.box(cx - 0.35, 1.08, cz - D - 0.045, 0.48, 1.04, 0.02, TRIM).box(cx - 0.35, 1.05, cz - D - 0.06, 0.41, 0.98, 0.02, TINT).box(cx - 0.35, 1.5, cz - D - 0.07, 0.24, 0.32, 0.02, LIT + GLASS).box(cx - 0.35, 0.05, cz - D - 0.4, 0.6, 0.06, 0.35, CONCRETE).box(cx + 0.4, 2.05, cz - D - 0.1, 0.07, 0.1, 0.07, LIT + '#b9b4a6');
   S.quad([cx - 1.75, 2.62, cz - 2.05], [cx - 1.75, 2.62, cz + 2.05], [cx, 3.25, cz + 2.05], [cx, 3.25, cz - 2.05], '#4b5052').quad([cx + 1.75, 2.62, cz + 2.05], [cx + 1.75, 2.62, cz - 2.05], [cx, 3.25, cz - 2.05], [cx, 3.25, cz + 2.05], '#4b5052');
   for (const s of [-1, 1]) { const z = cz + s * 1.62, P = [[cx - 1.3, 2.6, z], [cx + 1.3, 2.6, z], [cx, 3.2, z]]; for (const p of s > 0 ? P : [P[1], P[0], P[2]]) S.v(p, BOARD); }
   return S;
@@ -333,9 +338,11 @@ export function ropeMaterial(high) {
 export function bodyMaterial() {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true });
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.tarMap = { value: tarTexture() };
+    sh.uniforms.tarMap = { value: tarTexture() }; sh.uniforms.uLit = windowLight;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt; varying vec3 vUp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = (modelMatrix * vec4(position, 1.0)).xyz; vUp = normal;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt; varying vec3 vUp; uniform sampler2D tarMap;').replace('#include <color_fragment>', `#include <color_fragment>
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt; varying vec3 vUp; uniform sampler2D tarMap; uniform float uLit;').replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      // (the lamps in a station shine through the panes round its hood, a pane at a time)
+      if (uLit > 0.0) totalEmissiveRadiance += vec3(${LAMPLIGHT.map((v) => v.toFixed(3)).join(', ')}) * (${STATION.PANE.toFixed(2)} * uLit * (1.0 - smoothstep(0.015, 0.04, distance(vColor.rgb, vec3(${new THREE.Color(GLASS).toArray().map((v) => v.toFixed(4)).join()})))));`).replace('#include <color_fragment>', `#include <color_fragment>
       {
         float flat1 = step(0.7, abs(vUp.y)), along = abs(vUp.x) > abs(vUp.z) ? vAt.z : vAt.x, conc = 1.0 - smoothstep(0.02, 0.06, distance(vColor.rgb, vec3(${new THREE.Color(CONCRETE).toArray().map((v) => v.toFixed(4)).join()})));
         vec2 q = mix(vec2(along, vAt.y), vAt.xz, flat1); vec4 a = texture2D(tarMap, q * 0.31), b = texture2D(tarMap, q * 0.047 + 0.3), run = texture2D(tarMap, vec2(along * 0.9, vAt.y * 0.035));
@@ -349,16 +356,21 @@ export function bodyMaterial() {
         }
       }`);
   };
-  m.customProgramCacheKey = () => 'dl-liftbody-4'; return wettenAs(m, 'roof', undefined, 'paint', partOf('wall', 'matRock'));
+  m.customProgramCacheKey = () => 'dl-liftbody-5'; return wettenAs(m, 'roof', undefined, 'paint', partOf('wall', 'matRock'));
 }
 // vertex colours, and the instance's colour only where a shape is TINT
+// How a station is lit when the windows are. PANE, LAMP: how bright what shines is; AT: m into the line from the wheel its lamps are counted at
+export const STATION = { PANE: 0.4, LAMP: 1.5, AT: [0.2, 1.1] }, LAMPLIGHT = [1, 0.74, 0.42];
 export function carrierMaterial(far) {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, side: far ? THREE.DoubleSide : THREE.FrontSide });
   m.onBeforeCompile = (sh) => {
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float tinted;')
-      .replace('#include <color_vertex>', 'vColor = vec4(mix(color, instanceColor.rgb, tinted), 1.0);');
+    sh.uniforms.uLit = windowLight;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float tinted; varying float vShine; uniform float uLit;')
+      .replace('#include <color_vertex>', 'vColor = vec4(mix(color, instanceColor.rgb, step(0.75, tinted)), 1.0); vShine = tinted > 0.25 && tinted < 0.75 ? uLit : 0.0;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vShine;')
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(${LAMPLIGHT.map((v) => v.toFixed(3)).join(', ')}) * (${STATION.LAMP.toFixed(2)} * vShine);`);
   };
-  m.customProgramCacheKey = () => 'dl-carrier-1';
+  m.customProgramCacheKey = () => 'dl-carrier-2';
   return m;
 }
 
@@ -465,6 +477,8 @@ export class Lifts {
     for (const k of ['position', 'dir', 'side']) { const size = G[0].attributes[k].itemSize, out = new Float32Array(n * size); let o = 0; for (const a of G) { out.set(a.attributes[k].array, o); o += a.attributes[k].array.length; } g.setAttribute(k, new THREE.BufferAttribute(out, size)); }
     g.setIndex(idx); g.computeBoundingSphere(); const m = this.ropes = new THREE.Mesh(g, this.ropeMat); m.name = 'rope'; m.renderOrder = 1.5; m.onBeforeRender = all[0].meshes[1].onBeforeRender; this.root.add(m); for (const P of all) P.meshes[1].visible = false;
   }
+  // where its stations' lamps hang over the ground (src/lightfield.js): [{ x, z }]
+  *lamps() { for (const P of this.lines.values()) if (P.kind !== 'drag') for (const i of [0, P.towers.length - 1]) { const t = P.towers[i], s = i ? -1 : 1; for (const k of STATION.AT) { const u = k * hall(P.kind) * s; yield { x: t.x + t.dx * u, z: t.z + t.dz * u }; } } }
   leave() { if (this.me) this.me.P.v = LIFT[this.me.P.kind].v; this.me = null; }
   // moves everything on by dt; (x, z): where you are
   update(dt, x, z) {

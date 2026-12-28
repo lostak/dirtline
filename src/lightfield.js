@@ -18,6 +18,7 @@ export const GLOW = {
   ON: 0.4,                // evenings and rain only: how strong the windows' light must be (in the daylight nobody sees it)
   COLOR: [1, 0.6, 0.27],  // as the windows'
   POWER: 5,               // the light under a street lamp
+  STATION: 0.4,           // each of the two counted under a lift station's hood, against that
   LAMP: { H: 5.4, OUT: 1.24, REACH: 15 },   // m: how high its head hangs, how far out from its post (src/street.js), how far its light is counted
   WINDOW: { SEEN: 1.6, SHOP: 1.5, REACH: 8, OFF: 0.06, DEEP: 1.2 },   // a square metre of lit window against a street lamp; m: how far that is counted, where the light begins, softened as from a thing so deep
   UP: 0.5,                // the share of the light from all round that one side of an upright thing gets
@@ -85,7 +86,8 @@ export class LightField {
     }
     this.lights++; return true;
   }
-  lamp(l, houses) { const x = l.x + l.dx * GLOW.LAMP.OUT, z = l.z + l.dz * GLOW.LAMP.OUT, far = GLOW.LAMP.REACH ** 2; return this.add(x, z, GLOW.LAMP.REACH, houses, (px, pz) => { const r2 = (px - x) ** 2 + (pz - z) ** 2; return r2 < far ? lampLight(r2) : null; }); }
+  // l.k: how strong it is against a street lamp
+  lamp(l, houses) { const x = l.x + l.dx * GLOW.LAMP.OUT, z = l.z + l.dz * GLOW.LAMP.OUT, far = GLOW.LAMP.REACH ** 2; return this.add(x, z, GLOW.LAMP.REACH, houses, (px, pz) => { const r2 = (px - x) ** 2 + (pz - z) ** 2; if (r2 >= far) return null; const e = lampLight(r2); return l.k ? e.map((v) => v * l.k) : e; }); }
   // ground: how high it is before the window
   window(w, houses, ground) {
     const h = w.y - ground, W = GLOW.WINDOW, k = w.area * w.bright * (w.shop ? W.SHOP : W.SEEN), x = w.x + w.nx * W.OFF, z = w.z + w.nz * W.OFF;
@@ -135,7 +137,7 @@ export function installLightField(T = THREE) {
 }
 
 // ---- the driver ----
-// lit: how strong the windows' light is (src/scene.js windowLight). world: ground(x, z), buildings: { list, built }, street: { plans: a map of roads to { lamps } }
+// lit: how strong the windows' light is (src/scene.js windowLight). world: ground(x, z), buildings: { list, built }, street: { plans: a map of roads to { lamps } }, liftLines: { lines, lamps() }
 const GRID = Math.ceil((GLOW.N * GLOW.CELL) / TSH.GCELL) + 1;
 export class EveningLight {
   constructor(renderer) { this.r = renderer; this.job = null; this.field = null; this.grid = null; this.on = true; this.builds = 0; this.ms = 0; this.up = 0; }
@@ -146,7 +148,7 @@ export class EveningLight {
     if (dt > 0 && this.lx !== undefined) { const k = Math.min(1, dt / 0.5), a = (x - this.lx) / dt, b = (z - this.lz) / dt; if (Math.hypot(a, b) < 60) { this.vx += (a - this.vx) * k; this.vz += (b - this.vz) * k; } else this.vx = this.vz = 0; } else this.vx = this.vz = 0;
     this.lx = x; this.lz = z; this.lt = now;
     if (!this.job) {
-      const w = GLOW.N * GLOW.CELL, F = this.field, news = `${world.buildings.built || 0},${world.street ? world.street.plans.size : 0},${Math.round(lit * 16)}${fires.map((f) => (f.k > 0.3 ? `,${f.id}` : '')).join('')}`;
+      const w = GLOW.N * GLOW.CELL, F = this.field, news = `${world.buildings.built || 0},${world.street ? world.street.plans.size : 0},${world.liftLines ? world.liftLines.lines.size : 0},${Math.round(lit * 16)}${fires.map((f) => (f.k > 0.3 ? `,${f.id}` : '')).join('')}`;
       if (this.world !== world || !F || Math.max(Math.abs(x - F.cx), Math.abs(z - F.cz)) > w * GLOW.MOVE || (news !== this.news && now - this.doneAt > GLOW.WAIT)) { if (this.world !== world) { this.off(); this.world = world; } this.news = news; this.job = this.make(world, x + this.vx * GLOW.LEAD, z + this.vz * GLOW.LEAD, lit, fires.filter((f) => f.k > 0.3)); }
     }
     if (this.job) { const t0 = performance.now(); while (performance.now() - t0 < GLOW.BUDGET) if (this.job.next().done) { this.job = null; this.doneAt = now; this.builds++; break; } this.ms += performance.now() - t0; }
@@ -157,6 +159,7 @@ export class EveningLight {
     const near = [], lamps = []; let k = 0; const inside = (a, b, r) => a > x0 - r && a < x0 + w + r && b > z0 - r && b < z0 + w + r;
     for (const b of world.buildings.list) { if ((++k & 511) === 0) yield; if (!b.ring || !b.style || !inside(b.ring[0][0], b.ring[0][1], 60)) continue; const h = { b, ring: b.ring, x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity }; for (const [a, c] of b.ring) { h.x0 = Math.min(h.x0, a); h.x1 = Math.max(h.x1, a); h.z0 = Math.min(h.z0, c); h.z1 = Math.max(h.z1, c); } near.push(h); }
     if (world.street) for (const p of world.street.plans.values()) if (p) { if ((++k & 511) === 0) yield; for (const l of p.lamps) if (l.y != null && inside(l.x, l.z, R)) lamps.push(l); }
+    if (world.liftLines && world.liftLines.lamps) for (const l of world.liftLines.lamps()) if (inside(l.x, l.z, R)) lamps.push({ ...l, dx: 0, dz: 0, k: GLOW.STATION });   // (under a lift station's hood)
     const fires = burn.filter((f) => inside(f.x, f.z, FIRE.LIGHT)); if (!near.length && !lamps.length && !fires.length) { this.field = Object.assign(new LightField(1, cell, x0, z0), done); this.grid = null; return; }
     const G = new GroundGrid(GRID, C, x0, z0); let sum = 0, m = 0; for (let j = 0; j < GRID; j++) { for (let i = 0; i < GRID; i++) { const v = world.ground(x0 + i * C, z0 + j * C); if (v != null) { G.h[j * GRID + i] = v; sum += v; m++; } } yield; }
     const base = m ? Math.round(sum / m) : 0; for (let q = 0; q < G.h.length; q++) if (!(G.h[q] === G.h[q])) G.h[q] = base; yield;
