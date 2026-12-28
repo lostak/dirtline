@@ -42,7 +42,7 @@ export const broadShare = (y) => leafyShare(y);   // (where nothing better is kn
 // Forest-floor debris on the same sites: fallen logs under canopy (LOG per site at full cover, lying where the
 // ground is clear end to end) and boulders, scattered everywhere but piling up on steep ground (scree slopes
 // and outcrops, where the slope passes STEEP).
-export const DEBRIS = { LOG: 0.05, LOG_MIN_CANOPY: 0.4, BOULDER: 0.012, BOULDER_STEEP: 0.2, STEEP: 0.5, SUNK: 0.5 };   // SUNK: how much of a boulder is in the ground (of its height above and below the middle)
+export const DEBRIS = { LOG: 0.05, LOG_MIN_CANOPY: 0.4, BOULDER: 0.012, BOULDER_STEEP: 0.2, STEEP: 0.5, SUNK: 0.5, CLOSE: { R: 40, MOST: 48 } };   // SUNK: how much of a boulder is in the ground (of its height above and below the middle)
 // ground slope (rise per metre) at (x, z)
 const slopeAt = (w, x, z) => Math.hypot(w.ground(x + 1, z) - w.ground(x - 1, z), w.ground(x, z + 1) - w.ground(x, z - 1)) / 2;
 // forest-floor moss on boulders (linear)
@@ -192,6 +192,11 @@ export class Forest {
       im.setColorAt(0, new THREE.Color(1, 1, 1)); im.instanceColor.setUsage(THREE.DynamicDrawUsage);
       root.add(im); return overShade(im);   // (their shadows on the ground: src/groundshade.js)
     });
+    // the boulders inside CLOSE.R m of you, so many at most: their edges rounded (src/finer.js), in the same look
+    this.close = geos.boulderClose ? (() => {
+      const g = cutBelow(geos.boulderClose, DEBRIS.SUNK - 0.04), im = new THREE.InstancedMesh(g, dmat, DEBRIS.CLOSE.MOST); g.setAttribute('aMoss', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(1), 1));
+      im.count = 0; im.frustumCulled = im.castShadow = im.receiveShadow = false; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.setColorAt(0, new THREE.Color(1, 1, 1)); im.instanceColor.setUsage(THREE.DynamicDrawUsage); root.add(im); return overShade(im);
+    })() : null;
     // the roots at the foot of those near you (src/treefoot.js)
     this.feetR = geos.feet ? FOOT.NEAR[quality.R > 100 ? 'high' : quality.R > 60 ? 'medium' : 'low'] : 0; this.feet = (geos.feet || []).map((sort, k) => {
       const im = new THREE.InstancedMesh(footOf(sort || 'maple'), mat, Math.ceil(Math.PI * (this.feetR / quality.S) ** 2) + 8); im.sort = sort; im.visible = !!sort; im.count = 0; im.frustumCulled = im.castShadow = im.receiveShadow = false;
@@ -200,7 +205,7 @@ export class Forest {
     for (const im of this.layers()) keepFull(im);
     this.count = 0; this.logs = 0; this.boulders = 0; this.lying = []; this.turn = 0; this.view = null; this.eye = [0, 0]; this.fresh = false;
   }
-  layers() { return [...this.meshes, ...this.lone, ...this.debris, ...(this.snags ? [this.snags] : []), ...this.feet]; }
+  layers() { return [...this.meshes, ...this.lone, ...this.debris, ...(this.close ? [this.close] : []), ...(this.snags ? [this.snags] : []), ...this.feet]; }
   // other trees grow here after all: their feet too
   sorts(conifer, broad) { [conifer, broad].forEach((sort, k) => { const im = this.feet[k]; if (!im) return; im.sort = sort; im.visible = !!sort; if (sort) im.geometry = footOf(sort); }); }
   // tree i of a chunk, the n-th of its kind that is drawn (put): how the ground lies there is worked out once
@@ -272,13 +277,13 @@ export class Forest {
     this.meshes.forEach((im, kind) => { im.full.n = n[kind]; }); if (this.snags) this.snags.full.n = dead;
     this.drawn = new Float32Array(drawn);
     // debris: logs half sunk along their slope, boulders sunk by SUNK; both fade out by the ring's edge
-    const e = new THREE.Euler(0, 0, 0, 'YXZ'), tip = new THREE.Quaternion(), nd = [0, 0], R2 = this.q.R * this.q.R;
+    const e = new THREE.Euler(0, 0, 0, 'YXZ'), tip = new THREE.Quaternion(), nd = [0, 0], R2 = this.q.R * this.q.R; let by1 = 0;
     for (const [, ci, cj] of want) {
       const ch = this.chunks.get(ci * 100003 + cj); if (!ch || !ch.debris) continue;
       const a = ch.debris;
       for (let k = 0; k < a.length; k += 8) {
-        const x = a[k], y = a[k + 1], z = a[k + 2], kind = a[k + 3], size = a[k + 4], im = this.debris[kind];
-        if (nd[kind] >= im.instanceMatrix.count || (x - this.cx) ** 2 + (z - this.cz) ** 2 > R2) continue;
+        const x = a[k], y = a[k + 1], z = a[k + 2], kind = a[k + 3], size = a[k + 4], d2 = (x - this.cx) ** 2 + (z - this.cz) ** 2, by = kind && this.close && by1 < DEBRIS.CLOSE.MOST && d2 < DEBRIS.CLOSE.R ** 2, im = by ? this.close : this.debris[kind];
+        if (d2 > R2 || (!by && nd[kind] >= im.instanceMatrix.count)) continue;
         const tone = (x * 3.71 + z * 1.93) % 1, t = tone < 0 ? -tone : tone;
         // where it lies, and how the ground falls there: its shadow
         const lies = ch.lies ||= new Float32Array(a.length / 4).fill(NaN), j = k / 4;
@@ -297,11 +302,11 @@ export class Forest {
           col.setRGB(...stoneColor(this.w.stone ? this.w.stone(x, z) : null, t));
           const moss = ((x * 7.13 + z * 3.31) % 1 + 1) % 1; if (moss < 0.55 * mossy) col.lerp(MOSS, 0.45 * (1 - moss / 0.55));   // none in dry country
         }
-        m.compose(p, q, s).toArray(im.full.mat, nd[kind] * 16); col.toArray(im.full.col, nd[kind] * 3); nd[kind]++;
+        const at = by ? by1++ : nd[kind]++; m.compose(p, q, s).toArray(im.full.mat, at * 16); col.toArray(im.full.col, at * 3);
       }
     }
-    this.debris.forEach((im, kind) => { im.full.n = nd[kind]; });
-    this.logs = nd[0]; this.boulders = nd[1];
+    this.debris.forEach((im, kind) => { im.full.n = nd[kind]; }); if (this.close) this.close.full.n = by1;
+    this.logs = nd[0]; this.boulders = nd[1] + by1;
     this.count = n[0] + n[1] + n[2] + n[3]; this.nearCount = n[0] + n[1];
   }
   // whoever stands alone further out than the ring reaches, the nearest first

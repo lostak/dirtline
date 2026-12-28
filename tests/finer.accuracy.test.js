@@ -7,6 +7,7 @@ import { FINER, finer, outward, uneven } from '../src/finer.js';
 import { CLOSE, TrailDetailView, cutBelow, rockGeometry, seatY } from '../src/rocks.js';
 import { CRAGS, Crags, cragGeometry } from '../src/crags.js';
 import { treeGeometries } from '../src/world.js';
+import { DEBRIS, FOREST, Forest } from '../src/forest.js';
 
 const tri = (g) => (g.index ? g.index.count : g.attributes.position.count) / 3;
 function edges(P, near = 5e-4) { const id = new Map(), at = (i) => { const c = [0, 1, 2].map((k) => Math.round(P[i * 3 + k] / near)); for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) for (let d = -1; d < 2; d++) { const q = id.get(`${c[0] + a},${c[1] + b},${c[2] + d}`); if (q !== undefined) return q; } id.set(c.join(), id.size); return id.size - 1; }; const E = new Map(); for (let t = 0; t < P.length / 3; t += 3) { const v = [at(t), at(t + 1), at(t + 2)]; for (let k = 0; k < 3; k++) { const a = v[k], b = v[(k + 1) % 3]; if (a !== b) E.set(`${a}>${b}`, (E.get(`${a}>${b}`) || 0) + 1); } } let open = 0; for (const [e, n] of E) { const [a, b] = e.split('>'); if ((E.get(`${b}>${a}`) || 0) !== n) open++; } return open; }
@@ -48,4 +49,15 @@ test('only those by you, only as many as there is room for, none on Low; what it
 test('trunks near you are round: ten sides or more, and the far ones as they were', () => {
   const round = (g) => { const P = g.attributes.position.array, F = g.attributes.aFol.array, a = new Set(); for (let i = 0; i < P.length / 3; i++) if (F[i * 3 + 2] < -0.5 && P[i * 3 + 1] < 0.6 && P[i * 3 + 1] > 0.5) a.add(Math.round(Math.atan2(P[i * 3 + 2], P[i * 3]) * 50)); return a.size; };
   for (const pines of [false, true]) { const G = treeGeometries(pines, false, 'maple'); assert.ok(round(G.coniferHero) >= 10 && round(G.broadHero) >= 10, `${round(G.coniferHero)} ${round(G.broadHero)}`); assert.ok(tri(G.conifer) < tri(G.coniferHero)); }
+});
+
+test('boulders in the woods: the ones by you are the finer ones, the same stones in the same places, and none is drawn twice or lost', () => {
+  const box = new THREE.BoxGeometry(1, 1, 1), geos = { conifer: box, broad: box, coniferLo: box, broadLo: box, log: box, boulder: rockGeometry() }, w = { canopyAt: () => 0, has: () => true, clear: () => true, ground: (x) => 1000 + 0.9 * x };
+  const run = (more) => { const f = new Forest(new THREE.Group(), w, { ...FOREST.medium, R: 90, L: 90, S: 4 }, { ...geos, ...more }, () => new THREE.MeshLambertMaterial()); for (let i = 0; i < 400; i++) f.update(0, 0, 50); f.look(null); return f; };
+  const at = (im) => Array.from({ length: im.count }, (_, i) => Array.from(im.instanceMatrix.array.slice(i * 16, i * 16 + 16), (v) => v.toFixed(3)).join()), away = (r) => { const m = r.split(','); return Math.hypot(+m[12], +m[14]); };
+  const plain = run({}), fine = run({ boulderClose: rockGeometry(3) }), all = at(plain.debris[1]), near = at(fine.close), far = at(fine.debris[1]); assert.equal(plain.close, null, 'Low has none');
+  assert.ok(near.length > 5 && near.length <= DEBRIS.CLOSE.MOST && far.length > 20, `${near.length} near, ${far.length} far`); assert.deepEqual([...near, ...far].sort(), all.sort()); assert.equal(fine.boulders, plain.boulders);
+  for (const r of near) assert.ok(away(r) < DEBRIS.CLOSE.R + 1); if (near.length < DEBRIS.CLOSE.MOST) for (const r of far) assert.ok(away(r) > DEBRIS.CLOSE.R - 1);
+  assert.equal(fine.close.material, fine.debris[1].material, 'one look, one program'); const P = fine.close.geometry.attributes.position; for (let i = 0; i < P.count; i++) assert.ok(P.getY(i) >= DEBRIS.SUNK - 0.04 - 1e-6);
+  assert.ok(P.count / 3 * DEBRIS.CLOSE.MOST < 130000, `${P.count / 3} triangles each`);
 });
