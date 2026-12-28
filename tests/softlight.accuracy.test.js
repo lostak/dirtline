@@ -57,6 +57,9 @@ test('the sun behind a mountain sends none, and with the back to it nothing is d
   const c = { x: 0, y: 2, z: 0 }; assert.equal(overLand(c, sun, flat), 1); const l = hl, hill = (x, z) => Math.max(0, (x * sun.x + z * sun.z) / l - 300) * 0.6; assert.equal(overLand(c, sun, hill), 0); assert.equal(overLand(c, sun, () => null), 1);
   const s = new THREE.Scene(), B = new Beams(s), cam = new THREE.PerspectiveCamera(60, 0.5), shade = { field: field([]) }, go = (on = true, rays = LIGHTS.golden.rays, high = flat) => { for (let i = 0; i < 60; i++) B.update(0.1, on, cam, sun, rays, new THREE.Color(1, 0.9, 0.7), shade, high); return B.mesh.visible; };
   cam.lookAt(sun.x, 0, sun.z); cam.updateMatrixWorld(); assert.ok(go()); const at = new THREE.Vector3().setFromMatrixPosition(B.mesh.matrix); assert.ok(at.distanceTo(sun.clone().multiplyScalar(SOFT.BEAM.FROM)) < 1e-6, 'right in front of the sun');
+  // with the pass over the finished frame (Medium, High) they are there too, handed over as linear light
+  go(); const tint = B.mat.uniforms.tint.value, low = tint.toArray(), hue = [1, 0.9, 0.7]; B.update(0.1, true, cam, sun, LIGHTS.golden.rays, new THREE.Color(...hue), shade, flat, true); assert.ok(B.mesh.visible);
+  tint.toArray().forEach((v, i) => assert.ok(Math.abs(v / low[i] - hue[i] ** 1.2 * SOFT.BEAM.DEEP / SOFT.BEAM.GAIN) < 0.01, `${v} for ${low[i]}`));
   assert.ok(!go(true, 0)); assert.ok(go()); assert.ok(!go(true, 0.6, hill)); assert.ok(!go(false)); go(); cam.lookAt(-sun.x, 0, -sun.z); cam.updateMatrixWorld(); assert.ok(!go());
 });
 
@@ -70,6 +73,6 @@ test('what stands along the road has shade at its foot: each once, on the slope,
 
 test('wired in: halos and beams set every frame, before the first one too, and loaded beforehand', () => {
   const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8'), html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-  assert.equal((main.match(/setSoft\(!pic\.post && P\.glow, windowLight\.value, S\.lamp\)/g) || []).length, 2); assert.match(main, /beams\.update\(dt, !pic\.post && P\.beams, S\.camera/); assert.ok(html.includes('src/softlight.js'));
+  assert.equal((main.match(/setSoft\(!pic\.post && P\.glow, windowLight\.value, S\.lamp\)/g) || []).length, 2); assert.match(main, /beams\.update\(dt, P\.beams, S\.camera[^;]*, !!pic\.post\);/); assert.ok(html.includes('src/softlight.js'));
   assert.equal(typeof Boards.prototype.lay, 'function'); assert.ok(lookOf({ id: 3, kind: 'inn' })[0].startsWith('#'));
 });

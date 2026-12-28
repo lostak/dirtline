@@ -15,7 +15,7 @@ import { paintSward } from './sward-paint.js';
 import { paintRock } from './rock-paint.js';
 import { barkPieces } from './bark-paint.js';
 import { slickPieces } from './slick-paint.js';
-import { CLOUDP, openClouds, paintVeil, sheetReader } from './cloudpaint.js';
+import { paintBillow, paintVeil } from './cloudpaint.js';
 import { paintCards } from './farpaint.js';
 import { tarSteps } from './tarpaint.js';
 import { paintRibs } from './ribs-paint.js';
@@ -135,7 +135,7 @@ self.onmessage = async (e) => {
     } else if (m.kind === 'slick') {
       const px = await piecemeal(slickPieces()); self.postMessage({ id: m.id, ok: true, px }, [px.buffer]);
     } else if (m.kind === 'clouds') {
-      const img = await fetchBitmap(CLOUDP.URL, 20000), { px, side } = openClouds(sheetReader(img, (w, h) => new OffscreenCanvas(w, h))), veil = paintVeil(); img.close && img.close(); self.postMessage({ id: m.id, ok: true, px, side, veil }, [px.buffer, side.buffer, veil.buffer]);
+      const billow = paintBillow(), veil = paintVeil(); self.postMessage({ id: m.id, ok: true, billow, veil }, [billow.buffer, veil.buffer]);
     } else if (m.kind === 'leaves') {
       // (a piece at a time, and one kind after another: a ride's ground must not wait for them)
       await (painting = painting.then(async () => { leaves = await piecemeal(foliageSteps(m.pines, leaves, m.desert)); }));

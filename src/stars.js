@@ -3,7 +3,8 @@
 // Night setting shows tonight at half past ten. Drawn as points, one small round dot each, whatever the screen's resolution.
 import * as THREE from '../vendor/three.module.min.js';
 import { MOON } from './night.js';
-import { CLOUD_U, HEAP_GLSL, SKYC } from './clouds.js';
+import { SKYC } from './clouds.js';
+import { VOL_U, VOLUME_GLSL } from './cloudmarch.js';
 
 const rad = Math.PI / 180, f = (v) => v.toFixed(4);
 export const FAINT = 6.5;   // magnitude: about the faintest you see from a really dark place
@@ -49,14 +50,14 @@ float milkyWay( vec3 d ) {
 
 const U = { turn: { value: new THREE.Matrix3() }, level: { value: 0 }, ratio: { value: 1 }, moon: { value: new THREE.Vector3() }, dome: { value: new THREE.Vector3() }, cloud: { value: 0 }, time: { value: 0 }, post: { value: 0 } };
 const material = new THREE.ShaderMaterial({
-  uniforms: { ...U, tPuff: CLOUD_U.tPuff, skyIn: CLOUD_U.skyIn }, transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending,
-  vertexShader: `uniform mat3 turn; uniform vec3 dome; uniform float level; uniform float ratio; uniform vec3 moon; uniform float cloud; uniform float time; uniform sampler2D tPuff; uniform float skyIn; attribute vec2 look; varying vec3 vTint;${HEAP_GLSL}
+  uniforms: { ...U, ...VOL_U }, transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending,
+  vertexShader: `uniform mat3 turn; uniform vec3 dome; uniform float level; uniform float ratio; uniform vec3 moon; uniform float cloud; uniform float time; attribute vec2 look; varying vec3 vTint;
+${VOLUME_GLSL}
     void main() {
       vec3 d = turn * position;
       float b = pow(10.0, ${f(-0.4 * STARP.EYE)} * (look.x - 2.0)), show = level * smoothstep(${STARP.FADE.map(f).join(', ')}, d.y);
       // none before the moon, or the clouds' heaps
-      vec2 uv = heapAt(d, cloud, time);
-      if (show > 0.0 && uv.y < 1.0) show *= 1.0 - textureLod(tPuff, uv, 0.0).a * (1.0 - smoothstep(${SKYC.DECK.map(f).join(', ')}, cloud)) * skyIn;
+      if (show > 0.0) show *= 1.0 - volume(d).a * (1.0 - smoothstep(${SKYC.DECK.map(f).join(', ')}, cloud));
       show *= step(dot(d, moon), ${Math.cos(MOON.R * 1.05).toFixed(7)});
       // it twinkles, the lower the more
       float w = position.x * 91.7 + position.y * 57.3; show *= 1.0 - 0.3 * (1.0 - d.y * 0.6) * (0.5 + 0.5 * sin(time * (3.0 + 5.0 * fract(w)) + w * 40.0));

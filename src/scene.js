@@ -1,15 +1,16 @@
 // Renderer, sky, light and fog.
 import * as THREE from '../vendor/three.module.min.js';
 import { setWeather } from './rain.js';
-import { setClouds, driftClouds } from './cloudshade.js';
-import { CLOUD_SKY_GLSL, CLOUD_U, SKYC, fadeClouds } from './clouds.js';
+import { CLOUD_AT, setClouds, driftClouds } from './cloudshade.js';
+import { CLOUD_SKY_GLSL, CLOUD_U, SKYC, fadeClouds, heaps } from './clouds.js';
 import { MIST, MIST_P, MIST_GLSL, setMist } from './mist.js';
 import { installTerrainShade } from './terrainshade.js';
 installTerrainShade();   // after the cloud shadows: it hooks in beside them
 import { installTreeShade } from './treeshade.js';
 import { installHouseShade } from './houseshade.js';
 import { installLightField } from './lightfield.js';
-installTreeShade(); installHouseShade(); installLightField();      // after the terrain shadows: trees' shadows and the canopy's shade over the forest floor
+import { installLandLight } from './landlight.js';
+installTreeShade(); installHouseShade(); installLightField(); installLandLight();      // after the terrain shadows: trees' shadows and the canopy's shade over the forest floor
 import { installLamp, LAMP_P, MOON_GLSL } from './night.js';
 import { starsFor, showStars, turnStars, MILKY_U, MILKY_GLSL } from './stars.js';
 installLamp();           // the helmet lamp at night, on every lit material
@@ -291,8 +292,8 @@ export function createScene(canvas, { antialias = true } = {}) {
     hemi.color.set(L.hs); hemi.groundColor.set(L.hg);
     lightLand();
     baseExp = L.exp; renderer.toneMappingExposure = baseExp * eyeK * lightK;
-    sky.material.uniforms.cloud.value = (L.cloud ?? 0.5) + (L.rain ? SKYC.RAIN : 0);
-    cloudSky = L.cloud ?? 0.5; setClouds(cloudSky, cloudsOn); lightSky();
+    sky.material.uniforms.cloud.value = (L.cloud ?? 0.5) + (L.rain ? SKYC.RAIN : 0); CLOUD_U.volK.value.z = 1 - THREE.MathUtils.smoothstep(L.cloud ?? 0.5, ...SKYC.DECK);
+    cloudSky = L.cloud ?? 0.5; setClouds(cloudSky, cloudsOn, sunDir.toArray()); lightSky();
     windowLight.value = L.lit || 0; nightTime.value = L.night || 0;
     setWeather(L.wet || 0, L.rain || 0);
     setMist(...(L.mist || [0, 100]));
@@ -313,6 +314,8 @@ export function createScene(canvas, { antialias = true } = {}) {
     get eye() { return eyeK; },
     // how much of the land's extra light it gets here, 0..1 (src/eye.js Meter)
     setLand(k) { if (Math.abs(k - landK) > 1e-4) { landK = k; lightLand(); } },
+    // what comes from the sun and from the sky on flat ground, and the plain light off the ground (linear r g b), for src/landlight.js
+    sums() { const y = Math.max(0, sunDir.y), of = (c, k) => [c.r * k, c.g * k, c.b * k]; return { sunIn: of(sun.color, sun.intensity * y), skyIn: of(hemi.color, hemi.intensity), ground: of(hemi.groundColor, hemi.intensity) }; },
     get light() { return lightName; },
     get sharp() { return cloudSky >= 1 ? 0.45 : 1; },   // how clear the shadows' edges are: under full cloud there is hardly one
     get lamp() { return lampLevel; },     // the helmet lamp's strength in this light (0: off)
@@ -321,6 +324,8 @@ export function createScene(canvas, { antialias = true } = {}) {
     // cloud shadows drift with the wind; on: the quality has them (not on Low)
     drift(dt, on) { if (on !== cloudsOn) { cloudsOn = on; setClouds(cloudSky, on); } driftClouds(dt); },
     follow(p) { const now = performance.now(), dt = Math.min(0.1, (now - skyT) / 1000); skyT = now; if (skies.tick(dt, p.y, () => performance.now())) { skyNow(); if ((litT += dt) > SKYLIGHT.EVERY) { litT = 0; lightSky(); } } fadeClouds(); sky.material.uniforms.time.value = performance.now() / 1000; sky.position.set(p.x, 0, p.z); showStars(sky.material.uniforms, sky.position, sunDir, this.ratio || renderer.getPixelRatio()); sun.target.position.set(p.x, p.y, p.z); sun.position.set(p.x + sunDir.x * 80, p.y + sunDir.y * 80, p.z + sunDir.z * 80); },
+    // the clouds of fair weather, a little more of the next picture of them a frame (src/cloudmarch.js). p: where you are; under a closed lid there are none
+    march(p, yaw, tier, dt) { return cloudSky < SKYC.DECK[1] && cloudSky > 0 && heaps.tend(renderer, { x: p.x + CLOUD_AT.x, z: p.z + CLOUD_AT.z, sun: sunDir, edge: CLOUD_AT.edge, time: performance.now() / 1000, yaw, tier }, dt); },
     resize(dprCap) {
       const w = innerWidth, h = innerHeight;
       renderer.setPixelRatio(Math.min(devicePixelRatio || 1, dprCap));
