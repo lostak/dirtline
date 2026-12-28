@@ -19,6 +19,7 @@ export const REEDS = {
   DEEP: 0.75, LEAST: 0.02,             // m of water they stand in: at most, and at least
   TALL: [0.75, 1.75], VARY: 0.3,       // m: sedge up high .. reeds down where broadleaf trees grow; how much one differs from the next
   HEADS: 1.25,                         // m: from this height on they carry brown heads
+  NEAR: { low: 22, medium: 36, high: 60 }, BLADES: [20, 8], STALKS: [3, 1],   // m: beyond this a clump has fewer blades, and wider ones
 };
 const hash = (i, j) => { let h = (i * 374761393 + j * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 // belts and gaps: smooth noise over the map, 0 .. 1
@@ -52,15 +53,15 @@ export function* planReeds(p, x, z, R, o, out) {
   return all;
 }
 // One clump, a metre high: blades that bow over near their tips, and three stalks with brown heads. wide: which way (and how far) a corner lies from its blade's middle
-export function reedGeometry() {
+export function reedGeometry(far = 0) {
   const pos = [], wide = [], col = [], head = [], idx = [], put = (p, w, c, h = 0) => { pos.push(...p); wide.push(...w); col.push(...c); head.push(h); return pos.length / 3 - 1; };
-  const FOOT = [0.07, 0.085, 0.03], MID = [0.14, 0.2, 0.06], TIP = [0.27, 0.3, 0.11], N = 20;
+  const FOOT = [0.07, 0.085, 0.03], MID = [0.14, 0.2, 0.06], TIP = [0.27, 0.3, 0.11], N = REEDS.BLADES[far], thick = Math.sqrt(REEDS.BLADES[0] / N) * (far ? 1.25 : 1);
   for (let i = 0; i < N; i++) {
-    const a = i * 2.39996, r = 0.42 * Math.sqrt((i + 0.4) / N), q = a * 1.7 + 0.6, h = 0.62 + 0.38 * (((i * 7) % 11) / 10), bow = 0.05 + 0.2 * (((i * 5) % 7) / 6), w = 0.011 + 0.005 * ((i * 3) % 4) / 3, c = Math.cos(q), s = Math.sin(q), x = Math.cos(a) * r, z = Math.sin(a) * r, W = [-s * w, c * w], v = 0.85 + 0.3 * (((i * 4) % 9) / 8), K = (u) => u.map((k) => k * v);
+    const a = i * 2.39996, r = 0.42 * Math.sqrt((i + 0.4) / N), q = a * 1.7 + 0.6, h = 0.62 + 0.38 * (((i * 7) % 11) / 10), bow = 0.05 + 0.2 * (((i * 5) % 7) / 6), w = (0.011 + 0.005 * ((i * 3) % 4) / 3) * thick, c = Math.cos(q), s = Math.sin(q), x = Math.cos(a) * r, z = Math.sin(a) * r, W = [-s * w, c * w], v = 0.85 + 0.3 * (((i * 4) % 9) / 8), K = (u) => u.map((k) => k * v);
     const A = put([x, 0, z], [-W[0], -W[1]], K(FOOT)), B = put([x, 0, z], W, K(FOOT)), C = put([x + c * bow * 0.3, h * 0.62, z + s * bow * 0.3], [-W[0], -W[1]], K(MID)), D = put([x + c * bow * 0.3, h * 0.62, z + s * bow * 0.3], W, K(MID)), E = put([x + c * bow * 1.5, h, z + s * bow * 1.5], [0, 0], K(TIP));
     idx.push(A, B, C, C, B, D, C, D, E);
   }
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < REEDS.STALKS[far]; i++) {
     const a = i * 2.1 + 0.4, x = Math.cos(a) * 0.2, z = Math.sin(a) * 0.2, h = 0.98 - i * 0.07, BROWN = [0.095, 0.042, 0.018], STALK = [0.16, 0.19, 0.07];
     const S = [put([x, 0, z], [-0.004, 0], STALK, 1), put([x, 0, z], [0.004, 0], STALK, 1), put([x, h + 0.07, z], [0, 0], STALK, 1)]; idx.push(...S);
     for (const [ux, uz] of [[1, 0], [0, 1]]) { const w = 0.014, P = [put([x, h - 0.12, z], [-ux * w, -uz * w], BROWN, 1), put([x, h - 0.12, z], [ux * w, uz * w], BROWN, 1), put([x, h, z], [-ux * w, -uz * w], BROWN, 1), put([x, h, z], [ux * w, uz * w], BROWN, 1)]; idx.push(P[0], P[1], P[2], P[2], P[1], P[3]); }
@@ -92,7 +93,7 @@ export function reedMaterial(U) {
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), P = new THREE.Vector3(), SC = new THREE.Vector3(), C = new THREE.Color();
 export class Reeds {
   // o: planReeds' and lakes() -> the water's polygons
-  constructor(root, o) { this.root = root; this.o = o; this.U = { value: 0 }; this.im = this.here = this.work = null; this.q = null; this.wait = 0; }
+  constructor(root, o) { this.root = root; this.o = o; this.U = { value: 0 }; this.ims = null; this.here = this.work = null; this.q = null; this.wait = 0; }
   setQuality(name) { const q = REEDS.R[name] ? name : null; if (q === this.q) return; this.clear(); this.q = q; this.U.value = REEDS.R[q] || 0; }
   reset() { this.here = this.work = null; this.wait = 0; }
   update(x, z) {
@@ -106,12 +107,12 @@ export class Reeds {
       if (!(yield* planReeds(p, x, z, R, this.o, out))) all = false;
     }
     if (!all) this.wait = performance.now() + 1500;   // (a lake's level or some ground is still coming in)
-    if (!out.length) { if (this.im) { this.im.count = 0; this.im.visible = false; } return; }
+    if (!out.length) { for (const im of this.ims || []) { im.count = 0; im.visible = false; } return; }
     const far = (p) => (p[0] - x) ** 2 + (p[2] - z) ** 2, max = REEDS.MAX[this.q]; if (out.length > max) { out.sort((a, b) => far(a) - far(b)); out.length = max; } yield;
-    if (!this.im) { const im = this.im = new THREE.InstancedMesh(reedGeometry(), reedMaterial(this.U), max); im.name = 'reeds'; im.frustumCulled = false; im.count = 0; im.visible = false; im.setColorAt(0, C.setRGB(1, 1, 1)); this.root.add(im); yield; }
-    const im = this.im, wide = (t) => 0.85 + 0.5 * t; out.forEach((p, i) => { im.setMatrixAt(i, M.compose(P.set(p[0], p[1], p[2]), Q.setFromAxisAngle(UP, p[4]), SC.set(wide(p[5]), p[3], wide(p[5])))); const v = 0.8 + 0.4 * p[5]; im.setColorAt(i, C.setRGB(v * (0.92 + 0.2 * ((p[5] * 7.3) % 1)), v, v * 0.95)); });
-    im.count = out.length; im.visible = true; sent(out.length, im.instanceMatrix, im.instanceColor);
+    if (!this.ims) { const mat = reedMaterial(this.U); this.ims = [0, 1].map((k) => { const im = new THREE.InstancedMesh(reedGeometry(k), mat, max); im.name = 'reeds'; im.frustumCulled = false; im.count = 0; im.visible = false; im.setColorAt(0, C.setRGB(1, 1, 1)); this.root.add(im); return im; }); yield; }
+    const n = [0, 0], wide = (t) => 0.85 + 0.5 * t; for (const p of out) { const k = +(far(p) > REEDS.NEAR[this.q] ** 2), im = this.ims[k], i = n[k]++; im.setMatrixAt(i, M.compose(P.set(p[0], p[1], p[2]), Q.setFromAxisAngle(UP, p[4]), SC.set(wide(p[5]), p[3], wide(p[5])))); const v = 0.8 + 0.4 * p[5]; im.setColorAt(i, C.setRGB(v * (0.92 + 0.2 * ((p[5] * 7.3) % 1)), v, v * 0.95)); }
+    this.ims.forEach((im, k) => { im.count = n[k]; im.visible = n[k] > 0; sent(n[k], im.instanceMatrix, im.instanceColor); });
   }
-  clear() { if (this.im) { this.root.remove(this.im); this.im.geometry.dispose(); this.im.material.dispose(); this.im.dispose(); this.im = null; } this.reset(); }
+  clear() { for (const im of this.ims || []) { this.root.remove(im); im.geometry.dispose(); im.material.dispose(); im.dispose(); } this.ims = null; this.reset(); }
   dispose() { this.clear(); }
 }

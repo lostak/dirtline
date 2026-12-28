@@ -115,6 +115,7 @@ export function onRoads(features, roads, built, step = 0.8) {
 // Deck heights for a bridge from the trail (base) at its ends and the creek bed (ground) under its middle;
 // false while that ground isn't loaded. Sets b.ya, b.yb (deck top at the ends) and b.arch.
 export function resolveBridge(b, base, ground) {
+  if (b.settle) return b.settle(b, base);   // (a jetty: src/jetty.js)
   if (b.path) return resolveDeck(b, base, SINK);
   const a = base(b.x0, b.z0), c = base(b.x1, b.z1), g = ground(b.cx, b.cz);
   if (a == null || c == null || g == null) return false;
@@ -426,14 +427,14 @@ export function deckMesh(b, ground) {
     face(g, two([at(i, out, -THICK), at(i, -out, -THICK), at(i + 1, -out, -THICK), at(i + 1, out, -THICK)]), wood, 0.42, two([[a, out, K], [a, -out, K], [c, -out, K], [c, out, K]]));
     for (const s of [-1, 1]) { const Q = [at(i, s, -THICK), at(i, s), at(i + 1, s), at(i + 1, s, -THICK)], W = [[a, s, K], [a, s, K], [c, s, K], [c, s, K]]; face(g, two(s < 0 ? Q : Q.reverse()), wood, 0.7, two(s < 0 ? W : W.reverse())); }
   }
-  const o = b.hw - D.IN, down = THICK + D.LOG, k = Math.max(1, Math.round(b.L / 2)), len = b.L / k;
+  const o = b.hw - D.IN, down = THICK + D.LOG, k = Math.max(1, Math.round(b.L / (b.beam || 2))), len = b.L / k;
   for (const s of [-1, 1]) for (let i = 0; i < k; i++) { const A = spot(i * len, s * o), B = spot((i + 1) * len, s * o); A[1] -= down; B[1] -= down; pole(g, BEAM, A, B, D.LOG, 1.25 + 0.3 * rnd(i + s + b.cx), i === 0 || i === k - 1); }
   // posts in pairs, a brace across the tall ones
-  const m = Math.max(1, Math.round((b.L - 1) / D.POST));
+  const m = Math.max(1, Math.round((b.L - 1) / (b.every || D.POST)));
   for (let i = 0; i <= m; i++) {
     const s = 0.5 + (b.L - 1) * i / m, F = [-1, 1].map((e) => { const p = spot(s, e * (o + D.LOG + D.R * 0.6)), f = ground(p[0], p[2]); return [p, f == null ? p[1] - 0.6 : f]; }); if (F.every(([p, f]) => p[1] - f < 0.2)) continue;
-    F.forEach(([p, f], e) => pole(g, BEAM, [p[0], Math.min(f, p[1]) - 0.3, p[2]], [p[0], p[1] + (b.rails ? D.RAIL[0] + 0.08 : -THICK - 0.01), p[2]], D.R, 1.1 + 0.4 * rnd(i * 3 + e + b.cz)));
-    const [[p, f], [q, h]] = F; if (Math.min(p[1] - f, q[1] - h) > D.BRACE) { const [u, v] = i & 1 ? [p, q] : [q, p], [fu] = i & 1 ? [f] : [h]; pole(g, BEAM, [u[0], fu + 0.12, u[2]], [v[0], v[1] - THICK - 0.12, v[2]], D.R * 0.6, 1.2); }
+    F.forEach(([p, f], e) => pole(g, BEAM, [p[0], Math.min(f, p[1]) - 0.3, p[2]], [p[0], p[1] + (b.rails ? D.RAIL[0] + 0.08 : b.posts && i % 2 === 0 ? b.posts : -THICK - 0.01), p[2]], D.R, 1.1 + 0.4 * rnd(i * 3 + e + b.cz)));
+    const [[p, f], [q, h]] = F; if (!b.posts && Math.min(p[1] - f, q[1] - h) > D.BRACE) { const [u, v] = i & 1 ? [p, q] : [q, p], [fu] = i & 1 ? [f] : [h]; pole(g, BEAM, [u[0], fu + 0.12, u[2]], [v[0], v[1] - THICK - 0.12, v[2]], D.R * 0.6, 1.2); }
   }
   if (b.rails) for (const s of [-1, 1]) for (const [j, h] of D.RAIL.entries()) for (let i = 0; i < k; i++) { const A = spot(i * len, s * (o + D.LOG)), B = spot((i + 1) * len, s * (o + D.LOG)); A[1] += h; B[1] += h; pole(g, RAIL, A, B, j ? 0.036 : 0.044, 0.9 + 0.2 * rnd(s + h + b.cx), i === 0 || i === k - 1); }
   return g;
