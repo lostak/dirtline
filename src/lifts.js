@@ -92,6 +92,11 @@ export function ropeAt(loop, d, o, from = 0) {
 // Collects coloured faces. TINT: the lift's own colour (an instance's, or the one given to `geometry`).
 export const TINT = 'tint';
 const STRIPE = '#f2f2ee', STEEL = '#8f969c', DARK = '#33383d', PALE = '#c9cdd0', GLASS = '#31414d', CONCRETE = '#9a978f';
+// a tower's ladder: one flat piece OUT m off the steel, its rails and rungs cut out of it in the shader (bodyMaterial), which knows it and the way across it by
+// these two colours. As a dark strip it stuck in the tapered column and came out of it in two black wedges. WIDE, EVERY, RUNG: m; SEEN: m a pixel up to which you look through it
+export const LADDER = { OUT: 0.11, WIDE: 0.42, EVERY: 0.3, RUNG: 0.035, RAIL: 0.045, SEEN: 0.03, LEFT: '#0000ff', RIGHT: '#00ffff', COLOUR: [0.3, 0.33, 0.36] };
+// how thick a tower H m high is, y m up it (its radius, m)
+const column = (H, big, y) => (0.46 + (0.27 - 0.46) * (y + 0.5) / (H + 1.05)) * big;
 // a box's six faces: [across which axis, its corners]
 const FACES = [[0, [[1, -1, 1], [1, -1, -1], [1, 1, -1], [1, 1, 1]]], [0, [[-1, -1, -1], [-1, -1, 1], [-1, 1, 1], [-1, 1, -1]]], [1, [[-1, 1, 1], [1, 1, 1], [1, 1, -1], [-1, 1, -1]]], [1, [[-1, -1, -1], [1, -1, -1], [1, -1, 1], [-1, -1, 1]]], [2, [[-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]]], [2, [[1, -1, -1], [-1, -1, -1], [-1, 1, -1], [1, 1, -1]]]];
 // a ball of 80 triangles: an octahedron would do for a pebble, this has room for a stone's own faces
@@ -277,7 +282,8 @@ export function liftBody(P) {
     if (!t.end) {
       // (its wheels are drawn only near you: `wheels`. A park has hundreds of towers)
       S.box(0, -0.5, 0, 0.75 * big, 0.8, 0.75 * big, CONCRETE).tube([0, -0.5, 0], [0, H + 0.55, 0], 0.46 * big, 0.27 * big, 8, STEEL);
-      S.box(0, H + 0.42, 0, h + 0.35, 0.16 * big, 0.17 * big, STEEL).quad([0.37 * big, H * 0.06, -0.17], [0.37 * big, H * 0.98, -0.17], [0.37 * big, H * 0.98, 0.17], [0.37 * big, H * 0.06, 0.17], DARK);
+      S.box(0, H + 0.42, 0, h + 0.35, 0.16 * big, 0.17 * big, STEEL);
+      const y0 = Math.max(1.6, H * 0.12), y1 = H + 0.3, L = LADDER, w = L.WIDE / 2, c = (y, z) => [column(H, big, y) + L.OUT, y, z]; for (const [p, q, a, b] of [[-w, w, L.LEFT, L.RIGHT], [w, -w, L.RIGHT, L.LEFT]]) for (const [y, z, k] of [[y0, p, a], [y1, p, a], [y1, q, b], [y0, p, a], [y1, q, b], [y0, q, b]]) S.v(c(y, z), k);
       return;
     }
     // a station: the wheel, the house over it on two legs, a pad, the hut of whoever runs it. z runs into the line from its end
@@ -336,9 +342,14 @@ export function bodyMaterial() {
         float fw = max(fwidth(vAt.y), 1e-3), board = (1.0 - flat1) * (1.0 - smoothstep(0.012, 0.012 + fw, abs(fract(vAt.y * 2.0) - 0.5) * 0.5)) * clamp(0.03 / fw, 0.0, 1.0);
         float k = 1.0 + (a.r - 0.5) * 0.55 * conc + (b.b - 0.5) * (0.35 + 0.4 * conc); k *= 1.0 - (1.0 - flat1) * smoothstep(0.52, 0.8, run.b) * (0.16 + 0.2 * conc); k *= 1.0 - conc * (0.35 * board + 0.4 * a.g * flat1);
         diffuseColor.rgb *= k * mix(vec3(1.0), vec3(1.02, 1.0, 0.95), conc); matRock = conc;
+        if (vColor.b - vColor.r > 0.5) {
+          float side = abs(vColor.g - 0.5) * ${LADDER.WIDE.toFixed(2)}, rung = abs(fract(vAt.y / ${LADDER.EVERY.toFixed(2)}) - 0.5) * ${LADDER.EVERY.toFixed(2)}; bool seen = fw < ${LADDER.SEEN.toFixed(3)};
+          if (seen && side < ${(LADDER.WIDE / 2 - LADDER.RAIL).toFixed(4)} && rung > ${(LADDER.RUNG / 2).toFixed(4)}) discard;
+          diffuseColor.rgb = vec3(${LADDER.COLOUR.map((v) => v.toFixed(2)).join(', ')}) * (seen ? 0.75 : 0.9) * k;   // (far off the steel shows through between the rungs)
+        }
       }`);
   };
-  m.customProgramCacheKey = () => 'dl-liftbody-3'; return wettenAs(m, 'roof', undefined, 'paint', partOf('wall', 'matRock'));
+  m.customProgramCacheKey = () => 'dl-liftbody-4'; return wettenAs(m, 'roof', undefined, 'paint', partOf('wall', 'matRock'));
 }
 // vertex colours, and the instance's colour only where a shape is TINT
 export function carrierMaterial(far) {

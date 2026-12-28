@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
-import { LIFT, liftKind, planLift, ropeAt, liftBody, isStation, carrier, sitter, Lifts, rideSpeed, hang, LookRound, LOOK, above, floor } from '../src/lifts.js';
+import { LIFT, liftKind, planLift, ropeAt, liftBody, isStation, carrier, sitter, LADDER, Lifts, rideSpeed, hang, LookRound, LOOK, above, floor } from '../src/lifts.js';
 
 // a hillside with humps up to 5 m
 const hill = (x, z) => 900 - z * 0.25 + Math.sin(z / 23) * 2.5 + Math.cos(x / 17 + z / 41) * 2.5;
@@ -228,4 +228,16 @@ test('lifts go up one a frame, the nearest first, once their ground is here and 
   assert.deepEqual(up, ['c', 'b', 'a']); assert.deepEqual(bases, ['c', 'a']); assert.equal(go(), false); assert.equal(w.liftsDue, false, 'd waits for its ground'); here.add(50); assert.equal(go(), true); assert.deepEqual(up, ['c', 'b', 'a', 'd']);
   const { readFileSync } = await import('node:fs'), src = readFileSync(new URL('../src/world.js', import.meta.url), 'utf8'), main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
   assert.match(src, /if \(this\.liftsDue && !this\.waited\) this\.raiseLift\(x, z\);/); assert.ok(main.indexOf('world.waited = true') < main.indexOf("mark('near')") && main.indexOf('world.waited = false') < main.indexOf("mark('riding')") && main.indexOf('world.waited = false') > main.indexOf("mark('near')"));
+});
+
+test('a ladder up every tower stands clear of the steel all the way, as wide as a ladder, seen from both sides', () => {
+  const P = planLift(lift(), hill), g = liftBody(P), p = g.attributes.position, c = g.attributes.color, own = [], steel = []; for (let i = 0; i < p.count; i++) (c.getZ(i) > 0.9 && c.getX(i) < 0.1 ? own : steel).push(i);
+  const T = P.towers.filter((t) => !t.end); assert.equal(own.length, T.length * 12);
+  for (const t of T) {
+    const mine = own.filter((i) => Math.hypot(p.getX(i) - t.x, p.getZ(i) - t.z) < 1.5), Y = mine.map((i) => p.getY(i) - t.g); assert.equal(mine.length, 12); assert.ok(Math.min(...Y) > 1.5 && Math.max(...Y) < t.y - t.g + 0.5);
+    // the column's own corners at its foot and its top: between them it is straight, and so is the ladder
+    for (const [k, i] of mine.entries()) { const y = p.getY(i), r = Math.hypot(p.getX(i) - t.x, p.getZ(i) - t.z), ring = (top) => { let m = 0; for (const j of steel) { const d = Math.hypot(p.getX(j) - t.x, p.getZ(j) - t.z); if (d < 0.7 && (top ? Math.abs(p.getY(j) - t.y - 0.55) < 0.02 : Math.abs(p.getY(j) - t.g + 0.5) < 0.02)) m = Math.max(m, d); } return m; }, a = ring(false), b = ring(true), at = a + (b - a) * (y - t.g + 0.5) / (t.y - t.g + 1.05); assert.ok(b > 0 && a > b && r > at + 0.08, `${k}: ${r} ${at}`); }
+    const L = mine.filter((i) => c.getY(i) < 0.5), R = mine.filter((i) => c.getY(i) > 0.5); assert.equal(L.length, 6); assert.equal(R.length, 6);
+  }
+  assert.ok(LADDER.EVERY > 2 * LADDER.RUNG);
 });

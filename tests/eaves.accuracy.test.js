@@ -18,7 +18,7 @@ test('every edge runs along the real roof: its ends are corners of the roof that
   const kinds = new Set(); for (const { b, M } of houses()) {
     kinds.add(b.roof); const E = roofEdges(b); assert.ok(E.length >= 4); const cx = b.outer.reduce((s, p) => s + p[0], 0) / b.outer.length, cz = b.outer.reduce((s, p) => s + p[1], 0) / b.outer.length;
     for (const e of E) { for (const P of [e.A, e.B]) { let d = Infinity; for (let i = 0; i < M.pos.length; i += 3) d = Math.min(d, Math.hypot(M.pos[i] - P[0], M.pos[i + 1] - P[1], M.pos[i + 2] - P[2])); assert.ok(d < (b.roof === 'flat' ? 0.05 : 1e-6), `${b.roof}: ${d}`); }
-      assert.ok(Math.abs(Math.hypot(...e.n) - 1) < 1e-9); if (b.roof === 'flat') { const m = [(e.A[0] + e.B[0]) / 2, (e.A[2] + e.B[2]) / 2]; assert.ok(inside(b.outer, m[0] - e.n[0] * 0.05, m[1] - e.n[1] * 0.05) && !inside(b.outer, m[0] + e.n[0] * 0.05, m[1] + e.n[1] * 0.05), 'outwards'); } else if (!b.wings || b.wings.length === 1) assert.ok(((e.A[0] + e.B[0]) / 2 - cx) * e.n[0] + ((e.A[2] + e.B[2]) / 2 - cz) * e.n[1] > 0, 'outwards'); if (e.level) assert.ok(Math.abs(e.A[1] - e.B[1]) < 1e-9, 'water runs off a level edge'); }
+      assert.ok(Math.abs(Math.hypot(...e.n) - 1) < 1e-9); if (b.roof === 'flat' && !(b.hotel && b.hotel.skirt)) { const m = [(e.A[0] + e.B[0]) / 2, (e.A[2] + e.B[2]) / 2]; assert.ok(inside(b.outer, m[0] - e.n[0] * 0.05, m[1] - e.n[1] * 0.05) && !inside(b.outer, m[0] + e.n[0] * 0.05, m[1] + e.n[1] * 0.05), 'outwards'); } else if (!b.wings || b.wings.length === 1) assert.ok(((e.A[0] + e.B[0]) / 2 - cx) * e.n[0] + ((e.A[2] + e.B[2]) / 2 - cz) * e.n[1] > 0, 'outwards'); if (e.level) assert.ok(Math.abs(e.A[1] - e.B[1]) < 1e-9, 'water runs off a level edge'); }
   }
   assert.deepEqual([...kinds].sort(), ['flat', 'gable', 'hip', 'pyramid']);
 });
@@ -28,8 +28,8 @@ test('the snow lies on the edge, the ice hangs under it, the lights along it; ea
     const G = strips(); hang(b, G); const E = roofEdges(b), n = G.pos.length / 3; assert.equal(n * 4, G.at.length); assert.equal(n * 3, G.tint.length); assert.equal(n * 3, G.nor.length); assert.equal(G.ix.length, n / 4 * 6); assert.ok(Math.max(...G.ix) === n - 1);
     const count = { 0: 0, 1: 0, 2: 0 }; for (let q = 0; q < n; q += 4) { const k = G.at[q * 4 + 2], y = [0, 1, 2, 3].map((i) => G.pos[(q + i) * 3 + 1]), L = Math.hypot(...[0, 1, 2].map((i) => G.pos[(q + 1) * 3 + i] - G.pos[q * 3 + i])); count[k]++; assert.ok(Math.abs(G.at[(q + 1) * 4] - G.at[q * 4] - L) < 1e-9, 'metres along'); assert.deepEqual([0, 1, 2, 3].map((i) => G.at[(q + i) * 4 + 1]), [0, 0, 1, 1]);
       const e = E.find((o) => Math.abs(o.A[0] - G.pos[q * 3]) < 0.1 && Math.abs(o.A[2] - G.pos[q * 3 + 2]) < 0.1 && Math.abs(o.B[0] - G.pos[q * 3 + 3]) < 0.1 && Math.abs(o.B[2] - G.pos[q * 3 + 5]) < 0.1); assert.ok(e, 'on an edge'); const foot = y[0] - e.A[1], head = y[3] - e.A[1]; assert.ok(head > foot);
-      if (k === KIND.LIP) assert.ok(foot < 0 && foot > -0.1 && Math.abs(head - EAVES.LIP) < 1e-6); else if (k === KIND.ICE) assert.ok(e.level && b.roof !== 'flat' && head < -DRESS.THICK + 0.05 && head - foot > 0.4); else assert.ok(head < 0 && foot > -DRESS.THICK - EAVES.LIGHT); }
-    assert.equal(count[0], E.length); assert.equal(count[2], lit(b) ? E.length : 0); assert.equal(count[1], b.roof === 'flat' ? 0 : E.filter((e) => e.level).length);
+      if (k === KIND.LIP) assert.ok(foot < 0 && foot > -0.1 && Math.abs(head - EAVES.LIP) < 1e-6); else if (k === KIND.ICE) assert.ok(e.level && (b.roof !== 'flat' || b.hotel && b.hotel.skirt) && head < -DRESS.THICK + 0.05 && head - foot > 0.4); else assert.ok(head < 0 && foot > -DRESS.THICK - EAVES.LIGHT); }
+    assert.equal(count[0], E.length); assert.equal(count[2], lit(b) ? E.length : 0); assert.equal(count[1], b.roof === 'flat' && !(b.hotel && b.hotel.skirt) ? 0 : E.filter((e) => e.level).length);
   }
 });
 

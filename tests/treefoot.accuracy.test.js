@@ -84,3 +84,9 @@ test('an old tree stands on the ground its own roots reach, and is let down wher
   const knoll = (x, z) => -0.25 * (x * x + z * z), dip = (x, z) => -knoll(x, z), at = (r) => footing(knoll, 0, 0, r)[0]; assert.ok(at(0.1) < 0 && at(0.5) < at(0.1) && at(0.5) >= -0.5); assert.equal(footing(dip, 0, 0, 0.5)[0], 0);
   const kerb = (x) => (x > 0.8 ? 0 : 1); assert.equal(footing(kerb, 0, 0, 0.1)[1], 0); assert.ok(footing(kerb, 0, 0, 0.5)[1] < 0);   // (a bank just past a young tree's roots is under an old one's)
 });
+test('a bush throws its shade on the ground, not over the foot of the tree beside it: near by the foot is always the nearer one', async () => {
+  const { pullAt } = await import('../src/rocks.js'), { frontAt, FRONT, FRONT_GLSL } = await import('../src/treefoot.js');
+  for (let d = 1; d < 9; d += 0.5) assert.ok(frontAt(d) > pullAt(d) + 0.01, `${d}`);
+  for (let d = 0; d < 60; d += 5) assert.ok(frontAt(d) <= FRONT.MOST, 'and never so much that it shows through a bush in front of it');
+  assert.ok(FRONT_GLSL.includes('stands.x > 0.5') && FRONT_GLSL.includes('aFol.z < -0.5'), 'the crown stays where it is');
+});

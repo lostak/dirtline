@@ -55,11 +55,11 @@ test('a built house: balcony doors exactly on the storeys with a balcony, small 
 test('the shader reads the same: its sum written out in short numbers, from the dots of the texture', () => {
   const N = 256, px = paintBays(N), o = BAY.COUNT * N * N * 4, f = Math.fround, mod = (a, b) => f(a - f(b * Math.floor(f(a / b))));
   for (let plan = 0; plan < 16; plan++) for (let seed = 0; seed < 251; seed += 7) for (const door of [255, 0, 3, 11]) for (let c = 0; c < 22; c++) for (let j = 0; j < 12; j++) for (const free of [true, false]) {
-    let role = 0; if (plan < PLANS.length && (j > 0.5 || free)) { const c0 = c - (door > 254 ? 0 : door), x = Math.trunc(mod((mod(seed + 0.5, 2) > 1 ? -c0 : c0) + DOOR + 0.5, W)), y = j < H - 0.5 ? j : H - 2 + mod(j + 0.5, 2); role = px[o + (Math.trunc(plan * H + y + 0.01) * N + x) * 4]; }
+    let role = 0; if (plan < PLANS.length && (j > 0.5 || free)) { const c0 = c - (door > 254 ? 0 : door), x = Math.trunc(mod((mod(seed + 0.5, 2) > 1 ? -c0 : c0) + DOOR + 0.5, W)), y = j < PLAN.DECKS + 0.5 ? j : 1 + Math.floor(mod(j - 0.5, PLAN.DECKS)); role = px[o + (Math.trunc(plan * H + y + 0.01) * N + x) * 4]; }
     if (role !== bayOf(plan, seed, door, c, j, free)) assert.fail(`${[plan, seed, door, c, j, free, role]}`);
   }
   assert.equal(planFor(5, 0, 0, true, false), PLAN.NONE); for (let s = 0; s < 251; s++) for (let i = 0; i < 9; i++) { assert.equal(kinds[planFor(s, i, 6, true, true)], 'deck'); assert.equal(kinds[planFor(s, i, 6, true, false)], 'front'); assert.equal(kinds[planFor(s, i, 6, false, false)], 'side'); assert.equal(kinds[planFor(s, i, 2, true, false)], 'small'); }
-  const src = readFileSync(new URL('../src/buildings.js', import.meta.url), 'utf8'); for (const t of ['mod((mod(vWin.z + 0.5, 2.0) > 1.0 ? -c0 : c0) + ${PLAN.DOOR}.5, ${PLAN.W}.0)', 'texelFetch(bayMap, ivec3(int(x), int(plan * ${PLAN.H}.0 + y + 0.01), ${BAY.COUNT}), 0).r * 255.0 + 0.5']) assert.ok(src.includes(t), t);
+  const src = readFileSync(new URL('../src/buildings.js', import.meta.url), 'utf8'); for (const t of ['mod((mod(vWin.z + 0.5, 2.0) > 1.0 ? -c0 : c0) + ${PLAN.DOOR}.5, ${PLAN.W}.0)', 'y = cell.y < ${PLAN.DECKS + 0.5} ? cell.y : 1.0 + floor(mod(cell.y - 0.5, ${PLAN.DECKS}.0));', 'texelFetch(bayMap, ivec3(int(x), int(plan * ${PLAN.H}.0 + y + 0.01), ${BAY.COUNT}), 0).r * 255.0 + 0.5']) assert.ok(src.includes(t), t);
 });
 
 test('a stairwell\'s window sits on a landing: none half under the roof, none half way up a house of one storey', () => {

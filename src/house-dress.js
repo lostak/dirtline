@@ -14,6 +14,7 @@ import { trim, flowers, dormered, gables } from './house-trim.js';
 import { RAILING, railingOf, fence, fences, railingGeometry, railingMaterial } from './railing.js';
 import { DORMER, dormerOf, buildDormer } from './dormer.js';
 import { roofsOf, shelvesOf } from './eaveshade.js';
+import { HOTEL, balconiesOf, dressSkirt } from './hotel.js';
 
 export const DRESS = {
   CELL: 80, R: { low: 170, medium: 260, high: 360 }, KEEP: 1.35,   // m: how near; let go this many times as far off
@@ -54,12 +55,16 @@ export const shedDormers = (b) => b.style.pitch > 0.5 && lot(b.id, 153) < DORMER
 export const overWing = (b, g, [x, , z]) => b.wings.some((q) => q !== g && Math.abs((x - q.c[0]) * q.u[0] + (z - q.c[1]) * q.u[1]) < q.hl + b.style.eave && Math.abs((x - q.c[0]) * q.v[0] + (z - q.c[1]) * q.v[1]) < q.hw + b.style.eave);
 // a clay roof with rows of tile ends under its edge, and no gutter
 export const gutterless = (b) => b.style.roof === COAT.TILES && b.style.eave <= 0.9 && !b.style.hall && lot(b.id, 151) < DRESS.GENOISE;
-export function dress(b, M, piece, N = M, rails = fences()) {
-  const S = b.style; if (!S) return M; M.roofs = N.roofs = roofsOf(b, firstDeck(b)); const name = S.eave > 0.9 ? 'chalet' : 'house', dark = S.frame < 0.5, WOOD = name === 'chalet' ? '#6b4d33' : dark ? '#4a3a2c' : '#d8d4c8';
-  const tools = (M) => { const flat = (P, F, o) => piece(M, S, P, F, o), quad = (A, B, C, D, o, w = 1, h = 1, x = 0) => flat([A, B, C, A, C, D], [[x, 0], [x + w, 0], [x + w, h], [x, 0], [x + w, h], [x, h]], o);
+// what flat pieces of house b go into M with
+function toolsOf(b, M, piece) {
+  const S = b.style, flat = (P, F, o) => piece(M, S, P, F, o), quad = (A, B, C, D, o, w = 1, h = 1, x = 0) => flat([A, B, C, A, C, D], [[x, 0], [x + w, 0], [x + w, h], [x, 0], [x + w, h], [x, h]], o);
   // the same, turned to look along way [x, y, z]
   const facing = (way, A, B, C, D, o, w, h, x) => { const e = [0, 1, 2].map((i) => B[i] - A[i]), f = [0, 1, 2].map((i) => C[i] - A[i]); (e[1] * f[2] - e[2] * f[1]) * way[0] + (e[2] * f[0] - e[0] * f[2]) * way[1] + (e[0] * f[1] - e[1] * f[0]) * way[2] < 0 ? quad(B, A, D, C, o, w, h, x) : quad(A, B, C, D, o, w, h, x); };
-  return { flat, quad, facing }; }, { flat, quad, facing } = tools(M);
+  return { flat, quad, facing };
+}
+export function dress(b, M, piece, N = M, rails = fences()) {
+  const S = b.style; if (!S) return M; M.roofs = N.roofs = roofsOf(b, firstDeck(b)); const name = S.eave > 0.9 ? 'chalet' : 'house', dark = S.frame < 0.5, WOOD = name === 'chalet' ? '#6b4d33' : dark ? '#4a3a2c' : '#d8d4c8';
+  const tools = (M) => toolsOf(b, M, piece), { flat, quad, facing } = tools(M);
   // a box standing on a plan of four corners [x, z], wound as the walls are; lid: its top, floor: its underside too; side: what its sides wear
   const box = (P, y0, y1, o, lid = true, floor = false, side = o) => {
     for (let i = 0; i < 4; i++) { const [a, c] = [P[i], P[(i + 1) % 4]], L = Math.hypot(c[0] - a[0], c[1] - a[1]); quad([a[0], y0, a[1]], [c[0], y0, c[1]], [c[0], y1, c[1]], [a[0], y1, a[1]], side, L, y1 - y0); }
@@ -126,8 +131,8 @@ export function dress(b, M, piece, N = M, rails = fences()) {
     // a flat roof's edge: a cornice in an old street, a strip of metal on the rest; its inner side, down to the roof
     const old = !S.hall && lot(b.id, 25) < 0.65, C = !old ? DRESS.COPING : tiled ? DRESS.ROWS : DRESS.CORNICE, y1 = b.rim + 0.03, trim = old ? { colour: dark && name === 'chalet' ? '#5b4636' : '#cfcabc', coat: COAT.PLASTER } : { colour: '#74787a', coat: COAT.PLASTER }, self = { colour: S.colour, coat: S.coat }, O = b.outer, n = O.length, s = ringArea(O) > 0 ? 1 : -1;
     const ring = (d) => offsetRing(O, d), band = (A, B, ya, yb, o, way) => { for (let i = 0; i < n; i++) { const j = (i + 1) % n, L = Math.hypot(O[j][0] - O[i][0], O[j][1] - O[i][1]); if (L < 0.05) continue; const nx = s * (O[j][1] - O[i][1]) / L, nz = -s * (O[j][0] - O[i][0]) / L; facing(way ? [nx * way, 0, nz * way] : [0, yb, 0], [A[i][0], ya, A[i][1]], [A[j][0], ya, A[j][1]], [B[j][0], way ? yb : ya, B[j][1]], [B[i][0], way ? yb : ya, B[i][1]], o, L, way ? yb - ya : 0.3); } };
-    let y = y1; const wall = ring(0), inner = ring(-0.3); band(ring(C[0][0]), inner, y1, 1, old && tiled ? tile : trim, 0); band(inner, inner, b.top, y1, self, -1);
-    for (const [d, h] of C) { const q = ring(d); band(q, q, y - h, y, old && tiled ? ends : trim, 1); band(q, wall, y - h, -1, trim, 0); y -= h; }
+    const wall = ring(0), inner = ring(-0.3); let y = y1; if (b.hotel && b.hotel.skirt) dressSkirt(b.hotel, b.top, { facing }, { wood, boards, metal }, DRESS.THICK, DRESS.GUTTER); else { band(ring(C[0][0]), inner, y1, 1, old && tiled ? tile : trim, 0); band(inner, inner, b.top, y1, self, -1);
+    for (const [d, h] of C) { const q = ring(d); band(q, q, y - h, y, old && tiled ? ends : trim, 1); band(q, wall, y - h, -1, trim, 0); y -= h; } }
     // a course of stone between the shops' floor and those above
     if (old && S.storeys > 1 && !(b.trades && b.trades.length)) { const q = ring(0.07), h = b.base + S.floor; band(q, q, h - 0.09, h + 0.07, trim, 1); band(q, wall, h + 0.07, 1, trim, 0); band(q, wall, h - 0.09, -1, trim, 0); }
     for (const o of onRoof(b)) {
@@ -186,8 +191,28 @@ export function dress(b, M, piece, N = M, rails = fences()) {
   return M;
 }
 
+// the balconies of a hotel's wall i, one before every French window, with a screen between two flats' (src/hotel.js). N: for what is
+// a finger thick, posts and handrails, and only drawn from close by
+export function decks(b, i, M, piece, rails, N = M) {
+  const S = b.style, r = b.ring, A = r[i], B = r[(i + 1) % r.length], L = Math.hypot(B[0] - A[0], B[1] - A[1]); if (!b.hotel || !b.hotel.runs[i]) return 0;
+  const low = b.low ? [b.low[i] - b.base, b.low[(i + 1) % r.length] - b.base] : [0, 0], list = balconiesOf(b.hotel, i, S, L, low, b.shopRows && b.shopRows[i] ? b.shopRows[i] + 1 : b.trades && b.trades.some((t) => t.i === i) ? 2 : 1); if (!list.length) return 0; M.roofs = N.roofs = null;
+  const { quad } = toolsOf(b, M, piece), thin = N === M ? quad : toolsOf(b, N, piece).quad, u = [(B[0] - A[0]) / L, (B[1] - A[1]) / L], out = [-u[1], u[0]], along = (s, o) => [A[0] + u[0] * s + out[0] * o, A[1] + u[1] * s + out[1] * o], D = HOTEL.DECK, w = b.hotel.runs[i], wood = { colour: S.frame > 0.5 ? '#dcd8cc' : '#4a382a', coat: COAT.PLASTER }, rail = railingOf(b, wood.colour) || { kind: RAILING.WOOD, colour: wood.colour }, bar = { colour: rail.colour, coat: COAT.PLASTER }, slab = { colour: b.hotel.second.coat === COAT.BOARDS || S.coat !== COAT.PLASTER ? '#6a5038' : '#c9c3b6', coat: COAT.PLASTER }, screen = { colour: S.colour, coat: S.coat === COAT.SIDING ? COAT.BOARDS : S.coat };
+  // a box from s0 to s1 along the wall and o0 to o1 out of it, its back left off where the wall is
+  const box = (s0, s1, o0, o1, y0, y1, o, under = true, to = quad) => {
+    const P = [along(s0, o1), along(s1, o1), along(s1, o0), along(s0, o0)], at = (k, y) => [P[k][0], y, P[k][1]], h = y1 - y0, l = s1 - s0, d = o1 - o0;
+    to(at(0, y0), at(1, y0), at(1, y1), at(0, y1), o, l, h); to(at(1, y0), at(2, y0), at(2, y1), at(1, y1), o, d, h); to(at(3, y0), at(0, y0), at(0, y1), at(3, y1), o, d, h); to(at(0, y1), at(1, y1), at(2, y1), at(3, y1), o, l, d); if (under) to(at(3, y0), at(2, y0), at(1, y0), at(0, y0), o, l, d);
+  };
+  for (const q of list) {
+    const y = b.base + q.y, t = 0.05, { s0, s1 } = q, h = y + DRESS.RAIL; box(s0, s1, 0, D, y - DRESS.SLAB, y, slab);
+    for (let c = q.c0; c <= q.c1; c++) { const s = c === q.c0 ? s0 : c === q.c1 ? s1 - t : L / 2 + (c - w.n / 2) / w.k - t / 2; box(s, s + t, D - 0.05 - t, D - 0.05, y, h, bar, false, thin); if (c > q.c0 && c < q.c1) box(s, s + t, 0, D - 0.12, y, y + HOTEL.SCREEN, screen, false); }
+    box(s0 - 0.02, s1 + 0.02, D - 0.1, D - 0.02, h - 0.05, h, bar, true, thin); for (const s of [s0, s1 - t]) box(s, s + t, 0, D - 0.1, h - 0.05, h, bar, true, thin);
+    fence(rails, along(s0, D - 0.06), along(s1, D - 0.06), y, out, rail); for (const [s, e] of [[s0 + t / 2, -1], [s1 - t / 2, 1]]) fence(rails, along(s, 0), along(s, D - 0.06), y, [u[0] * e, u[1] * e], rail);
+  }
+  return list.length;
+}
+
 export class HouseDress {
-  // make(M): a geometry of it; piece: how a flat piece is added; mat: the houses' material; skin(b, M): what a slope changes about its walls
+  // make(M): a geometry of it, or a generator that returns one; piece: how a flat piece is added; mat: the houses' material; skin(b, M): what a slope changes about its walls
   constructor(root, mat, { make, piece, mesh, skin = null }) { Object.assign(this, { root, mat, make, piece, mesh, skin }); this.cells = new Map(); this.bars = railingMaterial(); this.R = DRESS.R.low; this.N = DRESS.NEAR.low; this.made = 0; }   // made: squares built so far
   // extra(b, M, piece, N): what else stands with a house (src/gardens.js)
   setQuality(name) { this.R = DRESS.R[name] || DRESS.R.low; this.N = DRESS.NEAR[name] || DRESS.NEAR.low; }
@@ -201,10 +226,14 @@ export class HouseDress {
     const t0 = performance.now(); let next = null, near = Infinity;
     for (const c of this.cells.values()) { const d = Math.hypot(c.x - x, c.z - z); if (c.fine) c.fine.visible = d < this.N; if (c.rails) c.rails.visible = d < this.N * RAILING.SEEN; if (c.mesh && d > this.R * DRESS.KEEP) { this.drop(c); c.stale = true; } if (c.stale && d < this.R && d < near && c.bs.some((b) => b.style)) { near = d; next = c; } }
     if (!next) return false; if (near < DRESS.CLOSE) budget *= 2;   // (what you ride past comes first)
-    const w = next.work ||= { i: 0, M: this.mesh(), N: this.mesh(), G: fences() };
+    const w = next.work ||= { i: 0, h: 0, d: 0, M: this.mesh(), N: this.mesh(), G: fences() };
     while (w.i < next.bs.length) { const b = next.bs[w.i++]; if (b.style && b.base !== undefined) { if (this.room) b.porch = porchOf(b, this.room); dress(b, w.M, this.piece, w.N, w.G); if (this.skin) this.skin(b, w.M); if (this.extra) this.extra(b, w.M, this.piece, w.N); } if (performance.now() - t0 > budget) return true; }
-    this.drop(next); next.work = null; next.stale = false; this.made++; if (w.M.pos.length) { const m = next.mesh = new THREE.Mesh(this.make(w.M), this.mat); m.name = 'housedress'; m.receiveShadow = true; this.root.add(m); }
-    if (w.N.pos.length) { const m = next.fine = new THREE.Mesh(this.make(w.N), this.mat); m.name = 'housetrim'; m.receiveShadow = true; m.visible = near < this.N; this.root.add(m); }
+    while (w.h < next.bs.length) { const b = next.bs[w.h]; if (!b.hotel || !b.ring || w.d >= b.ring.length) { w.h++; w.d = 0; continue; } decks(b, w.d++, w.M, this.piece, w.G, w.N); if (performance.now() - t0 > budget) return true; }   // (a wall of a hotel at a time)
+    // (into what the card draws, bit by bit too: a street of hotels is 60000 corners)
+    if (!w.made) { w.made = [w.M, w.N].map((m) => (m.pos.length ? this.make(m) : null)); w.geo = []; if (performance.now() - t0 > budget) return true; }
+    while (w.geo.length < 2) { const g = w.made[w.geo.length]; if (!g || !g.next) { w.geo.push(g); continue; } const r = g.next(); if (r.done) w.geo.push(r.value); if (performance.now() - t0 > budget) return true; }
+    this.drop(next); next.work = null; next.stale = false; this.made++; if (w.geo[0]) { const m = next.mesh = new THREE.Mesh(w.geo[0], this.mat); m.name = 'housedress'; m.receiveShadow = true; this.root.add(m); }
+    if (w.geo[1]) { const m = next.fine = new THREE.Mesh(w.geo[1], this.mat); m.name = 'housetrim'; m.receiveShadow = true; m.visible = near < this.N; this.root.add(m); }
     if (w.G.ix.length) { const m = next.rails = new THREE.Mesh(railingGeometry(w.G), this.bars); m.name = 'railings'; m.receiveShadow = true; m.visible = near < this.N * RAILING.SEEN; this.root.add(m); }
     return true;
   }

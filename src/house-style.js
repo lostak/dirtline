@@ -61,6 +61,6 @@ export function houseStyle(place, id, area, h, colour = null) {
     quoins: !hut && place.quoins && lot(id, 131) < place.quoins[0] ? place.quoins[1] : null,   // (dressed stones at the corners: src/house-trim.js)
     peak: hut || !place.peak || w.coat === BOARDS || w.coat === LOGS ? null : peakOf(place.peak, id, w.coat),   // (what is under the roof at its ends, over the last storey: [coat, colour] or null for the same as the walls)
     band: !hut && place.band && lot(id, 136) < place.band[0] ? pick(place.band[1], lot(id, 137)) : 0,   // (a frame painted round its windows)
-    chimney: !hut && !hall && lot(id, 15) < place.chimney, balcony: !hut && storeys > 1 && lot(id, 16) < place.balcony, wood: !hut && !hall && lot(id, 17) < (place.wood || 0), hut, hall, tall: place.tall,
+    chimney: !hut && !hall && lot(id, 15) < place.chimney, balcony: !hut && storeys > 1 && storeys < 7 && lot(id, 16) < place.balcony, wood: !hut && !hall && lot(id, 17) < (place.wood || 0), hut, hall, tall: place.tall,
   };
 }

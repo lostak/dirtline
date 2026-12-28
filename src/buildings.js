@@ -23,6 +23,7 @@ import { houseStyle, placeAt, lot, HUT, HALL } from './house-style.js';
 import { offsetRing, coneOver, coneEave } from './outline.js';
 export { offsetRing };
 import { Boards, firstDeck, lookOf } from './shopfront.js';
+import { isHotel, restyle, hotelOf, skirtOf, skinAt, stretchesOf, buildSkirt } from './hotel.js';
 import { UPHILL, columns, doorLift, sunkBays } from './uphill.js';
 import { PLAN, PLANS, planFor } from './facade-plan.js';
 import { LIT } from './house-trim.js';
@@ -215,7 +216,9 @@ export function buildingMesh(b, base, M, place = placeAt(50, -120), low = null, 
   // on a slope the uphill side still stands a storey out of the ground. A height from the map is that of the whole house, roof and all
   const clear = G ? Math.max(...G) - base + 2.3 : 0, first = styleOf(place, b, area, b.h), pitched = !first.flat && !b.deck && area <= BUILDING.PITCHED_MAX_AREA && b.h <= place.tall, rise = pitched && wings ? Math.max(...wings.map((w) => w.hw)) * first.pitch : 0;
   const h = Math.max(b.known ? Math.max(b.h - rise * 0.8, b.h * 0.6, 2.4) : b.h, clear), S = styleOf(place, b, area, h), top = base + h, bot = base - BUILDING.SINK;
-  const kind = pitched && wings ? (S.gable ? 'gable' : 'hip') : pitched && area <= BUILDING.HIP_MAX_AREA && convex(r) ? 'pyramid' : 'flat', wtop = kind === 'flat' ? top + (S.hut ? 0.1 : BUILDING.PARAPET) : top;
+  const kind = pitched && wings ? (S.gable ? 'gable' : 'hip') : pitched && area <= BUILDING.HIP_MAX_AREA && convex(r) ? 'pyramid' : 'flat';
+  const second = kind === 'flat' && isHotel(S, r, area, { place, church: b.church }) ? restyle(S, b.id) : null, W = r.map((p, i) => baysOf(Math.hypot(r[(i + 1) % n][0] - p[0], r[(i + 1) % n][1] - p[1]), S.hut));   // (a hotel: src/hotel.js)
+  const skirted = second && skirtOf(r, S, b.id, top, place, b.deck), wtop = kind === 'flat' && !skirted ? top + (S.hut ? 0.1 : BUILDING.PARAPET) : top;
   // a wall ends under the roof: where the outline stands out a little past the box its roof is laid over, the slope is already below
   // the walls' top there, and they came through it as a dark slit along the tiles
   const open = new Set(), under = (x, z) => { if (kind !== 'gable' && kind !== 'hip') return wtop - base; let y = -Infinity; for (const g of wings) { const X = x - g.c[0], Z = z - g.c[1], a = g.hl - Math.abs(X * g.u[0] + Z * g.u[1]), w = g.hw - Math.abs(X * g.v[0] + Z * g.v[1]), d = kind === 'hip' ? Math.min(a, w) : w; if (w > -S.eave && a > (kind === 'gable' ? 0.02 - S.eave * 0.8 : -S.eave)) y = Math.max(y, d * S.pitch); } open.add(y === -Infinity ? x + ',' + z : ''); return y > -0.001 || y === -Infinity ? h : h + y - BUILDING.UNDER; };
@@ -231,7 +234,8 @@ export function buildingMesh(b, base, M, place = placeAt(50, -120), low = null, 
   if (b.doorUp) S.garage = false;
   b.box = kind === 'pyramid' ? minRect(r) : null;   // (for the shade under its eaves: src/eaveshade.js)
   const shape = { id: b.id, box: b.box, doorUp: b.doorUp, doorS, outer: b.outer, trades: b.trades, wall: b.wall, base, top, low: G, style: S, roof: kind, wings: kind === 'gable' || kind === 'hip' ? wings : null, front: front < 0 ? null : [r[front], r[(front + 1) % n]] }, first1 = front >= 0 ? firstDeck(shape) : 0, deck = first1 === 1;
-  b.plans = r.map((_, i) => (S.hut || b.church ? PLAN.NONE : planFor(S.seed, i, baysOf(len[i]).n, i === front, deck && i === front)));
+  const hotel = b.hotel = second && hotelOf(r, S, b.id, { skirt: skirted, top, holes: b.holes, second, bays: (i) => W[i], door: (i) => (i === front && W[i].n ? Math.floor((S.seed / 251) * W[i].n) : 255), free: (i) => W[i].n > 2 });
+  b.plans = r.map((_, i) => (hotel && hotel.runs[i] ? hotel.plan : S.hut || b.church ? PLAN.NONE : planFor(S.seed, i, baysOf(len[i]).n, i === front, deck && i === front)));
   b.sunk = G && !b.church ? r.map((_, i) => { const w = baysOf(len[i], S.hut); return sold(i) || !w.n ? null : sunkBays(S, b.plans[i], len[i], w, i === front ? Math.floor((S.seed / 251) * w.n) : 255, before(i), i === front ? b.doorUp : 0, lost && i === front, { H: Math.min(...ends(...r[i], ...r[(i + 1) % n])), deck: i === front ? first1 : 0 }); }) : null; if (b.sunk && !b.sunk.some(Boolean)) b.sunk = null;
   M.roofs = roofsOf(shape, first1);
   b.shopRows = null;   // [wall: so many storeys of it have no windows of the house's own]
@@ -244,20 +248,23 @@ export function buildingMesh(b, base, M, place = placeAt(50, -120), low = null, 
       const up = (s) => Math.min(y1 ?? Infinity, tops[0] + (tops[1] - tops[0]) * (s + hl) / L), p = Math.max(y0, up(s0)), q = Math.max(y0, up(s1)); if (Math.max(p, q) - y0 < 0.02) return;
       piece(M, S, [[X(s0), base + y0, Z(s0)], [X(s1), base + y0, Z(s1)], [X(s1), base + q, Z(s1)], [X(s0), base + y0, Z(s0)], [X(s1), base + q, Z(s1)], [X(s0), base + p, Z(s0)]], [[s0, y0 - from], [s1, y0 - from], [s1, q - from], [s0, y0 - from], [s1, q - from], [s0, p - from]], { ...look, ...o });
     }, bare = { n: 0, door: 255 };
+    // the wall over its foot, y0 .. y1: a hotel's in its two skins
+    const over = (s0, s1, y0, y1) => { if (!hotel || !hotel.runs[i]) part(s0, s1, y0, y1, skin); else for (const [a, c, on] of stretchesOf(hotel.runs[i], hl)) if (Math.min(s1, c) - Math.max(s0, a) > 1e-4) part(Math.max(s0, a), Math.min(s1, c), y0, y1, on ? hotel.second : skin); };
     if (sold(i) && w.n) {
       // a wall with shops: each has its own windows, a door and its sign's colour, as high as the street is before it
       for (const { t, c0, c1, door } of shopRuns(b.trades, i, w.n, 1 / w.k, at)) {
         const s0 = c0 ? (c0 - w.n / 2) / w.k : -hl, s1 = c1 < w.n ? (c1 - w.n / 2) / w.k : hl, l = shopLift(t, r, G, base, top, S.floor), own = t.kind === 'inn' ? foot : { ...foot, ground: BAY.SHOP + wareOf(t), kind: BAY.ENTRY, door, accent: lookOf(t)[0] };
         if (t.kind !== 'inn') { b.shopRows ||= r.map(() => 0); b.shopRows[i] = Math.max(b.shopRows[i], Math.ceil((l + S.floor) / S.floor - 0.02)); }
-        if (!l) { part(s0, s1, -BUILDING.SINK, S.floor, own); part(s0, s1, S.floor, undefined, skin); continue; }
-        const y = l + S.floor, next = Math.ceil(y / S.floor - 0.02) * S.floor; part(s0, s1, -BUILDING.SINK, l, { ...foot, ...bare }); part(s0, s1, l, y, { ...own, storeys: 1 + Math.max(0, Math.floor((h - y) / S.floor)) }, l); part(s0, s1, y, next, { ...skin, ...bare }); part(s0, s1, next, undefined, skin);
+        if (!l) { part(s0, s1, -BUILDING.SINK, S.floor, own); over(s0, s1, S.floor); continue; }
+        const y = l + S.floor, next = Math.ceil(y / S.floor - 0.02) * S.floor; part(s0, s1, -BUILDING.SINK, l, { ...foot, ...bare }); part(s0, s1, l, y, { ...own, storeys: 1 + Math.max(0, Math.floor((h - y) / S.floor)) }, l); part(s0, s1, y, next, { ...skin, ...bare }); over(s0, s1, next);
       }
       continue;
     }
     // a garage beside the door, where the wall has room for one
     if (at < 255 && S.garage && w.n > 1) wall(-BUILDING.SINK, S.floor, { colour: S.base ? S.base[1] : S.colour, coat: S.base ? S.base[0] : S.coat, ground: BAY.GARAGE });
     else wall(-BUILDING.SINK, S.base ? S.floor : undefined, { colour: S.base ? S.base[1] : S.colour, coat: S.base ? S.base[0] : S.coat });
-    if (S.floor < wtop - base - 0.1 && (S.base || (at < 255 && S.garage && w.n > 1))) wall(S.floor, undefined, { colour: S.colour, coat: S.coat });
+    if (hotel) over(-hl, hl, S.floor);
+    else if (S.floor < wtop - base - 0.1 && (S.base || (at < 255 && S.garage && w.n > 1))) wall(S.floor, undefined, { colour: S.colour, coat: S.coat });
   }
   const R = { colour: S.roofColour, coat: S.roof }, roof = (T, F) => { const p = T.flat(); if (faces(p) < 0) { T = [T[0], T[2], T[1]]; F = [F[0], F[2], F[1]]; } piece(M, S, T, F, R); }, quad = (A, B, C, D, a, b1, c, d) => { roof([A, B, C], [a, b1, c]); roof([A, C, D], [a, c, d]); };
   let high = wtop;
@@ -284,6 +291,9 @@ export function buildingMesh(b, base, M, place = placeAt(50, -120), low = null, 
     // every eave edge rises to a point over the centroid
     const k = coneOver(r, S.eave), { ring: e, c: [cx, cz], half } = k, up = Math.max(1.2, half * S.pitch); high = top + up; const eave = coneEave(k, top, high);
     for (let i = 0; i < n; i++) { const [ax, az] = e[i], [bx, bz] = e[(i + 1) % n], L = Math.hypot(bx - ax, bz - az) / 2; roof([[ax, eave, az], [bx, eave, bz], [cx, high, cz]], [[-L, 0], [L, 0], [0, Math.hypot(up, half)]]); }
+  }
+  if (hotel && hotel.skirt) {
+    const p = S.peak ? { colour: S.peak[1], coat: S.peak[0] } : hotel.second; buildSkirt(hotel, top, { roof, look: { colour: '#6e6b66', coat: COAT.GRAVEL }, put: (P, F, o) => piece(M, S, P, F, o), face: (g) => ({ ...p, n: 1, k: 1 / 3, floor: -2.5, storeys: 1, ground: g.half * g.p > 2.9 ? S.upper : BAY.SMALL }) }); high = hotel.skirt.crest;
   }
   b.tip = b.tower = null; if (b.church) steeple(b, wings, base, top, (P, F, o) => piece(M, S, P, F, o), S, place);
   // a flat roof; and under several wings' roofs a ceiling, so no gap between them looks into the house
@@ -324,7 +334,7 @@ export function uphillSkin(b, M) {
     const part = (s0, s1, y0, y1, o, from = 0) => {
       if (S.base && y0 < F && y1 > F) { part(s0, s1, y0, F, o, from); part(s0, s1, F, y1, o, from); return; }
       const up = (s) => Math.min(y1, tops[0] + (tops[1] - tops[0]) * (s + hl) / L), p = Math.max(y0, up(s0)), q = Math.max(y0, up(s1)); if (Math.max(p, q) - y0 < 0.02) return; made++;
-      piece(M, S, [[X(s0), base + y0, Z(s0)], [X(s1), base + y0, Z(s1)], [X(s1), base + q, Z(s1)], [X(s0), base + y0, Z(s0)], [X(s1), base + q, Z(s1)], [X(s0), base + p, Z(s0)]], [[s0, y0 - from], [s1, y0 - from], [s1, q - from], [s0, y0 - from], [s1, q - from], [s0, p - from]], { ...look, ...(y0 < F ? foot : skin), ...o });
+      piece(M, S, [[X(s0), base + y0, Z(s0)], [X(s1), base + y0, Z(s1)], [X(s1), base + q, Z(s1)], [X(s0), base + y0, Z(s0)], [X(s1), base + q, Z(s1)], [X(s0), base + p, Z(s0)]], [[s0, y0 - from], [s1, y0 - from], [s1, q - from], [s0, y0 - from], [s1, q - from], [s0, p - from]], { ...look, ...(y0 < F ? foot : skinAt(b.hotel, i, (s0 + s1) / 2, skin)), ...o });
     }, { mid, half, stretches } = columns(w, hl, at, lift, sunk);
     // a piece of bare wall from y0 up to y1, with the small windows in it (UPHILL.OVER)
     const lights = [...(sunk && sunk.lights || [])], v = F / BAY.H, wide = UPHILL.STRIP / (w.k * BAY.W), bay = (c) => (c + 0.5 - w.n / 2) / w.k, small = { storeys: 1, ground: BAY.SMALL, plan: PLAN.NONE, door: 255 };
@@ -332,7 +342,8 @@ export function uphillSkin(b, M) {
       let s = s0; for (const [c, from] of lights) { const m = bay(c); if (m < s0 || m > s1) continue; const a = from + 0.98 * v, z = from + 2.26 * v; if (a < y0) continue; part(s, m - wide, y0, y1, bare); part(m - wide, m + wide, y0, a, bare); part(m - wide, m + wide, a, z, small, from); if (z < y1) part(m - wide, m + wide, z, y1, bare); s = m + wide; }
       if (s1 - s > 1e-4) part(s, s1, y0, y1, bare);
     };
-    for (const [s0, s1, k] of stretches) wall(s0, s1, -BUILDING.SINK, k * F);
+    const skins = b.hotel && b.hotel.runs[i] ? stretchesOf(b.hotel.runs[i], hl) : [[-hl, hl]];
+    for (const [s0, s1, k] of stretches) for (const [a, c] of skins) if (Math.min(s1, c) - Math.max(s0, a) > 1e-4) wall(Math.max(s0, a), Math.min(s1, c), -BUILDING.SINK, k * F);
     if (lift) {   // a cellar's wall, the door over it, and wall up to the next whole storey
       const over = sunk && sunk.over, up = Math.min(lift + F, over || Infinity), next = over || Math.ceil(up / F - 0.02) * F; part(mid - half, mid + half, -BUILDING.SINK, lift + UPHILL.SHOE, bare); part(mid - half, mid + half, lift + UPHILL.SHOE, Math.min(up, next), { storeys: 1 + Math.max(0, Math.floor((H - up) / F)) }, lift); if (next > up + 0.02) wall(mid - half, mid + half, up, next);
     }
@@ -402,7 +413,7 @@ export function facadeMaterial() {
         // which window: the wall's plan says (src/facade-plan.js bayOf)
         float plan = floor(vWin.y / 16.0), role = 0.0, on = cell.y, c0 = cell.x - (vWin.x > 254.0 ? 0.0 : vWin.x), own = 1.0 - step(0.5, abs(cell.x - vWin.x));
         if (plan < ${PLANS.length}.0 && cell.y > -0.5 && (cell.y > 0.5 || vSty.w < ${BAY.GARAGE}.0)) {
-          float x = mod((mod(vWin.z + 0.5, 2.0) > 1.0 ? -c0 : c0) + ${PLAN.DOOR}.5, ${PLAN.W}.0), y = cell.y < ${PLAN.H - 0.5} ? cell.y : ${PLAN.H - 2}.0 + mod(cell.y + 0.5, 2.0);
+          float x = mod((mod(vWin.z + 0.5, 2.0) > 1.0 ? -c0 : c0) + ${PLAN.DOOR}.5, ${PLAN.W}.0), y = cell.y < ${PLAN.DECKS + 0.5} ? cell.y : 1.0 + floor(mod(cell.y - 0.5, ${PLAN.DECKS}.0));
           role = floor(texelFetch(bayMap, ivec3(int(x), int(plan * ${PLAN.H}.0 + y + 0.01), ${BAY.COUNT}), 0).r * 255.0 + 0.5);
           if (role == ${PLAN.STAIR}.0 && !(cell.y < 0.5 && own > 0.5) && vCol.a > 1.5) { q.y -= ${PLAN.HALF}; cell.y = floor(q.y); if (cell.y > vCol.a - 1.5 || cell.y < on - 0.5) role = ${PLAN.BLANK}.0; }   // (on the landing: src/facade-plan.js landing; under it there is wall, not the head of the door below)
         }
@@ -510,7 +521,7 @@ export const inBoxes = (boxes, x, z) => boxes.some((b) => x > b[0] && x < b[1] &
 export class Buildings {
   constructor(root, place = null) {
     this.root = root; this.place = place || undefined; this.list = []; this.chunks = new Map(); this.queue = []; this.count = 0; this.pending = 0; this.built = 0; this.index = null;
-    this.mat = facadeMaterial(); this.dress = new HouseDress(root, this.mat, { make: facadeGeometry, piece, mesh, skin: uphillSkin }); this.boards = new Boards(root);   // (what they wear up close)
+    this.mat = facadeMaterial(); this.dress = new HouseDress(root, this.mat, { make: facading, piece, mesh, skin: uphillSkin }); this.boards = new Boards(root);   // (what they wear up close)
   }
   set(list) {
     const seen = new Set();

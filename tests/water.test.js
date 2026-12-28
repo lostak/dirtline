@@ -189,3 +189,17 @@ test('a river close by gets shallows along its banks and a damp strip on the lan
   // ridden away: coarse again, and the strip goes too
   for (let i = 0; i < 100 && w.follow(0, 5000, ground, 2); i++); assert.ok(w.cells.every((c) => !c.land || !c.land.mesh)); w.dispose(); assert.equal(root.children.length, 0);
 });
+test('a river that begins with a short straight end has a bank there too', async () => {
+  const THREE = await import('../vendor/three.module.min.js'), { Water } = await import('../src/water.js');
+  // it widens from an end 4 m wide that runs due north, as the map draws a pond by the way
+  const w = new Water(new THREE.Group()); w.set({ polys: [{ cls: 'river', flat: false, outer: [[0, 0], [60, -20], [60, 24], [0, 4]], holes: [] }], lines: [] });
+  for (let i = 0; i < 60 && w.follow(0, 2, () => 50, 1); i++); const B = w.cells.flatMap((c) => c.banks || []);
+  assert.ok(B.some(([ax, , bx, , nx]) => ax === 0 && bx === 0 && nx < -0.99), 'its end is a bank, and the land is outside'); assert.ok(!B.some(([ax, , bx]) => ax === 60 && bx === 60), 'a long straight cut is the edge of a tile');
+  let far = 0; for (const c of w.cells) if (c.land && c.land.mesh) { const p = c.land.mesh.geometry.attributes.position; for (let i = 0; i < p.count; i++) far = Math.min(far, p.getX(i)); } assert.ok(Math.abs(far + WATER.WET) < 0.01, `${far}`); w.dispose();
+});
+test('running water shows streaks of sky from a way off, and is as it was close by', async () => {
+  const { RUNS, waterMaterial } = await import('../src/water.js'), creek = await import('../src/creek.js'), THREE = await import('../vendor/three.module.min.js');
+  for (const R of [RUNS, creek.RUNS]) { assert.ok(R.FROM >= 4 && R.FULL > R.FROM * 3); assert.ok(R.LEAN > 0.5 && R.LEAN <= 1); assert.ok(R.WHITE[0] > 0.55 && R.WHITE[1] > R.WHITE[0] && R.WHITE[2] < 1); }
+  const sh = { uniforms: {}, vertexShader: THREE.ShaderLib.phong.vertexShader, fragmentShader: THREE.ShaderLib.phong.fragmentShader }; waterMaterial({ value: 0 }).onBeforeCompile(sh);
+  assert.ok(sh.fragmentShader.includes('vSea > 0.1 && vSea < 0.5 ? smoothstep('), 'rivers only: no lake, no sea'); assert.ok(sh.fragmentShader.indexOf('Rf = normalize(Rf)') < sh.fragmentShader.indexOf('skylineAt(vWP, Rf.xz)'), 'before anything is looked for along it');
+});

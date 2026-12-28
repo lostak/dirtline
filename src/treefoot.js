@@ -2,6 +2,7 @@
 // one height, and the wide foot their trunks were given lay buried: they went into the forest floor like fence posts. The foot is a shape of
 // its own here and stands on the real ground: the trunk widens into five roots that run out down the slope and dip under the soil, the uphill
 // ones short and the downhill ones long. One draw call for the conifers' and one for the broadleaves', in the trees' own material, only for the trees near you.
+import { PULL, pullAt } from './rocks.js';
 import { Leaves, SPRUCE, PINE, KINDS, shared, barkOf, wrapOf } from './foliage.js';
 
 export const FOOT = {
@@ -63,6 +64,14 @@ void readMatrix() { plainMatrix = instanceMatrix; stands = vec2(plainMatrix[0].w
 #define instanceMatrix plainMatrix
 #endif
 `;
+// The shade of a bush is drawn a little nearer the eye than the ground (PULL in src/rocks.js), or the ground would hide it. So it lay over the foot of a tree
+// that stands in it, a black skirt with a straight edge. The foot and the trunk over it come as much nearer, and BEFORE m more, up to MOST; after #include <project_vertex>
+export const FRONT = { BEFORE: 0.02, MOST: 0.34 };
+export const frontAt = (d) => Math.min(FRONT.MOST, FRONT.BEFORE + pullAt(d));
+export const FRONT_GLSL = `
+#ifdef USE_INSTANCING
+  if (stands.x > 0.5 || stands.y > 0.0 && aFol.z < -0.5) { float fd = length(mvPosition.xyz), fp = min(${FRONT.MOST.toFixed(2)}, ${(FRONT.BEFORE + PULL[0]).toFixed(3)} + ${PULL[1].toFixed(4)} * fd * fd); gl_Position.z += projectionMatrix[3][2] * fp / max(fd - fp, 0.1); }
+#endif`;
 // at the start of main()
 export const STANDS_READ = '\n#ifdef USE_INSTANCING\nreadMatrix();\n#endif\n';
 const made = {};
