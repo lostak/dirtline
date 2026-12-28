@@ -43,7 +43,7 @@ import { Gardens } from './gardens.js';
 import { Bases, BASE, TERRACE, planTerraces } from './base.js';
 import { planMapped } from './ladders.js';
 import { prepareArea, laddersOf } from './area.js';
-import { Bridges, planBridges, under, inTheWay, onRoads, BRIDGE, parts, timberMesh, bridgeMaterial } from './bridges.js';
+import { Bridges, planBridges, under, inTheWay, onRoads, BRIDGE, parts, timberMesh, timberLook } from './bridges.js';
 import { Lifts, isStation } from './lifts.js';
 import { FirstLook, LOOK } from './firstlook.js';
 import { ROAD, Roads, roadsFromTile, ROAD_U, yellowLines, growTar } from './roads.js';
@@ -55,6 +55,7 @@ import { photoGlsl, photoAlbedo, srgbToLinear } from './phototrue.js';
 import { RIBS_MAP } from './farslope.js';
 import { SLENDER, sidesOf, slender } from './slender.js';
 import { SNOW_GROUND, FOREST_GLSL, SNOW_DRIFTS, SNOW_TRAIL, SNOW_JUMP, ICE, iceSnow, EVER_U } from './winter.js';
+import { EARTH, MATTER_AT, WETTED, isMatter, partOf } from './matter.js';
 import { WET_U, WET_PARS, WET_SKY, WET_SHEEN, PUDDLE_PARS, RAIN, WET, puddleLevel, puddleDeep, puddleBend, rutSide, wettenAs } from './rain.js';
 import { MEADOW_U, MOOR_U, EARTH_U, earthHue, meadow, coverOf, LITTER, meadowHue, COVER_PARS, COVER_MAP, GRAIN_MAP, COVER_BUMP, LITTER_K, LITTER_MAP, FLOOR_U, floorOf, groundLights, KEEN } from './groundcover.js';
 import { Forest, FOREST } from './forest.js';
@@ -213,11 +214,12 @@ export function groundMaterial(hole, cover = false, sea = null, clip = null) {
         ${SNOW_GROUND}
         float wetFlat = smoothstep(0.7, 0.95, wn.y) * (1.0 - smoothstep(200.0, 900.0, camD));`)
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n' + COVER_BUMP + SLAB_BUMP + SNOW_DRIFTS)
+      .replace(MATTER_AT, `${isMatter('soil')} ${EARTH}${WETTED}\n${MATTER_AT}`)
       .replace('#include <lights_fragment_begin>', () => groundLights(THREE.ShaderChunk.lights_fragment_begin))
       .replace('#include <opaque_fragment>', WET_SKY + SLAB_POOL + WET_SHEEN + (sea ? '\nif (atSea) { vec3 toC = normalize(cameraPosition - vWorldP), away = normalize(vec3(-toC.x, 0.0, -toC.z)); outgoingLight = farSea(toC.y, ' + skyLevel('away', SEA_LOOK.RIM) + ', ' + skyLevel('away', SEA_LOOK.UPPER) + '); }\n' : '') + '#include <opaque_fragment>')
       .replace(AFTER_PARS, AFTER_PARS + (sea ? SKY_THERE_GLSL : ''));
   };
-  m.customProgramCacheKey = () => 'dirtline-ground37' + (cover ? '-cover' : '') + (hole ? '-hole' : '') + (sea ? '-sea' + sea.level : '') + (clip ? '-clip' : '');
+  m.customProgramCacheKey = () => 'dirtline-ground38' + (cover ? '-cover' : '') + (hole ? '-hole' : '') + (sea ? '-sea' + sea.level : '') + (clip ? '-clip' : '');
   return m;
 }
 
@@ -421,7 +423,7 @@ export function jumpMaterial() {
           // the riding line: packed smooth and a little darker, with the tyres' streaks along it
           float line = 1.0 - smoothstep(${f2(JUMP.LINE[0])}, ${f2(JUMP.LINE[1])}, abs(vRide.x) + (a - 0.5) * 0.5);
           float streak = texture2D(detailMap, vec2(vRide.x * 0.9, vRide.y * 0.05)).r;
-          float loose = 1.0 - ${f2(JUMP.PACK)} * line;
+          matWorn = line; float loose = 1.0 - ${f2(JUMP.PACK)} * line;
           // what is ridden was raked and patted down with the back of a shovel: no stones, smooth flat pats, the edge of each catching the light
           float raked = 1.0 - smoothstep(${f2(JUMP.RAKED[0])}, ${f2(JUMP.RAKED[1])}, abs(vRide.x) + (a - 0.5) * 0.4), stony = loose * (1.0 - ${f2(1 - JUMP.REST)} * raked);
           // (its crumbs and clods stay, lit as the sun stands: only the stones are gone)
@@ -452,7 +454,7 @@ export function jumpMaterial() {
         }`)
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nif (vRide.w < -0.5) normal = normalize(normal - (viewMatrix * vec4(slabLean.x, 0.0, slabLean.y, 0.0)).xyz);');
   };
-  m.customProgramCacheKey = () => 'dirtline-jump23';
+  m.customProgramCacheKey = () => 'dirtline-jump24';
   return m;
 }
 
@@ -504,7 +506,7 @@ export function trailMaterial() {
           float wide = step(1.2, hw);
           float d1 = abs(lat - wob - wide * hw * 0.45), d2 = abs(lat - wob + wide * hw * 0.45);
           float line = 1.0 - smoothstep(0.08, 0.28 + 0.1 * wide, min(d1, mix(9.0, d2, wide)));
-          float shade = (1.0 - line * (0.16 + 0.1 * (1.0 - turfy))) * mix(${TRAIL_EDGE.DRY.toFixed(2)}, 1.0, turfy);   // no turf to frame it in a desert: packed darker than the dust round it, so you can see where it goes
+          matWorn = line; float shade = (1.0 - line * (0.16 + 0.1 * (1.0 - turfy))) * mix(${TRAIL_EDGE.DRY.toFixed(2)}, 1.0, turfy);   // no turf to frame it in a desert: packed darker than the dust round it, so you can see where it goes
           // the turf's lip shades the dirt under it
           float rim = smoothstep(0.55, 0.95, edge); shade *= 1.0 - ${TRAIL_EDGE.LIP.toFixed(2)} * turfy * near * smoothstep(0.72, 1.0, turfE);
           // braking bumps on the line, loose lighter dirt off it
@@ -531,6 +533,7 @@ export function trailMaterial() {
           ${SNOW_TRAIL}
           tQ = q;
         }`)
+      .replace(MATTER_AT, `${isMatter('soil')} ${EARTH}${WETTED}\n${MATTER_AT}`)
       .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
         vec3 stirred = vec3(0.0);
         // standing water is flat: its normal is the world's up (in view space), rippled by raindrops
@@ -554,7 +557,7 @@ export function trailMaterial() {
         #include <opaque_fragment>`);
     slender(sh, SLENDER.TRAIL);
   };
-  m.customProgramCacheKey = () => 'dirtline-trail23';
+  m.customProgramCacheKey = () => 'dirtline-trail24';
   return m;
 }
 
@@ -585,7 +588,7 @@ export class World {
     this.kin = frame ? kinAt(frame.lat0, frame.lon0) : 'maple'; MOOR_U.value.set(frame && !this.fun ? moorAt(frame.lat0, frame.lon0) : [1, 1, 1, 0]); EVER_U.value = frame && leavesStay(frame.lat0, frame.lon0) ? 1 : 0; KIN_U.uBirch.value = frame ? birchAt(frame.lat0, frame.lon0) : 0; CONIFER.broad = this.kin; this.fall = frame ? seasonFall(season, frame.lat0, frame.lon0) : null; setFall(this.fall); this.flora = frame ? floraAt(frame.lat0, frame.lon0, !!this.fall) : null; setBlooms(frame && !this.fall && season !== 'winter' ? bloomsAt(frame.lat0, frame.lon0) : []);
     this.treeMat = treeMaterial(null, !!quality.post && quality.samples !== 0);
     this.ribbonMat = trailMaterial();
-    this.featMat = wettenAs(jumpMaterial(), 'wood', 0); this.woodMat = wettenAs(bridgeMaterial(), 'wood');
+    this.featMat = wettenAs(jumpMaterial(), 'wood', 0, 'soil', EARTH); this.woodMat = timberLook();
     this.dirtMat = wettenAs(new THREE.MeshLambertMaterial({ color: '#8a6a4a' }), 'soil');
     this.liftLines = new Lifts(this.root);
     this.signs = new Signs(this.root, { has: (x, z) => this.terrain.has(x, z), ground: (x, z) => this.terrain.ground(x, z), trail: (x, z) => this.height(x, z), clear: (x, z) => this.signRoom(x, z) });

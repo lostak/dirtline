@@ -1,0 +1,2 @@
+// The fit three.js's makers use for what a surface mirrors of the light all round it (B. Karis, "Physically Based Shading on Mobile"), for a check of src/matter.js
+export function fab(rough, nv) { const c0 = [-1, -0.0275, -0.572, 0.022], c1 = [1, 0.0425, 1.04, -0.04], r = c0.map((v, i) => rough * v + c1[i]), a = Math.min(r[0] * r[0], 2 ** (-9.28 * nv)) * r[0] + r[1]; return [-1.04 * a + r[2], 1.04 * a + r[3]]; }

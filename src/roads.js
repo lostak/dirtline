@@ -6,6 +6,7 @@
 // chunks past DRAW from the rider are hidden (beyond that the imagery shows roads well enough).
 // The geometry helpers are pure (tested); Roads wires them to three.js.
 import { SLENDER, slender } from './slender.js';
+import { partOf } from './matter.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { wettenAs, PUDDLE_PARS, ROAD_POOL_GLSL, POOL_NORMAL, POOL_MIRROR, ROAD_POOL, roadPool } from './rain.js';
 import { FLUID_U, FLUID_PARS } from './stir.js';
@@ -297,7 +298,7 @@ export function roadMaterial() {
         c = mix(c, vec3(0.095, 0.095, 0.1), w.a * old * 0.7);
         // tyres polish two bands in each lane, oil drips between them
         float lane = hw > 2.4 ? abs(a - hw * 0.5) : a, band = 1.0 - smoothstep(0.25, 0.6, abs(lane - 0.75));
-        c *= (1.0 + chip * 0.8) * (1.0 + 0.13 * band - 0.13 * (1.0 - smoothstep(0.1, 0.5, lane))) * (1.0 + 0.16 * (w.r - 0.5) * (0.4 + old));
+        matWorn = band; c *= (1.0 + chip * 0.8) * (1.0 + 0.13 * band - 0.13 * (1.0 - smoothstep(0.1, 0.5, lane))) * (1.0 + 0.16 * (w.r - 0.5) * (0.4 + old));
         c = mix(c, vec3(0.27, 0.235, 0.19) * (1.0 + chip), 0.42 * smoothstep(-0.75, -0.05, past + wear * 0.5) * (1.0 - open));   // blotched with age, and dusty where no wheel sweeps it
         c *= 1.0 - 0.36 * mix(smoothstep(${TAR.CRACK[0]}, ${TAR.CRACK[1]}, w.g + chip * 0.1), w.g * w.g * 0.9, smoothstep(0.015, 0.06, fw)) * old;   // (close up a crack is a thin line, not a smudge)
         // paint, chipped where the road is worn
@@ -340,8 +341,8 @@ export function roadMaterial() {
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>' + FLUID_PARS).replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>' + POOL_NORMAL('vTar', true)).replace('#include <opaque_fragment>', POOL_MIRROR('0.45') + '\n  #include <opaque_fragment>');
     slender(sh, SLENDER.ROAD);
   };
-  m.customProgramCacheKey = () => 'dl-road-12';
-  return wettenAs(m, 'asphalt', 0);   // rain: wet asphalt darkens and mirrors the sky
+  m.customProgramCacheKey = () => 'dl-road-13';
+  return wettenAs(m, 'asphalt', 0, 'asphalt', `if (vRd.w > 1.5) ${partOf('soil', '1.0')} matR -= 0.14 * matWorn;`);   // rain: wet asphalt darkens and mirrors the sky
 }
 
 export class Roads {

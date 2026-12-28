@@ -3,6 +3,7 @@
 // gives it the bark of the trees round it (src/bark-paint.js), which comes away with age and leaves grey wood bare, and moss on top where it rains enough;
 // the sawn end shows its rings. Every log is the same shape: its place in the world says how old it is and how it lies.
 import * as THREE from '../vendor/three.module.min.js';
+import { partOf } from './matter.js';
 import { wettenAs } from './rain.js';
 import { SNOW } from './winter.js';
 import { BARK, BARK_U, barkOf } from './foliage.js';
@@ -132,5 +133,5 @@ float lgn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
   { vec3 run = normalize(vRun.xyz); normal = normalize(normal - (logLean.x * cross(normal, run) + logLean.y * run)); }`);
   };
   m.customProgramCacheKey = () => 'dirtline-log2';
-  return wettenAs(m, 'wood', SNOW.COVER.log);
+  return wettenAs(m, 'wood', SNOW.COVER.log, 'bark', `if (vLie.w > 0.5) ${partOf('wood', '1.0')}`);
 }

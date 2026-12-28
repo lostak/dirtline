@@ -87,7 +87,7 @@ export function bankMaterial() {
         diffuseColor.rgb = mix(${SNOW_WHITE} * (0.9 + 0.1 * vBk.y), ${v3(PLOUGHED.GREY)}, 0.75 * dirt) * (1.0 + 0.9 * clod + 0.9 * big);
       }`);
   };
-  m.customProgramCacheKey = () => 'dl-bank-1'; return wettenAs(m, 'soil', 0);
+  m.customProgramCacheKey = () => 'dl-bank-1'; return wettenAs(m, 'soil', 0, 'snow');
 }
 export class Snowbanks {
   // o: { roads: Roads, ground(x, z) -> m or null, deck(x, z): a generator, m the pavement there stands over the ground, free(x, z, road, s) }

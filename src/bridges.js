@@ -5,6 +5,7 @@
 // ground the bike rides (terrain.height asks at()), with short ramps up from the trail at each end.
 // planBridges / deck geometry are pure (tested); Bridges wires them to three.js.
 import * as THREE from '../vendor/three.module.min.js';
+import { partOf } from './matter.js';
 import { wettenAs } from './rain.js';
 import { ballOf, castNear } from './nearcast.js';
 import { onLength, resolveDeck, rise } from './ladders.js';
@@ -243,7 +244,7 @@ export class Bridges {
       if (some && performance.now() > until) return false; some = true; const old = this.meshes.get(k); if (old) this.lose(k, old);
       const n = of.reduce((s, g) => s + g.pos.length, 0), all = {}, cast = []; for (const f of ['pos', 'col', 'nrm', 'wood']) all[f] = new Float32Array(n);
       let o = 0; for (const g of of) { for (const f in all) all[f].set(g[f], o); cast.push({ start: o / 3, count: g.pos.length / 3, ...ballOf(g.pos, 0, g.pos.length / 3) }); o += g.pos.length; }
-      const m = castNear(new THREE.Mesh(timberMesh(all), this.mat ||= wettenAs(bridgeMaterial(), 'wood')));
+      const m = castNear(new THREE.Mesh(timberMesh(all), this.mat ||= timberLook()));
       m.geometry.userData.parts = cast; m.userData.of = of; m.userData.far = BRIDGE.SEEN + 12 * Math.max(...cast.map((c) => c.r)); m.name = 'bridges'; m.castShadow = true; m.receiveShadow = true;
       this.meshes.set(k, m); this.root.add(m);
     }
@@ -326,6 +327,8 @@ export function boards(g, c, row, n, ux, uz, hw) {
 export const WOODWORK = { STEP: BRIDGE.PLANK + BRIDGE.GAP, GAP: BRIDGE.GAP / (BRIDGE.PLANK + BRIDGE.GAP), COURSE: 0.21, LONG: 0.42, JOINT: 0.09, MUD: 0.45, RAGGED: 0.12, SOIL: [0.13, 0.085, 0.05], MOSS: [0.1, 0.13, 0.05] };
 // the share of a pixel w wide (in boards) at x that is gap (JS twin of the shader's line): exact at any distance, so it never flickers
 export const gapShare = (x, w, G = WOODWORK.GAP) => { const I = (v) => Math.floor(v) * G + Math.min(v - Math.floor(v), G); return (I(x + w / 2) - I(x - w / 2)) / w; };
+// planks and poles, and the stones they rest on; mud on them is no smoother than on the trail
+export const timberLook = () => wettenAs(bridgeMaterial(), 'wood', undefined, 'wood', `if (vWood.z > 1.5) ${partOf('rock', '1.0')}`);
 export function bridgeMaterial() {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true }), f2 = (v) => v.toFixed(3), W = WOODWORK, v3 = (v) => `vec3(${v.map(f2).join(', ')})`;
   m.onBeforeCompile = (sh) => {

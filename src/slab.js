@@ -127,7 +127,7 @@ vec3 slickStone(vec2 p, vec3 stone, float wavy, float grit, out vec2 lean, out f
 // a jump or roller on a trail that runs on rock (its woods, vRide.w, say -1): after its dirt; needs line, e2, rag and photoTrue
 export const SLAB_JUMP = `
           if (vRide.w < -0.5) {
-            float wavy = iceN(vDirt.xz * 0.23 + 5.0), hollow; vec3 stone = slabK.w * slabHue;
+            float wavy = iceN(vDirt.xz * 0.23 + 5.0), hollow; vec3 stone = slabK.w * slabHue; matRock = 1.0;
             if (slabK.y < 0.5) stone = slickStone(vDirt.xz, stone, wavy, e1.g - 0.5, slabLean, hollow);
             else stone *= (0.35 + 1.3 * texture2D(rockMap, vDirt.xz * ${f(SLAB.FACE)}).r) * (0.5 + texture2D(rockMap, vDirt.zx * ${f(SLAB.FACE * 0.23)} + 0.3).r);
             diffuseColor.rgb = photoTrue(stone) * (1.0 - ${f(SLAB.LINE)} * line * (0.6 + 0.8 * e2.g));
@@ -140,6 +140,7 @@ export const SLAB_MAP = `
           // sand drifts up against it and the rock stands a hand over it: a line of shade round it
           float foot = smoothstep(slabK.x - ${f(SLAB.EDGE * 1.6)}, slabK.x - ${f(SLAB.EDGE * 0.3)}, lies) * (1.0 - rock) * step(camD, ${f(SLAB.FROM)});
           diffuseColor.rgb *= 1.0 - 0.28 * foot;
+          matRock = rock;
           if (rock > 0.0) {
             float soft = 1.0 - smoothstep(12.0, 60.0, camD), l = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)), wavy = iceN(vWorldP.xz * 0.23 + 5.0);
             vec3 stone = mix(l, slabK.w, 0.72) * slabHue;
@@ -175,7 +176,7 @@ export const SLAB_POOL = `
 // the trail: over rock there is no dirt but what tyres leave, a dark line, and dashes of white paint. Needs vTg, vWay, lat, al, line, wide, e1
 export const SLAB_TRAIL = `
           if (slabK.x < 1.0) {
-            float sd = distance(vSeen, vec3(0.0)), rock = SLAB_IN(slabLies(vTg)) * (1.0 - smoothstep(${f(SLAB.FROM)}, ${f(SLAB.FAR)}, sd)) * (1.0 - woodsy * (1.0 - slabSwept)) * (1.0 - wide) * (1.0 - wetP.w);   // (a gravel road is laid over it; snow lies on it)
+            float sd = distance(vSeen, vec3(0.0)), rock = SLAB_IN(slabLies(vTg)) * (1.0 - smoothstep(${f(SLAB.FROM)}, ${f(SLAB.FAR)}, sd)) * (1.0 - woodsy * (1.0 - slabSwept)) * (1.0 - wide) * (1.0 - wetP.w); matRock = rock;   // (a gravel road is laid over it; snow lies on it)
             float paint = slabK.z * (1.0 - smoothstep(0.045, 0.06, abs(lat - 0.02))) * step(fract(al / 3.6), 0.13) * smoothstep(0.32, 0.5, e1.r + 0.12);
             float sooty = max(line * ${f(SLAB.LINE)}, mix(${SLAB.LEFT.map(f).join(', ')}, slabK.y) * (1.0 - smoothstep(0.5, 1.0, edge)) * (0.4 + 1.2 * e1.g));
             diffuseColor.rgb = mix(diffuseColor.rgb, mix(diffuseColor.rgb * mix(1.0, 0.35, line), vec3(0.62, 0.6, 0.56), paint), rock);

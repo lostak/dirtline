@@ -5,6 +5,7 @@
 // What it has up close (eaves, chimneys, balconies): src/house-dress.js. A lift's station is the lift's own (src/lifts.js).
 // The geometry helpers are pure (tested); Buildings wires them to the world and three.js.
 import * as THREE from '../vendor/three.module.min.js';
+import { partOf } from './matter.js';
 import { wettenAs } from './rain.js';
 import { SKIN_PARS, SKIN_SHEEN, skinLights, skinNormal } from './skins.js';
 import { windowLight } from './scene.js';
@@ -355,6 +356,11 @@ export function growFacades(loader, up = (fn) => fn()) {
 }
 
 // Lambert wearing that paint: a wall looks up its coat, and the window or door of the bay it is in; which one, the wall says (sty, win).
+// what the skins are of (src/matter.js), where no window is: planks, stone, brick, slate, clay. A metal roof has its sheen from src/skins.js and glass its own
+// below, so those take none here; frames and doors are painted
+const HOUSE = `{ float c = vSty.x;
+  if (c > 0.5 && c < 2.5 || abs(c - 4.0) < 0.5 || c > 13.5) ${partOf('wood', '1.0')} else if (abs(c - 3.0) < 0.5 || abs(c - 6.0) < 0.5) ${partOf('rock', '1.0')} else if (abs(c - 7.0) < 0.5) ${partOf('tile', '1.0')} else if (c > 10.5 && c < 13.5) ${partOf('leaf', '1.0')}
+  if (c > 7.5 && c < 9.5) matK = matF = 0.0; ${partOf('paint', '1.0 - skinBare')} matF *= 1.0 - bGlass; matK *= 1.0 - bGlass; }`;
 // Glass mirrors the sky. One-sided: every piece is wound to look outwards (tested), and a house's far walls cost nothing.
 // Behind the glass, up to FAR metres away (fading out from FADE on), a room about DEEP metres deep; a pane hangs up to TILT / 2 off true, and
 // flashes (FLASH times the sun's light) where it mirrors the sun this nearly (SUN, as cosines).
@@ -464,8 +470,8 @@ export function facadeMaterial() {
       }
       #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'dl-facade-20';
-  return wettenAs(m, 'roof');   // rain: darker walls, roofs shine
+  m.customProgramCacheKey = () => 'dl-facade-21';
+  return wettenAs(m, 'roof', undefined, 'wall', HOUSE);   // rain: darker walls, roofs shine
 }
 // M as a geometry: small numbers in bytes, and a wall's or a roof's two triangles share the two corners they have in common. (A village
 // is 100 000 triangles in one view: that is a third less to work out in every frame, and to keep.)

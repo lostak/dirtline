@@ -7,7 +7,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { sent } from './sent.js';
 import { wettenAs } from './rain.js';
 import { rockColor } from './cliff.js';
-import { stoneLook, wornNormals, faceWays } from './rocks.js';
+import { MOSSED, stoneLook, wornNormals, faceWays } from './rocks.js';
 import { photoAlbedo, srgbToLinear } from './phototrue.js';
 import { SOIL } from './soil.js';
 
@@ -85,7 +85,7 @@ export function cragGeometry(detail = 1) {
 export class Crags {
   constructor(root, w, quality) {
     this.root = root; this.w = w; this.q = quality; this.chunks = new Map(); this.dirty = false; this.cx = Infinity; this.cz = Infinity;
-    const mat = stoneLook(wettenAs(new THREE.MeshLambertMaterial({ vertexColors: true }), 'rock'), 9);
+    const mat = stoneLook(wettenAs(new THREE.MeshLambertMaterial({ vertexColors: true }), 'rock', undefined, 'rock', MOSSED), 9);
     const sites = Math.ceil((Math.PI * (quality.R + CRAGS.CHUNK) ** 2) / (CRAGS.S * CRAGS.S));
     // steep faces are a minority of any view: room for a fifth of all sites at full odds
     const cap = Math.ceil(sites * CRAGS.ODDS * 0.2) + 32;

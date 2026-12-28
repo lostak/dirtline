@@ -143,7 +143,7 @@ export function hayPixels(N = 256) {
 }
 function hayMaterial() {
   const t = new THREE.DataTexture(new Uint8Array(hayPixels().buffer), 256, 256, THREE.RGBAFormat); t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true;
-  return wettenAs(new THREE.MeshLambertMaterial({ vertexColors: true, map: t }), 'roof', 0);
+  return wettenAs(new THREE.MeshLambertMaterial({ vertexColors: true, map: t }), 'roof', 0, 'bark');
 }
 
 export class Hay {

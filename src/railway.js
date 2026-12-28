@@ -3,6 +3,7 @@
 // engineers do it: no steeper than a train can climb, so it rides over the humps and hollows of the ground instead of following them.
 // The line, its height and the timetable are pure (tested); Railway draws what is near you as one mesh, the wires and the cars of a train.
 import * as THREE from '../vendor/three.module.min.js';
+import { partOf } from './matter.js';
 import { pxToLat, pxToLon } from './geo.js';
 import { RoadIndex, bendRoad, joinRoads, tarTexture } from './roads.js';
 import { clipLine } from './water.js';
@@ -91,14 +92,14 @@ export function bedMaterial() {
         float lat = vRd.x, s = vRd.y, half_ = abs(vRd.z), fw = max(fwidth(lat), 1e-3), fs = max(fwidth(s), 1e-3);
         vec3 sward = mix(vLand, dot(vLand, vec3(0.33)) * vec3(0.92, 1.18, 0.42), 0.7);   // (the photo of a railway is grey: what grows beside it is not)
         if (vRd.w > 1.5) { clear = 1.0; diffuseColor.rgb = mix(sward * 0.45, mix(sward * 1.25, dot(vLand, vec3(0.33)) * vec3(1.75, 1.45, 0.75), max(vRd.x, wetP.w)), vRd.y); }   // a blade: dark at its foot, its tip in the light, some dry
-        else if (half_ < 0.01) { clear = 1.0; diffuseColor.rgb = mix(vec3(0.42, 0.43, 0.44), vec3(0.17, 0.105, 0.07), smoothstep(0.0, 0.25, vRd.w)); }   // the head is worn bright, its sides rust
+        else if (half_ < 0.01) { clear = 1.0; matWorn = 1.0 - smoothstep(0.0, 0.25, vRd.w); diffuseColor.rgb = mix(vec3(0.42, 0.43, 0.44), vec3(0.17, 0.105, 0.07), smoothstep(0.0, 0.25, vRd.w)); }   // the head is worn bright, its sides rust
         else {
           vec4 a = texture2D(tarMap, vRd.xy * 0.9), b = texture2D(tarMap, vRd.xy * vec2(0.23, 0.06) + 0.4); float chip = a.r - 0.5, near = 1.0 - smoothstep(0.02, 0.2, fs);
           vec3 stone = mix(vec3(0.27, 0.255, 0.235), vec3(0.2, 0.155, 0.125), smoothstep(0.35, 0.75, b.b) * 0.7) * (1.0 + chip * 1.9 * near);   // grey stones, brown with the dust of the brakes
           float t = abs(fract(s * ${(1 / RAIL.TIE).toFixed(5)}) - 0.5) * ${RAIL.TIE.toFixed(3)}, tie = mix(0.21, 1.0 - smoothstep(0.125 - fs * 0.5, 0.125 + fs * 0.5, t), 1.0 - smoothstep(0.25, 0.6, fs)) * (1.0 - smoothstep(half_ - fw, half_ + 0.02, abs(lat))) * (0.88 + 0.6 * chip * near);
           vec3 wood = vRd.z < 0.0 ? vec3(0.115, 0.085, 0.066) : vec3(0.36, 0.35, 0.325); stone *= 1.0 - 0.4 * near * smoothstep(0.2, 0.13, t) * (1.0 - tie) * step(abs(lat), half_);   // (it lies in its own shade)
           vec3 c = mix(stone, wood * (1.0 + chip * 0.7), clamp(tie, 0.0, 1.0));
-          float g = half_ > 1.0 ? 0.7535 : 0.536, r = abs(abs(lat) - g), rail = (1.0 - smoothstep(max(0.036, fw * 0.5) - fw * 0.5, max(0.036, fw * 0.5) + fw * 0.5, r)) * min(1.0, 0.072 / fw); c = mix(c, vec3(0.3, 0.29, 0.28), rail);
+          float g = half_ > 1.0 ? 0.7535 : 0.536, r = abs(abs(lat) - g), rail = (1.0 - smoothstep(max(0.036, fw * 0.5) - fw * 0.5, max(0.036, fw * 0.5) + fw * 0.5, r)) * min(1.0, 0.072 / fw); c = mix(c, vec3(0.3, 0.29, 0.28), rail); matWorn = rail;
           float foot = smoothstep(0.12, 0.6, vRd.w + (b.b - 0.5) * 0.7 + chip * 0.25); vec4 e = texture2D(tarMap, vRd.xy * 0.041 + 0.7); float blades = texture2D(tarMap, vRd.xy * vec2(1.1, 2.7)).r - 0.5;
           vec3 bank = mix(vec3(0.088, 0.118, 0.036), vec3(0.19, 0.18, 0.08), smoothstep(0.35, 0.68, e.b + chip * 0.15)); bank = mix(bank, sward * (0.55 + 0.6 * e.b), 0.55 + 0.4 * smoothstep(0.45, 0.95, vRd.w)); bank = mix(bank, ${ofSoil(0.16, 0.7)}, smoothstep(0.62, 0.8, b.b + chip * 0.3) * 0.6) * (0.9 + 0.25 * (e.r - 0.5) + blades * 0.9 * near + chip * 0.3); diffuseColor.rgb = mix(c, bank, foot);
           clear = max(rail, (1.0 - smoothstep(half_ + 0.1, half_ + 0.35, abs(lat) + chip * 0.3 * near)) * mix(0.35, smoothstep(0.38, 0.5, b.b + chip * 0.35 + (tie - 0.5) * 0.12), near));   // what grows on a bank: grass, dry in places, bare in a few
@@ -106,7 +107,7 @@ export function bedMaterial() {
         bare = diffuseColor.rgb;
       }`).replace('#include <alphamap_fragment>', '#include <alphamap_fragment>\n  diffuseColor.rgb = mix(diffuseColor.rgb, bare, clear);');
   };
-  m.customProgramCacheKey = () => 'dl-rail-4'; return wettenAs(m, 'asphalt', 0.98);
+  m.customProgramCacheKey = () => 'dl-rail-5'; return wettenAs(m, 'asphalt', 0.98, 'soil', partOf('steel', 'matWorn'));
 }
 
 // the grass on a bank, between point i and the next, on the side s; foot, foot2: where it ends there; top, top2: how high the bed lies. n tufts to a square metre

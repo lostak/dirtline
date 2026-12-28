@@ -3,6 +3,7 @@
 // gondola cabins, a cable car's two big ones, or the bars of a drag lift. They go up one side, round the wheel and down the
 // other. planLift is pure; Lifts draws all lifts' carriers with a handful of draw calls and moves only the ones in sight.
 import * as THREE from '../vendor/three.module.min.js';
+import { partOf } from './matter.js';
 import { sent } from './sent.js';
 import { wettenAs } from './rain.js';
 import { tarTexture } from './roads.js';
@@ -306,10 +307,10 @@ export function bodyMaterial() {
         vec2 q = mix(vec2(along, vAt.y), vAt.xz, flat1); vec4 a = texture2D(tarMap, q * 0.31), b = texture2D(tarMap, q * 0.047 + 0.3), run = texture2D(tarMap, vec2(along * 0.9, vAt.y * 0.035));
         float fw = max(fwidth(vAt.y), 1e-3), board = (1.0 - flat1) * (1.0 - smoothstep(0.012, 0.012 + fw, abs(fract(vAt.y * 2.0) - 0.5) * 0.5)) * clamp(0.03 / fw, 0.0, 1.0);
         float k = 1.0 + (a.r - 0.5) * 0.55 * conc + (b.b - 0.5) * (0.35 + 0.4 * conc); k *= 1.0 - (1.0 - flat1) * smoothstep(0.52, 0.8, run.b) * (0.16 + 0.2 * conc); k *= 1.0 - conc * (0.35 * board + 0.4 * a.g * flat1);
-        diffuseColor.rgb *= k * mix(vec3(1.0), vec3(1.02, 1.0, 0.95), conc);
+        diffuseColor.rgb *= k * mix(vec3(1.0), vec3(1.02, 1.0, 0.95), conc); matRock = conc;
       }`);
   };
-  m.customProgramCacheKey = () => 'dl-liftbody-2'; return wettenAs(m, 'roof');
+  m.customProgramCacheKey = () => 'dl-liftbody-3'; return wettenAs(m, 'roof', undefined, 'paint', partOf('wall', 'matRock'));
 }
 // vertex colours, and the instance's colour only where a shape is TINT
 export function carrierMaterial(far) {

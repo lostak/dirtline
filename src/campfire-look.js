@@ -68,7 +68,7 @@ export class FireLook {
     const made = own.filter((q) => !q.ring), hs = made.map((q) => ground(q.x, q.z)), sk = made.map((q, i) => (hs[i] == null ? '' : `${q.key}:${hs[i].toFixed(1)}`)).join(); if (sk !== this.st) {
       this.st = sk; this.off('stones'); const S = new Shape(); made.forEach((q, i) => { if (hs[i] == null) return; const e = 1.4, a = [ground(q.x + e, q.z), ground(q.x - e, q.z), ground(q.x, q.z + e), ground(q.x, q.z - e)], from = S.pos.length; S.at(q.x, hs[i], q.z); CAMP_DRAW.fire(S, { id: q.key * 7919 });
         if (a.every((v) => v != null)) for (let j = from; j < S.pos.length; j += 3) S.pos[j + 1] += (S.pos[j] - q.x) * (a[0] - a[1]) / (2 * e) + (S.pos[j + 2] - q.z) * (a[2] - a[3]) / (2 * e); });   // (it lies as the ground does)
-      if (S.pos.length) { const m = this.stones = new THREE.Mesh(S.geometry('#ffffff'), this.mat ||= wettenAs(new THREE.MeshLambertMaterial({ vertexColors: true }), 'roof', 0.4)); m.name = 'firering'; m.matrixAutoUpdate = false; m.castShadow = m.receiveShadow = true; this.scene.add(m); }
+      if (S.pos.length) { const m = this.stones = new THREE.Mesh(S.geometry('#ffffff'), this.mat ||= wettenAs(new THREE.MeshLambertMaterial({ vertexColors: true }), 'roof', 0.4, 'rock')); m.name = 'firering'; m.matrixAutoUpdate = false; m.castShadow = m.receiveShadow = true; this.scene.add(m); }
     }
   }
   off(k) { if (this[k]) { this.scene.remove(this[k]); this[k].geometry.dispose(); this[k] = null; } }
