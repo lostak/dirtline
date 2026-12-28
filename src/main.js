@@ -2356,23 +2356,24 @@ function groupShot() {
   const spot = () => groupEye(all, { tan: Math.tan(baseFov(innerWidth / innerHeight) * Math.PI / 360), aspect: innerWidth / innerHeight, ground: g, hid: blocked, sun: S.sunDir.toArray() });
   r.group = { near, wait: 12, view: () => { seen ||= spot(); return { eye: seen.eye, look: seen.look, kind: 'group' }; }, hand: (id) => { let h = hands.get(id); if (!h) { h = new Gesture(); h.start(handOf(id), 1); h.step(0.35); hands.set(id, h); } return h.pose; } };
 }
+const LAKE_JUMP = 0.3;   // m of water that make a landing a splash
 const crossing = new Crossing();   // over the ladder bridges (src/ladders.js)
 const lineSaid = (ev) => (ev.link >= 2 ? ` · line of ${ev.link + 1}` : '');
 function onEvent(ev) {
   tutEvent(ev);
   if (ev.type === 'launch' || ev.type === 'hop') { leapt = { x: bike.p.x, z: bike.p.z }; again.launch(bike); }
   else if (ev.type === 'land') {
-    const far = flewFar(leapt); if (leapt && cleared(world.features, leapt, bike.p)) ev.gap = true; leapt = null; const go = again.land(ev.airtime, far ? far.d : 0), nth = go ? ` · try ${go.n}${go.best ? ', your best' : ''}` : '';
+    const far = flewFar(leapt), deep = world.deepAt(bike.p.x, bike.p.z); if (leapt && cleared(world.features, leapt, bike.p)) ev.gap = true; if (deep > LAKE_JUMP && leapt && world.onJetty(leapt.x, leapt.z)) ev.lake = true; leapt = null; const go = again.land(ev.airtime, far ? far.d : 0), nth = go ? ` · try ${go.n}${go.best ? ', your best' : ''}` : '';
     rig.kick(Math.min(3, ev.impact * 0.28));
     pose.absorbV += Math.min(6, ev.impact * 0.7);
-    sound.thud(ev.impact);
+    if (deep > LAKE_JUMP) { sound.splash(Math.min(3, 0.8 + ev.impact * 0.3)); dust.plunge(bike.p.x, bike.p.y + deep, bike.p.z, Math.max(2, ev.impact), bike.v.x, bike.v.z); } else sound.thud(ev.impact);
     award(progress.landed(ev));
-    if (ev.impact > 3) dust.emit(bike.p.x, bike.p.y, bike.p.z, Math.min(18, Math.round(ev.impact * 2)), 1.6, 0.8);
+    if (ev.impact > 3 && !(deep > LAKE_JUMP)) dust.emit(bike.p.x, bike.p.y, bike.p.z, Math.min(18, Math.round(ev.impact * 2)), 1.6, 0.8);
     if (worthTelling(ev)) recorder.note(ev.airtime, trickWords(ev), trickPoints(ev));
     const tricks = describeLanding(ev), told = together.landed(ev);   // (told: its points, when someone rides with you)
     if (tricks.length || ev.airtime > 0.7 || go) {
       const q = ev.quality === 'perfect' ? 'Perfect' : ev.quality === 'clean' ? 'Clean' : 'Sketchy';
-      pop(tricks.length ? tricks.join(' + ').replace(/^Gap$/, 'Gap cleared') : q, `${ev.airtime.toFixed(1)} s air · ${ev.height.toFixed(1)} m${far ? ` high · ${fmtFar(far.d)} far` : ''} · ${q}${far && far.by ? ' · your furthest here' : nth}${lineSaid(ev)}${told ? ` · +${told.points}` : ''}`, ev.quality === 'sketchy' ? 'bad' : '');
+      pop(tricks.length ? tricks.join(' + ').replace(/^Gap$/, 'Gap cleared').replace(/^Lake jump$/, 'Into the lake') : q, `${ev.airtime.toFixed(1)} s air · ${ev.height.toFixed(1)} m${far ? ` high · ${fmtFar(far.d)} far` : ''} · ${q}${far && far.by ? ' · your furthest here' : nth}${lineSaid(ev)}${told ? ` · +${told.points}` : ''}`, ev.quality === 'sketchy' ? 'bad' : '');
     }
     if (ev.quality !== 'sketchy') trickTip(ev);
   } else if (ev.type === 'manual') {
