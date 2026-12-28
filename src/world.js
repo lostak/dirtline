@@ -139,6 +139,7 @@ export function unseen(seen) {
   if (to.some((v, i) => Math.abs(v - d[i]) > 2)) { d.set(to); placeholder.needsUpdate = true; }
   return d;
 }
+export const WADE = { UNDER: 0.12, DEEP: 0.35 };   // m over the sea's level the ground may be and still be sea; how deep it is for a wheel
 // A photo of which squares are missing, or came from a coarser one (sureSquare in src/loader.js): is it worth putting up over
 // the one tile t has? Never bare squares over a whole photo, and no second time for the same
 export const betterPhoto = (t, k, r) => t.k < 0 || (r.bare || 0) < (t.imgBare || 0) || (!r.bare && (k > t.k || (k === t.k && r.sharp > (t.imgSharp ?? Infinity)) || (!t.canopy && !!r.canopy)));
@@ -855,7 +856,13 @@ export class World {
     return false;
   }
   // m of lake water over the ground at (x, z); 0 off the lakes, on bridges, and when they are frozen
-  deepAt(x, z) { if (WET[3] > ICE.BEARS) return 0; const l = this.water.lakeAt(x, z); return l ? Math.max(0, l.level + WATER.LIFT - this.terrain.height(x, z)) : 0; }
+  // the sea round your wheels: the height data have it as flat land at its level, so it is as deep as shallows are. Not on a
+  // jetty, nor where a road or a trail goes through it (the map's shore and the data's are not the same). It never freezes
+  seaAround(x, z) {
+    const p = this.water && this.water.index && this.water.index.at(x, z); if (!p || p.cls !== 'ocean' || p.level == null || !(this.terrain.height(x, z) < p.level + WADE.UNDER)) return 0;
+    if (this.roads && this.roads.at(x, z)) return 0; const n = this.index.nearest(x, z, 3, (t) => t.kind !== 'run'); return n && n.dist < n.trail.width / 2 + 0.5 ? 0 : WADE.DEEP;
+  }
+  deepAt(x, z) { const sea = this.seaAround(x, z); if (sea) return sea; if (WET[3] > ICE.BEARS) return 0; const l = this.water.lakeAt(x, z); return l ? Math.max(0, l.level + WATER.LIFT - this.terrain.height(x, z)) : 0; }
   // is (x, z) on a jetty, or just off its end?
   onJetty(x, z, room = 1.2) { return !!this.piers && this.piers.some((b) => under(b, x, z, room)); }
   // how far the next trail is that runs on bare rock, for src/slab.js; null where the park has none
@@ -872,6 +879,7 @@ export class World {
     if (s.deep !== undefined || s.road) return s;
     // off the trail in a river: its water lies this much over the ground you ride on
     if (!s.onTrail && this.water.inRiver(x, z)) return { ...s, grip: 0.7, deep: WATER.EDGE[0][2] };
+    if (!s.onTrail) { const deep = this.seaAround(x, z); if (deep) return { ...s, grip: 0.7, roll: 0.03, rough: 0.1, deep }; }
     if (!s.onTrail && this.golf) { const g = this.golf.surface(x, z, s); if (g !== s) return g; }
     return !(s.trail && s.trail.kind === 'track') && this.bareRock(x, z) > 0.5 ? { ...s, slab: true, paved: true, grip: SLAB.GRIP[SLAB_U.value[1] ? 'GRANITE' : 'SAND'], roll: SLAB.ROLL, rough: SLAB.ROUGH } : s;
   }

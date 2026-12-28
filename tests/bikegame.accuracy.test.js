@@ -87,3 +87,15 @@ test('the caller drops out: the others are told, or find out by themselves', asy
   A.callBike(); B.joinBike(); A.quitBike(); assert.equal(B.bike.s.ph, 'over'); clock.t += BIKE.SHOW + 100; B.tickBike(); assert.equal(B.bike, null); assert.equal(seen.at(-1).lost, false);
   A.callBike(); B.joinBike(); net.drop = () => true; clock.t += BIKE.LOST + 100; B.tickBike(); assert.equal(B.bike, null); assert.equal(seen.at(-1).lost, true);
 });
+test('one who was busy when the word came: it counts from when it was told, so his start gate drops with the others\'', async () => {
+  const net = hub(), clock = { t: 1000 }, busy = { on: false, q: [] }, hour = 3.6e6;   // (b's ride clock runs an hour ahead of a's)
+  const A = new Crew(net.make, { id: 'a', name: 'A' }, { mesh: false, clock: () => clock.t }), B = new Crew(net.make, { id: 'b', name: 'B' }, { mesh: false, clock: () => clock.t + hour });
+  await A.setCrew('ABCDEF', 50.1, -122.9); await B.setCrew('ABCDEF', 50.1, -122.9);
+  const T = [...B.t.fns]; B.t.fns.length = 0; B.t.fns.push((m, from) => (busy.on ? busy.q.push([m, from]) : T.forEach((f) => f(m, from))));
+  const me = (v) => ({ lat: 50.1, lon: -122.9 + v * 1e-5, y: 900, yaw: 0, speed: 1 }); for (let i = 0; i < 12; i++) { clock.t += 200; A.tick(me(i)); B.tick(me(i + 5)); }
+  const p = B.peers.get('a'); assert.ok(p.interp.ahead != null && Math.abs(p.interp.ahead - hour) < 5, `${p.interp.ahead}`);
+  busy.on = true; A.callBike(); const ends = A.bike.ends; clock.t += 758; busy.on = false; for (const [m, from] of busy.q.splice(0)) T.forEach((f) => f(m, from));
+  assert.ok(B.bike, 'heard'); assert.ok(Math.abs(B.bike.ends - hour - ends) < 5, `${B.bike.ends - hour - ends} ms late`);
+  // from a rider with an older game, who doesn't say when: as it was
+  busy.on = true; clock.t += BIKE.TELL; A.tickBike(); busy.on = false; clock.t += 300; for (const [m, from] of busy.q.splice(0)) { delete m.at; T.forEach((f) => f(m, from)); } assert.ok(Math.abs(B.bike.ends - hour - ends - 300) < 5, `${B.bike.ends - hour - ends}`);
+});

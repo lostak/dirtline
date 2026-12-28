@@ -22,7 +22,7 @@ export function describeLanding(ev) {
   if (ev.whip) parts.push('Whip');
   if (ev.scrub) parts.push('Scrub');
   if (ev.gap) parts.push('Gap');   // (cleared: src/trails.js. Your own game counts it; over the wire goes the jump without it, its points in your total)
-  if (ev.lake) parts.push('Lake jump');   // (off a jetty into the water: src/jetty.js; told as a gap is)
+  if (ev.lake) parts.push('Jetty jump');   // (off a jetty into the water: src/jetty.js; told as a gap is)
   return parts;
 }
 const secs = (ev) => ev.time ?? ev.airtime ?? 0;
@@ -56,7 +56,7 @@ export const BOOK = [
   { name: 'Backflip and frontflip', stat: 'flips', points: TRICKS.POINTS.flip, key: 'Hold <kbd>S</kbd> or <kbd>W</kbd> in the air until you are round.', touch: 'Hold the pad down or up in the air until you are round.' },
   { name: '360', stat: 'spins', points: TRICKS.POINTS.spin, key: 'Hold <kbd>A</kbd> or <kbd>D</kbd> in the air until you are round.', touch: 'Hold the pad to one side in the air until you are round.' },
   { name: 'Gap jump', stat: 'gaps', points: TRICKS.POINTS.gap, key: 'Come in fast, fly over the pit and land past the second lip. Too slow? Just roll through it.', touch: 'Come in fast, fly over the pit and land past the second lip. Too slow? Just roll through it.' },
-  { name: 'Lake jump', stat: 'lakes', points: TRICKS.POINTS.lake, key: 'Find a jetty by a lake, ride out along it and go off the end.', touch: 'Find a jetty by a lake, ride out along it and go off the end.' },
+  { name: 'Jetty jump', stat: 'lakes', points: TRICKS.POINTS.lake, key: 'Find a jetty by a lake or the sea, ride out along it and go off the end.', touch: 'Find a jetty by a lake or the sea, ride out along it and go off the end.' },
   { name: 'Manual', stat: 'bigManual', secs: true, points: TRICKS.POINTS.air, key: 'On the ground: hold <kbd>J</kbd> and pull <kbd>S</kbd>, then balance.', touch: 'On the ground: hold <b>PUMP</b> and pull the pad down, then balance.' },
 ];
 // The session: id -> { name, total, best: { words, points } }. add() returns the row, and whether it just took the lead from someone
