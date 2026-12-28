@@ -10,7 +10,7 @@ import { BARK, BARK_U, barkOf } from './foliage.js';
 import { BARKS } from './bark-paint.js';
 
 export const LOG = {
-  SIDES: 9,
+  SIDES: 14,
   // along it (-0.5: the sawn end, thick; 0.5: where it broke off), how thick there (of its radius), and how far out of line sideways and up
   RUN: [[-0.5, 1.1, 0, 0], [-0.43, 1, 0.02, 0], [-0.18, 0.94, 0.2, 0.02], [0.1, 0.87, 0.26, 0.04], [0.33, 0.8, 0.08, 0.02], [0.485, 0.72, -0.12, 0]],
   LUMP: 0.07,                                // how unround it is

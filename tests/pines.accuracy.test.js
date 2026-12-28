@@ -77,7 +77,7 @@ test('a pine further off is its whole crown painted on a card: the outline of th
 
 test('pines and spruces stay cheap, and take the same places', () => {
   const S = treeGeometries(false), P = treeGeometries(true);
-  for (const [k, max] of [['coniferHero', 220], ['conifer', 40], ['coniferLo', 25]]) for (const T of [S, P]) assert.ok(tris(T[k]) <= max, `${k}: ${tris(T[k])} triangles`);
+  for (const [k, max] of [['coniferHero', 240], ['conifer', 40], ['coniferLo', 25]]) for (const T of [S, P]) assert.ok(tris(T[k]) <= max, `${k}: ${tris(T[k])} triangles`);
   assert.ok(tris(P.coniferFar) <= 6); assert.deepEqual(Object.keys(P), Object.keys(S)); for (const k of ['broadHero', 'broad', 'broadLo', 'broadFar']) assert.equal(P[k], S[k]);
   assert.equal(treeGeometries(true), P, 'made once');
 });

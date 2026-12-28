@@ -1,5 +1,6 @@
 // The streamed world: terrain tiles (heights, imagery, trees, trail ribbons, jumps) around the rider,
 // a low-detail backdrop of the surrounding mountains, and lifts. Physics queries go through here too.
+import { FINER } from './finer.js';
 import { FIRE } from './campfire.js';
 import { seasonFall, setFall, leavesStay } from './autumn.js';
 import { floraAt } from './flora.js';
@@ -123,9 +124,9 @@ export const treesShown = (d, spires, S) => !spires || d < S.NEAR + S.FADE;
 export const QUALITY = {
   // seg: grid per ring (2^k; the mesh itself is adaptive, src/rtin.js). tol: metres off the true ground allowed
   // near the rider, and per metre of distance beyond (0.0012 ≈ 1 px at 1080p and a 56° view)
-  low: { treeLod: 0.4, radius: 2, seg: [256, 128, 32, 16], tol: [0.05, 0.0028], treeChunks: 5, img: [2, 1, 0, 0], treeRings: 1, treeMax: 1400, treeSpacing: 9, shadows: false, dpr: 1.0, sharp: 1.65, aniso: 4, backdrop: 1, shade: true, far: 0, forest: FOREST.low, spires: FARF.low, crags: CRAGS.low, rocksR: 30, dressFar: DRESS_FAR.low, dressNear: DRESS_NEAR_LOW, featNear: FEAT_NEAR.low },
-  medium: { treeLod: 0.6, radius: 2, seg: [256, 256, 64, 32], tol: [0.045, 0.0018], img: [2, 2, 1, 0], treeRings: 1, treeChunks: 5, treeMax: 2600, treeSpacing: 7.5, shadows: false, dpr: 1.5, sharp: 2.1, aniso: 8, backdrop: 1, shade: true, far: 1, post: true, cover: true, forest: FOREST.medium, spires: FARF.medium, crags: CRAGS.medium, rocksR: 45, dressFar: DRESS_FAR.medium, dressNear: DRESS_NEAR.medium, featNear: FEAT_NEAR.medium },
-  high: { radius: 3, seg: [256, 256, 64, 32], tol: [0.04, 0.0012], img: [3, 2, 1, 0], treeRings: 1, treeChunks: 5, treeMax: 4500, treeSpacing: 6.5, shadows: true, ao: true, dpr: 2, aniso: 8, backdrop: 1, shade: true, far: 2, post: true, cover: true, forest: FOREST.high, spires: FARF.high, crags: CRAGS.high, rocksR: 65, dressFar: DRESS_FAR.high, dressNear: DRESS_NEAR.high, featNear: FEAT_NEAR.high },
+  low: { fine: FINER.FINE.low, treeLod: 0.4, radius: 2, seg: [256, 128, 32, 16], tol: [0.05, 0.0028], treeChunks: 5, img: [2, 1, 0, 0], treeRings: 1, treeMax: 1400, treeSpacing: 9, shadows: false, dpr: 1.0, sharp: 1.65, aniso: 4, backdrop: 1, shade: true, far: 0, forest: FOREST.low, spires: FARF.low, crags: CRAGS.low, rocksR: 30, dressFar: DRESS_FAR.low, dressNear: DRESS_NEAR_LOW, featNear: FEAT_NEAR.low },
+  medium: { fine: FINER.FINE.medium, treeLod: 0.6, radius: 2, seg: [256, 256, 64, 32], tol: [0.045, 0.0018], img: [2, 2, 1, 0], treeRings: 1, treeChunks: 5, treeMax: 2600, treeSpacing: 7.5, shadows: false, dpr: 1.5, sharp: 2.1, aniso: 8, backdrop: 1, shade: true, far: 1, post: true, cover: true, forest: FOREST.medium, spires: FARF.medium, crags: CRAGS.medium, rocksR: 45, dressFar: DRESS_FAR.medium, dressNear: DRESS_NEAR.medium, featNear: FEAT_NEAR.medium },
+  high: { fine: FINER.FINE.high, radius: 3, seg: [256, 256, 64, 32], tol: [0.04, 0.0012], img: [3, 2, 1, 0], treeRings: 1, treeChunks: 5, treeMax: 4500, treeSpacing: 6.5, shadows: true, ao: true, dpr: 2, aniso: 8, backdrop: 1, shade: true, far: 2, post: true, cover: true, forest: FOREST.high, spires: FARF.high, crags: CRAGS.high, rocksR: 65, dressFar: DRESS_FAR.high, dressNear: DRESS_NEAR.high, featNear: FEAT_NEAR.high },
 };
 
 // ---------- shared materials ----------
@@ -267,11 +268,11 @@ export function treeGeometries(pines = CONIFER.pine, desert = CONIFER.desert, br
 }
 // (a thin white stem is what tells an aspen from far off: it keeps its trunk longer. Its small crown needs fewer sprays)
 const leafyGeometries = (kind) => (broadGeos[kind] ||= once({
-  broadHero: leafyTree(11, { trunkSides: 5, kind }), broad: leafyTree(kind === 'aspen' ? 6 : 9, { lobes: 3, size: kind === 'aspen' ? 1.45 : 1.25, trunkSides: 3, limbs: false, kind }),
+  broadHero: leafyTree(11, { trunkSides: 10, kind }), broad: leafyTree(kind === 'aspen' ? 6 : 9, { lobes: 3, size: kind === 'aspen' ? 1.45 : 1.25, trunkSides: 3, limbs: false, kind }),
   broadLo: leafyTree(kind === 'aspen' ? 6 : 8, { lobes: 1, size: kind === 'aspen' ? 1.8 : 1.6, trunkSides: kind === 'aspen' || kind === 'gum' ? 3 : 0, limbs: false, kind }), broadFar: leafyTree(0, { lobes: 1, trunkSides: 0, limbs: false, kind }),
 }));
-const pineGeometries = () => (pineGeos ||= once({ coniferHero: pine(17, 3, 11, 1, 5, 2), conifer: pine(3, 2, 0, 1.1, 3, 2), coniferLo: pine(0, 0, 0, 1, 3, 2), coniferFar: farPine() }));
-const spruceGeometries = () => (treeGeos ||= once({ coniferHero: spruce(11, 8, 7, 6, 4, 3, 0.54), conifer: spruce(0, 6, 0, 4, 0, 2), coniferLo: spruce(0, 5, 0, 0, 0, 2), coniferFar: farConifer() }));
+const pineGeometries = () => (pineGeos ||= once({ coniferHero: pine(17, 3, 11, 1, 10, 2), conifer: pine(3, 2, 0, 1.1, 3, 2), coniferLo: pine(0, 0, 0, 1, 3, 2), coniferFar: farPine() }));
+const spruceGeometries = () => (treeGeos ||= once({ coniferHero: spruce(11, 8, 7, 11, 8, 3, 0.54), conifer: spruce(0, 6, 0, 4, 0, 2), coniferLo: spruce(0, 5, 0, 0, 0, 2), coniferFar: farConifer() }));
 function farConifer() {
   const L = new Leaves(), g = new THREE.Color('#2c4226');
   L.tube(4, 0, SPRUCE.BASE, 0, SPRUCE.R * 0.85, 0, SPRUCE.TOP, 0, 0, [g.r * 0.7, g.g * 0.7, g.b * 0.7], [g.r, g.g, g.b]);
@@ -636,7 +637,7 @@ export class World {
     });
     this.terrain.ice = (x, z) => { if (!(WET[3] > ICE.BEARS)) return null; const l = this.water.lakeAt(x, z); return l && l.level + WATER.LIFT; };
     this.toDig = new Set(); this.dugTiles = new Set();
-    this.rocks = quality.rocksR ? new TrailDetailView(this.root, quality.rocksR) : null;
+    this.rocks = quality.rocksR ? new TrailDetailView(this.root, quality.rocksR, quality.fine) : null;
     if (this.rocks) this.rocks.more = (x, z, R) => this.water.creeks.stones(x, z, R, (sx, sz) => { const n = this.index.nearest(sx, sz, 5, (t) => t.kind !== 'run'); return !n || n.dist - n.trail.width / 2 > 0.8; });
     if (this.rocks) this.rocks.mossy = (x, z) => Math.min(1, 1.6 * this.loamAt(x, z));
     if (this.rocks) this.rocks.known = (x, z) => this.canopyAt(x, z) !== undefined || !!(this.tileOver(x, z) || {}).imgNone;
@@ -668,7 +669,7 @@ export class World {
       },
       open: (x, z) => { const c = this.canopyAt(x, z); return c === undefined || c < 0.45; },
       colorAt: (x, z) => this.stoneAt(x, z),
-    }, quality.crags) : null;
+    }, { ...quality.crags, fine: quality.fine }) : null;
   }
   // how dry the climate is at (x, z), 0 .. 1 (src/climate.js)
   dryAt(x, z) { return this.fun ? this.fun.dry : dryness(this.frame.lat0 - z / this.frame.kz, this.frame.lon0 + x / this.frame.kx); }
