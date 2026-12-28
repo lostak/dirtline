@@ -6,23 +6,29 @@
 import * as THREE from '../vendor/three.module.min.js';
 
 export const CLOUDS = {
-  SCALE: 900,            // m: size of a cloud's shadow, roughly
+  SCALE: 1250,           // m: size of a cloud's shadow, roughly
   WIND: [5.5, 2.2],      // m/s drift (x, z)
   STRENGTH: 0.5,         // share of direct sun a cloud takes away
   EDGE: 0.12,            // softness of the shadow's edge (noise units)
+  BASE: 1400, REACH: 8000,   // m: how high over you the clouds hang that throw it (src/cloudmarch.js), and the farthest it falls from under its cloud, by a low sun
 };
 // x, z offset (m), coverage 0..1, strength 0..1. A Float32Array: three hands it to every material by reference.
 export const CLOUD = new Float32Array([0, 0, 0, 0]);
+// where the clouds themselves are in that noise, m: the wind's share alone; the shade falls beside them, away from the sun
+export const CLOUD_AT = { x: 0, z: 0, edge: 1, sx: 0, sz: 0 };
 
-export const CLOUD_GLSL = `
-uniform vec4 cloudShadow;
+export const CLOUD_NOISE_GLSL = `
 float clHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float clNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(clHash(i), clHash(i + vec2(1.0, 0.0)), f.x), mix(clHash(i + vec2(0.0, 1.0)), clHash(i + vec2(1.0, 1.0)), f.x), f.y); }
+float cloudNoise(vec2 q) { q += 0.32 * sin(q.yx * 1.9 + vec2(0.7, 2.1)); return clNoise(q) * 0.6 + clNoise(vec2(q.x * 0.8 - q.y * 0.6, q.x * 0.6 + q.y * 0.8) * 2.3 + 7.1) * 0.4; }   // (bent, and the finer one turned, or both show the grid they are made on)
+`;
+export const CLOUD_GLSL = `
+uniform vec4 cloudShadow;${CLOUD_NOISE_GLSL}
 float cloudShade(vec3 wp) {
   if (cloudShadow.w <= 0.0) return 1.0;
   vec2 q = (wp.xz + cloudShadow.xy) / ${CLOUDS.SCALE.toFixed(1)};
-  float n = clNoise(q) * 0.65 + clNoise(q * 2.3 + 7.1) * 0.35;
+  float n = cloudNoise(q);
   return 1.0 - cloudShadow.w * smoothstep(1.0 - cloudShadow.z - ${CLOUDS.EDGE}, 1.0 - cloudShadow.z + ${CLOUDS.EDGE}, n);
 }
 `;
@@ -47,8 +53,13 @@ export function cloudLevels(cloud) {
   const fade = c >= 1 ? 0 : 1 - Math.max(0, Math.min(1, (c - 0.8) / 0.2));   // full overcast: no patches, the light is flat
   return { coverage: Math.min(0.7, c * 0.65), strength: CLOUDS.STRENGTH * fade * (c > 0.05 ? 1 : 0) };
 }
-export function setClouds(cloud, on = true) { const l = cloudLevels(cloud); CLOUD[2] = l.coverage; CLOUD[3] = on ? l.strength : 0; CLOUD.cloud = cloud; }
-export function driftClouds(dt) { CLOUD[0] -= CLOUDS.WIND[0] * dt; CLOUD[1] -= CLOUDS.WIND[1] * dt; }
+// how far beside its cloud the shade falls, m, for a sun at dir
+export function shadeOff([x, y, z]) { const k = CLOUDS.BASE / Math.max(0.01, y), d = Math.hypot(x, z) * k, m = d > CLOUDS.REACH ? CLOUDS.REACH / d : 1; return [x * k * m, z * k * m]; }
+export function setClouds(cloud, on = true, dir = null) {
+  const l = cloudLevels(cloud), A = CLOUD_AT; CLOUD[2] = l.coverage; CLOUD[3] = on ? l.strength : 0; CLOUD.cloud = cloud; A.edge = 1 - l.coverage - CLOUDS.EDGE;
+  if (dir) { [A.sx, A.sz] = shadeOff(dir); CLOUD[0] = A.x + A.sx; CLOUD[1] = A.z + A.sz; }
+}
+export function driftClouds(dt) { const A = CLOUD_AT; A.x -= CLOUDS.WIND[0] * dt; A.z -= CLOUDS.WIND[1] * dt; CLOUD[0] = A.x + A.sx; CLOUD[1] = A.z + A.sz; }
 
 // JS twin of the shader's cloudShade (same hash, noise and edge), for tests
 const fract = (v) => v - Math.floor(v);
@@ -59,9 +70,11 @@ const noise = (x, y) => {
   return (a + (b - a) * fx) + ((c + (d - c) * fx) - (a + (b - a) * fx)) * fy;
 };
 const smooth = (e0, e1, v) => { const t = Math.max(0, Math.min(1, (v - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
+export function cloudNoise(x, z) {
+  const a = x + 0.32 * Math.sin(z * 1.9 + 0.7), b = z + 0.32 * Math.sin(x * 1.9 + 2.1); return noise(a, b) * 0.6 + noise((a * 0.8 - b * 0.6) * 2.3 + 7.1, (a * 0.6 + b * 0.8) * 2.3 + 7.1) * 0.4;
+}
 export function cloudShadeAt(x, z, C = CLOUD) {
   if (C[3] <= 0) return 1;
-  const qx = (x + C[0]) / CLOUDS.SCALE, qz = (z + C[1]) / CLOUDS.SCALE;
-  const n = noise(qx, qz) * 0.65 + noise(qx * 2.3 + 7.1, qz * 2.3 + 7.1) * 0.35;
+  const n = cloudNoise((x + C[0]) / CLOUDS.SCALE, (z + C[1]) / CLOUDS.SCALE);
   return 1 - C[3] * smooth(1 - C[2] - CLOUDS.EDGE, 1 - C[2] + CLOUDS.EDGE, n);
 }

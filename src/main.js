@@ -3,10 +3,11 @@ import { loader, ahead, spotOf, spotData } from './headstart.js';     // first: 
 import * as THREE from '../vendor/three.module.min.js';
 import { baseFov, createScene, setHazeEdge, setHazeBase, setHazePost, HAZE, HAZE_EDGE, RAYS, VIEW, windowLight } from './scene.js';
 import { easeEdge } from './farview.js';
-import { TerrainShade } from './terrainshade.js';
+import { TerrainShade, shadeAt } from './terrainshade.js';
 import { TreeShade } from './treeshade.js';
 import { HouseShade } from './houseshade.js';
-import { EveningLight } from './lightfield.js';
+import { EveningLight, GLOW } from './lightfield.js';
+import { LandLight } from './landlight.js';
 import { CastShade } from './castshade.js';
 import { makeFrame, clamp, wrapAngle, southwest } from './geo.js';
 import { overpass, IMAGERY } from './loader.js';
@@ -1840,7 +1841,9 @@ let renderEvery = (() => { try { return Math.max(1, Number(localStorage.getItem(
 let rideDrawn = false;   // the ride has been drawn at least once (a portal hears gameplay start only then)
 let frameNo = 0, hazeNow = HAZE_EDGE, mistFloor = null, mistWant = null, mistT = 0;
 const tshade = new TerrainShade(S.renderer);
-const treeShade = new TreeShade(S.renderer), houseShade = new HouseShade(S.renderer), evening = new EveningLight(S.renderer), beams = new Beams(S.scene), beamHue = new THREE.Color(), landHigh = (x, z) => world.shadeHeight(x, z), castShade = new CastShade(S.renderer, S.scene);
+// the land's own light, a cell at a time (src/landlight.js): its colour, and how much of the sun and the sky gets down to it past the mountains, the trees and the houses
+const landCell = (x, z) => { if (world.buildings.inside(x, z)) return null; const y = world.height(x, z), F = treeShade.field, near = F && Math.max(Math.abs(x - F.cx), Math.abs(z - F.cz)) < F.n * F.cell * 0.42; let sun, sky; if (near) [sun, sky] = treeShade.at(x, y, z); else { const c = world.canopyAt(x, z) || 0; sun = 1 - 0.8 * c; sky = 1 - 0.5 * c; } return { color: world.coverAt(x, z), sun: sun * houseShade.at(x, y, z) * shadeAt(tshade.fields.near, x, y, z), sky }; };
+const treeShade = new TreeShade(S.renderer), houseShade = new HouseShade(S.renderer), evening = new EveningLight(S.renderer), landLight = new LandLight(S.renderer), beams = new Beams(S.scene), beamHue = new THREE.Color(), landHigh = (x, z) => world.shadeHeight(x, z), castShade = new CastShade(S.renderer, S.scene);
 // your shadow and your friends' (src/castshade.js), nearest first
 function riderShadows() {
   const all = [{ model: rider, crashed: replay ? replay.f.crash : bike.crashed > 0, seat: (replay || ride).seat }];
@@ -1939,7 +1942,7 @@ function frameBody(now, ms, dt) {
   const wallDt = realDt(now); if (world.street) world.street.drive(wallDt, Date.now() / 1000, at.x, at.z, world.rail && world.rail.crossings.length ? [...onRoad(at), ...world.rail.stops()] : onRoad(at)); if (world.rail) world.rail.drive(world.rail.clock || Date.now() / 1000, at.x, at.z);   // (they go on behind an open panel, as your friends see them)
   tshade.on = !!Q.shade; tshade.update(world, at.x, at.z, S.sunDir);   // mountains' shadows over the land
   if (skySet().light === 'live' && ride && !ride.place.daily && Date.now() - live.at > LIVE.REFRESH) setLight(ride.place);   // the sun moves on
-  treeShade.on = !!Q.shade; treeShade.update(world, at.x, at.z, S.sunDir, P.shade); houseShade.on = treeShade.on; houseShade.update(world, at.x, at.z, S.sunDir); evening.on = treeShade.on; evening.update(world, at.x, at.z, windowLight.value, performance.now(), fires.up);   // trees' shadows and the forest's shade
+  treeShade.on = !!Q.shade; treeShade.update(world, at.x, at.z, S.sunDir, P.shade); houseShade.on = treeShade.on; houseShade.update(world, at.x, at.z, S.sunDir); evening.on = treeShade.on; evening.update(world, at.x, at.z, windowLight.value, performance.now(), fires.up); landLight.on = treeShade.on && !(windowLight.value >= GLOW.ON); if (landLight.on) landLight.update(landCell, at.x, at.z, { ...S.sums(), sunDir: S.sunDir, snow: WET[3], news: `${world.buildings.built || 0},${Math.round(world.treeCount() / 300)}` }, dt); else landLight.off();   // trees' shadows and the forest's shade
   measureRoutes();
   world.animate(dt);
   birdLight.height = innerHeight; S.ratio = drawnAt(); LINE_PX.value = innerHeight * S.ratio;
@@ -1988,7 +1991,7 @@ function frameBody(now, ms, dt) {
   headlamp.update(rider.position, rider.rotation.y, (x, z) => world.height(x, z), S.lamp, dt);
   setRiderLights(S.lamp); dust.setLevel(S.level); air.setLevel(S.level);
   if (swap && !(replay && replay.shoot) && swap.step()) takePicture();   // (before anything of this frame goes by which picture it is)
-  S.drift(dt, pic.post);
+  S.drift(dt, pic.post); { const e = S.camera.matrixWorld.elements; S.march(at, Math.atan2(e[8], e[10]), pic.shadows ? 'high' : pic.post ? 'medium' : 'low', dt); }
   if (WET[3] !== snowWant) setSnow(Math.abs(snowWant - WET[3]) < 0.01 ? snowWant : WET[3] + (snowWant - WET[3]) * (1 - Math.exp(-dt * 1.2)));
   tickWeather(dt); S.camera.getWorldDirection(looking); rain.update(S.camera.position, S.scene.fog.color, P.weather ? RAIN.N[P.weather] : 0, RAIN.CUBE[P.weather] || RAIN.CUBE.medium, looking, dt);
   leafFall.update(dt, S.camera.position, looking, P.weather ? world : null, P.weather);
@@ -2007,7 +2010,7 @@ function frameBody(now, ms, dt) {
   if (shooting) { S.renderer.setPixelRatio(photoScale(innerWidth, innerHeight, devicePixelRatio)); S.renderer.setSize(innerWidth, innerHeight, false); }
   S.sky.material.uniforms.post.value = pic.post ? 1 : 0; setHazePost(pic.post, S.renderer.toneMappingExposure, S.eye);
   setSoft(!pic.post && P.glow, windowLight.value, S.lamp);
-  beams.update(dt, !pic.post && P.beams, S.camera, S.sunDir, RAYS[0], beamHue.setRGB(SKY_F[42], SKY_F[43], SKY_F[44]), treeShade, landHigh);
+  beams.update(dt, P.beams, S.camera, S.sunDir, RAYS[0], beamHue.setRGB(SKY_F[42], SKY_F[43], SKY_F[44]), treeShade, landHigh, !!pic.post);
   if (shooting || ++frameNo % renderEvery === 0) {
     riderShadows();
     if (!shooting) ready.look(S.scene, S.camera, pic.post ? post.rt : null, vital);
@@ -2711,4 +2714,4 @@ if (!qs.get('at') && PORTAL && PORTAL.land) {
   if (Number.isFinite(lat) && Number.isFinite(lon)) startRide({ ...(f || {}), name: qs.get('n') || (f && f.name) || 'Trails', lat, lon, trail: qs.get('t') || (f && f.trail) || undefined, challenge, crew: (qs.get('crew') || '').toUpperCase() || undefined, daily: /^\d{4}-\d\d-\d\d$/.test(qs.get('d') || '') ? qs.get('d') : undefined, drawn: decodeTrail(qs.get('dl')) ? qs.get('dl') : undefined });
   else showPicker();
 } else showPicker();
-window.__dirtline = { get dual() { return dual; }, get dash() { return dash; }, notes, leaveNote, get noteNear() { return noteNear; }, fires, lightFire, firePlace, again, balls, throwBall, tilt, ready, decodeTrail, graphics: { get G() { return G; }, get Q() { return Q; }, get waits() { return gfxPanel.waits(); } }, behind, farBook, get ghost() { return ghostModel; }, desert, beams, get post() { return post; }, houseShade, evening, drawScene: (t) => S.draw(t, world && world.farRoot), stage: S, tmap, maker, layDrawn, trailLink, sketches, paused, get tumble() { return tumble; }, dust, strew, climbers, hedges, groundShade, wildlife, crowd, walkers, locals, field, stages, train, company, line: lineAhead, castShade, get frameNow() { return lastFrame; }, get swap() { return swap; }, screenRatio: () => (pic.post ? most() : own() * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; QN = effectiveQuality(q, DEV, settings.autoCap); Q = QUALITY[QN]; resize(); }, get quality() { return QN; }, dev: DEV, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage, peakLabels, tshade, treeShade, understory, birds, scaler };
+window.__dirtline = { landLight, get dual() { return dual; }, get dash() { return dash; }, notes, leaveNote, get noteNear() { return noteNear; }, fires, lightFire, firePlace, again, balls, throwBall, tilt, ready, decodeTrail, graphics: { get G() { return G; }, get Q() { return Q; }, get waits() { return gfxPanel.waits(); } }, behind, farBook, get ghost() { return ghostModel; }, desert, beams, get post() { return post; }, houseShade, evening, drawScene: (t) => S.draw(t, world && world.farRoot), stage: S, tmap, maker, layDrawn, trailLink, sketches, paused, get tumble() { return tumble; }, dust, strew, climbers, hedges, groundShade, wildlife, crowd, walkers, locals, field, stages, train, company, line: lineAhead, castShade, get frameNow() { return lastFrame; }, get swap() { return swap; }, screenRatio: () => (pic.post ? most() : own() * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; QN = effectiveQuality(q, DEV, settings.autoCap); Q = QUALITY[QN]; resize(); }, get quality() { return QN; }, dev: DEV, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage, peakLabels, tshade, treeShade, understory, birds, scaler };

@@ -31,6 +31,8 @@ try {
   assert.deepEqual(await P.page.evaluate(() => { const s = window.__dirtline.progress.stats; return [s.slaloms, s.slalomWins]; }), [1, won ? 1 : 0]); await P.page.evaluate(() => document.getElementById('bkQuit').click()); await until(P, () => { const d = window.__dirtline; return !d.dual.mesh && !d.dual.fig && !d.scene.getObjectByName('slalom'); }); console.log(`alone: ${sum.map((t) => (t / 100).toFixed(2)).join(' against ')}, and the hill is empty again`); await P.ctx.close();
   // ---- two riders ----
   const A = await boot(browser, origin, 'desktop', WHISTLER, errors, settings), B = await boot(browser, origin, 'desktop', WHISTLER, errors, settings, A.ctx); for (const Q of [A, B]) await Q.page.setViewportSize({ width: 480, height: 300 });
+  // (a runner that takes 4 s over a picture hears the other's clock only between two: they were 723 ms apart there, Dec 28. What is asked here is the game's clocks, not that machine's pictures)
+  for (const Q of [A, B]) await Q.page.evaluate(() => { window.__dirtline.renderEvery = 60; });
   await B.page.evaluate(() => { const d = window.__dirtline; d.settings.rider = 'Bravo'; d.together.rename(); }); for (const Q of [A, B]) await until(Q, () => { const c = window.__dirtline.together.crew; return c && c.joined && c.peers.size === 1; });
   await call(A); await until(B, () => /calls a dual slalom$/.test(document.getElementById('bkText').textContent) && !document.getElementById('bkJoin').classList.contains('hide')); await B.page.evaluate(() => document.getElementById('bkJoin').click()); await until(A, () => document.getElementById('bkText').textContent === 'Dual slalom: 2 riders are in');
   for (const r of [0, 1]) {

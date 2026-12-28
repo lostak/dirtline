@@ -1,5 +1,5 @@
-// Glow and sunbeams for Low, which has no pass over the finished frame. Medium and High take both from the frame itself (src/bloom.js, the
-// shafts in src/post.js); here each thing that shines wears its own halo: a lit window on the wall round it (src/buildings.js), a shop's
+// Glow for Low, which has no pass over the finished frame, and the sun's beams in the air, for every quality. Medium and High take their glow
+// from the frame itself (src/bloom.js) and the glare round the sun too (the shafts in src/post.js); here each thing that shines wears its own halo: a lit window on the wall round it (src/buildings.js), a shop's
 // board round its edge, a rider's lamps as two small discs. And the sun's beams through a wood are looked up where the haze is lit: the
 // trees' shadows on the ground (src/treeshade.js) say which of the air in front of you the sun reaches. Nothing of it is drawn by day or
 // under a cloud, so a clear ride at noon pays nothing.
@@ -11,7 +11,7 @@ export const SOFT = {
   BOARD: { OUT: 0.75, GAIN: 0.34 },                              // m round a board
   LAMP: { REAR: 0.17, FRONT: 0.24, GAIN: 0.55 },                 // m: the discs' radius
   // m: from the first (what is nearer hides them) to the last look up into the haze, and how many; the cone they are drawn in (tangent); how high the crowns reach (m)
-  BEAM: { FROM: 5.6, TO: 38, LOOKS: 7, NET: 36, WIDE: 0.62, TIGHT: 1.5, CROWN: [9, 17], GAIN: 0.85, OPEN: 0.16, THIN: 24, EASE: 2.5 },
+  BEAM: { FROM: 5.6, TO: 38, LOOKS: 7, NET: 36, WIDE: 0.62, TIGHT: 1.5, CROWN: [9, 17], GAIN: 0.85, DEEP: 2, OPEN: 0.16, THIN: 24, EASE: 2.5 },
 };
 const f = (v) => v.toFixed(4);
 // 1: this frame goes straight to the screen, and what shines needs its halo
@@ -105,14 +105,15 @@ export class Beams {
     const m = this.mesh = new THREE.Mesh(g, this.mat); m.name = 'sun beams'; m.frustumCulled = false; m.renderOrder = 2.8; m.visible = false; scene.add(m); this.r = new THREE.Vector3(); this.u = new THREE.Vector3(); this.f = new THREE.Vector3();
   }
   // rays: how strong the light's beams are (0: none); shade: the trees' (src/treeshade.js); high(x, z): the land's height, mountains and all
-  update(dt, on, camera, sun, rays, colour, shade, high) {
+  // deep: the picture goes through the pass after the scene, which works in linear light and adds the glare of the sun itself (src/post.js)
+  update(dt, on, camera, sun, rays, colour, shade, high, deep = false) {
     const B = SOFT.BEAM, m = this.mesh; camera.getWorldDirection(this.f); const F = shade && shade.field, c = camera.position;
     if ((this.t -= dt) <= 0) { this.t = 0.25; let s = 0; if (F) for (const [a, b] of [[6, 0], [14, 6], [14, -6], [26, 0]]) { const x = c.x + sun.x * a - sun.z * b, z = c.z + sun.z * a + sun.x * b; s += F.sample(F.sun, x, z) / 4; } this.want = F ? sstep(0.04, 0.35, s) : 0; this.open = on && rays > 0 && F ? overLand(c, sun, high) : 0; }
     this.wood += (this.want - this.wood) * Math.min(1, dt * B.EASE);
     // turned away from it there is nothing to draw: the cone's rim against the picture's corner
     const half = Math.tan(camera.fov * Math.PI / 360), rim = Math.atan(half * Math.hypot(1, camera.aspect)) + Math.atan(B.WIDE), seen = Math.acos(Math.max(-1, Math.min(1, this.f.dot(sun)))) < rim;
     const k = on && F && sun.y > TSH.MIN_SUN ? rays * this.open * (B.OPEN + (1 - B.OPEN) * this.wood) : 0; this.k += (k - this.k) * Math.min(1, dt * B.EASE); m.visible = on && seen && this.k > 0.01; if (!m.visible) return;
-    this.mat.uniforms.sun.value.copy(sun); this.mat.uniforms.tint.value.copy(colour).multiplyScalar(this.k * B.GAIN);
+    this.mat.uniforms.sun.value.copy(sun); const t = this.mat.uniforms.tint.value.copy(colour); if (deep) t.setRGB(t.r ** 2.2, t.g ** 2.2, t.b ** 2.2); t.multiplyScalar(this.k * (deep ? B.DEEP : B.GAIN));
     this.r.set(-sun.z, 0, sun.x).normalize(); this.u.crossVectors(this.r, sun).normalize(); m.matrixAutoUpdate = false;
     m.matrix.makeBasis(this.r, this.u, sun).scale(this.f.set(B.WIDE * B.FROM, B.WIDE * B.FROM, 1)).setPosition(c.x + sun.x * B.FROM, c.y + sun.y * B.FROM, c.z + sun.z * B.FROM); m.matrixWorldNeedsUpdate = true;
   }

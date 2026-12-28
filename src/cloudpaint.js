@@ -1,11 +1,7 @@
 // The sky's clouds, as the tile worker makes them ready (src/clouds.js wears them, src/scene.js draws the sky with them):
-//   heaps  fair-weather clouds in a strip half way round the sky (it repeats behind you). scripts/bake-clouds.mjs built them as
-//          volumes and worked out how much light comes back from every spot for light from any side: data/clouds.webp holds
-//          that in six grey pictures, so that any sun, or the moon, can light them. In two textures:
-//          px    R lit from above, G from the right less from the left (a half: the same), B from our side, A how solid
-//          side  R lit from the sides, on average, G from behind; half the size
+//   billow what the heaps of fair weather are made of: src/cloudmarch.js ray marches them while you ride. Painted here
 //   veil   thin high cloud and the grey deck of a dull day: tiling noise, painted here. R: the veil; G: a finer one
-export const CLOUDP = { W: 2048, H: 512, UP: Math.PI / 4, N: 90, LOW: 0.04, HIGH: 0.56, CLEAR: 0.16, VEIL: 256, UNITS: 16, URL: new URL('../data/clouds.webp', import.meta.url).href };
+export const CLOUDP = { CUBE: 64, VEIL: 256, UNITS: 16 };
 const hash = (i, k = 0) => { let h = (i * 374761393 + k * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 
 // value noise of four octaves, 0..1, repeating every UNITS of its own units
@@ -28,18 +24,24 @@ export function paintVeil(N = CLOUDP.VEIL) {
   return px;
 }
 
-// The pictures in the file, one under the other with the sky's top up: how solid, from above, right less left, from our side
-// (each W x H), and at half the size, side by side, the sides' average and from behind.
-export const SHEET = { W: CLOUDP.W, H: CLOUDP.H * 4.5 };
-// read(y, h): the rgba bytes of h rows of the sheet from row y on. Taken a strip at a time, or a phone holds the whole sheet in colour
-export function openClouds(read) {
-  const { W, H } = CLOUDP, px = new Uint8Array(W * H * 4), side = new Uint8Array(W * H / 2);
-  [3, 0, 1, 2].forEach((c, k) => { const d = read(k * H, H); for (let y = 0; y < H; y++) for (let x = 0, i = y * W * 4, o = (H - 1 - y) * W * 4 + c; x < W; x++, i += 4, o += 4) px[o] = d[i]; });
-  const d = read(4 * H, H / 2); for (let y = 0; y < H / 2; y++) for (let x = 0; x < W / 2; x++) { const i = (y * W + x) * 4, o = ((H / 2 - 1 - y) * W / 2 + x) * 2; side[o] = d[i]; side[o + 1] = d[i + W * 2]; }
-  return { px, side };
-}
-// ... from a decoded picture; canvas(w, h): something to draw it on
-export function sheetReader(img, canvas) {
-  const g = canvas(SHEET.W, CLOUDP.H).getContext('2d', { willReadFrequently: true });
-  return (y, h) => { g.drawImage(img, 0, y, SHEET.W, h, 0, 0, SHEET.W, h); return g.getImageData(0, 0, SHEET.W, h).data; };
+// The billows, for clouds that are ray marched (src/cloudmarch.js): a cube of n x n x n, tiling every way, two numbers a texel. R: how near you are to the
+// middle of a ball, balls in three sizes one on another (4, 8 and 16 to the cube), so that what is cut out of it is round and lumpy like a cauliflower.
+// G: the same with small ones, 8 and 16, to fray the edges with. Both evened out to use the whole of 0..1.
+export function paintBillow(n = CLOUDP.CUBE) {
+  const balls = (cells, seed) => {
+    const out = new Float32Array(n * n * n), per = n / cells, at = new Float32Array(cells ** 3 * 3); for (let i = 0; i < at.length; i++) at[i] = hash(i, seed);
+    // (every ball's own dots, not every dot's balls: only those near enough to be in it)
+    out.fill(9); const r = per * 1.05, R2 = r * r;
+    for (let c = 0, q = 0; c < cells; c++) for (let b = 0; b < cells; b++) for (let a = 0; a < cells; a++, q += 3) {
+      const x = (a + at[q]) * per, y = (b + at[q + 1]) * per, z = (c + at[q + 2]) * per;
+      for (let k = Math.ceil(z - r); k <= z + r; k++) { const dz = (k - z) ** 2, kk = ((k % n) + n) % n * n * n; for (let j = Math.ceil(y - r); j <= y + r; j++) { const dy = dz + (j - y) ** 2; if (dy > R2) continue; const jj = kk + ((j % n) + n) % n * n; for (let i = Math.ceil(x - r); i <= x + r; i++) { const d = (dy + (i - x) ** 2) / R2, o = jj + ((i % n) + n) % n; if (d < out[o]) out[o] = d; } } }
+    }
+    for (let i = 0; i < out.length; i++) out[i] = 1 - Math.min(1, Math.sqrt(out[i])); return out;
+  };
+  const a = balls(4, 11), b = balls(8, 12), c = balls(16, 13), px = new Uint8Array(n * n * n * 2), even = (f, o) => {
+    const v = new Float32Array(n * n * n), hist = new Uint32Array(256); let lo = Infinity, hi = -Infinity; for (let i = 0; i < v.length; i++) { const w = v[i] = f(i); if (w < lo) lo = w; if (w > hi) hi = w; }
+    for (let i = 0; i < v.length; i++) hist[Math.floor((v[i] - lo) / (hi - lo) * 255)]++; const at = (share) => { let s = 0, q = 0; while (q < 255 && s < share * v.length) s += hist[q++]; return lo + q / 255 * (hi - lo); }, x = at(0.01), y = at(0.99);
+    for (let i = 0; i < v.length; i++) px[i * 2 + o] = Math.round(Math.max(0, Math.min(1, (v[i] - x) / (y - x))) * 255);
+  };
+  even((i) => a[i] * 0.55 + b[i] * 0.29 + c[i] * 0.16, 0); even((i) => b[i] * 0.55 + c[i] * 0.45, 1); return px;
 }

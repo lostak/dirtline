@@ -9,6 +9,8 @@ import { Creeks } from './creek.js';
 import { WET, WET_U, WET_PARS } from './rain.js';
 import { ICE, ICE_PARS, SNOW_WHITE, v3 } from './winter.js';
 import { pxToLat, pxToLon, lonToPx, latToPx, segD2 } from './geo.js';
+import { HEAPS_IN_GLSL } from './clouds.js';
+import { VOL_U } from './cloudmarch.js';
 import { Skyline, SKYLINE_GLSL, AFTER_PARS, SKY_THERE_GLSL, skyLevel } from './skyline.js';
 import { POOL, isPool, onRim, poolMaterial, poolMesh } from './pools.js';
 import { TreeMirror, MIRROR_GLSL, noMirror } from './mirror.js';
@@ -262,7 +264,7 @@ export class WaveTexture {
 export function waterMaterial(time, horizon = { value: new THREE.Color(0.66, 0.74, 0.82) }, zenith = { value: new THREE.Color(0.25, 0.45, 0.75) }, skyline = { ringT: { value: null }, ringC: { value: new THREE.Vector4() }, byYou: { value: new THREE.Vector4() }, ...noMirror(), waveT: { value: null }, waveK: { value: new THREE.Vector4() } }) {
   const m = new THREE.MeshPhongMaterial({ color: 0x1d3a40, specular: 0xffffff, shininess: 180, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.time = time; sh.uniforms.uHorizon = horizon; sh.uniforms.uZenith = zenith; sh.uniforms.wetP = WET_U; Object.assign(sh.uniforms, skyline, FLUID_U);
+    sh.uniforms.time = time; sh.uniforms.uHorizon = horizon; sh.uniforms.uZenith = zenith; sh.uniforms.wetP = WET_U; Object.assign(sh.uniforms, skyline, FLUID_U, VOL_U);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;\nattribute float sea;\nvarying float vSea;\nattribute vec2 deep;\nvarying vec2 vDeep;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvSea = sea; vDeep = deep;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
@@ -338,7 +340,7 @@ uniform sampler2D waveT; uniform vec4 waveK;   // src/waves.js: the slopes of th
         asSea = max(asSea * smoothstep(${SEA_LOOK.FROM.toFixed(1)}, ${SEA_LOOK.FULL.toFixed(1)}, eyeD), blur * (1.0 - ice));
         if (asSea < 1.0) {
           float fr = 0.02 + 0.98 * pow(1.0 - clamp(dot(nW, V), 0.0, 1.0), 5.0);
-          vec3 sky = onHill < 1.0 ? skyThere(Rf, uHorizon, uZenith) : low;
+          vec3 sky = onHill < 1.0 ? skyThere(Rf, uHorizon, uZenith) : low; if (onHill < 1.0 && behind < 1.0 && fr > 0.03) sky = heapsIn(sky, Rf);   // (and the clouds in it)
           if (onHill > 0.0) {
             vec3 hill = uHorizon * mix(vec3(${WATER.HILL_SHADE.join(', ')}), vec3(${WATER.HILL_LIT.join(', ')}), hit.x > 0.0 ? hit.y : 0.5);
             sky = mix(sky, mix(airOver(hill, hit.x > 0.0 ? hit.x : 900.0, low), mount, ringed * (hit.x > 0.0 ? smoothstep(500.0, 1500.0, hit.x) : 1.0)), onHill);   // (a mountain far off is one colour, whichever way it was found)
@@ -353,7 +355,7 @@ uniform sampler2D waveT; uniform vec4 waveK;   // src/waves.js: the slopes of th
         if (asSea > 0.0) outgoingLight = mix(outgoingLight, farSea(V.y, low, ${skyLevel('away', SEA_LOOK.UPPER)}, mount, behind), asSea);
       }
       #include <opaque_fragment>`)
-      .replace(AFTER_PARS, AFTER_PARS + SKY_THERE_GLSL + MIRROR_GLSL);
+      .replace(AFTER_PARS, AFTER_PARS + SKY_THERE_GLSL + HEAPS_IN_GLSL + MIRROR_GLSL);
   };
   return m;
 }
