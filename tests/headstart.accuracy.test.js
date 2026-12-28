@@ -41,7 +41,7 @@ test('a fun map sends for nothing: its ground and trails are made up', () => {
 });
 
 test('the loader hands a tile that came ahead to the worker, once, and lets go of a place left again', async () => {
-  const L = new Loader(), sent = []; L.worker = { postMessage: (m, t) => { sent.push([m, t]); setTimeout(() => { const f = L.pending.get(m.id); L.pending.delete(m.id); f({ ok: true }); }, 0); } };
+  const L = new Loader(), sent = []; L.spoke = true; L.worker = { postMessage: (m, t) => { sent.push([m, t]); setTimeout(() => { const f = L.pending.get(m.id); L.pending.delete(m.id); f.done({ ok: true }); }, 0); } };
   const buf = new ArrayBuffer(8), calls = [], get = async (u) => { calls.push(u); return u === 'bad' ? { ok: false } : { ok: true, arrayBuffer: async () => buf }; };
   L.ahead(['a', 'bad', 'left'], get); L.ahead(['a', 'bad'], get); assert.deepEqual(calls, ['a', 'bad', 'left']); assert.ok(!L.sent.has('left'));
   await L.request({ kind: 'height', url: 'a', urgent: true }); assert.equal(sent[0][0].png, buf); assert.deepEqual(sent[0][1], [buf]);

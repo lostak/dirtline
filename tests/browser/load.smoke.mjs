@@ -33,7 +33,11 @@ async function visit(ctx, log) {
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: CPU });
   log.t0 = Date.now();
   await page.goto(`${origin}/${WHISTLER}`, { waitUntil: 'commit' });
-  await page.waitForFunction(() => performance.getEntriesByName('dl:riding').length, null, { timeout: 90000 });
+  await page.waitForFunction(() => performance.getEntriesByName('dl:riding').length, null, { timeout: 90000 }).catch(async (e) => {
+    // (where it stood: on Dec 28 a cached visit on GitHub's machine never got to ride, and nothing said why)
+    const at = await Promise.race([page.evaluate(() => { const W = window.__dirtline?.world, L = W?.loader; return { marks: performance.getEntriesByType('mark').map((m) => `${m.name} ${Math.round(m.startTime)}`), now: Math.round(performance.now()), stage: document.getElementById('loading')?.innerText, heights: W?.heightsProgress(), pending: L?.pending.size, spoke: L?.spoke, queue: L?.queue.length }; }), new Promise((r) => setTimeout(() => r('the page does not answer'), 8000))]).catch((x) => x.message);
+    console.log('stuck', JSON.stringify(at), JSON.stringify(log.reqs.slice(-5)), log.reqs.length, errors); throw e;
+  });
   const m = await page.evaluate(() => {
     const d = window.__dirtline, marks = {};
     for (const e of performance.getEntriesByType('mark')) if (e.name.startsWith('dl:')) marks[e.name.slice(3)] = Math.round(e.startTime);
@@ -142,6 +146,11 @@ try {
   assert.ok(gate < M.gate, `start ground and trails in sooner (${gate} vs ${M.gate} ms)`);
   assert.ok(best < M.riding * 1.1, `riding no later (${best} vs ${M.riding} ms)`);
   await ctx.close();
+  // a tile worker whose script never comes: a second one takes over, and you ride (it was a loading screen for ever)
+  const mute = await browser.newContext({ ...VIEWS.portrait.ctx }), log3 = { reqs: [] }; await setup(mute, origin, { quality: 'low', imagery: true }); await throttle(mute, log3);
+  await mute.addInitScript(() => { const Real = window.Worker; let n = 0; window.Worker = class { constructor(url, o) { if (/tiles\.worker/.test(url) && !n++) { window.__mute = this; this.postMessage = () => { this.asked = (this.asked || 0) + 1; }; this.terminate = () => { this.ended = true; }; return; } return new Real(url, o); } }; });
+  const v = await visit(mute, log3), was = await v.page.evaluate(() => [window.__mute?.asked, window.__mute?.ended, window.__dirtline.world.loader.spoke]);
+  console.log('a silent worker', JSON.stringify(v.marks), JSON.stringify(was)); assert.ok(was[0] >= 9 && was[1] && was[2], `${was}`); await mute.close();
   assert.deepEqual(errors, [], 'no page errors');
   console.log('load ok');
 } finally {

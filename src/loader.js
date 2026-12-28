@@ -38,20 +38,44 @@ function workerUsable() {
   try { return typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined' && !!new OffscreenCanvas(1, 1).getContext('2d'); } catch { return false; }
 }
 
+// ms without a word from a tile worker that never spoke, with jobs waiting: a second one starts beside it, and the first to answer stays; as long again and the
+// page does the work itself. (A worker whose script never comes says nothing at all, not even an error: each job then waited half a minute, four times
+// over, and the loading screen stood still)
+export const SILENT = 9000;
+const newWorker = () => new Worker(new URL('./tiles.worker.js', import.meta.url), { type: 'module' });
+
 export class Loader {
-  constructor({ parallel = 6 } = {}) {
-    this.parallel = parallel; this.active = 0; this.queue = []; this.pending = new Map(); this.seq = 0; this.sent = new Map();
-    this.worker = null;
-    if (workerUsable()) {
-      try {
-        // index.html has started one already
-        const early = typeof window !== 'undefined' && window.tileWorker; if (early) window.tileWorker = null;
-        this.worker = early || new Worker(new URL('./tiles.worker.js', import.meta.url), { type: 'module' });
-        this.worker.onmessage = (e) => { const p = this.pending.get(e.data.id); if (p) { this.pending.delete(e.data.id); p(e.data); } };
-        this.worker.onerror = () => { this.worker = null; };
-      } catch { this.worker = null; }
+  constructor({ parallel = 6, usable = workerUsable, make = newWorker, here = mainThread, silent = SILENT } = {}) {
+    this.parallel = parallel; this.active = 0; this.queue = []; this.pending = new Map(); this.seq = 0; this.sent = new Map(); this.make = make; this.here = here; this.silent = silent;
+    this.worker = null; this.trying = []; this.spoke = false;
+    if (usable()) {
+      // index.html has started one already
+      const early = typeof window !== 'undefined' && window.tileWorker; if (early) window.tileWorker = null;
+      this.hire(early || null);
     }
   }
+  hire(w) {
+    try { w ||= this.make(); } catch { return false; }
+    this.trying.push(w); this.worker ||= w;
+    w.onmessage = (e) => {
+      if (!this.spoke) { this.spoke = true; clearTimeout(this.watch); for (const o of this.trying) if (o !== w) o.terminate(); this.trying = [w]; this.worker = w; }
+      const p = this.pending.get(e.data.id); if (p) { this.pending.delete(e.data.id); p.done(e.data); }
+    };
+    w.onerror = () => { if (this.spoke ? this.worker !== w : !this.trying.includes(w)) return; this.trying = this.trying.filter((o) => o !== w); this.worker = this.trying[0] || null; if (!this.worker) this.alone(); };
+    return true;
+  }
+  // nobody has answered yet
+  listen() {
+    if (this.spoke || this.watch || !this.worker) return;
+    this.watch = setTimeout(() => {
+      this.watch = null; if (this.spoke || !this.worker) return;
+      const again = this.trying.length < 2 && this.hire(null); if (!again) { for (const o of this.trying) o.terminate(); this.trying = []; this.worker = null; this.alone(); return; }
+      const w = this.trying[this.trying.length - 1]; for (const [id, p] of this.pending) w.postMessage({ ...p.msg, id }); this.worker = w; this.listen();
+    }, this.silent);
+  }
+  // no worker (any more): what it was asked for is done here
+  alone() { clearTimeout(this.watch); this.watch = null; const left = [...this.pending.values()]; this.pending.clear(); for (const p of left) this.byHand(p.msg).then(p.done); }
+  byHand(job) { return this.here(job).catch((e) => ({ ok: false, error: String(e) })); }
   // job: { kind, priority (lower first), stillWanted() -> bool, ...payload }. Resolves to the worker's reply.
   // Downloads share `parallel` slots; meshing needs no network and goes straight to the worker, so a ground
   // mesh never waits behind slow imagery downloads (on a phone that held the start tile ~3 s, Dec 18).
@@ -91,12 +115,12 @@ export class Loader {
       const id = ++this.seq;
       return new Promise((res) => {
         const t = setTimeout(() => { this.pending.delete(id); res({ ok: false, error: 'timeout' }); }, 30000);
-        this.pending.set(id, (d) => { clearTimeout(t); res(d); });
-        const { stillWanted, priority, prio, urgent, ...msg } = job;
-        this.worker.postMessage({ ...msg, id }, msg.png ? [msg.png] : []);
+        const { stillWanted, priority, prio, urgent, png, ...msg } = job;   // (png is given away with the message: whoever does it again fetches it again)
+        this.pending.set(id, { msg, done: (d) => { clearTimeout(t); res(d); } });
+        this.worker.postMessage(png ? { ...msg, png, id } : { ...msg, id }, png ? [png] : []); this.listen();
       });
     }
-    return mainThread(job).catch((e) => ({ ok: false, error: String(e) }));
+    return this.byHand(job);
   }
 }
 
