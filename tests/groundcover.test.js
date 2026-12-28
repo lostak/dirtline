@@ -91,8 +91,8 @@ test('meadow and forest floor: greener and no paler near the rider, brown under 
   const chunk = THREE.ShaderChunk.lights_fragment_begin, out = groundLights(chunk);
   assert.ok(chunk.includes('treeSS = treeShade(') && !out.includes('treeShade(') && out.includes('vec2 treeSS = gcTree;') && out.includes('treeSS.x') && out.includes('treeSS.y'));
   // the same true colours on every quality: with and without the fine detail
-  const [fine, plain] = COVER_MAP.split('#else');
-  for (const half of [fine, plain]) assert.ok(half.includes(`meadowK, mix(${MEADOW.K.toFixed(2)}, ${MEADOW.SHADE.toFixed(2)}, dark))`) && half.includes(`earthK, mix(${MEADOW.SOIL.K.toFixed(2)}, ${MEADOW.SHADE.toFixed(2)}, dark))`) && half.includes(`max(lumC - ${MEADOW.PALE.toFixed(3)}, 0.0) * ${MEADOW.PULL.toFixed(2)} / (1.0 +`));
+  const { SOILK_GLSL } = await import('../src/groundcover.js'), [fine, plain] = COVER_MAP.split('#else');
+  for (const half of [fine, plain]) assert.ok(half.includes(`meadowK, mix(${MEADOW.K.toFixed(2)}, ${MEADOW.SHADE.toFixed(2)}, dark))`) && half.includes(`earthK, mix(${SOILK_GLSL}, ${MEADOW.SHADE.toFixed(2)}, dark))`) && half.includes(`max(lumC - ${MEADOW.PALE.toFixed(3)}, 0.0) * ${MEADOW.PULL.toFixed(2)} / (1.0 +`));
 });
 
 test('burnt-out photo ground: never lighter than real soil or gravel near the rider, snow stays white, the shader the same', async () => {
@@ -247,4 +247,17 @@ test('a berm stays under the trail that lies on its foot: no bare wedge comes up
   for (let h = 0.045; h <= JUMP.RIB[0]; h += 0.005) assert.ok(h + bankLift(h) <= h + RIBBON_LIFT - sag + 1e-9, `${h.toFixed(3)} m up: ${bankLift(h).toFixed(3)}`);
   let last = -1; for (let h = 0.02; h < 0.6; h += 0.005) { const y = h + bankLift(h); assert.ok(y > 0 && y >= last - 1e-9, 'over the ground, and never a dip on the way up'); last = y; }
   assert.equal(ribAlpha(JUMP.RIB[1]), 0); assert.ok(Math.abs(bankLift(JUMP.RIB[1]) - 0.04) < 1e-9 && bankLift(0) < 0, 'as it was above that; its rim ends in the ground');
+});
+
+test('red rock country: the bare earth beside a trail is as red as the trail, elsewhere the photo keeps its say, and no grass there is a lawn', async () => {
+  const { MEADOW, REDDER, SOILK_GLSL, earthHue, redness, soilK, meadowHue } = await import('../src/groundcover.js'), { World } = await import('../src/world.js');
+  assert.equal(redness(earthHue(0)), 0); assert.ok(Math.abs(redness(earthHue(1)) - 1) < 1e-9); assert.equal(soilK(earthHue(0)), MEADOW.SOIL.K, 'nothing changes where the land is not red'); assert.ok(Math.abs(soilK(earthHue(1)) - REDDER) < 1e-9);
+  // the shader counts the same
+  const k = /^mix\(([\d.]+), ([\d.]+), clamp\(\(earthK\.r \/ earthK\.g - ([\d.]+)\) \* ([\d.]+), 0\.0, 1\.0\)\)$/.exec(SOILK_GLSL).slice(1).map(Number);
+  for (const r of [0, 0.3, 0.7, 1]) { const h = earthHue(r), t = Math.min(1, Math.max(0, (h[0] / h[1] - k[2]) * k[3])); assert.ok(Math.abs(k[0] + (k[1] - k[0]) * t - soilK(h)) < 3e-3, `at ${r}`); }
+  // Sedona's washed-out photo of open ground (sRGB 104, 101, 72): iron-red at the wheels, as far from the rock's own red as it was from brown
+  const pc = [104, 101, 72].map((v) => ((v / 255 + 0.055) / 1.055) ** 2.4), l = pc[0] * 0.3 + pc[1] * 0.59 + pc[2] * 0.11, hue = earthHue(1), at = (K) => pc.map((v, i) => v + (l * hue[i] - v) * K), rg = (c) => c[0] / c[1];
+  assert.ok(rg(at(soilK(hue))) > 2.2 && rg(at(MEADOW.SOIL.K)) < 2, `${rg(at(soilK(hue)))} ${rg(at(MEADOW.SOIL.K))}`);
+  // the grass: straw to olive on red land however much rain the map gives it, as before anywhere else
+  const straw = (dry, red) => World.prototype.strawAt.call({ dryAt: () => dry, redLand: () => red }, 0, 0); assert.equal(straw(0, 0), 0); assert.ok(straw(0, 1) >= 0.7); assert.equal(straw(1, 0), 1); assert.equal(straw(1, 1), 1); const g = meadowHue(straw(0, 1)); assert.ok(g[0] > g[1], `${g}`);
 });

@@ -294,7 +294,7 @@ export class Grass {
     // (such tiles had no grass at all, along the trails neither)
     if (tint === null && world.coverAt) tint = seenHere(world, ci * C + C / 2, cj * C + C / 2, C / 3);
     if (!grassy(tint)) return { mat: new Float32Array(0), col: new Float32Array(0), n: 0, fmat: new Float32Array(0), fcol: new Float32Array(0), fn: 0, incomplete, wait: null, at: performance.now() };
-    const steppe = world.dryAt ? juniperShare(world.dryAt(ci * C + C / 2, cj * C + C / 2)) : 0, hue = meadowHue(steppe);
+    const cx = ci * C + C / 2, cz = cj * C + C / 2, steppe = world.dryAt ? juniperShare(world.dryAt(cx, cz)) : 0, hue = meadowHue(world.strawAt ? world.strawAt(cx, cz) : steppe);
     const share = FLOWERS.SHARE * (lush(tint) ? 1 : FLOWERS.DRY) * (1 + (FLOWERS.STEPPE - 1) * steppe) * (world.flora ? world.flora.much : 1), SP = world.flora ? world.flora.species : FLOWERS.SPECIES;
     for (let j = j0; j < j1; j++) { if (j > j0) yield; for (let i = i0; i < i1; i++) {
       const h1 = hash(i, j), h2 = hash(j + 7, i - 3);

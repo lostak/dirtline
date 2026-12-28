@@ -49,6 +49,12 @@ export const MEADOW_U = { value: new Float32Array(MEADOW.HUE) };
 // ... and the warm earth is red in red rock country (src/soil.js redRock). EARTH_U: the hue where the rider is
 export const REDLAND = [2.0, 0.63, 0.25], REDSTONE = 0.8;   // and how far the gravel lying on it is as red as the earth
 export const earthHue = (red, o = []) => { for (let i = 0; i < 3; i++) o[i] = MEADOW.SOIL.HUE[i] + (REDLAND[i] - MEADOW.SOIL.HUE[i]) * red; return o; };
+// ... and there next to nothing is kept of the photo's own: a drift of brown lay beside the red rock and the red trail, cut off as with a knife.
+// How far the earth goes to that hue (SOIL.K; by how red it is)
+export const REDDER = 0.86, redness = (h) => { const [a, b] = [MEADOW.SOIL.HUE, REDLAND].map((v) => v[0] / v[1]); return Math.min(1, Math.max(0, (h[0] / h[1] - a) / (b - a))); };
+export const soilK = (h) => MEADOW.SOIL.K + (REDDER - MEADOW.SOIL.K) * redness(h);
+const RED_GLSL = `clamp((earthK.r / earthK.g - ${(MEADOW.SOIL.HUE[0] / MEADOW.SOIL.HUE[1]).toFixed(3)}) * ${(1 / (REDLAND[0] / REDLAND[1] - MEADOW.SOIL.HUE[0] / MEADOW.SOIL.HUE[1])).toFixed(3)}, 0.0, 1.0)`;
+export const SOILK_GLSL = `mix(${MEADOW.SOIL.K.toFixed(2)}, ${REDDER.toFixed(2)}, ${RED_GLSL})`;
 export const EARTH_U = { value: new Float32Array(MEADOW.SOIL.HUE) };
 // (a shadow in the photo is as blue as the sky that lit it, and the drawn trees throw their own: of its tint next to nothing is kept, SHADE)
 export const meadowK = (l, k = MEADOW.K) => k + (MEADOW.SHADE - k) * sm(COVER.DARK[1], COVER.DARK[0], l);
@@ -79,7 +85,7 @@ export const GRAIN_MAP = `
   // (and in clumps a hand to a step wide, which still show where single blades are too fine to)
   #define GRASS_C(c) ((c) * ${grain('r', GRAIN.TURF)} * mix(${(1 - GRAIN.CLUMP).toFixed(2)}, ${(1 + GRAIN.CLUMP).toFixed(2)}, smoothstep(0.32, 0.66, dn)) * mix(${c3(GRAIN.GREEN)}, ${c3(GRAIN.DRY)}, clamp(sw.b * 0.7 + dn * 0.6 - 0.15, 0.0, 1.0)))
   // open soil: crumbs and gravel, with thin dry grass over it in patches; the gravel is as red as the rock is there
-  #define PEBBLE_C(c, l) mix(vec3((l) * 1.15), (c) * 1.15, ${REDSTONE.toFixed(2)} * clamp((earthK.r / earthK.g - ${(MEADOW.SOIL.HUE[0] / MEADOW.SOIL.HUE[1]).toFixed(3)}) * ${(1 / (REDLAND[0] / REDLAND[1] - MEADOW.SOIL.HUE[0] / MEADOW.SOIL.HUE[1])).toFixed(3)}, 0.0, 1.0))
+  #define PEBBLE_C(c, l) mix(vec3((l) * 1.15), (c) * 1.15, ${REDSTONE.toFixed(2)} * ${RED_GLSL})
   #define SOIL_C(c, l) mix(mix((c) * ${grain('g')}, PEBBLE_C(c, l) * ${grain('g')}, sw.a * 0.6), (l) * ${c3(GRAIN.STRAW)} * ${grain('r')}, ${GRAIN.THIN.toFixed(2)} * smoothstep(0.42, 0.68, sw.r * 0.5 + dn * 0.55 - 0.02))
 `;
 export const COVER_MAP = `
@@ -115,7 +121,7 @@ export const COVER_MAP = `
     }
     // soil: crumbly, with small clods
     if (soil > 0.0) {
-      cov += SOIL_C(pale * mix(pc, lumC * earthK, mix(${MEADOW.SOIL.K.toFixed(2)}, ${MEADOW.SHADE.toFixed(2)}, dark)), pale * lumC) * soil; ch += (sw.g * 0.014 + sw.a * 0.012) * soil;
+      cov += SOIL_C(pale * mix(pc, lumC * earthK, mix(${SOILK_GLSL}, ${MEADOW.SHADE.toFixed(2)}, dark)), pale * lumC) * soil; ch += (sw.g * 0.014 + sw.a * 0.012) * soil;
     }
     diffuseColor.rgb = mix(diffuseColor.rgb, cov, cfade);
     gcH = ch * cfade;
@@ -128,7 +134,7 @@ export const COVER_MAP = `
     float lumC = dot(pc, vec3(0.3, 0.59, 0.11)), pale = lumC > ${MEADOW.PALE.toFixed(3)} ? ${paleGlsl('lumC', MEADOW)} : 1.0;
     float veg = smoothstep(${COVER.VEG[0].toFixed(3)}, ${COVER.VEG[1].toFixed(3)}, pc.g / max(max(pc.r, pc.b), 1e-4));
     float dark = smoothstep(${COVER.DARK[1].toFixed(3)}, ${COVER.DARK[0].toFixed(3)}, lumC);
-    vec3 near = SOIL_C(mix(pc, lumC * earthK, mix(${MEADOW.SOIL.K.toFixed(2)}, ${MEADOW.SHADE.toFixed(2)}, dark)), lumC);
+    vec3 near = SOIL_C(mix(pc, lumC * earthK, mix(${SOILK_GLSL}, ${MEADOW.SHADE.toFixed(2)}, dark)), lumC);
     float moor = veg < 1.0 ? moorK.w * (1.0 - smoothstep(${MOOR.PALE[0].toFixed(3)}, ${MOOR.PALE[1].toFixed(3)}, lumC)) : 0.0;
     if (moor > 0.0) near = mix(near, GRASS_C(mix(pc, lumC * moorK.rgb, mix(${MOOR.K.toFixed(2)}, ${MEADOW.SHADE.toFixed(2)}, dark))), moor);
     near = mix(near, GRASS_C(mix(pc, lumC * meadowK, mix(${MEADOW.K.toFixed(2)}, ${MEADOW.SHADE.toFixed(2)}, dark))), veg);
