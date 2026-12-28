@@ -5,7 +5,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { mergeGeometries } from './bikeparts.js';
 
-export const LESS = { GRAIN: 0.016, FROM: 22 };   // m: what is smaller than this is left out; seen from this far on (under a pixel there)
+export const LESS = { GRAIN: 0.016, FINE: 0.028, FROM: 22 };   // m: what is smaller than this is left out (FINE: of the finer shape, src/bikeparts.js); seen from this far on (under a pixel there)
 export const COATS = { parts: 0, frame: 1, rim: 2 };
 
 // The same corners, fewer triangles: those within a grain of each other that belong together (same key, 0 .. 255) become one. idx: triangles -> a new list
@@ -29,7 +29,7 @@ export function pickLess(m) {
 }
 
 // pieces: [{ geo, coat, joint }] -> one shape for all riders
-export function joinPieces(pieces) {
+export function joinPieces(pieces, grain = LESS.GRAIN) {
   const gs = pieces.map(({ geo, coat, joint }) => {
     const g = geo.clone(), n = g.attributes.position.count, own = g.attributes.color; g.setAttribute('color', own || new THREE.BufferAttribute(new Float32Array(n * 3).fill(1), 3)); if (!g.attributes.tread) g.setAttribute('tread', new THREE.BufferAttribute(new Float32Array(n), 1));
     return { g, n, coat: COATS[coat], joint };
@@ -37,7 +37,7 @@ export function joinPieces(pieces) {
   for (const q of gs) { for (let i = 0; i < q.n; i++, v++) { at[v * 4] = q.joint; w[v * 4] = 255; coat[v] = q.coat; } q.g.dispose(); }
   out.setAttribute('skinIndex', new THREE.BufferAttribute(at, 4)); out.setAttribute('skinWeight', new THREE.BufferAttribute(w, 4, true)); out.setAttribute('coat', new THREE.BufferAttribute(coat, 1)); out.deleteAttribute('uv');
   const way = (i) => at[i * 4] * 3 + coat[i];
-  return withLess(out, LESS.GRAIN, way);
+  return withLess(out, grain, way);
 }
 // One material for all of it. coats: { parts, frame, rim: { color, roughness, metalness } }
 export function coatMaterial(coats, extra = {}) {

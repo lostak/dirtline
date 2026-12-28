@@ -10,7 +10,7 @@ import { wearCloth, blowCloth, newCloth } from './cloth.js';
 import { YOU, person } from './person.js';
 import { bikeOf } from './bikes.js';
 import { lampHalo, LAMP_HALO } from './softlight.js';
-import { joinPieces, coatMaterial, oneBike } from './onebike.js';
+import { LESS, joinPieces, coatMaterial, oneBike } from './onebike.js';
 import { bikeParts, isBikeGeo, mergeGeometries, HB0, PIVOT, BB, HUB, STAY } from './bikeparts.js';
 
 // stretch a unit-long part (along y) between a and b
@@ -26,7 +26,7 @@ export const RIDER_LIGHTS = new THREE.MeshBasicMaterial({ vertexColors: true });
 export const LIGHT_GLOW = { OFF: 0.35, ON: 3.4 };
 export function setRiderLights(k) { RIDER_LIGHTS.color.setScalar(LIGHT_GLOW.OFF + (LIGHT_GLOW.ON - LIGHT_GLOW.OFF) * Math.max(0, Math.min(1, k))); }
 setRiderLights(0);
-let lampGeo = null; const bikeGeo = {};   // (one a kind: src/bikes.js)
+let lampGeo = null; const bikeGeo = {};   // (one a kind and detail: src/bikes.js)
 function lampGeometry() {
   if (lampGeo) return lampGeo;
   const front = new THREE.BoxGeometry(0.05, 0.034, 0.075); front.translate(0, 0.152, -0.05);
@@ -38,7 +38,7 @@ function lampGeometry() {
   front.dispose(); rear.dispose();
   return (lampGeo = g);
 }
-export function buildRider({ frameColor = '#ff6a1a', jersey = '#1f6feb', helmet: helmetColor = '#f2f2f0', rims = '#9aa3ad', frameMetal = false, helmetMetal = false, ghost = false, grime = newGrime(), you = '', bike: kind = 'trail' } = {}) {
+export function buildRider({ frameColor = '#ff6a1a', jersey = '#1f6feb', helmet: helmetColor = '#f2f2f0', rims = '#9aa3ad', frameMetal = false, helmetMetal = false, ghost = false, grime = newGrime(), you = '', bike: kind = 'trail', detail = 1 } = {}) {   // detail 2: shapes for a look from close by (your own on High, the garage's)
   const one = person(you), its = (k) => YOU[k].all[one[k]].color;   // (src/person.js)
   const g = new THREE.Group(), swing = new THREE.Group(); g.add(swing);   // swing: how it hangs in the air (src/airpose.js)
   const op = ghost ? { transparent: true, opacity: GHOSTLY.THERE, depthWrite: false, emissive: GHOSTLY.GLOW, emissiveIntensity: GHOSTLY.SHINE } : {};
@@ -48,7 +48,7 @@ export function buildRider({ frameColor = '#ff6a1a', jersey = '#1f6feb', helmet:
 
   // moving parts: the front end turns about the head tube and its lowers slide up the stanchions; the rear
   // wheel swings on the main pivot by the BB. The shape is shared by all riders, colours are this rider's.
-  const parts = bikeParts(kind), joints = [], pieces = [];
+  const parts = bikeParts(kind, detail), joints = [], pieces = [];
   const STEER_AXIS = V(0, 0.16, 0.04).normalize(), FORK_AXIS = V(0, 0.43, 0.12).normalize();
   const joint = (o, set) => { for (const [coat, geo] of Object.entries(set)) pieces.push({ geo, coat, joint: joints.length }); joints.push(o); return o; };   // (drawn as one skin over these: src/onebike.js)
   const group = (set, parent, at) => { const o = new THREE.Group(); if (at) o.position.copy(at); parent.add(o); return joint(o, set); };
@@ -57,14 +57,14 @@ export function buildRider({ frameColor = '#ff6a1a', jersey = '#1f6feb', helmet:
   const seatstays = [-STAY.x, STAY.x].map((x) => { const t = joint(new THREE.Object3D(), parts.stays ? { frame: parts.stay } : {}); bike.add(t); return { t, x }; });
   const crank = group(parts.crank, bike, BB), P = { BB };
   const arms = [1, -1].map((side) => { const a = joint(new THREE.Object3D(), { parts: parts.arm }), pedal = joint(new THREE.Object3D(), { parts: parts.pedal }); crank.add(a, pedal); return { a, side, pedal }; });
-  const whole = oneBike(bikeGeo[kind] ||= joinPieces(pieces), bikeM, joints); swing.add(whole);
+  const whole = oneBike(bikeGeo[kind + detail] ||= joinPieces(pieces, detail > 1 ? LESS.FINE : LESS.GRAIN), bikeM, joints); swing.add(whole);
 
   // rider: a skinned body (body.js), and the head on its own so the helmet camera can leave it out
   const body = new THREE.Group(); swing.add(body);
   const two = { vertexColors: true };
   const jerseyM = plain(jersey, { roughness: 0.78, metalness: 0, ...two }), pantsM = plain(its('shorts'), { roughness: 0.82, metalness: 0, ...two }), gearM = M('#ffffff', { roughness: 0.7, metalness: 0, ...two });
   const cloth = newCloth(); wearCloth(jerseyM, cloth, true, one.print); wearCloth(pantsM, cloth); dirty(jerseyM, true); dirty(pantsM); for (const m of [jerseyM, pantsM, gearM]) wearHollows(m); wearTights(gearM, { skin: its('skin'), sock: its('socks'), hair: its('hair') });   // folds, and the wind in them
-  const skin = buildBody(BIND, { jersey: jerseyM, pants: pantsM, gear: gearM });
+  const skin = buildBody(BIND, { jersey: jerseyM, pants: pantsM, gear: gearM }, detail);
   const head = new THREE.Group(), H = headParts();
   const helmetM = M(helmetColor, helmetMetal ? { metalness: 0.85, roughness: 0.2, ...two } : { roughness: 0.32, ...two });
   wearHollows(helmetM); wearShell(helmetM);
@@ -74,7 +74,7 @@ export function buildRider({ frameColor = '#ff6a1a', jersey = '#1f6feb', helmet:
   for (const m of head.children) m.userData.mat = m.material;
   body.add(...skin.meshes, ...skin.unseen, head);
 
-  g.userData = { swing, cloth, grime, bike, whole, wheels, crank, arms, body, skin, head, P, front, lowers, rear, seatstays, HB0, STEER_AXIS, FORK_AXIS, PIVOT, kind, stiff: !bikeOf(kind).rear };
+  g.userData = { swing, cloth, grime, bike, whole, wheels, crank, arms, body, skin, head, P, front, lowers, rear, seatstays, HB0, STEER_AXIS, FORK_AXIS, PIVOT, kind, detail, stiff: !bikeOf(kind).rear };
   if (ghost) haunt(g); return g;
 }
 // A ghost is drawn after the trail it rides on (that lies over the ground and is see-through too: it wiped out the lower half of it), and only
@@ -117,6 +117,12 @@ const isShared = (g) => g === lampGeo || g.attributes.spot || Object.values(bike
 export function disposeRider(g) {
   g.traverse((o) => { if (!o.isMesh) return; if (!isShared(o.geometry)) o.geometry.dispose(); const m = o.userData.mat || o.material; if (m !== RIDER_LIGHTS && m !== UNSEEN && m !== LAMP_HALO) m.dispose(); });
   g.userData.skin.skeleton.dispose(); g.userData.whole.skeleton.dispose();
+}
+
+// The same rider in the other cut (detail: buildRider). Only the shapes are changed: new materials would mean a dozen graphics programs anew, and a halt
+export function recut(g, detail) {
+  const u = g.userData, k = u.kind + detail; if (u.detail === detail) return; if (!bikeGeo[k]) disposeRider(buildRider({ bike: u.kind, detail }));
+  u.whole.geometry = bikeGeo[k]; u.skin.cut(detail); u.detail = detail;
 }
 
 // Seen from the rider's own helmet: arms, gloves, legs and bike stay in the picture, head, torso and pack do not (they
