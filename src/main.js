@@ -30,7 +30,7 @@ import { rideSpeed, hang, HANG, LookRound } from './lifts.js';
 import { areaQuery, parseArea, DIFF, stretchesNear, alongAt, cleared, gapAhead } from './trails.js';
 import { WHEEL_R, newBike, step, placeBike, forwardOf, TUNING, sagOf, blendPose, drawYaw, drawPitch, WEATHER } from './bike.js';
 import { MANUAL } from './manual.js';
-import { buildRider, disposeRider, warmRider, setFirstPerson, poseRider, jointsOf, poseFallen, setRiderLights } from './model.js';
+import { buildRider, disposeRider, recut, warmRider, setFirstPerson, poseRider, jointsOf, poseFallen, setRiderLights } from './model.js';
 import { Fall, trackAt, heart } from './fall.js';
 import { HudFold } from './hudfold.js';
 import { keepTaps } from './taps.js';
@@ -526,12 +526,14 @@ renderList();
 let ride = null, bike = null, rider = null, ghostModel = null, world = null;
 
 let worldG = null;   // the graphics the present world was built with
+const riderDetail = () => (P.life === 'high' ? 2 : 1);   // you are the one that is always seen from close by (src/bikeparts.js FINE)
 // what grows, lives and stands round the rider, as the graphics have it; was: only what is different from then
 function dressWorld(was = null) {
   const smooth = smoothed(), again = (k) => !was || was[k] !== P[k];
   if (again('plants') || was.smooth !== smooth) { for (const o of [grass, scrub, desert]) o.setQuality(P.plants); for (const o of [understory, strew, climbers, hedges]) o.setQuality(P.plants, smooth); for (const o of [grass, understory, scrub, desert, climbers, strew]) o.reset(); }
   if (again('shade')) { groundShade.setQuality(P.shade); groundShade.reset(); }
   if (again('life')) for (const o of [wildlife, crowd, walkers]) { o.setQuality(P.life); o.reset(); }
+  if (rider) recut(rider, riderDetail());
   if (world && again('towns')) for (const o of [world.buildings.dress, world.buildings.boards, world.eaves, world.pave, world.banks, world.street, world.courts, world.wayside, world.rail, world.golf, world.hay, world.groves, world.steam]) if (o) o.setQuality(P.towns);
 }
 // a change in the settings: all that can be is changed at once; the land, the trees and the shadows on them want the place built anew (applyGraphics)
@@ -600,7 +602,7 @@ async function startRide(p) {
   world.loadPeaks(p.lat, p.lon).then((pk) => { if (ride && ride.token === token) peakLabels.set(pk); });
   // shapes and textures the first picture needs, made while the map data is on its way: one a frame, so nothing that comes in waits long
   document.fonts?.load('600 20px "Barlow Condensed"').catch(() => {});   // some shop signs are lettered in it: drawn before it is in, they would keep a stand-in
-  const warm = [...warmRider];
+  const warm = [...warmRider, ...(riderDetail() > 1 ? [() => disposeRider(buildRider({ detail: 2, bike: cleanBike(settings.bike) }))] : [])];
 
   // map data in parallel with the terrain; never block on it for long.
   // Featured spots ship pre-baked data with the site. Anywhere else races Overpass (full detail) against
@@ -717,7 +719,7 @@ async function startRide(p) {
   else osmP.then(() => { if (osm) applyOsm(); else { toast('Trail map servers are busy. Retrying in the background, ride on.', 5000); retry(0); } });
   // the rider
   if (!bike) bike = newBike(0, 0, 0, 0, cleanBike(settings.bike));
-  if (!rider) { rider = buildRider({ ...lookOf(settings), grime }); S.scene.add(rider); castShade.warm(rider); }
+  if (!rider) { rider = buildRider({ ...lookOf(settings), grime, detail: riderDetail() }); S.scene.add(rider); castShade.warm(rider); }
   if (!ghostModel) dressGhost('');
   rider.visible = true;
   const start = pickStart(p, at);
@@ -2409,7 +2411,7 @@ function ghostTag() {
   const [who, far] = ghostEl.firstChild.children, name = ghostName(ride.run), way = d > FIND.NEAR ? fmtNear(d) : ''; if (who.textContent !== name) who.textContent = name; if (far.textContent !== way) far.textContent = way;
   ghostEl.style.display = ''; ghostEl.style.transform = `translate(${(v.x * 0.5 + 0.5) * innerWidth}px, ${(-v.y * 0.5 + 0.5) * innerHeight}px) translate(-50%, -100%)`;
 }
-function dress() { if (rider) { const vis = rider.visible; S.scene.remove(rider); disposeRider(rider); rider = buildRider({ ...lookOf(settings), grime }); rider.visible = vis; S.scene.add(rider); } if (bike) bike.kind = cleanBike(settings.bike); }
+function dress() { if (rider) { const vis = rider.visible; S.scene.remove(rider); disposeRider(rider); rider = buildRider({ ...lookOf(settings), grime, detail: riderDetail() }); rider.visible = vis; S.scene.add(rider); } if (bike) bike.kind = cleanBike(settings.bike); }
 function equip(kind, id) {
   if (kind !== 'you' && kind !== 'bike' && !progress.has(kind, id)) return;   // (you: who is under the helmet, src/person.js; bike: src/bikes.js)
   if (kind === 'bike' && ride && ride.run && id !== cleanBike(settings.bike)) { ride.run = null; toast('New bike: ride back to the gate for a new run.', 3200); }   // (a run is ridden on one bike)
@@ -2423,7 +2425,7 @@ $('bProf').onclick = () => { togglePanel('prof'); if (openPanel === 'prof') prof
 // ---------- the 3D garage (src/garage.js) and the rider profile page (src/riderpage.js) ----------
 const kitIds = () => ({ frame: gearItem('frame', settings.frame).id, jersey: gearItem('jersey', settings.jersey).id, helmet: gearItem('helmet', settings.helmet).id, rims: gearItem('rims', settings.rims).id, you: cleanYou(settings.you), bike: cleanBike(settings.bike) });
 const garage = new Garage($('garage'), {
-  progress, coarse: isTouch, look: kitIds, lookOf: (ids) => lookOf(ids), equip: (k, id) => equip(k, id),
+  progress, coarse: isTouch, look: kitIds, lookOf: (ids) => ({ ...lookOf(ids), detail: QN === 'low' ? 1 : 2 }), equip: (k, id) => equip(k, id),
   onChange: () => { progress.save(true); account.sync(false); },
   who: () => { const L = progress.level; return { name: settings.rider, level: L.level, title: titleFor(L.level) }; },
 });

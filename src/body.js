@@ -144,6 +144,15 @@ function limb(skin, { a, j, b, side, l1, rows, n, steps, round, colour, fold, we
   skin.tube(rings);
 }
 
+// How finely the clothes are cut: 1 for everyone; FINE times the points round a limb and the rings along it for the one rider seen from close by (bodyParts)
+let F = 1; const FINE = 1.7, more = (n) => Math.round(n * F);
+// a list of rows with rows between them, on a smooth curve through its own
+export function between(rows, k = F) {
+  if (k <= 1) return rows; const m = Math.ceil(k), out = [], at = (i) => rows[Math.min(rows.length - 1, Math.max(0, i))];
+  for (let i = 0; i + 1 < rows.length; i++) for (let j = 0; j < m; j++) { const t = j / m, [a, b, c, d] = [at(i - 1), at(i), at(i + 1), at(i + 2)]; out.push(b.map((v, q) => v + 0.5 * t * (c[q] - a[q] + t * (2 * a[q] - 5 * v + 4 * c[q] - d[q] + t * (3 * (v - c[q]) + d[q] - a[q]))))); }
+  out.push(rows[rows.length - 1]); return out;
+}
+
 const PLAIN = [1, 1, 1];
 const SKIN = [0.5, 0.29, 0.175], SOCK = [0.62, 0.62, 0.6];
 const DARK = [0.028, 0.03, 0.036], GREY = [0.09, 0.095, 0.11], SOLE = [0.42, 0.34, 0.24], LIGHT = [0.5, 0.52, 0.55];
@@ -170,7 +179,7 @@ function build(j) {
     return c.addScaledVector(X, sup(Math.cos(q), 0.86) * (rx + f + out)).addScaledVector(up, sup(Math.sin(q), 0.86) * (rz + f + out));
   };
   const cut = { jersey: [], gear: [] };        // index ranges the wearer sees of themselves: forearms; gloves and shoes
-  const rings = []; const NT = 24, NQ = 28;
+  const rings = []; const NT = more(24), NQ = more(28);
   for (let r = 0; r <= NT; r++) { const t = r / NT, w = TW(t);
     // two-tone cut: dark flanks that sweep up to the armpits, dark hem and collar
     const [rx, rz] = table(TORSO, t), [sb, sf] = table(HANG, t);
@@ -179,27 +188,27 @@ function build(j) {
   // ----- pelvis (trousers) -----
   { const c = new THREE.CatmullRomCurve3([S(0.11, 0.012), S(0.03, 0.0), S(-0.06, -0.005), S(-0.13, -0.03)]), rs = [];
     const rows = [[0, 0.12, 0.08], [0.25, 0.14, 0.1], [0.55, 0.158, 0.128], [0.8, 0.135, 0.112], [0.95, 0.08, 0.07], [1, 0.02, 0.02]];
-    for (let r = 0; r <= 12; r++) { const t = r / 12, p = c.getPoint(t), [rx, rz] = table(rows, t);
-      rs.push(ring(20, (q) => pants.vert(p.clone().addScaledVector(X, Math.cos(q) * rx).addScaledVector(back, Math.sin(q) * rz * (1 + 0.1 * Math.abs(Math.cos(q)) * Math.max(0, Math.sin(q)))), t < 0.14 ? [0.4, 0.4, 0.4] : PLAIN, [[B.pelvis, 1]], [Math.cos(q) * rx, -t * 0.26, Math.sin(q) * rz, 0.64 - 0.35 * Math.sin(q)], [t, 0, Math.sin(q), Math.cos(q)]))); }
+    const NP = more(12); for (let r = 0; r <= NP; r++) { const t = r / NP, p = c.getPoint(t), [rx, rz] = table(rows, t);
+      rs.push(ring(more(20), (q) => pants.vert(p.clone().addScaledVector(X, Math.cos(q) * rx).addScaledVector(back, Math.sin(q) * rz * (1 + 0.1 * Math.abs(Math.cos(q)) * Math.max(0, Math.sin(q)))), t < 0.14 ? [0.4, 0.4, 0.4] : PLAIN, [[B.pelvis, 1]], [Math.cos(q) * rx, -t * 0.26, Math.sin(q) * rz, 0.64 - 0.35 * Math.sin(q)], [t, 0, Math.sin(q), Math.cos(q)]))); }
     pants.tube(rs); }
   // ----- arms -----
   j.arms.forEach((a, i) => {
     const up = B['up' + i], lo = B['lo' + i], hand = B['hand' + i], sg = i ? -1 : 1;
-    limb(jersey, { a: a.sh, j: a.el, b: a.grip, side: a.side, l1: ARM, round: 0.055, n: 14, steps: 26,
+    limb(jersey, { a: a.sh, j: a.el, b: a.grip, side: a.side, l1: ARM, round: 0.055, n: more(14), steps: more(26),
       rows: [[-0.075, 0.05, 0.05, 0], [-0.045, 0.082, 0.078, 0], [0.01, 0.082, 0.076, 0], [0.1, 0.066, 0.064, 0], [0.24, 0.056, 0.056, 0], [0.31, 0.055, 0.056, 0.006], [0.38, 0.054, 0.052, 0], [0.47, 0.045, 0.042, 0], [0.525, 0.036, 0.032, 0], [0.53, 0.03, 0.026, 0]],
       fold: (s, q) => 0.0042 * Math.sin(s * 95 + Math.sin(q) * 2.4) * smooth(0.16, 0.03, Math.abs(s - ARM)) + 0.003 * Math.sin(s * 70 + q * 2) * smooth(0.42, 0.5, s),
       colour: () => PLAIN, cloth: { at: 1 + i, slack: (s, q) => clamp(0.4 + 0.6 * Math.exp(-(((s - ARM) / 0.1) ** 2)) + 0.4 * Math.exp(-(((s - 0.02) / 0.07) ** 2)) * (0.5 + 0.5 * Math.sin(q)) + 0.3 * smooth(0.42, 0.5, s), 0, 1) },
       weights: (s) => s < 0.1 ? mix2(B.chest, up, smooth(-0.07, 0.07, s)) : s < 0.45 ? mix2(up, lo, smooth(ARM - 0.06, ARM + 0.06, s)) : mix2(lo, hand, smooth(0.49, 0.56, s)) });
-    cut.jersey.push([jersey.f.length - 14 * 6 * 10 - 72, jersey.f.length - 72]);     // from the elbow on, without the end caps
+    { const n = more(14), caps = (n - 2) * 6; cut.jersey.push([jersey.f.length - n * 6 * more(10) - caps, jersey.f.length - caps]); }     // from the elbow on, without the end caps
     // glove: the back of the hand from the wrist over the bar, four fingers and a thumb round the grip
     const m = new THREE.Matrix4(); boneMatrices(j, MATS); m.copy(MATS[hand]);
     const H = (x, y, z) => V(x, y, z).applyMatrix4(m), rs = [], hw = [[hand, 1]];
     const up3 = V().setFromMatrixColumn(m, 2).y > 0 ? 1 : -1;   // z of the hand frame: over or under the bar
-    for (const [y, z, w, d] of [[-0.105, 0.012, 0.03, 0.024], [-0.08, 0.018, 0.034, 0.024], [-0.05, 0.026, 0.042, 0.02], [-0.015, 0.033, 0.046, 0.016], [0.012, 0.03, 0.045, 0.014], [0.026, 0.02, 0.04, 0.01]])
-      rs.push(ring(10, (q) => gear.vert(H(Math.cos(q) * w, y, z * up3 + Math.sin(q) * d), y > -0.09 && Math.sin(q) * up3 > 0.4 ? GREY : DARK, y < -0.09 ? mix2(lo, hand, 0.5) : hw)));
+    for (const [y, z, w, d] of between([[-0.105, 0.012, 0.03, 0.024], [-0.08, 0.018, 0.034, 0.024], [-0.05, 0.026, 0.042, 0.02], [-0.015, 0.033, 0.046, 0.016], [0.012, 0.03, 0.045, 0.014], [0.026, 0.02, 0.04, 0.01]]))
+      rs.push(ring(more(10), (q) => gear.vert(H(Math.cos(q) * w, y, z * up3 + Math.sin(q) * d), y > -0.09 && Math.sin(q) * up3 > 0.4 ? GREY : DARK, y < -0.09 ? mix2(lo, hand, 0.5) : hw)));
     gear.tube(rs);
     const curl = (x, a0, a1, r, R, wt = () => hw) => { const fr = []; for (let k = 0; k <= 6; k++) { const q = a0 + (a1 - a0) * k / 6, rr = r * (k === 6 ? 0.55 : 1);
-      fr.push(ring(6, (p) => { const o = R + Math.cos(p) * rr; return gear.vert(H(x + Math.sin(p) * rr, Math.sin(q) * o, Math.cos(q) * o * up3), DARK, wt(k)); })); } gear.tube(fr); };
+      fr.push(ring(more(6), (p) => { const o = R + Math.cos(p) * rr; return gear.vert(H(x + Math.sin(p) * rr, Math.sin(q) * o, Math.cos(q) * o * up3), DARK, wt(k)); })); } gear.tube(fr); };
     for (let k = 0; k < 4; k++) curl(-0.032 + k * 0.0215, FINGER.FROM, FINGER.TO, 0.0112, FINGER.R, (n) => { const f = B['fa' + i]; return !n ? hw : n === 6 ? [[f + 2, 1]] : n % 2 ? [[f + (n >> 1), 1]] : mix2(f + n / 2 - 1, f + n / 2, 0.5); });
     curl(-0.047 * sg, -0.7, -3.4, 0.0118, 0.0265);
   });
@@ -208,11 +217,11 @@ function build(j) {
     const th = B['thigh' + i], sh = B['shin' + i], ft = B['foot' + i];
     // riding shorts, loose at the knee; under them a knee pad, a bare calf and a long sock
     const bend = (s) => s < 0.16 ? mix2(B.pelvis, th, smooth(-0.07, 0.1, s)) : s < 0.62 ? mix2(th, sh, smooth(THIGH - 0.08, THIGH + 0.08, s)) : mix2(sh, ft, smooth(0.8, 0.88, s));
-    limb(pants, { a: l.h, j: l.knee, b: l.ankle, side: l.side, l1: THIGH, round: 0.075, n: 16, steps: 16,
+    limb(pants, { a: l.h, j: l.knee, b: l.ankle, side: l.side, l1: THIGH, round: 0.075, n: more(16), steps: more(16),
       rows: [[-0.07, 0.05, 0.055, 0], [-0.03, 0.082, 0.092, 0], [0.06, 0.092, 0.1, 0], [0.2, 0.087, 0.092, 0.004], [0.33, 0.082, 0.084, 0.002], [0.4, 0.082, 0.084, 0.002], [0.405, 0.074, 0.076, 0.002]],
       fold: (s, q) => 0.0055 * Math.sin(s * 64 + Math.sin(q) * 2.6) * smooth(0.12, 0.3, s) + 0.006 * Math.sin(q * 5 + i) * smooth(0.26, 0.4, s),
       colour: () => PLAIN, cloth: { at: 1 + i, out: i ? -1 : 1, slack: (s, q) => clamp(0.55 + 0.45 * Math.exp(-(((s - 0.02) / 0.1) ** 2)) + 0.4 * smooth(0.28, 0.4, s) - 0.2 * Math.sin(q) * smooth(0.3, 0.1, s), 0, 1) }, weights: bend });
-    limb(gear, { a: l.h, j: l.knee, b: l.ankle, side: l.side, l1: THIGH, round: 0.075, n: 12, steps: 16,
+    limb(gear, { a: l.h, j: l.knee, b: l.ankle, side: l.side, l1: THIGH, round: 0.075, n: more(12), steps: more(16),
       rows: [[0.37, 0.056, 0.058, 0], [0.4, 0.06, 0.062, 0.006], [0.45, 0.059, 0.062, 0.014], [0.51, 0.055, 0.057, 0.008], [0.545, 0.052, 0.054, 0.002], [0.55, 0.047, 0.049, 0], [0.62, 0.053, 0.06, -0.013], [0.7, 0.045, 0.049, -0.009], [0.78, 0.036, 0.039, -0.002], [0.83, 0.034, 0.037, 0], [0.87, 0.034, 0.037, 0], [0.915, 0.026, 0.028, 0]],   // (on into the shoe: seen from behind, a raised foot had a gap over it)
      
       colour: (s, q) => s < 0.548 ? (Math.sin(q) < -0.35 && s > 0.4 && s < 0.52 ? GREY : DARK) : s < 0.665 ? SKIN : s > 0.685 && s < 0.71 ? DARK : SOCK, edges: [0.548, 0.665, 0.685, 0.71], weights: bend });
@@ -220,7 +229,7 @@ function build(j) {
     const F = (x, y, z) => V(x, y, z).applyQuaternion(l.foot).add(l.ankle), fw = [[ft, 1]], by = -ANKLE[1] + 0.012;
     const prof = [[0.072, 0.02, 0.03], [0.062, 0.032, 0.066], [0.03, 0.037, 0.093], [-0.01, 0.038, 0.096], [-0.05, 0.041, 0.074], [-0.1, 0.047, 0.056], [-0.145, 0.046, 0.046], [-0.18, 0.036, 0.036], [-0.198, 0.016, 0.022]];
     for (const [y0, y1, grow, col] of [[0.012, 1, 0, DARK], [0, 0.02, 0.004, SOLE]]) { const rs = [];
-      for (const [z, w, h] of prof) rs.push(ring(12, (q) => { const c = Math.cos(q), s = Math.sin(q), top = y1 === 1 ? h : y1;
+      for (const [z, w, h] of between(prof)) rs.push(ring(more(12), (q) => { const c = Math.cos(q), s = Math.sin(q), top = y1 === 1 ? h : y1;
         return gear.vert(F((w + grow) * sup(c, 0.7) * (s > 0 && y1 === 1 ? 1 - 0.32 * s : 1), by + y0 + (top - y0) * (0.5 + 0.5 * sup(s, 0.55)), z + (z < 0 ? -grow : grow)), col, fw); }));
       gear.tube(rs); }
     // laces across the tongue, a pull at the heel
@@ -233,8 +242,8 @@ function build(j) {
     // a stiff shell lying along the back (t from T0 to T1 = the hips to just under the collar)
     const T0 = 0.33, T1 = 0.86, at = (t, x, z) => S(L * (0.34 + 0.66 * (t - T0) / (T1 - T0)), 0.03 + z).addScaledVector(X, x);
     const rows = [[0, 0.09, 0.03], [0.05, 0.112, 0.058], [0.2, 0.122, 0.08], [0.55, 0.12, 0.08], [0.85, 0.105, 0.06], [0.95, 0.09, 0.04], [1, 0.07, 0.02]];
-    for (let r = 0; r <= 18; r++) { const k = r / 18, t = T0 + (T1 - T0) * k, [w, d] = table(rows, k), base = 0.096;
-      rs.push(ring(20, (q) => { const s = sup(Math.sin(q), 0.6), c = sup(Math.cos(q), 0.6), groove = Math.abs(k - 0.62) < 0.03 || Math.abs(k - 0.3) < 0.03 ? -0.006 : 0;
+    const NB = more(18); for (let r = 0; r <= NB; r++) { const k = r / NB, t = T0 + (T1 - T0) * k, [w, d] = table(rows, k), base = 0.096;
+      rs.push(ring(more(20), (q) => { const s = sup(Math.sin(q), 0.6), c = sup(Math.cos(q), 0.6), groove = Math.abs(k - 0.62) < 0.03 || Math.abs(k - 0.3) < 0.03 ? -0.006 : 0;
         return gear.vert(at(t, -c * (w + groove), base + (s > 0 ? s * (d + groove) : s * 0.035)), Math.abs(k - 0.62) < 0.03 ? DARK : Math.abs(c) > 0.93 ? DARK : GREY, cw(t)); })); }
     gear.tube(rs);
     // the lid carries the jersey's colour: it is what a friend behind you follows
@@ -331,16 +340,17 @@ export function wearTights(m, who = {}) {
 
 // ---------- shared by every rider ----------
 const MATS = BONES.map(() => new THREE.Matrix4());
-let shared = null;
+const shared = {};
 // bind: the joints of the neutral riding pose (model.js); the clothes are built round them
-export function bodyParts(bind) {
-  if (!shared) { const geo = build(bind); shared = { geo, inv: boneMatrices(bind, BONES.map(() => new THREE.Matrix4())).map((m) => m.invert()) }; }
-  return shared;
+// detail 2: the finer cut, for the rider seen from close by (your own on High, the garage's)
+export function bodyParts(bind, detail = 1) {
+  const k = detail > 1 ? 2 : 1; if (shared[k]) return shared[k];
+  F = k > 1 ? FINE : 1; try { return (shared[k] = { geo: build(bind), inv: boneMatrices(bind, BONES.map(() => new THREE.Matrix4())).map((m) => m.invert()) }); } finally { F = 1; }
 }
 export const UNSEEN = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
 // the three skinned meshes of one rider. mats: { jersey, pants, gear }
-export function buildBody(bind, mats) {
-  const { geo, inv } = bodyParts(bind);
+export function buildBody(bind, mats, detail = 1) {
+  let { geo, inv } = bodyParts(bind, detail), mine = false;
   // loose bones (no parents): their matrices are in the body's own frame, so nothing loses precision far from the origin
   const bones = BONES.map(() => { const b = new THREE.Bone(); b.matrixAutoUpdate = b.matrixWorldAutoUpdate = false; return b; });
   const skeleton = new THREE.Skeleton(bones, inv), mats4 = bones.map((b) => b.matrixWorld);
@@ -353,10 +363,11 @@ export function buildBody(bind, mats) {
   // seen from the helmet: the torso and pack are left out of the picture (the camera is right behind them) but still
   // cast their shadow, through two meshes that write nothing
   const unseen = ['jersey', 'gear'].map((k) => { const m = new THREE.SkinnedMesh(geo[k], UNSEEN); m.bindMode = THREE.DetachedBindMode; m.bind(skeleton, new THREE.Matrix4()); m.castShadow = true; m.boundingSphere = sphere; m.visible = false; return m; });
-  const own = (on) => { meshes[0].geometry = on ? geo.ownJersey : geo.jersey; meshes[2].geometry = on ? geo.ownGear : geo.gear; for (const m of unseen) m.visible = on; };
+  const own = (on) => { mine = on; meshes[0].geometry = on ? geo.ownJersey : geo.jersey; meshes[2].geometry = on ? geo.ownGear : geo.gear; for (const m of unseen) m.visible = on; };
+  const cut = (k) => { geo = bodyParts(bind, k).geo; meshes[1].geometry = geo.pants; unseen[0].geometry = geo.jersey; unseen[1].geometry = geo.gear; own(mine); };   // the same clothes, finer or plainer
   const pose = (j) => { boneMatrices(j, mats4); sphere.center.copy(j.hip); };
   pose(bind);
-  return { meshes, unseen, own, pose, skeleton };
+  return { meshes, unseen, own, cut, pose, skeleton };
 }
 
 // ---------- the helmet: a full-face shell with vents, a peak, goggles and a strap ----------
@@ -413,4 +424,4 @@ export function headParts() {
   }
   const crown = done(shell); crown.setAttribute('shows', new THREE.Float32BufferAttribute(shows, 2)); return (head = { shell: crown, dark: bald, long: done(dark), lens: done(lens) });
 }
-export const isBodyGeo = (g) => !!((shared && Object.values(shared.geo).includes(g)) || (head && Object.values(head).includes(g)));
+export const isBodyGeo = (g) => !!(Object.values(shared).some((s) => Object.values(s.geo).includes(g)) || (head && Object.values(head).includes(g)));
