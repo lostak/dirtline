@@ -229,6 +229,16 @@ export async function fetchTimeout(url, opts = {}, ms = 15000) {
   try { return await fetch(url, { ...opts, signal: ctrl.signal }); } finally { clearTimeout(t); }
 }
 
+// fn once more when it failed, after a pause each time a little longer: on a line that drops things the map's lakes, houses and
+// roads would be missing for the whole ride. Not after `most` ms, nor once the signal says stop
+export async function again(fn, waits = [400, 1200, 3000, 6000], { most = 20000, signal, now = () => performance.now(), wait = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+  for (let i = 0, t0 = now(); ; i++) try { return await fn(); } catch (e) { if (i >= waits.length || now() - t0 + waits[i] > most || (signal && signal.aborted)) throw e; await wait(waits[i]); }
+}
+// a file's bytes; null when there is none (a map tile out at sea). Anything else is an error, to be tried again
+export async function bytesOf(url, opts = {}, ms = 15000, get = fetchTimeout) {
+  const r = await get(url, opts, ms); if (r.status === 204 || r.status === 404) return null; if (!r.ok) throw new Error(`${r.status}`); return r.arrayBuffer();
+}
+
 const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
 const CACHE = 'dirtline-osm-v1';
 let bestMirror = 0;

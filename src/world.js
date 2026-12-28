@@ -20,7 +20,7 @@ import { growClouds } from './clouds.js';
 import { Stir, FLUID_U, FLUID_PARS, FLUID_HERE } from './stir.js';
 import { detailTexture, growDetail, swardTexture, setGrain, growSward, rockTexture, growRock, slickTexture, growSlick, ribsTexture, growRibs, floorTexture, growFloor } from './sward.js';
 import { SWARD } from './sward-paint.js';
-import { TERRAIN_URL, IMAGERY, FUN_IMAGERY, tileUrl, fetchTimeout } from './loader.js';
+import { TERRAIN_URL, IMAGERY, FUN_IMAGERY, tileUrl, fetchTimeout, again, bytesOf } from './loader.js';
 import { cutsFor, tileBox } from './baked.js';
 import { leafyShare, regionAt, winterOf, pinesAt } from './woods.js';
 import { kinAt, birchAt, aspenShare, fernsAt, fernShare, sageShare, mossAt, moorAt, bloomsAt, setBlooms } from './kin.js';
@@ -1101,12 +1101,12 @@ export class World {
     const golf = this.laidGolf(spot), groves = this.laidGroves(spot);   // (its own file: it is there without the map's servers too)
     if (hayAt(spot)) setTimeout(() => this.laidHay(spot), HAY_LATE); if (steamAt(spot)) setTimeout(() => this.laidSteam(spot), HAY_LATE);
     try {
-      const tpl = this.fun ? '' : await tileTemplate(), polys = [], lines = [], houses = [], roads = [], trades = [], want = new Set(['water', 'waterway', 'building', 'transportation', 'poi', 'landuse']), ground = [];
+      const tpl = this.fun ? '' : await again(tileTemplate), polys = [], lines = [], houses = [], roads = [], trades = [], want = new Set(['water', 'waterway', 'building', 'transportation', 'poi', 'landuse']), ground = [];
       const got = await Promise.all((this.fun ? [] : waterTiles(lat, lon, radius)).map(async (t) => {
         try {
-          const r = await fetchTimeout(tpl.replace('{z}', t.z).replace('{x}', t.x).replace('{y}', t.y), {}, 15000);
-          if (!r.ok || this.disposed) return;
-          const layers = decodeTile(new Uint8Array(await r.arrayBuffer()), want), w = waterFromTile(layers, t.z, t.x, t.y, this.frame);
+          const buf = await again(() => bytesOf(tpl.replace('{z}', t.z).replace('{x}', t.x).replace('{y}', t.y)));
+          if (!buf || this.disposed) return;
+          const layers = decodeTile(new Uint8Array(buf), want), w = waterFromTile(layers, t.z, t.x, t.y, this.frame);
           return { w, houses: buildingsFromTile(layers, t.z, t.x, t.y, this.frame), roads: roadsFromTile(layers, t.z, t.x, t.y, this.frame), trades: tradesFromTile(layers, t.z, t.x, t.y, this.frame), layers: { landuse: layers.landuse, poi: layers.poi, transportation: layers.transportation, at: t } };
         } catch { /* one tile missing: the rest still shows */ }
       }));
@@ -1131,7 +1131,7 @@ export class World {
   // named summits around the park (for the skyline labels); [] when the tiles service is down
   async loadPeaks(lat, lon) {
     if (this.fun) return [];
-    try { const p = await loadPeaks(lat, lon, this.frame, { template: tileTemplate, fetch: (u) => fetchTimeout(u, {}, 15000), decode: decodeTile, radius: this.q.far ? PEAKS.RADIUS_FAR : PEAKS.RADIUS }); if (this.disposed) return []; this.named = p; this.tellSigns(); return p; }
+    try { const p = await loadPeaks(lat, lon, this.frame, { template: tileTemplate, fetch: (u) => again(() => fetchTimeout(u, {}, 15000).then((r) => { if (r.status >= 500 || r.status === 429) throw new Error(`${r.status}`); return r; })), decode: decodeTile, radius: this.q.far ? PEAKS.RADIUS_FAR : PEAKS.RADIUS }); if (this.disposed) return []; this.named = p; this.tellSigns(); return p; }
     catch { return []; }
   }
   // the ground as it is DRAWN anywhere in sight (labels sit on it, sight lines graze it): the riding tiles inside

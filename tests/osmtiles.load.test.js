@@ -25,7 +25,7 @@ const tileOf = (url) => { const m = url.match(/\/(\d+)\/(\d+)\/(\d+)\.pbf$/); re
 test('loadAreaFromTiles: a TileJSON failure throws, and the next call asks for it again', async () => {
   await withFetch(() => new Response('', { status: 500 }), async (calls) => {
     await assert.rejects(loadAreaFromTiles(LAT, LON, R), /tilejson 500/);
-    assert.deepEqual(calls, [OFM_TILEJSON]);
+    assert.deepEqual(calls, [OFM_TILEJSON, OFM_TILEJSON, OFM_TILEJSON], 'three goes, with a pause between them');
   });
   await withFetch((url) => (url === OFM_TILEJSON ? Response.json({}) : new Response('', { status: 404 })), async () => {
     await assert.rejects(loadAreaFromTiles(LAT, LON, R), /no tiles/);

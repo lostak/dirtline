@@ -5,7 +5,7 @@
 
 import { decodeTile } from './mvt.js';
 import { lonToPx, latToPx, pxToLat, pxToLon, makeFrame, hashStr, closestOnSeg } from './geo.js';
-import { fetchTimeout } from './loader.js';
+import { fetchTimeout, again, bytesOf } from './loader.js';
 
 export const OFM_TILEJSON = 'https://tiles.openfreemap.org/planet';
 export const Z = 14;
@@ -185,7 +185,7 @@ function joinPieces(ways, frame) {
 let tplP = null;
 export async function tileTemplate() {
   if (!tplP) {
-    tplP = fetchTimeout(OFM_TILEJSON, {}, 10000).then((r) => { if (!r.ok) throw new Error('tilejson ' + r.status); return r.json(); })
+    tplP = again(() => fetchTimeout(OFM_TILEJSON, {}, 10000).then((r) => { if (!r.ok) throw new Error('tilejson ' + r.status); return r.json(); }), [300, 900], { most: 9000 })
       .then((j) => { const t = j.tiles && j.tiles[0]; if (!t) throw new Error('no tiles'); return t; })
       .catch((e) => { tplP = null; throw e; });
   }
@@ -202,9 +202,8 @@ export async function loadAreaFromTiles(lat, lon, radius, { signal, concurrency 
       const t = list[i++];
       if (signal?.aborted) return;
       try {
-        const res = await fetchTimeout(tpl.replace('{z}', t.z).replace('{x}', t.x).replace('{y}', t.y), { signal }, ms);
-        if (res.ok) tiles.push({ ...t, layers: decodeTile(new Uint8Array(await res.arrayBuffer()), LAYERS) });
-        else if (res.status !== 204 && res.status !== 404) failed++;
+        const buf = await again(() => bytesOf(tpl.replace('{z}', t.z).replace('{x}', t.x).replace('{y}', t.y), { signal }, ms), [300, 900], { most: 9000, signal });
+        if (buf) tiles.push({ ...t, layers: decodeTile(new Uint8Array(buf), LAYERS) });
       } catch { failed++; }
       done++; onProgress?.(done / list.length);
     }
