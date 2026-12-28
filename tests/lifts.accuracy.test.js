@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
-import { LIFT, liftKind, planLift, ropeAt, liftBody, isStation, carrier, sitter, LADDER, Lifts, rideSpeed, hang, LookRound, LOOK, above, floor } from '../src/lifts.js';
+import { LIFT, liftKind, planLift, ropeAt, liftBody, isStation, carrier, sitter, LADDER, LAMPLIGHT, STATION, Lifts, bodyMaterial, carrierMaterial, rideSpeed, hang, LookRound, LOOK, above, floor } from '../src/lifts.js';
 
 // a hillside with humps up to 5 m
 const hill = (x, z) => 900 - z * 0.25 + Math.sin(z / 23) * 2.5 + Math.cos(x / 17 + z / 41) * 2.5;
@@ -240,4 +240,27 @@ test('a ladder up every tower stands clear of the steel all the way, as wide as 
     const L = mine.filter((i) => c.getY(i) < 0.5), R = mine.filter((i) => c.getY(i) > 0.5); assert.equal(L.length, 6); assert.equal(R.length, 6);
   }
   assert.ok(LADDER.EVERY > 2 * LADDER.RUNG);
+});
+
+test('a station\'s lamps: under its hood, clear of what hangs there, and only what may shine is marked to', () => {
+  for (const kind of ['chair', 'cabin', 'car']) {
+    const marked = (S) => { const g = S.geometry(), T = g.attributes.tinted, P = g.attributes.position, at = []; for (let i = 0; i < T.count; i++) { const v = T.getX(i); assert.ok(v < 0.01 || v > 0.99 || Math.abs(v - 0.5) < 0.01, `${v}`); if (v > 0.25 && v < 0.75) at.push([P.getX(i), P.getY(i), P.getZ(i)]); } return at; };
+    const lamps = marked(above(kind)), hut = marked(floor(kind)), K = LIFT[kind], root = new THREE.Group(), L = new Lifts(root); assert.ok(lamps.length >= 6 * 36, `${lamps.length}`);
+    for (const [x, y] of lamps) assert.ok(y > -K.hang, `${kind}: a lamp ${y} from the rope hangs as low as the seats`); assert.ok(Math.abs(lamps.reduce((a, p) => a + p[0], 0)) < 1e-3, 'as many on either side');
+    assert.ok(hut.length >= 4 * 36 && hut.every((p) => p[0] > K.half), 'the hut beside it has its panes and its door lamp'); assert.equal(marked(carrier(kind)).length, 0, 'what rides the rope stays dark');
+    // the light on the ground falls from between them
+    const P = L.add({ id: 7, type: { chair: 'chair_lift', cabin: 'gondola', car: 'cable_car' }[kind], pts: [{ x: 0, z: 0 }, { x: 900, z: 0 }], len: 900 }, () => 0), z = lamps.map((p) => p[2]), all = [...L.lamps()]; assert.equal(P.kind, kind); assert.equal(all.length, 4);
+    for (const [i, end] of [[0, 0], [2, P.towers.length - 1]]) for (const l of all.slice(i, i + 2)) { const t = P.towers[end], s = end ? -1 : 1, on = ((l.x - t.x) * t.dx + (l.z - t.z) * t.dz) * s; assert.ok(on > Math.min(...z) && on < Math.max(...z), `${kind} ${on} ${Math.min(...z)} ${Math.max(...z)}`); assert.ok(Math.abs((l.x - t.x) * t.dz - (l.z - t.z) * t.dx) < 1e-6); }
+    L.clear(); assert.equal([...L.lamps()].length, 0);
+  }
+  const L = new Lifts(new THREE.Group()); L.add({ id: 8, type: 'drag_lift', pts: [{ x: 0, z: 0 }, { x: 300, z: 0 }], len: 300 }, () => 0); assert.equal([...L.lamps()].length, 0, 'a drag lift has no hood to hang them under');
+});
+
+test('what is marked shines as strongly as the windows do, and nothing does by day', async () => {
+  const { windowLight } = await import('../src/scene.js'), B = THREE.ShaderLib.lambert, made = (m) => { const sh = { uniforms: {}, vertexShader: B.vertexShader, fragmentShader: B.fragmentShader }; m.onBeforeCompile(sh); return sh; };
+  for (const far of [false, true]) { const sh = made(carrierMaterial(far)); assert.equal(sh.uniforms.uLit, windowLight); assert.ok(sh.vertexShader.includes('vShine = tinted > 0.25 && tinted < 0.75 ? uLit : 0.0;') && sh.vertexShader.includes('step(0.75, tinted)'), 'a marked colour is its own, not the lift\'s'); assert.ok(sh.fragmentShader.includes(`* (${STATION.LAMP.toFixed(2)} * vShine)`)); }
+  const sh = made(bodyMaterial()), m = /uLit \* \(1\.0 - smoothstep\(0\.015, 0\.04, distance\(vColor\.rgb, vec3\(([^)]*)\)/.exec(sh.fragmentShader); assert.equal(sh.uniforms.uLit, windowLight); assert.ok(sh.fragmentShader.includes('if (uLit > 0.0) totalEmissiveRadiance'));
+  // the panes round the hood are told by their colour: it is on every station, and nothing else there comes near it
+  const pane = m[1].split(',').map(Number); for (const type of TYPES) { const P = planLift(lift(type), hill), c = liftBody(P).attributes.color, seen = new Set(); let on = 0; for (let i = 0; i < c.count; i++) { const d = Math.hypot(c.getX(i) - pane[0], c.getY(i) - pane[1], c.getZ(i) - pane[2]); if (d < 0.015) on++; else seen.add(d); } assert.equal(on > 0, P.kind !== 'drag', type); assert.ok(!(Math.min(...seen) < 0.04), `${type} ${Math.min(...seen)}`); }
+  assert.ok(LAMPLIGHT[0] > LAMPLIGHT[1] && LAMPLIGHT[1] > LAMPLIGHT[2], 'warm');
 });

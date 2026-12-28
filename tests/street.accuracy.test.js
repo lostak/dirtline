@@ -46,7 +46,10 @@ test('a car park: every car stands in the middle of a painted bay, across the la
   const shares = []; for (let k = 0; k < 40; k++) {
     const r = layRoads([road({ ...LOT, pts: [[k * 300, 7], [k * 300 + 120, 7 + k]] })])[0], p = planStreet(r, open), dx = 120 / Math.hypot(120, k), dz = k / Math.hypot(120, k);
     for (const c of p.cars) { const x = c.x - k * 300, z = c.z - 7, s = x * dx + z * dz, lat = Math.abs(z * dx - x * dz), bay = s / ROAD.STALL; assert.ok(Math.abs(bay - Math.floor(bay) - 0.5) < 1e-6, 'between two lines'); assert.ok(lat - CARS[c.kind].L / 2 > ROAD.AISLE / 2 - 0.65 && lat + CARS[c.kind].L / 2 < r.w / 2 + 0.8, `${lat.toFixed(2)} m from the middle`); assert.ok(Math.abs(Math.sin(c.yaw) * dx + Math.cos(c.yaw) * dz) < 0.06, 'square to the lane'); }
-    shares.push(p.cars.length / (2 * 118 / ROAD.STALL)); assert.equal(p.lamps.length, 0);
+    shares.push(p.cars.length / (2 * 118 / ROAD.STALL)); assert.equal(planStreet(r, { ...open, yard: () => 0 }).lamps.length, 0, 'dark out in the woods');
+    // its lamps: along one side, evenly spaced, on a line between two bays at their far end, the arm over the cars
+    assert.ok(p.lamps.length >= 4, `${p.lamps.length}`); const side = new Set(); let was = null; for (const l of p.lamps) { const x = l.x - k * 300, z = l.z - 7, s = x * dx + z * dz, lat = z * dx - x * dz, line = s / ROAD.STALL; side.add(Math.sign(lat)); assert.ok(Math.abs(line - Math.round(line)) < 1e-6); assert.ok(Math.abs(Math.abs(lat) - r.w / 2 + 0.15) < 1e-6 && (l.dx * -dz + l.dz * dx) * lat < 0); if (was != null) assert.ok(Math.abs(s - was - STREET.LAMP.BAYS * ROAD.STALL) <= ROAD.STALL + 1e-6); was = s; assert.equal(l.k, STREET.LAMP.LOT);
+      for (const c of p.cars) assert.ok(Math.hypot(c.x - l.x, c.z - l.z) > STREET.CLEAR, 'in no car'); } assert.equal(side.size, 1);
   }
   assert.ok(Math.min(...shares) < 0.4 && Math.max(...shares) > 0.7, `${Math.min(...shares).toFixed(2)} .. ${Math.max(...shares).toFixed(2)} full`);
   assert.match(roadShader(), new RegExp(`fract\\(s \\* ${(1 / ROAD.STALL).toFixed(5).replace('.', '\\.')}\\)`), 'the lines are painted as far apart'); assert.match(roadShader(), new RegExp(`smoothstep\\(${(ROAD.AISLE / 2).toFixed(2)}, `));
@@ -75,6 +78,8 @@ test('nobody parks on a trail, in a house, on another road\'s lane or on top of 
   const S = make(); for (let i = 0; i < 40; i++) S.update(30, 0, 50); const cars = all(S); assert.ok(cars.length > 15, `${cars.length} cars`);
   for (const c of cars) { assert.ok(Math.abs(c.x - 20) > 2, 'the trail stays free'); const o = ix.at(c.x, c.z, 0, roads.find((r) => r.lot && Math.abs(Math.abs(c.z - r.pts[0][1]) - 5.1) < 0.2)?.id ?? -9, true); if (Math.abs(c.x - 45) > 6) assert.ok(!o || !o.lot || Math.abs(c.z - 5) > 9, 'nor in the next lane'); for (const d of cars) if (d !== c) assert.ok(Math.hypot(c.x - d.x, c.z - d.z) > 2, 'not in one another'); }
   const T = make(); for (let i = 0; i < 40; i++) T.update(60, 5, 50); const key = (c) => `${c.x.toFixed(3)} ${c.z.toFixed(3)} ${c.kind} ${c.tint}`, a = new Set(cars.map(key)), b = all(T).map(key); assert.ok(b.filter((k) => a.has(k)).length >= b.length * 0.9, 'as good as the same wherever you came from');
+  // the lamps between the two rows stand in no car of either
+  const lamps = [...S.plans.entries()].filter(([r]) => r.lot).flatMap(([, p]) => p.lamps); assert.ok(lamps.length >= 3 && lamps.every((l) => cars.every((c) => Math.hypot(c.x - l.x, c.z - l.z) >= STREET.CLEAR)), `${lamps.length}`); for (const l of lamps) assert.ok(S.beside(l.x + 1, l.z, 1.1)); assert.ok(!S.beside(-500, 0, 5));
   // solid: inside its outline and below its roof, and nowhere else
   const c = cars[0]; assert.ok(S.hit(c.x, c.y + 0.5, c.z) && !S.hit(c.x, c.y + 3.5, c.z) && !S.hit(20, 5.5, 0)); for (const q of [0.45, 0.55]) assert.equal(S.hit(c.x + Math.sin(c.yaw) * CARS[c.kind].L * q, c.y + 0.5, c.z + Math.cos(c.yaw) * CARS[c.kind].L * q) && cars.length > 0, q < 0.5 || cars.some((d) => d !== c && Math.hypot(d.x - c.x - Math.sin(c.yaw) * CARS[c.kind].L * q, d.z - c.z - Math.cos(c.yaw) * CARS[c.kind].L * q) < 2.6 && S.hit(c.x + Math.sin(c.yaw) * CARS[c.kind].L * q, c.y + 0.5, c.z + Math.cos(c.yaw) * CARS[c.kind].L * q)));
 });
@@ -89,7 +94,7 @@ test('cars stand on their wheels on a slope, none where it is steep; the ground 
 });
 
 test('car paint: the shader hooks land', () => {
-  const L = THREE.ShaderLib.lambert, sh = { uniforms: {}, vertexShader: L.vertexShader, fragmentShader: L.fragmentShader }; carMaterial().onBeforeCompile(sh); for (const w of [PAINT_VERT_PARS, WHEEL_NORMAL, PAINT_VERT]) assert.ok(sh.vertexShader.includes(w)); for (const w of [PAINT_FRAG_PARS, PAINT_FUNCS, PAINT_COLOUR, PAINT_LIGHT]) assert.ok(sh.fragmentShader.includes(w)); assert.ok(sh.fragmentShader.indexOf(PAINT_COLOUR) < sh.fragmentShader.indexOf(PAINT_LIGHT)); assert.match(sh.vertexShader, /mix\(color, instanceColor\.rgb, tinted\)/);
+  const L = THREE.ShaderLib.lambert, sh = { uniforms: {}, vertexShader: L.vertexShader, fragmentShader: L.fragmentShader }; carMaterial().onBeforeCompile(sh); for (const w of [PAINT_VERT_PARS, WHEEL_NORMAL, PAINT_VERT]) assert.ok(sh.vertexShader.includes(w)); for (const w of [PAINT_FRAG_PARS, PAINT_FUNCS, PAINT_COLOUR, PAINT_LIGHT]) assert.ok(sh.fragmentShader.includes(w)); assert.ok(sh.fragmentShader.indexOf(PAINT_COLOUR) < sh.fragmentShader.indexOf(PAINT_LIGHT)); assert.match(sh.vertexShader, /mix\(color, instanceColor\.rgb, step\(0\.75, tinted\)\)/);
 });
 
 test('gardens: within 9 m of a house, its street within 26 m, nothing beyond, and quick to ask', () => {

@@ -79,6 +79,14 @@ test('up and down, and which side of a thing is lit', () => {
   assert.ok(Math.abs(glowAt(F, G, 5, 100, 0, 1, [-1, 0]) - glowAt(F, G, 5, 100, 0, 1, [1, 0])) < 1e-9, 'the ground has no side');
 });
 
+test('the ground under a lift station is lit too, less by each lamp than under a street lamp, once the lift stands', () => {
+  const lines = new Map(), at = [{ x: 0, z: 0 }, { x: 2, z: 0 }], world = { ground: () => 100, buildings: { list: [], built: 1 }, street: { plans: new Map() }, liftLines: { lines, *lamps() { if (lines.size) yield* at; } } }, E = new EveningLight(null); let now = 0;
+  const go = () => { for (let k = 0; k < 3000; k++) E.update(world, 0, 0, 1, (now += 16)); };
+  go(); assert.equal(E.field ? E.field.lights : 0, 0); lines.set(1, {}); go(); assert.equal(E.field.lights, 2);
+  for (const [x, z] of [[0, 0], [1, 3], [-5, 2]]) { const want = at.reduce((s, l) => s + lampLight((x - l.x) ** 2 + (z - l.z) ** 2)[0], 0) * GLOW.STATION; assert.ok(Math.abs(E.at(x, 100, z) - want) < 0.03, `${x} ${z}: ${E.at(x, 100, z)} ${want}`); }
+  assert.ok(GLOW.STATION < 1 && 2 * GLOW.STATION <= 1); lines.clear(); go(); assert.equal(E.field.lights, 0, 'and dark again without it');
+});
+
 test('the driver: evenings only, a slice a frame, the texture holds what the field says', () => {
   const flat = () => 100, list = []; for (let i = 0; i < 40; i++) list.push(built(ALPS, (i + 1) * 7919, box((i % 8) * 26 - 100, Math.floor(i / 8) * 26 - 60)));
   const lamp = (x, z) => ({ x, y: 100, z, dx: 1, dz: 0 }), world = { ground: flat, buildings: { list, built: 1 }, street: { plans: new Map([[1, { lamps: [lamp(0, -20), { ...lamp(3, 0), y: null }] }], [2, null]]) } }, E = new EveningLight(null); let now = 0, frames = 0;
