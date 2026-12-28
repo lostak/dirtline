@@ -43,7 +43,7 @@ export function cleanMix(g, tier = 'medium') { const own = mixOf(TIERS.includes(
 export const tierOf = (g) => TIERS.find((t) => { const m = mixOf(t); return ROWS.every((r) => m[r.k] === g[r.k]); }) || null;
 
 // which fields of a mix (src/world.js QUALITY) each row brings along
-export const FIELDS = { land: ['radius', 'seg', 'tol', 'backdrop'], ground: ['img', 'aniso', 'cover'], view: ['far'], trees: ['treeLod', 'treeChunks', 'treeRings', 'treeMax', 'treeSpacing', 'forest', 'spires'], rocks: ['crags', 'rocksR', 'dressFar', 'dressNear', 'featNear'] };
+export const FIELDS = { land: ['radius', 'seg', 'tol', 'backdrop'], ground: ['img', 'aniso', 'cover'], view: ['far'], trees: ['treeLod', 'treeChunks', 'treeRings', 'treeMax', 'treeSpacing', 'forest', 'spires'], rocks: ['crags', 'fine', 'rocksR', 'dressFar', 'dressNear', 'featNear'] };
 // the mix g as the settings the game runs on. Q3: { low, medium, high }
 export function qualityFrom(g, Q3) {
   const q = {}, put = (k, v) => { if (v !== undefined) q[k] = v; };

@@ -1,6 +1,7 @@
 // Draws the trail's rocks and roots (src/detail.js) near the rider: two instanced draw calls, refilled as
 // the rider moves. Each sits on the surface the tyres touch, so what you see is what the bike rides over.
 import * as THREE from '../vendor/three.module.min.js';
+import { finer } from './finer.js';
 import { partOf } from './matter.js';
 import { sent } from './sent.js';
 import { wettenAs } from './rain.js';
@@ -30,18 +31,19 @@ export function wornNormals(g, hard) {
 // other one's), and each stone is one or the other by where it lies (TWO_GLSL); scale and yaw do the rest.
 const ROUND = [[0.25, 1, 0.1, 0.72], [0.95, 0.35, 0.2, 0.74], [-0.7, 0.45, 0.6, 0.7], [-0.35, 0.5, -0.85, 0.66], [0.6, 0.3, -0.75, 0.82], [0.3, 0.25, 0.95, 0.8], [-1, 0.1, -0.15, 0.86], [-0.35, 0.9, 0.3, 0.8]];
 const BLOCK = [[0.14, 1, 0.06, 0.6], [1, 0.16, 0.12, 0.74], [-0.9, 0.12, 0.42, 0.78], [0.12, 0.1, 1, 0.68], [0.25, 0.14, -1, 0.72], [-0.6, 0.55, -0.55, 0.76], [0.75, 0.7, 0.6, 0.86]];
-function stoneShape(cuts) {
-  const g = new THREE.IcosahedronGeometry(1, 2), P = g.attributes.position; let top = 0;
+function stoneShape(cuts, fine = 1) {
+  let g = new THREE.IcosahedronGeometry(1, 2), P = g.attributes.position, top = 0;
   for (let i = 0; i < P.count; i++) {
     const x = P.getX(i), y = P.getY(i), z = P.getZ(i), h = Math.sin(x * 12.9898 + y * 78.233 + z * 37.719) * 43758.5453;
     let k = 1; for (const [a, b, c, d] of cuts) { const l = Math.hypot(a, b, c), t = (x * a + y * b + z * c) / l; if (t > 0.05) k = Math.min(k, d / t); }
     k *= 0.97 + 0.06 * (h - Math.floor(h)); P.setXYZ(i, x * k * 1.12, y * k, z * k * 1.12); top = Math.max(top, y * k);
   }
-  for (let i = 0; i < P.count; i++) if (P.getY(i) > 0) P.setY(i, P.getY(i) / top);
-  return faceWays(wornNormals(g, 0.4));
+  const stand = () => { for (let i = 0; i < P.count; i++) if (P.getY(i) > 0) P.setY(i, P.getY(i) / top); }; stand(); if (fine <= 1) return faceWays(wornNormals(g, 0.4));
+  // near you (src/finer.js): its edges rounded, just as tall, each face with the texture the plain one has
+  for (const n of ['normal', 'uv']) g.deleteAttribute(n); g = finer(faceWays(g), fine); P = g.attributes.position; top = 0; for (let i = 0; i < P.count; i++) top = Math.max(top, P.getY(i)); stand(); return wornNormals(g, 0.12);
 }
-export function rockGeometry() {
-  const g = stoneShape(ROUND), P = g.attributes.position, b = stoneShape(BLOCK), W = g.attributes.way, col = new Float32Array(P.count * 3);
+export function rockGeometry(fine = 1) {
+  const g = stoneShape(ROUND, fine), P = g.attributes.position, b = stoneShape(BLOCK, fine), W = g.attributes.way, col = new Float32Array(P.count * 3);
   for (let i = 0; i < P.count; i++) { const v = 0.62 + 0.38 * Math.max(0, Math.min(1, (P.getY(i) + 0.35) / 1.2)); col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = v; }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setAttribute('alt', b.attributes.position); g.setAttribute('altN', b.attributes.normal);
   g.setAttribute('altWay', b.attributes.way); return g;
@@ -207,23 +209,26 @@ export function lie(q, fx, fz, d) { const k = Math.min(1, d / Math.max(1e-9, Mat
 // moss on a trail's stones, where they lie in the woods: tyres and boots keep it off the small ones ([all, by chance, a metre of radius])
 export const MOSS = { TRAIL: [0.25, 0.35, 0.9] };
 
+// the stones right by you have rounder shapes: within R m (looked at anew every 5 m you ride), of LEAST m radius, so many at most
+export const CLOSE = { R: 17, LEAST: 0.07, MOST: 90 };
+
 export class TrailDetailView {
   // R: draw radius around the rider (m)
-  constructor(root, R) {
+  constructor(root, R, fine = 1) {
     this.root = root; this.R = R; this.cx = Infinity; this.cz = Infinity; this.index = null;
     const mat = nearer(stoneLook(wettenAs(new THREE.MeshLambertMaterial({ vertexColors: true }), 'rock', undefined, 'rock', MOSSED), 1, true, seatY));
     this.rocks = new THREE.InstancedMesh(cutBelow(rockGeometry(), seatY), mat, 4000);
+    this.close = fine > 1 ? new THREE.InstancedMesh(cutBelow(rockGeometry(fine), seatY), mat, CLOSE.MOST) : null; this.all = [this.rocks, this.close].filter(Boolean);   // (those right by you)
     this.roots = new THREE.InstancedMesh(rootGeometry(), nearer(rootMaterial()), 2500);
     this.shape = new THREE.InstancedBufferAttribute(new Float32Array(2500 * 4), 4); this.shape.setUsage(THREE.DynamicDrawUsage); this.roots.geometry.setAttribute('aRoot', this.shape);
     this.curve = new THREE.InstancedBufferAttribute(new Float32Array(2500), 1); this.curve.setUsage(THREE.DynamicDrawUsage); this.roots.geometry.setAttribute('aRootY', this.curve);
-    for (const im of [this.rocks, this.roots]) {
+    for (const im of [...this.all, this.roots]) {
       im.count = 0; im.frustumCulled = false; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       root.add(im);
     }
-    overShade(this.rocks);
-    this.moss = new THREE.InstancedBufferAttribute(new Float32Array(4000), 1); this.moss.setUsage(THREE.DynamicDrawUsage); this.rocks.geometry.setAttribute('aMoss', this.moss);
+    for (const im of this.all) { overShade(im); im.geometry.setAttribute('aMoss', new THREE.InstancedBufferAttribute(new Float32Array(im.instanceMatrix.count), 1).setUsage(THREE.DynamicDrawUsage)); } this.moss = this.rocks.geometry.attributes.aMoss;
     this.roots.renderOrder = 1.2;   // they fade into the dirt: after the trails (1) and roads (1.1), before tracks and shadows (2)
-    this.rocks.setColorAt(0, new THREE.Color(1, 1, 1)); this.rocks.instanceColor.setUsage(THREE.DynamicDrawUsage);
+    for (const im of this.all) { im.setColorAt(0, new THREE.Color(1, 1, 1)); im.instanceColor.setUsage(THREE.DynamicDrawUsage); }
   }
   turn = 0; lying = [];   // where the stones lie, and how the ground falls there: their shadows (src/groundshade.js)
   setIndex(index) { this.index = index; this.cx = this.cz = Infinity; }
@@ -238,18 +243,18 @@ export class TrailDetailView {
     this.cx = x; this.cz = z;
     const items = this.more ? [...this.index.near(x, z, this.R), ...this.more(x, z, this.R)] : this.index.near(x, z, this.R);
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), s = new THREE.Vector3(), c = new THREE.Color(), tip = new THREE.Quaternion();
-    let nr = 0, nt = 0; const lying = [];
+    let nr = 0, nt = 0, nc = 0; const lying = [];
     for (const it of items) {
       if (it.kind === 'root' && this.known && !this.known(it.x, it.z)) continue;
       const y = base(it.x, it.z);
       if (it.kind === 'rock') {
-        if (nr >= this.rocks.instanceMatrix.count) continue;
+        const by = this.close && nc < CLOSE.MOST && it.r > CLOSE.LEAST && (it.x - x) ** 2 + (it.z - z) ** 2 < CLOSE.R ** 2, im = by ? this.close : this.rocks, at = by ? nc : nr; if (at >= im.instanceMatrix.count) continue;
         // lying on the slope, not standing up from it
         q.setFromAxisAngle(up, it.yaw); const fx = y - base(it.x + 0.4, it.z), fz = y - base(it.x, it.z + 0.4); q.premultiply(lie(tip, fx, fz, 0.4)); if (it.h > 0.04) lying.push({ x: it.x, y, z: it.z, r: it.r, h: it.h, fx: fx / 0.4, fz: fz / 0.4 });
         // ellipsoid r x 1.6h x r, sunk so its top stands h above the surface, as the physics bump does
         s.set(it.r, it.h * SEAT.TALL, it.r * (0.8 + it.tone * 0.4)); p.set(it.x, y - it.h * SEAT.SUNK, it.z);
-        m.compose(p, q, s); this.rocks.setMatrixAt(nr, m);
-        c.setRGB(...stoneColor(tint(it.x, it.z), it.tone)); this.rocks.setColorAt(nr, c); this.moss.array[nr] = this.mossy ? this.mossy(it.x, it.z) * Math.min(1, MOSS.TRAIL[0] + it.tone * MOSS.TRAIL[1] + it.r * MOSS.TRAIL[2]) : 0; nr++;
+        m.compose(p, q, s); im.setMatrixAt(at, m);
+        c.setRGB(...stoneColor(tint(it.x, it.z), it.tone)); im.setColorAt(at, c); im.geometry.attributes.aMoss.array[at] = this.mossy ? this.mossy(it.x, it.z) * Math.min(1, MOSS.TRAIL[0] + it.tone * MOSS.TRAIL[1] + it.r * MOSS.TRAIL[2]) : 0; if (by) nc++; else nr++;
       } else {
         if (nt >= this.roots.instanceMatrix.count) continue;
         // lying along the ground, down its slope and over its curve: a level one stood out of a bank at one end
@@ -260,8 +265,9 @@ export class TrailDetailView {
       }
     }
     this.rocks.count = nr; this.roots.count = nt;
+    if (this.close) { this.close.count = nc; if (nc) sent(nc, this.close.instanceMatrix, this.close.instanceColor, this.close.geometry.attributes.aMoss); }
     if (nr) sent(nr, this.rocks.instanceMatrix, this.rocks.instanceColor, this.moss); if (nt) sent(nt, this.roots.instanceMatrix, this.shape, this.curve, this.roots.instanceColor);
-    this.shown = nr + nt; this.lying = lying; this.turn++;
+    this.shown = nr + nt + nc; this.lying = lying; this.turn++;
   }
-  dispose() { for (const im of [this.rocks, this.roots]) { this.root.remove(im); im.geometry.dispose(); im.material.dispose(); im.dispose(); } }
+  dispose() { for (const im of [...this.all, this.roots]) { this.root.remove(im); im.geometry.dispose(); im.material.dispose(); im.dispose(); } }
 }

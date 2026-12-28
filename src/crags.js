@@ -4,6 +4,7 @@
 // half-buried, slope-tilted rock, more of them the steeper it gets: two instanced draws (full and light rocks),
 // built a chunk at a time within a frame budget. plantCrags is pure (tested); Crags wires it to three.js.
 import * as THREE from '../vendor/three.module.min.js';
+import { finer } from './finer.js';
 import { sent } from './sent.js';
 import { wettenAs } from './rain.js';
 import { rockColor } from './cliff.js';
@@ -20,6 +21,7 @@ export const CRAGS = {
   ODDS: 0.42,         // share of sites with a crag at FULL
   MIN: 2.2, MAX: 8,   // m: rock radius range (steeper faces carry the bigger blocks)
   NEAR: 220,          // m: full rocks inside this, light ones beyond
+  CLOSE: { R: 70, MOST: 26, round: 0.6, rough: 0.035 },   // rounder and rougher ones inside this many m (looked at anew every 30), so many at most (src/finer.js)
   SINK: 0.5,          // how deep one sits in the slope (of its radius, into the face)
   RUBBLE: { N: [2, 5], SIZE: [0.12, 0.4], OUT: [0.8, 2.3], R: 330 },   // what broke off it: so many pieces, so big and so far down the slope from it (of its radius), drawn out to R m
   RED: [0.17, 0.24], HUE: 0.72, // no red block is darker than this or lighter than that, linear (lighter, and the red of it shone pink), and how far it takes the sandstone's own hue
@@ -64,8 +66,8 @@ export function plantCrags(w, ci, cj, C = CRAGS.CHUNK, S = CRAGS.S) {
 }
 
 // a blocky, faceted rock: an icosahedron pushed into flat-topped, layered shapes (detail 1 near, 0 far)
-export function cragGeometry(detail = 1) {
-  const g = new THREE.IcosahedronGeometry(1, detail), P = g.attributes.position, seen = new Map();
+export function cragGeometry(detail = 1, fine = 1) {
+  let g = new THREE.IcosahedronGeometry(1, detail), P = g.attributes.position; const seen = new Map();
   for (let i = 0; i < P.count; i++) {
     const x = P.getX(i), y = P.getY(i), z = P.getZ(i), key = `${x.toFixed(3)},${y.toFixed(3)},${z.toFixed(3)}`;
     let k = seen.get(key);
@@ -74,12 +76,14 @@ export function cragGeometry(detail = 1) {
     const yb = Math.round(y * 2.2) / 2.2, yy = y * 0.45 + yb * 0.55;
     P.setXYZ(i, x * k * (y < 0 ? 1.15 : 1), Math.min(0.62, yy) * k, z * k * (y < 0 ? 1.15 : 1));
   }
-  wornNormals(g, 0.55);
+  // (close to you, up to 8 m of it: broken edges with a curve to them, src/finer.js)
+  if (fine > 1) { for (const n of ['normal', 'uv']) g.deleteAttribute(n); g = finer(faceWays(g), fine, CRAGS.CLOSE); P = g.attributes.position; }
+  wornNormals(g, fine > 1 ? 0.3 : 0.55);
   const col = new Float32Array(P.count * 3);
   for (let i = 0; i < P.count; i++) { const v = 0.45 + 0.55 * smooth((P.getY(i) + 0.35) / 0.75);   // (dark where it goes into the ground)
     col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = v; }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  return faceWays(g);
+  return fine > 1 ? g : faceWays(g);
 }
 
 export class Crags {
@@ -97,6 +101,8 @@ export class Crags {
       root.add(im);
       return im;
     });
+    this.close = null; if (quality.fine > 1) { const im = this.close = new THREE.InstancedMesh(cragGeometry(1, quality.fine), mat, CRAGS.CLOSE.MOST); im.count = 0; im.frustumCulled = im.castShadow = im.receiveShadow = false; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.setColorAt(0, new THREE.Color(1, 1, 1)); im.instanceColor.setUsage(THREE.DynamicDrawUsage); root.add(im); }
+    this.all = this.close ? [...this.meshes, this.close] : this.meshes;
     this.count = 0;
   }
   update(x, z, budgetMs = 1) {
@@ -125,13 +131,13 @@ export class Crags {
   }
   rebuild(want) {
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), q2 = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(), col = new THREE.Color();
-    const up = new THREE.Vector3(0, 1, 0), axis = new THREE.Vector3(), n = [0, 0], R2 = this.q.R * this.q.R, N2 = CRAGS.NEAR * CRAGS.NEAR;
+    const up = new THREE.Vector3(0, 1, 0), axis = new THREE.Vector3(), n = [0, 0, 0], C2 = this.close ? CRAGS.CLOSE.R ** 2 : -1, R2 = this.q.R * this.q.R, N2 = CRAGS.NEAR * CRAGS.NEAR;
     for (const [, ci, cj] of want) {
       const ch = this.chunks.get(ci * 100003 + cj); if (!ch) continue;
       for (const a of [ch.rocks, ch.rubble]) for (let k = 0; k < a.length; k += 8) {
         const x = a[k], y = a[k + 1], z = a[k + 2], r = a[k + 3], d2 = (x - this.cx) ** 2 + (z - this.cz) ** 2;
         const bit = a === ch.rubble; if (d2 > (bit ? CRAGS.RUBBLE.R ** 2 : R2)) continue;
-        const lod = bit || d2 > N2 ? 1 : 0, im = this.meshes[lod];
+        const lod = !bit && d2 < C2 && n[2] < CRAGS.CLOSE.MOST ? 2 : bit || d2 > N2 ? 1 : 0, im = this.all[lod];
         if (n[lod] >= im.instanceMatrix.count) continue;
         // lean into the face: tip the rock's up axis most of the way toward the slope (about the contour line)
         q.setFromAxisAngle(up, a[k + 4]);
@@ -148,12 +154,12 @@ export class Crags {
         im.setColorAt(n[lod], col); n[lod]++;
       }
     }
-    this.meshes.forEach((im, k) => { im.count = n[k]; sent(n[k], im.instanceMatrix, im.instanceColor); });
-    this.count = n[0] + n[1];
+    this.all.forEach((im, k) => { im.count = n[k]; sent(n[k], im.instanceMatrix, im.instanceColor); });
+    this.count = n[0] + n[1] + n[2];
   }
-  reset() { this.chunks.clear(); this.cx = this.cz = Infinity; for (const im of this.meshes) im.count = 0; this.count = 0; }
+  reset() { this.chunks.clear(); this.cx = this.cz = Infinity; for (const im of this.all) im.count = 0; this.count = 0; }
   dispose() {
-    for (const im of this.meshes) { this.root.remove(im); im.geometry.dispose(); im.dispose(); }
+    for (const im of this.all) { this.root.remove(im); im.geometry.dispose(); im.dispose(); }
     this.meshes[0].material.dispose();
     this.reset();
   }

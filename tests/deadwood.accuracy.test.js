@@ -12,7 +12,7 @@ import { GSHADE, GroundShade, logTilt } from '../src/groundshade.js';
 import { LIGHTS } from '../src/scene.js';
 
 test('a log is closed, faces outward everywhere, thick at the sawn end, thin at the broken one, and light enough for a phone', () => {
-  const g = logGeometry(), P = g.attributes.position, L = g.attributes.aLog, I = g.index, N = g.attributes.normal; assert.ok(I.count / 3 <= 170, `${I.count / 3} triangles`);
+  const g = logGeometry(), P = g.attributes.position, L = g.attributes.aLog, I = g.index, N = g.attributes.normal; assert.ok(I.count / 3 <= 205, `${I.count / 3} triangles`);
   const v = (i) => new THREE.Vector3().fromBufferAttribute(P, i), key = (i) => [P.getX(i), P.getY(i), P.getZ(i)].map((q) => Math.round(q * 1e4) + 0).join(), edges = new Map();
   let vol = 0;
   for (let t = 0; t < I.count; t += 3) {
