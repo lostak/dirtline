@@ -142,6 +142,8 @@ export class CastShade {
   }
   // the plain shapes, ahead of the first ride (some 10 ms, once: every rider shares them)
   warm(model) { model.traverse((o) => { if (o.isMesh) plainShape(o.geometry); }); }
+  // the graphics card lost the pictures: each is drawn anew
+  lost() { this.cells.length = 0; }
   // The same programs as the shadow pictures need, for src/ready.js to build before the first of them is drawn: [scene, camera, target]. The
   // rider's pieces as that picture has them: in its one flat colour, plain shapes (drawn for the first time, it held up the ride for them)
   pass(model) {

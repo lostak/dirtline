@@ -280,6 +280,8 @@
 <link rel="modulepreload" href="src/replay.js">
 <link rel="modulepreload" href="src/company.js">
 <link rel="modulepreload" href="src/fall.js">
+<link rel="modulepreload" href="src/pen.js">
+<link rel="modulepreload" href="src/regain.js">
 <link rel="modulepreload" href="src/main.js">
 <!-- the tile worker starts up beside the game's files, not after them: once those run, the page is too busy to help it (src/loader.js) -->
 <script>performance.setResourceTimingBufferSize && performance.setResourceTimingBufferSize(3000);   /* the browser remembers 250 files, the game has 200 of its own: src/swclient.js asks for updates by that list */
@@ -386,6 +388,14 @@ body.touch #map .maplibregl-ctrl-group button{width:44px;height:44px}
 #loadStage{margin:10px 0 18px;font-size:13px;color:var(--dim);min-height:20px}
 #loading .row{display:flex;gap:10px;flex-wrap:wrap}
 .tip{margin-top:20px;font-size:13px;color:#cfd3cc;border-left:2px solid var(--acc);padding-left:10px}
+
+/* ---------- the graphics are gone (src/regain.js) ---------- */
+#gone{position:fixed;inset:0;display:grid;place-items:center;z-index:60;overflow:auto;padding:calc(20px + var(--sat)) calc(20px + var(--sar)) calc(20px + var(--sab)) calc(20px + var(--sal));background:radial-gradient(1200px 600px at 50% 110%,rgba(255,122,47,.25),transparent 60%),linear-gradient(#0c1411,#0a0f0d)}
+#gone .box{width:min(440px,100%)}
+#gone h2{font-size:34px;line-height:1.05;text-transform:uppercase;text-wrap:balance}
+#gone p{margin:12px 0 20px;font-size:16px;line-height:1.45;color:#cfd3cc}
+#gone .bar i{width:35%;animation:gone 1.6s ease-in-out infinite alternate}@keyframes gone{to{transform:translateX(186%)}}
+@media (prefers-reduced-motion:reduce){#gone .bar i{animation:none;width:100%;opacity:.5}}
 
 /* ---------- HUD ---------- */
 #hud{position:fixed;inset:0;pointer-events:none;z-index:5}
@@ -991,6 +1001,7 @@ body.portal { -webkit-user-select: none; user-select: none; }
 </head>
 <body>
 <canvas id="c"></canvas>
+<div id="gone" class="hide" role="alert"><div class="box"><h2></h2><p></p><div class="bar"><i></i></div><button class="btn go">Try again</button></div></div>
 
 <div id="map"></div>
 <aside id="rail" class="glass">

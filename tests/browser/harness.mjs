@@ -17,8 +17,10 @@ try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require(
 // reports one makes that check fail, however it ends.
 const broken = new Set();
 export const shaderBroken = (text) => /WebGLProgram: Shader Error/.test(text);
+// a check that crashes the graphics says so just before: what three.js was compiling then is reported as broken, and made anew afterwards
+export const crash = { near: false };
 process.on('exit', () => { if (broken.size) { console.error(`A shader did not compile, so something was not drawn:\n${[...broken].join('\n')}`); process.exitCode = 1; } });
-const listen = (page) => page.on('console', (m) => { if (shaderBroken(m.text())) broken.add(m.text().slice(0, 500)); });
+const listen = (page) => page.on('console', (m) => { if (/WebGLRenderer: Context Lost/.test(m.text())) crash.near = false; if (shaderBroken(m.text()) && !crash.near) broken.add(m.text().slice(0, 500)); });
 {
   const launch = chromium.launch.bind(chromium);
   chromium = { launch: async (o) => { const b = await launch(o); for (const k of ['newContext', 'newPage']) { const make = b[k].bind(b); b[k] = async (...a) => { const got = await make(...a); if (k === 'newPage') listen(got); else got.on('page', listen); return got; }; } return b; } };
@@ -136,7 +138,8 @@ export async function boot(browser, origin, view, url, errors, settings = {}, sh
   await page.evaluate(helpers, V.insets);
   return { page, ctx, ins: V.insets };
 }
-export async function setup(ctx, origin, { imagery = false, ...settings }) {
+// once: a page that opens anew finds the settings as it left them
+export async function setup(ctx, origin, { imagery = false, once = false, ...settings }) {
   await ctx.routeWebSocket(/./, (ws) => ws.close());
   await ctx.route('**/*', (rt) => {
     const u = rt.request().url();
@@ -147,8 +150,8 @@ export async function setup(ctx, origin, { imagery = false, ...settings }) {
     if (im) return rt.fulfill({ status: 200, contentType: 'image/png', body: imageryTile(Number(im[1]), Number(im[3]), Number(im[2])), headers: { 'access-control-allow-origin': '*' } });
     return rt.abort();
   });
-  await ctx.addInitScript(({ rt, renderEvery, ...s }) => {
-    localStorage.setItem('dirtline:settings', JSON.stringify({ quality: 'low', qv: 2, tutDone: '1', sound: '0', online: '0', season: 'summer', ...s }));
+  await ctx.addInitScript(({ rt, renderEvery, once, ...s }) => {
+    if (!once || !localStorage.getItem('dirtline:settings')) localStorage.setItem('dirtline:settings', JSON.stringify({ quality: 'low', qv: 2, tutDone: '1', sound: '0', online: '0', season: 'summer', ...s }));
     if (rt) localStorage.setItem('dirtline:rt', rt);   // rt: 'local' = ride together between tabs, no network
     // renderEvery: draw one frame in N (src/main.js) where only the page is checked, not the picture:
     // hosted CI's software GL takes seconds a frame, which holds clicks and taps past their timeouts
@@ -157,7 +160,7 @@ export async function setup(ctx, origin, { imagery = false, ...settings }) {
     globalThis.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [T])); } static now() { return T; } };
     let a = 12345;
     Math.random = () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-  }, settings);
+  }, { ...settings, once });
 }
 
 // Wait until the bike has rolled `metres` from p0. The limit is ride time, not wall time: the game steps at most

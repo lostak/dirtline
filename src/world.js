@@ -84,6 +84,7 @@ import { hayAt } from './hay-at.js';
 import { grovesAt, OLIVE } from './grove-at.js';
 import { steamAt } from './steam-at.js';
 import { TrailIndex, FeatureIndex, TREAD, featureHeight, featureProfile, belowLip, BANKED, DIFF, UNRATED, pointAt } from './trails.js';
+import { painted } from './pen.js';
 
 // riding on a road: asphalt grips and rolls best and is smooth; gravel roads in between trail and asphalt
 export const roadSurface = (r, n) => ({ onTrail: false, road: r.cls, paved: !!r.paved, grip: r.paved ? 1.12 : 0.98, roll: r.paved ? 0.008 : 0.016, rough: r.paved ? 0.02 : 0.3, dir: n ? n.dir : null, dist: n ? n.dist : 99, cx: n && n.x, cz: n && n.z, trail: n && n.trail });
@@ -1420,7 +1421,7 @@ export class World {
     return this.loader.request({ kind: 'image', look: true, ...job, woods: this.woodsJob(BZ), priority: LOOK.BACK, urgent: z === LOOK.ZOOM, stillWanted: wanted }).then((r) => {
       if (!r.ok) return null;
       if (this.disposed) { r.bitmap.close && r.bitmap.close(); return null; }
-      const tex = r.bitmap instanceof HTMLCanvasElement ? new THREE.CanvasTexture(r.bitmap) : new THREE.Texture(r.bitmap);
+      const tex = r.bitmap instanceof HTMLCanvasElement ? painted(r.bitmap) : new THREE.Texture(r.bitmap);
       tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; return tex;
     });
   }
@@ -1477,7 +1478,7 @@ export class World {
       this.upload(() => UPLOAD.image(t.ring), () => {
         t.imgPending = false;
         if (this.tiles.get(t.key) !== t || !t.mesh) { r.bitmap && r.bitmap.close && r.bitmap.close(); return; }
-        const tex = r.bitmap instanceof HTMLCanvasElement ? new THREE.CanvasTexture(r.bitmap) : new THREE.Texture(r.bitmap);
+        const tex = r.bitmap instanceof HTMLCanvasElement ? painted(r.bitmap) : new THREE.Texture(r.bitmap);
         tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = Math.min(this.maxAniso, this.q.aniso);
         tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.needsUpdate = true;
         this.firstLook.done(t);
@@ -1787,7 +1788,7 @@ export class World {
             if (!ri.ok || (b.photo && !betterPhoto(b.photo, 0, ri))) return;
             b.photo = { k: 0, canopy: true, imgSharp: ri.partial ? ri.sharp : Infinity, imgBare: ri.bare || 0 };
             this.upload(40, () => {
-              const tex = ri.bitmap instanceof HTMLCanvasElement ? new THREE.CanvasTexture(ri.bitmap) : new THREE.Texture(ri.bitmap);
+              const tex = ri.bitmap instanceof HTMLCanvasElement ? painted(ri.bitmap) : new THREE.Texture(ri.bitmap);
               tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.needsUpdate = true;
               this.firstLook.done(b);
               const old = b.mesh.material.map;
@@ -1835,7 +1836,7 @@ export class World {
         b.photo = { k: 0, canopy: true, imgSharp: ri.partial ? ri.sharp : Infinity, imgBare: ri.bare || 0 };
         this.upload(47, () => {
           if (gone()) return;
-          const tex = ri.bitmap instanceof HTMLCanvasElement ? new THREE.CanvasTexture(ri.bitmap) : new THREE.Texture(ri.bitmap);
+          const tex = ri.bitmap instanceof HTMLCanvasElement ? painted(ri.bitmap) : new THREE.Texture(ri.bitmap);
           tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.needsUpdate = true;
           const old = b.mesh.material.map;
           b.mesh.material.map = tex; b.mesh.material.needsUpdate = !old || old === placeholder;

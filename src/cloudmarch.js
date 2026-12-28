@@ -116,5 +116,5 @@ export class CloudMarch {
     return true;
   }
   /** the graphics card lost what was marched: again from the start */
-  lost() { this.shown = this.next = -1; this.of = this.ats = null; VOL_U.volK.value.x = VOL_U.volK.value.y = 0; }
+  lost() { this.shown = this.next = -1; this.of = this.ats = null; this.ready = undefined; VOL_U.volK.value.x = VOL_U.volK.value.y = 0; }
 }

@@ -5,6 +5,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { WET_U, wettenAs } from './rain.js';
 import { windowLight } from './scene.js';
+import { painted, pen, pixels, repainted, stamp } from './pen.js';
 
 export const ARCH = { HIGH: 3.15, BAND: 0.78, SIDE: 0.75, POST: 0.105, SHOW: 700, BACK: 15 };   // BACK: the finish counts that far before a trail's end (src/runs.js Run.tick)
 export const GATE = {
@@ -123,7 +124,7 @@ function contours(g, W, H, seed, ink) {
 // the picture's lower part: wood, straw, rope and tape, the same for every gate, painted once
 let timber = null;
 function paintTimber(cv) {
-  const [W, H] = GATE.PX, h = GATE.CLOTH; cv.width = W; cv.height = H - h; const g = cv.getContext('2d'); g.translate(0, -h); g.fillStyle = '#5b4630'; g.fillRect(0, h, W, H - h);
+  const [W, H] = GATE.PX, h = GATE.CLOTH; cv.width = W; cv.height = H - h; const g = pen(cv); g.translate(0, -h); g.fillStyle = '#5b4630'; g.fillRect(0, h, W, H - h);
   peeled(g, ART.log); straw(g, ART.straw);
   const [rx, ry, rX, rY] = ART.rope; g.fillStyle = '#b49a6a'; g.fillRect(rx - 2, ry - 2, rX - rx + 4, rY - ry + 4); g.strokeStyle = 'rgba(70,50,24,.8)'; g.lineWidth = 2.5; for (let x = rx - 2; x < rX + 2; x += 8) { g.beginPath(); g.moveTo(x, ry - 2); g.lineTo(x + 3, rY + 2); g.stroke(); }
   for (const [k, c] of [['black', '#15181a'], ['steel', '#8b9297']]) { const [a, b, c1, d] = ART[k]; g.fillStyle = c; g.fillRect(a - 2, b - 2, c1 - a + 4, d - b + 4); }
@@ -132,7 +133,7 @@ function paintTimber(cv) {
 }
 // symbol(g, diff, x, y, r): the trail's rating
 export function paintGate(cv, word, r, symbol) {
-  const g = cv.getContext('2d'), [W] = GATE.PX, h = GATE.CLOTH, end = word === 'FINISH', dark = '#161c1f', band = 92, seed = (r.name || '').length * 3.7 + (r.name || 'x').charCodeAt(0);
+  const g = pen(cv), [W] = GATE.PX, h = GATE.CLOTH, end = word === 'FINISH', dark = '#161c1f', band = 92, seed = (r.name || '').length * 3.7 + (r.name || 'x').charCodeAt(0);
   const back = g.createLinearGradient(0, 0, W, h); for (const [t, c] of end ? [[0, '#f1ede3'], [1, '#dcd6c8']] : [[0, '#f27a1f'], [0.55, '#e4590f'], [1, '#c8440a']]) back.addColorStop(t, c); g.fillStyle = back; g.fillRect(0, 0, W, h);
   contours(g, W, h - band, seed, end ? 'rgba(40,46,48,.16)' : 'rgba(110,28,0,.3)');
   if (end) { const q = 32; for (let y = 0; y < Math.ceil((h - band) / q); y++) for (let x = 0; x < 5; x++) for (const s of [0, 1]) { g.fillStyle = (x + y) & 1 ? dark : '#f4f1ea'; const X = x * q + (h - band - y * q) * 0.16 - 40; g.fillRect(s ? W - X - q : X, y * q, q + 1, q + 1); } }
@@ -142,23 +143,23 @@ export function paintGate(cv, word, r, symbol) {
   let px = 66; do g.font = `700 ${px}px ${FONT}`; while (g.measureText(r.name || '').width > W - 230 && --px > 22); const nw = Math.min(W - 230, g.measureText(r.name || '').width), my = h - band / 2 + 4; g.fillStyle = '#fffaf0'; g.fillText(r.name || '', W / 2 + 36, my); if (symbol) symbol(g, r.diff, W / 2 + 36 - nw / 2 - 52, my - 1, 26);
   // hems, sewn, and the eyelets
   g.fillStyle = 'rgba(0,0,0,.2)'; g.fillRect(0, 0, W, 3); g.fillRect(0, h - 3, W, 3); g.setLineDash?.([7, 5]); g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 1.5; g.strokeRect(9, 9, W - 18, h - 18); g.setLineDash?.([]);
-  timber ||= paintTimber(document.createElement('canvas')); g.drawImage(timber, 0, h);
+  timber ||= pixels(paintTimber(document.createElement('canvas'))); g.drawImage(stamp(timber), 0, h);
 }
 // a split's flag, twice, foot to foot and lying on its side: the right half for where it flies to the right as you look at it, the left half for the
 // other way; so each reads the right way round, and the pole's edge is on top in both
 export function paintSplit(cv, n) {
-  const g = cv.getContext('2d'), [W] = GATE.PX, h = GATE.CLOTH; g.save(); g.scale(cv.width / W, cv.height / GATE.PX[1]);
+  const g = pen(cv), [W] = GATE.PX, h = GATE.CLOTH; g.save(); g.scale(cv.width / W, cv.height / GATE.PX[1]);
   const back = g.createLinearGradient(0, 0, W, 0); for (const [t, c] of [[0, '#f27a1f'], [0.5, '#c8440a'], [1, '#f27a1f']]) back.addColorStop(t, c); g.fillStyle = back; g.fillRect(0, 0, W, h); contours(g, W, h, 4.7 + n * 3.1, 'rgba(110,28,0,.3)');
   g.fillStyle = '#f4f1ea'; g.fillRect(W / 2 - 158, 0, 316, h); g.fillStyle = '#161c1f'; g.fillRect(W / 2 - 150, 0, 300, h);
   g.textAlign = 'center'; g.textBaseline = 'middle'; const wide = h / GATE.FLAG.WIDE / (W / 2 / GATE.FLAG.TALL), put = (text, px, up, fill, shade) => { for (const s of [1, -1]) { g.save(); g.translate(W / 2 + s * up * W / 2, h / 2); g.rotate(Math.PI / 2 * s); g.scale(wide, 1); g.font = `italic 800 ${px}px ${FONT}`; if (shade) { g.fillStyle = shade; g.fillText(text, 4, 6); } g.fillStyle = fill; g.fillText(text, 0, 0); g.restore(); } };
   put(String(n), 300, 0.62, '#fffaf0', 'rgba(90,22,0,.55)'); put('SPLIT', 74, 0.15, '#f4f1ea');
-  timber ||= paintTimber(document.createElement('canvas')); g.drawImage(timber, 0, h); g.restore();
+  timber ||= pixels(paintTimber(document.createElement('canvas'))); g.drawImage(stamp(timber), 0, h); g.restore();
 }
 // a clock of lit bars. Digits, ':', '.', 'G', 'O' and '-'
 export const SEVEN = { 0: 'abcdef', 1: 'bc', 2: 'abged', 3: 'abgcd', 4: 'fgbc', 5: 'afgcd', 6: 'afgedc', 7: 'abc', 8: 'abcdefg', 9: 'abcdfg', G: 'afedc', O: 'abcdef', '-': 'g' };
 const BARS = { a: [0.18, 0, 0.64, 0.13], b: [0.84, 0.1, 0.16, 0.36], c: [0.84, 0.54, 0.16, 0.36], d: [0.18, 0.87, 0.64, 0.13], e: [0, 0.54, 0.16, 0.36], f: [0, 0.1, 0.16, 0.36], g: [0.18, 0.435, 0.64, 0.13] };
 export function paintClock(cv, text) {
-  const g = cv.getContext('2d'), [W, H] = GATE.CLOCK_PX, w = 27, h = 44, gap = 9, wide = (c) => (c === ':' || c === '.' ? 9 : w), all = [...text].reduce((a, c) => a + wide(c) + gap, -gap); let x = (W - all) / 2; const y = (H - h) / 2;
+  const g = pen(cv), [W, H] = GATE.CLOCK_PX, w = 27, h = 44, gap = 9, wide = (c) => (c === ':' || c === '.' ? 9 : w), all = [...text].reduce((a, c) => a + wide(c) + gap, -gap); let x = (W - all) / 2; const y = (H - h) / 2;
   g.fillStyle = '#070808'; g.fillRect(0, 0, W, H);
   for (const c of text) { if (c === ':' || c === '.') { g.fillStyle = '#ff5a1a'; for (const q of c === ':' ? [0.25, 0.65] : [0.86]) g.fillRect(x + 1, y + h * q, 7, 7); } else for (const b in BARS) { const [bx, by, bw, bh] = BARS[b]; g.fillStyle = (SEVEN[c] || '').includes(b) ? '#ff5a1a' : '#1d100b'; g.fillRect(x + bx * w, y + by * h, bw * w, bh * h); } x += wide(c) + gap; }
 }
@@ -186,9 +187,9 @@ export function gateMaterial(map) {
 }
 export class Clock {
   constructor() {
-    this.cv = document.createElement('canvas'); [this.cv.width, this.cv.height] = GATE.CLOCK_PX; this.map = new THREE.CanvasTexture(this.cv); this.map.colorSpace = THREE.SRGBColorSpace; this.map.generateMipmaps = false; this.map.minFilter = THREE.LinearFilter; this.text = null;
+    this.cv = document.createElement('canvas'); [this.cv.width, this.cv.height] = GATE.CLOCK_PX; this.map = painted(this.cv); this.map.generateMipmaps = false; this.map.minFilter = THREE.LinearFilter; this.text = null;
     this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(...GATE.CLOCK), new THREE.MeshBasicMaterial({ map: this.map })); this.show('0:00.0');
   }
-  show(text) { if (text === this.text) return false; this.text = text; paintClock(this.cv, text); this.map.needsUpdate = true; return true; }
+  show(text) { if (text === this.text) return false; this.text = text; paintClock(this.cv, text); repainted(this.map, this.cv); return true; }
   dispose() { this.mesh.geometry.dispose(); this.mesh.material.dispose(); this.map.dispose(); }
 }
