@@ -15,6 +15,7 @@
 // - there both see who is fastest on a trail (src/crewbest.js), and B rides against A's own line, sent when B asks for it;
 // - when A leaves, B stops drawing them.
 // Run: npm run test:browser
+import { GONE_MS } from '../../src/net/transport.js';
 import assert from 'node:assert/strict';
 import { chromium, serve, boot, WHISTLER } from './harness.mjs';
 
@@ -458,7 +459,8 @@ try {
 
   // A leaves: B stops drawing them
   await A.page.close();
-  await B.page.waitForFunction(() => window.__dirtline.together.crew.peers.size === 0, null, { timeout: 10000 });
+  // (a tab killed before it could say goodbye is taken off after GONE_MS of silence, src/net/transport.js: 15 s)
+  await B.page.waitForFunction(() => window.__dirtline.together.crew.peers.size === 0, null, { timeout: GONE_MS + 10000 });
   await B.page.waitForFunction(() => window.__dirtline.together.models.size === 0, null, { timeout: 5000 });
   // nobody there any more, and no crew: A's time and the line B got from A stay with B, to race on another day (src/friends.js)
   const alone = await B.page.evaluate((k) => { const d = window.__dirtline, t = d.together; t.renderBests(); const say = document.getElementById('crewBests').innerText.replace(/\s+/g, ' '); d.ride.nextRival = null; window.__was = d.ride.run && d.ride.run.rival; [...document.querySelectorAll('#crewBests [data-cb]')].find((b) => b.dataset.cb === k).click(); return say; }, held.key); console.log('on their own:', alone); assert.match(alone, /Alpha, 1\.5 s ahead of you ?1:00/);
