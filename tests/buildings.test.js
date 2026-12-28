@@ -87,8 +87,8 @@ test('L, T and cross shaped houses: a roof to each wing, that cross, over all of
 test('round and big ones: a pyramid roof on small odd shapes, a flat one behind a parapet on halls and towers', () => {
   const hex = Array.from({ length: 6 }, (_, i) => [6 * Math.cos(i * Math.PI / 3), 6 * Math.sin(i * Math.PI / 3)]);   // 94 m2
   for (const outer of [hex, [...hex].reverse()]) { const r = check(house({ outer, h: 6, id: 3 }), 50); assert.equal(r.kind, 'pyramid'); assert.ok(Math.abs(r.roofs - Math.abs(ringArea(offsetRing(outer, r.S.eave)))) < 1e-6, `pyramid roof ${r.roofs}`); }
-  const hall = check(house({ outer: [[0, 0], [150, 0], [150, 100], [0, 100]], h: 9, id: 4 }), 0);   // (a factory: what is no larger than a hotel gets a hotel's roof, tests/hotel.accuracy.test.js)
-  assert.equal(hall.kind, 'flat'); assert.ok(Math.abs(hall.roofs - 15000) < 1e-6, 'flat roof = footprint'); assert.ok(Math.abs(hall.maxY - (9 + BUILDING.PARAPET)) < 1e-9, 'parapet above the roof');
+  const hall = check(house({ outer: [[0, 0], [150, 0], [150, 100], [0, 100]], h: 20, id: 4 }), 0);   // (a factory: smaller ones are hotels, lower ones stores: tests/hotel.accuracy.test.js, tests/bigbox.accuracy.test.js)
+  assert.equal(hall.kind, 'flat'); assert.ok(Math.abs(hall.roofs - 15000) < 1e-6, 'flat roof = footprint'); assert.ok(Math.abs(hall.maxY - (20 + BUILDING.PARAPET)) < 1e-9, 'parapet above the roof');
   assert.equal(check(house({ outer: [[0, 0], [20, 0], [20, 15], [0, 15]], h: 40, id: 4 }), 0).kind, 'flat', 'nor a pitched roof on a tower');
 });
 

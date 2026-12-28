@@ -17,10 +17,10 @@ export const EAVE = {
 };
 // what hangs out over the front wall of a house, as src/house-dress.js builds it: { s0, s1: from .. to along the wall, D: how far out (m), y: the
 // underside of the lowest, step: from one to the next, n: how many } or null. deck: the storey of the first balcony, 0: none (firstDeck, src/shopfront.js)
-export function shelvesOf({ style: S, base, top, wings, front, trades, wall, doorUp = 0 }, deck) {
+export function shelvesOf({ style: S, base, top, wings, front, trades, wall, big, doorUp = 0 }, deck) {
   if (!front || !S) return null; const [A, B] = front, L = Math.hypot(B[0] - A[0], B[1] - A[1]);
   if (deck) { let n = 0; for (let k = deck; k < Math.min(S.storeys, 6) && base + k * S.floor + 1.8 <= top + (wings ? 1 : 0); k++) n++; const s0 = L > 14 ? 0.5 : L * 0.07; return n ? { s0, s1: L - s0, D: Math.min(DRESS.DEEP, Math.max(0.9, S.eave + 0.25)), y: base + deck * S.floor - DRESS.SLAB, step: S.floor, n } : null; }
-  if (S.hut || L <= 2.6 || (trades && trades.some((t) => t.i === wall && t.kind !== 'inn'))) return null;
+  if (S.hut || L <= 2.6 || (big && big.store) || (trades && trades.some((t) => t.i === wall && t.kind !== 'inn'))) return null;
   const n = Math.max(1, Math.round((L - 0.7) / 3.1)), k = 1 / Math.max(2.5, Math.min(3.9, (L - 0.7) / n)), s = L / 2 + (Math.floor((S.seed / 251) * n) + 0.5 - n / 2) / k; return { s0: s - 0.95, s1: s + 0.95, D: 1.1, y: base + doorUp + 2.3, step: 9, n: 1 };
 }
 // all of it for piece() (src/buildings.js) to measure from: a list of frames, one a wing. b: as above, and roof: its kind; null: nothing stands out over its walls

@@ -176,7 +176,7 @@ export function dress(b, M, piece, N = M, rails = fences()) {
     }
     // posts to the ground, where it reaches out far
     if (!solid && !masonry && deck === 1) for (const s of [s0, s1 - 0.16]) box(plank(s, s + 0.16, D - 0.16, D), y0 - 1.5, y0 + S.floor - DRESS.SLAB, wood);
-  } else if (!S.hut && L > 2.6 && !(b.trades && b.trades.some((t) => t.i === b.wall && t.kind !== 'inn'))) {
+  } else if (!S.hut && L > 2.6 && !(b.big && b.big.store) && !(b.trades && b.trades.some((t) => t.i === b.wall && t.kind !== 'inn'))) {
     // a little roof on two brackets over the door, and a step
     const { s, yd, y } = doorSpot(b), { deep: D = PORCH.DEEP, foot = yd - 0.6 } = b.porch || {}, tight = D < PORCH.DEEP, up = 0.45 * D / PORCH.DEEP, low = Math.min(foot, yd) - 0.15, R = { colour: S.roofColour, coat: S.roof }, Q = (a, o, h) => { const p = along(s + a, o); return [p[0], h, p[1]]; };
     quad(Q(-0.95, D, y), Q(0.95, D, y), Q(0.95, 0, y + up), Q(-0.95, 0, y + up), R, 1.9, D + 0.1); quad(Q(-0.95, D, y - 0.12), Q(0.95, D, y - 0.12), Q(0.95, D, y), Q(-0.95, D, y), wood, 1.9, 0.12); quad(Q(0.95, D, y - 0.12), Q(-0.95, D, y - 0.12), Q(-0.95, 0, y + up - 0.12), Q(0.95, 0, y + up - 0.12), boards, 1.2, 1.9);
