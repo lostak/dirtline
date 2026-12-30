@@ -116,6 +116,7 @@ import { dayKey, dailySpot, dailyRoute, dailyBoard, msToNextDay, dailyCondition,
 import { dailyPanelHtml, dailyResultHtml, streakNote } from './dailyview.js';
 import { startSW } from './swclient.js';
 import { portalName, portalFromPage, PortalSdk, loadSdk } from './portal.js';
+import { filterWords, cleanName, cleanMap } from './wordfilter.js';
 import { Recorder, MARKS, marksOf, markAt, Player, camAt, CAMS, CAM_NAME, photoScale, photoName, photoCaption, fmtClock, liftOf } from './replay.js';
 import { Company, withWords } from './company.js';
 
@@ -127,7 +128,7 @@ mark('main');
 const PORTAL = portalFromPage();
 const portalSdk = new PortalSdk(null);
 const portalUp = PORTAL ? loadSdk(PORTAL).then((sdk) => { portalSdk.sdk = sdk; return portalSdk.init(); }) : Promise.resolve(false);
-document.body.classList.toggle('portal', !!PORTAL);
+document.body.classList.toggle('portal', !!PORTAL); filterWords(!!PORTAL);
 let adPause = false;   // a portal ad is playing: the ride waits, the sound is off
 // a link into the game with these query params: on a portal, its own invite link (the game runs in its frame)
 // (a plain object keeps the old daily-link spelling: `at` as written, other values URI-encoded)
@@ -143,6 +144,8 @@ function adBreak(then) {
   if (!PORTAL || !portalSdk.ready) { then(); return; }
   portalSdk.midgame({ pause: () => { adPause = true; sound.sleep(); }, resume: () => { adPause = false; sound.rouse(); } }).then(() => then());
 }
+// a few real trails have names that are not for the portal's players (13 and up): the worst words are cut short, on a portal only
+function mildNames(area) { if (PORTAL) for (const t of [...area.trails, ...area.lifts]) t.name = cleanMap(t.name); }
 const soundWanted = () => settings.sound === '1' && !portalSdk.muted;
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const RADIUS = 5000;
@@ -153,7 +156,7 @@ const isTouch = matchMedia('(pointer:coarse)').matches || 'ontouchstart' in wind
 document.body.classList.toggle('touch', isTouch);
 // every tip, title and help line the way this device works (src/controls.js)
 const tell = (id) => saidHere(id, isTouch);
-const showHelp = (pad = !isTouch) => { $('keyRows').innerHTML = helpHTML(isTouch, pad); };
+const showHelp = (pad = !isTouch) => { $('keyRows').innerHTML = helpHTML(isTouch, pad, PORTAL ? { voice: PORTAL.voice, tuck: PORTAL.tuck.slice(3) } : {}); };
 sayPage(document, isTouch); showHelp();
 keepTaps(document);   // a tap right after a drag, or with the other thumb while you steer, still presses the button
 
@@ -167,11 +170,12 @@ const DEV = { touch: isTouch, memory: navigator.deviceMemory, cores: navigator.h
 if (!localStorage.getItem('dirtline:settings')) localStorage.setItem('dirtline:settings', JSON.stringify(starterKit()));
 const settings = Object.assign({ frame: 'orange', jersey: 'blue', quality: 'auto', assist: '1', autoLevel: '1', units: /US|LR|MM/.test(navigator.language || '') ? 'imperial' : 'metric', imagery: 'esri', sound: '1', rumble: '1', fps: '0', tutDone: '', online: '1', rider: '', light: 'day', season: 'live', cam: 'mid', peaks: '1', helmet: 'white', rims: 'alloy', you: '', race: '0', field: '1', line: '1', crewSky: '1', tilt: '0' },
   migrateQuality(JSON.parse(localStorage.getItem('dirtline:settings') || '{}'), DEV));
-let riderRenamed = false;   // the player typed a name this session
-const namedBefore = !!settings.rider && NAME_RE.test(settings.rider);
-if (!namedBefore) settings.rider = riderName();
-// a portal player without a rider name of their own rides under their portal account name
-if (PORTAL && !namedBefore) portalSdk.username().then((n) => { const v = n && portalName(n); if (v && !riderRenamed) { settings.rider = v; saveSettings(); } });
+if (!settings.rider || !NAME_RE.test(settings.rider)) settings.rider = riderName();
+// on a portal you ride under your account's name there, as it is today (it can be changed there at any time); a guest under a made-up one
+if (PORTAL) {
+  const named = () => portalSdk.username().then((n) => { const v = n && portalName(n); if (!v || v === settings.rider) return; settings.rider = v; saveSettings(); try { together.rename(); } catch { /* not up yet: it starts with this name */ } });
+  named(); portalSdk.onAuth(named);
+}
 if (PORTAL) settings.imagery = PORTAL.imagery;
 // baked spot photos (portal imagery, src/baked.js): the index comes down once, early, with the rest of the boot
 const bakedIdx = IMAGERY[settings.imagery] && IMAGERY[settings.imagery].baked ? fetchJson(IMAGERY[settings.imagery].baked, 15000).catch(() => null) : null;
@@ -186,6 +190,7 @@ applyTuning();
 const live = { wx: null, wxAt: 0, wxFor: '', at: 0, asking: false };
 // the weather there, read now and every quarter hour; the light (and the snow) follow when it lands
 function askWeather(p, then = null) {
+  if (PORTAL && !PORTAL.weather) return;   // (its terms: not on a site with ads)
   const key = `${p.lat.toFixed(2)},${p.lon.toFixed(2)}`, now = Date.now();
   if (live.asking || (live.wxFor === key && now - live.wxAt <= LIVE.WEATHER)) return;
   live.asking = true; live.wxAt = now;
@@ -387,7 +392,7 @@ function readInput() {
   const kb = { steer, fwd, pedal: man ? 0 : Math.max(0, fwd), brake: Math.max(0, man ? 0 : -fwd, touch.brake ? 1 : 0),
     hop: k('Space') || touch.hop, trick,
     sprint: k('ShiftLeft') || k('ShiftRight') || touch.sprint,   // touch: the pad pushed all the way up
-    tuck: k('ControlLeft') || k('ControlRight') || touch.tuck };   // touch: hold TUCK
+    tuck: (PORTAL ? k(PORTAL.tuck) : k('ControlLeft') || k('ControlRight')) || touch.tuck };   // touch: hold TUCK
   if (gp) padActions(gp);
   const m = mergeInput(kb, gp);
   const air = bike && !bike.grounded;
@@ -663,7 +668,7 @@ async function startRide(p) {
     else area = parseArea(ways(), frame);
     layArea(area);
   };
-  const layArea = (area) => { world.setArea(area); ride.routes = mergeRoutes(area.trails); ride.lifts = area.lifts; };
+  const layArea = (area) => { mildNames(area); world.setArea(area); ride.routes = mergeRoutes(area.trails); ride.lifts = area.lifts; };
   const t0 = performance.now();
   await new Promise((resolve) => {
     const tick = () => {
@@ -916,7 +921,7 @@ let nameSyncT = 0;
 $('riderName').addEventListener('input', (e) => {
   const v = e.target.value.trim(), ok = NAME_RE.test(v);
   e.target.classList.toggle('bad', !ok);
-  if (ok) { riderRenamed = true; settings.rider = v; saveSettings(); together.rename(); clearTimeout(nameSyncT); nameSyncT = setTimeout(() => account.sync(false), 1500); }
+  if (ok) { settings.rider = v; saveSettings(); together.rename(); clearTimeout(nameSyncT); nameSyncT = setTimeout(() => account.sync(false), 1500); }
 });
 document.querySelectorAll('.lbset').forEach((e) => e.classList.toggle('hide', !LEADERBOARDS_LIVE));
 function renderSettings() {
@@ -2601,8 +2606,9 @@ const together = new Together({
   inTrain: (id) => !!train.on && train.on.ids.has(id),
   mark: print, unmark: (id) => tracks.lift(id),
   input: () => inp, camReset: () => { camInit = true; },
-  ...(PORTAL ? { link: (q) => gameLink(q), onCrew: (code) => portalSdk.room(code) } : {}),
+  ...(PORTAL ? { link: (q) => gameLink(q), onCrew: (code) => portalSdk.room(code), noVoice: !PORTAL.voice, noChat: () => portalSdk.chatOff } : {}),
 });
+if (PORTAL) { const chat = () => document.body.classList.toggle('nochat', portalSdk.chatOff); chat(); portalSdk.onSettings(chat); }
 crewHas = () => (together.crew && together.crew.crew && together.crew.sky ? together.crew.sky.now : null);
 // the crew's day as a picture (src/crewday.js, src/daycard.js: only fetched when somebody asks for it)
 let dayUrl = null, dayBlob = null;
@@ -2750,7 +2756,7 @@ if (!qs.get('at') && PORTAL && PORTAL.land) {
   const [lat, lon] = qs.get('at').split(',').map(Number);
   const f = findFeatured(qs.get('s') || '') || findFun(qs.get('s') || '');
   const g = qs.get('g') ? decodeGhost(qs.get('g')) : null;
-  const challenge = g && g.length ? { ghost: g, time: Number(qs.get('gt')) || 0, look: readLook(qs.get('gl')), name: NAME_RE.test(qs.get('gw') || '') ? qs.get('gw') : '' } : null;
+  const challenge = g && g.length ? { ghost: g, time: Number(qs.get('gt')) || 0, look: readLook(qs.get('gl')), name: NAME_RE.test(qs.get('gw') || '') ? cleanName(qs.get('gw'), 'A rider') : '' } : null;
   const stand = standOf(tabs('dirtline:stand'), location.search); tabs('dirtline:stand', null);   // (the page opened anew for its graphics: where you were)
   if (Number.isFinite(lat) && Number.isFinite(lon)) startRide({ ...(stand ? { at: stand.at } : {}), ...(f || {}), name: qs.get('n') || (f && f.name) || 'Trails', lat, lon, trail: qs.get('t') || (f && f.trail) || undefined, challenge, crew: (qs.get('crew') || '').toUpperCase() || undefined, daily: /^\d{4}-\d\d-\d\d$/.test(qs.get('d') || '') ? qs.get('d') : undefined, drawn: decodeTrail(qs.get('dl')) ? qs.get('dl') : undefined }).then(() => { if (stand && stand.lower && ride && mode === 'ride') toast(`Graphics are on ${stand.lower === 'low' ? 'Low' : 'Medium'} now, because they stopped twice. You can change that in Settings.`, 7000); });
   else showPicker();

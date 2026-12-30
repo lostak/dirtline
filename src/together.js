@@ -119,7 +119,8 @@ export class Together {
   rename() { const s = this.h.settings; if (this.crew) this.crew.rename(s.rider, { frame: s.frame, jersey: s.jersey, helmet: s.helmet, rims: s.rims, you: s.you, bike: s.bike }); }
 
   changed(k, d) {
-    if (k === 'voice') { this.voice.receive(d.m, d.from); return; }
+    if (k === 'voice') { if (!this.h.noVoice) this.voice.receive(d.m, d.from); return; }
+    if (k === 'say' && this.h.noChat && this.h.noChat()) return;
     if (k === 'room' && this.voice.state !== 'off') this.voice.pump();
     if (k === 'peers' || k === 'room' || k === 'status') { this.renderButton(); if (this.h.isOpen('crew')) this.renderPanel(); }
     if (k === 'links' && this.h.isOpen('crew')) this.renderPanel();
@@ -514,13 +515,16 @@ export class Together {
     clearTimeout(this.chatT); $('chatPop').classList.toggle('hide', !on); $('chatBtn').setAttribute('aria-expanded', String(!!on));
     if (on) this.chatT = setTimeout(() => this.openChat(false), 6000);   // (left open by mistake: out of the way again)
   }
+  // voice needs a microphone, and a site that allows it (src/portal.js)
+  canTalk() { return !this.h.noVoice && canTalk(); }
   async startVoice() {
+    if (!this.canTalk()) return;
     try { if (await this.voice.start()) this.h.toast(say('voiceOn', this.h.touch), 2600); } catch (e) { this.h.toast(micError(e), 4500); }
   }
   // the microphone on the HUD (only while voice is on), the button in the Riders panel, and who is talking
   renderVoice() {
     const v = this.voice, crew = !!(this.crew && this.crew.crew), talk = v.on ? v.talking() : [];
-    $('crewVoice').classList.toggle('hide', !crew || !canTalk());
+    $('crewVoice').classList.toggle('hide', !crew || !this.canTalk());
     $('crewVoice').textContent = v.on ? 'Leave voice' : v.state === 'asking' ? 'Allow the microphone…' : 'Talk to your crew';
     $('crewVoice').classList.toggle('go', !v.on);
     $('micBtn').classList.toggle('hide', !v.on); $('micBtn').classList.toggle('off', v.muted); $('micBtn').setAttribute('aria-pressed', String(v.muted));
@@ -547,7 +551,7 @@ export class Together {
     }
   }
   say(i) {
-    if (!this.crew || !this.crew.joined) return;
+    if (!this.crew || !this.crew.joined || (this.h.noChat && this.h.noChat())) return;
     const text = this.crew.say(i);
     if (text) { this.h.toast(`You: ${text}`, 1500); if (SAID[i]) this.sign.start(SAID[i]); }
   }
@@ -604,7 +608,7 @@ export class Together {
     $('crewNew').classList.toggle('hide', !!c.crew);
     $('crewInvite').classList.toggle('hide', !c.crew); const sky = c.crew && c.sky.now && this.h.settings.crewSky !== '0' ? skyLine(c.sky.now) : ''; $('crewSky').textContent = sky; $('crewSky').classList.toggle('hide', !sky);
     $('crewLeave').classList.toggle('hide', !c.crew);
-    $('crewVoice').classList.toggle('hide', !c.crew || !canTalk());
+    $('crewVoice').classList.toggle('hide', !c.crew || !this.canTalk());
     const route = this.h.currentRoute();
     $('crewGroupGo').disabled = !route || !c.joined;
     $('crewEnduro').disabled = !route || !c.joined;

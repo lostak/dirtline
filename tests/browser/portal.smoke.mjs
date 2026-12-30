@@ -122,7 +122,9 @@ await page.waitForFunction(() => window.__cg.at(-1)[0] === 'start', null, { time
 
 // the cloud save came down before the game read its settings (rider name, jersey), and progress goes back up
 const cloud = await page.evaluate(() => ({ rider: window.__dirtline.settings.rider, jersey: window.__dirtline.settings.jersey, keys: JSON.parse(window.__cloud.get('dirtline:keys')) }));
-assert.equal(cloud.rider, 'CloudRider', 'their own saved name, not the portal account name'); assert.equal(cloud.jersey, 'red');
+assert.equal(cloud.jersey, 'red');
+assert.equal(cloud.rider, 'PortalName', 'the portal account name, as it is today'); assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('riderName').closest('.set')).display), 'none', 'no name to type');
+assert.ok(await page.evaluate(async () => (await fetch('privacy.html')).ok), 'the privacy notice ships');
 await page.evaluate(() => { window.__dirtline.progress.dirty = true; window.__dirtline.progress.save && window.__dirtline.progress.save(); });
 await page.waitForFunction(() => window.__cloud.has('dirtline:progress'), null, { timeout: 20000 });
 
@@ -142,7 +144,7 @@ assert.ok(Math.abs(cut.px[0] - want[0]) <= 2.5 && Math.abs(cut.px[1] - want[1]) 
 assert.equal(cut.credit, 'Imagery: test photo', 'the credit names the photo in use');
 assert.ok(own.some(([u]) => u.endsWith('/data/imagery/test-far.png')), 'the photo came from the game\'s own files');
 
-const banned = outside.filter((u) => /overpass|nominatim|arcgisonline|maps\.eox\.at|accounts\.google|\/auth\/v1\//.test(u));
+const banned = outside.filter((u) => /open-meteo|overpass|nominatim|arcgisonline|maps\.eox\.at|accounts\.google|\/auth\/v1\//.test(u));
 assert.deepEqual(banned, [], 'no public Overpass/Nominatim, Esri/EOX or Google sign-in');
 assert.deepEqual(errors, []);
 console.log('portal smoke ok', JSON.stringify({ ...report, gameplayMs: tPlay, firstMB: +bytes.toFixed(2), place: st.place, events: st.cg, cut }));

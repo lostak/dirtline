@@ -9,6 +9,7 @@ import { Fox, cleanFox, canJoinFox } from './foxtail.js';
 import { GAME_RIDER, Slalom, cleanSlalom } from './slalom.js';
 import { Dash, cleanDash } from './dash.js';
 import { cleanYou } from './person.js';
+import { cleanIn, cleanMap } from './wordfilter.js';
 import { cleanBike } from './bikes.js';
 import { cleanEnduro } from './enduro.js';
 import { LIE } from './runs.js';
@@ -440,7 +441,7 @@ export class Crew {
   // Who's here: the union of our room's presence and every neighbouring room we listen to. src is the
   // transport the list came from (none: just recompute after a neighbour was dropped).
   syncPeers(list, src = this.t) {
-    if (list && src) this.lists.set(src, list);
+    if (list && src) this.lists.set(src, cleanIn(list, 'Rider'));
     const merged = new Map();
     this.mainIds = new Set();
     for (const [t, l] of this.lists) for (const p of l) {
@@ -486,6 +487,7 @@ export class Crew {
     this.onChange('peers');
   }
   receive(m, from) {
+    if (m.type !== 's') m = cleanIn(m.type === 'group' && typeof m.name === 'string' ? { ...m, name: cleanMap(m.name) } : m, 'Rider');   // (a group's name is its trail's)
     const p = this.peers.get(from), name = p ? p.name : 'A rider';
     if (m.type === 's') {
       const s = decodeState(m.d); if (!s) return;
