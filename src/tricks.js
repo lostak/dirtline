@@ -1,18 +1,20 @@
 // What you just did in the air, in words, in points, and in five small numbers for the others riding with you
 // (src/crew.js). Pure: no DOM. Only numbers go over the wire, never text, so there is nothing to moderate.
 import { LINE } from './manual.js';
+import { WALL } from './wallride.js';
 export const TRICKS = {
   AIR: 1,                                                          // s: a jump this long is worth telling without a trick in it
-  POINTS: { flip: 400, spin: 250, whip: 150, scrub: 120, tail: 350, bars: 200, sup: 250, noh: 180, gap: 150, drop: 150, hip: 150, lake: 200, air: 100 },   // air: a second
+  POINTS: { flip: 400, spin: 250, whip: 150, scrub: 120, tail: 350, bars: 200, sup: 250, noh: 180, gap: 150, drop: 150, hip: 150, wall: 150, lake: 200, air: 100 },   // air: a second
   MANUAL: 1.5, LINE: 0.25,                                         // s: a manual worth telling (its points: air's, a second); each thing before it in one line (src/manual.js) makes it worth this much more
   COMBO: 0.25,                                                     // each further kind of trick in one jump makes all of it worth this much more
   QUALITY: ['sketchy', 'clean', 'perfect'], WORTH: [0.5, 1, 1.5],
   GAP: 1500,                                                       // ms between two tellings
   MAX: 1e7,
 };
+const isWall = (ev) => ev.type === 'wall' || !!ev.wall;   // (src/wallride.js)
 const times = (n) => (n > 1 ? `${n}x ` : '');
 export function describeLanding(ev) {
-  const parts = []; if (ev.type === 'manual' || ev.manual) return ['Manual'];
+  const parts = []; if (ev.type === 'manual' || ev.manual) return ['Manual']; if (isWall(ev)) return ['Wall ride'];
   if (ev.flips) parts.push(`${ev.flips > 1 ? ev.flips + 'x ' : ''}${ev.flipDir > 0 ? 'Frontflip' : 'Backflip'}`);
   if (ev.spins) parts.push(`${ev.spins * 360}`);
   if (ev.tails) parts.push(`${times(ev.tails)}Tailwhip`);
@@ -28,22 +30,24 @@ export function describeLanding(ev) {
   return parts;
 }
 const secs = (ev) => ev.time ?? ev.airtime ?? 0;
-export const trickWords = (ev) => (ev.type === 'manual' || ev.manual ? `Manual ${secs(ev).toFixed(1)} s` : describeLanding(ev).join(' + ')) || `${ev.airtime.toFixed(1)} s air`;
+export const trickWords = (ev) => (isWall(ev) ? `Wall ride ${secs(ev).toFixed(1)} s` : ev.type === 'manual' || ev.manual ? `Manual ${secs(ev).toFixed(1)} s` : describeLanding(ev).join(' + ')) || `${ev.airtime.toFixed(1)} s air`;
 export const worthTelling = (ev) => (ev.type === 'manual' || ev.manual ? secs(ev) >= TRICKS.MANUAL : describeLanding(ev).length > 0 || (ev.airtime >= TRICKS.AIR && ev.quality !== 'sketchy'));
 // what a line is worth to the things in it: link of them came before this one
 export const lineWorth = (link) => 1 + TRICKS.LINE * Math.max(0, Math.min(LINE.MOST, link || 0));
 export function trickPoints(ev) {
   const P = TRICKS.POINTS, n = describeLanding(ev).length; if (ev.type === 'manual' || ev.manual) return Math.round(secs(ev) * P.air * lineWorth(ev.link) / 10) * 10;
+  if (isWall(ev)) return Math.round((P.wall + secs(ev) * P.air) * lineWorth(ev.link) / 10) * 10;
   const raw = (ev.flips || 0) * P.flip + (ev.spins || 0) * P.spin + (ev.whip ? P.whip : 0) + (ev.scrub ? P.scrub : 0) + (ev.tails || 0) * P.tail + (ev.bars || 0) * P.bars + (ev.sup ? P.sup : 0) + (ev.noh ? P.noh : 0) + (ev.gap ? P.gap : 0) + (ev.hip ? P.hip : 0) + (ev.drop ? P.drop : 0) + (ev.lake ? P.lake : 0) + (ev.airtime || 0) * P.air;
   return Math.round(raw * (1 + TRICKS.COMBO * Math.max(0, n - 1)) * (TRICKS.WORTH[TRICKS.QUALITY.indexOf(ev.quality)] ?? 1) * lineWorth(ev.link) / 10) * 10;
 }
-// [full spins, flips (front +, back -), whip 1 | scrub 2 | manual 4 | barspins 8, 16 | tailwhips 32, 64 | superman 128 | no-hander 256, tenths of a second in the air (or on one wheel), how it was landed]
-export const packTrick = (ev) => ev.type === 'manual' || ev.manual ? [0, 0, 4, Math.min(200, Math.round(secs(ev) * 10)), 1] : [ev.spins || 0, (ev.flips || 0) * (ev.flipDir > 0 ? 1 : -1) || 0, (ev.whip ? 1 : 0) | (ev.scrub ? 2 : 0) | (ev.bars || 0) << 3 | (ev.tails || 0) << 5 | (ev.sup ? 128 : 0) | (ev.noh ? 256 : 0), Math.round((ev.airtime || 0) * 10), Math.max(0, TRICKS.QUALITY.indexOf(ev.quality))];
+// [full spins, flips (front +, back -), whip 1 | scrub 2 | manual 4 | barspins 8, 16 | tailwhips 32, 64 | superman 128 | no-hander 256 | a wall ride 512, tenths of a second in the air (or on one wheel), how it was landed]
+export const packTrick = (ev) => isWall(ev) ? [0, 0, 512, Math.min(200, Math.round(secs(ev) * 10)), 1] : ev.type === 'manual' || ev.manual ? [0, 0, 4, Math.min(200, Math.round(secs(ev) * 10)), 1] : [ev.spins || 0, (ev.flips || 0) * (ev.flipDir > 0 ? 1 : -1) || 0, (ev.whip ? 1 : 0) | (ev.scrub ? 2 : 0) | (ev.bars || 0) << 3 | (ev.tails || 0) << 5 | (ev.sup ? 128 : 0) | (ev.noh ? 256 : 0), Math.round((ev.airtime || 0) * 10), Math.max(0, TRICKS.QUALITY.indexOf(ev.quality))];
 // what came in, or null when it is not something a rider can do
-const LIMITS = [[0, 9], [-9, 9], [0, 511], [0, 200], [0, 2]];
+const LIMITS = [[0, 9], [-9, 9], [0, 512], [0, 200], [0, 2]];
 export function unpackTrick(k, link = 0) {
   if (!Array.isArray(k) || k.length !== 5 || !k.every((v, i) => Number.isInteger(v) && v >= LIMITS[i][0] && v <= LIMITS[i][1])) return null;
   const line = Number.isInteger(link) && link > 0 ? { link: Math.min(LINE.MOST, link) } : {}; if (k[2] === 4) { const m = { manual: true, airtime: k[3] / 10, quality: 'clean', ...line }; return !k[0] && !k[1] && worthTelling(m) ? m : null; }
+  if (k[2] === 512) return !k[0] && !k[1] && k[3] >= WALL.TOLD[0] * 10 ? { wall: true, airtime: k[3] / 10, quality: 'clean', ...line } : null;
   if (k[2] & 4) return null;   // (on one wheel and in the air at once)
   const ev = { ...line, spins: k[0], flips: Math.abs(k[1]), flipDir: Math.sign(k[1]), whip: !!(k[2] & 1), scrub: !!(k[2] & 2), bars: k[2] >> 3 & 3, tails: k[2] >> 5 & 3, sup: !!(k[2] & 128), noh: !!(k[2] & 256), airtime: k[3] / 10, quality: TRICKS.QUALITY[k[4]] };
   return worthTelling(ev) ? ev : null;
@@ -60,6 +64,7 @@ export const BOOK = [
   { name: 'Gap jump', stat: 'gaps', points: TRICKS.POINTS.gap, key: 'Come in fast, fly over the pit and land past the second lip. Too slow? Just roll through it.', touch: 'Come in fast, fly over the pit and land past the second lip. Too slow? Just roll through it.' },
   { name: 'Drop', stat: 'drops', points: TRICKS.POINTS.drop, key: 'Two orange stakes at the edge of a ledge: ride off with some speed and land on the slope below. Or roll down it slowly.', touch: 'Two orange stakes at the edge of a ledge: ride off with some speed and land on the slope below. Or roll down it slowly.' },
   { name: 'Hip', stat: 'hips', points: TRICKS.POINTS.hip, key: 'A jump in a bend of the trail. Off the lip, tap <kbd>A</kbd> or <kbd>D</kbd> to turn the bike the way the landing goes.', touch: 'A jump in a bend of the trail. Off the lip, push the pad the way the landing goes.' },
+  { name: 'Wall ride', stat: 'walls', points: TRICKS.POINTS.wall, key: 'A wall of planks round the outside of a bend. Come in fast and it carries you up and round. A touch of <kbd>A</kbd> or <kbd>D</kbd> toward it as you reach it takes you higher.', touch: 'A wall of planks round the outside of a bend. Come in fast and it carries you up and round. Push the pad toward it for a moment as you reach it to go higher.' },
   { name: 'Jetty jump', stat: 'lakes', points: TRICKS.POINTS.lake, key: 'Find a jetty by a lake or the sea, ride out along it and go off the end.', touch: 'Find a jetty by a lake or the sea, ride out along it and go off the end.' },
   { name: 'Manual', stat: 'bigManual', secs: true, points: TRICKS.POINTS.air, key: 'On the ground: hold <kbd>J</kbd> and pull <kbd>S</kbd>, then balance.', touch: 'On the ground: hold <b>PUMP</b> and pull the pad down, then balance.' },
 ];

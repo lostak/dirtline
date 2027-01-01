@@ -2,6 +2,7 @@
 // pointAt walks a trail by binary search over cached running lengths instead of a scan from the start;
 // planFeatures (berms, jumps along every trail) leans on it.
 import { HIP } from '../src/hips.js';
+import { WALL } from '../src/wallride.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { pointAt, planFeatures } from '../src/trails.js';
@@ -125,8 +126,8 @@ test('planning two real parks gives the same berms, jumps, rocks, roots, samples
   // Dec 25: the trails run in curves (src/bends.js, tests/bends.accuracy.test.js); the planning itself is as it was, on those lines;
   // then without what stands in another trail's way, tests/flow.accuracy.test.js;
   // and without counting the tread's cells, which are filled as they are asked for since: tests/sent.accuracy.test.js.
-  // Jan 1: without hips (src/hips.js), which take the roots and stones under them away; those have tests/hips.accuracy.test.js)
-  const share = HIP.SHARE; HIP.SHARE = 0;
+  // Jan 1: without wall rides (src/wallride.js, tests/wallride.accuracy.test.js) and hips (src/hips.js), which take the roots and stones under them away; those have tests/hips.accuracy.test.js)
+  const share = HIP.SHARE, walls = WALL.SHARE; HIP.SHARE = WALL.SHARE = 0;
   const want = { whistler: 'e7c9deb5f9d89b986266231e496a6ba0ff427216', bigsky: 'b8f48f1de7aa90db27ce58d6705cc53d55caaabd' };
   const r6 = (v) => (typeof v === 'number' ? Math.round(v * 1e6) / 1e6 : v);
   const flat = (f) => Object.fromEntries(Object.entries(f).map(([k, v]) => [k, r6(v)]));
@@ -146,5 +147,5 @@ test('planning two real parks gives the same berms, jumps, rocks, roots, samples
     const L = P.featureList;
     L.forEach((f, i) => { if (f.kind === 'berm') for (let j = 0; j < i; j++) assert.ok(Math.hypot(L[j].x - f.x, L[j].z - f.z) >= 14); });
   }
-  HIP.SHARE = share;
+  HIP.SHARE = share; WALL.SHARE = walls;
 });

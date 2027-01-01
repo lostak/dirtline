@@ -21,6 +21,7 @@
 
 import { HIP, carried, carve, easy, leftOf } from './hips.js';
 import { MANUAL, leaveManual, stepManual, string } from './manual.js';
+import { WALL, rideWall, turned } from './wallride.js';
 import { bikeOf, rollOf, gripOf } from './bikes.js';
 import { newStyle, airLeft, airStyle, landStyle, groundStyle, styled, STYLE_KEYS } from './style.js';
 
@@ -80,6 +81,7 @@ export function newBike(x, y, z, yaw = 0, kind = 'trail') {
     // suspension (m, m/s; + = compressing), ground under each wheel, normal load, pumping stance (0 absorbed .. 1 extended)
     suspF: K.front * SUSP.sag, suspR: K.rear * SUSP.sag, suspVF: 0, suspVR: 0, gF: null, gR: null, vgF: 0, vgR: 0,
     tow: 0, load: 1, stance: 0.4, pumpT: 0, pumping: false, brakeOn: 0, rough: 0, roll: 0, yawRate: 0,
+    boards: null, wall: null,   // the wall ride under the tyres, and the ride on it so far (src/wallride.js)
     up: 0, upV: 0, man: null, line: 0, rolled: 0, sty: newStyle(),   // the front wheel in the air (rad) in a manual, and the line it is part of (src/manual.js)
     stats: { airtime: 0, maxSpeed: 0, dist: 0 },
   };
@@ -147,6 +149,7 @@ export function step(world, b, inp, dt) {
   b.stats.maxSpeed = Math.max(b.stats.maxSpeed, b.speed);
   b.stats.dist += b.speed * dt;
   if (!b.crashed && world.treeHit) { const hit = world.treeHit(b.p.x, b.p.y, b.p.z); if (hit) crash(b, ev, hit === 'wall' ? 'Hit a wall' : hit === 'car' ? 'Hit a parked car' : hit === 'pole' ? 'Hit a pole' : hit === 'moving car' ? 'Hit a car' : hit === true ? 'Hit a tree' : `Hit ${hit}`, 0.4); }
+  const wall = rideWall(b, b.grounded ? b.boards : null, dt); if (wall) ev.push(wall);
   string(b, ev, dt);
   // remember safe spots to respawn at
   b.safeT += dt;
@@ -164,7 +167,7 @@ const lipAt = (world, b) => (world.lip && b.speed > 3 ? world.lip(b.p, forwardOf
 function groundStep(world, b, inp, dt, ev) {
   const lip = lipAt(world, b), n = liesAt(world, b, lip), K = bikeOf(b.kind);
   const s = world.surface ? world.surface(b.p.x, b.p.z) : { grip: 1, roll: 0.012, onTrail: false, dir: null };
-  b.onTrail = !!s.onTrail;
+  b.onTrail = !!s.onTrail; b.boards = s.wall || null;
   b.rough = clamp((s.onTrail ? 0.15 : 0.6) + (s.rough || 0) + (n.y < 0.85 ? (0.85 - n.y) * 2 : 0), 0, 1);
   const flat = forwardOf(b.yaw);
   const f = norm({ x: flat.x - n.x * dot(flat, n), y: flat.y - n.y * dot(flat, n), z: flat.z - n.z * dot(flat, n) });
@@ -246,12 +249,14 @@ function groundStep(world, b, inp, dt, ev) {
     if (Math.abs(err) < 0.7) {
       help = err * ASSIST.TURN * TUNING.assist * (1 - mine);
       // and drift back toward the centre line
-      if (s.dist > 0.6 && s.cx != null) {
+      // (not on a wall ride: as high as you steered up it you stay, only its top is not for riding over)
+      if (s.dist > 0.6 && s.cx != null && !(s.wall && s.wall.b < s.wall.top - WALL.ROOM)) {
         const tx = s.cx - b.p.x, tz = s.cz - b.p.z, L = Math.hypot(tx, tz) || 1;
         w += ((tx * r.x + tz * r.z) / L) * Math.min(1.5, s.dist) * 0.9 * dt * TUNING.assist * (1 - mine);
       }
     }
   }
+  if (s.wall) help += turned(s.wall, b.p, flat, u) * TUNING.assist;
   b.help = (b.help || 0) + (help - (b.help || 0)) * Math.min(1, dt * ASSIST.EASE); yawRate += b.help;   // (eased: it came and went with a jerk)
   b.yaw = wrap(b.yaw - yawRate * dt);
   b.yawRate = yawRate;

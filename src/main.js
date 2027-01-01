@@ -30,6 +30,7 @@ import { areaSteps, openSteps } from './area.js';
 import { rideSpeed, hang, HANG, LookRound } from './lifts.js';
 import { areaQuery, parseArea, DIFF, stretchesNear, alongAt, cleared, gapAhead, AHEAD } from './trails.js';
 import { hipAhead } from './hips.js';
+import { wallAhead } from './wallride.js';
 import { flown } from './drops.js';
 import { WHEEL_R, newBike, step, placeBike, forwardOf, TUNING, sagOf, blendPose, drawYaw, drawPitch, WEATHER } from './bike.js';
 import { MANUAL } from './manual.js';
@@ -2226,7 +2227,7 @@ function trickTip(ev) {
 let gapAt = 0, leapt = null;   // leapt: where you left the ground
 function gapTip(dt) {
   if ((gapAt -= dt) > 0) return; gapAt = 0.3; const told = +settings.gaptips || 0; if (told >= 3 || !bike.grounded || bike.speed < 3 || ride.run || (tut && !tut.done)) return;
-  const dir = forwardOf(bike.yaw), f = gapAhead(world.features, bike.p, dir), hip = f ? null : hipAhead(world.features, bike.p, dir, AHEAD); if (!f && !hip) return; gapAt = 45; settings.gaptips = String(told + 1); saveSettings(); toast(hip ? `Hip ahead: the landing goes ${hip.right ? 'right' : 'left'}. Turn the bike that way in the air.` : f.kind === 'drop' ? 'Drop ahead. Ride off it, or roll down it slowly.' : 'Gap jump ahead. Fly over the pit, or roll through it slowly.', 4000);
+  const dir = forwardOf(bike.yaw), f = gapAhead(world.features, bike.p, dir), hip = f ? null : hipAhead(world.features, bike.p, dir, AHEAD), wall = f || hip ? null : wallAhead(world.features, bike.p, dir, AHEAD); if (!f && !hip && !wall) return; gapAt = 45; settings.gaptips = String(told + 1); saveSettings(); toast(wall ? `Wall ride ahead: keep your speed and it carries you round. Steer ${wall.right ? 'right' : 'left'} as you reach it to go higher.` : hip ? `Hip ahead: the landing goes ${hip.right ? 'right' : 'left'}. Turn the bike that way in the air.` : f.kind === 'drop' ? 'Drop ahead. Ride off it, or roll down it slowly.' : 'Gap jump ahead. Fly over the pit, or roll through it slowly.', 4000);
 }
 // how far you flew off a jump, and the flags where you and your friends came down furthest (src/farflag.js)
 const fmtFar = (m) => (settings.units === 'imperial' ? `${Math.round(m * 3.281)} ft` : `${m.toFixed(1)} m`);
@@ -2426,6 +2427,9 @@ function onEvent(ev) {
   } else if (ev.type === 'manual') {
     if (worthTelling(ev)) recorder.note(ev.time, trickWords(ev), trickPoints(ev)); award(progress.manual(ev)); const told = together.landed(ev);
     if (ev.time >= TRICKS.MANUAL) pop('Manual', `${ev.time.toFixed(1)} s · ${fmtAlt(ev.dist)}${lineSaid(ev)}${told ? ` · +${told.points}` : ''}`);
+  } else if (ev.type === 'wall') {
+    recorder.note(ev.time, trickWords(ev), trickPoints(ev)); award(progress.wall(ev)); const told = together.landed(ev);
+    pop('Wall ride', `${ev.time.toFixed(1)} s · ${fmtFar(ev.up)} up${lineSaid(ev)}${told ? ` · +${told.points}` : ''}`);
   } else if (ev.type === 'ladder') {
     award(progress.ladder()); pop('Ladder ridden', `${fmtAlt(ev.len)} of planks · ${ev.time.toFixed(1)} s`);
   } else if (ev.type === 'crash') {

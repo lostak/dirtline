@@ -77,7 +77,8 @@ import { TrailDetailView, rockGeometry, STONE_MAP } from './rocks.js';
 import { Signs } from './signs.js';
 import { WAY_LAY, WAY_TOP, WAY_JUMP, WAY_OPEN, WAY_DUST, woodsRound, stony } from './treadface.js';
 import { DROP, FACED, LEDGE_JUMP, LEDGE_SNOW, edgeOf } from './drops.js';
-import { LADDER, woodJump, gapStakes, planked, dropOf, sunkAt, onPlanks } from './woodjump.js';
+import { LADDER, woodJump, woodWall, gapStakes, planked, dropOf, sunkAt, onPlanks } from './woodjump.js';
+import { WALL, planks, wallAt } from './wallride.js';
 import { logGeometry } from './deadwood.js';
 import { Still } from './still.js';
 import { golfAt } from './golf-at.js';
@@ -863,6 +864,7 @@ export class World {
   normal(x, z) { return this.terrain.normal(x, z); }
   lip(p, dir) { return this.terrain.lip(p, dir); }   // (src/bike.js)
   hip(p, v) { return this.terrain.hip(p, v); }
+  wall(x, z) { return wallAt(this.features, x, z); }
   // how much of a trail's dirt lies on a road at (x, z): all of it where the trail crosses, none 4 m past its edge
   trailDirt(x, z) { const n = this.index.nearest(x, z, 6, (t) => t.kind === 'mtb'); return n ? Math.max(0, Math.min(1, 1 - (n.dist - n.trail.width / 2) / 4)) : 0; }
   // how much loam the ground has at (x, z), 0 .. 1: all of it deep in the woods, none in the open (src/treadface.js)
@@ -870,7 +872,7 @@ export class World {
   deck(x, z) { return !!this.bridges && this.bridges.under(x, z); }   // are there boards over or under it?
   // are the tyres on planks at (x, z): a bridge's deck, or a wooden jump?
   onWood(x, z) {
-    if (this.bridges.on(x, z, 0)) return true;
+    if (this.bridges.on(x, z, 0)) return true; if (this.wall(x, z)) return true;
     for (const f of this.features ? this.features.at(x, z) : []) if (f.wood && onPlanks(f, x, z, (a, b) => this.terrain.base(a, b))) return true;
     return false;
   }
@@ -908,7 +910,8 @@ export class World {
       const h = this.terrain.height(x, z), top = l.level + WATER.LIFT;
       if (WET[3] > ICE.BEARS ? h <= top + 0.01 : h < top - 0.02) return { onTrail: false, grip: WET[3] > ICE.BEARS ? ICE.GRIP + (0.86 - ICE.GRIP) * iceSnow(x, z) : 0.7, roll: 0.03, rough: 0.1, dir: null, dist: 99, deep: this.deepAt(x, z) };
     }
-    const n = this.index.nearest(x, z, 6, (t) => t.kind !== 'run');
+    const n = this.index.nearest(x, z, 6, (t) => t.kind !== 'run'), wall = n && this.wall(x, z);
+    if (wall) return { onTrail: true, grip: WALL.GRIP, roll: WALL.ROLL, rough: 0.08, dir: n.dir, dist: n.dist, cx: n.x, cz: n.z, trail: n.trail, wall };   // (up on the planks you are on the trail, however far out from its line)
     const road = this.roads.at(x, z);
     if (n) {
       const on = n.dist < n.trail.width / 2 + 0.5;
@@ -2072,12 +2075,13 @@ export class World {
         const i0 = fi.length, v0 = fp.length / 3, w0 = timber ? timber.pos.length / 3 : 0;
         if (span) { woodJump(timber ||= parts(), f, gr.as.slice(0, gr.na), base, (x, z) => featureHeight(f, x, z, base, epoch), far); }
         if ((f.gap || f.kind === 'drop') && !far) gapStakes(timber ||= parts(), f, base, (x, z) => featureHeight(f, x, z, base, epoch));
+        if (f.wall) woodWall(timber ||= parts(), f, gr, base, far);
         if (timber) { const w1 = timber.pos.length / 3; if (w1 > w0) beams.push({ start: w0, count: w1 - w0, ...ballOf(timber.pos, w0, w1) }); }
-        const hid = span && ((k) => Math.abs(gr.ls[k]) < 1.001 && gr.as[k] >= span[0] && gr.as[k] <= span[1]);
+        const hid = f.wall ? (k) => planks(f, gr.as[k], gr.ls[k] * f.w) : span && ((k) => Math.abs(gr.ls[k]) < 1.001 && gr.as[k] >= span[0] && gr.as[k] <= span[1]);
         featureCells(gr, v0, fi, hid); turf.push([f, gr.hs.length]);
         for (let k = 0; k < gr.hs.length; k++) {
           const x = gr.xs[k], z = gr.zs[k], hgt = span ? featureHeight(f, x, z, base, epoch) : gr.hs[k];
-          fp.push(x, this.terrain.base(x, z) + hgt + (f.kind === 'berm' ? bankLift(hgt) : hgt < 0.02 ? -0.02 : 0.04) + (far ? 0 : lumpAt(x, z, gr.ls[k], hgt) * (f.kind === 'drop' && gr.as[k] > edgeOf(f) - 0.3 ? 2.4 : 1)) - sunkAt(span, gr.as[k], gr.ls[k], hgt), z);
+          fp.push(x, this.terrain.base(x, z) + hgt + (f.kind === 'berm' ? bankLift(hgt) : hgt < 0.02 ? -0.02 : 0.04) + (far ? 0 : lumpAt(x, z, gr.ls[k], hgt) * (f.kind === 'drop' && gr.as[k] > edgeOf(f) - 0.3 ? 2.4 : 1)) - (f.wall && gr.ls[k] === 1 && hid(k) ? LADDER.SUNK : sunkAt(span, gr.as[k], gr.ls[k], hgt)), z);
           fh.push(hgt); fr.push(gr.ls[k], gr.as[k], 0); fd.push(belowLip(f, gr.as[k]), foot, top);
         }
         if (fi.length > i0) cast.push({ start: i0, count: fi.length - i0, ...ballOf(fp, v0, fp.length / 3), fine: Uint32Array.from(fi.slice(i0)), rough: far ? null : Uint32Array.from(featureCells(gr, v0, [], hid, coarsePick(gr))), off: false });

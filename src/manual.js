@@ -54,6 +54,6 @@ export function string(b, events, dt) {
   if (b.grounded && !b.man) { b.rolled = (b.rolled || 0) + dt; if (b.rolled > LINE.GAP) b.line = 0; } else b.rolled = 0;
   for (const ev of events) {
     if (ev.type === 'crash') b.line = 0;
-    else if (ev.type === 'manual' || (ev.type === 'land' && ev.quality !== 'sketchy' && ev.airtime >= LINE.AIR)) { ev.link = b.line || 0; b.line = Math.min(LINE.MOST, (b.line || 0) + 1); b.rolled = 0; }
+    else if (ev.type === 'manual' || ev.type === 'wall' || (ev.type === 'land' && ev.quality !== 'sketchy' && ev.airtime >= LINE.AIR)) { ev.link = b.line || 0; b.line = Math.min(LINE.MOST, (b.line || 0) + 1); b.rolled = 0; }
   }
 }

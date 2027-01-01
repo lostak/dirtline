@@ -4,6 +4,7 @@ import './trails.js';   // (all it needs, asked for at once and not one after th
 import './bends.js';
 import './drops.js';
 import './hips.js';
+import './wallride.js';
 import './detail.js';
 import './ladders.js';
 import { unpackPark } from './geo.js';
