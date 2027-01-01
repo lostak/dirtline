@@ -5,7 +5,7 @@ import { FIRE } from './campfire.js';
 import { seasonFall, setFall, leavesStay } from './autumn.js';
 import { floraAt } from './flora.js';
 import { ballOf, castNear } from './nearcast.js';
-import { thinning, atFeet, DRESS, rectDist, chunkRects, featureGrid, featureCells, coarsePick, cutHole } from './lod.js';
+import { thinning, atFeet, withRows, DRESS, rectDist, chunkRects, featureGrid, featureCells, coarsePick, cutHole } from './lod.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { tileAt, tilesAround, pxToLat, pxToLon, lonToPx, latToPx, tileKey, hashStr } from './geo.js';
 import { Terrain } from './terrain.js';
@@ -77,6 +77,7 @@ import { ClipTile } from './clipland.js';
 import { rootsToStones, rootCover } from './detail.js';
 import { TrailDetailView, rockGeometry, STONE_MAP } from './rocks.js';
 import { Signs } from './signs.js';
+import { BUMPS, BUMPS_LAY, BUMPS_LEAN, BUMPS_PARS, across, depthFor, stretches, swell, wave } from './brakebumps.js';
 import { WAY_LAY, WAY_TOP, WAY_JUMP, WAY_OPEN, WAY_DUST, woodsRound, stony } from './treadface.js';
 import { DROP, FACED, LEDGE_JUMP, LEDGE_SNOW, edgeOf } from './drops.js';
 import { LADDER, woodJump, woodWall, gapStakes, planked, dropOf, sunkAt, onPlanks } from './woodjump.js';
@@ -87,7 +88,7 @@ import { golfAt } from './golf-at.js';
 import { hayAt } from './hay-at.js';
 import { grovesAt, OLIVE } from './grove-at.js';
 import { steamAt } from './steam-at.js';
-import { TrailIndex, FeatureIndex, TREAD, featureHeight, featureProfile, belowLip, BANKED, DIFF, UNRATED, pointAt } from './trails.js';
+import { TrailIndex, FeatureIndex, TREAD, featureHeight, featureProfile, belowLip, BANKED, DIFF, UNRATED, alongAt, pointAt } from './trails.js';
 import { painted } from './pen.js';
 
 // riding on a road: asphalt grips and rolls best and is smooth; gravel roads in between trail and asphalt
@@ -494,10 +495,10 @@ export function trailMaterial() {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, FLUID_U); sh.uniforms.wetP = WET_U; sh.uniforms.soilK = SOIL_U; sh.uniforms.turfy = TURF_U; sh.uniforms.slabK = SLAB_U; sh.uniforms.slabHue = SLAB_HUE; sh.uniforms.bedMap = bedrock.U; sh.uniforms.swardMap = { value: swardTexture() };
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 trl;\nattribute vec2 way;\nvarying vec3 vTrl;\nvarying vec2 vTg;\nvarying vec2 vWay;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTrl = trl; vWay = way; vTg = (modelMatrix * vec4(transformed, 1.0)).xz;');
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 trl;\nattribute vec2 way;\nattribute float bmp;\nvarying vec3 vTrl;\nvarying vec2 vTg;\nvarying vec3 vWay;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTrl = trl; vWay = vec3(way, bmp); vTg = (modelMatrix * vec4(transformed, 1.0)).xz;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-        varying vec3 vTrl; varying vec2 vTg; varying vec2 vWay; uniform vec3 soilK; uniform float turfy; uniform sampler2D swardMap;
+        varying vec3 vTrl; varying vec2 vTg; varying vec3 vWay; uniform vec3 soilK; uniform float turfy; uniform sampler2D swardMap;${BUMPS_PARS}
         float tPud = 0.0, wetFlat = 1.0; vec2 tQ = vec2(0.0);
         ${WET_PARS}${PUDDLE_PARS}${SLAB_PARS}${FLUID_PARS}
         float th(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -531,8 +532,7 @@ export function trailMaterial() {
           matWorn = line; float shade = (1.0 - line * (0.16 + 0.1 * (1.0 - turfy))) * mix(${TRAIL_EDGE.DRY.toFixed(2)}, 1.0, turfy);   // no turf to frame it in a desert: packed darker than the dust round it, so you can see where it goes
           // the turf's lip shades the dirt under it
           float rim = smoothstep(0.55, 0.95, edge); shade *= 1.0 - ${TRAIL_EDGE.LIP.toFixed(2)} * turfy * near * smoothstep(0.72, 1.0, turfE);
-          // braking bumps on the line, loose lighter dirt off it
-          shade *= 1.0 + line * 0.06 * sin(al * 2.6 + tn(vec2(al * 0.5, 1.0)) * 3.0) * near;
+          // braking bumps before a corner (src/brakebumps.js), loose lighter dirt off the line${BUMPS_LAY}
           shade *= 1.0 + (1.0 - line) * 0.12;
           // blotchy soil and its grain: ridden smooth on the line, loose beside it
           shade *= 0.88 + 0.24 * blotch;
@@ -556,7 +556,7 @@ export function trailMaterial() {
           tQ = q;
         }`)
       .replace(MATTER_AT, `${isMatter('soil')} ${EARTH}${WETTED}\n${MATTER_AT}`)
-      .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
+      .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>${BUMPS_LEAN}
         vec3 stirred = vec3(0.0);
         // standing water is flat: its normal is the world's up (in view space), rippled by raindrops
         if (tPud > 0.01) {
@@ -579,7 +579,7 @@ export function trailMaterial() {
         #include <opaque_fragment>`);
     slender(sh, SLENDER.TRAIL);
   };
-  m.customProgramCacheKey = () => 'dirtline-trail25';
+  m.customProgramCacheKey = () => 'dirtline-trail26';
   return m;
 }
 
@@ -880,6 +880,23 @@ export class World {
   wall(x, z) { return wallAt(this.features, x, z); }
   // how much of a trail's dirt lies on a road at (x, z): all of it where the trail crosses, none 4 m past its edge
   trailDirt(x, z) { const n = this.index.nearest(x, z, 6, (t) => t.kind === 'mtb'); return n ? Math.max(0, Math.min(1, 1 - (n.dist - n.trail.width / 2) / 4)) : 0; }
+  // the braking bumps of a trail (src/brakebumps.js): which of its corners have them, and how deep, once the ground there is in. None on a jump, a drop or a deck
+  bumpsOn(t) {
+    const L = t.bumpy ||= stretches(t); if (!t.bumpsDue && t.bumpsDue !== undefined) return L; t.bumpsDue = 0;
+    for (const z of L) if (z.deep === undefined) {
+      const p = pointAt(t.pts, z.a), q = pointAt(t.pts, z.b); if (!this.terrain.has(p.x, p.z) || !this.terrain.has(q.x, q.z)) { t.bumpsDue++; continue; }
+      let d = depthFor(z, this.terrain.ground(p.x, p.z) - this.terrain.ground(q.x, q.z)); for (let s = z.a - 2; d > 0 && s < z.b + 2; s++) { const m = pointAt(t.pts, Math.max(0, s)); if (this.features.at(m.x, m.z).some((f) => f.kind !== 'berm' && Math.hypot(f.x - m.x, f.z - m.z) < (f.len || 8) / 2 + 6) || (this.bridges && this.bridges.on(m.x, m.z, 0))) d = 0; }
+      z.deep = d;
+    }
+    return L;
+  }
+  // those of a trail mesh that was built before the ground at both their ends was in, once it is
+  tickBumps() {
+    for (const ch of this.pieces()) { const g = ch.geo[0] && ch.geo[0].rib, O = g && g.userData.owes; if (!O) continue; const T = g.attributes.trl.array, B = g.attributes.bmp; let left = 0;
+      for (const o of O) { const Z = this.bumpsOn(o[0]), a = T[o[1] * 3 + 1], b = T[o[2] * 3 - 2]; if (Z.some((q) => q.deep === undefined && q.b > a && q.a < b)) { left++; continue; } for (let i = o[1]; i < o[2]; i++) { let v = 0; for (const q of Z) if (q.deep > 0) v = Math.max(v, swell(q, q.deep, T[i * 3 + 1])); B.array[i] = v; } B.needsUpdate = true; }
+      if (!left) delete g.userData.owes; }
+  }
+  bumpAt(t, s) { let k = 0; if (t.kind === 'mtb') for (const z of this.bumpsOn(t)) { if (z.a > s) break; if (z.deep > 0 && s < z.b) k = Math.max(k, swell(z, z.deep, s)); } return k; }
   // how much loam the ground has at (x, z), 0 .. 1: all of it deep in the woods, none in the open (src/treadface.js)
   loamAt(x, z) { return woodsRound((a, b) => this.canopyAt(a, b), x, z) || 0; }
   deck(x, z) { return !!this.bridges && this.bridges.under(x, z) || !!this.bags && this.bags.all.length > 0 && this.bags.high(x, z) > 0; }   // are there boards (or a kicker, or an air bag) over or under it?
@@ -948,7 +965,9 @@ export class World {
       if (road && road.paved && !road.bridge) return { ...roadSurface(road, n), onTrail: true };   // a trail over the road: tarmac under the tyres
       // rough: 0 (groomed) .. 1 (rock garden), for the bike's chatter; off the trail it's rough ground
       const rough = on ? Math.min(1, 0.06 + (n.trail.tech || 0) * 0.55 + (this.detail && this.detail.height(x, z) > 0 ? 0.35 : 0)) : 0.6;
-      return { onTrail: on, grip: on ? 1.05 : 0.88, roll: on ? 0.014 : 0.04, rough, dir: n.dir, dist: n.dist, cx: n.x, cz: n.z, trail: n.trail };
+      const o = { onTrail: on, grip: on ? 1.05 : 0.88, roll: on ? 0.014 : 0.04, rough, dir: n.dir, dist: n.dist, cx: n.x, cz: n.z, trail: n.trail };
+      if (on && n.trail.kind === 'mtb' && n.trail.pts) { const s = alongAt(n.trail.pts, n.seg - 1) + n.t * Math.hypot(n.trail.pts[n.seg].x - n.trail.pts[n.seg - 1].x, n.trail.pts[n.seg].z - n.trail.pts[n.seg - 1].z), k = this.bumpAt(n.trail, s) * across(n.dist, n.trail.width / 2); if (k > 0.01) { o.bumps = { k, s }; o.rough = Math.min(1, rough + BUMPS.ROUGH * k); } }
+      return o;
     }
     if (road) return roadSurface(road, null);
     return { onTrail: false, grip: 0.86, roll: 0.045, rough: 0.6, dir: null, dist: 99 };
@@ -1205,6 +1224,7 @@ export class World {
   // the trails' dirt takes the colour of the bare ground in the tiles round the rider (src/soil.js): straight away when the
   // first photos land, eased from then on
   tickSoil(dt, x, z) {
+    if ((this.bumpT = (this.bumpT || 0) + dt) > 1) { this.bumpT = 0; this.tickBumps(); }
     const c = this.center; if (!c) return;
     if (!this.soilWant || this.soilWant.c !== c) {
       const sums = []; for (const t of this.tiles.values()) if (t.soil && Math.max(Math.abs(t.tx - c.tx), Math.abs(t.ty - c.ty)) <= 1) sums.push(t.soil);
@@ -2056,7 +2076,7 @@ export class World {
   }
   *dressing(b, far) {
     const inside = (p) => p.x >= b[0] && p.x < b[1] && p.z >= b[2] && p.z < b[3];
-    const pos = [], col = [], idx = [], trl = [], way = [];
+    const pos = [], col = [], idx = [], trl = [], way = [], bmp = [], owes = []; let bumpy = false;
     const dirt = new THREE.Color('#77604a'), dirtDark = new THREE.Color('#5c4633'), track = new THREE.Color('#8d7b66');
     const ground = (x, z) => this.terrain.height(x, z);   // ribbons keep a vertex where the line bends or the ground does (src/lod.js)
     const opt = far ? DRESS.ribbonFar : DRESS.ribbonNear;
@@ -2070,9 +2090,12 @@ export class World {
         let line = run.length >= 2 ? yield* thinning(run, ground, { ...opt, side: tr.width / 2 + TREAD.SH }) : null, m = S.length - 1;
         // a loose end of a trail comes out of the ground (or the trail it leaves) over its first sample's length
         if (line && m > 2) { if (line[0] === S[0] && line[1] !== S[1] && this.looseEnd(tr, 0)) line.splice(1, 0, S[1]); if (line[line.length - 1] === S[m] && line[line.length - 2] !== S[m - 1] && this.looseEnd(tr, 1)) line.splice(-1, 0, S[m - 1]); }
+        const Z = far ? [] : this.bumpsOn(tr).filter((q) => q.deep !== 0);
+        if (line && Z.length) line = withRows(line, S, Z);
         if (line && !far) { yield; line = atFeet(line, (x, z) => this.features.height(x, z), JUMP.RIB); yield; }
         if (line) yield* this.ribboning(line, tr, pos, col, idx, trl, tr.kind === 'track' ? track : tr.kind === 'mtb' ? dirtDark : dirt, far);
-        for (let i = from; i < trl.length / 3; i++) way.push(0, st);
+        for (let i = from; i < trl.length / 3; i++) { way.push(0, st); let v = 0; for (const q of Z) v = Math.max(v, swell(q, q.deep || 0, trl[i * 3 + 1])); bmp.push(v); if (v) bumpy = true; }
+        if (Z.some((q) => q.deep === undefined && q.b > trl[from * 3 + 1] && q.a < trl[trl.length - 2])) owes.push([tr, from, trl.length / 3]);
         run = [];
       }.bind(this);
       for (let i = 0; i < S.length; i++) {
@@ -2089,7 +2112,7 @@ export class World {
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
       g.setAttribute('color', new THREE.Float32BufferAttribute(col, 4));
       g.setAttribute('trl', new THREE.Float32BufferAttribute(trl, 3));
-      g.setAttribute('way', new THREE.BufferAttribute(new Float32Array(way), 2)); g.userData.across = far ? 3 : 5; this.layWay(g);
+      g.setAttribute('way', new THREE.BufferAttribute(new Float32Array(way), 2)); if (bumpy || owes.length) g.setAttribute('bmp', new THREE.Float32BufferAttribute(bmp, 1)); if (owes.length) g.userData.owes = owes; g.userData.across = far ? 3 : 5; this.layWay(g);
       yield; this.lean(g, pos, trl); yield;
       g.setIndex(idx); g.computeVertexNormals(); g.computeBoundingSphere();
       out.rib = g; yield;

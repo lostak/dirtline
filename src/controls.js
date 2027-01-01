@@ -43,6 +43,7 @@ export const TIPS = [
   ['Tap J in the air for a barspin, with A or D held for a tailwhip. All the tricks are in the Rider panel.', 'Tap TRICK in the air for a barspin, with the pad to one side for a tailwhip. All the tricks are in the Rider panel.'],
   ['Manual: hold J and pull back with S to lift the front wheel, then keep it balanced. Jumps and manuals in one go count for more.', 'Manual: hold PUMP and pull the pad down to lift the front wheel, then keep it balanced. Jumps and manuals in one go count for more.'],
   BOTH('Brake hard with the bars turned to slide the rear round a tight corner.'),
+  BOTH('Ripples before a tight corner are braking bumps: brake before them, or keep to the smooth edge of the trail.'),
   ['Time lost on a trail? The card after a timed run shows where and why, and Practise takes you back to just that place.', 'Time lost on a trail? The card after a timed run shows where and why, and Practise takes you back to just that place.'],
   ['Nose pivot round a hairpin: slow down, hold S with A or D, then hold Space. The back wheel comes up and the bike swings round.', 'Nose pivot round a hairpin: slow down, pad down and to one side, then hold HOP. The back wheel comes up and the bike swings round.'],
   ['Pump for free speed: hold J as you drop into a dip or a berm, let go as the ground rises. Berms hold far more speed than flat turns.', 'Pump for free speed: hold PUMP as you drop into a dip or a berm, let go as the ground rises. Berms hold far more speed than flat turns.'],

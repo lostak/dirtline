@@ -40,6 +40,12 @@ export function* thinning(pts, height, { maxStep = 4.5, maxTurn = 0.06, maxRise 
   return out;
 }
 
+// a thinned line with rows of its samples S put back where a stretch [{ a, b }] begins, rises and ends, so that what is laid on between them stays there
+export function withRows(line, S, Z, step = 2.5) {
+  const a = line[0].s, b = line[line.length - 1].s; if (!(b > a)) return line; const has = new Set(line), add = [];
+  for (const z of Z) { if (z.b < a || z.a > b) continue; let last = -1e9; for (const p of S) { if (p.s < z.a - 1.6 || p.s > z.b + 1.6 || p.s <= a || p.s >= b) continue; if (p.s - last < step && p.s < z.b - 1.6 && p.s > z.a + 1.6) continue; last = p.s; if (!has.has(p)) { has.add(p); add.push(p); } } }
+  return add.length ? [...line, ...add].sort((p, q) => p.s - q.s) : line;
+}
 // A trail's ribbon gives way to a jump between two heights (`rib`, m) of its built dirt. With points metres apart that fade reached
 // back over the flat run-up, and grass showed through the dirt there: so a point is put in where the fade begins and where
 // it is done, on either side of a jump. line: [{ x, z, s? }], built(x, z) -> metres of built dirt; step: m between looks.

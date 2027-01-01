@@ -43,6 +43,10 @@ fast, rode the longer line, or stopped. It holds your run against the rider you 
 before that place, rolling as fast as they were, with their ghost beside you and their line on the ground; only that stretch is timed, and the button (Z) gives
 you another try (`src/coach.js`, checked in `tests/coach.accuracy.test.js` and `tests/browser/coach.smoke.mjs`).
 
+**Braking bumps**: where a trail runs down a straight into a tight corner, everybody brakes, and their wheels have worn ripples into the line. They
+grow towards the corner, rattle the fork, and a tyre on them holds less. Brake before them, or ride the smooth edge of the trail. Which corners have them
+goes by the trail, the same for everybody; none on easy trails (`src/brakebumps.js`, checked in `tests/brakebumps.accuracy.test.js`).
+
 **Electric bike**: one of the four bikes (Rider, or the Garage), for mountains without a lift. Its motor gives up to 340% on top of your own
 pedalling, 600 W and 85 Nm at most (the published figures of a common mid-drive motor), up to 20 mph in North America and 25 km/h elsewhere. An
 800 Wh battery lasts some 3,000 m of climbing and is full again at every lift station. The display beside your speed shows both. In the air you
@@ -173,6 +177,7 @@ Static site, no build step (ES modules). GitHub Pages serves the repo root.
 - `src/daily.js` daily trail, light, log, calendar and share text · `src/dailyview.js` the Daily panel and result strip (pure, tested)
 - `src/progress.js` stats, achievements, levels, gear (pure, tested) · `src/profile.js` Rider panel and unlock toasts
 - `src/bends.js` trails as curves through the map's points, and hairpins as round as a bike can turn
+- `src/brakebumps.js` ripples before tight corners: where, how deep, one wave for the picture and the fork (pure, tested)
 - `src/train.js` riding as a train: who is in it, its points, jumps taken together (pure, tested)
 - `src/slipstream.js` the air behind another rider: how much of your drag it saves (pure, tested)
 - `src/ladders.js` ladder bridges, footbridges and boardwalks: where they go, how they wind, riding one end to end (pure, tested)
