@@ -68,7 +68,7 @@ import { Snowballs, BALL, pickTarget, splat } from './snowball.js';
 import { NOTE, Notes, notePlace } from './notes.js';
 import { photoAlbedo } from './phototrue.js';
 import { earthHue } from './groundcover.js';
-import { PUMP, WIDEST, Chase, Laps, Pumps, findFlat, lapOf, medalOf, onLoop, pumpWords, startOf, whereOn as loopWhere } from './pumptrack.js';
+import { PUMP, WIDEST, Chase, Laps, Pumps, findFlat, lapOf, medalOf, onLoop, pumpWords, startAt, startOf, whereOn as loopWhere } from './pumptrack.js';
 import { BAG, Bags, bagWords, fits as bagFits, spotOn as bagSpot, whereOn as bagWhere, worse as bagCost } from './airbag.js';
 import { Campfires, FIRE, crackleAt, firePlace, fireWords, seatAt } from './campfire.js';
 import { newGrime, getDirty, fallDirty, getSnowy } from './grime.js';
@@ -2360,8 +2360,8 @@ function fireFrame(dt) {
 const pumps = new Pumps(), laps = new Laps(), chase = new Chase(); let pumpLook = null, pumpBusy = false, pumpLookT = 0, lapT = 0, lapHit = 0, lapShown = 0, lapIdle = 9, lapTops = new Map();   // (lapT: s of the game's own time; lapTops: your friends' best)
 function pumpReset() { pumps.reset(); pumpLies = []; laps.reset(); chase.step(null, []); lapTops = new Map(); $('lapBar').classList.add('hide'); }
 const fmtLap = (t) => `${t.toFixed(2)} s`, pumpKey = () => (isTouch ? 'PUMP' : 'J');
-// onto it, before the line, beside whoever stands there already
-function toPump(b) { const q = [0, -0.8, 0.8].map((c) => startOf(b, c)).find((p) => !together.local.some((r) => Math.hypot(r.x - p.x, r.z - p.z) < 1)) || startOf(b); laps.reset(); hopTo(q.x, q.z, q.yaw); if (+(settings.pumptips || 0) < 3) { settings.pumptips = String(+(settings.pumptips || 0) + 1); saveSettings(); toast(`Pedal up to speed, then no more: hold ${pumpKey()} on the orange, let go over the top.`, 6000); } }
+// onto it, as far as can be from whoever is on it already
+function toPump(b) { const on = together.local.filter((r) => !r.s.lift && !r.s.away).map((r) => onLoop(...loopWhere(b, r.x, r.z))).filter((o) => o && Math.abs(o.c) < PUMP.HALF + 0.5), q = startOf(b, 0, startAt(on.map((o) => o.s))); laps.reset(); hopTo(q.x, q.z, q.yaw); if (+(settings.pumptips || 0) < 3) { settings.pumptips = String(+(settings.pumptips || 0) + 1); saveSettings(); toast(`Pedal up to speed, then no more: hold ${pumpKey()} on the orange, let go over the top.`, 6000); } }
 // You set one up, or go back to the one you have; down: take it away again
 async function pumpUp(down = false) {
   const had = pumps.mine('me', fireSecs()); if (had) { if (down) { pumps.take('me'); if (together.crew) together.crew.pumpOff(); toast('The pump track is gone.', 2000); } else toPump(had); return; }

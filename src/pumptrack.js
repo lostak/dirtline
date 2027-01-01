@@ -167,5 +167,10 @@ export class Pumps extends Stands {
 }
 // m over the sea at (a, e) of one that lies; null: out of its reach
 export function topOf(b, a, e) { const o = onLoop(a, e); if (!o) return null; const flat = b.bed.y + b.bed.ga * a + b.bed.ge * e, d = o.c - RIM; return d > 0 ? flat - d / PUMP.BANKS : flat + (Math.abs(o.c) < RIM ? shapeAt(o) : 0); }
-// where one sets off: before the line, looking down it
-export function startOf(b, c = 0) { const s = LOOP.len - PUMP.START, i = Math.round(s / LOOP.step) % LOOP.N, p = LOOP.pts[i], d = LOOP.dir[i], q = spotOn(b, p[0] + d[1] * c, p[1] - d[0] * c), [dx, dz] = b.d, x = dx * d[1] - dz * d[0], z = dz * d[1] + dx * d[0]; return { ...q, yaw: Math.atan2(-x, -z) }; }
+// Where one sets off: before the line; with others on it in the middle of the widest gap between them, so with one other half a lap from them: then
+// it is a chase from the start. others: m along it where they are
+export function startAt(others = []) {
+  const L = LOOP.len, S = others.map((s) => ((s % L) + L) % L).sort((a, b) => a - b); if (!S.length) return L - PUMP.START; let best = 0, at = 0; S.forEach((s, i) => { const gap = i + 1 < S.length ? S[i + 1] - s : S[0] + L - s; if (gap > best) { best = gap; at = s + gap / 2; } }); return at % L;
+}
+// that place, c m to the right of the middle, looking down the line
+export function startOf(b, c = 0, s = startAt()) { const i = Math.round(s / LOOP.step) % LOOP.N, p = LOOP.pts[i], d = LOOP.dir[i], q = spotOn(b, p[0] + d[1] * c, p[1] - d[0] * c), [dx, dz] = b.d, x = dx * d[1] - dz * d[0], z = dz * d[1] + dx * d[0]; return { ...q, yaw: Math.atan2(-x, -z) }; }

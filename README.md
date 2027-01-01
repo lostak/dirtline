@@ -41,7 +41,7 @@ needs. A trick that would have been landed counts; any other puts you into the a
 **Pump track**: a loop of rollers and banked turns in smooth asphalt, 101 m round, on the nearest flat ground (*Set up a pump
 track* in Rider, Tricks, or in Riders). Pedal up to speed, then only pump: hold PUMP on the orange, let go over the top. A lap counts
 without a turn of the pedals; gold is 13.2 s, and it is the same track on every mountain. Friends see it, ride it and chase you round
-it: start half a lap apart, and whoever closes the gap has caught the other. Trees make room for it and come back after twenty minutes
+it: who joins starts half a lap from the other, and whoever closes the gap has caught them. Trees make room for it and come back after twenty minutes
 (`src/pumptrack.js`, `src/pumptrack-look.js`, checked in `tests/pumptrack.accuracy.test.js` and `tests/browser/pump.smoke.mjs`).
 
 ## Progress and gear

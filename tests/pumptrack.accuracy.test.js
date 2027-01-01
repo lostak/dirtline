@@ -2,7 +2,7 @@
 // what is drawn is what is ridden.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LOOP, PUMP, Chase, Laps, Pumps, WIDEST, bedOf, bendAt, cleanLap, cleanPump, findFlat, fits, highAt, lapOf, medalOf, onLoop, packPump, paceOf, shapeAt, spotOn, startOf, topOf, turnAt, whereOn } from '../src/pumptrack.js';
+import { LOOP, PUMP, Chase, Laps, Pumps, WIDEST, bedOf, bendAt, cleanLap, cleanPump, findFlat, fits, highAt, lapOf, medalOf, onLoop, packPump, paceOf, shapeAt, spotOn, startAt, startOf, topOf, turnAt, whereOn } from '../src/pumptrack.js';
 import { pumpGeometry, tarMaterial, turfMaterial, PumpLook } from '../src/pumptrack-look.js';
 import { newBike, placeBike, step, TUNING } from '../src/bike.js';
 import { TestTerrain } from '../src/terrain.js';
@@ -60,6 +60,9 @@ test('a lap is timed from line to line to the thousandth, counts only without pe
 test('whoever closes up from at least a quarter of a lap has caught the other, once, and both games say the same', () => {
   const A = new Chase(), B = new Chase(), a = [], b = []; for (let t = 0; t < 60; t += 1 / 30) { const sa = (7 * t) % L, sb = (L / 2 + 5 * t) % L; for (const e of A.step(sa, [{ id: 'b', s: sb }])) a.push([e.mine, t]); for (const e of B.step(sb, [{ id: 'a', s: sa }])) b.push([e.mine, t]); }
   assert.deepEqual(a.map((e) => e[0]), [true]); assert.deepEqual(b.map((e) => e[0]), [false]); near(a[0][1], (L / 2 - PUMP.CATCH) / 2, 0.1); near(a[0][1], b[0][1], 0.1); const C = new Chase(), c = []; for (let t = 0; t < 30; t += 1 / 30) c.push(...C.step(7 * t % L, [{ id: 'b', s: (3 + 7 * t) % L }, { id: 'c', s: (20 + 7 * t) % L }])); assert.deepEqual(c, [], 'riding along behind is no catch'); near(C.next().gap, 3, 1e-6); C.step(null, []); assert.equal(C.next(), null);
+});
+test('you set off at the line, or as far as can be from those who are on it', () => {
+  near(startAt(), L - PUMP.START, 1e-9); near(startAt([L - 5]), L / 2 - 5, 1e-9); near(startAt([10]), 10 + L / 2, 1e-9); const s = startAt([5, 40, 90]); near(s, 65, 1e-9); const t = startAt([2, 20, 60]); near(t, (60 + L + 2) / 2, 1e-9); const { b } = place(tilted(0.02), 1.3, 5, 6), p = startOf(b, 0, 40); near(onLoop(...whereOn(b, p.x, p.z)).s, 40, 0.2);
 });
 test('over the wire: a few numbers, cleaned; a lap nobody could ride is none', () => {
   const p = packPump({ lat: 39.88681234, lon: -105.76251, yaw: 7.5, s: 1100.2 }); assert.deepEqual(cleanPump(JSON.parse(JSON.stringify(p))), { lat: 39.886812, lon: -105.76251, yaw: +(7.5 - 2 * Math.PI).toFixed(3), s: 1100 }); for (const bad of [null, {}, { ...p, lat: 'x' }, { ...p, lon: 181 }, { ...p, yaw: 9 }, { ...p, s: -1 }]) assert.equal(cleanPump(bad), null); assert.equal(cleanPump({ ...p, s: 1e9 }).s, PUMP.LAST);
