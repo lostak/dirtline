@@ -2107,7 +2107,7 @@ function frameBody(now, ms, dt) {
       $('count').textContent = c > 0 ? c : 'GO';
       if (ride.count <= 0) { ride.gateAt = ride.dropAt = 0; ride.run && ride.run.open(); $('count').classList.add('hide'); }
       else { inp.pedal = 0; inp.brake = 1; }
-    }
+    } else if (relay && relay.id && relay.waits(inp)) inp.brake = 1;
     acc += dt;
     while (acc >= DT) {
       acc -= DT;
