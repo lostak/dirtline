@@ -92,7 +92,7 @@ import { painted } from './pen.js';
 export const roadSurface = (r, n) => ({ onTrail: false, road: r.cls, paved: !!r.paved, grip: r.paved ? 1.12 : 0.98, roll: r.paved ? 0.008 : 0.016, rough: r.paved ? 0.02 : 0.3, dir: n ? n.dir : null, dist: n ? n.dist : 99, cx: n && n.x, cz: n && n.z, trail: n && n.trail });
 const Z = 14, BZ = 11, BUILD_MS = 3, BACK_DROP = 4, BACK_TOL = 15;   // backdrop: sunk this far under the riding tiles, drawn within BACK_TOL m of the DEM   // BUILD_MS: building chunks built per frame, at most this long
 // trail ribbons ride this far above the surface the tyres touch (was 0.1 m: the wheels looked sunk into the dirt)
-export const RIBBON_LIFT = 0.025, SEAT = { SINK: 0.015, FADE: 0.3, EASE: 14 };   // (seat: World.seat; EASE: 1/s, how fast a model follows it)
+export const RIBBON_LIFT = 0.025, SEAT = { SINK: 0.015, FADE: 0.3, EASE: 14, HALF: 0.59, DOWN: -0.14, UP: 0.16 };   // (seat: World.seat; EASE: 1/s, how fast a model follows it; HALF: m from a bike's middle to where a tyre touches; DOWN, UP: World.span's ends)
 
 // Trails and jumps in the distance: m past which a 2 m wide ribbon or a 1.5 m jump is under about a pixel and a half on
 // screen. Whole chunks further off than that are neither drawn nor built.
@@ -800,8 +800,16 @@ export class World {
     return e > 0 ? Math.max(0, this.trailY(x, z, fh) - this.terrain.base(x, z) - fh - SEAT.SINK) * e : 0;
   }
   top(x, z) { return this.height(x, z) + (this.bag(x, z) ? -this.bags.sag(x, z) : this.seat(x, z)); }
-  // the same for a model that moves, without a step where the ground has one. st: what remembers it (st.seat)
-  sit(st, x, z, dt) { const want = this.seat(x, z); if (this.bags && this.bags.dents.length) { const d = this.bags.sag(x, z); if (d) return (st.seat = -d); } return st.seat = st.seat == null || dt <= 0 ? want : st.seat + (want - st.seat) * (1 - Math.exp(-dt * SEAT.EASE)); }
+  // m that a bike's middle stands over the ground under it: it stands on its two tyres. Over a crest it is less than nothing (the ground between
+  // them is the higher), through a dip more: a model put on its middle hung in the air over every roller and was in the dirt between them
+  span(x, z, yaw) { const a = -Math.sin(yaw) * SEAT.HALF, b = -Math.cos(yaw) * SEAT.HALF, d = (this.height(x + a, z + b) + this.height(x - a, z - b)) / 2 - this.height(x, z); return d === d ? Math.max(SEAT.DOWN, Math.min(SEAT.UP, d)) : 0; }
+  // both for a model that moves, without a step where the ground has one. st: what remembers them (st.seat, st.span, st.tyred); yaw: where it points (none: on
+  // its middle); air: it is off the ground, where it goes back to its middle (in `soft` seconds' worth, for a replay that has the ground at once)
+  sit(st, x, z, dt, yaw, air = false, soft = dt) {
+    const k = (t) => (t <= 0 || st.seat == null ? 1 : 1 - Math.exp(-t * SEAT.EASE)), ease = k(dt), on = yaw == null || air ? 0 : 1; st.tyred = st.tyred == null ? on : st.tyred + (on - st.tyred) * k(soft); if (on) st.span = this.span(x, z, yaw);
+    const over = st.tyred * (st.span || 0), d = this.bags && this.bags.dents.length ? this.bags.sag(x, z) : 0; if (d) return (st.seat = -d);
+    st.seat = (st.seat || 0) + (this.seat(x, z) - (st.seat || 0)) * ease; return st.seat + over;
+  }
   // a tile's photo is in: its trails keep their roots only where it shows trees
   rootsHere(t) { const job = this.rooting(t); while (!job.next().done); }
   // (a tile has thousands of roots and stones: a sixty-fourth of it at a time while one rides)

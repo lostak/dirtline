@@ -12,6 +12,7 @@ export const TYRE = { R: 0.335, r: 0.043, KNOB: 0.008 };       // to the knobs' 
 // the same height for every bike: fatter and knobblier for downhill, nearly bald on a dirt jumper
 export const TYRES = { trail: TYRE, dh: { R: 0.331, r: 0.0465, KNOB: 0.0085 }, electric: { R: 0.333, r: 0.0448, KNOB: 0.0082 }, jump: { R: 0.341, r: 0.0415, KNOB: 0.0035 } };
 export const CHAIN_X = 0.08;
+export const POST = { LONG: 0.125, WAY: V(0, 0.055, 0.0175).normalize(), TOP: 0.843 };   // a dropper post: m it goes up, which way, and how high the saddle's top is when it is down (src/posture.js says when)
 
 // A few big buffers instead of many small ones (fewer draw calls)
 export function mergeGeometries(gs) {
@@ -170,7 +171,7 @@ function wheel(back, kind) {
 
 function build(kind = 'trail') {
   const dh = kind === 'dh', jump = kind === 'jump', volt = kind === 'electric', k = dh ? 1.16 : 1;
-  const P = { bike: {}, front: {}, lowers: {}, rear: {} };
+  const P = { bike: {}, front: {}, lowers: {}, rear: {}, saddle: {} };
   const put = (part, mat, ...gs) => (P[part][mat] ||= []).push(...gs);
   // ---- frame: a boxy down tube that fills out into the bottom bracket, a slim top tube dropping to the seat tube
   if (jump) {
@@ -201,7 +202,7 @@ function build(kind = 'trail') {
       rod(V(0, 0.6, 0.082), V(0, 0.545, 0.052), 0.013), rod(V(0, 0.55, 0.055), V(0, 0.463, 0.007), 0.0185, { n: 10 }), loft([[V(0, 0.52, 0.076), 0.011, 0.011], [V(0, 0.45, 0.038), 0.011, 0.011]], { n: 8 }),
       loft([[V(0, 0.415, 0.0), 0.014, 0.03], [V(0, 0.466, 0.008), 0.014, 0.012]], { n: 6 }));
     put('bike', 'alloy',
-      rod(V(0, 0.722, 0.214), V(0, 0.742, 0.2205), 0.0235, { n: 12 }), rod(V(0, 0.74, 0.2195), V(0, 0.795, 0.237), 0.0145),                       // seat clamp, dropper post
+      rod(V(0, 0.722, 0.214), V(0, 0.742, 0.2205), 0.0235, { n: 12 }),                                                                         // seat clamp
       ...[1, -1].map((s) => loft([[V(0.026 * s, 0.603, 0.08), 0.004, 0.012], [V(0.031 * s, 0.606, 0.18), 0.005, 0.019], [V((STAY.x - 0.012) * s, 0.62, 0.3), 0.005, 0.011]], { n: 8, box: 0.7 })),   // rocker link
       rod(V(-0.034, 0.603, 0.08), V(0.034, 0.603, 0.08), 0.007), rod(V(-0.038, 0.606, 0.18), V(0.038, 0.606, 0.18), 0.009), rod(V(-STAY.x - 0.006, 0.62, 0.3), V(-STAY.x + 0.016, 0.62, 0.3), 0.008), rod(V(STAY.x - 0.016, 0.62, 0.3), V(STAY.x + 0.006, 0.62, 0.3), 0.008));
     { // the shock's coil
@@ -224,8 +225,8 @@ function build(kind = 'trail') {
     for (let i = 0; i < S.count; i++) { const k = Math.min(1, Math.max(0, (S.getZ(i) + 0.02) / 0.13)); S.setXYZ(i, S.getX(i) * (0.8 + 1.7 * k * k * (3 - 2 * k)), Math.max(-0.02, S.getY(i)) * 0.8 + 0.01 * k - 0.012 * Math.max(0, -S.getZ(i) * 9 - 0.4) + 0.012, S.getZ(i)); }
     g.computeVertexNormals(); for (let i = 0, N = g.attributes.normal; i < N.count; i++) if (!N.getX(i) && !N.getY(i) && !N.getZ(i)) N.setY(i, -1);   // the flat underside
     if (jump) g.scale(0.86, 1, 0.8).rotateX(0.3);   // small, and nose up out of the way
-    put('bike', 'black', g.translate(0, 0.8, 0.25));
-    for (const s of [1, -1]) put('bike', 'alloy', loft([[V(0.012 * s, 0.802, 0.15), 0.0035, 0.0035], [V(0.021 * s, 0.794, 0.21), 0.0035, 0.0035], [V(0.021 * s, 0.794, 0.27), 0.0035, 0.0035], [V(0.026 * s, 0.808, 0.33), 0.0035, 0.0035]], { n: 5, steps: 2 }));
+    put('saddle', 'black', g.translate(0, 0.8, 0.25)); if (!jump) { put('saddle', 'alloy', rod(V(0, 0.795, 0.237).addScaledVector(POST.WAY, -0.2), V(0, 0.795, 0.237), 0.0135, { n: 12 })); put('bike', 'black', rod(V(0, 0.741, 0.2202), V(0, 0.757, 0.2253), 0.0185, { n: 12 })); }   // (a dropper post, in its collar)
+    for (const s of [1, -1]) put('saddle', 'alloy', loft([[V(0.012 * s, 0.802, 0.15), 0.0035, 0.0035], [V(0.021 * s, 0.794, 0.21), 0.0035, 0.0035], [V(0.021 * s, 0.794, 0.27), 0.0035, 0.0035], [V(0.026 * s, 0.808, 0.33), 0.0035, 0.0035]], { n: 5, steps: 2 }));
   }
   // ---- front end: crown, stanchions, spacers and stem, a bar with rise and backsweep, levers, hoses
   put('front', 'black',
@@ -272,7 +273,7 @@ function build(kind = 'trail') {
   const crank = byMaterial({ alloy: [fine ? plate(CHAIN_X, 0.074, 0.0905, 0.0026, 0, 44, true, 0.0045) : plate(CHAIN_X, 0.072, 0.09, 0.0035, 0, 32), rod(V(-0.082, 0, 0), V(0.09, 0, 0), 0.0145, { n: 10 })],
     black: [0, 1, 2, 3].map((i) => { const a = i * Math.PI / 2 + 0.4; return loft([[V(CHAIN_X, 0, 0), 0.0035, 0.014], [V(CHAIN_X, Math.cos(a) * 0.076, Math.sin(a) * 0.076), 0.0025, 0.0055]], { n: 6 }); }) });
 
-  const O = { bike: V(0, 0, 0), front: HB0, lowers: HB0, rear: PIVOT }, out = {};
+  const O = { bike: V(0, 0, 0), saddle: V(0, 0, 0), front: HB0, lowers: HB0, rear: PIVOT }, out = {};
   for (const [part, mats] of Object.entries(P)) { out[part] = byMaterial(mats); for (const g of Object.values(out[part])) g.translate(-O[part].x, -O[part].y, -O[part].z); }
   // unit length along y, stretched between two points by model.js
   const Y = (y) => V(0, y, 0);

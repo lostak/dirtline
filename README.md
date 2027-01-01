@@ -44,6 +44,11 @@ pedalling, 600 W and 85 Nm at most (the published figures of a common mid-drive 
 feel its weight, and while a run is timed or a game with friends is on the motor is off, so times compare. Push another bike up a steep climb and
 the prompt offers this one, and your own again at the top (`src/emotor.js`, checked in `tests/emotor.accuracy.test.js`).
 
+**The rider's body** follows the ride, without a button. To pedal along or up a climb the trail bike's saddle comes up on its dropper post and the
+rider sits down; for anything downhill, fast or rough it drops out of the way and they stand, further back the steeper it gets and the harder
+they brake. Friends, ghosts, replays and riders you meet do the same (`src/posture.js`, checked in `tests/posture.accuracy.test.js`). Every bike
+stands on its two tyres, over a crest as in a dip (`World.sit`, checked in `tests/footdown.accuracy.test.js`).
+
 **Pump track**: a loop of rollers and banked turns in smooth asphalt, 101 m round, on the nearest flat ground (*Set up a pump
 track* in Rider, Tricks, or in Riders). Pedal up to speed, then only pump: hold PUMP on the orange, let go over the top. A lap counts
 without a turn of the pedals; gold is 13.2 s, and it is the same track on every mountain. Friends see it, ride it and chase you round
