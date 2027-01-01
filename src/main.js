@@ -1102,7 +1102,7 @@ function coachOf(run) {
   const won = run.race && raceOrder(run).find((x) => !x.you), ahead = won && won.time < run.t ? field.list.find(({ who }) => who.name === won.name) : null, gold = () => (run.against && run.against.plan ? run.against : goldOf(run)), at = [
     () => run.rival && { who: run.rival.name || 'their run', line: { ghost: run.rival.ghost, every: 0.2, first: 0.1 }, look: lookCode(run.rival.look || run.rival.ghost.look) },
     () => ahead && { who: ahead.who.name, plan: ahead.plan }, () => run.ownLine && { who: 'your best', line: { ghost: run.ownLine, every: 0.1, first: 0.1 }, look: run.ghostLook }, () => { const g = gold(); return g && g.times.at(-1) < run.t && { who: 'gold', plan: g.plan }; }];
-  for (const f of at) { const c = f(), read = c && (c.line ? readLine(M, c.line.ghost, c.line.every, c.line.first) : readPlan(r.len, (s) => c.plan.by(s))); if (!read) continue; read.plan = !c.line; const list = places(mine, read, M, on); if (list.length) return { route: r, M, read, list, ...c }; }
+  for (const f of at) { const c = f(), read = c && (c.line ? readLine(M, c.line.ghost, c.line.every, c.line.first) : readPlan(r.len, (s) => c.plan.by(s))); if (!read) continue; read.plan = !c.line; const list = places(mine, read, M, on, run.falls); if (list.length) return { route: r, M, read, list, ...c }; }
   return null;
 }
 function showCoach(run) { coached = coachOf(run); $('resCoach').innerHTML = coached ? coachHtml(coached.list, coached.who, coachFmt, esc) : ''; }
@@ -2621,7 +2621,7 @@ function onEvent(ev) {
   } else if (ev.type === 'sunk') {   // into an air bag, not on the wheels
     leapt = null; again.land(ev.airtime, 0); sound.flop(ev.impact); rig.kick(0.8); pop('Into the bag', `${esc(ev.why)} · ${ev.airtime.toFixed(1)} s air`);
   } else if (ev.type === 'crash') {
-    if (ride && ride.run) ride.run.crashed = true; again.crash(bike.p);
+    if (ride && ride.run) { ride.run.crashed = true; (ride.run.falls ||= []).push(ride.run.at); } again.crash(bike.p);
     sound.thud(6);
     dust.emit(bike.p.x, bike.p.y, bike.p.z, 24, 2.2, 1.2);
     pop('Crash', esc(ev.why), 'bad');

@@ -15,7 +15,7 @@ export const COACH = {
   WIDE: 20, BACK: 6,       // m to the side at which a line has left the trail; how far ahead it is looked for besides what was ridden
   STOP: 1.2,               // m/s: standing about
   BRAKES: [1.5, 5],        // m/s one has to lose for it to be braking, m earlier that are worth a word
-  SLOW: 0.8, LONGER: 1.5,  // m/s slower; m more to ride, that are worth a word
+  SLOW: 0.8, LONGER: 1.5, ASTRAY: 15,  // m/s slower; m more to ride, that are worth a word, and that are no line any more
   BEFORE: 60,              // m back at most to where the speed was lost that was missing on the way in
   LEAD: 2.6, OUT: 8,       // s before the place a try begins, m after it its clock stops
   LOST: 3, SLACK: 3.5,     // s off the trail, and how many times their time, until a try is given up
@@ -74,7 +74,7 @@ export function reason(mine, other, a, b) {
   if (bm && !bo && bm.lost > 2 && lm < lo - C.SLOW) return { k: 'braked', d: 0 };
   if (vin > C.SLOW && lm < lo - C.SLOW / 2) return { k: 'hot', d: vin };
   if (vin < -C.SLOW) return { k: 'in', d: -vin };
-  if (!O.plan && more > C.LONGER && more / ((b - a) * C.GRID) > 0.03) return { k: 'wide', d: more };
+  if (!O.plan && more > C.LONGER && more / ((b - a) * C.GRID) > 0.03) return { k: more > C.ASTRAY ? 'astray' : 'wide', d: more };
   if (lm < lo - C.SLOW) return { k: 'mid', d: lo - lm };
   return out < -C.SLOW / 2 ? { k: 'out', d: -out } : { k: 'bit', d: 0 };
 }
@@ -88,7 +88,8 @@ export function placeName(M, from, to, things = []) {
 }
 
 // The places that cost the most: [{ a, b: m along, loss: s, why, name }], the dearest first
-export function places(mine, other, M, things = []) {
+// falls: where the rider fell, m along
+export function places(mine, other, M, things = [], falls = []) {
   const C = COACH, G = C.GRID, n = Math.min(mine.t.length, other.t.length), L = new Float32Array(n), used = new Uint8Array(n), out = [], built = (a, b) => (typeof things === 'function' ? things(a, b) : things), lo = Math.round(C.LONG[0] / G), hi = Math.round(C.LONG[1] / G);
   for (let i = 0; i < n; i++) { L[i] = mine.t[i] - other.t[i]; if (i * G < C.FROM) used[i] = 1; }
   while (out.length < C.MOST) {
@@ -98,7 +99,7 @@ export function places(mine, other, M, things = []) {
     while (b - a < lo && a > 0 && !used[a - 1]) a--;   // (a crash happens on the spot: some trail to either side belongs to it)
     for (let i = Math.max(0, A - Math.round(C.APART / G)); i <= Math.min(n - 1, B + Math.round(C.APART / G)); i++) used[i] = 1;
     // (slower on the way in: what matters is where that began, if it was not long before)
-    let from = a; while (a - from < C.BEFORE / G && from * G > C.FROM && mine.v[from] < other.v[from] - 0.5) from--; const why = reason(mine, other, from, b);
+    let from = a; while (a - from < C.BEFORE / G && from * G > C.FROM && mine.v[from] < other.v[from] - 0.5) from--; const why = falls.some((s) => s >= a * G - 6 && s <= b * G + 2) ? { k: 'fell', d: 0 } : reason(mine, other, from, b);
     out.push({ a: a * G, b: b * G, from: from * G, loss: L[B] - L[A], why, name: placeName(M, a * G, b * G, built(a * G, b * G)) });
   }
   return out;
@@ -107,7 +108,7 @@ export function places(mine, other, M, things = []) {
 // in words. who: 'Mia', 'your best', 'gold'; fmt: { far(m), speed(m/s) }
 export function whyWords({ k, d }, who, fmt) {
   const own = who === 'your best', they = own ? 'on your best run' : who === 'gold' ? 'than a gold run' : `than ${who}`, than = own ? 'than on your best' : they, it = own ? 'your best run' : who === 'gold' ? 'a gold run' : who;
-  return k === 'stop' ? 'You came to a stop here' : k === 'early' ? `You braked ${fmt.far(d)} earlier ${than}` : k === 'braked' ? `You braked, ${own ? 'on your best run you did not' : `${it} did not`}` : k === 'hot' ? 'You came in too fast and lost it on the way out'
+  return k === 'fell' ? 'You fell here' : k === 'astray' ? 'You left the trail here' : k === 'stop' ? 'You came to a stop here' : k === 'early' ? `You braked ${fmt.far(d)} earlier ${than}` : k === 'braked' ? `You braked, ${own ? 'on your best run you did not' : `${it} did not`}` : k === 'hot' ? 'You came in too fast and lost it on the way out'
     : k === 'in' ? `You came in ${fmt.speed(d)} slower ${than}` : k === 'wide' ? `Your line was ${fmt.far(d)} longer` : k === 'mid' ? `You were ${fmt.speed(d)} slower through it ${than}` : k === 'out' ? `You came out ${fmt.speed(d)} slower ${than}` : `A little slower all the way ${than}`;
 }
 export function coachHtml(list, who, fmt, esc = (s) => s) {

@@ -44,6 +44,9 @@ test('a stop, a wider line, and coming in too fast are each told as what they ar
   const round = (s) => 4 * Math.max(0, Math.min(1, (s - 405) / 12, (448 - s) / 12)), [wide] = of(ride(speed(12, [7, 4]), round), fast); assert.equal(wide.why.k, 'wide'); assert.ok(wide.why.d > 8 && wide.why.d < 16, `${wide.why.d} m longer, truly 12.6`);   // (4 m further out round 180 degrees)
   const hot = ride((s) => s < 200 ? Math.max(speed(12, [7, 4])(s), 10.5) : s < 260 ? Math.max(4, 10 - (s - 200) * 0.5) + Math.max(0, s - 222) * 0.05 : speed(12, [7, 4])(s)), [h] = of(hot, fast); assert.ok(h.why.k === 'hot' || h.why.k === 'mid' || h.why.k === 'in', h.why.k);
 });
+test('a fall is told as a fall, and only where it was', () => {
+  const S = ride(speed(12, [5, 4]), () => 0, [425, 3]), a = readLine(M, S.ghost, 0.1, 0.1), P = places(a, readLine(M, fast.ghost, 0.1, 0.1), M, [], [425]); assert.equal(P.length, 2); assert.equal(whyWords(P[0].why, 'Mia', fmt), 'You fell here'); assert.ok(P[0].a <= 425 && P[0].b >= 425); assert.notEqual(P[1].why.k, 'fell');
+});
 test('held against gold pace, which has no line, it speaks of speed and never of a line', () => {
   const at = Array.from({ length: Math.floor(R.len / 5) + 1 }, (_, i) => i * 5), pace = { at, v: at.map(speed(12, [7, 4])) }, plan = new Plan(pace, R.len, { time: fast.time, seed: 1 }, 2), O = { ...readPlan(R.len, (s) => plan.by(s)), plan: true }; assert.ok(Math.abs(O.t.at(-1) - fast.time) < 0.5);
   const slow = ride(speed(12, [7, 2.2])), P = places(readLine(M, slow.ghost, 0.1, 0.1), O, M); assert.equal(P[0].name, 'Hairpin to the right'); for (const p of P) { assert.notEqual(p.why.k, 'wide'); assert.doesNotMatch(whyWords(p.why, 'gold', fmt), /than gold$|NaN|undefined/); }
