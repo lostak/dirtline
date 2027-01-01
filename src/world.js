@@ -2069,7 +2069,7 @@ export class World {
         run = [];
       }.bind(this);
       for (let i = 0; i < S.length; i++) {
-        if (this.bridges.on(S[i].x, S[i].z, 0)) { if (run.length) yield* flush(); continue; }   // the deck is the trail here
+        if (this.bridges.on(S[i].x, S[i].z, 0, true)) { if (run.length) yield* flush(); continue; }   // the deck is the trail here
         if (inside(S[i])) { if (!run.length && i > 0) run.push(S[i - 1]); run.push(S[i]); }
         else if (run.length) { run.push(S[i]); yield* flush(); }
         if (!(i & 63)) yield;

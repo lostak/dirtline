@@ -49,6 +49,11 @@ rider sits down; for anything downhill, fast or rough it drops out of the way an
 they brake. Friends, ghosts, replays and riders you meet do the same (`src/posture.js`, checked in `tests/posture.accuracy.test.js`). Every bike
 stands on its two tyres, over a crest as in a dip (`World.sit`, checked in `tests/footdown.accuracy.test.js`).
 
+**See-saws**: a plank on a pivot across some woodland trails, most of them on the North Shore and round Whistler. Roll up it slowly: past the
+middle it tips under your weight and lets you down the other side; at speed you are off its end before it has turned. It lies with its end down for
+whoever comes, from either side. Friends' games and replays work out for themselves how it lies from who is on it, and nothing is sent
+(`src/seesaw.js`, checked in `tests/seesaw.accuracy.test.js` and `tests/browser/seesaw.smoke.mjs`).
+
 **Pump track**: a loop of rollers and banked turns in smooth asphalt, 101 m round, on the nearest flat ground (*Set up a pump
 track* in Rider, Tricks, or in Riders). Pedal up to speed, then only pump: hold PUMP on the orange, let go over the top. A lap counts
 without a turn of the pedals; gold is 13.2 s, and it is the same track on every mountain. Friends see it, ride it and chase you round

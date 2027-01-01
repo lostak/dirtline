@@ -9,6 +9,7 @@ import { partOf } from './matter.js';
 import { wettenAs } from './rain.js';
 import { ballOf, castNear } from './nearcast.js';
 import { onLength, resolveDeck, rise } from './ladders.js';
+import { SEESAW, resolveSaw, stepSaw } from './seesaw.js';
 
 export const BRIDGE = {
   MIN_CREEK: 2,          // m: narrower waterways (ditches, drains) run through a culvert
@@ -115,6 +116,7 @@ export function onRoads(features, roads, built, step = 0.8) {
 // Deck heights for a bridge from the trail (base) at its ends and the creek bed (ground) under its middle;
 // false while that ground isn't loaded. Sets b.ya, b.yb (deck top at the ends) and b.arch.
 export function resolveBridge(b, base, ground) {
+  if (b.saw) return resolveSaw(b, base);
   if (b.settle) return b.settle(b, base);   // (a jetty: src/jetty.js)
   if (b.path) return resolveDeck(b, base, SINK);
   const a = base(b.x0, b.z0), c = base(b.x1, b.z1), g = ground(b.cx, b.cz);
@@ -137,9 +139,9 @@ const local = (b, x, z) => {
 };
 
 export class Bridges {
-  constructor(root) { this.on1 = { t: 0, s: 0 }; this.root = root; this.list = []; this.grid = new Map(); this.meshes = new Map(); this.dirty = false; this.pending = 0; }
+  constructor(root) { this.on1 = { t: 0, s: 0 }; this.root = root; this.list = []; this.grid = new Map(); this.meshes = new Map(); this.saws = []; this.planks = new Map(); this.dirty = false; this.pending = 0; }
   set(list) {
-    this.drop(); this.list = list; this.grid = new Map(); this.dirty = list.length > 0; this.pending = list.length;
+    this.drop(); this.list = list; this.saws = list.filter((b) => b.saw); this.grid = new Map(); this.dirty = list.length > 0; this.pending = list.length;
     const C = BRIDGE.CELL, R = BRIDGE.RAMP + 1;
     for (const b of list) {
       // a deck that winds: each of its lengths, in the squares it is in
@@ -203,9 +205,11 @@ export class Bridges {
     return best;
   }
   // on a deck (not its ramps), with a little margin: trail ribbons and rocks stay off
-  on(x, z, margin = 0.5) {
+  // (fixed: not a see-saw: the trail goes on under it)
+  on(x, z, margin = 0.5, fixed = false) {
     const a = this.grid.get(ck(Math.floor(x / BRIDGE.CELL), Math.floor(z / BRIDGE.CELL)));
     if (a) for (const b of a) {
+      if (b.b && b.b.saw && (b.b.none || fixed)) continue;
       if (b.b) { const { path, hw, L, ramp } = b.b, o = onLength(b.b, b.i, x, z, this.on1), l = path[b.i + 1].s - path[b.i].s, s = path[b.i].s + o.t * l; if (Math.abs(o.s) <= hw + margin && o.t * l >= -margin - 0.1 && (o.t - 1) * l <= margin + 0.1 && rise(s, L, ramp) > (margin > 0 ? -1 : 0.12)) return true; continue; }
       const { t, s } = local(b, x, z); if (Math.abs(s) <= b.hw + margin && t >= -margin / b.L && t <= 1 + margin / b.L) return true;
     }
@@ -222,7 +226,7 @@ export class Bridges {
     for (const b of list) {
       if (b.geo) continue;
       if (out || (b.ya == null && !resolveBridge(b, base, ground))) { pending++; continue; }
-      b.geo = b.path ? deckMesh(b, ground) : bridgeMesh(b, ground, base); added = true; this.fresh = (this.fresh || 0) + 1;
+      b.geo = b.saw ? standMesh(b, ground) : b.path ? deckMesh(b, ground) : bridgeMesh(b, ground, base); added = true; this.fresh = (this.fresh || 0) + 1;
       if (performance.now() - t0 > budget) out = true;
     }
     if (added) this.joinLater = true;
@@ -234,11 +238,24 @@ export class Bridges {
   touch() { if (this.pending > 0) this.dirty = true; }
   // the ground in these boxes [x0, x1, z0, z1] has changed: bridges there are set down again
   redo(boxes) { for (const b of this.list) if (boxes.some((o) => Math.max(b.x0, b.x1) > o[0] && Math.min(b.x0, b.x1) < o[1] && Math.max(b.z0, b.z1) > o[2] && Math.min(b.z0, b.z1) < o[3])) { b.geo = null; b.ya = null; this.dirty = true; } }
+  // the see-saws turn under these riders (src/seesaw.js stepSaw). -> the ends that have just hit the ground: [{ b, rate, x, z }]
+  sway(riders, dt, exact = false) {
+    let hit = null; for (const b of this.saws) { if (b.ya == null) continue; const r = stepSaw(b, riders, dt, exact); if (r) { const p = b.path[b.tilt > 0 ? 0 : 2]; (hit ||= []).push({ b, rate: r, x: p.x, z: p.z }); } }
+    return hit;
+  }
+  // their planks as they lie now; part: how far it is from the last step to this one (the bike is drawn so too)
+  planksAt(x, z, part = 1) {
+    for (const b of this.saws) {
+      let m = this.planks.get(b); const near = b.ya != null && Math.hypot(b.cx - x, b.cz - z) < SEEN_PLANK; if (!near) { if (m) m.visible = false; continue; }
+      if (!m) { m = new THREE.Mesh(this.plank ||= timberMesh(plankParts()), this.mat ||= timberLook()); m.name = 'seesaw'; m.castShadow = m.receiveShadow = true; m.rotation.order = 'YXZ'; const p = b.path[1]; m.rotation.y = Math.atan2(-p.dz, p.dx); this.planks.set(b, m); this.root.add(m); }
+      m.visible = true; m.position.set(b.path[1].x, b.pivot, b.path[1].z); m.rotation.z = b.was + (b.tilt - b.was) * part;
+    }
+  }
   // One mesh for each square of BRIDGE.JOIN metres, so that what is behind the rider or far down the hill is not drawn; a square
   // whose bridges are the same as before keeps its mesh. One square a call at least, until `until`; true: all of them are done
   join(until = Infinity) {
     const at = new Map();
-    for (const b of this.list) if (b.geo) { const k = ck(Math.floor((b.x0 + b.x1) / 2 / BRIDGE.JOIN), Math.floor((b.z0 + b.z1) / 2 / BRIDGE.JOIN)); let a = at.get(k); if (!a) at.set(k, (a = [])); a.push(b.geo); }
+    for (const b of this.list) if (b.geo && b.geo.pos.length) { const k = ck(Math.floor((b.x0 + b.x1) / 2 / BRIDGE.JOIN), Math.floor((b.z0 + b.z1) / 2 / BRIDGE.JOIN)); let a = at.get(k); if (!a) at.set(k, (a = [])); a.push(b.geo); }
     for (const [k, m] of this.meshes) { const a = at.get(k); if (a && a.length === m.userData.of.length && a.every((g, i) => g === m.userData.of[i])) at.delete(k); else if (!a) this.lose(k, m); }
     let some = false;
     for (const [k, of] of at) {
@@ -257,8 +274,8 @@ export class Bridges {
     for (const m of this.meshes.values()) { const s = m.geometry.boundingSphere, d = Math.hypot(s.center.x - x, s.center.z - z) - s.radius; m.visible = d < m.userData.far * (m.visible ? 1.04 : 1); }
   }
   lose(k, m) { this.root.remove(m); m.geometry.dispose(); this.meshes.delete(k); }
-  drop() { for (const [k, m] of this.meshes) this.lose(k, m); }
-  dispose() { this.drop(); if (this.mat) this.mat.dispose(); }
+  drop() { for (const [k, m] of this.meshes) this.lose(k, m); for (const m of this.planks.values()) this.root.remove(m); this.planks.clear(); }
+  dispose() { this.drop(); if (this.plank) this.plank.dispose(); if (this.mat) this.mat.dispose(); }
 }
 
 // per-vertex normals of flat triangles (each triangle's own face normal)
@@ -437,5 +454,19 @@ export function deckMesh(b, ground) {
     const [[p, f], [q, h]] = F; if (!b.posts && Math.min(p[1] - f, q[1] - h) > D.BRACE) { const [u, v] = i & 1 ? [p, q] : [q, p], [fu] = i & 1 ? [f] : [h]; pole(g, BEAM, [u[0], fu + 0.12, u[2]], [v[0], v[1] - THICK - 0.12, v[2]], D.R * 0.6, 1.2); }
   }
   if (b.rails) for (const s of [-1, 1]) for (const [j, h] of D.RAIL.entries()) for (let i = 0; i < k; i++) { const A = spot(i * len, s * (o + D.LOG)), B = spot((i + 1) * len, s * (o + D.LOG)); A[1] += h; B[1] += h; pole(g, RAIL, A, B, j ? 0.036 : 0.044, 0.9 + 0.2 * rnd(s + h + b.cx), i === 0 || i === k - 1); }
+  return g;
+}
+
+// A see-saw: its plank, lying level along x with the top of its middle at 0, and what it turns on: an axle between two trestles
+const SEEN_PLANK = 260, SAW = { BEAM: 0.37, R: 0.055, OUT: 0.13, SPREAD: 0.42, AXLE: 0.045 };   // m; BEAM: share of its length the beams under it reach to either side (their ends stay off the ground)
+export function plankParts() {
+  const g = parts(), L = SEESAW.LONG, hw = SEESAW.HALF; boards(g, SPLIT, (i) => ({ x: (i - 0.5) * L, y: 0, z: 0, a: i * L }), 1, 1, 0, hw);
+  for (const s of [-1, 1]) { face(g, two(s < 0 ? [[-L / 2, -THICK, hw], [-L / 2, -THICK, -hw], [-L / 2, 0, -hw], [-L / 2, 0, hw]].reverse() : [[L / 2, -THICK, hw], [L / 2, -THICK, -hw], [L / 2, 0, -hw], [L / 2, 0, hw]]), BEAM, 1.3, two([[0, 0, 0], [0.8, 0, 0], [0.8, 0.05, 0], [0, 0.05, 0]])); pole(g, BEAM, [-L * SAW.BEAM, -THICK - SAW.R, s * (hw - 0.12)], [L * SAW.BEAM, -THICK - SAW.R, s * (hw - 0.12)], SAW.R, 1.3); }
+  return g;
+}
+export function standMesh(b, ground) {
+  const g = parts(); if (b.none) return g; const p = b.path[1], y = b.pivot - THICK - 2 * SAW.R - SAW.AXLE, at = (u, c, h) => [p.x + p.dx * u - p.dz * c, h, p.z + p.dz * u + p.dx * c], w = b.hw + SAW.OUT;
+  pole(g, BEAM, at(0, -w - 0.1, y), at(0, w + 0.1, y), SAW.AXLE, 0.8);
+  for (const s of [-1, 1]) for (const e of [-1, 1]) { const q = at(e * SAW.SPREAD, s * w, 0), f = ground(q[0], q[2]); pole(g, BEAM, [q[0], (f == null ? b.pivot - b.high : f) - 0.25, q[2]], at(-e * 0.07, s * (w + e * 0.05), y + 0.12), 0.06, 1.15 + 0.3 * rnd(s + 2 * e + b.cx)); }
   return g;
 }

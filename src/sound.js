@@ -348,6 +348,8 @@ export class Sound {
     this.thunk(Math.min(1, 0.6 + power * 0.4));
     this.burst(0.12 + power * 0.1, 900, 2.5, 0.06);
   }
+  // the end of a see-saw's plank coming down on the dirt: hollow wood, and the thump under it
+  plank(k = 1) { if (k < 0.04) return; this.burst(0.34 * k, 310, 2.2, 0.13); this.burst(0.16 * k, 820, 3, 0.05); this.burst(0.3 * k, 120, 0.8, 0.16, 'lowpass'); }
   thud(power = 1) {
     if (!this.shot()) return;
     const c = this.ctx, o = c.createOscillator(), g = c.createGain();
