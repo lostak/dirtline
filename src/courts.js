@@ -34,7 +34,7 @@ export const FLOORS = [
   [[0.13, 0.2, 0.06], [0.13, 0.2, 0.06]],        // 6 grass
   [[0.18, 0.115, 0.07], [0.18, 0.115, 0.07]],    // 7 bark
 ];
-const EURO = new Set(['alps', 'sauerland', 'riviera']);
+const EURO = new Set(['alps', 'sauerland', 'riviera', 'nordic']);
 // ---------- from the map ----------
 // One decoded tile -> { grounds: [{ ring, play, cut: it goes on in the next tile, tile, id }], sports: [{ x, z, kind }] }
 export function courtsFromTile(layers, z, tx, ty, frame) {

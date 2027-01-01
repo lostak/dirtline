@@ -15,6 +15,9 @@ export const EARTHS = [
   // Europe
   [55.8, 59, -7.8, -2.5, [104, 88, 69], 'granite grit and peat of the Highlands'], [50, 55.8, -6, 1.8, [105, 89, 71], 'England and Wales'], [57, 71, 4.5, 31, [98, 87, 72], 'till of Scandinavia'], [49, 53, 5.5, 19, [103, 91, 74], 'slate of the German uplands'],
   [45.2, 49, 5.4, 16.5, [109, 94, 74], 'slate and limestone of the Alps'], [35, 45.2, -10, 30, [146, 114, 82], 'red-brown earth of the Mediterranean'], [43.7, 44.7, 7.4, 10, [134, 108, 80], 'Liguria'],
+  [42.2, 43.2, -1.8, 2.7, [112, 95, 73], 'schist and granite of the Pyrenees'],
+  // Asia
+  [30.9, 45.6, 129.5, 146, [97, 82, 64], 'volcanic ash and brown forest earth of Japan'],
   // the south
   [-47.5, -40.4, 166, 174.5, [120, 109, 90], 'grey schist of the Southern Alps'], [-39.6, -34, 172.5, 178.7, [116, 90, 64], 'volcanic ash of the North Island'], [-43.8, -40.4, 144.4, 148.6, [128, 104, 77], 'granite sand of Tasmania'], [-39.2, -34.5, 145.5, 150.5, [124, 106, 81], 'Australian Alps'],
   [-33, -17, 116, 143, [166, 96, 62], 'red centre of Australia'], [-34, -22, 143, 153.7, [134, 104, 76], 'eastern Australia'], [-35, -22, 16, 33, [150, 106, 74], 'southern Africa'],

@@ -26,6 +26,7 @@ export const HAY = {
     tyrol: [['wrap', 0.42, ['#e6e9e2', '#e6e9e2', '#b4cfae']], ['pole', 0.38, ['#a89a62', '#9d8f58']], ['bale', 0.2, ['#cdb67c', '#c2a96c']]],
     sauerland: [['wrap', 0.7, ['#dfe6da', '#93b58c', '#93b58c']], ['bale', 0.3, ['#cbb47a']]],
     highlands: [['wrap', 0.75, ['#23252a', '#23252a', '#9db596']], ['bale', 0.25, ['#c6b27c']]],
+    nordic: [['wrap', 0.9, ['#e9ebe6', '#e9ebe6', '#dfe3dc']], ['bale', 0.1, ['#cdb67c']]],
     riviera: [['bale', 1, ['#d2b871', '#c9ad66']]],
     other: [['bale', 0.65, ['#cdb36f', '#bfa35f']], ['block', 0.35, ['#d0b878', '#c4aa68']]],
   },

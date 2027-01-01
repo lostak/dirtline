@@ -26,6 +26,7 @@ import { NOSE, leaveNose, slides, stepNose } from './nose.js';
 import { WALL, rideWall, turned } from './wallride.js';
 import { LOGS } from './logs.js';
 import { bikeOf, rollOf, gripOf } from './bikes.js';
+import { BUMPS, wave } from './brakebumps.js';
 import { springs, treadOn } from './setup.js';
 import { MOTOR, stepMotor } from './emotor.js';
 import { newStyle, airLeft, airStyle, landStyle, groundStyle, styled, STYLE_KEYS } from './style.js';
@@ -91,7 +92,7 @@ export function newBike(x, y, z, yaw = 0, kind = 'trail', { tyres = 'all', sprin
     tow: 0, load: 1, stance: 0.4, pumpT: 0, pumping: false, brakeOn: 0, rough: 0, roll: 0, yawRate: 0,
     motor: true, cut: MOTOR.LAW[1], cell: 1, drive: 0,   // an electric bike's: may it help, up to what speed (m/s), its battery (0 .. 1), what it gives now (N; src/emotor.js)
     boards: null, wall: null,   // the wall ride under the tyres, and the ride on it so far (src/wallride.js)
-    nose: null, spent: false, swing: 0,   // a nose pivot, the back wheel in the air (src/nose.js)
+    bumps: null, nose: null, spent: false, swing: 0,   // a nose pivot, the back wheel in the air (src/nose.js)
     up: 0, upV: 0, man: null, line: 0, rolled: 0, sty: newStyle(),   // the front wheel in the air (rad) in a manual, and the line it is part of (src/manual.js)
     stats: { airtime: 0, maxSpeed: 0, dist: 0 },
   };
@@ -185,8 +186,9 @@ function groundStep(world, b, inp, dt, ev) {
   let u = dot(b.v, f), w = dot(b.v, r);
   const load = clamp(b.load, 0.25, 2.2);
   const wetS = wetSurface(s, WEATHER.wet, WEATHER.snow);
+  b.bumps = s.bumps && s.dir ? { k: s.bumps.k, s: s.bumps.s, c: f.x * s.dir.x + f.z * s.dir.z } : null;   // braking bumps (src/brakebumps.js), and how you come at them
   const tread = treadOn(b.tyres, s, wetS, b.rough);
-  const grip = s.grip * wetS.grip * tread[0] * gripOf(K, b.rough) * clamp(n.y * 1.15, 0.3, 1);
+  const grip = s.grip * wetS.grip * tread[0] * gripOf(K, b.rough) * (b.bumps ? 1 - BUMPS.LOSE * b.bumps.k : 1) * clamp(n.y * 1.15, 0.3, 1);
   const u0 = u;
   if (stepManual(b, inp, u, dt, ev, TUNING.autoLevel) === 'loop') { crash(b, ev, 'Looped out', 0.4); return; }
   const swing = stepNose(b, inp, Math.abs(u), dt, ev);
@@ -532,8 +534,9 @@ function suspend(world, b, inp, dt, ev) {
     const f = forwardOf(b.yaw), half = WHEELBASE / 2, d = b.stats.dist;
     const amp = 0.004 + 0.032 * b.rough;
     const cF = chatter(d + WHEELBASE, amp), cR = chatter(d, amp);
-    const gF = world.height(b.p.x + f.x * half, b.p.z + f.z * half) + cF.h;
-    const gR = world.height(b.p.x - f.x * half, b.p.z - f.z * half) + cR.h;
+    const Q = b.bumps, over = (e) => (Q ? BUMPS.HIGH * Q.k * (wave(Q.s + Q.c * e) - 0.5) : 0);
+    const gF = world.height(b.p.x + f.x * half, b.p.z + f.z * half) + cF.h + over(half);
+    const gR = world.height(b.p.x - f.x * half, b.p.z - f.z * half) + cR.h + over(-half);
     const vgF = b.gF == null ? 0 : clamp((gF - b.gF) / dt, -12, 12), vgR = b.gR == null ? 0 : clamp((gR - b.gR) / dt, -12, 12);
     // weight shifts forward under braking (dive) and back under power (squat); hop preload and pumping push both down
     const shift = clamp(-(b.aLong || 0) * SUSP.cog / (WHEELBASE * G), -0.6, 0.6);

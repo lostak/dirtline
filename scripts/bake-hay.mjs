@@ -7,7 +7,7 @@ import { decodeTile } from '../src/mvt.js';
 import { makeFrame, packLine, unpackPark, latToPx, lonToPx, pxToLat, pxToLon } from '../src/geo.js';
 import { thin } from './bake-golf.mjs';
 
-const Z = 14, REACH = 2, FINE = 1.2, LEAST = 3000, NEAR = 140, WILD = new Set(['mammoth', 'northstar', 'keystone', 'queenstown']), from = process.env.HAY_FROM;
+const Z = 14, REACH = 2, FINE = 1.2, LEAST = 3000, MOST = 45000, NEAR = 140, WILD = new Set(['mammoth', 'northstar', 'keystone', 'queenstown']), from = process.env.HAY_FROM;
 const area = (P) => { let a = 0; for (let i = 0, j = P.length - 1; i < P.length; j = i++) a += P[j][0] * P[i][1] - P[i][0] * P[j][1]; return Math.abs(a / 2); };
 // a ring cut off at its tile's edge: what is past it, the next tile has
 export function clip(P, E) {
@@ -37,7 +37,8 @@ if (process.argv[1] && process.argv[1].endsWith('bake-hay.mjs')) {
   for (const file of readdirSync(new URL('trails/', dir))) {
     const id = file.replace('.json', ''); if (!file.endsWith('.json') || only.length && !only.includes(id) || WILD.has(id)) continue; const j = JSON.parse(readFileSync(new URL('trails/' + file, dir), 'utf8')), X = Math.floor(lonToPx(j.lon, Z) / 256), Y = Math.floor(latToPx(j.lat, Z) / 256), tiles = [];
     for (let a = -REACH; a <= REACH; a++) for (let b = -REACH; b <= REACH; b++) { const x = X + a, y = Y + b, at = `${from}/${x}_${y}`, raw = from ? existsSync(at) && readFileSync(at) : Buffer.from(await (await fetch(url.replace('{z}', Z).replace('{x}', x).replace('{y}', y))).arrayBuffer()); if (raw && raw.length) tiles.push({ x, y, layers: decodeTile(new Uint8Array(raw), new Set(['landcover'])) }); }
-    const F = makeFrame(j.lat, j.lon), trails = unpackPark(j).elements.flatMap((e) => (e.geometry || []).filter((_, i) => i % 2 === 0).map((p) => F.toLocal(p.lat, p.lon))), h = packHay(j, tiles, trails); if (h.fields.length < 3) continue;
+    const F = makeFrame(j.lat, j.lon), trails = unpackPark(j).elements.flatMap((e) => (e.geometry || []).filter((_, i) => i % 2 === 0).map((p) => F.toLocal(p.lat, p.lon))), full = packHay(j, tiles, trails); if (full.fields.length < 3) continue;
+    let h = full; for (const near of [90, 60, 30, 10]) { if (JSON.stringify(h).length < MOST) break; h = packHay(j, tiles, trails, { near }); }   // (a valley full of them: those nearest the trails)
     const text = JSON.stringify(h); writeFileSync(new URL(`hay/${id}.json`, dir), text); console.log(id, `${(text.length / 1024).toFixed(1)} KB`, h.fields.length, 'meadows');
   }
   // (which parks have some: HAY_AT in src/hay-at.js, held against the files by tests/hay.accuracy.test.js)

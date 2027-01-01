@@ -15,7 +15,7 @@ export const HOTEL = {
   GABLE: { WIDE: [5.2, 14], PITCH: [0.6, 0.85], OVER: 0.6, BACK: 0.8, SHARE: 0.8 },   // m: over a stack of balconies so wide; its roof's pitch; how far it hangs over; how far behind the skirt its ridge goes on
   PLANS: [5, 7, 4], ROWS: 5, STACK: 3,               // the windows' plans with French doors in stacks (src/facade-plan.js); the storeys they are in; so many over each other are a stack
   DECK: 1.4, SCREEN: 1.85, CLEAR: 2.5,                  // m: how deep a balcony is; how high the screen between two; how far one is over the ground at least
-  PITCHED: ['alps', 'sauerland', 'highlands'],          // where even a shop in the high street has a pitched roof
+  PITCHED: ['alps', 'sauerland', 'highlands', 'nordic', 'japan'],          // where even a shop in the high street has a pitched roof
   FLAT: ['desert', 'riviera'],                          // where such a house has a flat roof, and is right to
 };
 // the second skin: what goes with walls of boards, and what with walls of plaster
