@@ -125,7 +125,7 @@ export class Locals {
       this.one = new Local({ pts: run.pts, len: run.len }, s, Math.random()); this.fig = new Figure(this.h, [0, 0, 0].map(() => Math.floor(Math.random() * this.h.kits)));
     }
     const o = this.one, q = progressAlong(o.run, you.x, you.z), d = Math.hypot(o.x - you.x, o.z - you.z); you.s = q.dist < 4 ? q.at : null;
-    o.step(Math.min(dt, 0.05), (x, z) => world.height(x, z), you);
+    if (world.level) world.level(o.y ?? Infinity); o.step(Math.min(dt, 0.05), (x, z) => world.height(x, z), you);
     const shows = seen(o.x, o.y + 1, o.z);
     // they greet you when you come by, once, and answer a wave of yours
     if (d < (you.waves ? GESTURE.HAIL : GESTURE.HELLO) && shows && !o.air && (!o.hello || (you.waves && this.fig.spin.sign.kind !== 'slap' && o.back !== you.waves))) { o.back = you.waves; o.hello = true; this.fig.spin.sign.start(you.waves || 'hi', (you.x - o.x) * Math.cos(o.yaw) - (you.z - o.z) * Math.sin(o.yaw) >= 0 ? 1 : -1); }

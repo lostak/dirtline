@@ -70,12 +70,14 @@ export function planLadders(trails, features, index, share) {
 
 // What the map says is built of wood or spans something: ways tagged as bridges, and ways of planks
 export const wooden = (tags) => (tags.bridge && tags.bridge !== 'no' ? (tags.bridge === 'boardwalk' ? 'boardwalk' : 'bridge') : tags.surface === 'wood' || tags.surface === 'boardwalk' ? 'boardwalk' : null);
-export function planMapped(trails) {
+// over(t, trails, hw): the deck of a bridge with another trail under it (src/overpass.js overDeck), if that is wanted
+export function planMapped(trails, over = null) {
   const out = [], M = L.MAP, SKIP = new Set(['run', 'aerialway', 'lift']);
   for (const t of trails) {
     const kind = t.tags && !SKIP.has(t.kind) && wooden(t.tags); if (!kind || !t.pts || t.pts.length < 2 || t.len < M.MIN || t.len > M.MAX) continue;
     const a = t.pts[0], b = t.pts[t.pts.length - 1], chord = Math.hypot(b.x - a.x, b.z - a.z), hw = (t.width || 1.3) / 2 + 0.35;
     if (chord < 1) continue;
+    if (over && kind === 'bridge') { const b = over(t, trails, hw); if (b) out.push(b); if (b !== undefined) continue; }
     if (kind === 'bridge' && t.len < M.SPAN && t.len / chord < M.STRAIGHT) out.push({ x0: a.x, z0: a.z, x1: b.x, z1: b.z, L: chord, hw, cx: (a.x + b.x) / 2, cz: (a.z + b.z) / 2, creek: 0, river: t.len > 12, trail: t.name || null, mapped: true });
     else out.push(deckAlong(lay(t.pts, -M.RAMP, t.len + M.RAMP, t.len), { hw, high: M.HIGH, ramp: M.RAMP, trail: t.name || null, mapped: true, rails: kind === 'bridge' }));
   }
@@ -95,6 +97,8 @@ export function resolveDeck(b, base, sink = 0.06) {
     const k = rise(P[i].s, b.L, b.ramp), even = Math.max(s / c, top[i]), near = rise(P[i].s, b.L, Math.min(b.ramp, 1.5));
     y[i] = mid[i] + (even - mid[i]) * near + b.high * k - sink * (1 - near);
   }
+  // (one over a dip spans it straight from end to end)
+  if (b.span) { const at = (s) => Math.max(0, Math.min(n - 1, Math.round(s / b.L * (n - 1)))), i0 = at(b.span[0]), i1 = at(b.span[1]), a = y[i0], c = y[i1]; for (let i = i0 + 1; i < i1; i++) y[i] = Math.max(y[i], a + (c - a) * (P[i].s - P[i0].s) / (P[i1].s - P[i0].s)); }
   for (let i = 0; i < n; i++) up[i] = (y[Math.min(n - 1, i + 1)] - y[Math.max(0, i - 1)]) / (P[Math.min(n - 1, i + 1)].s - P[Math.max(0, i - 1)].s);
   b.ya = y[0]; b.yb = y[n - 1]; b.arch = 0; return true;
 }

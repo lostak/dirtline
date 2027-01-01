@@ -59,7 +59,7 @@ export class ChaseRig {
     const airK = s.grounded ? 0 : Math.min(1, (s.airT || 0) * 2);
     const P = s.P || s.p, spread = s.spread || 0;
     const want = { x: P.x - dir.x * (back + airK * 1.2 + spread), y: P.y + up + airK * 0.4 + spread * 0.3, z: P.z - dir.z * (back + airK * 1.2 + spread) };
-    const g = env.height(want.x, want.z) + 0.8; if (want.y < g) want.y = g;
+    const g = env.height(want.x, want.z) + 0.8; if (want.y < g) want.y = g; if (env.ceiling) want.y = Math.min(want.y, env.ceiling(want.x, want.z));   // (under a bridge: src/overpass.js)
     const sideWant = clamp((s.grounded && !s.crashed ? s.yawRate || 0 : 0) * 0.9, -2.5, 2.5);
     this.side = this.cut ? sideWant : this.side + (sideWant - this.side) * ease(RIG.sideRate, dt);
     const look = s.crashed && s.P ? { x: P.x, y: P.y + 0.6, z: P.z }
@@ -91,7 +91,7 @@ export class ChaseRig {
     // ground under the camera: a spring up to `floor`, a hard stop only right at the surface
     const gy = env.height(this.pos.x, this.pos.z);
     if (this.pos.y < gy + RIG.floor) this.pos.y += (gy + RIG.floor - this.pos.y) * ease(RIG.floorRate, dt);
-    if (this.pos.y < gy + RIG.hardFloor) this.pos.y = gy + RIG.hardFloor;
+    if (this.pos.y < gy + RIG.hardFloor) this.pos.y = gy + RIG.hardFloor; if (env.ceiling) this.pos.y = Math.min(this.pos.y, env.ceiling(this.pos.x, this.pos.z));
     // landing dip (≈ 1.4 Hz, settles in half a second)
     this.dipV += (-this.dip * 80 - this.dipV * 9) * dt; this.dip += this.dipV * dt;
     const eye = { x: this.pos.x, y: this.pos.y + this.dip, z: this.pos.z };

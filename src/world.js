@@ -43,6 +43,7 @@ import { Snowbanks } from './snowbank.js';
 import { Gardens } from './gardens.js';
 import { Bases, BASE, TERRACE, planTerraces } from './base.js';
 import { planMapped } from './ladders.js';
+import { overDeck } from './overpass.js';
 import { LOGS } from './logs.js';
 import { prepareArea, laddersOf } from './area.js';
 import { Bridges, planBridges, under, inTheWay, onRoads, BRIDGE, parts, timberMesh, timberLook } from './bridges.js';
@@ -674,7 +675,7 @@ export class World {
       clear: (x, z) => {
         const n = this.index.nearest(x, z, 5, (tr) => tr.kind !== 'run');
         if (n && n.dist < n.trail.width / 2 + 1.7) return false;
-        return !this.nearLift(x, z, 10) && !this.liftFoot(x, z) && !this.tableNear(x, z) && !(this.features && this.features.height(x, z) > 0.01) && !this.wet(x, z) && !(this.gardens && this.gardens.on(x, z, 0.9)) && !(this.courts && this.courts.on(x, z, 1.4) || this.wayside && this.wayside.on(x, z, 0.9));
+        return !this.nearLift(x, z, 10) && !this.liftFoot(x, z) && !this.tableNear(x, z) && !this.bridges.on(x, z, BRIDGE.TREES) && !(this.features && this.features.height(x, z) > 0.01) && !this.wet(x, z) && !(this.gardens && this.gardens.on(x, z, 0.9)) && !(this.courts && this.courts.on(x, z, 1.4) || this.wayside && this.wayside.on(x, z, 0.9));
       },
     }, quality.forest, { ...treeGeometries(), treeFern: shared(treeFernGeometry()), treeFernFar: shared(treeFernGeometry(true)), snag: snagGeometry(), log: logGeometry(), boulder: rockGeometry(), boulderClose: quality.fine > 1 ? rockGeometry(quality.fine) : null, feet: this.treeSorts() }, (edge) => treeMaterial(edge, !!quality.post && quality.samples !== 0)) : null;
     // rock breaking out of the steep faces around the rider (src/crags.js); none in forest (where the imagery
@@ -685,7 +686,7 @@ export class World {
       clear: (x, z) => {
         const n = this.index.nearest(x, z, 12, (tr) => tr.kind !== 'run');
         if (n && n.dist < n.trail.width / 2 + 6) return false;
-        return !this.nearLift(x, z, 10) && !this.liftFoot(x, z) && !this.tableNear(x, z) && !(this.features && this.features.height(x, z) > 0.01) && !this.wet(x, z);
+        return !this.nearLift(x, z, 10) && !this.liftFoot(x, z) && !this.tableNear(x, z) && !this.bridges.on(x, z, BRIDGE.TREES) && !(this.features && this.features.height(x, z) > 0.01) && !this.wet(x, z);
       },
       open: (x, z) => { const c = this.canopyAt(x, z); return c === undefined || c < 0.45; },
       colorAt: (x, z) => this.stoneAt(x, z),
@@ -759,7 +760,7 @@ export class World {
   // redress: re-mesh tiles already up so their trail ribbons stop at the decks
   planCrossings(redress) {
     if (!this.trails) return;
-    const own = this.mapped ||= planMapped([...this.trails, ...(this.spans || [])]), over = planBridges(this.trails, this.water.lines, own), P = this.planned, at = this.frame;
+    const own = this.mapped ||= planMapped([...this.trails, ...(this.spans || [])], overDeck), over = planBridges(this.trails, this.water.lines, own), P = this.planned, at = this.frame;
     // ladders of planks: not where a creek or a road runs, nor by a bridge
     const L = this.ladders ||= P && at && !this.fun ? laddersOf(this.trails, P, at) : [];
     const free = (b) => !(this.roads.index && b.path.some((p) => this.roads.mapped(p.x, p.z, 1.5))) && ![...own, ...over].some((o) => b.path.some((p) => under(o, p.x, p.z, 6)));
@@ -869,6 +870,8 @@ export class World {
   // the photo's open ground under a stone, for its colour (src/cliff.js stoneColor); null until it is in
   stoneAt(x, z) { return redStone(this.coverAt(x, z) || this.tintAt(x, z) || null, this.soilWant ? this.soilWant.red : this.redLand(), this.redLand() && this.stoneHue || undefined); }
   tintAt(x, z) { const c = tileAt(this.frame, Z, x, z), t = this.tiles.get(tileKey(Z, c.tx, c.ty)); return !t || t.k < 0 ? undefined : t.tint || null; }
+  // whose ground is asked for from here on: y, how high up he is. Where one trail runs over another that says which of the two he is on
+  level(y) { if (this.bridges) this.bridges.level = y; }
   height(x, z) { return this.terrain.height(x, z); }
   ground(x, z) { return this.terrain.ground(x, z); }
   normal(x, z) { return this.terrain.normal(x, z); }
@@ -1053,7 +1056,7 @@ export class World {
     return { M, got: tiles.flatMap((l) => M.piersFromTile(l, l.at.z, l.at.x, l.at.y, this.frame)) };
   }
   standPiers({ M, got }) {
-    const water = (x, z) => { const p = this.water.index && this.water.index.at(x, z); return p && p.flat && p.cls !== 'swimming_pool' ? p : null; }, own = this.mapped ||= planMapped([...this.trails, ...(this.spans || [])]);
+    const water = (x, z) => { const p = this.water.index && this.water.index.at(x, z); return p && p.flat && p.cls !== 'swimming_pool' ? p : null; }, own = this.mapped ||= planMapped([...this.trails, ...(this.spans || [])], overDeck);
     this.piers = M.planJetties(got, water, (x, z) => own.some((b) => under(b, x, z, 1))); if (!this.piers.length) return;
     this.boats ||= new M.Boats(this.root, { water, ground: (x, z) => (this.terrain.has(x, z) ? this.terrain.base(x, z) : null), ice: () => WET[3] > ICE.BEARS }); this.boats.setQuality(this.pave.q); this.boats.set(this.piers);
   }
@@ -1609,7 +1612,7 @@ export class World {
       // keep trails, lift lines and jumps clear
       const near = this.index.nearest(x, z, 4.5, (tr) => tr.kind !== 'run');
       if (near && near.dist < near.trail.width / 2 + 1.8) continue;
-      if (this.nearLift(x, z, 10) || this.liftFoot(x, z) || this.tableNear(x, z) || this.pumps && this.pumps.clears(x, z)) continue;
+      if (this.nearLift(x, z, 10) || this.liftFoot(x, z) || this.tableNear(x, z) || this.bridges.on(x, z, BRIDGE.TREES) || this.pumps && this.pumps.clears(x, z)) continue;
       yield* this.surveyed(x, z);
       if (this.wet(x, z) || this.gardens.on(x, z, 0.9) || this.courts && this.courts.on(x, z, 1.4) || this.wayside && this.wayside.on(x, z, 0.9)) continue;          // dark lakes read as canopy in the photo; no trees through roofs
       let y = this.terrain.ground(x, z), sc = arr[i * 3 + 2];
@@ -2073,7 +2076,7 @@ export class World {
         run = [];
       }.bind(this);
       for (let i = 0; i < S.length; i++) {
-        if (this.bridges.on(S[i].x, S[i].z, 0, true)) { if (run.length) yield* flush(); continue; }   // the deck is the trail here
+        if (this.bridges.on(S[i].x, S[i].z, 0, true, tr.id)) { if (run.length) yield* flush(); continue; }   // the deck is the trail here
         if (inside(S[i])) { if (!run.length && i > 0) run.push(S[i - 1]); run.push(S[i]); }
         else if (run.length) { run.push(S[i]); yield* flush(); }
         if (!(i & 63)) yield;

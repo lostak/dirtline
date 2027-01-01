@@ -164,6 +164,7 @@ Static site, no build step (ES modules). GitHub Pages serves the repo root.
 - `src/train.js` riding as a train: who is in it, its points, jumps taken together (pure, tested)
 - `src/slipstream.js` the air behind another rider: how much of your drag it saves (pure, tested)
 - `src/ladders.js` ladder bridges, footbridges and boardwalks: where they go, how they wind, riding one end to end (pure, tested)
+- `src/overpass.js` bridges over other trails: ramps along the trail, room to ride through under them, which of the two you are on, the camera under the boards (pure, tested)
 - `src/farflag.js` how far you flew off each jump, and the flags where you and your friends came down furthest (rules pure, tested)
 - `src/skins.js` the shape of what houses wear: logs, laps, tiles, ribs and planks in the sun (numbers tested against rays)
 - `src/doorway.js` where a house's door is and the path from it to the road (pure, tested)

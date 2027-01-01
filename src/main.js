@@ -1498,7 +1498,7 @@ const rig = new ChaseRig(), helm = new HelmetRig();
 const { blocked, clearSight } = lineOfSight({ height: (x, z) => world.height(x, z), treeBlock: (x, y, z) => world.sightBlock(x, y, z) });
 // the way the picture looks: what goes by it (the little map, how the eyes adjust) keeps still through a 360, as the chase camera does
 const pictured = () => (camMode === 0 && rig.view && !camInit && !ride.lift && !together.watchTarget() ? rig.dirAng : bike.yaw);
-const camEnv = { height: (x, z) => world.height(x, z), clearSight, blocked };
+const camEnv = { height: (x, z) => world.height(x, z), ceiling: (x, z) => world.bridges.ceiling(x, z), clearSight, blocked };
 function updateCamera(dt) {
   // watching another rider (Riders panel → Watch): the same cameras follow them instead of you
   const w = together.watchTarget(), b = w || bike, f = forwardOf(b.yaw);
@@ -1547,7 +1547,7 @@ function updateCamera(dt) {
   const H = CAM_HEIGHT[settings.cam] || CAM_HEIGHT.mid;
   // in a crash, frame the rider tumbling away as well as the bike
   const T = !w && b.crashed && tumble ? heart(tumble.p, tumble.o) : null, P = T && { x: T.x, y: T.y - 0.5, z: T.z }, spread = T ? Math.min(6, T.apart * 0.5) : 0;
-  const v = rig.update(dt, { p: b.p, v: b.v, yaw: b.yaw, grounded: b.grounded, airT: b.air ? b.air.t : 0, crashed: b.crashed > 0, yawRate: b.yawRate, lean: b.lean, P, spread, H }, camEnv);
+  world.level(b.p.y); const v = rig.update(dt, { p: b.p, v: b.v, yaw: b.yaw, grounded: b.grounded, airT: b.air ? b.air.t : 0, crashed: b.crashed > 0, yawRate: b.yawRate, lean: b.lean, P, spread, H }, camEnv);
   // trail chatter: a gentle shake from the suspension that moves the eye and the look point together (the
   // view's angle never jitters); slow enough to read at any frame rate
   const now = performance.now() / 1000;
@@ -1686,7 +1686,7 @@ function raisePicture(px) {
 }
 // a rider as a frame of a recording has them; st: what is kept from frame to frame (how they stand on the trail, their foot down)
 function poseThen(model, f, st, dt, sign = null) {
-  model.position.set(f.x, f.y + world.sit(st, f.x, f.z, 0, f.yaw, f.y - world.height(f.x, f.z) > 0.3, dt), f.z); model.userData.seat = st.seat;
+  world.level(f.y); model.position.set(f.x, f.y + world.sit(st, f.x, f.z, 0, f.yaw, f.y - world.height(f.x, f.z) > 0.3, dt), f.z); model.userData.seat = st.seat;
   model.rotation.order = 'YXZ';
   const fell = f.crash && falls.get(f.fall);
   st.foot ||= new FootDown(); st.foot.step(dt, { speed: f.speed, grounded: f.y - world.height(f.x, f.z) < 0.15, crashed: f.crash > 0 }, { x: f.x, y: model.position.y, z: f.z, yaw: f.yaw }, (x, z) => world.top(x, z));
@@ -1706,7 +1706,7 @@ function replayFrame(dt, now) {
   setFirstPerson(rider, false);
   ghostModel.visible = false;
   if (r.player.playing) for (const p of [{ f: r.f, model: rider }, ...r.past]) if (p.model && !(p.f.crash > 0)) breath(p.model, p.f.yaw, p.f.speed, gone); airs(dt);
-  const k = r.group && r.cam === 'group' ? r.group.view() : camAt(r.cam, on.clip, on.t, (x, z) => world.height(x, z), r.free);
+  world.level(f.y); const k = r.group && r.cam === 'group' ? r.group.view() : camAt(r.cam, on.clip, on.t, (x, z) => world.height(x, z), r.free);
   rpEye.set(k.eye.x, k.eye.y, k.eye.z); rpLook.set(k.look.x, k.look.y, k.look.z);
   if (fell) {   // the recording knows where the bike came down; the camera goes along with the rider
     const h = heart(trackAt(fell.track, f.ft), fell.o, 0.85), q = Math.min(1, f.ft * 2.5), x = (h.x - f.x) * q, y = (h.y - f.y - 0.7) * q, z = (h.z - f.z) * q;
@@ -2188,7 +2188,7 @@ function riderFrame(dt, now, still = false) {
   drawBalance(!replay && !ride.lift);
   if (tumble) poseFallen(rider, tumble.p, tumble.o, tumble.t, bike.wheel);
   if (ride.lift && ride.lift.kind) hangBike(ride.lift.kind);
-  together.update(dt, now); if (!still && !ride.lift && !ride.hold && !(ride.count > 0)) company.tick(recorder.t, together.local.filter((r) => r.f).map((r) => ({ id: r.id, d: r.d, who: r, f: r.f })));
+  together.update(dt, now); world.level(bike.p.y); if (!still && !ride.lift && !ride.hold && !(ride.count > 0)) company.tick(recorder.t, together.local.filter((r) => r.f).map((r) => ({ id: r.id, d: r.d, who: r, f: r.f })));
   trackProgress(dt, now);
   world.setRun(ride.run ? ride.run.route : null);
   // ghost
@@ -2198,7 +2198,7 @@ function riderFrame(dt, now, still = false) {
     if (g) {   // it rides its line: nose up and down with it, leaning into the turns, pedalling where that took pedalling (src/legs.js)
       const m = ghostMotion(line, ride.run.t, every, ghostAt), u = ghostModel.userData; if (u.run !== ride.run) { u.run = ride.run; u.legs = new Legs(); u.eye = new Pedalling(); u.posture = new Posture(); u.wheel = 0; }
       u.wheel += m.speed / WHEEL_R * dt; const crank = u.legs.step(dt, { pedal: u.eye.see(dt, m.speed, m.pitch), speed: m.speed, lean: m.lean }), sits = u.posture.step(dt, { kind: u.kind, speed: m.speed, pitch: m.pitch, pedal: u.legs.turning });
-      ghostModel.position.set(g.x, g.y + world.sit(u, g.x, g.z, dt, g.yaw, g.y - world.height(g.x, g.z) > 0.3), g.z); ghostModel.rotation.set(m.pitch, g.yaw, -m.lean, 'YXZ'); poseRider(ghostModel, { ...sits, wheel: u.wheel, crank, lean: m.lean, look: clamp(m.turn * 0.3, -0.5, 0.5), wind: m.speed });
+      world.level(g.y); ghostModel.position.set(g.x, g.y + world.sit(u, g.x, g.z, dt, g.yaw, g.y - world.height(g.x, g.z) > 0.3), g.z); ghostModel.rotation.set(m.pitch, g.yaw, -m.lean, 'YXZ'); poseRider(ghostModel, { ...sits, wheel: u.wheel, crank, lean: m.lean, look: clamp(m.turn * 0.3, -0.5, 0.5), wind: m.speed });
     }
   } else ghostModel.visible = false;
 

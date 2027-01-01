@@ -13,12 +13,14 @@ import { BARK, BARK_U } from './foliage.js';
 import { BARKS } from './bark-paint.js';
 import { MOSS_U } from './deadwood.js';
 import { SEESAW, resolveSaw, stepSaw } from './seesaw.js';
+import { OVER, ceiling } from './overpass.js';
 import { LOGS, resolveLog, holdOf, thickAt, flatOf } from './logs.js';
 
 export const BRIDGE = {
   MIN_CREEK: 2,          // m: narrower waterways (ditches, drains) run through a culvert
   END: 1.2,              // m of deck past each bank
   MIN_LEN: 4, MAX_LEN: 30,
+  TREES: 1.8,   // m from its boards that no tree stands in
   CLEAR: 0.5, CLEAR_RIVER: 1.4,   // m from the creek bed to the deck's underside, at least
   DECK: 0.22,            // m: deck top above the trail at its ends (planks on stringers)
   SEEN: 800,             // m: from further than this (and 12 m more for each m of its size) one is under a pixel high
@@ -145,9 +147,9 @@ const local = (b, x, z) => {
 
 const CLOSE = 0.35;   // m round a log ride that are kept free
 export class Bridges {
-  constructor(root) { this.on1 = { t: 0, s: 0 }; this.root = root; this.list = []; this.grid = new Map(); this.meshes = new Map(); this.saws = []; this.logs = []; this.planks = new Map(); this.dirty = false; this.pending = 0; }
+  constructor(root) { this.on1 = { t: 0, s: 0 }; this.root = root; this.list = []; this.grid = new Map(); this.meshes = new Map(); this.saws = []; this.logs = []; this.planks = new Map(); this.dirty = false; this.pending = 0; this.overs = []; this.level = Infinity; }   // level: how high up the one is who asks for a height (World.level): on a deck over another trail, or under it
   set(list) {
-    this.drop(); this.list = list; this.saws = list.filter((b) => b.saw); this.logs = list.filter((b) => b.log); this.grid = new Map(); this.dirty = list.length > 0; this.pending = list.length;
+    this.drop(); this.list = list; this.saws = list.filter((b) => b.saw); this.logs = list.filter((b) => b.log); this.overs = list.filter((b) => b.over); this.grid = new Map(); this.dirty = list.length > 0; this.pending = list.length;
     const C = BRIDGE.CELL, R = BRIDGE.RAMP + 1;
     for (const b of list) {
       // a deck that winds: each of its lengths, in the squares it is in
@@ -182,9 +184,10 @@ export class Bridges {
     return best;
   }
   // the height of a winding deck at (x, z), where that is on this length of it; else null. slope: how steeply it rises there instead
-  along({ b, i }, x, z, slope = false) {
+  // (any: also where the one who asks is under it)
+  along({ b, i }, x, z, slope = false, any = false) {
     if (b.ya == null) return null; const o = onLength(b, i, x, z, this.on1), more = b.hw * 0.12; if (Math.abs(o.s) > b.hw || o.t < (i ? -more : 0) || o.t > (i + 2 < b.path.length ? 1 + more : 1)) return null;
-    const v = slope ? b.up : b.y, t = Math.max(0, Math.min(1, o.t)); return v[i] * (1 - t) + v[i + 1] * t;
+    const v = slope ? b.up : b.y, t = Math.max(0, Math.min(1, o.t)); if (b.over && !any && this.level < b.y[i] * (1 - t) + b.y[i + 1] * t - OVER.UNDER) return null; return v[i] * (1 - t) + v[i + 1] * t;
   }
   // the winding deck at (x, z), and how far along it that is: { b, s }, or null
   ladderAt(x, z) {
@@ -198,10 +201,12 @@ export class Bridges {
     for (const b of this.logs) { if (b.ya == null || Math.abs(x - b.cx) > b.L || Math.abs(z - b.cz) > b.L) continue; const h = holdOf(b, x, z); if (h && h.k > 0) return h; }
     return null;
   }
+  // how high a camera may be there that follows who is under one
+  ceiling(x, z) { return this.overs.length ? ceiling(this.overs, x, z, this.level) : Infinity; }
   // are there boards over or under (x, z)?
   under(x, z) {
     const a = this.grid.get(ck(Math.floor(x / BRIDGE.CELL), Math.floor(z / BRIDGE.CELL))); if (!a) return false;
-    for (const e of a) { if (e.b) { if (this.along(e, x, z) != null) return true; } else if (e.ya != null) { const { t, s } = local(e, x, z); if (Math.abs(s) <= e.hw && t >= 0 && t <= 1) return true; } }
+    for (const e of a) { if (e.b) { if (this.along(e, x, z, false, true) != null) return true; } else if (e.ya != null) { const { t, s } = local(e, x, z); if (Math.abs(s) <= e.hw && t >= 0 && t <= 1) return true; } }
     return false;
   }
   // which way up is on the deck at (x, z): square to its boards, whatever lies beside it (a wheel near the edge was pulled over it);
@@ -219,10 +224,12 @@ export class Bridges {
   // on a deck (not its ramps), with a little margin: trail ribbons and rocks stay off
   // (fixed: not a see-saw: the trail goes on under it)
   // (a log lies close beside the trail: the trail's own rocks stay)
-  on(x, z, most = 0.5, fixed = false) {
+  // (by: a trail's id: the one that runs under a deck goes on there. Who asks for what is under the tyres (most 0) and is under it is not on it)
+  on(x, z, most = 0.5, fixed = false, by = null) {
     const a = this.grid.get(ck(Math.floor(x / BRIDGE.CELL), Math.floor(z / BRIDGE.CELL)));
     if (a) for (const b of a) {
       if (b.b && (b.b.none || b.b.saw && fixed)) continue;
+      if (b.b && b.b.over) { if (by && b.b.over.some((c) => c.id === by)) continue; if (!most && !fixed && this.along(b, x, z, false, true) != null && this.along(b, x, z) == null) continue; }
       if (b.b) { const margin = b.b.log ? Math.min(most, CLOSE) : most; const { path, hw, L, ramp } = b.b, o = onLength(b.b, b.i, x, z, this.on1), l = path[b.i + 1].s - path[b.i].s, s = path[b.i].s + o.t * l; if (Math.abs(o.s) <= hw + margin && o.t * l >= -margin - 0.1 && (o.t - 1) * l <= margin + 0.1 && rise(s, L, ramp) > (margin > 0 ? -1 : 0.12)) return true; continue; }
       const { t, s } = local(b, x, z); if (Math.abs(s) <= b.hw + most && t >= -most / b.L && t <= 1 + most / b.L) return true;
     }
@@ -474,6 +481,8 @@ export function bridgeMesh(b, ground, base = ground) {
 // boards stick out, a share of its half width (the shader cuts each at its own length: WOODWORK), 0 for sawn ones; b.rails: with handrails
 export const DECKED = { POST: 2.4, R: 0.07, LOG: 0.085, BRACE: 0.75, IN: 0.16, RAIL: [0.95, 0.5] };
 const SPLIT = new THREE.Color('#a58a68');
+// where its posts stand, m along: none in the way of a trail that runs under it (src/overpass.js), a pair to either side of that
+export function clearOf(S, over) { if (!over) return S; const open = (s) => over.every((c) => Math.abs(s - c.s) > c.free - 0.01); return [...S.filter((s) => open(s) && over.every((c) => Math.abs(Math.abs(s - c.s) - c.free) > 0.8)), ...over.flatMap((c) => [c.s - c.free, c.s + c.free]).filter(open)].sort((a, b) => a - b); }
 export function deckMesh(b, ground) {
   const g = parts(), P = b.path, n = P.length, D = DECKED, out = 1 + (b.ragged || 0), K = KIND.DECK, wood = b.ragged ? SPLIT : WOOD;
   const at = (i, s, dy = 0) => [P[i].x - P[i].dz * b.hw * s, b.y[i] + dy, P[i].z + P[i].dx * b.hw * s];
@@ -488,9 +497,9 @@ export function deckMesh(b, ground) {
   const o = b.hw - D.IN, down = THICK + D.LOG, k = Math.max(1, Math.round(b.L / (b.beam || 2))), len = b.L / k;
   for (const s of [-1, 1]) for (let i = 0; i < k; i++) { const A = spot(i * len, s * o), B = spot((i + 1) * len, s * o); A[1] -= down; B[1] -= down; pole(g, BEAM, A, B, D.LOG, 1.25 + 0.3 * rnd(i + s + b.cx), i === 0 || i === k - 1); }
   // posts in pairs, a brace across the tall ones
-  const m = Math.max(1, Math.round((b.L - 1) / (b.every || D.POST)));
-  for (let i = 0; i <= m; i++) {
-    const s = 0.5 + (b.L - 1) * i / m, F = [-1, 1].map((e) => { const p = spot(s, e * (o + D.LOG + D.R * 0.6)), f = ground(p[0], p[2]); return [p, f == null ? p[1] - 0.6 : f]; }); if (F.every(([p, f]) => p[1] - f < 0.2)) continue;
+  const m = Math.max(1, Math.round((b.L - 1) / (b.every || D.POST))), stand = clearOf(Array.from({ length: m + 1 }, (_, i) => 0.5 + (b.L - 1) * i / m), b.over);
+  for (const [i, s] of stand.entries()) {
+    const F = [-1, 1].map((e) => { const p = spot(s, e * (o + D.LOG + D.R * 0.6)), f = ground(p[0], p[2]); return [p, f == null ? p[1] - 0.6 : f]; }); if (F.every(([p, f]) => p[1] - f < 0.2)) continue;
     F.forEach(([p, f], e) => pole(g, BEAM, [p[0], Math.min(f, p[1]) - 0.3, p[2]], [p[0], p[1] + (b.rails ? D.RAIL[0] + 0.08 : b.posts && i % 2 === 0 ? b.posts : -THICK - 0.01), p[2]], D.R, 1.1 + 0.4 * rnd(i * 3 + e + b.cz)));
     const [[p, f], [q, h]] = F; if (!b.posts && Math.min(p[1] - f, q[1] - h) > D.BRACE) { const [u, v] = i & 1 ? [p, q] : [q, p], [fu] = i & 1 ? [f] : [h]; pole(g, BEAM, [u[0], fu + 0.12, u[2]], [v[0], v[1] - THICK - 0.12, v[2]], D.R * 0.6, 1.2); }
   }

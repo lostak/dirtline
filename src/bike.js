@@ -136,7 +136,7 @@ function easeOffsets(b, dt) {
 }
 
 export function step(world, b, inp, dt) {
-  const ev = [];
+  const ev = []; if (world.level) world.level(b.p.y);
   easeOffsets(b, dt);
   b.sty ||= newStyle(); if (b.grounded) groundStyle(b.sty, dt);
   if (b.crashed > 0) {
@@ -488,7 +488,7 @@ function sitPitch(world, p, flat) {
 export function respawn(world, b) {
   // a safe spot from a moment before the crash
   const s = b.safe.length > 3 ? b.safe[b.safe.length - 4] : b.safe[0];
-  if (s) { b.p = { x: s.x, y: world.height(s.x, s.z), z: s.z }; b.yaw = s.yaw; }
+  if (world.level) world.level(s ? s.y : Infinity); if (s) { b.p = { x: s.x, y: world.height(s.x, s.z), z: s.z }; b.yaw = s.yaw; }
   b.safe = s ? [s] : [];
   // stood on the slope as it is, so the first step doesn't tip the bike (a snap on screen at 144 Hz, Dec 18)
   b.v = { x: 0, y: 0, z: 0 }; b.crashed = 0; b.pitch = sitPitch(world, b.p, forwardOf(b.yaw)); b.lean = 0; b.grounded = true; b.air = null; b.skid = 0;
@@ -502,6 +502,7 @@ function settle(b) {
 
 // Place the bike at (x, z) facing yaw, at rest.
 export function placeBike(world, b, x, z, yaw) {
+  if (world.level) world.level(Infinity);
   b.p = { x, y: world.height(x, z), z }; b.v = { x: 0, y: 0, z: 0 }; b.speed = 0; b.yaw = yaw;
   b.grounded = true; b.air = null; b.crashed = 0; b.pitch = sitPitch(world, b.p, forwardOf(yaw)); b.lean = 0; b.safe = [{ x, y: b.p.y, z, yaw }]; b.charge = 0; b.hopHeld = false;
   settle(b);
