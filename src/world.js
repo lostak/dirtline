@@ -367,7 +367,7 @@ export function treeMaterial(edge = null, smooth = false, taken = null) {
         #include <opaque_fragment>`);
     leafLight(sh); hazeOnce(sh, true);
   };
-  m.customProgramCacheKey = () => `dirtline-tree31${edge ? '-edge' : ''}${taken ? '-taken' : ''}`;
+  m.customProgramCacheKey = () => `dirtline-tree32${edge ? '-edge' : ''}${taken ? '-taken' : ''}`;
   return m;
 }
 
