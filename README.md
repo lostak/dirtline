@@ -196,6 +196,7 @@ Static site, no build step (ES modules). GitHub Pages serves the repo root.
 - `src/crewday.js` what everyone did while riding together, and who won what (pure, tested) · `src/daycard.js` the crew day card: a model of the mountain with everyone's lines on it (only loaded when asked for)
 - `src/crew.js` rooms, crews, rider state, group runs (pure, tested) · `src/together.js` other riders in the game · `src/net/` realtime transport + shared Supabase client
 - `src/globe.js` MapLibre globe picker · `src/spots.js` featured parks · `src/funmaps.js` made-up maps · `src/main.js` UI, input, camera, loop
+- **A new featured mountain**: add it to `src/spots.js` with an `added` date (the daily rotation takes it up from then), run the Spots workflow on your branch for its trails, `node scripts/spot-steps.mjs` (is its height map good enough to ride?), `node scripts/bake-hay.mjs`, and the Imagery workflow for the portal build
 
 ```
 npm test          # node:test, no browser or network needed
