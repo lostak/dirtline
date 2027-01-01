@@ -77,7 +77,7 @@ test('the map of it round the rider: right all round as he rides on, the same fo
   assert.equal(flat, 0); assert.ok(steep / n > 0.08, `${steep / n}`);
   // blended between cells as the texture blends it, across the seam where it wraps round
   bedrock.px.fill(0); bedrock.px[0] = 153; bedrock.px[BED.N - 1] = 51; const N = BED.N * BED.CELL; for (const [x, v] of [[2.5, 1], [0, 2 / 3], [-2.5, 1 / 3], [N, 2 / 3], [5, 0.5]]) assert.ok(Math.abs(bedrock.at(x, 2.5) - v) < 1e-9, `${x}: ${bedrock.at(x, 2.5)}`);
-  const t = bedrock.U.value; assert.equal(t.wrapS, t.wrapT); assert.equal(t.image.width, BED.N); assert.equal(t.image.data, bedrock.px); assert.ok(SLAB_PARS.includes(`p * ${(1 / N).toFixed(6)}`) && SLAB_PARS.includes(BED.DROP.toFixed(3)) && SLAB_PARS.includes(BED.SURE.toFixed(3))); setSlabs(null);
+  const t = bedrock.U.value; assert.equal(t.wrapS, t.wrapT); assert.equal(t.image.width, BED.N); bedrock.all(); for (let k = 0; k < N; k++) assert.equal(t.image.data[k * 2], bedrock.px[k]); assert.ok(SLAB_PARS.includes(`p * ${(1 / N).toFixed(6)}`) && SLAB_PARS.includes(BED.DROP.toFixed(3)) && SLAB_PARS.includes(BED.SURE.toFixed(3))); setSlabs(null);
   // photo and ground that are not there yet: no rock, and it comes when they do
   setSlabs(spot('squamish')); bedrock.update(0, 0, () => null, () => null); assert.equal(bedrock.at(60, 0), 0); for (let i = 0; i < Math.ceil(BED.N ** 2 / BED.TICK); i++) bedrock.update(0, 0, flatThenHill, () => null); right(0, 0); setSlabs(null);
 });
@@ -106,4 +106,13 @@ test('a trail the map says is rock, or that is called so, runs on rock all along
   setSlabs(null); setSlabs(spot('moab')); const slick = { id: 'way/1', name: 'Slickrock', kind: 'mtb' }, dirt = { id: 'way/2', name: 'Dirt', kind: 'mtb' }, near = (t) => (x, z, m, f) => (f && !f(t) ? null : { dist: 0.5, dir: 1, x, z, trail: t });
   const w = (t) => Object.assign(Object.create(World.prototype), { slabs: spot('moab'), water: { lakeAt: () => null }, roads: { at: () => null }, index: { trails: [slick, dirt], nearest: near(t) }, features: { height: () => 0.5, at: () => [] }, detail: null, canopyAt: () => 0 }), was = WET[3]; WET[3] = 0;
   assert.ok(w(slick).ofStone({ trail: 'way/1' })); assert.ok(!w(slick).ofStone({ trail: 'way/2' })); assert.equal(w(slick).bareRock(0, 0), 1); assert.equal(w(dirt).bareRock(0, 0), 0, 'a dirt jump is dirt'); assert.ok(!Object.assign(w(slick), { slabs: null }).ofStone({ trail: 'way/1' }), 'no bare rock in this park'); WET[3] = was; setSlabs(null);
+});
+
+test('the strip cleared for a trail through the woods has no bare granite beside it either: the ground goes by the woods the tyres go by', () => {
+  setSlabs(null); setSlabs(spot('derby')); const hill = (x) => 0.6 * x, grey = () => [150, 146, 138], woods = (x) => (x < 0 ? 0.9 : undefined), B = bedrock.both, N = BED.N, cell = (x, z) => (((Math.floor(z / BED.CELL) % N) + N) % N * N + ((Math.floor(x / BED.CELL) % N) + N) % N) * 2;
+  bedrock.update(0, 0, hill, grey, null, woods); assert.equal(bedrock.U.value.image.data, B); assert.equal(bedrock.U.value.image.data.length, N * N * 2);
+  for (const z of [-90, 3, 71]) { assert.equal(B[cell(-60, z) + 1], Math.round(0.9 * 255)); assert.equal(B[cell(60, z) + 1], 0, 'not known yet: none'); assert.equal(B[cell(-60, z)], B[cell(60, z)], 'how likely rock is, is another thing'); }
+  // they fill up as the woods do, and go with the place
+  for (let i = 0; i < Math.ceil(N * N / BED.TICK); i++) bedrock.update(0, 0, hill, grey, null, () => 0.5); assert.equal(B[cell(60, 3) + 1], 128); setSlabs(null); assert.ok(B.every((v, k) => k % 2 === 0 || v === 0));
+  assert.match(SLAB_PARS, /vec2 seen = texture2D\(bedMap[^;]*\)\.rg;.*slabWood = seen\.g;/); assert.match(SLAB_MAP, /1\.0 - max\(duffK, slabWood\) \* \(1\.0 - slabSwept\)/);
 });

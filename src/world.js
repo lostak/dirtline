@@ -228,7 +228,7 @@ export function groundMaterial(hole, cover = false, sea = null, clip = null) {
       .replace('#include <opaque_fragment>', WET_SKY + SLAB_POOL + WET_SHEEN + (sea ? '\nif (atSea) { vec3 toC = normalize(cameraPosition - vWorldP), away = normalize(vec3(-toC.x, 0.0, -toC.z)); outgoingLight = farSea(toC.y, ' + skyLevel('away', SEA_LOOK.RIM) + ', ' + skyLevel('away', SEA_LOOK.UPPER) + '); }\n' : '') + '#include <opaque_fragment>')
       .replace(AFTER_PARS, AFTER_PARS + (sea ? SKY_THERE_GLSL : ''));
   };
-  m.customProgramCacheKey = () => 'dirtline-ground41' + (cover ? '-cover' : '') + (hole ? '-hole' : '') + (sea ? '-sea' + sea.level : '') + (clip ? '-clip' : '');
+  m.customProgramCacheKey = () => 'dirtline-ground42' + (cover ? '-cover' : '') + (hole ? '-hole' : '') + (sea ? '-sea' + sea.level : '') + (clip ? '-clip' : '');
   return m;
 }
 
@@ -1201,7 +1201,7 @@ export class World {
     // water: (re)built when its data arrives and whenever terrain tiles change while some of it still waits
     this.water.update(this.scene.fog && this.scene.fog.color);
     const g = this.groundOrNull ||= (wx, wz) => (this.terrain.has(wx, wz) ? this.terrain.ground(wx, wz) : null);
-    bedrock.update(x, z, g, this.photoAt ||= (wx, wz) => this.coverAt(wx, wz) || this.tintAt(wx, wz) || null, this.rockWays());
+    bedrock.update(x, z, g, this.photoAt ||= (wx, wz) => this.coverAt(wx, wz) || this.tintAt(wx, wz) || null, this.rockWays(), this.loamHere ||= (wx, wz) => this.loamAt(wx, wz));
     this.water.follow(x, z, g, this.terrain.epoch);
     this.water.look(x, z, (wx, wz) => this.shadeHeight(wx, wz), this.shadeEpoch());   // what stands round the lake
     if (!this.toDig.size) this.water.shallows(x, z, this.terrain);
