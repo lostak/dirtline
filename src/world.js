@@ -721,7 +721,7 @@ export class World {
   // share of tree canopy the imagery shows at (x, z), 0..1; undefined until that tile's imagery is in
   tileOver(x, z) { const c = tileAt(this.frame, Z, x, z); return this.tiles.get(tileKey(Z, c.tx, c.ty)); }
   canopyAt(x, z) {
-    const [px, py] = this.terrain.toPx(x, z), tx = Math.floor(px / 256), ty = Math.floor(py / 256);
+    const T = this.terrain, px = T.px0 + x * T.pxPerM, py = T.yOf(z), tx = Math.floor(px / 256), ty = Math.floor(py / 256);
     let t = this.overT; if (!t || t.tx !== tx || t.ty !== ty || this.tiles.get(t.key) !== t) t = this.overT = this.tiles.get(tileKey(Z, tx, ty));   // (asked thousands of times over, nearly always of the same tile)
     if (!t || !t.canopy) return undefined;
     return t.canopy[Math.floor(py - ty * 256) * 256 + Math.floor(px - tx * 256)] / 255;
@@ -1679,15 +1679,18 @@ export class World {
   setTables() {
     const at = (b, t) => { const r = windOf(b), A = r[t.i], B = r[(t.i + 1) % r.length], L = Math.hypot(B[0] - A[0], B[1] - A[1]), ux = (B[0] - A[0]) / L, uz = (B[1] - A[1]) / L, s = L / 2 + t.s; return { x: A[0] + ux * s, z: A[1] + uz * s, nx: -uz, nz: ux, ux, uz }; };
     const free = (x, z, r) => { const n = this.index.nearest(x, z, r + 5, (t) => t.kind !== 'run'); if (n && n.dist < n.trail.width / 2 + r + 0.8 || Math.hypot(x, z) < 9 || this.nearLift(x, z, r + 1) || this.liftFoot(x, z)) return false; for (const [a, b] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]]) if (this.roads.mapped(x + a, z + b, 0.3) || this.water.wet(x + a, z + b) || this.water.creeks.near(x + a, z + b, 0.3) || this.buildings.inside(x + a, z + b)) return false; return true; };
-    const squares = planTerraces(this.buildings.list, at, free); this.tables = new Map(squares.map((c) => [c.id, c.spots])); this.bases.terraces(squares); (this.fronts ||= new Fronts()).set(this.buildings.list, at);
+    const squares = planTerraces(this.buildings.list, at, free); this.tables = new Map(squares.map((c) => [Math.floor(c.x / TERRACE.CELL) * 65536 + Math.floor(c.z / TERRACE.CELL), c.spots])); this.bases.terraces(squares); (this.fronts ||= new Fronts()).set(this.buildings.list, at);
   }
   // (d left out: may a tree not stand here, for a table or a shop's window?)
   tableNear(x, z, d) {
     if (d === undefined) { if (this.fronts && this.fronts.near(x, z)) return true; d = 2.6; }
     if (!this.tables || !this.tables.size) return false; const C = TERRACE.CELL, i0 = Math.floor((x - d) / C), i1 = Math.floor((x + d) / C), j0 = Math.floor((z - d) / C), j1 = Math.floor((z + d) / C);
-    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const l = this.tables.get(`terrace/${i},${j}`); if (l) for (const o of l) if ((o.x - x) ** 2 + (o.z - z) ** 2 < d * d) return true; } return false;
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const l = this.tables.get(i * 65536 + j); if (l) for (const o of l) if ((o.x - x) ** 2 + (o.z - z) ** 2 < d * d) return true; } return false;
   }
-  liftFoot(x, z, d = BASE.ROOM) { for (const l of this.lifts) if (l.rideable) for (const p of [l.pts[0], l.pts[l.pts.length - 1]]) if ((p.x - x) ** 2 + (p.z - z) ** 2 < d * d) return true; return false; }
+  liftFoot(x, z, d = BASE.ROOM) {
+    if (this.feetOf !== this.lifts) { this.feetOf = this.lifts; this.feet = this.lifts.filter((l) => l.rideable).flatMap((l) => [l.pts[0], l.pts[l.pts.length - 1]]); }   // (asked for every tree)
+    for (const p of this.feet) { const dx = p.x - x, dz = p.z - z; if (dx * dx + dz * dz < d * d) return true; } return false;
+  }
   nearLift(x, z, d) {
     for (const l of this.lifts) { const B = LIFT_BOX.get(l.pts) || liftBox(l.pts); if (x < B[0] - d || x > B[1] + d || z < B[2] - d || z > B[3] + d) continue; for (let i = 1; i < l.pts.length; i++) {
       const a = l.pts[i - 1], b = l.pts[i], dx = b.x - a.x, dz = b.z - a.z, L = dx * dx + dz * dz;

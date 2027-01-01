@@ -27,3 +27,20 @@ export function rollTo(p, to, dt) {
   const k = 1 - Math.exp(-ELBOW.PACE * dt); p.x += (to.x - p.x) * k; p.z += (to.z - p.z) * k;
   return d * (1 - k) > 0.05;
 }
+
+// Shoulder to shoulder: two riders at speed on one spot used to ride through each other. They brush and are eased apart, never hard enough to throw
+// anybody off the line: each game moves its own rider, half of the way. me, others: { id, x, y, z, yaw, speed, air, out }
+export const RUB = { WIDE: 0.78, LONG: 1.55, HEIGHT: 1, SPEED: 1.5, WITH: 0.5, PUSH: 1.5, MOST: 0.8, EASE: 7, FELT: 0.25 };   // m between two riders side by side, and one behind the other, who don't touch; m of height; m/s; the same way (cosine); 1/s; m/s; 1/s; m/s from which it is heard
+// m/s to my right that they push me (to the left: below 0)
+export function rub(me, others) {
+  if (me.out || me.air || !(me.speed > RUB.SPEED)) return 0; const rx = Math.cos(me.yaw), rz = -Math.sin(me.yaw); let v = 0;
+  for (const o of others) {
+    if (o.out || o.air || !(o.speed > RUB.SPEED) || Math.abs(o.y - me.y) > RUB.HEIGHT || Math.cos(o.yaw - me.yaw) < RUB.WITH) continue;
+    const dx = me.x - o.x, dz = me.z - o.z, side = dx * rx + dz * rz, along = Math.abs(dx * rz - dz * rx); if (along >= RUB.LONG || Math.abs(side) >= RUB.WIDE) continue;
+    const way = Math.abs(side) > 0.04 ? Math.sign(side) : String(me.id) > String(o.id) ? 1 : -1, near = Math.min(1, (RUB.LONG - along) / 0.5);   // (in one line: both games agree who goes which way)
+    v += way * (RUB.WIDE - Math.abs(side)) * RUB.PUSH * near;
+  }
+  return Math.max(-RUB.MOST, Math.min(RUB.MOST, v));
+}
+// as it reaches me: it swells and fades
+export const rubbed = (was, to, dt) => { const v = was + (to - was) * (1 - Math.exp(-RUB.EASE * dt)); return Math.abs(v) < 1e-3 && !to ? 0 : v; };

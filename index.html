@@ -202,6 +202,7 @@
 <link rel="modulepreload" href="src/outside.js">
 <link rel="modulepreload" href="src/fixtures.js">
 <link rel="modulepreload" href="src/train.js">
+<link rel="modulepreload" href="src/slipstream.js">
 <link rel="modulepreload" href="src/trace.js">
 <link rel="modulepreload" href="src/shopfront.js">
 <link rel="modulepreload" href="src/trades.js">
@@ -409,6 +410,9 @@ body.touch #map .maplibregl-ctrl-group button{width:44px;height:44px}
 #hudTR{position:absolute;top:calc(14px + var(--sat));right:calc(14px + var(--sar));display:flex;gap:8px}
 #speedo{position:absolute;left:calc(18px + var(--sal));bottom:calc(18px + var(--sab));padding:12px 18px 10px;display:flex;align-items:flex-end;gap:16px}
 #speed{font:800 64px "Barlow Condensed","Arial Narrow",sans-serif;line-height:.85;min-width:2ch;font-variant-numeric:tabular-nums}
+/* in a slipstream (src/slipstream.js): a bar along the foot of the speed, as long as the wind you are saved */
+#tow{position:absolute;left:14px;right:14px;bottom:3px;height:3px;border-radius:2px;background:#8fd6ff;transform:scaleX(0);transform-origin:0 50%;transition:transform .12s linear;pointer-events:none}
+#speed{transition:color .3s}#speedo.towed #speed{color:#bfe6ff}
 #speedUnit{font:700 13px Inter,sans-serif;color:var(--dim);letter-spacing:.08em}
 .stat{font:600 12px Inter,sans-serif;color:var(--dim);text-transform:uppercase;letter-spacing:.06em}
 .stat b{display:block;font:700 22px "Barlow Condensed","Arial Narrow",sans-serif;color:var(--ink);letter-spacing:0;font-variant-numeric:tabular-nums}
@@ -1069,6 +1073,7 @@ body.nochat #crewSay, body.nochat #chatPop > [data-i] { display: none; }
     <div><div id="speed" class="num">0</div><div id="speedUnit">KM/H</div></div>
     <div class="stat">Alt<b id="alt">0</b></div>
     <div class="stat">Drop<b id="drop">0</b></div>
+    <i id="tow" aria-hidden="true"></i>
   </div>
   <div id="mini" class="glass"><canvas id="miniC" width="340" height="340"></canvas></div>
   <div id="toast" class="glass hide"></div>

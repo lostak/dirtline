@@ -43,6 +43,7 @@ export const TIPS = [
   ['Manual: hold J and pull back with S to lift the front wheel, then keep it balanced. Jumps and manuals in one go count for more.', 'Manual: hold PUMP and pull the pad down to lift the front wheel, then keep it balanced. Jumps and manuals in one go count for more.'],
   BOTH('Brake hard with the bars turned to slide the rear round a tight corner.'),
   ['Pump for free speed: hold J as you drop into a dip or a berm, let go as the ground rises. Berms hold far more speed than flat turns.', 'Pump for free speed: hold PUMP as you drop into a dip or a berm, let go as the ground rises. Berms hold far more speed than flat turns.'],
+  BOTH('Ride close behind somebody: there is less wind in their slipstream, so you go faster. Pull out and pass.'),
   BOTH('Trees hurt. Shortcuts through the forest end in the dirt.'),
 ];
 export const tip = (i, touch) => TIPS[i % TIPS.length][touch ? 1 : 0];
