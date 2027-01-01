@@ -374,13 +374,34 @@ export function writeIndex(dir) {
   return images;
 }
 
+// What is published already (--keep folder) stays wherever this bake did not do as well: a photo it did not make (only a
+// few spots were asked for) or made coarser. A map server that was away for an evening took Winterberg's sharp photos
+// that way (Jan 1 2027): Sentinel-2 at 10 m stood in for the state's own at 1.5 m. Only for the ground the jobs ask
+// for, so a spot that moved or went does not come back.
+export function keepBetter(dir, was, jobs) {
+  const read = (d, f) => { try { const m = JSON.parse(fs.readFileSync(path.join(d, f), 'utf8')); return m.v === 1 && fs.existsSync(path.join(d, `${m.id}.jpg`)) ? m : null; } catch { return null; } };
+  const kept = [];
+  for (const f of fs.readdirSync(was).filter((n) => n.endsWith('.json') && n !== 'index.json').sort()) {
+    const old = read(was, f), job = old && jobs.find((j) => j.id === old.id);
+    if (!job) continue;
+    const [x0, y0, x1, y1] = old.bbox, [a0, b0, a1, b1] = plan(job).bbox, off = (a1 - a0) * 0.02;
+    if (Math.abs(x0 - a0) > off || Math.abs(y0 - b0) > off || Math.abs(x1 - a1) > off || Math.abs(y1 - b1) > off) continue;
+    const now = read(dir, f);
+    if (now && !(old.mpp < now.mpp * 0.9 && old.filled >= now.filled - 0.02)) continue;
+    fs.mkdirSync(dir, { recursive: true });
+    for (const n of [f, `${old.id}.jpg`]) fs.copyFileSync(path.join(was, n), path.join(dir, n));
+    kept.push(old.id);
+  }
+  return kept;
+}
+
 async function main() {
   const a = args(process.argv.slice(2));
   const reg = JSON.parse(fs.readFileSync(a.sources || path.join(HERE, 'imagery/sources.json'), 'utf8'));
   const opts = { out: a.out || 'data/imagery', quality: Number(a.quality) || 80, skipExisting: !!a['skip-existing'], only: typeof a.only === 'string' ? a.only.split(',') : null };
   await libs();
   const log = (s) => console.log(s);
-  let jobs = [];
+  let jobs = [], every = null;
   if (a.probe) {
     for (const s of reg.sources) if (s.probe) jobs.push({ id: `probe-${s.id}`, group: `probe-${s.id}`, lat: s.probe[0], lon: s.probe[1], halfSize: 400, mpp: 400 / 256 });
     opts.out = a.out || 'dist/probe';
@@ -398,6 +419,7 @@ async function main() {
     const { FEATURED } = await import('../src/spots.js');
     const ids = typeof a.dirtline === 'string' ? a.dirtline.split(',') : null;
     jobs = dirtlineJobs(FEATURED.filter((f) => !ids || ids.includes(f.id)));
+    every = dirtlineJobs(FEATURED);
   } else if (a.spots) {
     jobs = JSON.parse(fs.readFileSync(a.spots, 'utf8')).map((j) => ({ group: j.id, ...j }));
   } else if (a.id) {
@@ -410,6 +432,7 @@ async function main() {
     const m = await bake(j, reg.sources, opts, made, log).catch((e) => (console.log(`${j.id}: FAILED ${e.stack || e}`), undefined));
     if (m === undefined) fails.push(j.id);
   }
+  if (typeof a.keep === 'string' && fs.existsSync(a.keep)) console.log(`kept from before: ${keepBetter(opts.out, a.keep, every || jobs).join(', ') || 'nothing'}`);
   const all = writeIndex(opts.out);
   const mb = all.reduce((s, m) => s + fs.statSync(path.join(opts.out, m.file)).size, 0) / 1e6;
   console.log(`index: ${all.length} images, ${mb.toFixed(1)} MB${fails.length ? `; failed: ${fails.join(', ')}` : ''}`);
