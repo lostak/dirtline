@@ -3,6 +3,7 @@
 import { lonToPx, latToPx, tileKey } from './geo.js';
 import { lipOf } from './drops.js';
 import { hipOff } from './hips.js';
+import { wallAt } from './wallride.js';
 
 // The mercator formula takes a sine and a logarithm, and the ground is asked for a hundred thousand times before one rides and with every
 // tuft after. Within NEAR metres (north or south) of the frame's middle its Taylor row gives the same pixel, to a thousandth of a millimetre
@@ -74,6 +75,7 @@ export class Terrain {
   }
   lip(p, dir) { return lipOf(this.features, p, dir); }
   hip(p, v) { return hipOff(this.features, p, v); }
+  wall(x, z) { return wallAt(this.features, x, z); }
   // how high the jumps, rollers and berms are there, over base
   built(x, z) { return this.features ? this.features.height(x, z, (this.baseFn ||= (a, b) => this.base(a, b)), this.epoch || 0) : 0; }
   normal(x, z, e = 0.6) {
@@ -93,6 +95,7 @@ export class TestTerrain {
   whole() { return true; }
   lip(p, dir) { return lipOf(this.features, p, dir); }
   hip(p, v) { return hipOff(this.features, p, v); }
+  wall(x, z) { return wallAt(this.features, x, z); }
   ground(x, z) { return this.fn(x, z); }
   has() { return true; }
   base(x, z) { return this.tread ? this.tread.height(this.fn, x, z) : this.fn(x, z); }

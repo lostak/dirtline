@@ -93,6 +93,7 @@ only while someone else is in the room.
 - Imagery: Esri World Imagery (free for non-commercial use), or Sentinel-2 cloudless by EOX (settings)
 - Jumps and rollers on bike trails are generated from the trail line (seeded, so a trail always has the same features).
 - Drops: where a hard trail runs straight down steep enough ground, some of its rollers are rock ledges instead (planks in the woods). `src/drops.js` chooses them, shapes them and says when one was flown; the land has the last word once its heights are in. Roll one slowly or ride off it: worth points, a medal, and a triangle on the trail map.
+- Wall rides: about one berm in seven on gravity trails is a wall of planks, 2 to 2.6 m high, with the soil banked up behind it. Roll round under it, or carry speed: it takes you up onto the planks and round, the faster the higher, and a push toward it takes you nearly to the top. `src/wallride.js` chooses them from the berms, says when you are on one and when a ride counts.
 - Hips: in bends of 20 to 37 degrees on gravity trails, too sharp for a tabletop and too gentle for a berm, stands a jump whose landing points down the next stretch. You carve off the lip, turn the bike in the air with the steering, and the tyres take you round on the landing. `src/hips.js` chooses the bends, bends the tabletop and says how far you came round.
   Not for navigation.
 

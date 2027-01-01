@@ -3,6 +3,7 @@
 import { segD2, hashStr, rng } from './geo.js';
 import { bendAll } from './bends.js';
 import { HIP, along as onHip, hipsOn } from './hips.js';
+import { wallOf } from './wallride.js';
 import { DROP, before, dropProfile, edgeOf, may, reach, shape } from './drops.js';
 
 export const DIFF = [
@@ -297,13 +298,14 @@ export function grownSide(f, x, z) {
 export function bermHeight(f, x, z) {
   const ox = x - f.cx, oz = z - f.cz, d = Math.hypot(ox, oz);
   const b = d - f.R;                                  // + = outside of the turn
-  if (b < -f.w || b > f.w + 1.5) return 0;
+  const low = f.low ?? f.w;                            // (a wall ride begins further in than it is wide: src/wallride.js)
+  if (b < -low || b > f.w + 1.5) return 0;
   let ang = Math.atan2(oz, ox) - f.a0;
   ang = ((ang + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
   const t = Math.abs(ang * f.R) / (f.len / 2);
   if (t >= 1) return 0;
   const along = Math.cos(t * Math.PI / 2) ** 2;
-  const across = b <= f.w ? ((b + f.w) / (2 * f.w)) ** 2 : (1 - (b - f.w) / 1.5) ** 2;
+  const across = b <= f.w ? ((b + low) / (low + f.w)) ** 2 : (1 - (b - f.w) / 1.5) ** 2;
   return f.h * along * across;
 }
 
@@ -403,7 +405,7 @@ export function planFeatures(trails) {
     }
     // berms in the tighter corners of gravity trails
     if (t.build ? !t.gravity : !gravity) continue;
-    for (let s2 = 14; s2 < t.len - 14;) {
+    for (let s2 = 14, k = 0; s2 < t.len - 14;) {
       const turnAt = (q) => { const a = dirAt(t.pts, q - 6, DA), b = dirAt(t.pts, q + 6, DB); return Math.abs(Math.atan2(a.dx * b.dz - a.dz * b.dx, a.dx * b.dx + a.dz * b.dz)); };
       if (turnAt(s2) < 0.6) { s2 += 4; continue; }
       let best = s2, bt = turnAt(s2);   // the apex: sharpest point of this corner
@@ -412,8 +414,9 @@ export function planFeatures(trails) {
       const c = circleThrough(p0, p, p1);
       if (c && c.R > 4 && c.R < 26 && !crowded(p.x, p.z)) {
         const len = Math.min(16, 6 + c.R * bt);
-        put({ kind: 'berm', h: (0.9 + r() * 0.5) * (t.build ? 1.4 : 1), w: t.build ? 1.7 : 1.3, R: c.R, cx: c.x, cz: c.z, a0: Math.atan2(p.z - c.z, p.x - c.x),
-          x: p.x, z: p.z, dx: p.dx, dz: p.dz, len, halfW: 1.3 + 2.5, trail: t.id });
+        const f = { kind: 'berm', h: (0.9 + r() * 0.5) * (t.build ? 1.4 : 1), w: t.build ? 1.7 : 1.3, R: c.R, cx: c.x, cz: c.z, a0: Math.atan2(p.z - c.z, p.x - c.x),
+          x: p.x, z: p.z, dx: p.dx, dz: p.dz, len, halfW: 1.3 + 2.5, trail: t.id };
+        put(Object.assign(f, wallOf(f, k++, (w) => rng(hashStr(`${t.id}/${w}`))(), (m) => pointAt(t.pts, best + m))));   // (some are walls of planks: src/wallride.js)
       }
       s2 = best + 16;
     }

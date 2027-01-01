@@ -115,14 +115,14 @@ export function featureGrid(f, far, profile, height) {
   let na, rows;
   if (f.kind === 'berm') {
     const arc = f.len / 2 / f.R, n0 = Math.max(4, Math.ceil(f.len / (far ? 2 : 0.8)));
-    rows = [...span(-f.w, f.w, far ? 2 : 6), ...span(f.w, f.w + 1.5, far ? 2 : 4), f.w + 1.5];
+    rows = [...span(-(f.low ?? f.w), f.w, far ? 2 : f.wall ? 12 : 6), ...span(f.w, f.w + 1.5, far ? 2 : 4), f.w + 1.5];
     na = n0 + 1;
     for (const b of rows) {
       const r = f.R + b;
       for (let i = 0; i < na; i++) {
         const th = f.a0 - arc + (2 * arc * i) / n0;
         const x = f.cx + Math.cos(th) * r, z = f.cz + Math.sin(th) * r;
-        xs.push(x); zs.push(z); hs.push(height(f, x, z)); ls.push(b < 0 ? (b / f.w) * 0.5 : b / f.w); as.push((th - f.a0) * f.R);
+        xs.push(x); zs.push(z); hs.push(height(f, x, z)); ls.push(b < 0 ? (b / (f.low ?? f.w)) * 0.5 : b / f.w); as.push((th - f.a0) * f.R);
       }
     }
     return { na, nb: rows.length, xs, zs, hs, ls, as, under: true };
