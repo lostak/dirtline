@@ -4,6 +4,7 @@
 // Dirtline (supabase-js session in localStorage), that session is used instead.
 import { encodeGhost, decodeGhost } from './runs.js';
 import { readLook } from './ghostlook.js';
+import { cleanName } from './wordfilter.js';
 
 export const SUPABASE_URL = 'https://ybraimhrfirdwvvqgnan.supabase.co';
 export const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InlicmFpbWhyZmlyZHd2dnFnbmFuIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcwMDE1MjUsImV4cCI6MjExMjU3NzUyNX0.edM8hhbMR5z-B0Zz8N9aac02-iEiupBTchJkAaJlXHQ';   // public by design; never the service_role key
@@ -81,8 +82,9 @@ export class Board {
     const k = this.key(place, route), c = this.cache.get(k);
     if (c && Date.now() - c.at < 60000) return c.rows;
     const rows = await rpc('dirtline_board', { p_place: place, p_route: route.slice(0, 120), p_limit: limit });
-    this.cache.set(k, { at: Date.now(), rows: rows || [] });
-    return rows || [];
+    const shown = (rows || []).map((r) => ({ ...r, rider: cleanName(r.rider, 'Rider') }));
+    this.cache.set(k, { at: Date.now(), rows: shown });
+    return shown;
   }
   async ghost(id, frame) { return unpackGhost(frame, await rpc('dirtline_ghost', { p_id: id })); }
 }

@@ -219,6 +219,7 @@
 <link rel="modulepreload" href="src/live.js">
 <link rel="modulepreload" href="src/night.js">
 <link rel="modulepreload" href="src/portal.js">
+<link rel="modulepreload" href="src/wordfilter.js">
 <link rel="modulepreload" href="src/cloudshade.js">
 <link rel="modulepreload" href="src/eye.js">
 <link rel="modulepreload" href="src/foliage.js">
@@ -997,6 +998,8 @@ body.touch #gStick{display:block}body.touch #gHint{display:none}
 body.portal .noportal { display: none !important; }
 body:not(.portal) .onlyportal { display: none !important; }
 body.portal { -webkit-user-select: none; user-select: none; }
+body.nochat #crewSay, body.nochat #chatPop > [data-i] { display: none; }
+#loadPriv { margin: 14px 0 0; font-size: 12px; } #loadPriv a { color: inherit; }
 </style>
 </head>
 <body>
@@ -1032,6 +1035,7 @@ body.portal { -webkit-user-select: none; user-select: none; }
     <div id="loadStage">Starting</div>
     <div class="row"><button class="btn go hide" id="rideNow">Ride now</button><button class="btn" id="loadBack">Back to map</button></div>
     <div class="tip" id="loadTip"></div>
+    <p class="muted onlyportal" id="loadPriv">Other riders see your rider name and your times. <a href="privacy.html" target="_blank" rel="noopener">Privacy notice</a></p>
   </div>
 </div>
 
@@ -1157,7 +1161,7 @@ body.portal { -webkit-user-select: none; user-select: none; }
   <div class="body">
     <div class="set wide"><label>Graphics<small>Auto picks for your device. Custom: every setting by itself</small></label><div class="seg" data-set="quality"><button data-v="auto">Auto</button><button data-v="low">Low</button><button data-v="medium">Med</button><button data-v="high">High</button><button data-v="custom">Custom</button></div></div>
     <div id="gfx" class="hide"></div>
-    <div class="set"><label>Light<small>Live: the real sun, moon and weather there now</small></label><div class="seg" data-set="light"><button data-v="day">Day</button><button data-v="golden">Golden</button><button data-v="overcast">Overcast</button><button data-v="dusk">Dusk</button><button data-v="rain">Rain</button><button data-v="night">Night</button><button data-v="live">Live</button></div></div>
+    <div class="set"><label>Light<small>Live: the real sun<span class="noportal">, moon and weather</span><span class="onlyportal"> and moon</span> there now</small></label><div class="seg" data-set="light"><button data-v="day">Day</button><button data-v="golden">Golden</button><button data-v="overcast">Overcast</button><button data-v="dusk">Dusk</button><button data-v="rain">Rain</button><button data-v="night">Night</button><button data-v="live">Live</button></div></div>
     <div class="set"><label>Season<small>Live: what it is there now</small></label><div class="seg" data-set="season"><button data-v="summer">Summer</button><button data-v="fall">Fall</button><button data-v="winter">Winter</button><button data-v="live">Live</button></div></div>
     <div class="set"><label>One sky for the crew<small>In a private crew everybody rides in the same light and season</small></label><div class="seg" data-set="crewSky"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
     <div class="set hide" id="tiltRow"><label>Steer by tilting<small>Turn the phone like handlebars. The pad still pedals, brakes and steers</small></label><div class="seg" data-set="tilt"><button data-v="0">Off</button><button data-v="1">Easy</button><button data-v="2">Quick</button></div></div>
@@ -1175,12 +1179,13 @@ body.portal { -webkit-user-select: none; user-select: none; }
     <div class="sec lbset">Online</div>
     <div class="set lbset"><label>Racers in your group runs</label><div class="seg" data-set="field"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
     <div class="set lbset"><label>Riders and times</label><div class="seg" data-set="online"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
-    <div class="set lbset"><label for="riderName">Rider name</label><input id="riderName" maxlength="16" autocomplete="off" spellcheck="false"></div>
+    <div class="set lbset noportal"><label for="riderName">Rider name</label><input id="riderName" maxlength="16" autocomplete="off" spellcheck="false"></div>
     <p class="muted lbset" style="padding:0 10px;font-size:12.5px">Other riders near you see your rider name and bike, and you see theirs. Finished runs post your time, name and ghost to a public leaderboard per trail. No account or personal data: just a random id stored in this browser.</p>
+    <p class="muted onlyportal" style="padding:0 10px;font-size:12.5px">You ride under your CrazyGames name, or a made-up one as a guest. <a href="privacy.html" target="_blank" rel="noopener" style="color:inherit">Privacy notice</a></p>
     <div class="sec">Controls</div>
     <div class="keys" id="keyRows"></div>
     <div class="sec">Data</div>
-    <p class="muted" style="padding:0 10px;font-size:12.5px">Trails, ski runs and lifts © OpenStreetMap contributors (ODbL), via Overpass, or OpenFreeMap / OpenMapTiles vector tiles when Overpass is busy. Terrain: Terrarium tiles (Mapzen, AWS Open Data; includes USGS 3DEP, Copernicus and national lidar). Imagery: Esri World Imagery, Sentinel-2 cloudless by EOX (Copernicus data). Jumps and rollers on bike trails are generated, not surveyed. Not for navigation.</p>
+    <p class="muted" style="padding:0 10px;font-size:12.5px">Trails, ski runs and lifts © OpenStreetMap contributors (ODbL), via Overpass, or OpenFreeMap / OpenMapTiles vector tiles when Overpass is busy. Terrain: Terrarium tiles (Mapzen, AWS Open Data; includes USGS 3DEP, Copernicus and national lidar). Imagery: <span class="noportal">Esri World Imagery, Sentinel-2 cloudless by EOX (Copernicus data)</span><span class="onlyportal">national orthophotos and modified Copernicus Sentinel data, named at the bottom of the map</span>. Jumps and rollers on bike trails are generated, not surveyed. Not for navigation.</p>
     <div style="padding:10px"><button class="btn sm" id="replayTut">Replay the tutorial</button></div>
   </div>
 </aside>

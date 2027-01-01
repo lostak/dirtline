@@ -13,7 +13,7 @@ const ROOT = resolve(fileURLToPath(new URL('../', import.meta.url)));
 // the portal's limits (docs.crazygames.com/requirements/technical, read Dec 2026)
 export const LIMITS = { files: 1500, totalMB: 250, initialMB: 50, mobileInitialMB: 20 };
 // what ships: the page, the game's modules, the vendored libraries, the baked map data (and open imagery once baked)
-const SHIP = ['index.html', 'src', 'vendor', 'data'];
+const SHIP = ['index.html', 'privacy.html', 'src', 'vendor', 'data'];
 const SKIP = [/\.test\.js$/, /(^|\/)\./, /\.map$/];
 
 async function walk(dir, out = []) {
@@ -36,8 +36,12 @@ export function absolutePaths(html) {
   for (const m of html.matchAll(/\bimport\(\s*['"](\/[^'"]*)['"]/g)) bad.push(m[1]);
   return bad;
 }
+// the portal's rule (requirements/gameplay): text is 11 px or more
+export const MIN_TEXT = 11;
+export const readable = (html) => html.replace(/(font(?:-size)?:[^;{}"]*?)(?<![\d.])(\d+(?:\.\d+)?)px/g, (all, before, n) => (Number(n) < MIN_TEXT ? `${before}${MIN_TEXT}px` : all));
 export function portalHtml(html, portal) {
   const tag = `<meta name="dirtline-portal" content="${portal}">`;
+  html = readable(html);
   if (/<meta name="dirtline-portal"/.test(html)) return html;
   return html.replace(/<head>/i, `<head>\n${tag}`);
 }

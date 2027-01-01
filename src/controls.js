@@ -89,9 +89,10 @@ export const TOUCH_ROWS = [
 ];
 // a controller: always listed at a keyboard, on a phone once one is connected to it
 export const PAD_ROW = ['Controller', 'Left stick steer (in the air: spin, nose up/down) · [RT] pedal · [LT] or [B] brake · [A] hop · [X] whip · [RB] sprint · [LB] tuck · [Y] camera · [View] replay'];
-export const helpRows = (touch, pad = !touch) => [...(touch ? TOUCH_ROWS : KEY_ROWS), ...(pad ? [PAD_ROW] : [])];
+// voice: false where there is none; tuck: its key (both: src/portal.js)
+export const helpRows = (touch, pad = !touch, { voice = true, tuck = 'Ctrl' } = {}) => [...(touch ? TOUCH_ROWS : KEY_ROWS).filter((r) => voice || !/voice is on/.test(r[1])).map(([k, v]) => [k, v.replace('[Ctrl] tuck', `[${tuck}] tuck`)]), ...(pad ? [PAD_ROW] : [])];
 const safe = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
-export const helpHTML = (touch, pad) => helpRows(touch, pad).map(([k, v]) => `<kbd>${safe(k)}</kbd><span>${safe(v).replace(/\[([^\]]+)\]/g, '<kbd>$1</kbd>')}</span>`).join('');
+export const helpHTML = (touch, pad, site) => helpRows(touch, pad, site).map(([k, v]) => `<kbd>${safe(k)}</kbd><span>${safe(v).replace(/\[([^\]]+)\]/g, '<kbd>$1</kbd>')}</span>`).join('');
 
 // a button's title names its key at the end, "Camera (C)": a phone has no such key
 export const HOTKEY = / \((?:[A-Z]|Esc|Space|Shift|Ctrl|Enter|F\d+)\)/g;

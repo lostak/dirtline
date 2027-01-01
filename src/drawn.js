@@ -4,6 +4,7 @@
 // everyone's is the same to the last root. Pure (tests/drawn.accuracy.test.js); the buttons are in src/maker.js.
 import { hashStr } from './geo.js';
 import { gradeOf } from './runs.js';
+import { cleanMap } from './wordfilter.js';
 export { isDrawn } from './drawnid.js';
 
 export const DRAWN = {
@@ -89,7 +90,7 @@ export function encodeTrail({ name, style, grade, pts }) {
 export function decodeTrail(code) {
   if (typeof code !== 'string' || code.length < 12 || code.length > 2400) return null; const b = toBytes(code); if (!b || b[0] >> 4 !== 1) return null; let i = 1;
   const num = () => { let v = 0, k = 1; for (;;) { if (i >= b.length || k > 2 ** 35) return NaN; const q = b[i++]; v += (q & 127) * k; if (q < 128) break; k *= 128; } return v % 2 ? -(v + 1) / 2 : v / 2; };
-  const style = b[0] >> 2 & 3, grade = b[0] & 3, n = num(); if (!(n >= 0 && n <= 120) || i + n > b.length || !STYLES[style]) return null; const name = nameOf(new TextDecoder().decode(new Uint8Array(b.slice(i, i + n)))); i += n;
+  const style = b[0] >> 2 & 3, grade = b[0] & 3, n = num(); if (!(n >= 0 && n <= 120) || i + n > b.length || !STYLES[style]) return null; const name = cleanMap(nameOf(new TextDecoder().decode(new Uint8Array(b.slice(i, i + n))))); i += n;
   const from = i, pts = []; let a = 0, o = 0; while (i < b.length) { a += num(); o += num(); if (!Number.isFinite(a) || !Number.isFinite(o) || pts.length >= DRAWN.POINTS + 2) return null; pts.push({ lat: a * DRAWN.UNIT, lon: o * DRAWN.UNIT }); }
   if (pts.length < 2 || pts.some((p) => Math.abs(p.lat) > 85 || Math.abs(p.lon) > 180)) return null;
   const k = 111320, c = Math.cos(pts[0].lat * Math.PI / 180), len = pts.reduce((s, p, j) => (j ? s + Math.hypot((p.lat - pts[j - 1].lat) * k, (p.lon - pts[j - 1].lon) * k * c) : 0), 0); if (len < DRAWN.MIN * 0.9 || len > DRAWN.MAX * 1.1) return null;

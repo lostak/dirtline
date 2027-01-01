@@ -18,6 +18,9 @@ export const PORTALS = {
     google: false,       // outside sign-in: not allowed on the portal
     sw: false,           // the portal serves the files; no service worker of ours
     imagery: 'open',     // commercially clean imagery (src/loader.js IMAGERY.open)
+    weather: false,      // Open-Meteo's free service is not for sites with ads: Live light is the sun and moon there, no weather
+    tuck: 'KeyF',        // not Ctrl: with W, the pedal key, that closes the browser's tab (their guide: no Ctrl + W)
+    voice: false,        // no microphones: what is said can't be moderated, and the portal's players start at 13
   },
 };
 
@@ -94,6 +97,8 @@ export class PortalSdk {
     return false;
   }
   get muted() { try { return !!(this.ready && this.sdk.game.settings && this.sdk.game.settings.muteAudio); } catch { return false; } }
+  // the portal's "no chat" setting: the set phrases go too
+  get chatOff() { try { return !!(this.ready && this.sdk.game.settings && this.sdk.game.settings.disableChat); } catch { return false; } }
   onSettings(fn) { this.listeners.push(fn); }
   // a midgame ad at a natural break: pause() when it starts, resume() when it ends or fails. Resolves to whether one
   // played. Not more often than the cooldown, never while one is showing.
@@ -137,6 +142,9 @@ export class PortalSdk {
       return (u && typeof u.username === 'string' && u.username) || null;
     } catch { return null; }
   }
+
+  // a guest who logs in while playing (logging out reloads the page)
+  onAuth(fn) { this.call((s) => { if (s.user && s.user.addAuthListener) s.user.addAuthListener(fn); }); }
 
   // ---- cloud save ----
   // Once, before the game reads its saves: the cloud copy wins (a returning player on a new device gets their

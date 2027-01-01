@@ -7,6 +7,10 @@ import { readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { portalOf, PortalSdk, PORTALS, ADS, loadSdk } from '../src/portal.js';
+import { rude, cleanName, cleanMap, cleanIn, filterWords } from '../src/wordfilter.js';
+import { riderName as GUEST } from '../src/online.js';
+import { helpRows } from '../src/controls.js';
+import { portalHtml, readable } from '../scripts/portal-build.mjs';
 
 function fakeSdk({ env = 'crazygames', init = () => Promise.resolve(), ad = 'finish' } = {}) {
   const calls = [];
@@ -136,7 +140,7 @@ test('the game follows the portal\'s rules (wiring)', async () => {
   assert.ok(globe.includes("...(portal ? {} : { sat:"), 'no Esri on the globe');
   const mirror = main.indexOf('portalSdk.mirror(localStorage)'), reads = main.indexOf("localStorage.getItem('dirtline:settings')"), prog = main.indexOf('new Progress(');
   assert.ok(mirror > 0 && mirror < reads && mirror < prog, 'the cloud save comes down before settings and progress are read');
-  assert.ok(/if \(PORTAL && !namedBefore\) portalSdk\.username\(\)/.test(main), 'the portal name only when the player has none of their own');
+  assert.ok(main.includes('named(); portalSdk.onAuth(named);'), 'the portal account name, on every start and when a guest logs in');
 });
 
 test('portal build: baked photos ship as data/imagery; the first download counts the heaviest spot\'s photos', async () => {
@@ -223,4 +227,39 @@ test('portal account name: used as the rider name when it fits the name rules; l
   sdk.user.isUserAccountAvailable = false; assert.equal(await p.username(), null);
   assert.equal(p.inviteLink('AB12CD'), 'https://www.crazygames.com/game/dirtline?crew=AB12CD');
   assert.equal(p.inviteLink({ at: '50.1,-122.9', n: 'Whistler Bike Park', d: '2026-12-18' }), 'https://www.crazygames.com/game/dirtline?at=50.1%2C-122.9&n=Whistler+Bike+Park&d=2026-12-18');
+});
+
+// ---- names and words from other players (src/wordfilter.js) ----
+test('rude names are caught, also spelled round; names that only hold the letters are not', () => {
+  const r13 = (s) => s.replace(/[a-z]/gi, (c) => String.fromCharCode((c.charCodeAt(0) - (c < 'a' ? 65 : 97) + 13) % 26 + (c < 'a' ? 65 : 97)));
+  for (const n of ['ShpxLbh', 'fu1gurnq', 'n55ubyr', 's h p x', 'Ovt_Qvpx', 'o1gpu99', 'Shhhpx', 'AnmvObl', 'nff', 'XXX']) assert.equal(rude(r13(n)), true, n);
+  for (const n of ['Class', 'Cockpit', 'Dickens', 'Scunthorpe', 'Peacock', 'Saltwater', 'Swank', 'Miyashita Park', 'Pakistan', 'PushIt', 'Shenanigans', 'Titan 717', '1.4666', 'Nigeria', '', null, undefined]) assert.equal(rude(n), false, String(n));
+  for (let i = 0; i < 2000; i++) assert.equal(rude(GUEST()), false);
+});
+test('the filter: off it hands on the very same thing; on it cleans names and lines, and leaves the rest', () => {
+  const bad = 'Fuvgurnq'.replace(/[a-z]/gi, (c) => String.fromCharCode((c.charCodeAt(0) - (c < 'a' ? 65 : 97) + 13) % 26 + (c < 'a' ? 65 : 97))), list = [{ id: 'a', name: bad, look: 'x' }, { id: 'b', name: 'Bo' }];
+  filterWords(false); assert.equal(cleanIn(list), list); assert.equal(cleanName(bad), bad); assert.equal(cleanMap(bad), bad);
+  filterWords(true);
+  try {
+    assert.deepEqual(cleanIn(list, 'Rider'), [{ id: 'a', name: 'Rider', look: 'x' }, { id: 'b', name: 'Bo' }]); assert.equal(list[0].name, bad, 'what came in is not written on');
+    const m = { type: 'combo', text: 'Kickflip', pts: 100 }; assert.equal(cleanIn(m), m, 'nothing to clean: nothing copied');
+    assert.deepEqual(cleanIn({ type: 'x', text: bad, players: [{ name: bad }] }, 'Rider'), { type: 'x', text: '***', players: [{ name: 'Rider' }] });
+    assert.equal(cleanMap(`${bad} Trail`), 'S*** Trail'); assert.equal(cleanMap('Dyke Trail'), 'Dyke Trail'); assert.equal(cleanMap(''), '');
+  } finally { filterWords(false); }
+});
+
+test('on a portal: no weather service, no microphones (nor help about them), the portal\'s "no chat" heard', async () => {
+  const p = PORTALS.crazygames; assert.equal(p.weather, false); assert.equal(p.voice, false);
+  for (const touch of [true, false]) { assert.ok(helpRows(touch).some((r) => /microphone/i.test(r.join()))); assert.ok(!helpRows(touch, true, { voice: false }).some((r) => /microphone|voice/i.test(r.join()))); }
+  assert.equal(p.tuck, 'KeyF', 'Ctrl + W would close the tab'); const keys = helpRows(false, true, { voice: false, tuck: 'F' }).flat().join(' '); assert.ok(/\[F\] tuck/.test(keys) && !/Ctrl/.test(keys));
+  const main = await readFile(new URL('../src/main.js', import.meta.url), 'utf8'); assert.match(main, /function askWeather\([^\n]*\n\s*if \(PORTAL && !PORTAL\.weather\) return;/);
+  assert.equal(main.split('fetchWeather(').length, 2, 'the weather is asked for in one place only');
+  const { sdk } = fakeSdk(), s = new PortalSdk(sdk); assert.equal(s.chatOff, false); await s.init(); sdk.game.settings.disableChat = true; assert.equal(s.chatOff, true);
+});
+test('a portal page: no text under 11 px, the privacy notice is in the build and linked while the game loads', async () => {
+  assert.equal(readable('a{font-size:8px}b{font:700 10.5px/1.1 X}d{width:9px;font-size:12px}'), 'a{font-size:11px}b{font:700 11px/1.1 X}d{width:9px;font-size:12px}');
+  const html = portalHtml(await readFile(new URL('../index.html', import.meta.url), 'utf8'), 'crazygames');
+  assert.deepEqual([...html.matchAll(/font(?:-size)?:[^;{}"]*?(?<![\d.])(\d+(?:\.\d+)?)px/g)].filter((m) => Number(m[1]) < 11).map((m) => m[0]), []);
+  assert.match(html.slice(html.indexOf('<div id="loading"'), html.indexOf('<div id="hud"')), /href="privacy\.html"/);
+  const notice = await readFile(new URL('../privacy.html', import.meta.url), 'utf8'); for (const w of ['Supabase', 'IP', 'CrazyGames', 'issues']) assert.ok(notice.includes(w), w);
 });
