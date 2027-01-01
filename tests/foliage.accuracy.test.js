@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
+import { TWIGS } from '../src/foliage-paint.js';
 import { FOL, SPRAY, foliageLevels, coverOf, SPRUCE, spruceRadius, LEAFY, sphereDirs, inCrown, SEE_GLSL, WINDOW, setSee, seeHole, SEE, LOOK, NEEDLES, needleB, needleSin, wearFoliage, fernGeometry, shrubGeometry, sprigGeometry, leafyTree, BARK, BARK_U, wrapOf } from '../src/foliage.js';
 import { treeGeometries } from '../src/world.js';
 import { readFileSync } from 'node:fs';
@@ -40,13 +41,20 @@ test('needles: each one says which way it points, and splits into strands that w
   const at = sh.fragmentShader.indexOf('float strand'); assert.ok(at > 0 && at < sh.fragmentShader.indexOf('seeHole(vFogV, 0.0) >'), 'before the window that keeps the rider in sight');
 });
 
+test('a twig too far off to see its needles has a soft edge, and still covers as much', () => {
+  const sh = { uniforms: {}, vertexShader: '#include <common>\n#include <begin_vertex>', fragmentShader: '#include <common>\n#include <color_fragment>\n#include <alphatest_fragment>\n#include <normal_fragment_begin>' }; wearFoliage(sh); const f = sh.fragmentShader, [a, b] = NEEDLES.FUZZ, at = f.indexOf(`smoothstep(${a.toFixed(2)}`);
+  assert.ok(at > f.indexOf('#ifdef ALPHA_TO_COVERAGE') && at < f.indexOf('#include <alphatest_fragment>'), 'soft where the frame is smoothed, a plain cut elsewhere'); assert.ok(b - a > 0.4 && a > 0.1);
+  const ramp = (v) => { const k = Math.min(1, Math.max(0, (v - a) / (b - a))); return k * k * (3 - 2 * k); }, l = foliageLevels()[2], n = l.width; let soft = 0, hard = 0; for (let y = Math.floor(n * 0.2); y < n * 0.45; y++) for (let x = 0; x < n; x++) { const v = l.data[(y * n + x) * 4 + 3] / 255; soft += ramp(v); hard += v > FOL.CUT; }
+  assert.ok(Math.abs(soft / hard - 1) < 0.1, `${(soft / hard).toFixed(3)} of what it was`);
+});
+
 test('a spruce bough: twigs that carry twigs, none like the next one, finer than two centimetres, as light as it was', () => {
   const L = foliageLevels()[0], px = L.data, n = FOL.SIZE, on = (x, y) => px[(y * n + ((x % n) + n) % n) * 4 + 3] > 127, w = n / FOL.BOUGHS; assert.equal(L.width, n); assert.ok(n >= 2 * FOL.UNIT);
   // one bough is not the next one moved along, nor its own mirror image (the old ones were: a ladder)
   const alike = (f) => { let s = 0, c = 0; for (let y = Math.floor(n * 0.25); y < n * 0.42; y += 2) for (let x = 0; x < n; x += 2) { const p = on(x, y), q = on(Math.round(f(x)), y); if (p || q) c++; if (p && q) s++; } return s / c; };
   for (let k = 1; k < FOL.BOUGHS; k++) assert.ok(alike((x) => x + k * w) < 0.75, `bough ${k}: ${alike((x) => x + k * w).toFixed(2)}`); for (let i = 0; i < FOL.BOUGHS; i++) assert.ok(alike((x) => 2 * (i + 0.5) * w - x) < 0.75, `mirrored at ${i}`);
   // fine: from light to dark and back within a few texels, a texel at the crown's rim being about a centimetre
-  const texel = 2 * Math.PI * SPRUCE.R / n; assert.ok(texel < 0.014); let turns = 0, all = 0; for (let y = Math.floor(n * 0.2); y < n * 0.4; y += 3) for (let x = 1; x < n - 1; x++) if (on(x - 1, y) && on(x, y) && on(x + 1, y)) { all++; const a = px[(y * n + x - 1) * 4], b = px[(y * n + x) * 4], c = px[(y * n + x + 1) * 4]; if ((b - a) * (c - b) < -9) turns++; } assert.ok(turns / all > 0.12, `${(turns / all).toFixed(3)}`);
+  const texel = 2 * Math.PI * SPRUCE.R / n; assert.ok(texel < 0.014); const twig = 2 * TWIGS.NEEDLE * Math.sin(0.8) * (n / FOL.UNIT) * texel; assert.ok(twig > 0.03 && twig < 0.08, `a twig with its needles is ${(twig * 100).toFixed(1)} cm across: more, and they look like leaves`); let turns = 0, all = 0; for (let y = Math.floor(n * 0.2); y < n * 0.4; y += 3) for (let x = 1; x < n - 1; x++) if (on(x - 1, y) && on(x, y) && on(x + 1, y)) { all++; const a = px[(y * n + x - 1) * 4], b = px[(y * n + x) * 4], c = px[(y * n + x + 1) * 4]; if ((b - a) * (c - b) < -9) turns++; } assert.ok(turns / all > 0.12, `${(turns / all).toFixed(3)}`);
   // light and depth, from the trunk outward
   const band = (a, b) => { let s = 0, c = 0; for (let y = Math.floor(a * n); y < b * n; y++) for (let x = 0; x < n; x++) if (on(x, y)) { s += px[(y * n + x) * 4]; c++; } return [s / c, c / ((b - a) * n * n)]; }, B = [[0, 0.06], [0.12, 0.18], [0.25, 0.31], [0.37, 0.43]].map((q) => band(...q)); for (let i = 1; i < 4; i++) assert.ok(B[i][0] > B[i - 1][0] * 1.08 && B[i][1] <= B[i - 1][1] + 0.02, B.map((q) => q.map((v) => v.toFixed(2)).join(' ')).join(', ')); assert.ok(B[0][0] < 70 && B[2][0] > 95 && B[2][0] < 140, B.join(' ')); assert.ok(B[3][1] > 0.3 && B[3][1] < 0.7, 'open at its end');
   let top = 0; for (let x = 0; x < n; x++) if (on(x, n / 2 - 2)) top++; assert.ok(top < n * 0.004, `${top} dots cut off at the strip's edge`);

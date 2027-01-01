@@ -27,12 +27,13 @@ const spread = (p) => { const m = p.reduce((a, b) => a + b, 0) / p.length; retur
 async function desktop() {
   const { page } = await boot(browser, origin, 'desktop', WHISTLER, errors, { renderEvery: 4, quality: 'low', sound: '1' }); await page.waitForFunction(() => !window.__dirtline.ride.hold, null, { timeout: 60000 }); await page.mouse.click(640, 300);
   const dur = await ridden(page, 4); await page.keyboard.press('KeyV'); await page.keyboard.press('Space'); await page.evaluate(() => { const d = window.__dirtline; d.replay.player.seek(1.5); d.replay.player.setSpeed(0.5); d.filmShort = 180; }); await page.waitForTimeout(600); const was = await stand(page);
-  await page.keyboard.press('KeyR'); assert.equal(await page.evaluate(() => window.__shown(document.getElementById('filmGo'))), true, 'R opens the panel'); await page.keyboard.press('KeyF'); await page.keyboard.press('KeyV'); assert.equal((await stand(page)).state, 'ask', 'the replay\'s other keys rest meanwhile');
+  await page.keyboard.press('KeyR'); await page.waitForFunction(() => window.__shown(document.getElementById('filmGo')), null, { timeout: 30000 });   // (what makes films comes with the first replay)
+  await page.keyboard.press('KeyF'); await page.keyboard.press('KeyV'); assert.equal((await stand(page)).state, 'ask', 'the replay\'s other keys rest meanwhile');
   const offers = await page.evaluate(() => [...document.querySelectorAll('#filmWhat b')].map((b) => b.textContent)); assert.deepEqual(offers, ['Test whip', 'All of it']); await page.click('#filmWhat button:nth-child(2)'); await page.click('#filmShape [data-v=tall]');
   const say = await page.textContent('#filmGo'), slow = Number(/(\d+) s/.exec(say)[1]); assert.ok(slow > dur + 1, `slow tricks make it longer: ${say}`); await page.click('#filmSlow'); near(Number(/(\d+) s/.exec(await page.textContent('#filmGo'))[1]), dur, 0.6, 'without them it is as long as the riding');
   // stopped half way
   await page.click('#filmGo'); await page.waitForFunction(() => window.__dirtline.film && window.__dirtline.film.i > 3, null, { timeout: 120000 }); const mid = await stand(page); assert.deepEqual([mid.px, mid.held, mid.mute, mid.filming, mid.state], [[180, 320], true, true, true, 'make']);
-  await page.click('#filmStop'); await page.waitForTimeout(500); assert.deepEqual(await stand(page), { ...was, state: 'ask' }, 'as it was after Stop');
+  await page.click('#filmStop'); await wait(page, ['ask']); await page.waitForTimeout(500); assert.deepEqual(await stand(page), { ...was, state: 'ask' }, 'as it was after Stop');
   // and made
   await page.click('#filmSlow'); await page.click('#filmGo'); await page.waitForFunction(() => window.__dirtline.film, null, { timeout: 60000 }); const plan = await page.evaluate(() => { const f = window.__dirtline.film; return { at: [...f.line.at], rate: [...f.line.rate], n: f.n, shots: f.shots.map((s) => s.kind) }; }); assert.ok(plan.shots.includes('side'), 'the trick from the side');
   await wait(page, ['done', 'ask']); const now = await stand(page); assert.deepEqual(now, { ...was, state: 'done' }, 'as it was after the film');
@@ -44,7 +45,7 @@ async function desktop() {
   const k = plan.at.findIndex((t) => t > 1.9), pic = await watch(page, [(k + 0.5) / 30]); await page.keyboard.press('Escape'); assert.equal(await page.evaluate(() => (window.__dirtline.replay ? window.__dirtline.replay.filming : 'closed')), null, 'Esc closes the panel, the replay stays');
   assert.ok(pic.pics[0].length === pic.w * pic.h); await page.keyboard.press('KeyV'); assert.equal(await page.evaluate(() => window.__dirtline.replay), null);
   // a replay is heard, and silent while it stands
-  await page.evaluate(() => { const s = window.__dirtline.sound, real = s.update.bind(s); window.__told = []; s.update = (dt, b, ...a) => { window.__told.push(b.speed); real(dt, b, ...a); }; }); await page.keyboard.press('KeyV'); await page.waitForTimeout(900); await page.keyboard.press('Space'); await page.waitForTimeout(500); const told = await page.evaluate(() => window.__told); assert.ok(told.some((v) => v > 3), 'the replay sounds like the ride'); assert.equal(told[told.length - 1], 0, 'paused: nothing');
+  await page.evaluate(() => { const s = window.__dirtline.sound, real = s.update.bind(s); window.__told = []; s.update = (dt, b, ...a) => { window.__told.push(b.speed); real(dt, b, ...a); }; }); await page.keyboard.press('KeyV'); await page.waitForFunction(() => window.__told.some((v) => v > 3), null, { timeout: 30000 }); await page.keyboard.press('Space'); await page.waitForFunction(() => !window.__dirtline.replay.player.playing && window.__told[window.__told.length - 1] === 0, null, { timeout: 30000 });   // paused: nothing
   await page.context().close(); console.log(`film desktop ok: ${W.secs.toFixed(1)} s, ${W.bytes} bytes`);
 }
 async function phone(view) {

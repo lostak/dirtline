@@ -64,7 +64,7 @@ export const needleB = (a) => 0.5 + 0.45 * Math.sin(a), needleSin = (b) => (b - 
 export const lineB = (a) => needleB(Math.cos(a) < 0 ? a + Math.PI : a);
 // a spruce bough: a stem from the trunk (y0) to its tip (y1), side twigs along it that bend outward and carry twigs of their own, each a
 // brush of short needles. No two alike: twigs as regular as a ladder's rungs are what gives a painted tree away
-export const TWIGS = { SIDE: 15, OWN: 4, NEEDLE: 3.7, STEP: 1.75 };   // side twigs on each side, the most each carries, a needle's length and how far apart they are (units)
+export const TWIGS = { SIDE: 30, OWN: 7, NEEDLE: 1.9, STEP: 1.05 };   // side twigs on each side, the most each carries, a needle's length and how far apart they are (units): a twig with its needles is 5 to 7 cm across
 function bough(P, x, y0, y1, half, seed) {
   const len = y1 - y0, { SIDE, OWN, NEEDLE, STEP } = TWIGS, sway = (hash(seed, 20) - 0.5) * half * 0.35, stem = (t) => [x + sway * t * t, y0 + len * t];
   // a twig from (ax, ay) on its way a, bending by `bend` over its length l; its needles both sides. lum: at its foot, tip: how young its end is
@@ -72,7 +72,7 @@ function bough(P, x, y0, y1, half, seed) {
     const N = Math.max(3, Math.round(l / STEP)), at = []; let px = ax, py = ay; for (let k = 0; k <= N; k++) { const d = a + bend * (k / N); at.push([px, py, d]); px += Math.sin(d) * l / N; py += Math.cos(d) * l / N; }
     P.blade(ax, ay, at[N >> 1][0], at[N >> 1][1], 1, 0.7, lum * 0.5, 0, needleB(a)); P.blade(at[N >> 1][0], at[N >> 1][1], at[N][0], at[N][1], 0.7, 0.5, lum * 0.6, 0, needleB(a));
     for (let k = 0; k <= N; k++) { const [qx, qy, d] = at[k], u = k / N, j = hash(s0 + k, 5), l2 = NEEDLE * (1 - 0.4 * u) * (0.75 + 0.5 * j);
-      for (const q of [-1, 1]) { const na = d + q * (0.95 - 0.45 * u + 0.3 * (hash(s0 + k, 7 + q) - 0.5)); P.blade(qx, qy, qx + Math.sin(na) * l2, qy + Math.cos(na) * l2, 0.62, 0.3, lum * (0.72 + 0.5 * u + 0.36 * (j - 0.5)) * (q * Math.sin(a) < 0 ? 1.12 : 0.92), clamp01((u - 0.55) * 1.1 + tip), lineB(na)); } }
+      for (const q of [-1, 1]) { const na = d + q * (0.95 - 0.45 * u + 0.3 * (hash(s0 + k, 7 + q) - 0.5)); P.blade(qx, qy, qx + Math.sin(na) * l2, qy + Math.cos(na) * l2, 0.42, 0.24, lum * (0.72 + 0.5 * u + 0.36 * (j - 0.5)) * (q * Math.sin(a) < 0 ? 1.12 : 0.92), clamp01((u - 0.55) * 1.1 + tip), lineB(na)); } }
     return at;
   };
   P.blade(...stem(0), ...stem(0.55), 2, 1.3, 0.12, 0, 0.5); P.blade(...stem(0.55), ...stem(0.98), 1.3, 0.7, 0.2, 0.1, 0.5);
