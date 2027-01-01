@@ -122,6 +122,10 @@ leaderboard. **Share it** makes a link that holds the whole trail (some 300 lett
 builds it for everybody who joins. Always built from its code, so everyone has the same one (`src/drawn.js`; the map's relief
 is `src/relief.js`, the buttons `src/maker.js`). Checked in `tests/drawn.accuracy.test.js` and `tests/browser/draw.smoke.mjs`.
 
+In a private crew you can **build one together**: while a friend draws, their line grows on your trail map in their colour, **Join in** puts the
+same trail under your own pen, and when one of you builds it you both stand at its top. What two do in the same moment is put together, and
+Undo takes back only what was yours (`src/plans.js`, `src/planning.js`; checked in `tests/plans.accuracy.test.js` and `tests/browser/plans.smoke.mjs`).
+
 ## Riding together
 
 Everyone riding near the same mountain shares a public room (a ~10 km map cell), so you see other riders live,

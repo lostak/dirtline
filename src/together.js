@@ -137,6 +137,7 @@ export class Together {
     if (k === 'hit' && this.h.ballHit) this.h.ballHit(d);
     if (k === 'far' && this.h.flewFar) this.h.flewFar(d);
     if (k === 'trail' && this.h.friendDrew) this.h.friendDrew(d);
+    if (k === 'plan' && this.h.friendPlans) this.h.friendPlans(d);
     if (k === 'again' && this.h.friendAgain) this.h.friendAgain(d);
     if (k === 'pose' && this.h.pose) this.h.pose(d.name);
     if (k === 'sky') { if (this.h.crewSky) this.h.crewSky(d); if (this.h.isOpen('crew')) this.renderPanel(); }

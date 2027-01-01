@@ -10,7 +10,7 @@ const $ = (id) => document.getElementById(id);
 export const TONES = { down: '#7fe3a1', steep: '#ffb347', flat: '#d8dcd2', up: '#ff6b6b' };
 // the names it offers: the first that is not taken
 const OWN = STYLES.findIndex((s) => s.id === 'own'), PICK = 26, SLOP = 6;   // px: how near a piece or the line a finger has to come; what it may move and still be a tap
-const svg = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+const idOf = (p) => `${p.k}.${p.size}.${p.s}`, svg = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
 export const freeName = (taken) => { const has = new Set(taken); for (let n = 1; ; n++) { const s = n > 1 ? `My trail ${n}` : 'My trail'; if (!has.has(s)) return s; } };
 
 export class Maker {
@@ -32,13 +32,27 @@ export class Maker {
     const f = this.o.frame(); if (!f) return; if (this.of !== f) { this.of = f; this.forget(); }   // (a line begun here is still there when you come back to it)
     this.on = true; const m = this.o.map; m.root.classList.add('drawing'); if (m.scale < 0.4) m.scale = 0.4; m.hold(this); this.relay();
   }
-  close() { if (!this.on) return; this.on = false; this.now = null; this.o.map.root.classList.remove('drawing'); if (this.o.map.pen === this) this.o.map.hold(null); }
+  // quiet: nobody has to hear of it
+  close(quiet = false) { if (!this.on) return; this.on = false; this.now = null; this.held = null; if (!quiet && this.onClose) this.onClose(); this.o.map.root.classList.remove('drawing'); if (this.o.map.pen === this) this.o.map.hold(null); }
   forget() { this.strokes = []; this.line = []; this.info = null; this.pieces = []; this.past = []; this.way = null; this.was = null; this.why = ''; this.tool = 0; $('mkName').value = ''; }
   // a trail that is there already, to be changed: its line, what is on it, its name
   load(t) {
     const f = this.o.frame(); if (!f) return; this.of = f; this.forget(); this.was = t.id; this.style = t.style; this.pieces = (t.pieces || []).map((p) => ({ ...p })); $('mkName').value = t.name;
     this.strokes = [{ pts: t.pts.map((g) => f.toLocal(g.lat, g.lon)), m: 0, done: true }]; this.open();
   }
+  // ---- with others (src/planning.js) ----
+  get busy() { return !!this.now || !!this.held; }   // a finger is on it
+  // the trail as it stands, or null. What only keeps it from being built here yet (too short, a house in the way) is for its builder to see
+  draft() { const I = this.info; return !this.on || !I || this.line.length < 2 ? null : this.decoded(this.style === OWN ? this.pieces : []); }
+  // others changed it. p: what it is now (src/plans.js Plan); news.line: the line too
+  take(p, news) {
+    const t = p.trail, name = $('mkName'), had = new Set(this.pieces.map(idOf)), P = p.pieces, has = new Set(P.map(idOf)); if ((name.value.trim() || name.placeholder) !== t.name) name.value = t.name; this.style = t.style; this.why = '';
+    // (Undo takes back what you did, never what they did)
+    this.past = news.line ? [] : this.past.map((L) => [...L.filter((q) => has.has(idOf(q)) || !had.has(idOf(q))), ...P.filter((q) => !had.has(idOf(q)) && !L.some((o) => idOf(o) === idOf(q)))].sort((a, b) => a.s - b.s));
+    this.pieces = P; if (news.line) { this.strokes = [{ pts: t.pts.map((g) => this.of.toLocal(g.lat, g.lon)), m: 0, done: true }]; this.relay(); return; } this.lay(); this.render(); this.o.map.draw();
+  }
+  // all of the line in sight
+  show() { const P = this.line, m = this.o.map; if (P.length < 2) return; const X = P.map((p) => p.x), Z = P.map((p) => p.z), x0 = Math.min(...X), x1 = Math.max(...X), z0 = Math.min(...Z), z1 = Math.max(...Z), r = m.cv.getBoundingClientRect(), wide = r.width > r.height; m.scale = Math.max(0.15, Math.min(1, (r.width - (wide ? 460 : 60)) / (x1 - x0 + 20), (r.height * (wide ? 0.8 : 0.42)) / (z1 - z0 + 20))); m.cx = (x0 + x1) / 2 + (wide ? 190 / m.scale : 0); m.cz = (z0 + z1) / 2 + (wide ? 0 : r.height * 0.22 / m.scale); m.draw(); }
   get same() { return this.strokes.length === 1 && !!this.strokes[0].done; }
   get putting() { return this.style === OWN && this.tool >= 0 && !!this.way; }
   // ---- pieces ----
@@ -98,7 +112,7 @@ export class Maker {
     $('mkNums').innerHTML = I ? `<b>${o.fmtLen(I.len)}</b>${I.known ? `<span>↓${o.fmtAlt(Math.max(0, I.drop))}</span>${I.climb > 1 ? `<span>↑${o.fmtAlt(I.climb)}</span>` : ''}<span><i class="dif d${I.grade}"></i>${DIFF[I.grade].label || ''}</span>` : ''}` : '';
     const own = done && this.style === OWN && !I.bad; $('tmMake').classList.toggle('own', own); $('mkOwn').classList.toggle('hide', !own); if (own) this.kit();
     $('mkSay').textContent = own && this.why ? this.why : own && this.tool >= 0 ? (this.pieces.length ? `${this.pieces.length} ${this.pieces.length === 1 ? 'piece' : 'pieces'}. ` : '') + o.say('drawPiece') : !I ? o.say('drawHow') : I.bad ? SAYS[I.bad] : I.note ? SAYS[I.note] : done ? o.say('drawMore') : ''; $('mkSay').classList.toggle('bad', (!!I && !!I.bad && !this.now) || (own && !!this.why));
-    $('mkPlan').classList.toggle('hide', !done); $('mkGo').classList.toggle('hide', !done); $('mkKey').classList.toggle('hide', !I); $('mkBuild').disabled = !I || !!I.bad; $('mkWhat').textContent = S.says; $('mkTitle').textContent = this.was ? 'Change a trail' : 'Draw a trail'; $('mkBuild').textContent = this.was ? 'Rebuild and ride it' : 'Build and ride it';
+    $('mkPlan').classList.toggle('hide', !done); $('mkGo').classList.toggle('hide', !done); $('mkKey').classList.toggle('hide', !I); $('mkBuild').disabled = !I || !!I.bad; $('mkWhat').textContent = S.says; const W = this.withs ? this.withs() : []; $('mkTitle').textContent = W.length ? `With ${W.length > 1 ? `${W.length} friends` : W[0]}` : this.was ? 'Change a trail' : 'Draw a trail'; $('mkBuild').textContent = this.was ? 'Rebuild and ride it' : 'Build and ride it';
     for (const b of $('mkStyle').children) { const on = Number(b.dataset.v) === this.style; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
     $('mkName').placeholder = freeName(o.names()); this.profile();
   }
@@ -118,5 +132,5 @@ export class Maker {
   // what is drawn -> the trail as everybody gets it, or null
   decoded(pieces) { const I = this.info; return decodeTrail(codeOf(this.line, { name: $('mkName').value.trim() || $('mkName').placeholder, style: this.style, grade: I.grade, down: I.down, pieces, same: this.same }, this.of)); }
   trail() { const I = this.info; return !I || I.bad ? null : this.decoded(this.style === OWN ? this.pieces : []); }
-  build() { const t = this.trail(), was = this.was; if (!t) return; this.close(); this.forget(); this.o.build(t, was); }
+  build() { const t = this.trail(), was = this.was; if (!t) return; if (this.onBuild) this.onBuild(t); this.close(); this.forget(); this.o.build(t, was); }
 }
