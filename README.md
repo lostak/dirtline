@@ -60,6 +60,15 @@ middle it tips under your weight and lets you down the other side; at speed you 
 whoever comes, from either side. Friends' games and replays work out for themselves how it lies from who is on it, and nothing is sent
 (`src/seesaw.js`, checked in `tests/seesaw.accuracy.test.js` and `tests/browser/seesaw.smoke.mjs`).
 
+**Log rides**: a felled tree beside the trail, its top hewn flat, with a ramp of split boards at either end. The trail goes on beside it, so it is yours to
+take or leave: steer onto the ramp, let go of the bars, and the bike keeps to the middle; steer hard and you are off it, half a metre down
+(`src/logs.js`, checked in `tests/logs.accuracy.test.js` and `tests/browser/log.smoke.mjs`).
+
+**Thunderstorms**: pick *Storm* as the light, or ride in Live light when it storms at the real mountain. Lightning strikes somewhere in the nine kilometres
+round you every quarter of a minute or so, lights up the land and the clouds, and its thunder comes as late as sound takes from there; near by it cracks, far
+off it rolls. A crew sees the same lightning. It never flickers, and with *reduce motion* on it is a faint glow (`src/storm.js`, `src/storm-look.js`,
+checked in `tests/storm.accuracy.test.js`).
+
 **Pump track**: a loop of rollers and banked turns in smooth asphalt, 101 m round, on the nearest flat ground (*Set up a pump
 track* in Rider, Tricks, or in Riders). Pedal up to speed, then only pump: hold PUMP on the orange, let go over the top. A lap counts
 without a turn of the pedals; gold is 13.2 s, and it is the same track on every mountain. Friends see it, ride it and chase you round

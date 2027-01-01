@@ -43,6 +43,7 @@ import { Snowbanks } from './snowbank.js';
 import { Gardens } from './gardens.js';
 import { Bases, BASE, TERRACE, planTerraces } from './base.js';
 import { planMapped } from './ladders.js';
+import { LOGS } from './logs.js';
 import { prepareArea, laddersOf } from './area.js';
 import { Bridges, planBridges, under, inTheWay, onRoads, BRIDGE, parts, timberMesh, timberLook } from './bridges.js';
 import { Lifts, isStation } from './lifts.js';
@@ -783,7 +784,7 @@ export class World {
       for (const t of this.tiles.values()) {
         if (!t.mesh) continue;
         const [x0, x1, z0, z1] = this.tileRect(t);
-        if (gone.some((f) => { const R = f.len / 2 + f.halfW + 2; return f.x + R > x0 && f.x - R < x1 && f.z + R > z0 && f.z - R < z1; }) || list.some((b) => Math.max(b.x0, b.x1) > x0 - 2 && Math.min(b.x0, b.x1) < x1 + 2 && Math.max(b.z0, b.z1) > z0 - 2 && Math.min(b.z0, b.z1) < z1 + 2)) this.dressTile(t);
+        if (gone.some((f) => { const R = f.len / 2 + f.halfW + 2; return f.x + R > x0 && f.x - R < x1 && f.z + R > z0 && f.z - R < z1; }) || list.some((b) => !b.log && Math.max(b.x0, b.x1) > x0 - 2 && Math.min(b.x0, b.x1) < x1 + 2 && Math.max(b.z0, b.z1) > z0 - 2 && Math.min(b.z0, b.z1) < z1 + 2)) this.dressTile(t);
       }
     }
   }
@@ -913,10 +914,12 @@ export class World {
   ofStone(f) { return !!this.rockWays() && this.rockIds.has(f.trail); }
   // bare rock at (x, z), 0 .. 1 (src/slab.js); none under snow, a built jump (but on a trail of rock) or a road, or in the woods
   bareRock(x, z) { return SLAB_U.value[0] > 1 || WET[3] > 0.5 || this.roads.at(x, z) ? 0 : this.features && this.features.height(x, z) > 0.02 ? (this.rockWays() && this.rockWays()(x, z) < 6 ? 1 : 0) : slabAt(x, z, woodsRound((a, b) => this.canopyAt(a, b), x, z) || 0); }
+  // the ground under the tyres; `hold`: a log ride that helps you stay on it (src/logs.js)
   surface(x, z) {
     if (this.bags && this.bags.all.length) { const s = this.bags.surface(x, z, () => this.solid(x, z)); if (s) return s; }
     if (this.pumps && this.pumps.all.length) { const s = this.pumps.surface(x, z); if (s) return s; }
-    return this.solid(x, z);
+    const s = this.solid(x, z), h = this.bridges && this.bridges.holdAt ? this.bridges.holdAt(x, z) : null; if (!h) return s;
+    return h.on && this.bridges.on(x, z, 0) ? { onTrail: true, grip: LOGS.GRIP, roll: LOGS.ROLL, rough: 0.06, dir: h.dir, dist: s.dist, cx: s.cx, cz: s.cz, trail: s.trail, hold: h } : { ...s, hold: h };
   }
   solid(x, z) {
     const s = this.under(x, z); if (s.deep === undefined && WET[3] > 0.5 && this.banks) s.bank = this.banks.at(x, z);   // (what the plough threw up: src/snowbank.js)
@@ -1950,7 +1953,7 @@ export class World {
   // room for a sign: no trail, jump, road, water, building, lift or tree trunk there
   signRoom(x, z) {
     const n = this.index.nearest(x, z, 5, (t) => t.kind !== 'run');
-    return !(n && n.dist < n.trail.width / 2 + 0.2) && !(this.features && this.features.height(x, z) > 0.02) && !(this.yardAt(x, z) ? this.water.wet(x, z) || this.buildings.inside(x, z) : this.wet(x, z)) && !this.roads.mapped(x, z) && !this.nearLift(x, z, 6) && !this.trunkNear(x, z, 0.9);
+    return !(n && n.dist < n.trail.width / 2 + 0.2) && !this.bridges.on(x, z, 0.5) && !(this.features && this.features.height(x, z) > 0.02) && !(this.yardAt(x, z) ? this.water.wet(x, z) || this.buildings.inside(x, z) : this.wet(x, z)) && !this.roads.mapped(x, z) && !this.nearLift(x, z, 6) && !this.trunkNear(x, z, 0.9);
   }
 
   // ---- trail ribbons and jumps on a tile ----

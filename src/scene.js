@@ -156,6 +156,8 @@ export const LIGHTS = {
   // and the rider's helmet lamp (lamp: its strength, 0..1). night: the sky's night look (moon disc, dark clouds)
   night: { dir: [0.42, 0.62, 0.66], sun: '#a9bde6', si: 0.3, up: 1, zen: '#0c1633', hor: '#232c48', fog: 0.00007, hs: '#6079b0', hg: '#1c1d26', hi: 0.62, exp: 1.45, cloud: 0.3, lit: 1, rays: 0, mist: [0.0012, 80], disc: 1, night: 1, stars: 1, lamp: 1, phase: [1, 1] },
 };
+// lightning: how much brighter the picture is for a moment, by day and by night
+export const FLASH = [0.85, 3.2];
 // how much light falls on the land in a preset, against a clear day (sun x its share + sky x its share), 0.1..1
 export function lightLevelOf(L) {
   const D = LIGHTS.day, v = (L.si * 0.45 + L.hi * 0.55) / (D.si * 0.45 + D.hi * 0.55);
@@ -272,8 +274,8 @@ export function createScene(canvas, { antialias = true } = {}) {
   }
 
 
-  let cloudSky = 0.55, cloudsOn = true, lightName = 'day', lampLevel = 0, lightLevel = 1, baseExp = 1.05, eyeK = 1, lightK = 1;
-  const light0 = [1, 1]; let landUp = 1, landK = 1;
+  let cloudSky = 0.55, cloudsOn = true, lightName = 'day', lampLevel = 0, lightLevel = 1, baseExp = 1.05, eyeK = 1, lightK = 1, flashK = 1;
+  let dark = 0; const light0 = [1, 1]; let landUp = 1, landK = 1;
   function lightLand() { const k = 1 + (landUp - 1) * landK; sun.intensity = light0[0] * k; hemi.intensity = light0[1] * k; }
   // the sky's colours where one has to do for all of it: the clouds', the water's, the fog's
   const skies = new Skies(); let skyT = 0;
@@ -291,7 +293,7 @@ export function createScene(canvas, { antialias = true } = {}) {
     skies.set(L, shown(L.hor), shown(L.zen), L.mid || [0, 0, 0]); scene.fog.density = L.fog; skyNow();
     hemi.color.set(L.hs); hemi.groundColor.set(L.hg);
     lightLand();
-    baseExp = L.exp; renderer.toneMappingExposure = baseExp * eyeK * lightK;
+    baseExp = L.exp; dark = L.night || 0; renderer.toneMappingExposure = baseExp * eyeK * lightK * flashK;
     sky.material.uniforms.cloud.value = (L.cloud ?? 0.5) + (L.rain ? SKYC.RAIN : 0); CLOUD_U.volK.value.z = 1 - THREE.MathUtils.smoothstep(L.cloud ?? 0.5, ...SKYC.DECK);
     cloudSky = L.cloud ?? 0.5; setClouds(cloudSky, cloudsOn, sunDir.toArray()); lightSky();
     windowLight.value = L.lit || 0; nightTime.value = L.night || 0;
@@ -308,9 +310,11 @@ export function createScene(canvas, { antialias = true } = {}) {
   return {
     renderer, scene, camera, sky, sun, sunDir, hemi, setLight, turnStars, LIGHTS, draw, passes, farScene, farCam,
     // the eye's adjustment to the shade (src/eye.js), on top of the preset's exposure
-    setEye(k) { eyeK = k; renderer.toneMappingExposure = baseExp * k * lightK; },
+    setEye(k) { eyeK = k; renderer.toneMappingExposure = baseExp * k * lightK * flashK; },
+    // lightning (src/storm.js), 0 .. 1: more of it by night
+    setFlash(v) { const k = 1 + v * (FLASH[0] + (FLASH[1] - FLASH[0]) * dark); if (k === flashK) return; flashK = k; renderer.toneMappingExposure = baseExp * eyeK * lightK * k; },
     // the picture brighter or darker, as the player likes it
-    setBright(k) { lightK = k; renderer.toneMappingExposure = baseExp * eyeK * k; },
+    setBright(k) { lightK = k; renderer.toneMappingExposure = baseExp * eyeK * k * flashK; },
     get eye() { return eyeK; },
     // how much of the land's extra light it gets here, 0..1 (src/eye.js Meter)
     setLand(k) { if (Math.abs(k - landK) > 1e-4) { landK = k; lightLand(); } },

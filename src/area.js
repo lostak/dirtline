@@ -6,12 +6,13 @@ import { TrailIndex, FeatureIndex, TreadIndex, planFeatures, blocking, parseArea
 import { DetailIndex } from './detail.js';
 import { planLadders, shareAt } from './ladders.js';
 import { planSeesaws } from './seesaw.js';
+import { planLogs } from './logs.js';
 import { makeFrame, southwest } from './geo.js';
 
 // no root or stone where something is built
 const clearOf = (features) => (x, z) => features.height(x, z) > 0.02;
-// the ladders of planks a park at that frame has (src/ladders.js), and its see-saws (src/seesaw.js)
-export const laddersOf = (trails, P, at) => { const share = shareAt(at.lat0, at.lon0, southwest(at.lat0, at.lon0, 0) > 0), L = planLadders(trails, P.features, P.index, share); return [...L, ...planSeesaws(trails, P.features, P.index, share, L)]; };
+// the ladders of planks a park at that frame has (src/ladders.js), its see-saws (src/seesaw.js) and its log rides (src/logs.js)
+export const laddersOf = (trails, P, at) => { const share = shareAt(at.lat0, at.lon0, southwest(at.lat0, at.lon0, 0) > 0), L = planLadders(trails, P.features, P.index, share); L.push(...planSeesaws(trails, P.features, P.index, share, L)); return [...L, ...planLogs(trails, P.features, P.index, share, L)]; };
 
 // The part of World.setArea that needs no ground: lookups, planned berms and jumps, tread, resampled trails.
 // startRide works it out while the ground is still downloading (~0.6 s of a slowed phone's main thread).
