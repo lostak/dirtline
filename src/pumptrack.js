@@ -12,7 +12,7 @@ export const PUMP = {
   GRIP: 1.08, ROLLS: 0.007,          // the tyres on it
   PUSH: [0.88, 1.36],               // from where to where in a wave (1: the hollow, 1.5: the crest) one pushes down; painted on it
   TILT: 0.05, FREE: 0.3, FILL: 2.8,  // rise over run it may lie at; m the ground under it is raised at least, at most
-  CROWN: 2.6,                        // m beside its banks without trees
+  CROWN: 4.6,                        // m beside its banks without trees
   BANKS: 1.5,                        // m out for a metre down: the sides of what was filled up
   LAST: 1200, REST: 15000, N: 3, ASK: 20, PUBLIC_M: 500, MAX: 8000, NEAR: 26,   // as with the air bag (src/airbag.js)
   START: 5,                          // m before the line where one sets off
@@ -157,7 +157,7 @@ export class Pumps extends Stands {
     for (const b of this.all) { const h = b.bed && Math.hypot(x - b.x, z - b.z) < REACH ? topOf(b, ...whereOn(b, x, z)) : null; if (h != null) return Math.max(0, h - base(x, z)); } return 0;
   }
   // no tree within a crown's reach of it
-  clears(x, z) { for (const b of this.all) if (b.bed && Math.hypot(x - b.x, z - b.z) < REACH + 2) { const o = onLoop(...whereOn(b, x, z)); if (o && o.c < RIM + PUMP.CROWN) return true; } return false; }
+  clears(x, z) { for (const b of this.all) if (b.bed && Math.hypot(x - b.x, z - b.z) < REACH + 3) { const o = onLoop(...whereOn(b, x, z)); if (o && o.c < RIM + PUMP.CROWN) return true; } return false; }
   // where by the line: { b, ...onLoop } while on its asphalt, more: m beside it that still count
   on(x, z, more = 0) { for (const b of this.all) if (b.bed && Math.hypot(x - b.x, z - b.z) < REACH) { const o = onLoop(...whereOn(b, x, z)); if (o && Math.abs(o.c) <= PUMP.HALF + more) return { b, ...o }; } return null; }
   surface(x, z) {

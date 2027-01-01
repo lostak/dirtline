@@ -84,7 +84,7 @@ test('what is drawn is what is ridden, its top faces up, and nothing of the land
 });
 test('nothing grows or stands on it: what asks for the jumps hears of it too, and the ground is counted once', () => {
   const { P, T, b } = place(tilted(0.01)); const F = new FeatureIndex([]); F.more = (x, z, base) => P.high(x, z, base || ((a, c) => T.base(a, c))); T.features = F; const q = spotOn(b, LOOP.pts[40][0], LOOP.pts[40][1]); assert.ok(F.height(q.x, q.z) > 0.2 && !F.grown(q.x, q.z)); assert.equal(F.height(80, 0), 0); assert.ok(F.grown(80, 0)); near(T.height(q.x, q.z), topOf(b, ...LOOP.pts[40]), 1e-9);
-  assert.ok(P.clears(q.x, q.z) && P.clears(0, 0) && !P.clears(WIDEST + 9, 0)); P.take('me'); assert.ok(!P.clears(0, 0)); assert.equal(F.height(q.x, q.z), 0);
+  assert.ok(P.clears(q.x, q.z) && P.clears(0, 0) && !P.clears(WIDEST + 12, 0)); P.take('me'); assert.ok(!P.clears(0, 0)); assert.equal(F.height(q.x, q.z), 0);
 });
 test('laps, the best one and catches are kept, and earn their achievements', () => {
   const p = new Progress({ getItem: () => null, setItem() {} }), a = p.lap(16); assert.ok(a.best); assert.ok(a.list.some((x) => x.id === 'pump1')); assert.ok(!p.lap(17).best); const g = p.lap(13.1); assert.ok(g.best && g.list.some((x) => x.id === 'pump3')); near(lapOf(p.stats.pumpBest), 13.1, 0.001); assert.equal(p.stats.pumpLaps, 3); p.stats.pumpCatches++; assert.ok(p.check().some((x) => x.id === 'catch1'));
