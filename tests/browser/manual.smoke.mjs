@@ -28,5 +28,13 @@ try {
   // the pad alone, pulled down: the brake
   await page.waitForFunction(() => window.__dirtline.bike.grounded && !window.__dirtline.bike.crashed, null, { timeout: 15000 }); await roll(7); await fingers('touchStart', [pad]); await fingers('touchMove', [at(0.95)]);
   await page.waitForFunction(() => window.__dirtline.bike.brakeOn > 0.5 && window.__dirtline.bike.up === 0, null, { timeout: 15000, polling: 'raf' }); await fingers('touchEnd', []);
+  // the pad down and to the side, and HOP held: the back wheel comes up and the bike swings round it; let go, it is down and says how far that was
+  const hop = await mid('bHop'), lay = () => page.evaluate(() => { const b = window.__dirtline.bike; b.v.x = -Math.sin(b.yaw) * 3; b.v.z = -Math.cos(b.yaw) * 3; return b.yaw; }); let nose = null;
+  for (let i = 0; i < 4 && !nose; i++) {
+    await page.waitForFunction(() => { const b = window.__dirtline.bike; return b.grounded && !b.crashed && !b.spent && b.up === 0; }, null, { timeout: 15000 }); await fingers('touchStart', [pad]); await fingers('touchMove', [[pad[0] + pad[2] * 0.7, pad[1] + pad[2] * 0.7]]); const yaw = await lay(); await fingers('touchStart', [[pad[0] + pad[2] * 0.7, pad[1] + pad[2] * 0.7], hop]);
+    nose = await page.waitForFunction((y) => { const b = window.__dirtline.bike, d = y - b.yaw; return b.up < -0.35 && Math.atan2(Math.sin(d), Math.cos(d)) > 0.9 ? b.up : 0; }, yaw, { timeout: 6000, polling: 'raf' }).then((h) => h.jsonValue(), () => null);
+    if (nose && process.env.SHOT2) { await page.evaluate(() => { window.__dirtline.renderEvery = 1; }); await page.waitForTimeout(60); await page.screenshot({ path: process.env.SHOT2 }); } await fingers('touchEnd', []);
+  }
+  assert.ok(nose < -0.35, 'the back wheel came up'); await page.waitForFunction(() => window.__dirtline.bike.up === 0 && document.querySelector('#pop h3').textContent === 'Nose pivot', null, { timeout: 15000 }); assert.match(await page.evaluate(() => document.querySelector('#pop div').textContent), /^\d+° round/); assert.ok(await page.evaluate(() => window.__dirtline.progress ? window.__dirtline.progress.stats.noses >= 1 : true));
   assert.deepEqual(errors, []); console.log('manual smoke ok', JSON.stringify({ gauge, said, kept }));
 } finally { await browser.close(); srv.close(); }

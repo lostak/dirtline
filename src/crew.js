@@ -95,7 +95,7 @@ export const F_CRASH = 1, F_AIR = 2, F_LIFT = 4, F_RUN = 8, F_AWAY = 16;
 export function encodeState(s, t) {
   return [Math.round(t), r7(s.lat), r7(s.lon), r2(s.y), r3(s.yaw), r1(s.speed || 0), r2(s.pitch || 0), r2(s.lean || 0),
     (s.crashed ? F_CRASH : 0) | (s.air ? F_AIR : 0) | (s.lift ? F_LIFT : 0) | (s.run ? F_RUN : 0) | (s.away ? F_AWAY : 0), r2(s.crouch || 0)]
-    .concat([[r2(s.steer || 0), r2(s.susp || 0), r2(s.spin || 0), r2(s.fwd || 0), r1(s.skid || 0), ...(s.style > 0 ? [0, r2(s.style)] : s.up > 0.02 ? [r2(s.up)] : [])]], s.run && s.race ? [s.race.tag, r1(s.race.at), r2(s.race.t)] : []);
+    .concat([[r2(s.steer || 0), r2(s.susp || 0), r2(s.spin || 0), r2(s.fwd || 0), r1(s.skid || 0), ...(s.style > 0 ? [0, r2(s.style)] : Math.abs(s.up || 0) > 0.02 ? [r2(s.up)] : [])]], s.run && s.race ? [s.race.tag, r1(s.race.at), r2(s.race.t)] : []);
 }
 // a short tag for a route key, so race states don't carry the whole key
 export function raceTag(key) { let h = 2166136261; for (let i = 0; i < key.length; i++) { h ^= key.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0) % 1e6; }
@@ -107,7 +107,7 @@ export function decodeState(a) {
   if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
   const race = (fl & F_RUN) && [tag, at, rt].every(Number.isFinite) && at >= 0 && rt >= 0 && rt < 3600 ? { tag, at, t: rt } : null;
   return { t, lat, lon, y, yaw, speed, pitch, lean, crashed: !!(fl & F_CRASH), air: !!(fl & F_AIR), lift: !!(fl & F_LIFT), run: !!(fl & F_RUN), away: !!(fl & F_AWAY), crouch: crouch || 0, race,
-    steer: cl(f[0], 1.5), susp: cl(f[1], 0.5), spin: cl(f[2], 50), fwd: cl(f[3], 1), skid: cl(f[4], 5), up: Math.max(0, cl(f[5] || 0, 1.2)), style: Math.max(0, cl(f[6] || 0, 6.99)) };
+    steer: cl(f[0], 1.5), susp: cl(f[1], 0.5), spin: cl(f[2], 50), fwd: cl(f[3], 1), skid: cl(f[4], 5), up: Math.max(-0.6, cl(f[5] || 0, 1.2)), style: Math.max(0, cl(f[6] || 0, 6.99)) };
 }
 
 const lerp = (a, b, k) => a + (b - a) * k;
