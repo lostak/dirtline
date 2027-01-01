@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { BASIN, coverOfLake, reachOf, digLake, digTile, joinParts, shoreCells, SHORE } from '../src/basin.js';
 import { makeFrame, tileAt, tileRect, latToPx, lonToPx, rng } from '../src/geo.js';
 import { Terrain } from '../src/terrain.js';
-import { lakeLevel, boxOf, inPoly, Water, WATER } from '../src/water.js';
+import { lakeLevel, boxOf, inPoly, triangulate, Water, WATER } from '../src/water.js';
 import { wade, WADE } from '../src/bike.js';
 import { iceSnow } from '../src/winter.js';
 
@@ -175,4 +175,16 @@ test('a lake the map cuts in two has no ridge along the cut', () => {
   const bed = (lakes) => { const G = H.slice(); const c = digTile(G, lakes, frame, Z, at.tx, at.ty); c.idx.forEach((k, i) => { G[k] = c.h[i]; }); let hi = -1e9; for (let k = 0; k < 65536; k++) { const [x, z] = centre(k); if (Math.abs(x - MX) < 120 && Math.abs(z - MZ) < 100) hi = Math.max(hi, G[k]); } return hi; };
   assert.equal(bed(L), 100 - BASIN.DEEP); assert.equal(bed(L.map((l) => ({ ...l, cuts: [] }))), Math.fround(100 - BASIN.SHORE), 'as it was');
   let edge = 0; const G = H.slice(), c = digTile(G, L, frame, Z, at.tx, at.ty); c.idx.forEach((k, i) => { if (Math.abs(centre(k)[1] - MZ + 150) < PX && Math.abs(centre(k)[0] - MX) < 100 && c.h[i] > 99) edge++; }); assert.ok(edge > 10, 'the real shore is one still');
+});
+
+test('a pond on a hillside: where its shore goes by the map it runs out to nothing there too, and no dot of it is open water beside the shallows', () => {
+  const H = new Float32Array(65536).map((_, k) => 100 - ((k & 255) - 128) * 0.12), T = new Terrain(frame, Z), lake = { cls: 'pond', flat: true, outer: ring(MX, MZ, 24, 14), holes: [], level: 100 }; lake.tris = triangulate(lake);
+  T.setTile(at.tx, at.ty, H); const d = digLake(H, lake, frame, Z, at.tx, at.ty); T.setPixels(at.tx, at.ty, d.idx, d.h); const S = shoreCells([lake], T, MX, MZ, 0.06), n = S.pos.length / 3; assert.ok(n > 60);
+  const out = (x, z) => Math.min(...lake.outer.map((a, i) => { const b = lake.outer[(i + 1) % lake.outer.length], dx = b[0] - a[0], dz = b[1] - a[1], t = Math.min(1, Math.max(0, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz))); return Math.hypot(x - a[0] - dx * t, z - a[1] - dz * t); }));
+  let low = 0, dry = 0, by = new Map(); for (let k = 0; k < n; k++) { const x = S.pos[k * 3], z = S.pos[k * 3 + 2], deep = S.deep[k * 2], o = out(x, z); if (deep === SHORE.OPEN) { assert.ok(0.06 + 100 - T.ground(x, z) > SHORE.DEEP - 0.3 && o > 1, `open water ${o} m from the shore`); continue; } assert.ok(deep < SHORE.DEEP * 1.5 + 1e-6, `${deep}`); assert.ok(S.deep[k * 2 + 1] >= 0);
+    if (x > MX + 12 && o < 0.02) { low++; if (deep < 0.02) dry++; }
+    // the same place has the same depth in whichever triangle it is a corner (but for the last steps to the outline)
+    const key = `${x.toFixed(2)},${z.toFixed(2)}`, was = by.get(key); if (was !== undefined && o > SHORE.DEEP * 1.5 / SHORE.EDGE[0]) assert.ok(Math.abs(was - deep) < 0.02, `${was} ${deep}`); by.set(key, deep); }
+  assert.ok(low > 6 && dry / low > 0.9, `${dry} of ${low} corners on the downhill shore`);   // (a pixel with land on both sides still goes by the land)
+  for (let k = 0; k < n; k += 3) { const P = [0, 1, 2].map((e) => [S.pos[(k + e) * 3], S.pos[(k + e) * 3 + 2]]), a = (P[1][0] - P[0][0]) * (P[2][1] - P[0][1]) - (P[2][0] - P[0][0]) * (P[1][1] - P[0][1]); assert.ok(a < 1e-3, 'face up'); }
 });
