@@ -19,6 +19,7 @@
 // - Air: spins and flips wind up and down with the rider's inertia instead of starting instantly, and a
 //   trick key still held from the ground (pumping a lip) does not whip until it's pressed again. Tricks with hands and feet: src/style.js.
 
+import { BAG, FOOT, missing, spotOn } from './airbag.js';
 import { HIP, carried, carve, easy, leftOf } from './hips.js';
 import { MANUAL, leaveManual, stepManual, string } from './manual.js';
 import { WALL, rideWall, turned } from './wallride.js';
@@ -306,7 +307,7 @@ function groundStep(world, b, inp, dt, ev) {
     return;
   }
   if (b.p.y > h + LEDGE.DOWN) { takeoff(b, ev, false, inp); b.air.drop = true; return; }   // off the side of a deck: down you go, however slow
-  if (n2.y < 0.42 && spd > 4) { crash(b, ev, 'Too steep', 0.1); return; }
+  if (n2.y < 0.42 && spd > 4 && !(world.bag && world.bag(b.p.x, b.p.z))) { crash(b, ev, 'Too steep', 0.1); return; }
   b.p.y = h;
   const sp = Math.hypot(b.v.x, b.v.y, b.v.z);
   b.v = { x: b.v.x - n2.x * vn, y: b.v.y - n2.y * vn, z: b.v.z - n2.z * vn };
@@ -345,7 +346,7 @@ function beside(world, b, x0, z0, h, ev) {
   // square to its side: from the open towards the boards
   const E = LEDGE.E, up = (x, z) => (world.deck(x, z) ? 1 : 0); let nx = 0, nz = 0; for (let k = 0; k < 8; k++) { const c = Math.cos(k * Math.PI / 4), s = Math.sin(k * Math.PI / 4), v = up(x0 + c * E, z0 + s * E); nx += c * v; nz += s * v; }
   let l = Math.hypot(nx, nz); if (l < 0.1) { nx = b.p.x - x0; nz = b.p.z - z0; l = Math.hypot(nx, nz) || 1; } nx /= l; nz /= l;
-  const into = b.v.x * nx + b.v.z * nz; if (into > LEDGE.HARD) { b.p.x = x0; b.p.z = z0; b.p.y = world.height(x0, z0); crash(b, ev, 'Hit the woodwork', 0.3); return b.p.y; }
+  const into = b.v.x * nx + b.v.z * nz; if (into > LEDGE.HARD && !(world.bag && world.bag(b.p.x, b.p.z))) { b.p.x = x0; b.p.z = z0; b.p.y = world.height(x0, z0); crash(b, ev, 'Hit the woodwork', 0.3); return b.p.y; }
   if (into > 0) { b.v.x -= nx * into; b.v.z -= nz * into; }
   b.p.x += x0 - b.p.x + b.v.x * 0.004 - nx * 0.01; b.p.z += z0 - b.p.z + b.v.z * 0.004 - nz * 0.01;
   if (world.deck(b.p.x, b.p.z)) { b.p.x = x0 - nx * 0.02; b.p.z = z0 - nz * 0.02; }
@@ -430,7 +431,9 @@ function land(world, b, h, ev) {
   b.p.y = h;
   b.grounded = true;
   b.air = null;
-  if (pitchErr > 0.8 || yawErr > 1.05 || A.whip > 0.5 || loose || impact > hard) {
+  const bag = world.bag ? world.bag(b.p.x, b.p.z) : null;   // (on an air bag no height is too high, and a fall is a soft one: src/airbag.js)
+  if (bag && (pitchErr > 0.8 || yawErr > 1.05 || A.whip > 0.5 || loose)) { sunk(world, b, ev, bag, impact, missing({ pitch: wrap(b.pitch - groundPitch), flip: A.flip, yaw: hs > 1.5 ? wrap(way + by - b.yaw) : 0, spin: A.spin, whip: A.whip, loose }), trick); return; }
+  if (pitchErr > 0.8 || yawErr > 1.05 || A.whip > 0.5 || loose || (impact > hard && !bag)) {
     const why = impact > hard ? 'Too hard a landing' : A.whip > 0.5 ? 'Still whipped' : loose ? loose : yawErr > 1.05 ? 'Landed sideways' : pitchErr > 0 && wrap(b.pitch - groundPitch) > 0 ? 'Looped out' : 'Went over the bars';
     crash(b, ev, why, impact);
     return;
@@ -438,18 +441,26 @@ function land(world, b, h, ev) {
   if (by) { const c = Math.cos(by) * leftOf(by), s = Math.sin(by) * leftOf(by); b.v = { x: b.v.x * c + b.v.z * s, y: b.v.y, z: b.v.z * c - b.v.x * s }; }
   const vn = dot(b.v, n);
   b.v = { x: b.v.x - n.x * vn, y: b.v.y - n.y * vn, z: b.v.z - n.z * vn };
-  const quality = pitchErr < 0.22 && yawErr < 0.3 && impact < 6.5 * hard / 11 ? 'perfect' : pitchErr < 0.45 && impact < 8.5 * hard / 11 ? 'clean' : 'sketchy';
-  const keep = quality === 'perfect' ? 1.0 : quality === 'clean' ? 0.94 : 0.8;
+  const felt = bag ? 0 : impact, quality = pitchErr < 0.22 && yawErr < 0.3 && felt < 6.5 * hard / 11 ? 'perfect' : pitchErr < 0.45 && felt < 8.5 * hard / 11 ? 'clean' : 'sketchy';
+  const keep = bag ? BAG.KEEP : quality === 'perfect' ? 1.0 : quality === 'clean' ? 0.94 : 0.8;
   b.v.x *= keep; b.v.y *= keep; b.v.z *= keep;
   // the heading joins the direction of travel (physics: at once; on screen: over ~0.2 s via yawOff, so the rider
   // never snaps sideways on a crossed-up landing)
   if (hs > 1.5) { const y0 = b.yaw; b.yaw = Math.atan2(-b.v.x, -b.v.z); b.yawOff = wrap((b.yawOff || 0) + wrap(y0 - b.yaw)); }
   const share = clamp(0.5 - wrap(b.pitch - groundPitch) * 1.5, 0.15, 0.85);   // nose low: the fork takes more
-  b.suspVF += Math.min(impact, 11) * 0.3 * share * 2;
-  b.suspVR += Math.min(impact, 11) * 0.3 * (1 - share) * 2;
+  const push = Math.min(impact, bag ? 3 : 11);
+  b.suspVF += push * 0.3 * share * 2;
+  b.suspVR += push * 0.3 * (1 - share) * 2;
   b.pitchOff = (b.pitchOff || 0) + wrap(b.pitch - groundPitch);   // the other wheel slaps down over ~0.15 s on screen
   b.pitch = groundPitch;
-  ev.push({ type: 'land', quality, impact, ...trick });
+  ev.push({ type: 'land', quality, impact, ...trick, ...(bag ? { bag: true } : {}) });
+}
+
+// into an air bag, and not on the wheels: you lie in it for a moment and get up at its foot
+function sunk(world, b, ev, bag, impact, why, trick) {
+  crash(b, [], why); b.crashed = BAG.SOFT; b.v.x *= 0.5; b.v.z *= 0.5;
+  const p = spotOn(bag, FOOT + 3, 0); b.safe = [{ x: p.x, y: world.height(p.x, p.z), z: p.z, yaw: bag.yaw }];
+  ev.push({ type: 'sunk', why, impact, ...trick });
 }
 
 export function crash(b, ev, why, impact = 0) {

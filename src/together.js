@@ -139,9 +139,11 @@ export class Together {
     if (k === 'again' && this.h.friendAgain) this.h.friendAgain(d);
     if (k === 'pose' && this.h.pose) this.h.pose(d.name);
     if (k === 'sky') { if (this.h.crewSky) this.h.crewSky(d); if (this.h.isOpen('crew')) this.renderPanel(); }
-    if (k === 'newcomer') { this.tellBests(d); const f = this.h.myFire && this.h.myFire(); if (f) this.crew.tellFire(f, d); if (this.h.tellNotes) this.h.tellNotes(d); }
+    if (k === 'newcomer') { this.tellBests(d); const f = this.h.myFire && this.h.myFire(); if (f) this.crew.tellFire(f, d); const g = this.h.myBag && this.h.myBag(); if (g) this.crew.tellBag(g, d); if (this.h.tellNotes) this.h.tellNotes(d); }
     if (k === 'note' && this.h.friendNotes) this.h.friendNotes(d);
     if (k === 'fire' && this.h.friendFire && this.h.friendFire(d)) { this.spots.put(d.id, d.name, { lat: d.lat, lon: d.lon, k: SPOT.FIRE }, performance.now()); this.crew.addFeed({ name: d.name, text: 'lit a campfire', kind: 'spot', id: d.id }); }
+    if (k === 'bag' && this.h.friendBag && this.h.friendBag(d)) { this.crew.addFeed({ name: d.name, text: 'put up an air bag', kind: 'spot', id: d.id }); if (this.h.isOpen('crew')) this.renderPanel(); }
+    if (k === 'bagoff' && this.h.friendBag) this.h.friendBag(d, true);
     if (k === 'best') { this.bestNews(d); if (this.h.isOpen('crew')) this.renderBests(); }
     if (k === 'ask') { const l = this.h.lineOf && this.h.lineOf(d.key); if (l) this.crew.sendLine(d.id, d.key, l.secs, l.ghost); }
     if (k === 'line') { if (d.ghost) this.friends.keep(d.id, d.key, d.secs, d.ghost); else this.noLine.add(`${d.id}|${d.key}|${((this.crew.best.who.get(d.id) || {}).t || new Map()).get(d.key)}`); }
@@ -488,11 +490,11 @@ export class Together {
       this.h.teleport(r.x - fx * 9, r.z - fz * 9, r.s.yaw);
     };
     // phones: the same words and reactions from a button on the ride itself (a keyboard has 1 to 6)
-    $('chatPop').innerHTML = SAYINGS.map((t, i) => `<button data-i="${i}">${esc(t)}</button>`).join('') + `<button data-pose="1" aria-label="Group photo">📸 Photo</button><button data-fire="1" aria-label="Light a campfire">🔥 Campfire</button><div><button data-spot="1" aria-label="Mark the jump ahead for the others">📍</button><button data-note="1" aria-label="Leave a trail note for your friends">📝</button>${REACTIONS.map((e) => `<button data-e="${e}" aria-label="React ${e}">${e}</button>`).join('')}</div>`;
+    $('chatPop').innerHTML = SAYINGS.map((t, i) => `<button data-i="${i}">${esc(t)}</button>`).join('') + `<button data-pose="1" aria-label="Group photo">📸 Photo</button><button data-fire="1" aria-label="Light a campfire">🔥 Campfire</button><button data-bag="1" aria-label="Put up an air bag">🎈 Air bag</button><div><button data-spot="1" aria-label="Mark the jump ahead for the others">📍</button><button data-note="1" aria-label="Leave a trail note for your friends">📝</button>${REACTIONS.map((e) => `<button data-e="${e}" aria-label="React ${e}">${e}</button>`).join('')}</div>`;
     $('chatBtn').onclick = () => this.beside && !(this.crew && this.crew.peers && this.crew.peers.size) ? this.signal('🙌') : this.openChat($('chatPop').classList.contains('hide'));
     $('chatPop').onclick = (e) => {
       const b = e.target.closest('button'); if (!b || !this.crew) return;
-      if (b.dataset.pose) this.groupPhoto(); else if (b.dataset.fire) this.h.lightFire(); else if (b.dataset.note) this.h.writeNote(); else if (b.dataset.spot) this.pointOut(); else if (b.dataset.e) this.signal(b.dataset.e); else this.say(Number(b.dataset.i));
+      if (b.dataset.pose) this.groupPhoto(); else if (b.dataset.fire) this.h.lightFire(); else if (b.dataset.bag) this.h.bagUp(); else if (b.dataset.note) this.h.writeNote(); else if (b.dataset.spot) this.pointOut(); else if (b.dataset.e) this.signal(b.dataset.e); else this.say(Number(b.dataset.i));
       this.openChat(false);
     };
     $('crewVoice').onclick = () => (this.voice.state === 'off' ? this.startVoice() : this.voice.stop());
@@ -501,6 +503,7 @@ export class Together {
     $('crewPhoto').onclick = () => { if (this.groupPhoto() && this.h.isOpen('crew')) this.h.togglePanel('crew'); };
     $('crewNote').onclick = () => { if (this.h.isOpen('crew')) this.h.togglePanel('crew'); this.h.writeNote(); };
     $('crewFire').onclick = () => { if (this.h.lightFire() && this.h.isOpen('crew')) this.h.togglePanel('crew'); };
+    $('crewBag').onclick = () => { if (this.h.isOpen('crew')) this.h.togglePanel('crew'); this.h.bagUp(true); };
     $('crewEnduro').onclick = () => { const r = this.h.currentRoute(); if (r && this.crew && this.h.enduro(r) && this.h.isOpen('crew')) this.h.togglePanel('crew'); };
     $('wbNext').onclick = () => this.nextWatch();
     $('wbRide').onclick = () => this.stopWatch();
@@ -616,6 +619,7 @@ export class Together {
     const on = c.bike && c.bike.s.ph !== 'over' ? c.gameKind() : null, state = (kind, leave, join, call) => (on !== kind ? call : c.inBike() ? leave : c.canJoin() ? join : call);
     $('crewNote').classList.toggle('hide', !this.crew.crew); $('crewPhoto').classList.toggle('hide', !this.crew.crew); $('crewPhoto').disabled = !this.crew.peers.size;
     $('crewBike').textContent = state('bike', 'Leave the game', 'Join the game of B-I-K-E', 'Play B-I-K-E'); $('crewJam').textContent = state('jam', 'Leave the jam', 'Join the trick jam', 'Trick jam, 90 s');
+    $('crewBag').textContent = this.h.myBag && this.h.myBag() ? 'Take the air bag down' : 'Put up an air bag';
     $('crewFox').textContent = state('fox', 'Leave Foxtail', 'Join Foxtail', 'Foxtail, 2 min');
     $('crewSlalom').textContent = state('slalom', 'Leave the slalom', 'Join the dual slalom', 'Dual slalom, 2 runs');
     $('crewDash').textContent = state('dash', 'Leave the race', 'Join the race to a spot', this.spots.map.has('me') ? 'Race to your mark' : 'Race to a spot');

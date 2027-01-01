@@ -799,9 +799,9 @@ export class World {
     if (this.onWood(x, z)) return LADDER.UP - SEAT.SINK;
     return e > 0 ? Math.max(0, this.trailY(x, z, fh) - this.terrain.base(x, z) - fh - SEAT.SINK) * e : 0;
   }
-  top(x, z) { return this.height(x, z) + this.seat(x, z); }
+  top(x, z) { return this.height(x, z) + (this.bag(x, z) ? -this.bags.sag(x, z) : this.seat(x, z)); }
   // the same for a model that moves, without a step where the ground has one. st: what remembers it (st.seat)
-  sit(st, x, z, dt) { const want = this.seat(x, z); return st.seat = st.seat == null || dt <= 0 ? want : st.seat + (want - st.seat) * (1 - Math.exp(-dt * SEAT.EASE)); }
+  sit(st, x, z, dt) { const want = this.seat(x, z); if (this.bags && this.bags.dents.length) { const d = this.bags.sag(x, z); if (d) return (st.seat = -d); } return st.seat = st.seat == null || dt <= 0 ? want : st.seat + (want - st.seat) * (1 - Math.exp(-dt * SEAT.EASE)); }
   // a tile's photo is in: its trails keep their roots only where it shows trees
   rootsHere(t) { const job = this.rooting(t); while (!job.next().done); }
   // (a tile has thousands of roots and stones: a sixty-fourth of it at a time while one rides)
@@ -869,7 +869,10 @@ export class World {
   trailDirt(x, z) { const n = this.index.nearest(x, z, 6, (t) => t.kind === 'mtb'); return n ? Math.max(0, Math.min(1, 1 - (n.dist - n.trail.width / 2) / 4)) : 0; }
   // how much loam the ground has at (x, z), 0 .. 1: all of it deep in the woods, none in the open (src/treadface.js)
   loamAt(x, z) { return woodsRound((a, b) => this.canopyAt(a, b), x, z) || 0; }
-  deck(x, z) { return !!this.bridges && this.bridges.under(x, z); }   // are there boards over or under it?
+  deck(x, z) { return !!this.bridges && this.bridges.under(x, z) || !!this.bags && this.bags.all.length > 0 && this.bags.high(x, z) > 0; }   // are there boards (or a kicker, or an air bag) over or under it?
+  // the air bags that stand here (src/airbag.js), and the one at (x, z)
+  setBags(bags) { this.bags = this.terrain.bags = bags; }
+  bag(x, z) { return this.bags && this.bags.all.length ? this.bags.bag(x, z) : null; }
   // are the tyres on planks at (x, z): a bridge's deck, or a wooden jump?
   onWood(x, z) {
     if (this.bridges.on(x, z, 0)) return true; if (this.wall(x, z)) return true;
@@ -896,6 +899,10 @@ export class World {
   // bare rock at (x, z), 0 .. 1 (src/slab.js); none under snow, a built jump (but on a trail of rock) or a road, or in the woods
   bareRock(x, z) { return SLAB_U.value[0] > 1 || WET[3] > 0.5 || this.roads.at(x, z) ? 0 : this.features && this.features.height(x, z) > 0.02 ? (this.rockWays() && this.rockWays()(x, z) < 6 ? 1 : 0) : slabAt(x, z, woodsRound((a, b) => this.canopyAt(a, b), x, z) || 0); }
   surface(x, z) {
+    if (this.bags && this.bags.all.length) { const s = this.bags.surface(x, z, () => this.solid(x, z)); if (s) return s; }
+    return this.solid(x, z);
+  }
+  solid(x, z) {
     const s = this.under(x, z); if (s.deep === undefined && WET[3] > 0.5 && this.banks) s.bank = this.banks.at(x, z);   // (what the plough threw up: src/snowbank.js)
     if (s.deep !== undefined || s.road) return s;
     // off the trail in a river: its water lies this much over the ground you ride on

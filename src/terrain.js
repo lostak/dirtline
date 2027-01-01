@@ -73,11 +73,11 @@ export class Terrain {
     const h = b + this.built(x, z) + (this.detail ? this.detail.height(x, z) : 0), ice = this.ice ? this.ice(x, z) : null;
     return ice != null && ice > h ? ice : h;   // a frozen lake carries you
   }
-  lip(p, dir) { return lipOf(this.features, p, dir); }
+  lip(p, dir) { return lipOf(this.features, p, dir) || (this.bags && this.bags.all.length ? this.bags.lip(p, dir) : null); }
   hip(p, v) { return hipOff(this.features, p, v); }
   wall(x, z) { return wallAt(this.features, x, z); }
   // how high the jumps, rollers and berms are there, over base
-  built(x, z) { return this.features ? this.features.height(x, z, (this.baseFn ||= (a, b) => this.base(a, b)), this.epoch || 0) : 0; }
+  built(x, z) { const h = this.features ? this.features.height(x, z, (this.baseFn ||= (a, b) => this.base(a, b)), this.epoch || 0) : 0; return this.bags && this.bags.all.length ? Math.max(h, this.bags.high(x, z)) : h; }   // (bags: src/airbag.js)
   normal(x, z, e = 0.6) {
     if (this.bridges && this.bridges.tilt) { const up = this.bridges.tilt(x, z, this.base(x, z)); if (up) return up; }   // (a deck: not what lies beside it; and beside one, not the deck)
     const bare = !!this.bridges && this.bridges.at(x, z, this.base(x, z)) == null, hx = this.height(x + e, z, bare) - this.height(x - e, z, bare);
@@ -93,7 +93,7 @@ export class TestTerrain {
   get features() { return this.built_; }
   set features(f) { this.built_ = f; if (f) f.land = this; }
   whole() { return true; }
-  lip(p, dir) { return lipOf(this.features, p, dir); }
+  lip(p, dir) { return lipOf(this.features, p, dir) || (this.bags && this.bags.all.length ? this.bags.lip(p, dir) : null); }
   hip(p, v) { return hipOff(this.features, p, v); }
   wall(x, z) { return wallAt(this.features, x, z); }
   ground(x, z) { return this.fn(x, z); }
@@ -105,6 +105,6 @@ export class TestTerrain {
     return b + this.built(x, z) + (this.detail ? this.detail.height(x, z) : 0);
   }
   // how high the jumps, rollers and berms are there, over base
-  built(x, z) { return this.features ? this.features.height(x, z, (this.baseFn ||= (a, b) => this.base(a, b)), this.epoch || 0) : 0; }
+  built(x, z) { const h = this.features ? this.features.height(x, z, (this.baseFn ||= (a, b) => this.base(a, b)), this.epoch || 0) : 0; return this.bags && this.bags.all.length ? Math.max(h, this.bags.high(x, z)) : h; }   // (bags: src/airbag.js)
   normal(x, z, e = 0.6) { return Terrain.prototype.normal.call(this, x, z, e); }
 }
