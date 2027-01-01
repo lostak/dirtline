@@ -5,6 +5,7 @@
 import { draw } from './person.js';
 import { BIKE_IDS } from './bikes.js';
 import { logDaily, cleanDailyLog, mergeDailyLog } from './daily.js';
+import { keep } from './runs.js';
 // Gear. `free` items are always there; the rest unlock with an achievement or a rider level.
 export const GEAR = {
   frame: [
@@ -230,7 +231,7 @@ export class Progress {
   save(force = false) {
     if (!this.dirty && !force) return;
     this.updated = Date.now();
-    try { this.store.setItem(this.key, JSON.stringify(this.toJSON())); this.dirty = false; } catch { /* storage full */ }
+    if (keep(this.store, this.key, JSON.stringify(this.toJSON()))) this.dirty = false;
   }
   // Merge another copy (from an account) into this one: the larger of every count, the union of sets.
   merge(o) {

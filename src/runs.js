@@ -167,15 +167,37 @@ export function ghostAt(g, t, step = 0.1) {
   return { x: L(0), y: L(1), z: L(2), yaw: g[i * 4 + 3] + dy * k, done: f >= n - 1 };
 }
 
-// Best times and ghosts in localStorage, per place + route.
+// A best time takes a few bytes and stays for good. The line ridden for it takes some 250 characters a second, and a browser keeps only
+// 2.5 to 5 million for the whole site (Kickline's saves are in there too), so the lines ridden longest ago make way for new ones.
+export const LINES = { ROOM: 1500000 };   // characters, for all of them
+const BEST = 'dirtline:best:';
+// the bests that still have their line, newest first: [{ k, at, size }]
+function linesIn(store) {
+  const out = []; if (!store || typeof store.key !== 'function') return out;
+  for (let i = 0; i < store.length; i++) { const k = store.key(i), v = k && k.startsWith(BEST) ? store.getItem(k) : null; if (v && /"ghost":\[[^\]]/.test(v)) out.push({ k, at: Number((v.match(/"at":(\d+)/) || [])[1]) || 0, size: v.length }); }
+  return out.sort((a, b) => b.at - a.at);
+}
+function dropLine(store, k) { try { const { ghost, ...rest } = JSON.parse(store.getItem(k)); store.setItem(k, JSON.stringify(rest)); return true; } catch { return false; } }
+/** Save something; where the browser is full, old lines go one by one until it fits. Returns whether it is saved */
+export function keep(store, k, v) {
+  const set = () => { try { store.setItem(k, v); return true; } catch { return false; } };
+  if (set()) return true;
+  for (const l of linesIn(store).reverse()) if (l.k !== k && dropLine(store, l.k) && set()) return true;
+  return false;
+}
+
+// Best times and ghosts in localStorage, per place + route. room: what the lines may take up together
 export class Records {
-  constructor(store = globalThis.localStorage) { this.s = store; }
-  key(place, route) { return `dirtline:best:${place}:${route}`; }
+  constructor(store = globalThis.localStorage, room = LINES.ROOM) { this.s = store; this.room = room; }
+  key(place, route) { return `${BEST}${place}:${route}`; }
+  trim() { let sum = 0; for (const l of linesIn(this.s)) if ((sum += l.size) > this.room) dropLine(this.s, l.k); }
   get(place, route) { try { return JSON.parse(this.s.getItem(this.key(place, route))) || null; } catch { return null; } }
   submit(place, route, time, ghost, look) {
     const cur = this.get(place, route);
     if (cur && cur.time <= time) return { best: false, prev: cur.time };
-    try { this.s.setItem(this.key(place, route), JSON.stringify({ time, ghost: ghost.slice(0, 4 * 6000), at: Date.now(), ...(look && { look }) })); } catch { /* full */ }
+    const k = this.key(place, route), at = Date.now(), rest = { at, ...(look && { look }) };
+    if (!ghost.length || !keep(this.s, k, JSON.stringify({ time, ghost: ghost.slice(0, 4 * 6000), ...rest }))) keep(this.s, k, JSON.stringify({ time, ...rest }));
+    this.trim();
     return { best: true, prev: cur ? cur.time : 0 };
   }
 }

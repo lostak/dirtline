@@ -4,7 +4,7 @@
 import { cleanYou } from './person.js';
 import { cleanBike } from './bikes.js';
 import { supabaseClient } from './net/client.js';
-import { SUPABASE_URL, SUPABASE_ANON_KEY, deviceId, NAME_RE } from './online.js';
+import { SUPABASE_URL, SUPABASE_ANON_KEY, timesKey, moveTimes, NAME_RE } from './online.js';
 
 export async function googleEnabled(fetchFn = fetch) {
   if (!SUPABASE_URL) return false;
@@ -18,7 +18,7 @@ export async function googleEnabled(fetchFn = fetch) {
 
 export class Account {
   // h: { progress, settings, saveSettings, onChange(), more: { key: a book with out() and take(what came) }, kept beside the progress }
-  constructor(h) { this.h = h; this.user = null; this.google = false; this.syncing = null; this.lastSync = 0; }
+  constructor(h) { this.h = h; this.user = null; this.google = false; this.syncing = null; this.lastSync = 0; this.read = null; }   // read: whose account copy this page has seen
   async init() {
     this.google = await googleEnabled();
     // a session can exist from an earlier sign-in even if the button isn't shown
@@ -50,20 +50,24 @@ export class Account {
 
   async signedIn() {
     // this browser's anonymous leaderboard times join the account
-    try { await this.client.rpc('dirtline_claim_device', { p_device: deviceId() }); } catch { /* try next time */ }
+    try { await moveTimes(); await this.client.rpc('dirtline_claim_device', { p_device: timesKey() }); } catch { /* try next time */ }
     const got = await this.sync(true);
     if (this.h.award) this.h.award(got);
     if (this.h.onSynced) this.h.onSynced();
   }
   // Pull the account copy, merge it into this browser's, push the result. Returns new unlocks from the merge.
+  // Nothing is pushed before the account's copy has been read once: until then every sync starts with a pull, and one that fails ends there.
   async sync(pull = false) {
     if (!this.user || !this.client) return [];
     if (this.syncing) return this.syncing;
-    const p = this.h.progress, s = this.h.settings;
+    const p = this.h.progress, s = this.h.settings, id = this.user.id, late = !pull && this.read !== id;
     this.syncing = (async () => {
       let got = [];
-      if (pull) {
-        const { data } = await this.client.from('dirtline_profiles').select('rider, gear, progress').eq('user_id', this.user.id).maybeSingle();
+      if (pull || late) {
+        const { data, error } = await this.client.from('dirtline_profiles').select('rider, gear, progress').eq('user_id', id).maybeSingle();
+        if (error) throw error;
+        if (!this.user || this.user.id !== id) return got;
+        this.read = id;
         if (data) {
           got = p.merge(data.progress); for (const [k, b] of Object.entries(this.h.more || {})) b.take(data.progress && data.progress[k]);
           if (data.rider && NAME_RE.test(data.rider)) s.rider = data.rider;
@@ -71,9 +75,10 @@ export class Account {
           this.h.saveSettings(); p.save(true);
         }
       }
-      const row = { user_id: this.user.id, rider: NAME_RE.test(s.rider) ? s.rider : null, gear: { frame: s.frame, jersey: s.jersey, helmet: s.helmet, rims: s.rims, you: cleanYou(s.you), bike: cleanBike(s.bike) }, progress: { ...p.toJSON(), ...Object.fromEntries(Object.entries(this.h.more || {}).map(([k, b]) => [k, b.out()])) }, updated_at: new Date().toISOString() };
+      const row = { user_id: id, rider: NAME_RE.test(s.rider) ? s.rider : null, gear: { frame: s.frame, jersey: s.jersey, helmet: s.helmet, rims: s.rims, you: cleanYou(s.you), bike: cleanBike(s.bike) }, progress: { ...p.toJSON(), ...Object.fromEntries(Object.entries(this.h.more || {}).map(([k, b]) => [k, b.out()])) }, updated_at: new Date().toISOString() };
       const { error } = await this.client.from('dirtline_profiles').upsert(row);
       if (!error) this.lastSync = Date.now();
+      if (late) { if (got.length && this.h.award) this.h.award(got); if (this.h.onSynced) this.h.onSynced(); }
       return got;
     })();
     try { return await this.syncing; } catch { return []; } finally { this.syncing = null; }
