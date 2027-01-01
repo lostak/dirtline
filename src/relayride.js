@@ -9,21 +9,26 @@ import { RELAY, legAfter, relayNews, relayTeam, rollAt } from './relay.js';
 
 export const TEAM = ['#ff8a2b', '#35c4f0'];   // the two teams' colours
 export const BATON = { LONG: 0.36, R: 0.026, RIBBON: 1.9, WIDE: 0.085, FLY: 0.32 };   // m: how long, how thick; times the string's length, m: the ribbon; s from hand to hand
-const DARK = '#17181a', CHALK = '#f4f4f0', N = BRUSH.N;
+const DARK = '#17181a', CHALK = '#f4f4f0', N = BRUSH.N, FINE = 3, K = (N - 1) * FINE + 1;
+// u points along a string p of N points (x y z each), as a smooth curve through them: where (out), and which way it goes there (way)
+export function bendAt(p, u, out, way) {
+  const i = Math.min(N - 2, Math.floor(u)), t = u - i, at = (q, k) => p[Math.min(N - 1, Math.max(0, q)) * 3 + k], v = [0, 1, 2].map((k) => { const a = at(i - 1, k), b = at(i, k), c = at(i + 1, k), d = at(i + 2, k); return [b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a))), 0.5 * (c - a + t * (2 * (2 * a - 5 * b + 4 * c - d) + t * 3 * (3 * (b - c) + d - a)))]; });
+  out.set(v[0][0], v[1][0], v[2][0]); way.set(v[0][1], v[1][1], v[2][1]); return out;
+}
 // the place at (x, z) of a trail going yaw's way, in metres from there and from the ground's height there. last: the finish. ground(x, z) -> m
 export function flagsShape(x, z, yaw, ground, last) {
   const S = new Loose(), y = ground(x, z), dx = -Math.sin(yaw), dz = -Math.cos(yaw), P = (a, b, up = 0.12) => { const X = dx * a - dz * b, Z = dz * a + dx * b; return [X, ground(x + X, z + Z) - y + up, Z]; };
-  for (let i = -6; i < 6; i++) for (const k of last ? [0, 1] : [0]) { const a = k * 0.25 - 0.12, b = i * 0.25; S.quad(P(a, b), P(a, b + 0.25), P(a + 0.25, b + 0.25), P(a + 0.25, b), last ? ((i + k) & 1 ? DARK : CHALK) : CHALK); S.quad(P(a + 0.25, b), P(a + 0.25, b + 0.25), P(a, b + 0.25), P(a, b), last ? ((i + k) & 1 ? DARK : CHALK) : CHALK); }
-  for (const s of [-1, 1]) { const p = P(0, s * 1.9, 0); S.at(p[0], p[1] - 0.05, p[2], dx, dz); feather(S); } S.m = null; return S;
+  for (let i = -8; i < 8; i++) for (const k of last ? [0, 1] : [0]) { const a = k * 0.25 - 0.12, b = i * 0.25; S.quad(P(a, b), P(a, b + 0.25), P(a + 0.25, b + 0.25), P(a + 0.25, b), last ? ((i + k) & 1 ? DARK : CHALK) : CHALK); S.quad(P(a + 0.25, b), P(a + 0.25, b + 0.25), P(a, b + 0.25), P(a, b), last ? ((i + k) & 1 ? DARK : CHALK) : CHALK); }
+  for (const s of [-1, 1]) { const p = P(0, s * 2.4, 0); S.at(p[0], p[1] - 0.05, p[2], dx, dz); feather(S); } S.m = null; return S;
 }
 
-const hips = new THREE.Vector3(), neck = new THREE.Vector3(), out = new THREE.Vector3(), up = new THREE.Vector3(), at = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3();
+const hips = new THREE.Vector3(), neck = new THREE.Vector3(), out = new THREE.Vector3(), up = new THREE.Vector3(), at = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _p = new THREE.Vector3();
 export class Baton {
   constructor(scene, color) {
     this.scene = scene; this.swing = new Swing(); this.on = null; this.fly = 0; const g = new THREE.CylinderGeometry(BATON.R, BATON.R, BATON.LONG, 12, 6), c = new THREE.Color(color), w = new THREE.Color('#f6f4ee'), y = g.attributes.position, col = [];
     for (let i = 0; i < y.count; i++) (Math.abs(y.getY(i)) < BATON.LONG * 0.2 ? w : c).toArray(col, i * 3); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     this.stick = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, metalness: 0, emissive: c, emissiveIntensity: 0.25 }));
-    const r = new THREE.BufferGeometry(), idx = []; r.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 6), 3).setUsage(THREE.DynamicDrawUsage)); r.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(N * 6), 3).setUsage(THREE.DynamicDrawUsage)); for (let i = 0; i < N - 1; i++) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2); r.setIndex(idx); r.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 2);
+    const r = new THREE.BufferGeometry(), idx = []; r.setAttribute('position', new THREE.BufferAttribute(new Float32Array(K * 6), 3).setUsage(THREE.DynamicDrawUsage)); r.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(K * 6), 3).setUsage(THREE.DynamicDrawUsage)); for (let i = 0; i < K - 1; i++) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2); r.setIndex(idx); r.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 2);
     this.ribbon = new THREE.Mesh(r, new THREE.MeshStandardMaterial({ color: c, roughness: 0.7, side: THREE.DoubleSide, emissive: c, emissiveIntensity: 0.18 })); this.group = new THREE.Group(); this.group.name = 'baton'; this.group.add(this.stick, this.ribbon); this.group.visible = false; this.group.traverse((m) => { m.castShadow = !!m.isMesh; }); scene.add(this.group);
   }
   // model: who has it (src/model.js), or null. It goes from one pack to the other in FLY s
@@ -36,10 +41,10 @@ export class Baton {
     this.swing.step(dt, [at.x, at.y, at.z], [_a.x, _a.y, _a.z]); this.draw();
   }
   draw() {
-    const p = this.swing.p, P = this.ribbon.geometry.attributes.position, Q = this.ribbon.geometry.attributes.normal; this.ribbon.position.set(p[0], p[1], p[2]);
-    for (let i = 0; i < N; i++) {
-      const j = Math.min(i, N - 2) * 3, w = BATON.WIDE * (i === N - 1 ? 0.35 : 0.5); _a.set(p[j + 3] - p[j], p[j + 4] - p[j + 1], p[j + 5] - p[j + 2]).normalize(); _b.crossVectors(_a, Y); if (_b.lengthSq() < 1e-4) _b.set(1, 0, 0); _b.normalize(); _c.crossVectors(_b, _a);
-      const k = BATON.RIBBON, x = (p[i * 3] - p[0]) * k, y = (p[i * 3 + 1] - p[1]) * k, z = (p[i * 3 + 2] - p[2]) * k; P.setXYZ(i * 2, x + _c.x * w, y + _c.y * w, z + _c.z * w); P.setXYZ(i * 2 + 1, x - _c.x * w, y - _c.y * w, z - _c.z * w); Q.setXYZ(i * 2, _b.x, _b.y, _b.z); Q.setXYZ(i * 2 + 1, _b.x, _b.y, _b.z);
+    const p = this.swing.p, P = this.ribbon.geometry.attributes.position, Q = this.ribbon.geometry.attributes.normal, k = BATON.RIBBON; this.ribbon.position.set(p[0], p[1], p[2]);
+    for (let i = 0; i < K; i++) {
+      bendAt(p, i / FINE, _p, _a); _a.normalize(); _b.crossVectors(_a, Y); if (_b.lengthSq() < 1e-4) _b.set(1, 0, 0); _b.normalize(); _c.crossVectors(_b, _a); const w = BATON.WIDE * (i > K - 3 ? 0.5 - (i - K + 3) * 0.17 : 0.5), x = (_p.x - p[0]) * k, y = (_p.y - p[1]) * k, z = (_p.z - p[2]) * k;
+      P.setXYZ(i * 2, x + _c.x * w, y + _c.y * w, z + _c.z * w); P.setXYZ(i * 2 + 1, x - _c.x * w, y - _c.y * w, z - _c.z * w); Q.setXYZ(i * 2, _b.x, _b.y, _b.z); Q.setXYZ(i * 2 + 1, _b.x, _b.y, _b.z);
     }
     P.needsUpdate = Q.needsUpdate = true;
   }
