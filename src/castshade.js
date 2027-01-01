@@ -88,7 +88,11 @@ ${frag.pars}
 void main() {
   float hit = 0.0, sky = 1.0;
   ${frag.main}
-  vec3 left = (vSky * sky + vSun * (1.0 - hit)) / max(vSky + vSun, vec3(1e-4));
+  // what is taken away, out of what there is. On the rim of a patch seen nearly edge-on the smoothed edges work the numbers
+  // out for a point beside it, far past the ends: the light came out below nothing there and the ground shone white, in
+  // specks two dots high all over the distance. So no light is less than none, and a shadow never makes anything brighter
+  vec3 skyL = max(vSky, 0.0), sunL = max(vSun, 0.0);
+  vec3 left = 1.0 - (skyL * (1.0 - clamp(sky, 0.0, 1.0)) + sunL * clamp(hit, 0.0, 1.0)) / max(skyL + sunL, vec3(1e-4));
   // straight to the screen (Low) the ground has been through the tone curve, which is steeper than the screen's own; in
   // the post-processing picture light is still light
   bool screen = linearToOutputTexel(vec4(0.5)).r > 0.6;
