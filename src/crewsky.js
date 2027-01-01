@@ -1,6 +1,6 @@
 // One sky for a crew: a private crew rides in the same light and season. Whoever changes either changes it for everybody, the last one
 // wins, and those who come in later are told. Your own choice is kept, and is back when you leave the crew. Pure: no DOM, no net.
-export const LIGHTS = { day: 'Day', golden: 'Golden hour', overcast: 'Overcast', dusk: 'Dusk', rain: 'Rain', night: 'Night', live: 'Live light' };
+export const LIGHTS = { day: 'Day', golden: 'Golden hour', overcast: 'Overcast', dusk: 'Dusk', rain: 'Rain', storm: 'Thunderstorm', night: 'Night', live: 'Live light' };
 export const SEASONS = { summer: 'Summer', fall: 'Fall', winter: 'Winter', live: 'Live season' };
 const has = (o, k) => typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k);
 // off the wire: { l, s, v: how many changes there were, b: whose it is }, or null (never n: src/net/mesh.js numbers its messages with that)

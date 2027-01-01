@@ -31,6 +31,7 @@ import { rideSpeed, hang, HANG, LookRound } from './lifts.js';
 import { areaQuery, parseArea, DIFF, stretchesNear, alongAt, cleared, gapAhead, AHEAD } from './trails.js';
 import { hipAhead } from './hips.js';
 import { SEESAW, sawAhead } from './seesaw.js';
+import { logAhead } from './logs.js';
 import { wallAhead } from './wallride.js';
 import { flown } from './drops.js';
 import { WHEEL_R, newBike, step, placeBike, forwardOf, TUNING, sagOf, blendPose, drawYaw, drawPitch, WEATHER } from './bike.js';
@@ -55,6 +56,7 @@ import { Crossing } from './ladders.js';
 import { FAR, FarBook, Flags, measure } from './farflag.js';
 import { Again, rollOn } from './again.js';
 import { skyWords } from './crewsky.js';
+import { STORM, Storm, placeKey, stormy, thundery, thunderOf } from './storm.js';
 import { TiltSteer, TILT } from './tilt.js';
 import { TRICKS, BOOK, describeLanding, trickWords, trickPoints, worthTelling } from './tricks.js';
 import { STYLE_KEYS, packStyle } from './style.js';
@@ -219,19 +221,20 @@ const snowAt = (p) => { const w = weatherAt(p); return seasonSnow(skySet().seaso
 // a ready-made light with its sun where it stands over this mountain (src/sunside.js). sunFall: how the slope you start on falls away, once it is there
 let sunFall = null;
 const sideFall = () => (settings.crewSky !== '0' && crewHas() && ride && ride.listed && mainFall(ride.listed)) || sunFall;   // (a crew has one sky: one sun)
-const readyLight = (name, p) => { const L = S.LIGHTS[name]; S.setLight(name, L && p ? { ...L, dir: sunOver(L.dir, p.lat, sideFall()) } : null); };
+const readyLight = (pick, p) => { const name = pick === 'storm' ? 'rain' : pick, L = pick === 'storm' ? stormy(S.LIGHTS.rain) : S.LIGHTS[name]; storming = pick === 'storm'; S.setLight(name, L && p ? { ...L, dir: sunOver(L.dir, p.lat, sideFall()) } : null); };
 function setLight(p, say = false) {
   if (p) S.turnStars(p.lat, p.lon, skySet().light === 'live' && !p.daily ? Date.now() : tonight(p.lon));   // the real stars over it: now, or tonight
   if (p && p.daily) { readyLight(dailyCondition(p.daily).light, p); return; }
   if (skySet().light !== 'live') { readyLight(skySet().light, p); return; }
-  if (!p) { S.setLight('day'); return; }
+  if (!p) { storming = false; S.setLight('day'); return; }
   const now = Date.now();
   const wx = weatherAt(p), r = liveLight(S.LIGHTS, p.lat, p.lon, now, wx);
   if (wx && snowy(wx.code) && snowWant > 0.5) r.L = { ...r.L, rain: 0.7 };   // it snows there
-  S.setLight(r.name, r.L); live.at = now;
-  if (say) toast(`Live light: ${r.name === 'rain' ? 'raining there now' : r.name === 'overcast' ? 'cloudy there now' : r.name === 'night' ? `night there${r.moon && r.moon.el > 0 ? `, ${moonWord(r.moon.illum)} up` : ', no moon'}: lamp on` : r.el < 0 ? 'after sunset there' : r.name === 'golden' ? 'golden hour there' : r.name === 'dusk' ? 'dusk there' : 'daylight there'}`, 3000);
+  storming = !!r.storm; S.setLight(r.name, r.L); live.at = now;
+  if (say) toast(`Live light: ${r.storm ? 'a thunderstorm there now' : r.name === 'rain' ? 'raining there now' : r.name === 'overcast' ? 'cloudy there now' : r.name === 'night' ? `night there${r.moon && r.moon.el > 0 ? `, ${moonWord(r.moon.illum)} up` : ', no moon'}: lamp on` : r.el < 0 ? 'after sunset there' : r.name === 'golden' ? 'golden hour there' : r.name === 'dusk' ? 'dusk there' : 'daylight there'}`, 3000);
   askWeather(p, (w) => { if (skySet().light === 'live') setLight(p, say && !!w && rainyOrGrey(w)); });
 }
+let storming = false;   // is there a thunderstorm (src/storm.js)?
 const moonWord = (k) => (k > 0.94 ? 'full moon' : k > 0.6 ? 'bright moon' : k > 0.35 ? 'half moon' : 'thin moon');
 const rainyOrGrey = (w) => w.code >= 45 || (w.cloud || 0) >= LIVE.CLOUDY[0];
 // ---------- renderer ----------
@@ -2038,7 +2041,7 @@ function frameBody(now, ms, dt) {
   grass.update(world, S.camera.position.x, S.camera.position.z, 2.5, S.camera);
   understory.update(world, S.camera.position.x, S.camera.position.z, 1.5, S.camera); scrub.update(world, S.camera.position.x, S.camera.position.z, 1, S.camera); desert.update(world, S.camera.position.x, S.camera.position.z, 0.7, S.camera); strew.update(world, S.camera.position.x, S.camera.position.z, 1, S.camera); if (world.buildings) for (const c of [climbers, hedges]) c.update(world.buildings.list, world.buildings.place ? world.buildings.place.name : '', S.camera.position.x, S.camera.position.z, dt);
   if (world) lightSward(S.sunDir, S.sharp, world.loader);   // the ground's grain has the sun painted in
-  groundShade.update(S.camera.position.x, S.camera.position.z, S.sunDir, S.sharp, (x, z) => world.ground(x, z), world.rocks, understory, scrub, strew, world.forest, world.gardens.shade(S.camera.position.x, S.camera.position.z, performance.now()), desert, world.street ? world.street.shade(S.camera.position.x, S.camera.position.z, GSHADE[P.shade].R, pic.shadows) : null);
+  groundShade.update(S.camera.position.x, S.camera.position.z, S.sunDir, S.sharp, (x, z) => world.ground(x, z), world.rocks, understory, scrub, strew, [world.forest, world.bridges.shade(S.camera.position.x, S.camera.position.z, (x, z) => world.ground(x, z))], world.gardens.shade(S.camera.position.x, S.camera.position.z, performance.now()), desert, world.street ? world.street.shade(S.camera.position.x, S.camera.position.z, GSHADE[P.shade].R, pic.shadows) : null);
   if (!replay) { const go = bike.speed > 0.5 && !still; sound.planks = go && bike.grounded && world.onWood(bike.p.x, bike.p.z); sound.loam = go && !sound.planks ? world.loamAt(bike.p.x, bike.p.z) : 0; }
   sound.update(dt, replay || still ? QUIET : bike, !replay && !still && !!ride.legs && ride.legs.turning, replay || still ? 0 : inp.brake);
   heardNow = false;
@@ -2057,7 +2060,7 @@ function frameBody(now, ms, dt) {
   S.drift(dt, pic.post); { const e = S.camera.matrixWorld.elements; S.march(at, Math.atan2(e[8], e[10]), pic.shadows ? 'high' : pic.post ? 'medium' : 'low', dt); }
   if (WET[3] !== snowWant) setSnow(Math.abs(snowWant - WET[3]) < 0.01 ? snowWant : WET[3] + (snowWant - WET[3]) * (1 - Math.exp(-dt * 1.2)));
   tickWeather(dt); S.camera.getWorldDirection(looking); rain.update(S.camera.position, S.scene.fog.color, P.weather ? RAIN.N[P.weather] : 0, RAIN.CUBE[P.weather] || RAIN.CUBE.medium, looking, dt);
-  leafFall.update(dt, S.camera.position, looking, P.weather ? world : null, P.weather);
+  leafFall.update(dt, S.camera.position, looking, P.weather ? world : null, P.weather); stormFrame();
   drips.update(dt, S.camera.position, looking, (x, z) => (world.terrain.has(x, z) ? world.top(x, z) : NaN), S.scene.fog.color, P.weather ? DRIPS.N[P.weather] : 0);
   sound.snow = WET[3]; sound.rainLevel = snowing() ? 0 : WET[1]; dust.setKind(kickup(WET[0], WET[3])); spray.wet = WET[0] > 0.5; tracks.setWet(WET[0]);
   WEATHER.wet = WET[0]; WEATHER.snow = WET[3];   // wet trails ride differently: less grip (roots and rock slabs most), more drag (bike.js)
@@ -2252,10 +2255,20 @@ function sawStep(dt, b = bike, exact = false) {
   if (!world.bridges.saws.length) return; const { you, all, others } = weighs; all.length = 0; if (b && !b.crashed) { you.x = b.p.x; you.z = b.p.z; you.vx = b.v.x; you.vz = b.v.z; you.air = !b.grounded; all.push(you); } all.push(...others);
   for (const h of world.bridges.sway(all, dt, exact) || []) { const d = Math.hypot(h.x - bike.p.x, h.z - bike.p.z); if (d > 40) continue; const k = Math.min(1, h.rate / 1.8) / (1 + d / 8); sound.plank(k); if (d < 15 && h.rate > 1.2) dust.emit(h.x, world.terrain.height(h.x, h.z, true), h.z, 6, 0.8, 0.5); }
 }
+// the storm: its flash in the picture's exposure (the clouds', the land's and the haze's at once), the bolt (src/storm-look.js), its thunder from where it struck
+const storm = new Storm(), lessMotion = matchMedia('(prefers-reduced-motion: reduce)'); let boltLook = null, boltLoad = null;
+function stormFrame() {
+  const on = storming && ride && ride.place && !(world && world.fun), c = S.camera.position; if (!on) { if (storm.key) { storm.stop(); S.setFlash(0); if (boltLook) boltLook.update(null); } return; }
+  const R = storm.tick(placeKey(ride.place.lat, ride.place.lon), Date.now() / 1000, c.x, c.z), calm = lessMotion.matches ? STORM.CALM : 1; S.setFlash(R.light * calm);
+  if (!boltLook && !boltLoad) boltLoad = import('./storm-look.js').then((M) => { boltLook = new M.Lightning(S.scene); }, () => { boltLoad = null; });
+  if (boltLook) boltLook.update(R.strike, R.age, c, (x, z) => world.shadeHeight(x, z), calm);
+  const e = S.camera.matrixWorld.elements; for (const h of R.heard) sound.thunder({ ...thunderOf(h.d), pan: ((h.x - c.x) * e[0] + (h.z - c.z) * e[2]) / h.d, seed: h.s.seed });
+}
 let gapAt = 0, leapt = null;   // leapt: where you left the ground
 function gapTip(dt) {
   if ((gapAt -= dt) > 0) return; gapAt = 0.3;
-  if (bike.grounded && bike.speed > 1 && (+settings.sawtips || 0) < 3 && !(tut && !tut.done) && sawAhead(world.bridges.saws, bike.p, forwardOf(bike.yaw), SEESAW.TIP)) { gapAt = 30; settings.sawtips = String((+settings.sawtips || 0) + 1); saveSettings(); toast('See-saw ahead: roll up it slowly. Past the middle it tips and lets you down.', 4200); return; } const told = +settings.gaptips || 0; if (told >= 3 || !bike.grounded || bike.speed < 3 || ride.run || (tut && !tut.done)) return;
+  if (bike.grounded && bike.speed > 1 && (+settings.sawtips || 0) < 3 && !(tut && !tut.done) && sawAhead(world.bridges.saws, bike.p, forwardOf(bike.yaw), SEESAW.TIP)) { gapAt = 30; settings.sawtips = String((+settings.sawtips || 0) + 1); saveSettings(); toast('See-saw ahead: roll up it slowly. Past the middle it tips and lets you down.', 4200); return; } const log = bike.grounded && bike.speed > 1 && (+settings.logtips || 0) < 3 && !ride.run && !(tut && !tut.done) ? logAhead(world.bridges.logs, bike.p, forwardOf(bike.yaw)) : null;
+  if (log) { gapAt = 45; settings.logtips = String((+settings.logtips || 0) + 1); saveSettings(); toast(`Log ride ahead on your ${log.left ? 'left' : 'right'}: steer onto its ramp, then let go and roll along the top.`, 4600); return; } const told = +settings.gaptips || 0; if (told >= 3 || !bike.grounded || bike.speed < 3 || ride.run || (tut && !tut.done)) return;
   const dir = forwardOf(bike.yaw), f = gapAhead(world.features, bike.p, dir), hip = f ? null : hipAhead(world.features, bike.p, dir, AHEAD), wall = f || hip ? null : wallAhead(world.features, bike.p, dir, AHEAD); if (!f && !hip && !wall) return; gapAt = 45; settings.gaptips = String(told + 1); saveSettings(); toast(wall ? `Wall ride ahead: keep your speed and it carries you round. Steer ${wall.right ? 'right' : 'left'} as you reach it to go higher.` : hip ? `Hip ahead: the landing goes ${hip.right ? 'right' : 'left'}. Turn the bike that way in the air.` : f.kind === 'drop' ? 'Drop ahead. Ride off it, or roll down it slowly.' : 'Gap jump ahead. Fly over the pit, or roll through it slowly.', 4000);
 }
 // how far you flew off a jump, and the flags where you and your friends came down furthest (src/farflag.js)
@@ -2565,7 +2578,7 @@ function onEvent(ev) {
     recorder.note(ev.time, trickWords(ev), trickPoints(ev)); award(progress.wall(ev)); const told = together.landed(ev);
     pop('Wall ride', `${ev.time.toFixed(1)} s · ${fmtFar(ev.up)} up${lineSaid(ev)}${told ? ` · +${told.points}` : ''}`);
   } else if (ev.type === 'ladder') {
-    award(progress.ladder()); if (ev.b.saw) pop('See-saw ridden', `up, over and down in ${ev.time.toFixed(1)} s`); else pop('Ladder ridden', `${fmtAlt(ev.len)} of planks · ${ev.time.toFixed(1)} s`);
+    award(progress.ladder()); if (ev.b.saw) pop('See-saw ridden', `up, over and down in ${ev.time.toFixed(1)} s`); else if (ev.b.log) pop('Log ride', `${fmtFar(ev.b.trunk)} along a tree trunk · ${ev.time.toFixed(1)} s`); else pop('Ladder ridden', `${fmtAlt(ev.len)} of planks · ${ev.time.toFixed(1)} s`);
   } else if (ev.type === 'sunk') {   // into an air bag, not on the wheels
     leapt = null; again.land(ev.airtime, 0); sound.flop(ev.impact); rig.kick(0.8); pop('Into the bag', `${esc(ev.why)} · ${ev.airtime.toFixed(1)} s air`);
   } else if (ev.type === 'crash') {
@@ -2920,4 +2933,4 @@ if (!qs.get('at') && PORTAL && PORTAL.land) {
   if (Number.isFinite(lat) && Number.isFinite(lon)) startRide({ ...(stand ? { at: stand.at } : {}), ...(f || {}), name: qs.get('n') || (f && f.name) || 'Trails', lat, lon, trail: qs.get('t') || (f && f.trail) || undefined, challenge, crew: (qs.get('crew') || '').toUpperCase() || undefined, daily: /^\d{4}-\d\d-\d\d$/.test(qs.get('d') || '') ? qs.get('d') : undefined, drawn: decodeTrail(qs.get('dl')) ? qs.get('dl') : undefined }).then(() => { if (stand && stand.lower && ride && mode === 'ride') toast(`Graphics are on ${stand.lower === 'low' ? 'Low' : 'Medium'} now, because they stopped twice. You can change that in Settings.`, 7000); });
   else showPicker();
 } else showPicker();
-window.__dirtline = { climb, pumps, laps, chase, pumpUp, toPump, bags, bagUp, landLight, get rubbing() { return rubV; }, get dual() { return dual; }, get dash() { return dash; }, notes, leaveNote, get noteNear() { return noteNear; }, fires, lightFire, firePlace, again, balls, throwBall, tilt, ready, decodeTrail, graphics: { get G() { return G; }, get Q() { return Q; }, get waits() { return gfxPanel.waits(); } }, behind, farBook, get ghost() { return ghostModel; }, desert, beams, get post() { return post; }, houseShade, evening, drawScene: (t) => S.draw(t, world && world.farRoot), stage: S, tmap, maker, layDrawn, trailLink, sketches, paused, get tumble() { return tumble; }, dust, strew, climbers, hedges, groundShade, wildlife, crowd, walkers, locals, field, stages, train, company, line: lineAhead, castShade, get frameNow() { return lastFrame; }, get swap() { return swap; }, screenRatio: () => (pic.post ? most() : own() * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; QN = effectiveQuality(q, DEV, settings.autoCap); Q = QUALITY[QN]; resize(); }, get quality() { return QN; }, dev: DEV, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage, peakLabels, tshade, treeShade, understory, birds, scaler };
+window.__dirtline = { storm, get storming() { return storming; }, climb, pumps, laps, chase, pumpUp, toPump, bags, bagUp, landLight, get rubbing() { return rubV; }, get dual() { return dual; }, get dash() { return dash; }, notes, leaveNote, get noteNear() { return noteNear; }, fires, lightFire, firePlace, again, balls, throwBall, tilt, ready, decodeTrail, graphics: { get G() { return G; }, get Q() { return Q; }, get waits() { return gfxPanel.waits(); } }, behind, farBook, get ghost() { return ghostModel; }, desert, beams, get post() { return post; }, houseShade, evening, drawScene: (t) => S.draw(t, world && world.farRoot), stage: S, tmap, maker, layDrawn, trailLink, sketches, paused, get tumble() { return tumble; }, dust, strew, climbers, hedges, groundShade, wildlife, crowd, walkers, locals, field, stages, train, company, line: lineAhead, castShade, get frameNow() { return lastFrame; }, get swap() { return swap; }, screenRatio: () => (pic.post ? most() : own() * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; QN = effectiveQuality(q, DEV, settings.autoCap); Q = QUALITY[QN]; resize(); }, get quality() { return QN; }, dev: DEV, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage, peakLabels, tshade, treeShade, understory, birds, scaler };

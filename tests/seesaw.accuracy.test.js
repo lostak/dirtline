@@ -34,7 +34,7 @@ function ride(w, v, from = 25) {
 test('planned from the trail alone: the same every time and in the area worker, never on a beginners\' trail, a road or a jump line', () => {
   const a = plan(), key = (l) => l.map((b) => `${b.id} ${b.path[1].x.toFixed(3)} ${b.path[1].z.toFixed(3)}`).sort(); assert.ok(a.length > 8 && a.length < L.length, `${a.length} see-saws, ${L.length} ladders`);
   assert.deepEqual(key(plan([...area.trails].reverse())), key(a)); assert.equal(plan(area.trails, 0).length, 0); assert.ok(plan(area.trails, LADDERS.SHARE.woods).length < a.length);
-  const all = laddersOf(area.trails, P, F); assert.deepEqual(key(all.filter((b) => b.saw)), key(a)); assert.deepEqual(key(all.filter((b) => !b.saw)), key(L), 'and the ladders stayed where they were');
+  const all = laddersOf(area.trails, P, F); assert.deepEqual(key(all.filter((b) => b.saw)), key(a)); assert.deepEqual(key(all.filter((b) => !b.saw && !b.log)), key(L), 'and the ladders stayed where they were');
   const by = {};
   for (const b of a) {
     const t = area.trails.find((q) => q.id === b.id); by[b.id] = (by[b.id] || 0) + 1; assert.ok(t.kind === 'mtb' && t.diff !== 0 && !LADDERS.SMOOTH.test(t.name || '')); near(b.L, S.LONG, 1e-9);

@@ -23,6 +23,7 @@ import { BAG, FOOT, missing, spotOn } from './airbag.js';
 import { HIP, carried, carve, easy, leftOf } from './hips.js';
 import { MANUAL, leaveManual, stepManual, string } from './manual.js';
 import { WALL, rideWall, turned } from './wallride.js';
+import { LOGS } from './logs.js';
 import { bikeOf, rollOf, gripOf } from './bikes.js';
 import { springs, treadOn } from './setup.js';
 import { MOTOR, stepMotor } from './emotor.js';
@@ -251,8 +252,9 @@ function groundStep(world, b, inp, dt, ev) {
   }
   // trail assist: gently hold the line when you aren't steering hard
   let help = 0; const mine = clamp((Math.abs(inp.steer) - ASSIST.GIVE[0]) / (ASSIST.GIVE[1] - ASSIST.GIVE[0]), 0, 1);
+  const H = s.hold, held = H ? H.k : 0;   // (a log ride: it is narrow, so the line along its middle is held more tightly: src/logs.js)
   if (TUNING.assist > 0 && s.dir && s.dist < 5 && mine < 1 && spd > 1.5) {
-    let dx = s.dir.x, dz = s.dir.z, bend = s.bend || 0;   // (bend: how sharply the line itself turns here, 1/m: a tight loop is not held by looking along it alone)
+    let dx = s.dir.x, dz = s.dir.z, bend = (s.bend || 0) * (1 - held); if (H) { const e = Math.sign(dx * H.dir.x + dz * H.dir.z) || 1; dx += (H.dir.x * e - dx) * held; dz += (H.dir.z * e - dz) * held; }   // (bend: how sharply the line itself turns here, 1/m: a tight loop is not held by looking along it alone)
     if (dx * flat.x + dz * flat.z < 0) { dx = -dx; dz = -dz; bend = -bend; }
     const err = Math.atan2(flat.x * dz - flat.z * dx, flat.x * dx + flat.z * dz); // + = trail bends right
     if (Math.abs(err) < 0.7) {
@@ -261,8 +263,9 @@ function groundStep(world, b, inp, dt, ev) {
       // (not on a wall ride: as high as you steered up it you stay, only its top is not for riding over)
       if (s.dist > 0.6 && s.cx != null && !(s.wall && s.wall.b < s.wall.top - WALL.ROOM)) {
         const tx = s.cx - b.p.x, tz = s.cz - b.p.z, L = Math.hypot(tx, tz) || 1;
-        w += ((tx * r.x + tz * r.z) / L) * Math.min(1.5, s.dist) * 0.9 * dt * TUNING.assist * (1 - mine);
+        w += ((tx * r.x + tz * r.z) / L) * Math.min(1.5, s.dist) * 0.9 * dt * TUNING.assist * (1 - mine) * (1 - held);
       }
+      if (H) w += (H.dir.z * r.x - H.dir.x * r.z) * H.c * LOGS.HOLD * held * dt * TUNING.assist * (1 - mine);
     }
   }
   if (s.wall) help += turned(s.wall, b.p, flat, u) * TUNING.assist;

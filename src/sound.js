@@ -10,6 +10,7 @@
 //   closes it when the page is unloaded.
 import { brookGain, crackleGain, crackleLoop, cricketGain, cricketLoop } from './ambience.js';
 import { WOODWORK } from './bridges.js';
+import { rng } from './geo.js';
 import { windLeft } from './slipstream.js';
 import { humOf } from './emotor.js';
 import { cadence } from './legs.js';
@@ -43,6 +44,12 @@ export const creakGain = (snow, speed, onTrail) => SNOWY.CREAK * clamp(snow, 0, 
 export const slapRate = (rough, speed, suspV) => clamp(rough, 0, 1) * Math.min(1, speed / 6) * 5 + Math.min(4, Math.max(0, suspV) * 3);
 // wind: quadratic with speed, airier and louder once the tyres leave the ground
 export const windGain = (speed, air) => Math.min(air ? 0.6 : 0.5, speed * speed * (air ? 0.0013 : 0.0009));
+// thunder: how loud beside the ride, its bands (Hz at the start, share, resonance), and the waves it rolls in: [s after it begins, how loud 0 .. 1, s it takes]
+export const THUNDER = { LOUD: 0.95, BANDS: [[115, 1, 0.7], [360, 0.42, 0.5]], WAVE: 0.62 };
+export function rollOf(seed, long, crack) {
+  const r = rng(seed), out = [[0, 0.55 + 0.45 * crack, crack > 0.15 ? 0.015 : 0.22]]; let t = 0.12 + 0.2 * r();
+  while (t < long) { const k = (1 - t / long) ** 1.3; out.push([t, k * (0.25 + 0.75 * r()), 0.07 + 0.12 * r()]); t += THUNDER.WAVE * (0.35 + 0.9 * r()); } return out;
+}
 // rain: a steady hiss under the ride, by how hard it rains (0..1)
 export const rainGain = (rain) => 0.13 * Math.min(1, Math.max(0, rain));
 
@@ -167,6 +174,16 @@ export class Sound {
     if (!this.shot()) return; const c = this.ctx, t = c.currentTime, g = c.createGain(), l = c.createBiquadFilter(), p = c.createStereoPanner ? c.createStereoPanner() : c.createGain(), v = 0.2 * Math.min(1, 70 / Math.max(1, d)) ** 0.7 * Math.max(0, 1 - d / 1000); if (p.pan) p.pan.value = clamp(pan, -1, 1) * 0.7;
     l.type = 'lowpass'; l.frequency.value = callCut(d) * 0.3; l.connect(g).connect(p).connect(this.master); const tones = west ? HORN.chord.map((f) => [0, 7, f]) : HORN.two; g.gain.setValueAtTime(west ? 0 : v, t); if (west) for (const [a, b] of HORN.west) { g.gain.setTargetAtTime(v, t + a, 0.05); g.gain.setTargetAtTime(0, t + b, 0.12); }
     for (const [a, b, f] of tones) { const o = c.createOscillator(), q = c.createGain(); o.type = 'sawtooth'; o.frequency.value = f; q.gain.value = west ? 0.3 : 0.8; o.connect(q).connect(l); o.start(t + a); o.stop(t + b); }
+  }
+  // thunder (src/storm.js thunderOf): loud 0 .. 1, long s, crack 0 .. 1 how near; pan; seed: the same roll for everybody. It rolls in waves, each
+  // lower and softer than the one before; close by it begins with a crack. Part of it lies where a phone's speaker still has something to give
+  thunder({ loud, long, crack, pan = 0, seed = 1 }) {
+    if (!this.shot()) return; const c = this.ctx, t = c.currentTime, out = c.createGain(), p = c.createStereoPanner ? c.createStereoPanner() : c.createGain(); if (p.pan) p.pan.value = clamp(pan, -1, 1) * 0.5; out.gain.value = THUNDER.LOUD * loud; out.connect(p).connect(this.master);
+    for (const [f, k, q] of THUNDER.BANDS) {
+      const s = c.createBufferSource(), l = c.createBiquadFilter(), g = c.createGain(); s.buffer = this.noiseBuf; s.loop = true; l.type = 'lowpass'; l.Q.value = q; l.frequency.setValueAtTime(f * (1 + crack), t); l.frequency.exponentialRampToValueAtTime(f * 0.45, t + long);
+      g.gain.setValueAtTime(0, t); for (const [at, v, soft] of rollOf(seed, long, crack)) g.gain.setTargetAtTime(v * k, t + at, soft); g.gain.setTargetAtTime(0, t + long, 0.35); s.connect(l).connect(g).connect(out); s.start(t, (seed % 97) / 97); s.stop(t + long + 2);
+    }
+    if (crack > 0.15) { this.burst(0.34 * crack * loud, 2300, 0.5, 0.28); this.burst(0.3 * crack * loud, 900, 0.6, 0.5); }
   }
   // the bell of a crossing whose lamps are on, struck once a call: { d, pan } or null
   bell(b) {

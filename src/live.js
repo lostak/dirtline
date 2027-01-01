@@ -6,6 +6,7 @@
 // sunPosition is NOAA's low-precision solar position (good to ~0.1 degree for this century). Pure (tested).
 
 import { moonPosition, nightLight, moonSide } from './night.js';
+import { thundery, stormy } from './storm.js';
 
 const rad = Math.PI / 180;
 // the sun's height above the horizon and its compass bearing (degrees; 0 north, 90 east) at (lat, lon), time t (ms UTC)
@@ -88,11 +89,11 @@ export function liveLight(LIGHTS, lat, lon, t, weather = null) {
   const dir = mix.map((v) => v / ml);
   if (weather && rainy(weather.code)) {
     // rain by day, rain at night (the rain's flat light dimmed to the night's, the lamp on)
-    const R = { ...LIGHTS.rain, dir: [dir[0] * 0.3, 0.9, dir[2] * 0.3] };
-    if (!(nw > 0)) return { L: R, name: 'rain', el, az, moon };
+    const storm = thundery(weather.code), R = { ...(storm ? stormy(LIGHTS.rain) : LIGHTS.rain), dir: [dir[0] * 0.3, 0.9, dir[2] * 0.3] };
+    if (!(nw > 0)) return { L: R, name: 'rain', el, az, moon, storm };
     const L = blendLights([[R, 1 - nw], [{ ...night, disc: 0, stars: 0 }, nw]]);
     L.dir = R.dir; L.wet = 1; L.rain = 1; L.cloud = 1;
-    return { L, name: nw > 0.5 ? 'night' : 'rain', el, az, moon };
+    return { L, name: nw > 0.5 ? 'night' : 'rain', el, az, moon, storm };
   }
   let parts = [[LIGHTS.day, m.day], [LIGHTS.golden, m.golden], [LIGHTS.dusk, m.dusk], [night, nw]].filter(([P, w]) => P && w > 0);
   const cover = weather ? (grey(weather.code) ? 100 : weather.cloud ?? 0) : 0;
