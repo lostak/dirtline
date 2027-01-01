@@ -476,8 +476,9 @@ export function growBark(loader, up = (fn) => fn()) {
 }
 // Up close a painted needle is a blade 3 cm wide, like a maple leaf's lobe. Where one of its texels covers more than a
 // pixel (FADE: texels a pixel, gone by the second), it splits along its own way into STRANDS a texel, SHORT as long;
-// CUT: how deep the gaps bite, LIT: from the shade between two needles to a needle's lit side.
-export const NEEDLES = { FADE: [0.95, 1.5], STRANDS: 0.85, SHORT: 0.12, CUT: 1.5, LIT: [0.4, 1.35] };
+// CUT: how deep the gaps bite, LIT: from the shade between two needles to a needle's lit side. FUZZ: the alpha from which a
+// twig begins to cover a pixel, and covers all of it, where the frame is smoothed: a brush of needles has no outline
+export const NEEDLES = { FADE: [0.95, 1.5], STRANDS: 0.85, SHORT: 0.12, CUT: 1.5, LIT: [0.4, 1.35], FUZZ: [0.3, 0.85] };
 // White bark (birch, aspen) and a gum's have a colour of their own; the light and shade the geometry gives the trunk stays
 export const WHITE = { BARK: [0.6, 0.585, 0.52], INK: [0.045, 0.04, 0.035], FOOT: [0.25, 1.5] };
 export const GUM = { CREAM: [0.6, 0.53, 0.42], GREY: [0.3, 0.27, 0.23], RUST: [0.33, 0.2, 0.12], FOOT: [0.7, 2.1] };
@@ -580,6 +581,14 @@ export function wearFoliage(sh, window = true) {
       #ifdef USE_FOG
         if (leafy < 0.5 && dot(vFogV, vFogV) < seeReach2() && seeHole(vFogV, 0.0) > seeDots(gl_FragCoord.xy)) diffuseColor.a = 0.0;
       #endif` : ''}`)
+    .replace('#include <alphatest_fragment>', `
+      #ifdef ALPHA_TO_COVERAGE
+        // needles too small to be seen one by one: what they cover of a pixel, not a leaf-like lobe with a hard edge
+        bool fuzz = leafy > 0.5 && (vFol.y < ${FOL.NEEDLE[3].toFixed(2)} || vFol.x > ${FOL.BURST[0].toFixed(2)}); float fuzzW = fwidth(diffuseColor.a);
+        diffuseColor.a = fuzz ? smoothstep(${NEEDLES.FUZZ.map(f2).join(', ')}, diffuseColor.a) : smoothstep(alphaTest, alphaTest + fuzzW, diffuseColor.a); if (diffuseColor.a == 0.0) discard;
+      #else
+        #include <alphatest_fragment>
+      #endif`)
     .replace(MATTER_AT, `${FOLIAGE(`vFol.y < ${FOL.NEEDLE[3].toFixed(2)} || vFol.x > ${FOL.BURST[0].toFixed(2)}`)}\n${MATTER_AT}`)
     .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
       normal = normalize(vNormal);

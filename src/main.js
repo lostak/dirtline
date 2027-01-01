@@ -137,7 +137,8 @@ import { dailyPanelHtml, dailyResultHtml, streakNote } from './dailyview.js';
 import { startSW } from './swclient.js';
 import { portalName, portalFromPage, PortalSdk, loadSdk } from './portal.js';
 import { filterWords, cleanName, cleanMap } from './wordfilter.js';
-import { Recorder, MARKS, marksOf, markAt, Player, camAt, CAMS, CAM_NAME, photoScale, photoName, photoCaption, fmtClock, liftOf } from './replay.js';
+import { clock } from './clock.js';
+import { Recorder, MARKS, marksOf, markAt, Player, CAMS, CAM_NAME, camAt, photoScale, photoName, photoCaption, fmtClock, liftOf } from './replay.js';
 import { Company, withWords } from './company.js';
 
 const $ = (id) => document.getElementById(id);
@@ -276,15 +277,16 @@ const today = () => Math.floor(Date.now() / 864e5);
 // own: pixels drawn for a CSS pixel at scale 1. With the post pass the screen's canvas keeps its size (most) and the scene is drawn at fewer pixels
 // and sharpened up to it (src/post.js); without it the canvas itself changes size
 // (a sharpness the player has fixed is a share of the screen's own, and stays)
-const own = () => (Q.res ? most() * Q.res : Math.min(devicePixelRatio || 1, Q.dpr)), most = () => Math.min(devicePixelRatio || 1, Q.res ? SHARPEST : Q.sharp || Q.dpr);
+const own = () => (S.size ? 1 : Q.res ? most() * Q.res : Math.min(devicePixelRatio || 1, Q.dpr)), most = () => (S.size ? 1 : Math.min(devicePixelRatio || 1, Q.res ? SHARPEST : Q.sharp || Q.dpr));
 // how many pixels a CSS pixel the scene is drawn at in this frame
-const drawnAt = () => (replay && replay.shoot ? photoScale(innerWidth, innerHeight, devicePixelRatio) : Math.min(most(), own() * scaler.scale));
+const drawnAt = () => (S.size ? 1 : replay && replay.shoot ? photoScale(innerWidth, innerHeight, devicePixelRatio) : Math.min(most(), own() * scaler.scale));
 const resetSharp = () => { if (Q.res) { scaler.max = 1; scaler.reset(); return; } scaler.min = Q.post ? 0.5 : 0.55; scaler.max = Math.max(1, most() / own()); scaler.reset(ceilOf(settings.sharp, QK, today()), Q.post ? keptScale(settings.res, QK, today()) || startScale(innerWidth, innerHeight, own(), isTouch) : 1); };
 // what this device settled on is where its next ride begins
 // (unless the picture's size turned out not to be what's slow)
 const keepRes = () => { const scale = Math.min(1, scaler.scale); if (!Q.post) return; if (scaler.futile) delete settings.res; else settings.res = { q: QK, scale, day: today() }; saveSettings(); };
 scaler.onCeil = (ceil) => { settings.sharp = { q: QK, ceil, day: today() }; saveSettings(); };
 resetSharp();
+const vw = () => (S.size ? S.size[0] : innerWidth), vh = () => (S.size ? S.size[1] : innerHeight);   // the picture's size: the page's, or a film's own
 const resize = () => S.resize(pic.post ? most() : own() * scaler.scale);
 addEventListener('resize', () => { resize(); globe && globe.resize(); });
 resize();
@@ -367,7 +369,7 @@ addEventListener('keydown', (e) => {
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   sound.wake(soundWanted());
   if (replay) {
-    // in a replay: Space pause, arrows skip 2 s (Shift: one frame), C camera, F photo, V / Esc back to riding
+    // in a replay: Space pause, arrows skip 2 s (Shift: one frame), C camera, F photo, R film, V / Esc back to riding
     if (e.code === 'ArrowLeft') replaySeek(replay.player.t - (e.shiftKey ? 1 / 30 : 2));
     if (e.code === 'ArrowRight') replaySeek(replay.player.t + (e.shiftKey ? 1 / 30 : 2));
     if (e.repeat) return;
@@ -376,6 +378,7 @@ addEventListener('keydown', (e) => {
     if (e.code === 'Space') replayToggle();
     if (e.code === 'KeyC') setReplayCam(CAMS[(CAMS.indexOf(replay.cam) + 1) % CAMS.length]);
     if (e.code === 'KeyF') takePhoto();
+    if (e.code === 'KeyR') openFilm();
     if (e.code === 'KeyV') closeReplay();
     return;
   }
@@ -1614,7 +1617,7 @@ function recState() {
   const b = bike;
   rec.x = b.p.x; rec.y = b.p.y; rec.z = b.p.z; rec.yaw = drawYaw(b); rec.pitch = drawPitch(b); rec.lean = b.lean; rec.steer = b.steer; rec.susp = b.susp;
   rec.crouch = Math.max(b.charge, b.grounded ? pose.absorb : 0.25); rec.wheel = b.wheel; rec.crank = ride.crank || 0; rec.crash = b.crashed > 0 ? 1 : 0; rec.spin = b.crashSpin;
-  rec.speed = b.speed; rec.skid = b.skid; rec.fwd = b.up > 0 ? 0 : inp.lean;
+  rec.speed = b.speed; rec.skid = b.skid; rec.brk = b.brakeOn || 0; rec.fwd = b.up > 0 ? 0 : inp.lean;
   if (b.crashed && !tumble) startTumble(b);
   rec.fall = b.crashed && tumble ? tumble.id : 0; rec.ft = rec.fall ? tumble.t : 0;
   rec.sf = pose.suspF; rec.sr = pose.suspR; rec.da = pose.steerAngle; rec.stance = pose.stance; rec.look = pose.look; rec.stand = pose.stand; rec.up = b.up; rec.air = airborne.k; rec.ref = airborne.ref; rec.roll = airborne.roll; for (const k of STYLE_KEYS) rec[k] = b.sty[k];
@@ -1632,7 +1635,7 @@ function openReplay(ofRun) {
   const from = run ? 0 : recorder.t - clip.duration;
   replay = { clip, run, company: run ? run.company || [] : company.clip(from, recorder.t), who: null, past: [], on: null, player: new Player(clip), cam: 'auto', free: { yaw: 0, pitch: 0.35, dist: 6 }, f: clip.sample(0), resOpen: !$('result').classList.contains('hide'), shoot: false, shotOpen: false, uiT: 1, raceAt: field.on ? (run ? (run.race && run.race === field.who ? 0 : null) : ride.run && ride.run.race && ride.run.recFrom != null ? recorder.t - clip.duration - ride.run.recFrom : null) : null };
   keys.clear(); for (const k of Object.keys(touch)) touch[k] = typeof touch[k] === 'number' ? 0 : false;
-  document.querySelectorAll('#touch .on').forEach((b) => b.classList.remove('on')); $('knob').style.transform = '';
+  needFilm(); document.querySelectorAll('#touch .on').forEach((b) => b.classList.remove('on')); $('knob').style.transform = '';
   for (const id of ['result', 'hud', 'touch', 'tut', 'count']) $(id).classList.add('hide');
   ghostModel.visible = false; tracks.lift(); lineAhead.hide();
   $('rpKind').textContent = run ? 'Run replay' : 'Instant replay';
@@ -1648,7 +1651,7 @@ function openReplay(ofRun) {
 function closeReplay() {
   if (!replay) return;
   const r = replay;
-  closeShot();
+  closeShot(); if (r.filming) closeFilm();   // (one being made is stopped first, then its panel closes)
   replay = null; together.endPast(); raisePicture(0);
   $('replay').classList.add('hide');
   $('hud').classList.remove('hide'); $('touch').classList.toggle('hide', !isTouch);
@@ -1693,6 +1696,7 @@ function setReplayCam(c) {
 }
 function stepReplay(dt) {
   const r = replay;
+  if (film) { r.player.playing = film.wait <= 0; r.player.speed = 1; r.player.t = film.line.at[film.i]; replayAt(); return; }
   if (!r.scrub) r.player.tick(dt);
   const g = r.going; if (g && (r.player.t > g.until || r.player.t < g.from || r.player.ended)) { if (r.player.speed === g.speed) r.player.setSpeed(g.was.speed); if (r.cam === g.cam) r.cam = g.was.cam; if (r.who === g.who) r.who = g.was.who; r.going = null; }
   replayAt();
@@ -1744,7 +1748,7 @@ function replayFrame(dt, now) {
   setFirstPerson(rider, false);
   ghostModel.visible = false;
   if (r.player.playing) for (const p of [{ f: r.f, model: rider }, ...r.past]) if (p.model && !(p.f.crash > 0)) breath(p.model, p.f.yaw, p.f.speed, gone); airs(dt);
-  world.level(f.y); const k = r.group && r.cam === 'group' ? r.group.view() : camAt(r.cam, on.clip, on.t, (x, z) => world.height(x, z), r.free);
+  world.level(f.y); const k = r.group && r.cam === 'group' ? r.group.view() : (film && on.clip === film.clip ? FM.filmCam.bind(null, r.cam, film.shots) : camAt.bind(null, r.cam))(on.clip, on.t, (x, z) => world.height(x, z), r.free);
   rpEye.set(k.eye.x, k.eye.y, k.eye.z); rpLook.set(k.look.x, k.look.y, k.look.z);
   if (fell) {   // the recording knows where the bike came down; the camera goes along with the rider
     const h = heart(trackAt(fell.track, f.ft), fell.o, 0.85), q = Math.min(1, f.ft * 2.5), x = (h.x - f.x) * q, y = (h.y - f.y - 0.7) * q, z = (h.z - f.z) * q;
@@ -1753,10 +1757,10 @@ function replayFrame(dt, now) {
   if (k.kind !== 'free' && k.kind !== 'group' && !f.crash) clearSight(rpLook, rpEye);
   if (r.group && r.group.wait > 0 && --r.group.wait === 0) takePhoto();   // (a few pictures first: the grass and the leaves are laid out for where you look)
   S.camera.position.copy(rpEye); S.camera.lookAt(rpLook);
-  const fov = baseFov(innerWidth / innerHeight) + (k.kind === 'drone' ? -6 : k.kind === 'trailside' ? -10 : 0);
+  const fov = baseFov(vw() / vh()) + (k.kind === 'drone' ? -6 : k.kind === 'trailside' ? -10 : 0);
   if (Math.abs(S.camera.fov - fov) > 0.05) { S.camera.fov = fov; S.camera.updateProjectionMatrix(); }
   r.lowT = (r.lowT || 0) - dt; if (r.lowT <= 0) { r.lowT = 0.5; const a = $('rpTop').getBoundingClientRect(), b = $('rpBar').getBoundingClientRect(); r.lift = b.height && !r.shotOpen ? liftOf(innerHeight, a.bottom, b.top) : 0; }
-  raisePicture(r.shoot ? 0 : r.lift);
+  raisePicture(r.shoot || film ? 0 : r.lift);
   r.uiT += dt;
   if (r.uiT > 0.066) { r.uiT = 0; renderReplay(); }
 }
@@ -1817,7 +1821,7 @@ function composePhoto() {
   }, 'image/png'));
 }
 function closeShot() {
-  const r = replay; if (!r || !r.shotOpen) return;
+  const r = replay; if (!r || !r.shotOpen) return; if (r.filming) { closeFilm(); return; }
   r.shotOpen = false;
   if (r.photo && r.photo.url) URL.revokeObjectURL(r.photo.url);
   r.photo = null;
@@ -1826,6 +1830,87 @@ function closeShot() {
   if (r.group) { r.group = null; closeReplay(); return; }   // (a group photo came by itself: back to riding)
   renderReplay();
 }
+// what a replay sounds like: worked out from the recording (src/ears.js), at the pace it is played; silence while it stands
+// (that, and films, come with the first replay somebody opens: src/filming.js)
+let FM = null, filmMod = null, ears = null, earsOn; const needFilm = () => (filmMod ||= import('./filming.js').then((m) => { ears = new m.Ears(); return (FM = m); }, () => (filmMod = null)));
+function hearReplay() {
+  if (!ears) return null; const r = replay, on = r.on, f = on && on.f; if (!f || !(film ? film.wait <= 0 : r.player.playing) || !film && (r.scrub || r.shotOpen)) { ears.forget(); sound.planks = false; return null; }
+  if (earsOn !== on.id) { earsOn = on.id; ears.forget(); } world.level(f.y); const s = world.surface(f.x, f.z), then = ears.step(on.t, f, { y: world.height(f.x, f.z), onTrail: s.onTrail, rough: s.rough }, film ? film.line.rate[film.i] : r.player.speed); if (!then) return null;
+  const roll = then.bike.grounded && f.speed > 0.5; sound.planks = roll && world.onWood(f.x, f.z); sound.loam = roll && !sound.planks ? world.loamAt(f.x, f.z) : 0; if (!on.id) then.bike.tyres = bike.tyres;
+  for (const ev of then.events) { sound.event(ev); if (ev.type === 'crash') sound.thud(6); else if (world.deepAt(f.x, f.z) > LAKE_JUMP) sound.splash(Math.min(3, 0.8 + ev.impact * 0.3)); else if (world.bag(f.x, f.z)) sound.flop(ev.impact); else sound.thud(ev.impact); }
+  return then;
+}
+
+// ---------- a film of it ----------
+// The replay as a video to keep or send on (src/film.js plans it, src/filming.js makes the file). The game draws it a picture at a time, at the
+// film's own size, as fast as this device can; the page shows each as it is made.
+let film = null, filmShort = 0;
+const FILM_SET = ['filmShape', 'filmSlow', 'filmWords', 'filmSound'], filmOn = (k) => settings[k] !== '0', filmShape = () => (FM.SHAPES[settings.filmShape] ? settings.filmShape : isTouch ? 'tall' : 'wide');
+const followed = (r) => (r.on && r.on.id ? r.company.find((c) => c.id === r.on.id).marks : r.clip.marks);
+async function openFilm() {
+  const had = replay; if (!had || had.shotOpen || had.group) return;
+  if (typeof VideoEncoder !== 'function') { toast('This browser cannot make videos. Chrome, Edge, Safari and Firefox on a computer can.', 4200); return; }
+  if (!FM && !await needFilm()) { toast('That did not load. Check your connection and try again.', 3600); return; } const r = replay; if (r !== had || r.shotOpen) return;
+  r.filming = { was: { playing: r.player.playing, t: r.player.t, speed: r.player.speed }, takes: FM.takes(followed(r), r.player.t, r.clip.duration), pick: 0, made: null, state: 'ask' };
+  r.player.playing = false; r.shotOpen = true; $('replay').classList.add('shooting'); $('film').classList.remove('hide'); drawFilm(); renderReplay();
+}
+const filmPlan = (r) => { const T = r.filming.takes[r.filming.pick], marks = followed(r); return { take: T, line: FM.timeline(T.from, T.to, filmOn('filmSlow') ? FM.slowed(T, marks) : []) }; };
+function drawFilm() {
+  const r = replay, F = r && r.filming; if (!F) return; const el = $('film'); el.dataset.state = F.state;
+  if (F.state === 'ask') {
+    $('filmWhat').innerHTML = F.takes.map((t, i) => `<button data-i="${i}" class="${i === F.pick ? 'on' : ''}" aria-pressed="${i === F.pick}"><b>${t.what === 'trick' ? esc(t.mark.words) : t.what === 'here' ? `${FM.FILM.HERE} s from here` : r.run && t.from === 0 && t.to === r.clip.duration ? 'The whole run' : t.to - t.from < r.clip.duration - 0.1 ? `${Math.round(t.to - t.from)} s round here` : 'All of it'}</b><small>${t.what === 'trick' ? `${t.mark.points.toLocaleString()} points` : `${fmtClock(t.from).replace(/\.\d$/, '')} to ${fmtClock(t.to).replace(/\.\d$/, '')}`}</small></button>`).join('');
+    document.querySelectorAll('#filmShape button').forEach((b) => { const on = b.dataset.v === filmShape(); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+    for (const k of FILM_SET.slice(1)) { const b = $(k), on = filmOn(k); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
+    $('filmGo').textContent = `Make the video · ${Math.round(filmPlan(r).line.at.length / FM.FILM.FPS)} s`;
+  }
+  if (F.state === 'done') { const M = F.made; $('filmSave').href = M.url; $('filmSave').download = M.name; $('filmSay').textContent = `${Math.round(M.secs)} s · ${M.size[0]} × ${M.size[1]} · ${FM.fmtSize(M.blob.size)}${filmOn('filmSound') && !M.sound ? ' · without sound: this browser cannot put it in' : ''}`; $('filmShare').classList.toggle('hide', !navigator.canShare); }
+}
+async function makeFilm() {
+  const r = replay, F = r && r.filming; if (!F || F.state !== 'ask' || film) return; F.state = 'wait'; drawFilm(); filmBar(0, 'Getting ready');
+  const low = QN === 'low' ? 720 : 1080, now = () => replay === r && r.filming === F && F.state === 'wait';
+  let size = null, how = null; for (const px of filmShort ? [filmShort] : [low, 720]) { size = FM.sizeOf(filmShape(), px); how = await FM.pickPictures(size); if (how) break; } if (!now()) return;
+  if (!how) { F.state = 'ask'; toast('This device cannot make videos of that size.', 3600); drawFilm(); return; }
+  const { take, line } = filmPlan(r), off = r.player.t - r.on.t, marks = followed(r), clip = r.on.clip, near = marks.filter((m) => m.t > take.from && m.t - m.secs < take.to), cv = document.createElement('canvas'); [cv.width, cv.height] = size;
+  const cap = photoCaption({ trail: r.run ? r.run.route.name : '', place: ride.place.name, speed: null, clock: r.run && take.what === 'all' ? fmtTime(r.run.time) : '', rider: r.on.id ? r.on.who.name : '' });
+  F.state = 'make'; F.name = FM.filmName(photoName(ride.place.name, r.run ? r.run.route.name : '', new Date())); ears.forget(); clock.hold();
+  film = { line, size, cv, g: cv.getContext('2d', { alpha: false }), enc: new FM.Filming(how), i: 0, n: line.at.length, wait: FM.FILM.SETTLE, clip, shots: FM.shotsOf(clip, take.from - off, take.to - off, near.map((m) => ({ ...m, t: m.t - off }))), marks, cap, words: filmOn('filmWords'), tape: filmOn('filmSound') ? new FM.Tape(sound) : null, barT: 0 };
+  if (!film.tape) { film.mute = new FM.Tape(sound); film.mute.on = false; } document.body.classList.add('filming'); S.size = size; resize(); drawFilm();
+}
+const filmBar = (k, say) => { $('filmBar').firstElementChild.style.width = `${(k * 100).toFixed(1)}%`; $('filmBar').setAttribute('aria-valuenow', Math.round(k * 100)); $('filmDoing').textContent = say; };
+// before each of its pictures: the time it takes in the world
+function filmStep() { const F = film, tape = F.tape; if (tape) { tape.at = F.i; tape.on = F.wait <= 0; } const dt = (F.wait > 0 ? 1 : F.line.rate[Math.max(0, F.i - 1)]) / FM.FILM.FPS; clock.step(dt); return dt; }
+// and after it: into the film
+function filmShot() {
+  const F = film; if (F.wait > 0) { F.wait--; return; } const [W, H] = F.size;
+  F.g.drawImage(S.renderer.domElement, 0, 0, W, H); if (F.words) FM.write(F.g, W, H, FM.wordsAt(F.i, F.n, F.line, F.marks), { ...F.cap, speed: Math.round(replay.on.f.speed * (settings.units === 'imperial' ? 2.23694 : 3.6)), unit: settings.units === 'imperial' ? 'MPH' : 'KM/H' });
+  F.enc.add(F.cv, F.i); F.i++; if (F.enc.failed) { console.warn('film', F.enc.failed); endFilm(); filmBack('The video could not be made on this device.'); return; }
+  const now = performance.now(); if (now - F.barT > 120 || F.i === F.n) { F.barT = now; filmBar(F.i / F.n * 0.96, `${Math.floor(F.i / FM.FILM.FPS)} of ${Math.round(F.n / FM.FILM.FPS)} s`); }
+  if (F.i >= F.n) finishFilm();
+}
+// the game has its screen, its clock and its sound back
+function endFilm() { const F = film; if (!F) return; film = null; for (const t of [F.tape, F.mute]) if (t) t.stop(); clock.free(); S.size = null; resize(); lastFrame = performance.now(); photoFrame = true; document.body.classList.remove('filming'); ears.forget(); const r = replay; if (r) { Object.assign(r.player, r.filming ? { speed: r.filming.was.speed, t: r.filming.was.t } : {}, { playing: false }); replayAt(); } }
+async function finishFilm() {
+  const F = film, r = replay, D = r.filming; endFilm(); D.state = 'pack'; drawFilm(); filmBar(0.97, 'Adding the sound');
+  let made = null; try { made = await F.enc.finish(F.tape); } catch (e) { console.warn('film', e); }
+  if (replay !== r || r.filming !== D || D.state !== 'pack') return; if (!made) { filmBack('The video could not be made on this device.'); return; }
+  D.made = { ...made, name: D.name, size: F.size, cap: F.cap, url: URL.createObjectURL(made.blob) }; D.state = 'done'; drawFilm(); const v = $('filmShow'); v.src = D.made.url; v.play().catch(() => {});
+}
+// back to what can be chosen: stopped, failed, or another one
+function filmBack(why) { const F = replay && replay.filming; if (!F) return; if (film) { film.enc.stop(); endFilm(); } dropFilm(F); F.state = 'ask'; if (why) toast(why, 3600); drawFilm(); }
+function dropFilm(F) { const v = $('filmShow'); v.pause(); v.removeAttribute('src'); v.load(); $('filmSave').href = '#'; if (F.made) URL.revokeObjectURL(F.made.url); F.made = null; }
+function closeFilm() {
+  const r = replay, F = r && r.filming; if (!F) return; if (F.state === 'make' || F.state === 'pack' || F.state === 'wait') { filmBack(); return; }
+  dropFilm(F); r.filming = null; r.shotOpen = false; $('film').classList.add('hide'); $('replay').classList.remove('shooting'); r.player.playing = F.was.playing; renderReplay();
+}
+$('filmWhat').addEventListener('click', (e) => { const b = e.target.closest('button'), F = replay && replay.filming; if (b && F) { F.pick = +b.dataset.i; drawFilm(); } });
+$('filmShape').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { settings.filmShape = b.dataset.v; saveSettings(); drawFilm(); } });
+for (const k of FILM_SET.slice(1)) $(k).onclick = () => { settings[k] = filmOn(k) ? '0' : '1'; saveSettings(); drawFilm(); };
+$('filmGo').onclick = makeFilm; $('filmStop').onclick = () => filmBack(); $('filmAgain').onclick = () => filmBack(); for (const id of ['filmShut', 'filmShut2']) $(id).onclick = closeFilm;
+$('filmSave').addEventListener('click', (e) => { if (!replay || !replay.filming || !replay.filming.made) e.preventDefault(); else toast('Video saved', 1500); });
+$('filmShare').onclick = async () => {
+  const M = replay && replay.filming && replay.filming.made; if (!M) return; const file = new File([M.blob], M.name, { type: 'video/mp4' });
+  try { if (navigator.canShare && navigator.canShare({ files: [file] })) await navigator.share({ files: [file], title: 'Dirtline', text: [M.cap.title, M.cap.line].filter(Boolean).join(' · ') }); else $('filmSave').click(); } catch { /* cancelled */ }
+};
 $('bReplay').onclick = () => openReplay(!$('result').classList.contains('hide'));
 $('resReplay').onclick = () => openReplay(true);
 $('rpClose').onclick = closeReplay;
@@ -1833,6 +1918,7 @@ $('rpPlay').onclick = replayToggle;
 $('rpMarks').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) replayMark(+b.dataset.i); });
 $('rpWho').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) replayWho(b.dataset.who || null); });
 $('rpShot').onclick = takePhoto;
+$('rpFilm').onclick = openFilm;
 $('rpSeek').addEventListener('pointerdown', () => { if (replay) replay.scrub = true; });
 $('rpSeek').addEventListener('input', (e) => { if (replay) { replay.player.seek(+e.target.value); replayAt(); renderReplay(); } });
 const endScrub = (e) => { if (replay) replay.scrub = false; e.target.blur(); };
@@ -1945,7 +2031,7 @@ function openAnew() {
 $('c').addEventListener('webglcontextlost', (e) => {
   e.preventDefault(); if (gone) gone.wait.back();
   const now = lossesOf(tabs('dirtline:losses')); tabs('dirtline:losses', now.list);
-  $('c').style.visibility = 'hidden'; sound.sleep(); keys.clear();   // (a canvas without graphics is drawn white, with a sad face)
+  $('c').style.visibility = 'hidden'; sound.sleep(); keys.clear(); if (film) filmBack('The graphics stopped for a moment, and the video with them.');   // (a canvas without graphics is drawn white, with a sad face)
   gone = { wait: regain({ show: showGone, reload: openAnew, phone: isTouch, again: now.again }) };
 });
 // They are back: three.js sends everything it has once more. What was drawn on the card itself is drawn anew, and the programs are made before the first picture
@@ -1960,8 +2046,8 @@ $('c').addEventListener('webglcontextrestored', async () => {
 });
 function frame() {
   requestAnimationFrame(frame);
-  const now = performance.now(); if (!pace.go(now, P.limit) || !behind.go(now, paused() && ride && !replay && !swap && !photoFrame && !(ride.lift && ride.lift.on && ride.lift.on.friend))) return; const ms = now - lastFrame; lastFrame = now;
-  const dt = Math.min(0.05, ms / 1000);
+  const now = performance.now(); if (film ? !film.enc.ready : !pace.go(now, P.limit) || !behind.go(now, paused() && ride && !replay && !swap && !photoFrame && !(ride.lift && ride.lift.on && ride.lift.on.friend))) return; const ms = now - lastFrame; lastFrame = now;
+  const dt = film ? filmStep() : Math.min(0.05, ms / 1000);   // (a film's pictures are a fixed step apart)
   // a portal hears when the game is being played (riding, nothing over it) and when it's loading
   if (PORTAL) { portalSdk.loading = mode === 'loading'; portalSdk.playing = mode === 'ride' && !!bike && rideDrawn && !paused() && !garage.isOpen() && !replay && !adPause && !document.hidden && $('result').classList.contains('hide'); }
   if (gone) return;                             // the graphics are gone: the ride waits
@@ -1971,7 +2057,7 @@ function frame() {
   // count every pass of the frame (the post pass would otherwise reset the counters to its own one call)
   S.renderer.info.autoReset = false; S.renderer.info.reset();
   if (shy) keepPrograms(S.renderer.info.programs);
-  try { frameBody(now, ms, dt); } finally { blendOut(); if (!behind.rare) stats.push(ms, performance.now() - now); }
+  try { frameBody(now, ms, dt); } finally { blendOut(); if (!behind.rare && !film) stats.push(ms, performance.now() - now); }
   showStats(dt);
 }
 // render interpolation: the physics state is put back right after the frame is drawn. What is drawn is the
@@ -1996,10 +2082,10 @@ const onRoad = (at) => { const a = replay || ride.lift ? [] : [{ x: bike.p.x, z:
 let photoFrame = false;   // the frame after a photo carries the photo's own (2x) render: not a slow GPU
 let brook = null, brookT = 0;   // the creek you hear (src/ambience.js), looked for a few times a second
 function frameBody(now, ms, dt) {
-  const s = photoFrame || swap || Q.res || behind.rare ? null : scaler.sample(P.limit === 30 ? ms / 2 : ms); if (s) { if (!pic.post) resize(); keepRes(); }
+  const s = film || photoFrame || swap || Q.res || behind.rare ? null : scaler.sample(P.limit === 30 ? ms / 2 : ms); if (s) { if (!pic.post) resize(); keepRes(); }
   // Auto's safety net: smooth beats pretty. Frames slow even at the scaler's floor: a step down from the next ride
   // (not for a screen that is merely held at 30 frames a second: neither the pixels nor the processor are what's slow)
-  if (!photoFrame && !swap && !behind.rare && !replay && settings.quality === 'auto' && QN !== 'low' && autoGuard.sample(scaler.futile && stats.cpuMs() < 12 ? 16.7 : ms, scaler.scale <= scaler.min || scaler.futile)) {
+  if (!film && !photoFrame && !swap && !behind.rare && !replay && settings.quality === 'auto' && QN !== 'low' && autoGuard.sample(scaler.futile && stats.cpuMs() < 12 ? 16.7 : ms, scaler.scale <= scaler.min || scaler.futile)) {
     settings.autoCap = stepDown(QN); saveSettings();
     toast(`Graphics on Auto: ${settings.autoCap === 'low' ? 'Low' : 'Medium'} from your next ride, to keep it smooth.`, 4000);
   }
@@ -2051,13 +2137,13 @@ function frameBody(now, ms, dt) {
   if (!replay && !ride.lift && !ride.hold) blendIn(acc / DT);
   const at = replay ? replay.on.f : bike.p, about = replay ? replay.past.map((p) => ({ id: p.id, x: p.f.x, z: p.f.z, d: p.away, s: { speed: p.f.speed, air: p.f.y - world.height(p.f.x, p.f.z) > 0.35 } })) : together.local;   // (about: the riders round you, now or then)
   world.update(at.x, at.z); world.bridges.planksAt(at.x, at.z, replay || ride.lift || ride.hold ? 1 : acc / DT);
-  const wallDt = realDt(now); if (world.street) world.street.drive(wallDt, Date.now() / 1000, at.x, at.z, world.rail && world.rail.crossings.length ? [...onRoad(at), ...world.rail.stops()] : onRoad(at)); if (world.rail) world.rail.drive(world.rail.clock || Date.now() / 1000, at.x, at.z);   // (they go on behind an open panel, as your friends see them)
+  const wallDt = film ? dt : realDt(now); if (world.street) world.street.drive(wallDt, clock.date() / 1000, at.x, at.z, world.rail && world.rail.crossings.length ? [...onRoad(at), ...world.rail.stops()] : onRoad(at)); if (world.rail) world.rail.drive(world.rail.clock || clock.date() / 1000, at.x, at.z);   // (they go on behind an open panel, as your friends see them)
   tshade.on = !!Q.shade; tshade.update(world, at.x, at.z, S.sunDir);   // mountains' shadows over the land
   if (skySet().light === 'live' && ride && !ride.place.daily && Date.now() - live.at > LIVE.REFRESH) setLight(ride.place);   // the sun moves on
   treeShade.on = !!Q.shade; treeShade.update(world, at.x, at.z, S.sunDir, P.shade); houseShade.on = treeShade.on; houseShade.update(world, at.x, at.z, S.sunDir); evening.on = treeShade.on; evening.update(world, at.x, at.z, windowLight.value, performance.now(), fires.up); landLight.on = treeShade.on && !(windowLight.value >= GLOW.ON); if (landLight.on) landLight.update(landCell, at.x, at.z, { ...S.sums(), sunDir: S.sunDir, snow: WET[3], news: `${world.buildings.built || 0},${Math.round(world.treeCount() / 300)}` }, dt); else landLight.off();   // trees' shadows and the forest's shade
   measureRoutes();
   world.animate(dt);
-  birdLight.height = innerHeight; S.ratio = drawnAt(); LINE_PX.value = innerHeight * S.ratio;
+  birdLight.height = vh(); S.ratio = drawnAt(); LINE_PX.value = vh() * S.ratio;
   birds.update(dt, at, (x, z) => world.shadeHeight(x, z), P.life || 'none', S.light, birdLight);   // a little life in the sky
   wildlife.update(dt, world, at, about, S.camera);
   for (const r of about) aloft.set(r.id, r.s.air && !r.s.lift ? (aloft.get(r.id) || 0) + dt : 0);
@@ -2074,7 +2160,7 @@ function frameBody(now, ms, dt) {
   if (stages.on && now - stageT > 250) { stageT = now; stages.tick(!$('result').classList.contains('hide'), !!ride.run && ride.run.state !== 'done'); }
   trainFrame(dt, now, still);
   const lifted = ride && ride.lift, you = replay ? { x: replay.f.x, z: replay.f.z, speed: replay.f.speed, air: aloft.get('replay') } : { x: bike.p.x, z: bike.p.z, speed: lifted || still ? 0 : bike.speed, air: bike.air && !lifted ? bike.air.t : 0 };
-  walkers.update(wallDt, Date.now() / 1000, world, at, [you, ...about.map((r) => ({ x: r.x, z: r.z, speed: r.s.lift ? 0 : r.s.speed })), ...passers], S.camera);
+  walkers.update(wallDt, clock.date() / 1000, world, at, [you, ...about.map((r) => ({ x: r.x, z: r.z, speed: r.s.lift ? 0 : r.s.speed })), ...passers], S.camera);
   crowd.update(dt, world, at, [you, ...about.map((r) => ({ x: r.x, z: r.z, speed: r.s.lift ? 0 : r.s.speed, air: aloft.get(r.id) })), ...passers], S.camera, passers.map((p) => p.far).filter(Boolean));
   if (birds.calls.length || wildlife.calls.length || crowd.calls.length || walkers.calls.length) {
     const e = S.camera.matrixWorld.elements, cp = S.camera.position;   // e[0..2]: the camera's right
@@ -2085,12 +2171,14 @@ function frameBody(now, ms, dt) {
     if (brook) brook.pan = brookPan(brook, cp.x, cp.z, e[0], e[2]); sound.brook(brook); sound.crickets(S.lamp * (1 - WET[3])); }
   S.camera.updateMatrixWorld(); lookThrough(S.camera, replay || camMode || ride.lift ? null : (together.watchTarget() || bike).p);   // (nothing parked hides you: src/seethrough.js)
   if (world.forest) world.forest.look(S.camera);
-  grass.update(world, S.camera.position.x, S.camera.position.z, 2.5, S.camera);
-  understory.update(world, S.camera.position.x, S.camera.position.z, 1.5, S.camera); scrub.update(world, S.camera.position.x, S.camera.position.z, 1, S.camera); desert.update(world, S.camera.position.x, S.camera.position.z, 0.7, S.camera); strew.update(world, S.camera.position.x, S.camera.position.z, 1, S.camera); if (world.buildings) for (const c of [climbers, hedges]) c.update(world.buildings.list, world.buildings.place ? world.buildings.place.name : '', S.camera.position.x, S.camera.position.z, dt);
+  const B = film ? 12 : 1;   // (a film has time: what grows is laid out at once wherever it cuts to)
+  grass.update(world, S.camera.position.x, S.camera.position.z, 2.5 * B, S.camera);
+  understory.update(world, S.camera.position.x, S.camera.position.z, 1.5 * B, S.camera); scrub.update(world, S.camera.position.x, S.camera.position.z, 1 * B, S.camera); desert.update(world, S.camera.position.x, S.camera.position.z, 0.7 * B, S.camera); strew.update(world, S.camera.position.x, S.camera.position.z, 1 * B, S.camera); if (world.buildings) for (const c of [climbers, hedges]) c.update(world.buildings.list, world.buildings.place ? world.buildings.place.name : '', S.camera.position.x, S.camera.position.z, dt);
   if (world) lightSward(S.sunDir, S.sharp, world.loader);   // the ground's grain has the sun painted in
   groundShade.update(S.camera.position.x, S.camera.position.z, S.sunDir, S.sharp, (x, z) => world.ground(x, z), world.rocks, understory, scrub, strew, [world.forest, world.bridges.shade(S.camera.position.x, S.camera.position.z, (x, z) => world.ground(x, z))], world.gardens.shade(S.camera.position.x, S.camera.position.z, performance.now()), desert, world.street ? world.street.shade(S.camera.position.x, S.camera.position.z, GSHADE[P.shade].R, pic.shadows) : null);
+  const then = replay ? hearReplay() : null;
   if (!replay) { const go = bike.speed > 0.5 && !still; sound.planks = go && bike.grounded && world.onWood(bike.p.x, bike.p.z); sound.loam = go && !sound.planks ? world.loamAt(bike.p.x, bike.p.z) : 0; }
-  sound.update(dt, replay || still ? QUIET : bike, !replay && !still && !!ride.legs && ride.legs.turning, replay || still ? 0 : inp.brake);
+  sound.update(dt, then ? then.bike : replay || still ? QUIET : bike, then ? then.pedal : !replay && !still && !!ride.legs && ride.legs.turning, replay || still ? 0 : inp.brake);
   heardNow = false;
   if (replay) replayFrame(dt, now);
   else riderFrame(dt, now, still);
@@ -2119,14 +2207,14 @@ function frameBody(now, ms, dt) {
   mistFloor = easeFloor(mistFloor, mistWant, dt); if (mistFloor != null) setMistFloor(mistFloor);
   tickMist(dt, mistFloor != null);
   peakFrame(); againHud(); poseFrame(performance.now()); ghostTag(); flagFrame(dt);
-  const shooting = replay && replay.shoot;
-  if (shooting) { S.renderer.setPixelRatio(photoScale(innerWidth, innerHeight, devicePixelRatio)); S.renderer.setSize(innerWidth, innerHeight, false); }
+  const shooting = replay && (replay.shoot || film);
+  if (shooting && !film) { S.renderer.setPixelRatio(photoScale(innerWidth, innerHeight, devicePixelRatio)); S.renderer.setSize(innerWidth, innerHeight, false); }
   S.sky.material.uniforms.post.value = pic.post ? 1 : 0; setHazePost(pic.post, S.renderer.toneMappingExposure, S.eye);
   setSoft(!pic.post && P.glow, windowLight.value, S.lamp);
   beams.update(dt, P.beams, S.camera, S.sunDir, RAYS[0], beamHue.setRGB(SKY_F[42], SKY_F[43], SKY_F[44]), treeShade, landHigh, !!pic.post);
   if (shooting || ++frameNo % renderEvery === 0) {
     riderShadows();
-    if (!shooting) ready.look(S.scene, S.camera, pic.post ? post.rt : null, vital);
+    if (!shooting || film && film.wait > 0) ready.look(S.scene, S.camera, pic.post ? post.rt : null, vital);
     if (pic.post) {
       // speed blur from ~40 km/h, full by ~85 km/h; none in replays' slow motion or photos
       const want = !P.blur || replay || still || !bike || bike.crashed ? 0 : clamp((bike.speed - 11) / 13, 0, 1) * 0.7;
@@ -2137,7 +2225,7 @@ function frameBody(now, ms, dt) {
     else S.draw(null, world && world.farRoot);
     rideDrawn = true;
   }
-  if (shooting) { capturePhoto(); resize(); photoFrame = true; }
+  if (film) filmShot(); else if (shooting) { capturePhoto(); resize(); photoFrame = true; }
   if (replay) return;
 
   // HUD at ~15 Hz
@@ -2307,7 +2395,7 @@ function sawStep(dt, b = bike, exact = false) {
 const storm = new Storm(), lessMotion = matchMedia('(prefers-reduced-motion: reduce)'); let boltLook = null, boltLoad = null;
 function stormFrame() {
   const on = storming && ride && ride.place && !(world && world.fun), c = S.camera.position; if (!on) { if (storm.key) { storm.stop(); S.setFlash(0); if (boltLook) boltLook.update(null); } return; }
-  const R = storm.tick(placeKey(ride.place.lat, ride.place.lon), Date.now() / 1000, c.x, c.z), calm = lessMotion.matches ? STORM.CALM : 1; S.setFlash(R.light * calm);
+  const R = storm.tick(placeKey(ride.place.lat, ride.place.lon), clock.date() / 1000, c.x, c.z), calm = lessMotion.matches ? STORM.CALM : 1; S.setFlash(R.light * calm);
   if (!boltLook && !boltLoad) boltLoad = import('./storm-look.js').then((M) => { boltLook = new M.Lightning(S.scene); }, () => { boltLoad = null; });
   if (boltLook) boltLook.update(R.strike, R.age, c, (x, z) => world.shadeHeight(x, z), calm);
   const e = S.camera.matrixWorld.elements; for (const h of R.heard) sound.thunder({ ...thunderOf(h.d), pan: ((h.x - c.x) * e[0] + (h.z - c.z) * e[2]) / h.d, seed: h.s.seed });
@@ -3012,4 +3100,4 @@ if (!qs.get('at') && PORTAL && PORTAL.land) {
   if (Number.isFinite(lat) && Number.isFinite(lon)) startRide({ ...(stand ? { at: stand.at } : {}), ...(f || {}), name: qs.get('n') || (f && f.name) || 'Trails', lat, lon, trail: qs.get('t') || (f && f.trail) || undefined, challenge, crew: (qs.get('crew') || '').toUpperCase() || undefined, daily: /^\d{4}-\d\d-\d\d$/.test(qs.get('d') || '') ? qs.get('d') : undefined, drawn: decodeTrail(qs.get('dl')) ? qs.get('dl') : undefined }).then(() => { if (stand && stand.lower && ride && mode === 'ride') toast(`Graphics are on ${stand.lower === 'low' ? 'Low' : 'Medium'} now, because they stopped twice. You can change that in Settings.`, 7000); });
   else showPicker();
 } else showPicker();
-window.__dirtline = { get drill() { return drill; }, get coached() { return coached; }, storm, get storming() { return storming; }, climb, pumps, laps, chase, pumpUp, toPump, bags, bagUp, landLight, get rubbing() { return rubV; }, get dual() { return dual; }, get dash() { return dash; }, get relay() { return relay; }, planning, notes, leaveNote, get noteNear() { return noteNear; }, fires, lightFire, firePlace, again, balls, throwBall, tilt, ready, decodeTrail, graphics: { get G() { return G; }, get Q() { return Q; }, get waits() { return gfxPanel.waits(); } }, behind, farBook, get ghost() { return ghostModel; }, desert, beams, get post() { return post; }, houseShade, evening, drawScene: (t) => S.draw(t, world && world.farRoot), stage: S, tmap, maker, layDrawn, trailLink, sketches, paused, get tumble() { return tumble; }, dust, strew, climbers, hedges, groundShade, wildlife, crowd, walkers, locals, field, stages, train, company, line: lineAhead, castShade, get frameNow() { return lastFrame; }, get swap() { return swap; }, screenRatio: () => (pic.post ? most() : own() * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; QN = effectiveQuality(q, DEV, settings.autoCap); Q = QUALITY[QN]; resize(); }, get quality() { return QN; }, dev: DEV, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage, peakLabels, tshade, treeShade, understory, birds, scaler };
+window.__dirtline = { get film() { return film; }, set filmShort(v) { filmShort = v; }, openFilm, clock, get drill() { return drill; }, get coached() { return coached; }, storm, get storming() { return storming; }, climb, pumps, laps, chase, pumpUp, toPump, bags, bagUp, landLight, get rubbing() { return rubV; }, get dual() { return dual; }, get dash() { return dash; }, get relay() { return relay; }, planning, notes, leaveNote, get noteNear() { return noteNear; }, fires, lightFire, firePlace, again, balls, throwBall, tilt, ready, decodeTrail, graphics: { get G() { return G; }, get Q() { return Q; }, get waits() { return gfxPanel.waits(); } }, behind, farBook, get ghost() { return ghostModel; }, desert, beams, get post() { return post; }, houseShade, evening, drawScene: (t) => S.draw(t, world && world.farRoot), stage: S, tmap, maker, layDrawn, trailLink, sketches, paused, get tumble() { return tumble; }, dust, strew, climbers, hedges, groundShade, wildlife, crowd, walkers, locals, field, stages, train, company, line: lineAhead, castShade, get frameNow() { return lastFrame; }, get swap() { return swap; }, screenRatio: () => (pic.post ? most() : own() * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; QN = effectiveQuality(q, DEV, settings.autoCap); Q = QUALITY[QN]; resize(); }, get quality() { return QN; }, dev: DEV, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage, peakLabels, tshade, treeShade, understory, birds, scaler };

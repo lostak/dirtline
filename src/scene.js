@@ -26,6 +26,7 @@ installMatter();         // and what each surface makes of it: roughness, metal,
 installSkyLight();       // the sky's light by which way a surface faces, and the sky mirrored in what shines
 import { FARV } from './farview.js';
 import { SKYFIT } from './atmosphere.js';
+import { clock } from './clock.js';
 import { SKY_F, SKY_GLSL, Skies, means } from './sky.js';
 import { HAZE_LIT_GLSL, LOOK, SKY_SHOWN_GLSL, TONE } from './look.js';
 
@@ -327,14 +328,15 @@ export function createScene(canvas, { antialias = true } = {}) {
     setShadows(on) { renderer.shadowMap.enabled = on; sun.castShadow = on; },
     // cloud shadows drift with the wind; on: the quality has them (not on Low)
     drift(dt, on) { if (on !== cloudsOn) { cloudsOn = on; setClouds(cloudSky, on); } driftClouds(dt); },
-    follow(p) { const now = performance.now(), dt = Math.min(0.1, (now - skyT) / 1000); skyT = now; if (skies.tick(dt, p.y, () => performance.now())) { skyNow(); if ((litT += dt) > SKYLIGHT.EVERY) { litT = 0; lightSky(); } } fadeClouds(); sky.material.uniforms.time.value = performance.now() / 1000; sky.position.set(p.x, 0, p.z); showStars(sky.material.uniforms, sky.position, sunDir, this.ratio || renderer.getPixelRatio()); sun.target.position.set(p.x, p.y, p.z); sun.position.set(p.x + sunDir.x * 80, p.y + sunDir.y * 80, p.z + sunDir.z * 80); },
+    follow(p) { const now = clock.now(), dt = Math.min(0.1, (now - skyT) / 1000); skyT = now; if (skies.tick(dt, p.y, () => performance.now())) { skyNow(); if ((litT += dt) > SKYLIGHT.EVERY) { litT = 0; lightSky(); } } fadeClouds(); sky.material.uniforms.time.value = clock.now() / 1000; sky.position.set(p.x, 0, p.z); showStars(sky.material.uniforms, sky.position, sunDir, this.ratio || renderer.getPixelRatio()); sun.target.position.set(p.x, p.y, p.z); sun.position.set(p.x + sunDir.x * 80, p.y + sunDir.y * 80, p.z + sunDir.z * 80); },
     // the clouds of fair weather, a little more of the next picture of them a frame (src/cloudmarch.js). p: where you are; under a closed lid there are none
-    march(p, yaw, tier, dt) { return cloudSky < SKYC.DECK[1] && cloudSky > 0 && heaps.tend(renderer, { x: p.x + CLOUD_AT.x, z: p.z + CLOUD_AT.z, sun: sunDir, edge: CLOUD_AT.edge, time: performance.now() / 1000, yaw, tier }, dt); },
+    march(p, yaw, tier, dt) { return cloudSky < SKYC.DECK[1] && cloudSky > 0 && heaps.tend(renderer, { x: p.x + CLOUD_AT.x, z: p.z + CLOUD_AT.z, sun: sunDir, edge: CLOUD_AT.edge, time: clock.now() / 1000, yaw, tier }, dt); },
     // the browser gave the graphics back after a crash (src/regain.js): three.js has a new shadow map by then, and the clouds' pictures are empty
     lost() { near = 0; far = 1; wholeShadows(); heaps.lost(); },
+    size: null,                           // [w, h] pixels: a picture of its own size instead of the screen's (a film: src/filming.js)
     resize(dprCap) {
-      const w = innerWidth, h = innerHeight;
-      renderer.setPixelRatio(Math.min(devicePixelRatio || 1, dprCap));
+      const [w, h] = this.size || [innerWidth, innerHeight];
+      renderer.setPixelRatio(this.size ? 1 : Math.min(devicePixelRatio || 1, dprCap));
       renderer.setSize(w, h, false);
       camera.aspect = w / h; camera.fov = baseFov(w / h); camera.updateProjectionMatrix();
     },

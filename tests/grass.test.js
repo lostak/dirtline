@@ -230,7 +230,7 @@ test('turning lays the grass out again, standing still does not; looking straigh
   const down = grown('medium', meadow(), lookAt(0, { pitch: -1.45 })); assert.equal(down.mesh.count, grown('medium').mesh.count);
 });
 
-test('the game hands the grass its camera', async () => { const { readFile } = await import('node:fs/promises'); assert.ok((await readFile(new URL('../src/main.js', import.meta.url), 'utf8')).includes('grass.update(world, S.camera.position.x, S.camera.position.z, 2.5, S.camera);')); });
+test('the game hands the grass its camera', async () => { const { readFile } = await import('node:fs/promises'); assert.ok((await readFile(new URL('../src/main.js', import.meta.url), 'utf8')).includes('grass.update(world, S.camera.position.x, S.camera.position.z, 2.5 * B, S.camera);')); });
 
 test('phones get a sward too: at least one and a half times the old tufts, for no more flowers and few triangles', () => {
   const g = grown('low'), tris = (m) => m.count * (m.geometry.index ? m.geometry.index.count : m.geometry.attributes.position.count) / 3, area = Math.PI * RINGS.low.R ** 2;

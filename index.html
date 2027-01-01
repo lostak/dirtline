@@ -15,6 +15,7 @@
 <link rel="stylesheet" href="vendor/fonts/fonts.css">
 <!-- every game module, fetched in parallel (tests/preload.test.js keeps this list complete) -->
 <link rel="modulepreload" href="vendor/three.module.min.js">
+<link rel="modulepreload" href="src/clock.js">
 <link rel="modulepreload" href="src/drawn.js">
 <link rel="modulepreload" href="src/drawnid.js">
 <link rel="modulepreload" href="src/sunside.js">
@@ -934,13 +935,24 @@ body.lifting.touch #prompt{bottom:calc(22px + var(--sab))}
 #rpPlay{flex:none;background:var(--acc);color:#1a0d04;border-color:transparent}
 #rpPlay svg{width:22px;height:22px}
 #rpPlay.playing .ip,#rpPlay:not(.playing) .ipz{display:none}
-#rpShot{gap:6px}
+#rpTake{display:flex;gap:6px}#rpShot{gap:6px}
 #replay.shooting #rpTop,#replay.shooting #rpBar,#replay.shooting #rpSaid{display:none}
 #shot{position:absolute;left:50%;top:calc(50% + (var(--sat) - var(--sab)) / 2);transform:translate(-50%,-50%);width:min(760px,calc(100vw - 24px - var(--sal) - var(--sar)));max-height:calc(100% - var(--sat) - var(--sab) - 24px);display:flex;flex-direction:column;gap:10px;padding:12px;z-index:2}
 #shot .shotimg{min-height:0;display:grid;place-items:center}
 #shot img{display:block;max-width:100%;max-height:calc(100vh - var(--sat) - var(--sab) - 110px);border-radius:10px;box-shadow:0 8px 30px rgba(0,0,0,.45)}
 #shot .row{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
 #shot a.btn,#dayp a.btn{text-decoration:none}
+#rpFilm{gap:6px}
+#film{position:absolute;left:50%;top:calc(50% + (var(--sat) - var(--sab)) / 2);transform:translate(-50%,-50%);width:min(520px,calc(100vw - 24px - var(--sal) - var(--sar)));max-height:calc(100% - var(--sat) - var(--sab) - 24px);overflow:auto;padding:14px;z-index:2}
+#film>div{display:none}#film[data-state=ask] .fask,#film[data-state=done] .fdone{display:grid;gap:12px}#film:not([data-state=ask]):not([data-state=done]) .fmake{display:flex;align-items:center;gap:12px}
+#film:not([data-state=ask]):not([data-state=done]){top:auto;bottom:calc(12px + var(--sab));transform:translateX(-50%);padding:8px 8px 8px 16px}
+.ftop{display:flex;align-items:center;justify-content:space-between}.ftop b{font:700 26px/1 "Barlow Condensed","Arial Narrow",Inter,sans-serif}
+#filmWhat{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}#filmWhat button{display:grid;gap:3px;align-content:center;min-height:62px;padding:8px 12px;text-align:left;border-radius:12px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.06);color:inherit}#filmWhat b{font:700 18px/1.1 "Barlow Condensed","Arial Narrow",Inter,sans-serif;overflow-wrap:anywhere}#filmWhat small{font:600 12px Inter,sans-serif;color:var(--dim)}#filmWhat .on{border-color:var(--acc);background:rgba(255,122,47,.2)}
+.frow{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between}#filmShape{justify-content:flex-start;flex-wrap:nowrap}#filmShape button{display:flex;align-items:center;gap:7px;min-height:40px}#filmShape i{border:2px solid currentColor;border-radius:3px;box-sizing:border-box}
+.ftog{display:flex;gap:6px}.ftog button{min-height:46px;padding:0 12px;border-radius:10px;border:1px solid rgba(255,255,255,.14);background:none;color:var(--dim);font:600 13px Inter,sans-serif}.ftog .on{color:inherit;border-color:var(--acc);background:rgba(255,122,47,.2)}
+#filmGo{min-height:48px;justify-content:center}#filmBar{flex:1;height:8px;border-radius:8px;background:rgba(255,255,255,.14);overflow:hidden}#filmBar i{display:block;height:100%;width:0;background:var(--acc)}#filmDoing{font:600 13px Inter,sans-serif;white-space:nowrap}
+#filmShow{display:block;justify-self:center;max-width:100%;max-height:calc(100vh - var(--sat) - var(--sab) - 150px);border-radius:10px;background:#000}#filmSay{text-align:center;color:var(--dim);font:600 12.5px Inter,sans-serif}.fdone .row{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}#film a.btn{text-decoration:none}
+body.filming canvas#c{object-fit:contain;background:#060a08}body.filming #tags,body.filming #peaks,body.filming #rpTags{display:none}
 #dayp{display:flex;flex-direction:column}#dayp.hide{display:none}@media (min-width:900px) and (min-height:640px){#dayp{width:min(620px,calc((100vh - 170px) * .8 + 24px));left:50%;right:auto;transform:translateX(-50%)}}#dayp .body{flex:1 1 auto;min-height:0;display:grid;place-items:center;padding:0 12px}#dayImg{display:block;max-width:100%;max-height:100%;min-height:0;object-fit:contain;border-radius:10px;background:#0d1714;aspect-ratio:4/5}#dayp .row{display:flex;gap:8px;justify-content:center;padding:10px 12px}#crewDay{display:block;margin:8px 12px}#crewDay.hide{display:none}
 #hudTL{max-width:min(52vw,420px,calc(100vw - var(--sal) - var(--sar) - 450px))}
 @media (orientation:landscape) and (max-height:500px){
@@ -949,7 +961,8 @@ body.lifting.touch #prompt{bottom:calc(22px + var(--sab))}
   #rpBar{padding:6px 10px;gap:4px}#rpSeek{height:36px}
   #rpSaid{left:calc(28px + var(--sal));transform:none;text-align:left}
 }
-@media (orientation:portrait) and (max-width:760px){#hudTL{max-width:calc(100vw - 74px)}#rpShot{order:1;margin-left:auto}#rpCam{order:2}}
+@media (orientation:portrait) and (max-width:760px){#hudTL{max-width:calc(100vw - 74px)}#rpTake{order:1;margin-left:auto}#rpCam{order:2}}
+@media (orientation:portrait) and (max-width:400px){#rpTake span{display:none}#rpTake .btn{padding:0 13px}#rpCam button{padding:6px 7px}}
 /* ---- The Locker (src/garage.js, Dirtline): full-bleed 3D room, HUD inside the safe area ---- */
 #garage{position:fixed;inset:0;background:#0c1411;z-index:30}
 #gCanvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
@@ -1148,11 +1161,20 @@ body.nochat #crewSay, body.nochat #chatPop > [data-i] { display: none; }
   <div id="rpBar" class="glass">
     <div class="rprow" id="rpStrip"><div id="rpWho" role="group" aria-label="Whom to follow"></div><div id="rpMarks" aria-label="Tricks"></div></div>
     <div class="rprow"><button class="icon-btn" id="rpPlay" title="Play / pause (Space)" aria-label="Pause"><svg class="ip" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></svg><svg class="ipz" viewBox="0 0 24 24"><path d="M7 5h4v14H7zM13 5h4v14h-4z" fill="currentColor"/></svg></button><input type="range" id="rpSeek" min="0" max="1" step="0.001" value="0" aria-label="Replay position"><span id="rpTime" class="num">0:00.0 / 0:00.0</span></div>
-    <div class="rprow rpopts"><div class="seg" id="rpRate" aria-label="Playback speed"><button data-v="0.25">¼×</button><button data-v="0.5">½×</button><button data-v="1" class="on">1×</button><button data-v="2">2×</button></div><div class="seg" id="rpCam" aria-label="Camera"><button data-v="auto" class="on">Auto</button><button data-v="chase">Chase</button><button data-v="side">Side</button><button data-v="trailside">Trail</button><button data-v="drone">Drone</button><button data-v="free">Free</button></div><button class="btn go sm" id="rpShot" title="Take a photo (F)"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Photo</button></div>
+    <div class="rprow rpopts"><div class="seg" id="rpRate" aria-label="Playback speed"><button data-v="0.25">¼×</button><button data-v="0.5">½×</button><button data-v="1" class="on">1×</button><button data-v="2">2×</button></div><div class="seg" id="rpCam" aria-label="Camera"><button data-v="auto" class="on">Auto</button><button data-v="chase">Chase</button><button data-v="side">Side</button><button data-v="trailside">Trail</button><button data-v="drone">Drone</button><button data-v="free">Free</button></div><div id="rpTake"><button class="btn go sm" id="rpShot" title="Take a photo (F)" aria-label="Photo"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span>Photo</span></button><button class="btn go sm" id="rpFilm" title="Make a video of it (R)" aria-label="Film"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M3 7h12v10H3zM15 11l6-3.5v9L15 13z"/></svg><span>Film</span></button></div></div>
   </div>
   <div id="shot" class="glass hide" role="dialog" aria-label="Photo">
     <div class="shotimg"><img id="shotImg" alt="Your photo"></div>
     <div class="row"><button class="btn sm" id="shotCap" aria-pressed="true">Caption on</button><a class="btn go sm" id="shotSave" download="dirtline.png" href="#">Save</a><button class="btn sm" id="shotShare">Share</button><button class="btn sm" id="shotClose">Close</button></div>
+  </div>
+  <div id="film" class="glass hide" role="dialog" aria-label="Film it" data-state="ask">
+    <div class="fask"><div class="ftop"><b>Film it</b><button class="icon-btn" id="filmShut" aria-label="Close" title="Close (Esc)">✕</button></div>
+      <div id="filmWhat" role="group" aria-label="What to film"></div>
+      <div class="frow"><div class="seg" id="filmShape" role="group" aria-label="Shape"><button data-v="tall"><i style="width:9px;height:15px"></i>Tall</button><button data-v="wide"><i style="width:17px;height:10px"></i>Wide</button><button data-v="square"><i style="width:13px;height:13px"></i>Square</button></div>
+      <div class="ftog"><button id="filmSlow" title="Tricks in slow motion">Slow tricks</button><button id="filmWords" title="The trail, the trick and your speed on it">Words</button><button id="filmSound" title="The sound of the ride">Sound</button></div></div>
+      <button class="btn go" id="filmGo">Make the video</button></div>
+    <div class="fmake"><div class="bar" id="filmBar" role="progressbar" aria-label="Making the video" aria-valuemin="0" aria-valuemax="100"><i></i></div><span id="filmDoing" class="num"></span><button class="btn sm" id="filmStop">Stop</button></div>
+    <div class="fdone"><video id="filmShow" playsinline controls loop></video><small id="filmSay"></small><div class="row"><a class="btn go sm" id="filmSave" download="dirtline.mp4" href="#">Save</a><button class="btn sm" id="filmShare">Share</button><button class="btn sm" id="filmAgain">Another</button><button class="btn sm" id="filmShut2">Close</button></div></div>
   </div>
 </div>
 

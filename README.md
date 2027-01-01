@@ -27,7 +27,7 @@ The portal build starts new players on Airtime Island.
 | Tricks in the air | tap J: barspin; A or D and tap J: tailwhip; W and hold J: superman; S and hold J: no-hander (all in Rider, Tricks) | the same with the pad and TRICK |
 | Lift | E at the bottom station, E again to skip to the top; drag to look around | tap the prompt, then Skip to top; drag to look around |
 | Trails, map, riders, camera | T, M, P, C (Esc: back to the globe) | buttons top right |
-| Replay and photo | V (in a replay: Space, ← →, C, F) | replay button top right |
+| Replay and photo | V (in a replay: Space, ← →, C, F, R to film it) | replay button top right |
 
 Landing angle matters: match the slope you land on. Trail assist (on by default) helps hold the line on trails;
 auto-level in the air can be turned off for full control. Trees are solid.
@@ -100,10 +100,18 @@ cutting between chase, trailside, side and drone shots, the same shot for the sa
 Trail(side), Drone, or Free (drag to orbit the rider, scroll or pinch to zoom). Your tricks are marked above the timeline, the best one starred: tap one to see it again, slowly and from the side. **Photo** (F) renders the moment at
 twice the screen's pixels with an optional caption (trail, place, speed, run clock); save it as a PNG or share it
 from your phone. The ride waits while you watch: the bike, the run clock and the ghost carry on from where they were.
+**Film** (R) makes a video of it: your best trick, ten seconds from where you are, or the whole run (45 s of it at most), tall for
+Shorts, Reels and TikTok, wide or square, with your tricks in slow motion, the trail, the trick and your speed written on it, and
+the sound of the ride. Save it as an MP4 or share it. It is drawn a picture at a time at 1080 × 1920 (720 × 1280 on Low), however long
+each takes, so a slow phone makes the same smooth film as a fast desktop. A replay you watch has the sound of the ride as well.
 Whoever rode within 150 m of you is in it where you saw them (`src/company.js`, at most the six nearest): their names are
 above the bar, a tap follows that rider, their tricks are on the list with yours, and a photo's caption says who is in it.
 
 Pure logic in `src/replay.js` (`tests/replay.test.js`); the real game is driven in `tests/browser/replay.smoke.mjs`.
+The film: `src/film.js` plans it (what, how time runs, which camera when, the words), `src/ears.js` works out from the recording what the
+ride sounded like, `src/filming.js` squeezes it with the browser's own encoders (H.264, or VP9 where there is none; AAC or Opus) and
+`src/mp4.js` writes the file (`tests/film.accuracy.test.js`, `tests/browser/film.smoke.mjs`). `src/clock.js` is the clock that water,
+clouds, cars and trains go by, so that they keep their own pace in a film.
 
 ## Daily challenge
 

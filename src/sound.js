@@ -106,7 +106,11 @@ export class Sound {
     if (!on) { if (this.master) this.master.gain.value = 0; this.idle(); this.suspend(); return; }
     if (this.ctx) { this.resumeCtx(); this.master.gain.value = this.level; return; }
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
-    const c = (this.ctx = new AC());
+    this.build(new AC());
+  }
+  // every loop there is, silent, on a sound card (or on paper, for a film: src/ears.js)
+  build(c) {
+    this.ctx = c;
     this.master = c.createGain(); this.master.gain.value = this.level; this.master.connect(c.destination);
     const noise = c.createBuffer(1, c.sampleRate * 2, c.sampleRate), d = noise.getChannelData(0);
     let b = 0; for (let i = 0; i < d.length; i++) { b = 0.97 * b + 0.03 * (Math.random() * 2 - 1); d[i] = b * 6 + (Math.random() * 2 - 1) * 0.15; }
@@ -341,9 +345,9 @@ export class Sound {
   click(vol) {
     if (!this.shot()) return;
     const c = this.ctx, o = c.createOscillator(), g = c.createGain();
-    o.type = 'square'; o.frequency.value = 3200; g.gain.value = vol;
+    o.type = 'square'; o.frequency.value = 3200; g.gain.setValueAtTime(vol, c.currentTime);
     g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + 0.015);
-    o.connect(g).connect(this.master); o.start(); o.stop(c.currentTime + 0.02);
+    o.connect(g).connect(this.master); o.start(c.currentTime); o.stop(c.currentTime + 0.02);
   }
   // a burst of the grit buffer through a filter: tyre slaps, chain slap, gravel
   burst(vol, f, q, len, type = 'bandpass') {
@@ -375,7 +379,7 @@ export class Sound {
     const c = this.ctx, o = c.createOscillator(), g = c.createGain();
     o.type = 'sine'; o.frequency.setValueAtTime(110, c.currentTime); o.frequency.exponentialRampToValueAtTime(40, c.currentTime + 0.18);
     g.gain.setValueAtTime(Math.min(0.9, 0.25 + power * 0.08), c.currentTime); g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + 0.25);
-    o.connect(g).connect(this.master); o.start(); o.stop(c.currentTime + 0.3);
+    o.connect(g).connect(this.master); o.start(c.currentTime); o.stop(c.currentTime + 0.3);
   }
   // the tyres slapping the dirt on a landing (the thud itself comes from thud())
   slap(impact = 3) { this.burst(Math.min(0.5, 0.08 + impact * 0.035), 1400 + impact * 60, 1.2, 0.09 + Math.min(0.08, impact * 0.008)); }
