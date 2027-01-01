@@ -16,6 +16,7 @@ import { COAT, BAY, WARES, LAYERS } from './facade-paint.js';
 import { GOODS, WARE } from './ware-paint.js';
 import { shopLift, shopRuns, wareOf } from './shops.js';
 import { BAND_GLSL } from './facade-band.js';
+import { SNOW_WHITE } from './winter.js';
 import { AGE_PARS, AGE_GLSL, MOSS_U } from './weathering.js';
 import { AFTER_PARS, SKY_THERE_GLSL } from './skyline.js';
 import { HouseDress } from './house-dress.js';
@@ -490,6 +491,8 @@ export function facadeMaterial() {
         // shade under the eaves, and the damp and dirt at a wall's foot
         if (vFac.w > 0.0) wall *= (1.0 - (mod(vAcc.a, 4.0) > 1.5 ? 0.0 : 0.42) * exp(-max(vCol.a * fh - vFac.y, 0.0) * 1.7)) * mix(0.68, 1.0, smoothstep(-0.3, 0.8, vFac.y));
       }
+      // snow lies on whatever looks up: the tops of garden walls, sills, steps, benches, graves. On slabs and cobbles it is trodden through, a gravel path is swept
+      if (wetP.w > 0.0 && abs(vSty.x - ${COAT.GRAVEL}.0) > 0.5) { float lies = wetP.w * smoothstep(0.55, 0.8, dot(normalize(vNormal), viewMatrix[1].xyz)); if (lies > 0.0) wall = mix(wall, ${SNOW_WHITE} * (0.86 + 0.24 * coat.r), lies * (abs(vSty.x - ${COAT.STONE}.0) < 0.5 ? smoothstep(0.42, 0.56, coat.r + 0.06) * 0.85 : 1.0)); }
       diffuseColor.rgb = wall;`)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1.0, 0.56, 0.22) * lamp * 0.95 * bLamp + halo;')
       // splashed and grimy just above the ground outside, wherever the house's floor is (the tree shade has read how high that ground lies)
