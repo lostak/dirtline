@@ -2374,8 +2374,9 @@ function friendBag(d, off = false) {
 }
 function bagFrame(dt) {
   if (world && world.bags !== bags) world.setBags(bags); if (!bags.all.length && !bagLook) { if (bags.dents.length) bags.dents = []; return; }
-  const now = fireSecs(), riders = bike && ride && !ride.lift ? [{ id: 'me', x: tumble && bike.crashed ? heart(tumble.p, tumble.o).x : bike.p.x, z: tumble && bike.crashed ? heart(tumble.p, tumble.o).z : bike.p.z, air: !bike.grounded, fell: bike.crashed > 0, v: Math.max(0, -bike.v.y) }] : []; for (const r of together.local) if (r.d < 200 && !r.s.lift) riders.push({ id: r.id, x: r.x, z: r.z, air: !!r.s.air, fell: !!r.s.crashed, v: 6 });
-  bagT += dt; bags.press(riders, bagT); if (bags.look) bags.look.press(bags.dents);
+  // (in a replay it is pressed in by those in the picture, at the replay's own pace)
+  const now = fireSecs(), riders = replay ? [{ id: 're', f: replay.f }, ...replay.past.map((p) => ({ id: `re ${p.id}`, f: p.f }))].map(({ id, f }) => ({ id, x: f.x, z: f.z, air: f.y - world.height(f.x, f.z) > 0.15, fell: !!f.crash, v: 7 })) : bike && ride && !ride.lift ? [{ id: 'me', x: tumble && bike.crashed ? heart(tumble.p, tumble.o).x : bike.p.x, z: tumble && bike.crashed ? heart(tumble.p, tumble.o).z : bike.p.z, air: !bike.grounded, fell: bike.crashed > 0, v: Math.max(0, -bike.v.y) }] : []; if (!replay) for (const r of together.local) if (r.d < 200 && !r.s.lift) riders.push({ id: r.id, x: r.x, z: r.z, air: !!r.s.air, fell: !!r.s.crashed, v: 6 });
+  bagT += dt; bags.press(riders, replay ? replay.player.t : bagT); if (bags.look) bags.look.press(bags.dents);
   bagLookT -= dt; if (bagLookT > 0) return; bagLookT = 0.25; bags.step(now, (b) => riders.some((r) => bags.at(r.x, r.z) === b));
   if (!bags.look && !bagLook && bags.all.length) bagLook = import('./airbag-look.js').then((M) => { bags.look = new M.BagLook(S.scene); }, () => { bagLook = null; });
   if (bags.look) bags.look.show(bags.all, fireGround, (b) => world && world.terrain.has(b.x, b.z) && [-b.run, 40].every((s) => { const p = bagSpot(b, s, 0); return world.terrain.has(p.x, p.z); }));
