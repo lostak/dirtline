@@ -54,7 +54,6 @@ export const FEATURED = [
   { id: 'kranjska', name: 'Bike Park Kranjska Gora', place: 'Slovenia', lat: 46.4800, lon: 13.7750, kind: 'park', added: '2027-01-06', blurb: 'Chairlift laps below the Julian Alps.' },
   { id: 'pal', name: 'Pal Arinsal', place: 'Andorra', lat: 42.5480, lon: 1.4820, kind: 'park', added: '2027-01-06', blurb: 'World Cup tracks high in the Pyrenees.' },
   { id: 'glentress', name: 'Glentress', place: 'Scottish Borders', lat: 55.6600, lon: -3.1400, kind: 'trails', added: '2027-01-06', blurb: 'The heart of Tweed Valley riding, red and black loops under tall spruce.' },
-  { id: 'are', name: 'Åre Bike Park', place: 'Jämtland, Sweden', lat: 63.4050, lon: 13.0750, kind: 'park', added: '2027-01-06', blurb: 'Long northern light, and an old mountain railway up from the village.' },
   { id: 'hafjell', name: 'Hafjell Bike Park', place: 'Øyer, Norway', lat: 61.2450, lon: 10.4700, kind: 'park', added: '2027-01-06', blurb: 'The World Championships downhill course, above Lillehammer.' },
   { id: 'revelstoke', name: 'Revelstoke', place: 'British Columbia', lat: 50.9580, lon: -118.1630, kind: 'park', added: '2027-01-06', blurb: 'Long gondola-served descents down to the Columbia River.' },
   { id: 'bromont', name: 'Bromont', place: 'Québec', lat: 45.2870, lon: -72.6400, kind: 'park', added: '2027-01-06', blurb: 'Roots, rock and jump lines an hour from Montréal.' },
