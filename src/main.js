@@ -30,7 +30,7 @@ import { landing } from './hop.js';
 import { World, QUALITY } from './world.js';
 import { areaSteps, openSteps } from './area.js';
 import { rideSpeed, hang, HANG, LookRound } from './lifts.js';
-import { areaQuery, parseArea, DIFF, stretchesNear, alongAt, cleared, gapAhead, AHEAD } from './trails.js';
+import { areaQuery, parseArea, pointAt, DIFF, stretchesNear, alongAt, cleared, gapAhead, AHEAD } from './trails.js';
 import { hipAhead } from './hips.js';
 import { SEESAW, sawAhead } from './seesaw.js';
 import { logAhead } from './logs.js';
@@ -94,6 +94,7 @@ import { Crowd, CROWD } from './crowd.js';
 import { Walkers } from './walkers.js';
 import { Locals } from './locals.js';
 import { findCourse, rivalPace, yawOf } from './slalom.js';
+import { RELAY, relayBest, relayMedal, relayTime } from './relay.js';
 import { parPace, parTime, pickOpen, pickPlace, placesOf } from './dash.js';
 import { Stages } from './stages.js';
 import { TRAIN, Train, trainLine, trainOver } from './train.js';
@@ -2061,11 +2062,12 @@ function frameBody(now, ms, dt) {
   for (const r of about) aloft.set(r.id, r.s.air && !r.s.lift ? (aloft.get(r.id) || 0) + dt : 0);
   if (replay) aloft.set('replay', replay.f.y - world.height(replay.f.x, replay.f.z) > 0.35 ? (aloft.get('replay') || 0) + dt : 0);
   // somebody else on the trail, when you ride alone
-  const run = ride && ride.run, alone = !replay && !field.on && !(dual && dual.c) && !(dash && dash.id) && !together.local.some((r) => r.d < 400) && !(run && run.rival) && !(run && run.state === 'running' && run.ghostData), cam = S.camera.position;
+  const run = ride && ride.run, alone = !replay && !field.on && !(dual && dual.c) && !(dash && dash.id) && !(relay && relay.id) && !together.local.some((r) => r.d < 400) && !(run && run.rival) && !(run && run.state === 'running' && run.ghostData), cam = S.camera.position;
   passer = locals.update(dt, world, ride && ride.listed, { x: bike.p.x, z: bike.p.z, speed: bike.speed, lift: !!(ride && ride.lift), waves: together.sign.kind === 'wave' || together.sign.kind === 'five' ? together.sign.kind : null }, alone, inPicture, cam);
   if (passer && passer.d < 60) { const e = S.camera.matrixWorld.elements, dx = passer.x - cam.x, dz = passer.z - cam.z, d = Math.hypot(dx, dz) || 1; passerHeard = [{ id: 'local', d: Math.max(1, d - 4), pan: (dx * e[0] + dz * e[2]) / d, speed: passer.speed, air: passer.air > 0 }]; } else passerHeard = [];
   if (dual && dual.c && !(together.crew && together.crew.bike)) dual.clear();
   if (dash) { if (dash.id && !(together.crew && together.crew.bike)) dash.clear(); else dash.draw(); }
+  if (relay && relay.id) { if (!(together.crew && together.crew.bike)) relay.clear(); else { if (!replay) relay.step(wallDt); relay.draw(still || replay ? 0 : dt); } }
   if (dual) dual.draw(still || replay ? 0 : dt, now, !(ride && ride.count > 0) && !(ride && ride.hold));
   passers = passer ? [passer] : []; if (field.on) raceFrame(dt, now, at, still);
   if (stages.on && now - stageT > 250) { stageT = now; stages.tick(!$('result').classList.contains('hide'), !!ride.run && ride.run.state !== 'done'); }
@@ -2795,6 +2797,12 @@ const together = new Together({
   // a dual slalom (src/slalom.js): the slope for one, how it stands, and how it went
   findSlalom: () => findSlalom(), slalom: (was, s, ends) => slalomNow(was, s, ends),
   slalomed: (won, any, alone) => { award(progress.slalom(won)); if (won) { sound.chime(); pop('You win the slalom', alone ? 'The next one will be faster' : 'Two runs, lowest total', 'best'); } else if (any) sound.chime(false); },
+  // a relay (src/relay.js): down which trail, how it stands, how far the baton is, and how it went
+  relayOn: (route) => relayOn(route), relay: (was, s, ends) => relayNow(was, s, ends), relayNear: () => (relay ? relay.near() : null),
+  relayed: (s, t, me) => {
+    if (!t) return; const m = s.T.length === 1 ? relayMedal(s, t) : 0, won = s.T.length > 1 ? s.win !== null && s.T[s.win] === t : m > 0, best = relayBest(t), home = t.t < RELAY.LOST / 10; award(progress.relay(home, s.T.length > 1 && won, m === 3, best.hand));
+    if (home) { sound.chime(won); pop(s.T.length > 1 ? (won ? 'Your team wins' : 'The baton is home') : ['The baton is home', 'Bronze together', 'Silver together', 'Gold together'][m], `${relayTime(t.t)}${best.hand ? ` · fastest handover ${dayUnits.speed(best.hand)}` : ''}`, 'best'); }
+  },
   // a race to a spot (src/dash.js): where to, how it stands, and how it went
   findSpot: (mark, past) => findSpot(mark, past), dash: (was, s, ends) => dashNow(was, s, ends), dashSecs: () => (dash && dash.run ? dash.run.t : null),
   dashed: (won, there, alone) => { award(progress.dash(won)); if (won) { sound.chime(); pop(alone ? 'You beat the time' : 'You were there first', alone ? 'The next one will be tighter' : 'Your line was the best', 'best'); } else if (there) sound.chime(false); },
@@ -2885,6 +2893,27 @@ async function dashNow(was, s, ends) {
     told: (n) => { if (n === 'there') sound.chime(); else if (n === 'cut') toast('You are out of the race: only riding counts', 3000); },
   });
   dash.news(was, s, ends - (performance.now() - at));
+}
+// a relay (src/relay.js) down a route: its line, what the medals ask, and how bad a place is to hand over at: in a bend, on a jump, a deck or a steep bit
+let relay = null, relayMod = null;
+function relayOn(route) {
+  const medals = ride && world && medalsOf(route); if (!medals || !(route.len >= RELAY.LEN)) return null; const w = world, F = ride.frame, P = route.pts, gy = (x, z) => w.terrain.ground(x, z);
+  const cost = (s) => {
+    let k = 0; const a = pointAt(P, Math.max(0, s - 10)); let was = a; for (let q = s - 5; q <= s + 25; q += 5) { const p = pointAt(P, Math.min(route.len, Math.max(0, q))), turn = Math.abs(Math.atan2(was.dx * p.dz - was.dz * p.dx, was.dx * p.dx + was.dz * p.dz)); k += turn * 1.2; was = p; if (w.features && w.features.at(p.x, p.z).some((f) => Math.hypot(f.x - p.x, f.z - p.z) < 7) || w.bridges && w.bridges.on(p.x, p.z, 1)) k += 1; }
+    const b = pointAt(P, Math.min(route.len, s + 25)), ya = gy(a.x, a.z), yb = gy(b.x, b.z); if (ya != null && yb != null) { const g = (ya - yb) / 35; k += g < 0 ? -g * 12 : Math.max(0, g - 0.22) * 8; } return k;
+  };
+  return { line: P.map((p) => { const g = F.toGeo(p.x, p.z); return [g.lat, g.lon]; }), name: String(route.name || 'the trail').slice(0, RELAY.NAME), medals: [medals.gold, medals.silver, medals.bronze], ref: medals.ref, cost };
+}
+async function relayNow(was, s, ends) {
+  const at = performance.now(); if (!s) { if (relay) relay.clear(); return; } relayMod ||= import('./relayride.js'); let M; try { M = await relayMod; } catch { relayMod = null; toast('The relay could not be loaded. Check your connection.', 3500); return; }
+  const now = together.crew && together.crew.bike; if (!now || now.s.id !== s.id || !ride) return;
+  relay ||= new M.RelayRide({
+    scene: S.scene, me: () => together.crew.me.id, world: () => world, bike: () => bike, toLocal: (lat, lon) => ride.frame.toLocal(lat, lon), goal: (g, ms) => together.goal(g, ms), model: (id) => (replay ? null : together.drawnAs(id)),
+    rider: (id) => { const r = together.local.find((q) => q.id === id), p = together.crew.peers.get(id), l = p && p.interp && p.interp.latest; if (r) return { d: r.d, v: r.s.speed || 0 }; if (!l) return null; const q = ride.frame.toLocal(l.lat, l.lon); return { d: Math.hypot(q.x - bike.p.x, q.z - bike.p.z), v: l.speed || 0 }; },
+    put: (x, z, yaw, ms, hold) => { const drop = performance.now() + ms; hopTo(x, z, yaw, () => ({ x, z, yaw })); if (hold) { ride.gateAt = 0; ride.dropAt = drop; ride.count = Math.max(0.1, ms / 1000); } if (tmap.isOpen) toggleMap(); if (openPanel === 'crew') togglePanel('crew'); },
+    told: (n) => { if (n === 'yours') { sound.clap(); sound.chime(true); } else if (n === 'gave') { sound.clap(); toast('Handed over! Your next place comes up.', 2200); } else if (n === 'roll') sound.ping(); if (n !== 'moved' && navigator.vibrate) try { navigator.vibrate(n === 'roll' ? 60 : 30); } catch { /* not allowed */ } },
+  });
+  relay.news(was, s, ends - (performance.now() - at));
 }
 const RAIL_BELL = 13;   // s before a train comes that a crossing's bell rings
 // a train is heard from far off, and in America blows for every road it comes to: two long, a short and a long one (src/railway.js, src/sound.js)
@@ -2982,4 +3011,4 @@ if (!qs.get('at') && PORTAL && PORTAL.land) {
   if (Number.isFinite(lat) && Number.isFinite(lon)) startRide({ ...(stand ? { at: stand.at } : {}), ...(f || {}), name: qs.get('n') || (f && f.name) || 'Trails', lat, lon, trail: qs.get('t') || (f && f.trail) || undefined, challenge, crew: (qs.get('crew') || '').toUpperCase() || undefined, daily: /^\d{4}-\d\d-\d\d$/.test(qs.get('d') || '') ? qs.get('d') : undefined, drawn: decodeTrail(qs.get('dl')) ? qs.get('dl') : undefined }).then(() => { if (stand && stand.lower && ride && mode === 'ride') toast(`Graphics are on ${stand.lower === 'low' ? 'Low' : 'Medium'} now, because they stopped twice. You can change that in Settings.`, 7000); });
   else showPicker();
 } else showPicker();
-window.__dirtline = { get drill() { return drill; }, get coached() { return coached; }, storm, get storming() { return storming; }, climb, pumps, laps, chase, pumpUp, toPump, bags, bagUp, landLight, get rubbing() { return rubV; }, get dual() { return dual; }, get dash() { return dash; }, planning, notes, leaveNote, get noteNear() { return noteNear; }, fires, lightFire, firePlace, again, balls, throwBall, tilt, ready, decodeTrail, graphics: { get G() { return G; }, get Q() { return Q; }, get waits() { return gfxPanel.waits(); } }, behind, farBook, get ghost() { return ghostModel; }, desert, beams, get post() { return post; }, houseShade, evening, drawScene: (t) => S.draw(t, world && world.farRoot), stage: S, tmap, maker, layDrawn, trailLink, sketches, paused, get tumble() { return tumble; }, dust, strew, climbers, hedges, groundShade, wildlife, crowd, walkers, locals, field, stages, train, company, line: lineAhead, castShade, get frameNow() { return lastFrame; }, get swap() { return swap; }, screenRatio: () => (pic.post ? most() : own() * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; QN = effectiveQuality(q, DEV, settings.autoCap); Q = QUALITY[QN]; resize(); }, get quality() { return QN; }, dev: DEV, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage, peakLabels, tshade, treeShade, understory, birds, scaler };
+window.__dirtline = { get drill() { return drill; }, get coached() { return coached; }, storm, get storming() { return storming; }, climb, pumps, laps, chase, pumpUp, toPump, bags, bagUp, landLight, get rubbing() { return rubV; }, get dual() { return dual; }, get dash() { return dash; }, get relay() { return relay; }, planning, notes, leaveNote, get noteNear() { return noteNear; }, fires, lightFire, firePlace, again, balls, throwBall, tilt, ready, decodeTrail, graphics: { get G() { return G; }, get Q() { return Q; }, get waits() { return gfxPanel.waits(); } }, behind, farBook, get ghost() { return ghostModel; }, desert, beams, get post() { return post; }, houseShade, evening, drawScene: (t) => S.draw(t, world && world.farRoot), stage: S, tmap, maker, layDrawn, trailLink, sketches, paused, get tumble() { return tumble; }, dust, strew, climbers, hedges, groundShade, wildlife, crowd, walkers, locals, field, stages, train, company, line: lineAhead, castShade, get frameNow() { return lastFrame; }, get swap() { return swap; }, screenRatio: () => (pic.post ? most() : own() * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; QN = effectiveQuality(q, DEV, settings.autoCap); Q = QUALITY[QN]; resize(); }, get quality() { return QN; }, dev: DEV, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage, peakLabels, tshade, treeShade, understory, birds, scaler };

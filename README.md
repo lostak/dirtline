@@ -86,7 +86,7 @@ it: who joins starts half a lap from the other, and whoever closes the gap has c
 
 ## Progress and gear
 
-Lifetime stats (distance, vertical, airtime, top speed, trails, places, tricks), 88 achievements across runs,
+Lifetime stats (distance, vertical, airtime, top speed, trails, places, tricks), 92 achievements across runs,
 trails, vertical, air, tricks, lifts, places, skill and riding together, and rider levels from XP. Achievements and
 levels unlock gear in the **Garage** (B): frames (incl. raw alloy, gold, chrome), jerseys, helmets and rims.
 Saved in this browser; shaped to sync to an account once sign-in lands.
@@ -149,6 +149,12 @@ how they ride elsewhere against a trail's reference time. Who takes longest drop
 usual you all meet at the finish, and the first one over the line wins; the live gaps, the split times and the table count the same way (`src/fair.js`, checked in
 `tests/fair.accuracy.test.js` and `tests/browser/fair.smoke.mjs`).
 
+**Relay** (in the Riders panel, at the top of any trail of 200 m or more): one trail in legs, and one baton with a ribbon that goes from pack to pack. You ride
+to the flags, where the next of your team waits, and it changes hands when the two of you are right beside each other. The clock never stops, so the one who waits rolls
+off before the baton is there: the game says how far off it is and when to go. Two or three friends ride as one team for the trail's medals, four to eight as two teams against
+each other; who has handed over is set down at their next flags (`src/relay.js`, `src/relayride.js`, checked in `tests/relay.accuracy.test.js` and
+`tests/browser/relay.smoke.mjs`).
+
 ## Data (same open sources GeoPeaks credits for ski mountains)
 
 - Trails, MTB routes, ski runs, lifts: © OpenStreetMap contributors (ODbL), via the Overpass API, cached in the browser. When the public Overpass servers are busy, paths, tracks and lifts come from [OpenFreeMap](https://openfreemap.org) vector tiles (OpenMapTiles schema) instead, and a late Overpass answer upgrades them between runs
@@ -192,6 +198,7 @@ Static site, no build step (ES modules). GitHub Pages serves the repo root.
 - `src/courts.js` tennis courts, football pitches, basketball and beach volleyball courts and playgrounds, where the map has them (only loaded when it has)
 - `src/wayside.js` signposts with real names and walking times, bus stops, viewpoints with a panorama, picnic tables, troughs, trail boards and huts, where the map has them (only loaded when it has)
 - `src/railway.js` the railways of the map: bed, rails, sleepers, bridges, tunnel mouths, masts and wires, level crossings with lights, and the trains drawn on them (only loaded where there are any) · `src/trains.js` which train is where, by the clock alone, what it is made of in that country and the shape of every car (pure, tested)
+- `src/relay.js` a relay: teams, legs, handovers, the clock (pure, tested) · `src/relayride.js` its flags and the baton (only loaded when one is called)
 - `src/slalom.js` dual slalom: where a course fits on the slope, its gates, who went round them, times and totals (pure, tested) · `src/dash.js` a race to a spot: where to, the time, who was there first (pure, tested) · `src/dashride.js` its finish · `src/slalomrun.js` what stands on the hill for it and the game's rider in the other course (only loaded when one is called)
 - `src/crewday.js` what everyone did while riding together, and who won what (pure, tested) · `src/daycard.js` the crew day card: a model of the mountain with everyone's lines on it (only loaded when asked for)
 - `src/crew.js` rooms, crews, rider state, group runs (pure, tested) · `src/together.js` other riders in the game · `src/net/` realtime transport + shared Supabase client

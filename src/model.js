@@ -266,6 +266,11 @@ export function hipsOf(model, at, back) {
   for (const b of WHERE.slice(0, 2)) at.add(_v.setFromMatrixPosition(u.skin.skeleton.bones[b].matrixWorld).multiplyScalar(0.5));
   at.y += 0.05; at.z += 0.13; at.applyMatrix4(w.matrixWorld); back.setFromMatrixColumn(w.matrixWorld, 2).normalize();
 }
+// ... and their back, for what sticks out of the pack: hips and shoulders in the world, and the way the back faces
+export function backOf(model, hips, neck, out) {
+  hipsOf(model, hips, out); const u = model.userData, w = u.body; neck.set(0, 0, 0); for (const b of WHERE.slice(2, 4)) neck.add(_v.setFromMatrixPosition(u.skin.skeleton.bones[b].matrixWorld).multiplyScalar(0.5)); neck.applyMatrix4(w.matrixWorld);
+  _v.setFromMatrixColumn(w.matrixWorld, 0); out.subVectors(neck, hips).cross(_v).negate().normalize();
+}
 const _x = V(), _y = V(), _z = V(), _m = new THREE.Matrix4(), QT = new THREE.Quaternion(), QH = new THREE.Quaternion();
 const axes = (x, along) => { _x.copy(x).normalize(); _z.copy(along).addScaledVector(_x, -along.dot(_x)).normalize(); _y.crossVectors(_z, _x); return _m.makeBasis(_x, _y, _z); };
 const MID = FRAME.reduce((a, q) => a.add(q), V()).multiplyScalar(0.2), BACKQ = new THREE.Quaternion().setFromRotationMatrix(axes(FRAME[2].clone().sub(FRAME[3]), FRAME[1].clone().sub(FRAME[0]))).invert(), HEAD_UP = V(0, 0.24, -0.115).normalize();
