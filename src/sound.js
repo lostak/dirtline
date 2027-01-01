@@ -10,6 +10,7 @@
 //   closes it when the page is unloaded.
 import { brookGain, crackleGain, crackleLoop, cricketGain, cricketLoop } from './ambience.js';
 import { WOODWORK } from './bridges.js';
+import { windLeft } from './slipstream.js';
 export const LEASE = 0.35;
 const LOOPS = ['wind', 'tyre', 'crunch', 'skid', 'brake', 'squeal', 'hub', 'rain', 'boards'];
 
@@ -273,7 +274,7 @@ export class Sound {
     this.oneShotT += dt; if (this.oneShotT > 0.25) { this.oneShotT = 0; this.oneShots = 0; }
     if (b.sty) this.tricks(b.crashed ? null : b.sty);
     // wind
-    this.hold(this.wind.g.gain, windGain(v, air));
+    this.hold(this.wind.g.gain, windGain(v, air) * windLeft(b.tow));   // (quieter behind another rider)
     set(this.wind.fl.frequency, (air ? 520 : 300) + v * (air ? 55 : 40));
     // rain (main sets rainLevel from the weather)
     this.hold(this.rain.g.gain, rainGain(this.rainLevel || 0));
@@ -418,6 +419,7 @@ export class Sound {
     if (!this.live()) return;
     if (ev.type === 'land') this.slap(ev.impact || 0);
     else if (ev.type === 'bottom') this.clunk(Math.min(1, (ev.speed || 0) / 3));
+    else if (ev.type === 'rub') this.burst(0.13, 850, 0.7, 0.14);   // jersey on jersey
     else if (ev.type === 'crash') { this.slap(8); this.burst(0.25, 700, 1, 0.35, 'lowpass'); }
   }
 }

@@ -78,7 +78,7 @@ export function newBike(x, y, z, yaw = 0, kind = 'trail') {
     crashed: 0, crashSpin: 0, skid: 0, speed: 0, onTrail: false, safe: [], safeT: 0,
     // suspension (m, m/s; + = compressing), ground under each wheel, normal load, pumping stance (0 absorbed .. 1 extended)
     suspF: K.front * SUSP.sag, suspR: K.rear * SUSP.sag, suspVF: 0, suspVR: 0, gF: null, gR: null, vgF: 0, vgR: 0,
-    load: 1, stance: 0.4, pumpT: 0, pumping: false, brakeOn: 0, rough: 0, roll: 0, yawRate: 0,
+    tow: 0, load: 1, stance: 0.4, pumpT: 0, pumping: false, brakeOn: 0, rough: 0, roll: 0, yawRate: 0,
     up: 0, upV: 0, man: null, line: 0, rolled: 0, sty: newStyle(),   // the front wheel in the air (rad) in a manual, and the line it is part of (src/manual.js)
     stats: { airtime: 0, maxSpeed: 0, dist: 0 },
   };
@@ -186,7 +186,7 @@ function groundStep(world, b, inp, dt, ev) {
   }
   if (s.deep > 0) a -= Math.sign(u) * wade(s.deep, u);
   if (s.bank > 0) a -= Math.sign(u) * shove(s.bank, u);
-  const CdA = inp.tuck ? 0.36 : 0.52;
+  const CdA = (inp.tuck ? 0.36 : 0.52) * (1 - b.tow);   // (b.tow: in the slipstream of a rider in front, src/slipstream.js)
   a -= Math.sign(u) * (s.roll * wetS.roll * rollOf(K, b.rough) * G * n.y + (0.5 * 1.2 * CdA * u * u) / MASS);
   if (inp.pedal > 0.3 && u > -0.5 && u < WALK.V && f.y > 0.05) a = Math.max(a, (WALK.V - u) * WALK.PUSH);
   u += a * dt;
@@ -364,7 +364,7 @@ function airStep(world, b, inp, dt, ev) {
   b.stats.airtime += dt;
   b.v.y -= G * dt;
   const sp = Math.hypot(b.v.x, b.v.y, b.v.z);
-  const drag = (0.5 * 1.2 * 0.5 * sp) / MASS;
+  const drag = (0.5 * 1.2 * 0.5 * (1 - b.tow) * sp) / MASS;
   b.v.x -= b.v.x * drag * dt; b.v.y -= b.v.y * drag * dt; b.v.z -= b.v.z * drag * dt;
   b.p.x += b.v.x * dt; b.p.y += b.v.y * dt; b.p.z += b.v.z * dt;
   A.maxY = Math.max(A.maxY, b.p.y);

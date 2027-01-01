@@ -84,6 +84,8 @@ import { findCourse, rivalPace, yawOf } from './slalom.js';
 import { parPace, parTime, pickOpen, pickPlace, placesOf } from './dash.js';
 import { Stages } from './stages.js';
 import { TRAIN, Train, trainLine, trainOver } from './train.js';
+import { WAKE, easeTo, shelter, shown } from './slipstream.js';
+import { RUB, rub, rubbed } from './elbow.js';
 import { Line } from './trace.js';
 import { Plan, Field, FIELD, canRace, drawField, fieldRows, inOrder, nth } from './field.js';
 import { LINE_PX } from './slender.js';
@@ -1978,6 +1980,7 @@ function frameBody(now, ms, dt) {
     }
     if (dual && !(ride.count > 0)) dual.step(dt, true); if (dash && !(ride.count > 0) && !ride.hold) dash.step(dt);
     together.elbow(dt, now);
+    if (rubV && bike.grounded && !bike.crashed) { bike.p.x += Math.cos(bike.yaw) * rubV * dt; bike.p.z -= Math.sin(bike.yaw) * rubV * dt; }   // (shoulder to shoulder: src/elbow.js)
     if (tut && tut.tick(bike, inp)) { sound.chime(true); showTut(); }
   }
   // draw the bike between its last two physics steps (120 Hz), so 75/90/144 Hz screens get even motion
@@ -2702,11 +2705,22 @@ function trainFrame(dt, now, still) {
   const friends = together.local.filter((r) => r.d < 120).map((r) => ({ id: r.id, name: r.name, x: r.x, y: r.s.y, z: r.z, yaw: r.s.yaw, speed: r.s.speed, air: r.s.air, out: !!(r.s.crashed || r.s.lift || r.s.away) }));
   const others = me.out ? [] : friends.slice(); lineFrame(dt, me, friends);
   if (passer && !field.on && !me.out) others.push({ id: 'local', name: '', x: passer.x, y: passer.y, z: passer.z, yaw: passer.yaw, speed: passer.speed, air: passer.air > 0, out: false });
+  towFrame(dt, me, others);
   if (!others.length && !train.on) return;
   const e = train.step(dt, me, others, !!world.index.nearest(me.x, me.z, 5)), T = train.on, bar = $('trainBar'); if (!e && (!T || now - trainT < 200)) return; trainT = now;
   if (e && e.kind === 'off') { const best = progress.trained(e.train); toast(trainOver(e.train, fmtNear, best), 3800); award(progress.check()); }
   if (e && e.kind === 'jump') { trainHit = now + 1400; sound.chime(true); $('tnHit').textContent = e.riders > 2 ? `All ${e.riders} over it! +${TRAIN.JUMP.POINTS * (e.riders - 1)}` : `Both over it! +${TRAIN.JUMP.POINTS}`; }
   bar.classList.toggle('hide', !T); bar.classList.toggle('hit', !!T && now < trainHit); if (T) { const [a, b] = trainLine(T, fmtNear); $('tnN').textContent = a; $('tnM').textContent = b; bar.classList.toggle('loose', T.n < 2); }
+}
+// in the slipstream of whoever rides in front: a friend, somebody on the trail or a rival (src/slipstream.js). A daily is everybody's own ride: no help there
+let towOn = 0, towLit = 0, rubV = 0, rubAt = 0;
+function towFrame(dt, me, others) {
+  const run = ride.run, racers = field.on ? passers : [], riders = me.out || (run && run.daily) ? [] : racers.length ? [...others, ...racers] : others;
+  bike.tow = easeTo(bike.tow, riders.length ? shelter(me, riders) : 0, dt);
+  rubV = rubbed(rubV, riders.length && !together.watch ? rub({ ...me, id: together.crew ? together.crew.me.id : me.id }, riders) : 0, dt); if (Math.abs(rubV) > RUB.FELT && performance.now() > rubAt) { rubAt = performance.now() + 900; feel({ type: 'rub' }); }   // each other's shoulder
+  const on = bike.tow >= WAKE.FELT && bike.speed > WAKE.SPEED[0]; if (on) { towOn += dt; progress.stats.towed += bike.speed * dt; progress.dirty = true; } else if (towOn) { towOn = 0; award(progress.check()); }
+  if (towOn > 1.2 && +(settings.towtips || 0) < 2 && !(tut && !tut.done)) { towOn = -1e6; settings.towtips = String(+(settings.towtips || 0) + 1); saveSettings(); toast('In the slipstream: less wind, more speed. Then pull out and pass.', 4500); }
+  const lit = on ? shown(bike.tow) : 0; if (Math.abs(lit - towLit) < 0.02 && !!lit === !!towLit) return; towLit = lit; $('speedo').classList.toggle('towed', !!lit); $('tow').style.transform = `scaleX(${lit.toFixed(2)})`;
 }
 let passer = null, passers = [], passerHeard = [], heardNow = false;
 // the riders in a race with you (src/field.js)
@@ -2762,4 +2776,4 @@ if (!qs.get('at') && PORTAL && PORTAL.land) {
   if (Number.isFinite(lat) && Number.isFinite(lon)) startRide({ ...(stand ? { at: stand.at } : {}), ...(f || {}), name: qs.get('n') || (f && f.name) || 'Trails', lat, lon, trail: qs.get('t') || (f && f.trail) || undefined, challenge, crew: (qs.get('crew') || '').toUpperCase() || undefined, daily: /^\d{4}-\d\d-\d\d$/.test(qs.get('d') || '') ? qs.get('d') : undefined, drawn: decodeTrail(qs.get('dl')) ? qs.get('dl') : undefined }).then(() => { if (stand && stand.lower && ride && mode === 'ride') toast(`Graphics are on ${stand.lower === 'low' ? 'Low' : 'Medium'} now, because they stopped twice. You can change that in Settings.`, 7000); });
   else showPicker();
 } else showPicker();
-window.__dirtline = { landLight, get dual() { return dual; }, get dash() { return dash; }, notes, leaveNote, get noteNear() { return noteNear; }, fires, lightFire, firePlace, again, balls, throwBall, tilt, ready, decodeTrail, graphics: { get G() { return G; }, get Q() { return Q; }, get waits() { return gfxPanel.waits(); } }, behind, farBook, get ghost() { return ghostModel; }, desert, beams, get post() { return post; }, houseShade, evening, drawScene: (t) => S.draw(t, world && world.farRoot), stage: S, tmap, maker, layDrawn, trailLink, sketches, paused, get tumble() { return tumble; }, dust, strew, climbers, hedges, groundShade, wildlife, crowd, walkers, locals, field, stages, train, company, line: lineAhead, castShade, get frameNow() { return lastFrame; }, get swap() { return swap; }, screenRatio: () => (pic.post ? most() : own() * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; QN = effectiveQuality(q, DEV, settings.autoCap); Q = QUALITY[QN]; resize(); }, get quality() { return QN; }, dev: DEV, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage, peakLabels, tshade, treeShade, understory, birds, scaler };
+window.__dirtline = { landLight, get rubbing() { return rubV; }, get dual() { return dual; }, get dash() { return dash; }, notes, leaveNote, get noteNear() { return noteNear; }, fires, lightFire, firePlace, again, balls, throwBall, tilt, ready, decodeTrail, graphics: { get G() { return G; }, get Q() { return Q; }, get waits() { return gfxPanel.waits(); } }, behind, farBook, get ghost() { return ghostModel; }, desert, beams, get post() { return post; }, houseShade, evening, drawScene: (t) => S.draw(t, world && world.farRoot), stage: S, tmap, maker, layDrawn, trailLink, sketches, paused, get tumble() { return tumble; }, dust, strew, climbers, hedges, groundShade, wildlife, crowd, walkers, locals, field, stages, train, company, line: lineAhead, castShade, get frameNow() { return lastFrame; }, get swap() { return swap; }, screenRatio: () => (pic.post ? most() : own() * scaler.scale), get renderEvery() { return renderEvery; }, set renderEvery(n) { renderEvery = Math.max(1, Math.round(n) || 1); }, input: inp, sound, feel, stats, scene: S.scene, lights: S.LIGHTS, recorder, get replay() { return replay; }, get rider() { return rider; }, setQuality: (q) => { settings.quality = q; QN = effectiveQuality(q, DEV, settings.autoCap); Q = QUALITY[QN]; resize(); }, get quality() { return QN; }, dev: DEV, get mode() { return mode; }, get camMode() { return camMode; }, get openPanel() { return openPanel; }, tracks, camera: S.camera, renderer: S.renderer, grass, get bike() { return bike; }, get world() { return world; }, get ride() { return ride; }, startRide, settings, together, progress, profile, account, garage, peakLabels, tshade, treeShade, understory, birds, scaler };

@@ -136,7 +136,7 @@ export class Field {
     }
     // the nearest few in the picture are whole; the others the light shape
     const whole = new Set(out.filter((r) => r.shows && r.eye < (F.NEAR[quality] || F.NEAR.low) + (r.fig.model && r.fig.model.visible ? 2 : -2)).sort((a, b) => a.eye - b.eye).slice(0, F.WHOLE[quality] || F.WHOLE.low));
-    this.out = out.map((r) => { const far = r.fig.draw(r.o, world, dt, r.shows, whole.has(r), r.d), o = r.o; return { id: r.who.id, x: o.x, y: r.fig.y, z: o.z, d: r.d, speed: o.v, air: o.air, seat: r.fig.spin.seat, model: whole.has(r) ? r.fig.model : null, far, r }; });
+    this.out = out.map((r) => { const far = r.fig.draw(r.o, world, dt, r.shows, whole.has(r), r.d), o = r.o; return { id: r.who.id, x: o.x, y: r.fig.y, z: o.z, d: r.d, yaw: o.yaw, speed: o.v, air: o.air, seat: r.fig.spin.seat, model: whole.has(r) ? r.fig.model : null, far, r }; });
     return this.out;
   }
   // over their heads: place and name. places: Map id → place; put(tag, x, y, z, d): sets it in the picture (or hides it)

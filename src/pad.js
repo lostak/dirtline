@@ -69,6 +69,7 @@ export function rumbleFor(ev) {
     const s = Math.min(1, (imp - 2.5) / 8);
     return { strong: +(0.15 + 0.85 * s).toFixed(3), weak: +(0.1 + 0.4 * s).toFixed(3), ms: Math.round(70 + 130 * s) };
   }
+  if (ev.type === 'rub') return { strong: 0.12, weak: 0.35, ms: 70 };
   if (ev.type === 'launch' || ev.type === 'hop') return { strong: 0, weak: 0.18, ms: 40 };
   return null;
 }

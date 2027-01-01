@@ -31,10 +31,7 @@ export class Terrain {
   }
   dropTile(tx, ty) { this.tiles.delete(tileKey(this.z, tx, ty)); this.fast.delete(tx * 65536 + ty); this.lastK = -1; this.epoch++; }
   hasTile(tx, ty) { return this.tiles.has(tileKey(this.z, tx, ty)); }
-  toPx(x, z) {
-    const f = this.frame;
-    return [lonToPx(f.lon0 + x / f.kx, this.z), latToPx(f.lat0 - z / f.kz, this.z)];
-  }
+  toPx(x, z) { return [this.px0 + x * this.pxPerM, this.yOf(z)]; }
   yOf(z) { if (z > -NEAR && z < NEAR) { const c = this.near; return c[0] + z * (c[1] + z * (c[2] + z * (c[3] + z * (c[4] + z * c[5])))); } return latToPx(this.frame.lat0 - z / this.frame.kz, this.z); }
   // height of global pixel centre (ix, iy); null when its tile isn't loaded
   pix(ix, iy) {
