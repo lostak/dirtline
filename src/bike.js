@@ -19,6 +19,7 @@
 // - Air: spins and flips wind up and down with the rider's inertia instead of starting instantly, and a
 //   trick key still held from the ground (pumping a lip) does not whip until it's pressed again. Tricks with hands and feet: src/style.js.
 
+import { HIP, carried, carve, easy, leftOf } from './hips.js';
 import { MANUAL, leaveManual, stepManual, string } from './manual.js';
 import { bikeOf, rollOf, gripOf } from './bikes.js';
 import { newStyle, airLeft, airStyle, landStyle, groundStyle, styled, STYLE_KEYS } from './style.js';
@@ -282,7 +283,7 @@ function groundStep(world, b, inp, dt, ev) {
     const pop = K.hop * (2.0 + 1.8 * b.charge) * (1 + (MANUAL.HOP - 1) * front);
     b.charge = 0;
     b.v.x += n.x * pop; b.v.y += n.y * pop; b.v.z += n.z * pop;
-    takeoff(b, ev, true);
+    takeoff(b, ev, true, null, world);
     b.p.x += b.v.x * dt; b.p.y += b.v.y * dt + 0.02; b.p.z += b.v.z * dt;
     return;
   }
@@ -292,11 +293,11 @@ function groundStep(world, b, inp, dt, ev) {
   b.p.x += b.v.x * dt; b.p.z += b.v.z * dt;
   b.p.y += b.v.y * dt;
   const h = beside(world, b, x0, z0, world.height(b.p.x, b.p.z), ev); if (b.crashed) return;
-  const on = lip && lipAt(world, b), n2 = liesAt(world, b, on); if (lip && !on && b.p.y > h - 0.02) { takeoff(b, ev, false, inp); return; }   // (over the edge of a drop)
+  const on = lip && lipAt(world, b), n2 = liesAt(world, b, on); if (lip && !on && b.p.y > h - 0.02) { takeoff(b, ev, false, inp, world); return; }   // (over the edge of a drop)
   const vn = dot(b.v, n2);
   // the ground falls away faster than gravity can pull us onto it: airborne
   if (vn > G * n2.y * dt * 2.2 && b.p.y > h + 0.005 && Math.abs(u) > 3) {
-    takeoff(b, ev, false, inp);
+    takeoff(b, ev, false, inp, world);
     return;
   }
   if (b.p.y > h + LEDGE.DOWN) { takeoff(b, ev, false, inp); b.air.drop = true; return; }   // off the side of a deck: down you go, however slow
@@ -349,11 +350,12 @@ function beside(world, b, x0, z0, h, ev) {
 // Scrub: steering hard as you leave a lip lays the bike over and keeps it low: 30% less pop, more speed down
 // the trail. The first SCRUB_T seconds of that steer lay the bike down instead of spinning it.
 export const SCRUB_T = 0.35;
-function takeoff(b, ev, hop, inp = null) {
+function takeoff(b, ev, hop, inp = null, world = null) {
   b.grounded = false; leaveManual(b, forwardOf(b.yaw), ev);
-  const scrub = !hop && inp && Math.abs(inp.steer) > 0.6 && Math.hypot(b.v.x, b.v.z) > 6 && b.v.y > 0 ? Math.sign(inp.steer) : 0;
+  const hip = (world && world.hip && world.hip(b.p, b.v)) || null;   // (off a jump built in a bend you steer to turn with it, not to stay low)
+  const scrub = !hop && !hip && inp && Math.abs(inp.steer) > 0.6 && Math.hypot(b.v.x, b.v.z) > 6 && b.v.y > 0 ? Math.sign(inp.steer) : 0;
   if (scrub) b.v.y *= 0.7;
-  b.air = { t: 0, spin: 0, flip: 0, whip: 0, whipMax: 0, y0: b.p.y, maxY: b.p.y, hop, pitchV: 0, spinV: 0, lock: !!b.pumping, scrub };
+  b.air = { t: 0, spin: 0, flip: 0, whip: 0, whipMax: 0, y0: b.p.y, maxY: b.p.y, hop, pitchV: 0, spinV: 0, lock: !!b.pumping, scrub, hip };
   b.vyPrev = null; b.load = 1; b.pumping = false; b.brakeOn = 0;
   ev.push({ type: hop ? 'hop' : 'launch', speed: Math.hypot(b.v.x, b.v.z) });
 }
@@ -370,7 +372,11 @@ function airStep(world, b, inp, dt, ev) {
   A.maxY = Math.max(A.maxY, b.p.y);
 
   // spin (A/D), pitch (W/S, + = nose down), whip (trick), and the tricks that take the stick for themselves (src/style.js)
-  const T = airStyle(A, b.sty, inp, dt, () => airLeft(world, b.p, b.v)), tip = T.lean, way = Math.atan2(-b.v.x, -b.v.z), steer = T.steer ?? (TUNING.autoLevel > 0 && Math.hypot(b.v.x, b.v.z) > 1.5 ? clamp(wrap(b.yaw - way) * 1.5, -1, 1) : 0);
+  if (A.hip) {
+    if (Math.abs(inp.steer) > 0.2) A.hip.mine = true;
+    const r = carve(A.hip, A.t - dt, dt, inp.steer); if (r) { const c = Math.cos(r), s = Math.sin(r), x = b.v.x; b.v.x = x * c + b.v.z * s; b.v.z = b.v.z * c - x * s; }
+  }
+  const T = airStyle(A, b.sty, inp, dt, () => airLeft(world, b.p, b.v)), tip = T.lean, way = Math.atan2(-b.v.x, -b.v.z), aim = A.hip ? way + easy(A.hip, way, b.yaw) : way, self = (TUNING.autoLevel > 0 && Math.hypot(b.v.x, b.v.z) > 1.5 ? clamp(wrap(b.yaw - aim) * (A.hip ? 4 : 1.5), -1, 1) : 0), steer = A.hip && T.steer === 0 ? self : T.steer ?? self;   // (over a hip it turns part of the way with it by itself)
   // the body winds a spin up and down (≈ 0.12 s) rather than snapping to full rate
   const scrubbing = A.scrub && A.t < SCRUB_T && Math.sign(inp.steer) === A.scrub;
   A.spinV = (A.spinV || 0) + ((scrubbing ? 0 : steer * 4.6 * K.spin * (A.drop ? LEDGE.TURN : 1)) - (A.spinV || 0)) * Math.min(1, dt * 8);
@@ -408,11 +414,13 @@ function land(world, b, h, ev) {
   const pitchErr = Math.abs(wrap(b.pitch - groundPitch));
   const hs = Math.hypot(b.v.x, b.v.z);
   // heading vs direction of travel (a full 360 lands fine; riding away backwards does not)
-  const yawErr = hs > 1.5 ? Math.abs(wrap(Math.atan2(-b.v.x, -b.v.z) - b.yaw)) : 0;
+  // on the landing of a hip the tyres take you round with them, as far as you have turned the bike its way (src/hips.js)
+  const way = Math.atan2(-b.v.x, -b.v.z), round = A.hip && hs > 1.5 ? carried(A.hip, b.p, way, b.yaw) : null, by = round ? round.by : 0;
+  const yawErr = hs > 1.5 ? Math.abs(wrap(way + by - b.yaw)) : 0;
   const impact = -dot(b.v, n);
   const spins = Math.round(Math.abs(A.spin) / (2 * Math.PI));
   const flips = Math.round(Math.abs(A.flip) / (2 * Math.PI));
-  const trick = { airtime: A.t, height: A.maxY - Math.min(A.y0, h), spins, flips, flipDir: Math.sign(A.flip), whip: A.whipMax > 0.8, hop: A.hop, scrub: !!A.scrub };
+  const trick = { airtime: A.t, height: A.maxY - Math.min(A.y0, h), spins, flips, flipDir: Math.sign(A.flip), whip: A.whipMax > 0.8, hop: A.hop, scrub: !!A.scrub, hip: !!round && round.share >= HIP.TOLD };
   const loose = landStyle(A, b.sty); Object.assign(trick, styled(A));
   b.p.y = h;
   b.grounded = true;
@@ -422,6 +430,7 @@ function land(world, b, h, ev) {
     crash(b, ev, why, impact);
     return;
   }
+  if (by) { const c = Math.cos(by) * leftOf(by), s = Math.sin(by) * leftOf(by); b.v = { x: b.v.x * c + b.v.z * s, y: b.v.y, z: b.v.z * c - b.v.x * s }; }
   const vn = dot(b.v, n);
   b.v = { x: b.v.x - n.x * vn, y: b.v.y - n.y * vn, z: b.v.z - n.z * vn };
   const quality = pitchErr < 0.22 && yawErr < 0.3 && impact < 6.5 * hard / 11 ? 'perfect' : pitchErr < 0.45 && impact < 8.5 * hard / 11 ? 'clean' : 'sketchy';

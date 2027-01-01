@@ -2,6 +2,7 @@
 // Pure module: parsing, difficulty, a spatial index for "nearest trail", and trail features (jumps, rollers).
 import { segD2, hashStr, rng } from './geo.js';
 import { bendAll } from './bends.js';
+import { HIP, along as onHip, hipsOn } from './hips.js';
 import { DROP, before, dropProfile, edgeOf, may, reach, shape } from './drops.js';
 
 export const DIFF = [
@@ -288,7 +289,7 @@ export const GROWN = { FROM: 1.2, BERM: 0.35 };
 export function grownSide(f, x, z) {
   if (f.wood) return false;
   if (f.kind === 'berm') return Math.hypot(x - f.cx, z - f.cz) - f.R > f.w + GROWN.BERM;
-  return Math.abs(-(x - f.x) * f.dz + (z - f.z) * f.dx) > f.halfW * GROWN.FROM;
+  return Math.abs(f.ex === undefined ? -(x - f.x) * f.dz + (z - f.z) * f.dx : onHip(f, x, z)[1]) > f.halfW * GROWN.FROM;
 }
 
 // Berm: a banked wall on the outside of a corner, following the corner's circle (centre cx,cz, radius R).
@@ -320,7 +321,9 @@ export function circleThrough(a, b, c) {
 export function featureHeight(f, x, z, base = null, epoch = 0) {
   if (f.kind === 'berm') return bermHeight(f, x, z);
   const rx = x - f.x, rz = z - f.z;
-  const a = rx * f.dx + rz * f.dz, c = -rx * f.dz + rz * f.dx, b = Math.abs(c);
+  let a = rx * f.dx + rz * f.dz, c = -rx * f.dz + rz * f.dx;
+  if (f.ex !== undefined && rx * (f.dx + f.ex) + rz * (f.dz + f.ez) > 0) { a = rx * f.ex + rz * f.ez; c = -rx * f.ez + rz * f.ex; }   // (the far half of a hip: src/hips.js along)
+  const b = Math.abs(c);
   if (b > f.halfW + 1.6) return 0;
   const p = featureProfile(f, a);
   if (!p) return 0;
@@ -414,6 +417,12 @@ export function planFeatures(trails) {
       }
       s2 = best + 16;
     }
+  }
+  // hips, in the bends where neither stands (src/hips.js). Last, and by luck of their own: everything else stays where it was
+  for (const t of trails) {
+    if (t.kind !== 'mtb' || t.len < 60 || t.build || !(t.gravity || t.diff >= 2)) continue;
+    const free = (x, z) => { const cx = Math.floor(x / NEAR), cz = Math.floor(z / NEAR); for (let i = cx - 2; i <= cx + 2; i++) for (let j = cz - 2; j <= cz + 2; j++) for (const o of grid.get(i * 73856093 ^ j * 19349663) || []) if (Math.hypot(o.x - x, o.z - z) < HIP.ROOM) return false; return true; };
+    for (const f of hipsOn(t, (s) => pointAt(t.pts, s), (k) => rng(hashStr(`${t.id}/${k}`))(), free)) put(f);
   }
   // (a drop needs the room round its roller for itself: src/drops.js)
   for (const f of out) if (f.step) {

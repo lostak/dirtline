@@ -385,18 +385,21 @@ export function fernGeometry() {
 
 // A tree fern (Tasmania's gullies, New Zealand's forests), scale 1: a shaggy brown trunk as tall as TALL (m) under a wheel of long fronds
 // that arch out and down, the youngest still standing up in its middle, and a skirt of last year's dead ones hanging below
-export const TREE_FERN = { TALL: 2.3, TRUNK: 0.13, FRONDS: 17, SEG: 4, LEN: 2.6, WIDTH: 0.4, YOUNG: 3, DEAD: 4, SUNK: 0.35 };
+export const TREE_FERN = { TALL: 2.3, TRUNK: 0.13, FRONDS: 17, SEG: 4, LEN: 2.6, WIDTH: 0.4, YOUNG: 3, DEAD: 7, SUNK: 0.35, HEAD: 0.13, LOW: 0.42 };
 // far: the same from a way off, a quarter of the triangles: half the fronds, wider, in two pieces each
 export function treeFernGeometry(far = false) {
   const T = far ? { ...TREE_FERN, FRONDS: 9, SEG: 2, WIDTH: TREE_FERN.WIDTH * 1.45, YOUNG: 0, DEAD: 1 } : TREE_FERN, L = new Leaves(), base = lin('#32491f'), tip = lin('#6b8743'), dry = [lin('#4a3826'), lin('#806444')], m = 0.004, U = FOL.FERN;
-  if (far) L.tube(3, 0, -T.SUNK, 0, T.TRUNK * 1.3, 0, T.TALL, 0, T.TRUNK * 1.15, lin('#6a5540'), lin('#5e4a34'), 0, 0.16);
-  else L.tube(5, 0, -T.SUNK, 0, T.TRUNK * 1.5, 0, 0.7, 0, T.TRUNK, lin('#5b4836'), lin('#7a6248'), 0, 0.16), L.tube(5, 0, 0.7, 0, T.TRUNK, 0, T.TALL, 0, T.TRUNK * 1.15, lin('#7a6248'), lin('#5e4a34'), 0, 0.16);
+  // (its head: thick with the stubs of old fronds, in the shade of the new ones, and round on top: cut off flat it is a post with leaves stuck on)
+  const neck = T.TALL - 0.75, head = T.TALL - T.HEAD, dim = lin('#2c2317'), heart = lin('#2a3418'), wide0 = T.TRUNK * 1.3;
+  if (far) L.tube(3, 0, -T.SUNK, 0, T.TRUNK * 1.3, 0, head, 0, T.TRUNK * 1.15, lin('#6a5540'), dim, 0, 0.16), L.tube(3, 0, head, 0, T.TRUNK * 1.15, 0, T.TALL, 0, 0, dim, heart, 0, 0.16);
+  else L.tube(5, 0, -T.SUNK, 0, T.TRUNK * 1.5, 0, 0.7, 0, T.TRUNK, lin('#5b4836'), lin('#7a6248'), 0, 0.16), L.tube(5, 0, 0.7, 0, T.TRUNK, 0, neck, 0, T.TRUNK * 1.05, lin('#7a6248'), lin('#5e4a34'), 0, 0.16), L.tube(5, 0, neck, 0, T.TRUNK * 1.05, 0, head, 0, wide0, lin('#5e4a34'), dim, 0, 0.16), L.tube(5, 0, head, 0, wide0, 0, T.TALL, 0, 0, dim, heart, 0, 0.16);
   const N = T.FRONDS + T.YOUNG + T.DEAD;
   for (let f = 0; f < N; f++) {
     const young = f >= T.FRONDS && f < T.FRONDS + T.YOUNG, dead = f >= T.FRONDS + T.YOUNG, a = f * golden, ca = Math.cos(a), sa = Math.sin(a), h = hash(f, 121), h2 = hash(f, 122);
     const len = T.LEN * (young ? 0.45 : dead ? 0.55 : 0.82 + 0.3 * h), up = young ? 1.25 : dead ? -0.7 : 0.5 + 0.6 * h2, fall = young ? 0.5 : dead ? 0.8 : 1.35 + 0.35 * h, wide = T.WIDTH * (young ? 0.6 : dead ? 0.55 : 1), SEG = young || dead ? 2 : T.SEG;
     // along a curve that leaves the crown at angle up and turns down by fall on its way
-    const at = (t) => { let x = 0.05, y = T.TALL - (dead ? 0.12 : 0); const n = 12; for (let i = 0; i < n * t - 1e-6; i++) { const e = up - fall * ((i + 0.5) / n); x += Math.cos(e) * len / n; y += Math.sin(e) * len / n; } return [ca * x, y, sa * x]; };
+    const at = (t) => { let x = 0.05, y = T.TALL - (dead ? 0.3 : young ? 0.1 : T.LOW);   // (out of the sides of its head: a frond is a bare stalk at first)
+      const n = 12; for (let i = 0; i < n * t - 1e-6; i++) { const e = up - fall * ((i + 0.5) / n); x += Math.cos(e) * len / n; y += Math.sin(e) * len / n; } return [ca * x, y, sa * x]; };
     const flip = f % 2, u0 = flip ? U[2] - m : U[0] + m, u1 = flip ? U[0] + m : U[2] - m, [c0, c1] = dead ? dry : [base, tip];
     const row = (k) => { const t = k / SEG, p = at(t), v = U[1] + m + (U[3] - U[1] - 2 * m) * t, c = mixc(c0, c1, t), e = up - fall * t;
       return [-1, 1].map((s) => ({ p: [p[0] - sa * wide * s, p[1] - 0.05, p[2] + ca * wide * s], n: [-sa * s * 0.3 - ca * Math.sin(e) * 0.7, 1, ca * s * 0.3 - sa * Math.sin(e) * 0.7], c, f: [s < 0 ? u0 : u1, v, 1] })); };
@@ -459,8 +462,10 @@ float folded(vec3 p, bool needles) { return uSee.w < 0.5 ? 0.0 : max(seeHole(p, 
 // ---------- the material's part ----------
 // The bark: one look at a painted sheet (src/bark-paint.js), near and far (its smaller copies take over with the distance). DEEP: how much of
 // its slope the light sees; TONE: how light the darkest of it is, and how much lighter the lightest; what else is on it: LICHEN, and how
-// much of it shows; a pine's cracks and plates against its colour; MOSS low down on the ridges
-export const BARK = { DEEP: 0.85, TONE: [0.28, 1.44], LICHEN: [0.27, 0.3, 0.21, 0.4], CRACK: [0.72, 0.7, 0.72], PLATE: [1.5, 1.2, 0.95], MOSS: [0.06, 0.085, 0.025], MOSSY: 0.6, WIND: 0.13 };
+// much of it shows; a pine's cracks and plates against its colour; MOSS low down on the ridges. UNDER: m up a pine at which its own crown's
+// shade begins and is as deep as it gets (DIM: what is left of the light): lit to the first needles, it looks sawn off there
+export const BARK = { DEEP: 0.85, TONE: [0.28, 1.44], LICHEN: [0.27, 0.3, 0.21, 0.4], CRACK: [0.72, 0.7, 0.72], PLATE: [1.5, 1.2, 0.95], MOSS: [0.06, 0.085, 0.025], MOSSY: 0.6, WIND: 0.13, UNDER: [PINE.BASE - 2.4, PINE.BASE + 0.5], DIM: [0.34, 0.36, 0.4] };
+export const underCrown = (y) => { const [a, b] = BARK.UNDER, t = Math.min(1, Math.max(0, (y - a) / (b - a))), k = t * t * (3 - 2 * t); return BARK.DIM.map((d) => 1 + (d - 1) * k); };   // (JS twin)
 const sheets = (W, H, px) => { const t = new THREE.DataArrayTexture(px, W, H, BARKS.N); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.colorSpace = THREE.NoColorSpace; t.needsUpdate = true; return t; };
 // (until it is painted: a half, level, and as much of everything else as there is on the whole)
 export const BARK_U = { value: sheets(1, 1, new Uint8Array(BARKS.MEAN.flatMap((g) => [128, Math.round(g * 255), 128, 128]))) };
@@ -484,7 +489,7 @@ export const BARK_MAP = `
         float grain = ${f2(BARK.TONE[0])} + ${f2(BARK.TONE[1])} * bark.r;
         if (kind < ${f2(BARKS.WHITE - 0.5)}) {
           diffuseColor.rgb *= grain;
-          if (kind > ${f2(BARKS.PLATES - 0.5)}) diffuseColor.rgb *= mix(${v3(BARK.CRACK)}, ${v3(BARK.PLATE)}, bark.g);
+          if (kind > ${f2(BARKS.PLATES - 0.5)}) diffuseColor.rgb *= mix(${v3(BARK.CRACK)}, ${v3(BARK.PLATE)}, bark.g) * mix(vec3(1.0), ${v3(BARK.DIM)}, smoothstep(${BARK.UNDER.map(f2).join(', ')}, vFall.y));
           else diffuseColor.rgb = mix(diffuseColor.rgb, ${v3(BARK.LICHEN.slice(0, 3))} * grain, ${f2(BARK.LICHEN[3])} * bark.g);
           diffuseColor.rgb = mix(diffuseColor.rgb, ${v3(BARK.MOSS)} * grain, ${f2(BARK.MOSSY)} * smoothstep(0.42, 0.62, bark.r) * (1.0 - smoothstep(0.2, 1.6, vFall.y)));
         } else {

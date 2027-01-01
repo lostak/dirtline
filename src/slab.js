@@ -58,7 +58,7 @@ export function slabAt(x, z, woods = 0) {
 }
 
 // How likely rock is to come to the surface, 0 .. 1, on a square of CELL m cells round the rider that wraps round (cell i is kept at
-// i mod N), looked at again and again, a few cells a frame: heights and photos arrive bit by bit. Both shaders and slabAt read it.
+// i mod N), and beside it how much forest stands there, whose floor lies over it. Looked at again and again, a few cells a frame: heights and photos arrive bit by bit. Both shaders and slabAt read it.
 export const BED = {
   N: 64, CELL: 5, TICK: 40,           // cells looked at a frame: all of them in under 2 s, long before you have ridden to the rim
   AT: 12,                                 // m to each side the ground is compared with
@@ -82,23 +82,26 @@ const swept = (bed) => ss(1.15, 1.5, bed);
 const mod = (a, n) => ((a % n) + n) % n;
 const ONE = 255 / BED.MOST;   // (153)
 class Bedrock {
-  constructor() { this.px = new Uint8Array(BED.N * BED.N).fill(ONE); this.k = 0; this.on = false; this.U = { value: null }; this.texture(); }
-  texture() { const t = this.U.value = new THREE.DataTexture(this.px, BED.N, BED.N, THREE.RedFormat, THREE.UnsignedByteType); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; }
-  reset() { this.px.fill(ONE); this.on = false; this.U.value.needsUpdate = true; }
+  constructor() { this.px = new Uint8Array(BED.N * BED.N).fill(ONE); this.both = new Uint8Array(BED.N * BED.N * 2); this.k = 0; this.on = false; this.U = { value: null }; this.texture(); }
+  texture() { const t = this.U.value = new THREE.DataTexture(this.both, BED.N, BED.N, THREE.RGFormat, THREE.UnsignedByteType); this.all(); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; }
+  // (what the shaders read: [how likely rock is, the woods there] a cell)
+  all() { for (let k = 0; k < this.px.length; k++) { this.both[k * 2] = this.px[k]; this.both[k * 2 + 1] = 0; } }
+  reset() { this.px.fill(ONE); this.all(); this.on = false; this.U.value.needsUpdate = true; }
   // the same as the texture gives, blended between the middles of the cells
   at(x, z) {
     if (!this.on) return 1; const N = BED.N, u = x / BED.CELL - 0.5, v = z / BED.CELL - 0.5, i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j, p = (q, r) => this.px[mod(r, N) * N + mod(q, N)];
     return ((p(i, j) * (1 - a) + p(i + 1, j) * a) * (1 - b) + (p(i, j + 1) * (1 - a) + p(i + 1, j + 1) * a) * b) / ONE;
   }
-  // ground(x, z): m, or null where not known yet; photo(x, z); trail(x, z): m to the next trail that runs on rock (none in the park: no such function)
-  update(x, z, ground, photo, trail = null) {
+  // ground(x, z): m, or null where not known yet; photo(x, z); trail(x, z): m to the next trail that runs on rock (none in the park: no such function); woods(x, z): 0 .. 1
+  update(x, z, ground, photo, trail = null, woods = null) {
     if (SLAB_U.value[0] > 1) return; const { N, CELL, AT } = BED, ci = Math.floor(x / CELL), cj = Math.floor(z / CELL), granite = SLAB_U.value[1] > 0.5; let changed = false;
     for (let left = this.on ? BED.TICK : N * N; left > 0; left--) {
       const k = this.k; this.k = (k + 1) % (N * N);
       // of the places kept in this cell, the one round the rider
       const a = k % N, i = ci - N / 2 + mod(a - ci + N / 2, N), j = cj - N / 2 + mod((k - a) / N - cj + N / 2, N), px = (i + 0.5) * CELL, pz = (j + 0.5) * CELL;
       const g = [ground(px, pz), ground(px + AT, pz), ground(px - AT, pz), ground(px, pz + AT), ground(px, pz - AT)], sure = trail ? sureAt(trail(px, pz)) : 0, v = Math.max(g.includes(null) ? 0 : Math.round(comesOut(g, photo(px, pz), granite) * ONE), sure > 0 ? Math.round(sure * 255) : 0);
-      if (v !== this.px[k]) { this.px[k] = v; changed = true; }
+      const w = woods ? Math.round((woods(px, pz) || 0) * 255) : 0;
+      if (v !== this.px[k] || w !== this.both[k * 2 + 1]) { this.px[k] = this.both[k * 2] = v; this.both[k * 2 + 1] = w; changed = true; }
     }
     this.on = true; if (changed) this.U.value.needsUpdate = true;
   }
@@ -108,8 +111,8 @@ export const bedrock = new Bedrock();
 const f = (v) => v.toFixed(3);
 export const SLAB_PARS = `
 uniform vec4 slabK; uniform vec3 slabHue; uniform sampler2D bedMap;${ICE_PARS}
-vec2 slabLean = vec2(0.0); float slabSwept = 0.0;   // (how much of the forest floor is off it, where a trail runs on rock)
-float slabLies(vec2 p) { float bed = texture2D(bedMap, p * ${(1 / BED.N / BED.CELL).toFixed(6)}).r * ${f(BED.MOST)}; slabSwept = smoothstep(1.15, 1.5, bed); float v = iceN(p * ${f(SLAB.PER_M[0])}) * ${f(SLAB.MIX)} + iceN(p * ${f(SLAB.PER_M[1])}) * ${f(1 - SLAB.MIX)} + (bed - 1.0) * (bed > 1.0 ? ${f(BED.SURE)} : ${f(BED.DROP)}), k = 1.0 - abs(v - slabK.x) * ${f(1 / SLAB.RAG[0])};
+vec2 slabLean = vec2(0.0); float slabSwept = 0.0, slabWood = 0.0;   // (how much of the forest floor is off it, where a trail runs on rock; how much forest stands round here)
+float slabLies(vec2 p) { vec2 seen = texture2D(bedMap, p * ${(1 / BED.N / BED.CELL).toFixed(6)}).rg; float bed = seen.r * ${f(BED.MOST)}; slabWood = seen.g; slabSwept = smoothstep(1.15, 1.5, bed); float v = iceN(p * ${f(SLAB.PER_M[0])}) * ${f(SLAB.MIX)} + iceN(p * ${f(SLAB.PER_M[1])}) * ${f(1 - SLAB.MIX)} + (bed - 1.0) * (bed > 1.0 ? ${f(BED.SURE)} : ${f(BED.DROP)}), k = 1.0 - abs(v - slabK.x) * ${f(1 / SLAB.RAG[0])};
   return k > 0.0 ? v + k * ((iceN(p * ${f(SLAB.RAG[1])}) - 0.5) * ${f(SLAB.RAG[2])} + (iceN(p * ${f(SLAB.RAG[3])}) - 0.5) * ${f(SLAB.RAG[4])}) : v; }
 #define SLICK_LEAN(v) (((v) * 255.0 - 128.0) * ${(SLICK.MOST / 127).toFixed(6)})
 #define SLAB_IN(v) smoothstep(slabK.x - ${f(SLAB.EDGE / 2)}, slabK.x + ${f(SLAB.EDGE / 2)}, v)`;
@@ -136,7 +139,7 @@ export const SLAB_JUMP = `
 // Needs camD, wn, sw, dn, duffK
 export const SLAB_MAP = `
         if (slabK.x < 1.0 && camD < ${f(SLAB.FAR)}) {
-          float lies = slabLies(vWorldP.xz), rock = SLAB_IN(lies) * (1.0 - smoothstep(${f(SLAB.FROM)}, ${f(SLAB.FAR)}, camD)) * (1.0 - duffK * (1.0 - slabSwept));
+          float lies = slabLies(vWorldP.xz), rock = SLAB_IN(lies) * (1.0 - smoothstep(${f(SLAB.FROM)}, ${f(SLAB.FAR)}, camD)) * (1.0 - max(duffK, slabWood) * (1.0 - slabSwept));   // (woods: not only right under a crown, or the strip cleared for a trail was bare granite, pale as ice)
           // sand drifts up against it and the rock stands a hand over it: a line of shade round it
           float foot = smoothstep(slabK.x - ${f(SLAB.EDGE * 1.6)}, slabK.x - ${f(SLAB.EDGE * 0.3)}, lies) * (1.0 - rock) * step(camD, ${f(SLAB.FROM)});
           diffuseColor.rgb *= 1.0 - 0.28 * foot;

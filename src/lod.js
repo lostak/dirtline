@@ -5,6 +5,7 @@
 // least every maxStep metres (the terrain is ~6 m per height sample, so a ribbon vertex every few metres still
 // hugs it). Always keeps the first and the last point. pts: [{x, z, s?}], height(x, z) -> m.
 // side: also check the ground that far either side of the line (a ribbon's shoulders), in metres.
+import { spotOn } from './hips.js';
 export function thinRun(pts, height, opt) { const job = thinning(pts, height, opt); let s; while (!(s = job.next()).done); return s.value; }
 // the same a point at a time, for whoever has a frame to keep (src/world.js dressing)
 export function* thinning(pts, height, { maxStep = 4.5, maxTurn = 0.06, maxRise = 0.05, side = 0 } = {}) {
@@ -131,18 +132,20 @@ export function featureGrid(f, far, profile, height) {
   rows = [...span(-B, -f.halfW, sh), ...(far ? [-f.halfW] : span(-f.halfW, f.halfW, 2)), ...span(f.halfW, B, sh), B];
   if (far) rows.splice(sh + 1, 0, 0);
   // columns every ≤ 0.4 m and on every break in the profile (a tabletop's lip and deck ends), then thinned
-  const deck = half - (f.ramp || 0), brk = [-A, -half, ...(f.kind === 'drop' ? [f.run - half - 0.35, f.run - half] : f.gap ? [-deck, 0.3 - deck, 0, deck - 0.3, deck] : f.kind === 'table' ? [-deck, deck] : []), half, A], pa = [];   // (0.3: GAP.LIP)
+  const deck = half - (f.ramp || 0), brk = [-A, -half, ...(f.kind === 'drop' ? [f.run - half - 0.35, f.run - half] : f.gap ? [-deck, 0.3 - deck, 0, deck - 0.3, deck] : f.ex !== undefined ? [-deck, 0, deck] : f.kind === 'table' ? [-deck, deck] : []), half, A], pa = [];   // (0.3: GAP.LIP)
   for (let k = 0; k < brk.length - 1; k++) { const n = Math.max(1, Math.ceil((brk[k + 1] - brk[k]) / (f.kind === 'drop' && k === 3 ? 0.12 : f.gap && Math.abs(brk[k] + brk[k + 1]) < deck * 2 ? 0.2 : 0.4) - 1e-9)); pa.push(...span(brk[k], brk[k + 1], n)); }
   pa.push(A);
   const at = (i) => pa[i];
   const cols = thinProfile(pa.length, at, (i) => profile(f, at(i)) || 0, far ? { tol: 0.08, maxStep: 3 } : { tol: 0.015, maxStep: 1.2 });
+  // (a hip bends in its middle: src/hips.js. Level as it is there, the row across it stays)
+  const mid = f.ex !== undefined ? pa.indexOf(0) : -1; if (mid >= 0 && !cols.includes(mid)) { cols.push(mid); cols.sort((p, q) => p - q); }
   na = cols.length;
   for (const bb of rows) for (const ci of cols) {
     const a = at(ci);
-    const x = f.x + f.dx * a - f.dz * bb, z = f.z + f.dz * a + f.dx * bb;
+    const [x, z] = spotOn(f, a, bb);
     xs.push(x); zs.push(z); hs.push(height(f, x, z)); ls.push(bb / f.halfW); as.push(a);
   }
-  return { na, nb: rows.length, xs, zs, hs, ls, as };
+  return { na, nb: rows.length, xs, zs, hs, ls, as, mid: cols.indexOf(mid) };
 }
 // The rows and columns of a full grid that say the same from further off (within COARSE.tol metres): no corners of its own, only fewer of
 // the grid's, so one mesh can show each of its jumps either way (src/world.js featDetail).
@@ -151,7 +154,8 @@ export function coarsePick(g) {
   const { na, nb, hs, ls, as, under } = g; let top = 0; for (let k = 0; k < hs.length; k++) if (hs[k] > hs[top]) top = k;
   // along its highest row, across at its highest column
   const mid = Math.floor(top / na), rows = thinProfile(nb, (j) => ls[j * na], (j) => hs[j * na + top % na], { tol: COARSE.BANK, maxStep: 99 });
-  return { rows, cols: thinProfile(na, (i) => as[mid * na + i], (i) => hs[mid * na + i], { tol: COARSE.tol, maxStep: under ? COARSE.BERM : COARSE.maxStep }) };
+  const cols = thinProfile(na, (i) => as[mid * na + i], (i) => hs[mid * na + i], { tol: COARSE.tol, maxStep: under ? COARSE.BERM : COARSE.maxStep }); if (g.mid > 0 && !cols.includes(g.mid)) { cols.push(g.mid); cols.sort((p, q) => p - q); }
+  return { rows, cols };
 }
 // The land under a hole (the coarse land beneath the detailed tiles) is cut out triangle by triangle where it lies
 // wholly inside: its shader only discards what's left along the rim. Pixels thrown away after shading still cost
