@@ -25,6 +25,7 @@ import { TrailMap } from './trailmap.js';
 import { Sketchbook, decodeTrail, hereOf, isDrawn, wayOf } from './drawn.js';
 import { Maker } from './maker.js';
 import { Planning } from './planning.js';
+import { watchShown } from './shown.js';
 import { landing } from './hop.js';
 import { World, QUALITY } from './world.js';
 import { areaSteps, openSteps } from './area.js';
@@ -169,7 +170,7 @@ const TILE_RADIUS = 4500;   // vector-tile fallback: ~40 z14 tiles
 async function fetchJson(url, ms) { const c = new AbortController(); const t = setTimeout(() => c.abort(), ms); try { const r = await fetch(url, { signal: c.signal }); if (!r.ok) throw new Error(r.status); return await r.json(); } finally { clearTimeout(t); } }       // trails loaded around the start
 const FREE_R = 6500;       // free-ride limit
 const isTouch = matchMedia('(pointer:coarse)').matches || 'ontouchstart' in window;
-document.body.classList.toggle('touch', isTouch);
+document.body.classList.toggle('touch', isTouch); watchShown();
 // every tip, title and help line the way this device works (src/controls.js)
 const tell = (id) => saidHere(id, isTouch);
 const showHelp = (pad = !isTouch) => { $('keyRows').innerHTML = helpHTML(isTouch, pad, PORTAL ? { voice: PORTAL.voice } : {}); };
