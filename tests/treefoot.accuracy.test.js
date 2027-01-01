@@ -90,3 +90,16 @@ test('a bush throws its shade on the ground, not over the foot of the tree besid
   for (let d = 0; d < 60; d += 5) assert.ok(frontAt(d) <= FRONT.MOST, 'and never so much that it shows through a bush in front of it');
   assert.ok(FRONT_GLSL.includes('stands.x > 0.5') && FRONT_GLSL.includes('aFol.z < -0.5'), 'the crown stays where it is');
 });
+
+test('the dead ones too: a grey foot of their own, as thick as their trunk, which ends at the ground', async () => {
+  const { SNAG, snagGeometry } = await import('../src/snag.js'), { deadFoot } = await import('../src/treefoot.js'), { barkOf } = await import('../src/foliage.js');
+  const g = snagGeometry(), P = g.attributes.position.array, F0 = g.attributes.aFol.array; let n = 0, r = 0; for (let i = 0; i < P.length; i += 3) if (F0[i + 2] < -0.5 && Math.abs(P[i + 1] - 0.5) < 1e-6) { n++; r += Math.hypot(P[i], P[i + 2]); } near(girth('snag', 0.5), r / n, 0.015, 'as thick as it is drawn');
+  const f = new Forest(new THREE.Group(), { canopyAt: () => 0.95, leafyAt: () => 0, snags: 0.1, clear: () => true, has: () => true, ground: hill, pine: () => false }, FOREST.medium, { ...treeGeometries(false), log: box, boulder: box, feet: ['spruce', 'maple'], snag: g }, () => new THREE.MeshBasicMaterial()); for (let k = 0; k < 60; k++) f.update(0, 0, 50); f.look(null);
+  const M = f.snags.instanceMatrix.array, F = f.feet[0].instanceMatrix.array, C = f.feet[0].instanceColor.array, S = f.snags.instanceColor.array; let feet = 0;
+  for (let i = 0; i < f.snags.count; i++) {
+    const o = i * 16, x = M[o + 12], z = M[o + 14], sc = Math.hypot(M[o], M[o + 2]); if (Math.hypot(x, z) > f.feetR || sc < FOOT.LEAST) { assert.equal(M[o + 7], 0); continue; }
+    const j = [...Array(f.feet[0].count).keys()].find((q) => Math.hypot(F[q * 16 + 12] - x, F[q * 16 + 14] - z) < 1e-3); assert.ok(j !== undefined, 'its own foot'); near(F[j * 16 + 13], hill(x, z), 1e-3); assert.ok(M[o + 7] > 0 && M[o + 7] * M[o + 5] < 0.01, 'it stands on the ground, so it ends there');
+    near(Math.hypot(F[j * 16], F[j * 16 + 2]) * 0.17, girth('snag', 0) * wideAt(habitOf(x, z), 0) * sc, 2e-3); for (let c = 0; c < 3; c++) near(C[j * 3 + c], S[i * 3 + c] * deadFoot('spruce')[c], 1e-5); feet++;
+  }
+  assert.ok(feet >= 3, `${feet}`); for (const sort of ['spruce', 'pine']) { const b = barkOf(sort), c = new THREE.Color(SNAG.BARK), k = deadFoot(sort); assert.ok(c.r > 0 && k.every((v) => v > 0.3 && v < 3)); near(k[0] * (b.foot[0] + b.up[0]) / 2, c.r, 1e-9); }
+});

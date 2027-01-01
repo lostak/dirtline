@@ -10,8 +10,8 @@ export const SNAG = {
   // the Rockies' beetle years: [lat, lat, lon, lon, share]
   BEETLE: [[36, 45.5, -114, -104, 0.1], [48, 56, -128, -115, 0.07]],
   TALL: 8.6, TRUNK: 0.2, TOP: 0.1,   // m at scale 1 to where it broke; its thickness at the foot and there (radius)
-  SIDES: 6,
-  RUN: [[-0.4, 1.7, 0, 0], [0.5, 1, 0, 0], [3.2, 0.86, 0.1, -0.06], [6, 0.7, -0.05, 0.1], [8.6, 0.5, 0.16, 0.03]],   // [up, thickness, out of line x, z]
+  SIDES: 6, BARK: '#5f5348',
+  RUN: [[-0.4, 1.3, 0, 0], [0.5, 1, 0, 0], [3.2, 0.86, 0.1, -0.06], [6, 0.7, -0.05, 0.1], [8.6, 0.5, 0.16, 0.03]],   // [up, thickness, out of line x, z]
   // what is left of its branches: [height, way round (radians), how far out, how much it rises or hangs]
   STUBS: [[2.3, 0.4, 0.5, -0.1], [2.9, 2.9, 0.85, -0.22], [3.6, 5.1, 0.6, 0.05], [4.2, 1.5, 1.25, -0.3], [4.7, 3.9, 0.75, -0.12], [5.3, 0.1, 1.1, -0.2], [5.8, 2.3, 0.6, 0.1], [6.4, 4.8, 1.0, -0.15], [6.9, 1.2, 0.7, 0.12], [7.5, 3.3, 0.8, 0.02], [8, 5.6, 0.45, 0.2]],
   SPLINTERS: [[0.3, 0.95, 0.055], [2.6, 0.45, 0.05], [4.5, 0.62, 0.05]],   // the broken top: [way round, how far it stands up, how thick]
@@ -22,7 +22,7 @@ export const snagShare = (lat, lon) => { const b = SNAG.BEETLE.find(([a, c, d, e
 const mix = (a, b, t) => a.map((v, k) => v + (b[k] - v) * t);
 export function snagGeometry() {
   const L = new Leaves(), S = SNAG, lin = (hex) => { const c = new THREE.Color(hex); return [c.r, c.g, c.b]; };
-  const bark = lin('#5f5348'), grey = lin('#847b70'), pale = lin('#958c80'), raw = lin('#97794f');
+  const bark = lin(S.BARK), grey = lin('#847b70'), pale = lin('#958c80'), raw = lin('#97794f');
   // the bark holds on longest at the foot; above it the wood is bare and silver
   const tone = (y) => mix(bark, y > 5 ? pale : grey, Math.min(1, Math.max(0, (y - 0.4) / 3.2)));
   for (let i = 0; i < S.RUN.length - 1; i++) { const [y0, w0, x0, z0] = S.RUN[i], [y1, w1, x1, z1] = S.RUN[i + 1]; L.tube(S.SIDES, x0, y0, z0, w0 * S.TRUNK, x1, y1, z1, w1 * S.TRUNK, tone(y0), tone(y1), 0, S.TRUNK); }

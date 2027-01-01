@@ -4,6 +4,7 @@
 // planks lie, and puts them together from the same timber as the bridges.
 import * as THREE from '../vendor/three.module.min.js';
 import { featureProfile } from './trails.js';
+import { edgeOf, runAt } from './drops.js';
 import { pole, KIND, THICK } from './bridges.js';
 
 export const LADDER = {
@@ -19,6 +20,7 @@ const foot = (f, h) => f.len / 2 - f.ramp * Math.sqrt(Math.min(1, h / f.h));
 // riders come down the hill, so that says which ramp they take off from
 export function planked(f, drop = 0) {
   if (!f.wood) return null;
+  if (f.kind === 'drop') return [runAt(f, LADDER.FOOT), edgeOf(f)];   // (src/drops.js: the run-up, to its edge)
   const a = foot(f, LADDER.FOOT), lip = f.len / 2 - f.ramp;
   return f.wood === 1 ? [-a, a] : drop >= 0 ? [-a, -lip] : [lip, a];
 }
@@ -33,11 +35,11 @@ export function onPlanks(f, x, z, base) {
 // how far the dirt is drawn below its own height at (a along, l across in half widths) under the planks
 export const sunkAt = (span, a, l, hgt) => (span && Math.abs(l) < 1.001 && a > span[0] - 0.01 && a < span[1] + 0.01 ? Math.min(LADDER.SUNK, Math.max(0, hgt - 0.05)) : 0);
 
-// A gap jump (src/trails.js GAP) is told from a tabletop by its stakes: one by either corner of both lips, its top dipped in orange paint.
+// A drop has one by either corner of its edge. A gap jump (src/trails.js GAP) is told from a tabletop by its stakes: one by either corner of both lips, its top dipped in orange paint.
 // OUT: m beside what is ridden, HIGH: m over the lip, PAINT: m of it painted, R: m thick, LEAN: m off plumb
 export const STAKE = { OUT: 0.22, HIGH: 0.75, PAINT: 0.3, R: 0.028, LEAN: 0.07, COLOR: '#e8590c' };
 const ORANGE = new THREE.Color(STAKE.COLOR), RAW = new THREE.Color('#b39a76');
-export const stakesOf = (f) => (f.gap ? [-1, 1].flatMap((e) => [-1, 1].map((s) => [e * (f.len / 2 - f.ramp), s * (f.halfW + STAKE.OUT)])) : []);
+export const stakesOf = (f) => (f.kind === 'drop' ? [-1, 1].map((s) => [edgeOf(f) - 0.1, s * (f.halfW + STAKE.OUT)]) : f.gap ? [-1, 1].flatMap((e) => [-1, 1].map((s) => [e * (f.len / 2 - f.ramp), s * (f.halfW + STAKE.OUT)])) : []);
 export function gapStakes(g, f, base, rise) {
   stakesOf(f).forEach(([a, b], i) => {
     const x = f.x + f.dx * a - f.dz * b, z = f.z + f.dz * a + f.dx * b, y = base(x, z) + rise(x, z), top = STAKE.HIGH * (0.9 + 0.2 * rnd(i + f.x)), at = (h) => [x + STAKE.LEAN * h * (rnd(i + f.z) - 0.5) * 2, y + h, z + STAKE.LEAN * h * (rnd(i * 3 + f.x) - 0.5) * 2];
@@ -70,6 +72,8 @@ export function woodJump(g, f, cols, base, rise, far = false) {
     const [a, b] = s > 0 ? [A[i + 1], A[i]] : [A[i], A[i + 1]], D = LADDER.UP - LADDER.SUNK;
     put([at(b, s, LADDER.UP), at(b, s, D), at(a, s, D), at(a, s, LADDER.UP)], [[b, s], [b, s], [a, s], [a, s]], 0.6);
   }
+  // over the edge of a drop you look at them from below: a board across their ends
+  if (f.kind === 'drop') { const D = LADDER.UP - LADDER.SUNK - 0.04; put([at(q, 1, LADDER.UP), at(q, 1, D), at(q, -1, D), at(q, -1, LADDER.UP)], [[q, 1], [q, 1], [q, -1], [q, -1]], 0.55); }
   if (far) return g;
   // a log along either edge, and posts under them where it stands high
   for (const s of [-1, 1]) {

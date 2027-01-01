@@ -29,6 +29,7 @@ import { World, QUALITY } from './world.js';
 import { areaSteps, openSteps } from './area.js';
 import { rideSpeed, hang, HANG, LookRound } from './lifts.js';
 import { areaQuery, parseArea, DIFF, stretchesNear, alongAt, cleared, gapAhead } from './trails.js';
+import { flown } from './drops.js';
 import { WHEEL_R, newBike, step, placeBike, forwardOf, TUNING, sagOf, blendPose, drawYaw, drawPitch, WEATHER } from './bike.js';
 import { MANUAL } from './manual.js';
 import { buildRider, disposeRider, recut, warmRider, setFirstPerson, poseRider, jointsOf, poseFallen, setRiderLights } from './model.js';
@@ -156,7 +157,7 @@ const isTouch = matchMedia('(pointer:coarse)').matches || 'ontouchstart' in wind
 document.body.classList.toggle('touch', isTouch);
 // every tip, title and help line the way this device works (src/controls.js)
 const tell = (id) => saidHere(id, isTouch);
-const showHelp = (pad = !isTouch) => { $('keyRows').innerHTML = helpHTML(isTouch, pad, PORTAL ? { voice: PORTAL.voice, tuck: PORTAL.tuck.slice(3) } : {}); };
+const showHelp = (pad = !isTouch) => { $('keyRows').innerHTML = helpHTML(isTouch, pad, PORTAL ? { voice: PORTAL.voice } : {}); };
 sayPage(document, isTouch); showHelp();
 keepTaps(document);   // a tap right after a drag, or with the other thumb while you steer, still presses the button
 
@@ -392,7 +393,7 @@ function readInput() {
   const kb = { steer, fwd, pedal: man ? 0 : Math.max(0, fwd), brake: Math.max(0, man ? 0 : -fwd, touch.brake ? 1 : 0),
     hop: k('Space') || touch.hop, trick,
     sprint: k('ShiftLeft') || k('ShiftRight') || touch.sprint,   // touch: the pad pushed all the way up
-    tuck: (PORTAL ? k(PORTAL.tuck) : k('ControlLeft') || k('ControlRight')) || touch.tuck };   // touch: hold TUCK
+    tuck: k('KeyF') || ((!PORTAL || PORTAL.ctrl) && (k('ControlLeft') || k('ControlRight'))) || touch.tuck };   // touch: hold TUCK
   if (gp) padActions(gp);
   const m = mergeInput(kb, gp);
   const air = bike && !bike.grounded;
@@ -1315,7 +1316,7 @@ function toggleMap() {
   if (tmap.isOpen) { tmap.close(); return; }
   if (openPanel) togglePanel(openPanel);
   $('tmPick').classList.add('hide'); $('tmap').classList.remove('past');
-  tmap.open({ ridden, others: mapDots(), routes: ride.listed, lifts: ride.lifts || [], trails: world.trails, bike, run: ride.run, frame: ride.frame, imagery: world.fun ? null : IMAGERY[settings.imagery] || IMAGERY.esri, baked: world.baked, peaks: peakLabels.peaks, fmtAlt, limit: MAP_R, height: (x, z) => (world.terrain.has(x, z) ? world.ground(x, z) : NaN) });
+  tmap.open({ ridden, others: mapDots(), routes: ride.listed, lifts: ride.lifts || [], trails: world.trails, bike, run: ride.run, frame: ride.frame, imagery: world.fun ? null : IMAGERY[settings.imagery] || IMAGERY.esri, baked: world.baked, peaks: peakLabels.peaks, fmtAlt, limit: MAP_R, rails: (world.rail && world.rail.lines) || [], drops: world.knownDrops(), height: (x, z) => (world.terrain.has(x, z) ? world.ground(x, z) : NaN) });
 }
 $('mini').onclick = toggleMap;
 $('tmClose').onclick = toggleMap;
@@ -2213,15 +2214,15 @@ function drawBalance(show) {
 // a trick you have not landed yet, after a jump that had the time for it: a word on how, now and then, and never while you race
 let tipAt = 0;
 function trickTip(ev) {
-  const now = performance.now(), told = +settings.tricktips || 0; if (ev.airtime < 0.8 || told >= 8 || now - tipAt < 60000 || (tut && !tut.done) || ride.run || describeLanding(ev).some((w) => w !== 'Gap')) return;
+  const now = performance.now(), told = +settings.tricktips || 0; if (ev.airtime < 0.8 || told >= 8 || now - tipAt < 60000 || (tut && !tut.done) || ride.run || describeLanding(ev).some((w) => w !== 'Gap' && w !== 'Drop')) return;
   const t = BOOK.find((b) => ['whips', 'barspins', 'nohanders', 'tailwhips', 'supermans'].includes(b.stat) && !progress.stats[b.stat]); if (!t) return;
   tipAt = now; settings.tricktips = String(told + 1); saveSettings(); toast(`${t.name}: ${(isTouch ? t.touch : t.key).replace(/<[^>]+>/g, '')}`, 5000);
 }
-// the first few gap jumps you come to: a word while there is still time to pedal
+// the first few gap jumps and drops you come to: a word while there is still time to pedal
 let gapAt = 0, leapt = null;   // leapt: where you left the ground
 function gapTip(dt) {
   if ((gapAt -= dt) > 0) return; gapAt = 0.3; const told = +settings.gaptips || 0; if (told >= 3 || !bike.grounded || bike.speed < 3 || ride.run || (tut && !tut.done)) return;
-  const f = gapAhead(world.features, bike.p, forwardOf(bike.yaw)); if (!f) return; gapAt = 45; settings.gaptips = String(told + 1); saveSettings(); toast('Gap jump ahead. Fly over the pit, or roll through it slowly.', 4000);
+  const f = gapAhead(world.features, bike.p, forwardOf(bike.yaw)); if (!f) return; gapAt = 45; settings.gaptips = String(told + 1); saveSettings(); toast(f.kind === 'drop' ? 'Drop ahead. Ride off it, or roll down it slowly.' : 'Gap jump ahead. Fly over the pit, or roll through it slowly.', 4000);
 }
 // how far you flew off a jump, and the flags where you and your friends came down furthest (src/farflag.js)
 const fmtFar = (m) => (settings.units === 'imperial' ? `${Math.round(m * 3.281)} ft` : `${m.toFixed(1)} m`);
@@ -2405,7 +2406,7 @@ function onEvent(ev) {
   tutEvent(ev);
   if (ev.type === 'launch' || ev.type === 'hop') { leapt = { x: bike.p.x, z: bike.p.z }; again.launch(bike); }
   else if (ev.type === 'land') {
-    const far = flewFar(leapt), deep = world.deepAt(bike.p.x, bike.p.z); if (leapt && cleared(world.features, leapt, bike.p)) ev.gap = true; if (deep > LAKE_JUMP && leapt && world.onJetty(leapt.x, leapt.z)) ev.lake = world.seaAround(bike.p.x, bike.p.z) ? 'sea' : 'lake'; leapt = null; const go = again.land(ev.airtime, far ? far.d : 0), nth = go ? ` · try ${go.n}${go.best ? ', your best' : ''}` : '';
+    const far = flewFar(leapt), deep = world.deepAt(bike.p.x, bike.p.z); if (leapt && cleared(world.features, leapt, bike.p)) ev.gap = true; if (leapt && flown(world.features, leapt, bike.p)) ev.drop = true; if (deep > LAKE_JUMP && leapt && world.onJetty(leapt.x, leapt.z)) ev.lake = world.seaAround(bike.p.x, bike.p.z) ? 'sea' : 'lake'; leapt = null; const go = again.land(ev.airtime, far ? far.d : 0), nth = go ? ` · try ${go.n}${go.best ? ', your best' : ''}` : '';
     rig.kick(Math.min(3, ev.impact * 0.28));
     pose.absorbV += Math.min(6, ev.impact * 0.7);
     if (deep > LAKE_JUMP) { sound.splash(Math.min(3, 0.8 + ev.impact * 0.3)); dust.plunge(bike.p.x, bike.p.y + deep, bike.p.z, Math.max(2, ev.impact), bike.v.x, bike.v.z); } else sound.thud(ev.impact);

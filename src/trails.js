@@ -2,6 +2,7 @@
 // Pure module: parsing, difficulty, a spatial index for "nearest trail", and trail features (jumps, rollers).
 import { segD2, hashStr, rng } from './geo.js';
 import { bendAll } from './bends.js';
+import { DROP, before, dropProfile, edgeOf, may, reach, shape } from './drops.js';
 
 export const DIFF = [
   { id: 0, label: 'Easy', color: '#36c46a' },
@@ -120,7 +121,7 @@ export class TrailIndex {
   passing(features) {
     const c = this.cell, out = new Set();
     for (const f of features) {
-      const R = f.len / 2 + f.halfW + 2, x1 = Math.floor((f.x + R) / c), z1 = Math.floor((f.z + R) / c);
+      const R = reach(f) + f.halfW + 2, x1 = Math.floor((f.x + R) / c), z1 = Math.floor((f.z + R) / c);
       for (let cx = Math.floor((f.x - R) / c); cx <= x1; cx++) for (let cz = Math.floor((f.z - R) / c); cz <= z1; cz++) { const arr = this.map.get(cx * 73856093 ^ cz * 19349663); if (arr) for (let k = 0; k < arr.length; k += 2) { const t = this.trails[arr[k]]; if (t.id !== f.trail) out.add(t); } }
     }
     return out;
@@ -236,6 +237,7 @@ export function pointAt(pts, s) {
 export function featureProfile(f, a) {
   const half = f.len / 2;
   if (a <= -half || a >= half) return 0;
+  if (f.kind === 'drop') return dropProfile(f, a);
   if (f.kind === 'roller') { const t = (a + half) / f.len; return f.h * Math.sin(Math.PI * t) ** 2; }
   // tabletop: concave kicker, flat deck, mirrored landing (rideable both ways)
   const ramp = f.ramp, deck = f.len - 2 * ramp;
@@ -267,10 +269,11 @@ export function cleared(index, p, q) {
   }
   return null;
 }
-// the gap jump you are riding at, dir a unit vector: its first lip AHEAD m on, or less; or null
+// the gap jump or the drop you are riding at, dir a unit vector: its first lip AHEAD m on, or less; or null
 export const AHEAD = [14, 30];
 export function gapAhead(index, p, dir) {
   for (const s of [16, 26]) for (const f of index.at(p.x + dir.x * s, p.z + dir.z * s)) {
+    const d = before(f, p, dir); if (d > AHEAD[0] && d < AHEAD[1]) return f;
     if (!f.gap) continue; const x = f.x - p.x, z = f.z - p.z, on = x * dir.x + z * dir.z - f.len / 2 + f.ramp; if (on > AHEAD[0] && on < AHEAD[1] && Math.abs(x * f.dz - z * f.dx) < 2 && Math.abs(dir.x * f.dx + dir.z * f.dz) > 0.9) return f;
   }
   return null;
@@ -279,7 +282,7 @@ export function gapAhead(index, p, dir) {
 // how far below the lip of a tabletop's take-off (or its landing's) a spot along it is, m: less than 0 on its deck. Rollers and berms have none: far below it, all of them (a berm
 // more than BANKED: that is how the paint knows one)
 export const BANKED = 15;
-export const belowLip = (f, a) => (f.kind === 'table' ? Math.abs(a) - (f.len / 2 - f.ramp) : f.kind === 'berm' ? BANKED + 5 : 9);
+export const belowLip = (f, a) => (f.kind === 'table' ? Math.abs(a) - (f.len / 2 - f.ramp) : f.kind === 'drop' ? a - edgeOf(f) : f.kind === 'berm' ? BANKED + 5 : 9);
 // is (x, z) on the side of a built one that grass has grown up on, clear of what is ridden? (planks have bare soil thrown up against them)
 export const GROWN = { FROM: 1.2, BERM: 0.35 };
 export function grownSide(f, x, z) {
@@ -377,7 +380,7 @@ export function planFeatures(trails) {
     if (t.kind !== 'mtb' || t.len < 60) continue;
     const r = rng(hashStr(t.id));
     const gravity = t.gravity || t.diff >= 2;
-    let s = 25 + r() * 30, tables = 0;
+    let s = 25 + r() * 30, tables = 0, rollers = 0;
     while (s < t.len - 25) {
       const p = pointAt(t.pts, s);
       // skip tight corners: compare direction a few metres either side
@@ -390,6 +393,7 @@ export function planFeatures(trails) {
           : { kind: 'roller', h: 0.35 + r() * 0.35, len: 5 + r() * 3, halfW: 1.1 };
         if (table) { f.len = 2 * f.ramp + (B ? 1 + big * (0.7 + r() * 0.5) : 2.5 + r() * 3); f.wood = woodKind(t.id, tables); f.gap = gapDeep(t.id, tables++, f); }
         Object.assign(f, { x: p.x, z: p.z, dx: p.dx, dz: p.dz, trail: t.id });
+        if (!B && !table) f.step = may(t.id, rollers++, (m) => pointAt(t.pts, s + m));
         put(f);
         s += f.len + (B ? B[2] + (B[3] - B[2]) * k : gravity ? 35 + r() * 50 : 60 + r() * 90);
       } else s += 8;
@@ -411,6 +415,11 @@ export function planFeatures(trails) {
       s2 = best + 16;
     }
   }
+  // (a drop needs the room round its roller for itself: src/drops.js)
+  for (const f of out) if (f.step) {
+    const cx = Math.floor(f.x / NEAR), cz = Math.floor(f.z / NEAR);
+    for (let i = cx - 2; i <= cx + 2; i++) for (let j = cz - 2; j <= cz + 2; j++) for (const o of grid.get(i * 73856093 ^ j * 19349663) || []) if (o !== f && Math.hypot(o.x - f.x, o.z - f.z) < DROP.ROOM + o.len / 2) f.step = 0;
+  }
   return out;
 }
 
@@ -426,7 +435,7 @@ export function blocking(trails, index, lines = null) {
       const p = S[i], cx = Math.floor(p.x / c), cz = Math.floor(p.z / c); if (cx !== qx || cz !== qz) { qx = cx; qz = cz; near = index.at(p.x, p.z).filter((f) => f.trail !== t.id); }   // (nearly always none but its own)
       let now = null; if (!near.length) { was = null; continue; } if (i) L = Math.hypot(p.x - S[i - 1].x, p.z - S[i - 1].z);
       for (const f of near) {
-        if (bad.has(f)) continue; const R = f.len / 2 + f.halfW + 2, dx = p.x - f.x, dz = p.z - f.z; if (dx * dx + dz * dz > R * R) continue;
+        if (bad.has(f)) continue; const R = f.len / 2 + f.halfW + 2, dx = p.x - f.x, dz = p.z - f.z; if (f.step && dx * dx + dz * dz < (DROP.ROOM + DROP.CLEAR) ** 2) f.step = 0; if (dx * dx + dz * dz > R * R) continue;
         const h = featureHeight(f, p.x, p.z); (now ||= new Map()).set(f, h); const h0 = was ? was.get(f) ?? 0 : 0;
         if ((t.kind === 'mtb' && p.s < WAY.FROM && h > WAY.START) || (i && Math.abs(h - h0) > WAY.RISE * L)) bad.add(f);
       }
@@ -440,7 +449,7 @@ export class FeatureIndex {
   constructor(features, cell = 32) {
     this.cell = cell; this.map = new Map(); this.list = features;
     for (const f of features) {
-      const R = f.len / 2 + f.halfW + 2;
+      const R = reach(f) + f.halfW + 2;
       for (let cx = Math.floor((f.x - R) / cell); cx <= Math.floor((f.x + R) / cell); cx++)
         for (let cz = Math.floor((f.z - R) / cell); cz <= Math.floor((f.z + R) / cell); cz++) {
           const k = cx * 73856093 ^ cz * 19349663;
@@ -449,14 +458,21 @@ export class FeatureIndex {
     }
   }
   // the features that may reach (x, z)
-  at(x, z) { return this.map.get(Math.floor(x / this.cell) * 73856093 ^ Math.floor(z / this.cell) * 19349663) || []; }
+  at(x, z) { const a = this.map.get(Math.floor(x / this.cell) * 73856093 ^ Math.floor(z / this.cell) * 19349663); if (!a) return []; if (this.land) for (const f of a) if (f.step) this.settle(f); return a; }
+  // the ground is known (the Terrain they stand on says so): now a roller that may be a drop (src/drops.js) turns out to be one, or stays what
+  // it is for good. Not before all the land it would stand on is in. land.fits(f): is nothing in its way, land.laid(f): it is one now
+  settle(f) {
+    const L = this.land; if (!L.whole(f.x, f.z, DROP.ROOM + 2)) return; if (!L.has(f.x, f.z)) return;
+    const d = shape(f, (x, z) => L.ground(x, z)); f.step = 0; if (!d) return;
+    const was = { ...f }; Object.assign(f, d); if (L.fits && !L.fits(f)) { Object.assign(f, was); delete f.run; delete f.face; return; } f.deck = null; if (L.laid) L.laid(f);
+  }
   // may grass stand at (x, z)? Beside them, and on their grown sides
   grown(x, z) { for (const f of this.at(x, z)) if (featureHeight(f, x, z) > 0.02 && !grownSide(f, x, z)) return false; return true; }
   height(x, z, base = null, epoch = 0) {
     const a = this.map.get(Math.floor(x / this.cell) * 73856093 ^ Math.floor(z / this.cell) * 19349663);
     if (!a) return 0;
     let h = 0;
-    for (const f of a) { const v = featureHeight(f, x, z, base, epoch); if (v > h) h = v; }
+    for (const f of a) { if (f.step && this.land) this.settle(f); const v = featureHeight(f, x, z, base, epoch); if (v > h) h = v; }
     return h;
   }
 }

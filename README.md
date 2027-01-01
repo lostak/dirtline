@@ -92,6 +92,7 @@ only while someone else is in the room.
 - Terrain: Terrarium tiles from AWS Open Data (Mapzen/Tilezen: SRTM, USGS 3DEP, Copernicus and national lidar)
 - Imagery: Esri World Imagery (free for non-commercial use), or Sentinel-2 cloudless by EOX (settings)
 - Jumps and rollers on bike trails are generated from the trail line (seeded, so a trail always has the same features).
+- Drops: where a hard trail runs straight down steep enough ground, some of its rollers are rock ledges instead (planks in the woods). `src/drops.js` chooses them, shapes them and says when one was flown; the land has the last word once its heights are in. Roll one slowly or ride off it: worth points, a medal, and a triangle on the trail map.
   Not for navigation.
 
 ## Code

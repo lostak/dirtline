@@ -20,7 +20,7 @@ import { openness, isYoung, seedling, youngSize, outgrown, fitted, letDown, unev
 import { SNAG } from './snag.js';
 import { inView, viewOf, TURN } from './inview.js';
 import { OLIVE } from './grove-at.js';
-import { FOOT, footOf, girth, setFoot, footing } from './treefoot.js';
+import { FOOT, footOf, girth, setFoot, deadFoot, footing } from './treefoot.js';
 
 export const CHUNK = 32;
 // a tree fern's shadow, and the room its trunk takes, are a broadleaf tree's of this size
@@ -165,6 +165,7 @@ export function roomed(list, room) {
   const left = [...room]; let k = 0; while (k < list.length && list[k][0] < 1 && left[list[k][1]] > 0) left[list[k++][1]]--;
   const next = k < list.length ? list[k][0] : SPARE; return { count: k, reach: k ? (list[k - 1][0] + next) / 2 : Math.min(1, next) * 0.5 };
 }
+const ALIVE = [1, 1, 1], greyed = {};
 export class Forest {
   // w: as plantChunk, plus treeGeos { conifer, broad, coniferLo, broadLo } and an edge-fading tree material maker
   constructor(root, w, quality, geos, makeMaterial) {
@@ -226,15 +227,16 @@ export class Forest {
   // other trees grow here after all: their feet too
   sorts(conifer, broad) { [conifer, broad].forEach((sort, k) => { const im = this.feet[k]; if (!im) return; im.sort = sort; im.visible = !!sort; if (sort) im.geometry = footOf(sort); }); }
   // tree i of a chunk, the n-th of its kind that is drawn (put): how the ground lies there is worked out once
-  foot(ch, i, x, y, z, sc, k, from, n) {
+  // (low: how far it was let down into the ground)
+  foot(ch, i, x, y, z, sc, k, from, n, sort = this.feet[k] && this.feet[k].sort, low = 0.3) {
     const im = this.feet[k]; if (!im || !im.sort || sc < FOOT.LEAST || im.full.n >= im.instanceMatrix.count || (x - this.cx) ** 2 + (z - this.cz) ** 2 > this.feetR ** 2) return;
     const g = ch.stands ||= new Float32Array((ch.trees ? ch.trees.length / 5 : ch.odd.length) * 3).fill(NaN), j = i * 3;
     const at = im.full.n++, high = from.full.mat[n * 16 + 5];
-    if (g[j] !== g[j]) g.set(footing(this.w.ground, x, z, girth(im.sort, 0) * sc), j);
-    const up = (g[j] - y + 0.3) / high, turn = (x * 5.31 + z * 2.17) % 6.283, r = girth(im.sort, up) * wideAt(habitOf(x, z), up) * sc;
+    if (g[j] !== g[j]) g.set(footing(this.w.ground, x, z, girth(sort, 0) * sc), j);
+    const up = (g[j] - y + low) / high, turn = (x * 5.31 + z * 2.17) % 6.283, r = girth(sort, up) * wideAt(habitOf(x, z), up) * sc;
     setFoot(im.full.mat, at * 16, x, g[j], z, g[j + 1], g[j + 2], r, turn, 0.75 + 0.35 * Math.min(1.4, sc));
     from.full.mat[n * 16 + 7] = Math.max(0.001, up - r * (0.3 + 1.2 * Math.min(FOOT.STEEP, Math.hypot(g[j + 1], g[j + 2]))) / high);   // (its trunk ends there, on the side where the ground is lowest: STANDS_GLSL)
-    im.full.col.set(from.full.col.subarray(n * 3, n * 3 + 3), at * 3);
+    const c = from.full.col, f = sort === 'snag' ? (greyed[im.sort] ||= deadFoot(im.sort)) : ALIVE; for (let m = 0; m < 3; m++) im.full.col[at * 3 + m] = c[n * 3 + m] * f[m];
   }
   // Call every frame once the camera stands: of all that stands round the rider only what it can see is drawn. A crown is worth
   // hundreds of corners, and two thirds of them are behind you. Without a camera: everything.
@@ -284,7 +286,7 @@ export class Forest {
       for (let k = 0; k < a.length; k += 5) {
         const x = a[k], y = a[k + 1], z = a[k + 2], sc = a[k + 3];
         if (ch.lone[k / 5] && (x - this.cx) ** 2 + (z - this.cz) ** 2 > this.inner ** 2) { this.solid(x, z, y, sc); continue; }   // (drawn by rebuildLone)
-        if (a[k + 4] === 4) { this.solid(x, z, y, sc); if (this.snags && dead < this.snags.instanceMatrix.count) put(this.snags, dead++, x, y, z, sc, 4); continue; }   // (it gives no shade to speak of)
+        if (a[k + 4] === 4) { this.solid(x, z, y, sc); if (this.snags && dead < this.snags.instanceMatrix.count) { put(this.snags, dead++, x, y, z, sc, 4); this.foot(ch, k / 5, x, y, z, sc, 0, this.snags, dead - 1, 'snag', 0); } continue; }   // (it gives no shade to speak of)
         const jun = a[k + 4] === 2, fern = a[k + 4] === 3, sort = a[k + 4] ? 1 : 0;
         const near = this.near * Math.min(1, 0.3 + sc), kind = fern ? ((x - this.cx) ** 2 + (z - this.cz) ** 2 > (FERN_NEAR * Math.min(1, 0.4 + sc)) ** 2 ? 5 : 4) : sort + ((x - this.cx) ** 2 + (z - this.cz) ** 2 > near * near ? 2 : 0)   /* (a small tree's detail is lost sooner) */, im = this.meshes[kind];
         if (n[kind] >= im.instanceMatrix.count) continue;

@@ -1,6 +1,7 @@
 // Height field made of streamed terrain tiles (Terrarium, zoom 14 ≈ 7 m), plus trail features on top.
 // Pure (no DOM): tiles are handed in as Float32Arrays. world.height(x, z) is what physics and rendering share.
 import { lonToPx, latToPx, tileKey } from './geo.js';
+import { lipOf } from './drops.js';
 
 // The mercator formula takes a sine and a logarithm, and the ground is asked for a hundred thousand times before one rides and with every
 // tuft after. Within NEAR metres (north or south) of the frame's middle its Taylor row gives the same pixel, to a thousandth of a millimetre
@@ -18,6 +19,11 @@ export class Terrain {
     // local x/z -> global pixel at zoom z: x is linear in lon; y by the mercator formula, or near the frame's middle by nearY
     this.pxPerM = 256 * 2 ** z / 360 / frame.kx; this.px0 = lonToPx(frame.lon0, z); this.near = nearY(frame, z);
   }
+  // what is built along the trails; some of it is only settled once the land is in (src/trails.js FeatureIndex.settle)
+  get features() { return this.built_; }
+  set features(f) { this.built_ = f; if (f) f.land = this; }
+  // does all within r m of (x, z) lie in one tile? (what goes by several tiles would depend on which of them came first)
+  whole(x, z, r) { const px = this.px0 + x * this.pxPerM, py = this.yOf(z), d = r * this.pxPerM + 1; return Math.floor((px - d) / 256) === Math.floor((px + d) / 256) && Math.floor((py - d) / 256) === Math.floor((py + d) / 256); }
   setTile(tx, ty, heights) {
     this.tiles.set(tileKey(this.z, tx, ty), heights);
     this.fast.set(tx * 65536 + ty, heights); this.lastK = -1; this.epoch++;
@@ -68,6 +74,7 @@ export class Terrain {
     const h = b + this.built(x, z) + (this.detail ? this.detail.height(x, z) : 0), ice = this.ice ? this.ice(x, z) : null;
     return ice != null && ice > h ? ice : h;   // a frozen lake carries you
   }
+  lip(p, dir) { return lipOf(this.features, p, dir); }
   // how high the jumps, rollers and berms are there, over base
   built(x, z) { return this.features ? this.features.height(x, z, (this.baseFn ||= (a, b) => this.base(a, b)), this.epoch || 0) : 0; }
   normal(x, z, e = 0.6) {
@@ -82,6 +89,10 @@ export class Terrain {
 // A flat-ish procedural field for tests and offline play.
 export class TestTerrain {
   constructor(fn) { this.fn = fn; this.features = null; this.tread = null; this.detail = null; }
+  get features() { return this.built_; }
+  set features(f) { this.built_ = f; if (f) f.land = this; }
+  whole() { return true; }
+  lip(p, dir) { return lipOf(this.features, p, dir); }
   ground(x, z) { return this.fn(x, z); }
   has() { return true; }
   base(x, z) { return this.tread ? this.tread.height(this.fn, x, z) : this.fn(x, z); }

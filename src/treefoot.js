@@ -3,6 +3,8 @@
 // its own here and stands on the real ground: the trunk widens into five roots that run out down the slope and dip under the soil, the uphill
 // ones short and the downhill ones long. One draw call for the conifers' and one for the broadleaves', in the trees' own material, only for the trees near you.
 import { PULL, pullAt } from './rocks.js';
+import * as THREE from '../vendor/three.module.min.js';
+import { SNAG } from './snag.js';
 import { Leaves, SPRUCE, PINE, KINDS, shared, barkOf, wrapOf } from './foliage.js';
 
 export const FOOT = {
@@ -77,11 +79,13 @@ export const STANDS_READ = '\n#ifdef USE_INSTANCING\nreadMatrix();\n#endif\n';
 const made = {};
 export const footOf = (sort) => (made[sort] ||= footGeometry(sort));
 
-// how thick a trunk is (m, at scale 1) so many m up its own shape. sort: 'spruce', 'pine' or a broadleaf
+// how thick a trunk is (m, at scale 1) so many m up its own shape. sort: 'spruce', 'pine', 'snag' (a dead one: src/snag.js) or a broadleaf
 export function girth(sort, y) {
-  const [r0, h, r1] = sort === 'spruce' ? [SPRUCE.TRUNK, 4, 0.13] : sort === 'pine' ? [PINE.TRUNK, 8.2, 0.13] : [KINDS[sort].FORK.R[0], KINDS[sort].FORK.Y, KINDS[sort].FORK.R[1]];
+  const [r0, h, r1] = sort === 'snag' ? [SNAG.TRUNK * 1.08, 3.2, SNAG.TRUNK * 0.86] : sort === 'spruce' ? [SPRUCE.TRUNK, 4, 0.13] : sort === 'pine' ? [PINE.TRUNK, 8.2, 0.13] : [KINDS[sort].FORK.R[0], KINDS[sort].FORK.Y, KINDS[sort].FORK.R[1]];
   return r0 + (r1 - r0) * Math.min(1, Math.max(0, y / h));
 }
+// what turns the colour of a living tree's foot into a dead one's: its bark is as grey as the trunk over it
+export function deadFoot(sort) { const { foot, up } = barkOf(sort), c = new THREE.Color(SNAG.BARK), d = [c.r, c.g, c.b]; return d.map((v, k) => v / ((foot[k] + up[k]) / 2)); }
 // how the ground lies for a foot whose trunk is r thick: [height, how much it rises with each m of x, and of z]. ground(x, z): m
 export function footing(ground, x, z, r) {
   const d = Math.max(FOOT.SPAN, r * FOOT.REACH), y = ground(x, z), a = ground(x + d, z), b = ground(x - d, z), c = ground(x, z + d), e = ground(x, z - d);

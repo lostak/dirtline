@@ -54,7 +54,7 @@ export const KEY_ROWS = [
   ['A D / ← →', 'Steer · in the air: spin'],
   ['Space', 'Hold to load, release to hop (time it on jump lips)'],
   ['J', 'On the ground: pump (hold into dips and compressions, let go over bumps) · in the air: whip (let go before you land) · with [S]: a manual, front wheel up, balanced with [S] and [W]'],
-  ['Shift', 'Sprint · [Ctrl] tuck'],
+  ['Shift', 'Sprint · [F] tuck'],   // (Ctrl does it too, but not on a portal: with W, the pedal key, it closes the browser's tab)
   ['E', 'Ride the lift'],
   ['T', 'Trails and lifts · [M] trail map (click a point to teleport there) · [P] riders · [B] rider progress · [R] restart run'],
   ['C', 'Camera · [Esc] map · [F3] frame rate'],
@@ -89,8 +89,8 @@ export const TOUCH_ROWS = [
 ];
 // a controller: always listed at a keyboard, on a phone once one is connected to it
 export const PAD_ROW = ['Controller', 'Left stick steer (in the air: spin, nose up/down) · [RT] pedal · [LT] or [B] brake · [A] hop · [X] whip · [RB] sprint · [LB] tuck · [Y] camera · [View] replay'];
-// voice: false where there is none; tuck: its key (both: src/portal.js)
-export const helpRows = (touch, pad = !touch, { voice = true, tuck = 'Ctrl' } = {}) => [...(touch ? TOUCH_ROWS : KEY_ROWS).filter((r) => voice || !/voice is on/.test(r[1])).map(([k, v]) => [k, v.replace('[Ctrl] tuck', `[${tuck}] tuck`)]), ...(pad ? [PAD_ROW] : [])];
+// voice: false where there is none (src/portal.js)
+export const helpRows = (touch, pad = !touch, { voice = true } = {}) => [...(touch ? TOUCH_ROWS : KEY_ROWS).filter((r) => voice || !/voice is on/.test(r[1])), ...(pad ? [PAD_ROW] : [])];
 const safe = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 export const helpHTML = (touch, pad, site) => helpRows(touch, pad, site).map(([k, v]) => `<kbd>${safe(k)}</kbd><span>${safe(v).replace(/\[([^\]]+)\]/g, '<kbd>$1</kbd>')}</span>`).join('');
 
