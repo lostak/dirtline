@@ -157,10 +157,11 @@ Static site, no build step (ES modules). GitHub Pages serves the repo root.
 - `src/bike.js` bike physics (pure, tested) · `src/model.js` bike + rider · `src/scene.js` renderer and sky
 - `src/ghostlook.js` whose ghost it is: how its rider looks, in one short code beside the line, and the name over it (pure, tested)
 - `src/company.js` the riders near you, recorded for your replays (pure, tested)
+- `src/shown.js` what is open, as classes on the body for the style rules (pure, tested)
 - `src/replay.js` recording, playback, replay cameras, photo names and captions (pure, tested)
 - `src/daily.js` daily trail, light, log, calendar and share text · `src/dailyview.js` the Daily panel and result strip (pure, tested)
 - `src/progress.js` stats, achievements, levels, gear (pure, tested) · `src/profile.js` Rider panel and unlock toasts
-- `src/bends.js` trails as curves through the map's points
+- `src/bends.js` trails as curves through the map's points, and hairpins as round as a bike can turn
 - `src/train.js` riding as a train: who is in it, its points, jumps taken together (pure, tested)
 - `src/slipstream.js` the air behind another rider: how much of your drag it saves (pure, tested)
 - `src/ladders.js` ladder bridges, footbridges and boardwalks: where they go, how they wind, riding one end to end (pure, tested)

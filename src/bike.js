@@ -21,7 +21,8 @@
 
 import { BAG, FOOT, missing, spotOn } from './airbag.js';
 import { HIP, carried, carve, easy, leftOf } from './hips.js';
-import { MANUAL, leaveManual, stepManual, string } from './manual.js';
+import { HALF, MANUAL, leaveManual, stepManual, string } from './manual.js';
+import { NOSE, leaveNose, slides, stepNose } from './nose.js';
 import { WALL, rideWall, turned } from './wallride.js';
 import { LOGS } from './logs.js';
 import { bikeOf, rollOf, gripOf } from './bikes.js';
@@ -90,6 +91,7 @@ export function newBike(x, y, z, yaw = 0, kind = 'trail', { tyres = 'all', sprin
     tow: 0, load: 1, stance: 0.4, pumpT: 0, pumping: false, brakeOn: 0, rough: 0, roll: 0, yawRate: 0,
     motor: true, cut: MOTOR.LAW[1], cell: 1, drive: 0,   // an electric bike's: may it help, up to what speed (m/s), its battery (0 .. 1), what it gives now (N; src/emotor.js)
     boards: null, wall: null,   // the wall ride under the tyres, and the ride on it so far (src/wallride.js)
+    nose: null, spent: false, swing: 0,   // a nose pivot, the back wheel in the air (src/nose.js)
     up: 0, upV: 0, man: null, line: 0, rolled: 0, sty: newStyle(),   // the front wheel in the air (rad) in a manual, and the line it is part of (src/manual.js)
     stats: { airtime: 0, maxSpeed: 0, dist: 0 },
   };
@@ -187,7 +189,8 @@ function groundStep(world, b, inp, dt, ev) {
   const grip = s.grip * wetS.grip * tread[0] * gripOf(K, b.rough) * clamp(n.y * 1.15, 0.3, 1);
   const u0 = u;
   if (stepManual(b, inp, u, dt, ev, TUNING.autoLevel) === 'loop') { crash(b, ev, 'Looped out', 0.4); return; }
-  const front = Math.min(1, b.up / 0.3);   // how far the front wheel is out of it
+  const swing = stepNose(b, inp, Math.abs(u), dt, ev);
+  const front = Math.max(0, Math.min(1, b.up / 0.3));   // how far the front wheel is out of it
 
   // --- longitudinal ---
   let a = -G * f.y;                                         // gravity along the slope
@@ -221,7 +224,7 @@ function groundStep(world, b, inp, dt, ev) {
   b.brakeOn = 0;
   if (inp.brake > 0) {
     b.brakeOn = Math.abs(u) > 0.3 ? inp.brake : 0;
-    const dec = inp.brake * (1 - 0.5 * front) * 0.78 * K.brake * G * grip * Math.min(load, 1.4) * dt;
+    const dec = inp.brake * (1 - 0.5 * front) * (b.nose ? NOSE.BITE : 1) * 0.78 * K.brake * G * grip * Math.min(load, 1.4) * dt;
     u = Math.abs(u) <= dec ? 0 : u - Math.sign(u) * dec;
     if (Math.abs(u) > 4 && inp.brake > 0.8 && grip * load < 0.9) b.skid = Math.min(1, b.skid + dt * 4);
   }
@@ -232,7 +235,7 @@ function groundStep(world, b, inp, dt, ev) {
   const spd = Math.abs(u);
   const maxDelta = K.turn * (0.6 - 0.48 * clamp(spd / 15, 0, 1)) * (1 - (1 - MANUAL.STEER) * front);
   let yawRate = (u * Math.tan(b.steer * maxDelta)) / WHEELBASE;   // right-positive
-  if (spd < 0.6) yawRate = b.steer * 1.2;                        // walk-turn at a standstill
+  if (spd < 1.4) yawRate += (b.steer * 1.2 - yawRate) * Math.min(1, (1.4 - spd) / 0.8);   // walk-turn at a standstill, and ever less of it up to walking pace
   const berm = s.onTrail ? 1.12 : 1;
   const limit = grip * G * 0.95 * berm * load;
   const aLat = u * yawRate;
@@ -281,6 +284,11 @@ function groundStep(world, b, inp, dt, ev) {
     sliding = true; b.skid = Math.min(1, b.skid + dt * 4);
   }
 
+  if (swing) {   // round on the front wheel: that one stays where it is
+    const x = b.p.x + flat.x * HALF, z = b.p.z + flat.z * HALF; b.yaw = wrap(b.yaw - swing); b.yawRate += swing / dt; w -= u * swing * slides(spd);
+    const to = forwardOf(b.yaw); b.p.x = x - to.x * HALF; b.p.z = z - to.z * HALF; b.p.y = world.height(b.p.x, b.p.z);
+  }
+
   // lateral velocity: side slopes push, tyres resist (not while carving into a bank: the turn uses it)
   const carve = Math.sign(aLat) === Math.sign(gLat) && Math.abs(aLat) > 1 ? clamp(Math.abs(aLat) / Math.max(1e-6, Math.abs(gLat)), 0, 1) : 0;
   w += gLat * (s.onTrail ? 0.08 : 0.35) * (1 - carve) * dt;   // benched trails cancel most of the side slope
@@ -294,7 +302,8 @@ function groundStep(world, b, inp, dt, ev) {
   b.v = { x: f2.x * u + r2.x * w, y: f2.y * u + r2.y * w, z: f2.z * u + r2.z * w };
 
   // --- hop: hold to load the suspension, release to pop ---
-  if (inp.hop) { b.charge = Math.min(1, b.charge + dt * 2.4); b.hopHeld = true; }
+  if (b.nose || b.spent) { b.charge = 0; b.hopHeld = false; }
+  else if (inp.hop) { b.charge = Math.min(1, b.charge + dt * 2.4); b.hopHeld = true; }
   else if (b.hopHeld) {
     b.hopHeld = false;
     const pop = K.hop * (2.0 + 1.8 * b.charge) * (1 + (MANUAL.HOP - 1) * front);
@@ -368,7 +377,7 @@ function beside(world, b, x0, z0, h, ev) {
 // the trail. The first SCRUB_T seconds of that steer lay the bike down instead of spinning it.
 export const SCRUB_T = 0.35;
 function takeoff(b, ev, hop, inp = null, world = null) {
-  b.grounded = false; leaveManual(b, forwardOf(b.yaw), ev);
+  b.grounded = false; leaveManual(b, forwardOf(b.yaw), ev); leaveNose(b, ev);
   const hip = (world && world.hip && world.hip(b.p, b.v)) || null;   // (off a jump built in a bend you steer to turn with it, not to stay low)
   const scrub = !hop && !hip && inp && Math.abs(inp.steer) > 0.6 && Math.hypot(b.v.x, b.v.z) > 6 && b.v.y > 0 ? Math.sign(inp.steer) : 0;
   if (scrub) b.v.y *= 0.7;
@@ -475,7 +484,7 @@ function sunk(world, b, ev, bag, impact, why, trick) {
 }
 
 export function crash(b, ev, why, impact = 0) {
-  b.crashed = 2.0; b.crashSpin = 0; b.grounded = true; b.air = null; b.charge = 0; b.hopHeld = false; b.pumping = false; b.brakeOn = 0; b.man = null; b.up = b.upV = 0; b.sty = newStyle();
+  b.crashed = 2.0; b.crashSpin = 0; b.grounded = true; b.air = null; b.charge = 0; b.hopHeld = false; b.pumping = false; b.brakeOn = 0; b.man = null; b.nose = null; b.swing = 0; b.up = b.upV = 0; b.sty = newStyle();
   ev.push({ type: 'crash', why, impact });
 }
 
@@ -497,7 +506,7 @@ export function respawn(world, b) {
 function settle(b) {
   const K = numbers(b); b.suspF = K.front * sagAt(K); b.suspR = K.rear * sagAt(K); b.suspVF = b.suspVR = 0; b.gF = b.gR = null; b.vgF = b.vgR = 0;
   b.load = 1; b.vyPrev = null; b.stance = 0.4; b.pumpT = 0; b.pumping = false; b.brakeOn = 0; b.yawRate = 0; b.yawOff = b.yawOffV = 0; b.pitchOff = b.pitchOffV = 0; b.leanV = 0;
-  b.up = b.upV = 0; b.man = null; b.line = 0; b.rolled = 0; b.manPitch = undefined; b.sty = newStyle();
+  b.up = b.upV = 0; b.man = null; b.nose = null; b.spent = false; b.swing = 0; b.line = 0; b.rolled = 0; b.manPitch = undefined; b.sty = newStyle();
 }
 
 // Place the bike at (x, z) facing yaw, at rest.

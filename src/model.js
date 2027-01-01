@@ -152,7 +152,7 @@ export function poseRider(model, { wheel = 0, crank = 0, crouch = 0, steer = 0, 
   flyPose(u.swing, model.rotation, lean, air, airRef, airRoll); if (air > 0 && !crashed) look += tail(lean, air, airRoll);
   const F = foot && foot.k > 0 && !crashed && !(air > 0) ? foot : null, fk = F ? F.k : 0; if (F) { u.swing.position.set(0, 0, 0); u.swing.quaternion.setFromAxisAngle(FWD, -F.side * FOOT.TILT * fk); }   // (a foot down: src/legs.js)
   // a manual (src/manual.js): the bike turns up about its rear wheel, the rider hangs back off it with straight arms and looks ahead
-  const man = crashed ? 0 : Math.min(1, up / 0.6); if (up > 0 && !crashed && !(air > 0.5)) { u.swing.quaternion.setFromAxisAngle(_w.set(1, 0, 0), up); u.swing.position.copy(HUB.rear).setY(0).sub(_v.copy(HUB.rear).setY(0).applyQuaternion(u.swing.quaternion)); }
+  const man = crashed ? 0 : Math.min(1, up / 0.6); if (up && !crashed && !(air > 0.5)) { const H = up > 0 ? HUB.rear : HUB.front; u.swing.quaternion.setFromAxisAngle(_w.set(1, 0, 0), up); u.swing.position.copy(H).setY(0).sub(_v.copy(H).setY(0).applyQuaternion(u.swing.quaternion)); }   // (below zero: on its front wheel, the back one up: src/nose.js)
   if (u.cloth) blowCloth(u.cloth, wheel * HUB.rear.y, wind);
   const dF = suspF ?? susp, dR = u.stiff ? 0 : suspR ?? susp;
   const delta = steerAngle ?? steer * 0.35, Y = style && !crashed && (style.bars || style.tail || style.sup > 0.002 || style.noh > 0.002) ? style : null;   // (a trick with the hands or feet: src/style.js)
@@ -192,6 +192,7 @@ export function poseRider(model, { wheel = 0, crank = 0, crouch = 0, steer = 0, 
   const aft = Math.max(0, back), fore = Math.max(0, -back), top = POST.TOP + POST.LONG * post * POST.WAY.y; hip.y += SEAT.LOW * aft; hip.z += SEAT.BACK * aft;
   hip.y = Math.max(hip.y, top + SEAT.CLEAR * post); const on = sit * (1 - Math.min(1, c * 1.5)); hip.lerp(_v.set(hip.x * 0.5, top + SEAT.ON, 0.295 + POST.LONG * post * POST.WAY.z - SEAT.NOSE * fore), on);
   const chest = V(-lean * 0.4, hip.y + 0.32 - c * 0.08 - SEAT.BOW * aft + on * (SEAT.TALL - SEAT.CROUCH * fore), hip.z - 0.42 + fwdLean * -0.08 + SEAT.REACH * aft + on * (SEAT.SET - SEAT.OVER * fore));
+  if (up < 0 && !crashed && !(air > 0.5)) { const k = Math.min(1, -up / 0.5); hip.y += 0.05 * k; hip.z -= 0.05 * k; chest.y += 0.06 * k; }   // (light on the saddle, over the front)
   if (man > 0) { hip.y -= MANUAL_POSE.LOW * man; hip.z += MANUAL_POSE.BACK * man; chest.set(chest.x, 0.32 - c * 0.08, -0.42).applyAxisAngle(_w.set(1, 0, 0), -up * MANUAL_POSE.FOLD).add(_v.set(0, hip.y, hip.z)); }
   if (sign && sign.lean && !crashed) { chest.x += sign.lean * sign.hand * sign.k; hip.x += sign.lean * sign.hand * sign.k * 0.4; }   // over to whoever holds a hand out
   const feet = pedals.map(ankleOver);

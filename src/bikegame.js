@@ -19,6 +19,7 @@ export const letters = (n) => BIKE.WORD.slice(0, n);
 export function matches(call, ev) {
   const c = unpackTrick(call); if (!c || !ev) return false; const man = ev.type === 'manual' || !!ev.manual;
   if (c.manual || man) return !!c.manual && man && (ev.time ?? ev.airtime) >= c.airtime * BIKE.AIR;
+  const wall = ev.type === 'wall' || !!ev.wall, nose = ev.type === 'nose' || !!ev.nose; if (c.nose || nose) return !!c.nose && nose && ev.turned >= c.turned * BIKE.AIR; if (c.wall || wall) return !!c.wall && wall && (ev.time ?? ev.airtime) >= c.airtime * BIKE.AIR;
   if (!describeLanding(c).length) return (ev.airtime || 0) >= c.airtime * BIKE.AIR;
   return (!c.flips || ((ev.flips || 0) >= c.flips && ev.flipDir === c.flipDir)) && (ev.spins || 0) >= c.spins && (!c.whip || !!ev.whip) && (!c.scrub || !!ev.scrub) && (ev.bars || 0) >= (c.bars || 0) && (ev.tails || 0) >= (c.tails || 0) && (!c.sup || !!ev.sup) && (!c.noh || !!ev.noh);
 }

@@ -25,6 +25,7 @@ import { TrailMap } from './trailmap.js';
 import { Sketchbook, decodeTrail, hereOf, isDrawn, wayOf } from './drawn.js';
 import { Maker } from './maker.js';
 import { Planning } from './planning.js';
+import { watchShown } from './shown.js';
 import { landing } from './hop.js';
 import { World, QUALITY } from './world.js';
 import { areaSteps, openSteps } from './area.js';
@@ -169,7 +170,7 @@ const TILE_RADIUS = 4500;   // vector-tile fallback: ~40 z14 tiles
 async function fetchJson(url, ms) { const c = new AbortController(); const t = setTimeout(() => c.abort(), ms); try { const r = await fetch(url, { signal: c.signal }); if (!r.ok) throw new Error(r.status); return await r.json(); } finally { clearTimeout(t); } }       // trails loaded around the start
 const FREE_R = 6500;       // free-ride limit
 const isTouch = matchMedia('(pointer:coarse)').matches || 'ontouchstart' in window;
-document.body.classList.toggle('touch', isTouch);
+document.body.classList.toggle('touch', isTouch); watchShown();
 // every tip, title and help line the way this device works (src/controls.js)
 const tell = (id) => saidHere(id, isTouch);
 const showHelp = (pad = !isTouch) => { $('keyRows').innerHTML = helpHTML(isTouch, pad, PORTAL ? { voice: PORTAL.voice } : {}); };
@@ -1693,7 +1694,7 @@ function poseThen(model, f, st, dt, sign = null) {
   const turns = dt > 0 && st.crank != null ? (f.crank - st.crank) / dt : 0; st.crank = f.crank; const air = f.y - world.height(f.x, f.z) > 0.3;
   const sits = (st.posture ||= new Posture()).step(dt, { kind: model.userData.kind, speed: f.speed, pitch: air ? 0 : f.pitch, pedal: turns > 3, grounded: !air, crashed: f.crash > 0, busy: f.stand > 0.3 || f.stance > 0.6 || f.up > 0.05 || f.crouch > 0.3 });
   model.rotation.set(f.pitch, f.yaw, f.crash ? -1.3 * Math.min(1, f.spin) : -f.lean);
-  const dab = (st.dab ||= new Dab()).step(dt, { speed: f.speed, lean: f.lean, skid: f.skid || 0, grounded: !air, crashed: f.crash > 0, free: !(f.up > 0.05) });
+  const dab = (st.dab ||= new Dab()).step(dt, { speed: f.speed, lean: f.lean, skid: f.skid || 0, grounded: !air, crashed: f.crash > 0, free: !(Math.abs(f.up) > 0.05) });
   poseRider(model, { ...sits, foot: st.foot, dab, wheel: f.wheel, crank: f.crank, crouch: f.crouch, steer: f.steer, susp: f.susp, suspF: f.sf, suspR: f.sr, steerAngle: f.da, stance: f.stance, look: f.look, stand: f.stand, lean: f.lean, crashed: f.crash > 0, spin: f.spin, fwdLean: f.fwd, wind: f.speed, air: f.air, airRef: f.ref, airRoll: f.roll, up: f.up, style: f, sign });
   if (fell) poseFallen(model, trackAt(fell.track, f.ft), fell.o, f.ft, f.wheel);
 }
@@ -2584,6 +2585,9 @@ function onEvent(ev) {
   } else if (ev.type === 'wall') {
     recorder.note(ev.time, trickWords(ev), trickPoints(ev)); award(progress.wall(ev)); const told = together.landed(ev);
     pop('Wall ride', `${ev.time.toFixed(1)} s · ${fmtFar(ev.up)} up${lineSaid(ev)}${told ? ` · +${told.points}` : ''}`);
+  } else if (ev.type === 'nose') {
+    recorder.note(ev.time, trickWords(ev), trickPoints(ev)); award(progress.nose(ev)); const told = together.landed(ev);
+    pop('Nose pivot', `${Math.round(ev.turned * 36 / Math.PI) * 5}° round${lineSaid(ev)}${told ? ` · +${told.points}` : ''}`);
   } else if (ev.type === 'ladder') {
     award(progress.ladder()); if (ev.b.saw) pop('See-saw ridden', `up, over and down in ${ev.time.toFixed(1)} s`); else if (ev.b.log) pop('Log ride', `${fmtFar(ev.b.trunk)} along a tree trunk · ${ev.time.toFixed(1)} s`); else pop('Ladder ridden', `${fmtAlt(ev.len)} of planks · ${ev.time.toFixed(1)} s`);
   } else if (ev.type === 'sunk') {   // into an air bag, not on the wheels

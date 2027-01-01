@@ -517,6 +517,8 @@ export const TREAD = {
   SH: 1.1,       // shoulder from the tread edge back to natural ground (m)
   LAP: 0.7,      // where two trails meet end to end, each runs this far on over the joint, fading (m)
   RUT: { mtb: 0.07, path: 0.05, track: 0 },
+  // a hairpin stands on a platform of fill, or it would drop down the slope right in the turn: the legs take the fall
+  TURN: { ON: 1.7, OVER: 3.5, LEAD: 2, EASE: 11, FLAT: 0.14, LEG: 0.3, MOST: 1.1 },   // rad within OVER m either side make one; m that it goes on either side, and that it eases off over; how steep the turn and the legs by it are at the most; m of fill at the most
 };
 export const treadKinds = (t) => t.kind !== 'run';
 const smooth = (t) => t * t * (3 - 2 * t);
@@ -561,6 +563,18 @@ export function treadHeight(ground, a, b, half, rut, x, z) {
 // interpolated centreline within millimetres of the exact one
 export const STATION = 2;
 
+// where a line doubles back: [from, to] in m
+export function hairpins(pts, S) {
+  const T = TREAD.TURN, L = S[S.length - 1], out = []; if (!(L > 2 * T.OVER + 2)) return out; let j = 0; const dir = []; for (let s = 0; s <= L; s++) { while (j + 2 < pts.length && S[j + 1] < s) j++; dir.push(Math.atan2(pts[j + 1].z - pts[j].z, pts[j + 1].x - pts[j].x)); }
+  const o = Math.round(T.OVER); let last = null; for (let s = o; s + o < dir.length; s++) { let w = 0; for (let k = s - o; k < s + o; k++) { const d = dir[k + 1] - dir[k]; w += Math.atan2(Math.sin(d), Math.cos(d)); } if (Math.abs(w) < T.ON) continue; if (last && s - last[1] < 4) last[1] = s; else out.push(last = [s, s]); }
+  return out;
+}
+// the fill under a line each metre, from the ground there: it falls no faster than steep(i) from one metre to the next, where that much fill does it
+export function fillUnder(g, steep, most) {
+  const n = g.length, h = Float64Array.from(g); for (let i = 1; i < n; i++) h[i] = Math.max(h[i], h[i - 1] - (steep(i - 1) + steep(i)) / 2); for (let i = n - 2; i >= 0; i--) h[i] = Math.max(h[i], h[i + 1] - (steep(i + 1) + steep(i)) / 2);
+  let F = h.map((v, i) => most * (1 - Math.exp(-(v - g[i]) / most))); for (let k = 0; k < 2; k++) F = F.map((v, i) => (F[Math.max(0, i - 1)] + 2 * v + F[Math.min(n - 1, i + 1)]) / 4); return F;
+}
+
 // Grid of trail segments (cell 8 m, each registered where its tread or shoulder reaches; a cell is filled the first time it is
 // asked about, from squares of BLOCK of them: an area has 50 000 cells, and a ride goes through a few hundred). Per segment it
 // keeps the centreline's natural ground and cross slope sampled every STATION m, filled the first time the
@@ -569,7 +583,7 @@ export const STATION = 2;
 const BLOCK = 8 /* 2 ** 3 */, NONE = [], cellKey = (cx, cz) => (cx & 32767) << 15 | (cz & 32767);   // (no two cells within 260 km share one)
 export class TreadIndex {
   constructor(trails, cell = 8) {
-    const big = cell * BLOCK; this.cell = cell; this.map = new Map(); this.blocks = new Map(); this.last = -1; this.near = null; this.segs = []; this.of = []; this.no = []; this.o = { h: 0, r: 0 }; this.trails = trails;   // (segs: each made when first asked for, from its trail (of) and number (no) there)
+    const big = cell * BLOCK; this.cell = cell; this.map = new Map(); this.blocks = new Map(); this.last = -1; this.near = null; this.segs = []; this.of = []; this.no = []; this.o = { h: 0, r: 0 }; this.trails = trails; this.turned = new Map();   // (segs: each made when first asked for, from its trail (of) and number (no) there)
     for (let ti = 0; ti < trails.length; ti++) {
       const t = trails[ti]; if (!treadKinds(t) || !t.pts || t.pts.length < 2) continue;
       const R = t.width / 2 + TREAD.SH;
@@ -584,7 +598,21 @@ export class TreadIndex {
   seg(si) {
     const had = this.segs[si]; if (had) return had; const t = this.trails[this.of[si]], i = this.no[si], a = t.pts[i - 1], b = t.pts[i], half = t.width / 2;
     const dx = b.x - a.x, dz = b.z - a.z, L = Math.sqrt(dx * dx + dz * dz) || 1, n = Math.max(1, Math.ceil(L / STATION));
-    return this.segs[si] = { ax: a.x, az: a.z, L, ux: dx / L, uz: dz / L, half, rut: TREAD.RUT[t.kind] ?? 0, R: half + TREAD.SH, n, st: null, ep: NaN };
+    const P = this.platforms(this.of[si]); return this.segs[si] = { ax: a.x, az: a.z, L, ux: dx / L, uz: dz / L, half, rut: TREAD.RUT[t.kind] ?? 0, R: half + TREAD.SH, n, st: null, ep: NaN, up: P && P.on.filter((h) => h.s1 > P.S[i - 1] && h.s0 < P.S[i]), s: P ? P.S[i - 1] : 0, ti: this.of[si] };
+  }
+  // the hairpins of a trail that stand on fill: { S: how far along each of its points is, on: [{ s0, s1, a, b (the turn itself), F (m of fill each metre from s0), ep }] }, or null
+  platforms(ti) {
+    const had = this.turned.get(ti); if (had !== undefined) return had; const t = this.trails[ti]; let out = null;
+    if (t.kind === 'mtb' && TREAD.TURN.MOST > 0) { const S = [0]; for (let i = 1; i < t.pts.length; i++) S.push(S[i - 1] + Math.hypot(t.pts[i].x - t.pts[i - 1].x, t.pts[i].z - t.pts[i - 1].z)); const L = S[S.length - 1], m = TREAD.TURN.LEAD + TREAD.TURN.EASE, on = hairpins(t.pts, S).map(([a, b]) => ({ a, b, s0: Math.max(0, a - m), s1: Math.min(L, b + m), F: null, ep: NaN })); if (on.length) out = { S, on, pts: t.pts }; }
+    this.turned.set(ti, out); return out;
+  }
+  // m of fill at s along, by the ground as it is now
+  raised(P, h, s, ground, epoch) {
+    if (h.ep !== epoch) {
+      const T = TREAD.TURN, n = Math.max(2, Math.round(h.s1 - h.s0)), d = (h.s1 - h.s0) / n, g = new Float64Array(n + 1); let j = 0; for (let i = 0; i <= n; i++) { const q = h.s0 + d * i; while (j + 2 < P.S.length && P.S[j + 1] < q) j++; const u = P.S[j + 1] > P.S[j] ? Math.min(1, (q - P.S[j]) / (P.S[j + 1] - P.S[j])) : 0, a = P.pts[j], b = P.pts[j + 1]; g[i] = ground(a.x + (b.x - a.x) * u, a.z + (b.z - a.z) * u); }
+      const out = (i) => { const q = h.s0 + d * i; return Math.max(0, h.a - T.LEAD - q, q - h.b - T.LEAD); }; h.F = fillUnder(g, (i) => d * (T.FLAT + (T.LEG - T.FLAT) * Math.min(1, out(i) / 3)), T.MOST).map((v, i) => v * smooth(Math.max(0, Math.min(1, Math.min(i, n - i) * d / T.EASE)))); h.ep = epoch;
+    }
+    const f = Math.max(0, Math.min(1, (s - h.s0) / (h.s1 - h.s0))) * (h.F.length - 1), k = Math.min(h.F.length - 2, Math.floor(f)); return h.F[k] + (h.F[k + 1] - h.F[k]) * (f - k);
   }
   // the segments that reach one cell, those of its block looked through
   at(cx, cz) {
@@ -599,7 +627,7 @@ export class TreadIndex {
     if (!s.st) s.st = new Float64Array(2 * (s.n + 1));
     for (let k = 0; k <= s.n; k++) {
       const d = (s.L * k) / s.n, cx = s.ax + s.ux * d, cz = s.az + s.uz * d;
-      s.st[2 * k] = ground(cx, cz);
+      s.st[2 * k] = ground(cx, cz); if (s.up && s.up.length) { let m = 0; for (const h of s.up) m = Math.max(m, this.raised(this.turned.get(s.ti), h, s.s + d, ground, epoch)); s.st[2 * k] += m; }
       s.st[2 * k + 1] = (ground(cx + nx, cz + nz) - ground(cx - nx, cz - nz)) / 2;
     }
     s.ep = epoch;
