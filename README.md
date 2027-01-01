@@ -38,6 +38,11 @@ needs. A trick that would have been landed counts; any other puts you into the a
 45° short"). Everyone who rides with you sees it and can land on it too. It stands for twenty minutes (`src/airbag.js`,
 `src/airbag-look.js`, checked in `tests/airbag.accuracy.test.js` and `tests/browser/bag.smoke.mjs`).
 
+**The coach**: after a timed run the result card names up to three places where your time went, what each cost and why: braked too early, came in too
+fast, rode the longer line, or stopped. It holds your run against the rider you raced, else your own best, else a run that takes gold. *Practise* puts you just
+before that place, rolling as fast as they were, with their ghost beside you and their line on the ground; only that stretch is timed, and the button (Z) gives
+you another try (`src/coach.js`, checked in `tests/coach.accuracy.test.js` and `tests/browser/coach.smoke.mjs`).
+
 **Electric bike**: one of the four bikes (Rider, or the Garage), for mountains without a lift. Its motor gives up to 340% on top of your own
 pedalling, 600 W and 85 Nm at most (the published figures of a common mid-drive motor), up to 20 mph in North America and 25 km/h elsewhere. An
 800 Wh battery lasts some 3,000 m of climbing and is full again at every lift station. The display beside your speed shows both. In the air you
@@ -135,6 +140,11 @@ everyone at the same moment and the result card shows the finish order. Ride clo
 Uses Supabase Realtime (presence + broadcast) on Dirtline's own free project; positions go out 6 times a second,
 only while someone else is in the room.
 
+**Fair start** (beside Group run) is for friends who are not equally fast. Each game says how long its rider will take down this trail: their own best there, or else
+how they ride elsewhere against a trail's reference time. Who takes longest drops first, the others as much later as they are quicker, 90 seconds at most. Ridden as
+usual you all meet at the finish, and the first one over the line wins; the live gaps, the split times and the table count the same way (`src/fair.js`, checked in
+`tests/fair.accuracy.test.js` and `tests/browser/fair.smoke.mjs`).
+
 ## Data (same open sources GeoPeaks credits for ski mountains)
 
 - Trails, MTB routes, ski runs, lifts: © OpenStreetMap contributors (ODbL), via the Overpass API, cached in the browser. When the public Overpass servers are busy, paths, tracks and lifts come from [OpenFreeMap](https://openfreemap.org) vector tiles (OpenMapTiles schema) instead, and a late Overpass answer upgrades them between runs
@@ -159,6 +169,7 @@ Static site, no build step (ES modules). GitHub Pages serves the repo root.
 - `src/company.js` the riders near you, recorded for your replays (pure, tested)
 - `src/shown.js` what is open, as classes on the body for the style rules (pure, tested)
 - `src/replay.js` recording, playback, replay cameras, photo names and captions (pure, tested)
+- `src/coach.js` where a run lost its time and why, and one such place again and again (pure, tested)
 - `src/daily.js` daily trail, light, log, calendar and share text · `src/dailyview.js` the Daily panel and result strip (pure, tested)
 - `src/progress.js` stats, achievements, levels, gear (pure, tested) · `src/profile.js` Rider panel and unlock toasts
 - `src/bends.js` trails as curves through the map's points, and hairpins as round as a bike can turn

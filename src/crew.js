@@ -23,6 +23,7 @@ import { PUMP as LOOPS, packPump, cleanPump, cleanLap } from './pumptrack.js';
 import { NOTE, cleanNotes, cleanThanks } from './notes.js';
 import { AGAIN, cleanAgain, packAgain } from './again.js';
 import { GROUP, cleanPose, packPose } from './groupshot.js';
+import { cleanLate, cleanPace, lates } from './fair.js';
 import { OneSky, cleanSky } from './crewsky.js';
 import { BEST, CrewBests, cleanBests, cleanKey, cleanSecs, packBests } from './crewbest.js';
 import { DAY, CrewDay } from './crewday.js';
@@ -264,7 +265,7 @@ export const GHOST_MAX = 16000;
 const GHOST_RE = /^-?\d{1,3}\.\d+,-?\d{1,3}\.\d+\|[A-Za-z0-9_-]+$/;
 export function cleanGhost(g) { return typeof g === 'string' && g.length <= GHOST_MAX && GHOST_RE.test(g) ? g : null; }
 const GREET_MS = 2500;
-const finMsg = (key, r) => (r.ghost ? { type: 'fin', key, time: r.time, g: r.ghost } : { type: 'fin', key, time: r.time });
+const finMsg = (key, r) => ({ type: 'fin', key, time: r.time, ...(r.ghost && { g: r.ghost }), ...(r.late && { o: r.late }) });
 
 export class Crew {
   constructor(makeTransport, me, opts = {}) {
@@ -528,10 +529,13 @@ export class Crew {
         if (ghost && !had.ghost) { had.ghost = ghost; this.onChange('group'); }
         return;
       }
+      const late = g.fair ? cleanLate(m.o) : 0;
       const look = p && (p.named || !p.unlisted) ? { frame: p.frame, jersey: p.jersey, helmet: p.helmet, rims: p.rims, bike: p.bike, you: p.you } : null;   // (their ghost looks as they do now, also once they have left)
-      g.results.set(from, ghost ? { name, time, ghost, ...(look && { look }) } : { name, time });
+      g.results.set(from, ghost ? { name, time, ghost, ...(look && { look }), ...(late && { late }) } : { name, time, ...(late && { late }) });
       this.addFeed({ name, text: `finished ${g.name} in ${fmt(time)}`, kind: 'fin' });
       this.onChange('group');
+    } else if (m.type === 'pace') {         // how long they will take down the trail of a run with a fair start (src/fair.js), and how much later they dropped
+      const g = this.group, s = cleanPace(m.s); if (!g || !g.fair || m.key !== g.key || !s) return; g.paces.set(from, s); if (m.o != null) g.lates.set(from, cleanLate(m.o)); this.onChange('group');
     } else if (m.type === 'say') {
       const text = SAYINGS[m.i];
       if (Number.isInteger(m.i) && text) { this.addFeed({ name, text: `“${text}”`, kind: 'say', id: from }); this.onChange('say', { id: from, name, text, i: m.i }); }
@@ -650,7 +654,8 @@ export class Crew {
   reannounce(to) {
     const g = this.group; if (!g || this.groupOver()) return;
     const now = this.now();
-    if (g.byId === this.me.id && now < g.at + 20000) this.send({ type: 'group', key: g.key, name: g.name, at: g.at, in: g.at - now, c: Math.round(this.clock()), f: g.field || undefined, e: g.enduro || undefined, s: g.start || undefined, w: g.drawn || undefined }, to);
+    if (g.byId === this.me.id && now < g.at + 20000) this.send({ type: 'group', key: g.key, name: g.name, at: g.at, in: g.at - now, c: Math.round(this.clock()), f: g.field || undefined, e: g.enduro || undefined, s: g.start || undefined, w: g.drawn || undefined, h: g.fair ? 1 : undefined }, to);
+    if (g.fair && g.paces.has(this.me.id)) this.send(this.paceMsg(), to);
     const mine = g.results.get(this.me.id);
     if (mine) this.send(finMsg(g.key, mine), to);
   }
@@ -819,21 +824,30 @@ export class Crew {
   // field: riders to race besides (src/field.js drawField's n, ref and seed), or null
   // enduro: which stage of what this is (src/enduro.js wire), or null
   // start: [lat, lon] of where that trail begins: a map can have two trails of one name
-  callGroup(key, name, lead = GROUP_LEAD, field = null, enduro = null, start = null, drawn = '') {
+  // fair: who takes longest drops first (src/fair.js)
+  callGroup(key, name, lead = GROUP_LEAD, field = null, enduro = null, start = null, drawn = '', fair = false) {
     const at = this.now() + lead;
-    this.group = { key, name, at, by: this.me.name, byId: this.me.id, results: new Map(), joined: true, mine: true, field: cleanField(field), enduro: cleanEnduro(enduro), start: cleanStart(start), drawn: cleanDrawn(drawn) };
-    this.send({ type: 'group', key, name, at, in: lead, c: Math.round(this.clock()), f: this.group.field || undefined, e: this.group.enduro || undefined, s: this.group.start || undefined, w: this.group.drawn || undefined });
+    this.group = { key, name, at, by: this.me.name, byId: this.me.id, results: new Map(), joined: true, mine: true, field: cleanField(field), enduro: cleanEnduro(enduro), start: cleanStart(start), drawn: cleanDrawn(drawn), fair: !!fair, paces: new Map(), lates: new Map() };
+    this.send({ type: 'group', key, name, at, in: lead, c: Math.round(this.clock()), f: this.group.field || undefined, e: this.group.enduro || undefined, s: this.group.start || undefined, w: this.group.drawn || undefined, h: fair ? 1 : undefined });
     this.onChange('group');
     return this.group;
   }
-  heardGroup(m, key, at, by, byId, joined) { return { key, name: String(m.name || 'Trail').slice(0, 60), at, by, byId, results: new Map(), joined, field: cleanField(m.f), enduro: cleanEnduro(m.e), start: cleanStart(m.s), drawn: cleanDrawn(m.w) }; }
+  heardGroup(m, key, at, by, byId, joined) { return { key, name: String(m.name || 'Trail').slice(0, 60), at, by, byId, results: new Map(), joined, field: cleanField(m.f), enduro: cleanEnduro(m.e), start: cleanStart(m.s), drawn: cleanDrawn(m.w), fair: m.h === 1, paces: new Map(), lates: new Map() }; }
+  // a fair start: how long you will take, told to the others. Said twice, as broadcasts can drop
+  tellPace(secs) { const g = this.group, s = cleanPace(secs); if (!g || !g.fair || !g.joined || !s) return; g.paces.set(this.me.id, s); this.send(this.paceMsg()); this.later(() => { if (this.group === g) this.send(this.paceMsg()); }, 1500); }
+  paceMsg() { const g = this.group, o = g.lates.get(this.me.id); return { type: 'pace', key: g.key, s: g.paces.get(this.me.id), ...(o != null && { o }) }; }
+  // s after the first one that a rider drops: 0 where the start is the same for all. Yours stands from the moment the first one is off
+  late(id = this.me.id) {
+    const g = this.group; if (!g || !g.fair) return 0; if (g.lates.has(id)) return g.lates.get(id); const v = lates(g.paces).get(id) ?? 0;
+    if (id === this.me.id && g.joined && g.paces.has(id) && this.now() >= g.at) { g.lates.set(id, v); this.send(this.paceMsg()); } return v;
+  }
   groupOver() { const g = this.group; return !g || this.now() > g.at + 15 * 60000; }
   // ghost: the run's line, packed (see online.js packGhost) so crew mates can race it; optional
   finish(key, time, ghost) {
     const g = this.group;
     if (!g || g.key !== key || !g.joined) return null;
     if (g.results.has(this.me.id)) return null;          // the group result is your first finish; later laps are your own
-    const mine = { name: this.me.name, time, you: true }, gh = cleanGhost(ghost);
+    const late = this.late(), mine = { name: this.me.name, time, you: true, ...(late && { late }) }, gh = cleanGhost(ghost);
     if (gh) mine.ghost = gh;
     g.results.set(this.me.id, mine);
     this.send(finMsg(key, mine));
@@ -842,9 +856,10 @@ export class Crew {
     return this.standings();
   }
   // when the others in it came by a place so far down the trail: s of their own clocks, null: not there yet
-  passed(at) {
+  // (on your clock: whoever dropped before you has been riding for longer. own: on theirs)
+  passed(at, own = false) {
     const g = this.group, out = []; if (!g || !g.joined) return out; const tag = raceTag(g.key);
-    for (const p of this.peers.values()) if (p.race && p.race.tag === tag) out.push({ id: p.id, name: p.name, t: timeAt(p.race.hist, at), time: (g.results.get(p.id) || {}).time ?? null });
+    for (const p of this.peers.values()) if (p.race && p.race.tag === tag) { const d = own || !g.fair ? 0 : this.late(p.id) - this.late(), on = (v) => (v == null ? null : v + d); out.push({ id: p.id, name: p.name, t: on(timeAt(p.race.hist, at)), time: on((g.results.get(p.id) || {}).time) }); }
     return out;
   }
   // Live order during a group run you're riding: everyone on the same trail, nearest the finish first
@@ -853,23 +868,23 @@ export class Crew {
     const g = this.group; if (!g || !g.joined) return [];
     const tag = raceTag(g.key), rows = [{ id: this.me.id, name: this.me.name, you: true, at: me.at, t: me.t, gap: 0 }];
     for (const p of this.peers.values()) {
-      const fin = g.results.get(p.id), r = p.race;
-      if (fin) { rows.push({ id: p.id, name: p.name, done: true, time: fin.time, gap: null }); continue; }
+      const fin = g.results.get(p.id), r = p.race, d = g.fair ? this.late(p.id) - this.late() : 0;   // (d: how much later than you they dropped)
+      if (fin) { rows.push({ id: p.id, name: p.name, done: true, time: fin.time, at0: fin.time + d, gap: null }); continue; }
       if (!r || r.tag !== tag || now - p.recv > 5000) continue;
-      const last = r.now, at = soonAt(r, me.t);   // (their last word is a moment old, you and the riders you race are not)
+      const last = r.now, at = soonAt(r, me.t - d);   // (their last word is a moment old, you and the riders you race are not)
       // ahead: how much earlier they passed the spot you're at now; behind: how much later they'll reach yours
-      const gap = last[0] >= me.at ? -(me.t - timeAt(r.hist, me.at)) : timeAt(me.hist, last[0]) == null ? null : last[1] - timeAt(me.hist, last[0]);
+      const gap = last[0] >= me.at ? -(me.t - d - timeAt(r.hist, me.at)) : timeAt(me.hist, last[0]) == null ? null : last[1] + d - timeAt(me.hist, last[0]);
       const over = (last[0] >= me.at) !== (at >= me.at);   // level with you by now
       rows.push({ id: p.id, name: p.name, at, t: last[1], gap: over ? 0 : gap == null ? null : Math.round(gap * 10) / 10 });
     }
     const mine = g.results.get(this.me.id);
-    if (mine) Object.assign(rows[0], { done: true, time: mine.time });
-    rows.sort((a, b) => (a.done && b.done ? a.time - b.time : a.done ? -1 : b.done ? 1 : b.at - a.at));
+    if (mine) Object.assign(rows[0], { done: true, time: mine.time, at0: mine.time });
+    rows.sort((a, b) => (a.done && b.done ? a.at0 - b.at0 : a.done ? -1 : b.done ? 1 : b.at - a.at));
     return rows.map((r, i) => ({ ...r, place: i + 1 }));
   }
   standings() {
     const g = this.group; if (!g) return [];
-    return [...g.results.entries()].map(([id, r]) => ({ id, ...r, you: id === this.me.id })).sort((a, b) => a.time - b.time);
+    return [...g.results.entries()].map(([id, r]) => ({ id, ...r, you: id === this.me.id })).sort((a, b) => a.time + (a.late || 0) - b.time - (b.late || 0));
   }
 
   // Remote riders posed for drawing now (see Interp for the smoothing).

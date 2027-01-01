@@ -315,8 +315,8 @@ export class Together {
   }
   // this rider's own timed run: its tag, progress and clock, logged so others' gaps can be measured
   // the others in the group run you ride: { name, times: when they came by each split, and at the bottom; null: not yet }
-  racing(run) {
-    const g = this.crew && this.crew.group; if (!g || !g.joined || g.key !== this.h.routeKey(run.route)) return []; const at = run.splits.places.map((s) => this.crew.passed(s)), end = this.crew.passed(run.route.len);
+  racing(run, own = false) {
+    const g = this.crew && this.crew.group; if (!g || !g.joined || g.key !== this.h.routeKey(run.route)) return []; const at = run.splits.places.map((s) => this.crew.passed(s, own)), end = this.crew.passed(run.route.len, own);
     return end.map((p, i) => ({ name: p.name, times: [...at.map((L) => L[i].t), p.time] }));
   }
   raceMe(run) {
@@ -506,7 +506,7 @@ export class Together {
     };
     $('crewVoice').onclick = () => (this.voice.state === 'off' ? this.startVoice() : this.voice.stop());
     $('micBtn').onclick = () => this.voice.setMuted(!this.voice.muted);
-    $('crewGroupGo').onclick = () => this.callGroup();
+    $('crewGroupGo').onclick = () => this.callGroup(); $('crewFair').onclick = () => this.callGroup(true);
     $('crewPhoto').onclick = () => { if (this.groupPhoto() && this.h.isOpen('crew')) this.h.togglePanel('crew'); };
     $('crewNote').onclick = () => { if (this.h.isOpen('crew')) this.h.togglePanel('crew'); this.h.writeNote(); };
     $('crewFire').onclick = () => { if (this.h.lightFire() && this.h.isOpen('crew')) this.h.togglePanel('crew'); };
@@ -621,7 +621,7 @@ export class Together {
     $('crewLeave').classList.toggle('hide', !c.crew);
     $('crewVoice').classList.toggle('hide', !c.crew || !this.canTalk());
     const route = this.h.currentRoute();
-    $('crewGroupGo').disabled = !route || !c.joined;
+    $('crewGroupGo').disabled = $('crewFair').disabled = !route || !c.joined;
     $('crewEnduro').disabled = !route || !c.joined;
     $('crewGroupGo').textContent = route ? `Group run: ${route.name}` : 'Group run (ride near a trail first)';
     const on = c.bike && c.bike.s.ph !== 'over' ? c.gameKind() : null, state = (kind, leave, join, call) => (on !== kind ? call : c.inBike() ? leave : c.canJoin() ? join : call);
@@ -730,16 +730,18 @@ export class Together {
   }
 
   // ---------- group runs ----------
-  callGroup() {
+  // fair: who takes longest down it drops first (src/fair.js)
+  callGroup(fair = false) {
     const route = this.h.currentRoute(); if (!route || !this.crew) return;
-    const g = this.crew.callGroup(this.h.routeKey(route), route.name || 'Trail', undefined, this.h.raceField ? this.h.raceField(route, 1 + this.crew.peers.size) : null, null, this.h.startOf(route), this.h.codeOf ? this.h.codeOf(route) : '');
+    const g = this.crew.callGroup(this.h.routeKey(route), route.name || 'Trail', undefined, !fair && this.h.raceField ? this.h.raceField(route, 1 + this.crew.peers.size) : null, null, this.h.startOf(route), this.h.codeOf ? this.h.codeOf(route) : '', fair);
+    if (fair) this.crew.tellPace(this.h.expect(route));
     if (this.h.isOpen('crew')) this.h.togglePanel('crew');   // out of the way of the countdown (never opens it)
     this.h.rideRoute(route, g.at);
   }
   joinGroup() {
     const g = this.crew && this.crew.group; if (!g) return;
     const route = this.h.routeForKey(g.key, g.start);
-    const go = (r) => { if (this.crew && this.crew.group === g) this.h.rideRoute(r, g.at); };
+    const go = (r) => { if (!this.crew || this.crew.group !== g) return; if (g.fair) this.crew.tellPace(this.h.expect(r)); this.h.rideRoute(r, g.at); };
     if (!route && !(g.drawn && this.h.layDrawn && this.h.layDrawn(g.drawn, go))) { this.h.toast(`${g.name} isn't on your map here.`); return; }   // (a trail your friend drew is built here first)
     g.joined = true; $('groupBanner').classList.add('hide'); if (this.onGroup) this.onGroup();
     if (route) go(route);
@@ -748,7 +750,7 @@ export class Together {
     const g = this.crew && this.crew.group, el = $('groupBanner');
     if (!g || g.mine || g.joined || g.dismissed || Date.now() > g.at + 20000) { el.classList.add('hide'); return; }
     const left = Math.ceil((g.at - Date.now()) / 1000);
-    $('gbText').innerHTML = `<b>${esc(g.by)}</b> ${g.enduro ? `called an enduro${g.enduro.i ? '' : ' that starts'} on` : 'called a group run on'} <b>${esc(g.name)}</b> · ${left > 0 ? `gate drops in ${left} s` : 'riding now'}`;
+    $('gbText').innerHTML = `<b>${esc(g.by)}</b> ${g.enduro ? `called an enduro${g.enduro.i ? '' : ' that starts'} on` : g.fair ? 'called a group run with a fair start on' : 'called a group run on'} <b>${esc(g.name)}</b> · ${left > 0 ? `gate drops in ${left} s` : 'riding now'}`;
     el.classList.remove('hide');
   }
   // after a finished run: the group standings, or null if this run wasn't part of one
@@ -802,6 +804,6 @@ export class Together {
   standingsHtml(race = null) {
     const rows = race || (this.crew ? this.crew.standings() : []);
     if (!rows.length) return '';
-    return `<p class="lbh">${race ? 'Race' : 'Group run'}</p><ol class="lb">${rows.map((r, i) => `<li class="${r.you ? 'me' : ''}"><span class="n">${i + 1}</span><span class="who">${esc(r.you ? 'You' : r.name)}</span><span class="t">${this.h.fmtTime(r.time)}</span>${!r.you && r.ghost ? `<button class="btn sm" data-gr="${esc(r.id)}" title="Ride this trail against ${esc(r.name)}'s line">Race</button>` : ''}</li>`).join('')}</ol>`;
+    return `<p class="lbh">${race ? 'Race' : this.crew && this.crew.group && this.crew.group.fair ? 'Group run, fair start' : 'Group run'}</p><ol class="lb">${rows.map((r, i) => `<li class="${r.you ? 'me' : ''}"><span class="n">${i + 1}</span><span class="who">${esc(r.you ? 'You' : r.name)}${r.late ? ` <small>${r.late.toFixed(1)} s later</small>` : ''}</span><span class="t">${this.h.fmtTime(r.time)}</span>${!r.you && r.ghost ? `<button class="btn sm" data-gr="${esc(r.id)}" title="Ride this trail against ${esc(r.name)}'s line">Race</button>` : ''}</li>`).join('')}</ol>`;
   }
 }
