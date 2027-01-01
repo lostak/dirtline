@@ -2108,6 +2108,7 @@ function frameBody(now, ms, dt) {
       if (ride.count <= 0) { ride.gateAt = ride.dropAt = 0; ride.run && ride.run.open(); $('count').classList.add('hide'); }
       else { inp.pedal = 0; inp.brake = 1; }
     } else if (relay && relay.id && relay.waits(inp)) inp.brake = 1;
+    else if (together.shutEyes()) { inp.pedal = 0; inp.brake = 1; }   // (who seeks stands where they are and counts: src/hideseek.js)
     acc += dt;
     while (acc >= DT) {
       acc -= DT;
@@ -2900,6 +2901,12 @@ const together = new Together({
   dashed: (won, there, alone) => { award(progress.dash(won)); if (won) { sound.chime(); pop(alone ? 'You beat the time' : 'You were there first', alone ? 'The next one will be tighter' : 'Your line was the best', 'best'); } else if (there) sound.chime(false); },
   // a game of Foxtail (src/foxtail.js), and who you are in the world: the tail hangs from there
   foxed: (secs, won) => { award(progress.fox(secs, won)); if (won) sound.chime(); }, rider: () => (replay ? null : rider),
+  // hide and seek (src/hideseek.js): a bell where somebody hides, and how it went
+  cowbell: (d, pan, n) => sound.call('hidden', d, pan, n),
+  hid: (n, s, me) => {
+    if (n === 'got') sound.chime(); else if (n === 'found') sound.chime(false); if (n !== 'win' && n !== 'end') return; const r = s.p.find((q) => q[0] === me); if (!s.win) return;
+    award(progress.hid(r[1] !== -1 && n === 'win', r[2], r[1] === -1 && n === 'win')); if (n === 'win') { sound.chime(); pop(r[1] === -1 ? 'You found them all' : 'Nobody found you', r[1] === -1 ? 'Nobody hides from you' : 'Four minutes without a trace', 'best'); }
+  },
   teleport: (x, z, yaw) => hopTo(x, z, yaw || 0),
   // onto the same chair as a friend who is riding up (seat: src/lifts.js hail)
   joinLift: (seat) => { const l = ride && ride.lifts && ride.lifts.find((x) => x.id === seat.P.id); if (!l || bike.crashed) return false; closeReplay(); offLift(); recorder.cut(true); camInit = true; ride.hold = false; rideLift(l, seat); return true; },

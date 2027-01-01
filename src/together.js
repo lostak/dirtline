@@ -25,6 +25,7 @@ import { BIKE, gameWords, gameNews, letters } from './bikegame.js';
 import { jamWords, jamNews } from './jam.js';
 import { markText, showNews, showRows, showWords } from './slopestyle.js';
 import { foxWords, foxNews, foxRows } from './foxtail.js';
+import { HIDE, hideWords, hideNews, hideRows, secretOf, isHidden, shutEyes, rung, bellWords } from './hideseek.js';
 import { GAME_RIDER, slalomNews, slalomRows, slalomWords, timeText } from './slalom.js';
 import { RELAY, legAfter, relayNews, relayRows, relayTeam, relayTime, relayWords } from './relay.js';
 import { DASH, dashNews, dashRows, dashTime, dashWords } from './dash.js';
@@ -246,8 +247,9 @@ export class Together {
     crew.tick({ lat: g.lat, lon: g.lon, y: bike.p.y, yaw: bike.yaw, speed: ride.still ? 0 : bike.speed, pitch: bike.pitch, lean: bike.lean, crashed: bike.crashed > 0, air: !bike.grounded, lift: !!ride.lift, run: !!run, race, crouch: Math.max(bike.charge || 0, bike.grounded ? 0 : 0.25),
       steer: bike.steer, susp: bike.susp, spin: bike.crashSpin, fwd: this.h.fwdLean ? this.h.fwdLean() : 0, skid: bike.skid, up: bike.up, style: packStyle(bike.sty) });
     // remote riders, nearest first
-    const rs = crew.riders(now).map((r) => { const l = fr.toLocal(r.s.lat, r.s.lon); return { ...r, x: l.x, z: l.z, d: Math.hypot(l.x - bike.p.x, l.z - bike.p.z) }; }).sort((a, b) => a.d - b.d);
-    this.local = rs; if (!drawn) return;   // (a replay is open: showPast)
+    let rs = crew.riders(now).map((r) => { const l = fr.toLocal(r.s.lat, r.s.lon); return { ...r, x: l.x, z: l.z, d: Math.hypot(l.x - bike.p.x, l.z - bike.p.z) }; }).sort((a, b) => a.d - b.d);
+    const hs = this.hideOn(), all = rs; if (hs) { this.hideBells(hs, all, fr); rs = all.filter((r) => { const k = secretOf(hs, crew.me.id, r.id); r.secret = !!k; return k !== 'gone'; }); }
+    this.local = hs ? rs.filter((r) => !r.secret) : rs; if (!drawn) return;   // (a replay is open: showPast)
     const seen = new Set(), out = [], tagM = crew.crew ? DRAW_M : TAG_M, slow = now - (this.farT || 0) > 250; if (slow) this.farT = now;
     if (slow || rs.some((r) => !this.kits.shown.has(r.id))) this.kits.deal(this.h.settings.jersey, rs);
     for (const r of rs) r.jersey = this.kits.of(r);
@@ -283,7 +285,7 @@ export class Together {
       if (WET[3] > 0 || u.grime.value[3] > 0) { if (s.crashed && !u.fellSnow) fallDirty(u.grime.value, WET[0], WET[3]); u.fellSnow = !!s.crashed; getSnowy(u.grime.value, dt, { speed: s.speed }, WET[3], WET[1]); }
       if (o) hang(m.userData, seat.P.kind, seat.seat);
       // as a frame of a recording (src/replay.js), for your replays
-      r.f = s.lift || s.away ? null : { x: r.x, y: s.y, z: r.z, yaw: s.yaw, pitch: s.pitch, lean, steer: s.steer, susp: s.susp, crouch: s.crouch, wheel: sp.wheel, crank, crash: s.crashed ? 1 : 0, spin: s.spin, speed: s.speed, fwd: s.fwd, sf: s.susp, sr: s.susp, da: s.steer * 0.35, stance: 0.4, look, stand: 0, air: fly.k, ref: fly.ref, roll: fly.roll, fall: u.fall ? u.fall.id : 0, ft: u.fall ? u.fall.t : 0, up, bars: sty.bars, tail: sty.tail, sup: sty.sup, noh: sty.noh, skid: s.skid || 0 };
+      r.f = s.lift || s.away || r.secret ? null : { x: r.x, y: s.y, z: r.z, yaw: s.yaw, pitch: s.pitch, lean, steer: s.steer, susp: s.susp, crouch: s.crouch, wheel: sp.wheel, crank, crash: s.crashed ? 1 : 0, spin: s.spin, speed: s.speed, fwd: s.fwd, sf: s.susp, sr: s.susp, da: s.steer * 0.35, stance: 0.4, look, stand: 0, air: fly.k, ref: fly.ref, roll: fly.roll, fall: u.fall ? u.fall.id : 0, ft: u.fall ? u.fall.t : 0, up, bars: sty.bars, tail: sty.tail, sup: sty.sup, noh: sty.noh, skid: s.skid || 0 };
       if (this.h.breath && !s.crashed && r.d < BREATH.FAR) this.h.breath(m, s.yaw, s.speed, dt);
       this.dirt(m, r, s, dt);
       // name tag
@@ -293,8 +295,8 @@ export class Together {
       this.v.set(r.x, s.y + 1, r.z).applyMatrix4(cam.matrixWorldInverse);
       const way = bearing(this.v.x, this.v.z), depth = -this.v.z, ear = this.v.length();   // (heard from the camera: it rides a few metres behind you)
       this.v.set(r.x, s.y + 2.3, r.z).project(cam);
-      out.push({ id: r.id, name: r.name, jersey: r.jersey, d: r.d, way, out: outOfView(this.v.x, depth, this.arrows.has(r.id)), pan: Math.sin(way), ear: Math.max(1, ear - 4), s });
-      const vis = r.d < tagM && !out[out.length - 1].out && this.v.z < 1 && Math.abs(this.v.x) < 1.1 && Math.abs(this.v.y) < 1.1;
+      out.push({ id: r.id, secret: r.secret, name: r.name, jersey: r.jersey, d: r.d, way, out: outOfView(this.v.x, depth, this.arrows.has(r.id)), pan: Math.sin(way), ear: Math.max(1, ear - 4), s });
+      const vis = !r.secret && r.d < tagM && !out[out.length - 1].out && this.v.z < 1 && Math.abs(this.v.x) < 1.1 && Math.abs(this.v.y) < 1.1;
       tag.style.display = vis ? '' : 'none';
       if (vis) { tag.style.transform = `translate(${(this.v.x * 0.5 + 0.5) * W}px, ${(-this.v.y * 0.5 + 0.5) * H}px) translate(-50%, -100%)`; tag.style.opacity = r.d < 150 ? 1 : 0.75; }
     });
@@ -302,10 +304,21 @@ export class Together {
     for (const [id, t] of this.tags) if (!seen.has(id)) { if (!crew.peers.has(id)) { t.remove(); this.tags.delete(id); } else t.style.display = 'none'; }
     if (this.h.hear) this.h.hear(out.filter((r) => !r.s.away && !r.s.lift).map((r) => ({ id: r.id, d: r.ear, pan: r.pan, speed: r.s.speed, air: r.s.air, crashed: r.s.crashed, skid: r.s.skid })).sort((a, b) => a.d - b.d));
     const mate = this.mateId();
-    this.showArrows(this.watch ? [] : [...this.showFox(dt, fox, rs, out, tagM), ...this.showMate(mate, rs, out, tagM), ...lost(out.filter((r) => r.id !== fox && r.id !== mate), !!crew.crew, DRAW_M), ...this.showSpots(now)], now);
+    this.showArrows(this.watch ? [] : [...this.showFox(dt, fox, rs, out, tagM), ...this.showMate(mate, rs, out, tagM), ...lost(out.filter((r) => !r.secret && r.id !== fox && r.id !== mate), !!crew.crew, DRAW_M), ...this.showSpots(now)], now);
     // group run countdown banner and the live race order
     if (crew.group && now - this.listT > 250) { this.listT = now; this.renderBanner(); if (solo) this.renderRace(run, now); }
     else if (!crew.group && solo && this.raceShown) this.renderRace(null, now);
+  }
+  // hide and seek (src/hideseek.js): how it stands, or null; whether your eyes are shut; m you are too far off to hide
+  hideOn() { const b = this.crew && this.crew.bike; return b && b.s.k === 'hide' ? b.s : null; }
+  shutEyes() { const s = this.hideOn(); return !!s && shutEyes(s, this.crew.me.id); }
+  hideOut() { const s = this.hideOn(), ride = this.h.getRide(), bike = this.h.getBike(); if (!s || !s.h || !ride || !bike) return 0; const q = ride.frame.toLocal(s.h[0] / 1e6, s.h[1] / 1e6), d = Math.hypot(q.x - bike.p.x, q.z - bike.p.z) - HIDE.R; return d > 0 ? Math.ceil(d) : 0; }
+  // the bells: one rings where each hidden rider is, all at the same moment for everybody
+  hideBells(s, rs, fr) {
+    const b = this.crew.bike, n = s.ph === 'seek' ? rung(b.ends - this.crew.clock()) : 0, was = this.bellAt; this.bellAt = { id: s.id, n }; if (!was || was.id !== s.id || n <= was.n) return;
+    const me = this.crew.me.id, rings = rs.filter((r) => isHidden(s, r.id)).map((r) => { this.v.set(r.x, r.s.y + 1, r.z).applyMatrix4(this.h.camera.matrixWorldInverse); return { d: r.d, way: bearing(this.v.x, this.v.z) }; });
+    if (isHidden(s, me)) { rings.unshift({ d: 4, way: 0 }); this.bell = null; } else if (rings.length) this.bell = { words: bellWords(rings[0].way, rings[0].d), until: this.crew.clock() + HIDE.RING };
+    rings.forEach((r, i) => setTimeout(() => { if (this.h.cowbell) this.h.cowbell(r.d, Math.sin(r.way), i); }, i * 650));
   }
   // who wears the tail in a game of Foxtail (src/foxtail.js), or null
   foxId() { const b = this.crew && this.crew.bike; return b && b.s.k === 'fox' ? b.s.tail : null; }
@@ -524,7 +537,7 @@ export class Together {
     $('wbNext').onclick = () => this.nextWatch();
     $('wbRide').onclick = () => this.stopWatch();
     $('gbJoin').onclick = () => this.joinGroup();
-    for (const [id, kind] of [['crewBike', 'bike'], ['crewJam', 'jam'], ['crewFox', 'fox'], ['crewSlalom', 'slalom'], ['crewDash', 'dash'], ['crewRelay', 'relay'], ['crewShow', 'show']]) $(id).onclick = () => { const c = this.crew; if (!c) return; if (c.inBike()) c.quitBike(); else if (c.canJoin()) c.joinBike(); else if (kind === 'slalom') this.callSlalom(); else if (kind === 'dash') this.callDash(); else if (kind === 'relay') this.callRelay(); else if (kind === 'show') this.callShow(); else c.callBike(kind); if (this.h.isOpen('crew')) this.h.togglePanel('crew'); };
+    for (const [id, kind] of [['crewBike', 'bike'], ['crewJam', 'jam'], ['crewFox', 'fox'], ['crewHide', 'hide'], ['crewSlalom', 'slalom'], ['crewDash', 'dash'], ['crewRelay', 'relay'], ['crewShow', 'show']]) $(id).onclick = () => { const c = this.crew; if (!c) return; if (c.inBike()) c.quitBike(); else if (c.canJoin()) c.joinBike(); else if (kind === 'slalom') this.callSlalom(); else if (kind === 'dash') this.callDash(); else if (kind === 'relay') this.callRelay(); else if (kind === 'show') this.callShow(); else c.callBike(kind); if (this.h.isOpen('crew')) this.h.togglePanel('crew'); };
     $('bkJoin').onclick = () => { if (this.nextSpot()) this.callDash(); else if (this.crew) this.crew.joinBike(); this.renderBike(); };
     $('bkQuit').onclick = () => { if (this.crew) this.crew.quitBike(); };
     $('gbClose').onclick = () => { if (this.crew && this.crew.group) this.crew.group.dismissed = true; $('groupBanner').classList.add('hide'); };
@@ -638,13 +651,14 @@ export class Together {
     $('crewPump').textContent = this.h.myPump && this.h.myPump() ? 'Take the pump track down' : 'Set up a pump track';
     $('crewBag').textContent = this.h.myBag && this.h.myBag() ? 'Take the air bag down' : 'Put up an air bag';
     $('crewFox').textContent = state('fox', 'Leave Foxtail', 'Join Foxtail', 'Foxtail, 2 min');
+    $('crewHide').textContent = state('hide', 'Leave hide and seek', 'Join hide and seek', 'Hide and seek');
     $('crewSlalom').textContent = state('slalom', 'Leave the slalom', 'Join the dual slalom', 'Dual slalom, 2 runs');
     $('crewDash').textContent = state('dash', 'Leave the race', 'Join the race to a spot', this.spots.map.has('me') ? 'Race to your mark' : 'Race to a spot');
     $('crewRelay').textContent = state('relay', 'Leave the relay', 'Join the relay', 'Relay');
     const alone = !c.joined || ![...c.peers.values()].some((p) => c.together(p));
-    for (const [id, kind] of [['crewJam', 'jam'], ['crewBike', 'bike'], ['crewFox', 'fox'], ['crewSlalom', 'slalom'], ['crewDash', 'dash'], ['crewRelay', 'relay'], ['crewShow', 'show']]) $(id).disabled = on ? on !== kind || !(c.inBike() || c.canJoin()) : kind !== 'jam' && kind !== 'show' && kind !== 'slalom' && kind !== 'dash' && (alone || (kind === 'relay' && !route));   // (these four you can ride on your own)
+    for (const [id, kind] of [['crewJam', 'jam'], ['crewBike', 'bike'], ['crewFox', 'fox'], ['crewHide', 'hide'], ['crewSlalom', 'slalom'], ['crewDash', 'dash'], ['crewRelay', 'relay'], ['crewShow', 'show']]) $(id).disabled = on ? on !== kind || !(c.inBike() || c.canJoin()) : kind !== 'jam' && kind !== 'show' && kind !== 'slalom' && kind !== 'dash' && (alone || (kind === 'relay' && !route));   // (these four you can ride on your own)
     this.renderGoals(); this.renderTricks(); this.renderBests(); this.renderDay();
-    const list = this.local.slice();
+    const list = this.local.slice(), hs = this.hideOn();
     for (const p of c.peers.values()) if (!list.some((x) => x.id === p.id)) list.push({ id: p.id, name: p.name, d: Infinity });
     // Patch the list in place: presence updates arrive every second or two, and rebuilding the rows
     // would swap a button out from under a finger mid-tap. Only rows whose buttons change are rebuilt.
@@ -654,7 +668,7 @@ export class Together {
     const old = new Map([...box.children].map((el) => [el.dataset.id, el]));
     let prev = null;
     for (const x of list) {
-      const sub = `${x.d === Infinity ? 'Somewhere else' : x.d < 30 ? 'Right here' : `${this.h.fmtNear(x.d)} away`}${x.s && x.s.away ? ' · stepped away' : x.s && x.s.lift ? ' · on the lift' : ''}`;
+      const sub = `${x.d === Infinity ? (hs && isHidden(hs, x.id) ? 'Hiding' : 'Somewhere else') : x.d < 30 ? 'Right here' : `${this.h.fmtNear(x.d)} away`}${x.s && x.s.away ? ' · stepped away' : x.s && x.s.lift ? ' · on the lift' : ''}`;
       const watch = x.d <= DRAW_M, to = x.d !== Infinity && (x.d > 30 || (!!x.seat && x.d > 2)), sig = `${x.name}|${x.jersey}|${watch}|${to}`;
       let el = old.get(x.id);
       if (!el || el.dataset.sig !== sig) {
@@ -679,7 +693,7 @@ export class Together {
     $('crewFeed').innerHTML = f.map((x) => `<div><b>${esc(x.self ? 'You' : x.name)}</b> ${esc(x.text)}</div>`).join('');
   }
 
-  // ---------- a game of B-I-K-E, a trick jam, or Foxtail ----------
+  // ---------- a game of B-I-K-E, a trick jam, Foxtail or hide and seek ----------
   riderName(id) { return this.crew && id === this.crew.me.id ? 'You' : id === GAME_RIDER ? FIELD.NAMES[(this.crew && this.crew.bike ? this.crew.bike.s.v || 0 : 0) % FIELD.NAMES.length] : this.nameOf(id); }
   // a dual slalom needs a slope first (src/slalom.js findCourse): looked for where you are, then called
   async callSlalom() {
@@ -722,7 +736,7 @@ export class Together {
     if ((s || was).k === 'slalom' && this.h.slalom) this.h.slalom(was, s, this.crew.bike ? this.crew.bike.ends - this.crew.clock() : 0);
     if ((s || was).k === 'dash' && this.h.dash) this.h.dash(was, s, this.crew.bike ? this.crew.bike.ends - this.crew.clock() : 0);
     if ((s || was).k === 'relay' && this.h.relay) this.h.relay(was, s, this.crew.bike ? this.crew.bike.ends - this.crew.clock() : 0);
-    this.renderBike(); if (this.h.isOpen('crew')) this.renderPanel(); if (lost) this.h.toast(`The ${jam ? 'trick jam' : (s || was).k === 'fox' ? 'game of Foxtail' : (s || was).k === 'slalom' ? 'dual slalom' : (s || was).k === 'dash' ? 'race' : (s || was).k === 'relay' ? 'relay' : (s || was).k === 'show' ? 'slopestyle contest' : 'game of B-I-K-E'} ended: its caller left.`, 3000); if (!s) return; if (jam) return this.jamNews(was, s); if (s.k === 'show') return this.showNews(was, s); if (s.k === 'fox') return this.foxNews(was, s); if (s.k === 'slalom') return this.slalomNews(was, s); if (s.k === 'dash') return this.dashNews(was, s); if (s.k === 'relay') return this.relayNews(was, s);
+    this.renderBike(); if (this.h.isOpen('crew')) this.renderPanel(); if (lost) this.h.toast(`The ${jam ? 'trick jam' : (s || was).k === 'fox' ? 'game of Foxtail' : (s || was).k === 'hide' ? 'hide and seek' : (s || was).k === 'slalom' ? 'dual slalom' : (s || was).k === 'dash' ? 'race' : (s || was).k === 'relay' ? 'relay' : (s || was).k === 'show' ? 'slopestyle contest' : 'game of B-I-K-E'} ended: its caller left.`, 3000); if (!s) return; if (jam) return this.jamNews(was, s); if (s.k === 'show') return this.showNews(was, s); if (s.k === 'fox') return this.foxNews(was, s); if (s.k === 'hide') return this.hideNews(was, s); if (s.k === 'slalom') return this.slalomNews(was, s); if (s.k === 'dash') return this.dashNews(was, s); if (s.k === 'relay') return this.relayNews(was, s);
     const me = this.crew.me.id, n = gameNews(was, s, me), mine = s.p.find((r) => r[0] === me);
     if ((n || (!was && !mine)) && this.h.ping) this.h.ping();
     if (n === 'letter') this.h.toast(`You take a letter: ${letters(mine[1]).split('').join('-')}`, 2600);
@@ -742,6 +756,12 @@ export class Together {
     if (n) this.heat();
     if ((n === 'win' || n === 'end') && s.p.length > 1 && this.h.foxed) this.h.foxed(Math.floor(mine[1] / 10), n === 'win');
   }
+  hideNews(was, s) {
+    const me = this.crew.me.id, n = hideNews(was, s, me), old = was && was.id === s.id ? was.p : [], now = s.p.filter((r) => r[1] > 0 && (old.find((q) => q[0] === r[0]) || [])[1] === 0 && r[0] !== me).map((r) => this.nameOf(r[0]));
+    if (['call', 'go', 'shut', 'look', 'hunt'].includes(n) && this.h.ping) this.h.ping(); if (n) this.heat(); if (n === 'shut' || n === 'go') { this.bell = null; if (this.watch) this.stopWatch(); if (this.h.isOpen('crew')) this.h.togglePanel('crew'); }
+    const say = { shut: 'You seek. Eyes shut until the clock runs out!', go: `Off into the woods: up to ${this.h.fmtNear(HIDE.R)} away. Nobody sees your name.`, look: 'Eyes open. Listen for the bells!', hunt: 'They are looking for you now. You may still move.', found: 'Found! Now help to look for the others.' }[n]; if (say) this.h.toast(say, 3800); else if (now.length) this.h.toast(`${n === 'got' ? 'You found' : 'Found:'} ${now.join(' and ')}`, 2600);
+    if (this.h.hid && n) this.h.hid(n, s, me);
+  }
   slalomNews(was, s) {
     const n = slalomNews(was, s, this.crew.me.id); if (n === 'call' && this.h.ping) this.h.ping(); if (n) this.heat();
     if ((n === 'win' || n === 'end') && this.h.slalomed) this.h.slalomed(n === 'win', !!s.win, s.p.some((r) => r[0] === GAME_RIDER));
@@ -749,12 +769,12 @@ export class Together {
   heat() { const el = $('bikeBox'); el.classList.remove('hot'); void el.offsetWidth; el.classList.add('hot'); }
   renderBike() {
     const c = this.crew, b = c && c.bike, el = $('bikeBox'); document.body.classList.toggle('bikegame', !!b); el.classList.toggle('hide', !b); el.classList.toggle('show', !!b && b.s.k === 'show' && b.s.ph !== 'lobby'); if (!b) { this.bikeSig = ''; return; }
-    const s = b.s, me = c.me.id, mine = s.p.some((r) => r[0] === me), left = Math.max(0, Math.ceil((b.ends - c.clock()) / 1000)), ridden = s.k === 'dash' && s.ph === 'run' && mine && !s.p.some((r) => r[1]) && this.h.dashSecs ? this.h.dashSecs() : null, gone = s.k === 'relay' && s.ph === 'run' ? Math.max(0, s.gone + c.clock() - b.heard) / 1000 : null, clock = s.ph === 'over' || (s.k === 'show' && left > 600) ? '' : s.k === 'show' && left > 99 ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : gone != null ? `${Math.floor(gone / 60)}:${String(Math.floor(gone % 60)).padStart(2, '0')}` : ridden != null ? `${Math.floor(ridden / 60)}:${String(Math.floor(ridden % 60)).padStart(2, '0')}` : `${left}`, jam = s.k === 'jam', fox = s.k === 'fox', slalom = s.k === 'slalom', dash = s.k === 'dash', relay = s.k === 'relay', show = s.k === 'show', next = this.nextSpot(), join = next || (jam || fox || show ? c.canJoin() : !mine && s.ph === 'lobby');
+    const s = b.s, me = c.me.id, mine = s.p.some((r) => r[0] === me), left = Math.max(0, Math.ceil((b.ends - c.clock()) / 1000)), ridden = s.k === 'dash' && s.ph === 'run' && mine && !s.p.some((r) => r[1]) && this.h.dashSecs ? this.h.dashSecs() : null, gone = s.k === 'relay' && s.ph === 'run' ? Math.max(0, s.gone + c.clock() - b.heard) / 1000 : null, clock = s.ph === 'over' || (s.k === 'show' && left > 600) ? '' : (s.k === 'show' || s.k === 'hide') && left > 99 ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : gone != null ? `${Math.floor(gone / 60)}:${String(Math.floor(gone % 60)).padStart(2, '0')}` : ridden != null ? `${Math.floor(ridden / 60)}:${String(Math.floor(ridden % 60)).padStart(2, '0')}` : `${left}`, jam = s.k === 'jam', fox = s.k === 'fox', hide = s.k === 'hide', slalom = s.k === 'slalom', dash = s.k === 'dash', relay = s.k === 'relay', show = s.k === 'show', next = this.nextSpot(), join = next || (jam || fox || show ? c.canJoin() : !mine && s.ph === 'lobby');
     if ($('bkLeft').textContent !== clock) $('bkLeft').textContent = clock; $('bkLeft').classList.toggle('low', left <= 10 && s.ph !== 'lobby' && ridden == null && gone == null);
-    const name = (id) => this.riderName(id), words = show ? showWords(s, me, name, this.h.showLive ? this.h.showLive() : null, this.showBest || 0) : relay ? relayWords(s, me, name, this.h.relayNear ? this.h.relayNear() : null, (d) => this.h.fmtNear(Math.round(d / 10) * 10)) : dash ? dashWords(s, me, name) : slalom ? slalomWords(s, me, name) : fox ? foxWords(s, me, name, c.clock() - b.heard) : jam ? jamWords(s, me, name, b.ends - c.clock(), this.jamBest) : gameWords(s, me, name), rows = show ? showRows(s).map((r, i) => [...r, i + 1]).filter((r, i) => i < 3 || r[0] === me) : relay ? relayRows(s).map(({ i, t }, k) => [t.o.includes(me) ? me : t.o[0], [...t.o].sort((x, y) => (y === me) - (x === me)).map(name).join(', '), t.t ? (t.t >= RELAY.LOST / 10 ? 'out' : relayTime(t.t)) : `leg ${t.j + 1} of ${s.h.length - 1}`, k + 1, i]) : (jam || fox || slalom || dash ? (dash ? dashRows(s, (id) => { const m = c.stillToGo(id, s.g[0] / 1e7, s.g[1] / 1e7); return m == null ? null : Math.round(m / 10) * 10; }) : slalom ? slalomRows(s) : fox ? foxRows(s, c.clock() - b.heard) : s.p).map((r, i) => [...r, i + 1]).filter((r, i) => i < 3 || r[0] === me) : [...s.p].sort((x, y) => (y[0] === me) - (x[0] === me) || x[1] - y[1])).slice(0, 4), sig = JSON.stringify([words, rows, s.ph, s.turn, s.tail, mine, join, b.asked, rows.map((r) => this.riderName(r[0]))]);
+    const name = (id) => this.riderName(id), words = show ? showWords(s, me, name, this.h.showLive ? this.h.showLive() : null, this.showBest || 0) : relay ? relayWords(s, me, name, this.h.relayNear ? this.h.relayNear() : null, (d) => this.h.fmtNear(Math.round(d / 10) * 10)) : dash ? dashWords(s, me, name) : slalom ? slalomWords(s, me, name) : hide ? hideWords(s, me, name, this.hideOut() ? this.h.fmtNear(Math.max(10, this.hideOut())) : '', this.bell && c.clock() < this.bell.until ? this.bell.words : '') : fox ? foxWords(s, me, name, c.clock() - b.heard) : jam ? jamWords(s, me, name, b.ends - c.clock(), this.jamBest) : gameWords(s, me, name), rows = show ? showRows(s).map((r, i) => [...r, i + 1]).filter((r, i) => i < 3 || r[0] === me) : relay ? relayRows(s).map(({ i, t }, k) => [t.o.includes(me) ? me : t.o[0], [...t.o].sort((x, y) => (y === me) - (x === me)).map(name).join(', '), t.t ? (t.t >= RELAY.LOST / 10 ? 'out' : relayTime(t.t)) : `leg ${t.j + 1} of ${s.h.length - 1}`, k + 1, i]) : (jam || fox || hide || slalom || dash ? (hide ? hideRows(s, me) : dash ? dashRows(s, (id) => { const m = c.stillToGo(id, s.g[0] / 1e7, s.g[1] / 1e7); return m == null ? null : Math.round(m / 10) * 10; }) : slalom ? slalomRows(s) : fox ? foxRows(s, c.clock() - b.heard) : s.p).map((r, i) => [...r, i + 1]).filter((r, i) => i < 3 || r[0] === me) : [...s.p].sort((x, y) => (y[0] === me) - (x[0] === me) || x[1] - y[1])).slice(0, 4), sig = JSON.stringify([words, rows, s.ph, s.turn, s.tail, mine, join, b.asked, rows.map((r) => this.riderName(r[0]))]);
     if (sig === this.bikeSig) return; this.bikeSig = sig;
     $('bkText').textContent = words.replace('B-I-K-E', 'B\u2011I\u2011K\u2011E');   // (never broken over two lines)
-    $('bkRiders').innerHTML = s.ph === 'lobby' || (show && s.p.length === 1) || (relay && s.ph !== 'run' && !s.T.length) ? '' : show ? rows.map((r) => `<span class="jam${r[0] === me ? ' turn' : ''}"><small>${r[3]}</small><b>${esc(this.riderName(r[0]))}</b><strong>${markText(r[1])}</strong></span>`).join('') : relay ? rows.map((r) => `<span class="jam relay${r[0] === me ? ' turn' : ''}"><small class="team${r[4]}">${r[3]}</small><b>${esc(r[1])}</b><strong>${r[2]}</strong></span>`).join('') : s.ph === 'lobby' || (dash && s.p.length === 1) ? '' : dash ? rows.map((r) => `<span class="jam${r[0] === me ? ' turn' : ''}"><small>${r[3]}</small><b>${esc(this.riderName(r[0]))}</b><strong>${r[1] >= DASH.LOST / 10 ? 'out' : r[1] ? dashTime(r[1]) : r[2] == null ? '–' : this.h.fmtNear(r[2])}</strong></span>`).join('') : slalom ? rows.map((r) => `<span class="jam${r[0] === me ? ' turn' : ''}"><small>${r[4]}</small><b>${esc(this.riderName(r[0]))}</b><strong>${r[2] ? timeText(r[1]) : '–'}</strong></span>`).join('') : fox ? rows.map((r) => `<span class="jam${r[0] === me ? ' turn' : ''}"><small${r[0] === s.tail ? ' class="tail">🦊' : `>${r[2]}`}</small><b>${esc(this.riderName(r[0]))}</b><strong>${r[1]} s</strong></span>`).join('') : jam ? rows.map((r) => `<span class="jam${r[0] === me ? ' turn' : ''}"><small>${r[3]}</small><b>${esc(this.riderName(r[0]))}</b><strong>${r[1].toLocaleString('en-US')}</strong></span>`).join('') : rows.map((r) => `<span class="${r[0] === s.turn ? 'turn' : ''}${r[1] >= BIKE.WORD.length ? ' out' : ''}"><b>${esc(this.riderName(r[0]))}</b>${[...BIKE.WORD].map((l, i) => `<i${i < r[1] ? ' class="on"' : ''}>${l}</i>`).join('')}${s.ph === 'match' && r[2] ? '<em>✓</em>' : ''}</span>`).join('');
+    $('bkRiders').innerHTML = s.ph === 'lobby' || (show && s.p.length === 1) || (relay && s.ph !== 'run' && !s.T.length) ? '' : show ? rows.map((r) => `<span class="jam${r[0] === me ? ' turn' : ''}"><small>${r[3]}</small><b>${esc(this.riderName(r[0]))}</b><strong>${markText(r[1])}</strong></span>`).join('') : relay ? rows.map((r) => `<span class="jam relay${r[0] === me ? ' turn' : ''}"><small class="team${r[4]}">${r[3]}</small><b>${esc(r[1])}</b><strong>${r[2]}</strong></span>`).join('') : s.ph === 'lobby' || (dash && s.p.length === 1) ? '' : dash ? rows.map((r) => `<span class="jam${r[0] === me ? ' turn' : ''}"><small>${r[3]}</small><b>${esc(this.riderName(r[0]))}</b><strong>${r[1] >= DASH.LOST / 10 ? 'out' : r[1] ? dashTime(r[1]) : r[2] == null ? '–' : this.h.fmtNear(r[2])}</strong></span>`).join('') : slalom ? rows.map((r) => `<span class="jam${r[0] === me ? ' turn' : ''}"><small>${r[4]}</small><b>${esc(this.riderName(r[0]))}</b><strong>${r[2] ? timeText(r[1]) : '–'}</strong></span>`).join('') : fox ? rows.map((r) => `<span class="jam${r[0] === me ? ' turn' : ''}"><small${r[0] === s.tail ? ' class="tail">🦊' : `>${r[2]}`}</small><b>${esc(this.riderName(r[0]))}</b><strong>${r[1]} s</strong></span>`).join('') : hide ? rows.map((r) => `<span class="jam${r[0] === me ? ' turn' : ''}"><small>${r[2] === -1 ? '👀' : r[2] === 0 ? '🌲' : '✓'}</small><b>${esc(this.riderName(r[0]))}</b><strong>${r[1]}</strong></span>`).join('') : jam ? rows.map((r) => `<span class="jam${r[0] === me ? ' turn' : ''}"><small>${r[3]}</small><b>${esc(this.riderName(r[0]))}</b><strong>${r[1].toLocaleString('en-US')}</strong></span>`).join('') : rows.map((r) => `<span class="${r[0] === s.turn ? 'turn' : ''}${r[1] >= BIKE.WORD.length ? ' out' : ''}"><b>${esc(this.riderName(r[0]))}</b>${[...BIKE.WORD].map((l, i) => `<i${i < r[1] ? ' class="on"' : ''}>${l}</i>`).join('')}${s.ph === 'match' && r[2] ? '<em>✓</em>' : ''}</span>`).join('');
     $('bkJoin').classList.toggle('hide', !join); $('bkJoin').textContent = next ? 'Next spot' : b.asked ? 'Joining…' : 'Join'; $('bkQuit').setAttribute('aria-label', mine ? 'Leave the game' : 'Close');
   }
 

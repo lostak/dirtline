@@ -51,9 +51,12 @@ export function setFall(f) {
 }
 const fr = (v) => v - Math.floor(v);
 export const drawAt = (x, z) => { const u = fr(x * FALL.PER_M[0]), v = fr(z * FALL.PER_M[1]); return fr(u * FALL.MIX[0] + v * FALL.MIX[1] + u * v * FALL.MIX[2]); };
+// A thicket is one kind of bush, and turns as one, but for a few (OWN of them) of another: where the draw of the bush at (x, z) is made. (JS twin of the shader's)
+export const THICKET = { M: 5.5, BEND: [5, 0.083], OWN: 0.22 };
+export function thicketOf(x, z) { const T = THICKET, c = (v, o) => (Math.floor((v + T.BEND[0] * Math.abs(fr(o * T.BEND[1]) - 0.5)) / T.M) + 0.5) * T.M; return fr(drawAt(x, z) * 7) < T.OWN ? [x, z] : [c(x, z), c(z, x)]; }
 // the colour (linear) of the tree or bush at (x, z), or null: still green. (JS twin of the shader's fallOf)
 export function turnedAt(x, z, low = false) {
-  if (!FALL_U.ON.value[0]) return null; const u = (low ? FALL_U.LOW : FALL_U.TREES).value, h = drawAt(x, z);
+  if (!FALL_U.ON.value[0]) return null; const u = (low ? FALL_U.LOW : FALL_U.TREES).value, h = low ? drawAt(...thicketOf(x, z)) : drawAt(x, z);
   for (let i = 0; i < 4; i++) if (h < u[i * 4 + 3]) { const j = i ? i - 1 : u[7] > u[3] ? 1 : 0, k = fr(h * 37) * FALL.VARY; return [0, 1, 2].map((c) => u[i * 4 + c] + (u[j * 4 + c] - u[i * 4 + c]) * k); }
   return null;
 }
@@ -66,6 +69,10 @@ const f = (a, d) => a.map((v) => v.toFixed(d)).join(', '), LARCH = lin(FALL.LARC
 // fallOf(where it stands, a conifer): its colour, or x < 0: as it was. turnLeaf(leaf's green, colour): the leaf
 export const FALL_GLSL = `
 uniform vec4 uFall[4]; uniform vec2 uFallOn;
+vec2 thicketOf(vec2 at) {
+  vec2 w = fract(at * vec2(${f(FALL.PER_M, 4)})); float h = fract(dot(vec3(w, w.x * w.y), vec3(${f(FALL.MIX, 1)})));
+  return fract(h * 7.0) < ${THICKET.OWN.toFixed(2)} ? at : (floor((at + ${THICKET.BEND[0].toFixed(2)} * abs(fract(at.yx * ${THICKET.BEND[1].toFixed(3)}) - 0.5)) / ${THICKET.M.toFixed(2)}) + 0.5) * ${THICKET.M.toFixed(2)};
+}
 vec3 fallOf(vec2 at, bool needles) {
   if (uFallOn.x < 0.5) return vec3(-1.0);
   vec2 w = fract(at * vec2(${f(FALL.PER_M, 4)})); float h = fract(dot(vec3(w, w.x * w.y), vec3(${f(FALL.MIX, 1)})));

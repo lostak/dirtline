@@ -60,6 +60,7 @@ export const CALL = {
   finch: { vol: 0.06, len: 0.05 },    // flight chirps: quick 5 kHz down-sweeps, three to five
   bell: { vol: 0.07, len: 0.5 },      // a cowbell: a dull clonk of beaten iron, its overtones not in tune
   bleat: { vol: 0.07, len: 0.75 },    // a sheep's 'baa': a low, nasal note that shakes nine times a second
+  hidden: { vol: 0.24, len: 0.7 },    // the bell of somebody who hides from you (src/hideseek.js): it has to carry
   cheer: { vol: 0.1, len: 1.7 },      // somebody by the trail: a cowbell shaken hard, and a whoop over it
   bark: { vol: 0.11, len: 0.13 },     // a dog: short, rough and falling; n: how big it is, and how often
   REF: 25,
@@ -431,9 +432,9 @@ export class Sound {
       const L = CALL.hawk.len; tone('sawtooth', 3300, 2000, t, L, 2600, 1.4, vol); rasp(t, L, 2800, vol * 0.5); end = t + L;
     } else if (kind === 'raven') {
       for (let i = 0; i < Math.max(1, Math.min(3, n)); i++) { const at = t + i * 0.55, L = CALL.raven.len; tone('sawtooth', 430, 330, at, L, 1100, 1.8, vol); rasp(at, L, 900, vol * 0.6); end = at + L; }
-    } else if (kind === 'bell') {
+    } else if (kind === 'bell' || kind === 'hidden') {
       // each cow's own bell (n), struck a little harder or softer
-      const f = [430, 505, 560, 640, 720][((n % 5) + 5) % 5], L = CALL.bell.len, hit = vol * (0.6 + 0.4 * Math.random());
+      const f = [430, 505, 560, 640, 720][((n % 5) + 5) % 5], L = CALL[kind].len, hit = vol * (0.6 + 0.4 * Math.random());
       for (const [k, v, l] of [[1, 1, 1], [1.52, 0.6, 0.7], [2.71, 0.35, 0.4]]) tone('triangle', f * k, f * k * 0.995, t, L * l, f * k, 1, hit * v); rasp(t, 0.03, 2400, hit * 0.4); end = t + L;
     } else if (kind === 'cheer') {
       const L = CALL.cheer.len, f = [610, 700, 790][n % 3], hits = 11, v = 1 + (n % 7) * 0.09;
