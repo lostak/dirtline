@@ -14,7 +14,7 @@ const spot = (id) => { const s = FEATURED.find((f) => f.id === id); assert.ok(s,
 test('the kind of broadleaf tree in the featured parks', () => {
   for (const [kind, ids] of Object.entries({ aspen: ['trestle', 'crestedbutte', 'steamboat', 'keystone', 'parkcity', 'angelfire', 'bigsky'], gum: ['derby', 'thredbo'], birch: ['killington', 'kingdom', 'mtstanne', 'fortwilliam', 'winterberg', 'kickinghorse', 'sunpeaks'], maple: ['pisgah', 'bentonville', 'snowshoe', 'finale', 'rotorua', 'northstar'] }))
     for (const id of ids) assert.equal(kinAt(...spot(id)), kind, id);
-  assert.deepEqual(FEATURED.filter((f) => fernsAt(f.lat, f.lon)).map((f) => f.id).sort(), ['derby', 'rotorua']);
+  assert.deepEqual(FEATURED.filter((f) => fernsAt(f.lat, f.lon)).map((f) => f.id).sort(), ['derby', 'maydena', 'rotorua']);
   for (const id of ['killington', 'fortwilliam']) assert.ok(birchAt(...spot(id)) >= 0.2 && birchAt(...spot(id)) <= 0.5); assert.equal(birchAt(...spot('pisgah')), 0);
 });
 test('aspens grow in their belt of the mountain, in groves with a sharp edge', () => {

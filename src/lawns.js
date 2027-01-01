@@ -5,7 +5,7 @@ import { COAT } from './facade-paint.js';
 import { lot } from './house-style.js';
 
 export const LAWNS = {
-  SHARE: { west: 0.76, east: 0.88, south: 0.85, alps: 0.88, sauerland: 0.88, highlands: 0.85, riviera: 0.3, desert: 0.1 },   // of the houses
+  SHARE: { west: 0.76, east: 0.88, south: 0.85, alps: 0.88, sauerland: 0.88, highlands: 0.85, nordic: 0.85, riviera: 0.3, japan: 0.3, desert: 0.1 },   // of the houses
   HOUSE: [45, 1800],                            // m2 of a house that has one
   ROOM: [7, 6],                                 // m of it round a house without a fence, and by how much that varies; the street and the neighbours end it sooner
   CELL: 2.8, IN: 0.3, UP: 0.02, STEEP: 0.5,      // m: a piece of it; how far inside the land it ends; over the ground (under a path: DOORWAY.LIFT); no steeper

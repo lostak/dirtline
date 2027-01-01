@@ -20,6 +20,7 @@ const RAILS = { kind: 'rails', H: 1.05, W: 0.12, name: 'a fence', colours: ['#6b
 const RENDER = { kind: 'wall', coat: COAT.PLASTER, H: 1.1, W: 0.26, name: 'a garden wall', colours: ['#d8c3a0', '#dcb583', '#d9cdb4'] };
 export const GARDENS = {
   riviera: [[4, RENDER], [2, HEDGE], [1, STONES]], alps: [[3, RAILS], [2, HEDGE], [1, STONES]], sauerland: [[4, HEDGE], [2, RAILS], [1, STONES]], highlands: [[5, STONES], [2, HEDGE], [1, RAILS]], desert: [[3, { ...RENDER, colours: ['#c9a585', '#b98d6d', '#c4a88c'] }], [1, RAILS]],
+  nordic: [[3, RAILS], [2, HEDGE], [2, PICKETS]], japan: [[4, HEDGE], [2, STONES], [1, RAILS]],
   south: [[3, PICKETS], [2, HEDGE], [2, BOARDED]], east: [[2, PICKETS], [1, STONES], [1, RAILS], [1, HEDGE]], west: [[2, RAILS], [2, BOARDED], [1, PICKETS]],
 };
 // what this house has round it, or null

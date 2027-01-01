@@ -19,7 +19,7 @@ export const SIDE = {
   LEVEL: 0.5,                  // the most the ground may rise from corner to corner, of half the width
   R: { low: 95, medium: 170, high: 270 }, MOVE: 45,
 };
-const AMERICA = new Set(['west', 'east', 'desert']), EUROPE = new Set(['alps', 'riviera', 'sauerland']);
+const AMERICA = new Set(['west', 'east', 'desert']), EUROPE = new Set(['alps', 'riviera', 'sauerland', 'nordic']);
 // What stands along one road r (a piece as layRoads makes them) -> [{ kind, x, z, dx, dz: which way it looks, to: [x, z] where a rail's length ends }].
 // at: { yard(x, z) -> 0..2, town(x, z) -> 0..2, free(x, z, r, road, s), ground(x, z) -> m, house(x, z), door(x, z) -> is there one, left }
 export function planRoadside(r, at, region = 'west') {
