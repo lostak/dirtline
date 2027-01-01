@@ -32,6 +32,12 @@ The portal build starts new players on Airtime Island.
 Landing angle matters: match the slope you land on. Trail assist (on by default) helps hold the line on trails;
 auto-level in the air can be turned off for full control. Trees are solid.
 
+**Air bag**: for what you dare not try on dirt. *Practise on an air bag* (Rider, Tricks) or *Put up an air bag* (Riders, or the
+chat button on a phone) sets a kicker and a long inflated landing on the nearest open slope, with a run-up as long as that hill
+needs. A trick that would have been landed counts; any other puts you into the air, and the game says what was missing ("Backflip
+45° short"). Everyone who rides with you sees it and can land on it too. It stands for twenty minutes (`src/airbag.js`,
+`src/airbag-look.js`, checked in `tests/airbag.accuracy.test.js` and `tests/browser/bag.smoke.mjs`).
+
 ## Progress and gear
 
 Lifetime stats (distance, vertical, airtime, top speed, trails, places, tricks), 60 achievements across runs,

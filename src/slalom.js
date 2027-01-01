@@ -44,13 +44,14 @@ export function fits(x, z, dx, dz, ground, open) {
   const all = (y0 - h(c.len, 0)) / (c.len + 6); if (all < S.SLOPE[0] || all > S.SLOPE[1]) return null; return { ...c, slope: all };
 }
 // Looks for one, the nearest places first, a little at a time: a generator that returns { x, z, dx, dz, len, slope } or null. reach: m from (x, z)
-export function* findCourse(x, z, ground, open, reach = 220) {
+// (fit, cost: for something else that wants an open slope, src/airbag.js)
+export function* findCourse(x, z, ground, open, reach = 220, fit = fits, cost = (f) => Math.abs(f.slope - 0.17) * 150 + (S.LEN[1] - f.len) * 0.8) {
   let best = null, bs = Infinity;
   for (let r = 0; r <= reach; r += 14) {
     const n = r ? Math.max(6, Math.round(r / 5)) : 1; for (let i = 0; i < n; i++) {
       const a = i / n * Math.PI * 2 + r, X = x + Math.cos(a) * r, Z = z + Math.sin(a) * r; if (!open(X, Z)) continue; const e = 20, A = [ground(X + e, Z), ground(X - e, Z), ground(X, Z + e), ground(X, Z - e)]; if (A.includes(null) || A.includes(undefined)) continue;
       const gx = (A[1] - A[0]) / (2 * e), gz = (A[3] - A[2]) / (2 * e), g = Math.hypot(gx, gz); if (g < 0.05 || g > 0.5) continue;
-      for (const t of [0, 0.3, -0.3]) { const c = Math.cos(t), s = Math.sin(t), f = fits(X, Z, (gx * c - gz * s) / g, (gx * s + gz * c) / g, ground, open); if (!f) continue; const score = r + Math.abs(f.slope - 0.17) * 150 + (S.LEN[1] - f.len) * 0.8; if (score < bs) { bs = score; best = f; } }
+      for (const t of [0, 0.3, -0.3]) { const c = Math.cos(t), s = Math.sin(t), f = fit(X, Z, (gx * c - gz * s) / g, (gx * s + gz * c) / g, ground, open); if (!f) continue; const score = r + cost(f); if (score < bs) { bs = score; best = f; } }
       yield;
     }
     if (best && r > bs) break;

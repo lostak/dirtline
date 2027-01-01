@@ -362,6 +362,11 @@ export class Sound {
     if (!this.live()) return; const c = this.ctx;
     [990, good ? 1480 : 620].forEach((f, i) => { const o = c.createOscillator(), g = c.createGain(), t = c.currentTime + i * 0.13; o.type = 'square'; o.frequency.value = f; g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.05, t + 0.008); g.gain.setValueAtTime(0.05, t + 0.07); g.gain.exponentialRampToValueAtTime(0.0008, t + 0.12); o.connect(g).connect(this.master); o.start(t); o.stop(t + 0.14); });
   }
+  // into an air bag: a deep soft thump, and the air that goes out of its seams
+  flop(power = 5) {
+    if (!this.shot()) return; const c = this.ctx, t = c.currentTime, k = Math.min(1, 0.35 + power * 0.06), o = c.createOscillator(), g = c.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(74, t); o.frequency.exponentialRampToValueAtTime(34, t + 0.3); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.7 * k, t + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t + 0.42); o.connect(g).connect(this.master); o.start(t); o.stop(t + 0.45);
+    const n = Math.floor(c.sampleRate * 0.9), b = this.puff ||= c.createBuffer(1, n, c.sampleRate); if (!this.puffed) { const d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; this.puffed = true; } const s = c.createBufferSource(), f = c.createBiquadFilter(), h = c.createGain(); s.buffer = b; f.type = 'bandpass'; f.Q.value = 0.6; f.frequency.setValueAtTime(900, t); f.frequency.exponentialRampToValueAtTime(260, t + 0.8); h.gain.setValueAtTime(0.0001, t); h.gain.linearRampToValueAtTime(0.16 * k, t + 0.06); h.gain.exponentialRampToValueAtTime(0.001, t + 0.85); s.connect(f).connect(h).connect(this.master); s.start(t); s.stop(t + 0.9);
+  }
   chime(good = true) {
     if (!this.live()) return;
     const c = this.ctx;
