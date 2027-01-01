@@ -1,5 +1,5 @@
 // The bikes' shapes (src/bikes.js says how they ride): a full-suspension trail bike with moulded tubes that swell and taper into
-// each other, a downhill bike with a crown above and below the head tube and a number plate, and a dirt jumper with no shock at all. Everything rigid within a moving part (frame, front end, fork lowers, rear triangle, each wheel,
+// each other, a downhill bike with a crown above and below the head tube and a number plate, a dirt jumper with no shock at all, and an electric trail bike: a battery in a deep down tube and a motor round the cranks. Everything rigid within a moving part (frame, front end, fork lowers, rear triangle, each wheel,
 // cranks) is merged per material, built once and shared by every rider; model.js gives it colours and poses it.
 // Metres; forward is -z, the drivetrain is on +x. Shapes are placed on the bike at rest and shifted to the origin their
 // part turns about.
@@ -10,7 +10,7 @@ export const HB0 = V(0, 0.8, -0.47), PIVOT = V(0, 0.36, 0.12), BB = V(0, 0.33, 0
 export const STAY = { x: 0.066, top: V(0, 0.62, 0.3) };        // the seat stays: posed between the rocker and the rear hub
 export const TYRE = { R: 0.335, r: 0.043, KNOB: 0.008 };       // to the knobs' tops: R + r + KNOB
 // the same height for every bike: fatter and knobblier for downhill, nearly bald on a dirt jumper
-export const TYRES = { trail: TYRE, dh: { R: 0.331, r: 0.0465, KNOB: 0.0085 }, jump: { R: 0.341, r: 0.0415, KNOB: 0.0035 } };
+export const TYRES = { trail: TYRE, dh: { R: 0.331, r: 0.0465, KNOB: 0.0085 }, electric: { R: 0.333, r: 0.0448, KNOB: 0.0082 }, jump: { R: 0.341, r: 0.0415, KNOB: 0.0035 } };
 export const CHAIN_X = 0.08;
 
 // A few big buffers instead of many small ones (fewer draw calls)
@@ -169,7 +169,7 @@ function wheel(back, kind) {
 }
 
 function build(kind = 'trail') {
-  const dh = kind === 'dh', jump = kind === 'jump', k = dh ? 1.16 : 1;
+  const dh = kind === 'dh', jump = kind === 'jump', volt = kind === 'electric', k = dh ? 1.16 : 1;
   const P = { bike: {}, front: {}, lowers: {}, rear: {} };
   const put = (part, mat, ...gs) => (P[part][mat] ||= []).push(...gs);
   // ---- frame: a boxy down tube that fills out into the bottom bracket, a slim top tube dropping to the seat tube
@@ -187,7 +187,8 @@ function build(kind = 'trail') {
     put('bike', 'alloy', rod(V(0, 0.682, 0.202), V(0, 0.702, 0.208), 0.0225, { n: 12 }), rod(V(0, 0.7, 0.2075), V(0, 0.795, 0.237), 0.0135));   // seat clamp, post
   } else {
     put('bike', 'frame',
-      loft([[V(0, 0.335, 0.085), 0.044 * k, 0.04 * k], [V(0, 0.42, -0.02), 0.036 * k, 0.036 * k], [V(0, 0.63, -0.232), 0.03 * k, 0.029 * k], [V(0, 0.8, -0.412), 0.028, 0.036], [V(0, 0.846, -0.458), 0.025, 0.04]], { n: 12, box: 0.72 }),
+      volt ? loft([[V(0, 0.372, 0.06), 0.043, 0.05], [V(0, 0.44, -0.022), 0.041, 0.05], [V(0, 0.63, -0.222), 0.039, 0.047], [V(0, 0.775, -0.378), 0.036, 0.045], [V(0, 0.846, -0.456), 0.027, 0.041]], { n: 14, box: 0.62 })   // (eight hundred watt hours lie in it)
+        : loft([[V(0, 0.335, 0.085), 0.044 * k, 0.04 * k], [V(0, 0.42, -0.02), 0.036 * k, 0.036 * k], [V(0, 0.63, -0.232), 0.03 * k, 0.029 * k], [V(0, 0.8, -0.412), 0.028, 0.036], [V(0, 0.846, -0.458), 0.025, 0.04]], { n: 12, box: 0.72 }),
       loft([[V(0, 0.7, 0.2), 0.017, 0.017], [V(0, 0.745, 0.06), 0.021, 0.016], [V(0, 0.83, -0.2), 0.023, 0.019], [V(0, 0.905, -0.39), 0.024, 0.029], [V(0, 0.92, -0.44), 0.022, 0.034]], { n: 12, box: 0.78 }),
       loft([[V(0, 0.34, 0.1), 0.034, 0.036], [V(0, 0.45, 0.13), 0.023, 0.026], [V(0, 0.6, 0.175), 0.02, 0.022], [V(0, 0.735, 0.218), 0.0195, 0.0195]], { n: 12 }),
       loft([[V(0, 0.625, 0.17), 0.009, 0.013], [V(0, 0.69, 0.12), 0.009, 0.011], [V(0, 0.738, 0.045), 0.01, 0.014]], { n: 8 }),
@@ -208,6 +209,15 @@ function build(kind = 'trail') {
       for (let i = 0; i <= 60; i++) { const q = i / 60 * Math.PI * 12, p = a.clone().addScaledVector(d, i / 60); p.x += Math.cos(q) * R; p.addScaledVector(n, Math.sin(q) * R); pts.push(p); }
       put('bike', 'rim', new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), fine ? 170 : 54, dh ? 0.0068 : 0.005, fine ? 7 : 3));
     }
+  }
+  if (volt) {
+    // the motor: a rounded housing the cranks go through, a cover with fins on either side; the battery's lid along the down tube; a display in the top tube, a switch by the left grip
+    put('bike', 'black',
+      loft([[V(-0.049, 0.352, 0.075), 0.05, 0.056], [V(-0.043, 0.352, 0.075), 0.072, 0.078], [V(0, 0.352, 0.075), 0.076, 0.082], [V(0.043, 0.352, 0.075), 0.072, 0.078], [V(0.049, 0.352, 0.075), 0.05, 0.056]], { across: V(0, 0, 1), n: 16, steps: 2, box: 0.8 }),
+      ...[1, -1].flatMap((s) => [-0.03, -0.01, 0.01].map((z) => box(0.006, 0.05, 0.005, V(0.0485 * s, 0.352, 0.075 + z * 1.3 - 0.018), 0.5))),
+      loft([[V(0, 0.425, -0.098), 0.029, 0.005], [V(0, 0.56, -0.24), 0.029, 0.005], [V(0, 0.7, -0.386), 0.026, 0.005]], { n: 8, box: 0.7 }),
+      loft([[V(0, 0.9, -0.345), 0.014, 0.006], [V(0, 0.921, -0.396), 0.014, 0.006]], { n: 8, box: 0.6 }));
+    put('front', 'black', box(0.022, 0.03, 0.026, V(-0.225, 1.022, -0.452), 0.3)); put('bike', 'plate', box(0.014, 0.0016, 0.026, V(0, 0.9195, -0.374), 0.39));
   }
   { // saddle: a broad tail, a slim nose dipping at the tip, on two rails
     const g = new THREE.CapsuleGeometry(0.03, 0.2, fine ? 9 : 5, fine ? 24 : 12, fine ? 6 : 1).rotateX(Math.PI / 2), S = g.attributes.position;

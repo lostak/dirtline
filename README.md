@@ -38,6 +38,12 @@ needs. A trick that would have been landed counts; any other puts you into the a
 45° short"). Everyone who rides with you sees it and can land on it too. It stands for twenty minutes (`src/airbag.js`,
 `src/airbag-look.js`, checked in `tests/airbag.accuracy.test.js` and `tests/browser/bag.smoke.mjs`).
 
+**Electric bike**: one of the four bikes (Rider, or the Garage), for mountains without a lift. Its motor gives up to 340% on top of your own
+pedalling, 600 W and 85 Nm at most (the published figures of a common mid-drive motor), up to 20 mph in North America and 25 km/h elsewhere. An
+800 Wh battery lasts some 3,000 m of climbing and is full again at every lift station. The display beside your speed shows both. In the air you
+feel its weight, and while a run is timed or a game with friends is on the motor is off, so times compare. Push another bike up a steep climb and
+the prompt offers this one, and your own again at the top (`src/emotor.js`, checked in `tests/emotor.accuracy.test.js`).
+
 **Pump track**: a loop of rollers and banked turns in smooth asphalt, 101 m round, on the nearest flat ground (*Set up a pump
 track* in Rider, Tricks, or in Riders). Pedal up to speed, then only pump: hold PUMP on the orange, let go over the top. A lap counts
 without a turn of the pedals; gold is 13.2 s, and it is the same track on every mountain. Friends see it, ride it and chase you round
@@ -46,7 +52,7 @@ it: who joins starts half a lap from the other, and whoever closes the gap has c
 
 ## Progress and gear
 
-Lifetime stats (distance, vertical, airtime, top speed, trails, places, tricks), 60 achievements across runs,
+Lifetime stats (distance, vertical, airtime, top speed, trails, places, tricks), 88 achievements across runs,
 trails, vertical, air, tricks, lifts, places, skill and riding together, and rider levels from XP. Achievements and
 levels unlock gear in the **Garage** (B): frames (incl. raw alloy, gold, chrome), jerseys, helmets and rims.
 Saved in this browser; shaped to sync to an account once sign-in lands.

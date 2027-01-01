@@ -24,6 +24,7 @@ import { HIP, carried, carve, easy, leftOf } from './hips.js';
 import { MANUAL, leaveManual, stepManual, string } from './manual.js';
 import { WALL, rideWall, turned } from './wallride.js';
 import { bikeOf, rollOf, gripOf } from './bikes.js';
+import { MOTOR, stepMotor } from './emotor.js';
 import { newStyle, airLeft, airStyle, landStyle, groundStyle, styled, STYLE_KEYS } from './style.js';
 
 export const G = 9.81;
@@ -82,6 +83,7 @@ export function newBike(x, y, z, yaw = 0, kind = 'trail') {
     // suspension (m, m/s; + = compressing), ground under each wheel, normal load, pumping stance (0 absorbed .. 1 extended)
     suspF: K.front * SUSP.sag, suspR: K.rear * SUSP.sag, suspVF: 0, suspVR: 0, gF: null, gR: null, vgF: 0, vgR: 0,
     tow: 0, load: 1, stance: 0.4, pumpT: 0, pumping: false, brakeOn: 0, rough: 0, roll: 0, yawRate: 0,
+    motor: true, cut: MOTOR.LAW[1], cell: 1, drive: 0,   // an electric bike's: may it help, up to what speed (m/s), its battery (0 .. 1), what it gives now (N; src/emotor.js)
     boards: null, wall: null,   // the wall ride under the tyres, and the ride on it so far (src/wallride.js)
     up: 0, upV: 0, man: null, line: 0, rolled: 0, sty: newStyle(),   // the front wheel in the air (rad) in a manual, and the line it is part of (src/manual.js)
     stats: { airtime: 0, maxSpeed: 0, dist: 0 },
@@ -189,6 +191,7 @@ function groundStep(world, b, inp, dt, ev) {
     const F = Math.min(P / Math.max(Math.abs(u), 1.8), 230 + 140 * sprint);
     a += (F / MASS) * clamp((K.top - u) / 4, 0, 1);
   }
+  if (K.motor) a += stepMotor(b, inp.pedal > 0 && u < K.top ? (330 + 420 * sprint) * inp.pedal : 0, u, WHEEL_R, (MOTOR.REAR * grip * G * Math.min(load, 1.4)) * MASS - Math.max(0, a + G * f.y) * MASS, dt) / MASS * K.power;
   if (s.deep > 0) a -= Math.sign(u) * wade(s.deep, u);
   if (s.bank > 0) a -= Math.sign(u) * shove(s.bank, u);
   const CdA = (inp.tuck ? 0.36 : 0.52) * (1 - b.tow);   // (b.tow: in the slipstream of a rider in front, src/slipstream.js)
@@ -367,7 +370,7 @@ function takeoff(b, ev, hop, inp = null, world = null) {
 }
 
 function airStep(world, b, inp, dt, ev) {
-  const A = b.air, K = bikeOf(b.kind);
+  const A = b.air, K = bikeOf(b.kind); b.drive = 0;
   A.t += dt;
   b.stats.airtime += dt;
   b.v.y -= G * dt;

@@ -11,8 +11,10 @@
 import { brookGain, crackleGain, crackleLoop, cricketGain, cricketLoop } from './ambience.js';
 import { WOODWORK } from './bridges.js';
 import { windLeft } from './slipstream.js';
+import { humOf } from './emotor.js';
+import { cadence } from './legs.js';
 export const LEASE = 0.35;
-const LOOPS = ['wind', 'tyre', 'crunch', 'skid', 'brake', 'squeal', 'hub', 'rain', 'boards'];
+const LOOPS = ['wind', 'tyre', 'crunch', 'skid', 'brake', 'squeal', 'hub', 'rain', 'boards', 'whine'];
 
 // ---- the numbers behind the sounds (pure, tested) ----
 export const WHEEL_R = 0.37;       // m, a 29" wheel with a 2.4" tyre
@@ -113,6 +115,7 @@ export class Sound {
     this.hub = tone('square', 120, 'highpass', 1800, 0.7);   // ratchet buzz: a square wave's upper harmonics
     this.rain = src(grit, 'bandpass', 3200, 0.35);
     this.boards = tone('sawtooth', 50, 'bandpass', 330, 1.1);   // (a phone's speaker has nothing below 200 Hz: it is heard by its overtones)
+    this.whine = tone('triangle', 500, 'bandpass', 900, 0.8);   // the electric bike's motor (src/emotor.js)
     this.noiseBuf = noise; this.gritBuf = grit; this.mates = []; this.creek = this.chirps = this.motor = this.train = null; this.rung = 0;
   }
   // one more bike to listen to: tyres and freewheel, placed left or right. Built when somebody first rides near
@@ -289,6 +292,7 @@ export class Sound {
     this.hold(this.brake.g.gain, ground ? brakeGain(br, v) : 0);
     set(this.brake.fl.frequency, 3400 + v * 70);
     this.hold(this.squeal.g.gain, ground ? squealGain(br, v) : 0);
+    { const [hz, g] = humOf(ground ? b.drive : 0, v, cadence(v)); this.hold(this.whine.g.gain, g); if (g > 0) set(this.whine.o.frequency, hz); }
     // freewheel: clicks at walking pace, a buzz once they blur together; silent while pedalling
     const rate = !pedal && !b.crashed ? hubRate(v) : 0;
     this.hubHz = rate;
