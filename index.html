@@ -106,6 +106,7 @@
 <link rel="modulepreload" href="src/rtin.js">
 <link rel="modulepreload" href="src/grid.js">
 <link rel="modulepreload" href="src/phototrue.js">
+<link rel="modulepreload" href="src/pieces.js">
 <link rel="modulepreload" href="src/water.js">
 <link rel="modulepreload" href="src/waves.js">
 <link rel="modulepreload" href="src/matter.js">
@@ -510,7 +511,8 @@ body.touch #map .maplibregl-ctrl-group button{width:44px;height:44px}
 #mkNums{display:flex;flex-wrap:wrap;gap:2px 12px;align-items:center;font-size:14px}#mkNums:empty{display:none}#mkNums b{font-size:18px}#mkNums span{display:inline-flex;align-items:center;gap:6px}
 #mkSay{font-size:13px;line-height:1.35}#mkSay:empty{display:none}#mkSay.bad{color:#ffb98a}#tmMake #mkSide{height:36px;width:100%;cursor:default;touch-action:auto}#mkKey{display:flex;gap:12px;font-size:12px;color:var(--dim)}#mkKey span{display:inline-flex;align-items:center;gap:5px}#mkKey i{width:14px;height:4px;border-radius:2px}
 #mkPlan{display:grid;gap:6px}#mkPlan input{width:100%;min-width:0;height:38px;border-radius:10px;border:1px solid var(--line);background:rgba(0,0,0,.25);color:var(--ink);padding:0 10px;font:inherit;user-select:text;-webkit-user-select:text}#mkStyle{flex-wrap:nowrap}#mkStyle button{flex:1;min-height:36px}#mkWhat{font-size:13px}#mkGo{display:grid;grid-template-columns:auto 1fr;gap:8px}#mkGo .btn{white-space:nowrap}
-@media (orientation:landscape) and (max-height:500px){#tmMake{gap:5px;padding:8px 14px;width:300px}#tmMake .mkhead{font-size:18px;margin-bottom:-8px}#tmMake #mkSide{height:26px}#mkKey,#mkWhat{display:none}#mkPlan input{height:34px}#mkGo .btn{min-height:40px;padding-top:8px;padding-bottom:8px}}
+#mkOwn{display:grid;gap:6px}#mkOwn.hide{display:none}#mkPieces{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}#mkPieces button{display:grid;justify-items:center;gap:1px;min-height:46px;padding:4px 2px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.05);color:var(--ink);font:600 12px Inter,sans-serif;white-space:nowrap}#mkPieces svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}#mkPieces button.on{background:var(--acc);border-color:var(--acc);color:#1a0d05}.mktools{display:flex;gap:6px;align-items:center}.mktools .seg{flex:1;flex-wrap:nowrap}.mktools .seg button{flex:1;min-width:30px;min-height:36px}.mktools .seg.dim{opacity:.4}.mktools .btn{white-space:nowrap;min-height:36px;padding:0 9px}.mktools .btn.on{background:var(--acc);color:#1a0d05}#tmMake.own #mkKey,#tmMake.own #mkWhat{display:none}
+@media (orientation:landscape) and (max-height:500px){#tmMake{gap:5px;padding:8px 14px;width:300px}#tmMake .mkhead{font-size:18px;margin-bottom:-8px}#tmMake #mkSide{height:26px}#mkKey,#mkWhat{display:none}#mkPlan input{height:34px}#mkGo .btn{min-height:40px;padding-top:8px;padding-bottom:8px}#tmMake.own{width:430px}#tmMake.own #mkSide{display:none}#tmMake.own #mkPieces{grid-template-columns:repeat(8,1fr);gap:4px}#tmMake.own #mkPieces button{font-size:11px;min-height:44px;padding:3px 0}}
 .pk.drw{background:#2b6f86;color:#fff}
 #tmap .tmpast{display:none;font-size:13px;color:#ffb98a}#tmap.past .tmpast{display:inline-block}#tmap.past .tmhead .muted{display:none}
 #mini{cursor:pointer}
@@ -1144,10 +1146,11 @@ body.nochat #crewSay, body.nochat #chatPop > [data-i] { display: none; }
   <canvas id="tmapC"></canvas>
   <div class="tmhead glass"><div><b>Trail map</b><span class="muted" data-say="trailMap"></span><span class="tmpast" data-say="trailMapPast"></span></div><button class="btn sm" id="tmDraw">Draw a trail</button><button class="icon-btn" id="tmClose" aria-label="Close map">✕</button></div>
   <div class="tmkey glass"><span><i class="dif d0"></i>Easy</span><span><i class="dif d1"></i>Intermediate</span><span><i class="dif d2"></i>Difficult</span><span><i class="dif d3"></i>Expert</span><span><i class="dif dn"></i>Unrated</span><span><i class="lk"></i>Lift</span><span><i class="dk"></i>Drop</span><span style="color:#9be38c">✓ Ridden</span></div>
-  <div id="tmPick" class="glass hide"><div class="tmn"><span id="tmIcon"></span><b id="tmName"></b></div><div id="tmMeta" class="muted"></div><div class="tmgo"><button class="btn go" id="tmRide">Ride it</button><button class="btn" id="tmHop">Teleport here</button><button class="btn hide" id="tmSpot">Mark for friends</button><button class="btn hide" id="tmShare">Share it</button><button class="btn hide" id="tmKeep">Delete</button></div></div>
-  <div id="tmMake" class="glass"><div class="mkhead"><b>Draw a trail</b><button class="icon-btn" id="mkClose" aria-label="Stop drawing">✕</button></div>
+  <div id="tmPick" class="glass hide"><div class="tmn"><span id="tmIcon"></span><b id="tmName"></b></div><div id="tmMeta" class="muted"></div><div class="tmgo"><button class="btn go" id="tmRide">Ride it</button><button class="btn" id="tmHop">Teleport here</button><button class="btn hide" id="tmSpot">Mark for friends</button><button class="btn hide" id="tmShare">Share it</button><button class="btn hide" id="tmChange">Change it</button><button class="btn hide" id="tmKeep">Delete</button></div></div>
+  <div id="tmMake" class="glass"><div class="mkhead"><b id="mkTitle">Draw a trail</b><button class="icon-btn" id="mkClose" aria-label="Stop drawing">✕</button></div>
     <div id="mkNums"></div><canvas id="mkSide" class="hide"></canvas><div id="mkSay" class="muted"></div><div id="mkKey"></div>
     <div id="mkPlan" class="hide"><input id="mkName" maxlength="28" aria-label="Name of your trail" autocomplete="off" spellcheck="false" enterkeyhint="done"><div class="seg" id="mkStyle" role="group" aria-label="What is built on it"></div><div id="mkWhat" class="muted"></div></div>
+    <div id="mkOwn" class="hide"><div id="mkPieces" role="group" aria-label="What to put on the line"></div><div class="mktools"><div class="seg" id="mkSize" role="group" aria-label="How big"></div><button class="btn sm" id="mkLine">Draw line</button><button class="btn sm" id="mkFill" title="Puts pieces all the way down. Press again for others">Surprise me</button></div></div>
     <div id="mkGo" class="tmgo hide"><button class="btn" id="mkUndo">Undo</button><button class="btn go" id="mkBuild">Build and ride it</button></div></div>
 </div>
 

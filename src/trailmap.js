@@ -161,6 +161,9 @@ export class TrailMap {
     const P = this.pen.line; g.lineCap = g.lineJoin = 'round'; g.strokeStyle = 'rgba(8,14,12,.9)'; g.lineWidth = 9 * px; g.beginPath(); P.forEach((p, i) => (i ? g.lineTo(p.x, p.z) : g.moveTo(p.x, p.z))); g.stroke(); g.lineWidth = 5 * px;
     for (let i = 0; i + 1 < P.length;) { const c = this.pen.tone(i); g.strokeStyle = c; g.beginPath(); g.moveTo(P[i].x, P[i].z); do { i++; g.lineTo(P[i].x, P[i].z); } while (i + 1 < P.length && this.pen.tone(i) === c); g.stroke(); }
     const e = P[P.length - 1]; for (const [p, r, c] of [[P[0], 7, '#fff'], [e, 7, '#ff7a2f']]) { g.fillStyle = c; g.strokeStyle = '#0c1411'; g.lineWidth = 2.5 * px; g.beginPath(); g.arc(p.x, p.z, r * px, 0, 7); g.fill(); g.stroke(); }
+    for (const m of this.pen.marks ? this.pen.marks() : []) {   // what is put on it (src/pieces.js)
+      const near = Math.max(0.42, Math.min(1, this.scale * 1.3)), k = px * (m.held ? 1.45 : near), I = (this.icons ||= new Map()); let p = I.get(m.icon); if (!p) I.set(m.icon, p = new Path2D(m.icon)); g.save(); g.translate(m.x, m.z); g.scale(k, k); g.fillStyle = m.held ? '#ff7a2f' : '#f4f1e6'; g.strokeStyle = '#0c1411'; g.lineWidth = 2; g.beginPath(); g.arc(0, 0, 12, 0, 7); g.fill(); g.stroke(); if (near > 0.6 || m.held) { g.scale(0.72, 0.72); g.translate(-12, -12.5); g.lineWidth = 2.6; g.stroke(p); } g.restore();
+    }
     const w = this.pen.where; if (w) { g.strokeStyle = '#ff4d4d'; g.lineWidth = 3 * px; g.beginPath(); g.arc(w.x, w.z, 16 * px, 0, 7); g.stroke(); }   // what is in the way
   }
   draw() {

@@ -57,7 +57,7 @@ test('the parks as they are shipped: short, and to the last 0.1 m', () => {
 test('a park the worker has worked out is read by the page only when somebody asks for its ways', () => {
   const file = { v: 2, id: 'x', lat: 1, lon: 2, drops: { a: 3 }, elements: [{ type: 'way', id: 1, tags: { highway: 'path' }, geometry: [{ lat: 1, lon: 2 }, { lat: 1.001, lon: 2 }] }] }, text = JSON.stringify(packPark(file)); assert.deepEqual(parkOf(text, null), file);
   const { elements, ...about } = file, p = parkOf(text, { about }); assert.equal(p.drops, about.drops); assert.deepEqual(p.elements, elements); assert.equal(p.elements, p.elements);
-  const G = staticGraph('src/area.worker.js'); assert.ok(!G.some((f) => /three/.test(f)) && G.length < 13, `the worker is small: ${G}`);
+  const G = staticGraph('src/area.worker.js'); assert.ok(!G.some((f) => /three/.test(f)) && G.length < 14, `the worker is small: ${G}`);
   const own = readFileSync(new URL('../src/area.worker.js', import.meta.url), 'utf8'); for (const f of G) if (f !== 'src/area.worker.js') assert.ok(own.includes(`'./${f.slice(4)}'`), `${f} is asked for with the others`);
 });
 

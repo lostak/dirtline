@@ -1,5 +1,6 @@
 // Trails, ski runs and lifts from OpenStreetMap (Overpass JSON), in the local frame.
 // Pure module: parsing, difficulty, a spatial index for "nearest trail", and trail features (jumps, rollers).
+import { ownFeatures, wallAmong, inTheWay, wallFrom, piecesFrom } from './pieces.js';
 import { segD2, hashStr, rng } from './geo.js';
 import { bendAll } from './bends.js';
 import { HIP, along as onHip, hipsOn } from './hips.js';
@@ -84,7 +85,7 @@ export function parseArea(elements, frame) {
       id: `way/${id}`, name, kind, diff, gravity: kind === 'mtb' && isGravity(tags, tags['dirtline:drawn'] ? '' : name),
       width: kind === 'track' ? 3 : run ? 6 : tags.highway === 'cycleway' ? 2.2 : tags['dirtline:jumps'] && tags['mtb:type'] ? 2 : 1.3,
       oneway: tags.oneway === 'yes' || tags['mtb:oneway'] === 'yes' || tags['piste:type'] === 'downhill',
-      pts, len: polyLen(pts), tags, ...(tags['dirtline:jumps'] ? { build: tags['dirtline:jumps'].split(' ').map(Number) } : {}),   // a made-up trail says what is built on it (src/funmaps.js)
+      pts, len: polyLen(pts), tags, ...(tags['dirtline:jumps'] ? { build: tags['dirtline:jumps'].split(' ').map(Number) } : {}), ...(tags['dirtline:pieces'] != null ? { own: piecesFrom(tags['dirtline:pieces']) } : {}),   // a made-up trail says what is built on it (src/funmaps.js, src/pieces.js)
     });
   };
   for (const el of elements) {
@@ -367,6 +368,21 @@ export function woodKind(trail, k) {
 }
 
 // Place features along bike trails, seeded by trail id so a trail always gets the same line.
+// how far a trail's line turns from 6 m before s to 6 m after, rad
+export const turnAt = (pts, s) => { const a = dirAt(pts, s - 6, DA), b = dirAt(pts, s + 6, DB); return Math.abs(Math.atan2(a.dx * b.dz - a.dz * b.dx, a.dx * b.dx + a.dz * b.dz)); };
+// the sharpest point of each of its corners: [m along it, rad it turns there]
+export function* apexes(t) {
+  for (let s = 14; s < t.len - 14;) {
+    let best = s, bt = turnAt(t.pts, s); if (bt < 0.6) { s += 4; continue; }
+    for (let q = s + 2; q < Math.min(t.len - 14, s + 14); q += 2) { const v = turnAt(t.pts, q); if (v > bt) { bt = v; best = q; } }
+    yield [best, bt]; s = best + 16;
+  }
+}
+// the berm in such a corner, or null: too tight or too wide for one, or crowded(x, z) by something else. r: luck, for its height
+export function bermAt(t, s, turn, r, crowded = null) {
+  const p = pointAt(t.pts, s), c = circleThrough(pointAt(t.pts, s - 6), p, pointAt(t.pts, s + 6)); if (!c || !(c.R > 4 && c.R < 26) || (crowded && crowded(p.x, p.z))) return null;
+  return { kind: 'berm', h: (0.9 + r() * 0.5) * (t.build ? 1.4 : 1), w: t.build ? 1.7 : 1.3, R: c.R, cx: c.x, cz: c.z, a0: Math.atan2(p.z - c.z, p.x - c.x), x: p.x, z: p.z, dx: p.dx, dz: p.dz, len: Math.min(16, 6 + c.R * turn), halfW: 1.3 + 2.5, trail: t.id };
+}
 export function planFeatures(trails) {
   const out = [];
   // what's placed, by 14 m cell: a berm keeps 14 m from every other feature (a scan of the whole list per
@@ -386,7 +402,8 @@ export function planFeatures(trails) {
     const r = rng(hashStr(t.id));
     const gravity = t.gravity || t.diff >= 2;
     let s = 25 + r() * 30, tables = 0, rollers = 0;
-    while (s < t.len - 25) {
+    if (t.own) for (const f of ownFeatures(t)) put(f);   // (as somebody put them there, one by one: src/pieces.js)
+    while (!t.own && s < t.len - 25) {
       const p = pointAt(t.pts, s);
       // skip tight corners: compare direction a few metres either side
       const p0 = pointAt(t.pts, s - 6), p1 = pointAt(t.pts, s + 6);
@@ -405,20 +422,10 @@ export function planFeatures(trails) {
     }
     // berms in the tighter corners of gravity trails
     if (t.build ? !t.gravity : !gravity) continue;
-    for (let s2 = 14, k = 0; s2 < t.len - 14;) {
-      const turnAt = (q) => { const a = dirAt(t.pts, q - 6, DA), b = dirAt(t.pts, q + 6, DB); return Math.abs(Math.atan2(a.dx * b.dz - a.dz * b.dx, a.dx * b.dx + a.dz * b.dz)); };
-      if (turnAt(s2) < 0.6) { s2 += 4; continue; }
-      let best = s2, bt = turnAt(s2);   // the apex: sharpest point of this corner
-      for (let q = s2 + 2; q < Math.min(t.len - 14, s2 + 14); q += 2) { const v = turnAt(q); if (v > bt) { bt = v; best = q; } }
-      const p0 = pointAt(t.pts, best - 6), p = pointAt(t.pts, best), p1 = pointAt(t.pts, best + 6);
-      const c = circleThrough(p0, p, p1);
-      if (c && c.R > 4 && c.R < 26 && !crowded(p.x, p.z)) {
-        const len = Math.min(16, 6 + c.R * bt);
-        const f = { kind: 'berm', h: (0.9 + r() * 0.5) * (t.build ? 1.4 : 1), w: t.build ? 1.7 : 1.3, R: c.R, cx: c.x, cz: c.z, a0: Math.atan2(p.z - c.z, p.x - c.x),
-          x: p.x, z: p.z, dx: p.dx, dz: p.dz, len, halfW: 1.3 + 2.5, trail: t.id };
-        put(Object.assign(f, wallOf(f, k++, (w) => rng(hashStr(`${t.id}/${w}`))(), (m) => pointAt(t.pts, best + m))));   // (some are walls of planks: src/wallride.js)
-      }
-      s2 = best + 16;
+    let k = 0; for (const [best, bt] of apexes(t)) {
+      const f = bermAt(t, best, bt, r, crowded); if (!f) continue;
+      if (t.own) { const size = wallAmong(t, Math.round(best)); if (size == null && inTheWay(t, best, f.len / 2)) continue; put(Object.assign(f, size == null ? null : wallFrom(t, f, best, size))); continue; }
+      put(Object.assign(f, wallOf(f, k++, (w) => rng(hashStr(`${t.id}/${w}`))(), (m) => pointAt(t.pts, best + m))));   // (some are walls of planks: src/wallride.js)
     }
   }
   // hips, in the bends where neither stands (src/hips.js). Last, and by luck of their own: everything else stays where it was
