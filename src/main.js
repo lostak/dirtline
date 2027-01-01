@@ -28,7 +28,8 @@ import { landing } from './hop.js';
 import { World, QUALITY } from './world.js';
 import { areaSteps, openSteps } from './area.js';
 import { rideSpeed, hang, HANG, LookRound } from './lifts.js';
-import { areaQuery, parseArea, DIFF, stretchesNear, alongAt, cleared, gapAhead } from './trails.js';
+import { areaQuery, parseArea, DIFF, stretchesNear, alongAt, cleared, gapAhead, AHEAD } from './trails.js';
+import { hipAhead } from './hips.js';
 import { flown } from './drops.js';
 import { WHEEL_R, newBike, step, placeBike, forwardOf, TUNING, sagOf, blendPose, drawYaw, drawPitch, WEATHER } from './bike.js';
 import { MANUAL } from './manual.js';
@@ -2217,7 +2218,7 @@ function drawBalance(show) {
 // a trick you have not landed yet, after a jump that had the time for it: a word on how, now and then, and never while you race
 let tipAt = 0;
 function trickTip(ev) {
-  const now = performance.now(), told = +settings.tricktips || 0; if (ev.airtime < 0.8 || told >= 8 || now - tipAt < 60000 || (tut && !tut.done) || ride.run || describeLanding(ev).some((w) => w !== 'Gap' && w !== 'Drop')) return;
+  const now = performance.now(), told = +settings.tricktips || 0; if (ev.airtime < 0.8 || told >= 8 || now - tipAt < 60000 || (tut && !tut.done) || ride.run || describeLanding(ev).some((w) => w !== 'Gap' && w !== 'Drop' && w !== 'Hip')) return;
   const t = BOOK.find((b) => ['whips', 'barspins', 'nohanders', 'tailwhips', 'supermans'].includes(b.stat) && !progress.stats[b.stat]); if (!t) return;
   tipAt = now; settings.tricktips = String(told + 1); saveSettings(); toast(`${t.name}: ${(isTouch ? t.touch : t.key).replace(/<[^>]+>/g, '')}`, 5000);
 }
@@ -2225,7 +2226,7 @@ function trickTip(ev) {
 let gapAt = 0, leapt = null;   // leapt: where you left the ground
 function gapTip(dt) {
   if ((gapAt -= dt) > 0) return; gapAt = 0.3; const told = +settings.gaptips || 0; if (told >= 3 || !bike.grounded || bike.speed < 3 || ride.run || (tut && !tut.done)) return;
-  const f = gapAhead(world.features, bike.p, forwardOf(bike.yaw)); if (!f) return; gapAt = 45; settings.gaptips = String(told + 1); saveSettings(); toast(f.kind === 'drop' ? 'Drop ahead. Ride off it, or roll down it slowly.' : 'Gap jump ahead. Fly over the pit, or roll through it slowly.', 4000);
+  const dir = forwardOf(bike.yaw), f = gapAhead(world.features, bike.p, dir), hip = f ? null : hipAhead(world.features, bike.p, dir, AHEAD); if (!f && !hip) return; gapAt = 45; settings.gaptips = String(told + 1); saveSettings(); toast(hip ? `Hip ahead: the landing goes ${hip.right ? 'right' : 'left'}. Turn the bike that way in the air.` : f.kind === 'drop' ? 'Drop ahead. Ride off it, or roll down it slowly.' : 'Gap jump ahead. Fly over the pit, or roll through it slowly.', 4000);
 }
 // how far you flew off a jump, and the flags where you and your friends came down furthest (src/farflag.js)
 const fmtFar = (m) => (settings.units === 'imperial' ? `${Math.round(m * 3.281)} ft` : `${m.toFixed(1)} m`);

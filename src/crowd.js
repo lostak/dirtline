@@ -6,6 +6,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { POSES, RIDE, unpackFolk } from './folk.js';
 import { pointAt } from './trails.js';
 import { dropOf } from './woodjump.js';
+import { spotOn } from './hips.js';
 import { hashStr, rng } from './geo.js';
 import { overShade } from './castshade.js';
 import { lightOnce, hazeOnce } from './leaflight.js';
@@ -55,7 +56,7 @@ export function planCrowd(runs, features) {
     const r = rng(hashStr(`${f.trail}/watch/${k}`)); if (r() >= CROWD.JUMP) continue;
     const n = between(CROWD.JUMP_N, r()), side = r() < 0.5 ? 1 : -1;
     for (let i = 0; i < n; i++) {
-      const pose = r() < 0.5 ? 'film' : 'sit', a = (r() - 0.5) * 2.5 + (i ? 2.7 : 0), b = side * (f.halfW + 1.6 + CROWD.SIDE + r() * 0.8), x = f.x + f.dx * a - f.dz * b, z = f.z + f.dz * a + f.dx * b;
+      const pose = r() < 0.5 ? 'film' : 'sit', a = (r() - 0.5) * 2.5 + (i ? 2.7 : 0), b = side * (f.halfW + 1.6 + CROWD.SIDE + r() * 0.8), [x, z] = spotOn(f, a, b);
       // looking at the lip riders come over: which one that is, the lie of the land says (settle)
       out.push(Object.assign(person(r, x, z, 0, pose, f.trail), { jump: f }));
     }
@@ -63,7 +64,7 @@ export function planCrowd(runs, features) {
   return out;
 }
 // who watches a jump faces the end riders take off from
-export function settle(p, ground) { if (!p.jump) return; const f = p.jump, s = dropOf(f, ground) >= 0 ? -1.5 : 1.5; p.yaw = Math.atan2(p.x - (f.x + f.dx * s), p.z - (f.z + f.dz * s)); }
+export function settle(p, ground) { if (!p.jump) return; const f = p.jump, s = dropOf(f, ground) >= 0 ? -1.5 : 1.5; const [x, z] = spotOn(f, s, 0); p.yaw = Math.atan2(p.x - x, p.z - z); }
 // may this one be there? undefined: the land is not in yet
 export function roomFor(p, land, up) {
   if (!land.has(p.x, p.z) || land.canopy(p.x, p.z) === undefined) return undefined; if (p.base) return true;   // (src/base.js has looked)

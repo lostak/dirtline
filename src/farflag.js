@@ -2,6 +2,7 @@
 // the next time you ride here. Friends who ride with you see it and leave their own beside it, the furthest of them on the other side of the
 // landing. Only which jump it was and how far go over the wire. Everything but Flags at the end is pure (tests/farflag.accuracy.test.js).
 import * as THREE from '../vendor/three.module.min.js';
+import { along as bentAlong, spotOn } from './hips.js';
 
 export const FAR = {
   LIP: 1.1,                // m short of the lip or past it that still is off the lip
@@ -16,7 +17,7 @@ export const FAR = {
   POLE: 1.7, CLOTH: [0.62, 0.36], OUT: 0.32,   // m high; the pennant, long and wide; beside what is ridden
   KEY: 'dirtline:far',
 };
-const along = (f, p) => { const x = p.x - f.x, z = p.z - f.z; return [x * f.dx + z * f.dz, z * f.dx - x * f.dz]; };
+const along = (f, p) => bentAlong(f, p.x, p.z);
 const lipOf = (f) => f.len / 2 - f.ramp;
 
 // A flight from p to q: { f: the jump it was off, s: 1 the way the trail was mapped or -1, d: m from its lip to where the wheels came down, along it } or null
@@ -29,7 +30,7 @@ export function measure(index, p, q) {
   return best;
 }
 // where the flag for d metres stands: yours to the left of the way you fly, the best of the others to the right
-export function flagAt(f, s, d, mine) { const a = (d - lipOf(f)) * s, b = (f.halfW + FAR.OUT) * s * (mine ? -1 : 1); return { x: f.x + f.dx * a - f.dz * b, z: f.z + f.dz * a + f.dx * b }; }
+export function flagAt(f, s, d, mine) { const a = (d - lipOf(f)) * s, b = (f.halfW + FAR.OUT) * s * (mine ? -1 : 1); const [x, z] = spotOn(f, a, b); return { x, z }; }
 // one off the wire, d in tenths of a metre: { lat, lon, s, d } or null
 export function cleanFar(m) {
   const lat = Number(m && m.lat), lon = Number(m && m.lon), d = m && m.d; if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 85 || Math.abs(lon) > 180) return null;

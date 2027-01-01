@@ -1,5 +1,6 @@
 // Accuracy tests worked out by hand: daily trail seeding (same UTC date → same spot and trail for everyone),
 // run timing and medals, route measurement and difficulty estimates, generated trail features, rider XP.
+import { isHip } from '../src/hips.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { dayKey, dailySpot, dailyRoute, dailyBoard, msToNextDay } from '../src/daily.js';
@@ -202,14 +203,16 @@ test('seeded trail features: pinned plan for a gravity trail, same id → same l
   trail.len = polyLen(trail.pts);
   const f = planFeatures([trail]);
   const r = (v) => Math.round(v * 1000) / 1000;
-  assert.deepEqual(f.map((x) => [x.kind, r(x.h), r(x.len), r(x.x), r(x.z)]), [
+  // (a hip in its one bend, after all the others: src/hips.js)
+  assert.ok(f.filter(isHip).length <= 1 && f.slice(0, 12).every((x) => !isHip(x)));
+  assert.deepEqual(f.filter((x) => !isHip(x)).map((x) => [x.kind, r(x.h), r(x.len), r(x.x), r(x.z)]), [
     ['roller', 0.63, 7.329, 0, -27.297], ['table', 1.205, 11.468, 0, -70.154], ['roller', 0.517, 6.837, 0, -126.165],
     ['roller', 0.432, 6.154, 0, -207.258], ['table', 1.86, 12.039, 0, -294.517], ['table', 1.39, 10.697, 0, -357.421],
     ['roller', 0.62, 7.426, 21.961, -443.922], ['roller', 0.6, 7.728, 44.702, -489.403], ['table', 1.29, 10.443, 85.47, -570.94],
     ['table', 1.588, 14.379, 119.244, -638.488], ['roller', 0.694, 6.468, 163.671, -727.343], ['roller', 0.43, 6.108, 188.352, -776.704],
   ]);
   assert.deepEqual(planFeatures([{ ...trail }]), f);
-  for (const x of f) if (x.kind === 'table') { assert.ok(x.h >= 1.1 && x.h <= 1.9); near(x.len, 2 * x.ramp + (x.len - 2 * x.ramp), 1e-12); assert.ok(x.len - 2 * x.ramp >= 2.5 && x.len - 2 * x.ramp <= 5.5); }
+  for (const x of f) if (x.kind === 'table' && !isHip(x)) { assert.ok(x.h >= 1.1 && x.h <= 1.9); near(x.len, 2 * x.ramp + (x.len - 2 * x.ramp), 1e-12); assert.ok(x.len - 2 * x.ramp >= 2.5 && x.len - 2 * x.ramp <= 5.5); }
   // the index answers the same heights as checking every feature
   const idx = new FeatureIndex(f);
   for (let z = 0; z > -800; z -= 3.7) for (const x of [0, 0.9, 50, 120]) {

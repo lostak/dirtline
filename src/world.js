@@ -862,6 +862,7 @@ export class World {
   ground(x, z) { return this.terrain.ground(x, z); }
   normal(x, z) { return this.terrain.normal(x, z); }
   lip(p, dir) { return this.terrain.lip(p, dir); }   // (src/bike.js)
+  hip(p, v) { return this.terrain.hip(p, v); }
   // how much of a trail's dirt lies on a road at (x, z): all of it where the trail crosses, none 4 m past its edge
   trailDirt(x, z) { const n = this.index.nearest(x, z, 6, (t) => t.kind === 'mtb'); return n ? Math.max(0, Math.min(1, 1 - (n.dist - n.trail.width / 2) / 4)) : 0; }
   // how much loam the ground has at (x, z), 0 .. 1: all of it deep in the woods, none in the open (src/treadface.js)

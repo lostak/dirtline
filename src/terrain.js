@@ -2,6 +2,7 @@
 // Pure (no DOM): tiles are handed in as Float32Arrays. world.height(x, z) is what physics and rendering share.
 import { lonToPx, latToPx, tileKey } from './geo.js';
 import { lipOf } from './drops.js';
+import { hipOff } from './hips.js';
 
 // The mercator formula takes a sine and a logarithm, and the ground is asked for a hundred thousand times before one rides and with every
 // tuft after. Within NEAR metres (north or south) of the frame's middle its Taylor row gives the same pixel, to a thousandth of a millimetre
@@ -72,6 +73,7 @@ export class Terrain {
     return ice != null && ice > h ? ice : h;   // a frozen lake carries you
   }
   lip(p, dir) { return lipOf(this.features, p, dir); }
+  hip(p, v) { return hipOff(this.features, p, v); }
   // how high the jumps, rollers and berms are there, over base
   built(x, z) { return this.features ? this.features.height(x, z, (this.baseFn ||= (a, b) => this.base(a, b)), this.epoch || 0) : 0; }
   normal(x, z, e = 0.6) {
@@ -90,6 +92,7 @@ export class TestTerrain {
   set features(f) { this.built_ = f; if (f) f.land = this; }
   whole() { return true; }
   lip(p, dir) { return lipOf(this.features, p, dir); }
+  hip(p, v) { return hipOff(this.features, p, v); }
   ground(x, z) { return this.fn(x, z); }
   has() { return true; }
   base(x, z) { return this.tread ? this.tread.height(this.fn, x, z) : this.fn(x, z); }
