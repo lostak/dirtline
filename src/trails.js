@@ -383,6 +383,14 @@ export function bermAt(t, s, turn, r, crowded = null) {
   const p = pointAt(t.pts, s), c = circleThrough(pointAt(t.pts, s - 6), p, pointAt(t.pts, s + 6)); if (!c || !(c.R > 4 && c.R < 26) || (crowded && crowded(p.x, p.z))) return null;
   return { kind: 'berm', h: (0.9 + r() * 0.5) * (t.build ? 1.4 : 1), w: t.build ? 1.7 : 1.3, R: c.R, cx: c.x, cz: c.z, a0: Math.atan2(p.z - c.z, p.x - c.x), x: p.x, z: p.z, dx: p.dx, dz: p.dz, len: Math.min(16, 6 + c.R * turn), halfW: 1.3 + 2.5, trail: t.id };
 }
+// A jump stands where there is a run at it: no tight bend in the metres before its ramp, nor where you come down. One that luck put just
+// behind a hairpin moves along to where it is straight, a few metres on or back, and where the trail winds on and on nobody builds one.
+// TURN: how much the trail may bend there over 12 m (rad); IN, OUT: m before and behind it; MOST: how far it may move, m
+export const RUNUP = { TURN: 0.75, IN: 9, OUT: 5, MOST: 16 };
+export const bendsNear = (t, s, len) => { let w = 0; for (let a = Math.max(7, s - len / 2 - RUNUP.IN); a <= Math.min(t.len - 7, s + len / 2 + RUNUP.OUT) && w <= RUNUP.TURN; a += 2) w = Math.max(w, turnAt(t.pts, a)); return w > RUNUP.TURN; };
+export function roomFor(t, s, len, most) {
+  if (!bendsNear(t, s, len)) return s; for (let d = 2; d <= most; d += 2) for (const q of [s + d, s - d]) if (q > 20 && q < t.len - 20 && !bendsNear(t, q, len)) return q; return null;
+}
 export function planFeatures(trails) {
   const out = [];
   // what's placed, by 14 m cell: a berm keeps 14 m from every other feature (a scan of the whole list per
@@ -414,9 +422,10 @@ export function planFeatures(trails) {
           ? { kind: 'table', h: 1.1 + r() * 0.8, ramp: 3.4 + r() * 1.2, len: 0, halfW: 1.4 }
           : { kind: 'roller', h: 0.35 + r() * 0.35, len: 5 + r() * 3, halfW: 1.1 };
         if (table) { f.len = 2 * f.ramp + (B ? 1 + big * (0.7 + r() * 0.5) : 2.5 + r() * 3); f.wood = woodKind(t.id, tables); f.gap = gapDeep(t.id, tables++, f); }
-        Object.assign(f, { x: p.x, z: p.z, dx: p.dx, dz: p.dz, trail: t.id });
+        const at = table ? roomFor(t, s, f.len, B ? Math.min(RUNUP.MOST, B[2] / 3) : RUNUP.MOST) : s, q = at === s || at == null ? p : pointAt(t.pts, at);
+        Object.assign(f, { x: q.x, z: q.z, dx: q.dx, dz: q.dz, trail: t.id });
         if (!B && !table) f.step = may(t.id, rollers++, (m) => pointAt(t.pts, s + m));
-        put(f);
+        if (at != null) put(f);
         s += f.len + (B ? B[2] + (B[3] - B[2]) * k : gravity ? 35 + r() * 50 : 60 + r() * 90);
       } else s += 8;
     }

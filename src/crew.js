@@ -32,6 +32,7 @@ export const SEND_HZ = 6;            // while moving with someone close enough t
 export const FAR_HZ = 2;             // moving, but everyone else is too far away to draw you: a map dot is enough
 export const IDLE_HZ = 1;            // standing still: just enough to stay visible
 export const DIRECT_HZ = 15;         // moving, near, over a direct peer link (costs the relay nothing)
+export const PLAN_MS = 150;          // no more words than that on a trail that is being drawn
 export const TRAIL_MS = 2500;        // between two drawn trails told to a crew
 export const DRAW_M = 1800;          // riders further than this are listed, not drawn
 export const MAX_SHOWN = 24;         // nearest riders drawn; the rest only counted
@@ -548,6 +549,8 @@ export class Crew {
     } else if (m.type === 'trail') {        // a trail they drew on this mountain (src/drawn.js): private crews only
       const now = this.clock(); if (!this.crew || !p || now - (p.trailAt ?? -1e9) < TRAIL_MS / 2) return; p.trailAt = now;
       const t = decodeTrail(m.w); if (t) this.onChange('trail', { id: from, name, trail: t });
+    } else if (m.type === 'plan') {         // the trail they are drawing just now (src/plans.js): private crews only
+      const now = this.clock(), w = this.crew && p && cleanPlan(m); if (!w || (!w.e && now - (p.planAt ?? -1e9) < PLAN_MS)) return; p.planAt = now; this.onChange('plan', { id: from, name, w });
     } else if (m.type === 'best') {         // their best times on this mountain (src/crewbest.js): private crews only
       if (!this.crew) return; this.mineNow(); const w = this.best.who.get(from), back = !!w && !!w.kept, news = this.best.hear(from, name, cleanBests(m.b)); this.onChange('best', { id: from, name, news, fresh: m.f === 1, back });   // (back: a friend of another day, for the first time today)
     } else if (m.type === 'ask') {          // they want to ride against my line
@@ -922,6 +925,11 @@ export function cleanField(f) {
 export function layFor(m, p, clock) { const c = Number(m.c), ahead = p && p.interp ? p.interp.ahead : null, lay = Number.isFinite(c) && ahead != null ? clock - c - ahead : 0; return lay > 0 && lay < LAY ? lay : 0; }
 // the code of a trail somebody drew (src/drawn.js), or ''
 export const cleanDrawn = (s) => (typeof s === 'string' && /^[\w-]{12,2400}$/.test(s) ? s : '');
+// a word on a trail somebody is drawing just now (src/plans.js), or null
+export function cleanPlan(m) {
+  if (!m || typeof m.o !== 'string' || !/^\w{4,16}$/.test(m.o)) return null; if (m.e === 1) return { o: m.o, e: 1 }; const w = cleanDrawn(m.w); if (!w) return null;
+  const A = (a, n) => (Array.isArray(a) ? a.slice(0, n) : []); return { o: m.o, w, ...(m.e === 2 ? { e: 2 } : { s: A(m.s, 3), p: A(m.p, 200), x: A(m.x, 120) }), ...(typeof m.r === 'string' && { r: m.r.slice(0, 32) }) };
+}
 // When a group run's gate drops, on our clock. The call carries the start on the caller's wall clock
 // (at) and how long until then (in). Phone and PC clocks are usually within a fraction of a second, so
 // at is used when it agrees with in; a device whose clock is off would otherwise start the race early or

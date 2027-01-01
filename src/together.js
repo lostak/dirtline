@@ -137,6 +137,7 @@ export class Together {
     if (k === 'hit' && this.h.ballHit) this.h.ballHit(d);
     if (k === 'far' && this.h.flewFar) this.h.flewFar(d);
     if (k === 'trail' && this.h.friendDrew) this.h.friendDrew(d);
+    if (k === 'plan' && this.h.friendPlans) this.h.friendPlans(d);
     if (k === 'again' && this.h.friendAgain) this.h.friendAgain(d);
     if (k === 'pose' && this.h.pose) this.h.pose(d.name);
     if (k === 'sky') { if (this.h.crewSky) this.h.crewSky(d); if (this.h.isOpen('crew')) this.renderPanel(); }
@@ -255,7 +256,7 @@ export class Together {
       const m = this.modelOf(r), s = r.s, world = this.h.getWorld();
       m.visible = true;
       // their height came from their copy of the ground; sit the wheels on ours so nobody floats or sinks
-      const gy = s.air || s.lift || !world ? NaN : world.height(r.x, r.z);
+      if (world && world.level) world.level(s.lift ? Infinity : s.y); const gy = s.air || s.lift || !world ? NaN : world.height(r.x, r.z);
       s.y = groundFit(m.userData, s.y, gy, dt);
       // on a lift: on a chair of the one that stands here, their bike hung beside it
       const seat = s.lift && world && world.liftLines ? world.liftLines.hail(r.id, r.x, r.z, () => this.h.look(r).jersey, (s.lag || 0) / 1000) : null, o = seat && seat.o;

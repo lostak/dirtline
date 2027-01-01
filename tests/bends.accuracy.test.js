@@ -1,11 +1,11 @@
 // Trails in curves (src/bends.js): through the map's own points, on across a joint, straight where the map is straight.
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bend, bendAll, turn, BEND } from '../src/bends.js';
 import { parseArea, polyLen } from '../src/trails.js';
-import { makeFrame, closestOnSeg } from '../src/geo.js';
+import { makeFrame, closestOnSeg, unpackPark } from '../src/geo.js';
 
 const P = (...a) => a.map(([x, z]) => ({ x, z })), hyp = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const off = (p, L) => { let d = Infinity; for (let i = 1; i < L.length; i++) d = Math.min(d, closestOnSeg(p.x, p.z, L[i - 1].x, L[i - 1].z, L[i].x, L[i].z).d2); return Math.sqrt(d); };
@@ -58,4 +58,8 @@ test('the parks: every trail keeps its ends, its way and its length; hard corner
     assert.ok(Math.abs(now / was - 1) < 0.01, `${was} ${now}`); assert.ok(far < wasPts * 0.02, `${far} of ${wasPts}`); assert.ok(b < a * 0.35, `${n}: ${a} -> ${b}`); assert.ok(pts < wasPts * 4.5, `${wasPts} -> ${pts}`);
     for (const l of lifts) assert.equal(l.pts.length, raw.get(l.id).length, 'a cable is straight');
   }
+});
+test('a path that goes out and straight back on itself keeps its tip, and every trail of every park is a line of real points', async () => {
+  const P = bend([{ x: 0, z: 0 }, { x: 10, z: 4 }, { x: 0, z: 0 }, { x: -8, z: -6 }, { x: -12, z: -6 }]); assert.ok(P.every((p) => Number.isFinite(p.x + p.z))); assert.ok(P.some((p) => hyp(p, { x: 10, z: 4 }) < 0.01), 'the tip'); assert.ok(polyLen(P) > 20);
+  const dir = new URL('../data/trails/', import.meta.url); for (const f of (await readdir(dir)).filter((n) => /^[a-z0-9]+\.json$/.test(n))) { const d = unpackPark(JSON.parse(await readFile(new URL(f, dir)))); for (const t of parseArea(d.elements, makeFrame(d.lat, d.lon)).trails) assert.ok(t.len > 0 && t.pts.every((p) => Number.isFinite(p.x + p.z)), `${f} ${t.id}`); }
 });

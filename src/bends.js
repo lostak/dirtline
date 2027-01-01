@@ -34,7 +34,7 @@ export function bend(pts, before = null, after = null) {
   for (let i = 0; i < m; i++) {
     const p = own[i], a = own[i - 1], b = own[i + 1];
     if (a) { const L = len(a, p); if (L > BEND.LONG) Q.push(along(a, p, BEND.ARM), along(p, a, BEND.ARM)); }
-    if (a && b && turn(a, p, b) > BEND.SHARP) { const [M, K] = BEND.CUT; Q.push(along(p, a, Math.min(M, K * len(a, p))), along(p, b, Math.min(M, K * len(p, b)))); } else Q.push(p);
+    if (a && b && turn(a, p, b) > BEND.SHARP) { const [M, K] = BEND.CUT; const u = along(p, a, Math.min(M, K * len(a, p))), v = along(p, b, Math.min(M, K * len(p, b))); if (len(u, v) > 0.05) Q.push(u, v); else Q.push(p); } else Q.push(p);   // (one that goes straight back on itself keeps its tip)
   }
   const out = [], n = Q.length; let t0 = turn(first, Q[0], Q[1]);
   for (let i = 0; i < n - 1; i++) {

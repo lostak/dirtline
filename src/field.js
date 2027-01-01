@@ -132,11 +132,11 @@ export class Field {
       const o = r.o, a = lineAt(this.route.pts, r.s), d = Math.hypot(a.x - you.x, a.z - you.z), h = o.y ?? world.height(a.x, a.z), shows = seen(a.x, h + 1, a.z) && Math.hypot(a.x - eye.x, a.z - eye.z) > F.LENS; r.d = d; r.eye = Math.hypot(a.x - eye.x, a.z - eye.z);
       if (back || (d > F.ASLEEP && !shows)) { o.y = null; o.air = 0; if (r.fig.model) r.fig.model.visible = false; o.s = r.s; if (!back) { r.shows = false; continue; } }
       o.clock = clock; o.others = L.filter((x) => x !== r).map((x) => ({ s: x.s, side: x.o.side, v: x.o.v })); if (me) o.others.push(me);
-      o.step(Math.min(dt, 0.05), (x, z) => world.height(x, z)); r.shows = shows; out.push(r);
+      if (world.level) world.level(o.y ?? Infinity); o.step(Math.min(dt, 0.05), (x, z) => world.height(x, z)); r.shows = shows; out.push(r);
     }
     // the nearest few in the picture are whole; the others the light shape
     const whole = new Set(out.filter((r) => r.shows && r.eye < (F.NEAR[quality] || F.NEAR.low) + (r.fig.model && r.fig.model.visible ? 2 : -2)).sort((a, b) => a.eye - b.eye).slice(0, F.WHOLE[quality] || F.WHOLE.low));
-    this.out = out.map((r) => { const far = r.fig.draw(r.o, world, dt, r.shows, whole.has(r), r.d), o = r.o; return { id: r.who.id, x: o.x, y: r.fig.y, z: o.z, d: r.d, yaw: o.yaw, speed: o.v, air: o.air, seat: r.fig.spin.seat, model: whole.has(r) ? r.fig.model : null, far, r }; });
+    this.out = out.map((r) => { if (world.level) world.level(r.o.y ?? Infinity); const far = r.fig.draw(r.o, world, dt, r.shows, whole.has(r), r.d), o = r.o; return { id: r.who.id, x: o.x, y: r.fig.y, z: o.z, d: r.d, yaw: o.yaw, speed: o.v, air: o.air, seat: r.fig.spin.seat, model: whole.has(r) ? r.fig.model : null, far, r }; });
     return this.out;
   }
   // over their heads: place and name. places: Map id → place; put(tag, x, y, z, d): sets it in the picture (or hides it)
