@@ -17,6 +17,7 @@ import { TreeMirror, MIRROR_GLSL, noMirror } from './mirror.js';
 import { Waves } from './waves.js';
 import { FLUID_U, FLUID_PARS } from './stir.js';
 import { joinParts, shoreCells, SHORE } from './basin.js';
+import { clock } from './clock.js';
 
 export const WATER = {
   FLAT: new Set(['lake', 'pond', 'ocean', 'basin', 'reservoir', 'swimming_pool', 'dock']),
@@ -509,7 +510,7 @@ export class Water {
   reflect(world, camera) { const e = camera.matrixWorld.elements; return this.mirror.update(world, this.polys, camera.position, Math.atan2(e[8], e[10]), 1 - WET[3], isPool); }
   // sky: the scene's haze colour at the horizon (follows the light presets), deepening to blue overhead
   update(fog) {
-    this.time.value = performance.now() / 1000; if (this.polys.length) this.waves.update(performance.now());
+    this.time.value = clock.now() / 1000; if (this.polys.length) this.waves.update(clock.now());
     if (fog) { this.horizon.value.copy(fog); this.zenith.value.setRGB(fog.r * 0.42, fog.g * 0.6, fog.b * 0.95); }
   }
   dispose() { this.mirror.dispose(); this.waves.dispose(); for (const m of [this.mesh, this.pools]) if (m) { this.root.remove(m); m.geometry.dispose(); } this.pools = null; if (this.poolMat) this.poolMat.dispose(); this.cells.forEach((c) => { this.empty(c); if (c.land) this.empty(c.land); }); this.cells = []; if (this.shore) { this.empty(this.shore); this.empty(this.damp); } if (this.dampMat) this.dampMat.dispose(); this.creeks.dispose(); this.mat.dispose(); this.mesh = null; }
