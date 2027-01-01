@@ -625,6 +625,7 @@ export class Garage {
     this.root.querySelector('#gPanel').addEventListener('click', (e) => {
       const b = e.target.closest('[data-pick]'); if (b) { this.select(b.dataset.pick); return; }
       const bk = e.target.closest('[data-bike]'); if (bk) { if (bk.dataset.bike !== this.h.look().bike) { this.h.equip('bike', bk.dataset.bike); this.setRider(this.h.look()); this.bunnyhop(); this.renderPanel(); } return; }
+      const su = e.target.closest('[data-setup]'); if (su) { const [k, id] = su.dataset.setup.split(':'), at = su.closest('#gPanel').scrollTop; if (id !== this.h.look()[k]) { this.h.equip(k, id); if (k === 'tyres') this.setRider(this.h.look()); this.bunnyhop(); this.renderPanel(); this.root.querySelector('#gPanel').scrollTop = at; } return; }
       const y = e.target.closest('[data-you]'); if (y) { const [k, n] = y.dataset.you.split(':'), at = y.closest('#gPanel').scrollTop; this.h.equip('you', withPart(this.h.look().you, k, +n)); this.setRider(this.h.look()); this.renderPanel(); this.root.querySelector('#gPanel').scrollTop = at; return; }
       const w = e.target.closest('[data-wear]'); if (w) { this.wearPreset(+w.dataset.wear); return; }
       const sv = e.target.closest('[data-psave]'); if (sv) { if (this.h.progress.savePreset(+sv.dataset.psave, this.h.look())) { this.h.onChange?.(); this.renderPanel(); } return; }
@@ -778,7 +779,7 @@ export class Garage {
     const total = KINDS.reduce((n, k) => n + GEAR[k].length, 0), owned = KINDS.reduce((n, k) => n + GEAR[k].filter((g) => p.has(k, g.id)).length, 0);
     let html = '';
     if (this.station === 'bike') {
-      html = `<h3>Your bike</h3>${bikeCards(look.bike)}<p>${owned} of ${total} kit unlocked · ${say('shopWall', this.h.coarse)}</p><div class="gfit">${KINDS.map((k) => { const g = gearItem(k, look[k]); return `<button data-go="${k}"><i style="${sw(g)}"></i><span>${GEAR_KINDS[k]}</span><b>${esc(g.name)}</b></button>`; }).join('')}</div>` + this.presetsHTML();
+      html = `<h3>Your bike</h3>${bikeCards(look.bike, look)}<p>${owned} of ${total} kit unlocked · ${say('shopWall', this.h.coarse)}</p><div class="gfit">${KINDS.map((k) => { const g = gearItem(k, look[k]); return `<button data-go="${k}"><i style="${sw(g)}"></i><span>${GEAR_KINDS[k]}</span><b>${esc(g.name)}</b></button>`; }).join('')}</div>` + this.presetsHTML();
     } else if (this.station === 'you') {
       html = this.youHTML();
     } else if (this.station === 'trophy') {

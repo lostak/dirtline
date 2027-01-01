@@ -3,7 +3,7 @@ import { flyPose, tail } from './airpose.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { V, ik, UNSEEN, buildBody, wearHollows, wearShell, wearTights, bodyParts, isBodyGeo, headParts, ARM, THIGH, SHIN, ANKLE as ANKLE_AT, HEEL_DROP, BONES } from './body.js';
 import { HIP, SHOULDER, HEAD as HEAD_AT, ELBOW, HAND, KNEE, ANKLE } from './fall.js';
-import { FOOT } from './legs.js';
+import { DAB, FOOT } from './legs.js';
 import { off } from './style.js';
 import { newGrime, wearGrime } from './grime.js';
 import { wearCloth, blowCloth, newCloth } from './cloth.js';
@@ -38,7 +38,7 @@ function lampGeometry() {
   front.dispose(); rear.dispose();
   return (lampGeo = g);
 }
-export function buildRider({ frameColor = '#ff6a1a', jersey = '#1f6feb', helmet: helmetColor = '#f2f2f0', rims = '#9aa3ad', frameMetal = false, helmetMetal = false, ghost = false, grime = newGrime(), you = '', bike: kind = 'trail', detail = 1 } = {}) {   // detail 2: shapes for a look from close by (your own on High, the garage's)
+export function buildRider({ frameColor = '#ff6a1a', jersey = '#1f6feb', helmet: helmetColor = '#f2f2f0', rims = '#9aa3ad', frameMetal = false, helmetMetal = false, ghost = false, grime = newGrime(), you = '', bike: kind = 'trail', tyres = 'all', detail = 1 } = {}) {   // detail 2: shapes for a look from close by (your own on High, the garage's)
   const one = person(you), its = (k) => YOU[k].all[one[k]].color;   // (src/person.js)
   const g = new THREE.Group(), swing = new THREE.Group(); g.add(swing);   // swing: how it hangs in the air (src/airpose.js)
   const op = ghost ? { transparent: true, opacity: GHOSTLY.THERE, depthWrite: false, emissive: GHOSTLY.GLOW, emissiveIntensity: GHOSTLY.SHINE } : {};
@@ -48,7 +48,7 @@ export function buildRider({ frameColor = '#ff6a1a', jersey = '#1f6feb', helmet:
 
   // moving parts: the front end turns about the head tube and its lowers slide up the stanchions; the rear
   // wheel swings on the main pivot by the BB. The shape is shared by all riders, colours are this rider's.
-  const parts = bikeParts(kind, detail), joints = [], pieces = [];
+  const parts = bikeParts(kind, detail, tyres), joints = [], pieces = [];
   const STEER_AXIS = V(0, 0.16, 0.04).normalize(), FORK_AXIS = V(0, 0.43, 0.12).normalize();
   const joint = (o, set) => { for (const [coat, geo] of Object.entries(set)) pieces.push({ geo, coat, joint: joints.length }); joints.push(o); return o; };   // (drawn as one skin over these: src/onebike.js)
   const group = (set, parent, at) => { const o = new THREE.Group(); if (at) o.position.copy(at); parent.add(o); return joint(o, set); };
@@ -57,7 +57,7 @@ export function buildRider({ frameColor = '#ff6a1a', jersey = '#1f6feb', helmet:
   const seatstays = [-STAY.x, STAY.x].map((x) => { const t = joint(new THREE.Object3D(), parts.stays ? { frame: parts.stay } : {}); bike.add(t); return { t, x }; });
   const crank = group(parts.crank, bike, BB), P = { BB };
   const arms = [1, -1].map((side) => { const a = joint(new THREE.Object3D(), { parts: parts.arm }), pedal = joint(new THREE.Object3D(), { parts: parts.pedal }); crank.add(a, pedal); return { a, side, pedal }; });
-  const whole = oneBike(bikeGeo[kind + detail] ||= joinPieces(pieces, detail > 1 ? LESS.FINE : LESS.GRAIN), bikeM, joints); swing.add(whole);
+  const whole = oneBike(bikeGeo[`${kind} ${tyres} ${detail}`] ||= joinPieces(pieces, detail > 1 ? LESS.FINE : LESS.GRAIN), bikeM, joints); swing.add(whole);
 
   // rider: a skinned body (body.js), and the head on its own so the helmet camera can leave it out
   const body = new THREE.Group(); swing.add(body);
@@ -74,7 +74,7 @@ export function buildRider({ frameColor = '#ff6a1a', jersey = '#1f6feb', helmet:
   for (const m of head.children) m.userData.mat = m.material;
   body.add(...skin.meshes, ...skin.unseen, head);
 
-  g.userData = { swing, cloth, grime, bike, whole, wheels, crank, arms, body, skin, head, P, front, lowers, rear, saddle, seatstays, HB0, STEER_AXIS, FORK_AXIS, PIVOT, kind, detail, stiff: !bikeOf(kind).rear };
+  g.userData = { swing, cloth, grime, bike, whole, wheels, crank, arms, body, skin, head, P, front, lowers, rear, saddle, seatstays, HB0, STEER_AXIS, FORK_AXIS, PIVOT, kind, tyres, detail, stiff: !bikeOf(kind).rear };
   if (ghost) haunt(g); return g;
 }
 // A ghost is drawn after the trail it rides on (that lies over the ground and is see-through too: it wiped out the lower half of it), and only
@@ -121,7 +121,7 @@ export function disposeRider(g) {
 
 // The same rider in the other cut (detail: buildRider). Only the shapes are changed: new materials would mean a dozen graphics programs anew, and a halt
 export function recut(g, detail) {
-  const u = g.userData, k = u.kind + detail; if (u.detail === detail) return; if (!bikeGeo[k]) disposeRider(buildRider({ bike: u.kind, detail }));
+  const u = g.userData, k = `${u.kind} ${u.tyres} ${detail}`; if (u.detail === detail) return; if (!bikeGeo[k]) disposeRider(buildRider({ bike: u.kind, tyres: u.tyres, detail }));
   u.whole.geometry = bikeGeo[k]; u.skin.cut(detail); u.detail = detail;
 }
 
@@ -147,7 +147,7 @@ const FWD = new THREE.Vector3(0, 0, 1), Q1 = new THREE.Quaternion(), _v = new TH
 // wind: the speed through the air (m/s), for the clothes.
 // air: how far off the ground (0..1) and airRef, airRoll the pitch and lean it would have without tricks: it turns about its middle (src/airpose.js Airborne).
 // crashed: a slump, for a friend too far off to be given a fall of their own (poseFallen, below)
-export function poseRider(model, { wheel = 0, crank = 0, crouch = 0, steer = 0, fwdLean = 0, whip = 0, susp = 0, suspF, suspR, steerAngle, stance = 0.4, look = 0, stand = 0, lean = 0, crashed = false, spin = 0, wind = 0, air = 0, airRef = 0, airRoll = 0, foot = null, up = 0, post = 0, sit = 0, back = 0, sign = null, style = null }) {
+export function poseRider(model, { wheel = 0, crank = 0, crouch = 0, steer = 0, fwdLean = 0, whip = 0, susp = 0, suspF, suspR, steerAngle, stance = 0.4, look = 0, stand = 0, lean = 0, crashed = false, spin = 0, wind = 0, air = 0, airRef = 0, airRoll = 0, foot = null, dab = null, up = 0, post = 0, sit = 0, back = 0, sign = null, style = null }) {
   const u = model.userData; u.grime.value[2] = model.position.y;
   flyPose(u.swing, model.rotation, lean, air, airRef, airRoll); if (air > 0 && !crashed) look += tail(lean, air, airRoll);
   const F = foot && foot.k > 0 && !crashed && !(air > 0) ? foot : null, fk = F ? F.k : 0; if (F) { u.swing.position.set(0, 0, 0); u.swing.quaternion.setFromAxisAngle(FWD, -F.side * FOOT.TILT * fk); }   // (a foot down: src/legs.js)
@@ -195,6 +195,9 @@ export function poseRider(model, { wheel = 0, crank = 0, crouch = 0, steer = 0, 
   if (man > 0) { hip.y -= MANUAL_POSE.LOW * man; hip.z += MANUAL_POSE.BACK * man; chest.set(chest.x, 0.32 - c * 0.08, -0.42).applyAxisAngle(_w.set(1, 0, 0), -up * MANUAL_POSE.FOLD).add(_v.set(0, hip.y, hip.z)); }
   if (sign && sign.lean && !crashed) { chest.x += sign.lean * sign.hand * sign.k; hip.x += sign.lean * sign.hand * sign.k * 0.4; }   // over to whoever holds a hand out
   const feet = pedals.map(ankleOver);
+  if (dab && dab.k > 0 && !crashed && !(air > 0)) {   // (the inside foot out in a slide: src/legs.js; before it goes down for good where the slide ends in a stop)
+    const i = SIDE.indexOf(dab.side), k = dab.k, to = ankleOver(V(dab.side * DAB.OUT, dab.y - drop, DAB.AT), i); hip.x -= dab.side * DAB.HIP * k; feet[i].lerp(to, k); feet[i].x += dab.side * Math.sin(Math.PI * k) * 0.06;
+  }
   if (F) {
     hip.lerp(_v.set(F.side * 0.05, 0.945, 0), fk); chest.lerp(_v.set(F.side * 0.01, 1.375, -0.2), fk);
     const i = SIDE.indexOf(F.side), to = ankleOver(V(F.side * FOOT.OUT, F.y, FOOT.AT), i).sub(_v.set(0, drop, 0)).applyQuaternion(Q1.copy(u.swing.quaternion).invert()), up = Math.sin(Math.PI * fk) * 0.07; feet[i].lerp(to, fk).add(_v.set(F.side * up * 0.8, up, 0));

@@ -235,7 +235,7 @@ export class Forest {
     if (g[j] !== g[j]) g.set(footing(this.w.ground, x, z, girth(sort, 0) * sc), j);
     const up = (g[j] - y + low) / high, turn = (x * 5.31 + z * 2.17) % 6.283, r = girth(sort, up) * wideAt(habitOf(x, z), up) * sc;
     setFoot(im.full.mat, at * 16, x, g[j], z, g[j + 1], g[j + 2], r, turn, 0.75 + 0.35 * Math.min(1.4, sc));
-    from.full.mat[n * 16 + 7] = Math.max(0.001, up - r * (0.3 + 1.2 * Math.min(FOOT.STEEP, Math.hypot(g[j + 1], g[j + 2]))) / high);   // (its trunk ends there, on the side where the ground is lowest: STANDS_GLSL)
+    from.full.mat[n * 16 + 7] = Math.max(0.001, up + (FOOT.INSIDE - r * Math.min(FOOT.STEEP, Math.hypot(g[j + 1], g[j + 2]))) / high);   // (its trunk ends there: STANDS_GLSL)
     const c = from.full.col, f = sort === 'snag' ? (greyed[im.sort] ||= deadFoot(im.sort)) : ALIVE; for (let m = 0; m < 3; m++) im.full.col[at * 3 + m] = c[n * 3 + m] * f[m];
   }
   // Call every frame once the camera stands: of all that stands round the rider only what it can see is drawn. A crown is worth

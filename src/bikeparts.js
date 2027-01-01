@@ -9,6 +9,9 @@ const V = (x, y, z) => new THREE.Vector3(x, y, z);
 export const HB0 = V(0, 0.8, -0.47), PIVOT = V(0, 0.36, 0.12), BB = V(0, 0.33, 0.1), HUB = { rear: V(0, 0.37, 0.59), front: V(0, 0.37, -0.59) };
 export const STAY = { x: 0.066, top: V(0, 0.62, 0.3) };        // the seat stays: posed between the rocker and the rear hub
 export const TYRE = { R: 0.335, r: 0.043, KNOB: 0.008 };       // to the knobs' tops: R + r + KNOB
+// which tyres are on (src/setup.js): how high their knobs stand over the kind's own, how many are left out between them, and how long and wide each is. No higher at the knobs' tops: what they gain comes off the casing
+export const KNOBBLY = { all: { KNOB: 1, N: 1, BIG: 1 }, fast: { KNOB: 0.5, N: 1.25, BIG: 0.8 }, mud: { KNOB: 1.5, N: 0.64, BIG: 1 } };
+export const tyreShape = (kind, tyres = 'all') => { const T = TYRES[kind], K = KNOBBLY[tyres]; if (!K || K === KNOBBLY.all) return T; const KNOB = T.KNOB * K.KNOB; return (T[tyres] ||= { R: T.R + (T.KNOB - KNOB) / 2, r: T.r + (T.KNOB - KNOB) / 2, KNOB, N: K.N, BIG: K.BIG, gum: T === TYRES.jump }); };
 // the same height for every bike: fatter and knobblier for downhill, nearly bald on a dirt jumper
 export const TYRES = { trail: TYRE, dh: { R: 0.331, r: 0.0465, KNOB: 0.0085 }, electric: { R: 0.333, r: 0.0448, KNOB: 0.0082 }, jump: { R: 0.341, r: 0.0415, KNOB: 0.0035 } };
 export const CHAIN_X = 0.08;
@@ -45,7 +48,7 @@ export const PAINT = { black: '#16181d', alloy: '#8b939d', steel: '#5d636c', tyr
 function painted(g, name, T = TYRE) {
   const c = new THREE.Color(PAINT[name]), wall = new THREE.Color(PAINT.gum), n = g.attributes.position.count, a = new Float32Array(n * 3), P = g.attributes.position;
   // (a dirt jumper's tyres have tan side walls)
-  for (let i = 0; i < n; i++) { const q = name === 'tyre' && T === TYRES.jump && Math.hypot(P.getY(i), P.getZ(i)) < T.R + T.r * 0.45 ? wall : c; a.set([q.r, q.g, q.b], i * 3); }
+  for (let i = 0; i < n; i++) { const q = name === 'tyre' && (T === TYRES.jump || T.gum) && Math.hypot(P.getY(i), P.getZ(i)) < T.R + T.r * 0.45 ? wall : c; a.set([q.r, q.g, q.b], i * 3); }
   g.setAttribute('color', new THREE.BufferAttribute(a, 3)); g.setAttribute('tread', new THREE.BufferAttribute(name === 'tyre' ? treadOf(g, T) : new Float32Array(n), 1)); return g;
 }
 // how well dirt holds on to a tyre there, 0 .. 1: packed between the knobs, worn off their tops, less down the sides (src/grime.js)
@@ -133,8 +136,9 @@ const bow = (y, z, r, from, to, x, n = 14) => Array.from({ length: n + 1 }, (_, 
 
 // tyre: a round casing with separate knobs, pairs down the middle and a block on each shoulder, a half step apart
 function tyre(T) {
-  const casing = new THREE.TorusGeometry(T.R, T.r, fine ? 16 : 8, fine ? FINE.ROUND : 36).rotateY(Math.PI / 2), N = fine ? FINE.KNOBS : 38, pos = [], idx = [];
+  const casing = new THREE.TorusGeometry(T.R, T.r, fine ? 16 : 8, fine ? FINE.ROUND : 36).rotateY(Math.PI / 2), N = 2 * Math.round((fine ? FINE.KNOBS : 38) * (T.N || 1) / 2), B = T.BIG || 1, pos = [], idx = [];
   const knob = (a, v, wide, long) => {   // a: round the wheel, v: across the tread from its middle
+    wide *= B; long *= B;
     const c = [];
     for (const [lift, k] of [[-0.004, 1.15], [T.KNOB, 0.85]]) for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
       const A = a + i * long * k / (2 * T.R), W = v + j * wide * k / (2 * T.r), R = T.R + Math.cos(W) * (T.r + lift);
@@ -151,7 +155,7 @@ function tyre(T) {
 // the sprockets at the back, big ones inside; the chain lies on ON
 const cog = (k) => ({ r: 0.076 - k * 0.0056, x: 0.044 + k * 0.0034 }), ON = 8;
 // spokes, rim, hub, disc (and the gears at the back), about the wheel's own centre
-function wheel(back, kind) {
+function wheel(back, kind, tyres) {
   const spokes = [];
   for (let i = 0; i < 28; i++) { const q = i * Math.PI / 14, h = q + (i % 4 < 2 ? 0.9 : -0.9), s = i % 2 ? 1 : -1; spokes.push(rod(V(0.03 * s, Math.cos(h) * 0.026, Math.sin(h) * 0.026), V(0.004 * s, Math.cos(q) * 0.29, Math.sin(q) * 0.29), 0.0022, { n: 3 })); }
   const line = [[0.283, -0.004], [0.291, -0.016], [0.306, -0.0165], [0.306, 0.0165], [0.291, 0.016], [0.283, 0.004], [0.283, -0.004]];
@@ -166,7 +170,7 @@ function wheel(back, kind) {
   const steel = [], alloy = [...disc, rod(V(-0.064, 0, 0), V(0.064, 0, 0), 0.016), rod(V(-0.04, 0, 0), V(-0.024, 0, 0), 0.03, { n: 12 }), rod(V(0.024, 0, 0), V(0.036, 0, 0), 0.03, { n: 12 })];
   if (back && fine && kind !== 'jump') for (let k = 0; k < FINE.COGS; k++) { const { r, x } = cog(k); (k % 2 ? steel : alloy).push(plate(x, 0.0135, r + 0.002, 0.0018, 0, Math.round(2 * Math.PI * r / FINE.LINK), !k, 0.0045)); }
   else if (back) for (let k = 0; k < (kind === 'jump' ? 1 : 6); k++) alloy.push(kind === 'jump' ? plate(CHAIN_X, 0.018, 0.042, 0.004, 0, 13) : plate(0.044 + k * 0.0062, 0.018, 0.078 - k * 0.0098, 0.0028, 0, 24 - k * 3, !k));
-  return byMaterial({ rim: [rim, ...spokes], alloy, ...(steel.length ? { steel } : {}), black, tyre: [tyre(TYRES[kind])] }, TYRES[kind]);
+  return byMaterial({ rim: [rim, ...spokes], alloy, ...(steel.length ? { steel } : {}), black, tyre: [tyre(tyreShape(kind, tyres))] }, tyreShape(kind, tyres));
 }
 
 function build(kind = 'trail') {
@@ -290,9 +294,10 @@ function build(kind = 'trail') {
 
 const parts = {}, all = new Set();
 /** detail 2: the finer one for a bike seen from close by (above, FINE) */
-export function bikeParts(kind = 'trail', detail = 1) {
-  const key = kind + detail; if (parts[key]) return parts[key];
+export function bikeParts(kind = 'trail', detail = 1, tyres = 'all') {
+  const key = `${kind} ${tyres} ${detail}`; if (parts[key]) return parts[key];
   const walk = (o) => { if (o.isBufferGeometry) all.add(o); else if (typeof o === 'object') Object.values(o).forEach(walk); };
-  fine = detail > 1; try { parts[key] = build(kind); } finally { fine = false; } walk(parts[key]); return parts[key];
+  const own = tyres !== 'all' && bikeParts(kind, detail);   // (the same bike, but for its wheels)
+  fine = detail > 1; try { parts[key] = !own ? build(kind) : { ...own, wheels: [true, false].map((back) => wheel(back, kind, tyres)) }; } finally { fine = false; } walk(parts[key]); return parts[key];
 }
 export const isBikeGeo = (g) => all.has(g);

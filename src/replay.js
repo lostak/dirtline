@@ -9,7 +9,7 @@
 // air/ref/roll: turning about its middle in the air (src/airpose.js),
 // up: the front wheel in the air in a manual (src/manual.js), fall/ft: in a crash, which one it is (0: none) and how many seconds in (the falls themselves are kept by main.js),
 // bars/tail/sup/noh: tricks with the hands and feet (src/style.js)
-export const FIELDS = ['x', 'y', 'z', 'yaw', 'pitch', 'lean', 'steer', 'susp', 'crouch', 'wheel', 'crank', 'crash', 'spin', 'speed', 'fwd', 'sf', 'sr', 'da', 'stance', 'look', 'stand', 'air', 'ref', 'roll', 'fall', 'ft', 'up', 'bars', 'tail', 'sup', 'noh', 'cut'];
+export const FIELDS = ['x', 'y', 'z', 'yaw', 'pitch', 'lean', 'steer', 'susp', 'crouch', 'wheel', 'crank', 'crash', 'spin', 'speed', 'fwd', 'sf', 'sr', 'da', 'stance', 'look', 'stand', 'air', 'ref', 'roll', 'fall', 'ft', 'up', 'bars', 'tail', 'sup', 'noh', 'skid', 'cut'];
 const N = FIELDS.length;
 const I = Object.fromEntries(FIELDS.map((f, i) => [f, i]));
 const ANGLES = new Set([I.yaw, I.pitch, I.lean, I.bars, I.tail]);   // wrap the short way round

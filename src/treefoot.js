@@ -11,34 +11,31 @@ export const FOOT = {
   NEAR: { low: 20, medium: 28, high: 36 },   // m
   LEAST: 0.45,                                // a tree smaller than this (scale) is a sapling: it has none to speak of
   ROOTS: [1, 0.72, 1.2, 0.6, 0.95], AT: [0, 1.36, 2.4, 3.75, 4.95],   // how far each runs out, and which way (radians)
-  // from the trunk down: [m up, how thick between the roots, and how much further out a root is (trunk radii)]. The top ring lies inside the
-  // trunk, the last one just on the ground: that is drawn a little further off than it is (SINK in src/world.js), so what goes under it still shows
-  ROWS: [[0.8, 0.88, 0], [0.42, 1.04, 0.12], [0.17, 1.16, 0.55], [0.07, 1.26, 1.5], [0.005, 1.34, 3.1]],
-  WIDE: 0.2,                                  // radians to a root's flank, at the trunk
-  CLIMB: [0.55, 0.85, 1.2],                   // how high up the trunk it reaches between two roots, at a root's flank and along its crest (of ROWS)
+  BEND: [0.4, -0.5, 0.35, 0.55, -0.4],        // and how far it has turned aside by its end (radians): no root runs out straight
+  // from the trunk down: [m up, how thick between the roots, how much further out a root is, and half its width (trunk radii)]. The top ring lies inside
+  // the trunk, whose sides are flat, the last one just on the ground: that is drawn a little further off than it is (SINK in src/world.js), so what goes under it still shows
+  ROWS: [[0.72, 0.8, 0, 0.22], [0.4, 1.02, 0.08, 0.34], [0.17, 1.14, 0.5, 0.38], [0.075, 1.24, 1.25, 0.32], [0.005, 1.34, 2.3, 0.27]],
+  BLUNT: 0.24,                                // how far a root's flanks end before its crest (trunk radii): a round end, no spike
+  CLIMB: [0.75, 0.9, 1.1],                    // how high up the trunk it reaches between two roots, at a root's flank and along its crest (of ROWS)
+  LOST: [0.1, 0.24, 0.28],                   // soil, needles or snow lie over a root's end, more and more: m (of the shape's own) over the ground it starts from, and from how far out, over how far
   SPAN: 0.6, REACH: 2.6, OVER: 0.7,           // m each way over which the slope it stands on is taken, or so many times the trunk's radius: an old maple's roots go further than
                                               // that; and where the ground bends down all round, how much of the bend it is let down by, or you would look in under its roots
+  INSIDE: 0.12,                               // m over the ground, on its lowest side, that the trunk itself ends: inside the foot, for what goes under the ground would show
   STEEP: 1.1,                                 // and the steepest it follows
   SOIL: 0.72,                                 // how much darker its ends are
 };
-const TAU = Math.PI * 2, R0 = 0.17;   // (m: the trunk the shape is made for)
+const TAU = Math.PI * 2, R0 = 0.17, HIGH = 1;   // (m: the trunk the shape is made for, and how far up its bark is where the shape leaves it)
 
-// the ways round the shape has corners at: the crest of every root, both its flanks, and the middle of the gap to the next
-export function rays() {
-  const out = [], n = FOOT.AT.length;
-  FOOT.AT.forEach((a, i) => {
-    const next = FOOT.AT[(i + 1) % n] + (i === n - 1 ? TAU : 0);
-    out.push([a - FOOT.WIDE, i, 0.42], [a, i, 1], [a + FOOT.WIDE, i, 0.42], [(a + next) / 2, i, 0]);
-  });
-  return out.sort((p, q) => p[0] - q[0]);
-}
+// the corners round the shape: [which root, where on it: -1, 1 its flanks, 0 its crest, null the middle of the gap to the next]
+export const rays = () => FOOT.AT.flatMap((_, i) => [[i, -1], [i, 0], [i, 1], [i, null]]);
 // the corners, row by row: [x, y, z]
 export function footPoints() {
-  const W = rays();
-  return FOOT.ROWS.map(([y, thick, out]) => W.map(([a, i, k]) => {
-    // (a root keeps its width as it runs out, so its flanks close in on its crest)
-    const far = thick + out * FOOT.ROOTS[i], near = thick, b = k > 0 && k < 1 ? FOOT.AT[i] + (a - FOOT.AT[i]) * Math.min(1, 1.6 / far) : a, r = R0 * (k > 0 ? near + (far - near) * (k < 1 ? 0.7 : 1) : near);
-    const up = y * FOOT.CLIMB[k === 1 ? 2 : k ? 1 : 0]; return [Math.cos(b) * r, k === 1 || !out ? up : Math.max(0, up - 0.02 * out), Math.sin(b) * r];
+  const W = rays(), n = FOOT.AT.length, most = FOOT.ROWS.at(-1)[2];
+  return FOOT.ROWS.map(([y, thick, out, half]) => W.map(([i, side]) => {
+    if (side === null) { const a = (FOOT.AT[i] + FOOT.AT[(i + 1) % n] + (i === n - 1 ? TAU : 0)) / 2; return [Math.cos(a) * thick * R0, Math.max(0, y * FOOT.CLIMB[0] - 0.02 * out), Math.sin(a) * thick * R0]; }
+    // (a root keeps its width as it runs out, and its end is round)
+    const far = thick + out * FOOT.ROOTS[i], a = FOOT.AT[i] + FOOT.BEND[i] * (out / most) ** 2, r = side ? Math.sqrt(far * far - half * half) - FOOT.BLUNT * out / most : far, w = side * half;
+    return [(Math.cos(a) * r - Math.sin(a) * w) * R0, side ? Math.max(0, y * FOOT.CLIMB[1] - 0.02 * out) : y * FOOT.CLIMB[2], (Math.sin(a) * r + Math.cos(a) * w) * R0];
   }));
 }
 // sort: 'spruce', 'pine', or the broadleaf that grows here (src/kin.js)
@@ -50,8 +47,8 @@ export function footGeometry(sort) {
     const r = Math.hypot(p[0], p[2]), s = q[0] * p[0] + q[1] * r + q[2] * p[2] < 0 ? -1 : 1; return [q[0] * s, Math.max(q[1] * s, 0), q[2] * s];   // (out and up)
   }));
   const at = (j, k) => {
-    const q = k % n, t = j / last, s = 1 - (1 - FOOT.SOIL) * t; let len = 0; for (let i = 1; i <= j; i++) len += Math.hypot(...P[i][q].map((w, m) => w - P[i - 1][q][m]));
-    return [P[j][q], nor[j][q], [0, 1, 2].map((m) => (up[m] + (foot[m] - up[m]) * t) * s), [(k / n) * wrapOf(R0), 1.6 - len, id]];   // (the bark runs on down the root)
+    const q = k % n, t = j / last, s = 1 - (1 - FOOT.SOIL) * t, p = P[j][q], len = FOOT.ROWS[0][0] - p[1] + Math.max(0, Math.hypot(p[0], p[2]) - 1.1 * R0);
+    return [P[j][q], nor[j][q], [0, 1, 2].map((m) => (up[m] + (foot[m] - up[m]) * t) * s), [(k / n) * wrapOf(R0), HIGH - len, id]];   // (the bark runs on down the root, as high up as the trunk's is there)
   };
   for (let j = 0; j < last; j++) for (let k = 0; k < n; k++) for (const [a, b] of [[j, k], [j, k + 1], [j + 1, k], [j, k + 1], [j + 1, k + 1], [j + 1, k]]) L.v(...at(a, b));
   return shared(L.geometry());
@@ -75,6 +72,8 @@ export const FRONT_GLSL = `
   if (stands.x > 0.5 || stands.y > 0.0 && aFol.z < -0.5) { float fd = length(mvPosition.xyz), fp = min(${FRONT.MOST.toFixed(2)}, ${(FRONT.BEFORE + PULL[0]).toFixed(3)} + ${PULL[1].toFixed(4)} * fd * fd); gl_Position.z += projectionMatrix[3][2] * fp / max(fd - fp, 0.1); }
 #endif`;
 // at the start of main()
+// the soil, the needles or the snow a root runs out under: vFall.z (src/foliage.js) is how far it has gone, 0 .. 1
+export const FOOT_GLSL = `if (stands.x > 0.5) vFall.z = clamp(1.0 - position.y / ${FOOT.LOST[0].toFixed(2)}, 0.0, 1.0) * clamp((length(position.xz) - ${FOOT.LOST[1].toFixed(2)}) / ${FOOT.LOST[2].toFixed(2)}, 0.0, 1.0);`;
 export const STANDS_READ = '\n#ifdef USE_INSTANCING\nreadMatrix();\n#endif\n';
 const made = {};
 export const footOf = (sort) => (made[sort] ||= footGeometry(sort));

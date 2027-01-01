@@ -70,3 +70,8 @@ test('in the world: three draws near you and none far off, nothing grows there, 
   let late = null; const L = new Courts(root, { region: 'west', ground: () => late, free: () => true }); L.set({ grounds: [ground(box(36, 18))], sports: [says('tennis')] }); L.update(0, 0); while (L.work) L.tick(); assert.equal(root.children.length, 0); assert.equal(L.on(0, 0), false); late = 100; L.wait = 1e-9; L.update(0, 0); while (L.work) L.tick(); assert.equal(root.children.length, 3, 'when the ground is in');
   assert.equal(floorMaterial().customProgramCacheKey().includes('dl-court-1'), true); assert.equal(netMaterial().depthWrite, false);
 });
+test('which courts are near is the same asked through the big squares as asked of them all', () => {
+  const C = new Courts(new THREE.Group(), { region: 'west', ground: flat, free: () => true, snow: () => false }); C.list = Array.from({ length: 300 }, (_, i) => ({ kind: 'court', c: [((i * 977) % 2000) - 1000, ((i * 613) % 2000) - 1000], hl: 6 + (i % 30), hw: 4 + (i % 11), a: i, u: [Math.cos(i), Math.sin(i)], v: [-Math.sin(i), Math.cos(i)] }));
+  const S = new Courts(new THREE.Group(), C.o); S.list = C.list; S.about = () => S.list; let some = 0;
+  for (let k = 0; k < 6000; k++) { const x = ((k * 331.7) % 2200) - 1100, z = ((k * 173.3) % 2200) - 1100, a = C.near(x, z), b = S.near(x, z); assert.deepEqual(a.map((p) => p.a), b.map((p) => p.a)); some += a.length > 0; } assert.ok(some > 200, `${some}`); assert.ok(C.big.size < C.cells.size / 20);
+});
