@@ -77,7 +77,7 @@ export class Terrain {
   hip(p, v) { return hipOff(this.features, p, v); }
   wall(x, z) { return wallAt(this.features, x, z); }
   // how high the jumps, rollers and berms are there, over base
-  built(x, z) { const h = this.features ? this.features.height(x, z, (this.baseFn ||= (a, b) => this.base(a, b)), this.epoch || 0) : 0; return this.bags && this.bags.all.length ? Math.max(h, this.bags.high(x, z)) : h; }   // (bags: src/airbag.js)
+  built(x, z) { const h = this.features ? this.features.height(x, z, (this.baseFn ||= (a, b) => this.base(a, b)), this.epoch || 0) : 0; return this.bags && this.bags.all.length || this.pumps && this.pumps.all.length ? Math.max(h, setUp(this, x, z)) : h; }
   normal(x, z, e = 0.6) {
     if (this.bridges && this.bridges.tilt) { const up = this.bridges.tilt(x, z, this.base(x, z)); if (up) return up; }   // (a deck: not what lies beside it; and beside one, not the deck)
     const bare = !!this.bridges && this.bridges.at(x, z, this.base(x, z)) == null, hx = this.height(x + e, z, bare) - this.height(x - e, z, bare);
@@ -86,6 +86,9 @@ export class Terrain {
     return { x: nx / L, y: ny / L, z: nz / L };
   }
 }
+
+// what riders put up there: an air bag (src/airbag.js), a pump track (src/pumptrack.js)
+const setUp = (T, x, z) => Math.max(T.bags ? T.bags.high(x, z) : 0, T.pumps && !(T.features && T.features.more) ? T.pumps.high(x, z, T.baseFn ||= (a, b) => T.base(a, b)) : 0);
 
 // A flat-ish procedural field for tests and offline play.
 export class TestTerrain {
@@ -105,6 +108,6 @@ export class TestTerrain {
     return b + this.built(x, z) + (this.detail ? this.detail.height(x, z) : 0);
   }
   // how high the jumps, rollers and berms are there, over base
-  built(x, z) { const h = this.features ? this.features.height(x, z, (this.baseFn ||= (a, b) => this.base(a, b)), this.epoch || 0) : 0; return this.bags && this.bags.all.length ? Math.max(h, this.bags.high(x, z)) : h; }   // (bags: src/airbag.js)
+  built(x, z) { const h = this.features ? this.features.height(x, z, (this.baseFn ||= (a, b) => this.base(a, b)), this.epoch || 0) : 0; return this.bags && this.bags.all.length || this.pumps && this.pumps.all.length ? Math.max(h, setUp(this, x, z)) : h; }
   normal(x, z, e = 0.6) { return Terrain.prototype.normal.call(this, x, z, e); }
 }

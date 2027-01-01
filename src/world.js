@@ -872,6 +872,12 @@ export class World {
   deck(x, z) { return !!this.bridges && this.bridges.under(x, z) || !!this.bags && this.bags.all.length > 0 && this.bags.high(x, z) > 0; }   // are there boards (or a kicker, or an air bag) over or under it?
   // the air bags that stand here (src/airbag.js), and the one at (x, z)
   setBags(bags) { this.bags = this.terrain.bags = bags; }
+  // the pump tracks (src/pumptrack.js)
+  setPumps(pumps) { this.pumps = this.terrain.pumps = pumps; this.withPumps(); }
+  // (what grows, lies or stands on the land asks the jumps' index if it may: one answers for the other. The index is a new one when a park's trails come in)
+  withPumps() { const P = this.pumps, T = this.terrain; if (!P || !this.features || this.features.more) return; this.features.more = (x, z, base) => (P.all.length ? P.high(x, z, base || (T.baseFn ||= (a, b) => T.base(a, b))) : 0); }
+  // its trees once more, round (x, z): those where something was set up go, and come back after it
+  replant(x, z, r) { for (const t of this.tiles.values()) if (t.treeRaw && (t.trees || t.planting) && rectDist(t.bounds, x, z) < r) this.plantSoon(t, t.treeRaw); }
   bag(x, z) { return this.bags && this.bags.all.length ? this.bags.bag(x, z) : null; }
   // are the tyres on planks at (x, z): a bridge's deck, or a wooden jump?
   onWood(x, z) {
@@ -900,6 +906,7 @@ export class World {
   bareRock(x, z) { return SLAB_U.value[0] > 1 || WET[3] > 0.5 || this.roads.at(x, z) ? 0 : this.features && this.features.height(x, z) > 0.02 ? (this.rockWays() && this.rockWays()(x, z) < 6 ? 1 : 0) : slabAt(x, z, woodsRound((a, b) => this.canopyAt(a, b), x, z) || 0); }
   surface(x, z) {
     if (this.bags && this.bags.all.length) { const s = this.bags.surface(x, z, () => this.solid(x, z)); if (s) return s; }
+    if (this.pumps && this.pumps.all.length) { const s = this.pumps.surface(x, z); if (s) return s; }
     return this.solid(x, z);
   }
   solid(x, z) {
@@ -1590,7 +1597,7 @@ export class World {
       // keep trails, lift lines and jumps clear
       const near = this.index.nearest(x, z, 4.5, (tr) => tr.kind !== 'run');
       if (near && near.dist < near.trail.width / 2 + 1.8) continue;
-      if (this.nearLift(x, z, 10) || this.liftFoot(x, z) || this.tableNear(x, z)) continue;
+      if (this.nearLift(x, z, 10) || this.liftFoot(x, z) || this.tableNear(x, z) || this.pumps && this.pumps.clears(x, z)) continue;
       yield* this.surveyed(x, z);
       if (this.wet(x, z) || this.gardens.on(x, z, 0.9) || this.courts && this.courts.on(x, z, 1.4) || this.wayside && this.wayside.on(x, z, 0.9)) continue;          // dark lakes read as canopy in the photo; no trees through roofs
       let y = this.terrain.ground(x, z), sc = arr[i * 3 + 2];

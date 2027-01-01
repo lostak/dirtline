@@ -3,6 +3,7 @@
 // landed counts as one, any other puts you into the air, and the game says how much was missing. Over the wire goes only where it
 // stands, which way, and for how long still. This file is the rules, pure (tests/airbag.accuracy.test.js); what one sees is src/airbag-look.js,
 // fetched when the first one goes up. Metres along it (s) go from the foot of the kicker downhill, across it (c) to the right.
+import { Stands } from './stands.js';
 export const BAG = {
   LAST: 1200, REST: 15000, N: 4,     // s one stands, ms between two you put up, how many stand at a time
   R: 7, END: 0.95, HALF: 1.5,       // m, rad, m: the kicker is a piece of a circle up to this angle over the hill, so wide to either side
@@ -98,22 +99,11 @@ export function cleanBag(m) {
 }
 export const bagWords = (name) => `${name} put up an air bag`;
 
-// All that stand on this mountain. now: s by the clock on the wall
-export class Bags {
-  constructor() { this.look = null; this.all = []; this.turn = 0; this.asked = null; this.dents = []; this.on = new Map(); }
-  reset() { this.all = []; this.dents = []; this.on.clear(); this.turn++; this.asked = null; if (this.look) this.look.clear(); }
-  // one goes up, or is heard of. One rider has one: a new one takes the old one's place. -> it, and whether it is news
-  put(id, x, z, yaw, run, now, s = BAG.LAST) {
-    const was = this.all.find((b) => b.id === id); if (was && Math.hypot(was.x - x, was.z - z) < 2) { was.till = Math.max(was.till, now + s); return { b: was, news: false }; }
-    const near = this.all.find((b) => b.id !== id && Math.hypot(b.x - x, b.z - z) < FOOT + BAG.RUN[1]); if (near) return { b: near, news: false };   // (never one in another's way)
-    const b = { id, x, z, yaw, run, till: now + s, key: ++this.turn }; b.d = wayOf(b); this.all = this.all.filter((q) => q.id !== id); this.all.push(b); if (this.all.length > BAG.N) this.all.shift(); return { b, news: true };
-  }
-  take(id) { const n = this.all.length; this.all = this.all.filter((b) => b.id !== id); if (this.all.length !== n) this.turn++; return this.all.length !== n; }
-  // those whose time is up go; not while somebody is at it (busy(b))
-  step(now, busy) { const n = this.all.length; this.all = this.all.filter((b) => now < b.till || busy(b)); if (this.all.length !== n) this.turn++; if (this.asked && (now > this.asked.till || !this.all.includes(this.asked.b))) this.asked = null; }
-  ask(name, b, now) { this.asked = { name, b, till: now + BAG.ASK }; }
-  invited(now) { const a = this.asked; return a && now <= a.till ? a : null; }
-  mine(id, now) { const b = this.all.find((q) => q.id === id); return b && b.till > now ? b : null; }
+// All that stand on this mountain
+export class Bags extends Stands {
+  constructor() { super(BAG, FOOT + BAG.RUN[1]); this.dents = []; this.on = new Map(); }
+  reset() { super.reset(); this.dents = []; this.on.clear(); }
+  put(id, x, z, yaw, run, now, s) { return super.put(id, x, z, yaw, { run }, now, s); }
   // the one whose place (x, z) is in: run-up, kicker, bag and a little round them
   at(x, z, more = 0) { for (const b of this.all) { const [s, c] = whereOn(b, x, z); if (s > -b.run - 4 - more && s < FOOT + 2 + more && Math.abs(c) < BAG.WIDE + 1 + more) return b; } return null; }
   // for the ground (src/terrain.js): m it stands over the hill

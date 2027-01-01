@@ -5,6 +5,7 @@ import { BAG, WELL, FOOT, HEAD, KICK, bagAt, kickerAt, spotOn } from './airbag.j
 import { Shape } from './lifts.js';
 import { wettenAs } from './rain.js';
 import { grained } from './woodgrain.js';
+import { featherFlag } from './featherflag.js';
 
 export const DENTS = 6;   // how many are pressed in at once
 const PLY = '#d2b283', RAIL = '#b08a58', STEEL = '#8d959b', ORANGE = '#ff6a1f', NAVY = '#123a5c', DARK = '#1b1d20', f = (v) => v.toFixed(3);
@@ -71,11 +72,7 @@ export function kickerShape(b, ground) {
   }
   for (const s of [3.3, KICK.len - 0.1]) { const h = kickerAt(s, 0) - 0.1; M.tube(P(s, -H + 0.06, 0.1), P(s, H - 0.06, h), 0.018, 0.018, 4, STEEL).tube(P(s, H - 0.06, 0.1), P(s, -H + 0.06, h), 0.018, 0.018, 4, STEEL); }
   // a tall flag on either side of the take-off, cut like a feather
-  for (const k of [-1, 1]) {
-    const F = P(KICK.len - 0.8, k * (H + 1.1)), HIGH = 4.3, W = 0.8, B = 0.66, n = 18, line = (t) => { const e = Math.max(0, t - B) / (1 - B); return [F[0], F[1] + HIGH * (Math.min(t, B) + (1 - B) * 0.7 * Math.sin(e * Math.PI / 2)), F[2] - W * e * e]; }, edge = (t) => { const q = line(t), low = Math.max(0, (t - 0.2) / 0.13); return [q[0], q[1] - 0.12 * W, F[2] - Math.max(F[2] - q[2], W * Math.min(1, low))]; };
-    let p = [F[0], F[1] - 0.3, F[2]]; for (let i = 1; i <= n; i++) { const q = line(i / n); M.tube(p, q, 0.026 - i * 0.0009, 0.0251 - i * 0.0009, 5, STEEL); p = q; }
-    for (let i = 4; i < n; i++) { const t0 = Math.max(0.2, i / n), t1 = (i + 1) / n, col = i === 7 || i === 8 ? '#e9ecec' : k > 0 ? ORANGE : NAVY, Q = [line(t0), line(t1), edge(t1), edge(t0)]; M.quad(...Q, col).quad(...Q.reverse(), col); }
-  }
+  for (const k of [-1, 1]) featherFlag(M, P(KICK.len - 0.8, k * (H + 1.1)), [0, 1], k > 0);
   // along the run-up: short stakes with a pennant, orange on the right, navy on the left
   for (let s = -6; s >= -b.run; s -= 8) for (const k of [-1, 1]) { const F = P(s, k * 1.75), col = k > 0 ? ORANGE : NAVY; M.tube([F[0], F[1] - 0.2, F[2]], [F[0], F[1] + 0.85, F[2]], 0.014, 0.012, 5, '#e9ecec', true); const T = [[F[0], F[1] + 0.83, F[2]], [F[0], F[1] + 0.58, F[2]], [F[0], F[1] + 0.705, F[2] - 0.34]]; for (const v of T) M.v(v, col); for (const v of [...T].reverse()) M.v(v, col); }
   // the fan: a drum in a cage, its hose into the side of the bag
