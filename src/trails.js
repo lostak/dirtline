@@ -243,11 +243,11 @@ export function featureProfile(f, a) {
   if (f.kind === 'drop') return dropProfile(f, a);
   if (f.kind === 'roller') { const t = (a + half) / f.len; return f.h * Math.sin(Math.PI * t) ** 2; }
   // tabletop: concave kicker, flat deck, mirrored landing (rideable both ways)
-  const ramp = f.ramp, deck = f.len - 2 * ramp;
+  const ramp = f.ramp, land = f.land || ramp, deck = f.len - ramp - land;   // (land: a kicker's landing, longer than its lip and one way only: src/pieces.js)
   const u = a + half;
   if (u < ramp) { const t = u / ramp; return f.h * t * t; }
   if (u < ramp + deck) return f.gap ? f.h - pit(f, a, deck) : f.h;
-  const t = (f.len - u) / ramp; return f.h * t * t;
+  const t = (f.len - u) / land; return f.h * t * t;
 }
 
 // Gap jumps: a tabletop whose deck was never filled in. Between the two lips is a pit you clear, or roll through when you are slow. TRAILS:
@@ -285,7 +285,7 @@ export function gapAhead(index, p, dir) {
 // how far below the lip of a tabletop's take-off (or its landing's) a spot along it is, m: less than 0 on its deck. Rollers and berms have none: far below it, all of them (a berm
 // more than BANKED: that is how the paint knows one)
 export const BANKED = 15;
-export const belowLip = (f, a) => (f.kind === 'table' ? Math.abs(a) - (f.len / 2 - f.ramp) : f.kind === 'drop' ? a - edgeOf(f) : f.kind === 'berm' ? BANKED + 5 : 9);
+export const belowLip = (f, a) => (f.kind === 'table' ? Math.abs(a) - (f.len / 2 - (a > 0 && f.land || f.ramp)) : f.kind === 'drop' ? a - edgeOf(f) : f.kind === 'berm' ? BANKED + 5 : 9);
 // is (x, z) on the side of a built one that grass has grown up on, clear of what is ridden? (planks have bare soil thrown up against them)
 export const GROWN = { FROM: 1.2, BERM: 0.35 };
 export function grownSide(f, x, z) {

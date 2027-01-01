@@ -36,7 +36,7 @@ test('the code tells of every piece, and only of what there is', () => {
 
 test('what you put there is what is built, and where', () => {
   const P = filled(T, 3, rng(8), LAND), { trail } = make(P), F = planFeatures([trail]), idx = new FeatureIndex(F); assert.equal(blocking([trail], idx).size, 0);
-  const want = { table: P.filter((q) => ['jump', 'gap'].includes(PIECES[q.k].id)).length, roller: P.filter((q) => PIECES[q.k].id === 'rollers').reduce((n, q) => n + PIECES[q.k].sizes[q.size], 0) + P.filter((q) => PIECES[q.k].id === 'drop').length };
+  const want = { table: P.filter((q) => ['jump', 'gap', 'kicker'].includes(PIECES[q.k].id)).length, roller: P.filter((q) => PIECES[q.k].id === 'rollers').reduce((n, q) => n + PIECES[q.k].sizes[q.size], 0) + P.filter((q) => PIECES[q.k].id === 'drop').length };
   for (const k in want) assert.equal(F.filter((f) => f.kind === k).length, want[k], k); assert.equal(F.filter((f) => f.wall).length, P.filter((q) => PIECES[q.k].id === 'wall').length, 'walls'); assert.equal(ownDecks([trail]).length, P.filter((q) => ['bridge', 'log', 'saw'].includes(PIECES[q.k].id)).length, 'decks');
   for (const q of P) { const id = PIECES[q.k].id, m = pointAt(trail.pts, q.s), d = Math.min(...F.map((f) => Math.hypot(f.x - m.x, f.z - m.z)), ...ownDecks([trail]).map((b) => Math.hypot(b.cx - m.x, b.cz - m.z))); assert.ok(d < (id === 'rollers' ? 3.3 : id === 'log' ? 2.2 : id === 'bridge' ? 3 : 1.2), `${id} at ${q.s} is ${d.toFixed(2)} m off`); }
   // nothing else: no jump by luck. With none at all there are only the berms in its bends
@@ -90,4 +90,11 @@ test('it rides: down a full one with the trail\'s help, over everything, without
     assert.ok(s >= trail.len - 12.5, `trail ${i}: got to ${s.toFixed(0)} of ${trail.len.toFixed(0)} m`);
   }
   assert.equal(falls, 0, `${falls} falls`); assert.ok(air > rides * 3, `${air} times in the air`); assert.ok(drops > 0, 'the drops became drops');
+});
+test('a kicker throws higher and longer than a jump as high, comes down on a landing of its own, and forgives every speed', () => {
+  const H = (x, z) => 900 + z * 0.14, pts = Array.from({ length: 60 }, (_, i) => ({ x: 0, z: -i * 10 })), fly = (k, size, v) => { const q = { k: KIND[k], size, s: 60 }, w = new TestTerrain(H); w.features = new FeatureIndex(ownFeatures({ id: 't', pts, own: [q] })); w.surface = () => ({ grip: 1, roll: 0.02, onTrail: true, dir: null, dist: 0 });
+    const b = newBike(0, 0, 0, 0), from = -60 + halfOf(q) + 3; placeBike(w, b, 0, from, 0); b.v = { x: 0, y: -v * 0.14, z: -v }; let air = 0, high = 0, down = 0; for (let t = 0; t < 7; t += 1 / 120) for (const e of step(w, b, { pedal: b.grounded && b.speed < v ? 1 : 0, brake: 0, steer: 0, lean: b.grounded ? 0 : 1, hop: false, trick: false }, 1 / 120)) { assert.notEqual(e.type, 'crash', `${k} ${size} at ${v}: ${e.why}`); if (e.type === 'land' && e.airtime > air) { air = e.airtime; high = e.height ?? 0; down = -b.p.z; } } return { air, high, down }; };
+  const of = PIECES[KIND.kicker].sizes; assert.deepEqual(of, [...of].sort((a, b) => a - b)); for (const size of [0, 1, 2]) { for (let v = 2; v <= 15; v += 1) fly('kicker', size, v); const a = fly('kicker', size, 11 + size); assert.ok(a.air > 0.85 && a.air < 1.8, `${size}: ${a.air}`); }
+  const j = PIECES[KIND.jump].sizes.indexOf(of[0]), a = fly('kicker', 0, 13), b = fly('jump', j, 13); assert.ok(j >= 0, 'one as high'); assert.ok(a.air > b.air * 1.15, `${a.air.toFixed(2)} s against ${b.air.toFixed(2)} s`);
+  const [f] = ownFeatures({ id: 't', pts, own: [{ k: KIND.kicker, size: 1, s: 60 }] }); near(f.len, 2 * halfOf({ k: KIND.kicker, size: 1 }), 1e-6); let top = 0; for (let s = 0; s <= f.len; s += 0.1) top = Math.max(top, featureHeight(f, f.x + f.dx * (s - f.len / 2), f.z + f.dz * (s - f.len / 2))); near(top, of[1], 0.02, 'as high as it says');
 });

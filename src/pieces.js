@@ -19,6 +19,7 @@ export const PIECES = [
   { id: 'bridge', label: 'Bridge', sizes: [8, 16, 28], icon: 'M1 18l5-7h12l5 7M7 11v8M12 11v8M17 11v8' },     // m long between its ramps
   { id: 'log', label: 'Log', sizes: [8, 10.5, 13], icon: 'M3 15a3 3 0 1 0 6 0a3 3 0 1 0-6 0M6 12h13a3 3 0 0 1 0 6H6' },   // m long
   { id: 'saw', label: 'See-saw', sizes: [1], icon: 'M2 17L22 9M12 13l-3 6h6z' },
+  { id: 'kicker', label: 'Kicker', sizes: [2.2, 2.6, 3], icon: 'M1 19c5 0 7-5 7-12h3c3 0 5 12 12 12' },         // m high: a steep lip and a long landing, for tricks
 ];
 export const KIND = Object.fromEntries(PIECES.map((p, i) => [p.id, i]));
 export const BUILT = {
@@ -33,12 +34,15 @@ export const BUILT = {
   FILL: [14, 34],              // m between two of those that come by themselves
 };
 const B = BUILT, id = (p) => PIECES[p.k].id, sizeOf = (p) => { const S = PIECES[p.k].sizes; return S[Math.min(S.length - 1, p.size)]; };
-const highOf = (p) => (id(p) === 'jump' || id(p) === 'gap' ? sizeOf(p) : id(p) === 'drop' ? 1.2 : 0);
+const highOf = (p) => (id(p) === 'jump' || id(p) === 'gap' || id(p) === 'kicker' ? sizeOf(p) : id(p) === 'drop' ? 1.2 : 0);
+// a kicker of h m: its lip, the flat behind it, its landing (m). At speed a quarter longer in the air than a jump of its height
+export const kickerOf = (h) => ({ ramp: h * 1.5, deck: 1.4 + h * 1.15, land: h * 3.4 }), kickerLong = (h) => { const k = kickerOf(h); return k.ramp + k.deck + k.land; };
 const rampOf = (h) => Math.max(3.4, h * 2.75), deckOf = (p) => (id(p) === 'gap' ? 1.6 + sizeOf(p) * 1.25 : 1 + sizeOf(p) * 0.95), bridgeRamp = () => LADDERS.RAMP[0] + LADDERS.RAMP[1] * B.BRIDGE[0];
 // m of the trail to either side of its middle that it takes
 export function halfOf(p) {
   switch (id(p)) {
     case 'jump': case 'gap': return rampOf(sizeOf(p)) + deckOf(p) / 2;
+    case 'kicker': return kickerLong(sizeOf(p)) / 2;
     case 'rollers': return ((sizeOf(p) - 1) * B.ROLLER[2] + B.ROLLER[1]) / 2;
     case 'drop': return DROP.ROOM;
     case 'wall': return B.WALL;
@@ -60,6 +64,7 @@ export function ownFeatures(t) {
     if (kind === 'jump' || kind === 'gap') {
       const h = sizeOf(p), ramp = rampOf(h), deck = deckOf(p), wood = woodKind(t.id, tables++), gap = kind === 'gap';
       put({ kind: 'table', h, ramp, len: 2 * ramp + deck, halfW: 1.9, wood: gap && wood === 1 ? 0 : wood, gap: gap ? Math.min(GAP.DEEP * h, GAP.STEEP * (deck - 2 * GAP.LIP) / Math.PI) : 0 });
+    } else if (kind === 'kicker') { const h = sizeOf(p), K = kickerOf(h); put({ kind: 'table', h, ramp: K.ramp, land: K.land, len: kickerLong(h), halfW: 2, wood: 0, gap: 0 });
     } else if (kind === 'rollers') { const n = sizeOf(p); for (let i = 0; i < n; i++) put({ kind: 'roller', h: B.ROLLER[0], len: B.ROLLER[1], halfW: 1.5 }, pointAt(t.pts, p.s + (i - (n - 1) / 2) * B.ROLLER[2])); } else if (kind === 'drop') put({ kind: 'roller', h: 0.5, len: 6, halfW: 1.5, step: Math.max(0.001, sizeOf(p)) });
   }
   return out;
@@ -96,7 +101,7 @@ export function fits(t, p, others, at = null) {
   if (at && at.other && PIECES[p.k].id !== 'log') for (let q = -half; q <= half; q += 2) { const e = pointAt(t.pts, p.s + q); if (at.other(e.x, e.z, LADDERS.APART)) return 'trail'; }
   if (kind === 'wall') { const c = bendAt(t, p.s); if (!c || c.s !== p.s) return 'straight'; if (others.some((o) => near(t, o, m, 14.5))) return 'close'; return ''; }
   if (others.some((o) => id(o) === 'wall' && near(t, p, pointAt(t.pts, o.s), 14.5))) return 'close';
-  if (kind === 'jump' || kind === 'gap') { for (const q of [-half, 0, half]) if (turnAt(t.pts, p.s + q) >= B.TURN) return 'bend'; if (turnOver(t, a, b) >= B.TURN * 1.4) return 'bend'; }
+  if (kind === 'jump' || kind === 'gap' || kind === 'kicker') { for (const q of [-half, 0, half]) if (turnAt(t.pts, p.s + q) >= B.TURN) return 'bend'; if (turnOver(t, a, b) >= B.TURN * 1.4) return 'bend'; }
   if (kind === 'rollers') { for (let s = a; s <= b; s += 3) if (turnAt(t.pts, s) >= B.TURN * 1.5) return 'bend'; }
   if (kind === 'drop') {
     if (!runsStraight(t, p.s)) return 'bend'; if (!ground) return '';
@@ -134,10 +139,10 @@ export function refit(t, P, at = null, reach = 8) { const out = []; for (const p
 export function filled(t, grade, r, at = null) {
   const out = [], put = (p, reach) => { const q = place(t, p, out, at, reach).p; if (q) out.push(q); return q; };
   for (const [s] of apexes(t)) if (r() < 0.45) put({ k: KIND.wall, size: Math.floor(r() * 3), s }, 0);
-  const BAG = ['jump', 'jump', 'jump', 'gap', 'gap', 'rollers', 'rollers', 'drop', 'drop', 'bridge', 'log', 'saw']; let last = '';
+  const BAG = ['jump', 'jump', 'jump', 'gap', 'gap', 'rollers', 'rollers', 'drop', 'drop', 'bridge', 'log', 'saw', 'kicker']; let last = '';
   for (let s = 24; s < t.len - 24;) {
     const u = s / t.len, top = Math.min(s < 70 ? 1 : 2, Math.floor((grade + 1) * 0.55 + u * 1.2 + r() * 0.9)); let got = null;
-    for (let j = 0; j < 5 && !got; j++) { const k = BAG[Math.floor(r() * BAG.length)]; if (k === last || (grade === 0 && (k === 'gap' || k === 'saw'))) continue; const p = { k: KIND[k], size: PIECES[KIND[k]].sizes.length > 1 ? top : 0, s: 0 }; p.s = s + halfOf(p); got = put(p, 6); if (got) last = k; }
+    for (let j = 0; j < 5 && !got; j++) { const k = BAG[Math.floor(r() * BAG.length)]; if (k === last || (grade === 0 && (k === 'gap' || k === 'saw' || k === 'kicker'))) continue; const p = { k: KIND[k], size: PIECES[KIND[k]].sizes.length > 1 ? top : 0, s: 0 }; p.s = s + halfOf(p); got = put(p, 6); if (got) last = k; }
     s = (got ? got.s + halfOf(got) + roomAfter(got) * 0.5 : s) + B.FILL[0] + (B.FILL[1] - B.FILL[0]) * r() * (got ? 1 : 0.3);
   }
   return out.sort((a, b) => a.s - b.s);

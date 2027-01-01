@@ -22,7 +22,8 @@ import { Board, riderName, NAME_RE, LEADERBOARDS_LIVE, packGhost, unpackGhost } 
 import { route, submitFor, allowMenu } from './keys.js';
 import { say as saidHere, tip, TIPS, dress as sayPage, helpHTML } from './controls.js';
 import { TrailMap } from './trailmap.js';
-import { Sketchbook, decodeTrail, hereOf, isDrawn, wayOf } from './drawn.js';
+import { STYLES, Sketchbook, codeOf as lineCode, decodeTrail, hereOf, isDrawn, wayOf } from './drawn.js';
+import { PIECES, halfOf, refit } from './pieces.js';
 import { Maker } from './maker.js';
 import { Planning } from './planning.js';
 import { watchShown } from './shown.js';
@@ -94,6 +95,7 @@ import { Crowd, CROWD } from './crowd.js';
 import { Walkers } from './walkers.js';
 import { Locals } from './locals.js';
 import { findCourse, rivalPace, yawOf } from './slalom.js';
+import { Judges, MEDALS as SHOW_MEDALS, SHOW, advice, fits as showFits, isCourse, layout, medalFor as showMedal, showRows, worse as showCost } from './slopestyle.js';
 import { RELAY, relayBest, relayMedal, relayTime } from './relay.js';
 import { parPace, parTime, pickOpen, pickPlace, placesOf } from './dash.js';
 import { Stages } from './stages.js';
@@ -1052,16 +1054,16 @@ function prepareRun(r, countdown) {
   if (ride.nextRival && ride.nextRival.route === r) { run.rival = ride.nextRival; ride.nextRival = null; }
   run.splits = new Splits(r); run.against = againstOf(run, mine); showSplit(null); if (countdown && !run.against) setTimeout(() => { if (ride && ride.run === run) run.against ||= goldOf(run); }, 1200);   // (in the quiet of the countdown)
   dressGhost(run.rival ? lookCode(run.rival.look || run.rival.ghost.look) : run.ghostLook);
-  ride.run = run;
+  judgeRun(run, r); ride.run = run;
   const grp = countdown && ride.groupAt && ride.groupAt.key === routeKey(r) ? ride.groupAt : null; setRace(run, grp, countdown);
   $('result').classList.add('hide');
   $('runBox').classList.remove('hide');
   $('runTime').textContent = '0:00.00';
   const held = together.holder(crewKey(r), run.best || null), info = (rec) => `${run.daily ? `<b class="dly">DAILY #${dailyNumber(run.daily)}${run.late ? ' · PRACTICE' : ''}</b> ` : ''}${difIcon(r.diff, r.diffEst)} ${esc(r.name)} · ${fmtLen(r.len)}${stages.at(r) ? ` · stage ${stages.e.i + 1} of ${stages.e.stages.length}` : run.race && !grp ? ` · race of ${run.race.length + 1}` : run.rival ? ` · beat ${run.rival.name ? esc(run.rival.name) + ' ' : ''}${fmtTime(run.rival.time)}` : run.best ? ` · best ${fmtTime(run.best)}` : ''}${held && !held.you && !run.rival && !run.race ? ` · ${esc(held.name)} ${fmtTime(held.secs)}` : ''}${rec && !run.rival ? ` · record ${fmtTime(rec.secs)}` : ''}`;
   $('runInfo').innerHTML = info(null);
-  renderRunMedals(run);
+  if (run.judge) { $('runInfo').innerHTML = `${SHOW.NAME} · ${run.judge.jumps.length} jumps, a trick off each · gold is ${SHOW_MEDALS.gold}`; $('runMedals').innerHTML = ''; $('runTime').textContent = '0.0'; } else renderRunMedals(run);
   // the trail record, when the leaderboard answers
-  board.top(run.daily && !run.late ? dailyBoard(run.daily) : placeOf(r), routeKey(r), 1).then((rows) => { if (ride && ride.run === run && rows[0]) $('runInfo').innerHTML = info(rows[0]); }).catch(() => {});
+  if (!run.judge) board.top(run.daily && !run.late ? dailyBoard(run.daily) : placeOf(r), routeKey(r), 1).then((rows) => { if (ride && ride.run === run && rows[0]) $('runInfo').innerHTML = info(rows[0]); }).catch(() => {});
   if (countdown) {
     ride.count = 3.2; ride.dropAt = 0; ride.fair = null;
     if (grp) { ride.gateAt = Math.max(Date.now() + 600, ride.groupAt.at); ride.count = (ride.gateAt - Date.now()) / 1000; ride.groupAt = null; const g = together.crew && together.crew.group; if (g && g.fair && g.at === grp.at) ride.fair = { g, at: ride.gateAt, said: false }; } else ride.gateAt = 0;
@@ -1147,7 +1149,7 @@ function restartRun() {
   const r = ride && (ride.run ? ride.run.route : ride.again || (ride.lastRun && ride.lastRun.route)); if (r) teleportToRoute(r);
 }
 function finishRun(res) {
-  const run = ride.run;
+  const run = ride.run; if (run.judge) { judged(run, res); return; }
   if (res === 'finished') {
     const pk = placeOf(run.route), rk = routeKey(run.route);
     if (!records.get(pk, rk)) { const leg = records.get(ride.placeKey, rk); if (leg) records.submit(pk, rk, leg.time, leg.ghost || [], leg.look); }   // carry an old pin-keyed best over
@@ -1156,7 +1158,7 @@ function finishRun(res) {
     if (run.route.kind === 'mtb' && !stages.on) { const ref = lieOn(run.route).ref, p = learn(+settings.pace || 0, run.t, ref); if (p) { settings.pace = String(p); saveSettings(); } }   // (how you ride: for a fair start on trails you don't know)
     const first = r.best && !r.prev, log = first ? trailLog(run.route.kind) : null;
     $('resKind').textContent = beat === true ? 'Challenge won' : beat === false ? 'Challenge lost' : run.daily ? (r.best ? 'Daily trail · new best' : 'Daily trail') : first ? 'New trail ridden' : r.best ? 'New best' : 'Finished';
-    $('resTime').textContent = fmtTime(run.t);
+    $('resTime').textContent = fmtTime(run.t); $('resAgain').innerHTML = 'Ride it again <kbd>R</kbd>'; $('resChallenge').classList.remove('hide');
     $('resSub').innerHTML = `${difIcon(run.route.diff, run.route.diffEst)} ${esc(run.route.name)}${run.rival ? ` · their time ${fmtTime(run.rival.time)}` : r.prev ? ` · best ${fmtTime(Math.min(r.prev, run.t))}` : ''}${log && log.total ? `<br>${log.done} of ${log.total} ${run.route.kind === 'run' ? 'ski runs' : 'trails'} ridden here` : ''}`;
     $('result').classList.remove('hide');
     recorder.mark(recState());
@@ -2123,7 +2125,7 @@ function frameBody(now, ms, dt) {
     if (through === 'left') { const { near } = ride.run; dropRun(); if (near) toast('Not timed: the clock starts at the start gate.', 3600); }
     else if (through !== 'go' && ride.run && ride.run.state === 'running') {
       const res = ride.run.tick(dt, bike);
-      const R = ride.run, sp = R.splits.tick(R.at, R.t); if (sp) atSplit(R, sp);
+      const R = ride.run, sp = !R.judge && R.splits.tick(R.at, R.t); if (sp) atSplit(R, sp); if (R.judge) R.judge.ride(dt, R.at, bike.speed, bike.crashed > 0);
       if (R.md && R.medalEls) for (const e of R.medalEls) { const gone = R.t > R.md[MEDALS[+e.dataset.k]]; if (gone !== e.classList.contains('gone')) e.classList.toggle('gone', gone); }
       if (res) finishRun(res);
     }
@@ -2242,7 +2244,7 @@ function frameBody(now, ms, dt) {
     const at = ride.count > 0 ? String(Math.ceil(ride.count)) : ride.run ? (ride.run.state === 'running' ? clockText(ride.run.t) : ride.run.state === 'gate' ? 'GO' : '0:00.0') : ride.lastRun ? clockText(ride.lastRun.time) : null;
     if (at) world.signs.time(at, bike.p.x, bike.p.z);
     if (ride.run && ride.run.state === 'running') {
-      $('runTime').textContent = fmtTime(ride.run.t);
+      $('runTime').textContent = ride.run.judge ? ride.run.judge.marks.total.toFixed(1) : fmtTime(ride.run.t);
       $('runBar').firstElementChild.style.width = `${ride.run.progress * 100}%`;
     }
     updateTrailChip();
@@ -2692,7 +2694,7 @@ const crossing = new Crossing();   // over the ladder bridges (src/ladders.js)
 const lineSaid = (ev) => (ev.link >= 2 ? ` · line of ${ev.link + 1}` : '');
 function onEvent(ev) {
   tutEvent(ev);
-  if (ev.type === 'launch' || ev.type === 'hop') { leapt = { x: bike.p.x, z: bike.p.z }; again.launch(bike); }
+  if (ev.type === 'launch' || ev.type === 'hop') { leapt = { x: bike.p.x, z: bike.p.z }; again.launch(bike); if (ride && ride.run && ride.run.judge) ride.run.judge.launch(ride.run.at); }
   else if (ev.type === 'land') {
     const far = flewFar(leapt), deep = world.deepAt(bike.p.x, bike.p.z); if (leapt && cleared(world.features, leapt, bike.p)) ev.gap = true; if (leapt && flown(world.features, leapt, bike.p)) ev.drop = true; if (deep > LAKE_JUMP && leapt && world.onJetty(leapt.x, leapt.z)) ev.lake = world.seaAround(bike.p.x, bike.p.z) ? 'sea' : 'lake'; leapt = null; const go = again.land(ev.airtime, far ? far.d : 0), nth = go ? ` · try ${go.n}${go.best ? ', your best' : ''}` : '';
     rig.kick(Math.min(3, ev.impact * 0.28));
@@ -2701,10 +2703,10 @@ function onEvent(ev) {
     award(progress.landed(ev));
     if (ev.impact > 3 && !ev.bag && !(deep > LAKE_JUMP)) dust.emit(bike.p.x, bike.p.y, bike.p.z, Math.min(18, Math.round(ev.impact * 2)), 1.6, 0.8);
     if (worthTelling(ev)) recorder.note(ev.airtime, trickWords(ev), trickPoints(ev));
-    const tricks = describeLanding(ev), told = together.landed(ev);   // (told: its points, when someone rides with you)
+    const tricks = describeLanding(ev), told = together.landed(ev), J = ride && ride.run && ride.run.state === 'running' && ride.run.judge, mark = J && J.land(ev);   // (told: its points, when someone rides with you; mark: the jump the judges marked)
     if (tricks.length || ev.airtime > 0.7 || go) {
       const q = ev.quality === 'perfect' ? 'Perfect' : ev.quality === 'clean' ? 'Clean' : 'Sketchy';
-      pop(tricks.length ? tricks.join(' + ').replace(/^Gap$/, 'Gap cleared').replace(/^Jetty jump$/, `Into the ${ev.lake}`) : q, `${ev.airtime.toFixed(1)} s air · ${ev.height.toFixed(1)} m${far ? ` high · ${fmtFar(far.d)} far` : ''} · ${q}${far && far.by ? ' · your furthest here' : nth}${lineSaid(ev)}${told ? ` · +${told.points}` : ''}`, ev.quality === 'sketchy' ? 'bad' : '');
+      pop(tricks.length ? tricks.join(' + ').replace(/^Gap$/, 'Gap cleared').replace(/^Jetty jump$/, `Into the ${ev.lake}`) : q, `${ev.airtime.toFixed(1)} s air · ${ev.height.toFixed(1)} m${far ? ` high · ${fmtFar(far.d)} far` : ''} · ${q}${far && far.by ? ' · your furthest here' : nth}${lineSaid(ev)}${mark ? ` · judges: ${mark.mark.toFixed(1)} of 10` : told ? ` · +${told.points}` : ''}`, ev.quality === 'sketchy' ? 'bad' : '');
     }
     if (ev.quality !== 'sketchy') trickTip(ev);
   } else if (ev.type === 'manual') {
@@ -2721,7 +2723,7 @@ function onEvent(ev) {
   } else if (ev.type === 'sunk') {   // into an air bag, not on the wheels
     leapt = null; again.land(ev.airtime, 0); sound.flop(ev.impact); rig.kick(0.8); pop('Into the bag', `${esc(ev.why)} · ${ev.airtime.toFixed(1)} s air`);
   } else if (ev.type === 'crash') {
-    if (ride && ride.run) { ride.run.crashed = true; (ride.run.falls ||= []).push(ride.run.at); } again.crash(bike.p);
+    if (ride && ride.run) { ride.run.crashed = true; (ride.run.falls ||= []).push(ride.run.at); if (ride.run.judge && ride.run.state === 'running') ride.run.judge.crash(ride.run.at); } again.crash(bike.p);
     sound.thud(6);
     dust.emit(bike.p.x, bike.p.y, bike.p.z, 24, 2.2, 1.2);
     pop('Crash', esc(ev.why), 'bad');
@@ -2766,7 +2768,7 @@ function equip(kind, id) {
   together.rename();
   account.sync(false);
 }
-const profile = new Profile({ progress, settings, equip, touch: isTouch, imperial: () => settings.units === 'imperial', openDaily: () => openDaily(), practise: () => { if (openPanel) togglePanel(openPanel); bagUp(); }, pump: () => { if (openPanel) togglePanel(openPanel); pumpUp(); } });
+const profile = new Profile({ progress, settings, equip, touch: isTouch, imperial: () => settings.units === 'imperial', openDaily: () => openDaily(), practise: () => { if (openPanel) togglePanel(openPanel); bagUp(); }, contest: () => { if (openPanel) togglePanel(openPanel); together.callShow(); }, pump: () => { if (openPanel) togglePanel(openPanel); pumpUp(); } });
 profile.onShow = () => sound.chime(true);
 $('bProf').onclick = () => { togglePanel('prof'); if (openPanel === 'prof') profile.render(); };
 // ---------- the 3D garage (src/garage.js) and the rider profile page (src/riderpage.js) ----------
@@ -2884,6 +2886,7 @@ const together = new Together({
   // a trick jam (src/jam.js): what there is to beat, and how it went
   jamBest: () => progress.stats.jamBest, jammed: (score, won, alone) => { const best = score > progress.stats.jamBest; award(progress.jam(score, won)); if (won || (best && score)) { sound.chime(); if (best && score) pop(won ? 'You win the jam' : 'New best jam', `${score.toLocaleString('en-US')} points`, 'best'); } },
   // a dual slalom (src/slalom.js): the slope for one, how it stands, and how it went
+  findShow: () => findShow(), show: (n, s, me) => showNow(n, s, me), showLive: () => showLive(),
   findSlalom: () => findSlalom(), slalom: (was, s, ends) => slalomNow(was, s, ends),
   slalomed: (won, any, alone) => { award(progress.slalom(won)); if (won) { sound.chime(); pop('You win the slalom', alone ? 'The next one will be faster' : 'Two runs, lowest total', 'best'); } else if (any) sound.chime(false); },
   // a relay (src/relay.js): down which trail, how it stands, how far the baton is, and how it went
@@ -2963,6 +2966,40 @@ async function slalomNow(was, s, ends) {
     pass: (ok) => { if (ok) sound.click(0.5); else { sound.thud(0.5); toast('Gate missed: one second more', 1400); } },
   });
   dual.news(was, s, ends - (performance.now() - at));
+}
+// a slopestyle contest (src/slopestyle.js): its course is a trail like a drawn one (src/drawn.js), so that its code builds it for everybody
+const courseOn = (r) => { const t = r && ride && isDrawn(r.id) && ride.drawn.find((o) => `way/${o.id}` === r.id); return isCourse(t) ? t : null; };
+async function findShow() {
+  if (!ride || !ride.relay || !world || !bike) return ''; const near = (t) => { const a = ride.frame.toLocal(t.pts[0].lat, t.pts[0].lon); return Math.hypot(a.x - bike.p.x, a.z - bike.p.z); };
+  const stands = ride.drawn.filter((t) => isCourse(t) && near(t) < SHOW.REACH).sort((a, b) => near(a) - near(b))[0]; if (stands) return stands.code;
+  const w = world, F = ride.frame, c = await openSlope(SHOW.REACH, showFits, showCost, (x, z) => !w.index.nearest(x, z, 5, (o) => o.kind !== 'run'), findCourse, true); if (!c || !ride || world !== w) return '';
+  const code = (pieces) => lineCode(c.pts, { name: SHOW.NAME, style: STYLES.findIndex((s) => s.id === 'own'), grade: 2, down: true, pieces }, F), way = parseArea([wayOf(decodeTrail(code([])))], F).trails[0]; if (!way) return '';
+  const at = { ground: (x, z) => (w.terrain.has(x, z) ? w.terrain.ground(x, z) : NaN), creek: null, other: null }, P = refit(way, layout(way.len), at, 6); return P.length > 3 ? code(P) : '';
+}
+// the judges of a run down one, or none. A run you broke off after its first jump counts as well
+function judgeRun(run, r) { const was = ride.judging, t = courseOn(r); ride.judging = null; if (was && was.on && !was.sent) sendMarks(was); if (!t) return; run.judge = ride.judging = new Judges(t.pieces.map((p) => ({ s: p.s, half: halfOf(p), label: PIECES[p.k].label }))); run.judge.game = contest() ? contest().id : ''; run.against = null; }
+// the contest you are in while it is being ridden, or null
+const contest = () => { const c = together.crew, s = c && c.bike && c.bike.s; return s && s.k === 'show' && s.ph === 'ride' && s.p.some((r) => r[0] === c.me.id) ? s : null; };
+function sendMarks(J) {
+  J.sent = true; const c = together.crew, s = contest(), me = s && s.id === J.game && s.p.find((r) => r[0] === c.me.id), run = me ? (me[1] ? 1 : 0) + (me[3] ? 1 : 0) : SHOW.RUNS;
+  award(progress.judged(J.marks.total)); if (run < SHOW.RUNS) { c.down(c.me.id, run, Math.round(J.marks.total * 10) + 1, J.falls); return run + 1; } return 0;
+}
+const showLive = () => { const J = ride && ride.run && ride.run.state === 'running' && ride.run.judge; return J ? { of: J.jumps.length, at: J.ridden, total: J.marks.total } : null; };
+// you are down: the card with what each jump was worth
+function judged(run, res) {
+  const J = run.judge, had = progress.stats.showBest, n = sendMarks(J), m = J.marks, k = showMedal(m.total), names = ['bronze', 'silver', 'gold'], more = n && n < SHOW.RUNS; ride.judging = null;
+  $('resKind').textContent = res !== 'finished' ? 'Off the course' : n ? `Slopestyle · run ${n} of ${SHOW.RUNS}` : 'Slopestyle'; $('resTime').textContent = m.total.toFixed(1);
+  $('resSub').textContent = m.total > had ? (had ? `Your best yet, by ${(m.total - had).toFixed(1)}` : 'Out of 100') : `Out of 100 · your best ${had.toFixed(1)}`;
+  $('resMedal').innerHTML = k ? `<div class="medal m${k}">${medalDot(k)}<b>${MEDAL_NAME[k]}</b><small>${k < 3 ? `${MEDAL_NAME[k + 1]} is ${SHOW_MEDALS[names[k]]}` : 'Top medal'}</small></div>` : `<div class="medal m0"><b>No medal yet</b><small>Bronze is ${SHOW_MEDALS.bronze}</small></div>`;
+  $('resParts').innerHTML = `<ol class="marks">${J.jumps.map((j) => `<li${j.mark === null || j.fell ? ' class="none"' : ''}><small>${j.label}</small><span>${j.fell ? 'Fall' : j.mark === null ? 'Left out' : esc(trickWords({ ...j.ev, gap: 0, drop: 0, hip: 0 }))}</span><b>${j.mark === null ? '–' : j.mark.toFixed(1)}</b></li>`).join('')}</ol><p class="marksum"><span>Jumps <b>${m.jumps.toFixed(1)}</b>/70</span><span>Variety <b>${m.variety.toFixed(1)}</b>/15</span><span>Flow <b>${m.flow.toFixed(1)}</b>/15</span></p><p class="muted">${advice(J)}</p>`;
+  for (const id of ['resCoach', 'resDaily', 'resGroup', 'resBoard']) $(id).innerHTML = ''; coached = null; for (const id of ['resChallenge', 'resRace', 'resDailyCal', 'resNext']) $(id).classList.add('hide'); $('resAgain').innerHTML = `${more ? 'Second run' : 'Ride it again'} <kbd>R</kbd>`;
+  $('result').classList.remove('hide'); recorder.mark(recState()); ride.lastRun = { route: run.route, time: run.t, ghost: run.ghost.slice(), clip: recorder.clip(run.recFrom, recorder.t), company: company.clip(run.recFrom, recorder.t), daily: null };
+  sound.chime(k > 0 || m.total > had); if (k > 1) together.sign.start('fist', 1); setTimeout(() => { if (ride && ride.run === run) { ride.run = null; $('runBox').classList.add('hide'); } }, 3500);
+}
+function showNow(news, s, me) {
+  if (news === 'go') { together.showBest = progress.stats.showBest; if (!layDrawn(s.c, (r) => { closeOver(); if (openPanel) togglePanel(openPanel); teleportToRoute(r); })) toast('The course can\'t be built here.', 3000); return; }
+  if (news === 'win' || news === 'end') { const T = showRows(s), at = T.findIndex((r) => r[0] === me); if (s.p.length > 1) { award(progress.show(news === 'win')); sound.chime(news === 'win'); pop(news === 'win' ? 'You win the slopestyle' : `${nth(at + 1)} of ${T.length}`, `${((Math.max(1, T[at][1]) - 1) / 10).toFixed(1)} points`, news === 'win' ? 'best' : ''); } }
+  if (news === 'lead') sound.chime();
 }
 // a race to a spot (src/dash.js): where to. mark: { x, z, name } the rider's own, or null; past: names of the places of late
 let dash = null, dashMod = null;
