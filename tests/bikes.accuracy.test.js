@@ -42,8 +42,8 @@ test('the springs stay inside their travel, and a dirt jumper has none at the ba
 });
 
 test('the bars in the garage say what the numbers do', () => {
-  const at = (id) => Object.fromEntries(ratings(id)); for (const id of BIKE_IDS) for (const [what, n] of ratings(id)) assert.ok(Number.isInteger(n) && n >= 1 && n <= 5, `${id} ${what} ${n}`);
-  assert.ok(at('dh')['Rough ground'] > at('trail')['Rough ground'] && at('trail')['Rough ground'] > at('jump')['Rough ground']); assert.ok(at('trail').Pedalling > at('dh').Pedalling); assert.ok(at('electric').Climbing === 5 && at('trail').Climbing > at('dh').Climbing && at('trail').Climbing > at('jump').Climbing); assert.ok(at('jump')['Jumps and tricks'] > at('trail')['Jumps and tricks'] && at('trail')['Jumps and tricks'] > at('dh')['Jumps and tricks']); assert.ok(at('dh')['Hard landings'] > at('jump')['Hard landings']);
+  const at = (id) => Object.fromEntries(ratings(id)); for (const id of BIKE_IDS) for (const [what, n] of ratings(id)) assert.ok(Number.isInteger(n) && n >= 1 && n <= 10, `${id} ${what} ${n}`);
+  assert.ok(at('dh')['Rough ground'] > at('trail')['Rough ground'] && at('trail')['Rough ground'] > at('jump')['Rough ground']); assert.ok(at('trail').Pedalling > at('dh').Pedalling); assert.ok(at('electric').Climbing === 10 && at('trail').Climbing > at('dh').Climbing && at('trail').Climbing > at('jump').Climbing); assert.ok(at('jump')['Jumps and tricks'] > at('trail')['Jumps and tricks'] && at('trail')['Jumps and tricks'] > at('dh')['Jumps and tricks']); assert.ok(at('dh')['Hard landings'] > at('jump')['Hard landings']);
   assert.equal(bikeCards('dh').match(/aria-checked="true" data-bike="(\w+)"/)[1], 'dh'); assert.equal(bikeCards('nope').match(/aria-checked="true" data-bike="(\w+)"/)[1], 'trail');
 });
 

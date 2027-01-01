@@ -24,6 +24,7 @@ import { HIP, carried, carve, easy, leftOf } from './hips.js';
 import { MANUAL, leaveManual, stepManual, string } from './manual.js';
 import { WALL, rideWall, turned } from './wallride.js';
 import { bikeOf, rollOf, gripOf } from './bikes.js';
+import { springs, treadOn } from './setup.js';
 import { MOTOR, stepMotor } from './emotor.js';
 import { newStyle, airLeft, airStyle, landStyle, groundStyle, styled, STYLE_KEYS } from './style.js';
 
@@ -74,14 +75,17 @@ const norm = (a) => { const L = Math.hypot(a.x, a.y, a.z) || 1; return { x: a.x 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
-export function newBike(x, y, z, yaw = 0, kind = 'trail') {
-  const K = bikeOf(kind); return {
-    kind,
+// the numbers of the bike under you, with the springs you chose in it (src/setup.js)
+const numbers = (b) => springs(bikeOf(b.kind), b.springs);
+const sagAt = (K) => SUSP.sag / (K.stiff || 1);   // (firmer springs give way less under you)
+export function newBike(x, y, z, yaw = 0, kind = 'trail', { tyres = 'all', springs: sp = 'mid' } = {}) {
+  const K = springs(bikeOf(kind), sp); return {
+    kind, tyres, springs: sp,
     p: { x, y, z }, v: { x: 0, y: 0, z: 0 }, yaw, grounded: true, air: null,
     pitch: 0, lean: 0, steer: 0, wheel: 0, susp: 0, charge: 0, hopHeld: false, aLong: 0, vyPrev: null,
     crashed: 0, crashSpin: 0, skid: 0, speed: 0, onTrail: false, safe: [], safeT: 0,
     // suspension (m, m/s; + = compressing), ground under each wheel, normal load, pumping stance (0 absorbed .. 1 extended)
-    suspF: K.front * SUSP.sag, suspR: K.rear * SUSP.sag, suspVF: 0, suspVR: 0, gF: null, gR: null, vgF: 0, vgR: 0,
+    suspF: K.front * sagAt(K), suspR: K.rear * sagAt(K), suspVF: 0, suspVR: 0, gF: null, gR: null, vgF: 0, vgR: 0,
     tow: 0, load: 1, stance: 0.4, pumpT: 0, pumping: false, brakeOn: 0, rough: 0, roll: 0, yawRate: 0,
     motor: true, cut: MOTOR.LAW[1], cell: 1, drive: 0,   // an electric bike's: may it help, up to what speed (m/s), its battery (0 .. 1), what it gives now (N; src/emotor.js)
     boards: null, wall: null,   // the wall ride under the tyres, and the ride on it so far (src/wallride.js)
@@ -101,11 +105,11 @@ export function chatter(s, amp) {
 // one quarter-car: a sprung frame over a wheel that follows the ground. vg = the ground's vertical speed under
 // the wheel this step, prev = last step's; eq = where the spring wants to sit (sag × load, dive/squat).
 function spring(b, which, vg, prev, eq, dt, ev) {
-  const K = bikeOf(b.kind), T = which === 'F' ? K.front : K.rear;
+  const K = numbers(b), T = which === 'F' ? K.front : K.rear;
   if (!T) { b['susp' + which] = 0; b['suspV' + which] = Math.abs(clamp(vg - prev, -3, 3)); return; }   // no spring at that end: what comes up through it goes into the frame
   let x = b['susp' + which], v = b['suspV' + which];
   v += clamp(vg - prev, -3, 3);                      // the ground accelerates the wheel into the frame
-  v -= (SUSP.k * (x - eq) + SUSP.c * v) * dt;
+  v -= (SUSP.k * (K.stiff || 1) * (x - eq) + SUSP.c * v) * dt;
   x += v * dt;
   if (x > T) { if (v > 0.9 && ev) ev.push({ type: 'bottom', wheel: which === 'F' ? 'f' : 'r', speed: v }); x = T; v = Math.min(0, -v * 0.15); }
   else if (x < 0) { x = 0; v = Math.max(0, -v * 0.2); }
@@ -168,7 +172,7 @@ export function step(world, b, inp, dt) {
 const lipAt = (world, b) => (world.lip && b.speed > 3 ? world.lip(b.p, forwardOf(b.yaw)) : null), liesAt = (world, b, q) => world.normal(q ? q.x : b.p.x, q ? q.z : b.p.z);
 
 function groundStep(world, b, inp, dt, ev) {
-  const lip = lipAt(world, b), n = liesAt(world, b, lip), K = bikeOf(b.kind);
+  const lip = lipAt(world, b), n = liesAt(world, b, lip), K = numbers(b);
   const s = world.surface ? world.surface(b.p.x, b.p.z) : { grip: 1, roll: 0.012, onTrail: false, dir: null };
   b.onTrail = !!s.onTrail; b.boards = s.wall || null;
   b.rough = clamp((s.onTrail ? 0.15 : 0.6) + (s.rough || 0) + (n.y < 0.85 ? (0.85 - n.y) * 2 : 0), 0, 1);
@@ -178,7 +182,8 @@ function groundStep(world, b, inp, dt, ev) {
   let u = dot(b.v, f), w = dot(b.v, r);
   const load = clamp(b.load, 0.25, 2.2);
   const wetS = wetSurface(s, WEATHER.wet, WEATHER.snow);
-  const grip = s.grip * wetS.grip * gripOf(K, b.rough) * clamp(n.y * 1.15, 0.3, 1);
+  const tread = treadOn(b.tyres, s, wetS, b.rough);
+  const grip = s.grip * wetS.grip * tread[0] * gripOf(K, b.rough) * clamp(n.y * 1.15, 0.3, 1);
   const u0 = u;
   if (stepManual(b, inp, u, dt, ev, TUNING.autoLevel) === 'loop') { crash(b, ev, 'Looped out', 0.4); return; }
   const front = Math.min(1, b.up / 0.3);   // how far the front wheel is out of it
@@ -195,7 +200,7 @@ function groundStep(world, b, inp, dt, ev) {
   if (s.deep > 0) a -= Math.sign(u) * wade(s.deep, u);
   if (s.bank > 0) a -= Math.sign(u) * shove(s.bank, u);
   const CdA = (inp.tuck ? 0.36 : 0.52) * (1 - b.tow);   // (b.tow: in the slipstream of a rider in front, src/slipstream.js)
-  a -= Math.sign(u) * (s.roll * wetS.roll * rollOf(K, b.rough) * G * n.y + (0.5 * 1.2 * CdA * u * u) / MASS);
+  a -= Math.sign(u) * (s.roll * wetS.roll * tread[1] * rollOf(K, b.rough) * G * n.y + (0.5 * 1.2 * CdA * u * u) / MASS);
   if (inp.pedal > 0.3 && u > -0.5 && u < WALK.V && f.y > 0.05) a = Math.max(a, (WALK.V - u) * WALK.PUSH);
   u += a * dt;
   // nobody rolls down a hill backwards: a rider who runs out of speed on a climb holds the bike on its brakes (as well as the tyres can)
@@ -370,7 +375,7 @@ function takeoff(b, ev, hop, inp = null, world = null) {
 }
 
 function airStep(world, b, inp, dt, ev) {
-  const A = b.air, K = bikeOf(b.kind); b.drive = 0;
+  const A = b.air, K = numbers(b); b.drive = 0;
   A.t += dt;
   b.stats.airtime += dt;
   b.v.y -= G * dt;
@@ -415,7 +420,7 @@ function airStep(world, b, inp, dt, ev) {
 }
 
 function land(world, b, h, ev) {
-  const A = b.air, { hard } = bikeOf(b.kind);
+  const A = b.air, { hard } = numbers(b);
   const n = world.normal(b.p.x, b.p.z);
   const flat = forwardOf(b.yaw);
   const f = norm({ x: flat.x - n.x * dot(flat, n), y: flat.y - n.y * dot(flat, n), z: flat.z - n.z * dot(flat, n) });
@@ -487,7 +492,7 @@ export function respawn(world, b) {
   settle(b);
 }
 function settle(b) {
-  const K = bikeOf(b.kind); b.suspF = K.front * SUSP.sag; b.suspR = K.rear * SUSP.sag; b.suspVF = b.suspVR = 0; b.gF = b.gR = null; b.vgF = b.vgR = 0;
+  const K = numbers(b); b.suspF = K.front * sagAt(K); b.suspR = K.rear * sagAt(K); b.suspVF = b.suspVR = 0; b.gF = b.gR = null; b.vgF = b.vgR = 0;
   b.load = 1; b.vyPrev = null; b.stance = 0.4; b.pumpT = 0; b.pumping = false; b.brakeOn = 0; b.yawRate = 0; b.yawOff = b.yawOffV = 0; b.pitchOff = b.pitchOffV = 0; b.leanV = 0;
   b.up = b.upV = 0; b.man = null; b.line = 0; b.rolled = 0; b.manPitch = undefined; b.sty = newStyle();
 }
@@ -500,7 +505,7 @@ export function placeBike(world, b, x, z, yaw) {
 }
 
 // how far each end sits in its travel with the rider on it (m)
-export const sagOf = (b) => { const K = bikeOf(b.kind); return [K.front * SUSP.sag, K.rear * SUSP.sag]; };
+export const sagOf = (b) => { const K = numbers(b); return [K.front * sagAt(K), K.rear * sagAt(K)]; };
 
 // the suspension, after the bike has moved: each wheel's spring is driven by the ground under it
 function suspend(world, b, inp, dt, ev) {

@@ -44,9 +44,15 @@ pedalling, 600 W and 85 Nm at most (the published figures of a common mid-drive 
 feel its weight, and while a run is timed or a game with friends is on the motor is off, so times compare. Push another bike up a steep climb and
 the prompt offers this one, and your own again at the top (`src/emotor.js`, checked in `tests/emotor.accuracy.test.js`).
 
+**Your setup**: under your bike (Rider, or the Garage) you choose its tyres and its springs for the day. Fast tyres roll easily on dry, hard ground and
+let go sooner in the loose and the wet; mud tyres, with tall spikes, hold in mud and snow and drag on a dry trail; soft springs carry speed over
+roots and stones, firm ones pump, pop and take big landings. The bars beside them show what each gives and takes, and they come straight from the numbers the
+bike is ridden by. On a soaked or snowed-in day the prompt offers mud tyres, and on a dry one it takes them off again. A new setup ends a timed
+run, like a new bike does (`src/setup.js`, checked in `tests/setup.accuracy.test.js` and `tests/browser/garage.smoke.mjs`).
+
 **The rider's body** follows the ride, without a button. To pedal along or up a climb the trail bike's saddle comes up on its dropper post and the
 rider sits down; for anything downhill, fast or rough it drops out of the way and they stand, further back the steeper it gets and the harder
-they brake. Friends, ghosts, replays and riders you meet do the same (`src/posture.js`, checked in `tests/posture.accuracy.test.js`). Every bike
+they brake. Slide round a flat bend and the inside foot comes off its pedal and skims ahead of it. Friends, ghosts, replays and riders you meet do the same (`src/posture.js`, checked in `tests/posture.accuracy.test.js`). Every bike
 stands on its two tyres, over a crest as in a dip (`World.sit`, checked in `tests/footdown.accuracy.test.js`).
 
 **See-saws**: a plank on a pivot across some woodland trails, most of them on the North Shore and round Whistler. Roll up it slowly: past the

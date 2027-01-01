@@ -169,3 +169,7 @@ test('trodden snow lies on the tread: least on the wheels\' line, more beside it
   assert.ok(T.TINT[0] > T.TINT[1] && T.TINT[1] > T.TINT[2] && SNOW.WHITE[2] > SNOW.WHITE[0], 'brownish, where clean snow is bluish');
   for (const [g, k] of [[SNOW_TRAIL, 'line'], [SNOW_JUMP, 'lineS']]) { const m = new RegExp(`wetP\\.w \\* mix\\(([\\d.]+), ([\\d.]+), ${k}\\) \\* ([\\d.]+) \\* smoothstep\\(([\\d.]+), ([\\d.]+), `).exec(g); assert.deepEqual(m.slice(1).map(Number), [T.SHARE[1], T.SHARE[0], 1 - T.LEAST, ...T.AT]); assert.ok(!/texture2D/.test(g), 'not one look more'); }
 });
+test('snow lies on a log and along a root, and never on the side of a trunk', () => {
+  const lies = (up) => { const t = Math.min(1, Math.max(0, (up - SNOW.BARK[0]) / (SNOW.BARK[1] - SNOW.BARK[0]))); return t * t * (3 - 2 * t); }, white = (up, n) => lies(up) * (0.55 + 0.9 * n) > 0.6;   // (n: its clods, 0 .. 1)
+  for (const n of [0, 0.5, 1]) { assert.ok(!white(0, n) && !white(0.25, n), 'a trunk, however it leans'); assert.ok(n < 0.1 || white(0.95, n), 'the back of a log'); } assert.ok(SNOW.LOW > 0.5 && SNOW.LOW < 1);
+});

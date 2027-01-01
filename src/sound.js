@@ -60,6 +60,8 @@ export const CALL = {
 export const callGain = (kind, d) => (CALL[kind] ? CALL[kind].vol * Math.min(1, CALL.REF / Math.max(1, d)) : 0);
 export const callCut = (d) => Math.max(1800, 14000 * Math.exp(-Math.max(0, d) / 380));
 // other riders' bikes: full loudness within REF m, falling with distance to nothing at FAR; the nearest MAX are heard
+// tall spikes hum deeper and louder than low knobs (src/setup.js): [gain, pitch]
+export const KNOB_HUM = { all: [1, 1], fast: [0.78, 1.15], mud: [1.3, 0.82] };
 export const FRIENDS = { MAX: 2, REF: 5, FAR: 60, TYRE: 0.42, HUB: 0.05, COAST: 5 };   // COAST: m/s over which they mostly freewheel
 export const friendGain = (d) => (d >= FRIENDS.FAR ? 0 : Math.min(1, FRIENDS.REF / Math.max(1, d)) * Math.min(1, (FRIENDS.FAR - d) / 20));
 export const friendTyre = (r) => (r.air || r.crashed ? 0 : Math.min(1, (r.speed || 0) / 12 + Math.min(1, r.skid || 0) * 0.5) * FRIENDS.TYRE * friendGain(r.d));
@@ -282,8 +284,9 @@ export class Sound {
     // rain (main sets rainLevel from the weather)
     this.hold(this.rain.g.gain, rainGain(this.rainLevel || 0));
     // tyres: a dirt rumble on the trail, a hollow roar off it, plus grit when it's rough
-    this.hold(this.tyre.g.gain, ground ? Math.min(0.55, v * 0.045) * (b.onTrail ? 0.7 : 1.1) * (1 + rough * 0.3) * (wood ? 1 - BOARDS.HUSH : 1) : 0);
-    set(this.tyre.fl.frequency, ((b.onTrail ? 160 + v * 10 : 300 + v * 22) + rough * 120) * (1 - LOAM.DEEP * loam));
+    const hum = KNOB_HUM[b.tyres] || KNOB_HUM.all;
+    this.hold(this.tyre.g.gain, ground ? hum[0] * Math.min(0.55, v * 0.045) * (b.onTrail ? 0.7 : 1.1) * (1 + rough * 0.3) * (wood ? 1 - BOARDS.HUSH : 1) : 0);
+    set(this.tyre.fl.frequency, ((b.onTrail ? 160 + v * 10 : 300 + v * 22) + rough * 120) * (1 - LOAM.DEEP * loam) * hum[1]);
     this.hold(this.crunch.g.gain, ground && !wood ? crunchGain(rough, v, b.onTrail, loam) + creakGain(snow, v, b.onTrail) : 0);
     this.hold(this.boards.g.gain, wood ? boardGain(v) : 0); if (wood) set(this.boards.o.frequency, boardRate(v));
     set(this.crunch.fl.frequency, (1900 + v * 60 + rough * 900) * (1 - (1 - SNOWY.LOW) * snow));

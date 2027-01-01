@@ -18,7 +18,7 @@ import { hang, HANG } from './lifts.js';
 import { Airborne } from './airpose.js';
 import { StyleView, packStyle } from './style.js';
 import { Posture } from './posture.js';
-import { Legs, Pedalling, FootDown, lookIn } from './legs.js';
+import { Legs, Pedalling, FootDown, Dab, lookIn } from './legs.js';
 import { aside, rollTo, ELBOW } from './elbow.js';
 import { Kits } from './kits.js';
 import { BIKE, gameWords, gameNews, letters } from './bikegame.js';
@@ -273,13 +273,14 @@ export class Together {
       sp.foot ||= new FootDown(); if (s.lift || !world) sp.foot = new FootDown(); else sp.foot.step(dt, { speed: s.speed, pedal, grounded: !s.air, crashed: !!s.crashed }, { x: r.x, y: m.position.y, z: r.z, yaw: s.yaw }, (x, z) => world.top(x, z));
       const look = s.air || s.crashed ? 0 : lookIn(s.speed, s.lean || 0), sty = sp.style.step(dt, s.crashed ? 0 : s.style), up = s.air ? 0 : s.up, lean = s.crashed ? 0 : s.lean || 0;
       const sits = (sp.posture ||= new Posture()).step(dt, { kind: u.kind, speed: s.speed, pitch: s.air ? 0 : s.pitch || 0, pedal, grounded: !s.air && !s.lift, crashed: !!s.crashed, busy: s.crouch > 0.3 || up > 0.05 });
-      poseRider(m, { ...sits, foot: sp.foot, wheel: sp.wheel, crank, crouch: s.crouch, steer: s.steer, susp: s.susp, crashed: s.crashed, spin: s.spin, fwdLean: s.fwd, wind: s.speed, lean, look, air: fly.k, airRef: fly.ref, airRoll: fly.roll, up, sign: sp.sign.step(dt, s.crashed || s.air || s.up > 0.1).pose, style: sty });
+      const dab = (sp.dab ||= new Dab()).step(dt, { speed: s.speed, lean, skid: s.skid || 0, grounded: !s.air && !s.lift, crashed: !!s.crashed, free: !(up > 0.05) });
+      poseRider(m, { ...sits, foot: sp.foot, dab, wheel: sp.wheel, crank, crouch: s.crouch, steer: s.steer, susp: s.susp, crashed: s.crashed, spin: s.spin, fwdLean: s.fwd, wind: s.speed, lean, look, air: fly.k, airRef: fly.ref, airRoll: fly.roll, up, sign: sp.sign.step(dt, s.crashed || s.air || s.up > 0.1).pose, style: sty });
       if (u.fall) { u.fall.step(world, dt); poseFallen(m, u.fall.p, u.fall.o, u.fall.t, sp.wheel); if (this.h.thuds) this.h.thuds(u.fall, Math.max(0, 1 - r.d / 60)); }
       u.posed = true; if (!s.lift && !s.crashed) getDirty(u.grime.value, s.air ? 0 : s.speed * dt, {}, WET[0], WET[3]);
       if (WET[3] > 0 || u.grime.value[3] > 0) { if (s.crashed && !u.fellSnow) fallDirty(u.grime.value, WET[0], WET[3]); u.fellSnow = !!s.crashed; getSnowy(u.grime.value, dt, { speed: s.speed }, WET[3], WET[1]); }
       if (o) hang(m.userData, seat.P.kind, seat.seat);
       // as a frame of a recording (src/replay.js), for your replays
-      r.f = s.lift || s.away ? null : { x: r.x, y: s.y, z: r.z, yaw: s.yaw, pitch: s.pitch, lean, steer: s.steer, susp: s.susp, crouch: s.crouch, wheel: sp.wheel, crank, crash: s.crashed ? 1 : 0, spin: s.spin, speed: s.speed, fwd: s.fwd, sf: s.susp, sr: s.susp, da: s.steer * 0.35, stance: 0.4, look, stand: 0, air: fly.k, ref: fly.ref, roll: fly.roll, fall: u.fall ? u.fall.id : 0, ft: u.fall ? u.fall.t : 0, up, bars: sty.bars, tail: sty.tail, sup: sty.sup, noh: sty.noh };
+      r.f = s.lift || s.away ? null : { x: r.x, y: s.y, z: r.z, yaw: s.yaw, pitch: s.pitch, lean, steer: s.steer, susp: s.susp, crouch: s.crouch, wheel: sp.wheel, crank, crash: s.crashed ? 1 : 0, spin: s.spin, speed: s.speed, fwd: s.fwd, sf: s.susp, sr: s.susp, da: s.steer * 0.35, stance: 0.4, look, stand: 0, air: fly.k, ref: fly.ref, roll: fly.roll, fall: u.fall ? u.fall.id : 0, ft: u.fall ? u.fall.t : 0, up, bars: sty.bars, tail: sty.tail, sup: sty.sup, noh: sty.noh, skid: s.skid || 0 };
       if (this.h.breath && !s.crashed && r.d < BREATH.FAR) this.h.breath(m, s.yaw, s.speed, dt);
       this.dirt(m, r, s, dt);
       // name tag

@@ -2,7 +2,7 @@
 // or a ghost is pedalling, judged against the real bike physics.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LEGS, Legs, Pedalling, cadence, rest, push, ghostMotion, lookIn } from '../src/legs.js';
+import { LEGS, Legs, Pedalling, cadence, rest, push, ghostMotion, lookIn, Dab } from '../src/legs.js';
 import { newBike, step, placeBike } from '../src/bike.js';
 import { ghostAt } from '../src/runs.js';
 import { buildRider, poseRider } from '../src/model.js';
@@ -71,4 +71,15 @@ test('a ghost rides its line: its speed, its slope, leaning into the turn like t
     let last = null; for (let t = 0; t < 11; t += 1 / 60) { const n = ghostMotion(g, t, every, ghostAt); if (last) assert.ok(Math.abs(n.lean - last.lean) < 0.03 && Math.abs(n.pitch - last.pitch) < 0.03, `smooth at ${t}`); last = n; }
     assert.equal(ghostMotion(g, 99, every, ghostAt).speed, 0); assert.ok(Math.sign(lookIn(8, m.lean)) > 0 && Math.abs(lookIn(8, m.lean) - 0.3 * w) < 0.01);
   }
+});
+
+test('in a slide the inside foot comes off its pedal, skims over the ground, and goes back, without a jerk', () => {
+  const slide = { speed: 8, lean: 0.35, skid: 0.9 }, run = (d, s, secs, dt = H, each) => { for (let t = 0; t < secs; t += dt) { d.step(dt, s); if (each) each(d); } return d; };
+  let d = run(new Dab(), { ...slide, skid: 0 }, 2); assert.equal(d.k, 0, 'a clean turn is ridden on both pedals'); assert.equal(run(new Dab(), { ...slide, lean: 0 }, 1).k, 0, 'skidding straight on, too'); assert.equal(run(new Dab(), { ...slide, speed: 20 }, 1).k, 0); assert.equal(run(new Dab(), { ...slide, grounded: false }, 1).k, 0);
+  d = new Dab(); let was = 0; run(d, slide, 1, H, (q) => { assert.ok(q.k >= was - 1e-9 && q.k - was < 0.09, `${was} ${q.k}`); was = q.k; }); assert.ok(d.k > 0.98 && d.side === 1); run(d, { ...slide, skid: 0 }, 1, H, (q) => { assert.ok(was - q.k < 0.09); was = q.k; }); assert.equal(d.k, 0);
+  // over to the other side: back on the pedal first
+  d = run(new Dab(), slide, 1); let low = 1; run(d, { ...slide, lean: -0.35 }, 1.5, H, (q) => { if (q.side === 1) low = q.k; }); assert.equal(d.side, -1); assert.ok(low < 0.1 && d.k > 0.95, `${low} ${d.k}`);
+  // where the foot is: on that side, ahead of the pedals, over the ground and never in it, however far the bike leans; the other one stays on
+  for (const lean of [0.2, 0.45, 0.7, -0.45]) { d = run(new Dab(), { ...slide, lean }, 1); const m = buildRider({}); m.rotation.order = 'YXZ'; m.rotation.z = -lean; let P = null; const pose = m.userData.skin.pose; m.userData.skin.pose = (j) => { P = j; return pose.call(m.userData.skin, j); }; poseRider(m, { dab: d, lean }); m.updateMatrixWorld(true);
+    const at = (i) => { const q = P.legs[i].ankle.clone(); m.userData.body.localToWorld(q); return q; }, i = lean > 0 ? 0 : 1, out = at(i), other = at(1 - i); assert.ok(out.y > 0.1 && out.y < 0.3, `${lean}: ${out.y}`); assert.ok(Math.sign(out.x) === Math.sign(lean) && Math.abs(out.x) > 0.3, `${out.x}`); poseRider(m, { lean }); m.updateMatrixWorld(true); assert.ok(at(1 - i).distanceTo(other) < 1e-6, 'the other foot stays where it was'); }
 });
