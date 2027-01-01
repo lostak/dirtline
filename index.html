@@ -676,7 +676,8 @@ body.touch #chatBtn:not(.hide){position:absolute;display:grid;place-items:center
 body.touch #notePop:not(.hide){width:404px;bottom:auto;transform:none;padding:8px;top:calc(80px + var(--sat));left:calc(66px + var(--sal))}
 body.touch #chatPop:not(.hide){position:absolute;display:grid;grid-template-columns:repeat(4,1fr);gap:6px;width:404px;padding:8px;border-radius:16px;z-index:8;pointer-events:auto;top:calc(80px + var(--sat));left:calc(66px + var(--sal))}
 #chatPop button{min-height:42px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.07);color:var(--ink);font:650 13px Inter,sans-serif}#chatPop button:active{transform:scale(.95)}
-#chatPop [data-bag]{grid-column:1/-1}#chatPop div{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:3px}#chatPop div button{flex:1 0 40px;font-size:19px;padding:0}
+#chatPop div{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:3px}#chatPop div button{flex:1 0 40px;font-size:19px;padding:0}
+@media (orientation:landscape) and (min-width:690px){body.touch #chatPop:not(.hide){grid-template-columns:repeat(5,1fr);width:546px}#chatPop button{padding:0 4px}}   /* (one row fewer: it ends over the pad) */
 @media (orientation:portrait){body.touch #chatBtn:not(.hide){top:calc(246px + var(--sat));left:calc(12px + var(--sal))}body.touch #notePop:not(.hide),body.touch #chatPop:not(.hide){grid-template-columns:1fr 1fr;width:236px;top:calc(246px + var(--sat));left:calc(64px + var(--sal))}}
 /* a snowball: there while snow lies and somebody is near enough to throw at */
 #ballBtn{position:absolute;display:flex;align-items:center;justify-content:center;gap:7px;height:44px;min-width:44px;border-radius:22px;color:#fff;z-index:6;pointer-events:auto;left:calc(16px + var(--sal));bottom:calc(204px + var(--sab));transition:opacity .15s,transform .1s}#ballBtn.hide{display:none}#ballBtn svg{width:23px;height:23px}#ballBtn:active{transform:scale(.93)}#ballBtn.wait{opacity:.45}
@@ -744,7 +745,7 @@ body.touch #watchBar #wbText{flex:1 0 100%}
 #touch > *{pointer-events:auto}
 #stick{position:absolute;left:calc(20px + var(--sal));bottom:calc(20px + var(--sab));width:150px;height:150px;border-radius:50%;background:rgba(10,16,13,.35);border:1.5px solid rgba(255,255,255,.18);touch-action:none}
 #knob{position:absolute;left:50%;top:50%;width:62px;height:62px;margin:-31px;border-radius:50%;background:rgba(255,255,255,.18);border:1.5px solid rgba(255,255,255,.4)}
-body:has(#notePop:not(.hide)) #padHigh,body:has(#chatPop:not(.hide)) #padHigh{opacity:0}   /* (they lie over it on a phone held sideways) */
+body:has(#notePop:not(.hide)) #padHigh,body:has(#chatPop:not(.hide)) #padHigh{visibility:hidden}   /* (they lie over it on a phone held sideways) */
 #stick .lbl{position:absolute;font:700 11px Inter,sans-serif;color:rgba(255,255,255,.6);letter-spacing:.06em}
 .tbtn{position:absolute;border-radius:50%;display:grid;place-items:center;font:800 17px "Barlow Condensed","Arial Narrow",sans-serif;letter-spacing:.05em;background:rgba(10,16,13,.4);border:1.5px solid rgba(255,255,255,.25);touch-action:none}
 .tbtn.on{background:rgba(255,122,47,.55)}
