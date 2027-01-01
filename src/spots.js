@@ -47,7 +47,7 @@ export const FEATURED = [
   { id: 'soelden', name: 'Bike Republic Sölden', place: 'Tyrol, Austria', lat: 46.9620, lon: 10.9900, kind: 'park', added: '2027-01-06', blurb: 'Gondola-served flow lines from high alpine meadows down to the Ötztal.' },
   { id: 'serfaus', name: 'Bikepark Serfaus-Fiss-Ladis', place: 'Tyrol, Austria', lat: 47.0480, lon: 10.5900, kind: 'park', added: '2027-01-06', blurb: 'Shaped jump and flow lines on a sunny shelf above the Inn valley.' },
   { id: 'schladming', name: 'Schladming Planai', place: 'Styria, Austria', lat: 47.3760, lon: 13.7150, kind: 'park', added: '2027-01-06', blurb: 'The old World Cup downhill, from the top of the Planai into town.' },
-  { id: 'laax', name: 'Flims Laax', place: 'Graubünden, Switzerland', lat: 46.8480, lon: 9.2620, kind: 'park', added: '2027-01-06', blurb: 'Long flow below the Flims cliffs, with the Runca Trail to finish.' },
+  { id: 'laax', name: 'Flims Laax', place: 'Graubünden, Switzerland', lat: 46.8399, lon: 9.2410, kind: 'park', added: '2027-01-06', blurb: 'Long flow below the Flims cliffs, with the Runca Trail to finish.' },
   { id: 'verbier', name: 'Verbier Bikepark', place: 'Valais, Switzerland', lat: 46.0900, lon: 7.2530, kind: 'park', added: '2027-01-06', blurb: 'Steep Swiss gravity under the Combins glaciers.' },
   { id: 'paganella', name: 'Paganella Bike Park', place: 'Andalo, Italy', lat: 46.1630, lon: 11.0200, kind: 'park', added: '2027-01-06', blurb: 'Three linked zones between the Brenta Dolomites and Lake Molveno.' },
   { id: 'lathuile', name: 'La Thuile', place: 'Aosta Valley, Italy', lat: 45.7120, lon: 6.9350, kind: 'park', added: '2027-01-06', blurb: 'Natural, rooty and steep enduro in sight of Mont Blanc.' },
@@ -55,11 +55,11 @@ export const FEATURED = [
   { id: 'pal', name: 'Pal Arinsal', place: 'Andorra', lat: 42.5480, lon: 1.4820, kind: 'park', added: '2027-01-06', blurb: 'World Cup tracks high in the Pyrenees.' },
   { id: 'glentress', name: 'Glentress', place: 'Scottish Borders', lat: 55.6600, lon: -3.1400, kind: 'trails', added: '2027-01-06', blurb: 'The heart of Tweed Valley riding, red and black loops under tall spruce.' },
   { id: 'hafjell', name: 'Hafjell Bike Park', place: 'Øyer, Norway', lat: 61.2450, lon: 10.4700, kind: 'park', added: '2027-01-06', blurb: 'The World Championships downhill course, above Lillehammer.' },
-  { id: 'revelstoke', name: 'Revelstoke', place: 'British Columbia', lat: 50.9580, lon: -118.1630, kind: 'park', added: '2027-01-06', blurb: 'Long gondola-served descents down to the Columbia River.' },
+  { id: 'revelstoke', name: 'Revelstoke', place: 'British Columbia', lat: 50.9553, lon: -118.2015, kind: 'park', added: '2027-01-06', blurb: 'Long gondola-served descents down to the Columbia River.' },
   { id: 'bromont', name: 'Bromont', place: 'Québec', lat: 45.2870, lon: -72.6400, kind: 'park', added: '2027-01-06', blurb: 'Roots, rock and jump lines an hour from Montréal.' },
-  { id: 'highland', name: 'Highland Bike Park', place: 'New Hampshire', lat: 43.4370, lon: -71.5800, kind: 'park', added: '2027-01-06', blurb: 'An old ski hill given over to bikes alone.' },
-  { id: 'maydena', name: 'Maydena Bike Park', place: 'Tasmania, Australia', lat: -42.7570, lon: 146.5970, kind: 'park', added: '2027-01-06', blurb: 'Wet forest, big vertical and some of the steepest tracks anywhere.' },
-  { id: 'fujimi', name: 'Fujimi Panorama', place: 'Nagano, Japan', lat: 35.9070, lon: 138.2250, kind: 'park', added: '2027-01-06', blurb: 'Gondola laps with the peaks of Yatsugatake across the valley.' },
+  { id: 'highland', name: 'Highland Bike Park', place: 'New Hampshire', lat: 43.3993, lon: -71.5528, kind: 'park', added: '2027-01-06', blurb: 'An old ski hill given over to bikes alone.' },
+  { id: 'maydena', name: 'Maydena Bike Park', place: 'Tasmania, Australia', lat: -42.7682, lon: 146.6398, kind: 'park', added: '2027-01-06', blurb: 'Wet forest, big vertical and some of the steepest tracks anywhere.' },
+  { id: 'fujimi', name: 'Fujimi Panorama', place: 'Nagano, Japan', lat: 35.9092, lon: 138.1951, kind: 'park', added: '2027-01-06', blurb: 'Gondola laps with the peaks of Yatsugatake across the valley.' },
 ];
 
 export const findFeatured = (id) => FEATURED.find((f) => f.id === id) || null;
