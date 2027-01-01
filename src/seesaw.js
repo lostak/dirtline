@@ -20,6 +20,11 @@ export const SEESAW = {
 };
 const S = SEESAW, clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
+// One s m along the trail: a straight plank, whatever little bend the trail has there
+export function sawOn(t, s) {
+  const a = pointAt(t.pts, s), b = pointAt(t.pts, s + S.LONG), l = Math.hypot(b.x - a.x, b.z - a.z) || 1, dx = (b.x - a.x) / l, dz = (b.z - a.z) / l, at = (q) => ({ x: (a.x + b.x) / 2 + dx * q, z: (a.z + b.z) / 2 + dz * q, dx, dz, s: q + S.LONG / 2 });
+  return deckAlong([at(-S.LONG / 2), at(0), at(S.LONG / 2)], { hw: S.HALF, high: S.HIGH, ramp: 0.5, trail: t.name || null, id: t.id, ladder: true, saw: true });
+}
 // The see-saws of these trails; ladders: what src/ladders.js planned there, share: its shareAt
 export function planSeesaws(trails, features, index, share, ladders = []) {
   const out = []; if (!(share > 0)) return out;
@@ -35,9 +40,7 @@ export function planSeesaws(trails, features, index, share, ladders = []) {
       if (features) for (let q = s - S.RUN; q <= e + S.RUN && ok; q += 1.5) { const p = pointAt(t.pts, q); if (features.at(p.x, p.z).some((f) => Math.hypot(f.x - p.x, f.z - p.z) < reach(f) + (f.kind === 'berm' ? f.halfW : 0) + 1)) ok = false; }
       if (ok && index) for (let q = s - 1; q <= e + 1 && ok; q += 1.5) { const p = pointAt(t.pts, q); if (index.nearest(p.x, p.z, LADDERS.APART, (o) => o !== t && o.kind !== 'run')) ok = false; }
       if (!ok) continue;
-      // a straight plank, whatever little bend the trail has
-      const a = pointAt(t.pts, s), b = pointAt(t.pts, e), l = Math.hypot(b.x - a.x, b.z - a.z) || 1, dx = (b.x - a.x) / l, dz = (b.z - a.z) / l, at = (q) => ({ x: (a.x + b.x) / 2 + dx * q, z: (a.z + b.z) / 2 + dz * q, dx, dz, s: q + S.LONG / 2 });
-      out.push(deckAlong([at(-S.LONG / 2), at(0), at(S.LONG / 2)], { hw: S.HALF, high: S.HIGH, ramp: 0.5, trail: t.name || null, id: t.id, ladder: true, saw: true })); break;
+      out.push(sawOn(t, s)); break;
     }
   }
   return out;

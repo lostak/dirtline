@@ -1199,8 +1199,8 @@ async function shareTrail(r) {
 }
 // the map's card of a trail somebody drew: send it on; keep it (it came with a friend's group run) or take it off the mountain
 function drawnCard(r) {
-  const on = !!codeOf(r), mine = on && sketches.has(r.id), b = $('tmKeep'); $('tmShare').classList.toggle('hide', !on); b.classList.toggle('hide', !on); if (!on) return;
-  let sure = false; b.textContent = mine ? 'Delete' : 'Keep it'; $('tmShare').onclick = () => shareTrail(r);
+  const on = !!codeOf(r), mine = on && sketches.has(r.id), b = $('tmKeep'); for (const k of ['tmShare', 'tmChange']) $(k).classList.toggle('hide', !on); b.classList.toggle('hide', !on); if (!on) return;
+  let sure = false; b.textContent = mine ? 'Delete' : 'Keep it'; $('tmShare').onclick = () => shareTrail(r); $('tmChange').onclick = () => { $('tmPick').classList.add('hide'); maker.load(ride.drawn.find((o) => `way/${o.id}` === r.id)); };
   b.onclick = () => {
     if (!mine) { sketches.add(ride.drawn.find((o) => `way/${o.id}` === r.id)); drawnCard(r); return; }
     if (!sure) { sure = true; b.textContent = 'Really delete?'; return; }
@@ -1337,8 +1337,10 @@ function toggleMap() {
 $('mini').onclick = toggleMap;
 $('tmClose').onclick = toggleMap;
 const maker = new Maker({ map: tmap, say: tell, fmtLen, fmtAlt, frame: () => ride && ride.frame, names: () => (ride ? ride.drawn.map((t) => t.name) : []),
-  at: () => ({ height: (x, z) => (world.terrain.has(x, z) ? world.ground(x, z) : NaN), house: (x, z) => !!(world.buildings.index && world.buildings.index.at(x, z)), wet: (x, z) => world.water.wet(x, z), edge: MAP_R }),
-  build: (t) => { sketches.add(t); account.sync(false); closeOver(); layDrawn(t.code, (r) => { rideTrail(r); pop('Trail built', esc(t.name), 'best'); }); } });
+  at: () => ({ height: (x, z) => (world.terrain.has(x, z) ? world.ground(x, z) : NaN), house: (x, z) => !!(world.buildings.index && world.buildings.index.at(x, z)), wet: (x, z) => world.water.wet(x, z), edge: MAP_R,
+    creek: (x, z) => !!world.water.creeks.near(x, z, 3), other: (x, z, r, not) => !!world.index.nearest(x, z, r, (o) => o.kind !== 'run' && o.id !== `way/${not}`) }),
+  // was: the trail this one takes the place of, when it is one of yours that you changed
+  build: (t, was) => { if (was && sketches.has(was)) { sketches.drop(was); ride.drawn = ride.drawn.filter((o) => o.id !== was); } ride.drawn = ride.drawn.filter((o) => o.id !== t.id); sketches.add(t); account.sync(false); closeOver(); layDrawn(t.code, (r) => { rideTrail(r); pop('Trail built', esc(t.name), 'best'); }); } });
 $('tmDraw').onclick = () => { $('tmPick').classList.add('hide'); maker.open(); };
 $('trailDraw').onclick = () => { toggleMap(); maker.open(); };
 

@@ -26,6 +26,14 @@ export const thickAt = (b, s) => { const t = clamp((s - b.ramp) / b.trunk, 0, 1)
 // how high its top is there over the ground it lies on
 const tall = (b, s) => { const r = thickAt(b, s); return r + flatOf(r) - K.SINK; };
 
+// One that begins s m along the trail, beside it on that side (-1, 1), or null: the trail doesn't run straight enough there
+export function logOn(t, s, trunk, side, butt) {
+  const L = trunk + 2 * K.RAMP, a = pointAt(t.pts, s), b = pointAt(t.pts, s + L), l = Math.hypot(b.x - a.x, b.z - a.z); if (l < L * 0.985) return null;
+  const dx = (b.x - a.x) / l, dz = (b.z - a.z) / l, off = ((t.width || 1.3) / 2 + K.BESIDE + K.R[0]) * side, bends = []; let mx = 0;
+  for (let q = 0; q <= L; q += 1) { const p = pointAt(t.pts, s + q), w = (p.z - a.z) * dx - (p.x - a.x) * dz; bends.push(w); mx += w; } mx /= bends.length; if (bends.some((w) => Math.abs(w - mx) > K.OFF)) return null;
+  const ox = (a.x + b.x) / 2, oz = (a.z + b.z) / 2, at = (q) => ({ x: ox + dx * q - dz * (off + mx), z: oz + dz * q + dx * (off + mx), dx, dz, s: q + L / 2 }), m = Math.round(L / 0.55), path = []; for (let i = 0; i <= m; i++) path.push(at(-L / 2 + L * i / m));
+  return deckAlong(path, { hw: K.HALF, high: 0.55, ramp: K.RAMP, trunk, butt, side, off: Math.abs(off), trail: t.name || null, id: t.id, ladder: true, log: true });
+}
 // The log rides of these trails. wood: the ladders and see-saws planned there, share: src/ladders.js shareAt
 export function planLogs(trails, features, index, share, wood = []) {
   const out = []; if (!(share > 0)) return out;
@@ -37,17 +45,14 @@ export function planLogs(trails, features, index, share, wood = []) {
     for (let k = 0; k < n; k++) {
       const trunk = K.LONG[0] + (K.LONG[1] - K.LONG[0]) * r(), L = trunk + 2 * K.RAMP, side = r() < 0.5 ? -1 : 1, butt = r() < 0.5, u = r(); if (part < L + 4) continue;
       for (let j = 0; j < K.TRIES; j++) {
-        const s = K.FROM + part * k + (part - L) * ((u + j / K.TRIES) % 1), a = pointAt(t.pts, s), b = pointAt(t.pts, s + L), l = Math.hypot(b.x - a.x, b.z - a.z); if (l < L * 0.985) continue;
-        const dx = (b.x - a.x) / l, dz = (b.z - a.z) / l, off = ((t.width || 1.3) / 2 + K.BESIDE + K.R[0]) * side; let ok = true, mx = 0, c = 0;
-        // the trail runs straight beside it
-        const bends = []; for (let q = 0; q <= L; q += 1) { const p = pointAt(t.pts, s + q), w = (p.z - a.z) * dx - (p.x - a.x) * dz; bends.push(w); mx += w; c++; } mx /= c; if (bends.some((w) => Math.abs(w - mx) > K.OFF)) continue;
-        const ox = (a.x + b.x) / 2, oz = (a.z + b.z) / 2, at = (q) => ({ x: ox + dx * q - dz * (off + mx), z: oz + dz * q + dx * (off + mx), dx, dz, s: q + L / 2 });
+        const s = K.FROM + part * k + (part - L) * ((u + j / K.TRIES) % 1), e = logOn(t, s, trunk, side, butt); if (!e) continue;
+        const path = e.path, a = pointAt(t.pts, s), b = pointAt(t.pts, s + L), ox = (a.x + b.x) / 2, oz = (a.z + b.z) / 2; let ok = true;
         if (mine.some((o) => o.path.some((p) => Math.hypot(p.x - ox, p.z - oz) < L / 2 + K.APART))) continue;
         if (features) for (let q = -3; q <= L + 3 && ok; q += 1.5) { const p = pointAt(t.pts, s + q); if (features.at(p.x, p.z).some((f) => Math.hypot(f.x - p.x, f.z - p.z) < reach(f) + (f.kind === 'berm' ? f.halfW : 0) + 1)) ok = false; }
-        if (!ok) continue; const m = Math.round(L / 0.55), path = []; for (let i = 0; i <= m; i++) path.push(at(-L / 2 + L * i / m));
+        if (!ok) continue;
         if (features && path.some((p) => features.height(p.x, p.z) > 0)) continue;
         if (index && path.some((p) => index.nearest(p.x, p.z, 2.6, (o) => o !== t && o.kind !== 'run'))) continue;
-        const e = deckAlong(path, { hw: K.HALF, high: 0.55, ramp: K.RAMP, trunk, butt, side, off: Math.abs(off), trail: t.name || null, id: t.id, ladder: true, log: true }); out.push(e); mine.push(e); break;
+        out.push(e); mine.push(e); break;
       }
     }
   }

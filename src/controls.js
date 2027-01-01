@@ -17,6 +17,7 @@ const SAY = {
   trailMap: ['Click anywhere to go there. Drag to move, scroll to zoom.', 'Tap anywhere to go there. Drag to move, pinch to zoom.'],
   trailMapPast: ['That is past the edge of the riding area. Click inside the dashed line.', 'That is past the edge of the riding area. Tap inside the dashed line.'],
   drawHow: ['Hold the mouse button and draw a line down the mountain. The right button moves the map, scroll to zoom.', 'Draw a line down the mountain with one finger. Two fingers move the map and zoom.'],
+  drawPiece: ['Click the line to put it there. Drag one to move it, click it to take it off.', 'Tap the line to put it there. Drag one to move it, tap it to take it off.'],
   drawMore: ['Drag on from either end to make it longer.', 'Draw on from either end to make it longer.'],
   voiceOn: ['Voice is on. Press N or click the microphone to mute.', 'Voice is on. Tap the microphone to mute.'],
   garage: ['WASD walk · drag to look · click kit to fit it · PgUp/PgDn next wall', 'Flick for the next wall · drag to spin your bike · tap kit to try it on'],

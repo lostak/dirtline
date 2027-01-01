@@ -9,6 +9,7 @@ import './detail.js';
 import './ladders.js';
 import './seesaw.js';
 import './logs.js';
+import './pieces.js';
 import { unpackPark } from './geo.js';
 import { workOut } from './area.js';
 

@@ -114,7 +114,10 @@ Pure logic in `src/daily.js` and `src/dailyview.js` (`tests/daily.challenge.test
 
 **Draw a trail** (on the trail map, and over the Trails list) turns a line drawn down any mountain with a finger or the mouse
 into a trail: smoothed, with its length, drop, grade and climbs shown as you draw, over a map with shaded slopes, height lines
-and small arrows that point downhill. Choose Flow, Jumps or Natural, name it, and ride it. It has its own times, ghosts and
+and small arrows that point downhill. Choose Flow, Jumps or Natural, name it, and ride it. Or choose **Custom** and build it piece by
+piece: pick a jump, a gap, rollers, a drop, a wall ride, a bridge, a log or a see-saw in one of three sizes and tap the line where you want it; drag it
+along, tap it away, or let *Surprise me* fill the whole trail. What doesn't fit says why, and the berms make room (`src/pieces.js`, checked in
+`tests/pieces.accuracy.test.js` and `tests/browser/own.smoke.mjs`). **Change it** on its card opens a trail again, to ride, alter and ride. It has its own times, ghosts and
 leaderboard. **Share it** makes a link that holds the whole trail (some 300 letters, no server), and a group run called on it
 builds it for everybody who joins. Always built from its code, so everyone has the same one (`src/drawn.js`; the map's relief
 is `src/relief.js`, the buttons `src/maker.js`). Checked in `tests/drawn.accuracy.test.js` and `tests/browser/draw.smoke.mjs`.
