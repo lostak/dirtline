@@ -5,6 +5,7 @@
 // Which trails have ladders and where is worked out from the trail alone, so every rider has the same ones. Pure.
 import { hashStr, rng } from './geo.js';
 import { pointAt, polyLen } from './trails.js';
+import { reach } from './drops.js';
 
 export const LADDERS = {
   // the share of bike trails somebody built any on: on the coast that began it (British Columbia, Washington, Oregon), in other
@@ -58,7 +59,7 @@ export function planLadders(trails, features, index, share) {
       for (let j = 0, u = r(); j < L.TRIES; j++) {
         const s = a + L.FREE + room * ((u + j / L.TRIES) % 1), e = s + len, path = lay(t.pts, s, e, t.len); let ok = sharpest(path) < 1 / L.BEND;
         // nothing else built within reach, and no other trail across it
-        if (ok && features) for (let q = s - L.FREE; q <= e + L.FREE && ok; q += 1.5) { const p = pointAt(t.pts, q); if (features.at(p.x, p.z).some((f) => Math.hypot(f.x - p.x, f.z - p.z) < f.len / 2 + (f.kind === 'berm' ? f.halfW : 0) + 1)) ok = false; }
+        if (ok && features) for (let q = s - L.FREE; q <= e + L.FREE && ok; q += 1.5) { const p = pointAt(t.pts, q); if (features.at(p.x, p.z).some((f) => Math.hypot(f.x - p.x, f.z - p.z) < reach(f) + (f.kind === 'berm' ? f.halfW : 0) + 1)) ok = false; }
         if (ok && index) for (const p of path) if (index.nearest(p.x, p.z, L.APART, (o) => o !== t && o.kind !== 'run')) { ok = false; break; }
         if (ok) { out.push(deckAlong(path, { hw: half, high: h, ramp, trail: t.name || null, id: t.id, ladder: true, ragged: L.RAGGED })); break; }
       }

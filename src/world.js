@@ -76,6 +76,7 @@ import { rootsToStones, rootCover } from './detail.js';
 import { TrailDetailView, rockGeometry, STONE_MAP } from './rocks.js';
 import { Signs } from './signs.js';
 import { WAY_LAY, WAY_TOP, WAY_JUMP, WAY_OPEN, WAY_DUST, woodsRound, stony } from './treadface.js';
+import { DROP, FACED, LEDGE_JUMP, LEDGE_SNOW, edgeOf } from './drops.js';
 import { LADDER, woodJump, gapStakes, planked, dropOf, sunkAt, onPlanks } from './woodjump.js';
 import { logGeometry } from './deadwood.js';
 import { Still } from './still.js';
@@ -434,7 +435,7 @@ export function jumpMaterial() {
           float a = texture2D(detailMap, jp * 0.13).r;
           float keen = ${KEEN('vDirt.xz')};
           vec4 e1 = texture2D(swardMap, jp * ${(1 / SWARD.M).toFixed(4)}, keen), e2 = texture2D(swardMap, jp * ${(TRAIL_GRAIN.BIG / SWARD.M).toFixed(4)} + 0.37, keen);
-          float woodsy = max(vRide.w, 0.0);${WAY_JUMP}
+          float woodsy = clamp(vRide.w, 0.0, 1.0);${WAY_JUMP}
           float rag = e2.g * 0.25 + e1.g * 0.35 + texture2D(detailMap, jp * 5.1 + 0.7).r * 0.4;
           if (vDirt.w < (vRide.w < -0.5 ? 0.35 : 1.0) * mix(${JUMP.FOOT[0].toFixed(3)}, ${JUMP.FOOT[1].toFixed(3)}, smoothstep(0.3, 0.7, rag)) * (vLip > ${BANKED.toFixed(1)} ? ${f2(JUMP.TOE)} : 1.0)) discard;   // (a berm's foot is so flat that its rim would be a metre of holes)
           // the riding line: packed smooth and a little darker, with the tyres' streaks along it
@@ -467,11 +468,11 @@ export function jumpMaterial() {
           float side = abs(vRide.x) / mix(vLips.z, vLips.y, smoothstep(${f2(JUMP.NARROW[2])}, ${f2(JUMP.NARROW[3])}, vLip));
           float grown = smoothstep(${f2(JUMP.TURF[0])}, ${f2(JUMP.TURF[1])}, side) * max(0.0, 1.0 - vDirt.w * ${f2(JUMP.BARE)}) * step(0.0005, turf.g) * (0.3 + 0.7 * turfy);   // (hardly any in dry country)
           grown = smoothstep(0.42, 0.62, grown * 0.72 + (a - 0.5) * 0.5 + (e2.r - 0.5) * 0.9 + (e1.r - 0.5) * 0.5);
-          diffuseColor.rgb = mix(diffuseColor.rgb, turf * (0.45 + 1.1 * e1.r), grown); ${SLAB_JUMP} bool banked = vLip > ${BANKED.toFixed(1)};${SNOW_JUMP}
+          diffuseColor.rgb = mix(diffuseColor.rgb, turf * (0.45 + 1.1 * e1.r), grown); ${SLAB_JUMP}${LEDGE_JUMP} bool banked = vLip > ${BANKED.toFixed(1)};${SNOW_JUMP}${LEDGE_SNOW}
         }`)
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nif (vRide.w < -0.5) normal = normalize(normal - (viewMatrix * vec4(slabLean.x, 0.0, slabLean.y, 0.0)).xyz);');
   };
-  m.customProgramCacheKey = () => 'dirtline-jump25';
+  m.customProgramCacheKey = () => 'dirtline-jump26';
   return m;
 }
 
@@ -589,7 +590,7 @@ export class World {
     setGrain(this.q.cover ? Math.min(4, this.maxAniso) : 1);
     this.waited = false;    // the loading screen is up: what isn't needed for the first metres comes after it
     this.frameMs = 16; this.dressBudget = 3;   // ms a frame for new trail dressing (startRide raises it while the loading screen is up)
-    this.terrain = new Terrain(frame, Z);
+    this.terrain = new Terrain(frame, Z); this.terrain.fits = (f) => this.dropFits(f); this.terrain.laid = (f) => this.dropLaid(f);
     this.tiles = new Map(); this.buildQueue = []; this.uploadQueue = [];
     this.root = new THREE.Group(); scene.add(this.root);
     this.trails = []; this.lifts = []; this.index = new TrailIndex([]); this.features = new FeatureIndex([]);
@@ -736,6 +737,21 @@ export class World {
   }
 
   // ---- data ----
+  // a roller is about to become the drop f (src/trails.js FeatureIndex.settle): is there room for it? No road, water or deck by it
+  dropFits(f) {
+    for (let a = -f.len / 2; a <= f.len / 2; a += 1) for (const b of [-f.halfW - 0.5, 0, f.halfW + 0.5]) {
+      const x = f.x + f.dx * a - f.dz * b, z = f.z + f.dz * a + f.dx * b, r = this.roads.index && this.roads.mapped(x, z, 0.5);
+      if ((r && !r.bridge) || this.bridges.on(x, z, 1) || this.water.wet(x, z) || this.water.creeks.near(x, z, 0.5)) return false;
+    }
+    return true;
+  }
+  // all there are on the land that is in
+  knownDrops() { for (const f of this.featureList || []) if (f.step && this.terrain.has(f.x, f.z)) this.features.settle(f); return (this.featureList || []).filter((f) => f.kind === 'drop'); }
+  // it is one: the rocks and roots that lay where it stands now go
+  dropLaid(f) {
+    const off = this.detail ? this.detail.near(f.x, f.z, f.len / 2 + 2, [], true).filter((it) => featureHeight(f, it.x, it.z) > 0.02) : [];
+    if (off.length) { this.detail.drop(off); if (this.rocks) this.rocks.setIndex(this.detail); }
+  }
   // bridges where trails cross mapped creeks, then rocks and roots (kept off jumps, berms and decks);
   // redress: re-mesh tiles already up so their trail ribbons stop at the decks
   planCrossings(redress) {
@@ -845,6 +861,7 @@ export class World {
   height(x, z) { return this.terrain.height(x, z); }
   ground(x, z) { return this.terrain.ground(x, z); }
   normal(x, z) { return this.terrain.normal(x, z); }
+  lip(p, dir) { return this.terrain.lip(p, dir); }   // (src/bike.js)
   // how much of a trail's dirt lies on a road at (x, z): all of it where the trail crosses, none 4 m past its edge
   trailDirt(x, z) { const n = this.index.nearest(x, z, 6, (t) => t.kind === 'mtb'); return n ? Math.max(0, Math.min(1, 1 - (n.dist - n.trail.width / 2) / 4)) : 0; }
   // how much loam the ground has at (x, z), 0 .. 1: all of it deep in the woods, none in the open (src/treadface.js)
@@ -2042,7 +2059,7 @@ export class World {
       out.rib = g; yield;
     }
     // jumps, rollers and berms whose centre is in this chunk (src/lod.js featureGrid: polar grids for berms)
-    const fl = (this.featureList || []).filter((f) => inside(f));
+    const fl = (this.featureList || []).filter((f) => { if (f.step && f.x > b[0] - DROP.ROOM && f.x < b[1] + DROP.ROOM && f.z > b[2] - DROP.ROOM && f.z < b[3] + DROP.ROOM) this.features.settle(f); return inside(f); });
     if (fl.length) {
       const fp = [], fi = [], fh = [], fr = [], fd = [], turf = [], cast = [], beams = [], base = (x, z) => this.terrain.base(x, z), epoch = this.terrain.epoch || 0; let timber = null;
       for (const f of fl) {
@@ -2050,13 +2067,13 @@ export class World {
         const [foot, top] = dirtWide(f, this.trails.find((t) => t.id === f.trail));
         const i0 = fi.length, v0 = fp.length / 3, w0 = timber ? timber.pos.length / 3 : 0;
         if (span) { woodJump(timber ||= parts(), f, gr.as.slice(0, gr.na), base, (x, z) => featureHeight(f, x, z, base, epoch), far); }
-        if (f.gap && !far) gapStakes(timber ||= parts(), f, base, (x, z) => featureHeight(f, x, z, base, epoch));
+        if ((f.gap || f.kind === 'drop') && !far) gapStakes(timber ||= parts(), f, base, (x, z) => featureHeight(f, x, z, base, epoch));
         if (timber) { const w1 = timber.pos.length / 3; if (w1 > w0) beams.push({ start: w0, count: w1 - w0, ...ballOf(timber.pos, w0, w1) }); }
         const hid = span && ((k) => Math.abs(gr.ls[k]) < 1.001 && gr.as[k] >= span[0] && gr.as[k] <= span[1]);
         featureCells(gr, v0, fi, hid); turf.push([f, gr.hs.length]);
         for (let k = 0; k < gr.hs.length; k++) {
           const x = gr.xs[k], z = gr.zs[k], hgt = span ? featureHeight(f, x, z, base, epoch) : gr.hs[k];
-          fp.push(x, this.terrain.base(x, z) + hgt + (f.kind === 'berm' ? bankLift(hgt) : hgt < 0.02 ? -0.02 : 0.04) + (far ? 0 : lumpAt(x, z, gr.ls[k], hgt)) - sunkAt(span, gr.as[k], gr.ls[k], hgt), z);
+          fp.push(x, this.terrain.base(x, z) + hgt + (f.kind === 'berm' ? bankLift(hgt) : hgt < 0.02 ? -0.02 : 0.04) + (far ? 0 : lumpAt(x, z, gr.ls[k], hgt) * (f.kind === 'drop' && gr.as[k] > edgeOf(f) - 0.3 ? 2.4 : 1)) - sunkAt(span, gr.as[k], gr.ls[k], hgt), z);
           fh.push(hgt); fr.push(gr.ls[k], gr.as[k], 0); fd.push(belowLip(f, gr.as[k]), foot, top);
         }
         if (fi.length > i0) cast.push({ start: i0, count: fi.length - i0, ...ballOf(fp, v0, fp.length / 3), fine: Uint32Array.from(fi.slice(i0)), rough: far ? null : Uint32Array.from(featureCells(gr, v0, [], hid, coarsePick(gr))), off: false });
@@ -2088,7 +2105,8 @@ export class World {
     const C = g.attributes.color, R = g.attributes.ride; let o = 0;
     for (const [f, n] of g.userData.turf) {
       const c = this.turfAt(f), w = woodsRound((x, z) => this.canopyAt(x, z), f.x, f.z), stone = this.ofStone(f);
-      for (let i = o; i < o + n; i++) { if (c) C.array.set(c, i * 4); if (stone) R.array[i * 3 + 2] = -1; else if (w !== undefined) R.array[i * 3 + 2] = w; }
+      const edge = f.kind === 'drop' ? edgeOf(f) - 0.3 : Infinity;   // (the face of a drop is rock)
+      for (let i = o; i < o + n; i++) { if (c) C.array.set(c, i * 4); if (R.array[i * 3 + 1] > edge) R.array[i * 3 + 2] = FACED; else if (stone) R.array[i * 3 + 2] = -1; else if (w !== undefined) R.array[i * 3 + 2] = w; }
       o += n;
     }
     C.needsUpdate = R.needsUpdate = true; this.tintSoon(g);

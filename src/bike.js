@@ -157,8 +157,11 @@ export function step(world, b, inp, dt) {
   return ev;
 }
 
+// how the ground lies under it; by the edge of a drop that is how the last of the run-up does (src/drops.js lipOf)
+const lipAt = (world, b) => (world.lip && b.speed > 3 ? world.lip(b.p, forwardOf(b.yaw)) : null), liesAt = (world, b, q) => world.normal(q ? q.x : b.p.x, q ? q.z : b.p.z);
+
 function groundStep(world, b, inp, dt, ev) {
-  const n = world.normal(b.p.x, b.p.z), K = bikeOf(b.kind);
+  const lip = lipAt(world, b), n = liesAt(world, b, lip), K = bikeOf(b.kind);
   const s = world.surface ? world.surface(b.p.x, b.p.z) : { grip: 1, roll: 0.012, onTrail: false, dir: null };
   b.onTrail = !!s.onTrail;
   b.rough = clamp((s.onTrail ? 0.15 : 0.6) + (s.rough || 0) + (n.y < 0.85 ? (0.85 - n.y) * 2 : 0), 0, 1);
@@ -289,7 +292,7 @@ function groundStep(world, b, inp, dt, ev) {
   b.p.x += b.v.x * dt; b.p.z += b.v.z * dt;
   b.p.y += b.v.y * dt;
   const h = beside(world, b, x0, z0, world.height(b.p.x, b.p.z), ev); if (b.crashed) return;
-  const n2 = world.normal(b.p.x, b.p.z);
+  const on = lip && lipAt(world, b), n2 = liesAt(world, b, on); if (lip && !on && b.p.y > h - 0.02) { takeoff(b, ev, false, inp); return; }   // (over the edge of a drop)
   const vn = dot(b.v, n2);
   // the ground falls away faster than gravity can pull us onto it: airborne
   if (vn > G * n2.y * dt * 2.2 && b.p.y > h + 0.005 && Math.abs(u) > 3) {

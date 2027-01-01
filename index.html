@@ -90,6 +90,7 @@
 <link rel="modulepreload" href="src/enduro.js">
 <link rel="modulepreload" href="src/stages.js">
 <link rel="modulepreload" href="src/trails.js">
+<link rel="modulepreload" href="src/drops.js">
 <link rel="modulepreload" href="src/runs.js">
 <link rel="modulepreload" href="src/splits.js">
 <link rel="modulepreload" href="src/online.js">
@@ -480,6 +481,7 @@ body.touch #map .maplibregl-ctrl-group button{width:44px;height:44px}
 #tmap .tmkey{position:absolute;left:calc(12px + var(--sal));bottom:calc(46px + var(--sab));display:flex;flex-wrap:wrap;gap:6px 12px;padding:8px 12px;font-size:12px;max-width:calc(100vw - 24px)}
 #tmap .tmkey span{display:inline-flex;align-items:center;gap:6px}
 #tmap .tmkey .dif{width:11px;height:11px}
+#tmap .tmkey .dk{display:inline-block;border:5px solid transparent;border-top:9px solid #ffb347;border-bottom:0}
 #tmap .tmkey .lk{display:inline-block;width:14px;height:2px;background:#cfd6dd}
 #tmPick{position:absolute;right:calc(12px + var(--sar));bottom:calc(12px + var(--sab));width:min(320px,calc(100vw - 24px));padding:14px 16px;display:grid;gap:6px}
 #tmPick .tmn{display:flex;align-items:center;gap:8px;font:700 22px "Barlow Condensed","Arial Narrow",sans-serif}
@@ -729,6 +731,7 @@ body.touch #watchBar #wbText{flex:1 0 100%}
 #touch > *{pointer-events:auto}
 #stick{position:absolute;left:calc(20px + var(--sal));bottom:calc(20px + var(--sab));width:150px;height:150px;border-radius:50%;background:rgba(10,16,13,.35);border:1.5px solid rgba(255,255,255,.18);touch-action:none}
 #knob{position:absolute;left:50%;top:50%;width:62px;height:62px;margin:-31px;border-radius:50%;background:rgba(255,255,255,.18);border:1.5px solid rgba(255,255,255,.4)}
+body:has(#notePop:not(.hide)) #padHigh,body:has(#chatPop:not(.hide)) #padHigh{opacity:0}   /* (they lie over it on a phone held sideways) */
 #stick .lbl{position:absolute;font:700 11px Inter,sans-serif;color:rgba(255,255,255,.6);letter-spacing:.06em}
 .tbtn{position:absolute;border-radius:50%;display:grid;place-items:center;font:800 17px "Barlow Condensed","Arial Narrow",sans-serif;letter-spacing:.05em;background:rgba(10,16,13,.4);border:1.5px solid rgba(255,255,255,.25);touch-action:none}
 .tbtn.on{background:rgba(255,122,47,.55)}
@@ -1110,7 +1113,7 @@ body.nochat #crewSay, body.nochat #chatPop > [data-i] { display: none; }
 <div id="tmap" class="hide">
   <canvas id="tmapC"></canvas>
   <div class="tmhead glass"><div><b>Trail map</b><span class="muted" data-say="trailMap"></span><span class="tmpast" data-say="trailMapPast"></span></div><button class="btn sm" id="tmDraw">Draw a trail</button><button class="icon-btn" id="tmClose" aria-label="Close map">✕</button></div>
-  <div class="tmkey glass"><span><i class="dif d0"></i>Easy</span><span><i class="dif d1"></i>Intermediate</span><span><i class="dif d2"></i>Difficult</span><span><i class="dif d3"></i>Expert</span><span><i class="dif dn"></i>Unrated</span><span><i class="lk"></i>Lift</span><span style="color:#9be38c">✓ Ridden</span></div>
+  <div class="tmkey glass"><span><i class="dif d0"></i>Easy</span><span><i class="dif d1"></i>Intermediate</span><span><i class="dif d2"></i>Difficult</span><span><i class="dif d3"></i>Expert</span><span><i class="dif dn"></i>Unrated</span><span><i class="lk"></i>Lift</span><span><i class="dk"></i>Drop</span><span style="color:#9be38c">✓ Ridden</span></div>
   <div id="tmPick" class="glass hide"><div class="tmn"><span id="tmIcon"></span><b id="tmName"></b></div><div id="tmMeta" class="muted"></div><div class="tmgo"><button class="btn go" id="tmRide">Ride it</button><button class="btn" id="tmHop">Teleport here</button><button class="btn hide" id="tmSpot">Mark for friends</button><button class="btn hide" id="tmShare">Share it</button><button class="btn hide" id="tmKeep">Delete</button></div></div>
   <div id="tmMake" class="glass"><div class="mkhead"><b>Draw a trail</b><button class="icon-btn" id="mkClose" aria-label="Stop drawing">✕</button></div>
     <div id="mkNums"></div><canvas id="mkSide" class="hide"></canvas><div id="mkSay" class="muted"></div><div id="mkKey"></div>

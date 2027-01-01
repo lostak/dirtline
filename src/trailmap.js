@@ -28,6 +28,25 @@ export function pickAt(routes, lifts, x, z, maxD) {
 }
 
 const HOLD = 550;
+// a railway as maps have it: a line with a tick across every TICK px. l: one of src/railway.js's, px: m a pixel
+export const TICK = 9;
+export function railTicks(l, view, px, every = TICK * px, half = 3 * px) {
+  const out = []; let on = 0;
+  for (let i = 1; i < l.n; i++) {
+    const ax = l.x[i - 1], az = l.z[i - 1], dx = l.x[i] - ax, dz = l.z[i] - az, L = Math.hypot(dx, dz); if (!L) continue;
+    for (; on < L; on += every) { const x = ax + dx * on / L, z = az + dz * on / L; if (x > view.x0 && x < view.x1 && z > view.z0 && z < view.z1) out.push([x - dz / L * half, z + dx / L * half, x + dz / L * half, z - dx / L * half]); }
+    on -= L;
+  }
+  return out;
+}
+function railway(g, l, view, px) {
+  g.setLineDash([]); g.lineCap = 'butt'; g.strokeStyle = '#a9b3ba'; g.lineWidth = 1.5 * px; g.beginPath(); for (let i = 0; i < l.n; i++) { if (i) g.lineTo(l.x[i], l.z[i]); else g.moveTo(l.x[i], l.z[i]); }
+  for (const [a, b, c, d] of railTicks(l, view, px)) { g.moveTo(a, b); g.lineTo(c, d); } g.stroke(); g.lineCap = 'round';
+}
+// the drops (src/drops.js) once you look closely: a small triangle that points down the hill, its base on the edge
+export const DROPS_FROM = 0.16;   // px a metre
+export const dropMark = (f, px) => { const w = 5 * px, n = 8 * px, a = f.run - f.len / 2, x = f.x + f.dx * a, z = f.z + f.dz * a; return [[x - f.dz * w, z + f.dx * w], [x + f.dz * w, z - f.dx * w], [x + f.dx * n, z + f.dz * n]]; };
+
 export class TrailMap {
   constructor(root, canvas, { onPick, onHold } = {}) {
     this.root = root; this.cv = canvas; this.g = canvas.getContext('2d'); canvas.addEventListener('contextrestored', () => { this.land = null; if (this.isOpen) this.draw(); });   // (emptied when the graphics crashed)
@@ -59,8 +78,8 @@ export class TrailMap {
     addEventListener('resize', () => { if (this.isOpen) this.draw(); });
   }
   get isOpen() { return !this.root.classList.contains('hide'); }
-  open({ routes, lifts, trails, bike, run, frame, imagery, baked = null, ridden = null, others = [], peaks = [], fmtAlt = (m) => `${Math.round(m)} m`, limit = 0, height = null }) {
-    Object.assign(this, { routes, lifts, trails, bike, run, frame, imagery, baked, ridden, others, peaks, fmtAlt, limit, height }); this.land = null; this.pen = null; this.penDown = null;
+  open({ routes, lifts, trails, bike, run, frame, imagery, baked = null, ridden = null, others = [], peaks = [], fmtAlt = (m) => `${Math.round(m)} m`, limit = 0, height = null, rails = [], drops = [] }) {
+    Object.assign(this, { routes, lifts, trails, bike, run, frame, imagery, baked, ridden, others, peaks, fmtAlt, limit, height, rails, drops }); this.land = null; this.pen = null; this.penDown = null;
     this.cx = bike.p.x; this.cz = bike.p.z; this.sel = null;
     this.root.classList.remove('hide');
     this.draw();
@@ -171,6 +190,7 @@ export class TrailMap {
       g.setLineDash(t.kind === 'mtb' && t.diff >= 2 && t.diff < 4 ? [8 * px, 5 * px] : []);
       line(t.pts);
     };
+    for (const l of this.rails || []) railway(g, l, view, px);
     for (const t of ts) stroke(t);
     // named bike routes on top, in their (possibly slope-estimated) rating colours
     for (const rt of this.routes || []) if (rt.kind === 'mtb') stroke(rt);
@@ -180,6 +200,7 @@ export class TrailMap {
     if (this.run) { g.strokeStyle = 'rgba(255,179,71,.8)'; g.lineWidth = 6 * px; line(this.run.route.pts); }
     if (this.sel) { g.strokeStyle = '#ff7a2f'; g.lineWidth = 7 * px; line(this.sel.item.pts); g.fillStyle = '#ff7a2f'; const s = this.sel.item.pts[0]; g.beginPath(); g.arc(s.x, s.z, 6 * px, 0, 7); g.fill(); }
     if (this.pen && this.pen.line.length) this.penned(g, px);
+    if (this.scale > DROPS_FROM) for (const f of this.drops || []) if (f.x > view.x0 && f.x < view.x1 && f.z > view.z0 && f.z < view.z1) { const t = dropMark(f, px); g.beginPath(); t.forEach(([x, z], i) => (i ? g.lineTo(x, z) : g.moveTo(x, z))); g.closePath(); g.lineWidth = 2.5 * px; g.strokeStyle = 'rgba(8,14,12,.9)'; g.stroke(); g.fillStyle = '#ffb347'; g.fill(); }
     g.restore();
     // named summits: a small peak mark, the name and its height
     const placed = [];

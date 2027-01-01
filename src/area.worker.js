@@ -2,6 +2,7 @@
 // { text (data/trails/<id>.json as it came), lat, lon } in; { ok, say (the area, packed) } out
 import './trails.js';   // (all it needs, asked for at once and not one after the other)
 import './bends.js';
+import './drops.js';
 import './detail.js';
 import './ladders.js';
 import { unpackPark } from './geo.js';
