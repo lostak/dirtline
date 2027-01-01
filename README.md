@@ -140,6 +140,11 @@ everyone at the same moment and the result card shows the finish order. Ride clo
 Uses Supabase Realtime (presence + broadcast) on Dirtline's own free project; positions go out 6 times a second,
 only while someone else is in the room.
 
+**Fair start** (beside Group run) is for friends who are not equally fast. Each game says how long its rider will take down this trail: their own best there, or else
+how they ride elsewhere against a trail's reference time. Who takes longest drops first, the others as much later as they are quicker, 90 seconds at most. Ridden as
+usual you all meet at the finish, and the first one over the line wins; the live gaps, the split times and the table count the same way (`src/fair.js`, checked in
+`tests/fair.accuracy.test.js` and `tests/browser/fair.smoke.mjs`).
+
 ## Data (same open sources GeoPeaks credits for ski mountains)
 
 - Trails, MTB routes, ski runs, lifts: © OpenStreetMap contributors (ODbL), via the Overpass API, cached in the browser. When the public Overpass servers are busy, paths, tracks and lifts come from [OpenFreeMap](https://openfreemap.org) vector tiles (OpenMapTiles schema) instead, and a late Overpass answer upgrades them between runs

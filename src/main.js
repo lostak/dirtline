@@ -57,6 +57,7 @@ import { BROOK, brookAt, brookPan } from './ambience.js';
 import { Crossing } from './ladders.js';
 import { FAR, FarBook, Flags, measure } from './farflag.js';
 import { Again, rollOn } from './again.js';
+import { expected, fairWords, lates, learn } from './fair.js';
 import { Drill, coachHtml, drillWords, metres, places, readLine, readPlan } from './coach.js';
 import { skyWords } from './crewsky.js';
 import { STORM, Storm, placeKey, stormy, thundery, thunderOf } from './storm.js';
@@ -998,7 +999,7 @@ function teleportToRoute(r) {
 // a timed run ends when you are taken somewhere else: riding on from there would finish it in no time. Restart still knows which it was
 function dropRun() {
   if (!ride || !ride.run) return false;
-  ride.again = ride.run.route; ride.run = null; ride.count = 0; ride.gateAt = ride.dropAt = 0; field.clear();
+  ride.again = ride.run.route; ride.run = null; ride.count = 0; ride.gateAt = ride.dropAt = 0; ride.fair = null; field.clear();
   $('runBox').classList.add('hide'); $('count').classList.add('hide'); ghostModel.visible = false;
   return true;
 }
@@ -1057,8 +1058,8 @@ function prepareRun(r, countdown) {
   // the trail record, when the leaderboard answers
   board.top(run.daily && !run.late ? dailyBoard(run.daily) : placeOf(r), routeKey(r), 1).then((rows) => { if (ride && ride.run === run && rows[0]) $('runInfo').innerHTML = info(rows[0]); }).catch(() => {});
   if (countdown) {
-    ride.count = 3.2; ride.dropAt = 0;
-    if (grp) { ride.gateAt = Math.max(Date.now() + 600, ride.groupAt.at); ride.count = (ride.gateAt - Date.now()) / 1000; ride.groupAt = null; } else ride.gateAt = 0;
+    ride.count = 3.2; ride.dropAt = 0; ride.fair = null;
+    if (grp) { ride.gateAt = Math.max(Date.now() + 600, ride.groupAt.at); ride.count = (ride.gateAt - Date.now()) / 1000; ride.groupAt = null; const g = together.crew && together.crew.group; if (g && g.fair && g.at === grp.at) ride.fair = { g, at: ride.gateAt, said: false }; } else ride.gateAt = 0;
   } else run.open();
   updateTrailChip();
 }
@@ -1077,7 +1078,7 @@ function goldOf(run) {
   const p = new Plan(paceOf(r.pts, fallsAs(lieOn(r).lie, r.len)), r.len, { time: md.gold, seed: 1 }, 2); return { name: 'gold', plan: p, times: [...P.map((s) => p.by(s)), md.gold] };
 }
 // the others in the race: { name, times, or a time for each split they have been at and null }
-const rivalsOf = (run) => (run.race ? field.list.map(({ who, plan }) => ({ name: who.name, times: [...run.splits.places.map((s) => plan.by(s)), who.time] })) : []).concat(together.racing(run));
+const rivalsOf = (run, own = false) => (run.race ? field.list.map(({ who, plan }) => ({ name: who.name, times: [...run.splits.places.map((s) => plan.by(s)), who.time] })) : []).concat(together.racing(run, own));
 let splitT = 0;
 function showSplit(w) {
   const el = $('runSplit'); clearTimeout(splitT); el.classList.toggle('hide', !w); if (!w) return;
@@ -1090,7 +1091,7 @@ function atSplit(run, { i, t }) {
 // which part of the trail won or lost the time: against the fastest of the others there, else as the splits were
 function partsOf(run) {
   const mine = [...run.splits.times, run.t], n = run.splits.places.length; if (!n || mine.length !== n + 1) return '';
-  const o = rivalsOf(run).filter((x) => x.times.every((t) => t > 0)).sort((a, b) => a.times[n] - b.times[n])[0] || run.against, S = sections(mine, o && o.times);
+  const o = rivalsOf(run, true).filter((x) => x.times.every((t) => t > 0)).sort((a, b) => a.times[n] - b.times[n])[0] || run.against, S = sections(mine, o && o.times);
   if (run.against && run.against.mine && run.t < run.against.times[n]) { const own = sections(mine, run.against.times); if (own.length && own.every((s) => s.d != null && s.d < 0)) award(progress.swept()); }
   return sectionsHtml(S, o ? o.name : '', esc);
 }
@@ -1125,6 +1126,12 @@ function setRace(run, grp, countdown) {
   if (!f || !canRace(r) || !(f.ref > 5)) return;
   run.race = drawField({ ...f, best: grp || (st && st.crewed) ? 0 : run.best, kits: CROWD.KITS.length, stage: st ? st.e.i : null }); field.meet(r, run.race, fallsAs(f.lie || lieOn(r).lie, r.len)); run.ghostData = null; $('runBox').classList.add('racing'); showPlace({ place: run.race.length + 1 }, run.race.length + 1);
 }
+// a fair start (src/fair.js): your gate drops as much later as you are quicker. How much is known once everybody has said how they ride
+function fairGate() {
+  const F = ride.fair, c = together.crew; if (!c || c.group !== F.g) { ride.fair = null; return; } ride.gateAt = F.at + c.late() * 1000;
+  if (!F.said && Date.now() >= F.g.at) { F.said = true; const say = fairWords(new Map([...lates(F.g.paces)].map(([id]) => [id, c.late(id)])), c.me.id, (id) => together.riderName(id)); if (say) toast(say, 5000); }
+}
+const expect = (r) => expected({ best: (bestOf(r) || {}).time || 0, ref: lieOn(r).ref, pace: +settings.pace || 0 });
 // a timed run starts as you go through the gate: the recording marks it, so the run's replay is exactly as long as its time
 function startRun(dt) {
   const run = ride.run, s = recState(), late = Math.min(run.t, dt), then = { ...s, x: s.x - bike.v.x * late, y: s.y - bike.v.y * late, z: s.z - bike.v.z * late };
@@ -1141,6 +1148,7 @@ function finishRun(res) {
     if (!records.get(pk, rk)) { const leg = records.get(ride.placeKey, rk); if (leg) records.submit(pk, rk, leg.time, leg.ghost || [], leg.look); }   // carry an old pin-keyed best over
     const r = records.submit(pk, rk, run.t, run.ghost, lookCode(kitIds()));
     const beat = run.rival ? run.t < run.rival.time : null;
+    if (run.route.kind === 'mtb' && !stages.on) { const ref = lieOn(run.route).ref, p = learn(+settings.pace || 0, run.t, ref); if (p) { settings.pace = String(p); saveSettings(); } }   // (how you ride: for a fair start on trails you don't know)
     const first = r.best && !r.prev, log = first ? trailLog(run.route.kind) : null;
     $('resKind').textContent = beat === true ? 'Challenge won' : beat === false ? 'Challenge lost' : run.daily ? (r.best ? 'Daily trail · new best' : 'Daily trail') : first ? 'New trail ridden' : r.best ? 'New best' : 'Finished';
     $('resTime').textContent = fmtTime(run.t);
@@ -2002,6 +2010,7 @@ function frameBody(now, ms, dt) {
   } else if (!ride.hold && !still) {
     if (ride.count > 0) {
       // a group run's gate drops on the wall clock, the same moment for everyone
+      if (ride.fair) fairGate();
       if (ride.gateAt) ride.count = (ride.gateAt - Date.now()) / 1000; else if (ride.dropAt) ride.count = (ride.dropAt - performance.now()) / 1000; else ride.count -= dt;   // (dropAt: a dual slalom's)
       const c = Math.ceil(ride.count);
       $('count').classList.toggle('hide', ride.count <= 0);
@@ -2795,6 +2804,7 @@ const together = new Together({
   // onto the same chair as a friend who is riding up (seat: src/lifts.js hail)
   joinLift: (seat) => { const l = ride && ride.lifts && ride.lifts.find((x) => x.id === seat.P.id); if (!l || bike.crashed) return false; closeReplay(); offLift(); recorder.cut(true); camInit = true; ride.hold = false; rideLift(l, seat); return true; },
   // riders to race besides, when you call a group run: enough to make a race of it
+  expect,
   raceField: (route, riders) => (settings.field === '1' && canRace(route) ? { n: Math.max(FIELD.WITH, FIELD.N + 1 - riders), ...lieOn(route), seed: Math.random().toString(36).slice(2, 12) } : null),
   enduro: (route) => stages.start(route, true),
   isOpen: (id) => openPanel === id, togglePanel,
