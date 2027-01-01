@@ -11,7 +11,7 @@ import { YOU, person } from './person.js';
 import { bikeOf } from './bikes.js';
 import { lampHalo, LAMP_HALO } from './softlight.js';
 import { LESS, joinPieces, coatMaterial, oneBike } from './onebike.js';
-import { bikeParts, isBikeGeo, mergeGeometries, HB0, PIVOT, BB, HUB, STAY } from './bikeparts.js';
+import { bikeParts, isBikeGeo, mergeGeometries, HB0, PIVOT, BB, HUB, POST, STAY } from './bikeparts.js';
 
 // stretch a unit-long part (along y) between a and b
 function place(m, a, b) {
@@ -52,7 +52,7 @@ export function buildRider({ frameColor = '#ff6a1a', jersey = '#1f6feb', helmet:
   const STEER_AXIS = V(0, 0.16, 0.04).normalize(), FORK_AXIS = V(0, 0.43, 0.12).normalize();
   const joint = (o, set) => { for (const [coat, geo] of Object.entries(set)) pieces.push({ geo, coat, joint: joints.length }); joints.push(o); return o; };   // (drawn as one skin over these: src/onebike.js)
   const group = (set, parent, at) => { const o = new THREE.Group(); if (at) o.position.copy(at); parent.add(o); return joint(o, set); };
-  const bike = group(parts.bike, swing), front = group(parts.front, bike, HB0), lowers = group(parts.lowers, front), rear = group(parts.rear, bike, PIVOT);
+  const bike = group(parts.bike, swing), front = group(parts.front, bike, HB0), lowers = group(parts.lowers, front), rear = group(parts.rear, bike, PIVOT), saddle = group(parts.saddle, bike);
   const wheels = [[rear, HUB.rear, PIVOT], [lowers, HUB.front, HB0]].map(([parent, at, o], i) => group(parts.wheels[i], parent, at.clone().sub(o)));
   const seatstays = [-STAY.x, STAY.x].map((x) => { const t = joint(new THREE.Object3D(), parts.stays ? { frame: parts.stay } : {}); bike.add(t); return { t, x }; });
   const crank = group(parts.crank, bike, BB), P = { BB };
@@ -74,7 +74,7 @@ export function buildRider({ frameColor = '#ff6a1a', jersey = '#1f6feb', helmet:
   for (const m of head.children) m.userData.mat = m.material;
   body.add(...skin.meshes, ...skin.unseen, head);
 
-  g.userData = { swing, cloth, grime, bike, whole, wheels, crank, arms, body, skin, head, P, front, lowers, rear, seatstays, HB0, STEER_AXIS, FORK_AXIS, PIVOT, kind, detail, stiff: !bikeOf(kind).rear };
+  g.userData = { swing, cloth, grime, bike, whole, wheels, crank, arms, body, skin, head, P, front, lowers, rear, saddle, seatstays, HB0, STEER_AXIS, FORK_AXIS, PIVOT, kind, detail, stiff: !bikeOf(kind).rear };
   if (ghost) haunt(g); return g;
 }
 // A ghost is drawn after the trail it rides on (that lies over the ground and is see-through too: it wiped out the lower half of it), and only
@@ -140,12 +140,14 @@ export const warmRider = [() => bodyParts(BIND), headParts, bikeParts, () => dis
 // suspF / suspR: fork and shock compression relative to sag (m; + = compressed), when known; else both = susp.
 // steerAngle: the front wheel's real steering angle (rad, right +). stance: pumping body, 0 absorbed .. 1
 // extended (0.4 neutral). look: head turn into the corner (rad, right +). stand: 0..1 out of the saddle.
+// m. On the way down: the hips go so much lower and back, the chest lower and less far back. On the saddle: the hip joints over its top; further up its nose on a climb; the chest higher and nearer than standing, and down and forward again on a climb. CLEAR: standing, over a saddle that is up
+const SEAT = { LOW: -0.02, BACK: 0.21, BOW: 0.06, REACH: -0.07, ON: 0.112, NOSE: 0.05, TALL: 0.05, SET: 0.05, CROUCH: 0.13, OVER: 0.06, CLEAR: 0.18, EYES: [0.38, 0.16] };   // (EYES: rad the head comes up going down, and down going up, to look along the trail)
 const MANUAL_POSE = { BACK: 0.31, LOW: 0.14, FOLD: 0, HEAD: 0.75 };   // m the hips go back and down; of the angle: what the back bends forward again, and the head
 const FWD = new THREE.Vector3(0, 0, 1), Q1 = new THREE.Quaternion(), _v = new THREE.Vector3(), _w = new THREE.Vector3();
 // wind: the speed through the air (m/s), for the clothes.
 // air: how far off the ground (0..1) and airRef, airRoll the pitch and lean it would have without tricks: it turns about its middle (src/airpose.js Airborne).
 // crashed: a slump, for a friend too far off to be given a fall of their own (poseFallen, below)
-export function poseRider(model, { wheel = 0, crank = 0, crouch = 0, steer = 0, fwdLean = 0, whip = 0, susp = 0, suspF, suspR, steerAngle, stance = 0.4, look = 0, stand = 0, lean = 0, crashed = false, spin = 0, wind = 0, air = 0, airRef = 0, airRoll = 0, foot = null, up = 0, sign = null, style = null }) {
+export function poseRider(model, { wheel = 0, crank = 0, crouch = 0, steer = 0, fwdLean = 0, whip = 0, susp = 0, suspF, suspR, steerAngle, stance = 0.4, look = 0, stand = 0, lean = 0, crashed = false, spin = 0, wind = 0, air = 0, airRef = 0, airRoll = 0, foot = null, up = 0, post = 0, sit = 0, back = 0, sign = null, style = null }) {
   const u = model.userData; u.grime.value[2] = model.position.y;
   flyPose(u.swing, model.rotation, lean, air, airRef, airRoll); if (air > 0 && !crashed) look += tail(lean, air, airRoll);
   const F = foot && foot.k > 0 && !crashed && !(air > 0) ? foot : null, fk = F ? F.k : 0; if (F) { u.swing.position.set(0, 0, 0); u.swing.quaternion.setFromAxisAngle(FWD, -F.side * FOOT.TILT * fk); }   // (a foot down: src/legs.js)
@@ -164,6 +166,7 @@ export function poseRider(model, { wheel = 0, crank = 0, crouch = 0, steer = 0, 
   // the frame (and the rider on it) sinks by the mean travel and pitches by the difference
   const drop = -(dF + dR) / 2, fp = (dR - dF) / 1.18;
   u.bike.position.set(0, drop, 0); u.bike.rotation.set(fp, 0, 0); if (Y && Y.tail) swingRound(u, Y.tail); u.whole.boundingSphere.center.copy(u.bike.position);
+  u.saddle.position.copy(POST.WAY).multiplyScalar(POST.LONG * post);
   for (const w of u.wheels) w.rotation.x = -wheel;
   u.crank.rotation.x = -crank;
   const pedals = [];
@@ -185,7 +188,10 @@ export function poseRider(model, { wheel = 0, crank = 0, crouch = 0, steer = 0, 
   const hip = V(0, 0.98 - c * 0.17 + Math.max(0, ext) * 0.12 + stand * 0.08 - bob, 0.2 + fwdLean * -0.1 + c * 0.13 - stand * 0.08);
   // in a turn the bike leans more than the rider: the upper body stays a third more upright than the bike
   hip.x = -lean * 0.12;
-  const chest = V(-lean * 0.4, hip.y + 0.32 - c * 0.08, hip.z - 0.42 + fwdLean * -0.08);
+  // (src/posture.js) back and low on the way down, or on the saddle, chest over the bars the steeper it climbs; standing, clear of a saddle that is up
+  const aft = Math.max(0, back), fore = Math.max(0, -back), top = POST.TOP + POST.LONG * post * POST.WAY.y; hip.y += SEAT.LOW * aft; hip.z += SEAT.BACK * aft;
+  hip.y = Math.max(hip.y, top + SEAT.CLEAR * post); const on = sit * (1 - Math.min(1, c * 1.5)); hip.lerp(_v.set(hip.x * 0.5, top + SEAT.ON, 0.295 + POST.LONG * post * POST.WAY.z - SEAT.NOSE * fore), on);
+  const chest = V(-lean * 0.4, hip.y + 0.32 - c * 0.08 - SEAT.BOW * aft + on * (SEAT.TALL - SEAT.CROUCH * fore), hip.z - 0.42 + fwdLean * -0.08 + SEAT.REACH * aft + on * (SEAT.SET - SEAT.OVER * fore));
   if (man > 0) { hip.y -= MANUAL_POSE.LOW * man; hip.z += MANUAL_POSE.BACK * man; chest.set(chest.x, 0.32 - c * 0.08, -0.42).applyAxisAngle(_w.set(1, 0, 0), -up * MANUAL_POSE.FOLD).add(_v.set(0, hip.y, hip.z)); }
   if (sign && sign.lean && !crashed) { chest.x += sign.lean * sign.hand * sign.k; hip.x += sign.lean * sign.hand * sign.k * 0.4; }   // over to whoever holds a hand out
   const feet = pedals.map(ankleOver);
@@ -195,7 +201,7 @@ export function poseRider(model, { wheel = 0, crank = 0, crouch = 0, steer = 0, 
   }
   const neck = chest.clone().add(V(0, 0.14, -0.06));
   u.head.position.copy(neck).add(V(0, HEAD[0], HEAD[1]));
-  u.head.rotation.set(-0.35 + c * 0.2 - up * MANUAL_POSE.HEAD * (man > 0 ? 1 : 0), -look, 0);
+  u.head.rotation.set(-0.35 - SEAT.EYES[0] * aft + SEAT.EYES[1] * fore + c * 0.2 - up * MANUAL_POSE.HEAD * (man > 0 ? 1 : 0), -look, 0);
   Q1.setFromAxisAngle(u.STEER_AXIS, -delta);    // the grips turn with the bars
   const grips = SIDE.map((s) => ({ at: V(GRIP[0] * s, GRIP[1], GRIP[2]).sub(u.HB0).applyQuaternion(Q1).add(u.HB0), bar: V(1, 0, 0).applyQuaternion(Q1) }));
   if (sign && !crashed) {   // a hand off the bar (src/gesture.js), and a look at whoever it is for

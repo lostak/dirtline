@@ -17,6 +17,7 @@ import { Fall } from './fall.js';
 import { hang, HANG } from './lifts.js';
 import { Airborne } from './airpose.js';
 import { StyleView, packStyle } from './style.js';
+import { Posture } from './posture.js';
 import { Legs, Pedalling, FootDown, lookIn } from './legs.js';
 import { aside, rollTo, ELBOW } from './elbow.js';
 import { Kits } from './kits.js';
@@ -262,7 +263,7 @@ export class Together {
       // a crash near enough to see: they fall over your own ground, from the pose they were last seen in (src/fall.js)
       const u = m.userData;
       if (!s.crashed) { u.fall = null; u.ran = s.speed; } else if (!u.fall && u.posed && !u.wasCrash && world && r.d < FALL_M) { const v = Math.max(u.ran || 0, s.speed); u.fall = new Fall(jointsOf(m), { x: -Math.sin(s.yaw) * v, y: 0, z: -Math.cos(s.yaw) * v }, s.lean < 0 ? -1 : 1); if (this.h.keepFall) this.h.keepFall(u.fall); }
-      m.position.set(r.x, s.y + (s.lift || !world ? u.seat = 0 : world.sit(u, r.x, r.z, dt)), r.z);
+      m.position.set(r.x, s.y + (s.lift || !world ? u.seat = 0 : world.sit(u, r.x, r.z, dt, s.yaw, s.air)), r.z);
       m.rotation.order = 'YXZ';
       // the same pose the local rider gets: crash tumble, steering, suspension, body fore/aft
       m.rotation.set(s.pitch, s.yaw, s.crashed ? -1.3 * Math.min(1, s.spin || 1) : -s.lean);
@@ -271,7 +272,8 @@ export class Together {
       const pedal = sp.eye.see(dt, s.speed, s.pitch || 0, !s.air && !s.lift), crank = sp.legs.step(dt, { pedal, speed: s.speed, lean: s.lean || 0, grounded: !s.air, crashed: !!s.crashed }), fly = sp.fly.step(dt, !!s.air && !s.lift && !s.crashed, s.pitch || 0, s.lean || 0);
       sp.foot ||= new FootDown(); if (s.lift || !world) sp.foot = new FootDown(); else sp.foot.step(dt, { speed: s.speed, pedal, grounded: !s.air, crashed: !!s.crashed }, { x: r.x, y: m.position.y, z: r.z, yaw: s.yaw }, (x, z) => world.top(x, z));
       const look = s.air || s.crashed ? 0 : lookIn(s.speed, s.lean || 0), sty = sp.style.step(dt, s.crashed ? 0 : s.style), up = s.air ? 0 : s.up, lean = s.crashed ? 0 : s.lean || 0;
-      poseRider(m, { foot: sp.foot, wheel: sp.wheel, crank, crouch: s.crouch, steer: s.steer, susp: s.susp, crashed: s.crashed, spin: s.spin, fwdLean: s.fwd, wind: s.speed, lean, look, air: fly.k, airRef: fly.ref, airRoll: fly.roll, up, sign: sp.sign.step(dt, s.crashed || s.air || s.up > 0.1).pose, style: sty });
+      const sits = (sp.posture ||= new Posture()).step(dt, { kind: u.kind, speed: s.speed, pitch: s.air ? 0 : s.pitch || 0, pedal, grounded: !s.air && !s.lift, crashed: !!s.crashed, busy: s.crouch > 0.3 || up > 0.05 });
+      poseRider(m, { ...sits, foot: sp.foot, wheel: sp.wheel, crank, crouch: s.crouch, steer: s.steer, susp: s.susp, crashed: s.crashed, spin: s.spin, fwdLean: s.fwd, wind: s.speed, lean, look, air: fly.k, airRef: fly.ref, airRoll: fly.roll, up, sign: sp.sign.step(dt, s.crashed || s.air || s.up > 0.1).pose, style: sty });
       if (u.fall) { u.fall.step(world, dt); poseFallen(m, u.fall.p, u.fall.o, u.fall.t, sp.wheel); if (this.h.thuds) this.h.thuds(u.fall, Math.max(0, 1 - r.d / 60)); }
       u.posed = true; if (!s.lift && !s.crashed) getDirty(u.grime.value, s.air ? 0 : s.speed * dt, {}, WET[0], WET[3]);
       if (WET[3] > 0 || u.grime.value[3] > 0) { if (s.crashed && !u.fellSnow) fallDirty(u.grime.value, WET[0], WET[3]); u.fellSnow = !!s.crashed; getSnowy(u.grime.value, dt, { speed: s.speed }, WET[3], WET[1]); }

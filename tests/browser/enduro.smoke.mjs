@@ -64,6 +64,8 @@ async function together() {
   for (const p of both) await p.waitForFunction(() => window.__dirtline.together.crew && window.__dirtline.together.crew.joined, null, { timeout: 30000 });
   await B.page.evaluate(() => window.__dirtline.together.crew.rename('Bravo', {}));
   for (const p of both) await p.waitForFunction(() => window.__dirtline.together.crew && window.__dirtline.together.crew.peers.size === 1, null, { timeout: 30000 });
+  // (nothing is drawn while the call goes out, as between the stages below: on a busy machine it lay about for 2.1 s, past CLOCK_TRUST. At the gate it is drawn again)
+  for (const p of both) await p.evaluate(() => { window.__dirtline.renderEvery = 1e9; });
   // a trail that goes down: which ones are listed first depends on whose land was there first
   assert.ok(await A.page.evaluate(() => { const d = window.__dirtline, r = d.ride.listed.find((t) => t.kind === 'mtb' && t.name && t.len > 700 && t.len < 2500 && !((t.fall ?? (t.statsOk ? t.drop : 25)) < 25)); return d.stages.start(r, true); }));
   await B.page.waitForFunction(() => window.__shown(document.getElementById('groupBanner')), null, { timeout: 20000 }); assert.match(await B.page.textContent('#gbText'), /enduro/); await B.page.click('#gbJoin');

@@ -7,6 +7,7 @@ import './hips.js';
 import './wallride.js';
 import './detail.js';
 import './ladders.js';
+import './seesaw.js';
 import { unpackPark } from './geo.js';
 import { workOut } from './area.js';
 

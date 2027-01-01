@@ -30,6 +30,7 @@ import { areaSteps, openSteps } from './area.js';
 import { rideSpeed, hang, HANG, LookRound } from './lifts.js';
 import { areaQuery, parseArea, DIFF, stretchesNear, alongAt, cleared, gapAhead, AHEAD } from './trails.js';
 import { hipAhead } from './hips.js';
+import { SEESAW, sawAhead } from './seesaw.js';
 import { wallAhead } from './wallride.js';
 import { flown } from './drops.js';
 import { WHEEL_R, newBike, step, placeBike, forwardOf, TUNING, sagOf, blendPose, drawYaw, drawPitch, WEATHER } from './bike.js';
@@ -115,6 +116,7 @@ import { PeakLabels, labelReach } from './peaks.js';
 import { Together } from './together.js';
 import { cleanYou, numbered } from './person.js';
 import { BIKES, cleanBike, bikeOf } from './bikes.js';
+import { Posture } from './posture.js';
 import { ClimbOffer, lawAt, shownAs } from './emotor.js';
 import { Progress, GEAR, gearItem, starterKit } from './progress.js';
 import { Profile } from './profile.js';
@@ -1672,12 +1674,14 @@ function raisePicture(px) {
 }
 // a rider as a frame of a recording has them; st: what is kept from frame to frame (how they stand on the trail, their foot down)
 function poseThen(model, f, st, dt, sign = null) {
-  model.position.set(f.x, f.y + world.sit(st, f.x, f.z, 0), f.z); model.userData.seat = st.seat;
+  model.position.set(f.x, f.y + world.sit(st, f.x, f.z, 0, f.yaw, f.y - world.height(f.x, f.z) > 0.3, dt), f.z); model.userData.seat = st.seat;
   model.rotation.order = 'YXZ';
   const fell = f.crash && falls.get(f.fall);
   st.foot ||= new FootDown(); st.foot.step(dt, { speed: f.speed, grounded: f.y - world.height(f.x, f.z) < 0.15, crashed: f.crash > 0 }, { x: f.x, y: model.position.y, z: f.z, yaw: f.yaw }, (x, z) => world.top(x, z));
+  const turns = dt > 0 && st.crank != null ? (f.crank - st.crank) / dt : 0; st.crank = f.crank; const air = f.y - world.height(f.x, f.z) > 0.3;
+  const sits = (st.posture ||= new Posture()).step(dt, { kind: model.userData.kind, speed: f.speed, pitch: air ? 0 : f.pitch, pedal: turns > 3, grounded: !air, crashed: f.crash > 0, busy: f.stand > 0.3 || f.stance > 0.6 || f.up > 0.05 || f.crouch > 0.3 });
   model.rotation.set(f.pitch, f.yaw, f.crash ? -1.3 * Math.min(1, f.spin) : -f.lean);
-  poseRider(model, { foot: st.foot, wheel: f.wheel, crank: f.crank, crouch: f.crouch, steer: f.steer, susp: f.susp, suspF: f.sf, suspR: f.sr, steerAngle: f.da, stance: f.stance, look: f.look, stand: f.stand, lean: f.lean, crashed: f.crash > 0, spin: f.spin, fwdLean: f.fwd, wind: f.speed, air: f.air, airRef: f.ref, airRoll: f.roll, up: f.up, style: f, sign });
+  poseRider(model, { ...sits, foot: st.foot, wheel: f.wheel, crank: f.crank, crouch: f.crouch, steer: f.steer, susp: f.susp, suspF: f.sf, suspR: f.sr, steerAngle: f.da, stance: f.stance, look: f.look, stand: f.stand, lean: f.lean, crashed: f.crash > 0, spin: f.spin, fwdLean: f.fwd, wind: f.speed, air: f.air, airRef: f.ref, airRoll: f.roll, up: f.up, style: f, sign });
   if (fell) poseFallen(model, trackAt(fell.track, f.ft), fell.o, f.ft, f.wheel);
 }
 function replayFrame(dt, now) {
@@ -1970,7 +1974,7 @@ function frameBody(now, ms, dt) {
       vsnap(prevS);
       const evs = step(world, bike, inp, DT);
       for (const ev of evs) { onEvent(ev); feel(ev); }
-      const over = crossing.step(world.bridges.ladderAt(bike.p.x, bike.p.z), !!bike.crashed, DT); if (over) onEvent({ type: 'ladder', ...over });
+      sawStep(DT); const over = crossing.step(world.bridges.ladderAt(bike.p.x, bike.p.z), !!bike.crashed, DT); if (over) onEvent({ type: 'ladder', ...over });
     }
     gapTip(dt); again.note(dt, bike);
     // the gate is open: the clock waits until you go through it
@@ -1990,10 +1994,11 @@ function frameBody(now, ms, dt) {
     if (rubV && bike.grounded && !bike.crashed) { bike.p.x += Math.cos(bike.yaw) * rubV * dt; bike.p.z -= Math.sin(bike.yaw) * rubV * dt; }   // (shoulder to shoulder: src/elbow.js)
     if (tut && tut.tick(bike, inp)) { sound.chime(true); showTut(); }
   }
+  sawFrame(replay ? Math.max(dt, 1e-4) : still || ride.lift || ride.hold || ride.count > 0 ? dt : 0);
   // draw the bike between its last two physics steps (120 Hz), so 75/90/144 Hz screens get even motion
   if (!replay && !ride.lift && !ride.hold) blendIn(acc / DT);
   const at = replay ? replay.on.f : bike.p, about = replay ? replay.past.map((p) => ({ id: p.id, x: p.f.x, z: p.f.z, d: p.away, s: { speed: p.f.speed, air: p.f.y - world.height(p.f.x, p.f.z) > 0.35 } })) : together.local;   // (about: the riders round you, now or then)
-  world.update(at.x, at.z);
+  world.update(at.x, at.z); world.bridges.planksAt(at.x, at.z, replay || ride.lift || ride.hold ? 1 : acc / DT);
   const wallDt = realDt(now); if (world.street) world.street.drive(wallDt, Date.now() / 1000, at.x, at.z, world.rail && world.rail.crossings.length ? [...onRoad(at), ...world.rail.stops()] : onRoad(at)); if (world.rail) world.rail.drive(world.rail.clock || Date.now() / 1000, at.x, at.z);   // (they go on behind an open panel, as your friends see them)
   tshade.on = !!Q.shade; tshade.update(world, at.x, at.z, S.sunDir);   // mountains' shadows over the land
   if (skySet().light === 'live' && ride && !ride.place.daily && Date.now() - live.at > LIVE.REFRESH) setLight(ride.place);   // the sun moves on
@@ -2156,7 +2161,7 @@ function riderFrame(dt, now, still = false) {
   tracks.update(dt);
 
   // pose the rider
-  rider.position.set(bike.p.x, bike.p.y + (ride.lift ? ride.seat = 0 : still && ride.seat != null ? ride.seat : world.sit(ride, bike.p.x, bike.p.z, dt)), bike.p.z);
+  rider.position.set(bike.p.x, bike.p.y + (ride.sat = ride.lift ? ride.seat = 0 : still && ride.sat != null ? ride.sat : world.sit(ride, bike.p.x, bike.p.z, dt, bike.yaw, !bike.grounded)), bike.p.z);
   rider.rotation.order = 'YXZ';
   if (!bike.crashed) tumble = null; else if (!still) stepTumble(dt);
   rider.rotation.set(bike.pitch, bike.yaw, -bike.lean);
@@ -2177,9 +2182,9 @@ function riderFrame(dt, now, still = false) {
     const line = ride.run.rival ? ride.run.rival.ghost : ride.run.ghostData, every = ride.run.rival ? 0.2 : 0.1, g = ghostAt(line, ride.run.t, every);
     ghostModel.visible = !!g && !g.done;
     if (g) {   // it rides its line: nose up and down with it, leaning into the turns, pedalling where that took pedalling (src/legs.js)
-      const m = ghostMotion(line, ride.run.t, every, ghostAt), u = ghostModel.userData; if (u.run !== ride.run) { u.run = ride.run; u.legs = new Legs(); u.eye = new Pedalling(); u.wheel = 0; }
-      u.wheel += m.speed / WHEEL_R * dt; const crank = u.legs.step(dt, { pedal: u.eye.see(dt, m.speed, m.pitch), speed: m.speed, lean: m.lean });
-      ghostModel.position.set(g.x, g.y + world.sit(u, g.x, g.z, dt), g.z); ghostModel.rotation.set(m.pitch, g.yaw, -m.lean, 'YXZ'); poseRider(ghostModel, { wheel: u.wheel, crank, lean: m.lean, look: clamp(m.turn * 0.3, -0.5, 0.5), wind: m.speed });
+      const m = ghostMotion(line, ride.run.t, every, ghostAt), u = ghostModel.userData; if (u.run !== ride.run) { u.run = ride.run; u.legs = new Legs(); u.eye = new Pedalling(); u.posture = new Posture(); u.wheel = 0; }
+      u.wheel += m.speed / WHEEL_R * dt; const crank = u.legs.step(dt, { pedal: u.eye.see(dt, m.speed, m.pitch), speed: m.speed, lean: m.lean }), sits = u.posture.step(dt, { kind: u.kind, speed: m.speed, pitch: m.pitch, pedal: u.legs.turning });
+      ghostModel.position.set(g.x, g.y + world.sit(u, g.x, g.z, dt, g.yaw, g.y - world.height(g.x, g.z) > 0.3), g.z); ghostModel.rotation.set(m.pitch, g.yaw, -m.lean, 'YXZ'); poseRider(ghostModel, { ...sits, wheel: u.wheel, crank, lean: m.lean, look: clamp(m.turn * 0.3, -0.5, 0.5), wind: m.speed });
     }
   } else ghostModel.visible = false;
 
@@ -2209,6 +2214,8 @@ function riderPose(b, dt) {
   pose.stance = b.stance;
   pose.look += (clamp((b.grounded ? b.yawRate || 0 : 0) * 0.3, -0.5, 0.5) - pose.look) * Math.min(1, dt * 5);
   pose.stand += ((inp.sprint && ride.legs.turning ? 1 : 0) - pose.stand) * Math.min(1, dt * 6);
+  // on the saddle or over it, forward or back (src/posture.js)
+  Object.assign(pose, (ride.posture ||= new Posture()).step(dt, { kind: b.kind, speed: hs, pitch: b.grounded ? b.pitch : 0, pedal: ride.legs.turning, brake: b.brakeOn, rough: b.rough, grounded: b.grounded && !ride.lift, crashed: b.crashed > 0, busy: !!(inp.sprint && ride.legs.turning) || b.pumping || b.charge > 0 || !!b.man }));
   // legs soak up a landing: a quick knee bend that springs back (kicked in onEvent)
   pose.absorbV += (-pose.absorb * 90 - pose.absorbV * 13) * dt; pose.absorb = clamp(pose.absorb + pose.absorbV * dt, 0, 1);
 }
@@ -2229,9 +2236,22 @@ function trickTip(ev) {
   tipAt = now; settings.tricktips = String(told + 1); saveSettings(); toast(`${t.name}: ${(isTouch ? t.touch : t.key).replace(/<[^>]+>/g, '')}`, 5000);
 }
 // the first few gap jumps and drops you come to: a word while there is still time to pedal
+// the see-saws turn under whoever is on them (src/seesaw.js): you step by step with the bike, the others where they are seen; in a replay under who rode then
+const weighs = { you: { x: 0, z: 0, vx: 0, vz: 0, air: false }, all: [], others: [] };
+const sawRider = (x, z, yaw, speed, air, y) => ({ x, z, vx: -Math.sin(yaw) * speed, vz: -Math.cos(yaw) * speed, air, y });
+function sawFrame(dt) {
+  if (!world.bridges.saws.length) return; const W = weighs;
+  W.others = replay ? [replay.f, ...replay.past.map((p) => p.f)].map((f) => sawRider(f.x, f.z, f.yaw, f.speed, false, f.y)) : [...together.local.filter((r) => !r.s.lift && !r.s.crashed).map((r) => sawRider(r.x, r.z, r.s.yaw, r.s.speed, r.s.air)), ...passers.map((p) => sawRider(p.x, p.z, p.yaw, p.speed, p.air > 0.05))];
+  if (dt > 0) sawStep(dt, replay || ride.lift ? null : bike, !!replay); else W.all.length = 0;
+}
+function sawStep(dt, b = bike, exact = false) {
+  if (!world.bridges.saws.length) return; const { you, all, others } = weighs; all.length = 0; if (b && !b.crashed) { you.x = b.p.x; you.z = b.p.z; you.vx = b.v.x; you.vz = b.v.z; you.air = !b.grounded; all.push(you); } all.push(...others);
+  for (const h of world.bridges.sway(all, dt, exact) || []) { const d = Math.hypot(h.x - bike.p.x, h.z - bike.p.z); if (d > 40) continue; const k = Math.min(1, h.rate / 1.8) / (1 + d / 8); sound.plank(k); if (d < 15 && h.rate > 1.2) dust.emit(h.x, world.terrain.height(h.x, h.z, true), h.z, 6, 0.8, 0.5); }
+}
 let gapAt = 0, leapt = null;   // leapt: where you left the ground
 function gapTip(dt) {
-  if ((gapAt -= dt) > 0) return; gapAt = 0.3; const told = +settings.gaptips || 0; if (told >= 3 || !bike.grounded || bike.speed < 3 || ride.run || (tut && !tut.done)) return;
+  if ((gapAt -= dt) > 0) return; gapAt = 0.3;
+  if (bike.grounded && bike.speed > 1 && (+settings.sawtips || 0) < 3 && !(tut && !tut.done) && sawAhead(world.bridges.saws, bike.p, forwardOf(bike.yaw), SEESAW.TIP)) { gapAt = 30; settings.sawtips = String((+settings.sawtips || 0) + 1); saveSettings(); toast('See-saw ahead: roll up it slowly. Past the middle it tips and lets you down.', 4200); return; } const told = +settings.gaptips || 0; if (told >= 3 || !bike.grounded || bike.speed < 3 || ride.run || (tut && !tut.done)) return;
   const dir = forwardOf(bike.yaw), f = gapAhead(world.features, bike.p, dir), hip = f ? null : hipAhead(world.features, bike.p, dir, AHEAD), wall = f || hip ? null : wallAhead(world.features, bike.p, dir, AHEAD); if (!f && !hip && !wall) return; gapAt = 45; settings.gaptips = String(told + 1); saveSettings(); toast(wall ? `Wall ride ahead: keep your speed and it carries you round. Steer ${wall.right ? 'right' : 'left'} as you reach it to go higher.` : hip ? `Hip ahead: the landing goes ${hip.right ? 'right' : 'left'}. Turn the bike that way in the air.` : f.kind === 'drop' ? 'Drop ahead. Ride off it, or roll down it slowly.' : 'Gap jump ahead. Fly over the pit, or roll through it slowly.', 4000);
 }
 // how far you flew off a jump, and the flags where you and your friends came down furthest (src/farflag.js)
@@ -2537,7 +2557,7 @@ function onEvent(ev) {
     recorder.note(ev.time, trickWords(ev), trickPoints(ev)); award(progress.wall(ev)); const told = together.landed(ev);
     pop('Wall ride', `${ev.time.toFixed(1)} s · ${fmtFar(ev.up)} up${lineSaid(ev)}${told ? ` · +${told.points}` : ''}`);
   } else if (ev.type === 'ladder') {
-    award(progress.ladder()); pop('Ladder ridden', `${fmtAlt(ev.len)} of planks · ${ev.time.toFixed(1)} s`);
+    award(progress.ladder()); if (ev.b.saw) pop('See-saw ridden', `up, over and down in ${ev.time.toFixed(1)} s`); else pop('Ladder ridden', `${fmtAlt(ev.len)} of planks · ${ev.time.toFixed(1)} s`);
   } else if (ev.type === 'sunk') {   // into an air bag, not on the wheels
     leapt = null; again.land(ev.airtime, 0); sound.flop(ev.impact); rig.kick(0.8); pop('Into the bag', `${esc(ev.why)} · ${ev.airtime.toFixed(1)} s air`);
   } else if (ev.type === 'crash') {
