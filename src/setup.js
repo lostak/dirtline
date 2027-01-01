@@ -2,13 +2,13 @@
 // have: what rolls fast lets go sooner, what bites into mud drags on a dry trail, what floats over roots gives nothing back off a lip.
 // Everyone has all of them from the start. Pure: src/bike.js rides them, src/bikeparts.js cuts the knobs, src/bikes.js shows them under your bike.
 export const TYRE_SETS = {
-  all: { name: 'All-round', say: 'Hold on in most things.' },
   fast: { name: 'Fast', say: 'Low knobs: they roll easily on hard, dry ground, and let go sooner in the loose and the wet.' },
+  all: { name: 'All-round', say: 'Hold on in most things.' },
   mud: { name: 'Mud', say: 'Tall spikes with room between: they hold in mud and snow, and drag and squirm on hard ground.' },
 };
 export const SPRING_SETS = {
-  mid: { name: 'Standard', say: 'The springs as they come.' },
   soft: { name: 'Soft', say: 'The wheels follow every root and stone. Wallows off a lip and bottoms out sooner.', stiff: 0.8, rough: -0.14, loose: 0.05, hop: 0.95, pump: 0.92, hard: 0.95, quick: 0.95 },
+  mid: { name: 'Standard', say: 'The springs as they come.' },
   firm: { name: 'Firm', say: 'Pumps, pops and takes big landings. Rattles you over roots and stones.', stiff: 1.28, rough: 0.16, loose: -0.05, hop: 1.05, pump: 1.08, hard: 1.06, quick: 1.06 },
 };
 const clean = (of, first) => (id) => (Object.hasOwn(of, String(id)) ? String(id) : first);
