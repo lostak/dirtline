@@ -8,6 +8,7 @@ import { Jam, cleanJam, canJoinJam } from './jam.js';
 import { Fox, cleanFox, canJoinFox } from './foxtail.js';
 import { GAME_RIDER, Slalom, cleanSlalom } from './slalom.js';
 import { Dash, cleanDash } from './dash.js';
+import { Relay, cleanRelay } from './relay.js';
 import { cleanYou } from './person.js';
 import { cleanIn, cleanMap } from './wordfilter.js';
 import { cleanBike } from './bikes.js';
@@ -590,7 +591,7 @@ export class Crew {
       const now = this.clock(), c = cleanHit(m); if (!p || !c || now - (p.hitAt ?? -1e9) < BALL.REST / 2) return; p.hitAt = now; this.onChange('hit', { id: from, name, ...c });
     } else if (m.type === 'day') {          // their sums for the day's card (src/crewday.js)
       if (p && (p.named || !p.unlisted) && this.together(p)) this.day.hear(this.clock(), p, m);
-    } else if (m.type === 'bike' || m.type === 'jam' || m.type === 'fox' || m.type === 'slalom' || m.type === 'dash') {
+    } else if (m.type === 'bike' || m.type === 'jam' || m.type === 'fox' || m.type === 'slalom' || m.type === 'dash' || m.type === 'relay') {
       this.hearBike(m, from, p);
     } else if (m.type === 'vc') {            // voice (src/net/voice.js): private crews only
       if (this.crew) this.onChange('voice', { from, m });
@@ -761,13 +762,13 @@ export class Crew {
   }
   // everyone here who has landed something, most points first
   trickBoard() { return this.tricks.standings().filter((r) => r.id === this.me.id || this.peers.has(r.id)).map((r) => ({ ...r, you: r.id === this.me.id })); }
-  // ---------- a game of B-I-K-E (src/bikegame.js), a trick jam (src/jam.js), Foxtail (src/foxtail.js), a dual slalom (src/slalom.js) or a race to a spot (src/dash.js): one at a time, all kept in step the same way ----------
+  // ---------- a game of B-I-K-E (src/bikegame.js), a trick jam (src/jam.js), Foxtail (src/foxtail.js), a dual slalom (src/slalom.js), a race to a spot (src/dash.js) or a relay (src/relay.js): one at a time, all kept in step the same way ----------
   inBike() { const b = this.bike; return !!b && b.s.ph !== 'over' && b.s.p.some((r) => r[0] === this.me.id); }
-  // course: a dual slalom's, or where a race goes; seed: who the game's rider is in a slalom
+  // course: a dual slalom's, where a race goes, or a relay's trail; seed: who the game's rider is in a slalom
   callBike(kind = 'bike', course = null, seed = 1) {
     if (this.bike && this.bike.s.ph !== 'over') return null;
     const now = this.clock(), id = Math.random().toString(36).slice(2, 10) || 'game', me = this.me.id, alone = ![...this.peers.values()].some((p) => this.together(p));
-    const game = kind === 'slalom' ? new Slalom(id, me, now, alone, course, seed) : kind === 'dash' ? new Dash(id, me, now, alone, { ...course, with: this.lastDash().filter((q) => this.peers.has(q)) }) : kind === 'fox' ? new Fox(id, me, now) : kind === 'jam' ? new Jam(id, me, now, alone) : new Game(id, me, now);
+    const game = kind === 'relay' ? new Relay(id, me, now, course) : kind === 'slalom' ? new Slalom(id, me, now, alone, course, seed) : kind === 'dash' ? new Dash(id, me, now, alone, { ...course, with: this.lastDash().filter((q) => this.peers.has(q)) }) : kind === 'fox' ? new Fox(id, me, now) : kind === 'jam' ? new Jam(id, me, now, alone) : new Game(id, me, now);
     this.bike = { game, host: this.me.id, told: -1e9 }; this.tellBike(now); return this.bike;
   }
   // who rode the race you called just now: they are in the next one as well
@@ -788,7 +789,7 @@ export class Crew {
   hearBike(m, from, p) {
     const now = this.clock(), b = this.bike;
     if (b && b.game) { if (m.j === b.s.id ? b.game.join(from, now) : m.q === b.s.id && b.game.quit(from, now) || m.d === b.s.id && b.game.done && b.game.done(from, m.r, m.t, m.m, now)) this.tellBike(now); return; }
-    const s = m.type === 'fox' ? cleanFox(m.s) : m.type === 'jam' ? cleanJam(m.s) : m.type === 'slalom' ? cleanSlalom(m.s) : m.type === 'dash' ? cleanDash(m.s) : cleanGame(m.s); if (!s || !p) return;
+    const s = m.type === 'relay' ? cleanRelay(m.s) : m.type === 'fox' ? cleanFox(m.s) : m.type === 'jam' ? cleanJam(m.s) : m.type === 'slalom' ? cleanSlalom(m.s) : m.type === 'dash' ? cleanDash(m.s) : cleanGame(m.s); if (!s || !p) return;
     if (b && b.s.ph !== 'over' && (b.s.id !== s.id || b.host !== from || s.n < b.s.n)) return;     // one game at a time, told by the one who runs it
     if (!b || b.s.id !== s.id) { if (s.ph === 'over' || s.id === this.shut || !this.together(p)) return; this.bike = { host: from }; }   // (a game you closed stays closed)
     this.standBike(s, now, layFor({ c: m.at }, p, now));
@@ -801,7 +802,7 @@ export class Crew {
   // where everyone is right now, in metres, for a game that is won by riding (src/foxtail.js): as near to this moment as can be told
   whereabouts(now) {
     const out = new Map(), me = this.lastState; if (!me) return out; const o = this.bike.o ||= me;
-    const put = (id, s, hops, away) => out.set(id, { x: geoDist(o.lat, o.lon, o.lat, s.lon) * Math.sign(s.lon - o.lon), y: s.y, z: (s.lat - o.lat) * M_LAT, hops, down: !!s.crashed, here: !s.lift && !away });
+    const put = (id, s, hops, away) => out.set(id, { x: geoDist(o.lat, o.lon, o.lat, s.lon) * Math.sign(s.lon - o.lon), y: s.y, z: (s.lat - o.lat) * M_LAT, lat: s.lat, lon: s.lon, hops, down: !!s.crashed, here: !s.lift && !away });
     put(this.me.id, me, this.hops, this.away);
     for (const p of this.peers.values()) { const s = heard(p, now) && p.interp.atNow(now); if (s) put(p.id, s, p.interp.hops, s.away); }
     return out;

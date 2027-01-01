@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-export const CHECKS = { boot: 25, seesaw: 50, coach: 50, fair: 50, log: 60, drop: 30, hip: 30, wall: 30, bag: 35, pump: 60, motor: 60, panels: 30, draw: 145, own: 75, plans: 60, over: 60, rows: 5, garage: 49, phone: 120, replay: 140, company: 52, pose: 97, duo: 136, race: 105, enduro: 199, train: 42, liftpal: 39, golf: 20, hay: 25, steam: 25, grove: 25, water: 25, voice: 31, daily: 48, watch: 38, phototrue: 14, sky: 5, post: 30, pad: 117, sw: 28, fun: 40, hop: 76, portal: 26, load: 160, pixels: 5, manual: 20, tricks: 33, graphics: 250, ladders: 30, gap: 56, slick: 12, slalom: 248, dash: 80, regain: 60, perf: 200 };
+export const CHECKS = { boot: 25, relay: 75, seesaw: 50, coach: 50, fair: 50, log: 60, drop: 30, hip: 30, wall: 30, bag: 35, pump: 60, motor: 60, panels: 30, draw: 145, own: 75, plans: 60, over: 60, rows: 5, garage: 49, phone: 120, replay: 140, company: 52, pose: 97, duo: 136, race: 105, enduro: 199, train: 42, liftpal: 39, golf: 20, hay: 25, steam: 25, grove: 25, water: 25, voice: 31, daily: 48, watch: 38, phototrue: 14, sky: 5, post: 30, pad: 117, sw: 28, fun: 40, hop: 76, portal: 26, load: 160, pixels: 5, manual: 20, tricks: 33, graphics: 250, ladders: 30, gap: 56, slick: 12, slalom: 248, dash: 80, regain: 60, perf: 200 };
 // shares: the longest first, each to whoever has the least to do; in the list's order within a share
 export function shares(n) {
   const out = Array.from({ length: n }, () => ({ t: 0, of: [] }));
