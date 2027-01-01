@@ -23,11 +23,11 @@ const turnOf = (ax, az, bx, bz) => Math.atan2(ax * bz - az * bx, ax * bx + az * 
 
 // The bend at s m along a trail as a hip would take it: { x, z: where its straights meet, dx, dz, ex, ez, turn } or null. at(s): src/trails.js pointAt
 export function bendFor(at, s) {
-  const [n, w] = HIP.AWAY, a = at(s - w), b = at(s - n), c = at(s + n), d = at(s + w), m = at(s);
+  const [n, w] = HIP.AWAY, a = at(s - w), b = at(s - n), c = at(s + n), d = at(s + w);
   const [dx, dz] = unit(b.x - a.x, b.z - a.z), [ex, ez] = unit(d.x - c.x, d.z - c.z), turn = turnOf(dx, dz, ex, ez), t = Math.abs(turn); if (t < HIP.TURN[0] || t > HIP.TURN[1]) return null;
   // straight enough on both sides
   for (const [p, q, x, z] of [[a, b, dx, dz], [c, d, ex, ez]]) { const k = at(p === a ? s - (n + w) / 2 : s + (n + w) / 2), off = Math.abs((k.x - p.x) * z - (k.z - p.z) * x); if (off > (w - n) / 2 * HIP.BOW || Math.hypot(q.x - p.x, q.z - p.z) < (w - n) * 0.97) return null; }
-  const u = ((c.x - b.x) * ez - (c.z - b.z) * ex) / (dx * ez - dz * ex), x = b.x + dx * u, z = b.z + dz * u, v = (c.x - x) * ex + (c.z - z) * ez;
+  const m = at(s), u = ((c.x - b.x) * ez - (c.z - b.z) * ex) / (dx * ez - dz * ex), x = b.x + dx * u, z = b.z + dz * u, v = (c.x - x) * ex + (c.z - z) * ez;
   // (the corner lies between the two, about as far from each, and the trail does not cut it by much)
   return u > n * 0.55 && v > n * 0.55 && u < n * 1.5 && v < n * 1.5 && Math.hypot(m.x - x, m.z - z) <= HIP.CUT ? { x, z, dx, dz, ex, ez, turn } : null;
 }
@@ -48,7 +48,7 @@ export function hipsOn(t, at, draw, free) {
   return out;
 }
 // does the trail come back past it: the next leg of a switchback would run through its landing
-function doubles(t, at, s, b) { for (let q = 4; q < t.len; q += 3) { if (Math.abs(q - s) < HIP.ROOM) continue; const p = at(q); if (Math.hypot(p.x - b.x, p.z - b.z) < HIP.CLEAR) return true; } return false; }
+function doubles(t, at, s, b) { at = at.walk ? at.walk() : at; for (let q = 4; q < t.len; q += 3) { if (Math.abs(q - s) < HIP.ROOM) continue; const p = at(q); if (Math.hypot(p.x - b.x, p.z - b.z) < HIP.CLEAR) return true; } return false; }
 
 export const isHip = (f) => f.ex !== undefined;
 // A spot as [m along it, m beside it]. Its two halves each go by their own straight; they meet on the line that halves the angle, where both say the same

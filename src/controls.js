@@ -59,7 +59,7 @@ export const KEY_ROWS = [
   ['A D / ← →', 'Steer · in the air: spin'],
   ['Space', 'Hold to load, release to hop (time it on jump lips) · slow, with [S] and [A] or [D]: a nose pivot, round a hairpin on the front wheel'],
   ['J', 'On the ground: pump (hold into dips and compressions, let go over bumps) · in the air: whip (let go before you land) · with [S]: a manual, front wheel up, balanced with [S] and [W]'],
-  ['Shift', 'Sprint · [F] tuck'],   // (Ctrl does it too, but not on a portal: with W, the pedal key, it closes the browser's tab)
+  ['Left Shift', 'Sprint · [F] tuck'],   // (not the right one, and no Ctrl: src/keys.js TAKEN)
   ['E', 'Ride the lift'],
   ['T', 'Trails and lifts · [M] trail map (click a point to teleport there) · [P] riders · [B] rider progress · [R] restart run'],
   ['C', 'Camera · [Esc] map · [F3] frame rate'],
@@ -100,7 +100,7 @@ const safe = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 export const helpHTML = (touch, pad, site) => helpRows(touch, pad, site).map(([k, v]) => `<kbd>${safe(k)}</kbd><span>${safe(v).replace(/\[([^\]]+)\]/g, '<kbd>$1</kbd>')}</span>`).join('');
 
 // a button's title names its key at the end, "Camera (C)": a phone has no such key
-export const HOTKEY = / \((?:[A-Z]|Esc|Space|Shift|Ctrl|Enter|F\d+)\)/g;
+export const HOTKEY = / \((?:[A-Z]|Esc|Space|Shift|Enter|F\d+)\)/g;
 export const titled = (t, touch) => (touch ? String(t).replace(HOTKEY, '') : t);
 
 // Everything that is written into index.html, said for this device: once, before anything shows.

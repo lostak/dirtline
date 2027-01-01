@@ -19,7 +19,6 @@ export const PORTALS = {
     sw: false,           // the portal serves the files; no service worker of ours
     imagery: 'open',     // commercially clean imagery (src/loader.js IMAGERY.open)
     weather: false,      // Open-Meteo's free service is not for sites with ads: Live light is the sun and moon there, no weather
-    ctrl: false,         // Ctrl doesn't tuck too: with W, the pedal key, it closes the browser's tab (their guide: no Ctrl + W). F does
     voice: false,        // no microphones: what is said can't be moderated, and the portal's players start at 13
   },
 };

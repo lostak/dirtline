@@ -28,12 +28,12 @@ export function rideOf(search) {
 // (src/area.worker.js: most of a second on a slow phone): { ...the file, elements, plan }, for src/area.js openSteps; else the bare file
 let early = null;
 async function planned(id, lat, lon) {
-  const w = window.areaWorker || new Worker(new URL('./area.worker.js', import.meta.url), { type: 'module' }); window.areaWorker = null; let late;
+  const w = window.areaWorker || new Worker(new URL('./area.worker.js', import.meta.url), { type: 'module' }); window.areaWorker = null; let late, plan = null;
   try {
-    const got = new Promise((done, fail) => { w.onerror = () => fail(new Error('no worker')); w.onmessage = (e) => (e.data.ok ? done(e.data.say) : fail(new Error(e.data.error))); }); got.catch(() => {});
+    const got = new Promise((done, fail) => { w.onerror = () => fail(new Error('no worker')); w.onmessage = (e) => { if (e.data.done) w.terminate(); else if (e.data.ok) done(Object.assign(e.data.say, { kept: !!e.data.kept })); else fail(new Error(e.data.error)); }; }); got.catch(() => {});
     const r = await fetchTimeout(`data/trails/${id}.json`, {}, 10000); if (!r.ok) throw new Error(`${r.status}`); const text = await r.text(); w.postMessage({ text, lat, lon });
-    return parkOf(text, await Promise.race([got, new Promise((ok) => { late = setTimeout(ok, 6000); })]).catch(() => null));   // (no plan: the page works it out itself)
-  } finally { clearTimeout(late); w.terminate(); }
+    plan = await Promise.race([got, new Promise((ok) => { late = setTimeout(ok, 6000); })]).catch(() => null); return parkOf(text, plan);   // (no plan: the page works it out itself)
+  } finally { clearTimeout(late); if (!plan) w.terminate(); }   // (with one it has something left to do: it puts that away for the next ride here, src/plankeep.js)
 }
 // a park from its file and what the worker made of it. With a plan its elements are read only when they are asked for: somebody drew a
 // trail of their own there (src/main.js ways)
