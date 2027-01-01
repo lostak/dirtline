@@ -6,6 +6,7 @@ import { WALL } from '../src/wallride.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { pointAt, planFeatures, RUNUP } from '../src/trails.js';
+import { BEND } from '../src/bends.js';
 
 // the scan pointAt used before (reference)
 function scanAt(pts, s) {
@@ -127,7 +128,7 @@ test('planning two real parks gives the same berms, jumps, rocks, roots, samples
   // then without what stands in another trail's way, tests/flow.accuracy.test.js;
   // and without counting the tread's cells, which are filled as they are asked for since: tests/sent.accuracy.test.js.
   // Jan 1: without wall rides (src/wallride.js, tests/wallride.accuracy.test.js) and hips (src/hips.js), which take the roots and stones under them away; those have tests/hips.accuracy.test.js)
-  const share = HIP.SHARE, walls = WALL.SHARE, turn = RUNUP.TURN; HIP.SHARE = WALL.SHARE = 0; RUNUP.TURN = Infinity;   // (and with the jumps where luck put them: tests/runup.accuracy.test.js)
+  const share = HIP.SHARE, walls = WALL.SHARE, turn = RUNUP.TURN, round = BEND.ROUND; HIP.SHARE = WALL.SHARE = 0; RUNUP.TURN = Infinity; BEND.ROUND = [];   // (and with the jumps where luck put them: tests/runup.accuracy.test.js)
   const want = { whistler: 'e7c9deb5f9d89b986266231e496a6ba0ff427216', bigsky: 'b8f48f1de7aa90db27ce58d6705cc53d55caaabd' };
   const r6 = (v) => (typeof v === 'number' ? Math.round(v * 1e6) / 1e6 : v);
   const flat = (f) => Object.fromEntries(Object.entries(f).map(([k, v]) => [k, r6(v)]));
@@ -147,5 +148,5 @@ test('planning two real parks gives the same berms, jumps, rocks, roots, samples
     const L = P.featureList;
     L.forEach((f, i) => { if (f.kind === 'berm') for (let j = 0; j < i; j++) assert.ok(Math.hypot(L[j].x - f.x, L[j].z - f.z) >= 14); });
   }
-  HIP.SHARE = share; WALL.SHARE = walls; RUNUP.TURN = turn;
+  HIP.SHARE = share; WALL.SHARE = walls; RUNUP.TURN = turn; BEND.ROUND = round;
 });

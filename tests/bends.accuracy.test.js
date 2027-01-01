@@ -3,7 +3,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bend, bendAll, turn, BEND } from '../src/bends.js';
+import { bend, bendAll, radiusAt, relax, tight, turn, BEND } from '../src/bends.js';
 import { parseArea, polyLen } from '../src/trails.js';
 import { makeFrame, closestOnSeg, unpackPark } from '../src/geo.js';
 
@@ -51,8 +51,8 @@ test('the parks: every trail keeps its ends, its way and its length; hard corner
     let far = 0, was = 0, now = 0, wasPts = 0, pts = 0, a = 0, b = 0; const corners = (L) => { let k = 0; for (let i = 1; i < L.length - 1; i++) if (turn(L[i - 1], L[i], L[i + 1]) > 25 * deg) k++; return k; };
     for (const t of trails) {
       const R = raw.get(t.id); if (!R) continue; assert.ok(hyp(R[0], t.pts[0]) < 1e-9 && hyp(R[R.length - 1], t.pts[t.pts.length - 1]) < 1e-9, t.id);
-      assert.ok(Math.abs(t.len - polyLen(t.pts)) < 1e-6); for (const p of R) { const o = off(p, t.pts); assert.ok(o < 1.1, `${t.id} ${o}`); far += o > 0.6; }
-      for (const p of t.pts) assert.ok(off(p, R) < 2.2, `${t.id} ${off(p, R)}`);
+      assert.ok(Math.abs(t.len - polyLen(t.pts)) < 1e-6); for (const p of R) { const o = off(p, t.pts); assert.ok(o < 1.1 + (t.kind === 'mtb' ? BEND.SHIFT : 0), `${t.id} ${o}`); far += o > 0.6; }
+      for (const p of t.pts) assert.ok(off(p, R) < 2.2 + (t.kind === 'mtb' ? BEND.SHIFT / 2 : 0), `${t.id} ${off(p, R)}`);
       was += polyLen(R); now += t.len; wasPts += R.length; pts += t.pts.length; if (t.kind === 'mtb') { a += corners(R); b += corners(t.pts); }
     }
     assert.ok(Math.abs(now / was - 1) < 0.01, `${was} ${now}`); assert.ok(far < wasPts * 0.02, `${far} of ${wasPts}`); assert.ok(b < a * 0.35, `${n}: ${a} -> ${b}`); assert.ok(pts < wasPts * 4.5, `${wasPts} -> ${pts}`);
@@ -62,4 +62,28 @@ test('the parks: every trail keeps its ends, its way and its length; hard corner
 test('a path that goes out and straight back on itself keeps its tip, and every trail of every park is a line of real points', async () => {
   const P = bend([{ x: 0, z: 0 }, { x: 10, z: 4 }, { x: 0, z: 0 }, { x: -8, z: -6 }, { x: -12, z: -6 }]); assert.ok(P.every((p) => Number.isFinite(p.x + p.z))); assert.ok(P.some((p) => hyp(p, { x: 10, z: 4 }) < 0.01), 'the tip'); assert.ok(polyLen(P) > 20);
   const dir = new URL('../data/trails/', import.meta.url); for (const f of (await readdir(dir)).filter((n) => /^[a-z0-9]+\.json$/.test(n))) { const d = unpackPark(JSON.parse(await readFile(new URL(f, dir)))); for (const t of parseArea(d.elements, makeFrame(d.lat, d.lon)).trails) assert.ok(t.len > 0 && t.pts.every((p) => Number.isFinite(p.x + p.z)), `${f} ${t.id}`); }
+});
+
+test('a hairpin is as round as a bike can turn: its ends, and what lies further off, stay where they were', () => {
+  const pin = () => P([0, 0], [20, -0.8], [40, -1.2], [42, 0], [40, 1.2], [20, 0.8], [0, 0.4]), lay = (pts, kind, ...more) => { const t = [{ id: 'a', kind, pts }, ...more]; bendAll(t); return t[0].pts; }, before = lay(pin(), 'hike'), after = lay(pin(), 'mtb');
+  assert.ok(tight(before).length === 1 && !tight(after).length, `${JSON.stringify(tight(after))}`); assert.deepEqual([after[0], after[after.length - 1]], [before[0], before[before.length - 1]]);
+  for (const p of after) { assert.ok(off(p, before) < BEND.SHIFT); if (p.x < 28) assert.ok(off(p, before) < 0.02, `${p.x}`); } assert.ok(Math.abs(polyLen(after) / polyLen(before) - 1) < 0.02);
+  // wider than it was, out to both sides alike
+  const z = after.map((p) => p.z); assert.ok(Math.max(...z) - Math.min(...z) > 3.6 && Math.abs(Math.max(...z) - 0.2 + Math.min(...z)) < 0.5, `${Math.min(...z)} ${Math.max(...z)}`);
+  // a bend a bike can turn is not touched, nor one without room: another trail close by stays as far off as it was
+  const wide = () => P([0, 0], [20, 0], [26, 3], [26, 9], [20, 12], [0, 12]); assert.deepEqual(lay(wide(), 'mtb'), lay(wide(), 'hike'));
+  const by = (d) => ({ id: 'b', kind: 'hike', pts: P([20, d], [60, d]) }), near = (L, d) => Math.min(...L.map((p) => Math.abs(p.z - d))), tightly = lay(pin(), 'mtb', by(2.2)); assert.ok(near(tightly, 2.2) >= Math.min(BEND.ROOM, near(before, 2.2)) - 0.02, `${near(tightly, 2.2)}`);
+  // a trail that joins in the bend still does
+  const tip = before.reduce((a, b) => (b.x > a.x ? b : a)), joined = lay(pin(), 'mtb', { id: 'c', kind: 'mtb', pts: [{ ...tip }, { x: 80, z: 5 }] }); assert.ok(off(tip, joined) < 0.35, `${off(tip, joined)}`);
+});
+test('relax: no point moves that is held, the spacing stays, the radius comes', () => {
+  const G = []; for (let i = 0; i <= 15; i++) G.push({ x: i * 0.6, z: 0 }); for (let i = 1; i <= 6; i++) G.push({ x: 9 + Math.sin(i / 7 * Math.PI) * 1.35, z: 1.35 - Math.cos(i / 7 * Math.PI) * 1.35 }); for (let i = 0; i <= 15; i++) G.push({ x: 9 - i * 0.6, z: 2.7 });
+  const H = G.map((_, i) => i < 2 || i > G.length - 3), W = relax(G, 2.6, H); H.forEach((h, i) => { if (h) assert.ok(hyp(G[i], W[i]) < 1e-9); }); for (let i = 1; i < W.length; i++) assert.ok(Math.abs(hyp(W[i], W[i - 1]) / hyp(G[i], G[i - 1]) - 1) < 0.06); assert.ok(Math.min(...G.map((_, i) => radiusAt(G, i))) < 1.5); assert.ok(Math.min(...W.map((_, i) => radiusAt(W, i))) > 2.3);
+});
+test('every park: nine in ten of the hairpins no bike could turn are wide enough, in no time', async () => {
+  const dir = new URL('../data/trails/', import.meta.url), was = BEND.ROUND; let a = 0, b = 0, ms = 0; for (const f of (await readdir(dir)).filter((n) => /^[a-z0-9]+\.json$/.test(n))) {
+    const d = unpackPark(JSON.parse(await readFile(new URL(f, dir)))), F = makeFrame(d.lat, d.lon), run = (R) => { BEND.ROUND = R; const t0 = performance.now(), T = parseArea(d.elements, F).trails; ms += (performance.now() - t0) * (R.length ? 1 : -1); return T; }; let A, B; try { A = run([]); B = run(was); } finally { BEND.ROUND = was; }
+    A.forEach((t, i) => { const u = B[i]; assert.ok(hyp(t.pts[0], u.pts[0]) < 1e-9 && hyp(t.pts[t.pts.length - 1], u.pts[u.pts.length - 1]) < 1e-9); if (t.kind !== 'mtb') { assert.equal(u.len, t.len); return; } assert.ok(Math.abs(u.len / t.len - 1) < 0.03, `${f} ${t.id}`); a += tight(t.pts).length; b += tight(u.pts).length; });
+  }
+  assert.ok(a > 6000 && b < a * 0.1, `${a} -> ${b}`); assert.ok(ms < 42 * 150, `${ms} ms`);
 });
