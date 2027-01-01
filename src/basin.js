@@ -125,7 +125,7 @@ export function spillOf(C, near, low) {
 // Past DEEP the bottom does not show: there it is simply OPEN water, in long strips. All of a lake that lies in `box` ([x0, x1, z0, z1])
 // is among them, so the map's own outline is not drawn there at all: it lies metres out over a beach, and the land, drawn a little
 // further off than it is (SINK in src/world.js), did not hide it
-export const SHORE = { R: 260, STEP: 60, DEEP: 1, OPEN: 5, OUT: 2.5, DAMP: 0.16 };   // m round the rider; m they ride before it is laid anew; depth it goes down to; pixels past the map's shore; m over the water that the land is damp
+export const SHORE = { R: 260, STEP: 60, DEEP: 1, OPEN: 5, OUT: 2.5, DAMP: 0.16, EDGE: [0.35, 6, 2.5] };   // m round the rider; m they ride before it is laid anew; depth it goes down to; pixels past the map's shore; m over the water that the land is damp; EDGE: where the map's outline is the shore the bottom falls so many m a m, looked for so many m off, and no triangle has a longer side than that (m)
 // Gives { pos, deep, damp, box }; damp: the strip of wet land over it, draped on the ground, [x, y, z, how wet 0 .. 1] a corner
 export function shoreCells(lakes, terrain, x, z, lift, R = SHORE.R) {
   const pos = [], deep = [], damp = [], S = SHORE, f = terrain.frame, Zm = terrain.z, m = 1 / terrain.pxPerM, [px, py] = terrain.toPx(x, z), n = Math.ceil(R / m), xs = (gx) => (pxToLon(gx, Zm) - f.lon0) * f.kx, zs = (gy) => -(pxToLat(gy, Zm) - f.lat0) * f.kz;
@@ -148,7 +148,15 @@ export function shoreCells(lakes, terrain, x, z, lift, R = SHORE.R) {
       const open = on && Math.min(a, b, c, d) >= SHORE.DEEP && (C.cover[o] || Math.max(a, b, c, d) < 50); if (open) { if (from < 0) from = i; continue; }
       if (from >= 0) { const x0 = xs(C.x0 + from), x1 = xs(C.x0 + i), z0 = zs(C.y0 + j), z1 = zs(C.y0 + j + 1), e = Math.sign(z1 - z0) * 0.02; flat([[x0, z0 - e], [x0, z1 + e], [x1, z1 + e], [x1, z0 - e]], y); from = -1; }
       // where the water would run off, it ends as the map has it
-      if (i < C.w && spill[o] === 2) for (let t = 0; t < (l.tris || []).length; t += 6) flat(within(l.tris, t, xs(C.x0 + i), xs(C.x0 + i + 1), zs(C.y0 + j), zs(C.y0 + j + 1)), y);
+      // (and it is as shallow there as anywhere by the land: it was open water up to its edge, a dark triangle beside the pale rest of a pond)
+      if (i < C.w && spill[o] === 2) {
+        const x0 = xs(C.x0 + i), x1 = xs(C.x0 + i + 1), z0 = zs(C.y0 + j), z1 = zs(C.y0 + j + 1), A = at(i, j), B_ = at(i + 1, j), C_ = at(i, j + 1), D_ = at(i + 1, j + 1), edge = outlineBy(l, x0, x1, z0, z1, S.EDGE[1]);
+        const deepAt = (px, pz) => { const u = (px - x0) / (x1 - x0), v = (pz - z0) / (z1 - z0), h = u + v <= 1 ? A + (B_ - A) * u + (C_ - A) * v : D_ + (C_ - D_) * (1 - u) + (B_ - D_) * (1 - v); let d = S.EDGE[1]; for (const e of edge) d = Math.min(d, Math.sqrt(segD2(px, pz, ...e))); const w = Math.max(0, Math.min(h, S.DEEP * 1.5, d * S.EDGE[0])); return [w, Math.max(0.02, w / Math.max(d, 0.05))]; };
+        for (let t = 0; t < (l.tris || []).length; t += 6) {
+          const P = within(l.tris, t, x0, x1, z0, z1); let area = 0; for (let k = 2; k < P.length; k++) area += (P[k - 1][0] - P[0][0]) * (P[k][1] - P[0][1]) - (P[k][0] - P[0][0]) * (P[k - 1][1] - P[0][1]); if (area > 0) P.reverse();
+          for (let k = 2; k < P.length; k++) split([P[0], P[k - 1], P[k]], S.EDGE[2], (q) => { for (const c of q) { pos.push(c[0], y, c[1]); deep.push(...deepAt(c[0], c[1])); } });
+        }
+      }
       if (!on || Math.max(a, b, c, d) <= -SHORE.DAMP || Math.min(a, b, c, d) >= SHORE.DEEP) continue;
       const fa = fall(i, j), fb = fall(i + 1, j), fc = fall(i, j + 1), fd = fall(i + 1, j + 1), x0 = xs(C.x0 + i), x1 = xs(C.x0 + i + 1), z0 = zs(C.y0 + j), z1 = zs(C.y0 + j + 1);
       for (const T of [[[x0, z0, a, fa], [x0, z1, c, fc], [x1, z0, b, fb]], [[x1, z0, b, fb], [x0, z1, c, fc], [x1, z1, d, fd]]]) {
@@ -160,6 +168,18 @@ export function shoreCells(lakes, terrain, x, z, lift, R = SHORE.R) {
     each[each.length - 1][1] = (pos.length - from0) / 3;
   }
   return { pos, deep, damp, box, each };
+}
+const segD2 = (px, pz, ax, az, bx, bz) => { const dx = bx - ax, dz = bz - az, l = dx * dx + dz * dz, t = l ? Math.min(1, Math.max(0, ((px - ax) * dx + (pz - az) * dz) / l)) : 0; return (px - ax - dx * t) ** 2 + (pz - az - dz * t) ** 2; };
+// the stretches [ax, az, bx, bz] of a lake's outline within d m of the box; not the cuts of the map's own tiles, where the lake goes on
+function outlineBy(l, x0, x1, z0, z1, d) {
+  const out = [], lo = Math.min(z0, z1) - d, hi = Math.max(z0, z1) + d, cut = (a, b) => (l.cuts || []).some(([ax, at]) => Math.abs(a[ax] - at) < 0.05 && Math.abs(b[ax] - at) < 0.05);
+  for (const r of [l.outer, ...(l.holes || [])]) for (let i = 0; i < r.length; i++) { const a = r[i], b = r[(i + 1) % r.length]; if (Math.max(a[0], b[0]) < x0 - d || Math.min(a[0], b[0]) > x1 + d || Math.max(a[1], b[1]) < lo || Math.min(a[1], b[1]) > hi || cut(a, b)) continue; out.push([a[0], a[1], b[0], b[1]]); }
+  return out;
+}
+// a triangle cut in two at its longest side until none is longer than `most`
+function split(T, most, put, n = 0) {
+  let k = 0, l = 0; for (let i = 0; i < 3; i++) { const a = T[i], b = T[(i + 1) % 3], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (d > l) { l = d; k = i; } } if (l <= most || n > 9) { put(T); return; }
+  const a = T[k], b = T[(k + 1) % 3], c = T[(k + 2) % 3], q = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; split([a, q, c], most, put, n + 1); split([q, b, c], most, put, n + 1);
 }
 // the part of triangle t of T (x, z, x, z ...) inside the box from (x0, z0) to (x1, z1), as [x, z] corners
 function within(T, t, x0, x1, z0, z1) {
