@@ -413,8 +413,8 @@ function readInput() {
   // keyboard / touch and a controller together: the biggest push on each axis wins
   const kb = { steer, fwd, pedal: man ? 0 : Math.max(0, fwd), brake: Math.max(0, man ? 0 : -fwd, touch.brake ? 1 : 0),
     hop: k('Space') || touch.hop, trick,
-    sprint: k('ShiftLeft') || k('ShiftRight') || touch.sprint,   // touch: the pad pushed all the way up
-    tuck: k('KeyF') || ((!PORTAL || PORTAL.ctrl) && (k('ControlLeft') || k('ControlRight'))) || touch.tuck };   // touch: hold TUCK
+    sprint: k('ShiftLeft') || touch.sprint,   // touch: the pad pushed all the way up
+    tuck: k('KeyF') || touch.tuck };   // touch: hold TUCK (why no Ctrl and no right Shift: src/keys.js TAKEN)
   if (gp) padActions(gp);
   const m = mergeInput(kb, gp);
   const air = bike && !bike.grounded;
@@ -641,7 +641,9 @@ async function startRide(p) {
   world.loadPeaks(p.lat, p.lon).then((pk) => { if (ride && ride.token === token) peakLabels.set(pk); });
   // shapes and textures the first picture needs, made while the map data is on its way: one a frame, so nothing that comes in waits long
   document.fonts?.load('600 20px "Barlow Condensed"').catch(() => {});   // some shop signs are lettered in it: drawn before it is in, they would keep a stand-in
-  const warm = [...warmRider, ...(riderDetail() > 1 ? [() => disposeRider(buildRider({ detail: 2, bike: cleanBike(settings.bike), tyres: setupOf().tyres }))] : [])];
+  // you and your ghost (nothing is drawn yet)
+  const me = [() => { if (!rider) { rider = buildRider({ ...lookOf(settings), grime, detail: riderDetail() }); S.scene.add(rider); } rider.visible = true; }, () => castShade.warm(rider), () => { if (!ghostModel) dressGhost(''); }];
+  const warm = [...warmRider, ...(riderDetail() > 1 ? [() => disposeRider(buildRider({ detail: 2, bike: cleanBike(settings.bike), tyres: setupOf().tyres }))] : []), ...me];
 
   // map data in parallel with the terrain; never block on it for long.
   // Featured spots ship pre-baked data with the site. Anywhere else races Overpass (full detail) against
@@ -703,7 +705,8 @@ async function startRide(p) {
       const osmDone = osm || osmErr;
       if (osm && !ride.osmMarked) { ride.osmMarked = 1; mark('osm'); }
       if (osm && tf < 1) prepare();
-      if (tf < 1 && warm.length) warm.shift()();
+      // (and while the trails are still being worked out: the shapes that are left. Not the graphics programs: tried, and the building of them took the worker's time, the trails came half a second later)
+      if (warm.length) { if (tf < 1 || !osmDone) warm.shift()(); }
       stage(tf < 1 ? `Terrain ${Math.round(tf * 100)}%` : osmDone ? 'Ready' : 'Finding trails and lifts in OpenStreetMap', 0.1 + tf * 0.5 + (osmDone ? 0.3 : 0));
       const waited = performance.now() - t0;
       if (tf >= 1 && (osmDone || waited > 9000)) return resolve();
@@ -759,9 +762,7 @@ async function startRide(p) {
   else osmP.then(() => { if (osm) applyOsm(); else { toast('Trail map servers are busy. Retrying in the background, ride on.', 5000); retry(0); } });
   // the rider
   if (!bike) bike = newBike(0, 0, 0, 0, cleanBike(settings.bike), setupOf());
-  if (!rider) { rider = buildRider({ ...lookOf(settings), grime, detail: riderDetail() }); S.scene.add(rider); castShade.warm(rider); }
-  if (!ghostModel) dressGhost('');
-  rider.visible = true;
+  for (const step of me) step();
   const start = pickStart(p, at);
   // the low sun on the side it shines on
   sunFall = (start.route && fallAlong(start.route)) || fallOf((x, z) => (world.terrain.has(x, z) ? world.terrain.ground(x, z) : null), start.x, start.z); if (p.daily || skySet().light !== 'live') setLight(p);

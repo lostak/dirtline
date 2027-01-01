@@ -42,11 +42,9 @@ import { PAVE_U, Pavements } from './pavement.js';
 import { Snowbanks } from './snowbank.js';
 import { Gardens } from './gardens.js';
 import { Bases, BASE, TERRACE, planTerraces } from './base.js';
-import { planMapped } from './ladders.js';
-import { overDeck } from './overpass.js';
 import { LOGS } from './logs.js';
-import { prepareArea, laddersOf } from './area.js';
-import { Bridges, planBridges, under, inTheWay, onRoads, BRIDGE, parts, timberMesh, timberLook } from './bridges.js';
+import { prepareArea, laddersOf, mappedOf, SAMPLE } from './area.js';
+import { Bridges, planBridges, under, beside, inTheWay, onRoads, BRIDGE, parts, timberMesh, timberLook } from './bridges.js';
 import { Lifts, isStation } from './lifts.js';
 import { FirstLook, LOOK } from './firstlook.js';
 import { ROAD, Roads, roadsFromTile, ROAD_U, yellowLines, growTar } from './roads.js';
@@ -262,6 +260,7 @@ export const TREE_LOD = { chunks: 2, near: 400, far: 1000 };
 // the rider never waits behind meshes for far tiles or the stream of re-meshes that arriving neighbours cause.
 // (Imagery used to rank after every mesh of every ring: on a slow machine the rider's ground stayed bare for
 // 15-35 s.) The backdrop (30+) and far view (45+) come after all of these.
+const WOODS_AT = 500;   // m from the start: the trees that are there from the first
 export const UPLOAD = { mesh: (ring, first) => ring * 3 + (first ? 0 : 2), image: (ring) => ring * 3 + 1 };
 // k: the quality's reach (QUALITY.treeLod): on phones' smaller, coarser pictures each step comes nearer
 // leafy trees mix in lower down (valleys), conifers own the high slopes: the leafy share at a height, and the i-th tree's draw
@@ -760,10 +759,10 @@ export class World {
   // redress: re-mesh tiles already up so their trail ribbons stop at the decks
   planCrossings(redress) {
     if (!this.trails) return;
-    const own = this.mapped ||= planMapped([...this.trails, ...(this.spans || [])], overDeck), over = planBridges(this.trails, this.water.lines, own), P = this.planned, at = this.frame;
+    const own = this.mapped ||= mappedOf(this.trails, this.spans), over = planBridges(this.trails, this.water.lines, own), P = this.planned, at = this.frame;
     // ladders of planks: not where a creek or a road runs, nor by a bridge
     const L = this.ladders ||= P && at && !this.fun ? laddersOf(this.trails, P, at) : [];
-    const free = (b) => !(this.roads.index && b.path.some((p) => this.roads.mapped(p.x, p.z, 1.5))) && ![...own, ...over].some((o) => b.path.some((p) => under(o, p.x, p.z, 6)));
+    const free = (b) => !(this.roads.index && b.path.some((p) => this.roads.mapped(p.x, p.z, 1.5))) && ![...own, ...over].some((o) => beside(o, b, 6) && b.path.some((p) => under(o, p.x, p.z, 6)));
     const list = [...own, ...over, ...L.filter(free), ...(this.piers || [])];
     this.bridges.set(list);
     // jumps and berms lying across a creek, a deck or a road go
@@ -817,7 +816,9 @@ export class World {
   rootsHere(t) { const job = this.rooting(t); while (!job.next().done); }
   // (a tile has thousands of roots and stones: a sixty-fourth of it at a time while one rides)
   rootsSoon(t) {
-    const job = t.rooting = this.rooting(t), D = this.detail, some = () => {
+    // behind the loading screen only the ground at the start: the others follow once you ride (update)
+    if (this.waited && this.focus && rectDist(t.bounds || (t.bounds = this.tileBounds(t)), this.focus.x, this.focus.z) > DRESS.first) { t.rooting = null; t.rootsDue = this.rootsDue = true; return; }
+    t.rootsDue = false; const job = t.rooting = this.rooting(t), D = this.detail, some = () => {
       if (t.rooting !== job || this.detail !== D || this.tiles.get(t.key) !== t) return;
       const t0 = performance.now(), ms = this.slice(SPIRE_MS); let s; do s = job.next(); while (!s.done && performance.now() - t0 < ms);
       if (s.done) t.rooting = null; else this.upload(() => UPLOAD.image(t.ring), some);
@@ -841,7 +842,7 @@ export class World {
     const { trails, lifts } = area;
     this.trails = trails; this.lifts = lifts; this.spans = area.spans; this.dropStarter();
     this.index = P.index;
-    this.planned = P; this.featureList = P.featureList; this.mapped = null; this.ladders = (!this.fun && P.ladders) || null;   // (worked out beforehand: src/area.js)
+    this.planned = P; this.featureList = P.featureList; this.mapped = P.mapped || null; this.ladders = (!this.fun && P.ladders) || null;   // (worked out beforehand: src/area.js)
     this.features = P.features;
     this.terrain.features = this.features;
     this.terrain.tread = P.tread;
@@ -850,7 +851,7 @@ export class World {
     this.detail.sift = (items) => items.filter((it) => { const r = this.roads.index && this.roads.mapped(it.x, it.z); return !(r && !r.bridge) && !this.bridges.on(it.x, it.z, 1.5); });   // (as planCrossings does with those there are)
     this.terrain.detail = this.detail;
     for (const t of this.tiles.values()) if (t.dug) this.toDig.add(t);   // (the banks leave room for these trails now)
-    for (const t of this.tiles.values()) if (t.canopy) this.rootsHere(t);
+    for (const t of this.tiles.values()) if (t.canopy) { if (this.waited) this.rootsSoon(t); else this.rootsHere(t); }
     if (this.rocks) this.rocks.setIndex(this.detail);
     this.planCrossings(false);
     // re-dress tiles that are already up, and re-mesh them around the new trails
@@ -1075,7 +1076,7 @@ export class World {
     return { M, got: tiles.flatMap((l) => M.piersFromTile(l, l.at.z, l.at.x, l.at.y, this.frame)) };
   }
   standPiers({ M, got }) {
-    const water = (x, z) => { const p = this.water.index && this.water.index.at(x, z); return p && p.flat && p.cls !== 'swimming_pool' ? p : null; }, own = this.mapped ||= planMapped([...this.trails, ...(this.spans || [])], overDeck);
+    const water = (x, z) => { const p = this.water.index && this.water.index.at(x, z); return p && p.flat && p.cls !== 'swimming_pool' ? p : null; }, own = this.mapped ||= mappedOf(this.trails, this.spans);
     this.piers = M.planJetties(got, water, (x, z) => own.some((b) => under(b, x, z, 1))); if (!this.piers.length) return;
     this.boats ||= new M.Boats(this.root, { water, ground: (x, z) => (this.terrain.has(x, z) ? this.terrain.base(x, z) : null), ice: () => WET[3] > ICE.BEARS }); this.boats.setQuality(this.pave.q); this.boats.set(this.piers);
   }
@@ -1279,6 +1280,7 @@ export class World {
     else this.buildings.dress.update(x, z, 1.5);
     this.bridges.look(x, z); this.roads.update(x, z); this.street.update(x, z); this.pave.update(x, z); this.pave.tick(); if (this.courts) { this.courts.update(x, z); this.courts.tick(); } if (this.graves) { this.graves.update(x, z); this.graves.tick(); } if (this.golf) { this.golf.update(x, z); this.golf.tick(); } if (this.groves) { this.groves.update(x, z); this.groves.tick(); } if (this.hay) { this.hay.update(x, z); this.hay.tick(); } if (this.steam) this.steam.update(x, z); if (this.boats) this.boats.update(x, z, wind.value); if (this.reeds) { this.reeds.update(x, z); this.reeds.tick(); } else if (!this.waited && !this.reedy) this.growReeds(); if (this.wayside) { this.wayside.update(x, z); this.wayside.tick(x, z); } if (this.rail) { this.rail.update(x, z); this.rail.tick(this.waited ? 0.6 : 3); } if (this.roads.index && !this.waited) { this.banks.update(x, z, this.buildings.count); this.banks.tick(); }
     (this.focus ||= { x: 0, z: 0 }).x = x; this.focus.z = z;
+    if (this.rootsDue) { this.rootsDue = false; for (const t of this.tiles.values()) if (t.rootsDue) this.rootsSoon(t); }
     let ranDress = false;
     const c = tileAt(this.frame, Z, x, z);
     const moved = !this.center || c.tx !== this.center.tx || c.ty !== this.center.ty;
@@ -1337,11 +1339,12 @@ export class World {
     // build a little each frame: never more than ~5 ms of mesh work
     const t0 = performance.now(), most = this.slice(5);
     this.buildQueue.sort((a, b) => a.ring - b.ring);
-    while (this.buildQueue.length && performance.now() - t0 < most) this.buildTile(this.buildQueue.shift());
+    // (behind the loading screen one further off keeps the ground it has: it is laid round the new trails once you ride)
+    while (this.buildQueue.length && performance.now() - t0 < most && !(this.waited && this.buildQueue[0].ring > 1 && this.buildQueue[0].mesh)) this.buildTile(this.buildQueue.shift());
     // uploads to the GPU, most wanted first (ground meshes nearest the rider, then imagery, then the backdrop):
     // two a frame while riding, more behind the loading screen
     const nUp = this.dressBudget > 3 ? 8 : 2;
-    for (let i = 0; i < nUp && this.uploadQueue.length && (!i || this.slice(3) > 1); i++) this.nextUpload()();
+    for (let i = 0; i < nUp && this.uploadQueue.length && (!i || this.slice(3) > 1); i++) { const f = this.nextUpload(); if (!f) break; f(); }
     if (!this.waited && this.detail && this.detail.waiting) { const ms = this.slice(1); if (ms > 0) this.detail.work(performance.now() + ms); }   // (the rocks and roots of the trails further off)
     if (this.forest) this.forest.update(x, z, Math.min(2, this.slice(2)));
     if (this.crags) this.crags.update(x, z, Math.min(1, this.slice(1)));
@@ -1372,12 +1375,13 @@ export class World {
   // (pri may be a function: a tile's ring changes as the rider moves)
   // the clouds: once you ride (they are 217 KB, and the start does not wait for them)
   growSky() { growDetail(this.loader); growClouds(this.loader, (fn) => this.upload(UPLOAD.image(1), fn)); }
-  upload(pri, fn) { fn.pri = pri; this.uploadQueue.push(fn); }
+  upload(pri, fn, woods = null) { fn.pri = pri; fn.woods = woods; this.uploadQueue.push(fn); }
+  // (woods: a tile whose trees these are. Behind the loading screen those further off than WOODS_AT m wait until you ride; null: nothing but them is left)
   nextUpload() {
-    const Q = this.uploadQueue, p = (f) => (typeof f.pri === 'function' ? f.pri() : f.pri);
-    let best = 0, bp = p(Q[0]);
-    for (let i = 1; i < Q.length; i++) { const v = p(Q[i]); if (v < bp) { bp = v; best = i; } }
-    return Q.splice(best, 1)[0];
+    const Q = this.uploadQueue, p = (f) => (typeof f.pri === 'function' ? f.pri() : f.pri), later = (f) => this.waited && f.woods && this.focus && rectDist(f.woods.bounds || (f.woods.bounds = this.tileBounds(f.woods)), this.focus.x, this.focus.z) > WOODS_AT;
+    let best = -1, bp = Infinity;
+    for (let i = 0; i < Q.length; i++) { const v = p(Q[i]); if (v < bp && !later(Q[i])) { bp = v; best = i; } }
+    return best < 0 ? null : Q.splice(best, 1)[0];
   }
   queueBuild(t) { if (!this.buildQueue.includes(t)) this.buildQueue.push(t); }
   buildTile(t) {
@@ -1411,12 +1415,15 @@ export class World {
       const pts = [], m = 30, unit = (b[1] - b[0]) / seg;
       let wide = 0;
       for (const tr of this.trails) {
-        if (tr.kind === 'run' || !tr.samples) continue;
+        if (tr.kind === 'run') continue;
         if (tr.box && (tr.box[1] < b[0] - m || tr.box[0] > b[1] + m || tr.box[3] < b[2] - m || tr.box[2] > b[3] + m)) continue;
+        if (!tr.samples) continue;   // (made when they are asked for: only of those that come by here)
         let on = false;
-        for (const p of tr.samples) {
-          if (p.x > b[0] - m && p.x < b[1] + m && p.z > b[2] - m && p.z < b[3] + m) { pts.push(gx(p.x), gz(p.z)); on = true; wide = Math.max(wide, tr.width / 2 + TREAD.SH); }
-          else if (on) { pts.push(NaN, NaN); on = false; }
+        for (let S = tr.samples, i = 0; i < S.length; i++) {
+          const p = S[i], out = Math.max(b[0] - m - p.x, p.x - b[1] - m, b[2] - m - p.z, p.z - b[3] - m);
+          if (out < 0) { pts.push(gx(p.x), gz(p.z)); on = true; wide = Math.max(wide, tr.width / 2 + TREAD.SH); continue; }
+          if (on) { pts.push(NaN, NaN); on = false; }
+          i += Math.floor(out / (SAMPLE.STEP + 0.01));   // (none of the next can be inside: they lie no more than STEP apart)
         }
         if (on) pts.push(NaN, NaN);
       }
@@ -1564,7 +1571,7 @@ export class World {
         this.chooseConifer(t);
         t.spiresDue = !!(r.spires && r.spires.length) || !!t.spiresDue;   // on its way: the trees it stands in for never show
         if (r.trees && r.trees.length) this.plantSoon(t, r.trees);
-        if (r.spires && r.spires.length) this.upload(() => UPLOAD.image(t.ring) + 2, () => { if (this.tiles.get(t.key) === t) this.standSpires(t, r.spires, spireN); });
+        if (r.spires && r.spires.length) this.upload(() => UPLOAD.image(t.ring) + 2, () => { if (this.tiles.get(t.key) === t) this.standSpires(t, r.spires, spireN); }, t);
       });
     });
   }
@@ -1588,7 +1595,7 @@ export class World {
         const some = () => {
           if (t.spires !== grp) return;
           const t0 = performance.now(), ms = this.slice(SPIRE_MS); let s;
-          while (!(s = job.next()).done) if (performance.now() - t0 > ms) { this.upload(() => UPLOAD.image(t.ring) + 2, some); return; }
+          while (!(s = job.next()).done) if (performance.now() - t0 > ms) { this.upload(() => UPLOAD.image(t.ring) + 2, some, t); return; }
           const g = spireGeometry(raw, null, o, null, s.value);
           const m = new THREE.Mesh(g, this.spireMat ||= spireMaterial({ value: new Float32Array([this.q.spires.NEAR, this.q.spires.FADE]) }, CONIFER.desert, crownTint(this.woods, this.kin)));
           m.position.set(...o); m.updateMatrix(); m.matrixAutoUpdate = false; m.name = 'spires'; m.renderOrder = DRAW.spires; m.userData.b = r;
@@ -1596,7 +1603,7 @@ export class World {
         };
         some();
       };
-      if (c) this.upload(() => UPLOAD.image(t.ring) + 2, stand); else stand();
+      if (c) this.upload(() => UPLOAD.image(t.ring) + 2, stand, t); else stand();
     });
   }
   dropSpires(t) { if (!t.spires) return; this.root.remove(t.spires); for (const m of t.spires.children) m.geometry.dispose(); t.spires = null; }
@@ -1612,9 +1619,9 @@ export class World {
     const some = () => {
       if (t.planting !== job || this.tiles.get(t.key) !== t) return;
       const t0 = performance.now(), ms = this.slice(SPIRE_MS); let s; do s = job.next(); while (!s.done && performance.now() - t0 < ms);
-      if (s.done) t.planting = null; else this.upload(() => UPLOAD.image(t.ring), some);
+      if (s.done) t.planting = null; else this.upload(() => UPLOAD.image(t.ring), some, t);
     };
-    this.upload(() => UPLOAD.image(t.ring), some);
+    this.upload(() => UPLOAD.image(t.ring), some, t);
   }
   // what is planned round (x, z) before wet() can tell: the gardens and pavements, one at a time
   *surveyed(x, z) { yield* this.pave.surveyed(x, z); yield* this.gardens.surveyed(x, z); }
@@ -2081,8 +2088,9 @@ export class World {
     const ground = (x, z) => this.terrain.height(x, z);   // ribbons keep a vertex where the line bends or the ground does (src/lod.js)
     const opt = far ? DRESS.ribbonFar : DRESS.ribbonNear;
     for (const tr of this.trails) {
-      if (tr.kind === 'run' || !tr.samples) continue;
+      if (tr.kind === 'run') continue;
       if (tr.box && (tr.box[1] < b[0] || tr.box[0] >= b[1] || tr.box[3] < b[2] || tr.box[2] >= b[3])) continue;
+      if (!tr.samples) continue;   // (made when they are asked for: only of those that come by here)
       const S = tr.samples;
       let run = [];
       const flush = function* () {

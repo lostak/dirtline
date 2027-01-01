@@ -80,6 +80,8 @@ export function planBridges(trails, lines, built = []) {
 }
 
 // is (x, z) under a deck, or within m of it?
+// could a deck come within m of another at all? (their boxes)
+export const beside = (a, b, m = 0) => { const R = m + a.hw; return Math.min(b.x0, b.x1) <= Math.max(a.x0, a.x1) + R && Math.max(b.x0, b.x1) >= Math.min(a.x0, a.x1) - R && Math.min(b.z0, b.z1) <= Math.max(a.z0, a.z1) + R && Math.max(b.z0, b.z1) >= Math.min(a.z0, a.z1) - R; };
 export function under(b, x, z, m = 0) {
   if (x < Math.min(b.x0, b.x1) - m - b.hw || x > Math.max(b.x0, b.x1) + m + b.hw || z < Math.min(b.z0, b.z1) - m - b.hw || z > Math.max(b.z0, b.z1) + m + b.hw) return false;
   if (!b.path) { const { t, s } = local(b, x, z); return Math.abs(s) <= b.hw + m && t >= -m / b.L && t <= 1 + m / b.L; }

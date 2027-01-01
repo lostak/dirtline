@@ -441,7 +441,8 @@ export function planFeatures(trails) {
   for (const t of trails) {
     if (t.kind !== 'mtb' || t.len < 60 || t.build || !(t.gravity || t.diff >= 2)) continue;
     const free = (x, z) => { const cx = Math.floor(x / NEAR), cz = Math.floor(z / NEAR); for (let i = cx - 2; i <= cx + 2; i++) for (let j = cz - 2; j <= cz + 2; j++) for (const o of grid.get(i * 73856093 ^ j * 19349663) || []) if (Math.hypot(o.x - x, o.z - z) < HIP.ROOM) return false; return true; };
-    for (const f of hipsOn(t, (s) => pointAt(t.pts, s), (k) => rng(hashStr(`${t.id}/${k}`))(), free)) put(f);
+    const at = (s) => pointAt(t.pts, s); at.walk = () => walker(t.pts);
+    for (const f of hipsOn(t, at, (k) => rng(hashStr(`${t.id}/${k}`))(), free)) put(f);
   }
   // (a drop needs the room round its roller for itself: src/drops.js)
   for (const f of out) if (f.step) {

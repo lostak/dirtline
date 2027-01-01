@@ -5,7 +5,18 @@
 // - Esc closes dialogs (also from inside a field), Enter in a single-line field presses its button,
 //   Ctrl+F jumps to the area search (or the trail filter while riding), F5 / Ctrl+R refresh the page's data without a reload.
 
-const MODIFIERS = new Set(['ControlLeft', 'ControlRight', 'ShiftLeft', 'ShiftRight', 'AltLeft', 'AltRight', 'MetaLeft', 'MetaRight']);
+// Keys the browser or Windows keeps for itself, so the game gives them nothing to do (Bradley, Jan 1 2027: "make sure they are actually usable and not
+// overridden"). tests/keys.test.js reads every key the game listens to out of its source and holds it against this
+export const TAKEN = [
+  [/^Control/, 'together with the key that pedals it closes the tab, with others it opens one, and no page can stop that'],
+  [/^Alt/, 'opens the browser\'s menu, and with the arrows it leaves the page'],
+  [/^(Meta|OS)/, 'the Windows key'],
+  [/^ShiftRight$/, 'held for eight seconds Windows asks about Filter Keys, in the middle of a sprint'],
+  [/^(Tab|CapsLock|NumLock|ScrollLock|PrintScreen|Insert|Backquote|ContextMenu)$/, 'moves the focus, or means something everywhere else'],
+  [/^F(1|4|6|7|8|9|10|11|12)$/, 'the browser\'s help, address bar, menu, full screen and tools'],
+];
+export const takenBy = (code) => (TAKEN.find(([r]) => r.test(code)) || [])[1] || null;
+const SHIFT = new Set(['ShiftLeft', 'ShiftRight']);
 const TEXT_TYPES = new Set(['', 'text', 'search', 'email', 'url', 'tel', 'password', 'number']);
 
 export function isTextField(el) {
@@ -46,9 +57,9 @@ export function route(e, ctx = {}) {
     if ((key === 'Enter' || k === 'Enter' || k === 'NumpadEnter') && tag === 'INPUT' && isTextField(e.target) && !mod && !e.shiftKey) return { act: 'submit', prevent: true };
     return { act: 'text', prevent: false };
   }
-  // Ctrl is the tuck key: modifier keys themselves (and keys held with them) still steer the bike,
-  // but one-shot game actions never fire with Ctrl/Cmd/Alt held (Ctrl+C is copy, not the camera)
-  if (MODIFIERS.has(k)) return { act: 'game', prevent: false };
+  // keys held with Ctrl/Cmd/Alt still steer the bike (a hand that rests on one of them loses nothing), but one-shot game actions
+  // never fire with them (Ctrl+C is copy, not the camera). Shift is a game key like any other
+  if (SHIFT.has(k) && !mod && !e.altKey) return { act: 'game', prevent: false };
   if (mod || e.altKey) return { act: 'held', prevent: false };
   return { act: 'game', prevent: false };
 }

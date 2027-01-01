@@ -33,8 +33,7 @@ try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require(
 const TOUCH_FOR = {
   KeyW: '#stick', KeyA: '#stick', KeyS: '#stick', KeyD: '#stick', ArrowUp: '#stick', ArrowDown: '#stick', ArrowLeft: '#stick', ArrowRight: '#stick',
   Space: '#bHop', KeyJ: '#bTrick',
-  ShiftLeft: '#stick', ShiftRight: '#stick',          // sprint: push the pad all the way up (checked below)
-  ControlLeft: '#bTuck', ControlRight: '#bTuck',      // tuck: hold TUCK
+  ShiftLeft: '#stick',                                // sprint: push the pad all the way up (checked below)
   KeyM: '#mini', KeyT: '#bTrails', KeyB: '#bProf', KeyP: '#bCrew', KeyC: '#bCam', KeyG: '#chatBtn', KeyX: '#chatBtn', KeyQ: '#ballBtn',
   KeyE: '#promptGo',                                  // ride the lift; on the lift the same button skips it (checked below)
   KeyZ: '#againGo',                                   // the jump or the crash once more (checked below; tests/browser/gap.smoke.mjs rides it)
