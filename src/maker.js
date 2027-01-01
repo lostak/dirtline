@@ -48,8 +48,8 @@ export class Maker {
   take(p, news) {
     const t = p.trail, name = $('mkName'), had = new Set(this.pieces.map(idOf)), P = p.pieces, has = new Set(P.map(idOf)); if ((name.value.trim() || name.placeholder) !== t.name) name.value = t.name; this.style = t.style; this.why = '';
     // (Undo takes back what you did, never what they did)
-    this.past = news.line ? [] : this.past.map((L) => [...L.filter((q) => has.has(idOf(q)) || !had.has(idOf(q))), ...P.filter((q) => !had.has(idOf(q)) && !L.some((o) => idOf(o) === idOf(q)))].sort((a, b) => a.s - b.s));
-    this.pieces = P; if (news.line) { this.strokes = [{ pts: t.pts.map((g) => this.of.toLocal(g.lat, g.lon)), m: 0, done: true }]; this.relay(); return; } this.lay(); this.render(); this.o.map.draw();
+    const past = this.past.map((L) => [...L.filter((q) => has.has(idOf(q)) || !had.has(idOf(q))), ...P.filter((q) => !had.has(idOf(q)) && !L.some((o) => idOf(o) === idOf(q)))].sort((a, b) => a.s - b.s));
+    this.pieces = P; if (news.line) { this.strokes = [{ pts: t.pts.map((g) => this.of.toLocal(g.lat, g.lon)), m: 0, done: true }]; this.relay(); this.past = past; return; } this.past = past; this.lay(); this.render(); this.o.map.draw();
   }
   // all of the line in sight
   show() { const P = this.line, m = this.o.map; if (P.length < 2) return; const X = P.map((p) => p.x), Z = P.map((p) => p.z), x0 = Math.min(...X), x1 = Math.max(...X), z0 = Math.min(...Z), z1 = Math.max(...Z), r = m.cv.getBoundingClientRect(), wide = r.width > r.height; m.scale = Math.max(0.15, Math.min(1, (r.width - (wide ? 460 : 60)) / (x1 - x0 + 20), (r.height * (wide ? 0.8 : 0.42)) / (z1 - z0 + 20))); m.cx = (x0 + x1) / 2 + (wide ? 190 / m.scale : 0); m.cz = (z0 + z1) / 2 + (wide ? 0 : r.height * 0.22 / m.scale); m.draw(); }
@@ -83,7 +83,7 @@ export class Maker {
   }
   release(back = false) { const H = this.held; this.held = null; if (H && H.p && (back || (!H.fresh && !H.moved))) this.pieces = back ? this.past.pop() : H.rest; this.pieces.sort((a, b) => a.s - b.s); this.render(); }
   fill() { if (!this.way) return; this.remember(); this.why = ''; this.pieces = filled(this.way, this.info.grade, rng(Math.round(this.way.len * 977) + this.luck++), this.land()); this.render(); this.o.map.draw(); }
-  undo() { this.why = ''; if (this.style === OWN && this.past.length) { this.pieces = this.past.pop(); if (this.way) this.pieces = refit(this.way, this.pieces, this.land()); this.render(); this.o.map.draw(); return; } this.strokes.pop(); this.relay(); }
+  undo() { this.why = ''; if (this.style === OWN && this.past.length) { this.pieces = this.past.pop(); if (this.way) this.pieces = refit(this.way, this.pieces, this.land()); this.render(); this.o.map.draw(); return; } if (this.same && this.withs && this.withs().length) return; this.strokes.pop(); this.relay(); }   // (a line that came from a friend is not yours to take away)
   // ---- the pen (src/trailmap.js hold) ----
   start(x, z) { if (this.putting) { this.grab(x, z); return; } this.now = [{ x, z }]; this.base = this.line; }
   move(x, z) {
