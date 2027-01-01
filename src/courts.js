@@ -277,14 +277,19 @@ export function netMaterial() {
 // ---------- in the world ----------
 export class Courts {
   // o: { region, ground(x, z) -> m or null, free(x, z), snow() }
-  constructor(root, o) { this.root = root; this.o = o; this.list = []; this.cells = new Map(); this.meshes = []; this.mats = null; this.work = this.here = null; this.raw = null; this.q = 'low'; }
+  constructor(root, o) { this.root = root; this.o = o; this.list = []; this.cells = new Map(); this.big = new Map(); this.meshes = []; this.mats = null; this.work = this.here = null; this.raw = null; this.q = 'low'; }
   setQuality(name) { const q = COURT.R[name] ? name : 'low'; if (q !== this.q) { this.q = q; this.here = null; } }
-  set(got) { if (got) this.raw = got; this.list = this.raw && this.raw.grounds.length ? planCourts(this.raw.grounds, this.raw.sports, this.o) : []; for (const p of this.list) if (p.kind === 'play') p.toys = planToys(p, this.o.free); this.cells = new Map(); this.here = this.work = null; this.wait = 0; this.clear(); }
+  set(got) { if (got) this.raw = got; this.list = this.raw && this.raw.grounds.length ? planCourts(this.raw.grounds, this.raw.sports, this.o) : []; for (const p of this.list) if (p.kind === 'play') p.toys = planToys(p, this.o.free); this.cells = new Map(); this.big = new Map(); this.here = this.work = null; this.wait = 0; this.clear(); }
   // does it lie level enough? Asked again until the ground is in
   up(p) { if (p.up === undefined) { const l = levelEnough(p, this.o.ground); if (l === null) return false; p.up = l; } return p.up; }
   near(x, z) {
     const C = COURT.CELL, i = Math.floor(x / C), j = Math.floor(z / C), k = i * 65536 + j; let a = this.cells.get(k); if (a) return a; const cx = (i + 0.5) * C, cz = (j + 0.5) * C; a = [];
-    for (const p of this.list) if (Math.hypot(p.c[0] - cx, p.c[1] - cz) < Math.hypot(p.hl, p.hw) + C && inBox(p, cx, cz, C)) a.push(p); this.cells.set(k, a); return a;
+    for (const p of this.about(cx, cz)) if (Math.hypot(p.c[0] - cx, p.c[1] - cz) < Math.hypot(p.hl, p.hw) + C && inBox(p, cx, cz, C)) a.push(p); this.cells.set(k, a); return a;
+  }
+  // those that may reach into the big square round there: a ride comes to a new small one all the time, and a valley has hundreds of courts
+  about(x, z) {
+    const B = COURT.CELL * 24, i = Math.floor(x / B), j = Math.floor(z / B), k = i * 65536 + j; let a = this.big.get(k); if (a) return a;
+    a = this.list.filter((p) => { const r = Math.hypot(p.hl, p.hw) + 2 * COURT.CELL; return p.c[0] > i * B - r && p.c[0] < (i + 1) * B + r && p.c[1] > j * B - r && p.c[1] < (j + 1) * B + r; }); this.big.set(k, a); return a;
   }
   // nothing grows there
   on(x, z, room = 0.2) { if (!this.list.length) return false; for (const p of this.near(x, z)) { if (!this.up(p)) continue; if (p.kind !== 'play') { if (inBox(p, x, z, room)) return true; } else for (const t of p.toys) if (Math.hypot(t.x - x, t.z - z) < TOYS[t.kind].R + room) return true; } return false; }

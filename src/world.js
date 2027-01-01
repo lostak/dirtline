@@ -66,7 +66,7 @@ import { HILL_MAP } from './hillside.js';
 import { loadClimate, dryness, juniperShare } from './climate.js';
 import { openness, isYoung, youngSize, fitted, letDown, uneven, roomFor, HABIT_GLSL } from './stature.js';
 import { snagGeometry, snagShare } from './snag.js';
-import { STANDS_GLSL, STANDS_READ, FRONT_GLSL } from './treefoot.js';
+import { STANDS_GLSL, STANDS_READ, FRONT_GLSL, FOOT_GLSL } from './treefoot.js';
 import { FLARE, Leaves, spruce, pine, leafyTree, juniperTree, SPRUCE, PINE, CONIFER, JUNIPER, KIN_U, treeFernGeometry, shared, inCrown, wearFoliage, growBark, foliageParams, foliageTexture, leavesOut, paintBy, FOL, FOLD, SEE_GLSL, FOLD_GLSL } from './foliage.js';
 import { Crags, CRAGS } from './crags.js';
 import { FARV, ringSquare, farEdge } from './farview.js';
@@ -338,6 +338,7 @@ export function treeMaterial(edge = null, smooth = false, taken = null) {
             if (aFol.z < -0.5 && instanceColor.r > ${HUE.KNOWN.toFixed(2)} * instanceColor.b) vColor.rgb *= vec3(${HUE.RUST.map((v) => (HUE.BARK / v).toFixed(3)).join(', ')});   // (a dying tree's needles are red, not its bark)
           #endif
           float ph = instanceMatrix[3].x * 0.21 + instanceMatrix[3].z * 0.17;
+          ${FOOT_GLSL}
           if (stands.x < 0.5) transformed = habit(transformed, instanceMatrix[3].xz, step(${FOL.NEEDLE[3].toFixed(2)}, aFol.y) * step(0.5, aFol.z));   // (src/stature.js: no two alike)
           if (stands.y > 0.0 && aFol.z < -0.5) { if (transformed.y < -0.05) transformed.xz /= ${FLARE.toFixed(2)}; transformed.y = max(transformed.y, stands.y); }   // (a trunk ends where the ground is, and its own wide foot is not wanted)
           float bend = max(0.0, transformed.y - 1.2) * 0.012;

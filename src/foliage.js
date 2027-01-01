@@ -524,7 +524,8 @@ export function wearFoliage(sh, window = true) {
           up = mat3(instanceMatrix) * up; lift = ${f2(SNOW.LIFT[2])} * smoothstep(${SNOW.LIFT.slice(0, 2).map((v) => v.toFixed(1)).join(', ')}, distance(instanceMatrix[3].xyz, cameraPosition));
           ${window ? `if (aFol.z > 0.5) lift += ${f2(SNOW.TOP[2])} * smoothstep(${SNOW.TOP.slice(0, 2).map((v) => v.toFixed(1)).join(', ')}, position.y);` : ''}   // (nothing stands over a tree's top: most of it lies there)
         #endif
-        vSnow = wetP.w * (evergreen < 0.5 && aFol.z > 0.5 && aFol.y > ${FOL.NEEDLE[3].toFixed(2)} && aFol.x < ${FOL.BURST[0].toFixed(2)}${window ? '' : ' && length(instanceMatrix[1]) < ' + FALL.UPRIGHT.toFixed(2) + ' * length(instanceMatrix[0])'} ? -1.0 : smoothstep(-0.2, 0.9, normalize(up).y + lift) + lift * 0.4) * (1.0 - ${f2(1 - SNOW.EVER)} * evergreen); }
+        vSnow = wetP.w * (evergreen < 0.5 && aFol.z > 0.5 && aFol.y > ${FOL.NEEDLE[3].toFixed(2)} && aFol.x < ${FOL.BURST[0].toFixed(2)}${window ? '' : ' && length(instanceMatrix[1]) < ' + FALL.UPRIGHT.toFixed(2) + ' * length(instanceMatrix[0])'} ? -1.0 : smoothstep(-0.2, 0.9, normalize(up).y + lift) + lift * 0.4) * (1.0 - ${f2(1 - SNOW.EVER)} * evergreen);
+        if (aFol.z < -0.5) vSnow = wetP.w * smoothstep(${SNOW.BARK.map(f2).join(', ')}, normalize(up).y); }   // (on a root or a bough, never on a trunk)
       #ifdef USE_INSTANCING
         #ifdef USE_INSTANCING_COLOR
           // in fall: which colour has this one turned? (src/autumn.js; junipers and sagebrush, known by their tint, never do)
@@ -571,6 +572,10 @@ export function wearFoliage(sh, window = true) {
         }
       #endif
       if (vFol.z < -0.5) {${BARK_MAP}
+        if (vSnow > 0.0 || vFall.z > 0.0) {   // (a root runs out under the snow, or under soil and needles: src/treefoot.js)
+          float lies = fvn(vFol.xy * ${f2(SNOW.CLODS)}) * 0.65 + 0.35 * fvn(vFol.xy * ${f2(SNOW.CLODS * 3)} + 7.0);
+          diffuseColor.rgb = mix(diffuseColor.rgb, ${v3(SNOW.WHITE.map((c) => c * SNOW.LOW))}, ${f2(SNOW.NEEDLES)} * smoothstep(0.4, 0.6, vSnow * (0.55 + 0.9 * lies)));
+          diffuseColor.a = 1.0 - smoothstep(-0.06, 0.06, vFall.z - 0.3 - 0.5 * lies); }
       }${window ? `
       #ifdef USE_FOG
         if (leafy < 0.5 && dot(vFogV, vFogV) < seeReach2() && seeHole(vFogV, 0.0) > seeDots(gl_FragCoord.xy)) diffuseColor.a = 0.0;
