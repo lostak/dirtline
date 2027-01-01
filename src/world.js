@@ -918,7 +918,7 @@ export class World {
   surface(x, z) {
     if (this.bags && this.bags.all.length) { const s = this.bags.surface(x, z, () => this.solid(x, z)); if (s) return s; }
     if (this.pumps && this.pumps.all.length) { const s = this.pumps.surface(x, z); if (s) return s; }
-    const s = this.solid(x, z), h = this.bridges.holdAt ? this.bridges.holdAt(x, z) : null; if (!h) return s;
+    const s = this.solid(x, z), h = this.bridges && this.bridges.holdAt ? this.bridges.holdAt(x, z) : null; if (!h) return s;
     return h.on && this.bridges.on(x, z, 0) ? { onTrail: true, grip: LOGS.GRIP, roll: LOGS.ROLL, rough: 0.06, dir: h.dir, dist: s.dist, cx: s.cx, cz: s.cz, trail: s.trail, hold: h } : { ...s, hold: h };
   }
   solid(x, z) {
