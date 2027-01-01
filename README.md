@@ -38,6 +38,11 @@ needs. A trick that would have been landed counts; any other puts you into the a
 45° short"). Everyone who rides with you sees it and can land on it too. It stands for twenty minutes (`src/airbag.js`,
 `src/airbag-look.js`, checked in `tests/airbag.accuracy.test.js` and `tests/browser/bag.smoke.mjs`).
 
+**The coach**: after a timed run the result card names up to three places where your time went, what each cost and why: braked too early, came in too
+fast, rode the longer line, or stopped. It holds your run against the rider you raced, else your own best, else a run that takes gold. *Practise* puts you just
+before that place, rolling as fast as they were, with their ghost beside you and their line on the ground; only that stretch is timed, and the button (Z) gives
+you another try (`src/coach.js`, checked in `tests/coach.accuracy.test.js` and `tests/browser/coach.smoke.mjs`).
+
 **Electric bike**: one of the four bikes (Rider, or the Garage), for mountains without a lift. Its motor gives up to 340% on top of your own
 pedalling, 600 W and 85 Nm at most (the published figures of a common mid-drive motor), up to 20 mph in North America and 25 km/h elsewhere. An
 800 Wh battery lasts some 3,000 m of climbing and is full again at every lift station. The display beside your speed shows both. In the air you
@@ -159,6 +164,7 @@ Static site, no build step (ES modules). GitHub Pages serves the repo root.
 - `src/company.js` the riders near you, recorded for your replays (pure, tested)
 - `src/shown.js` what is open, as classes on the body for the style rules (pure, tested)
 - `src/replay.js` recording, playback, replay cameras, photo names and captions (pure, tested)
+- `src/coach.js` where a run lost its time and why, and one such place again and again (pure, tested)
 - `src/daily.js` daily trail, light, log, calendar and share text · `src/dailyview.js` the Daily panel and result strip (pure, tested)
 - `src/progress.js` stats, achievements, levels, gear (pure, tested) · `src/profile.js` Rider panel and unlock toasts
 - `src/bends.js` trails as curves through the map's points, and hairpins as round as a bike can turn

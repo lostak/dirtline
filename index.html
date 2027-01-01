@@ -129,6 +129,7 @@
 <link rel="modulepreload" href="src/overpass.js">
 <link rel="modulepreload" href="src/shown.js">
 <link rel="modulepreload" href="src/nose.js">
+<link rel="modulepreload" href="src/coach.js">
 <link rel="modulepreload" href="src/plantings.js">
 <link rel="modulepreload" href="src/farflag.js">
 <link rel="modulepreload" href="src/again.js">
@@ -460,6 +461,9 @@ body.touch #map .maplibregl-ctrl-group button{width:44px;height:44px}
 @keyframes splitIn{0%{opacity:0;transform:translateY(-6px)}}
 /* the result card: the trail's parts, what each took, and a bar for how much of it was won or lost there */
 .parts{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:4px;margin:10px 0 2px;font-variant-numeric:tabular-nums}.parts div{display:grid;justify-items:center;align-content:start;gap:1px;padding:5px 4px 6px;border-radius:8px;background:rgba(255,255,255,.06)}.parts small{color:var(--dim);font-size:12px}.parts b{font-size:14px}.parts em{font:800 17px/1.1 "Barlow Condensed","Arial Narrow",sans-serif;font-style:normal}
+.coach{display:grid;gap:4px;margin:8px 0 4px;text-align:left}.coach>small{color:var(--dim);font-size:12.5px;text-align:center}
+.coach button{display:flex;align-items:center;gap:10px;width:100%;min-height:48px;padding:6px 12px;border:0;border-radius:10px;background:rgba(255,255,255,.06);color:inherit;font:600 13.5px/1.25 Inter,sans-serif;text-align:left;cursor:pointer}.coach button:hover,.coach button:focus-visible{background:rgba(255,255,255,.13)}
+.coach b{flex:0 0 46px;font:800 19px/1 "Barlow Condensed","Arial Narrow",sans-serif;color:#ff8a75;font-variant-numeric:tabular-nums}.coach span{flex:1;min-width:0}.coach span small{display:block;color:var(--dim);font-size:12.5px;font-weight:500}.coach em{font-style:normal;font-weight:700;color:var(--acc2)}
 .parts i{width:86%;height:4px;border-radius:2px;margin:3px 0 2px;background:linear-gradient(currentColor,currentColor) center/calc(var(--k)*100%) 100% no-repeat,rgba(255,255,255,.1)}.parts .up i{color:#9be38c}.parts .down i{color:#ff8a75}.partsay{margin:2px 0 4px;font-size:12.5px;color:var(--dim)}
 #runInfo{font-size:12px;color:var(--dim)}
 #runMedals{display:flex;gap:10px;justify-content:center;font-size:11.5px;font-variant-numeric:tabular-nums;margin-top:3px;color:var(--dim)}
@@ -1109,7 +1113,7 @@ body.nochat #crewSay, body.nochat #chatPop > [data-i] { display: none; }
   </div>
   <div id="mini" class="glass"><canvas id="miniC" width="340" height="340"></canvas></div>
   <div id="toast" class="glass hide"></div>
-  <div id="result" class="glass hide"><div class="rk" id="resKind">Finished</div><h3 id="resTime">0:00.00</h3><div id="resSub" class="muted"></div><div id="resMedal"></div><div id="resParts"></div><div id="resDaily"></div><div id="resGroup"></div><div id="resBoard"></div>
+  <div id="result" class="glass hide"><div class="rk" id="resKind">Finished</div><h3 id="resTime">0:00.00</h3><div id="resSub" class="muted"></div><div id="resMedal"></div><div id="resParts"></div><div id="resCoach"></div><div id="resDaily"></div><div id="resGroup"></div><div id="resBoard"></div>
     <div class="row"><button class="btn go hide" id="resNext"></button><button class="btn go" id="resChallenge">Challenge a friend</button><button class="btn" id="resAgain">Ride it again <kbd>R</kbd></button><button class="btn hide" id="resRace">Race this trail</button><button class="btn" id="resReplay">Watch replay <kbd>V</kbd></button><button class="btn hide" id="resDailyCal">Calendar</button><button class="btn" id="resClose">Close</button></div></div>
   <div id="count" class="hide"></div>
   <div id="peaks" aria-hidden="true"></div>
