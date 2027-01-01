@@ -4,6 +4,7 @@
 
 import { draw } from './person.js';
 import { BIKE_IDS } from './bikes.js';
+import { PUMP, paceOf } from './pumptrack.js';
 import { logDaily, cleanDailyLog, mergeDailyLog } from './daily.js';
 // Gear. `free` items are always there; the rest unlock with an achievement or a rider level.
 export const GEAR = {
@@ -85,6 +86,9 @@ export const ACH = [
   A('drop2', 'Air', 'Drop everything', 'Ride off 50 drops', 'drops', 50, 600),
   A('hip1', 'Air', 'Hip to it', 'Turn with a hip in the air', 'hips', 1, 150),
   A('hip2', 'Air', 'Round the bend', 'Turn with 50 hips', 'hips', 50, 600),
+  A('pump1', 'Tricks', 'Look, no pedals', 'Ride a lap of a pump track without pedalling', 'pumpLaps', 1, 150),
+  A('pump2', 'Tricks', 'Perpetual motion', 'Ride 50 laps of a pump track without pedalling', 'pumpLaps', 50, 500),
+  A('pump3', 'Tricks', 'Legs of gold', `Ride a lap of a pump track in ${PUMP.MEDALS[0]} s`, 'pumpGold', 1, 500),
   A('wall1', 'Tricks', 'Off the ground floor', 'Ride a wall ride', 'walls', 1, 150),
   A('wall2', 'Tricks', 'Up the wall', 'Ride 50 wall rides', 'walls', 50, 600),
   A('lake1', 'Air', 'Off the deep end', 'Jump off a jetty into a lake', 'lakes', 1, 150),
@@ -128,6 +132,7 @@ export const ACH = [
   A('goals1', 'Together', 'Team player', 'Reach a crew goal', 'crewGoals', 1, 200),
   A('goals2', 'Together', 'One of the crew', 'Reach 15 crew goals', 'crewGoals', 15, 600),
   A('five1', 'Together', 'Up high', 'Give another rider a high five', 'fives', 1, 150),
+  A('catch1', 'Together', 'Gotcha', 'Catch another rider on a pump track', 'pumpCatches', 1, 250),
   A('tow1', 'Together', 'Free ride', 'Ride 500 m in the slipstream of another rider', 'towed', 500, 150, 'm'),
   A('tow2', 'Together', 'Wheel sucker', 'Ride 10 km in the slipstream of other riders', 'towed', 10000, 500, 'm'),
   A('train1', 'Together', 'On the wheel', 'Ride 300 m in a train: close behind another rider, or one behind you', 'trainBest', 300, 150, 'm'),
@@ -144,7 +149,7 @@ export function levelOf(xp) {
   return { level: L, into: xp - levelXp(L), need: levelXp(L + 1) - levelXp(L) };
 }
 
-const STATS = { dashes: 0, dashWins: 0, fires: 0, thanked: 0, sweeps: 0, dist: 0, vert: 0, air: 0, bigAir: 0, topSpeed: 0, runs: 0, perfects: 0, flips: 0, doubleFlips: 0, spins: 0, whips: 0, barspins: 0, tailwhips: 0, supermans: 0, nohanders: 0, bigManual: 0, bigLine: 0, ladders: 0, gaps: 0, drops: 0, hips: 0, walls: 0, lakes: 0, jamBest: 0, jamWins: 0, jams: 0, foxBest: 0, foxWins: 0, foxes: 0, fives: 0, crewGoals: 0, lifts: 0, expert: 0, cleanRuns: 0, bests: 0, rodeWith: 0, groupRuns: 0, groupWins: 0, cleared: 0, daily: 0, races: 0, racePodiums: 0, raceWins: 0, enduros: 0, enduroWins: 0, trains: 0, trainBest: 0, trainMost: 0, trainJumps: 0, trainPoints: 0, towed: 0, slaloms: 0, slalomWins: 0 };
+const STATS = { pumpLaps: 0, pumpGold: 0, pumpBest: 0, pumpCatches: 0, dashes: 0, dashWins: 0, fires: 0, thanked: 0, sweeps: 0, dist: 0, vert: 0, air: 0, bigAir: 0, topSpeed: 0, runs: 0, perfects: 0, flips: 0, doubleFlips: 0, spins: 0, whips: 0, barspins: 0, tailwhips: 0, supermans: 0, nohanders: 0, bigManual: 0, bigLine: 0, ladders: 0, gaps: 0, drops: 0, hips: 0, walls: 0, lakes: 0, jamBest: 0, jamWins: 0, jams: 0, foxBest: 0, foxWins: 0, foxes: 0, fives: 0, crewGoals: 0, lifts: 0, expert: 0, cleanRuns: 0, bests: 0, rodeWith: 0, groupRuns: 0, groupWins: 0, cleared: 0, daily: 0, races: 0, racePodiums: 0, raceWins: 0, enduros: 0, enduroWins: 0, trains: 0, trainBest: 0, trainMost: 0, trainJumps: 0, trainPoints: 0, towed: 0, slaloms: 0, slalomWins: 0 };
 
 // XP from the counts alone (the profile page computes a public rider's level the same way)
 export function xpFrom({ stats = {}, trails = 0, places = 0, medals = {}, unlocked = [] }) {
@@ -314,6 +319,8 @@ export class Progress {
   five() { this.stats.fives++; this.dirty = true; return this.check(); }
   // over a ladder bridge from one end to the other (src/ladders.js Crossing)
   ladder() { this.stats.ladders++; this.dirty = true; return this.check(); }
+  // a lap of a pump track without pedalling (src/pumptrack.js); true in best: your quickest yet
+  lap(time) { const s = this.stats, v = paceOf(time), best = v > s.pumpBest; s.pumpLaps++; if (time <= PUMP.MEDALS[0]) s.pumpGold++; s.pumpBest = Math.max(s.pumpBest, v); this.dirty = true; return { best, list: this.check() }; }
   // off the planks of a wall ride (src/wallride.js)
   wall(ev) { const s = this.stats; s.walls++; if (ev.link != null) s.bigLine = Math.max(s.bigLine, ev.link + 1); this.dirty = true; return this.check(); }
   // the front wheel is down again after a manual (src/manual.js)

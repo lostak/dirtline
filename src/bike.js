@@ -244,11 +244,11 @@ function groundStep(world, b, inp, dt, ev) {
   // trail assist: gently hold the line when you aren't steering hard
   let help = 0; const mine = clamp((Math.abs(inp.steer) - ASSIST.GIVE[0]) / (ASSIST.GIVE[1] - ASSIST.GIVE[0]), 0, 1);
   if (TUNING.assist > 0 && s.dir && s.dist < 5 && mine < 1 && spd > 1.5) {
-    let dx = s.dir.x, dz = s.dir.z;
-    if (dx * flat.x + dz * flat.z < 0) { dx = -dx; dz = -dz; }
+    let dx = s.dir.x, dz = s.dir.z, bend = s.bend || 0;   // (bend: how sharply the line itself turns here, 1/m: a tight loop is not held by looking along it alone)
+    if (dx * flat.x + dz * flat.z < 0) { dx = -dx; dz = -dz; bend = -bend; }
     const err = Math.atan2(flat.x * dz - flat.z * dx, flat.x * dx + flat.z * dz); // + = trail bends right
     if (Math.abs(err) < 0.7) {
-      help = err * ASSIST.TURN * TUNING.assist * (1 - mine);
+      help = (err * ASSIST.TURN + bend * spd) * TUNING.assist * (1 - mine);
       // and drift back toward the centre line
       // (not on a wall ride: as high as you steered up it you stay, only its top is not for riding over)
       if (s.dist > 0.6 && s.cx != null && !(s.wall && s.wall.b < s.wall.top - WALL.ROOM)) {

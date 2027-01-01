@@ -25,6 +25,7 @@ export class Profile {
     document.querySelectorAll('#profTabs button').forEach((b) => b.addEventListener('click', () => { this.tab = b.dataset.k; this.render(); }));
     $('profBody').addEventListener('click', (e) => {
       if (e.target.closest('[data-daily]')) { if (this.h.openDaily) this.h.openDaily(); return; }
+      if (e.target.closest('[data-pump]')) { this.h.pump(); return; }
       if (e.target.closest('[data-practise]')) { this.h.practise(); return; }
       const bk = e.target.closest('[data-bike]'); if (bk) { this.h.equip('bike', bk.dataset.bike); this.render(); return; }
       const b = e.target.closest('[data-gear]'); if (!b) return;
@@ -61,7 +62,7 @@ export class Profile {
       }).join('');
     } else if (this.tab === 'tricks') {
       el.innerHTML = '<div class="sec">In the air</div>' + BOOK.map((t) => { const n = p.stats[t.stat] || 0; return `${t.secs ? '<div class="sec">On one wheel</div>' : ''}<div class="ach tk${n ? ' done' : ''}"><span class="medal">${n ? '★' : ''}</span><span class="nm">${t.name}<small>${this.h.touch ? t.touch : t.key}</small></span><span class="rw">${n ? (t.secs ? `best ${n.toFixed(1)} s` : `${Math.floor(n).toLocaleString()} landed`) : `${t.points} pts${t.secs ? ' a second' : ''}`}</span></div>`; }).join('')
-        + '<p class="muted hint">Different tricks in one jump are worth more together, and so are jumps and manuals in one line.</p>' + (this.h.practise ? '<button class="btn sm" data-practise title="A kicker and a soft landing on the nearest open slope">Practise on an air bag</button>' : '');
+        + '<p class="muted hint">Different tricks in one jump are worth more together, and so are jumps and manuals in one line.</p>' + (this.h.practise ? '<button class="btn sm" data-practise title="A kicker and a soft landing on the nearest open slope">Practise on an air bag</button> <button class="btn sm" data-pump title="A loop of rollers and banked turns on the nearest flat ground: round and round without a turn of the pedals">Set up a pump track</button>' : '');
     } else if (this.tab === 'gear') {
       const r = garageRecord(p);
       el.innerHTML = `<div class="record"><button class="rdaily" data-daily title="Daily calendar and your results"><span class="rgo">Calendar ›</span><small>Daily streak</small><b>${r.current ? '🔥 ' : ''}${esc(r.streak)}</b><small>${esc(r.sub)}</small></button><div aria-label="Medals: ${esc(r.medalText)}"><small>Medals</small><b class="mc"><span class="m3">${r.medals.gold}</span><span class="m2">${r.medals.silver}</span><span class="m1">${r.medals.bronze}</span></b><small>${esc(r.medalSub)}</small></div></div><div class="sec">Bike</div>${bikeCards(this.h.settings.bike)}` + Object.entries(GEAR).map(([kind, list]) => `<div class="sec">${GEAR_KINDS[kind]}</div><div class="swatches">${list.map((g) => {

@@ -19,6 +19,7 @@ import { decodeTrail } from './drawn.js';
 import { BALL, packBall, cleanBall, cleanHit } from './snowball.js';
 import { FIRE, packFire, cleanFire } from './campfire.js';
 import { BAG, packBag, cleanBag } from './airbag.js';
+import { PUMP as LOOPS, packPump, cleanPump, cleanLap } from './pumptrack.js';
 import { NOTE, cleanNotes, cleanThanks } from './notes.js';
 import { AGAIN, cleanAgain, packAgain } from './again.js';
 import { GROUP, cleanPose, packPose } from './groupshot.js';
@@ -566,6 +567,10 @@ export class Crew {
     } else if (m.type === 'fire') {         // a campfire they lit, or one that burns already for who comes later (src/campfire.js)
       const now = this.clock(), c = cleanFire(m), me = this.lastState; if (!c || !p || now - (p.fireAt ?? -1e9) < 1500 || me && geoDist(me.lat, me.lon, c.lat, c.lon) > (this.crew ? FIRE.MAX : FIRE.PUBLIC_M)) return;
       p.fireAt = now; this.onChange('fire', { id: from, name, ...c });
+    } else if (m.type === 'pump') {         // a pump track of theirs, the same way, or a lap they rode on one (src/pumptrack.js)
+      const now = this.clock(), me = this.lastState; if (!p) return; if (m.lap !== undefined) { const t = cleanLap(m.lap); if (t == null || now - (p.lapAt ?? -1e9) < 6000) return; p.lapAt = now; this.onChange('pumplap', { id: from, name, time: t }); return; }
+      if (now - (p.pumpAt ?? -1e9) < 1500) return; if (m.off === 1) { p.pumpAt = now; this.onChange('pumpoff', { id: from, name }); return; }
+      const c = cleanPump(m); if (!c || me && geoDist(me.lat, me.lon, c.lat, c.lon) > (this.crew ? LOOPS.MAX : LOOPS.PUBLIC_M)) return; p.pumpAt = now; this.onChange('pump', { id: from, name, ...c });
     } else if (m.type === 'bag') {          // an air bag they put up, or one that stands already for who comes later; off: they took it down (src/airbag.js)
       const now = this.clock(), me = this.lastState; if (!p || now - (p.bagAt ?? -1e9) < 1500) return; if (m.off === 1) { p.bagAt = now; this.onChange('bagoff', { id: from, name }); return; }
       const c = cleanBag(m); if (!c || me && geoDist(me.lat, me.lon, c.lat, c.lon) > (this.crew ? BAG.MAX : BAG.PUBLIC_M)) return; p.bagAt = now; this.onChange('bag', { id: from, name, ...c });
@@ -716,6 +721,14 @@ export class Crew {
   }
   // one of yours that still burns, for one who came later
   tellFire(f, to) { if (this.peers.has(to)) this.send({ type: 'fire', ...packFire(f) }, to); }
+  // You set up a pump track, or were round one; both as with the air bag. A lap goes to all who are here, a quicker one than your last told
+  pump(b) {
+    const now = this.clock(); if (now - (this.lastPump ?? -1e9) < LOOPS.REST) return false; this.lastPump = now;
+    this.addFeed({ name: this.me.name, text: 'set up a pump track', kind: 'spot', self: true }); if (this.peers.size) this.send({ type: 'pump', ...packPump(b) }); return true;
+  }
+  pumpOff() { if (this.peers.size) this.send({ type: 'pump', off: 1 }); }
+  tellPump(b, to) { if (this.peers.has(to)) this.send({ type: 'pump', ...packPump(b) }, to); }
+  pumpLap(t) { t = cleanLap(t); if (t != null && this.peers.size) this.send({ type: 'pump', lap: t }); }
   // You put up an air bag: true when it went or nobody is here to hear of it, false so soon after your last
   bag(b) {
     const now = this.clock(); if (now - (this.lastBag ?? -1e9) < BAG.REST) return false; this.lastBag = now;

@@ -479,11 +479,11 @@ export class FeatureIndex {
     const was = { ...f }; Object.assign(f, d); if (L.fits && !L.fits(f)) { Object.assign(f, was); delete f.run; delete f.face; return; } f.deck = null; if (L.laid) L.laid(f);
   }
   // may grass stand at (x, z)? Beside them, and on their grown sides
-  grown(x, z) { for (const f of this.at(x, z)) if (featureHeight(f, x, z) > 0.02 && !grownSide(f, x, z)) return false; return true; }
+  // (more(x, z, base): m of what riders have set up there, src/world.js setPumps)
+  grown(x, z) { if (this.more && this.more(x, z) > 0.02) return false; for (const f of this.at(x, z)) if (featureHeight(f, x, z) > 0.02 && !grownSide(f, x, z)) return false; return true; }
   height(x, z, base = null, epoch = 0) {
     const a = this.map.get(Math.floor(x / this.cell) * 73856093 ^ Math.floor(z / this.cell) * 19349663);
-    if (!a) return 0;
-    let h = 0;
+    let h = this.more ? this.more(x, z, base) : 0; if (!a) return h;
     for (const f of a) { if (f.step && this.land) this.settle(f); const v = featureHeight(f, x, z, base, epoch); if (v > h) h = v; }
     return h;
   }
