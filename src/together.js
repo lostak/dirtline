@@ -148,6 +148,7 @@ export class Together {
     if (k === 'ball' && this.h.ballFrom) this.h.ballFrom(d);
     if (k === 'hit' && this.h.ballHit) this.h.ballHit(d);
     if (k === 'far' && this.h.flewFar) this.h.flewFar(d);
+    if (k === 'trap' && this.h.trapHeard) this.h.trapHeard(d);
     if (k === 'trail' && this.h.friendDrew) this.h.friendDrew(d);
     if (k === 'plan' && this.h.friendPlans) this.h.friendPlans(d);
     if (k === 'again' && this.h.friendAgain) this.h.friendAgain(d);

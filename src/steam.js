@@ -3,6 +3,7 @@
 // geyser goes off by the clock, so everybody sees it at the same moment. Baked for the featured parks (scripts/bake-steam.mjs), and only
 // fetched there (src/steam-at.js). Placing and the geysers' clock are pure (tested); Steam draws the nearest: one mesh for what lies on the
 // ground, one for the steam.
+import { ASH_U } from './ash.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { lot } from './house-style.js';
 import { WET_U } from './rain.js';
@@ -52,12 +53,14 @@ const NOISE = `
 function groundMaterial() {
   const m = new THREE.MeshLambertMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.wetP = WET_U; sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 at; varying vec4 vAt; varying vec2 vP;').replace('#include <begin_vertex>', '#include <begin_vertex>\n vAt = at; vP = position.xz;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nuniform vec4 wetP; varying vec4 vAt; varying vec2 vP;${NOISE}`).replace('#include <color_fragment>', `
+    sh.uniforms.wetP = WET_U; sh.uniforms.onAsh = ASH_U; sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 at; varying vec4 vAt; varying vec2 vP;').replace('#include <begin_vertex>', '#include <begin_vertex>\n vAt = at; vP = position.xz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nuniform vec4 wetP; uniform float onAsh; varying vec4 vAt; varying vec2 vP;${NOISE}`).replace('#include <color_fragment>', `
       float n = sn(vP * 1.3 + vAt.z), fine = sn(vP * 9.0), grit = sn(vP * 31.0), k = vAt.x + (n - 0.5) * 0.3 + (fine - 0.5) * 0.12, t = mod(wetP.z, 512.0);
       vec3 pale = mix(vec3(0.42, 0.39, 0.34), vec3(0.62, 0.6, 0.55), fine) * (0.75 + 0.5 * grit), sulphur = mix(vec3(0.62, 0.5, 0.09), vec3(0.72, 0.64, 0.24), fine) * (0.75 + 0.5 * grit), c = pale; float a = 1.0 - smoothstep(1.15, ${S.CRUST.toFixed(2)}, k + (grit - 0.5) * 0.25);
       if (vAt.y < 0.5 || vAt.y > 2.5) {   // a hole, yellow round it
         c = mix(sulphur, pale, smoothstep(0.5, 1.05, k + (n - 0.5) * 0.5)); c *= mix(0.12, 1.0, smoothstep(0.12, 0.42, k));
+        // on a volcano's ash no white crust: sulphur in patches that thins out between the cinders
+        if (onAsh > 0.5) { float patchy = sn(vP * 2.7 + 11.0) * 0.55 + fine * 0.45; c = mix(sulphur, vec3(0.34, 0.2, 0.05) * (0.7 + 0.6 * grit), smoothstep(0.55, 1.2, k + (patchy - 0.5) * 0.6)) * mix(0.1, 0.8, smoothstep(0.12, 0.42, k)); a = smoothstep(0.0, 0.35, patchy + 0.95 - k * 0.95 + (grit - 0.5) * 0.35) * (1.0 - smoothstep(1.2, 1.75, k)); }
       } else if (vAt.y < 1.5) {            // hot water: blue where it is deep, milky at the rim, rust where it runs over
         vec3 blue = mix(vec3(0.02, 0.17, 0.24), vec3(0.16, 0.48, 0.5), smoothstep(0.1, 0.95, k)); blue *= 0.92 + 0.16 * sn(vP * 2.2 + vec2(t * 0.4, -t * 0.3));
         c = mix(mix(blue, vec3(0.6, 0.62, 0.57), smoothstep(0.9, 1.0, k)), mix(vec3(0.36, 0.17, 0.06), pale, fine * 0.6), smoothstep(1.12, 1.3, k) * smoothstep(0.35, 0.6, n));
@@ -66,7 +69,7 @@ function groundMaterial() {
         c = mix(c, pale * 0.8, smoothstep(0.95, 1.15, k)); }
       diffuseColor = vec4(c, a);`);
   };
-  m.customProgramCacheKey = () => 'dl-steamground-1'; return m;
+  m.customProgramCacheKey = () => 'dl-steamground-2'; return m;
 }
 
 // ---------- the steam ----------

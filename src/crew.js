@@ -19,6 +19,7 @@ import { cleanEnduro } from './enduro.js';
 import { LIE } from './runs.js';
 import { SPOT, cleanSpot, spotWords } from './spot.js';
 import { FAR, cleanFar } from './farflag.js';
+import { BOOK as TRAPS } from './radar.js';
 import { decodeTrail } from './drawn.js';
 import { BALL, packBall, cleanBall, cleanHit } from './snowball.js';
 import { FIRE, packFire, cleanFire } from './campfire.js';
@@ -576,9 +577,9 @@ export class Crew {
     } else if (m.type === 'spot') {         // somebody points a spot out (src/spot.js)
       const s = cleanSpot(m), me = this.lastState; if (!s || !p || (me && geoDist(me.lat, me.lon, s.lat, s.lon) > (this.crew ? SPOT.MAX : SPOT.PUBLIC_M))) return;
       this.onChange('spot', { id: from, name, ...s });
-    } else if (m.type === 'far') {          // how far they flew off a jump (src/farflag.js)
-      const c = cleanFar(m), now = this.clock(); if (!c || !p || now - (p.farAt ?? -1e9) < FAR.EVERY || !this.together(p)) return;
-      p.farAt = now; this.onChange('far', { id: from, name, jersey: p.jersey, ...c });
+    } else if (m.type === 'far' || m.type === 'trap') {          // how far they flew off a jump (src/farflag.js), how fast they came through a speed trap (src/radar.js)
+      const c = m.type === 'far' ? cleanFar(m) : cleanFar(m, TRAPS), now = this.clock(), at = `${m.type}At`; if (!c || !p || now - (p[at] ?? -1e9) < FAR.EVERY || !this.together(p)) return;
+      p[at] = now; this.onChange(m.type, { id: from, name, jersey: p.jersey, ...c });
     } else if (m.type === 'trail') {        // a trail they drew on this mountain (src/drawn.js): private crews only
       const now = this.clock(); if (!this.crew || !p || now - (p.trailAt ?? -1e9) < TRAIL_MS / 2) return; p.trailAt = now;
       const t = decodeTrail(m.w); if (t) this.onChange('trail', { id: from, name, trail: t });
@@ -711,11 +712,11 @@ export class Crew {
     this.lastSpot = now; this.addFeed({ name: this.me.name, text: spotWords('', c.k).trim(), kind: 'spot', self: true });
     this.send({ type: 'spot', lat: +c.lat.toFixed(6), lon: +c.lon.toFixed(6), k: c.k }); return true;
   }
-  // Your furthest off a jump, for those here who have not heard it yet: true when it went. key: which jump
-  far(key, c) {
-    const now = this.clock(), who = [...this.peers.values()].filter((p) => this.together(p)).map((p) => p.id); if (!who.length || now - (this.lastFar ?? -1e9) < FAR.EVERY * 1.4) return false;
+  // Your furthest off a jump, or (type 'trap') your fastest through a speed trap, for those here who have not heard it yet: true when it went. key: which one
+  far(key, c, type = 'far') {
+    const now = this.clock(), who = [...this.peers.values()].filter((p) => this.together(p)).map((p) => p.id); if (!who.length || now - ((this.lastFar ||= {})[type] ?? -1e9) < FAR.EVERY * 1.4) return false;
     const told = (this.farTold ||= new Map()).get(key); if (told && told.d === c.d && who.every((id) => told.who.has(id))) return false;
-    this.lastFar = now; this.farTold.set(key, { d: c.d, who: new Set(who) }); this.send({ type: 'far', lat: +c.lat.toFixed(6), lon: +c.lon.toFixed(6), s: c.s, d: Math.round(c.d * 10) }); return true;
+    this.lastFar[type] = now; this.farTold.set(key, { d: c.d, who: new Set(who) }); this.send({ type, lat: +c.lat.toFixed(6), lon: +c.lon.toFixed(6), s: c.s, d: Math.round(c.d * 10) }); return true;
   }
   // A trail you drew here, for those in your crew who have not heard of it: true when it went
   trail(t) {

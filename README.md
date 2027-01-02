@@ -294,6 +294,14 @@ frame, every network call has a timeout, and the ride starts as soon as the grou
 
 Any bike trail of 200 m or more can be raced: **Race** in the Trails panel (or on a result card) puts five riders on the grid in front of you, and the timer shows your place and the gaps as you go. `src/field.js` works out each rider's whole run before the gate drops, from the same pace model as the medal times and a seed: two of them a little quicker than your best on that trail and three slower, or spread round the medals where you have no time yet, and none faster than the trail can be ridden. Everything they do on the way (room to the side, tucking in behind, flying the jumps) is for the eye only and never changes their time. In a **group run** the call carries the seed, so everybody races the same riders, metre for metre, without a message sent about them (off in Settings: Racers in your group runs). A replay of a race shows them too. Only the nearest are drawn in full (two on Low); the others use the light shape of the people by the trail.
 
+**Speed traps**: beside the fastest straight of every named bike trail stands a radar sign that reads whoever comes. It keeps your best and, when friends ride with you, the best
+of you all; whoever beats it is told and so are they. Where it stands goes by the trail alone, so it is the same for everybody (`src/radar.js`, checked in
+`tests/radar.accuracy.test.js` and `tests/browser/radar.smoke.mjs`).
+
+**Music** (Settings, off until you switch it on): every trail has a tune of its own, worked out from its name: key, mode, chords, beat and a small melody that comes back. Standing still you hear the pads alone,
+bass and drums join as you roll, and everything plays at speed; in the air the drums let go and come back as you land. It is made in the page from oscillators and noise, starts from the top with
+the clock, and steps back while a friend talks (`src/tune.js`, `src/band.js`, checked in `tests/tune.accuracy.test.js` and `tests/browser/tune.smoke.mjs`).
+
 **Take turns** (beside *Enduro* in the Trails panel) is for two to six people with one device between them. Type the names, pick one to three rounds, and pass it round: everybody rides the
 same trail in a jersey of their own, the leader's line rides along as the one to beat, and from the second round on the slowest goes first and the leader last. One fresh start a turn;
 the best time wins. None of it goes into your own bests, medals or the leaderboards (`src/turns.js`, `src/turnsui.js`, checked in `tests/turns.accuracy.test.js` and
