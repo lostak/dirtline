@@ -3,7 +3,7 @@
 // FILES, tests/plankeep.accuracy.test.js says what it has to be). Only a worker whose own files come to that sum puts one in, so a page that is
 // half an old version and half a new one leaves nothing wrong behind. Runs in src/area.worker.js; without a database there it does nothing. Pure but for shelf().
 export const PLANS = {
-  CODE: 'zyi7io-1cm4sdy',
+  CODE: 'ki1cqi-vwur0s',
   FILES: ['area', 'bends', 'detail', 'drops', 'geo', 'hips', 'ladders', 'logs', 'overpass', 'pieces', 'seesaw', 'trails', 'wallride'],
   MOST: 5,       // parks that are kept: the last ones ridden
   LATER: 6000,   // ms after a plan is sent that it is put away: the ride has begun by then
