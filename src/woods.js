@@ -12,6 +12,8 @@ export const REGIONS = [
   // green: a summer crown from above (sRGB). tint: on the drawn crowns. pines: how much of what is green among bare woods is evergreen
   // (Appalachian spruce line: about 1680 m at 35 N, coming down 100 m a degree)
   { id: 'east-america', box: [28, 48, -97, -60], share: 0.86, line: (lat) => 1680 - 100 * (lat - 35), photo: true, green: [49, 66, 33], pines: 0.7 },
+  // closed: forest wherever the photo is as dark and green as one and no lawn: the map knows a tenth of the rain forest round Cairns
+  { id: 'wet-tropics', box: [-19.2, -15.5, 144.9, 146.6], share: 1, line: () => 9000, photo: false, closed: true, green: [44, 62, 32], pines: 0 },
   { id: 'australia', box: [-44, -10, 112, 154], share: 1, line: () => 9000, photo: false, green: [70, 77, 46], tint: [1.22, 1.0, 0.92], pines: 0 },
   // the wet coast of the north-west: fir, hemlock and cedar, with alder and maple among them in the valleys and where it was logged. Its photo is from April over Squamish
   { id: 'north-west', box: [41.8, 60, -136, -121.7], share: 0.22, line: () => 1000, photo: false, green: [46, 62, 33], pines: 0.7 },
@@ -23,13 +25,20 @@ export const regionAt = (lat, lon) => REGIONS.find(({ box: [s, n, w, e] }) => la
 // (ponderosa, Jeffrey pine), the Sierra Nevada, the Mediterranean coast, New Zealand's radiata plantations, the US South.
 // broad: at most this share of broadleaf trees among them
 export const PINES = [
+  { id: 'live oaks', box: [32.4, 34.6, -119.6, -117.1], line: () => 1000, broad: 0.5 },
+  { id: 'cape', box: [-35, -33, 18, 20], line: () => 1600, broad: 0.25 },
+  { id: 'west slope', box: [42, 49, -122.6, -121.75], line: () => 0, broad: 0, none: true },   // of the Cascades: wet fir woods, no pines
   { id: 'sierra', box: [35, 41.5, -122.6, -118], line: () => 3400, broad: 0.05 },
+  // dry: at most this dry for the trees (src/climate.js): the map has steppe up to the foot of the Front Range, and above it stand ponderosas, with a juniper here and there
+  { id: 'front range', box: [38.6, 41, -105.5, -105], line: () => 2650, broad: 0.08, dry: 0.42 },
   { id: 'west', box: [31, 49, -122.6, -103], line: (lat) => 2400 - 110 * (lat - 37), broad: 0.08 },
   { id: 'mediterranean', box: [34, 44.9, -9.6, 30], line: () => 900, broad: 0.5 },
   { id: 'new-zealand', box: [-39.6, -34, 172, 179], line: () => 900, broad: 0.3 },
+  { id: 'canterbury', box: [-44.2, -40.4, 172.3, 174.5], line: () => 900, broad: 0.5 },   // Nelson, Marlborough and the Port Hills: pines again, and bush
   { id: 'south', box: [28, 37.6, -97, -75], line: () => 1100, broad: 1 },
 ];
-export const pinesAt = (lat, lon, y) => PINES.find(({ box: [s, n, w, e], line }) => lat >= s && lat <= n && lon >= w && lon <= e && y < line(lat)) || null;
+export const pinesAt = (lat, lon, y) => { const p = PINES.find(({ box: [s, n, w, e], line, none }) => lat >= s && lat <= n && lon >= w && lon <= e && (none || y < line(lat))); return p && !p.none ? p : null; };
+export const dryMost = (lat, lon) => { const p = pinesAt(lat, lon, 0); return p && p.dry !== undefined ? p.dry : 1; };
 const BLEND = 500;
 // the share of broadleaf trees at a height (m); elsewhere: they mix in in the valleys, conifers own the high slopes
 export function leafyShare(y, lat = null, lon = null) {

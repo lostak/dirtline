@@ -8,7 +8,7 @@ import { Shape } from './lifts.js';
 import { LINE_PX } from './slender.js';
 
 export const POLES = {
-  SHARE: { west: 0.75, east: 0.9, desert: 0.75, south: 0.85, highlands: 0.6, riviera: 0.45, alps: 0.3, sauerland: 0.12, nordic: 0.45, japan: 0.95 },   // of the roads by houses
+  SHARE: { west: 0.75, east: 0.9, desert: 0.75, south: 0.85, highlands: 0.6, riviera: 0.45, alps: 0.3, sauerland: 0.12, nordic: 0.45, japan: 0.95, cape: 0.7 },   // of the roads by houses
   EVERY: 41, OFF: 1.7,               // m from one to the next; from the edge of the road
   H: 8.6, ARM: 1.05, LOW: 6.3,       // its height; half its crossarm; where the telephone line hangs
   SAG: 0.021,                        // how far a wire hangs (of its length)

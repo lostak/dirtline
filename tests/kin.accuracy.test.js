@@ -14,7 +14,7 @@ const spot = (id) => { const s = FEATURED.find((f) => f.id === id); assert.ok(s,
 test('the kind of broadleaf tree in the featured parks', () => {
   for (const [kind, ids] of Object.entries({ aspen: ['trestle', 'crestedbutte', 'steamboat', 'keystone', 'parkcity', 'angelfire', 'bigsky'], gum: ['derby', 'thredbo'], birch: ['killington', 'kingdom', 'mtstanne', 'fortwilliam', 'winterberg', 'kickinghorse', 'sunpeaks'], maple: ['pisgah', 'bentonville', 'snowshoe', 'finale', 'rotorua', 'northstar'] }))
     for (const id of ids) assert.equal(kinAt(...spot(id)), kind, id);
-  assert.deepEqual(FEATURED.filter((f) => fernsAt(f.lat, f.lon)).map((f) => f.id).sort(), ['derby', 'maydena', 'rotorua']);
+  assert.deepEqual(FEATURED.filter((f) => fernsAt(f.lat, f.lon)).map((f) => f.id).sort(), ['derby', 'maydena', 'nelsonnz', 'rotorua', 'smithfield']);
   for (const id of ['killington', 'fortwilliam']) assert.ok(birchAt(...spot(id)) >= 0.2 && birchAt(...spot(id)) <= 0.5); assert.equal(birchAt(...spot('pisgah')), 0);
 });
 test('aspens grow in their belt of the mountain, in groves with a sharp edge', () => {
@@ -77,7 +77,7 @@ test('tree ferns stand in woods only, in their share, and not where nobody has t
 });
 test('bushes in flower: the ones a place is known for, in their share, the same near and far', () => {
   const at = (id) => bloomsAt(...spot(id)), first = (id) => { const c = at(id)[0]; return c && c[0]; }, hue = (hex) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)); return r > 200 && g > 160 && b < 90 ? 'yellow' : r > g * 1.4 && b > g ? 'pink' : Math.min(r, g, b) > 210 ? 'white' : '?'; };
-  for (const [id, want] of Object.entries({ pisgah: 'pink', snowshoe: 'pink', fortwilliam: 'yellow', bpw: 'yellow', finale: 'yellow', leogang: 'pink', morzine: 'pink', derby: 'yellow', thredbo: 'yellow', rotorua: 'white', queenstown: 'white', whistler: 'pink', steamboat: 'yellow' })) assert.equal(hue(first(id)), want, id);
+  for (const [id, want] of Object.entries({ pisgah: 'pink', snowshoe: 'pink', fortwilliam: 'yellow', bpw: 'yellow', finale: 'yellow', stellenbosch: 'pink', leogang: 'pink', morzine: 'pink', derby: 'yellow', thredbo: 'yellow', rotorua: 'white', queenstown: 'white', whistler: 'pink', steamboat: 'yellow' })) assert.equal(hue(first(id)), want, id);
   for (const B of BLOOMS) assert.ok(B.of.length <= 2 && B.of.reduce((s, [, k]) => s + k, 0) < 0.7, B.id);
   setBlooms([['#eebb12', 0.36], ['#a868b0', 0.24, 'low']]); assert.ok(Math.abs(BLOOM.A.value[0] - ((0xee / 255 + 0.055) / 1.055) ** 2.4) < 1e-6);
   const n = [0, 0, 0]; let N = 0; for (let i = 0; i < 120; i++) for (let j = 0; j < 120; j++) { const x = i * 2.6 - 900 + ((i * 5 + j * 7) % 13) * 0.17, z = j * 2.6 + 400 + ((i * 11 + j * 3) % 13) * 0.17, b = bloomAt(x, z); n[b + 1]++; N++; if (b === 1) assert.deepEqual(habitOf(1.2, x, z), HABIT[2], 'heather is low'); }

@@ -50,7 +50,7 @@ test('painted in pieces in the worker: the same picture, and a pause at every la
 });
 
 test('each park builds the way its country does', () => {
-  const want = { hafjell: 'nordic', fujimi: 'japan', pal: 'alps', kranjska: 'alps', glentress: 'highlands', maydena: 'south', bromont: 'east', finale: 'riviera', livigno: 'alps', morzine: 'alps', leogang: 'alps', winterberg: 'sauerland', fortwilliam: 'highlands', moab: 'desert', sedona: 'desert', derby: 'south', queenstown: 'south', rotorua: 'south', killington: 'east', whistler: 'west', parkcity: 'west', squamish: 'west' }; let seen = 0;
+  const want = { stellenbosch: 'cape', smithfield: 'south', christchurch: 'south', dyfi: 'highlands', durango: 'desert', golden: 'west', copperharbor: 'east', tignes: 'alps', hafjell: 'nordic', fujimi: 'japan', pal: 'alps', kranjska: 'alps', glentress: 'highlands', maydena: 'south', bromont: 'east', finale: 'riviera', livigno: 'alps', morzine: 'alps', leogang: 'alps', winterberg: 'sauerland', fortwilliam: 'highlands', moab: 'desert', sedona: 'desert', derby: 'south', queenstown: 'south', rotorua: 'south', killington: 'east', whistler: 'west', parkcity: 'west', squamish: 'west' }; let seen = 0;
   for (const f of fs.readdirSync(new URL('../data/trails/', import.meta.url))) { if (!f.endsWith('.json')) continue; const s = JSON.parse(fs.readFileSync(new URL('../data/trails/' + f, import.meta.url))), p = placeAt(s.lat, s.lon); assert.ok(p, f); const w = want[f.slice(0, -5)]; if (w) { seen++; assert.equal(p.name, w, f); } }
   assert.ok(seen >= 12, `${seen} parks checked`); assert.equal(placeAt(0, 0).name, 'west', 'and anywhere else is somewhere');
 });

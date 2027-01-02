@@ -55,7 +55,7 @@ test('there is a daily at every park, and a proper descent wherever the map has 
   let small = 0;
   for (const f of FEATURED.filter((s) => s.kind === 'park')) {
     const j = read(f.id), L = listRoutes(routesOf(j), null, null, j.drops), big = L.some((r) => r.kind === 'mtb' && r.fall >= 60 && r.len >= 600);
-    for (const day of ['2026-12-01', '2026-12-26', '2027-03-04']) { const r = dailyRoute(day, L); assert.ok(r, `${f.id}: none`); if (big) assert.ok(r.fall >= 60 && r.len >= 600, `${f.id}: ${r.name} ${r.fall} m`); }
+    for (const day of ['2026-12-01', '2026-12-26', '2027-03-04'].filter((d) => !f.added || d >= f.added)) { const r = dailyRoute(day, L); assert.ok(r, `${f.id}: none`); if (big) assert.ok(r.fall >= 60 && r.len >= 600, `${f.id}: ${r.name} ${r.fall} m`); }
     if (!big) small++;
   }
   assert.ok(small >= 1 && small <= 4, `${small} parks have to do with less`);

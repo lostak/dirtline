@@ -28,9 +28,9 @@ test('the mountain: none again within ten weeks, never that week\'s daily, and a
 });
 test('the stages: three different proper trails at every park but the ones left out, whatever order they come in', () => {
   const none = []; for (const p of parks) {
-    const L = read(p.id), s = cupStages(W, L); if (!s) { none.push(p.id); continue; } if (CUP.NOT.includes(p.id)) assert.fail(`${p.id} has three now`);
+    const L = read(p.id), on = p.added > W ? weekOf(p.added) : W, s = cupStages(on, L); if (!s) { none.push(p.id); continue; } if (CUP.NOT.includes(p.id)) assert.fail(`${p.id} has three now`);
     assert.equal(new Set(s.map((r) => r.name)).size, 3); for (const r of s) { assert.ok(r.kind === 'mtb' && r.len >= 250 && r.len <= CUP.LONG && (r.fall ?? r.drop) >= 12, `${p.id} ${r.name}`); assert.ok(!/\b(climb|uphill|walkway)\b/i.test(r.name), r.name); }
-    const d = (r) => (r.diff >= 0 ? r.diff : 1); assert.ok(d(s[0]) <= d(s[1]) && d(s[1]) <= d(s[2])); assert.deepEqual(cupStages(W, [...L].reverse()).map((r) => r.name), s.map((r) => r.name));
+    const d = (r) => (r.diff >= 0 ? r.diff : 1); assert.ok(d(s[0]) <= d(s[1]) && d(s[1]) <= d(s[2])); assert.deepEqual(cupStages(on, [...L].reverse()).map((r) => r.name), s.map((r) => r.name));
   }
   assert.deepEqual(none.sort(), [...CUP.NOT].sort());
   assert.deepEqual(['2026-12-28', '2027-01-04'].map((w) => cupSpot(w, FEATURED).id), ['snowshoe', 'livigno'], 'the weeks before Châtel came in are as they were'); assert.ok(Array.from({ length: 200 }, (_, i) => cupSpot(new Date(Date.UTC(2027, 0, 11) + i * 6048e5).toISOString().slice(0, 10), FEATURED).id).includes('chatel'));

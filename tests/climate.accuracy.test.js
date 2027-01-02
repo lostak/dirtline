@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { Climate, GRID, juniperShare, setClimate, dryness } from '../src/climate.js';
 import { plantChunk, CHUNK } from '../src/forest.js';
+import { dryMost } from '../src/woods.js';
 import { plantUnder, sageOdds, PLANT, C } from '../src/understory.js';
 import { JUNIPER, LEAFY } from '../src/foliage.js';
 import { meadow, meadowHue, MEADOW } from '../src/groundcover.js';
@@ -16,9 +17,10 @@ test('the climate map knows deserts, steppes and wet places, to a few kilometres
   const wet = { Amazon: [-5, -62], London: [51.5, 0], Whistler: [50.11, -122.95], Rotorua: [-38.16, 176.27], Vermont: [44.6, -72.8], 'the La Sal summits above Moab': [38.45, -109.23], Flagstaff: [35.2, -111.65], Pacific: [0, -150], 'the pole': [90, 0], 'the other pole': [-90, 180] };
   for (const [n, p] of Object.entries(dry)) assert.ok(map.at(...p) > 0.9, `${n} is dry: ${map.at(...p)}`);
   for (const [n, p] of Object.entries(wet)) assert.ok(map.at(...p) < 0.1, `${n} is not: ${map.at(...p)}`);
-  // the featured parks: these three grow junipers, the rest keep their forests
-  const junipers = readdirSync(at('trails')).map((f) => JSON.parse(readFileSync(at(`trails/${f}`)))).filter((s) => juniperShare(map.at(s.lat, s.lon)) > 0.5).map((s) => s.id);
-  assert.deepEqual(junipers.sort(), ['fruita', 'moab', 'sedona']);
+  // the featured parks: these grow junipers (round Laguna they stand for scrub oaks), the rest keep their forests: the Front Range has its ponderosas
+  const junipers = readdirSync(at('trails')).map((f) => JSON.parse(readFileSync(at(`trails/${f}`)))).filter((s) => juniperShare(Math.min(dryMost(s.lat, s.lon), map.at(s.lat, s.lon))) > 0.5).map((s) => s.id);
+  assert.deepEqual(junipers.sort(), ['fruita', 'gooseberry', 'laguna', 'moab', 'salida', 'sedona']);
+  const golden = juniperShare(Math.min(dryMost(39.734, -105.228), map.at(39.734, -105.228))); assert.ok(golden > 0.05 && golden < 0.3, `a juniper here and there: ${golden}`); assert.equal(dryMost(38.57, -109.55), 1);
 });
 
 test('the map is whole, has no seams, and a damaged one is refused', () => {

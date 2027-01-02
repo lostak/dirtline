@@ -1,5 +1,5 @@
 // Which spots of the far forest carry a tree, and what colour it is (pure: the tile worker runs it). src/farforest.js draws them.
-import { canopy } from './decode.js';
+import { canopy, TREE } from './decode.js';
 import { OPEN } from './fields.js';
 
 // N: planting cells across a map tile (a tile is 1.6 km at Whistler, 2 km in Carolina), CLOSE: across the tiles round the
@@ -20,15 +20,16 @@ export const FARF = {
 // size (0..255) plus 256 for every other place tried in its cell that is canopy too (how thick the woods are: spireThick), and
 // the canopy's sRGB colour there. seed: the same tile always grows the same forest
 export const spireThick = (size) => (size >> 8) / (FARF.TRIES - 1);   // 0: a tree on its own .. 1: woods all round
-export function findSpires(rgba, w, h, n, seed = 1) {
+// marks: what markCrowns took for a tree is one here too (rain forest, whose crowns are too bright for canopy)
+export function findSpires(rgba, w, h, n, seed = 1, marks = false) {
   let a = seed >>> 0 || 1; const rnd = () => { a = (Math.imul(a, 1664525) + 1013904223) >>> 0; return a / 4294967296; };
   const out = [], r1 = Math.max(1, Math.round(w / 512));
-  const leafy = (u, v) => { const k = (Math.min(h - 1, Math.floor(v * h)) * w + Math.min(w - 1, Math.floor(u * w))) * 4; return rgba[k + 3] !== OPEN && canopy(rgba[k], rgba[k + 1], rgba[k + 2]) >= FARF.MIN; };
+  const leafy = (u, v) => { const k = (Math.min(h - 1, Math.floor(v * h)) * w + Math.min(w - 1, Math.floor(u * w))) * 4; return rgba[k + 3] !== OPEN && (marks && rgba[k + 3] === TREE || canopy(rgba[k], rgba[k + 1], rgba[k + 2]) >= FARF.MIN); };
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) for (let t = 0; t < FARF.TRIES; t++) {
     const u = (i + rnd()) / n, v = (j + rnd()) / n, s = rnd(), px = Math.min(w - 1 - r1, Math.max(r1, Math.floor(u * w))), py = Math.min(h - 1 - r1, Math.max(r1, Math.floor(v * h)));
     let r = 0, g = 0, b = 0;
     for (const dy of [-r1, 0, r1]) for (const dx of [-r1, 0, r1]) { const k = ((py + dy) * w + px + dx) * 4; r += rgba[k]; g += rgba[k + 1]; b += rgba[k + 2]; }
-    if (rgba[(py * w + px) * 4 + 3] === OPEN || canopy(r / 9, g / 9, b / 9) < FARF.MIN) continue;
+    const own = rgba[(py * w + px) * 4 + 3]; if (own === OPEN || !(marks && own === TREE) && canopy(r / 9, g / 9, b / 9) < FARF.MIN) continue;
     let more = 0; const at = out.length;
     out.push(Math.round(u * 65535), Math.round(v * 65535), Math.round(s * 255), Math.round(r / 9), Math.round(g / 9), Math.round(b / 9));
     for (t++; t < FARF.TRIES; t++) { const u2 = (i + rnd()) / n, v2 = (j + rnd()) / n; rnd(); if (leafy(u2, v2)) more++; }   // (every cell draws as many numbers: a change in one leaves the others alone)

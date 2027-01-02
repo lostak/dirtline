@@ -23,6 +23,8 @@ const inside = ([s, n, w, e], lat, lon) => lat >= s && lat <= n && lon >= w && l
 export const FALLS = [
   { id: 'gums', box: [-44, -10, 112, 154], of: null },
   { id: 'bush', box: [-41.8, -34, 172, 179], of: null },
+  { id: 'cape', box: [-35, -33, 18, 20], of: null },             // fynbos and pines
+  { id: 'live oaks', box: [32.4, 34.6, -119.6, -117.1], of: null },   // the coast of southern California
   { id: 'arrowtown', box: [-47.5, -41.8, 166, 174.5], of: [['#d9a021', 0.42], ['#c9761f', 0.2], ['#a99b35', 0.16]], low: [['#a5642b', 0.4]] },
   { id: 'aspen', box: ASPEN.BOX, grove: true, of: [['#dba628', 0.52], ['#cf8a2a', 0.18], ['#c4b142', 0.22]], low: [['#91503a', 0.24], ['#b28a3d', 0.26]] },
   { id: 'new-england', box: [40.5, 52, -96, -57], of: [['#a5402c', 0.24], ['#c4692f', 0.26], ['#cf9c38', 0.24], ['#855136', 0.1]], low: [['#86402f', 0.34], ['#a5713c', 0.28]] },

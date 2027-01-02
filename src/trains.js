@@ -17,7 +17,7 @@ export const TRAINS = {
   GAP: 0.5,                                                  // m between two cars
 };
 // what runs where: [share of goods trains]
-export const railLand = (land) => (land === 'america' || land === 'canada' ? 'far west' : land === 'britain' ? 'britain' : land === 'newzealand' || land === 'australia' ? 'south' : 'alps');
+export const railLand = (land) => (land === 'america' || land === 'canada' ? 'far west' : land === 'britain' ? 'britain' : land === 'newzealand' || land === 'australia' || land === 'southafrica' ? 'south' : 'alps');
 export const GOODS = { 'far west': 1, alps: 0.25, britain: 0.2, south: 0.8 };
 // (nobody's own colours)
 const PAINT = { loco: ['#2b4a6f', '#8d2f25', '#30553f', '#c0761c'], box: ['#7a3a29', '#8a5a2e', '#4d5f49', '#6d6f70', '#35506b'], hopper: ['#9a9a94', '#86857c', '#5f6466', '#7d6a50'], tank: ['#1f2123', '#26292b', '#d5d5d0'], stack: ['#a83a27', '#2f5f8c', '#4e7a4b', '#b9b9b2', '#c98a2b'], gondola: ['#5b4336', '#3e4347', '#6b3b2b'], nose: ['#b3201c'], eloco: ['#b3201c', '#35506b', '#3c7a4e'], flat: ['#2f5f8c', '#a83a27', '#4e7a4b', '#c98a2b', '#b9b9b2'], van: ['#8a8f92', '#7a3a29', '#8b8a80'], logs: ['#8a6c4a'] };
